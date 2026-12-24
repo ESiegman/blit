@@ -337,9 +337,11 @@ mounted or run, and no program is needed.
 | **/** | filters by name what is open |
 | **T** | the list as a table |
 
-Links are listed, and not written when files are taken out, so nothing lands
-outside the folder. Encrypted images, UBI, JFFS2 and YAFFS are not opened. A
-file that is itself a filesystem or a disk's image opens on this tab.
+When files of the same names are in that folder, it asks whether they stay or
+are replaced. Links are listed, and not written when files are taken out, so
+nothing lands outside the folder. Encrypted images, UBI, JFFS2 and YAFFS are
+not opened. A file that is itself a filesystem or a disk's image opens on this
+tab.
 
 ## Checksums
 

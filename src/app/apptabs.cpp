@@ -149,11 +149,16 @@ int App::views_of(const Doc* d) const {
     return n;
 }
 
+// (Every window's: those a WindowScope has put aside too.)
 std::vector<Doc*> App::open_docs() const {
     std::vector<Doc*> out;
-    for (const std::unique_ptr<Pane>& p : panes_)
-        for (const std::shared_ptr<Doc>& d : p->docs)
+    auto take = [&](const Pane& p) {
+        for (const std::shared_ptr<Doc>& d : p.docs)
             if (std::ranges::find(out, d.get()) == out.end()) out.push_back(d.get());
+    };
+    for (const std::unique_ptr<Pane>& p : panes_) take(*p);
+    if (scope_)
+        for (const auto& [i, p] : scope_->aside) take(*p);
     return out;
 }
 
@@ -341,7 +346,7 @@ bool App::tab_close(size_t i, bool force, bool quit_if_last) {
     if (!force && i < pane_->docs.size() && remote().hold_close(*pane_->docs[i])) return false;  // a save to another machine under way: closing waits for it (appremote.cpp)
     if (pane_->docs[i]->ed.modified() && !force && !pane_->docs[i]->for_git() && !sharing().owned(*pane_->docs[i])) {  // (a shared file's copy: the host keeps it)  // (a rebase's to-do or a hunk being edited closed: nothing done, nothing to save)
         tab_show(i);  // what the question is about
-        const std::string name(!pane_->doc->given.empty() ? std::string_view(pane_->doc->title) : pane_->doc->ed.path.empty() ? std::string_view("this new file") : name_in(pane_->doc->ed.path));
+        const std::string name = !pane_->doc->given.empty() ? pane_->doc->title : !has_file(*pane_->doc) ? std::string("this new file") : std::string(base_name(file_of(*pane_->doc)));
         const std::string what = "Save the changes to " + name + " before closing it?";
         const SDL_MessageBoxButtonData buttons[] = {
             {SDL_MESSAGEBOX_BUTTON_RETURNKEY_DEFAULT, 1, "Save"},
@@ -363,7 +368,7 @@ bool App::tab_close(size_t i, bool force, bool quit_if_last) {
         SDL_ShowMessageBox(&box, &hit);
         if (hit == 0) return false;
         if (hit == 1) {
-            if (pane_->doc->address().empty()) {
+            if (!has_file(*pane_->doc)) {
                 // It needs a name first. The save dialog answers later, and
                 // the tab closes then (see the handling of user event 1).
                 close_after_save_ = true;

@@ -544,6 +544,7 @@ target_sources(blit PRIVATE
   jj.cpp
   jsproject.cpp
   jstests.cpp
+  changepick.cpp
   goldenfiles.cpp
   langdebug.cpp
   testpick.cpp

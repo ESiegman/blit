@@ -6,6 +6,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <set>
 #include <utility>
 
 #include "archive.hpp"
@@ -203,7 +204,7 @@ struct BinaryFeature::Tab : BinHost {
         const std::string beside = path.empty() ? f.workspace_.build_root() : parent_of(path);
         std::string folder(path_base(what));
         folder = folder.substr(0, folder.find('.')) + "-files";
-        f.status_.ask_folder("Take " + what + " out to", beside + "/" + (under.empty() ? folder : std::string()), [w = self, what, files, under](std::string dir) {
+        f.status_.ask_folder("Take " + what + " out to", under.empty() ? archive_folder_free(beside + "/" + folder) : beside + "/", [w = self, what, files, under](std::string dir) {
             const auto t = w.lock();
             if (!t || dir.empty()) return;
             while (dir.size() > 1 && dir.back() == '/') dir.pop_back();
@@ -211,16 +212,27 @@ struct BinaryFeature::Tab : BinHost {
             BinaryFeature& feature = t->f;
             // (It goes on if the inspector is closed.)
             feature.job([&feature, files, under, dir](std::stop_token) -> std::function<void()> {
-                std::string why;
-                u32 n = 0;
-                const bool ok = archive_extract(*files, under, dir, &n, &why);
-                const auto links = std::ranges::count_if(files->entries, [&](const ArchiveEntry& e) { return !e.link.empty() && e.path.starts_with(under); });
-                return [&feature, dir, ok, n, why, links] {
-                    if (!ok) return feature.status_.notify("Could not take files out to " + dir, 2, why);
-                    feature.status_.notify("Took out " + std::to_string(n) + (n == 1 ? " file to " : " files to ") + dir + (links ? "; links are left out (" + std::to_string(links) + ")" : ""));
-                    feature.panels_.panel_refresh();
+                return [&feature, files, under, dir, there = archive_clashes(*files, under, dir)] {
+                    if (there.empty()) return take_out(feature, files, under, dir, {});
+                    const ArchiveAsk ask = archive_ask(there, dir);
+                    feature.status_.choose(ask.question, {ask.keep, ask.replace}, [&feature, files, under, dir, there](int i) {
+                        if (i >= 0) take_out(feature, files, under, dir, i == 0 ? std::set<std::string>(there.begin(), there.end()) : std::set<std::string>());
+                    });
                 };
             });
+        });
+    }
+    static void take_out(BinaryFeature& feature, const std::shared_ptr<const Archive>& files, const std::string& under, const std::string& dir, std::set<std::string> leave) {
+        feature.job([&feature, files, under, dir, leave = std::move(leave)](std::stop_token) -> std::function<void()> {
+            std::string why;
+            u32 n = 0;
+            const bool ok = archive_extract(*files, under, dir, &n, &why, leave);
+            const auto links = std::ranges::count_if(files->entries, [&](const ArchiveEntry& e) { return !e.link.empty() && e.path.starts_with(under); });
+            return [&feature, dir, ok, n, why, links, kept = leave.size()] {
+                if (!ok) return feature.status_.notify("Could not take files out to " + dir, 2, why);
+                feature.status_.notify("Took out " + std::to_string(n) + (n == 1 ? " file to " : " files to ") + dir + (links ? "; links are left out (" + std::to_string(links) + ")" : "") + (kept ? "; " + std::to_string(kept) + " there already kept" : ""));
+                feature.panels_.panel_refresh();
+            };
         });
     }
     void save(const std::string& prompt, const std::string& file, std::string contents) override {

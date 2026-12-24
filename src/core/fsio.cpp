@@ -278,6 +278,7 @@ bool fs_copy(const std::string& from, const std::string& to, std::string* why, s
                 else put += static_cast<size_t>(k);
             }
         }
+        if (ok && was && ::fsync(out) != 0) ok = false, *why = errno_text(errno);  // (on disk before it takes another's place)
         if (out >= 0 && ::close(out) != 0 && ok) ok = false, *why = errno_text(errno);
         if (ok && ::rename(tmp.c_str(), target.c_str()) != 0) ok = false, *why = errno_text(errno);
         if (!ok && out >= 0) ::unlink(tmp.c_str());

@@ -161,7 +161,7 @@ bool read_tar(Archive* a, std::string* why) {
             for (size_t r = 0; r < recs.size();) {
                 const size_t sp = recs.find(' ', r);
                 const u64 len = sp == std::string_view::npos ? 0 : std::strtoull(std::string(recs.substr(r, sp - r)).c_str(), nullptr, 10);
-                if (!len || r + len > recs.size()) break;
+                if (!len || len > recs.size() - r) break;  // (not r + len: a length near 2^64 would wrap)
                 const std::string_view rec = recs.substr(sp + 1, r + len - sp - 2);
                 if (type == 'x' && rec.starts_with("path=")) long_name = std::string(rec.substr(5));
                 r += len;
@@ -267,7 +267,11 @@ bool archive_take(const Archive& a, const ArchiveEntry& e, std::string* out, std
     out->clear();
     if (e.dir) return *why = e.path + " is a folder", false;
     if (!e.link.empty()) return *why = e.path + " is a link to " + e.link, false;
-    if (a.take) return a.take(e, out, why);
+    if (a.take) {
+        if (!a.take(e, out, why)) return false;
+        if (out->size() > e.size) return out->clear(), *why = "damaged at " + e.path, false;  // (more than it was counted as)
+        return true;
+    }
     const std::string& b = a.bytes;
     if (a.kind != "zip") {  // (a tar's bytes are as they are)
         if (e.at > b.size() || e.size > b.size() - e.at) return *why = "cut short", false;
@@ -278,7 +282,8 @@ bool archive_take(const Archive& a, const ArchiveEntry& e, std::string* out, std
     const u64 data = e.at + 30 + le16(b, e.at + 26) + le16(b, e.at + 28);
     // (Compared without adding to it: a zip64 size near 2^64 would wrap.)
     if (data > b.size() || e.packed > b.size() - data) return *why = "cut short at " + e.path, false;
-    if (e.method == 0) {
+    if (e.method == 0) {  // (as it is: its two sizes are one, and what it was counted as is what it takes)
+        if (e.packed != e.size) return *why = "damaged at " + e.path, false;
         out->assign(b, data, e.packed);
         return true;
     }
@@ -402,16 +407,21 @@ static bool through_link(const std::string& dir, std::string_view rel) {
     }
 }
 
-bool archive_extract(const Archive& a, std::string_view under, const std::string& dir, u32* n, std::string* why) {
-    std::string err;
-    if (!fs_mkdirs(dir, &err)) return *why = err, false;
-    // (What it says it holds, counted before anything is written: a zip
-    // that claims more than blit writes out is refused whole.)
+bool archive_fits(const Archive& a, std::string_view under, std::string* why) {
     u64 total = 0;
-    for (const auto& [e, rel] : archive_part(a, under)) total += e->dir ? 0 : std::min<u64>(e->size, kMostTaken + 1);
+    for (const auto& [e, rel] : archive_part(a, under))
+        if (!e->dir) total = std::min(total + std::min<u64>(e->size, kMostExtracted), 2 * kMostExtracted);
     if (total > kMostExtracted) return *why = "it would unpack to more than " + std::to_string(kMostExtracted >> 30) + " GB", false;
+    return true;
+}
+
+bool archive_extract(const Archive& a, std::string_view under, const std::string& dir, u32* n, std::string* why, const std::set<std::string>& leave) {
+    std::string err;
+    if (!archive_fits(a, under, why)) return false;
+    if (!fs_mkdirs(dir, &err)) return *why = err, false;
     for (const auto& [e, rel] : archive_part(a, under)) {
         const std::string to = dir + "/" + rel;
+        if (leave.contains(rel)) continue;
         if (through_link(dir, rel)) return *why = to + " is through a link, which could lead out of " + dir + ": nothing written there", false;
         if (e->dir) {
             if (!fs_mkdirs(to, &err)) return *why = err, false;

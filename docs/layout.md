@@ -82,6 +82,7 @@ blit_core: editing, settings, files here and on other machines, and the engines 
 - `crashscan.cpp, crashscan.hpp`: Crash dumps in a program's output, decoded in place (the embedded design's E7)
 - `cxxtext.cpp, cxxtext.hpp`: C and C++ text read and written for the build and the code insight (appclang.cpp, apppanel.cpp, buildscan.cpp)
 - `dirchanges.hpp`: What changed in a folder watched (DirWatch::take, watch.hpp; and RemoteWatch's, remotewatch.hpp, which is in a library below the editor's watcher and needs o...
+- `discarded.cpp, discarded.hpp`: Text brought back after a crash that was then discarded (apprecovery.hpp's review), kept for a while in case that was wrong
 - `dot.cpp, dot.hpp`: Graphviz's DOT (a CMake --graphviz dependency graph, LLVM's -dot-cfg, a project's own .dot or .gv)
 - `dumpesp.cpp, dumpesp.hpp`: ESP-IDF's core dump (components/espcoredump), as it is in the flash's "coredump" partition and as a log has it (base64 between "CORE DUMP START" and "CORE DU...
 - `dumpflash.cpp, dumpflash.hpp`: A crash dump a board's firmware saved in its flash
@@ -136,6 +137,7 @@ blit_core: editing, settings, files here and on other machines, and the engines 
 - `threads.cpp, threads.hpp`: Work spread over several threads at once, for code that would rather not take in <thread> (a costly header) for it.
 - `topology.cpp, topology.hpp`: A machine's CPUs as lstopo draws them
 - `undo.cpp`: The undo tree (editor.hpp)
+- `unsaved.cpp, unsaved.hpp`: The text of tabs with changes not saved, kept on disk while blit runs so that a crash, a kill or a power cut loses none of it (App::session_save writes them,...
 - `vcpkgstate.cpp, vcpkgstate.hpp`: vcpkg in a project (milestone 23)
 - `vim.cpp, vim.hpp`: Modal editing, the way Vim and Neovim do it
 - `vimpattern.hpp`: A pattern Vim looks for (/, ?, *, :s, and Find with Vim's patterns)
@@ -173,6 +175,7 @@ blit_lsp: language servers and what is read from them.
 blit_archive: archives opened as folders.
 
 - `archive.cpp, archive.hpp`: Archives read as folders (the Files tab, a CI run's artefacts)
+- `clashes.cpp`: Before an archive is taken out to a folder (archive.hpp)
 - `elfunpack.cpp, elfunpack.hpp`: An ELF's packed debug sections unpacked in place (elfunpack.cpp).
 - `nest.cpp, nest.hpp`: What is inside a file
 - `nestarchives.cpp`: Archives found inside other files (nest.hpp)
@@ -288,6 +291,7 @@ the editor (blit), but App: the engines, models and views its features use, the 
 - `cdcsource.cpp, cdcsource.hpp`: Clock-domain and reset crossings read from a design's sources alone, in any language rtlmodel.hpp has a reader for
 - `cdcwaive.cpp, cdcwaive.hpp`: The clock-domain problems a project accepts, each with its reason (.blit/cdc-waivers.txt, a line each, so they are read and reviewed as the sources are)
 - `certrules.cpp, certrules.hpp`: The SEI CERT C and C++ coding standards
+- `changepick.cpp, changepick.hpp`: Changes to files looked over one by one
 - `chart.cpp, chart.hpp`: Charts, drawn as the Markdown preview's diagrams are (diagram.hpp: a drawing in points, painted by blit's own rasterizer, text in the editor's font)
 - `checkfail.cpp, checkfail.hpp`: A compiler's test suite in the Tests tab (lit with FileCheck, DejaGnu with GCC's directives)
 - `checkpointdesign.cpp, checkpointdesign.hpp`: What a simulation's checkpoint is of
@@ -1077,6 +1081,7 @@ the editor (blit): App and its features (app*.cpp, one file per feature), and ma
 - `appqemu.cpp, appqemu.hpp`: "Debug the firmware under QEMU…", "Record the firmware under QEMU" and "Replay a QEMU recording…" (appqemu.cpp)
 - `apprails.cpp, apprails.hpp`: "Show the supply rails" (apprails.cpp)
 - `apprangediff.cpp, apprangediff.hpp`: "Git: Compare two versions of the branch, commit by commit" (apprangediff.cpp)
+- `apprecovery.cpp, apprecovery.hpp`: "Review the recovered text"
 - `apprefactor.cpp, apprefactor.hpp`: The preview of a change to many files (apprefactor.cpp, over refactorplan.hpp)
 - `appreference.cpp`: Tool tabs and the reference slot.
 - `appregagree.cpp`: Whether a project's register maps, its RTL and its firmware say the same of its registers (docs/hdl.md, "Maps, RTL and firmware that disagree"; regagree.hpp...

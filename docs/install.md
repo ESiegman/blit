@@ -325,7 +325,9 @@ is one; its own dialog asks for the password), else `sudo`, whose password
 blit asks for in its own box and passes on without keeping it
 (`BLIT_SUDO` names another program that takes the same arguments as
 sudo). On a Mac it is macOS's administrator dialog. The file is copied
-with `cat`, so it keeps its owner, mode and the rest.
+with `cat`, so it keeps its owner, mode and the rest. It is a save like any
+other: written in the file's own encoding, and asked about first when
+another program has changed the file since.
 
 ### The system's file dialogs
 

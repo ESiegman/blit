@@ -244,6 +244,7 @@ add_executable(blit
   appscpi.cpp
   apposcilloscope.cpp
   apprails.cpp
+  apprecovery.cpp
   appscratch.cpp
   appbookmarks.cpp
   appmacros.cpp

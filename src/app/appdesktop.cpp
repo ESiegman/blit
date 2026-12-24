@@ -33,6 +33,7 @@
 #include "appcommands.hpp"
 #include "applsp.hpp"
 #include "appdesktop.hpp"
+#include "apprecovery.hpp"
 #include "appimage.hpp"
 #include "appremote.hpp"
 #include "apphistory.hpp"
@@ -46,6 +47,7 @@
 #include "appnotebook.hpp"
 #include "engine.hpp"
 #include "encoding.hpp"
+#include "hexrows.hpp"
 #include "fsio.hpp"
 #include "gpu_pick.hpp"
 #include "git.hpp"
@@ -380,7 +382,7 @@ void App::a11y_say(const std::string& text, bool urgent) {
 // first whether to write over what is there now.
 void App::disk_changed_under(Doc& d) {
     d.disk_moved = true;
-    notify(base_name(d.ed.path) + " changed on disk: its changes here are kept, and saving asks first (Compare with disk shows the two)", 1);
+    notify(base_name(file_of(d)) + " changed on disk: its changes here are kept, and saving asks first (Compare with disk shows the two)", 1);
 }
 
 // Saving a file that changed on disk under it: asked in the box (its footer
@@ -389,19 +391,19 @@ void App::disk_changed_under(Doc& d) {
 // the second file of Save all waits for the first's answer.) Closing its
 // tab, or quitting, that saved it goes on once it is saved over it, and is
 // called off by anything else (Compare with disk, Esc, or another box).
-void App::save_ask(u64 doc, bool wait) {
+void App::save_ask(u64 doc, bool wait, bool sudo) {
     const Doc* d = find_doc(doc);
     if (!d) return;
     if (wait && find_is_open()) {
         if (std::ranges::find(save_waiting_, doc) == save_waiting_.end()) save_waiting_.push_back(doc);
         return;
     }
-    const std::string name = base_name(d->ed.path);
+    const std::string name = base_name(file_of(*d));
     auto off = [this, doc] {
         if (close_after_ask_ == doc) close_after_ask_ = 0;
         quit_after_ask_ = false;
     };
-    find_preview_item("Save " + name, {"Save over it", "Compare with disk"}, 0, nullptr, [this, doc, off](int i) {
+    find_preview_item("Save " + name, {"Save over it", "Compare with disk"}, 0, nullptr, [this, doc, off, sudo](int i) {
         Pane* where = nullptr;
         size_t at = 0;
         Doc* const now = find_doc(doc, &where, &at);
@@ -411,6 +413,7 @@ void App::save_ask(u64 doc, bool wait) {
         tab_show(at);
         if (i == 1) return disk_compare();
         now->save_over = true;
+        if (sudo) return desktop().save_sudo();
         const bool saved = save();
         const bool closing = close_after_ask_ == doc;
         if (closing) close_after_ask_ = 0;
@@ -488,10 +491,10 @@ void App::save_ask_next() {
 // file has on disk now (another machine's is read there first, on a thread).
 void App::disk_compare() {
     const Doc& d = *pane_->doc;
-    if (d.ed.path.empty() || d.read_only || d.loading || d.drawn_over()) return notify("The tab in front is not a saved file: nothing on disk to compare it with");
+    if (file_of(d).empty() || d.read_only || d.loading || (d.drawn_over() && !d.hex)) return notify("The tab in front is not a saved file: nothing on disk to compare it with");
     if (is_remote(d.ed.path)) return remote().compare(d);  // (shown when it has been read: disk_compare_show)
     std::string disk;
-    if (!fs_read(d.ed.path, &disk, 1ull << 30)) return notify("Cannot read " + base_name(d.ed.path));
+    if (const std::string& path = file_of(d); !fs_read(path, &disk, 1ull << 30)) return notify("Cannot read " + base_name(path));
     disk_compare_show(d.id, disk);
 }
 
@@ -505,9 +508,10 @@ void App::disk_compare_show(u64 doc, std::string_view disk) {
     std::vector<u32> off;
     std::vector<u8> style;
     i64 first = 0;
-    diff_text(disk, src->nb && !NotebookFeature::script(*src) ? notebooks().json_of(*src) : src->ed.buf.text(0, src->ed.buf.size()), &text, &off, &style, &first);  // (a notebook: as it would be saved)
+    const std::string was = src->hex ? hex_rows(disk) : encoding_text(disk, static_cast<Encoding>(src->encoding));  // (as this tab shows it)
+    diff_text(was, src->nb && !NotebookFeature::script(*src) ? notebooks().json_of(*src) : src->ed.buf.text(0, src->ed.buf.size()), &text, &off, &style, &first);  // (a notebook: as it would be saved)
     std::string host, there;
-    const std::string title = base_name(src->ed.path) + (split_remote(src->ed.path, &host, &there) ? " (against disk, " + host + ")" : " (against disk)");  // (another machine's names it)
+    const std::string title = (src->hex ? "Hex: " : "") + base_name(file_of(*src)) + (split_remote(src->ed.path, &host, &there) ? " (against disk, " + host + ")" : " (against disk)");  // (another machine's names it)
     Pane* const keep = pane_;
     pane_ = where;
     Doc* tab = nullptr;
@@ -755,6 +759,7 @@ bool reread_lines(Editor& ed, std::string_view now) {
 // changed, as they would of typing.
 void App::reread(Pane& p, Doc& d, const std::string* bytes) {
     constexpr u64 kInPlaceMost = 8u << 20;
+    d.hist_disk = false;  // (another program's text: kept in the local history before a save here takes its place)
     if (!d.nb && !d.mlx && d.encoding == 0 && !d.binary && !d.loading && d.ed.buf.size() <= kInPlaceMost && (bytes || !is_remote(d.ed.path))) {
         std::string read;
         const std::string* now = bytes;
@@ -836,6 +841,13 @@ void App::open_url(const std::string& url) {
 BLIT_COMMANDS(Desktop, 550) {
     cmds.own("Reveal in the file manager", {}, [this] { reveal_in_file_manager(pane_->doc->file()); });
     cmds.own("Compare with disk", {}, [this] { disk_compare(); });
+    cmds.own("Review the recovered text", {}, [this] { recovery().review(); });
+    cmds.own("Accept this recovered change", {}, [this] { recovery().decide_here(true); });
+    cmds.own("Discard this recovered change", {}, [this] { recovery().decide_here(false); });
+    cmds.own("Accept every recovered change", {}, [this] { recovery().decide(-1, -1, true); });
+    cmds.own("Discard every recovered change", {}, [this] { recovery().decide(-1, -1, false); });
+    cmds.own("Undo the last recovered change", {}, [this] { recovery().undo(); });
+    cmds.own("Bring back discarded text\xE2\x80\xA6", {}, [this] { recovery().bring_back(); });
     cmds.own("Compare two folders\xE2\x80\xA6", {}, [this] { folder_cmp().ask(); });
 }
 

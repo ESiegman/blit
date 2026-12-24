@@ -135,6 +135,7 @@
 #include "appsigsync.hpp"
 #include "appspeed.hpp"
 #include "appsql.hpp"
+#include "apprecovery.hpp"
 #include "appscratch.hpp"
 #include "appbookmarks.hpp"
 #include "appmacros.hpp"
@@ -413,7 +414,7 @@ struct App::Lent final : AppCore {
                     Pane* const in = p.get();
                     app.pane_ = in;
                     app.tab_close(i, true);
-                    if (keep != in) app.pane_ = keep;  // (else it may have closed with its last tab)
+                    app.keys_back(keep);
                     return;
                 }
     }
@@ -902,7 +903,7 @@ struct App::Lent final : AppCore {
             for (const std::shared_ptr<Doc>& x : p->docs)
                 if (x.get() == d) app.pane_ = p.get();
         app.save();
-        app.pane_ = keep;
+        app.keys_back(keep);  // (a script's handler of the save may close what it likes)
     }
     i64 build_problem_here() override { return app.clang_tools().build_problem_here(); }
     void job(std::function<std::function<void()>(std::stop_token)> work) override {
@@ -1465,7 +1466,7 @@ struct App::Lent final : AppCore {
         Pane* const focused = app.pane_;
         app.pane_ = in;
         app.tab_close(at, true);
-        app.pane_ = focused;
+        app.keys_back(focused);  // (its last tab closed: the split went with it)
     }
     bool tab_close_at(Pane* in, size_t at, bool force) override {
         app.focus_pane(in);
@@ -1815,8 +1816,13 @@ struct App::Lent final : AppCore {
         return out;
     }
 
-    std::string text_to_save(Doc& d) override { return d.nb && !NotebookFeature::script(d) ? app.notebooks().json_of(d) : d.ed.buf.text(0, d.ed.buf.size()); }
-    void history_before_save(Doc& d) override { app.history().before_save(d); }
+    bool text_to_save(Doc& d, std::string* out, std::string* err) override {
+        if (!d.nb || NotebookFeature::script(d)) return app.encodings().bytes(d, out, err);
+        return *out = app.notebooks().json_of(d), true;
+    }
+    bool sudo_goes_on(Doc& d, bool over) override { return app.disk_look(d, over, true) == App::DiskLook::kGo; }
+    void history_before_save(Doc& d, bool over) override { app.history().before_save(d, over); }
+    void history_saved_over(Doc& d, std::string was, std::string now) override { app.history().saved_over(d, std::move(was), std::move(now)); }
     void saved_as_root(Doc& d) override {
         app.history().saved(d);
         if (app.cfg_.git) app.git_->refresh();
@@ -2335,6 +2341,7 @@ struct App::Features {
     FwImageFeature fwimage{binary, core, core, core, core, core, core, core, core};
     VariantFeature variants{core, core, core, core, core};
     CmdBenchFeature cmd_bench{core, core, core, core, core};
+    RecoveryFeature recovery{core, core, core, core, core, core, core};
     ScratchFeature scratch{core, core, core};
     BookmarksFeature bookmarks{core, core, core, core, core, core};
     MacrosFeature macros{core, core, core, core};
@@ -2562,6 +2569,7 @@ DoctorFeature& App::doctor_tools() { return features().doctor_tools; }
 FwImageFeature& App::fwimage() { return features().fwimage; }
 VariantFeature& App::variants() { return features().variants; }
 CmdBenchFeature& App::cmd_bench() { return features().cmd_bench; }
+RecoveryFeature& App::recovery() { return features().recovery; }
 ScratchFeature& App::scratch() { return features().scratch; }
 BookmarksFeature& App::bookmarks() { return features().bookmarks; }
 MacrosFeature& App::macros() { return features().macros; }

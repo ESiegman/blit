@@ -550,6 +550,21 @@ if(BLIT_DEV)
     add_executable(blit_safewrite_test tests/safewrite_test.cpp)
     target_link_libraries(blit_safewrite_test PRIVATE blit_core)
     add_test(NAME safewrite COMMAND blit_safewrite_test)
+    # Unsaved text kept for a crash: two runs in one folder, one that ended
+    # (tests/unsaved_test.cpp); which folders and scripts are trusted
+    # (tests/trust_test.cpp).
+    add_executable(blit_unsaved_test tests/unsaved_test.cpp)
+    target_link_libraries(blit_unsaved_test PRIVATE blit_core)
+    add_test(NAME unsaved COMMAND blit_unsaved_test)
+    # Changes looked over one by one (changepick.hpp), and the recovered text
+    # that was discarded, kept for a while (discarded.hpp).
+    add_executable(blit_recovered_test tests/recovered_test.cpp src/editor/changepick.cpp src/editor/git.cpp src/editor/conflictread.cpp src/editor/jj.cpp src/editor/trust.cpp)
+    target_link_libraries(blit_recovered_test PRIVATE blit_core)
+    add_test(NAME recovered COMMAND blit_recovered_test)
+    add_executable(blit_trust_test tests/trust_test.cpp src/editor/trust.cpp)
+    target_include_directories(blit_trust_test PRIVATE src/editor)
+    target_link_libraries(blit_trust_test PRIVATE blit_core blit_monocypher)
+    add_test(NAME trust COMMAND blit_trust_test)
     # blit's state in SQLite: WAL, migrations, caps, a damaged file moved
     # aside (tests/statedb_test.cpp); changes to many files as one
     # transaction, undone and redone (tests/filetx_test.cpp).
@@ -1197,7 +1212,7 @@ if(BLIT_DEV)
   target_link_libraries(blit_vulnscan_test PRIVATE blit_lsp blit_core)
   add_test(NAME vulnscan COMMAND blit_vulnscan_test ${CMAKE_SOURCE_DIR}/tests/vulnscan)
   # Tests' expected files that changed, and C++ tests where they are defined (tests/goldenfiles_test.cpp).
-  add_executable(blit_goldenfiles_test tests/goldenfiles_test.cpp src/editor/goldenfiles.cpp src/editor/git.cpp src/editor/conflictread.cpp src/editor/jj.cpp src/editor/tests.cpp src/editor/cargotests.cpp src/editor/checkfail.cpp src/editor/dejagnutests.cpp src/editor/littests.cpp src/editor/trust.cpp)
+  add_executable(blit_goldenfiles_test tests/goldenfiles_test.cpp src/editor/goldenfiles.cpp src/editor/changepick.cpp src/editor/git.cpp src/editor/conflictread.cpp src/editor/jj.cpp src/editor/tests.cpp src/editor/cargotests.cpp src/editor/checkfail.cpp src/editor/dejagnutests.cpp src/editor/littests.cpp src/editor/trust.cpp)
   target_link_libraries(blit_goldenfiles_test PRIVATE blit_core)
   add_test(NAME goldenfiles COMMAND blit_goldenfiles_test)
   # A Jujutsu repository read from what jj prints, and Git's and Jujutsu's actions side by side (tests/jjread_test.cpp).
@@ -1496,6 +1511,8 @@ if(BLIT_DEV)
     blit_drive_test(edit)
     blit_drive_test(columnedit)
     blit_drive_test(testing)
+    # Text brought back after a crash, looked over against the disk (apprecovery.cpp).
+    blit_drive_test(recovery)
     # Tests' expected files that changed, looked over in a tab and accepted or not (apptestgolden.cpp).
     blit_drive_test(golden)
     # The run and debug buttons beside GoogleTest's and Catch2's tests, by stand-ins for both and for the debugger.

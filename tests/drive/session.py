@@ -75,6 +75,8 @@ def session_of(t, folder):
     """The file its session was written in ("" for none)."""
     s = t.path("sessions")
     for n in sorted(os.listdir(s)) if os.path.isdir(s) else []:
+        if os.path.isdir(os.path.join(s, n)):
+            continue  # (kept texts)
         with open(os.path.join(s, n)) as f:
             if "folder\t" + folder in f.read().split("\n"):
                 return os.path.join(s, n)
@@ -332,7 +334,8 @@ def test_unsaved_snapshots(t):
     # A blit ended without being asked (killed, or the machine went down):
     # the folder opened again has the changes it had not saved, a new file's
     # too, written a while after typing (BLIT_SNAPSHOT_MS here); a file
-    # changed on disk since keeps its own text, and the changes go in a new tab.
+    # changed on disk since keeps its own text, and the changes wait in the
+    # review of recovered text (tests/drive/recovery.py).
     setup(t)
     W = t.path("work")
     t.env["BLIT_SNAPSHOT_MS"] = "100"
@@ -346,33 +349,115 @@ def test_unsaved_snapshots(t):
         b.proc.wait(timeout=30)
 
     killed("frame;key:cmd+1;frame;open:{W}/notes.txt;key:End;text: and more;key:cmd+n;text:a new one;frame;snapwait;frame".format(W=W))
-    snaps = sorted(os.listdir(session_of(t, W) + ".unsaved"))
-    t.check("two snapshots kept, named in the session", [len(snaps)] + [l.split("\t")[5].replace(t.dir, "~") for l in open(session_of(t, W)).read().split("\n") if l.startswith("snap\t")],
-            [2, "~/work/notes.txt", ""])
+    t.check("two snapshots kept, named in the run's list", unsaved(t, session_of(t, W) + ".unsaved"), ["", "~/work/notes.txt"])
     got = run(t, "frame;dump;key:cmd+1;frame;statusdump;lsptext;key:cmd+2;frame;statusdump;lsptext;key:cmd+1;key:cmd+z;frame;statusdump;lsptext;key:cmd+shift+z;snapwait", W)
     t.check("brought back: the file's changes in its tab, not saved; the new file's in a new tab; one undo, the text on disk", got,
-            ">[notes.txt untitled*] ;; notes.txt ● | Ln 1, Col 15 Spaces: 4 LF Plain text ;; notes and more / second line / third /  ;; "
+            ">[notes.txt untitled Recovered text*] ;; notes.txt ● | Ln 1, Col 15 Spaces: 4 LF Plain text ;; notes and more / second line / third /  ;; "
             "untitled ● | Ln 1, Col 10 Spaces: 4 LF Plain text ;; a new one ;; notes.txt | Ln 1, Col 6 Spaces: 4 LF Plain text ;; notes / second line / third / ")
-    t.check("(still kept, the undo put back: that run was ended by its script, not by quitting)", len(os.listdir(session_of(t, W) + ".unsaved")), 2)
-    # Changed on disk since: its own text, and the changes in a new tab.
+    t.check("(still kept, the undo put back: that run was ended by its script, not by quitting)", unsaved(t, session_of(t, W) + ".unsaved"), ["", "~/work/notes.txt"])
+    # Changed on disk since: its own text, and the changes to look over.
     t.write("work/notes.txt", "notes changed elsewhere\n")
-    got = run(t, "frame;dump;key:cmd+1;frame;lsptext;key:cmd+2;frame;lsptext;key:cmd+3;frame;lsptext", W)
-    t.check("changed on disk since: said, the file as it is, the changes in a new tab", got,
-            "blit: notes.txt changed on disk after blit kept its unsaved changes: they are in a new tab ;; >[notes.txt untitled untitled*] ;; "
-            "notes changed elsewhere /  ;; notes and more / second line / third /  ;; a new one")
+    got = run(t, "frame;dump;recoverdump;key:cmd+1;frame;lsptext;key:cmd+2;frame;lsptext", W)
+    t.check("changed on disk since: the file as it is, the changes to look over", ("notes.txt  changed on disk since: these are not in its tab yet" in got, "+ notes and more" in got, got.split(" ;; ")[0], got.split(" ;; ")[2:]),
+            (True, True, ">[notes.txt untitled Recovered text*]", ["notes changed elsewhere / ", "a new one"]))
     # Saved, and closed without saving: their snapshots go.
-    killed("frame;key:cmd+1;frame;key:{top};key:End;text:!;key:cmd+s;snapwait;command:Close the tab;command:Close the tab;command:Close the tab;snapwait;frame".format(top="cmd+Up" if t.mac else "ctrl+Home"))
-    t.check("saved, and closed unsaved: none kept, none named", [os.path.exists(session_of(t, W) + ".unsaved"), "snap\t" in open(session_of(t, W)).read()], [False, False])
+    killed("frame;command:Discard every recovered change;frame;key:cmd+1;frame;key:{top};key:End;text:!;key:cmd+s;snapwait;command:Close the tab;command:Close the tab;command:Close the tab;snapwait;frame".format(top="cmd+Up" if t.mac else "ctrl+Home"))
+    t.check("saved, and closed unsaved: none kept", os.path.exists(session_of(t, W) + ".unsaved"), False)
     t.check("(what was saved)", open(t.path("work/notes.txt")).read(), "notes changed elsewhere!\n")
     # Quitting, the changes not saved ("Don't Save"): none kept.
     run(t, "frame;quit", W)
-    t.check("quit with Don't Save: no snapshot kept, none named", [os.path.exists(session_of(t, W) + ".unsaved"), "snap\t" in open(session_of(t, W)).read()], [False, False])
+    t.check("quit with Don't Save: no snapshot kept", os.path.exists(session_of(t, W) + ".unsaved"), False)
+
+
+def unsaved(t, folder):
+    """The files whose text is kept in a folder of snapshots ("" a new one's), by the lists there; the texts that are not there named as missing."""
+    out = []
+    for f in sorted(os.listdir(folder)) if os.path.isdir(folder) else []:
+        if f.endswith(".list"):
+            for l in open(os.path.join(folder, f)).read().splitlines():
+                out.append(l.split("\t")[5].replace(t.dir, "~") + ("" if os.path.exists(os.path.join(folder, l.split("\t")[1])) else " (missing)"))
+    return sorted(out)
+
+
+def end_hard(b):
+    """As a crash or a power cut ends it."""
+    b.proc.kill()
+    b.proc.wait(timeout=30)
+
+
+def test_two_on_one_folder(t):
+    # Two blits with the same folder: each keeps its own unsaved text there
+    # and takes away none of the other's; ended without being asked, both
+    # texts come back.
+    setup(t)
+    W = t.path("work")
+    t.env["BLIT_SNAPSHOT_MS"] = "50"
+    one, two = t.blit(W), t.blit(W)
+    one("frame;key:cmd+n;text:from the first;frame;snapwait")
+    two("frame;key:cmd+n;text:from the second;frame;snapwait")
+    one("text: and on;frame;snapwait")
+    kept = session_of(t, W) + ".unsaved"
+    t.check("both kept", unsaved(t, kept), ["", ""])
+    end_hard(one)
+    two("text:!;frame;snapwait")
+    t.check("one gone: its text is left for the next, the other's its own", unsaved(t, kept), ["", ""])
+    end_hard(two)
+    got = run(t, "frame;key:cmd+1;frame;lsptext;key:cmd+2;frame;lsptext;key:cmd+3;frame;lsptext;snapwait", W)
+    t.check("both back", ("from the first and on" in got, "from the second!" in got), (True, True))
+    t.check("and kept again as this run's", unsaved(t, kept), ["", ""])
+
+
+def test_a_window_with_no_folder(t):
+    # A blit with no project folder, ended without being asked: what it had
+    # not saved is there when blit starts again, whatever folder it is given;
+    # the file it was started with in front. The scratch tabs too.
+    setup(t)
+    t.env["BLIT_SNAPSHOT_MS"] = "50"
+    t.env["BLIT_SCRATCH_DIR"] = t.path("scratch")
+    b = t.blit(t.path("work/notes.txt"))
+    b("frame;key:End;text: and more;command:New scratch tab;text:a scratch;frame;snapwait")
+    end_hard(b)
+    got = run(t, "frame;dump;lsptext;key:cmd+1;frame;lsptext;key:cmd+2;frame;lsptext;key:cmd+3;frame;lsptext;snapwait", t.path("other/x.txt"))
+    t.check("both back, the file blit was given in front", got,
+            ">[x.txt* notes.txt untitled] ;; other /  ;; other /  ;; notes and more / second line / third /  ;; a scratch")
+    # Quit: the scratch tab is kept its own way, once.
+    run(t, "frame;snapwait;quit")
+    t.check("quit: the scratch tab with the others kept through quits, and no longer here",
+            (sorted(os.listdir(t.path("scratch"))), unsaved(t, os.path.join(os.path.dirname(t.env["BLIT_RECENT_FILE"]), "sessions", "loose.unsaved"))), (["scratch-001.txt"], []))
+    b = t.blit()
+    b("frame;snapwait")
+    t.check("a crash after a start: the scratch tab once, not twice", (b.last("dump"), os.listdir(t.path("scratch"))), (">[untitled*]", []))
+    end_hard(b)
+    t.check("back again", run(t, "frame;dump;lsptext"), ">[untitled*] ;; a scratch")
+
+
+def test_snapshots_that_cannot_be_written(t):
+    # A folder that cannot be written in (a full disk, as well as a test
+    # can): said once, and written once it can be, with nothing typed since.
+    if os.geteuid() == 0:
+        return
+    setup(t)
+    t.env["BLIT_SNAPSHOT_MS"] = "50"
+    W = t.path("work")
+    run(t, "frame;key:End;frame;snapwait", W)
+    kept = session_of(t, W) + ".unsaved"
+    os.makedirs(kept)
+    os.chmod(kept, 0o555)
+    b = t.blit(W)
+    try:
+        b("frame;key:cmd+n;text:one;frame;messagewait:could not be kept;text: two;frame;wait:600;frame")
+    finally:
+        os.chmod(kept, 0o755)
+    t.check("said, once", len([l for sent, a in b.transcript for l in a.get("log", []) + a.get("out", []) if "could not be kept" in l]), 1)
+    b("wait:300;snapwait")
+    end_hard(b)
+    t.check("written once it could be", run(t, "frame;lsptext", W).split(" ;; ")[-1], "one two")
 
 
 def test_unsaved_snapshots_there(t):
     # Another machine's file: its unsaved changes kept here too (the
     # snapshots are this machine's), put back once the file has come from
-    # there; in a new tab, and said, if it has changed there since.
+    # there; to be looked over, and said, if it has changed there since.
     setup(t)
     t.env["BLIT_SNAPSHOT_MS"] = "100"
     R = "ssh://box%s/far" % t.path("there")
@@ -386,14 +471,14 @@ def test_unsaved_snapshots_there(t):
         b.proc.wait(timeout=30)
 
     killed("folder:%s;open:%s/a.txt;remotewait;frame;key:End;text: more;frame;snapwait;frame" % (R, R))
-    t.check("kept, named in the session", [l.split("\t")[5].replace(t.dir, "~") for l in open(session_of(t, R)).read().split("\n") if l.startswith("snap\t")],
-            ["ssh://box~/there/far/a.txt"])
+    t.check("kept, named in the run's list", unsaved(t, session_of(t, R) + ".unsaved"), ["ssh://box~/there/far/a.txt"])
     got = run(t, "remotewait;frame;settle;frame;lsptext", R)
-    t.check("brought back once it has come", got, "one more / two / three / ")
+    t.check("brought back once it has come", got.split(" ;; ")[-1], "one more / two / three / ")
     t.write("there/far/a.txt", "one changed there\ntwo\nthree\n")
-    got = run(t, "remotewait;frame;settle;frame;dump;lsptext", R)
-    t.check("changed there since: said, the file as it is there, the changes in a new tab", got,
-            "blit: a.txt changed on its machine after blit kept its unsaved changes: they are in a new tab ;; >[a.txt untitled*] ;; one more / two / three / ")
+    got = run(t, "remotewait;frame;settle;frame;dump;lsptext;command:Review the recovered text;frame;recoverdump", R)
+    t.check("changed there since: said, the file as it is there", got.split(" ;; ")[:3],
+            ["blit: Text blit kept from before it ended differs from what is on disk: 1 change in 1 file", ">[a.txt*]", "one changed there / two / three / "])
+    t.check("the changes to look over", ("a.txt  changed on its machine since: these are not in its tab yet" in got, "+ one more" in got), (True, True))
 
 
 def test_folds_and_terminals(t):
