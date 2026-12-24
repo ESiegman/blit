@@ -17,3 +17,7 @@ rocgdb 16.3 (ROCm 7.14's, beside ROCm 10.1's runtime) on an MI300X VF
 
 `p/x $exec` printed 0xffffffffffffffff and `p $exec` 18446744073709551615:
 every lane on is all 64 bits.
+
+session.txt puts these answers together for tests/gdbsession.py to play back
+as a rocgdb: the lists are the files here; the thread list's few names, the
+frame and the lane's number, which DAP asks for, are written out from them.

@@ -77,7 +77,7 @@ std::vector<GpuWave> read_gpu_waves(std::string_view text) {
     return out;
 }
 
-std::string gpu_waves_text(const std::vector<GpuWave>& waves, const std::string& filter, std::vector<i64>* thread_of, const std::string& root) {
+std::string gpu_waves_text(const std::vector<GpuWave>& waves, const std::string& filter, std::vector<i64>* thread_of, const std::string& root, const GpuWords& words) {
     thread_of->clear();
     std::string out;
     auto add = [&](const std::string& l, i64 thread) {
@@ -96,14 +96,22 @@ std::string gpu_waves_text(const std::vector<GpuWave>& waves, const std::string&
         if (!root.empty() && f.starts_with(root) && f.size() > root.size() && f[root.size()] == '/') f.remove_prefix(root.size() + 1);
         return std::string(f) + ":" + std::to_string(g.line);
     };
+    auto title = [](std::string_view word) {
+        std::string t(word);
+        t[0] = static_cast<char>(std::toupper(static_cast<unsigned char>(t[0])));
+        return t;
+    };
+    auto count = [](size_t n, std::string_view one, std::string_view many) { return std::to_string(n) + " " + std::string(n == 1 ? one : many); };
+    auto waves_of = [&](size_t n) { return count(n, words.wave, words.waves); };
+    auto unit = [](const GpuWave& g) { return g.unit.empty() ? "thread " + std::to_string(g.thread) : g.unit; };
     auto name = [](const GpuWave& g) { return g.group + "/" + std::to_string(g.index); };
-    std::string head = std::to_string(waves.size()) + (waves.size() == 1 ? " GPU wave" : " GPU waves") + " in " + std::to_string(dispatches.size()) +
-                       (dispatches.size() == 1 ? " dispatch" : " dispatches");
-    if (cur) head += " \xC2\xB7 stopped: wave " + name(*cur) + " at " + where(*cur) + " (thread " + std::to_string(cur->thread) + ")";
+    std::string head = count(waves.size(), "GPU " + std::string(words.wave), "GPU " + std::string(words.waves)) + " in " + count(dispatches.size(), words.dispatch, words.dispatches);
+    if (cur) head += " \xC2\xB7 stopped: " + std::string(words.wave) + " " + name(*cur) + " at " + where(*cur) + " (" + unit(*cur) + ")";
     add(head, cur ? cur->thread : 0);
     // (A filter with a colon is a dispatch's id, "1:1:2:"; else part of a work-group's and wave's name.)
     const bool by_dispatch = filter.find(':') != std::string::npos;
-    if (!filter.empty()) add(by_dispatch ? "only dispatch " + filter.substr(0, filter.size() - (filter.ends_with(':') ? 1 : 0)) + "'s waves (/ and nothing: all)" : "only the waves with \"" + filter + "\" in their work-group", 0);
+    if (!filter.empty()) add(by_dispatch ? "only " + std::string(words.dispatch) + " " + filter.substr(0, filter.size() - (filter.ends_with(':') ? 1 : 0)) + "'s " + std::string(words.waves) + " (/ and nothing: all)"
+                                         : "only the " + std::string(words.waves) + " with \"" + filter + "\" in their " + std::string(words.group), 0);
     // Groups: (dispatch, kernel), then their places, in the order they came, the current one's first.
     struct Place {
         std::string where;
@@ -130,14 +138,14 @@ std::string gpu_waves_text(const std::vector<GpuWave>& waves, const std::string&
     for (Group& x : groups) {
         std::ranges::stable_partition(x.places, [&](const Place& p) { return holds(p.waves); });
         add("", 0);
-        add("Dispatch " + x.dispatch + " \xC2\xB7 " + x.kernel + " \xC2\xB7 " + std::to_string(x.count) + (x.count == 1 ? " wave" : " waves"), x.places[0].waves[0]->thread);
+        add(title(words.dispatch) + " " + x.dispatch + " \xC2\xB7 " + x.kernel + " \xC2\xB7 " + waves_of(x.count), x.places[0].waves[0]->thread);
         for (Place& p : x.places) {
             std::ranges::stable_partition(p.waves, [&](const GpuWave* g) { return g == cur; });
-            add("  " + p.where + " \xC2\xB7 " + std::to_string(p.waves.size()) + (p.waves.size() == 1 ? " wave" : " waves"), p.waves[0]->thread);
+            add("  " + p.where + " \xC2\xB7 " + waves_of(p.waves.size()), p.waves[0]->thread);
             for (const GpuWave* g : p.waves) {
                 std::string n = name(*g);
                 if (n.size() < 16) n.resize(16, ' ');  // (in columns: the names are ASCII)
-                add((g == cur ? "  \xE2\x96\xB6 " : "    ") + n + "  thread " + std::to_string(g->thread), g->thread);
+                add((g == cur ? "  \xE2\x96\xB6 " : "    ") + n + "  " + unit(*g), g->thread);
             }
         }
     }
@@ -284,18 +292,6 @@ std::vector<GpuDumpWave> read_debug_agent_dump(std::string_view text) {
         else if (t.starts_with("=> ")) at_pc = true;
     }
     return out;
-}
-
-bool gpu_address_space(std::string_view typed, std::string* space, std::string* rest) {
-    static constexpr std::string_view kSpaces[] = {"global", "local", "private_lane", "private_wave", "generic"};
-    while (!typed.empty() && typed.front() == ' ') typed.remove_prefix(1);
-    for (const std::string_view k : kSpaces) {
-        if (!typed.starts_with(k) || typed.size() <= k.size() || typed[k.size()] != '#') continue;
-        *space = k == "global" ? std::string() : std::string(k);
-        *rest = std::string(typed.substr(k.size() + 1));
-        return true;
-    }
-    return false;
 }
 
 std::vector<int> read_gdb_x_bytes(std::string_view text, size_t count) {

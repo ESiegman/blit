@@ -1,0 +1,25 @@
+=== says blit-debugger: gdb (rocgdb)
+=== focus 5:5
+=== lane lane (\d+)
+>>> threads
+{"threads":[{"id":1,"name":"k"},{"id":2,"name":"k"},{"id":3,"name":"k"},{"id":5},{"id":6},{"id":7},{"id":8},{"id":9},{"id":10},{"id":11},{"id":12}]}
+>>> stackTrace
+{"stackFrames":[{"id":0,"name":"vadd","line":11,"column":0,"source":{"name":"k.hip","path":"DIR/k.hip"}}],"totalFrames":1}
+>>> catch hiperr
+Catchpoint 1 (hiperr)
+>>> info threads < info-threads.txt
+>>> info lanes < info-lanes.txt
+>>> info registers vector < info-registers-vector.txt
+>>> info dispatches < info-dispatches.txt
+>>> info agents < info-agents.txt
+>>> info queues < info-queues.txt
+>>> p/x $exec
+$1 = 0xffffffffffffffff
+>>> p $_lane_count
+$2 = 64
+>>> 5:5 | p $_lane
+$3 = 5
+>>> 5:0 | p $_lane
+$3 = 0
+>>> 5:9 | p $_lane
+$3 = 9

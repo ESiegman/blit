@@ -1,6 +1,6 @@
 # Debugging and profiling
 
-The debugger (lldb-dap, gdb, rocgdb or debugpy), recordings you can run backwards and ask questions of (rr), and the Profile tab: flame graphs, causal profiles (Coz), counters, energy, and sweeps over parameters.
+The debugger (lldb-dap, gdb, rocgdb, cuda-gdb or debugpy), recordings you can run backwards and ask questions of (rr), and the Profile tab: flame graphs, causal profiles (Coz), counters, energy, and sweeps over parameters.
 
 On this page:
 
@@ -365,7 +365,7 @@ window that runs them: [Debugging scripts](plugins.md#debugging-scripts).
   environment names their rank (Open MPI's `OMPI_COMM_WORLD_RANK`, PMIx's,
   MPICH's `PMI_RANK`, Slurm's `SLURM_PROCID`), launchers and shells left
   out, of the Run button's program (else the one most of them run), on
-  the project's machine; a HIP program's with rocgdb. On Linux.
+  the project's machine; a HIP program's with rocgdb, a CUDA program's with cuda-gdb. On Linux.
 - **Completing what is evaluated.** Tab in the Evaluate box completes
   what is typed as the debugger would: one answer goes in, several that
   share more than is typed that much, else a list of them to choose from.
@@ -453,49 +453,75 @@ tab's **d** and Option-click on a test's mark debug a pytest test this
 way too: debugpy runs pytest on it in the project's folder
 (`python -m pytest path::Class::test -x -q`; a parametrised test at the
 cursor, all its cases, as running it there does), and it stops at
-breakpoints in the test and in the code it calls. A program with HIP's code for the GPU in it is debugged with
-ROCm's `rocgdb`, where there is one (on the PATH, in `$ROCM_PATH/bin`,
-`/opt/rocm/bin` or the newest `/opt/rocm-*/bin`): a breakpoint in a kernel stops a GPU wave there, with the
-kernel's frame and variables. A HIP call that fails stops the program too
-(rocgdb's `catch hiperr`); "Stop when a HIP call fails (on or off)" turns
-that off, from the next session. The GPU's waves, named by their work-group
-and number ("GPU wave (0,0,0)/0"), are one row under the program's own
-threads, *GPU waves* and how many (there may be thousands): Right or Enter
-lists them below the variables (Left shuts the list), and the wave that
-stopped, and the one whose stack is shown, are under that row all the
-same. While it is stopped in a wave, the status bar says which, and its
-lane: `wave (3,0,0)/1 lane 5`. *Show memory at…* reads a GPU address
-space too, written as rocgdb writes one (`local#0x10` for the work-group's
-LDS, `private_lane#0x0` for the lane's scratch, `private_wave#`), at the
-current wave and lane; a pointer rocgdb prints in one opens there.
-"Show the GPU's waves" lists them in a tab of their own, grouped by
+breakpoints in the test and in the code it calls. A program on another machine (`ssh://host/...`) is
+debugged there, with that machine's debugger, its source opened from
+there; F5 waits for nothing there: the Debug tab says *Starting on host…*,
+and F5 again (or Shift+F5) calls it off. Stopping never waits for the
+debugger to end. Build what is debugged with `-g` (and `-O0` to step
+through it as written).
+
+### HIP and CUDA kernels
+
+A program with GPU code in it is debugged with its vendor's gdb, where
+there is one: HIP's with ROCm's `rocgdb` (on the PATH, in
+`$ROCM_PATH/bin`, `/opt/rocm/bin` or the newest `/opt/rocm-*/bin`), CUDA's
+with `cuda-gdb` (on the PATH, in `$CUDA_HOME/bin`, `$CUDA_PATH/bin`,
+`/usr/local/cuda/bin`, `/opt/cuda/bin` or the newest
+`/usr/local/cuda-*/bin`; of CUDA 13.2 or newer). Where it is missing or too
+old, blit says so and debugs the CPU's code. Everything below is the same
+with both, in the words of each: what AMD calls a wave of a work-group in a
+dispatch, NVIDIA calls a warp of a block in a kernel launched.
+
+A breakpoint in a kernel stops a GPU wave there, with the kernel's frame
+and variables. A HIP or CUDA call that fails stops the program too
+(rocgdb's `catch hiperr`, cuda-gdb's `set cuda api_failures stop`); "Stop
+when a HIP or CUDA call fails (on or off)" (`\dgh`) turns that off, from the
+next session. A kernel that made a bad access stops with what it did and in
+which lane (`Warp Illegal Address in lane 5`). A GPU core dump opens as any
+core does ("Debug a core file…"), CUDA's (`CUDA_ENABLE_COREDUMP_ON_EXCEPTION=1`)
+included.
+
+The GPU's waves, named by their work-group and number ("GPU wave
+(0,0,0)/0", "GPU warp (2,0,0)/1"), are one row under the program's own
+threads, *GPU waves* or *GPU warps* and how many (there may be thousands):
+Right or Enter lists them below the variables (Left shuts the list), and
+the wave that stopped, and the one whose stack is shown, are under that row
+all the same. While it is stopped in a wave, the status bar says which, and
+its lane: `wave (3,0,0)/1 lane 5`.
+
+"Show the GPU's waves" (`\dgw`) lists them in a tab of their own, grouped by
 dispatch, kernel and place (file and line) with how many are at each, the
 one that stopped first, and under the heading the current wave's lanes as
-a row of cells, lit where its exec mask has the lane; Enter on a wave
-makes it the current thread, Enter on a lane's cell the current lane (its
-variables then that work-item's), and `/` keeps only the waves whose
-work-group has what is typed. "Show the GPU's vector registers" shows the
-current wave's `v` registers as rows and its lanes as columns (`f` as
-floats, `x` hex again), the lanes exec leaves out muted. "Show the GPU's
-dispatches" lists rocgdb's dispatches, agents and queues.
+a row of cells, lit where it is active; Enter on a wave makes it the
+current thread, Enter on a lane's cell the current lane (its variables then
+that work-item's), and `/` keeps only the waves whose work-group has what
+is typed. "Show the GPU's vector registers" (`\dgr`) shows the current
+wave's registers as rows and its lanes as columns (`f` as floats, `x` hex
+again), the lanes that are not active muted: rocgdb's `v` registers, or
+each lane's `R` registers from cuda-gdb. "Show the GPU's dispatches"
+(`\dgd`) lists rocgdb's dispatches, agents and queues, or cuda-gdb's
+kernels, devices and SMs; Enter on a dispatch or a kernel shows its waves
+alone.
+
+*Show memory at…* reads a GPU address space too, written as rocgdb writes
+one, at the current wave and lane: `local#0x10` for the work-group's LDS,
+`private_lane#0x0` for the lane's scratch and `private_wave#` with rocgdb;
+`shared#0x10` for the block's shared memory, `local#`, `parameter#` and
+`constant#` with cuda-gdb. A pointer into one opens there (`&seen`, an array
+in shared memory). Past where the memory ends, `??`.
 
 ### A value in each lane
 
 "Show a value in each GPU lane…" asks for
 expressions (`i; a[i]; acc`, `;` between them) and prints each for every
 active lane of the current wave, in a *GPU lanes* tab: a lane a line,
-with its work-item (`[5,0,0]`, from rocgdb's `info lanes`) and its
+with its work-item (`[5,0,0]`, or CUDA's thread, `(35,0,0)`) and its
 values, a value that differs from what most lanes have in the accent, so
 that the lane that went its own way stands out, and the lanes the exec
 mask leaves out muted, with no value. Each lane is chosen in turn
-(rocgdb's `lane N`) and the expressions printed there, then the lane it
+(rocgdb's `lane N`, cuda-gdb's `cuda … lane N`) and the expressions printed there, then the lane it
 was on chosen again; at each stop while the tab is open it is asked
-again. Enter on a lane makes it the current lane. A program on another machine (`ssh://host/...`) is
-debugged there, with that machine's debugger, its source opened from
-there; F5 waits for nothing there: the Debug tab says *Starting on host…*,
-and F5 again (or Shift+F5) calls it off. Stopping never waits for the
-debugger to end. Build what is debugged with `-g` (and `-O0` to step
-through it as written).
+again. Enter on a lane makes it the current lane.
 
 ### Vector registers
 

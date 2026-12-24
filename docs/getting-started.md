@@ -82,6 +82,7 @@ work uses:
 | Verilog, SystemVerilog, VHDL | Icarus Verilog or Verilator, slang-server or verible, GHDL or nvc and vhdl_ls, yosys | simulation, the language servers, schematics |
 | FPGAs | Vivado, or yosys and nextpnr; openFPGALoader | builds and programming the board |
 | GPUs (HIP) | ROCm: hipcc or amdclang++, rocgdb, rocprofv3 | building, debugging, profiling |
+| GPUs (CUDA) | the CUDA toolkit: cuda-gdb, compute-sanitizer | debugging, memory errors and races |
 | Microcontrollers | Arm's GCC, probe-rs or OpenOCD, gdb; ESP-IDF for an ESP32 | building, flashing, debugging the board |
 
 Each kind's page starts with what works out of the box. `blit --doctor`

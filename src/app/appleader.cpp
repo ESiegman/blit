@@ -866,7 +866,7 @@ std::vector<Leaf> leader_tree() {
     cmd("dgw", "waves", "Show the GPU's waves");
     cmd("dgr", "vector registers", "Show the GPU's vector registers");
     cmd("dgd", "dispatches", "Show the GPU's dispatches");
-    cmd("dgh", "stop on HIP error", "Stop when a HIP call fails (on or off)");
+    cmd("dgh", "stop on GPU API error", "Stop when a HIP or CUDA call fails (on or off)");
     cmd("dgi", "kernel ISA\xE2\x80\xA6", "Show a program's GPU code (ISA)\xE2\x80\xA6");
     cmd("dgn", "next form of the ISA", "Show another form of the GPU code");
     cmd("dgT", "Triton kernel\xE2\x80\xA6", "Show a Triton kernel's GPU code\xE2\x80\xA6");
@@ -883,6 +883,7 @@ std::vector<Leaf> leader_tree() {
     cmd("dgp", "clangd host / GPU", "Switch clangd between the host's and the GPU's view of HIP files");
     cmd("dgH", "hipify, shown first", "Port the file from CUDA (hipify, shown first)");
     cmd("dgL", "porting lint", "Look for CUDA's assumptions in the file (porting lint)");
+    cmd("dge", "memory errors, races\xE2\x80\xA6", "Check a GPU program for memory errors and races\xE2\x80\xA6");
     cmd("dgM", "memory accesses\xE2\x80\xA6", "Check the GPU kernels' memory accesses (Omniprobe)\xE2\x80\xA6");
     cmd("dgO", "open Omniprobe report\xE2\x80\xA6", "Open an Omniprobe report of the GPU's memory accesses\xE2\x80\xA6");
     cmd("dgS", "sweep\xE2\x80\xA6", "Sweep a command over parameters\xE2\x80\xA6");

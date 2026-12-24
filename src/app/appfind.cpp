@@ -1276,6 +1276,10 @@ void App::Find::load_commands(App& a) {
             {"Split to the right", " split editor"},
             {"Close the tab", " close editor"},
             {"Show what this is", " hover"},
+            {"Show the GPU's waves", " warps cuda threads lanes"},
+            {"Show the GPU's vector registers", " cuda warp lanes"},
+            {"Show the GPU's dispatches", " cuda kernels devices agents queues"},
+            {"Check a GPU program for memory errors and races\xE2\x80\xA6", " asan racecheck memcheck cuda compute-sanitizer"},
         };
         for (const auto& [title, also] : kAlso)
             if (it.title == title) words += also;
