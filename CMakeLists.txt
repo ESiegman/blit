@@ -331,7 +331,7 @@ if(BLIT_DEV)
   target_link_libraries(blit_memmap_test PRIVATE blit_core blit_view blit_syntax)
   add_test(NAME memmapread COMMAND blit_memmap_test ${CMAKE_CURRENT_SOURCE_DIR}/tests/memmap)
   # What a flash will hold: checked, drawn, found in a project's files; how full the linker's regions are (tests/flashlayout_test.cpp).
-  add_executable(blit_flashlayout_test tests/flashlayout_test.cpp src/editor/flashlayout.cpp src/editor/flashparts.cpp src/editor/flashfind.cpp src/editor/regionuse.cpp src/editor/tclread.cpp src/editor/espparts.cpp src/editor/embcheck.cpp src/editor/flash.cpp src/editor/zephyrproj.cpp src/editor/engine.cpp src/editor/diagramtab.cpp src/editor/raster.cpp src/editor/diagram.cpp src/editor/flowchart.cpp src/editor/classdiagram.cpp src/editor/sequence.cpp src/editor/pie.cpp src/editor/gantt.cpp src/editor/mindmap.cpp src/editor/wavedrom.cpp src/editor/timingcheck.cpp ${BLIT_DIAGRAM_LANGUAGES} src/editor/markdown.cpp src/editor/look.cpp)
+  add_executable(blit_flashlayout_test tests/flashlayout_test.cpp src/editor/flashlayout.cpp src/editor/flashparts.cpp src/editor/devicetree.cpp src/editor/flashfind.cpp src/editor/regionuse.cpp src/editor/tclread.cpp src/editor/espparts.cpp src/editor/embcheck.cpp src/editor/flash.cpp src/editor/zephyrproj.cpp src/editor/engine.cpp src/editor/diagramtab.cpp src/editor/raster.cpp src/editor/diagram.cpp src/editor/flowchart.cpp src/editor/classdiagram.cpp src/editor/sequence.cpp src/editor/pie.cpp src/editor/gantt.cpp src/editor/mindmap.cpp src/editor/wavedrom.cpp src/editor/timingcheck.cpp ${BLIT_DIAGRAM_LANGUAGES} src/editor/markdown.cpp src/editor/look.cpp)
   target_link_libraries(blit_flashlayout_test PRIVATE blit_core blit_view blit_syntax)
   add_test(NAME flashlayoutread COMMAND blit_flashlayout_test ${CMAKE_CURRENT_SOURCE_DIR}/tests/flashlayout)
   # Packed streams unpacked, and the filesystems, archives and images inside other files found and opened, made by the tools that make them (tests/nest_test.cpp).
@@ -1094,6 +1094,10 @@ if(BLIT_DEV)
   add_executable(blit_kicadprobe_test tests/kicadprobe_test.cpp src/editor/kicad.cpp src/editor/kicadpcb.cpp src/editor/boardsketch.cpp src/editor/signalchain.cpp src/editor/fwpins.cpp src/editor/kicadlink.cpp src/editor/loopback.cpp src/editor/flowpage.cpp src/editor/raster.cpp src/editor/diagram.cpp src/editor/flowchart.cpp src/editor/classdiagram.cpp src/editor/sequence.cpp src/editor/pie.cpp src/editor/gantt.cpp src/editor/mindmap.cpp src/editor/wavedrom.cpp src/editor/timingcheck.cpp ${BLIT_DIAGRAM_LANGUAGES} src/editor/markdown.cpp src/editor/look.cpp)
   target_link_libraries(blit_kicadprobe_test PRIVATE blit_core blit_view blit_syntax)
   add_test(NAME kicadprobe COMMAND blit_kicadprobe_test ${CMAKE_SOURCE_DIR}/tests/kicad/led)
+  # Devicetrees read, their pins and the clashes of an overlay, the trees of a folder, the pins against a schematic (tests/dtread_test.cpp).
+  add_executable(blit_dtread_test tests/dtread_test.cpp src/editor/devicetree.cpp src/editor/dtpins.cpp src/editor/dtpinrules.cpp src/editor/dtfind.cpp src/editor/dtschematic.cpp src/editor/dtview.cpp src/editor/chipexpr.cpp src/editor/chipviews.cpp src/editor/zephyrproj.cpp src/editor/kicad.cpp src/editor/boardsketch.cpp src/editor/signalchain.cpp src/editor/flowpage.cpp src/editor/raster.cpp src/editor/diagram.cpp src/editor/flowchart.cpp src/editor/classdiagram.cpp src/editor/sequence.cpp src/editor/pie.cpp src/editor/gantt.cpp src/editor/mindmap.cpp src/editor/wavedrom.cpp src/editor/timingcheck.cpp ${BLIT_DIAGRAM_LANGUAGES} src/editor/markdown.cpp src/editor/look.cpp)
+  target_link_libraries(blit_dtread_test PRIVATE blit_core blit_view blit_syntax)
+  add_test(NAME dtread COMMAND blit_dtread_test ${CMAKE_SOURCE_DIR}/tests/devicetree)
   # CPU energy (RAPL): perf stat's lines, the page (tests/rapl_test.cpp).
   add_executable(blit_rapl_test tests/rapl_test.cpp src/editor/rapl.cpp)
   target_link_libraries(blit_rapl_test PRIVATE blit_core)
@@ -1407,6 +1411,8 @@ if(BLIT_DEV)
     blit_drive_test(probes)
     # Zephyr: west's builds for boards of two architectures and native_sim, flashed and debugged through a stand-in west; real core dumps opened at their fault; the board other tools' projects name.
     blit_drive_test(zephyr)
+    # The devicetree: a Zephyr build's and a Linux board's, an overlay that moves a UART onto pins in use, the problem at its line, and the pins against a KiCad schematic.
+    blit_drive_test(devicetree)
     # The device manager: an Arm probe and an FPGA cable flashed during a debug (or hardware) session with a serial monitor open, neither closed by hand; the Devices tab.
     blit_drive_test(devices)
     # Hardware from Lua and hardware tests: one script on two boards of different makers, nothing written while hardware is not armed.

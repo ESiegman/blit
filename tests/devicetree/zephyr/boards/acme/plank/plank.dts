@@ -1,0 +1,38 @@
+/dts-v1/;
+#include <acme/chip.dtsi>
+
+/ {
+	model = "Acme Plank";
+	compatible = "acme,plank";
+
+	chosen {
+		zephyr,console = &usart1;
+	};
+
+	leds {
+		compatible = "gpio-leds";
+
+		status_led: led_0 {
+			gpios = <&gpioc 13 1>;
+			label = "Status";
+		};
+	};
+};
+
+&usart1 {
+	pinctrl-0 = <&usart1_tx_pa9 &usart1_rx_pa10>;
+	pinctrl-names = "default";
+	current-speed = <115200>;
+	status = "okay";
+};
+
+&i2c1 {
+	pinctrl-0 = <&i2c1_scl_pb6 &i2c1_sda_pb7>;
+	pinctrl-names = "default";
+	status = "okay";
+
+	sensor: bme280@76 {
+		compatible = "bosch,bme280";
+		reg = <0x76>;
+	};
+};
