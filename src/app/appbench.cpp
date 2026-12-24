@@ -63,6 +63,7 @@
 #include "appir.hpp"
 #include "appirgraph.hpp"
 #include "apppasses.hpp"
+#include "appconcept.hpp"
 #include "appsigsync.hpp"
 #include "appspeed.hpp"
 #include "appsql.hpp"
@@ -2165,6 +2166,9 @@ void App::run_script_items(std::string_view& rest, bool inside) {
             for (const u64 until = now_ns() + 60'000'000'000ull; cxx_layouts().busy() && now_ns() < until;) loop_once(5);
             frame();
             std::fprintf(stderr, "%s\n", cxx_layouts().dump().c_str());
+        } else if (verb == "conceptwait") {  // until the compile that is to say why a constraint failed has been read
+            settle_until([&] { return !concept_failures().busy(); }, 60'000);
+            frame();
         } else if (verb == "nbdump") {  // the notebook in front's saved outputs on show, as "line: output"
             frame();
             std::fprintf(stderr, "%s\n", notebooks().dump().c_str());

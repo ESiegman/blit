@@ -165,6 +165,8 @@ class IrGraphFeature;
 class MemmapFeature;
 class HandoffFeature;
 class PassesFeature;
+class ExpandFeature;
+class ConceptFeature;
 class SigSyncFeature;
 class SpeedFeature;
 class SqlFeature;
@@ -2113,6 +2115,8 @@ private:
     MemmapFeature& memory_maps();
     HandoffFeature& handoffs();
     PassesFeature& passes();
+    ExpandFeature& expander();
+    ConceptFeature& concept_failures();
     SigSyncFeature& signatures();
     SpeedFeature& speed();  // slow loops and shared cache lines, marked (appspeed.cpp)
     SqlFeature& sql();            // (appsql.hpp: .sql files run on their databases, checked and completed)
