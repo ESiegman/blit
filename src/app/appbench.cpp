@@ -52,6 +52,7 @@
 #include "appshare.hpp"
 #include "appinstance.hpp"
 #include "appdiag.hpp"
+#include "appcolour.hpp"
 #include "appexits.hpp"
 #include "appir.hpp"
 #include "appirgraph.hpp"
@@ -1488,6 +1489,8 @@ void App::run_script(const char* script) {
             std::fprintf(stderr, "%s\n", sql().dump().c_str());
         } else if (verb == "syncdump") {  // the signatures of the file in front that do not match their other side
             std::fprintf(stderr, "%s\n", signatures().dump().c_str());
+        } else if (verb == "colours") {  // the colours on show as they are underlined; colours:picker, what the picker shows; colours:places, where its parts are
+            std::fprintf(stderr, "%s\n", arg == "picker" ? colours().dump().c_str() : arg == "places" ? colours().places().c_str() : colours().swatches().c_str());
         } else if (verb == "exitsdump") {  // the exits of the function at the cursor, as they are lit
             std::fprintf(stderr, "%s\n", exits().dump().c_str());
         } else if (verb == "shapedump") {  // the brackets on show by depth, and the pair at the cursor
@@ -3150,6 +3153,9 @@ void App::run_script(const char* script) {
             find_settle();
             frame();
             std::fprintf(stderr, "%s\n", find_foot().c_str());
+        } else if (verb == "findnotes") {  // what a list of blit's own says after its first six rows
+            find_settle();
+            std::fprintf(stderr, "%s\n", find_row_notes().c_str());
         } else if (verb == "findheading") {  // what the box says it lists ("References (4)"), or closed
             find_settle();
             std::fprintf(stderr, "%s\n", find_heading().c_str());

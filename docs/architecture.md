@@ -190,6 +190,8 @@ Quick lookup for the most common targets:
 | Text in columns: aligning, sequences, sums, tables and matrices by rows and columns | src/editor/aligntext.*, numbercol.*, tableedit.hpp (mdtable.cpp, matrixedit.cpp: how each language writes a matrix is its `MatrixSyntax`), src/app/appcolumns.cpp; the changes made at once: `BufferAccess::front_changes` |
 | Test data and lookup tables from a recipe (`table sin(2*pi*i/n) n=256 format=Q1.15`) | src/editor/datagen.* (`kKeys`: what a recipe says, a row each; `kForms`: C, `.mem`, plain; `kPrbs`: the known sequences), numformat.* (the number formats: a value into its bits and back); a formula is src/core/calc.*'s; src/app/appdatagen.cpp |
 | A name's case cycled, text transformed (sorted, escaped, encoded) | src/editor/texttransform.* (the table of transforms: a new one is a row), src/app/apptransform.cpp (what they are of, the list and its diff) |
+| Colours in code, the picker | src/editor/colourvalue.* (found, written again as they were written, contrast: a new way to write one is a `ColourForm`), src/app/appcolour.cpp (the bars, the hover, the picker) |
+| Symbols by name | src/editor/symbolnames.* (its data, symbolnames/names.z, is made by generate.mjs beside it), src/app/appsymbols.cpp |
 | Vim | src/core/vim.* (modes, motions, registers), src/app/appvim.cpp, appvimfeature.cpp (keys on their way in) |
 | Structure edits (swap, split, blocks, f-strings), a language's comments, quotes and block words | src/core/structedit.*, codetext.* (`CodeStyle` table); keys in src/core/vim.*, commands in src/app/appshape.cpp |
 | Key notation, mappings | src/core/keymap.* |

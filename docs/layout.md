@@ -285,6 +285,7 @@ the editor (blit), but App: the engines, models and views its features use, the 
 - `cmakeproj.cpp, cmakeproj.hpp`: A CMake build folder as CMake's file API describes it
 - `cmdbench.cpp, cmdbench.hpp`: "Benchmark commands"
 - `cmdbenchrun.cpp`: blit --bench-commands
+- `colourvalue.cpp, colourvalue.hpp`: Colours in code: the colours a line has, however a language or a library writes them (#ff8800, #f80, 0xFF8800, rgb(255 136 0 / 50%), hsl(), hwb(), oklab(), o...
 - `compdefs.cpp, compdefs.hpp`: Compiler definition files
 - `compdefs_gccmd.cpp`: GCC's machine descriptions (.md in a GCC tree: gcc/config/riscv/riscv.md) as compdefs.hpp has them
 - `compdefs_tablegen.cpp`: TableGen's definition files (.td: LLVM's, Clang's, MLIR's and those of projects built on them) as compdefs.hpp has them
@@ -656,6 +657,7 @@ the editor (blit), but App: the engines, models and views its features use, the 
 - `svuvm.cpp, svuvm.hpp`: What a SystemVerilog testbench's sources say of UVM and of randomization, read from their text (no elaboration; appsv.cpp shows it)
 - `svxtrace.cpp, svxtrace.hpp`: Where an X came from (appsv.cpp asks it from a wave tab)
 - `symbolfilter.cpp, symbolfilter.hpp`: The outline filtered by kind and by visibility
+- `symbolnames.cpp, symbolnames.hpp`: Characters by name: Unicode's names and those of the icons of Nerd Fonts, searched by the words typed, a number (U+2192) or a character itself.
 - `syntaxdiff.cpp, syntaxdiff.hpp`: A diff by syntax (after GumTree: Falleri et al., ASE 2014)
 - `syntaxtree.cpp, syntaxtree.hpp`: Compilers' syntax trees, as the tab beside a file shows them
 - `sysblocks.cpp, sysblocks.hpp`: A system of blocks: blocks with typed ports, wired to each other, drawn on a canvas and kept as text in the repository (a .blocks file, or a ```blocks fence...
@@ -777,6 +779,7 @@ the editor (blit): App and its features (app*.cpp, one file per feature), and ma
 - `appcmake.cpp, appcmake.hpp`: CMake (appcmake.cpp)
 - `appcmdbench.cpp, appcmdbench.hpp`: "Benchmark commands…", "Benchmark the same commands again" and "Show the last benchmark of commands" (appcmdbench.cpp)
 - `appcmduse.cpp`: Commands run, looked back on
+- `appcolour.cpp, appcolour.hpp`: Colours in code (appcolour.cpp, over colourvalue.hpp)
 - `appcolumns.cpp, appcolumns.hpp`: Text in columns: lines aligned on a sign or a pattern, the carets filled with a sequence of numbers, a column of numbers added to, multiplied or summed, and...
 - `appcommands.cpp, appcommands.hpp`: The command list (every command and its keys) and how each area adds its own commands to it
 - `appcommands_code.cpp`: The code's commands: the language servers', C and C++'s (clang, CMake, the compilers' assembly) and the architecture's.
@@ -994,6 +997,7 @@ the editor (blit): App and its features (app*.cpp, one file per feature), and ma
 - `appsvcov.cpp`: Coverage loaded into the editor
 - `appsvmatrix.cpp`: Assertions across seeds
 - `appsvtab.hpp`: What appsv.cpp's tabs are made of, for the files SvFeature is in (appsv.cpp, appsvmatrix.cpp: the assertions across seeds, and appsvcov.cpp: coverage)
+- `appsymbols.cpp, appsymbols.hpp`: "Insert a symbol by name…" (appsymbols.cpp, over symbolnames.hpp)
 - `appsyntaxdiff.cpp, appsyntaxdiff.hpp`: "Git: Compare the file by its syntax with a commit…" (appsyntaxdiff.cpp)
 - `appsyscanvas.cpp, appsyscanvas.hpp`: The canvas a system of blocks is drawn on (appsyscanvas.cpp)
 - `appsystrace.cpp`: System calls on a timeline (G7, systrace.hpp)

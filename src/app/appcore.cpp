@@ -135,7 +135,9 @@
 #include "appvalidusage.hpp"
 #include "appcapture.hpp"
 #include "apppacks.hpp"
+#include "appcolour.hpp"
 #include "appnumber.hpp"
+#include "appsymbols.hpp"
 #include "appcolumns.hpp"
 #include "appdatagen.hpp"
 #include "apptransform.hpp"
@@ -2016,7 +2018,11 @@ struct App::Lent final : AppCore {
     void py_add_dependency(const std::string& name) override { app.py_tools().py_add_dependency(name); }
     void notebook_complete_ask(u64 start) override { app.notebooks().complete_ask(start); }
     bool notebook_kernel_up() override { return app.notebooks().kernel_up(); }
-    std::vector<std::string> number_hover(u64 off) override { return app.number_tools().hover(off); }
+    std::vector<std::string> number_hover(u64 off) override {
+        std::vector<std::string> lines = app.colours().hover(off);  // (a colour's first: 0xFF8800 is both)
+        lines.append_range(app.number_tools().hover(off));
+        return lines;
+    }
     bool spelling_fix() override { return app.spelling().fix(); }
     void hdl_server_args(LspServer* s, const std::string& folder) override { app.hdl().hdl_server_args(s, folder); }
     void clangd_overrides(LspServer* s, const std::string& folder) override { app.clang_tools().clangd_overrides(s, folder); }
@@ -2218,6 +2224,8 @@ struct App::Features {
     FwLibsFeature fw_libs{core, core, core, core, core};
     BitFieldsFeature bit_fields{core, core, core, core, core};
     NumberFeature number_tools{core, core};
+    ColourFeature colours{core, core, core, core, core};
+    SymbolsFeature symbols{core, core, core, core};
     ColumnsFeature column_tools{core, core, core};
     DatagenFeature datagen{core, core};
     TransformFeature transforms{core, core, core, core, core, core, core};
@@ -2423,6 +2431,8 @@ BitFieldsFeature& App::bit_fields() { return features().bit_fields; }
 NumberFeature& App::number_tools() { return features().number_tools; }
 ColumnsFeature& App::column_tools() { return features().column_tools; }
 DatagenFeature& App::datagen() { return features().datagen; }
+ColourFeature& App::colours() { return features().colours; }
+SymbolsFeature& App::symbols() { return features().symbols; }
 TransformFeature& App::transforms() { return features().transforms; }
 PacksFeature& App::packs() { return features().packs; }
 CaptureFeature& App::frame_capture() { return features().frame_capture; }

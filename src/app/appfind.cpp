@@ -3600,6 +3600,16 @@ std::string App::find_foot() {
     return find_open_ ? find_->foot : "closed";
 }
 
+std::string App::find_row_notes() {
+    if (!find_open_) return "closed";
+    std::string out;
+    for (size_t i = 0; i < find_->count() && i < 6 && find_->mode == kFindPick; ++i) {
+        const size_t item = find_->entries[i].index;
+        out += (i ? " | " : "") + (item < find_->item_notes.size() ? find_->item_notes[item] : std::string());
+    }
+    return out;
+}
+
 std::string App::find_dump() {
     Find& f = *find_;
     auto tick = [&](size_t i) { return std::string(Find::is_marked(*this, i) ? "\xE2\x9C\x93" : ""); };

@@ -177,7 +177,7 @@ if(BLIT_DEV)
   endif()
 
   # The diagram languages the preview reads (src/editor/diagramlang.hpp).
-  set(BLIT_DIAGRAM_LANGUAGES src/editor/memmap.cpp src/editor/memmapdraw.cpp src/editor/memmapld.cpp src/editor/diagramlang.cpp src/editor/c4.cpp src/editor/plantuml.cpp src/editor/plantumlsequence.cpp src/editor/plantumlgraph.cpp src/editor/plantumlactivity.cpp src/editor/plantumlplan.cpp src/editor/d2.cpp src/editor/d2parse.cpp src/editor/sysblocks.cpp src/editor/sysblocksdraw.cpp src/editor/hlsscheddraw.cpp)
+  set(BLIT_DIAGRAM_LANGUAGES src/editor/colourvalue.cpp src/editor/memmap.cpp src/editor/memmapdraw.cpp src/editor/memmapld.cpp src/editor/diagramlang.cpp src/editor/c4.cpp src/editor/plantuml.cpp src/editor/plantumlsequence.cpp src/editor/plantumlgraph.cpp src/editor/plantumlactivity.cpp src/editor/plantumlplan.cpp src/editor/d2.cpp src/editor/d2parse.cpp src/editor/sysblocks.cpp src/editor/sysblocksdraw.cpp src/editor/hlsscheddraw.cpp)
   # Random edits checked against a plain std::string model, and unit tests.
   add_executable(blit_fuzz tests/fuzz_buffer.cpp src/editor/tree.cpp src/editor/git.cpp src/editor/instance.cpp src/editor/folds.cpp src/editor/tests.cpp src/editor/cargotests.cpp src/editor/checkfail.cpp src/editor/dejagnutests.cpp src/editor/littests.cpp src/editor/snippet.cpp src/editor/asm.cpp src/editor/notebook.cpp src/editor/nbview.cpp src/editor/markdown.cpp src/editor/wrap.cpp src/editor/dap.cpp src/editor/look.cpp src/editor/raster.cpp src/editor/diagram.cpp src/editor/flowchart.cpp src/editor/classdiagram.cpp src/editor/sequence.cpp src/editor/pie.cpp src/editor/gantt.cpp src/editor/mindmap.cpp src/editor/wavedrom.cpp src/editor/timingcheck.cpp ${BLIT_DIAGRAM_LANGUAGES})
   target_link_libraries(blit_fuzz PRIVATE blit_core blit_view blit_syntax blit_lsp blit_archive SDL3::SDL3 ZLIB::ZLIB)
@@ -757,6 +757,13 @@ if(BLIT_DEV)
   add_executable(blit_postfix_test tests/postfix_test.cpp src/editor/postfix.cpp src/editor/snippet.cpp)
   target_link_libraries(blit_postfix_test PRIVATE blit_core)
   add_test(NAME postfix COMMAND blit_postfix_test)
+  # Colours in code, and characters by name (tests/colourvalue_test.cpp, tests/symbolnames_test.cpp).
+  add_executable(blit_colourvalue_test tests/colourvalue_test.cpp src/editor/colourvalue.cpp)
+  target_link_libraries(blit_colourvalue_test PRIVATE blit_core)
+  add_test(NAME colourvalue COMMAND blit_colourvalue_test)
+  add_executable(blit_symbolnames_test tests/symbolnames_test.cpp src/editor/symbolnames.cpp)
+  target_link_libraries(blit_symbolnames_test PRIVATE blit_core ZLIB::ZLIB)
+  add_test(NAME symbolnames COMMAND blit_symbolnames_test)
   # Names' cases and the text transforms (tests/texttransform_test.cpp).
   add_executable(blit_texttransform_test tests/texttransform_test.cpp src/editor/texttransform.cpp)
   target_link_libraries(blit_texttransform_test PRIVATE blit_core)
@@ -1236,6 +1243,7 @@ if(BLIT_DEV)
     blit_drive_test(preview)
     blit_drive_test(canvas)
     blit_drive_test(picking)
+    blit_drive_test(colours)
     # More windows as real windows of an X server (Xvfb), not --offscreen:
     # closing one destroys it (tests/xwindows.py; skipped with no Xvfb).
     add_test(NAME xwindows COMMAND ${blit_test_home} ${BLIT_PYTHON} ${CMAKE_SOURCE_DIR}/tests/xwindows.py $<TARGET_FILE:blit>)
