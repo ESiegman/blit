@@ -4,7 +4,7 @@
 # ($BLIT_FAKE_HOME), so that blit's agent is copied there and run as it
 # would be on another machine.
 # BLIT_FAKE_ARGS=FILE: what it was given, a line a connection.
-[ -n "${BLIT_FAKE_ARGS:-}" ] && printf '%s\n' "$*" | sed 's/ exec .*//' >>"$BLIT_FAKE_ARGS"
+[ -n "${BLIT_FAKE_ARGS:-}" ] && printf '%s\n' "$*" | sed 's/ :;exec .*//' >>"$BLIT_FAKE_ARGS"
 while [ $# -gt 1 ]; do
     case "$1" in
         -o|-p) shift 2 ;;

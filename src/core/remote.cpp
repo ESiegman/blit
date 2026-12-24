@@ -37,6 +37,8 @@
 #include "missing.hpp"
 #include "sample.hpp"
 #include "process.hpp"
+#include "sha256.hpp"
+#include "windowshost.hpp"
 
 extern char** environ;
 
@@ -46,9 +48,10 @@ namespace {
 
 using namespace blit_wire;
 
-// The agents blit carries, one for each kind of machine. Linux's are built
-// by src/agent/build.sh and fetched from a release at configure time, or
-// built here (cmake/agents.cmake), each file passed in as BLIT_AGENT_LINUX_*;
+// The agents blit carries, one for each kind of machine. Linux's and
+// Windows's are built by src/agent/build.sh and fetched from a release at
+// configure time, or built here (cmake/agents.cmake), each file passed in as
+// BLIT_AGENT_LINUX_* and BLIT_AGENT_WINDOWS;
 // this machine's own kind by CMake, with blit.
 // (Each only when CMake passed it and the file is there: __has_embed of a
 // name not defined would not compile.)
@@ -72,6 +75,11 @@ using namespace blit_wire;
 #define BLIT_HAS_LINUX_RISCV64 1
 #endif
 #endif
+#ifdef BLIT_AGENT_WINDOWS
+#if __has_embed(BLIT_AGENT_WINDOWS)
+#define BLIT_HAS_WINDOWS 1
+#endif
+#endif
 #ifdef BLIT_HAS_LINUX_X64
 constexpr unsigned char kLinuxX64[] = {
 #embed BLIT_AGENT_LINUX_X64
@@ -90,6 +98,11 @@ constexpr unsigned char kLinuxArm32[] = {
 #ifdef BLIT_HAS_LINUX_RISCV64
 constexpr unsigned char kLinuxRiscv[] = {
 #embed BLIT_AGENT_LINUX_RISCV64
+};
+#endif
+#ifdef BLIT_HAS_WINDOWS
+constexpr unsigned char kWindows[] = {
+#embed BLIT_AGENT_WINDOWS
 };
 #endif
 #if defined(BLIT_AGENT_HERE) && __has_embed(BLIT_AGENT_HERE) && (defined(__APPLE__) || defined(BLIT_AGENT_PREFER_HERE))
@@ -124,6 +137,9 @@ std::vector<AgentBinary> agent_binaries() {
 #ifdef BLIT_HAS_LINUX_RISCV64
     out.push_back({"Linux riscv64", {reinterpret_cast<const char*>(kLinuxRiscv), sizeof kLinuxRiscv}});
 #endif
+#ifdef BLIT_HAS_WINDOWS
+    out.push_back({"Windows x86_64", {reinterpret_cast<const char*>(kWindows), sizeof kWindows}});  // (arm64's Windows runs it too)
+#endif
 #if defined(BLIT_AGENT_HERE) && __has_embed(BLIT_AGENT_HERE)
 #if defined(__APPLE__) && defined(__aarch64__)
     out.push_back({"Darwin arm64", {reinterpret_cast<const char*>(kHere), sizeof kHere}});
@@ -157,7 +173,7 @@ std::string agent_name(std::string_view bytes, std::string_view system) {
     std::string sys(system);
     for (char& c : sys)
         if (c == ' ') c = '-';
-    return std::format("blit-agent-{}-{:016x}", sys, h);
+    return std::format("blit-agent-{}-{:016x}{}", sys, h, windows_system(system) ? ".exe" : "");
 }
 
 // What ssh runs there (as one command, in the user's shell, whatever shell
@@ -579,7 +595,8 @@ bool remote_prompt_keepable(std::string_view prompt) {
 }
 
 std::string remote_path(std::string_view host, std::string_view there) {
-    return std::format("{}{}{}", remote_prefix(host), there.starts_with('/') ? "" : "/", there);
+    const std::string p = windows_path(there);  // (C:\\x of a Windows machine: /C:/x)
+    return std::format("{}{}{}", remote_prefix(host), p.starts_with('/') ? "" : "/", p);
 }
 
 std::string program_path() { return this_program(); }
@@ -698,6 +715,12 @@ struct Remote::Impl {
     // already (a copy left cut short, or damaged): taken away and copied
     // afresh on the next try, which is made by itself (once, until it is up).
     bool recopy = false, recopied = false;
+    // (The connection's thread's.) windows: the host is asked in
+    // PowerShell's words (windowshost.hpp), not sh's. Asked in the wrong
+    // ones it ends the connection, having said nothing of blit's: it is
+    // then asked in the other's, once (other). first_why: why the first failed.
+    bool windows = false, windows_known = false, other = false;
+    std::string first_why;
     std::string dir;         // where it is kept there (~/.cache/blit, or the host table's agent_dir), as the bootstrap said it
     std::string ssh_errors;  // the last of what ssh said on its error stream
     pid_t ssh = -1;
@@ -1175,6 +1198,49 @@ struct Remote::Impl {
     }
 
     void connect() {
+        if (!std::exchange(windows_known, true)) windows = windows_host(self->host_);
+        first_why.clear();
+        other = false;
+        connect_once();
+        if (!other) return;
+        let_go();
+        {
+            std::lock_guard lock(mu);
+            ssh_errors.clear();
+        }
+        windows = !windows;
+        log_line(self->host_, windows ? "no sh there: asked as a Windows machine" : "no PowerShell there: asked with sh");
+        connect_once();
+        // (Neither: with sh first again the next time.)
+        std::lock_guard lock(mu);
+        if (gone && !up && !first_why.empty()) windows = false;
+    }
+
+    // Whether the connection ended there with nothing of blit's said, as it
+    // does where the words it was asked in are another system's: ssh was let
+    // in (its own failures are 255), and what ran there ended at once.
+    bool other_words(const std::string& why) {
+        if (!first_why.empty() || hop_host(self->host_)) return false;
+        pid_t pid;
+        {
+            std::lock_guard lock(mu);
+            if (closing || refused_once) return false;
+            pid = ssh;
+        }
+        int st = 0;
+        pid_t ended = 0;
+        for (int i = 0; i < 100 && pid > 0 && (ended = ::waitpid(pid, &st, WNOHANG)) == 0; ++i) ::usleep(10'000);
+        if (ended != pid || pid <= 0) return false;
+        {
+            std::lock_guard lock(mu);
+            ssh = -1;
+        }
+        if (!WIFEXITED(st) || WEXITSTATUS(st) == 255) return false;
+        first_why = why;
+        return other = true;
+    }
+
+    void connect_once() {
         const std::string& host = self->host_;
         // ssh, with its input, output and errors on pipes here.
         const char* ssh_env = std::getenv("BLIT_SSH");  // (the tests' stand-in for ssh)
@@ -1212,7 +1278,9 @@ struct Remote::Impl {
         if (hs.forward_agent) words.insert(words.end(), {"-o", "ForwardAgent=yes"});
         std::string via;  // (the agent started under these: srun into a job's node; no ' in them)
         for (const std::string& w : hs.via) via += "'" + w + "' ";
-        words.insert(words.end(), {"--", ssh_host, std::format("exec {}/bin/sh -c '{}'", via, boot)});
+        words.insert(words.end(), {"--", ssh_host, windows ? windows_bootstrap(hs.agent_dir) : std::format(":;exec {}/bin/sh -c '{}'", via, boot)});
+        // (":;": to cmd.exe the line is then a label, and it does nothing,
+        // rather than what it makes of the rest.)
         const std::string machine = hop_machine(host);
         if (hop) {  // a container, a pod or a job's node: the same, through docker exec, srun... (nothing to ask)
             std::vector<std::string> hold;
@@ -1351,14 +1419,21 @@ struct Remote::Impl {
         set_progress(std::format("{} to {}", ever_up ? "reconnecting" : "connecting", host));
         std::string l;
         do {  // (a person typing a password may take a while)
-            if (!line(&l, asking ? 600'000 : 30'000)) return fail(why(std::format("cannot connect to {}", host)));
+            if (!line(&l, asking ? 600'000 : 30'000)) {
+                const std::string said = why(std::format("cannot connect to {}", host));
+                if (other_words(said)) return;
+                return fail(first_why.empty() ? said : first_why);
+            }
             if (l.starts_with("BLIT-DIR ")) {
                 std::lock_guard lock(mu);
                 dir = l.substr(9);
             }
         } while (!l.starts_with("BLIT "));
         asking.reset();  // (in: ssh has nothing more to ask)
-        const std::string sys = l.substr(5);
+        const std::string said_sys = l.substr(5);
+        // (Git for Windows's sh, a Windows machine's shell: its names for it.)
+        const std::string sys = windows_system(said_sys) ? "Windows x86_64" : said_sys;
+        if (!hop_host(host)) windows_host_note(host, windows);
         const AgentBinary* agent = nullptr;
         const std::vector<AgentBinary> agents = agent_binaries();
         for (const AgentBinary& a : agents)
@@ -1379,7 +1454,7 @@ struct Remote::Impl {
         if (l == "BLIT-NEED") {
             set_progress(std::format("copying blit's agent to {}", host));
             net_log(std::format("blit's agent copied there ({} bytes)", agent->bytes.size()), host);
-            const std::string size = std::format("{} {}\n", agent->bytes.size(), remote_cksum(agent->bytes));
+            const std::string size = std::format("{} {}\n", agent->bytes.size(), windows ? sha256_hex(agent->bytes) : std::to_string(remote_cksum(agent->bytes)));
             if (!write_all(to, size.data(), size.size()) || !write_all(to, agent->bytes.data(), agent->bytes.size()) || !line(&l, 120'000))
                 return fail(why(std::format("cannot copy blit's agent to {}", host)));
         } else if (l == "BLIT-HAVE" && !line(&l, 30'000)) {

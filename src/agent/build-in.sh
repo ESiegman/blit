@@ -44,8 +44,8 @@ if [ -n "${BLIT_WINDOWS:-}" ]; then
     # older C library's: only the archive is taken from there, and its header.)
     # shellcheck disable=SC2046
     set -- $(printf '%s\n' "$@" | grep -v -e /pty.cpp -e /serial_linux.cpp) /src/agent/windows/*.cpp
-    mkdir -p /obj/include && cp /usr/x86_64-w64-mingw32/include/zlib.h /usr/x86_64-w64-mingw32/include/zconf.h /obj/include
-    export CPATH=/obj/include
+    mkdir -p /tmp/zlib && cp /usr/x86_64-w64-mingw32/include/zlib.h /usr/x86_64-w64-mingw32/include/zconf.h /tmp/zlib
+    export CPATH=/tmp/zlib
     (cd /src/agent/windows && "${WINDRES:-windres}" agent.rc -O coff -o /obj/agent.rc.o)
     libs='/usr/x86_64-w64-mingw32/lib/libz.a -lws2_32 -lole32 -loleaut32 -lwbemuuid -lshell32 -lshlwapi -ladvapi32 -lpsapi -lntdll -luuid'
 fi

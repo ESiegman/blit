@@ -40,6 +40,7 @@ add_library(blit_core STATIC
   fwimage.cpp
   hexrows.cpp
   hops.cpp
+  windowshost.cpp
   hwtools.cpp
   ioc.cpp
   itm.cpp
