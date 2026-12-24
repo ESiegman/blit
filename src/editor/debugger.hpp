@@ -41,6 +41,7 @@ struct ScriptDebugger;
 struct GridSpec;
 struct TextBox;
 struct VecRegs;     // (vecregs.hpp)
+struct RankValue;   // (mpivalues.hpp)
 class LogBook;      // (logpoints.hpp)
 class LockRecord;   // (lockorder.hpp)
 namespace json {
@@ -414,6 +415,14 @@ public:
     void debug_quiet_signals(const std::vector<std::string>& names);
     void debug_ranks();  // "Debug each MPI rank": a session attached to each rank of the run
     void debug_ranks_found(const std::string& root, bool ok, const std::string& out);  // (the processes listed, on a worker)
+    // What `expr` is in each rank debugged (the sessions named for one; with
+    // none, every session), read in the innermost frame of the function shown
+    // in front, or in the frame a rank has chosen where it is not in that
+    // function. The ranks given back, in order; those paused are asked, and
+    // `got` given each one's answer with its place among them.
+    std::vector<RankValue> debug_ask_ranks(const std::string& expr, const std::function<void(size_t, RankValue)>& got);
+    std::string debug_ranks_key() const;  // (another, once one of them stops, goes on or ends)
+    void debug_ranks_all(const std::string& what);  // each of them paused ("pause") or let go on ("continue")
     void debug_core_pick();
     void debug_pyspy_pick();  // "Show what this process is doing": a Python process's stacks, as py-spy dumps them
     void debug_pyspy(i64 pid);
@@ -517,6 +526,7 @@ public:
     void debug_lanevals_ask(u64 gen, size_t row, size_t expr);
     void debug_disp_open();   // "Show the GPU's dispatches"
     void debug_pause_overdue();
+    void debug_pause_ask();
     void debug_request_overdue();  // (a request not answered after a while, while stopped: said, and asked about)
     void debug_toggle_hip_errors();
     void debug_disasm_ask(bool from_ip = false);

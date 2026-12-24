@@ -20,6 +20,7 @@
 #include <functional>
 #include <memory>
 #include <mutex>
+#include <stop_token>
 #include <string>
 #include <string_view>
 #include <thread>
@@ -101,5 +102,16 @@ private:
     std::condition_variable cv_;
     std::jthread thread_;
 };
+
+// A program run to its end, and all it said (the first `most` bytes of
+// each), for a thread that has several to run in turn; called off as `stop`
+// says. Never on the main thread.
+struct EngineSaid {
+    EngineExit exit;
+    std::string out, err;
+    bool ran() const { return exit.started && !exit.cancelled; }
+    std::string why() const;  // why it did not start, else its last words of error, else its exit status
+};
+EngineSaid engine_say(EngineSpec spec, const std::stop_token& stop, size_t most = size_t{64} << 20);
 
 }  // namespace blit

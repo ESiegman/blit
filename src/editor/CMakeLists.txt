@@ -427,6 +427,11 @@ target_sources(blit PRIVATE
   precision.cpp
   precisionherbgrind.cpp
   precisionverrou.cpp
+  mpilaunch.cpp
+  mpioutput.cpp
+  mpivalues.cpp
+  mpiwait.cpp
+  mpiwaitdraw.cpp
   precisionview.cpp
   probes.cpp
   profnames.cpp

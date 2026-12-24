@@ -134,6 +134,7 @@ may differ from it in a way the stand-in does not show.
 | ABI checks | libabigail 2.4, abi-dumper 1.2, abi-compliance-checker 2.3, on Linux | Dec 2026 | A C++ and a C library compared with an older version by both: functions removed, fields moved, what is only new |
 | Rule checks, CERT C and C++ | semgrep 1.190, Opengrep 1.12, ast-grep 0.51, clang-tidy 23.1, cppcheck 2.13, on Linux | Dec 2026 | Findings of all five under their rules, waived by the comment each reads; no network connection opened by any (strace) |
 | Lines that lose precision | Herbgrind (Valgrind 3.15) and Verrou 2.7.0, on Linux x86-64 | Dec 2026 | The smaller root of a quadratic: the subtraction that cancels found by both, and the results it spoils led back to it and to the `sqrt` before it (`tests/precision` is these runs) |
+| MPI programs by rank | Open MPI 5.0.10 and MPICH 5.0.1, on Linux x86-64, one machine | Dec 2026 | Eight ranks with a slow one: it is named, and the call the others wait in, for C, and Fortran by `mpi` and `mpi_f08`; output split and filtered; a run stopped keeps its record. Not tried: Slurm, Intel MPI, several machines, a real MPI on macOS |
 | Mutation testing | mutmut 3.10, a StrykerJS 9 report | Dec 2026 | Surviving mutants shown at their lines |
 | CPU energy | perf 7.0, with and without permission | Dec 2026 | perf's output read (the machine's RAPL counter read 0, so no real figure yet) |
 

@@ -9,6 +9,9 @@
 
 #include "app.hpp"
 #include "appcommands.hpp"
+#include "appmpi.hpp"
+#include "appmpimap.hpp"
+#include "appmpivalues.hpp"
 #include "apppanel.hpp"
 #include "debugger.hpp"
 #include "appbundle.hpp"
@@ -89,6 +92,15 @@ BLIT_COMMANDS(Debug, 2000) {
     cmds.own("Run the program under Valgrind's memcheck", {}, [this] { py_tools().valgrind_run(); });
     cmds.own("Show what this process is doing\xE2\x80\xA6", {}, [this] { dbg().debug_pyspy_pick(); });
     cmds.own("Debug each MPI rank", {}, [this] { dbg().debug_ranks(); });
+    cmds.own("Compare a variable across the MPI ranks\xE2\x80\xA6", {}, [this] { mpi_values().ask(); });
+    cmds.own("Pause every MPI rank", {}, [this] { mpi_values().pause(); });
+    cmds.own("Continue every MPI rank", {}, [this] { mpi_values().go_on(); });
+    cmds.own("Run an MPI program, its output by rank\xE2\x80\xA6", {}, [this] { mpi().run(false); });
+    cmds.own("Record where the MPI ranks wait\xE2\x80\xA6", {}, [this] { mpi().run(true); });
+    cmds.own("Show where the MPI ranks wait", {}, [this] { mpi_map().show(); });
+    cmds.own("Show the MPI ranks' output", {}, [this] { mpi().show(); });
+    cmds.own("Split this output by MPI rank", {}, [this] { mpi().split_front(); });
+    cmds.own("Stop the MPI run", {}, [this] { mpi().stop(); });
     cmds.own("Attach to the running board", {}, [this] { dbg().debug_board(true); }).needs |= kNeedMcu | kNeedReady;
     cmds.own("Debug a core file\xE2\x80\xA6", {}, [this] { dbg().debug_core_pick(); });
     cmds.own("Record the program with rr", {}, [this] { dbg().debug_rr_record(); });

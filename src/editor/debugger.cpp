@@ -84,6 +84,7 @@
 #include "livewatch.hpp"
 #include "lockorder.hpp"
 #include "logpoints.hpp"
+#include "mpivalues.hpp"
 #include "rtos.hpp"
 #include "streamplot.hpp"
 #include "rtt.hpp"
@@ -527,6 +528,10 @@ struct DebugSession {
     std::string qemu_replay;  // (a QEMU recording's folder being replayed: its ELF, its log and snapshot)
     bool core = false;   // or a core file: nothing to run or step, its stack and values only
     bool rocm = false;   // and ROCm's rocgdb: the GPU's waves are threads, named by `info threads`
+    bool on_its_way = false;  // (it has said the program is on its way: only then can it be paused)
+    bool pause_due = false;   // a pause asked for before that: sent then
+    int pause_tries = 0;      // how many times more one that is refused is asked for,
+    u64 pause_again_ns = 0;   // and when next (0: not)
     u64 pause_ns = 0;    // when a pause was asked for, until it stops (0: none waited for): one that does not come is asked about
     i64 overdue_seq = 0;  // (the request last asked about, its answer not come while stopped: not asked about again)
     bool can_cancel = false;  // (initialize's supportsCancelRequest)
@@ -2315,7 +2320,8 @@ bool Debugger::debug_open(const std::string& near, const std::string& dir, bool 
     u.exit_code = -1;
     u.asking = 0;
     u.again = {};  // (what started it says how to start it again, and the rest of what F5 gives)
-    u.can_restart = u.by_f5 = u.configured = u.terminal = false;
+    u.can_restart = u.by_f5 = u.configured = u.terminal = u.on_its_way = u.pause_due = false;
+    u.pause_tries = 0, u.pause_again_ns = 0;
     u.board = u.simulator = false;
     u.hold.reset();
     u.dump.reset();
@@ -2499,6 +2505,69 @@ void Debugger::debug_ranks_found(const std::string& root, bool ok, const std::st
     const std::string prefix = split_remote(root, &host, &there) ? remote_prefix(host) : std::string();
     for (const Rank& r : ranks) debug_attach(r.pid, prefix + r.exe, "rank " + std::to_string(r.rank));
     host_.notify("Attached to " + std::to_string(ranks.size()) + (ranks.size() == 1 ? " rank of " : " ranks of ") + want.substr(want.find_last_of('/') + 1));
+}
+
+std::vector<RankValue> Debugger::debug_ask_ranks(const std::string& expr, const std::function<void(size_t, RankValue)>& got) {
+    State& u = *s_;
+    std::vector<RankValue> out;
+    std::vector<size_t> session;  // (0: the one in front, then the others)
+    const auto listed = [&](const DebugSession& s, size_t i) {
+        if (!s.dap) return;
+        RankValue v;
+        v.rank = rank_of_session(s.name), v.name = s.name.empty() ? "the program" : s.name;
+        const auto at = std::ranges::upper_bound(out, v.rank, {}, &RankValue::rank);
+        session.insert(session.begin() + (at - out.begin()), i);
+        out.insert(at, std::move(v));
+    };
+    listed(u, 0);
+    for (size_t i = 0; i < u.others.size(); ++i) listed(u.others[i], i + 1);
+    if (std::ranges::any_of(out, [](const RankValue& v) { return v.rank >= 0; })) {
+        const auto none = static_cast<std::ptrdiff_t>(std::ranges::count_if(out, [](const RankValue& v) { return v.rank < 0; }));  // (they are first)
+        out.erase(out.begin(), out.begin() + none), session.erase(session.begin(), session.begin() + none);
+    }
+    const std::string in = u.state == State::kStopped && u.frame < u.frames.size() ? u.frames[u.frame].name : std::string();
+    const auto ask = [&](size_t i) {
+        State& v = *s_;
+        const auto at = std::ranges::find(session, i);
+        if (at == session.end()) return;
+        const size_t place = static_cast<size_t>(at - session.begin());
+        RankValue& r = out[place];
+        if (v.state != State::kStopped) return r.asked = false, r.why = v.state == State::kRunning ? "running, not paused" : "starting", void();
+        if (v.frames.empty()) return;  // (its stack is being read: another key then)
+        const auto same = std::ranges::find(v.frames, in, &DebugSession::Frame::name);
+        const u32 was = v.frame;
+        if (!in.empty() && same != v.frames.end()) v.frame = static_cast<u32>(same - v.frames.begin());
+        const DebugSession::Frame& f = v.frames[std::min<size_t>(v.frame, v.frames.size() - 1)];
+        r.function = f.name, r.path = f.path, r.line = f.line;
+        debug_value_tree(expr, [got, place, answer = r](std::shared_ptr<ValueNode> value, const std::string& why) mutable {
+            answer.asked = false, answer.value = std::move(value), answer.why = why;
+            got(place, answer);
+        });
+        v.frame = was;
+    };
+    ask(0);
+    size_t i = 0;
+    debug_each_other([&] { ask(++i); });
+    return out;
+}
+
+std::string Debugger::debug_ranks_key() const {
+    const State& u = *s_;
+    std::string key = u.state == State::kStopped && u.frame < u.frames.size() ? u.frames[u.frame].name : std::string();
+    std::vector<std::string> each;  // (in any order: another brought to the front changes none)
+    const auto add = [&](const DebugSession& s) {
+        if (s.dap) each.push_back(s.name + " " + std::to_string(s.state) + " " + std::to_string(s.stops) + (s.frames.empty() ? "" : " read"));
+    };
+    add(u);
+    for (const DebugSession& s : u.others) add(s);
+    std::ranges::sort(each);
+    for (const std::string& s : each) key += "\n" + s;
+    return key;
+}
+
+void Debugger::debug_ranks_all(const std::string& what) {
+    debug_command(what);
+    debug_each_other([&] { debug_command(what); });
 }
 
 // A core file: the program it is of, then the core, each chosen.
@@ -5314,6 +5383,27 @@ void Debugger::debug_fault_open() {
     debug_fault_fill(true);
 }
 
+// The program asked to pause. One just attached to may not be running yet for
+// the debugger, which refuses then: asked again in a moment, a few times.
+void Debugger::debug_pause_ask() {
+    State& u = *s_;
+    u.pause_again_ns = 0;
+    u.dap->request("pause", "{\"threadId\":" + std::to_string(u.thread ? u.thread : 1) + "}", [this](const Dap::Message& m) {
+        State& v = *s_;
+        if (m.success || v.state != State::kRunning) return;
+        if (v.pause_tries-- <= 0) {
+            v.pause_ns = 0;
+            return host_.notify((v.name.empty() ? std::string("The program") : v.name) + " cannot be paused: " + (m.message.empty() ? std::string("the debugger said no") : m.message), 1);
+        }
+        constexpr u32 kAgainMs = 200;
+        v.pause_again_ns = now_ns() + u64{kAgainMs} * 1'000'000;
+        SDL_AddTimer(kAgainMs + 10, [](void*, SDL_TimerID, Uint32) -> Uint32 {
+            post_wake(Wake::kDebug);
+            return 0;
+        }, nullptr);
+    });
+}
+
 // A pause asked for that has not stopped the program after a while (rocgdb
 // stopping a GPU's waves, or stuck in the driver): what it was still asked
 // is given up where the adapter can (DAP's cancel), and whether to end the
@@ -6414,8 +6504,11 @@ void Debugger::debug_command(const std::string& what) {
     if (!u.dap) return;
     if (what == "stop") return debug_end();
     if (what == "pause") {
-        if (u.state == State::kRunning) {
-            u.dap->request("pause", "{\"threadId\":" + std::to_string(u.thread ? u.thread : 1) + "}");
+        if (u.state == State::kStarting || (u.state == State::kRunning && !u.on_its_way)) {
+            u.pause_due = true;
+        } else if (u.state == State::kRunning) {
+            u.pause_tries = 5;
+            debug_pause_ask();
             if (u.own_scripts()) return host_.notify("The next line a script runs is stopped at");  // (which may be a while: none runs until something calls it)
             // (rocgdb, with a GPU's waves to stop, can take long, or never stop: asked about after a while.)
             u.pause_ns = now_ns();
@@ -6993,6 +7086,7 @@ void Debugger::debug_sync() {
 void Debugger::debug_sync_session(bool* stopped) {
     State& u = *s_;
     if (!u.dap) return;
+    if (u.pause_again_ns && u.state == State::kRunning && now_ns() >= u.pause_again_ns) debug_pause_ask();
     for (const Dap::Message& m : u.dap->poll()) {
         const json::Value b = m.body();
         if (m.type == "request" && m.name == "runInTerminal") {  // the program, in a terminal tab
@@ -7021,13 +7115,16 @@ void Debugger::debug_sync_session(bool* stopped) {
             debug_signals_apply();
             debug_locks_begin();
             if (u.freeze && u.gdb) u.dap->request("evaluate", "{\"expression\":\"set scheduler-locking on\",\"context\":\"repl\"}");
-            u.dap->request("configurationDone");
+            u.dap->request("configurationDone", "{}", [this](const Dap::Message&) {
+                s_->on_its_way = true;
+                if (std::exchange(s_->pause_due, false)) debug_command("pause");
+            });
             // (As other clients do, the threads are asked for once now: lldb-dap answers the
             // first such question with those it had at the start, whenever it is asked.)
             u.dap->request("threads");
         } else if (m.name == "stopped") {
             if (std::exchange(u.stop_calls, u.stop_calls ? u.stop_calls - 1 : 0) && b["reason"].str() == "function call") continue;  // (blit's call has returned)
-            u.pause_ns = 0;
+            u.pause_ns = u.pause_again_ns = 0;
             if ((u.board || u.rr) && debug_board_stopped(b)) continue;  // (a board's, a replay's: on to main)
             if (u.sweep != State::kSweepNone && debug_sweep_stopped(b)) continue;  // (a recording gone through: on to its next part)
             if (u.origin_watch) debug_origin_stopped(b);  // (back where a value was written: kept, once its stack is in)

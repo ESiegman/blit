@@ -57,6 +57,9 @@
 #include "appupdate.hpp"
 #include "appworkset.hpp"
 #include "apppr.hpp"
+#include "appmpi.hpp"
+#include "appmpimap.hpp"
+#include "appmpivalues.hpp"
 #include "appnotebook.hpp"
 #include "appmatlab.hpp"
 #include "appplots.hpp"
@@ -3559,6 +3562,7 @@ void App::on_key(const SDL_KeyboardEvent& k) {
         if (ila().key(k)) return;    // the ILA tab: a probe's trigger, r, t, p, R (appila.cpp)
         if (fpga_use().key(k)) return;  // the Utilization and Trend tabs: Enter, o, r, c, t (appfpgause.cpp)
         if (fpga_runs().timing_key(k)) return;  // the Timing tab: Enter, gd, g w, g s (apptiming.cpp)
+        if (mpi_map().key(k)) return;    // where the MPI ranks wait: h j k l, Enter, b, s, t, c, i (appmpimap.cpp)
         if (flash_wear().key(k)) return; // a flash's wear: h j k l, w, c, t, r (appflashwear.cpp)
         if (kicad_probe().key(k)) return;  // a board's drawing: Tab, /, Enter, t, z, L (appkicadprobe.cpp)
         if (devicetree().key(k)) return;   // the devicetree's tabs: Enter, b, a, o, e, p, t, s (appdevicetree.cpp)
@@ -3633,6 +3637,8 @@ void App::on_key(const SDL_KeyboardEvent& k) {
         if (pio().key(k)) return;            // the PIO tab (apppio.cpp)
         if (bram().key(k)) return;           // a memory file's rows (appbram.cpp)
         if (chip().key(k)) return;           // a chip's interrupts and DMA rings (appchip.cpp)
+        if (mpi().key(k)) return;            // the MPI ranks' output: f, Enter, a, s, o, r, w, m (appmpi.cpp)
+        if (mpi_values().key(k)) return;     // a variable across them: e, Enter, p, c (appmpivalues.cpp)
         if (precision().key(k)) return;      // a line of the precision report (appprecision.cpp)
         if (script_debug().key(k)) return;   // the scripts' events: a function's line, a pause (appscriptdebug.cpp)
         if (debug_data().key(k)) return;     // the vector registers' lanes, a log point's line (appdebugdata.cpp)
@@ -4046,7 +4052,7 @@ bool App::loop_once(int block_ms) {
         // until the mouse has rested long enough for a hover popup, or a
         // scroll thumb has been left alone long enough to fade.
         int wait = -1;
-        for (const int ms : {device_wait_ms(), lsp().lsp_wait_ms(), git().wait_ms(), fx_wait_ms(), minimap_wait_ms(), spelling().wait_ms(), watch_wait_ms(), notebooks().wait_ms(), proj_boxes().wait_ms(), profiles_wait_ms(), build_wait_ms(), tcl().wait_ms(), snap_wait_ms(), terms().guess_wait_ms(), ila().wait_ms(), lab_wait_ms(), leader().wait_ms(), right_wait_ms(), exits().wait_ms(), signatures().wait_ms(), sql().wait_ms(), matlab().wait_ms(), embedded().wait_ms(), device_list().wait_ms(), farm().wait_ms(), perf_wait_ms(), hardware_wait_ms(), keys_wait_ms(), script_ ? script_wait_ms() : -1, script_ ? script_marks().wait_ms() : -1, script_docs().wait_ms(), hdl().cdc_wait_ms(), debug_data().wait_ms(), script_debug().wait_ms(), messages().wait_ms()})
+        for (const int ms : {device_wait_ms(), lsp().lsp_wait_ms(), git().wait_ms(), fx_wait_ms(), minimap_wait_ms(), spelling().wait_ms(), watch_wait_ms(), notebooks().wait_ms(), proj_boxes().wait_ms(), profiles_wait_ms(), build_wait_ms(), tcl().wait_ms(), snap_wait_ms(), terms().guess_wait_ms(), ila().wait_ms(), lab_wait_ms(), leader().wait_ms(), right_wait_ms(), exits().wait_ms(), signatures().wait_ms(), sql().wait_ms(), matlab().wait_ms(), embedded().wait_ms(), device_list().wait_ms(), farm().wait_ms(), perf_wait_ms(), hardware_wait_ms(), keys_wait_ms(), script_ ? script_wait_ms() : -1, script_ ? script_marks().wait_ms() : -1, script_docs().wait_ms(), hdl().cdc_wait_ms(), debug_data().wait_ms(), mpi().wait_ms(), mpi_values().wait_ms(), script_debug().wait_ms(), messages().wait_ms()})
             if (ms >= 0 && (wait < 0 || ms < wait)) wait = ms;
         if (block_ms >= 0 && (wait < 0 || block_ms < wait)) wait = block_ms;
         bool got = false;
@@ -4102,6 +4108,7 @@ bool App::loop_once(int block_ms) {
     packets().sync(); // (the packets' file read again, their devices let go of with their tab)
     device_updates().sync(); // (a device let go of, its tab closed)
     flash_wear().sync(); // (and a flash's wear)
+    mpi_map().sync();   // (and where the MPI ranks wait)
     flash_dump().tick(); // (a connected board looked at for a crash dump in its flash)
     netlist().sync();   // (a vendor's schematic, for a new theme or font)
     kicad_probe().sync();  // (a board's drawing, for a new theme, or KiCad's files saved)
@@ -4112,6 +4119,8 @@ bool App::loop_once(int block_ms) {
     stream_health().tick();  // (the Stream health tab, as the streams go on: appstreamhealth.cpp)
     chip().tick();      // (a chip's units' tabs, as what they show is read: appchip.cpp)
     script_debug().tick();  // (the scripts' events, as they come)
+    mpi().tick();       // (the MPI ranks' output, as it comes)
+    mpi_values().tick();  // (a variable across them, at each stop)
     debug_data().tick();  // (the vector registers at each stop, what the log points say, the locks' order)
     regs().tick();      // (the reset cause's tab, as its registers are read anew: appregs.cpp)
     device_desk().look();   // (a probe or port free again: given back to those waiting for it)

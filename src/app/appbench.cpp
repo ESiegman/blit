@@ -90,6 +90,9 @@
 #include "appinstall.hpp"
 #include "appworkset.hpp"
 #include "apppr.hpp"
+#include "appmpi.hpp"
+#include "appmpimap.hpp"
+#include "appmpivalues.hpp"
 #include "appnotebook.hpp"
 #include "appmatlab.hpp"
 #include "appplots.hpp"
@@ -1056,6 +1059,9 @@ void App::run_script_items(std::string_view& rest, bool inside) {
         if (what == "bundle") return bundles().dump();
         if (what == "regs" || what == "reset" || what == "snap") return regs().dump(what);
         if (what == "vectors" || what == "logs" || what == "logplot" || what == "locks") return debug_data().dump(what);
+        if (what == "mpi") return mpi().dump();
+        if (what == "mpimap") return mpi_map().dump();
+        if (what == "mpivalues") return mpi_values().dump();
         if (what == "precision" || what == "precisionnotes") return precision().dump(what);
         if (what == "scriptevents") return script_debug().dump();
         if (what == "irqs" || what == "protection" || what == "rings") return chip().dump(what);

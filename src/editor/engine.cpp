@@ -340,6 +340,36 @@ void Engine::forget(const std::string& host) {
 
 u64 Engine::which_asked() { return which_count.load(); }
 
+std::string EngineSaid::why() const {
+    if (!exit.started) return exit.error.empty() ? "it did not start" : exit.error;
+    for (size_t end = err.size(); end;) {
+        const size_t nl = err.rfind('\n', end - 1), from = nl == std::string::npos ? 0 : nl + 1;
+        if (from < end) return err.substr(from, end - from);
+        end = nl;
+    }
+    return "exit status " + std::to_string(exit.code);
+}
+
+EngineSaid engine_say(EngineSpec spec, const std::stop_token& stop, size_t most) {
+    EngineSaid said;
+    std::mutex mu;
+    const std::shared_ptr<Engine> e = Engine::run(
+        std::move(spec),
+        [&](std::string_view line, Engine::Stream s) {
+            const std::lock_guard lock(mu);
+            std::string& to = s == Engine::kErr ? said.err : said.out;
+            if (to.size() < most) to.append(line).push_back('\n');
+        },
+        [&](const EngineExit& x) {
+            const std::lock_guard lock(mu);
+            said.exit = x;
+        });
+    while (!e->wait(50))
+        if (stop.stop_requested()) e->cancel();
+    const std::lock_guard lock(mu);
+    return said;
+}
+
 }  // namespace blit
 
 #endif

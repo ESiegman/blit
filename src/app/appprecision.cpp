@@ -5,7 +5,6 @@
 // lines, as long as a line's text is what it was when the program ran.
 #include <algorithm>
 #include <map>
-#include <mutex>
 #include <stop_token>
 #include <thread>
 #include <utility>
@@ -32,28 +31,14 @@ constexpr u64 kMostRead = 64u << 20;
 constexpr u32 kNoteCells = 160;
 
 // A script run to its end on a machine; false (and why) if it could not be.
-bool run_step(const std::string& host, const std::string& cwd, const PrecisionStep& step, std::stop_token stop, std::string* out, std::string* why) {
+bool run_step(const std::string& host, const std::string& cwd, const PrecisionStep& step, const std::stop_token& stop, std::string* out, std::string* why) {
     EngineSpec spec;
     spec.host = host, spec.cwd = cwd, spec.input = step.input;
     spec.argv = {"/bin/sh", "-c", step.script};
-    std::mutex mu;
-    EngineExit ended;
-    const std::shared_ptr<Engine> e = Engine::run(
-        std::move(spec),
-        [&](std::string_view line, Engine::Stream s) {
-            if (s != Engine::kOut) return;
-            const std::lock_guard lock(mu);
-            if (out->size() < kMostRead) out->append(line).push_back('\n');
-        },
-        [&](const EngineExit& x) {
-            const std::lock_guard lock(mu);
-            ended = x;
-        });
-    while (!e->wait(50))
-        if (stop.stop_requested()) e->cancel();
-    const std::lock_guard lock(mu);
-    if (!ended.started) *why = ended.error.empty() ? "sh did not start" : ended.error;
-    return ended.started && !ended.cancelled;
+    EngineSaid said = engine_say(std::move(spec), stop, kMostRead);
+    *out = std::move(said.out);
+    if (!said.exit.started) *why = said.exit.error.empty() ? "sh did not start" : said.exit.error;
+    return said.ran();
 }
 
 }  // namespace

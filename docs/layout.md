@@ -562,6 +562,11 @@ the editor (blit), but App: the engines, models and views its features use, the 
 - `moduleuse.cpp, moduleuse.hpp`: What each module of an FPGA design uses
 - `moduleusetext.cpp`: The modules' tree as a tab's text (moduleuse.hpp).
 - `moduleuseyosys.cpp`: Yosys's side of moduleuse.hpp
+- `mpilaunch.cpp, mpilaunch.hpp`: The programs that start an MPI program's ranks (Open MPI's mpirun, MPICH's and Intel MPI's mpiexec, Slurm's srun)
+- `mpioutput.cpp, mpioutput.hpp`: What the ranks of an MPI program printed, told apart
+- `mpivalues.cpp, mpivalues.hpp`: One expression's value in each rank of an MPI program (Debugger:: debug_ask_ranks asks for them), compared
+- `mpiwait.cpp, mpiwait.hpp`: Where the ranks of an MPI program waited
+- `mpiwaitdraw.cpp, mpiwaitdraw.hpp`: Where the ranks of an MPI program waited (mpiwait.hpp), drawn
 - `msgcbor.cpp`: CBOR (RFC 8949) as a tree (msgtree.hpp)
 - `msgpack.cpp`: MessagePack as a tree (msgtree.hpp)
 - `msgproto.cpp`: Protocol Buffers as a tree (msgtree.hpp)
@@ -1032,6 +1037,9 @@ the editor (blit): App and its features (app*.cpp, one file per feature), and ma
 - `appminimap.cpp`: The minimap: down the right of a split wide enough for it, the file's lines at a couple of pixels each, each character a pixel in its colour (its syntax colo...
 - `appmisra.cpp, appmisra.hpp`: "Check the code against MISRA C (cppcheck)" (appmisra.cpp)
 - `appmltbx.cpp, appmltbx.hpp`: "Package the MATLAB toolbox (.mltbx)", "Show what the MATLAB function needs (files and toolboxes)" and "Generate C from the MATLAB function (MATLAB Coder)…"...
+- `appmpi.cpp, appmpi.hpp`: MPI programs (appmpi.cpp)
+- `appmpimap.cpp, appmpimap.hpp`: Where the ranks of an MPI program waited (appmpimap.cpp)
+- `appmpivalues.cpp, appmpivalues.hpp`: "Compare a variable across the MPI ranks" (appmpivalues.cpp)
 - `appmutation.cpp, appmutation.hpp`: "Run mutation testing (mutmut, mull)" and "Show a mutation report" (appmutation.cpp, over mutation.hpp)
 - `appnav.cpp`: Getting about the project
 - `appnetlist.cpp, appnetlist.hpp`: The vendor's schematic (appnetlist.cpp)

@@ -1142,6 +1142,10 @@ if(BLIT_DEV)
     src/editor/precisionverrou.cpp src/editor/precisionview.cpp)
   target_link_libraries(blit_precision_test PRIVATE blit_core)
   add_test(NAME precision COMMAND blit_precision_test WORKING_DIRECTORY ${CMAKE_SOURCE_DIR})
+  # MPI programs by rank: launchers, their labelled output, where the ranks wait and who for, a value across them (tests/mpiranks_test.cpp).
+  add_executable(blit_mpiranks_test tests/mpiranks_test.cpp src/editor/mpilaunch.cpp src/editor/mpioutput.cpp src/editor/mpiwait.cpp src/editor/mpivalues.cpp)
+  target_link_libraries(blit_mpiranks_test PRIVATE blit_core)
+  add_test(NAME mpiranks COMMAND blit_mpiranks_test)
   # Valgrind's XML read as problems (tests/valgrind_test.cpp).
   add_executable(blit_valgrind_test tests/valgrind_test.cpp src/editor/valgrind.cpp)
   target_link_libraries(blit_valgrind_test PRIVATE blit_core)
@@ -1448,6 +1452,8 @@ if(BLIT_DEV)
     blit_drive_test(hlsschedule)
     # Lines that lose precision: Herbgrind's report and Verrou's runs by a stand-in Valgrind, a bad result followed back, a machine with neither (appprecision.cpp).
     blit_drive_test(precisionlines)
+    # MPI programs by rank: output split and filtered, a slow rank of eight named by the map of their waiting, a variable compared, by stand-ins for two MPIs and by the real ones where they are (appmpi.cpp).
+    blit_drive_test(mpiprograms)
     # A memory map made, drawn, changed from its picture, written and linked for Arm and RISC-V; linker scripts read back in and linked the same (appmemmap.cpp).
     blit_drive_test(memmap)
     # JavaScript and TypeScript: a sample project's type error, failing test and breakpoint, by stand-ins and by the real tools.
