@@ -577,6 +577,7 @@ target_sources(blit PRIVATE
   todos.cpp
   topdown.cpp
   tracecsv.cpp
+  tracecalls.cpp
   traceindex.cpp
   traceperfetto.cpp
   tracereaders.cpp

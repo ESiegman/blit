@@ -80,6 +80,7 @@ bool read_chrome_trace(std::string&& text, TraceIndex* out, TraceAbout* about, s
     struct Open {
         u64 t;
         std::string name, args;
+        u32 cat = 0, place = 0;
     };
     std::map<u32, std::vector<Open>> stacks;
     std::map<std::tuple<std::string, std::string, std::string>, std::vector<Open>> async_open;  // (async spans begun, by process, category and id)
@@ -91,6 +92,7 @@ bool read_chrome_trace(std::string&& text, TraceIndex* out, TraceAbout* about, s
         std::string name;
         u32 args = 0;
         u64 corr = 0;
+        u32 cat = 0, place = 0;
     };
     std::vector<Pending> spans;
     struct FlowAt {
@@ -108,6 +110,16 @@ bool read_chrome_trace(std::string&& text, TraceIndex* out, TraceAbout* about, s
         if (s.size() > 400) s = s.substr(0, 400) + "\xE2\x80\xA6";
         return s;
     };
+    // Where it was said to be from, as Chromium (src_file), Perfetto
+    // (file_name) and others name it in its args.
+    auto place_of = [&](json::Value e) -> u32 {
+        const json::Value a = e["args"];
+        if (!a.is_object()) return 0;
+        for (const auto& [file, line] : {std::pair{"src_file", "src_line"}, {"file_name", "line_number"}, {"file", "line"}})
+            if (const std::string_view f = a[file].str(); !f.empty()) return out->name(std::string(f) + ":" + std::to_string(std::max<i64>(1, a[line].integer())));
+        return 0;
+    };
+    auto cat_of = [&](json::Value e) { return out->name(e["cat"].str()); };
     u64 n = 0;
     for (const json::Value e : events) {
         const std::string_view ph = e["ph"].str();
@@ -118,9 +130,9 @@ bool read_chrome_trace(std::string&& text, TraceIndex* out, TraceAbout* about, s
         const std::string name(e["name"].str());
         if (ph == "X") {
             const u32 tr = thread(pid, tid);
-            spans.push_back({tr, t, t + ns_of(e["dur"].number()), name, out->detail(args_of(e))});
+            spans.push_back({tr, t, t + ns_of(e["dur"].number()), name, out->detail(args_of(e)), 0, cat_of(e), place_of(e)});
         } else if (ph == "B") {
-            stacks[thread(pid, tid)].push_back({t, name, args_of(e)});
+            stacks[thread(pid, tid)].push_back({t, name, args_of(e), cat_of(e), place_of(e)});
         } else if (ph == "E") {
             const u32 tr = thread(pid, tid);
             auto& st = stacks[tr];
@@ -128,7 +140,7 @@ bool read_chrome_trace(std::string&& text, TraceIndex* out, TraceAbout* about, s
             Open o = std::move(st.back());
             st.pop_back();
             std::string a = args_of(e);
-            spans.push_back({tr, o.t, t, o.name, out->detail(a.empty() ? o.args : o.args.empty() ? a : o.args + " " + a)});
+            spans.push_back({tr, o.t, t, o.name, out->detail(a.empty() ? o.args : o.args.empty() ? a : o.args + " " + a), 0, o.cat, o.place});
         } else if (ph == "b" || ph == "e" || ph == "S" || ph == "F" || (ph == "n" && (e["id"].exists() || e["id2"].exists()))) {
             // Async spans (nestable b/e, and the older S/F): overlapping
             // work, a request's or a copy's, on a track of their own for
@@ -146,7 +158,7 @@ bool read_chrome_trace(std::string&& text, TraceIndex* out, TraceAbout* about, s
             // innermost of the same name, else the innermost.)
             auto& st = async_open[{pid, cat, id + (ph == "S" || ph == "F" ? "/" + name : std::string())}];
             if (ph == "b" || ph == "S") {
-                st.push_back({t, name, args_of(e)});
+                st.push_back({t, name, args_of(e), cat_of(e), place_of(e)});
                 continue;
             }
             if (st.empty()) {
@@ -162,7 +174,7 @@ bool read_chrome_trace(std::string&& text, TraceIndex* out, TraceAbout* about, s
             Open o = std::move(st[k]);
             st.erase(st.begin() + static_cast<std::ptrdiff_t>(k));
             const std::string a = args_of(e);
-            spans.push_back({tr, o.t, t, o.name, out->detail(a.empty() ? o.args : o.args.empty() ? a : o.args + " " + a)});
+            spans.push_back({tr, o.t, t, o.name, out->detail(a.empty() ? o.args : o.args.empty() ? a : o.args + " " + a), 0, o.cat, o.place});
         } else if (ph == "T" || ph == "p") {  // (an older async span's steps: marks on its track)
             out->instant(async_track(pid, std::string(e["cat"].str())), t, name);
         } else if (ph == "i" || ph == "I" || ph == "n" || ph == "R") {
@@ -215,7 +227,10 @@ bool read_chrome_trace(std::string&& text, TraceIndex* out, TraceAbout* about, s
         while (at >= 0 && spans[static_cast<size_t>(at)].t1 < f.t) at = outer[static_cast<size_t>(at)];
         if (at >= 0 && !spans[static_cast<size_t>(at)].corr) spans[static_cast<size_t>(at)].corr = (1ull << 62) | f.id;
     }
-    for (Pending& s : spans) out->span_with(s.track, s.t0, s.t1, s.name, s.corr, s.args);
+    for (Pending& s : spans) {
+        out->span_with(s.track, s.t0, s.t1, s.name, s.corr, s.args);
+        out->span_of(out->name_of(s.cat), out->name_of(s.place));
+    }
     about->spans = spans.size();
     out->finish();
     if (!n) return *why = "no events in it", false;
