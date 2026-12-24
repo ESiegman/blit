@@ -1324,7 +1324,7 @@ if(BLIT_DEV)
   add_executable(blit_simscript_test tests/simscript_test.cpp src/editor/simscript.cpp)
   target_link_libraries(blit_simscript_test PRIVATE blit_core)
   add_test(NAME simscript COMMAND blit_simscript_test)
-  add_executable(blit_boardrun_test tests/boardrun_test.cpp src/editor/boardrun.cpp src/editor/boardsim.cpp src/editor/simscript.cpp src/editor/simlink.cpp src/editor/simrenode.cpp src/editor/simqemu.cpp src/editor/boarddebug.cpp src/editor/loopback.cpp src/editor/toolchains.cpp src/editor/simboard.cpp src/editor/simmodels.cpp src/editor/devicetree.cpp src/editor/dtfind.cpp src/editor/zephyrproj.cpp)
+  add_executable(blit_boardrun_test tests/boardrun_test.cpp src/editor/boardrun.cpp src/editor/boardsim.cpp src/editor/simscript.cpp src/editor/simlink.cpp src/editor/simrenode.cpp src/editor/simqemu.cpp src/editor/gdbpacket.cpp src/editor/boarddebug.cpp src/editor/loopback.cpp src/editor/toolchains.cpp src/editor/simboard.cpp src/editor/simmodels.cpp src/editor/devicetree.cpp src/editor/dtfind.cpp src/editor/zephyrproj.cpp)
   target_link_libraries(blit_boardrun_test PRIVATE blit_core)
   target_include_directories(blit_boardrun_test PRIVATE ${CMAKE_BINARY_DIR})
   add_dependencies(blit_boardrun_test blit_embed_lists)
@@ -1420,6 +1420,19 @@ if(BLIT_DEV)
   # Board scripts run (blit --board-sim): one fault script for an Arm and a RISC-V board, on a stand-in for Renode
   # and on the simulators there are, with the cross compilers there are (tests/boardsim_runs.py).
   add_test(NAME boardsimruns COMMAND ${blit_test_home} ${BLIT_PYTHON} ${CMAKE_SOURCE_DIR}/tests/boardsim_runs.py $<TARGET_FILE:blit>)
+  # The logic run here with its hardware calls on a board: a header's calls and their C (tests/hwlayer_test.cpp),
+  # the links' frames and packets (tests/calllink_test.cpp), the build, the calls and their recordings (tests/hostlogic_test.cpp).
+  set(BLIT_HOSTLOGIC src/editor/hostlogic.cpp src/editor/hwlayer.cpp src/editor/boardcalls.cpp src/editor/calllink.cpp src/editor/gdbpacket.cpp src/editor/probemem.cpp src/editor/livewatch.cpp src/editor/loopback.cpp
+      src/editor/hwlink.cpp src/editor/ppk2.cpp src/editor/scpi.cpp src/editor/embcheck.cpp src/editor/simrun.cpp src/editor/chipviews.cpp src/editor/chipdesc.cpp src/editor/chipexpr.cpp
+      src/editor/chiprules.cpp src/editor/corereg.cpp src/editor/regsource.cpp src/editor/svd.cpp src/editor/xmltree.cpp)
+  foreach(name hwlayer calllink hostlogic)
+    add_executable(blit_${name}_test tests/${name}_test.cpp ${BLIT_HOSTLOGIC})
+    target_link_libraries(blit_${name}_test PRIVATE blit_lsp blit_core)
+    target_include_directories(blit_${name}_test PRIVATE ${CMAKE_BINARY_DIR})
+    add_dependencies(blit_${name}_test blit_embed_lists)
+    add_test(NAME ${name} COMMAND ${blit_test_home} $<TARGET_FILE:blit_${name}_test> ${CMAKE_SOURCE_DIR}/tests/hostlogic)
+  endforeach()
+  target_sources(blit_calllink_test PRIVATE src/editor/hostlogic/blit_board.c)  # (the board's side itself, played here)
   # A simulation's checkpoints: a design told from its testbench and what has changed in it (tests/checkpoint_test.cpp),
   # and runs saved and restarted with the simulators there are (tests/checkpoint_runs.py).
   add_executable(blit_checkpoint_test tests/checkpoint_test.cpp src/editor/checkpointdesign.cpp src/editor/simcheckpoint.cpp src/editor/vcdsplice.cpp src/editor/svconfig.cpp src/editor/filelist.cpp src/editor/rtlwidth.cpp src/editor/hdlindex.cpp src/editor/vhdlindex.cpp src/editor/hdlexpr.cpp src/editor/hdltokens.cpp src/editor/rtlmodel.cpp src/editor/rtlverilog.cpp src/editor/rtlvhdl.cpp src/editor/rtlcheck.cpp)
@@ -1659,6 +1672,8 @@ if(BLIT_DEV)
   blit_drive_test(designgraph)
   # RTL debugged line by line in blit: the Debug tab, the steps, the waves' cursor.
   blit_drive_test(simdebug)
+  # The logic run here with its hardware calls on a board, played by tests/fake-callboard.py from recorded sessions.
+  blit_drive_test(hostlogicrun)
   # Firmware against the simulated design, set up and run in blit (the debugger's part is cosimdebug, below).
   blit_drive_test(cosim)
   # A simulation with checkpoints and its restarts, with a stand-in for the simulator.

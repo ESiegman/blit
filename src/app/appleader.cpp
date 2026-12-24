@@ -967,6 +967,15 @@ std::vector<Leaf> leader_tree() {
     cmd("hht", "devicetree", "Show the devicetree");
     cmd("hhT", "devicetree's pins", "Show the devicetree's pins");
     cmd("hhv", "devicetree vs schematic", "Check the devicetree against the schematic (KiCad)");
+    group("hhh", "logic here, hardware on the board");
+    cmd("hhhr", "run", "Run the logic here, its hardware calls on the board");
+    cmd("hhhp", "replay\xE2\x80\xA6", "Replay the recorded hardware calls\xE2\x80\xA6");
+    cmd("hhhh", "the calls", "Show the hardware calls");
+    cmd("hhhk", "keep the recording\xE2\x80\xA6", "Keep the recording of the hardware calls\xE2\x80\xA6");
+    cmd("hhhs", "set up\xE2\x80\xA6", "Set up logic to run here, its hardware on the board\xE2\x80\xA6");
+    cmd("hhhc", "choose\xE2\x80\xA6", "Choose the logic that runs here\xE2\x80\xA6");
+    cmd("hhhe", "edit", "Edit the logic that runs here");
+    cmd("hhhx", "stop", "Stop the logic and let go of the board");
     cmd("hha", "arm hardware for scripts", "Arm hardware for scripts");
     cmd("hhm", "hardware test figures", "Show what the hardware tests measured");
     cmd("hhd", "disarm hardware for scripts", "Disarm hardware for scripts");

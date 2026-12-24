@@ -18,6 +18,7 @@
 #include "boarddebug.hpp"
 #include "boardsim.hpp"
 #include "fsio.hpp"
+#include "gdbpacket.hpp"
 #include "json.hpp"
 #include "process.hpp"
 #include "simlink.hpp"
@@ -323,7 +324,7 @@ private:
     bool gdb_send(std::string_view body) { return gdb_.send(gdb_packet(body)); }
     bool gdb_reply(std::string* body, std::string* why) {
         for (const i64 until = process_now_ms() + 5000;;) {
-            if (gdb_next(&gdb_.in, body)) return true;
+            if (gdb_packet_next(&gdb_.in, body)) return true;
             gdb_.wait(50);
             if ((!gdb_.fill() && !gdb_.in.contains('#')) || process_now_ms() > until) return *why = "QEMU's gdb stub does not answer" + last_words(), false;
         }
@@ -365,7 +366,7 @@ private:
         const bool open = gdb_.fill();
         std::string body;
         bool stop = false;
-        while (gdb_next(&gdb_.in, &body)) stop = stop || stopped(body);
+        while (gdb_packet_next(&gdb_.in, &body)) stop = stop || stopped(body);
         if (!open) return *why = "QEMU's gdb stub has closed" + last_words(), false;
         if (!stop || off_) return true;
         bool after = false;
@@ -439,24 +440,6 @@ std::vector<std::string> qemu_argv(const QemuStart& s) {
     }
     for (const std::string& d : s.devices) a.insert(a.end(), {"-device", d});
     return a;
-}
-
-std::string gdb_packet(std::string_view body) {
-    u32 sum = 0;
-    for (const char c : body) sum += static_cast<unsigned char>(c);
-    char end[8];
-    std::snprintf(end, sizeof end, "#%02x", sum & 0xff);
-    return "$" + std::string(body) + end;
-}
-
-bool gdb_next(std::string* in, std::string* body) {
-    const size_t open = in->find('$');
-    if (open == std::string::npos) return in->clear(), false;  // (acknowledgements)
-    const size_t end = in->find('#', open);
-    if (end == std::string::npos || end + 2 >= in->size()) return false;
-    *body = in->substr(open + 1, end - open - 1);
-    in->erase(0, end + 3);
-    return true;
 }
 
 }  // namespace blit

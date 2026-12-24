@@ -93,10 +93,6 @@ struct QemuStart {
     bool bare = false;                 // no firmware of QEMU's own before the program (RISC-V)
 };
 std::vector<std::string> qemu_argv(const QemuStart& s);
-// gdb's packets, for bits of memory that are stuck.
-std::string gdb_packet(std::string_view body);
-// The next packet in `in`, taken from it; false: it is not whole yet.
-bool gdb_next(std::string* in, std::string* body);
 
 // The files of a project that say its board, in the order they are looked for.
 struct BoardSimAsk {

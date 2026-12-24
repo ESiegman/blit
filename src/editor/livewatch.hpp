@@ -160,6 +160,9 @@ public:
     // is made again at the next read. In accesses of `width` bits (n a
     // multiple of it): a peripheral's register is read whole, once.
     bool read(u64 addr, u32 n, std::string* out, std::string* why, int ms = 1000, u32 width = 8);
+    // Bytes put there, in accesses of `width` bits, while the board runs
+    // (OpenOCD's port alone: QEMU's has no such command).
+    bool write(u64 addr, std::string_view bytes, std::string* why, int ms = 1000, u32 width = 8);
     const std::string& kind() const { return kind_; }
 
 private:

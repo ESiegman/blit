@@ -1,0 +1,10 @@
+{
+  "active": "thermostat",
+  "configs": [
+    { "name": "thermostat",
+      "logic": { "sources": ["app/main.c", "app/control.c"], "incdirs": ["app"], "args": ["6"] },
+      "hardware": { "headers": ["hal/hal.h"], "board_files": "board/calls", "slow_ms": 5,
+        "calls": { "hal_delay_ms": "here" } },
+      "link": "serial" }
+  ]
+}
