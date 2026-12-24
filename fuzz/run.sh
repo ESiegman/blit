@@ -49,6 +49,7 @@ seed ioc "$top"/tests/stm32/*.ioc "$top"/tests/stm32/*.xml "$top"/tests/kicad/*.
 seed can
 seed packet
 seed ble
+seed messages
 seed texture "$top"/tests/images/*.png
 seed audio
 seed picture "$top"/tests/images/*.png "$top"/tests/images/*.gif "$top"/tests/images/*.svg "$top"/docs/*.png

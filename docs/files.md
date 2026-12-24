@@ -10,7 +10,7 @@ On this page:
 - [PDFs](#pdfs): [The document library](#the-document-library) · [LaTeX and Typst](#latex-and-typst)
 - [Tables](#tables): [Plots](#plots) · [TensorBoard's logs](#tensorboards-logs) · [Benchmark results](#benchmark-results) · [Databases](#databases) · [Arrays and data files](#arrays-and-data-files) · [Files of arrays: NetCDF, HDF5, Zarr](#files-of-arrays-netcdf-hdf5-zarr) · [MAT-files](#mat-files)
 - [Packet captures](#packet-captures): [Filtering packets](#filtering-packets) · [Following a conversation](#following-a-conversation) · [The project's own packets](#the-projects-own-packets) · [Large captures, and times](#large-captures-and-times)
-- [The workbench](#the-workbench): [JSON as a tree](#json-as-a-tree) · [The system log](#the-system-log) · [Log files](#log-files) · [A regular expression in each engine](#a-regular-expression-in-each-engine) · [Containers](#containers) · [The machine](#the-machine) · [Who holds a port or device](#who-holds-a-port-or-device) · [Disk use](#disk-use) · [Comparing files](#comparing-files) · [The hex view](#the-hex-view) · [Numbers and the calculator](#numbers-and-the-calculator) · [Scratch tabs](#scratch-tabs) · [Docsets](#docsets) · [Other markups](#other-markups)
+- [The workbench](#the-workbench): [JSON as a tree](#json-as-a-tree) · [The system log](#the-system-log) · [Log files](#log-files) · [A regular expression in each engine](#a-regular-expression-in-each-engine) · [Containers](#containers) · [The machine](#the-machine) · [Who holds a port or device](#who-holds-a-port-or-device) · [Disk use](#disk-use) · [Comparing files](#comparing-files) · [The hex view](#the-hex-view) · [Binary messages as a tree](#binary-messages-as-a-tree) · [Numbers and the calculator](#numbers-and-the-calculator) · [Scratch tabs](#scratch-tabs) · [Docsets](#docsets) · [Other markups](#other-markups)
 
 ## Markdown preview
 
@@ -1592,7 +1592,76 @@ turns, every other one on a tint, so where one ends and the next starts
 is seen; and after each row, beside it, the fields that start on that row
 with their values (`magic=0x7f454c46  version=2`), in the same inks. They
 follow the bytes as they are typed over. "Take the struct off the bytes"
-stops drawing it; laying another moves it to the cursor's byte.
+stops drawing it; laying another moves it to the cursor's byte. A file
+of messages, or one a Kaitai Struct description describes, is read as a
+[tree beside its bytes](#binary-messages-as-a-tree).
+
+### Binary messages as a tree
+
+**Read the bytes as messages…** (`\fJ`) reads the file in front, its hex
+view or a program in the binary inspector, and shows its values as a tree
+beside the file's hex view. It first asks what the bytes are, the
+likeliest first:
+
+- the format its name or its bytes look like: Protocol Buffers (one
+  message, or a run of them each with its length first), CBOR or
+  MessagePack;
+- a message of a `.proto` of the project's: Protocol Buffers with the
+  names, types and enums it gives them;
+- a [Kaitai Struct](https://kaitai.io) description (`.ksy`) of the
+  project's, which can describe any binary file. One whose
+  `file-extension` is the file's comes first of all;
+- a `.proto` or a `.ksy` from elsewhere, or the same choice again for the
+  bytes from the hex view's cursor on.
+
+The two tabs go together. The value the tree's cursor is on is lit in the
+hex view, which scrolls to it: its key and length on a tint, its value in
+the accent too, with its name and value after the row. With the keyboard
+in the hex view, the tree goes to the value of the byte the cursor is on.
+Bytes typed over are read again as you type, and so is everything when the
+`.proto` or the `.ksy` is saved. What was open stays open. The status bar
+has the value's path (`entries[1].body.x`) and where its bytes are.
+
+| | |
+|---|---|
+| Open, close | Enter or `za` the line's message or list; `zo` / `zc`; `zR` all (to a limit), `zM` none. Of a long list 2,000 are shown at a time, and Enter on its "… more" or "… before" line shows more |
+| Another reading | `t`: a value whose bytes don't say what they are, read the next way they can be (a varint as a signed one or a bool; bytes as text, as a message, as packed numbers, as CBOR) |
+| Go | `x` to its bytes in the hex view, `d` to the line of the `.proto` or `.ksy` that describes it, `e` to the next value that could not be read |
+| Copy | `yp` its path, `yy` its value as JSON |
+| Read again | `r`: as something else |
+
+Damaged or cut-off data is shown as far as it goes: the lines at the top
+say how many bytes were read, at which byte and in which value it stopped,
+and why, and the tree is open there. A value that is wrong on its own is
+marked, and the ones after it are still read where their place is known.
+
+**Protocol Buffers** without a `.proto` are shown by their fields' numbers.
+Their bytes say only a value's size, so blit guesses the rest (text,
+another message, a number or bytes), and `t` steps through the others. With
+a `.proto`, a field the description doesn't have is shown by its number.
+`import`s are looked for beside the file, in the folders above it and in
+the project; Google's own (`google/protobuf/timestamp.proto` and the
+like) are built in. A `Timestamp` and a `Duration` are shown as a date and
+as seconds, and an `Any` as the message in it where the `.proto` has it.
+proto2, proto3 and the editions, extensions, groups and maps are read.
+
+**CBOR** and **MessagePack** have their names, dates, big numbers, tags and
+extension types shown, and CBOR or MessagePack inside a byte string opened
+in its place. Several values one after another are a list.
+
+**Kaitai Struct** descriptions are read as Kaitai's own compiler reads
+them, with no compiler needed: `seq`, `instances`, `types` with `params`,
+`enums`, `switch-on`, `repeat`, `if`, `size`, `terminator`, `contents`,
+`valid`, `process` (`xor`, `rol`, `ror`, `zlib`), bit-sized numbers,
+`imports` and the expression language. Its
+[format gallery](https://formats.kaitai.io) has some for PNG, ZIP, ELF and
+many more: put the `.ksy` in the project. An instance is read when what it
+is in is opened. Bytes that were unpacked have `~` after their offset, as
+they are not in the file as they are shown; choosing one lights what they were
+unpacked from. A `process` that is a program of its own can't be undone,
+and says so.
+
+At most 64 MB of a file is read, and 1,000,000 values.
 
 ### Numbers and the calculator
 

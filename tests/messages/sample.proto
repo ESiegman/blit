@@ -1,0 +1,27 @@
+// What tests/msgtree_test.cpp reads its messages by.
+syntax = "proto3";
+package demo.v1;
+import "google/protobuf/timestamp.proto";
+import "google/protobuf/any.proto";
+import "part.proto";
+
+/* What a sample is of. */
+enum Kind { option allow_alias = true; UNKNOWN = 0; TEMP = 1; HEAT = 1; NEG = -2; }
+
+message Sample {
+  message Point { sint32 x = 1; double y = 2 [deprecated = true]; }
+  string name = 1;
+  int32 id = 2;
+  Kind kind = 3;
+  repeated Point points = 4;
+  repeated int64 packed = 5;
+  map<string, int32> counts = 6;
+  google.protobuf.Timestamp when = 7;
+  google.protobuf.Any extra = 8;
+  oneof body { bytes raw = 9; float f = 10; }
+  part.Tag tag = 11;
+  reserved 100 to 200;
+  reserved "old";
+}
+
+service Samples { rpc Get(Sample) returns (stream Sample) { option (x.y) = { a: "b" }; } }

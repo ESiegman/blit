@@ -16,6 +16,7 @@ add_library(blit_base STATIC
   squarify.cpp
   strutil.cpp
   toml.cpp
+  yaml.cpp
 )
 target_include_directories(blit_base PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
 target_link_libraries(blit_base PUBLIC Threads::Threads)
