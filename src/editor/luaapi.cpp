@@ -33,11 +33,21 @@ extern const char* const kPrelude;
 
 template <>
 struct ScriptApi::Area<CoreLua> : ScriptApi {
-    static void hook(lua_State* L, lua_Debug*) {
+    static void hook_set(lua_State* L) {
+        const App::ScriptUi& s = ui(L);
+        lua_sethook(L, hook, LUA_MASKCOUNT | (s.debug && s.debug->armed() ? LUA_MASKLINE | LUA_MASKCALL : 0), 10000);
+    }
+
+    static void hook(lua_State* L, lua_Debug* ar) {
         App::ScriptUi& s = ui(L);
+        if (ar->event != LUA_HOOKCOUNT) {  // (a line, a call: the debugger's)
+            if (s.debug && s.debug->armed()) s.debug->hook(L, ar);
+            else hook_set(L);  // (a coroutine from when it was)
+            return;
+        }
         const bool late = s.deadline && now_ns() > s.deadline;
         // (A coroutine stopped once that went on: back to its usual pace.)
-        if (!late && lua_gethookcount(L) == 1) lua_sethook(L, hook, LUA_MASKCOUNT, 10000);
+        if (!late && lua_gethookcount(L) == 1) hook_set(L);
         bool full = false;
         if (!late && s.mem_limit && s.mem_used > s.mem_limit) {
             // Past script.memory_mb by what blit's own functions made for
@@ -61,9 +71,8 @@ struct ScriptApi::Area<CoreLua> : ScriptApi {
             std::string what;
             if (late) what = (who.empty() ? std::string("a script ") : "the plugin " + who + " ") + "ran for longer than " + s.limit;
             else what = script::script_memory_said(s, who);
-            lua_Debug ar;
-            if (lua_getstack(L, 0, &ar) && lua_getinfo(L, "Sl", &ar) && ar.currentline > 0)
-                lua_pushfstring(L, "%s:%d: stopped: %s", ar.short_src, ar.currentline, what.c_str());
+            if (lua_getstack(L, 0, &at) && lua_getinfo(L, "Sl", &at) && at.currentline > 0)
+                lua_pushfstring(L, "%s:%d: stopped: %s", at.short_src, at.currentline, what.c_str());
             else
                 lua_pushfstring(L, "stopped: %s", what.c_str());
             --script::g_in_api;
@@ -2108,6 +2117,7 @@ void open_api(lua_State* L) {
 }
 
 void count_hook(lua_State* L, lua_Debug* ar) { Api::hook(L, ar); }
+void hook_set(lua_State* L) { Api::hook_set(L); }
 void push_json_text(lua_State* L, std::string text) {
     json::Doc doc;
     if (doc.parse(std::move(text))) ScriptApi::push_json(L, doc.root());

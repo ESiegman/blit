@@ -97,6 +97,14 @@ namespace blit {
 
 namespace {
 
+// blit's own scripts (debug_scripts): what the Debug tab knows of their
+// debugger. Not one of script_debuggers(), whose programs F5 starts.
+const ScriptDebugger& blits_lua() {
+    static const ScriptDebugger d = {.name = "blit's Lua", .interpreter = "", .comment = "--", .own = [](std::string_view) { return false; }, .reads = {}, .adapter = nullptr, .child = nullptr,
+                                     .launch = nullptr, .hits = [](std::string_view typed) { return std::string(typed); }, .folder = nullptr, .runtime = nullptr};
+    return d;
+}
+
 constexpr int kFindInput = 0, kFindOpen = 1, kFindFolder = 2;  // (what a field of the Debug tab asks for: text, a file, a folder)
 
 void wake() {
@@ -525,6 +533,7 @@ struct DebugSession {
     std::string python;  // a .py program's: the Python debugpy runs in (as words for a shell; there, the shell that chooses it)
     const ScriptDebugger* script = nullptr;  // or a language's debugger's (langdebug.hpp: Node's js-debug)
     bool compiled() const { return python.empty() && !script; }  // (a native program's: gdb's or lldb's)
+    bool own_scripts() const { return script == &blits_lua(); }  // (blit's own scripts, debugged in this process: debug_scripts)
     bool going = false;  // the program has started (the "process" event): what gdb says before is its own
     i64 process_id = 0;  // and its process, where the debugger says (debugpy's: what the native debugger attaches to)
     i64 thread = 0;      // the thread whose stack is shown (and which the steps step)
@@ -851,6 +860,8 @@ struct Debugger::State : DebugSession {
         std::function<void(const std::string&)> then;
     } stop_call;
     std::function<void(u64, const std::string&)> sim_stopped;  // (debug_sim's)
+    std::function<void(const json::Value&)> serve;  // (debug_scripts': the adapter that is part of blit, for debug_open, and what it is told of the session)
+    std::function<void(std::function<void(std::string)>)> served;
     bool board_waiting = false;    // F5 on a board: its build and flash under way, the session after them
     std::optional<Board> matched;  // (debug_board's: its board, with the probe found for it)
     bool under_reset_next = false; // ("Debug the board, connecting under reset": the next session's board so)
@@ -1417,7 +1428,7 @@ void Debugger::debug_toggle_break(i64 at) {
     // debugpy would take the line before, maybe another branch's: the next
     // line of code instead, as the cursor's line means.)
     const ScriptDebugger* const by = script_debugger_for(path);
-    if (const std::string_view comment = path.ends_with(".py") ? "#" : by ? by->comment : ""; !comment.empty() && !lines.contains(line)) {
+    if (const std::string_view comment = path.ends_with(".py") ? "#" : path.ends_with(".lua") ? "--" : by ? by->comment : ""; !comment.empty() && !lines.contains(line)) {
         const Buffer& b = d.ed->buf;
         auto code = [&](u64 l) {
             const std::string t = trimmed(b.text(b.line_start(l), d.ed->line_end(l) - b.line_start(l)));
@@ -1662,6 +1673,8 @@ void Debugger::debug_send_breaks(const std::string& path) {
     State& u = *s_;
     debug_each_other([&] { debug_send_breaks(path); });  // (every session has them)
     if (!u.dap || u.state == State::kStarting) return;  // (all are sent when the debugger is ready for them)
+    // (A Lua file's are blit's own scripts' while those are debugged, and theirs are no other's.)
+    if (u.own_scripts() ? !path.ends_with(".lua") : path.ends_with(".lua") && std::ranges::any_of(u.others, &DebugSession::own_scripts)) return;
     std::string a = "{\"source\":{\"path\":" + json::quoted(u.there(path)) + "},\"breakpoints\":[";
     std::vector<u32> asked;  // (the lines, as the answer has them in turn)
     if (auto it = u.breaks.find(path); it != u.breaks.end()) {
@@ -1708,7 +1721,7 @@ void Debugger::debug_send_breaks(const std::string& path) {
 // the same, with ids of their own.)
 void Debugger::debug_breaks_said(const std::string& path, const std::vector<u32>& asked, bool ok, const json::Value& answers, const std::string& message) {
     State& u = *s_;
-    const auto f = u.background ? u.breaks.end() : u.breaks.find(path);
+    const auto f = u.background && !u.own_scripts() ? u.breaks.end() : u.breaks.find(path);
     if (f == u.breaks.end()) return;
     State::Lines& lines = f->second;
     if (static_cast<size_t>(std::ranges::count_if(lines, [&](const auto& l) { return !l.second.off && u.refused(l.second).empty(); })) != asked.size()) return;
@@ -2347,7 +2360,11 @@ bool Debugger::debug_open(const std::string& near, const std::string& dir, bool 
     u.python.clear();
     u.script = nullptr;  // (what opens a language's own says which, after)
     if (python) launch = host_.py_adapter(near.empty() ? dir : parent_of(near), &u.python);  // (the project's Python, with debugpy)
-    if (!u.dap->start({"/bin/sh", "-c", exports + launch}, dir, wake, &err, remote ? std::vector<std::string>{} : host_.tokens(launch))) {
+    if (u.serve) {
+        const auto serve = std::exchange(u.serve, {});
+        std::exchange(u.served, {})(u.dap->start_local(serve, wake));
+        u.script = &blits_lua();
+    } else if (!u.dap->start({"/bin/sh", "-c", exports + launch}, dir, wake, &err, remote ? std::vector<std::string>{} : host_.tokens(launch))) {
         u.error = err;
         u.dap.reset();
         ++gen_;
@@ -4184,6 +4201,30 @@ void Debugger::debug_sim(const std::string& root, const std::string& arguments, 
     host_.panel_show_debug();
 }
 
+// blit's own scripts, stopped in this process while the window goes on
+// (luadebug.hpp): a session like any other to the Debug tab, but that its
+// adapter is a function of blit's, asked and answering here.
+void Debugger::debug_scripts(std::function<void(const json::Value&)> serve, const std::function<void(std::function<void(std::string)>)>& begun) {
+    State& u = *s_;
+    if (u.state != State::kIdle) debug_park();  // (beside the session under way)
+    u.serve = std::move(serve), u.served = begun;
+    if (!debug_open({}, {}, false)) return;
+    u.name = "blit's scripts";
+    u.again = [this] { host_.scripts_debug(); };
+    debug_begin("attach", "{}");
+}
+
+bool Debugger::debugging_scripts() const {
+    return (s_->state != State::kIdle && s_->own_scripts()) || std::ranges::any_of(s_->others, &DebugSession::own_scripts);
+}
+
+void Debugger::debug_scripts_loading() {
+    std::vector<std::string> files;
+    for (const auto& [path, lines] : s_->breaks)
+        if (path.ends_with(".lua") && !lines.empty()) files.push_back(path);
+    for (const std::string& path : files) debug_send_breaks(path);
+}
+
 bool Debugger::debug_simulation() const { return s_->state != State::kIdle && s_->adapter.ends_with(" --sim-dap"); }
 
 void Debugger::debug_start() {
@@ -4234,6 +4275,7 @@ void Debugger::debug_start() {
         }
     }
     if (u.program.empty() && u.from.empty() && host_.sim_debug()) return;  // (an HDL file in front: its simulation)
+    if (u.program.empty() && u.from.empty() && host_.scripts_debug()) return;  // (init.lua or a plugin's file in front: blit's scripts)
     if (u.program.empty() && u.from.empty())  // (none chosen: the program the folder's build made, if it has made one)
         if (std::string made = host_.build_program(); !made.empty()) {
             u.program = std::move(made);
@@ -6230,6 +6272,7 @@ void Debugger::debug_end() {
     }
     u.dap.reset();
     u.state = State::kIdle;
+    if (u.own_scripts()) u.script = nullptr, u.used.clear();  // (nothing F5 starts next has its name)
     if (u.chosen_before) {  // (a test's session over: the program chosen before it, again)
         State::Chosen& c = *u.chosen_before;
         u.from = std::move(c.from), u.program = std::move(c.program), u.args = std::move(c.args), u.cwd = std::move(c.cwd), u.env = std::move(c.env), u.conf = std::move(c.conf);
@@ -6373,6 +6416,7 @@ void Debugger::debug_command(const std::string& what) {
     if (what == "pause") {
         if (u.state == State::kRunning) {
             u.dap->request("pause", "{\"threadId\":" + std::to_string(u.thread ? u.thread : 1) + "}");
+            if (u.own_scripts()) return host_.notify("The next line a script runs is stopped at");  // (which may be a while: none runs until something calls it)
             // (rocgdb, with a GPU's waves to stop, can take long, or never stop: asked about after a while.)
             u.pause_ns = now_ns();
             SDL_AddTimer(static_cast<Uint32>(pause_wait_ns() / 1'000'000 + 50), [](void*, SDL_TimerID, Uint32) -> Uint32 {
@@ -8279,7 +8323,10 @@ void Debugger::debug_panel_draw(TextBox& box, bool focused) {
     // (While a session runs: the program, its arguments and folder on one
     // row, so that the stack and the values have the room. Enter on it, or
     // the session's end, gives each its own again.)
-    if (u.state != State::kIdle && !firmware && !by_matlab && !(rc && rc->board.set) && !u.program.empty()) {
+    if (u.own_scripts()) {
+        add(State::kNone, 0, "Scripts", ink::kHeading);
+        add(State::kNone, 0, fit_text("init.lua and the plugins", cols > 2 ? cols - 2 : 1), ink::kText, 2).after = "\xC2\xB7 " + u.used;
+    } else if (u.state != State::kIdle && !firmware && !by_matlab && !(rc && rc->board.set) && !u.program.empty()) {
         add(State::kProgram, 0, firmware ? "Firmware" : "Program", ink::kHeading);
         std::string line = u.program.substr(u.program.find_last_of('/') + 1) + (u.args.empty() ? "" : " " + u.args);
         const std::string dir = u.cwd.empty() ? std::string() : shown(u.cwd);

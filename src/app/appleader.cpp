@@ -751,6 +751,8 @@ std::vector<Leaf> leader_tree() {
     cmd("d,l", "log points", "Show what the log points say");
     cmd("d,p", "plot log points", "Plot the log points' numbers");
     cmd("d,o", "lock order", "Show the order threads take locks");
+    cmd("d,s", "blit's scripts (Lua)", "Debug init.lua and the plugins");
+    cmd("d,e", "scripts' events", "Show the scripts' events as they happen");
     cmd("d,r", "record lock order", "Record the order threads take locks (on or off)");
     group("d%", "precision");
     cmd("d%p", "find lines that lose it", "Find the lines that lose precision");
