@@ -329,6 +329,11 @@ target_sources(blit PRIVATE
   patchfiles.cpp
   pathmap.cpp
   packet.cpp
+  pcapfields.cpp
+  pcapfile.cpp
+  pcapfilter.cpp
+  pcapstream.cpp
+  pcaptabs.cpp
   packetlink.cpp
   packetrun.cpp
   pathwatch.cpp

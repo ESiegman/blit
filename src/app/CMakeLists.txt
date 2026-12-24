@@ -250,6 +250,7 @@ add_executable(blit
   appsvmatrix.cpp
   appsyntaxdiff.cpp
   appsysview.cpp
+  apppcap.cpp
   apptable.cpp
   apptabs.cpp
   apptargets.cpp

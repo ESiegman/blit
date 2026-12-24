@@ -565,7 +565,7 @@ void App::status_layout(int w, int h, FrameDesc& fd) {
                 else if (ed.modified()) u.left.push_back({font.has(0x25CF) ? "\xE2\x97\x8F" : "*", ink::kAccent, kNone, 1});
                 if (coming && !mine) u.left.push_back({"fetching " + coming->path.substr(coming->path.find_last_of('/') + 1) + " " + how, ink::kMuted, kStopFetch, 2});
                 // (what it usually changes with, by the history: quiet)
-                if (cfg_.git && cfg_.change_coupling && !ed.path.empty() && !d.table && !d.wave)
+                if (cfg_.git && cfg_.change_coupling && !ed.path.empty() && !d.table && !d.pcap && !d.wave)
                     if (const std::string n = arch().note(full_path(ed.path)); !n.empty()) u.left.push_back({n, ink::kMuted, kNone, 3});
             }
 

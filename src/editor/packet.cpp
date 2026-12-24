@@ -202,11 +202,14 @@ bool packet_spec_read(const json::Value& v, const std::string& name, const Packe
     PacketSpec p;
     p.name = name;
     p.link = std::string(v["link"].str());
-    if (p.link.empty() && book.links.size() == 1) p.link = book.links.front().name;
+    const i64 port = v["port"].integer(0);
+    if (port < 0 || port > 65535) return *why = name + ": no port is " + std::to_string(port), false;
+    p.port = static_cast<u16>(port);
+    if (p.link.empty() && !port && book.links.size() == 1) p.link = book.links.front().name;
     const PacketLink* const link = book.link(p.link);
-    if (!link) return *why = name + (p.link.empty() ? ": which \"link\" is it for?" : ": no link called " + p.link), false;
+    if (!link && !(p.link.empty() && port)) return *why = name + (p.link.empty() ? ": which \"link\" is it for? (or which \"port\", for one that is only read in packet captures)" : ": no link called " + p.link), false;
     if (!frame_spec_read(v, name, &p.frame, why, true)) return false;
-    if (link->kind == PacketLink::kCan) {
+    if (link && link->kind == PacketLink::kCan) {
         if (!can_id_read(v["id"], &p.id)) return *why = name + ": on CAN a packet has an \"id\" (\"0x123\")", false;
         p.extended = v["extended"].boolean(p.id > 0x7FF);
         if (p.id > 0x7FF && !p.extended) return *why = name + ": the id does not fit 11 bits, and it is not extended", false;
@@ -242,6 +245,8 @@ bool step_read(const json::Value& v, const PacketBook& book, PacketStep* out, st
     if (s.send.empty() && s.expect.empty() && !v["wait"].exists()) return *why = "it says none of \"send\", \"expect\" and \"wait\"", false;
     for (const std::string& n : {s.send, s.expect})
         if (!n.empty() && !book.packet(n)) return *why = "no packet called " + n, false;
+    for (const std::string& n : {s.send, s.expect})
+        if (!n.empty() && book.packet(n)->link.empty()) return *why = n + " has no \"link\": it is only read in packet captures", false;
     const PacketSpec* const to = book.packet(s.send);
     const PacketSpec* const from = book.packet(s.expect);
     for (const json::Value w : v["with"]) {
@@ -421,8 +426,9 @@ bool packet_read(const PacketSpec& p, std::string_view bytes, PacketRead* out, s
         at += n;
         if (f.length && static_cast<i64>(bytes_value(b, f.big)) + f.adjust != static_cast<i64>(body.size() - at)) return *why = f.name + " says another length", false;
         if (f.kind == 's') continue;
-        PacketRead::Field r{f.name, frame_value(f, b), {}};
+        PacketRead::Field r{f.name, frame_value(f, b), {}, 0, 0};
         r.raw = r.text;
+        r.at = static_cast<u32>(at - n), r.size = static_cast<u32>(n);
         if (f.kind == 'u' || f.kind == 'i') {
             FrameField plain = f;
             plain.scale = 1;

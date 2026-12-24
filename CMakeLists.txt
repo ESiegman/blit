@@ -916,6 +916,12 @@ if(BLIT_DEV)
   add_executable(blit_packet_test tests/packet_test.cpp src/editor/packet.cpp src/editor/packetrun.cpp src/editor/packetlink.cpp src/editor/embcheck.cpp src/editor/can.cpp src/editor/cankcd.cpp src/editor/j1939.cpp src/editor/xmltree.cpp src/editor/devicelist.cpp src/editor/holders.cpp src/editor/scpi.cpp src/editor/ila.cpp ${DEVICE_SOURCES})
   target_link_libraries(blit_packet_test PRIVATE blit_core)
   add_test(NAME packet COMMAND blit_packet_test)
+
+  # Packet captures read, decoded, filtered and followed (tests/pcap_test.cpp),
+  # beside what tshark read in the samples (tests/captures/make.py).
+  add_executable(blit_pcap_test tests/pcap_test.cpp src/editor/pcapfile.cpp src/editor/pcapfields.cpp src/editor/pcapfilter.cpp src/editor/pcapstream.cpp)
+  target_link_libraries(blit_pcap_test PRIVATE blit_core)
+  add_test(NAME pcap COMMAND blit_pcap_test ${CMAKE_SOURCE_DIR}/tests/captures)
   # Memory files as words, a program's ELF as words, and the ELF they are
   # disassembled from (tests/memtext_test.cpp).
   add_executable(blit_memtext_test tests/memtext_test.cpp src/editor/memtext.cpp src/editor/rawdisasm.cpp)
@@ -1385,6 +1391,7 @@ if(BLIT_DEV)
     # Device updates over SMP: a simulated MCUboot device on a serial port and over Bluetooth, an image rolled back when not confirmed; flash wear from a board and an image.
     blit_drive_test(deviceupdate)
     blit_drive_test(packets)
+    blit_drive_test(captures)
     # Flashing: each tool's command line, its progress, only if changed, the chord, the Boards view, here and on another machine.
     blit_drive_test(flash)
     # Boards on the debug door: each preset, F5 flashing first and running to main, attaching; against QEMU's Cortex-M3.

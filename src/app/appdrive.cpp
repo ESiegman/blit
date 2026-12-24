@@ -174,7 +174,7 @@ std::string App::state_json() {
             out += ",\"path\":";
             json::quote(out, d.ed.path);
             out += ",\"kind\":\"";
-            out += d.term ? "terminal" : d.wave ? "wave" : d.md ? "markdown" : d.pdf ? "pdf" : d.table ? "table" : d.image ? "image" : d.nb ? "notebook" : d.prof ? "profile" : d.trace ? "trace" : d.asmv ? (d.asmv->ir ? "ir" : "assembly") : d.settings ? "settings" : "text";
+            out += d.term ? "terminal" : d.wave ? "wave" : d.md ? "markdown" : d.pdf ? "pdf" : d.table ? "table" : d.pcap ? "capture" : d.image ? "image" : d.nb ? "notebook" : d.prof ? "profile" : d.trace ? "trace" : d.asmv ? (d.asmv->ir ? "ir" : "assembly") : d.settings ? "settings" : "text";
             out += "\",\"front\":";
             out += p.doc == &d ? "true" : "false";
             out += ",\"modified\":";

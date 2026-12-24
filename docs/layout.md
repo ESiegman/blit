@@ -512,6 +512,11 @@ the editor (blit), but App: the engines, models and views its features use, the 
 - `patchfiles.cpp, patchfiles.hpp`: The files a patch changes, read from its text (a unified diff, git's or diff -u's)
 - `pathmap.cpp, pathmap.hpp`: Paths printed somewhere else mapped to the project's files
 - `pathwatch.cpp, pathwatch.hpp`: A file or a folder watched for a script (blit.fs.watch and blit.async.file, luaapi_async.cpp)
+- `pcapfields.cpp, pcapfields.hpp`: What is inside a captured packet (pcapfile.hpp)
+- `pcapfile.cpp, pcapfile.hpp`: Network capture files (pcaptabs.hpp shows them)
+- `pcapfilter.cpp, pcapfilter.hpp`: The filter typed in a capture's tab (pcaptabs.hpp)
+- `pcapstream.cpp, pcapstream.hpp`: A conversation in a capture (pcapfile.hpp) followed
+- `pcaptabs.cpp, pcaptabs.hpp`: The packet capture tabs
 - `pdftabs.cpp, pdftabs.hpp`: The PDF tabs: each a PDF document in a tab of its own (pdftabs.cpp says how it is read, drawn, found in and chosen from).
 - `pdfwrite.cpp, pdfwrite.hpp`: A PDF written: pages of text, shapes, formulas and pictures, links within it and to the web, and an outline.
 - `perfhud.cpp, perfhud.hpp`: What the performance HUD shows (appperfhud.cpp draws it), and the last commands, which a crash report of blit's own carries (crash.cpp).
@@ -903,6 +908,7 @@ the editor (blit): App and its features (app*.cpp, one file per feature), and ma
 - `apppacks.cpp, apppacks.hpp`: "Find the pack for this chip…" (apppacks.cpp)
 - `apppanel.cpp, apppanel.hpp`: The side panel's tabs (the panel itself: apppanel.cpp), and how each area adds its own
 - `apppasses.cpp, apppasses.hpp`: "Step through the compiler's passes" (apppasses.cpp)
+- `apppcap.cpp, apppcap.hpp`: Packet captures (apppcap.cpp; pcaptabs.hpp)
 - `apppdf.cpp, apppdf.hpp`: PDFs in tabs of their own (apppdf.cpp; pdftabs.hpp has what they show and are asked), and LaTeX and Typst built into them, with SyncTeX's places both ways (a...
 - `apppeek.cpp`: Peek: the definition of what the cursor is on, in a box under its line that is a split of its own (its own tab, cursor and scroll, the text editable), floati...
 - `appperfhud.cpp`: The performance HUD (perf.hud, "Performance HUD (on or off)", \ xh)

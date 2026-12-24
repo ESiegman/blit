@@ -379,6 +379,7 @@ u32 App::front_have() const {
     if (front.pdf) have |= kNeedPdf;
     const std::string& path = front.ed.path;
     if (front.jtree || (front.has_own_text() && (path.ends_with(".json") || path.ends_with(".geojson") || path.ends_with(".ipynb") || lang == "json"))) have |= kNeedJson;
+    if (front.pcap) have |= kNeedCapture;
     if (front.table && TableTabs::is_db_path(path)) have |= kNeedDb;
     if (SqlFeature::sql_doc(&front)) have |= kNeedSql;
     if (!path.empty() && TableTabs::is_table_path(path)) have |= kNeedCsv;

@@ -231,6 +231,7 @@ class InstallFeature;
 class MachineFeature;
 class DiskFeature;
 class PdfFeature;
+class PcapFeature;
 class TableFeature;
 class InstanceFeature;
 class ShareFeature;
@@ -2142,6 +2143,7 @@ private:
     MachineFeature& machine();
     DiskFeature& disk_use();
     PdfFeature& pdfs();
+    PcapFeature& captures();
     TableFeature& tables();
     InstanceFeature& instances();
     ShareFeature& sharing();
@@ -2704,6 +2706,7 @@ public:
         kNeedJson = 1u << 13,    // a JSON file in front
         kNeedDb = 1u << 14,      // a database's tables in front
         kNeedCsv = 1u << 15,     // a CSV or TSV file in front (as a table or as text)
+        kNeedCapture = 1u << 23, // a packet capture in front
         kNeedPicture = 1u << 16, // a picture in front
         kNeedSerial = 1u << 17,  // a serial port's tab open
         kNeedStream = 1u << 18,  // a serial port's or an RTT channel's tab open

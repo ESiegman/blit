@@ -20,6 +20,7 @@
 #include "appfind.hpp"
 #include "findbox.hpp"
 #include "flash.hpp"
+#include "apppcap.hpp"
 #include "apptable.hpp"
 #include "appdired.hpp"
 #include "apprefactor.hpp"
@@ -2320,6 +2321,7 @@ struct App::Features {
     DiskFeature disk_use{core, core, core, core, core, core};
     PdfFeature pdfs{core, core, core, core, core, core, core, core};
     TableFeature tables{core, core, core, core, core, core, core, core, core, core};
+    PcapFeature captures{core, core, core, core, core, core, core};
     SqlFeature sql{tables, core, core, core, core, core, core, core};
     InstanceFeature instances{core, core, core, core, core, core};
     RemoteFeature remote{core, core, core, core, core, core, core, core, core, core, core, core, core, core, core, core, core};  // (its files and connections go earlier, where App's remote_ did: RemoteGone)
@@ -2525,6 +2527,7 @@ InstallFeature& App::installs() { return features().installs; }
 MachineFeature& App::machine() { return features().machine; }
 DiskFeature& App::disk_use() { return features().disk_use; }
 PdfFeature& App::pdfs() { return features().pdfs; }
+PcapFeature& App::captures() { return features().captures; }
 TableFeature& App::tables() { return features().tables; }
 InstanceFeature& App::instances() { return features().instances; }
 ShareFeature& App::sharing() { return features().sharing; }
@@ -2606,6 +2609,7 @@ bool App::feature_busy(std::string_view which) const {
     if (which == "diagrams") return features_->diagram_tabs.busy();
     if (which == "markdown") return features_->md_preview.busy();
     if (which == "saving as root") return features_->desktop.sudo_busy();
+    if (which == "captures") return features_->captures.busy();
     if (which == "packets") return features_->packets.busy();
     if (which == "can") return features_->can_bus.busy();
     if (which == "scpi") return features_->scpi.busy() || features_->oscilloscope.busy() || features_->rails.busy();

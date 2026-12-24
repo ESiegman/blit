@@ -2194,6 +2194,9 @@ an `id` (`"extended": true` for one of 29 bits that would fit 11) and up to
 | `"spi": "ftdi://ftdi:232h/1"`, `hz`, `mode`, `cs` | an FTDI cable, by the Python package `pyftdi` |
 | `"spi": {"command": ["my-spi", "--bus", "2"]}` | a program of your own, run for each transfer: given the bytes in hex, it prints those it read in hex. Only in a folder you trust |
 
+A packet that is not sent but looked for in [packet captures](files.md#the-projects-own-packets)
+has a UDP or TCP `port` in place of a `link`.
+
 A link is opened by the first packet sent on it and kept until the tab is
 closed. It is listed in the [Devices](#devices) tab, and a serial monitor,
 a flash or a debugger that needs the same port gets it. Opening a serial
@@ -2980,14 +2983,16 @@ SWO reader hasn't been tried on a board.
 ## One time cursor across tabs
 
 The tabs that show time share one time cursor, the time bus: a wave tab
-(a PPK2 recording among them), a trace tab, and a serial, RTT or
-semihosting monitor. Move the cursor in one, and every linked tab moves
+(a PPK2 recording among them), a trace tab, a [packet
+capture](files.md#packet-captures), and a serial, RTT or semihosting monitor. Move the cursor in one, and every linked tab moves
 to the same moment, each in its own time: a spike in the board's current
 marks the line the board printed just before it, and choosing a line in
 the monitor puts the current trace's cursor where that line came.
 
 - In a wave tab and a trace tab, the cursor is the tab's own (moved by
   the mouse or the keys as always).
+- In a packet capture, it is the packet chosen, or the last one that came
+  by the shared cursor's moment.
 - In a monitor, it is the line chosen: copy mode's cursor (**Copy mode
   in the terminal (Vim's keys over its lines)**), or the first line
   selected. Each line keeps the time it came by the host's clock, the
@@ -3001,7 +3006,7 @@ it is linked as it opens: a monitor, by its lines' times, and a PPK2
 recording, whose VCD says when its first sample was (a `$comment` with
 `unix_ns=` and the time in nanoseconds, which any tool's VCD may carry
 too). So are an instrument's logged readings, a scope's traces and the supply
-rails' log ([bench instruments](#bench-instruments-scpi)). So the current and the board's log line up with no setting. So
+rails' log ([bench instruments](#bench-instruments-scpi)). So the current and the board's log line up with no setting. So do a packet capture's, unless its device counted from when it started. So
 does a trace of system calls (strace's or fs_usage's, whose times are the
 wall clock's) and a bpftrace program's plot (see
 [system calls on a timeline](debug-and-profile.md#system-calls-on-a-timeline)).

@@ -168,9 +168,9 @@ DOMAINS = {
     "pages": """bibtex citations picturelink docpdf pdfwrite appexport
         apppicturelink""",
     # The tabs that show data of every kind (a table of any source, a
-    # picture, a PDF, a folder's disk use) and the features that open them.
+    # picture, a PDF, a packet capture, a folder's disk use) and the features that open them.
     "views": """foldercmp diskuse appdiskuse tabletabs imagetabs pdftabs apparraycmp appjson appsql appimage apptable
-        appcompare appdiagramview appdiagramrun appsyscanvas""",
+        appcompare appdiagramview appdiagramrun appsyscanvas pcapfields pcapfile pcapfilter pcapstream pcaptabs apppcap""",
     # New projects (their kinds and libraries) and what a feature needs
     # installed.
     "setup": "project libraries install appinstall appproj appprojects appprojbox",
