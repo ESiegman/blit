@@ -650,6 +650,13 @@ switch what
         if ~strcmp(args{3}, 'mex')
             cfg.TargetLang = 'C';
             cfg.GenCodeOnly = true;
+            % (The lines of the function said in the C made from them: what "Go to the generated code" reads.)
+            try
+                cfg.GenerateComments = true;
+                cfg.MATLABSourceComments = true;
+                cfg.MATLABSourceCommentLineNumbers = true;
+            catch
+            end
             try
                 cfg.GenerateExampleMain = 'DoNotGenerate';
             catch
@@ -683,6 +690,11 @@ switch what
         end
         listed = [dir(fullfile(args{4}, '*.c')); dir(fullfile(args{4}, '*.h'))];
         write_text(answer, jsonencode(struct('folder', args{4}, 'error', failed, 'messages', {msgs}, 'files', {{listed.name}}, 'report', report)));
+    case 'fixfloat'
+        % (MODEL, FILE) the model run as designed and with every type double
+        % in its place, each block's output logged; the numbers in FILE, one
+        % double after another, and here where each signal's are
+        write_text(answer, jsonencode(struct('signals', {fixfloat_run(args{1}, args{2})})));
     case 'depends'
         % (FILE) the files and products it needs, the Dependency Analyzer's
         [files, prods] = matlab.codetools.requiredFilesAndProducts(args{1});
@@ -725,6 +737,97 @@ switch what
             'files', {cellstr(string(opts.ToolboxFiles))}, 'products', {products_of(prods)})));
     otherwise
         error('blit_session: no such question: %s', what);
+end
+end
+
+function rows = fixfloat_run(model, numbers)
+% (In a copy of the model, in a folder of its own: the one the user has, open
+% or not, is not changed. A signal of a block that is locked, a library's, or
+% inside a MATLAB Function cannot be logged, and is left out.)
+[folder, name] = fileparts(model);
+work = tempname;
+mkdir(work);
+copy = ['blit_' name];
+copy = copy(1:min(end, namelengthmax));
+copyfile(model, fullfile(work, [copy '.slx']), 'f');
+fileattrib(fullfile(work, [copy '.slx']), '+w');
+before = path;
+addpath(folder, work);
+tidy = onCleanup(@() fixfloat_tidy(copy, before, work));
+load_system(copy);
+outs = find_system(copy, 'LookUnderMasks', 'functional', 'FindAll', 'on', 'Type', 'port', 'PortType', 'outport');
+marks = {};
+for k = 1:numel(outs)
+    try
+        tag = sprintf('blit_%d', k);
+        set_param(outs(k), 'DataLogging', 'on', 'DataLoggingNameMode', 'Custom', 'DataLoggingName', tag);
+        marks{end + 1} = struct('tag', tag, 'sid', get_param(get_param(outs(k), 'Parent'), 'SID'), 'port', get_param(outs(k), 'PortNumber')); %#ok<AGROW>
+    catch
+    end
+end
+in = Simulink.SimulationInput(copy);
+in = in.setModelParameter('SignalLogging', 'on', 'SignalLoggingName', 'blit_log', 'SignalLoggingSaveFormat', 'Dataset', 'ReturnWorkspaceOutputs', 'on');
+fixed = sim(in);
+float = sim(in.setModelParameter('DataTypeOverride', 'Double', 'DataTypeOverrideAppliesTo', 'AllNumericTypes'));
+fid = fopen(numbers, 'w');
+shut = onCleanup(@() fclose(fid));
+at = 0;
+rows = {};
+for k = 1:numel(marks)
+    try
+        a = fixed.get('blit_log').getElement(marks{k}.tag).Values;
+        b = float.get('blit_log').getElement(marks{k}.tag).Values;
+        [va, vb] = deal(fixfloat_columns(a), fixfloat_columns(b));
+    catch  % (a bus, or not in both)
+        continue
+    end
+    r = struct('sid', marks{k}.sid, 'port', marks{k}.port, 'name', '', 'type', class(a.Data), 'step', 0, 'lo', [], 'hi', [], 'at', 0, 'n', numel(a.Time), 'fn', numel(b.Time));
+    if isa(a.Data, 'embedded.fi')
+        nt = a.Data.numerictype;
+        r.type = nt.tostring;
+        if strcmp(nt.Scaling, 'BinaryPoint')  % (as Simulink writes it over a line: sfix16_En12)
+            signs = 'us';
+            r.type = sprintf('%cfix%d_En%d', signs(1 + logical(nt.SignednessBool)), nt.WordLength, nt.FractionLength);
+        end
+        r.step = double(eps(a.Data(1)));
+        [r.lo, r.hi] = deal(double(lowerbound(a.Data)), double(upperbound(a.Data)));
+    elseif isinteger(a.Data)
+        r.step = 1;
+        [r.lo, r.hi] = deal(double(intmin(class(a.Data))), double(intmax(class(a.Data))));
+    end
+    for e = 1:min([size(va, 2), size(vb, 2), 16])
+        r.at = at;
+        if size(va, 2) > 1
+            r.name = sprintf('%s(%d)', get_param([copy ':' marks{k}.sid], 'Name'), e);
+        end
+        all = [a.Time(:); va(:, e); b.Time(:); vb(:, e)];
+        fwrite(fid, all, 'double');
+        at = at + numel(all);
+        rows{end + 1} = r; %#ok<AGROW>
+    end
+end
+end
+
+function v = fixfloat_columns(s)
+% (A signal's values, a row a time.)
+v = double(s.Data);
+n = numel(s.Time);
+if size(v, 1) ~= n
+    v = reshape(v, [], n).';
+else
+    v = reshape(v, n, []);
+end
+end
+
+function fixfloat_tidy(copy, before, work)
+try
+    close_system(copy, 0);
+catch
+end
+path(before);
+try
+    rmdir(work, 's');
+catch
 end
 end
 

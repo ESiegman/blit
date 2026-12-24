@@ -47,6 +47,7 @@ struct DiagramView {
     std::vector<size_t> back;  // those gone into from (Backspace)
     int chosen = -1;           // a node of the page, or -1
     bool centre = false;       // (chosen as it opened: brought into view once it is drawn)
+    bool turned = false;       // (another diagram of the page, no node chosen: from its top left once it is drawn)
     u64 follows = 0;           // the file's tab it is the picture of (0: none)
     u64 follows_rev = ~0ull;   // (its text as last drawn)
     u64 gen = 0;               // each painting's number
@@ -395,8 +396,9 @@ void DiagramViewFeature::done() {
         ImageTabs::repoint(*d->image, v.picture);
         // (fitted to the tab, but no smaller than 70% of the size its words
         // are drawn at: a wide diagram in a narrow split is moved about, not
-        // shrunk past reading)
-        ImageTabs::drawn(*d->image, v.scale, 0.7);
+        // shrunk past reading; plots are read by their shape, whole)
+        ImageTabs::drawn(*d->image, v.scale, v.part < v.page.diagrams.size() && v.page.diagrams[v.part].plots ? 0.4 : 0.7);
+        if (std::exchange(v.turned, false)) ImageTabs::resized(*d->image, 0, 0, r.w, r.h, 0, 0);
         footer(*d);
         if (std::exchange(v.centre, false)) to_view(*d, v);
         views_.pictures_unmade([&](const std::string& n) { return !n.starts_with("diagram:" + std::to_string(d->id) + ":") || n == v.picture; });
@@ -453,7 +455,8 @@ void DiagramViewFeature::footer(Doc& d) {
     if (!v.placed.empty()) hints.push_back({"j k", "choose"});
     if (n && n->into >= 0) hints.push_back({"Enter", "into"});
     if (n && n->into < 0 && !n->lines.empty()) hints.push_back({"Enter", n->lines.front().span >= 0 ? "its call" : "its lines"});
-    if (n && !n->file.empty()) hints.push_back({n->into >= 0 || !n->lines.empty() ? "s" : "Enter", "its source"});
+    if (n && !n->code.empty()) hints.push_back({n->into >= 0 || !n->lines.empty() ? "s" : "Enter", "its generated code"});
+    else if (n && !n->file.empty()) hints.push_back({n->into >= 0 || !n->lines.empty() ? "s" : "Enter", "its source"});
     if (!v.back.empty() || (v.part < v.page.diagrams.size() && v.page.diagrams[v.part].up >= 0)) hints.push_back({"Backspace", "back"});
     if (v.page.diagrams.size() > 1) hints.push_back({"] [", "diagrams"});
     if (!v.page.details.empty()) hints.push_back({"t", "tables"});
@@ -490,11 +493,26 @@ bool DiagramViewFeature::to_lines(const DiagramNode& n) {
     return false;
 }
 
+// To a node's lines in files (which, where there are several); false: it has none.
+bool DiagramViewFeature::to_code(const DiagramNode& n) {
+    if (n.code.empty()) return false;
+    auto go = [this](const DiagramCode& c) {
+        if (!docs_.open_place(c.file, c.from, 0)) status_.notify("Could not open " + c.file, 1);
+    };
+    if (n.code.size() == 1) return go(n.code[0]), true;
+    std::vector<std::string> items;
+    for (const DiagramCode& c : n.code) items.push_back(leaf(c.file) + ":" + std::to_string(c.from) + (c.said.empty() ? "" : "  " + c.said));
+    status_.choose("Its generated code", std::move(items), [go, code = n.code](int i) {
+        if (i >= 0 && static_cast<size_t>(i) < code.size()) go(code[static_cast<size_t>(i)]);
+    });
+    return true;
+}
+
 // Another of the page's diagrams shown (a node of it chosen, or none: -1).
 void DiagramViewFeature::to_part(Doc& d, size_t part, int chosen) {
     DiagramView& v = *d.diagram;
     v.part = part, v.chosen = chosen;
-    v.centre = chosen >= 0;
+    v.centre = chosen >= 0, v.turned = chosen < 0;
     paint(d);
     footer(d);
 }
@@ -509,7 +527,12 @@ void DiagramViewFeature::marks(FrameDesc& fd) {
     if (!front || !front->diagram) return;
     const DiagramView& v = *front->diagram;
     if (v.chosen < 0 || static_cast<size_t>(v.chosen) >= v.page.nodes.size()) return void(u.lit_tab = 0);
-    const std::vector<DiagramPlace>& lines = v.page.nodes[static_cast<size_t>(v.chosen)].lines;
+    std::vector<DiagramPlace> lines = v.page.nodes[static_cast<size_t>(v.chosen)].lines;
+    if (const std::vector<DiagramCode>& code = v.page.nodes[static_cast<size_t>(v.chosen)].code; !code.empty())  // (in whichever tab shows the file)
+        for (u32 vi = 0; vi < fd.view_count && vi < kMaxViews; ++vi)
+            if (const Doc* const d = docs_.find_doc(fd.views[vi].grid.doc); d && d != front && !d->ed.path.empty() && std::ranges::none_of(lines, [&](const DiagramPlace& l) { return l.tab == d->id; }))
+                for (const DiagramCode& c : code)
+                    if (full_path(d->ed.path) == c.file) lines.push_back({d->id, c.from, c.to});
     std::string key = std::to_string(v.part) + "/" + std::to_string(v.chosen);
     for (const DiagramPlace& l : lines) key += " " + std::to_string(l.tab) + ":" + std::to_string(l.from) + "-" + std::to_string(l.to);
     const bool moved = u.lit_tab != front->id || u.lit != key;
@@ -587,7 +610,7 @@ bool DiagramViewFeature::key(const SDL_KeyboardEvent& k) {
             if (n.into >= 0 && static_cast<size_t>(n.into) < v.page.diagrams.size()) {
                 v.back.push_back(v.part);
                 part(static_cast<size_t>(n.into));
-            } else if (to_lines(n)) {
+            } else if (to_lines(n) || to_code(n)) {
                 return true;
             } else if (!n.file.empty()) {
                 if (!docs_.open_place(n.file, n.line, 0)) status_.notify("Could not open " + n.file, 1);
@@ -622,6 +645,7 @@ bool DiagramViewFeature::key(const SDL_KeyboardEvent& k) {
         case SDLK_S: {  // (a node that has a diagram to go into: its source)
             if (shift || v.chosen < 0 || static_cast<size_t>(v.chosen) >= v.page.nodes.size()) return false;
             const DiagramNode& n = v.page.nodes[static_cast<size_t>(v.chosen)];
+            if (to_code(n)) return true;
             if (n.file.empty()) return false;
             if (!docs_.open_place(n.file, n.line, 0)) status_.notify("Could not open " + n.file, 1);
             return true;
@@ -715,7 +739,7 @@ void DiagramViewFeature::save() {
     const Doc* const d = docs_.front_doc();
     if (!d || !d->diagram) return status_.notify("No diagram tab in front (Preview beside the file opens a diagram file's)", 1);
     const DiagramView& v = *d->diagram;
-    if (v.part >= v.page.diagrams.size() || v.page.diagrams[v.part].source.empty() || !v.why.empty()) return status_.notify("The diagram is not drawn: nothing to save", 1);
+    if (v.part >= v.page.diagrams.size() || (v.page.diagrams[v.part].source.empty() && !v.page.diagrams[v.part].plots) || !v.why.empty()) return status_.notify("The diagram is not drawn: nothing to save", 1);
     std::string start;
     if (const Doc* src = v.follows ? docs_.find_doc(v.follows) : nullptr; src && !is_remote(src->ed.path)) {
         const std::string full = full_path(src->ed.path);
@@ -821,6 +845,7 @@ std::string DiagramViewFeature::dump() {
     for (const DiagramPlaced& p : v.placed) {
         const DiagramNode& n = v.page.nodes[static_cast<size_t>(p.node)];
         out += std::string(p.node == v.chosen ? "> " : "  ") + n.id + (n.about.empty() ? "" : ": " + n.about) +
+               (n.code.empty() ? "" : " (" + std::to_string(n.code.size()) + " generated, first " + leaf(n.code[0].file) + ":" + std::to_string(n.code[0].from) + "-" + std::to_string(n.code[0].to) + ")") +
                (n.into >= 0 ? " (into " + std::to_string(n.into + 1) + ")" : n.file.empty() ? "" : " (" + leaf(n.file) + ":" + std::to_string(n.line) + ")") + "\n";
     }
     if (!v.page.details.empty()) out += "tables\n";

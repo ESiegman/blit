@@ -7,6 +7,7 @@
 // of the page's diagrams gone into); and what is not a diagram (a table
 // of blocks, an address map) as Markdown, opened beside it on a key.
 // Plain data: any feature's logic may make one.
+#include <memory>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -24,6 +25,13 @@ struct DiagramPlace {
     i64 span = -1;
 };
 
+// Lines of a file, open or not (a model's block: the code generated from it).
+struct DiagramCode {
+    std::string file;
+    u32 from = 0, to = 0;  // (1 the first)
+    std::string said;      // its first line, where there are several to choose between
+};
+
 struct DiagramNode {
     size_t diagram = 0;  // which of the page's diagrams it is in
     std::string id;      // its id in that diagram's Mermaid source
@@ -33,6 +41,24 @@ struct DiagramNode {
     int into = -1;       // a diagram of the page Enter goes into (Backspace back out), or -1; s then goes to its source
     std::vector<DiagramPlace> lines{};  // its lines in open tabs: lit and brought into view as it is chosen; Enter goes to the first, s to its source
     std::vector<std::pair<std::string, std::string>> keys{};  // the tab's bottom row's while it is chosen, on a page of own_keys
+    std::vector<DiagramCode> code{};  // its lines in files: lit where a split shows the file; Enter (s, where Enter goes elsewhere) goes there, or asks which
+};
+
+// Lines plotted over one axis, for a diagram that is numbers.
+struct DiagramPlot {
+    struct Line {
+        std::string name;
+        std::vector<double> x, y;
+        bool step = false;  // held from each point to the next
+    };
+    struct Rule {
+        double at = 0;
+        std::string name;
+        bool upright = false;  // at an x, else at a y
+    };
+    std::string title, x, y;
+    std::vector<Line> lines;
+    std::vector<Rule> rules;
 };
 
 struct DiagramPart {
@@ -42,6 +68,7 @@ struct DiagramPart {
     std::string about;   // (under its name: what is its own, such as its clocks' colours)
     int up = -1;         // the diagram it is a part of (Backspace goes there, if it was not gone into from one)
     std::vector<u32> lines{};  // the file's line each of its statements is from (diagramlang.hpp), or none
+    std::shared_ptr<const std::vector<DiagramPlot>> plots{};  // drawn one under the other, in place of a source
 };
 
 struct DiagramPage {
