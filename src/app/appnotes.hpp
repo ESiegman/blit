@@ -60,6 +60,10 @@ public:
     void tick_here();  // "Tick the task on this line", or take its tick away; one that repeats goes on to its next day
     void tick(u32 line);  // (that of another line, from 0)
     void capture();  // "Capture a note…": a line for Inbox.md, with a link to where the cursor is
+    // One of the notes chosen from their names (`first`, from the notes
+    // folder, at the top; `footer` said under the list), or a new one's
+    // typed: its file from the notes folder and what a [[link]] calls it.
+    void choose_note(const std::string& prompt, const std::string& footer, const std::string& first, std::function<void(const std::string& file, const std::string& link)> then);
     // Text put at the end of a note (from the notes folder, made if it is
     // not there; "": a line, for Inbox.md), by the Notes window if it is
     // open; `done` told "" or why it could not be.
@@ -95,6 +99,9 @@ public:
     std::string made_note(const std::string& file, std::string* why, NoteStart* start = nullptr, const std::string& from = {});
     // Told, on the main thread, when the index says something else.
     std::function<void()> on_changed;
+
+    // Goes up as it does.
+    u64 changes() const { return changes_; }
 
     bool busy() const;  // (the tests: something is being read, or asked)
     std::string dump(const std::string& what);
@@ -161,7 +168,7 @@ private:
     std::unique_ptr<NotesIndex> index_;
     std::weak_ptr<Box> box_;
     mutable std::string real_of_, real_;  // (inside: the notes folder, and with every link in it followed)
-    u64 asked_ = 0;
+    u64 asked_ = 0, changes_ = 0;
     u64 waiting_ = 0, waits_ = 0;  // (ask_read's last question, still to be answered; how many there have been)
 };
 

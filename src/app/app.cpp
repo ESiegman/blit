@@ -106,6 +106,7 @@
 #include "appprobe.hpp"
 #include "apppacks.hpp"
 #include "appcapture.hpp"
+#include "appcodenotes.hpp"
 #include "appvalidusage.hpp"
 #include "appencoding.hpp"
 #include "appaudio.hpp"
@@ -2500,6 +2501,7 @@ void App::layout(int w, int h, FrameDesc& fd) {
     // (Before the splits are laid out: what they show of a tab whose text these
     // fill again, a diagram's tables, would be gone by the time it is drawn.)
     bookmarks().sync();  // (a file opened, edited or read again: its bookmarks follow)
+    code_notes().sync();  // (and its links to notes)
     ir_graphs().sync();  // (an IR asked for its graphs that is there now, or one drawn that changed)
     diagram_runs().sync();  // (a state machine's run or a timing diagram whose text was edited)
     sys_canvas().sync();    // (a block the mouse holds, where it is now)
