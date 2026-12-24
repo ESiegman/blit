@@ -21,13 +21,16 @@
 // path. A matplotlib figure is live while its process goes on: blit_mpl
 // writes its axes beside it, and the mouse pans and zooms them here, asking
 // the process (NAME.in) for the limits worked out, which it draws again in
-// place.
+// place. Plotly's, Bokeh's and Altair's plots are blit_web's
+// (webplots.cpp), written beside blit_mpl: a still picture here, and a page
+// (NAME.html) that o opens in the browser.
 #include <SDL3/SDL.h>
 #include <memory>
 #include <signal.h>
 #include <unistd.h>
 
 #include <algorithm>
+#include <array>
 #include <cerrno>
 #include <cmath>
 #include <condition_variable>
@@ -36,6 +39,7 @@
 #include <deque>
 #include <map>
 #include <mutex>
+#include <optional>
 #include <random>
 #include <set>
 #include <thread>
@@ -50,6 +54,7 @@
 #include "remotewatch.hpp"
 #include "wake.hpp"
 #include "watch.hpp"
+#include "webplots.hpp"
 
 namespace blit {
 
@@ -98,17 +103,18 @@ def _size():
 
 
 def _write(folder, file, data):
-    tmp = os.path.join(folder, file + ".part")
+    tmp = os.path.join(folder, "%s.%d.part" % (file, os.getpid()))
     with open(tmp, "wb") as f:
         f.write(data)
     os.replace(tmp, os.path.join(folder, file))
 
 
-def send_png(data, title, name=None, axes=None, series=None):
+def send_png(data, title, name=None, axes=None, series=None, beside=None):
     """A picture (PNG) to blit: the Plots tab (its name there; given, in
     place of the one it has), else the terminal (None). `axes`: a
     figure's, for it to be live (NAME.axes, written first); `series`, what
-    its axes draw (NAME.data), for blit's data tips and brushing."""
+    its axes draw (NAME.data), for blit's data tips and brushing; `beside`,
+    other files written before it, by what follows NAME (blit_web's page)."""
     folder = os.environ.get("BLIT_PLOTS", "")
     if folder and os.path.isdir(folder):
         name = name or "%d-%d-%d" % (int(time.time() * 1000), os.getpid(), next(_count))
@@ -118,6 +124,8 @@ def send_png(data, title, name=None, axes=None, series=None):
             _write(folder, name + ".axes", axes.encode())
         if series:
             _write(folder, name + ".data", series.encode())
+        for end, what in (beside or {}).items():
+            _write(folder, name + end, what)
         _write(folder, name + ".png", data)
         return name
     out = sys.stdout
@@ -139,7 +147,8 @@ def send_drawn(title, draw):
     size each time that changes while this process lives (8 at most, the
     newest; one dropped in blit is let go of)."""
     size = _size()
-    name = send_png(draw(*size) if size else draw(0, 0, 1.0), title, None, getattr(draw, "axes", None), getattr(draw, "series", None))
+    data = draw(*size) if size else draw(0, 0, 1.0)
+    name = send_png(data, title, None, getattr(draw, "axes", None), getattr(draw, "series", None), getattr(draw, "beside", None))
     if name and size:
         with _kept_lock:
             _kept[name] = [draw, title, size]
@@ -426,10 +435,11 @@ def cv2_show(cv2):
     cv2.namedWindow = lambda *a, **k: None
 )PY";
 
-// sitecustomize: PIL and OpenCV hooked as they are imported; the
+// sitecustomize: PIL and OpenCV, and what blit_web shows (Plotly, Bokeh,
+// Altair: webplots.cpp), hooked as they are imported; the
 // sitecustomize the process would have had otherwise run after.
-constexpr const char* kSiteCustomize = R"PY(# blit's: PIL's Image.show() and OpenCV's imshow() into blit's Plots tab,
-# hooked as each is imported; then the sitecustomize this one stands in front
+constexpr const char* kSiteCustomize = R"PY(# blit's: PIL's Image.show() and OpenCV's imshow() into blit's Plots tab, and
+# Plotly's, Bokeh's and Altair's plots (blit_web), hooked as each is imported; then the sitecustomize this one stands in front
 # of, if there is one. (Written by blit.)
 import importlib.abc
 import importlib.util
@@ -440,7 +450,7 @@ _here = os.path.dirname(os.path.abspath(__file__))
 
 
 class _Hook(importlib.abc.MetaPathFinder):
-    names = {"PIL.ImageShow": "pil", "cv2": "cv2"}
+    names = {"PIL.ImageShow": "pil", "cv2": "cv2", "plotly.io._renderers": "web", "bokeh.io.showing": "web", "altair": "web"}
 
     def find_spec(self, name, path, target=None):
         if name not in self.names:
@@ -458,6 +468,10 @@ class _Hook(importlib.abc.MetaPathFinder):
         def exec_module(module):
             run(module)
             try:
+                if kind == "web":
+                    import blit_web
+                    blit_web.HOOKS[name](module)
+                    return
                 import blit_mpl
                 if kind == "pil":
                     blit_mpl.pil_viewer()
@@ -673,6 +687,11 @@ void PlotsFeature::matlab_helpers() {
 
 namespace {
 
+// What is written for Python to find (on PYTHONPATH), here and on another machine.
+std::array<std::pair<std::string_view, std::string>, 3> python_files() {
+    return {{{"/blit_mpl.py", kBlitMpl}, {"/blit_web.py", std::string(web_plots_module())}, {"/sitecustomize.py", kSiteCustomize}}};
+}
+
 // What the processes blit starts on another machine are given (Remote's
 // spawn_env, asked on the thread starting one): the first time on a
 // connection, blit_mpl and sitecustomize written to blit's folder there and
@@ -701,9 +720,9 @@ struct FarSetup {
             std::string err;
             bool ok = true;
             r.make_dir(py, true, &err);
-            for (const auto& [name, text] : {std::pair{"/blit_mpl.py", kBlitMpl}, std::pair{"/sitecustomize.py", kSiteCustomize}}) {
+            for (const auto& [name, text] : python_files()) {
                 std::string had;
-                if (r.read(py + name, 1u << 20, &had) != 0 || had != text) ok &= r.write(py + name, text, &err);
+                if (r.read(py + std::string(name), 1u << 20, &had) != 0 || had != text) ok &= r.write(py + std::string(name), text, &err);
             }
             ok = ok && r.make_dir(dir, true, &err);
             if (ok && !said.empty()) r.write(dir + "/size", said, &err);
@@ -734,6 +753,8 @@ struct PlotsFeature::Plots {
         long pid = 0;               // the process that showed it
         std::vector<Axes> axes;     // (none: not a live figure, a picture)
         bool live = false;          // its process asked about it still (not let go)
+        bool page = false;          // it has a live page (NAME.html: blit_web's), here or where it was made
+        std::string note;           // why there is no picture of it (NAME.note)
         // What its axes draw (NAME.data), for data tips and brushing: read
         // when first asked, again once it is drawn again.
         std::vector<PlotSeries> series;
@@ -774,7 +795,15 @@ struct PlotsFeature::Plots {
     std::condition_variable_any cv;
     std::deque<std::function<void(std::stop_token)>> jobs;
     std::map<std::string, std::string> size_due;  // (mu) the size to write there, by host
-    std::map<std::string, std::pair<std::string, std::string>> from;  // (mu) a fetched figure's name here: its host and path there
+    struct There {
+        std::string host, path;  // its host and its picture's path there
+        bool page = false;       // (it has a page there, fetched when it is asked for)
+    };
+    std::map<std::string, There> from;            // (mu) a fetched figure, by its name here
+    struct Page {
+        std::string path, err;  // the file here (""), or why there is none
+    };
+    std::vector<Page> pages;                      // (mu) pages fetched, for the main thread to open
     std::map<std::string, i64> fetched;           // (the thread's) each figure there as fetched: its time and size
     std::jthread worker;                          // (last: stopped first)
 
@@ -816,6 +845,7 @@ struct PlotsFeature::Plots {
         const std::shared_ptr<Remote> r = Remote::get(host);
         std::vector<RemoteEntry> list;
         if (!r || r->state() != Remote::kReady || !r->list(there, &list)) return;
+        std::ranges::sort(list, {}, &RemoteEntry::name);  // (by when they were made: their names start with it)
         for (const RemoteEntry& e : list) {
             if (st.stop_requested()) return;
             if (e.dir || !e.name.ends_with(".png")) continue;
@@ -828,15 +858,42 @@ struct PlotsFeature::Plots {
             std::string png, title, err;
             if (r->read(path, 64u << 20, &png) != 0) continue;
             r->read(there + "/" + stem + ".title", 4096, &title);
+            if (std::string note; std::ranges::any_of(list, [&](const RemoteEntry& o) { return o.name == stem + ".note"; }) && r->read(there + "/" + stem + ".note", 4096, &note) == 0)
+                (void)fs_write(dir + "/" + stem + ".note", note, &err);
             (void)fs_write(dir + "/" + stem + ".title", title, &err);  // (none: the figure is shown untitled)
             if (!fs_write(dir + "/" + stem + ".part", png, &err)) continue;
             {
                 std::lock_guard lock(mu);
-                from[e.name] = {host, path};
+                from[e.name] = {host, path, std::ranges::any_of(list, [&](const RemoteEntry& o) { return o.name == stem + ".html"; })};
             }
             std::rename((dir + "/" + stem + ".part").c_str(), (dir + "/" + e.name).c_str());
             fetched[key] = stamp;
         }
+    }
+    // (the thread's) A figure's live page, and the scripts it reads from
+    // beside it, brought here: the browser opens it from this machine.
+    void fetch_page(const There& t) {
+        const std::string stem = t.path.substr(0, t.path.size() - 4), name = stem.substr(stem.rfind('/') + 1);
+        const std::string plots_there = stem.substr(0, stem.rfind('/', stem.rfind('/') - 1) + 1), plots_here = dir.substr(0, dir.rfind('/') + 1);
+        const std::shared_ptr<Remote> r = Remote::get(t.host);
+        Page got;
+        std::string page;
+        if (!r || r->state() != Remote::kReady) got.err = "not connected to " + t.host;
+        else if (r->read(stem + ".html", 64u << 20, &page) != 0) got.err = "its page cannot be read on " + t.host;
+        if (got.err.empty()) (void)fs_mkdirs(plots_here + "lib", &got.err);
+        for (const std::string& s : got.err.empty() ? web_page_scripts(page) : std::vector<std::string>{}) {
+            std::string script;
+            if (fs_kind(plots_here + s) == 1) continue;
+            if (r->read(plots_there + s, 64u << 20, &script) != 0) got.err = "its scripts cannot be read on " + t.host;
+            else if (fs_write(plots_here + s + ".part", script, &got.err)) std::rename((plots_here + s + ".part").c_str(), (plots_here + s).c_str());
+            if (!got.err.empty()) break;
+        }
+        if (got.err.empty() && fs_write(dir + "/" + name + ".html", page, &got.err)) got.path = dir + "/" + name + ".html";
+        {
+            std::lock_guard lock(mu);
+            pages.push_back(std::move(got));
+        }
+        post_wake(Wake::kPlots);
     }
 };
 
@@ -849,9 +906,9 @@ void PlotsFeature::start() {
     const std::string py = cache_dir() + "/python";
     std::string err;
     if (!fs_mkdirs(py, &err)) return;
-    for (const auto& [name, text] : {std::pair{"/blit_mpl.py", kBlitMpl}, std::pair{"/sitecustomize.py", kSiteCustomize}}) {
+    for (const auto& [name, text] : python_files()) {
         std::string had;
-        if ((!fs_read(py + name, &had) || had != text) && !fs_write(py + name, text, &err)) status_.notify("Cannot write " + py + name + ": " + err, 1);
+        if ((!fs_read(py + std::string(name), &had) || had != text) && !fs_write(py + std::string(name), text, &err)) status_.notify("Cannot write " + py + std::string(name) + ": " + err, 1);
     }
     p->dir = cache_dir() + "/plots/" + std::to_string(::getpid());
     if (!fs_mkdirs(p->dir, &err)) return;
@@ -924,6 +981,15 @@ void PlotsFeature::take() {
         if (c.dirs.empty() && c.trees.empty()) continue;
         p.ask([&p, h = host, dir = f.dir](std::stop_token st) { p.fetch(h, dir, st); });
     }
+    std::vector<Plots::Page> pages;
+    {
+        std::lock_guard lock(p.mu);
+        pages.swap(p.pages);
+    }
+    for (const Plots::Page& g : pages) {
+        if (!g.path.empty()) open_page(g.path);
+        else status_.notify("Cannot open it live: " + g.err, 1);
+    }
     size();
     // Each figure here: one drawn again at a new size read again.
     bool redrawn = false;
@@ -954,8 +1020,12 @@ void PlotsFeature::take() {
         bool far;  // (one fetched from another machine: a picture)
         {
             std::lock_guard lock(p.mu);
-            far = p.from.contains(name);
+            const auto it = p.from.find(name);
+            far = it != p.from.end();
+            f.page = far && it->second.page;
         }
+        f.page = f.page || fs_kind(p.dir + "/" + f.name + ".html") == 1;
+        if (fs_kind(p.dir + "/" + f.name + ".note") == 1 && fs_read(p.dir + "/" + f.name + ".note", &f.note) && !f.note.empty()) status_.notify(f.note, 1);
         const size_t a = f.name.find('-'), b = a == std::string::npos ? a : f.name.find('-', a + 1);
         if (b != std::string::npos && !far) f.pid = std::atol(f.name.c_str() + a + 1);
         if (f.pid) f.axes = read_axes(p.dir + "/" + f.name + ".axes");
@@ -983,12 +1053,38 @@ void PlotsFeature::show(bool make) {
     if (!d->image || ImageTabs::path(*d->image) != f.path) d->image = panels_.picture_view(f.path);  // (the same figure: its view, zoom and all, kept)
     if (d->image) ImageTabs::name(*d->image, (f.title.empty() ? std::string("Figure") : f.title) + ((f.live || p.drag.on) && !p.where.empty() ? "  \xC2\xB7 " + p.where : std::string()) +
                                                 (p.tip.empty() ? std::string() : "  \xC2\xB7 " + p.tip));
+    if (d->image && (f.page || !f.note.empty())) ImageTabs::footer(*d->image, f.note.empty() ? "" : "no picture", {{"o", f.page ? "open live" : "why"}, {"[ ]", "step"}, {"x", "drop"}});
     d->title = "Plots " + std::to_string(p.at + 1) + "/" + std::to_string(p.figs.size()) + (f.title.empty() ? "" : ": " + f.title);
     status_.redraw();
 }
 
+void PlotsFeature::open_page(const std::string& path) {
+    panels_.open_url("file://" + path);
+    status_.notify("The plot, live in the browser: " + path);
+}
+
+// The figure the Plots tab shows, live in the browser: its page (blit_web's,
+// made as it was shown), from a file here, brought from the machine that
+// made it if that is another.
+void PlotsFeature::browse() {
+    if (!plots_ || plots_->figs.empty()) return status_.notify("There are no plots yet");
+    Plots& p = *plots_;
+    const Plots::Fig& f = p.figs[p.at];
+    const std::string page = p.dir + "/" + f.name + ".html";
+    if (!f.page) return status_.notify(f.note.empty() ? "This figure has no live page: Plotly's, Bokeh's and Altair's do" : f.note, 1);
+    if (fs_kind(page) == 1) return open_page(page);
+    std::optional<Plots::There> there;
+    {
+        std::lock_guard lock(p.mu);
+        if (const auto it = p.from.find(f.name + ".png"); it != p.from.end()) there = it->second;
+    }
+    if (!there) return status_.notify("The plot's page is gone: " + page, 1);
+    status_.notify("Bringing the plot from " + there->host + "\xE2\x80\xA6");
+    p.ask([&p, t = *there](std::stop_token) { p.fetch_page(t); });
+}
+
 // The Plots tab's keys: [ and ] the figure before and after, x the one shown
-// dropped, y its file's path copied; a live figure's: q lets it go (its
+// dropped, y its file's path copied, o its live page in the browser; a live figure's: q lets it go (its
 // script, waiting for it, ends), h goes back to its first limits.
 bool PlotsFeature::key(const SDL_KeyboardEvent& k) {
     if (!plots_ || !docs_.front_doc() || !panels_.tab_in_front(plots_->tab) || (k.mod & (SDL_KMOD_CTRL | SDL_KMOD_ALT | SDL_KMOD_GUI))) return false;
@@ -1010,14 +1106,19 @@ bool PlotsFeature::key(const SDL_KeyboardEvent& k) {
             }
             break;
         }
+        case SDLK_O:
+            browse();
+            panels_.key_taken();
+            return true;
         case SDLK_X: {
             if (p.figs[p.at].live) plots_ask(p.dir, p.figs[p.at].name, "close"), matlab_.matlab_figure_asked(p.figs[p.at].pid);
             std::remove(p.figs[p.at].path.c_str());
+            for (const char* end : {".html", ".note"}) std::remove((p.dir + "/" + p.figs[p.at].name + end).c_str());
             {  // (one fetched from another machine: its file there put aside, so that its process draws it no more)
                 const std::string name = p.figs[p.at].path.substr(p.figs[p.at].path.rfind('/') + 1);
                 std::lock_guard lock(p.mu);
                 if (const auto it = p.from.find(name); it != p.from.end()) {
-                    p.jobs.push_back([host = it->second.first, there = it->second.second](std::stop_token) {
+                    p.jobs.push_back([host = it->second.host, there = it->second.path](std::stop_token) {
                         const std::shared_ptr<Remote> r = Remote::get(host);
                         std::string err;
                         if (r && r->state() == Remote::kReady) r->rename(there, there.substr(0, there.size() - 4) + ".dropped", &err);

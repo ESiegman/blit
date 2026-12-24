@@ -13,7 +13,8 @@ On this page:
 - [The project's Python](#the-projects-python)
 - [The project's packages](#the-projects-packages)
 - [The Python console](#the-python-console)
-- [The Plots tab](#the-plots-tab): [Data tips](#data-tips)
+- [The Plots tab](#the-plots-tab): [Data tips](#data-tips),
+  [Plotly, Bokeh and Altair](#plotly-bokeh-and-altair)
 - [Debugging and profiling](#debugging-and-profiling)
 - [Notebooks](#notebooks): [The notebook's view](#the-notebooks-view) · [Running cells](#running-cells)
 
@@ -195,7 +196,8 @@ init.lua, for example
 ## The Plots tab
 
 What a Python process blit starts shows (matplotlib's figures, PIL's
-`Image.show()`, OpenCV's `imshow`) comes to the **Plots tab**, to the
+`Image.show()`, OpenCV's `imshow`, [Plotly's, Bokeh's and Altair's
+plots](#plotly-bokeh-and-altair)) comes to the **Plots tab**, to the
 right, instead of a window of its own. Every process blit starts on this
 machine (a terminal and what runs in it: Run, the tasks, the tests, the
 Python console; the debugger's debugpy) inherits `MPLBACKEND=
@@ -238,7 +240,8 @@ Plots tab, it does nothing; a script of your own can call it to show its
 figures part way through.
 
 The tab keeps every picture: `[` and `]` step to the one before and after,
-`x` drops the one shown, `y` copies its file's path. Its title says which of
+`x` drops the one shown, `y` copies its file's path, `o` opens a Plotly,
+Bokeh or Altair plot live in the browser. Its title says which of
 how many it is, and the figure's window title. `blit.opt.python.plots =
 false` leaves all of it out.
 
@@ -266,6 +269,44 @@ on a live figure or one whose process has ended. Dragging with Shift
 held brushes the points in the rectangle drawn out: they are copied, x
 and y a line each, separated by a tab (a MATLAB figure's go to MATLAB's
 workspace: see [MATLAB](matlab.md)).
+
+### Plotly, Bokeh and Altair
+
+A plot a script shows with Plotly (`fig.show()`), Bokeh (`show(p)`) or
+Altair (`chart.show()`) comes to the Plots tab too, as a still picture, and
+**`o`** there (or "Open the plot in the browser", `\` y o) opens it live in
+the browser: a page beside the picture in blit's cache, which reads the
+library's JavaScript from a file there too. In a notebook the picture is in
+the cell's output, and `o` in the notebook's view (or `\` n w) opens the
+cell's outputs with the plots in them live. A notebook saved with them keeps
+what Jupyter keeps of each, and the picture.
+
+**What draws the pictures.** Altair's are drawn by vl-convert (`pip
+install vl-convert-python`), which makes its live page as well. Plotly's and
+Bokeh's are drawn by their own JavaScript in Chrome, Chromium, Edge or
+Brave, run for a moment with no window and a profile of its own. blit looks
+for one on the `PATH`, in Applications on a Mac, and where Plotly's
+`plotly_get_chrome` puts the one it fetches (`pip install kaleido` first); `BLIT_PLOT_BROWSER` in the
+environment names another. Without one, kaleido 0.x (0.2.1) draws Plotly's.
+Where what draws a plot is missing, a message, the terminal and the cell's
+output say which, and `o` still opens Plotly's and Bokeh's live.
+
+**The network.** Nothing is fetched to draw a picture or make a page: the
+browser that draws is given no network, and the libraries' JavaScript is
+that of the project's own packages. A chart whose data is at a web address,
+and a Plotly map (its outlines and tiles are on the network), has no picture
+for that reason, which is said; opened live, the browser fetches them as it
+does for any page.
+
+A Plotly plot with no size of its own is drawn at the Plots tab's size, and
+again as that changes while its process lives. The others, and a plot given
+a size, keep it. A script does not wait at its end for these plots. A
+renderer you choose is left to its own way (`PLOTLY_RENDERER`,
+`pio.renderers.default`, `alt.renderers.enable`), as are a Bokeh
+application and `show` with a browser named; `output_file` still writes its
+file. On another machine the script's pictures are drawn there, and the page
+is brought here when `o` asks for it. A kernel on a Jupyter server is not
+blit's to add to: its outputs come with no picture, and still open live.
 
 ## Debugging and profiling
 
@@ -394,7 +435,8 @@ script, where Vim's keys are off and nothing is selected, gives it the
 keyboard, as Jupyter's Escape leaves edit mode; so does a click on the
 view's tab), Jupyter's keys act on the cell the script's cursor is in,
 and the view follows: **a** and **b** put a cell above and below, **d
-d** deletes it, **m** makes it Markdown and **y** code, **j** and **k**
+d** deletes it, **m** makes it Markdown and **y** code, **o** opens its
+outputs in the browser (where Jupyter's folds them), **j** and **k**
 go to the next cell and the one before, **Shift+Enter** runs it and goes
 to the next, **Ctrl+Enter** runs it and stays, **z** undoes, and
 **Enter** edits it (the keyboard back to the script, at the cell).
@@ -502,8 +544,11 @@ with none kept, as it shows itself. In blit's kernel `tqdm.notebook` and
 the cursor is in as a page, `NAME-cellN.html` in blit's cache
 (`~/Library/Caches/blit/outputs` on a Mac, `~/.cache/blit/outputs` on
 Linux), and opens it in the browser: for what blit draws only in part, such as HTML
-with scripts (an interactive plot whose library is in the output, a
-styled table), or a page too wide for the view. Each output is there as
+with scripts (an interactive plot, a
+styled table), or a page too wide for the view. Plotly's, Bokeh's and
+Altair's plots are live there, in a notebook Jupyter saved as well: the
+project's Python puts their library in the page
+([what they need](#plotly-bokeh-and-altair)). Each output is there as
 Jupyter would show it, its richest kind: HTML as it is, scripts and all
 (open only a notebook you trust, as Jupyter asks), SVG, a picture inline,
 else its text; streams as text, stderr set apart, and an error's

@@ -1158,9 +1158,32 @@ sys.meta_path.insert(0, TextBars())
 namespace = {"__name__": "__main__", "__builtins__": builtins}
 count = 0
 
+try:  # (Plotly's, Bokeh's and Altair's plots into the cell's output: blit's module for them, where blit gave it)
+    import blit_web
+
+    def publish(data, meta):
+        if shell is not None:
+            shell.display_pub.publish(data, meta)
+            return
+        flush_streams()
+        send({"type": "output", "id": cell, "output": {"output_type": "display_data", "data": data, "metadata": meta}})
+
+    blit_web.publish = publish
+except ImportError:
+    pass
+
 
 def bundle(value):  # a value's richest forms, as IPython would give them (plain Python: those it says it has)
     data = {"text/plain": repr(value)}
+    whole = getattr(type(value), "_repr_mimebundle_", None)  # (its own say of all of them, and their metadata)
+    if callable(whole):
+        try:
+            got = whole(value)
+            got, about = got if isinstance(got, tuple) else (got, {})
+            if got:
+                return dict(data, **got), about or {}
+        except Exception:
+            pass
     for mime, name in (("text/html", "_repr_html_"), ("text/markdown", "_repr_markdown_"), ("text/latex", "_repr_latex_"),
                        ("image/png", "_repr_png_"), ("image/jpeg", "_repr_jpeg_"), ("image/svg+xml", "_repr_svg_"), ("application/json", "_repr_json_")):
         method = getattr(type(value), name, None)
@@ -1174,13 +1197,27 @@ def bundle(value):  # a value's richest forms, as IPython would give them (plain
             got = got[0]
         if got is not None:
             data[mime] = got
-    return data
+    return data, {}
+
+
+def shows_itself(value):  # (a value that displays itself, as IPython lets one: a Plotly figure)
+    own = getattr(type(value), "_ipython_display_", None)
+    if not callable(own):
+        return False
+    try:
+        own(value)
+        return True
+    except Exception:
+        return False
 
 
 def display(*values, **kw):
     flush_streams()
     for v in values:
-        send({"type": "output", "id": cell, "output": {"output_type": "display_data", "data": bundle(v), "metadata": {}}})
+        if shows_itself(v):
+            continue
+        data, about = bundle(v)
+        send({"type": "output", "id": cell, "output": {"output_type": "display_data", "data": data, "metadata": about}})
 
 
 def run_plain(code):
@@ -1199,7 +1236,9 @@ def run_plain(code):
             if value is not None:
                 namespace["_"] = value
                 flush_streams()
-                send({"type": "output", "id": cell, "output": {"output_type": "execute_result", "execution_count": count, "data": bundle(value), "metadata": {}}})
+                if not shows_itself(value):
+                    data, about = bundle(value)
+                    send({"type": "output", "id": cell, "output": {"output_type": "execute_result", "execution_count": count, "data": data, "metadata": about}})
         return True
     except BaseException as e:
         # (Only the cell's calls and those it made: not the helper's, nor

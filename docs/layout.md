@@ -838,6 +838,7 @@ the editor (blit), but App: the engines, models and views its features use, the 
 - `wavetile.cpp, wavetile.hpp`: The wave tab's lanes as pictures (wavetabs.cpp places them as PictureDraws)
 - `waveview.cpp, waveview.hpp`: What the wave tab lists and how (wavetabs.cpp)
 - `wavevirtual.cpp, wavevirtual.hpp`: Virtual signals (WAL's, Klemmer and Große, ASP-DAC 2024)
+- `webplots.cpp, webplots.hpp`: Plotly's, Bokeh's and Altair's plots in blit
 - `wokwi.cpp, wokwi.hpp`: Wokwi's simulator through wokwi-cli (its "CLI usage" page)
 - `workset.cpp, workset.hpp`: A working set per branch (after Mylyn's task context: Kersten and Murphy, FSE 2006)
 - `wrap.cpp, wrap.hpp`: Soft wrap: a view's map between its rows and the document's lines when lines longer than the view's width go on in the rows under them, broken after the last...
