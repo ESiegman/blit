@@ -3143,7 +3143,8 @@ project's C and C++ and finds its entry points:
 
 - `main`, `app_main`, and Arduino's `setup` and `loop`.
 - Interrupt handlers by name (`*_IRQHandler`, `*_Handler`, `*_isr`), by
-  an interrupt attribute, or by registration (`irq_set_exclusive_handler`,
+  an interrupt attribute, by AVR's `ISR(vector)` (each named by its
+  vector), or by registration (`IRQ_CONNECT`, `irq_set_exclusive_handler`,
   `gpio_set_irq_enabled_with_callback`, `add_repeating_timer_ms`,
   `gpio_isr_handler_add`, `esp_intr_alloc`, `attachInterrupt`, ...).
   STM32 HAL callbacks (`HAL_*Callback`) count too, since they run in the
@@ -3167,7 +3168,9 @@ globals are left out of the candidates.
 These are candidates, not proof. The sources are read by their words,
 with no preprocessor and no types, so code under `#if` counts whichever
 branch it's in, calls through function pointers aren't followed, and a
-local is told from a global only by being declared in the function.
+local is told from a global only by being declared in the function. In
+C++, a call `x.f()` counts as one of every class's `f`, as the type of `x`
+isn't known, and functions written inside a class's body aren't read.
 
 ## RTOS tasks and queues
 

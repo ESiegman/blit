@@ -742,10 +742,10 @@ ArchDsm arch_dsm(const std::vector<ArchDep>& deps, int depth) {
     for (const auto& [ab, ds] : by) out[ix[ab.first]].push_back(ix[ab.second]);
     int comps = 0;
     const std::vector<int> comp = arch_components(out, &comps);  // (a ring of modules is a cycle)
-    // (Tarjan's numbers a component after those it depends on: higher first is what depends before what it depends on.)
+    // (Tarjan's numbers a component after those it depends on: lower first is what is depended on before what depends on it, so a cell above the diagonal is a cycle's.)
     std::vector<size_t> order(n);
     for (size_t i = 0; i < n; ++i) order[i] = i;
-    std::ranges::stable_sort(order, [&](size_t a, size_t b) { return comp[a] != comp[b] ? comp[a] > comp[b] : all[a] < all[b]; });
+    std::ranges::stable_sort(order, [&](size_t a, size_t b) { return comp[a] != comp[b] ? comp[a] < comp[b] : all[a] < all[b]; });
     std::vector<int> size(static_cast<size_t>(comps), 0);
     for (size_t i = 0; i < n; ++i) ++size[static_cast<size_t>(comp[i])];
     m.names.resize(n), m.cycle.assign(n, -1), m.cells.assign(n, std::vector<u32>(n, 0)), m.why.resize(n * n);

@@ -43,6 +43,9 @@ int bits(std::string_view v) {
     return std::popcount(static_cast<unsigned>(std::strtoul(std::string(v).c_str(), nullptr, 0)));
 }
 
+// Encryption is off, and turning it on burns the last bit of its count.
+bool last_turn(const SecReport& r) { return r.chip_fe == 0 && r.crypt_flips_left == 1; }
+
 }  // namespace
 
 int efuse_on(const std::vector<BoardValue>& fuses, std::string_view name) {
@@ -89,12 +92,13 @@ SecReport secboot_check(const SecInputs& in) {
         say(2, "At the next boot of a bootloader from this build, the chip burns secure boot on for good: from then only images signed with " +
                    (in.key_path.empty() ? std::string("the signing key") : in.key_path) + " boot. Lose that key and the board can never be updated again.");
     if (r.fe && r.chip_fe == 0)
-        say(r.fe_release ? 2 : 1, std::string("At the next boot, the chip encrypts its flash in place and burns its key") +
+        say(r.fe_release || last_turn(r) ? 2 : 1, std::string("At the next boot, the chip encrypts its flash in place and burns its key") +
                                       (r.fe_release ? ", in release mode: for good. Plaintext flashing over serial stops working; updates come by OTA (or flashing with a key you generated and kept, if you did)."
-                                                    : ", in development mode: it can be turned off again, a limited number of times (each turn burns a bit)."));
-    if (r.chip_fe == 1 && r.crypt_flips_left >= 0 && r.crypt_flips_left <= 1)
-        say(2, r.crypt_flips_left == 0 ? "The flash encryption count is used up (or write-protected): flash encryption cannot be turned off on this chip."
-                                        : "One more turn of the flash encryption count is left: turning flash encryption off now is for good.");
+                                       : last_turn(r)  ? ", with the last turn of its count: for good, development mode or not."
+                                                       : ", in development mode: it can be turned off again, a limited number of times (each turn burns a bit)."));
+    // (An odd count is on: the last turn, all its bits set, always turns it on.)
+    if (r.chip_fe == 1 && r.crypt_flips_left == 0) say(2, "The flash encryption count is used up (or write-protected): flash encryption cannot be turned off on this chip.");
+    if (last_turn(r)) say(r.fe ? 2 : 1, "One turn of the flash encryption count is left: once flash encryption is turned on again, it cannot be turned off.");
     if (r.chip_dl_off == 1) say(1, "UART download mode is disabled on this chip: esptool cannot flash it over serial any more (OTA, or JTAG if that is still on).");
     if (r.sb && r.fe && r.fe_release && !r.insecure && r.chip_sb == 0 && r.chip_fe == 0)
         say(2, "Secure boot and release-mode flash encryption together, both burnt at the next boot: test the image (and its OTA updates) on a board you can lose first.");
@@ -136,8 +140,9 @@ std::string secboot_flash_effect(const SecReport& r, const SecInputs& in, bool* 
             " boot, and losing that key leaves the board unable to take new firmware");
     }
     if (r.fe && r.chip_fe != 1) {
-        if (r.fe_release) *for_good = true;
+        if (r.fe_release || last_turn(r)) *for_good = true;
         add(r.fe_release ? std::string("the chip encrypts its flash and burns its key in release mode, for good: flashing it over serial stops working")
+            : last_turn(r) ? std::string("the chip encrypts its flash and burns its key with the last turn of its count, for good: it cannot be turned off again")
                          : std::string("the chip encrypts its flash and burns its key (development mode: it can be turned off again only a few times)"));
     }
     return out.empty() ? out : "At its first boot, " + out;

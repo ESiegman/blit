@@ -75,6 +75,11 @@ int main() {
         f.sdkconfig = "CONFIG_SECURE_FLASH_ENC_ENABLED=y\nCONFIG_SECURE_FLASH_ENCRYPTION_MODE_DEVELOPMENT=y\n";
         const std::string dev = secboot_flash_effect(secboot_check(f), f, &for_good);
         check("a flash: development-mode encryption, asked, not for good", (for_good ? "for good " : "") + dev.substr(0, 60), "At its first boot, the chip encrypts its flash and burns its");
+        f.efuses_read = true;
+        f.efuses = {{"Security fuses", "SPI_BOOT_CRYPT_CNT", "0b011", "", true}};
+        const std::string last = secboot_flash_effect(secboot_check(f), f, &for_good);
+        check("a flash: development mode with one turn left, for good", (for_good ? "for good " : "") + last, "for good At its first boot, the chip encrypts its flash and burns its key with the last turn of its count, for good: it cannot be turned off again");
+        f.efuses_read = false, f.efuses.clear();
         f.sdkconfig = "CONFIG_IDF_TARGET=\"esp32s3\"\n";
         check("a flash: neither", secboot_flash_effect(secboot_check(f), f, &for_good), "");
     }
@@ -86,7 +91,10 @@ int main() {
     in.efuses = {{"Security fuses", "SECURE_BOOT_EN", "True", "", false}, {"Security fuses", "SPI_BOOT_CRYPT_CNT", "0b011", "", true}};
     r = secboot_check(in);
     check("a key not there", has(r, 2, "The signing key /p/secure_boot_signing_key.pem is not there") ? "yes" : levels(r), "yes");
-    check("encryption on (two bits: even, off), so no warning about its turns", std::to_string(r.chip_fe) + " " + std::to_string(r.crypt_flips_left), "0 1");
+    check("two bits: even, encryption off, one turn left", std::to_string(r.chip_fe) + " " + std::to_string(r.crypt_flips_left), "0 1");
+    check("turning it on is for good, and not said to be undone", has(r, 2, "One turn of the flash encryption count is left") && has(r, 2, "At the next boot, the chip encrypts its flash in place and burns its key, with the last turn") && levels(r).find("can be turned off again") == std::string::npos ? "yes" : levels(r), "yes");
+    in.efuses.back().value = "0b001";
+    check("on, two turns left: no warning about them", levels(secboot_check(in)).find("count") == std::string::npos ? "yes" : levels(secboot_check(in)), "yes");
     in.efuses.back().value = "0b111";
     r = secboot_check(in);
     check("all three bits: on, and for good", has(r, 2, "The flash encryption count is used up") ? "yes" : levels(r), "yes");

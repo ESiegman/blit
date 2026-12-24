@@ -501,6 +501,16 @@ def test_pico(t):
             run(t, f, "buildpanel;buildrun:Monitor (pico);firmwarewait;serialstate:open;serialdump"),
             "ttyACM9 115200: open ttyACM9 115200 8N1 return CR dtr on rts on serial FAKE0002 kept 0 gaps 0",
         )
+        # A run configuration whose board says its chip and no port or probe:
+        # the port found is opened, not looked for again.
+        board.start()
+        t.write("fw/.blit/run.json", '{ "configurations": [ { "name": "fw", "program": ".pio/build/pico/firmware.elf", "board": { "chip": "rp2040" } } ] }\n')
+        t.check(
+            "Monitor, a run configuration's board with only a chip: the Pico's port",
+            run(t, f, "buildpanel;buildrun:Monitor (pico);firmwarewait;serialstate:open;serialdump"),
+            "ttyACM9 115200: open ttyACM9 115200 8N1 return CR dtr on rts on serial FAKE0002 kept 0 gaps 0",
+        )
+        os.remove(t.path("fw/.blit/run.json"))
         # The project on another machine (tests/fake-ssh.sh standing in for ssh,
         # the same home there): the port its board is on there, opened there by
         # blit's agent (blit-agent --serial).
