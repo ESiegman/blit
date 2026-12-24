@@ -11,6 +11,7 @@
 #include "appasm.hpp"
 #include "appcapture.hpp"
 #include "appgpu.hpp"
+#include "appgpucheck.hpp"
 #include "appomniprobe.hpp"
 #include "appslurm.hpp"
 #include "appvalidusage.hpp"
@@ -31,6 +32,7 @@ BLIT_COMMANDS(Gpu, 2600) {
     cmds.own("Port the file from CUDA (hipify, shown first)", {}, [this] { assembly().hipify_preview(); });
     cmds.own("Look for CUDA's assumptions in the file (porting lint)", {}, [this] { assembly().port_lint(); });
     cmds.own("Check the GPU kernels' memory accesses (Omniprobe)\xE2\x80\xA6", {}, [this] { omniprobe().check(); }).needs |= kNeedGpu;
+    cmds.own("Check a GPU program for memory errors and races\xE2\x80\xA6", {}, [this] { gpu_check().check(); }).needs |= kNeedGpu;
     cmds.own("Open an Omniprobe report of the GPU's memory accesses\xE2\x80\xA6", {}, [this] { omniprobe().open_pick(); }).needs |= kNeedGpu;
     cmds.own("Sweep a command over parameters\xE2\x80\xA6", {}, [this] { assembly().sweep_ask(); });
     cmds.own("Sweep a GPU kernel over parameters\xE2\x80\xA6", {}, [this] { assembly().sweep_ask(true); }).needs |= kNeedGpu;

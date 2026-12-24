@@ -78,6 +78,7 @@
 #include "appslx.hpp"
 #include "apppyconsole.hpp"
 #include "appcallorder.hpp"
+#include "appgpucheck.hpp"
 #include "appomniprobe.hpp"
 #include "appcmdbench.hpp"
 #include "appcoz.hpp"
@@ -2388,6 +2389,7 @@ struct App::Features {
     LibFuzzFeature libfuzz{core, core, core, core, core};
     CozFeature coz{core, core, core, core};
     OmniprobeFeature omniprobe{core, core, core, core};
+    GpuCheckFeature gpu_check{core, core, core, core};
     CallOrderFeature call_order{core, core, core, core, core};
     PyConsoleFeature py_vars{core, core, core, core, core, core, core};
     SlxFeature slx{core, core, core, core, core};
@@ -2621,6 +2623,7 @@ SyntaxDiffFeature& App::syntax_diff() { return features().syntax_diff; }
 LibFuzzFeature& App::libfuzz() { return features().libfuzz; }
 CozFeature& App::coz() { return features().coz; }
 OmniprobeFeature& App::omniprobe() { return features().omniprobe; }
+GpuCheckFeature& App::gpu_check() { return features().gpu_check; }
 CallOrderFeature& App::call_order() { return features().call_order; }
 PyConsoleFeature& App::py_vars() { return features().py_vars; }
 SlxFeature& App::slx() { return features().slx; }

@@ -1,0 +1,14 @@
+=================================================================
+==3310==ERROR: AddressSanitizer: heap-buffer-overflow on amdgpu device 0 at pc 0x7fa9f5c22da0
+WRITE of size 4 in workgroup id (10,0,0)
+  #0 0x7fa9f5c22da0 in put(int*, int) at /p/src/k.hip:7:10
+  #1 0x7fa9f5c22e40 in vadd(int*, int) at /p/src/k.hip:14:3
+
+Thread ids and accessed addresses:
+00 : 0x7fa9f5e01140 01 : 0x7fa9f5e01144 02 : 0x7fa9f5e01148 
+
+0x7fa9f5e01140 is located 0 bytes after 64-byte region [0x7fa9f5e01100,0x7fa9f5e01140)
+allocated by thread T0 here:
+    #0 0x55d1c0 in hsa_amd_memory_pool_allocate /src/asan_interceptors.cpp:1
+    #1 0x55d1d0 in main /p/src/main.cpp:21:5
+SUMMARY: AddressSanitizer: heap-buffer-overflow /p/src/k.hip:7:10 in put(int*, int)

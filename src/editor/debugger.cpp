@@ -32,9 +32,11 @@
 #include <cstdlib>
 #include <cstring>
 #include <ctime>
+#include <deque>
 #include <fstream>
 #include <functional>
 #include <map>
+#include <numeric>
 #include <optional>
 #include <random>
 #include <set>
@@ -59,6 +61,7 @@
 #include "flash.hpp"
 #include "font.hpp"
 #include "fsio.hpp"
+#include "gpudebug.hpp"
 #include "gpukit.hpp"
 #include "gpuwaves.hpp"
 #include "grid.hpp"
@@ -167,7 +170,8 @@ constexpr std::string_view kNoDebugger = "blit-no-debugger: ";
 // protocol: gdb -i dap); debugpy for Python. A program with HIP's code for
 // the GPU in it ($BLIT_DEBUG_PROGRAM has a .hipFatBinSegment) gets ROCm's rocgdb
 // where there is one (on the PATH, in $ROCM_PATH/bin, /opt/rocm/bin or the
-// newest /opt/rocm-*/bin): a gdb that sees the GPU's waves as threads, its
+// newest /opt/rocm-*/bin), and one with CUDA's (.nvFatBinSegment) cuda-gdb
+// (gpudebug.hpp): a gdb that sees the GPU's waves as threads, its
 // kernels' frames and variables. `want` (a run configuration's
 // debug.adapter) is "lldb-dap" or "gdb" for that one alone, wherever it is.
 // gdb's program writes where gdb's messages go, a pipe, and C's stdio holds
@@ -178,28 +182,7 @@ std::string native(std::string_view want) {
         "if [ \"$(uname -s)\" = Darwin ] && { [ -n \"$(xcrun --find lldb-dap 2>/dev/null)\" ] || [ -d /Applications/Xcode.app/Contents/Developer ]; }; then "
         "xcrun --find lldb-dap >/dev/null 2>&1 || { DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer && export DEVELOPER_DIR; }; "
         "exec xcrun lldb-dap; fi; ";
-    const std::string rocm =
-        "if [ -n \"$BLIT_DEBUG_PROGRAM\" ] && grep -q -a -m1 'hipFatBinSegmen[t]' \"$BLIT_DEBUG_PROGRAM\" 2>/dev/null; then "
-        // (The HIP runtime's code objects loaded at once, so that breakpoints in
-        // kernels are placed before they run; the debug agent's support on. A
-        // run configuration's env, exported before, wins. A kernel's line is
-        // not known until its code object is loaded, after the program has
-        // started: rocgdb is told to keep such a breakpoint pending, which in
-        // DAP it refused, so kernel breakpoints never stopped.)
-        ": \"${HIP_ENABLE_DEFERRED_LOADING:=0}\" \"${HSA_ENABLE_DEBUG:=1}\"; export HIP_ENABLE_DEFERRED_LOADING HSA_ENABLE_DEBUG; "
-        // (Loaded at once, the runtime wants code for every GPU, and aborts in
-        // __hipRegisterFunction on one the program was not built for: a
-        // desktop's integrated GPU beside its card. So, where the run
-        // configuration chose no GPUs, only those the program's code is for are
-        // shown it: the fatbin's targets, "hipv4-amdgcn-amd-amdhsa--gfx1100",
-        // against rocm_agent_enumerator's GPUs, the CPU's gfx000 left out.)
-        "if [ -z \"${ROCR_VISIBLE_DEVICES+x}${HIP_VISIBLE_DEVICES+x}\" ]; then "
-        "e=$(command -v rocm_agent_enumerator || ls ${ROCM_PATH:+\"$ROCM_PATH/bin/rocm_agent_enumerator\"} /opt/rocm/bin/rocm_agent_enumerator 2>/dev/null | head -n 1); "
-        "if [ -n \"$e\" ]; then t=$(grep -a -o 'amdgcn-amd-amdhsa--gfx[0-9a-z]*' \"$BLIT_DEBUG_PROGRAM\" 2>/dev/null | sed 's/.*--//' | sort -u); "
-        "i=0; v=; all=1; for a in $(\"$e\" 2>/dev/null | grep -v '^gfx000$'); do "
-        "if printf '%s\\n' $t | grep -qx \"$a\"; then v=${v:+$v,}$i; else all=0; fi; i=$((i+1)); done; "
-        "if [ $all = 0 ] && [ -n \"$v\" ]; then ROCR_VISIBLE_DEVICES=$v; export ROCR_VISIBLE_DEVICES; fi; fi; fi; "
-        "for d in rocgdb ${ROCM_PATH:+\"$ROCM_PATH/bin/rocgdb\"} /opt/rocm/bin/rocgdb $(ls -d /opt/rocm-*/bin/rocgdb 2>/dev/null | sort -t- -k2 -V | tail -n 1); do if command -v $d >/dev/null 2>&1; then echo 'blit-debugger: gdb (rocgdb)' >&2; command -v stdbuf >/dev/null 2>&1 && exec stdbuf -oL $d -q -iex 'set breakpoint pending on' -i dap; exec $d -q -iex 'set breakpoint pending on' -i dap; fi; done; fi; ";
+    const std::string gpu = gpu_debugger_script();  // (a program with a GPU's code in it: that vendor's gdb)
     // (By its path: lldb-dap asks for itself to be run in a terminal, runInTerminal, by
     // the name it was started with, made a path from the folder it was started in.)
     const std::string lldb = "for d in lldb-dap lldb-vscode; do p=$(command -v $d 2>/dev/null) && [ -n \"$p\" ] && exec \"$p\"; done; ";
@@ -214,8 +197,8 @@ std::string native(std::string_view want) {
         "command -v stdbuf >/dev/null 2>&1 && exec stdbuf -oL gdb -q \"$@\" -i dap; exec gdb -q \"$@\" -i dap; fi; ";
     const std::string old = "echo \"gdb $v is too old to be a debugger blit can use: 14 or newer speaks its protocol";
     if (want == "lldb-dap") return mac + lldb + "echo '" + std::string(kNoDebugger) + "lldb-dap' >&2; exit 127";
-    if (want == "gdb") return rocm + gdb + "if [ -n \"$v\" ]; then " + old + "\" >&2; else echo '" + std::string(kNoDebugger) + "gdb' >&2; fi; exit 127";
-    return mac + rocm + lldb + gdb + "if [ -n \"$v\" ]; then " + old + ", and there is no lldb-dap\" >&2; else echo '" + std::string(kNoDebugger) + "lldb-dap gdb' >&2; fi; exit 127";
+    if (want == "gdb") return gpu + gdb + "if [ -n \"$v\" ]; then " + old + "\" >&2; else echo '" + std::string(kNoDebugger) + "gdb' >&2; fi; exit 127";
+    return mac + gpu + lldb + gdb + "if [ -n \"$v\" ]; then " + old + ", and there is no lldb-dap\" >&2; else echo '" + std::string(kNoDebugger) + "lldb-dap gdb' >&2; fi; exit 127";
 }
 
 // Why the debugger did not start, from the last of what it (or the shell
@@ -238,6 +221,8 @@ std::string debugger_missing(std::string_view errors, const std::string& remote)
             const std::string_view rest = errors.substr(at + 20);
             gdb = std::string(rest.substr(0, rest.find(')')));
         }
+        if (const GpuDebugger* g = gpu_debugger_started(errors); g && !g->needs.empty())
+            return gdb + " on " + machine_name(host) + " cannot be driven: blit needs the " + std::string(g->needs);
         return gdb + " on " + machine_name(host) + " was built without Python, which gdb -i dap needs";
     }
     if (const std::string program = shell_not_found(errors); !program.empty()) return not_installed(program, host);
@@ -248,6 +233,9 @@ std::string debugger_missing(std::string_view errors, const std::string& remote)
 // What native() says on the error stream when the debugger it starts is gdb
 // (which counts a breakpoint's hits from 0, where the others count from 1).
 constexpr std::string_view kGdbSays = "blit-debugger: gdb";
+
+// What the GPU's views say without a GPU's debugger, and at a thread that is no wave.
+std::string not_gpu() { return "Not debugging a GPU program with " + gpu_debugger_names(); }
 
 std::string trimmed(std::string_view s) { return std::string(str_trim(s, " \t")); }
 
@@ -485,6 +473,15 @@ struct BoardHold {
     DeviceId device;     // (nothing(): a simulator)
 };
 
+// Commands asked of each lane of a GPU's wave in turn (debug_lanes_each).
+struct GpuLanesJob {
+    std::vector<int> lanes;
+    std::vector<std::string> commands;
+    std::function<bool()> wanted;
+    std::function<void(size_t, size_t, bool, const std::string&)> said;
+    std::function<void()> done;
+};
+
 struct DebugSession {
     std::string name;  // what it debugs: the program, a process, a core
     std::shared_ptr<BoardHold> hold;  // a board's
@@ -526,7 +523,7 @@ struct DebugSession {
     bool rr = false;     // and what it debugs is rr's replay (it steps back)
     std::string qemu_replay;  // (a QEMU recording's folder being replayed: its ELF, its log and snapshot)
     bool core = false;   // or a core file: nothing to run or step, its stack and values only
-    bool rocm = false;   // and ROCm's rocgdb: the GPU's waves are threads, named by `info threads`
+    const GpuDebugger* gpu = nullptr;  // and a GPU's (rocgdb, cuda-gdb): its waves are threads, named by its lists
     u64 pause_ns = 0;    // when a pause was asked for, until it stops (0: none waited for): one that does not come is asked about
     i64 overdue_seq = 0;  // (the request last asked about, its answer not come while stopped: not asked about again)
     bool can_cancel = false;  // (initialize's supportsCancelRequest)
@@ -545,6 +542,9 @@ struct DebugSession {
     };
     std::vector<Thread> threads;  // (when it is stopped)
     // The program's own threads, those before the waves.
+    GpuWords words() const { return gpu ? gpu->words : GpuWords{}; }
+    std::string not_wave() const { return "The current thread is not a GPU " + std::string(words().wave) + ": choose one (Show the GPU's waves)"; }
+    std::string wave_name(const GpuWave& g) const { return std::string(words().wave) + " " + g.group + "/" + std::to_string(g.index); }  // ("wave (3,0,0)/1")
     size_t cpu_threads() const { return static_cast<size_t>(std::ranges::partition_point(threads, [](const Thread& t) { return !t.wave; }) - threads.begin()); }
     std::string reason, error;
     // What the debugger said since the program last went on (its tail): a
@@ -1059,25 +1059,27 @@ struct Debugger::State : DebugSession {
     // The debugger's log tab ("Show the debugger's log"): what went to and
     // from the adapter, as last filled (its count of messages).
     u64 log_doc = 0, log_seen = ~0ull;
-    // The Waves view ("Show the GPU's waves"): rocgdb's `info threads` read
+    // The Waves view ("Show the GPU's waves"): the GPU debugger's lists read
     // at each stop, each of the tab's lines' thread, and its filter.
     u64 waves_doc = 0;
     std::vector<GpuWave> wave_list;
     std::vector<i64> waves_threads;
     std::string waves_filter;
-    // The current wave's lanes (rocgdb's $exec, $_lane_count, $_lane), for
-    // the thread lane_for; the lane row's line in the tab and each of its
+    // The current wave's lanes, as the GPU debugger says them, for the
+    // thread lane_for; the lane row's line in the tab and each of its
     // cells' lanes (by column from lanes_col).
-    i64 lane_for = 0, lane_count = -1, lane_cur = -1;
-    u64 lane_exec = 0;
-    bool lane_exec_known = false;  // ($exec is all ones for a whole wave64: no room for a "none" in it)
+    i64 lane_for = 0;
+    GpuLanes lane;
+    std::deque<std::shared_ptr<GpuLanesJob>> lane_jobs;  // (what is asked of each lane in turn, a round at a time)
     bool lane_asking = false;
     u64 lanes_line = ~0ull, lanes_col = 0;
     std::vector<int> lane_at;
     // "Show the GPU's vector registers" and "Show the GPU's dispatches".
     u64 vregs_doc = 0, disp_doc = 0;
     bool vregs_float = false;
-    std::string vregs_text;  // (rocgdb's last answer)
+    GpuVectorRegs vregs;  // (as last read; none: why)
+    std::string vregs_why;
+    u64 vregs_gen = 0;
     i64 vregs_for = 0;
     std::vector<std::string> disp_lines;
     // "Show a value in each GPU lane…": the expressions, each lane's values
@@ -1161,7 +1163,7 @@ struct Debugger::State : DebugSession {
     std::string mem_name;
     std::vector<i32> mem_last;  // (each byte as last read, -1 where it could not be)
     u64 mem_last_addr = 0;
-    std::string mem_space;  // (rocgdb's address space the page is in: "local", "private_lane"...; "" global)
+    std::string mem_space;  // (the GPU's address space the page is in: "local", "shared"...; "" global)
     u32 mem_width = 8;  // (the hex digits of its addresses)
     MemShape mem_type;  // how its lines show it: size 0, as bytes and characters; else as values of that type
     bool mem_typed = false;
@@ -1324,7 +1326,7 @@ bool Debugger::debug_running() const {
     return s_->state != State::kIdle || std::ranges::any_of(s_->others, [](const DebugSession& s) { return s.state != State::kIdle; });
 }
 
-// The status bar's GPU focus while stopped in one of rocgdb's waves: its
+// The status bar's GPU focus while stopped in one of the GPU's waves: its
 // work-group and number in it, and its lane once known.
 void Debugger::debug_target(std::string* program, std::string* args, std::string* cwd) const {
     *program = s_->program, *args = s_->args, *cwd = s_->cwd;
@@ -1333,11 +1335,11 @@ void Debugger::debug_target(std::string* program, std::string* args, std::string
 std::string Debugger::debug_gpu_focus() const {
     if (!s_) return {};
     const State& u = *s_;
-    if (!u.dap || !u.rocm || u.state != State::kStopped) return {};
+    if (!u.dap || !u.gpu || u.state != State::kStopped) return {};
     const auto w = std::ranges::find_if(u.wave_list, [&](const GpuWave& g) { return g.thread == u.thread; });
     if (w == u.wave_list.end()) return {};
-    std::string out = "wave " + w->group + "/" + std::to_string(w->index);
-    if (u.lane_for == u.thread && u.lane_cur >= 0) out += " lane " + std::to_string(u.lane_cur);
+    std::string out = u.wave_name(*w);
+    if (u.lane_for == u.thread && u.lane.current >= 0) out += " lane " + std::to_string(u.lane.current);
     return out;
 }
 
@@ -2292,7 +2294,9 @@ bool Debugger::debug_open(const std::string& near, const std::string& dir, bool 
     u.dap = std::make_unique<Dap>();
     u.dap->set_deadline(pause_wait_ns());  // (a request not answered after that long, while stopped: debug_request_overdue)
     u.overdue_seq = 0;
-    u.gdb = u.rocm = u.rr = u.core = false;
+    u.gdb = u.rr = u.core = false;
+    u.gpu = nullptr;
+    u.lane_jobs.clear(), u.lane_asking = false;
     u.recording = u.origin_landing = u.python_helpers = false;
     u.origins.clear(), u.origin_watch = 0;
     u.sweep = DebugSession::kSweepNone, u.hits.clear(), u.hits_at.clear();
@@ -2335,7 +2339,7 @@ bool Debugger::debug_open(const std::string& near, const std::string& dir, bool 
     std::string exports = project_env_exports(project_env(dir, 0).vars);
     for (const std::string& e : u.env) exports += "export " + sh_word(e) + "; ";
     if (const std::string prog = near.empty() || !remote ? near : there; !prog.empty() && !python)
-        exports += "BLIT_DEBUG_PROGRAM=" + sh_word(prog) + "; export BLIT_DEBUG_PROGRAM; ";  // (what it debugs: HIP's gets rocgdb)
+        exports += "BLIT_DEBUG_PROGRAM=" + sh_word(prog) + "; export BLIT_DEBUG_PROGRAM; ";  // (what it debugs: a GPU's gets its own gdb)
     if (!host_.debuginfod()) exports += "BLIT_DEBUGINFOD=0; export BLIT_DEBUGINFOD; ";
     // ("Stop at the first NaN", a Python program's: NumPy made to raise at an
     // invalid value, a division by zero or an overflow, by a sitecustomize
@@ -5090,10 +5094,10 @@ std::shared_ptr<const LockRecord> Debugger::debug_locks(std::string* state) cons
     return shown;
 }
 
-void Debugger::debug_repl(const std::string& line, std::function<void(bool, std::string)> then) {
+void Debugger::debug_repl(const std::string& line, std::function<void(bool, std::string)> then, bool framed) {
     State& u = *s_;
     if (!u.dap || u.state != State::kStopped) return then(false, "No session is stopped");
-    const std::string frame = u.frame < u.frames.size() ? ",\"frameId\":" + std::to_string(u.frames[u.frame].id) : std::string();
+    const std::string frame = framed && u.frame < u.frames.size() ? ",\"frameId\":" + std::to_string(u.frames[u.frame].id) : std::string();
     ++u.asking;
     u.dap->request("evaluate", "{\"expression\":" + json::quoted(line) + frame + ",\"context\":\"repl\"}", [this, then](const Dap::Message& m) {
         State& v = *s_;
@@ -5323,7 +5327,7 @@ void Debugger::debug_pause_overdue() {
     if (!u.pause_ns || !u.dap || u.state != State::kRunning || now_ns() - u.pause_ns < pause_wait_ns()) return;
     u.pause_ns = 0;
     const size_t cancelled = u.can_cancel ? u.dap->cancel_open() : 0;
-    const std::string who = u.rocm ? "rocgdb" : u.gdb ? "gdb" : "The debugger";
+    const std::string who = u.gpu ? std::string(u.gpu->name) : u.gdb ? "gdb" : "The debugger";
     const std::string why = who + " has not paused after " + std::to_string((pause_wait_ns() + 500'000'000) / 1'000'000'000) + " s" +
                             (cancelled ? " (" + std::to_string(cancelled) + (cancelled == 1 ? " request" : " requests") + " it had not answered given up)" : "");
     host_.notify(why, 1);
@@ -5349,7 +5353,7 @@ void Debugger::debug_request_overdue() {
     i64 seq = 0;
     if (!u.dap || u.state != State::kStopped || !u.dap->overdue(&command, &seq) || seq == u.overdue_seq) return;
     u.overdue_seq = seq;
-    const std::string who = u.rocm ? "rocgdb" : u.gdb ? "gdb" : u.used.empty() ? "The debugger" : u.used;
+    const std::string who = u.gpu ? std::string(u.gpu->name) : u.gdb ? "gdb" : u.used.empty() ? "The debugger" : u.used;
     const std::string why = who + " has not answered " + command + " after " + std::to_string((pause_wait_ns() + 500'000'000) / 1'000'000'000) + " s";
     u.print_style = 2;
     u.print("[" + why + "]\n");  // (in the Debug tab's output too, where an empty stack or variables would say nothing)
@@ -5363,25 +5367,29 @@ void Debugger::debug_request_overdue() {
     host_.redraw();
 }
 
-// "Stop when a HIP call fails" (rocgdb's `catch hiperr`), on by default:
-// turned on during a session it is set at once; off, from the next one.
-void Debugger::debug_toggle_hip_errors() {
-    catch_hip_ = !catch_hip_;
+// "Stop when a HIP or CUDA call fails" (rocgdb's `catch hiperr`, cuda-gdb's
+// api_failures), on by default: turned on during a session it is set at
+// once; off, from the next one.
+void Debugger::debug_toggle_gpu_errors() {
+    catch_gpu_ = !catch_gpu_;
     State& u = *s_;
-    if (catch_hip_ && u.dap && u.rocm) u.dap->request("evaluate", "{\"expression\":\"catch hiperr\",\"context\":\"repl\"}");
-    host_.notify(catch_hip_ ? "A HIP call that fails stops the program (rocgdb's catch hiperr)"
-                            : std::string("A HIP call that fails no longer stops the program") + (u.dap && u.rocm ? ", from the next session" : ""));
+    const bool now = u.dap && u.gpu;
+    if (catch_gpu_ && now) u.dap->request("evaluate", "{\"expression\":" + json::quoted(u.gpu->stop_at_errors) + ",\"context\":\"repl\"}");
+    const std::string call = "A " + (now ? std::string(u.gpu->api) : gpu_debugger_apis()) + " call that fails ";
+    host_.notify(catch_gpu_ ? call + "stops the program" + (now ? " (" + std::string(u.gpu->name) + "'s " + std::string(u.gpu->stop_at_errors) + ")" : "")
+                            : call + "no longer stops the program" + (now ? ", from the next session" : ""));
 }
 
-// "Show the GPU's waves": rocgdb's waves grouped by dispatch, kernel and
+// "Show the GPU's waves": its waves grouped by dispatch, kernel and
 // place, with their counts, the one that stopped first; kept up to date at
 // each stop while the tab is open. Enter on a wave (or a group: its first)
 // makes it the current thread; / keeps only the waves whose work-group has
 // what is typed in it.
 void Debugger::debug_waves_open() {
     State& u = *s_;
-    if (!u.dap || !u.rocm) return host_.notify("Not debugging a GPU program with rocgdb");
-    host_.tab(u.waves_doc, "GPU waves", true);
+    if (!u.dap || !u.gpu) return host_.notify(not_gpu());
+    const std::string title = "GPU " + std::string(u.words().waves);
+    host_.tab(u.waves_doc, title.c_str(), true);
     if (u.wave_list.empty() && u.state == State::kStopped) debug_name_waves();
     debug_waves_fill();
 }
@@ -5397,23 +5405,25 @@ void Debugger::debug_waves_fill() {
     std::vector<u8> style;
     i64 at = 0;
     if (u.wave_list.empty()) {
-        text = u.state == State::kStopped ? "No GPU waves (none is running, or rocgdb has not said yet)" : "The program is running: its waves are listed when it stops";
+        const std::string waves(u.words().waves);
+        text = u.state == State::kStopped ? "No GPU " + waves + " (none is running, or " + (u.gpu ? std::string(u.gpu->name) : "the debugger") + " has not said yet)" : "The program is running: its " + waves + " are listed when it stops";
         off = {0}, style = {4};
         u.waves_threads.assign(1, 0);
     } else {
         std::string root = host_.build_root(), host, there;
-        if (split_remote(root, &host, &there)) root = there;  // (rocgdb's paths are its machine's)
-        text = gpu_waves_text(u.wave_list, u.waves_filter, &u.waves_threads, root);
+        if (split_remote(root, &host, &there)) root = there;  // (the debugger's paths are its machine's)
+        text = gpu_waves_text(u.wave_list, u.waves_filter, &u.waves_threads, root, u.words());
         // The current wave's lanes, under the heading: lit where exec has them, the current one's in the accent.
         u.lanes_line = ~0ull;
         const auto cur = std::ranges::find_if(u.wave_list, [&](const GpuWave& g) { return g.thread == u.thread; });
         if (cur != u.wave_list.end() && u.state == State::kStopped) {
             if (u.lane_for != u.thread) debug_lanes_ask();
             std::string row = "Lanes of " + cur->group + "/" + std::to_string(cur->index) + ": ";
-            if (u.lane_for == u.thread && u.lane_count > 0) {
+            if (u.lane_for == u.thread && u.lane.count > 0) {
                 u.lanes_col = static_cast<u64>(row.size());
-                row += gpu_lane_cells(static_cast<u64>(u.lane_exec), static_cast<int>(u.lane_count), &u.lane_at);
-                row += "  lane " + std::to_string(u.lane_cur) + " of " + std::to_string(u.lane_count) + " \xC2\xB7 Enter on a lane: that lane";
+                row += gpu_lane_cells(u.lane.exec, static_cast<int>(u.lane.count), &u.lane_at);
+                row += "  lane " + std::to_string(u.lane.current) + " of " + std::to_string(u.lane.count) + " \xC2\xB7 " +
+                       (u.lane.exception.empty() ? std::string() : u.lane.exception + " in lane " + std::to_string(u.lane.fault) + " \xC2\xB7 ") + "Enter on a lane: that lane";
             } else {
                 row += "\xE2\x80\xA6";
             }
@@ -5428,16 +5438,16 @@ void Debugger::debug_waves_fill() {
             if (nl == std::string::npos) nl = text.size();
             const std::string_view l = std::string_view(text).substr(p, nl - p);
             off.push_back(static_cast<u32>(p));
-            style.push_back(line == 0 || l.starts_with("Dispatch ") ? 3 : l.starts_with("  ") && !l.starts_with("    ") && !l.starts_with("  \xE2\x96\xB6") ? 4 : 0);
+            style.push_back(line == 0 || (!l.empty() && l[0] != ' ' && line != u.lanes_line && !l.starts_with("only ") && l[0] != '(') ? 3 : l.starts_with("  ") && !l.starts_with("    ") && !l.starts_with("  \xE2\x96\xB6") ? 4 : 0);
             if (l.starts_with("  \xE2\x96\xB6")) at = static_cast<i64>(line);
-            if (line == u.lanes_line && u.lane_for == u.thread && u.lane_cur >= 0) {
+            if (line == u.lanes_line && u.lane_for == u.thread && u.lane.current >= 0) {
                 // (The current lane's cell in the accent, the inactive ones muted.)
                 style.back() = 0;
                 size_t b = p + u.lanes_col;
                 for (size_t c = 0; c < u.lane_at.size() && b < nl; ++c) {
                     const size_t len = static_cast<unsigned char>(text[b]) >= 0xE0 ? 3 : static_cast<unsigned char>(text[b]) >= 0xC0 ? 2 : 1;
                     off.push_back(static_cast<u32>(b));
-                    style.push_back(u.lane_at[c] == u.lane_cur ? 3 : u.lane_at[c] >= 0 && !((static_cast<u64>(u.lane_exec) >> u.lane_at[c]) & 1) ? 4 : 0);
+                    style.push_back(u.lane_at[c] == u.lane.current ? 3 : u.lane_at[c] >= 0 && !((u.lane.exec >> u.lane_at[c]) & 1) ? 4 : 0);
                     b += len;
                 }
                 off.push_back(static_cast<u32>(b));
@@ -5449,40 +5459,62 @@ void Debugger::debug_waves_fill() {
     host_.tab_fill(u.waves_doc, std::move(text), std::move(off), std::move(style), at, 0, false);
 }
 
-// The current wave's lanes: $exec, $_lane_count and $_lane, asked in turn.
+// Commands for the GPU's debugger asked in turn, and what each said, once
+// all have.
+void Debugger::debug_gpu_ask(const std::vector<std::string>& lines, std::function<void(std::vector<std::string>)> then) {
+    struct Said {
+        std::vector<std::string> said;
+        size_t left;
+    };
+    auto all = std::make_shared<Said>(Said{std::vector<std::string>(lines.size()), lines.size()});
+    for (size_t i = 0; i < lines.size(); ++i)
+        debug_repl(lines[i], [all, i, then](bool ok, const std::string& said) {
+            if (ok) all->said[i] = said;
+            if (--all->left == 0) then(std::move(all->said));
+        }, s_->gpu->framed);
+}
+
+// The wave shown (the current thread's; none where it is not one), chosen
+// in the debugger, with its lane `lane` (-1: the one it is on).
+std::string Debugger::debug_gpu_choose(int lane) const {
+    const State& u = *s_;
+    const auto w = std::ranges::find(u.wave_list, u.thread, &GpuWave::thread);
+    return u.gpu && w != u.wave_list.end() ? u.gpu->choose(*w, lane) : std::string();
+}
+
+// The current wave's lanes: which are on, how many, which is chosen, and
+// what went wrong in one.
 void Debugger::debug_lanes_ask() {
     State& u = *s_;
-    if (u.lane_asking || !u.dap || !u.rocm) return;
+    if (u.lane_asking || !u.dap || !u.gpu) return;
     u.lane_asking = true;
-    const i64 thread = u.thread;
-    debug_repl("p/x $exec", [this, thread](bool ok, const std::string& exec) {
-        debug_repl("p $_lane_count", [this, thread, ok, exec](bool ok2, const std::string& count) {
-            debug_repl("p $_lane", [this, thread, ok, ok2, exec, count](bool ok3, const std::string& lane) {
-                State& v = *s_;
-                v.lane_asking = false;
-                if (v.thread != thread) return;  // (another chosen meanwhile)
-                v.lane_for = thread;
-                v.lane_exec_known = ok && gdb_number(exec, &v.lane_exec);
-                v.lane_count = ok2 ? gdb_number(count) : -1;
-                v.lane_cur = ok3 ? gdb_number(lane) : -1;
-                // (A wave32 gives exec as 32 bits; wave64 as 64; no count: from exec's width.)
-                if (v.lane_count <= 0 && v.lane_exec_known) v.lane_count = exec.find("0x") != std::string::npos && exec.size() - exec.find("0x") > 12 ? 64 : 32;
-                if (v.waves_doc) debug_waves_fill();
-                if (v.vregs_doc) debug_vregs_fill();
-                if (v.lanevals_doc && v.lanevals_for != thread) debug_lanevals_fill();
-                host_.redraw();  // (the status bar's lane)
-            });
-        });
+    std::vector<std::string> lines = u.gpu->lanes;
+    if (std::string wave = debug_gpu_choose(-1); !wave.empty()) lines.insert(lines.begin(), std::move(wave));
+    debug_gpu_ask(lines, [this, thread = u.thread](std::vector<std::string> said) {
+        State& v = *s_;
+        v.lane_asking = false;
+        if (v.thread != thread || !v.gpu) return;  // (another chosen meanwhile)
+        v.lane_for = thread;
+        v.lane = v.gpu->read_lanes(std::span(said).last(v.gpu->lanes.size()));
+        if (!v.lane.exception.empty() && v.thread == v.stopped_thread && v.reason.find(v.lane.exception) == std::string::npos) {
+            if (v.reason == "attach") v.reason.clear();  // (a core dump opened: not why it stopped)
+            v.reason += (v.reason.empty() ? "" : ": ") + v.lane.exception + " in lane " + std::to_string(v.lane.fault);  // (gdb's stop says only "signal")
+            ++gen_;
+        }
+        if (v.waves_doc) debug_waves_fill();
+        if (v.vregs_doc) debug_vregs_fill();
+        if (v.lanevals_doc && v.lanevals_for != thread) debug_lanevals_fill();
+        host_.redraw();  // (the status bar's lane)
     });
 }
 
-// "Show the GPU's vector registers": the current wave's v registers as
+// "Show the GPU's vector registers": the current wave's vector registers as
 // rows, its lanes as columns (hex; f: as floats, x: hex again), exec over
 // them; asked only while the tab is open (they are large), again at each
 // stop and each wave chosen.
 void Debugger::debug_vregs_open() {
     State& u = *s_;
-    if (!u.dap || !u.rocm) return host_.notify("Not debugging a GPU program with rocgdb");
+    if (!u.dap || !u.gpu) return host_.notify(not_gpu());
     host_.tab(u.vregs_doc, "GPU vector registers", true);
     u.vregs_for = 0;
     debug_vregs_fill();
@@ -5496,24 +5528,40 @@ void Debugger::debug_vregs_fill() {
     }
     const bool wave = std::ranges::any_of(u.wave_list, [&](const GpuWave& g) { return g.thread == u.thread; });
     if (u.state != State::kStopped || !wave) {
-        host_.tab_fill(u.vregs_doc, u.state != State::kStopped ? "The program is running: a wave's registers are shown when it stops" : "The current thread is not a GPU wave: choose one (Show the GPU's waves)", {0}, {4}, 0, 0, false);
+        host_.tab_fill(u.vregs_doc, u.state != State::kStopped ? "The program is running: a " + std::string(u.words().wave) + "'s registers are shown when it stops" : u.not_wave(), {0}, {4}, 0, 0, false);
         return;
     }
     if (u.vregs_for != u.thread) {
-        u.vregs_for = u.thread;
-        const i64 thread = u.thread;
-        debug_repl("info registers vector", [this, thread](bool ok, const std::string& said) {
-            State& v = *s_;
-            if (v.thread != thread) return;
-            v.vregs_text = ok ? said : "rocgdb: " + said;
-            debug_vregs_fill();
-        });
+        // (Where each lane's are asked alone, its lanes first: filled again once they come.)
         if (u.lane_for != u.thread) debug_lanes_ask();
+        if (u.gpu->registers_each && u.lane_for != u.thread) return;
+        u.vregs_for = u.thread;
+        u.vregs = {}, u.vregs_why.clear();
+        const u64 gen = ++u.vregs_gen;
+        if (u.gpu->registers_each) {
+            host_.tab_fill(u.vregs_doc, "Asking each lane\xE2\x80\xA6", {0}, {4}, 0, 0, false);
+            std::vector<int> lanes(static_cast<size_t>(std::max<i64>(u.lane.count, 0)));
+            std::iota(lanes.begin(), lanes.end(), 0);
+            return debug_lanes_each(
+                lanes, {u.gpu->registers}, [this, gen] { return gen == s_->vregs_gen && s_->gpu; },
+                [this, count = lanes.size()](size_t row, size_t, bool ok, const std::string& said) {
+                    gpu_registers_add(&s_->vregs, ok ? s_->gpu->read_registers(said) : GpuVectorRegs{}, row, count);
+                    if (!ok) s_->vregs_why = std::string(s_->gpu->name) + ": " + said;
+                },
+                [this] { debug_vregs_fill(); });
+        }
+        debug_repl(u.gpu->registers, [this, gen](bool ok, const std::string& said) {
+            State& v = *s_;
+            if (gen != v.vregs_gen || !v.gpu) return;
+            if (ok) v.vregs = v.gpu->read_registers(said);
+            v.vregs_why = ok ? said : std::string(v.gpu->name) + ": " + said;
+            debug_vregs_fill();
+        }, u.gpu->framed);
         return;
     }
-    const GpuVectorRegs r = read_vector_registers(u.vregs_text);
+    const GpuVectorRegs& r = u.vregs;
     if (r.names.empty()) {
-        host_.tab_fill(u.vregs_doc, u.vregs_text.empty() ? std::string("(none)") : u.vregs_text, {0}, {4}, 0, 0, false);
+        host_.tab_fill(u.vregs_doc, u.vregs_why.empty() ? std::string("(none)") : u.vregs_why, {0}, {4}, 0, 0, false);
         return;
     }
     size_t lanes = 0;
@@ -5525,7 +5573,7 @@ void Debugger::debug_vregs_fill() {
     auto run = [&](u8 st) { off.push_back(static_cast<u32>(text.size())), style.push_back(st); };
     const auto cur = std::ranges::find_if(u.wave_list, [&](const GpuWave& g) { return g.thread == u.thread; });
     run(3);
-    text += "Vector registers of wave " + cur->group + "/" + std::to_string(cur->index) + " \xC2\xB7 " + std::to_string(lanes) + " lanes \xC2\xB7 " + (u.vregs_float ? "as floats (x: hex)" : "hex (f: as floats)") + "\n";
+    text += "Vector registers of " + u.wave_name(*cur) + " \xC2\xB7 " + std::to_string(lanes) + " lanes \xC2\xB7 " + (u.vregs_float ? "as floats (x: hex)" : "hex (f: as floats)") + "\n";
     run(4);
     text += "lane  ";
     for (size_t l = 0; l < lanes; ++l) {
@@ -5534,11 +5582,11 @@ void Debugger::debug_vregs_fill() {
         text += cell;
     }
     text += "\n";
-    if (u.lane_for == u.thread && u.lane_exec_known) {
+    if (u.lane_for == u.thread && u.lane.known) {
         run(4);
         text += "exec  ";
         for (size_t l = 0; l < lanes; ++l) {
-            const bool on = (static_cast<u64>(u.lane_exec) >> l) & 1;
+            const bool on = (u.lane.exec >> l) & 1;
             run(on ? 0 : 4);
             cell = on ? "\xE2\x96\x88" : "\xC2\xB7";
             text += cell + std::string(w - 1, ' ');
@@ -5553,9 +5601,11 @@ void Debugger::debug_vregs_fill() {
         text += cell;
         for (size_t l = 0; l < r.values[i].size(); ++l) {
             const u32 v = r.values[i][l];
-            const bool on = !u.lane_exec_known || ((u.lane_exec >> l) & 1);
-            run(on ? (static_cast<i64>(l) == u.lane_cur ? 3 : 0) : 4);
-            if (u.vregs_float) {
+            const bool on = !u.lane.known || ((u.lane.exec >> l) & 1);
+            run(on ? (static_cast<i64>(l) == u.lane.current ? 3 : 0) : 4);
+            if (l < r.missing.size() && r.missing[l]) {
+                std::snprintf(b, sizeof b, "%-*s", static_cast<int>(w), "-");
+            } else if (u.vregs_float) {
                 float f;
                 std::memcpy(&f, &v, 4);
                 std::snprintf(b, sizeof b, "%-10.4g ", static_cast<double>(f));
@@ -5570,14 +5620,14 @@ void Debugger::debug_vregs_fill() {
 }
 
 // "Show a value in each GPU lane…": expressions (a; b[i]) asked of each
-// active lane of the current wave in turn (rocgdb's `lane N`, then `print`;
+// active lane of the current wave in turn (the lane chosen, then `print`;
 // the lane it was on chosen again after), a lane a line, the values that
 // differ from what most lanes have in the accent and the lanes not active
 // muted; asked again at each stop while the tab is open. Enter on a lane:
-// that lane (its work-item's variables).
+// that lane (its variables).
 void Debugger::debug_lanevals_open() {
     State& u = *s_;
-    if (!u.dap || !u.rocm) return host_.notify("Not debugging a GPU program with rocgdb");
+    if (!u.dap || !u.gpu) return host_.notify(not_gpu());
     host_.ask(Host::kText, "A value in each lane of (expressions, ; between)", u.lanevals_expr, [this](const std::string& typed) {
         State& v = *s_;
         if (lane_exprs(typed).empty()) return;
@@ -5597,7 +5647,7 @@ void Debugger::debug_lanevals_fill() {
     const auto cur = std::ranges::find_if(u.wave_list, [&](const GpuWave& g) { return g.thread == u.thread; });
     if (u.state != State::kStopped || cur == u.wave_list.end()) {
         u.lanevals_line.clear();
-        host_.tab_fill(u.lanevals_doc, u.state != State::kStopped ? "The program is running: each lane's values are shown when it stops" : "The current thread is not a GPU wave: choose one (Show the GPU's waves)", {0}, {4}, 0, 0, false);
+        host_.tab_fill(u.lanevals_doc, u.state != State::kStopped ? "The program is running: each lane's values are shown when it stops" : u.not_wave(), {0}, {4}, 0, 0, false);
         return;
     }
     const std::vector<std::string> exprs = lane_exprs(u.lanevals_expr);
@@ -5607,26 +5657,33 @@ void Debugger::debug_lanevals_fill() {
         const u64 gen = ++u.lanevals_gen;
         u.lanevals.clear();
         host_.tab_fill(u.lanevals_doc, "Asking each lane\xE2\x80\xA6", {0}, {4}, 0, 0, false);
-        // (Its lanes' work-items from `info lanes`, then each active lane's values.)
-        debug_repl("info lanes", [this, gen, exprs](bool ok, const std::string& said) {
+        // (Its lanes' places in the group, then each active lane's values.)
+        debug_repl(u.gpu->positions, [this, gen, exprs](bool ok, const std::string& said) {
             State& v = *s_;
-            if (gen != v.lanevals_gen) return;
-            const std::vector<GpuLane> listed = ok ? read_gpu_lanes(said) : std::vector<GpuLane>{};
-            const int count = static_cast<int>(std::max<i64>(v.lane_count, 1));
+            if (gen != v.lanevals_gen || !v.gpu) return;
+            const std::vector<GpuLane> listed = ok ? v.gpu->read_positions(said) : std::vector<GpuLane>{};
+            const int count = static_cast<int>(std::max<i64>(v.lane.count, 1));
+            std::vector<int> active;
+            std::vector<std::string> prints;
+            for (const std::string& e : exprs) prints.push_back("print " + e);
             for (int l = 0; l < count && l < 64; ++l) {
                 LaneRow r;
                 r.lane = l;
-                r.active = !v.lane_exec_known || ((v.lane_exec >> l) & 1);
+                r.active = !v.lane.known || ((v.lane.exec >> l) & 1);
                 for (const GpuLane& g : listed)
                     if (g.lane == l) r.pos = g.pos;
+                if (r.active) active.push_back(l);
                 v.lanevals.push_back(std::move(r));
             }
-            debug_lanevals_ask(gen, 0, 0);
-        });
+            debug_lanes_each(
+                active, std::move(prints), [this, gen] { return gen == s_->lanevals_gen && s_->gpu; },
+                [this, active](size_t row, size_t, bool ok2, const std::string& value) { s_->lanevals[static_cast<size_t>(active[row])].values.push_back(ok2 ? gdb_value(value) : "(" + gdb_value(value) + ")"); },
+                [this] { debug_lanevals_fill(); });
+        }, u.gpu->framed);
         return;
     }
     std::vector<std::vector<std::pair<u32, u32>>> odd;
-    const std::vector<std::string> lines = lane_grid(exprs, u.lanevals, &odd);
+    const std::vector<std::string> lines = lane_grid(exprs, u.lanevals, &odd, u.words().item);
     std::string text;
     std::vector<u32> off;
     std::vector<u8> style;
@@ -5634,7 +5691,7 @@ void Debugger::debug_lanevals_fill() {
     for (const LaneRow& r : u.lanevals) active += r.active;
     for (const auto& o : odd) differ += !o.empty();
     off.push_back(0), style.push_back(3);
-    text += "Each lane of wave " + cur->group + "/" + std::to_string(cur->index) + " \xC2\xB7 " + std::to_string(active) + " of " + std::to_string(u.lanevals.size()) + " lanes active \xC2\xB7 " +
+    text += "Each lane of " + u.wave_name(*cur) + " \xC2\xB7 " + std::to_string(active) + " of " + std::to_string(u.lanevals.size()) + " lanes active \xC2\xB7 " +
             (differ ? std::to_string(differ) + (differ == 1 ? " lane differs" : " lanes differ") + " from the most" : std::string("all alike")) + " \xC2\xB7 Enter: that lane\n";
     u.lanevals_line.assign(1, -1);
     for (size_t i = 0; i < lines.size(); ++i) {
@@ -5651,72 +5708,74 @@ void Debugger::debug_lanevals_fill() {
     host_.tab_fill(u.lanevals_doc, std::move(text), std::move(off), std::move(style), -1, 0, false);
 }
 
-// One lane's turn: chosen (`lane N`), then each expression printed; the
-// lane it was on chosen again after the last.
-void Debugger::debug_lanevals_ask(u64 gen, size_t row, size_t expr) {
+// Commands asked in each of some lanes of the current wave in turn, what
+// they said given to `said` by the lane's place in `lanes` and the
+// command's (where the lane cannot be chosen: why, for each command); then
+// the lane it was on chosen again, and `done`. While `wanted` says so:
+// another stop or wave ends it. One such round at a time, as the debugger
+// has one lane chosen; and a lane's commands are sent together with its
+// choice, so that no other request comes between them.
+void Debugger::debug_lanes_each(std::vector<int> lanes, std::vector<std::string> commands, std::function<bool()> wanted, std::function<void(size_t, size_t, bool, const std::string&)> said,
+                                std::function<void()> done) {
+    auto job = std::make_shared<GpuLanesJob>(GpuLanesJob{std::move(lanes), std::move(commands), std::move(wanted), std::move(said), std::move(done)});
     State& u = *s_;
-    if (gen != u.lanevals_gen) return;
-    const std::vector<std::string> exprs = lane_exprs(u.lanevals_expr);
-    while (row < u.lanevals.size() && !u.lanevals[row].active) ++row;
-    if (row >= u.lanevals.size()) {
-        const i64 back = u.lane_cur;
-        auto done = [this, gen](bool, const std::string&) {
-            if (gen == s_->lanevals_gen) debug_lanevals_fill();
-        };
-        if (back >= 0) debug_repl("lane " + std::to_string(back), done);
-        else done(true, {});
-        return;
-    }
-    if (expr == 0) {
-        debug_repl("lane " + std::to_string(u.lanevals[row].lane), [this, gen, row](bool ok, const std::string& said) {
-            State& v = *s_;
-            if (gen != v.lanevals_gen) return;
-            if (!ok) {
-                v.lanevals[row].values.assign(lane_exprs(v.lanevals_expr).size(), "(" + gdb_value(said) + ")");
-                return debug_lanevals_ask(gen, row + 1, 0);
-            }
-            debug_lanevals_ask(gen, row, 1);
-        });
-        return;
-    }
-    if (expr > exprs.size()) return debug_lanevals_ask(gen, row + 1, 0);
-    debug_repl("print " + exprs[expr - 1], [this, gen, row, expr](bool ok, const std::string& said) {
-        State& v = *s_;
-        if (gen != v.lanevals_gen || row >= v.lanevals.size()) return;
-        v.lanevals[row].values.push_back(ok ? gdb_value(said) : "(" + gdb_value(said) + ")");
-        debug_lanevals_ask(gen, row, expr + 1);
-    });
+    u.lane_jobs.push_back(job);
+    if (u.lane_jobs.size() == 1) debug_lanes_next(job, 0);
 }
 
-// "Show the GPU's dispatches": rocgdb's dispatches, agents and queues as it
-// lists them; Enter on a dispatch shows its waves alone.
+void Debugger::debug_lanes_next(const std::shared_ptr<GpuLanesJob>& job, size_t row) {
+    State& u = *s_;
+    if (!u.gpu || u.lane_jobs.empty() || u.lane_jobs.front() != job) return;  // (another session's)
+    const bool wanted = job->wanted() && u.state == State::kStopped;
+    if (!wanted || row >= job->lanes.size()) {
+        auto over = [this, job](bool, const std::string&) {
+            State& v = *s_;
+            if (v.lane_jobs.empty() || v.lane_jobs.front() != job) return;
+            v.lane_jobs.pop_front();
+            if (job->wanted()) job->done();
+            if (!v.lane_jobs.empty() && v.lane_jobs.front() != job) debug_lanes_next(v.lane_jobs.front(), 0);
+        };
+        const std::string back = u.state == State::kStopped && u.lane_for == u.thread && u.lane.current >= 0 ? debug_gpu_choose(static_cast<int>(u.lane.current)) : std::string();
+        if (back.empty()) over(true, {});
+        else debug_repl(back, over, u.gpu->framed);
+        return;
+    }
+    auto why = std::make_shared<std::string>();
+    debug_repl(debug_gpu_choose(job->lanes[row]), [why](bool ok, const std::string& out) {
+        if (!ok) *why = out.empty() ? "no such lane" : out;
+    }, u.gpu->framed);
+    for (size_t c = 0; c < job->commands.size(); ++c)
+        debug_repl(job->commands[c], [this, job, row, c, why](bool ok, const std::string& out) {
+            if (job->wanted()) job->said(row, c, ok && why->empty(), why->empty() ? out : *why);
+            if (c + 1 == job->commands.size()) debug_lanes_next(job, row + 1);
+        }, u.gpu->framed);
+}
+
+// "Show the GPU's dispatches": the lists of what the GPU runs and where, as
+// the debugger prints them; Enter on a dispatch shows its waves alone.
 void Debugger::debug_disp_open() {
     State& u = *s_;
-    if (!u.dap || !u.rocm) return host_.notify("Not debugging a GPU program with rocgdb");
+    if (!u.dap || !u.gpu) return host_.notify(not_gpu());
     if (u.state != State::kStopped) return host_.notify("The program is not stopped");
-    host_.tab(u.disp_doc, "GPU dispatches", true);
-    debug_repl("info dispatches", [this](bool, const std::string& d) {
-        debug_repl("info agents", [this, d](bool, const std::string& a) {
-            debug_repl("info queues", [this, d, a](bool, const std::string& q) {
-                State& v = *s_;
-                if (!v.disp_doc || !host_.editor_of(v.disp_doc)) return;
-                std::string text;
-                std::vector<u32> off;
-                std::vector<u8> style;
-                auto section = [&](const char* title, const std::string& body) {
-                    off.push_back(static_cast<u32>(text.size())), style.push_back(3);
-                    text += std::string(title) + "\n";
-                    off.push_back(static_cast<u32>(text.size())), style.push_back(0);
-                    text += body.empty() ? std::string("  (none)\n") : body;
-                    if (!text.ends_with('\n')) text += '\n';
-                    text += '\n';
-                };
-                section("Dispatches (Enter on one: its waves)", d);
-                section("Agents", a);
-                section("Queues", q);
-                host_.tab_fill(v.disp_doc, std::move(text), std::move(off), std::move(style), 1, 0, false);
-            });
-        });
+    std::string title = "GPU " + std::string(u.words().dispatches);
+    host_.tab(u.disp_doc, title.c_str(), true);
+    std::vector<std::string> commands;
+    for (const GpuDebugger::Section& c : u.gpu->sections) commands.emplace_back(c.command);
+    debug_gpu_ask(commands, [this](std::vector<std::string> said) {
+        State& v = *s_;
+        if (!v.disp_doc || !host_.editor_of(v.disp_doc) || !v.gpu || said.size() != v.gpu->sections.size()) return;
+        std::string text;
+        std::vector<u32> off;
+        std::vector<u8> style;
+        for (size_t i = 0; i < said.size(); ++i) {
+            off.push_back(static_cast<u32>(text.size())), style.push_back(3);
+            text += std::string(v.gpu->sections[i].title) + "\n";
+            off.push_back(static_cast<u32>(text.size())), style.push_back(0);
+            text += said[i].empty() ? std::string("  (none)\n") : said[i];
+            if (!text.ends_with('\n')) text += '\n';
+            text += '\n';
+        }
+        host_.tab_fill(v.disp_doc, std::move(text), std::move(off), std::move(style), 1, 0, false);
     });
 }
 
@@ -5731,30 +5790,29 @@ bool Debugger::debug_waves_key(const SDL_KeyboardEvent& k) {
     if (u.lanevals_doc && f.doc == u.lanevals_doc && (k.key == SDLK_RETURN || k.key == SDLK_KP_ENTER) && !(k.mod & (SDL_KMOD_CTRL | SDL_KMOD_ALT | SDL_KMOD_GUI | SDL_KMOD_SHIFT))) {
         const u64 line = f.ed->buf.line_of(f.ed->cursor());
         const int lane = line < u.lanevals_line.size() ? u.lanevals_line[line] : -1;
-        if (lane < 0 || u.state != State::kStopped) return true;
-        debug_repl("lane " + std::to_string(lane), [this](bool ok, const std::string& said) {
+        if (lane < 0 || u.state != State::kStopped || !u.gpu) return true;
+        debug_repl(debug_gpu_choose(lane), [this](bool ok, const std::string& said) {
             if (!ok) return host_.notify(said, 1);
             s_->lane_for = 0;
-            debug_stack();  // (its variables: that work-item's)
+            debug_stack();  // (its variables: that lane's)
             if (s_->waves_doc) debug_waves_fill();
-        });
+        }, u.gpu->framed);
         return true;
     }
     if (u.disp_doc && f.doc == u.disp_doc && (k.key == SDLK_RETURN || k.key == SDLK_KP_ENTER) && !(k.mod & (SDL_KMOD_CTRL | SDL_KMOD_ALT | SDL_KMOD_GUI | SDL_KMOD_SHIFT))) {
         const u64 line = f.ed->buf.line_of(f.ed->cursor());
         const u64 start = f.ed->buf.line_start(line);
         const std::string l = f.ed->buf.text(start, f.ed->line_end(line) - start);
-        const size_t at = l.find("AMDGPU Dispatch ");
-        if (at == std::string::npos) return true;
-        const size_t from = at + 16, sp = l.find(' ', from);
-        u.waves_filter = l.substr(from, sp == std::string::npos ? std::string::npos : sp - from) + ":";
+        const std::string dispatch = u.gpu ? u.gpu->dispatch_of(l) : std::string();
+        if (dispatch.empty()) return true;
+        u.waves_filter = dispatch + ":";
         debug_waves_open();
         return true;
     }
     if (!u.waves_doc || f.doc != u.waves_doc) return false;
     if (k.mod & (SDL_KMOD_CTRL | SDL_KMOD_ALT | SDL_KMOD_GUI)) return false;
     if (k.key == SDLK_SLASH && !(k.mod & SDL_KMOD_SHIFT)) {
-        host_.ask(Host::kText, "Only the waves whose work-group has (empty: all)", u.waves_filter, [this](const std::string& typed) {
+        host_.ask(Host::kText, "Only the " + std::string(u.words().waves) + " whose " + std::string(u.words().group) + " has (empty: all)", u.waves_filter, [this](const std::string& typed) {
             s_->waves_filter = typed;
             debug_waves_fill();
         });
@@ -5770,13 +5828,13 @@ bool Debugger::debug_waves_key(const SDL_KeyboardEvent& k) {
         size_t chars = 0;
         for (size_t i = u.lanes_col; i < before.size(); ++i) chars += (static_cast<unsigned char>(before[i]) & 0xC0) != 0x80;
         const int lane = chars < u.lane_at.size() ? u.lane_at[chars] : -1;
-        if (lane < 0) return true;
-        debug_repl("lane " + std::to_string(lane), [this](bool ok, const std::string& said) {
+        if (lane < 0 || !u.gpu) return true;
+        debug_repl(debug_gpu_choose(lane), [this](bool ok, const std::string& said) {
             if (!ok) return host_.notify(said, 1);
             s_->lane_for = 0;
-            debug_stack();  // (its variables: that work-item's)
+            debug_stack();  // (its variables: that lane's)
             debug_waves_fill();
-        });
+        }, u.gpu->framed);
         return true;
     }
     const i64 id = line < u.waves_threads.size() ? u.waves_threads[line] : 0;
@@ -5986,13 +6044,13 @@ bool Debugger::debug_fault_line(const std::string& name) {
 // program printed.
 void Debugger::debug_send_after() {
     State& u = *s_;
-    // (rocgdb: a HIP call that fails stops the program there, if asked: the
-    // switch "Stop when a HIP call fails". Its catchpoint said nothing of,
-    // unless this rocgdb has none.)
-    if (u.rocm && catch_hip_)
-        u.dap->request("evaluate", "{\"expression\":\"catch hiperr\",\"context\":\"repl\"}", [this](const Dap::Message& r) {
+    // (A GPU's: a HIP or CUDA call that fails stops the program there, if
+    // asked: the switch "Stop when a HIP or CUDA call fails". Said nothing
+    // of, unless this debugger has no such thing.)
+    if (u.gpu && catch_gpu_)
+        u.dap->request("evaluate", "{\"expression\":" + json::quoted(u.gpu->stop_at_errors) + ",\"context\":\"repl\"}", [this, line = std::string(u.gpu->stop_at_errors)](const Dap::Message& r) {
             if (r.success) return;
-            s_->print("catch hiperr: " + why_not(r.message) + "\n");
+            s_->print(line + ": " + why_not(r.message) + "\n");
             ++gen_;
             host_.redraw();
         });
@@ -6013,7 +6071,7 @@ void Debugger::debug_send_after() {
 void Debugger::debug_send_source_map(const std::string& from, const std::string& to) {
     State& u = *s_;
     if (!u.dap || from.empty() || to.empty()) return;
-    const std::string cmd = u.gdb || u.rocm || u.board ? "set substitute-path " + sh_word(from) + " " + sh_word(to) : "`settings append target.source-map " + sh_word(from) + " " + sh_word(to);
+    const std::string cmd = u.gdb || u.gpu || u.board ? "set substitute-path " + sh_word(from) + " " + sh_word(to) : "`settings append target.source-map " + sh_word(from) + " " + sh_word(to);
     u.dap->request("evaluate", "{\"expression\":" + json::quoted(cmd) + ",\"context\":\"repl\"}");
 }
 
@@ -6581,9 +6639,10 @@ void Debugger::debug_threads() {
         if (!r.success || v.state != State::kStopped) return;
         v.threads.clear();
         // (An adapter that names the GPU's waves so has them after the program's threads too.)
-        for (json::Value t : r.body()["threads"]) v.threads.push_back({t["id"].integer(), std::string(t["name"].str()), t["name"].str().find("AMDGPU Wave") != std::string_view::npos});
+        auto wave = [](std::string_view name) { return std::ranges::any_of(gpu_debuggers(), [&](const GpuDebugger& g) { return name.find(g.mark) != std::string_view::npos; }); };
+        for (json::Value t : r.body()["threads"]) v.threads.push_back({t["id"].integer(), std::string(t["name"].str()), wave(t["name"].str())});
         std::ranges::stable_partition(v.threads, [](const State::Thread& t) { return !t.wave; });
-        if (v.rocm) debug_name_waves();  // (the GPU's waves, which rocgdb names as it lists them)
+        if (v.gpu) debug_name_waves();  // (the GPU's waves, which its lists name)
         ++gen_;
         host_.redraw();
     });
@@ -6713,32 +6772,28 @@ void Debugger::debug_more_frames() {
                    });
 }
 
-// rocgdb's names for the GPU's waves among the threads: `info threads`
-// says of each "AMDGPU Wave 1:1:1:1 (0,0,0)/0", its work-group and its
-// number in it; the threads that are waves are named so ("GPU wave
-// (0,0,0)/0"), after the program's own.
+// The GPU's waves among the threads, named by its debugger's lists: each
+// one's work-group and its number in it ("GPU wave (0,0,0)/0"), after the
+// program's own threads.
 void Debugger::debug_name_waves() {
     State& u = *s_;
-    if (!u.dap || u.state != State::kStopped) return;
-    ++u.asking;
-    u.dap->request("evaluate", "{\"expression\":\"info threads\",\"context\":\"repl\"}", [this](const Dap::Message& m) {
+    if (!u.dap || !u.gpu || u.state != State::kStopped) return;
+    debug_gpu_ask(u.gpu->waves, [this, stops = u.stops](std::vector<std::string> said) {
         State& v = *s_;
-        if (v.asking) --v.asking;
-        if (!m.success || v.state != State::kStopped) return;
-        const std::string text(m.body()["result"].str());
-        v.wave_list = read_gpu_waves(text);
+        if (v.state != State::kStopped || v.stops != stops || !v.gpu) return;
+        v.wave_list = v.gpu->read_waves(said);
         v.lane_for = 0, v.vregs_for = 0, v.lanevals_for = 0;  // (a stop: asked again)
         // (A step of one wave that another's breakpoint stopped: which, said,
         // as the editor now shows the other's place.)
         if (const i64 was = std::exchange(v.wave_switch, 0)) {
             auto named = [&](i64 thread) {
                 const auto g = std::ranges::find(v.wave_list, thread, &GpuWave::thread);
-                return g == v.wave_list.end() ? "thread " + std::to_string(thread) : "wave " + g->group + "/" + std::to_string(g->index);
+                return g == v.wave_list.end() ? "thread " + std::to_string(thread) : v.wave_name(*g);
             };
             std::string why = v.reason.starts_with("breakpoint") ? "hit a breakpoint" : "stopped (" + v.reason + ")";
             std::string text2 = named(v.thread) + " " + why + " while " + named(was) + " was stepped: its place is shown";
             text2[0] = static_cast<char>(std::toupper(static_cast<unsigned char>(text2[0])));
-            host_.notify(text2 + (v.freeze ? "" : " (\"Hold the other threads while stepping\" keeps a step to its own wave)"));
+            host_.notify(text2 + (v.freeze ? "" : " (\"Hold the other threads while stepping\" keeps a step to its own " + std::string(v.words().wave) + ")"));
         }
         // (Stopped in a wave: its lane, for the status bar's focus.)
         if (std::ranges::any_of(v.wave_list, [&](const GpuWave& g) { return g.thread == v.thread; })) debug_lanes_ask();
@@ -6746,22 +6801,8 @@ void Debugger::debug_name_waves() {
         if (v.vregs_doc) debug_vregs_fill();
         if (v.lanevals_doc) debug_lanevals_fill();
         std::map<i64, std::string> waves;
-        for (size_t at = 0; at < text.size();) {
-            size_t nl = text.find('\n', at);
-            if (nl == std::string::npos) nl = text.size();
-            std::string_view line = std::string_view(text).substr(at, nl - at);
-            at = nl + 1;
-            const size_t wave = line.find("AMDGPU Wave ");
-            if (wave == std::string_view::npos) continue;
-            size_t k = 0;
-            while (k < line.size() && (line[k] == ' ' || line[k] == '*')) ++k;
-            const i64 id = std::atoll(std::string(line.substr(k)).c_str());
-            const size_t open = line.find('(', wave), slash = open == std::string_view::npos ? open : line.find('/', open);
-            if (id <= 0 || slash == std::string_view::npos) continue;
-            size_t end = slash + 1;
-            while (end < line.size() && std::isdigit(static_cast<unsigned char>(line[end]))) ++end;
-            waves[id] = "GPU wave " + std::string(line.substr(open, end - open));
-        }
+        for (const GpuWave& g : v.wave_list)
+            if (!g.group.empty()) waves[g.thread] = "GPU " + v.wave_name(g);
         if (waves.empty()) return;
         for (State::Thread& t : v.threads)
             if (const auto it = waves.find(t.id); it != waves.end()) t.name = it->second, t.wave = true;
@@ -7005,8 +7046,14 @@ void Debugger::debug_sync_session(bool* stopped) {
         } else if (m.name == "initialized") {
             u.state = State::kRunning;
             u.gdb = u.dap->errors().find(kGdbSays) != std::string::npos;  // (said before it started: here by now)
-            u.rocm = u.dap->errors().find("blit-debugger: gdb (rocgdb)") != std::string::npos;
-            u.used = !u.python.empty() ? "debugpy" : u.script ? u.script->name : u.rocm ? "rocgdb" : u.board ? "gdb" : u.adapter.ends_with("--matlab-dap") ? "MATLAB's" : debug_simulation() ? "the simulator's" : u.adapter.find(" --bundle-dap ") != std::string::npos ? "the debug bundle" : !u.adapter.empty() && u.adapter != "lldb-dap" && u.adapter != "gdb" ? adapter_name(u.adapter) : u.gdb ? "gdb" : "lldb-dap";
+            u.gpu = gpu_debugger_started(u.dap->errors());
+            if (const std::string why = gpu_debugger_trouble(u.dap->errors()); !why.empty()) {
+                u.print_style = 2;
+                u.print("[" + why + "]\n");
+                u.print_style = 0;
+                host_.notify(why, 1);
+            }
+            u.used = !u.python.empty() ? "debugpy" : u.script ? u.script->name : u.gpu ? std::string(u.gpu->name) : u.board ? "gdb" : u.adapter.ends_with("--matlab-dap") ? "MATLAB's" : debug_simulation() ? "the simulator's" : u.adapter.find(" --bundle-dap ") != std::string::npos ? "the debug bundle" : !u.adapter.empty() && u.adapter != "lldb-dap" && u.adapter != "gdb" ? adapter_name(u.adapter) : u.gdb ? "gdb" : "lldb-dap";
             // A run configuration's commands for the debugger, before the
             // breakpoints and the program's start (an attach's, once it is
             // attached: debug_begin).
@@ -7044,7 +7091,7 @@ void Debugger::debug_sync_session(bool* stopped) {
             const i64 stepped = std::exchange(u.stepped, 0);
             u.thread = u.stopped_thread = b["threadId"].integer(u.thread);
             u.reason = u.dump ? std::string("crash") : std::string(b["reason"].str());
-            u.wave_switch = u.rocm && stepped && u.thread != stepped && u.reason != "step" ? stepped : 0;  // (another wave's stop while one was stepped: said, debug_name_waves)
+            u.wave_switch = u.gpu && stepped && u.thread != stepped && u.reason != "step" ? stepped : 0;  // (another wave's stop while one was stepped: said, debug_name_waves)
             if (!u.reason_next.empty()) u.reason = std::exchange(u.reason_next, {});
             // (What more there is to say: an exception's name, say. A breakpoint's
             // is only its number, lldb's "breakpoint 1.1": its line is in front.)
@@ -7824,9 +7871,9 @@ void Debugger::debug_send_instructions() {
 void Debugger::debug_memory_pick() {
     State& u = *s_;
     if (!u.dap || u.state != State::kStopped) return host_.notify("The program is not stopped");
-    if (!u.can.read_memory && !u.rocm) return host_.notify("This debugger cannot read memory");
-    // (rocgdb: an address space before it, as rocgdb writes one: local#0x10.)
-    host_.ask(Host::kText, u.rocm ? "Memory at (an address or expression, a GPU address space as local#, private_lane#; a length after a comma)" : "Memory at (an address or expression; a length after a comma: buf, 64)", u.mem_name, [this](const std::string& typed) {
+    if (!u.can.read_memory && !u.gpu) return host_.notify("This debugger cannot read memory");
+    // (A GPU's: an address space before it, as rocgdb writes one: local#0x10.)
+    host_.ask(Host::kText, u.gpu ? "Memory at (an address or expression, a GPU address space as " + std::string(u.gpu->spaces_hint) + "; a length after a comma)" : "Memory at (an address or expression; a length after a comma: buf, 64)", u.mem_name, [this](const std::string& typed) {
         State& v = *s_;
         std::string e = trimmed(typed);
         // (A length after the last comma, where it is a number: "buf, 64", "0x20000000, 0x400".)
@@ -7843,7 +7890,7 @@ void Debugger::debug_memory_pick() {
         }
         if (e.empty() || !v.dap || v.state != State::kStopped) return;
         std::string space, rest;
-        if (v.rocm && gpu_address_space(e, &space, &rest)) {
+        if (v.gpu && gpu_address_space(*v.gpu, e, &space, &rest)) {
             rest = trimmed(rest);
             const bool number = !rest.empty() && std::isdigit(static_cast<unsigned char>(rest.front())) &&
                                 rest.find_first_not_of("0123456789abcdefABCDEFxX") == std::string::npos;
@@ -7871,6 +7918,19 @@ static std::string memory_title(const std::string& space, const std::string& nam
 // it, or its value (a pointer's: "(int *) 0x7ffe..." too).
 void Debugger::debug_memory_at(const std::string& expr, const std::string& name, const std::string& space) {
     State& v = *s_;
+    if (v.gpu && v.gpu->own_memory && space.empty())
+        return debug_repl("print " + expr, [this, expr, name](bool ok, const std::string& said) {
+            State& w = *s_;
+            std::string in, rest;
+            if (!w.dap || !w.gpu) return;
+            if (ok && w.gpu->pointer_space(said, &in, &rest)) return debug_memory_open(address_of(rest), name, in);
+            debug_memory_value(expr, name, {});
+        });
+    debug_memory_value(expr, name, space);
+}
+
+void Debugger::debug_memory_value(const std::string& expr, const std::string& name, const std::string& space) {
+    State& v = *s_;
     const std::string frame = v.frame < v.frames.size() ? ",\"frameId\":" + std::to_string(v.frames[v.frame].id) : std::string();
     ++v.asking;
     v.dap->request("evaluate", "{\"expression\":" + json::quoted(expr) + frame + ",\"context\":\"watch\"}", [this, expr, name, space](const Dap::Message& m) {
@@ -7878,14 +7938,9 @@ void Debugger::debug_memory_at(const std::string& expr, const std::string& name,
         if (w.asking) --w.asking;
         if (!m.success) return host_.notify(expr + ": " + why_not(m.message));
         const std::string_view result = m.body()["result"].str();
-        // (A pointer rocgdb prints in an address space, "local#0x10": that one.)
+        // (A pointer the GPU's debugger prints in an address space: that one.)
         std::string in = space;
-        if (const size_t hash = result.find("#0x"); w.rocm && in.empty() && hash != std::string_view::npos) {
-            size_t from = hash;
-            while (from > 0 && (std::isalnum(static_cast<unsigned char>(result[from - 1])) || result[from - 1] == '_')) --from;
-            std::string rest;
-            if (gpu_address_space(result.substr(from), &in, &rest)) return debug_memory_open(address_of(rest), name, in);
-        }
+        if (std::string rest; w.gpu && in.empty() && w.gpu->pointer_space(result, &in, &rest)) return debug_memory_open(address_of(rest), name, in);
         // (A pointer's memory is what it points at, not the slot it is kept
         // in, which is what lldb-dap's memory reference names.)
         u64 a = in.empty() ? pointer_value(result) : 0;
@@ -8018,20 +8073,32 @@ void Debugger::debug_memory_ask(i64 line, i32 byte) {
     State& u = *s_;
     if (u.mem_doc && !host_.editor_of(u.mem_doc)) u.mem_doc = 0;  // (closed)
     if (!u.mem_doc || !u.dap || u.state != State::kStopped) return;
-    const u64 addr = u.mem_addr, gen = ++u.mem_gen;
-    // (In a GPU address space: through rocgdb's command line, as x/Nxb
-    // would print it at the current wave and lane; DAP's readMemory takes
-    // only a number.)
-    if (!u.mem_space.empty()) {
-        const u64 n = u.mem_len;
-        debug_repl("x/" + std::to_string(n) + "xb " + u.mem_space + "#" + hex(addr), [this, gen, addr, line, byte, n](bool, const std::string& out) {
-            State& v = *s_;
-            if (gen != v.mem_gen || !v.dap) return;
-            const std::vector<int> bytes = read_gdb_x_bytes(out, n);
-            debug_memory_show(addr, std::vector<i32>(bytes.begin(), bytes.end()), line, byte);
-        });
-        return;
-    }
+    const u64 addr = u.mem_addr;
+    ++u.mem_gen;
+    // (In a GPU address space, or any memory of a wave where DAP's readMemory
+    // is the host's: through the debugger's command line, as x/Nxb would
+    // print it at the current wave and lane. All or nothing, as gdb answers
+    // DAP: where it says it stopped, what is before that is asked for.)
+    const bool wave = u.gpu && u.gpu->own_memory && std::ranges::contains(u.wave_list, u.thread, &GpuWave::thread);
+    if (u.gpu && (wave || !u.mem_space.empty())) return debug_memory_gpu(addr, u.mem_len, line, byte);
+    debug_memory_read(line, byte);
+}
+
+void Debugger::debug_memory_gpu(u64 addr, u64 count, i64 line, i32 byte) {
+    State& u = *s_;
+    debug_repl(u.gpu->read_bytes(u.mem_space, hex(addr), count), [this, gen = u.mem_gen, addr, count, line, byte](bool ok, const std::string& out) {
+        State& v = *s_;
+        if (gen != v.mem_gen || !v.dap || !v.gpu) return;
+        if (const u64 some = ok ? 0 : gdb_readable(out, addr, count)) return debug_memory_gpu(addr, some, line, byte);
+        if (!ok && v.mem_space.empty()) return debug_memory_read(line, byte);  // (the program's own, maybe)
+        const std::vector<int> bytes = read_gdb_x_bytes(ok ? out : std::string(), v.mem_len);
+        debug_memory_show(addr, std::vector<i32>(bytes.begin(), bytes.end()), line, byte);
+    });
+}
+
+void Debugger::debug_memory_read(i64 line, i32 byte) {
+    State& u = *s_;
+    const u64 addr = u.mem_addr, gen = u.mem_gen;
     ++u.asking;
     const u64 len = u.mem_len;
     u.dap->request("readMemory", "{\"memoryReference\":" + json::quoted(hex(addr)) + ",\"count\":" + std::to_string(len) + "}",
@@ -8474,7 +8541,7 @@ void Debugger::debug_panel_draw(TextBox& box, bool focused) {
         }
         for (u32 i = 0; i < cpu; ++i) thread_row(i, 0);
         if (cpu < all) {
-            Row& r = add(State::kWaves, 0, "GPU waves");
+            Row& r = add(State::kWaves, 0, "GPU " + std::string(u.words().waves));
             r.mark = u.waves_open ? "\xE2\x96\xBE" : "\xE2\x96\xB8";
             r.after = std::to_string(all - cpu);
             for (const i64 id : {u.stopped_thread, u.thread})
@@ -8586,7 +8653,7 @@ void Debugger::debug_panel_draw(TextBox& box, bool focused) {
         }
     }
     if (all > 1 && cpu < all && u.waves_open) {
-        heading("GPU waves", all - cpu);
+        heading(("GPU " + std::string(u.words().waves)).c_str(), all - cpu);
         for (u32 i = cpu; i < all; ++i) thread_row(i, 0);
     }
     // The expressions watched (always there: the last row adds one).
@@ -9896,7 +9963,7 @@ std::string Debugger::debug_dump() {
             if (u.threads[i].id == u.thread) at = i;
         out += "; threads: " + std::to_string(u.threads.size()) + ", #" + std::to_string(at + 1) + " shown";
         const size_t waves = u.threads.size() - u.cpu_threads();
-        if (waves) out += " (" + std::to_string(waves) + " GPU waves; shown: " + u.threads[at].name + ")";
+        if (waves) out += " (" + std::to_string(waves) + " GPU " + std::string(u.words().waves) + "; shown: " + u.threads[at].name + ")";
     }
     if (!u.frames.empty()) {
         out += "; stack:";

@@ -229,6 +229,8 @@ void BuildScan::finish() {
     sanitizer_end();
     san_ = false;
     cmake_end();
+    gpu_end();
+    gpu_on_ = false;
     validation_end();
     matcher_end();
     tool_end();
@@ -263,7 +265,7 @@ void BuildScan::line(std::string_view text) {
         if (carets) wrap_held_ = false;
         wrapped_stop();
     }
-    if (validation_line(text) || matcher_line(text)) return;
+    if (gpu_line(text) || validation_line(text) || matcher_line(text)) return;
     if (report_line(text)) return;
     if (cmake_ && cmake_line(text)) return;
     if (sanitizer_line(text)) return;
@@ -468,7 +470,7 @@ bool BuildScan::sanitizer_line(std::string_view text) {
         const size_t at = t.find(kind);
         if (at == std::string_view::npos || t.starts_with("SUMMARY:") || !(t.find("ERROR: ") < at || t.find("WARNING: ") < at)) continue;
         std::string_view what = t.substr(at);
-        for (const std::string_view cut : {" on address", " on unknown address", " (pid="})
+        for (const std::string_view cut : {" on address", " on unknown address", " on amdgpu device", " (pid="})
             if (const size_t c = what.find(cut); c != std::string_view::npos) what = what.substr(0, c);
         sanitizer_end();
         san_ = true;
@@ -497,7 +499,8 @@ bool BuildScan::sanitizer_line(std::string_view text) {
     for (const std::string_view head : {"READ of size", "WRITE of size", "Read of size", "Write of size", "Atomic read of size", "Atomic write of size"})
         if (t.starts_with(head) && san_what_.empty()) {
             std::string_view w = t;
-            if (const size_t c = w.find(" at 0x"); c != std::string_view::npos) w = w.substr(0, c);
+            for (const std::string_view cut : {" at 0x", " in workgroup id "})  // (a GPU's: which work-group is a note's)
+                if (const size_t c = w.find(cut); c != std::string_view::npos) w = w.substr(0, c);
             san_what_ = std::string(w);
             heading(t);
             return true;
@@ -543,6 +546,7 @@ bool BuildScan::sanitizer_line(std::string_view text) {
     if (!place.empty() && !rest.empty() && place.data() >= rest.data()) {
         const size_t p = static_cast<size_t>(place.data() - rest.data());
         rest = trim(rest.substr(0, p));
+        if (rest.ends_with(" at")) rest = trim(rest.substr(0, rest.size() - 3));  // (a GPU's, symbolised by comgr: "f(int*) at k.hip:9:14")
     }
     if (san_problem_.notes.size() < kMaxNotes)
         san_problem_.notes.push_back({path.empty() ? std::string() : resolve(path), path.empty() ? 0 : line, col, std::string(number) + (rest.empty() ? "" : " ") + std::string(rest)});

@@ -217,6 +217,8 @@ target_sources(blit PRIVATE
   vcs.cpp
   gpukit.cpp
   gpusample.cpp
+  gpucheck.cpp
+  gpudebug.cpp
   gpuwaves.cpp
   hdlblocks.cpp
   hdlexpr.cpp

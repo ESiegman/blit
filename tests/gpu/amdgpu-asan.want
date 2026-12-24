@@ -1,0 +1,8 @@
+E /p/src/k.hip:7 AddressSanitizer: heap-buffer-overflow: WRITE of size 4
+    WRITE of size 4 in workgroup id (10,0,0)
+    #0 put(int*, int) @/p/src/k.hip:7
+    #1 vadd(int*, int) @/p/src/k.hip:14
+    Thread ids and accessed addresses
+    allocated by thread T0 here
+    #0 hsa_amd_memory_pool_allocate @/src/asan_interceptors.cpp:1
+    #1 main @/p/src/main.cpp:21

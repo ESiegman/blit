@@ -120,7 +120,8 @@ BLIT_COMMANDS(Debug, 2000) {
     cmds.own("Show the GPU's vector registers", {}, [this] { dbg().debug_vregs_open(); }).needs |= kNeedGpu;
     cmds.own("Show a value in each GPU lane\xE2\x80\xA6", {}, [this] { dbg().debug_lanevals_open(); }).needs |= kNeedGpu;
     cmds.own("Show the GPU's dispatches", {}, [this] { dbg().debug_disp_open(); }).needs |= kNeedGpu;
-    cmds.own("Stop when a HIP call fails (on or off)", {}, [this] { dbg().debug_toggle_hip_errors(); }).needs |= kNeedGpu;
+    cmds.own("Stop when a HIP or CUDA call fails (on or off)", {}, [this] { dbg().debug_toggle_gpu_errors(); }).needs |= kNeedGpu;
+    cmds.renamed("Stop when a HIP call fails (on or off)", "Stop when a HIP or CUDA call fails (on or off)");
     cmds.own("Show the fault report", {}, [this] { dbg().debug_fault_open(); }).needs |= kNeedMcu;
     cmds.own("Show the peripherals", {}, [this] { debug().periph_open(); }).needs |= kNeedMcu;
     cmds.own("Watch live\xE2\x80\xA6", {}, [this] { dbg().debug_live_add(); });

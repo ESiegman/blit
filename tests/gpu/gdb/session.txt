@@ -1,0 +1,7 @@
+=== focus 1
+=== lane lane (\d+)
+>>> threads
+{"threads":[{"id":1,"name":"main"}]}
+>>> stackTrace
+{"stackFrames":[{"id":0,"name":"main","line":1,"column":0,"source":{"name":"k.hip","path":"DIR/k.hip"}}],"totalFrames":1}
+>>> set cuda api_failures stop

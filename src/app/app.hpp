@@ -213,6 +213,7 @@ class SyntaxDiffFeature;
 class LibFuzzFeature;
 class CozFeature;
 class OmniprobeFeature;
+class GpuCheckFeature;
 class CallOrderFeature;
 class PyConsoleFeature;
 class SlxFeature;
@@ -2186,6 +2187,7 @@ private:
     LibFuzzFeature& libfuzz();
     CozFeature& coz();
     OmniprobeFeature& omniprobe();
+    GpuCheckFeature& gpu_check();  // compute-sanitizer and AddressSanitizer on GPU kernels (appgpucheck.cpp)
     CallOrderFeature& call_order();
     PyConsoleFeature& py_vars();
     SlxFeature& slx();

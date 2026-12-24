@@ -116,6 +116,9 @@ private:
     // was holding for the lines after it, it adds then):
     bool validation_line(std::string_view text);  // buildvalidation.cpp: Vulkan's and Metal's validation messages
     void validation_end();
+    void add_counted(BuildProblem m, std::string key);  // (one said again: its row counted)
+    bool gpu_line(std::string_view text);         // buildgpu.cpp: compute-sanitizer's reports
+    void gpu_end();
     bool matcher_line(std::string_view text);     // buildmatch.cpp: init.lua's patterns (blit.build.matcher)
     void matcher_end();
     bool tool_line(std::string_view text);        // buildtools.cpp: linkers, assemblers, HDL tools, shader compilers, Python's tools
@@ -218,6 +221,12 @@ private:
     BuildProblem mat_file_;
 
     // (Each kind's own state, below its name.)
+    // buildgpu.cpp: compute-sanitizer is running; an error being read (0
+    // none; else how good the place found so far is, 4 the best), whether
+    // its message says what is wrong with the address yet.
+    bool gpu_on_ = false, gpu_said_ = false;
+    u8 gpu_ = 0;
+    BuildProblem gpu_problem_;  // (its path as written)
     // buildsuites.cpp: DejaGnu's tool ("\t\t=== gcc tests ==="), the file its
     // last result was of and whether one of it failed; lit's count being read.
     std::string dejagnu_tool_, dejagnu_file_;
