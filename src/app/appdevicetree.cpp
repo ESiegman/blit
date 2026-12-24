@@ -12,7 +12,10 @@
 // What is wrong is in the Problems list, at the line that made it so. The
 // tree is made anew as one of its files is saved, with no build.
 #include <algorithm>
+#include <array>
 #include <map>
+#include <optional>
+#include <utility>
 
 #include "appdevicetree.hpp"
 #include "appkicad.hpp"
@@ -42,6 +45,7 @@ struct DevicetreeFeature::Ui {
     std::array<std::vector<DtRow>, kViews> rows;
     DtShow show;
 
+    std::string root;  // the folder it was asked for in
     DtSource source;  // (no files and nothing built: none is chosen)
     std::map<std::string, std::string> boards;  // an overlay, and the board it was shown on
     std::string from;  // the file the tree was asked for from, and its line: the cursor starts there
@@ -63,6 +67,9 @@ struct DevicetreeFeature::Ui {
     u64 asked = 0;   // (an answer that is not of the last is dropped)
     u32 busy = 0;
 
+    void in(const std::string& folder) {
+        if (std::exchange(root, folder) != folder) source = {}, sch.clear(), design = nullptr, board.reset();  // (they were another project's)
+    }
     void hold() {  // (the pins against the schematic's)
         board.reset();
         if (!design || !tree.ok) return;
@@ -84,6 +91,7 @@ void DevicetreeFeature::tree() { show(kTree); }
 void DevicetreeFeature::pins() { show(kPins); }
 void DevicetreeFeature::against_schematic() {
     kicad_.root([this](const std::string& sch) {
+        ui_->in(workspace_.build_root());
         ui_->sch = sch, ui_->design = nullptr, ui_->board.reset();
         show(kPins);
     });
@@ -98,6 +106,7 @@ void DevicetreeFeature::show(View v) {
     if (is_remote(ask.front) || is_remote(ask.root)) return status_.notify("A devicetree is read from files on this machine: open a copy of the folder here", 1);
     ui.from = devicetree_file(ask.front) ? ask.front : "";
     ui.from_line = static_cast<u32>(docs_.front_cursor_line()) + 1;
+    ui.in(ask.root);
     if (ui.chosen() && (ui.from.empty() || ui.made_of(ui.from))) {
         ui.wanted[v] = true;
         return load(false);

@@ -214,16 +214,22 @@ void dt_pins_text(ChipText* out, std::vector<DtRow>* rows, const DtTree& t, cons
     }
 
     // What each device's signals were on before the overlays, by the device's path and the signal.
-    std::map<std::pair<std::string, std::string>, std::string> was;
+    std::map<std::pair<std::string, std::string>, std::vector<std::string>> was;  // (more than one, where the tree does not say them apart)
     std::map<std::string, std::string> had;  // (each pin, and who had it)
     if (before && before_tree)
         for (const DtPinUse& u : before->uses) {
-            was.emplace(std::pair(before_tree->path(u.node), u.signal + "\n" + (u.mux ? "" : u.by)), u.name);
+            was[{before_tree->path(u.node), u.signal + "\n" + (u.mux ? "" : u.by)}].push_back(u.name);
             had.emplace(u.key, before_tree->title(u.node) + (u.signal.empty() ? "" : " " + u.signal));
         }
     const auto moved = [&](const DtPinUse& u) {
         const auto it = was.find({t.path(u.node), u.signal + "\n" + (u.mux ? "" : u.by)});
-        return it == was.end() || dt_pin_key(it->second) == dt_pin_key(u.name) ? std::string() : it->second;
+        std::string all;
+        if (it == was.end()) return all;
+        for (const std::string& w : it->second) {
+            if (dt_pin_key(w) == dt_pin_key(u.name)) return std::string();
+            all += (all.empty() ? "" : " or ") + w;
+        }
+        return all;
     };
 
     struct Cells {

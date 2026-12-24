@@ -244,6 +244,8 @@ static void linux_tree(const std::string& in) {
     const Read o = load(with);
     check("a clash of two GPIOs", clashes(o.tree.tree, o.pins), "acme-raft-camera.dtso:12: GPIO0_B5 is used twice: by camera@3c's reset-gpios, and by led_work's gpios (acme-raft.dts:12)");
 
+    if (pins_text(o, nullptr).contains(", was")) std::printf("FAIL: a pin that stayed where it was is said to have moved\n"), ++failed;
+
     const std::vector<DtSource> blob = dt_sources({"", in + "/acme-raft.dtb"}, {}, &why);
     check("a compiled tree", blob.empty() ? why : blob[0].kind, "compiled tree");
     if (blob.empty()) return;
