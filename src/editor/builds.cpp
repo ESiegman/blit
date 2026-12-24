@@ -29,6 +29,7 @@
 #include "strutil.hpp"
 #include "json.hpp"
 #include "shell.hpp"
+#include "artifactsync.hpp"
 #include "boarddebug.hpp"
 #include "boardfind.hpp"
 #include "buildread.hpp"
@@ -269,12 +270,14 @@ struct Builds::State {
         std::vector<BuildTask> tasks;
         RunEnvironments environments;  // (run.json's)
         std::string problem;  // what is wrong with .blit/run.json, if anything
+        SyncRules sync;
     };
     std::mutex mu;
     std::optional<Found> found;  // (mu)
     bool looking = false;
     std::vector<std::function<void()>> when_ready;  // (build_when_ready)
     std::string looking_at;
+    SyncRules sync;  // root's .blit/sync.toml, for a folder on another machine
     // The output terminal of the last run.
     u64 doc = 0;
     std::string dir;  // the folder it ran in (on another machine: ssh://host/...)
@@ -663,6 +666,11 @@ void Builds::build_follow() {
         std::string run_problem;
         std::vector<BuildTask> configs = read_run_configs(root, &run_problem, &f.environments);
         if (f.problem.empty()) f.problem = std::move(run_problem);
+        // (What its builds send back here, and which machine its boards are plugged into.)
+        if (std::string text; is_remote(root) && fs_read(root + "/" + kSyncRules, &text)) {
+            f.sync = blit::sync_rules(text);
+            if (f.problem.empty()) f.problem = f.sync.problem;
+        }
         f.tasks.insert(f.tasks.end(), std::make_move_iterator(configs.begin()), std::make_move_iterator(configs.end()));
         // (A folder's own .blit/tasks.json and run.json: run once the folder is trusted, as .vscode's are: trust.hpp.)
         if (!f.tasks.empty() && folder_held_back(root))
@@ -827,6 +835,7 @@ void Builds::build_sync() {
         }
     }
     u.root = f->root;
+    u.sync = std::move(f->sync);
     if (u.cmake_for != u.root) {  // (a project's build type, target and options, as it last had them)
         u.cmake_for = u.root;
         u.cmake_type = cmake_choice(u.root, "type");
@@ -1242,6 +1251,16 @@ void Builds::build_note(const std::string& row, const std::string& words) {
     u.said.clear();
     ++c_.gen;
     host_.redraw();
+}
+
+const SyncRules& Builds::sync_rules() const {
+    static const SyncRules kNone;
+    return s_->root == host_.root() ? s_->sync : kNone;
+}
+
+std::string Builds::boards_root() const {
+    const std::string root = host_.root();
+    return sync_rules().here ? sync_folder(root, s_->sync) : root;
 }
 
 const BuildTask* Builds::board_config() {

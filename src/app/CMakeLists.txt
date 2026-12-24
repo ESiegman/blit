@@ -11,6 +11,7 @@ add_executable(blit
   apparch.cpp
   apparchive.cpp
   apparraycmp.cpp
+  appartifacts.cpp
   appasm.cpp
   appbinary.cpp
   appbinabi.cpp

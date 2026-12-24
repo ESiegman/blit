@@ -32,6 +32,7 @@
 #include "appsim.hpp"
 #include "appfuzz.hpp"
 #include "appflashlayout.hpp"
+#include "appartifacts.hpp"
 #include "appruns.hpp"
 #include "appfpgamsg.hpp"
 #include "appvariant.hpp"
@@ -46,6 +47,7 @@
 #include "trust.hpp"
 #include "builds.hpp"
 #include "flash.hpp"
+#include "fpgaresults.hpp"
 #include "remote.hpp"
 
 namespace blit {
@@ -161,6 +163,8 @@ struct App::BuildUi final : Builds::Host {
     void run_over(const RunOver& o) override {
         app.runs().over(o);
         if (!o.stopped) app.flash_layout().built(o.kind, o.log, o.status, o.started_at);
+        if (o.kind == "synthesis" || (o.kind.empty() && !fpga_tool(o.cmd).empty())) app.flashing().synthesis_over(o.name, o.status == 0 && !o.stopped);
+        if (o.status == 0 && !o.stopped) app.artifacts().built(o.name, o.kind, o.dir);
     }
     void test_ended(u64 doc) override { app.testing().ended(doc); }
     void test_output(const std::string& task, const std::string& key, const std::vector<BuildScan::TestResult>& results) override { app.testing().output(task, key, results); }

@@ -21,6 +21,7 @@ blit_base, below everything: JSON, regular expressions, shell words, strings, CS
 - `spawn.hpp`: What every program blit starts is given, as a shell would give it
 - `squarify.cpp, squarify.hpp`: The squarified treemap (Bruls, Huizing and van Wijk)
 - `strutil.cpp, strutil.hpp`: Small string and path helpers that many files need alike
+- `toml.cpp, toml.hpp`: TOML read (pixi.toml, a pyproject.toml's tables), given back as JSON, to be picked apart as json.hpp does
 - `utf8.hpp`: UTF-8 decoded, and Unicode as the layout needs it
 
 ## src/agentcore
@@ -211,6 +212,7 @@ the editor (blit), but App: the engines, models and views its features use, the 
 - `aligntext.cpp, aligntext.hpp`: Lines lined up on a sign or on the matches of a pattern ("Align the lines on…", appcolumns.cpp)
 - `archmodel.cpp, archmodel.hpp`: A project's shape, read from its files and its history (apparch.cpp shows it)
 - `arraycmp.cpp, arraycmp.hpp`: Two arrays compared numerically, as numpy.allclose would and more
+- `artifactsync.cpp, artifactsync.hpp`: What a build on another machine made, brought here
 - `asm.cpp, asm.hpp`: A file's assembly as its compiler makes it (-S -g), read for showing beside the source
 - `asmtab.hpp`: A file's assembly's tab, or a GPU kernel's ISA tab (appasm.cpp, appisa.cpp).
 - `atspi.cpp`: Screen readers (macOS: VoiceOver, at the end).
@@ -756,6 +758,7 @@ the editor (blit): App and its features (app*.cpp, one file per feature), and ma
 - `apparch.cpp, apparch.hpp`: "Show the files that change together", "Show the dependency structure matrix" and "Check the architecture against its sketch" (apparch.cpp)
 - `apparchive.cpp, apparchive.hpp`: "Extract the archive chosen in Files to…" (apparchive.cpp)
 - `apparraycmp.cpp, apparraycmp.hpp`: "Compare two arrays…" (apparraycmp.cpp)
+- `appartifacts.cpp, appartifacts.hpp`: What a build on another machine made, brought here (appartifacts.cpp, artifactsync.hpp)
 - `appasm.cpp, appasm.hpp`: "Compile to assembly", the ISA tabs and the GPU kit (appasm.cpp, appisa.cpp, appgpukit.cpp)
 - `appbench.cpp`: Benchmarks and screenshots that run inside the real app, on the real GPU path.
 - `appbenchres.cpp`: Benchmark results in the table view (benchres.hpp)

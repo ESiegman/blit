@@ -149,6 +149,7 @@ public:
         virtual std::string build_program() { return {}; }  // (the program the folder's build made)
         virtual std::vector<std::string> build_programs() { return {}; }  // (every program the build makes that is there: CMake's executables)
         virtual const BuildTask* board_config() = 0;
+        virtual std::string boards_root() = 0;  // the folder on the machine the boards are plugged into (BuildAccess has it)
         virtual void build_first(const std::string& what, std::function<void()> go, const BuildTask* config = nullptr) = 0;
         virtual bool build_first_busy() = 0;
         virtual void build_first_settle() = 0;

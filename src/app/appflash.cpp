@@ -16,6 +16,13 @@
 // hold what blit flashed last (erased, or flashed from elsewhere) is
 // flashed whole. An FPGA's SRAM load is always run (it is gone with the
 // board's power, which blit does not see).
+//
+// A project on another machine whose boards are plugged into this one
+// (flash = "here" in its .blit/sync.toml, artifactsync.hpp): its image is
+// chosen there, where the build is, then it and the files the rules name
+// are brought up to date in the folder here, and the tool is run here, in
+// that folder. One that could not be fetched as it is there now is not
+// flashed, so what the folder had of an earlier build never is.
 #include <SDL3/SDL.h>
 
 #include <cstdio>
@@ -27,6 +34,7 @@
 #include <unordered_set>
 
 #include "appflash.hpp"
+#include "artifactsync.hpp"
 #include "boardactions.hpp"
 #include "build.hpp"
 #include "engine.hpp"
@@ -38,6 +46,8 @@
 #include "probes.hpp"
 #include "remote.hpp"
 #include "secboot.hpp"
+#include "strutil.hpp"
+#include "trust.hpp"
 #include "usb.hpp"
 #include "wake.hpp"
 #include "zephyrproj.hpp"
@@ -77,6 +87,7 @@ struct Prepared {
     std::shared_ptr<const FlashContents> contents;
     std::string note;
     std::string elf;      // the ELF whose program it flashes ("" none: an FPGA's bitstream)
+    std::string fetched;  // what was fetched for it, in words ("": nothing)
     bool wants = false;   // the chip is to be read first, and the device was not borrowed: prepared again once it is
 };
 
@@ -263,7 +274,7 @@ bool sector_plan(const std::string& root, const BuildTask& c, const std::string&
 // "" none (or the chip's eFuses, read with espefuse, have it already); key:
 // the chip and what the sdkconfig asks, which `asked` holds once it has
 // been asked and answered this run. (A worker's call.)
-void esp_burns(const std::string& root, const BuildTask& c, const std::string& device, const std::unordered_set<std::string>& asked, bool lent, Prepared* p) {
+void esp_burns(const std::string& root, const std::string& at_root, const BuildTask& c, const std::string& device, const std::unordered_set<std::string>& asked, bool lent, Prepared* p) {
     std::string sdk;
     const std::string dir = esp_args_dir(elf_of(root, c));
     const size_t up = dir.rfind('/');
@@ -288,7 +299,7 @@ void esp_burns(const std::string& root, const BuildTask& c, const std::string& d
                                 "if command -v espefuse >/dev/null 2>&1; then E=espefuse; elif command -v espefuse.py >/dev/null 2>&1; then E=espefuse.py; else exit 127; fi; \"$E\"" +
                                 (in.chip.empty() ? std::string() : " --chip " + sh_word(in.chip)) + " -p " + sh_word(c.board.port) + " summary 2>&1";
         std::string out;
-        if (fs_run(root, cmd, &out, 30'000)) {
+        if (fs_run(at_root, cmd, &out, 30'000)) {
             in.efuses = parse_efuses(out);
             in.efuses_read = !in.efuses.empty();
         }
@@ -297,7 +308,10 @@ void esp_burns(const std::string& root, const BuildTask& c, const std::string& d
     p->burns_for_good = !p->burns.empty() && for_good;
 }
 
-Prepared prepare(const std::string& root, BuildTask c, std::string tool, bool guessed, FlashMode mode, bool force, std::stop_token stop, const FlashRecords& records,
+// (root: the project's folder, where the build and its files are; at_root:
+// the folder the tool runs in, on the machine the board is plugged into: the
+// same, or the one here that `sync` fetches them into.)
+Prepared prepare(const std::string& root, const std::string& at_root, const SyncRules& sync, BuildTask c, std::string tool, bool guessed, FlashMode mode, bool force, std::stop_token stop, const FlashRecords& records,
                  const std::unordered_set<std::string>& asked, bool lent, const std::vector<std::string>& commands) {
     Prepared p;
     const std::string who = c.firmware.empty() ? c.name : c.firmware;  // (a finder's Flash task: its firmware's name)
@@ -323,8 +337,8 @@ Prepared prepare(const std::string& root, BuildTask c, std::string tool, bool gu
     p.into_flash = fpga_tool(tool) && mode == FlashMode::kFpgaFlash;
     p.keep = !(fpga_tool(tool) && mode != FlashMode::kFpgaFlash) && tool != "pgrcmd" && tool != "xsdb";  // (these do what their script says: run every time)
     std::string host, there;
-    split_remote(root, &host, &there);
-    const std::string at = host.empty() ? std::string() : root.substr(0, root.size() - there.size());  // ("ssh://host", the machine's paths' start)
+    split_remote(at_root, &host, &there);
+    const std::string at = host.empty() ? std::string() : at_root.substr(0, at_root.size() - there.size());  // ("ssh://host", the machine's paths' start)
     // The tool's program, by its path on the machine it runs on: the
     // project SDK's own first (ESP-IDF's esptool, in its Python
     // environment, the version its build wrote flasher_args.json for, as
@@ -374,6 +388,21 @@ Prepared prepare(const std::string& root, BuildTask c, std::string tool, bool gu
     FlashImage img;
     if (!find_image(root, c, tool, &img, &p.why)) return p;
     img.volume = volume.path;
+    if (at_root != root) {  // (fetched as it is there now, or not flashed)
+        std::vector<std::string> files;
+        for (FlashImage::Part& part : img.parts) {
+            if (std::string plain = sync_path(part.path); !plain.empty()) part.path = std::move(plain);
+            files.push_back(part.path);
+        }
+        const SyncDone d = sync_fetch(root, sync, files, stop);
+        if (!d.why.empty()) {
+            p.why = "Not flashed: " + d.why;
+            return p;
+        }
+        std::string from, path;
+        split_remote(root, &from, &path);
+        if (!d.copied.empty()) p.fetched = sync_said(d, from);
+    }
     // What it loads, hashed: with the tool, the probe and the target, what a
     // flash is the same flash with. (Read before the tool runs, so that a
     // file that is not there is said before picotool -f has rebooted the
@@ -382,7 +411,7 @@ Prepared prepare(const std::string& root, BuildTask c, std::string tool, bool gu
     std::shared_ptr<FlashContents> contents;
     for (const FlashImage::Part& part : img.parts) {
         std::string bytes, why;
-        if (!fs_read_whole(root + "/" + part.path, &bytes, &why, 1ull << 30, stop)) {
+        if (!fs_read_whole(at_root + "/" + part.path, &bytes, &why, 1ull << 30, stop)) {
             p.why = "Cannot read " + part.path + (why.empty() ? std::string() : ": " + why);
             return p;
         }
@@ -406,7 +435,7 @@ Prepared prepare(const std::string& root, BuildTask c, std::string tool, bool gu
             }
         }
     }
-    probe_locate(&c.board, root);  // (an ST-LINK V2, ST's DFU boot ROM: where it is, and its serial number now)
+    probe_locate(&c.board, at_root);  // (an ST-LINK V2, ST's DFU boot ROM: where it is, and its serial number now)
     const FlashPlan plan = flash_plan(c.board, tool, program, img, mode);
     if (!plan.why.empty()) {
         p.why = plan.why;
@@ -434,18 +463,18 @@ Prepared prepare(const std::string& root, BuildTask c, std::string tool, bool gu
                 return p;
             }
             std::string out;
-            fs_run(root, check.command, &out, 20'000);
+            fs_run(at_root, check.command, &out, 20'000);
             if (!flash_read_words(out).starts_with(check.expect)) p.stale = true, was = nullptr;
         }
     }
     // An ESP-IDF build whose sdkconfig turns on secure boot or flash
     // encryption: what its first boot burns, asked about first (flash_sync).
-    if (mode == FlashMode::kFlash && (tool == "esptool" || esp_openocd)) esp_burns(root, c, p.device, asked, lent, &p);
+    if (mode == FlashMode::kFlash && (tool == "esptool" || esp_openocd)) esp_burns(root, at_root, c, p.device, asked, lent, &p);
     if (p.wants) return p;
     // Flashed before with the same tool, probe and target, and changed
     // since: only the sectors that changed, where the tool can be told so.
     FlashPlan sectors;
-    if (!force && was && sectors_wanted && !sector_plan(root, c, tool, program, *contents, *was->contents, &sectors, &p.note)) p.note.clear();  // (the whole image, then)
+    if (!force && was && sectors_wanted && !sector_plan(at_root, c, tool, program, *contents, *was->contents, &sectors, &p.note)) p.note.clear();  // (the whole image, then)
     p.task = c;
     p.task.config = false;
     p.task.action.clear();  // (what runs is the tool: its command)
@@ -517,6 +546,21 @@ struct FlashFeature::FlashUi {
     std::jthread worker;
 };
 
+// Where the project's boards are plugged in, for a flash; false, and why
+// not: rules that cannot be read, or a project not trusted yet, whose tool
+// (and the scripts its board object names) would run on this machine.
+bool FlashFeature::place(std::string* at, std::string* why) const {
+    const std::string root = workspace_.build_root();
+    *at = build_.boards_root();
+    if (const SyncRules& r = build_.sync_rules(); !r.problem.empty()) return *why = r.problem, false;
+    if (*at == root) return true;
+    if (at->empty()) return *why = "there is no home folder to fetch the files into", false;
+    if (folder_held_back(root)) return *why = std::string(kSyncRules) + " flashes with this machine's tools, which waits until the folder is trusted (\"Trust this folder\")", false;
+    return true;
+}
+
+void FlashFeature::synthesis_over(const std::string& name, bool well) { synthesis_failed_ = well ? std::string() : workspace_.build_root() + "\n" + name; }
+
 void FlashFeature::board(FlashMode mode, bool force, std::function<void(bool)> then, const BuildTask* config) {
     if (!status_.hardware_armed(mode == FlashMode::kSram ? "load the board's RAM" : mode == FlashMode::kFpgaFlash ? "write the FPGA's flash" : "flash the board")) {
         if (then) then(false);
@@ -584,6 +628,12 @@ void FlashFeature::prepare_for(BuildTask c, FlashMode mode, bool force, bool mad
     if (!guessed && !flash_tool(tool)) return no("No flash tool called " + tool);
     const bool fpga = !guessed && fpga_tool(tool);
     if (mode != FlashMode::kFlash && !fpga) return no(who + "'s board is not an FPGA's" + (tool.empty() ? std::string() : " (it is flashed with " + tool + ")"));
+    std::string at_root, bad;
+    if (!place(&at_root, &bad)) return no("Not flashed: " + bad);
+    if (at_root != root && tool == "west") return no("Not flashed: west flashes from its build folder, on the project's machine: give " + who + "'s board another flash tool to flash it from here");
+    // (A bitstream still there after its synthesis failed is an earlier design's.)
+    if (at_root != root && fpga && !force && !made && synthesis_failed_.starts_with(root + "\n"))
+        return no("Not programmed: " + synthesis_failed_.substr(root.size() + 1) + " failed, so the bitstream there is from before it (\"Flash anyway\" loads it)");
     const auto go = [this, root, c, tool, guessed, mode, force] {
         if (flashui_->busy || flashui_->asking) {
             if (flashui_->may) over(false, "another flash is under way");
@@ -601,7 +651,7 @@ void FlashFeature::prepare_for(BuildTask c, FlashMode mode, bool force, bool mad
 // Its device, all of it: the tool may take the probe or its port, and
 // resets the board under both.
 DeviceClaim FlashFeature::claim(const BuildTask& c) const {
-    DeviceClaim want = board_claim(c.board, workspace_.build_root(), "flashing " + (c.firmware.empty() ? c.name : c.firmware));  // (its tool runs on the project's machine)
+    DeviceClaim want = board_claim(c.board, build_.boards_root(), "flashing " + (c.firmware.empty() ? c.name : c.firmware));  // (where its tool runs)
     want.holder = "flash";
     return want;
 }
@@ -645,8 +695,8 @@ void FlashFeature::look(const std::string& root, const BuildTask& c, const std::
     std::vector<std::string> commands;
     for (const BuildTask& t : build_.build_tasks())
         if (!t.config && !t.cmd.empty()) commands.push_back(t.cmd);
-    u.worker = std::jthread([&u, root, c, tool, guessed, mode, force, records = u.flashed, asked = u.asked, lent = u.loan != 0, commands = std::move(commands)](std::stop_token stop) {
-        Prepared p = prepare(root, c, tool, guessed, mode, force, stop, records, asked, lent, commands);
+    u.worker = std::jthread([&u, root, at_root = build_.boards_root(), sync = build_.sync_rules(), c, tool, guessed, mode, force, records = u.flashed, asked = u.asked, lent = u.loan != 0, commands = std::move(commands)](std::stop_token stop) {
+        Prepared p = prepare(root, at_root, sync, c, tool, guessed, mode, force, stop, records, asked, lent, commands);
         {
             std::lock_guard lock(u.mu);
             u.ready = std::move(p);
@@ -675,6 +725,7 @@ void FlashFeature::sync() {
             over(false, why);
             status_.notify("Not flashed: " + why, 1);
         });
+    if (!p->fetched.empty()) status_.notify(p->fetched);
     if (p->stale) u.flashed.erase(p->device);  // (erased, or written by something else, since)
     if (p->keep && !p->force) {
         const auto it = u.flashed.find(p->device);
@@ -697,7 +748,7 @@ void FlashFeature::sync() {
                 return status_.notify("Not flashed: hardware is not armed for scripts any more", 1);
             }
             fu.run = {};  // (one still running is replaced by this: the device stays borrowed)
-            const u64 doc = build_.build_run_on(q.row, workspace_.build_root(), q.task);
+            const u64 doc = build_.build_run_on(q.row, build_.boards_root(), q.task);
             if (!doc) {
                 over(false, "cannot run " + q.task.name);
                 return status_.notify("Cannot run " + q.task.name, 1);

@@ -6,6 +6,7 @@ target_sources(blit PRIVATE
   aligntext.cpp
   archmodel.cpp
   arraycmp.cpp
+  artifactsync.cpp
   asm.cpp
   atspi.cpp
   benchres.cpp

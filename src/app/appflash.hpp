@@ -34,6 +34,7 @@ public:
     bool busy() const;  // an image being found, or a flash running
     void sync();
     void ended(u64 doc, bool well, const std::string& kind);  // a run has ended (well: it exited 0, was not stopped, and said no failure; kind: its task's)
+    void synthesis_over(const std::string& name, bool well);  // an FPGA's build has ended: a bitstream left by one that failed is not fetched and loaded
     void forget();  // the chip was written by something else (an erase, a debugger's load): what blit flashed last is not known to be there
     void under_reset();        // "Flash the board, connecting under reset"
     void debug_under_reset();  // "Debug the board, connecting under reset": flashed (if it is) and debugged so
@@ -42,6 +43,7 @@ public:
 
 private:
     struct FlashUi;
+    bool place(std::string* at, std::string* why) const;
     DeviceClaim claim(const BuildTask& c) const;
     void borrow(const BuildTask& c, std::function<void(const std::string& why)> go);
     void look(const std::string& root, const BuildTask& c, const std::string& tool, bool guessed, FlashMode mode, bool force);
@@ -54,6 +56,7 @@ private:
     DebugAccess& debug_;
     BoardAccess& board_;
     DeviceAccess& devices_;
+    std::string synthesis_failed_;      // the last one, if it did: its folder, its name
     std::shared_ptr<FlashUi> flashui_;  // (made the first time)
 };
 

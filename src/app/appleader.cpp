@@ -1369,6 +1369,8 @@ std::vector<Leaf> leader_tree() {
     cmd("Rk", "containers", "Show the containers");
     cmd("Ro", "ports", "Show the ports");
     cmd("Ru", "download\xE2\x80\xA6", "Download from another machine\xE2\x80\xA6");
+    cmd("Rf", "fetch build", "Fetch the build's files from the project's machine");
+    cmd("RF", "what is fetched", "Choose which files a remote build sends back");
     cmd("Ra", "salloc\xE2\x80\xA6", "Slurm: An interactive allocation\xE2\x80\xA6");
     cmd("Rt", "keep a token\xE2\x80\xA6", "Keep a token in the keychain\xE2\x80\xA6");
     cmd("RT", "forget a token\xE2\x80\xA6", "Forget a token kept in the keychain\xE2\x80\xA6");

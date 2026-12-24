@@ -33,6 +33,7 @@ class Editor;
 struct FrameDesc;
 struct GridSpec;
 struct SerialPortId;
+struct SyncRules;
 struct TermLines;
 struct TextBox;
 
@@ -176,6 +177,11 @@ public:
     void run_config_take();
     void run_config_edit();
     const BuildTask* board_config();
+    // The folder's .blit/sync.toml, for one on another machine (artifactsync.hpp),
+    // and the folder on the machine its boards are plugged into: itself, or
+    // the one here its files are fetched into (flash = "here").
+    const SyncRules& sync_rules() const;
+    std::string boards_root() const;
     const BuildTask* board_config_on(const SerialPortId& port);
     // The program the folder's build made (its newest, not a test's): what
     // Debug and Profile run when no run configuration or choice says.

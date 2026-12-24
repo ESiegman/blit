@@ -548,6 +548,30 @@ is the `.elf` beside it. What is written is read before the tool runs:
 one that is not there is said, and the board is not touched (picotool
 with `-f` would have rebooted it into BOOTSEL first).
 
+### Built on another machine, flashed from this one
+
+The project on another machine ([remote.md](remote.md)), the board on
+your desk: `flash = "here"` in the project's `.blit/sync.toml`, which also
+says [which files its builds send back](remote.md#files-a-build-sends-back).
+"Flash the board" then builds there, brings the image here (whether a rule
+names it or not; an ESP-IDF build's every file) with the others the
+rules name, those that changed alone, and runs the board's tool on this
+machine, in the folder here. An `.elf`, a `.bin` and a `.bit` alike. The
+probe picker and the Devices tab list this machine's probes for it, and a
+tool that is not installed is looked for, and named, here.
+
+An image that is not the one there now is never flashed. When its build
+failed, when the file is gone, when the machine cannot be reached or a
+copy cannot be made, blit says why (`Not flashed: there is no build/fw.elf
+on box`) and the board is not touched. A bitstream is not loaded
+after its synthesis failed, as the one still there is an earlier
+design's: "Flash anyway" loads it.
+
+The debugger, Board actions, RTT, the look for a crash dump and west stay
+on the project's machine: F5 on such a board says so (a simulated one,
+under QEMU, is debugged there as ever), and so does a flash with `west`,
+which needs its build folder.
+
 ### The UF2 copy
 
 Where picotool is not installed (or the board's

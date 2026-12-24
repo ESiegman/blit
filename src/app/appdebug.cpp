@@ -138,6 +138,7 @@ struct DebugFeature::Host final : Debugger::Host {
     std::string build_program() override { return f.build_.build_program(); }
     std::vector<std::string> build_programs() override { return f.build_.build_programs(); }
     const BuildTask* board_config() override { return f.build_.board_config(); }
+    std::string boards_root() override { return f.build_.boards_root(); }
     void build_first(const std::string& what, std::function<void()> go, const BuildTask* config) override { f.build_.build_first(what, std::move(go), config); }
     bool build_first_busy() override { return f.build_.build_first_busy(); }
     void build_first_settle() override { f.build_.build_first_settle(); }

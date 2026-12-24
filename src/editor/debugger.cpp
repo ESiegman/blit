@@ -4478,6 +4478,10 @@ void Debugger::debug_board(bool attach) {
     // Restart, or F5 just after Shift+F5. Its flash and session wait for
     // that, on a wake.)
     if (debug_board_ending()) return debug_board_free([this, attach] { debug_board(attach); });
+    // (Its gdb server would look for the probe on the project's machine; one that is simulated runs there.)
+    if (const BuildTask* found = attach ? host_.board_config() : debug_board_config();
+        found && is_remote(host_.build_root()) && !is_remote(host_.boards_root()) && !board_simulated(board_preset(found->board)))
+        return host_.notify("Not debugged: the board is plugged into this machine (flash = \"here\" in .blit/sync.toml), and the debugger runs on the project's. \"Flash the board\" flashes it from here", 1);
     // (A board that names no probe: the one plugged in that goes with it, looked for first.)
     if (const BuildTask* found = attach ? host_.board_config() : debug_board_config(); found && !u.matched && board_wants_probe(found->board))
         return host_.probe_match(found->board, [this, attach](const Board* b) {

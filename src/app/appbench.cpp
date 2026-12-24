@@ -37,6 +37,7 @@
 #include "appemb.hpp"
 #include "apppio.hpp"
 #include "appbram.hpp"
+#include "appartifacts.hpp"
 #include "appflashlayout.hpp"
 #include "appchip.hpp"
 #include "appdebugdata.hpp"
@@ -2843,6 +2844,8 @@ void App::run_script(const char* script) {
             if (!flashing().settle()) std::fprintf(stderr, "flashwait: the flash still being got ready at its limit\n");
         } else if (verb == "bramwait") {  // the program put in a bitstream's block RAM (the build before it, and the tool), then the flash as flashwait has it
             if (!flashing().settle() || !settle_until([&] { return !build_first_busy() && !bram().busy(); }, 60'000) || !flashing().settle()) std::fprintf(stderr, "bramwait: still under way at its limit\n");
+        } else if (verb == "syncwait") {  // what a build there made, on its way here
+            if (!settle_until([&] { return !artifacts().busy(); }, 60'000)) std::fprintf(stderr, "syncwait: still fetching at its limit\n");
         } else if (verb == "layoutwait") {  // the flash's layout and the regions' use, read after a build or for "Show the flash layout"
             if (!settle_until([&] { return !flash_layout().busy(); }, 60'000)) std::fprintf(stderr, "layoutwait: still reading at its limit\n");
         } else if (verb == "firmwarewait") {  // an ESP-IDF or PlatformIO Monitor: the ports its board could be on, listed and taken

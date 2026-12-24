@@ -338,6 +338,9 @@ void FlashDumpFeature::look() {
     Ui& u = *ui_;
     const std::string root = workspace_.build_root();
     const BuildTask* const c = build_.board_config();
+    // (A board plugged into this machine, the project on another: the tools
+    // that would read it run there.)
+    if (build_.boards_root() != root) return;
     // (Only for a folder that is trusted: its board says which programs run.)
     if (!workspace_.config().flash_dump_look || !c || board_simulated(board_preset(c->board)) || !board_mcu(c->board) || !build_.trusted_for(root, *c) || esp_.here()) return;
     u.looked_at = std::max<u64>(1, SDL_GetTicks());
