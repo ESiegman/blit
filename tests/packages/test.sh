@@ -121,8 +121,16 @@ version=$(blit --version | head -1)
 echo "$version"
 case $version in *"$kind package") r=yes ;; *) r=no ;; esac
 check "started: knows its package" "$r" yes
-blit --info >"$work/info" 2>&1 || { cat "$work/info"; fails=$((fails + 1)); }
-check "started: --info, a font found" "$(grep -c '^font ' "$work/info")" 1
+if [ $kind = rpm ] && ! dnf -q list mesa-vulkan-drivers >/dev/null 2>&1; then
+    # (RHEL 9 and its rebuilds have no such package for ARM64, so nothing to
+    # draw with in a container: there blit says what is missing.)
+    echo "no mesa-vulkan-drivers for this system"
+    blit --info >"$work/info" 2>&1 || true
+    check "started: --info, no driver to be had, said" "$(grep -c "^blit: no Vulkan .*install Mesa's lavapipe" "$work/info")" 1
+else
+    blit --info >"$work/info" 2>&1 || { cat "$work/info"; fails=$((fails + 1)); }
+    check "started: --info, a font found" "$(grep -c '^font ' "$work/info")" 1
+fi
 check "started: its grammars" "$(inside ls "$parsers" | grep -c '^cpp.so$')" 1
 blit --grammars | head -3
 

@@ -449,7 +449,9 @@ card), blit tries again with Mesa's lavapipe, which draws with the CPU,
 and says so; `blit --software` (or `BLIT_SOFTWARE=1`) uses it from the
 start. When lavapipe is not installed either, blit says which package has
 it (`mesa-vulkan-drivers` on Debian, Ubuntu and Fedora, `vulkan-swrast` on
-Arch). Drawing with the CPU is slower but everything works.
+Arch). Drawing with the CPU is slower but everything works. RHEL 9
+and its rebuilds have no such package for ARM64: there blit needs a GPU
+with a Vulkan driver, or the Flatpak, which brings its own.
 
 ### Machines with two GPUs
 
