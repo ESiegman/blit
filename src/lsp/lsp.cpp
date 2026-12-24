@@ -1243,11 +1243,69 @@ struct Lsp::Document final : EditListener {
     u32 tokens_id = 0;
     i64 tokens_version = -1;  // asked for (or got) at this version
     std::string tokens_result;  // the last answer's resultId, for a delta
+    // The cells of one language in a note: `path` and `uri` are those of the
+    // file its server is given, `code` that file's text as last told. (Its
+    // edits come through the note's Cells, not from the editor.)
+    Cells* cells = nullptr;
+    std::string code;
 
     u32 character_of(u64 line_start, u64 off);
     void position_json(std::string& out, u64 off);
     void before_edit(u64 off, u64 remove_len) override;
     void on_edit(const TextEdit& e) override;
+    void move_marks(const TextEdit& e);  // what was said of the text stays on it until there is more
+    const std::string& shown() const;    // the file the user has: the note's, for its cells
+    // What its server says a place is, as a place of the user's file.
+    RawRange home(RawRange r) const {
+        if (cells) cells_range_home(&r);
+        return r;
+    }
+    void cells_range_home(RawRange* r) const;
+    bool edit_home(LspTextEdit* e) const;  // false: nothing it does to the user's file, or nothing that one edit can
+};
+
+// A note's cells on their languages' servers (Lsp::open_cells): a Document
+// for each language, and what they say put together for the note.
+struct Lsp::Cells final : EditListener {
+    Lsp* hub = nullptr;
+    u64 key = 0;
+    Editor* ed = nullptr;
+    u64 rev = 0;  // the editor's revision as last seen, to tell a text read afresh
+    std::string as_given, path, dir;  // the note's: as given, on disk, and its folder
+    LspCellSource source;
+    std::vector<LspCell> cells;
+    bool stale = true;            // the text changed since they were found
+    bool held = false;            // what is asked is about a place followed to, not the cursor's cell (follow())
+    std::set<std::string> none;   // the languages with no server
+    std::map<std::string, std::string> parked;  // and those whose server went: the key of its Down (down_key)
+
+    void before_edit(u64, u64) override {}
+    void on_edit(const TextEdit& e) override;
+    void sync();  // the cells found again after an edit, and each server told what changed of its file
+    std::string file(std::string_view what, const std::string& language) const;
+    std::string lead(u32 line, u32 bytes) const { return ed->buf.text(ed->buf.line_start(line), bytes); }
+    std::vector<std::string> languages(bool to_open) const;
+    bool scratch(const std::string& language, const LspCell& cell, LspTextEdit* e) const;  // an edit of one cell given as a file of its own
+
+    // Every document's together, in the order of the note, made again when
+    // one's changed (`gone`: what the generations of those let go of come to,
+    // so that the sums only ever go up).
+    u64 gone = 0;
+    struct {
+        u64 diags = ~0ull, hints = ~0ull, lenses = ~0ull, tokens = ~0ull;  // the generations they are of
+    } at;
+    std::vector<Diagnostic> diags;
+    std::vector<InlayHint> hints;
+    std::vector<CodeLens> lenses;
+    std::vector<std::pair<Document*, size_t>> lens_of;  // (whose, and its place among them)
+    std::vector<SemanticToken> tokens;
+    std::vector<std::string> token_types, token_mods;
+    template <class F>
+    void each(F&& f) const;  // the note's documents, each on its own server
+    template <class T, class F>
+    void merge(std::vector<T>* out, F&& of) const;
+    void merge_lenses();
+    void merge_tokens();
 };
 
 // The client's own state (lsp.hpp's Lsp::impl_).
@@ -1256,6 +1314,17 @@ struct Lsp::Impl {
     std::shared_ptr<Inbox> inbox_ = std::make_shared<Inbox>();
     std::vector<std::unique_ptr<Server>> servers_;
     std::vector<std::unique_ptr<Document>> docs_;
+    std::vector<std::unique_ptr<Cells>> cells_;
+    // Each file a server was given of a note's cells, ever, by its path
+    // there: whatever a server still says of it is of the note.
+    struct CellFile {
+        u64 key = 0;
+        std::string note, language;
+    };
+    std::map<std::string, CellFile, std::less<>> cell_files_;
+    std::string scratch_;  // one cell given to a server by itself, to format: its uri
+    LspCell scratch_cell_;
+    u64 front_key_ = 0;  // (the document followed, front_ or not: a note may be, at no cell of a server's)
     Document* front_ = nullptr;
     Server* last_ = nullptr;  // the front document's server (kept after release())
     u32 next_server_ = 1;
@@ -1335,6 +1404,7 @@ struct Lsp::Impl {
     LspWorkspaceEdit rename_edit_;
     std::vector<ByteEdit> format_edits_;
     u64 format_key_ = 0;
+    std::string format_uri_;  // (and which of that key's it is)
     i64 format_version_ = 0;
     bool format_failed_ = false;
     std::vector<LspAction> actions_;
@@ -1371,6 +1441,8 @@ struct Lsp::Impl {
     Apply applying_;              // taken, not yet answered
     std::vector<std::pair<u64, Apply>> held_;  // and those the user is still looking at, by number
     u64 held_last_ = 0;
+
+    void home(In& m) const;
 };
 
 #if !defined(_WIN32)
@@ -3030,7 +3102,9 @@ static void send_document(Lsp::Document& d, bool pinned, std::string head, std::
     o.tail = std::move(tail);
     o.doc = &d;
     o.whole = replaces_unsent;
-    if (pinned) {
+    if (d.cells) {
+        o.text = std::make_shared<const std::string>(d.code);
+    } else if (pinned) {
         auto pieces = std::make_shared<std::vector<Piece>>();
         d.buf->snapshot(pieces.get());
         o.pieces = std::move(pieces);
@@ -3092,9 +3166,13 @@ u32 Lsp::Document::character_of(u64 line_start, u64 off) {
 
 void Lsp::Document::position_json(std::string& out, u64 off) {
     const u64 line = buf->line_of(off);
+    u32 character = character_of(buf->line_start(line), off);
+    if (cells) {  // (what is in front of a cell's line is not in the file, nor is what is in no cell)
+        const LspCell* c = cell_at(cells->cells, static_cast<u32>(line), language);
+        character = c ? character - std::min(character, c->cut[line - c->line]) : 0;
+    }
     char text[64];
-    const int n = std::snprintf(text, sizeof text, R"({"line":%llu,"character":%u})", static_cast<unsigned long long>(line),
-                                character_of(buf->line_start(line), off));
+    const int n = std::snprintf(text, sizeof text, R"({"line":%llu,"character":%u})", static_cast<unsigned long long>(line), character);
     out.append(text, static_cast<size_t>(std::min<int>(n, sizeof text - 1)));
 }
 
@@ -3106,16 +3184,7 @@ void Lsp::Document::before_edit(u64 off, u64 remove_len) {
     old_end_char = character_of(buf->line_start(buf->line_of(end)), end);
 }
 
-void Lsp::Document::on_edit(const TextEdit& e) {
-    // (The editor counts its revision up once this returns.)
-    const bool same_text = !ed || ed->revision() == rev;
-    if (ed) rev = ed->revision() + 1;
-    ++version;
-    if (hub->impl_->front_ == this) {
-        hub->impl_->complete_first_edit_ = std::min(hub->impl_->complete_first_edit_, e.start);
-        // (Typing on from where completion was asked: still known where the text after it went.)
-        hub->impl_->complete_typed_ = e.start == e.old_end && e.start == hub->impl_->complete_typed_ ? e.new_end : ~0ull;
-    }
+void Lsp::Document::move_marks(const TextEdit& e) {
     const i64 delta = static_cast<i64>(e.new_end) - static_cast<i64>(e.old_end);
     auto moved = [&](u64 x, u64 inside) {
         if (x <= e.start) return x;
@@ -3155,6 +3224,20 @@ void Lsp::Document::on_edit(const TextEdit& e) {
         }
         ++tokens_gen;
     }
+}
+
+void Lsp::Document::on_edit(const TextEdit& e) {
+    // (The editor counts its revision up once this returns.)
+    const bool same_text = !ed || ed->revision() == rev;
+    if (ed) rev = ed->revision() + 1;
+    ++version;
+    if (hub->impl_->front_ == this) {
+        hub->impl_->complete_first_edit_ = std::min(hub->impl_->complete_first_edit_, e.start);
+        // (Typing on from where completion was asked: still known where the text after it went.)
+        hub->impl_->complete_typed_ = e.start == e.old_end && e.start == hub->impl_->complete_typed_ ? e.new_end : ~0ull;
+    }
+    move_marks(e);
+    const i64 delta = static_cast<i64>(e.new_end) - static_cast<i64>(e.old_end);
     // The cached UTF-16 column holds while the text before it on its line
     // is as it was: a change after it leaves it be, one wholly before its
     // line (not taking the line's own start with it) moves it.
@@ -3209,18 +3292,195 @@ void Lsp::Document::on_edit(const TextEdit& e) {
 }
 
 Lsp::Document* Lsp::doc_of(u64 key) const {
+    if (impl_->front_ && impl_->front_->key == key) return impl_->front_;
+    if (Document* d = whole_of(key)) return d;
     for (const std::unique_ptr<Document>& d : impl_->docs_)
         if (d->key == key && !d->primary) return d.get();
     return nullptr;
+}
+
+Lsp::Document* Lsp::whole_of(u64 key) const {
+    for (const std::unique_ptr<Document>& d : impl_->docs_)
+        if (d->key == key && !d->primary && !d->cells) return d.get();
+    return nullptr;
+}
+
+Lsp::Document* Lsp::part_of(u64 key, std::string_view language) const {
+    for (const std::unique_ptr<Document>& d : impl_->docs_)
+        if (d->key == key && !d->primary && d->cells && d->language == language) return d.get();
+    return nullptr;
+}
+
+Lsp::Document* Lsp::part_at(u64 key, u64 at) const {
+    if (Cells* c = cells_of(key)) {
+        c->sync();
+        const Buffer& b = c->ed->buf;
+        if (const LspCell* cell = cell_at(c->cells, static_cast<u32>(b.line_of(std::min(at, b.size()))))) return part_of(key, cell->language);
+    }
+    return whole_of(key);
+}
+
+Lsp::Cells* Lsp::cells_of(u64 key) const {
+    for (const std::unique_ptr<Cells>& c : impl_->cells_)
+        if (c->key == key) return c.get();
+    return nullptr;
+}
+
+const std::string& Lsp::Document::shown() const { return cells ? cells->path : path; }
+
+void Lsp::Document::cells_range_home(RawRange* r) const { cells_range(cells->cells, language, &r->l0, &r->c0, &r->l1, &r->c1); }
+
+bool Lsp::Document::edit_home(LspTextEdit* e) const {
+    if (!cells) return true;
+    return cells_edit(cells->cells, language, static_cast<u32>(buf->line_count()), [this](u32 line, u32 bytes) { return cells->lead(line, bytes); }, e) == CellEdit::kMade;
+}
+
+// ---- a note's cells
+
+template <class F>
+void Lsp::Cells::each(F&& f) const {
+    for (const std::unique_ptr<Document>& d : hub->impl_->docs_)
+        if (d->key == key && !d->primary) f(*d);
+}
+
+// The path a language's cells have as a file of its server's: the note's
+// own with that language's ending ("Compilers.md.py"), so that what is
+// beside the note is beside it, and never a file that is there.
+std::string Lsp::Cells::file(std::string_view what, const std::string& language) const {
+    std::string name = path + std::string(what);
+    const std::string end = "." + (source.ending ? source.ending(language) : language);
+#if !defined(_WIN32)
+    for (struct stat st{}; stat((name + end).c_str(), &st) == 0;) name += ".cells";
+#endif
+    return name + end;
+}
+
+// The languages of its cells; to_open: but for those whose only cells are
+// still being started (the cursor is on the line that names the language:
+// "c", on the way to "cpp").
+std::vector<std::string> Lsp::Cells::languages(bool to_open) const {
+    std::vector<std::string> out;
+    const u32 cursor = static_cast<u32>(ed->buf.line_of(ed->cursor()));
+    for (const LspCell& c : cells)
+        if (!c.cut.empty() && !(to_open && cursor + 1 == c.line) && std::ranges::find(out, c.language) == out.end()) out.push_back(c.language);
+    return out;
+}
+
+void Lsp::Cells::on_edit(const TextEdit& e) {
+    rev = ed->revision() + 1;  // (the editor counts it up once this returns)
+    stale = true;
+    each([&](Document& d) {
+        if (d.cells) d.move_marks(e);
+    });
+    Impl& i = *hub->impl_;
+    if (i.front_ && i.front_->cells == this) {
+        i.complete_first_edit_ = std::min(i.complete_first_edit_, e.start);
+        i.complete_typed_ = e.start == e.old_end && e.start == i.complete_typed_ ? e.new_end : ~0ull;
+    }
+}
+
+// (Once for however many edits came since the servers were last asked, or
+// heard: they are told what became of their files, not each step.)
+void Lsp::Cells::sync() {
+    if (!stale) return;
+    stale = false;
+    const std::string text = ed->buf.text(0, ed->buf.size());
+    cells = source.read(text);
+    std::map<std::string, std::string, std::less<>> files;
+    for (const std::unique_ptr<Document>& x : hub->impl_->docs_) {
+        Document& d = *x;
+        if (d.cells != this) continue;
+        const auto [f, fresh] = files.try_emplace(d.language);
+        if (fresh) f->second = cells_code(text, cells, d.language);
+        const std::string& now = f->second;
+        CodeChange c;
+        if (!code_change(d.code, now, d.server->caps.utf16, &c)) continue;
+        ++d.version;
+        d.hints_stale = d.lenses_stale = true;
+        d.col_line = ~0ull;
+        d.code = now;
+        if (!d.opened || d.server->caps.sync == 0) continue;
+        std::string m = d.change_head + std::to_string(d.version);
+        if (d.server->caps.sync == 1) {
+            m += R"(},"contentChanges":[{"text":)";
+            send_document(d, false, std::move(m), "}]}}", true);
+        } else {
+            m += R"(},"contentChanges":[{"range":{"start":{"line":)" + std::to_string(c.l0) + R"(,"character":)" + std::to_string(c.c0) + R"(},"end":{"line":)" +
+                 std::to_string(c.l1) + R"(,"character":)" + std::to_string(c.c1) + R"(}},"text":)";
+            json::quote(m, std::string_view(now).substr(c.from, c.to - c.from));
+            m += "}]}}";
+            send(*d.server->conn, std::move(m));
+        }
+        ++hub->impl_->sent_;
+        if (d.server->caps.pull) hub->pull_document(&d);
+    }
+}
+
+template <class T, class F>
+void Lsp::Cells::merge(std::vector<T>* out, F&& of) const {
+    out->clear();
+    each([&](Document& d) { out->insert(out->end(), of(d).begin(), of(d).end()); });
+}
+
+void Lsp::Cells::merge_lenses() {
+    struct One {
+        Document* d;
+        size_t i;
+    };
+    std::vector<One> all;
+    each([&](Document& d) {
+        for (size_t i = 0; i < d.lenses.size(); ++i) all.push_back({&d, i});
+    });
+    std::ranges::stable_sort(all, {}, [](const One& o) { return o.d->lenses[o.i].off; });
+    lenses.clear();
+    lens_of.clear();
+    for (const One& o : all) lenses.push_back(o.d->lenses[o.i]), lens_of.push_back({o.d, o.i});
+}
+
+// (Each server names its own types and modifiers: theirs are put in one
+// list, which only grows, and every token given its place there.)
+void Lsp::Cells::merge_tokens() {
+    tokens.clear();
+    auto place = [](std::vector<std::string>* names, const std::string& name) {
+        const auto it = std::ranges::find(*names, name);
+        if (it != names->end()) return static_cast<size_t>(it - names->begin());
+        names->push_back(name);
+        return names->size() - 1;
+    };
+    each([&](Document& d) {
+        std::vector<u16> types;
+        std::vector<size_t> mods;
+        for (const std::string& t : d.server->caps.token_types) types.push_back(static_cast<u16>(place(&token_types, t)));
+        for (const std::string& t : d.server->caps.token_mods) mods.push_back(place(&token_mods, t));
+        for (SemanticToken t : d.tokens) {
+            t.type = t.type < types.size() ? types[t.type] : static_cast<u16>(~0u);
+            u32 bits = 0;
+            for (size_t i = 0; i < mods.size() && i < 32; ++i)
+                if ((t.mods >> i & 1) && mods[i] < 32) bits |= 1u << mods[i];
+            t.mods = bits;
+            tokens.push_back(t);
+        }
+    });
+    std::ranges::stable_sort(tokens, {}, &SemanticToken::start);
+}
+
+bool Lsp::Cells::scratch(const std::string& language, const LspCell& cell, LspTextEdit* e) const {
+    e->l0 += cell.line, e->l1 += cell.line;
+    return cells_edit({&cell, 1}, language, static_cast<u32>(ed->buf.line_count()), [this](u32 line, u32 bytes) { return lead(line, bytes); }, e) == CellEdit::kMade;
+}
+
+// What its server calls the document's language.
+static std::string language_there(const Lsp::Document& d) {
+    static const std::map<std::string, std::string, std::less<>> none;
+    const auto ids = d.server->language_ids.find(d.server->name);  // (another machine's: by the server it turned out to be)
+    return language_id(d.language, ids != d.server->language_ids.end() ? ids->second : none);
 }
 
 static void open_on_server(Lsp::Document& d, bool pinned, u64* sent) {
     std::string head = R"({"jsonrpc":"2.0","method":"textDocument/didOpen","params":{"textDocument":{"uri":)";
     json::quote(head, d.uri);
     head += R"(,"languageId":)";
-    static const std::map<std::string, std::string, std::less<>> none;
-    const auto ids = d.server->language_ids.find(d.server->name);  // (another machine's: by the server it turned out to be)
-    json::quote(head, language_id(d.language, ids != d.server->language_ids.end() ? ids->second : none));
+    json::quote(head, language_there(d));
     head += R"(,"version":)" + std::to_string(d.version) + R"(,"text":)";
     send_document(d, pinned, std::move(head), "}}}", false);
     d.opened = true;
@@ -3229,7 +3489,7 @@ static void open_on_server(Lsp::Document& d, bool pinned, u64* sent) {
 }
 
 Lsp::Document* Lsp::add_document(Server* s, u64 key, Editor* ed, const Buffer* buf, const std::string& as_given, const std::string& full,
-                                 const std::string& language) {
+                                 const std::string& language, Cells* cells) {
     auto d = std::make_unique<Document>();
     d->hub = this;
     d->server = s;
@@ -3244,7 +3504,11 @@ Lsp::Document* Lsp::add_document(Server* s, u64 key, Editor* ed, const Buffer* b
     d->change_head = R"({"jsonrpc":"2.0","method":"textDocument/didChange","params":{"textDocument":{"uri":)";
     json::quote(d->change_head, d->uri);
     d->change_head += R"(,"version":)";
-    if (ed) {
+    if (cells) {
+        d->cells = cells;
+        d->code = cells_code(buf->text(0, buf->size()), cells->cells, language);
+        impl_->cell_files_.insert_or_assign(full, Impl::CellFile{key, cells->path, language});
+    } else if (ed) {
         d->rev = ed->revision();
         ed->listen(d.get());
     }
@@ -3301,7 +3565,9 @@ void Lsp::drop_document(Document* d, bool tell) {
         impl_->sig_ = SignatureInfo{};
         impl_->def_ = LspLocation{};
     }
-    if (d->ed) d->ed->unlisten(d);
+    if (d->ed && !d->cells) d->ed->unlisten(d);
+    if (Cells* c = d->primary ? nullptr : cells_of(d->key)) c->gone += d->hints_gen + d->hints_given + d->lenses_gen + d->tokens_gen + 1, c->at = {};
+    if (impl_->format_key_ == d->key) close_scratch();
     Server* s = d->server;
     if (s && s->conn && tell && d->opened) {
         std::string m = R"({"jsonrpc":"2.0","method":"textDocument/didClose","params":{"textDocument":{"uri":)";
@@ -3326,7 +3592,7 @@ static std::string down_key(const Lsp::Down& d) { return d.name + '\n' + d.remot
 
 bool Lsp::open(u64 key, Editor& ed, const std::string& path, const std::string& language, const std::vector<LspServer>& servers, bool* wait) {
     if (wait) *wait = false;
-    if (Document* d = doc_of(key)) {
+    if (Document* d = whole_of(key)) {
         if (d->as_given == path && d->ed == &ed) return true;
         drop_document(d, true);
     }
@@ -3386,20 +3652,38 @@ bool Lsp::open(u64 key, Editor& ed, const std::string& path, const std::string& 
         add_document(s, key, &ed, &ed.buf, path, path, language);
         return true;
     }
+    char real[PATH_MAX];
+    if (!realpath(path.c_str(), real)) return false;  // not on disk yet: nothing a server could use
+    const std::string full = real, folder = full.substr(0, full.rfind('/'));
+    Down* gone = nullptr;
+    if (open_here(key, ed, path, full, path.substr(0, path.rfind('/')), folder, language, servers, wait, &gone, nullptr)) return true;
+    parked(gone);
+    return false;
+#endif
+}
+
+// (A server that went, held back or in its pause: not started again now.)
+static bool still_down(const Lsp::Down* d) { return d && !(d->crashed && !d->held && d->due); }
+
+// A document of this machine's on its server, and on those beside it. `dir`:
+// whose project's environment they have; `folder`: where their project is
+// looked for from. Null: none for it (*gone: the one that would be, but went).
+Lsp::Document* Lsp::open_here(u64 key, Editor& ed, const std::string& as_given, const std::string& full, const std::string& dir, const std::string& folder,
+                              const std::string& language, const std::vector<LspServer>& servers, bool* wait, Down** gone, Cells* cells) {
+#if defined(_WIN32)
+    (void)key, (void)ed, (void)as_given, (void)full, (void)dir, (void)folder, (void)language, (void)servers, (void)wait, (void)gone, (void)cells;
+    return nullptr;
+#else
     // The project's environment first (its PATH may have the server: direnv,
     // mise, a .blit/env's `module load`): the file waits while it is asked.
     std::vector<std::string> env;
-    if (impl_->env_source_ && !impl_->env_source_(path.substr(0, path.rfind('/')), &env)) {
+    if (impl_->env_source_ && !impl_->env_source_(dir, &env)) {
         if (wait) *wait = true;
-        return false;
+        return nullptr;
     }
     std::string project_path;
     for (const std::string& e : env)
         if (e.starts_with("PATH=")) project_path = e.substr(5);
-    char real[PATH_MAX];
-    if (!realpath(path.c_str(), real)) return false;  // not on disk yet: nothing a server could use
-    const std::string full = real;
-    const std::string folder = full.substr(0, full.rfind('/'));
     // (Those that would not start for this project left out: another may.)
     std::vector<LspServer> usable;
     Down* refused = nullptr;
@@ -3413,11 +3697,14 @@ bool Lsp::open(u64 key, Editor& ed, const std::string& path, const std::string& 
     std::string program;
     const LspServer* server = pick(usable, language, &program, project_path);
     if (!server) {
-        if (refused) parked(refused);
-        return false;
+        *gone = refused;
+        return nullptr;
     }
     const std::string root = root_for(*server, folder);
-    if (parked(down_at(server->name, {}, root))) return false;
+    if (Down* d = down_at(server->name, {}, root); still_down(d)) {
+        *gone = d;
+        return nullptr;
+    }
     auto server_here = [&](const LspServer& want, const std::string& prog, const std::string& top) {
         for (const std::unique_ptr<Server>& have : impl_->servers_)
             if (have->remote.empty() && have->name == want.name && have->program == prog && have->root == top) {
@@ -3430,17 +3717,135 @@ bool Lsp::open(u64 key, Editor& ed, const std::string& path, const std::string& 
         return start_server(want, prog, top, {}, {}, env);
     };
     Server* s = server_here(*server, program, root);
-    if (!s) return false;
-    Document* d = add_document(s, key, &ed, &ed.buf, path, full, language);
+    if (!s) return nullptr;
+    Document* d = add_document(s, key, &ed, &ed.buf, as_given, full, language, cells);
     // And on each server with roles for the language beside it.
     for (const auto& [other, prog] : beside(usable, language, server->name, project_path)) {
         const std::string top = root_for(*other, folder);
-        if (const Down* gone = down_at(other->name, {}, top); gone && !(gone->crashed && !gone->held && gone->due)) continue;  // (held back, or in its pause: tick() opens the file again)
+        if (still_down(down_at(other->name, {}, top))) continue;  // (held back, or in its pause: tick() opens the file again)
         Server* o = server_here(*other, prog, top);
-        if (o) add_document(o, key, &ed, &ed.buf, path, full, language)->primary = d;
+        if (o) add_document(o, key, &ed, &ed.buf, as_given, full, language, cells)->primary = d;
     }
-    return true;
+    return d;
 #endif
+}
+
+std::vector<std::string> Lsp::open_cells(u64 key, Editor& ed, const std::string& path, const LspCellSource& source, const std::vector<LspServer>& servers, bool* wait) {
+    std::vector<std::string> without;
+    if (wait) *wait = false;
+#if defined(_WIN32)
+    (void)key, (void)ed, (void)path, (void)source, (void)servers;
+#else
+    Cells* c = cells_of(key);
+    if (c && (c->as_given != path || c->ed != &ed)) close_cells(key), c = nullptr;
+    if (!c) {
+        char real[PATH_MAX];
+        if (!realpath(path.c_str(), real)) return without;  // (not on disk yet, as in open())
+        impl_->cells_.push_back(std::make_unique<Cells>());
+        c = impl_->cells_.back().get();
+        c->hub = this;
+        c->key = key;
+        c->ed = &ed;
+        c->rev = ed.revision();
+        c->as_given = path;
+        c->path = real;
+        c->dir = c->path.substr(0, c->path.rfind('/'));
+        ed.listen(c);
+        ++impl_->diags_gen_;
+    }
+    c->source = source;
+    if (char real[PATH_MAX]; !source.folder.empty() && realpath(source.folder.c_str(), real)) c->source.folder = real;
+    if (ed.revision() != c->rev) {  // (read again from disk: what was said of the old text is of another)
+        c->rev = ed.revision();
+        c->stale = true;
+        const u64 size = ed.buf.size();
+        c->each([&](Document& d) {
+            if (!d.cells) return;
+            for (Diagnostic& x : d.diags) x.start = std::min(x.start, size), x.end = std::min(x.end, size);
+            d.hints.clear(), ++d.hints_gen, ++d.hints_given;
+            d.lenses.clear(), ++d.lenses_gen, ++d.lenses_given;
+            d.tokens.clear(), ++d.tokens_gen;
+        });
+        ++impl_->diags_gen_;
+        ++impl_->problems_gen_;
+    }
+    c->sync();
+    const std::vector<std::string> all = c->languages(false);
+    std::vector<Document*> over;
+    c->each([&](Document& d) {
+        if (d.cells && std::ranges::find(all, d.language) == all.end()) over.push_back(&d);
+    });
+    for (Document* d : over) drop_document(d, true);
+    std::erase_if(c->parked, [&](const auto& p) { return std::ranges::find(all, p.first) == all.end(); });
+    for (const std::string& language : c->languages(true)) {
+        if (c->none.contains(language) || part_of(key, language)) continue;
+        // (Where its servers start: a project the note is in, else the notes' folder, one server for them all.)
+        std::string folder = c->dir;
+        const std::string& top = c->source.folder;
+        if (!top.empty() && (folder == top || folder.starts_with(top + "/")))
+            for (const LspServer& s : servers) {
+                if (!s.enabled || s.command.empty() || std::ranges::find(s.languages, language) == s.languages.end()) continue;
+                bool found = false;
+                find_root(c->dir, s.roots, &found);
+                folder = found ? c->dir : top;
+                if (!server_program(s).empty()) break;
+            }
+        bool later = false;
+        Down* gone = nullptr;
+        c->parked.erase(language);
+        if (open_here(key, ed, path, c->file({}, language), c->dir, folder, language, servers, &later, &gone, c)) continue;
+        if (still_down(gone)) {
+            c->parked[language] = down_key(*gone);
+            ++impl_->state_gen_;
+            if (gone->crashed && !gone->held) later = true;
+        }
+        if (later) {
+            if (wait) *wait = true;
+        } else if (!gone) {
+            c->none.insert(language);
+            without.push_back(language);
+        }
+    }
+    if (impl_->front_key_ == key) follow(key);
+#endif
+    return without;
+}
+
+bool Lsp::has_cells(u64 key) const { return cells_of(key) != nullptr; }
+
+bool Lsp::cells_wait(u64 key) const {
+    Cells* c = cells_of(key);
+    if (!c) return false;
+    c->sync();
+    const std::vector<std::string> all = c->languages(false), open = c->languages(true);
+    bool more = false;
+    c->each([&](Document& d) { more = more || (d.cells && std::ranges::find(all, d.language) == all.end()); });
+    return more || std::ranges::any_of(open, [&](const std::string& l) { return !c->none.contains(l) && !c->parked.contains(l) && !part_of(key, l); });
+}
+
+void Lsp::close_cells(u64 key) {
+    Cells* c = cells_of(key);
+    if (!c) return;
+    std::vector<Document*> all;
+    c->each([&](Document& d) {
+        if (d.cells) all.push_back(&d);
+    });
+    for (Document* d : all) drop_document(d, true);
+    c->ed->unlisten(c);
+    std::erase_if(impl_->cells_, [&](const std::unique_ptr<Cells>& x) { return x.get() == c; });
+    ++impl_->diags_gen_;
+}
+
+void Lsp::forgive_cells() {
+    for (const std::unique_ptr<Cells>& c : impl_->cells_) c->none.clear();
+}
+
+std::string Lsp::cell_language(u64 key, u64 at) const {
+    Cells* c = cells_of(key);
+    if (!c) return {};
+    c->sync();
+    const LspCell* cell = cell_at(c->cells, static_cast<u32>(c->ed->buf.line_of(std::min(at, c->ed->buf.size()))));
+    return cell ? cell->language : std::string();
 }
 
 #if !defined(_WIN32)
@@ -3570,19 +3975,21 @@ Lsp::Server* Lsp::start_server(const LspServer& server, const std::string& progr
 
 void Lsp::close_doc(u64 key) {
     impl_->parked_.erase(key);
-    drop_document(doc_of(key), true);
+    drop_document(whole_of(key), true);
+    close_cells(key);
+    if (impl_->front_key_ == key) impl_->front_key_ = 0;
 }
 
 bool Lsp::is_open(u64 key) const { return doc_of(key) != nullptr; }
 
 const std::string* Lsp::opened_as(u64 key) const {
-    const Document* d = doc_of(key);
+    const Document* d = whole_of(key);
     return d ? &d->as_given : nullptr;
 }
 
 u64 Lsp::key_of(const std::string& path) const {
     for (const std::unique_ptr<Document>& d : impl_->docs_)
-        if (d->path == path && d->key != ~0ull && !d->primary) return d->key;
+        if (d->shown() == path && d->key != ~0ull && !d->primary) return d->key;
     return 0;
 }
 
@@ -3606,7 +4013,7 @@ const std::string* Lsp::progress_of(u64 key) const {
 }
 
 void Lsp::refresh(u64 key) {
-    Document* d = doc_of(key);
+    Document* d = whole_of(key);
     if (!d || !d->ed || d->ed->revision() == d->rev) return;
     for (const std::unique_ptr<Document>& x : impl_->docs_)  // (the file on the servers beside its own: sent it whole too)
         if (x->primary == d && x->ed->revision() != x->rev) {
@@ -3640,8 +4047,16 @@ void Lsp::refresh(u64 key) {
     if (d->server->caps.pull) pull_document(d);
 }
 
-void Lsp::follow(u64 key) {
-    Document* d = key ? doc_of(key) : nullptr;
+void Lsp::follow(u64 key, u64 at) {
+    Document* d = nullptr;
+    if (Cells* c = key ? cells_of(key) : nullptr) {
+        c->held = at != ~0ull;
+        d = part_at(key, c->held ? at : c->ed->cursor());
+    }
+    else if (key) {
+        d = whole_of(key);
+    }
+    if (std::exchange(impl_->front_key_, key) != key) ++impl_->diags_gen_;
     if (d == impl_->front_) {
         if (d) impl_->last_ = d->server;
         return;
@@ -3668,13 +4083,14 @@ void Lsp::follow(u64 key) {
 }
 
 void Lsp::unfollow() {
+    impl_->front_key_ = 0;
     if (!impl_->front_) return;
     Server* keep = impl_->front_->server;
     follow(0);
     impl_->last_ = keep;
 }
 
-u64 Lsp::front() const { return impl_->front_ ? impl_->front_->key : 0; }
+u64 Lsp::front() const { return impl_->front_ ? impl_->front_->key : cells_of(impl_->front_key_) ? impl_->front_key_ : 0; }
 
 #if !defined(_WIN32)
 namespace {
@@ -3737,7 +4153,7 @@ void Lsp::stop_server(Server* s, bool kill_now) {
     std::erase_if(impl_->found_more_, [&](const auto& f) { return f.second == s; });
     impl_->found_id_ = impl_->found_more_.empty() ? 0 : impl_->found_more_.front().first;
     if (impl_->resolve_server_ == s) impl_->resolve_server_ = nullptr, impl_->resolve_id_ = 0;
-    if (impl_->format_server_ == s) impl_->format_server_ = nullptr, impl_->format_id_ = 0;
+    if (impl_->format_server_ == s) impl_->format_server_ = nullptr, impl_->format_id_ = 0, impl_->scratch_.clear();
     if (std::erase_if(impl_->actions_more_, [&](const auto& a) { return a.second == s; })) impl_->actions_flush_ = true;
     std::erase_if(impl_->applies_, [&](const Impl::Apply& a) { return a.server == s; });
     if (impl_->applying_.server == s) impl_->applying_.server = nullptr;
@@ -3781,7 +4197,10 @@ void Lsp::shutdown() {
     impl_->down_.clear();
     impl_->parked_.clear();
     impl_->docs_.clear();
+    for (const std::unique_ptr<Cells>& c : impl_->cells_) c->ed->unlisten(c.get());
+    impl_->cells_.clear();
     impl_->front_ = nullptr;
+    impl_->front_key_ = 0;
     impl_->last_ = nullptr;
     ++impl_->diags_gen_;
     ++impl_->problems_gen_;
@@ -3804,7 +4223,7 @@ bool Lsp::tick() {
         // (One beside files' own: those files are opened again, on both.)
         if (d.beside)
             for (const u64 key : d.keys)
-                if (Document* x = doc_of(key)) drop_document(x, true);
+                while (Document* x = doc_of(key)) drop_document(x, true);
     }
     if (again) ++impl_->state_gen_;
     return again;
@@ -3878,7 +4297,7 @@ std::vector<std::pair<std::string, std::string>> Lsp::fatal_files(const std::str
             if (d->server != s.get()) continue;
             for (const Diagnostic& g : d->diags)
                 if (g.severity == 1 && fatal(g.message, g.code)) {
-                    out.emplace_back(d->path, g.message);
+                    out.emplace_back(d->shown(), g.message);
                     break;
                 }
         }
@@ -4133,18 +4552,35 @@ std::vector<std::pair<const LspServer*, std::string>> Lsp::beside(const std::vec
     return out;
 }
 
-bool Lsp::attached() const { return impl_->last_ != nullptr; }
+// The questions about a note go to the server of the cell the cursor is in,
+// wherever it has gone since they were last asked.
+void Lsp::settle() const {
+    if (Cells* c = cells_of(impl_->front_key_); c && !c->held) c->hub->follow(c->key);
+}
+bool Lsp::attached() const { return settle(), impl_->last_ != nullptr; }
 bool Lsp::idle() const { return impl_->last_ && !impl_->front_; }
-bool Lsp::ready() const { return impl_->last_ && impl_->last_->ready; }
+bool Lsp::ready() const { return settle(), impl_->last_ && impl_->last_->ready; }
 bool Lsp::diagnosed() const {
+    if (Cells* c = cells_of(impl_->front_key_)) {  // (a note: each server it has cells on)
+        c->sync();
+        bool any = false, all = true;
+        for (const std::unique_ptr<Document>& d : impl_->docs_)
+            if (d->key == c->key) any = true, all = all && d->diags_version == d->version;
+        return any && all;
+    }
     if (!impl_->front_ || impl_->front_->diags_version != impl_->front_->version) return false;
     for (const std::unique_ptr<Document>& d : impl_->docs_)  // (and those beside it that are up, theirs)
         if (d->primary == impl_->front_ && d->opened && d->server->ready && d->diags_version != d->version) return false;
     return true;
 }
-bool Lsp::front_ready() const { return impl_->front_ && impl_->front_->opened && impl_->front_->server->ready; }
+bool Lsp::front_ready() const {
+    settle();
+    if (impl_->front_ && impl_->front_->cells) impl_->front_->cells->sync();  // (about to be asked: of the text as it is now)
+    return impl_->front_ && impl_->front_->opened && impl_->front_->server->ready;
+}
 
 const std::string& Lsp::server_name() const {
+    settle();
     static const std::string none;
     return impl_->last_ ? impl_->last_->shown : none;
 }
@@ -4154,7 +4590,9 @@ const std::string& Lsp::root() const {
 }
 const std::string& Lsp::path() const {
     static const std::string none;
-    return impl_->front_ ? impl_->front_->path : none;
+    if (impl_->front_) return impl_->front_->shown();
+    const Cells* c = cells_of(impl_->front_key_);
+    return c ? c->path : none;
 }
 bool Lsp::counts_utf16() const {
     // (The answers it is for are those of the server last asked: the file's own, or one beside it.)
@@ -4175,10 +4613,17 @@ std::string Lsp::partial_why() const {
 
 const std::vector<Diagnostic>& Lsp::diagnostics() const {
     static const std::vector<Diagnostic> none;
-    return impl_->front_ ? impl_->front_->diags : none;
+    const std::vector<Diagnostic>* all = diagnostics_of(front());
+    return all ? *all : none;
 }
 
 const std::vector<Diagnostic>* Lsp::diagnostics_of(u64 key) const {
+    if (Cells* c = cells_of(key)) {
+        if (std::exchange(c->at.diags, impl_->diags_gen_) == impl_->diags_gen_) return &c->diags;
+        c->merge(&c->diags, [](const Document& d) -> const std::vector<Diagnostic>& { return d.diags; });
+        std::ranges::stable_sort(c->diags, {}, &Diagnostic::start);
+        return &c->diags;
+    }
     const Document* d = doc_of(key);
     return d ? &d->diags : nullptr;
 }
@@ -4187,11 +4632,12 @@ bool Lsp::can_complete() const { return front_ready() && impl_->front_->server->
 // The document in front on the server a question goes to: the file's own
 // server where it can answer it, else a server beside it for "navigation"
 // that can (verible's definitions where the file's own has none).
-Lsp::Document* Lsp::asked_doc(bool (*can)(const Server&)) const {
-    if (!front_ready()) return nullptr;
-    if (can(*impl_->front_->server)) return impl_->front_;
+Lsp::Document* Lsp::asked_doc(bool (*can)(const Server&), Document* of) const {
+    if (!of) of = front_ready() ? impl_->front_ : nullptr;
+    if (!of || !of->opened || !of->server->ready) return nullptr;
+    if (can(*of->server)) return of;
     for (const std::unique_ptr<Document>& x : impl_->docs_)
-        if (x->primary == impl_->front_ && x->opened && x->server->ready && lsp_has_role(x->server->roles, "navigation") && can(*x->server)) return x.get();
+        if (x->primary == of && x->opened && x->server->ready && lsp_has_role(x->server->roles, "navigation") && can(*x->server)) return x.get();
     return nullptr;
 }
 
@@ -4225,7 +4671,7 @@ bool Lsp::can_references() const { return asked_doc(caps_references); }
 bool Lsp::can_place(PlaceKind kind) const { return asked_doc(kPlaceCaps[static_cast<u8>(kind)]); }
 bool Lsp::can_highlight() const { return asked_doc(caps_highlight); }
 bool Lsp::can_hierarchy(bool types) const { return asked_doc(types ? caps_types : caps_calls); }
-bool Lsp::can_outline() const { return asked_doc(caps_outline); }
+bool Lsp::can_outline() const { return !cells_of(impl_->front_key_) && asked_doc(caps_outline); }
 bool Lsp::can_find_symbols() const {
     if (asked_doc(caps_symbols)) return true;
     return std::ranges::any_of(impl_->servers_, [](const std::unique_ptr<Server>& s) { return s->ready && s->caps.symbols; });
@@ -4263,25 +4709,19 @@ bool Lsp::completion_trigger(char c) const { return front_ready() && impl_->fron
 bool Lsp::signature_trigger(char c) const { return front_ready() && impl_->front_->server->caps.signature_triggers.find(c) != std::string::npos; }
 
 void Lsp::did_save() {
-    for (const std::unique_ptr<Document>& x : impl_->docs_)  // (the file on the servers beside its own)
-        if (impl_->front_ && x->primary == impl_->front_ && x->opened && x->server->caps.save) {
+    const u64 key = front();
+    if (Cells* c = cells_of(key)) c->sync();
+    for (const std::unique_ptr<Document>& x : impl_->docs_) {  // (the file on its own server, on those beside it, and its cells on theirs)
+        if (!key || x->key != key) continue;
+        if (x->opened && x->server->caps.save) {
             std::string m = R"({"jsonrpc":"2.0","method":"textDocument/didSave","params":{"textDocument":{"uri":)";
             json::quote(m, x->uri);
             m += "}}}";
             send(*x->server->conn, std::move(m));
             ++impl_->sent_;
         }
-    Document* d = impl_->front_;
-    if (!d || !d->opened || !d->server->caps.save) {
-        if (d && d->server->caps.workspace_pull) pull_workspace(d->server);
-        return;
+        if (!x->primary && x->server->caps.workspace_pull) pull_workspace(x->server);
     }
-    std::string m = R"({"jsonrpc":"2.0","method":"textDocument/didSave","params":{"textDocument":{"uri":)";
-    json::quote(m, d->uri);
-    m += "}}}";
-    send(*d->server->conn, std::move(m));
-    ++impl_->sent_;
-    if (d->server->caps.workspace_pull) pull_workspace(d->server);
 }
 
 void Lsp::cancel(Server* s, u32* latest) {
@@ -4400,7 +4840,8 @@ void Lsp::hierarchy_prepare(u64 offset, bool types) {
 }
 
 void Lsp::count_references(u64 offset, u64 tag) {
-    if (!can_references()) return;
+    Document* d = asked_doc(caps_references, cells_of(impl_->front_key_) ? part_at(impl_->front_key_, offset) : nullptr);
+    if (!d) return;
     // Those asked with another tag are for nobody now (the text, or the
     // file, has changed since): the server is told so, and they are let go
     // of. So are the oldest, past a thousand or so (answers that never came).
@@ -4414,7 +4855,6 @@ void Lsp::count_references(u64 offset, u64 tag) {
         it = impl_->counting_.erase(it);
     }
     u32 id = 0;  // (one of many under way: none is cancelled for it)
-    Document* d = asked_doc(caps_references);
     ask(d, "textDocument/references", offset, kInCount, R"(,"context":{"includeDeclaration":false})", &id);
     if (id) impl_->counting_[id] = {{tag, offset, 0}, d->server};
 }
@@ -4585,23 +5025,62 @@ void Lsp::rename(u64 offset, const std::string& name) {
 }
 
 void Lsp::format(u64 lo, u64 hi, bool whole, u64 key, u32 indent, bool spaces) {
-    Document* d = formatter(key ? doc_of(key) : impl_->front_, !whole);
+    Document* d = formatter(key ? whole_of(key) : impl_->front_, !whole);
     if (!d) return;
     const Caps& caps = d->server->caps;
     if (!whole && !caps.range_formatting) whole = true;
     if (whole ? !caps.formatting : !caps.range_formatting) return;
     cancel(d->server, &impl_->format_id_);
+    close_scratch();
+    LspCell cell;
+    if (d->cells) {
+        // One cell of a note: given to the server as a file of its own, as
+        // it would lay out the stretches between the cells too.
+        const Buffer& b = *d->buf;
+        const LspCell* c = cell_at(d->cells->cells, static_cast<u32>(b.line_of(std::min(whole ? d->ed->cursor() : lo, b.size()))), d->language);
+        if (!c || !b.line_count()) return;
+        cell = *c;
+        const u64 end = cell.end() < b.line_count() ? b.line_start(cell.end()) : b.size();
+        lo = std::clamp(lo, b.line_start(cell.line), end), hi = std::clamp(hi, lo, end);
+        const std::string path = d->cells->file(".cell", d->language);
+        impl_->cell_files_.insert_or_assign(path, Impl::CellFile{d->key, d->cells->path, d->language});
+        impl_->scratch_ = path_to_uri(path);
+        impl_->scratch_cell_ = cell;
+        size_t from = 0;
+        for (u32 l = 0; l < cell.line; ++l) from = d->code.find('\n', from) + 1;
+        size_t to = from;
+        for (u32 l = cell.line; l < cell.end() && to != std::string::npos; ++l)
+            if (to = d->code.find('\n', to); to != std::string::npos) ++to;
+        std::string text = d->code.substr(from, to == std::string::npos ? to : to - from);
+        if (!text.ends_with('\n')) text += '\n';
+        std::string open = R"({"jsonrpc":"2.0","method":"textDocument/didOpen","params":{"textDocument":{"uri":)";
+        json::quote(open, impl_->scratch_);
+        open += R"(,"languageId":)";
+        json::quote(open, language_there(*d));
+        open += R"(,"version":1,"text":)";
+        json::quote(open, text);
+        open += "}}}";
+        send(*d->server->conn, std::move(open));
+        ++impl_->sent_;
+    }
     const u32 id = impl_->next_id_++;
     json::Writer w;
     w.begin_object().member("jsonrpc", "2.0").member("id", id).member("method", whole ? "textDocument/formatting" : "textDocument/rangeFormatting");
-    w.key("params").begin_object().key("textDocument").begin_object().member("uri", d->uri).end_object();
+    w.key("params").begin_object().key("textDocument").begin_object().member("uri", d->cells ? impl_->scratch_ : d->uri).end_object();
     if (!whole) {
-        std::string range = R"({"start":)";
-        d->position_json(range, lo);
-        range += R"(,"end":)";
-        d->position_json(range, hi);
-        range += "}";
-        w.key("range").raw(range);
+        auto place = [&](u64 off) {
+            std::string at;
+            if (!d->cells) {
+                d->position_json(at, off);
+                return at;
+            }
+            const u64 line = d->buf->line_of(off);
+            u32 character = 0;
+            if (line < cell.end()) character = d->character_of(d->buf->line_start(line), off), character -= std::min(character, cell.cut[line - cell.line]);
+            return R"({"line":)" + std::to_string(line - cell.line) + R"(,"character":)" + std::to_string(character) + "}";
+        };
+        const std::string from = place(lo), to = place(hi);
+        w.key("range").raw(R"({"start":)" + from + R"(,"end":)" + to + "}");
     }
     // (How wide a level of indentation is and whether it is a tab, as the
     // editor has them: the App's, from the status bar, the settings, an
@@ -4623,9 +5102,23 @@ void Lsp::format(u64 lo, u64 hi, bool whole, u64 key, u32 indent, bool spaces) {
     impl_->format_id_ = id;
     impl_->format_key_ = d->key;
     impl_->format_server_ = d->server;
+    impl_->format_uri_ = d->uri;
     impl_->format_version_ = d->version;
     impl_->format_edits_.clear();
     impl_->format_failed_ = false;
+}
+
+// The cell given to a server to format is a file no longer.
+void Lsp::close_scratch() {
+    if (impl_->scratch_.empty()) return;
+    if (Server* s = impl_->format_server_; s && s->conn) {
+        std::string m = R"({"jsonrpc":"2.0","method":"textDocument/didClose","params":{"textDocument":{"uri":)";
+        json::quote(m, impl_->scratch_);
+        m += "}}}";
+        send(*s->conn, std::move(m));
+        ++impl_->sent_;
+    }
+    impl_->scratch_.clear();
 }
 
 void Lsp::code_actions(u64 lo, u64 hi, u64 also_lo, u64 also_hi, const std::vector<std::string>& only, bool automatic) {
@@ -4967,14 +5460,34 @@ void Lsp::pull_workspace(Server* s) {
     s->workspace_id = id;
 }
 
+// A document's own, and its cells' (each on its server), for what is asked
+// and given of a document rather than of a place in it.
+template <class F>
+void Lsp::each_of(u64 key, F&& f) const {
+    if (const Cells* c = cells_of(key)) c->each(f);
+    else if (Document* d = doc_of(key)) f(*d);
+}
+namespace {
+bool up(const Lsp::Document& d) { return d.opened && d.server->ready; }
+bool hinted(const Lsp::Document& d) { return up(d) && d.server->caps.hints; }
+bool lensed(const Lsp::Document& d) { return up(d) && d.server->caps.lens; }
+bool coloured(const Lsp::Document& d) { return up(d) && d.server->caps.tokens; }
+}  // namespace
+
 bool Lsp::can_hint(u64 key) const {
-    const Document* d = doc_of(key);
-    return d && d->opened && d->server->ready && d->server->caps.hints;
+    bool any = false;
+    each_of(key, [&](const Document& d) { any = any || hinted(d); });
+    return any;
 }
 
 void Lsp::ask_hints(u64 key, u64 first_line, u64 last_line) {
-    Document* d = doc_of(key);
-    if (!d || !d->opened || !d->server->ready || !d->server->caps.hints) return;
+    if (Cells* c = cells_of(key)) c->sync();
+    each_of(key, [&](Document& d) {
+        if (hinted(d) && (!d.cells || d.hints_stale || d.hints_first > first_line || d.hints_last < last_line)) ask_hints(&d, first_line, last_line);
+    });
+}
+
+void Lsp::ask_hints(Document* d, u64 first_line, u64 last_line) {
     if (d->hints_id) return;  // (one at a time: once it is answered, the lines then on show are asked for if it did not cover them)
     const u32 id = impl_->next_id_++;
     const u64 lines = d->buf->line_count();
@@ -4995,62 +5508,114 @@ void Lsp::ask_hints(u64 key, u64 first_line, u64 last_line) {
 }
 
 const std::vector<InlayHint>* Lsp::hints(u64 key) const {
+    if (Cells* c = cells_of(key)) {
+        if (const u64 now = hints_generation(key); std::exchange(c->at.hints, now) != now) {
+            c->merge(&c->hints, [](const Document& d) -> const std::vector<InlayHint>& { return d.hints; });
+            std::ranges::stable_sort(c->hints, {}, &InlayHint::off);
+        }
+        return &c->hints;
+    }
     const Document* d = doc_of(key);
     return d ? &d->hints : nullptr;
 }
 
 u64 Lsp::hints_generation(u64 key) const {
-    const Document* d = doc_of(key);
-    return d ? d->hints_gen : 0;
+    const Cells* c = cells_of(key);
+    u64 sum = c ? c->gone : 0;
+    each_of(key, [&](const Document& d) { sum += d.hints_gen; });
+    return sum;
 }
 
 u64 Lsp::hints_given(u64 key) const {
-    const Document* d = doc_of(key);
-    return d ? d->hints_given : 0;
+    const Cells* c = cells_of(key);
+    u64 sum = c ? c->gone : 0;
+    each_of(key, [&](const Document& d) { sum += d.hints_given; });
+    return sum;
 }
 
 bool Lsp::hints_cover(u64 key, u64 first_line, u64 last_line) const {
-    const Document* d = doc_of(key);
-    return d && !d->hints_stale && d->hints_first <= first_line && d->hints_last >= last_line;
+    const Cells* c = cells_of(key);
+    bool any = false, all = true;
+    each_of(key, [&](const Document& d) {
+        if (c && !hinted(d)) return;  // (of a note's, those that have any)
+        any = true;
+        all = all && !d.hints_stale && d.hints_first <= first_line && d.hints_last >= last_line;
+    });
+    return any && all;
 }
 
+bool Lsp::can_count(u64 key) const {
+    bool any = false;
+    each_of(key, [&](Document& d) { any = any || asked_doc(caps_references, &d); });
+    return any;
+}
+
+std::string Lsp::counted_by(u64 key, u64 offset) const {
+    Document* d = part_at(key, offset);
+    if (d) d = asked_doc(caps_references, d);
+    return d ? d->server->shown : std::string();
+}
+
+bool Lsp::asking_place() const { return impl_->hover_id_ || impl_->def_id_ || impl_->link_id_; }
+
 bool Lsp::can_lens(u64 key) const {
-    const Document* d = doc_of(key);
-    return d && d->opened && d->server->ready && d->server->caps.lens;
+    bool any = false;
+    each_of(key, [&](const Document& d) { any = any || lensed(d); });
+    return any;
 }
 
 void Lsp::ask_lenses(u64 key) {
-    Document* d = doc_of(key);
-    if (!d || !d->opened || !d->server->ready || !d->server->caps.lens || d->lenses_id) return;
-    const u32 id = impl_->next_id_++;
-    std::string m = R"({"jsonrpc":"2.0","id":)" + std::to_string(id) + R"(,"method":"textDocument/codeLens","params":{"textDocument":{"uri":)";
-    json::quote(m, d->uri);
-    m += "}}}";
-    send(*d->server->conn, std::move(m), id, kInLenses);
-    ++impl_->sent_;
-    d->lenses_id = id;
-    d->lenses_version = d->version;
-    d->lenses_stale = false;
+    const Cells* c = cells_of(key);
+    if (Cells* now = cells_of(key)) now->sync();
+    each_of(key, [&](Document& d) {
+        if (!lensed(d) || d.lenses_id || (c && !d.lenses_stale)) return;
+        const u32 id = impl_->next_id_++;
+        std::string m = R"({"jsonrpc":"2.0","id":)" + std::to_string(id) + R"(,"method":"textDocument/codeLens","params":{"textDocument":{"uri":)";
+        json::quote(m, d.uri);
+        m += "}}}";
+        send(*d.server->conn, std::move(m), id, kInLenses);
+        ++impl_->sent_;
+        d.lenses_id = id;
+        d.lenses_version = d.version;
+        d.lenses_stale = false;
+    });
 }
 
 bool Lsp::lenses_current(u64 key) const {
-    const Document* d = doc_of(key);
-    return d && (!d->lenses_stale || d->lenses_id);
+    const Cells* c = cells_of(key);
+    bool any = false, all = true;
+    each_of(key, [&](const Document& d) {
+        if (c && !lensed(d)) return;
+        any = true;
+        all = all && (!d.lenses_stale || d.lenses_id);
+    });
+    return any && all;
 }
 
 const std::vector<CodeLens>* Lsp::lenses(u64 key) const {
+    if (Cells* c = cells_of(key)) {
+        if (const u64 now = lenses_generation(key); std::exchange(c->at.lenses, now) != now) c->merge_lenses();
+        return &c->lenses;
+    }
     const Document* d = doc_of(key);
     return d ? &d->lenses : nullptr;
 }
 
 u64 Lsp::lenses_generation(u64 key) const {
-    const Document* d = doc_of(key);
-    return d ? d->lenses_gen : 0;
+    const Cells* c = cells_of(key);
+    u64 sum = c ? c->gone : 0;
+    each_of(key, [&](const Document& d) { sum += d.lenses_gen; });
+    return sum;
 }
 
 void Lsp::resolve_lens(u64 key, size_t i) {
     Document* d = doc_of(key);
-    if (!d || !d->opened || !d->server->ready || i >= d->lenses.size() || d->lenses[i].resolve.empty()) return;
+    if (Cells* c = cells_of(key)) {
+        if (!lenses(key) || i >= c->lens_of.size()) return;
+        c->lenses[i].resolve.clear();
+        d = c->lens_of[i].first, i = c->lens_of[i].second;
+    }
+    if (!d || !up(*d) || i >= d->lenses.size() || d->lenses[i].resolve.empty()) return;
     const u32 id = impl_->next_id_++;
     send(*d->server->conn, R"({"jsonrpc":"2.0","id":)" + std::to_string(id) + R"(,"method":"codeLens/resolve","params":)" + d->lenses[i].resolve + "}", id, kInLensResolve);
     ++impl_->sent_;
@@ -5063,13 +5628,20 @@ bool Lsp::runs_command(std::string_view name) const {
 }
 
 bool Lsp::can_tokens(u64 key) const {
-    const Document* d = doc_of(key);
-    return d && d->opened && d->server->ready && d->server->caps.tokens;
+    bool any = false;
+    each_of(key, [&](const Document& d) { any = any || coloured(d); });
+    return any;
 }
 
 void Lsp::ask_tokens(u64 key) {
-    Document* d = doc_of(key);
-    if (!d || !d->opened || !d->server->ready || !d->server->caps.tokens) return;
+    Cells* c = cells_of(key);
+    if (c) c->sync();
+    each_of(key, [&](Document& d) {
+        if (coloured(d) && !(c && d.tokens_version == d.version)) ask_tokens(&d);
+    });
+}
+
+void Lsp::ask_tokens(Document* d) {
     if (d->tokens_id) return;  // (the answer under way says what it says; the version check asks again after)
     const u32 id = impl_->next_id_++;
     const bool delta = d->server->caps.tokens_delta && !d->tokens_result.empty();
@@ -5087,7 +5659,7 @@ void Lsp::ask_tokens(u64 key) {
     o.id = id;
     o.kind = kInTokens;
     o.about = d->uri;
-    o.against = std::make_shared<const std::string>(d->buf->text(0, d->buf->size()));  // (a copy, quick beside decoding: that is the worker's)
+    o.against = std::make_shared<const std::string>(d->cells ? d->code : d->buf->text(0, d->buf->size()));  // (a copy, quick beside decoding: that is the worker's)
     queue(*d->server->conn, std::move(o));
     ++impl_->sent_;
     d->tokens_id = id;
@@ -5095,26 +5667,41 @@ void Lsp::ask_tokens(u64 key) {
 }
 
 const std::vector<SemanticToken>* Lsp::tokens(u64 key) const {
+    if (Cells* c = cells_of(key)) {
+        if (const u64 now = tokens_generation(key); std::exchange(c->at.tokens, now) != now) c->merge_tokens();
+        return &c->tokens;
+    }
     const Document* d = doc_of(key);
     return d ? &d->tokens : nullptr;
 }
 
 u64 Lsp::tokens_generation(u64 key) const {
-    const Document* d = doc_of(key);
-    return d ? d->tokens_gen : 0;
+    const Cells* c = cells_of(key);
+    u64 sum = c ? c->gone : 0;
+    each_of(key, [&](const Document& d) { sum += d.tokens_gen; });
+    return sum;
 }
 
 bool Lsp::tokens_current(u64 key) const {
-    const Document* d = doc_of(key);
-    return d && d->tokens_version == d->version;
+    Cells* c = cells_of(key);
+    if (c) c->sync();
+    bool any = false, all = true;
+    each_of(key, [&](const Document& d) {
+        if (c && !coloured(d)) return;
+        any = true;
+        all = all && d.tokens_version == d.version;
+    });
+    return any && all;
 }
 
 const std::vector<std::string>* Lsp::token_types(u64 key) const {
+    if (Cells* c = cells_of(key)) return tokens(key), &c->token_types;
     const Document* d = doc_of(key);
     return d ? &d->server->caps.token_types : nullptr;
 }
 
 const std::vector<std::string>* Lsp::token_modifiers(u64 key) const {
+    if (Cells* c = cells_of(key)) return tokens(key), &c->token_mods;
     const Document* d = doc_of(key);
     return d ? &d->server->caps.token_mods : nullptr;
 }
@@ -5186,23 +5773,31 @@ void Lsp::server_crashed(Server* s, const std::string& why) {
     impl_->crashed_.push_back(*d);
     ++impl_->state_gen_;
     if (!d->beside)  // (a file's own: the file has none until it is back. One beside it: the file keeps its own meanwhile)
-        for (const u64 key : d->keys) impl_->parked_[key] = down_key(*d);
+        for (const std::unique_ptr<Document>& x : impl_->docs_)
+            if (x->server == s) (x->cells ? x->cells->parked[x->language] : impl_->parked_[x->key]) = down_key(*d);
     for (const std::unique_ptr<Document>& x : impl_->docs_)
         if (x->server == s) x->opened = false;
     stop_server(s, false);
 }
 
 const Lsp::Down* Lsp::down_of(u64 key) const {
+    auto standing = [&](const std::string& down) -> const Down* {
+        for (const Down& d : impl_->down_)
+            if (down_key(d) == down) return !d.crashed || d.held || !d.due ? &d : nullptr;
+        return nullptr;
+    };
+    if (const Cells* c = cells_of(key)) {  // (the cell's at the cursor)
+        const auto it = c->parked.find(cell_language(key, c->ed->cursor()));
+        if (it != c->parked.end()) return standing(it->second);
+    }
     const auto it = impl_->parked_.find(key);
-    if (it == impl_->parked_.end()) return nullptr;
-    for (const Down& d : impl_->down_)
-        if (down_key(d) == it->second) return !d.crashed || d.held || !d.due ? &d : nullptr;
-    return nullptr;
+    return it == impl_->parked_.end() ? nullptr : standing(it->second);
 }
 
 std::string Lsp::restart(u64 key) {
     std::string name, remote, root, shown;
-    if (const Document* d = doc_of(key)) {
+    const Down* here = cells_of(key) ? down_of(key) : nullptr;  // (a cell's server that went, the note being on others)
+    if (const Document* d = here ? nullptr : doc_of(key)) {
         name = d->server->name, remote = d->server->remote, root = d->server->root, shown = d->server->shown;
     } else if (const Down* w = down_of(key)) {
         name = w->name, remote = w->remote, root = w->root, shown = w->shown;
@@ -5214,6 +5809,7 @@ std::string Lsp::restart(u64 key) {
     for (size_t i = impl_->servers_.size(); i-- > 0;)
         if (impl_->servers_[i]->name == name && impl_->servers_[i]->remote == remote && impl_->servers_[i]->root == root) stop_server(impl_->servers_[i].get(), true);
     impl_->parked_.clear();  // (each offered a server again: open() parks those still without)
+    for (const std::unique_ptr<Cells>& c : impl_->cells_) c->parked.clear();
     ++impl_->state_gen_;
     return shown;
 }
@@ -5223,6 +5819,7 @@ bool Lsp::restart_server(const std::string& shown, const std::string& root) {
     for (size_t i = impl_->servers_.size(); i-- > 0;)
         if (impl_->servers_[i]->shown == shown && impl_->servers_[i]->root == root) stop_server(impl_->servers_[i].get(), true), any = true;
     impl_->parked_.clear();
+    for (const std::unique_ptr<Cells>& c : impl_->cells_) c->parked.clear();
     ++impl_->state_gen_;
     return any;
 }
@@ -5252,8 +5849,9 @@ static void convert_diags(Lsp::Document& from, std::vector<RawDiag>& raw, bool u
     const bool notebook = d.path.ends_with(".ipynb");
     for (RawDiag& r : raw) {
         Diagnostic x;
-        x.start = Lsp::offset_at(*d.buf, r.r.l0, r.r.c0, utf16);
-        x.end = std::max(x.start, Lsp::offset_at(*d.buf, r.r.l1, r.r.c1, utf16));
+        const RawRange at = from.home(r.r);
+        x.start = Lsp::offset_at(*d.buf, at.l0, at.c0, utf16);
+        x.end = std::max(x.start, Lsp::offset_at(*d.buf, at.l1, at.c1, utf16));
         // (A notebook's cell shows the value it ends with: the server, which
         // sees the script of the cells, calls that value unused. basedpyright's
         // code for it, and Ruff's.)
@@ -5276,6 +5874,74 @@ static void convert_diags(Lsp::Document& from, std::vector<RawDiag>& raw, bool u
     std::stable_sort(d.diags.begin(), d.diags.end(), [](const Diagnostic& a, const Diagnostic& b) { return a.start < b.start; });
 }
 
+// What a server says of a note's cells as files of its own, as places in
+// the note: the paths, lines and columns of a message that names files.
+// (Those of the document it was asked about are put right where they
+// become byte offsets: Document::home.)
+void Lsp::Impl::home(In& m) const {
+    auto cells_of = [&](u64 key) -> const Cells* {
+        const auto it = std::ranges::find(cells_, key, [](const std::unique_ptr<Cells>& c) { return c->key; });
+        return it == cells_.end() ? nullptr : it->get();
+    };
+    auto file = [&](const std::string& path) -> const CellFile* {
+        const auto it = cell_files_.find(path);
+        return it == cell_files_.end() ? nullptr : &it->second;
+    };
+    auto range = [&](const CellFile& f, RawRange* r) {
+        if (const Cells* c = cells_of(f.key)) cells_range(c->cells, f.language, &r->l0, &r->c0, &r->l1, &r->c1);
+    };
+    auto place = [&](std::string* path, u32* line, u32* character) {
+        const CellFile* f = path->empty() ? nullptr : file(*path);
+        if (!f) return;
+        RawRange r{*line, *character, *line, *character};
+        range(*f, &r);
+        *path = f->note, *line = r.l0, *character = r.c0;
+    };
+    auto edit = [&](LspWorkspaceEdit* e) {
+        std::vector<LspFileEdit> files;
+        for (LspFileEdit& x : e->files) {
+            const CellFile* f = file(x.path);
+            if (!f) {
+                files.push_back(std::move(x));
+                continue;
+            }
+            const Cells* c = cells_of(f->key);
+            std::vector<LspTextEdit> made;
+            for (LspTextEdit& t : x.edits) {
+                const CellEdit did = !c ? CellEdit::kOutside
+                                        : cells_edit(c->cells, f->language, static_cast<u32>(c->ed->buf.line_count()), [&](u32 line, u32 bytes) { return c->lead(line, bytes); }, &t);
+                if (did == CellEdit::kMade) made.push_back(std::move(t));
+                else if (did == CellEdit::kOutside && e->unsupported.empty()) e->unsupported = c ? "a change across several cells" : "a change to a note that is closed";
+            }
+            // (The note may have cells of two languages this server has: one file's edits.)
+            const auto had = std::ranges::find(files, f->note, &LspFileEdit::path);
+            if (had != files.end()) had->edits.insert(had->edits.end(), std::make_move_iterator(made.begin()), std::make_move_iterator(made.end()));
+            else if (!made.empty()) files.push_back({f->note, std::move(made)});
+        }
+        e->files = std::move(files);
+        if (std::erase_if(e->ops, [&](const LspFileOp& o) { return file(o.path) || file(o.to); }) && e->unsupported.empty()) e->unsupported = "a cell moved to a file";
+    };
+    place(&m.loc.path, &m.loc.line, &m.loc.character);
+    for (size_t i = 0; i < m.places.size(); ++i) {
+        LspPlace& p = m.places[i];
+        const CellFile* f = file(p.path);
+        if (!f) continue;
+        RawRange r = i < m.ranges.size() ? m.ranges[i] : RawRange{p.line, p.col, p.line, p.end_col};
+        range(*f, &r);
+        p.path = f->note, p.line = r.l0, p.col = r.c0, p.end_col = r.c1;
+        if (i < m.ranges.size()) m.ranges[i] = r;
+    }
+    for (LspHierItem& h : m.hier) place(&h.at.path, &h.at.line, &h.at.character);
+    for (LspSymbol& y : m.symbols) place(&y.path, &y.line, &y.character);
+    for (RawLink& l : m.links) place(&l.at.path, &l.at.line, &l.at.character);
+    for (RawDiag& d : m.diags)
+        for (DiagRelated& x : d.related) place(&x.path, &x.line, &x.col);
+    edit(&m.wedit);
+    for (LspAction& a : m.actions) edit(&a.edit);
+    if (m.kind == kInShowDocument) place(&m.text, &m.range.l0, &m.range.c0);
+    if (m.kind == kInSwitch && file(m.text)) m.text.clear();
+}
+
 u32 Lsp::poll() {
     if (!impl_->inbox_->any.load(std::memory_order_acquire) && impl_->applies_.empty()) {
         flush_opens();
@@ -5288,7 +5954,10 @@ u32 Lsp::poll() {
         impl_->inbox_->any.store(false, std::memory_order_relaxed);
     }
     u32 news = 0;
+    settle();
+    for (const std::unique_ptr<Cells>& c : impl_->cells_) c->sync();  // (what an answer is about is the text its version says)
     for (In& m : in) {
+        if (!impl_->cell_files_.empty()) impl_->home(m);
         Server* s = nullptr;
         for (const std::unique_ptr<Server>& x : impl_->servers_)
             if (x->id == m.server) s = x.get();
@@ -5336,6 +6005,7 @@ u32 Lsp::poll() {
                 break;
             case kInDiagnostics: {
                 Document* d = doc_by_path(m.text);
+                if (!d && impl_->cell_files_.contains(m.text)) break;  // (cells no longer open: they are in no file)
                 if (d) {
                     if (m.version >= 0 && m.version != d->version) break;
                     convert_diags(*d, m.diags, s->caps.utf16);
@@ -5438,6 +6108,7 @@ u32 Lsp::poll() {
                 for (RawItem& r : m.items) {
                     CompletionItem& it = r.item;
                     if (r.has_range) {
+                        r.range = impl_->front_->home(r.range);
                         if (r.range.l0 != last_line || r.range.c0 != last_col) {
                             last_line = r.range.l0;
                             last_col = r.range.c0;
@@ -5458,8 +6129,10 @@ u32 Lsp::poll() {
                         }
                     }
                     for (RawItem::Extra& x : r.extra) {
-                        const u64 a = offset_at(b, x.r.l0, x.r.c0, s->caps.utf16), z = offset_at(b, x.r.l1, x.r.c1, s->caps.utf16);
-                        if (a <= z && z <= impl_->complete_first_edit_) it.extra.push_back({a, z, std::move(x.text)});
+                        LspTextEdit e{x.r.l0, x.r.c0, x.r.l1, x.r.c1, std::move(x.text)};
+                        if (!impl_->front_->edit_home(&e)) continue;
+                        const u64 a = offset_at(b, e.l0, e.c0, s->caps.utf16), z = offset_at(b, e.l1, e.c1, s->caps.utf16);
+                        if (a <= z && z <= impl_->complete_first_edit_) it.extra.push_back({a, z, std::move(e.text)});
                     }
                     impl_->items_.push_back(std::move(it));
                 }
@@ -5505,7 +6178,9 @@ u32 Lsp::poll() {
                 for (size_t i = 0; i < list.size() && i < m.ranges.size(); ++i) {
                     LspPlace& p = list[i];
                     const RawRange& r = m.ranges[i];
-                    const Document* d = doc_by_path(p.path);
+                    const Document* d = nullptr;
+                    for (const std::unique_ptr<Document>& x : impl_->docs_)
+                        if (x->server == s && x->shown() == p.path) d = x.get();
                     if (!d || p.line >= d->buf->line_count()) continue;
                     const u64 ls = d->buf->line_start(p.line);
                     const u64 le = p.line + 1 < d->buf->line_count() ? d->buf->line_start(p.line + 1) - 1 : d->buf->size();
@@ -5592,7 +6267,7 @@ u32 Lsp::poll() {
                 impl_->highlight_id_ = 0;
                 impl_->highlights_.clear();
                 for (size_t i = 0; i < m.ranges.size(); ++i) {
-                    const RawRange& r = m.ranges[i];
+                    const RawRange r = impl_->front_->home(m.ranges[i]);
                     const u64 a = offset_at(*impl_->front_->buf, r.l0, r.c0, s->caps.utf16), b = offset_at(*impl_->front_->buf, r.l1, r.c1, s->caps.utf16);
                     if (b > a) impl_->highlights_.push_back({a, b, m.use_kinds[i]});
                 }
@@ -5613,7 +6288,8 @@ u32 Lsp::poll() {
                     // (The narrowest one there, should they nest.)
                     u64 width = ~0ull;
                     for (const RawLink& r : m.links) {
-                        const u64 lo = offset_at(*impl_->front_->buf, r.r.l0, r.r.c0, s->caps.utf16), hi = offset_at(*impl_->front_->buf, r.r.l1, r.r.c1, s->caps.utf16);
+                        const RawRange on = impl_->front_->home(r.r);
+                        const u64 lo = offset_at(*impl_->front_->buf, on.l0, on.c0, s->caps.utf16), hi = offset_at(*impl_->front_->buf, on.l1, on.c1, s->caps.utf16);
                         if (lo <= impl_->link_at_ && impl_->link_at_ < hi && hi - lo < width) hit = &r, width = hi - lo;
                     }
                     if (hit && hit->url.empty() && !hit->at.valid() && !hit->resolve.empty()) {  // (its target still to be filled in: asked for)
@@ -5634,7 +6310,11 @@ u32 Lsp::poll() {
                 if (m.id != impl_->outline_id_ || !front_asked || impl_->front_ != impl_->outline_doc_) break;
                 impl_->outline_id_ = 0;
                 impl_->outline_ = std::move(m.symbols);
-                for (LspSymbol& y : impl_->outline_) y.offset = offset_at(*impl_->front_->buf, y.line, y.character, s->caps.utf16);
+                for (LspSymbol& y : impl_->outline_) {
+                    const RawRange at = impl_->front_->home({y.line, y.character, y.line, y.character});
+                    y.line = at.l0, y.character = at.c0;
+                    y.offset = offset_at(*impl_->front_->buf, y.line, y.character, s->caps.utf16);
+                }
                 news |= kOutline;
                 break;
             }
@@ -5672,6 +6352,7 @@ u32 Lsp::poll() {
                         impl_->rename_text_ = impl_->front_->buf->text(impl_->rename_lo_, impl_->rename_hi_ - impl_->rename_lo_);
                     }
                 } else {
+                    m.range = impl_->front_->home(m.range);
                     impl_->rename_lo_ = offset_at(*impl_->front_->buf, m.range.l0, m.range.c0, s->caps.utf16);
                     impl_->rename_hi_ = std::max(impl_->rename_lo_, offset_at(*impl_->front_->buf, m.range.l1, m.range.c1, s->caps.utf16));
                     impl_->rename_text_ = m.result_id.empty() ? impl_->front_->buf->text(impl_->rename_lo_, impl_->rename_hi_ - impl_->rename_lo_) : m.result_id;
@@ -5698,10 +6379,13 @@ u32 Lsp::poll() {
                 impl_->format_failed_ = m.flag;
                 Document* d = nullptr;  // (the file on the server that formatted it: its own, or one beside it)
                 for (const std::unique_ptr<Document>& x : impl_->docs_)
-                    if (x->key == impl_->format_key_ && x->server == s) d = x.get();
+                    if (x->key == impl_->format_key_ && x->server == s && x->uri == impl_->format_uri_) d = x.get();
                 if (!d || s != impl_->format_server_) break;
+                const bool one_cell = d->cells && !impl_->scratch_.empty();
+                close_scratch();
                 if (d->version == impl_->format_version_) {
                     for (LspTextEdit& t : m.edits) {
+                        if (one_cell && !d->cells->scratch(d->language, impl_->scratch_cell_, &t)) continue;
                         const u64 a = offset_at(*d->buf, t.l0, t.c0, s->caps.utf16), z = offset_at(*d->buf, t.l1, t.c1, s->caps.utf16);
                         if (z >= a) impl_->format_edits_.push_back({a, z, std::move(t.text)});
                     }
@@ -5744,7 +6428,8 @@ u32 Lsp::poll() {
                 d->lens_resolving.clear();
                 for (RawLens& r : m.lenses) {
                     CodeLens l;
-                    l.off = offset_at(*d->buf, r.r.l0, r.r.c0, s->caps.utf16);
+                    const RawRange at = d->home(r.r);
+                    l.off = offset_at(*d->buf, at.l0, at.c0, s->caps.utf16);
                     l.title = std::move(r.title);
                     l.name = std::move(r.name);
                     l.command = std::move(r.command);
@@ -5826,7 +6511,8 @@ u32 Lsp::poll() {
                 const Buffer& b = *d->buf;
                 for (RawHint& h : m.hints) {
                     InlayHint x;
-                    x.off = offset_at(b, h.line, h.character, s->caps.utf16);
+                    const RawRange at = d->home({h.line, h.character, h.line, h.character});
+                    x.off = offset_at(b, at.l0, at.c0, s->caps.utf16);
                     x.label = std::move(h.label);
                     x.kind = h.kind;
                     x.pad_left = h.pad_left;
@@ -5857,6 +6543,24 @@ u32 Lsp::poll() {
                 // asked, which it still is: the version is the same.)
                 const Buffer& b = *d->buf;
                 d->tokens = std::move(m.decoded);
+                if (d->cells) {  // (places in its cells' file: each line's are as far into the note's line, after what is in front of it)
+                    const std::string& code = d->code;
+                    u32 line = 0;
+                    size_t from = 0, to = std::min(code.find('\n'), code.size());
+                    const LspCell* cell = nullptr;
+                    u64 there = 0;
+                    std::erase_if(d->tokens, [&](SemanticToken& t) {
+                        while (t.start > to && to < code.size()) {
+                            from = to + 1, to = std::min(code.find('\n', from), code.size());
+                            ++line, cell = nullptr;
+                        }
+                        if (!cell && !(cell = cell_at(d->cells->cells, line, d->language))) return true;
+                        there = b.line_start(line) + cell->cut[line - cell->line];
+                        const u64 a = there + (t.start - from), z = there + (std::min<u64>(t.end, to) - from);
+                        t.start = a, t.end = z;
+                        return a >= z;
+                    });
+                }
                 if (auto c = std::ranges::find(s->caps.token_types, std::string_view("comment")); c != s->caps.token_types.end())
                     drop_device_lines(b, d->tokens, static_cast<u16>(c - s->caps.token_types.begin()));
                 ++d->tokens_gen;
@@ -5934,7 +6638,7 @@ const std::vector<ProblemFile>& Lsp::problems() {
     };
     for (const std::unique_ptr<Document>& d : impl_->docs_) {
         if (d->diags.empty() || d->key == kAttached || system_header(d->path)) continue;
-        ProblemFile& f = file(d->path);
+        ProblemFile& f = file(d->shown());
         f.key = d->key;
         const Buffer& b = *d->buf;
         for (const Diagnostic& x : d->diags) {

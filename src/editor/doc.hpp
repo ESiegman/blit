@@ -16,6 +16,7 @@
 #include "folds.hpp"
 #include "githunk.hpp"
 #include "highlight.hpp"
+#include "lspcells.hpp"
 #include "syntax.hpp"
 
 namespace blit {
@@ -52,6 +53,8 @@ enum class DocKind : u8 { kText, kTerminal, kProfile, kTrace, kMarkdown, kImage,
 
 struct Doc {
     Editor ed;
+    std::vector<LspCell> cells;  // the code in a Markdown file's cells, as of cells_rev (BufferAccess::doc_cells)
+    u64 cells_rev = ~0ull;
     Syntax syntax;  // after ed: it must let go of the buffer first
     Folds folds;    // what is folded away (listening to ed while there is any)
     Folds made;     // the folds one made (zf, Vim's manual ones): kept while open too, for zc to close again

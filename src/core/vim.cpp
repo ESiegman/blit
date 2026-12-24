@@ -2836,7 +2836,11 @@ bool Vim::scope_object(Editor& ed, const Scope& s, bool around, u64* lo, u64* hi
     if (around) {
         u64 after = b;
         while (after < ed.line_end(lb) && (p.at(after) == ' ' || p.at(after) == '\t')) ++after;
-        if (first_nonblank(ed, la) == a && after == ed.line_end(lb)) {
+        // (In a cell of a note, a quote's marks before it are no code of the line's.)
+        u64 before = first_nonblank(ed, la), cell_lo = 0, cell_hi = 0;
+        if (before < a && p.at(before) == '>' && code_around && code_around(a, &cell_lo, &cell_hi))
+            while (before < a && (p.at(before) == '>' || p.at(before) == ' ' || p.at(before) == '\t')) ++before;
+        if (before == a && after == ed.line_end(lb)) {
             *lo = ed.buf.line_start(la);
             *hi = next_line(lb);
             *linewise = true;
@@ -3040,7 +3044,9 @@ void Vim::around(const Editor& ed, u64 cur, Around* a) const {
     constexpr u64 kWhole = 8u << 20, kReach = 2u << 20;
     const u64 size = ed.buf.size();
     u64 hi = size;
-    if (size > kWhole) {
+    if (code_around && code_around(cur, &a->base, &hi)) {
+        // (a cell of a note: its own lines)
+    } else if (size > kWhole) {
         a->base = ed.buf.line_start(ed.buf.line_of(cur > kReach ? cur - kReach : 0));
         hi = ed.line_end(ed.buf.line_of(std::min(cur + kReach, size)));
     }

@@ -633,6 +633,10 @@ private:
     void sync_syntax();
     void settle_syntax();
     std::string file_language() const;
+    const std::vector<LspCell>& doc_cells(Doc& d) const;  // (BufferAccess has these three)
+    const LspCell* front_cell() const;
+    std::string code_language() const;
+    bool code_around(u64 at, u64* lo, u64* hi) const;
     void want_grammars();
     void sync_grammars();
     void grammar_install();  // the grammar of the file in front's language, fetched and built (a command)
@@ -3019,8 +3023,8 @@ private:
     // A file formatted by its language's program (appsource.cpp).
     std::pair<u32, bool> format_indent();  // the file in front's indentation for a server's formatting: a level's columns, and whether in spaces
     bool format_with_program();  // the file in front by its language's format.programs entry (false: none), waited for (2 s at most)
-    bool format_program_spec(const Doc& d, struct EngineSpec* spec);
-    void format_program_take(Doc& d, const struct EngineExit& ex, std::string out, const std::string& err, const std::string& program, const std::string& host);
+    bool format_program_spec(const Doc& d, struct EngineSpec* spec, const LspCell* cell = nullptr);  // (cell: only that one, by its own language's program)
+    void format_program_take(Doc& d, const struct EngineExit& ex, std::string out, const std::string& err, const std::string& program, const std::string& host, const LspCell* cell = nullptr);
     bool format_soon(bool then_save, bool changed_only);  // the same off the main thread, then saved if asked (false: no program)
     bool formatting(u64 doc) const;  // (its program is formatting it: the status bar says so)
     void save_key();                 // Cmd+S, :w: save(), formatted first without waiting (format_soon)

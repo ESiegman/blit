@@ -23,6 +23,7 @@
 #include "appmarkdown.hpp"
 #include "appgit.hpp"
 #include "json.hpp"
+#include "notecells.hpp"
 #include "jsproject.hpp"
 #include "appemb.hpp"
 #include "apprtt.hpp"
@@ -862,6 +863,47 @@ std::string App::file_language() const {
     return Syntax::language_for(pane_->doc->ed.path, first, cfg_.grammars);
 }
 
+const std::vector<LspCell>& App::doc_cells(Doc& d) const {
+    if (d.cells_rev == d.ed.revision()) return d.cells;
+    d.cells_rev = d.ed.revision();
+    d.cells.clear();
+    if (d.ed.buf.size() > kCellsMost || !d.has_own_text() || doc_language(d) != "markdown") return d.cells;
+    // (A language blit has no grammar for may still have a server: by its
+    // name, as one blit does not know at all is, "text".)
+    d.cells = note_code_cells(d.ed.buf.text(0, d.ed.buf.size()), [&](const std::string& name) {
+        std::string lang = Syntax::language_called(name, cfg_.grammars);
+        const auto served = [&](const LspServer& s) { return s.enabled && std::ranges::find(s.languages, name) != s.languages.end(); };
+        if (lang.empty() && (std::ranges::any_of(builtin_lsp_servers(), served) || std::ranges::any_of(cfg_.lsp_servers, served))) lang = name;
+        return lang.empty() ? std::string("text") : lang;
+    });
+    return d.cells;
+}
+
+const LspCell* App::front_cell() const {
+    Doc* d = pane_ ? pane_->doc : nullptr;
+    if (!d) return nullptr;
+    const std::vector<LspCell>& cells = doc_cells(*d);
+    return cells.empty() ? nullptr : cell_at(cells, static_cast<u32>(d->ed.buf.line_of(d->ed.cursor())));
+}
+
+std::string App::code_language() const {
+    const LspCell* cell = front_cell();
+    return cell ? cell->language : file_language();
+}
+
+bool App::code_around(u64 at, u64* lo, u64* hi) const {
+    Doc* d = pane_ ? pane_->doc : nullptr;
+    *lo = 0, *hi = d ? d->ed.buf.size() : 0;
+    if (!d) return false;
+    const Buffer& b = d->ed.buf;
+    const std::vector<LspCell>& cells = doc_cells(*d);
+    const LspCell* cell = cells.empty() ? nullptr : cell_at(cells, static_cast<u32>(b.line_of(std::min(at, b.size()))));
+    if (!cell) return false;
+    *lo = b.line_start(cell->line);
+    *hi = cell->end() < b.line_count() ? b.line_start(cell->end()) : b.size();
+    return true;
+}
+
 // Asks for the grammars the settings want installed and that are not: the
 // ones listed under [syntax] install and, with auto_install, the open
 // file's. Fetching and building happen on the installer's thread;
@@ -873,6 +915,9 @@ void App::want_grammars() {
     if (cfg_.syntax_auto_install) {
         const std::string lang = file_language();
         if (!lang.empty() && find_grammar(list, lang)) wanted.push_back(lang);
+        if (pane_ && pane_->doc)
+            for (const LspCell& c : doc_cells(*pane_->doc))  // (a note's cells')
+                if (find_grammar(list, c.language)) wanted.push_back(c.language);
     }
     // (And what each is installed along with, which one installed before it was may lack.)
     for (size_t i = 0, n = wanted.size(); i < n; ++i)
@@ -906,7 +951,9 @@ void App::sync_grammars() {
         for_each_doc([&] {
             const std::string own = grammar_parser(list, file_language());
             const GrammarSource* g = find_grammar(list, own);
-            const bool along = g && std::ranges::find(g->with, d.name) != g->with.end() && pane_->doc->syntax.active();  // (what it is installed along with: painted again, with it)
+            const bool along = pane_->doc->syntax.active() &&  // (what it is installed along with, or a note's cell is in: painted again, with it)
+                               ((g && std::ranges::find(g->with, d.name) != g->with.end()) ||
+                                std::ranges::any_of(doc_cells(*pane_->doc), [&](const LspCell& c) { return grammar_parser(list, c.language) == d.name; }));
             if (!along && (d.name != own || (pane_->doc->syntax.active() && pane_->doc->syntax.language() == d.name))) return;
             stop_syntax();
             start_syntax(static_cast<u64>(std::max(0.0, pane_->doc->scroll_y)) / static_cast<u64>(text_ch()));
@@ -960,7 +1007,8 @@ std::vector<std::pair<u32, std::string>> App::code_captures(const std::string& l
 // the bottom line says when it is in (sync_grammars), and the file is
 // coloured then.
 void App::grammar_install() {
-    const std::string lang = file_language();
+    // (At a note's cell, its language's, once the note has its own.)
+    const std::string lang = grammar_missing() ? file_language() : code_language();
     if (lang.empty()) return notify("This file has no language");
     const std::string name = language_name(lang, cfg_.grammars);
     const std::vector<GrammarSource> list = grammar_list(cfg_.grammars);

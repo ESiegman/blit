@@ -132,6 +132,10 @@ public:
     // Every tab with text a server could have is open on one (didOpen and
     // didClose follow the tabs); and a document about to go is let go of.
     void lsp_reconcile();
+    void cells_reconcile(Doc& d, bool wanted, bool one_folder, const std::function<const std::vector<LspServer>&(const std::string& folder)>& list_of);
+    void none_installed(const std::string& lang, const std::vector<LspServer>& mine, const std::string& folder);
+    void cell_look(u64 off);
+    void cell_free();
     std::string why_none(const Doc& d);  // (why it has no server, in words)
     void lsp_forget(const Doc& d);
     void lsp_saved_new(const Doc& d);  // (a file saved: its server tried again, if none took it before)

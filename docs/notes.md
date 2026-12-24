@@ -15,6 +15,7 @@ On this page:
 - [Links between notes](#links-between-notes)
 - [Capturing a note from code](#capturing-a-note-from-code)
 - [What is written in a note](#what-is-written-in-a-note)
+- [Code in cells](#code-in-cells)
 - [Finding in notes](#finding-in-notes)
 - [The index](#the-index)
 
@@ -260,6 +261,37 @@ pasted or dropped into a note, and a note as a PDF (`\Ne`):
 [Citations](files.md#citations), [Pictures put into a
 document](files.md#pictures-put-into-a-document) and [Export to
 PDF](files.md#export-to-pdf).
+
+## Code in cells
+
+The code in a note's cells has the tools a file of code has. All the cells
+of one language in a note are one file to its language server, in the order
+they are written, so a name from an earlier cell completes in a later one.
+Nothing is run for it, and no cell has to have been run.
+
+| In a cell | It is |
+|---|---|
+| Completions, hover, signatures, definitions, references, errors | The cell's [language server's](code.md#language-servers), with the keys they have in a file of code. Each language in the note has a server of its own |
+| Rename (`F2`) | Every use in the note's cells of that language, and in the project files the server knows |
+| Format (`\cf`, Option+Shift+F) | That cell alone, by its language's [program](code.md#renaming-formatting-and-fixes) or its server. Outside a cell, the note, if Markdown has a program |
+| Colours, folding, matching brackets | The cell's grammar's, where it is installed |
+| [Snippets](code.md#snippets), [postfix templates](code.md#postfix-templates), comments, indentation | The cell's language's |
+| Vim's text objects (`if`, `af`, `ac`, `in`, `aa`), `%`, moving an item, splitting a list | Of the cell's code: they stop at its ends |
+
+The word after the fence names the language (`python` or `py`, `cpp` or
+`c++`). A cell in a list or a quote is read without the spaces or the `>`
+in front of its lines, and what is changed in it gets them back.
+` ```output ` is what a cell printed, not code.
+
+A language with no server installed is named, with what would install it,
+and the other cells' servers go on. Language servers are for cells of notes in
+[the notes folder](#the-notes-folder); the rest works in any Markdown file.
+A server started for a note works from the notes folder, or from the folder
+nearest the note that has its project file (a `pyproject.toml`, say).
+
+Some limits: saving a note does not format its cells or organize their
+imports, the outline is the note's headings, and a note over 2 MB has none
+of this but the colours.
 
 ## Finding in notes
 

@@ -18,6 +18,7 @@
 
 namespace blit {
 
+struct LspCell;
 struct SyntaxStructure;
 struct Doc;
 
@@ -32,6 +33,11 @@ public:
     virtual Doc* find_doc(u64 id) = 0;
     virtual std::vector<Doc*> open_docs() = 0;
     virtual std::string doc_language(const Doc& d) = 0;
+    // The code in a Markdown file's cells (its fenced blocks), as its text
+    // is now, each by blit's name for its language (notecells.hpp); none in
+    // any other file. The one the front document's cursor is in (null: none).
+    virtual const std::vector<LspCell>& doc_cells(Doc& d) = 0;
+    virtual const LspCell* front_cell() = 0;
     // A new tab beside the one in front, its document filled in before it
     // is shown; a tab brought to the front (its split focused); the view in
     // front scrolled to its cursor.
@@ -45,6 +51,12 @@ public:
     // snippet's body (as a language server writes one) put in place of
     // bytes `from` to `to` there, its tab stops stepped through.
     virtual std::string front_language() = 0;
+    // The language of the code at the cursor: its cell's in a Markdown file
+    // ("text" for a cell of none known), else the file's.
+    virtual std::string code_language() = 0;
+    // The bytes of the file in front that are one text of code with the one
+    // at `at`: its cell's in a note, else all of them (false).
+    virtual bool code_around(u64 at, u64* lo, u64* hi) = 0;
     virtual bool inserting() = 0;
     virtual void snippet(std::string_view body, u64 from, u64 to, const std::string& selected) = 0;
 

@@ -26,7 +26,7 @@ std::vector<std::string> NumberFeature::hover(u64 off) const {
     if (le - ls > 4096) return {};
     const std::string text = d.ed.buf.text(ls, le - ls);
     NumberLit n;
-    if (!number_at(text, static_cast<size_t>(off - ls), &n, c_like(docs_.front_language()))) return {};
+    if (!number_at(text, static_cast<size_t>(off - ls), &n, c_like(docs_.code_language()))) return {};
     if (!n.is_float && n.value < 10 && n.base == 10) return {};  // (a 0 or a 7: nothing to say)
     return number_views(n);
 }
@@ -38,7 +38,7 @@ void NumberFeature::cycle() {
     const u64 cur = ed.cursor(), line = ed.buf.line_of(cur), ls = ed.buf.line_start(line), le = ed.line_end(line);
     const std::string text = ed.buf.text(ls, le - ls);
     NumberLit n;
-    const bool c = c_like(docs_.front_language());
+    const bool c = c_like(docs_.code_language());
     // (At the cursor; else the first one after it on the line, as Ctrl-A finds one.)
     bool found = number_at(text, static_cast<size_t>(cur - ls), &n, c);
     for (size_t at = static_cast<size_t>(cur - ls); !found && at < text.size(); ++at)
