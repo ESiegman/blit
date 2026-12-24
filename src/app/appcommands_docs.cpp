@@ -22,6 +22,7 @@
 #include "appexport.hpp"
 #include "appnotelinks.hpp"
 #include "apppicturelink.hpp"
+#include "appnotecards.hpp"
 #include "appnotes.hpp"
 #include "applog.hpp"
 #include "appregexengines.hpp"
@@ -55,6 +56,7 @@ BLIT_COMMANDS(Docs, 1500) {
         else notes().tasks();
     });
     cmds.own("Tick the task on this line", {}, [this] { notes().tick_here(); }).needs |= kNeedText;
+    cmds.own("Review the cards in notes", {}, [this] { note_cards().review(); });
     cmds.own("Capture a note\xE2\x80\xA6", {}, [this] { notes().capture(); });
     cmds.own("Follow the link to a note", {}, [this] { note_links().follow_here(); }).needs |= kNeedText;
     cmds.own("Peek at the linked note", {}, [this] { note_links().peek_here(); }).needs |= kNeedText;

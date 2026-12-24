@@ -336,6 +336,7 @@
 
 ---------------------------------------------------------------- notes
 -- blit.opt.notes.folder = "~/Notes"  -- the folder your notes are in: Markdown files, in any folders inside it
+-- blit.opt.notes.new_cards = 20      -- how many cards never asked before a day's review begins with
 
 ---------------------------------------------------------------- the Markdown preview
 -- blit.opt.markdown.web_pictures = false  -- fetch its pictures on the web (kept in blit's cache); off, their alt text shows, as a link

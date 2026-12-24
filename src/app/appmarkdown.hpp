@@ -5,6 +5,7 @@
 // (nbview.cpp), which is one of these beside the script of its cells;
 // presenting a Markdown file slide by slide. Its pictures are the pictures'
 // (appimage.hpp). A feature of its own, through the parts of AppCore it takes.
+#include <functional>
 #include <memory>
 #include <span>
 #include <string>
@@ -36,6 +37,15 @@ struct MathHover;  // (lspaccess.hpp)
 // A code block's colours for the preview's inks, by the grammar its word
 // names (an MdCodeFn's work; a worker's call).
 bool markdown_code_colours(std::string_view word, std::string_view code, std::span<const GrammarSource> grammars, const SyntaxOptions& opt, std::vector<u8>* inks);
+// A page of Markdown another feature writes and gives keys of its own (the
+// cards' review), drawn as a preview is.
+struct MdPage {
+    std::string text;
+    std::string path;  // the file its links and pictures are found from, as if it were in it ("" none)
+    std::function<bool(const SDL_KeyboardEvent&)> key;  // asked before the preview's own keys
+    std::function<void()> frame;                        // before each frame it is on show
+};
+
 class MarkdownFeature {
 public:
     MarkdownFeature(CiteFeature& cites, NoteLinksFeature& notes, BufferAccess& docs, PanelHost& panels, TaskRunner& tasks, Status& status, Workspace& workspace, NotebookAccess& notebooks,
@@ -54,6 +64,10 @@ public:
     void open();
     u64 present();
     bool slide(Doc& view, int by);
+
+    // A page put in its tab: `tab`'s, else a new one after the one in front,
+    // with the keyboard. Which tab it is.
+    u64 page(u64 tab, const std::string& title, MdPage page);
 
     // The previews on show drawn (their text handed to the worker when it
     // changed); the keys, the wheel and a click, for the one they are for.

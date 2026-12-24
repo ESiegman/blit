@@ -453,6 +453,14 @@ if(BLIT_DEV)
   add_executable(blit_notetasks_test tests/notetasks_test.cpp src/editor/notetasks.cpp src/editor/noterepeat.cpp src/editor/notetemplate.cpp src/editor/notemd.cpp)
   target_link_libraries(blit_notetasks_test PRIVATE blit_core)
   add_test(NAME notetasks COMMAND blit_notetasks_test)
+  # When a card is asked again: the published scheduler's own examples (tests/cardschedule_test.cpp).
+  add_executable(blit_cardschedule_test tests/cardschedule_test.cpp src/editor/cardschedule.cpp)
+  target_link_libraries(blit_cardschedule_test PRIVATE blit_core)
+  add_test(NAME cardschedule COMMAND blit_cardschedule_test)
+  # Cards read from notes, their ids, their history and which comes next (tests/notecards_test.cpp).
+  add_executable(blit_notecards_test tests/notecards_test.cpp src/editor/notecards.cpp src/editor/cardschedule.cpp src/editor/notetasks.cpp src/editor/noterepeat.cpp src/editor/notetemplate.cpp src/editor/notemd.cpp)
+  target_link_libraries(blit_notecards_test PRIVATE blit_core)
+  add_test(NAME notecards COMMAND blit_notecards_test)
   # Links between notes: which one a link names, names completed, mentions, a move's edits, the tabs' rows (tests/notelinks_test.cpp).
   add_executable(blit_notelinks_test tests/notelinks_test.cpp src/editor/notelinks.cpp src/editor/notemd.cpp)
   target_link_libraries(blit_notelinks_test PRIVATE blit_core)
@@ -558,7 +566,7 @@ if(BLIT_DEV)
     add_test(NAME statedb COMMAND blit_statedb_test)
     # The notes' index: read, kept as the files change, searched by words,
     # tag: and path:, made again when lost (tests/notesdb_test.cpp).
-    add_executable(blit_notesdb_test tests/notesdb_test.cpp src/editor/notesindex.cpp src/editor/notesdb.cpp src/editor/notelinks.cpp src/editor/notemd.cpp src/editor/watch.cpp)
+    add_executable(blit_notesdb_test tests/notesdb_test.cpp src/editor/notesindex.cpp src/editor/notesdb.cpp src/editor/notecards.cpp src/editor/cardschedule.cpp src/editor/notetasks.cpp src/editor/noterepeat.cpp src/editor/notetemplate.cpp src/editor/notelinks.cpp src/editor/notemd.cpp src/editor/watch.cpp)
     target_link_libraries(blit_notesdb_test PRIVATE blit_core)
     add_test(NAME notesdb COMMAND blit_notesdb_test)
     add_executable(blit_filetx_test tests/filetx_test.cpp)

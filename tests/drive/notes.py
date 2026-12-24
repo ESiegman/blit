@@ -6,7 +6,8 @@ box is open, is found at once. The Notes window (`blit --notes`): the one
 window from wherever it is opened, its session, what it leaves out, and the
 notes made (from templates, a day's), linked and captured, and their tasks
 listed and ticked, those that repeat moved on to their next day, those that
-need another left out until it is done. Links between notes: names completed
+need another left out until it is done. The cards in notes asked, graded and
+found again wherever they were moved. Links between notes: names completed
 after [[, a link followed (its note made, if there is none), peeked at and
 its uses listed, the Links and Tags tabs, and a note renamed with every link
 to it. Notes and sections embedded in others and pictures, drawn in the
@@ -339,6 +340,69 @@ def test_tasks_wait(t):
     t.check("h: a heading a day", "Tue Jan 1 2999 2 2h 45m | " + lexer in rows("key:h;"), True)
     t.check("h: a heading a note", rows("key:h;"), " | ".join([loop, "Compilers 2 3h 30m", lexer, parser, "Inbox 1", book, "Lab 1 45m", report, said_loop]))
     t.check("done: what waited for it is there", rows("key:w;key:h;key:Down;key:Down;key:Space;"), " | ".join([loop.replace(">", ""), "Later 1 45m", ">" + lexer.replace("[ ]", "[x]"), report, "No due date 2 1h 30m", parser, book]))
+
+
+def test_cards(t):
+    # The day's cards asked, drawn, and graded by key: the first grade names
+    # a card in its note, each is a line in cards.log, and reworded, moved to
+    # another note or with its note not saved, a card keeps its history.
+    d = setup(t)
+    note, log = os.path.join(d, "math/Groups.md"), os.path.join(d, "cards.log")
+    text = "# Groups\n\nQ: What is $e x$?\nA: Just `x`:\n```cpp\nint x;\n```\n\nQ: Is $x y = y x$?\nA: Not always.\n"
+    with open(note, "w") as f:
+        f.write(text)
+    t.init(INIT + 'blit.opt.notes.folder = "%s"\nblit.opt.notes.new_cards = 1\n' % d)
+    b = window(t, d, size="1200x900")
+    page = lambda script="": " / ".join(l.strip() for l in b(script + "noteswait;frame;mdwait;mddump") if l.strip()).replace("\u00a0", " ")
+    names = lambda: re.findall(r"id:(\w+)", read(note))
+    grades = lambda: [l.split()[2:] for l in read(log).splitlines() if not l.startswith("#")]
+
+    out = page("command:Review the cards in notes;")
+    t.check("asked, its answer not shown", ["Groups" in out, "0 due, 1 new" in out, "What is" in out, "Just" in out], [True, True, True, False])
+    out = page("key:Space;")
+    t.check("the answer, its code, when it comes back", ["Just" in out, "int x;" in out, "10 min" in out, "8 days" in out], [True] * 4)
+    t.check("nothing written yet", (read(note), os.path.exists(log)), (text, False))
+    out = page("key:1;")
+    t.check("forgotten: asked again in the same sitting", ["1 due" in out, "What is" in out, "Just" in out], [True, True, False])
+    first = names()[0] if names() else "none"
+    t.check("named in its note, and nothing else there", read(note), text.replace("$e x$?", "$e x$? id:" + first))
+    t.check("in the log", grades(), [[first, "again"]])
+    out = page("key:Space;key:4;")
+    t.check("done, the other for another day", ["Done for today" in out, "2 reviews" in out, "1 new card waits" in out], [True] * 3)
+    out = page("key:u;")
+    t.check("taken back: asked again", ("What is" in out, grades()), (True, [[first, "again"]]))
+    page("key:Space;key:4;")
+    out = page("key:n;")
+    t.check("n: the other now", "y x" in out or "Is" in out, True)
+    page("key:Space;key:Space;")
+    t.check("Space again: good", (len(names()), [g for _, g in grades()]), (2, ["again", "easy", "good"]))
+
+    # Reworded and moved to another note by another program, and long overdue.
+    with open(log, "w") as f:
+        f.write("2020-01-01 10:00:00 %s easy\n" % first)
+    b.close()
+    with open(note, "w") as f:
+        f.write("# Groups\n")
+    with open(os.path.join(d, "Compilers.md"), "a") as f:
+        f.write("\n- Q: What is the unit? id:%s\n  A: One.\n" % first)
+    b = window(t, d, size="1200x900")
+    out = page("command:Review the cards in notes;")
+    t.check("moved and reworded: due, not new", ["Compilers" in out, "1 due" in out, "new" in out, "What is the unit?" in out, "id:" in out], [True, True, False, True, False])
+    out = page("key:Space;")
+    t.check("its history: long remembered, good is months or years", re.search(r"3 Good, \S+ (month|year)s", out) is not None, True)
+    b("key:e;settle:5000;frame")
+    t.check("e: its note, at the card", re.search(r"Compilers\.md \| Ln (\d+)", b("statusdump")[-1]).group(1) if "Compilers.md" in b("statusdump")[-1] else "none", "8")
+
+    # A note with changes not saved: its card as it is there, named there.
+    inbox = os.path.join(d, "Inbox.md")
+    b("open:%s;settle:5000;frame;key:cmd+A;text:Q: typed?;key:Return;text:A: yes;frame" % inbox)
+    page("command:Review the cards in notes;key:Space;key:3;")
+    out = page()
+    t.check("typed, not saved: asked", "typed?" in out, True)
+    page("key:Space;key:3;")
+    t.check("the file not written under it", read(inbox), NOTES["Inbox.md"])
+    b("open:%s;settle:5000;frame;save;settle" % inbox)
+    t.check("named, and saved with the rest", re.fullmatch(r"Q: typed\? id:\w{6}\nA: yes", read(inbox).strip()) is not None, True)
 
 
 def test_daily(t):

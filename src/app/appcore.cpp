@@ -207,6 +207,7 @@
 #include "appexport.hpp"
 #include "appnotelinks.hpp"
 #include "apppicturelink.hpp"
+#include "appnotecards.hpp"
 #include "appnotes.hpp"
 #include "builds.hpp"
 #include "appspell.hpp"
@@ -2452,6 +2453,7 @@ struct App::Features {
     SysCanvasFeature sys_canvas{diagram_tabs, core, core, core, core, core};
     DiagramRunFeature diagram_runs{core, core, core, core};
     MarkdownFeature md_preview{citing, note_links, core, core, core, core, core, core, core, core, core, core, core};
+    NoteCardsFeature note_cards{notes, md_preview, core, core, core, core};
     ExportFeature exporting{citing, notes, note_links, md_preview, pdfs, core, core, core, core, core};
     LeaderFeature command_menu{core, core, core, core, core, core, core, core};
     DesktopFeature desktop{core, core, core, core, core, core, core};
@@ -2498,6 +2500,7 @@ LibraryFeature& App::doc_library() { return features().doc_library; }
 NotesFeature& App::notes() { return features().notes; }
 CiteFeature& App::cites() { return features().citing; }
 PictureLinkFeature& App::picture_links() { return features().picture_linking; }
+NoteCardsFeature& App::note_cards() { return features().note_cards; }
 ExportFeature& App::exports() { return features().exporting; }
 NoteLinksFeature& App::note_links() { return features().note_links; }
 HexDiffFeature& App::hexdiffs() { return features().hexdiffs; }

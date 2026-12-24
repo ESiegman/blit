@@ -33,7 +33,7 @@ constexpr char kOpen = '\x01', kClose = '\x02';  // round what is found, in what
 
 // What is kept, and how it is read from a note: the index's file is named
 // with this, so a change of either is a new number, and a new index.
-constexpr int kVersion = 2;
+constexpr int kVersion = 3;
 
 StateSchema schema() {
     StateSchema s;
@@ -49,6 +49,8 @@ StateSchema schema() {
                             "CREATE TABLE tasks(note INTEGER, n INTEGER, line INTEGER, mark INTEGER, indent INTEGER, done INTEGER, due TEXT NOT NULL, text TEXT NOT NULL,"
                             " repeat TEXT NOT NULL, last TEXT NOT NULL, id TEXT NOT NULL, needs TEXT NOT NULL, effort INTEGER, streak INTEGER,"
                             " PRIMARY KEY(note, n)) WITHOUT ROWID;"
+                            "CREATE TABLE cards(note INTEGER, n INTEGER, line INTEGER, id_from INTEGER, id_to INTEGER, id TEXT NOT NULL, heading TEXT NOT NULL, question TEXT NOT NULL,"
+                            " answer TEXT NOT NULL, PRIMARY KEY(note, n)) WITHOUT ROWID;"
                             "CREATE VIRTUAL TABLE words USING fts5(title, aliases, body, tokenize = 'unicode61 remove_diacritics 2');"
                             // (A word in a note's name counts for more than one in its text.)
                             "INSERT INTO words(words, rank) VALUES('rank', 'bm25(10.0, 8.0, 1.0)');",
@@ -359,7 +361,7 @@ bool NotesDb::update(const std::vector<File>& files, Known& have, Look* look) {
     }
     // (Each table's rows of a note, before the note itself.)
     const auto forget = [&](const std::vector<StateRow>& paths) {
-        for (const char* t : {"aliases", "links", "tags", "tasks"})
+        for (const char* t : {"aliases", "links", "tags", "tasks", "cards"})
             if (!db_->exec_each("DELETE FROM " + std::string(t) + " WHERE note = (SELECT id FROM notes WHERE path = ?)", paths, &look->why)) return false;
         return db_->exec_each("DELETE FROM words WHERE rowid = (SELECT id FROM notes WHERE path = ?)", paths, &look->why) &&
                db_->exec_each("DELETE FROM notes WHERE path = ?", paths, &look->why);
@@ -398,7 +400,7 @@ bool NotesDb::update(const std::vector<File>& files, Known& have, Look* look) {
         }
         const bool ok = db_->transaction(
             [&] {
-                std::vector<StateRow> paths, notes, words, aliases, links, tags, tasks;
+                std::vector<StateRow> paths, notes, words, aliases, links, tags, tasks, cards;
                 for (const One& o : some) paths.push_back({o.file->path});
                 if (!forget(paths)) return false;
                 const std::optional<StateValue> last = db_->one("SELECT coalesce(max(id), 0) FROM notes");
@@ -418,6 +420,7 @@ bool NotesDb::update(const std::vector<File>& files, Known& have, Look* look) {
                         tags.push_back({id, n++, i64{t.line}, static_cast<i64>(t.from - (nl == std::string::npos ? 0 : nl + 1)), t.name, str_lower(t.name)});
                     }
                     for (i64 n = 0; const NoteTask& t : o.note.tasks) tasks.push_back({id, n++, i64{t.line}, i64{t.mark}, i64{t.indent}, int{t.done}, t.due, t.text, t.repeat, t.last, t.id, joined(t.needs), i64{t.effort}, i64{t.streak}});
+                    for (i64 n = 0; const NoteCard& c : note_cards(o.body, o.note)) cards.push_back({id, n++, i64{c.line}, i64{c.id_from}, i64{c.id_to}, c.id, c.heading, c.question, c.answer});
                     words.push_back({id, std::string(note_title(o.file->path)), std::move(names), std::move(o.body)});
                 }
                 return db_->exec_each("INSERT INTO notes(id, path, dir, date, modified, size) VALUES(?, ?, ?, ?, ?, ?)", notes, &look->why) &&
@@ -425,7 +428,8 @@ bool NotesDb::update(const std::vector<File>& files, Known& have, Look* look) {
                        db_->exec_each("INSERT INTO aliases VALUES(?, ?, ?)", aliases, &look->why) &&
                        db_->exec_each("INSERT INTO links VALUES(?, ?, ?, ?, ?, ?, ?, ?)", links, &look->why) &&
                        db_->exec_each("INSERT INTO tags VALUES(?, ?, ?, ?, ?, ?)", tags, &look->why) &&
-                       db_->exec_each("INSERT INTO tasks VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)", tasks, &look->why);
+                       db_->exec_each("INSERT INTO tasks VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)", tasks, &look->why) &&
+                       db_->exec_each("INSERT INTO cards VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?)", cards, &look->why);
             },
             &look->why);
         if (!ok) return false;
@@ -560,6 +564,24 @@ std::vector<NoteTaskIn> NotesDb::tasks(bool open_only) {
                    out.push_back(std::move(t));
                    return true;
                });
+    return out;
+}
+
+std::vector<NoteCardIn> NotesDb::cards() {
+    std::vector<NoteCardIn> out;
+    db_->query("SELECT n.path, c.line, c.id_from, c.id_to, c.id, c.heading, c.question, c.answer FROM cards c JOIN notes n ON n.id = c.note ORDER BY n.path, c.n", {}, [&](const StateRow& r) {
+        NoteCardIn c;
+        c.path = r[0].text();
+        c.card.line = static_cast<u32>(r[1].integer());
+        c.card.id_from = static_cast<u32>(r[2].integer());
+        c.card.id_to = static_cast<u32>(r[3].integer());
+        c.card.id = r[4].text();
+        c.card.heading = r[5].text();
+        c.card.question = r[6].text();
+        c.card.answer = r[7].text();
+        out.push_back(std::move(c));
+        return true;
+    });
     return out;
 }
 

@@ -96,6 +96,7 @@ class CiteFeature;
 class ExportFeature;
 class NoteLinksFeature;
 class PictureLinkFeature;
+class NoteCardsFeature;
 class NotesFeature;
 class HexDiffFeature;
 class ForwardFeature;
@@ -2065,6 +2066,7 @@ private:
     CiteFeature& cites();
     PictureLinkFeature& picture_links();
     ExportFeature& exports();
+    NoteCardsFeature& note_cards();
     HexDiffFeature& hexdiffs();
     ForwardFeature& forwards();
     FpgaResultsFeature& fpga_runs();

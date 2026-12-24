@@ -88,6 +88,16 @@ public:
     // heading where there is no such template; *start: what it was given, if
     // it was made now.
     std::string made_note(const std::string& file, std::string* why, NoteStart* start = nullptr, const std::string& from = {});
+    // For the cards (appnotecards.cpp): the notes open with changes not saved,
+    // each with its text (by its path from the notes folder); a number that is
+    // another once those or the index have changed; a note's text as it is
+    // now, in such a tab or its file; and a change to it made there. "", or
+    // why it could not be.
+    std::map<std::string, std::string> unsaved() const;
+    u64 stamp() const { return changes() * 31 + told_; }
+    std::string text_now(const std::string& note, std::string* text) const;
+    std::string change(const std::string& note, u64 from, u64 to, const std::string& put);
+
     // Told, on the main thread, when the index says something else.
     std::function<void()> on_changed;
 
@@ -136,6 +146,7 @@ private:
         size_t sel = 0, top = 0;       // (rows of lines)
         u32 body = 0, first = 2;       // (the panel's rows they take, from which)
     };
+    u64 changes() const;  // (of the notes open with changes not saved)
     void tasks_read();
     void tasks_lines();
     void tasks_choose(i64 to, int way);
@@ -156,7 +167,7 @@ private:
     std::unique_ptr<NotesIndex> index_;
     std::weak_ptr<Box> box_;
     mutable std::string real_of_, real_;  // (inside: the notes folder, and with every link in it followed)
-    u64 asked_ = 0;
+    u64 asked_ = 0, told_ = 0;  // (told_: how many times the index has said something else)
     u64 waiting_ = 0, waits_ = 0;  // (ask_read's last question, still to be answered; how many there have been)
 };
 
