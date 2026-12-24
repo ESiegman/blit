@@ -275,13 +275,16 @@ target_sources(blit PRIVATE
   gfxpicture.cpp
   gfxxml.cpp
   gpuamd.cpp
+  gpuamdflow.cpp
   gpucode.cpp
+  gpuflow.cpp
   rgpfile.cpp
   sqtt.cpp
   gpukit.cpp
   bankpattern.cpp
   gpumetal.cpp
   gpunvidia.cpp
+  gpunvidiaflow.cpp
   gpusample.cpp
   gpucheck.cpp
   gpudebug.cpp

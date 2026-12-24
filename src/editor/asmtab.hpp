@@ -9,6 +9,7 @@
 #include "asm.hpp"
 #include "common.hpp"
 #include "gpucode.hpp"
+#include "gpuflow.hpp"
 #include "ir.hpp"
 
 namespace blit {
@@ -61,6 +62,12 @@ struct AsmTab {
     std::vector<std::string> files;
     std::vector<i32> file_of;
     std::vector<u64> addr;
+    // What there is to say of the kernels' code (gpuflow.hpp; its places
+    // settled as `places`), and whether it was asked for: listed as problems
+    // each time the code is made from then on.
+    GpuChecked checked;
+    u64 checked_gen = 0;  // (one more each time)
+    enum Check : u8 { kNoCheck, kAsked, kListed, kClean } check = kNoCheck;
     AsmView made;               // the text as made, before the samples' columns and the tones
     bool tones = false;         // ('t') each kind of instruction in a colour of its own
     bool placed = false;        // (its cursor put on the file's own code, the first time there was some)

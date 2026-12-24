@@ -367,6 +367,7 @@ Quick lookup for the most common targets:
 | Languages that write Verilog (Veryl, Amaranth, SpinalHDL) | src/editor/hdlgen.* (`hdl_frontends`: a row a language; `HdlOrigins`: the generated Verilog and its sources, both ways), a reader a language: hdlgenveryl.cpp, hdlgenamaranth.cpp, hdlgenspinal.cpp; their tasks: hdlbuild.*; their output: src/core/buildhdlgen.cpp; in the editor: src/app/apphdlgen.cpp |
 | HDL, FPGA | src/app/apphdl*.cpp, appfpga*.cpp, appila.cpp, apptiming.cpp; parsing: src/editor/hdl*.* |
 | GPU code beside its source, any vendor | src/editor/gpucode.hpp (`GpuVendor`: its first comment says how to add one), an adapter each in gpuamd.cpp, gpunvidia.cpp, gpumetal.cpp and gpuspirv.cpp; made by src/app/appasm.cpp, shown by appisa.cpp |
+| Deadlocks, spills and divergence in GPU kernels | src/editor/gpuflow.* (its header: `GpuStep`, what an adapter says of one instruction), gpuamdflow.cpp and gpunvidiaflow.cpp (AMD's and NVIDIA's); listed by src/app/appkernelcheck.cpp, marked by appisa.cpp |
 | Graphics captures (RenderDoc) | src/editor/gfxcapture.* and gfxxml.cpp (a file's calls and their parameters; src/editor/gfx/calls.z says what each call of an API has, written by gfx/generate.py), gfxframe.* (draws, passes, resources, the state at an event: a call's part in it is a row of `kRules`), gfxpicture.* (formats by name, contents as pixels), gfxpage.* (lines opened and shut); src/app/appgraphics.cpp (the Capture and State tabs) |
 | AMD GPU profiles | src/editor/sqtt.* (a thread trace's tokens: a generation is a table), rgpfile.* (the file, its markers, waves and waits as a trace) |
 | A Triton kernel's compile, stage by stage | src/editor/triton.* (`triton_stages()`: a row a stage, with the IR adapter or the GPU's maker that reads it; the cache listed by one script); src/app/apptriton.cpp (its tabs are the IR's and the ISA's); Proton's profiles: src/editor/proton.* |
@@ -500,7 +501,10 @@ its instructions do. A shading language more is a row of `languages()` in
 gpuspirv.cpp. Put a real tool's output for a small source into
 `tests/gpu/code`, add it to `kListings` in `tests/gpucode_test.cpp` and look
 at what `blit_gpucode_test write` makes of it; the tab's own test is
-`tests/drive/gpucode_tab.py`.
+`tests/drive/gpucode_tab.py`. For its kernels to be checked for deadlocks
+and spills, give it a `GpuFlow` (gpuflow.hpp: what each instruction reads,
+sets and does to the threads) and its listing of `tests/gpu/flow/checks.hip`
+to `tests/gpuflow_test.cpp`.
 
 **Something that uses a probe, a cable, a port or a meter.** Never stop
 another feature by name: take `DeviceAccess` and go through the desk

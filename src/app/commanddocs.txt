@@ -97,6 +97,7 @@ Check the code against MISRA C (cppcheck) -- Checks the project against the MISR
 Check the code against its rules (semgrep, ast-grep) -- Checks the project with the rules it keeps for `semgrep` or `ast-grep`.
 Check the devicetree against the schematic (KiCad) -- Checks that each devicetree pin goes to the right part of the KiCad schematic.
 Check the docs' code references -- Finds the paths and names in the project's Markdown that no longer exist in the code.
+Check the file's GPU kernels (divergence, barriers, spills) -- Finds barriers that some threads never reach, lines that need too many registers, and where threads part.
 Check the notes for problems -- Lists broken links, notes nothing links to and the like, with what would fix each.
 Check the packages for known vulnerabilities -- Looks the project's packages up in the list of known security problems.
 Check the probe and serial port permissions -- Says whether you may use the probes and serial ports plugged in, and what to change if not.

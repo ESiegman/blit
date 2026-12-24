@@ -1,0 +1,109 @@
+13 barrier! in _Z6halvesPf, row 15
+    This barrier can wait for ever: some threads of the work-group go round it, since the condition on line 12 depends on threadIdx.
+    [can deadlock: not every thread gets here]
+    12: threads part here
+23 barrier! in _Z6roundsPKiPf, row 59
+    This barrier can wait for ever: some threads of the work-group come to it more often than others, since how often the loop on line 21 goes round depends on what line 21 reads from memory at a place that threadIdx chooses.
+    [can deadlock: not every thread gets here]
+    21: threads leave this loop at different turns
+    21: read from memory at a place that threadIdx chooses
+62 barrier! in _Z5casesPi, row 224
+    This barrier can wait for ever: some threads of the work-group go round it, since the condition on line 63 depends on what line 58 reads from memory at a place that threadIdx chooses.
+    [can deadlock: not every thread gets here]
+    63: threads part here
+    58: read from memory at a place that threadIdx chooses
+75 barrier! in _Z7by_warpPKfPf, row 318
+    This barrier can wait for ever: some waves of the work-group go round it, since the condition on line 73 depends on what line 73 reads from memory at a place that threadIdx chooses.
+    [can deadlock: not every wave gets here]
+    73: threads part here
+    73: read from memory at a place that threadIdx chooses
+85 barrier! in _Z10first_comePiPf, row 366
+    This barrier can wait for ever: some threads of the work-group go round it, since the condition on line 84 depends on the lane's number.
+    [can deadlock: not every thread gets here]
+    84: threads part here
+    83: the lane's number is read here
+99 barrier! in _Z5callsPfi, row 430
+    The barrier in wait_if(int), called here, can wait for ever: some threads of the work-group go round it, since the condition on line 98 depends on what line 97 reads from memory at a place that threadIdx chooses.
+    [can deadlock: not every thread gets here]
+    98: threads part here
+    97: read from memory at a place that threadIdx chooses
+110 barrier! in _Z5laterPKfPf, row 461
+    This barrier can wait for ever: some threads of the work-group go round it, since the condition on line 109 depends on what it reads from memory at a place that threadIdx chooses.
+    [can deadlock: not every thread gets here]
+    109: threads part here
+    0: read from memory at a place that threadIdx chooses
+36 barrier in _Z5earlyPKfPf, row 111
+    This barrier is never reached by some threads of the work-group, which have ended by then: the condition on line 33 depends on what line 33 reads from memory at a place that threadIdx chooses. GPUs mostly let the others go on then, but a barrier is meant for every thread of the work-group.
+    [threads can end before this barrier]
+    33: threads part here
+    33: read from memory at a place that threadIdx chooses
+45 barrier in _Z5apartPf, row 135
+    This barrier is not every thread's: some threads of the work-group wait at another one, since the condition on line 43 depends on threadIdx. All of the work-group should come to the same barrier; what happens where they don't is undefined.
+    [not every thread's barrier]
+    43: threads part here
+49 barrier in _Z5apartPf, row 149
+    This barrier is not every thread's: some threads of the work-group wait at another one, since the condition on line 43 depends on threadIdx. All of the work-group should come to the same barrier; what happens where they don't is undefined.
+    [not every thread's barrier]
+    43: threads part here
+153 spill! in _Z7crowdedPKfPf, row 687
+    Too few VGPRs: 43 are wanted at once here and crowded(float const*, float*) has 31, so 16 values made on line 153 go to memory and back.
+    [spills 16 values: 43 VGPRs wanted, 31 there]
+    153: 16 values made here (64 B) kept in memory, read back on line 153
+12 divergent in _Z6halvesPf, row 11
+    A wave's lanes part here: the condition depends on threadIdx. The wave takes each way in turn, 3 instructions in all, until line 14.
+    [lanes part by threadIdx]
+21 divergent in _Z6roundsPKiPf, row 69
+    A wave's lanes part here: how often they go round the loop depends on what line 21 reads from memory at a place that threadIdx chooses. The wave goes round as often as its slowest, 19 instructions a turn at most.
+    [lanes part by memory threadIdx indexes]
+    21: read from memory at a place that threadIdx chooses
+33 divergent in _Z5earlyPKfPf, row 102
+    A wave's lanes part here: the condition depends on what line 33 reads from memory at a place that threadIdx chooses. The wave takes each way in turn, 11 instructions in all.
+    [lanes part by memory threadIdx indexes]
+    33: read from memory at a place that threadIdx chooses
+43 divergent in _Z5apartPf, row 127
+    A wave's lanes part here: the condition depends on threadIdx. The wave takes each way in turn, 6 instructions in all.
+    [lanes part by threadIdx]
+58 divergent in _Z5casesPi, row 172
+    A wave's lanes part here: the condition depends on what line 58 reads from memory at a place that threadIdx chooses. The wave takes each way in turn, 31 instructions in all.
+    [lanes part by memory threadIdx indexes]
+    58: read from memory at a place that threadIdx chooses
+61 divergent in _Z5casesPi, row 264
+    A wave's lanes part here: the condition depends on what line 61 reads from memory at a place that threadIdx chooses. The wave takes each way in turn, 2 instructions in all.
+    [lanes part by memory threadIdx indexes]
+    61: read from memory at a place that threadIdx chooses
+63 divergent in _Z5casesPi, row 215
+    A wave's lanes part here: the condition depends on what line 58 reads from memory at a place that threadIdx chooses. The wave takes each way in turn, 40 instructions in all.
+    [lanes part by memory threadIdx indexes]
+    58: read from memory at a place that threadIdx chooses
+65 divergent in _Z5casesPi, row 190
+    A wave's lanes part here: the condition depends on what line 58 reads from memory at a place that threadIdx chooses. The wave takes each way in turn, 2 instructions in all.
+    [lanes part by memory threadIdx indexes]
+    58: read from memory at a place that threadIdx chooses
+83 divergent in _Z10first_comePiPf, row 350
+    A wave's lanes part here: the condition depends on the lane's number. The wave takes each way in turn, 5 instructions in all.
+    [lanes part by the lane's number]
+    83: the lane's number is read here
+84 divergent in _Z10first_comePiPf, row 363
+    A wave's lanes part here: the condition depends on the lane's number. The wave takes each way in turn, 2 instructions in all, until line 86.
+    [lanes part by the lane's number]
+    83: the lane's number is read here
+98 divergent in _Z5callsPfi, row 427
+    A wave's lanes part here: the condition depends on what line 97 reads from memory at a place that threadIdx chooses. The wave takes each way in turn, 3 instructions in all, until line 100.
+    [lanes part by memory threadIdx indexes]
+    97: read from memory at a place that threadIdx chooses
+107 divergent in _Z5laterPKfPf, row 454
+    A wave's lanes part here: how often they go round the loop depends on what it reads from memory at a place that threadIdx chooses. The wave goes round as often as its slowest, 10 instructions a turn at most, until line 109.
+    [lanes part by memory threadIdx indexes]
+    0: read from memory at a place that threadIdx chooses
+109 divergent in _Z5laterPKfPf, row 458
+    A wave's lanes part here: the condition depends on what it reads from memory at a place that threadIdx chooses. The wave takes each way in turn, 2 instructions in all, until line 111.
+    [lanes part by memory threadIdx indexes]
+    0: read from memory at a place that threadIdx chooses
+120 divergent in _Z8togetherPfPKii, row 479
+    A wave's lanes part here: the condition depends on what line 118 reads from memory at a place that threadIdx chooses. The wave takes each way in turn, 19 instructions in all, until line 117.
+    [lanes part by memory threadIdx indexes]
+    118: read from memory at a place that threadIdx chooses
+137 divergent in _Z6partedPKiPf, row 566
+    A wave's lanes part here: the condition depends on what line 137 reads from memory at a place that threadIdx chooses. The wave takes each way in turn, 4 instructions in all.
+    [lanes part by memory threadIdx indexes]
+    137: read from memory at a place that threadIdx chooses

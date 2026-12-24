@@ -1265,6 +1265,7 @@ are show.
 | Work out a GPU memory access… | `\dgB` |  |  | Works out the stride, the bank conflicts and the cache lines of the array access at the cursor, with nothing run. |
 | Show the GPU architectures' figures | `\dgs` |  |  | Lists the sizes and limits of each GPU architecture blit knows. |
 | Compare the ISA with its build before | `\dgc` |  |  | Shows how a GPU kernel's machine code changed since it was last built. |
+| Check the file's GPU kernels (divergence, barriers, spills) | `\dgX` |  |  | Finds barriers that some threads never reach, lines that need too many registers, and where threads part. |
 | Compare two kernels of the ISA… | `\dgk` |  |  | Compares the machine code of two GPU kernels. |
 | Choose the project's ROCm… | `\dgR` |  |  | Chooses which of the machine's ROCm installs the project uses. |
 | Choose the GPU architectures to build for… | `\dga` |  |  | Chooses the GPU architectures that the project is compiled for. |

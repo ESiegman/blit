@@ -6,8 +6,9 @@
 // profile shown has GPU PC samples, each instruction's samples, how many
 // issued and its top stall reason in columns before it.
 //
-// Keys in the tab: ]s and [s the next and previous hottest instruction, K an
-// instruction's (or a line's) stalls, t each kind of instruction toned, a
+// Keys in the tab: ]s and [s the next and previous hottest instruction, ]w
+// and [w the next and previous thing found in the kernels' code
+// (gpuflow.hpp, appkernelcheck.cpp), K an instruction's (or a line's) stalls, t each kind of instruction toned, a
 // the next architecture its command names, d its ISA against that one's.
 #include <SDL3/SDL.h>
 
@@ -16,6 +17,7 @@
 #include <memory>
 #include <mutex>
 #include <thread>
+#include <unordered_map>
 
 #include "appasm.hpp"
 #include "appgpu.hpp"
@@ -43,6 +45,14 @@ struct IsaUi {
     // Each source file's kernels' resources (full paths, another machine's
     // with its prefix): what the labels after their definitions say.
     std::map<std::string, std::vector<KernelResources>> by_file;
+    // And what the open ISA tabs found in their code (gpuflow.hpp), by the
+    // files' lines (from 1): what is said after them, a warning or not.
+    struct Said {
+        std::string text;
+        bool warns = false;
+    };
+    std::map<std::string, std::map<u32, Said>> found;
+    u64 found_of = 0;  // (the tabs and their codes that is from)
     u64 gen = 1;
     struct Notes {
         u64 rev = ~0ull, gen = 0, font = ~0ull;
@@ -110,6 +120,38 @@ std::string top_stall(const InsnSamples& s) {
 
 std::string file_name(std::string_view path) { return std::string(path_base(path)); }
 
+// What is found in the open tabs, by file and line. What only parts the
+// lanes is said where nothing else is.
+void findings_seen(IsaUi& u, const std::vector<Doc*>& open) {
+    u64 of = 0;
+    for (const Doc* const d : open)
+        if (d->asmv && !d->asmv->checked.findings.empty()) of = (of ^ d->id ^ (d->asmv->checked_gen << 32)) * 0x9E3779B97F4A7C15ull;
+    if (of == u.found_of) return;
+    u.found_of = of, u.found.clear(), ++u.gen;
+    const auto add = [&](const Doc* d, const GpuSource& at, const std::string& text, bool warns) {
+        if (!at.line || text.empty()) return;
+        IsaUi::Said& s = u.found[at.file.empty() ? d->asmv->path : at.file][at.line];
+        if (s.text.empty() || (warns && !s.warns)) s = {text, warns};
+        else if (warns == s.warns && s.text.find(text) == std::string::npos) s.text += " \xC2\xB7 " + text;
+    };
+    for (const Doc* const d : open) {
+        if (!d->asmv) continue;
+        for (const GpuFinding& g : d->asmv->checked.findings) add(d, g.place, g.label, g.kind != GpuFinding::kDivergent);
+    }
+    // (Where the values are made that are spilled for another line: what is found at the line itself says enough.)
+    const std::map<std::string, std::map<u32, IsaUi::Said>> own = u.found;
+    for (const Doc* const d : open) {
+        if (!d->asmv) continue;
+        for (const GpuFinding& g : d->asmv->checked.findings)
+            for (const GpuFinding::Note& n : g.notes) {
+                const std::string& file = n.place.file.empty() ? d->asmv->path : n.place.file;
+                if (const auto f = own.find(file); f != own.end())
+                    if (const auto l = f->second.find(n.place.line); l != f->second.end() && l->second.warns) continue;
+                add(d, n.place, n.label, true);
+            }
+    }
+}
+
 constexpr int kColumns = 34;  // "  31.2% ███▍    80%  ALU dependency   │"
 
 }  // namespace
@@ -174,6 +216,8 @@ void AsmFeature::isa_fill(Doc& d, i64 to) {
         }
         if (!total) samples = nullptr;
     }
+    std::unordered_map<size_t, const GpuFinding*> found;  // (the surest of a line's: they come first)
+    for (const GpuFinding& g : t.checked.findings) found.emplace(g.row, &g);
     t.weight.assign(lines, 0);
     t.line.assign(lines, 0);
     for (size_t k = 0; k < lines; ++k) {
@@ -230,6 +274,10 @@ void AsmFeature::isa_fill(Doc& d, i64 to) {
                     text += "   ; " + said;
                     break;
                 }
+        }
+        if (const auto f = found.find(k); f != found.end()) {
+            mark(f->second->kind == GpuFinding::kDivergent ? 4 : 7);
+            text += "  ; " + f->second->label;
         }
         if (k + 1 < lines) text += '\n';
     }
@@ -312,28 +360,34 @@ void AsmFeature::isa_marks(FrameDesc& fd) {
             if (d.asmv && d.asmv->vendor && !d.asmv->asking && d.asmv->samples != s) isa_fill(d);
         });
     }
-    if (u.by_file.empty()) return;
+    findings_seen(u, docs_.open_docs());
+    if (u.by_file.empty() && u.found.empty()) return;
     Font& font = frame_.font();
     for (u32 vi = 0; vi < fd.view_count && vi < kMaxViews; ++vi) {
         GridSpec& g = fd.views[vi].grid;
         Doc* d = docs_.find_doc(g.doc);
         if (!d || d->ed.path.empty() || d->loading || d->asmv) continue;
-        const auto f = u.by_file.find(full_path(d->ed.path));
-        if (f == u.by_file.end()) continue;
+        const std::string path = full_path(d->ed.path);
+        const auto f = u.by_file.find(path);
+        const auto found = u.found.find(path);
+        if (f == u.by_file.end() && found == u.found.end()) continue;
         IsaUi::Notes& nt = u.notes[d->id];
         if (nt.rev != d->ed.revision() || nt.gen != u.gen || nt.font != font.generation()) {
             nt.rev = d->ed.revision();
             nt.gen = u.gen;
             nt.font = font.generation();
             nt.lines.clear();
-            for (const KernelResources& r : f->second) {
-                const std::string said = resource_label(r);
-                if (said.empty() || !r.line) continue;
+            const auto note = [&](u32 line, const std::string& said, bool warns) {
                 TextBox box;
                 box.resize(std::min<u32>(width_of(said) + 2, 160), 1);
-                box.put(font, 0, 0, "\xE2\x96\xA0 " + said, resource_warn(r) ? kInkDiagnostic + 1 : kInkMuted);
-                nt.lines.push_back({r.line - 1, std::move(box.cells)});
-            }
+                box.put(font, 0, 0, "\xE2\x96\xA0 " + said, warns ? kInkDiagnostic + 1 : kInkMuted);
+                nt.lines.push_back({line - 1, std::move(box.cells)});
+            };
+            if (f != u.by_file.end())
+                for (const KernelResources& r : f->second)
+                    if (const std::string said = resource_label(r); !said.empty() && r.line) note(r.line, said, resource_warn(r));
+            if (found != u.found.end())
+                for (const auto& [line, one] : found->second) note(line, one.text, one.warns);
         }
         if (nt.lines.empty()) continue;
         std::vector<GridNote>& notes = u.view_notes[vi];
@@ -391,6 +445,7 @@ bool AsmFeature::isa_key(const SDL_KeyboardEvent& k) {
         status_.redraw();
         return panels_.key_taken(), true;
     }
+    if (bracket && k.key == SDLK_W && !(k.mod & SDL_KMOD_SHIFT) && kernels_checked_key(bracket)) return panels_.key_taken(), true;
     if (bracket) return false;
     if (k.mod & SDL_KMOD_SHIFT) {
         if (k.key != SDLK_K) return false;
@@ -398,6 +453,9 @@ bool AsmFeature::isa_key(const SDL_KeyboardEvent& k) {
         // its line's instructions' together) where a profile has them.
         const u64 row = d->ed.buf.line_of(d->ed.cursor());
         std::string mnemonic;
+        // (And what was found there first.)
+        for (const GpuFinding& g : t.checked.findings)
+            if (g.row == row) return status_.notify(g.text, 0, g.text), panels_.key_taken(), true;
         const std::string doc = isa_insn_doc(*d, d->ed.buf.text(d->ed.buf.line_start(row), d->ed.line_end(row) - d->ed.buf.line_start(row)), &mnemonic);
         const Profile* p = perf_.profile_shown();
         if (!p || !p->isa) {
@@ -542,26 +600,48 @@ void AsmFeature::isa_binary_ask(Doc& d) {
         if (code != 0) {
             const std::string why = gpu_failed(*a.vendor, code, err, !said.why.empty() ? said.why : err.empty() ? out : err, host);
             a.line.clear();
+            a.checked = {}, ++a.checked_gen;
             panels_.view_fill(tab->id, why.empty() ? "The program's GPU code could not be read." : why, {0}, {4}, 0, 0);
             return;
         }
-        GpuListing l = a.vendor->program_read({out, err, {}, a.form});
-        const std::string prefix = far ? remote_prefix(host) : std::string();
-        for (std::string& f : l.code.files)
-            if (f.starts_with('/')) f = prefix + f;
-        if (!l.arch.empty()) a.arch = l.arch;
-        else if (a.arch = gpu_arch_for(*a.vendor, {a.arch}); a.arch.empty() && !a.archs.empty()) a.arch = a.archs.front();
-        tab->title = a.vendor->forms[a.form] + ": " + file_name(a.program) + (a.arch.empty() ? "" : " (" + a.arch + ")");
-        a.files = std::move(l.code.files);
-        a.file_of = std::move(l.code.file);
-        a.addr = std::move(l.code.addr);
-        a.res = std::move(l.res);
-        a.made = std::move(l.code.v);
-        if (a.made.text.empty()) a.made.text = "(no code)", a.made.line = {0}, a.made.off = {0}, a.made.style = {4};
-        a.samples = nullptr;
-        isa_fill(*tab);
-        status_.redraw();
+        // (Read on a thread of its own: a library's code is tens of MB.)
+        a.asking = true;
+        tasks_.job([this, id, out, err, vendor = a.vendor, form = a.form, prefix = far ? remote_prefix(host) : std::string()](std::stop_token) -> std::function<void()> {
+            auto l = std::make_shared<GpuListing>(vendor->program_read({out, err, {}, form}));
+            auto checked = std::make_shared<GpuChecked>(gpu_check_code(*l, *vendor, form, {}));
+            const auto placed = [&](std::string& f) {
+                if (f.starts_with('/')) f = prefix + f;
+            };
+            for (std::string& f : l->code.files) placed(f);
+            for (GpuFinding& g : checked->findings) {
+                placed(g.place.file);
+                for (GpuFinding::Note& n : g.notes) placed(n.place.file);
+            }
+            return [this, id, l, checked] {
+                if (Doc* const now = docs_.find_doc(id); now && now->asmv) isa_binary_take(*now, std::move(*l), std::move(*checked));
+            };
+        });
     });
+}
+
+void AsmFeature::isa_binary_take(Doc& d, GpuListing l, GpuChecked checked) {
+    AsmTab& a = *d.asmv;
+    a.asking = false;
+    if (std::exchange(a.again, false)) return asm_ask(d);  // (another architecture or form asked for since)
+    if (!l.arch.empty()) a.arch = l.arch;
+    else if (a.arch = gpu_arch_for(*a.vendor, {a.arch}); a.arch.empty() && !a.archs.empty()) a.arch = a.archs.front();
+    d.title = a.vendor->forms[a.form] + ": " + file_name(a.program) + (a.arch.empty() ? "" : " (" + a.arch + ")");
+    a.files = std::move(l.code.files);
+    a.file_of = std::move(l.code.file);
+    a.addr = std::move(l.code.addr);
+    a.res = std::move(l.res);
+    a.made = std::move(l.code.v);
+    a.checked = std::move(checked), ++a.checked_gen;
+    if (a.made.text.empty()) a.made.text = "(no code)", a.made.line = {0}, a.made.off = {0}, a.made.style = {4};
+    a.samples = nullptr;
+    isa_fill(d);
+    if (a.check) kernels_said(d);
+    status_.redraw();
 }
 
 // A build's run has ended: what it printed of its kernels' resources
@@ -654,6 +734,19 @@ std::string AsmFeature::isa_labels_dump() {
     if (f == isa_->by_file.end()) return "none";
     std::string out;
     for (const KernelResources& r : f->second) out += (out.empty() ? "" : " | ") + std::to_string(r.line) + ": " + resource_label(r);
+    return out;
+}
+
+// For the tests: what was found in the kernels of the front file, "line:
+// label" each, those that are no warning in brackets ("none").
+std::string AsmFeature::kernels_dump() {
+    const Doc* const d = docs_.front_doc();
+    if (!isa_ || !d || d->ed.path.empty()) return "none";
+    findings_seen(*isa_, docs_.open_docs());
+    const auto f = isa_->found.find(full_path(d->ed.path));
+    if (f == isa_->found.end()) return "none";
+    std::string out;
+    for (const auto& [line, s] : f->second) out += (out.empty() ? "" : "\n") + std::to_string(line) + ": " + (s.warns ? s.text : "(" + s.text + ")");
     return out;
 }
 

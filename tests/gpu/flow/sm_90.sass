@@ -1,0 +1,1258 @@
+	.target	sm_90
+
+	.elftype	@"ET_EXEC"
+
+
+//--------------------- .text._Z7crowdedPKfPf     --------------------------
+	.section	.text._Z7crowdedPKfPf,"ax",@progbits
+	.align	128
+        .global         _Z7crowdedPKfPf
+        .type           _Z7crowdedPKfPf,@function
+        .size           _Z7crowdedPKfPf,(.L_x_94 - _Z7crowdedPKfPf)
+        .other          _Z7crowdedPKfPf,@"STO_CUDA_ENTRY STV_DEFAULT"
+_Z7crowdedPKfPf:
+.text._Z7crowdedPKfPf:
+	//## File "/w/checks.hip", line 144
+        /*0000*/                   LDC R1, c[0x0][0x28] ;
+	//## File "/w/checks.hip", line 145
+        /*0010*/                   S2R R3, SR_TID.X ;
+	//## File "/w/checks.hip", line 149
+        /*0020*/                   LDC.64 R12, c[0x0][0x210] ;
+        /*0030*/                   ULDC.64 UR4, c[0x0][0x208] ;
+        /*0040*/                   IADD3 R1, R1, -0x50, RZ ;
+	//## File "/w/checks.hip", line 150
+        /*0050*/                   LDC.64 R10, c[0x0][0x218] ;
+	//## File "/w/checks.hip", line 149
+        /*0060*/                   IMAD.WIDE R12, R3, 0x4, R12 ;
+	//## File "/w/checks.hip", line 150
+        /*0070*/                   IMAD.WIDE R10, R3, 0x4, R10 ;
+	//## File "/w/checks.hip", line 149
+        /*0080*/                   LDG.E R14, desc[UR4][R12.64] ;
+        /*0090*/                   LDG.E R15, desc[UR4][R12.64+0x4] ;
+        /*00a0*/                   LDG.E R16, desc[UR4][R12.64+0x8] ;
+        /*00b0*/                   LDG.E R17, desc[UR4][R12.64+0xc] ;
+        /*00c0*/                   LDG.E R18, desc[UR4][R12.64+0x10] ;
+        /*00d0*/                   LDG.E R19, desc[UR4][R12.64+0x14] ;
+        /*00e0*/                   LDG.E R20, desc[UR4][R12.64+0x18] ;
+.L_x_33:
+        /*00f0*/                   STL [R1+0x4c], R11                                       (*"SpillRefill"*);
+        /*0100*/                   LDG.E R21, desc[UR4][R12.64+0x1c] ;
+        /*0110*/                   LDG.E R0, desc[UR4][R12.64+0x24] ;
+        /*0120*/                   LDG.E R11, desc[UR4][R12.64+0x20] ;
+        /*0130*/                   LDG.E R2, desc[UR4][R12.64+0x28] ;
+        /*0140*/                   LDG.E R3, desc[UR4][R12.64+0x2c] ;
+        /*0150*/                   LDG.E R4, desc[UR4][R12.64+0x30] ;
+        /*0160*/                   LDG.E R5, desc[UR4][R12.64+0x34] ;
+        /*0170*/                   LDG.E R6, desc[UR4][R12.64+0x38] ;
+        /*0180*/                   LDG.E R7, desc[UR4][R12.64+0x3c] ;
+        /*0190*/                   LDG.E R8, desc[UR4][R12.64+0x40] ;
+        /*01a0*/                   LDG.E R9, desc[UR4][R12.64+0x44] ;
+.L_x_34:
+        /*01b0*/                   STL [R1+0x38], R14                                       (*"SpillRefill"*);
+.L_x_35:
+        /*01c0*/                   STL [R1+0x34], R15                                       (*"SpillRefill"*);
+.L_x_36:
+        /*01d0*/                   STL [R1+0x30], R16                                       (*"SpillRefill"*);
+.L_x_37:
+        /*01e0*/                   STL [R1+0x2c], R17                                       (*"SpillRefill"*);
+.L_x_38:
+        /*01f0*/                   STL [R1+0x28], R18                                       (*"SpillRefill"*);
+.L_x_39:
+        /*0200*/                   STL [R1+0x24], R19                                       (*"SpillRefill"*);
+.L_x_40:
+        /*0210*/                   STL [R1+0x8], R20                                        (*"SpillRefill"*);
+        /*0220*/                   LDG.E R14, desc[UR4][R12.64+0x48] ;
+.L_x_41:
+        /*0230*/                   STL [R1+0x4], R21                                        (*"SpillRefill"*);
+        /*0240*/                   LDG.E R15, desc[UR4][R12.64+0x4c] ;
+.L_x_42:
+        /*0250*/                   STL [R1], R11                                            (*"SpillRefill"*);
+        /*0260*/                   LDG.E R16, desc[UR4][R12.64+0x50] ;
+        /*0270*/                   LDG.E R17, desc[UR4][R12.64+0x54] ;
+        /*0280*/                   LDG.E R11, desc[UR4][R12.64+0x68] ;
+        /*0290*/                   LDG.E R18, desc[UR4][R12.64+0x58] ;
+        /*02a0*/                   LDG.E R19, desc[UR4][R12.64+0x5c] ;
+        /*02b0*/                   LDG.E R20, desc[UR4][R12.64+0x60] ;
+        /*02c0*/                   LDG.E R21, desc[UR4][R12.64+0x64] ;
+.L_x_43:
+        /*02d0*/                   STL [R1+0x20], R11                                       (*"SpillRefill"*);
+        /*02e0*/                   LDG.E R11, desc[UR4][R12.64+0x6c] ;
+.L_x_44:
+        /*02f0*/                   STL [R1+0x1c], R11                                       (*"SpillRefill"*);
+        /*0300*/                   LDG.E R11, desc[UR4][R12.64+0x70] ;
+.L_x_45:
+        /*0310*/                   STL [R1+0x18], R11                                       (*"SpillRefill"*);
+        /*0320*/                   LDG.E R11, desc[UR4][R12.64+0x74] ;
+.L_x_46:
+        /*0330*/                   STL [R1+0x14], R11                                       (*"SpillRefill"*);
+        /*0340*/                   LDG.E R11, desc[UR4][R12.64+0x78] ;
+.L_x_47:
+        /*0350*/                   STL [R1+0x10], R11                                       (*"SpillRefill"*);
+        /*0360*/                   LDG.E R11, desc[UR4][R12.64+0x7c] ;
+	//## File "/w/checks.hip", line 150
+        /*0370*/                   LDG.E R12, desc[UR4][R12.64+0x18c] ;
+.L_x_48:
+        /*0380*/                   STL [R1+0xc], R11                                        (*"SpillRefill"*);
+.L_x_49:
+        /*0390*/                   LDL.LU R11, [R1+0x4c]                                    (*"SpillRefill"*);
+	//## File "/w/checks.hip", line 153
+        /*03a0*/                   LDG.E R13, desc[UR4][R10.64+0x3c] ;
+        /*03b0*/                   FFMA R13, R7, R8, R13 ;
+        /*03c0*/                   STG.E desc[UR4][R10.64+0x3c], R13 ;
+        /*03d0*/                   LDG.E R13, desc[UR4][R10.64+0x40] ;
+        /*03e0*/                   FFMA R13, R7, R8, R13 ;
+        /*03f0*/                   LDG.E R7, desc[UR4][R10.64+0x38] ;
+        /*0400*/                   LDG.E R8, desc[UR4][R10.64+0x4c] ;
+        /*0410*/                   FFMA R7, R6, R9, R7 ;
+        /*0420*/                   STG.E desc[UR4][R10.64+0x38], R7 ;
+        /*0430*/                   LDG.E R7, desc[UR4][R10.64+0x44] ;
+        /*0440*/                   FFMA R7, R6, R9, R7 ;
+        /*0450*/                   LDG.E R6, desc[UR4][R10.64+0x48] ;
+        /*0460*/                   STG.E desc[UR4][R10.64+0x44], R7 ;
+        /*0470*/                   LDG.E R9, desc[UR4][R10.64+0x30] ;
+        /*0480*/                   LDG.E R7, desc[UR4][R10.64+0x34] ;
+        /*0490*/                   STG.E desc[UR4][R10.64+0x40], R13 ;
+        /*04a0*/                   FFMA R8, R4.reuse, R15.reuse, R8 ;
+        /*04b0*/                   FFMA R6, R5, R14, R6 ;
+        /*04c0*/                   FFMA R9, R4, R15, R9 ;
+        /*04d0*/                   LDG.E R4, desc[UR4][R10.64+0x28] ;
+        /*04e0*/                   FFMA R13, R5, R14, R7 ;
+        /*04f0*/                   LDG.E R7, desc[UR4][R10.64+0x50] ;
+        /*0500*/                   MOV R14, R13 ;
+        /*0510*/                   LDG.E R5, desc[UR4][R10.64+0x54] ;
+        /*0520*/                   LDG.E R13, desc[UR4][R10.64+0x2c] ;
+        /*0530*/                   FFMA R4, R2.reuse, R17.reuse, R4 ;
+        /*0540*/                   FFMA R7, R3, R16, R7 ;
+        /*0550*/                   FFMA R5, R2, R17, R5 ;
+        /*0560*/                   LDG.E R2, desc[UR4][R10.64+0x24] ;
+        /*0570*/                   FFMA R13, R3, R16, R13 ;
+        /*0580*/                   LDG.E R3, desc[UR4][R10.64+0x58] ;
+.L_x_50:
+        /*0590*/                   LDL.LU R16, [R1]                                         (*"SpillRefill"*);
+        /*05a0*/                   STG.E desc[UR4][R10.64+0x48], R6 ;
+        /*05b0*/                   STG.E desc[UR4][R10.64+0x34], R14 ;
+.L_x_51:
+        /*05c0*/                   LDL.LU R15, [R1+0x4]                                     (*"SpillRefill"*);
+        /*05d0*/                   LDG.E R6, desc[UR4][R10.64+0x1c] ;
+        /*05e0*/                   LDG.E R14, desc[UR4][R10.64+0x60] ;
+        /*05f0*/                   STG.E desc[UR4][R10.64+0x28], R4 ;
+        /*0600*/                   STG.E desc[UR4][R10.64+0x30], R9 ;
+        /*0610*/                   STG.E desc[UR4][R10.64+0x4c], R8 ;
+	//## File "/w/threads.hpp", line 27 inlined at "/w/checks.hip", line 150
+	//## File "/w/checks.hip", line 150
+        /*0620*/                   FMUL R4, R12, R12 ;
+.L_x_52:
+        /*0630*/                   LDL.LU R17, [R1+0x8]                                     (*"SpillRefill"*);
+        /*0640*/                   FFMA R4, R4, 0.25, R12 ;
+	//## File "/w/checks.hip", line 153
+        /*0650*/                   LDG.E R9, desc[UR4][R10.64+0x20] ;
+	//## File "/w/threads.hpp", line 27 inlined at "/w/checks.hip", line 150
+	//## File "/w/checks.hip", line 150
+        /*0660*/                   FMUL R12, R4, R4 ;
+	//## File "/w/checks.hip", line 153
+        /*0670*/                   LDG.E R8, desc[UR4][R10.64+0x5c] ;
+        /*0680*/                   FFMA R2, R0.reuse, R18.reuse, R2 ;
+        /*0690*/                   FFMA R3, R0, R18, R3 ;
+        /*06a0*/                   LDG.E R0, desc[UR4][R10.64+0x14] ;
+	//## File "/w/threads.hpp", line 27 inlined at "/w/checks.hip", line 150
+	//## File "/w/checks.hip", line 150
+        /*06b0*/                   FFMA R12, R12, 0.25, R4 ;
+	//## File "/w/checks.hip", line 153
+        /*06c0*/                   STG.E desc[UR4][R10.64+0x24], R2 ;
+	//## File "/w/threads.hpp", line 27 inlined at "/w/checks.hip", line 150
+	//## File "/w/checks.hip", line 150
+        /*06d0*/                   FMUL R4, R12, R12 ;
+	//## File "/w/checks.hip", line 153
+        /*06e0*/                   STG.E desc[UR4][R10.64+0x50], R7 ;
+	//## File "/w/threads.hpp", line 27 inlined at "/w/checks.hip", line 150
+	//## File "/w/checks.hip", line 150
+        /*06f0*/                   FFMA R4, R4, 0.25, R12 ;
+	//## File "/w/checks.hip", line 153
+        /*0700*/                   STG.E desc[UR4][R10.64+0x2c], R13 ;
+	//## File "/w/threads.hpp", line 27 inlined at "/w/checks.hip", line 150
+	//## File "/w/checks.hip", line 150
+        /*0710*/                   FMUL R12, R4, R4 ;
+	//## File "/w/checks.hip", line 153
+        /*0720*/                   STG.E desc[UR4][R10.64+0x54], R5 ;
+	//## File "/w/threads.hpp", line 27 inlined at "/w/checks.hip", line 150
+	//## File "/w/checks.hip", line 150
+        /*0730*/                   FFMA R12, R12, 0.25, R4 ;
+	//## File "/w/checks.hip", line 153
+        /*0740*/                   FFMA R6, R15, R20, R6 ;
+.L_x_53:
+        /*0750*/                   STL [R1+0x44], R3                                        (*"SpillRefill"*);
+	//## File "/w/threads.hpp", line 27 inlined at "/w/checks.hip", line 150
+	//## File "/w/checks.hip", line 150
+        /*0760*/                   FMUL R4, R12, R12 ;
+	//## File "/w/checks.hip", line 153
+        /*0770*/                   LDG.E R7, desc[UR4][R10.64+0x18] ;
+	//## File "/w/threads.hpp", line 27 inlined at "/w/checks.hip", line 150
+	//## File "/w/checks.hip", line 150
+        /*0780*/                   FFMA R4, R4, 0.25, R12 ;
+	//## File "/w/checks.hip", line 153
+        /*0790*/                   LDG.E R13, desc[UR4][R10.64+0x64] ;
+	//## File "/w/threads.hpp", line 27 inlined at "/w/checks.hip", line 150
+	//## File "/w/checks.hip", line 150
+        /*07a0*/                   FMUL R12, R4, R4 ;
+	//## File "/w/checks.hip", line 153
+        /*07b0*/                   FFMA R20, R15, R20, R14 ;
+.L_x_54:
+        /*07c0*/                   LDL R3, [R1+0x38]                                        (*"SpillRefill"*);
+	//## File "/w/threads.hpp", line 27 inlined at "/w/checks.hip", line 150
+	//## File "/w/checks.hip", line 150
+        /*07d0*/                   FFMA R12, R12, 0.25, R4 ;
+	//## File "/w/checks.hip", line 153
+        /*07e0*/                   LDG.E R14, desc[UR4][R10.64+0x6c] ;
+	//## File "/w/threads.hpp", line 27 inlined at "/w/checks.hip", line 150
+	//## File "/w/checks.hip", line 150
+        /*07f0*/                   FMUL R4, R12, R12 ;
+	//## File "/w/checks.hip", line 153
+        /*0800*/                   LDG.E R15, desc[UR4][R10.64+0x68] ;
+	//## File "/w/threads.hpp", line 27 inlined at "/w/checks.hip", line 150
+	//## File "/w/checks.hip", line 150
+        /*0810*/                   FFMA R4, R4, 0.25, R12 ;
+	//## File "/w/checks.hip", line 153
+        /*0820*/                   FFMA R9, R16.reuse, R19.reuse, R9 ;
+        /*0830*/                   FFMA R8, R16, R19, R8 ;
+	//## File "/w/threads.hpp", line 27 inlined at "/w/checks.hip", line 150
+	//## File "/w/checks.hip", line 150
+        /*0840*/                   FMUL R2, R4, R4 ;
+	//## File "/w/checks.hip", line 153
+        /*0850*/                   LDG.E R5, desc[UR4][R10.64+0x70] ;
+	//## File "/w/threads.hpp", line 27 inlined at "/w/checks.hip", line 150
+	//## File "/w/checks.hip", line 150
+        /*0860*/                   FFMA R2, R2, 0.25, R4 ;
+	//## File "/w/checks.hip", line 153
+        /*0870*/                   LDG.E R18, desc[UR4][R10.64+0x4] ;
+        /*0880*/                   LDG.E R4, desc[UR4][R10.64+0x10] ;
+.L_x_55:
+        /*0890*/                   STL [R1+0x48], R0                                        (*"SpillRefill"*);
+        /*08a0*/                   STG.E desc[UR4][R10.64+0x20], R9 ;
+        /*08b0*/                   STG.E desc[UR4][R10.64+0x1c], R6 ;
+.L_x_56:
+        /*08c0*/                   LDL R0, [R1+0xc]                                         (*"SpillRefill"*);
+	//## File "/w/threads.hpp", line 27 inlined at "/w/checks.hip", line 150
+	//## File "/w/checks.hip", line 150
+        /*08d0*/                   FMUL R16, R2, R2 ;
+	//## File "/w/checks.hip", line 153
+        /*08e0*/                   STG.E desc[UR4][R10.64+0x60], R20 ;
+	//## File "/w/threads.hpp", line 27 inlined at "/w/checks.hip", line 150
+	//## File "/w/checks.hip", line 150
+        /*08f0*/                   FFMA R2, R16, 0.25, R2 ;
+	//## File "/w/checks.hip", line 153
+        /*0900*/                   STG.E desc[UR4][R10.64+0x5c], R8 ;
+        /*0910*/                   FFMA R7, R17, R21, R7 ;
+        /*0920*/                   LDG.E R12, desc[UR4][R10.64+0xc] ;
+        /*0930*/                   LDG.E R19, desc[UR4][R10.64+0x8] ;
+        /*0940*/                   LDG.E R16, desc[UR4][R10.64+0x7c] ;
+.L_x_57:
+        /*0950*/                   STL [R1+0x3c], R4                                        (*"SpillRefill"*);
+.L_x_58:
+        /*0960*/                   LDL.LU R4, [R1+0x24]                                     (*"SpillRefill"*);
+.L_x_59:
+        /*0970*/                   STL [R1+0x40], R14                                       (*"SpillRefill"*);
+.L_x_60:
+        /*0980*/                   LDL.LU R14, [R1+0x20]                                    (*"SpillRefill"*);
+        /*0990*/                   FFMA R2, R3, R0, R2 ;
+.L_x_61:
+        /*09a0*/                   LDL.LU R0, [R1+0x48]                                     (*"SpillRefill"*);
+.L_x_62:
+        /*09b0*/                   LDL.LU R3, [R1+0x44]                                     (*"SpillRefill"*);
+        /*09c0*/                   FFMA R21, R17, R21, R13 ;
+        /*09d0*/                   STG.E desc[UR4][R10.64], R2 ;
+        /*09e0*/                   STG.E desc[UR4][R10.64+0x18], R7 ;
+        /*09f0*/                   LDG.E R17, desc[UR4][R10.64+0x78] ;
+.L_x_63:
+        /*0a00*/                   LDL.LU R2, [R1+0x2c]                                     (*"SpillRefill"*);
+        /*0a10*/                   STG.E desc[UR4][R10.64+0x64], R21 ;
+        /*0a20*/                   LDG.E R13, desc[UR4][R10.64+0x74] ;
+        /*0a30*/                   FFMA R15, R4.reuse, R14.reuse, R15 ;
+        /*0a40*/                   FFMA R0, R4, R14, R0 ;
+        /*0a50*/                   STG.E desc[UR4][R10.64+0x58], R3 ;
+        /*0a60*/                   STG.E desc[UR4][R10.64+0x14], R0 ;
+.L_x_64:
+        /*0a70*/                   LDL.LU R3, [R1+0x28]                                     (*"SpillRefill"*);
+.L_x_65:
+        /*0a80*/                   LDL.LU R9, [R1+0x1c]                                     (*"SpillRefill"*);
+.L_x_66:
+        /*0a90*/                   LDL.LU R8, [R1+0x38]                                     (*"SpillRefill"*);
+.L_x_67:
+        /*0aa0*/                   LDL.LU R6, [R1+0xc]                                      (*"SpillRefill"*);
+.L_x_68:
+        /*0ab0*/                   LDL.LU R20, [R1+0x34]                                    (*"SpillRefill"*);
+.L_x_69:
+        /*0ac0*/                   LDL.LU R7, [R1+0x10]                                     (*"SpillRefill"*);
+.L_x_70:
+        /*0ad0*/                   LDL.LU R21, [R1+0x30]                                    (*"SpillRefill"*);
+.L_x_71:
+        /*0ae0*/                   LDL.LU R0, [R1+0x14]                                     (*"SpillRefill"*);
+.L_x_72:
+        /*0af0*/                   LDL.LU R14, [R1+0x40]                                    (*"SpillRefill"*);
+.L_x_73:
+        /*0b00*/                   LDL.LU R4, [R1+0x3c]                                     (*"SpillRefill"*);
+        /*0b10*/                   FFMA R4, R3.reuse, R9.reuse, R4 ;
+        /*0b20*/                   FFMA R3, R3, R9, R14 ;
+.L_x_74:
+        /*0b30*/                   LDL.LU R14, [R1+0x18]                                    (*"SpillRefill"*);
+        /*0b40*/                   FFMA R17, R20, R7.reuse, R17 ;
+        /*0b50*/                   FFMA R19, R21.reuse, R0.reuse, R19 ;
+        /*0b60*/                   FFMA R13, R21, R0, R13 ;
+        /*0b70*/                   STG.E desc[UR4][R10.64+0x68], R15 ;
+        /*0b80*/                   STG.E desc[UR4][R10.64+0x10], R4 ;
+        /*0b90*/                   STG.E desc[UR4][R10.64+0x6c], R3 ;
+        /*0ba0*/                   STG.E desc[UR4][R10.64+0x8], R19 ;
+        /*0bb0*/                   STG.E desc[UR4][R10.64+0x74], R13 ;
+        /*0bc0*/                   STG.E desc[UR4][R10.64+0x78], R17 ;
+        /*0bd0*/                   FFMA R9, R2.reuse, R14.reuse, R12 ;
+        /*0be0*/                   FFMA R2, R2, R14, R5 ;
+        /*0bf0*/                   FFMA R5, R20, R7, R18 ;
+        /*0c00*/                   FFMA R7, R8, R6, R16 ;
+        /*0c10*/                   STG.E desc[UR4][R10.64+0xc], R9 ;
+        /*0c20*/                   STG.E desc[UR4][R10.64+0x70], R2 ;
+        /*0c30*/                   STG.E desc[UR4][R10.64+0x4], R5 ;
+        /*0c40*/                   STG.E desc[UR4][R10.64+0x7c], R7 ;
+.L_x_75:
+	//## File "/w/checks.hip", line 154
+        /*0c50*/                   EXIT ;
+.L_x_0:
+        /*0c60*/                   BRA `(.L_x_0);
+        /*0c70*/                   NOP;
+        /*0c80*/                   NOP;
+        /*0c90*/                   NOP;
+        /*0ca0*/                   NOP;
+        /*0cb0*/                   NOP;
+        /*0cc0*/                   NOP;
+        /*0cd0*/                   NOP;
+        /*0ce0*/                   NOP;
+        /*0cf0*/                   NOP;
+.L_x_94:
+
+
+//--------------------- .text._Z6partedPKiPf      --------------------------
+	.section	.text._Z6partedPKiPf,"ax",@progbits
+	.align	128
+        .global         _Z6partedPKiPf
+        .type           _Z6partedPKiPf,@function
+        .size           _Z6partedPKiPf,(.L_x_95 - _Z6partedPKiPf)
+        .other          _Z6partedPKiPf,@"STO_CUDA_ENTRY STV_DEFAULT"
+_Z6partedPKiPf:
+.text._Z6partedPKiPf:
+	//## File "/w/checks.hip", line 135
+        /*0000*/                   LDC R1, c[0x0][0x28] ;
+	//## File "/w/checks.hip", line 136
+        /*0010*/                   S2R R7, SR_TID.X ;
+	//## File "/w/checks.hip", line 137
+        /*0020*/                   LDC.64 R4, c[0x0][0x210] ;
+        /*0030*/                   ULDC.64 UR4, c[0x0][0x208] ;
+	//## File "/w/checks.hip", line 138
+        /*0040*/                   LDC.64 R2, c[0x0][0x218] ;
+	//## File "/w/checks.hip", line 137
+        /*0050*/                   IMAD.WIDE R4, R7, 0x4, R4 ;
+        /*0060*/                   LDG.E R4, desc[UR4][R4.64] ;
+	//## File "/w/checks.hip", line 138
+        /*0070*/                   IMAD.WIDE R2, R7, 0x4, R2 ;
+	//## File "/w/checks.hip", line 137
+        /*0080*/                   ISETP.NE.AND P0, PT, R4, 0x3, PT ;
+        /*0090*/              @!P0 BRA `(.L_x_1) ;
+	//## File "/w/checks.hip", line 140
+        /*00a0*/                   LDG.E R0, desc[UR4][R2.64+0x200] ;
+        /*00b0*/                   LDG.E R5, desc[UR4][R2.64+0x100] ;
+        /*00c0*/                   FMUL R5, R0, R5 ;
+        /*00d0*/                   STG.E desc[UR4][R2.64], R5 ;
+.L_x_76:
+	//## File "/w/checks.hip", line 141
+        /*00e0*/                   EXIT ;
+.L_x_1:
+	//## File "/w/checks.hip", line 138
+        /*00f0*/                   LDG.E R5, desc[UR4][R2.64] ;
+	//## File "/w/threads.hpp", line 27 inlined at "/w/checks.hip", line 138
+	//## File "/w/checks.hip", line 138
+        /*0100*/                   FMUL R0, R5, R5 ;
+        /*0110*/                   FFMA R0, R0, 0.25, R5 ;
+        /*0120*/                   FMUL R5, R0, R0 ;
+        /*0130*/                   FFMA R5, R5, 0.25, R0 ;
+        /*0140*/                   FMUL R0, R5, R5 ;
+        /*0150*/                   FFMA R0, R0, 0.25, R5 ;
+        /*0160*/                   FMUL R5, R0, R0 ;
+        /*0170*/                   FFMA R5, R5, 0.25, R0 ;
+        /*0180*/                   FMUL R0, R5, R5 ;
+        /*0190*/                   FFMA R0, R0, 0.25, R5 ;
+        /*01a0*/                   FMUL R5, R0, R0 ;
+        /*01b0*/                   FFMA R5, R5, 0.25, R0 ;
+        /*01c0*/                   FMUL R0, R5, R5 ;
+        /*01d0*/                   FFMA R0, R0, 0.25, R5 ;
+        /*01e0*/                   FMUL R5, R0, R0 ;
+        /*01f0*/                   FFMA R5, R5, 0.25, R0 ;
+        /*0200*/                   FMUL R0, R5, R5 ;
+        /*0210*/                   FFMA R5, R0, 0.25, R5 ;
+	//## File "/w/checks.hip", line 138
+        /*0220*/                   STG.E desc[UR4][R2.64], R5 ;
+.L_x_77:
+        /*0230*/                   EXIT ;
+.L_x_2:
+        /*0240*/                   BRA `(.L_x_2);
+        /*0250*/                   NOP;
+        /*0260*/                   NOP;
+        /*0270*/                   NOP;
+        /*0280*/                   NOP;
+        /*0290*/                   NOP;
+        /*02a0*/                   NOP;
+        /*02b0*/                   NOP;
+        /*02c0*/                   NOP;
+        /*02d0*/                   NOP;
+        /*02e0*/                   NOP;
+        /*02f0*/                   NOP;
+.L_x_95:
+
+
+//--------------------- .text._Z8togetherPfPKii   --------------------------
+	.section	.text._Z8togetherPfPKii,"ax",@progbits
+	.align	128
+        .global         _Z8togetherPfPKii
+        .type           _Z8togetherPfPKii,@function
+        .size           _Z8togetherPfPKii,(.L_x_96 - _Z8togetherPfPKii)
+        .other          _Z8togetherPfPKii,@"STO_CUDA_ENTRY STV_DEFAULT"
+_Z8togetherPfPKii:
+.text._Z8togetherPfPKii:
+	//## File "/w/checks.hip", line 115
+        /*0000*/                   LDC R1, c[0x0][0x28] ;
+	//## File "/w/checks.hip", line 117
+        /*0010*/                   S2R R0, SR_TID.X ;
+	//## File "/w/checks.hip", line 118
+        /*0020*/                   LDC.64 R2, c[0x0][0x210] ;
+        /*0030*/                   ULDC.64 UR6, c[0x0][0x208] ;
+        /*0040*/                   S2UR UR5, SR_CgaCtaId ;
+	//## File "/w/checks.hip", line 122
+        /*0050*/                   S2R R8, SR_CTAID.X ;
+        /*0060*/                   LDC R7, c[0x0][0x220] ;
+	//## File "/w/checks.hip", line 118
+        /*0070*/                   IMAD.WIDE R2, R0, 0x4, R2 ;
+        /*0080*/                   LDG.E R9, desc[UR6][R2.64] ;
+        /*0090*/                   UMOV UR4, 0x400 ;
+        /*00a0*/                   LDC.64 R4, c[0x0][0x218] ;
+        /*00b0*/                   ULEA UR4, UR5, UR4, 0x18 ;
+	//## File "/w/checks.hip", line 122
+        /*00c0*/                   ISETP.GE.AND P0, PT, R7, 0x5, PT ;
+        /*00d0*/                   BSSY B0, `(.L_x_3) ;
+        /*00e0*/                   ISETP.EQ.OR P0, PT, R8, RZ, !P0 ;
+	//## File "/w/checks.hip", line 118
+        /*00f0*/                   LEA R6, R0, UR4, 0x2 ;
+        /*0100*/                   STS [R6], R9 ;
+	//## File "/w/checks.hip", line 120
+        /*0110*/                   FSETP.GT.AND P1, PT, R9, RZ, PT ;
+        /*0120*/              @!P1 BRA `(.L_x_4) ;
+	//## File "/w/threads.hpp", line 27 inlined at "/w/checks.hip", line 121
+	//## File "/w/checks.hip", line 121
+        /*0130*/                   FMUL R8, R9, R9 ;
+        /*0140*/                   FFMA R8, R8, 0.25, R9 ;
+        /*0150*/                   FMUL R9, R8, R8 ;
+        /*0160*/                   FFMA R9, R9, 0.25, R8 ;
+        /*0170*/                   FMUL R8, R9, R9 ;
+        /*0180*/                   FFMA R8, R8, 0.25, R9 ;
+        /*0190*/                   FMUL R9, R8, R8 ;
+        /*01a0*/                   FFMA R9, R9, 0.25, R8 ;
+        /*01b0*/                   FMUL R8, R9, R9 ;
+        /*01c0*/                   FFMA R8, R8, 0.25, R9 ;
+        /*01d0*/                   FMUL R9, R8, R8 ;
+        /*01e0*/                   FFMA R9, R9, 0.25, R8 ;
+        /*01f0*/                   FMUL R8, R9, R9 ;
+        /*0200*/                   FFMA R8, R8, 0.25, R9 ;
+        /*0210*/                   FMUL R9, R8, R8 ;
+        /*0220*/                   FFMA R9, R9, 0.25, R8 ;
+        /*0230*/                   FMUL R8, R9, R9 ;
+        /*0240*/                   FFMA R9, R8, 0.25, R9 ;
+	//## File "/w/checks.hip", line 121
+        /*0250*/                   STG.E desc[UR6][R2.64+0x100], R9 ;
+.L_x_4:
+        /*0260*/                   BSYNC B0 ;
+.L_x_3:
+	//## File "/w/checks.hip", line 123
+        /*0270*/              @!P0 BAR.SYNC.DEFER_BLOCKING 0x0 ;
+	//## File "/w/checks.hip", line 124
+        /*0280*/                   LDG.E R4, desc[UR6][R4.64+0x4] ;
+        /*0290*/                   ISETP.GT.AND P0, PT, R4, R7, PT ;
+.L_x_78:
+        /*02a0*/              @!P0 EXIT ;
+        /*02b0*/                   LDC.64 R4, c[0x0][0x218] ;
+        /*02c0*/                   HFMA2.MMA R7, -RZ, RZ, 0, 5.9604644775390625e-08 ;
+        /*02d0*/                   ULDC UR5, c[0x0][0x220] ;
+        /*02e0*/                   IADD3 R4, P0, R4, 0x4, RZ ;
+        /*02f0*/                   IADD3.X R5, RZ, R5, RZ, P0, !PT ;
+.L_x_5:
+	//## File "/w/checks.hip", line 125
+        /*0300*/                   LDG.E R9, desc[UR6][R2.64] ;
+        /*0310*/                   IADD3 R8, R0, R7, RZ ;
+        /*0320*/                   SHF.L.U32 R8, R8, 0x2, RZ ;
+        /*0330*/                   LOP3.LUT R10, R8, 0xfc, RZ, 0xc0, !PT ;
+        /*0340*/                   LDS R10, [R10+UR4] ;
+        /*0350*/                   FADD R11, R9, R10 ;
+        /*0360*/                   STG.E desc[UR6][R2.64], R11 ;
+	//## File "/w/checks.hip", line 126
+        /*0370*/                   BAR.SYNC.DEFER_BLOCKING 0x0 ;
+	//## File "/w/checks.hip", line 127
+        /*0380*/                   LDG.E R13, desc[UR6][R2.64] ;
+        /*0390*/                   STS [R6], R13 ;
+	//## File "/w/checks.hip", line 128
+        /*03a0*/                   LDS R8, [UR4] ;
+        /*03b0*/                   FSETP.GT.AND P0, PT, R8, 5, PT ;
+	//## File "/w/checks.hip", line 124
+        /*03c0*/                   IMAD.WIDE R8, R7, 0x4, R4 ;
+	//## File "/w/checks.hip", line 129
+        /*03d0*/               @P0 BAR.SYNC.DEFER_BLOCKING 0x0 ;
+	//## File "/w/checks.hip", line 124
+        /*03e0*/                   LDG.E R8, desc[UR6][R8.64] ;
+	//## File "/w/checks.hip", line 130
+        /*03f0*/                   IADD3 R7, R7, 0x1, RZ ;
+	//## File "/w/checks.hip", line 124
+        /*0400*/                   ISETP.GT.AND P0, PT, R8, UR5, PT ;
+        /*0410*/               @P0 BRA `(.L_x_5) ;
+.L_x_79:
+	//## File "/w/checks.hip", line 132
+        /*0420*/                   EXIT ;
+.L_x_6:
+        /*0430*/                   BRA `(.L_x_6);
+        /*0440*/                   NOP;
+        /*0450*/                   NOP;
+        /*0460*/                   NOP;
+        /*0470*/                   NOP;
+        /*0480*/                   NOP;
+        /*0490*/                   NOP;
+        /*04a0*/                   NOP;
+        /*04b0*/                   NOP;
+        /*04c0*/                   NOP;
+        /*04d0*/                   NOP;
+        /*04e0*/                   NOP;
+        /*04f0*/                   NOP;
+.L_x_96:
+
+
+//--------------------- .text._Z5laterPKfPf       --------------------------
+	.section	.text._Z5laterPKfPf,"ax",@progbits
+	.align	128
+        .global         _Z5laterPKfPf
+        .type           _Z5laterPKfPf,@function
+        .size           _Z5laterPKfPf,(.L_x_97 - _Z5laterPKfPf)
+        .other          _Z5laterPKfPf,@"STO_CUDA_ENTRY STV_DEFAULT"
+_Z5laterPKfPf:
+.text._Z5laterPKfPf:
+	//## File "/w/checks.hip", line 104
+        /*0000*/                   LDC R1, c[0x0][0x28] ;
+	//## File "/w/checks.hip", line 105
+        /*0010*/                   S2R R9, SR_TID.X ;
+        /*0020*/                   LDC.64 R4, c[0x0][0x210] ;
+        /*0030*/                   ULDC.64 UR4, c[0x0][0x208] ;
+        /*0040*/                   IMAD.WIDE R2, R9, 0x4, R4 ;
+        /*0050*/                   LDG.E R0, desc[UR4][R2.64] ;
+        /*0060*/                   BSSY B0, `(.L_x_7) ;
+        /*0070*/                   IMAD.MOV.U32 R7, RZ, RZ, RZ ;
+        /*0080*/                   SHF.R.S32.HI R6, RZ, 0x1f, R9 ;
+.L_x_8:
+	//## File "/w/checks.hip", line 107
+        /*0090*/                   IMAD.WIDE R2, R7, 0x4, R4 ;
+        /*00a0*/                   LDG.E R3, desc[UR4][R2.64] ;
+        /*00b0*/                   IMAD.MOV.U32 R8, RZ, RZ, R7 ;
+	//## File "/w/checks.hip", line 108
+        /*00c0*/                   VIADD R7, R7, 0x1 ;
+	//## File "/w/checks.hip", line 107
+        /*00d0*/                   FSETP.GEU.AND P0, PT, R3, R0, PT ;
+        /*00e0*/              @!P0 BRA `(.L_x_8) ;
+        /*00f0*/                   BSYNC B0 ;
+.L_x_7:
+	//## File "/w/checks.hip", line 109
+        /*0100*/                   ISETP.GE.U32.AND P0, PT, R8, 0xa, PT ;
+	//## File "/w/checks.hip", line 111
+        /*0110*/                   ULDC.64 UR6, c[0x0][0x218] ;
+        /*0120*/                   I2FP.F32.S32 R5, R8 ;
+	//## File "/w/checks.hip", line 110
+        /*0130*/               @P0 BAR.SYNC.DEFER_BLOCKING 0x0 ;
+	//## File "/w/checks.hip", line 111
+        /*0140*/                   LEA R2, P1, R9, UR6, 0x2 ;
+        /*0150*/                   LEA.HI.X R3, R9, UR7, R6, 0x2, P1 ;
+        /*0160*/                   STG.E desc[UR4][R2.64], R5 ;
+.L_x_80:
+	//## File "/w/checks.hip", line 112
+        /*0170*/                   EXIT ;
+.L_x_9:
+        /*0180*/                   BRA `(.L_x_9);
+        /*0190*/                   NOP;
+        /*01a0*/                   NOP;
+        /*01b0*/                   NOP;
+        /*01c0*/                   NOP;
+        /*01d0*/                   NOP;
+        /*01e0*/                   NOP;
+        /*01f0*/                   NOP;
+        /*0200*/                   NOP;
+        /*0210*/                   NOP;
+        /*0220*/                   NOP;
+        /*0230*/                   NOP;
+        /*0240*/                   NOP;
+        /*0250*/                   NOP;
+        /*0260*/                   NOP;
+        /*0270*/                   NOP;
+.L_x_97:
+
+
+//--------------------- .text._Z5callsPfi         --------------------------
+	.section	.text._Z5callsPfi,"ax",@progbits
+	.align	128
+        .global         _Z5callsPfi
+        .type           _Z5callsPfi,@function
+        .size           _Z5callsPfi,(.L_x_93 - _Z5callsPfi)
+        .other          _Z5callsPfi,@"STO_CUDA_ENTRY STV_DEFAULT"
+_Z5callsPfi:
+.text._Z5callsPfi:
+	//## File "/w/checks.hip", line 94
+        /*0000*/                   LDC R1, c[0x0][0x28] ;
+	//## File "/w/checks.hip", line 95
+        /*0010*/                   BSSY B0, `(.L_x_10) ;
+        /*0020*/                   ULDC UR4, c[0x0][0x218] ;
+        /*0030*/                   MOV R4, 0x70 ;
+        /*0040*/                   MOV R0, UR4 ;
+        /*0050*/                   ULDC.64 UR4, c[0x0][0x208] ;
+        /*0060*/                   CALL.REL.NOINC `($_Z5callsPfi$_Z7wait_ifi) ;
+        /*0070*/                   BSYNC B0 ;
+.L_x_10:
+	//## File "/w/checks.hip", line 96
+        /*0080*/                   S2R R5, SR_TID.X ;
+	//## File "/w/checks.hip", line 97
+        /*0090*/                   LDC.64 R2, c[0x0][0x210] ;
+        /*00a0*/                   IMAD.WIDE R2, R5, 0x4, R2 ;
+        /*00b0*/                   LDG.E R0, desc[UR4][R2.64] ;
+	//## File "/w/checks.hip", line 98
+        /*00c0*/                   BSSY B0, `(.L_x_11) ;
+	//## File "/w/threads.hpp", line 27 inlined at "/w/checks.hip", line 97
+	//## File "/w/checks.hip", line 97
+        /*00d0*/                   FMUL R5, R0, R0 ;
+        /*00e0*/                   FFMA R5, R5, 0.25, R0 ;
+        /*00f0*/                   FMUL R0, R5, R5 ;
+        /*0100*/                   FFMA R0, R0, 0.25, R5 ;
+        /*0110*/                   FMUL R5, R0, R0 ;
+        /*0120*/                   FFMA R5, R5, 0.25, R0 ;
+        /*0130*/                   FMUL R0, R5, R5 ;
+        /*0140*/                   FFMA R0, R0, 0.25, R5 ;
+        /*0150*/                   FMUL R5, R0, R0 ;
+        /*0160*/                   FFMA R5, R5, 0.25, R0 ;
+        /*0170*/                   FMUL R0, R5, R5 ;
+        /*0180*/                   FFMA R0, R0, 0.25, R5 ;
+        /*0190*/                   FMUL R5, R0, R0 ;
+        /*01a0*/                   FFMA R5, R5, 0.25, R0 ;
+        /*01b0*/                   FMUL R0, R5, R5 ;
+        /*01c0*/                   FFMA R0, R0, 0.25, R5 ;
+        /*01d0*/                   FMUL R5, R0, R0 ;
+        /*01e0*/                   FFMA R5, R5, 0.25, R0 ;
+	//## File "/w/checks.hip", line 97
+        /*01f0*/                   STG.E desc[UR4][R2.64], R5 ;
+	//## File "/w/checks.hip", line 98
+        /*0200*/                   FSETP.GT.AND P0, PT, R5, 3, PT ;
+        /*0210*/              @!P0 BRA `(.L_x_12) ;
+	//## File "/w/checks.hip", line 99
+        /*0220*/                   HFMA2.MMA R0, -RZ, RZ, 0, 5.9604644775390625e-08 ;
+        /*0230*/                   BSSY B1, `(.L_x_13) ;
+        /*0240*/                   MOV R4, 0x260 ;
+        /*0250*/                   CALL.REL.NOINC `($_Z5callsPfi$_Z7wait_ifi) ;
+        /*0260*/                   BSYNC B1 ;
+.L_x_13:
+	//## File "/w/checks.hip", line 100
+        /*0270*/                   LDG.E R5, desc[UR4][R2.64] ;
+.L_x_12:
+        /*0280*/                   BSYNC B0 ;
+.L_x_11:
+        /*0290*/                   FMUL R5, R5, 3 ;
+        /*02a0*/                   STG.E desc[UR4][R2.64], R5 ;
+.L_x_81:
+	//## File "/w/checks.hip", line 101
+        /*02b0*/                   EXIT ;
+        .type           $_Z5callsPfi$_Z7wait_ifi,@function
+        .size           $_Z5callsPfi$_Z7wait_ifi,(.L_x_93 - $_Z5callsPfi$_Z7wait_ifi)
+$_Z5callsPfi$_Z7wait_ifi:
+	//## File "/w/checks.hip", line 91
+        /*02c0*/                   ISETP.NE.AND P0, PT, R0, RZ, PT ;
+        /*02d0*/                   MOV R5, 0x0 ;
+        /*02e0*/              @!P0 RET.REL.NODEC R4 `(_Z5callsPfi) ;
+	//## File "/w/checks.hip", line 92
+        /*02f0*/                   WARPSYNC.ALL ;
+        /*0300*/                   BAR.SYNC.DEFER_BLOCKING 0x0 ;
+        /*0310*/                   HFMA2.MMA R5, -RZ, RZ, 0, 0 ;
+	//## File "/w/checks.hip", line 93
+        /*0320*/                   RET.REL.NODEC R4 `(_Z5callsPfi) ;
+.L_x_14:
+        /*0330*/                   BRA `(.L_x_14);
+        /*0340*/                   NOP;
+        /*0350*/                   NOP;
+        /*0360*/                   NOP;
+        /*0370*/                   NOP;
+        /*0380*/                   NOP;
+        /*0390*/                   NOP;
+        /*03a0*/                   NOP;
+        /*03b0*/                   NOP;
+        /*03c0*/                   NOP;
+        /*03d0*/                   NOP;
+        /*03e0*/                   NOP;
+        /*03f0*/                   NOP;
+.L_x_93:
+
+
+//--------------------- .text._Z10first_comePiPf  --------------------------
+	.section	.text._Z10first_comePiPf,"ax",@progbits
+	.align	128
+        .global         _Z10first_comePiPf
+        .type           _Z10first_comePiPf,@function
+        .size           _Z10first_comePiPf,(.L_x_99 - _Z10first_comePiPf)
+        .other          _Z10first_comePiPf,@"STO_CUDA_ENTRY STV_DEFAULT"
+_Z10first_comePiPf:
+.text._Z10first_comePiPf:
+	//## File "/w/checks.hip", line 82
+        /*0000*/                   LDC R1, c[0x0][0x28] ;
+	//## File "/root/nv/v/lib/python3.13/site-packages/nvidia/cu13/bin/../include/device_atomic_functions.hpp", line 107 inlined at "/w/threads.hpp", line 23
+	//## File "/w/threads.hpp", line 23 inlined at "/w/checks.hip", line 83
+	//## File "/w/checks.hip", line 83
+        /*0010*/                   S2R R5, SR_LANEID ;
+.L_x_82:
+        /*0020*/                   VOTEU.ANY UR6, UPT, PT ;
+        /*0030*/                   LDC.64 R2, c[0x0][0x210] ;
+        /*0040*/                   FLO.U32 R0, UR6 ;
+        /*0050*/                   ULDC.64 UR4, c[0x0][0x208] ;
+        /*0060*/                   POPC R9, UR6 ;
+        /*0070*/                   ISETP.EQ.U32.AND P0, PT, R0, R5, PT ;
+        /*0080*/               @P0 ATOMG.E.ADD.STRONG.GPU PT, R3, desc[UR4][R2.64], R9 ;
+	//## File "/w/checks.hip", line 86
+        /*0090*/                   IMAD.MOV.U32 R11, RZ, RZ, 0x3f800000 ;
+	//## File "/root/nv/v/lib/python3.13/site-packages/nvidia/cu13/bin/../include/device_atomic_functions.hpp", line 107 inlined at "/w/threads.hpp", line 23
+	//## File "/w/threads.hpp", line 23 inlined at "/w/checks.hip", line 83
+	//## File "/w/checks.hip", line 83
+        /*00a0*/                   S2R R4, SR_LTMASK ;
+        /*00b0*/                   LOP3.LUT R6, R4, UR6, RZ, 0xc0, !PT ;
+	//## File "/w/checks.hip", line 86
+        /*00c0*/                   LDC.64 R4, c[0x0][0x218] ;
+	//## File "/root/nv/v/lib/python3.13/site-packages/nvidia/cu13/bin/../include/device_atomic_functions.hpp", line 107 inlined at "/w/threads.hpp", line 23
+	//## File "/w/threads.hpp", line 23 inlined at "/w/checks.hip", line 83
+	//## File "/w/checks.hip", line 83
+        /*00d0*/                   POPC R6, R6 ;
+.L_x_83:
+        /*00e0*/                   SHFL.IDX PT, R7, R3, R0, 0x1f ;
+        /*00f0*/                   IMAD.IADD R7, R7, 0x1, R6 ;
+	//## File "/w/checks.hip", line 86
+        /*0100*/                   IMAD.WIDE R4, R7.reuse, 0x4, R4 ;
+	//## File "/w/checks.hip", line 84
+        /*0110*/                   ISETP.NE.AND P0, PT, R7, RZ, PT ;
+	//## File "/w/checks.hip", line 85
+        /*0120*/              @!P0 BAR.SYNC.DEFER_BLOCKING 0x0 ;
+	//## File "/w/checks.hip", line 86
+        /*0130*/                   STG.E desc[UR4][R4.64], R11 ;
+.L_x_84:
+	//## File "/w/checks.hip", line 87
+        /*0140*/                   EXIT ;
+.L_x_15:
+        /*0150*/                   BRA `(.L_x_15);
+        /*0160*/                   NOP;
+        /*0170*/                   NOP;
+        /*0180*/                   NOP;
+        /*0190*/                   NOP;
+        /*01a0*/                   NOP;
+        /*01b0*/                   NOP;
+        /*01c0*/                   NOP;
+        /*01d0*/                   NOP;
+        /*01e0*/                   NOP;
+        /*01f0*/                   NOP;
+.L_x_99:
+
+
+//--------------------- .text._Z7by_warpPKfPf     --------------------------
+	.section	.text._Z7by_warpPKfPf,"ax",@progbits
+	.align	128
+        .global         _Z7by_warpPKfPf
+        .type           _Z7by_warpPKfPf,@function
+        .size           _Z7by_warpPKfPf,(.L_x_100 - _Z7by_warpPKfPf)
+        .other          _Z7by_warpPKfPf,@"STO_CUDA_ENTRY STV_DEFAULT"
+_Z7by_warpPKfPf:
+.text._Z7by_warpPKfPf:
+	//## File "/w/checks.hip", line 71
+        /*0000*/                   LDC R1, c[0x0][0x28] ;
+	//## File "/w/checks.hip", line 72
+        /*0010*/                   S2R R9, SR_TID.X ;
+	//## File "/w/checks.hip", line 73
+        /*0020*/                   LDC.64 R2, c[0x0][0x210] ;
+        /*0030*/                   ULDC.64 UR4, c[0x0][0x208] ;
+	//## File "/w/checks.hip", line 74
+        /*0040*/                   LDC.64 R4, c[0x0][0x218] ;
+	//## File "/w/checks.hip", line 73
+        /*0050*/                   IMAD.WIDE R2, R9, 0x4, R2 ;
+        /*0060*/                   LDG.E R0, desc[UR4][R2.64] ;
+	//## File "/w/checks.hip", line 78
+        /*0070*/                   HFMA2.MMA R7, -RZ, RZ, 1.875, 0 ;
+	//## File "/w/checks.hip", line 74
+        /*0080*/                   IMAD.WIDE R4, R9, 0x4, R4 ;
+	//## File "/w/checks.hip", line 73
+        /*0090*/                   FSETP.GT.AND P0, PT, R0, 1, PT ;
+.L_x_85:
+	//## File "/root/nv/v/lib/python3.13/site-packages/nvidia/cu13/bin/../include/sm_30_intrinsics.hpp", line 123 inlined at "/w/threads.hpp", line 22
+	//## File "/w/threads.hpp", line 22 inlined at "/w/checks.hip", line 73
+	//## File "/w/checks.hip", line 73
+        /*00a0*/                   VOTE.ANY P0, P0 ;
+	//## File "/w/checks.hip", line 73
+        /*00b0*/              @!P0 BRA `(.L_x_16) ;
+	//## File "/w/threads.hpp", line 27 inlined at "/w/checks.hip", line 74
+	//## File "/w/checks.hip", line 74
+        /*00c0*/                   FMUL R9, R0, R0 ;
+        /*00d0*/                   FFMA R9, R9, 0.25, R0 ;
+        /*00e0*/                   FMUL R0, R9, R9 ;
+        /*00f0*/                   FFMA R0, R0, 0.25, R9 ;
+        /*0100*/                   FMUL R9, R0, R0 ;
+        /*0110*/                   FFMA R9, R9, 0.25, R0 ;
+        /*0120*/                   FMUL R0, R9, R9 ;
+        /*0130*/                   FFMA R0, R0, 0.25, R9 ;
+        /*0140*/                   FMUL R9, R0, R0 ;
+        /*0150*/                   FFMA R9, R9, 0.25, R0 ;
+        /*0160*/                   FMUL R0, R9, R9 ;
+        /*0170*/                   FFMA R0, R0, 0.25, R9 ;
+        /*0180*/                   FMUL R9, R0, R0 ;
+        /*0190*/                   FFMA R9, R9, 0.25, R0 ;
+        /*01a0*/                   FMUL R0, R9, R9 ;
+        /*01b0*/                   FFMA R0, R0, 0.25, R9 ;
+        /*01c0*/                   FMUL R9, R0, R0 ;
+        /*01d0*/                   FFMA R9, R9, 0.25, R0 ;
+	//## File "/w/checks.hip", line 74
+        /*01e0*/                   STG.E desc[UR4][R4.64], R9 ;
+	//## File "/w/checks.hip", line 75
+        /*01f0*/                   BAR.SYNC.DEFER_BLOCKING 0x0 ;
+	//## File "/w/checks.hip", line 76
+        /*0200*/                   LDG.E R2, desc[UR4][R2.64+0x4] ;
+	//## File "/w/threads.hpp", line 27 inlined at "/w/checks.hip", line 76
+	//## File "/w/checks.hip", line 76
+        /*0210*/                   FMUL R11, R2, R2 ;
+        /*0220*/                   FFMA R11, R11, 0.25, R2 ;
+        /*0230*/                   FMUL R0, R11, R11 ;
+        /*0240*/                   FFMA R0, R0, 0.25, R11 ;
+        /*0250*/                   FMUL R11, R0, R0 ;
+        /*0260*/                   FFMA R11, R11, 0.25, R0 ;
+        /*0270*/                   FMUL R0, R11, R11 ;
+        /*0280*/                   FFMA R0, R0, 0.25, R11 ;
+        /*0290*/                   FMUL R9, R0, R0 ;
+        /*02a0*/                   FFMA R9, R9, 0.25, R0 ;
+        /*02b0*/                   FMUL R0, R9, R9 ;
+        /*02c0*/                   FFMA R0, R0, 0.25, R9 ;
+        /*02d0*/                   FMUL R3, R0, R0 ;
+        /*02e0*/                   FFMA R3, R3, 0.25, R0 ;
+        /*02f0*/                   FMUL R0, R3, R3 ;
+        /*0300*/                   FFMA R0, R0, 0.25, R3 ;
+        /*0310*/                   FMUL R3, R0, R0 ;
+        /*0320*/                   FFMA R3, R3, 0.25, R0 ;
+	//## File "/w/checks.hip", line 76
+        /*0330*/                   STG.E desc[UR4][R4.64+0x4], R3 ;
+.L_x_16:
+	//## File "/w/checks.hip", line 78
+        /*0340*/                   STG.E desc[UR4][R4.64+0x100], R7 ;
+.L_x_86:
+	//## File "/w/checks.hip", line 79
+        /*0350*/                   EXIT ;
+.L_x_17:
+        /*0360*/                   BRA `(.L_x_17);
+        /*0370*/                   NOP;
+        /*0380*/                   NOP;
+        /*0390*/                   NOP;
+        /*03a0*/                   NOP;
+        /*03b0*/                   NOP;
+        /*03c0*/                   NOP;
+        /*03d0*/                   NOP;
+        /*03e0*/                   NOP;
+        /*03f0*/                   NOP;
+.L_x_100:
+
+
+//--------------------- .text._Z5casesPi          --------------------------
+	.section	.text._Z5casesPi,"ax",@progbits
+	.align	128
+        .global         _Z5casesPi
+        .type           _Z5casesPi,@function
+        .size           _Z5casesPi,(.L_x_101 - _Z5casesPi)
+        .other          _Z5casesPi,@"STO_CUDA_ENTRY STV_DEFAULT"
+_Z5casesPi:
+.text._Z5casesPi:
+	//## File "/w/checks.hip", line 56
+        /*0000*/                   LDC R1, c[0x0][0x28] ;
+	//## File "/w/checks.hip", line 57
+        /*0010*/                   S2R R5, SR_TID.X ;
+	//## File "/w/checks.hip", line 58
+        /*0020*/                   LDC.64 R2, c[0x0][0x210] ;
+        /*0030*/                   ULDC.64 UR4, c[0x0][0x208] ;
+        /*0040*/                   IMAD.WIDE R2, R5, 0x4, R2 ;
+        /*0050*/                   LDG.E R0, desc[UR4][R2.64] ;
+        /*0060*/                   BSSY B0, `(.L_x_18) ;
+        /*0070*/                   LOP3.LUT R4, R0, 0x7, RZ, 0xc0, !PT ;
+        /*0080*/                   ISETP.GT.AND P0, PT, R4, 0x2, PT ;
+        /*0090*/               @P0 BRA `(.L_x_19) ;
+        /*00a0*/                   ISETP.NE.AND P0, PT, R4, RZ, PT ;
+        /*00b0*/              @!P0 BRA `(.L_x_20) ;
+        /*00c0*/                   ISETP.NE.AND P0, PT, R4, 0x1, PT ;
+        /*00d0*/              @!P0 BRA `(.L_x_21) ;
+        /*00e0*/                   ISETP.NE.AND P0, PT, R4, 0x2, PT ;
+        /*00f0*/               @P0 BRA `(.L_x_22) ;
+	//## File "/w/checks.hip", line 61
+        /*0100*/                   LDG.E R7, desc[UR4][R2.64+0x8] ;
+        /*0110*/                   IABS R9, R0.reuse ;
+        /*0120*/                   IABS R10, R0 ;
+        /*0130*/                   I2F.RP R6, R9 ;
+        /*0140*/                   MUFU.RCP R6, R6 ;
+        /*0150*/                   VIADD R4, R6, 0xffffffe ;
+        /*0160*/                   F2I.FTZ.U32.TRUNC.NTZ R5, R4 ;
+        /*0170*/                   IMAD.MOV.U32 R4, RZ, RZ, RZ ;
+        /*0180*/                   IMAD.MOV R8, RZ, RZ, -R5 ;
+        /*0190*/                   IMAD R11, R8, R9, RZ ;
+        /*01a0*/                   IMAD.MOV R8, RZ, RZ, -R10 ;
+        /*01b0*/                   IMAD.HI.U32 R5, R5, R11, R4 ;
+        /*01c0*/                   IABS R6, R7 ;
+        /*01d0*/                   LOP3.LUT R7, R7, R0, RZ, 0x3c, !PT ;
+        /*01e0*/                   IMAD.HI.U32 R5, R5, R6, RZ ;
+        /*01f0*/                   ISETP.GE.AND P1, PT, R7, RZ, PT ;
+        /*0200*/                   IMAD R4, R5, R8, R6 ;
+        /*0210*/                   ISETP.GT.U32.AND P2, PT, R9, R4, PT ;
+        /*0220*/              @!P2 IMAD.IADD R4, R4, 0x1, -R9 ;
+        /*0230*/              @!P2 VIADD R5, R5, 0x1 ;
+        /*0240*/                   ISETP.NE.AND P2, PT, R0, RZ, PT ;
+        /*0250*/                   ISETP.GE.U32.AND P0, PT, R4, R9, PT ;
+        /*0260*/               @P0 VIADD R5, R5, 0x1 ;
+        /*0270*/              @!P1 IMAD.MOV R5, RZ, RZ, -R5 ;
+        /*0280*/              @!P2 LOP3.LUT R5, RZ, R0, RZ, 0x33, !PT ;
+        /*0290*/                   STG.E desc[UR4][R2.64+0x8], R5 ;
+        /*02a0*/                   BRA `(.L_x_22) ;
+.L_x_21:
+	//## File "/w/checks.hip", line 60
+        /*02b0*/                   LDG.E R0, desc[UR4][R2.64+0x24] ;
+        /*02c0*/                   IMAD R5, R0, 0x5, RZ ;
+        /*02d0*/                   STG.E desc[UR4][R2.64+0x24], R5 ;
+        /*02e0*/                   BRA `(.L_x_22) ;
+.L_x_20:
+	//## File "/w/checks.hip", line 59
+        /*02f0*/                   IMAD.MOV.U32 R5, RZ, RZ, 0x1 ;
+        /*0300*/                   STG.E desc[UR4][R2.64], R5 ;
+        /*0310*/                   BRA `(.L_x_22) ;
+.L_x_19:
+	//## File "/w/checks.hip", line 58
+        /*0320*/                   ISETP.GT.AND P0, PT, R4, 0x4, PT ;
+        /*0330*/               @P0 BRA `(.L_x_23) ;
+        /*0340*/                   ISETP.NE.AND P0, PT, R4, 0x3, PT ;
+        /*0350*/              @!P0 BRA `(.L_x_24) ;
+        /*0360*/                   ISETP.NE.AND P0, PT, R4, 0x4, PT ;
+        /*0370*/               @P0 BRA `(.L_x_22) ;
+	//## File "/w/checks.hip", line 63
+        /*0380*/                   IMAD.HI R4, R0, 0x3531dec1, RZ ;
+        /*0390*/                   SHF.R.U32.HI R5, RZ, 0x1f, R4 ;
+        /*03a0*/                   LEA.HI.SX32 R5, R4, R5, 0x1c ;
+        /*03b0*/                   IMAD R5, R5, -0x4d, R0 ;
+        /*03c0*/                   STG.E desc[UR4][R2.64], R5 ;
+        /*03d0*/                   BRA `(.L_x_22) ;
+.L_x_24:
+	//## File "/w/checks.hip", line 62
+        /*03e0*/                   WARPSYNC.ALL ;
+        /*03f0*/                   BAR.SYNC.DEFER_BLOCKING 0x0 ;
+        /*0400*/                   BRA `(.L_x_22) ;
+.L_x_23:
+	//## File "/w/checks.hip", line 58
+        /*0410*/                   ISETP.NE.AND P0, PT, R4, 0x5, PT ;
+        /*0420*/              @!P0 BRA `(.L_x_25) ;
+        /*0430*/                   ISETP.NE.AND P0, PT, R4, 0x6, PT ;
+        /*0440*/               @P0 BRA `(.L_x_22) ;
+	//## File "/w/checks.hip", line 65
+        /*0450*/                   IMAD.MOV.U32 R5, RZ, RZ, 0x3 ;
+        /*0460*/                   STG.E desc[UR4][R2.64], R5 ;
+        /*0470*/                   BRA `(.L_x_22) ;
+.L_x_25:
+	//## File "/w/checks.hip", line 64
+        /*0480*/                   IMAD R5, R0, R0, RZ ;
+        /*0490*/                   STG.E desc[UR4][R2.64+0xc], R5 ;
+.L_x_22:
+	//## File "/w/checks.hip", line 60
+        /*04a0*/                   BSYNC B0 ;
+.L_x_18:
+	//## File "/w/checks.hip", line 67
+        /*04b0*/                   IMAD.MOV.U32 R5, RZ, RZ, 0x4 ;
+        /*04c0*/                   STG.E desc[UR4][R2.64+0x18c], R5 ;
+.L_x_87:
+	//## File "/w/checks.hip", line 68
+        /*04d0*/                   EXIT ;
+.L_x_26:
+        /*04e0*/                   BRA `(.L_x_26);
+        /*04f0*/                   NOP;
+        /*0500*/                   NOP;
+        /*0510*/                   NOP;
+        /*0520*/                   NOP;
+        /*0530*/                   NOP;
+        /*0540*/                   NOP;
+        /*0550*/                   NOP;
+        /*0560*/                   NOP;
+        /*0570*/                   NOP;
+.L_x_101:
+
+
+//--------------------- .text._Z5apartPf          --------------------------
+	.section	.text._Z5apartPf,"ax",@progbits
+	.align	128
+        .global         _Z5apartPf
+        .type           _Z5apartPf,@function
+        .size           _Z5apartPf,(.L_x_102 - _Z5apartPf)
+        .other          _Z5apartPf,@"STO_CUDA_ENTRY STV_DEFAULT"
+_Z5apartPf:
+.text._Z5apartPf:
+	//## File "/w/checks.hip", line 41
+        /*0000*/                   LDC R1, c[0x0][0x28] ;
+	//## File "/w/checks.hip", line 42
+        /*0010*/                   S2R R5, SR_TID.X ;
+        /*0020*/                   LDC.64 R2, c[0x0][0x210] ;
+        /*0030*/                   ULDC.64 UR4, c[0x0][0x208] ;
+        /*0040*/                   IMAD.WIDE R2, R5, 0x4, R2 ;
+        /*0050*/                   LDG.E R4, desc[UR4][R2.64] ;
+	//## File "/w/checks.hip", line 43
+        /*0060*/                   LOP3.LUT R0, R5, 0x1, RZ, 0xc0, !PT ;
+        /*0070*/                   ISETP.NE.U32.AND P0, PT, R0, 0x1, PT ;
+	//## File "/w/checks.hip", line 45
+        /*0080*/              @!P0 MOV R9, 0x3f800000 ;
+	//## File "/w/checks.hip", line 44
+        /*0090*/              @!P0 FADD R11, R4.reuse, R4 ;
+	//## File "/w/checks.hip", line 48
+        /*00a0*/               @P0 FADD R7, R4, 7 ;
+	//## File "/w/checks.hip", line 44
+        /*00b0*/              @!P0 STG.E desc[UR4][R2.64], R11 ;
+	//## File "/w/checks.hip", line 45
+        /*00c0*/              @!P0 BAR.SYNC.DEFER_BLOCKING 0x0 ;
+	//## File "/w/checks.hip", line 48
+        /*00d0*/               @P0 STG.E desc[UR4][R2.64], R7 ;
+	//## File "/w/checks.hip", line 49
+        /*00e0*/               @P0 BAR.SYNC.DEFER_BLOCKING 0x0 ;
+	//## File "/w/checks.hip", line 50
+        /*00f0*/               @P0 LDG.E R9, desc[UR4][R2.64] ;
+	//## File "/w/checks.hip", line 45
+        /*0100*/              @!P0 MOV R5, 0x40 ;
+	//## File "/w/checks.hip", line 52
+        /*0110*/                   HFMA2.MMA R13, -RZ, RZ, 1.875, 0 ;
+	//## File "/w/checks.hip", line 50
+        /*0120*/               @P0 MOV R5, 0x63 ;
+        /*0130*/                   IMAD.WIDE.U32 R4, R5, 0x4, R2 ;
+        /*0140*/                   STG.E desc[UR4][R4.64], R9 ;
+	//## File "/w/checks.hip", line 52
+        /*0150*/                   STG.E desc[UR4][R2.64+0x7d0], R13 ;
+.L_x_88:
+	//## File "/w/checks.hip", line 53
+        /*0160*/                   EXIT ;
+.L_x_27:
+        /*0170*/                   BRA `(.L_x_27);
+        /*0180*/                   NOP;
+        /*0190*/                   NOP;
+        /*01a0*/                   NOP;
+        /*01b0*/                   NOP;
+        /*01c0*/                   NOP;
+        /*01d0*/                   NOP;
+        /*01e0*/                   NOP;
+        /*01f0*/                   NOP;
+.L_x_102:
+
+
+//--------------------- .text._Z5earlyPKfPf       --------------------------
+	.section	.text._Z5earlyPKfPf,"ax",@progbits
+	.align	128
+        .global         _Z5earlyPKfPf
+        .type           _Z5earlyPKfPf,@function
+        .size           _Z5earlyPKfPf,(.L_x_103 - _Z5earlyPKfPf)
+        .other          _Z5earlyPKfPf,@"STO_CUDA_ENTRY STV_DEFAULT"
+_Z5earlyPKfPf:
+.text._Z5earlyPKfPf:
+	//## File "/w/checks.hip", line 30
+        /*0000*/                   LDC R1, c[0x0][0x28] ;
+	//## File "/w/checks.hip", line 32
+        /*0010*/                   S2R R9, SR_TID.X ;
+	//## File "/w/checks.hip", line 33
+        /*0020*/                   LDC.64 R2, c[0x0][0x210] ;
+        /*0030*/                   ULDC.64 UR6, c[0x0][0x208] ;
+        /*0040*/                   IMAD.WIDE R2, R9, 0x4, R2 ;
+        /*0050*/                   LDG.E R0, desc[UR6][R2.64] ;
+        /*0060*/                   FSETP.GEU.AND P0, PT, R0, RZ, PT ;
+.L_x_89:
+        /*0070*/              @!P0 EXIT ;
+	//## File "/w/checks.hip", line 35
+        /*0080*/                   S2UR UR5, SR_CgaCtaId ;
+        /*0090*/                   UMOV UR4, 0x400 ;
+	//## File "/w/checks.hip", line 37
+        /*00a0*/                   LEA R2, R9, 0x4, 0x2 ;
+	//## File "/w/checks.hip", line 33
+        /*00b0*/                   SHF.R.S32.HI R6, RZ, 0x1f, R9 ;
+	//## File "/w/checks.hip", line 37
+        /*00c0*/                   LOP3.LUT R4, R2, 0xfc, RZ, 0xc0, !PT ;
+	//## File "/w/checks.hip", line 35
+        /*00d0*/                   ULEA UR4, UR5, UR4, 0x18 ;
+        /*00e0*/                   LEA R5, R9, UR4, 0x2 ;
+        /*00f0*/                   STS [R5], R0 ;
+	//## File "/w/checks.hip", line 36
+        /*0100*/                   BAR.SYNC.DEFER_BLOCKING 0x0 ;
+	//## File "/w/checks.hip", line 37
+        /*0110*/                   LDS R7, [R4+UR4] ;
+        /*0120*/                   ULDC.64 UR4, c[0x0][0x218] ;
+        /*0130*/                   LEA R2, P0, R9, UR4, 0x2 ;
+        /*0140*/                   LEA.HI.X R3, R9, UR5, R6, 0x2, P0 ;
+        /*0150*/                   STG.E desc[UR6][R2.64], R7 ;
+.L_x_90:
+	//## File "/w/checks.hip", line 38
+        /*0160*/                   EXIT ;
+.L_x_28:
+        /*0170*/                   BRA `(.L_x_28);
+        /*0180*/                   NOP;
+        /*0190*/                   NOP;
+        /*01a0*/                   NOP;
+        /*01b0*/                   NOP;
+        /*01c0*/                   NOP;
+        /*01d0*/                   NOP;
+        /*01e0*/                   NOP;
+        /*01f0*/                   NOP;
+.L_x_103:
+
+
+//--------------------- .text._Z6roundsPKiPf      --------------------------
+	.section	.text._Z6roundsPKiPf,"ax",@progbits
+	.align	128
+        .global         _Z6roundsPKiPf
+        .type           _Z6roundsPKiPf,@function
+        .size           _Z6roundsPKiPf,(.L_x_104 - _Z6roundsPKiPf)
+        .other          _Z6roundsPKiPf,@"STO_CUDA_ENTRY STV_DEFAULT"
+_Z6roundsPKiPf:
+.text._Z6roundsPKiPf:
+	//## File "/w/checks.hip", line 18
+        /*0000*/                   LDC R1, c[0x0][0x28] ;
+	//## File "/w/checks.hip", line 20
+        /*0010*/                   S2R R11, SR_TID.X ;
+	//## File "/w/checks.hip", line 21
+        /*0020*/                   LDC.64 R2, c[0x0][0x210] ;
+        /*0030*/                   ULDC.64 UR4, c[0x0][0x208] ;
+        /*0040*/                   LDC.64 R4, c[0x0][0x218] ;
+        /*0050*/                   IMAD.WIDE R2, R11, 0x4, R2 ;
+        /*0060*/                   LDG.E R0, desc[UR4][R2.64] ;
+        /*0070*/                   IMAD.WIDE R4, R11, 0x4, R4 ;
+        /*0080*/                   LDG.E R7, desc[UR4][R4.64] ;
+        /*0090*/                   ISETP.GE.AND P0, PT, R0, 0x1, PT ;
+        /*00a0*/              @!P0 BRA `(.L_x_29) ;
+        /*00b0*/                   S2R R9, SR_CgaCtaId ;
+        /*00c0*/                   MOV R0, 0x400 ;
+        /*00d0*/                   HFMA2.MMA R8, -RZ, RZ, 0, 0 ;
+        /*00e0*/                   LEA R6, R11.reuse, 0x4, 0x2 ;
+        /*00f0*/                   LEA R0, R9, R0, 0x18 ;
+        /*0100*/                   LOP3.LUT R9, R6, 0xfc, RZ, 0xc0, !PT ;
+        /*0110*/                   LEA R6, R11, R0, 0x2 ;
+        /*0120*/                   IADD3 R9, R0, R9, RZ ;
+.L_x_30:
+	//## File "/w/checks.hip", line 22
+        /*0130*/                   I2FP.F32.S32 R0, R8 ;
+	//## File "/w/checks.hip", line 23
+        /*0140*/                   WARPSYNC.ALL ;
+	//## File "/w/checks.hip", line 22
+        /*0150*/                   FADD R11, R0, R7 ;
+        /*0160*/                   STS [R6], R11 ;
+	//## File "/w/checks.hip", line 23
+        /*0170*/                   BAR.SYNC.DEFER_BLOCKING 0x0 ;
+	//## File "/w/checks.hip", line 24
+        /*0180*/                   LDG.E R7, desc[UR4][R4.64] ;
+        /*0190*/                   LDS R0, [R9] ;
+        /*01a0*/                   FADD R7, R7, R0 ;
+        /*01b0*/                   STG.E desc[UR4][R4.64], R7 ;
+	//## File "/w/checks.hip", line 21
+        /*01c0*/                   LDG.E R13, desc[UR4][R2.64] ;
+        /*01d0*/                   IADD3 R8, R8, 0x1, RZ ;
+        /*01e0*/                   ISETP.GE.AND P0, PT, R8, R13, PT ;
+        /*01f0*/              @!P0 BRA `(.L_x_30) ;
+.L_x_29:
+	//## File "/w/threads.hpp", line 27 inlined at "/w/checks.hip", line 26
+	//## File "/w/checks.hip", line 26
+        /*0200*/                   FMUL R0, R7, R7 ;
+        /*0210*/                   FFMA R0, R0, 0.25, R7 ;
+        /*0220*/                   FMUL R3, R0, R0 ;
+        /*0230*/                   FFMA R3, R3, 0.25, R0 ;
+        /*0240*/                   FMUL R0, R3, R3 ;
+        /*0250*/                   FFMA R0, R0, 0.25, R3 ;
+        /*0260*/                   FMUL R3, R0, R0 ;
+        /*0270*/                   FFMA R3, R3, 0.25, R0 ;
+        /*0280*/                   FMUL R0, R3, R3 ;
+        /*0290*/                   FFMA R0, R0, 0.25, R3 ;
+        /*02a0*/                   FMUL R3, R0, R0 ;
+        /*02b0*/                   FFMA R3, R3, 0.25, R0 ;
+        /*02c0*/                   FMUL R0, R3, R3 ;
+        /*02d0*/                   FFMA R0, R0, 0.25, R3 ;
+        /*02e0*/                   FMUL R3, R0, R0 ;
+        /*02f0*/                   FFMA R3, R3, 0.25, R0 ;
+        /*0300*/                   FMUL R0, R3, R3 ;
+        /*0310*/                   FFMA R3, R0, 0.25, R3 ;
+	//## File "/w/checks.hip", line 26
+        /*0320*/                   STG.E desc[UR4][R4.64+0x100], R3 ;
+.L_x_91:
+	//## File "/w/checks.hip", line 27
+        /*0330*/                   EXIT ;
+.L_x_31:
+        /*0340*/                   BRA `(.L_x_31);
+        /*0350*/                   NOP;
+        /*0360*/                   NOP;
+        /*0370*/                   NOP;
+        /*0380*/                   NOP;
+        /*0390*/                   NOP;
+        /*03a0*/                   NOP;
+        /*03b0*/                   NOP;
+        /*03c0*/                   NOP;
+        /*03d0*/                   NOP;
+        /*03e0*/                   NOP;
+        /*03f0*/                   NOP;
+.L_x_104:
+
+
+//--------------------- .text._Z6halvesPf         --------------------------
+	.section	.text._Z6halvesPf,"ax",@progbits
+	.align	128
+        .global         _Z6halvesPf
+        .type           _Z6halvesPf,@function
+        .size           _Z6halvesPf,(.L_x_105 - _Z6halvesPf)
+        .other          _Z6halvesPf,@"STO_CUDA_ENTRY STV_DEFAULT"
+_Z6halvesPf:
+.text._Z6halvesPf:
+	//## File "/w/checks.hip", line 8
+        /*0000*/                   LDC R1, c[0x0][0x28] ;
+	//## File "/w/checks.hip", line 10
+        /*0010*/                   S2R R5, SR_TID.X ;
+	//## File "/w/checks.hip", line 11
+        /*0020*/                   LDC.64 R2, c[0x0][0x210] ;
+        /*0030*/                   ULDC.64 UR6, c[0x0][0x208] ;
+        /*0040*/                   IMAD.WIDE R2, R5, 0x4, R2 ;
+        /*0050*/                   LDG.E R0, desc[UR6][R2.64] ;
+        /*0060*/                   S2UR UR5, SR_CgaCtaId ;
+        /*0070*/                   UMOV UR4, 0x400 ;
+	//## File "/w/checks.hip", line 12
+        /*0080*/                   ISETP.GT.AND P0, PT, R5.reuse, 0xf, PT ;
+	//## File "/w/checks.hip", line 14
+        /*0090*/                   LEA R4, R5, 0x40, 0x2 ;
+        /*00a0*/                   LOP3.LUT R4, R4, 0xfc, RZ, 0xc0, !PT ;
+	//## File "/w/checks.hip", line 11
+        /*00b0*/                   ULEA UR4, UR5, UR4, 0x18 ;
+        /*00c0*/                   LEA R5, R5, UR4, 0x2 ;
+        /*00d0*/                   STS [R5], R0 ;
+	//## File "/w/checks.hip", line 13
+        /*00e0*/              @!P0 BAR.SYNC.DEFER_BLOCKING 0x0 ;
+	//## File "/w/checks.hip", line 14
+        /*00f0*/                   LDS R7, [R4+UR4] ;
+        /*0100*/                   STG.E desc[UR6][R2.64], R7 ;
+.L_x_92:
+	//## File "/w/checks.hip", line 15
+        /*0110*/                   EXIT ;
+.L_x_32:
+        /*0120*/                   BRA `(.L_x_32);
+        /*0130*/                   NOP;
+        /*0140*/                   NOP;
+        /*0150*/                   NOP;
+        /*0160*/                   NOP;
+        /*0170*/                   NOP;
+        /*0180*/                   NOP;
+        /*0190*/                   NOP;
+        /*01a0*/                   NOP;
+        /*01b0*/                   NOP;
+        /*01c0*/                   NOP;
+        /*01d0*/                   NOP;
+        /*01e0*/                   NOP;
+        /*01f0*/                   NOP;
+.L_x_105:
+
+
+//--------------------- SYMBOLS --------------------------
+
+	.type		.nv.reservedSmem.offset0,@object
+	.size		.nv.reservedSmem.offset0,0x4
