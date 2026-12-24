@@ -147,6 +147,7 @@ static void test_read() {
           "-next(node * :n) -> node *; -one() -> int; +mid(point :a, kind :k) -> point; +own main(int :argc, char * * :argv) -> int");
     check("an #else that begins the function again", sigs("#if A\nvoid f(int a) {\n#else\nvoid f(long a) {\n#endif\n  g();\n}\n#if 0\nvoid gone();\n#endif\nvoid h();\n"), "+f(int :a) -> void; -h() -> void");
     check("comments, strings and raw strings", sigs("void f(int a /* , int b */, // more)\n  int c);\nconst char* s = R\"x(void no(); )\" )x\";\nchar q = '\"'; void g();\n"), "-f(int :a, int :c) -> void; -g() -> void");
+    check("contracts and the kernel's macros", sigs("int f(int a) pre(a > 0) post(r: r != a);\nauto g(int a) -> int pre [[likely]] (a > 0) { return a; }\nstatic void h(int* q) __must_hold(q) {}\nint pre(int x);\n"), "-f(int :a) -> int; +g(int :a) -> int; +own h(int * :q) -> void; -pre(int :x) -> int");
     check("requires", sigs("template <class T> requires std::integral<T> && (sizeof(T) > 1) void f(T a);\ntemplate <class T> T g(T a) requires requires(T x) { x + 1; };\n"), "-f(%0 :a) -> void; -g(%0 :a) -> %0");
     check("a friend is the namespace's", sigs("namespace n { struct A { friend bool operator==(const A& a, const A& b); friend class B; }; }\n"), "-n::operator==(const A & :a, const A & :b) -> bool");
     check("no name, and a namespace with none", sigs("namespace { void f() {} }\ninline namespace v1 { void g(); }\n"), "+own f() -> void; -g() -> void");

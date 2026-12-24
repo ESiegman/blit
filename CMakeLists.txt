@@ -422,7 +422,7 @@ if(BLIT_DEV)
   target_link_libraries(blit_loopreport_test PRIVATE blit_core blit_view blit_syntax)
   add_test(NAME loopreport COMMAND blit_loopreport_test ${CMAKE_CURRENT_SOURCE_DIR}/tests/speed)
   # Fields that threads share a cache line on, from debug information and the code (tests/cacheshare_test.cpp).
-  add_executable(blit_cacheshare_test tests/cacheshare_test.cpp src/editor/cacheshare.cpp src/editor/codetokens.cpp src/editor/signatures.cpp src/editor/signatureedit.cpp src/editor/refactorplan.cpp ${BLIT_BINARY_SOURCES})
+  add_executable(blit_cacheshare_test tests/cacheshare_test.cpp src/editor/cacheshare.cpp src/editor/codetokens.cpp src/editor/threadcalls.cpp src/editor/signatures.cpp src/editor/signatureedit.cpp src/editor/refactorplan.cpp ${BLIT_BINARY_SOURCES})
   target_link_libraries(blit_cacheshare_test PRIVATE blit_core blit_view blit_lsp)
   add_test(NAME cacheshare COMMAND blit_cacheshare_test ${CMAKE_CURRENT_SOURCE_DIR}/tests/speed)
   # Contended cache lines on the fields of structs, from perf c2c's report for two processors (tests/linecontend_test.cpp).
@@ -1014,6 +1014,10 @@ if(BLIT_DEV)
   add_executable(blit_rulecheck_test tests/rulecheck_test.cpp src/editor/rulecheck.cpp src/editor/rulewaive.cpp src/editor/certrules.cpp)
   target_link_libraries(blit_rulecheck_test PRIVATE blit_core)
   add_test(NAME rulecheck_read COMMAND blit_rulecheck_test ${CMAKE_SOURCE_DIR}/tests/rulecheck)
+  # What functions ask of their callers, and the calls that break it, planted ones and others (tests/contracts_test.cpp).
+  add_executable(blit_contracts_test tests/contracts_test.cpp src/editor/contracts.cpp src/editor/contractread.cpp src/editor/contractcheck.cpp src/editor/contractexpr.cpp src/editor/threadcalls.cpp src/editor/signatures.cpp src/editor/signatureedit.cpp src/editor/refactorplan.cpp)
+  target_link_libraries(blit_contracts_test PRIVATE blit_core blit_view blit_lsp)
+  add_test(NAME contracts_read COMMAND blit_contracts_test ${CMAKE_SOURCE_DIR}/tests/contracts)
   # TrustZone's images: the SAU from a CMSIS partition header, the page (tests/trustzone_test.cpp).
   add_executable(blit_trustzone_test tests/trustzone_test.cpp src/editor/trustzone.cpp)
   target_link_libraries(blit_trustzone_test PRIVATE blit_core)
@@ -2118,6 +2122,7 @@ if(BLIT_DEV)
     blit_drive_test(bench)
     # Code checked against the project's own rules and CERT's, through stand-ins for semgrep, ast-grep, clang-tidy and cppcheck; findings waived.
     blit_drive_test(rulecheck)
+    blit_drive_test(contracts)
     # Oscilloscopes' traces as waves, and supply rails set, run and logged, on simulated instruments.
     blit_drive_test(instruments)
     # The project's Python: found for each project and subproject, and what takes it.

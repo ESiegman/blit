@@ -1,6 +1,6 @@
 # C and C++
 
-What is particular to C and C++: clangd, CMake's cache, C++20 modules, profile-guided optimization and BOLT, one file on its own, the compiler's assembly and IR beside the file, MISRA C, CERT C and C++, and the project's own rules.
+What is particular to C and C++: clangd, CMake's cache, C++20 modules, profile-guided optimization and BOLT, one file on its own, the compiler's assembly and IR beside the file, MISRA C, CERT C and C++, the project's own rules, and what functions ask of their callers.
 
 **Out of the box**, with a compiler, CMake (or Meson, or make) and clangd
 installed: colours, clangd's problems, completions and navigation, the
@@ -904,3 +904,51 @@ accepted. There are two ways:
 What is waived leaves the Problems tab at once, and the page counts it with
 its reason. A line of that file with no reason waives nothing and is a
 problem itself, and so is one whose rule no longer finds anything there.
+
+## Contracts and thread rules
+
+**Show the contracts and thread rules** (`\ x K`) gathers what the project's
+C and C++ functions ask of their callers into one table: preconditions,
+postconditions, errors, and which locks and threads they need. The calls that
+break a rule are listed above the table and in the Problems tab. **Show this
+file's contracts and thread rules** (`\ x i`) shows only the rules and the
+broken calls of the file in front; its calls into other files are checked too.
+
+The rules come from:
+
+- C++26 contracts: `pre(...)`, `post(...)`, and `contract_assert` at the top
+  of a body.
+- Annotations: clang's (`GUARDED_BY`, `REQUIRES`, `ACQUIRE`, `EXCLUDES`, with
+  or without a project's prefix, and as `__attribute__`) and the Linux
+  kernel's (`__must_hold`, `__acquires`).
+- Attributes: `noexcept`, `[[nodiscard]]`, `nonnull` and the like.
+- Assertions at the top of a body, `assert`, `CHECK`, `configASSERT` and
+  others.
+- Comments: "Caller must hold mu_", "Call only from the main thread", "Not
+  from an interrupt", "count must be at least 1", "guards head_ and tail_",
+  and Doxygen's `@pre`, `@param`, `@throws`, `@retval`.
+
+What is reported:
+
+| Code | A call that |
+|---|---|
+| contract-precondition | passes a value that a precondition rules out, a number, a named constant or `nullptr` |
+| contract-lock | needs a lock that is not held there, or must not have one that is; also guarded data used without its lock, and two locks taken in the wrong order |
+| contract-thread | is only for one thread, and runs on another or in an interrupt |
+| contract-error | can throw out of a `noexcept` function, or drops a result that must be used |
+
+A missing lock is looked for in the callers first: a function that is only
+ever called with the lock held is fine. A finding marked "worth a look" on
+the page, a note in the Problems tab, may be fine for a reason that can't be
+seen: another object's lock is held, or not all callers are known.
+
+The code is read by its words, not compiled, so it needs no build and works
+on code that doesn't compile yet. In return, a call whose object has a type
+that isn't seen is left alone, and the page counts those. It proves nothing:
+no finding doesn't mean that there is no race. Folders of other people's
+code (`third_party`, `Drivers`, and so on) and build folders are left out.
+
+`// NOLINT(contracts)` on a line, or `// NOLINTNEXTLINE(contracts)` before
+it, waives what is found there. Which globals interrupts and tasks share, with
+no rule written down, is
+[another report](embedded.md#which-interrupts-and-tasks-share-which-globals).

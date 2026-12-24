@@ -944,7 +944,8 @@ private:
                 if (to == kNone) return statement_end(j, end);
                 const bool simple = at.parts.size() == 1 && !at.op && !at.parts[0].name.starts_with("~");
                 const bool caps_after = named(to) && capitals(w(to));
-                const bool type_after = (word_at(to) && !one_of(w(to), kAfter) && !caps_after) || is(to, "::") || is(to, "~") || (is(to, "[") && is(to + 1, "["));
+                const bool said_after = contract(to) || (typed && named(to) && w(to).starts_with("__") && is(to + 1, "("));  // (pre(x > 0), __must_hold(x): of this function)
+                const bool type_after = (word_at(to) && !one_of(w(to), kAfter) && !caps_after && !said_after) || is(to, "::") || is(to, "~") || (is(to, "[") && is(to + 1, "["));
                 if (simple && (type_after || (caps_after && !typed && capitals(at.parts[0].name)))) {  // (a macro, before what it is about)
                     j = to;
                     continue;
@@ -1067,7 +1068,7 @@ private:
                 n = past(n);
             } else if (is(n, "->")) {
                 const size_t from = ++n;
-                while (n < end && !is(n, "{") && !is(n, ";") && !is(n, "=") && !is(n, ":") && !is(n, "requires") && !is(n, "override") && !is(n, "final") && !is(n, "try")) {
+                while (n < end && !is(n, "{") && !is(n, ";") && !is(n, "=") && !is(n, ":") && !is(n, "requires") && !is(n, "override") && !is(n, "final") && !is(n, "try") && !(n > from && contract(n))) {
                     if (is(n, "<")) {
                         const size_t gt = angle(n, end);
                         n = gt == kNone ? n + 1 : gt + 1;
@@ -1089,8 +1090,14 @@ private:
                 other = true;
                 ++n;
                 continue;
-            } else if (word_at(n) && is(n + 1, "(") && (one_of(w(n), kAfter) || capitals(w(n))) && past(n + 1) != kNone) {
-                n = past(n + 1);
+            } else if (word_at(n) && is(n + 1, "(") && (one_of(w(n), kAfter) || capitals(w(n)) || w(n).starts_with("__")) && past(n + 1) != kNone) {
+                n = past(n + 1);  // (__must_hold(x): Linux's kernel writes its macros so)
+                continue;
+            } else if (contract(n)) {  // (C++26's; each is the declaration's own, never carried to a definition)
+                other = true;
+                ++n;
+                while (is(n, "[")) n = past(n);
+                n = past(n);
                 continue;
             } else if (named(n) && capitals(w(n))) {
                 ++n;
@@ -1146,6 +1153,13 @@ private:
         s.all = range(begin, to);
         out_.sigs.push_back(std::move(s));
         return to;
+    }
+
+    // Whether a contract of the function begins at n: pre(x > 0), post [[attributes]] (r: r != 0).
+    bool contract(size_t n) const {
+        if (!is(n, "pre") && !is(n, "post")) return false;
+        for (++n; is(n, "[") && is(n + 1, "[") && past(n) != kNone;) n = past(n);
+        return is(n, "(") && past(n) != kNone;
     }
 
     // An expression's words (a noexcept's, a constraint's).

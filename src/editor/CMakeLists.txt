@@ -25,6 +25,11 @@ target_sources(blit PRIVATE
   boardsketch.cpp
   cacheshare.cpp
   codetokens.cpp
+  contractcheck.cpp
+  contractexpr.cpp
+  contractread.cpp
+  contracts.cpp
+  threadcalls.cpp
   conceptfail.cpp
   coroframe.cpp
   cxxexpand.cpp
