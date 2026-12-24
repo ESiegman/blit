@@ -12,6 +12,15 @@
 //   Space    stop following (the lines keep coming, and are kept), and go on
 //   Enter    the entry under the cursor, whole, in a tab to read
 //
+// A log file whose lines are JSON objects is a table (logtable.hpp): its
+// fields in columns, the time since the row before, and f's text taken as a
+// filter on the fields. In it also:
+//
+//   t        the times counted from the row under the cursor; on it again,
+//            from each row's before it
+//   c        which fields are columns (none named: blit chooses again)
+//   o        the entry whole, each field on a line
+//
 // The last 20,000 entries are kept. While the tab is not on show nothing is
 // drawn: what comes is kept, and drawn when it is (the rule for live views).
 #include <SDL3/SDL.h>
@@ -28,9 +37,11 @@
 #include "doc.hpp"
 #include "engine.hpp"
 #include "fsio.hpp"
+#include "grid.hpp"
 #include "instance.hpp"
 #include "json.hpp"
 #include "logread.hpp"
+#include "logtable.hpp"
 #include "missing.hpp"
 #include "remote.hpp"
 #include "wake.hpp"
@@ -43,10 +54,7 @@ constexpr size_t kKept = 20000;
 
 // Levels, from the most to the least serious (logread.hpp's).
 enum Level : u8 { kFault = kLogFault, kError = kLogError, kWarning = kLogWarning, kNotice = kLogNotice, kInfo = kLogInfo, kDebug = kLogDebug };
-const char* level_name(u8 l) {
-    static const char* const n[] = {"fault", "error", "warning", "notice", "info", "debug"};
-    return n[std::min<u8>(l, kDebug)];
-}
+const char* level_name(u8 l) { return log_level_name(l); }
 // v cycles through these: the least serious level shown.
 constexpr u8 kShown[] = {kDebug, kInfo, kWarning, kError};
 const char* shown_name(u8 l) { return l == kDebug ? "all" : l == kInfo ? "info and above" : l == kWarning ? "warnings and errors" : "errors"; }
@@ -72,6 +80,14 @@ struct LogTab {
     std::vector<size_t> shown;  // (each line's entry, as last drawn: its index in kept, from the first line after the heading)
     u64 drawn_seen = ~0ull;  // (what was drawn)
     std::shared_ptr<Engine> engine;
+    // A log file with lines that are JSON objects:
+    size_t json = 0;         // how many are kept
+    LogFilter fields;        // the filter, read
+    LogColumns columns;      // what blit chose, when there were `chosen` of them
+    size_t chosen = 0;
+    std::vector<std::string> named;  // the columns asked for (empty: blit's)
+    u64 zero = 0;            // the line the times are counted from (0: each row from the one before)
+    size_t first = 1;        // the line of the tab the first entry is on
     std::string source;  // a log file's tab: the file (ssh://host/... for another machine's), followed
 };
 
@@ -139,6 +155,7 @@ void LogFeature::file_open() {
     };
     struct Read {
         std::mutex mu;
+        bool json = false;  // (a line that is a JSON object has come)
         u64 next = 0;  // (the next line's number; 0 until said)
         int level = kInfo;
         std::string err;
@@ -161,11 +178,16 @@ void LogFeature::file_open() {
             std::string_view rest = line;
             e.time = log_line_time(&rest);
             // (A line with no level of its own that is led by spaces, a stack's or a
-            // message's next: the one before's; else info.)
-            const int lv = log_line_level(line);
-            r->level = lv >= 0 ? lv : !line.empty() && (line[0] == ' ' || line[0] == '\t') ? r->level : kInfo;
+            // message's next: the one before's; else info. In a structured log
+            // any line that is not JSON goes with the entry before it: a
+            // traceback is seen, or left out, with its error.)
+            const bool json = log_json_line(line, &e);
+            if (!json) e.clock = log_time_read(e.time, &e.at);
+            const int lv = json ? e.level : log_line_level(line);
+            r->json = r->json || json;
+            r->level = lv >= 0 ? lv : r->json || (!line.empty() && (line[0] == ' ' || line[0] == '\t')) ? r->level : kInfo;
             e.level = static_cast<u8>(r->level);
-            e.message = std::string(rest);
+            if (!json) e.message = std::string(rest);
             take({std::move(e)}, false, {});
         },
         [take, r](const EngineExit& x) {
@@ -268,9 +290,10 @@ void LogFeature::done() {
         if (!d || !d->log) continue;
         LogTab& t = *d->log;
         for (LogEntry& e : c.entries) {
+            t.json += e.json;
             t.kept.push_back(std::move(e));
             ++t.seen;
-            if (t.kept.size() > kKept) t.kept.pop_front();
+            if (t.kept.size() > kKept) t.json -= t.kept.front().json, t.kept.pop_front();
         }
         if (c.ended) t.ended = true, t.why = c.why;
         if (!std::ranges::contains(touched, c.doc)) touched.push_back(c.doc);
@@ -290,6 +313,8 @@ void LogFeature::fill(Doc& d) {
     std::string head = t.title + "  \xC2\xB7 " + shown_name(t.least) + (t.filter.empty() ? "" : "  \xC2\xB7 with \"" + t.filter + "\"") + "  \xC2\xB7 " +
                        std::to_string(t.kept.size()) + (t.kept.size() == 1 ? " entry" : " entries") + (t.paused ? "  \xC2\xB7 paused (Space)" : "") +
                        (t.ended ? "  \xC2\xB7 ended" + (t.why.empty() ? std::string() : ": " + t.why) : std::string());
+    if (t.json) return fill_table(d, head);
+    t.first = 1;
     off.push_back(0);
     style.push_back(t.ended && !t.why.empty() ? 3 : 4);
     text += head + "\n";
@@ -360,6 +385,89 @@ void LogFeature::fill(Doc& d) {
     panels_.view_fill(d.id, std::move(text), std::move(off), std::move(style), to, 0);
 }
 
+// A structured log's: the same heading, then the table.
+void LogFeature::fill_table(Doc& d, std::string head) {
+    LogTab& t = *d.log;
+    // (chosen again only once there are twice as many, so that the columns
+    // of a log that grows stay where they are)
+    if (t.json >= 2 * t.chosen || t.json < t.chosen / 2) t.columns = log_columns(t.kept), t.chosen = t.json;
+    LogColumns columns = t.columns;
+    if (!t.named.empty()) columns.names = t.named;
+    std::erase_if(columns.same, [&](const LogField& f) { return std::ranges::contains(columns.names, f.key); });
+    const LogEntry* zero = nullptr;
+    std::vector<const LogEntry*> rows;
+    t.shown.clear();
+    for (size_t i = 0; i < t.kept.size(); ++i) {
+        const LogEntry& e = t.kept[i];
+        if (e.line == t.zero && t.zero) zero = &e;
+        if (e.level > t.least || !log_filter_takes(t.fields, e)) continue;
+        rows.push_back(&e), t.shown.push_back(i);
+    }
+    if (rows.size() < t.kept.size()) head += "  \xC2\xB7 " + std::to_string(rows.size()) + " shown";
+    if (zero) head += "  \xC2\xB7 times from line " + std::to_string(t.zero);
+    for (const LogField& f : columns.same) head += (&f == columns.same.data() ? "  \xC2\xB7 in every row: " : ", ") + f.key + "=" + f.value.substr(0, 60);
+    std::ranges::replace(head, '\n', ' ');
+    head += '\n';
+    LogTableText table = log_table(rows, columns, zero);
+    for (u32& o : table.off) o += static_cast<u32>(head.size());
+    table.off.insert(table.off.begin(), 0);
+    table.style.insert(table.style.begin(), t.ended && !t.why.empty() ? 3 : 4);
+    t.first = 2;
+    t.drawn_seen = t.seen;
+    const i64 to = t.paused ? -1 : static_cast<i64>(t.shown.size() + t.first - 1);
+    panels_.view_fill(d.id, head + table.text, std::move(table.off), std::move(table.style), to, 0);
+    d.style_bits[5] = kInkDiagnostic << kCellInkShift;
+}
+
+// The entry the cursor is on (null: it is on the heading).
+const LogEntry* LogFeature::entry_here(const Doc& d) const {
+    const LogTab& t = *d.log;
+    const u64 line = d.ed.buf.line_of(d.ed.cursor());
+    if (line < t.first || line - t.first >= t.shown.size()) return nullptr;
+    const size_t i = t.shown[line - t.first];
+    return i < t.kept.size() ? &t.kept[i] : nullptr;
+}
+
+// t, c and o in a structured log.
+bool LogFeature::table_key(Doc& d, SDL_Keycode key) {
+    LogTab& t = *d.log;
+    const LogEntry* e = entry_here(d);
+    if (key == SDLK_T) {
+        if (!e) return true;
+        if (e->clock == kLogNoClock) return status_.notify("This line has no time to count from", 1), true;
+        t.zero = t.zero == e->line ? 0 : e->line;
+        t.paused = true;  // (the cursor stays on it)
+        fill(d);
+        return true;
+    }
+    if (key == SDLK_O) {
+        if (!e) return true;
+        Doc* r = docs_.new_doc();
+        r->title = t.source.substr(t.source.rfind('/') + 1) + ":" + std::to_string(e->line);
+        r->read_only = true;
+        r->ed.open_bytes({}, log_entry_text(*e));
+        r->ed.mark_saved();
+        docs_.show_doc(r->id);
+        return true;
+    }
+    if (key != SDLK_C) return false;
+    std::string now;
+    for (const std::string& n : t.named.empty() ? t.columns.names : t.named) now += (now.empty() ? "" : " ") + n;
+    status_.ask("Fields to show as columns (none: blit chooses)", now, [this, id = d.id](const std::string& s) {
+        Doc* dd = docs_.find_doc(id);
+        if (!dd || !dd->log) return;
+        std::vector<std::string>& named = dd->log->named;
+        named.clear();
+        for (size_t at = 0; at < s.size();) {
+            const size_t end = std::min(s.find_first_of(" ,", at), s.size());
+            if (end > at) named.push_back(s.substr(at, end - at));
+            at = end + 1;
+        }
+        fill(*dd);
+    });
+    return true;
+}
+
 bool LogFeature::key(const SDL_KeyboardEvent& k) {
     Doc* d = docs_.front_doc();
     if (!d || !d->log || (k.mod & (SDL_KMOD_CTRL | SDL_KMOD_ALT | SDL_KMOD_GUI))) return false;
@@ -381,27 +489,30 @@ bool LogFeature::key(const SDL_KeyboardEvent& k) {
         fill(*d);
         return took();
     }
+    if (t.json && !shift && table_key(*d, k.key)) return took();
     if (k.key == SDLK_F) {
         if (shift) {
-            t.filter.clear();
+            t.filter.clear(), t.fields = {};
             fill(*d);
             return took();
         }
         const u64 id = d->id;
-        status_.ask("Only entries with (a process's name, or text in the message)", t.filter, [this, id](const std::string& s) {
+        status_.ask(t.json ? "Only entries with (text, or fields: status>=500 path~^/api level>=warning !text)" : "Only entries with (a process's name, or text in the message)", t.filter, [this, id](const std::string& s) {
             Doc* dd = docs_.find_doc(id);
             if (!dd || !dd->log) return;
-            dd->log->filter = s;
+            LogFilter fields;
+            if (std::string why; !log_filter_read(s, &fields, &why) && dd->log->json) return status_.notify("The filter: " + why, 1);
+            dd->log->filter = s, dd->log->fields = std::move(fields);
             fill(*dd);
         });
         return took();
     }
     if ((k.key == SDLK_RETURN || k.key == SDLK_KP_ENTER) && !shift) {
-        const u64 line = d->ed.buf.line_of(d->ed.cursor());
-        if (line >= 1 && line - 1 < t.shown.size() && t.shown[line - 1] < t.kept.size() && !t.source.empty()) {  // (a log file's: the line, in the file)
-            if (const u64 at = t.kept[t.shown[line - 1]].line) docs_.open_place(t.source, at, 0);
-        } else if (line >= 1 && line - 1 < t.shown.size() && t.shown[line - 1] < t.kept.size()) {
-            const LogEntry& e = t.kept[t.shown[line - 1]];
+        const LogEntry* const here = entry_here(*d);
+        if (here && !t.source.empty()) {  // (a log file's: the line, in the file)
+            if (here->line) docs_.open_place(t.source, here->line, 0);
+        } else if (here) {
+            const LogEntry& e = *here;
             Doc* r = docs_.new_doc();
             r->title = e.process + " " + e.time;
             r->read_only = true;
@@ -426,6 +537,8 @@ std::string LogFeature::dump() {
         const LogEntry& e = t.kept[i];
         if (!t.source.empty()) {  // (a log file's: line, level, time, text)
             out += " | " + std::to_string(e.line) + " " + level_name(e.level) + (e.time.empty() ? "" : " " + e.time) + " " + e.message;
+            for (const LogField& f : e.fields)
+                if (!f.taken) out += " " + f.key + "=" + f.value;
             continue;
         }
         out += " | " + std::string(level_name(e.level)) + " " + e.process + (e.pid ? "[" + std::to_string(e.pid) + "]" : std::string()) + " " + e.message;

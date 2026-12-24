@@ -954,10 +954,18 @@ if(BLIT_DEV)
   add_executable(blit_containers_test tests/containers_test.cpp src/editor/containers.cpp)
   target_link_libraries(blit_containers_test PRIVATE blit_core)
   add_test(NAME containers COMMAND blit_containers_test)
+  # A pattern tried in several engines: their programs' output, run where the engine is here, and the page (tests/regexengines_test.cpp).
+  add_executable(blit_regexengines_test tests/regexengines_test.cpp src/editor/regexengines.cpp src/editor/regexpcre2.cpp src/editor/regextest.cpp)
+  target_link_libraries(blit_regexengines_test PRIVATE blit_core)
+  add_test(NAME regexengines COMMAND blit_regexengines_test)
   # A log read: a line's level and time, log stream's and journalctl's JSON (tests/logread_test.cpp).
   add_executable(blit_logread_test tests/logread_test.cpp src/editor/logread.cpp)
   target_link_libraries(blit_logread_test PRIVATE blit_core)
   add_test(NAME logread COMMAND blit_logread_test)
+  # JSON lines as a table: loggers' fields, the filter, the time between rows (tests/logtable_test.cpp).
+  add_executable(blit_logtable_test tests/logtable_test.cpp src/editor/logtable.cpp)
+  target_link_libraries(blit_logtable_test PRIVATE blit_core)
+  add_test(NAME logtable COMMAND blit_logtable_test)
   # The toolchains on PATH, the versions that disagree, what PATH's and the library paths' folders hide (tests/toolchains_test.cpp).
   add_executable(blit_toolchains_test tests/toolchains_test.cpp src/editor/toolchains.cpp)
   target_link_libraries(blit_toolchains_test PRIVATE blit_core)

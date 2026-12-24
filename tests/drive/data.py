@@ -494,6 +494,79 @@ def test_a_file_as_a_log(t):
     t.check("Enter: the line in the file", "> |UVM_ERROR tb.sv(12) mismatch" in parts[3:], True)
 
 
+def test_a_structured_log(t):
+    # JSON lines as a table: the loggers' time, level and message, the other
+    # fields as columns, the time between rows, a line that is not JSON kept;
+    # followed as it grows; v, f on the fields, t, c, o and Enter.
+    t.init(INIT)
+    lines = ['{"time":"2026-12-03T12:00:00.000Z","level":"info","app":"web","msg":"start","status":200}',
+             '{"time":"2026-12-03T12:00:00.250Z","level":"warn","app":"web","msg":"slow","status":200,"took":812.5}',
+             "Traceback (most recent call last):",
+             '{"time":"2026-12-03T12:00:02.250Z","level":"error","app":"web","msg":"failed","status":503,"req":{"path":"/api/v2"}}']
+    log = t.write("app.jsonl", "\n".join(lines) + "\n")
+    b = t.blit(log, size="1600x700")
+    b("command:Read the file as a log;logwait:4;settle")
+    got = b.one("docdump:20")
+    t.check("the heading: what every row has said once", "in every row: app=web" in got, True)
+    rows = [l.strip("> ").replace("|", "") for l in b("key:Up;docdump:20") if "00Z" in l or "50Z" in l or "Traceback" in l or "since" in l]
+    t.check("the table", [" ".join(r.split()) for r in rows],
+            ["2026-12-03 since level status took req.path message",
+             "1 12:00:00.000Z info 200 start",
+             "2 12:00:00.250Z +250 ms warning 200 812.5 slow",
+             "3 warning Traceback (most recent call last):",
+             "4 12:00:02.250Z +2.00 s error 503 /api/v2 failed"])
+    with open(log, "a") as f:
+        f.write('{"time":1796299205000,"level":50,"app":"web","msg":"again","status":500}\nnot JSON either\n')
+    dump = lambda: b.last("logdump")
+    b("logwait:6")
+    t.check("it follows the file as it grows, whatever the line", dump().split(" | ")[-2:], ["5 error " + TIME_OF(1796299205) + " again app=web status=500", "6 error not JSON either"])
+    b("key:f;text:status>=500 !again;key:Return")
+    t.check("f: by a field, and text it has not", dump(), "6 kept | 4 error 2026-12-03T12:00:02.250Z failed app=web status=503 req.path=/api/v2")
+    b("key:f;key:cmd+A;text:path~^/api;key:Return")
+    t.check("f: a field by the end of its name, by a pattern", dump().count(" | "), 1)
+    t.check("f: a pattern that is not one, said", "The filter: not a regular expression: (" in " ".join(b("key:f;key:cmd+A;text:path~(;key:Return")), True)
+    b("key:shift+F;key:v;key:v")
+    t.check("v: warnings and errors", [r.split()[0] for r in dump().split(" | ")[1:]], ["2", "3", "4", "5", "6"])
+    b("key:v;key:v;key:c;key:cmd+A;text:took;key:Return;key:pageup;key:pageup;key:Down;key:Down;key:Down;key:t")
+    rows = [" ".join(l.strip("> ").replace("|", "").split()) for l in b("docdump:20")]
+    t.check("c: the columns asked for; t: times counted from the row", [r for r in rows if r.startswith(("2026", "1 ", "4 "))],
+            ["2026-12-03 since level took message", "1 12:00:00.000Z -250 ms info start status=200", "4 12:00:02.250Z +2.00 s error failed status=503 req.path=/api/v2"])
+    t.check("o: the entry whole", [l.strip("> |") for l in b("key:o;docdump:20")],
+            ["app.jsonl:2", "Line 2  2026-12-03T12:00:00.250Z  warning", "", "slow", "", "app     web", "status  200", "took    812.5", ""])
+    b("command:Close the tab")
+    t.check("Enter: the line in the file", '> |{"time":"2026-12-03T12:00:00.250Z"' in b.one("settle;key:Return;settle;docdump:0"), True)
+
+
+def TIME_OF(s):
+    return __import__("time").strftime("%Y-%m-%d %H:%M:%S.000", __import__("time").localtime(s))
+
+
+def test_a_pattern_in_each_engine(t):
+    # "Try a regular expression in each engine…": stand-ins for node, cargo
+    # and a C++ compiler with RE2, each printing an answer of its own; the
+    # page says where they differ. Then none of them here: each named.
+    t.init(INIT)
+    f = t.write("rx/a.txt", "one end\ntwo end\n")
+    t.write("bin/node", "#!/bin/sh\ntest -r \"$1\" && test \"$(cat \"$2\")\" = 'end$' && printf 'v Node.js 99.0\\n'\n", 0o755)
+    t.write("bin/pkg-config", "#!/bin/sh\ncase $1 in --modversion) echo 11.0;; *) echo -lre2;; esac\n", 0o755)
+    program = "cat >\"$out\" <<'EOF'\n#!/bin/sh\n[ $# = 0 ] && exit 0\necho 'm %s'\nEOF\nchmod +x \"$out\"\n"
+    t.write("bin/c++", "#!/bin/sh\nwhile [ $# -gt 0 ]; do [ \"$1\" = -o ] && out=$2; shift; done\n" + program % "12 15", 0o755)
+    t.write("bin/cargo", "#!/bin/sh\n[ \"$1\" = build ] || exit 1\nmkdir -p target/release\nprintf '[[package]]\\nname = \"regex\"\\nversion = \"1.99\"\\n' >Cargo.lock\nout=target/release/run\n" + program % "4 7", 0o755)
+    ask = "command:Try a regular expression in each engine…;text:end$;key:Return;cppwait;settle;frame;docdump:60"
+    page = [" ".join(l.strip("> |").split()) for l in t.once(ask, f, env={"PATH": t.path("bin") + ":" + t.env.get("PATH", os.environ["PATH"])})]
+    row = lambda name: [l.split("|") and l for l in page if l.startswith(name + " ")][:1]
+    t.check("ECMAScript's, by node", "Node.js 99.0" in str(row("ECMAScript")) and "no match" in str(row("ECMAScript")), True)
+    t.check("RE2's", "RE2 11.0" in str(row("RE2")) and "1 match" in str(row("RE2")), True)
+    t.check("Rust's", "regex 1.99" in str(row("Rust")) and "1 match" in str(row("Rust")), True)
+    t.check("Python's own", "1 match" in str(row("Python")), True)
+    t.check("said in a message, and where they differ", any("The engines differ: 3 answers" in l for l in page) and any("Where they differ" in l for l in page), True)
+    bare = t.path("bare")
+    os.system('. "%s/without.sh" && without "%s" node bun deno cargo c++ g++ clang++' % (t.here, bare))
+    page = " ".join(t.once(ask, f, env={"PATH": bare, "BLIT_CACHE_DIR": t.path("cache2")}))
+    t.check("none of them here: each named", [w in page for w in ("it needs node, bun or deno", "it needs cargo", "it needs the RE2 library")], [True] * 3)
+    t.check("and Python's answer still given", "Matches (Python" in page, True)
+
+
 def test_system_log_none(t):
     t.init(INIT)
     if __import__("sys").platform == "darwin":
