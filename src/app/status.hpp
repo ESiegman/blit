@@ -45,6 +45,10 @@ public:
     // `typed`: what is typed there to start).
     virtual void choose(const std::string& prompt, std::vector<std::string> items, std::function<void(int)> chosen, const std::string& typed = {}) = 0;
 
+    // The same, where several may be chosen: Tab marks each, and Enter gives
+    // those marked, in their order, or with none marked the one it is on.
+    virtual void choose_some(const std::string& prompt, std::vector<std::string> items, std::function<void(const std::vector<int>&)> chosen) = 0;
+
     // The list just opened by choose(): Enter where no item matches what
     // is typed gives the typed text to `typed`.
     virtual void choose_typed(std::function<void(const std::string&)> typed) = 0;
@@ -54,6 +58,8 @@ public:
     // "Repeat the last command": keep says kNever for one that is, or may
     // have in it, a secret (a token, a key, a URL with one).
     virtual void ask(const std::string& prompt, const std::string& typed, std::function<void(const std::string&)> answered, AskKeep keep = AskKeep::kKeep) = 0;
+    // A secret typed by the user: hidden as it is typed, never kept with what is asked.
+    virtual void ask_hidden(const std::string& prompt, std::function<void(const std::string&)> answered) = 0;
     virtual void ask_file(const std::string& prompt, const std::string& start, std::function<void(const std::string&)> picked) = 0;
     virtual void ask_folder(const std::string& prompt, const std::string& start, std::function<void(const std::string&)> picked) = 0;
 

@@ -16,6 +16,16 @@
 // locked with a password asks for it in the tab; the password goes to the
 // thread to open it with, and is wiped as soon as it has been tried.
 //
+// The pages go one under another, or two side by side (2). One of them can
+// be pinned beside the others (P): a view of its own in the tab's right half
+// (PdfView::pin), of the same document but of that page alone, which is
+// scrolled, zoomed and chosen from as the others are while they go on.
+//
+// A passage chosen is saved to a note (s; the app writes it), its place kept
+// as the words it starts and ends with (pdfpassage.hpp): a link back shows
+// it by looking for them on the reader's thread, and so are the passages
+// notes have already, washed over the pages.
+//
 // The tabs, their splits and the main loop are the app's (apppdf.cpp);
 // what is asked of it is PdfTabs::Host (pdftabs.hpp).
 #include "pdftabs.hpp"
@@ -39,6 +49,7 @@
 #include "fsio.hpp"
 #include "keymods.hpp"
 #include "look.hpp"
+#include "pdfpassage.hpp"
 #include "picture.h"
 #include "regex.hpp"
 #include "remote.hpp"
@@ -60,7 +71,9 @@ constexpr size_t kMostFound = 10000;      // matches found, at most
 constexpr size_t kMostPassword = 255;     // bytes of a password typed, at most
 // How strongly what is chosen, what was found and the match that is the
 // current one are washed over the page (in the theme's colours for them).
-constexpr float kChosenWash = 0.4f, kFoundWash = 0.35f, kCurrentWash = 0.55f;
+constexpr float kChosenWash = 0.4f, kFoundWash = 0.35f, kCurrentWash = 0.55f, kSavedWash = 0.28f;
+constexpr u64 kPinned = u64{1} << 63;      // (a pinned page's view asks as its tab's document with this added)
+constexpr size_t kMostSaved = 20'000;     // bytes of a passage saved to a note, at most
 
 void wake() {
     post_wake(Wake::kPdf);
@@ -163,6 +176,12 @@ struct PdfMatch {
     u32 at = 0, len = 0;
 };
 
+// Characters from one page's to another's: a passage's. (page -1: it is not there.)
+struct PdfSpan {
+    int page = -1, page2 = -1;
+    u32 at = 0, at2 = 0;
+};
+
 // A document as the reader has it (only its thread uses `pdf`, and the
 // pages' text it has read, for finding and copying).
 struct PdfFile {
@@ -181,6 +200,14 @@ struct PdfFile {
     }
 };
 
+// Where a view is: how far its top is down a page, and its left (points),
+// however the pages are laid out.
+struct PdfSpot {
+    int page = 0;
+    double down = 0, left = 0;
+    bool operator==(const PdfSpot&) const = default;
+};
+
 // What the reader is asked to do.
 struct PdfJob {
     enum Kind : u8 {
@@ -191,6 +218,8 @@ struct PdfJob {
         kCopy,     // the text from (page, at) to (page2, at2)
         kOutline,  // read the outline
         kUnlock,   // try a password
+        kPassage,  // the text from (page, at) to (page2, at2), and what a link says of it (to save it)
+        kPlaces,   // find where passages are
     };
     u8 kind = kRead;
     u64 doc = 0;  // the tab's document
@@ -211,6 +240,8 @@ struct PdfJob {
     bool check = false;  // (a read of another machine's: only if its time there is not `known`)
     i64 known = 0;
     std::vector<PdfMatch> found;  // (a find: what it has found so far)
+    std::vector<PdfPassage> passages;  // (to find the places of)
+    bool show = false;  // (kPlaces: the one a link names, to be shown; kPassage: the note is to be asked for)
     Secret password;
     bool operator==(const PdfJob& o) const {
         return kind == o.kind && doc == o.doc && file == o.file && page == o.page && scale == o.scale && x == o.x && y == o.y && w == o.w && h == o.h && detail == o.detail &&
@@ -251,8 +282,8 @@ struct PdfTabs::Impl {
     Renderer& gpu;
     // (The tests: what Cmd+C copied last, and the web address a link opened.)
     std::string copied, opened;
-    // Marks (m{a-z}), by document's path: where the view was (top, left), kept while blit runs.
-    std::map<std::string, std::map<char, std::pair<double, double>>> marks;
+    // Marks (m{a-z}), by document's path: where the view was, kept while blit runs.
+    std::map<std::string, std::map<char, PdfSpot>> marks;
     struct Done {
         PdfJob job;
         std::shared_ptr<PdfFile> file;                 // a document read
@@ -264,7 +295,9 @@ struct PdfTabs::Impl {
         BlitPicture pic{};  // a page drawn
         std::shared_ptr<const PdfText> text;  // a page's text read
         std::vector<PdfMatch> found;          // what a find found
-        std::string copied;                   // the text copied
+        std::string copied;                   // the text copied, or a passage's
+        PdfPassage passage;
+        std::vector<PdfSpan> places;          // where passages are
         std::vector<PdfHeading> outline;
         std::string error;
     };
@@ -456,6 +489,41 @@ struct PdfTabs::Impl {
                         if (b > a) d.copied.append(t.text, t.at[a], t.at[b] - t.at[a]);
                     }
                     break;
+                case PdfJob::kPassage: {
+                    // (Without the spaces at its ends: a drag to the next page's top is not of that page.)
+                    PdfFile& f = *job.file;
+                    int a = job.page, b = std::min(job.page2, blit_pdf_pages(f.pdf) - 1);
+                    u32 at = std::min(job.at, f.text_of(a).count()), at2 = std::min(job.at2, f.text_of(b).count());
+                    auto spaces = [](const PdfText& t, u32 i) { return pdf_passage_key(std::string_view(t.text).substr(t.at[i], t.at[i + 1] - t.at[i])).empty(); };
+                    auto before = [&] { return a < b || (a == b && at < at2); };
+                    while (before()) {
+                        if (at >= f.text_of(a).count() && a < b) ++a, at = 0;
+                        else if (at < f.text_of(a).count() && spaces(f.text_of(a), at)) ++at;
+                        else break;
+                    }
+                    while (before()) {
+                        if (at2 == 0 && b > a) --b, at2 = f.text_of(b).count();
+                        else if (at2 > 0 && spaces(f.text_of(b), at2 - 1)) --at2;
+                        else break;
+                    }
+                    if (!before()) break;  // (nothing but spaces)
+                    for (int k = a; k <= b && d.copied.size() <= kMostSaved; ++k) {
+                        const PdfText& t = f.text_of(k);
+                        const u32 from = k == a ? at : 0, to = k == b ? at2 : t.count();
+                        if (k > a) d.copied += '\n';
+                        if (to > from) d.copied.append(t.text, t.at[from], t.at[to] - t.at[from]);
+                    }
+                    d.passage = pdf_passage_of(a, f.text_of(a).text, f.text_of(a).at[at], b, f.text_of(b).text, f.text_of(b).at[at2]);
+                    break;
+                }
+                case PdfJob::kPlaces:
+                    for (const PdfPassage& p : job.passages) {
+                        PdfFile& f = *job.file;
+                        const PdfPlace at = pdf_passage_find(p, blit_pdf_pages(f.pdf), [&](int k) { return std::string_view(f.text_of(k).text); });
+                        if (at.page < 0) d.places.push_back({});
+                        else d.places.push_back({at.page, at.page2, f.text_of(at.page).char_at(at.from), at.to ? f.text_of(at.page2).char_at(at.to - 1) + 1 : 0});
+                    }
+                    break;
                 case PdfJob::kOutline: {
                     BlitPdfHeading* h = nullptr;
                     const int n = blit_pdf_outline(job.file->pdf, &h);
@@ -491,7 +559,11 @@ struct PdfTabs::Impl {
 
     void find(PdfView& v);
     void copy(PdfView& v);
+    void save(PdfView& v, bool ask);
+    void places(PdfView& v);
+    void pin(PdfView& v, int page);
     void copy_table(PdfView& v);
+    void pages(PdfView& v, const PdfView& of, FrameDesc& fd, std::vector<PdfJob>& want, std::vector<PdfJob>& texts, std::vector<PdfJob>& later);
     void layout(PdfView& v, int x, int y, int w, int h, FrameDesc& fd, std::vector<PdfJob>& want, std::vector<PdfJob>& texts, std::vector<PdfJob>& later);
 };
 
@@ -517,7 +589,7 @@ struct PdfView {
     Secret password;
     std::string lock_error;
     struct Page {
-        double w = 0, h = 0, top = 0;  // its size, and where its top is, in points
+        double w = 0, h = 0, x = 0, top = 0;  // its size, and where its left and its top are, in points (w 0: not of this view)
         u32 whole = 0;                 // drawn whole, at whole_scale
         double whole_scale = 0;
         u32 part = 0;                  // drawn in part (zoomed in far), at part_scale: part_rect of its pixels
@@ -527,6 +599,15 @@ struct PdfView {
     };
     std::vector<Page> pages;
     double doc_w = 0, doc_h = 0;  // all of it, in points (the gaps too)
+    bool spread = false;          // two pages side by side
+    int only = -1;                // a pinned page's view: that page, and no other
+    std::unique_ptr<PdfView> pin;  // the page pinned beside the others, as a view of its own
+    // The passages notes have of it, and where they are; the one a link
+    // names, to be shown once it can be.
+    std::vector<PdfPassage> passages;
+    std::vector<PdfSpan> saved;
+    std::vector<PdfPassage> want_passage;  // (one, or none)
+    bool reveal_chosen = false;            // (the view still to be moved to what is chosen, when its page's text comes)
     // The view: pixels to a point (0: fitted to the width), and the point of
     // the document at the area's top left.
     double zoom = 0, scale = 1;
@@ -559,6 +640,7 @@ struct PdfView {
     std::vector<PdfMatch> found;
     size_t current = 0;
     u64 find_serial = 0;
+    u64 find_serial_saved = 0;  // (the same of the passages notes have)
     // The outline: its entries, whether its box shows, the first row on
     // show, and the box (its cells, and where it is).
     std::vector<PdfHeading> outline;
@@ -567,7 +649,7 @@ struct PdfView {
     int outline_pick = -1;  // (the entry the keyboard is on while it shows: j and k, Enter there)
     // Where the view was before each jump (a page gone to, a link, an
     // outline's entry): Ctrl-O goes back through them, Ctrl-I forward.
-    std::vector<std::pair<double, double>> back, ahead;  // (top, left)
+    std::vector<PdfSpot> back, ahead;
     // Dark pages (i): its pages drawn with their colours turned, in the theme's.
     bool dark = false;
     float dark_bg[3] = {}, dark_fg[3] = {};
@@ -619,13 +701,48 @@ struct PdfView {
         for (Page& p : pages) drop(p);
         wipe(password);
     }
-    // The page whose middle is nearest the middle of the area.
+    // The page whose middle is nearest the middle of the area (of two side by side, the left one).
     int current_page() const {
-        const double mid = top + ah / 2.0 / scale;
+        return page_down(top + ah / 2.0 / scale);
+    }
+    // The page a height of the document is in, or the gap under it.
+    int page_down(double down) const {
+        if (only >= 0) return only;
         int best = 0;
         for (size_t k = 0; k < pages.size(); ++k)
-            if (pages[k].top <= mid) best = static_cast<int>(k);
+            if (pages[k].top <= down && pages[k].top > pages[static_cast<size_t>(best)].top) best = static_cast<int>(k);
         return best;
+    }
+    // Its pages put one under another, two side by side (each pair meeting
+    // in the middle), or the one pinned alone.
+    void arrange() {
+        const size_t cols = spread ? 2 : 1;
+        double widest = 0, down = kGap;
+        for (const Page& p : pages) widest = std::max(widest, p.w);
+        doc_w = static_cast<double>(cols) * widest + (static_cast<double>(cols) + 1) * kGap;
+        for (size_t k = 0; k < pages.size(); k += cols) {
+            double tall = 0;
+            for (size_t c = 0; c < cols && k + c < pages.size(); ++c) {
+                Page& p = pages[k + c];
+                if (p.w <= 0) continue;
+                p.top = down;
+                p.x = cols == 1 ? (doc_w - p.w) / 2 : c == 0 ? kGap + widest - p.w : 2 * kGap + widest;
+                tall = std::max(tall, p.h);
+            }
+            if (tall > 0) down += tall + kGap;
+        }
+        doc_h = down;
+    }
+    PdfSpot spot() const {
+        if (pages.empty()) return {};
+        const int k = page_down(top + kGap);
+        return {k, top - pages[static_cast<size_t>(k)].top, left};
+    }
+    void to(const PdfSpot& s) {
+        if (pages.empty()) return;
+        top = pages[static_cast<size_t>(std::clamp(s.page, 0, static_cast<int>(pages.size()) - 1))].top + s.down;
+        left = s.left;
+        clamp();
     }
     void clamp() {
         const double vw = aw / scale, vh = ah / scale;
@@ -642,11 +759,11 @@ struct PdfView {
         clamp();
     }
     // Where a page's top left is in the window.
-    double page_x(const Page& p) const { return ax + ((doc_w - p.w) / 2 - left) * scale; }
+    double page_x(const Page& p) const { return ax + (p.x - left) * scale; }
     double page_y(const Page& p) const { return ay + (p.top - top) * scale; }
     // A jump: where the view is now kept for Ctrl-O, what was ahead dropped.
     void jump() {
-        if (back.empty() || back.back() != std::pair{top, left}) back.push_back({top, left});
+        if (back.empty() || back.back() != spot()) back.push_back(spot());
         if (back.size() > 100) back.erase(back.begin());
         ahead.clear();
     }
@@ -664,10 +781,15 @@ struct PdfView {
     // rather than moving the pages). False where there is no text read.
     bool place_at(double px, double py, Place* out, bool strict) const {
         if (pages.empty()) return false;
-        const double dy = top + (py - ay) / scale;
+        const double dy = top + (py - ay) / scale, dx = left + (px - ax) / scale;
         int k = 0;
-        for (size_t i = 0; i < pages.size(); ++i)
-            if (pages[i].top - kGap / 2 <= dy) k = static_cast<int>(i);
+        std::pair<double, double> near{1e30, 1e30};  // (how far up or down it is, then to the side)
+        for (size_t i = 0; i < pages.size(); ++i) {
+            const Page& p = pages[i];
+            if (p.w <= 0) continue;
+            const std::pair<double, double> d{std::max({0.0, p.top - dy, dy - p.top - p.h}), std::max({0.0, p.x - dx, dx - p.x - p.w})};
+            if (d < near) near = d, k = static_cast<int>(i);
+        }
         const Page& p = pages[static_cast<size_t>(k)];
         if (!p.text || !p.text->boxed()) return false;
         const PdfText& t = *p.text;
@@ -695,6 +817,16 @@ struct PdfView {
         return true;
     }
     bool chosen() const { return anchor.page >= 0 && head.page >= 0 && anchor != head; }
+    // The one of the two, it and its pinned page, that text is chosen in (it, if neither).
+    PdfView& chosen_in() { return pin && pin->chosen() ? *pin : *this; }
+    void unchoose() {
+        anchor = head = {};
+        visual = reveal_chosen = false;
+        if (pin) pin->anchor = pin->head = {};
+    }
+    // The one a point of the window is over.
+    PdfView& under(float px) { return pin && px >= static_cast<float>(pin->ax) ? *pin : *this; }
+    const PdfView& under(float px) const { return pin && px >= static_cast<float>(pin->ax) ? *pin : *this; }
 };
 
 bool PdfTabs::is_pdf_path(std::string_view path) {
@@ -718,33 +850,43 @@ std::shared_ptr<PdfView> PdfTabs::open(const std::string& full, u64 doc) {
 
 namespace {
 
-// The view moved so that the current match is on show (a third of the way
-// down, if it was not); if its page's text has not come yet, its page, and
-// then again when it comes.
-void reveal_current(PdfView& v) {
-    if (v.found.empty() || v.pages.empty()) return;
-    const PdfMatch& m = v.found[std::min(v.current, v.found.size() - 1)];
-    if (m.page >= static_cast<int>(v.pages.size())) return;
-    const PdfView::Page& p = v.pages[static_cast<size_t>(m.page)];
-    if (!p.text || !p.text->boxed() || m.at >= p.text->count()) {
-        if (p.top + p.h < v.top || p.top > v.top + v.ah / v.scale) v.go_to(m.page, 0);
-        v.reveal = true;
-        return;
+// The view moved so that a character of a page is on show (a third of the
+// way down, if it was not). False: its page's text has not come yet, and
+// its page is shown until it does.
+bool reveal_at(PdfView& v, int page, u32 at) {
+    const PdfView::Page& p = v.pages[static_cast<size_t>(page)];
+    if (!p.text || !p.text->boxed() || at >= p.text->count()) {
+        if (p.top + p.h < v.top || p.top > v.top + v.ah / v.scale) v.go_to(page, 0);
+        return false;
     }
-    v.reveal = false;
     const PdfText& t = *p.text;
-    const float* lb = &t.lines[static_cast<size_t>(t.line[m.at]) * 4];
+    const float* lb = &t.lines[static_cast<size_t>(t.line[at]) * 4];
     const double y0 = p.top + lb[1], y1 = p.top + lb[3];
     if (y0 < v.top || y1 > v.top + v.ah / v.scale) {
         v.top = y0 - v.ah / v.scale / 3;
         v.clamp();
     }
     // (Sideways too, when it is wider than the view.)
-    const double x0 = (v.doc_w - p.w) / 2 + t.box[m.at * 4], vw = v.aw / v.scale;
+    const double x0 = p.x + t.box[at * 4], vw = v.aw / v.scale;
     if (x0 < v.left || x0 > v.left + vw) {
         v.left = x0 - vw / 3;
         v.clamp();
     }
+    return true;
+}
+
+// The current match shown, now or when its page's text comes.
+void reveal_current(PdfView& v) {
+    if (v.found.empty() || v.pages.empty()) return;
+    const PdfMatch& m = v.found[std::min(v.current, v.found.size() - 1)];
+    if (m.page < static_cast<int>(v.pages.size())) v.reveal = !reveal_at(v, m.page, m.at);
+}
+
+// The start of what is chosen shown, likewise.
+void reveal_chosen(PdfView& v) {
+    if (!v.chosen() || v.pages.empty()) return;
+    const PdfView::Place a = std::min(v.anchor, v.head);
+    if (a.page < static_cast<int>(v.pages.size())) v.reveal_chosen = !reveal_at(v, a.page, a.at);
 }
 
 }  // namespace
@@ -759,8 +901,10 @@ void PdfTabs::sync(std::span<PdfView* const> all) {
     }
     for (Impl::Done& d : done) {
         PdfView* v = nullptr;
-        for (PdfView* const one : all)
+        for (PdfView* const one : all) {
             if (one->doc == d.job.doc) v = one;
+            if (one->pin && one->pin->doc == d.job.doc) v = one->pin.get();
+        }
         if (v && (d.job.kind == PdfJob::kRead || d.job.kind == PdfJob::kUnlock)) {  // the document
             if (d.job.kind == PdfJob::kRead) {
                 v->again = false;
@@ -784,27 +928,31 @@ void PdfTabs::sync(std::span<PdfView* const> all) {
                 const bool first = v->pages.empty();
                 const int was = first ? 0 : v->current_page();
                 const double into = v->pages.empty() ? 0 : v->top - v->pages[static_cast<size_t>(was)].top;
+                const int pinned = v->pin ? v->pin->only : -1;
+                v->pin.reset();
                 for (PdfView::Page& p : v->pages) v->drop(p);
                 v->pages.assign(d.sizes.size(), {});
-                v->doc_w = 0;
-                double y = kGap;
-                for (size_t k = 0; k < d.sizes.size(); ++k) {
-                    PdfView::Page& p = v->pages[k];
-                    p.w = d.sizes[k].first, p.h = d.sizes[k].second, p.top = y;
-                    y += p.h + kGap;
-                    v->doc_w = std::max(v->doc_w, p.w + 2 * kGap);
-                }
-                v->doc_h = y;
+                for (size_t k = 0; k < d.sizes.size(); ++k) v->pages[k].w = d.sizes[k].first, v->pages[k].h = d.sizes[k].second;
+                v->arrange();
                 v->file = std::move(d.file);
                 v->state = PdfView::kReady;
                 v->locked = false;
                 v->error.clear();
                 v->found.clear();
-                v->anchor = v->head = {};
+                v->saved.clear();
+                v->unchoose();
                 const size_t back = std::min(static_cast<size_t>(was), v->pages.size() - 1);
                 v->top = first ? 0 : v->pages[back].top + into;
                 if (first && v->want_page >= 0) v->go_to(v->want_page, 0);
                 v->want_page = -1;
+                if (pinned >= 0 && pinned < static_cast<int>(v->pages.size())) m.pin(*v, pinned);
+                // Where the passages notes have of it are, and the one a link names.
+                m.places(*v);
+                if (!v->want_passage.empty()) {
+                    const PdfPassage want = std::move(v->want_passage[0]);
+                    v->want_passage.clear();
+                    show(*v, want);
+                }
                 // Its outline, and what was being looked for, in it.
                 m.post(m.finds, page_job(PdfJob::kOutline, d.job.doc, v->file, 0));
                 if (v->finding && !v->find.empty()) {
@@ -835,6 +983,7 @@ void PdfTabs::sync(std::span<PdfView* const> all) {
             }
         } else if (v && d.job.kind == PdfJob::kText && d.job.page < static_cast<int>(v->pages.size()) && d.text) {
             v->pages[static_cast<size_t>(d.job.page)].text = std::move(d.text);
+            if (v->reveal_chosen) reveal_chosen(*v);
             if (v->reveal && !v->found.empty() && v->found[std::min(v->current, v->found.size() - 1)].page == d.job.page) reveal_current(*v);
         } else if (v && d.job.kind == PdfJob::kFind && d.job.serial == v->find_serial) {
             v->find_busy = false;
@@ -848,6 +997,20 @@ void PdfTabs::sync(std::span<PdfView* const> all) {
         } else if (v && d.job.kind == PdfJob::kCopy) {
             m.copied = d.copied;
             m.host.copy(d.copied);
+        } else if (v && d.job.kind == PdfJob::kPassage) {
+            if (d.copied.size() > kMostSaved) m.host.say("That is too much for a note: choose less of it");
+            else if (d.passage.start.empty()) m.host.say("There is no text in what is chosen");
+            else m.host.save(v->path, d.passage, d.copied, d.job.show);
+        } else if (v && d.job.kind == PdfJob::kPlaces) {
+            if (!d.job.show) {
+                if (d.job.serial == v->find_serial_saved) v->saved = std::move(d.places);
+            } else if (const PdfSpan s = d.places.empty() ? PdfSpan{} : d.places[0]; s.page < 0) {
+                m.host.say("The passage is not in " + leaf_of(v->path) + " as it is now: this is the page it was on");
+            } else {
+                v->unchoose();
+                v->anchor = {s.page, s.at}, v->head = {s.page2, s.at2};
+                reveal_chosen(*v);
+            }
         } else if (v && d.job.kind == PdfJob::kOutline) {
             v->outline = std::move(d.outline);
             v->outline_top = 0;
@@ -916,18 +1079,25 @@ void PdfTabs::Impl::layout(PdfView& v, int x, int y, int w, int h, FrameDesc& fd
     if (v.device_gen != gpu.device_generation()) {  // (its pages' pictures of a device gone: drawn again)
         v.device_gen = gpu.device_generation();
         for (PdfView::Page& p : v.pages) v.drop(p);
+        if (v.pin)
+            for (PdfView::Page& p : v.pin->pages) v.pin->drop(p);
     }
     const TabLooks tl = host.looks();
     const Look& lk = tl.look;
     Font& font = *tl.font;
     const Theme& theme = *tl.theme;
     const int cw = font.cell_w(), ch = font.cell_h();
-    const u64 doc_id = v.doc;
     // (Dark pages in the theme's colours: drawn again when they change.)
     if (v.dark && (!std::equal(theme.bg, theme.bg + 3, v.dark_bg) || !std::equal(theme.fg, theme.fg + 3, v.dark_fg))) {
         std::copy(theme.bg, theme.bg + 3, v.dark_bg);
         std::copy(theme.fg, theme.fg + 3, v.dark_fg);
         for (PdfView::Page& p : v.pages) v.drop(p);
+    }
+    if (v.pin && (v.pin->dark != v.dark || !std::equal(v.dark_bg, v.dark_bg + 3, v.pin->dark_bg) || !std::equal(v.dark_fg, v.dark_fg + 3, v.pin->dark_fg))) {
+        v.pin->dark = v.dark;
+        std::copy(v.dark_bg, v.dark_bg + 3, v.pin->dark_bg);
+        std::copy(v.dark_fg, v.dark_fg + 3, v.pin->dark_fg);
+        for (PdfView::Page& p : v.pin->pages) v.pin->drop(p);
     }
     if (w < cw * 4 || h < ch * 3) return;
     v.x = x, v.y = y, v.w = w, v.h = h;
@@ -938,6 +1108,14 @@ void PdfTabs::Impl::layout(PdfView& v, int x, int y, int w, int h, FrameDesc& fd
     const bool side = ready && v.outline_open && !v.outline.empty() && w > 40 * cw;
     v.ow = side ? std::clamp(w / 4, 24 * cw, 44 * cw) : 0;
     v.ax = x + v.ow, v.ay = y, v.aw = std::max(1, w - v.ow), v.ah = std::max(1, h - pad_y - ch);
+    // The page pinned, in the right half of what is left.
+    if (ready && v.pin) {
+        PdfView& p = *v.pin;
+        p.aw = std::max(1, v.aw / 2), p.ah = v.ah, p.ay = v.ay, p.ax = v.ax + v.aw - p.aw;
+        v.aw = std::max(1, v.aw - p.aw);
+        if (p.zoom <= 0) p.scale = p.aw / p.doc_w;
+        p.clamp();
+    }
     if (ready) {
         if (v.zoom <= 0) v.scale = v.aw / v.doc_w;  // (fitted to the width)
         v.clamp();
@@ -950,6 +1128,7 @@ void PdfTabs::Impl::layout(PdfView& v, int x, int y, int w, int h, FrameDesc& fd
     mix(v.locked), mix(v.unlocking), mix(v.password.size()), mix(std::hash<std::string>{}(v.lock_error)), mix(v.outline.size()), mix(v.outline_open);
     mix(v.finding), mix(std::hash<std::string>{}(v.find)), mix(v.found.size()), mix(v.current), mix(v.find_busy);
     mix(v.find_exact), mix(v.find_word), mix(v.find_regex), mix(std::hash<std::string>{}(v.find_error)), mix(v.dark), mix(v.visual);
+    mix(v.spread), mix(static_cast<u64>(v.pin ? v.pin->only + 1 : 0));
     if (key != v.key) {
         v.key = key;
         std::string info;
@@ -1005,7 +1184,8 @@ void PdfTabs::Impl::layout(PdfView& v, int x, int y, int w, int h, FrameDesc& fd
             c = put(v.box, font, r, c + 2, count, count_ink);
             hints = kHintsFind;
         } else {
-            info = "Page " + std::to_string(now + 1) + " of " + std::to_string(v.pages.size()) + "   " + size_text(v.bytes) + "   " + std::to_string(percent) + "%";
+            info = (v.spread && now + 1 < static_cast<int>(v.pages.size()) ? "Pages " + std::to_string(now + 1) + "-" + std::to_string(now + 2) : "Page " + std::to_string(now + 1)) + " of " + std::to_string(v.pages.size()) + "   " + size_text(v.bytes) + "   " + std::to_string(percent) + "%";
+            if (v.pin) info += "   page " + std::to_string(v.pin->only + 1) + " pinned";
             hints = v.outline.empty() ? std::span<const Hint>(kHints) : std::span<const Hint>(kHintsOutline);
         }
         if (!info.empty()) c = v.box.put(font, r, c + 3, info, info_ink);
@@ -1073,6 +1253,27 @@ void PdfTabs::Impl::layout(PdfView& v, int x, int y, int w, int h, FrameDesc& fd
         const u8 white[4] = {255, 255, 255, 255};
         blank = gpu.image_add(white, 1, 1);
     }
+    pages(v, v, fd, want, texts, later);
+    if (!v.pin) return;
+    pages(*v.pin, v, fd, want, texts, later);
+    if (fd.picture_count < std::size(fd.pictures)) {  // (a line between them)
+        PictureDraw& d = fd.pictures[fd.picture_count++];
+        d = PictureDraw{};
+        d.image = wash_of(gpu, washes, theme.palette[kInkMuted]);
+        d.rect[0] = static_cast<float>(v.pin->ax), d.rect[1] = static_cast<float>(v.ay), d.rect[2] = static_cast<float>(v.pin->ax + std::max(1, lk.hair)), d.rect[3] = static_cast<float>(v.ay + v.ah);
+        d.clip[0] = v.ax, d.clip[1] = v.ay, d.clip[2] = v.pin->ax + v.pin->aw, d.clip[3] = v.ay + v.ah;
+        d.after = fd.popup_count;
+        d.opacity = 0.5f;
+    }
+}
+
+// A view's pages on show drawn where it is, with what is washed over them:
+// what was found and what notes have are `of`'s (a pinned page's: its
+// tab's), what is chosen its own.
+void PdfTabs::Impl::pages(PdfView& v, const PdfView& of, FrameDesc& fd, std::vector<PdfJob>& want, std::vector<PdfJob>& texts, std::vector<PdfJob>& later) {
+    const TabLooks tl = host.looks();
+    const Theme& theme = *tl.theme;
+    const u64 doc_id = v.doc;
     auto draw = [&](u32 image, double x0, double y0, double x1, double y1, float opacity = 1) {
         if (!image || fd.picture_count >= std::size(fd.pictures)) return;
         PictureDraw& d = fd.pictures[fd.picture_count++];
@@ -1088,7 +1289,7 @@ void PdfTabs::Impl::layout(PdfView& v, int x, int y, int w, int h, FrameDesc& fd
     int first = -1, last = -1;
     for (size_t k = 0; k < v.pages.size(); ++k) {
         PdfView::Page& p = v.pages[k];
-        if (p.top + p.h < vy0 || p.top > vy1) continue;
+        if (p.w <= 0 || p.top + p.h < vy0 || p.top > vy1) continue;
         if (first < 0) first = static_cast<int>(k);
         last = static_cast<int>(k);
         const double left = std::round(v.page_x(p)), top = std::round(v.page_y(p));
@@ -1119,6 +1320,9 @@ void PdfTabs::Impl::layout(PdfView& v, int x, int y, int w, int h, FrameDesc& fd
             p.part_scale = 0;
         }
     }
+    // (Choosing by keys goes on to the pages around, whose text is read before.)
+    for (const int k : {v.vhead.page - 1, v.vhead.page + 1})
+        if (v.visual && k >= 0 && k < static_cast<int>(v.pages.size()) && (k < first || k > last) && !v.pages[static_cast<size_t>(k)].text) texts.push_back(page_job(PdfJob::kText, doc_id, v.file, k));
     // Washed over the pages on show: what was found (the current one
     // stronger), and what is chosen. A run of characters is a box a
     // line, from the first character's left to the last one's right.
@@ -1138,22 +1342,29 @@ void PdfTabs::Impl::layout(PdfView& v, int x, int y, int w, int h, FrameDesc& fd
             draw(image, std::round(left + x0 * v.scale), std::round(top + lb[1] * v.scale), std::round(left + x1 * v.scale), std::round(top + lb[3] * v.scale), opacity);
         }
     };
-    if (first >= 0 && !v.found.empty()) {
+    auto wash_all = [&](int page, u32 at, int page2, u32 at2, const float* rgb, float opacity) {
+        for (int k = std::max(first, page); k <= std::min(last, page2); ++k) wash(k, k == page ? at : 0, k == page2 ? at2 : ~0u, rgb, opacity);
+    };
+    if (first >= 0)
+        for (const PdfSpan& s : of.saved)
+            if (s.page >= 0) wash_all(s.page, s.at, s.page2, s.at2, theme.palette[kInkAdded], kSavedWash);
+    if (first >= 0 && !of.found.empty()) {
         const float* found_rgb = theme.palette[kInkDiagnostic + 1];
         const float* current_rgb = theme.palette[kInkAccent];
-        auto from = std::ranges::lower_bound(v.found, first, {}, &PdfMatch::page);
-        for (auto it = from; it != v.found.end() && it->page <= last; ++it) {
-            const bool cur = static_cast<size_t>(it - v.found.begin()) == v.current;
+        auto from = std::ranges::lower_bound(of.found, first, {}, &PdfMatch::page);
+        for (auto it = from; it != of.found.end() && it->page <= last; ++it) {
+            const bool cur = static_cast<size_t>(it - of.found.begin()) == of.current;
             wash(it->page, it->at, it->at + it->len, cur ? current_rgb : found_rgb, cur ? kCurrentWash : kFoundWash);
         }
     }
     if (first >= 0 && v.chosen()) {
         const PdfView::Place a = std::min(v.anchor, v.head), b = std::max(v.anchor, v.head);
-        for (int k = std::max(first, a.page); k <= std::min(last, b.page); ++k) wash(k, k == a.page ? a.at : 0, k == b.page ? b.at : ~0u, theme.sel, kChosenWash);
+        wash_all(a.page, a.at, b.page, b.at, theme.sel, kChosenWash);
     }
     // Pages either side drawn ahead; those further away let go.
     for (int k = 0; k < static_cast<int>(v.pages.size()); ++k) {
         PdfView::Page& p = v.pages[static_cast<size_t>(k)];
+        if (p.w <= 0) continue;
         if (first >= 0 && (k >= first - kKeep && k <= last + kKeep)) {
             if (k >= first && k <= last) continue;
             const double whole = std::min(v.scale, kMostSide / std::max(p.w, p.h));
@@ -1193,6 +1404,49 @@ void PdfTabs::Impl::copy(PdfView& v) {
     PdfJob j = page_job(PdfJob::kCopy, v.doc, v.file, a.page);
     j.at = a.at, j.page2 = b.page, j.at2 = b.at;
     post(finds, std::move(j));
+}
+
+// What is chosen, for a note: its text, and the words its link has of it
+// (the app is told when the reader has them; `ask`: which note is asked).
+void PdfTabs::Impl::save(PdfView& v, bool ask) {
+    PdfView& in = v.chosen_in();
+    if (!in.chosen() || !in.file) return host.say("Choose the passage first: drag over it, or v and the keys that move");
+    const PdfView::Place a = std::min(in.anchor, in.head), b = std::max(in.anchor, in.head);
+    PdfJob j = page_job(PdfJob::kPassage, v.doc, v.file, a.page);
+    j.at = a.at, j.page2 = b.page, j.at2 = b.at, j.show = ask;
+    post(finds, std::move(j));
+    v.unchoose();
+}
+
+// The passages notes have of it looked for (those asked for before are stale).
+void PdfTabs::Impl::places(PdfView& v) {
+    ++v.find_serial_saved;
+    if (v.passages.empty()) return v.saved.clear();
+    if (!v.file || v.locked || v.pages.empty()) return;
+    PdfJob j = page_job(PdfJob::kPlaces, v.doc, v.file, 0);
+    j.passages = v.passages;
+    j.serial = v.find_serial_saved;
+    post(finds, std::move(j));
+}
+
+// A page pinned beside the others, where it is in the view.
+void PdfTabs::Impl::pin(PdfView& v, int page) {
+    auto p = std::make_unique<PdfView>();
+    p->doc = v.doc | kPinned;
+    p->path = v.path;
+    p->gpu = &gpu;
+    p->device_gen = v.device_gen;
+    p->state = PdfView::kReady;
+    p->file = v.file;
+    // (The document's pages, but that one alone has a size: the others are not of this view.)
+    const PdfView::Page& of = v.pages[static_cast<size_t>(page)];
+    p->pages.resize(v.pages.size());
+    for (PdfView::Page& none : p->pages) none.top = -1e9;
+    p->pages[static_cast<size_t>(page)].w = of.w, p->pages[static_cast<size_t>(page)].h = of.h;
+    p->only = page;
+    p->arrange();
+    p->top = std::max(0.0, v.top - of.top + kGap);
+    v.pin = std::move(p);
 }
 
 // gy: what is chosen as a table, its cells (a line's runs of characters
@@ -1326,10 +1580,9 @@ PdfTabs::Key PdfTabs::key(PdfView& v, const SDL_KeyboardEvent& k) {
         auto& from = k.key == SDLK_O ? v.back : v.ahead;
         auto& to = k.key == SDLK_O ? v.ahead : v.back;
         if (from.empty()) return Key::kTookKey;
-        to.push_back({v.top, v.left});
-        std::tie(v.top, v.left) = from.back();
+        to.push_back(v.spot());
+        v.to(from.back());
         from.pop_back();
-        v.clamp();
         return Key::kTookKey;
     }
     // Finding: Alt+C its case as typed, Alt+W whole words, Alt+R a pattern (Vim's).
@@ -1380,8 +1633,8 @@ PdfTabs::Key PdfTabs::key(PdfView& v, const SDL_KeyboardEvent& k) {
     if (cmd && (k.key == SDLK_F || k.key == SDLK_G || k.key == SDLK_C || k.key == SDLK_A)) {
         if (k.key == SDLK_F) v.finding = true;
         else if (k.key == SDLK_G) step_found(shift);
-        else if (k.key == SDLK_C) m.copy(v);
-        else v.anchor = {0, 0}, v.head = {static_cast<int>(v.pages.size()) - 1, ~0u};
+        else if (k.key == SDLK_C) m.copy(v.chosen_in());
+        else v.unchoose(), v.anchor = {0, 0}, v.head = {static_cast<int>(v.pages.size()) - 1, ~0u};
         return Key::kTook;  // (a key with Cmd brings no text)
     }
     if (v.finding && !cmd) {  // the field has the keyboard, but for the keys that move the view
@@ -1416,15 +1669,14 @@ PdfTabs::Key PdfTabs::key(PdfView& v, const SDL_KeyboardEvent& k) {
         const bool letter = k.key >= SDLK_A && k.key <= SDLK_Z && !shift;
         const char c = static_cast<char>('a' + (k.key - SDLK_A));
         if (was == 'm' && letter) {
-            m.marks[v.path][c] = {v.top, v.left};
+            m.marks[v.path][c] = v.spot();
             return Key::kTookKey;
         }
         if ((was == '\'' || was == '`') && letter) {
             const auto& ms = m.marks[v.path];
             if (const auto it = ms.find(c); it != ms.end()) {
                 v.jump();
-                std::tie(v.top, v.left) = it->second;
-                v.clamp();
+                v.to(it->second);
             }
             return Key::kTookKey;
         }
@@ -1442,6 +1694,9 @@ PdfTabs::Key PdfTabs::key(PdfView& v, const SDL_KeyboardEvent& k) {
         if (k.key == SDLK_ESCAPE) return Key::kTookKey;
     }
     if (!cmd && !v.finding && !v.outline_open && v.state == PdfView::kReady && !v.locked) {
+        if (k.key == SDLK_S) return save(v, shift), Key::kTookKey;
+        if (k.key == SDLK_2 && !shift) return spread(v), Key::kTookKey;
+        if (k.key == SDLK_P && shift) return pin(v), Key::kTookKey;
         if (k.key == SDLK_M && !shift) return v.pending = 'm', Key::kTookKey;
         if ((k.key == SDLK_APOSTROPHE && !shift) || (k.key == SDLK_GRAVE && !shift)) return v.pending = k.key == SDLK_GRAVE ? '`' : '\'', Key::kTookKey;
         if (k.key == SDLK_I && !shift) {  // dark pages: drawn again, turned (or not)
@@ -1465,6 +1720,7 @@ PdfTabs::Key PdfTabs::key(PdfView& v, const SDL_KeyboardEvent& k) {
                     at = t->line_from[l];
                     break;
                 }
+            v.unchoose();
             v.visual = true;
             v.vanchor = v.vhead = {pg, at};
             v.choose_visual();
@@ -1504,6 +1760,10 @@ PdfTabs::Key PdfTabs::key(PdfView& v, const SDL_KeyboardEvent& k) {
                     if (shift) break;
                     v.pending = 'g';
                     return Key::kTookKey;
+                case SDLK_V:  // (again: from here on)
+                    if (shift) moved = false;
+                    else v.vanchor = hd;
+                    break;
                 case SDLK_L:
                 case SDLK_RIGHT:
                     if (t && hd.at + 1 < t->count()) ++hd.at;
@@ -1566,8 +1826,8 @@ PdfTabs::Key PdfTabs::key(PdfView& v, const SDL_KeyboardEvent& k) {
         }
         if (k.key == SDLK_G && !shift) return v.pending = 'g', Key::kTookKey;
     }
-    if (k.key == SDLK_ESCAPE && !cmd && v.chosen()) {
-        v.anchor = v.head = {};
+    if (k.key == SDLK_ESCAPE && !cmd && v.chosen_in().chosen()) {
+        v.unchoose();
         return Key::kTookKey;
     }
     // The outline showing: j and k (and the arrows) move along it, Enter goes
@@ -1606,7 +1866,8 @@ move:
                 case SDLK_KP_1: v.zoom_to(tl.density, mx, my); break;
                 case SDLK_9: {  // the page on show, all of it
                     const PdfView::Page& p = v.pages[static_cast<size_t>(now)];
-                    v.scale = v.zoom = std::min(v.aw / (p.w + 2 * kGap), v.ah / (p.h + 2 * kGap));
+                    const double tall = v.spread && static_cast<size_t>(now) + 1 < v.pages.size() ? std::max(p.h, v.pages[static_cast<size_t>(now) + 1].h) : p.h;
+                    v.scale = v.zoom = std::min(v.aw / (v.spread ? v.doc_w : p.w + 2 * kGap), v.ah / (tall + 2 * kGap));
                     v.go_to(now, 0);
                     break;
                 }
@@ -1634,8 +1895,8 @@ move:
                 case SDLK_PAGEDOWN: v.top += shift && k.key == SDLK_SPACE ? -screen : screen; break;
                 case SDLK_B:
                 case SDLK_PAGEUP: v.top -= screen; break;
-                case SDLK_N: v.go_to(now + 1, 0); break;
-                case SDLK_P: v.go_to(now - 1, 0); break;
+                case SDLK_N: v.go_to(now + (v.spread ? 2 : 1), 0); break;
+                case SDLK_P: v.go_to(now - (v.spread ? 2 : 1), 0); break;
                 case SDLK_HOME: v.jump(), v.top = 0; break;
                 case SDLK_END: v.jump(), v.top = v.doc_h; break;
                 case SDLK_G: v.jump(), v.top = shift ? v.doc_h : 0; break;  // (G; g waits for a second: gg)
@@ -1653,27 +1914,28 @@ void PdfTabs::wheel(PdfView& v, const SDL_MouseWheelEvent& w, float mx, float my
     if (v.ow > 0 && mx < v.ox + v.ow) {
         const int step = static_cast<int>(-w.y * (w.y != std::floor(w.y) ? 1 : 3));
         v.outline_top = static_cast<u32>(std::max<i64>(0, static_cast<i64>(v.outline_top) + step));
-    } else if (mod & (SDL_KMOD_GUI | SDL_KMOD_CTRL)) {
-        v.zoom_to(v.scale * std::pow(1.1, w.y), mx, my);
+    } else if (PdfView& at = v.under(mx); mod & (SDL_KMOD_GUI | SDL_KMOD_CTRL)) {
+        at.zoom_to(at.scale * std::pow(1.1, w.y), mx, my);
     } else {
         const TabLooks tl = impl_->host.looks();
         const bool precise = w.y != std::floor(w.y) || w.x != std::floor(w.x);
-        const double step = (precise ? 10.0 * tl.scale : impl_->host.scroll_lines() * tl.font->cell_h()) / v.scale;
-        v.left += w.x * step;
-        v.top -= w.y * step;
-        v.clamp();
+        const double step = (precise ? 10.0 * tl.scale : impl_->host.scroll_lines() * tl.font->cell_h()) / at.scale;
+        at.left += w.x * step;
+        at.top -= w.y * step;
+        at.clamp();
     }
 }
 
 void PdfTabs::pinch(PdfView& v, float by, float mx, float my) {
-    if (v.state == PdfView::kReady && !v.locked && by > 0) v.zoom_to(v.scale * by, mx, my);
+    if (PdfView& at = v.under(mx); v.state == PdfView::kReady && !v.locked && by > 0) at.zoom_to(at.scale * by, mx, my);
 }
 
 // A click gives the tab the keyboard (the app's to do). On text, a drag
 // chooses it (two clicks a word, three a line); elsewhere it moves the
 // pages. A click on a link follows it when the mouse is let go, if it has
 // not moved; one on an entry of the outline goes there.
-void PdfTabs::mouse_down(PdfView& v, const SDL_MouseButtonEvent& b, float px, float py) {
+void PdfTabs::mouse_down(PdfView& tab, const SDL_MouseButtonEvent& b, float px, float py) {
+    PdfView& v = tab.under(px);  // (the page pinned is chosen from and moved as the others are)
     if (b.button != SDL_BUTTON_LEFT) return;
     if (v.state != PdfView::kReady || v.locked) return;
     if (v.ow > 0 && px < v.ox + v.ow) {
@@ -1700,6 +1962,7 @@ void PdfTabs::mouse_down(PdfView& v, const SDL_MouseButtonEvent& b, float px, fl
         }
     }
     PdfView::Place at;
+    tab.unchoose();
     if (v.place_at(px, py, &at, true)) {
         const PdfText& t = *v.pages[static_cast<size_t>(at.page)].text;
         if (b.clicks >= 3 && t.count() > 0) {  // its line
@@ -1723,14 +1986,14 @@ void PdfTabs::mouse_down(PdfView& v, const SDL_MouseButtonEvent& b, float px, fl
         }
         return;
     }
-    v.anchor = v.head = {};
     v.dragging = true;
     v.drag_x = px, v.drag_y = py;
 }
 
-bool PdfTabs::held(const PdfView& v) { return v.dragging || v.selecting; }
+bool PdfTabs::held(const PdfView& v) { return v.dragging || v.selecting || (v.pin && held(*v.pin)); }
 
-void PdfTabs::mouse_motion(PdfView& v, float px, float py) {
+void PdfTabs::mouse_motion(PdfView& tab, float px, float py) {
+    PdfView& v = tab.pin && held(*tab.pin) ? *tab.pin : tab;
     const float scale = impl_->host.looks().scale;
     if (std::abs(px - v.press_x) > 3 * scale || std::abs(py - v.press_y) > 3 * scale) v.moved = true;
     if (v.selecting) {
@@ -1744,7 +2007,8 @@ void PdfTabs::mouse_motion(PdfView& v, float px, float py) {
     v.drag_x = px, v.drag_y = py;
 }
 
-void PdfTabs::mouse_up(PdfView& v) {
+void PdfTabs::mouse_up(PdfView& tab) {
+    PdfView& v = tab.pin && (held(*tab.pin) || tab.pin->press_link >= 0) ? *tab.pin : tab;
     if (v.press_link >= 0 && !v.moved && v.press_page < static_cast<int>(v.pages.size())) {
         const PdfView::Page& p = v.pages[static_cast<size_t>(v.press_page)];
         if (p.text && static_cast<size_t>(v.press_link) < p.text->links.size()) {
@@ -1753,10 +2017,10 @@ void PdfTabs::mouse_up(PdfView& v) {
                 impl_->opened = l.url;
                 impl_->host.open_url(l.url);
             } else {
-                v.jump();
-                v.go_to(l.page, l.y);
+                tab.jump();  // (a pinned page's too: that one stays)
+                tab.go_to(l.page, l.y);
             }
-            v.anchor = v.head = {};
+            tab.unchoose();
             impl_->host.redraw();
         }
     }
@@ -1791,6 +2055,49 @@ void PdfTabs::show(PdfView& v, int page, const std::string& find) {
     if (!find.empty()) impl_->find(v);
 }
 
+void PdfTabs::show(PdfView& v, const PdfPassage& p) {
+    if (pages(v) == 0) {  // (once it has been read)
+        v.want_page = p.page;
+        v.want_passage.assign(1, p);
+        return;
+    }
+    v.jump();
+    v.go_to(p.page, 0);
+    if (p.start.empty()) return;
+    PdfJob j = page_job(PdfJob::kPlaces, v.doc, v.file, 0);
+    j.passages.push_back(p);
+    j.show = true;
+    impl_->post(impl_->finds, std::move(j));
+}
+
+void PdfTabs::passages(PdfView& v, const std::vector<PdfPassage>& have) {
+    if (v.passages == have) return;
+    v.passages = have;
+    impl_->places(v);
+}
+
+void PdfTabs::save(PdfView& v, bool ask) {
+    if (pages(v) > 0) impl_->save(v, ask);
+}
+
+// Two pages side by side, or one under another again, fitted to the width,
+// the page on show staying.
+void PdfTabs::spread(PdfView& v) {
+    if (pages(v) == 0) return;
+    const int page = v.current_page();
+    const double into = std::clamp(v.top - v.pages[static_cast<size_t>(page)].top, -kGap, v.pages[static_cast<size_t>(page)].h);
+    v.spread = !v.spread;
+    v.arrange();
+    v.zoom = 0;
+    v.go_to(page, into + kGap);
+}
+
+void PdfTabs::pin(PdfView& v) {
+    if (pages(v) == 0) return;
+    if (v.pin) v.pin.reset();
+    else impl_->pin(v, v.current_page());
+}
+
 void PdfTabs::go_page(PdfView& v, int page) {
     if (pages(v) == 0) return;
     v.jump();
@@ -1803,7 +2110,8 @@ void PdfTabs::go_point(PdfView& v, int page, double y) {
     v.go_to(page, std::max(0.0, y - v.ah / v.scale / 3.0));
 }
 
-bool PdfTabs::point_at(const PdfView& v, float px, float py, int* page, double* x, double* y) {
+bool PdfTabs::point_at(const PdfView& tab, float px, float py, int* page, double* x, double* y) {
+    const PdfView& v = tab.under(px);
     if (v.state != PdfView::kReady || v.locked || v.scale <= 0) return false;
     for (size_t k = 0; k < v.pages.size(); ++k) {
         const PdfView::Page& p = v.pages[k];
@@ -1838,6 +2146,11 @@ std::string PdfTabs::dump(const PdfView& v) const {
         const PdfView::Place a = std::min(v.anchor, v.head), e = std::max(v.anchor, v.head);
         out += ", chosen p" + std::to_string(a.page + 1) + "@" + std::to_string(a.at) + " to p" + std::to_string(e.page + 1) + "@" + (e.at == ~0u ? "end" : std::to_string(e.at));
     }
+    if (v.spread) out += ", two side by side";
+    if (v.pin) out += ", page " + std::to_string(v.pin->only + 1) + " pinned";
+    if (v.pin && v.pin->chosen()) out += " (chosen from)";
+    for (size_t k = 0; k < v.saved.size(); ++k)
+        out += (k ? " " : ", in notes ") + (v.saved[k].page < 0 ? std::string("not there") : "p" + std::to_string(v.saved[k].page + 1) + "@" + std::to_string(v.saved[k].at) + "-p" + std::to_string(v.saved[k].page2 + 1) + "@" + std::to_string(v.saved[k].at2));
     return out;
 }
 
@@ -1849,6 +2162,11 @@ std::string PdfTabs::dump_more(const PdfView* vp, std::string_view what) const {
     if (what == "clip") return "copied: " + impl_->copied;
     if (what == "opened") return "opened: " + (impl_->opened.empty() ? std::string("nothing") : impl_->opened);
     if (!vp) return "no PDF tab";
+    if (what.starts_with("pin:")) {  // (the page pinned: where it is, or "pin:TEXT", where TEXT is on it)
+        if (!vp->pin) return "none";
+        const std::string page = std::to_string(vp->pin->only + 1);
+        return what == "pin:" ? page + " " + page_rect(*vp->pin, vp->pin->only + 1) : dump_more(vp->pin.get(), page + std::string(what.substr(3)));
+    }
     const PdfView& v = *vp;
     if (what == "outline") {
         if (v.outline.empty()) return "no outline";

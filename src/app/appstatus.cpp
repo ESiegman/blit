@@ -58,9 +58,11 @@
 #include "encoding.hpp"
 #include "fsio.hpp"
 #include "grammars.hpp"
+#include "hops.hpp"
 #include "look.hpp"
 #include "lsp.hpp"
 #include "remote.hpp"
+#include "treehost.hpp"
 #include "scripthooks.hpp"
 #include "termtabs.hpp"
 #include "textbox.hpp"
@@ -431,7 +433,8 @@ void App::status_layout(int w, int h, FrameDesc& fd) {
                     std::shared_ptr<Remote> r;
                     for (const std::shared_ptr<Remote>& c : Remote::all())
                         if (c->host() == host) r = c;
-                    const Remote::State st = r ? r->state() : Remote::kConnecting;
+                    const bool tree = tree_address(host);  // (a commit's or an image's: no connection to speak of)
+                    const Remote::State st = tree ? Remote::kReady : r ? r->state() : Remote::kConnecting;
                     const char* icon = font.has(0x21C4) ? "\xE2\x87\x84 " : "";
                     Seg s;
                     s.action = kNone;
@@ -442,29 +445,29 @@ void App::status_layout(int w, int h, FrameDesc& fd) {
                         u.host_tone[0] = rgb[0], u.host_tone[1] = rgb[1], u.host_tone[2] = rgb[2], u.host_tone[3] = 1;
                     }
                     if (st == Remote::kReady) {
-                        s.text = icon + host;
+                        s.text = icon + (tree ? tree_label(host) + " (read only)" : hop_label(host));
                         s.in = ink::kText;
                     } else if (st == Remote::kFailed && r->retrying()) {  // (made again by itself: a click tries now)
-                        s.text = std::string(icon) + "reconnecting to " + host + "\xE2\x80\xA6";
+                        s.text = std::string(icon) + "reconnecting to " + hop_label(host) + "\xE2\x80\xA6";
                         s.in = ink::kMuted;
                         s.action = kReconnect;
                     } else if (st == Remote::kFailed) {
                         const std::string why = r->error();  // (ssh, or docker, not installed here: said, and not "not connected")
-                        s.text = icon + host + (r->stopped()                                      ? ": agent stopped (connect again)"
+                        s.text = icon + hop_label(host) + (r->stopped()                                      ? ": agent stopped (connect again)"
                                                 : why.find(" is not installed on ") != std::string::npos ? ": " + why
                                                                                                           : ": not connected (connect again)");
                         s.in = ink::kError;
                         s.action = kReconnect;
                     } else {
                         const std::string how = r ? r->progress() : std::string();
-                        s.text = icon + (how.empty() ? "connecting to " + host : how) + "\xE2\x80\xA6";
+                        s.text = icon + (how.empty() ? "connecting to " + hop_label(host) : how) + "\xE2\x80\xA6";
                         s.in = ink::kMuted;
                     }
                     u.left.push_back(std::move(s));
                     // Its latency (the round trip of the pings the connection
                     // makes), muted while it is short, as a warning once a
                     // keystroke there would be felt to wait.
-                    if (const i64 ms = st == Remote::kReady ? r->latency_ms() : -1; ms >= 0)
+                    if (const i64 ms = st == Remote::kReady && r ? r->latency_ms() : -1; ms >= 0)
                         u.left.push_back({.text = std::to_string(ms) + " ms", .in = ms >= 300 ? ink::kWarning : ink::kMuted, .action = kNone, .gap = 1, .timing = true});
                 }
             }
@@ -560,7 +563,7 @@ void App::status_layout(int w, int h, FrameDesc& fd) {
                 else if (d.loading) u.left.push_back({"loading\xE2\x80\xA6", ink::kMuted, kNone, 2});
                 else if (remote().saving(d.id) || script_docs().saving(d.id)) u.left.push_back({"saving\xE2\x80\xA6", ink::kMuted, kNone, 2});  // (remote_gen_ says when this changes)
                 else if (formatting(d.id)) u.left.push_back({"formatting\xE2\x80\xA6", ink::kMuted, kNone, 2});  // (and when this does: format_soon)
-                else if (remote().save_queued(d.id)) u.left.push_back({"saved once " + (split_remote(ed.path, &host, &there) ? host : std::string("its machine")) + " is back", ink::kWarning, kNone, 2});
+                else if (remote().save_queued(d.id)) u.left.push_back({"saved once " + (split_remote(ed.path, &host, &there) ? hop_label(host) : std::string("its machine")) + " is back", ink::kWarning, kNone, 2});
                 else if (d.hunk_tab) u.left.push_back({"+ added  - taken away  " + key_symbols("Cmd+S", font) + " stage", ink::kMuted, kNone, 2});
                 else if (d.merge) u.left.push_back({"t theirs  y yours  b both  e each  x undo  a all simple  c ancestor  ] [ conflicts  " + key_symbols("Cmd+S", font) + " save", ink::kMuted, kNone, 2});  // (a merge's keys: read only, but for these)
                 else if (d.read_only && (d.has_own_text() || d.md) && !d.settings) u.left.push_back({"read only", ink::kMuted, kNone, 2});  // (the settings' page: changed with Enter, not typed into)

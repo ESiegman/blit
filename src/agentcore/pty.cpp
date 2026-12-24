@@ -2,6 +2,7 @@
 
 #include <fcntl.h>
 #include <signal.h>
+#include <spawn.h>
 #include <sys/ioctl.h>
 #include <sys/stat.h>
 #include <termios.h>
@@ -11,6 +12,7 @@
 #include <cerrno>
 #include <cstdlib>
 #include <cstring>
+#include <format>
 #include <string_view>
 
 extern char** environ;
@@ -120,7 +122,7 @@ bool pty_spawn(const std::vector<std::string>& argv, const std::string& cwd, con
         if (slave > 2) ::close(slave);
         ::close(master);
         for (int fd = 3; fd < max_fd; ++fd) ::close(fd);  // (nothing of blit's is the shell's)
-        if (!cwd.empty()) (void)::chdir(cwd.c_str());
+        if (!cwd.empty()) (void)!::chdir(cwd.c_str());
         // (Signals the parent ignores are not the program's to ignore: blit's
         // agent ignores SIGHUP, and a shell that keeps an ignored hangup
         // ignored, as dash does, would pass that on to its jobs, which a
@@ -138,6 +140,71 @@ bool pty_spawn(const std::vector<std::string>& argv, const std::string& cwd, con
     ::fcntl(master, F_SETFL, ::fcntl(master, F_GETFL) | O_NONBLOCK);
     out->pid = pid;
     out->fd = master;
+    return true;
+}
+
+bool pipe_spawn(const std::vector<std::string>& argv, const std::string& cwd, const std::vector<std::string>& env, bool quiet, Piped* out, std::string* err,
+                const std::vector<std::string>* base) {
+    int in[2], from[2], er[2] = {-1, -1};
+    if (::pipe(in) != 0) return *err = "cannot make a pipe", false;
+    if (::pipe(from) != 0) {
+        ::close(in[0]), ::close(in[1]);
+        return *err = "cannot make a pipe", false;
+    }
+    if (!quiet && ::pipe(er) != 0) {
+        ::close(in[0]), ::close(in[1]), ::close(from[0]), ::close(from[1]);
+        return *err = "cannot make a pipe", false;
+    }
+    for (const int fd : {in[1], from[0], er[0]}) {
+        if (fd < 0) continue;
+        ::fcntl(fd, F_SETFD, FD_CLOEXEC);
+        ::fcntl(fd, F_SETFL, ::fcntl(fd, F_GETFL) | O_NONBLOCK);
+    }
+    // Into its folder by way of a shell (posix_spawn has no portable way),
+    // which then becomes the program itself.
+    std::vector<std::string> words;
+    if (!cwd.empty()) words = {"/bin/sh", "-c", "cd \"$1\" && shift && exec \"$@\"", "sh", cwd};
+    words.insert(words.end(), argv.begin(), argv.end());
+    std::vector<char*> args;
+    for (std::string& w : words) args.push_back(w.data());
+    args.push_back(nullptr);
+    std::vector<std::string> envs = merged_env(base, env);
+    std::vector<char*> envp;
+    for (std::string& e : envs) envp.push_back(e.data());
+    envp.push_back(nullptr);
+    posix_spawn_file_actions_t fa;
+    posix_spawn_file_actions_init(&fa);
+    posix_spawn_file_actions_adddup2(&fa, in[0], 0);
+    posix_spawn_file_actions_adddup2(&fa, from[1], 1);
+    if (quiet) posix_spawn_file_actions_addopen(&fa, 2, "/dev/null", O_WRONLY, 0);
+    else posix_spawn_file_actions_adddup2(&fa, er[1], 2);
+    for (const int fd : {in[0], from[1], er[1]})
+        if (fd >= 0) posix_spawn_file_actions_addclose(&fa, fd);
+    // (A process group of its own: what it starts in turn, a language
+    // server's worker, is ended with it when blit goes.)
+    posix_spawnattr_t attr;
+    posix_spawnattr_init(&attr);
+    posix_spawnattr_setflags(&attr, POSIX_SPAWN_SETPGROUP | POSIX_SPAWN_SETSIGDEF);
+    posix_spawnattr_setpgroup(&attr, 0);
+    {  // (what the agent ignores, a hangup above all, not ignored by what it starts)
+        sigset_t def;
+        sigemptyset(&def);
+        for (const int sig : {SIGHUP, SIGTERM, SIGINT, SIGQUIT, SIGPIPE}) sigaddset(&def, sig);
+        posix_spawnattr_setsigdefault(&attr, &def);
+    }
+    pid_t pid = 0;
+    const int rc = ::posix_spawnp(&pid, args[0], &fa, &attr, args.data(), envp.data());
+    posix_spawnattr_destroy(&attr);
+    posix_spawn_file_actions_destroy(&fa);
+    ::close(in[0]), ::close(from[1]);
+    if (er[1] >= 0) ::close(er[1]);
+    if (rc != 0) {
+        ::close(in[1]), ::close(from[0]);
+        if (er[0] >= 0) ::close(er[0]);
+        *err = std::format("cannot run {}: {}", words.empty() ? "" : words[0], std::strerror(rc));
+        return false;
+    }
+    *out = {.pid = pid, .in = in[1], .out = from[0], .err = er[0]};
     return true;
 }
 

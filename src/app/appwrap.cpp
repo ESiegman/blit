@@ -10,6 +10,7 @@
 #include "appcommands.hpp"
 #include "appdebug.hpp"
 #include "applsp.hpp"
+#include "appnotelive.hpp"
 #include "appscriptmarks.hpp"
 #include "lsp.hpp"
 #include "textbox.hpp"
@@ -17,6 +18,39 @@
 namespace blit {
 
 namespace {
+
+// Where a split's view is, while its lines get other rows: kept on the row
+// it was on, the same line from the same column. (A row that shows none of
+// its line's text: as many rows into the line.)
+class ViewKept {
+public:
+    ViewKept(const Pane& p, double ch) : ch_(ch), top_(at(p, p.scroll_y)), target_(at(p, p.target_y)) {}
+    void put_back(Pane* p) const {
+        p->scroll_y = y_of(*p, top_), p->target_y = y_of(*p, target_);
+        p->cache_rev = ~0ull;
+    }
+
+private:
+    struct At {
+        u64 line = 0, below = 0;
+        u32 col = 0;
+        double part = 0;  // (of a row: scrolling between two; the rows above the text)
+    };
+    At at(const Pane& p, double y) const {
+        const Wrap& w = *p.wrap;
+        const double rows = y / ch_, row = std::max(0.0, std::floor(rows));
+        const u64 r = static_cast<u64>(row), line = w.line_at(r);
+        return {line, r - std::min(r, w.row_of(line)), w.start_col(r), rows - row};
+    }
+    double y_of(const Pane& p, const At& a) const {
+        const Wrap& w = *p.wrap;
+        const u64 rows = w.rows_of(a.line);
+        const u64 row = rows == 0 ? w.row_of(a.line) - std::min<u64>(1, w.row_of(a.line)) : a.col == LineLook::kNoText ? w.row_of(a.line) + std::min(a.below, rows - 1) : w.row_at(a.line, a.col);
+        return (static_cast<double>(row) + a.part) * ch_;
+    }
+    double ch_;
+    At top_, target_;
+};
 
 constexpr u64 kLargest = 16u << 20;  // (a larger file does not wrap: its map would be made line by line, all of it)
 
@@ -29,6 +63,7 @@ bool App::wrap_wanted(const Pane& p, const Doc* doc) const {
     if (d.drawn_over() || d.marks || d.loading || d.ed.buf.size() > kLargest) return false;
     if (d.wrap_choice >= 0) return d.wrap_choice == 1;
     if (d.large && !d.large_allowed) return false;  // (a large file, or minified code: until allowed, appbigfile.cpp)
+    if (note_live().on(d)) return true;  // (a note shown finished as it is edited: appnotelive.cpp)
     if (debug().console_doc(d)) return true;  // (the debug console: a long value, an error, read whole)
     if (cfg_.soft_wrap) return true;
     if (cfg_.soft_wrap_languages.empty()) return false;
@@ -53,7 +88,8 @@ void App::wrap_sync(Pane& p) {
     Doc& d = *p.doc;
     if (!wrap_wanted(p)) {
         if (p.wrap) {
-            p.wrap.reset();
+            p.unwrap();
+            note_live().drop(p.id);
             if (&p == pane_ || d.ed.skip) d.ed.skip = d.folds.empty() ? nullptr : &d.folds;
             p.cache_rev = ~0ull;  // (the cursor's row: worked out again)
         }
@@ -61,6 +97,17 @@ void App::wrap_sync(Pane& p) {
     }
     if (!p.wrap) p.wrap = std::make_unique<Wrap>();
     const u64 before = p.wrap->rows();
+    // A note shown finished as it is edited: what is drawn of its lines says
+    // how many rows they take. The cursor moves by the rows of its text as
+    // it is written, into each line of a table or a diagram.
+    const bool live = !p.floating && note_live().on(d);
+    if (p.wrap->doc() != d.id) p.wrap->detach();  // (what drew the last file's lines is not asked of this one's)
+    LineLook* const drawn = live ? note_live().look(p.id, d) : nullptr;
+    if (live && !p.as_written) p.as_written = std::make_unique<Wrap>();
+    if (!live && p.as_written) p.as_written.reset();
+    if (!live && p.wrap->look()) p.wrap->set_look(nullptr), note_live().drop(p.id), p.cache_rev = ~0ull;
+    if (live) p.as_written->set(&d.ed, d.id, d.folds.empty() ? nullptr : &d.folds, d.folds.generation(), wrap_width(p), d.ed.tab_width);
+    if (live && p.wrap->look() != drawn) p.wrap->set_look(drawn);
     p.wrap->set(&d.ed, d.id, d.folds.empty() ? nullptr : &d.folds, d.folds.generation(), wrap_width(p), d.ed.tab_width);
     // The inlay hints take room in the rows: given again as the server sends
     // new ones (the map moves them with each edit meanwhile, as the server's
@@ -84,26 +131,66 @@ void App::wrap_sync(Pane& p) {
         // it: the view stays on the row it was on, the same line from the
         // same column (the top line's own rows may be others now: a part
         // of the way through them would be another row).
-        const double ch = pane_font(p).cell_h();
-        struct At {
-            u64 line;
-            u32 col;
-            double part;  // (of a row: scrolling between two)
-        };
-        auto at = [&](double y) {
-            const double rows = std::max(0.0, y / ch), row = std::floor(rows);
-            return At{p.wrap->line_at(static_cast<u64>(row)), p.wrap->start_col(static_cast<u64>(row)), rows - row};
-        };
-        const At top = at(p.scroll_y), target = at(p.target_y);
-        if (p.wrap->set_hints(std::move(h), key)) {
-            p.scroll_y = (static_cast<double>(p.wrap->row_at(top.line, top.col)) + top.part) * ch;
-            p.target_y = (static_cast<double>(p.wrap->row_at(target.line, target.col)) + target.part) * ch;
-            p.cache_rev = ~0ull;
-        }
+        if (live) p.as_written->set_hints(h, key);
+        const ViewKept kept(p, pane_font(p).cell_h());
+        if (p.wrap->set_hints(std::move(h), key)) kept.put_back(&p);
     }
+    if (live) live_sync(p);
     if (p.wrap->rows() != before) p.cache_rev = ~0ull;
-    if (&p == pane_) d.ed.skip = p.wrap.get();
+    if (&p == pane_) d.ed.skip = live ? p.as_written.get() : p.wrap.get();
     p.scroll_x = p.target_x = 0;  // (nothing goes past the right edge)
+}
+
+// What is drawn of a note's lines brought up to date: with its text, where
+// the cursor is, and what the preview's worker has drawn of it since.
+void App::live_sync(Pane& p) {
+    if (!p.wrap || !p.doc || !p.wrap->look() || p.wrap->doc() != p.doc->id) return;  // (another file come in front: its map is made as it is laid out)
+    NoteLiveFeature& live = note_live();
+    const double ch = pane_font(p).cell_h();
+    const ViewKept kept(p, ch);
+    const u64 was = live.gen(p.id);
+    const double vh = p.y1 - p.text_y;
+    const u32 tall = static_cast<u32>(std::max(1.0, vh / ch));
+    // (Drawings above the cursor that take more rows than their text did
+    // must not push its line out of the view it was in.)
+    const auto cursor_y = [&] {
+        const Editor& ed = p.doc->ed;
+        const u64 line = ed.buf.line_of(ed.cursor());
+        u64 row = 0;
+        u32 x = 0;
+        shown_at(p, line, ed.col_between(ed.buf.line_start(line), ed.cursor()), &row, &x);
+        return static_cast<double>(row) * ch;
+    };
+    const bool here = p.doc->placed == p.id;
+    const double y = here ? cursor_y() : 0;
+    const bool seen = here && y + ch > p.target_y && y < p.target_y + vh;
+    if (live.sync(p.id, *p.doc, *p.wrap, tall, here)) {
+        kept.put_back(&p);
+        const double now = seen ? cursor_y() : 0;
+        if (const double by = now + ch - vh - p.target_y; seen && by > 0) p.target_y += by, p.scroll_y += by;
+    }
+    if (live.gen(p.id) != was) p.cache_rev = ~0ull;
+}
+
+void App::shown_at(const Pane& p, u64 line, u32 col, u64* row, u32* x) const {
+    const Wrap* const w = p.wrap && p.doc && p.wrap->doc() == p.doc->id ? p.wrap.get() : nullptr;
+    if (!w) return *row = row_of_line(line), *x = col, void();
+    u32 below = 0;
+    if (w->look() && note_live().place(p.id, line, col, &below, x)) return *row = w->row_of(line) + below, void();
+    *row = w->row_at(line, col);  // (lines wrapped: the row of its part of the line, along it)
+    *x = col - std::min(col, w->start_col(*row));
+}
+
+// Its rows on show put in the split's view (appnotelive.cpp), before what lies over them.
+void App::live_layout(FrameDesc& fd, TextView& v) {
+    Pane& p = *pane_;
+    if (!p.wrap || !p.doc || !p.wrap->look() || p.wrap->doc() != p.doc->id) return;
+    const int cw = text_cw(), ch = text_ch();
+    const i64 sy = std::llround(p.scroll_y);
+    const i64 top = sy < 0 ? 0 : sy / ch;
+    const NoteLiveFeature::At at{.left = p.text_x + pad_x_, .top = p.text_y + static_cast<int>(top * ch - sy), .x0 = p.text_x, .y0 = p.text_y, .x1 = p.x1 - minimap_px(p), .y1 = p.y1, .cw = cw, .ch = ch};
+    note_live().layout(fd, p.id, *p.wrap, v, static_cast<u64>(top), at, live_inks_);
+    v.grid.rows_key = v.grid.rows_key * 1000003 + note_live().gen(p.id);
 }
 
 // The columns a split's rows hold.
@@ -162,8 +249,9 @@ void App::wrap_toggle() {
 // A document that goes: the maps made for it let go of it first.
 void App::wrap_forget(const Doc& d) {
     for (Pane* const p : all_panes())
-        if (p->wrap && p->wrap->doc() == d.id) {
-            p->wrap.reset();
+        if ((p->wrap && p->wrap->doc() == d.id) || (p->as_written && p->as_written->doc() == d.id)) {
+            p->unwrap();
+            note_live().drop(p->id);
             p->cache_rev = ~0ull;
         }
 }

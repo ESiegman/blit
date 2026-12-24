@@ -43,7 +43,6 @@ public:
     void from_hover(const std::string& word, const std::string& markdown);  // the hover shown there
     bool k();  // K in the Docs tab: the man page named under the cursor
     void man_open(const std::string& spec, const std::string& sections = {});  // (sections: where spec names none, those looked in in turn, "3 2")
-    void search();  // "Search the documentation"
     void url(const std::string& url, bool known_host = false);  // a documentation page by its address
     void open_link(const std::string& url, bool shift = false);  // a link followed: a documentation page here, else (or with Shift) the browser
     bool lookup(u64 off);  // K with nothing from a server: the word's documentation by the file's language (false: none is looked for)
@@ -80,14 +79,6 @@ private:
     InputAccess& input_;
     std::vector<std::shared_ptr<ManJob>> man_jobs_;
     std::map<std::string, std::map<std::string, std::string>> sphinx_;  // each inventory's entries, by its base address (read when first asked)
-    // "Search the documentation": what each row of its list opens (the
-    // DevDocs sets', the docsets' entries, then the man pages), once read.
-    struct Choice {
-        std::vector<std::string> names;
-        std::vector<std::pair<std::string, std::string>> sets;
-        std::vector<std::pair<size_t, std::string>> docsets;
-    };
-    std::shared_ptr<Choice> choice_;
     std::string man_host_;  // (where the Docs tab's last man page came from)
 };
 

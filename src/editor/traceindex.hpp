@@ -36,6 +36,7 @@ struct TraceSpan {
     u32 track = 0;
     u32 row = 0;         // (once finished)
     u32 name = 0;        // TraceIndex::name()'s
+    u32 cat = 0;         // its category, as a name, 0 none
     u64 corr = 0;        // correlation (or flow) id, 0 none
     u32 detail = 0;      // a line of its fields (TraceIndex::detail()), 0 none
     u32 place = 0;       // its source, "file:line" as a name, 0 none
@@ -60,6 +61,7 @@ public:
     u32 detail(std::string text);     // its id (0 is none)
     void span(u32 track, u64 t0, u64 t1, std::string_view name, u64 corr = 0, std::string detail = {}, std::string_view place = {});
     void span_with(u32 track, u64 t0, u64 t1, std::string_view name, u64 corr, u32 detail);  // (its detail's id, from detail())
+    void span_of(std::string_view cat, std::string_view place);  // the span just added: its category, its source ("": as it is)
     void instant(u32 track, u64 t, std::string_view name);
     void counter(u32 track, u64 t, double value);
     // Times made to start from the earliest, spans sorted and laid into rows.

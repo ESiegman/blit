@@ -172,9 +172,12 @@ public:
     virtual u64 split_cursor_line(Pane* split) = 0;
     virtual void splits_relaid() = 0;
 
-    // The column a wrapped line's row starts at (0: none wrapped); a
-    // colour of the theme's palette taken for an ink.
-    virtual u64 wrap_start_col(u64 row) = 0;
+    // The line and the column of the text that a cell of a row shows, and
+    // the row and the cell a place of the text is shown at (a line wrapped,
+    // or drawn otherwise than it is written); a colour of the theme's
+    // palette taken for an ink.
+    virtual void cell_shows(u64 row, u32 cell, u64* line, u32* col) = 0;
+    virtual void shown_at(u64 line, u32 col, u64* row, u32* cell) = 0;
     virtual void palette_set(u32 ink, const std::array<float, 4>& rgba) = 0;
 
     // The pointer dragging the text; the dark appearance; the look; a popup

@@ -85,6 +85,7 @@ std::map<std::string, std::shared_ptr<StateDb>> g_projects;
 StateSchema blit_state_schema(const std::string& old_undo_dir, const std::string& old_commands) {
     StateSchema s;
     s.name = "blit's state";
+    s.keep_before = true;
     s.migrations.push_back({1,
                             "CREATE TABLE undo(path TEXT PRIMARY KEY, hash TEXT NOT NULL, history BLOB NOT NULL, written INTEGER NOT NULL);"
                             "CREATE INDEX undo_written ON undo(written);",
@@ -115,6 +116,7 @@ StateSchema blit_state_schema(const std::string& old_undo_dir, const std::string
 StateSchema project_state_schema(const std::string& old_runs) {
     StateSchema s;
     s.name = "the project's state";
+    s.keep_before = true;
     s.migrations.push_back({1, "CREATE TABLE runs(id INTEGER PRIMARY KEY, line TEXT NOT NULL);",
                             [old_runs](StateDb& db, std::string* why) { return runs_move_in(db, old_runs, why); }});
     // (The Recent Runs feed and the numbers kept at each commit: runfeed.hpp.)

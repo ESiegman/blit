@@ -3,6 +3,7 @@
 add_library(blit_view STATIC
   font.cpp
   grid.cpp
+  gridshown.cpp
   shape.cpp
 )
 target_include_directories(blit_view PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})

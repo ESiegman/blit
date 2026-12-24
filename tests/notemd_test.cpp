@@ -213,6 +213,33 @@ static void test_headings() {
 }
 
 // (A file made so that a reader that looks ahead again and again never ends.)
+// What each line is: a letter for its kind (and a heading's level), its
+// quotes, its depth in lists, what starts there, and where its text does.
+static std::string lines(const std::string& s) {
+    static const char* const kKinds[] = {"_", "t", "h", "=", "-", "f", "c", "F", "i", "m", "H", "d", "y"};
+    std::string out;
+    std::vector<NoteCallout> callouts;
+    for (const NoteLine& l : note_lines(s, &callouts)) {
+        std::string one = kKinds[l.kind] + (l.level ? std::to_string(l.level) : "") + std::string(l.quote, '>') + std::string(l.depth, '.') + (l.item ? "*" : "") + (l.box != ~0u ? "x" : "") + (l.title ? "!" : "");
+        if (l.callout >= 0) one += callouts[static_cast<size_t>(l.callout)].kind;
+        if (l.text) one += std::to_string(l.text);
+        one += "@" + std::to_string(l.head);
+        out += (out.empty() ? "" : " ") + one;
+    }
+    return out;
+}
+static void test_lines() {
+    check("lines: a page", lines("# A\n\ntext\nmore\n---\n\n---\nB\n===\n"), "h1@0 _@1 h2@2 h2@2 =@2 _@5 -@6 h1@7 =@7 _@9");
+    check("lines: front matter", lines("---\ntags: a\n---\nb"), "y@0 y@0 y@0 t@3");
+    check("lines: lists", lines("- a\n  more\n  1. [x] b\n\n     c\n- d\ne"), "t.*2@0 t.2@0 t..*x9@2 _..@3 t..5@4 t.*2@5 t.@5");
+    check("lines: a list's code", lines("- ```py\n  x\n  ```\n\n      code"), "f.*2@0 c.@0 F.@0 _.@3 i.6@4");
+    check("lines: quotes and callouts", lines("> a\n>> b\n\n> [!tip] T\n> c\n>\n> - d\ne"), "t>2@0 t>>3@1 _@2 t>!tip2@3 t>tip2@4 _>tip@5 t>.*tip4@6 t@7");
+    check("lines: math, HTML, a definition", lines("$$\nx\n\ny\n$$ z\n\n$$\na\n$$\n<!-- b\n\nc -->\n[r]: x.md"), "t@0 t@0 _@2 t@3 t@3 _@5 m@6 m@6 m@6 H@9 H@9 H@9 d@12");
+    check("lines: nothing closed", lines("a\n<!-- b\n\nc"), "t@0 H@1 H@1 H@1");
+    check("lines: nothing", lines("") + "|" + lines("\n") + "|" + lines("```\n"), "_@0|_@0 _@1|f@0 _@1");
+    check("lines: an item just started", lines("- a\n  - \n- b\n  -"), "t.*2@0 t..*3@1 h2.*2@2 =.2@2");
+}
+
 static void test_verbatim() {
     check("code in a line", verbatim("a `b [[c]]` d ``e ` f``"), "`b [[c]]` | ``e ` f``");
     check("a comment, and one of many lines", verbatim("a <!-- b --> c\n\n<!-- d\n\ne -->\nf"), "<!-- b --> | <!-- d\n\ne -->\n");
@@ -248,6 +275,7 @@ int main() {
     test_cells();
     test_headings();
     test_verbatim();
+    test_lines();
     test_slow();
     check("names", std::string(note_title("a/b.c.md")) + " " + std::string(note_title("x.MD")) + (note_file(".md") ? " y" : " n") + (note_file("a.txt") ? "y" : "n") + (note_file(".hidden.md") ? "y" : "n"), "b.c x nnn");
     if (failed == 0) std::printf("notemd ok\n");

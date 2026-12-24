@@ -23,6 +23,7 @@
 #include "doc.hpp"
 #include "forward.hpp"
 #include "fsio.hpp"
+#include "hops.hpp"
 #include "remote.hpp"
 #include "wake.hpp"
 
@@ -106,7 +107,7 @@ void ForwardFeature::forward_pick() {
         auto ui = forwardui_;
         u.lister = std::jthread([ui, root](std::stop_token) {
             std::string out;
-            fs_run(root, "if command -v ss >/dev/null 2>&1; then ss -ltnpH 2>/dev/null; else lsof -nP -iTCP -sTCP:LISTEN 2>/dev/null; fi", &out, 15000);
+            fs_run(root, std::string(kListeningCommand), &out, 15000);
             std::vector<ListeningPort> found = listening_ports(out);
             {
                 std::lock_guard lock(ui->mu);
@@ -146,7 +147,7 @@ void ForwardFeature::forward_rows() {
     }
     for (const auto& [name, p] : workspace_.config().remote_ports) {
         const std::string host = p.host.empty() ? u.host : p.host;
-        const std::string row = name + "   " + p.forward + (host.empty() ? "" : " on " + host);
+        const std::string row = name + "   " + p.forward + (host.empty() ? "" : " on " + hop_label(host));
         if (!low.empty() && lower(row).find(low) == std::string::npos) continue;
         items.push_back(row);
         u.rows.push_back({host, p.forward});
@@ -170,7 +171,7 @@ void ForwardFeature::forward_open(const std::string& host, const std::string& ty
         std::string target;
         if (!forward_spec_remote(typed, &there, &target)) return status_.notify("Not a port: " + typed_in + " (-R PORT, -R PORT:PORT HERE, or -R PORT:HOST:PORT)", 1);
         for (const std::shared_ptr<Reverse>& r : forwardui_->back)
-            if (r->host() == host && r->there() == there && there && r->target() == target) return status_.notify("localhost:" + std::to_string(there) + " on " + host + " reaches " + r->target() + " here already");
+            if (r->host() == host && r->there() == there && there && r->target() == target) return status_.notify("localhost:" + std::to_string(there) + " on " + hop_label(host) + " reaches " + r->target() + " here already");
         std::shared_ptr<Reverse> r = Reverse::open(host, there, target);
         r->told = [] { wake(); };
         forwardui_->back.push_back(r);
@@ -181,7 +182,7 @@ void ForwardFeature::forward_open(const std::string& host, const std::string& ty
     if (!forward_spec_local(typed, &target, &local)) return status_.notify("Not a port: " + typed_in + " (a port, HOST:PORT, or LOCAL:HOST:PORT; -R for one there reaching one here)", 1);
     for (const std::shared_ptr<Forward>& f : forwardui_->open)
         if (f->host() == host && f->target() == target && (!local || f->port() == local))
-            return status_.notify(f->address() + " here reaches " + target + " on " + host + " already");
+            return status_.notify(f->address() + " here reaches " + target + " on " + hop_label(host) + " already");
     std::string err;
     std::shared_ptr<Forward> f;
     std::string busy;
@@ -196,10 +197,10 @@ void ForwardFeature::forward_open(const std::string& host, const std::string& ty
             f = Forward::open(host, target, 0, &err);
         }
     }
-    if (!f) return status_.notify("Cannot reach " + target + " on " + host + ": " + err, 1);
+    if (!f) return status_.notify("Cannot reach " + target + " on " + hop_label(host) + ": " + err, 1);
     f->told = [] { wake(); };
     forwardui_->open.push_back(f);
-    status_.notify(f->address() + " here reaches " + target + " on " + host + busy);
+    status_.notify(f->address() + " here reaches " + target + " on " + hop_label(host) + busy);
     if (forwardui_->tab && panels_.tab_open(forwardui_->tab)) ports_fill();
 }
 
@@ -210,7 +211,7 @@ void ForwardFeature::forward_stop_pick() {
     std::vector<std::weak_ptr<Reverse>> which_back;
     for (const std::shared_ptr<Forward>& f : forwardui_->open) {
         const int n = f->connections();
-        items.push_back(f->address() + "  " + f->target() + " on " + f->host() + (n ? "  " + std::to_string(n) + (n == 1 ? " connection" : " connections") : ""));
+        items.push_back(f->address() + "  " + f->target() + " on " + hop_label(f->host()) + (n ? "  " + std::to_string(n) + (n == 1 ? " connection" : " connections") : ""));
         which.push_back(f);
     }
     for (const std::shared_ptr<Reverse>& r : forwardui_->back) {
@@ -223,7 +224,7 @@ void ForwardFeature::forward_stop_pick() {
         if (static_cast<size_t>(i) < which.size()) {
             const std::shared_ptr<Forward> f = which[static_cast<size_t>(i)].lock();
             if (!f) return;
-            const std::string said = f->address() + " no longer reaches " + f->target() + " on " + f->host();
+            const std::string said = f->address() + " no longer reaches " + f->target() + " on " + hop_label(f->host());
             std::erase(forwardui_->open, f);
             return status_.notify(said);
         }
@@ -362,7 +363,7 @@ void ForwardFeature::ports_watch() {
             bool up = false;
             for (const std::shared_ptr<Remote>& r : Remote::all()) up |= r->host() == host && r->state() == Remote::kReady;
             std::string out;
-            const bool ran = up && fs_run(root, "if command -v ss >/dev/null 2>&1; then ss -ltnpH 2>/dev/null; else lsof -nP -iTCP -sTCP:LISTEN 2>/dev/null; fi", &out, 15000);
+            const bool ran = up && fs_run(root, std::string(kListeningCommand), &out, 15000);
             if (ran) {
                 std::vector<ListeningPort> found = listening_ports(out);
                 const std::shared_ptr<ForwardUi> ui = weak.lock();
@@ -411,7 +412,7 @@ void ForwardFeature::ports_fill() {
     for (size_t i = 0; i < u.open.size(); ++i) {
         const Forward& f = *u.open[i];
         const int n = f.connections();
-        line("  " + f.address() + "  \xE2\x86\x92 " + f.target() + " on " + f.host() + (n ? "  " + std::to_string(n) + (n == 1 ? " connection" : " connections") : ""), 0, {1, i, 0});
+        line("  " + f.address() + "  \xE2\x86\x92 " + f.target() + " on " + hop_label(f.host()) + (n ? "  " + std::to_string(n) + (n == 1 ? " connection" : " connections") : ""), 0, {1, i, 0});
     }
     for (size_t i = 0; i < u.back.size(); ++i) {
         const Reverse& r = *u.back[i];
@@ -453,7 +454,7 @@ bool ForwardFeature::ports_key(const SDL_KeyboardEvent& k) {
         case SDLK_BACKSPACE:
             if (l.kind == 1 && l.index < u.open.size()) {
                 const std::shared_ptr<Forward> f = u.open[l.index];
-                status_.notify(f->address() + " no longer reaches " + f->target() + " on " + f->host());
+                status_.notify(f->address() + " no longer reaches " + f->target() + " on " + hop_label(f->host()));
                 std::erase(u.open, f);
             } else if (l.kind == 2 && l.index < u.back.size()) {
                 const std::shared_ptr<Reverse> r = u.back[l.index];
@@ -476,7 +477,7 @@ std::string ForwardFeature::forward_dump() {
     if (!forwardui_ || (forwardui_->open.empty() && forwardui_->back.empty())) return "no ports reached";
     std::string out;
     for (const std::shared_ptr<Forward>& f : forwardui_->open)
-        out += (out.empty() ? "" : " | ") + f->address() + " " + f->target() + " on " + f->host() + " " + std::to_string(f->connections());
+        out += (out.empty() ? "" : " | ") + f->address() + " " + f->target() + " on " + hop_label(f->host()) + " " + std::to_string(f->connections());
     for (const std::shared_ptr<Reverse>& r : forwardui_->back)
         out += (out.empty() ? "" : " | ") + r->address() + " -> " + r->target() + " " + r->state();
     return out;

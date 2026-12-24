@@ -46,6 +46,9 @@ public:
     // else the one it was last (a tab of no file's keeps it). Without them,
     // the file tree's folder; "" with none open.
     virtual std::string front_folder() = 0;
+    // The folders on this machine opened lately that are still there, the
+    // last first; the code windows' in the Notes window too.
+    virtual std::vector<std::string> recent_folders() = 0;
     // Whether blit has a window (false: a test run's, which starts nothing
     // apart).
     virtual bool windowed() = 0;

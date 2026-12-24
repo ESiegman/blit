@@ -1,7 +1,7 @@
 #pragma once
-// "Import a Vivado project (.xpr)…", "Make a clock (MMCM)…" and "Regenerate
-// the IP (.xci)" (appfpgagen.cpp): a feature of its own, through the parts of
-// AppCore it takes.
+// "Import a Vivado project (.xpr)…" and "Regenerate the IP (.xci)"
+// (appfpgagen.cpp): a feature of its own, through the parts of AppCore it
+// takes.
 #include <memory>
 #include <string>
 #include <utility>
@@ -26,7 +26,6 @@ public:
     bool testbench_in_front(SimConfig* out, std::string* folder);
     const std::vector<std::pair<u32, std::string>>& hdl_benches(const Doc& d);
     bool hdl_bench_at(const Doc& d, u64 line, std::string* name = nullptr);
-    void fpga_clock_wizard();
     void fpga_ip_regenerate();
     void fpga_import_xpr();
 

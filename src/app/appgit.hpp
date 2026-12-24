@@ -171,6 +171,10 @@ public:
     void history_of(const Doc& d, u64 first, u64 last);
     void permalink();
     void compare_pick();
+    // A revision's files browsed in the Files tab, nothing checked out: one
+    // picked, or `rev`.
+    void browse_pick();
+    void browse(const std::string& rev);
     void branch_pick(const std::string& prompt, std::string_view action);
     void change_pick(const std::string& prompt, std::string_view action, bool mutable_only);
     void project_pick(bool branch);

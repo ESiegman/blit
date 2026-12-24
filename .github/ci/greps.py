@@ -3,7 +3,8 @@
 
 Each rule names a pattern that may appear only in the files that are the
 one place for it (so that a fix there reaches every use), and fails for
-any other file of src/ that has it, with the place to use instead.
+any other file of src/ that has it, with the place to use instead. Also: no
+two flags of one enum with the same bit.
 """
 
 import os
@@ -50,6 +51,21 @@ def code_of(text):
     return STRIP.sub(lambda m: re.sub(r"[^\n]", " ", m.group(0)), text)
 
 
+ENUM = re.compile(r"\benum\b[^;{}()]*\{([^{}]*)\}")
+FLAG = re.compile(r"\b(\w+)\s*=\s*\(?\s*(?:\w+\s*[({]\s*)?1[uUlL]*\s*[)}]?\s*<<\s*(\d+)\s*\)?\s*(?=,|$)")
+
+
+def same_bits(code):
+    """The flags of one enum that have a bit another of its flags has (two
+    changes that each took the next free one): their places and why."""
+    for e in ENUM.finditer(code):
+        seen = {}
+        for m in FLAG.finditer(e.group(1)):
+            other = seen.setdefault(int(m.group(2)), m.group(1))
+            if other != m.group(1):
+                yield e.start(1) + m.start(1), f"{m.group(1)} has the bit of {other}: give it one of its own"
+
+
 def main():
     top = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
     bad = 0
@@ -68,6 +84,9 @@ def main():
                     line = text.count("\n", 0, m.start()) + 1
                     print(f"{rel}:{line}: {why}")
                     bad += 1
+            for at, why in same_bits(code):
+                print(f"{rel}:{code.count(chr(10), 0, at) + 1}: {why}")
+                bad += 1
     print(f"{bad} found")
     return 1 if bad else 0
 

@@ -14,6 +14,7 @@ import shutil
 import subprocess
 import tarfile
 
+PREVIEW = 'blit.opt.updates.channel = "preview"\n'
 INIT = "blit.opt.lsp.enabled = false\nblit.opt.editor.modal = false\nblit.opt.git.enabled = false\n"
 
 # A release key for the tests (minisign's form: Ed25519, its secret the
@@ -157,8 +158,9 @@ def sum_file(t, f):
         t.write("rel/%s.sha256" % f, "%s  %s\n" % (hashlib.sha256(h.read()).hexdigest(), f))
 
 
-def release(t, v):
-    """The release's JSON and files, the AppImage's "new"."""
+def release(t, v, preview=False):
+    """The release's JSON and files, the AppImage's "new"; a preview only in
+    the list of every release (releases.json), the latest an old one."""
     shutil.rmtree(t.path("rel"), ignore_errors=True)
     t.write("rel/blit-%s-x86_64.AppImage" % v, "new %s\n" % v)
     t.write("rel/stage/blit.app/Contents/MacOS/blit", "new %s\n" % v)
@@ -187,6 +189,12 @@ def release(t, v):
 """
         % {"v": v, "u": u},
     )
+    one = cat(t, "rel/latest.json")
+    if preview:
+        one = one.replace("{", '{"prerelease": true, ', 1)
+        t.write("rel/latest.json", '{"tag_name": "v0.0.1", "assets": []}')
+    # (With what else GitHub lists: the agents' releases, a draft.)
+    t.write("rel/releases.json", '[{"tag_name": "agents-99", "prerelease": true}, {"tag_name": "v999.0.0", "draft": true},\n%s]' % one)
 
 
 def run(t, script, env=None):
@@ -252,8 +260,9 @@ def signed(t, v, sig, suffix=".minisig"):
     """The AppImage's signature beside it, in the release's JSON too."""
     name = "blit-%s-x86_64.AppImage" % v + suffix
     t.write("rel/%s" % name, sig)
-    j = cat(t, "rel/latest.json")
-    t.write("rel/latest.json", j.replace("]}", ',\n {"name": "%s", "browser_download_url": "file://%s/rel/%s"}]}' % (name, t.dir, name)))
+    for f in ("rel/latest.json", "rel/releases.json"):
+        j = cat(t, f)
+        t.write(f, j.replace('"}]}', '"},\n {"name": "%s", "browser_download_url": "file://%s/rel/%s"}]}' % (name, t.dir, name)))
 
 
 def test_signed(t):
@@ -427,10 +436,11 @@ def test_pre_releases(t):
     # these by their words in turn (numbers as numbers, and before any other
     # word; fewer words first); a "+build" counts for nothing.
     setup(t)
+    t.init(INIT + PREVIEW)
 
     def order(running, rel, newer):
         """What this blit (as RUNNING) says of RELEASE."""
-        release(t, rel)
+        release(t, rel, preview="-" in rel)
         got = run(t, "command:Check for updates", env={"BLIT_UPDATE_VERSION": running, "BLIT_UPDATE_TARGET": "", "APPIMAGE": None})
         if newer:
             t.check("%s, then %s: newer" % (running, rel), "blit: blit %s is out (this one is %s)" % (rel, running) in got, True)
@@ -447,3 +457,141 @@ def test_pre_releases(t):
     order("1.0.0-rc.1", "1.0.0-rc.1+build.5", False)
     order("0.9.9", "1.0.0-alpha", True)
     order("1.0.0-rc1", "1.0.1-rc1", True)
+
+
+def test_channels(t):
+    # A pre-release: the preview channel's alone; its signature checked as a
+    # stable one's is.
+    setup(t)
+    t.env["BLIT_RELEASE_KEY"] = KEY
+    t.env["BLIT_UPDATE_TARGET"] = t.path("apps/blit.AppImage")
+    release(t, "99.0.7", preview=True)
+    signed(t, "99.0.7", SIGNED["99.0.7"])
+    t.write("apps/blit.AppImage", "old\n")
+    got = run(t, "frame")
+    t.check("stable: a preview is not installed", cat(t, "apps/blit.AppImage"), "old")
+    t.check("stable: nor told of", "99.0.7" in got, False)
+    got = run(t, "command:Check for updates", env={"BLIT_UPDATE_VERSION": "1.0.0-rc.1"})
+    t.check("a preview on the stable channel: said to stay", "blit: blit 1.0.0-rc.1 is a preview, newer than the latest stable release (0.0.1)" in got, True)
+    # The channel just chosen: looked at, though the other was today.
+    t.init(INIT + PREVIEW)
+    run(t, "frame")
+    t.check("preview: installed at the next start", cat(t, "apps/blit.AppImage"), "new 99.0.7")
+    for what, sig, says in (("not signed", None, "is not signed: not installed"), ("signed for another file", SIGNED["99.0.6"], "signature is not good")):
+        release(t, "99.0.7", preview=True)
+        if sig:
+            signed(t, "99.0.7", sig)
+        t.write("apps/blit.AppImage", "old\n")
+        got = run(t, "command:Check for updates")
+        t.check("preview, %s: not put in place" % what, cat(t, "apps/blit.AppImage"), "old")
+        t.check("preview, %s: said" % what, says in got, True)
+    # A stable release newer than every preview: the preview channel's too.
+    release(t, "99.0.7")
+    signed(t, "99.0.7", SIGNED["99.0.7"])
+    t.write("rel/releases.json", "[]")
+    run(t, "command:Check for updates")
+    t.check("preview: a stable release not in the list is found", cat(t, "apps/blit.AppImage"), "new 99.0.7")
+
+
+def test_skip(t):
+    # A version skipped: not offered again, at the start or when asked; the
+    # one after it is.
+    setup(t)
+    t.env["BLIT_UPDATE_TARGET"] = t.path("apps/blit.AppImage")
+    release(t, "99.0.0")
+    t.write("apps/blit.AppImage", "old\n")
+    t.init(INIT + "blit.opt.updates.check = false\n")
+    got = run(t, "command:Skip this update")
+    t.check("skipped: said", "blit: blit 99.0.0 is skipped: the release after it is offered" in got, True)
+    got = run(t, "command:Check for updates")
+    t.check("skipped, asked for: not installed", cat(t, "apps/blit.AppImage"), "old")
+    t.check("skipped, asked for: said to be", "blit: blit 99.0.0 is the latest, and skipped (this one is" in got, True)
+    t.init(INIT)
+    os.remove(t.path("data/blit/update-checked"))
+    got = run(t, "frame")
+    t.check("skipped, at the start: not installed", cat(t, "apps/blit.AppImage"), "old")
+    t.check("skipped, at the start: not a word", "99.0.0" in got, False)
+    release(t, "99.0.1")
+    run(t, "command:Check for updates")
+    t.check("the one after it: installed", cat(t, "apps/blit.AppImage"), "new 99.0.1")
+    got = run(t, "command:Skip this update", env={"BLIT_UPDATE_VERSION": "99.0.1"})
+    t.check("nothing to skip: said", "blit: blit 99.0.1 is the latest" in got, True)
+
+
+def there_and_back(t, name, target, prog):
+    """Updated from 98 to 99, back with no network, and forward again."""
+    release(t, "99.0.0")
+    t.env["BLIT_UPDATE_TARGET"] = t.path(target)
+    init = INIT + "-- mine\n"
+    t.write("data/blit/keep-me", "mine\n")
+    old = {"BLIT_UPDATE_VERSION": "98.0.0"}
+    new = {"BLIT_UPDATE_VERSION": "99.0.0"}
+    t.init(INIT + "blit.opt.updates.check = false\n")
+    got = run(t, "command:Go back to the blit before", env=old)
+    t.check(name + ", nothing kept: said", "No earlier blit is kept" in got, True)
+    t.init(init)
+    run(t, "command:Check for updates", env=old)
+    t.check(name + ": updated", cat(t, prog), "new 99.0.0")
+    # (No network from here: nowhere to ask.)
+    os.rename(t.path("rel"), t.path("gone"))
+    got = run(t, "command:Go back to the blit before", env=new)
+    t.check(name + ": asked first", "Go back to blit 98.0.0 (from 99.0.0)?" in got, True)
+    t.check(name + ": back", cat(t, prog), "old")
+    t.check(name + ": a program still", os.access(t.path(prog), os.X_OK), True)
+    t.check(name + ": said", "blit: blit 98.0.0 is back: it starts next time, and 99.0.0 is not offered again" in got, True)
+    t.check(name + ": nothing left beside it", beside(t, os.path.basename(target)), [])
+    t.check(name + ": the settings as they were", cat(t, "init.lua") + "\n", init)
+    t.check(name + ": the data as it was", cat(t, "data/blit/keep-me"), "mine")
+    os.rename(t.path("gone"), t.path("rel"))
+    os.path.exists(t.path("data/blit/update-checked")) and os.remove(t.path("data/blit/update-checked"))
+    run(t, "frame", env=old)
+    t.check(name + ": the one left not installed again", cat(t, prog), "old")
+    got = run(t, "command:Go back to the blit before", env=old)
+    t.check(name + ": and forward again", cat(t, prog), "new 99.0.0")
+    t.check(name + ": the older one not called skipped", "is not offered again" in got, False)
+    t.check(name + ": no longer skipped", cat(t, "data/blit/updates-skipped"), "")
+    # From a shell, for a blit that opens no window.
+    out = subprocess.run([t.binary, "--go-back"], env={**t.env, **new}, capture_output=True, text=True)
+    t.check(name + ", --go-back: back", (out.returncode, cat(t, prog)), (0, "old"))
+    t.check(name + ", --go-back: said", out.stdout.startswith("blit 98.0.0 is back"), True)
+
+
+def test_go_back_appimage(t):
+    setup(t)
+    t.write("apps/blit.AppImage", "old\n", 0o755)
+    there_and_back(t, "an AppImage", "apps/blit.AppImage", "apps/blit.AppImage")
+    # Another blit's kept copy is never put here.
+    t.write("apps/other.AppImage", "other\n", 0o755)
+    got = run(t, "command:Go back to the blit before", env={"BLIT_UPDATE_TARGET": t.path("apps/other.AppImage")})
+    t.check("another blit's copy: refused", "The earlier blit kept is" in got, True)
+    t.check("another blit's copy: left as it was", cat(t, "apps/other.AppImage"), "other")
+
+
+def test_go_back_folder(t):
+    setup(t)
+    t.write("apps/blit/bin/blit", "old\n", 0o755)
+    t.write("apps/blit/share/blit/install.sh", "#!/bin/sh\n")
+    there_and_back(t, "the installer's folder", "apps/blit", "apps/blit/bin/blit")
+
+
+def test_go_back_app(t):
+    t.tool("ditto")
+    setup(t)
+    t.write("apps/blit.app/Contents/MacOS/blit", "old\n", 0o755)
+    there_and_back(t, "blit.app", "apps/blit.app", "apps/blit.app/Contents/MacOS/blit")
+
+
+def test_kept_while_open(t):
+    # Two updates while one blit stays open: the one kept is the one that
+    # ran, not the one between that never started.
+    setup(t)
+    old = {"BLIT_UPDATE_VERSION": "98.0.0"}
+    t.env["BLIT_UPDATE_TARGET"] = t.path("apps/blit.AppImage")
+    t.write("apps/blit.AppImage", "old\n", 0o755)
+    for v in ("99.0.0", "99.0.1"):
+        release(t, v)
+        run(t, "command:Check for updates", env=old)
+    t.check("updated twice", cat(t, "apps/blit.AppImage"), "new 99.0.1")
+    got = run(t, "command:Go back to the blit before", env=old)
+    t.check("back to the one that ran", cat(t, "apps/blit.AppImage"), "old")
+    t.check("the last one is the one skipped", "and 99.0.1 is not offered again" in got, True)

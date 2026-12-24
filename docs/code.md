@@ -8,7 +8,7 @@ On this page:
 - [Syntax highlighting](#syntax-highlighting): [Brackets and quotes close themselves](#brackets-and-quotes-close-themselves) · [More carets than one](#more-carets-than-one) · [A name's case, and text transformed](#a-names-case-and-text-transformed) · [Columns: aligning, sequences, sums](#columns-aligning-sequences-sums) · [Tables and matrices](#tables-and-matrices) · [Generated tables and test data](#generated-tables-and-test-data) · [Snippets](#snippets) · [Postfix templates](#postfix-templates) · [Documentation comments](#documentation-comments) · [Folding and the scroll bar's marks](#folding-and-the-scroll-bars-marks)
 - [Finding files and text](#finding-files-and-text): [Pinned files](#pinned-files) · [Which files](#which-files) · [Vendored and generated code](#vendored-and-generated-code) · [The quickfix list](#the-quickfix-list) · [Structural search](#structural-search) · [Results as a tab](#results-as-a-tab) · [No system file dialogs](#no-system-file-dialogs) · [TODOs](#todos) · [Patterns and their limits](#patterns-and-their-limits)
 - [Side panel](#side-panel)
-- [The project's shape](#the-projects-shape): [What a file changes with](#what-a-file-changes-with) · [The dependency structure matrix](#the-dependency-structure-matrix) · [The architecture against its sketch](#the-architecture-against-its-sketch) · [The hotspot map](#the-hotspot-map) · [Docs that stay true](#docs-that-stay-true)
+- [The project's shape](#the-projects-shape): [What a file changes with](#what-a-file-changes-with) · [The dependency structure matrix](#the-dependency-structure-matrix) · [The architecture against its sketch](#the-architecture-against-its-sketch) · [Rules checked as you type](#rules-checked-as-you-type) · [What to cut to break a cycle](#what-to-cut-to-break-a-cycle) · [What each module shows to the others](#what-each-module-shows-to-the-others) · [The hotspot map](#the-hotspot-map) · [Docs that stay true](#docs-that-stay-true)
 
 ## Language servers
 
@@ -191,11 +191,8 @@ made); on a Mac, every folder under it.
   With no server to answer (or nothing from it), `K` looks the word up by
   the file's language: C's and C++'s in the man pages' sections 3 then 2,
   a shell script's or a Makefile's in 1 then 8, Python's (its dotted name)
-  with `pydoc` and the project's Python. **Search the documentation…**
-  lists every man page there (the files in the folders man looks in) to
-  choose from, after the DevDocs sets' and docsets' entries (below): with
-  a C or C++ file in front, sections 3, 2 and 1 first; otherwise 1 and 8;
-  names that do not start with a letter (`4ccconv(1)`) last.
+  with `pydoc` and the project's Python. ([Search the documentation…](#documentation-searched-all-at-once)
+  finds a page among them all.)
 - **Web pages in the Docs tab**: a documentation page's HTML is read into
   it (blit's HTML reader, on lexbor): the page's main part (its sidebar,
   navigation, header, footer and scripts left out), its headings, code
@@ -218,7 +215,8 @@ made); on a Mac, every folder under it.
 - **DevDocs**: **Download a DevDocs set…** lists DevDocs' sets (its
   `docs.json`) and downloads the one chosen into blit's cache (only then:
   nothing is fetched otherwise). From then on, with no network, its
-  entries are in "Search the documentation", `K` in C and C++ finds a
+  entries are among
+  [Search the documentation](#documentation-searched-all-at-once)'s, `K` in C and C++ finds a
   name (`std::vector`, `printf`) in its C and C++ sets before the man
   pages, and its pages, links and all, are read from it. `blit.opt.docs.devdocs`
   names another place to fetch from (a mirror).
@@ -226,6 +224,54 @@ made); on a Mac, every folder under it.
   typed, through an inner call's `)` and onto the next line of an argument
   list; it closes when the server says the cursor has left the call.
   Option+Up and Option+Down (Alt on Linux) go through the overloads.
+
+### Documentation searched all at once
+
+**Search the documentation…** (`\sh`) looks in every kind of documentation
+there is here, as you type, and lists what it finds as one list, the best
+first. The right of each row says where it is from:
+
+| | Source | What is searched |
+|---|---|---|
+| 1 | docsets | the names in the DevDocs sets downloaded ("Download a DevDocs set…") and in Dash's and Zeal's [docsets](files.md#docsets) |
+| 2 | man pages | the names of those on the machine the file in front is on |
+| 3 | PDFs | every page of [the document library](files.md#the-document-library), and its documents' names |
+| 4 | project | the open folder's own documents (and those of the folders added beside it), by section: Markdown, reStructuredText, AsciiDoc, Org, Textile and wiki files, text files, a README or INSTALL with no ending |
+| 5 | notes | every line of [your notes](notes.md), with their `tag:` and `path:` |
+
+- **Every word typed must be there**, in any order and in either case. A
+  name may be found anywhere in it (`print` finds `fprintf(3)`), and a
+  word of its set or its kind counts too (`vector c++`). In a text, each word is the start of a
+  word (in the PDFs and the notes, the last one is, and those before it are whole).
+- **The best first**: a name that is what was typed (`printf(3)`), then one
+  whose last part is (`std::vector` for `vector`), a heading that is, a
+  document's or a heading's name with the words in it, then the texts with
+  all of them. Later answers of one source count for less, so that a
+  hundred names that start with the word do not hide the page about it.
+  Of equals, the front file's language decides: C and C++ have man
+  sections 3, 2 and 1 first, anything else 1 and 8, and a docset of the
+  file's own language comes before the others. Documents in vendored
+  folders (`blit.opt.search.vendor`) come after the project's own.
+- **A source left out**: Option and its number (Alt on Linux) leaves one
+  out, and brings it back; the bottom of the box says which are in and how
+  many answers each has. It stays so until blit quits.
+  `blit.opt.docs.search_without` in Settings names those to start without:
+
+  ```lua
+  blit.opt.docs.search_without = { "notes", "man pages" }
+  ```
+- **One chosen opens** in the Docs tab (a docset's page, a man page), at
+  the PDF's page with the longest word found there, or at the line of the
+  document or the note.
+
+Each source is read in the background and kept, and answers by itself: the
+first answers do not wait for the rest ("…" beside a source means it is
+still being read). What has changed is read again each time the box is
+opened. On another machine, the man pages and the project's documents are
+that machine's; the docsets, PDFs and notes are this one's. Of a project,
+at most 5,000 documents and 64 MB of them are searched, none larger than
+1 MB; blit says when there are more. With nothing typed, the list has the
+first few things of each source.
 
 ### Going to definitions and references
 
@@ -846,6 +892,7 @@ blit recognises by itself:
 | Typst | `typst` | `.typ` |
 | TableGen | `tablegen` | `.td` |
 | SQL | `sql` (part of blit) | `.sql` ([run on SQLite and PostgreSQL](files.md#sql-files)) |
+| HTTP requests | `http` (part of blit) | `.http`, `.rest` ([sent from the file](files.md#network-requests)) |
 | GCC machine description | `gccmd` (part of blit) | a `.md` in GCC's source (see [Compilers' definition files](compilers.md#colours)) |
 
 A `.m` file is MATLAB's or Objective-C's, told apart by its first line:
@@ -1786,8 +1833,11 @@ in one takes it out to blit's cache and opens it there, read only (it is a
 copy: what is typed in it would not reach the archive). Extract to… on the
 right-click menu, or "Extract the archive chosen in Files to…", writes all
 of it, or the folder or file of it chosen, to a folder you pick, a new one
-by the archive's name beside it to begin with; a folder on another machine
-is written by blit's agent there. Nothing in it that would land outside
+by the archive's name beside it to begin with (`NAME 2` and on when that is
+there); a folder on another machine
+is written by blit's agent there. When files of the archive are in that
+folder already, it asks first: keep yours and extract the rest, or replace
+them. Nothing in it that would land outside
 that folder (`../`) is written. New, Rename, Trash and dragging leave what
 is inside an archive alone.
 
@@ -1935,6 +1985,94 @@ uses. It opens in a [diagram tab](files.md#diagram-tabs): a part chosen
 says what it may depend on and what it does that it may not, and its
 tables (`t`) list the lines of each dependency not in the sketch. With
 no sketch it writes one to start from, a part for each top folder.
+
+### Rules checked as you type
+
+A `layers.toml` in the project's folder (or in its `.blit` folder) says
+which part of the project may use which, and blit holds the code to it as
+you type: an `#include`, an import, a MATLAB call or a Verilog instance
+that breaks a rule is underlined a moment later, saved or not, says why at
+the end of its line while the cursor is there, and is in Problems with a link
+to the rule, under "Architecture rules". What another program writes is
+checked too.
+
+```toml
+no_cycles = "layers"             # or "files", or both: ["layers", "files"]
+exclude = ["third_party/**"]     # not looked at
+
+[[layer]]
+name = "app"
+files = ["src/app/**"]           # no `uses`: any layer after it in the file
+
+[[layer]]
+name = "drivers"
+files = ["src/drivers/**"]
+uses = ["hal"]                   # only these
+public = ["src/drivers/*_api.h"] # the only files of it the others may use
+
+[[layer]]
+name = "hal"
+files = ["src/hal/**"]
+uses = []
+
+[[forbid]]
+from = "**/*.h"
+to = "src/hal/vendor/**"
+except = "src/hal/*.h"
+why = "vendor headers stay out of ours"
+
+[[allow]]
+from = "src/drivers/log.c"
+to = "app"
+why = "until the log has a callback"
+```
+
+- **Layers** are written highest first, and the first whose `files` match a
+  file has it (`**` is any folders, `*` any name). With no `uses` a layer may
+  use every layer after it; with one, only those it names (`"*"`: any).
+  A file in no layer is held only to `[[forbid]]`.
+- **`[[forbid]]`** and **`[[allow]]`** take layers' names or globs in `from`
+  and `to`, one or a list. An `[[allow]]` is a break that is meant, and it
+  closes no cycle either; the report lists those nothing needs any more.
+- **`no_cycles`** makes a cycle a break as well, at the lines to cut
+  ([below](#what-to-cut-to-break-a-cycle)).
+- **`severity = "warning"`** at the top makes every break a warning, not an
+  error.
+
+A mistake in the file is a problem at its line, while you type it too.
+"Show the architecture's rules" (`\cqr`) is the report: what breaks them,
+each layer with what it may use and what it does use, and the files in no
+layer. With no `layers.toml` it writes one from what the code does now, a
+layer for each folder, but for the dependencies that make a cycle. blit's
+own [layers.toml](../layers.toml) is an example.
+
+An older project breaks its new rules in many places. "Save the
+architecture's baseline" (`\cqb`) writes those there are to
+`layers-baseline.txt` beside the rules, to commit with them, and from then
+on only new ones are said. It knows a break by its two files, so lines may
+move; the report lists what is in the baseline, and what of it is mended.
+
+What a file depends on is read from its text, without the build's include
+paths: an `#include` is the file beside it, else the project's file whose
+path ends so, and of several the nearest. `#if` is not worked out.
+
+### What to cut to break a cycle
+
+"Show what to cut to break the cycles" (`\cqx`) finds each ring of layers
+(of folders, with no `layers.toml`) and of files that depend on each other,
+and lists the fewest lines without which no cycle is left in it, each with
+the names it is there for, so you see what would have to move. A line that
+the rules forbid anyway is cut before one they allow. In a ring of more
+than 16 the lines are few, though perhaps not the fewest, and it says so.
+
+### What each module shows to the others
+
+"Show what each module shows to the others" (`\cqp`) lists, for each layer
+or folder, the files of it that others use and by how many, the names in
+them the others use, and those that only the module itself does, which could
+move to a header of its own. It reads the names of C, C++ and Python files
+and Verilog's modules. A name counts as used where a file that reaches it
+has the word.
 
 ### The hotspot map
 

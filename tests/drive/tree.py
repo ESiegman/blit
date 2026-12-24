@@ -275,8 +275,9 @@ def test_archives_as_folders(t):
     except ImportError:
         has_zstd = False
 
-    def run(script):
-        archives(t)
+    def run(script, fresh_ones=True):
+        if fresh_ones:
+            archives(t)
         return t.once("key:cmd+B;panel;%s" % script, t.path("work/x.txt"), size="1600x900")
 
     def tree(out):
@@ -300,6 +301,21 @@ def test_archives_as_folders(t):
     t.check("Extract to…: asked where, a new folder by its name beside it", [l for l in out if l.startswith("folder [")], ["folder [%s/a] 1 : >+a" % T])
     run("extractto:a.zip|%s/out;archivewait" % T)
     t.check("all of it extracted", files(T + "/out"), "./in/deep.txt ./top.txt ")
+    # Into a folder with files of the same names: asked which are to stay.
+    with open(T + "/out/top.txt", "w") as g:
+        g.write("mine\n")
+    os.remove(T + "/out/in/deep.txt")
+    out = run("extractto:a.zip|%s/out;archivewait;frame;finddump;key:Return;archivewait" % T, False)
+    t.check("files there already: asked", [l for l in out if l.startswith("pick")], ["pick [] 2 : >Keep it, extract the rest Replace it"])
+    t.check("kept, the rest extracted", (open(T + "/out/top.txt").read(), files(T + "/out")), ("mine\n", "./in/deep.txt ./top.txt "))
+    run("extractto:a.zip|%s/out;archivewait;frame;key:Escape;archivewait" % T, False)
+    t.check("Esc: nothing written", open(T + "/out/top.txt").read(), "mine\n")
+    run("extractto:a.zip|%s/out;archivewait;frame;key:Down;key:Return;archivewait" % T, False)
+    t.check("replaced when that is chosen", open(T + "/out/top.txt").read() != "mine\n", True)
+    os.makedirs(T + "/a")
+    out = run("extract:a.zip;frame;finddump", False)
+    t.check("a folder of its name there already: a new one offered", [l for l in out if l.startswith("folder [")], ["folder [%s/a 2] 2 : >+a 2 a/" % T])
+    os.rmdir(T + "/a")
     run("extractto:c.tar.zst/in|%s/part;archivewait" % T if has_zstd else "extractto:b.tar.gz/in|%s/part;archivewait" % T)
     t.check("a folder of it extracted: the folder, with what is in it", files(T + "/part"), "./in/deep.txt ")
     run("extractto:bad.zip|%s/bad;archivewait" % T)

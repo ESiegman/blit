@@ -5,9 +5,12 @@
 // takes.
 #include <SDL3/SDL_events.h>
 
+#include <functional>
 #include <map>
 #include <memory>
 #include <set>
+#include <string>
+#include <vector>
 
 #include "bufferaccess.hpp"
 #include "frameaccess.hpp"
@@ -21,6 +24,7 @@
 namespace blit {
 
 struct FrameDesc;
+struct PdfPassage;
 struct PdfView;
 
 class PdfFeature {
@@ -34,6 +38,16 @@ public:
     bool open(const std::string& full);
     bool show_beside(const std::string& pdf);  // a PDF just written, in a split beside the file it is of (read again where it is open already)
     void show(int page, const std::string& find);
+    void show(const PdfPassage& passage);  // (the PDF in front: a passage of it shown, chosen)
+    void passages(Doc& d, const std::vector<PdfPassage>& have);  // what the notes have of a PDF open, on its pages
+    // The keys 2, P, s and S, as commands: two pages side by side, the page
+    // on show pinned, what is chosen saved to a note (ask: to which).
+    void spread();
+    void pin();
+    void save(bool ask);
+    // Told of a PDF opened, and of a passage to save (apphighlight.cpp).
+    std::function<void()> on_opened;
+    std::function<void(const std::string& path, const PdfPassage& passage, const std::string& text, bool ask)> on_save;
     void sync();
     void recheck();
     void gone();  // (the tabs let go: before the renderer goes)

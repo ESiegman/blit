@@ -9,8 +9,10 @@ add_executable(blit
   app.cpp
   appactions.cpp
   apparch.cpp
+  apparchrules.cpp
   apparchive.cpp
   apparraycmp.cpp
+  appartifacts.cpp
   appasm.cpp
   appaudio.cpp
   appbinary.cpp
@@ -59,6 +61,7 @@ add_executable(blit
   appconfigsync.cpp
   appcontainer.cpp
   appcontainers.cpp
+  appthrowaway.cpp
   appcore.cpp
   appcmdbench.cpp
   appcoz.cpp
@@ -95,6 +98,7 @@ add_executable(blit
   appsigsync.cpp
   appspeed.cpp
   appdocs.cpp
+  appdocsearch.cpp
   appdocsets.cpp
   appedit.cpp
   appeditorconfig.cpp
@@ -107,8 +111,10 @@ add_executable(blit
   appflash.cpp
   appfocus.cpp
   appforward.cpp
+  appkept.cpp
   appfloorplan.cpp
   appnetlist.cpp
+  appnetpad.cpp
   appfpgagen.cpp
   appfpgamsg.cpp
   appfpgakeep.cpp
@@ -142,6 +148,7 @@ add_executable(blit
   appheaptrace.cpp
   apphex.cpp
   apphexdiff.cpp
+  apphighlight.cpp
   apphistory.cpp
   apphls.cpp
   apphwscripts.cpp
@@ -160,7 +167,9 @@ add_executable(blit
   appkconfig.cpp
   appkicad.cpp
   appkicadprobe.cpp
+  appboardsim.cpp
   appdevicetree.cpp
+  apphostlogic.cpp
   appleader.cpp
   applfs.cpp
   applibfuzz.cpp
@@ -191,7 +200,11 @@ add_executable(blit
   appmutation.cpp
   appnav.cpp
   appnotebook.cpp
+  appcodenotes.cpp
+  appnotecards.cpp
   appnotelinks.cpp
+  appnotelive.cpp
+  appnoteresults.cpp
   appnotes.cpp
   appnotetasks.cpp
   appkanban.cpp
@@ -207,6 +220,7 @@ add_executable(blit
   apppeek.cpp appdrawer.cpp apppreview.cpp
   appperfhud.cpp
   apppipe.cpp
+  apppipeline.cpp
   apppgo.cpp
   apppins.cpp
   apppio.cpp
@@ -214,6 +228,7 @@ add_executable(blit
   appregs.cpp
   appplots.cpp
   appplugin.cpp
+  apppower.cpp
   appscriptdocs.cpp
   appscriptmarks.cpp
   appppk2.cpp
@@ -245,9 +260,11 @@ add_executable(blit
   appscpi.cpp
   apposcilloscope.cpp
   apprails.cpp
+  apprecovery.cpp
   appscratch.cpp
   appbookmarks.cpp
   appmacros.cpp
+  appscratchpad.cpp
   appscriptdebug.cpp
   appsecboot.cpp
   appsecrets.cpp
@@ -301,7 +318,7 @@ add_executable(blit
   appcustominsn.cpp
   appirqlatency.cpp
   appdesigngraph.cpp
-  apppackets.cpp appbustiming.cpp
+  apppackets.cpp appbustiming.cpp appclocks.cpp apppinouts.cpp
   apptrustzone.cpp
   appulp.cpp
   appundo.cpp
@@ -350,7 +367,11 @@ set(BLIT_EMBEDDED init.example.lua src/app/hipstub/hip/hip_runtime.h src/editor/
     src/editor/softproj/drivers/riscv_cycles.h src/editor/softproj/main.c src/editor/softproj/openocd.cfg src/editor/softproj/program.tcl
     src/editor/softproj/start/armv7a.S src/editor/softproj/start/armv8a.S src/editor/softproj/start/microblaze.S src/editor/softproj/start/riscv.S
     src/editor/cosim/blit_cosim.h src/editor/cosim/blit_cosim.c src/editor/cosim/blit_cosim_arm64.h src/editor/cosim/blit_cosim_sim.c src/editor/cosim/blit_cosim.sv src/editor/simdbg/blit_simdbg.c
+    src/editor/boardsim/blit_board.cs
+    src/editor/hostlogic/blit_wire.h src/editor/hostlogic/blit_host.h src/editor/hostlogic/blit_host.c src/editor/hostlogic/blit_board.h src/editor/hostlogic/blit_board.c
     src/editor/checkpoint/blit_checkpoint.sv src/editor/checkpoint/blit_checkpoint.h src/editor/checkpoint/blit_checkpoint_vpi.c src/editor/checkpoint/blit_checkpoint_main.cpp
+    src/editor/clocks/xilinx.json src/editor/clocks/lattice.json src/editor/clocks/stm32.json src/editor/clocks/others.json
+    src/editor/pinouts/connectors.json src/editor/pinouts/boards.json
     shaders/gen/grid.vert.spv shaders/gen/grid.frag.spv shaders/gen/grid_fx.frag.spv shaders/gen/grid_dim.frag.spv
     shaders/gen/popup.frag.spv shaders/gen/popup_fx.frag.spv shaders/gen/image.frag.spv)
 set(BLIT_EMBED_LISTS)

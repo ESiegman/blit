@@ -240,7 +240,7 @@ def flash(t, sample, script, folder=None, init=None, scan="none", detect="none",
     script = go(t, script)
     e = {"BLIT_INIT": init or t.path("init.lua"), "OFL_SCAN": "%s/flash/ofl-scan-%s.txt" % (t.here, scan), "OFL_DETECT": "%s/flash/ofl-detect-%s.txt" % (t.here, detect)}
     e.update(env or {})
-    if folder and folder.startswith("ssh:"):
+    if folder and "://" in folder:
         out = t.once("frame;" + script, folder, size="3000x700", env=e)
     else:
         # (blit started in the folder it works in: the tasks it looks for as it

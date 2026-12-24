@@ -32,6 +32,7 @@
 #include "fsio.hpp"
 #include "missing.hpp"
 #include "remote.hpp"
+#include "windowshost.hpp"
 #include "process.hpp"
 
 extern char** environ;
@@ -2239,6 +2240,8 @@ struct ProfileJob::Impl {
             const size_t slash = there.find_last_of('/');
             cwd = slash == std::string::npos || slash == 0 ? "/" : there.substr(0, slash);
         }
+        if (windows_system(system) && req.python.empty())
+            return fail("blit profiles with perf on Linux and with Instruments on a Mac: " + host + " is a Windows machine, which has neither");
         const std::string tool = profiler_for(system);
         const std::string where = host.empty() ? "" : " on " + host;
         auto p = std::make_shared<Profile>();

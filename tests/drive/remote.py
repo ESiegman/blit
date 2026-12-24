@@ -4,6 +4,8 @@ here, in a home of its own, so blit's agent is copied and started as it
 would be there. No real host is ever asked anything.
 """
 
+import glob
+import gzip
 import os
 import re
 import shutil
@@ -290,6 +292,17 @@ def test_a_file_changed_there_under_changes_here(t):
         there.end()
 
 
+def test_a_split_whose_file_cannot_be_read(t):
+    # Opened in a split of its own, and not to be read: the split goes with
+    # its tab, why is said, and the keys go on in one that is there.
+    there = There(t)
+    try:
+        got = run(there, "frame;vim::vsplit ssh://box/dev/null<CR>;frame;dump:tabs;remotewait;frame;dump:tabs;text:Q;frame;lsptext", t.write("a.txt", "a\n"))
+        check(t, "a split of what is not a file: gone, and typing goes on", got, "tabs: H([a.txt*] | >[null*])0.50 ;; blit: not a file: ssh://box/dev/null ;; tabs: >[a.txt*] ;; Qa / ")
+    finally:
+        there.end()
+
+
 def test_a_slow_host(t):
     # Each answer held half a second: saving goes back to the keys at once,
     # and the file is saved as it was then when the write has been made
@@ -421,7 +434,7 @@ def test_the_agent_started_under_srun(t):
         check(t, "a program there: the agent's environment, as via gave it; the log says so", " ;; ".join(said),
               "blit: through ;;  ;; box ;;   the agent started under env BLIT_VIA=through ;;   connecting to box")
         said = run(there, "frame", init=t.write("via2.lua", INIT + 'blit.opt.remote.hosts.box = { via = "srun" }\n')).split(" ;; ")[0]
-        check(t, "not a list: said", said, 'blit: via2.lua:4: remote.hosts.box.via should be a list like ["srun", "--jobid=48211", "--overlap"], with no \' in it')
+        check(t, "not a list: said", said, 'blit: via2.lua:4: remote.hosts.box.via should be a list like ["srun", "--jobid=48211", "--overlap", "--unbuffered"], with no \' in it')
     finally:
         there.end()
 
@@ -1102,6 +1115,11 @@ def test_local_history_there(t):
         check(t, "another host's same path, and this machine's: histories of their own", "%s | %s | %s | %d" % (run2, got, paths(), odd), 'none | none | ssh://box~/.hist/h.txt  | 0')
         got = run(there, "remotewait;frame;text:O;save;remotewait;frame;historydump", "ssh://other%s/.hist/h.txt" % T)
         check(t, 'saved from the other host: kept apart', "%s | %s" % (got, paths()), 'ss | ssh://box~/.hist/h.txt ssh://other~/.hist/h.txt ')
+        # What another program wrote there, saved over: a version too.
+        m = t.write(T + "/.hist/m.txt", "mine\n")
+        got = run(there, "remotewait;frame;text:A;save;remotewait;frame;%s;text:B;save;remotewait;frame;key:Return;remotewait;frame;historydump" % lua_write(m, "THERE\n"), "ssh://box" + m)
+        kept = sorted(gzip.decompress(open(at, "rb").read()).decode() for at in glob.glob(d + "/data/history/*/*.gz") if read(os.path.dirname(at) + "/path").strip("\n").endswith("/m.txt"))
+        check(t, "saved over what another program wrote there: that is kept", "%s | %s | %s" % (got, flat(m), kept), "sssss | ABmine  | ['ABmine\\n', 'ABmine\\n', 'Amine\\n', 'THERE\\n', 'mine\\n']")
         t.write(T + "/.hist/z.txt", "zed\n")
         check(t, 'on a slow host, the first save (the text as read kept with it) asks nothing of the host', slow(there, "remotewait;frame;text:Z;clock;save;within:300;remotewait;frame;historydump", "ssh://box%s/.hist/z.txt" % T), 'within 300 ms ;; ss')
     finally:
@@ -1494,9 +1512,12 @@ def test_quitting_while_connecting(t):
     try:
         t.write("down", "hang\n")
         start = time.time()
-        lines_of(there, "frame;frame", there.r + "/notes.txt", size="800x600", env={"BLIT_FAKE_DEAF": "1"}, keep_down=True)
-        took = time.time() - start
-        check(t, 'quitting while an ssh that does not hear SIGTERM connects: blit ends all the same', "ended at once" if took <= 10 else "ended after %d s" % took, 'ended at once')
+        b = t.blit(there.r + "/notes.txt", size="800x600", env={"BLIT_INIT": there.init, "BLIT_FAKE_DEAF": "1"})
+        b("frame;frame")
+        told = time.time()  # (what a loaded machine takes to start blit is not what is tested)
+        b.close()
+        took = time.time() - told
+        check(t, 'quitting while an ssh that does not hear SIGTERM connects: blit ends all the same', "ended at once" if took <= 10 else "ended after %.1f s (told to %.1f s after its start)" % (took, told - start), 'ended at once')
     finally:
         if os.path.exists(t.path("down")):
             os.remove(t.path("down"))  # (the fake ssh, waiting while it is there, ends)

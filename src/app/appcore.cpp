@@ -27,6 +27,7 @@
 #include "apprefactor.hpp"
 #include "apphistory.hpp"
 #include "appdocs.hpp"
+#include "appdocsearch.hpp"
 #include "appdiag.hpp"
 #include "apppdf.hpp"
 #include "appmachine.hpp"
@@ -52,7 +53,9 @@
 #include "appfpgagen.hpp"
 #include "appkicad.hpp"
 #include "appkicadprobe.hpp"
+#include "appboardsim.hpp"
 #include "appdevicetree.hpp"
+#include "apphostlogic.hpp"
 #include "appmutation.hpp"
 #include "appspice.hpp"
 #include "appulp.hpp"
@@ -98,10 +101,13 @@
 #include "diagrampage.hpp"
 #include "appimage.hpp"
 #include "appmarkdown.hpp"
+#include "appnotelive.hpp"
 #include "appble.hpp"
 #include "appcan.hpp"
 #include "apppackets.hpp"
 #include "appbustiming.hpp"
+#include "appclocks.hpp"
+#include "apppinouts.hpp"
 #include "appscpi.hpp"
 #include "apposcilloscope.hpp"
 #include "apprails.hpp"
@@ -109,9 +115,11 @@
 #include "appfarm.hpp"
 #include "appbundle.hpp"
 #include "appdeviceupdate.hpp"
+#include "apppower.hpp"
 #include "appppk2.hpp"
 #include "apppio.hpp"
 #include "appbram.hpp"
+#include "appartifacts.hpp"
 #include "appflashlayout.hpp"
 #include "appchip.hpp"
 #include "appregs.hpp"
@@ -134,10 +142,14 @@
 #include "appconcept.hpp"
 #include "appsigsync.hpp"
 #include "appspeed.hpp"
+#include "appnetpad.hpp"
 #include "appsql.hpp"
+#include "apprecovery.hpp"
 #include "appscratch.hpp"
+#include "apppipeline.hpp"
 #include "appbookmarks.hpp"
 #include "appmacros.hpp"
+#include "appscratchpad.hpp"
 #include "appvariant.hpp"
 #include "appfwimage.hpp"
 #include "appaudio.hpp"
@@ -193,6 +205,7 @@
 #include "appgitlab.hpp"
 #include "appslurm.hpp"
 #include "appcontainers.hpp"
+#include "appthrowaway.hpp"
 #include "appioc.hpp"
 #include "appitrace.hpp"
 #include "appflashdump.hpp"
@@ -202,12 +215,17 @@
 #include "appfpgaresults.hpp"
 #include "appfpgause.hpp"
 #include "appforward.hpp"
+#include "appkept.hpp"
 #include "apphexdiff.hpp"
+#include "apphighlight.hpp"
 #include "applibrary.hpp"
 #include "appcite.hpp"
 #include "appexport.hpp"
+#include "appcodenotes.hpp"
 #include "appnotelinks.hpp"
+#include "appnoteresults.hpp"
 #include "apppicturelink.hpp"
+#include "appnotecards.hpp"
 #include "appnotes.hpp"
 #include "builds.hpp"
 #include "appspell.hpp"
@@ -245,7 +263,9 @@
 #include "matlabui.hpp"
 #include "missing.hpp"
 #include "scripthooks.hpp"
+#include "streamtab.hpp"
 #include "table.hpp"
+#include "termtabs.hpp"
 #include "tests.hpp"
 #include "timingpaths.hpp"
 #include "vim.hpp"
@@ -347,12 +367,15 @@ struct App::Lent final : AppCore {
         if (!app.panel_is_open()) app.panel_toggle();
         app.panel_show_tab(0);
     }
+    std::vector<std::string> recent_folders() override { return app.recent_folders(); }
     bool windowed() override { return app.win_ != nullptr; }
     const std::string& notes_window() override { return app.notes_dir_; }
     void when_built(std::function<void()> then) override { app.builds().build_when_ready(std::move(then)); }
     bool built_for(const std::string& root) override { return app.builds().build_ready_for(root); }
     const BuildTask* run_config() override { return app.run_config(); }
     const BuildTask* board_config() override { return app.builds().board_config(); }
+    const SyncRules& sync_rules() override { return app.builds().sync_rules(); }
+    std::string boards_root() override { return app.builds().boards_root(); }
     std::vector<BuildTask> build_tasks() override { return app.builds().build_tasks(); }
     const BuildTask* debug_board_config() override { return app.dbg().debug_board_config(); }
     void debug_target(std::string* program, std::string* args, std::string* cwd) override { app.debug().target(program, args, cwd); }
@@ -421,7 +444,7 @@ struct App::Lent final : AppCore {
                     Pane* const in = p.get();
                     app.pane_ = in;
                     app.tab_close(i, true);
-                    if (keep != in) app.pane_ = keep;  // (else it may have closed with its last tab)
+                    app.keys_back(keep);
                     return;
                 }
     }
@@ -594,10 +617,19 @@ struct App::Lent final : AppCore {
     void choose(const std::string& prompt, std::vector<std::string> items, std::function<void(int)> chosen, const std::string& typed) override {
         app.find_choose_item(prompt, std::move(items), std::move(chosen), typed);
     }
+    void choose_some(const std::string& prompt, std::vector<std::string> items, std::function<void(const std::vector<int>&)> chosen) override {
+        app.find_choose_item(prompt, std::move(items), [chosen](int i) {
+            if (i >= 0) chosen({i});
+        });
+        app.find_on_mark([chosen](std::vector<int> marked) {
+            if (!marked.empty()) chosen(marked);
+        });
+    }
     void choose_typed(std::function<void(const std::string&)> typed) override { app.find_take_typed(std::move(typed)); }
     void ask(const std::string& prompt, const std::string& typed, std::function<void(const std::string&)> answered, AskKeep keep) override {
         app.find_choose(App::kFindInput, prompt, typed, std::move(answered), false, keep);
     }
+    void ask_hidden(const std::string& prompt, std::function<void(const std::string&)> answered) override { app.find_ask_hidden(prompt, std::move(answered)); }
     void ask_file(const std::string& prompt, const std::string& start, std::function<void(const std::string&)> picked) override {
         app.find_choose(App::kFindOpen, prompt, start, std::move(picked));
     }
@@ -622,6 +654,12 @@ struct App::Lent final : AppCore {
     void table_cell_inks(u64 doc, const std::vector<std::array<u64, 3>>& inks) override { app.tables().cell_inks(doc, inks); }
     bool open_place(const std::string& path, u64 line, u64 col) override { return app.open_place(OpenAsk{path, line, col}); }
     std::vector<std::pair<Doc*, std::shared_ptr<LinkTab>>> term_links() override { return app.terms().links(); }
+    std::vector<std::pair<u64, std::string>> monitor_lines() override {
+        std::vector<std::pair<u64, std::string>> out;
+        for (const Doc* const d : app.terms().all())
+            if (const std::shared_ptr<StreamTab> st = TermTabs::stream(*d->term)) std::ranges::move(st->timed_lines(), std::back_inserter(out));
+        return out;
+    }
     const std::vector<BuildProblem>& build_problems() override { return app.builds().build_problems(); }
     size_t panel_problem() override { return app.panel_problem(); }
     void reload_changed() override { app.reload_changed(); }
@@ -684,6 +722,7 @@ struct App::Lent final : AppCore {
     void panel_focus(bool on) override { app.panel_focus(on); }
     void panel_refresh() override { app.panel_refresh(); }
     void tree_reveal(const std::string& path) override { app.panel_reveal_path(path); }
+    void browse_tree(const std::string& address) override { app.browse_tree(address); }
     void pr_run(std::vector<std::string> args, std::function<void(int, const std::string&, const std::string&)> done) override { app.github().run(std::move(args), done); }
     const std::vector<std::pair<u32, std::string>>& hdl_benches(const Doc& d) override { return app.fpga_gen().hdl_benches(d); }
     void docs_url(const std::string& url, bool known_host) override { app.docs().url(url, known_host); }
@@ -803,6 +842,12 @@ struct App::Lent final : AppCore {
     }
     void git_show(u64 doc, std::vector<std::string> args) override { app.git_->text(doc, std::move(args), {}); }
     void pdf_open_beside(const std::string& path, int page, const std::string& find) override {
+        if (pdf_beside(path)) app.pdfs().show(page, find);
+    }
+    void pdf_open_passage(const std::string& path, const PdfPassage& passage) override {
+        if (pdf_beside(path)) app.pdfs().show(passage);
+    }
+    bool pdf_beside(const std::string& path) {
         Pane* where = nullptr;
         size_t at = 0;
         if (!app.find_open(path, &where, &at) && !app.pane_->doc->pdf && !app.pane_->doc->docs) {
@@ -815,8 +860,7 @@ struct App::Lent final : AppCore {
                 app.tab_show(0);
             }
         }
-        if (!app.open_path(path.c_str(), true) || !app.pane_->doc->pdf) return;
-        app.pdfs().show(page, find);
+        return app.open_path(path.c_str(), true) && app.pane_->doc->pdf;
     }
     u32 front_view() override { return app.focus_view_; }
     void frame_now() override { app.frame(); }
@@ -910,7 +954,7 @@ struct App::Lent final : AppCore {
             for (const std::shared_ptr<Doc>& x : p->docs)
                 if (x.get() == d) app.pane_ = p.get();
         app.save();
-        app.pane_ = keep;
+        app.keys_back(keep);  // (a script's handler of the save may close what it likes)
     }
     i64 build_problem_here() override { return app.clang_tools().build_problem_here(); }
     void job(std::function<std::function<void()>(std::stop_token)> work) override {
@@ -1211,6 +1255,7 @@ struct App::Lent final : AppCore {
         app.pane_ = keep;
         return d;
     }
+    bool trace_span_go(u64 tab, u32 span) override { return app.profiling().trace_span_go(tab, span); }
     void line_shown_beside(u64 id, u64 line) override {
         for (const std::unique_ptr<Pane>& p : app.panes_) {
             if (!p->doc || p->doc->id != id || p.get() == app.pane_) continue;
@@ -1219,7 +1264,6 @@ struct App::Lent final : AppCore {
             const double ch = app.text_ch(), vh = app.view_h();
             app.pane_->target_y = std::clamp(static_cast<double>(app.row_of_line(line)) * ch - vh / 3, 0.0, std::max(0.0, app.max_scroll_y()));
             if (app.pane_->scroll_y != app.pane_->target_y) {
-                if (!app.animating_) app.last_step_ns_ = now_ns() - 8'000'000;
                 app.animating_ = true;
             }
             app.pane_ = keep;
@@ -1473,7 +1517,7 @@ struct App::Lent final : AppCore {
         Pane* const focused = app.pane_;
         app.pane_ = in;
         app.tab_close(at, true);
-        app.pane_ = focused;
+        app.keys_back(focused);  // (its last tab closed: the split went with it)
     }
     bool tab_close_at(Pane* in, size_t at, bool force) override {
         app.focus_pane(in);
@@ -1559,13 +1603,10 @@ struct App::Lent final : AppCore {
         app.set_language(d, lang);
         app.pane_ = keys;
     }
-    bool library_link(const std::string& url) override { return app.doc_library().link(url); }
+    bool library_link(const std::string& url) override { return app.highlights().follow(url) || app.doc_library().link(url); }
     bool devdocs_open(const std::string& slug, const std::string& path) override { return app.dev_docs().open(slug, path); }
     bool devdocs_lookup(const std::vector<std::string>& slugs, const std::string& name) override { return app.dev_docs().lookup(slugs, name); }
-    void devdocs_entries(std::vector<std::string>* items, std::vector<std::pair<std::string, std::string>>* where) override { app.dev_docs().entries(items, where); }
-    bool docset_open(size_t set, const std::string& path) override { return app.docset_pages().open(set, path); }
     bool docset_lookup(const std::string& name) override { return app.docset_pages().lookup(name); }
-    void docset_entries(std::vector<std::string>* items, std::vector<std::pair<size_t, std::string>>* where) override { app.docset_pages().entries(items, where); }
     bool nb_help_value(Doc& d, const std::string& expr) override { return app.notebooks().help_value(d, expr); }
     void find_live_items(const std::string& prompt, std::function<void(const std::string&)> typed, std::function<void(int)> chose) override {
         app.find_live_items(prompt, std::move(typed), std::move(chose));
@@ -1823,8 +1864,13 @@ struct App::Lent final : AppCore {
         return out;
     }
 
-    std::string text_to_save(Doc& d) override { return d.nb && !NotebookFeature::script(d) ? app.notebooks().json_of(d) : d.ed.buf.text(0, d.ed.buf.size()); }
-    void history_before_save(Doc& d) override { app.history().before_save(d); }
+    bool text_to_save(Doc& d, std::string* out, std::string* err) override {
+        if (!d.nb || NotebookFeature::script(d)) return app.encodings().bytes(d, out, err);
+        return *out = app.notebooks().json_of(d), true;
+    }
+    bool sudo_goes_on(Doc& d, bool over) override { return app.disk_look(d, over, true) == App::DiskLook::kGo; }
+    void history_before_save(Doc& d, bool over) override { app.history().before_save(d, over); }
+    void history_saved_over(Doc& d, std::string was, std::string now) override { app.history().saved_over(d, std::move(was), std::move(now)); }
     void saved_as_root(Doc& d) override {
         app.history().saved(d);
         if (app.cfg_.git) app.git_->refresh();
@@ -1995,10 +2041,12 @@ struct App::Lent final : AppCore {
     void point_line_col(float x, float y, u64* line, u32* col) override { app.point_line_col(x, y, line, col); }
     u32 split_view(Pane* split) override { return split->view; }
     u64 split_cursor_line(Pane* split) override { return split->cur_line; }
-    u64 wrap_start_col(u64 row) override {
+    void cell_shows(u64 row, u32 cell, u64* line, u32* col) override {
         const Wrap* w = app.wrap_on();
-        return w ? w->start_col(row) : 0;
+        if (w && w->look() && app.note_live().point(app.pane_->id, *w, row, cell, false, line, col)) return;
+        *line = app.line_of_row(row), *col = cell + (w ? w->start_col(row) : 0);
     }
+    void shown_at(u64 line, u32 col, u64* row, u32* cell) override { app.shown_at(*app.pane_, line, col, row, cell); }
     void palette_set(u32 ink, const std::array<float, 4>& rgba) override { std::ranges::copy(rgba, app.theme_.palette[ink]); }
     void splits_relaid() override {
         for (const std::unique_ptr<Pane>& p : app.panes_) p->cache_rev = ~0ull;
@@ -2050,8 +2098,8 @@ struct App::Lent final : AppCore {
     void cdb_check(const std::string& path) override { app.cdb_check(path); }
     bool bindings_definition(const LspLocation* server) override { return app.bindings_definition(server); }
     bool compiler_definition(u64 at) override { return app.compiler_defs().definition(at); }
-    bool note_follow(u64 at) override { return app.note_links().follow(at) || app.cites().follow(at); }
-    bool note_peek(u64 at) override { return app.note_links().peek(at); }
+    bool note_follow(u64 at) override { return app.note_links().follow(at) || app.code_notes().follow(at, false) || app.cites().follow(at); }
+    bool note_peek(u64 at) override { return app.note_links().peek(at) || app.code_notes().follow(at, true); }
     bool note_uses(u64 at) override { return app.note_links().uses(at); }
     std::string notes_folder_of(const std::string& path) override { return app.notes().inside(path).empty() ? std::string() : app.notes().folder(); }
     bool note_names(bool begin, u64* from, u32* tail, std::vector<CompletionItem>* out) override { return app.note_links().complete(begin, from, tail, out) || app.cites().complete(begin, from, tail, out); }
@@ -2088,7 +2136,7 @@ struct App::Lent final : AppCore {
     bool docs_lookup(u64 off) override { return app.docs().lookup(off); }
     void docs_from_hover(const std::string& word, const std::string& markdown) override { app.docs().from_hover(word, markdown); }
     bool markdown_outline() override { return app.docs().markdown_outline(); }
-    bool doc_library_link(const std::string& word) override { return app.doc_library().link(word); }
+    bool doc_library_link(const std::string& word) override { return app.highlights().follow(word) || app.doc_library().link(word); }
     void open_named(std::string name) override { app.open_named(std::move(name)); }
     void ldscript_completions(std::vector<CompletionItem>* out) override { app.embedded().ldscript_completions(out); }
     std::vector<std::string> ldscript_hover(u64 off) override { return app.embedded().ldscript_hover(off); }
@@ -2111,6 +2159,7 @@ struct App::Lent final : AppCore {
         if (h.rows.empty()) h.from = h.to = off;
         std::vector<ValueHover::Row> colour;  // (a colour's first: 0xFF8800 is both)
         for (std::string& l : app.colours().hover(off)) colour.push_back({std::move(l), -2, false});
+        for (std::string& l : app.scratchpad().hover(off)) colour.push_back({std::move(l), -2, false});  // (a scratchpad's line: its answer)
         h.rows.insert_range(h.rows.begin(), std::move(colour));
         return h;
     }
@@ -2153,6 +2202,13 @@ struct App::Lent final : AppCore {
                 if (p.get() == keep) app.pane_ = keep;
     }
     u64 term_docked(const std::string& dir, const std::string& command, const std::string& title) override { return app.term_docked(dir, command, title); }
+    u64 term_join(const KeptInfo& k, bool focus) override { return app.term_join(k, focus); }
+    std::vector<std::pair<u64, std::string>> term_kept() override {
+        std::vector<std::pair<u64, std::string>> out;
+        for (Doc* d : app.terms().all())
+            if (std::string id = TermTabs::kept_id(*d->term); !id.empty()) out.emplace_back(d->id, std::move(id));
+        return out;
+    }
     void term_ended(u64 doc, std::function<void(int)> then) override { app.term_ended_[doc] = std::move(then); }
     i64 term_pid(u64 doc) override { return app.terms().pid(doc); }
     std::string term_tty(u64 doc) override { return app.terms().tty(doc); }
@@ -2267,6 +2323,8 @@ struct App::Features {
     KicadProbeFeature kicad_probe{kicad, core, core, core, core, core, core, core};
     CxxLayoutFeature cxx_layouts{core, core, core, core};
     DevicetreeFeature devicetree{kicad, core, core, core, core, core, core};
+    BoardSimFeature board_sim{core, core, core, core, core, core};
+    HostLogicFeature host_logic{core, core, core, core, core, core, core, core, core};
     CxxToolsFeature cxx_tools{core, core, core, core, core, core, core, core, core, core};
     ClangFeature clang_tools{core, core, core, core, core, core, core, core, core};
     SpeedFeature speed{core, core, core, core, core, clang_tools};
@@ -2281,8 +2339,11 @@ struct App::Features {
     CiteFeature citing{core, core, core, core, core, core};
     PictureLinkFeature picture_linking{notes, core, core, core, core};
     NoteLinksFeature note_links{notes, core, core, core, core, core, core, core, core, core, core};
+    NoteResultsFeature note_results{notes, core, core, core, core, core};
+    CodeNotesFeature code_notes{notes, note_links, core, core, core, core, core};
     HexDiffFeature hexdiffs{core, core, core, core, core};
     ForwardFeature forwards{core, core, core, core};
+    KeptTermsFeature kept_terms{core, core, core, core, core, core};
     FpgaResultsFeature fpga_runs{core, core, core, core, core, core, core, core};
     IocFeature cubemx{core, core, core, core, core};
     FloorplanFeature floorplan{fpga_runs, core, core, core, core, core, core};
@@ -2291,6 +2352,7 @@ struct App::Features {
     AudioFeature audio{core, core, core, core, core, core};
     FpgaUseFeature fpga_use{core, core, core, core, core, core, core};
     ContainersFeature container_tabs{core, core, core, core, core, core, core};
+    ThrowawayFeature throwaways{core, core, core, core, core, core};
     SlurmFeature slurm{core, core, core, core, core, core};
     GitLabFeature gitlab{core, core, core, core, core, core, core, core};
     GpuDumpFeature gpu_dumps{core, core, core, core, core, core, core};
@@ -2300,6 +2362,7 @@ struct App::Features {
     BusRegsFeature bus_regs{core, core, core, core, core, core, core, core, core};
     TrigFeature triggers{core, core, core, core, core, core};
     InsnFeature custom_insns{core, core, core, core, core, core, core};
+    PipelineFeature pipelines{core, core, core, core, core, core, core};
     WaveScriptFeature wave_scripts{core, core, core, core, core, core};
     DesignGraphFeature design_graphs{core, core, core, core, core, core, core};
     CheckpointFeature checkpoints{core, core, core, core, core};
@@ -2343,9 +2406,11 @@ struct App::Features {
     FwImageFeature fwimage{binary, core, core, core, core, core, core, core, core};
     VariantFeature variants{core, core, core, core, core};
     CmdBenchFeature cmd_bench{core, core, core, core, core};
+    RecoveryFeature recovery{core, core, core, core, core, core, core, core, core};
     ScratchFeature scratch{core, core, core};
     BookmarksFeature bookmarks{core, core, core, core, core, core};
     MacrosFeature macros{core, core, core, core};
+    ScratchpadFeature scratchpad{core, core, core, core, core};
     DocCommentFeature doc_comments{core, core, core};
     ExitsFeature exits{core, core, core};
     ScriptMarksFeature script_marks{core, core, core, core, core};
@@ -2372,7 +2437,9 @@ struct App::Features {
     ChipFeature chip{core, core, core, core};
     BramFeature bram{core, core, core, core, core, core, core};
     FlashLayoutFeature flash_layout{core, core, core, core, core, core};
+    ArtifactsFeature artifacts{core, core, core, core, core};
     Ppk2Feature ppk2{core, core, core, core, core};
+    PowerFeature power{core, core, core, core, core, core, core, core};
     ScpiFeature scpi{core, core, core, core};
     OscilloscopeFeature oscilloscope{core, core, core, core, core};
     RailsFeature rails{core, core, core, core, core, core};
@@ -2381,11 +2448,13 @@ struct App::Features {
     CanFeature can_bus{core, core, core, core, core};
     PacketsFeature packets{core, core, core, core, core, core, core};
     BusTimingFeature bus_timing{core, core, core, core};
+    ClockFeature clocks{core, core, core, core, core, core, core};
+    PinoutFeature pinouts{core, core, core, core, core};
     BleFeature ble{core, core, core, core, core};
     DeviceUpdateFeature device_updates{core, core, core, core, core, core};
     KconfigFeature kconfig{core, core, core, core, core};
     StackFeature stack_depth{core, core, core, core, core};
-    FoldersFeature session_folders{core, core};
+    FoldersFeature session_folders{core, core, core};
     LfsFeature lfs{core, core, core, core, core};
     EspFeature esp{core, core, core, core, core, core, core};
     FlashWearFeature flash_wear{esp, core, core, core, core, core, core, core, core};
@@ -2443,12 +2512,14 @@ struct App::Features {
     TableFeature tables{core, core, core, core, core, core, core, core, core, core};
     PcapFeature captures{core, core, core, core, core, core, core};
     SqlFeature sql{tables, core, core, core, core, core, core, core};
+    NetPadFeature requests{core, core, core, core, core, core, core, "blit/" + App::version()};
     InstanceFeature instances{core, core, core, core, core, core};
     RemoteFeature remote{core, core, core, core, core, core, core, core, core, core, core, core, core, core, core, core, core};  // (its files and connections go earlier, where App's remote_ did: RemoteGone)
     DiredFeature dired{core, core, core, core, core, core, core, core, core};
     RefactorFeature refactors{core, core, core, core, core, core, core, core, core, core};
     HistoryFeature local_history{core, core, core, core, core, core, core, core, core};
     DocsFeature docs_tab{core, core, core, core, core, core, core, core, core, core};
+    DocSearchFeature doc_searches{docs_tab, dev_docs, docset_pages, doc_library, notes, core, core, core, core, core};
     DiagFeature self_diag{core, core, core, core, core, core, core};
     SerialFeature serial_mon{core, core, core, core, core, core, core, core, core, core, core};
     FirmwareFeature firmware{core, core, core, core, core, core, core};
@@ -2460,7 +2531,10 @@ struct App::Features {
     DiagramViewFeature diagram_tabs{core, core, core, core, core, core, core, core, core};
     SysCanvasFeature sys_canvas{diagram_tabs, core, core, core, core, core};
     DiagramRunFeature diagram_runs{core, core, core, core};
-    MarkdownFeature md_preview{citing, note_links, core, core, core, core, core, core, core, core, core, core, core};
+    MarkdownFeature md_preview{citing, note_links, note_results, core, core, core, core, core, core, core, core, core, core, core};
+    HighlightFeature highlighting{notes, doc_library, pdfs, core, core, core, core};
+    NoteLiveFeature note_live{md_preview, notes, core, core, core, core};
+    NoteCardsFeature note_cards{notes, md_preview, core, core, core, core};
     ExportFeature exporting{citing, notes, note_links, md_preview, pdfs, core, core, core, core, core};
     LeaderFeature command_menu{core, core, core, core, core, core, core, core};
     DesktopFeature desktop{core, core, core, core, core, core, core};
@@ -2495,6 +2569,8 @@ KicadFeature& App::kicad() { return features().kicad; }
 KicadProbeFeature& App::kicad_probe() { return features().kicad_probe; }
 CxxLayoutFeature& App::cxx_layouts() { return features().cxx_layouts; }
 DevicetreeFeature& App::devicetree() { return features().devicetree; }
+BoardSimFeature& App::board_sim() { return features().board_sim; }
+HostLogicFeature& App::host_logic() { return features().host_logic; }
 CxxToolsFeature& App::cxx_tools() { return features().cxx_tools; }
 CppDepthFeature& App::cpp_depth() { return features().cpp_depth; }
 SlowBuildFeature& App::slow_builds() { return features().slow_builds; }
@@ -2504,13 +2580,20 @@ CmakeFeature& App::cmake() { return features().cmake; }
 ProjFeature& App::proj_boxes() { return features().proj_boxes; }
 SpellFeature& App::spelling() { return features().spelling; }
 LibraryFeature& App::doc_library() { return features().doc_library; }
+NoteLiveFeature& App::note_live() { return features().note_live; }
+const NoteLiveFeature& App::note_live() const { return const_cast<App*>(this)->features().note_live; }
 NotesFeature& App::notes() { return features().notes; }
 CiteFeature& App::cites() { return features().citing; }
+HighlightFeature& App::highlights() { return features().highlighting; }
 PictureLinkFeature& App::picture_links() { return features().picture_linking; }
+NoteCardsFeature& App::note_cards() { return features().note_cards; }
 ExportFeature& App::exports() { return features().exporting; }
 NoteLinksFeature& App::note_links() { return features().note_links; }
+NoteResultsFeature& App::note_results() { return features().note_results; }
+CodeNotesFeature& App::code_notes() { return features().code_notes; }
 HexDiffFeature& App::hexdiffs() { return features().hexdiffs; }
 ForwardFeature& App::forwards() { return features().forwards; }
+KeptTermsFeature& App::kept_terms() { return features().kept_terms; }
 FpgaResultsFeature& App::fpga_runs() { return features().fpga_runs; }
 IocFeature& App::cubemx() { return features().cubemx; }
 FpgaUseFeature& App::fpga_use() { return features().fpga_use; }
@@ -2519,6 +2602,7 @@ NetlistFeature& App::netlist() { return features().netlist; }
 BinaryFeature& App::binary() { return features().binary; }
 AudioFeature& App::audio() { return features().audio; }
 ContainersFeature& App::container_tabs() { return features().container_tabs; }
+ThrowawayFeature& App::throwaways() { return features().throwaways; }
 SlurmFeature& App::slurm() { return features().slurm; }
 GiteaServer& App::gitea() { return features().gitea; }
 GitHubServer& App::github() { return features().github; }
@@ -2530,6 +2614,7 @@ IlaFeature& App::ila() { return features().ila; }
 BusRegsFeature& App::bus_regs() { return features().bus_regs; }
 TrigFeature& App::triggers() { return features().triggers; }
 InsnFeature& App::custom_insns() { return features().custom_insns; }
+PipelineFeature& App::pipelines() { return features().pipelines; }
 WaveScriptFeature& App::wave_scripts() { return features().wave_scripts; }
 DesignGraphFeature& App::design_graphs() { return features().design_graphs; }
 CheckpointFeature& App::checkpoints() { return features().checkpoints; }
@@ -2571,9 +2656,11 @@ DoctorFeature& App::doctor_tools() { return features().doctor_tools; }
 FwImageFeature& App::fwimage() { return features().fwimage; }
 VariantFeature& App::variants() { return features().variants; }
 CmdBenchFeature& App::cmd_bench() { return features().cmd_bench; }
+RecoveryFeature& App::recovery() { return features().recovery; }
 ScratchFeature& App::scratch() { return features().scratch; }
 BookmarksFeature& App::bookmarks() { return features().bookmarks; }
 MacrosFeature& App::macros() { return features().macros; }
+ScratchpadFeature& App::scratchpad() { return features().scratchpad; }
 DocCommentFeature& App::doc_comments() { return features().doc_comments; }
 ExitsFeature& App::exits() { return features().exits; }
 ScriptMarksFeature& App::script_marks() { return features().script_marks; }
@@ -2586,6 +2673,7 @@ PassesFeature& App::passes() { return features().passes; }
 ExpandFeature& App::expander() { return features().expander; }
 ConceptFeature& App::concept_failures() { return features().concept_failures; }
 SqlFeature& App::sql() { return features().sql; }
+NetPadFeature& App::requests() { return features().requests; }
 SigSyncFeature& App::signatures() { return features().signatures; }
 SpeedFeature& App::speed() { return features().speed; }
 EditorConfigFeature& App::editorconfig() { return features().editorconfig; }
@@ -2603,9 +2691,11 @@ ChipFeature& App::chip() { return features().chip; }
 BramFeature& App::bram() { return features().bram; }
 FlashLayoutFeature& App::flash_layout() { return features().flash_layout; }
 PrecisionFeature& App::precision() { return features().precision_checks; }
+ArtifactsFeature& App::artifacts() { return features().artifacts; }
 DebugDataFeature& App::debug_data() { return features().debug_data; }
 BundleFeature& App::bundles() { return features().debug_bundles; }
 Ppk2Feature& App::ppk2() { return features().ppk2; }
+PowerFeature& App::power() { return features().power; }
 ScpiFeature& App::scpi() { return features().scpi; }
 OscilloscopeFeature& App::oscilloscope() { return features().oscilloscope; }
 RailsFeature& App::rails() { return features().rails; }
@@ -2617,6 +2707,8 @@ FlashDumpFeature& App::flash_dump() { return features().flash_dump; }
 DeviceUpdateFeature& App::device_updates() { return features().device_updates; }
 PacketsFeature& App::packets() { return features().packets; }
 BusTimingFeature& App::bus_timing() { return features().bus_timing; }
+ClockFeature& App::clocks() { return features().clocks; }
+PinoutFeature& App::pinouts() { return features().pinouts; }
 CanFeature& App::can_bus() { return features().can_bus; }
 BleFeature& App::ble() { return features().ble; }
 KconfigFeature& App::kconfig() { return features().kconfig; }
@@ -2737,6 +2829,7 @@ App::DebugGone::~DebugGone() {
 }
 HistoryFeature& App::history() { return features().local_history; }
 DocsFeature& App::docs() { return features().docs_tab; }
+DocSearchFeature& App::doc_search() { return features().doc_searches; }
 DiagFeature& App::diag() { return features().self_diag; }
 
 App::ViewsGone::~ViewsGone() {
@@ -2757,6 +2850,7 @@ bool App::feature_busy(std::string_view which) const {
     if (which == "markdown") return features_->md_preview.busy();
     if (which == "saving as root") return features_->desktop.sudo_busy();
     if (which == "captures") return features_->captures.busy();
+    if (which == "architecture") return features_->arch.busy();
     if (which == "packets") return features_->packets.busy();
     if (which == "can") return features_->can_bus.busy();
     if (which == "scpi") return features_->scpi.busy() || features_->oscilloscope.busy() || features_->rails.busy();
@@ -2799,6 +2893,7 @@ bool App::feature_busy(std::string_view which) const {
     if (which == "dired") return features_->dired.busy();
     if (which == "refactor") return features_->refactors.busy();
     if (which == "signatures") return features_->signatures.busy();
+    if (which == "documentation") return features_->doc_searches.busy();
     if (which == "man page") return features_->docs_tab.busy();
     if (which == "devdocs") return features_->dev_docs.busy();
     if (which == "dialogs") return features_->desktop.dialogs_busy();
@@ -2815,7 +2910,9 @@ std::vector<const char*> App::features_busy() const {
     if (features_->kicad.busy() || features_->kicad_probe.busy()) out.push_back("kicad");
     if (features_->cxx_layouts.busy()) out.push_back("C++ layouts");
     if (features_->devicetree.busy()) out.push_back("devicetree");
+    if (features_->pipelines.busy()) out.push_back("a pipeline");
     if (features_->rule_checks.busy()) out.push_back("rule checks");
+    if (features_->host_logic.busy()) out.push_back("logic run here");
     if (features_->compiler_defs.busy()) out.push_back("compiler definitions");
     if (features_->mutation.busy()) out.push_back("mutation results");
     if (plugins().script_plots_busy()) out.push_back("plots in panels");

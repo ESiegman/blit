@@ -2124,11 +2124,14 @@ void App::script_focus(bool gained) {
 }
 
 void App::script_saved(const std::string& path) {
-    // A trusted folder's .blit/init.lua or .blit/env saved here: the user's
-    // own change, trusted as it is now (not asked about as a pulled one is).
-    for (const char* f : {"/.blit/init.lua", "/.blit/env"})
-        if (path.ends_with(f))
-            if (const std::string dir = path.substr(0, path.size() - std::strlen(f)); folder_trusted(dir)) folder_scripts_approve(dir);
+    // A trusted folder's script (.blit/init.lua, local.lua, env) saved here:
+    // the user's own change, that one trusted as it is now (not asked about
+    // as a pulled one is).
+    const std::string full = full_path(path);
+    if (const size_t at = full.rfind("/.blit/"); at != std::string::npos && folder_trusted(full.substr(0, at))) {
+        const std::string dir = full.substr(0, at), rel = full.substr(at + 1);
+        if (const FolderScripts now = folder_scripts(dir); now.contains(rel)) folder_scripts_approve(dir, {{rel, now.at(rel)}});
+    }
     // A plugin's file: that plugin alone again, everything it made gone first.
     if (path.ends_with(".lua") && script_ && script_->L)
         if (const std::string name = plugins().plugin_of_path(path); !name.empty()) {
@@ -3277,7 +3280,7 @@ void App::script_layout(int w, int h, FrameDesc& fd) {
             default: {  // under the cursor (over it if there is no room below)
                 const Pane& pn = *pane_;
                 const int cx = pn.text_x + pad_x_ + static_cast<int>(pn.cur_x) * cw - static_cast<int>(std::lround(pn.scroll_x));
-                const int cy = pn.text_y + static_cast<int>(pn.cur_line) * ch - static_cast<int>(std::lround(pn.scroll_y));
+                const int cy = pn.text_y + static_cast<int>(pn.cur_row) * ch - static_cast<int>(std::lround(pn.scroll_y));
                 p.x = cx - pad_x;
                 p.y = cy + ch + gap;
                 if (p.y + p.h > bottom && cy - p.h - gap >= 0) p.y = cy - p.h - gap;

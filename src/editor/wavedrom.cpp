@@ -188,7 +188,7 @@ bool wavedrom_layout(std::string_view src, const DiagramStyle& style, Drawing* o
     }
     WaveDiagram dia;
     if (!wavedrom_read(src, &dia, err)) return false;
-    const std::vector<WaveRow>& rows = dia.rows;
+    const std::vector<TimingRow>& rows = dia.rows;
     const DiagramFont& font = *style.font;
     const float u = style.unit(), size = style.size;
     const float cw = static_cast<float>(20 * dia.hscale) * u * 1.6f, rh = 30 * u, amp = 9 * u, slope = 3 * u;
@@ -196,7 +196,7 @@ bool wavedrom_layout(std::string_view src, const DiagramStyle& style, Drawing* o
     // (the names' column, and the cells across: the longest wave, each character its period's cells)
     float names = 0;
     double cells = 0;
-    for (const WaveRow& r : rows) {
+    for (const TimingRow& r : rows) {
         names = std::max(names, font.width(r.name, size, r.heading) + indent * static_cast<float>(r.depth));
         cells = std::max(cells, static_cast<double>(r.wave.size()) * r.period - r.phase);
     }
@@ -221,7 +221,7 @@ bool wavedrom_layout(std::string_view src, const DiagramStyle& style, Drawing* o
     }
     const Constraints under{dia, style, x0, cw, top, rh, u};
     under.broken(out);
-    for (const WaveRow& r : rows) {
+    for (const TimingRow& r : rows) {
         const float yh = y + (rh - 2 * amp) / 2, yl = yh + 2 * amp, ym = (yh + yl) / 2;
         const float tx = edge + indent * static_cast<float>(r.depth);
         out->text(r.name, tx, ym + font.ascent(size) * 0.35f, size, r.heading ? quiet : ink, font, 0, r.heading);

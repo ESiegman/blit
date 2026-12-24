@@ -10,7 +10,7 @@ takes a first project from install to a breakpoint.
 - [Commands and keys](commands.md): the everyday keys, keys on Linux, the command menu, help inside blit, and the command line.
 - [Code](code.md): language servers, syntax highlighting, the side panel, finding files and text, the project's shape.
 - [Git](git.md): the Git tab, diffs, history, merges, rebases and pull requests.
-- [Another machine, a container](remote.md): ssh and container workspaces, dev containers, sharing a session, the network.
+- [Another machine, a container](remote.md): ssh and container workspaces, dev containers, Distrobox, Lima, OrbStack and Nix shells, throwaway containers, sharing a session, the network.
 - [Building, running and testing](build-and-test.md): the Build tab, problems from tool output, tasks and run configurations, tests, new projects.
 - [Debugging and profiling](debug-and-profile.md): the debugger, recordings and replay, the Profile tab.
 - [C and C++](c-cpp.md): clangd, CMake, C++20 modules, PGO and BOLT, the assembly beside the file, MISRA C, CERT and the project's own rules.
@@ -27,7 +27,7 @@ takes a first project from install to a breakpoint.
 - [Embedded](embedded.md): ESP-IDF and PlatformIO, probes, flashing, board debugging, RTOS, the serial monitor, RTT and SWO, and more.
 - [Binaries](binaries.md): a program, library, object file, archive or firmware image opened: its sections, bytes, symbols, sizes and instructions, two compared, a library's ABI checked against an older build, what is packed inside, checksums and a parts list (SBOM).
 - [Files that aren't code](files.md): Markdown, pictures, sound, PDFs, LaTeX and Typst, tables and data files, the workbench.
-- [Notes](notes.md): a folder of Markdown notes, what is written in them, and finding in all of them.
+- [Notes](notes.md): a folder of Markdown notes, shown finished as they are edited, what is written in them, and finding in all of them.
 - [Settings and plugins](plugins.md): settings, init.lua and the Lua API.
 - [Architecture guide](architecture.md): a map of the source for agents and new contributors: the hard rules CI enforces, where to find things, how to add a command, setting, feature or test.
 - [Working on blit](development.md): blit's own state, how it is built, its layout, GPU backends, testing.

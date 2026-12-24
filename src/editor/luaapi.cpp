@@ -1412,7 +1412,7 @@ struct ScriptApi::Area<CoreLua> : ScriptApi {
         put("memory", {{"total", m.mem_total}, {"used", m.mem_used}, {"cached", m.mem_cached}});
         put("swap", {{"total", m.swap_total}, {"used", m.swap_used}});
         lua_createtable(L, 3, 0);
-        for (int i = 0; i < 3; ++i) {
+        for (int i = 0; i < 3 && m.load[i] >= 0; ++i) {  // (none on Windows, which has no such figure)
             lua_pushnumber(L, m.load[i]);
             lua_rawseti(L, -2, i + 1);
         }

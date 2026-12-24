@@ -38,12 +38,14 @@
 #include "appemb.hpp"
 #include "apppio.hpp"
 #include "appbram.hpp"
+#include "appartifacts.hpp"
 #include "appflashlayout.hpp"
 #include "appchip.hpp"
 #include "appdebugdata.hpp"
 #include "appbundle.hpp"
 #include "appfarm.hpp"
 #include "appprecision.hpp"
+#include "apprecovery.hpp"
 #include "appregs.hpp"
 #include "apprtt.hpp"
 #include "apprails.hpp"
@@ -57,6 +59,7 @@
 #include "appinstance.hpp"
 #include "appdiag.hpp"
 #include "appcolour.hpp"
+#include "appscratchpad.hpp"
 #include "appexits.hpp"
 #include "appscriptdocs.hpp"
 #include "appscriptmarks.hpp"
@@ -66,6 +69,7 @@
 #include "appconcept.hpp"
 #include "appsigsync.hpp"
 #include "appspeed.hpp"
+#include "appnetpad.hpp"
 #include "appsql.hpp"
 #include "apphistory.hpp"
 #include "appprofile.hpp"
@@ -74,6 +78,7 @@
 #include "ir.hpp"
 #include "apptable.hpp"
 #include "apppcap.hpp"
+#include "apphighlight.hpp"
 #include "apppdf.hpp"
 #include "appcxxlayout.hpp"
 #include "appcxxtools.hpp"
@@ -103,22 +108,28 @@
 #include "appcite.hpp"
 #include "appexport.hpp"
 #include "appnotelinks.hpp"
+#include "appnotelive.hpp"
+#include "appnoteresults.hpp"
 #include "apppicturelink.hpp"
 #include "appmessages.hpp"
+#include "appnotecards.hpp"
 #include "appnotes.hpp"
 #include "apphexdiff.hpp"
 #include "appforward.hpp"
+#include "appkept.hpp"
 #include "appflashdump.hpp"
 #include "appflashwear.hpp"
 #include "appfloorplan.hpp"
 #include "appkicadprobe.hpp"
 #include "appdevicetree.hpp"
+#include "apphostlogic.hpp"
 #include "appnetlist.hpp"
 #include "appfpgaresults.hpp"
 #include "appfpgause.hpp"
 #include "appioc.hpp"
 #include "appitrace.hpp"
 #include "appcontainers.hpp"
+#include "appthrowaway.hpp"
 #include "appslurm.hpp"
 #include "appgitlab.hpp"
 #include "appjson.hpp"
@@ -136,12 +147,15 @@
 #include "appcompare.hpp"
 #include "appactions.hpp"
 #include "appsim.hpp"
+#include "appdocsearch.hpp"
 #include "appdocsets.hpp"
 #include "applog.hpp"
 #include "appprobe.hpp"
 #include "apparchive.hpp"
 #include "apppacks.hpp"
+#include "apppipeline.hpp"
 #include "appcapture.hpp"
+#include "appcodenotes.hpp"
 #include "appvalidusage.hpp"
 #include "appaudio.hpp"
 #include "appkanban.hpp"
@@ -533,20 +547,23 @@ struct Bench {
         u64 last = now_ns();
         const u64 t0 = last;
         u64 next_notch = t0;
-        a.last_step_ns_ = t0;
+        a.pacer_.forget();
         while (static_cast<double>(now_ns() - t0) * 1e-9 < seconds) {
             SDL_PumpEvents();
-            const u64 now = now_ns();
-            if (now >= next_notch) {  // a wheel notch every 60 ms
+            if (now_ns() >= next_notch) {  // a wheel notch every 60 ms
                 a.pane_->target_y += 3 * ch;
                 a.clamp_scroll();
                 a.animating_ = true;
                 next_notch += 60'000'000;
             }
-            a.step_scroll(std::min(static_cast<double>(now - a.last_step_ns_) * 1e-9, 0.05));
-            a.last_step_ns_ = now;
+            // (As a turn of the main loop: the wait, the motion, the frame.)
+            a.choose_images();
+            a.pace();
+            a.gpu_->acquire();
+            a.motion_step();
             FrameStats st;
             a.frame(&st);
+            a.motion_note();
             const u64 done = now_ns();
             gap.add(static_cast<double>(done - last) * 1e-6);
             cpu.add(static_cast<double>(st.cpu_ns) * 1e-3);
@@ -569,9 +586,14 @@ struct Bench {
                 std::fprintf(stderr, "%.1f%c", in_order[i] / median, (i % 40 == 39) ? '\n' : ' ');
             std::fputc('\n', stderr);
         }
+        // (By when they reached the screen, where the GPU's driver tells: the
+        // frames known of, and the refreshes that had none.)
+        const FramePacer& p = a.pacer_;
         header("pace");
-        std::printf(",\"frames\":%zu,\"late_frames\":%d,\"early_frames\":%d,\"hz\":%.1f", gap.v.size(), late, early,
+        std::printf(",\"frames\":%zu,\"seconds\":%.3f,\"late_frames\":%d,\"early_frames\":%d,\"hz\":%.1f", gap.v.size(), static_cast<double>(last - t0) * 1e-9, late, early,
                     1000.0 / median);
+        std::printf(",\"display\":\"%s\",\"display_hz\":%.2f,\"shown\":%llu,\"dropped\":%llu", p.describe().c_str(), p.hz(), static_cast<unsigned long long>(p.judged()),
+                    static_cast<unsigned long long>(p.dropped()));
         gap.print("frame_gap_ms");
         wait.print("swapchain_wait_ms");
         cpu.print("frame_cpu_us");
@@ -843,14 +865,9 @@ struct Bench {
             SDL_Event e;
             while (SDL_PollEvent(&e)) a.handle(e);
             a.fx_tick();
-            if (a.animating_ || a.fx_moving_) {
-                const u64 now = now_ns();
-                const double dt = std::min(static_cast<double>(now - a.last_step_ns_) * 1e-9, 0.05);
-                if (a.animating_) a.step_scroll(dt);
-                if (a.fx_moving_) a.step_fx(dt);
-                a.last_step_ns_ = now;
-            }
+            a.motion_step();
             if (a.dirty_) a.frame();
+            a.motion_note();
             const u64 now = now_ns();
             if (now >= give_up || (now >= settle_from && !a.dirty_ && !a.animating_ && !a.fx_moving_ && a.fx_wait_ms() < 0)) break;
             SDL_Delay(5);
@@ -920,6 +937,7 @@ int App::run_bench() {
 //   text:STRING            typed text
 //   key:[shift+][cmd+][word+]NAME   a key press, NAME as SDL names it (Left, Return, A, ...); cmd is the editor's key
 //                          (Cmd on a Mac, Ctrl elsewhere), word the one that moves by words; ctrl, alt and gui are those keys
+//   keyup:, keyrepeat:     the same key let go of, or still held
 //   drawerdump, viewtop    the drawer (what it has, whose the keyboard is); the first line on show and the cursor's
 //   keyof:COMMAND          the key that does a command now (as the command search names it): its first that Vim would not take
 //   wheel:N                N mouse wheel notches (negative scrolls down)
@@ -959,6 +977,7 @@ int App::run_bench() {
 //   projdump               print the projection boxes' values, line: what it set, once the run under way has ended
 //   locatedump             print the fault last located: its five most suspect lines, each with its score and the failing and passing tests that ran it
 //   coveragedump           print the lines the last run with coverage ran and missed in the file in front, and each file's share
+//   pipelinedump           print the pipeline's page, once its steps have run
 //   stressdump             print the stress test's tab, once its runs have ended
 //   testdump               print the project's tests by group (+ passed, x failed, - skipped, . not run), once found and run
 //   matlabwait             wait for the MATLAB kept running for runs to be ready (a minute at most)
@@ -988,6 +1007,7 @@ int App::run_bench() {
 //   breakclick:N           a click in the gutter's first cell beside line N (where a breakpoint's dot goes)
 //   bugclick:N             a click in its second cell beside line N (a test's debug button)
 //   testbuttons            print the lines of the file in front that have a test's buttons beside them, and which
+//   recoverdump            print the tab of the recovered text to look over
 //   goldendump             print the tab of the changed expected files, once their tests have run
 //   gutterdump             print the rows of the line numbers in front: each one's number (none on a wrapped line's
 //                          later rows) and change mark (+ added, ~ changed, - lines taken out, . neither)
@@ -1080,7 +1100,7 @@ void App::run_script_items(std::string_view& rest, bool inside) {
             e.type = SDL_EVENT_TEXT_INPUT;
             e.text.text = arg.c_str();
             handle(e);
-        } else if (verb == "key") {
+        } else if (verb == "key" || verb == "keyup" || verb == "keyrepeat") {
             std::string name = arg;
             Uint16 mod = 0;
             for (;;) {
@@ -1099,11 +1119,12 @@ void App::run_script_items(std::string_view& rest, bool inside) {
                 where = SDL_GetScancodeFromName(name.substr(at + 1).c_str());
                 name.resize(at);
             }
-            e.type = SDL_EVENT_KEY_DOWN;
+            e.type = verb == "keyup" ? SDL_EVENT_KEY_UP : SDL_EVENT_KEY_DOWN;
             e.key.key = name.starts_with("U+") ? static_cast<SDL_Keycode>(std::strtoul(name.c_str() + 2, nullptr, 16)) : SDL_GetKeyFromName(name.c_str());
             e.key.scancode = where;
             e.key.mod = mod;
-            e.key.down = true;
+            e.key.down = verb != "keyup";
+            e.key.repeat = verb == "keyrepeat";
             if (e.key.key == SDLK_UNKNOWN) std::fprintf(stderr, "script: unknown key %s\n", name.c_str());
             handle(e);
         } else if (verb == "preedit") {  // preedit:TEXT[|START|LENGTH], what an input method is composing (empty: given up)
@@ -1531,8 +1552,12 @@ void App::run_script_items(std::string_view& rest, bool inside) {
             std::fprintf(stderr, "words %s\n", out.empty() ? "none" : out.c_str());
         } else if (verb == "sqldump") {  // the .sql file in front: its database, that one's tables, each mistake found (20 s at most)
             std::fprintf(stderr, "%s\n", sql().dump().c_str());
+        } else if (verb == "netdump") {  // the answer's tab of the .http file in front; netdump:TEXT, once TEXT is in it (15 s at most); netdump:?, once a secret is asked for
+            std::fprintf(stderr, "%s\n", requests().dump(arg).c_str());
         } else if (verb == "syncdump") {  // the signatures of the file in front that do not match their other side
             std::fprintf(stderr, "%s\n", signatures().dump().c_str());
+        } else if (verb == "calcdump") {  // the answers of the page of calculations in front, LINE: ANSWER (LINE! what is wrong)
+            std::fprintf(stderr, "%s\n", scratchpad().dump().c_str());
         } else if (verb == "colours") {  // the colours on show as they are underlined; colours:picker, what the picker shows; colours:places, where its parts are
             std::fprintf(stderr, "%s\n", arg == "picker" ? colours().dump().c_str() : arg == "places" ? colours().places().c_str() : colours().swatches().c_str());
         } else if (verb == "exitsdump") {  // the exits of the function at the cursor, as they are lit
@@ -2092,6 +2117,8 @@ void App::run_script_items(std::string_view& rest, bool inside) {
             for (u64 l = 0; l < d.ed.buf.line_count(); ++l)
                 if (testing().gutter(d, l)) said += (said.empty() ? "" : ", ") + std::to_string(l + 1) + " run" + (testing().gutter_debug(d, l) ? " debug" : "");
             std::fprintf(stderr, "%s\n", said.empty() ? "no test buttons" : said.c_str());
+        } else if (verb == "recoverdump") {  // the recovered text's tab, its lines with " | " between them
+            std::fprintf(stderr, "%s\n", recovery().dump().c_str());
         } else if (verb == "goldendump") {  // the changed expected files' tab, its lines with " | " between them (waited for)
             testing().dump();
             std::fprintf(stderr, "%s\n", testing().golden().dump().c_str());
@@ -2328,6 +2355,10 @@ void App::run_script_items(std::string_view& rest, bool inside) {
             if (!settle_until([&] { return (container_tabs().dump().find(want) != std::string::npos) != gone; }, 10'000)) std::fprintf(stderr, "containerswait: %s %s\n", gone ? "still" : "no", want.c_str());
         } else if (verb == "containersdump") {  // the containers tab in front: each container (name, image, state, CPU and memory once asked), compose project and image
             std::fprintf(stderr, "%s\n", container_tabs().dump().c_str());
+        } else if (verb == "throwawaywait") {  // throwawaywait:TEXT, until throwawaydump would have TEXT in it (30 s at most)
+            if (!settle_until([&] { return throwaways().dump().find(arg) != std::string::npos; }, 30'000)) std::fprintf(stderr, "throwawaywait: %s not seen\n", arg.c_str());
+        } else if (verb == "throwawaydump") {  // the throwaway containers there are: each its name and image
+            std::fprintf(stderr, "%s\n", throwaways().dump().c_str());
         } else if (verb == "machinewait") {  // machinewait:N, until the Machine tab in front has looked N times, or failed (15 s at most); machinewait:+N, N more times than now
             machine().wait(std::strtoull(arg.c_str() + (arg.starts_with('+') ? 1 : 0), nullptr, 10), arg.starts_with('+'));
         } else if (verb == "machinedump") {  // the Machine tab in front, in figures; machinedump:go:PID puts its cursor on that process, machinedump:top on its first line; machinedump:killed, the last K; machinedump:relaunched, the last R; machinedump:holders, who holds what was asked
@@ -2384,6 +2415,13 @@ void App::run_script_items(std::string_view& rest, bool inside) {
             markdown().open();
         } else if (verb == "mdwait") {  // every preview drawn as its text is now (they are drawn on a thread)
             markdown().wait();
+        } else if (verb == "notelivedump") {  // the note in front as it is shown while it is edited, once all of it is drawn: each line "N+ROWS: text" ("= text": as it is written), then the cursor's row and column, and the rows of it all
+            frame();
+            markdown().wait();
+            frame();
+            const Wrap* const w = wrap_on();
+            std::fprintf(stderr, "%s", w ? note_live().dump(pane_->id, *w).c_str() : "off\n");
+            std::fprintf(stderr, "cursor %llu@%u of %llu\n", static_cast<unsigned long long>(pane_->cur_row + 1), pane_->cur_x, static_cast<unsigned long long>(view_line_count()));
         } else if (verb == "mddump") {  // the preview's rows, as text
             std::fputs(markdown().dump().c_str(), stderr);
         } else if (verb == "mdinks") {  // and each of their runs in its colour
@@ -2420,8 +2458,11 @@ void App::run_script_items(std::string_view& rest, bool inside) {
             const int col = bar2 == std::string::npos ? 0 : std::max(1, std::atoi(arg.c_str() + bar2 + 1)) - 1;
             e.type = SDL_EVENT_DROP_FILE;
             e.drop.data = file.c_str();
-            e.drop.x = static_cast<float>((pane_->text_x + (col + 0.2) * text_cw()) / density_);
-            e.drop.y = static_cast<float>((pane_->text_y + (line + 0.5) * text_ch() - pane_->scroll_y) / density_);
+            u64 row = 0;
+            u32 cell = 0;
+            shown_at(*pane_, static_cast<u64>(line), static_cast<u32>(col), &row, &cell);
+            e.drop.x = static_cast<float>((pane_->text_x + (cell + 0.2) * text_cw()) / density_);
+            e.drop.y = static_cast<float>((pane_->text_y + (static_cast<double>(row) + 0.5) * text_ch() - pane_->scroll_y) / density_);
             handle(e);
         } else if (verb == "viewwait") {  // viewwait:TEXT, the tab in front has TEXT in it (10 s at most)
             if (!settle_until([&] { return pane_->doc->ed.buf.text(0, pane_->doc->ed.buf.size()).find(arg) != std::string::npos; }, 10'000)) std::fprintf(stderr, "viewwait: no \"%s\"\n", arg.c_str());
@@ -2452,16 +2493,20 @@ void App::run_script_items(std::string_view& rest, bool inside) {
             std::fprintf(stderr, "%s\n", picture_frames(std::atoi(arg.c_str())).c_str());
         } else if (verb == "pdfwait") {  // the PDFs read, and their pages on show drawn (20 s at most)
             pdfs().wait();
+        } else if (verb == "docsearchdump") {  // "Search the documentation": how long its first answers to what was typed took to be found, and listed
+            std::fprintf(stderr, "%s\n", doc_search().dump().c_str());
         } else if (verb == "librarywait") {  // the document library's folders read into its index (60 s at most)
-            if (!settle_until([&] { return !doc_library().busy(); }, 60'000)) std::fprintf(stderr, "librarywait: %s\n", doc_library().dump("status").c_str());
+            if (!settle_until([&] { return !doc_library().busy() && !highlights().busy(); }, 60'000)) std::fprintf(stderr, "librarywait: %s\n", doc_library().dump("status").c_str());
         } else if (verb == "packwait") {  // a CMSIS-Pack's fetch done, and the library read again (120 s at most)
             if (!settle_until([&] { return !packs().busy() && !doc_library().busy(); }, 120'000)) std::fprintf(stderr, "packwait: still fetching\n");
         } else if (verb == "librarydump") {  // librarydump:status|docs|find:WORDS|name:WORD
             std::fprintf(stderr, "library %s\n", doc_library().dump(arg).c_str());
         } else if (verb == "noteswait") {  // the notes folder read into its index, and what was asked of it answered (60 s at most)
-            if (!settle_until([&] { return !notes().busy() && !note_links().busy(); }, 60'000)) std::fprintf(stderr, "noteswait: %s\n", notes().dump("status").c_str());
+            if (!settle_until([&] { return !notes().busy() && !note_links().busy() && !highlights().busy() && !note_results().busy() && !code_notes().busy() && !note_cards().busy(); }, 60'000)) std::fprintf(stderr, "noteswait: %s\n", notes().dump("status").c_str());
         } else if (verb == "notesdump") {  // notesdump:status|start|find:TYPED, or links|tags: the rows of those tabs
             std::fprintf(stderr, "notes %s\n", arg == "links" ? note_links().dump(NoteLinksFeature::kLinks).c_str() : arg == "tags" ? note_links().dump(NoteLinksFeature::kTags).c_str() : notes().dump(arg).c_str());
+        } else if (verb == "codenotesdump") {  // the links to notes in the code in front: LINE NAME NOTE:LINE, or "no note"
+            std::fprintf(stderr, "codenotes %s\n", code_notes().dump().c_str());
         } else if (verb == "plotswait") {  // plotswait:N, the Plots tab has N figures (20 s at most)
             const size_t n = static_cast<size_t>(std::atoll(arg.c_str()));
             std::string d;
@@ -2564,8 +2609,8 @@ void App::run_script_items(std::string_view& rest, bool inside) {
             std::fprintf(stderr, "%s\n", pdfs().dump().c_str());
         } else if (verb == "pdfpage") {  // pdfpage:N, where its page N is drawn
             std::fprintf(stderr, "page %s at %s\n", arg.c_str(), pdfs().page_rect(std::atoi(arg.c_str())).c_str());
-        } else if (verb == "pdfclip" || verb == "pdfopened" || verb == "pdfoutline") {  // what Cmd+C copied, the web address a link opened, the outline
-            std::fprintf(stderr, "%s\n", pdfs().dump_more(verb.substr(3)).c_str());
+        } else if (verb == "pdfclip" || verb == "pdfopened" || verb == "pdfoutline" || verb == "pdfpin") {  // what Cmd+C copied, the web address a link opened, the outline; pdfpin[:TEXT], where the page pinned (TEXT on it) is
+            std::fprintf(stderr, "%s\n", pdfs().dump_more(verb == "pdfpin" ? "pin:" + arg : verb.substr(3)).c_str());
         } else if (verb == "tracewait") {  // the traces being read, read (20 s at most)
             settle_until([&] { return !profiling().trace_loading(); }, 20'000);
         } else if (verb == "systracewait") {  // the system call runs ended, bpftrace's output read, and the traces they opened read (20 s at most)
@@ -2640,6 +2685,10 @@ void App::run_script_items(std::string_view& rest, bool inside) {
             std::fprintf(stderr, "%s\n", bus_regs().dump().c_str());
         } else if (verb == "cosimdump") {  // the co-simulation: which is chosen, and where the design stopped
             std::fprintf(stderr, "%s\n", cosim().dump().c_str());
+        } else if (verb == "hostlogicdump") {  // the logic run here: the tab of its hardware calls
+            std::fprintf(stderr, "%s\n", host_logic().dump().c_str());
+        } else if (verb == "hostlogicwait") {  // what was asked of it done: a setup, a build, the program started (60 s at most); hostlogicwait:over, the program ended too
+            settle_until([&] { return !host_logic().busy() && (arg != "over" || !host_logic().running()); }, 60'000);
         } else if (verb == "simdebugdump") {  // a simulation debugged line by line: its waves, and the time their cursor was put at
             settle_until([&] { return !sim_debug().busy(); }, 30'000);
             std::fprintf(stderr, "%s\n", sim_debug().dump().c_str());
@@ -2738,6 +2787,10 @@ void App::run_script_items(std::string_view& rest, bool inside) {
         } else if (verb == "testdump") {  // the tests found (finding and running them waited for), and how each went; testdump:rows, the Tests tab's rows; testdump:live:N, once N are marked while the run goes on
             if (arg == "rows") frame();
             std::fprintf(stderr, "%s\n", testing().dump(arg).c_str());
+        } else if (verb == "pipelinedump") {  // the pipeline's page, once its steps have run
+            pipelines().tick();  // (what was just typed seen)
+            for (const u64 until = now_ns() + 30'000'000'000ull; pipelines().busy() && now_ns() < until;) loop_once(20);
+            std::fprintf(stderr, "%s\n", pipelines().dump().c_str());
         } else if (verb == "stressdump") {  // the stress test's tab's text, once its runs have ended
             std::fprintf(stderr, "%s\n", testing().stress_dump().c_str());
         } else if (verb == "runconfchoose") {  // runconfchoose:NAME, the Run button set to that run configuration
@@ -2913,6 +2966,8 @@ void App::run_script_items(std::string_view& rest, bool inside) {
             std::string said;
             for (const PrintedPort& p : blit::ports_printed(arg)) said += (said.empty() ? "" : " | ") + std::to_string(p.port) + (p.url.empty() ? "" : " " + p.url);
             std::fprintf(stderr, "%s\n", said.empty() ? "none" : said.c_str());
+        } else if (verb == "keptwait") {  // the list of kept terminals as last asked for (10 s at most)
+            settle_until([&] { return kept_terms().settled(); }, 10'000);
         } else if (verb == "forwarddump") {  // each port reached here: its address, what it reaches, and its connections now (what went wrong with one said first)
             forwards().forward_sync();
             std::fprintf(stderr, "%s\n", forwards().forward_dump().c_str());
@@ -2924,6 +2979,8 @@ void App::run_script_items(std::string_view& rest, bool inside) {
             if (!flashing().settle()) std::fprintf(stderr, "flashwait: the flash still being got ready at its limit\n");
         } else if (verb == "bramwait") {  // the program put in a bitstream's block RAM (the build before it, and the tool), then the flash as flashwait has it
             if (!flashing().settle() || !settle_until([&] { return !build_first_busy() && !bram().busy(); }, 60'000) || !flashing().settle()) std::fprintf(stderr, "bramwait: still under way at its limit\n");
+        } else if (verb == "syncwait") {  // what a build there made, on its way here
+            if (!settle_until([&] { return !artifacts().busy(); }, 60'000)) std::fprintf(stderr, "syncwait: still fetching at its limit\n");
         } else if (verb == "layoutwait") {  // the flash's layout and the regions' use, read after a build or for "Show the flash layout"
             if (!settle_until([&] { return !flash_layout().busy(); }, 60'000)) std::fprintf(stderr, "layoutwait: still reading at its limit\n");
         } else if (verb == "firmwarewait") {  // an ESP-IDF or PlatformIO Monitor: the ports its board could be on, listed and taken

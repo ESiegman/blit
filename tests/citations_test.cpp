@@ -26,6 +26,7 @@ static void check(const std::string& what, bool ok) { check(what, ok ? "yes" : "
 // (Markdown without its escapes: any mark of a name or a title may have one.)
 static std::string plain(std::string s) {
     for (size_t i = 0; (i = s.find('\\', i)) != std::string::npos; ++i) s.erase(i, 1);
+    for (size_t i = 0; (i = s.find("&#91;", i)) != std::string::npos; ++i) s.replace(i, 5, "[");
     return s;
 }
 

@@ -168,7 +168,7 @@ void App::drawer_close() {
         for (std::unique_ptr<Pane>& x : panes_)
             if (x.get() == p) k.away = std::move(x);
         std::erase_if(panes_, [](const std::unique_ptr<Pane>& x) { return !x; });
-        k.away->wrap.reset();  // (as in dock_hide: hidden, it is told of no file that closes)
+        k.away->unwrap();  // (as in dock_hide: hidden, it is told of no file that closes)
         k.away->floating = false;
         k.away->host = 0;
     } else if (p) {

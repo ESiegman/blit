@@ -21,7 +21,9 @@
 #include <SDL3/SDL.h>
 
 #include "app.hpp"
+#include "appupdate.hpp"
 #include "benchres.hpp"
+#include "boardsim.hpp"
 #include "cmdbench.hpp"
 #include "dumpserver.hpp"
 #include "elfdiff.hpp"
@@ -34,6 +36,7 @@
 #include "regexengines.hpp"
 #include "remote.hpp"
 #include "sign.hpp"
+#include "termkeep.hpp"
 #if defined(__APPLE__)
 #include "macapp.h"
 #endif
@@ -48,6 +51,9 @@ void usage() {
         "       blit [options] ssh://host/path    (a file or a folder on another machine)\n"
         "       blit [options] docker://name/path (one in a running container; podman://name/path, Podman's)\n"
         "       blit [options] k8s://pod/path     (one in a Kubernetes pod; k8s://namespace+pod+container/path)\n"
+        "       blit [options] lima://name/path   (one in a Lima virtual machine; distrobox://name/path, orbstack://name/path)\n"
+        "       blit [options] slurm://job/path   (one on the node a Slurm job runs on; condor://job/path, HTCondor's)\n"
+        "       (docker://name@host/path and the like: through another machine, slurm://job@login/path)\n"
         "       blit [options] --notes [FOLDER] [note.md...]   (the Notes window: the notes folder of the settings, or one given)\n"
         "With a blit already running, the files open in its window and this one goes.\n"
         "  -n, --new          a blit of its own, even with one running\n"
@@ -77,6 +83,7 @@ void usage() {
         "  --grammars         list the tree-sitter grammars blit can install\n"
         "  --install-grammar NAME[,NAME...]   fetch and build grammars (\"all\" for every one)\n"
         "  --verify-release FILE NAME   check FILE against FILE.minisig2 (or .minisig) with the release key built in, signed as NAME\n"
+        "  --go-back          put back the blit kept from before the last update (no network, no window)\n"
         "  --uninstall [--purge]   take out the blit the installer put in (--purge: its settings and data too)"
 #if BLIT_DEV
         "\n"
@@ -197,10 +204,17 @@ int main(int argc, char** argv) {
     if (argc == 4 && !std::strcmp(argv[1], "--regex-pcre2")) return blit::regex_pcre2_main(argv[2], argv[3]);
     // A crash dump served to gdb, which starts this itself (dumpserver.hpp).
     if (argc >= 3 && !std::strcmp(argv[1], "--dump-server")) return blit::dump_server_main(argv[2], argc >= 4 ? argv[3] : "");
+    // A board script run on a simulated board, in its terminal or in CI (boardsim.hpp).
+    if (argc >= 2 && !std::strcmp(argv[1], "--board-sim")) return blit::board_sim_main(argc, argv);
+#if !defined(_WIN32)
+    // A terminal's program kept running apart from the window (termkeep.hpp).
+    if (argc == 2 && !std::strcmp(argv[1], "--keep-terminal")) return blit::keep_terminal_main();
+#endif
     // A fetched release checked against its signature, apart from the window (appupdate.cpp).
     if (argc == 4 && !std::strcmp(argv[1], "--verify-release")) return blit::sign_verify_release(argv[2], argv[3]);
 #if !defined(_WIN32)
     if (argc >= 2 && !std::strcmp(argv[1], "--uninstall")) return uninstall(argc, argv);
+    if (argc == 2 && !std::strcmp(argv[1], "--go-back")) return blit::UpdateFeature::go_back_here();
 #endif
 #if !defined(_WIN32)
     // A write to a pipe whose reader has gone (a language server, git, ssh

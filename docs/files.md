@@ -1,16 +1,17 @@
 # Files that aren't code
 
-Files blit shows as more than text: Markdown, pictures, sound, PDFs, LaTeX and Typst, tables and data files (CSV, SQLite, Parquet, NetCDF, HDF5, Zarr, MAT-files), packet captures, and the workbench's other tools.
+Files blit shows as more than text: Markdown, pictures, sound, PDFs, LaTeX and Typst, tables and data files (CSV, SQLite, Parquet, NetCDF, HDF5, Zarr, MAT-files), packet captures, network requests written as text, and the workbench's other tools.
 
 On this page:
 
 - [Markdown preview](#markdown-preview): [Diagram tabs](#diagram-tabs) · [A canvas for systems of blocks](#a-canvas-for-systems-of-blocks)
 - [Pictures](#pictures): [Pictures as data: the inspector](#pictures-as-data-the-inspector)
 - [Sound](#sound)
-- [PDFs](#pdfs): [The document library](#the-document-library) · [LaTeX and Typst](#latex-and-typst)
+- [PDFs](#pdfs): [Passages in notes](#passages-in-notes) · [The document library](#the-document-library) · [LaTeX and Typst](#latex-and-typst)
 - [Tables](#tables): [Plots](#plots) · [TensorBoard's logs](#tensorboards-logs) · [Benchmark results](#benchmark-results) · [Databases](#databases) · [Arrays and data files](#arrays-and-data-files) · [Files of arrays: NetCDF, HDF5, Zarr](#files-of-arrays-netcdf-hdf5-zarr) · [MAT-files](#mat-files)
 - [Packet captures](#packet-captures): [Filtering packets](#filtering-packets) · [Following a conversation](#following-a-conversation) · [The project's own packets](#the-projects-own-packets) · [Large captures, and times](#large-captures-and-times)
-- [The workbench](#the-workbench): [JSON as a tree](#json-as-a-tree) · [The system log](#the-system-log) · [Log files](#log-files) · [A regular expression in each engine](#a-regular-expression-in-each-engine) · [Containers](#containers) · [The machine](#the-machine) · [Who holds a port or device](#who-holds-a-port-or-device) · [Disk use](#disk-use) · [Comparing files](#comparing-files) · [The hex view](#the-hex-view) · [Binary messages as a tree](#binary-messages-as-a-tree) · [Numbers and the calculator](#numbers-and-the-calculator) · [Scratch tabs](#scratch-tabs) · [Docsets](#docsets) · [Other markups](#other-markups)
+- [Network requests](#network-requests): [What a file says](#what-a-file-says) · [Conversations](#conversations) · [Secrets in requests](#secrets-in-requests)
+- [The workbench](#the-workbench): [JSON as a tree](#json-as-a-tree) · [The system log](#the-system-log) · [Log files](#log-files) · [A regular expression in each engine](#a-regular-expression-in-each-engine) · [Containers](#containers) · [The machine](#the-machine) · [Who holds a port or device](#who-holds-a-port-or-device) · [Disk use](#disk-use) · [Comparing files](#comparing-files) · [The hex view](#the-hex-view) · [Binary messages as a tree](#binary-messages-as-a-tree) · [Numbers and the calculator](#numbers-and-the-calculator) · [The scratchpad](#the-scratchpad) · [Scratch tabs](#scratch-tabs) · [Docsets](#docsets) · [Other markups](#other-markups)
 
 ## Markdown preview
 
@@ -25,6 +26,9 @@ this one in a tab, and `#heading` goes to that heading. In a file that is
 not Markdown (by its name, or the language chosen in the status bar), a
 notebook or an SVG, it draws nothing and says so on the bottom line; a new
 file of no language yet is taken as Markdown.
+
+A Markdown file can be shown drawn in its own tab as well, where you type,
+as notes are: [Live note editing](notes.md#live-note-editing).
 
 **Cmd+Option+V** (Ctrl+Alt+Shift+V on Linux), Preview in place of the file,
 shows the preview over the file, in the file's own split, and makes none. The
@@ -434,10 +438,18 @@ the diagram.
 Mermaid blocks in Markdown files stay in the Markdown preview, but for a
 state diagram that is run.
 
-**Save the diagram as a picture…** (command menu `u` `P`) writes the diagram
-on show, all of it, to a PNG (two pixels to a point) or an SVG, by the name
-you give it, in the theme's colours. An SVG's words are outlines, so it looks
-the same where the font is not installed.
+**Save the diagram as a picture or text…** (command menu `u` `P`) writes the
+diagram on show, all of it, by the name you give it:
+
+- `.png` (two pixels to a point) or `.svg`, in the theme's colours. An SVG's
+  words are outlines, so it looks the same where the font is not installed.
+- `.mmd`: its text as Mermaid, which you can edit with the picture beside it
+  (**Cmd+Shift+V**).
+- `.md`: the same text in a `mermaid` block at the end of that Markdown file, a
+  design document for one (a new file if there is none by that name).
+
+A canvas, a memory map, a schedule and a timing diagram have no Mermaid text:
+they are saved as pictures.
 
 ### A canvas for systems of blocks
 
@@ -798,12 +810,15 @@ middle of the view, of how many, and the zoom.
 | Zoom in / out | `+` / `-` (or Cmd+= / Cmd+-), a pinch, Cmd+wheel (about the mouse) |
 | Fit the width / the whole page / its own size | `0` (or Cmd+0) / `9` / `1` |
 | Move it | drag it where there is no text; `h` `l` and Left / Right sideways when it is wider than the tab |
+| Two pages side by side | `2` (`\N2`), and `2` again for one under another: each pair meets in the middle, fitted to the width, and `n` / `p` go two on or back |
+| Pin a page | `P` (`\NP`) keeps the page on show in the tab's right half while the others go on beside it, and `P` lets it go; the wheel, a pinch, a drag and the mouse's choosing of text are the pinned page's when over it, and a link on it goes there in the others |
+| Save a passage to a note | choose it, then `s` (`\Nh`), or `S` (`\NH`) to say which note: [Passages in notes](#passages-in-notes) |
 | Choose text | drag over it; two clicks a word, three a line; Cmd+A all of it; Esc lets go |
 | Copy it | Cmd+C |
 | Find | Cmd+F, then Enter / Shift+Enter (or Cmd+G / Cmd+Shift+G) the next / the one before; Esc done; while finding, Alt+C its case as typed, Alt+W whole words only, Alt+R a pattern (Vim's, as `/` takes it), each marked after Find while it is on |
 | Marks | `m` and a letter marks where the view is; `'` (or `` ` ``) and the letter goes back there (a jump, as Ctrl-O knows), while blit runs |
 | Dark pages | `i`: the pages drawn with their colours turned, white the theme's background and black its text, a colour's hue kept (pictures too: `i` again turns them back) |
-| Choose text by keys | `v` from the first line on show; `h` `l` a character, `j` `k` a line (to the next page's too), `w` `b` a word, `0` `$` the line's start and end; `y` copies it, `gy` copies it as a table (its columns by where they start across the page, a tab between them, a row a line: a register map or a pin table for the table view or a C array); Esc lets go |
+| Choose text by keys | `v` from the first line on show; `h` `l` a character, `j` `k` a line (to the next page's too), `w` `b` a word, `0` `$` the line's start and end; `v` again chooses from there on; `y` copies it, `gy` copies it as a table (its columns by where they start across the page, a tab between them, a row a line: a register map or a pin table for the table view or a C array); Esc lets go |
 | Follow a link | click it |
 | The outline | `o` shows it in a box at the side, or hides it; `j` / `k` (or the arrows) along it from the entry the view is in, Enter (or a click) to go there, Esc puts it away |
 
@@ -840,6 +855,40 @@ Enter tries it on the reading thread, and the tab says so if it does not
 open it. The password is not written anywhere, said in any message, kept
 in the session, or kept in memory once tried (its bytes are wiped).
 
+### Passages in notes
+
+`s` with text chosen in a PDF (**Save the PDF passage to its note**, `\Nh`)
+puts it at the end of a [note](notes.md) as a quote, its lines joined, with
+a link back to where it is:
+
+```markdown
+> Address offset: 0x30
+>
+> [RM0090_rev19, page 47](/home/me/Datasheets/RM0090_rev19.pdf#page=47&text=Address%20offset%3A%200x30&at=48-66)
+```
+
+A PDF's passages go in the note changed last that has one of them, or, for
+the first, in a new note named after the file (`RM0090_rev19.md`). `S`
+(**Save the PDF passage to a note…**, `\NH`) asks which note, by name, or a
+new name; the next ones go there too. With the Notes window open, it writes
+the note, so changes there that are not saved are kept.
+
+The passages the notes have of a PDF are washed in the theme's green on its
+pages, wherever it is open (its links tell it by the file's name, so not once
+it has been renamed). The note is all there is of them: take the quote
+out of it and the page is clean again. The PDF itself is never written to.
+
+Following the link (in the note, its preview, or `gx` on it in a comment)
+opens the PDF at that page with the passage chosen. The passage is found by
+its first and last words, on its page first and then on the pages around it,
+so the link also works in a revision with pages added, and on another system.
+If the file is not where the link says, the document library is looked
+through for it: by the file's name, in any of its folders (of several, the
+one with the passage), then, if it has been renamed, by the passage's words.
+A project's own library folders are looked in from that project's window; to
+follow links from the Notes window too, name them in your own settings.
+Other PDF readers go to the page (`#page=47`).
+
 ### The document library
 
 Datasheets, reference manuals and errata kept as PDFs can be searched
@@ -865,6 +914,8 @@ the last). Folders on another machine are not read.
   best first, each with its document, its page and its words in their
   place; with nothing typed, the documents. One chosen opens at its page,
   with its longest word found there.
+  ([Search the documentation…](code.md#documentation-searched-all-at-once)
+  looks in them along with everything else.)
 - **`K` on a register's name** (capitals, digits and `_`, as datasheets
   write them: `RCC_AHB1ENR`, `MODER`, `CR1`) opens the page that is its
   section: of the pages that have it, those where it is in brackets or
@@ -1298,7 +1349,7 @@ Enter goes to the packet the line came in. The first 16 MB are shown.
 ### The project's own packets
 
 A packet the project describes in `.blit/packets.json` ([Packets and bus
-timing](embedded.md#packets-and-bus-timing)) is shown by its name and its
+timing](embedded.md#packets-timing-and-pinouts)) is shown by its name and its
 fields' values. It is known by its start bytes, a field that is always the
 same, or its CRC. With `"port": 5005` it is looked for only on that UDP or
 TCP port, and then it needs none of those, nor a `link`:
@@ -1326,6 +1377,106 @@ The chosen packet is on the [time cursor shared across
 tabs](embedded.md#one-time-cursor-across-tabs): choosing one moves waves,
 traces and monitors to its moment, and the capture goes to the last packet
 that came by theirs.
+
+## Network requests
+
+A `.http` or `.rest` file holds requests as text: HTTP, WebSocket, TCP and
+UDP. The one the cursor is in is sent, and what comes back opens in a tab
+beside the file, with the short of it after the request's line.
+
+```http
+@host = localhost:8080
+
+### Add an item
+POST http://{{host}}/items
+Content-Type: application/json
+Authorization: Bearer {{secret:api}}
+
+{"name": "one"}
+
+### Talk to it
+WEBSOCKET ws://{{host}}/socket
+
+hello
+=== wait
+sent once something has come
+
+### A raw line
+TCP localhost:6379
+
+PING\r\n
+
+### A datagram
+UDP localhost:9000 hex
+
+01 02 ff
+```
+
+| | |
+|---|---|
+| Open the request scratchpad, a file kept in blit's data folder (`requests.http`) | `\Rqo` |
+| Send the request at the cursor | Cmd+Enter, Ctrl+Enter off a Mac (`\Rqs`) |
+| Stop it, or close its connection | `\Rqx` |
+| Keep a secret the file names in the keychain | `\Rqk` |
+| Forget one | `\Rqf` |
+
+Any `.http` file of a project works the same, and those written for
+JetBrains' HTTP Client or VS Code's REST Client mostly do: what blit does not
+read is marked on its line. Requests go from this machine, also those of a file
+on another one. Each is in the [network log](remote.md#the-network).
+
+### What a file says
+
+- `###` starts a request, and may name it.
+- `@name = value` gives a name for the whole file, put in wherever
+  `{{name}}` stands. A value may have other names in it.
+- `#` and `//` start a comment above a request or among its headers.
+  `# @timeout 5` is how long to wait, in seconds (`300 ms` and `2 m` too; an
+  HTTP request waits 30 s unless told), and `# @no-redirect` shows a redirect rather
+  than following it.
+- The request's line is a method and an address (`GET` when there is only an
+  address), then headers, an empty line and the body, sent as it is written.
+- `Authorization: Basic USER PASSWORD` is sent as Base64, as servers want it.
+
+An HTTP answer shows its status, size and time, its headers and its body: JSON
+spread over lines with its numbers as they were sent, anything that is not text
+in hex. HTTP goes through `curl`.
+
+### Conversations
+
+`WEBSOCKET ws://...` (or `wss://`), `TCP host:port` and `UDP host:port` keep the
+connection open, and the tab lists what went (`→`) and what came (`←`), with the
+seconds since the start. It ends when the server closes it, when you stop
+it or close the tab, or once nothing has come for as long as `@timeout` says (UDP: 5 s
+unless told). While it is open, Cmd+Enter in one of its messages sends that message
+again on it; on the request's line it starts over.
+
+- A line of `===` goes between messages. `=== wait` holds the next one until
+  something has come since the one before.
+- `hex` after the address, or after `===`, says the bytes are written in hex
+  (`01 02 ff`, `0x01, 0x02`). A WebSocket's go as a binary message. What
+  comes back is then shown in hex too.
+- TCP and UDP text is sent as it is written, with a line break between lines
+  and none at the end. `\r`, `\n`, `\t`, `\0`, `\x41` and `\\` are read; a line that
+  ends in `\n` gets no second line break. `crlf` after the address ends lines in `\r\n`.
+
+`wss://` checks the server's certificate, through curl's library (libcurl), which macOS and most Linux systems
+have. `CURL_CA_BUNDLE` or `SSL_CERT_FILE` names certificates of your own to trust.
+
+### Secrets in requests
+
+`{{secret:NAME}}` stands for a secret kept in the system's keychain, never in
+the file. The first time a request needs one it is asked for, hidden as it is
+typed, and kept from then on.
+
+Each is kept for one server (`https://api.example.com`), as
+`request:https://api.example.com NAME`. A request to another server asks for one of
+its own, so a file from somewhere else cannot send your secret away. For the
+same reason a request with a secret in it does not follow redirects.
+
+A secret is put in as the request is sent, percent-encoded in an address. It is
+written to no file, no log and no command line, and an answer that says it back shows
+its name in its place.
 
 ## The workbench
 
@@ -1438,6 +1589,12 @@ Podman, and every key asks podman. While the tab is
 open docker's events are followed and the list looked at again when one
 comes; while it is on show (and the window is), each running container's
 CPU and memory are asked every 2 seconds, and not otherwise.
+
+Under them are the machine's other Linux environments: Distrobox's boxes,
+Lima's virtual machines, OrbStack's machines and the folder's Nix shells
+([Local Linux environments](remote.md#local-linux-environments)). The keys are
+the same, and ask that environment's own tool; Enter is a shell in it, as
+`x` is, since it has no logs.
 
 | | |
 |---|---|
@@ -1559,6 +1716,10 @@ folders are, another machine too, leaving `.git` out) the files that differ,
 those only in A, those only in B, and any name that is a file on one side
 and a folder on the other. Enter on a file that differs compares the two as
 above; on one that is only on one side, opens it. r compares them again.
+Either may be [a commit's files](git.md#a-commits-files-as-a-folder)
+(`git://v1.2/src`) or [what is inside an image](binaries.md#its-files-in-the-file-tree)
+(`fw://build/firmware.bin`): blit compares those itself, what the files hold
+and where their links lead, and against a commit leaves out what git ignores.
 
 #### blit as git's difftool and mergetool
 
@@ -1573,7 +1734,8 @@ the [binary inspector](binaries.md#hex), where `e` opens them here), a row of 16
 and the same bytes as text (a `.` for one that is not printable). The hex
 digits can be typed over, with every key of the editor and Vim (`r`, `R`,
 `.`); Cmd+S writes the bytes back, the file's text tab, if open, reading
-them again. The text column is only to be read: a row's bytes are its hex.
+them again. When another program has changed the file since, saving asks first,
+as it does for a text tab. The text column is only to be read: a row's bytes are its hex.
 "Go to an offset in the hex view…" takes an offset as an expression
 (`0x1f40`, `512+16`). "Lay a C struct over the bytes…" takes a struct's
 name, looked for in the open files and then in the project's sources
@@ -1671,17 +1833,85 @@ character where it is one, with what the language server says; and
 [more of what it may stand for](#values-decoded).
 "Change the number's base" (`\cb`) writes the literal at the cursor in the
 next base: `0x10` to `16` to `0b10000` to `0o20` and back (`020` in C and
-C++, Verilog's `8'h10` to `8'd16` and on). "Calculator…" (`\c=`,
-`:Calc 1<<12`, or the command search) works out an expression: `+ - * / %`,
-`**`, `<< >> & | ^ ~` and brackets, numbers in any base, integers as 64
-bits, or floating point once one number has a point. It knows `pi`, `tau`
-and `e`, and `sin cos tan asin acos atan atan2 sinh cosh tanh exp ln log2
-log10 sqrt cbrt hypot pow` (`log` is `ln`); `floor`, `ceil`, `round` and
-`trunc` make an integer, and `min`, `max`, `abs`, `sign`, `popcount(x)` and
-`bitrev(x, bits)` keep one. The answer is listed
-in decimal, hexadecimal and binary; Enter puts the one chosen in at the
-cursor (after it, in Vim's Normal mode). A whole table of an expression's
-values: [Generated tables and test data](code.md#generated-tables-and-test-data).
+C++, Verilog's `8'h10` to `8'd16` and on).
+
+An expression can have `+ - * / %`, `**` for powers, `<< >> & | ^ ~` for
+bits and brackets, and numbers in any base: integers as 64 bits, or floating
+point once one number has a point. It knows `pi`, `tau` and `e`, and `sin cos
+tan asin acos atan atan2 sinh cosh tanh exp ln log2 log10 sqrt cbrt hypot
+pow` (`log` is `ln`); `floor`, `ceil`, `round` and `trunc` make an integer,
+and `min`, `max`, `abs`, `sign`, `popcount(x)` and `bitrev(x, bits)` keep one.
+"Calculator…" opens a page for them, with units:
+[the scratchpad](#the-scratchpad). `blit.calc` works one out for a script,
+and a whole table of an expression's values is
+[generated](code.md#generated-tables-and-test-data).
+
+### The scratchpad
+
+"Calculator…" (`\c=`, or `:Calc 5 V / 10 kohm`) opens a page beside the file
+in front where each line is worked out as you type it, its answer after it:
+
+```
+Vin = 5 V                          = 5 V
+R1 = 10 kohm                       = 10 kΩ
+R2 = 20 kohm                       = 20 kΩ
+Vout = Vin * R2 / (R1 + R2)        = 3.33333 V
+Vout / R2 in uA                    = 166.667 µA
+Vout + 2 A                         a voltage and a current do not add
+```
+
+A line is an expression, or a name given one. What follows `#` or `//` is a
+comment. A name has its value on the lines below it, and `ans` is the answer
+above. A line that cannot be worked out says why, with the part it is about
+underlined, and so do the lines that need it. The hover over a line (`K`, or
+the mouse) has its answer each way it can be written, or all of what is wrong.
+
+The page is one file, `scratchpad.calc` in blit's data folder
+(`~/.local/share/blit`), saved by itself. Any other file that ends in `.calc`
+is worked out the same way, and saved as your files are.
+
+**Units.** A unit goes after a number: `4.7 kohm`, `100nF`, `60 degC/W`,
+`4 nV/rtHz`, `35 um^2`. blit knows SI's units with their prefixes, `mil`,
+`inch`, `ft`, `ozcu` (the thickness of an ounce of copper), `degC` and
+`degF`, `min`, `h` and `days`, `Ah` and `Wh`, `bit`, `B`, `KiB` and `baud`,
+and `deg`, `ppm` and `%`. `u` is micro, `ohm` is Ω. `10k` and `4k7` are
+numbers with no unit, `4R7` is 4.7 Ω.
+
+- Adding, subtracting or comparing two different things is an error. So is a
+  unit where a plain number goes, as in `sin(5 V)`.
+- An answer is shown in the unit you gave, or the one that suits it. `in`,
+  `to` or `->` asks for another: `1 inch in mm`, `0.004 in %`, `255 in hex`.
+- A name may be a unit's too (`C = 1 uF`). After a number, `10 V / C` with
+  blanks divides by your `C`, and `10 V/C` is volts per coulomb.
+- `25 degC + 40 K` is 65 °C. The difference between two temperatures is in K.
+- Decibels are plain numbers: `db20` (voltages) and `db10` (powers) take a
+  ratio, `undb20` and `undb10` give it back, `dbm(1 W)` is 30 and `undbm(20)`
+  is 100 mW.
+
+Everything else is the [calculator](#numbers-and-the-calculator)'s, with two
+differences: `7 / 2` is 3.5 (`floor(7 / 2)` is 3), and a whole number too large
+for 64 bits becomes a floating-point one. `^` is xor between numbers, and a
+power only in a unit (`mm^2`).
+
+| Also | |
+|---|---|
+| `R1 \|\| R2`, `par(R1, R2, R3)` | side by side (worked out before `*` and `/`) |
+| `e24(R)`, and `e6`, `e12`, `e48`, `e96`, `e192` | the nearest standard value |
+| `microstrip(w, h, t, er)`, `stripline(w, b, t, er)` | a trace's impedance: its width, the height over the plane (between the planes), its thickness, the board's permittivity |
+| `diff_microstrip(w, s, h, t, er)`, `diff_stripline(w, s, b, t, er)` | a pair's, `s` apart (IPC-2141's approximation: within about 5 %) |
+| `microstrip_eeff(w, h, t, er)` | the permittivity a signal on it sees |
+| `c0`, `eps0`, `mu0`, `kB`, `qe`, `g0` | the constants of physics |
+
+**Add a calculation…** (`\c+`) puts one of the presets at the page's end, its
+formulas written out for you to change: voltage and feedback dividers and I2C
+pull-ups; RC, LC, RLC and Sallen-Key filters; single and differential trace
+impedance, terminations, vias and skin depth; and power, from a regulator's
+heat, a buck converter and trace width to battery life and decoupling.
+
+**Put the scratchpad line's answer in the code…** (`\c.`) lists the answer at
+the cursor each way it can be written (`1.66667 mA`, `0.001666666667`, a whole
+number in hexadecimal and binary). Enter puts the one chosen at the cursor of
+the file you opened the page from, or copies it if that file is closed.
 
 ### Values decoded
 
@@ -1724,7 +1954,8 @@ An untitled tab (Cmd+N, "New scratch tab", `\f.`, `:Scratch`) with text in
 it is kept when blit quits, without asking whether to save it, and is back
 at the next start, as it was. Closing the tab, and saying not to save it,
 is what lets it go. They are kept in blit's data folder
-(`~/.local/share/blit/scratch`), up to 16 MB each;
+(`~/.local/share/blit/scratch`), up to 16 MB each, and while blit runs
+as any [unsaved text](editing.md#unsaved-snapshots) is, for a crash;
 `blit.opt.editor.keep_scratch = false` asks about them at quit as about any
 other unsaved tab.
 
@@ -1732,7 +1963,7 @@ other unsaved tab.
 
 The docsets Dash or Zeal has downloaded (Dash's `DocSets` folder on a
 Mac, Zeal's `docsets` folder) are read where they are: their entries are
-among "Search the documentation"'s, "Search the docsets…" lists them
+among [Search the documentation](code.md#documentation-searched-all-at-once)'s, "Search the docsets…" lists them
 alone, and K looks a name up in them after DevDocs' sets. A page is read
 as the Docs tab reads HTML, its links to the docset's other pages
 followed in it. blit downloads none: Dash or Zeal does.

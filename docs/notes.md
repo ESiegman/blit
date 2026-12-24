@@ -9,13 +9,17 @@ On this page:
 - [The notes folder](#the-notes-folder)
 - [The Notes window](#the-notes-window)
 - [Writing notes](#writing-notes)
+- [Live note editing](#live-note-editing)
 - [Daily notes](#daily-notes)
 - [Templates](#templates)
 - [Tasks](#tasks)
 - [The project board](#the-project-board)
+- [Cards](#cards)
 - [Links between notes](#links-between-notes)
 - [Pictures, files and embeds](#pictures-files-and-embeds)
+- [Live results](#live-results)
 - [Capturing a note from code](#capturing-a-note-from-code)
+- [Comments put into notes](#comments-put-into-notes)
 - [What is written in a note](#what-is-written-in-a-note)
 - [Code in cells](#code-in-cells)
 - [Finding in notes](#finding-in-notes)
@@ -77,7 +81,13 @@ The notes' commands are in the command menu (`\`) of every window, under
 | | `\Nb` | Show the links to this note |
 | | `\Nt` | Show the notes' tags |
 | | `\Nr` | Rename or move this note… |
+| | `\NR` | Embed a live result… |
+| | `\NF` | Freeze a live result at a run… |
+| | `\Nq` | Review the cards in notes |
 | | `\Nc` | Capture a note… |
+| | `\Nh`, `\NH` | Save the PDF passage to its note, or to a note… |
+| | `\Nm` | Move this comment to a note… |
+| | `\Ny` | Copy this comment to a note… |
 | | `\NN` | Open the notes |
 
 What those keys are for in a code window is on other keys there: the file
@@ -96,6 +106,48 @@ by; the one chosen is linked to at the cursor (typing `[[` does the same,
 the link's text: `[[Compilers|the class]]`. A note is linked by its name,
 and by its path where two have the same name. A name typed that no note has
 is linked to all the same, for a note to come.
+
+## Live note editing
+
+A note is shown finished where you edit it: headings in their colours
+without their `#`s, **bold** and *italic* as such, links as their text,
+quotes and callouts with a bar, boxes for `- [ ]`, math as math, and tables,
+diagrams, pictures and [live results](#live-results) drawn in the place of
+their text. The line the cursor is on shows as it is written; so does all of
+a table, a diagram, a live result, a `$$` formula or a picture's line while
+the cursor is anywhere in it. Code blocks
+keep their text and their colours, on a ground of their own.
+
+Only the look changes. The text is as it is in the file, and so is all that
+works on it: Vim's motions and operators, selection, search, undo, several
+cursors, git's marks beside the lines. What is copied from a selection is the
+Markdown. A click goes to the character that is under the mouse, one on a
+task's box ticks it (as **Tick the task on this line** does), and one in a
+table goes to that cell.
+
+It is on for the notes in the [notes folder](#the-notes-folder).
+**Live note editing (on or off)** turns it off, or on, for the file in front,
+which can be any Markdown file; `blit.opt.notes.live = false` leaves notes as
+they are written. A file whose [soft wrap](editing.md#soft-wrap) has been turned off
+shows as it is written too. The preview beside a note (`Cmd+Shift+V`) works
+as before.
+
+In a list or a table some keys do more, as text is typed:
+
+| In | Key | What it does |
+|---|---|---|
+| a list | `Tab`, `Shift+Tab` | the item, with what is under it, goes under the one before it, or out a level |
+| | `Return` | a new item after this one (`- [ ]` after a task); in an empty item, the list ends |
+| | `Option+Up`, `Option+Down` | the item goes before the one above it, or after the one below, with what is under it |
+| a table | `Tab`, `Shift+Tab` | the next cell, or the one before; past the last, a new row |
+| | `Return` | the cell below; under the last row, a new row; in an empty last row, out of the table |
+
+Numbered items are numbered again as they move, and a table's columns are
+lined up again as you go from cell to cell. The same are commands, for any
+Markdown file, with Vim's keys or without: `\N>` and `\N<` (**Indent** and
+**Outdent the list item**), `\Nk` and `\Nj` (**Move the list item up** and
+**down**), `\N.` and `\N,` (**Go to the next table cell** and **the table cell
+before**). `\Nw` is **Live note editing**.
 
 ## Daily notes
 
@@ -318,6 +370,82 @@ record. The card then shows the decision's status too, so work that
 rests on something not decided yet, or no longer true, stands out. Choosing
 a decision outlines its cards, and choosing a card outlines its decisions.
 
+## Cards
+
+A line that starts with `Q:` and the next that starts with `A:`, in any note,
+are a card: a question to be asked again and again, less often the better you
+know its answer.
+
+````markdown
+Q: What does a parser make of the tokens?
+A: A tree.
+
+- Q: What is the area of a circle?
+  A: $\pi r^2$, for a radius $r$.
+
+Q: What does this print?
+```cpp
+std::cout << 7 / 2;
+```
+A: `3`: it divides whole numbers.
+````
+
+Each part can be several lines, and goes on to the first empty line, but for
+those in a code block or a `$$` formula, or right above one: a formula under an
+answer is part of it. One empty line or more can be between the
+question and its answer. Cards in the folder `templates` are not asked. blit
+makes no cards by itself: they are the ones you write.
+
+**Review the cards in notes** (`\Nq`) asks those due today, one at a time, in a
+tab of their own, drawn as in the [preview](files.md#markdown-preview): math,
+code, pictures and all.
+
+| Key | |
+|---|---|
+| `Space` or `Enter` | Show the answer. Then: the same as `3` |
+| `1` | Again: it was forgotten |
+| `2` | Hard: remembered, with trouble |
+| `3` | Good |
+| `4` | Easy |
+| `u` | Take the last grade back, and ask its card again |
+| `e` | Open the card's note, at the card |
+| `n` | At the end of a day: go on with more new cards |
+
+Under the answer, each grade says when it would bring the card back. One that
+is new, or was forgotten, comes back within minutes, in the same sitting. Those
+due come first, then up to 20 a day that were never asked
+(`blit.opt.notes.new_cards`). Stop when you like: the rest is there the next
+time, and a card asked late is counted by how long it really was.
+
+**When a card comes back** is worked out by
+[FSRS-6](https://github.com/open-spaced-repetition/py-fsrs), a published method,
+with the weights it comes with: on the day there is a 90% chance that you still
+know it. Days change at midnight.
+
+**What is written.** At its first grade a card gets a name at the end of its
+question's first line:
+
+```markdown
+Q: What does a parser make of the tokens? id:k3f9ab
+```
+
+Its history goes by that name, so the card can be reworded, or moved to
+another line or another note, by blit or by anything else, and keeps it.
+Without the name it is a new card. Of two cards with one name (one was
+copied), the first keeps the history, by the notes' paths, and the other gets
+a name of its own when it is graded. If the note is open with changes not
+saved, the name is put in its tab, to be saved with them.
+
+The grades are in `cards.log` at the top of the notes folder, one to a line,
+so git or a sync program takes them along:
+
+```text
+2026-12-24 09:15:03 k3f9ab good
+```
+
+Lines are only added to it. If two machines each added some, keep both: their
+order makes no difference, nor does a line that is there twice.
+
 ## Links between notes
 
 **Typing one.** After `[[` in a note, a list of the notes opens, those
@@ -409,6 +537,77 @@ then the one at that path from the top of the notes folder, then the one in
 note is moved in blit, or a picture is moved or renamed there, the links
 change where they have to, so that the note keeps its pictures.
 
+## Live results
+
+A note can show what a project last gave: a build with its program's size, a
+test run, an FPGA build's timing, a plot of a data file, or a stretch of a
+waveform. It is written as a `result` block, and drawn in the note
+[where it is edited](#live-note-editing), in its
+[preview](files.md#markdown-preview) and its [PDF](files.md#export-to-pdf):
+
+````markdown
+```result
+build: ~/lab/cpu
+task: firmware
+```
+
+```result
+waves: ~/lab/cpu/tb.vcd
+signal: tb.count (unsigned)
+signal: tb.clk
+from: 100 ns
+to: 240 ns
+```
+````
+
+Under each is where it came from: when the run ended, its commit and branch,
+and its folder or file. A file also names the task that wrote it, where blit
+[ran that task](build-and-test.md#where-a-file-came-from). When the project is built or
+tested again, or the file is written again, the open note and its preview change too.
+
+**Nothing is run by a note.** A result is what blit kept of a run you made,
+so opening, showing or exporting a note never builds, tests or starts
+anything, and nothing is asked of another machine.
+
+**Embed a live result…** (`\NR`) puts one in at the cursor: it lists the
+builds, tests and timing of the folder open and of the folders opened lately,
+then a data file or picture and a waveform dump to choose. In a code window
+it copies the block, to paste into a note. There the first row is what is in
+front, if that is a dump (the signals on show, each as it is written there,
+over the time on show or the stretch chosen with `v`), a table (its plot, if
+one is on show) or a picture.
+
+What a block can say, a line each, the first being what it shows and of what
+(a whole path, or one from `~/`):
+
+| Line | |
+|---|---|
+| `build: ~/lab/cpu` | The last build in that project: how it ended, how long it took, its program's size, and by how much that differs from the build before |
+| `test: ~/lab/cpu` | The last test run: how many passed, failed and were skipped, and the names of those that failed (CTest, pytest, cargo, GoogleTest, Catch2, doctest, Vitest, Jest, unittest and `go test -v`; of any other runner, how it ended) |
+| `timing: ~/lab/cpu` | The last FPGA build with its timing: the worst slack, or the fastest each clock can run |
+| `task: firmware` | (these three) That task's runs, not whichever ran last |
+| `plot: ~/lab/load.csv` | A CSV or TSV file plotted, or a picture's file as it is |
+| `x: time`, `y: temp` | The columns along and up it, a `y:` for each. Without them, all those with numbers over the first one, if that never goes back; `x: row` counts the rows |
+| `as: points` | Points, not lines |
+| `waves: ~/lab/cpu/tb.vcd` | A dump: a VCD or an FST |
+| `signal: tb.count (unsigned)` | A signal, one line each, and in brackets how it is written: `hex`, `unsigned`, `signed`, `binary`, `octal`, `ascii`, `float`, `Q8.8`; `curve` draws its numbers as a line. Without any, the first eight |
+| `from: 100 ns`, `to: 240 ns` | The time shown; without them, all of it |
+| `run: 2026-12-23 14:05:10 -0500` | Frozen at the run that ended then (a file: as it was written then) |
+
+**Freezing.** The word **Freeze** under a result, clicked, writes the
+`run:` line, and from then on the note shows that run, and says when there is
+a newer one. **Follow the newest** in its place takes the line out again. **Freeze a
+live result at a run…** (`\NF`, with the cursor in the block) lists every run
+there is to choose from. A build or test run can be chosen for as long as blit
+keeps it; once shown frozen, it is saved with the notes for good.
+
+**On another machine.** What a note shows is saved in the notes folder, in
+`attachments/results`, so it goes where the notes go. Where the project or
+the file is not there, or has only an older run, the note shows that last
+result, marked **Saved copy**, with why. A result never shown before
+says what is missing. The saved files can be deleted: they are written again
+the next time the project is there.
+
 ## Capturing a note from code
 
 **Capture a note…** (`\Nc`) puts a line at the end of `Inbox.md`, without
@@ -423,6 +622,52 @@ it came from:
 The link opens that file at that line. With the Notes window open and
 changes in `Inbox.md` not saved yet, the line goes after them, in its tab.
 
+A passage chosen in a PDF goes to a note as a quote with a link back to its
+page, with `s` (`\Nh`): [Passages in notes](files.md#passages-in-notes).
+## Comments put into notes
+
+A comment that has grown into an explanation can live in a note, with a link
+in the code to it. With the cursor on the comment, or on the line it is on:
+
+- **Move this comment to a note…** (`\Nm`) puts its text at the end of a note
+  and leaves only the link in the code.
+- **Copy this comment to a note…** (`\Ny`) leaves the comment too, with the
+  link under it (or at its end, where it is beside code).
+
+Both ask which note, the one chosen last first; a name no note has makes a
+new one. In the code, one step undoes it; the note keeps the text.
+
+```cpp
+// [[Lexer#^k3f9a2]]
+void skip_blanks();
+```
+
+```markdown
+[lexer.cpp](/home/me/lab/src/lexer.cpp#L142&note=k3f9a2)
+
+Blanks are skipped here, not in the parser, because…
+```
+
+The link is a comment of the language's own (`//`, `#`, `--`, `%`, `/* */`).
+Lines of comment under each other are one comment. Its text goes to the note
+without its markers, the stars down its side and the lines that only draw.
+
+**From the code to the note.** With the cursor on the link, **Follow the link to a note** (`\Ng`), F12,
+Cmd+click (Ctrl+click on Linux) and Vim's `gd` and `gf` open the note at that
+part, and **Peek at the linked note** (`\Np`, Alt+Shift+F12) shows it in a
+box. A ¶ beside the line's number says that a note has it; a link whose
+note is not here (someone else's, say) has none. A file over 4 MB shows no
+signs.
+
+**From the note to the code**, the same keys go to the line with the link.
+
+Both are found by the letters after `^`, not by a line number or a name: the
+code can be edited, the lines moved, the note renamed or its parts moved to
+other notes. If the link has left its file, it is looked for in the files of
+its git repository (without one, in the file's folder), so it is still found when the file is renamed or the function moves to
+another. If it is nowhere, the file opens at the line it was on, and blit
+says so.
+
 ## What is written in a note
 
 Markdown, and in it:
@@ -433,8 +678,10 @@ Markdown, and in it:
 | `[text](classes/Compilers.md)` | Markdown's own link does the same |
 | `![[parse-tree.png]]`, `![[parse-tree.png\|480]]` | [A picture](#pictures-files-and-embeds), and one 480 wide |
 | `![[Compilers]]`, `![[Compilers#Parsing]]` | [That note shown here](#pictures-files-and-embeds), or a part of it |
+| ```` ```result ```` | [A live result](#live-results): a build, a test run, a plot, waves |
 | `#algebra`, `#math/algebra` | A tag, and one nested in `math` |
 | `- [ ] Read chapter 4 due:2026-01-20` | A task, and the day it is due; `- [x]` is done ([more a task can say](#tasks)) |
+| `Q: ...`, then `A: ...` | [A card](#cards): a question and its answer |
 | `$x^2$`, `$$ ... $$` | [Math](files.md#markdown-preview) in a line, and on lines of its own: drawn in the preview, and in a box when the mouse rests on it (or `K`) |
 | `> [!definition] Group` | A callout, up to where the quote ends; `[!definition]-` starts shut |
 | ```` ```python ```` ... ```` ``` ```` | A cell: code, with its language after the fence |
@@ -494,6 +741,9 @@ of this but the colours.
 as you type, from any window. Each row is a line found (the first few of
 each note), with its note and its line number; Enter opens the note there. With nothing typed, the notes
 changed last come first.
+[Search the documentation…](code.md#documentation-searched-all-at-once)
+(`\sh`) finds them too, among the man pages, docsets, PDFs and the project's
+documents.
 
 | Typed | Finds |
 |---|---|
@@ -511,7 +761,8 @@ it is saved.
 
 ## The index
 
-The first search in a run of blit starts the index: every note read into
+The first search in a run of blit, or the first PDF opened (whose passages
+in notes are shown on it), starts the index: every note read into
 one SQLite file in [blit's cache](install.md#where-blit-keeps-things) (its
 `notes` folder), which the next run goes on from, reading again only the notes that changed. From then on it is
 kept current as notes are saved in blit or changed by anything else (git, a

@@ -1,10 +1,11 @@
 name: agents
 
-# blit's Linux agents (x86_64, aarch64, armv7, riscv64), which blit carries
-# and copies to the machines it works on over SSH, built from their sources
+# blit's agents for Linux (x86_64, aarch64, armv7, riscv64) and Windows
+# (x86_64), which blit carries and copies to the machines it works on over SSH, built from their sources
 # by src/agent/build.sh (GCC 16 in containers, each on a runner of its own:
 # x86_64 and aarch64 natively, armv7 and riscv64 cross-compiled, started
-# under QEMU). They are not kept in git: they are the assets of a
+# under QEMU; Windows's cross-compiled, and tried on a Windows machine:
+# the windows job). They are not kept in git: they are the assets of a
 # GitHub release named for the hash of their sources (agents-HASH:
 # src/agent/check.sh --hash), which src/agent/agents.cmake names, with each
 # one's SHA-256, and a configure fetches (cmake/agents.cmake).
@@ -53,6 +54,7 @@ jobs:
           - { arch: aarch64, platform: arm64, runner: ubuntu-24.04-arm }
           - { arch: armv7, platform: arm/v7, runner: ubuntu-latest, qemu: arm }
           - { arch: riscv64, platform: riscv64, runner: ubuntu-latest, qemu: riscv64 }
+          - { arch: windows, runner: ubuntu-latest }
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 30
     steps:
@@ -65,7 +67,8 @@ jobs:
           platforms: ${{ matrix.qemu }}
       - name: Build it (src/agent/build.sh ${{ matrix.arch }})
         run: src/agent/build.sh ${{ matrix.arch }}
-      - name: It starts (under QEMU where it is another processor's)
+      - if: matrix.platform
+        name: It starts (under QEMU where it is another processor's)
         run: |
           docker run --rm --platform "linux/${{ matrix.platform }}" -v "$PWD/agents/bin:/bin-agent:ro" debian:stable-slim \
             sh -c "/bin-agent/blit-agent-linux-${{ matrix.arch }} --usb" || { echo "::error title=Agent::blit-agent-linux-${{ matrix.arch }} does not start"; exit 1; }
@@ -74,10 +77,55 @@ jobs:
           name: agent-${{ matrix.arch }}
           path: agents/bin/
 
-  # The four together: each built from these sources (check.sh), kept with
+  # Windows's agent on a Windows machine: every request blit makes of it,
+  # a project built with Visual Studio's compiler among them.
+  windows:
+    needs: build
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          pattern: agent-{windows,x86_64}
+          merge-multiple: true
+          path: agents/bin
+      - name: What blit asks of it (tests/windows_agent.py)
+        run: python tests/windows_agent.py --all agents/bin/blit-agent-windows-x86_64.exe
+      # Its own sshd, with a key made for this run, let in by the machine
+      # itself alone: the agent copied and started as blit does it, whatever
+      # shell sshd gives a command to.
+      - name: Through ssh
+        timeout-minutes: 5
+        shell: powershell
+        run: |
+          if (-not (Get-Service sshd -ErrorAction SilentlyContinue)) { Add-WindowsCapability -Online -Name OpenSSH.Server~~~~0.0.1.0 | Out-Null }
+          mkdir -Force $HOME\.ssh, $env:ProgramData\ssh | Out-Null
+          ssh-keygen -t ed25519 -N '""' -f $HOME\.ssh\id_ed25519 -q
+          Start-Service sshd
+          copy $HOME\.ssh\id_ed25519.pub $env:ProgramData\ssh\administrators_authorized_keys
+          icacls $env:ProgramData\ssh\administrators_authorized_keys /inheritance:r /grant "Administrators:F" /grant "SYSTEM:F" | Out-Null
+          foreach ($shell in "$env:windir\System32\cmd.exe", "$env:windir\System32\WindowsPowerShell\v1.0\powershell.exe", "$env:ProgramFiles\PowerShell\7\pwsh.exe") {
+            New-ItemProperty -Path HKLM:\SOFTWARE\OpenSSH -Name DefaultShell -Value $shell -PropertyType String -Force | Out-Null
+            echo $shell
+            python tests/windows_agent.py --ssh "$env:USERNAME@localhost" agents/bin/blit-agent-windows-x86_64.exe
+            if ($LASTEXITCODE) { exit 1 }
+            Get-Process blit-agent* | Stop-Process -Force
+            Start-Sleep 1
+            Remove-Item -Recurse -Force "$env:LOCALAPPDATA\blit test"
+          }
+      - name: In a WSL distribution
+        timeout-minutes: 8
+        shell: powershell
+        run: |
+          wsl --install -d Ubuntu-24.04 --no-launch
+          wsl -d Ubuntu-24.04 -u root --exec sh -c "apt-get update -q >/dev/null; apt-get install -qy g++ gdb cmake make >/dev/null; gdb --version | head -1"
+          python tests/windows_agent.py --wsl Ubuntu-24.04 agents/bin/blit-agent-linux-x86_64
+
+  # The five together: each built from these sources (check.sh), kept with
   # the run as the "agents" artifact, and whether agents.cmake names them.
   agents:
-    needs: build
+    needs: [build, windows]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
@@ -92,6 +140,7 @@ jobs:
           for arch in x86_64 aarch64 armv7 riscv64; do
             [ -f "agents/bin/blit-agent-linux-$arch" ] || { echo "::error title=Agents::no blit-agent-linux-$arch"; exit 1; }
           done
+          [ -f agents/bin/blit-agent-windows-x86_64.exe ] || { echo "::error title=Agents::no blit-agent-windows-x86_64.exe"; exit 1; }
           src/agent/check.sh
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
@@ -115,7 +164,7 @@ jobs:
   # and a pull request that names them.
   publish:
     needs: agents
-    if: needs.agents.outputs.stale == 'true' && github.event_name != 'pull_request'
+    if: needs.agents.outputs.stale == 'true' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -147,7 +196,7 @@ jobs:
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git checkout -b "$branch"
           git add src/agent/agents.cmake
-          git commit -qm "Linux agents: $tag, built from ${GITHUB_SHA:0:7}'s sources"
+          git commit -qm "Agents: $tag, built from ${GITHUB_SHA:0:7}'s sources"
           git push -q origin "$branch"
-          gh pr create --head "$branch" --title "Linux agents: $tag" \
-            --body "src/agent/agents.cmake now names the $tag release: the Linux agents src/agent/build.sh built from ${GITHUB_SHA}'s sources (the agents workflow), published by src/agent/publish.sh."
+          gh pr create --head "$branch" --title "Agents: $tag" \
+            --body "src/agent/agents.cmake now names the $tag release: the agents src/agent/build.sh built from ${GITHUB_SHA}'s sources (the agents workflow), published by src/agent/publish.sh."

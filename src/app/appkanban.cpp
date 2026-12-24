@@ -123,7 +123,7 @@ void KanbanFeature::open() {
 
 // The tabs with changes not saved, and what the notes' index has heard: another number once either is another.
 u64 KanbanFeature::stamp() const {
-    u64 n = notes_.changes();
+    u64 n = notes_.stamp();
     for (const Doc* d : docs_.open_docs())
         if (d->title.empty() && d->ed.modified()) n = (n ^ d->id) * 0x100000001B3ull + d->ed.buf.generation() + 1;
     return n;

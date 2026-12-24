@@ -26,6 +26,7 @@
 #include "lsp.hpp"
 #include "missing.hpp"
 #include "utf8.hpp"
+#include "windowshost.hpp"
 #include "process.hpp"
 
 #if !defined(_WIN32)
@@ -1990,6 +1991,19 @@ std::string trimmed(std::string s) {
     return s;
 }
 
+// The git repository a Jujutsu one keeps its commits in: .jj/repo is the
+// repository's folder, or in a second workspace a file that names it;
+// store/git_target there names git's, from the store ("": none found).
+std::string jj_git_dir(const std::string& root) {
+    std::string repo = root + "/.jj/repo", text, host, there;
+    const bool remote = split_remote(root, &host, &there);
+    const auto from = [&](const std::string& folder, const std::string& path) {
+        return path.starts_with('/') ? (remote ? remote_path(host, path) : path) : folder + "/" + path;
+    };
+    if (!exists(repo + "/store") && read_small(repo, &text) && !text.empty()) repo = from(root + "/.jj", trimmed(text));
+    return read_small(repo + "/store/git_target", &text) && !text.empty() ? from(repo + "/store", trimmed(text)) : std::string();
+}
+
 std::string joined(std::span<const Piece> pieces) {
     std::string s;
     size_t total = 0;
@@ -2030,6 +2044,23 @@ bool goes_out(const std::vector<std::string>& args) {
 
 }  // namespace
 #endif
+
+GitRan git_ran(const std::string& root, const std::vector<std::string>& args, std::string_view input, std::stop_token stop) {
+#if !defined(_WIN32)
+    Child child;
+    const std::stop_callback ends(stop, [&] { child.stop(); });
+    const std::string git = is_remote(root) ? std::string("git") : Lsp::find_program("git");
+    if (git.empty()) return {127, {}, not_installed("git", {})};
+    // (A Jujutsu repository with no .git of its own: the one it keeps its commits in.)
+    std::string in = root;
+    if (!exists(root + "/.git"))
+        if (std::string kept = jj_git_dir(root); !kept.empty()) in = std::move(kept);
+    Ran r = run_git(child, git, in, args, input);
+    return {r.code, std::move(r.out), std::move(r.err)};
+#else
+    return (void)root, (void)args, (void)input, (void)stop, GitRan{};
+#endif
+}
 
 std::string git_guard_sh(const std::string& root) {
     const std::vector<std::string> guard = git_guard("git", root);
@@ -2306,15 +2337,7 @@ struct Git::Worker {
         if (!jj->repo.version.read) return *why = "jj does not say its version: " + trimmed(v.err.empty() ? v.out : v.err), nullptr;
         if (!jj->repo.version.enough())
             return *why = trimmed(v.out) + " is too old for blit, which needs 0." + std::to_string(kJjLeast) + " or newer", nullptr;
-        // Where its commits are: .jj/repo is the repository's folder, or in
-        // a second workspace a file that names it; store/git_target there
-        // names git's, from the store.
-        std::string repo = root + "/.jj/repo", text;
-        const auto from = [&](const std::string& folder, const std::string& path) {
-            return path.starts_with('/') ? (remote ? remote_path(host, path) : path) : folder + "/" + path;
-        };
-        if (!exists(repo + "/store") && read_small(repo, &text) && !text.empty()) repo = from(root + "/.jj", trimmed(text));
-        if (read_small(repo + "/store/git_target", &text) && !text.empty()) jj->gitdir = from(repo + "/store", trimmed(text));
+        jj->gitdir = jj_git_dir(root);
         jj->repo.colocated = exists(root + "/.git");
         jj->repo.auto_track = trimmed(run({"config", "get", "snapshot.auto-track"}).out);
         jj->repo.crlf = trimmed(run({"config", "get", "working-copy.eol-conversion"}).out) == "input-output";
@@ -2462,7 +2485,7 @@ struct Git::Worker {
         commondir = gitdir;
         if (std::string text; read_small(gitdir + "/commondir", &text) && !trimmed(text).empty()) {
             const std::string c = trimmed(text);
-            if (c.starts_with('/')) commondir = remote ? remote_path(host, c) : c;
+            if (c.starts_with('/') || windows_folder("/" + c)) commondir = remote ? remote_path(host, c) : c;
             else commondir = gitdir + "/" + c;
         }
         found();

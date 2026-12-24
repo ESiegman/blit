@@ -200,6 +200,10 @@ std::vector<ListeningPort> listening_ports(std::string_view text) {
             for (size_t k = 0; k + 2 < program.size(); ++k)  // (lsof's \x20 for a space)
                 if (program.compare(k, 4, "\\x20") == 0) program.replace(k, 4, " ");
             add(w[w.size() - 2], program);
+        } else if (w.size() >= 5 && w[0] == "TCP" && w[2].ends_with(":0")) {  // Windows's netstat: TCP 127.0.0.1:8000 0.0.0.0:0 LISTENING 4242 (the state in its own language)
+            std::string pid = w.back();
+            if (pid.ends_with('\r')) pid.pop_back();
+            add(w[1], "process " + pid);
         }
     }
     std::ranges::sort(out, {}, &ListeningPort::port);

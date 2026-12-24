@@ -84,7 +84,7 @@ def test_led_from_the_firmware(t):
     p = project(t)
     t.check("from its define", boxes(go(t, p, at(3, 10) + FOLLOW, "main.h")), FW_LED)
     t.check("from its use", boxes(go(t, p, at(4, 40) + FOLLOW, "main.c")), FW_LED)
-    t.check("from the .ioc's label, without the sources", boxes(go(t, project_again(t, "main.h", "main.c"), "" + at(14, 1) + FOLLOW, "led.ioc")), FW_LED)
+    t.check("from the .ioc's label, without the sources", boxes(go(t, project_again(t, "main.h", "main.c"), at(14, 1) + FOLLOW, "led.ioc:14")), FW_LED)
     p = project_again(t)
     t.check("the pin a line uses", boxes(go(t, p, at(5, 34) + FOLLOW, "main.c"))[1], "U2 pin 12: PA5, STM32G030F6Px")
 

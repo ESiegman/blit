@@ -1,0 +1,433 @@
+{
+  "cards": [
+    {
+      "name": "USB 2.0 Type-A and Type-B",
+      "words": "host device plug",
+      "layout": "list",
+      "pins": [
+        ["1", "VBUS", "5 V, red"], ["2", "D-", "white"], ["3", "D+", "green"], ["4", "GND", "black"]
+      ]
+    },
+    {
+      "name": "USB Mini and Micro (A and B)",
+      "words": "otg microusb",
+      "layout": "list",
+      "pins": [
+        ["1", "VBUS", "5 V, red"], ["2", "D-", "white"], ["3", "D+", "green"], ["4", "ID", "open: a device (B); to GND: a host (A)"], ["5", "GND", "black"]
+      ]
+    },
+    {
+      "name": "USB 3 Type-A",
+      "words": "superspeed 3.0 usb3",
+      "layout": "list",
+      "pins": [
+        ["1", "VBUS", "5 V, red"], ["2", "D-", "white"], ["3", "D+", "green"], ["4", "GND"], ["5", "SSRX-", "into the host, SuperSpeed"],
+        ["6", "SSRX+", "into the host"], ["7", "GND_DRAIN"], ["8", "SSTX-", "out of the host"], ["9", "SSTX+", "out of the host"]
+      ]
+    },
+    {
+      "name": "USB 3 Type-B",
+      "words": "superspeed 3.0 usb3",
+      "layout": "list",
+      "pins": [
+        ["1", "VBUS", "5 V, red"], ["2", "D-", "white"], ["3", "D+", "green"], ["4", "GND"], ["5", "SSTX-", "out of the device, SuperSpeed"],
+        ["6", "SSTX+", "out of the device"], ["7", "GND_DRAIN"], ["8", "SSRX-", "into the device"], ["9", "SSRX+", "into the device"]
+      ]
+    },
+    {
+      "name": "USB Type-C receptacle",
+      "words": "usbc typec type-c",
+      "seen": "Looking into the receptacle: row A left to right over row B right to left, so that a plug fits both ways.",
+      "layout": "dip",
+      "pins": [
+        ["A1", "GND"], ["A2", "TX1+"], ["A3", "TX1-"], ["A4", "VBUS"], ["A5", "CC1", "5.1k to GND in a device; pulled up in a source"],
+        ["A6", "D+", "joined to B6 on the board"], ["A7", "D-", "joined to B7 on the board"], ["A8", "SBU1", "sideband (audio, DisplayPort AUX)"],
+        ["A9", "VBUS"], ["A10", "RX2-"], ["A11", "RX2+"], ["A12", "GND"], ["B1", "GND"], ["B2", "TX2+"], ["B3", "TX2-"], ["B4", "VBUS"],
+        ["B5", "CC2", "5.1k to GND in a device; pulled up in a source"], ["B6", "D+", "joined to A6 on the board"], ["B7", "D-", "joined to A7 on the board"],
+        ["B8", "SBU2", "sideband (audio, DisplayPort AUX)"], ["B9", "VBUS"], ["B10", "RX1-"], ["B11", "RX1+"], ["B12", "GND"]
+      ]
+    },
+    {
+      "name": "HDMI Type-A",
+      "words": "tmds dvi video",
+      "layout": "list",
+      "pins": [
+        ["1", "D2+", "TMDS data 2"], ["2", "D2S", "its shield"], ["3", "D2-"], ["4", "D1+", "TMDS data 1"], ["5", "D1S", "its shield"], ["6", "D1-"],
+        ["7", "D0+", "TMDS data 0"], ["8", "D0S", "its shield"], ["9", "D0-"], ["10", "CK+", "TMDS clock"], ["11", "CKS", "its shield"], ["12", "CK-"],
+        ["13", "CEC"], ["14", "UTILITY", "HEAC+ with Ethernet or ARC"], ["15", "SCL", "DDC (I2C, the EDID at 0x50)"], ["16", "SDA", "DDC (I2C)"],
+        ["17", "GND", "DDC and CEC ground"], ["18", "+5V", "from the source, 55 mA"], ["19", "HPD", "HEAC- with Ethernet or ARC"]
+      ]
+    },
+    {
+      "name": "HDMI Type-D (micro)",
+      "words": "tmds video micro",
+      "layout": "list",
+      "pins": [
+        ["1", "HPD/HEAC-"], ["2", "UTILITY/HEAC+"], ["3", "D2+"], ["4", "D2S"], ["5", "D2-"], ["6", "D1+"], ["7", "D1S"], ["8", "D1-"], ["9", "D0+"],
+        ["10", "D0S"], ["11", "D0-"], ["12", "CK+"], ["13", "CKS"], ["14", "CK-"], ["15", "CEC"], ["16", "GND"], ["17", "SCL"], ["18", "SDA"], ["19", "+5V"]
+      ]
+    },
+    {
+      "name": "HDMI Type-C (mini)",
+      "words": "tmds video mini",
+      "layout": "list",
+      "pins": [
+        ["1", "D2S"], ["2", "D2+"], ["3", "D2-"], ["4", "D1S"], ["5", "D1+"], ["6", "D1-"], ["7", "D0S"], ["8", "D0+"], ["9", "D0-"], ["10", "CKS"],
+        ["11", "CK+"], ["12", "CK-"], ["13", "GND"], ["14", "CEC"], ["15", "SCL"], ["16", "SDA"], ["17", "UTILITY/HEAC+"], ["18", "+5V"], ["19", "HPD/HEAC-"]
+      ]
+    },
+    {
+      "name": "DVI-I, dual link",
+      "words": "tmds video dvi-d",
+      "layout": "list",
+      "pins": [
+        ["1", "D2-"], ["2", "D2+"], ["3", "D2/4S"], ["4", "D4-", "dual link"], ["5", "D4+", "dual link"], ["6", "DDCCL", "I2C (EDID)"],
+        ["7", "DDCIO", "I2C (EDID)"], ["8", "VSYNC"], ["9", "D1-"], ["10", "D1+"], ["11", "D1/3S"], ["12", "D3-", "dual link"], ["13", "D3+", "dual link"],
+        ["14", "+5V"], ["15", "GND"], ["16", "HPD"], ["17", "D0-"], ["18", "D0+"], ["19", "D0/5S"], ["20", "D5-", "dual link"], ["21", "D5+", "dual link"],
+        ["22", "CKS"], ["23", "CK+"], ["24", "CK-"], ["C1", "Red", "analog"], ["C2", "Green", "analog"], ["C3", "Blue", "analog"], ["C4", "HSYNC", "analog"],
+        ["C5", "GNDA", "analog"]
+      ]
+    },
+    {
+      "name": "VGA (DE-15)",
+      "words": "video db15 hd15",
+      "seen": "Three rows of five: 1 to 5, 6 to 10 and 11 to 15.",
+      "layout": "list",
+      "pins": [
+        ["1", "RED", "0.7 V, 75 ohm"], ["2", "GREEN", "0.7 V, 75 ohm"], ["3", "BLUE", "0.7 V, 75 ohm"], ["4", "ID2", "unused with DDC"], ["5", "GND"],
+        ["6", "RED_GND"], ["7", "GREEN_GND"], ["8", "BLUE_GND"], ["9", "+5V", "for the EDID"], ["10", "SYNC_GND"], ["11", "ID0", "unused with DDC"],
+        ["12", "SDA", "DDC data"], ["13", "HSYNC", "TTL"], ["14", "VSYNC", "TTL"], ["15", "SCL", "DDC clock"]
+      ]
+    },
+    {
+      "name": "Pmod, 12 pins (Digilent)",
+      "words": "ja jb jc jd fpga",
+      "seen": "Two rows of six: 1 to 6 are the upper one on a board's edge.",
+      "note": "The SPI, UART and I2C columns are interface types 2A, 3A and 6A of Digilent's Pmod specification. A 6-pin Pmod is its upper row.",
+      "layout": "columns",
+      "pins": [
+        ["1", "IO1", "SPI CS / UART CTS / I2C INT"], ["2", "IO2", "SPI MOSI / UART TXD / I2C RESET"], ["3", "IO3", "SPI MISO / UART RXD / I2C SCL"],
+        ["4", "IO4", "SPI SCK / UART RTS / I2C SDA"], ["5", "GND"], ["6", "VCC", "3.3 V"], ["7", "IO5", "SPI and UART: INT"],
+        ["8", "IO6", "SPI and UART: RESET"], ["9", "IO7", "SPI CS2"], ["10", "IO8", "SPI CS3"], ["11", "GND"], ["12", "VCC", "3.3 V"]
+      ]
+    },
+    {
+      "name": "ARM Cortex Debug, 10 pins (0.05 inch)",
+      "words": "swd jtag swdio swclk risc-v mipi-10 ftsh",
+      "chips": ["stm32", "nrf5", "lpc", "sam", "mimxrt"],
+      "layout": "pairs",
+      "pins": [
+        ["1", "VTref", "the target's supply, sensed"], ["2", "SWDIO/TMS"], ["3", "GND"], ["4", "SWCLK/TCK"], ["5", "GND"], ["6", "SWO/TDO"],
+        ["7", "KEY", "no pin there"], ["8", "NC/TDI"], ["9", "GNDDetect", "GND on the target"], ["10", "RESET#"]
+      ]
+    },
+    {
+      "name": "ARM JTAG, 20 pins (0.1 inch)",
+      "words": "swd jtag swdio swclk j-link st-link",
+      "layout": "pairs",
+      "pins": [
+        ["1", "VTREF"], ["2", "VCC/NC"], ["3", "TRST#"], ["4", "GND"], ["5", "TDI"], ["6", "GND"], ["7", "TMS/SWDIO"], ["8", "GND"], ["9", "TCK/SWCLK"],
+        ["10", "GND"], ["11", "RTCK"], ["12", "GND"], ["13", "TDO/SWO"], ["14", "GND"], ["15", "SRST#"], ["16", "GND"], ["17", "DBGRQ/NC"], ["18", "GND"],
+        ["19", "DBGACK/NC"], ["20", "GND"]
+      ]
+    },
+    {
+      "name": "ARM Cortex Debug and ETM, 20 pins (0.05 inch)",
+      "words": "swd jtag trace etm mipi-20 swdio swclk",
+      "layout": "pairs",
+      "pins": [
+        ["1", "VTref"], ["2", "SWDIO/TMS"], ["3", "GND"], ["4", "SWDCLK/TCK"], ["5", "GND"], ["6", "SWO/TDO"], ["7", "KEY", "no pin there"], ["8", "NC/TDI"],
+        ["9", "GNDDetect", "GND on the target"], ["10", "RESET#"], ["11", "GND"], ["12", "TRACECLK"], ["13", "GND"], ["14", "TRACEDATA0"], ["15", "GND"],
+        ["16", "TRACEDATA1"], ["17", "GND"], ["18", "TRACEDATA2"], ["19", "GND"], ["20", "TRACEDATA3"]
+      ]
+    },
+    {
+      "name": "ST STDC14 (ST-LINK V3)",
+      "words": "swd jtag swdio swclk stlink nucleo",
+      "note": "Pins 3 to 12 are the 10-pin Cortex Debug connector.",
+      "layout": "pairs",
+      "pins": [
+        ["1", "NC"], ["2", "NC"], ["3", "VCC", "the target's supply, sensed"], ["4", "JTMS/SWDIO"], ["5", "GND"], ["6", "JCLK/SWCLK"], ["7", "GND"],
+        ["8", "JTDO/SWO"], ["9", "JRCLK/NC"], ["10", "JTDI/NC"], ["11", "GNDDetect"], ["12", "RST#"],
+        ["13", "T_VCP_RX", "the probe's serial input (the target's TX)"], ["14", "T_VCP_TX", "the probe's serial output (the target's RX)"]
+      ]
+    },
+    {
+      "name": "Tag-Connect TC2030, for SWD",
+      "words": "swd swdio swclk tagconnect pogo",
+      "layout": "pairs",
+      "pins": [
+        ["1", "VCC"], ["2", "SWDIO"], ["3", "RESET#"], ["4", "SWCLK"], ["5", "GND"], ["6", "SWO"]
+      ]
+    },
+    {
+      "name": "Raspberry Pi 3-pin debug connector",
+      "words": "swd pico debug probe jst swdio swclk",
+      "layout": "list",
+      "pins": [
+        ["1", "TX or SC", "serial from the target's view, or SWCLK"], ["2", "GND"], ["3", "RX or SD", "or SWDIO"]
+      ]
+    },
+    {
+      "name": "AVR ISP, 6 pins",
+      "words": "icsp arduino spi programmer usbasp",
+      "layout": "pairs",
+      "pins": [
+        ["1", "MISO"], ["2", "VCC"], ["3", "SCK"], ["4", "MOSI"], ["5", "RST#"], ["6", "GND"]
+      ]
+    },
+    {
+      "name": "AVR ISP, 10 pins",
+      "words": "icsp spi programmer usbasp",
+      "layout": "pairs",
+      "pins": [
+        ["1", "MOSI"], ["2", "VCC"], ["3", "NC"], ["4", "GND"], ["5", "RST#"], ["6", "GND"], ["7", "SCK"], ["8", "GND"], ["9", "MISO"], ["10", "GND"]
+      ]
+    },
+    {
+      "name": "AVR JTAG, 10 pins",
+      "words": "atmel",
+      "layout": "pairs",
+      "pins": [
+        ["1", "TCK"], ["2", "GND"], ["3", "TDO"], ["4", "VREF"], ["5", "TMS"], ["6", "SRST#"], ["7", "VCC"], ["8", "TRST#"], ["9", "TDI"], ["10", "GND"]
+      ]
+    },
+    {
+      "name": "AVR UPDI, 6 pins",
+      "words": "attiny atmega",
+      "layout": "pairs",
+      "pins": [
+        ["1", "DATA"], ["2", "VCC"], ["3", "NC"], ["4", "NC"], ["5", "NC"], ["6", "GND"]
+      ]
+    },
+    {
+      "name": "PIC ICSP, 6 pins",
+      "words": "pickit icd microchip",
+      "layout": "list",
+      "pins": [
+        ["1", "MCLR#/VPP"], ["2", "VDD"], ["3", "VSS"], ["4", "PGD/ICSPDAT"], ["5", "PGC/ICSPCLK"], ["6", "PGM/LVP"]
+      ]
+    },
+    {
+      "name": "Xilinx JTAG, 14 pins (2 mm)",
+      "words": "amd platform cable digilent hs3 fpga vivado",
+      "chips": ["xc"],
+      "layout": "pairs",
+      "pins": [
+        ["1", "GND", "or open"], ["2", "VREF", "the bank's supply, sensed"], ["3", "GND"], ["4", "TMS"], ["5", "GND"], ["6", "TCK"], ["7", "GND"],
+        ["8", "TDO", "out of the FPGA"], ["9", "GND"], ["10", "TDI", "into the FPGA"], ["11", "GND"], ["12", "NC"], ["13", "GND"], ["14", "NC", "or SRST"]
+      ]
+    },
+    {
+      "name": "Intel USB-Blaster JTAG, 10 pins",
+      "words": "altera quartus fpga",
+      "chips": ["ep4", "10c", "10m", "5c"],
+      "layout": "pairs",
+      "pins": [
+        ["1", "TCK"], ["2", "GND"], ["3", "TDO", "out of the FPGA"], ["4", "VCC", "the target's supply, sensed"], ["5", "TMS"], ["6", "NC"], ["7", "NC"],
+        ["8", "NC"], ["9", "TDI", "into the FPGA"], ["10", "GND"]
+      ]
+    },
+    {
+      "name": "Microchip FlashPro JTAG, 10 pins",
+      "words": "microsemi polarfire igloo smartfusion fpga",
+      "chips": ["mpf", "m2s", "m2gl"],
+      "layout": "pairs",
+      "pins": [
+        ["1", "TCK"], ["2", "GND"], ["3", "TDO"], ["4", "PGM/NC"], ["5", "TMS"], ["6", "VJTAG"], ["7", "VPUMP"], ["8", "TRST#"], ["9", "TDI"], ["10", "GND"]
+      ]
+    },
+    {
+      "name": "FTDI TTL-232R serial cable, 6 pins",
+      "words": "uart usb serial console ftdi basic",
+      "layout": "list",
+      "pins": [
+        ["1", "GND", "black"], ["2", "CTS#", "brown, into the cable"], ["3", "VCC", "red, 5 V out"], ["4", "TXD", "orange, out of the cable"],
+        ["5", "RXD", "yellow, into the cable"], ["6", "RTS#", "green, out (DTR# on most boards)"]
+      ]
+    },
+    {
+      "name": "Qwiic, STEMMA QT (JST SH, 4 pins)",
+      "words": "i2c sparkfun adafruit easyc",
+      "layout": "list",
+      "pins": [
+        ["1", "GND", "black"], ["2", "3V3", "red"], ["3", "SDA", "blue"], ["4", "SCL", "yellow"]
+      ]
+    },
+    {
+      "name": "Grove (4 pins)",
+      "words": "seeed i2c uart",
+      "layout": "list",
+      "pins": [
+        ["1", "SIG1", "yellow: SCL, D0 or RX"], ["2", "SIG2", "white: SDA, D1 or TX"], ["3", "VCC", "red, 3.3 V or 5 V"], ["4", "GND", "black"]
+      ]
+    },
+    {
+      "name": "mikroBUS",
+      "words": "mikroe click board",
+      "note": "Not every host names RX and TX from the same side: check its schematic.",
+      "layout": "columns",
+      "pins": [
+        ["1", "AN", "analog"], ["2", "RST", "reset"], ["3", "CS", "SPI"], ["4", "SCK", "SPI"], ["5", "MISO", "SPI"], ["6", "MOSI", "SPI"], ["7", "+3.3V"],
+        ["8", "GND"], ["16", "PWM"], ["15", "INT", "interrupt"], ["14", "RX", "UART"], ["13", "TX", "UART"], ["12", "SCL", "I2C"], ["11", "SDA", "I2C"],
+        ["10", "+5V"], ["9", "GND"]
+      ]
+    },
+    {
+      "name": "UEXT, 10 pins",
+      "words": "olimex uart i2c spi",
+      "layout": "pairs",
+      "pins": [
+        ["1", "3V3"], ["2", "GND"], ["3", "TXD"], ["4", "RXD"], ["5", "SCL", "I2C"], ["6", "SDA", "I2C"], ["7", "MISO", "SPI"], ["8", "MOSI", "SPI"],
+        ["9", "SCK", "SPI"], ["10", "SSEL#", "SPI"]
+      ]
+    },
+    {
+      "name": "microSD card",
+      "words": "tf sdio spi sdcard",
+      "note": "CMD and DAT0 to DAT3 want pull-ups, the unused ones too.",
+      "layout": "list",
+      "pins": [
+        ["1", "DAT2", "SPI: unused"], ["2", "DAT3/CD", "SPI: CS"], ["3", "CMD", "SPI: MOSI"], ["4", "VDD", "3.3 V"], ["5", "CLK", "SPI: SCK"],
+        ["6", "VSS", "GND"], ["7", "DAT0", "SPI: MISO"], ["8", "DAT1", "SPI: unused"]
+      ]
+    },
+    {
+      "name": "SD card",
+      "words": "mmc sdio spi sdcard",
+      "note": "CMD and DAT0 to DAT3 want pull-ups, the unused ones too.",
+      "layout": "list",
+      "pins": [
+        ["1", "CD/DAT3", "SPI: CS"], ["2", "CMD", "SPI: MOSI"], ["3", "VSS1", "GND"], ["4", "VDD", "3.3 V"], ["5", "CLK", "SPI: SCK"], ["6", "VSS2", "GND"],
+        ["7", "DAT0", "SPI: MISO"], ["8", "DAT1", "SPI: unused"], ["9", "DAT2", "SPI: unused"]
+      ]
+    },
+    {
+      "name": "SIM card (ISO 7816)",
+      "words": "smart card modem uim",
+      "layout": "list",
+      "pins": [
+        ["C1", "VCC"], ["C2", "RST"], ["C3", "CLK"], ["C5", "GND"], ["C6", "VPP", "SWP (NFC) in newer ones"], ["C7", "I/O"]
+      ]
+    },
+    {
+      "name": "RJ45 Ethernet",
+      "words": "8p8c network cable t568a t568b lan",
+      "note": "The names are 1000BASE-T's, on a device's (MDI) port.",
+      "layout": "list",
+      "pins": [
+        ["1", "BI_DA+", "100M: TX+; T568B white/orange, T568A white/green; PoE A"], ["2", "BI_DA-", "100M: TX-; T568B orange, T568A green; PoE A"],
+        ["3", "BI_DB+", "100M: RX+; T568B white/green, T568A white/orange; PoE A"], ["4", "BI_DC+", "T568 blue; PoE B +"],
+        ["5", "BI_DC-", "T568 white/blue; PoE B +"], ["6", "BI_DB-", "100M: RX-; T568B green, T568A orange; PoE A"],
+        ["7", "BI_DD+", "T568 white/brown; PoE B -"], ["8", "BI_DD-", "T568 brown; PoE B -"]
+      ]
+    },
+    {
+      "name": "RS-232 serial (DE-9), a computer's",
+      "words": "db9 uart serial com port rs232",
+      "seen": "1 to 5 over 6 to 9.",
+      "note": "In and out are the computer's (DTE); its levels are +-3 to 15 V, not a chip's.",
+      "layout": "list",
+      "pins": [
+        ["1", "DCD", "in"], ["2", "RXD", "in"], ["3", "TXD", "out"], ["4", "DTR", "out"], ["5", "GND"], ["6", "DSR", "in"], ["7", "RTS", "out"],
+        ["8", "CTS", "in"], ["9", "RI", "in"]
+      ]
+    },
+    {
+      "name": "CAN bus (DE-9, CiA 303-1)",
+      "words": "db9 canopen can fd",
+      "note": "120 ohm between CAN_H and CAN_L at each end of the bus.",
+      "layout": "list",
+      "pins": [
+        ["1", "NC"], ["2", "CAN_L"], ["3", "CAN_GND"], ["4", "NC"], ["5", "CAN_SHLD", "the shield"], ["6", "GND", "optional"], ["7", "CAN_H"], ["8", "NC"],
+        ["9", "CAN_V+", "optional supply"]
+      ]
+    },
+    {
+      "name": "OBD-II (J1962)",
+      "words": "car vehicle diagnostics can obd2",
+      "seen": "Two rows of eight, 1 to 8 over 9 to 16.",
+      "layout": "columns",
+      "pins": [
+        ["1", "the maker's"], ["2", "J1850+", "PWM, VPW"], ["3", "the maker's"], ["4", "GND", "the chassis"], ["5", "GND", "signal"],
+        ["6", "CAN_H", "ISO 15765"], ["7", "K-LINE", "ISO 9141, 14230"], ["8", "the maker's"], ["9", "the maker's"], ["10", "J1850-", "PWM"],
+        ["11", "the maker's"], ["12", "the maker's"], ["13", "the maker's"], ["14", "CAN_L", "ISO 15765"], ["15", "L-LINE", "ISO 9141, 14230"],
+        ["16", "+12V", "the battery"]
+      ]
+    },
+    {
+      "name": "ATX power, 24 pins",
+      "words": "psu supply pc motherboard",
+      "layout": "columns",
+      "pins": [
+        ["1", "+3.3V", "orange"], ["2", "+3.3V", "orange"], ["3", "GND"], ["4", "+5V", "red"], ["5", "GND"], ["6", "+5V", "red"], ["7", "GND"],
+        ["8", "PWR_OK", "grey: high once the rails are good"], ["9", "+5VSB", "purple: always on"], ["10", "+12V", "yellow"], ["11", "+12V", "yellow"],
+        ["12", "+3.3V", "orange"], ["13", "+3.3V", "orange"], ["14", "-12V", "blue"], ["15", "GND"], ["16", "PS_ON#", "green: to GND to switch it on"],
+        ["17", "GND"], ["18", "GND"], ["19", "GND"], ["20", "NC", "(-5 V once)"], ["21", "+5V", "red"], ["22", "+5V", "red"], ["23", "+5V", "red"],
+        ["24", "GND"]
+      ]
+    },
+    {
+      "name": "M.2, key M (NVMe)",
+      "words": "ngff nvme ssd pcie sata",
+      "note": "PERn and PERp are the host's receivers here, PETn and PETp its transmitters. 59 to 66 are the key's notch.",
+      "layout": "pairs",
+      "pins": [
+        ["1", "GND"], ["2", "3.3V"], ["3", "GND"], ["4", "3.3V"], ["5", "PERn3"], ["6", "NC"], ["7", "PERp3"], ["8", "NC"], ["9", "GND"],
+        ["10", "DAS/DSS#/LED1#", "drive activity"], ["11", "PETn3"], ["12", "3.3V"], ["13", "PETp3"], ["14", "3.3V"], ["15", "GND"], ["16", "3.3V"],
+        ["17", "PERn2"], ["18", "3.3V"], ["19", "PERp2"], ["20", "NC"], ["21", "GND"], ["22", "NC"], ["23", "PETn2"], ["24", "NC"], ["25", "PETp2"],
+        ["26", "NC"], ["27", "GND"], ["28", "NC"], ["29", "PERn1"], ["30", "NC"], ["31", "PERp1"], ["32", "NC"], ["33", "GND"], ["34", "NC"], ["35", "PETn1"],
+        ["36", "NC"], ["37", "PETp1"], ["38", "DEVSLP", "SATA alone"], ["39", "GND"], ["40", "NC"], ["41", "PERn0/SATA-B+"], ["42", "NC"],
+        ["43", "PERp0/SATA-B-"], ["44", "NC"], ["45", "GND"], ["46", "NC"], ["47", "PETn0/SATA-A-"], ["48", "NC"], ["49", "PETp0/SATA-A+"],
+        ["50", "PERST#", "low: held in reset"], ["51", "GND"], ["52", "CLKREQ#"], ["53", "REFCLKn"], ["54", "PEWAKE#"], ["55", "REFCLKp"], ["56", "NC"],
+        ["57", "GND"], ["58", "NC"], ["67", "NC"], ["68", "SUSCLK"], ["69", "PEDET", "open: PCIe; GND: SATA"], ["70", "3.3V"], ["71", "GND"], ["72", "3.3V"],
+        ["73", "GND"], ["74", "3.3V"], ["75", "GND"]
+      ]
+    },
+    {
+      "name": "M.2, key E (Wi-Fi, accelerators)",
+      "words": "ngff wifi bluetooth pcie usb",
+      "note": "24 to 31 are the key's notch.",
+      "layout": "pairs",
+      "pins": [
+        ["1", "GND"], ["2", "3.3V"], ["3", "USB_D+"], ["4", "3.3V"], ["5", "USB_D-"], ["6", "LED_1#"], ["7", "GND"], ["8", "PCM_CLK/I2S_SCK"],
+        ["9", "SDIO_CLK"], ["10", "PCM_SYNC/I2S_WS"], ["11", "SDIO_CMD"], ["12", "PCM_IN/I2S_SD_IN"], ["13", "SDIO_DATA0"], ["14", "PCM_OUT/I2S_SD_OUT"],
+        ["15", "SDIO_DATA1"], ["16", "LED_2#"], ["17", "SDIO_DATA2"], ["18", "GND"], ["19", "SDIO_DATA3"], ["20", "UART_WAKE#"], ["21", "SDIO_WAKE#"],
+        ["22", "UART_RXD"], ["23", "SDIO_RESET#"], ["32", "UART_TXD"], ["33", "GND"], ["34", "UART_CTS"], ["35", "PETp0"], ["36", "UART_RTS"], ["37", "PETn0"],
+        ["38", "VENDOR_DEFINED"], ["39", "GND"], ["40", "VENDOR_DEFINED"], ["41", "PERp0"], ["42", "VENDOR_DEFINED"], ["43", "PERn0"], ["44", "COEX3"],
+        ["45", "GND"], ["46", "COEX2"], ["47", "REFCLKp0"], ["48", "COEX1"], ["49", "REFCLKn0"], ["50", "SUSCLK"], ["51", "GND"], ["52", "PERST0#"],
+        ["53", "CLKREQ0#"], ["54", "W_DISABLE2#"], ["55", "PEWAKE0#"], ["56", "W_DISABLE1#"], ["57", "GND"], ["58", "I2C_DATA"], ["59", "RESERVED/PETp1"],
+        ["60", "I2C_CLK"], ["61", "RESERVED/PETn1"], ["62", "ALERT#"], ["63", "GND"], ["64", "RESERVED"], ["65", "RESERVED/PERp1"], ["66", "UIM_SWP/PERST1#"],
+        ["67", "RESERVED/PERn1"], ["68", "UIM_POWER_SNK/CLKREQ1#"], ["69", "GND"], ["70", "UIM_POWER_SRC/GPIO1/PEWAKE1#"], ["71", "RESERVED/REFCLKp1"],
+        ["72", "3.3V"], ["73", "RESERVED/REFCLKn1"], ["74", "3.3V"], ["75", "GND"]
+      ]
+    },
+    {
+      "name": "PCI Express Mini Card",
+      "words": "minipcie mpcie modem wifi",
+      "layout": "pairs",
+      "pins": [
+        ["1", "WAKE#"], ["2", "+3V3AUX"], ["3", "COEX1"], ["4", "GND"], ["5", "COEX2"], ["6", "+1V5"], ["7", "CLKREQ#"], ["8", "UIM_PWR"], ["9", "GND"],
+        ["10", "UIM_DATA"], ["11", "REFCLK-"], ["12", "UIM_CLK"], ["13", "REFCLK+"], ["14", "UIM_RESET#"], ["15", "GND"], ["16", "UIM_VPP"], ["17", "UIM_C8"],
+        ["18", "GND"], ["19", "UIM_C4"], ["20", "W_DISABLE#"], ["21", "GND"], ["22", "PERST#"], ["23", "PERn0"], ["24", "+3V3AUX"], ["25", "PERp0"],
+        ["26", "GND"], ["27", "GND"], ["28", "+1V5"], ["29", "GND"], ["30", "SMB_CLK"], ["31", "PETn0"], ["32", "SMB_DATA"], ["33", "PETp0"], ["34", "GND"],
+        ["35", "GND"], ["36", "USB_D-"], ["37", "GND"], ["38", "USB_D+"], ["39", "+3V3AUX"], ["40", "GND"], ["41", "+3V3AUX"], ["42", "LED_WWAN#"],
+        ["43", "GND"], ["44", "LED_WLAN#"], ["45", "Reserved"], ["46", "LED_WPAN#"], ["47", "Reserved"], ["48", "+1V5"], ["49", "Reserved"], ["50", "GND"],
+        ["51", "Reserved"], ["52", "+3V3AUX"]
+      ]
+    },
+    {
+      "name": "PCI Express x1 slot",
+      "words": "pcie card edge",
+      "seen": "Side B is the card's component side.",
+      "layout": "columns",
+      "pins": [
+        ["B1", "+12V"], ["B2", "+12V"], ["B3", "+12V"], ["B4", "GND"], ["B5", "SMCLK"], ["B6", "SMDAT"], ["B7", "GND"], ["B8", "+3.3V"], ["B9", "JTAG1"],
+        ["B10", "3.3Vaux"], ["B11", "WAKE#"], ["B12", "RSVD"], ["B13", "GND"], ["B14", "PETp0"], ["B15", "PETn0"], ["B16", "GND"], ["B17", "PRSNT2#"],
+        ["B18", "GND"], ["A1", "PRSNT1#"], ["A2", "+12V"], ["A3", "+12V"], ["A4", "GND"], ["A5", "JTAG2"], ["A6", "JTAG3"], ["A7", "JTAG4"], ["A8", "JTAG5"],
+        ["A9", "+3.3V"], ["A10", "+3.3V"], ["A11", "PERST#"], ["A12", "GND"], ["A13", "REFCLK+"], ["A14", "REFCLK-"], ["A15", "GND"], ["A16", "PERp0"],
+        ["A17", "PERn0"], ["A18", "GND"]
+      ]
+    }
+  ]
+}

@@ -75,7 +75,9 @@ int main() {
     line.has_body = true, line.body = "{\"a\":1}";
     check("a body of one line, in curl's own input", http_curl(line, "", "blit/1").input.find("data-raw = \"{\\\"a\\\":1}\"\n") != std::string::npos ? "yes" : "no", "yes");
     line.body = "a\nb";
-    check("not of two", http_ask_wrong(line), "the body has a line break in it");
+    check("of two", http_curl(line, "", "blit/1").input.find("data-raw = \"a\\nb\"\n") != std::string::npos ? http_ask_wrong(line) : "no", "");
+    line.body = std::string("a\0b", 3);
+    check("not with a zero byte", http_ask_wrong(line), "the body has a zero byte in it");
     HttpAsk down = ask("http://a/x.zip");
     down.out_file = "/tmp/x.zip";
     check("an answer into a file, its headers read", has(config(down), "output = \"/tmp/x.zip\"") + has(config(down), "dump-header = \"-\"") + has(config(down), "include"), "yesyesno");

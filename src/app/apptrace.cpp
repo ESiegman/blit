@@ -11,7 +11,8 @@
 // or the next of the same name; / find by name; f the span the correlation
 // id joins (an API call's dispatch or copy, and back); K the span's fields;
 // Enter or gd its source; z zoom to the span; Space folds a group; x hides
-// a track, X shows them all; m marks the ruler; Esc lets go of the find,
+// a track, X shows them all; c the calls between modules as a sequence
+// diagram (tracecalls.hpp); m marks the ruler; Esc lets go of the find,
 // the mark, the fields.
 #include <cmath>
 #include <memory>
@@ -30,6 +31,7 @@
 #include "profile.hpp"
 #include "remote.hpp"
 #include "textbox.hpp"
+#include "tracecalls.hpp"
 #include "traceview.hpp"
 #include "wake.hpp"
 
@@ -357,6 +359,97 @@ void ProfileFeature::trace_range_profile(TraceTab& t) {
     prof_take_profile(std::move(p));
 }
 
+// The calls between a trace's modules (tracecalls.hpp): first which modules,
+// counted on a worker; then the diagram, made there too.
+void ProfileFeature::trace_calls_pick() {
+    Doc* const d = docs_.front_doc();
+    if (!d || !d->trace) return status_.notify("No trace in front (Open a trace\xE2\x80\xA6)", 1);
+    const TraceView& v = d->trace->v;
+    if (!v.ix) return status_.notify(d->trace->loading ? "The trace is still being read" : "Cannot read " + leaf(v.path) + ": " + d->trace->why, 1);
+    double a = v.t0, b = v.t1;
+    v.range(&a, &b);
+    trace_calls_ask(d->id, -1, a <= 0 ? 0 : static_cast<u64>(a), b <= 0 ? 0 : static_cast<u64>(std::ceil(b)));
+}
+
+void ProfileFeature::trace_calls_ask(u64 tab, int by, u64 t0, u64 t1) {
+    const Doc* const d = docs_.find_doc(tab);
+    if (!d || !d->trace || !d->trace->v.ix) return;
+    tasks_.job([this, tab, by, t0, t1, ix = d->trace->v.ix](std::stop_token) -> std::function<void()> {
+        auto m = std::make_shared<const CallModules>(trace_modules(*ix, by < 0 ? calls_by_best(*ix) : static_cast<CallsBy>(by), t0, t1));
+        return [this, tab, t0, t1, m] {
+            std::vector<std::string> items;
+            const std::vector<std::string> start = calls_start(*m);
+            if (!start.empty()) {
+                std::string all = m->modules.size() == start.size() ? "All of them: " : "Those with the most calls: ";
+                for (size_t k = 0; k < start.size(); ++k) all += (k ? ", " : "") + start[k];
+                items.push_back(std::move(all));
+            }
+            for (const CallModule& c : m->modules) items.push_back(c.name + "  \xC2\xB7  " + std::to_string(c.in) + " in, " + std::to_string(c.out) + " out");
+            for (const CallsBy other : m->others) items.push_back("Modules by " + std::string(calls_by_word(other)) + "\xE2\x80\xA6");
+            if (items.empty()) return status_.notify("No calls between modules in this part of the trace", 1);
+            const std::string prompt = start.empty() ? "No calls between modules here (by " + std::string(calls_by_word(m->by)) + ")" : "Modules (Tab marks several)";
+            status_.choose_some(prompt, std::move(items), [this, tab, t0, t1, m, start](const std::vector<int>& some) {
+                const size_t first = start.empty() ? 0 : 1, count = m->modules.size();
+                std::vector<std::string> modules;
+                size_t one = 0;
+                for (const int i : some) {
+                    const size_t k = static_cast<size_t>(i);
+                    if (k >= first && k < first + count) one = k - first, modules.push_back(m->modules[one].name);
+                    else if (k >= first + count && some.size() == 1) return trace_calls_ask(tab, static_cast<int>(m->others[k - first - count]), t0, t1);
+                }
+                if (modules.empty()) modules = start;
+                else if (modules.size() == 1) modules = calls_round(*m, one);
+                trace_calls_draw(tab, static_cast<int>(m->by), std::move(modules), t0, t1);
+            });
+        };
+    });
+}
+
+void ProfileFeature::trace_calls_draw(u64 tab, int by, std::vector<std::string> modules, u64 t0, u64 t1) {
+    const Doc* const d = docs_.find_doc(tab);
+    if (!d || !d->trace || !d->trace->v.ix) return;
+    const TraceView& v = d->trace->v;
+    CallsAsk ask;
+    ask.by = static_cast<CallsBy>(by), ask.modules = std::move(modules), ask.t0 = t0, ask.t1 = t1, ask.tab = tab, ask.unit = v.about.unit;
+    const std::string name = leaf(v.path), when = t0 == 0 && t1 >= v.ix->length() ? std::string() : trace_time(static_cast<double>(t0), ask.unit) + " \xE2\x80\x93 " + trace_time(static_cast<double>(t1), ask.unit) + " of the trace. ";
+    // (A place as the trace has it: in full, or from the project's folder.)
+    std::string host, there, root = workspace_.build_root();
+    if (split_remote(v.path, &host, &there)) root.clear();
+    static const char* const kUnderWay = "Following the trace's calls\xE2\x80\xA6";
+    if (v.ix->spans().size() > 200'000) status_.notify(kUnderWay);  // (a second or more)
+    tasks_.job([this, ask = std::move(ask), ix = v.ix, name, when, host, root](std::stop_token) -> std::function<void()> {
+        CallsDrawn c = trace_calls(*ix, ask);
+        for (DiagramNode& n : c.nodes) {
+            if (n.file.starts_with('/')) {
+                if (!host.empty()) n.file = remote_prefix(host) + n.file;
+            } else if (!n.file.empty()) {
+                n.file = root.empty() || fs_kind(root + "/" + n.file) != 1 ? std::string() : root + "/" + n.file;
+            }
+        }
+        return [this, c = std::move(c), name, when]() mutable {
+            status_.unnotify(kUnderWay);
+            if (!c.calls) return status_.notify("No calls between those modules in this part of the trace", 1);
+            DiagramPage p;
+            p.title = "Calls: " + name;
+            p.heading = "Calls between modules: " + name;
+            p.diagrams.push_back({"", std::move(c.mermaid), {}, when + c.about});
+            p.nodes = std::move(c.nodes);
+            panels_.open_diagram(std::move(p));
+        };
+    });
+}
+
+bool ProfileFeature::trace_span_go(u64 tab, u32 span) {
+    Doc* const d = docs_.find_doc(tab);
+    if (!d || !d->trace || !d->trace->v.ix || span >= d->trace->v.ix->spans().size()) return false;
+    input_.jump_record();
+    layout_.tab_focus(tab);
+    d->trace->v.select(span);
+    ++d->trace->gen;
+    status_.redraw();
+    return true;
+}
+
 bool ProfileFeature::trace_key(const SDL_KeyboardEvent& k) {
     if (!docs_.front_doc() || !docs_.front_doc()->trace || (k.mod & (SDL_KMOD_CTRL | SDL_KMOD_GUI | SDL_KMOD_ALT))) return false;
     TraceTab& t = *docs_.front_doc()->trace;
@@ -396,6 +489,7 @@ bool ProfileFeature::trace_key(const SDL_KeyboardEvent& k) {
             if (shift) v.show_all();
             else v.hide();
             break;
+        case SDLK_C: trace_calls_pick(); return true;
         case SDLK_M: v.mark = v.cursor; break;
         case SDLK_V: v.range0 = v.range0 >= 0 ? -1 : v.cursor; break;
         case SDLK_G: t.g_pending = !shift; return true;

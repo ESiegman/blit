@@ -35,6 +35,7 @@
 #include "appgit.hpp"
 #include "appleader.hpp"
 #include "applsp.hpp"
+#include "appnetpad.hpp"
 #include "appsql.hpp"
 #include "apptable.hpp"
 #include "appserial.hpp"
@@ -384,6 +385,7 @@ u32 App::front_have() const {
     if (front.table && TableTabs::is_db_path(path)) have |= kNeedDb;
     if (front.table && const_cast<App&>(*this).tables().arrays_front()) have |= kNeedArrays;
     if (SqlFeature::sql_doc(&front)) have |= kNeedSql;
+    if (NetPadFeature::net_doc(&front)) have |= kNeedHttp;
     if (!path.empty() && TableTabs::is_table_path(path)) have |= kNeedCsv;
     if (front.image || (!path.empty() && (ImageTabs::is_picture_path(path) || ImageTabs::is_data_path(path)))) have |= kNeedPicture;
     App& self = const_cast<App&>(*this);  // (asking changes nothing)
@@ -1007,7 +1009,7 @@ void App::menu_create() {
     static const std::pair<const char*, const char*> kNames[] = {
         {"R", "Remote"}, {"N", "Notes"}, {"RS", "Share and pair"}, {"x", "Problems"}, {"w", "Splits"}, {"W", "Waves"}, {"C", "C and C++"}, {"y", "Python"},
         {"n", "Notebook cells"}, {"m", "MATLAB"}, {"p", "Profile"}, {"gG", "Pull requests and CI"}, {"gK", "Git LFS"}, {"gv", "Bisect"}, {"g@", "Jujutsu"}, {"dR", "rr"}, {"dg", "GPU"},
-        {"dM", "Memory"}, {"he", "ESP32"}, {"h,", "Registers and memory"}, {"h;", "Instruction trace"}, {"hq", "CAN bus"}, {"h*", "Packets and bus timing"}, {"hV", "Device updates and TrustZone"}, {"hH", "Filesystem images"}, {"hh", "Bench, USB, BLE and Wokwi"}, {"ho", "RTOS"}, {"hP", "PPK2"}, {"bW", "Working set"}, {"hv", "FPGA and Vivado"}, {"hu", "Simulation and UVM"}, {"hi", "Serial port"}, {"sQ", "Quickfix"},
+        {"dM", "Memory"}, {"he", "ESP32"}, {"h,", "Registers and memory"}, {"h;", "Instruction trace"}, {"hq", "CAN bus"}, {"h*", "Packets, timing and pinouts"}, {"hV", "Device updates and TrustZone"}, {"hH", "Filesystem images"}, {"hh", "Bench, USB, BLE and simulation"}, {"ho", "RTOS"}, {"hP", "Power and battery"}, {"bW", "Working set"}, {"hv", "FPGA and Vivado"}, {"hu", "Simulation and UVM"}, {"hi", "Serial port"}, {"sQ", "Quickfix"},
     };
     // The File menu's rarer commands in submenus of their own, by what they
     // are for (the menu alone: their keys in the command menu stay as they
@@ -1033,6 +1035,7 @@ void App::menu_create() {
         {"Open a file as audio\xE2\x80\xA6", "View the file as"},
         {"Work out checksums\xE2\x80\xA6", "View the file as"},
         {"Look inside the file\xE2\x80\xA6", "View the file as"},
+        {"Browse the files inside an image\xE2\x80\xA6", "View the file as"},
         {"List the parts (SBOM)\xE2\x80\xA6", "View the file as"},
         {"Go to an offset in the hex view\xE2\x80\xA6", "View the file as"},
         {"Show as a tree", "View the file as"},
@@ -1055,6 +1058,8 @@ void App::menu_create() {
         {"Install a missing program\xE2\x80\xA6", "Setup"},
         {"Put the blit command on the PATH", "Setup"},
         {"Check for updates", "Setup"},
+        {"Skip this update", "Setup"},
+        {"Go back to the blit before", "Setup"},
     };
     auto file_sub = [&](const std::string& title) -> const char* {
         for (const auto& [t, sub] : kFileSubs)

@@ -331,11 +331,15 @@
 -- blit.opt.search.vendor_read_only = true  -- vendored and generated files open read only (Allow editing this file lets you change one)
 -- blit.opt.compiler.builds = {}    -- builds of LLVM or GCC kept away from their source, for their definition files' generated code and their test suites (lit, DejaGnu): { "~/build/llvm" }
 -- blit.opt.check.rules = {}         -- folders of semgrep or ast-grep rules shared between projects, for "Check the code against its rules": { "~/src/semgrep-rules/c" }
+-- blit.opt.pipeline.reads = {}      -- more commands that only read, which "Build a pipeline step by step" runs by itself as you type: { "kubectl", "mytool" }
 -- blit.opt.docs.pdfs = {}          -- folders of PDFs (datasheets, manuals) for the document library: { "~/Documents/Datasheets", "docs/vendor" }
+-- blit.opt.docs.search_without = {} -- what Search the documentation starts without: { "docsets", "man pages", "pdfs", "project", "notes" }
 -- blit.opt.docs.packs = ""          -- the CMSIS-Pack index's address, for a mirror; "": Arm's (www.keil.com/pack/index.pidx)
 
 ---------------------------------------------------------------- notes
 -- blit.opt.notes.folder = "~/Notes"  -- the folder your notes are in: Markdown files, in any folders inside it
+-- blit.opt.notes.live = true          -- a note shown finished as it is edited, but for the cursor's line; off, as it is written
+-- blit.opt.notes.new_cards = 20      -- how many cards never asked before a day's review begins with
 
 ---------------------------------------------------------------- the Markdown preview
 -- blit.opt.markdown.web_pictures = false  -- fetch its pictures on the web (kept in blit's cache); off, their alt text shows, as a link
@@ -385,6 +389,8 @@
 -- blit.opt.terminal.shell_integration = true   -- zsh, bash and fish started with blit's file, which marks their prompts (your files left as they are)
 -- blit.opt.terminal.notify = true              -- a program's notification is the system's while blit is behind another window
 -- blit.opt.terminal.split_height = 0.3         -- the terminals' split (a build's output) as it opens: a share of the window below 1, else rows (20)
+-- blit.opt.terminal.keep = true                -- a terminal's program (a build, a shell) runs on when blit quits, crashes or is updated, and is joined again with its folder
+-- blit.opt.terminal.keep_idle = 24             -- hours one left with no window may sit at its prompt, or done, before it ends (0: until it is ended)
 -- blit.opt.terminal.scrollback = 10000       -- lines a terminal keeps above its screen
 -- blit.opt.terminal.command_times = true       -- how long each command took, at the right of its prompt
 -- blit.opt.terminal.fold_over = 0              -- a command's output of more lines than this folded as it ends (not one that failed); 0: none
@@ -437,6 +443,7 @@
 
 ---------------------------------------------------------------- updates
 -- blit.opt.updates.check = true   -- at the start, and once a day while open: a newer release looked for on GitHub
+-- blit.opt.updates.channel = "stable"   -- which releases: "stable", or "preview" for the pre-releases too (signed and checked the same way)
 -- blit.opt.updates.auto = true    -- and installed without asking (it starts next time) where the installer, an AppImage or Applications put blit; false: asked first
 
 ---------------------------------------------------------------- crashes

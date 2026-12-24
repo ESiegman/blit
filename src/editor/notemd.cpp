@@ -153,6 +153,34 @@ public:
         return std::move(note_);
     }
 
+    // The same, but for what its paragraphs say: what each line is.
+    std::vector<NoteLine> read_lines(std::vector<NoteCallout>* callouts) {
+        std::vector<NoteLine> out;
+        const size_t all = static_cast<size_t>(std::count(text_.begin(), text_.end(), '\n')) + 1;  // (as an editor counts them)
+        out.reserve(all);
+        lines_ = &out;
+        size_t at = text_.starts_with("\xEF\xBB\xBF") ? 3 : 0;
+        at = front(at);
+        NoteLine fm;
+        fm.kind = NoteLine::kFront;
+        out.assign(line_, fm);
+        while (at < text_.size()) {
+            const u32 from = line_;
+            cur_ = NoteLine{};
+            cur_.head = from;
+            start_ = at;
+            at = line(at);
+            // (A block that says where it ends: each of its lines the same.)
+            while (out.size() < line_) out.push_back(cur_);
+        }
+        while (out.size() + 1 < all) out.push_back(cur_);  // (a comment never closed)
+        if (out.size() < all) out.push_back(text_.empty() || text_.back() == '\n' ? NoteLine{} : cur_), out.back().head = std::min(out.back().head, static_cast<u32>(all - 1));
+        if (text_.empty() || text_.back() == '\n') out.back() = NoteLine{}, out.back().head = static_cast<u32>(all - 1);
+        while (!callouts_.empty()) end_callout();
+        if (callouts) *callouts = std::move(note_.callouts);
+        return out;
+    }
+
 private:
     // ------------------------------------------------ the lines
 
@@ -167,6 +195,17 @@ private:
     void verbatim(size_t from, size_t to) { note_.verbatim.emplace_back(static_cast<u32>(from), static_cast<u32>(to)); }
     u32 place(std::string_view part) const { return static_cast<u32>(part.data() - text_.data()); }
 
+    // (For read_lines.) Where a part of the line being read is in it; what
+    // the line says, and what it is in.
+    u32 in_line(std::string_view part) const { return place(part) - static_cast<u32>(start_); }
+    void says(u32 depth, std::string_view body) {
+        if (!lines_) return;
+        cur_.quote = static_cast<u8>(depth);
+        cur_.depth = static_cast<u8>(std::min<size_t>(lists_[depth].size(), 255));
+        if (body.data()) cur_.text = in_line(body);
+        cur_.callout = callouts_.empty() ? -1 : static_cast<i32>(callouts_.back().first);
+    }
+
     // One line (or the lines of a block that says where it ends) read:
     // where the next one starts.
     size_t line(size_t at) {
@@ -178,11 +217,15 @@ private:
             const std::string_view s = whole.substr(rest);
             const bool blank = str_trim(s).empty();
             if (marks == fence_.quote && (blank || indent_of(s) >= fence_.base)) {
+                cur_.kind = NoteLine::kCode;
+                cur_.head = note_.cells.back().line;
+                says(marks, s);
                 char mark = 0;
                 size_t len = 0;
                 if (!blank && fence_line(s, &mark, &len) && mark == fence_.mark && len >= fence_.len && str_trim(str_trim(s).substr(len)).empty() &&
                     indent_of(s) <= note_.cells.back().indent + 3) {
                     end_fence(line_ + 1, at, true);
+                    cur_.kind = NoteLine::kFenceEnd;
                 }
                 ++line_;
                 return next;
@@ -199,6 +242,7 @@ private:
             depth_ = depth;
         }
         std::string_view body = str_trim(s);
+        says(depth, body);
         if (body.empty()) {
             flush();
             ++line_;
@@ -220,7 +264,9 @@ private:
             return next;
         };
         // A heading's underline, under a paragraph (in its list item, if it is in one).
-        if (!para_.empty() && underlinable_ && (lists.empty() || ind >= lists.back()) &&
+        // (Not an item just started, "- ", with nothing in it yet.)
+        const bool item = body == "-" && (s.ends_with(' ') || s.ends_with('\t'));
+        if (!para_.empty() && underlinable_ && !item && (lists.empty() || ind >= lists.back()) &&
             (body.find_first_not_of('=') == kNone || body.find_first_not_of('-') == kNone)) {
             NoteHeading h;
             h.line = pieces_.front().line;
@@ -228,9 +274,15 @@ private:
             h.text = para_;
             std::ranges::replace(h.text, '\n', ' ');
             note_.headings.push_back(std::move(h));
+            if (lines_) {
+                for (u32 k = pieces_.front().line; k < line_ && k < lines_->size(); ++k) (*lines_)[k].kind = NoteLine::kHeading, (*lines_)[k].level = static_cast<u8>(body[0] == '=' ? 1 : 2);
+                cur_.kind = NoteLine::kUnderline;
+                cur_.head = pieces_.front().line;
+            }
             flush();
             return step();
         }
+        cur_.kind = NoteLine::kText;
         // (Further in than a block may be: the paragraph goes on.)
         if (!para_.empty() && !bullet(body) && ind >= (lists.empty() ? 0 : lists.back()) + 4) {
             add(body);
@@ -240,9 +292,14 @@ private:
         if (para_.empty() || starts)
             while (!lists.empty() && ind < lists.back()) lists.pop_back();
         const u32 base = lists.empty() ? 0 : std::min(lists.back(), ind);
-        if (para_.empty() && ind - base >= 4) return verbatim(place(body), place(body) + body.size()), step();  // (indented code)
+        cur_.depth = static_cast<u8>(std::min<size_t>(lists.size(), 255));
+        if (para_.empty() && ind - base >= 4) return cur_.kind = NoteLine::kIndented, verbatim(place(body), place(body) + body.size()), step();  // (indented code)
 
-        if (opens && callout(body)) return step();
+        if (opens && callout(body)) {
+            cur_.title = true;
+            cur_.callout = static_cast<i32>(callouts_.back().first);
+            return step();
+        }
         // The list items it starts, and a task.
         if (!rule_line(body)) {
             for (size_t n = 0, k = 0; k < kMostNest && (n = bullet(body)) != 0; ++k) {
@@ -252,15 +309,22 @@ private:
                 const u32 was = ind;
                 ind += static_cast<u32>(n) + (str_trim(after).empty() || gap > 4 ? 1 : gap);
                 lists.push_back(ind);
+                cur_.item = true;
+                cur_.depth = static_cast<u8>(std::min<size_t>(lists.size(), 255));
+                cur_.mark = in_line(body);
                 body = str_trim(after);
+                cur_.text = body.empty() ? cur_.mark + static_cast<u32>(n) : in_line(body);
                 if (body.empty()) return step();
                 if (body.size() >= 3 && body[0] == '[' && body[2] == ']' && (body[1] == ' ' || body[1] == 'x' || body[1] == 'X') && (body.size() == 3 || body[3] == ' ' || body[3] == '\t')) {
-                    task(body, was);
+                    cur_.box = in_line(body);
+                    cur_.text = cur_.box + 3;
+                    if (!lines_) task(body, was);
                     body = str_trim(body.substr(3));
+                    if (!body.empty()) cur_.text = in_line(body);
                     if (body.empty()) return step();
                     break;
                 }
-                if (gap > 4) return verbatim(place(body), place(body) + body.size()), step();  // (indented code in the item)
+                if (gap > 4) return cur_.kind = NoteLine::kIndented, verbatim(place(body), place(body) + body.size()), step();  // (indented code in the item)
             }
         }
         if (fence_line(body, &mark, &len)) {
@@ -274,6 +338,7 @@ private:
             c.quote = depth_;
             note_.cells.push_back(std::move(c));
             fence_ = {true, mark, len, depth_, lists.empty() ? 0 : std::min(lists.back(), ind)};
+            cur_.kind = NoteLine::kFence;
             return step();
         }
         if (const u32 level = heading_level(body)) {
@@ -283,19 +348,21 @@ private:
             if (const size_t end = t.find_last_not_of('#'); end == kNone) t = {};
             else if (end + 1 < t.size() && (t[end] == ' ' || t[end] == '\t')) t = str_trim(t.substr(0, end));
             note_.headings.push_back({std::string(t), line_, level});
+            cur_.kind = NoteLine::kHeading, cur_.level = static_cast<u8>(level);
             add(t);
             flush();
             return step();
         }
         if (rule_line(body)) {
             flush();
+            cur_.kind = NoteLine::kRule;
             return step();
         }
         if ((body.starts_with("$$") || body.starts_with("\\[")) && line_ >= no_math_to_)
-            if (const size_t to = display_math(next, body)) return to;
+            if (const size_t to = display_math(next, body)) return cur_.kind = NoteLine::kMath, to;
         if (body[0] == '<')
-            if (const size_t to = html(at, next, body)) return to;
-        if (para_.empty() && definition(body)) return step();
+            if (const size_t to = html(at, next, body)) return cur_.kind = NoteLine::kHtml, to;
+        if (para_.empty() && definition(body)) return cur_.kind = NoteLine::kDefinition, step();
         if (body[0] == '|') {  // (a table's row by itself: a ` in one cell does not pair with one in the next row)
             flush();
             add(body);
@@ -594,12 +661,12 @@ private:
     };
     void add(std::string_view s) {
         if (s.empty()) return;
-        if (!para_.empty()) para_ += '\n';
+        if (!para_.empty()) para_ += '\n', cur_.head = pieces_.front().line;
         pieces_.push_back({static_cast<u32>(para_.size()), place(s), line_});
         para_ += s;
     }
     void flush() {
-        if (!para_.empty()) inline_read();
+        if (!para_.empty() && !lines_) inline_read();
         para_.clear();
         pieces_.clear();
         underlinable_ = false;
@@ -859,6 +926,10 @@ private:
     std::string para_;
     std::vector<Piece> pieces_;
     bool underlinable_ = false;  // (the paragraph can be a heading, underlined)
+    // For read_lines alone: the lines so far, the one being read, and where it starts.
+    std::vector<NoteLine>* lines_ = nullptr;
+    NoteLine cur_;
+    size_t start_ = 0;
 };
 
 }  // namespace
@@ -875,6 +946,8 @@ Note note_read(std::string_view text) {
     if (text.size() >= (u64{1} << 31)) text = {};  // (places are 32 bits)
     return Reader(text).read();
 }
+
+std::vector<NoteLine> note_lines(std::string_view text, std::vector<NoteCallout>* callouts) { return Reader(text).read_lines(callouts); }
 
 std::string note_cell_code(std::string_view text, const NoteCell& cell) {
     std::string out;
@@ -912,6 +985,8 @@ std::vector<u32> note_cell_cuts(std::string_view text, const NoteCell& cell) {
     }
     return out;
 }
+
+size_t note_tag_length(std::string_view s) { return tag_length(s); }
 
 bool note_file(std::string_view path) {
     const std::string_view name = path_base(path);

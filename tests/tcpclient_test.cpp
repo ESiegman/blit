@@ -1,7 +1,7 @@
 // A TCP connection for the scripts (tcpclient.hpp) to a server of the
 // test's own on this machine: bytes both ways, a large answer taken in
 // pieces, the other end closing, a port nobody listens on, and one let go
-// of while it is open.
+// of while it is open; and datagrams both ways (UDP).
 #include <netinet/in.h>
 #include <poll.h>
 #include <sys/socket.h>
@@ -99,6 +99,30 @@ int main() {
         pollfd p{there, POLLIN, 0};
         check("still open", ::poll(&p, 1, 20) == 0 ? "yes" : "no", "yes");
         ::close(there);
+    }
+    {
+        const int udp = ::socket(AF_INET, SOCK_DGRAM, 0);
+        sockaddr_in u{}, from{};
+        u.sin_family = AF_INET;
+        u.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+        socklen_t ulen = sizeof u, flen = sizeof from;
+        check("a UDP port", ::bind(udp, reinterpret_cast<sockaddr*>(&u), sizeof u) == 0 && ::getsockname(udp, reinterpret_cast<sockaddr*>(&u), &ulen) == 0 ? "yes" : "no", "yes");
+        TcpClient c("127.0.0.1", ntohs(u.sin_port), 5000, notify, TcpClient::kUdp);
+        c.send("one"), c.send("two");
+        char buf[64];
+        std::string got;
+        for (int i = 0; i < 2; ++i)
+            if (const ssize_t n = ::recvfrom(udp, buf, sizeof buf, 0, reinterpret_cast<sockaddr*>(&from), &flen); n > 0) got += std::string(buf, static_cast<size_t>(n)) + "|";
+        check("a datagram each", got, "one|two|");
+        for (const std::string_view back : {"a", "", "bc"}) (void)::sendto(udp, back.data(), back.size(), 0, reinterpret_cast<sockaddr*>(&from), flen);
+        got.clear();
+        size_t came = 0;
+        for (int i = 0; i < 10'000 && came < 3; ++i, ::usleep(1000))
+            for (const std::string& g : c.take().datagrams) got += g + "|", ++came;
+        check("each as it came, an empty one too", got, "a||bc|");
+        ::close(udp);
+        c.send("x");
+        check("nobody there", until(c, &in, [](const auto& l) { return l.state == TcpClient::kClosed; }).why, "Connection refused");
     }
     int left = -1;
     {

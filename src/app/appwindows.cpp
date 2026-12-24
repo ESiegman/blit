@@ -375,6 +375,11 @@ void App::window_close(u32 id) {
         if (x->id == id) gone = std::move(x);
     std::erase_if(windows_, [](const std::unique_ptr<AppWindow>& x) { return !x; });
     if (drive_window_ == id) drive_window_ = 0;
+    if (gone->font) {  // (its font, a page of the atlas: out of it before it goes)
+        if (!zoom_sync(false)) zoom_sync(true);
+        gone->font.reset();
+        zoom_fit();  // (its zoomed splits, at the first window's scale now)
+    }
     if (gone->sdl) {
         gpu_->drop_window(gone->gpu);
         SDL_DestroyWindow(gone->sdl);

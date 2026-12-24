@@ -5,9 +5,7 @@
 // text's own form of it back. What a JWT or Base64 holds is not kept among
 // the answers, nor said in a message. "Cycle the number's base" writes the
 // literal at the cursor in the next base (0x10, 16, 0b10000, 0o20, Verilog's
-// 8'hFF, 8'd255 ... the same way); and a calculator: "Calculate…" (or Vim's
-// :Calc EXPR) works an expression out, its answer listed in decimal, hex
-// and binary, Enter putting the one chosen in at the cursor.
+// 8'hFF, 8'd255 ... the same way).
 #include <ctime>
 
 #include "appnumber.hpp"
@@ -133,25 +131,6 @@ void NumberFeature::cycle() {
     ed.move_to(ls + n.start, false);
     docs_.vim_attach();
     status_.redraw();
-}
-
-void NumberFeature::calc_open(const std::string& expr) {
-    auto answer = [this](const std::string& typed) {
-        CalcValue v;
-        std::string why;
-        if (!calc_eval(typed, &v, &why)) return status_.notify("Calculate: " + why, 1);
-        std::vector<std::string> rows = calc_rows(v);
-        const u64 doc = docs_.front_doc()->id;
-        status_.notify(typed + " = " + rows[0]);
-        status_.find_preview_item(typed + " =", rows, 0, nullptr, [this, doc, rows](int i) {
-            Doc* d = docs_.find_doc(doc);
-            if (!d || d != docs_.front_doc() || i < 0 || static_cast<size_t>(i) >= rows.size() || d->read_only) return;
-            docs_.paste(rows[static_cast<size_t>(i)]);
-            status_.redraw();
-        }, nullptr);
-    };
-    if (!expr.empty()) return answer(expr);
-    status_.ask("Calculate", {}, answer);
 }
 
 }  // namespace blit

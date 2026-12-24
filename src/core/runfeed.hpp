@@ -61,12 +61,20 @@ inline constexpr size_t kFeedLogBytes = 64u << 10;
 
 // A run kept (its id set), with the numbers it gives (feed_run_metrics).
 bool feed_add(StateDb& db, FeedRun& r, std::string* why = nullptr);
-// Numbers measured at `commit` (run_id 0: by no run of the feed's).
+// Numbers measured at `commit` (run_id 0: by no run of the feed's; such a
+// one's with no commit are not kept, a run's are).
 bool feed_metrics_add(StateDb& db, const std::string& commit, const std::string& branch, i64 run_id, i64 at, const std::vector<FeedMetric>& m, std::string* why = nullptr);
 // The newest runs first, `most` at most (their logs left out).
 std::vector<FeedRun> feed_recent(StateDb& db, size_t most);
 // One run, its log with it.
 std::optional<FeedRun> feed_get(StateDb& db, i64 id);
+// The last run of a kind (of task `name`; "" whichever), its log with it, those
+// stopped left out; `ended`: the one that ended then (0: any), `before`: an
+// earlier one than that run (its id; 0: any).
+std::optional<FeedRun> feed_last(StateDb& db, const std::string& kind, const std::string& name, i64 ended = 0, i64 before = 0);
+// The sizes in bytes a build gave: its program's, and those measured at its
+// commit from its end until the next build of any task ended.
+std::vector<FeedMetric> feed_sizes_of(StateDb& db, const FeedRun& r);
 // The commits anything was kept at, the most recently seen first.
 std::vector<std::string> feed_commits(StateDb& db);
 // A commit's numbers, the last measured of each name; and its runs, oldest first.

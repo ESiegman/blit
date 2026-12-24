@@ -38,6 +38,9 @@ colours, with:
   or for something to happen);
 - a graph of those frames, a bar each, against the display's budget (a
   line: 6.9 ms at 144 Hz), amber over it and red over twice it;
+- the display's rate as measured, and how many of the last 240 frames
+  drawn while something moved missed their refresh (see
+  [frame pacing](#frame-pacing));
 - each subsystem's share of a frame, its last and its average in ms: the
   input (keys, the mouse, a worker's news), the terminals, the language
   servers, Lua (plugins' timers and events), files and git, the layout,
@@ -59,6 +62,39 @@ are kept, whether the HUD is on or not, for a crash report of blit's own
 handler writes them with the last frame's time and the memory, each with
 how long before the crash it ran.
 
+### Frame pacing
+
+Frames are timed to the display's refreshes (src/editor/framepace.hpp, which
+is played displays of 60 to 144 Hz and one of a varying rate by
+tests/framepace_test.cpp):
+
+- While something moves (a scroll, the cursor's glide), a frame is drawn for
+  each refresh, and what moves goes a whole refresh's worth in each, however
+  unevenly the main loop wakes.
+- When all that moves is a fade (the scroll thumb going, the pulse on a line
+  jumped to), about 60 frames a second are drawn: every second refresh at
+  120 Hz, every fourth at 240 Hz. A key typed meanwhile does not wait for it.
+- When nothing moves, none are.
+- The rate is the one the system gives until the frames' times on the screen
+  say otherwise: 59.94 Hz, a compositor that shows every other frame, or a
+  display that follows the frames (variable refresh), where the motion goes
+  by the clock instead.
+- On a Mac the window's display link says when the refreshes are. It asks a
+  ProMotion display for its full rate while something moves and for about 60
+  during a fade, and rests otherwise, so that the display can slow down.
+
+The times on the screen come from Metal's presented handlers, from
+VK_KHR_present_wait, or, without that, from when the swapchain has an image
+free again.
+
+`blit --bench pace FILE` scrolls a window for four seconds and prints what
+came of it: `display_hz`, the rate measured; `shown`, the frames whose time
+is known; `dropped`, the refreshes that had no new frame. `--bench idle`
+counts the frames an idle window draws. `tests/framerate.py BLIT --strict
+--seconds 5` runs both at 60 and 120 Hz, in windows of display servers of its
+own (Weston, Xvfb), and fails if one frame is dropped. That is for a machine
+with nothing else to do: as a test in ctest it allows a few.
+
 ## Layout
 
 The sources are in a folder for each library they are compiled into, from
@@ -77,9 +113,9 @@ src/sign/     blit_sign: release signatures
 src/gpu/      blit_gpu: the GPU (Vulkan; Metal on a Mac) and pictures read into pixels; on a Mac, the editor's other Objective-C
 src/editor/   the editor (blit) but App: the engines, models and views its features use, the renderer, the tabs' views
 src/app/      the editor (blit): App, its features (app*.cpp) and main.cpp
-src/agent/    blit-agent, which runs on another machine: its source, its protocol, its builds for Linux (build.sh, check.sh)
+src/agent/    blit-agent, which runs on another machine: its source, its protocol, its builds for Linux and Windows (build.sh, check.sh; windows/ has what Windows does otherwise)
 src/alloc/    blit_alloc, the allocation sampler a profile puts into the program
-agents/bin/   the Linux agents src/agent/build.sh builds here (not in git: a configure fetches a release's, cmake/agents.cmake)
+agents/bin/   the agents src/agent/build.sh builds here (not in git: a configure fetches a release's, cmake/agents.cmake)
 ```
 
 The editor's files are split by one rule: App and its features, the files
@@ -133,11 +169,12 @@ src/editor/git.*            git: running it on a thread of its own, reading what
 src/app/appgit.cpp          the Git tab, marks beside changed lines, blame, diff tabs, files read again
 src/editor/textbox.hpp      text as cells, for popups and the panel
 src/syntax/grammars.*       fetching and building tree-sitter grammars
-src/syntax/owngrammars.*    the grammars that are part of blit (gccmd/: GCC's machine descriptions; sql/: SQL), with their queries
+src/syntax/owngrammars.*    the grammars that are part of blit (gccmd/: GCC's machine descriptions; sql/: SQL; http/: network requests), with their queries
 src/syntax/syntax.*         tree-sitter worker: loading grammars and queries, parsing, highlighting
 src/core/highlight.hpp      style runs, shared between the worker and the renderer
 src/base/match.*            Lua-pattern and regex matchers for query predicates
 src/view/grid.*             visible text -> cell grid
+src/view/gridshown.cpp      rows of it that show something else than their line's text (a note's lines drawn)
 src/editor/render.*         a frame: the cells of each view and box, the uniforms and the draws
 src/editor/frame.hpp        what a frame shows (views, popups, pictures, theme) as plain data, for the painters: render.hpp is the GPU's, which few files need
 src/base/process.*          starting programs, the one way: argv, environment, folder, pipes close-on-exec, default signals, a time limit and a stop (CI: .github/ci/greps.py)
@@ -166,6 +203,8 @@ src/app/appremote.cpp       files from another machine in the editor: read on a 
 src/core/profile.*          profiles: recording with perf or xctrace (here or on another machine), reading what they record
 src/app/appprofile.cpp      the Profile tab, a profile's tab (flame graph, functions), inline performance labels
 src/core/term.*             a terminal's screen: an xterm-compatible parser, colours, the history
+src/core/termkeep.*         terminals that outlive blit: the process each one's program runs under (`blit --keep-terminal`), started, joined, ended
+src/core/keptoutput.*       what a kept terminal wrote last, in the sizes it had, for the blit that joins it
 src/agentcore/pty.*             programs under a pseudo-terminal (built into the agent too)
 src/app/appterm.cpp         terminal tabs: the shell (here or remote), drawing, keys, selection, scrollback; the split along the bottom
 src/app/appcommands.cpp     the command list: each area's commands gathered, the command search, the keys for what had none
@@ -213,19 +252,23 @@ src/editor/kanban.*         the project board's cards and columns, and a move as
 src/editor/notetasks.*      the Tasks tab's rows, by when tasks are due, by day or by note; what waits for what, and loops of it; a task ticked in its note
 src/editor/noterepeat.*     the day a task that repeats is due again
 src/editor/notelinks.*      links between notes: the note one names, names completed after [[, mentions without one, the edits a move asks for, the Links and Tags tabs' rows
+src/editor/notelive.*       a note's lines drawn as they mean, for where it is edited, each character with its column in the text; the blocks drawn as one
+src/editor/notelists.*      a note's lists by the keys: an item in or out a level, up or down, a new one, numbers counted again
 src/editor/sqldb.*          the databases SQL runs on, an adapter each: tables listed, statements checked without being run, run; sqltext.* reads the SQL
 src/editor/notesdb.*        every note in one SQLite full-text index: the folder looked through, what changed read again, searched by words, tag: and path:
 src/editor/notesindex.*     that index kept current off the main thread (the folder watched, blit's own saves), and asked
 src/app/appnotes.cpp        "Find in notes…" and the notes' other commands, the notes folder's index started when first asked for, the Notes window opened or handed to
 src/app/appnotelinks.cpp    links between notes: completed, followed (the note made), peeked at, rewritten when a note moves; the Links and Tags tabs
 src/app/appkanban.*         the project board: TODO comments and tasks as cards in columns, decision records beside them
+src/app/appnotelive.cpp     a note shown finished as it is edited: which lines are drawn, their rows, the clicks on them, the keys of lists and tables
+src/app/appnoteresults.cpp  a note's live results: read again as their project or file changes, put into a note, frozen at a run
 src/app/appnotetasks.cpp    the Notes window's Tasks tab: every note's tasks, drawn, ticked in their notes
 src/app/appmarkdown.cpp     the Markdown preview's tab: drawn again as the file changes, following its cursor, links, pictures
 src/app/appimage.cpp        pictures: read on threads of their own and put on the GPU; an image file's tab (zoom, move)
 src/gpu/picture.h           image files and PDF pages read into pixels (C); src/gpu/picture_mac.m does it with macOS's ImageIO and CoreGraphics,
                             src/gpu/picture_linux.cpp with libpng, libjpeg-turbo, giflib, libwebp, librsvg loaded when first wanted, and poppler's programs run apart
 src/app/apppdf.cpp          a PDF's tab: pages drawn on a thread of their own as they come into view, zoomed, scrolled
-src/agent/                  the agent: what it and blit say to one another, the program, its build for Linux (Docker), its check, its release (publish.sh) and the release it names (agents.cmake)
+src/agent/                  the agent: what it and blit say to one another, the program, its build for Linux and Windows (Docker), its check, its release (publish.sh) and the release it names (agents.cmake)
 src/core/keymap.*           key mappings: Vim's key notation, the table of mappings, what keys typed so far add up to
 src/core/job.*              programs run in the background for scripts, on threads of their own
 src/editor/engine.*         engines run with no terminal tab, here or on another machine: pipes or a pseudo-terminal, lines and JSON lines on the run's thread, a time limit, a cancel, `which` kept per machine
@@ -586,11 +629,13 @@ python3 tests/drive/run.py lua build-debug/blit  # scripts: settings, mappings, 
 python3 tests/drive/run.py start build-debug/blit  # the start screen and the list of what was opened lately (a scratch one)
 python3 tests/drive/run.py session build-debug/blit  # sessions: kept on quit and when the folder changes, brought back by each way of opening a folder, with each file's chosen language
 python3 tests/drive/run.py remote build-debug/blit  # another machine's files, git and language server, through tests/fake-ssh.sh (BLIT_FAKE_SLOW=SECONDS makes it a slow host; BLIT_AGENT_LEVEL=1 acts as an old agent)
+python3 tests/drive/run.py windowsmachine build-debug/blit  # a Windows machine (tests/fake-windows.py behind tests/fake-ssh.sh, a folder its C:), its PowerShell terminal, MSVC's errors, and its WSL distributions
 python3 tests/drive/run.py slurm build-debug/blit  # batch jobs against stand-ins for sbatch, squeue, scontrol and scancel: submitted, watched while queued, done, followed, cancelled, an array, #SBATCH too late, a refusal
 python3 tests/drive/run.py agent build-debug/blit  # the agent outlives the connection: what it keeps running taken back, connecting again by itself (and its limits), when the agent ends
 python3 tests/drive/run.py profile build-debug/blit  # profiling tests/profile/spin.c here and through tests/fake-ssh.sh (skipped with no profiler)
 python3 tests/drive/run.py term build-debug/blit  # terminals: a shell's output, size, keys, copy and paste, here and through tests/fake-ssh.sh;
                                                   # the split Ctrl+` shows and hides, and the questions about programs still running
+python3 tests/drive/run.py kept build-debug/blit  # terminals that outlive blit: a build and a shell through a quit, a kill -9 and an update, joined again; the list of them; one left idle ending
 python3 tests/drive/run.py keys build-debug/blit  # the command search, the new keys, Back and Forward through the jumps, and every command run from the search
 python3 tests/drive/run.py debug build-debug/blit  # debugging tests/debug/count.c here and through tests/fake-ssh.sh (skipped with no debugger); a .py program and a pytest test under debugpy (blit's copy fetched from a wheel of the tests' own; live with uv's, where it has them)
 python3 tests/drive/run.py python build-debug/blit  # the project's Python: each project and subproject's, found again when a venv comes or goes, pinned, chosen and kept, in the status bar, the console's and the language server's (stand-in Pythons)
@@ -599,6 +644,7 @@ python3 tests/drive/run.py lsp build-debug/blit  # language servers against the 
 python3 tests/drive/run.py build build-debug/blit  # the Build tab (each kind of folder, init.lua's systems, running), a fake build's problems (F8, Cmd+click) and new projects (a stand-in vcpkg)
 python3 tests/drive/run.py problems build-debug/blit  # problems from init.lua's own patterns (the manual's for Questa, Xcelium and UVM) and the tasks that name them, a failed run's, and from SARIF, GCC's JSON and logs
 python3 tests/drive/run.py markdown build-debug/blit  # the Markdown preview: tests/markdown/*.md against what they should draw, Mermaid, typing, Cmd+Shift+V, coloured code
+python3 tests/drive/run.py alldocs build-debug/blit  # "Search the documentation…": every source's answers in one list, one left out, each opened, on another machine
 python3 tests/drive/run.py notes build-debug/blit  # "Find in notes…": rows as they are typed, one opened at its line, a note saved here or written by another program found; the Notes window opened from each place, its session, what it leaves out, notes made, linked and captured
 python3 tests/drive/run.py notebook build-debug/blit  # a notebook's view: each kind of output, from the command line, following the cursor, clicks, Cmd+Shift+V, broken notebooks; cells run in its kernel: outputs shown and saved, errors, an interrupt, a restart, run all, on another machine (a slow one too), IPython where python3 has it, a long output taken in as it comes, NaN, the terminal's width, the status bar, the picture cache pruned, no process left
 python3 tests/drive/run.py unicode build-debug/blit  # characters made of several code points: the cursor over them, their widths, accents drawn over their letter
@@ -621,6 +667,17 @@ host" on this machine, in a scratch home, so the agent is copied and
 started as it would be there. The 32-bit ARM and RISC-V agents are run
 where they would be, in containers of those kinds Docker emulates, when
 Docker has a `debian:stable-slim` image for each.
+
+A Windows machine is stood in for the same way: with `$BLIT_FAKE_WINDOWS`
+naming a folder, `tests/fake-ssh.sh` has `tests/fake-windows.py` answer as
+PowerShell would, the folder as its `C:`, and a build with tests offers its
+own agent as the Windows one (`BLIT_AGENT_STANDIN`). The Windows agent
+itself is asked everything blit asks of it by `tests/windows_agent.py
+blit-agent-windows-x86_64.exe`, on Windows or under Wine (`--all`: nothing
+may be skipped); `--ssh HOST` has it copied and started through sshd as blit does
+it, and `--wsl NAME` runs the Linux agent in a distribution, which builds and
+debugs a CMake project there. The **agents** workflow runs all three on
+GitHub's Windows.
 
 A run with no window of its own (scripted, offscreen, or a benchmark)
 neither reads nor writes the list of files and folders opened lately;
@@ -805,9 +862,10 @@ The workflows in `.github/workflows/` run on GitHub Actions:
   (labelled `flaky`). It also writes each test's seconds per OS
   (`test-seconds-linux.txt`, `test-seconds-macos.txt`), which the next
   runs split the parts by.
-- **agents** (a change to the Linux agents' sources): the agents built for
-  x86_64, aarch64, armv7 and riscv64 (QEMU for the last three) and each
-  started. They are not kept in git: `src/agent/agents.cmake` names a
+- **agents** (a change to the agents' sources): the agents built for
+  Linux on x86_64, aarch64, armv7 and riscv64 (QEMU for the last three) and
+  for Windows on x86_64 (MinGW-w64), and each started, Windows's on a Windows machine
+  (`tests/windows_agent.py`). They are not kept in git: `src/agent/agents.cmake` names a
   GitHub release, `agents-HASH` (the hash of the sources they were built
   from, `src/agent/check.sh --hash`), with each one's SHA-256, and a
   configure fetches them into the build folder's `agents/`
@@ -819,7 +877,8 @@ The workflows in `.github/workflows/` run on GitHub Actions:
   names them in agents.cmake is opened. A fetch that fails leaves blit
   without that agent (a warning); a sum that differs stops the configure.
 - **release** (a version tag such as `v1.2.3`, or by hand): `blit.app`, the
-  AppImage and the tarball, with the installer, on the Releases page.
+  AppImage and the tarball, with the installer, on the Releases page. A tag
+  such as `v1.3.0-rc.1` makes a pre-release, for the preview channel.
 - **vendored** (Mondays): what `third_party/` keeps, asked of OSV for
   advisories at the version kept, and checked for newer releases
   (`.github/ci/vendored.py`); an advisory opens an issue.

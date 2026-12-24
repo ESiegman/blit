@@ -59,6 +59,12 @@ void TraceIndex::span(u32 track, u64 t0, u64 t1, std::string_view nm, u64 corr, 
     spans_.push_back(s);
 }
 
+void TraceIndex::span_of(std::string_view cat, std::string_view place) {
+    if (spans_.empty()) return;
+    if (!cat.empty()) spans_.back().cat = name(cat);
+    if (!place.empty()) spans_.back().place = name(place);
+}
+
 void TraceIndex::instant(u32 track, u64 t, std::string_view nm) {
     if (track < tracks_.size()) instants_[track].push_back({t, name(nm)});
 }

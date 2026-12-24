@@ -38,12 +38,14 @@ std::string note_captured(std::string_view text, std::string_view path, u64 line
 // A line put after everything `have` says: a line break first, if it does
 // not end with one.
 std::string note_line_after(std::string_view have, std::string_view line);
+// The same for a part of its own (a quote): with an empty line before it.
+std::string note_part_after(std::string_view have, std::string_view part);
 
 // The notes to link to, by path, each with its other names after it: what
 // its row says, and the link that names it ("Compilers", "Compilers|COP
 // 4020" by another name, "math/Groups" where two notes are called Groups).
 struct NoteChoice {
-    std::string row, link;
+    std::string row, link, path;  // (path: from the notes folder)
 };
 std::vector<NoteChoice> note_choices(const std::vector<NoteInfo>& notes);
 // The link written: [[Compilers]], or with text of its own shown

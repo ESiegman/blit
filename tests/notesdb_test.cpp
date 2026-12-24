@@ -140,10 +140,29 @@ static void test_kept() {
         check("all a task says", t.text + " " + t.repeat + " " + t.last + " " + std::to_string(t.streak) + " " + std::to_string(t.effort) + " " + t.id + " " + std::to_string(t.needs.size()) + " " + (t.needs.empty() ? "" : t.needs.back()), "Scales every:week 2024-12-29 3 90 scales 2 x");
     }
     std::filesystem::remove(dir + "/Words.md");
+    put("Cards.md", "# Trees\n\nQ: What is a leaf? id:leaf\nA: A node with\nno child.\n");
+    (void)scan(*db);
+    std::string cards;
+    for (const NoteCardIn& c : db->cards()) cards += c.path + ":" + std::to_string(c.card.line) + " " + c.card.heading + " " + c.card.id + " " + std::to_string(c.card.id_from) + "-" + std::to_string(c.card.id_to) + " " + c.card.question + " " + c.card.answer + ";";
+    check("the cards", cards, "Cards.md:2 Trees leaf 28-35 What is a leaf? A node with\nno child.;");
+    std::filesystem::remove(dir + "/Cards.md");
     (void)scan(*db);
     std::string links;
     for (const NoteLink& l : db->links("Compilers.md")) links += (l.embed ? "!" : "") + l.target + "#" + l.heading + "|" + l.text + ";";
     check("a note's links", links, "Grammars#LL(1)|LL;!tree.png#|300;");
+}
+
+static void test_pdf_links() {
+    std::unique_ptr<NotesDb> db = open();
+    if (!db) return;
+    put("Clocks.md", "> set\n>\n> [RM, page 4](/ds/RM.PDF#page=4&text=set%20by) and [all](/ds/RM.pdf), [[RM.pdf#Page]], [web](x.html#page=2)\n");
+    dated("Clocks.md", 700);
+    scan_file(*db, dir + "/Clocks.md");
+    std::string got;
+    db->each_pdf_link([&](const std::string& note, i64 modified, const NoteLink& l) { got += note + " " + (modified > 0 ? "" : "?") + l.target + "#" + l.heading + ";"; });
+    check("links to a PDF's page, with their note", got, "Clocks.md /ds/RM.PDF#page=4&text=set%20by;");
+    std::filesystem::remove(dir + "/Clocks.md");
+    scan(*db);
 }
 
 static void test_found() {
@@ -347,6 +366,7 @@ int main() {
     check("where it is kept", db_path.substr(0, db_path.size() - 22), top + "/cache/notes/My_Notes-");
     notes_made();
     test_kept();
+    test_pdf_links();
     test_found();
     test_changes();
     test_linked();

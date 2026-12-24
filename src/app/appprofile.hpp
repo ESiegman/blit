@@ -76,6 +76,12 @@ public:
     void trace_pick();
     void trace_open(const std::string& path);
     void trace_memory();
+    // "Show the trace's calls between modules…" (tracecalls.hpp): of the
+    // range chosen in the trace in front, or the window it shows, the
+    // modules asked for, then a diagram tab. And an arrow of it followed:
+    // that span chosen in the trace's tab (false: it is closed).
+    void trace_calls_pick();
+    bool trace_span_go(u64 tab, u32 span);
     bool trace_loading() const;
     void trace_layout(FrameDesc& fd);
     bool trace_key(const SDL_KeyboardEvent& k);
@@ -125,6 +131,8 @@ private:
     u64 prof_definition(const Doc& d, const ProfileFunc& f) const;
     void trace_paint(const struct TraceTab& t, u32 after, int left, int top);  // (its tracks in pixels, over their cells)
     void trace_go_source(struct TraceTab& t);
+    void trace_calls_ask(u64 tab, int by, u64 t0, u64 t1);  // (by: a CallsBy, or -1: the best)
+    void trace_calls_draw(u64 tab, int by, std::vector<std::string> modules, u64 t0, u64 t1);
     void trace_range_profile(struct TraceTab& t);
     bool trace_hit(int px, int py, Pane** pane, Doc** doc, u32* row, u32* col);
     BufferAccess& docs_;

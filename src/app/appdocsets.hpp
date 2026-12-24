@@ -8,12 +8,19 @@
 
 namespace blit {
 
+class DocNames;
+
 class DocsetsFeature {
 public:
     DocsetsFeature(BufferAccess& docs, PanelHost& panels, Status& status) : docs_(docs), panels_(panels), status_(status) {}
-    bool open(size_t set, const std::string& path, const std::string& title = {});
+    // A page of the docset in the folder `dir` (its path there, with its #anchor).
+    bool open_in(const std::string& dir, const std::string& path, const std::string& title = {});
     bool lookup(const std::string& name);
-    void entries(std::vector<std::string>* items, std::vector<std::pair<size_t, std::string>>* where);
+    // (Worker's calls, for "Search the documentation".) The docsets there
+    // are, with when each last changed; and their entries, added (`wrong`:
+    // those that cannot be read).
+    static std::string names_stamp();
+    static void names(DocNames* to, std::string* wrong);
     void search();
     static bool is_markup_path(const std::string& path);
     void markup_open();

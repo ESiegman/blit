@@ -105,8 +105,9 @@ struct NoteCell {
     u32 indent = 0;    // the columns the fence is in by
     u32 quote = 0;     // the >s it is in
     bool closed = false;  // it has its closing fence
-    // What the cell above it said, saved in the note: not a cell to run.
-    bool output() const { return lang == "output"; }
+    // What the cell above it said, saved in the note, or a live result
+    // (noteresult.hpp): not a cell to run.
+    bool output() const { return lang == "output" || lang == "result"; }
 };
 
 struct NoteFront {
@@ -133,6 +134,40 @@ struct Note {
 // what is not closed ("[[Note", "$x") is text.
 Note note_read(std::string_view text);
 
+// What a line of a note is: for what shows a note's lines one by one, each
+// where it is (notelive.hpp). In what note_read makes of it all.
+struct NoteLine {
+    enum Kind : u8 {
+        kBlank,
+        kText,       // a paragraph's, or a table's: what it says is for the reader of it
+        kHeading,    // of a level (# or ##, or with a line of = or - under it)
+        kUnderline,  // that line of = or -
+        kRule,       // ---
+        kFence,      // ```python
+        kCode,       // and its code
+        kFenceEnd,
+        kIndented,   // code, by its indentation
+        kMath,       // $$ to $$, each line
+        kHtml,       // a comment, <pre> and the like, each line
+        kDefinition, // [label]: address
+        kFront,      // the front matter, its ---s with it
+    } kind = kBlank;
+    u8 level = 0;      // a heading's
+    u8 quote = 0;      // the >s it is in
+    u8 depth = 0;      // the list items it is in
+    bool item = false; // it starts one (the innermost)
+    bool title = false;  // it is a callout's first line
+    i32 callout = -1;  // the innermost callout it is in, of note_lines' own
+    u32 text = 0;      // where what it says starts, past the >s, bullets and [ ] in front of it (in the line)
+    u32 mark = 0;      // where the innermost item's bullet is (in the line)
+    u32 box = ~0u;     // and its task's [ (~0u: it is none)
+    u32 head = 0;      // the first line of the lines that go together: a paragraph's, a cell's, math's
+    bool operator==(const NoteLine&) const = default;
+};
+// Every line's, in order (a text that ends with a line break has an empty
+// one after it, as an editor has it), and the callouts.
+std::vector<NoteLine> note_lines(std::string_view text, std::vector<NoteCallout>* callouts);
+
 // A cell's code by itself: each line without the quote's >s and the
 // indentation of its fence.
 std::string note_cell_code(std::string_view text, const NoteCell& cell);
@@ -140,6 +175,9 @@ std::string note_cell_code(std::string_view text, const NoteCell& cell);
 // For each line of its code, the bytes of that in front of it. (A tab
 // that goes past the fence's column is left: it is code's too.)
 std::vector<u32> note_cell_cuts(std::string_view text, const NoteCell& cell);
+
+// How long the tag at s's start is, after its #, which is left out ("nested/tag"); 0: none.
+size_t note_tag_length(std::string_view s);
 
 // Whether a file is a note by its name (.md), and what a note is called: its
 // file's name without the .md ("classes/Compilers.md": "Compilers").

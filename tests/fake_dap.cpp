@@ -125,6 +125,7 @@ std::map<std::string, std::vector<std::pair<long, long>>> loads_later;  // (by f
 bool raises = false;    // (and it raises an exception)
 bool catching = false;  // the exceptions uncaught or raised are stopped at
 bool gdb = false;       // as gdb (BLIT_FAKE_DAP_GDB)
+bool early = false;     // "initialized" said as soon as it is, as gdb has it (BLIT_FAKE_DAP_EARLY, or as gdb)
 long attach_seq = -1;   // (as gdb, its attach not answered yet)
 // Python and native together (BLIT_FAKE_DAP_MIXED): as debugpy, a .py
 // program's process is 4242, its thread's system id 4242 and its Python
@@ -393,6 +394,7 @@ int main(int argc, char** argv) {
     if (const char* w = std::getenv("BLIT_FAKE_DAP_WAVE64"); w && *w) wave64 = true;
     if (const char* g = std::getenv("BLIT_FAKE_DAP_GDB"); g && *g) gdb = true, std::fprintf(stderr, "blit-debugger: gdb\n");
     if (const char* m = std::getenv("BLIT_FAKE_DAP_MIXED"); m && *m) mixed = true;
+    if (const char* e = std::getenv("BLIT_FAKE_DAP_EARLY"); gdb || waves || (e && *e)) early = true;
     const bool defaults = !std::getenv("BLIT_FAKE_DAP_NODEFAULTS");
     std::string body;
     while (read_message(&body)) {
@@ -420,6 +422,7 @@ int main(int argc, char** argv) {
             respond(v, true, R"({"supportsConfigurationDoneRequest":true,"supportsCompletionsRequest":true,"supportsFunctionBreakpoints":true,)"
                              R"("supportsExceptionFilterOptions":true,"supportsExceptionInfoRequest":true,"exceptionBreakpointFilters":[)" + filters + "]" +
                                  (restart && *restart ? std::string(",\"supportsRestartRequest\":true}") : std::string("}")));
+            if (early) event("initialized");
         } else if (command == "restart") {
             respond(v, true);
             output("restarted\n");
@@ -431,7 +434,7 @@ int main(int argc, char** argv) {
             send("{\"seq\":" + std::to_string(seq++) + ",\"type\":\"request\",\"command\":\"runInTerminal\",\"arguments\":" + r + "}");
             program = std::string(a["program"].str());
             respond(v, true);
-            event("initialized");
+            if (!early) event("initialized");
         } else if (command == "launch") {
             // (A module run, as debugpy runs pytest: "its file" is that of the
             // first argument, as pytest names a test, in the folder it runs in.)
@@ -464,14 +467,14 @@ int main(int argc, char** argv) {
                 std::fclose(f);
             }
             respond(v, true);
-            event("initialized");  // (as lldb-dap has it: once there is something to configure)
+            if (!early) event("initialized");  // (as lldb-dap has it: once there is something to configure)
         } else if (command == "attach" && gdb) {  // (gdb attaches once it is configured, and answers then)
             attach_seq = v["seq"].integer();
-            event("initialized");
+            if (!early) event("initialized");
         } else if (command == "attach") {
             native_side = mixed && a["pid"].integer() == 4242;
             respond(v, true);
-            event("initialized");
+            if (!early) event("initialized");
         } else if (command == "setBreakpoints") {
             respond(v, true, set_breakpoints(a));
         } else if (command == "setExceptionBreakpoints") {

@@ -1,0 +1,247 @@
+{
+  "cards": [
+    {
+      "name": "Raspberry Pi, 40-pin header",
+      "words": "rpi gpio pi 3 4 5 zero bcm hat",
+      "chips": ["bcm2"],
+      "seen": "Pin 1 is the corner nearest the microSD card, the even row nearest the board's edge.",
+      "note": "GPIO numbers are the chip's (BCM). The pins are 3.3 V, not 5 V tolerant.",
+      "layout": "pairs",
+      "pins": [
+        ["1", "3V3"], ["2", "5V"], ["3", "GPIO2", "I2C1 SDA"], ["4", "5V"], ["5", "GPIO3", "I2C1 SCL"], ["6", "GND"], ["7", "GPIO4", "GPCLK0"],
+        ["8", "GPIO14", "UART TXD"], ["9", "GND"], ["10", "GPIO15", "UART RXD"], ["11", "GPIO17", "SPI1 CE1"], ["12", "GPIO18", "PCM CLK, PWM0, SPI1 CE0"],
+        ["13", "GPIO27"], ["14", "GND"], ["15", "GPIO22"], ["16", "GPIO23"], ["17", "3V3"], ["18", "GPIO24"], ["19", "GPIO10", "SPI0 MOSI"], ["20", "GND"],
+        ["21", "GPIO9", "SPI0 MISO"], ["22", "GPIO25"], ["23", "GPIO11", "SPI0 SCLK"], ["24", "GPIO8", "SPI0 CE0"], ["25", "GND"], ["26", "GPIO7", "SPI0 CE1"],
+        ["27", "GPIO0", "ID_SD (a HAT's EEPROM)"], ["28", "GPIO1", "ID_SC (a HAT's EEPROM)"], ["29", "GPIO5", "GPCLK1"], ["30", "GND"],
+        ["31", "GPIO6", "GPCLK2"], ["32", "GPIO12", "PWM0"], ["33", "GPIO13", "PWM1"], ["34", "GND"], ["35", "GPIO19", "PCM FS, SPI1 MISO, PWM1"],
+        ["36", "GPIO16", "SPI1 CE2"], ["37", "GPIO26"], ["38", "GPIO20", "PCM DIN, SPI1 MOSI"], ["39", "GND"], ["40", "GPIO21", "PCM DOUT, SPI1 SCLK"]
+      ]
+    },
+    {
+      "name": "Raspberry Pi Pico, Pico 2 (and W)",
+      "words": "rp2040 rp2350 gpio",
+      "chips": ["rp2040", "rp2350"],
+      "seen": "Seen from above, the USB connector at the top.",
+      "note": "GP23, GP24, GP25 and GP29 are used on the board. GP25 is the LED, except on a W.",
+      "layout": "dip",
+      "pins": [
+        ["1", "GP0", "SPI0 RX, UART0 TX, I2C0 SDA, PWM0 A"], ["2", "GP1", "SPI0 CSn, UART0 RX, I2C0 SCL, PWM0 B"], ["3", "GND"],
+        ["4", "GP2", "SPI0 SCK, UART0 CTS, I2C1 SDA, PWM1 A"], ["5", "GP3", "SPI0 TX, UART0 RTS, I2C1 SCL, PWM1 B"],
+        ["6", "GP4", "SPI0 RX, UART1 TX, I2C0 SDA, PWM2 A"], ["7", "GP5", "SPI0 CSn, UART1 RX, I2C0 SCL, PWM2 B"], ["8", "GND"],
+        ["9", "GP6", "SPI0 SCK, UART1 CTS, I2C1 SDA, PWM3 A"], ["10", "GP7", "SPI0 TX, UART1 RTS, I2C1 SCL, PWM3 B"],
+        ["11", "GP8", "SPI1 RX, UART1 TX, I2C0 SDA, PWM4 A"], ["12", "GP9", "SPI1 CSn, UART1 RX, I2C0 SCL, PWM4 B"], ["13", "GND"],
+        ["14", "GP10", "SPI1 SCK, UART1 CTS, I2C1 SDA, PWM5 A"], ["15", "GP11", "SPI1 TX, UART1 RTS, I2C1 SCL, PWM5 B"],
+        ["16", "GP12", "SPI1 RX, UART0 TX, I2C0 SDA, PWM6 A"], ["17", "GP13", "SPI1 CSn, UART0 RX, I2C0 SCL, PWM6 B"], ["18", "GND"],
+        ["19", "GP14", "SPI1 SCK, UART0 CTS, I2C1 SDA, PWM7 A"], ["20", "GP15", "SPI1 TX, UART0 RTS, I2C1 SCL, PWM7 B"],
+        ["21", "GP16", "SPI0 RX, UART0 TX, I2C0 SDA, PWM0 A"], ["22", "GP17", "SPI0 CSn, UART0 RX, I2C0 SCL, PWM0 B"], ["23", "GND"],
+        ["24", "GP18", "SPI0 SCK, UART0 CTS, I2C1 SDA, PWM1 A"], ["25", "GP19", "SPI0 TX, UART0 RTS, I2C1 SCL, PWM1 B"],
+        ["26", "GP20", "SPI0 RX, UART1 TX, I2C0 SDA, PWM2 A"], ["27", "GP21", "SPI0 CSn, UART1 RX, I2C0 SCL, PWM2 B"], ["28", "GND"],
+        ["29", "GP22", "SPI0 SCK, UART1 CTS, I2C1 SDA, PWM3 A"], ["30", "RUN", "to GND: reset"], ["31", "GP26", "ADC0, SPI1 SCK, UART1 CTS, I2C1 SDA, PWM5 A"],
+        ["32", "GP27", "ADC1, SPI1 TX, UART1 RTS, I2C1 SCL, PWM5 B"], ["33", "AGND"], ["34", "GP28", "ADC2, SPI1 RX, UART0 TX, I2C0 SDA, PWM6 A"],
+        ["35", "ADC_VREF"], ["36", "3V3", "out, 300 mA"], ["37", "3V3_EN", "to GND: 3V3 off"], ["38", "GND"], ["39", "VSYS", "1.8 to 5.5 V in"],
+        ["40", "VBUS", "USB's 5 V"]
+      ]
+    },
+    {
+      "name": "Arduino Uno R3",
+      "words": "atmega328p shield",
+      "chips": ["atmega328p"],
+      "note": "5 V pins. SDA and SCL beside AREF are A4 and A5.",
+      "parts": [
+        {"name": "POWER", "layout": "list", "pins": [
+          ["", "NC"], ["", "IOREF"], ["", "RESET#"], ["", "3V3"], ["", "5V"], ["", "GND"], ["", "GND"], ["", "VIN", "7 to 12 V in"]
+        ]},
+        {"name": "ANALOG IN", "layout": "list", "pins": [
+          ["", "A0", "PC0"], ["", "A1", "PC1"], ["", "A2", "PC2"], ["", "A3", "PC3"], ["", "A4", "PC4, I2C SDA"], ["", "A5", "PC5, I2C SCL"]
+        ]},
+        {"name": "DIGITAL", "layout": "list", "pins": [
+          ["", "SCL"], ["", "SDA"], ["", "AREF"], ["", "GND"], ["", "D13", "PB5, SPI SCK, LED"], ["", "D12", "PB4, SPI MISO"], ["", "D11", "PB3, SPI MOSI, PWM"],
+          ["", "D10", "PB2, SPI SS, PWM"], ["", "D9", "PB1, PWM"], ["", "D8", "PB0"], ["", "D7", "PD7"], ["", "D6", "PD6, PWM"], ["", "D5", "PD5, PWM"],
+          ["", "D4", "PD4"], ["", "D3", "PD3, INT1, PWM"], ["", "D2", "PD2, INT0"], ["", "D1", "PD1, UART TX"], ["", "D0", "PD0, UART RX"]
+        ]}
+      ]
+    },
+    {
+      "name": "Arduino Leonardo",
+      "words": "atmega32u4 shield micro",
+      "chips": ["atmega32u4"],
+      "note": "5 V pins. SPI is on the ICSP header alone.",
+      "parts": [
+        {"name": "POWER", "layout": "list", "pins": [
+          ["", "NC"], ["", "IOREF"], ["", "RESET#"], ["", "3V3"], ["", "5V"], ["", "GND"], ["", "GND"], ["", "VIN", "7 to 12 V in"]
+        ]},
+        {"name": "ANALOG IN", "layout": "list", "pins": [
+          ["", "A0", "PF7"], ["", "A1", "PF6"], ["", "A2", "PF5"], ["", "A3", "PF4"], ["", "A4", "PF1"], ["", "A5", "PF0"]
+        ]},
+        {"name": "DIGITAL", "layout": "list", "pins": [
+          ["", "SCL"], ["", "SDA"], ["", "AREF"], ["", "GND"], ["", "D13", "PC7, LED, PWM"], ["", "D12", "PD6"], ["", "D11", "PB7, PWM"], ["", "D10", "PB6, PWM"],
+          ["", "D9", "PB5, PWM"], ["", "D8", "PB4"], ["", "D7", "PE6"], ["", "D6", "PD7, PWM"], ["", "D5", "PC6, PWM"], ["", "D4", "PD4"],
+          ["", "D3", "PD0, I2C SCL, PWM"], ["", "D2", "PD1, I2C SDA"], ["", "D1", "PD3, UART TX"], ["", "D0", "PD2, UART RX"]
+        ]}
+      ]
+    },
+    {
+      "name": "Arduino Nano",
+      "words": "atmega328p",
+      "chips": ["atmega328p"],
+      "note": "5 V pins.",
+      "layout": "dip",
+      "pins": [
+        ["1", "D1", "PD1, UART TX"], ["2", "D0", "PD0, UART RX"], ["3", "RESET#"], ["4", "GND"], ["5", "D2", "PD2, INT0"], ["6", "D3", "PD3, INT1, PWM"],
+        ["7", "D4", "PD4"], ["8", "D5", "PD5, PWM"], ["9", "D6", "PD6, PWM"], ["10", "D7", "PD7"], ["11", "D8", "PB0"], ["12", "D9", "PB1, PWM"],
+        ["13", "D10", "PB2, SPI SS, PWM"], ["14", "D11", "PB3, SPI MOSI, PWM"], ["15", "D12", "PB4, SPI MISO"], ["16", "D13", "PB5, SPI SCK, LED"],
+        ["17", "3V3"], ["18", "AREF"], ["19", "A0", "PC0"], ["20", "A1", "PC1"], ["21", "A2", "PC2"], ["22", "A3", "PC3"], ["23", "A4", "PC4, I2C SDA"],
+        ["24", "A5", "PC5, I2C SCL"], ["25", "A6", "analog alone"], ["26", "A7", "analog alone"], ["27", "+5V"], ["28", "RESET#"], ["29", "GND"],
+        ["30", "VIN", "7 to 12 V in"]
+      ]
+    },
+    {
+      "name": "Arduino Nano ESP32",
+      "words": "esp32-s3 nora",
+      "chips": ["esp32s3"],
+      "note": "3.3 V pins. GPIO numbers are the chip's.",
+      "layout": "dip",
+      "pins": [
+        ["1", "D1", "GPIO43, UART TX"], ["2", "D0", "GPIO44, UART RX"], ["3", "RESET#"], ["4", "GND"], ["5", "D2", "GPIO5"], ["6", "D3", "GPIO6"],
+        ["7", "D4", "GPIO7"], ["8", "D5", "GPIO8"], ["9", "D6", "GPIO9"], ["10", "D7", "GPIO10"], ["11", "D8", "GPIO17"], ["12", "D9", "GPIO18"],
+        ["13", "D10", "GPIO21, SPI CS"], ["14", "D11", "GPIO38, SPI COPI"], ["15", "D12", "GPIO47, SPI CIPO"], ["16", "D13", "GPIO48, SPI SCK, LED"],
+        ["17", "3V3"], ["18", "B0", "GPIO46"], ["19", "A0", "GPIO1"], ["20", "A1", "GPIO2"], ["21", "A2", "GPIO3"], ["22", "A3", "GPIO4"],
+        ["23", "A4", "GPIO11, I2C SDA"], ["24", "A5", "GPIO12, I2C SCL"], ["25", "A6", "GPIO13"], ["26", "A7", "GPIO14"], ["27", "VUSB/5V"],
+        ["28", "B1", "GPIO0"], ["29", "GND"], ["30", "VIN", "6 to 21 V in"]
+      ]
+    },
+    {
+      "name": "Adafruit Feather",
+      "words": "featherwing",
+      "seen": "Seen from above, the USB connector at the top.",
+      "note": "The order every Feather keeps; the names of the digital pins (19 to 25) are each board's own.",
+      "layout": "dip",
+      "left": 16,
+      "pins": [
+        ["1", "RESET#", "to GND: reset"], ["2", "3V3"], ["3", "AREF"], ["4", "GND"], ["5", "A0"], ["6", "A1"], ["7", "A2"], ["8", "A3"], ["9", "A4"],
+        ["10", "A5"], ["11", "SCK"], ["12", "MOSI"], ["13", "MISO"], ["14", "RX"], ["15", "TX"], ["16", "SPARE"], ["17", "SDA"], ["18", "SCL"], ["19", "D0"],
+        ["20", "D1"], ["21", "D2"], ["22", "D3"], ["23", "D4"], ["24", "D5"], ["25", "D6"], ["26", "USB", "USB's 5 V"],
+        ["27", "EN", "to GND: the regulator off"], ["28", "VBAT", "the LiPo cell"]
+      ]
+    },
+    {
+      "name": "Adafruit HUZZAH32 Feather (ESP32)",
+      "words": "featherwing esp32",
+      "chips": ["esp32"],
+      "seen": "Seen from above, the USB connector at the top.",
+      "layout": "dip",
+      "left": 16,
+      "pins": [
+        ["1", "RESET#"], ["2", "3V3"], ["3", "NC"], ["4", "GND"], ["5", "A0", "GPIO26, DAC2"], ["6", "A1", "GPIO25, DAC1"], ["7", "I34/A2"], ["8", "I39/A3"],
+        ["9", "IO36/A4"], ["10", "IO4/A5"], ["11", "SCK", "GPIO5"], ["12", "MOSI", "GPIO18"], ["13", "MISO", "GPIO19"], ["14", "RX", "GPIO16"],
+        ["15", "TX", "GPIO17"], ["16", "IO21", "GPIO21"], ["17", "SDA", "GPIO23"], ["18", "SCL", "GPIO22"], ["19", "A6", "GPIO14"], ["20", "A7", "GPIO32"],
+        ["21", "A8", "GPIO15"], ["22", "A9", "GPIO33"], ["23", "A10", "GPIO27"], ["24", "A11", "GPIO12"], ["25", "A12", "GPIO13"], ["26", "USB"], ["27", "EN"],
+        ["28", "VBAT"]
+      ]
+    },
+    {
+      "name": "ESP32-DevKitC V4",
+      "words": "esp32 wroom gpio devkit",
+      "chips": ["esp32"],
+      "seen": "Seen from above, the USB connector at the bottom. 1 to 19 are J2; the right side is J3, whose pin 1 is at the top.",
+      "note": "ADC2 cannot be read while Wi-Fi runs. GPIO16 and GPIO17 are the PSRAM's on a WROVER.",
+      "layout": "dip",
+      "pins": [
+        ["1", "3V3"], ["2", "EN", "to GND: reset"], ["3", "VP", "GPIO36, ADC1_0, input alone"], ["4", "VN", "GPIO39, ADC1_3, input alone"],
+        ["5", "IO34", "GPIO34, ADC1_6, input alone"], ["6", "IO35", "GPIO35, ADC1_7, input alone"], ["7", "IO32", "GPIO32, ADC1_4, TOUCH9"],
+        ["8", "IO33", "GPIO33, ADC1_5, TOUCH8"], ["9", "IO25", "GPIO25, ADC2_8, DAC1"], ["10", "IO26", "GPIO26, ADC2_9, DAC2"],
+        ["11", "IO27", "GPIO27, ADC2_7, TOUCH7"], ["12", "IO14", "GPIO14, ADC2_6, HSPI SCK, JTAG TMS"],
+        ["13", "IO12", "GPIO12, ADC2_5, HSPI MISO, JTAG TDI, strapping: low at reset"], ["14", "GND"], ["15", "IO13", "GPIO13, ADC2_4, HSPI MOSI, JTAG TCK"],
+        ["16", "D2", "GPIO9, the flash's"], ["17", "D3", "GPIO10, the flash's"], ["18", "CMD", "GPIO11, the flash's"], ["19", "5V"],
+        ["20", "CLK", "GPIO6, the flash's"], ["21", "D0", "GPIO7, the flash's"], ["22", "D1", "GPIO8, the flash's"],
+        ["23", "IO15", "GPIO15, ADC2_3, HSPI CS, JTAG TDO, strapping"], ["24", "IO2", "GPIO2, ADC2_2, TOUCH2, strapping"],
+        ["25", "IO0", "GPIO0, ADC2_1, TOUCH1, strapping: low at reset to download"], ["26", "IO4", "GPIO4, ADC2_0, TOUCH0"], ["27", "IO16", "GPIO16, UART2 RX"],
+        ["28", "IO17", "GPIO17, UART2 TX"], ["29", "IO5", "GPIO5, VSPI CS, strapping"], ["30", "IO18", "GPIO18, VSPI SCK"], ["31", "IO19", "GPIO19, VSPI MISO"],
+        ["32", "GND"], ["33", "IO21", "GPIO21, I2C SDA"], ["34", "RX", "GPIO3, UART0 RX"], ["35", "TX", "GPIO1, UART0 TX"], ["36", "IO22", "GPIO22, I2C SCL"],
+        ["37", "IO23", "GPIO23, VSPI MOSI"], ["38", "GND"]
+      ]
+    },
+    {
+      "name": "ESP32-S3-DevKitC-1",
+      "words": "esp32-s3 wroom gpio devkit",
+      "chips": ["esp32s3"],
+      "seen": "Seen from above, the USB connectors at the bottom. 1 to 22 are J1; the right side is J3, whose pin 1 is at the top.",
+      "layout": "dip",
+      "pins": [
+        ["1", "3V3"], ["2", "3V3"], ["3", "RST", "to GND: reset"], ["4", "IO4", "GPIO4, ADC1_3"], ["5", "IO5", "GPIO5, ADC1_4"], ["6", "IO6", "GPIO6, ADC1_5"],
+        ["7", "IO7", "GPIO7, ADC1_6"], ["8", "IO15", "GPIO15, ADC2_4"], ["9", "IO16", "GPIO16, ADC2_5"], ["10", "IO17", "GPIO17, ADC2_6"],
+        ["11", "IO18", "GPIO18, ADC2_7"], ["12", "IO8", "GPIO8, ADC1_7"], ["13", "IO3", "GPIO3, ADC1_2, strapping"], ["14", "IO46", "GPIO46, strapping"],
+        ["15", "IO9", "GPIO9, ADC1_8"], ["16", "IO10", "GPIO10, ADC1_9, FSPI CS"], ["17", "IO11", "GPIO11, ADC2_0, FSPI MOSI"],
+        ["18", "IO12", "GPIO12, ADC2_1, FSPI SCK"], ["19", "IO13", "GPIO13, ADC2_2, FSPI MISO"], ["20", "IO14", "GPIO14, ADC2_3"], ["21", "5V"], ["22", "GND"],
+        ["23", "GND"], ["24", "GND"], ["25", "IO19", "GPIO19, USB D-, ADC2_8"], ["26", "IO20", "GPIO20, USB D+, ADC2_9"], ["27", "IO21", "GPIO21"],
+        ["28", "IO47", "GPIO47"], ["29", "IO48", "GPIO48, the RGB LED on v1.0"], ["30", "IO45", "GPIO45, strapping"],
+        ["31", "IO0", "GPIO0, strapping: low at reset to download"], ["32", "IO35", "GPIO35, octal PSRAM's"], ["33", "IO36", "GPIO36, octal PSRAM's"],
+        ["34", "IO37", "GPIO37, octal PSRAM's"], ["35", "IO38", "GPIO38, the RGB LED on v1.1"], ["36", "IO39", "GPIO39, JTAG TCK"],
+        ["37", "IO40", "GPIO40, JTAG TDO"], ["38", "IO41", "GPIO41, JTAG TDI"], ["39", "IO42", "GPIO42, JTAG TMS"], ["40", "IO2", "GPIO2, ADC1_1"],
+        ["41", "IO1", "GPIO1, ADC1_0"], ["42", "RX", "GPIO44, UART0 RX"], ["43", "TX", "GPIO43, UART0 TX"], ["44", "GND"]
+      ]
+    },
+    {
+      "name": "ST Nucleo-64 (F401RE, F411RE, F446RE)",
+      "words": "stm32 morpho arduino",
+      "chips": ["stm32f401re", "stm32f411re", "stm32f446re"],
+      "note": "The Arduino names (A0 to A5, D0 to D15) are beside the chip's pins. D0 and D1 go to the ST-LINK unless its solder bridges are changed.",
+      "parts": [
+        {"name": "CN7", "layout": "pairs", "pins": [
+          ["1", "PC10"], ["2", "PC11"], ["3", "PC12"], ["4", "PD2"], ["5", "VDD"], ["6", "E5V"], ["7", "BOOT0#"], ["8", "GND"], ["9", "NC"], ["10", "NC"],
+          ["11", "NC"], ["12", "IOREF"], ["13", "PA13", "SWDIO"], ["14", "RESET#"], ["15", "PA14", "SWCLK"], ["16", "+3V3"], ["17", "PA15"], ["18", "+5V"],
+          ["19", "GND"], ["20", "GND"], ["21", "PB7"], ["22", "GND"], ["23", "PC13", "button B1"], ["24", "VIN"], ["25", "PC14"], ["26", "NC"], ["27", "PC15"],
+          ["28", "PA0", "A0"], ["29", "PH0"], ["30", "PA1", "A1"], ["31", "PH1"], ["32", "PA4", "A2"], ["33", "VBAT"], ["34", "PB0", "A3"], ["35", "PC2"],
+          ["36", "PC1", "A4"], ["37", "PC3"], ["38", "PC0", "A5"]
+        ]},
+        {"name": "CN10", "layout": "pairs", "pins": [
+          ["1", "PC9"], ["2", "PC8"], ["3", "PB8", "D15, I2C SCL"], ["4", "PC6"], ["5", "PB9", "D14, I2C SDA"], ["6", "PC5"], ["7", "AVDD"], ["8", "U5V"],
+          ["9", "GND"], ["10", "NC"], ["11", "PA5", "D13, SPI SCK, LED LD2"], ["12", "PA12", "USB D+"], ["13", "PA6", "D12, SPI MISO"], ["14", "PA11", "USB D-"],
+          ["15", "PA7", "D11, SPI MOSI"], ["16", "PB12"], ["17", "PB6", "D10, SPI CS"], ["18", "NC"], ["19", "PC7", "D9"], ["20", "GND"], ["21", "PA9", "D8"],
+          ["22", "PB2"], ["23", "PA8", "D7"], ["24", "PB1"], ["25", "PB10", "D6"], ["26", "PB15"], ["27", "PB4", "D5"], ["28", "PB14"], ["29", "PB5", "D4"],
+          ["30", "PB13"], ["31", "PB3", "D3, SWO"], ["32", "AGND"], ["33", "PA10", "D2"], ["34", "PC4"], ["35", "PA2", "D1, UART TX (ST-LINK)"], ["36", "NC"],
+          ["37", "PA3", "D0, UART RX (ST-LINK)"], ["38", "NC"]
+        ]}
+      ]
+    },
+    {
+      "name": "Blue Pill (STM32F103C8)",
+      "words": "stm32 bluepill",
+      "chips": ["stm32f103c"],
+      "note": "Counted down the VBAT side and up the other; the board itself prints names alone.",
+      "layout": "dip",
+      "pins": [
+        ["1", "VBAT"], ["2", "PC13", "LED (on when low)"], ["3", "PC14", "32 kHz crystal"], ["4", "PC15", "32 kHz crystal"], ["5", "PA0", "ADC0, TIM2_CH1"],
+        ["6", "PA1", "ADC1, TIM2_CH2"], ["7", "PA2", "ADC2, USART2 TX"], ["8", "PA3", "ADC3, USART2 RX"], ["9", "PA4", "ADC4, SPI1 NSS"],
+        ["10", "PA5", "ADC5, SPI1 SCK"], ["11", "PA6", "ADC6, SPI1 MISO"], ["12", "PA7", "ADC7, SPI1 MOSI"], ["13", "PB0", "ADC8, TIM3_CH3"],
+        ["14", "PB1", "ADC9, TIM3_CH4"], ["15", "PB10", "I2C2 SCL, USART3 TX"], ["16", "PB11", "I2C2 SDA, USART3 RX"], ["17", "NRST"], ["18", "3V3"],
+        ["19", "GND"], ["20", "GND"], ["21", "PB12", "SPI2 NSS"], ["22", "PB13", "SPI2 SCK"], ["23", "PB14", "SPI2 MISO"], ["24", "PB15", "SPI2 MOSI"],
+        ["25", "PA8", "TIM1_CH1, MCO"], ["26", "PA9", "USART1 TX"], ["27", "PA10", "USART1 RX"], ["28", "PA11", "USB D-, CAN RX"],
+        ["29", "PA12", "USB D+, CAN TX"], ["30", "PA15", "JTDI"], ["31", "PB3", "SPI1 SCK (remap), JTDO, SWO"], ["32", "PB4", "SPI1 MISO (remap), JTRST"],
+        ["33", "PB5", "SPI1 MOSI (remap)"], ["34", "PB6", "I2C1 SCL, USART1 TX (remap)"], ["35", "PB7", "I2C1 SDA, USART1 RX (remap)"],
+        ["36", "PB8", "I2C1 SCL (remap), CAN RX (remap)"], ["37", "PB9", "I2C1 SDA (remap), CAN TX (remap)"], ["38", "5V"], ["39", "GND"], ["40", "3V3"]
+      ]
+    },
+    {
+      "name": "PocketBeagle",
+      "words": "beaglebone am335x osd3358 linux",
+      "chips": ["am335"],
+      "parts": [
+        {"name": "P1", "layout": "pairs", "pins": [
+          ["1", "VIN"], ["2", "AIN6/GPIO87"], ["3", "USB1.DRVVBUS"], ["4", "GPIO89"], ["5", "USB1.VBUS"], ["6", "SPI0.CS"], ["7", "USB1.VIN"], ["8", "SPI0.CLK"],
+          ["9", "USB1.D-"], ["10", "SPI0.MISO"], ["11", "USB1.D+"], ["12", "SPI0.MOSI"], ["13", "USB1.ID"], ["14", "3.3V"], ["15", "GND"], ["16", "GND"],
+          ["17", "AIN.VREF-"], ["18", "AIN.VREF+"], ["19", "AIN0(1.8V)"], ["20", "GPIO20"], ["21", "AIN1(1.8V)"], ["22", "GND"], ["23", "AIN2(1.8V)"],
+          ["24", "VOUT"], ["25", "AIN3(1.8V)"], ["26", "I2C2.SDA"], ["27", "AIN4(1.8V)"], ["28", "I2C2.SCL"], ["29", "PRU0.7"], ["30", "UART0.TX"],
+          ["31", "PRU0.4"], ["32", "UART0.RX"], ["33", "PRU0.1"], ["34", "GPIO26"], ["35", "PRU1.10"], ["36", "PWM0A"]
+        ]},
+        {"name": "P2", "layout": "pairs", "pins": [
+          ["1", "PWM1A"], ["2", "GPIO59"], ["3", "GPIO23"], ["4", "GPIO58"], ["5", "UART4.RX"], ["6", "GPIO57"], ["7", "UART4.TX"], ["8", "GPIO60"],
+          ["9", "I2C1.SCL"], ["10", "GPIO52"], ["11", "I2C1.SDA"], ["12", "PWR.BTN"], ["13", "VOUT"], ["14", "BAT.VIN"], ["15", "GND"], ["16", "BAT.TEMP"],
+          ["17", "GPIO65"], ["18", "GPIO47"], ["19", "GPIO27"], ["20", "GPIO64"], ["21", "GND"], ["22", "GPIO46"], ["23", "3.3V"], ["24", "GPIO48"],
+          ["25", "SPI1.MOSI"], ["26", "RESET#"], ["27", "SPI1.MISO"], ["28", "PRU0.6"], ["29", "SPI1.CLK"], ["30", "PRU0.3"], ["31", "SPI1.CS"], ["32", "PRU0.2"],
+          ["33", "GPIO45"], ["34", "PRU0.5"], ["35", "AIN5(3.3V)"], ["36", "AIN7(1.8V)"]
+        ]}
+      ]
+    }
+  ]
+}

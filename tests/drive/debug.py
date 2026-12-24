@@ -15,6 +15,7 @@ import subprocess
 import sys
 import zipfile
 
+import chained
 import drive
 
 INIT = "blit.opt.lsp.enabled = false\nblit.opt.git.enabled = false\nblit.opt.editor.modal = false\n"
@@ -236,6 +237,18 @@ def test_the_projects_own_debugger_commands(t):
     check(t, "a breakpoint the project's file set", got, "stopped (breakpoint); stack: square@8 main@15")
 
 
+def test_a_folder_with_a_space(t):
+    # (gdb up to 15 takes the program's path apart at its spaces.)
+    setup(t)
+    os.makedirs(t.path("here/two words"))
+    shutil.copy2(t.path("here/count"), t.path("here/two words/count"))
+    if os.path.isdir(t.path("here/count.dSYM")):  # (a Mac's: the program's debug information, looked for beside it)
+        shutil.copytree(t.path("here/count.dSYM"), t.path("here/two words/count.dSYM"))
+    for a in adapters():
+        got = run(t, a + "debug:program=" + t.path("here/two words/count") + ";break:8;key:F5;debugwait:stopped;debugdump")
+        check(t, a + "stopped at a breakpoint set before it ran", sub(r"; vars: .*", "", sub(r".* ;; stopped", "stopped", got)), "stopped (breakpoint); stack: square@8 main@15")
+
+
 def test_breakpoints_stepping_stopping(t):
     setup(t)
     P = program(t)
@@ -385,6 +398,43 @@ def test_on_another_machine(t):
     build(T + "/wbin", "cc", "-g", "-O0", '-DOUT="%s/w"' % T, "-o", "writes", "writes.c")
     got = run(t, "remotewait;key:cmd+shift+E;treewait;frame;treedump;debug:program=%s;key:F5;debugwait:idle;ranwait;remotewait;treewait;frame;treedump;lsptext;statusdump" % box(t, "/wbin/writes"), box(t, "/w/notes.txt"))
     check(t, "a session there that ends: the tree and the open file there looked at again", got, "tree: notes.txt@42 ;; tree: made.txt@42 notes.txt@57 ;; one / two /  ;; box notes.txt | Ln 1, Col 1 Spaces: 4 LF Plain text")
+
+
+def two_hops(t, how, host, job=None):
+    """The debugger on a machine reached through another one, before and after the one between drops."""
+    if not has_debugger():
+        t.skip("no lldb-dap" if mac() else "no debugger")
+    w = chained.Way(t)
+    if job:
+        w.job(job)
+    try:
+        shutil.copy(os.path.join(t.here, "debug", "count.c"), w.proj)
+        build(w.proj, "cc", "-g", "-O0", "-o", "count", "count.c")
+        b = t.blit(w.path(how, "/count.c"), size="1600x900")
+        stop = "stopped (breakpoint); stack: square@8 main@15; vars: x=1 y=1"
+        check(t, how + ": stopped at a breakpoint there", b.last("remotewait;debug:program=%s;break:8;key:F5;debugwait:stopped;debugdump" % w.path(how, "/count")), stop)
+        b("key:shift+F5;debugwait:idle")
+        w.down()
+        chained.kill(*w.link(b))
+        b("remotelost;frame")
+        w.up()
+        t.check(how + ": the machine between dropped and back: both connected", chained.states(b) if not b("remoteback") else "", "box: ready; %s: ready" % host)
+        check(t, how + ": and stopped there again", b.last("key:F5;debugwait:stopped;debugdump"), stop)
+        b.close()
+    finally:
+        w.end()
+
+
+def test_in_a_container_on_another_machine(t):
+    two_hops(t, "docker://dev@box", "docker:dev@box")
+
+
+def test_on_a_jobs_node_through_the_login_node(t):
+    two_hops(t, "slurm://48211@box", "slurm:48211@box")
+
+
+def test_on_another_batch_systems_node(t):
+    two_hops(t, "condor://7.0@box", "condor:7.0@box", "7.0")
 
 
 def test_on_a_slow_one(t):
@@ -856,7 +906,7 @@ def fake_setup(t):
     dap = fakedap(t)
     t.write("fake/bin/xcrun", '#!/bin/sh\ncase "$1" in --find) echo "%s" ;; lldb-dap) exec "%s" ;; *) exit 1 ;; esac\n' % (dap, dap), 0o755)
     t.write("fake/bin/lldb-dap", '#!/bin/sh\nexec "%s"\n' % dap, 0o755)
-    t.write("fake/bin/gdb", '#!/bin/sh\ncase "$1" in --version) echo "GNU gdb (GDB) 15.1" ;; *) exec "%s" ;; esac\n' % dap, 0o755)
+    t.write("fake/bin/gdb", '#!/bin/sh\ncase "$1" in --version) echo "GNU gdb (GDB) 15.1" ;; *) BLIT_FAKE_DAP_EARLY=1; export BLIT_FAKE_DAP_EARLY; exec "%s" ;; esac\n' % dap, 0o755)
     t.write("fake/prog", 'print("a program")\n')
     return t.path("fake")
 
@@ -1167,7 +1217,7 @@ def linux(t, gdb, lldb_dap, script, file=None):
     dap = fakedap(t)
     t.write("linux/bin/uname", '#!/bin/sh\nif [ "$1" = -s ]; then echo Linux; else echo "Linux box 6.12.1"; fi\n', 0o755)
     if gdb:
-        t.write("linux/bin/gdb", '#!/bin/sh\ncase "$1" in --version) echo "GNU gdb (GDB) %s" ;; *) unset BLIT_FAKE_DAP_RAN; echo "gdb $*" >"%s/ran"; exec "%s" ;; esac\n' % (gdb, L, dap), 0o755)
+        t.write("linux/bin/gdb", '#!/bin/sh\ncase "$1" in --version) echo "GNU gdb (GDB) %s" ;; *) unset BLIT_FAKE_DAP_RAN; echo "gdb $*" >"%s/ran"; BLIT_FAKE_DAP_EARLY=1; export BLIT_FAKE_DAP_EARLY; exec "%s" ;; esac\n' % (gdb, L, dap), 0o755)
     # (lldb-dap the stand-in itself, which says what it was started as.)
     if lldb_dap:
         os.symlink(dap, L + "/bin/lldb-dap")
@@ -1760,7 +1810,7 @@ def test_debuginfod(t):
     if mac() or shutil.which("lldb-dap") or shutil.which("lldb-vscode"):
         t.skip("lldb-dap is the debugger here")
     F = fake_setup(t)
-    t.write("g/bin/gdb", '#!/bin/sh\ncase "$1" in --version) echo "GNU gdb (GDB) 15.1" ;; *) echo "$*" >"%s/ran"; exec "%s" ;; esac\n' % (t.path("g"), fakedap(t)), 0o755)
+    t.write("g/bin/gdb", '#!/bin/sh\ncase "$1" in --version) echo "GNU gdb (GDB) 15.1" ;; *) echo "$*" >"%s/ran"; BLIT_FAKE_DAP_EARLY=1; export BLIT_FAKE_DAP_EARLY; exec "%s" ;; esac\n' % (t.path("g"), fakedap(t)), 0o755)
     path = t.path("g/bin") + os.pathsep + t.env["PATH"]
     said = []
     for urls, init in (("https://debuginfod.example", ""), ("https://debuginfod.example", "blit.opt.debug.debuginfod = false"), ("", "")):

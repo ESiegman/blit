@@ -330,6 +330,7 @@ const Plain kPlain[] = {
     {"terminal.shell_integration", &Config::term_integration},
     {"terminal.notify", &Config::term_notify},
     {"terminal.command_times", &Config::term_command_times},
+    {"terminal.keep", &Config::term_keep},
     {"paths.auto", &Config::path_auto},
     {"syntax.enabled", &Config::syntax},
     {"format.on_save", &Config::format_on_save},
@@ -362,6 +363,7 @@ const Plain kPlain[] = {
     {"search.vendor_read_only", &Config::vendor_read_only},
     {"search.preview", &Config::search_preview},
     {"markdown.web_pictures", &Config::markdown_web_pictures},
+    {"notes.live", &Config::notes_live},
     {"markdown.pdf_font", &Config::markdown_pdf_font},
     {"look.colour_blind", &Config::look_colour_blind},
     {"look.jump_pulse", &Config::look_jump_pulse},
@@ -381,6 +383,7 @@ const Plain kPlain[] = {
     {"remote.poll", &Config::remote_poll, 1, 600},
     {"remote.agent_keep", &Config::agent_keep, 1, 720},
     {"terminal.split_height", &Config::term_split_height, 0.1, 500},
+    {"terminal.keep_idle", &Config::term_keep_idle, 0, 8760},
     {"flash.rated_erases", &Config::flash_rated_erases, 100, 10'000'000},
     {"farm.coordinator", &Config::farm_coordinator},
     {"farm.lease_minutes", &Config::farm_lease_minutes, 1, 100'000},
@@ -417,6 +420,7 @@ const Plain kPlain[] = {
     {"build.region_warn", &Config::region_warn, 0, 100},
     {"notify.job_seconds", &Config::notify_job_seconds, 0, 86400},
     {"perf.cache_line", &Config::perf_cache_line, 0, 4096},
+    {"notes.new_cards", &Config::notes_new_cards, 0, 10000},
     {"diag.slow_ms", &Config::slow_ms, 1, 60000},
     {"font.family", &Config::font_family},
     {"font.style", &Config::font_style},
@@ -583,7 +587,7 @@ struct Parser {
             if (field == "via") {
                 if (!as_string_array(v, &h.via) || std::ranges::any_of(h.via, [](const std::string& w) { return w.find_first_of("'\n") != std::string::npos; })) {
                     h.via.clear();
-                    warn(std::string(key) + " should be a list like [\"srun\", \"--jobid=48211\", \"--overlap\"], with no ' in it");
+                    warn(std::string(key) + " should be a list like [\"srun\", \"--jobid=48211\", \"--overlap\", \"--unbuffered\"], with no ' in it");
                 }
                 return;
             }
@@ -876,6 +880,14 @@ struct Parser {
             if (!as_string_array(v, &c.docs_hosts)) warn("docs.hosts should be a list like [\"docs.example.com\"]");
             return;
         }
+        if (key == "docs.search_without") {
+            if (!as_string_array(v, &c.docs_search_without)) return warn("docs.search_without should be a list like [\"notes\", \"man pages\"]");
+            for (std::string& s : c.docs_search_without) {
+                for (char& ch : s) ch = static_cast<char>(std::tolower(static_cast<unsigned char>(ch)));
+                if (s != "docsets" && s != "man pages" && s != "pdfs" && s != "project" && s != "notes") warn("docs.search_without: \"" + s + "\" should be docsets, man pages, pdfs, project or notes");
+            }
+            return;
+        }
         if (key == "docs.pdfs") {  // (each setting adds its folders: the project file's to the user's)
             std::vector<std::string> more;
             if (!as_string_array(v, &more)) return warn("docs.pdfs should be a list like [\"~/Documents/Datasheets\"]");
@@ -895,6 +907,13 @@ struct Parser {
             if (!as_string_array(v, &more)) return warn("check.rules should be a list like [\"~/src/semgrep-rules/c\"]");
             for (std::string& f : more)
                 if (std::ranges::find(c.check_rules, f) == c.check_rules.end()) c.check_rules.push_back(std::move(f));
+            return;
+        }
+        if (key == "pipeline.reads") {  // (each setting adds its commands)
+            std::vector<std::string> more;
+            if (!as_string_array(v, &more)) return warn("pipeline.reads should be a list like [\"kubectl\", \"mytool\"]");
+            for (std::string& f : more)
+                if (std::ranges::find(c.pipeline_reads, f) == c.pipeline_reads.end()) c.pipeline_reads.push_back(std::move(f));
             return;
         }
         if (key == "hdl.lint") {
@@ -978,6 +997,12 @@ struct Parser {
         }
         if (key == "project.state_in_repo" || key == "files.native_dialogs") {
             if (!as_bool(v, key == "project.state_in_repo" ? &c.state_in_repo : &c.native_dialogs)) warn(std::string(key) + " should be true or false");
+            return;
+        }
+        if (key == "updates.channel") {
+            std::string w;
+            if (!as_string(v, &w) || (w != "stable" && w != "preview")) return warn("updates.channel should be \"stable\" or \"preview\"");
+            c.update_channel = w;
             return;
         }
         if (key == "window.gpu") {
@@ -1437,6 +1462,7 @@ const Getter kGetters[] = {
     BLIT_GET("files.native_dialogs", flag(c.native_dialogs)),
     BLIT_GET("updates.check", flag(c.update_check)),
     BLIT_GET("updates.auto", flag(c.update_auto)),
+    BLIT_GET("updates.channel", str(c.update_channel)),
     BLIT_GET("look.presentation_size", num(c.presentation_size)),
     BLIT_GET("look.ui_scale", num(c.ui_scale)),
     BLIT_GET("editor.soft_wrap_languages", list(c.soft_wrap_languages)),
@@ -1487,8 +1513,10 @@ const Getter kGetters[] = {
     BLIT_GET("docs.hosts", list(c.docs_hosts)),
     BLIT_GET("devices.machines", list(c.devices_machines)),
     BLIT_GET("debug.bundle_leave_out", list(c.debug_bundle_leave_out)),
+    BLIT_GET("docs.search_without", list(c.docs_search_without)),
     BLIT_GET("docs.pdfs", list(c.docs_pdfs)),
     BLIT_GET("check.rules", list(c.check_rules)),
+    BLIT_GET("pipeline.reads", list(c.pipeline_reads)),
     BLIT_GET("compiler.builds", list(c.compiler_builds)),
     BLIT_GET("docs.sphinx", list(c.docs_sphinx)),
     BLIT_GET("hdl.lint", str(c.hdl_lint)),
@@ -1565,6 +1593,7 @@ std::span<const char* const> config_choices(std::string_view key) {
     static constexpr const char* kEnds[] = {"cr", "lf", "crlf"};
     static constexpr const char* kMotion[] = {"system", "on", "off"};
     static constexpr const char* kPoll[] = {"network", "always", "never"};
+    static constexpr const char* kChannels[] = {"stable", "preview"};
     static constexpr const char* kStyles[] = {"numbers", "author-year"};
     static constexpr const char* kPaper[] = {"letter", "a4"};
     if (key == "markdown.citation_style") return kStyles;
@@ -1573,6 +1602,7 @@ std::span<const char* const> config_choices(std::string_view key) {
     if (key == "serial.line_end" || key == "rtt.line_end") return kEnds;
     if (key == "look.reduce_motion") return kMotion;
     if (key == "panel.watch_poll") return kPoll;
+    if (key == "updates.channel") return kChannels;
     return {};
 }
 

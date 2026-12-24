@@ -45,6 +45,7 @@ public:
     void saved(const std::string& path);
     // The folder's index (null, and why said, if it has none).
     NotesIndex* index();
+    NotesIndex* index_there();  // (the same, nothing said)
 
     // "Open the notes": the Notes window brought to the front, or started;
     // `path` (a note's; "" none) opened in it. In the Notes window itself,
@@ -57,10 +58,18 @@ public:
     void link();     // "Insert a link to a note…", chosen from their names, at the cursor or over what is selected
     void tasks();    // "Show the open tasks in notes…": by due day; one chosen opens there
     void tick_here();  // "Tick the task on this line", or take its tick away; one that repeats goes on to its next day
+    void tick(u32 line);  // (that of another line, from 0)
     void capture();  // "Capture a note…": a line for Inbox.md, with a link to where the cursor is
-    // A captured line put at the end of Inbox.md, here (by the Notes window
-    // for a code window's): "" or why it could not be.
-    std::string captured(const std::string& line);
+    // One of the notes chosen from their names (`first`, from the notes
+    // folder, at the top; `footer` said under the list), or a new one's
+    // typed: its file from the notes folder and what a [[link]] calls it.
+    void choose_note(const std::string& prompt, const std::string& footer, const std::string& first, std::function<void(const std::string& file, const std::string& link)> then);
+    // Text put at the end of a note (from the notes folder, made if it is
+    // not there; "": a line, for Inbox.md), by the Notes window if it is
+    // open; `done` told "" or why it could not be.
+    void add_entry(const std::string& entry, const std::string& file, std::function<void(const std::string& wrong)> done);
+    // The same, here (by the Notes window for a code window's): "" or why not.
+    std::string captured(const std::string& line, const std::string& file = {});
 
     // The notes folder (the Notes window's own, else notes.folder's) as a
     // whole path, "~" the home folder.
@@ -88,10 +97,21 @@ public:
     // heading where there is no such template; *start: what it was given, if
     // it was made now.
     std::string made_note(const std::string& file, std::string* why, NoteStart* start = nullptr, const std::string& from = {});
-    // Another number each time the index says something else.
-    u64 changes() const { return changes_; }
+    // For the cards (appnotecards.cpp): the notes open with changes not saved,
+    // each with its text (by its path from the notes folder); a number that is
+    // another once those or the index have changed; a note's text as it is
+    // now, in such a tab or its file; and a change to it made there. "", or
+    // why it could not be.
+    std::map<std::string, std::string> unsaved() const;
+    u64 stamp() const { return unsaved_gen() * 31 + changes_; }
+    std::string text_now(const std::string& note, std::string* text) const;
+    std::string change(const std::string& note, u64 from, u64 to, const std::string& put);
+
     // Told, on the main thread, when the index says something else.
     std::function<void()> on_changed;
+
+    // Goes up as it does.
+    u64 changes() const { return changes_; }
 
     bool busy() const;  // (the tests: something is being read, or asked)
     std::string dump(const std::string& what);
@@ -138,6 +158,7 @@ private:
         size_t sel = 0, top = 0;       // (rows of lines)
         u32 body = 0, first = 2;       // (the panel's rows they take, from which)
     };
+    u64 unsaved_gen() const;  // (of the notes open with changes not saved)
     void tasks_read();
     void tasks_lines();
     void tasks_choose(i64 to, int way);

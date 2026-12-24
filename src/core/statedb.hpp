@@ -74,6 +74,7 @@ struct StateSchema {
     std::string name;                         // (said in messages: "blit's state")
     std::vector<StateMigration> migrations;   // in order, from version 1
     std::vector<StateCap> caps;
+    bool keep_before = false;  // a copy of the file made before a newer blit's steps change it (FILE.vN): what a blit gone back to opens
     u64 file_bytes = 0;  // the pages in use at most this (0: no limit): the capped tables' oldest rows go first
 };
 
@@ -104,7 +105,8 @@ public:
     // schema's last version. A file that is not a database, or is damaged,
     // is moved aside and a new one made (*note says so). Null, with why:
     // it cannot be opened or made, a migration failed (the file is left as
-    // it was), or a newer blit made it (a version this one does not know).
+    // it was), or a newer blit made it (a version this one does not know)
+    // and left no copy from before (keep_before: that one is opened).
     static std::unique_ptr<StateDb> open(const std::string& path, const StateSchema& schema, std::string* why, std::string* note = nullptr);
 
     const std::string& path() const { return path_; }
@@ -155,6 +157,7 @@ private:
     StateDb() = default;
     bool start(std::string* why, std::string* note);
     bool migrate(std::string* why);
+    void copy_before(int have);
     bool restart(const std::string& reason);
     bool damaged(int code) const;
     bool undone(std::string* why) const;
@@ -174,5 +177,8 @@ private:
 // The file a damaged database at `path` is moved aside to, at `when`
 // (seconds since 1970): path.broken-YYYYMMDD-HHMMSS.
 std::string state_broken_name(const std::string& path, i64 when);
+
+// The copy of a database at `path` made before it left `version` (StateSchema::keep_before).
+std::string state_before_name(const std::string& path, int version);
 
 }  // namespace blit

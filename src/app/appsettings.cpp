@@ -608,7 +608,9 @@ BLIT_COMMANDS(Settings, 1700) {
         if (std::string err; fs_kind(path) != 1 && (!fs_mkdirs(parent_of(path), &err) || !fs_write(path, std::string(kOverridesHeader), &err))) return notify("cannot make " + path + ": " + err, kError);
         open_path(path.c_str());
     });
-    cmds.own("Check for updates", {}, [this] { updates().check(true); });
+    cmds.own("Check for updates", {}, [this] { updates().check(UpdateFeature::Ask::kUser); });
+    cmds.own("Skip this update", {}, [this] { updates().check(UpdateFeature::Ask::kSkip); });
+    cmds.own("Go back to the blit before", {}, [this] { updates().go_back(); });
     cmds.own("Choose a theme\xE2\x80\xA6", {}, [this] { theme_choose(); });
     cmds.own("Put the blit command on the PATH", {}, [this] { instances().install_command(); });
 }
