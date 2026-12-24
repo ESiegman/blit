@@ -130,6 +130,8 @@ static void test_outline() {
     check("one with text right under it", edited("# A\nText\n", note_outline_put("# A\nText\n", note_outline("# A\nText\n")[0], "x", {"1"})), "# A\n- x: 1\n\nText\n");
     check("not those in a list or a quote", outline_said("- # A\n> # B\n1. # C\n2026\n===\n- x: 1\n"), "1 2026: x=1+[1]\n");
     check("one underlined with a -", edited("--\n-", note_outline_put("--\n-", note_outline("--\n-")[0], "x", {"1"})), "--\n-\n- x: 1\n");
+    check("one of seven #s, underlined", edited("#######\n===", note_outline_put("#######\n===", note_outline("#######\n===")[0], "x", {"1"})), "#######\n===\n- x: 1\n");
+    check("one further in is not its own", std::to_string(note_outline("  ## A\n- x: 1\n").size()), "0");
     check("a name it cannot have", note_outline_name_wrong("a*b") + note_outline_name_wrong("pages"), "A heading's property has no ` or * in its name");
     check("taken out", differs(edited(text, note_outline_drop(text, rows[1], "status"))), "-status: writing  # soon\n- +");
     check("found again", std::to_string(note_outline_find(rows, {"Data", 2, 2})) + std::to_string(note_outline_find(rows, {"Data", 2, 3})), "2-1");

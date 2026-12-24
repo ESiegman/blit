@@ -842,8 +842,9 @@ is a name and a value.
 How it was measured...
 ```
 
-Any other list is only a list. A [query](#queries) lists a note's headings by
-them, and [a table](#a-notes-outline-as-a-table) changes them.
+Any other list is only a list, and a heading in a list, a quote or further in
+than the start of its line has none. A [query](#queries) lists a note's headings
+by them, and [a table](#a-notes-outline-as-a-table) changes them.
 
 ## Queries
 

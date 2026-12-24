@@ -39,7 +39,7 @@ std::optional<size_t> item(std::string_view l) {
 // Whether a heading is one by its #s, not by the line under it.
 bool hashed(std::string_view l) {
     const size_t after = l.find_first_not_of('#');
-    return after == kNone ? !l.empty() : after && after <= 6 && (l[after] == ' ' || l[after] == '\t');
+    return after == kNone ? !l.empty() && l.size() <= 6 : after && after <= 6 && (l[after] == ' ' || l[after] == '\t');
 }
 
 // The line under a heading that makes it one (not an item just started, "- ").
@@ -59,7 +59,7 @@ const NoteProp* named(const NoteOutlineRow& row, std::string_view name) {
 
 // Whether a heading's line is the note's own, not one in a list or a quote.
 bool own(std::string_view l) {
-    if (l.empty() || std::string_view(" \t>").contains(l[0])) return false;
+    if (l.empty() || std::string_view(" \t\r>").contains(l[0])) return false;
     size_t mark = 0;
     while (mark < l.size() && l[mark] >= '0' && l[mark] <= '9') ++mark;
     const bool item = mark ? mark < l.size() && (l[mark] == '.' || l[mark] == ')') : std::string_view("-*+").contains(l[0]);
