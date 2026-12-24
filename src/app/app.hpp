@@ -77,6 +77,7 @@ class AsmFeature;
 class MutationFeature;
 class KicadFeature;
 class KicadProbeFeature;
+class DevicetreeFeature;
 class CxxToolsFeature;
 class CppDepthFeature;
 class SlowBuildFeature;
@@ -129,6 +130,8 @@ class ArchiveFeature;
 class FwLibsFeature;
 class BitFieldsFeature;
 class NumberFeature;
+class ColourFeature;
+class SymbolsFeature;
 class ColumnsFeature;
 class DatagenFeature;
 struct TextChange;
@@ -970,6 +973,7 @@ private:
     char find_sigil() const;
     bool find_none(const std::string& why);
     std::string find_foot();  // (tests: what the footer says)
+    std::string find_row_notes();  // (tests: what a list of blit's own says after its first rows)
     // A list of blit's own: which of its items are headings (not chosen,
     // left out once something is typed); Option and a key, for the list
     // (true: it was its); and what of the typed its rows are matched with
@@ -1986,6 +1990,7 @@ private:
     MutationFeature& mutation();
     KicadFeature& kicad();
     KicadProbeFeature& kicad_probe();
+    DevicetreeFeature& devicetree();
     CxxToolsFeature& cxx_tools();
     CppDepthFeature& cpp_depth();
     SlowBuildFeature& slow_builds();
@@ -2038,6 +2043,8 @@ private:
     FwLibsFeature& fw_libs();
     BitFieldsFeature& bit_fields();
     NumberFeature& number_tools();
+    ColourFeature& colours();
+    SymbolsFeature& symbols();
     ColumnsFeature& column_tools();
     DatagenFeature& datagen();
     TransformFeature& transforms();
