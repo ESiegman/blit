@@ -10,6 +10,7 @@
 #include "appcommands.hpp"
 #include "appdebug.hpp"
 #include "applsp.hpp"
+#include "appscriptmarks.hpp"
 #include "lsp.hpp"
 #include "textbox.hpp"
 
@@ -66,12 +67,17 @@ void App::wrap_sync(Pane& p) {
     // own are moved). On the cursor's line too, where they are not drawn, so
     // that a line's rows stay as they are as the cursor comes and goes.
     const std::vector<InlayHint>* hints = cfg_.lsp && cfg_.lsp_inlay_hints && lsp_->can_hint(d.id) ? lsp_->hints(d.id) : nullptr;
-    const u64 key = hints ? lsp_->hints_given(d.id) * 0x9E3779B97F4A7C15ull + reinterpret_cast<u64>(hints) : 0;
+    // (And the texts scripts draw between characters, blit.mark's inline.)
+    const u64 key = (hints ? lsp_->hints_given(d.id) * 0x9E3779B97F4A7C15ull + reinterpret_cast<u64>(hints) : 0) ^ (script_ ? script_marks().puts_key(d) * 0xC2B2AE3D27D4EB4Full : 0);
     if (key != p.wrap->hints_key()) {
         std::vector<Wrap::Hint> h;
         if (hints) {
             h.reserve(hints->size());
             for (const InlayHint& x : *hints) h.push_back({x.off, std::max<u32>(1, width_of(lsp().hint_text(x)))});
+        }
+        if (const auto puts = script_ ? script_marks().puts(d) : std::vector<std::pair<u64, u32>>(); !puts.empty()) {
+            for (const auto& [off, cols] : puts) h.push_back({off, cols});
+            std::ranges::stable_sort(h, {}, &Wrap::Hint::off);
         }
         // A server answers for the lines near the view only, so its new
         // hints give rows to some lines and take them from others above

@@ -21,6 +21,7 @@ namespace blit {
 
 struct DebugValue;
 struct ScriptUi;
+struct ScriptAnswer;
 
 class ScriptAccess {
 public:
@@ -67,6 +68,16 @@ public:
     virtual void script_hook(u32 event, u64 doc, const std::string& file, const std::string& match) = 0;
     virtual void script_fire_hook(u32 event, u64 doc, const std::string& file, const std::string& match) = 0;
     virtual void script_mask() = 0;
+
+    // A function of a script's (its reference) called with what `push` leaves
+    // on the stack, as a task that takes a slice of the frame at a time and
+    // may wait (blit.async): `done` is told what came of it, once, perhaps
+    // before this returns, while Lua runs (it reads the answer and keeps it:
+    // nothing else). *run: its number, set before it begins (0: it did not).
+    // Called off: told so. Only while no script runs (script_idle).
+    virtual bool script_idle() = 0;
+    virtual void script_ask(int fn, const std::function<void(lua_State*)>& push, u64* run, std::function<void(const ScriptAnswer&)> done) = 0;
+    virtual void script_ask_stop(u64 run) = 0;
     virtual bool script_strike(bool ok, u32& fails, const std::string& owner, const std::string& what) = 0;
     virtual void script_keys_set(bool on) = 0;
     virtual void script_status_clear() = 0;

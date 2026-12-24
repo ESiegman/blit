@@ -124,6 +124,8 @@
 #include "appeditorconfig.hpp"
 #include "appdoccomment.hpp"
 #include "appexits.hpp"
+#include "appscriptdocs.hpp"
+#include "appscriptmarks.hpp"
 #include "appir.hpp"
 #include "appirgraph.hpp"
 #include "apppasses.hpp"
@@ -625,6 +627,10 @@ struct App::Lent final : AppCore {
         app.reread(*where, *d, &text);
         if (app.cfg_.modal && app.pane_->doc == d) app.vim_attach();
         return true;
+    }
+    void doc_arrived(u64 id) override {
+        Pane* where = nullptr;
+        if (Doc* d = app.find_doc(id, &where); d && where) app.remote_opened(*where, *d, false);
     }
     void vim_attach() override { app.vim_attach(); }
     void paste(const std::string& text) override {
@@ -1237,7 +1243,7 @@ struct App::Lent final : AppCore {
         Doc* const made = fresh.get();
         if (in && in_at < in->docs.size()) return app.doc_in_place(in, in_at, std::move(fresh)) ? made : nullptr;
         Pane* const pane = app.pane_;
-        const bool reuse = pane->doc && pane->doc->ed.path.empty() && !pane->doc->ed.modified() && pane->doc->ed.buf.size() == 0 && !pane->doc->read_only;
+        const bool reuse = pane->doc && pane->doc->address().empty() && !pane->doc->ed.modified() && pane->doc->ed.buf.size() == 0 && !pane->doc->read_only;
         size_t at = pane->docs.empty() ? 0 : pane->tab + 1;  // (a new split, empty: its first)
         if (reuse) {
             app.lsp().stop_lsp();
@@ -1807,6 +1813,9 @@ struct App::Lent final : AppCore {
     void script_hook(u32 event, u64 doc, const std::string& file, const std::string& match) override { app.script_event(event, doc, file, match); }
     void script_fire_hook(u32 event, u64 doc, const std::string& file, const std::string& match) override { app.script_fire(event, doc, file, match); }
     void script_mask() override { app.script_mask(); }
+    bool script_idle() override { return app.script_ && app.script_->L && app.script_->depth == 0; }
+    void script_ask(int fn, const std::function<void(lua_State*)>& push, u64* run, std::function<void(const ScriptAnswer&)> done) override { app.script_ask(fn, push, run, std::move(done)); }
+    void script_ask_stop(u64 run) override { app.script_ask_stop(run); }
     bool script_strike(bool ok, u32& fails, const std::string& owner, const std::string& what) override { return app.script_strike(ok, fails, owner, what); }
     void script_keys_set(bool on) override { app.script_keys_ = on; }
     void script_status_clear() override { app.script_status_.clear(); }
@@ -2285,6 +2294,8 @@ struct App::Features {
     MacrosFeature macros{core, core, core, core};
     DocCommentFeature doc_comments{core, core, core};
     ExitsFeature exits{core, core, core};
+    ScriptMarksFeature script_marks{core, core, core, core, core};
+    ScriptDocsFeature script_docs{core, core, core, core, core, core};
     IrFeature ir{core, core, core, core, core};
     IrGraphFeature ir_graphs{core, core, core, core, core};
     MemmapFeature memory_maps{core, core, core, core, core};
@@ -2502,6 +2513,8 @@ BookmarksFeature& App::bookmarks() { return features().bookmarks; }
 MacrosFeature& App::macros() { return features().macros; }
 DocCommentFeature& App::doc_comments() { return features().doc_comments; }
 ExitsFeature& App::exits() { return features().exits; }
+ScriptMarksFeature& App::script_marks() { return features().script_marks; }
+ScriptDocsFeature& App::script_docs() { return features().script_docs; }
 IrFeature& App::ir() { return features().ir; }
 IrGraphFeature& App::ir_graphs() { return features().ir_graphs; }
 MemmapFeature& App::memory_maps() { return features().memory_maps; }

@@ -923,6 +923,16 @@ if(BLIT_DEV)
   target_link_libraries(blit_scripttrace_test PRIVATE blit_core)
   target_include_directories(blit_scripttrace_test PRIVATE src/editor)
   add_test(NAME scripttrace COMMAND blit_scripttrace_test)
+  # What a script says of the lines on screen, kept by line (tests/linecache_test.cpp),
+  # and the addresses of the documents scripts provide (tests/scriptdoc_test.cpp).
+  add_executable(blit_linecache_test tests/linecache_test.cpp)
+  target_link_libraries(blit_linecache_test PRIVATE blit_core)
+  target_include_directories(blit_linecache_test PRIVATE src/editor)
+  add_test(NAME linecache COMMAND blit_linecache_test)
+  add_executable(blit_scriptdoc_test tests/scriptdoc_test.cpp src/editor/scriptdoc.cpp)
+  target_link_libraries(blit_scriptdoc_test PRIVATE blit_core)
+  target_include_directories(blit_scriptdoc_test PRIVATE src/editor)
+  add_test(NAME scriptdoc COMMAND blit_scriptdoc_test)
   # Lines aligned, number sequences and columns, tables and matrices edited (tests/columns_test.cpp).
   add_executable(blit_columns_test tests/columns_test.cpp src/editor/aligntext.cpp src/editor/matrixedit.cpp src/editor/mdtable.cpp src/editor/numbercol.cpp)
   target_link_libraries(blit_columns_test PRIVATE blit_core)
@@ -1421,6 +1431,8 @@ if(BLIT_DEV)
     blit_drive_test(luadata)
     # init.lua and the plugins stopped and stepped in the running window, and their events listed.
     blit_drive_test(luadebug)
+    # Documents scripts provide (lua://NAME/...), and marks worked out for the lines on screen.
+    blit_drive_test(luadocs)
     blit_drive_test(start)
     blit_drive_test(targets)
     blit_drive_test(toolwindows)

@@ -35,6 +35,7 @@
 #include "appdesktop.hpp"
 #include "appgit.hpp"
 #include "appremote.hpp"
+#include "appscriptdocs.hpp"
 #include "appworkset.hpp"
 #include "scripthooks.hpp"
 #include "safewrite.hpp"
@@ -2192,8 +2193,12 @@ void App::save_named(const std::string& path, u64 doc) {
     if (!find_doc(doc, &where, &at)) return;  // (the tab may have gone meanwhile)
     focus_pane(where);
     tab_show(at);
+    if (path.find("lua://") != std::string::npos) return notify("What is saved under a name of its own is a file: lua://... is a script's to provide", 1);
     lsp().stop_lsp();  // it knows the file by its name
     const std::string was = pane_->doc->ed.path;
+    // (A document a script provides is that file from here on.)
+    const std::string given = std::exchange(pane_->doc->given, {}), title = pane_->doc->title;
+    if (!given.empty()) pane_->doc->title.clear();
     pane_->doc->ed.path = path;
     pane_->doc->renamed_from = was;  // (to another machine: the saver puts it back if the write fails)
     const bool moved = std::exchange(pane_->doc->disk_moved, pane_->doc->disk_moved && path == was);  // (another file: what became of the old one is not asked about)
@@ -2203,10 +2208,12 @@ void App::save_named(const std::string& path, u64 doc) {
     d->renamed_from.reset();
     if (!saved && d->ed.path == path) {  // (not written: the tab keeps the name it had, and its file)
         d->ed.path = was;
+        if (!given.empty()) d->given = given, d->title = title;
         d->disk_moved = moved;
         lsp_pending_ = true;
         return;
     }
+    if (!given.empty()) script_docs().closed(doc);
     if (!d->ed.modified() || remote().saving(doc)) {  // (to another machine: closing and quitting wait for it)
         if (closing) tab_close(at);
         if (quitting) request_quit();  // on to the next unsaved file, or out
