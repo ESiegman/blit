@@ -383,17 +383,19 @@ bool HdlFeature::cdc_busy() const { return cdc_ && cdc_->busy; }
 void HdlFeature::hdl_cdc_show() {
     status_.notify("Reading the design\xE2\x80\xA6");
     cdc_look(false, [this] {
-        hdl_flat_netlist([this](std::shared_ptr<const Netlist> nl, const std::string& why, const std::string& root) {
-            status_.unnotify("Reading the design\xE2\x80\xA6");
-            cdc_report_open(nl.get(), why, root);
-        });
+        auto report = std::make_shared<CdcReport>();
+        hdl_flat_netlist([report](const Netlist& nl) { *report = cdc_report(nl); },
+                         [this, report](std::shared_ptr<const Netlist> nl, const std::string& why, const std::string& root) {
+                             status_.unnotify("Reading the design\xE2\x80\xA6");
+                             if (!nl) report->why = why;
+                             cdc_report_open(*report, nl.get(), root);
+                         });
     });
 }
 
-void HdlFeature::cdc_report_open(const Netlist* nl, const std::string& why, const std::string& root) {
+void HdlFeature::cdc_report_open(const CdcReport& r, const Netlist* nl, const std::string& root) {
     const std::shared_ptr<const CdcSources> src = cdc_ ? cdc_->now : nullptr;
     const std::shared_ptr<const HdlIndex> ix = cdc_ ? cdc_->ix : nullptr;
-    const CdcReport r = nl ? cdc_report(*nl) : CdcReport{{}, {}, {}, why};
     const bool deep = r.why.empty();
     if (!deep && (!src || src->clocks.empty())) return status_.notify("Clock domains: " + r.why, 1);
     const CdcWaivers waivers = cdc_waivers_now();

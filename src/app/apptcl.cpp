@@ -198,6 +198,7 @@ void TclFeature::start(size_t which) {
     if (u.session && (u.tool != t.name || u.dir != root || u.session->ended())) {
         u.session->stop();
         u.session.reset();
+        session_gone();
     }
     if (!u.session) {
         u.session = std::make_unique<TclSession>();
@@ -207,7 +208,6 @@ void TclFeature::start(size_t which) {
             return status_.notify(err, 1);
         }
         u.tool = std::string(t.name), u.program = std::string(t.program), u.dir = root;
-        u.asked.clear();
         u.commands.clear();
         u.asked_commands = false;
         std::string host, there;
@@ -361,6 +361,23 @@ void TclFeature::reports_taken(const std::string& cmd, const std::string& output
     }
 }
 
+// The session gone, on its own or ended by blit, which it says nothing of:
+// what waited for it told so. A build under way in it has failed, and what
+// blit itself had asked is not to be answered now.
+void TclFeature::session_gone() {
+    TclUi& u = *tclui_;
+    for (const auto& [id, wb] : std::exchange(u.warm, {})) {
+        std::fprintf(wb.log, "ERROR: the Vivado session ended\n");
+        std::fclose(wb.log);
+        std::string err;
+        (void)fs_write(wb.base + ".done", "1\n", &err);  // (a marker for the log's reader)
+    }
+    TclEvent none;
+    none.result = "the session has ended";
+    for (const auto& [id, a] : std::exchange(u.asked, {}))
+        if (a.quiet) a.quiet(none);
+}
+
 // What the session said: its answers in the tab, as what they are.
 void TclFeature::sync() {
     if (!tclui_ || !tclui_->session) return;
@@ -391,20 +408,9 @@ void TclFeature::sync() {
             std::string host, there;
             split_remote(u.dir, &host, &there);
             if (why.ends_with(" is not installed")) why = not_installed(u.program, host);
-            for (auto& [id, wb] : u.warm) {  // (a build under way in it: failed)
-                std::fprintf(wb.log, "ERROR: the Vivado session ended\n");
-                std::fclose(wb.log);
-                std::string err;
-                (void)fs_write(wb.base + ".done", "1\n", &err);  // (a marker for the log's reader)
-            }
-            u.warm.clear();
             u.lines.push_back({"The session has ended" + (why.empty() ? std::string() : ": " + why), 2, {}, {}});
             changed = true;
-            // (What blit itself had asked: not to be answered now, which it is told.)
-            TclEvent none;
-            none.result = "the session has ended";
-            for (auto& [id, a] : std::exchange(u.asked, {}))
-                if (a.quiet) a.quiet(none);
+            session_gone();
             continue;
         }
         const auto it = u.asked.find(e.id);
@@ -650,6 +656,7 @@ void TclFeature::end() {
     if (!tclui_ || !tclui_->session) return status_.notify("No Tcl session");
     tclui_->session->stop();
     tclui_->session.reset();
+    session_gone();
     tclui_->lines.push_back({"Ended", 4, {}, {}});
     fill(false);
 }
@@ -711,6 +718,12 @@ while :; do
         off=$size
     fi
     [ $end = 1 ] && break
+    # (blit itself gone, the process its spool is named after: nothing writes the rest)
+    if ! kill -0 "${spool##*-}" 2>/dev/null && [ ! -e "$job.done" ]; then
+        echo "ERROR: blit has ended, and the Vivado session with it"
+        rm -f -- "$job.log"
+        exit 1
+    fi
     sleep 0.2
 done
 code=$(cat "$job.done")

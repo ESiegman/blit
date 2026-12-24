@@ -1405,7 +1405,8 @@ private:
     u64 hex_cursor(u64 doc);
     void hex_light(u64 doc, const HexLit& lit, bool go);  // (viewaccess.hpp)
     void hex_struct(const std::string& spec);
-    bool struct_layout(const std::string& spec, const std::string& near, StructLayout* out, std::string* why);  // (a name looked for in the tabs, then the project)
+    void struct_layout(const std::string& spec, const std::string& near, std::function<void(const StructLayout* s, const std::string& why)> then);  // (a name looked for in the tabs, then the project)
+    void hex_struct_lay(u64 doc, u64 at, const StructLayout& s);
     // "Pipe the selection to…" (apppipe.cpp): the selection to the
     // terminal, a plot, the struct decoder, a Python or MATLAB scratch
     // tab, or a comparison (with the clipboard, or with a selection marked).

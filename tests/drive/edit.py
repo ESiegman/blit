@@ -584,16 +584,34 @@ def test_hex_view(t):
     with open(t.path("b.bin"), "rb") as f:
         t.check("a digit typed over, saved as bytes", f.read()[:2], b"\xffE")
     t.write("hdr.h", "struct hdr {\n    uint32_t magic;\n    uint16_t a;\n};\n")
-    out = not_told(t.once("frame;command:Open the file as hex;frame;command:Lay a C struct over the bytes\u2026;text:hdr big;key:Return;frame;command:Go to the split on the right;lsptext", t.path("b.bin"), size="1000x600"))
+    out = not_told(t.once("frame;command:Open the file as hex;frame;command:Lay a C struct over the bytes\u2026;text:hdr big;key:Return;cppwait;frame;command:Go to the split on the right;lsptext", t.path("b.bin"), size="1000x600"))
     t.check("a struct over the bytes (found in the project), in a tab beside", out[-1] if out else "", "struct hdr at 0x0 (8 bytes, big-endian) / +0x0000  uint32_t  magic  0xff454c46 (4282731590) / +0x0004  uint16_t  a      0x0000 (0)")
     # And drawn over the bytes: each field's digits and characters in its
     # ink, every other one on a tint, its value after the row it starts on;
     # following a digit typed over. (A field across two rows: on both.)
     t.write("rec.h", "struct rec {\n    uint8_t tag;\n    uint16_t n;\n    uint8_t pad[12];\n    uint32_t tail;\n} __attribute__((packed));\n")
-    out = not_told(t.once("frame;command:Open the file as hex;frame;command:Lay a C struct over the bytes\u2026;text:rec;key:Return;frame;hexoverlay;vim:11|r0;hexoverlay;command:Take the struct off the bytes;hexoverlay", t.path("b.bin"), size="1400x600", env={"BLIT_INIT": t.path("vim.lua")}))
+    out = not_told(t.once("frame;command:Open the file as hex;frame;command:Lay a C struct over the bytes\u2026;text:rec;key:Return;cppwait;frame;hexoverlay;vim:11|r0;hexoverlay;command:Take the struct off the bytes;hexoverlay", t.path("b.bin"), size="1400x600", env={"BLIT_INIT": t.path("vim.lua")}))
     t.check("the fields over the bytes, beside the rows, as typed over, and taken off", " / ".join(out[-3:]),
             "1: 1@10-12* 2@13-18 1@19-55* 2@56-58 1@61-62* 2@62-64 1@64-76* 2@76-77 :: tag=0xff  n=0x4c45  pad={0x46, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, \u2026}  tail=0x41000000 | 2: 2@10-18 2@61-64 / "
             "1: 1@10-12* 2@13-18 1@19-55* 2@56-58 1@61-62* 2@62-64 1@64-76* 2@76-77 :: tag=0x0f  n=0x4c45  pad={0x46, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, \u2026}  tail=0x41000000 | 2: 2@10-18 2@61-64 / no struct laid over it")
+
+
+def test_hex_struct_on_another_machine(t):
+    """A struct laid over a file there: its declaration looked for there, the
+    keys at once however long that takes."""
+    setup(t)
+    T = t.path("fake")
+    os.makedirs(T + "/p/src/deep", exist_ok=True)
+    with open(T + "/p/b.bin", "wb") as f:
+        f.write(b"\x7fELF\x02\x00")
+    t.write("fake/p/src/deep/hdr.h", "struct hdr {\n    uint32_t magic;\n    uint16_t ver;\n};\n")
+    t.write("fake/p/src/other.h", "struct hdr;\nvoid use(struct hdr* h);\n")
+    env = {"BLIT_SSH": os.path.join(t.here, "fake-ssh.sh"), "BLIT_FAKE_HOME": T, "BLIT_FAKE_SLOW": "0.3"}
+    there = "ssh://box" + T + "/p"
+    lay = "workdir:%s;remotewait;frame;command:Open the file as hex;remotewait;frame;command:Lay a C struct over the bytes\u2026;text:%%s;clock;key:Return;frame;within:200;cppwait;frame;" % there
+    out = not_told(t.once(lay % "hdr" + "command:Go to the split on the right;lsptext", there + "/b.bin", size="1000x600", env=env))
+    t.check("the struct found there, without waiting for it", out[-2:],
+            ["within 200 ms", "struct hdr at 0x0 (8 bytes) / +0x0000  uint32_t  magic  0x464c457f (1179403647) / +0x0004  uint16_t  ver    0x0002 (2)"])
 
 
 def test_hex_view_changed_on_disk(t):
@@ -786,7 +804,7 @@ def test_pipe_selection(t):
             "plot line | x row 0.5..3.5 | y volts amps 0..1.8 | points 6 marks 6 | cursor row 1 \u00b7 volts 1.5 ;; >[n.txt Plot: the selection*]")
     t.write("b.txt", "{ 0x7f, 0x45, 0x4c, 0x46, 0x02, 0x00, 0x09 }\n")
     t.write("hdr.h", "struct hdr {\n    uint32_t magic;\n    uint16_t ver;\n};\n")
-    out = not_told(t.once("frame;command:Select all;command:Decode the selected bytes as a C struct\u2026;text:hdr;key:Return;frame;dump;lsptext", t.path("b.txt"), size="1000x600"))
+    out = not_told(t.once("frame;command:Select all;command:Decode the selected bytes as a C struct\u2026;text:hdr;key:Return;cppwait;frame;dump;lsptext", t.path("b.txt"), size="1000x600"))
     t.check("the bytes with a struct (found in the project) over them, in a tab beside", " ;; ".join(out[-2:]),
             ">[b.txt Struct over the selection*] ;; struct hdr (8 bytes) over 7 bytes selected / +0x0000  uint32_t  magic  0x464c457f (1179403647) / +0x0004  uint16_t  ver    0x0002 (2)")
     t.write("p.txt", "x = 1\ny = 2\n")

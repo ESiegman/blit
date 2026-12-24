@@ -18,6 +18,7 @@
 
 #include "process.hpp"
 #include "remote.hpp"
+#include "shell.hpp"
 #include "treehost.hpp"
 #include "safewrite.hpp"
 #include "vfs.hpp"
@@ -84,8 +85,59 @@ int fs_kind(const std::string& path) {
     return S_ISDIR(st.st_mode) ? 2 : 1;
 }
 
+namespace {
+
+// files_under on another machine: one `find` there, in place of a question a
+// folder (false: it could not be run). The folders are followed as the walk
+// here follows them, links too. `regex`: only files with a line it matches.
+bool files_there(const std::string& dir, std::initializer_list<std::string_view> ends, int depth, size_t most, const std::string& regex, std::vector<std::string>* out) {
+    std::string there, names;
+    const std::shared_ptr<Remote> r = remote_for(dir, &there);
+    if (!r) return false;
+    for (const std::string_view end : ends) {
+        std::string pattern = "*";
+        for (const char c : end) {
+            if (c == '*' || c == '?' || c == '[' || c == '\\') pattern += '\\';
+            pattern += c;
+        }
+        names += (names.empty() ? "" : " -o ") + std::string("-name ") + sh_quote(pattern);
+    }
+    // (The last line says that it got to its end: find's own answer is 1 for any folder it may not read.)
+    constexpr std::string_view kEnd = "/@@end";
+    const std::string find = "find -L . -maxdepth " + std::to_string(depth + 1) + " \\( -name '.?*' -o -name node_modules \\) -prune -o ! -type d \\( " + names + " \\) " + (regex.empty() ? std::string("-print") : "-exec grep -lE -e " + sh_quote(regex) + " {} +") + " 2>/dev/null; echo " + std::string(kEnd);
+    RemoteProc p;
+    p.errors = false;
+    std::string err, said;
+    if (!r->spawn({"/bin/sh", "-c", find}, there, {}, &p, &err)) return false;
+    ::close(p.in);
+    process_read_all(p.out, &said, process_now_ms() + 30'000);
+    ::close(p.out);
+    if (!said.ends_with(std::string(kEnd) + "\n")) {  // (stopped at the limit: what it found by then)
+        r->kill(p.id, SIGKILL);
+        said.resize(said.rfind('\n') + 1);
+        if (said.empty()) return false;
+    }
+    (void)r->wait(p.id, 1000);
+    std::vector<std::string> found;
+    for (size_t at = 0; at < said.size();) {
+        const size_t end = said.find('\n', at);
+        if (const std::string_view line = std::string_view(said).substr(at, end - at); line.starts_with("./")) found.emplace_back(line.substr(2));
+        at = end + 1;
+    }
+    // (By folder and then by name, as the walk has them: a '/' before any letter.)
+    std::ranges::sort(found, [](const std::string& a, const std::string& b) {
+        return std::ranges::lexicographical_compare(a, b, {}, [](char c) { return c == '/' ? 0 : static_cast<unsigned char>(c); }, [](char c) { return c == '/' ? 0 : static_cast<unsigned char>(c); });
+    });
+    if (found.size() > most) found.resize(most);
+    for (std::string& f : found) out->push_back(dir + "/" + f);
+    return true;
+}
+
+}  // namespace
+
 std::vector<std::string> files_under(const std::string& dir, std::initializer_list<std::string_view> ends, int depth, size_t most) {
     std::vector<std::string> out;
+    if (is_remote(dir) && files_there(dir, ends, depth, most, {}, &out)) return out;
     auto walk = [&](auto& self, const std::string& at, int left) -> void {
         for (const FsEntry& e : fs_list(at)) {
             if (out.size() >= most) return;
@@ -104,6 +156,12 @@ std::vector<std::string> files_under(const std::string& dir, std::initializer_li
     };
     walk(walk, dir, depth);
     return out;
+}
+
+std::vector<std::string> files_under_with(const std::string& dir, std::initializer_list<std::string_view> ends, int depth, size_t most, const std::string& regex) {
+    std::vector<std::string> out;
+    if (is_remote(dir) && files_there(dir, ends, depth, most, regex, &out)) return out;
+    return files_under(dir, ends, depth, most);
 }
 
 bool fs_read(const std::string& path, std::string* text, u64 most) {

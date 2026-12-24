@@ -5,12 +5,11 @@
 
 namespace blit {
 
-namespace {
-
-// A word as yosys's command line reads it.
-std::string yq(const std::string& s) { return s.find_first_of(" \t;\"") == std::string::npos ? s : "\"" + s + "\""; }
-
-}  // namespace
+std::optional<std::string> yosys_word(const std::string& s) {
+    if (s.empty() || s.find_first_of("\"\r\n") != std::string::npos || s.find('\0') != std::string::npos) return std::nullopt;
+    // (one starting so is a comment, a shell command, an option or a here document)
+    return s.find_first_of(" \t;") == std::string::npos && !std::string_view("#!:-<").contains(s[0]) ? s : "\"" + s + "\"";
+}
 
 bool hdl_has_vhdl(const std::vector<std::string>& files) {
     for (const std::string& f : files)
@@ -18,10 +17,29 @@ bool hdl_has_vhdl(const std::vector<std::string>& files) {
     return false;
 }
 
-std::string hdl_yosys_read(const std::vector<std::string>& files, const std::vector<std::string>& incdirs, const std::vector<std::string>& defines, const std::string& top,
-                           bool slang) {
+std::optional<std::string> hdl_yosys_read(const std::vector<std::string>& files, const std::vector<std::string>& incdirs, const std::vector<std::string>& defines,
+                                          const std::string& top, bool slang, std::string* why) {
     std::vector<std::string> vhdl, verilog;
     for (const std::string& f : files) (vhdl_source_name(f) ? vhdl : verilog).push_back(f);
+    std::string no;  // (the first name yosys cannot be told)
+    auto yq = [&](const std::string& s) {
+        const std::optional<std::string> w = yosys_word(s);
+        if (!w && no.empty()) no = s;
+        return w.value_or(std::string());
+    };
+    // (After an option, in its own word: quotes are not looked for there, so it is one word or none.)
+    auto joined = [&](const std::string& s) {
+        if (s.find_first_of(" \t\r\n;") != std::string::npos && no.empty()) no = s;
+        return s;
+    };
+    const std::string hierarchy = top.empty() ? "hierarchy -check -auto-top; " : "hierarchy -check -top " + yq(top) + "; ";
+    auto whole = [&](std::string script) -> std::optional<std::string> {
+        if (no.empty()) return script + hierarchy;
+        for (char& c : no)
+            if (static_cast<unsigned char>(c) < 0x20) c = ' ';
+        *why = "yosys's scripts cannot name " + no + " (a quote, a space or a ; in it): rename it";
+        return std::nullopt;
+    };
     std::string script;
     if (!vhdl.empty()) {
         // (GHDL elaborates the VHDL part: the top named where the design is
@@ -33,7 +51,7 @@ std::string hdl_yosys_read(const std::vector<std::string>& files, const std::vec
         if (verilog.empty() && !top.empty()) script += " " + yq(top);
         script += "; ";
     }
-    if (verilog.empty()) return script;
+    if (verilog.empty()) return whole(std::move(script));
     if (slang) {
         script += "read_slang --keep-hierarchy";  // (else slang inlines the submodules: no boxes to go into)
         for (const std::string& i : incdirs) script += " -I " + yq(i);
@@ -42,11 +60,11 @@ std::string hdl_yosys_read(const std::vector<std::string>& files, const std::vec
         if (!vhdl.empty()) script += " --ignore-unknown-modules";  // (the VHDL entities: GHDL's, already read)
     } else {
         script += "read_verilog -sv";
-        for (const std::string& i : incdirs) script += " -I" + yq(i);
-        for (const std::string& d : defines) script += " -D" + yq(d);
+        for (const std::string& i : incdirs) script += " -I" + joined(i);
+        for (const std::string& d : defines) script += " -D" + joined(d);
     }
     for (const std::string& f : verilog) script += " " + yq(f);
-    return script + "; ";
+    return whole(script + "; ");
 }
 
 int yosys_ghdl(const YosysRun& run, const std::string& host, std::string* why) {

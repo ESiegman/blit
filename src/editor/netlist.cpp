@@ -90,6 +90,12 @@ const NlNet* NlModule::net_of(i64 bit) const {
     return hidden;
 }
 
+NlNets::NlNets(const NlModule& m) {
+    for (const NlNet& n : m.nets)
+        for (const i64 b : n.bits)
+            if (const auto [it, fresh] = by_bit_.try_emplace(b, &n); !fresh && it->second->hidden && !n.hidden) it->second = &n;
+}
+
 const NlModule* Netlist::find(std::string_view name) const {
     for (const NlModule& m : modules)
         if (m.name == name) return &m;

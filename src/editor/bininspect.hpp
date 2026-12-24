@@ -96,7 +96,7 @@ public:
     virtual void open(const std::string& path) = 0;  // another file, in an inspector of its own
     virtual void open_part(size_t part) = 0;         // a part of this one
     virtual void edit_bytes(u64 offset) = 0;         // this file in the hex editor, at a byte
-    virtual bool layout(const std::string& spec, StructLayout* out, std::string* why) = 0;  // a C struct by its name, or as typed
+    virtual void layout(const std::string& spec, std::function<void(const StructLayout* s, const std::string& why)> then) = 0;  // a C struct by its name, or as typed (null: why not), at once or later
     virtual void table(const std::string& title, std::string tsv) = 0;                      // rows as a table tab
     virtual std::string scratch() = 0;                                                     // a folder to write in
     virtual std::string root() = 0;                                                        // the project's folder ("": none)

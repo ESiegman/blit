@@ -509,41 +509,48 @@ void App::hex_light(u64 doc, const HexLit& lit, bool go) {
 // A struct typed ("struct { u32 magic; u16 ver; }", or a name, "big" after
 // either to read it big-endian) laid out: a name is looked for in the tabs
 // open, then the project's sources (or `near`'s folder with no project).
-bool App::struct_layout(const std::string& spec, const std::string& near, StructLayout* out, std::string* why) {
-    std::string decl = spec;
-    if (spec.find('{') == std::string::npos) {
-        // A name: where the project (or a tab open) declares it.
-        std::string name = spec;
-        while (!name.empty() && name.back() == ' ') name.pop_back();
-        const bool big = name.ends_with(" big");  // ("hdr big": read big-endian)
-        if (big) name.resize(name.size() - 4);
-        if (name.starts_with("struct ")) name.erase(0, 7);
-        while (!name.empty() && name.back() == ' ') name.pop_back();
-        std::string found;
-        for (const std::unique_ptr<Pane>& p : panes_)
-            for (const std::shared_ptr<Doc>& o : p->docs)
-                if (found.empty() && !o->hex && !o->ed.path.empty() && o->ed.buf.size() < (4u << 20)) found = std::string(struct_find(o->ed.buf.text(0, o->ed.buf.size()), name));
-        // (then the project's sources, or the folder of the file when there is no project)
-        const std::string* root = panel_root();
-        const std::string where = root ? *root : near;
-        if (found.empty() && !where.empty())
-            for (const std::string& f : files_under(where, {".h", ".hpp", ".hh", ".c", ".cpp", ".cc"}, 8, 4000)) {
-                std::string text;
-                if (!fs_read(f, &text, 2u << 20) || text.find(name) == std::string::npos) continue;
-                found = std::string(struct_find(text, name));
-                if (!found.empty()) break;
+// `then` is given it at once, or once a worker has looked through the project.
+void App::struct_layout(const std::string& spec, const std::string& near, std::function<void(const StructLayout* s, const std::string& why)> then) {
+    const auto parsed = [then](const std::string& decl) {
+        StructLayout s;
+        std::string why;
+        if (struct_parse(decl, &s, &why)) then(&s, {});
+        else then(nullptr, "The struct: " + why);
+    };
+    if (spec.find('{') != std::string::npos) return parsed(spec);
+    // A name: where the project (or a tab open) declares it.
+    std::string name = spec;
+    while (!name.empty() && name.back() == ' ') name.pop_back();
+    const std::string big = name.ends_with(" big") ? " big" : "";  // ("hdr big": read big-endian)
+    name.resize(name.size() - big.size());
+    if (name.starts_with("struct ")) name.erase(0, 7);
+    while (!name.empty() && name.back() == ' ') name.pop_back();
+    const std::string none = "No struct " + name + " in the project or the tabs open";
+    if (name.empty()) return then(nullptr, none);
+    for (const std::unique_ptr<Pane>& p : panes_)
+        for (const std::shared_ptr<Doc>& o : p->docs)
+            if (!o->hex && !o->ed.path.empty() && o->ed.buf.size() < (4u << 20)) {
+                const std::string text = o->ed.buf.text(0, o->ed.buf.size());
+                if (const std::string_view found = struct_find(text, name); !found.empty()) return parsed(std::string(found) + big);
             }
-        if (found.empty()) {
-            *why = "No struct " + name + " in the project or the tabs open";
-            return false;
+    // (then the project's sources, or the folder of the file when there is no project)
+    const std::string* root = panel_root();
+    const std::string where = root ? *root : near;
+    if (where.empty()) return then(nullptr, none);
+    cpp_job([where, name, big, none, parsed, then](std::stop_token stop) -> std::function<void(App&)> {
+        std::string found;
+        for (const std::string& f : files_under_with(where, {".h", ".hpp", ".hh", ".c", ".cpp", ".cc"}, 8, 4000, struct_find_regex(name))) {
+            std::string text;
+            if (stop.stop_requested()) return {};
+            if (!fs_read(f, &text, 2u << 20) || text.find(name) == std::string::npos) continue;
+            found = std::string(struct_find(text, name));
+            if (!found.empty()) break;
         }
-        decl = found + (big ? " big" : "");
-    }
-    if (!struct_parse(decl, out, why)) {
-        *why = "The struct: " + *why;
-        return false;
-    }
-    return true;
+        return [found, big, none, parsed, then](App&) {
+            if (found.empty()) then(nullptr, none);
+            else parsed(found + big);
+        };
+    });
 }
 
 void App::hex_struct(const std::string& spec) {
@@ -561,12 +568,20 @@ void App::hex_struct(const std::string& spec) {
         });
     }
     d.hex->last_struct = spec;
-    StructLayout s;
-    std::string why;
-    if (!struct_layout(spec, parent_of(d.hex->path), &s, &why)) return notify(why, 1);
-    std::string bytes;
+    struct_layout(spec, parent_of(d.hex->path), [this, id = d.id, at = hex_cursor_byte(*d.hex, d.ed)](const StructLayout* s, const std::string& why) {
+        if (!s) return notify(why, 1);
+        hex_struct_lay(id, at, *s);
+    });
+}
+
+// The struct laid over a hex view's bytes from one of them, and its fields in a tab beside.
+void App::hex_struct_lay(u64 doc, u64 at, const StructLayout& s) {
+    Pane* hex_pane = nullptr;
+    Doc* const found = find_doc(doc, &hex_pane);
+    if (!found || !found->hex) return;  // (closed while the struct was looked for)
+    Doc& d = *found;
+    std::string bytes, why;
     if (!hex_parse(d.ed.buf.text(0, d.ed.buf.size()), &bytes, &why)) return notify(why, 1);
-    const u64 at = hex_cursor_byte(*d.hex, d.ed);
     std::string text;
     char head[160];
     std::snprintf(head, sizeof head, "%s at 0x%llx (%llu bytes%s%s)\n", s.name.empty() ? "struct" : ("struct " + s.name).c_str(), static_cast<unsigned long long>(at),
@@ -593,11 +608,11 @@ void App::hex_struct(const std::string& spec) {
     d.hex->laid_at = at;
     d.hex->laid_rev = ~0ull;
     // In a tab beside the hex view: the one it had, or a split to the right.
-    Pane* const hex_pane = pane_;
+    const bool front = pane_ == hex_pane;  // (else another pane has been gone to since: it keeps the focus)
     Doc* tab = d.hex->struct_tab ? find_doc(d.hex->struct_tab) : nullptr;
     if (!tab) {
-        Pane* side = split_pane(pane_, kEdgeRight);
-        if (!side) side = pane_;
+        Pane* side = split_pane(hex_pane, kEdgeRight);
+        if (!side) side = hex_pane;
         Pane* const keep = pane_;
         pane_ = side;
         tab = add_doc(side->docs.empty() ? 0 : side->tab + 1);
@@ -610,7 +625,7 @@ void App::hex_struct(const std::string& spec) {
         pane_ = keep;
     }
     view_tab_fill(*tab, std::move(text), std::move(off), std::move(style), 0, 0);
-    focus_pane(hex_pane);
+    if (front) focus_pane(hex_pane);
     pick_theme();
     dirty_ = true;
 }

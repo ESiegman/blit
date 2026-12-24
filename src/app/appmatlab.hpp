@@ -74,12 +74,13 @@ public:
 private:
     void stop();
     void start_far(const std::string& host, const std::string& root);  // (the project's MATLAB on another machine, over SSH)
-    std::string far_figure(const std::string& there);
+    bool far_figure(std::string& at);  // (false: being copied here)
     std::string there(const std::string& path) const;  // a path as blit's MATLAB names it (another machine's: without ssh://host)
     std::string here(const std::string& path) const;   // and back, as blit names it
     void take();
     void fail(const std::string& why);
     void pump();
+    void far_ask(const std::string& id, const std::string& code, const std::string& line);
     void raw(const std::string& line, std::function<void(const MatlabSaid&)> each);  // a debugger's command, as it is
     void stopped();  // (it has stopped in its debugger: where, said)
     void console_fill(bool to_input);

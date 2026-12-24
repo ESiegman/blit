@@ -46,8 +46,13 @@ std::vector<FsEntry> fs_list(const std::string& dir);
 int fs_kind(const std::string& path);
 // The files under a folder here whose names end with one of `ends`, as far
 // as `depth` folders in (hidden ones and node_modules left out), at most
-// `most` of them, in order of their paths.
+// `most` of them, in order of their paths. On another machine they are
+// found by one command there: still not for the UI's thread.
 std::vector<std::string> files_under(const std::string& dir, std::initializer_list<std::string_view> ends, int depth, size_t most);
+// The same, for a search through what is in them: on another machine only
+// those with a line that `regex` (grep -E's) matches, looked through there
+// by the same command; here all of them, for the caller to read.
+std::vector<std::string> files_under_with(const std::string& dir, std::initializer_list<std::string_view> ends, int depth, size_t most, const std::string& regex);
 // The file's text (at most `most` bytes); false if it cannot be read.
 // (Not [[nodiscard]], unlike the writes: a file that may not be there is
 // read as empty text, which is often the answer wanted.)

@@ -28,6 +28,7 @@
 //
 // Knows no window and nothing of the app, as wave.hpp.
 #include <span>
+#include <stop_token>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -58,6 +59,7 @@ inline constexpr WaveProtocol kWaveProtocols[] = {
 
 struct WaveDecode {
     std::string protocol;
+    std::stop_token stop;  // (asked to stop, wave_decode_run gives up: "stopped")
     std::vector<std::pair<std::string, std::string>> args;  // as written, in order
     // A word's value ("" when it is not given), and as a number (`dflt` when
     // it is not given; false when it is given and not a number).

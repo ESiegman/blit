@@ -4,6 +4,7 @@
 #include <cctype>
 #include <map>
 #include <set>
+#include <unordered_map>
 
 namespace blit {
 
@@ -41,8 +42,9 @@ CdcReport cdc_report(const Netlist& nl) {
         return r;
     }
     const NlModule& m = *top;
+    const NlNets nets(m);
     auto net_name = [&](i64 bit) {
-        const NlNet* n = bit >= 2 ? m.net_of(bit) : nullptr;
+        const NlNet* n = bit >= 2 ? nets.of(bit) : nullptr;
         return n ? n->name : bit == kBit0 ? std::string("0") : bit == kBit1 ? std::string("1") : "bit " + std::to_string(bit);
     };
     // Flip-flops, a bit each; what drives each bit; what reads each bit.
@@ -83,7 +85,13 @@ CdcReport cdc_report(const Netlist& nl) {
         r.why = "no flip-flops in the design";
         return r;
     }
-    auto domain = [&](const FlopBit& f) { return net_name(f.clk); };
+    std::unordered_map<i64, std::string> clocks;                // (each clock's bit, its name)
+    std::unordered_map<i64, std::vector<size_t>> flops_fed_by;  // a D bit -> the flop bits
+    for (size_t k = 0; k < flops.size(); ++k) {
+        clocks.try_emplace(flops[k].clk, net_name(flops[k].clk));
+        flops_fed_by[flops[k].d].push_back(k);
+    }
+    auto domain = [&](const FlopBit& f) -> const std::string& { return clocks.at(f.clk); };
     auto reg = [&](const FlopBit& f) { return net_name(f.q); };
     // Domains.
     std::map<std::string, size_t> dom_at;
@@ -129,12 +137,12 @@ CdcReport cdc_report(const Netlist& nl) {
     auto feeds_only_flop = [&](const FlopBit& f, size_t* next) {
         const auto l = loads.find(f.q);
         if (l == loads.end() || l->second.size() != 1 || l->second[0].second != "D") return false;
-        for (size_t k = 0; k < flops.size(); ++k)
-            if (flops[k].d == f.q && domain(flops[k]) == domain(f)) {
-                *next = k;
-                return true;
-            }
-        return false;
+        const auto fed = flops_fed_by.find(f.q);
+        if (fed == flops_fed_by.end()) return false;
+        const auto k = std::ranges::find_if(fed->second, [&](size_t x) { return domain(flops[x]) == domain(f); });
+        if (k == fed->second.end()) return false;
+        *next = *k;
+        return true;
     };
     std::vector<std::vector<Source>> src(flops.size());
     for (size_t k = 0; k < flops.size(); ++k) src[k] = sources(flops[k].d);
@@ -177,8 +185,8 @@ CdcReport cdc_report(const Netlist& nl) {
         c.from_domain = domain(flops[from_bit]), c.to_domain = domain(to);
         c.from_reg = reg(flops[from_bit]), c.to_reg = reg(to);
         // (A register's name without its bit: yosys names the net, the bits are its.)
-        if (const NlNet* n = to.q >= 2 ? m.net_of(to.q) : nullptr) c.to_reg = n->name;
-        if (const NlNet* n = flops[from_bit].q >= 2 ? m.net_of(flops[from_bit].q) : nullptr) c.from_reg = n->name;
+        if (const NlNet* n = to.q >= 2 ? nets.of(to.q) : nullptr) c.to_reg = n->name;
+        if (const NlNet* n = flops[from_bit].q >= 2 ? nets.of(flops[from_bit].q) : nullptr) c.from_reg = n->name;
         c.bits = static_cast<u32>(x.bits.size());
         c.logic = x.logic;
         std::string file;

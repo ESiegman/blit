@@ -51,13 +51,11 @@ namespace {
 
 std::string leaf_of(const std::string& path) { return std::string(path_base(path)); }
 
-std::string yq(const std::string& s) { return s.find_first_of(" \t;\"") == std::string::npos ? s : "\"" + s + "\""; }
-
-// yosys's script that reads the design and writes it elaborated and flattened as JSON.
-std::string flat_script(bool slang, const std::vector<std::string>& files, const std::vector<std::string>& incdirs, const std::vector<std::string>& defines, const std::string& top) {
-    std::string script = hdl_yosys_read(files, incdirs, defines, top, slang);
-    script += top.empty() ? "hierarchy -check -auto-top; " : "hierarchy -check -top " + yq(top) + "; ";
-    script += "proc; flatten; opt_clean; write_json -compat-int";
+// yosys's script that reads the design and writes it elaborated and flattened as JSON (none, and why: hdl_yosys_read).
+std::optional<std::string> flat_script(bool slang, const std::vector<std::string>& files, const std::vector<std::string>& incdirs, const std::vector<std::string>& defines, const std::string& top,
+                                       std::string* why) {
+    std::optional<std::string> script = hdl_yosys_read(files, incdirs, defines, top, slang, why);
+    if (script) *script += "proc; flatten; opt_clean; write_json -compat-int";
     return script;
 }
 
@@ -148,12 +146,11 @@ void HdlFeature::hdl_drivers(const std::string& module, const std::string& name)
                 r.why = yosys_no_ghdl(host);
             }
         }
-        if (r.why.empty()) {
-            const std::string script = flat_script(slang == 1, files, incdirs, defines, top);
+        if (const std::optional<std::string> script = r.why.empty() ? flat_script(slang == 1, files, incdirs, defines, top, &r.why) : std::nullopt) {
             std::string out, err;
             std::vector<std::string> argv = {"yosys", "-q"};
             if (ghdl == 2) argv.insert(argv.end(), {"-m", "ghdl"});
-            argv.insert(argv.end(), {"-p", script});
+            argv.insert(argv.end(), {"-p", *script});
             const EngineExit ex = run(argv, &out, &err);
             if (!ex.started) {
                 r.why = !ex.error.empty() ? ex.error : not_installed("yosys", host);
@@ -178,8 +175,9 @@ void HdlFeature::hdl_drivers(const std::string& module, const std::string& name)
 }
 
 // The design elaborated and flattened by yosys, on a worker (this machine's
-// folder only), then `then` on the UI thread with it (or why not).
-void HdlFeature::hdl_flat_netlist(std::function<void(std::shared_ptr<const Netlist>, const std::string& why, const std::string& root)> then) {
+// folder only) and looked into by `read` there, then `then` on the UI
+// thread with it (or why not).
+void HdlFeature::hdl_flat_netlist(std::function<void(const Netlist&)> read, std::function<void(std::shared_ptr<const Netlist>, const std::string& why, const std::string& root)> then) {
     HdlSources src;
     if (!hdl_sources(&src)) return;
     if (is_remote(src.root)) return status_.notify("This reads the design with yosys on this machine: a folder here", 1);
@@ -187,7 +185,7 @@ void HdlFeature::hdl_flat_netlist(std::function<void(std::shared_ptr<const Netli
         const std::shared_ptr<const HdlIndex> ix = hdl_index_now();
         src.top = ix && ix->tops.size() == 1 ? ix->tops.front() : std::string();
     }
-    tasks_.job([src, then](std::stop_token stop) -> std::function<void()> {
+    tasks_.job([src, read = std::move(read), then = std::move(then)](std::stop_token stop) -> std::function<void()> {
         auto run = [&](const std::vector<std::string>& argv, std::string* out, std::string* err) {
             EngineSpec spec;
             spec.argv = argv;
@@ -218,8 +216,11 @@ void HdlFeature::hdl_flat_netlist(std::function<void(std::shared_ptr<const Netli
         } else {
             const bool slang = ex.code == 0 && (out + err).find("No such command") == std::string::npos;
             out.clear(), err.clear();
-            ex = run({"yosys", "-q", "-p", flat_script(slang, src.files, src.incdirs, src.defines, src.top)}, &out, &err);
-            if (!ex.started) {
+            const std::optional<std::string> script = flat_script(slang, src.files, src.incdirs, src.defines, src.top, &why);
+            if (script) ex = run({"yosys", "-q", "-p", *script}, &out, &err);
+            if (!script) {
+                // (why: said by it)
+            } else if (!ex.started) {
                 why = !ex.error.empty() ? ex.error : not_installed("yosys", "");
             } else if (ex.code != 0) {
                 const std::string all = err + out;
@@ -229,6 +230,7 @@ void HdlFeature::hdl_flat_netlist(std::function<void(std::shared_ptr<const Netli
                 why = "yosys's netlist could not be read: " + w;
             }
         }
+        if (why.empty()) read(*nl);
         return [then, nl, why, root = src.root] { then(why.empty() ? nl : nullptr, why, root); };
     });
 }

@@ -165,15 +165,22 @@ void HlsFeature::schedule() {
 void HlsFeature::step(int which) {
     const std::string* root = workspace_.open_folder();
     if (!root) return status_.notify("Open a folder first", 1);
-    HlsProject p;
-    if (!hls_project(*root, &p)) return status_.notify("No Vitis HLS project here: an hls_config.cfg (v++ --mode hls), or a project's hls.app", 1);
-    const HlsStep step = static_cast<HlsStep>(which);
-    const char* title = step == HlsStep::kCsim ? "HLS: C simulation" : step == HlsStep::kSynth ? "HLS: synthesis" : "HLS: C/RTL co-simulation";
-    const std::string dir = p.dir.empty() ? *root : *root + "/" + p.dir;
-    tasks_.run_command(dir, kXilinxPath + hls_command(p, step), title, [this, dir, p, step, title](int status) {
-        if (status != 0) return status_.notify(std::string(title) + " failed (exit " + std::to_string(status) + ")", 1);
-        if (step == HlsStep::kCsim) return status_.notify("C simulation passed", 0);
-        show_in(dir + "/" + hls_report_dir(p));
+    if (reading_) return;
+    reading_ = true;
+    tasks_.job([this, root = *root, step = static_cast<HlsStep>(which)](std::stop_token) -> std::function<void()> {
+        HlsProject p;
+        const bool any = hls_project(root, &p);
+        return [this, root, step, any, p] {
+            reading_ = false;
+            if (!any) return status_.notify("No Vitis HLS project here: an hls_config.cfg (v++ --mode hls), or a project's hls.app", 1);
+            const char* title = step == HlsStep::kCsim ? "HLS: C simulation" : step == HlsStep::kSynth ? "HLS: synthesis" : "HLS: C/RTL co-simulation";
+            const std::string dir = p.dir.empty() ? root : root + "/" + p.dir;
+            tasks_.run_command(dir, kXilinxPath + hls_command(p, step), title, [this, dir, p, step, title](int status) {
+                if (status != 0) return status_.notify(std::string(title) + " failed (exit " + std::to_string(status) + ")", 1);
+                if (step == HlsStep::kCsim) return status_.notify("C simulation passed", 0);
+                show_in(dir + "/" + hls_report_dir(p), false);
+            });
+        };
     });
 }
 
@@ -181,25 +188,34 @@ void HlsFeature::step(int which) {
 void HlsFeature::show() {
     const std::string* root = workspace_.open_folder();
     if (!root) return status_.notify("Open a folder first", 1);
-    HlsProject p;
-    if (hls_project(*root, &p)) return show_in((p.dir.empty() ? *root : *root + "/" + p.dir) + "/" + hls_report_dir(p));
-    show_in(*root);
+    if (!reading_) show_in(*root, true);
 }
 
-void HlsFeature::show_in(const std::string& dir) {
-    const std::string syn = newest(dir, "csynth.rpt");
-    if (syn.empty()) return status_.notify("No HLS synthesis report (csynth.rpt) yet: run HLS synthesis", 1);
-    std::string text, why;
-    if (!fs_read(syn, &text)) return status_.notify("Cannot read " + syn, 1);
-    HlsReport r;
-    if (!hls_read_csynth(text, &r, &why)) return status_.notify(why, 1);
-    // (The co-simulation's report, from the same solution: beside syn/, in sim/.)
-    const std::string sol = syn.substr(0, syn.rfind("/syn/") == std::string::npos ? 0 : syn.rfind("/syn/"));
-    if (!sol.empty()) {
-        const std::string cos = newest(sol + "/sim", "_cosim.rpt");
-        if (!cos.empty() && fs_read(cos, &text)) hls_read_cosim(text, &r);
-    }
-    panels_.open_page("HLS: " + r.top, hls_markdown(r));
+// The newest report under a folder shown (`find`: in the folder of the project
+// found under it, if there is one), found and read on a worker.
+void HlsFeature::show_in(const std::string& in, bool find) {
+    reading_ = true;
+    tasks_.job([this, in, find](std::stop_token) -> std::function<void()> {
+        const auto said = [this](std::string why) { return [this, why] { reading_ = false, status_.notify(why, 1); }; };
+        std::string dir = in;
+        if (HlsProject p; find && hls_project(in, &p)) dir += (p.dir.empty() ? "" : "/" + p.dir) + "/" + hls_report_dir(p);
+        const std::string syn = newest(dir, "csynth.rpt");
+        if (syn.empty()) return said("No HLS synthesis report (csynth.rpt) yet: run HLS synthesis");
+        std::string text, why;
+        if (!fs_read(syn, &text)) return said("Cannot read " + syn);
+        HlsReport r;
+        if (!hls_read_csynth(text, &r, &why)) return said(why);
+        // (The co-simulation's report, from the same solution: beside syn/, in sim/.)
+        const std::string sol = syn.substr(0, syn.rfind("/syn/") == std::string::npos ? 0 : syn.rfind("/syn/"));
+        if (!sol.empty()) {
+            const std::string cos = newest(sol + "/sim", "_cosim.rpt");
+            if (!cos.empty() && fs_read(cos, &text)) hls_read_cosim(text, &r);
+        }
+        return [this, title = "HLS: " + r.top, page = hls_markdown(r)] {
+            reading_ = false;
+            panels_.open_page(title, page);
+        };
+    });
 }
 
 // "Point clangd at Vitis HLS's headers": a .clangd for the project in its
@@ -208,14 +224,21 @@ void HlsFeature::show_in(const std::string& dir) {
 void HlsFeature::clangd() {
     const std::string* rootp = workspace_.open_folder();
     if (!rootp) return status_.notify("Open the HLS project's folder first", 1);
-    const std::string root = *rootp;
-    if (fs_kind(root + "/.clangd") != 0) return status_.notify("The project has a .clangd already: add -I<Vitis>/include (where ap_int.h is) to its CompileFlags' Add", 1);
-    std::string out;
-    fs_run(root, kHlsClangd, &out, 20000);
-    if (fs_kind(root + "/.clangd") == 0) return status_.notify("No .clangd written" + (out.empty() ? std::string() : ": " + out.substr(0, out.find('\n'))), 1);
-    if (out.find("no Vitis include") != std::string::npos) return status_.notify("Wrote .clangd, but found no Vitis include folder (ap_int.h): add -I<Vitis>/include to it", 1);
-    status_.notify("Wrote .clangd: clangd reads ap_int.h and the HLS types from Vitis's include folder");
-    code_.restart_servers();
+    if (reading_) return;
+    reading_ = true;
+    tasks_.job([this, root = *rootp](std::stop_token) -> std::function<void()> {
+        const auto said = [this](std::string why) { return [this, why] { reading_ = false, status_.notify(why, 1); }; };
+        if (fs_kind(root + "/.clangd") != 0) return said("The project has a .clangd already: add -I<Vitis>/include (where ap_int.h is) to its CompileFlags' Add");
+        std::string out;
+        fs_run(root, kHlsClangd, &out, 20000);
+        if (fs_kind(root + "/.clangd") == 0) return said("No .clangd written" + (out.empty() ? std::string() : ": " + out.substr(0, out.find('\n'))));
+        if (out.find("no Vitis include") != std::string::npos) return said("Wrote .clangd, but found no Vitis include folder (ap_int.h): add -I<Vitis>/include to it");
+        return [this] {
+            reading_ = false;
+            status_.notify("Wrote .clangd: clangd reads ap_int.h and the HLS types from Vitis's include folder");
+            code_.restart_servers();
+        };
+    });
 }
 
 }  // namespace blit

@@ -257,7 +257,7 @@ if(BLIT_DEV)
   target_link_libraries(blit_sign_test PRIVATE blit_sign)
   add_test(NAME sign COMMAND blit_sign_test)
   # The wave tab's protocol decoders, spectrum and logic analysers' captures (tests/wavedecode_test.cpp).
-  add_executable(blit_wavedecode_test tests/wavedecode_test.cpp src/editor/wavedecode.cpp src/editor/fft.cpp src/editor/regspace.cpp src/editor/svd.cpp src/editor/svreg.cpp src/editor/xmltree.cpp src/editor/wavecapture.cpp)
+  add_executable(blit_wavedecode_test tests/wavedecode_test.cpp src/editor/wavedecode.cpp src/editor/wavevirtual.cpp src/editor/hdlexpr.cpp src/editor/fft.cpp src/editor/regspace.cpp src/editor/svd.cpp src/editor/svreg.cpp src/editor/xmltree.cpp src/editor/wavecapture.cpp)
   target_link_libraries(blit_wavedecode_test PRIVATE blit_archive blit_lsp blit_core)
   add_test(NAME wavedecode COMMAND blit_wavedecode_test ${CMAKE_SOURCE_DIR}/tests/busregs)
   # Files of arrays (netCDF, Zarr): their readers, what chunks are packed with, the advice, the tree and the table (tests/arraystore_test.cpp).
@@ -1259,9 +1259,23 @@ if(BLIT_DEV)
   target_link_libraries(blit_hwlink_test PRIVATE blit_core)
   add_test(NAME hwlink COMMAND blit_hwlink_test)
   # A Vivado project's .xpr read (tests/vivadoproj_test.cpp).
-  add_executable(blit_vivadoproj_test tests/vivadoproj_test.cpp src/editor/vivadoproj.cpp src/editor/xmltree.cpp)
+  add_executable(blit_vivadoproj_test tests/vivadoproj_test.cpp src/editor/vivadoproj.cpp src/editor/tclsession.cpp src/editor/xmltree.cpp)
   target_link_libraries(blit_vivadoproj_test PRIVATE blit_core)
   add_test(NAME vivadoproj COMMAND blit_vivadoproj_test)
+  # Clock domain crossings in yosys's netlist, and names in yosys's scripts (tests/cdc_test.cpp).
+  add_executable(blit_cdc_test tests/cdc_test.cpp src/editor/cdc.cpp src/editor/netlist.cpp src/editor/hdlyosys.cpp src/editor/hdlindex.cpp src/editor/vhdlindex.cpp src/editor/hdlexpr.cpp src/editor/hdltokens.cpp src/editor/rtlmodel.cpp src/editor/rtlverilog.cpp src/editor/rtlvhdl.cpp src/editor/rtlcheck.cpp)
+  target_link_libraries(blit_cdc_test PRIVATE blit_lsp blit_core)
+  add_test(NAME cdc COMMAND blit_cdc_test)
+  # A MAT-file's objects that refer to each other (tests/matobjects_test.cpp).
+  add_executable(blit_matobjects_test tests/matobjects_test.cpp src/editor/matfile.cpp)
+  target_link_libraries(blit_matobjects_test PRIVATE blit_core ZLIB::ZLIB)
+  add_test(NAME matobjects COMMAND blit_matobjects_test)
+  # An animated PNG's frames put together (tests/apng_test.cpp); on a Mac the system does that.
+  if(NOT APPLE)
+    add_executable(blit_apng_test tests/apng_test.cpp)
+    target_link_libraries(blit_apng_test PRIVATE blit_gpu ZLIB::ZLIB)
+    add_test(NAME apng COMMAND blit_apng_test)
+  endif()
   # What a debugger says, read: values, names, signals, threads, DAP's answers (tests/debugtext_test.cpp).
   add_executable(blit_debugtext_test tests/debugtext_test.cpp src/editor/debugtext.cpp src/editor/custominsn.cpp src/editor/custominsnsets.cpp)
   target_link_libraries(blit_debugtext_test PRIVATE blit_core)

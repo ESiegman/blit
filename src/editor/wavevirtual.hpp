@@ -14,6 +14,7 @@
 // else as wide as the widest signal it reads (64 bits at most). Its lane
 // goes into the dump as a variable of a scope "virtual" (wavetabs.cpp, as
 // a protocol decoder's do). Knows no window.
+#include <stop_token>
 #include <string>
 #include <string_view>
 
@@ -34,8 +35,9 @@ std::string wave_virtual_text(const WaveVirtual& v);
 // The signal made over the dump (its lock held, shared): false, and why,
 // if a name is not one of its signals of bits, or the expression cannot be
 // read. `scope`, the scope the names are looked for from first (the chosen
-// row's), as f looks.
-bool wave_virtual_run(const Wave& w, const WaveVirtual& v, const std::string& scope, WaveDecoded* out, std::string* why);
+// row's), as f looks. `out` null: only whether it can be made. Asked to
+// stop, it gives up ("stopped").
+bool wave_virtual_run(const Wave& w, const WaveVirtual& v, const std::string& scope, WaveDecoded* out, std::string* why, const std::stop_token& stop = {});
 
 // A name as f resolves it: a full path, else from `scope` up, else any
 // variable whose path ends in it; -1 if none.

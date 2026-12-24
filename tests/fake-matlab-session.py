@@ -1510,7 +1510,7 @@ def main():
     signal.signal(signal.SIGINT, signal.default_int_handler)
     statement = sys.argv[1]
     SH = sys.argv[2]
-    m = re.match(r"blit_session\('start', '(.*)', *(\d+)\)", statement)  # (as MATLAB's blit_session.m reads it: a verb's ('done', 0) is not a start)
+    m = re.search(r"(?:^|; )blit_session\('start', '(.*)', *(\d+)\)", statement)  # (as MATLAB's blit_session.m reads it: a verb's ('done', 0) is not a start)
     folder = m.group(1).replace("''", "'")
     # (A start that takes a while, as a real MATLAB's does: FAKE_MATLAB_HOLD
     # names a file the test makes once it has seen blit say "starting", so

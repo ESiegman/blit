@@ -230,6 +230,7 @@ bool uart(const Wave& w, const WaveDecode& d, std::vector<WaveDecoded>* out, std
     double free = 0;
     int was = -1;
     for (u64 i = 0; i < t.size(); ++i) {
+        if (d.stop.stop_requested()) return *why = "stopped", false;
         const int l0 = rx.level(i);
         const int l = l0 < 0 ? -1 : (invert != 0 ? 1 - l0 : l0);
         const bool start = was == idle && l == 1 - idle;
@@ -297,6 +298,7 @@ bool spi(const Wave& w, const WaveDecode& d, std::vector<WaveDecoded>* out, std:
         oi.end(t);
     };
     for (u64 i = 0; i < ct.size(); ++i) {
+        if (d.stop.stop_requested()) return *why = "stopped", false;
         const int l = sclk.level(i);
         const bool edge = was == (rise ? 0 : 1) && l == (rise ? 1 : 0);
         was = l;
@@ -368,6 +370,7 @@ bool i2c(const Wave& w, const WaveDecode& d, std::vector<WaveDecoded>* out, std:
     int scl_was = -1, sda_was = -1;
     // The two signals' changes in time order (scl's first at a time both change: a start or stop needs scl high already).
     while (a < ct.size() || b < dt.size()) {
+        if (d.stop.stop_requested()) return *why = "stopped", false;
         const bool take_scl = b >= dt.size() || (a < ct.size() && ct[a] <= dt[b]);
         if (take_scl) {
             const u64 t = ct[a];
@@ -464,6 +467,7 @@ bool axis(const Wave& w, const WaveDecode& d, std::vector<WaveDecoded>* out, std
     std::string name = prefix.empty() ? leaf(data.path) : leaf(prefix.back() == '_' ? prefix.substr(0, prefix.size() - 1) : prefix);
     o.d.name = "axis:" + name;
     for (const u64 t : edges(clk, true)) {
+        if (d.stop.stop_requested()) return *why = "stopped", false;
         const bool beat = valid.before(t) == 1 && (!ready.given() || ready.before(t) == 1);
         if (!beat) {
             o.end(t);
@@ -530,6 +534,7 @@ bool bus_rows(const WaveDecode& d, const std::string& name, const std::vector<u6
     std::map<const SvdRegister*, u64> seen;
     u64 due[2] = {~0ull, ~0ull};  // (when the box on show ends)
     for (Beat& b : beats) {
+        if (d.stop.stop_requested()) return *why = "stopped", false;
         Out& o = row[b.a.write ? 0 : 1];
         b.a.address += base;
         u64& ends = due[b.a.write ? 0 : 1];
@@ -615,6 +620,7 @@ bool axi(const Wave& w, const WaveDecode& d, const RegSpace* regs, std::vector<W
     u64 burst = 0, beat = 0;
     const std::vector<u64> e = edges(clk, true);
     for (const u64 t : e) {
+        if (d.stop.stop_requested()) return *why = "stopped", false;
         if (writes) {
             if (hs(aw.valid, aw.ready, t)) written.push_back(burst_of(aw, wdata, t));
             bool now = false;
@@ -738,6 +744,7 @@ bool wishbone(const Wave& w, const WaveDecode& d, const RegSpace* regs, std::vec
     std::deque<Ask> waiting;
     std::vector<Beat> beats;
     for (const u64 t : e) {
+        if (d.stop.stop_requested()) return *why = "stopped", false;
         if (cyc.given() && cyc.before(t) != 1) {
             waiting.clear();
             continue;

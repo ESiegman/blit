@@ -123,7 +123,7 @@ private:
     void cdc_problems();
     std::string cdc_waivers_path();
     struct CdcWaivers cdc_waivers_now();
-    void cdc_report_open(const Netlist* nl, const std::string& why, const std::string& root);
+    void cdc_report_open(const struct CdcReport& r, const Netlist* nl, const std::string& root);
     std::vector<std::pair<std::string, std::shared_ptr<const struct HdlFileIndex>>> hdl_design_files();  // the index's sources, each as it was read (null: another machine's)
     bool hdl_index_coming() const;  // a worker is making the index again
     struct HdlWaves;
@@ -140,7 +140,7 @@ private:
     bool hdl_name_here(std::string* module, std::string* name, bool instances = false);  // (instances: an instance's name too)
     void hdl_drivers(const std::string& module, const std::string& name);       // through the design, else as hdl_drivers_text
     void hdl_drivers_text(const std::string& module, const std::string& name, const std::string& note = {}, const std::vector<HdlDriverRow>* more = nullptr);
-    void hdl_flat_netlist(std::function<void(std::shared_ptr<const Netlist>, const std::string& why, const std::string& root)> then);
+    void hdl_flat_netlist(std::function<void(const Netlist&)> read, std::function<void(std::shared_ptr<const Netlist>, const std::string& why, const std::string& root)> then);
     bool hdl_sources(HdlSources* out);
     bool hdl_wave_bits(const std::string& module, const std::string& signal, std::string* bits, u64* key);
     void schematic_paint(u64 doc, SchView& v, bool relayout);  // (its module laid out again or not, painted on a thread)

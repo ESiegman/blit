@@ -21,6 +21,7 @@
 #include "wave.hpp"
 #include "wavecapture.hpp"
 #include "wavedecode.hpp"
+#include "wavevirtual.hpp"
 
 using namespace blit;
 
@@ -543,7 +544,42 @@ static void test_sigrok() {
     check("sigrok: probes, a sample a microsecond", s, "capture.D0: 0=1 2=0 5=1; capture.CLK: 0=0 1=1 4=0 5=1; ");
 }
 
+// Asked to stop (a tab closed while its rows are made), a decoder gives up;
+// a virtual signal's names and expression are looked at without making it.
+static void test_stopped() {
+    Vcd v;
+    v.var("tx"), v.var("clk"), v.var("a", 4);
+    v.at(0, "tx", 1), v.at(0, "clk", 0), v.at(0, "a", 3);
+    for (u64 t = 1; t < 50; ++t) v.at(t * 1000, "clk", t & 1), v.at(t * 1000, "tx", (t / 3) & 1);
+    Wave w;
+    if (!read(v.text(), &w)) return;
+    std::stop_source asked;
+    asked.request_stop();
+    std::string why;
+    for (const char* line : {"uart rx=tb.tx baud=1000000", "spi sclk=tb.clk mosi=tb.tx", "i2c scl=tb.clk sda=tb.tx", "axis clk=tb.clk tvalid=tb.tx tdata=tb.a"}) {
+        WaveDecode d;
+        std::vector<WaveDecoded> out;
+        why.clear();
+        check((std::string("read: ") + line).c_str(), wave_decode_parse(line, &d, &why) && wave_decode_run(w, d, &out, &why) ? "made" : why, "made");
+        d.stop = asked.get_token();
+        check((std::string("stopped: ") + line).c_str(), wave_decode_run(w, d, &out, &why) ? "made" : why, "stopped");
+    }
+    const auto virt = [&](const std::string& text, bool make, const std::stop_token& stop) {
+        WaveVirtual s;
+        WaveDecoded out;
+        why.clear();
+        if (!wave_virtual_parse(text, &s, &why) || !wave_virtual_run(w, s, "tb", make ? &out : nullptr, &why, stop)) return why;
+        return make ? std::to_string(out.lane.size()) + " changes" : std::string("can be made");
+    };
+    check("a virtual signal", virt("both = tx & clk", true, {}), "33 changes");
+    check("only looked at", virt("both = tx & clk", false, {}), "can be made");
+    check("only looked at, a name not there", virt("both = tx & clkk", false, {}), "No signal clkk in the dump");
+    check("stopped", virt("both = tx & clk", true, asked.get_token()), "stopped");
+    check("stopped, at a clock", virt("both = tx @ posedge clk", true, asked.get_token()), "stopped");
+}
+
 int main(int argc, char** argv) {
+    test_stopped();
     test_uart();
     test_spi();
     test_i2c();
