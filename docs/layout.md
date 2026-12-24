@@ -69,7 +69,7 @@ blit_core: editing, settings, files here and on other machines, and the engines 
 - `buildtests.cpp`: Part of the build's output read for problems (buildscan.hpp)
 - `buildtools.cpp`: Part of the build's output read for problems (buildscan.hpp)
 - `buildvalidation.cpp`: Part of the build's output read for problems (buildscan.hpp)
-- `calc.cpp, calc.hpp`: Numbers as they are written in code, and a small calculator (appnumber.cpp)
+- `calc.cpp, calc.hpp`: Numbers as they are written in code, and a small calculator (appnumber.cpp, calcpage.cpp)
 - `casemap.hpp`: Upper and lower case past ASCII
 - `codetext.cpp, codetext.hpp`: Code read as text, with no grammar
 - `commandcheck.cpp, commandcheck.hpp`: What is wrong with a keymap and with the command list itself, beyond two things on one key
@@ -261,6 +261,9 @@ the editor (blit), but App: the engines, models and views its features use, the 
 - `busbridge.cpp, busbridge.hpp`: The bridges that read and write a design's registers with no CPU running
 - `bustiming.cpp, bustiming.hpp`: A bus's bit timing worked out from the clock of the peripheral that drives it (appbustiming.cpp)
 - `c4.cpp`: C4 diagrams (people, systems, containers, components, what they are deployed on, and the relations between them), written with C4's macros
+- `calcpage.cpp, calcpage.hpp`: The engineering scratchpad
+- `calcparts.cpp, calcparts.hpp`: What the scratchpad (calcpage.hpp) knows of electronics beside units
+- `calcsyntax.cpp`: The scratchpad's pages in colour (calcpage.hpp)
 - `callorder.cpp, callorder.hpp`: A change reviewed in call order (A3)
 - `can.cpp, can.hpp`: CAN bus frames and the files that say what is in them (appcan.cpp)
 - `canbits.cpp, canbits.hpp`: Which bits of a CAN message change (appcan.cpp)
@@ -718,6 +721,7 @@ the editor (blit), but App: the engines, models and views its features use, the 
 - `trustzone.cpp, trustzone.hpp`: Armv8-M TrustZone's two images (STM32L5, U5, H5; RP2350's Arm cores), checked against each other
 - `uipaint.cpp, uipaint.hpp`: The chrome's own painter
 - `ulp.cpp, ulp.hpp`: An ESP-IDF project's ULP programs (the ESP32's FSM coprocessor, the S2's and S3's ULP RISC-V, the C6's, C5's and P4's LP core), as its build left them
+- `units.cpp, units.hpp`: Units and what they measure
 - `usbdesc.cpp, usbdesc.hpp`: A USB device's descriptors (appusbdesc.cpp)
 - `usbpower.cpp, usbpower.hpp`: A USB port's power switched, for a board (or anything) plugged into it
 - `usekind.cpp, usekind.hpp`: What a use of a name does with it, read from its line (writes it, calls it, reads it, only declares it), and the next use of a kind from a place.
@@ -937,7 +941,7 @@ the editor (blit): App and its features (app*.cpp, one file per feature), and ma
 - `appnotelinks.cpp, appnotelinks.hpp`: Links between notes in the app (appnotelinks.cpp, over notelinks.hpp and the index appnotes.hpp keeps)
 - `appnotes.cpp, appnotes.hpp`: Notes (appnotes.cpp, over notesindex.hpp)
 - `appnotetasks.cpp`: The Notes window's Tasks tab (NotesFeature, appnotes.hpp)
-- `appnumber.cpp, appnumber.hpp`: Numbers: a literal's value in every base, its base cycled, and the calculator (appnumber.cpp)
+- `appnumber.cpp, appnumber.hpp`: Numbers: a literal's value in every base, and its base cycled (appnumber.cpp)
 - `appomniprobe.cpp, appomniprobe.hpp`: "Check the GPU kernels' memory accesses (Omniprobe)…" and "Open an Omniprobe report of the GPU's memory accesses…" (appomniprobe.cpp)
 - `apposcilloscope.cpp, apposcilloscope.hpp`: "Capture an oscilloscope's traces…" (apposcilloscope.cpp)
 - `apppackets.cpp, apppackets.hpp`: "Build and send packets", "Send a packet…", "Run a packet sequence…" (apppackets.cpp)
@@ -987,6 +991,7 @@ the editor (blit): App and its features (app*.cpp, one file per feature), and ma
 - `appschematic.cpp`: A Verilog, SystemVerilog or VHDL design's schematic in a tab of its own (schematic.hpp draws it, netlist.hpp reads yosys's netlist).
 - `appscpi.cpp, appscpi.hpp`: "Connect to an instrument (SCPI)…" and "Send the lines to the instrument" (appscpi.cpp)
 - `appscratch.cpp, appscratch.hpp`: Scratch buffers kept between sessions (appscratch.cpp)
+- `appscratchpad.cpp, appscratchpad.hpp`: The engineering scratchpad
 - `appsecboot.cpp`: "Check secure boot and flash encryption (ESP-IDF)" (secboot.hpp)
 - `appsecrets.cpp, appsecrets.hpp`: "Git: Scan the changes for secrets" (appsecrets.cpp)
 - `appserial.cpp, appserial.hpp`: Serial monitors (appserial.cpp, serialtab.hpp)

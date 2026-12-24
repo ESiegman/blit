@@ -440,6 +440,8 @@ std::vector<Leaf> leader_tree() {
     cmd("cn", "snippet\xE2\x80\xA6", "Insert a snippet\xE2\x80\xA6");
     cmd("cM", "doc comment", "Document the function (Doxygen, docstring or help block)");
     cmd("c=", "calculator\xE2\x80\xA6", "Calculator\xE2\x80\xA6");
+    cmd("c+", "add a calculation\xE2\x80\xA6", "Add a calculation (divider, filter, trace, power)\xE2\x80\xA6");
+    cmd("c.", "answer into the code\xE2\x80\xA6", "Put the scratchpad line's answer in the code\xE2\x80\xA6");
     cmd("cb", "number base", "Change the number's base (hex, decimal, binary, octal)");
     cmd("cz", "fold / unfold", "Fold or unfold the block at the cursor");
     cmd("cL", "restart LSP", "Restart the language server");

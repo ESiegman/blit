@@ -151,6 +151,7 @@ class FwImageFeature;
 class VariantFeature;
 class CmdBenchFeature;
 class ScratchFeature;
+class ScratchpadFeature;
 class DocCommentFeature;
 class ExitsFeature;
 class IrFeature;
@@ -2064,6 +2065,7 @@ private:
     VariantFeature& variants();
     CmdBenchFeature& cmd_bench();
     ScratchFeature& scratch();
+    ScratchpadFeature& scratchpad();
     DocCommentFeature& doc_comments();
     ExitsFeature& exits();
     IrFeature& ir();

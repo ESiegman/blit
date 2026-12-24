@@ -123,6 +123,7 @@
 #include "appsigsync.hpp"
 #include "appsql.hpp"
 #include "appscratch.hpp"
+#include "appscratchpad.hpp"
 #include "appvariant.hpp"
 #include "appfwimage.hpp"
 #include "appbinary.hpp"
@@ -2023,6 +2024,7 @@ struct App::Lent final : AppCore {
     bool notebook_kernel_up() override { return app.notebooks().kernel_up(); }
     std::vector<std::string> number_hover(u64 off) override {
         std::vector<std::string> lines = app.colours().hover(off);  // (a colour's first: 0xFF8800 is both)
+        lines.append_range(app.scratchpad().hover(off));
         lines.append_range(app.number_tools().hover(off));
         return lines;
     }
@@ -2248,6 +2250,7 @@ struct App::Features {
     VariantFeature variants{core, core, core, core, core};
     CmdBenchFeature cmd_bench{core, core, core, core, core};
     ScratchFeature scratch{core, core, core};
+    ScratchpadFeature scratchpad{core, core, core, core, core};
     DocCommentFeature doc_comments{core, core, core};
     ExitsFeature exits{core, core, core};
     IrFeature ir{core, core, core, core, core};
@@ -2455,6 +2458,7 @@ FwImageFeature& App::fwimage() { return features().fwimage; }
 VariantFeature& App::variants() { return features().variants; }
 CmdBenchFeature& App::cmd_bench() { return features().cmd_bench; }
 ScratchFeature& App::scratch() { return features().scratch; }
+ScratchpadFeature& App::scratchpad() { return features().scratchpad; }
 DocCommentFeature& App::doc_comments() { return features().doc_comments; }
 ExitsFeature& App::exits() { return features().exits; }
 IrFeature& App::ir() { return features().ir; }

@@ -12,6 +12,7 @@
 #include "appcolour.hpp"
 #include "appnumber.hpp"
 #include "appsymbols.hpp"
+#include "appscratchpad.hpp"
 #include "symbolnames.hpp"
 #include "appsnippet.hpp"
 #include "apptransform.hpp"
@@ -808,7 +809,9 @@ BLIT_COMMANDS(Editing, 400) {
     cmds.own("Move the lines down", {key(SDLK_DOWN, kA)}, [this] { lines_move(1); });
     cmds.own("Copy the lines down", {key(SDLK_DOWN, kA | kS)}, [this] { lines_copy(1); });
     cmds.own("Copy the lines up", {key(SDLK_UP, kA | kS)}, [this] { lines_copy(-1); });
-    cmds.own("Calculator\xE2\x80\xA6", {}, [this] { number_tools().calc_open({}); });
+    cmds.own("Calculator\xE2\x80\xA6", {}, [this] { scratchpad().open(); });
+    cmds.own("Add a calculation (divider, filter, trace, power)\xE2\x80\xA6", {}, [this] { scratchpad().add(); });
+    cmds.own("Put the scratchpad line's answer in the code\xE2\x80\xA6", {}, [this] { scratchpad().answer(); });
     cmds.own("Change the number's base (hex, decimal, binary, octal)", {}, [this] { number_tools().cycle(); });
     cmds.own("Pick a colour\xE2\x80\xA6", {}, [this] { colours().pick(); }).needs |= kNeedText;
     cmds.own("Insert a symbol by name\xE2\x80\xA6", {}, [this] { symbols().pick(SymbolSet::kAll); });

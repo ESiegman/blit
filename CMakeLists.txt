@@ -769,6 +769,10 @@ if(BLIT_DEV)
   add_executable(blit_postfix_test tests/postfix_test.cpp src/editor/postfix.cpp src/editor/snippet.cpp)
   target_link_libraries(blit_postfix_test PRIVATE blit_core)
   add_test(NAME postfix COMMAND blit_postfix_test)
+  # The scratchpad: units, and lines worked out (tests/calcpage_test.cpp).
+  add_executable(blit_calcpage_test tests/calcpage_test.cpp src/editor/calcpage.cpp src/editor/calcparts.cpp src/editor/units.cpp)
+  target_link_libraries(blit_calcpage_test PRIVATE blit_core)
+  add_test(NAME calcpage COMMAND blit_calcpage_test)
   # Colours in code, and characters by name (tests/colourvalue_test.cpp, tests/symbolnames_test.cpp).
   add_executable(blit_colourvalue_test tests/colourvalue_test.cpp src/editor/colourvalue.cpp)
   target_link_libraries(blit_colourvalue_test PRIVATE blit_core)
@@ -1260,6 +1264,7 @@ if(BLIT_DEV)
     blit_drive_test(canvas)
     blit_drive_test(picking)
     blit_drive_test(colours)
+    blit_drive_test(scratchpad)
     # More windows as real windows of an X server (Xvfb), not --offscreen:
     # closing one destroys it (tests/xwindows.py; skipped with no Xvfb).
     add_test(NAME xwindows COMMAND ${blit_test_home} ${BLIT_PYTHON} ${CMAKE_SOURCE_DIR}/tests/xwindows.py $<TARGET_FILE:blit>)

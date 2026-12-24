@@ -17,6 +17,7 @@
 #include "appemb.hpp"
 #include "appgit.hpp"
 #include "appremote.hpp"
+#include "appscratchpad.hpp"
 #include "appshare.hpp"
 #include "apptest.hpp"
 #include "git.hpp"
@@ -335,6 +336,7 @@ bool App::tab_close(size_t i, bool force, bool quit_if_last) {
     }
     if (!force && pane_->docs[i]->term && !term_may_close(i)) return false;  // a program still running there (appterm.cpp)
     if (!force && i < pane_->docs.size() && remote().hold_close(*pane_->docs[i])) return false;  // a save to another machine under way: closing waits for it (appremote.cpp)
+    scratchpad().save();  // (typed in a moment ago: not asked about)
     if (pane_->docs[i]->ed.modified() && !force && !pane_->docs[i]->rebase && !sharing().owned(*pane_->docs[i])) {  // (a shared file's copy: the host keeps it)  // (a rebase's to-do closed: nothing done, nothing to save)
         tab_show(i);  // what the question is about
         const std::string name(pane_->doc->ed.path.empty() ? std::string_view("this new file") : base_name(pane_->doc->ed.path));

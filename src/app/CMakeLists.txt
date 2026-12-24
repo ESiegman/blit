@@ -225,6 +225,7 @@ add_executable(blit
   apposcilloscope.cpp
   apprails.cpp
   appscratch.cpp
+  appscratchpad.cpp
   appsecboot.cpp
   appsecrets.cpp
   appserial.cpp
