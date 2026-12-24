@@ -579,7 +579,7 @@ cmake -S . -B build -DCMAKE_BUILD_TYPE=Debug; cmake --build build; ./build/hi"""
                 raise Failed("%s: %r" % (command, r))
             return r.get("body")
 
-    event = lambda name: a.wait(lambda: told(lambda x: x["type"] == "event" and x["event"] == name), 60)["body"]
+    event = lambda name: a.wait(lambda: told(lambda x: x["type"] == "event" and x["event"] == name), 60).get("body", {})
     ask("initialize", adapterID="gdb", linesStartAt1=True, columnsStartAt1=True)
     ask("launch", wait=False, program=at + "/build/hi", cwd=at)
     event("initialized")

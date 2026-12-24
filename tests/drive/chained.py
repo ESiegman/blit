@@ -134,7 +134,14 @@ def states(b):
 def say(b, command, wait):
     """A command typed in the terminal in front, and the line of its answer (which has `wait`)."""
     b("text:%s;key:Return;termwait:%s" % (command, wait))
-    return next((l for l in reversed(b.one("termtext").split("|")) if wait in l and command not in l), "")
+    found = []
+
+    def answered():  # (what was typed may have it too, and shows first)
+        found[:] = [l for l in b.one("termtext").split("|") if wait in l and command not in l]
+        return bool(found)
+
+    drive.wait_for(answered)
+    return found[-1] if found else ""
 
 
 def told(t, w, script, env):
