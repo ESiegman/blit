@@ -20,6 +20,7 @@
 #include "noteembed.hpp"
 #include "notefiles.hpp"
 #include "notequeryrun.hpp"
+#include "noteoutput.hpp"
 #include "noteresult.hpp"
 #include "noteresultread.hpp"
 #include "picturelink.hpp"
@@ -153,6 +154,8 @@ void ExportFeature::write(const std::shared_ptr<Work>& w) {
             };
             NoteShown shown = note_shown(w->text, w->note, at);
             text = std::move(shown.text), made.wrong = std::move(shown.wrong);
+        } else {
+            text = note_outputs_marked(text);
         }
         std::string stamp;
         if (text.contains('@'))

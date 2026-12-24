@@ -74,6 +74,9 @@ public:
     // live result's Freeze does that, one on a query's row opens its note;
     // one on a property's name opens it as a field, one on its box turns it.
     bool click(u64 split, const Wrap& w, u64 row, double x);
+    // Told of a click on a place an error names, in what a cell gave
+    // ("cell:2:3", "trace:PATH:N"), `line` a line of that output.
+    std::function<void(u64 doc, const std::string& link, u64 line)> on_place;
 
     // The keys as text is typed: Tab, Shift+Tab and Enter in a list or a
     // table; and before the commands' own keys, Option+Up and Option+Down

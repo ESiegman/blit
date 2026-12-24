@@ -265,6 +265,23 @@ void NotesFeature::ask_read(std::function<std::function<void()>(NotesAll*)> ask)
     });
 }
 
+void NotesFeature::unnamed(std::vector<std::string> words, std::function<void(const std::vector<std::string>&)> then) {
+    if (!index()) return;
+    index_->read([this, words = std::move(words), then = std::move(then), main = tasks_.main_queue().handle()] {
+        main.post([this, words, then, main] {
+            if (!index_) return;
+            index_->ask([words, then, main](NotesAll* db) {
+                std::vector<std::string> left = words;
+                db->each_text([&](const std::string&, std::string_view text, i64) {
+                    std::erase_if(left, [&](const std::string& w) { return text.find(w) != std::string_view::npos; });
+                    return !left.empty();
+                });
+                main.post([left, then] { then(left); });
+            });
+        });
+    });
+}
+
 void NotesFeature::link() {
     if (!note_file(docs_.front_path()) && docs_.front_language() != "markdown") return status_.notify("A link to a note goes in a note: open one first", 1);
     if (!index()) return;

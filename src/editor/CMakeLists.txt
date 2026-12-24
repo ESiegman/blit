@@ -504,6 +504,10 @@ target_sources(blit PRIVATE
   noteembed.cpp
   notehealth.cpp
   notelinks.cpp
+  noteoutput.cpp
+  notesaid.cpp
+  jupyterspecs.cpp
+  shellkernel.cpp
   codenotes.cpp
   noteresult.cpp
   noteresultdraw.cpp

@@ -87,6 +87,7 @@ struct MdPic {
     std::string said;
     bool in_text = false;
     u32 text_row = 0;
+    bool faint = false;  // a note's saved output that is out of date (celloutput.hpp): drawn dim
 };
 struct MdRow {
     std::vector<MdRun> runs;
@@ -134,6 +135,9 @@ using MdMathFn = std::function<bool(std::string_view tex, bool display, u32 room
 // "#fn-N" (its number, by the order they are first referred to), the row
 // its text starts on at the end has that id, and the mark after that text
 // is a link back, to "#fnref-N": the first row with a link to "#fn-N".
+// The places a traceback names made links: "trace:path:N" a file's line,
+// "cell:COUNT:N" a line of the cell with that count (a note's: its COUNTth).
+void md_link_traces(std::vector<MdRun>& runs);
 std::vector<MdRow> md_render(std::string_view text, u32 width, const MdPictureFn& picture = {}, const MdCodeFn& code = {}, const MdDiagramFn& diagram = {},
                              u8 glyphs = kMdAllGlyphs, const MdMathFn& math = {});
 // Code drawn as a fenced block of it in `lang` is (without the language's

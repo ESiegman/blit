@@ -45,7 +45,8 @@ std::vector<ActionPlace> App::command_places(const std::vector<std::string>& tit
         {kNeedJson, "a JSON file is in front"},      {kNeedDb, "a database is in front"},       {kNeedCsv, "a table is in front"},
         {kNeedCapture, "a packet capture is in front"}, {kNeedArrays, "a file of arrays is in front"}, {kNeedPicture, "a picture is in front"},
         {kNeedHttp, "a .http file is in front"},     {kNeedSql, "a .sql file is in front"},       {kNeedHex, "a hex view is in front"},      {kNeedSerial, "a serial port is open"},
-        {kNeedStream, "a board's output is open"},   {kNeedCells, "the file in front has cells"}};
+        {kNeedStream, "a board's output is open"},   {kNeedCells, "the file in front has cells"},
+        {kNeedRunCells, "the file in front has cells"}};
     static constexpr std::pair<u32, const char*> kProject[] = {
         {kNeedEsp, "the project has an ESP32"},      {kNeedStm, "the project has an STM32"},   {kNeedMcu, "the project has a microcontroller"},
         {kNeedFpga, "the project has an FPGA"},      {kNeedHls, "the project has HLS code"},   {kNeedHlsRun, "the project has an HLS run"},

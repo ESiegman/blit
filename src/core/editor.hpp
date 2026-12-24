@@ -335,6 +335,8 @@ public:
     // the other's edit has overlapped (what came before it is let go of).
     // The text counts as changed since it was saved.
     void apply_remote(u64 off, u64 remove_len, std::string_view text);
+    // Whether that would let go of undo steps.
+    bool remote_cuts(u64 off, u64 remove_len) const;
     // The text counts as it is saved, the undo history left as it is (a
     // shared file's copy at a guest, whose saving is the host's).
     void mark_clean() { saved_id_ = state_id(); }

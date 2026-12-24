@@ -503,6 +503,18 @@ if(BLIT_DEV)
   add_executable(blit_notecells_test tests/notecells_test.cpp src/editor/notecells.cpp src/editor/notemd.cpp)
   target_link_libraries(blit_notecells_test PRIVATE blit_core blit_lsp)
   add_test(NAME notecells COMMAND blit_notecells_test)
+  # What a note's cells said, saved in the note: which run and in what, what is out of date, new outputs put in place (tests/noteoutput_test.cpp).
+  add_executable(blit_noteoutput_test tests/noteoutput_test.cpp src/editor/noteoutput.cpp src/editor/notesaid.cpp src/editor/notemd.cpp src/editor/nbview.cpp src/editor/notebook.cpp src/editor/look.cpp src/editor/markdown.cpp src/editor/mathdraw.cpp src/editor/raster.cpp ${BLIT_DIAGRAM_LANGUAGES})
+  target_link_libraries(blit_noteoutput_test PRIVATE blit_core blit_microtex)
+  add_test(NAME noteoutput COMMAND blit_noteoutput_test)
+  # A shell that runs a note's cells: what is written to it and read back, with each shell there is here (tests/shellkernel_test.cpp).
+  add_executable(blit_shellkernel_test tests/shellkernel_test.cpp src/editor/shellkernel.cpp)
+  target_link_libraries(blit_shellkernel_test PRIVATE blit_core)
+  add_test(NAME shellkernel COMMAND blit_shellkernel_test)
+  # The Jupyter kernels there are, and which runs a note's language (tests/jupyterspecs_test.cpp).
+  add_executable(blit_jupyterspecs_test tests/jupyterspecs_test.cpp src/editor/jupyterspecs.cpp src/editor/noteoutput.cpp src/editor/notemd.cpp ${BLIT_DIAGRAM_LANGUAGES})
+  target_link_libraries(blit_jupyterspecs_test PRIVATE blit_core)
+  add_test(NAME jupyterspecs COMMAND blit_jupyterspecs_test)
   # A note's Markdown: links, tags, front matter, tasks, math, callouts, cells (tests/notemd_test.cpp).
   add_executable(blit_notemd_test tests/notemd_test.cpp src/editor/notemd.cpp)
   target_link_libraries(blit_notemd_test PRIVATE blit_core)
@@ -576,7 +588,7 @@ if(BLIT_DEV)
   target_link_libraries(blit_notelinks_test PRIVATE blit_core)
   add_test(NAME notelinks COMMAND blit_notelinks_test)
   # A note as it is shown: notes and sections embedded in it, pictures on lines of their own, none that embeds itself without end (tests/noteembed_test.cpp).
-  add_executable(blit_noteembed_test tests/noteembed_test.cpp src/editor/noteembed.cpp src/editor/noteresult.cpp src/editor/notelinks.cpp src/editor/notefolders.cpp src/editor/notemd.cpp src/editor/markdown.cpp src/editor/mathdraw.cpp src/editor/raster.cpp ${BLIT_DIAGRAM_LANGUAGES})
+  add_executable(blit_noteembed_test tests/noteembed_test.cpp src/editor/noteembed.cpp src/editor/noteresult.cpp src/editor/notelinks.cpp src/editor/notefolders.cpp src/editor/noteoutput.cpp src/editor/notemd.cpp src/editor/markdown.cpp src/editor/mathdraw.cpp src/editor/raster.cpp ${BLIT_DIAGRAM_LANGUAGES})
   target_link_libraries(blit_noteembed_test PRIVATE blit_core blit_microtex)
   add_test(NAME noteembed COMMAND blit_noteembed_test)
   # A test run's numbers read from what CTest, pytest, cargo and other runners print (tests/testtally_test.cpp).
@@ -584,7 +596,7 @@ if(BLIT_DEV)
   target_link_libraries(blit_testtally_test PRIVATE blit_core)
   add_test(NAME testtally COMMAND blit_testtally_test)
   # A note's lines drawn as they mean, each character with its place (tests/notelive_test.cpp), and its lists by the keys (tests/notelists_test.cpp).
-  add_executable(blit_notelive_test tests/notelive_test.cpp src/editor/notelive.cpp src/editor/noteprops.cpp src/editor/notetemplate.cpp src/editor/notemd.cpp src/editor/markdown.cpp src/editor/mathdraw.cpp src/editor/raster.cpp ${BLIT_DIAGRAM_LANGUAGES})
+  add_executable(blit_notelive_test tests/notelive_test.cpp src/editor/notelive.cpp src/editor/noteoutput.cpp src/editor/noteprops.cpp src/editor/notetemplate.cpp src/editor/notemd.cpp src/editor/markdown.cpp src/editor/mathdraw.cpp src/editor/raster.cpp ${BLIT_DIAGRAM_LANGUAGES})
   target_link_libraries(blit_notelive_test PRIVATE blit_core blit_microtex)
   add_test(NAME notelive COMMAND blit_notelive_test)
   add_executable(blit_notelists_test tests/notelists_test.cpp src/editor/notelists.cpp src/editor/notemd.cpp src/editor/mdtable.cpp src/editor/aligntext.cpp)
@@ -720,7 +732,7 @@ if(BLIT_DEV)
     target_link_libraries(blit_notesdb_test PRIVATE blit_core)
     add_test(NAME notesdb COMMAND blit_notesdb_test)
     # The queries in notes: read, their mistakes said, answered from an index, shown (tests/notequery_test.cpp).
-    add_executable(blit_notequery_test tests/notequery_test.cpp src/editor/notequery.cpp src/editor/notequeryrun.cpp src/editor/noteprops.cpp src/editor/noteembed.cpp src/editor/notefiles.cpp src/editor/notesall.cpp src/editor/notesdb.cpp src/editor/noteshere.cpp src/editor/codenotes.cpp src/editor/notecards.cpp src/editor/cardschedule.cpp src/editor/notetasks.cpp src/editor/noterepeat.cpp src/editor/notetemplate.cpp src/editor/notelinks.cpp src/editor/notefolders.cpp src/editor/notemd.cpp src/editor/markdown.cpp src/editor/mathdraw.cpp src/editor/raster.cpp ${BLIT_DIAGRAM_LANGUAGES})
+    add_executable(blit_notequery_test tests/notequery_test.cpp src/editor/notequery.cpp src/editor/notequeryrun.cpp src/editor/noteprops.cpp src/editor/noteembed.cpp src/editor/noteoutput.cpp src/editor/notefiles.cpp src/editor/notesall.cpp src/editor/notesdb.cpp src/editor/noteshere.cpp src/editor/codenotes.cpp src/editor/notecards.cpp src/editor/cardschedule.cpp src/editor/notetasks.cpp src/editor/noterepeat.cpp src/editor/notetemplate.cpp src/editor/notelinks.cpp src/editor/notefolders.cpp src/editor/notemd.cpp src/editor/markdown.cpp src/editor/mathdraw.cpp src/editor/raster.cpp ${BLIT_DIAGRAM_LANGUAGES})
     target_link_libraries(blit_notequery_test PRIVATE blit_core blit_microtex)
     add_test(NAME notequery COMMAND blit_notequery_test)
     # The notes about a place: the names at a cursor, which links go there, what names it, the list's rows, the notes hidden (tests/noteshere_test.cpp).
@@ -764,7 +776,7 @@ if(BLIT_DEV)
     target_link_libraries(blit_fpgahistory_test PRIVATE blit_core)
     add_test(NAME fpgahistory COMMAND blit_fpgahistory_test)
     # A note's live results: builds, tests, FPGA timing, plots and waveforms read, kept beside the notes and shown from there where the project is not (tests/noteresult_test.cpp).
-    add_executable(blit_noteresult_test tests/noteresult_test.cpp src/editor/noteresult.cpp src/editor/noteresultread.cpp src/editor/noteembed.cpp src/editor/notelinks.cpp src/editor/notefolders.cpp src/editor/notemd.cpp src/editor/testtally.cpp src/editor/provlog.cpp src/editor/markdown.cpp src/editor/mathdraw.cpp src/editor/raster.cpp
+    add_executable(blit_noteresult_test tests/noteresult_test.cpp src/editor/noteresult.cpp src/editor/noteresultread.cpp src/editor/noteembed.cpp src/editor/notelinks.cpp src/editor/notefolders.cpp src/editor/noteoutput.cpp src/editor/notemd.cpp src/editor/testtally.cpp src/editor/provlog.cpp src/editor/markdown.cpp src/editor/mathdraw.cpp src/editor/raster.cpp
       src/editor/fpgahistory.cpp src/editor/sourcestate.cpp src/editor/moduleuse.cpp src/editor/moduleuseyosys.cpp src/editor/fpgaresults.cpp src/editor/waveview.cpp src/editor/wavemodel.cpp src/editor/wavescript.cpp src/editor/wavedump.cpp ${BLIT_DIAGRAM_LANGUAGES})
     target_link_libraries(blit_noteresult_test PRIVATE blit_core blit_microtex)
     add_test(NAME noteresult COMMAND blit_noteresult_test ${CMAKE_SOURCE_DIR}/tests/wave)
@@ -2323,6 +2335,8 @@ if(BLIT_DEV)
     blit_drive_test(requirements)
     # Code tools in a note's cells: two languages' servers, each with its cells as one file, and snippets, text objects and formatting.
     blit_drive_test(celltools)
+    # A note's cells run: a kernel for each language, their state side by side, outputs saved in the note and out of date, errors, interrupts, pictures; nothing on opening.
+    blit_drive_test(noterun)
     # Documents: citations drawn, completed and gone to, pictures pasted and dropped, "Export to PDF".
     blit_drive_test(documents)
     # blit's own crashes (crash.reports): written down, offered at the next start, opened with their frames named; off, nothing.
@@ -2383,7 +2397,7 @@ if(BLIT_DEV)
   # Benchmark tools (POSIX only). See bench/run.sh.
   if(NOT WIN32)
     add_executable(blit_bench bench/bench.cpp src/editor/git.cpp src/editor/conflictread.cpp src/editor/jj.cpp src/editor/notesindex.cpp src/editor/notesall.cpp src/editor/notesdb.cpp src/editor/noteshere.cpp src/editor/codenotes.cpp src/editor/notecards.cpp src/editor/cardschedule.cpp src/editor/notetasks.cpp src/editor/noterepeat.cpp src/editor/notetemplate.cpp src/editor/notelinks.cpp src/editor/notefolders.cpp src/editor/notemd.cpp src/editor/watch.cpp
-      src/editor/noteprops.cpp src/editor/notequery.cpp src/editor/notequeryrun.cpp src/editor/noteembed.cpp src/editor/notefiles.cpp src/editor/markdown.cpp src/editor/mathdraw.cpp src/editor/raster.cpp ${BLIT_DIAGRAM_LANGUAGES})
+      src/editor/noteprops.cpp src/editor/notequery.cpp src/editor/notequeryrun.cpp src/editor/noteembed.cpp src/editor/noteoutput.cpp src/editor/notefiles.cpp src/editor/markdown.cpp src/editor/mathdraw.cpp src/editor/raster.cpp ${BLIT_DIAGRAM_LANGUAGES})
     target_link_libraries(blit_bench PRIVATE blit_view blit_syntax blit_lsp blit_microtex)
     add_dependencies(blit_bench blit_fakelsp)
     target_compile_definitions(blit_bench PRIVATE BLIT_FAKE_LSP="$<TARGET_FILE:blit_fakelsp>")

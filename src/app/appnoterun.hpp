@@ -1,0 +1,115 @@
+#pragma once
+// Runnable cells in notes: a Markdown file's fenced code run in a kernel
+// for each language in it (the project's Python, a shell, any Jupyter
+// kernel), which keep their state from cell to cell while the note is open,
+// side by side. What a cell gives is saved in the note under it as it comes
+// (noteoutput.hpp: text, errors, tables, formulas; pictures in files), and
+// is said to be out of date once the cell, or one above it, has changed.
+// Nothing runs but what is asked for: opening a note starts nothing.
+#include <SDL3/SDL_events.h>
+
+#include <map>
+#include <memory>
+#include <string>
+#include <vector>
+
+#include "bufferaccess.hpp"
+#include "frame.hpp"
+#include "grid.hpp"
+#include "inputaccess.hpp"
+#include "layoutaccess.hpp"
+#include "panelhost.hpp"
+#include "pythonaccess.hpp"
+#include "status.hpp"
+#include "taskrunner.hpp"
+#include "workspace.hpp"
+
+namespace blit {
+
+class Font;
+class NotebookFeature;
+class NotesFeature;
+struct FrameDesc;
+
+class NoteRunFeature {
+public:
+    NoteRunFeature(BufferAccess& docs, PanelHost& panels, TaskRunner& tasks, Status& status, Workspace& workspace, PythonAccess& python, LayoutAccess& layout,
+                   InputAccess& input, NotesFeature& notes, NotebookFeature& notebooks);
+    ~NoteRunFeature();
+    NoteRunFeature(const NoteRunFeature&) = delete;
+    NoteRunFeature& operator=(const NoteRunFeature&) = delete;
+
+    // Whether the file in front is one whose cells this runs (Markdown), so
+    // that the notebooks' commands are for it.
+    bool here() const;
+    enum Do : u8 { kRun, kRunStay, kAll, kStale, kAbove, kBelow, kNext, kPrevious, kClear, kClearAll };
+    void run(Do what);
+    void interrupt();      // Ctrl+C in the kernel of the cursor's cell; in none, in each that runs
+    void restart();        // likewise: ended and started again, with nothing defined
+    void variables();      // its variables, in a table that follows its runs
+    void choose_kernel();  // for the language of the cursor's cell
+
+    // Shift+Enter and Ctrl+Enter (Cmd+Enter) with the cursor in a cell of a note of the notes folders.
+    bool key(const SDL_KeyboardEvent& k);
+    // A link in what a cell gave clicked ("cell:2:3", "trace:PATH:N"): to
+    // that line. `line`: a line of the output it is in.
+    void go(u64 doc, const std::string& link, u64 line);
+
+    void sync();  // what the kernels have said, taken in
+    int wait_ms() const;
+    void tick();
+    void forget(u64 doc);  // its tab is closed: its kernels end (and the pictures no note has any more go)
+    void marks(FrameDesc& fd, Font& font);  // (each frame) what is said after a cell's first line
+    // Its kernels, for the status bar ("" none); *lost: one went with its machine's connection.
+    std::string status(const Doc& d, bool* lost) const;
+
+    std::string dump(const std::string& what);  // (the tests)
+    bool settled();                             // (the tests: nothing runs, waits or is being written)
+    bool started();                             // (the tests: a cell runs, and has given something)
+
+private:
+    struct Run;
+    struct Runner;
+    struct Note;
+    struct At;
+    Doc* front() const;
+    Note& note(Doc& d);
+    Note* known(u64 doc) const;
+    At aligned(Doc& d, Note& n) const;
+    size_t cell_at_cursor(const Doc& d, const At& at) const;
+    std::string kernel_at_cursor(Doc& d, Note& n) const;
+    void queue(Doc& d, Note& n, const At& at, const std::vector<size_t>& cells);
+    void next(Doc& d, Note& n);
+    void send(Doc& d, Note& n, const std::shared_ptr<Run>& run);
+    void finish(Doc& d, Note& n);
+    bool ready(Doc& d, Note& n, Runner& r);
+    bool start(Doc& d, Runner& r);
+    void look_for_kernel(Doc& d, Runner& r);
+    void drop(Note& n, const Runner& r, const std::string& why);
+    void heard(Doc& d, Note& n, Runner& r);
+    void ended(Doc& d, Note& n, Runner& r, const std::string& why, bool lost);
+    bool put(Doc& d, Note& n, Run& run);
+    void edit(Doc& d, u64 from, u64 to, const std::string& text);
+    void clear(Doc& d, Note& n, const At& at, const std::vector<size_t>& cells);
+    void go_cell(Doc& d, const At& at, size_t from, int way);
+    void show_line(Doc& d, u64 line);
+    void variables_shown(Doc& d, Runner& r, const std::string& json);
+    std::string picture_folder(const Doc& d, bool* wiki) const;
+    void chosen_read(const Doc& d, Runner& r) const;
+    void chosen_keep(const Doc& d, const Runner& r) const;
+
+    BufferAccess& docs_;
+    PanelHost& panels_;
+    TaskRunner& tasks_;
+    Status& status_;
+    Workspace& workspace_;
+    PythonAccess& python_;
+    LayoutAccess& layout_;
+    InputAccess& input_;
+    NotesFeature& notes_;
+    NotebookFeature& notebooks_;
+    std::map<u64, std::unique_ptr<Note>> open_;  // (by their tabs' numbers)
+    std::vector<GridNote> marks_[kMaxViews];
+};
+
+}  // namespace blit

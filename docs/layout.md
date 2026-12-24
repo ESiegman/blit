@@ -332,6 +332,7 @@ the editor (blit), but App: the engines, models and views its features use, the 
 - `cdc.cpp, cdc.hpp`: Clock and reset domains, and the crossings between them (the research notes' A8, after Cummings's synchronizer catalogue, SNUG 2008), from the design as yosy...
 - `cdcsource.cpp, cdcsource.hpp`: Clock-domain and reset crossings read from a design's sources alone, in any language rtlmodel.hpp has a reader for
 - `cdcwaive.cpp, cdcwaive.hpp`: The clock-domain problems a project accepts, each with its reason (.blit/cdc-waivers.txt, a line each, so they are read and reviewed as the sources are)
+- `celloutput.hpp`: How what a note's cell gave says so in the note's text, for what reads and draws it (markdown.hpp, docpdf.hpp, notelive.hpp; noteoutput.hpp writes it)
 - `certrules.cpp, certrules.hpp`: The SEI CERT C and C++ coding standards
 - `changepick.cpp, changepick.hpp`: Changes to files looked over one by one
 - `chart.cpp, chart.hpp`: Charts, drawn as the Markdown preview's diagrams are (diagram.hpp: a drawing in points, painted by blit's own rasterizer, text in the editor's font)
@@ -576,6 +577,7 @@ the editor (blit), but App: the engines, models and views its features use, the 
 - `jobnodes.cpp, jobnodes.hpp`: The compute nodes of the user's running batch jobs, for "Open a job's node…" (appremotemore.cpp)
 - `jsproject.cpp, jsproject.hpp`: A JavaScript or TypeScript project's folders
 - `jstests.cpp, jstests.hpp`: The tests of a JavaScript or TypeScript project
+- `jupyterspecs.cpp, jupyterspecs.hpp`: The Jupyter kernels there are (their kernelspecs), and which runs a language
 - `kernel.cpp, kernel.hpp`: A notebook's kernel: blit's own small Python helper (its text is in kernel.cpp, written to blit's cache folder when it is needed) run with the project's Pyth...
 - `kerneltable.cpp, kerneltable.hpp`: A DataFrame in a notebook's kernel, as a table (the DataFrame grid)
 - `keymods.hpp`: The keyboard's modifiers as blit uses them on each platform.
@@ -704,6 +706,7 @@ the editor (blit), but App: the engines, models and views its features use, the 
 - `notelists.cpp, notelists.hpp`: A note's lists by the keys
 - `notelive.cpp, notelive.hpp`: A note shown finished where it is edited
 - `notemd.cpp, notemd.hpp`: blit's notes, read: a note is a Markdown file (.md) anywhere in the notes folder, and this finds in its text what makes it a note rather than a page
+- `noteoutput.cpp, noteoutput.hpp`: What a note's cells said, saved in the note
 - `noteplan.cpp, noteplan.hpp`: The notes' tasks on a grid of days and hours
 - `noteprops.cpp, noteprops.hpp`: A note's properties: what its front matter says of it, a key and a value a line ("status: reading", "rating: 4", "paper: [[Groups]]"), read by notemd.hpp.
 - `notequery.cpp, notequery.hpp`: A query in a note: a ```query block that lists the notes, or the tasks, that match, and lists them again as they change.
@@ -713,6 +716,7 @@ the editor (blit), but App: the engines, models and views its features use, the 
 - `noteresult.cpp, noteresult.hpp`: A live result in a note
 - `noteresultdraw.cpp, noteresultdraw.hpp`: The pictures of a note's live results (noteresult.hpp), kept as text so that they are drawn in the colours and at the width they are looked at in
 - `noteresultread.cpp, noteresultread.hpp`: A note's live results read (noteresult.hpp)
+- `notesaid.cpp, notesaid.hpp`: What a cell gave (Jupyter's outputs, nbview.hpp) as it is saved in a note (noteoutput.hpp)
 - `notesall.cpp, notesall.hpp`: The indexes of all the folders of notes open (notesdb.hpp, one for each), asked as one
 - `notesdb.cpp, notesdb.hpp`: Every note of the notes folder in one SQLite index (over statedb.hpp and notemd.hpp)
 - `noteshere.cpp, noteshere.hpp`: The notes about where one is
@@ -861,6 +865,7 @@ the editor (blit), but App: the engines, models and views its features use, the 
 - `shaderrun.cpp`: `blit --shader-run`: the program a shader being tried runs in (shaderbox.hpp says what it is asked and answers).
 - `share.cpp, share.hpp`: Two blits editing the same files (appshare.cpp is the app's side)
 - `shellint.cpp, shellint.hpp`: Shell integration: what a terminal tab's login shell is started with so that it marks its prompts, what is typed, each command's output and how it ended (OSC...
+- `shellkernel.cpp, shellkernel.hpp`: A shell that runs a note's cells one after another (kernel.hpp starts it and reads it)
 - `signalchain.cpp, signalchain.hpp`: A signal followed from where it is in the sources to where it ends on the board
 - `signatureedit.cpp`: Which declaration goes with which definition, what of the two no longer matches, and the edits that carry one side to the other or write the one that is miss...
 - `signatures.cpp, signatures.hpp`: The signatures of a C or C++ file's functions, declared or defined, read without a compiler or a language server
@@ -1271,6 +1276,7 @@ the editor (blit): App and its features (app*.cpp, one file per feature), and ma
 - `appnoteprops.cpp, appnoteprops.hpp`: A note's properties as fields (appnoteprops.cpp, over noteprops.hpp)
 - `appnotequeries.cpp, appnotequeries.hpp`: The queries in notes (appnotequeries.cpp, over notequery.hpp and notequeryrun.hpp)
 - `appnoteresults.cpp, appnoteresults.hpp`: A note's live results in the app (appnoteresults.cpp, over noteresult.hpp and noteresultread.hpp)
+- `appnoterun.cpp, appnoterun.hpp`: Runnable cells in notes
 - `appnotes.cpp, appnotes.hpp`: Notes (appnotes.cpp, over notesindex.hpp)
 - `appnoteshere.cpp, appnoteshere.hpp`: The side panel's Notes tab
 - `appnotetasks.cpp`: The Notes window's Tasks tab (NotesFeature, appnotes.hpp)

@@ -6,6 +6,7 @@
 // it takes.
 #include <SDL3/SDL_events.h>
 
+#include <functional>
 #include <map>
 #include <memory>
 #include <string>
@@ -19,6 +20,8 @@
 #include "frameaccess.hpp"
 #include "grid.hpp"
 #include "inputaccess.hpp"
+#include "inspect.hpp"
+#include "kernel.hpp"
 #include "layoutaccess.hpp"
 #include "matlabaccess.hpp"
 #include "notebookaccess.hpp"
@@ -41,6 +44,16 @@ struct NotebookCell;
 enum class CellOp : u8 { kRunStay, kRunInsert, kRunAbove, kRunBelow, kInsertAbove, kInsertBelow, kDelete, kMoveUp, kMoveDown, kSplit, kMerge, kCode, kMarkdown, kNext, kPrevious, kClear, kClearAll, kBrowser };
 
 std::string docs_man_text(std::string_view text);  // a man page's (or pydoc's) plain text as Markdown (appdocs.cpp)
+
+// Where a value asked of a kernel comes from, for value_shown: the file the
+// kernel is for, what asks it for a table's rows, and a large array's parts
+// asked for and waited for (by the id each was asked with).
+struct KernelValues {
+    std::string path;
+    Kernel::Ask ask;
+    std::map<u64, InspectRemote::Done>* parts = nullptr;
+    std::function<void(u64 of, int y0, int y1, int x0, int x1, int step, InspectRemote::Done done)> fetch;
+};
 
 class NotebookFeature {
 public:
@@ -87,6 +100,13 @@ public:
     std::string kernel_dump();
     std::string kernel_status(Doc& d, bool* lost);
     void connections();  // (a connection has come up or gone: a kernel that went with it, said)
+
+    // A kernel's answers shown, for any that has one (a note's cells,
+    // appnoterun.cpp): a value in its tab (a table, a picture, a page); its
+    // variables as a table, in the tab `tab` where that is still open (its
+    // number, or the new one's), `enter` told of the one chosen.
+    void value_shown(const KernelValues& from, const std::string& json_line);
+    u64 variables_shown(const std::string& of, const std::string& json_line, u64 tab, std::function<void(const std::string&)> enter);
 
     u64 spent_ns = 0;  // (for the tests: the main thread's time taking in what kernels said)
 

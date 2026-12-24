@@ -1411,7 +1411,7 @@ bool App::lab_allows(std::string_view title) const {
         static const std::set<std::string, std::less<>> not_here = [] {
             std::set<std::string, std::less<>> out;
             const std::vector<LeaderFeature::CommandLeaf> tree = LeaderFeature::command_tree();
-            auto theirs = [](const LeaderFeature::CommandLeaf& l) { return std::string_view("rdhpWTC").contains(l.keys.front()); };
+            auto theirs = [](const LeaderFeature::CommandLeaf& l) { return LeaderFeature::kNotInNotes.contains(l.keys.front()); };
             for (const LeaderFeature::CommandLeaf& l : tree)
                 if (!l.group && theirs(l)) out.insert(l.command);
             for (const LeaderFeature::CommandLeaf& l : tree)  // (one in another group too: a notebook's cell run)

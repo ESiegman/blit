@@ -137,6 +137,11 @@ public:
     std::string text_now(const std::string& note, std::string* text) const;
     std::string change(const std::string& note, u64 from, u64 to, const std::string& put);
 
+    // Those of these words (names of files) that no note has in its text,
+    // once all the notes there are have been read; not called where there is
+    // no index.
+    void unnamed(std::vector<std::string> words, std::function<void(const std::vector<std::string>&)> then);
+
     // What such a note starts with (*why: its template cannot be read).
     NoteStart begun(const std::string& place, const std::string& from, std::string* why) const;
 

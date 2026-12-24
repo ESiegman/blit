@@ -117,7 +117,7 @@ Choose the co-simulation… -- Chooses which of the project's co-simulations the
 Choose the function whose passes are shown… -- Chooses the function whose compiler passes are shown, or the whole file.
 Choose the header's context… -- Chooses the source file a header is read with, among those that include it.
 Choose the logic that runs here… -- Picks which logic of .blit/hostlogic.json the other commands run.
-Choose the notebook's kernel… -- Chooses the kernel that runs the notebook's cells.
+Choose the notebook's kernel… -- Chooses the kernel that runs the notebook's cells, or the note's of the language at the cursor.
 Choose the preprocessor defines… -- Chooses the set of `-D` flags from `.blit/defines.json` that clangd and "Compile this file" use.
 Choose the probe… -- Chooses which debug probe the board's commands use.
 Choose the project's MATLAB… -- Chooses which installed MATLAB the project uses.
@@ -831,7 +831,7 @@ Run a packet sequence… -- Sends a list of packets and checks each reply.
 Run a regression… -- Runs a list of tests over many seeds and shows how each went.
 Run a task in a clean environment… -- Runs a task in a fresh copy of the project, without your own settings and tools.
 Run all the MATLAB sections -- Runs every section of the MATLAB file, in order.
-Run all the cells -- Runs every cell of the notebook, in order.
+Run all the cells -- Runs every cell of the notebook or note, in order.
 Run an MPI program, its output by rank… -- Runs an MPI program and shows each line with the rank that printed it.
 Run mutation testing (mutmut, mull) -- Changes the code in small ways and shows which changes no test notices.
 Run the CI run's failed jobs again -- Runs the jobs that failed in the CI run again.
@@ -861,7 +861,7 @@ Run the program with a live heap map… -- Runs a program with blit's allocator 
 Run the shader live -- Draws the shader in a tab beside it, again at each save, with a line for each of its inputs.
 Run the simulation with checkpoints… -- Runs the simulation and saves its state at the times you give.
 Run the simulation… -- Runs the simulation chosen, with a test and a seed.
-Run the stale cells -- Runs the cells whose inputs changed since they last ran.
+Run the stale cells -- Runs the cells whose code or inputs changed since they last ran.
 Run the state machine -- Steps through a Mermaid state diagram, event by event.
 Run the static analyzer on the file -- Runs the compiler's static analyzer on the file in front.
 Run the static analyzer on the project -- Runs the compiler's static analyzer on every file of the compile database.
@@ -1112,7 +1112,7 @@ Show the name at the cursor in the schematic -- Goes to the signal or instance a
 Show the network log -- Lists every request blit made to the network, with what asked for it.
 Show the next reference -- Shows the next of the tabs in the reference slot.
 Show the next stage of the Triton kernel's compile -- Shows the kernel's code one stage nearer to the GPU's instructions.
-Show the notebook's variables -- Lists the variables the notebook's kernel holds.
+Show the notebook's variables -- Lists the variables the kernel of the notebook, or of the note's cell, holds.
 Show the notes about this place -- Lists the notes about the code or page you are at in the side panel.
 Show the notes' tags -- Shows every tag as a tree, with how many notes have each.
 Show the open tasks in notes… -- Lists every task not yet ticked in all notes, by when it is due.
