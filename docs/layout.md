@@ -616,6 +616,9 @@ the editor (blit), but App: the engines, models and views its features use, the 
 - `picturestore.cpp, picturestore.hpp`: The pictures: image files read on threads of their own (picture.h: the system's reader) and put on the GPU, for an image file's tab, the Markdown preview and...
 - `pie.cpp`: Pie charts (pie): a disc cut into wedges, each a slice's share of the whole, its percentage on it where it fits
 - `pins.cpp, pins.hpp`: An FPGA design's pins (native-fpga.md 10)
+- `pipechain.cpp, pipechain.hpp`: A shell pipeline read from a text (pure)
+- `pipepage.cpp, pipepage.hpp`: A pipeline's steps run one at a time and shown (pure)
+- `pipereads.cpp`: The commands known to only read (pipechain.hpp), which a pipeline built step by step runs by itself.
 - `plantuml.cpp, plantuml.hpp`: PlantUML's readers (diagramlang.hpp's plantuml_read)
 - `plantumlactivity.cpp`: PlantUML's activity diagrams (plantuml.hpp) as flowcharts
 - `plantumlgraph.cpp`: PlantUML's diagrams of things and relations (plantuml.hpp)
@@ -1055,6 +1058,7 @@ the editor (blit): App and its features (app*.cpp, one file per feature), and ma
 - `apppins.cpp, apppins.hpp`: "Go to the port's declaration in the RTL", "Show the pins" and "Read the part's pins from Vivado" (apppins.cpp)
 - `apppio.cpp, apppio.hpp`: "Show the PIO state machines" (apppio.cpp)
 - `apppipe.cpp`: "Pipe the selection to…"
+- `apppipeline.cpp, apppipeline.hpp`: "Build a pipeline step by step" (apppipeline.cpp)
 - `appplots.cpp, appplots.hpp`: The Plots tab: what Python processes and MATLAB runs blit starts draw, a figure at a time, with data tips and brushing
 - `appplugin.cpp`: What plugins add to the window, and plugins taken out and run again while blit runs.
 - `appplugins.hpp`: What plugins add to the window, and plugins taken out and run again while blit runs (appplugin.cpp)

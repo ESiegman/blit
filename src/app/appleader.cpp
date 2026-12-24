@@ -280,6 +280,11 @@ std::vector<Leaf> leader_tree() {
 
     group("E>", "pipe selection to");
     cmd("E>>", "pick\xE2\x80\xA6", "Pipe the selection to\xE2\x80\xA6");
+    cmd("E>|", "pipeline, step by step", "Build a pipeline step by step");
+    cmd("E>r", "run pipeline's step", "Run the pipeline's next step");
+    cmd("E>a", "run pipeline again", "Run the pipeline again from its start");
+    cmd("E>o", "step's whole output", "Show the pipeline step's whole output");
+    cmd("E>x", "stop pipeline", "Stop the pipeline's step");
     cmd("E>t", "terminal", "Send the lines to the terminal");
     cmd("E>p", "plot numbers", "Plot the selected numbers");
     cmd("E>s", "struct decoder\xE2\x80\xA6", "Decode the selected bytes as a C struct\xE2\x80\xA6");

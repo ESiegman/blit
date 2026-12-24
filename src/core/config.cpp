@@ -897,6 +897,13 @@ struct Parser {
                 if (std::ranges::find(c.check_rules, f) == c.check_rules.end()) c.check_rules.push_back(std::move(f));
             return;
         }
+        if (key == "pipeline.reads") {  // (each setting adds its commands)
+            std::vector<std::string> more;
+            if (!as_string_array(v, &more)) return warn("pipeline.reads should be a list like [\"kubectl\", \"mytool\"]");
+            for (std::string& f : more)
+                if (std::ranges::find(c.pipeline_reads, f) == c.pipeline_reads.end()) c.pipeline_reads.push_back(std::move(f));
+            return;
+        }
         if (key == "hdl.lint") {
             std::string w;
             if (!as_string(v, &w) || (w != "auto" && w != "verilator" && w != "verible" && w != "none")) return warn(std::string(key) + " should be \"auto\", \"verilator\", \"verible\" or \"none\"");
@@ -1489,6 +1496,7 @@ const Getter kGetters[] = {
     BLIT_GET("debug.bundle_leave_out", list(c.debug_bundle_leave_out)),
     BLIT_GET("docs.pdfs", list(c.docs_pdfs)),
     BLIT_GET("check.rules", list(c.check_rules)),
+    BLIT_GET("pipeline.reads", list(c.pipeline_reads)),
     BLIT_GET("compiler.builds", list(c.compiler_builds)),
     BLIT_GET("docs.sphinx", list(c.docs_sphinx)),
     BLIT_GET("hdl.lint", str(c.hdl_lint)),

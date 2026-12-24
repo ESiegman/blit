@@ -449,6 +449,9 @@ target_sources(blit PRIVATE
   regexengines.cpp
   regexpcre2.cpp
   regextest.cpp
+  pipechain.cpp
+  pipepage.cpp
+  pipereads.cpp
   selpipe.cpp
   texttransform.cpp
   colourvalue.cpp

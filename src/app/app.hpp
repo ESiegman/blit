@@ -161,6 +161,7 @@ class FwImageFeature;
 class VariantFeature;
 class CmdBenchFeature;
 class ScratchFeature;
+class PipelineFeature;
 class BookmarksFeature;
 class MacrosFeature;
 class DocCommentFeature;
@@ -2086,6 +2087,7 @@ private:
     BusRegsFeature& bus_regs();
     TrigFeature& triggers();
     InsnFeature& custom_insns();
+    PipelineFeature& pipelines();
     WaveScriptFeature& wave_scripts();
     DesignGraphFeature& design_graphs();
     CheckpointFeature& checkpoints();
