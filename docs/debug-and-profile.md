@@ -5,7 +5,7 @@ The debugger (lldb-dap, gdb, rocgdb, cuda-gdb or debugpy), recordings you can ru
 On this page:
 
 - [Debugging](#debugging): [Breakpoints, F5 and stepping](#breakpoints-f5-and-stepping) · [Breakpoints of every kind](#breakpoints-of-every-kind) · [blit's own scripts](#blits-own-scripts) · [Values](#values) · [Running to a place, attaching, Python](#running-to-a-place-attaching-python) · [Threads, signals and crashes](#threads-signals-and-crashes) · [Disassembly, memory and registers](#disassembly-memory-and-registers) · [Sessions, the console and exceptions](#sessions-the-console-and-exceptions) · [Which debugger](#which-debugger) · [A value in each lane](#a-value-in-each-lane) · [The project's own debugger commands](#the-projects-own-debugger-commands) · [Watches opened](#watches-opened) · [A value in its own view](#a-value-in-its-own-view) · [Linked structures as a graph](#linked-structures-as-a-graph) · [Memory as values](#memory-as-values) · [Recording and replay (rr)](#recording-and-replay-rr) · [Crashes](#crashes) · [Debug bundles](#debug-bundles)
-- [Profiling](#profiling): [Attaching](#attaching) · [Python programs](#python-programs) · [Causal profiling (Coz)](#causal-profiling-coz) · [Events, energy and the CPU](#events-energy-and-the-cpu) · [Benchmarking commands](#benchmarking-commands) · [Build times and parameter sweeps](#build-times-and-parameter-sweeps) · [Tracy](#tracy) · [The calls between modules as a sequence diagram](#the-calls-between-modules-as-a-sequence-diagram) [Every call on a timeline](#every-call-on-a-timeline) · [System calls on a timeline](#system-calls-on-a-timeline) · [Limits of profiling](#limits-of-profiling)
+- [Profiling](#profiling): [Attaching](#attaching) · [Python programs](#python-programs) · [Causal profiling (Coz)](#causal-profiling-coz) · [A live heap map](#a-live-heap-map) · [Events, energy and the CPU](#events-energy-and-the-cpu) · [Benchmarking commands](#benchmarking-commands) · [Build times and parameter sweeps](#build-times-and-parameter-sweeps) · [Tracy](#tracy) · [The calls between modules as a sequence diagram](#the-calls-between-modules-as-a-sequence-diagram) [Every call on a timeline](#every-call-on-a-timeline) · [System calls on a timeline](#system-calls-on-a-timeline) · [Limits of profiling](#limits-of-profiling)
 
 ## Debugging
 
@@ -1295,6 +1295,61 @@ measurements are shown, as the viewer's slider lowers to them, and said
 so. "Open a Coz profile…" (`\pQ`) shows one made before
 (`profile.coz` or `profile.jsonl`, either of Coz's formats, or several
 runs' appended); "Open a profile…" passes a `.coz` file to it.
+
+### A live heap map
+
+"Run the program with a live heap map…" (`\ p h`) asks for the program and
+its arguments (the Debug tab's, else the one the build made), runs it in a
+terminal with blit's allocator in front of the C library's, and shows its
+heap in a tab while it runs: every block that is held, where it is in
+memory, who allocated it, and the holes between them. An allocations
+profile samples and is read at the end; this has every block, now.
+
+A row of the map is a stretch of memory, as in a hex dump, and each of the
+allocator's arenas is under its name with how much of it is used. A block
+has the colour of who holds it, as in the list below the map, and a hole is
+left faint. So:
+
+- **A leak** is red. A holder is said to keep growing once it has gained
+  blocks at three reads or more, the last of them lately, and has never
+  fallen a tenth below its most: `Keeps growing: open_session (server.c:88),
+  +1.2 MB in 14,020 blocks over 35.0 s`. A cache that is still filling
+  looks the same, so it says "grows", not "leaks".
+- **A fragmented heap** is a map full of empty gaps. The third line says how
+  badly: `Fragmented: 1.0 MB free is in 1000 holes, the largest 1.0 KB (99%
+  of it elsewhere)`. Memory is free, and a block larger than the largest
+  hole still does not fit.
+
+Below the map is everyone who holds memory: the bytes and blocks held now,
+how many were made and freed, the change since the map was opened, the
+holder's bytes over time, and the innermost line of the program itself in
+the call stack (not the allocator's or a library's). The cursor on a row
+lights what it holds and dims the rest.
+
+| | |
+|---|---|
+| Closer, further, all of it | `+`, `-`, `0`; Cmd+wheel or a pinch, about the mouse |
+| What a block or a hole is | the mouse over it; a click keeps it, and lights its holder |
+| The line that allocates it | Enter |
+| Its call stack | `s` |
+| Colours by age: just handed out is bright, old is dark | `c` |
+| Another process the program started | `p` |
+| Every holder, not the first 40 | `a` |
+
+When the program ends, or crashes, the map stays as it was then: what is
+held is what was never freed.
+
+- The program is run on this machine, on Linux or macOS. Building it with
+  `-g` gives source lines, and `-fno-omit-frame-pointer` whole call stacks.
+  Lines are named by `addr2line` (binutils), or `atos` on a Mac.
+- A program linked statically, or one the system keeps from loading
+  libraries (setuid, or protected on a Mac), runs without blit's allocator,
+  and the tab says that its heap was never seen.
+- Each allocation costs about a microsecond more. Four million blocks and
+  65,000 different call stacks are kept; past that the tab says how many
+  are not on the map.
+- A board's heap is shown in the same way:
+  [the board's heap as a map](embedded.md#the-heap-as-a-map).
 
 ### Events, energy and the CPU
 

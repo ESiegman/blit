@@ -283,6 +283,10 @@ target_sources(blit PRIVATE
   hdltokens.cpp
   hdlyosys.cpp
   headermove.cpp
+  heapdraw.cpp
+  heapfile.cpp
+  heapmap.cpp
+  heaptarget.cpp
   heaptrace.cpp
   hexdiff.cpp
   hipify.cpp

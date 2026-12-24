@@ -822,6 +822,7 @@ Run the logpoint over the whole recording -- Reads the logpoint's expressions at
 Run the pipeline again from its start -- Runs every step again, as after its files changed.
 Run the pipeline's next step -- Runs the step that waits, as it may do more than read.
 Run the program under Valgrind's memcheck -- Runs the program under Valgrind and lists its memory errors and leaks in Problems.
+Run the program with a live heap map… -- Runs a program with blit's allocator and draws every block it holds, by address, while it runs.
 Run the simulation with checkpoints… -- Runs the simulation and saves its state at the times you give.
 Run the simulation… -- Runs the simulation chosen, with a test and a seed.
 Run the stale cells -- Runs the cells whose inputs changed since they last ran.
@@ -940,6 +941,7 @@ Show or hide who changed each line (git blame) -- Shows beside each line who las
 Show registers in the source (or hide them) -- Shows the values of the chip's registers beside the lines that use them, or hides them.
 Show sleep, wakes and battery life -- Works out from a current recording when the board slept, what woke it and how long a battery lasts.
 Show the BLE exchange as a sequence diagram -- Draws the reads, writes and notifications between blit and the BLE device.
+Show the board's heap as a map -- Draws the heap of the board being debugged: each block its allocator gave out, and the holes between.
 Show the C++ module graph -- Draws which C++20 modules import which.
 Show the C++ written out plainly beside the file -- Shows a C++ file with what it leaves unsaid written out: types, conversions, calls the compiler adds.
 Show the CAN bus as a sequence diagram -- Draws the last CAN frames as a sequence diagram between nodes.

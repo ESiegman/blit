@@ -846,6 +846,7 @@ std::vector<Leaf> leader_tree() {
     cmd("d,v", "vector registers", "Show the vector registers");
     cmd("d,l", "log points", "Show what the log points say");
     cmd("d,p", "plot log points", "Plot the log points' numbers");
+    cmd("d,h", "board's heap map", "Show the board's heap as a map");
     cmd("d,o", "lock order", "Show the order threads take locks");
     cmd("d,s", "blit's scripts (Lua)", "Debug init.lua and the plugins");
     cmd("d,e", "scripts' events", "Show the scripts' events as they happen");
@@ -1457,6 +1458,7 @@ std::vector<Leaf> leader_tree() {
     group("p", "profile");
     cmd("pr", "record", "Record a profile of the Profile tab's program");
     cmd("pm", "memory", "Record a memory profile of the Profile tab's program");
+    cmd("ph", "live heap map\xE2\x80\xA6", "Run the program with a live heap map\xE2\x80\xA6");
     cmd("pw", "waiting", "Record a profile of the Profile tab's program's waiting");
     cmd("pa", "attach\xE2\x80\xA6", "Attach the profiler to a running program\xE2\x80\xA6");
     cmd("pC", "causal (Coz)\xE2\x80\xA6", "Profile with Coz: which lines would speed the program up (causal profiling)\xE2\x80\xA6");
