@@ -1571,6 +1571,8 @@ if(BLIT_DEV)
     blit_drive_test(compute)
   blit_drive_test(gpurecord)
   blit_drive_test(isa)
+  # The same tab with NVIDIA's, SPIR-V's and Metal's code (gpunvidia.cpp, gpuspirv.cpp, gpumetal.cpp).
+  blit_drive_test(gpucode_tab)
   blit_drive_test(gpu)
   blit_drive_test(trace)
   blit_drive_test(install)

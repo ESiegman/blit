@@ -531,10 +531,10 @@ GpuListing nv_program_read(const GpuOutput& o) {
 // Whether it is a PTX, a cubin (an ELF file for NVIDIA's machine), or has
 // CUDA's code in it.
 constexpr const char* kProgramIs =
-    R"sh(LC_ALL=C head -c 4096 "$p" 2> /dev/null | LC_ALL=C grep -q '^\.version ' || [ "$(od -An -tx1 -j18 -N2 "$p" 2> /dev/null | tr -d ' \n')" = be00 ] || LC_ALL=C grep -q nv_fatbin "$p" 2> /dev/null)sh";
+    R"sh(LC_ALL=C head -c 4096 "$p" 2> /dev/null | LC_ALL=C grep -Iq '^\.version ' || [ "$(od -An -tx1 -j18 -N2 "$p" 2> /dev/null | tr -d ' \n')" = be00 ] || LC_ALL=C grep -q nv_fatbin "$p" 2> /dev/null)sh";
 
 // "$k" what cuobjdump calls the code: "elf" and "cubin", or "ptx" and "ptx".
-constexpr const char* kProgram = R"sh(if LC_ALL=C head -c 4096 "$p" | LC_ALL=C grep -q '^\.version '; then
+constexpr const char* kProgram = R"sh(if LC_ALL=C head -c 4096 "$p" | LC_ALL=C grep -Iq '^\.version '; then
   echo 'blit-gpu: NVIDIA 1' >&2
   cat "$p"
   exit

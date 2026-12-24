@@ -1,0 +1,167 @@
+; SPIR-V
+; Version: 1.5
+; Generator: Khronos Slang Compiler; 0
+; Bound: 191
+; Schema: 0
+OpCapability Shader
+OpExtension "SPV_KHR_non_semantic_info"
+OpExtension "SPV_KHR_storage_buffer_storage_class"
+%2 = OpExtInstImport "NonSemantic.Shader.DebugInfo.100"
+OpMemoryModel Logical GLSL450
+OpEntryPoint GLCompute %blur "main" %tile %a %gl_GlobalInvocationID
+OpExecutionMode %blur LocalSize 8 8 1
+
+; Debug Information
+%1 = OpString "// The same in Slang.
+RWStructuredBuffer<float> a;
+groupshared float tile[256];
+
+float scaled(float x) {
+    return x * 0.5 + 1.0;
+}
+
+[shader(\"compute\")]
+[numthreads(8, 8, 1)]
+void blur(uint3 id : SV_DispatchThreadID) {
+    tile[id.x & 255] = a[id.x];
+    GroupMemoryBarrierWithGroupSync();
+    a[id.x] = scaled(tile[(id.x + 1) & 255]);
+}
+"
+%5 = OpString "/w/blur.slang"
+OpSource Slang 1
+%18 = OpString "uint"
+%27 = OpString "blur"
+%30 = OpString "slangc"
+%31 = OpString "-target spirv  -I \"/opt/slang/bin\" -matrix-layout-column-major -g2 -whole-program -stage compute -entry blur"
+%35 = OpString "id"
+%59 = OpString "float"
+%63 = OpString "tile"
+%78 = OpString "__member0"
+%80 = OpString "RWStructuredBuffer"
+%83 = OpString "a"
+%112 = OpString "scaled"
+%118 = OpString "x"
+OpName %id "id"                                     ; id %34
+OpName %tile "tile"                                 ; id %57
+OpName %RWStructuredBuffer "RWStructuredBuffer"     ; id %72
+OpMemberName %RWStructuredBuffer 0 "__member0"
+OpName %a "a"                                       ; id %75
+OpName %x "x"                                       ; id %117
+OpName %blur "blur"                                 ; id %11
+
+; Annotations
+OpDecorate %gl_GlobalInvocationID BuiltIn GlobalInvocationId
+OpDecorate %_ptr_StorageBuffer_float ArrayStride 4
+OpDecorate %_runtimearr_float ArrayStride 4
+OpDecorate %RWStructuredBuffer Block
+OpMemberDecorate %RWStructuredBuffer 0 Offset 0
+OpDecorate %a Binding 0
+OpDecorate %a DescriptorSet 0
+
+; Types, variables and constants
+%void = OpTypeVoid
+%uint = OpTypeInt 32 0
+%uint_11 = OpConstant %uint 11
+%uint_5 = OpConstant %uint 5
+%uint_100 = OpConstant %uint 100
+%12 = OpTypeFunction %void
+%v3uint = OpTypeVector %uint 3
+%uint_32 = OpConstant %uint 32
+%uint_6 = OpConstant %uint 6
+%uint_131072 = OpConstant %uint 131072
+%uint_3 = OpConstant %uint 3
+%uint_0 = OpConstant %uint 0
+%_ptr_Input_v3uint = OpTypePointer Input %v3uint
+%uint_12 = OpConstant %uint 12
+%uint_255 = OpConstant %uint 255
+%float = OpTypeFloat 32
+%int = OpTypeInt 32 1
+%int_256 = OpConstant %int 256
+%_arr_float_int_256 = OpTypeArray %float %int_256
+%_ptr_Workgroup__arr_float_int_256 = OpTypePointer Workgroup %_arr_float_int_256
+%uint_256 = OpConstant %uint 256
+%uint_19 = OpConstant %uint 19
+%_ptr_Workgroup_float = OpTypePointer Workgroup %float
+%int_0 = OpConstant %int 0
+%_ptr_StorageBuffer_float = OpTypePointer StorageBuffer %float  ; ArrayStride 4
+%_runtimearr_float = OpTypeRuntimeArray %float                  ; ArrayStride 4
+%RWStructuredBuffer = OpTypeStruct %_runtimearr_float           ; Block
+%_ptr_StorageBuffer_RWStructuredBuffer = OpTypePointer StorageBuffer %RWStructuredBuffer
+%uint_1 = OpConstant %uint 1
+%uint_2 = OpConstant %uint 2
+%uint_27 = OpConstant %uint 27
+%uint_13 = OpConstant %uint 13
+%uint_264 = OpConstant %uint 264
+%uint_14 = OpConstant %uint 14
+%uint_7 = OpConstant %uint 7
+%float_0_5 = OpConstant %float 0.5
+%float_1 = OpConstant %float 1
+%gl_GlobalInvocationID = OpVariable %_ptr_Input_v3uint Input    ; BuiltIn GlobalInvocationId
+%tile = OpVariable %_ptr_Workgroup__arr_float_int_256 Workgroup
+%a = OpVariable %_ptr_StorageBuffer_RWStructuredBuffer StorageBuffer    ; Binding 0, DescriptorSet 0
+%186 = OpUndef %v3uint
+%181 = OpExtInst %void %2 DebugInfoNone
+%36 = OpExtInst %void %2 DebugExpression
+%4 = OpExtInst %void %2 DebugSource %5 %1
+%10 = OpExtInst %void %2 DebugCompilationUnit %uint_100 %uint_5 %4 %uint_11
+%17 = OpExtInst %void %2 DebugTypeBasic %18 %uint_32 %uint_6 %uint_131072
+%22 = OpExtInst %void %2 DebugTypeVector %17 %uint_3
+%24 = OpExtInst %void %2 DebugTypeFunction %uint_0 %void %22
+%26 = OpExtInst %void %2 DebugFunction %27 %24 %4 %uint_11 %uint_6 %10 %27 %uint_0 %uint_11
+%29 = OpExtInst %void %2 DebugEntryPoint %26 %10 %30 %31
+%id = OpExtInst %void %2 DebugLocalVariable %35 %22 %4 %uint_11 %uint_6 %26 %uint_0
+%58 = OpExtInst %void %2 DebugTypeBasic %59 %uint_32 %uint_3 %uint_131072
+%60 = OpExtInst %void %2 DebugTypeArray %58 %uint_256
+%76 = OpExtInst %void %2 DebugTypeArray %58 %uint_0
+%77 = OpExtInst %void %2 DebugTypeMember %78 %76 %4 %uint_0 %uint_0 %uint_0 %uint_0 %uint_0
+%79 = OpExtInst %void %2 DebugTypeComposite %80 %uint_1 %4 %uint_0 %uint_0 %10 %80 %uint_0 %uint_131072 %77
+%110 = OpExtInst %void %2 DebugTypeFunction %uint_0 %58 %58
+%111 = OpExtInst %void %2 DebugFunction %112 %110 %4 %uint_5 %uint_7 %10 %112 %uint_0 %uint_5
+%x = OpExtInst %void %2 DebugLocalVariable %118 %58 %4 %uint_5 %uint_7 %111 %uint_0 %uint_1
+%62 = OpExtInst %void %2 DebugGlobalVariable %63 %60 %4 %uint_3 %uint_19 %10 %63 %tile %uint_0
+%82 = OpExtInst %void %2 DebugGlobalVariable %83 %79 %4 %uint_2 %uint_27 %10 %83 %a %uint_0
+%165 = OpExtInst %void %2 DebugInlinedAt %uint_14 %26
+
+; Function blur
+%blur = OpFunction %void None %12
+%13 = OpLabel
+%28 = OpExtInst %void %2 DebugFunctionDefinition %26 %blur
+%187 = OpExtInst %void %2 DebugScope %26
+%133 = OpExtInst %void %2 DebugLine %4 %uint_11 %uint_11 %uint_6 %uint_6
+%41 = OpExtInst %void %2 DebugValue %id %186 %36
+%44 = OpExtInst %void %2 DebugLine %4 %uint_12 %uint_12 %uint_5 %uint_6
+%48 = OpLoad %v3uint %gl_GlobalInvocationID
+%49 = OpCompositeExtract %uint %48 0
+%50 = OpBitwiseAnd %uint %49 %uint_255
+%66 = OpAccessChain %_ptr_Workgroup_float %tile %50
+%67 = OpLoad %v3uint %gl_GlobalInvocationID
+%68 = OpCompositeExtract %uint %67 0
+%71 = OpAccessChain %_ptr_StorageBuffer_float %a %int_0 %68
+%86 = OpLoad %float %71
+OpStore %66 %86
+%88 = OpExtInst %void %2 DebugLine %4 %uint_13 %uint_13 %uint_5 %uint_6
+OpControlBarrier %uint_2 %uint_2 %uint_264
+%92 = OpExtInst %void %2 DebugLine %4 %uint_14 %uint_14 %uint_5 %uint_6
+%94 = OpLoad %v3uint %gl_GlobalInvocationID
+%95 = OpCompositeExtract %uint %94 0
+%96 = OpAccessChain %_ptr_StorageBuffer_float %a %int_0 %95
+%97 = OpLoad %v3uint %gl_GlobalInvocationID
+%98 = OpCompositeExtract %uint %97 0
+%99 = OpIAdd %uint %98 %uint_1
+%100 = OpBitwiseAnd %uint %99 %uint_255
+%101 = OpAccessChain %_ptr_Workgroup_float %tile %100
+%102 = OpLoad %float %101
+%188 = OpExtInst %void %2 DebugScope %111 %165
+%174 = OpExtInst %void %2 DebugLine %4 %uint_5 %uint_5 %uint_7 %uint_7
+%170 = OpExtInst %void %2 DebugValue %x %102 %36
+%183 = OpExtInst %void %2 DebugValue %x %102 %36
+%176 = OpExtInst %void %2 DebugLine %4 %uint_6 %uint_6 %uint_5 %uint_6
+%171 = OpFMul %float %102 %float_0_5
+%172 = OpFAdd %float %171 %float_1
+%189 = OpExtInst %void %2 DebugScope %26
+%155 = OpExtInst %void %2 DebugLine %4 %uint_14 %uint_14 %uint_5 %uint_6
+OpStore %96 %172
+OpReturn
+%190 = OpExtInst %void %2 DebugNoScope
+OpFunctionEnd

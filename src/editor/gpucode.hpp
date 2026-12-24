@@ -83,7 +83,8 @@ struct GpuListing {
 class GpuText {
 public:
     // `source`: the file compiled, its full path ("": a program, of many files).
-    explicit GpuText(std::string_view source) : source_(source) {}
+    // `columns`: operands start in one column, as an assembler writes them (LLVM's IR has no such thing).
+    explicit GpuText(std::string_view source, bool columns = true) : source_(source), columns_(columns) {}
     // Where the lines that follow are from: the innermost place first, then the calls it was inlined at.
     struct Place {
         std::string file;
@@ -99,6 +100,7 @@ private:
     void mark(u8 style);
     void end(bool code, u64 addr);
     std::string source_;
+    bool columns_;
     std::vector<Place> at_;
     IsaView iv_;
 };

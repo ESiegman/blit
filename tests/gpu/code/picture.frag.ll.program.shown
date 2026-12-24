@@ -1,0 +1,101 @@
+-|0|main0:  ; fragment: %0 _47, %1 picture, %2 pictureSmplr, %3 gl_FragCoord
+-|0|    %5 = getelementptr inbounds %struct.Image, ptr addrspace(2) %0, i64 0, i32 0
+-|0|    %6 = load <4 x float>, ptr addrspace(2) %5, align 16
+-|0|    %7 = shufflevector <4 x float> %6, <4 x float> undef, <2 x i32> <i32 2, i32 3>
+-|0|    %8 = shufflevector <4 x float> %6, <4 x float> undef, <2 x i32> <i32 0, i32 1>
+-|0|    %9 = fsub fast <2 x float> %7, %8
+-|0|    %10 = fsub fast <4 x float> %3, %6
+-|0|    %11 = shufflevector <4 x float> %10, <4 x float> undef, <2 x i32> <i32 0, i32 1>
+-|0|    %12 = fdiv fast <2 x float> %11, %9
+-|0|    %13 = getelementptr inbounds %struct.Image, ptr addrspace(2) %0, i64 0, i32 1
+-|0|    %14 = load <4 x float>, ptr addrspace(2) %13, align 16
+-|0|    %15 = extractelement <4 x float> %14, i64 2
+-|0|    %16 = fcmp fast ogt float %15, 0.000000e+00
+-|0|    br i1 %16, label %17, label %28
+-|0|%17:
+-|0|    %18 = tail call i32 @air.get_width_texture_2d(ptr addrspace(1) readonly captures(none) %1, i32 0)
+-|0|    %19 = insertelement <2 x i32> undef, i32 %18, i64 0
+-|0|    %20 = tail call i32 @air.get_height_texture_2d(ptr addrspace(1) readonly captures(none) %1, i32 0)
+-|0|    %21 = insertelement <2 x i32> %19, i32 %20, i64 1
+-|0|    %22 = tail call fast <2 x float> @air.convert.f.v2f32.s.v2i32(<2 x i32> %21)
+-|0|    %23 = fmul fast <2 x float> %22, %12
+-|0|    %24 = tail call <2 x i32> @air.convert.s.v2i32.f.v2f32(<2 x float> %23)
+-|0|    %25 = add <2 x i32> %21, splat (i32 -1)
+-|0|    %26 = tail call <2 x i32> @air.clamp.s.v2i32(<2 x i32> %24, <2 x i32> zeroinitializer, <2 x i32> %25)
+-|0|    %27 = tail call { <4 x float>, i8 } @air.read_texture_2d.v4f32(ptr addrspace(1) readonly captures(none) %1, <2 x i32> %26, i32 0, i32 0)
+-|0|    br label %30
+-|0|%28:
+-|0|    %29 = tail call { <4 x float>, i8 } @air.sample_texture_2d.v4f32(ptr addrspace(1) readonly captures(none) %1, ptr addrspace(2) readonly captures(none) %2, <2 x float> %12, i1 true, <2 x i32> zeroinitializer, i1 false, float 0.000000e+00, float 0.000000e+00, i32 0)
+-|0|    br label %30
+-|0|%30:
+-|0|    %31 = phi { <4 x float>, i8 } [ %27, %17 ], [ %29, %28 ]
+-|0|    %32 = extractvalue { <4 x float>, i8 } %31, 0
+-|0|    %33 = extractelement <4 x float> %14, i64 3
+-|0|    %34 = fcmp fast ogt float %33, 0.000000e+00
+-|0|    br i1 %34, label %35, label %56
+-|0|%35:
+-|0|    %36 = shufflevector <4 x float> %14, <4 x float> undef, <2 x i32> <i32 3, i32 3>
+-|0|    %37 = fdiv fast <2 x float> %11, %36
+-|0|    %38 = tail call fast <2 x float> @air.fast_floor.v2f32(<2 x float> %37)
+-|0|    %39 = tail call <2 x i32> @air.convert.s.v2i32.f.v2f32(<2 x float> %38)
+-|0|    %40 = extractelement <2 x i32> %39, i64 0
+-|0|    %41 = extractelement <2 x i32> %39, i64 1
+-|0|    %42 = add nsw i32 %40, %41
+-|0|    %43 = and i32 %42, 1
+-|0|    %44 = icmp eq i32 %43, 0
+-|0|    %45 = getelementptr inbounds %struct.Image, ptr addrspace(2) %0, i64 0, i32 2
+-|0|    %46 = getelementptr inbounds %struct.Image, ptr addrspace(2) %0, i64 0, i32 3
+-|0|    %47 = load <4 x float>, ptr addrspace(2) %45, align 16
+-|0|    %48 = load <4 x float>, ptr addrspace(2) %46, align 16
+-|0|    %49 = select i1 %44, <4 x float> %47, <4 x float> %48
+-|0|    %50 = extractelement <4 x float> %32, i64 3
+-|0|    %51 = fsub fast float 1.000000e+00, %50
+-|0|    %52 = insertelement <4 x float> undef, float %51, i64 0
+-|0|    %53 = shufflevector <4 x float> %52, <4 x float> undef, <4 x i32> zeroinitializer
+-|0|    %54 = fmul fast <4 x float> %49, %53
+-|0|    %55 = fadd fast <4 x float> %54, %32
+-|0|    br label %56
+-|0|%56:
+-|0|    %57 = phi <4 x float> [ %55, %35 ], [ %32, %30 ]
+-|0|    %58 = extractelement <4 x float> %14, i64 1
+-|0|    %59 = extractelement <4 x float> %14, i64 0
+-|0|    %60 = fcmp fast ogt float %59, 0.000000e+00
+-|0|    br i1 %60, label %61, label %80
+-|0|%61:
+-|0|    %62 = fmul fast <2 x float> %9, splat (float 5.000000e-01)
+-|0|    %63 = fsub fast <2 x float> %11, %62
+-|0|    %64 = tail call fast <2 x float> @air.fast_fabs.v2f32(<2 x float> %63)
+-|0|    %65 = fsub fast <2 x float> %64, %62
+-|0|    %66 = shufflevector <4 x float> %14, <4 x float> undef, <2 x i32> zeroinitializer
+-|0|    %67 = fadd fast <2 x float> %65, %66
+-|0|    %68 = tail call fast <2 x float> @air.fast_fmax.v2f32(<2 x float> %67, <2 x float> zeroinitializer)
+-|0|    %69 = tail call fast float @air.dot.v2f32(<2 x float> %68, <2 x float> %68)
+-|0|    %70 = tail call fast float @air.fast_sqrt.f32(float %69)
+-|0|    %71 = extractelement <2 x float> %67, i64 0
+-|0|    %72 = extractelement <2 x float> %67, i64 1
+-|0|    %73 = tail call fast float @air.fast_fmax.f32(float %71, float %72)
+-|0|    %74 = tail call fast float @air.fast_fmin.f32(float %73, float 0.000000e+00)
+-|0|    %75 = fadd fast float %59, 5.000000e-01
+-|0|    %76 = fadd fast float %70, %74
+-|0|    %77 = fsub fast float %75, %76
+-|0|    %78 = tail call fast float @air.fast_clamp.f32(float %77, float 0.000000e+00, float 1.000000e+00)
+-|0|    %79 = fmul fast float %78, %58
+-|0|    br label %80
+-|0|%80:
+-|0|    %81 = phi float [ %79, %61 ], [ %58, %56 ]
+-|0|    %82 = extractelement <2 x float> %12, i64 0
+-|0|    %83 = fcmp fast olt float %82, 0.000000e+00
+-|0|    %84 = extractelement <2 x float> %12, i64 1
+-|0|    %85 = fcmp fast olt float %84, 0.000000e+00
+-|0|    %86 = select i1 %83, i1 true, i1 %85
+-|0|    %87 = fcmp fast ogt float %82, 1.000000e+00
+-|0|    %88 = select i1 %86, i1 true, i1 %87
+-|0|    %89 = fcmp fast ogt float %84, 1.000000e+00
+-|0|    %90 = select i1 %88, i1 true, i1 %89
+-|0|    %91 = select i1 %90, float 0.000000e+00, float %81
+-|0|    %92 = insertelement <4 x float> undef, float %91, i64 0
+-|0|    %93 = shufflevector <4 x float> %92, <4 x float> undef, <4 x i32> zeroinitializer
+-|0|    %94 = fmul fast <4 x float> %93, %57
+-|0|    %95 = insertvalue <{ <4 x float> }> undef, <4 x float> %94, 0
+-|0|    ret <{ <4 x float> }> %95
+main0: buffers 1 · textures 1 · samplers 1

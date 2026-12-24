@@ -120,7 +120,8 @@ void AsmFeature::isa_resources_seen(const std::vector<KernelResources>& res) {
     IsaUi& u = ui(isa_);
     std::map<std::string, std::vector<KernelResources>> fresh;
     for (const KernelResources& r : res)
-        if (!r.file.empty() && r.line) fresh[full_path(r.file)].push_back(r);
+        if (!r.file.empty() && r.line)
+            if (std::vector<KernelResources>& of = fresh[full_path(r.file)]; !resource_label(r).empty()) of.push_back(r);
     for (auto& [file, list] : fresh) u.by_file[file] = std::move(list);
     ++u.gen;
     status_.redraw();

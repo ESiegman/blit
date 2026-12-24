@@ -1,19 +1,50 @@
-# GPUs: HIP, ROCm and Triton
+# GPUs: GPU code from every vendor, ROCm and Triton
 
-HIP and ROCm: each kernel's GPU code beside the source with its registers and occupancy, the project's GPUs, traces across processes and ranks, rocprof-compute's analysis, and memory access checks with Omniprobe.
+Each kernel's GPU code beside its source, AMD's, NVIDIA's, Metal's and SPIR-V, with the registers and memory it takes. For HIP and ROCm: occupancy, the project's GPUs, traces across processes and ranks, rocprof-compute's analysis, and memory access checks with Omniprobe.
 
 **Out of the box**, with ROCm installed: clangd reads host and device
 code, a HIP project builds from the Build tab, F5 debugs with rocgdb, and
 the Profile tab records with rocprofv3. The ISA tab shows the GPU code of
-the kernels in the file, compiled with the file's own command.
+the kernels or shaders in the file, compiled with the file's own command.
 
-## The ISA beside a HIP file
+## The GPU's code beside its source
 
-"Show the assembly beside the file" on a HIP file (a `.hip` file, or one
+"Show the assembly beside the file" on a file written for a GPU opens
+its **ISA tab**: the GPU's code alone, each kernel under its name with
+what it takes. The title says which code it is:
+
+| File | The tab | Made by |
+|---|---|---|
+| HIP (`.hip`, or a command that compiles HIP) | `ISA`: AMD's instructions | hipcc or amdclang++ |
+| CUDA (`.cu`, or a command that compiles CUDA) | `SASS`: NVIDIA's instructions, or `PTX` | nvcc or Clang, read by nvdisasm |
+| Metal (`.metal`, `.metallib`) | `AIR`: Metal's intermediate code | Xcode's compiler, or llvm-dis for a library |
+| GLSL (`.comp`, `.vert`, `.frag`, `.glsl` and the other stages) | `SPIR-V` | glslc or glslangValidator |
+| HLSL (`.hlsl`) | `SPIR-V` | dxc or glslc |
+| Slang (`.slang`) | `SPIR-V` | slangc |
+| WGSL (`.wgsl`) | `SPIR-V` | naga or tint |
+| OpenCL C (`.cl`) | `SPIR-V` | Clang, with llvm-spirv where it is there |
+| a SPIR-V module (`.spv`) | `SPIR-V` | spirv-dis |
+
+All of them work the same: made again each time the file is saved, lines
+linked both ways, an instruction's note, the keys, and the comparing
+below. Where the file's build has a command for it, that one is used, its
+options kept. Where a tool is not there, the tab names it, and the other
+kinds of code still show.
+
+**f** in the tab, or "Show another form of the GPU code" (`\dgn`), shows
+the code's other form where it has one: CUDA's SASS, then its PTX, then
+its SASS again.
+
+"Show a program's GPU code (ISA)…" (`\dgi`) does the same for a built
+program, an object file or a library, on the machine it is on. Whose GPU
+code is in it is found out from the file.
+
+### HIP
+
+A HIP file (a `.hip` file, or one
 whose command compiles HIP: `-x hip`, an `--offload-arch`, hipcc or
-amdclang++ as its compiler) opens its **ISA tab**: the GPU's code alone,
-for one architecture, named in the tab's title (`ISA: kernels.hip
-(gfx90a)`). The file's command is made device-only for it
+amdclang++ as its compiler) is compiled for one architecture, named in
+the tab's title (`ISA: kernels.hip (gfx90a)`). The file's command is made device-only for it
 (`--cuda-device-only --offload-arch=gfx90a -S -g`, its `-fgpu-rdc` left
 out) with clang's resource remarks asked for
 (`-Rpass-analysis=kernel-resource-usage`); hipcc is looked for in ROCm's
@@ -25,14 +56,54 @@ machine's GPU, and on a machine with none the tab says so and what to
 set. As with the assembly, it is made again each time the file is saved,
 and its lines and the file's are linked both ways.
 
-"Show a program's GPU code (ISA)…" does the same for a built program (or
-a code object, or a library), on the machine it is on: its code objects
+Of a built program (or a code object, or a library), the code objects are
 listed (`clang-offload-bundler --list`, or the `.hip_fatbin` section's
 bundle), the first's (or `blit.opt.gpu.arch`'s) taken out and
 disassembled with its source lines (`llvm-objdump -d -l`), its kernels'
 counts from its AMDGPU metadata (`llvm-readelf --notes`): what actually
 ran, ROCm's LLVM programs found in `/opt/rocm/llvm/bin` when not on the
 PATH.
+
+### CUDA
+
+A CUDA file is one named `.cu`, or one whose command compiles CUDA (nvcc,
+`-x cuda`, an `--offload-arch=sm_80`). Its command is made to compile for
+one GPU alone:
+
+- **SASS**: nvcc's `-cubin` (or Clang's device-only compile), with
+  `-lineinfo` and `-res-usage` added, and the cubin read by
+  `nvdisasm -c -gi`, which says where each instruction was inlined from.
+- **PTX**: nvcc's `-ptx`, or Clang's `-S`.
+
+The architecture is chosen as HIP's is: `blit.opt.gpu.arch` where it
+names one of NVIDIA's (`sm_90`), else the first the command names. **a**
+goes on to the next (`-gencode`, `-arch`, `--offload-arch`). The setting
+can name one of each vendor's (`"gfx942;sm_90"`): each takes its own.
+`-dlto` is left out: code optimized at the link has no SASS before it.
+
+A program's SASS and PTX are taken out of it by `cuobjdump`. One that
+holds PTX alone, for the driver to compile as it runs, shows that. The
+tools are looked for in `$CUDA_HOME/bin`, `$CUDA_PATH/bin`,
+`/usr/local/cuda/bin` and `/opt/cuda/bin` too.
+
+### Metal
+
+A `.metal` file is compiled by Xcode's compiler
+(`xcrun -sdk macosx metal -S -emit-llvm`) to AIR, the LLVM IR a Metal
+library holds; a `.metallib`'s functions are read out of it by
+`llvm-dis` (LLVM's own, from Homebrew say), on any machine. Apple has no
+tool that lists the instructions its GPUs run, which the driver makes
+from the AIR. A kernel's or a shader's heading says what it is given, by
+the names in the source (`kernel: %0 data, %1 n`).
+
+### SPIR-V
+
+The stage of a GLSL file is known by its name (`blur.comp`,
+`blur.comp.glsl`), else by what is in it, and the entry point of an HLSL
+file from its `[numthreads]`, `[shader]` or the meaning its result is
+given (`SV_Target`). SPIR-V has no architectures: what a GPU runs is made
+from it by the driver. The program's inputs, buffers and images come
+first, under `.module`, with their bindings.
 
 ### Triton kernels
 
@@ -83,15 +154,21 @@ too: [Profiles of other tools](debug-and-profile.md).
 ### Each kernel's registers and memory
 
 A kernel's heading in the tab has
-its counts after it, and its definition in the HIP file has them as a
-label at the end of its line (the remarks of the device-only compile, or
-of a build whose output has them: a compile given
-`-Rpass-analysis=kernel-resource-usage` prints them, and the build's
-are read when it ends):
+its counts after it, and its definition in the file has them as a
+label at the end of its line. They are the compiler's own, or a
+program's own record of them. A build whose output has them gives the
+labels as well when it ends (a compile given
+`-Rpass-analysis=kernel-resource-usage` prints AMD's, nvcc's
+`-res-usage` NVIDIA's):
 
 ```
 _Z5saxpyifPKfPf:   ; VGPR 4 · SGPR 18 · LDS 0 B · scratch 0 · occ 16
+_Z6spreadPfi:  ; kernel   ; registers 16 · stack 32 B · constants 364 B
+blur:  ; kernel: %0 data, %1 n   ; threadgroup 512 B · buffers 2
+main:  ; compute   ; work-group 8×8×1 · shared 1 KB · buffers 2
 ```
+
+AMD's:
 
 - **VGPR**, **AGPR** and **SGPR**: the vector registers (a lane's), the
   accumulation registers MFMA keeps its results in, and the scalar
@@ -106,6 +183,24 @@ _Z5saxpyifPKfPf:   ; VGPR 4 · SGPR 18 · LDS 0 B · scratch 0 · occ 16
   hold of this kernel, at most 8 (CDNA 2 and 3) or 10 (GCN, CDNA 1) or 16
   (RDNA). Fewer waves hide less of each other's memory waits.
 
+NVIDIA's:
+
+- **registers**: the 32-bit registers a thread takes, of 255, and
+  **uniform** those a warp shares. PTX's are **virtual registers**, as
+  many as the compiler liked: the GPU's own are given out when SASS is
+  made of it.
+- **shared**: the bytes of `__shared__` memory a block takes.
+- **stack** and **local**: bytes of a thread's private memory, which is
+  in the GPU's memory: arrays indexed at run time, and calls.
+- **spilled**: bytes written there and read back for want of registers.
+- **barriers** and **constants**: the barriers it uses, and the bytes of
+  constant memory (its arguments are there).
+
+Metal's and SPIR-V's say what the code itself does: the memory a
+threadgroup shares, the **work-group** size, and how many **buffers**,
+**textures**, **images** and **samplers** it is given. Their registers are
+given out by the driver, so no tool says them.
+
 A kernel that spills or uses scratch has its label in the warning's
 colour, in the tab and in the file: the **spill warning**, the one to
 look at first when a kernel is slower than its arithmetic says. Where
@@ -119,8 +214,8 @@ comment quieter. The line the cursor is on has a note beside it saying
 what its instruction does, in a sentence (`s_waitcnt`: "Waits until few
 enough memory operations are still outstanding…"); **K** says all of it,
 with what its family has to say of its forms (`_dpp`: an operand read
-from another lane). blit has words for the families of CDNA's and RDNA's
-instructions: waits and barriers (`s_waitcnt` and its counters, RDNA 4's
+from another lane). blit has words for SASS's, PTX's,
+SPIR-V's and AIR's instructions, and for the families of CDNA's and RDNA's: waits and barriers (`s_waitcnt` and its counters, RDNA 4's
 `s_wait_*`, `s_barrier`), branches and the exec mask (`s_cbranch_execz`,
 `s_and_saveexec`), scalar memory and ALU (`s_load`, `s_mov`, `s_cmp`),
 the vector ALU (`v_add`, `v_fma`, `v_cndmask`, `v_cmp`, `v_cvt`,
@@ -143,10 +238,12 @@ blit.gpu.insns.s_sleep = "The spin-wait in our queue's back-off."
 
 - **t** tones each kind of instruction in a colour of its own: the
   vector ALU, scalar memory, vector memory, LDS, the matrix cores,
-  branches and waits, so that a loop's loads and its waits stand out.
+  branches and waits (and what the other vendors call those), so that a
+  loop's loads and its waits stand out.
 - **a** compiles it for the next architecture the file's command names
   (`--offload-arch=gfx90a,gfx942`); for a program, the next of its code
-  objects.
+  objects. SPIR-V and AIR have none.
+- **f** shows its other form: CUDA's PTX, or SASS again.
 - **d** compares it with the next architecture's: a tab of the two as a
   diff, each with its registers numbered afresh (below).
 - **K** what the instruction does, and with a profile of PC samples
@@ -317,7 +414,8 @@ and needs a ROCm it supports (7.2 ran it; 10.1 instrumented no kernel).
 
 `\dg` in the command menu has these: `R` ROCm, `a` the architectures,
 `p` clangd's view, `g` the GPUs, and `o` the occupancy calculator, `s`
-the architectures' figures, `c` and `k` the ISA compared, `H` hipify
+the architectures' figures, `i` a program's code, `n` its other form,
+`c` and `k` the ISA compared, `H` hipify
 shown first, `L` the porting lint, `M` Omniprobe's memory accesses (`O`
 opens a report), `S` a sweep, `l` a value in each lane.
 

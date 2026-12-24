@@ -1,0 +1,30 @@
+0|.module:
+0|    %gl_GlobalInvocationID = OpVariable %_ptr_Input_v3uint Input
+0|    %tile = OpVariable %_ptr_Workgroup__arr_float_int_256 Workgroup
+0|    %a = OpVariable %_ptr_StorageBuffer_RWStructuredBuffer StorageBuffer  ; binding 0, set 0
+0|blur:  ; compute, as "main"
+0|%13:
+12 blur.slang:12|    %48 = OpLoad %v3uint %gl_GlobalInvocationID
+12 blur.slang:12|    %49 = OpCompositeExtract %uint %48 0
+12 blur.slang:12|    %50 = OpBitwiseAnd %uint %49 %uint_255
+12 blur.slang:12|    %66 = OpAccessChain %_ptr_Workgroup_float %tile %50
+12 blur.slang:12|    %67 = OpLoad %v3uint %gl_GlobalInvocationID
+12 blur.slang:12|    %68 = OpCompositeExtract %uint %67 0
+12 blur.slang:12|    %71 = OpAccessChain %_ptr_StorageBuffer_float %a %int_0 %68
+12 blur.slang:12|    %86 = OpLoad %float %71
+12 blur.slang:12|    OpStore %66 %86
+13 blur.slang:13|    OpControlBarrier %uint_2 %uint_2 %uint_264
+14 blur.slang:14|    %94 = OpLoad %v3uint %gl_GlobalInvocationID
+14 blur.slang:14|    %95 = OpCompositeExtract %uint %94 0
+14 blur.slang:14|    %96 = OpAccessChain %_ptr_StorageBuffer_float %a %int_0 %95
+14 blur.slang:14|    %97 = OpLoad %v3uint %gl_GlobalInvocationID
+14 blur.slang:14|    %98 = OpCompositeExtract %uint %97 0
+14 blur.slang:14|    %99 = OpIAdd %uint %98 %uint_1
+14 blur.slang:14|    %100 = OpBitwiseAnd %uint %99 %uint_255
+14 blur.slang:14|    %101 = OpAccessChain %_ptr_Workgroup_float %tile %100
+14 blur.slang:14|    %102 = OpLoad %float %101
+6 blur.slang:6<blur.slang:14|    %171 = OpFMul %float %102 %float_0_5
+6 blur.slang:6<blur.slang:14|    %172 = OpFAdd %float %171 %float_1
+14 blur.slang:14|    OpStore %96 %172
+14 blur.slang:14|    OpReturn
+blur (line 11): work-group 8×8×1 · shared 1 KB · buffers 1
