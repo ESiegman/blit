@@ -30,6 +30,7 @@
 #include "matlabsession.hpp"
 #include "simdap.hpp"
 #include "process.hpp"
+#include "regexengines.hpp"
 #include "remote.hpp"
 #include "sign.hpp"
 #if defined(__APPLE__)
@@ -189,6 +190,8 @@ int main(int argc, char** argv) {
     if (argc >= 2 && !std::strcmp(argv[1], "--bisect-bench")) return blit::bench_bisect(argc, argv);
     // "Benchmark commands", in its terminal (cmdbench.hpp).
     if (argc >= 2 && !std::strcmp(argv[1], "--bench-commands")) return blit::cmdbench_main(argc, argv);
+    // A regular expression tried by the system's PCRE2 (regexengines.hpp).
+    if (argc == 4 && !std::strcmp(argv[1], "--regex-pcre2")) return blit::regex_pcre2_main(argv[2], argv[3]);
     // A crash dump served to gdb, which starts this itself (dumpserver.hpp).
     if (argc >= 3 && !std::strcmp(argv[1], "--dump-server")) return blit::dump_server_main(argv[2], argc >= 4 ? argv[3] : "");
     // A fetched release checked against its signature, apart from the window (appupdate.cpp).

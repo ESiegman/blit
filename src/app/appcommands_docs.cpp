@@ -23,6 +23,7 @@
 #include "apppicturelink.hpp"
 #include "appnotes.hpp"
 #include "applog.hpp"
+#include "appregexengines.hpp"
 #include "apppanel.hpp"
 #include "appmarkdown.hpp"
 #include "apppdf.hpp"
@@ -78,6 +79,7 @@ BLIT_COMMANDS(Data, 1550) {
     cmds.own("Show as a tree", {}, [this] { json_trees().tree_open(); }).needs |= kNeedJson;
     cmds.own("Show the system log", {}, [this] { system_log().open(); });
     cmds.own("Read the file as a log", {}, [this] { system_log().file_open(); });
+    cmds.own("Try a regular expression in each engine\xE2\x80\xA6", {}, [this] { regex_engines().ask(); });
     cmds.own("Show the CSV or TSV file as a table, or as text", {}, [this] { tables().toggle(); }).needs |= kNeedCsv;
     cmds.own("Open TensorBoard's logs\xE2\x80\xA6", {}, [this] { tables().tensorboard_pick(); });
     cmds.own("Compare the picture with another\xE2\x80\xA6", {}, [this] { images().compare_pick(); }).needs |= kNeedPicture;

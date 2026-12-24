@@ -113,6 +113,7 @@
 #include "appblitcrash.hpp"
 #include "appdevdocs.hpp"
 #include "apppyimports.hpp"
+#include "appregexengines.hpp"
 #include "appeditorconfig.hpp"
 #include "appdoccomment.hpp"
 #include "appexits.hpp"
@@ -2245,6 +2246,7 @@ struct App::Features {
     SigSyncFeature signatures{core, core, core, core, core, core, core, core};
     EditorConfigFeature editorconfig{core, core};
     PyImportsFeature py_imports{core, core, core, core, core, core};
+    RegexEnginesFeature regex_engines{core, core, core, core, core, core, core};
     DevDocsFeature dev_docs{core, core, core};
     OwnCrashFeature own_crashes{core, core, core};
     CrashFeature crash_decode{core, core, core, core, core};
@@ -2449,6 +2451,7 @@ SqlFeature& App::sql() { return features().sql; }
 SigSyncFeature& App::signatures() { return features().signatures; }
 EditorConfigFeature& App::editorconfig() { return features().editorconfig; }
 PyImportsFeature& App::py_imports() { return features().py_imports; }
+RegexEnginesFeature& App::regex_engines() { return features().regex_engines; }
 DevDocsFeature& App::dev_docs() { return features().dev_docs; }
 OwnCrashFeature& App::own_crashes() { return features().own_crashes; }
 CrashFeature& App::crash_decode() { return features().crash_decode; }

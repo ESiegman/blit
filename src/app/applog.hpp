@@ -11,6 +11,8 @@
 
 namespace blit {
 
+struct LogEntry;
+
 class LogFeature {
 public:
     LogFeature(BufferAccess& docs, PanelHost& panels, TaskRunner& tasks, Status& status)
@@ -25,6 +27,9 @@ public:
 private:
     struct LogUi;
     void fill(Doc& d);
+    void fill_table(Doc& d, std::string head);
+    bool table_key(Doc& d, SDL_Keycode key);
+    const LogEntry* entry_here(const Doc& d) const;
     BufferAccess& docs_;
     PanelHost& panels_;
     TaskRunner& tasks_;

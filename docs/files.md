@@ -8,7 +8,7 @@ On this page:
 - [Pictures](#pictures): [Pictures as data: the inspector](#pictures-as-data-the-inspector)
 - [PDFs](#pdfs): [The document library](#the-document-library) · [LaTeX and Typst](#latex-and-typst)
 - [Tables](#tables): [Plots](#plots) · [TensorBoard's logs](#tensorboards-logs) · [Benchmark results](#benchmark-results) · [Databases](#databases) · [Arrays and data files](#arrays-and-data-files) · [MAT-files](#mat-files)
-- [The workbench](#the-workbench): [JSON as a tree](#json-as-a-tree) · [The system log](#the-system-log) · [Containers](#containers) · [The machine](#the-machine) · [Who holds a port or device](#who-holds-a-port-or-device) · [Disk use](#disk-use) · [Comparing files](#comparing-files) · [The hex view](#the-hex-view) · [Numbers and the calculator](#numbers-and-the-calculator) · [Scratch tabs](#scratch-tabs) · [Docsets](#docsets) · [Other markups](#other-markups)
+- [The workbench](#the-workbench): [JSON as a tree](#json-as-a-tree) · [The system log](#the-system-log) · [Log files](#log-files) · [A regular expression in each engine](#a-regular-expression-in-each-engine) · [Containers](#containers) · [The machine](#the-machine) · [Who holds a port or device](#who-holds-a-port-or-device) · [Disk use](#disk-use) · [Comparing files](#comparing-files) · [The hex view](#the-hex-view) · [Numbers and the calculator](#numbers-and-the-calculator) · [Scratch tabs](#scratch-tabs) · [Docsets](#docsets) · [Other markups](#other-markups)
 
 ## Markdown preview
 
@@ -1156,6 +1156,77 @@ message, the last 20,000 kept. `v` steps through the least level shown,
 (`F` all again), Space pauses and goes on, and Enter opens an entry whole
 in a tab to read. The lines
 are made again only while the tab is on show.
+
+### Log files
+
+**Read the file as a log** (`\` x L) shows the file in front, here or on
+another machine, as the system log's tab shows that log: its last 20,000
+lines, then each line that is added to it. A line's level is read from its
+words (`ERROR`, `[W]`, `UVM_WARNING`, `error:`) and the time it starts with
+is a column. `v`, `f`, `F` and Space work as in the system log, and Enter
+goes to the line in the file.
+
+A file with lines that are JSON objects (JSON Lines, NDJSON) is shown as a
+table. The time, level and message are found under the names common loggers
+give them: pino, bunyan, zap, zerolog, logrus, Go's slog, Rust's tracing,
+structlog, python-json-logger, Serilog, Elastic's, Google Cloud's,
+OpenTelemetry's, MongoDB's and journalctl's. The most common other fields
+are columns, one inside another by its path (`req.method`). A field with
+the same value in every row is said once above the table, and the rest
+follow the message. *since* is the time since the row before it, of the
+rows shown. The date is at the top of the time column when all the rows are
+of one day. A line that is not JSON, such as a stack trace's, is kept where
+it is, with its text as its message and, if it says no level, the level of
+the entry before it.
+
+| | |
+|---|---|
+| `v` | the levels shown: all, info and above, warnings and errors, errors |
+| `f`, `F` | only rows that fit a filter; all again |
+| `t` | the times counted from the row under the cursor, and following paused; on the same row again, from each row's before it |
+| `c` | the fields shown as columns, by name (none named: blit chooses) |
+| `o` | the entry whole, a field on each line |
+| Enter | the line in the file |
+| Space | following paused, and going on |
+
+A filter is one or more terms, and a row must fit them all:
+
+| Term | Rows it keeps |
+|---|---|
+| `status>=500` | the field compared, as numbers where both are (`=`, `!=`, `<`, `<=`, `>`, `>=`); `status` also finds `res.status` |
+| `path~^/api`, `path!~^/api` | the field matches a simple regular expression, or does not |
+| `level>=warning` | warnings and what is more serious, whatever words or numbers the logger uses |
+| `timeout`, `"timed out"`, `!retry` | the text is somewhere in the row, in any case, or is nowhere in it |
+
+### A regular expression in each engine
+
+**Try a regular expression in each engine…** (`\` x R) asks for a pattern
+and tries it on the selection, else the whole file, with Python's `re`,
+PCRE2, ECMAScript (without and with its `u` flag, `/u`), RE2 and Rust's `regex`.
+Each is the real engine, as this machine has it:
+
+| Engine | What it needs |
+|---|---|
+| Python | the project's Python |
+| PCRE2 | its library, `libpcre2-8`, which most systems have |
+| ECMAScript | Node.js, Bun or Deno |
+| RE2 | its library and a C++ compiler, or the Python package `google-re2` |
+| Rust | Cargo, which fetches the `regex` crate and builds it the first time |
+
+The page lists what each engine found, then **Where they differ**: a row for
+each place that two of them match differently, with what each matched and a
+link to the place. A pattern that an engine does not take is said with the
+engine's own words. An engine that is not installed is named with what it
+needs, and one still at it after 10 seconds is stopped. The other engines'
+answers are given either way.
+
+Each engine runs with its defaults, on the whole text at once, so differences
+like these show: `$` also matches before a last line break in Python and
+PCRE2, `\d` takes in every script's digits in Python and Rust, and RE2 and
+Rust have no look-ahead. Flags go in the pattern: `(?im)` at its start works
+in every engine (ECMAScript, which has no such group, is given the flags).
+
+To try a pattern with Python alone, see [the Python page](python.md).
 
 ### Containers
 
