@@ -1,7 +1,9 @@
 #include "sysblocks.hpp"
 
 #include <algorithm>
+#include <bit>
 #include <charconv>
+#include <format>
 #include <optional>
 
 namespace blit {
@@ -98,6 +100,35 @@ bool type_read(std::string_view s, SysType* out, std::string* why) {
     return true;
 }
 
+// 0x4000_0000, 4096, 4K, 1M.
+std::optional<u64> amount(std::string_view s) {
+    std::string n;
+    for (const char c : s)
+        if (c != '_') n += c;
+    int shift = 0;
+    if (!n.empty() && !n.starts_with("0x") && !n.starts_with("0X")) {
+        const size_t unit = std::string_view("KMGT").find(n.back());
+        if (unit != std::string_view::npos) shift = 10 * (static_cast<int>(unit) + 1), n.pop_back();
+    }
+    const bool hex = n.starts_with("0x") || n.starts_with("0X");
+    const char *from = n.data() + (hex ? 2 : 0), *to = n.data() + n.size();
+    u64 v = 0;
+    const auto r = std::from_chars(from, to, v, hex ? 16 : 10);
+    if (r.ec != std::errc() || r.ptr != to || from == to || (shift && v > (~u64{0} >> shift))) return std::nullopt;
+    return v << shift;
+}
+
+// An address and a size as written, after a port's `at`; false: why.
+bool place_read(std::string_view base, std::string_view size, SysPort* p, std::string* why) {
+    p->at = std::string(base) + " " + std::string(size);
+    const std::optional<u64> b = amount(base), n = amount(size);
+    if (!b) return *why = "not an address: " + std::string(base), false;
+    if (!n || !std::has_single_bit(*n)) return *why = "a size is a power of two (4K, 64K, 1M): " + std::string(size), false;
+    if (*b % *n) return *why = "an address is a multiple of its size: " + sys_address(*b) + " is not one of " + std::string(size), false;
+    p->base = *b, p->size = *n;
+    return true;
+}
+
 std::optional<SysDir> dir_of(std::string_view s) {
     if (s == "in") return SysDir::kIn;
     if (s == "out") return SysDir::kOut;
@@ -130,6 +161,30 @@ SysEnd SysDesign::end(std::string_view dotted) const {
     return e;
 }
 
+const SysFact* SysBlock::fact(std::string_view what) const {
+    const auto it = std::ranges::find(facts, what, &SysFact::what);
+    return it == facts.end() ? nullptr : &*it;
+}
+
+u32 SysBlock::last_line() const {
+    u32 last = line;
+    for (const SysPort& p : ports) last = std::max(last, p.line);
+    for (const SysFact& f : facts) last = std::max(last, f.line);
+    return last;
+}
+
+bool sys_bridged(std::string_view a, std::string_view b) {
+    static constexpr std::string_view kBurst[] = {"axi4", "axi"}, kLite[] = {"axil", "axi4lite", "axilite"};
+    auto one = [](std::string_view s) { return std::ranges::contains(kBurst, s) || std::ranges::contains(kLite, s); };
+    return one(a) && one(b);
+}
+
+std::string sys_address(u64 a) {
+    std::string s = std::format("{:0{}x}", a, a >> 32 ? 16 : 8);
+    for (size_t k = s.size(); k > 4;) s.insert(k -= 4, "_");
+    return "0x" + s;
+}
+
 std::string SysDesign::name(SysEnd e) const {
     if (e.block < 0) return {};
     const SysBlock& b = blocks[static_cast<size_t>(e.block)];
@@ -151,7 +206,7 @@ std::string wrong_of(const SysDesign& d, SysEnd from, SysEnd to, size_t before, 
     else if (a.dir == SysDir::kOut && b.dir == SysDir::kOut) say("both ends are outputs", "out \xE2\x86\x92 out");
     else if (a.dir == SysDir::kIn || b.dir == SysDir::kOut) say("it runs backwards, from " + std::string(dir_name(a.dir)) + " to " + dir_name(b.dir), "backwards");
     if (!a.is.name.empty() && !b.is.name.empty()) {
-        if (a.is.name != b.is.name) say("types differ, " + type_text(a.is) + " and " + type_text(b.is), a.is.name + " \xE2\x89\xA0 " + b.is.name);
+        if (a.is.name != b.is.name && !(!b.at.empty() && sys_bridged(a.is.name, b.is.name))) say("types differ, " + type_text(a.is) + " and " + type_text(b.is), a.is.name + " \xE2\x89\xA0 " + b.is.name);
         else if (a.is.width && b.is.width && a.is.width != b.is.width)
             say("widths differ, " + std::to_string(a.is.width) + " and " + std::to_string(b.is.width) + " bits", std::to_string(a.is.width) + " \xE2\x89\xA0 " + std::to_string(b.is.width) + " bits");
     }
@@ -161,7 +216,7 @@ std::string wrong_of(const SysDesign& d, SysEnd from, SysEnd to, size_t before, 
             say("wired already", "twice");
             break;
         }
-        if (w.to == to && b.dir == SysDir::kIn) {
+        if (w.to == to && b.dir == SysDir::kIn && b.at.empty()) {
             say(d.name(w.from) + " drives " + d.name(to) + " too", "driven twice");
             break;
         }
@@ -173,6 +228,36 @@ std::string wrong_of(const SysDesign& d, SysEnd from, SysEnd to, size_t before, 
 }  // namespace
 
 std::string sys_wrong(const SysDesign& d, SysEnd from, SysEnd to, int but, std::string* mark) { return wrong_of(d, from, to, but < 0 ? d.wires.size() : static_cast<size_t>(but), mark); }
+
+namespace {
+
+// The slaves that have some of the same addresses, where one master reaches both.
+void clashes(SysDesign* d) {
+    struct Slave {
+        SysEnd at;
+        std::vector<SysEnd> masters;
+    };
+    std::vector<Slave> all;
+    for (const SysWire& w : d->wires) {
+        if (d->port(w.to).size == 0) continue;
+        auto it = std::ranges::find(all, w.to, &Slave::at);
+        if (it == all.end()) it = all.insert(it, {w.to, {}});
+        it->masters.push_back(w.from);
+    }
+    auto port = [&](SysEnd e) -> SysPort& { return d->blocks[static_cast<size_t>(e.block)].ports[static_cast<size_t>(e.port)]; };
+    std::ranges::sort(all, {}, [&](const Slave& s) { return port(s.at).line; });
+    for (size_t j = 0; j < all.size(); ++j)
+        for (size_t i = 0; i < j; ++i) {
+            SysPort &a = port(all[i].at), &b = port(all[j].at);
+            if (a.base > b.last() || b.base > a.last()) continue;
+            if (std::ranges::find_first_of(all[i].masters, all[j].masters) == all[i].masters.end()) continue;
+            a.clash = b.clash = true;
+            d->mistakes.push_back({b.line, std::format("{}, {} to {}, overlaps {} (line {}), {} to {}", d->name(all[j].at), sys_address(b.base), sys_address(b.last()), d->name(all[i].at), a.line,
+                                                       sys_address(a.base), sys_address(a.last()))});
+        }
+}
+
+}  // namespace
 
 SysDesign sys_read(std::string_view text) {
     SysDesign d;
@@ -197,7 +282,7 @@ SysDesign sys_read(std::string_view text) {
             std::string why;
             if (in < 0) bad(k, "a port comes under its block");
             else if (t.size() < 2 || t[1].quoted || !name_ok(t[1].text)) bad(k, "a port has a name: " + word + " NAME TYPE");
-            else if (t.size() > 3) bad(k, "a port is " + word + " NAME TYPE, its type one word");
+            else if (t.size() > 3 && (t.size() != 6 || t[3].text != "at")) bad(k, "a port is " + word + " NAME TYPE, its type one word; and a slave's address, at ADDRESS SIZE");
             else {
                 SysBlock& b = d.blocks[static_cast<size_t>(in)];
                 p.name = t[1].text;
@@ -205,11 +290,31 @@ SysDesign sys_read(std::string_view text) {
                     bad(k, b.name + " has a port " + p.name + " already");
                     continue;
                 }
-                if (t.size() == 3) {
+                if (t.size() >= 3) {
                     if (type_read(t[2].text, &p.is, &why)) p.type = t[2].text;
                     else p.is = {}, bad(k, why);
                 }
+                if (t.size() == 6) {
+                    if (*dir != SysDir::kIn) bad(k, "only an input has an address: the slave's end of a bus");
+                    else if (!place_read(t[4].text, t[5].text, &p, &why)) bad(k, why);
+                }
                 b.ports.push_back(std::move(p));
+            }
+            continue;
+        }
+        if (!t[0].quoted && (word == "module" || word == "param" || word == "regs" || word == "external")) {
+            if (in == -2) continue;
+            const size_t takes = word == "param" ? 3 : word == "external" ? 1 : 2;
+            if (in < 0) bad(k, word + " comes under its block");
+            else if (t.size() != takes) bad(k, word == "param" ? "a parameter is param NAME VALUE" : word == "external" ? "external is alone on its line" : word == "regs" ? "a register map is regs \"FILE\"" : "a module is module NAME");
+            else {
+                SysBlock& b = d.blocks[static_cast<size_t>(in)];
+                SysFact f;
+                f.what = word, f.line = static_cast<u32>(k + 1);
+                if (takes > 1) f.value = t.back().text;
+                if (takes > 2) f.name = t[1].text;
+                if (std::ranges::any_of(b.facts, [&](const SysFact& o) { return o.what == f.what && o.name == f.name; })) bad(k, b.name + " says its " + (f.name.empty() ? word : f.name) + " already");
+                else b.facts.push_back(std::move(f));
             }
             continue;
         }
@@ -251,7 +356,7 @@ SysDesign sys_read(std::string_view text) {
         } else if (word == "wire") {
             wires.push_back(k);  // (its blocks may come after it)
         } else {
-            bad(k, "not a statement: " + word + " (system, type, block, in, out, io, wire)");
+            bad(k, "not a statement: " + word + " (system, type, block, in, out, io, module, param, regs, external, wire)");
         }
     }
     // Types' names followed (the width nearest the port is the one meant).
@@ -286,6 +391,7 @@ SysDesign sys_read(std::string_view text) {
         w.wrong = wrong_of(d, w.from, w.to, d.wires.size(), &w.mark);
         d.wires.push_back(std::move(w));
     }
+    clashes(&d);
     std::ranges::stable_sort(d.mistakes, {}, &SysMistake::line);
     sys_place(&d, false);
     return d;
@@ -393,15 +499,20 @@ bool port_typed(std::string_view typed, SysPort* p, std::string* why) {
     if (!t.empty())
         if (const std::optional<SysDir> dir = dir_of(t[0].text); dir && t.size() > 1) p->dir = *dir, t.erase(t.begin());
     if (t.empty()) return *why = "A port has a name", false;
-    if (t.size() > 2 || t[0].quoted || !name_ok(t[0].text)) return *why = "A port is in, out or io, a name and a type: out video axis[24]", false;
+    if ((t.size() > 2 && (t.size() != 5 || t[2].text != "at")) || t[0].quoted || !name_ok(t[0].text))
+        return *why = "A port is in, out or io, a name and a type (out video axis[24]), and a slave's address and size (in s_axi axil[32] at 0x4000_0000 4K)", false;
     p->name = t[0].text;
-    p->type = t.size() == 2 ? t[1].text : std::string();
+    p->type = t.size() >= 2 ? t[1].text : std::string();
     std::string said;
+    if (t.size() == 5) {
+        if (p->dir != SysDir::kIn) return *why = "Only an input has an address: the slave's end of a bus", false;
+        if (!place_read(t[3].text, t[4].text, p, &said)) return *why = static_cast<char>(said[0] - ('a' - 'A')) + said.substr(1), false;
+    }
     if (!p->type.empty() && !type_read(p->type, &p->is, &said)) return *why = "Not a type, " + said, false;
     return true;
 }
 
-std::string port_text(const SysPort& p) { return std::string(dir_name(p.dir)) + " " + p.name + (p.type.empty() ? "" : " " + p.type); }
+std::string port_text(const SysPort& p) { return std::string(dir_name(p.dir)) + " " + p.name + (p.type.empty() ? "" : " " + p.type) + (p.at.empty() ? "" : " at " + p.at); }
 
 std::string block_text(const std::string& name, const std::string& label) { return name + (label.empty() ? "" : " " + quoted(label)); }
 
@@ -427,10 +538,7 @@ SysEdit sys_add_block(std::string_view text, std::string_view typed, int x, int 
         e.at_end(s, true);
     } else {  // (after the last block, before the wires)
         u32 last = 0;
-        for (const SysBlock& o : e.d.blocks) {
-            last = std::max(last, o.line);
-            for (const SysPort& p : o.ports) last = std::max(last, p.line);
-        }
+        for (const SysBlock& o : e.d.blocks) last = std::max(last, o.last_line());
         if (last == e.lines.size()) e.at_end(s, true);
         else e.after(last, "\n" + s);
     }
@@ -447,10 +555,9 @@ SysEdit sys_add_port(std::string_view text, std::string_view block, std::string_
     if (!port_typed(typed, &p, &why)) return e.no(why);
     if (std::ranges::any_of(b.ports, [&](const SysPort& o) { return o.name == p.name; })) return e.no(b.name + " has a port " + p.name + " already");
     std::string indent = "  ";
-    u32 last = b.line;
-    for (const SysPort& o : b.ports) {
-        last = std::max(last, o.line);
-        const Line& l = e.line(o.line);
+    const u32 last = b.last_line();
+    if (last != b.line) {
+        const Line& l = e.line(last);
         indent = std::string(text.substr(l.at, l.toks[0].at - l.at));
     }
     e.hold();
@@ -556,8 +663,7 @@ SysEdit sys_remove(std::string_view text, const SysPick& p) {
         case SysPick::kBlock: {
             const SysBlock& b = e.d.blocks[static_cast<size_t>(p.at.block)];
             // (Its lines, and what is between them; a blank line after it goes with it.)
-            u32 last = b.line;
-            for (const SysPort& o : b.ports) last = std::max(last, o.line);
+            const u32 last = b.last_line();
             for (u32 k = b.line; k <= last; ++k) e.drop(k);
             if (last < e.lines.size() && e.lines[last].at == e.lines[last].to && last + 1 < e.lines.size()) e.drop(last + 1);
             unwire(p.at);
@@ -637,6 +743,7 @@ std::string port_about(const SysDesign& d, SysEnd e) {
     const SysPort& p = d.port(e);
     std::string s = d.name(e) + " \xC2\xB7 " + dir_name(p.dir);
     if (!p.type.empty()) s += " \xC2\xB7 " + p.type + (type_text(p.is) != p.type && !p.is.name.empty() ? " = " + type_text(p.is) : "");
+    if (p.size) s += " \xC2\xB7 " + sys_address(p.base) + " to " + sys_address(p.last());
     std::string to;
     for (const SysWire& w : d.wires) {
         if (w.from == e) to += (to.empty() ? "" : ", ") + std::string("to ") + d.name(w.to);
@@ -715,6 +822,7 @@ DiagramPage sys_page(const std::string& name, std::string_view text, const std::
     if (!d.blocks.empty()) p.keys.push_back({"h j k l", "choose"});
     if (wrong) p.keys.push_back({"] [", "what does not match"});
     if (!d.blocks.empty()) p.keys.push_back({"o", "lay out"});
+    if (std::ranges::any_of(d.blocks, [](const SysBlock& b) { return std::ranges::any_of(b.ports, [](const SysPort& o) { return o.size != 0; }); })) p.keys.push_back({"G", "make its HDL"});
     p.keys.push_back({"e", "title"});
     p.keys.push_back({"u", "undo"});
     return p;

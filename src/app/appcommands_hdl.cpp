@@ -9,6 +9,7 @@
 #include "app.hpp"
 #include "appcommands.hpp"
 #include "flash.hpp"
+#include "appaxicompose.hpp"
 #include "appbram.hpp"
 #include "appclocks.hpp"
 #include "appflash.hpp"
@@ -80,6 +81,7 @@ BLIT_COMMANDS(Hdl, 2400) {
     cmds.own("Read and write registers over the bus", {}, [this] { bus_regs().show(); });
     cmds.own("Check the registers against the RTL and the firmware", {}, [this] { bus_regs().agree(); });
     cmds.own("Edit the register maps and the bus bridge", {}, [this] { bus_regs().edit_maps(); });
+    cmds.own("Generate the system's HDL from its blocks", {}, [this] { axi_compose().generate(); });
     cmds.own("Co-simulate the firmware and the design", {}, [this] { cosim().run(); });
     cmds.own("Debug the firmware against the simulated design", {}, [this] { cosim().debug(); });
     cmds.own("Set up a co-simulation for a module\xE2\x80\xA6", {}, [this] { cosim().set_up(); });

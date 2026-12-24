@@ -366,6 +366,7 @@ target_sources(blit PRIVATE
   numformat.cpp
   refslot.cpp
   regsource.cpp
+  axicompose.cpp
   regagree.cpp
   regagreefw.cpp
   regagreertl.cpp
