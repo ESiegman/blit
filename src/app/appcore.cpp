@@ -67,6 +67,7 @@
 #include "apphdlpkg.hpp"
 #include "appmisra.hpp"
 #include "apprulecheck.hpp"
+#include "appmatlabcheck.hpp"
 #include "apppyasync.hpp"
 #include "apptodos.hpp"
 #include "appcompdefs.hpp"
@@ -2466,6 +2467,7 @@ struct App::Features {
     FlashDumpFeature flash_dump{esp, core, core, core, core, core, core, core};
     ContainerFeature dev_container{core, core, core, core};
     MatlabToolsFeature matlab_tools{core, core, core, core, core};
+    MatlabCheckFeature matlab_checks{core, core, core, core};
     SyntaxDiffFeature syntax_diff{core, core, core, core, core};
     LibFuzzFeature libfuzz{core, core, core, core, core};
     CozFeature coz{core, core, core, core};
@@ -2727,6 +2729,7 @@ LfsFeature& App::lfs() { return features().lfs; }
 EspFeature& App::esp() { return features().esp; }
 ContainerFeature& App::dev_container() { return features().dev_container; }
 MatlabToolsFeature& App::matlab_tools() { return features().matlab_tools; }
+MatlabCheckFeature& App::matlab_checks() { return features().matlab_checks; }
 SyntaxDiffFeature& App::syntax_diff() { return features().syntax_diff; }
 LibFuzzFeature& App::libfuzz() { return features().libfuzz; }
 CozFeature& App::coz() { return features().coz; }

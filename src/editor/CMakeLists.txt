@@ -369,8 +369,13 @@ target_sources(blit PRIVATE
   farm.cpp
   farmjumpstarter.cpp
   farmlabgrid.cpp
+  matlabcheck.cpp
+  matlabcode.cpp
   matlabdap.cpp
+  matlabflow.cpp
+  matlabparfor.cpp
   matlabsession.cpp
+  matlabshape.cpp
   mcuboot.cpp
   blehelper.cpp
   cbor.cpp
