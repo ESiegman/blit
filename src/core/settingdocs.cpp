@@ -245,8 +245,9 @@ the home folder; "env/bin/python", in the project's folder) or a command.)lua"},
     {kSet, "a Vivado build run in the Tcl console's warm session: \"auto\" (when one is running), \"always\" (one started), \"never\"", "fpga.warm_build"},
 
     {kHead, "GPUs"},
-    {kSet, "the architecture the ISA tab compiles for (\"gfx942\"); \"\": the compile command's first, else this machine's GPU", "gpu.arch"},
+    {kSet, "the architecture the ISA tab compiles for (\"gfx942\", \"sm_90\", or one of each: \"gfx942;sm_90\"); \"\": the compile command's first, else this machine's GPU", "gpu.arch"},
     {kSet, "the GPU's use in the status bar while something of this session runs on it", "gpu.status"},
+    {kSet, "the folder of LLNL's Scabbard, the one with libinstr.so in it (a checker for CPU and GPU races); \"\": $SCABBARD_PATH, else ROCm's scabbard folder", "gpu.scabbard_path"},
 
     {kHead, "the commands"},
     {kText, R"lua(Each kind's commands (in the command search, the command menu and the
@@ -474,6 +475,7 @@ command menu and the menu bar. The features stay; "off" only hides them.)lua"},
     {kSet, "how long the first keys of a mapping wait for the rest", "keys.timeout_ms"},
     {kSet, "a script that runs longer than this in one go is stopped", "script.timeout_ms"},
     {kSet, "and a handler on the way of typing (CursorMoved, TextChanged, completion, hover), sooner", "script.input_timeout_ms"},
+    {kSet, "a shader run live (\"Run the shader live\") that has drawn no frame in this long is stopped", "shader.timeout_ms"},
     {kSet, "the most memory the scripts' Lua may hold: a script that needs more is stopped", "script.memory_mb"},
     {kSet, "the most each plugin may keep on disk (blit.store and blit.db)", "script.storage_mb"},
     {kSet, "how long \"Arm hardware for scripts\" lets scripts flash, reset or write to boards", "script.hardware_arm_minutes"},
