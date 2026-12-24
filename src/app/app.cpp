@@ -2,6 +2,7 @@
 
 #include "builds.hpp"
 #include "appstudio.hpp"
+#include "artifactsync.hpp"
 #include "appplugins.hpp"
 #include "compat.hpp"  // (BLIT_HAS_EMBED)
 #include "app.hpp"
@@ -1615,7 +1616,7 @@ bool App::save() {
     if (saved) config_sync().look();
     const std::string path = pane_->doc->ed.path;
     if (saved) {
-        if (path.ends_with(kRunConfigs)) build_changed();  // (the run configurations: the Build tab reads them again)
+        if (path.ends_with(kRunConfigs) || path.ends_with(kSyncRules)) build_changed();  // (the run configurations, what builds send back: the Build tab reads them again)
         project_files_check(path);  // (a build file, a task file made or changed: the tabs that read them follow)
         script_saved(path);  // or one of the scripts (they run again)
         bookmarks().saved(path);  // (its bookmarks kept where they are now)

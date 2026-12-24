@@ -4,7 +4,7 @@ A folder on another machine (`ssh://`) or in a container (`docker://`, `podman:/
 
 On this page:
 
-- [Working on another machine](#working-on-another-machine): [Saved while the machine is away](#saved-while-the-machine-is-away) · [How far away it is](#how-far-away-it-is) · [Each machine's colour](#each-machines-colour) · [Room on its disk](#room-on-its-disk) · [The agent outlives the connection](#the-agent-outlives-the-connection) · [Ports on that machine](#ports-on-that-machine) · [The Ports tab](#the-ports-tab) · [A host's own settings](#a-hosts-own-settings) · [Passwords asked there](#passwords-asked-there) · [On a cluster's compute node](#on-a-clusters-compute-node) · [Batch jobs](#batch-jobs) · [An interactive allocation](#an-interactive-allocation) · [Dev containers](#dev-containers) · [Sharing a session](#sharing-a-session) · [Limits there](#limits-there)
+- [Working on another machine](#working-on-another-machine): [Saved while the machine is away](#saved-while-the-machine-is-away) · [How far away it is](#how-far-away-it-is) · [Each machine's colour](#each-machines-colour) · [Room on its disk](#room-on-its-disk) · [The agent outlives the connection](#the-agent-outlives-the-connection) · [Ports on that machine](#ports-on-that-machine) · [The Ports tab](#the-ports-tab) · [Files a build sends back](#files-a-build-sends-back) · [A host's own settings](#a-hosts-own-settings) · [Passwords asked there](#passwords-asked-there) · [On a cluster's compute node](#on-a-clusters-compute-node) · [Batch jobs](#batch-jobs) · [An interactive allocation](#an-interactive-allocation) · [Dev containers](#dev-containers) · [Sharing a session](#sharing-a-session) · [Limits there](#limits-there)
 - [The network](#the-network): [Sharing a session is the one thing that listens](#sharing-a-session-is-the-one-thing-that-listens)
 
 ## Working on another machine
@@ -326,6 +326,53 @@ the script it runs there), connecting, the agent copied, up (the agent's
 version, the machine, whether it outlives the connection, and how long its
 first answer took), gone or failed and why, and every line ssh wrote on its
 error stream. Asked again, it is read again in the same tab.
+
+### Files a build sends back
+
+A project on another machine says in its `.blit/sync.toml` which of the
+files its builds make come back to this one: the programs, the
+bitstreams. "Choose which files a remote build sends back" (`\ R F`) opens
+the file, written first with each of its keys explained where there is
+none.
+
+```toml
+to = "~/boards/blinky"
+flash = "here"
+after = ["Build", "Bitstream"]
+
+[[files]]
+path = ["build/*.elf", "*.bit"]
+except = "build/test_*"
+```
+
+| Key | What it says |
+|---|---|
+| `to` | the folder here they go into, a whole path or one from `~/`, laid out as the project is; without it, blit's own for the project (`fetched` in its [state folder](install.md#where-blit-keeps-things)) |
+| `flash` | `"here"`: the project's boards are plugged into this machine, and are [flashed from here](embedded.md#built-on-another-machine-flashed-from-this-one); `"there"` (the default): into the project's |
+| `after` | the tasks after which they are fetched, by name; without it, every task that goes well but a flash; `[]`: only when asked |
+| `[[files]]` | which files: `path`, a glob or a list of them from the project's folder, as `.gitignore` has them (one with no slash is of any folder), less those of `except`. As many tables as you like. `.git`, `.blit` and `node_modules` are not looked in |
+
+They are fetched once a task there has gone well (nothing after one that
+failed or was stopped), and by "Fetch the build's files from the
+project's machine" (`\ R f`). Only those that changed are copied: a file is
+the same when its SHA-256 is, never by its size or its time, as two
+machines' clocks differ. It is summed there with `sha256sum`, `shasum`
+or `openssl`, the first that machine has; with none of them blit says so
+and fetches nothing. A copy is read back against the sum before it takes
+the old one's place, so a connection lost half way leaves no half file, and
+one written again meanwhile is copied again.
+
+The folder here never keeps an older build's files: what is no longer
+made there, or that no rule names any more, is taken away here too
+(but not a file you changed here since). Nor does blit write over a file it did not
+put there, or into a folder that holds another project's: it says
+which. What it fetched is noted in the folder's `.blit-fetched.json`.
+
+The rules work wherever blit reaches a project: over ssh, in a
+container, in a pod. Until the folder is
+[trusted](plugins.md#trusting-a-folder), nothing is put in a folder it names
+(`to`), nor flashed from here. Source folders are not kept in step: the
+files are edited where they are.
 
 ### A host's own settings
 

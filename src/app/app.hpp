@@ -188,6 +188,7 @@ class StreamHealthFeature;
 class PioFeature;
 class RegsFeature;
 class BramFeature;
+class ArtifactsFeature;
 class FlashLayoutFeature;
 class ItraceFeature;
 class ChipFeature;
@@ -2158,6 +2159,7 @@ private:
     ChipFeature& chip();
     BramFeature& bram();
     FlashLayoutFeature& flash_layout();
+    ArtifactsFeature& artifacts();  // what a build on another machine made, fetched here (appartifacts.cpp)
     DebugDataFeature& debug_data();
     BundleFeature& bundles();      // debug bundles (appbundle.cpp)
     PrecisionFeature& precision();

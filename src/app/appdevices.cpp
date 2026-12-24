@@ -142,7 +142,7 @@ std::vector<DeviceBoard> DevicesFeature::boards() const {
     const std::string root = workspace_.build_root();
     if (root.empty() || !build_.built_for(root)) return out;
     for (const BuildTask& t : build_.build_tasks())
-        if (t.board.set) out.push_back({t.name, t.board.chip, board_device(t.board, device_host(root))});
+        if (t.board.set) out.push_back({t.name, t.board.chip, board_device(t.board, device_host(build_.boards_root()))});
     return out;
 }
 
@@ -208,7 +208,7 @@ void DevicesFeature::ask_fpga(const std::string& host) {
     for (const DeviceClaim& c : cables)
         if (!devices_.devices().in_the_way(c, kHolder).empty()) return;
     const std::string root = workspace_.build_root();
-    if (!root.empty() && device_host(root) == host && build_.built_for(root))
+    if (!root.empty() && device_host(build_.boards_root()) == host && build_.built_for(root))
         for (const BuildTask& t : build_.build_tasks())
             if (t.board.set && board_mcu(t.board) && std::ranges::any_of(cables, [&](const DeviceClaim& c) { return same_device(c.device, board_device(t.board, host)); })) return;
     for (const DeviceRow& r : device_rows({m.seen}, {}, {}))
@@ -358,7 +358,7 @@ void DevicesFeature::act() {
                 if (build_.run_config_choose(name)) board_.flash_board({});
             });
     const std::string root = workspace_.build_root();
-    if (r.there && !r.probe.kind.empty() && !root.empty() && device_host(root) == r.id.host) {
+    if (r.there && !r.probe.kind.empty() && !root.empty() && device_host(build_.boards_root()) == r.id.host) {
         if (r.fpga.empty()) add("Use it for the run configuration's board", [this, p = r.probe] { board_.probe_use(p); });
         for (const ProbeRow& f : r.fpga) add("Use it for the run configuration's board: " + f.name, [this, f] { board_.probe_use(f); });
     }
