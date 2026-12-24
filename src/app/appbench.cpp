@@ -996,6 +996,7 @@ int App::run_bench() {
 //   shapedump              print the brackets on show in the file in front (line:column=depth, "-" not the tree's)
 //                          and the pair marked at the cursor
 //   git:ACTION[:ARG]       a git action by name (stage:PATH, commit:MESSAGE, push, switch:BRANCH, ...)
+//                          (menu:NAME opens that row's menu); gitnow:ACTION[:ARG] the same, git not waited for
 //   askwait[:MS]           a question in the box (ssh's, or a program's through the askpass); askgone[:MS] it closed by itself
 //   gitwait                wait for git to finish; gitdump[:LABEL] also prints what it has told the editor
 //   gitview[:LABEL]        print the diff tab in front: its hunks, and its lines with what is coloured added or taken away
@@ -1428,6 +1429,9 @@ void App::run_script_items(std::string_view& rest, bool inside) {
             request_quit();
         } else if (verb == "sessiondump") {
             std::fprintf(stderr, "%s\n", session_dump().c_str());
+        } else if (verb == "gitnow") {  // git:, with git not waited for
+            const size_t c2 = arg.find(':');
+            git().command(arg.substr(0, c2), c2 == std::string::npos ? std::string() : arg.substr(c2 + 1));
         } else if (verb == "git" || verb == "gitwait" || verb == "gitdump") {
             // git:ACTION[:ARGUMENT] does what the Git tab would do, by name.
             // Around it, and for gitwait and gitdump, git is waited for (20 s

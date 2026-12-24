@@ -22,6 +22,7 @@ public:
     void create();
 
 private:
+    bool served();
     void tab(i64 n);
     i64 here();
     BufferAccess& docs_;

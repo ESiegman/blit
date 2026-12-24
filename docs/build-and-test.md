@@ -87,8 +87,9 @@ Those are the files changed while it ran, leaving out build folders and
 dot folders. Each run is kept with its command, the git commit (and
 whether the tree had changes not committed), and the variants its scripts
 had active. It also keeps a hash of each file it read and each file it
-wrote. What it read is the scripts it ran, the files its command names,
-and the files named in quotes in those scripts' text. The last thousand
+wrote. What it read is the scripts it ran, the files its command names
+(but those it wrote, as `app` in `gcc -o app main.c`), and the files named
+in quotes in those scripts' text. The last thousand
 runs are kept in the project's state folder. "Where did this file come
 from?" (`\` n W), on a figure, a CSV or any other file, opens a report.
 It names the run that last wrote the file, and says whether the file is

@@ -9,6 +9,7 @@
 
 #include <algorithm>
 #include <atomic>
+#include <cctype>
 #include <cerrno>
 #include <cstdio>
 #include <cstdlib>
@@ -69,6 +70,22 @@ std::vector<FsEntry> fs_list(const std::string& dir) {
     }
     std::sort(out.begin(), out.end(), [](const FsEntry& a, const FsEntry& b) { return a.name < b.name; });
     return out;
+}
+
+bool fs_same_but_case(const std::string& from, const std::string& to) {
+    const size_t a = from.rfind('/'), b = to.rfind('/');
+    if (from == to || a == std::string::npos || a != b || from.compare(0, a, to, 0, b) != 0) return false;
+    const std::string was = from.substr(a + 1), now = to.substr(b + 1);
+    struct stat sa {}, sb {};
+    const bool one = !is_remote(from) && ::lstat(from.c_str(), &sa) == 0 && ::lstat(to.c_str(), &sb) == 0 && sa.st_dev == sb.st_dev && sa.st_ino == sb.st_ino;
+    const bool alike = std::ranges::equal(was, now, [](unsigned char x, unsigned char y) { return std::tolower(x) == std::tolower(y); });
+    if (is_remote(from) ? !alike : !one) return false;
+    bool has_was = false;
+    for (const FsEntry& e : fs_list(from.substr(0, std::max<size_t>(a, 1)))) {
+        if (e.name == now) return false;  // (both listed: two files, or two links to one)
+        has_was |= e.name == was;
+    }
+    return has_was;
 }
 
 int fs_kind(const std::string& path) {

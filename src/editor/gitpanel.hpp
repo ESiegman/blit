@@ -176,6 +176,7 @@ struct GitModel {
     // (appworkset.cpp). 0: none.
     u64 switching_ns = 0;
     std::string merging;   // the branch the last merge was of (offered again with --autostash when changes were in its way)
+    std::string rebasing, deleting;  // the same of the last rebase's (what it was onto), and of the last branch deleted (offered again with -D when it was not merged)
     bool note_bad = false;
     bool scanning = false;     // a commit's changes being looked at for secrets (the commit made when they have been)
     bool two_columns = false;  // diff tabs open in two columns (as the last one was turned to)

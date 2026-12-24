@@ -45,10 +45,21 @@ static std::string joined(const std::vector<std::string>& v) {
 struct MemDisk : TxDisk {
     std::map<std::string, std::string> files;
     std::set<std::string> dirs, read_only, trashed;
+    bool no_case = false;    // (a disk that does not tell case apart, as a Mac's)
     std::string fail_write;  // (a write to this path fails)
     int writes = 0;
 
-    int kind(const std::string& p) override { return files.contains(p) ? 1 : dirs.contains(p) ? 2 : 0; }
+    static std::string lower(std::string s) {
+        for (char& c : s) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+        return s;
+    }
+    int kind(const std::string& p) override {
+        if (no_case)
+            for (const auto& [f, _] : files)
+                if (lower(f) == lower(p)) return 1;
+        return files.contains(p) ? 1 : dirs.contains(p) ? 2 : 0;
+    }
+    bool same(const std::string& from, const std::string& to) override { return no_case && files.contains(from) && !files.contains(to) && lower(from) == lower(to); }
     bool read(const std::string& p, std::string* t, std::string* why) override {
         if (!files.contains(p)) return *why = "not there", false;
         *t = files[p];
@@ -359,6 +370,43 @@ static void test_real_trash() {
     }
 }
 
+// Only the case of a name changed: done where the disk has it as the same
+// file, refused where another file is there.
+static void test_only_the_case() {
+    const FileTx tx{"", 0, {{FileStep::kMove, "/d/readme.md", "/d/README.md", {}, {}}}};
+    MemDisk d;
+    d.no_case = true;
+    d.dirs = {"/d"};
+    d.files = {{"/d/readme.md", "r"}};
+    std::vector<std::string> why;
+    check("the same file: done", filetx_run(tx, TxWay::kDo, d, &why) ? d.dump() : joined(why), "/d/ /d/README.md=r ");
+    check("undone", filetx_run(tx, TxWay::kUndo, d, &why) ? d.dump() : joined(why), "/d/ /d/readme.md=r ");
+    const FileTx onto{"", 0, {{FileStep::kMove, "/d/a", "/d/README.md", {}, {}}}};
+    d.files["/d/a"] = "a";
+    why.clear();
+    check("another file onto it: refused", !filetx_run(onto, TxWay::kDo, d, &why));
+    check("and why", joined(why), "a (\"README.md\" is there already)");
+
+    // The real disk, whichever kind the test's folder is on.
+    std::string dir = scratch_name("blit-filetx-XXXXXX"), err;
+    if (!::mkdtemp(dir.data())) return check("a folder", false);
+    check("made", fs_write(dir + "/readme.md", "r", &err));
+    const bool no_case = fs_kind(dir + "/README.md") == 1;
+    check("one file where the disk says so", fs_same_but_case(dir + "/readme.md", dir + "/README.md") == no_case);
+    if (!no_case) {
+        check("a link beside it", ::link((dir + "/readme.md").c_str(), (dir + "/README.md").c_str()) == 0);
+        check("two names for one file, both listed: something is there", !fs_same_but_case(dir + "/readme.md", dir + "/README.md"));
+        ::unlink((dir + "/README.md").c_str());
+    }
+    FileDisk disk;
+    const FileTx real{"", 0, {{FileStep::kMove, dir + "/readme.md", dir + "/README.md", {}, {}}}};
+    why.clear();
+    check("renamed there", filetx_run(real, TxWay::kDo, disk, &why) ? "" : joined(why), "");
+    const std::vector<FsEntry> now = fs_list(dir);
+    check("its new name", now.size() == 1 ? now[0].name : std::to_string(now.size()), "README.md");
+    std::filesystem::remove_all(dir);
+}
+
 int main() {
     test_do_undo_redo();
     test_all_or_none();
@@ -367,6 +415,7 @@ int main() {
     test_bytes();
     test_real_files();
     test_real_trash();
+    test_only_the_case();
     std::printf(failed ? "%d failed\n" : "filetx: all passed\n", failed);
     return failed ? 1 : 0;
 }

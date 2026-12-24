@@ -43,6 +43,12 @@ class TxDisk {
 public:
     virtual ~TxDisk() = default;
     virtual int kind(const std::string& path) = 0;  // 0 nothing there, 1 a file, 2 a folder
+    // Whether two names are one file, on a disk that does not tell case
+    // apart: "readme.md" moved to "README.md" has nothing in its way.
+    virtual bool same(const std::string& from, const std::string& to) {
+        (void)from, (void)to;
+        return false;
+    }
     virtual bool read(const std::string& path, std::string* text, std::string* why) = 0;
     virtual bool write(const std::string& path, const std::string& text, std::string* why) = 0;
     virtual bool move(const std::string& from, const std::string& to, std::string* why) = 0;
@@ -72,6 +78,7 @@ public:
 class FileDisk : public TxDisk {
 public:
     int kind(const std::string& path) override;
+    bool same(const std::string& from, const std::string& to) override;
     bool read(const std::string& path, std::string* text, std::string* why) override;
     bool write(const std::string& path, const std::string& text, std::string* why) override;
     bool move(const std::string& from, const std::string& to, std::string* why) override;

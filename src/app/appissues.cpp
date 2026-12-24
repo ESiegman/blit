@@ -32,8 +32,19 @@ std::string labels_of(const json::Value v) {
 
 }  // namespace
 
+// Whether origin's server has the issues blit shows: GitHub's alone (where
+// origin does not say, gh does). Said where it has not.
+bool IssuesFeature::served() {
+    const std::string on = forge_.git_forge();
+    if (on.empty() || on == "github") return true;
+    const std::string name = on == "gitlab" ? "GitLab" : on == "gitea" ? "Gitea or Forgejo" : on;
+    status_.notify("Issues in blit are GitHub's only: origin is on a " + name + " server", 1);
+    return false;
+}
+
 // "Git: Issues…": the open ones, the most lately changed first.
 void IssuesFeature::list() {
+    if (!served()) return;
     forge_.pr_run({"issue", "list", "--limit", "50", "--json", "number,title,author,labels,comments,updatedAt"}, [this](int code, const std::string& out, const std::string& err) {
         if (code != 0) return status_.notify(gh_failed(code, out, err), code < 0 ? 1 : 0);
         std::vector<std::string> rows;
@@ -151,6 +162,7 @@ void IssuesFeature::tell(const std::string& what) {
 // A new issue: its title and description asked for, then made (asked first), and its tab opened.
 void IssuesFeature::create() {
     if (workspace_.git_root().empty()) return status_.notify("Not in a git repository");
+    if (!served()) return;
     status_.ask("The issue's title", {}, [this](const std::string& title) {
         if (title.empty()) return;
         status_.ask("Its description", {}, [this, title](const std::string& body) {

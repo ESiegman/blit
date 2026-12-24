@@ -1006,7 +1006,7 @@ void GitFeature::stage_here(bool stage) {
                 d.git = &git_;
                 g.m().busy = label;
                 g.m().note.clear();
-                git_.stage(d.id, full_path(d.ed.path), std::move(pieces), h.line, h.line + h.count, stage, label, d.encoding);
+                git_.stage(d.id, full_path(d.ed.path), pieces, h.line, h.line + h.count, stage, label, d.encoding);
                 ++gen_;
                 status_.redraw();
                 return;
@@ -1017,7 +1017,8 @@ void GitFeature::stage_here(bool stage) {
     GitView& v = *d.gitview;
     // ("All changes", git diff HEAD: what has not been committed, which is
     // staged as the changes' tab's is, where nothing of the file is staged yet.)
-    const bool all = v.kind == kViewOther && d.title == "All changes";
+    // (Known by what it shows: on another machine its title has that machine's name after it.)
+    const bool all = v.kind == kViewOther && (v.args == vcs().project_since(std::string(vcs().base()), false) || v.args == vcs().project_since("HEAD", false));
     if (all && !stage) return status_.notify("Unstage from the Git tab's staged files, or their (staged) diff: All changes shows staged and not as one");
     if (!v.diff || (v.kind == kViewOther && !all) || (!all && (v.kind == kViewChanges) != stage))
         return status_.notify(std::string("Nothing to ") + (stage ? "stage" : "unstage") + " in this tab: a file's changes, or its (changes) or (staged) diff, can be");
@@ -1986,6 +1987,7 @@ void GitFeature::rebase_start() {
     if (todo.empty()) todo = "noop\n";  // (every line taken out: every commit dropped, as git's own empty to-do would not)
     Ui& g = *ui_;
     g.m().busy = "Rebase";
+    g.m().rebasing.clear();  // (not the last Rebase onto, to be offered again)
     g.m().note.clear();
     git_.run({"-c", "sequence.editor=cat >", "rebase", "-i", rv.base}, "Rebase", todo);
     ++gen_;
@@ -2907,7 +2909,7 @@ std::string GitFeature::dump() {
     }
     out += " | commits " + std::to_string(g.m().log.size());
     if (!g.m().log_of.empty()) out += " of " + g.m().log_of;
-    if (!g.m().log_find.empty()) out += " found \"" + g.m().log_find + "\"";
+    if (!g.m().log_find.empty()) out += " found \"" + g.m().log_find + "\"" + (g.m().log_more ? " and more" : "");
     if (!g.m().log.empty()) out += " \"" + g.m().log[0].subject + "\"";
     const Doc& d = *docs_.front_doc();
     u64 cur_line = 0;

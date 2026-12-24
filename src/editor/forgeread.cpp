@@ -78,10 +78,68 @@ bool pr_view_read(std::string_view text, PrView* out) {
     return true;
 }
 
+std::string checks_said(const std::vector<PrCheck>& checks) {
+    size_t pass = 0, fail = 0, wait = 0;
+    for (const PrCheck& c : checks) {
+        switch (c.state) {
+            case CheckState::kPassed: ++pass; break;
+            case CheckState::kFailed: ++fail; break;
+            case CheckState::kRunning:
+            case CheckState::kWaiting: ++wait; break;
+            case CheckState::kSkipped: break;  // (over, and nothing to say of it)
+        }
+    }
+    std::string out;
+    if (pass) out += " \xE2\x9C\x93" + std::to_string(pass);
+    if (fail) out += " \xE2\x9C\x97" + std::to_string(fail);
+    if (wait) out += " \xE2\x97\x8F" + std::to_string(wait);
+    return out;
+}
+
+std::string json_pages(std::string_view text) {
+    std::string out;
+    out.reserve(text.size());
+    int depth = 0;
+    bool quoted = false, any = false;  // (any: a value is in the array being made)
+    bool fresh = false;                // (a page has begun, and nothing of it is written yet)
+    for (size_t i = 0; i < text.size(); ++i) {
+        const char c = text[i];
+        if (quoted) {
+            out += c;
+            if (c == '\\' && i + 1 < text.size()) out += text[++i];
+            else if (c == '"') quoted = false;
+            continue;
+        }
+        const bool space = c == ' ' || c == '\n' || c == '\r' || c == '\t';
+        if (depth == 0) {
+            if (space) continue;
+            if (c != '[') return std::string(text);  // (not pages of arrays: as it is)
+            if (out.empty()) out += '[';
+            depth = 1, fresh = true;
+            continue;
+        }
+        if (depth == 1 && c == ']') {
+            depth = 0;
+            continue;
+        }
+        if (fresh && space) continue;
+        if (fresh) {
+            if (any) out += ',';
+            fresh = false, any = true;
+        }
+        if (c == '[' || c == '{') ++depth;
+        else if (c == ']' || c == '}') --depth;
+        else if (c == '"') quoted = true;
+        out += c;
+    }
+    if (depth != 0 || quoted || out.empty()) return std::string(text);  // (cut short: not JSON, and read as such)
+    return out + "]";
+}
+
 std::vector<PrComment> pr_comments_read(std::string_view text) {
     std::vector<PrComment> out;
     json::Doc doc;
-    if (!doc.parse(std::string(text))) return out;
+    if (!doc.parse(json_pages(text))) return out;
     for (const json::Value c : doc.root()) {
         PrComment m;
         m.id = c["id"].integer();
@@ -242,10 +300,28 @@ std::vector<GitLabPipelineRow> gitlab_pipelines_read(std::string_view text) {
 bool gitlab_jobs_read(std::string_view text, std::vector<GitLabJob>* out) {
     out->clear();
     json::Doc doc;
-    if (!doc.parse(std::string(text))) return false;
+    if (!doc.parse(json_pages(text)) || !doc.root().is_array()) return false;
     for (const json::Value j : doc.root())
         out->insert(out->begin(), {j["id"].integer(), std::string(j["name"].str()), std::string(j["stage"].str()), std::string(j["status"].str()),
                                    j["duration"].number(), j["allow_failure"].boolean()});
+    return true;
+}
+
+bool gitlab_notes_read(std::string_view text, std::vector<GitLabNote>* out) {
+    out->clear();
+    json::Doc doc;
+    if (!doc.parse(json_pages(text)) || !doc.root().is_array()) return false;
+    for (const json::Value d : doc.root()) {
+        bool first = true;
+        for (const json::Value n : d["notes"]) {
+            if (n["system"].boolean()) continue;
+            const json::Value pos = n["position"];
+            const i64 line = pos["new_line"].integer();
+            out->push_back({std::string(n["author"]["username"].str()), std::string(n["body"].str()),
+                            std::string(pos["new_path"].str().empty() ? pos["old_path"].str() : pos["new_path"].str()), line ? line : pos["old_line"].integer(), first});
+            first = false;
+        }
+    }
     return true;
 }
 
@@ -265,16 +341,46 @@ std::string gitlab_project_path(std::string_view url) {
     return std::string(url);
 }
 
+namespace {
+
+// The end of the section marker at `at` of a job's log (its carriage
+// return): npos where there is none, only words that look like one. The
+// runner writes section_start:TIME:NAME[OPTIONS] and a carriage return, which
+// a line's own end is not.
+size_t marker_end(std::string_view raw, size_t at) {
+    size_t i = at;
+    if (raw.substr(i).starts_with("section_start:")) i += 14;
+    else if (raw.substr(i).starts_with("section_end:")) i += 12;
+    else return std::string_view::npos;
+    auto digit = [](char c) { return c >= '0' && c <= '9'; };
+    const size_t time = i;
+    while (i < raw.size() && digit(raw[i])) ++i;
+    if (i == time || i >= raw.size() || raw[i] != ':') return std::string_view::npos;
+    const size_t name = ++i;
+    while (i < raw.size() && (digit(raw[i]) || (raw[i] >= 'a' && raw[i] <= 'z') || (raw[i] >= 'A' && raw[i] <= 'Z') || raw[i] == '_' || raw[i] == '-' || raw[i] == '.')) ++i;
+    if (i == name) return std::string_view::npos;
+    if (i < raw.size() && raw[i] == '[') {
+        i = raw.find_first_of("]\r\n", i);
+        if (i == std::string_view::npos || raw[i] != ']') return std::string_view::npos;
+        ++i;
+    }
+    if (i >= raw.size() || raw[i] != '\r' || (i + 1 < raw.size() && raw[i + 1] == '\n')) return std::string_view::npos;
+    return i;
+}
+
+}  // namespace
+
 std::string gitlab_log_tidy(std::string_view raw) {
     std::string out;
     out.reserve(raw.size());
     for (size_t i = 0; i < raw.size(); ++i) {
-        if (raw.compare(i, 14, "section_start:") == 0 || raw.compare(i, 12, "section_end:") == 0) {
-            const size_t cr = raw.find('\r', i);
-            i = cr == std::string_view::npos ? raw.size() : cr;
-            continue;
-        }
         const char c = raw[i];
+        if (c == 's') {
+            if (const size_t end = marker_end(raw, i); end != std::string_view::npos) {
+                i = end;
+                continue;
+            }
+        }
         if (c == '\x1b') {
             if (i + 1 < raw.size() && raw[i + 1] == '[') {
                 i += 2;
