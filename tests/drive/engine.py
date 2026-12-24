@@ -54,6 +54,12 @@ def cases(t, where):
     got = run(t, "enginerun:%sinput=hello -- read x && echo got $x" % h)
     t.check("%s, what it reads" % where, got, "out: got hello\nexit: 0")
 
+    got = run(t, "enginerun:%sinputlines=200000 -- cat" % h)
+    t.check("%s, several megabytes through a program that writes as it reads" % where, got, "200000 lines\nexit: 0")
+
+    got = run(t, "enginerun:%sinputlines=200000 cancel=400 -- echo started && exec sleep 20" % h)
+    t.check("%s, called off, never having read what it was given" % where, got, "1 lines\nexit: 143 (cancelled) (ended within 5 s)")
+
     # (A time limit and a cancel: time itself is what these test.)
     got = run(t, "enginerun:%stimeout=1500 -- echo started && exec sleep 20" % h)
     t.check("%s, past its time limit: ended" % where, got, "out: started\nexit: 143 (timed out) (ended within 5 s)")

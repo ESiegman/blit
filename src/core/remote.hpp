@@ -345,9 +345,10 @@ public:
     // The finder's work, done there: a folder's files, and text searched for in them.
     bool walk(const std::string& root, const FinderOptions& o, FileIndex* out, u32* walk_id);
     // (stopped: asked as it waits, a search no longer wanted, which the agent
-    // is told to stop (kCancel, agent 13): false at once.)
+    // is told to stop (kCancel, agent 13): false at once. gone: false is
+    // because that walk, one of the last few, is no longer kept there.)
     bool grep(u32 walk_id, const std::vector<u32>* only, const std::string& typed, u64 most_bytes, u32 most_lines, std::vector<FindHit>* hits,
-              std::vector<u32>* hit_files, bool* capped, const std::function<bool()>& stopped = {});
+              std::vector<u32>* hit_files, bool* capped, const std::function<bool()>& stopped = {}, bool* gone = nullptr);
 
     // A program, run in `cwd` there.
     // (rows and cols: on a pseudo-terminal of that size there; its output and

@@ -40,10 +40,58 @@ std::string_view path_inside(std::string_view path, std::string_view folder) {
     return path.size() > folder.size() && path.starts_with(folder) && path[folder.size()] == '/' ? path.substr(folder.size()) : path;
 }
 
+namespace {
+
+// A whole path without its "." and ".." and doubled slashes, so that a file
+// has one name however it was typed. ".." after a link goes up from where
+// the link leads, as the system has it: that link is followed here (`here`:
+// a path on this machine), or, on another machine, the ".." stays. What a
+// path ends in is not followed.
+std::string tidy_path(const std::string& path, bool here) {
+    const std::string closed = path + "/";
+    if (!closed.contains("/./") && !closed.contains("/../") && !path.contains("//")) return path;
+    std::string out;
+    bool kept = false;  // (a ".." that stays: those after it do too)
+    for (size_t at = 0; at < path.size();) {
+        const size_t end = std::min(path.find('/', at), path.size());
+        const std::string part = path.substr(at, end - at);
+        at = end + 1;
+        if (part.empty() || part == ".") continue;
+        if (part != "..") {
+            out += "/" + part;
+            continue;
+        }
+        if (!here || kept) {
+            kept = true;
+            out += "/..";
+            continue;
+        }
+        if (struct stat st{}; ::lstat(out.c_str(), &st) == 0 && S_ISLNK(st.st_mode)) {
+            char* real = ::realpath(out.c_str(), nullptr);
+            if (!real) {  // (a link to nothing: left as it was typed)
+                kept = true;
+                out += "/..";
+                continue;
+            }
+            out = real;
+            std::free(real);
+        }
+        out.resize(out.empty() ? 0 : out.find_last_of('/'));
+    }
+    if (out.empty()) return "/";
+    return path.ends_with('/') ? out + "/" : out;
+}
+
+}  // namespace
+
 std::string full_path(const std::string& path) {
     if (path.empty()) return {};
     if (tree_address(path)) return tree_address_whole(path);
-    if (path[0] == '/' || is_remote(path)) return path;
+    if (path[0] == '/') return tidy_path(path, true);
+    if (std::string host, there; split_remote(path, &host, &there)) {
+        const std::string tidied = there.starts_with('/') ? tidy_path(there, false) : there;
+        return tidied == there || !path.ends_with(there) ? path : path.substr(0, path.size() - there.size()) + tidied;
+    }
     // The working directory, asked for once: blit never changes its own
     // (only the programs it starts get others), and asking is a few system
     // calls, which the status bar and the breadcrumbs would make every key.
@@ -55,7 +103,7 @@ std::string full_path(const std::string& path) {
         if (!out.empty() && out.back() != '/') out += '/';
         return out;
     }();
-    return cwd + path;
+    return tidy_path(cwd + path, true);
 }
 
 std::string plain_path(const std::string& path) {
@@ -225,7 +273,9 @@ bool fs_read(const std::string& path, std::string* text, u64 most) {
     if (!f) return false;
     char buf[65536];
     for (size_t k; text->size() < most && (k = std::fread(buf, 1, sizeof buf, f)) > 0;) text->append(buf, k);
+    const bool failed = std::ferror(f);  // (a part of it is not the file)
     std::fclose(f);
+    if (failed) return text->clear(), false;
     if (text->size() > most) text->resize(most);
     return true;
 }
@@ -330,7 +380,7 @@ bool fs_copy(const std::string& from, const std::string& to, std::string* why, s
             return fs_read_whole(from, &bytes, why, 4ull << 30, stop) && fs_write(to, bytes, why);
         }
     } else {
-        in = ::open(from.c_str(), O_RDONLY | O_CLOEXEC);
+        in = ::open(from.c_str(), O_RDONLY | O_CLOEXEC | O_NONBLOCK);  // (a FIFO is refused below, not waited for)
         struct stat st{};
         if (in < 0 || ::fstat(in, &st) != 0 || !S_ISREG(st.st_mode)) {
             if (in >= 0) ::close(in);
@@ -366,32 +416,17 @@ bool fs_copy(const std::string& from, const std::string& to, std::string* why, s
         const std::shared_ptr<Remote> r = remote_for(to, &there);
         ok = r ? r->write_parts(there, next, why) : (*why = remote_error(to), false);
     } else {
-        // (Beside the file, then in its place: never seen half written. A
-        // link is written through to the file it names.)
-        std::error_code ec;
-        const std::filesystem::path real = std::filesystem::exists(to, ec) ? std::filesystem::canonical(to, ec) : std::filesystem::path(to);
-        const std::string target = ec ? to : real.string();
-        const std::string tmp = target + ".blit-tmp";
-        struct stat had{};
-        const bool was = ::stat(target.c_str(), &had) == 0;
-        const int out = ::open(tmp.c_str(), O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC, 0644);
-        ok = out >= 0;
-        if (!ok) *why = errno_text(errno);
-        else if (was) ::fchmod(out, had.st_mode & 07777);  // (the mode the file it takes the place of had)
+        // (As a save: beside it, then in its place; a read-only one refused.)
+        SafeWrite out;
+        ok = out.begin(to) == SafeWrite::kOpen;
         std::string part;
+        bool read = true;  // (else why says why not)
         for (bool last = false; ok && !last;) {
-            ok = next(&part, &last);
-            for (size_t put = 0; ok && put < part.size();) {
-                const ssize_t k = ::write(out, part.data() + put, part.size() - put);
-                if (k < 0 && errno == EINTR) continue;
-                if (k <= 0) ok = false, *why = errno_text(errno);
-                else put += static_cast<size_t>(k);
-            }
+            read = ok = next(&part, &last);
+            ok = ok && out.add(part);
         }
-        if (ok && was && ::fsync(out) != 0) ok = false, *why = errno_text(errno);  // (on disk before it takes another's place)
-        if (out >= 0 && ::close(out) != 0 && ok) ok = false, *why = errno_text(errno);
-        if (ok && ::rename(tmp.c_str(), target.c_str()) != 0) ok = false, *why = errno_text(errno);
-        if (!ok && out >= 0) ::unlink(tmp.c_str());
+        ok = ok && out.commit();
+        if (!ok && read) *why = out.why();
     }
     if (in >= 0) ::close(in);
     if (shown) Remote::transfer_end(shown);

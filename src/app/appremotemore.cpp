@@ -10,10 +10,10 @@
 
 #include <algorithm>
 #include <cstdlib>
-#include <filesystem>
 #include <sstream>
 
 #include "appremote.hpp"
+#include "carry.hpp"
 #include "doc.hpp"
 #include "fsio.hpp"
 #include "hops.hpp"
@@ -24,6 +24,7 @@
 #include "scripthooks.hpp"
 #include "termtabs.hpp"
 #include "textbox.hpp"
+#include "treehost.hpp"
 #include "wake.hpp"
 #include "windowshost.hpp"
 
@@ -237,40 +238,58 @@ bool RemoteFeature::drop(const std::string& file, float x, float y) {
     return true;
 }
 
-// A file here (or a folder, and all under it) copied into a folder on
-// another machine, on a thread; said when done, and the tree read again.
-void RemoteFeature::upload(const std::string& from, const std::string& dir) {
+// A file or folder carried into `dir` (one of the two is on another
+// machine), on a thread. Where one of that name is there already, whether
+// to keep both or to replace it is asked first.
+void RemoteFeature::carry_into(const std::string& from, const std::string& dir) {
     ++copies_;
-    status_.notify("Copying " + name_of(from) + " to " + dir + "\xE2\x80\xA6");
     session_.copy_thread([this, from, dir](std::stop_token stop) {
+        const std::string base = name_of(from);
         std::string why;
-        size_t files = 0;
-        bool ok = true;
-        auto one = [&](const std::string& src, const std::string& to) {
-            if (!fs_mkdirs(parent_of(to), &why) || !fs_copy(src, to, &why, stop)) return ok = false;  // (a part at a time)
-            ++files;
-            return true;
-        };
-        const std::string base = name_of(from), top = dir + "/" + base;
-        std::error_code ec;
-        if (std::filesystem::is_directory(from, ec)) {
-            for (auto it = std::filesystem::recursive_directory_iterator(from, ec); ok && !stop.stop_requested() && it != std::filesystem::recursive_directory_iterator(); it.increment(ec)) {
-                if (ec) break;
-                if (!it->is_regular_file(ec)) continue;
-                const std::string rel = std::filesystem::relative(it->path(), from, ec).string();
-                one(it->path().string(), top + "/" + rel);
-            }
-        } else {
-            one(from, top);
-        }
-        {
-            std::lock_guard lock(copy_mu_);
-            if (ok) copy_said_.emplace_back("Copied " + base + " to " + dir + (files > 1 ? " (" + std::to_string(files) + " files)" : ""), kInfo);
-            else if (!stop.stop_requested()) copy_said_.emplace_back("Could not copy " + base + " to " + dir + ": " + why, kError);
-        }
-        --copies_;
-        post_wake(Wake::kRemote);
+        int from_kind = 0, kind = 0;
+        if (!carry_there(from, &from_kind, &why, stop) || !carry_there(dir + "/" + base, &kind, &why, stop)) return carried(false, "Could not copy " + base + " to " + dir + ": " + why, stop);
+        if (!kind) return carry_as(from, dir, base, stop);
+        const std::string free = carry_free(dir, base, from_kind == 2, &why, stop);
+        if (free.empty()) return carried(false, "Could not copy " + base + " to " + dir + ": " + why, stop);
+        --copies_;  // (nothing under way until it is answered)
+        tasks_.main_queue().post([this, from, dir, base, free, both = from_kind == 2 && kind == 2, same = from_kind == kind] {
+            std::vector<std::string> rows = {"Keep both: copy it as " + free};
+            if (same) rows.push_back(both ? "Copy into it, replacing its files of the same names" : "Replace it");
+            status_.choose(base + " is already in " + tree_shown(dir), std::move(rows), [this, from, dir, base, free](int i) {
+                if (i < 0) return;
+                ++copies_;
+                session_.copy_thread([this, from, dir, as = i == 0 ? free : base](std::stop_token go) { carry_as(from, dir, as, go); });
+            });
+        });
     });
+}
+
+// (On a thread: `as`, its name there.)
+void RemoteFeature::carry_as(const std::string& from, const std::string& dir, const std::string& as, std::stop_token stop) {
+    const std::string base = name_of(from);
+    std::string why;
+    Carried done;
+    if (!carry(from, dir + "/" + as, &done, &why, stop)) return carried(false, "Could not copy " + base + " to " + dir + ": " + why + (done.files ? " (" + std::to_string(done.files) + " files copied before it)" : ""), stop);
+    std::string said = (is_remote(from) ? "Downloaded " + base + " into " : "Copied " + base + " to ") + dir + (as == base ? "" : " as " + as);
+    if (done.files != 1) said += " (" + std::to_string(done.files) + " files)";
+    if (done.left_out) said += "; left out: " + std::to_string(done.left_out) + (done.left_out == 1 ? " link to a folder, or special file" : " links to folders, or special files");
+    carried(true, said, stop);
+}
+
+void RemoteFeature::carried(bool ok, const std::string& said, const std::stop_token& stop) {
+    if (ok || !stop.stop_requested()) {
+        std::lock_guard lock(copy_mu_);
+        copy_said_.emplace_back(said, ok ? kInfo : kError);
+    }
+    --copies_;
+    post_wake(Wake::kRemote);
+}
+
+// A file here (or a folder, and all under it) copied into a folder on
+// another machine; said when done, and the tree read again.
+void RemoteFeature::upload(const std::string& from, const std::string& dir) {
+    status_.notify("Copying " + name_of(from) + " to " + dir + "\xE2\x80\xA6");
+    carry_into(from, dir);
 }
 
 // "Download…": the file or folder there chosen in the tree (or the file in
@@ -287,33 +306,8 @@ void RemoteFeature::download() {
         if (typed.empty()) return;
         std::string to = typed;
         if (to.starts_with("~/") && SDL_getenv("HOME")) to = std::string(SDL_getenv("HOME")) + to.substr(1);
-        ++copies_;
-        session_.copy_thread([this, from, to](std::stop_token stop) {
-            std::string why;
-            size_t files = 0;
-            bool ok = true;
-            const std::string base = name_of(from);
-            // (A folder there: walked, a listing at a time.)
-            std::vector<std::pair<std::string, std::string>> todo = {{from, to + "/" + base}};
-            while (ok && !todo.empty() && !stop.stop_requested()) {
-                auto [src, dst] = todo.back();
-                todo.pop_back();
-                if (fs_kind(src) == 2) {
-                    if (!fs_mkdirs(dst, &why)) ok = false;
-                    for (const FsEntry& e : fs_list(src)) todo.push_back({src + "/" + e.name, dst + "/" + e.name});
-                    continue;
-                }
-                if (!fs_mkdirs(parent_of(dst), &why) || !fs_copy(src, dst, &why, stop)) ok = false;  // (a part at a time)
-                else ++files;
-            }
-            {
-                std::lock_guard lock(copy_mu_);
-                if (ok) copy_said_.emplace_back("Downloaded " + base + " into " + to + (files > 1 ? " (" + std::to_string(files) + " files)" : ""), kInfo);
-                else if (!stop.stop_requested()) copy_said_.emplace_back("Could not download " + base + ": " + why, kError);
-            }
-            --copies_;
-            post_wake(Wake::kRemote);
-        });
+        while (to.size() > 1 && to.ends_with('/')) to.pop_back();
+        carry_into(from, to);
     });
 }
 

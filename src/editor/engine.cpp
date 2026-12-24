@@ -246,15 +246,21 @@ void Engine::there(const EngineSpec& spec, EngineExit* exit) {
     exit->started = true;
     for (const int fd : {p.out, p.err})
         if (fd >= 0) ::fcntl(fd, F_SETFL, ::fcntl(fd, F_GETFL) | O_NONBLOCK);
-    if (!spec.pty && !spec.input.empty()) {
-        size_t sent = 0;
+    // Its input, as much as it takes now: the rest between reads of what it
+    // writes (one that answers as it reads takes no more until its answers
+    // have been read), and dropped once it has ended.
+    size_t sent = 0;
+    if (!spec.pty) ::fcntl(p.in, F_SETFL, ::fcntl(p.in, F_GETFL) | O_NONBLOCK);
+    auto feed = [&] {
         while (sent < spec.input.size()) {
             const ssize_t w = ::write(p.in, spec.input.data() + sent, spec.input.size() - sent);
             if (w > 0) sent += static_cast<size_t>(w);
-            else if (errno != EINTR) break;
+            else if (w < 0 && errno == EAGAIN) return;
+            else if (w == 0 || errno != EINTR) break;
         }
-    }
-    if (!spec.pty) ::close(p.in), p.in = -1;
+        ::close(p.in), p.in = -1;
+    };
+    if (!spec.pty) feed();
     Lines out{this, kOut, spec.pty}, err{this, kErr, false};
     u64 term_at = 0;
     bool killed = false;
@@ -271,8 +277,8 @@ void Engine::there(const EngineSpec& spec, EngineExit* exit) {
     char buf[65536];
     bool out_open = p.out >= 0, err_open = p.err >= 0;
     while (out_open || err_open) {
-        pollfd fds[2] = {{out_open ? p.out : -1, POLLIN, 0}, {err_open ? p.err : -1, POLLIN, 0}};
-        const int r = ::poll(fds, 2, 50);
+        pollfd fds[3] = {{out_open ? p.out : -1, POLLIN, 0}, {err_open ? p.err : -1, POLLIN, 0}, {spec.pty ? -1 : p.in, POLLOUT, 0}};
+        const int r = ::poll(fds, 3, 50);
         if (r < 0 && errno != EINTR) break;
         auto drain = [&](int fd, Lines& into, bool& open) {
             const ssize_t k = ::read(fd, buf, sizeof buf);
@@ -281,12 +287,16 @@ void Engine::there(const EngineSpec& spec, EngineExit* exit) {
         };
         if (out_open && (fds[0].revents & (POLLIN | POLLERR | POLLHUP))) drain(p.out, out, out_open);
         if (err_open && (fds[1].revents & (POLLIN | POLLERR | POLLHUP))) drain(p.err, err, err_open);
+        if (!spec.pty && p.in >= 0 && fds[2].revents) feed();
         signal_it();
     }
     out.finish();
     err.finish();
     int code;
-    while ((code = c->wait(p.id, 100)) == -2) signal_it();
+    while ((code = c->wait(p.id, !spec.pty && p.in >= 0 ? 5 : 100)) == -2) {
+        if (!spec.pty && p.in >= 0) feed();  // (one that shut its output, and still reads)
+        signal_it();
+    }
     for (const int fd : {p.in, p.out, p.err})
         if (fd >= 0) ::close(fd);
     exit->code = code;

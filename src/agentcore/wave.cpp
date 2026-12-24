@@ -841,11 +841,16 @@ bool WaveLoad::wait_more(std::stop_token stop) {
 }
 
 bool WaveLoad::local_file(const std::string& path, ReadAt* out, u64* size, std::string* error) {
-    const int fd = ::open(path.c_str(), O_RDONLY | O_CLOEXEC);
+    const int fd = ::open(path.c_str(), O_RDONLY | O_CLOEXEC | O_NONBLOCK);  // (never waiting for a named pipe's other end: it is refused below)
     struct stat st{};
     if (fd < 0 || ::fstat(fd, &st) != 0) {
         *error = std::strerror(errno);
         if (fd >= 0) ::close(fd);
+        return false;
+    }
+    if (!S_ISREG(st.st_mode)) {
+        *error = "it is not a file";
+        ::close(fd);
         return false;
     }
     *size = static_cast<u64>(st.st_size);

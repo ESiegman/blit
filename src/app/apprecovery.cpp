@@ -32,7 +32,7 @@ namespace {
 
 constexpr const char* kKeys = "+ the text blit kept   - the file without it\ny: accept   n: discard   Y N: all of them   u: undo\n] [: next, previous   Enter: go there   c: the whole file, side by side";
 
-constexpr const char* kSaid = "Text blit kept from before it ended";
+constexpr const char* kSaid = "Text blit kept";
 
 std::string text_of(const Doc& d) { return d.ed.buf.text(0, d.ed.buf.size()); }
 

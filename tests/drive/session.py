@@ -477,7 +477,7 @@ def test_unsaved_snapshots_there(t):
     t.write("there/far/a.txt", "one changed there\ntwo\nthree\n")
     got = run(t, "remotewait;frame;settle;frame;dump;lsptext;command:Review the recovered text;frame;recoverdump", R)
     t.check("changed there since: said, the file as it is there", got.split(" ;; ")[:3],
-            ["blit: Text blit kept from before it ended differs from what is on disk: 1 change in 1 file", ">[a.txt*]", "one changed there / two / three / "])
+            ["blit: Text blit kept differs from what is on disk: 1 change in 1 file", ">[a.txt*]", "one changed there / two / three / "])
     t.check("the changes to look over", ("a.txt  changed on its machine since: not in its tab yet" in got, "+ one more" in got), (True, True))
 
 

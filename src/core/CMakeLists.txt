@@ -20,6 +20,7 @@ add_library(blit_core STATIC
   buildtools.cpp
   buildvalidation.cpp
   calc.cpp
+  carry.cpp
   codetext.cpp
   commandcheck.cpp
   commanduse.cpp

@@ -1152,7 +1152,8 @@ unsaved until it is), or reads it again as another ("Reopen as Latin-1",
 when it has no unsaved changes); a save that would lose characters the
 encoding has no place for is refused and says which. "Change the line
 endings…" (`\fl`) is the status bar's LF or CRLF. Neither is ever
-changed without being asked. With Vim's modes on, the command line is just above
+changed without being asked. A file on another machine works the same
+way. With Vim's modes on, the command line is just above
 it.
 
 The window's title names the file in front and the project folder:

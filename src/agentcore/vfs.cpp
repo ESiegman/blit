@@ -24,8 +24,26 @@ i64 mtime_ns(const struct stat& st) {
 #endif
 }
 
+namespace {
+
+// A read that ended (0 bytes) at `got`, short of the size its file had:
+// whether that is a failure. Not if the file has become that short since;
+// nor if it never was as long as it says: /sys gives each file a page and
+// no blocks.
+bool cut_short(int fd, u64 got) {
+    struct stat st{};
+    if (::fstat(fd, &st) != 0) return true;
+#if defined(_WIN32)
+    return static_cast<u64>(st.st_size) > got;
+#else
+    return static_cast<u64>(st.st_size) > got && st.st_blocks > 0;
+#endif
+}
+
+}  // namespace
+
 u8 read_whole(const std::string& path, u64 most, std::string* out, i64* modified, bool text_only) {
-    const int fd = ::open(path.c_str(), O_RDONLY | O_CLOEXEC);
+    const int fd = ::open(path.c_str(), O_RDONLY | O_CLOEXEC | O_NONBLOCK);  // (never waiting for a named pipe's other end: it is refused below)
     if (fd < 0) return errno == ENOENT ? kReadNone : kReadFailed;
     struct stat st{};
     if (::fstat(fd, &st) != 0) {
@@ -39,27 +57,30 @@ u8 read_whole(const std::string& path, u64 most, std::string* out, i64* modified
     }
     *modified = mtime_ns(st);
     size_t got = 0;
-    bool binary = false;
+    bool binary = false, failed = false;
     out->resize_and_overwrite(static_cast<size_t>(st.st_size), [&](char* p, size_t n) {
         constexpr size_t kFirst = 8192;
         while (got < n) {
             const ssize_t k = ::read(fd, p + got, (text_only && got < kFirst ? std::min(n, kFirst) : n) - got);
             if (k > 0) got += static_cast<size_t>(k);
             else if (k < 0 && errno == EINTR) continue;
-            else break;
+            else {
+                failed = k < 0 || cut_short(fd, got);
+                break;
+            }
             if (text_only && got <= kFirst && (got == n || got == kFirst) && std::memchr(p, 0, got)) {
                 binary = true;
                 break;
             }
         }
-        return binary ? 0 : got;
+        return binary || failed ? 0 : got;  // (never a part of it for the whole)
     });
     ::close(fd);
-    return binary ? kReadNotFile : kReadOk;
+    return binary ? kReadNotFile : failed ? kReadFailed : kReadOk;
 }
 
 u8 read_part(const std::string& path, u64 offset, u64 length, std::string* out, u64* size, i64* modified, u64 most) {
-    const int fd = ::open(path.c_str(), O_RDONLY | O_CLOEXEC);
+    const int fd = ::open(path.c_str(), O_RDONLY | O_CLOEXEC | O_NONBLOCK);  // (never waiting for a named pipe's other end: it is refused below)
     if (fd < 0) return errno == ENOENT ? kReadNone : kReadFailed;
     struct stat st{};
     const bool stated = ::fstat(fd, &st) == 0;
@@ -82,11 +103,11 @@ u8 read_part(const std::string& path, u64 offset, u64 length, std::string* out, 
             if (k > 0) got += static_cast<size_t>(k);
             else if (k < 0 && errno == EINTR) continue;
             else {
-                failed = k < 0;
+                failed = k < 0 || cut_short(fd, offset + got);
                 break;
             }
         }
-        return got;
+        return failed ? 0 : got;
     });
     ::close(fd);
     return failed ? kReadFailed : kReadOk;
@@ -230,6 +251,30 @@ int trash_into(const TrashBin& bin, const std::string& path, const std::string& 
 }
 
 #if !defined(_WIN32)  // (its Recycle Bin: src/agent/windows/machine.cpp)
+namespace {
+
+// A folder of this user's own at `path`, made if there is nothing there:
+// 0, or why not (errno's). A link is not one, wherever it leads, nor is
+// another user's folder.
+int own_folder(const std::string& path) {
+    if (::mkdir(path.c_str(), 0700) != 0 && errno != EEXIST) return errno;
+    struct stat st{};
+    if (::lstat(path.c_str(), &st) != 0) return errno;
+    return !S_ISDIR(st.st_mode) ? ENOTDIR : st.st_uid != ::geteuid() ? EACCES : 0;
+}
+
+}  // namespace
+
+int trash_on_volume(const std::string& top, const std::string& path, bool plain, std::string* volume, std::string* into) {
+    const std::string vol = top + "/.Trash-" + std::to_string(::getuid());
+    if (volume) *volume = vol;
+    // (Its top can be a folder everyone writes in: a trash there is used
+    // only if it is this user's.)
+    for (const char* in : {"", "/files", "/info"})
+        if (const int why = own_folder(vol + in); why != 0) return why;
+    return trash_into({vol + "/files", vol + "/info"}, path, path.substr(std::min(path.size(), top.size() + 1)), plain, into);
+}
+
 int trash_freedesktop(const std::string& path, bool plain, std::string* volume, int* volume_why, std::string* into) {
     const char* data = std::getenv("XDG_DATA_HOME");
     const char* home = std::getenv("HOME");
@@ -245,9 +290,8 @@ int trash_freedesktop(const std::string& path, bool plain, std::string* volume, 
         if (::stat(parent.empty() ? "/" : parent.c_str(), &up) != 0 || up.st_dev != at.st_dev) break;
         top = parent;
     }
-    const std::string vol = top + "/.Trash-" + std::to_string(::getuid());
-    ::mkdir(vol.c_str(), 0700);
-    const int vwhy = trash_into({vol + "/files", vol + "/info"}, path, path.substr(std::min(path.size(), top.size() + 1)), plain, into);
+    std::string vol;
+    const int vwhy = trash_on_volume(top, path, plain, &vol, into);
     if (vwhy == 0) return 0;
     if (volume) *volume = vol;
     if (volume_why) *volume_why = vwhy;

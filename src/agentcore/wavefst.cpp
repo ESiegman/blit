@@ -551,7 +551,7 @@ struct Fst {
     // set); false if it could not be (`error` says why).
     bool open(const std::string& path) {
         Wave& wv = *w;
-        const int fd = ::open(path.c_str(), O_RDONLY | O_CLOEXEC);
+        const int fd = ::open(path.c_str(), O_RDONLY | O_CLOEXEC | O_NONBLOCK);
         struct stat st{};
         if (fd < 0 || ::fstat(fd, &st) != 0) {
             const int e = errno;

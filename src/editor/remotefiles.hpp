@@ -26,6 +26,7 @@ using RemoteErrand = std::function<std::function<void()>(std::stop_token)>;
 
 class RemoteFiles {
 public:
+    static constexpr u64 kKeepMost = 16u << 20;  // (Save::keep: as large as the local history keeps)
     static constexpr int kCapture = 8;  // (a Done's status, past Remote::fetch's own: an ILA capture's CSV, not read)
 
     // A file read: as Remote::fetch's status (6: a folder; kCapture), its
@@ -43,22 +44,26 @@ public:
     // A save asked for: the text as it was (its pieces, which stay as they
     // are while the document is open; or a copy), the document's place in
     // its history, the name it had (Save as), and the time of the file
-    // there it was read from (0: written whatever is there).
+    // there it was read from (0: written whatever is there). `text` is
+    // held until it is written, or the app has it back (Saved::text).
     struct Save {
+        u64 id = 0;  // (given by save())
         u64 doc = 0;
         std::string path;
         std::vector<Piece> pieces;
-        std::string text;
+        std::shared_ptr<const std::string> text;
+        std::shared_ptr<const std::string> bytes;  // what is written, where that is not the text itself (it is in another encoding)
         u64 point = 0;
         std::optional<std::string> was;
         i64 known = 0;
+        i64 stamp = 0;  // (the time of the file there as the tab had it, whether it is minded or not; 0: none, or not read)
         u64 revision = 0;  // (the document's, when it was asked for)
         bool keep = false;  // (it goes over a text nobody read here: that is wanted, see Saved)
         bool fresh = false;  // (a new name: not written if a file of that name is there)
     };
     // A save written, or not (moved: the file there changed since it was read).
     struct Saved {
-        u64 doc = 0;
+        u64 id = 0, doc = 0;
         std::string path;
         u64 point = 0;
         bool ok = false;
@@ -66,9 +71,20 @@ public:
         i64 modified = 0;
         std::optional<std::string> was;
         bool moved = false;
-        bool kept = false;  // (Save::keep) what was there before it, and what was written
-        std::string there_was, text;
+        bool kept = false;  // (Save::keep) what was there before it
+        std::string there_was;
+        std::shared_ptr<const std::string> text, bytes;  // what was to be written
+        i64 known = 0, stamp = 0;  // (as the Save had them)
         bool offline = false;  // (not written: its machine could not be reached, or the connection went as it was written)
+    };
+    // A text on its way there, not known to be written yet (no text: its
+    // document still holds it, as pieces).
+    struct Unwritten {
+        u64 id = 0;  // the save's
+        u64 doc = 0;
+        std::string path;
+        i64 stamp = 0;
+        std::shared_ptr<const std::string> text;
     };
 
     RemoteFiles();
@@ -97,6 +113,9 @@ public:
     bool saving_any() const;
     bool saving_all(u64 doc, u64 revision) const;
     std::vector<std::string> saving_paths(u64 doc) const;
+    // The texts of the saves asked for and not yet taken back as written
+    // (take_saved). copies: a copy made now of those still in pieces.
+    std::vector<Unwritten> unwritten(bool copies);
 
     // What the threads have done since last asked.
     std::vector<Done> take_done();

@@ -50,6 +50,7 @@
 #include "holders.hpp"
 #include "livelook.hpp"
 #include "missing.hpp"
+#include "process.hpp"
 #include "remote.hpp"
 #include "sample.hpp"
 #include "uipaint.hpp"
@@ -629,9 +630,14 @@ void MachineFeature::restart(Doc& d, i32 pid, const std::string& command) {
             out.clear(), err.clear(), why.clear();
             return engine_capture(host, std::move(argv), {}, 15'000, never.get_token(), &out, &err, &code, &why);
         };
+        auto started_as = [&] {
+            if (!relaunch_read(out, &c.again)) return false;
+            if (host.empty()) relaunch_exact(process_args(pid), &c.again);  // (a Mac has no /proc: its arguments from the system)
+            return true;
+        };
         const std::string p = std::to_string(pid);
         if (!run({"sh", "-c", relaunch_script(pid)})) c.why = why;
-        else if (!relaunch_read(out, &c.again)) c.why = "Process " + p + ": what it was started as could not be read (it has gone?)";
+        else if (!started_as()) c.why = "Process " + p + ": what it was started as could not be read (it has gone?)";
         else if (c.again.cwd.empty()) c.why = "Process " + p + ": the folder it runs in could not be read";
         else if (!run({"kill", "-TERM", p})) c.why = why;
         else if (code != 0) c.why = "kill: " + err.substr(0, err.find('\n'));

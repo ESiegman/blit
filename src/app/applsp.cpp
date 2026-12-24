@@ -5479,6 +5479,7 @@ struct LspFeature::FilesUi {
     std::vector<std::string> seeded;             // (the main thread's: the roots asked for)
     FileSnapshots snaps;                         // (its jobs': they run one at a time)
     bool queued = false;                         // (under mu) a job is posted that has not yet taken what is to be looked at
+    bool later = false;                          // (under mu) one is, for the folders that could not be read
     JobLane lane{"lsp:files"};                   // (last: closed before what its jobs use goes)
 
     // (Under mu.) A job, if none is queued: those posted are not
@@ -5504,6 +5505,14 @@ struct LspFeature::FilesUi {
             for (std::string& d : snaps.under(tr))
                 if (std::ranges::find(dirs_now, d) == dirs_now.end()) dirs_now.push_back(std::move(d));
         std::vector<FileChange> found = snaps.look(dirs_now);
+        if (std::lock_guard l(mu); snaps.missed() && !std::exchange(later, true))
+            lane.post([this](const CancelToken& t2) {
+                {
+                    std::lock_guard l2(mu);
+                    later = false;
+                }
+                look(t2);
+            }, {.priority = Priority::kBackground, .supersede = false, .delay_ms = 5000});
         if (found.empty()) return;
         {
             std::lock_guard l(mu);

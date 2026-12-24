@@ -285,25 +285,54 @@ std::vector<Holder> holders_from_proc(std::string_view text, const HoldQuery& q)
 
 std::string relaunch_script(i32 pid) {
     const std::string p = std::to_string(pid);
-    return "ps -o args= -p " + p + " 2>/dev/null; echo blit-cwd; readlink /proc/" + p + "/cwd 2>/dev/null || lsof -a -p " + p + " -d cwd -Fn 2>/dev/null; true";
+    return "ps -o args= -p " + p + " 2>/dev/null; echo blit-argv; od -An -v -tx1 /proc/" + p + "/cmdline 2>/dev/null; echo blit-cwd; readlink /proc/" + p +
+           "/cwd 2>/dev/null || lsof -a -p " + p + " -d cwd -Fn 2>/dev/null; true";
 }
 
 bool relaunch_read(std::string_view out, Relaunch* r) {
     *r = {};
-    bool cwd = false;
+    enum { kPs, kArgv, kCwd } in = kPs;
+    std::string raw;
     each_line(out, [&](std::string_view l) {
-        if (l == "blit-cwd") {
-            cwd = true;
-            return;
-        }
-        if (!cwd) {
-            if (r->args.empty() && !trim(l).empty()) r->args = std::string(trim(l));
+        if (l == "blit-argv") {
+            in = kArgv;
+        } else if (l == "blit-cwd") {
+            in = kCwd;
+        } else if (in == kPs) {
+            if (r->ps.empty()) r->ps = std::string(trim(l));
+        } else if (in == kArgv) {
+            for (const std::string_view w : words(l)) {
+                unsigned v = 0;
+                const auto [end, err] = std::from_chars(w.data(), w.data() + w.size(), v, 16);
+                if (err == std::errc{} && end == w.data() + w.size() && v < 256) raw += static_cast<char>(v);
+            }
         } else if (r->cwd.empty()) {
             if (l.starts_with('/')) r->cwd = std::string(l);
             else if (l.starts_with("n/")) r->cwd = std::string(l.substr(1));
         }
     });
+    for (size_t at = 0; at < raw.size();) {
+        const size_t end = std::min(raw.find('\0', at), raw.size());
+        r->argv.emplace_back(raw, at, end - at);
+        at = end + 1;
+    }
+    if (!r->argv.empty()) {
+        r->args = sh_join(r->argv);
+    } else {
+        std::vector<std::string> ws;
+        for (const std::string_view w : words(r->ps)) ws.emplace_back(w);
+        r->args = sh_join(ws);
+    }
     return !r->args.empty();
+}
+
+void relaunch_exact(std::vector<std::string> argv, Relaunch* r) {
+    if (argv.empty() || !r->argv.empty()) return;
+    std::string joined;
+    for (const std::string& a : argv) joined += (joined.empty() ? "" : " ") + a;
+    if (trim(joined) != r->ps) return;
+    r->args = sh_join(argv);
+    r->argv = std::move(argv);
 }
 
 }  // namespace blit

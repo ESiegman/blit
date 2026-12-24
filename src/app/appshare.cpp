@@ -170,7 +170,8 @@ struct ShareFeature::Ui {
             if (s.doc == doc) return &s;
         return nullptr;
     }
-    u64 term_doc = 0, term_gen = ~0ull;  // the terminal shown to the guests
+    u64 term_doc = 0;  // the terminal shown to the guests
+    TermLines term;    // (what was last sent of it)
 
     // A guest's.
     std::unique_ptr<ShareLink> link;
@@ -519,14 +520,12 @@ void ShareFeature::tick() {
                 broadcast(msg_simple("close", s.term_doc));
                 s.term_doc = 0;
             } else {
-                TermLines tl;
-                if (panels_.term_lines(*t, &tl) && tl.gen != s.term_gen) {
-                    s.term_gen = tl.gen;
-                    std::string text = std::move(tl.text);
-                    constexpr size_t kMost = 256 * 1024;  // (the last of it: what a guest needs to see)
+                constexpr size_t kMost = 256 * 1024;  // (the last of it: what a guest needs to see)
+                if (panels_.term_lines(*t, &s.term, kMost)) {
+                    std::string_view text = s.term.text;
                     if (text.size() > kMost) {
                         const size_t cut = text.find('\n', text.size() - kMost);
-                        text.erase(0, cut == std::string::npos ? text.size() - kMost : cut + 1);
+                        text.remove_prefix(cut == std::string_view::npos ? text.size() - kMost : cut + 1);
                     }
                     broadcast(msg_doc(s.term_doc, t->title.empty() ? "Terminal" : t->title, 0, text, true));
                 }
@@ -642,7 +641,7 @@ void ShareFeature::sync() {
                 for (const Ui::Shared& sh : s.shared)
                     if (const Doc* d = docs_.find_doc(sh.doc)) p.link->send(msg_doc(sh.doc, sh.name, sh.ot.version, d->ed.buf.text(0, d->ed.buf.size())));
                 if (s.sent_doc != ~0ull) p.link->send(msg_at(0, s.sent_doc, s.sent_cursor, s.sent_anchor, s.sent_top));
-                s.term_gen = ~0ull;  // (the terminal shown sent again, to the new one too)
+                s.term.gen = ~0ull;  // (the terminal shown sent again, to the new one too)
                 status_.notify(p.name + " joined");
                 user_event(docs_, scripts_, "ShareJoined", p.name);
                 s.peers.push_back(std::move(p));
@@ -936,7 +935,7 @@ void ShareFeature::term() {
         for (Ui::Peer& p : s.peers)
             if (p.link) p.link->send(msg_simple("close", s.term_doc));
     s.term_doc = docs_.front_doc()->id;
-    s.term_gen = ~0ull;
+    s.term.gen = ~0ull;
     status_.notify("The terminal is shown to the guests, read only: what it prints, not what is typed");
     tick();
 }

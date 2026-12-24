@@ -14,6 +14,9 @@
 #include <signal.h>
 #include <spawn.h>
 #include <sys/wait.h>
+#if defined(__APPLE__)
+#include <sys/sysctl.h>
+#endif
 #include <unistd.h>
 
 #include "spawn.hpp"
@@ -249,6 +252,42 @@ bool process_start_apart(const std::vector<std::string>& argv, const std::string
     // child still, but never its zombie, and it goes on after blit.)
     std::thread([pid = p.pid] { (void)process_wait(pid); }).detach();
     return true;
+}
+
+std::vector<std::string> process_args(pid_t pid) {
+    std::vector<std::string> out;
+    std::string buf;
+    size_t at = 0, count = ~size_t{0};
+#if defined(__APPLE__)
+    int max = 0;
+    size_t size = sizeof max;
+    int which[2] = {CTL_KERN, KERN_ARGMAX};
+    if (::sysctl(which, 2, &max, &size, nullptr, 0) != 0 || max <= 0) return out;
+    buf.resize(static_cast<size_t>(max));
+    int mib[3] = {CTL_KERN, KERN_PROCARGS2, pid};
+    size = buf.size();
+    if (::sysctl(mib, 3, buf.data(), &size, nullptr, 0) != 0 || size < sizeof(int)) return out;
+    buf.resize(size);
+    int argc = 0;
+    std::memcpy(&argc, buf.data(), sizeof argc);
+    count = static_cast<size_t>(std::max(argc, 0));
+    at = buf.find('\0', sizeof argc);  // (after the program's path, and the padding after it)
+    while (at < buf.size() && buf[at] == '\0') ++at;
+#elif defined(__linux__)
+    const int fd = ::open(("/proc/" + std::to_string(pid) + "/cmdline").c_str(), O_RDONLY | O_CLOEXEC);
+    if (fd < 0) return out;
+    char chunk[4096];
+    for (ssize_t k; (k = ::read(fd, chunk, sizeof chunk)) > 0;) buf.append(chunk, static_cast<size_t>(k));
+    ::close(fd);
+#else
+    (void)pid;
+#endif
+    while (out.size() < count && at < buf.size()) {
+        const size_t end = std::min(buf.find('\0', at), buf.size());
+        out.emplace_back(buf, at, end - at);
+        at = end + 1;
+    }
+    return out;
 }
 
 }  // namespace blit

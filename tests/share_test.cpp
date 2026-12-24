@@ -64,6 +64,20 @@ static bool wait_for(F&& f) {  // (10 s at most: a condition, not a time, so as 
 }
 
 int main() {
+    // A great many edits at once (a replace all) against one more: done in
+    // a moment, and as the one after the other would be.
+    {
+        ShareOps many;
+        std::string text(400'000, 'a');
+        for (u64 i = 0; i < 100'000; ++i)
+            for (ShareOp& op : share_ops(i * 5, 1, "bb")) many.push_back(std::move(op));
+        ShareOps one = share_ops(200'000, 3, "XYZ"), first = many, second = one;
+        const auto start = std::chrono::steady_clock::now();
+        share_transform(first, second, true);
+        const auto took = std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - start).count();
+        check("100,000 edits against one: the same both ways", applied(applied(text, one), first) == applied(applied(text, many), second) ? "yes" : "no", "yes");
+        check("and soon", took < 5'000 ? "yes" : std::to_string(took) + " ms", "yes");
+    }
     // Two edits made against one text, transformed.
     {
         ShareOps a = share_ops(1, 0, "X"), b = share_ops(3, 0, "Y");
