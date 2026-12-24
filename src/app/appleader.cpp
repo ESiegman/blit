@@ -664,6 +664,13 @@ std::vector<Leaf> leader_tree() {
     cmd("N]", "daily note after", "Open the daily note after");
     cmd("Na", "open tasks\xE2\x80\xA6", "Show the open tasks in notes\xE2\x80\xA6");
     cmd("Nx", "tick the task", "Tick the task on this line");
+    cmd("Nw", "live note editing", "Live note editing (on or off)");
+    cmd("N>", "indent the list item", "Indent the list item");
+    cmd("N<", "outdent the list item", "Outdent the list item");
+    cmd("Nk", "move the list item up", "Move the list item up");
+    cmd("Nj", "move the list item down", "Move the list item down");
+    cmd("N.", "next table cell", "Go to the next table cell");
+    cmd("N,", "table cell before", "Go to the table cell before");
     cmd("Nc", "capture a note\xE2\x80\xA6", "Capture a note\xE2\x80\xA6");
     cmd("Ng", "follow the link", "Follow the link to a note");
     cmd("Np", "peek at the linked note", "Peek at the linked note");

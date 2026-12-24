@@ -27,6 +27,40 @@ void Wrap::detach() {
     fen_.clear();
     notes_.clear();
     hints_key_ = ~0ull;
+    touched_first_ = ~0ull, touched_last_ = 0;
+}
+
+void Wrap::set_look(LineLook* look) {
+    if (look == look_) return;
+    look_ = look;
+    touched_first_ = ~0ull, touched_last_ = 0;
+    for (u64 l = 0; l < count_.size(); ++l) measure(l);
+    tree();
+}
+
+bool Wrap::touched(u64* first, u64* last) {
+    if (touched_first_ == ~0ull) return false;
+    *first = touched_first_, *last = touched_last_;
+    touched_first_ = ~0ull, touched_last_ = 0;
+    return true;
+}
+
+bool Wrap::again(std::span<const u64> lines) {
+    bool changed = false;
+    std::vector<u32> were;
+    // (Many of them: the sums made again once, rather than line by line.)
+    const bool many = lines.size() > 64;
+    for (const u64 l : lines) {
+        if (l >= count_.size()) continue;
+        const u32 was = count_[l];
+        were.swap(starts_[l]);
+        starts_[l].clear();
+        measure(l);
+        changed |= count_[l] != was || starts_[l] != were;
+        if (!many && count_[l] != was) add(l, static_cast<i64>(count_[l]) - static_cast<i64>(was));
+    }
+    if (many && changed) tree();
+    return changed;
 }
 
 namespace {
@@ -128,7 +162,9 @@ void Wrap::set(Editor* ed, u64 doc, const Folds* folds, u64 folds_gen, u32 width
     const u64 lines = ed_ ? ed_->buf.line_count() : 0;
     if (only_width) {
         for (u64 l = 0; l < lines; ++l) {
-            if (count_[l] != 0 && fit_[l] <= width) {
+            if (count_[l] == 0 && look_) {  // (a line drawn with others takes no rows of its own: at another width it may)
+                measure(l);
+            } else if (count_[l] != 0 && fit_[l] <= width) {
                 count_[l] = 1;
                 starts_[l].clear();
             } else if (count_[l] != 0) {
@@ -164,6 +200,15 @@ void Wrap::measure(u64 line) {
         starts_[line].clear();
         if (line < fit_.size()) fit_[line] = ~0u;
         return;
+    }
+    if (look_) {
+        u32 rows = 1, fit = ~0u;
+        starts_[line].clear();
+        if (look_->line_look(line, width_, &rows, &starts_[line], &fit)) {
+            count_[line] = rows;
+            if (line < fit_.size()) fit_[line] = fit;
+            return;
+        }
     }
     std::span<const Hint> notes;
     if (!notes_.empty() && line >= notes_.front().line && line <= notes_.back().line) {
@@ -385,6 +430,11 @@ void Wrap::on_edit(const TextEdit& e) {
             for (; it != notes_.end(); ++it) it->line = it->line - e.old_end_row + e.new_end_row;
     }
     const u64 first = e.start_row, old_last = e.old_end_row, new_last = e.new_end_row;
+    if (look_) {  // (lines after it that were touched before: where they are now)
+        if (touched_first_ != ~0ull && touched_last_ > old_last) touched_last_ = touched_last_ - old_last + new_last;
+        else if (touched_first_ != ~0ull) touched_last_ = std::max(touched_last_, new_last);
+        touched_first_ = std::min(touched_first_, first), touched_last_ = std::max(touched_last_, new_last);
+    }
     // The lines it replaced make way for the ones it made; those are measured.
     if (new_last != old_last) {
         if (new_last > old_last) {

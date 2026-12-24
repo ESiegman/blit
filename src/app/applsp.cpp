@@ -3526,9 +3526,14 @@ void LspFeature::lsp_mouse(float x, float y) {
     const int cw = frame_.text_cw(), ch = frame_.text_ch();
     const double px = x * frame_.density(), py = y * frame_.density();
     const double tx = px - frame_.front_split().text_x + std::llround(frame_.front_split().scroll_x) - frame_.front_split().pad_x, ty = py - frame_.front_split().text_y + std::llround(frame_.front_split().scroll_y);
-    const i64 line = ty < 0 ? -1 : static_cast<i64>(frame_.line_of_row(static_cast<u64>(ty / ch)));
+    i64 line = ty < 0 ? -1 : static_cast<i64>(frame_.line_of_row(static_cast<u64>(ty / ch)));
     i64 col = tx < 0 ? -1 : static_cast<i64>(tx / cw);
-    if (ty >= 0 && col >= 0) col += frame_.wrap_start_col(static_cast<u64>(ty / ch));  // (a wrapped line's row)
+    if (ty >= 0 && col >= 0) {  // (a wrapped line's row, or a note's line that is drawn)
+        u64 shown = 0;
+        u32 at = 0;
+        frame_.cell_shows(static_cast<u64>(ty / ch), static_cast<u32>(col), &shown, &at);
+        line = static_cast<i64>(shown), col = at;
+    }
     if (line == a.mouse_line && col == a.mouse_col) return;
     a.mouse_line = line;
     a.mouse_col = col;
@@ -4142,9 +4147,13 @@ void LspFeature::lsp_layout(int w, int h, FrameDesc& fd) {
     const float border = static_cast<float>(lk.hair);
     // Pixel position of the top-left of the character cell at an offset.
     auto at_offset = [&](u64 off, int* x, int* y) {
-        const u64 line = docs_.front_doc()->ed.buf.line_of(off);
-        *x = static_cast<int>(frame_.front_split().text_x + frame_.front_split().pad_x + static_cast<i64>(docs_.front_doc()->ed.col_between(docs_.front_doc()->ed.buf.line_start(line), off)) * tcw - sx);
-        *y = static_cast<int>(frame_.front_split().text_y + static_cast<i64>(frame_.row_of_line(line)) * tch - sy);
+        const Editor& ed = docs_.front_doc()->ed;
+        const u64 line = ed.buf.line_of(off);
+        u64 row = 0;
+        u32 cell = 0;
+        frame_.shown_at(line, ed.col_between(ed.buf.line_start(line), off), &row, &cell);
+        *x = static_cast<int>(frame_.front_split().text_x + frame_.front_split().pad_x + static_cast<i64>(cell) * tcw - sx);
+        *y = static_cast<int>(frame_.front_split().text_y + static_cast<i64>(row) * tch - sy);
     };
     // Places a box so that its text starts at x and it sits just below the
     // line at y, or just above when `above` is asked for or there is no

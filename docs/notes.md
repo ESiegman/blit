@@ -9,6 +9,7 @@ On this page:
 - [The notes folder](#the-notes-folder)
 - [The Notes window](#the-notes-window)
 - [Writing notes](#writing-notes)
+- [Live note editing](#live-note-editing)
 - [Daily notes](#daily-notes)
 - [Templates](#templates)
 - [Tasks](#tasks)
@@ -95,6 +96,47 @@ by; the one chosen is linked to at the cursor (typing `[[` does the same,
 the link's text: `[[Compilers|the class]]`. A note is linked by its name,
 and by its path where two have the same name. A name typed that no note has
 is linked to all the same, for a note to come.
+
+## Live note editing
+
+A note is shown finished where you edit it: headings in their colours
+without their `#`s, **bold** and *italic* as such, links as their text,
+quotes and callouts with a bar, boxes for `- [ ]`, math as math, and tables,
+diagrams and pictures drawn in the place of their text. The line the cursor
+is on shows as it is written; so does all of a table, a diagram, a `$$`
+formula or a picture's line while the cursor is anywhere in it. Code blocks
+keep their text and their colours, on a ground of their own.
+
+Only the look changes. The text is as it is in the file, and so is all that
+works on it: Vim's motions and operators, selection, search, undo, several
+cursors, git's marks beside the lines. What is copied from a selection is the
+Markdown. A click goes to the character that is under the mouse, one on a
+task's box ticks it (as **Tick the task on this line** does), and one in a
+table goes to that cell.
+
+It is on for the notes in the [notes folder](#the-notes-folder).
+**Live note editing (on or off)** turns it off, or on, for the file in front,
+which can be any Markdown file; `blit.opt.notes.live = false` leaves notes as
+they are written. A file whose [soft wrap](editing.md#soft-wrap) has been turned off
+shows as it is written too. The preview beside a note (`Cmd+Shift+V`) works
+as before.
+
+In a list or a table some keys do more, as text is typed:
+
+| In | Key | What it does |
+|---|---|---|
+| a list | `Tab`, `Shift+Tab` | the item, with what is under it, goes under the one before it, or out a level |
+| | `Return` | a new item after this one (`- [ ]` after a task); in an empty item, the list ends |
+| | `Option+Up`, `Option+Down` | the item goes before the one above it, or after the one below, with what is under it |
+| a table | `Tab`, `Shift+Tab` | the next cell, or the one before; past the last, a new row |
+| | `Return` | the cell below; under the last row, a new row; in an empty last row, out of the table |
+
+Numbered items are numbered again as they move, and a table's columns are
+lined up again as you go from cell to cell. The same are commands, for any
+Markdown file, with Vim's keys or without: `\N>` and `\N<` (**Indent** and
+**Outdent the list item**), `\Nk` and `\Nj` (**Move the list item up** and
+**down**), `\N.` and `\N,` (**Go to the next table cell** and **the table cell
+before**). `\Nw` is **Live note editing**.
 
 ## Daily notes
 

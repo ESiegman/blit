@@ -1353,6 +1353,69 @@ void wrap_test() {
         check(kept_same, "wrap: kept through random edits with notes, the same as made afresh");
         w5.detach();
     }
+    // Lines drawn otherwise than they are written (a note shown live): here
+    // three from one that starts "T" on are one thing of two rows, and one
+    // that starts "#" is what comes after it. Kept through random edits, the
+    // lines an edit touched and those the look says changed measured again,
+    // the rows are those of a map made afresh.
+    {
+        struct Look final : LineLook {
+            Editor* ed = nullptr;
+            char head(u64 line) const { return line < ed->buf.line_count() && ed->buf.size() > ed->buf.line_start(line) ? ed->buf.text(ed->buf.line_start(line), 1)[0] : 0; }
+            i64 top(u64 line) const {  // (the first of the three it is among)
+                for (u64 l = 0; l <= line; ++l)
+                    if (head(l) == 'T') {
+                        if (line < l + 3) return static_cast<i64>(l);
+                        l += 2;
+                    }
+                return -1;
+            }
+            bool line_look(u64 line, u32, u32* rows, std::vector<u32>* starts, u32* fit) override {
+                if (const i64 t = top(line); t >= 0) {
+                    *rows = static_cast<u64>(t) == line ? 2 : 0;
+                    if (*rows) starts->push_back(kNoText);
+                    return true;
+                }
+                if (head(line) != '#') return false;
+                *rows = 1, *fit = 1;
+                return true;
+            }
+        } look;
+        std::mt19937 roll(11);
+        Editor e6;
+        e6.insert("one\nTable\nof\nthree lines, the last of them long\nafter\n# heading that is longer than a row\n");
+        look.ed = &e6;
+        Wrap w6;
+        w6.set(&e6, 8, nullptr, 0, 14, 4);
+        w6.set_look(&look);
+        std::string rows;
+        for (u64 r = 0; r < w6.rows(); ++r) rows += std::to_string(w6.line_at(r)) + (w6.start_col(r) == LineLook::kNoText ? "+ " : " ");
+        check(rows == "0 1 1+ 4 5 6 ", "wrap: three lines in two rows, a heading in one");
+        check(w6.row_of(4) == 3 && w6.rows_of(2) == 0 && w6.row_at(5, 20) == 4, "wrap: the rows of the lines after them");
+        w6.set(&e6, 8, nullptr, 0, 9, 4);
+        check(w6.rows() == 6, "wrap: as many at another width");
+        bool same6 = true;
+        for (int step = 0; step < 400 && same6; ++step) {
+            static const char* const puts[] = {"", "T", "\n", "\nT", "#", "\n# ", "words and words ", "\n\n"};
+            const u64 at = roll() % (e6.buf.size() + 1), len = roll() % 2 ? std::min<u64>(e6.buf.size() - at, roll() % 10) : 0;
+            e6.replace(at, at + len, puts[roll() % std::size(puts)]);
+            u64 first = 0, last = 0;
+            if (w6.touched(&first, &last)) {
+                std::vector<u64> lines;  // (what draws them knows how far an edit reaches: here, to the end)
+                for (u64 l = first > 2 ? first - 2 : 0; l < e6.buf.line_count(); ++l) lines.push_back(l);
+                w6.again(lines);
+            }
+            Wrap fresh;
+            fresh.set(&e6, 9, nullptr, 0, 9, 4);
+            fresh.set_look(&look);
+            same6 = fresh.rows() == w6.rows();
+            for (u64 r = 0; same6 && r < fresh.rows(); ++r) same6 = fresh.line_at(r) == w6.line_at(r) && fresh.start_col(r) == w6.start_col(r);
+            for (u64 l = 0; same6 && l < e6.buf.line_count(); ++l) same6 = fresh.row_of(l) == w6.row_of(l);
+            fresh.detach();
+        }
+        check(same6, "wrap: lines drawn otherwise kept through random edits, the same as made afresh");
+        w6.detach();
+    }
 }
 
 // A profile's timeline: kept with each sample's time, narrowed to a
@@ -1840,6 +1903,29 @@ void view_test(int seeds) {
     fill_grid(ed.buf, font, g, cells.data());
     guide_grid(ed.buf, g, cells.data(), cache);
     check(lines_at(2) == 0, "no indent lines when they are off");
+    // A row that shows something else than its line's text (a note's line
+    // drawn): its cells, what is selected and marked of the line on those
+    // that stand for it; a row of a block whole or not at all.
+    {
+        const u32 row_cells[] = {101, 102, 103}, row_cols[] = {~0u, 4, 6}, none[] = {~0u, ~0u, ~0u};
+        const GridShown shown[] = {{.row = 1, .cells = row_cells, .cols = row_cols, .count = 3, .last = true, .line = 1, .line_end = 2},
+                                   {.row = 4, .cells = row_cells, .cols = none, .count = 3, .last = true, .block = true, .line = 4, .line_end = 6}};
+        const GridDeco under{1, 6, 7, 2};
+        g.shown = shown;
+        g.decos = {&under, 1};
+        g.has_sel = true, g.sel_line0 = 1, g.sel_col0 = 0, g.sel_line1 = 1, g.sel_col1 = 5;
+        const auto cell = [&](u32 r, u32 c) { return cells[static_cast<size_t>(r) * g.cols + c]; };
+        fill_grid(ed.buf, font, g, cells.data());
+        shown_grid(g, cells.data());
+        check((cell(1, 0) & 0xFF) == 101 && (cell(1, 2) & 0xFF) == 103 && cell(1, 3) == 0, "a row shown otherwise: its own cells, and no more");
+        check(!(cell(1, 0) & kCellSelected) && (cell(1, 1) & kCellSelected) && !(cell(1, 2) & kCellSelected), "what is selected of the line, on the cells that stand for it");
+        check(((cell(1, 2) & kCellDecoMask) >> kCellDecoShift) == 2 && !(cell(1, 1) & kCellDecoMask), "and what is marked");
+        g.sel_line1 = 4, g.sel_col1 = 1;
+        fill_grid(ed.buf, font, g, cells.data());
+        shown_grid(g, cells.data());
+        check((cell(1, 3) & kCellSelected) && (cell(4, 0) & kCellSelected) && (cell(4, 2) & kCellSelected), "its line break; a block selected whole");
+        g.shown = {}, g.decos = {}, g.has_sel = false;
+    }
 
     // A cache kept from frame to frame through random edits (it keeps the
     // rows above where an edit began) marks the same cells as one made

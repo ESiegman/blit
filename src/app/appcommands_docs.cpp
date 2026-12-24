@@ -22,6 +22,7 @@
 #include "appcite.hpp"
 #include "appexport.hpp"
 #include "appnotelinks.hpp"
+#include "appnotelive.hpp"
 #include "apppicturelink.hpp"
 #include "appnotes.hpp"
 #include "applog.hpp"
@@ -60,6 +61,11 @@ BLIT_COMMANDS(Docs, 1500) {
         else notes().tasks();
     });
     cmds.own("Tick the task on this line", {}, [this] { notes().tick_here(); }).needs |= kNeedText;
+    cmds.own("Live note editing (on or off)", {}, [this] { note_live().toggle(); }).state = [this] { return pane_->doc && note_live().on(*pane_->doc) ? 1 : 0; };
+    using Live = NoteLiveFeature;
+    for (const auto& [title, what] : {std::pair{"Indent the list item", Live::kItemIn}, {"Outdent the list item", Live::kItemOut}, {"Move the list item up", Live::kItemUp},
+                                      {"Move the list item down", Live::kItemDown}, {"Go to the next table cell", Live::kCellNext}, {"Go to the table cell before", Live::kCellBefore}})
+        cmds.own(title, {}, [this, what] { note_live().run(what); }).needs |= kNeedText;
     cmds.own("Capture a note\xE2\x80\xA6", {}, [this] { notes().capture(); });
     cmds.own("Follow the link to a note", {}, [this] { note_links().follow_here(); }).needs |= kNeedText;
     cmds.own("Peek at the linked note", {}, [this] { note_links().peek_here(); }).needs |= kNeedText;

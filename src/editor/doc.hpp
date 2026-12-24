@@ -204,6 +204,7 @@ struct Doc {
     std::shared_ptr<struct Minimap> minimap;  // its minimap's tiles (appminimap.cpp)
     std::shared_ptr<struct DocOutline> outline;  // its symbols as last found, for the outline's filter on the minimap (symbolfilter.hpp)
     u64 hl_gen = 0;  // counts up as its syntax colours change
+    signed char live_choice = -1;  // shown finished as it is edited (Live note editing (on or off)): 1 on, 0 off, -1 as notes.live says of a note
     signed char wrap_choice = -1;  // its own soft wrap (Soft wrap (on or off)): 1 on, 0 off, -1 as the settings say
     std::shared_ptr<ImageView> image;  // an image file's tab: drawn over it too (imagetabs.hpp)
     std::shared_ptr<SchView> sch;      // a schematic's tab (appschematic.cpp): its picture is `image`'s

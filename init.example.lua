@@ -337,6 +337,7 @@
 
 ---------------------------------------------------------------- notes
 -- blit.opt.notes.folder = "~/Notes"  -- the folder your notes are in: Markdown files, in any folders inside it
+-- blit.opt.notes.live = true          -- a note shown finished as it is edited, but for the cursor's line; off, as it is written
 
 ---------------------------------------------------------------- the Markdown preview
 -- blit.opt.markdown.web_pictures = false  -- fetch its pictures on the web (kept in blit's cache); off, their alt text shows, as a link

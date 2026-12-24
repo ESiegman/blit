@@ -268,7 +268,7 @@ bool App::layout_carry_out(const LayoutPlan& plan, u32 win) {
 
     std::vector<std::unique_ptr<Pane>> old;
     for (std::unique_ptr<Pane>& p : panes_)
-        if (p->win == win) old.push_back(std::move(p)), old.back()->wrap.reset();
+        if (p->win == win) old.push_back(std::move(p)), old.back()->unwrap();
     for (const auto& [id, d] : docs) d->ed.skip = d->folds.empty() ? nullptr : &d->folds;  // (it may have been one of those splits' soft wrap: made again below)
     std::erase_if(panes_, [](const std::unique_ptr<Pane>& p) { return !p; });
     struct Opens {

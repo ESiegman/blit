@@ -15,6 +15,7 @@
 #include "appplugins.hpp"
 #include "applsp.hpp"
 #include "appmarkdown.hpp"
+#include "appnotelive.hpp"
 #include "appemb.hpp"
 #include "appgit.hpp"
 #include "appremote.hpp"
@@ -886,7 +887,7 @@ void App::gutter_layout(int w, int h, FrameDesc& fd) {
     auto shown_at = [&](u64 line) -> i64 { return static_cast<i64>(folds ? folds->row_of(line) : line); };  // (lines on show: what j and k count)
     const u64 git_key = (((((doc.id * 1000003 + doc.hunks_gen) * 1000003 + doc.blame_gen) * 4 + (shown ? 2 : 0) + (blame ? 1 : 0)) * 2 + (relative ? 1 : 0)) ^ debug_gen_ * 0x9E3779B97F4A7C15ull ^ lsp().marks_gen() * 0xC2B2AE3D27D4EB4Full) +
                         (folds ? (folds->generation() + doc.ed.revision()) * 0x632BE59BD9B4E019ull : 0) + testing().shown_gen() * 0x2545F4914F6CDD1Dull + bookmarks().gen() * 0x8CB92BA72F3D8DD7ull + script_gutter_gen() * 0xD6E8FEB86659FD93ull + speed().gen(doc) * 0x9E6C63D0876A9A47ull + embedded().cubemx_gutter(doc, ~0ull) * 0xA24BAED4963EE407ull +
-                        (wrap ? (wrap->rows() * 31 + wrap->width() + doc.ed.revision()) * 0x9FB21C651E98DF25ull : 0);
+                        (wrap ? (wrap->rows() * 31 + wrap->width() + doc.ed.revision()) * 0x9FB21C651E98DF25ull : 0) + (wrap && wrap->look() ? note_live().gen(pane_->id) * 0x8CF92BA72F3D8DD7ull : 0);
     const bool same_rows = first == t.g_first && lines == t.g_lines && font_->generation() == t.g_font && box.cols == cols && box.rows == rows && git_key == t.g_git;
     const FileCoverage* cov = testing().coverage(doc);  // (the lines a run with coverage ran and missed: their numbers coloured)
     if (same_rows && pane_->cur_line != t.g_current && !blame && !relative && !cov) {
@@ -925,7 +926,7 @@ void App::gutter_layout(int w, int h, FrameDesc& fd) {
             const i64 line = line_at(first + r);
             if (line < 0 || static_cast<u64>(line) >= lines) continue;
             const u64 at = static_cast<u64>(line);
-            const bool head = !wrap || wrap->start_col(first + r) == 0;  // (a wrapped line's first row: its number)
+            const bool head = !wrap || (wrap->look() ? first + r == static_cast<i64>(wrap->row_of(at)) : wrap->start_col(first + r) == 0);  // (a wrapped line's first row: its number)
             // In that last cell, a bar beside lines added or changed since
             // the last commit (beside each of a wrapped line's rows), and a
             // dash where lines were taken out.
