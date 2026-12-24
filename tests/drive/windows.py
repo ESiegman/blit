@@ -1,241 +1,125 @@
-"""A Windows machine over ssh, and a distribution in its WSL: its files with
-their line endings, PowerShell in a terminal, a build with cl and its errors,
-what is not blit's to do there said by name; and the distribution chosen from
-wsl.exe's list. tests/fake-windows.py stands in for the machine (its C: is a
-folder of the test's), and scripts for its programs; the real ones are tried
-on a Windows machine of GitHub's (tests/windows_agent.py).
+"""More windows than the first: a tab moved to a window of its own and back,
+splits in that window, its last tab closed, its close button, and clicks
+and keys there going to its own splits.
+
+Off a display a window has no window of the system's: `window:N` makes the
+script's events and frames window N's (0 the first, then in the order made),
+`windowdump` prints each window's splits and their tabs (the one in front
+starred, ">" before the window with the keyboard), and `dump` the chosen
+window's arrangement as splits.py prints it.
 """
 
-import os
-import re
-import shutil
-import sys
-import tempfile
-import time
-
 import drive
-from chained import kill, say, states
 
-INIT = "blit.opt.lsp.enabled = false\nblit.opt.git.enabled = false\nblit.opt.editor.modal = false\nblit.opt.editor.restore = false\n"
-MAIN = "#include <cstdio>\r\nint main() {\r\n    std::printf(\"hi\\n\");\r\n}\r\n"
-LIST = "  NAME            STATE           VERSION\r\n* Ubuntu-24.04    Running         2\r\n  Debian          Stopped         2\r\n"
-
-SCRIPTS = {
-    # PowerShell: its prompt, and each line said back but for "where".
-    "powershell": r'''[ "$1" = -NoLogo ] || exit 1
-printf 'PS C:\\src\\app> '
-while read -r l; do [ "$l" = where ] && pwd | sed "s|^$BLIT_FAKE_WINDOWS|C:|;s|/|\\\\|g" || echo "said: $l"; printf 'PS C:\\src\\app> '; done
-''',
-    # MSVC's words for an error, and its own copyright line.
-    "cl.exe": r'''echo "Microsoft (R) C/C++ Optimizing Compiler Version 19.50 for x64"
-echo "$1"
-printf 'C:\\src\\app\\%s(3): error C2065: '"'missing'"': undeclared identifier\r\n' "$1"
-printf 'lib\\old.cpp(1,5): warning C4996: '"'old'"': deprecated\r\n'
-exit 2
-''',
-    # wsl.exe: its list in UTF-16, and a program run in a distribution.
-    "wsl.exe": r'''echo "$*" >>"$BLIT_FAKE_WINDOWS/asked"
-case "$1" in
-    --list) cat "$BLIT_FAKE_WINDOWS/distros"; [ -s "$BLIT_FAKE_WINDOWS/distros" ] ;;
-    -d) [ "$2" = Ubuntu-24.04 ] || { printf 'There is no distribution with the supplied name.\r\nError code: Wsl/Service/WSL_E_DISTRO_NOT_FOUND\r\n'; exit 255; }
-        shift 3; HOME="$BLIT_FAKE_WSL_HOME"; export HOME; unset BLIT_FAKE_WINDOWS; exec "$@" ;;
-esac
-''',
-    "apart": r'''shift
-echo "apart" >>"$BLIT_FAKE_WINDOWS/asked"
-exec </dev/null >/dev/null 2>&1
-''',
-}
+INIT = "blit.opt.lsp.enabled = false\nblit.opt.editor.modal = false\n"
+SIZE = "1400x800"
+NEW = "command:Move the tab to a new window"
+HOME = "command:Move the tab to the first window"
 
 
-class Box:
-    """The machine "box": its C:, a project on it, and the home a distribution has."""
-
-    def __init__(self, t):
-        self.t = t
-        self.c = t.path("c")
-        self.app = os.path.join(self.c, "src", "app")
-        self.linux = t.path("linux")
-        for d in (self.c + "/bin", self.c + "/Users/me", self.app + "/lib", self.app + "/.vscode", self.linux + "/code"):
-            os.makedirs(d)
-        for name, script in SCRIPTS.items():
-            t.write("c/bin/" + name, "#!/bin/sh\n" + script)
-            os.chmod(os.path.join(self.c, "bin", name), 0o755)
-        self.distros(LIST)
-        self.put("main.cpp", MAIN)
-        self.put("lib/old.cpp", "int old();\r\n")
-        t.write("linux/code/a.cpp", "int linux;\n")
-        t.init(INIT)
-        self.short = tempfile.mkdtemp(prefix="w")
-        t.env.update(
-            {
-                "BLIT_SSH": os.path.join(t.here, "fake-ssh.sh"),
-                "BLIT_FAKE_WINDOWS": self.c,
-                "BLIT_FAKE_WSL_HOME": self.linux,
-                "BLIT_FAKE_LOG": t.path("connections"),
-                "BLIT_TEST_PYTHON": sys.executable,
-                "BLIT_AGENT_RUN": os.path.join(self.short, "r"),
-                "BLIT_AGENT_IDLE": "600",
-            }
-        )
-
-    def put(self, rel, text):
-        with open(os.path.join(self.app, rel), "w", newline="") as f:
-            f.write(text)
-
-    def got(self, rel):
-        with open(os.path.join(self.app, rel), newline="") as f:
-            return f.read()
-
-    def distros(self, text):
-        with open(self.c + "/distros", "wb") as f:
-            f.write(text.encode("utf-16-le"))
-
-    def asked(self):
-        with open(self.c + "/asked") as f:
-            return [re.sub(r"(--exec) .*", r"\1", l) for l in f.read().splitlines()]
-
-    def connections(self):
-        with open(self.t.path("connections")) as f:
-            return len(f.read().splitlines())
-
-    def end(self):
-        import subprocess
-
-        for home in (self.c, self.linux):
-            r = subprocess.run(["pgrep", "-f", os.path.join(home, ".*blit-agent")], stdout=subprocess.PIPE, text=True)
-            kill(*map(int, r.stdout.split()))
-        shutil.rmtree(self.short, ignore_errors=True)
+def setup(t):
+    t.init(INIT)
+    for f in "abc":
+        t.write("work/%s.txt" % f, "".join("line %d of %s\n" % (i, f) for i in range(100)))
+    T = t.path("work")
+    return T, "open:%s/b.txt;open:%s/c.txt;frame" % (T, T)
 
 
-def test_its_files(t):
-    w = Box(t)
-    try:
-        b = t.blit("ssh://box/C:/src/app/main.cpp", size="1400x800")
-        b("remotewait;frame")
-        t.check("connected, as a Windows machine", states(b) + " " + b.one("remotedump").strip("; "), "box: ready box: ready Windows x86_64")
-        t.check("asked first as any other machine, then in PowerShell's words", w.connections(), 2)
-        b("text:// here;key:Return;key:cmd+S;remotewait;frame")
-        drive.wait_for(lambda: "here" in w.got("main.cpp"))
-        t.check("saved there, its line endings kept", w.got("main.cpp"), "// here\r\n" + MAIN)
-        b.close()
-
-        b = t.blit("ssh://box/C:/src/app/main.cpp", size="1400x800")
-        b("remotewait;frame")
-        t.check("known from then on: asked in PowerShell's words at once", (states(b), w.connections()), ("box: ready", 3))
-        b.close()
-
-        b = t.blit("ssh://box/C:/src/app", size="1400x800")
-        b("remotewait;frame;filter:old;frame")
-        drive.wait_for(lambda: "old.cpp" in b.one("finddump"))
-        t.check("a file found there", b.one("finddump").split(":", 1)[1].strip(), ">lib/old.cpp")
-        b.close()
-    finally:
-        w.end()
+def windows(t, name, script, want, files=("work/a.txt",)):
+    out = [l for l in t.once(script + ";windowdump", *[t.path(f) for f in files], size=SIZE) if l.startswith("windows:")]
+    t.check(name, out[-1] if out else "", want)
 
 
-def test_a_terminal_and_a_build(t):
-    w = Box(t)
-    w.put(".vscode/tasks.json", """{ "version": "2.0.0", "tasks": [
-      { "label": "compile", "type": "shell", "command": "echo not this one", "windows": { "command": "cl.exe", "args": ["main.cpp"] } } ] }""")
-    try:
-        b = t.blit("ssh://box/C:/src/app", size="1400x800")
-        b("remotewait;key:ctrl+`;text:`;frame;termwait:PS C")
-        t.check("a terminal there is PowerShell", say(b, "hello", "said:"), "said: hello")
-        t.check("in the folder open", say(b, "where", "C:\\src\\app").split("PS")[0].strip(), "C:\\src\\app")
-        b.close()
-
-        b = t.blit("ssh://box/C:/src/app", size="1400x800")
-        b("remotewait;buildsettle;buildrun:compile;buildwait;frame")
-        t.check("the task's part for Windows run, and cl's errors read as files there", b.one("problemsdump").split(" | ", 1)[1],
-                "compile 2 \u00b7 failed (exit 2) | file main.cpp | >E 3 'missing': undeclared identifier [C2065] | file lib/old.cpp | W 1:5 'old': deprecated [C4996]")
-        b("command:Go to the next problem;remotewait;frame")
-        t.check("and gone to", b.one("where"), "C:/src/app/main.cpp:3")
-        b.close()
-    finally:
-        w.end()
+def test_a_tab_in_a_window_of_its_own(t):
+    T, three = setup(t)
+    windows(t, "the tab in front goes to a new window, which has the keyboard", three + ";" + NEW, "windows: 0: [a.txt *b.txt] | >1: [*c.txt]")
+    windows(t, "and back to the first window's split", three + ";%s;frame;%s" % (NEW, HOME), "windows: >0: [a.txt b.txt *c.txt]")
+    windows(t, "a second window more, from the first", three + ";%s;window:0;windowfocus;%s" % (NEW, NEW), "windows: 0: [*a.txt] | 1: [*c.txt] | >2: [*b.txt]")
+    windows(t, "the first window's only tab stays", NEW, "windows: >0: [*a.txt]")
 
 
-def said(b, script, has):
-    """What blit says of a command it does not do there."""
-    lines = []
-
-    def ask():
-        a = b._send({"script": script})
-        lines.extend(l for l in a.get("log", []) + a.get("out", []) if has in l)
-        return bool(lines)
-
-    ask()
-    script = "wait:100;frame"
-    drive.wait_for(ask)
-    return lines[-1] if lines else ""
-
-
-def test_what_is_not_there(t):
-    w = Box(t)
-    w.put(".blit/run.json" if os.makedirs(w.app + "/.blit") is None else "", '{ "configurations": [ { "name": "app", "program": "app.exe" } ] }')
-    w.put("app.exe", "MZ")
-    try:
-        b = t.blit("ssh://box/C:/src/app", size="1400x800")
-        b("remotewait;buildsettle;frame")
-        t.check("the debugger", said(b, "command:Start debugging;frame", "Windows"),
-                "blit: blit does not debug on a Windows machine: box builds and runs the program, and a WSL distribution of its (Open a WSL distribution) debugs one")
-        b.close()
-    finally:
-        w.end()
+def test_typing_and_splits_in_another_window(t):
+    T, three = setup(t)
+    b = t.blit(t.path("work/a.txt"), size=SIZE)
+    b(three + ";" + NEW + ";window:1;frame;text:XY;frame")
+    t.check("what is typed goes to the window's split", b.last("window:0;views"), "views: [b.txt#2 0:0 line 0 of b] [c.txt#3 0:2 XYline 0 of c]<")
+    b("window:1;key:cmd+\\;key:Escape;frame")
+    t.check("a split made in the window is the window's", b.last("dump"), "H([c.txt*] | >[untitled*])0.50")
+    t.check("the first window's splits as they were", b.last("window:0;dump"), "[a.txt b.txt*]")
+    # A click in the first window gives it the keyboard back; one in the
+    # other window's split gives that split the keyboard.
+    b("window:0;frame")
+    lay = drive.Layout(b("layoutdump"))
+    b("click:%s;frame" % drive.xy(lay.splits[0].middle()))
+    t.check("a click in the first window: its split has the keyboard", b.last("windowdump"), "windows: >0: [a.txt *b.txt] | 1: [*c.txt] [*untitled]")
+    b("window:1;frame")
+    lay = drive.Layout(b("layoutdump"))
+    t.check("the other window's frame has its own splits alone", len(lay.splits), 2)
+    b("click:%s;frame" % drive.xy(lay.splits[0].middle()))
+    t.check("a click there: that split has the keyboard", b.last("windowdump"), "windows: 0: [a.txt *b.txt] | >1: [*c.txt] [*untitled]")
+    got = b.last("text:Q;window:0;views")
+    t.check("and keys go to it (where the click put its cursor)", "of cQ]<" in got, True)
 
 
-def test_a_wsl_distribution(t):
-    w = Box(t)
-    try:
-        b = t.blit("ssh://box/C:/src/app", size="1400x800")
-        b("remotewait;frame;command:Open a WSL distribution\u2026;frame")
-        drive.wait_for(lambda: "Ubuntu" in b.one("finddump"))
-        t.check("its distributions, each with its home and the folder in front", b.one("finddump"),
-                "pick [] 4 : >Ubuntu-24.04 Ubuntu-24.04  /mnt/c/src/app Debian Debian  /mnt/c/src/app")
-        t.check("and how each is", b.one("findnotes"), "Running, WSL 2, the default | the folder in front | Stopped, WSL 2 | the folder in front")
-        b("key:Return;frame")
-        drive.wait_for(lambda: b("frame") is not None and "wsl:" in states(b) and "ready" in states(b).split("wsl:")[1])
-        t.check("the one chosen opens, through its machine", states(b), "box: ready; wsl:Ubuntu-24.04@box: ready")
-        b("wait:300;remotewait;frame")
-        t.check("at its user's home", b.one("workdirdump"), "wsl://Ubuntu-24.04@box" + w.linux)
-        t.check("kept running there, as wsl.exe was asked", sorted(set(w.asked())), ["--list --verbose", "-d Ubuntu-24.04 --exec", "apart"])
-        b.close()
-
-        b = t.blit("wsl://Ubuntu-24.04@box" + w.linux + "/code/a.cpp", size="1400x800", env={"BLIT_TERM_SHELL": "exec env PS1='$ ' /bin/sh -i"})
-        b("remotewait;frame;text:// in it;key:Return;key:cmd+S;remotewait;frame")
-        drive.wait_for(lambda: "in it" in open(w.linux + "/code/a.cpp").read())
-        t.check("a file of its", open(w.linux + "/code/a.cpp").read(), "// in it\nint linux;\n")
-        b("key:ctrl+`;text:`;frame;termwait:$")
-        t.check("a terminal there: the distribution's own shell", say(b, "echo home:$HOME", "home:/"), "home:" + w.linux)
-        b.close()
-
-        b = t.blit("wsl://none@box/home/me")
-        b("remotewait;frame")
-        t.check("one that is not there: in wsl.exe's words", states(b), "box: ready; wsl:none@box: failed: cannot connect to wsl:none@box: There is no distribution with the supplied name.")
-        b.close()
-
-        w.distros("")
-        b = t.blit("ssh://box/C:/src/app")
-        b("remotewait;frame")
-        t.check("none installed: said", said(b, "command:Open a WSL distribution\u2026;frame", "WSL"), "blit: No WSL distribution is installed on box (wsl --install -d Ubuntu, in a terminal there)")
-        b.close()
-    finally:
-        w.end()
+def test_closing_another_window(t):
+    T, three = setup(t)
+    windows(t, "its last tab closed: the window goes, the keyboard back in the first", three + ";%s;window:1;frame;key:cmd+W;frame" % NEW, "windows: >0: [a.txt *b.txt]")
+    windows(t, "its close button: its tabs back in the first window", three + ";%s;window:1;key:cmd+T;frame;windowclose;frame" % NEW, "windows: >0: [a.txt b.txt c.txt *untitled]")
+    windows(t, "Cmd+Shift+W on its only split: the same", three + ";%s;window:1;frame;key:cmd+shift+W;frame" % NEW, "windows: >0: [a.txt b.txt *c.txt]")
+    windows(t, "brought to the front, it takes the keyboard", three + ";%s;window:0;windowfocus;window:1;windowfocus" % NEW, "windows: 0: [a.txt *b.txt] | >1: [*c.txt]")
+    windows(t, "and the first window back", three + ";%s;window:1;windowfocus;window:0;windowfocus" % NEW, "windows: >0: [a.txt *b.txt] | 1: [*c.txt]")
 
 
-def test_a_machine_with_no_windows(t):
-    w = Box(t)
-    del t.env["BLIT_FAKE_WINDOWS"]
-    t.env["BLIT_FAKE_HOME"] = w.linux
-    try:
-        b = t.blit("ssh://box" + w.linux + "/code")
-        b("remotewait;frame")
-        t.check("WSL asked of a Linux machine", said(b, "command:Open a WSL distribution\u2026;frame", "WSL"), "blit: box is not a Windows machine: WSL is Windows's")
-        b.close()
-        b = t.blit("wsl://Ubuntu@box/home/me")
-        b("remotewait;frame")
-        t.check("a distribution on one", states(b), "box: ready; wsl:Ubuntu@box: failed: box has no wsl.exe: it is not a Windows machine")
-        b.close()
-    finally:
-        w.end()
+def test_kept_in_the_session(t):
+    # A window of its own is not kept: its tabs come back beside the first
+    # window's splits.
+    T, three = setup(t)
+    out = [l for l in t.once("folder:%s;%s;%s;sessiondump" % (T, three, NEW), t.path("work/a.txt"), size=SIZE) if (l.startswith("file\t") and "c.txt" in l) or l.startswith("H\t")]
+    t.check("the other window's tab in the session, beside the first window's", [l.split("\t")[0] for l in out], ["H", "file"])
+
+
+def test_a_layout_put_in_place(t):
+    # A saved layout put in place takes every window's tabs into the first.
+    T, three = setup(t)
+    windows(t, "the other window's tabs in the first window, arranged as the layout says", "folder:%s;%s;lua:blit.layout.save('two');%s;window:1;lua:blit.layout.restore('two');frame" % (T, three, NEW), "windows: >0: [a.txt b.txt *c.txt]")
+
+
+def test_a_tab_dragged_out_of_the_window(t):
+    T, three = setup(t)
+    b = t.blit(t.path("work/a.txt"), size=SIZE)
+    b(three)
+    lay = drive.Layout(b("layoutdump"))
+    tab = lay.splits[0].tab("c.txt")
+    b("click:%s;drag:%d,%d;drag:%d,%d;drag:-40,-30;release;frame" % (drive.xy(tab), tab[0] + 10, tab[1] + 10, tab[0] + 40, tab[1] + 60))
+    t.check("let go outside the window: a window of its own", b.last("windowdump"), "windows: 0: [a.txt *b.txt] | >1: [*c.txt]")
+    b("window:1;frame")
+    lay = drive.Layout(b("layoutdump"))
+    tab = lay.splits[0].tab("c.txt")
+    b("click:%s;drag:%d,%d;drag:-40,-30;release;frame" % (drive.xy(tab), tab[0] + 10, tab[1] + 10))
+    t.check("the window's only tab dragged out: the window is what moves, nothing else", b.last("windowdump"), "windows: 0: [a.txt *b.txt] | >1: [*c.txt]")
+    b("window:0;frame")
+    lay = drive.Layout(b("layoutdump"))
+    tab = lay.splits[0].tab("a.txt")
+    b("click:%s;drag:%d,%d;drag:%d,%d;release;frame" % (drive.xy(tab), tab[0] + 10, tab[1] + 10, tab[0] + 20, lay.window[1] + 40))
+    t.check("out at the bottom: a second window", b.last("windowdump"), "windows: 0: [*b.txt] | 1: [*c.txt] | >2: [*a.txt]")
+    b("window:0;frame")
+    lay = drive.Layout(b("layoutdump"))
+    tab = lay.splits[0].tab("b.txt")
+    b("click:%s;drag:%d,%d;drag:-40,-30;release;frame" % (drive.xy(tab), tab[0] + 10, tab[1] + 10))
+    t.check("the first window's last tab stays", b.last("windowdump"), "windows: >0: [*b.txt] | 1: [*c.txt] | 2: [*a.txt]")
+
+
+def test_a_tabs_menu(t):
+    T, three = setup(t)
+    b = t.blit(t.path("work/a.txt"), size=SIZE)
+    b(three)
+    lay = drive.Layout(b("layoutdump"))
+    b("rclick:%s" % drive.xy(lay.splits[0].tab("a.txt")))
+    t.check("a right click on a tab: its menu", "Move to a new window" in b.last("contextdump"), True)
+    b("contextpick:Move to a new window;frame")
+    t.check("chosen: that tab (not the one in front) in a window of its own", b.last("windowdump"), "windows: 0: [*b.txt c.txt] | >1: [*a.txt]")
+    b("window:1;frame")
+    lay = drive.Layout(b("layoutdump"))
+    b("rclick:%s" % drive.xy(lay.splits[0].tab("a.txt")))
+    b("contextpick:Move to the first window;frame")
+    t.check("and back, from its menu there", b.last("windowdump"), "windows: >0: [b.txt c.txt *a.txt]")

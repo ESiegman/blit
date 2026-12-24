@@ -9,6 +9,7 @@
 // with nowhere to go.
 #include "buildscan.hpp"
 #include "strutil.hpp"
+#include "windowshost.hpp"
 
 #include <algorithm>
 #include <cctype>
@@ -26,6 +27,12 @@ bool upper(char c) { return c >= 'A' && c <= 'Z'; }
 bool lower(char c) { return c >= 'a' && c <= 'z'; }
 
 std::string_view trim(std::string_view s) { return str_trim(s, " \t"); }
+
+// A message without the project MSBuild ends each with: "... [C:/a/hi.vcxproj]".
+std::string_view without_project(std::string_view m) {
+    const size_t open = m.rfind(" [");
+    return open != std::string_view::npos && m.ends_with("proj]") ? trim(m.substr(0, open)) : m;
+}
 
 // The digits at s[*at] as a number, *at moved past them; false if there are none.
 bool number_at(std::string_view s, size_t* at, u32* n) {
@@ -46,7 +53,7 @@ struct Place {
     u32 line = 0, col = 0;
 };
 bool place_at_start(std::string_view s, Place* p, bool spaces = true) {
-    const size_t c = s.find(':');
+    const size_t c = s.find(':', windows_folder(s) ? 3 : 0);
     if (c == 0 || c == std::string_view::npos || c + 1 >= s.size() || !digit(s[c + 1]) || s[0] == ' ') return false;
     p->path = s.substr(0, c);
     if (!spaces && p->path.find(' ') != std::string_view::npos) return false;
@@ -304,7 +311,22 @@ bool BuildScan::tool_place(std::string_view text) {
         if (BuildProblem* p = add(trim(text.substr(7)), 1, 0, 2, "fixed by " + tool_hook_name_)) p->code = tool_hook_id_;
         return true;
     }
-    const size_t c = text.find(':');
+    // MSVC's linker and its command line, with no place in a file: "a.obj :
+    // error LNK2019: ...", "LINK : fatal error LNK1104: ...", "cl : Command line error D8021 : ...".
+    for (const std::string_view mark : {" : error LNK", " : fatal error LNK", " : warning LNK", " : Command line error D"})
+        if (const size_t at = text.find(mark); at != std::string_view::npos && at < 512) {
+            const std::string_view from = text.substr(at + mark.size());
+            const size_t n = from.find_first_not_of("0123456789");
+            if (n == 0 || n == std::string_view::npos || !(from.substr(n).starts_with(": ") || from.substr(n).starts_with(" : "))) continue;
+            const std::string who(text.substr(0, at));
+            const std::string_view name = std::string_view(who).substr(who.rfind('/') + 1);
+            const bool own = name == "LINK" || name == "cl";
+            if (BuildProblem* p = add(mark.ends_with('D') ? "cl" : "link", 1, 0, mark.contains("warning") ? 2 : 1,
+                                      without_project(trim(from.substr(from.find(": ") + 2))) + (own ? "" : " (" + std::string(name) + ")")))
+                p->code = std::string(mark.ends_with('D') ? "D" : "LNK") + std::string(from.substr(0, n));
+            return true;
+        }
+    const size_t c = text.find(':', windows_folder(text) ? 3 : 0);  // (past a drive's own)
     if (c != std::string_view::npos) {
         // ld's "/usr/bin/ld: message", and the line under its "in function" (with no name before it).
         if (c + 1 < text.size() && text[c + 1] == ' ' && linker(text.substr(0, c))) return tool_ld(text.substr(c + 2), true);
@@ -386,7 +408,7 @@ bool BuildScan::tool_place(std::string_view text) {
                     if (const size_t colon = m.find(": "); m.starts_with(' ') && colon != std::string_view::npos && m.substr(1, colon - 1).find(' ') == std::string_view::npos)
                         code = m.substr(1, colon - 1), m = m.substr(colon);
                     if (m.starts_with(": ")) {
-                        set(tool_problem_, text.substr(0, open), line, col, sev, trim(m.substr(2)), code);
+                        set(tool_problem_, text.substr(0, open), line, col, sev, without_project(trim(m.substr(2))), code);
                         tool_held_ = code.starts_with("TS") ? kHeldTsc : kHeldNotes;  // (TypeScript's "src/a.ts(3,5): error TS2322: ...")
                         return true;
                     }

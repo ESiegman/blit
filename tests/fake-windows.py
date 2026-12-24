@@ -42,9 +42,9 @@ def mapped(b, was, to):
     """Each string of a message (its length, then its bytes) with `was` in it, with `to` there instead."""
     out, done, at = b"", 0, 0
     while (at := b.find(was, max(at, done))) >= 0:
-        for start in range(done, at - 3):
+        for start in [at - 4, *range(done, at - 4)]:
             n = struct.unpack_from("<I", b, start)[0]
-            if at - start - 4 + len(was) <= n <= len(b) - start - 4 and (start + 4 == at or 32 <= b[start + 4] < 127):
+            if start >= done and at - start - 4 + len(was) <= n <= len(b) - start - 4 and (start + 4 == at or 32 <= b[start + 4] < 127):
                 text = b[start + 4:start + 4 + n].replace(was, to)
                 out += b[done:start] + struct.pack("<I", len(text)) + text
                 done = start + 4 + n

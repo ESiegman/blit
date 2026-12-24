@@ -4,7 +4,6 @@
 #include <cstdio>
 #include <cstdlib>
 #include <string>
-#include <unistd.h>
 #include <vector>
 
 #include "base64.hpp"
@@ -54,9 +53,8 @@ int main() {
     // ---- which are Windows machines
     for (const char* s : {"Windows x86_64", "MINGW64_NT-10.0-22631 x86_64", "MSYS_NT-10.0-26100 x86_64", "CYGWIN_NT-10.0 x86_64"}) check(s, windows_system(s) ? "yes" : "no", "yes");
     for (const char* s : {"Linux x86_64", "Darwin arm64", ""}) check(s, windows_system(s) ? "yes" : "no", "no");
-    char dir[] = "/tmp/blit-windowshost-XXXXXX";
-    if (!::mkdtemp(dir)) return 1;
-    ::setenv("BLIT_STATE_DIR", dir, 1);
+    const char* const tmp = std::getenv("TMPDIR");
+    ::setenv("BLIT_STATE_DIR", (std::string(tmp ? tmp : "/tmp") + "/state").c_str(), 1);
     check("not known yet", windows_host("box") ? "yes" : "no", "no");
     windows_host_note("box", true);
     windows_host_note("me@lab:2222", true);
@@ -81,19 +79,24 @@ int main() {
     check("a Windows folder", std::string(windows_folder("/C:/x") ? "1" : "0") + (windows_folder("/C:") ? "1" : "0") + (windows_folder("/C:x") ? "1" : "0") + (windows_folder("/home") ? "1" : "0"), "1100");
 
     // ---- lines
-    check("MSVC's, and a place after it", line("C:\\src\\a.cpp(12): error C2065: 'x'", 4), "/C:/src/a.cpp(12): error C2065: 'x' @s");
+    check("MSVC's, and a place after it", line("C:\\src\\a.cpp(12): error C2065: 'x'", 5), "/C:/src/a.cpp(12): error C2065: 'x' @c");
     check("a place before one", line("see C:\\a.h", 1), "see /C:/a.h @e");
     check("spaces and (x86)", line("C:\\Program Files (x86)\\VC\\inc\\vector(300,5): warning C4244", 0), "/C:/Program Files (x86)/VC/inc/vector(300,5): warning C4244 @C");
     check("two, one in brackets", line("C:/a/b.cpp(5): note [C:\\a\\b.vcxproj]", 0), "/C:/a/b.cpp(5): note [/C:/a/b.vcxproj] @C");
-    check("one after the other", line("C:\\a C:\\b\\c", 9), "/C:/a /C:/b/c @b");
-    check("as blit gave it", line("cd '/C:/src/x'", 9), "cd '/C:/src/x' @s");
-    check("no paths", line("a:\\ is not b:c, http://x/C:/y, abC:\\d", 0), "/A:/ is not b:c, http://x/C:/y, abC:\\d @/");
+    check("one after the other", line("C:\\a C:\\b\\c", 8), "/C:/a /C:/b/c @b");
+    check("as blit gave it", line("cd '/C:/src/x'", 8), "cd '/C:/src/x' @s");
+    check("no paths", line("a:\\ is not b:c, http://x/C:/y, abC:\\d", 0), "/A:/ is not b:c, http://x/C:/y, abC:\\d @A");
 
     // ---- problems
     check("cl's", problems("ssh://box/C:/src/app", "main.cpp\r\nC:\\src\\app\\main.cpp(5): error C2065: 'missing': undeclared identifier\r\nlib\\b.cpp(7,3): warning C4996: 'old': deprecated\r\n"),
           "E ssh://box/C:/src/app/main.cpp:5:0 C2065 'missing': undeclared identifier\nW ssh://box/C:/src/app/lib/b.cpp:7:3 C4996 'old': deprecated\n");
     check("MSBuild's", problems("ssh://box/C:/src/app", "C:\\src\\app\\main.cpp(5,13): error C2065: 'missing': undeclared identifier [C:\\src\\app\\build\\hi.vcxproj]\r\n"),
-          "E ssh://box/C:/src/app/main.cpp:5:13 C2065 'missing': undeclared identifier [/C:/src/app/build/hi.vcxproj]\n");
+          "E ssh://box/C:/src/app/main.cpp:5:13 C2065 'missing': undeclared identifier\n");
+    check("its linker's", problems("ssh://box/C:/src/app",
+          "main.obj : error LNK2019: unresolved external symbol \"int __cdecl f(void)\" [C:\\src\\app\\build\\hi.vcxproj]\r\nC:\\src\\app\\build\\hi.exe : fatal error LNK1120: 1 unresolved externals\r\n"
+          "LINK : fatal error LNK1104: cannot open file 'x.lib'\r\ncl : Command line error D8021 : invalid numeric argument '/Wx'\r\n"),
+          "E ssh://box/C:/src/app/link:1:0 LNK2019 unresolved external symbol \"int __cdecl f(void)\" (main.obj)\nE ssh://box/C:/src/app/link:1:0 LNK1120 1 unresolved externals (hi.exe)\n"
+          "E ssh://box/C:/src/app/link:1:0 LNK1104 cannot open file 'x.lib'\nE ssh://box/C:/src/app/cl:1:0 D8021 invalid numeric argument '/Wx'\n");
     check("GCC's there", problems("ssh://box/C:/src/app", "C:/src/app/a.cpp:3:5: error: no\n"), "E ssh://box/C:/src/app/a.cpp:3:5  no\n");
     check("CMake's", problems("ssh://box/C:/src/app", "CMake Error at C:/src/app/x.cmake:3 (message):\n  no\n\n"), "E ssh://box/C:/src/app/x.cmake:3:0  no\n");
     check("on another system a backslash is a letter", problems("ssh://box/src", "a\\b.cpp:3:5: error: no\n"), "E ssh://box/src/a\\b.cpp:3:5  no\n");

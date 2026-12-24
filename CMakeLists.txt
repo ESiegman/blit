@@ -1316,7 +1316,7 @@ if(BLIT_DEV)
     # Two hops away: a container and a batch job's node reached through an ssh machine, their terminals, language server and debugger, the middle machine lost and back.
     blit_drive_test(chained)
     # A Windows machine over ssh, a stand-in for one: its files, PowerShell, a build's errors, and a distribution in its WSL.
-    blit_drive_test(windows)
+    blit_drive_test(windowsmachine)
     # The status bar's parts and clicks, a language with no colours, the window's title.
     blit_drive_test(status)
     # Which language a file is, what init.lua says of languages, and the ones built in.
