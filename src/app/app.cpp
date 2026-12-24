@@ -12,6 +12,7 @@
 #include "appterm.hpp"
 #include "appdebug.hpp"
 #include "appdebugdata.hpp"
+#include "appprecision.hpp"
 #include "applsp.hpp"
 #include "appconfigsync.hpp"
 #include "appdesktop.hpp"
@@ -2413,6 +2414,7 @@ void App::layout(int w, int h, FrameDesc& fd) {
     assembly().isa_marks(fd);   // GPU kernels' registers and memory after their definitions
     hdl().hdl_wave_marks(fd, *font_);  // the values at a wave tab's cursor, after the design's lines that name them
     hdl().cdc_marks(fd, *font_);       // each signal's width and clock domain, after the line that declares it
+    precision().marks(fd, *font_);     // the lines that lose precision (appprecision.cpp)
     sv().cov_marks(fd, *font_);    // a coverpoint's functional coverage after its line (appsv.cpp)
     if (first) {
         hdl().schematic_wave_follow();
@@ -3488,6 +3490,7 @@ void App::on_key(const SDL_KeyboardEvent& k) {
         if (pio().key(k)) return;            // the PIO tab (apppio.cpp)
         if (bram().key(k)) return;           // a memory file's rows (appbram.cpp)
         if (chip().key(k)) return;           // a chip's interrupts and DMA rings (appchip.cpp)
+        if (precision().key(k)) return;      // a line of the precision report (appprecision.cpp)
         if (debug_data().key(k)) return;     // the vector registers' lanes, a log point's line (appdebugdata.cpp)
         if (regs().key(k)) return;           // two memory snapshots compared (appregs.cpp)
         if (itrace().key(k)) return;         // an instruction trace (appitrace.cpp)

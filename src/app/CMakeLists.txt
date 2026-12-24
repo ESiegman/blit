@@ -196,6 +196,7 @@ add_executable(blit
   appplugin.cpp
   appppk2.cpp
   apppr.cpp
+  appprecision.cpp
   appprobe.cpp
   appprofile.cpp
   appprofiles.cpp

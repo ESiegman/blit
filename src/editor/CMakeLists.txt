@@ -348,6 +348,10 @@ target_sources(blit PRIVATE
   plotfiles.cpp
   pngwrite.cpp
   postfix.cpp
+  precision.cpp
+  precisionherbgrind.cpp
+  precisionverrou.cpp
+  precisionview.cpp
   probes.cpp
   profnames.cpp
   profread.cpp

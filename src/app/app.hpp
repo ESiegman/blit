@@ -255,6 +255,7 @@ class LeaderFeature;
 class DesktopFeature;
 class LspFeature;
 class DebugDataFeature;
+class PrecisionFeature;
 class DebugFeature;
 class TermsFeature;
 class FindFeature;
@@ -2078,6 +2079,7 @@ private:
     BramFeature& bram();
     FlashLayoutFeature& flash_layout();
     DebugDataFeature& debug_data();
+    PrecisionFeature& precision();
     Ppk2Feature& ppk2();
     ScpiFeature& scpi();
     OscilloscopeFeature& oscilloscope();

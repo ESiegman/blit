@@ -128,6 +128,7 @@ may differ from it in a way the stand-in does not show.
 | KiCad schematics | kicad-cli 9.0.8, KiCad 9's symbol libraries | Dec 2026 | The nets blit reads match kicad-cli's |
 | KiCad linked | KiCad 9.0.8's schematic and PCB editors, on Linux; files saved by KiCad 10.0.6 | Dec 2026 | Nets, parts and pins lit both ways, by its editors' ports and by its API; a signal followed over the KiCad 10 files |
 | ABI checks | libabigail 2.4, abi-dumper 1.2, abi-compliance-checker 2.3, on Linux | Dec 2026 | A C++ and a C library compared with an older version by both: functions removed, fields moved, what is only new |
+| Lines that lose precision | Herbgrind (Valgrind 3.15) and Verrou 2.7.0, on Linux x86-64 | Dec 2026 | The smaller root of a quadratic: the subtraction that cancels found by both, and the results it spoils led back to it and to the `sqrt` before it (`tests/precision` is these runs) |
 | Mutation testing | mutmut 3.10, a StrykerJS 9 report | Dec 2026 | Surviving mutants shown at their lines |
 | CPU energy | perf 7.0, with and without permission | Dec 2026 | perf's output read (the machine's RAPL counter read 0, so no real figure yet) |
 

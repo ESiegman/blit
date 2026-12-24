@@ -1,0 +1,662 @@
+looking for digits that cancel
+
+==blit== status
+0
+
+==blit== out
+2.7178571429
+1.0000003385e-05
+1.0000076145e-06
+9.9651515484e-08
+7.4505805969e-09
+
+==blit== err
+==758== Interlibm counter ( ROUNDINGMODE=NATIVE )
+==758== 		 Total 	Instrumented
+==758== ---------------------------------------------------
+==758== sqrt		4	4
+==758==  `- dbl 	4	4
+
+==blit== log
+==758== Verrou, Check floating-point rounding errors
+==758== Copyright (C) 2014-2019, EDF (F. Fevotte & B. Lathuiliere). 2019-2026, EDF (B. Lathuiliere). 2020-2021, TriScale innov (F. Fevotte)
+==758==  
+==758== Using Valgrind-3.26.0.verrou-2.7.0 and LibVEX; rerun with -h for copyright info
+==758== Command: /root/rec/root
+==758== Parent PID: 755
+==758== 
+==758== First seed : 503970
+==758== Backend verrou : 1.x-dev
+==758== Backend mcaquad : 1.x-dev
+==758== Backend checkcancellation : 1.x-dev
+==758== Backend check_float_max : 1.x-dev
+==758== Backend checkdenorm : 1.x-dev
+==758== Instrumented operations :
+==758== 	add : yes
+==758== 	sub : yes
+==758== 	mul : yes
+==758== 	div : yes
+==758== 	mAdd : no
+==758== 	mSub : no
+==758== 	sqrt : yes
+==758== 	cmp : no
+==758== 	conv : yes
+==758== 	max : no
+==758== 	min : no
+==758== Instrumented vectorized operations :
+==758== 	scal : no
+==758== 	llo  : yes
+==758== 	vec2  : yes
+==758== 	vec4  : yes
+==758== 	vec8  : yes
+==758== 	unk  : yes
+==758== Instrumented type :
+==758== 	flt : yes
+==758== 	dbl : yes
+==758== 	ldbl : no
+==758== Backend verrou simulating NATIVE rounding mode
+==758== EXCLUDE DETECTED: /opt/verrou/libexec/valgrind/vgpreload_verrou-amd64-linux.so
+==758== EXCLUDE DETECTED: /usr/lib/x86_64-linux-gnu/libm-2.31.so
+==758== EXCLUDE DETECTED: /usr/lib/x86_64-linux-gnu/libquadmath.so.0.0.0
+==758== EXCLUDE DETECTED: /usr/lib/x86_64-linux-gnu/libgcc_s.so.1
+==758== Using exclusion rule: *	/usr/lib/x86_64-linux-gnu/libm-2.31.so
+==758== Using exclusion rule: *	/opt/verrou/libexec/valgrind/vgpreload_verrou-amd64-linux.so
+==758== Using exclusion rule: *	/usr/lib/x86_64-linux-gnu/libgcc_s.so.1
+==758== Using exclusion rule: *	/usr/lib/x86_64-linux-gnu/libquadmath.so.0.0.0
+==758== Cancellation: 
+==758==    at 0x40011A2: small_root (/root/rec/root.c:8)
+==758==    by 0x400123C: main (/root/rec/root.c:17)
+==758== 
+==758== 
+==758==  ---------------------------------------------------------------------
+==758==  Operation                            Instruction count
+==758==   `- Precision
+==758==       `- Vectorization          Total             Instrumented
+==758==  ---------------------------------------------------------------------
+==758==  add                        8                        8          (100%)
+==758==   `- dbl                        8                        8      (100%)
+==758==       `- llo                        8                        8  (100%)
+==758==  ---------------------------------------------------------------------
+==758==  sub                        8                        8          (100%)
+==758==   `- dbl                        8                        8      (100%)
+==758==       `- llo                        8                        8  (100%)
+==758==  ---------------------------------------------------------------------
+==758==  mul                        8                        8          (100%)
+==758==   `- dbl                        8                        8      (100%)
+==758==       `- llo                        8                        8  (100%)
+==758==  ---------------------------------------------------------------------
+==758==  div                       12                       12          (100%)
+==758==   `- dbl                       12                       12      (100%)
+==758==       `- llo                       12                       12  (100%)
+==758==  ---------------------------------------------------------------------
+==758==  cmp                       15                        0          (  0%)
+==758==   `- dbl                       15                        0      (  0%)
+==758==       `- scal                      15                        0  (  0%)
+==758==  ---------------------------------------------------------------------
+==758== Dumping list of included sources to `/tmp/tmp.XRhTk2dflp/src'... OK.
+==758== Dumping list of included sources to `/tmp/tmp.XRhTk2dflp/cc'... OK.
+==758== ERROR SUMMARY: 4 errors from 1 contexts (suppressed: 0 from 0)
+==758== 
+==758== 4 errors in context 1 of 1:
+==758== Cancellation: 
+==758==    at 0x40011A2: small_root (/root/rec/root.c:8)
+==758==    by 0x400123C: main (/root/rec/root.c:17)
+==758== 
+==758== ERROR SUMMARY: 4 errors from 1 contexts (suppressed: 0 from 0)
+
+==blit== cc
+root.c	8	small_root
+
+==blit== src
+Interlibmath/interlibmath.cxx	1690	sqrt
+root.c	16	main
+root.c	10	small_root
+root.c	9	small_root
+root.c	8	small_root
+root.c	7	main
+root.c	14	main
+running it again, to see what differs by itself
+
+==blit== status
+0
+
+==blit== out
+2.7178571429
+1.0000003385e-05
+1.0000076145e-06
+9.9651515484e-08
+7.4505805969e-09
+
+==blit== err
+==772== Interlibm counter ( ROUNDINGMODE=NATIVE )
+==772== 		 Total 	Instrumented
+==772== ---------------------------------------------------
+==772== sqrt		4	4
+==772==  `- dbl 	4	4
+
+==blit== log
+==772== ERROR SUMMARY: 0 errors from 0 contexts (suppressed: 0 from 0)
+looking for 30 bits that cancel
+
+==blit== status
+0
+
+==blit== out
+2.7178571429
+1.0000003385e-05
+1.0000076145e-06
+9.9651515484e-08
+7.4505805969e-09
+
+==blit== err
+==780== Interlibm counter ( ROUNDINGMODE=NATIVE )
+==780== 		 Total 	Instrumented
+==780== ---------------------------------------------------
+==780== sqrt		4	4
+==780==  `- dbl 	4	4
+
+==blit== log
+==780== ERROR SUMMARY: 0 errors from 0 contexts (suppressed: 0 from 0)
+
+==blit== cc
+root.c	8	small_root
+looking for 40 bits that cancel
+
+==blit== status
+0
+
+==blit== out
+2.7178571429
+1.0000003385e-05
+1.0000076145e-06
+9.9651515484e-08
+7.4505805969e-09
+
+==blit== err
+==789== Interlibm counter ( ROUNDINGMODE=NATIVE )
+==789== 		 Total 	Instrumented
+==789== ---------------------------------------------------
+==789== sqrt		4	4
+==789==  `- dbl 	4	4
+
+==blit== log
+==789== ERROR SUMMARY: 0 errors from 0 contexts (suppressed: 0 from 0)
+
+==blit== cc
+root.c	8	small_root
+looking for 50 bits that cancel
+
+==blit== status
+0
+
+==blit== out
+2.7178571429
+1.0000003385e-05
+1.0000076145e-06
+9.9651515484e-08
+7.4505805969e-09
+
+==blit== err
+==798== Interlibm counter ( ROUNDINGMODE=NATIVE )
+==798== 		 Total 	Instrumented
+==798== ---------------------------------------------------
+==798== sqrt		4	4
+==798==  `- dbl 	4	4
+
+==blit== log
+==798== ERROR SUMMARY: 0 errors from 0 contexts (suppressed: 0 from 0)
+
+==blit== cc
+root.c	8	small_root
+looking for 64 bits that cancel
+
+==blit== status
+0
+
+==blit== out
+2.7178571429
+1.0000003385e-05
+1.0000076145e-06
+9.9651515484e-08
+7.4505805969e-09
+
+==blit== err
+==807== Interlibm counter ( ROUNDINGMODE=NATIVE )
+==807== 		 Total 	Instrumented
+==807== ---------------------------------------------------
+==807== sqrt		4	4
+==807==  `- dbl 	4	4
+
+==blit== log
+==807== ERROR SUMMARY: 0 errors from 0 contexts (suppressed: 0 from 0)
+
+==blit== cc
+rounding every operation at random
+
+==blit== status
+0
+
+==blit== out
+2.7178571429
+9.9999961094e-06
+1.0000076145e-06
+1.0058283806e-07
+1.4901161194e-08
+
+==blit== err
+==816== Interlibm counter ( ROUNDINGMODE=RANDOM )
+==816== 		 Total 	Instrumented
+==816== ---------------------------------------------------
+==816== sqrt		4	4
+==816==  `- dbl 	4	4
+
+==blit== log
+==816== ERROR SUMMARY: 0 errors from 0 contexts (suppressed: 0 from 0)
+rounding every operation at random
+
+==blit== status
+0
+
+==blit== out
+2.7178571429
+9.9999961094e-06
+1.0000076145e-06
+9.9651515484e-08
+7.4505805969e-09
+
+==blit== err
+==828== Interlibm counter ( ROUNDINGMODE=RANDOM )
+==828== 		 Total 	Instrumented
+==828== ---------------------------------------------------
+==828== sqrt		4	4
+==828==  `- dbl 	4	4
+
+==blit== log
+==828== ERROR SUMMARY: 0 errors from 0 contexts (suppressed: 0 from 0)
+rounding every operation at random
+
+==blit== status
+0
+
+==blit== out
+2.7178571429
+1.0000003385e-05
+1.0000076145e-06
+9.9651515484e-08
+1.4901161194e-08
+
+==blit== err
+==836== Interlibm counter ( ROUNDINGMODE=RANDOM )
+==836== 		 Total 	Instrumented
+==836== ---------------------------------------------------
+==836== sqrt		4	4
+==836==  `- dbl 	4	4
+
+==blit== log
+==836== ERROR SUMMARY: 0 errors from 0 contexts (suppressed: 0 from 0)
+rounding every operation at random
+
+==blit== status
+0
+
+==blit== out
+2.7178571429
+9.9999961094e-06
+9.9994940683e-07
+1.0058283806e-07
+1.4901161194e-08
+
+==blit== err
+==848== Interlibm counter ( ROUNDINGMODE=RANDOM )
+==848== 		 Total 	Instrumented
+==848== ---------------------------------------------------
+==848== sqrt		4	4
+==848==  `- dbl 	4	4
+
+==blit== log
+==848== ERROR SUMMARY: 0 errors from 0 contexts (suppressed: 0 from 0)
+rounding every operation at random
+
+==blit== status
+0
+
+==blit== out
+2.7178571429
+9.9999961094e-06
+9.9994940683e-07
+1.0058283806e-07
+1.4901161194e-08
+
+==blit== err
+==856== Interlibm counter ( ROUNDINGMODE=RANDOM )
+==856== 		 Total 	Instrumented
+==856== ---------------------------------------------------
+==856== sqrt		4	4
+==856==  `- dbl 	4	4
+
+==blit== log
+==856== ERROR SUMMARY: 0 errors from 0 contexts (suppressed: 0 from 0)
+rounding 7 lines at random
+
+==blit== status
+0
+
+==blit== out
+2.7178571429
+9.9999961094e-06
+1.0000076145e-06
+1.0058283806e-07
+1.4901161194e-08
+
+==blit== err
+==864== Loading list of included sources from `/tmp/tmp.yxmmoSFz2H/in'... OK.
+==864== Interlibm counter ( ROUNDINGMODE=RANDOM )
+==864== 		 Total 	Instrumented
+==864== ---------------------------------------------------
+==864== sqrt		4	4
+==864==  `- dbl 	4	4
+
+==blit== log
+==864== ERROR SUMMARY: 0 errors from 0 contexts (suppressed: 0 from 0)
+rounding 3 lines at random
+
+==blit== status
+0
+
+==blit== out
+2.7178571429
+9.9999961094e-06
+1.0000076145e-06
+1.0058283806e-07
+1.4901161194e-08
+
+==blit== err
+==872== Loading list of included sources from `/tmp/tmp.LZwY0P2BSU/in'... OK.
+==872== Interlibm counter ( ROUNDINGMODE=RANDOM )
+==872== 		 Total 	Instrumented
+==872== ---------------------------------------------------
+==872== sqrt		4	4
+==872==  `- dbl 	4	4
+
+==blit== log
+==872== ERROR SUMMARY: 0 errors from 0 contexts (suppressed: 0 from 0)
+rounding 1 line at random
+
+==blit== status
+0
+
+==blit== out
+2.7178571429
+9.9999961094e-06
+1.0000076145e-06
+1.0058283806e-07
+1.4901161194e-08
+
+==blit== err
+==880== Loading list of included sources from `/tmp/tmp.fgiBIBVZV8/in'... OK.
+==880== Interlibm counter ( ROUNDINGMODE=RANDOM )
+==880== 		 Total 	Instrumented
+==880== ---------------------------------------------------
+==880== sqrt		4	4
+==880==  `- dbl 	4	4
+
+==blit== log
+==880== ERROR SUMMARY: 0 errors from 0 contexts (suppressed: 0 from 0)
+rounding 6 lines at random
+
+==blit== status
+0
+
+==blit== out
+2.7178571429
+1.0000003385e-05
+1.0000076145e-06
+9.9651515484e-08
+7.4505805969e-09
+
+==blit== err
+==888== Loading list of included sources from `/tmp/tmp.ZUwkAyEbRh/in'... OK.
+==888== Interlibm counter ( ROUNDINGMODE=RANDOM )
+==888== 		 Total 	Instrumented
+==888== ---------------------------------------------------
+==888== sqrt		4	0
+==888==  `- dbl 	4	0
+
+==blit== log
+==888== ERROR SUMMARY: 0 errors from 0 contexts (suppressed: 0 from 0)
+rounding 6 lines at random
+
+==blit== status
+0
+
+==blit== out
+2.7178571429
+1.0000003385e-05
+1.0000076145e-06
+9.9651515484e-08
+7.4505805969e-09
+
+==blit== err
+==896== Loading list of included sources from `/tmp/tmp.nK4aXewab3/in'... OK.
+==896== Interlibm counter ( ROUNDINGMODE=RANDOM )
+==896== 		 Total 	Instrumented
+==896== ---------------------------------------------------
+==896== sqrt		4	0
+==896==  `- dbl 	4	0
+
+==blit== log
+==896== ERROR SUMMARY: 0 errors from 0 contexts (suppressed: 0 from 0)
+rounding 6 lines at random
+
+==blit== status
+0
+
+==blit== out
+2.7178571429
+1.0000003385e-05
+1.0000076145e-06
+9.9651515484e-08
+7.4505805969e-09
+
+==blit== err
+==904== Loading list of included sources from `/tmp/tmp.3qDLYv0zFc/in'... OK.
+==904== Interlibm counter ( ROUNDINGMODE=RANDOM )
+==904== 		 Total 	Instrumented
+==904== ---------------------------------------------------
+==904== sqrt		4	0
+==904==  `- dbl 	4	0
+
+==blit== log
+==904== ERROR SUMMARY: 0 errors from 0 contexts (suppressed: 0 from 0)
+rounding 6 lines at random
+
+==blit== status
+0
+
+==blit== out
+2.7178571429
+1.0000003385e-05
+1.0000076145e-06
+9.9651515484e-08
+7.4505805969e-09
+
+==blit== err
+==916== Loading list of included sources from `/tmp/tmp.HXRE7f3u8L/in'... OK.
+==916== Interlibm counter ( ROUNDINGMODE=RANDOM )
+==916== 		 Total 	Instrumented
+==916== ---------------------------------------------------
+==916== sqrt		4	0
+==916==  `- dbl 	4	0
+
+==blit== log
+==916== ERROR SUMMARY: 0 errors from 0 contexts (suppressed: 0 from 0)
+rounding 6 lines at random
+
+==blit== status
+0
+
+==blit== out
+2.7178571429
+1.0000003385e-05
+1.0000076145e-06
+9.9651515484e-08
+7.4505805969e-09
+
+==blit== err
+==928== Loading list of included sources from `/tmp/tmp.rOovcCJHnw/in'... OK.
+==928== Interlibm counter ( ROUNDINGMODE=RANDOM )
+==928== 		 Total 	Instrumented
+==928== ---------------------------------------------------
+==928== sqrt		4	0
+==928==  `- dbl 	4	0
+
+==blit== log
+==928== ERROR SUMMARY: 0 errors from 0 contexts (suppressed: 0 from 0)
+seeing which results the lines found spoil
+
+==blit== status
+0
+
+==blit== out
+2.7178571429
+9.9999961094e-06
+1.0000076145e-06
+1.0058283806e-07
+1.4901161194e-08
+
+==blit== err
+==940== Loading list of included sources from `/tmp/tmp.BfS8MiVOFp/in'... OK.
+==940== Interlibm counter ( ROUNDINGMODE=RANDOM )
+==940== 		 Total 	Instrumented
+==940== ---------------------------------------------------
+==940== sqrt		4	4
+==940==  `- dbl 	4	4
+
+==blit== log
+==940== ERROR SUMMARY: 0 errors from 0 contexts (suppressed: 0 from 0)
+seeing which results the lines found spoil
+
+==blit== status
+0
+
+==blit== out
+2.7178571429
+9.9999961094e-06
+1.0000076145e-06
+9.9651515484e-08
+7.4505805969e-09
+
+==blit== err
+==951== Loading list of included sources from `/tmp/tmp.AG4GQxzL73/in'... OK.
+==951== Interlibm counter ( ROUNDINGMODE=RANDOM )
+==951== 		 Total 	Instrumented
+==951== ---------------------------------------------------
+==951== sqrt		4	4
+==951==  `- dbl 	4	4
+
+==blit== log
+==951== ERROR SUMMARY: 0 errors from 0 contexts (suppressed: 0 from 0)
+seeing which results the lines found spoil
+
+==blit== status
+0
+
+==blit== out
+2.7178571429
+1.0000003385e-05
+1.0000076145e-06
+9.9651515484e-08
+1.4901161194e-08
+
+==blit== err
+==959== Loading list of included sources from `/tmp/tmp.FdwM48sJAz/in'... OK.
+==959== Interlibm counter ( ROUNDINGMODE=RANDOM )
+==959== 		 Total 	Instrumented
+==959== ---------------------------------------------------
+==959== sqrt		4	4
+==959==  `- dbl 	4	4
+
+==blit== log
+==959== ERROR SUMMARY: 0 errors from 0 contexts (suppressed: 0 from 0)
+seeing which results the lines found spoil
+
+==blit== status
+0
+
+==blit== out
+2.7178571429
+9.9999961094e-06
+9.9994940683e-07
+1.0058283806e-07
+1.4901161194e-08
+
+==blit== err
+==967== Loading list of included sources from `/tmp/tmp.fNjKYhxIsQ/in'... OK.
+==967== Interlibm counter ( ROUNDINGMODE=RANDOM )
+==967== 		 Total 	Instrumented
+==967== ---------------------------------------------------
+==967== sqrt		4	4
+==967==  `- dbl 	4	4
+
+==blit== log
+==967== ERROR SUMMARY: 0 errors from 0 contexts (suppressed: 0 from 0)
+seeing which results the lines found spoil
+
+==blit== status
+0
+
+==blit== out
+2.7178571429
+9.9999961094e-06
+9.9994940683e-07
+1.0058283806e-07
+1.4901161194e-08
+
+==blit== err
+==975== Loading list of included sources from `/tmp/tmp.eoMGMSTTJT/in'... OK.
+==975== Interlibm counter ( ROUNDINGMODE=RANDOM )
+==975== 		 Total 	Instrumented
+==975== ---------------------------------------------------
+==975== sqrt		4	4
+==975==  `- dbl 	4	4
+
+==blit== log
+==975== ERROR SUMMARY: 0 errors from 0 contexts (suppressed: 0 from 0)
+looking for the calls that lead there
+
+==blit== status
+0
+
+==blit== out
+2.7178571429
+1.0000003385e-05
+1.0000076145e-06
+9.9651515484e-08
+7.4505805969e-09
+
+==blit== err
+==984== Interlibm counter ( ROUNDINGMODE=NATIVE )
+==984== 		 Total 	Instrumented
+==984== ---------------------------------------------------
+==984== sqrt		4	4
+==984==  `- dbl 	4	4
+
+==blit== log
+==984== ERROR SUMMARY: 0 errors from 0 contexts (suppressed: 0 from 0)
+
+==blit== stacks
+2:67113519,79376514
+3:67113364,67113532,79376514
+2:67113568,79376514
+4:76373106,67113363,67113532,79376514
+2:67113437,79376514
+
+==blit== addresses
+67113568	main+161	root.c	16
+67113364	small_root+43	root.c	7
+67113532	main+125	root.c	17
+67113363	small_root+42	root.c	7
+76373106	sqrt+146	interlibmath.cxx	1465
+67113519	main+112	root.c	17
+79376514	(below main)+242	libc-start.c	308
+67113437	main+30	root.c	14

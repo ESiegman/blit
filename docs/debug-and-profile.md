@@ -719,6 +719,55 @@ does. Apple's and most Arm processors have no trap for it, so a native
 program there runs on (Python's NumPy still raises). MATLAB has its own,
 "MATLAB: stop on NaN or Inf".
 
+#### Lines that lose precision
+
+"Find the lines that lose precision" (`\ d % p`) builds the program the
+Debug tab would start and runs it under a checker of its floating-point
+arithmetic, on the machine the project is on. The lines where digits are
+lost are underlined, with a note after them of how much and with which
+inputs, and are listed in the Problems tab. "Show the lines that lose
+precision" (`\ d % s`) opens the whole report: the results that went wrong,
+each with the operations that caused it, then every operation found, the
+worst first. **Enter** goes to its line.
+
+"Follow a bad result to its cause" (`\ d % f`) goes from a result to the
+operation that spoiled it: the results of the cursor's line, or one chosen
+of all there are. A result with several causes lists them.
+
+Two checkers are known, both tools of [Valgrind](https://valgrind.org):
+
+- [Herbgrind](https://herbgrind.ucsd.edu) computes everything a second time
+  with exact numbers. One run gives the bits each operation loses, the
+  expression it computes, the values it lost them with, and the numbers
+  printed, comparisons and conversions to integers that this spoils. It runs
+  on Linux on x86-64.
+- [Verrou](https://edf-hpc.github.io/verrou/vr-manual.html) tells where the
+  leading digits of two numbers cancel, and can round at random. blit runs
+  the program again and again: to see how many bits cancel at each line,
+  which printed numbers change when every operation is rounded at random,
+  and then on fewer and fewer lines, until those whose rounding spoils a
+  result are left. The maths library's functions are among those rounded:
+  one that spoils a result is told at the line that calls it. It runs on
+  Linux on x86-64 and Arm; 2.6 or newer is needed, and 2.7 to find those
+  calls. It does not tell the inputs, and the program should print its
+  results and need no typing.
+
+The first of them that the machine has is used; "Find the lines that lose
+precision with…" (`\ d % w`) chooses. They are Valgrinds of their own, so
+where they are not on PATH `blit.opt.debug.precision_path` names their
+folders (`"/opt/verrou:/opt/herbgrind"`). Neither runs on macOS: there, open
+the project on a Linux machine. Where there is no checker, blit says which
+would run and where to get it.
+
+Build with `-g`, or the lines have no numbers (Herbgrind reads no DWARF 5,
+which is what compilers write now: blit asks `addr2line`, of binutils, for
+its lines then). A program runs tens to
+hundreds of times slower under them, so give it a small input; "Stop the
+precision check" (`\ d % x`) ends it. A cancellation is not always an error:
+two numbers that are exact may cancel and lose nothing, so look first at
+those that a bad result leads back to. The notes go when their line is
+changed, and all of them at the next check.
+
 ### Crashes
 
 "Open a crash…" lists macOS's crash reports

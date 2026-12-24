@@ -1,0 +1,73 @@
+following every operation with exact numbers beside it
+
+==blit== status
+0
+
+==blit== out
+2.7178571429
+1.0000003385e-05
+1.0000076145e-06
+9.9651515484e-08
+7.4505805969e-09
+
+==blit== err
+==17688== Herbgrind, a valgrind tool for Herbie
+==17688== Copyright (C) 2016-2017, and GNU GPL'd, by Alex Sanchez-Stern
+==17688== Using Valgrind-3.15.0 and LibVEX; rerun with -h for copyright info
+==17688== Command: /root/rec/root
+==17688== 
+==17688== 
+
+==blit== report
+(output
+  (argIdx 0)
+  (function "main")
+  (filename "root.c")
+  (line-num 15)
+  (instr-addr 10921F)
+  (avg-error 1.000000)
+  (max-error 1.000000)
+  (num-calls 1)
+  (influences
+    (
+    )
+  )
+)
+(output
+  (argIdx 0)
+  (function "main")
+  (filename "root.c")
+  (line-num 18)
+  (instr-addr 10925F)
+  (avg-error 40.248996)
+  (max-error 50.452816)
+  (num-calls 4)
+  (influences
+    (
+    (
+     (expr
+       (FPCore (x)
+      :pre (and (<= 1.000000e5 x) (<= x 1.000000e8))
+          (- x (sqrt (- (* x x) 4.000000)))))
+     (var-problematic-ranges
+       (x
+         (range-min 1.000000e5)
+         (range-max 1.000000e8)))
+     (example problematic input (1.000000e5))
+     (function "small_root")
+     (filename "root.c")
+     (line-num 8)
+     (instr-addr 1091A2)
+     (avg-error 40.248996)
+     (max-error 50.452816)
+     (avg-local-error 40.248996)
+     (max-local-error 50.452816)
+     (num-calls 4))
+    )
+  )
+)
+
+==blit== lines
+1091A2	small_root	/root/rec/root.c:8	
+10921F	main	/root/rec/root.c:15	
+10925F	main	/root/rec/root.c:18 (discriminator 3)	

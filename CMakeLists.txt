@@ -974,6 +974,12 @@ if(BLIT_DEV)
   add_executable(blit_jstests_test tests/jstests_test.cpp src/editor/jstests.cpp src/editor/jsproject.cpp src/editor/langdebug.cpp src/editor/tests.cpp src/editor/trust.cpp)
   target_link_libraries(blit_jstests_test PRIVATE blit_core)
   add_test(NAME jstests COMMAND blit_jstests_test)
+  # Programs' precision checked: Herbgrind's report read, Verrou driven run by
+  # run, and what is said of a line (tests/precision_test.cpp, tests/precision/).
+  add_executable(blit_precision_test tests/precision_test.cpp src/editor/precision.cpp src/editor/precisionherbgrind.cpp
+    src/editor/precisionverrou.cpp src/editor/precisionview.cpp)
+  target_link_libraries(blit_precision_test PRIVATE blit_core)
+  add_test(NAME precision COMMAND blit_precision_test WORKING_DIRECTORY ${CMAKE_SOURCE_DIR})
   # Valgrind's XML read as problems (tests/valgrind_test.cpp).
   add_executable(blit_valgrind_test tests/valgrind_test.cpp src/editor/valgrind.cpp)
   target_link_libraries(blit_valgrind_test PRIVATE blit_core)
@@ -1250,6 +1256,8 @@ if(BLIT_DEV)
     blit_drive_test(irgraph_view)
     # An HLS schedule drawn, Vitis HLS's and Bambu's: a line's operation, its loop, what holds each back (apphls.cpp).
     blit_drive_test(hlsschedule)
+    # Lines that lose precision: Herbgrind's report and Verrou's runs by a stand-in Valgrind, a bad result followed back, a machine with neither (appprecision.cpp).
+    blit_drive_test(precisionlines)
     # A memory map made, drawn, changed from its picture, written and linked for Arm and RISC-V; linker scripts read back in and linked the same (appmemmap.cpp).
     blit_drive_test(memmap)
     # JavaScript and TypeScript: a sample project's type error, failing test and breakpoint, by stand-ins and by the real tools.

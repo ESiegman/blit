@@ -351,6 +351,7 @@ const Plain kPlain[] = {
     {"debug.registers", &Config::debug_registers},
     {"flash.dump_look", &Config::flash_dump_look},
     {"debug.debuginfod", &Config::debug_debuginfod},
+    {"debug.precision_path", &Config::debug_precision_path},
     {"test.hypothesis_stats", &Config::test_hypothesis},
     {"python.strip_outputs", &Config::python_strip_outputs},
     {"panel.open", &Config::panel_open},
