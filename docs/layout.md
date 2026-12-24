@@ -138,6 +138,7 @@ blit_core: editing, settings, files here and on other machines, and the engines 
 - `vim.cpp, vim.hpp`: Modal editing, the way Vim and Neovim do it
 - `vimpattern.hpp`: A pattern Vim looks for (/, ?, *, :s, and Find with Vim's patterns)
 - `waveanalog.cpp, waveanalog.hpp`: A lane drawn as a plot (the wave tab's plots)
+- `windowshost.cpp, windowshost.hpp`: A Windows machine worked on over ssh, and the Linux distributions in its WSL
 - `workspacefile.cpp, workspacefile.hpp`: A workspace as blit keeps it
 
 ## src/view

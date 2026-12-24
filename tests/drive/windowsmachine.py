@@ -180,7 +180,14 @@ def test_what_is_not_there(t):
         b = t.blit("ssh://box/C:/src/app", size="1400x800")
         b("remotewait;buildsettle;frame")
         t.check("the debugger", said(b, "command:Start or continue debugging;frame", "Windows"),
-                "blit: blit does not debug on a Windows machine: box builds and runs the program, and a WSL distribution of its (Open a WSL distribution) debugs one")
+                "blit: blit does not debug on a Windows machine: programs are built and run on box, and debugged in a WSL distribution there (Open a WSL distribution\u2026)")
+        b.close()
+
+        b = t.blit("ssh://box/C:/src/app/main.cpp", size="1400x800")  # (asked of the machine of the file in front)
+        b("remotewait;frame")
+        t.check("the CPU topology", said(b, "command:Show the CPU topology;frame", "Windows"), "blit: blit does not read the CPU topology of a Windows machine: box")
+        b("command:Show the machine;frame;text:box;key:Return;frame;command:Who holds a port or device\u2026;text::3333;key:Return;holdwait;frame")
+        t.check("who holds a port", "does not see who holds a file or a port of a Windows machine" in b.one("machinedump:holders") + b.one("docdump:60"), True)
         b.close()
     finally:
         w.end()

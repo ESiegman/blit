@@ -2297,7 +2297,7 @@ bool Debugger::debug_open(const std::string& near, const std::string& dir, bool 
     // (Attaching names no program: the machine is the folder's.)
     const bool remote = split_remote(near.empty() ? dir : near, &host, &there);
     if (remote && windows_system(remote_system(near.empty() ? dir : near))) {
-        host_.notify("blit does not debug on a Windows machine: " + host + " builds and runs the program, and a WSL distribution of its (Open a WSL distribution) debugs one", 3);
+        host_.notify("blit does not debug on a Windows machine: programs are built and run on " + machine_name(host) + ", and debugged in a WSL distribution there (Open a WSL distribution\xE2\x80\xA6)", 3);
         return false;
     }
     u.remote = remote ? remote_prefix(host) : std::string();
