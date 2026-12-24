@@ -16,6 +16,7 @@
 #include "notefiles.hpp"
 #include "noteplan.hpp"
 #include "noterepeat.hpp"
+#include "notesall.hpp"
 #include "notesindex.hpp"
 #include "notetemplate.hpp"
 
@@ -28,12 +29,12 @@ std::string task_key(const std::string& path, const NoteTask& t) { return path +
 std::string task_key(const NoteTodo& t) { return task_key(t.path, t.task); }
 
 // Every task the index has, those of the notes in `open` as their texts have them.
-std::vector<NoteTaskIn> tasks_found(NotesDb* db, bool open_only, const std::map<std::string, std::string>& open) {
+std::vector<NoteTaskIn> tasks_found(NotesAll* db, bool open_only, const std::map<std::string, std::string>& open, const NoteFolders& folders) {
     std::vector<NoteTaskIn> found = db ? db->tasks(open_only) : std::vector<NoteTaskIn>();
     std::erase_if(found, [&](const NoteTaskIn& t) { return open.contains(t.path); });
     for (const auto& [path, text] : open)
         for (NoteTask& t : note_read(text).tasks) found.push_back({path, std::move(t)});
-    std::erase_if(found, [&](const NoteTaskIn& t) { return t.task.text.empty() || note_is_template(t.path); });
+    std::erase_if(found, [&](const NoteTaskIn& t) { return t.task.text.empty() || note_is_template(folders.inner(t.path)); });
     return found;
 }
 
@@ -53,9 +54,9 @@ bool NotesFeature::todos(std::function<void(std::vector<NoteTodo>)> then) {
     index_->read([this, then = std::move(then), main = tasks_.main_queue().handle()] {
         main.post([this, then, main] {
             if (!index_) return then({});
-            index_->look_up([then, main, open = unsaved(), day = note_today()](NotesDb* db) {
-                std::vector<NoteTodo> all = note_todos(tasks_found(db, false, open), day);
-                std::erase_if(all, [](const NoteTodo& t) { return note_is_archived(t.path); });
+            index_->look_up([then, main, open = unsaved(), folders = index_->folders(), day = note_today()](NotesAll* db) {
+                std::vector<NoteTodo> all = note_todos(tasks_found(db, false, open, folders), day, folders);
+                std::erase_if(all, [&](const NoteTodo& t) { return note_is_archived(t.path, folders); });
                 main.post([then, all = std::move(all)]() mutable { then(std::move(all)); });
             });
         });
@@ -75,12 +76,12 @@ void NotesFeature::tasks_frame() {
 void NotesFeature::tasks_read() {
     tab_.day = note_today();
     if (!index()) return void(tab_.told = tab_.asked);
-    auto ask = [this, n = ++tab_.asked, all = tab_.all, by = tab_.by, day = tab_.day, ticked = tab_.ticked, moved = tab_.moved, open = unsaved(), main = tasks_.main_queue().handle()](NotesDb* db) {
-        std::vector<NoteTodo> tasks = note_todos(tasks_found(db, !all && ticked.empty(), open), day);
+    auto ask = [this, n = ++tab_.asked, all = tab_.all, by = tab_.by, day = tab_.day, ticked = tab_.ticked, moved = tab_.moved, open = unsaved(), folders = index_->folders(), main = tasks_.main_queue().handle()](NotesAll* db) {
+        std::vector<NoteTodo> tasks = note_todos(tasks_found(db, !all && ticked.empty(), open, folders), day, folders);
         // (One that was moved on by a tick here stays where it was, ticked.)
         for (const auto& [key, m] : moved)
             if (const auto it = std::ranges::find_if(tasks, [&](const NoteTodo& t) { return task_key(t) == m.now_key; }); it != tasks.end()) *it = moved_row(m, it->path, it->task.line);
-        std::erase_if(tasks, [&](const NoteTodo& t) { return !all && ((t.task.done && !ticked.contains(task_key(t))) || note_is_archived(t.path)); });
+        std::erase_if(tasks, [&](const NoteTodo& t) { return !all && ((t.task.done && !ticked.contains(task_key(t))) || note_is_archived(t.path, folders)); });
         note_todos_sort(&tasks, by);
         main.post([this, n, tasks = std::move(tasks)]() mutable {
             if (tab_.asked != n) return;  // (asked again since)
@@ -101,7 +102,7 @@ void NotesFeature::tasks_read() {
 void NotesFeature::tasks_lines() {
     TaskTab& t = tab_;
     const std::string was = t.chosen;
-    t.lines = note_task_lines(t.tasks, t.day, t.by, t.waiting);
+    t.lines = note_task_lines(t.tasks, t.day, t.by, t.waiting, folders());
     for (size_t i = 0; i < t.lines.size(); ++i)
         if (!t.lines[i].heading && task_key(t.tasks[t.lines[i].task]) == was) {
             // (Two may say the same: the row it was on, if that is one.)
@@ -129,7 +130,7 @@ void NotesFeature::tasks_choose(i64 to, int way) {
 void NotesFeature::tasks_open(size_t row) {
     if (row >= tab_.lines.size() || tab_.lines[row].heading || !index_) return;
     const NoteTodo& t = tab_.tasks[tab_.lines[row].task];
-    const std::string path = index_->folder() + "/" + t.path;
+    const std::string path = whole(t.path);
     const u32 line = t.task.line;
     panels_.panel_focus(false);
     docs_.open_at(path, line, 0);
@@ -151,9 +152,9 @@ void NotesFeature::tasks_tick(size_t row) {
     const bool back = moved != tab_.moved.end();
     const std::optional<NoteTick> tick = back ? note_task_back(text, moved->second.now, moved->second.tick) : note_task_tick(text, t.task, today);
     if (!tick) {
-        status_.notify("That task has changed in " + t.path + ": the tasks are read again", 1);
+        status_.notify("That task has changed in " + folders().shown(t.path) + ": the tasks are read again", 1);
         tab_.moved.erase(key);
-        index_->saved(index_->folder() + "/" + t.path);
+        index_->saved(whole(t.path));
         return tasks_read();
     }
     if (const std::string why = change(t.path, tick->from, tick->to, tick->put); !why.empty()) return status_.notify(why, 2);
@@ -264,7 +265,7 @@ void NotesFeature::tasks_draw(TextBox& box, Font& font, bool focused, const std:
         // (The day one comes back: its year only if that is far off.)
         const bool headed = t.by == NoteGroup::kDay ? !late && !waits : i.task.due == t.day;
         const u32 streak = note_streak(i.task, done ? std::string_view() : t.day);
-        std::string parts[] = {t.by == NoteGroup::kNote && i.wait != NoteTodo::kLoop ? std::string() : std::string(note_title(i.path)), i.task.effort ? note_effort_text(i.task.effort) : std::string(),
+        std::string parts[] = {t.by == NoteGroup::kNote && i.wait != NoteTodo::kLoop ? std::string() : (folders().of(i.path) ? folders().key(folders().of(i.path)) : std::string()) + std::string(note_title(folders().inner(i.path))), i.task.effort ? note_effort_text(i.task.effort) : std::string(),
                                !i.again.empty() ? "again " + note_day_text(i.again, i.again < note_day_plus(t.day, 300) ? i.again : t.day) : headed ? std::string() : note_day_text(i.task.due, t.day), streak ? std::to_string(streak) + " in a row" : std::string()};
         std::string right;
         const u32 whole = std::clamp(width_of(i.task.text), 12u, 24u);

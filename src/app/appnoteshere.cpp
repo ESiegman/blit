@@ -16,6 +16,7 @@
 #include "look.hpp"
 #include "mainqueue.hpp"
 #include "notelinks.hpp"
+#include "notesall.hpp"
 #include "notesindex.hpp"
 #include "pdftabs.hpp"
 #include "remote.hpp"
@@ -121,16 +122,16 @@ void NotesHereFeature::ask() {
     } else {
         read_ = std::make_shared<const Read>();
     }
-    notes_.index()->look_up([this, place = want_, read = read_, text = std::move(text), generation, lang, hidden_gen = hidden_gen_, folder = notes_.index()->folder(), main = tasks_.main_queue().handle()](NotesDb* db) mutable {
+    notes_.index()->look_up([this, place = want_, read = read_, text = std::move(text), generation, lang, hidden_gen = hidden_gen_, folders = notes_.index()->folders(), main = tasks_.main_queue().handle()](NotesAll* db) mutable {
         if (!read) read = std::make_shared<const Read>(Read{generation, lang, note_place_read(text, lang, !place.note.empty())});
         place.tags = read->text.tags, place.self = read->text.self;
         if (place.self)
             for (const NoteHeading& h : place.self->headings)
                 if (h.line <= place.line) place.within = h.text, place.first = place.last = h.line;
         std::vector<NoteHere> found;
-        if (db) (void)db->here(place, NoteNames(place.note.empty() ? std::vector<NoteInfo>() : db->notes(), folder), &found);
+        if (db) (void)db->here(place, NoteNames(place.note.empty() ? std::vector<NoteInfo>() : db->notes(), folders), &found);
         StateDb* state = blit_state();
-        main.post([this, place = std::move(place), read = std::move(read), found = std::move(found), hidden_gen, kept = state != nullptr, hidden = state ? notes_hidden_read(*state, folder) : NoteHidden()]() mutable {
+        main.post([this, place = std::move(place), read = std::move(read), found = std::move(found), hidden_gen, kept = state != nullptr, hidden = state ? notes_hidden_read(*state, folders) : NoteHidden()]() mutable {
             under_way_ = false;
             known_ = true;
             if (place.path != place_.path) sel_ = top_ = 0;
@@ -144,7 +145,7 @@ void NotesHereFeature::ask() {
 void NotesHereFeature::rows_make() {
     // (The row chosen stays the one it was, where it is still there.)
     const auto id = [](const NoteHereRow& r, const std::vector<NoteHere>& notes) { return r.kind == NoteHereRow::kSection ? r.key : r.text + "\n" + (r.note < notes.size() ? notes[r.note].path : ""); };
-    std::vector<NoteHereRow> rows = note_here_rows(found_, place_, hidden_, folded_);
+    std::vector<NoteHereRow> rows = note_here_rows(found_, place_, hidden_, folded_, notes_.folders());
     if (sel_ < rows_.size() && rows_[sel_].kind == NoteHereRow::kSection) {
         const std::string was = id(rows_[sel_], found_);
         for (u32 i = 0; i < rows.size(); ++i)
@@ -162,17 +163,17 @@ void NotesHereFeature::rows_make() {
 void NotesHereFeature::hide(bool everywhere) {
     if (sel_ >= rows_.size() || rows_[sel_].kind == NoteHereRow::kSection) return;
     const NoteHereRow row = rows_[sel_];
-    const std::string note = found_[row.note].path, folder = notes_.index() ? notes_.index()->folder() : notes_.folder();
+    const std::string note = found_[row.note].path;
     StateDb* db = blit_state();
     bool kept = true;
     ++hidden_gen_;
     if (row.hidden) {
         for (const std::string& file : {place_.path, std::string()})
-            if (hidden_.erase({note, file}) && db) kept &= notes_hidden_set(*db, folder, note, file, false);
+            if (hidden_.erase({note, file}) && db) kept &= notes_hidden_set(*db, notes_.folders(), note, file, false);
     } else {
         const std::string file = everywhere ? std::string() : place_.path;
         hidden_.emplace(note, file);
-        if (db) kept = notes_hidden_set(*db, folder, note, file, true);
+        if (db) kept = notes_hidden_set(*db, notes_.folders(), note, file, true);
         // (On to what comes after it.)
         while (sel_ > 0 && rows_[sel_].kind != NoteHereRow::kNote) --sel_;
     }
@@ -184,8 +185,8 @@ void NotesHereFeature::renamed(const std::string& from, const std::string& to) {
     StateDb* db = blit_state();
     if (!db) return;
     ++hidden_gen_;
-    (void)notes_hidden_moved(*db, notes_.folder(), from, to);
-    hidden_ = notes_hidden_read(*db, notes_.folder());
+    (void)notes_hidden_moved(*db, notes_.folders(), from, to);
+    hidden_ = notes_hidden_read(*db, notes_.folders());
 }
 
 // ---------------------------------------------------------------- the tab
@@ -252,7 +253,7 @@ void NotesHereFeature::open_row() {
     const NoteHereRow row = rows_[sel_];
     if (row.kind == NoteHereRow::kSection) return fold(-1);
     const NoteHit& h = found_[row.note].hits[row.kind == NoteHereRow::kLine ? row.hit : 0].at;
-    const std::string path = notes_.folder() + "/" + h.path;
+    const std::string path = notes_.whole(h.path);
     const u64 line = h.line, col = h.col;
     panels_.panel_focus(false);
     input_.remember_place();

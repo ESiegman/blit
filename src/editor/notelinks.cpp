@@ -71,6 +71,25 @@ std::string relative(std::string_view path, std::string_view in) {
     return out + std::string(path);
 }
 
+// The same between places: from one folder of notes to another, by where
+// both are on the disk.
+std::string relative_place(std::string_view place, std::string_view in, const NoteFolders& folders) {
+    if (folders.of(place) == folders.of(in)) return relative(folders.inner(place), folders.inner(in));
+    return relative(std::string_view(folders.whole(place)).substr(1), std::string_view(folders.whole(in)).substr(1));
+}
+
+// The file a Markdown link names, its whole path: "" for one of its own
+// folder (by a path that stays in it), or where the folder is not known.
+std::string target_out(std::string_view target, std::string_view in, const NoteFolders& folders) {
+    const std::string t = note_target_text(target);
+    std::string out;
+    if (t.starts_with('/')) return plain(t, &out) ? "/" + out : std::string();
+    const std::string_view inner = folders.inner(in), dir = path_dir(inner);
+    if (folders.path().empty() || plain((dir.empty() ? std::string() : std::string(dir) + "/") + t, &out)) return {};
+    const std::string whole = folders.whole(in);
+    return plain(std::string(path_dir(whole)) + "/" + t, &out) ? "/" + out : std::string();
+}
+
 bool in_path(std::string_view path, std::string_view folder) { return path.size() > folder.size() && path.starts_with(folder) && path[folder.size()] == '/'; }
 
 std::string moved(const NoteMoves& moves, const std::string& path, bool back) {
@@ -86,10 +105,12 @@ std::string moved(const NoteMoves& moves, const std::string& path, bool back) {
     return at;
 }
 
-// The move that gave a file of this name another (null: none did).
-const std::pair<std::string, std::string>* renamed(const NoteMoves& moves, std::string_view target) {
+// The move that gave a file of this name another, or put it in another
+// folder of notes (null: none did): a link by its name alone lost it.
+const std::pair<std::string, std::string>* renamed(const NoteMoves& moves, std::string_view target, const NoteFolders& folders) {
+    const auto name = [&](std::string_view place) { return path_base(folders.inner(place)); };
     for (const auto& m : moves)
-        if (str_lower(path_base(m.first)) == str_lower(path_base(target)) && path_base(m.first) != path_base(m.second)) return &m;
+        if (str_lower(name(m.first)) == str_lower(path_base(target)) && (name(m.first) != name(m.second) || folders.of(m.first) != folders.of(m.second))) return &m;
     return nullptr;
 }
 
@@ -105,9 +126,6 @@ bool word_byte_at(std::string_view s, size_t i) {
 
 // Whether a [[link]] can say this name.
 bool sayable(std::string_view name) { return !name.empty() && name.find_first_of("[]|#\\\n") == kNone; }
-
-// The note a kNote row shows: its name, and its folder after it.
-std::string note_said(const std::string& path) { return std::string(no_md(path)); }
 
 }  // namespace
 
@@ -128,13 +146,13 @@ std::string note_target_text(std::string_view s) {
 
 // ---------------------------------------------------------------- names
 
-NoteNames::NoteNames(const std::vector<NoteInfo>& notes, std::string folder) : folder_(std::move(folder)) {
+NoteNames::NoteNames(const std::vector<NoteInfo>& notes, NoteFolders folders) : folders_(std::move(folders)) {
     notes_.reserve(notes.size());
     names_.reserve(notes.size());
     for (const NoteInfo& n : notes) {
         const u32 i = static_cast<u32>(notes_.size());
-        notes_.push_back({n.path, n.aliases, n.modified});
-        const std::string title(note_title(n.path));
+        notes_.push_back({n.path, n.aliases, n.modified, static_cast<u32>(folders_.of(n.path))});
+        const std::string title(note_title(folders_.inner(n.path)));
         std::string low = str_lower(title);
         by_path_[str_lower(no_md(n.path))].push_back(i);
         by_title_[low].push_back(i);
@@ -146,6 +164,12 @@ NoteNames::NoteNames(const std::vector<NoteInfo>& notes, std::string folder) : f
             names_.push_back({a, std::move(l), i, true});
         }
     }
+}
+
+NoteNames NoteNames::all_linked() const {
+    NoteNames out = *this;
+    out.folders_ = folders_.all_linked();
+    return out;
 }
 
 i32 NoteNames::at(std::string_view path) const {
@@ -168,99 +192,127 @@ i32 NoteNames::best(const std::vector<u32>& of, std::string_view in) const {
     return out;
 }
 
+std::vector<u32> NoteNames::of_folder(const std::vector<u32>& of, size_t folder) const {
+    if (folders_.size() < 2) return of;
+    std::vector<u32> out;
+    std::ranges::copy_if(of, std::back_inserter(out), [&](u32 i) { return notes_[i].folder == folder; });
+    return out;
+}
+
 i32 NoteNames::find(const NoteLink& link, std::string_view in) const {
     if (link.target.empty()) return at(in);
     if (link.outside()) return -1;
     if (!link.wiki) {
-        const std::string path = note_target_path(link.target, in, folder_);
+        const std::string path = note_target_path(link.target, in, folders_);
         if (!path.empty())
             if (const i32 i = at(path); i >= 0) return i;
         std::string top;
-        return plain(note_target_text(link.target), &top) && !top.empty() && link.target[0] != '/' ? at(top) : -1;
+        return plain(note_target_text(link.target), &top) && !top.empty() && link.target[0] != '/' ? at(folders_.key(folders_.of(in)) + top) : -1;
     }
+    const NoteFolders::Target to = folders_.target(link.target, in);
+    if (!folders_.sees(folders_.of(in), to.folder)) return -1;
     std::string name;
-    if (!plain(no_md(link.target), &name) || name.empty()) return -1;
+    if (!plain(no_md(to.rest), &name) || name.empty()) return -1;
     name = str_lower(name);
-    if (const auto it = by_path_.find(name); it != by_path_.end()) return best(it->second, in);
+    if (const auto it = by_path_.find(str_lower(folders_.key(to.folder)) + name); it != by_path_.end()) return best(it->second, in);
     if (const auto it = by_title_.find(std::string(path_base(name))); it != by_title_.end()) {
-        if (name.find('/') == std::string::npos) return best(it->second, in);
-        std::vector<u32> of;
-        for (const u32 i : it->second)
-            if (str_lower(no_md(notes_[i].path)).ends_with("/" + name)) of.push_back(i);
+        std::vector<u32> of = of_folder(it->second, to.folder);
+        if (name.find('/') != std::string::npos) std::erase_if(of, [&](u32 i) { return !str_lower(no_md(folders_.inner(notes_[i].path))).ends_with("/" + name); });
         if (!of.empty()) return best(of, in);
     }
-    if (const auto it = by_alias_.find(name); it != by_alias_.end()) return best(it->second, in);
+    if (const auto it = by_alias_.find(name); it != by_alias_.end()) return best(of_folder(it->second, to.folder), in);
     return -1;
 }
 
-std::string NoteNames::link_name(u32 note) const {
-    const std::string& path = notes_[note].path;
+std::string NoteNames::link_name(u32 note, std::string_view in) const {
+    const std::string_view path = folders_.inner(notes_[note].path);
     const std::string title(note_title(path));
     const auto it = by_title_.find(str_lower(title));
-    std::string out = it != by_title_.end() && it->second.size() > 1 ? std::string(no_md(path)) : title;
-    return sayable(out) ? out : std::string();
+    const std::string out = it != by_title_.end() && of_folder(it->second, notes_[note].folder).size() > 1 ? std::string(no_md(path)) : title;
+    if (!sayable(out) || folders_.target(out, in).named) return {};
+    return folders_.from(folders_.key(notes_[note].folder) + out, in);
 }
 
 std::string NoteNames::link_to(u32 note, std::string_view in, std::string_view shown, bool in_table) const {
-    const std::string name = link_name(note);
+    const std::string name = link_name(note, in);
     if (name.empty()) {
-        const std::string title(note_title(notes_[note].path));
+        const std::string title(note_title(folders_.inner(notes_[note].path)));
         std::string text;
         for (const char c : shown.empty() ? std::string_view(title) : shown) {
             if (c == '[' || c == ']' || c == '\\') text += '\\';
             text += c;
         }
-        return "[" + text + "](" + encoded(relative(notes_[note].path, in), false) + ")";
+        return "[" + text + "](" + encoded(relative_place(notes_[note].path, in, folders_), false) + ")";
     }
     if (shown.empty() || str_lower(shown) == str_lower(name)) return "[[" + (shown.empty() ? name : std::string(shown)) + "]]";
     return "[[" + name + (in_table ? "\\|" : "|") + std::string(shown) + "]]";
 }
 
-std::string note_target_path(std::string_view target, std::string_view in, std::string_view folder) {
+std::string note_target_path(std::string_view target, std::string_view in, const NoteFolders& folders) {
+    if (const std::string whole = target_out(target, in, folders); !whole.empty()) {
+        std::string place = folders.place(whole);
+        return folders.sees(folders.of(in), folders.of(place)) ? place : std::string();
+    }
     const std::string t = note_target_text(target);
+    if (t.starts_with('/')) return {};
+    const std::string_view dir = path_dir(folders.inner(in));
     std::string out;
-    if (t.starts_with('/')) return !folder.empty() && in_path(t, folder) && plain(std::string_view(t).substr(folder.size() + 1), &out) ? out : std::string();
-    const std::string_view dir = path_dir(in);
-    return plain((dir.empty() ? std::string() : std::string(dir) + "/") + t, &out) ? out : std::string();
+    return plain((dir.empty() ? std::string() : std::string(dir) + "/") + t, &out) && !out.empty() ? folders.key(folders.of(in)) + out : std::string();
 }
 
-std::vector<std::string> note_file_places(const NoteLink& link, std::string_view in, std::string_view folder) {
+std::string note_link_shut(const NoteLink& link, std::string_view in, const NoteFolders& folders) {
+    if (link.target.empty() || link.outside() || folders.size() < 2) return {};
+    const size_t own = folders.of(in);
+    size_t to = own;
+    if (const std::string whole = link.wiki && link.target[0] != '/' ? std::string() : target_out(link.target, in, folders); !whole.empty()) {
+        if (const std::string place = folders.place(whole); !place.empty()) to = folders.of(place);
+    } else if (link.wiki) {
+        to = folders.target(link.target, in).folder;
+    }
+    return folders.sees(own, to) ? std::string() : folders.all()[own].name + " may not link to " + folders.all()[to].name;
+}
+
+std::vector<std::string> note_file_places(const NoteLink& link, std::string_view in, const NoteFolders& folders) {
     std::vector<std::string> out;
     if (link.target.empty() || link.outside()) return out;
     const auto add = [&](std::string p) {
         if (!p.empty() && std::ranges::find(out, p) == out.end()) out.push_back(std::move(p));
     };
-    add(note_target_path(link.target, in, folder));
+    const size_t own = folders.of(in);
+    const NoteFolders::Target to = link.wiki ? folders.target(link.target, in) : NoteFolders::Target{own, link.target, false};
+    if (!folders.sees(own, to.folder)) return out;
+    if (!to.named) add(note_target_path(link.target, in, folders));
     if (link.target[0] == '/') return out;
     std::string top;
-    if (plain(link.wiki ? std::string(link.target) : note_target_text(link.target), &top) && !top.empty()) {
-        add(top);
-        if (link.wiki) add(std::string(kNoteAttachments) + "/" + top);
+    if (plain(link.wiki ? std::string(to.rest) : note_target_text(link.target), &top) && !top.empty()) {
+        add(folders.key(to.folder) + top);
+        if (link.wiki) add(folders.key(to.folder) + kNoteAttachments + "/" + top);
     }
     return out;
 }
 
-std::string note_file_link(std::string_view path, std::string_view in, bool embed, std::string_view folder, const std::function<bool(const std::string&)>& there) {
-    const std::string_view name = path_base(path);
+std::string note_file_link(std::string_view path, std::string_view in, bool embed, const NoteFolders& folders, const std::function<bool(const std::string&)>& there) {
     const bool inside = !path.starts_with('/');
+    const std::string_view name = path_base(inside ? folders.inner(path) : path);
+    const std::string from = inside ? folders.from(path, in) : std::string();
     if (embed && inside) {
-        for (const std::string_view say : {name, path}) {
+        for (const std::string& say : {folders.from(folders.key(folders.of(path)) + std::string(name), in), from}) {
             NoteLink l;
             l.wiki = true, l.target = say;
             if (!sayable(say)) continue;
-            for (const std::string& p : note_file_places(l, in, folder)) {
-                if (p == path) return "![[" + std::string(say) + "]]";
+            for (const std::string& p : note_file_places(l, in, folders)) {
+                if (p == path) return "![[" + say + "]]";
                 if (there(p)) break;
             }
         }
     }
-    if (!embed && inside && note_file(path) && sayable(no_md(path))) return "[[" + std::string(no_md(path)) + "]]";
+    if (!embed && inside && note_file(path) && sayable(no_md(from))) return "[[" + std::string(no_md(from)) + "]]";
     std::string said;
     for (const char c : name) {
         if (std::string_view("\\`*_[]<$&~=").contains(c)) said += '\\';
         said += c;
     }
-    return (embed ? "![" : "[") + said + "](" + encoded(inside ? relative(path, in) : std::string(path), false) + ")";
+    return (embed ? "![" : "[") + said + "](" + encoded(inside ? relative_place(path, in, folders) : std::string(path), false) + ")";
 }
 
 // ---------------------------------------------------------------- typed
@@ -282,21 +334,31 @@ bool note_typing(std::string_view line, size_t at, NoteTyping* out) {
     return true;
 }
 
-std::vector<u32> note_complete(const NoteNames& names, std::string_view typed, size_t most) {
+std::vector<u32> note_complete(const NoteNames& names, std::string_view typed, size_t most, std::string_view in) {
     const std::vector<NoteNames::Name>& all = names.names();
+    const NoteFolders& folders = names.folders();
+    const size_t own = folders.of(in);
+    const NoteFolders::Target to = folders.target(str_trim_left(typed), in);
+    std::vector<bool> goes(std::max<size_t>(folders.size(), 1));  // (the folders whose notes are offered)
+    for (size_t f = 0; f < goes.size(); ++f) goes[f] = folders.sees(own, f) && (!to.named || f == to.folder);
+    const auto folder = [&](u32 name) { return names.notes()[all[name].note].folder; };
     std::vector<u32> out;
-    const std::string low = str_lower(str_trim_left(typed));
+    const std::string low = str_lower(to.rest);
     if (low.empty()) {
         for (u32 i = 0; i < all.size(); ++i)
-            if (!all[i].alias) out.push_back(i);
+            if (!all[i].alias && goes[folder(i)]) out.push_back(i);
         const size_t n = std::min(most, out.size());
         std::ranges::partial_sort(out, out.begin() + static_cast<std::ptrdiff_t>(n), [&](u32 a, u32 b) {
             const NoteNames::One &x = names.notes()[all[a].note], &y = names.notes()[all[b].note];
+            if ((x.folder == own) != (y.folder == own)) return x.folder == own;
             return x.modified != y.modified ? x.modified > y.modified : x.path < y.path;
         });
         out.resize(n);
         return out;
     }
+    // (And a folder whose name starts so: its notes, after all of these.)
+    std::vector<bool> begun(goes.size());
+    for (size_t f = 0; f < folders.size(); ++f) begun[f] = goes[f] && f != own && !to.named && str_lower(folders.all()[f].name).starts_with(low);
     struct Match {
         int tier;  // (0 the best)
         int score;
@@ -304,9 +366,13 @@ std::vector<u32> note_complete(const NoteNames& names, std::string_view typed, s
     };
     std::vector<Match> found;
     for (u32 i = 0; i < all.size(); ++i) {
+        if (!goes[folder(i)]) continue;
         const std::string& s = all[i].low;
         size_t k = s.find(low);
-        if (k == kNone) continue;
+        if (k == kNone) {
+            if (begun[folder(i)] && !all[i].alias) found.push_back({5, 0, i});
+            continue;
+        }
         int tier = k == 0 ? (s.size() == low.size() ? 0 : 1) : 3;
         for (; tier == 3 && k != kNone; k = s.find(low, k + 1))
             if (k > 0 && !word_byte_at(s, k - 1)) tier = 2;
@@ -320,7 +386,7 @@ std::vector<u32> note_complete(const NoteNames& names, std::string_view typed, s
         std::vector<bool> have(all.size());
         for (const Match& m : found) have[m.name] = true;
         for (u32 i = 0; i < all.size() && !terms.empty(); ++i) {
-            if (have[i]) continue;
+            if (have[i] || !goes[folder(i)]) continue;
             int score = 0;
             for (const FuzzyTerm& t : terms) {
                 const int s = fuzzy_score(t, all[i].text);
@@ -336,6 +402,7 @@ std::vector<u32> note_complete(const NoteNames& names, std::string_view typed, s
     const size_t n = std::min(most, found.size());
     std::ranges::partial_sort(found, found.begin() + static_cast<std::ptrdiff_t>(n), [&](const Match& a, const Match& b) {
         if (a.tier != b.tier) return a.tier < b.tier;
+        if (const bool x = folder(a.name) == own, y = folder(b.name) == own; x != y) return x;
         if (a.score != b.score) return a.score > b.score;
         const NoteNames::Name &x = all[a.name], &y = all[b.name];
         if (x.low.size() != y.low.size()) return x.low.size() < y.low.size();
@@ -448,7 +515,7 @@ std::vector<NoteMention> note_mentions(std::string_view text, const std::vector<
 std::string note_moved_to(const NoteMoves& moves, const std::string& path) { return moved(moves, path, false); }
 std::string note_moved_back(const NoteMoves& moves, const std::string& path) { return moved(moves, path, true); }
 
-NoteMoved note_moved(std::vector<NoteInfo> notes, NoteMoves moves, const std::string& folder) {
+NoteMoved note_moved(std::vector<NoteInfo> notes, NoteMoves moves, const NoteFolders& folders) {
     // (The index may have a moved note where it was, where it is, or both.)
     std::set<std::string> have;
     std::vector<NoteInfo> before, after;
@@ -461,7 +528,7 @@ NoteMoved note_moved(std::vector<NoteInfo> notes, NoteMoves moves, const std::st
         before.push_back(std::move(b));
         after.push_back(std::move(n));
     }
-    return {std::move(moves), NoteNames(before, folder), NoteNames(after, folder)};
+    return {std::move(moves), NoteNames(before, folders), NoteNames(after, folders.all_linked())};
 }
 
 bool note_link_moved(const NoteLink& link, const std::string& now, const NoteMoved& how) {
@@ -474,21 +541,22 @@ bool note_link_moved(const NoteLink& link, const std::string& now, const NoteMov
             // (Only the files say if it is another now: note_move_edits looks.)
             if (path_base(link.target).find('.') == std::string_view::npos) return false;
             if (was != now) return true;
-            for (const std::string& p : note_file_places(link, was, how.before.folder()))
+            for (const std::string& p : note_file_places(link, was, how.before.folders()))
                 if (note_moved_to(how.moves, p) != p) return true;
-            return renamed(how.moves, link.target) != nullptr;
+            return renamed(how.moves, how.before.folders().target(link.target, was).rest, how.before.folders()) != nullptr;
         }
-        const std::string path = note_target_path(link.target, was, how.before.folder());
-        return !path.empty() && note_target_path(link.target, now, how.after.folder()) != note_moved_to(how.moves, path);
+        const std::string path = note_target_path(link.target, was, how.before.folders());
+        if (path.empty()) return was != now && link.target[0] != '/' && target_out(link.target, was, how.before.folders()) != target_out(link.target, now, how.after.folders());
+        return note_target_path(link.target, now, how.after.folders()) != note_moved_to(how.moves, path);
     }
     const std::string want = note_moved_to(how.moves, how.before.notes()[static_cast<u32>(i)].path);
     const i32 k = how.after.find(link, now);
     return k < 0 || how.after.notes()[static_cast<u32>(k)].path != want;
 }
 
-std::string note_target_whole(std::string_view target, std::string_view in, std::string_view folder) {
-    const std::string path = note_target_text(target), dir(path_dir(in));
-    return path.starts_with('/') ? path : std::string(folder) + "/" + (dir.empty() ? "" : dir + "/") + path;
+std::string note_target_whole(std::string_view target, std::string_view in, const NoteFolders& folders) {
+    const std::string path = note_target_text(target);
+    return path.starts_with('/') ? path : std::string(path_dir(folders.whole(in))) + "/" + path;
 }
 
 NoteLinkEdit note_link_aimed(std::string_view text, const NoteLink& l, std::string_view in, const NoteNames& names, u32 to, std::string_view heading) {
@@ -506,12 +574,12 @@ NoteLinkEdit note_link_aimed(std::string_view text, const NoteLink& l, std::stri
     const std::string& want = names.notes()[to].path;
     const bool md = note_file(l.target);
     if (!l.wiki) {
-        const std::string path = note_target_written(text, l, want, in, names.folder());
+        const std::string path = note_target_written(text, l, want, in, names.folders());
         return {l.name_from, l.name_to, md || l.target.empty() ? path : std::string(no_md(path))};
     }
     // (Written with its folder, it stays so.)
-    std::string name = names.link_name(to);
-    if (!name.empty() && l.target.find('/') != std::string::npos && sayable(no_md(want))) name = no_md(want);
+    std::string name = names.link_name(to, in);
+    if (const std::string path = names.folders().from(want, in); !name.empty() && l.target.find('/') != std::string::npos && sayable(no_md(path))) name = no_md(path);
     if (!name.empty()) return {l.name_from, l.name_to, name + (md ? ".md" : "")};
     // (A name [[ ]] cannot say: the whole link as Markdown's.)
     std::string link = names.link_to(to, in, l.text);
@@ -519,9 +587,9 @@ NoteLinkEdit note_link_aimed(std::string_view text, const NoteLink& l, std::stri
     return {l.from + (l.embed ? 1 : 0), l.to, std::move(link)};
 }
 
-std::string note_target_written(std::string_view text, const NoteLink& l, std::string_view path, std::string_view in, std::string_view folder) {
+std::string note_target_written(std::string_view text, const NoteLink& l, std::string_view path, std::string_view in, const NoteFolders& folders) {
     const bool angled = l.name_from > 0 && l.name_from <= text.size() && text[l.name_from - 1] == '<';
-    return l.target.starts_with('/') ? encoded(std::string(folder) + "/" + std::string(path), angled) : encoded(relative(path, in), angled);
+    return l.target.starts_with('/') ? encoded(folders.whole(path), angled) : encoded(relative_place(path, in, folders), angled);
 }
 
 bool note_sayable(std::string_view name) { return sayable(name); }
@@ -537,42 +605,62 @@ bool note_names_file(std::string_view target) {
     return !ext.empty() && ext.size() <= 5 && letter(ext[0]) && std::ranges::all_of(ext, [&](char c) { return letter(c) || (c >= '0' && c <= '9'); });
 }
 
-std::vector<NoteLinkEdit> note_move_edits(std::string_view text, const Note& note, const std::string& now, const NoteMoved& how, const std::function<bool(const std::string&)>& there) {
+std::vector<NoteLinkEdit> note_move_edits(std::string_view text, const Note& note, const std::string& now, const NoteMoved& how, const NoteFiles& files, size_t* shut) {
     std::vector<NoteLinkEdit> out;
+    if (shut) *shut = 0;
+    const NoteFolders &folders = how.before.folders(), &linked = how.after.folders();
     const std::string was = note_moved_back(how.moves, now);
+    // (Where a link goes from now on: false, not told, for a note that stays in a folder that may not link there.)
+    const auto may = [&](const std::string& place) {
+        if (folders.sees(folders.of(now), folders.of(place))) return true;
+        if (shut) ++*shut;
+        return was != now;
+    };
     for (const NoteLink& l : note.links) {
-        if (!note_link_moved(l, now, how) || l.name_to > text.size()) continue;
+        if (l.name_to > text.size()) continue;
+        if (!note_link_moved(l, now, how)) {  // (as it should be; to another folder's, which the one it is in now may not link to?)
+            if (shut && folders.of(was) != folders.of(now) && note_link_shut(l, was, folders).empty() && !note_link_shut(l, now, folders).empty()) ++*shut;
+            continue;
+        }
+        const bool angled = l.name_from > 0 && text[l.name_from - 1] == '<';
         const i32 i = how.before.find(l, was);
         if (i < 0) {
             if (l.wiki) {
                 // The file it was, where that is now; and what it names now,
                 // the moved note beside other files, or the file gone from where it was.
                 std::string file, names;
-                for (const std::string& p : note_file_places(l, was, how.before.folder()))
-                    if (const std::string at = note_moved_to(how.moves, p); file.empty() && there(at) && note_moved_back(how.moves, at) == p) file = at;
+                const NoteFolders::Target t = folders.target(l.target, was);
+                for (const std::string& p : note_file_places(l, was, folders))
+                    if (const std::string at = note_moved_to(how.moves, p); file.empty() && files.there(at) && note_moved_back(how.moves, at) == p) file = at;
                 if (file.empty())
-                    if (const std::pair<std::string, std::string>* m = renamed(how.moves, l.target); m && there(m->second)) file = m->second;
-                for (const std::string& p : note_file_places(l, now, how.after.folder()))
-                    if (names.empty() && there(p)) names = p;
-                if (!file.empty() && names != file && sayable(file)) out.push_back({l.name_from, l.name_to, file});
+                    if (const std::pair<std::string, std::string>* m = renamed(how.moves, t.rest, folders); m && folders.of(m->first) == t.folder && files.there(m->second)) file = m->second;
+                // (By its name alone, from a folder the note has left: anywhere in that.)
+                if (file.empty() && files.named && folders.of(was) != folders.of(now) && folders.sees(folders.of(was), t.folder)) file = files.named(path_base(t.rest), t.folder);
+                for (const std::string& p : note_file_places(l, now, linked))
+                    if (names.empty() && files.there(p)) names = p;
+                if (const std::string to = file.empty() ? file : linked.from(file, now); !file.empty() && names != file && sayable(to) && may(file)) out.push_back({l.name_from, l.name_to, to});
                 continue;
             }
-            const std::string path = note_target_path(l.target, was, how.before.folder());
+            const std::string path = note_target_path(l.target, was, folders);
+            if (path.empty()) {  // (one of no notes' folder, by a path from the note: from where that is now)
+                const std::string file = target_out(l.target, was, folders);
+                if (!file.empty() && folders.place(file).empty() && files.there(file)) out.push_back({l.name_from, l.name_to, encoded(relative(std::string_view(file).substr(1), std::string_view(linked.whole(now)).substr(1)), angled)});
+                continue;
+            }
             const std::string to = note_moved_to(how.moves, path);
-            if (there(to)) out.push_back({l.name_from, l.name_to, note_target_written(text, l, to, now, how.after.folder())});
+            if (files.there(to) && may(to)) out.push_back({l.name_from, l.name_to, note_target_written(text, l, to, now, linked)});
             continue;
         }
         const std::string want = note_moved_to(how.moves, how.before.notes()[static_cast<u32>(i)].path);
         const i32 k = how.after.at(want);
-        if (k < 0) continue;
-        out.push_back(note_link_aimed(text, l, now, how.after, static_cast<u32>(k)));
+        if (k >= 0 && may(want)) out.push_back(note_link_aimed(text, l, now, how.after, static_cast<u32>(k)));
     }
     return out;
 }
 
 // ---------------------------------------------------------------- rows
 
-std::vector<NoteRow> note_link_rows(const std::vector<NoteHeading>& outline, const std::vector<NoteHit>& backlinks, const std::vector<NoteHit>& mentions, bool more_mentions, const std::set<u8>& shut) {
+std::vector<NoteRow> note_link_rows(const std::vector<NoteHeading>& outline, const std::vector<NoteHit>& backlinks, const std::vector<NoteHit>& mentions, bool more_mentions, const std::set<u8>& shut, const NoteFolders& folders) {
     std::vector<NoteRow> out;
     const auto section = [&](u8 which, const char* name, size_t n, bool more) {
         const bool open = !shut.contains(which);
@@ -587,7 +675,7 @@ std::vector<NoteRow> note_link_rows(const std::vector<NoteHeading>& outline, con
     const auto hits = [&](u8 which, const char* name, const std::vector<NoteHit>& of, bool more) {
         if (!section(which, name, of.size(), more)) return;
         for (u32 i = 0; i < of.size(); ++i) {
-            if (i == 0 || of[i].path != of[i - 1].path) out.push_back({NoteRow::kNote, which, true, 0, i, note_said(of[i].path), {}});
+            if (i == 0 || of[i].path != of[i - 1].path) out.push_back({NoteRow::kNote, which, true, 0, i, folders.shown(of[i].path), {}});
             out.push_back({NoteRow::kLine, which, true, 1, i, of[i].text, {}});
         }
     };
@@ -607,20 +695,20 @@ struct TagNode {
     u32 first = 0;
 };
 
-void tag_rows(const std::vector<NoteTagAt>& uses, const TagNode& at, const std::string& key, u32 depth, const std::set<std::string>& open, std::vector<NoteRow>* out) {
+void tag_rows(const std::vector<NoteTagAt>& uses, const TagNode& at, const std::string& key, u32 depth, const std::set<std::string>& open, const NoteFolders& folders, std::vector<NoteRow>* out) {
     for (const auto& [part, n] : at.in) {
         const std::string mine = key.empty() ? part : key + "/" + part;
         const bool is_open = open.contains(mine);
         out->push_back({NoteRow::kTag, 0, is_open, depth, n.first, (depth ? "" : "#") + n.name, std::to_string(n.notes.size())});
         if (!is_open) continue;
-        tag_rows(uses, n, mine, depth + 1, open, out);
-        for (const u32 u : n.uses) out->push_back({NoteRow::kNote, 0, true, depth + 1, u, note_said(uses[u].path), {}});
+        tag_rows(uses, n, mine, depth + 1, open, folders, out);
+        for (const u32 u : n.uses) out->push_back({NoteRow::kNote, 0, true, depth + 1, u, folders.shown(uses[u].path), {}});
     }
 }
 
 }  // namespace
 
-std::vector<NoteRow> note_tag_rows(const std::vector<NoteTagAt>& uses, const std::set<std::string>& open) {
+std::vector<NoteRow> note_tag_rows(const std::vector<NoteTagAt>& uses, const std::set<std::string>& open, const NoteFolders& folders) {
     TagNode top;
     for (u32 i = 0; i < uses.size(); ++i) {
         TagNode* at = &top;
@@ -637,7 +725,7 @@ std::vector<NoteRow> note_tag_rows(const std::vector<NoteTagAt>& uses, const std
         if (at != &top && at->own.insert(uses[i].path).second) at->uses.push_back(i);
     }
     std::vector<NoteRow> out;
-    tag_rows(uses, top, {}, 0, open, &out);
+    tag_rows(uses, top, {}, 0, open, folders, &out);
     return out;
 }
 

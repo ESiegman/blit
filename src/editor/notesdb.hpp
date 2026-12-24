@@ -30,15 +30,17 @@ struct NoteTagAt;
 
 // What is typed to find notes, taken apart: words (each anywhere in the
 // note, the last as the start of one, as it is being typed; "in quotes": as
-// they stand), tag:NAME (the tag or one nested in it) and path:TEXT (in the
-// note's path from the notes folder, in either case), all of which a note
-// must have.
+// they stand), tag:NAME (the tag or one nested in it), path:TEXT (in the
+// note's path from the notes folder, in either case) and folder:TEXT (in the
+// name of the notes folder it is in, where several are open), all of which a
+// note must have.
 struct NotesQuery {
     std::string words;               // as FTS5 reads it, "" none
     std::vector<std::string> tags;   // in small letters, without #
     std::vector<std::string> paths;  // in small letters
+    std::vector<std::string> folders;  // in small letters: of folder:NAME, for the one who asks several (notesall.hpp)
     bool typing_tag = false;         // the last tag is what is being typed: the start of one will do, if no tag is it exactly
-    bool empty() const { return words.empty() && tags.empty() && paths.empty(); }
+    bool empty() const { return words.empty() && tags.empty() && paths.empty() && folders.empty(); }
 };
 NotesQuery notes_query(std::string_view typed);
 
@@ -51,6 +53,7 @@ struct NoteHit {
     u32 line = 0, col = 0;
     std::string text;
     std::vector<std::pair<u32, u32>> marks;  // [from, to) of text
+    i64 order = 0;  // where its note goes among those of other folders, the least first
 };
 
 struct NoteInfo {
@@ -88,6 +91,10 @@ public:
     ~NotesDb();
     NotesDb(const NotesDb&) = delete;
     NotesDb& operator=(const NotesDb&) = delete;
+
+    // What its notes' paths have before them from here on, asked and told:
+    // "Papers:" for a folder that is not the first of several (notefolders.hpp).
+    void known_as(std::string key) { key_ = std::move(key); }
 
     // Whether its file is still the one it opened (not deleted, nor moved
     // aside as damaged): otherwise it is to be opened again.
@@ -153,6 +160,14 @@ public:
     static constexpr size_t kMostNaming = 200;  // (the notes looked into for its names: those that say them most)
     static constexpr size_t kMostTagged = 50;   // (the notes there for a tag alone: those with the most of them)
     bool here(const NotePlace& place, const NoteNames& names, std::vector<NoteHere>* out);
+    // Its two halves, for several folders' asked together (notesall.hpp): the
+    // notes with a link or a name, adding the tags they give the place; then
+    // those there for a tag alone, every folder's `out` of the first known.
+    // Each tag in small letters, with the note that gave it ("" the file).
+    using TagsFrom = std::vector<std::pair<std::string, std::string>>;
+    bool here_named(const NotePlace& place, const NoteNames& names, std::vector<NoteHere>* out, TagsFrom* tags);
+    bool here_tagged(const NotePlace& place, const NoteNames& names, const TagsFrom& tags, std::vector<NoteHere>* out, std::vector<NoteHere>* tagged);
+    static void here_sorted(std::vector<NoteHere>* out, std::vector<NoteHere> tagged);
 
 private:
     struct File {
@@ -168,8 +183,11 @@ private:
     bool list(const std::string& dir, std::vector<File>* files, std::vector<std::string>* dirs, Look* look);
     bool known(const std::string* dir, Known* out, std::string* why);
     bool update(const std::vector<File>& files, Known& have, Look* look);
+    // (A place in another folder: "", no note of this one.)
+    std::string own(const std::string& place) const { return place.starts_with(key_) ? place.substr(key_.size()) : std::string(); }
     std::string whole(const std::string& rel) const { return rel.empty() ? folder_ : folder_ + "/" + rel; }
 
+    std::string key_;
     std::string folder_, real_;  // as it was given, and with every link in it followed
     std::unique_ptr<StateDb> db_;
     u64 dev_ = 0, ino_ = 0;      // the database's file

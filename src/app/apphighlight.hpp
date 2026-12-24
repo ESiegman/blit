@@ -19,7 +19,7 @@
 namespace blit {
 
 class LibraryFeature;
-class NotesDb;
+class NotesAll;
 class NotesFeature;
 class PdfFeature;
 
@@ -40,7 +40,7 @@ private:
     void save(const std::string& path, const PdfPassage& passage, const std::string& text, bool ask);
     void put(const std::string& path, const std::string& entry, const std::string& note);
     void refresh();  // the passages notes have of the PDFs open, asked for again
-    bool ask_notes(std::function<std::function<void()>(NotesDb*)> ask);
+    bool ask_notes(std::function<std::function<void()>(NotesAll*)> ask);
     bool find_moved(bool last);
 
     NotesFeature& notes_;

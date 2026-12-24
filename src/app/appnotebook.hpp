@@ -98,6 +98,7 @@ private:
     void matlab_said(u64 doc, u64 key, const MatlabSaid& e);
     void value_shown(Doc& d, const std::string& json_line);
     void variables_shown(Doc& d, const std::string& csv);
+    bool runs(const Doc& d);
     void queue(Doc& d, const std::vector<size_t>& cells);
     bool start(Doc& d);
     void next(Doc& d);

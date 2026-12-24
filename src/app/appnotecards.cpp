@@ -15,6 +15,7 @@
 #include "fsio.hpp"
 #include "mainqueue.hpp"
 #include "notemd.hpp"
+#include "notesall.hpp"
 #include "notesindex.hpp"
 #include "notetemplate.hpp"
 
@@ -34,6 +35,8 @@ bool log_read(const std::string& path, std::string* log, std::string* why) {
 
 }  // namespace
 
+// (One history, in the first folder: how one does with the cards of a
+// folder others have too is not theirs to read.)
 std::string NoteCardsFeature::log_path() const { return notes_.folder() + "/" + kNoteCardsLog; }
 
 void NoteCardsFeature::review() {
@@ -56,11 +59,11 @@ void NoteCardsFeature::read() {
     NotesIndex* const index = notes_.index();
     stamp_ = notes_.stamp();
     if (!index) return void(told_ = asked_);
-    auto ask = [this, n = ++asked_, open = notes_.unsaved(), path = log_path(), main = tasks_.main_queue().handle()](NotesDb* db) {
+    auto ask = [this, n = ++asked_, open = notes_.unsaved(), path = log_path(), folders = index->folders(), main = tasks_.main_queue().handle()](NotesAll* db) {
         std::vector<NoteCardIn> cards = db ? db->cards() : std::vector<NoteCardIn>();
-        std::erase_if(cards, [&](const NoteCardIn& c) { return open.contains(c.path) || note_is_template(c.path); });
+        std::erase_if(cards, [&](const NoteCardIn& c) { return open.contains(c.path) || note_is_template(folders.inner(c.path)); });
         for (const auto& [note, text] : open)
-            if (!note_is_template(note))
+            if (!note_is_template(folders.inner(note)))
                 for (NoteCard& c : note_cards(text)) cards.push_back({note, std::move(c)});
         std::ranges::stable_sort(cards, {}, &NoteCardIn::path);
         note_cards_own(&cards);
@@ -135,10 +138,10 @@ void NoteCardsFeature::show() {
     } else if (!card_) {
         page.text = card_page_done(day, cards_.size(), static_cast<u32>(done_.size()), now);
     } else {
-        page.path = notes_.folder() + "/" + card_->path;
+        page.path = notes_.whole(card_->path);
         const auto it = history_.cards.find(card_->card.id);
         CardPage p;
-        p.note = note_title(card_->path);
+        p.note = notes_.folders().titled(card_->path);
         p.card = &card_->card;
         if (it != history_.cards.end()) p.state = it->second.state;
         p.now = std::max(now, p.state.last);
@@ -177,7 +180,7 @@ bool NoteCardsFeature::key(const SDL_KeyboardEvent& k) {
     } else if (!card_) {
         return false;
     } else if (k.key == SDLK_E) {
-        docs_.open_at(notes_.folder() + "/" + card_->path, card_->card.line, 0);
+        docs_.open_at(notes_.whole(card_->path), card_->card.line, 0);
     } else if (!shown_) {
         if (!enter) return true;
         shown_ = true;
@@ -194,7 +197,7 @@ void NoteCardsFeature::grade(CardGrade g) {
     if (const std::string why = notes_.text_now(card_->path, &text); !why.empty()) return status_.notify(why, 2);
     const std::optional<NoteCard> there = note_card_find(text, card_->card);
     if (!there) {
-        status_.notify("That card has changed in " + card_->path + ": the cards are read again", 1);
+        status_.notify("That card has changed in " + notes_.folders().shown(card_->path) + ": the cards are read again", 1);
         return read();
     }
     CardReview r{card_now(), card_->card.id, g};

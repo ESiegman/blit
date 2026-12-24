@@ -192,6 +192,10 @@ NotesQuery notes_query(std::string_view typed) {
             if (low.size() > 5) q.paths.push_back(low.substr(5));
             continue;
         }
+        if (typed[from] != '"' && low.starts_with("folder:")) {
+            if (low.size() > 7) q.folders.push_back(low.substr(7));
+            continue;
+        }
         // (With no letter or digit, there is nothing of it in the index.)
         if (std::ranges::none_of(one, [](char c) { return std::isalnum(static_cast<unsigned char>(c)) || (c & 0x80); })) continue;
         q.words += (q.words.empty() ? "\"" : " \"") + one + "\"";
@@ -485,20 +489,25 @@ bool NotesDb::find(const NotesQuery& q, size_t most_notes, std::vector<NoteHit>*
     if (!where.empty()) where = " WHERE" + where.substr(4);
     args.emplace_back(static_cast<i64>(most_notes));
     if (!q.words.empty()) {
+        // (Each folder's best beside the others' best: how well two indexes say
+        // a note fits cannot be compared.)
+        i64 nth = 0;
         // (The words' table outermost: its order is the ranking's, and only
         // the texts of the notes given back are gone through for the marks.)
         return db_->query("SELECT n.path, highlight(words, 2, char(1), char(2)) FROM words CROSS JOIN notes n ON n.id = words.rowid" + where + " ORDER BY words.rank LIMIT ?", args,
                           [&](const StateRow& r) {
                               const size_t before = hits->size();
-                              marked_lines(r[0].text(), r[1].text(), kHitLines, hits);
-                              if (hits->size() == before) hits->push_back({r[0].text(), 0, 0, {}, {}});  // (its name has them)
+                              marked_lines(key_ + r[0].text(), r[1].text(), kHitLines, hits);
+                              if (hits->size() == before) hits->push_back({key_ + r[0].text(), 0, 0, {}, {}});  // (its name has them)
+                              for (size_t k = before; k < hits->size(); ++k) (*hits)[k].order = nth;
+                              ++nth;
                               return true;
                           });
     }
     std::vector<i64> ids;
-    if (!db_->query("SELECT n.id, n.path FROM notes n" + where + " ORDER BY n.modified DESC, n.path LIMIT ?", args, [&](const StateRow& r) {
+    if (!db_->query("SELECT n.id, n.path, n.modified FROM notes n" + where + " ORDER BY n.modified DESC, n.path LIMIT ?", args, [&](const StateRow& r) {
             ids.push_back(r[0].integer());
-            hits->push_back({r[1].text(), 0, 0, {}, {}});
+            hits->push_back({key_ + r[1].text(), 0, 0, {}, {}, -r[2].integer()});
             return true;
         }))
         return false;
@@ -531,7 +540,7 @@ std::vector<NoteInfo> NotesDb::notes() {
     std::unordered_map<i64, size_t> of;
     db_->query("SELECT id, path, date, modified FROM notes ORDER BY path", {}, [&](const StateRow& r) {
         of[r[0].integer()] = out.size();
-        out.push_back({r[1].text(), {}, r[2].text(), r[3].integer()});
+        out.push_back({key_ + r[1].text(), {}, r[2].text(), r[3].integer()});
         return true;
     });
     db_->query("SELECT note, name FROM aliases ORDER BY note, n", {}, [&](const StateRow& r) {
@@ -556,7 +565,7 @@ std::vector<NoteTaskIn> NotesDb::tasks(bool open_only) {
     db_->query("SELECT n.path, t.text, t.due, t.line, t.mark, t.indent, t.done, t.repeat, t.last, t.id, t.needs, t.effort, t.streak, t.at FROM tasks t JOIN notes n ON n.id = t.note WHERE t.done = 0 OR t.id <> '' OR ? = 0 ORDER BY t.due = '', t.due, n.path, t.n",
                {int{open_only}}, [&](const StateRow& r) {
                    NoteTaskIn t;
-                   t.path = r[0].text();
+                   t.path = key_ + r[0].text();
                    t.task.text = r[1].text();
                    t.task.due = r[2].text();
                    t.task.line = static_cast<u32>(r[3].integer());
@@ -582,7 +591,7 @@ void NotesDb::each_pdf_link(const std::function<void(const std::string&, i64, co
         NoteLink l;
         l.target = r[2].text();
         l.heading = r[3].text();
-        each(r[0].text(), r[1].integer(), l);
+        each(key_ + r[0].text(), r[1].integer(), l);
         return true;
     });
 }
@@ -591,7 +600,7 @@ std::vector<NoteCardIn> NotesDb::cards() {
     std::vector<NoteCardIn> out;
     db_->query("SELECT n.path, c.line, c.id_from, c.id_to, c.id, c.heading, c.question, c.answer FROM cards c JOIN notes n ON n.id = c.note ORDER BY n.path, c.n", {}, [&](const StateRow& r) {
         NoteCardIn c;
-        c.path = r[0].text();
+        c.path = key_ + r[0].text();
         c.card.line = static_cast<u32>(r[1].integer());
         c.card.id_from = static_cast<u32>(r[2].integer());
         c.card.id_to = static_cast<u32>(r[3].integer());
@@ -608,12 +617,12 @@ std::vector<NoteCardIn> NotesDb::cards() {
 std::vector<NoteCoded> NotesDb::coded() {
     std::vector<NoteCoded> out;
     db_->query("SELECT n.path, c.name FROM codes c JOIN notes n ON n.id = c.note ORDER BY n.path, c.n", {}, [&](const StateRow& r) {
-        if (out.empty() || out.back().path != r[0].text()) out.push_back({r[0].text(), {}, {}});
+        if (std::string path = key_ + r[0].text(); out.empty() || out.back().path != path) out.push_back({std::move(path), {}, {}});
         out.back().code.push_back(r[1].text());
         return true;
     });
     db_->query("SELECT n.path, r.line, r.id, r.text FROM requirements r JOIN notes n ON n.id = r.note WHERE r.note IN (SELECT note FROM codes) ORDER BY n.path, r.n", {}, [&](const StateRow& r) {
-        const auto it = std::ranges::find(out, r[0].text(), &NoteCoded::path);
+        const auto it = std::ranges::find(out, key_ + r[0].text(), &NoteCoded::path);
         if (it == out.end()) return true;
         NoteBlock b;
         b.line = static_cast<u32>(r[1].integer());
@@ -627,7 +636,7 @@ std::vector<NoteCoded> NotesDb::coded() {
 
 std::vector<NoteLink> NotesDb::links(const std::string& path) {
     std::vector<NoteLink> out;
-    db_->query("SELECT l.target, l.heading, l.text, l.line, l.wiki, l.embed FROM links l JOIN notes n ON n.id = l.note WHERE n.path = ? ORDER BY l.n", {path}, [&](const StateRow& r) {
+    db_->query("SELECT l.target, l.heading, l.text, l.line, l.wiki, l.embed FROM links l JOIN notes n ON n.id = l.note WHERE n.path = ? ORDER BY l.n", {own(path)}, [&](const StateRow& r) {
         NoteLink l;
         l.target = r[0].text();
         l.heading = r[1].text();
@@ -650,7 +659,7 @@ void NotesDb::each_link(const std::function<void(const std::string& path, const 
         l.heading = r[4].text();
         l.text = r[5].text();
         l.line = static_cast<u32>(r[6].integer());
-        each(r[0].text(), l);
+        each(key_ + r[0].text(), l);
         return true;
     });
 }
@@ -658,24 +667,24 @@ void NotesDb::each_link(const std::function<void(const std::string& path, const 
 void NotesDb::code_links(const std::function<void(const std::string& path, u32 line, const CodeNotePlace& to)>& each) {
     // (An address, ssh://, is kept whole: its place is in the target.)
     db_->query("SELECT n.path, l.line, l.target, l.heading FROM links l JOIN notes n ON n.id = l.note WHERE instr(l.heading, '&note=') OR instr(l.target, '&note=') ORDER BY n.path, l.n", {}, [&](const StateRow& r) {
-        if (CodeNotePlace to; code_note_place(r[2].text(), r[3].text(), &to)) each(r[0].text(), static_cast<u32>(r[1].integer()), to);
+        if (CodeNotePlace to; code_note_place(r[2].text(), r[3].text(), &to)) each(key_ + r[0].text(), static_cast<u32>(r[1].integer()), to);
         return true;
     });
 }
 
 void NotesDb::each_text(const std::function<bool(const std::string& path, std::string_view text, i64 size)>& each) {
-    db_->query("SELECT n.path, w.body, n.size FROM notes n JOIN words w ON w.rowid = n.id ORDER BY n.id", {}, [&](const StateRow& r) { return each(r[0].text(), r[1].text(), r[2].integer()); });
+    db_->query("SELECT n.path, w.body, n.size FROM notes n JOIN words w ON w.rowid = n.id ORDER BY n.id", {}, [&](const StateRow& r) { return each(key_ + r[0].text(), r[1].text(), r[2].integer()); });
 }
 
 std::string NotesDb::text(const std::string& path) {
-    const std::optional<StateValue> body = db_->one("SELECT w.body FROM notes n JOIN words w ON w.rowid = n.id WHERE n.path = ?", {path});
+    const std::optional<StateValue> body = db_->one("SELECT w.body FROM notes n JOIN words w ON w.rowid = n.id WHERE n.path = ?", {own(path)});
     return body ? body->text() : std::string();
 }
 
 std::vector<NoteTagAt> NotesDb::tags_at() {
     std::vector<NoteTagAt> out;
     db_->query("SELECT t.name, n.path, t.line, t.col FROM tags t JOIN notes n ON n.id = t.note ORDER BY t.key, n.path, t.n", {}, [&](const StateRow& r) {
-        out.push_back({r[0].text(), r[1].text(), static_cast<u32>(r[2].integer()), static_cast<u32>(r[3].integer())});
+        out.push_back({r[0].text(), key_ + r[1].text(), static_cast<u32>(r[2].integer()), static_cast<u32>(r[3].integer())});
         return true;
     });
     return out;
@@ -704,17 +713,18 @@ std::vector<NoteHit> NotesDb::links_to(const std::string& path, const NoteNames&
     // (The notes with a link that may be to it: one that has its name, or
     // another of its names, in it, or a %20 that may hide one.)
     std::string where = "instr(l.target, '%')";
-    std::vector<StateValue> args{path};
+    std::vector<StateValue> args{own(path)};
     const auto one = [&](const std::string& name) {
         where += " OR instr(lower(l.target), ?)";
         args.emplace_back(str_lower(name));
     };
-    one(std::string(note_title(path)));
+    one(std::string(note_title(names.folders().inner(path))));
     for (const std::string& a : names.notes()[static_cast<u32>(me)].aliases) one(a);
     db_->query("SELECT n.path, w.body FROM notes n JOIN words w ON w.rowid = n.id WHERE n.path <> ? AND n.id IN (SELECT l.note FROM links l WHERE " + where + ") ORDER BY n.path", args,
                [&](const StateRow& r) {
+                   const std::string in = key_ + r[0].text();
                    for (const NoteLink& l : note_read(r[1].text()).links)
-                       if (names.find(l, r[0].text()) == me && (out.empty() || out.back().line != l.line || out.back().path != r[0].text())) out.push_back(hit_at(r[0].text(), r[1].text(), l.line, l.from, l.to));
+                       if (names.find(l, in) == me && (out.empty() || out.back().line != l.line || out.back().path != in)) out.push_back(hit_at(in, r[1].text(), l.line, l.from, l.to));
                    return true;
                });
     return out;
@@ -725,7 +735,7 @@ std::vector<NoteHit> NotesDb::mentions(const std::string& path, const NoteNames&
     *more = false;
     const i32 me = names.at(path);
     if (me < 0) return out;
-    std::vector<std::string> said{std::string(note_title(path))};
+    std::vector<std::string> said{std::string(note_title(names.folders().inner(path)))};
     for (const std::string& a : names.notes()[static_cast<u32>(me)].aliases) said.push_back(a);
     std::string words;
     for (const std::string& s : said) {
@@ -735,11 +745,12 @@ std::vector<NoteHit> NotesDb::mentions(const std::string& path, const NoteNames&
         words += (words.empty() ? "\"" : " OR \"") + quoted + "\"";
     }
     if (words.empty()) return out;
-    db_->query("SELECT n.path, w.body FROM words w CROSS JOIN notes n ON n.id = w.rowid WHERE words MATCH ? AND n.path <> ? ORDER BY w.rowid", {"body : (" + words + ")", path}, [&](const StateRow& r) {
+    db_->query("SELECT n.path, w.body FROM words w CROSS JOIN notes n ON n.id = w.rowid WHERE words MATCH ? AND n.path <> ? ORDER BY w.rowid", {"body : (" + words + ")", own(path)}, [&](const StateRow& r) {
+        const std::string in = key_ + r[0].text();
         for (const NoteMention& m : note_mentions(r[1].text(), said)) {
-            if (!out.empty() && out.back().line == m.line && out.back().path == r[0].text()) continue;  // (a line once, however often it says it)
+            if (!out.empty() && out.back().line == m.line && out.back().path == in) continue;  // (a line once, however often it says it)
             if (out.size() >= most) return *more = true, false;
-            out.push_back(hit_at(r[0].text(), r[1].text(), m.line, m.from, m.to));
+            out.push_back(hit_at(in, r[1].text(), m.line, m.from, m.to));
         }
         return true;
     });
@@ -749,7 +760,15 @@ std::vector<NoteHit> NotesDb::mentions(const std::string& path, const NoteNames&
 
 bool NotesDb::here(const NotePlace& place, const NoteNames& names, std::vector<NoteHere>* out) {
     out->clear();
+    TagsFrom tags;
+    std::vector<NoteHere> tagged;
     if (place.path.empty()) return true;
+    if (!here_named(place, names, out, &tags) || !here_tagged(place, names, tags, out, &tagged)) return false;
+    here_sorted(out, std::move(tagged));
+    return true;
+}
+
+bool NotesDb::here_named(const NotePlace& place, const NoteNames& names, std::vector<NoteHere>* out, TagsFrom* tags) {
     // The notes with a link that may be to it, then those with its names in
     // them, each read once.
     std::vector<std::string> called = place.note.empty() ? std::vector<std::string>{std::string(path_base(place.path))} : std::vector<std::string>{place.title()};
@@ -758,7 +777,7 @@ bool NotesDb::here(const NotePlace& place, const NoteNames& names, std::vector<N
         for (const std::string& a : names.notes()[static_cast<u32>(me)].aliases) called.push_back(a), said.push_back(a);
     for (const NotePlaceName& n : place.names) said.push_back(n.text);
     std::string links = "instr(l.target, '%')", words;
-    std::vector<StateValue> args{place.note};
+    std::vector<StateValue> args{own(place.note)};
     for (const std::string& c : called) links += " OR instr(lower(l.target), ?)", args.emplace_back(str_lower(c));
     for (const std::string& s : said) {
         if (std::ranges::none_of(s, [](char c) { return std::isalnum(static_cast<unsigned char>(c)) || (c & 0x80); })) continue;
@@ -766,17 +785,16 @@ bool NotesDb::here(const NotePlace& place, const NoteNames& names, std::vector<N
         for (const char c : s) quoted += c == '"' ? "\"\"" : std::string(1, c);
         words += (words.empty() ? "\"" : " OR \"") + quoted + "\"";
     }
-    std::unordered_map<std::string, size_t> at;
-    std::vector<std::pair<std::string, std::string>> tags;  // (in small letters; the note that gave it)
-    for (const std::string& t : place.tags) tags.emplace_back(t, std::string());
+    for (const std::string& t : place.tags)
+        if (std::ranges::none_of(*tags, [&](const auto& k) { return k.first == t; })) tags->emplace_back(t, std::string());
     std::set<i64> read;
     const auto one = [&](const StateRow& r) {
         if (!read.insert(r[0].integer()).second) return true;
-        const std::string &path = r[1].text(), &body = r[3].text();
+        const std::string path = key_ + r[1].text();
+        const std::string& body = r[3].text();
         const Note note = note_read(body);
         const std::vector<NoteReason> why = note_reasons(note, body, path, place, names);
         if (why.empty()) return true;
-        at[path] = out->size();
         NoteHere& h = out->emplace_back();
         h.path = path, h.modified = r[2].integer();
         for (const NoteReason& w : why) {
@@ -786,40 +804,48 @@ bool NotesDb::here(const NotePlace& place, const NoteNames& names, std::vector<N
         }
         if (place.note.empty() && why[0].why <= NoteWhy::kLinksFile)
             for (const NoteTag& t : note.tags)
-                if (std::string low = str_lower(t.name); std::ranges::none_of(tags, [&](const auto& k) { return k.first == low; })) tags.emplace_back(std::move(low), std::string(note_title(path)));
+                if (std::string low = str_lower(t.name); std::ranges::none_of(*tags, [&](const auto& k) { return k.first == low; })) tags->emplace_back(std::move(low), names.folders().titled(path));
         return true;
     };
     if (!db_->query("SELECT n.id, n.path, n.modified, w.body FROM notes n JOIN words w ON w.rowid = n.id WHERE n.path <> ? AND n.id IN (SELECT l.note FROM links l WHERE " + links + ")", args, one)) return false;
     if (!words.empty() &&
-        !db_->query("SELECT n.id, n.path, n.modified, w.body FROM words w CROSS JOIN notes n ON n.id = w.rowid WHERE words MATCH ? AND n.path <> ? ORDER BY w.rank LIMIT ?", {words, place.note, static_cast<i64>(kMostNaming)}, one))
+        !db_->query("SELECT n.id, n.path, n.modified, w.body FROM words w CROSS JOIN notes n ON n.id = w.rowid WHERE words MATCH ? AND n.path <> ? ORDER BY w.rank LIMIT ?", {words, own(place.note), static_cast<i64>(kMostNaming)}, one))
         return false;
-    std::vector<NoteHere> tagged;
+    return true;
+}
+
+bool NotesDb::here_tagged(const NotePlace& place, const NoteNames& names, const TagsFrom& tags, std::vector<NoteHere>* out, std::vector<NoteHere>* tagged) {
+    std::unordered_map<std::string, size_t> at;
+    for (size_t k = 0; k < out->size(); ++k) at[(*out)[k].path] = k;
     std::unordered_map<std::string, size_t> tagged_at;
     for (const auto& [tag, from] : tags) {
         // (With the tag, or one nested in it; a note once for each.)
-        const bool ok = db_->query("SELECT n.path, n.modified, min(t.name) FROM tags t JOIN notes n ON n.id = t.note WHERE (t.key = ? OR substr(t.key, 1, length(?) + 1) = ? || '/') AND n.path <> ? GROUP BY n.id", {tag, tag, tag, place.note},
+        const bool ok = db_->query("SELECT n.path, n.modified, min(t.name) FROM tags t JOIN notes n ON n.id = t.note WHERE (t.key = ? OR substr(t.key, 1, length(?) + 1) = ? || '/') AND n.path <> ? GROUP BY n.id", {tag, tag, tag, own(place.note)},
                                    [&](const StateRow& r) {
-                                       const std::string& path = r[0].text();
+                                       const std::string path = key_ + r[0].text();
                                        NoteHereHit h{NoteWhy::kTag, r[2].text(), from, {}};
                                        h.at.path = path;
                                        if (const auto it = at.find(path); it != at.end()) {
                                            // (Not what the note itself gave.)
-                                           if (from != note_title(path)) (*out)[it->second].hits.push_back(std::move(h));
+                                           if (from != names.folders().titled(path)) (*out)[it->second].hits.push_back(std::move(h));
                                            return true;
                                        }
-                                       const auto [it, fresh] = tagged_at.try_emplace(path, tagged.size());
-                                       if (fresh) tagged.push_back({path, r[1].integer(), {}});
-                                       tagged[it->second].hits.push_back(std::move(h));
+                                       const auto [it, fresh] = tagged_at.try_emplace(path, tagged->size());
+                                       if (fresh) tagged->push_back({path, r[1].integer(), {}});
+                                       (*tagged)[it->second].hits.push_back(std::move(h));
                                        return true;
                                    });
         if (!ok) return false;
     }
+    return true;
+}
+
+void NotesDb::here_sorted(std::vector<NoteHere>* out, std::vector<NoteHere> tagged) {
     std::ranges::stable_sort(tagged, [](const NoteHere& a, const NoteHere& b) { return std::tuple(b.hits.size(), b.modified, a.path) < std::tuple(a.hits.size(), a.modified, b.path); });
     if (tagged.size() > kMostTagged) tagged.resize(kMostTagged);
     std::ranges::move(tagged, std::back_inserter(*out));
     // The strongest reason first; of those, the notes changed last.
     std::ranges::stable_sort(*out, [](const NoteHere& a, const NoteHere& b) { return std::tuple(a.hits[0].why, b.modified, a.path) < std::tuple(b.hits[0].why, a.modified, b.path); });
-    return true;
 }
 
 }  // namespace blit

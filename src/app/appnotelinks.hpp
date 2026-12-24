@@ -50,7 +50,7 @@ public:
     NoteLinksFeature& operator=(const NoteLinksFeature&) = delete;
 
     // A link to a comment's place in code, followed or peeked at (appcodenotes.cpp).
-    std::function<void(const CodeNotePlace& to, bool peek)> on_code;
+    std::function<void(const CodeNotePlace& to, bool peek, const std::string& from)> on_code;
 
     // (These five: LspAccess's note_... say what they do.)
     bool follow(u64 at);
@@ -93,7 +93,7 @@ public:
 
 private:
     struct View;
-    std::string note_of(const std::string& path) const;  // a file's path from the notes folder ("": no note of it)
+    std::string note_of(const std::string& path) const;  // a file's place in the notes folders ("": no note of them)
     void ask_names();
     void go(const NoteLink& link, const std::string& in, bool peek);
     void go_file(const std::string& path, const NoteLink& link, bool peek);

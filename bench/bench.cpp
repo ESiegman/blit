@@ -959,7 +959,7 @@ int tree(const char* dir, int argc, char** words) {
 // is new in it, searches, and links between notes.
 int notes(const char* top, int n) {
     namespace fs = std::filesystem;
-    const std::string dir = std::string(top) + "/notes", db = std::string(top) + "/notes-index/notes.db";
+    const std::string dir = std::string(top) + "/notes", cache = std::string(top) + "/notes-cache", db = notes_db_path(cache, dir);
     std::vector<std::string> vocabulary;
     while (vocabulary.size() < 20'000) {
         std::string w;
@@ -997,7 +997,7 @@ int notes(const char* top, int n) {
         std::condition_variable cv;
         bool done = false;
         std::vector<NoteHit> hits;
-        ix.ask([&](NotesDb* notes_db) {
+        ix.ask([&](NotesAll* notes_db) {
             std::vector<NoteHit> h;
             if (notes_db) notes_db->find(notes_query(typed), 200, &h);
             std::lock_guard lock(mu);
@@ -1012,7 +1012,7 @@ int notes(const char* top, int n) {
     emit(dir.c_str(), "notes_files", "count", n);
     emit(dir.c_str(), "notes_text_mb", "MB", static_cast<double>(bytes) / 1e6);
     u64 t0 = now_ns();
-    NotesIndex ix(dir, db, {});
+    NotesIndex ix(dir, cache, {});
     settle(ix);
     emit(dir.c_str(), "notes_cold_ms", "ms", ms_since(t0));
     std::error_code ec;
@@ -1059,7 +1059,7 @@ int notes(const char* top, int n) {
     std::mutex mu;
     std::condition_variable cv;
     bool done = false;
-    ix.look_up([&](NotesDb* notes_db) {
+    ix.look_up([&](NotesAll* notes_db) {
         if (notes_db) {
             const auto timed = [&](const char* what, auto&& work) {
                 double best = 1e30;

@@ -102,6 +102,15 @@ void test_pictures() {
     check("not there: what it is called", shown("![[gone.png]]"), "<img src=\"gone.png\" alt=\"gone.png\">");
     check("and looked for again", note_shown("![[gone.png]]", "a.md", lookup()).missing ? "yes" : "no", "yes");
     check("no picture: a link", shown("![[x.pdf]] and [[x.pdf|the paper]] `![[a.png]]`"), "[x\\.pdf](/n/attachments/x.pdf) and [the paper](/n/attachments/x.pdf) `![[a.png]]`");
+    NoteLookup beside = lookup();
+    beside.home = "Mine";
+    const auto title = [&](const std::string& in) {
+        const std::string t = note_shown("![[Cut#Top]]", in, beside).text;
+        const size_t from = t.find("**[");
+        return from == std::string::npos ? t : t.substr(from, t.find('\n', from) - from);
+    };
+    check("in a note of another folder: with its own's name", title("Papers:x.md"), "**[Mine\\:Cut \xE2\x80\xBA Top](note:Cut.md#Top)**");
+    check("and in one of its own: without", title("x.md"), "**[Cut \xE2\x80\xBA Top](note:Cut.md#Top)**");
     NoteLookup paper = lookup();
     paper.links = false;
     check("on paper", note_shown("See [[Groups|the groups]], [[#A b]] and ![[plot.png|480]] `[[x]]`", "a.md", paper).text,

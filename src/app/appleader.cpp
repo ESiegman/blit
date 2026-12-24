@@ -690,6 +690,8 @@ std::vector<Leaf> leader_tree() {
 
     group("N", "notes, documents");
     cmd("NN", "open the notes", "Open the notes");
+    cmd("NO", "notes folders\xE2\x80\xA6", "Notes folders\xE2\x80\xA6");
+    cmd("NA", "add a folder\xE2\x80\xA6", "Add a folder of notes\xE2\x80\xA6");
     cmd("Nn", "new note\xE2\x80\xA6", "New note\xE2\x80\xA6");
     cmd("Nf", "find in notes\xE2\x80\xA6", "Find in notes\xE2\x80\xA6");
     cmd("Nl", "link to a note\xE2\x80\xA6", "Insert a link to a note\xE2\x80\xA6");

@@ -21,7 +21,7 @@
 #include "lsp.hpp"
 #include "mainqueue.hpp"
 #include "notefiles.hpp"
-#include "notesdb.hpp"
+#include "notesall.hpp"
 #include "notesindex.hpp"
 #include "notetemplate.hpp"
 #include "refactorplan.hpp"
@@ -74,17 +74,17 @@ void NoteHealthFeature::check() {
         if (d->title.empty() && !d->loading && d->ed.modified() && note_file(d->ed.path))
             if (std::string at = notes_.inside(full_path(d->ed.path)); !at.empty()) open[std::move(at)] = d->ed.buf.text(0, d->ed.buf.size());
     const auto main = tasks_.main_queue().handle();
-    ix->read([this, main, open = std::move(open), folder = ix->folder(), stop = stop_] {
-        main.post([this, main, open, folder, stop] {
+    ix->read([this, main, open = std::move(open), folders = ix->folders(), stop = stop_] {
+        main.post([this, main, open, folders, stop] {
             NotesIndex* const now = notes_.index();
             if (!now) return void(checking_ = opening_ = fixing_ = false);
-            now->look_up([this, main, open, folder, stop](NotesDb* db) {
+            now->look_up([this, main, open, folders, stop](NotesAll* db) {
                 NoteDisk disk;
                 disk.there = note_file_there;
                 disk.picture = [](std::string_view p) { return ImageTabs::is_picture_path(p) || ImageTabs::is_svg_path(p); };
                 disk.stop = [stop] { return stop->load(); };
                 NoteHealth h;
-                if (db) h = note_health(*db, folder, open, note_other_files(folder), note_today(), disk);
+                if (db) h = note_health(*db, open, note_other_files(folders), note_today(), disk);
                 else h.wrong = "the notes' index cannot be read";
                 main.post([this, h = std::move(h)]() mutable { took(std::move(h)); });
             });
@@ -210,11 +210,11 @@ void NoteHealthFeature::open_here() {
     const NoteHealthRow row = row_here();
     if (row.problem < 0) return;
     const NoteProblem& p = health_.problems[static_cast<size_t>(row.problem)];
-    docs_.open_place(health_.folder + "/" + p.path, p.line + (p.kind == NoteProblem::kPicture ? 0 : 1), 0);
+    docs_.open_place(health_.names.folders().whole(p.path), p.line + (p.kind == NoteProblem::kPicture ? 0 : 1), 0);
 }
 
 bool NoteHealthFeature::text_now(const std::string& path, std::string* text) const {
-    const std::string whole = health_.folder + "/" + path;
+    const std::string whole = health_.names.folders().whole(path);
     if (const Doc* d = session_.edit_doc(whole)) return !d->loading && !d->read_only && (*text = d->ed.buf.text(0, d->ed.buf.size()), true);
     std::string why;
     return fs_read_whole(whole, text, &why, kLargest, {});
@@ -227,18 +227,22 @@ void NoteHealthFeature::fix() {
     if (checking_) return void(fixing_ = true);  // (the notes have changed: from what they are now)
     std::vector<std::string> keys;
     bool ask = false;
+    std::set<size_t> linked;  // (the folders of the notes a link is to be put in to)
     const NoteHealthRow row = row_here();
     const bool ticked = std::ranges::any_of(health_.problems, &NoteProblem::on);
     for (size_t i = 0; i < health_.problems.size(); ++i) {
         const NoteProblem& p = health_.problems[i];
         if (p.fixes.empty() || (ticked ? !p.on : static_cast<i32>(i) != row.problem)) continue;
         keys.push_back(p.key());
-        ask = ask || p.fixes[p.fix].how == NoteFix::kLinkIn;
+        if (p.fixes[p.fix].how == NoteFix::kLinkIn) ask = true, linked.insert(health_.names.folders().of(p.path));
     }
     if (keys.empty()) return status_.notify("Nothing is ticked: x ticks what the cursor is on");
     if (!ask) return preview(keys, {});
     std::vector<std::string> notes, rows;
-    for (const NoteNames::One& n : health_.names.notes()) notes.push_back(n.path), rows.push_back(shown(n.path));
+    const NoteFolders& folders = health_.names.folders();
+    for (const NoteNames::One& n : health_.names.notes())
+        if (std::ranges::all_of(linked, [&](size_t to) { return folders.sees(n.folder, to); })) notes.push_back(n.path), rows.push_back(folders.size() > 1 ? folders.shown(n.path) : shown(n.path));
+    if (notes.empty()) return status_.notify("No note may link to all of those: tick those of one folder at a time", 1);
     status_.choose("Put the links at the end of which note?", std::move(rows), [this, keys, notes](int i) {
         if (i >= 0 && static_cast<size_t>(i) < notes.size()) preview(keys, notes[static_cast<size_t>(i)]);
     });
@@ -252,13 +256,13 @@ void NoteHealthFeature::preview(const std::vector<std::string>& keys, const std:
     NoteFixes fixes = note_health_fixes(health_, of, link_in, [this](const std::string& path, std::string* text) { return text_now(path, text); });
     auto e = std::make_shared<LspWorkspaceEdit>();
     e->utf16 = false;
-    const std::string top = health_.folder + "/";
+    const NoteFolders folders = health_.names.folders();
     for (const auto& [path, edits] : fixes.edits) {
         std::string text;
         if (!text_now(path, &text)) continue;
         std::vector<PlanEdit> as;
         for (const NoteLinkEdit& x : edits) as.push_back({x.from, x.to, x.text, as.size()});
-        e->files.push_back({top + path, plan_places(text, as)});
+        e->files.push_back({folders.whole(path), plan_places(text, as)});
     }
     for (const std::string& path : fixes.make) {
         std::string why;
@@ -266,16 +270,16 @@ void NoteHealthFeature::preview(const std::vector<std::string>& keys, const std:
         if (!why.empty()) return status_.notify(why, 2);
         LspFileOp op;
         op.kind = LspFileOp::kCreate;
-        op.path = top + path;
+        op.path = folders.whole(path);
         op.at = e->files.size();
         e->ops.push_back(std::move(op));
-        e->files.push_back({top + path, {{0, 0, 0, 0, start.text}}});
+        e->files.push_back({folders.whole(path), {{0, 0, 0, 0, start.text}}});
     }
     u64 bytes = 0;
     size_t left = 0;
     for (const std::string& path : fixes.remove) {
         std::error_code ec;
-        const u64 size = std::filesystem::file_size(top + path, ec);
+        const u64 size = std::filesystem::file_size(folders.whole(path), ec);
         if (ec || (bytes && bytes + size > kMostDeleted)) {
             left += !ec;
             continue;  // (gone already, or for the next time)
@@ -283,7 +287,7 @@ void NoteHealthFeature::preview(const std::vector<std::string>& keys, const std:
         bytes += size;
         LspFileOp op;
         op.kind = LspFileOp::kDelete;
-        op.path = top + path;
+        op.path = folders.whole(path);
         op.at = e->files.size();
         e->ops.push_back(std::move(op));
     }

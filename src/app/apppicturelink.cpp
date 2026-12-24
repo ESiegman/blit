@@ -126,32 +126,39 @@ void PictureLinkFeature::put(std::string bytes, const std::string& file, u64 at,
 
 // In a note: a picture into the folder's attachments (one in the notes
 // already stays where it is), embedded by its name; any other file linked
-// where it is.
+// where it is. (The folder the note is in: a picture of another folder of
+// notes is copied too, and a file of one is linked to only if it may be.)
 void PictureLinkFeature::put_in_note(std::string bytes, const std::string& file, const std::string& note, u64 at, u64 to) {
     const Doc& d = *docs_.front_doc();
-    const std::string folder = notes_.folder(), inside = file.empty() ? std::string() : notes_.inside(file);
+    const NoteFolders folders = notes_.folders();
+    const size_t own = folders.of(note);
     const bool picture = file.empty() || picture_file(file);
+    std::string inside = file.empty() ? std::string() : notes_.inside(file);
+    if (const size_t of = folders.of(inside); !inside.empty() && of != own) {
+        if (picture) inside.clear();
+        else if (!folders.sees(own, of)) return status_.notify(folders.all()[own].name + " may not link to " + folders.all()[of].name + " (Notes folders\xE2\x80\xA6 lets it)", 1);
+    }
     ++under_way_;
-    tasks_.job([this, bytes = std::move(bytes), file, note, inside, folder, picture, at, to, doc = d.id, rev = d.ed.revision()](std::stop_token stop) mutable -> std::function<void()> {
-        const auto there = [&](const std::string& p) { return fs_kind(folder + "/" + p) != 0; };
+    tasks_.job([this, bytes = std::move(bytes), file, note, inside, folders, own, picture, at, to, doc = d.id, rev = d.ed.revision()](std::stop_token stop) mutable -> std::function<void()> {
+        const auto there = [&](const std::string& p) { return fs_kind(folders.whole(p)) != 0; };
         // (A name no other file has where a link's name is looked for.)
         const auto taken = [&](const std::string& n) {
             NoteLink l;
             l.wiki = true, l.target = n;
-            return std::ranges::any_of(note_file_places(l, note, folder), there);
+            return std::ranges::any_of(note_file_places(l, note, folders), there);
         };
-        const std::string into = folder + "/" + kNoteAttachments;
+        const std::string into = folders.all()[own].path + "/" + kNoteAttachments;
         std::string name = inside, why, ending;
         if (name.empty() && !picture) {
             name = file;
         } else if (name.empty()) {
             if (!file.empty()) name = picture_copy_name(file, taken);
             else if (bytes.size() > kMostPicture) why = "it is too large";
-            else if (as_file(&bytes, &ending, &why)) name = picture_new_name(note, ending, taken);
+            else if (as_file(&bytes, &ending, &why)) name = picture_new_name(std::string(folders.inner(note)), ending, taken);
             if (!name.empty() && (!fs_mkdirs(into, &why) || !(file.empty() ? fs_write(into + "/" + name, bytes, &why) : fs_copy(file, into + "/" + name, &why, stop)))) name.clear();
-            if (!name.empty()) name = std::string(kNoteAttachments) + "/" + name;
+            if (!name.empty()) name = folders.key(own) + kNoteAttachments + "/" + name;
         }
-        const std::string said = name.empty() ? std::string() : note_file_link(name, note, picture, folder, there);
+        const std::string said = name.empty() ? std::string() : note_file_link(name, note, picture, folders, there);
         return [this, doc, rev, at, to, name = std::string(path_base(name)), said, why] { link(doc, rev, at, to, name, said, why); };
     });
 }

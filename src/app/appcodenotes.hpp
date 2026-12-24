@@ -55,14 +55,14 @@ private:
         std::vector<CodeNoteMark> marks;
     };
     struct At {
-        std::string note;  // from the notes folder
+        std::string note;  // (its place)
         u32 line = 0;
     };
     void put_in(const Going& g, const std::string& file, const std::string& link);
     void leave_link(const Going& g, const std::string& file, const std::string& mark);
     void ask_known();
     void go_note(const CodeNoteMark& mark, bool peek);
-    void go_code(const CodeNotePlace& to, bool peek);
+    void go_code(const CodeNotePlace& to, bool peek, const std::string& from);
     void show(const std::string& path, u64 line, bool peek);
 
     NotesFeature& notes_;

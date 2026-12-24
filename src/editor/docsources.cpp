@@ -260,7 +260,7 @@ void DocProjectFinder::look(std::stop_token stop, const std::function<void()>& m
         const std::string_view rel = ix->path(i);
         if (!doc_file(rel) || rel.find('\n') != std::string_view::npos) continue;
         const std::string full = far ? at.root + "/" + std::string(rel) : index_path(*ix, rel);
-        if (!at.without.empty() && full.starts_with(at.without + "/")) continue;
+        if (std::ranges::any_of(at.without, [&](const std::string& w) { return !w.empty() && full.starts_with(w + "/"); })) continue;
         if (docs->size() >= kMostDocs) {
             wrong = "Only the first 5,000 of the project's documents are searched";
             break;

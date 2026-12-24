@@ -237,8 +237,10 @@ std::vector<NoteUnder> note_unders(std::string_view text, const NotePiece* own) 
 }
 
 NoteRefiled note_refile(const NotePiece& piece, const std::string& from, const std::string& to, i64 under, const std::map<std::string, std::string>& texts, const NoteNames& names,
-                        const std::function<bool(const std::string&)>& there) {
+                        const NoteFiles& disk) {
     NoteRefiled out;
+    const NoteFolders& folders = names.folders();
+    const NoteNames linked = folders.size() > 1 ? names.all_linked() : names;  // (what is written may name any folder's)
     const auto fail = [&](std::string why) { return out.why = std::move(why), out; };
     const bool same = from == to;
     const std::string &a = texts.at(from), &b = texts.at(to);
@@ -390,18 +392,24 @@ NoteRefiled note_refile(const NotePiece& piece, const std::string& from, const s
         if (k >= 0 && names.notes()[static_cast<u32>(k)].path == want && (heading.empty() || heading == l.heading)) return std::nullopt;
         const i32 aim = names.at(want);
         if (aim < 0) return std::nullopt;
+        if (!folders.sees(folders.of(now), folders.of(want))) {
+            ++out.shut;
+            if (in == now) return std::nullopt;  // (a note that stays is not told where in another folder it went)
+        }
         ++out.links;
-        return note_link_aimed(text, l, now, names, static_cast<u32>(aim), heading);
+        return note_link_aimed(text, l, now, linked, static_cast<u32>(aim), heading);
     };
     // Those of the text that goes to files that are no notes.
     const auto files = [&](const std::function<bool(const NoteLink&)>& which) {
         Note only;
         for (const NoteLink& l : na.links)
             if (which(l) && !l.outside() && names.find(l, from) < 0) only.links.push_back(l);
-        const std::string_view dir = path_dir(to);
-        const std::string as = (dir.empty() ? std::string() : std::string(dir) + "/") + std::string(path_base(from));
-        const NoteMoved how{{{from, as}}, names, names};
-        std::vector<NoteLinkEdit> edits = as == from || only.links.empty() ? std::vector<NoteLinkEdit>() : note_move_edits(a, only, as, how, there);
+        const std::string_view dir = path_dir(folders.inner(to));
+        const std::string as = folders.key(folders.of(to)) + (dir.empty() ? std::string() : std::string(dir) + "/") + std::string(path_base(folders.inner(from)));
+        const NoteMoved how{{{from, as}}, names, linked};
+        size_t shut = 0;
+        std::vector<NoteLinkEdit> edits = as == from || only.links.empty() ? std::vector<NoteLinkEdit>() : note_move_edits(a, only, as, how, disk, &shut);
+        out.shut += static_cast<u32>(shut);
         out.links += static_cast<u32>(edits.size());
         return edits;
     };

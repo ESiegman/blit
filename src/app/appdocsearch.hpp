@@ -46,7 +46,7 @@ public:
 private:
     // The box as it is open: gone once it is shut (its callbacks hold it).
     struct Box {
-        std::string typed, lang, notes_folder;
+        std::string typed, lang;
         u64 asked = 0;    // (the question's number: an answer to another is dropped)
         u64 asked_ns = 0, found_ns = 0, shown_ns = 0;  // (when it was asked, and the first answer to it found and listed)
         std::array<std::vector<DocHit>, kDocSources> hits;
@@ -62,7 +62,7 @@ private:
     };
     static constexpr size_t at(DocSource s) { return static_cast<size_t>(s); }
     bool without(DocSource s) const { return without_[at(s)]; }
-    void sources(const std::shared_ptr<Box>& box);  // made, or made again for another machine or project
+    void sources();  // made, or made again for another machine or project
     void look(const std::shared_ptr<Box>& box, DocSource s);
     void ask(const std::shared_ptr<Box>& box);
     void ask_one(const std::shared_ptr<Box>& box, DocSource s);
