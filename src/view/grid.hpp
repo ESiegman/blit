@@ -62,6 +62,20 @@ struct GridNote {
     i32 row = -1;
 };
 
+// A row of the view that shows something else than its part of its line's
+// text (a note's, with its Markdown drawn: notelive.hpp): its cells, and for
+// each the display column of the line it stands for, so that what is marked
+// in the line (a selection, a match, an underline) is marked in them.
+struct GridShown {
+    u32 row = 0;
+    const u32* cells = nullptr;
+    const u32* cols = nullptr;  // (never going back along the row; ~0u: of nothing in the line)
+    u32 count = 0;
+    bool last = false;  // the line's last row: the notes after the line go here
+    bool block = false;  // (a row of something several lines are drawn as: selected all of it, or none)
+    u64 line = 0, line_end = 0;  // (and those lines, [line, line_end))
+};
+
 struct GridSpec {
     u64 top_line = 0;   // document line shown in grid row 0
     // With lines folded away, the line each row shows (ascending; ~0 past
@@ -132,6 +146,9 @@ struct GridSpec {
     // render.cpp): the text after each moves right to make room. Sorted by
     // line, then column.
     std::span<const GridNote> inserts;
+    // Rows that show something else than their line's text, in order
+    // (shown_grid() lays them over it).
+    std::span<const GridShown> shown;
     // One byte a row, set by fill_grid() for a row a pictograph is in (an
     // emoji, perhaps a colour one the renderer draws over its cells); null:
     // not asked. (A row with none is left as it was: zero it first.)
@@ -203,6 +220,9 @@ void whitespace_grid(const Buffer& buf, Font& font, const GridSpec& g, u32* cell
 void mask_grid(const Buffer& buf, Font& font, const GridSpec& g, u32* cells);
 // Lays the spec's underlines and notes over cells that fill_grid() made.
 void decorate_grid(const GridSpec& g, u32* cells);
+// Lays the rows of the spec's `shown` over cells fill_grid() made, with what
+// is selected and marked of their lines. Call after decorate_grid().
+void shown_grid(const GridSpec& g, u32* cells);
 // Marks the corners at which the outline of what is selected turns, for
 // the shader that rounds them. Call last. Only the rows the selection is on
 // are looked at, and of those only the cells at the ends of its runs.

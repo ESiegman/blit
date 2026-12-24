@@ -363,6 +363,7 @@ const Plain kPlain[] = {
     {"search.vendor_read_only", &Config::vendor_read_only},
     {"search.preview", &Config::search_preview},
     {"markdown.web_pictures", &Config::markdown_web_pictures},
+    {"notes.live", &Config::notes_live},
     {"markdown.pdf_font", &Config::markdown_pdf_font},
     {"look.colour_blind", &Config::look_colour_blind},
     {"look.jump_pulse", &Config::look_jump_pulse},
