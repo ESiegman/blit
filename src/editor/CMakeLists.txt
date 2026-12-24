@@ -173,7 +173,9 @@ target_sources(blit PRIVATE
   hostlogic.cpp
   boardcalls.cpp
   calllink.cpp
+  gdblink.cpp
   gdbpacket.cpp
+  gdbtarget.cpp
   probemem.cpp
   probeserver.cpp
   hwtests.cpp
@@ -539,6 +541,8 @@ target_sources(blit PRIVATE
   signatureedit.cpp
   signatures.cpp
   simboard.cpp
+  simcompare.cpp
+  simcomparerun.cpp
   simbuild.cpp
   simdap.cpp
   simdrive.cpp

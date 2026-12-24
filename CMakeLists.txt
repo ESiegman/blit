@@ -1489,9 +1489,18 @@ if(BLIT_DEV)
   # Board scripts run (blit --board-sim): one fault script for an Arm and a RISC-V board, on a stand-in for Renode
   # and on the simulators there are, with the cross compilers there are (tests/boardsim_runs.py).
   add_test(NAME boardsimruns COMMAND ${blit_test_home} ${BLIT_PYTHON} ${CMAKE_SOURCE_DIR}/tests/boardsim_runs.py $<TARGET_FILE:blit>)
+  # A simulator and a board compared: the records, what is left out, the text (tests/simcompare_test.cpp); and
+  # `blit --board-compare` on QEMU, with a register planted that differs (tests/simcompare_runs.py).
+  add_executable(blit_simcompare_test tests/simcompare_test.cpp src/editor/simcompare.cpp src/editor/gdbtarget.cpp src/editor/gdblink.cpp src/editor/gdbpacket.cpp src/editor/loopback.cpp
+      src/editor/chipviews.cpp src/editor/chipdesc.cpp src/editor/chipexpr.cpp src/editor/chiprules.cpp src/editor/corereg.cpp src/editor/regsource.cpp src/editor/svd.cpp src/editor/xmltree.cpp)
+  target_link_libraries(blit_simcompare_test PRIVATE blit_core)
+  target_include_directories(blit_simcompare_test PRIVATE ${CMAKE_BINARY_DIR})
+  add_dependencies(blit_simcompare_test blit_embed_lists)
+  add_test(NAME simcompare COMMAND blit_simcompare_test)
+  add_test(NAME simcompareruns COMMAND ${blit_test_home} ${BLIT_PYTHON} ${CMAKE_SOURCE_DIR}/tests/simcompare_runs.py $<TARGET_FILE:blit>)
   # The logic run here with its hardware calls on a board: a header's calls and their C (tests/hwlayer_test.cpp),
   # the links' frames and packets (tests/calllink_test.cpp), the build, the calls and their recordings (tests/hostlogic_test.cpp).
-  set(BLIT_HOSTLOGIC src/editor/hostlogic.cpp src/editor/hwlayer.cpp src/editor/boardcalls.cpp src/editor/calllink.cpp src/editor/gdbpacket.cpp src/editor/probemem.cpp src/editor/livewatch.cpp src/editor/loopback.cpp
+  set(BLIT_HOSTLOGIC src/editor/hostlogic.cpp src/editor/hwlayer.cpp src/editor/boardcalls.cpp src/editor/calllink.cpp src/editor/gdblink.cpp src/editor/gdbpacket.cpp src/editor/probemem.cpp src/editor/livewatch.cpp src/editor/loopback.cpp
       src/editor/hwlink.cpp src/editor/ppk2.cpp src/editor/scpi.cpp src/editor/embcheck.cpp src/editor/simrun.cpp src/editor/chipviews.cpp src/editor/chipdesc.cpp src/editor/chipexpr.cpp
       src/editor/chiprules.cpp src/editor/corereg.cpp src/editor/regsource.cpp src/editor/svd.cpp src/editor/xmltree.cpp)
   foreach(name hwlayer calllink hostlogic)
@@ -1776,6 +1785,8 @@ if(BLIT_DEV)
     blit_drive_test(devicetree)
     # Simulated boards: a script chosen and run on a stand-in Renode, a step that failed at its line, a script read as it is saved, a devicetree's platform written.
     blit_drive_test(boardsim)
+    # A simulator and a board compared: what differs in its tab, left out and put back, through the board's probe too.
+    blit_drive_test(simcompareview)
     # The device manager: an Arm probe and an FPGA cable flashed during a debug (or hardware) session with a serial monitor open, neither closed by hand; the Devices tab.
     blit_drive_test(devices)
     # A board farm's boards reserved, their power and their consoles, through stand-ins for Labgrid's client and Jumpstarter's.

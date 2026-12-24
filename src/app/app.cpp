@@ -157,6 +157,7 @@
 #include "appble.hpp"
 #include "appdeviceupdate.hpp"
 #include "apphostlogic.hpp"
+#include "appsimcompare.hpp"
 #include "appkconfig.hpp"
 #include "appstack.hpp"
 #include "debugger.hpp"
@@ -1720,6 +1721,7 @@ bool App::save() {
         board_sim().saved(path);      // (a board script: what is wrong in it said)
         devicetree().saved(path);     // (the devicetree it is a part of: read again)
         host_logic().saved(path);     // (the logic that runs here with its hardware on a board: built, and started again)
+        sim_compare().saved(path);    // (what a simulator and the board are compared by)
         design_graphs().saved(path);  // (what the build reads, what the constraints cover: drawn again)
         lsp().lens_saved();        // (and what refers to what counted again)
         testing().saved(path);    // (the tests run again, when that is on)
@@ -2505,6 +2507,7 @@ void App::layout(int w, int h, FrameDesc& fd) {
     diagram_runs().sync();  // (a state machine's run or a timing diagram whose text was edited)
     sys_canvas().sync();    // (a block the mouse holds, where it is now)
     host_logic().sync();    // (the board let go of, once the calls' tab is closed)
+    sim_compare().sync();   // (a comparison stopped, once its tab is closed)
     fpga_use().sync();      // (the treemap of a design's modules and its trend's graphs, for a new theme)
     diagram_tabs().sync();  // (a diagram tab whose file was edited, or a new look: painted again)
     place_panes(w, h);
@@ -3712,6 +3715,7 @@ void App::on_key(const SDL_KeyboardEvent& k) {
         if (flash_wear().key(k)) return; // a flash's wear: h j k l, w, c, t, r (appflashwear.cpp)
         if (kicad_probe().key(k)) return;  // a board's drawing: Tab, /, Enter, t, z, L (appkicadprobe.cpp)
         if (host_logic().key(k)) return;   // the hardware calls' tab: Enter, f, r, k, p, s (apphostlogic.cpp)
+        if (sim_compare().key(k)) return;  // a simulator and the board compared: Enter, x, X, l, a, r, b, k, s (appsimcompare.cpp)
         if (devicetree().key(k)) return;   // the devicetree's tabs: Enter, b, a, o, e, p, t, s (appdevicetree.cpp)
         if (floorplan().key(k)) return;  // the floorplan: h j k l, Enter, c, [ ], m, n, b, / (appfloorplan.cpp)
         if (netlist().key(k)) return;  // a vendor's schematic: h j k l, Enter, a, < >, m, n, t, / (appnetlist.cpp)

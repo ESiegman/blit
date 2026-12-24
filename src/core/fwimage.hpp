@@ -55,6 +55,8 @@ std::string fw_kind(std::string_view name, std::string_view head);
 // floats are passed ("Cortex-M7, Thumb-2, hard-float (FPv5-D16)"); "" for
 // none (another machine's ELF, or one with no .ARM.attributes).
 std::string arm_attributes(const Elf& e);
+// Whether they say it is built for a microcontroller's core (a Cortex-M).
+bool arm_m_profile(const Elf& e);
 // The file's bytes read as `kind` (fw_kind's); false, and why (with the
 // line or block where it went wrong), when they are not.
 bool fw_read(std::string bytes, const std::string& kind, FwImage* out, std::string* why);

@@ -170,6 +170,7 @@ add_executable(blit
   appboardsim.cpp
   appdevicetree.cpp
   apphostlogic.cpp
+  appsimcompare.cpp
   appleader.cpp
   applfs.cpp
   applibfuzz.cpp

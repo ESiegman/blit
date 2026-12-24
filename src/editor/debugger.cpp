@@ -2202,6 +2202,16 @@ std::string Debugger::debug_session_text() const {
     return out;
 }
 
+std::vector<std::string> Debugger::debug_breaks_set() const {
+    std::vector<std::string> out;
+    if (!s_) return out;
+    for (const auto& [path, lines] : s_->breaks)
+        for (const auto& [l, b] : lines)
+            if (!b.temp && !b.off && b.log.empty()) out.push_back(path + ":" + std::to_string(l + 1));
+    out.insert(out.end(), s_->functions.begin(), s_->functions.end());
+    return out;
+}
+
 // A folder's session come back: its breakpoints and watches take the place
 // of those there were (a session under way is given them).
 void Debugger::debug_session_take(const std::vector<std::string>& lines) {

@@ -443,7 +443,9 @@ the editor (blit), but App: the engines, models and views its features use, the 
 - `fwpins.cpp, fwpins.hpp`: The pins a firmware's sources name
 - `fwtree.cpp, fwtree.hpp`: What is inside a firmware image as a tree to browse (treehost.hpp's "fw://IMAGE/" addresses)
 - `gantt.cpp`: Gantt charts and timelines, laid out along time (a Gantt chart's tasks as bars against a date axis) or along a row of periods (a timeline's, each with its ev...
+- `gdblink.cpp, gdblink.hpp`: A connection to a gdb server (gdbpacket.hpp has its packets)
 - `gdbpacket.cpp, gdbpacket.hpp`: The packets of gdb's remote protocol, written and read
+- `gdbtarget.cpp, gdbtarget.hpp`: A program stopped, run and looked at through a gdb server, with no gdb
 - `ghactions.cpp, ghactions.hpp`: GitHub Actions workflows written here
 - `git.cpp, git.hpp`: Git, by running the `git` program.
 - `gitabsorb.cpp, gitabsorb.hpp`: Staged fixes put into the commits they belong to ("Git: Absorb staged fixes into their commits").
@@ -756,6 +758,8 @@ the editor (blit), but App: the engines, models and views its features use, the 
 - `simboard.cpp, simboard.hpp`: A board's devicetree as a board of Renode's
 - `simbuild.cpp, simbuild.hpp`: A simulation configuration (svconfig.hpp) made one to be debugged
 - `simcheckpoint.cpp, simcheckpoint.hpp`: A simulation with checkpoints
+- `simcompare.cpp, simcompare.hpp`: The same program on a simulator and on its board, compared
+- `simcomparerun.cpp, simcomparerun.hpp`: The same program run on a simulator and on its board, each stopped at the points chosen and looked at there
 - `simdap.cpp, simdap.hpp`: blit --sim-dap: a simulation's debugger as a debug adapter (simdap.cpp).
 - `simdrive.cpp, simdrive.hpp`: A simulation held at a statement by whichever simulator runs it, through one interface
 - `simlink.cpp, simlink.hpp`: The sockets blit asks a simulator over (boardsim.hpp)
@@ -1194,6 +1198,7 @@ the editor (blit): App and its features (app*.cpp, one file per feature), and ma
 - `appshare.cpp, appshare.hpp`: Two blits editing the same files (appshare.cpp, over share.hpp)
 - `appsigsync.cpp, appsigsync.hpp`: A C or C++ function's declaration and its definition kept matching (appsigsync.cpp, over signatures.hpp)
 - `appsim.cpp, appsim.hpp`: "Rerun the simulation on each save (on or off)" and "Open the last run's waves" (appsim.cpp)
+- `appsimcompare.cpp, appsimcompare.hpp`: The program on a simulator and on its board compared (appsimcompare.cpp, over simcomparerun.hpp)
 - `appsimdebug.cpp, appsimdebug.hpp`: RTL and its testbench debugged line by line (appsimdebug.cpp, simdap.cpp)
 - `appslowbuild.cpp, appslowbuild.hpp`: "Find what makes the build slow" (appslowbuild.cpp)
 - `appslurm.cpp, appslurm.hpp`: Batch jobs: "Slurm: Submit the file as a job", the jobs submitted watched and listed in the Build tab, "Dump a batch job's GPU waves" (appslurm.cpp)

@@ -1,15 +1,12 @@
 #include "probemem.hpp"
 
-#include <poll.h>
-#include <unistd.h>
-
 #include <algorithm>
-#include <cerrno>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
 #include <utility>
 
+#include "gdblink.hpp"
 #include "gdbpacket.hpp"
 #include "livewatch.hpp"
 #include "strutil.hpp"
@@ -43,20 +40,17 @@ private:
     bool big_;
 };
 
-int nibble(char c) { return c >= '0' && c <= '9' ? c - '0' : (c | 0x20) >= 'a' && (c | 0x20) <= 'f' ? (c | 0x20) - 'a' + 10 : -1; }
-
 class GdbMemory : public ProbeMemory {
 public:
-    GdbMemory(LoopbackEnd end, LoopbackDial dial) : end_(std::move(end)), dial_(std::move(dial)) {}
+    GdbMemory(LoopbackEnd end, LoopbackDial dial) : link_(std::move(end), std::move(dial)) {}
     ~GdbMemory() override {
         // (Let go of: it runs on without this connection.)
         std::string no, answer;
-        if (conn_.in >= 0 && stop(&no) && send(gdb_packet("D"), &no)) (void)packet(&answer, &no, 300);
-        drop();
+        if (link_.open() && stop(&no) && link_.send(gdb_packet("D"), &no)) (void)link_.packet(&answer, &no, 300);
     }
     bool read(u64 at, u32 n, std::string* out, std::string* why) override {
         out->clear();
-        const bool held = held_;
+        const bool held = held_ && link_.open();
         if (!held && !hold(why)) return false;
         bool ok = true;
         while (ok && out->size() < n) {
@@ -66,26 +60,26 @@ public:
             std::string answer;
             ok = ask(req, &answer, why);
             if (!ok) break;
-            if (answer.size() != 2 * static_cast<size_t>(k)) {
+            std::string bytes;
+            if (!gdb_unhex(answer, &bytes) || bytes.size() != k) {
                 ok = refused(at + out->size(), "read", why);
                 break;
             }
-            for (size_t i = 0; i + 1 < answer.size(); i += 2) *out += static_cast<char>(nibble(answer[i]) << 4 | (nibble(answer[i + 1]) & 15));
+            *out += bytes;
         }
         if (!held) go();
         return ok;
     }
     bool write(u64 at, std::string_view bytes, std::string* why) override {
-        const bool held = held_;
+        const bool held = held_ && link_.open();
         if (!held && !hold(why)) return false;
         bool ok = true;
         for (size_t i = 0; ok && i < bytes.size(); i += kMost) {
             const std::string_view part = bytes.substr(i, kMost);
             char req[64];
             std::snprintf(req, sizeof req, "M%llx,%zx:", static_cast<unsigned long long>(at + i), part.size());
-            std::string body = req, answer;
-            for (const char c : part) std::snprintf(req, sizeof req, "%02x", static_cast<u8>(c)), body += req;
-            ok = ask(body, &answer, why);
+            std::string answer;
+            ok = ask(req + gdb_hex(part), &answer, why);
             if (ok && answer != "OK") ok = refused(at + i, "written", why);
         }
         if (!held) go();
@@ -95,7 +89,7 @@ public:
     void go() override {
         std::string no;
         held_ = false;
-        if (conn_.in >= 0 && !running_ && send(gdb_packet("c"), &no)) running_ = true;
+        if (link_.open() && !running_ && link_.send(gdb_packet("c"), &no)) running_ = true;
     }
 
 private:
@@ -107,83 +101,36 @@ private:
         *why = b;
         return false;
     }
-    void drop() {
-        if (conn_.out >= 0 && conn_.out != conn_.in) ::close(conn_.out);
-        if (conn_.in >= 0) ::close(conn_.in);
-        conn_ = {};
-        came_.clear();
-        running_ = held_ = false;
-    }
     bool connect(std::string* why) {
-        if (conn_.in >= 0) return true;
-        conn_ = dial_ ? dial_(end_, why) : loopback_dial_tcp(end_, why);
-        if (conn_.in < 0) {
-            if (why->empty()) *why = "cannot reach " + end_.text();
-            return false;
-        }
+        if (link_.open()) return true;
+        running_ = false;
+        if (!link_.dial(why)) return false;
         // (A server stops the processor for whoever attaches; "?" is answered once it has.)
         std::string answer;
-        if (!ask("qSupported", &answer, why) || !ask("?", &answer, why)) return false;
-        running_ = false;
-        return true;
+        return ask("qSupported", &answer, why) && ask("?", &answer, why);
     }
     // The processor stopped, where it runs.
     bool stop(std::string* why) {
         if (!running_) return true;
-        if (!send("\x03", why)) return false;
+        if (!link_.send("\x03", why)) return false;
         std::string answer;
         do {
-            if (!packet(&answer, why, kAnswerMs)) return false;
-            if (!answer.empty() && (answer[0] == 'W' || answer[0] == 'X')) return *why = "the program the gdb server has ended", drop(), false;
+            if (!link_.packet(&answer, why, kAnswerMs)) return false;
+            if (!answer.empty() && (answer[0] == 'W' || answer[0] == 'X')) return *why = "the program the gdb server has ended", link_.drop(), false;
         } while (answer.empty() || (answer[0] != 'T' && answer[0] != 'S'));  // (O...: what it prints)
         running_ = false;
         return true;
     }
     bool ask(std::string_view body, std::string* answer, std::string* why) {
-        if (!send(gdb_packet(body), why)) return false;
+        if (!link_.send(gdb_packet(body), why)) return false;
         do {
-            if (!packet(answer, why, kAnswerMs)) return false;
+            if (!link_.packet(answer, why, kAnswerMs)) return false;
             // (Said late, that it had stopped, or what the program prints: no answer to this.)
         } while ((body[0] == 'm' || body[0] == 'M') && !answer->empty() && *answer != "OK" && std::strchr("TSO", (*answer)[0]));
         return true;
     }
-    bool send(std::string_view bytes, std::string* why) {
-        const int fd = conn_.out >= 0 ? conn_.out : conn_.in;
-        const u64 until = now_ns() + static_cast<u64>(kAnswerMs) * 1'000'000;
-        while (!bytes.empty()) {
-            const ssize_t n = ::write(fd, bytes.data(), bytes.size());
-            if (n > 0) {
-                bytes.remove_prefix(static_cast<size_t>(n));
-                continue;
-            }
-            pollfd p{fd, POLLOUT, 0};
-            if ((n < 0 && errno != EAGAIN && errno != EINTR) || now_ns() > until) return *why = "the gdb server closed the connection", drop(), false;
-            ::poll(&p, 1, 50);
-        }
-        return true;
-    }
-    // The next packet, acknowledged.
-    bool packet(std::string* body, std::string* why, int ms) {
-        const u64 until = now_ns() + static_cast<u64>(ms) * 1'000'000;
-        while (!gdb_packet_next(&came_, body)) {
-            const u64 now = now_ns();
-            pollfd p{conn_.in, POLLIN, 0};
-            if (now >= until || ::poll(&p, 1, static_cast<int>((until - now) / 1'000'000) + 1) == 0) {
-                if (now_ns() < until) continue;
-                return *why = "the gdb server took too long to answer", drop(), false;
-            }
-            char b[4096];
-            const ssize_t n = ::read(conn_.in, b, sizeof b);
-            if (n > 0) came_.append(b, static_cast<size_t>(n));
-            else if (n == 0 || (errno != EAGAIN && errno != EINTR)) return *why = "the gdb server closed the connection", drop(), false;
-        }
-        return send("+", why);
-    }
 
-    LoopbackEnd end_;
-    LoopbackDial dial_;
-    LoopbackConn conn_;
-    std::string came_;
+    GdbLink link_;
     bool running_ = false, held_ = false;
 };
 
