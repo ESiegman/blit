@@ -51,6 +51,7 @@
 #include "appgpu.hpp"
 #include "appjson.hpp"
 #include "appencoding.hpp"
+#include "appscriptdocs.hpp"
 #include "builds.hpp"
 #include "debugger.hpp"
 #include "encoding.hpp"
@@ -235,7 +236,7 @@ void App::status_layout(int w, int h, FrameDesc& fd) {
     // (A view blit made, read only: the debug console, the memory, a dashboard,
     // a listing in its cache: no indentation or line ends of a file's.)
     static const std::string cache = cache_dir();
-    const bool generated = (d.read_only && (ed.path.empty() || ed.path.starts_with(cache))) || debug().console_doc(d);
+    const bool generated = (d.read_only && d.given.empty() && (ed.path.empty() || ed.path.starts_with(cache))) || debug().console_doc(d);
     const bool start = start_shown();  // the start screen, or its New project tab: the project folder and the settings file
     const bool page = d.report || d.settings;  // (a report blit wrote, the settings screen: read, no mode, place or language to show)
     const bool modal = cfg_.modal && text && !start && !page;
@@ -261,6 +262,7 @@ void App::status_layout(int w, int h, FrameDesc& fd) {
     mix(d.read_only ? 1 : 0);
     mix(d.vendor_locked() ? 1 : 0);
     mix(d.loading ? 1 : 0);
+    mix(script_docs().saving(d.id) ? 1 : 0);
     mix(remote_gen_);
     mix(cfg_.host_colors ? 1 : 2);
     const std::string ci = cfg_.git ? git_more().ci_status_text() : std::string();  // (the branch's checks, asked of gh a minute apart)
@@ -509,7 +511,7 @@ void App::status_layout(int w, int h, FrameDesc& fd) {
             // another machine has none until a folder there is opened (finding
             // one would ask that machine).
             {
-                std::string path = ed.path.empty() ? (d.title.empty() ? std::string("untitled") : d.title) : full_path(ed.path);
+                std::string path = !d.given.empty() ? d.given : ed.path.empty() ? (d.title.empty() ? std::string("untitled") : d.title) : full_path(ed.path);
                 // (a table blit wrote for what it shows, a report's or a comparison's in its cache, a kernel's value: named by its tab, not by that file)
                 const std::string own = cache_dir() + "/";
                 const bool made = !ed.path.empty() && !d.title.empty() && d.table &&
@@ -556,7 +558,7 @@ void App::status_layout(int w, int h, FrameDesc& fd) {
                 const std::string how = coming ? count_text(coming->done >> 20) + " of " + count_text((coming->total + (1u << 20) - 1) >> 20) + " MB\xE2\x80\xA6" : std::string();
                 if (mine) u.left.push_back({"loading " + how, ink::kMuted, kStopFetch, 2});
                 else if (d.loading) u.left.push_back({"loading\xE2\x80\xA6", ink::kMuted, kNone, 2});
-                else if (remote().saving(d.id)) u.left.push_back({"saving\xE2\x80\xA6", ink::kMuted, kNone, 2});  // (remote_gen_ says when this changes)
+                else if (remote().saving(d.id) || script_docs().saving(d.id)) u.left.push_back({"saving\xE2\x80\xA6", ink::kMuted, kNone, 2});  // (remote_gen_ says when this changes)
                 else if (formatting(d.id)) u.left.push_back({"formatting\xE2\x80\xA6", ink::kMuted, kNone, 2});  // (and when this does: format_soon)
                 else if (remote().save_queued(d.id)) u.left.push_back({"saved once " + (split_remote(ed.path, &host, &there) ? host : std::string("its machine")) + " is back", ink::kWarning, kNone, 2});
                 else if (d.merge) u.left.push_back({"t theirs  y yours  b both  e each  x undo  a all simple  ] [ conflicts  " + key_symbols("Cmd+S", font) + " save", ink::kMuted, kNone, 2});  // (a merge's keys: read only, but for these)

@@ -164,6 +164,7 @@ std::vector<Leaf> leader_tree() {
     cmd("f=", "line ends all CRLF", "Make the line ends CRLF");
     cmd("f.", "scratch tab", "New scratch tab");
     cmd("fd", "diff with disk", "Compare with disk");
+    cmd("fG", "refresh script's document", "Refresh the document a script provides");
     cmd("fe", "edit folder (dired)", "Edit the folder as text");
     cmd("fc", "init.lua", "Open init.lua");
     cmd("f,", "settings", "Settings");
