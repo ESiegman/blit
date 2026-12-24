@@ -1,0 +1,12 @@
+[gold]
+read_verilog rtl/pwm_gold.v
+prep -top pwm
+
+[gate]
+read_verilog rtl/pwm.v
+prep -top pwm
+
+[strategy sby]
+use sby
+depth 5
+engine smtbmc z3

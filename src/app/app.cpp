@@ -4479,6 +4479,7 @@ std::vector<std::string> App::busy_now() const {
     add(feature_busy("fwimage"), "images");
     add(feature_busy("block RAM"), "block RAM");
     add(feature_busy("fpga use"), "utilization");
+    add(feature_busy("power activity"), "power from activity");
     add(feature_busy("ppk2"), "ppk2");
     add(feature_busy("can"), "can bus");
     add(feature_busy("packets"), "packets");

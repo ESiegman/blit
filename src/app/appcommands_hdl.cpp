@@ -18,6 +18,7 @@
 #include "appnetlist.hpp"
 #include "appfpgaresults.hpp"
 #include "appfpgause.hpp"
+#include "apppoweract.hpp"
 #include "appfuzz.hpp"
 #include "apptestbench.hpp"
 #include "apphdl.hpp"
@@ -155,6 +156,8 @@ BLIT_COMMANDS(Hdl, 2400) {
     cmds.own("Show utilization by module", {}, [this] { fpga_use().modules(); }).needs |= kNeedFpga;
     cmds.own("Compare utilization by module with\xE2\x80\xA6", {}, [this] { fpga_use().compare_pick(); }).needs |= kNeedFpga;
     cmds.own("Show utilization and timing by commit", {}, [this] { fpga_use().trend(); }).needs |= kNeedFpga;
+    // A design's power with a simulation's activity (apppoweract.cpp).
+    cmds.own("Estimate power from activity", {}, [this] { power_activity().estimate(); }).needs |= kNeedFpga | kNeedHdl;
     // An FPGA's block RAM (appbram.cpp).
     cmds.own("Put the program in the bitstream's block RAM and load it", {}, [this] { bram().replace(BramFeature::Then::kLoad); }).needs |= kNeedFpga;
     cmds.own("Put the program in the bitstream's block RAM and write the FPGA's flash", {}, [this] { bram().replace(BramFeature::Then::kFlash); }).needs |= kNeedFpga;

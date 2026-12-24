@@ -1,0 +1,25 @@
+EQY 12:47:48 [pwm] read_gold: starting process "yosys -ql pwm/gold.log pwm/gold.ys"
+EQY 12:47:48 [pwm] read_gold: finished (returncode=0)
+EQY 12:47:48 [pwm] read_gate: starting process "yosys -ql pwm/gate.log pwm/gate.ys"
+EQY 12:47:48 [pwm] read_gate: finished (returncode=0)
+EQY 12:47:48 [pwm] combine: starting process "yosys -ql pwm/combine.log pwm/combine.ys"
+EQY 12:47:48 [pwm] combine: finished (returncode=0)
+EQY 12:47:48 [pwm] partition: starting process "cd pwm; yosys -ql partition.log partition.ys"
+EQY 12:47:48 [pwm] partition: finished (returncode=0)
+EQY 12:47:48 [pwm] run: starting process "make -C pwm -f strategies.mk"
+EQY 12:47:48 [pwm] run: make: Entering directory '/proj/pwm'
+EQY 12:47:48 [pwm] run: Running strategy 'sby' on 'pwm.count'..
+EQY 12:47:49 [pwm] run: Proved equivalence of partition 'pwm.count' using strategy 'sby'
+EQY 12:47:49 [pwm] run: Running strategy 'sby' on 'pwm.out'..
+EQY 12:47:49 [pwm] run: Could not prove equivalence of partition 'pwm.out' using strategy 'sby': partitions not equivalent
+EQY 12:47:49 [pwm] run: make -f strategies.mk summary
+EQY 12:47:49 [pwm] run: make[1]: Entering directory '/proj/pwm'
+EQY 12:47:49 [pwm] run: make[1]: Leaving directory '/proj/pwm'
+EQY 12:47:49 [pwm] run: make: Leaving directory '/proj/pwm'
+EQY 12:47:49 [pwm] run: finished (returncode=0)
+EQY 12:47:49 [pwm] Successfully proved equivalence of partition pwm.count
+EQY 12:47:49 [pwm] Warning: Failed to prove equivalence for 1/2 partitions:
+EQY 12:47:49 [pwm] Failed to prove equivalence of partition pwm.out
+EQY 12:47:49 [pwm] summary: Elapsed clock time [H:MM:SS (secs)]: 0:00:00 (0)
+EQY 12:47:49 [pwm] summary: Elapsed process time [H:MM:SS (secs)]: 0:00:00 (0)
+EQY 12:47:49 [pwm] DONE (FAIL, rc=2)

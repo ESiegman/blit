@@ -1,0 +1,2 @@
+alu alu.zero : zero[0]
+alu alu.y : y[7:0]

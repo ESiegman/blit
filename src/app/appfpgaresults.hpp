@@ -37,6 +37,7 @@ public:
     void sync();
     u64 runs_kept() const;  // (goes up as a run is kept in the project's state.db)
     void show_results();
+    void open_when_read(const std::string& task);  // (a task's results, once its run about to start has ended and they are read)
     void picture(bool routed);
     bool busy() const;
     // The placed design the last FPGA build wrote (the Run button's task's

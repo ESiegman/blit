@@ -236,10 +236,13 @@ target_sources(blit PRIVATE
   forgeread.cpp
   giteaapi.cpp
   formal.cpp
+  eqycheck.cpp
   forward.cpp
   forwardspec.cpp
   fpgapareto.cpp
   fpgahistory.cpp
+  poweractivity.cpp
+  saif.cpp
   fpgaresults.cpp
   fpgatrenddraw.cpp
   fsimage.cpp
