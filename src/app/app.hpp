@@ -1790,6 +1790,8 @@ private:
     bool snap_put_back(Doc& d, const UnsavedText& was, const std::string& text, bool same, const char* why);
     void snap_restore_loose();  // (as blit starts: those of no project folder)
     void snap_remote_opened(Doc& d);  // (another machine's file come: its snapshot put back, if one waits for it)
+    void snap_remote_refused(const std::string& path);  // (it cannot be read: its snapshot in a new tab)
+    void snap_unwritten(const std::string& path, std::string text, i64 stamp);  // (a save there failed, its tab closed: its text put back)
     static bool state_file_write(const std::string& path, std::string_view text);  // (beside it, then in its place)
     void state_run(std::function<void()> f);           // (on the session's writer thread, in turn)
     void state_write(std::string file, std::string text);  // (a state file written there)
@@ -2563,7 +2565,7 @@ private:
     // asked in a dialog box (appdesktop.cpp).
     bool blame_shown(const Doc& d) const { return cfg_.git && d.blame_on; }
     void reload_changed();
-    void reread(Pane& p, Doc& d, const std::string* bytes);
+    void reread(Pane& p, Doc& d, const std::string* bytes, bool raw = false);  // (raw: bytes in whatever encoding the file has, not text)
     // A file blit has just written (a report): its tab, if one is open, shows
     // the new text now (a read-only tab is not read again on its own).
     void reread_written(const std::string& path, const std::string& text);

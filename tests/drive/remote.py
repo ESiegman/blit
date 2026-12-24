@@ -67,12 +67,23 @@ class There:
         """blit's agent there killed (as a restart does): a script's step, made when its turn comes."""
         return Later(lambda: "lua:os.execute('kill -9 %s')" % " ".join(str(p) for p in self.pids()))
 
+    def stall(self, on=True):
+        """blit's agent there held still, as a link that has stalled is (or
+        going again): a script's step, made when its turn comes."""
+        return Later(lambda: "lua:os.execute('kill -%s %s')" % ("STOP" if on else "CONT", " ".join(str(p) for p in self.pids())))
+
     def drop(self):
         """The connection dropped, as a lost link would: blit's agent there
         killed, the host then out of reach (blit would connect again by
         itself at once), and that seen. (Each run starts with it in reach again.)"""
         down = self.t.path("down")
         return Later(lambda: "lua:os.execute('echo refused > %s');lua:os.execute('kill -9 %s');remotelost" % (down, " ".join(str(p) for p in self.pids())))
+
+    def cut(self):
+        """The link alone gone, and each try to connect again given up:
+        blit's agent there goes on, with the programs it keeps."""
+        ends = lambda: subprocess.run(["pgrep", "-f", self.agent + ".* --attach"], stdout=subprocess.PIPE, text=True).stdout.split()
+        return Later(lambda: "lua:os.execute('echo Connection timed out > %s');lua:os.execute('kill -9 %s');remotelost" % (self.t.path("down"), " ".join(ends())))
 
     def back(self):
         return "lua:os.remove('%s')" % self.t.path("down")
@@ -1794,3 +1805,155 @@ def test_predictive_echo(t):
         "predict:pw (shown) echo slow",
         "predict: none (off until Return) echo slow",
     ])
+
+
+def test_closed_without_waiting(t):
+    # "Close without waiting" (or quitting so), and the save then not made:
+    # its text comes back in a tab, or is kept until its machine is back,
+    # through a quit and a start.
+    there = There(t)
+    r, w = there.r, there.work
+    t.env["BLIT_SNAPSHOT_MS"] = "50"
+    shut = "text:N;save;key:cmd+W;key:Return;frame;dump"
+    news = lambda lines: there.clean([l for l in lines if " left on " not in l])
+    back = "%s;command:Reconnect to the servers that dropped;remotewait;remotewait;frame" % there.back()
+    note = w + "/notes.txt"
+
+    def put(text="hello\nworld\n"):
+        # (Each part from a start of its own: nothing kept from the one before.)
+        shutil.rmtree(t.path("sessions"), ignore_errors=True)
+        t.write(note, text)
+
+    try:
+        # It cannot be written there: said, and its tab again, with the text.
+        os.chmod(note, 0o444)
+        os.chmod(w, 0o555)
+        got = news(lines_of(there, ["remotewait", shut, "remotewait;remotewait;frame;dump;open:%s/notes.txt;frame;lsptext" % r], r + "/notes.txt", slow=0.3))
+        os.chmod(w, 0o755)
+        os.chmod(note, 0o644)
+        check(t, "not written: said, and its tab opened again with the text", got, ">[untitled*] ;; blit: cannot save ~/work/notes.txt: Permission denied. Its tab is opened again, with the text not saved ;; >[notes.txt*] ;; Nhello / world / ")
+        check(t, "(the file there as it was)", flat(note), "hello world ")
+
+        # Its machine out of reach: kept, and saved once it is back.
+        put()
+        got = news(lines_of(there, ["remotewait;text:N", there.drop(), shut.replace("text:N;", ""), "remotewait;remotequeuedump;%s;remotequeuedump" % back], r + "/notes.txt"))
+        check(t, "its machine away: saved once it is back", "%s | %s" % (got, flat(note)),
+              ">[untitled*] ;; blit: box cannot be reached: notes.txt is saved there once it is back (its text is kept meanwhile) ;; notes.txt (closed) ;; blit: box is back: saving notes.txt ;; none waiting | Nhello world ")
+
+        # And blit quit meanwhile: there again at the next start, not saved.
+        put()
+        run(there, ["remotewait;text:Q", there.drop(), "save;key:cmd+W;key:Return;remotewait;frame;quit"], r + "/notes.txt")
+        got = news(lines_of(there, "remotewait;remotewait;frame;dump;lsptext", r))
+        check(t, "blit quit before that: the text there at the next start", "%s | %s" % (got, flat(note)), "blit: Text blit kept differs from what is on disk: 1 change in 1 file ;; >[notes.txt*] ;; Qhello / world /  | hello world ")
+
+        # Changed there meanwhile: never written over, the text to look over.
+        put()
+        got = news(lines_of(there, ["remotewait;text:M;%s;save;key:cmd+W;key:Return;frame" % lua_write(note, "changed\nthere\n"), "remotewait;remotewait;frame;dump;command:Review the recovered text;frame;recoverdump"], r + "/notes.txt", slow=0.3))
+        check(t, "changed there: not written over, and the text to look over", "%s | %s | %s" % (got.split(" | ")[0], got.split(" |  | ")[1], flat(note)),
+              "blit: notes.txt was not saved: it has changed on box since it was read. Its tab is opened again ;; blit: Text blit kept differs from what is on disk: 1 change in 1 file ;; >[notes.txt*] ;; "
+              "1 change to look over in 1 recovered file | ssh://box~/work/notes.txt  changed on its machine since: not in its tab yet |   [Accept]  [Discard]  line 1 |      1 - changed |      2 - there |        + Mhello |        + world | changed there ")
+    finally:
+        os.chmod(w, 0o755)
+        there.end()
+
+
+def test_encodings_there(t):
+    # A file there that is not UTF-8: read as what it is, written back so,
+    # and read again as another.
+    there = There(t)
+    r, w = there.r, there.work
+
+    def put(name, data):
+        with open(w + "/" + name, "wb") as f:
+            f.write(data)
+
+    def raw(name):
+        with open(w + "/" + name, "rb") as f:
+            return f.read()
+
+    put("u16.txt", "hi\nthere\n".encode("utf-16"))
+    put("l1.txt", "caf\u00e9\n".encode("latin-1"))
+    try:
+        got = run(there, "remotewait;frame;statusdump;lsptext;key:End;text:!;save;remotewait;frame;statusdump", r + "/u16.txt")
+        check(t, "UTF-16 there: read as text, and said in the status bar", got, "box ~/work/u16.txt | Ln 1, Col 1 Spaces: 4 UTF-16 LE LF Plain text ;; hi / there /  ;; box ~/work/u16.txt | Ln 1, Col 4 Spaces: 4 UTF-16 LE LF Plain text")
+        t.check("and saved as UTF-16", raw("u16.txt"), "hi!\nthere\n".encode("utf-16"))
+        got = run(there, ["remotewait;frame", lambda b: put("u16.txt", "new\n".encode("utf-16")), "reload;remotewait;frame;lsptext;statusdump"], r + "/u16.txt")
+        check(t, "changed there: read again as what it is", got, "new /  ;; box ~/work/u16.txt | Ln 1, Col 1 Spaces: 4 UTF-16 LE LF Plain text")
+        got = run(there, "remotewait;frame;lsptext;command:Change the encoding\u2026;text:Save as UTF-8;key:Return;save;remotewait;frame;statusdump", r + "/l1.txt")
+        check(t, "Latin-1 there, saved as UTF-8", "%s | %s" % (got, raw("l1.txt")),
+              "blit: l1.txt is not UTF-8: read as Latin-1, and saved so (the status bar changes it) ;; café /  ;; blit: l1.txt will be saved as UTF-8 ;; box ~/work/l1.txt | Ln 1, Col 1 Spaces: 4 LF Plain text | b'caf\\xc3\\xa9\\n'")
+        got = run(there, "remotewait;frame;command:Change the encoding\u2026;text:Reopen as Latin-1;finddump;key:Return;remotewait;frame;lsptext;statusdump", r + "/l1.txt")
+        check(t, "read again there as Latin-1", got, "pick [Reopen as Latin-1] 1 : >Reopen as Latin-1 ;; cafÃ© /  ;; box ~/work/l1.txt | Ln 1, Col 1 Spaces: 4 Latin-1 LF Plain text")
+        put("l1.txt", "caf\u00e9\n".encode("latin-1"))
+        got = run(there, "remotewait;frame;text:\u20ac;save;remotewait;frame;statusdump", r + "/l1.txt")
+        check(t, "a character it cannot hold: not saved, and said", "%s | %s" % (got, raw("l1.txt")),
+              "blit: l1.txt is not UTF-8: read as Latin-1, and saved so (the status bar changes it) ;; blit: 1 character in l1.txt cannot be written in Latin-1: not saved. Change its encoding (in the status bar) to UTF-8, or take them out. ;; "
+              "box ~/work/l1.txt ● | Ln 1, Col 2 Spaces: 4 Latin-1 LF Plain text | b'caf\\xe9\\n'")
+    finally:
+        there.end()
+
+
+def test_carried_over_what_is_there(t):
+    # A download whose name is taken: asked, and never written over unasked.
+    there = There(t)
+    r, d = there.r, t.dir
+    os.makedirs(d + "/home/Downloads")
+    t.write("home/Downloads/notes.txt", "mine\n")
+    home = {"HOME": d + "/home"}
+    load = "remotewait;command:Download from another machine…;key:Return;remotewait;settle;finddump;"
+    here = lambda: " ".join("%s=%s" % (n, flat(d + "/home/Downloads/" + n)) for n in sorted(os.listdir(d + "/home/Downloads")))
+    try:
+        got = run(there, load + "key:Escape;remotewait", r + "/notes.txt", env=home)
+        check(t, "a name that is taken: asked first", "%s | %s" % (got, here()), "pick [] 2 : >Keep both: copy it as notes (2).txt Replace it | notes.txt=mine ")
+        got = run(there, load + "key:Return;remotewait", r + "/notes.txt", env=home)
+        check(t, "both kept", "%s | %s" % (got, here()), "pick [] 2 : >Keep both: copy it as notes (2).txt Replace it ;; blit: Downloaded notes.txt into @/home/Downloads as notes (2).txt | notes (2).txt=hello world  notes.txt=mine ")
+        got = run(there, load + "key:Down;key:Return;remotewait", r + "/notes.txt", env=home)
+        check(t, "replaced when chosen", "%s | %s" % (got, here()), "pick [] 2 : >Keep both: copy it as notes (3).txt Replace it ;; blit: Downloaded notes.txt into @/home/Downloads | notes (2).txt=hello world  notes.txt=hello world ")
+    finally:
+        there.end()
+
+
+def test_a_search_after_its_list_was_let_go(t):
+    # The agent keeps the last few lists of files it made, and one started
+    # again has none: a search in one it does not have lists the folder there again.
+    there = There(t)
+    r = there.r
+    try:
+        got = run(there, ["remotewait;find:text;text:main;findwait;key:Escape", there.kill_agent(), "remotelost;remoteback;find:text;text:hello;findwait;finddump"], r)
+        check(t, "by an agent started since", got, "text [hello] 1 of 1 : >notes.txt:1:1")
+    finally:
+        there.end()
+
+
+def test_a_stalled_link(t):
+    # The link not answering: what waits for it is not waited for by the window.
+    there = There(t)
+    r, w = there.r, there.work
+    t.write(w + "/big.csv", "a,b\n" + "".join("%d,%d\n" % (i, i * 2) for i in range(1, 50_001)))
+    turn = "command:Show the CSV or TSV file as a table, or as text"  # (its table once more, with its text here already: read there, as one over 64 MB)
+    try:
+        got = run(there, ["remotewait;frame;tablewait;%s;remotewait;frame;%s;frame;key:cmd+W;frame;%s;frame;tablewait;frame;tablewait" % (turn, turn, turn), there.stall(), "clock;key:cmd+W;within:1000;dump", there.stall(False)], r + "/big.csv", env={"BLIT_TABLE_FETCH_MOST": "100"})
+        check(t, "a table read there closed", got, "within 1000 ms ;; >[big.csv*]")
+        reach = "command:Reach a port on the project's machine…;key:Escape"
+        got = run(there, ["remotewait", there.stall(), "clock;%s;%s;%s;within:1000;alive" % (reach, reach, reach), there.stall(False)], r)
+        check(t, "the box of ports opened again as the last list is on its way", got, "within 1000 ms ;; running")
+        # Quitting with a terminal there kept, its machine out of reach.
+        since = time.monotonic()
+        got = there.clean(l for l in lines_of(there, ["remotewait;key:ctrl+`;frame;termwait:$", there.cut(), "frame;alive"], r + "/notes.txt", env={"BLIT_TERM_SHELL": SHELL}))
+        check(t, "quit with a terminal kept there, the link gone", "%s | %s" % (got, "soon" if time.monotonic() - since < 60 * drive.SLOWDOWN else "late"), "running | soon")
+    finally:
+        there.end()
+
+
+def test_a_named_pipe_there(t):
+    # A pipe nobody writes to: said to be no file, and nothing waits for it.
+    there = There(t)
+    r, w = there.r, there.work
+    os.mkfifo(w + "/pipe")
+    os.mkfifo(w + "/pipe.csv")
+    os.mkfifo(w + "/pipe.vcd")
+    try:
+        got = run(there, "remotewait;open:%s/pipe;remotewait;frame;open:%s/pipe.csv;remotewait;frame;open:%s/pipe.vcd;wavewait;frame;wavedump;open:%s/src/main.cpp;remotewait;frame;dump" % (r, r, r, r), r + "/notes.txt")
+        check(t, "each refused, and the next file opened", got, "blit: not a file: ssh://box~/work/pipe ;; blit: not a file: ssh://box~/work/pipe.csv ;; pipe.vcd: cannot show it: it is not a file ;; >[notes.txt pipe.vcd main.cpp*]")
+    finally:
+        there.end()

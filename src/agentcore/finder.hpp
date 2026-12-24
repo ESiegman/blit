@@ -44,6 +44,7 @@ struct FileIndex {
     std::vector<u32> offs;  // where each path starts in names; one more at the end
     bool truncated = false; // there were more than max_files
     u32 remote_walk = 0;    // a folder on another machine: the list as its agent keeps it (remote.hpp), searched there
+    std::shared_ptr<const FinderOptions> walked;  // (such a one: how it was listed, to list it again once its agent has let go of that)
     std::string error;      // (one that could not be listed: why, as a search of it says)
     // From `outputs` to `outputs_end`: what the build made that is opened
     // by name (an ELF, a HEX or BIN, a map file) in the build folders left

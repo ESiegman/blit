@@ -215,9 +215,11 @@ void Jobs::run(Job* job, JobSpec spec, std::stop_token stop) {
     bool in_open = true, out_open = true, err_open = true;
     if (spec.input.empty()) close(p.in), in_open = false;
     char buf[65536];
-    // Once it has been asked to end it gets a moment to; then it is killed,
-    // and whatever it left holding its pipes open is not waited for.
-    int waited_ms = 0;
+    // Once it has been asked to end it gets a moment to, by the clock (one
+    // that goes on writing never lets a wait run out); then it is killed, and
+    // whatever it left holding its pipes open is not waited for.
+    constexpr u64 kMomentNs = 300'000'000ull;
+    u64 asked_ns = 0, killed_ns = 0;
     bool killed = false;
     while (out_open || err_open) {
         // (A job asked to stop is looked at every 50 ms; one that is not
@@ -229,13 +231,14 @@ void Jobs::run(Job* job, JobSpec spec, std::stop_token stop) {
                          {stopping ? -1 : job->wake[0], POLLIN, 0}};
         const int n = ::poll(fds, 4, stopping ? 50 : -1);
         if (n < 0 && errno != EINTR) break;
-        if (stopping && n == 0) {
-            waited_ms += 50;
-            if (waited_ms >= 300) {
-                if (killed) break;
+        if (stopping) {
+            const u64 now = now_ns();
+            if (!asked_ns) asked_ns = now;
+            if (killed && now - killed_ns >= kMomentNs / 3) break;
+            if (!killed && now - asked_ns >= kMomentNs) {
                 kill(-pid, SIGKILL);
                 killed = true;
-                waited_ms = 200;
+                killed_ns = now;
             }
         }
         if (in_open && (fds[0].revents & (POLLOUT | POLLERR | POLLHUP))) {
@@ -244,7 +247,7 @@ void Jobs::run(Job* job, JobSpec spec, std::stop_token stop) {
             if (sent >= spec.input.size() || (w < 0 && errno != EAGAIN && errno != EINTR)) close(p.in), in_open = false;
         }
         auto drain = [&](int fd, std::string& into, bool& open, bool stream, u8 kind) {
-            for (;;) {
+            for (int part = 0; part < 64; ++part) {  // (then the rest is looked at again: its other output, and whether it is to stop)
                 const ssize_t r = read(fd, buf, sizeof buf);
                 if (r > 0) {
                     if (stream) {

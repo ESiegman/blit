@@ -1,11 +1,14 @@
 #include "filewatch.hpp"
 
 #include <algorithm>
+#include <cerrno>
 #include <ctime>
 #include <dirent.h>
 #include <sys/stat.h>
+#include <utility>
 
 #include "remote.hpp"
+#include "vfs.hpp"  // (dir_of)
 
 namespace blit {
 
@@ -23,6 +26,21 @@ i64 wall_ns() {
     timespec ts{};
     clock_gettime(CLOCK_REALTIME, &ts);
     return static_cast<i64>(ts.tv_sec) * 1'000'000'000 + ts.tv_nsec;
+}
+
+// Whether a folder on another machine is no longer there, as its agent says
+// it: nothing by its name, in a folder above it that can be listed (what a
+// stat could not get to is not told apart from what is not there). False
+// with *asked false when there was nobody to ask.
+bool gone_there(Remote& r, const std::string& dir, bool* asked) {
+    RemoteStat st;
+    if (!(*asked = r.stat(dir, &st)) || st.kind == 2) return false;
+    if (st.kind != 0) return true;  // (a file, now)
+    if (dir.size() <= 1) return false;
+    const std::string up = dir_of(dir);
+    std::vector<RemoteEntry> in;
+    if (!r.list(up, &in)) return gone_there(r, up, asked);
+    return std::ranges::find(in, dir.substr(dir.rfind('/') + 1), &RemoteEntry::name) == in.end();
 }
 
 }  // namespace
@@ -48,15 +66,21 @@ bool FileSnapshots::read_there(const std::string& dir, bool deep, const std::vec
 #endif
 }
 
-bool FileSnapshots::read(const std::string& dir, Entries* out) {
+FileSnapshots::Read FileSnapshots::read(const std::string& dir, Entries* out) {
     if (is_remote(dir)) {
         std::map<std::string, Entries> one;
-        if (!read_there(dir, false, {}, ~size_t{0} >> 1, &one) || one.empty()) return false;
+        if (!read_there(dir, false, {}, ~size_t{0} >> 1, &one) || one.empty()) {
+            std::string there;
+            const std::shared_ptr<Remote> r = remote_for(dir, &there);
+            bool asked = false;
+            if (r && gone_there(*r, there, &asked)) return kGone;
+            return asked ? kShut : kMissed;
+        }
         *out = std::move(one.begin()->second);
-        return true;
+        return kRead;
     }
     DIR* d = ::opendir(dir.c_str());
-    if (!d) return false;
+    if (!d) return errno == ENOENT || errno == ENOTDIR ? kGone : errno == EACCES || errno == EPERM ? kShut : kMissed;
     while (const dirent* e = ::readdir(d)) {
         const std::string name = e->d_name;
         if (name == "." || name == "..") continue;
@@ -65,7 +89,7 @@ bool FileSnapshots::read(const std::string& dir, Entries* out) {
         (*out)[name] = {mtime_of(st), static_cast<i64>(st.st_size), S_ISDIR(st.st_mode)};
     }
     ::closedir(d);
-    return true;
+    return kRead;
 }
 
 void FileSnapshots::seed(const std::string& root, const std::vector<std::string>& skip, size_t most, std::stop_token stop) {
@@ -82,7 +106,7 @@ void FileSnapshots::seed(const std::string& root, const std::vector<std::string>
         const std::string dir = std::move(todo.back());
         todo.pop_back();
         Entries e;
-        if (!read(dir, &e)) continue;
+        if (read(dir, &e) != kRead) continue;
         seen += e.size();
         for (const auto& [name, st] : e)
             if (st.dir && name != ".git" && name != ".jj" && std::ranges::find(skip, name) == skip.end()) todo.push_back(dir + "/" + name);
@@ -103,9 +127,11 @@ void FileSnapshots::gone(const std::string& dir, std::vector<FileChange>* out) {
 
 void FileSnapshots::look_one(const std::string& dir, std::vector<FileChange>* out, int depth) {
     Entries now;
-    if (!read(dir, &now)) {
-        gone(dir, out);
-        return;
+    switch (read(dir, &now)) {
+        case kRead: break;
+        case kGone: return gone(dir, out);
+        case kMissed: missed_.insert(dir); return;  // (as it was last seen, until it can be read)
+        case kShut: return;
     }
     const auto it = dirs_.find(dir);
     if (it == dirs_.end()) {
@@ -164,9 +190,19 @@ static bool of_a_save(std::string_view path) {
 std::vector<FileChange> FileSnapshots::look(const std::vector<std::string>& dirs) {
     if (!since_) since_ = wall_ns();
     std::vector<FileChange> out;
-    std::vector<std::string> sorted = dirs;  // (a folder before those in it: what was made in it is seen as made)
-    std::ranges::sort(sorted);
-    for (const std::string& d : sorted) look_one(d, &out, 0);
+    std::set<std::string> sorted = std::exchange(missed_, {});  // (a folder before those in it: what was made in it is seen as made)
+    sorted.insert(dirs.begin(), dirs.end());
+    std::set<std::string> away;  // (machines that did not answer: not waited for again for each of their folders)
+    for (const std::string& d : sorted) {
+        std::string host, there;
+        const bool remote = split_remote(d, &host, &there);
+        if (remote && away.contains(host)) {
+            missed_.insert(d);
+            continue;
+        }
+        look_one(d, &out, 0);
+        if (remote && missed_.contains(d)) away.insert(host);
+    }
     std::erase_if(out, [](const FileChange& c) { return !c.dir && of_a_save(c.path); });
     return out;
 }

@@ -42,7 +42,9 @@ enum Op : uint8_t {
     kRealpath,   // str path -> u8 ok, str real path
     kWalk,       // str root, u8 gitignore, u8 hidden, u32 most, u32 rules, * str -> u32 walk, u8 truncated, u32 n, n * str path (from the root)
     kGrep,       // u32 walk, u32 n (0: every file), n * u32 file, str typed, u64 most bytes, u32 most lines
-                 //   -> u8 capped, u32 n, n * (u32 file, u32 line, u32 column, str text), u32 files, * u32 file (those with a line)
+                 //   -> u8 capped, u32 n, n * (u32 file, u32 line, u32 column, str text), u32 files, * u32 file (those with a line),
+                 //   u8 gone (1: the agent no longer has that walk, of which it keeps the last few, and searched
+                 //   nothing: blit walks again. An older blit reads no further than the files)
     kSpawn,      // u32 process, str folder, u32 argc, * str, u32 envc, * str "NAME=value", [u8 flags, [str done]] -> u8 ok, str error
                  //   (flags, from agent 2: kQuiet, what it writes as errors goes to /dev/null there; an older agent
                  //   reads no further than the environment, and sends them. From agent 4: kKeep, kWork; and done,

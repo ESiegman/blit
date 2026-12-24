@@ -18,6 +18,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <iterator>
 #include <random>
 #include <utility>
 
@@ -40,82 +41,90 @@ namespace {
 
 bool is_ins(const ShareOp& o) { return !o.ins.empty(); }
 
-// An insert and a delete made against the same text: each as it is after
-// the other. An insert inside what is deleted survives it: the delete is
-// cut in two around it (what was typed there is not lost).
-void ins_del(const ShareOp& in, const ShareOp& del, ShareOps* in_out, ShareOps* del_out) {
+bool no_op(const ShareOp& o) { return !o.del && o.ins.empty(); }
+
+// An insert and a delete made against the same text: each made what it is
+// after the other. An insert inside what is deleted survives it: the
+// delete is cut in two around it (what was typed there is not lost), its
+// second part in *cut.
+void ins_del(ShareOp& in, ShareOp& del, ShareOp* cut) {
     const u64 p = in.at, q = del.at, n = del.del, s = in.ins.size();
     if (p <= q) {
-        *in_out = {in};
-        *del_out = {{q + s, n, {}}};
+        del.at = q + s;
     } else if (p >= q + n) {
-        *in_out = {{p - n, 0, in.ins}};
-        *del_out = {del};
+        in.at = p - n;
     } else {
-        *in_out = {{q, 0, in.ins}};
-        *del_out = {{q, p - q, {}}, {q + s, q + n - p, {}}};
+        in.at = q;
+        del.del = p - q;
+        *cut = {q + s, q + n - p, {}};
     }
 }
 
-// Two deletes: each takes out what the other has not already.
-ShareOps del_del(const ShareOp& a, const ShareOp& b) {
+// What is left of a delete after another: what that has not taken out already (nothing: 0 long).
+ShareOp del_after(const ShareOp& a, const ShareOp& b) {
     const u64 p1 = a.at, e1 = a.at + a.del, p2 = b.at, e2 = b.at + b.del;
     const u64 lo = std::max(p1, p2), hi = std::min(e1, e2);
     const u64 overlap = hi > lo ? hi - lo : 0;
-    const u64 len = a.del - overlap;
-    if (!len) return {};
-    const u64 at = p1 <= p2 ? p1 : p1 >= e2 ? p1 - b.del : p2;
-    return {{at, len, {}}};
+    return {p1 <= p2 ? p1 : p1 >= e2 ? p1 - b.del : p2, a.del - overlap, {}};
 }
 
-void transform1(const ShareOp& a, const ShareOp& b, bool b_first, ShareOps* a_out, ShareOps* b_out) {
+// One operation of each side, each made what it is after the other (no_op:
+// nothing is left of it); of one cut in two, the second part.
+void transform1(ShareOp& a, ShareOp& b, bool b_first, ShareOp* a_cut, ShareOp* b_cut) {
     if (is_ins(a) && is_ins(b)) {
-        const bool a_before = a.at < b.at || (a.at == b.at && !b_first);
-        if (a_before) {
-            *a_out = {a};
-            *b_out = {{b.at + a.ins.size(), 0, b.ins}};
-        } else {
-            *a_out = {{a.at + b.ins.size(), 0, a.ins}};
-            *b_out = {b};
-        }
+        if (a.at < b.at || (a.at == b.at && !b_first)) b.at += a.ins.size();
+        else a.at += b.ins.size();
     } else if (is_ins(a)) {
-        ins_del(a, b, a_out, b_out);
+        ins_del(a, b, b_cut);
     } else if (is_ins(b)) {
-        ins_del(b, a, b_out, a_out);
+        ins_del(b, a, a_cut);
     } else {
-        *a_out = del_del(a, b);
-        *b_out = del_del(b, a);
+        ShareOp left = del_after(a, b);
+        b = del_after(b, a);
+        a = std::move(left);
+    }
+}
+
+// One operation against all of b, which comes out as it is after it; what
+// it has become, added to *out.
+void transform_all(ShareOp a, ShareOps& b, bool b_first, ShareOps* out) {
+    // (Its parts yet to go against b, each from where it was cut off, the
+    // next last: a delete is cut by every insert inside it.)
+    std::vector<std::pair<ShareOp, size_t>> parts;
+    parts.emplace_back(std::move(a), 0);
+    ShareOps after;
+    while (!parts.empty()) {
+        auto [op, from] = std::move(parts.back());
+        parts.pop_back();
+        after.clear();
+        size_t i = from;
+        for (; i < b.size() && !no_op(op); ++i) {
+            ShareOp op_cut, b_cut;
+            transform1(op, b[i], b_first, &op_cut, &b_cut);
+            if (!no_op(b[i])) after.push_back(std::move(b[i]));
+            if (!no_op(b_cut)) after.push_back(std::move(b_cut));
+            if (!no_op(op_cut)) parts.emplace_back(std::move(op_cut), from + after.size());
+        }
+        after.insert(after.end(), std::make_move_iterator(b.begin() + static_cast<std::ptrdiff_t>(i)), std::make_move_iterator(b.end()));
+        b.resize(from);
+        b.insert(b.end(), std::make_move_iterator(after.begin()), std::make_move_iterator(after.end()));
+        if (!no_op(op)) out->push_back(std::move(op));
     }
 }
 
 }  // namespace
 
-// Lists are taken an operation at a time: the first of a against all of b
-// (b coming out as it is after that one), then the rest of a against that.
+// a is taken an operation at a time, each against all of b (b coming out
+// as it is after that one). In loops, nothing copied: a Replace All is a
+// list of a hundred thousand.
 void share_transform(ShareOps& a, ShareOps& b, bool b_first) {
-    std::erase_if(a, [](const ShareOp& o) { return !o.del && o.ins.empty(); });
-    std::erase_if(b, [](const ShareOp& o) { return !o.del && o.ins.empty(); });
+    std::erase_if(a, no_op);
+    std::erase_if(b, no_op);
     if (a.empty() || b.empty()) return;
-    if (a.size() == 1 && b.size() == 1) {
-        ShareOps ao, bo;
-        transform1(a[0], b[0], b_first, &ao, &bo);
-        a = std::move(ao);
-        b = std::move(bo);
-        return;
-    }
-    if (a.size() > 1) {
-        ShareOps head{a[0]}, tail(a.begin() + 1, a.end());
-        share_transform(head, b, b_first);
-        share_transform(tail, b, b_first);
-        head.insert(head.end(), tail.begin(), tail.end());
-        a = std::move(head);
-        return;
-    }
-    ShareOps head{b[0]}, tail(b.begin() + 1, b.end());
-    share_transform(a, head, b_first);
-    share_transform(a, tail, b_first);
-    head.insert(head.end(), tail.begin(), tail.end());
-    b = std::move(head);
+    ShareOps out;
+    out.reserve(a.size());
+    for (ShareOp& o : a) transform_all(std::move(o), b, b_first, &out);
+    a = std::move(out);
 }
 
 bool share_apply(std::string& text, const ShareOps& ops) {

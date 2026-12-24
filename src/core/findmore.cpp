@@ -7,7 +7,9 @@
 #include <cctype>
 #include <cstring>
 #include <memory>
+#include <mutex>
 #include <string>
+#include <unordered_map>
 
 #include "remote.hpp"
 #include "vim.hpp"
@@ -91,6 +93,7 @@ void walk_elsewhere(const std::string& root, const FinderOptions& o, FileIndex* 
     while (there.size() > 1 && there.back() == '/') there.pop_back();
     if (r && r->walk(there, o, ix, &id)) {
         ix->remote_walk = id;
+        ix->walked = std::make_shared<const FinderOptions>(o);
     } else {
         ix->root = root;
         ix->error = remote_error(root);  // (said by a search of it, not taken for a folder with nothing in it)
@@ -176,12 +179,73 @@ void walk_more(FileIndex* ix, const FinderOptions& o, const std::atomic<u64>* ep
 
 std::unique_ptr<TextPattern> pattern(std::string_view typed, TextQuery how) { return std::make_unique<VimPattern>(typed, how); }
 
+// A list its agent no longer has (it keeps the last few, and an agent
+// started again has none), listed there again: the new list's number, and
+// each file's place in the one from that in the other.
+struct Relisted {
+    std::string root;
+    u32 was = 0, now = 0;
+    std::vector<u32> to_new, to_old;  // (~0: not in it)
+};
+
+std::shared_ptr<const Relisted> relist(Remote& r, const std::string& there, const FileIndex& ix) {
+    FileIndex now;
+    auto out = std::make_shared<Relisted>();
+    if (!ix.walked || !r.walk(there, *ix.walked, &now, &out->now)) return nullptr;
+    out->root = ix.root, out->was = ix.remote_walk;
+    std::unordered_map<std::string_view, u32> places;
+    for (size_t i = 0; i < ix.size(); ++i) places.emplace(ix.path(i), static_cast<u32>(i));
+    out->to_new.assign(ix.size(), ~0u);
+    out->to_old.assign(now.size(), ~0u);
+    for (size_t i = 0; i < now.size(); ++i)
+        if (const auto it = places.find(now.path(i)); it != places.end()) out->to_old[i] = it->second, out->to_new[it->second] = static_cast<u32>(i);
+    return out;
+}
+
+std::mutex relisted_mu;
+std::vector<std::shared_ptr<const Relisted>> relisted;  // (the last few)
+
 bool grep_elsewhere(const FileIndex& ix, const std::vector<u32>* among, const std::string& asked, u64 max_bytes, size_t room, std::vector<FindHit>* hits,
                     std::vector<u32>* files, bool* capped, const std::function<bool()>& stopped, std::string* why) {
     std::string there;
     const std::shared_ptr<Remote> r = remote_for(ix.root, &there, kRemoteWaitMs);
-    if (r && r->grep(ix.remote_walk, among, asked, max_bytes, static_cast<u32>(room), hits, files, capped, stopped)) return true;
+    while (there.size() > 1 && there.back() == '/') there.pop_back();
+    auto kept = [&]() -> std::shared_ptr<const Relisted> {
+        std::lock_guard lock(relisted_mu);
+        const auto it = std::ranges::find_if(relisted, [&](const auto& x) { return x->was == ix.remote_walk && x->root == ix.root; });
+        return it == relisted.end() ? nullptr : *it;
+    };
+    // The list as it was first, then as it has been listed since, and then listed again (once).
+    for (int turn = 0; r && turn < 2; ++turn) {
+        bool gone = false;
+        std::shared_ptr<const Relisted> now = kept();
+        if (!now) {
+            if (r->grep(ix.remote_walk, among, asked, max_bytes, static_cast<u32>(room), hits, files, capped, stopped, &gone)) return true;
+        } else {
+            std::vector<u32> only;
+            if (among)
+                for (const u32 f : *among)
+                    if (f < now->to_new.size() && now->to_new[f] != ~0u) only.push_back(now->to_new[f]);
+            if (among && only.empty()) return hits->clear(), files->clear(), *capped = false, true;  // (none of them is there now)
+            if (r->grep(now->now, among ? &only : nullptr, asked, max_bytes, static_cast<u32>(room), hits, files, capped, stopped, &gone)) {
+                auto place = [&](u32 f) { return f < now->to_old.size() ? now->to_old[f] : ~0u; };
+                for (FindHit& h : *hits) h.file = place(h.file);
+                for (u32& f : *files) f = place(f);
+                std::erase_if(*hits, [](const FindHit& h) { return h.file == ~0u; });  // (a file made since the list was)
+                std::erase(*files, ~0u);
+                return true;
+            }
+        }
+        if (!gone || turn == 1) break;
+        now = relist(*r, there, ix);
+        if (!now) break;
+        std::lock_guard lock(relisted_mu);
+        std::erase_if(relisted, [&](const auto& x) { return x->was == ix.remote_walk && x->root == ix.root; });
+        relisted.push_back(std::move(now));
+        if (relisted.size() > 4) relisted.erase(relisted.begin());
+    }
     *why = remote_error(ix.root);
+    if (why->empty()) *why = "the files there could not be searched";
     return false;
 }
 

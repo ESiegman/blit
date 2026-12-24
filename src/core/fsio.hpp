@@ -37,7 +37,8 @@ struct FsEntry {
 };
 
 // A path's folder (another machine's: its folder there), and a path made
-// whole (from the current directory; another machine's as it is).
+// whole: from the current directory, without its "." and ".." (another
+// machine's keeps its "..", whose links only it knows).
 std::string parent_of(const std::string& path);
 // A path as the folder it is in has it, its slash kept ("/src/a.c" of
 // "/home/me/p/src/a.c" in "/home/me/p"), to look for a folder's name in what
@@ -105,7 +106,9 @@ i64 fs_remote_stamp(const std::string& path);
 // beside the file named and put in its place once all of it is there. One
 // larger than a few MB is shown on the bottom row as it goes, where a click
 // stops it, as `stop` does. False, and why, if it could not be (the file
-// named is then as it was). A worker's call.
+// named is then as it was, but for one that safewrite.hpp has to write
+// where it is: a hard link, say; a read-only file is refused). A worker's
+// call.
 [[nodiscard]] bool fs_copy(const std::string& from, const std::string& to, std::string* why, std::stop_token stop);
 // The folder and those above it that are not there yet.
 [[nodiscard]] bool fs_mkdirs(const std::string& path, std::string* err);

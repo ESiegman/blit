@@ -22,6 +22,7 @@
 #include "fsio.hpp"
 #include "hops.hpp"
 #include "fwtree.hpp"
+#include "carry.hpp"
 #include "git.hpp"
 #include "gittree.hpp"
 #include "mlx.hpp"
@@ -54,6 +55,9 @@ struct RemoteFeature::Ui {
     // file was written), by document: made again once it is back. The text
     // stays in its tab meanwhile, changed and not saved, to be typed into.
     std::set<u64> queued;
+    // Those of tabs closed since (Close without waiting): the saves
+    // themselves, with their texts, one for each file.
+    std::vector<RemoteFiles::Save> later;
     // The questions answered from the keychain since their machines last
     // connected ("ssh HOST PROMPT"): one asked again had a wrong answer kept.
     std::set<std::string> answered;
@@ -123,26 +127,33 @@ bool RemoteFeature::busy() const { return (remote_ && remote_->files.busy()) || 
 
 // The text as it is now, written there on the saver's thread. A save of the
 // same document still waiting its turn gives way to this one.
-void RemoteFeature::save(Doc& d, bool over) {
-    if (!remote_) return;
+bool RemoteFeature::save(Doc& d, bool over) {
+    if (!remote_) return false;
     RemoteFiles::Save s;
-    // (An App Designer app, a live script: the file its text makes, put back
-    // into the one it was; that may change the tab's text.)
+    // (What is written where it is not the text itself: in the encoding it was
+    // read in; an App Designer app's or a live script's file, its text put
+    // back into the one it was, which may change the tab's text.)
     const bool package = d.app || d.mlx_file || (!d.mlx && !d.nb && is_mlx_path(d.ed.path));
-    if (std::string why; package && !session_.text_to_save(d, &s.text, &why)) return status_.notify(why, 1);
+    if (package || (d.encoding && (!d.nb || python_.nb_script(d)))) {
+        std::string bytes, err;
+        if (!session_.text_to_save(d, &bytes, &err)) return session_.tell(2, err), false;
+        s.bytes = std::make_shared<const std::string>(std::move(bytes));
+    }
     s.doc = d.id;
     s.path = d.ed.path;
     s.point = d.ed.save_point();
     s.was = std::exchange(d.renamed_from, std::nullopt);
     s.fresh = s.was && !over && std::exchange(d.save_fresh, false);
     s.known = over || s.was ? 0 : d.disk_stamp;  // (a Save as writes over what is there: it has been asked about)
-    if (d.nb && !python_.nb_script(d)) s.text = notebooks_.nb_json(d);  // (a notebook: written as one)
-    else if (!package) d.ed.buf.snapshot(&s.pieces);
+    s.stamp = s.was ? 0 : d.disk_stamp;
+    if (d.nb && !python_.nb_script(d)) s.text = std::make_shared<const std::string>(notebooks_.nb_json(d));  // (a notebook: written as one)
+    else d.ed.buf.snapshot(&s.pieces);
     s.revision = d.ed.revision();
     s.keep = over || s.was;  // (the local history has what it is written over)
     remote_->files.save(std::move(s));
     session_.remote_news();  // (the status bar says "saving…")
     status_.redraw();
+    return true;
 }
 
 bool RemoteFeature::saving(u64 doc) const { return remote_ && remote_->files.saving(doc); }
@@ -153,7 +164,16 @@ bool RemoteFeature::saving_all(const Doc& d) const { return remote_ && remote_->
 // A document's text is about to go (its tab closes, or it is read again):
 // a save asked for is never lost (RemoteFiles::forget).
 void RemoteFeature::forget(u64 doc) {
-    if (remote_) remote_->files.forget(doc);
+    if (!remote_) return;
+    remote_->files.forget(doc);
+    if (saving(doc) && unwritten_changed) unwritten_changed();
+}
+
+std::vector<RemoteFiles::Unwritten> RemoteFeature::unwritten(bool all) {
+    if (!remote_) return {};
+    std::vector<RemoteFiles::Unwritten> out = remote_->files.unwritten(all);
+    for (const RemoteFiles::Save& s : remote_->later) out.push_back({s.id, s.doc, s.path, s.stamp, s.text});
+    return out;
 }
 
 // Closing a tab, or quitting, while a save is under way waits for it: a box
@@ -221,9 +241,32 @@ void RemoteFeature::saved() {
     if (saved.empty()) return;
     session_.remote_news();
     status_.redraw();
+    bool closed = false, stay = false;  // (one of a tab closed since; and quitting not to go on)
     for (RemoteFiles::Saved& x : saved) {
         Doc* d = docs_.find_doc(x.doc);
-        if (!d || d->ed.path != x.path) continue;  // closed, or saved under another name since
+        const std::string failed = x.error.starts_with("cannot ") ? x.error : "cannot save " + name_of(x.path) + ": " + x.error;
+        if (!d) {  // closed (it did not wait): its text is kept until it is written
+            closed = true;
+            if (x.ok) continue;
+            stay = true;
+            std::string host, there;
+            split_remote(x.path, &host, &there);
+            if (x.offline) {
+                std::erase_if(u.later, [&](const RemoteFiles::Save& s) { return s.path == x.path; });
+                RemoteFiles::Save s;
+                s.id = x.id, s.doc = x.doc, s.path = x.path, s.text = std::move(x.text), s.bytes = std::move(x.bytes), s.point = x.point, s.known = x.known, s.stamp = x.stamp, s.keep = x.kept;
+                u.later.push_back(std::move(s));
+                status_.notify(host + " cannot be reached: " + name_of(x.path) + " is saved there once it is back (its text is kept meanwhile)", 1);
+                continue;
+            }
+            status_.notify(x.moved ? name_of(x.path) + " was not saved: it has changed on " + hop_label(host) + " since it was read. Its tab is opened again" : failed + ". Its tab is opened again, with the text not saved", 1);
+            session_.unwritten_back(x.path, *x.text, x.stamp);
+            continue;
+        }
+        if (d->ed.path != x.path) {  // saved under another name since: its tab has the text, but that file does not
+            if (!x.ok) status_.notify(x.moved ? name_of(x.path) + " was not saved: it has changed there since it was read" : failed, 1);
+            continue;
+        }
         if (x.moved) {  // changed there since it was read: whether to write over it is asked
             d->disk_stamp = x.modified;
             d->disk_moved = true;
@@ -233,9 +276,10 @@ void RemoteFeature::saved() {
             // typing.)
             const bool close = u.hold == Ui::kHoldClose && u.hold_doc == x.doc;
             if (close) u.hold = Ui::kHoldNone;
-            session_.save_conflict(x.doc, close, !close && u.hold == Ui::kHoldQuit);
+            session_.save_conflict(x.doc, close, !close && (u.hold == Ui::kHoldQuit || u.hold == Ui::kHoldQuitNow));
             continue;
         }
+        if (!x.ok && u.hold == Ui::kHoldQuitNow) u.hold = Ui::kHoldQuit;  // (not saved after all: asked about before blit quits)
         if (!x.ok && x.offline && !x.was) {  // (its machine away: saved once it is back, the conflict looked for then)
             std::string host, there;
             split_remote(x.path, &host, &there);
@@ -244,8 +288,7 @@ void RemoteFeature::saved() {
             continue;
         }
         if (!x.ok) {
-            const std::string why = x.error.starts_with("cannot ") ? x.error : "cannot save " + name_of(x.path) + ": " + x.error;
-            status_.notify(why);
+            status_.notify(failed);
             if (x.was) session_.doc_named_back(*d, *x.was);  // (a Save as: the tab keeps the name it had, and its file)
             continue;
         }
@@ -253,8 +296,13 @@ void RemoteFeature::saved() {
         d->ed.mark_saved_at(x.point);
         d->disk_stamp = x.modified;
         d->disk_moved = false;
-        if (x.kept) session_.history_saved_over(*d, std::move(x.there_was), std::move(x.text));
+        if (x.kept) session_.history_saved_over(*d, std::move(x.there_was), x.text->size() <= RemoteFiles::kKeepMost ? *x.text : std::string());
         session_.doc_written(*d, x.path);  // (what a save here sets going: its server, git, the scripts, the run configurations)
+    }
+    if (closed && unwritten_changed) unwritten_changed();
+    if (stay && (u.hold == Ui::kHoldQuit || u.hold == Ui::kHoldQuitNow)) {
+        u.hold = Ui::kHoldNone;
+        session_.quit_stays();
     }
     // What waited for them, once they are all written.
     const u8 hold = u.hold;
@@ -477,6 +525,7 @@ void RemoteFeature::sync() {
         for (const std::string& top : workspace_.extra_folders())
             if (tree_address(top)) add(top);  // (a commit or an image being browsed: kept read)
         layout_.each_tab([&](Doc& d, bool) { add(d.term ? TermTabs::folder(*d.term) : d.ed.path); });
+        for (const RemoteFiles::Save& s : remote_->later) add(s.path);
         for (const std::string& h : board_.serial_hosts())  // (a serial tab on a port there: its pump runs on the connection)
             if (!h.empty()) add(remote_prefix(h) + "/");
         Remote::set_wanted(hosts);
@@ -532,6 +581,18 @@ void RemoteFeature::sync() {
         }
         ++it;
     }
+    for (size_t i = 0; i < remote_->later.size();) {  // (those of tabs closed since)
+        std::string host, there;
+        split_remote(remote_->later[i].path, &host, &there);
+        if (std::ranges::none_of(Remote::all(), [&](const std::shared_ptr<Remote>& r) { return r->host() == host && r->state() == Remote::kReady; })) {
+            ++i;
+            continue;
+        }
+        RemoteFiles::Save s = std::move(remote_->later[i]);
+        remote_->later.erase(remote_->later.begin() + static_cast<std::ptrdiff_t>(i));
+        status_.notify(host + " is back: saving " + name_of(s.path));
+        remote_->files.save(std::move(s));
+    }
     for (const std::function<void()>& then : remote_->files.take_errands()) then();
     for (RemoteFiles::Done& x : remote_->files.take_done()) {
         Pane* where = nullptr;
@@ -547,7 +608,7 @@ void RemoteFeature::sync() {
             // (Not if it was written from here since it was asked about: what was read may be from before that.)
             if (x.status != 0 || d->loading || d->read_only || saving(d->id) || d->disk_stamp != x.known) continue;
             d->disk_stamp = x.modified;
-            if (!d->ed.modified()) session_.reread_only(x.doc, x.bytes);
+            if (!d->ed.modified()) session_.reread_only(x.doc, x.bytes, true);
             else session_.disk_changed_under(*d);  // (its changes are kept: saving asks first)
             continue;
         }
@@ -567,6 +628,7 @@ void RemoteFeature::sync() {
             views_.open_table_file(x.path, where, at, &x.bytes);
             continue;
         }
+        if (x.status != 0 && x.status != 1 && x.status != 5) session_.unwritten_alone(x.path);  // (nothing to put a text kept for it into; status 5: once its machine is back)
         if (x.status != 0 && session_.session_dropped(x.doc, x.status == 5 ? x.error : x.status == 1 || x.status == 6 ? std::string() : "cannot read " + x.path)) {
             layout_.tab_close_in(where, at);  // (a session's: it goes quietly if it is no longer there)
             continue;
@@ -585,6 +647,7 @@ void RemoteFeature::sync() {
             case 0:
                 d->ed.open_bytes(x.path, x.bytes);
                 notebooks_.cells_load(*d, x.path);  // (a notebook: the script of its cells; a live script: its script)
+                session_.encoding_detect(*d);  // (not UTF-8: read as what it is, and written back so)
                 d->disk_stamp = x.modified;
                 session_.file_came(where, *d, false);
                 notebooks_.notebook_beside(where, *d);  // (and drawn beside it; the keyboard stays where it is now)
@@ -669,6 +732,8 @@ std::string RemoteFeature::queue_dump() {
     if (remote_)
         for (const u64 id : remote_->queued)
             if (const Doc* d = docs_.find_doc(id)) out += (out.empty() ? "" : " ") + name_of(d->ed.path);
+    if (remote_)
+        for (const RemoteFiles::Save& s : remote_->later) out += (out.empty() ? "" : " ") + name_of(s.path) + " (closed)";
     return out.empty() ? "none waiting" : out;
 }
 
@@ -756,14 +821,18 @@ void RemoteFeature::copy_pick(bool here) {
     session_.ask_copy_to(typed, from, here);
 }
 
-void RemoteFeature::copy_file(const std::string& from, const std::string& to) {
+void RemoteFeature::copy_file(const std::string& from, const std::string& to, bool replace) {
     if (from == to) return status_.notify("A copy cannot be saved over its own file", kWarn);
     const Doc& front = *docs_.front_doc();
     const bool changed = front.ed.path == from && front.ed.modified();
     ++copies_;
-    session_.copy_thread([this, from, to, changed](std::stop_token stop) {
+    session_.copy_thread([this, from, to, changed, replace](std::stop_token stop) {
         std::string why;
-        const bool ok = fs_copy(from, to, &why, stop);  // (a part at a time: a file of gigabytes is not held here whole)
+        // (The box may have named it before its folder was listed.)
+        int kind = 0;
+        bool ok = replace || carry_there(to, &kind, &why, stop);
+        if (ok && kind) ok = false, why = "there is one of that name already";
+        if (ok) ok = fs_copy(from, to, &why, stop);  // (a part at a time: a file of gigabytes is not held here whole)
         {
             std::lock_guard lock(copy_mu_);
             if (ok) copy_said_.emplace_back("Saved a copy of " + base_name(from) + " as " + shown(to) + (changed ? " (as it was last saved)" : ""), kInfo);

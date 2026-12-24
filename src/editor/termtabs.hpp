@@ -300,7 +300,9 @@ public:
 
     // Its lines as text, taken again if they have changed since `out` was;
     // its view scrolled to show one of them (~0: back to the screen).
-    static bool lines(TermView& v, TermLines* out);
+    // `most`: only the last of them, about that many cells (out->first: the
+    // first of those), for one that asks at every frame.
+    static bool lines(TermView& v, TermLines* out, size_t most = ~size_t{0});
     static void view_line(TermView& v, u64 line, bool near_top = false);  // (near_top: a few rows under the view's top, not in its middle)
     // The time bus's (timebus.hpp), for a monitor's tab: the line chosen
     // (copy mode's cursor, else the first line selected; counted from the

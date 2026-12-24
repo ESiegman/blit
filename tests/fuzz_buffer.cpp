@@ -4,6 +4,7 @@
 #include <regex.h>
 #include <dirent.h>
 #include <sys/socket.h>
+#include <poll.h>
 #include <sys/stat.h>
 #include <sys/un.h>
 #include <sys/utsname.h>
@@ -5964,6 +5965,29 @@ void remote_test() {
             if (!(up = r->wait_ready(500) && r->read(work + "/a.txt", 1 << 20, &got) == 0)) std::this_thread::sleep_for(std::chrono::milliseconds(250));
         check(up, ("remote: made again once it answers (" + r->error() + ")").c_str());
         Remote::set_wanted({});
+    }
+    {
+        // Let go of while the link is down, with a program its agent goes on
+        // keeping: whoever reads it here is told that it has ended (quitting
+        // waited for that, for ever).
+        const std::string agent = r->agent_path(), down = top + "/down";
+        RemoteProc cat;
+        cat.keep = true;
+        check(r->spawn({"cat"}, work, {}, &cat, &err), "remote: a program kept there");
+        if (FILE* f = std::fopen(down.c_str(), "w")) std::fputs("Connection timed out\n", f), std::fclose(f);
+        setenv("BLIT_FAKE_DOWN", down.c_str(), 1);
+        const std::string name = agent.empty() ? "" : agent.substr(0, agent.size() - 1) + "[" + agent.back() + "]";
+        check(!agent.empty() && std::system(("pkill -KILL -f '" + name + " --attach'").c_str()) == 0, "remote: the link cut");
+        for (int k = 0; k < 300 && r->state() != Remote::kFailed; ++k) std::this_thread::sleep_for(std::chrono::milliseconds(20));
+        pollfd kept{cat.out, POLLIN, 0};
+        char said_byte[1];
+        check(::poll(&kept, 1, 0) == 0, "remote: the link down, its program waits");
+        Remote::close_all();
+        check(::poll(&kept, 1, 10'000) == 1 && ::read(cat.out, said_byte, 1) == 0, "remote: closed then, its program has ended for whoever reads it");
+        ::close(cat.in), ::close(cat.out);
+        if (cat.err >= 0) ::close(cat.err);
+        unsetenv("BLIT_FAKE_DOWN");
+        [[maybe_unused]] const int gone = std::system(("pkill -KILL -f '" + name + "'").c_str());
     }
     // A host that cannot be reached: ssh's own reason.
     Remote::close_all();

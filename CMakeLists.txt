@@ -680,6 +680,15 @@ if(BLIT_DEV)
     add_executable(blit_safewrite_test tests/safewrite_test.cpp)
     target_link_libraries(blit_safewrite_test PRIVATE blit_core)
     add_test(NAME safewrite COMMAND blit_safewrite_test)
+    # Files carried between machines, reads that fail partway, one name for a
+    # file, and what is not taken for gone (tests/carry_test.cpp); what must
+    # not wait for ever (tests/stall_test.cpp).
+    add_executable(blit_carry_test tests/carry_test.cpp)
+    target_link_libraries(blit_carry_test PRIVATE blit_core ${CMAKE_DL_LIBS})
+    add_test(NAME carry COMMAND blit_carry_test)
+    add_executable(blit_stall_test tests/stall_test.cpp)
+    target_link_libraries(blit_stall_test PRIVATE blit_core)
+    add_test(NAME stall COMMAND blit_stall_test)
     # Unsaved text kept for a crash: two runs in one folder, one that ended
     # (tests/unsaved_test.cpp); which folders and scripts are trusted
     # (tests/trust_test.cpp).

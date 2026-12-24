@@ -54,6 +54,10 @@ over the one ssh connection:
   stays unsaved), and a save that fails says why on the bottom line.
   Closing the tab or quitting while a save is under way waits for it in a
   box: Enter goes on without waiting (the save still lands), Esc stays.
+  The text is kept until it is written there: if that save then fails, or
+  the file there turns out to have changed, blit says so and opens the tab
+  again with the text not saved. Quit so, and what was not written comes
+  back the next time blit starts.
   Nothing on the main thread waits for the network. A big file goes in
   parts, with what else is sent going between them, so that keys typed into
   a terminal there are not held up behind a save. A big file read from
@@ -81,7 +85,10 @@ over the one ssh connection:
   said when done; dropped elsewhere they open, as ever. "Download from
   another machine…" (`\ R u`) copies the file or folder there chosen in the
   tree (or the file in front) into a folder here, `~/Downloads` to start
-  with.
+  with. Either way, where one of that name is there already, a list asks
+  first: keep both (the copy is numbered, `notes (2).txt`), or replace it
+  (a folder: the files of the same names in it). Links to folders are left
+  out of a copied folder, and counted.
   The end of something blit ran there (a task or run configuration, the
   tests, a debug session, a notebook cell) is looked for too: a moment
   later (once for all that end meanwhile) the tree's open folders there
@@ -165,7 +172,10 @@ line says *box cannot be reached: notes.txt is saved there once it is back
 back*, and the tab keeps its changes. When the connection is back it is
 saved then (*box is back: saving notes.txt*), looking first, as every save
 there does, whether the file there changed since it was read: if it did,
-blit asks (save over it, or compare) rather than writing over it.
+blit asks (save over it, or compare) rather than writing over it. A tab
+closed meanwhile is saved then too, and one whose file there changed is
+opened again, its changes to be
+[looked over](editing.md#recovered-text-looked-over).
 
 ### How far away it is
 

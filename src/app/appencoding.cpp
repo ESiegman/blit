@@ -77,7 +77,7 @@ void EncodingFeature::pick() {
     if (d.read_only || d.drawn_over() || d.hex) return status_.notify("The tab in front is not a text file");
     std::vector<std::string> rows;
     for (const Encoding e : kEncodings) rows.push_back(std::string("Save as ") + encoding_name(e) + (static_cast<u8>(e) == d.encoding ? "  (now)" : ""));
-    const bool on_disk = !d.ed.path.empty() && !is_remote(d.ed.path) && fs_kind(d.ed.path) == 1;
+    const bool on_disk = !d.ed.path.empty() && (is_remote(d.ed.path) ? d.disk_stamp != 0 : fs_kind(d.ed.path) == 1);
     if (on_disk)
         for (const Encoding e : kEncodings) rows.push_back(std::string("Reopen as ") + encoding_name(e));
     const u64 id = d.id;
@@ -93,15 +93,36 @@ void EncodingFeature::pick() {
             status_.notify(std::string(base_name(doc->ed.path.empty() ? std::string("untitled") : doc->ed.path)) + " will be saved as " + encoding_name(e));
         } else {
             if (doc->ed.modified()) return status_.notify("Save it, or undo the changes, before reading it again as another encoding", 1);
+            if (is_remote(doc->ed.path)) {  // (read on a thread)
+                const bool taken = tasks_.remote_errand([this, id, e, path = doc->ed.path](std::stop_token stop) -> std::function<void()> {
+                    std::string bytes, why;
+                    const bool ok = fs_read_whole(path, &bytes, &why, kDecodeMost, stop);
+                    return [this, id, e, path, ok, bytes = std::move(bytes), why] {
+                        const Doc* now = docs_.find_doc(id);
+                        if (!now || now->ed.path != path) return;
+                        if (!ok) return status_.notify("Cannot read " + path + ": " + why, 1);
+                        if (now->ed.modified()) return status_.notify("Not read again as " + std::string(encoding_name(e)) + ": it has been changed since", 1);
+                        reopen(id, bytes, static_cast<u8>(e));
+                    };
+                });
+                if (!taken) status_.notify("Cannot read " + doc->ed.path, 1);
+                return;
+            }
             std::string bytes, why;
             if (!fs_read_whole(doc->ed.path, &bytes, &why, kDecodeMost, {})) return status_.notify("Cannot read " + doc->ed.path + (why.empty() ? "" : ": " + why), 1);
-            std::string text;
-            if (!encoding_decode(bytes, e, &text)) return status_.notify(std::string("Its bytes are not ") + encoding_name(e), 1);
-            if (!docs_.reread_text(id, text)) return;
-            doc->encoding = static_cast<u8>(e);
+            reopen(id, bytes, static_cast<u8>(e));
         }
         status_.redraw();
     }, nullptr);
+}
+
+// Its file's bytes read as another encoding, in place of its text.
+void EncodingFeature::reopen(u64 doc, const std::string& bytes, u8 encoding) {
+    std::string text;
+    if (!encoding_decode(bytes, static_cast<Encoding>(encoding), &text)) return status_.notify(std::string("Its bytes are not ") + encoding_name(static_cast<Encoding>(encoding)), 1);
+    if (!docs_.reread_text(doc, text)) return;
+    if (Doc* d = docs_.find_doc(doc)) d->encoding = encoding;
+    status_.redraw();
 }
 
 }  // namespace blit

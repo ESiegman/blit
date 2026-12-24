@@ -2517,9 +2517,10 @@ void App::find_accept() {
             if (!SDL_ShowMessageBox(&box, &hit) || hit != 1) return;
         }
         const u64 doc = f.save_doc;
+        const bool replace = e.kind != Find::Entry::kNew;
         const std::string from = f.copy_from;
         find_close(true);
-        if (!from.empty()) return remote().copy_file(from, path);
+        if (!from.empty()) return remote().copy_file(from, path, replace);
         save_named(path, doc, e.kind == Find::Entry::kNew);  // (one made there since the folder was listed is not written over)
     }
 }

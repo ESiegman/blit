@@ -587,21 +587,6 @@ bool split_target(const std::string& t, std::string* host, std::string* port) {
     return !host->empty() && !port->empty();
 }
 
-bool write_whole(int fd, const char* p, size_t n) {
-    while (n > 0) {
-        const ssize_t k = ::write(fd, p, n);
-        if (k < 0 && errno == EINTR) continue;
-        if (k < 0 && errno == EAGAIN) {
-            pollfd w{fd, POLLOUT, 0};
-            ::poll(&w, 1, 1000);
-            continue;
-        }
-        if (k <= 0) return false;
-        p += k, n -= static_cast<size_t>(k);
-    }
-    return true;
-}
-
 void put32(std::string& s, u32 v) {
     for (int i = 0; i < 4; ++i) s.push_back(static_cast<char>((v >> (8 * i)) & 0xFF));
 }
@@ -677,13 +662,18 @@ void pump_mux(int in, int out, const std::vector<int>& listen, const std::functi
     std::map<u32, Conn> conns;
     u32 next = 1;
     std::string got;  // from `in`, not yet a whole frame
+    // The frames for the other side: written as it takes them, never waited
+    // for, as the other side may be waiting for its own to be read. While
+    // this many wait, the sockets are read no more; `in` always is.
+    Pending frames;
+    no_wait(out);
     auto send = [&](u8 kind, u32 id, const char* p = nullptr, size_t n = 0) {
         std::string f;
         f.push_back(static_cast<char>(kind));
         put32(f, id);
         put32(f, static_cast<u32>(n));
         if (n) f.append(p, n);
-        return write_whole(out, f.data(), f.size());
+        frames.add(f.data(), f.size());
     };
     auto gone = [&](u32 id) {
         if (auto it = conns.find(id); it != conns.end()) {
@@ -703,15 +693,17 @@ void pump_mux(int in, int out, const std::vector<int>& listen, const std::functi
     std::vector<char> buf(64 * 1024);
     bool live = true;
     while (live && !(stop && stop())) {
+        const bool room = frames.size() < kBufMost;
         std::vector<pollfd> p;
         p.push_back({in, POLLIN, 0});
-        for (const int l : listen) p.push_back({l, POLLIN, 0});
+        p.push_back({frames.empty() ? -1 : out, POLLOUT, 0});
+        for (const int l : listen) p.push_back({room ? l : -1, POLLIN, 0});
         std::vector<u32> ids;
         for (auto& [id, c] : conns) {
             short ev = 0;
-            if (!c.read_end) ev |= POLLIN;
+            if (!c.read_end && room) ev |= POLLIN;
             if (!c.to.empty()) ev |= POLLOUT;
-            p.push_back({c.fd, ev, 0});
+            p.push_back({ev ? c.fd : -1, ev, 0});  // (nothing wanted of it: a hang-up it goes on saying would end every wait at once)
             ids.push_back(id);
         }
         if (::poll(p.data(), static_cast<nfds_t>(p.size()), 200) <= 0) continue;
@@ -732,7 +724,7 @@ void pump_mux(int in, int out, const std::vector<int>& listen, const std::functi
                     at += 9 + n;
                     if (kind == kMuxOpen && open) {
                         const int fd = open(id);
-                        if (fd < 0) live = send(kMuxGone, id) && live;
+                        if (fd < 0) send(kMuxGone, id);
                         else add(id, fd);
                         continue;
                     }
@@ -756,30 +748,30 @@ void pump_mux(int in, int out, const std::vector<int>& listen, const std::functi
         }
         // Connections made to the port.
         for (size_t i = 0; i < listen.size(); ++i) {
-            if (!(p[1 + i].revents & POLLIN)) continue;
+            if (!(p[2 + i].revents & POLLIN)) continue;
             const int s = ::accept(listen[i], nullptr, nullptr);
             if (s < 0) continue;
             const int one = 1;
             ::setsockopt(s, IPPROTO_TCP, TCP_NODELAY, &one, sizeof one);
             const u32 id = next++;
             add(id, s);
-            live = send(kMuxOpen, id) && live;
+            send(kMuxOpen, id);
         }
         // Each connection's socket.
         for (size_t i = 0; i < ids.size(); ++i) {
-            const short re = p[1 + listen.size() + i].revents;
+            const short re = p[2 + listen.size() + i].revents;
             auto it = conns.find(ids[i]);
             if (it == conns.end() || !re) continue;
             Conn& c = it->second;
             if (re & (POLLIN | POLLHUP | POLLERR) && !c.read_end) {
                 const ssize_t k = ::read(c.fd, buf.data(), buf.size());
                 if (k > 0) {
-                    live = send(kMuxData, ids[i], buf.data(), static_cast<size_t>(k)) && live;
+                    send(kMuxData, ids[i], buf.data(), static_cast<size_t>(k));
                 } else if (k == 0) {
                     c.read_end = true;
-                    live = send(kMuxEnd, ids[i]) && live;
+                    send(kMuxEnd, ids[i]);
                 } else if (errno != EINTR && errno != EAGAIN) {
-                    live = send(kMuxGone, ids[i]) && live;
+                    send(kMuxGone, ids[i]);
                     gone(ids[i]);
                     continue;
                 }
@@ -793,7 +785,7 @@ void pump_mux(int in, int out, const std::vector<int>& listen, const std::functi
                 if (k > 0) {
                     c.to.erase(0, static_cast<size_t>(k));
                 } else if (k < 0 && errno != EINTR && errno != EAGAIN) {
-                    live = send(kMuxGone, ids[i]) && live;
+                    send(kMuxGone, ids[i]);
                     gone(ids[i]);
                     continue;
                 }
@@ -813,6 +805,7 @@ void pump_mux(int in, int out, const std::vector<int>& listen, const std::functi
                 ++it;
             }
         }
+        if (!frames.empty() && !frames.flush(out)) live = false;  // (the other side has gone)
     }
     for (auto& [id, c] : conns) ::close(c.fd);
 }

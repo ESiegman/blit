@@ -104,8 +104,19 @@ int main() {
     Relaunch r;
     check("relaunch: Linux", relaunch_read("/usr/local/bin/openocd -f board.cfg\nblit-cwd\n/home/eren/fw\n", &r) ? r.args + " @ " + r.cwd : "no", "/usr/local/bin/openocd -f board.cfg @ /home/eren/fw");
     check("relaunch: lsof's", relaunch_read("openocd -f board.cfg\nblit-cwd\np4242\nfcwd\nn/Users/eren/fw\n", &r) ? r.args + " @ " + r.cwd : "no", "openocd -f board.cfg @ /Users/eren/fw");
-    check("relaunch: gone", relaunch_read("blit-cwd\n", &r) ? "yes" : "no", "no");
-    check("relaunch: the script", relaunch_script(12), "ps -o args= -p 12 2>/dev/null; echo blit-cwd; readlink /proc/12/cwd 2>/dev/null || lsof -a -p 12 -d cwd -Fn 2>/dev/null; true");
+    check("relaunch: gone", relaunch_read("blit-argv\nblit-cwd\n", &r) ? "yes" : "no", "no");
+    // (Its arguments as they were given: sh -c "sleep 1; echo it's", in od's words.)
+    check("relaunch: arguments with spaces and quotes",
+          relaunch_read("sh -c sleep 1; echo it's\nblit-argv\n 73 68 00 2d 63 00 73 6c 65 65 70 20 31 3b 20 65\n 63 68 6f 20 69 74 27 73 00\nblit-cwd\n/w\n", &r) ? r.args + " @ " + r.cwd : "no",
+          "sh -c 'sleep 1; echo it'\\''s' @ /w");
+    check("relaunch: an empty argument kept", relaunch_read("x  y\nblit-argv\n 78 00 00 79 00\nblit-cwd\n/w\n", &r) ? r.args : "no", "x '' y");
+    check("relaunch: ps's words, not sh's", relaunch_read("x a;b $HOME *.c\nblit-argv\nblit-cwd\n/w\n", &r) ? r.args : "no", "x 'a;b' '$HOME' '*.c'");
+    relaunch_exact({"y", "a;b $HOME", "*.c"}, &r);
+    check("relaunch: another program's arguments left", r.args, "x 'a;b' '$HOME' '*.c'");
+    relaunch_exact({"x", "a;b $HOME", "*.c"}, &r);
+    check("relaunch: the system's, when they are its own", r.args, "x 'a;b $HOME' '*.c'");
+    check("relaunch: the script", relaunch_script(12),
+          "ps -o args= -p 12 2>/dev/null; echo blit-argv; od -An -v -tx1 /proc/12/cmdline 2>/dev/null; echo blit-cwd; readlink /proc/12/cwd 2>/dev/null || lsof -a -p 12 -d cwd -Fn 2>/dev/null; true");
 
     if (failed) std::printf("%d failed\n", failed);
     else std::printf("holders: all passed\n");
