@@ -69,6 +69,7 @@
 #include "appconcept.hpp"
 #include "appsigsync.hpp"
 #include "appspeed.hpp"
+#include "appnetpad.hpp"
 #include "appsql.hpp"
 #include "apphistory.hpp"
 #include "appprofile.hpp"
@@ -1543,6 +1544,8 @@ void App::run_script_items(std::string_view& rest, bool inside) {
             std::fprintf(stderr, "words %s\n", out.empty() ? "none" : out.c_str());
         } else if (verb == "sqldump") {  // the .sql file in front: its database, that one's tables, each mistake found (20 s at most)
             std::fprintf(stderr, "%s\n", sql().dump().c_str());
+        } else if (verb == "netdump") {  // the answer's tab of the .http file in front; netdump:TEXT, once TEXT is in it (15 s at most); netdump:?, once a secret is asked for
+            std::fprintf(stderr, "%s\n", requests().dump(arg).c_str());
         } else if (verb == "syncdump") {  // the signatures of the file in front that do not match their other side
             std::fprintf(stderr, "%s\n", signatures().dump().c_str());
         } else if (verb == "calcdump") {  // the answers of the page of calculations in front, LINE: ANSWER (LINE! what is wrong)

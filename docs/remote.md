@@ -834,6 +834,9 @@ the network log**, `\ xN`; kept across runs in blit's cache as
 - what scripts ask for with `blit.http` and `blit.tcp` (see
   [Web pages](plugins.md#web-pages)), without the address's query, name
   or password;
+- requests you send from a `.http` file (see
+  [Network requests](files.md#network-requests)), without the address's query
+  or password;
 - GitHub through `gh` (issues, pull requests, CI runs), a Gitea or a
   Forgejo that is `origin`'s (the same but issues) and git's own pull,
   push and fetch from the Git tab;

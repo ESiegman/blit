@@ -1994,7 +1994,7 @@ const struct {
     {"hlsl", "hlsl"}, {"hlsli", "hlsl"}, {"fx", "hlsl"}, {"fxh", "hlsl"}, {"wgsl", "wgsl"}, {"slang", "slang"}, {"metal", "metal"},
     {"cu", "cuda"}, {"cuh", "cuda"},
     {"s", "asm"}, {"asm", "asm"}, {"pio", "pio"}, {"ld", "linkerscript"}, {"lds", "linkerscript"},
-    {"td", "tablegen"}, {"sql", "sql"},
+    {"td", "tablegen"}, {"sql", "sql"}, {"http", "http"}, {"rest", "http"},
     {"dts", "devicetree"}, {"dtsi", "devicetree"}, {"dtso", "devicetree"}, {"overlay", "devicetree"},
     {"mlx", "matlab"},  // (a live script: shown as its code, read-only)
     {"mlapp", "matlab"},  // (an App Designer app: its code, read-only)

@@ -32,13 +32,16 @@ bool token(std::string_view s) {
 
 bool one_line(std::string_view s) { return s.find_first_of(std::string_view("\r\n\0", 3)) == std::string_view::npos; }
 
-// An option with a value, as a line of curl's config file.
+// An option with a value, as a line of curl's config file (whose quoted
+// words have C's escapes for these).
 void option(std::string& out, std::string_view name, std::string_view value) {
     out += name;
     out += " = \"";
     for (const char c : value) {
         if (c == '"' || c == '\\') out += '\\';
-        out += c;
+        if (c == '\n') out += "\\n";
+        else if (c == '\r') out += "\\r";
+        else out += c;
     }
     out += "\"\n";
 }
@@ -96,7 +99,7 @@ std::string http_ask_wrong(const HttpAsk& ask) {
         if (!token(name)) return "\"" + name + "\" is not a header's name";
         if (!one_line(value)) return "the header " + name + " has a line break in it";
     }
-    if (!one_line(ask.body)) return "the body has a line break in it";
+    if (ask.body.find('\0') != std::string::npos) return "the body has a zero byte in it";
     return {};
 }
 
