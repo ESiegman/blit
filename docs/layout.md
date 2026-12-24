@@ -568,6 +568,8 @@ the editor (blit), but App: the engines, models and views its features use, the 
 - `pngwrite.cpp, pngwrite.hpp`: Pixels written as a PNG (a pasted picture that came as a TIFF or a BMP, a diagram saved), and packed the way a PNG packs them, which a PDF's pictures are too...
 - `portrows.cpp, portrows.hpp`: The serial ports of the USB devices plugged in, as a picker lists them ("Open a serial port…", "Device images and updates…").
 - `postfix.cpp, postfix.hpp`: Postfix completion: `expr.if`, `expr.for`, `expr.ret` and the like, typed after an expression and rewritten around it.
+- `powerlife.cpp, powerlife.hpp`: What drains a battery
+- `powertrace.cpp, powertrace.hpp`: A board's current over time, whichever meter measured it, in one shape
 - `ppk2.cpp, ppk2.hpp`: A Nordic PPK2 through blit's own helper, blit_ppk2.py (its text is in ppk2.cpp)
 - `probes.cpp, probes.hpp`: What a USB device is, to someone who works on boards
 - `profnames.cpp, profnames.hpp`: A profile's function names as the profiler shows them (appprofile.cpp)
@@ -962,6 +964,7 @@ the editor (blit): App and its features (app*.cpp, one file per feature), and ma
 - `appplots.cpp, appplots.hpp`: The Plots tab: what Python processes and MATLAB runs blit starts draw, a figure at a time, with data tips and brushing
 - `appplugin.cpp`: What plugins add to the window, and plugins taken out and run again while blit runs.
 - `appplugins.hpp`: What plugins add to the window, and plugins taken out and run again while blit runs (appplugin.cpp)
+- `apppower.cpp, apppower.hpp`: "Show sleep, wakes and battery life", "Open a current recording…" and "Edit the sleep states and the battery" (apppower.cpp)
 - `appppk2.cpp, appppk2.hpp`: "Record the board's current with a PPK2…", "Stop recording the PPK2" and "Show the energy per region (the PPK2's logic inputs)" (appppk2.cpp)
 - `apppr.cpp, apppr.hpp`: Pull requests, through GitHub's own command, gh
 - `apppreview.cpp`: A file's preview: beside it, in a split to its right, or in place of it, over the file in its own split and gone again with the same key or Esc.

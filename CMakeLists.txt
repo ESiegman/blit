@@ -769,6 +769,10 @@ if(BLIT_DEV)
   add_executable(blit_instrument_test tests/instrument_test.cpp src/editor/instrument.cpp src/editor/scopetrace.cpp src/editor/supplyrails.cpp src/editor/scpi.cpp src/editor/timebus.cpp)
   target_link_libraries(blit_instrument_test PRIVATE blit_core)
   add_test(NAME instrument COMMAND blit_instrument_test)
+  # A board's current from any meter, its sleeps and wakes, a battery's life (tests/powerlife_test.cpp).
+  add_executable(blit_powerlife_test tests/powerlife_test.cpp src/editor/powerlife.cpp src/editor/powertrace.cpp src/editor/timebus.cpp)
+  target_link_libraries(blit_powerlife_test PRIVATE blit_core)
+  add_test(NAME powerlife COMMAND blit_powerlife_test)
   # What blit.async's tasks wait for (tests/httpask_test.cpp, tcpclient_test.cpp,
   # pathwatch_test.cpp): HTTP by curl, a TCP connection, a file or a folder.
   add_executable(blit_httpask_test tests/httpask_test.cpp src/editor/httpask.cpp)

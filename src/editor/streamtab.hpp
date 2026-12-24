@@ -125,6 +125,9 @@ public:
     // `ns`. False when there is none on the Term.
     bool line_time(u64 line, u64* ns);
     bool time_line(u64 ns, u64* line);
+    // The whole lines kept of what came, without their ends, each with the
+    // wall-clock time (ns) its first byte came at.
+    std::vector<std::pair<u64, std::string>> timed_lines();
 
     // ---- the reader's thread
 

@@ -559,6 +559,22 @@ bool StreamTab::time_line(u64 ns, u64* line) {
     return true;
 }
 
+std::vector<std::pair<u64, std::string>> StreamTab::timed_lines() {
+    std::lock_guard lock(mu_);
+    std::vector<std::pair<u64, std::string>> out;
+    size_t c = 0;
+    for (size_t at = 0; at < bytes_.size();) {
+        const size_t nl = bytes_.find('\n', at);
+        if (nl == std::string::npos) break;
+        while (c + 1 < chunks_.size() && chunks_[c + 1].at <= base_ + at) ++c;
+        size_t end = nl;
+        while (end > at && bytes_[end - 1] == '\r') --end;
+        if (end > at && !chunks_.empty()) out.emplace_back(chunks_[c].ns, bytes_.substr(at, end - at));
+        at = nl + 1;
+    }
+    return out;
+}
+
 // The host's time before a line, dim, the device's own pen put back after it.
 void StreamTab::stamp(u64 ns) {
     const TermCell pen = term_.pen();

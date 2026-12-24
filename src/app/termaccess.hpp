@@ -28,6 +28,10 @@ public:
     // with its tab's document.
     virtual std::vector<std::pair<Doc*, std::shared_ptr<LinkTab>>> term_links() = 0;
 
+    // The lines the monitors open have heard from their devices (serial, RTT,
+    // semihosting), each with the wall-clock time (ns) it came at.
+    virtual std::vector<std::pair<u64, std::string>> monitor_lines() = 0;
+
     // A terminal tab running `command` in `dir` (none: a shell), titled
     // `title`: its tab's number.
     virtual u64 term_open(const std::string& dir, const std::string& command, const std::string& title) = 0;

@@ -193,6 +193,7 @@ class FlashLayoutFeature;
 class ItraceFeature;
 class ChipFeature;
 class Ppk2Feature;
+class PowerFeature;
 class ScpiFeature;
 class OscilloscopeFeature;
 class RailsFeature;
@@ -2183,6 +2184,7 @@ private:
     BundleFeature& bundles();      // debug bundles (appbundle.cpp)
     PrecisionFeature& precision();
     Ppk2Feature& ppk2();
+    PowerFeature& power();
     ScpiFeature& scpi();
     OscilloscopeFeature& oscilloscope();
     RailsFeature& rails();

@@ -922,10 +922,13 @@ std::vector<Leaf> leader_tree() {
     cmd("hog", "shared globals (irq, tasks)", "Show which interrupts and tasks share which globals");
     cmd("hK", "Kconfig", "Configure the project (Kconfig)");
     cmd("hm", "CubeMX pins", "Show the CubeMX project's pins and clocks");
-    group("hP", "ppk2 (current)");
+    group("hP", "power (current, battery)");
     cmd("hPr", "record current\xE2\x80\xA6", "Record the board's current with a PPK2\xE2\x80\xA6");
     cmd("hPs", "stop recording", "Stop recording the PPK2");
     cmd("hPe", "energy per region", "Show the energy per region (the PPK2's logic inputs)");
+    cmd("hPw", "sleep, wakes, battery life", "Show sleep, wakes and battery life");
+    cmd("hPo", "open a recording\xE2\x80\xA6", "Open a current recording\xE2\x80\xA6");
+    cmd("hPb", "sleep states, battery", "Edit the sleep states and the battery");
     cmd("hR", "read back & compare", "Read the flash back and compare");
     group("he", "esp32");
     cmd("hep", "partition table", "Show the partition table (ESP-IDF)");
