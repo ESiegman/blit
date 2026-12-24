@@ -85,14 +85,19 @@ def done(t):
     b = t.blit()
     b("lua:blit.opt.editor.restore = false;command:Show the kept terminals;keptwait;frame")
     for _ in range(len(keepers(t))):
-        b("line:2;key:Delete;frame")
+        b(row(2) + ";key:Delete;frame")
     b.close()
     none_left(t)
 
 
+def row(n):
+    """The list's cursor put on its line n (from 1)."""
+    return ";".join(["key:Up"] * 20 + ["key:Down"] * (n - 1))
+
+
 def said(b):
     """The list as it is now, a row to a line."""
-    return [l.strip(">| ") for l in b("command:Show the kept terminals;keptwait;frame;line:1;docdump:40")][1:]
+    return [l.strip(">| ") for l in b("command:Show the kept terminals;keptwait;frame;" + row(1) + ";docdump:40")][1:]
 
 
 def test_a_build_carries_on_through_a_quit(t):
@@ -111,7 +116,7 @@ def test_a_build_carries_on_through_a_quit(t):
         t.check("the folder opened again: the build's tab is back", "[make*]" in b.last("dump"), True)
         got = b.last("key:ctrl+`;frame;termwait:compiled all;termend;termtext")
         t.check("all it wrote, before and since", [l in got for l in ("compiling one", "src/a.c:2:5: error: 'oops' undeclared", "compiled all")], [True] * 3)
-        t.check("and how it ended", "[exit code 2 after" in got or "exit code 2" in got, True)
+        t.check("and how it ended", "|[failed with 2 after " in got, True)
         t.check("its problem in the Problems tab", "'oops' undeclared" in "\n".join(b("problemswait:oops;problemsdump")), True)
         b.close()
         t.check("seen, it is kept no more", none_left(t), True)
@@ -135,9 +140,9 @@ def test_a_shell_and_a_build_through_a_crash(t):
         b("key:ctrl+`;frame;termwait:compiling one")
         t.write("work/go", "")
         t.check("the build's end comes to its tab", "compiled all" in b.last("termwait:compiled all;termend;termtext"), True)
-        got = b.last("key:ctrl+pageup;frame;termwait:set;text:echo $keep ${PWD##*/};key:Return;termwait:mine src;termlast:$;termtext")
+        got = b.last("command:Go to the previous tab;frame;termwait:set;text:echo $keep ${PWD##*/};key:Return;termwait:mine src;termlast:$;termtext")
         t.check("the shell is the one it was: its history, its variables, its folder", [l in got.split("|") for l in ("set", "mine src")], [True, True])
-        t.check("a tab closed ends its shell", b("text:exit;key:Return;termend;frame") and none_left(t), True)
+        t.check("a tab closed ends its shell", (b("text:exit;key:Return;termend;frame"), none_left(t))[1], True)
         b.close()
     finally:
         done(t)
@@ -188,10 +193,10 @@ def test_the_list(t):
                 ["Not open in any window", "", "Open in this window", "", "Enter: open it here, or go to its tab   Delete: end it   r: look again"])
         t.check("the shell left with another folder, idle", "at its prompt, ends in 23 h" in rows[1] or "at its prompt, ends in 24 h" in rows[1], True)
         t.check("the build open here, running", rows[4].startswith("make") and "running for" in rows[4], True)
-        t.check("Enter on one here: its tab", b.last("line:5;key:Return;frame;dump").count(">[make*"), 1)
-        t.check("Enter on one left: joined here", "$" in b.last("command:Show the kept terminals;keptwait;frame;line:2;key:Return;frame;termwait:$;termtext"), True)
+        t.check("Enter on one here: its tab", b.last(row(5) + ";key:Return;frame;dump").count(">[make*"), 1)
+        t.check("Enter on one left: joined here", "$" in b.last("command:Show the kept terminals;keptwait;frame;" + row(2) + ";key:Return;frame;termwait:$;termtext"), True)
         t.check("and it is listed as here", "Not open in any window none" in " ".join(said(b)), True)
-        got = b("line:5;key:Delete;frame;asked")[-1]
+        got = b(row(6) + ";key:Delete;frame;asked")[-1]
         t.check("Delete on one that runs: asked first, then ended", got.endswith('is still running. End it?') and drive.wait_for(lambda: not alive(pid), 10 * t.slowdown), True)
         b.close()
     finally:

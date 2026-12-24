@@ -2061,10 +2061,10 @@ Each kept terminal has a small process of its own (`blit --keep-terminal`),
 which has the terminal and holds what is written to it until a blit joins.
 Not kept: the Python console, a debugged program's terminal, a serial
 port's, and the later steps of a task (a build then a flash: the step that
-runs goes on, the next one is blit's to start). Folds and pins are not
-either. Everything ends when the machine restarts, and where the system ends
-an account's processes as it logs out (systemd's `KillUserProcesses=yes`).
-A shell on another machine is kept by [blit's agent](remote.md) there.
+runs goes on, the next one is blit's to start). Nor are folds and pins; the
+times commands took are. Everything ends when the machine restarts, and
+where the system ends an account's processes as it logs out (systemd's
+`KillUserProcesses=yes`). A shell on another machine is kept by [blit's agent](remote.md) there.
 
 ### Following a file
 

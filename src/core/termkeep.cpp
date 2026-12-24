@@ -470,8 +470,9 @@ struct Keeper {
             (void)private_dir(dir.substr(0, dir.rfind('/')));
             (void)private_dir(dir);
         }
-        (void)listen_here();
+        lost = !listen_here();
     }
+    bool lost = false;  // (nor can it be: no blit can reach it again)
 
     i64 front() const {
         if (exited || !open || !command.empty()) return 0;
@@ -637,8 +638,8 @@ struct Keeper {
                 blit->told = true;
             }
             if (done && (seen || (!blit && (ending || (command.empty() && status == 0))))) return 0;
-            const bool idle = !blit && !ending && idle_ns && (exited || (command.empty() && !front()));
-            if (idle && now - last >= idle_ns) {
+            const bool idle = !blit && !ending && (idle_ns || lost) && (exited || (command.empty() && !front()));
+            if (idle && (lost || now - last >= idle_ns)) {
                 if (exited) return 0;
                 end(false);
                 continue;
@@ -653,7 +654,7 @@ struct Keeper {
             for (const Conn& c : conns) p.push_back({c.fd, static_cast<short>(POLLIN | (c.out.empty() ? 0 : POLLOUT)), 0});
             i64 wait = kTidyMs;
             if (ending && !exited && !killed) wait = std::min<i64>(wait, static_cast<i64>((kill_at - std::min(kill_at, now)) / 1'000'000) + 1);
-            if (idle) wait = std::min<i64>(wait, static_cast<i64>((idle_ns - (now - last)) / 1'000'000) + 1);
+            if (idle && idle_ns) wait = std::min<i64>(wait, static_cast<i64>((idle_ns - (now - last)) / 1'000'000) + 1);
             const int r = ::poll(p.data(), static_cast<nfds_t>(p.size()), static_cast<int>(wait));
             if (r < 0 && errno != EINTR) return 1;
             if (r == 0) look_at_name();

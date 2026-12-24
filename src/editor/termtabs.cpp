@@ -521,9 +521,10 @@ struct TermView {
         kept = l;
         has_kept = true;
         for (KeptPiece p; !stop.stop_requested() && l->past(&p);) {
-            if (joins && p.cols) {
+            if (joins) {
                 std::lock_guard lock(mu);
-                term.resize(p.cols, p.rows);
+                term.set_clock(p.at_ns);
+                if (p.cols) term.resize(p.cols, p.rows);
             }
             for (std::string_view rest = p.bytes; !rest.empty() && !stop.stop_requested();) {  // (a part at a time: the screen is drawn meanwhile)
                 const std::string_view part = rest.substr(0, 65536);
@@ -533,6 +534,7 @@ struct TermView {
         }
         if (joins) {
             std::lock_guard lock(mu);
+            term.set_clock(0);
             std::string gone;
             (void)term.take_clipboard(&gone);  // (what it asked for then is not done again)
             (void)term.take_notes();

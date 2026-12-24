@@ -121,6 +121,17 @@ void outputs() {
     const std::vector<KeptPiece> all = o.all();
     check("the last piece came when it came", std::to_string(all.back().at_ns), "1000000000");
 
+    // Its commands' times are when they ran, not when it is fed what they wrote.
+    KeptOutput timed(20, 6);
+    timed.wrote("\x1b]133;A\x07$ \x1b]133;B\x07make\r\n\x1b]133;C\x07", 7'000'000'000);
+    timed.wrote("built\r\n\x1b]133;D;0\x07", 12'000'000'000);
+    Term later(20, 6);
+    for (const KeptPiece& p : timed.all()) {
+        later.set_clock(p.at_ns);
+        later.feed(p.bytes);
+    }
+    check("a command's time as it was", later.commands().empty() ? "none" : std::to_string(later.commands().front().took_ns()), "5000000000");
+
     // The oldest let go of: the screen right all the same, the latest lines there.
     KeptOutput few(20, 6, 200'000);
     Term whole(20, 6);

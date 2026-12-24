@@ -61,10 +61,11 @@ std::string how(const Row& r) {
     const KeptInfo& k = r.k;
     std::string s;
     if (k.ended) s = (k.status == 0 ? "done" : "ended with code " + std::to_string(k.status)) + ", ran for " + span(k.ran_ms / 1000);
-    else if (k.working()) s = "running for " + span(k.ran_ms / 1000);
+    else if (k.working()) s = k.shell() ? "running, its shell open for " + span(k.ran_ms / 1000) : "running for " + span(k.ran_ms / 1000);
     else s = "at its prompt";
     if (!k.joined && !k.working()) {
-        if (k.idle_s) s += ", ends in " + span(k.idle_s > k.quiet_s ? k.idle_s - k.quiet_s : 0);
+        const std::string left = span(k.idle_s > k.quiet_s ? k.idle_s - k.quiet_s : 0);
+        if (k.idle_s) s += k.ended ? ", listed for " + left + " more" : ", ends in " + left;
     }
     return s;
 }

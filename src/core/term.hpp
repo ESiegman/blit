@@ -193,6 +193,10 @@ public:
     // for a terminal on another machine: whatever its shell says). An OSC 7
     // naming another host (the shell of an ssh run in it) is not its folder.
     void set_own_host(std::string host) { own_host_ = std::move(host); }
+    // The time what is fed now came at, for one that is fed what a program
+    // wrote before (termkeep.hpp): its commands' times are when they ran
+    // (0: now, as it is by itself).
+    void set_clock(u64 ns) { clock_ns_ = ns; }
     u64 bells() const { return bells_; }
     u64 generation() const { return generation_; }  // counts up with every change
 
@@ -324,6 +328,7 @@ private:
     int utf8_left_ = 0;
 
     std::string reply_, title_, cwd_, own_host_;
+    u64 clock_ns_ = 0;
     u64 bells_ = 0, generation_ = 0;
 
     // What a shell says of its commands; links; the clipboard and notifications, until taken.
