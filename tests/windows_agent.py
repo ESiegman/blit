@@ -583,9 +583,10 @@ cmake -S . -B build -DCMAKE_BUILD_TYPE=Debug; cmake --build build; ./build/hi"""
 
     event = lambda name: a.wait(lambda: told(lambda x: x["type"] == "event" and x["event"] == name), 60).get("body", {})
     ask("initialize", adapterID="gdb", linesStartAt1=True, columnsStartAt1=True)
-    ask("launch", wait=False, program=at + "/build/hi", cwd=at)
     event("initialized")
+    ask("evaluate", expression='file "%s/build/hi"' % at, context="repl")
     ask("setBreakpoints", source={"path": at + "/main.cpp"}, breakpoints=[{"line": 4}])
+    ask("launch", wait=False, cwd=at)
     ask("configurationDone")
     stopped = event("stopped")
     frame = ask("stackTrace", threadId=stopped["threadId"])["stackFrames"][0]

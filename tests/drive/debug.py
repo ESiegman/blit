@@ -222,6 +222,16 @@ def test_the_projects_own_debugger_commands(t):
     check(t, "a breakpoint the project's file set", got, "stopped (breakpoint); stack: square@8 main@15")
 
 
+def test_a_folder_with_a_space(t):
+    # (gdb up to 15 takes the program's path apart at its spaces.)
+    setup(t)
+    os.makedirs(t.path("here/two words"))
+    shutil.copy2(t.path("here/count"), t.path("here/two words/count"))
+    for a in adapters():
+        got = run(t, a + "debug:program=" + t.path("here/two words/count") + ";break:8;key:F5;debugwait:stopped;debugdump")
+        check(t, a + "stopped at a breakpoint set before it ran", sub(r"; vars: .*", "", sub(r".* ;; stopped", "stopped", got)), "stopped (breakpoint); stack: square@8 main@15")
+
+
 def test_breakpoints_stepping_stopping(t):
     setup(t)
     P = program(t)
