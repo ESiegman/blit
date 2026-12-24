@@ -1825,8 +1825,8 @@ bool LspFeature::lsp_step(int by) {
 // known, another machine's counted in UTF-16, a read.)
 static int reference_kind(const LspPlace& p) {
     if (p.utf16) return 0;
-    const UseKind k = use_kind(p.text, p.col, p.end_col);
-    return k == UseKind::kWrite ? 1 : k == UseKind::kCall ? 2 : 0;
+    const NameUseKind k = use_kind(p.text, p.col, p.end_col);
+    return k == NameUseKind::kWrite ? 1 : k == NameUseKind::kCall ? 2 : 0;
 }
 
 // Places a server found, in the list References has (F4 then steps through
@@ -2258,9 +2258,9 @@ void LspFeature::uses_take() {
         if (u.kind == 1) {  // (not said: clangd's for a declaration, a call, an argument by reference; some servers' for every one)
             const u64 line = d.ed.buf.line_of(u.start), ls = d.ed.buf.line_start(line);
             const std::string text = d.ed.buf.text(ls, std::min<u64>(d.ed.line_end(line) - ls, 4096));
-            const UseKind k = use_kind(text, u.start - ls, u.end - ls);
-            n.write = k == UseKind::kWrite;
-            n.read = k == UseKind::kRead || k == UseKind::kCall;
+            const NameUseKind k = use_kind(text, u.start - ls, u.end - ls);
+            n.write = k == NameUseKind::kWrite;
+            n.read = k == NameUseKind::kRead || k == NameUseKind::kCall;
         }
         a.uses_of.push_back(n);
     }

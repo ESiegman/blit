@@ -47,7 +47,7 @@ int main() {
     check("events, their functions, other calls", rows(t), "BufWritePost(a.md) init.lua:3=100 tidy.lua:9=2000000! | BufEnter(b.md) - | timerx3 init.lua:20=30");
 
     ViewText v;
-    std::vector<TraceLine> lines;
+    std::vector<ScriptTraceLine> lines;
     scripttrace_text(&v, &lines, t, false);
     const std::string body = v.text.substr(v.text.find("\n\n") + 2);
     check("the tab", body,

@@ -32,7 +32,7 @@
 
 namespace blit {
 
-struct WaveRow {
+struct TimingRow {
     std::string name, wave, node;
     std::vector<std::string> data;
     double period = 1, phase = 0;
@@ -70,7 +70,7 @@ struct WaveNode {  // a named point (WaveDrom shows those in lower case)
 };
 
 struct WaveDiagram {
-    std::vector<WaveRow> rows;
+    std::vector<TimingRow> rows;
     std::string head, foot;
     double hscale = 1;
     double cell = 0;  // a cell's length in seconds (0: not said)

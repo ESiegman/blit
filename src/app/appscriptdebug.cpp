@@ -63,7 +63,7 @@ struct ScriptDebugFeature::Data {
     ScriptTrace trace;
     bool handled_only = false;
     u64 shown = ~u64{0}, filled_at = 0;  // (the trace's gen(), as last filled; SDL_GetTicks then)
-    std::vector<TraceLine> lines;
+    std::vector<ScriptTraceLine> lines;
 };
 
 ScriptDebugFeature::ScriptDebugFeature(ScriptAccess& scripts, DebugAccess& debug, BufferAccess& docs, LayoutAccess& layout, PanelHost& panels, Status& status)
@@ -161,7 +161,7 @@ bool ScriptDebugFeature::key(const SDL_KeyboardEvent& k) {
         d.lines.clear();
     } else if (k.key == SDLK_RETURN || k.key == SDLK_KP_ENTER) {
         const i64 line = panels_.tab_cursor_line(d.trace.tab);
-        const TraceLine at = line >= 0 && static_cast<size_t>(line) < d.lines.size() ? d.lines[static_cast<size_t>(line)] : TraceLine{};
+        const ScriptTraceLine at = line >= 0 && static_cast<size_t>(line) < d.lines.size() ? d.lines[static_cast<size_t>(line)] : ScriptTraceLine{};
         // (The trace may have gone on since the tab was filled: the row, by its place, only while it is as it was.)
         if (at.row < 0 || d.trace.gen() != d.shown) return false;
         const ScriptTrace::Row& r = d.trace.rows()[static_cast<size_t>(at.row)];
