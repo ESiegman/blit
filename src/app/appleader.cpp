@@ -686,6 +686,7 @@ std::vector<Leaf> leader_tree() {
     cmd("yl", "threads, interpreter lock", "Show what a Python program's threads wait for (the interpreter lock)");
     cmd("yk", "objects kept, cycles", "Show what a Python program keeps, and its reference cycles");
     cmd("yR", "regex tester\xE2\x80\xA6", "Try a regular expression (Python's re)\xE2\x80\xA6");
+    cmd("yq", "quantize filter\xE2\x80\xA6", "Quantize a filter from SciPy\xE2\x80\xA6");
 
     group("N", "notes, documents");
     cmd("NN", "open the notes", "Open the notes");
@@ -931,6 +932,7 @@ std::vector<Leaf> leader_tree() {
     cmd("mG", "generated code / back", "Go to the generated code, or back to its source");
     cmd("mt", "system plots\xE2\x80\xA6", "Plot a system's step, Bode and pole-zero\xE2\x80\xA6");
     cmd("mf", "filter / spectrum\xE2\x80\xA6", "Plot a filter's response or a signal's spectrum\xE2\x80\xA6");
+    cmd("mQ", "quantize filter\xE2\x80\xA6", "Quantize a filter from MATLAB\xE2\x80\xA6");
     cmd("mM", "debug MEX", "Debug the MEX file in MATLAB");
 
     group("h", "hardware");

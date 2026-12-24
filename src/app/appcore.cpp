@@ -175,6 +175,7 @@
 #include "appsymbols.hpp"
 #include "appcolumns.hpp"
 #include "appdatagen.hpp"
+#include "appfilter.hpp"
 #include "apptransform.hpp"
 #include "appbitfields.hpp"
 #include "appfwlibs.hpp"
@@ -2424,6 +2425,7 @@ struct App::Features {
     SymbolsFeature symbols{core, core, core, core};
     ColumnsFeature column_tools{core, core, core};
     DatagenFeature datagen{core, core};
+    FilterFeature filters{core, core, core, core, core, core, core, core};
     TransformFeature transforms{core, core, core, core, core, core, core};
     PacksFeature packs{core, core, core, core};
     CaptureFeature frame_capture{core, core, core, core};
@@ -2681,6 +2683,7 @@ BitFieldsFeature& App::bit_fields() { return features().bit_fields; }
 NumberFeature& App::number_tools() { return features().number_tools; }
 ColumnsFeature& App::column_tools() { return features().column_tools; }
 DatagenFeature& App::datagen() { return features().datagen; }
+FilterFeature& App::filters() { return features().filters; }
 ColourFeature& App::colours() { return features().colours; }
 SymbolsFeature& App::symbols() { return features().symbols; }
 TransformFeature& App::transforms() { return features().transforms; }
