@@ -46,8 +46,17 @@ struct ScriptApi::Area<DebugLua> : ScriptApi {
 namespace {
 using Api = ScriptApi::Area<DebugLua>;
 const luaL_Reg kDebug[] = {{"view", api<Api::debug_view>}, {"views", api<Api::debug_views>}, {nullptr, nullptr}};
+
+const LuaDocs kDebugDocs{
+    "Views of a debugged program's values ([Debugging](debug-and-profile.md#debugging)).",
+    {
+        {"view", "fun(type: string, fn: fun(value: table): string|table)",
+         "Shows the values of a type a way of your own: given a value (`name`, `type`, `value`, `address`, `members`, `fields`), the function gives text, or a table with `kind` `table`, `plot`, `text` or `tree`."},
+        {"views", "fun(): string[]",
+         "The types given a view."},
+    }};
 }  // namespace
 
-BLIT_LUA(debug, 2000, kDebug)
+BLIT_LUA(debug, 2000, kDebug, kDebugDocs)
 
 }  // namespace blit

@@ -362,6 +362,7 @@ if(BLIT_DEV)
   target_sources(blit PRIVATE
     appbench.cpp
     appdrive.cpp
+    appmanual.cpp
     appsoak.cpp
   )
 endif()
@@ -374,7 +375,7 @@ endif()
 # Each file blit embeds (#embed) also as a list of bytes in the build's
 # embed/ folder, for a compiler without #embed (src/core/compat.hpp): clang
 # before 19, as clangd and clang-tidy on an older system are.
-set(BLIT_EMBEDDED init.example.lua src/app/hipstub/hip/hip_runtime.h src/editor/shell/zshenv.zsh src/editor/shell/bash.bash src/editor/shell/blit.fish
+set(BLIT_EMBEDDED src/app/hipstub/hip/hip_runtime.h src/editor/shell/zshenv.zsh src/editor/shell/bash.bash src/editor/shell/blit.fish
     src/editor/softproj/Makefile src/editor/softproj/board.c src/editor/softproj/board.h src/editor/softproj/cable.cfg src/editor/softproj/compiler.c
     src/editor/softproj/drivers/arm_gic.h src/editor/softproj/drivers/arm_global_timer.h src/editor/softproj/drivers/arm_system_counter.h
     src/editor/softproj/drivers/axi_gpio.h src/editor/softproj/drivers/axi_intc.h src/editor/softproj/drivers/axi_timer.h

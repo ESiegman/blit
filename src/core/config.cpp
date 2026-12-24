@@ -306,8 +306,8 @@ bool as_string_array(std::string_view v, std::vector<std::string>* out) {
 // The settings that are one plain value (a switch, a number in a range, a
 // text), each once, here: this both sets it (Parser::set, which checks
 // it) and reads it (config_get, config_keys). A new one of these is a line
-// here, with its line in init.example.lua (what the settings screen says
-// of it) and its field in config.hpp. The rest, whose values are lists,
+// here, with what it does in settingdocs.cpp (init.example.lua and the
+// settings screen are made from that) and its field in config.hpp. The rest, whose values are lists,
 // choices, colours or several settings in one, are set in Parser::set and
 // read in kGetters.
 struct Plain {

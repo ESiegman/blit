@@ -70,8 +70,26 @@ struct ScriptApi::Area<MarksLua> : ScriptApi {
 namespace {
 using Api = ScriptApi::Area<MarksLua>;
 const luaL_Reg kMarks[] = {{"add", api<Api::add>}, {"remove", api<Api::remove>}, {"refresh", api<Api::refresh>}, {nullptr, nullptr}};
+
+const LuaDocs kMarksDocs{
+    "Marks worked out for the lines on screen ([Marks for the lines on screen](plugins.md#marks-for-the-lines-on-screen)).",
+    {
+        {"add", "fun(id: string, of: blit.MarkProvider|{ provide: blit.MarkProvider, filetypes?: string|string[], settle?: integer, whole?: boolean })",
+         "Has a function mark the lines that are on show, asked again as they change or others come into view."},
+        {"remove", "fun(id: string): boolean",
+         "Takes a source of marks away. False when it was not there."},
+        {"refresh", "fun(id?: string, buf?: integer)",
+         "Asks for the marks again: one source's or all, in one document or every one."},
+    },
+    R"lua(---@class blit.LineMark: blit.MarkOptions
+---@field line integer
+---@field col? integer
+---@field end_col? integer
+
+---@alias blit.MarkProvider fun(c: { buf: integer, file: string, filetype: string, first: integer, last: integer, lines: string[] }): blit.LineMark[]?
+)lua"};
 }  // namespace
 
-BLIT_LUA(marks, 1350, kMarks)
+BLIT_LUA(marks, 1350, kMarks, kMarksDocs)
 
 }  // namespace blit

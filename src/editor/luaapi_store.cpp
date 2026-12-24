@@ -286,10 +286,41 @@ const luaL_Reg kStore[] = {{"get", api<Api::get>},     {"set", api<Api::set>},  
                            {"clear", api<Api::clear>}, {"usage", api<Api::usage>}, {nullptr, nullptr}};
 const luaL_Reg kDb[] = {{"exec", api<Api::exec>},       {"query", api<Api::query>},  {"row", api<Api::row>},
                         {"columns", api<Api::columns>}, {"_begin", api<Api::begin>}, {"_end", api<Api::end>}, {nullptr, nullptr}};
+
+const LuaDocs kStoreDocs{
+    "Values kept between runs, each plugin's its own ([Values and tables that are kept](plugins.md#values-and-tables-that-are-kept)).",
+    {
+        {"get", "fun(key: string, default?: any): any",
+         "The value kept under a key, or `default` when there is none."},
+        {"set", "fun(key: string, value: any)",
+         "Keeps a value under a key."},
+        {"delete", "fun(key: string): boolean",
+         "Forgets a key. False when it was not there."},
+        {"keys", "fun(): string[]",
+         "Every key there is."},
+        {"clear", "fun()",
+         "Forgets every key."},
+        {"usage", "fun(): { used: integer, limit: integer }",
+         "The bytes the plugin keeps on disk, and the most it may."},
+    }};
+const LuaDocs kDbDocs{
+    "SQLite tables of the plugin's own, kept the same way ([Values and tables that are kept](plugins.md#values-and-tables-that-are-kept)).",
+    {
+        {"exec", "fun(sql: string, ...: any): integer, integer",
+         "Runs a statement, with a value for each `?`, and gives the rows it changed and the last one's id."},
+        {"query", "fun(sql: string, ...: any): table<string, any>[]",
+         "The rows of a query, each a table by its columns' names."},
+        {"row", "fun(sql: string, ...: any): table<string, any>?",
+         "The first row of a query, or nil."},
+        {"columns", "fun(sql: string, ...: any): table<string, blit.Buffer>",
+         "A query's numbers as a buffer for each column, for `blit.plot`."},
+        {"transaction", "fun(fn: fun(...): any, ...: any): any",
+         "Calls a function whose changes are kept all together, or not at all when it fails."},
+    }};
 }  // namespace
 
-BLIT_LUA(store, 3100, kStore)
-BLIT_LUA(db, 3200, kDb)
+BLIT_LUA(store, 3100, kStore, kStoreDocs)
+BLIT_LUA(db, 3200, kDb, kDbDocs)
 
 namespace script {
 

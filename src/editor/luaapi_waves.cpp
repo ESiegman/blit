@@ -71,9 +71,18 @@ void push_word(lua_State* L, std::string_view w) {
     if (w[0] == 'b') w.remove_prefix(1);
     lua_pushlstring(L, w.data(), w.size());
 }
+
+const LuaDocs kWavesDocs{
+    "What a wave tab shows of a signal's values ([A wave tab's translators](plugins.md#a-wave-tabs-translators)).",
+    {
+        {"translator", "fun(name: string, fn: (fun(value: any, signal: { name: string, width: integer }): string|number|nil)|false, opts?: { x?: boolean })",
+         "Adds a way to show values, chosen for a row in the wave tab; `false` takes it away. With `x` it is called for values that are not known too."},
+        {"translators", "fun(): string[]",
+         "The names of the translators given."},
+    }};
 }  // namespace
 
-BLIT_LUA(waves, 3500, kWaves)
+BLIT_LUA(waves, 3500, kWaves, kWavesDocs)
 
 namespace script {
 

@@ -57,11 +57,7 @@ BLIT_COMMANDS(Debug, 2000) {
     // (F11 shows the desktop on a Mac as it comes: F7 too.)
     // (F10, F11, Shift+F11 as one scheme, Visual Studio's, shown first; F7 too,
     // shown first on a Mac, where F11 is Show Desktop unless that is turned off.)
-#if defined(__APPLE__)
-    cmds.own("Step into", {key(SDLK_F7), key(SDLK_F11)}, [this] { dbg().debug_command("stepIn"); });
-#else
-    cmds.own("Step into", {key(SDLK_F11), key(SDLK_F7)}, [this] { dbg().debug_command("stepIn"); });
-#endif
+    cmds.own("Step into", mac_keys() ? std::vector<Chord>{key(SDLK_F7), key(SDLK_F11)} : std::vector<Chord>{key(SDLK_F11), key(SDLK_F7)}, [this] { dbg().debug_command("stepIn"); });
     cmds.own("Step out", {key(SDLK_F11, kS)}, [this] { dbg().debug_command("stepOut"); });
     cmds.own("Evaluate an expression while stopped\xE2\x80\xA6", {key(SDLK_Y, kP | kS)}, [this] { dbg().debug_evaluate(); });
     cmds.own("Show the debug console", {key(SDLK_Y, kP | kA)}, [this] { debug().console(true); });
@@ -97,7 +93,7 @@ BLIT_COMMANDS(Debug, 2000) {
     cmds.own("Step back (rr)", {key(SDLK_F10, kS)}, [this] { dbg().debug_reverse("next"); });
     cmds.own("Step back into (rr)", {key(SDLK_F7, kS)}, [this] { dbg().debug_reverse("step"); });
     cmds.own("Step back out of the function (rr)", {key(SDLK_F11, kC | kS)}, [this] { dbg().debug_reverse("finish"); });
-    cmds.own("Continue backwards (rr)", {key(SDLK_F5, kCtrlShared ? kC : kC | kS)},  // (Ctrl+F5 where Ctrl+Shift+F5 is Restart debugging)
+    cmds.own("Continue backwards (rr)", {key(SDLK_F5, !mac_keys() ? kC : kC | kS)},  // (Ctrl+F5 where Ctrl+Shift+F5 is Restart debugging)
         [this] { dbg().debug_reverse("continue"); });
     // Questions asked of a recording (an rr replay, or gdb's own record).
     cmds.own("Record the run from here, to step back (on or off)", {}, [this] { dbg().debug_record_toggle(); });

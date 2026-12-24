@@ -70,9 +70,26 @@ namespace {
 using Api = ScriptApi::Area<EmbeddedLua>;
 const luaL_Reg kSerial[] = {{"decoder", api<Api::serial_decoder>}, {"decoders", api<Api::serial_decoders>}, {nullptr, nullptr}};
 const luaL_Reg kVivado[] = {{"explain", api<Api::vivado_explain>}, {"messages", api<Api::vivado_list>}, {nullptr, nullptr}};
+
+const LuaDocs kSerialDocs{
+    "Decoders of a serial port's bytes ([The serial monitor](embedded.md#the-serial-monitor)).",
+    {
+        {"decoder", "fun(name: string, fn: (fun(bytes: string): (string|table)[], integer))",
+         R"lua(Adds a decoder, chosen with "Decode the port's frames…": given the bytes not used yet, it gives its frames (each a text, or a table of named values) and how many bytes it used.)lua"},
+        {"decoders", "fun(): string[]",
+         "The names of the decoders given."},
+    }};
+const LuaDocs kVivadoDocs{
+    "Vivado's messages in other words ([FPGA build results](fpga.md#fpga-build-results)).",
+    {
+        {"explain", "fun(id: string, says: string, why: string)",
+         R"lua(Explains a message by its ID (`"Synth 8-327"`): what it says, and what it means.)lua"},
+        {"messages", "fun(): table<string, { says: string, why: string }>",
+         "Every message explained, by its ID."},
+    }};
 }  // namespace
 
-BLIT_LUA(serial, 1900, kSerial)
-BLIT_LUA(vivado, 2100, kVivado)
+BLIT_LUA(serial, 1900, kSerial, kSerialDocs)
+BLIT_LUA(vivado, 2100, kVivado, kVivadoDocs)
 
 }  // namespace blit

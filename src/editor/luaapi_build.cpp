@@ -371,10 +371,47 @@ const luaL_Reg kBuild[] = {{"add", api<Api::build_add>},           {"remove", ap
                            {"compile_command", api<Api::build_compile_command>}, {nullptr, nullptr}};
 const luaL_Reg kProject[] = {{"add", api<Api::project_add>}, {"remove", api<Api::project_remove>}, {nullptr, nullptr}};
 const luaL_Reg kTests[] = {{"add", api<Api::tests_add>}, {"remove", api<Api::tests_remove>}, {"runners", api<Api::tests_runners>}, {nullptr, nullptr}};
+
+const LuaDocs kBuildDocs{
+    "The Build tab's build systems and tasks ([Building](build-and-test.md#building)).",
+    {
+        {"add", "fun(name: string, spec: { detect: string|string[]|fun(root: string, files: string[]), tasks: table|fun(root: string, files: string[]): table, first?: boolean })",
+         "Adds a build system: the files a project of it has (or a function that says so), and its tasks. `first` looks for it before blit's own."},
+        {"remove", "fun(name: string)",
+         "Looks for a build system no more, one of a script's or of blit's."},
+        {"systems", "fun(): string[]",
+         "The names of the build systems looked for."},
+        {"tasks", "fun(): table[]",
+         "The Build tab's tasks, each with `system`, `name`, `cmd`, `cwd`, `default`, `kind`, `long`, `service`, `needs`, `watch` and the rest that describes it."},
+        {"run", "fun(name?: string): boolean",
+         R"lua(Runs a task by its name (`"Build"`, or `"CMake: Build"`), or the one the Run button runs. False when there is none.)lua"},
+        {"matcher", "fun(name: string, spec: { pattern: string, file?: integer, line?: integer, col?: integer, severity?: integer|string, message?: integer, code?: integer, next?: table })",
+         "Reads a tool's messages as problems: a Lua pattern, and which of its captures is what. See [Patterns of your own](build-and-test.md#patterns-of-your-own)."},
+        {"compile_command", "fun(path: string): table?, string?",
+         "The command a C or C++ file is compiled with (a header's, through its context): its words, and `dir`, `source` and `header`; nil and why when there is none. See [One C or C++ file](c-cpp.md#one-c-or-c-file)."},
+    }};
+const LuaDocs kProjectDocs{
+    "Kinds of project the New project tab offers ([New projects](build-and-test.md#new-projects)).",
+    {
+        {"add", R"lua(fun(name: string, spec: { description?: string, fields?: { key: string, label?: string, kind?: "text"|"switch"|"choice"|"libraries", choices?: string[], default?: string|boolean, when?: table }[], create: fun(dir: string, values: table<string, string|boolean>): string?, string?, build?: string, test?: string }))lua",
+         "Adds a kind of project: what it asks (`fields`), the function that writes its files, and the commands it builds and tests with."},
+        {"remove", "fun(name: string)",
+         "Offers a kind of project no more, one of a script's or of blit's."},
+    }};
+const LuaDocs kTestsDocs{
+    "Test runners for the Tests tab ([HDL tests and formal runs](hdl.md#hdl-tests-and-formal-runs)).",
+    {
+        {"add", "fun(name: string, spec: { detect: string|string[], contains?: string, list?: string, run: string, some?: string, junit?: string })",
+         "Adds a test runner: the files that show a project uses it, and the commands that list its tests, run them all and run some."},
+        {"remove", "fun(name: string)",
+         "Looks for a test runner no more, one of a script's or of blit's."},
+        {"runners", "fun(): string[]",
+         "The names of the runners looked for, besides those of CTest, pytest and sby."},
+    }};
 }  // namespace
 
-BLIT_LUA(build, 300, kBuild)
-BLIT_LUA(project, 400, kProject)
-BLIT_LUA(tests, 500, kTests)
+BLIT_LUA(build, 300, kBuild, kBuildDocs)
+BLIT_LUA(project, 400, kProject, kProjectDocs)
+BLIT_LUA(tests, 500, kTests, kTestsDocs)
 
 }  // namespace blit

@@ -380,6 +380,7 @@ struct Options {
     bool lua_test = false;
     std::string lua_script;
     std::vector<std::string> lua_args;
+    bool reference = false;  // what docs/generate.py writes the reference pages from (Debug builds only: appreference.cpp)
     // blit --notes [DIR]: the Notes window (App::notes_begin), for DIR ("":
     // notes.folder); `more` are the notes to open in it. alone: not handed
     // to one already open, nor taking what a later one hands over.
@@ -484,8 +485,9 @@ namespace json {
 class Value;
 }
 
-// What a new init.lua starts as: every setting, commented out (init.example.lua).
+// What a new init.lua starts as: every setting, commented out (settingdocs.cpp).
 std::string_view init_template();
+std::string keys_as_here(std::string_view words);  // the keys in words (Cmd+B) as this system has them (Ctrl+B)
 std::string lua_meta_text();  // blit's Lua API as lua-language-server's library (luaapi.cpp)
 
 struct TabBar;  // a pane's tab bar and line numbers, as cells (apptabs.cpp)
@@ -3012,6 +3014,7 @@ private:
     // "replace"), or in a tab, or plotted.
     void pipe_offered(size_t which, const std::string& text, u64 lo, u64 hi);
     void pipe_result(const std::string& to, const std::string& title, const std::string& text, u64 doc, u64 revision, u64 lo, u64 hi);
+    std::string reference();  // the commands, settings and Lua functions as JSON, for docs/generate.py (Debug builds only: appmanual.cpp)
     int run_headless();  // blit --headless, --lua, --lua-test (appheadless.cpp): the exit code
     bool script_string(std::string_view code, const char* name);
     bool script_api(const char* name);

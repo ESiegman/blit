@@ -1169,8 +1169,8 @@ BLIT_COMMANDS(Navigation, 320) {
     cmds.own("Git: Search in files at a revision\xE2\x80\xA6", {}, [this] { git_grep_rev(); });
     cmds.own("Go to the test, header or binding file\xE2\x80\xA6", {}, [this] { other_file_open(); });
     cmds.own("Find the Python name of this C++", {}, [this] { bindings_python_name(); });
-    cmds.sent("Go back", {kMac ? key(SDLK_MINUS, kC) : key(SDLK_LEFT, kA)});
-    cmds.sent("Go forward", {kMac ? key(SDLK_MINUS, kC | kS) : key(SDLK_RIGHT, kA)});
+    cmds.sent("Go back", {mac_keys() ? key(SDLK_MINUS, kC) : key(SDLK_LEFT, kA)});
+    cmds.sent("Go forward", {mac_keys() ? key(SDLK_MINUS, kC | kS) : key(SDLK_RIGHT, kA)});
 }
 
 }  // namespace blit
