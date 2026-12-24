@@ -1,0 +1,112 @@
+#pragma once
+// What holds a file's code back, marked at its lines (appspeed.cpp): the
+// loops its compiler did not vectorize, or left a tail of (loopreport.hpp),
+// and the fields of its structs that threads share a cache line on
+// (cacheshare.hpp). A sign in the gutter and words after the line. A
+// feature of its own, through the parts of AppCore it takes.
+#include <array>
+#include <map>
+#include <memory>
+#include <string>
+#include <string_view>
+#include <vector>
+
+#include "bufferaccess.hpp"
+#include "frameaccess.hpp"
+#include "grid.hpp"
+#include "status.hpp"
+#include "taskrunner.hpp"
+#include "workspace.hpp"
+
+namespace blit {
+
+class ClangFeature;
+struct FrameDesc;
+struct LoopReporter;
+struct SourceLoop;
+struct SpeedStore;  // (the project's files as they were read, kept by the worker)
+
+class SpeedFeature {
+public:
+    SpeedFeature(BufferAccess& docs, FrameAccess& frame, Status& status, Workspace& workspace, TaskRunner& tasks, ClangFeature& compile);
+    ~SpeedFeature();
+
+    // The commands, each on or off for the file in front. While on, the file
+    // is compiled again each time it is saved.
+    void loops() { toggle(kLoops); }
+    void sharing() { toggle(kSharing); }
+    bool loops_on() { return shown(kLoops); }
+    bool sharing_on() { return shown(kSharing); }
+
+    // A build's own reports, read from its files (appcpp.cpp), by source file.
+    void take_loops(std::map<std::string, std::vector<SourceLoop>> by, i64 made);
+
+    // A cache line's bytes here: the setting's (perf.cache_line), else this machine's.
+    u32 cache_line() const;
+
+    static i64 file_stamp(const std::string& path);  // a file here: its change time, as Doc::disk_stamp (0: none)
+
+    void marks(FrameDesc& fd);
+    u32 gutter(const Doc& d, u64 line) const;  // the sign to draw (0: none)
+    u64 gen(const Doc& d) const;               // changes with a file's signs
+    bool busy() const { return asking_ > 0; }
+    std::string dump();                        // (the tests: each mark in the file in front)
+
+private:
+    enum Kind : u8 { kLoops, kSharing, kKinds };
+    struct Mark {
+        u32 line = 0;      // from 1
+        std::string text;
+        bool warn = true;  // (else only said: nothing holds it back)
+        u32 sign = 0;      // the gutter's
+    };
+    struct File {
+        std::string path;
+        u64 doc = 0;               // its tab (0: none now)
+        u64 revision = 0;          // the text the marks are of
+        i64 stamp = 0;             // the file on disk they are of
+        bool again = false, asking = false;
+        bool ours = false;         // by the command (else a build's reports)
+        std::vector<Mark> marks;   // by their lines
+        std::vector<std::string> command;  // the compiler's, its outputs left out
+        std::string dir, source;   // where it runs; the file it compiles
+        i64 database = 0;          // (compile_commands.json's change time, when that was read)
+        std::string db;
+    };
+    using Key = std::pair<Kind, std::string>;
+
+    static std::vector<Mark> loop_marks(const std::vector<SourceLoop>& loops);
+    void toggle(Kind k);
+    bool shown(Kind k);
+    File* of(const Key& key);
+    void ask(File& f, Kind k);
+    void versioned(const Key& key, const std::string& version);
+    void run_loops(File& f, const LoopReporter& by);
+    void run_sharing(File& f, const std::string& version);
+    void took(const Key& key, std::vector<Mark> marks, const std::string& said);
+    void failed(const Key& key, const std::string& why);
+    void off(const Key& key);
+    void adopt();  // tabs opened and closed: whose files' marks they show
+
+    BufferAccess& docs_;
+    FrameAccess& frame_;
+    Status& status_;
+    Workspace& workspace_;
+    TaskRunner& tasks_;
+    ClangFeature& compile_;
+
+    std::map<Key, File> files_;
+    std::map<std::string, std::string> versions_;  // (what a compiler said of itself, by its name and folder)
+    std::shared_ptr<SpeedStore> store_;
+    u64 gen_ = 0, tabs_ = 0;
+    int asking_ = 0;
+
+    struct Note {
+        std::vector<u32> cells;
+        u64 font = 0;
+    };
+    std::map<std::pair<std::string, bool>, Note> notes_;  // (each text's cells, kept from frame to frame)
+    std::vector<std::vector<GridNote>> note_views_;
+};
+
+}  // namespace blit

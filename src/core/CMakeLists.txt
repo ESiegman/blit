@@ -35,6 +35,7 @@ add_library(blit_core STATIC
   elfdiff.cpp
   encoding.cpp
   fault.cpp
+  gunzip.cpp
   filewatch.cpp
   findmore.cpp
   fwimage.cpp

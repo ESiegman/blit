@@ -82,6 +82,7 @@
 #include "profile.hpp"
 #include "pyimports.hpp"
 #include "remarks.hpp"
+#include "appspeed.hpp"
 #include "remote.hpp"
 #include "stackdepth.hpp"
 #include "tests.hpp"
@@ -2742,7 +2743,7 @@ void App::lab_inspector_layout(int w, int h, FrameDesc& fd) {
                         }
                         if (record && lay) {
                             kv("size", bytes(lay->size) + " \xC2\xB7 align " + std::to_string(lay->align));
-                            if (lay->size > 64) kv("cache lines", std::to_string((lay->size + 63) / 64) + " (64 bytes each)");
+                            if (const u64 l = speed().cache_line(); lay->size > l) kv("cache lines", std::to_string((lay->size + l - 1) / l) + " (" + std::to_string(l) + " bytes each)");
                             if (const u64 pad = lay->padding(); pad) kv("padding", bytes(pad) + " (" + std::to_string(pad * 100 / std::max<u64>(1, lay->size)) + "%)", kTAmber);
                             else kv("padding", "none", kTMuted);
                         }
@@ -2854,9 +2855,9 @@ void App::lab_inspector_layout(int w, int h, FrameDesc& fd) {
                     const float what = r.padding ? 2.0f : &r == mine ? 3.0f : (odd = !odd) ? 0.0f : 1.0f;
                     if (a1 > a0) bar.segs.push_back({a0, std::min(1.0f, a1), what});
                 }
-                // (Where each cache line of 64 bytes starts, when there are few enough to tell apart.)
-                if (lay_size > 64 && lay_size <= 64 * 32)
-                    for (u64 b = 64; b < lay_size; b += 64) bar.segs.push_back({static_cast<float>(b) / total, static_cast<float>(b) / total, 4.0f});
+                // (Where each cache line starts, when there are few enough to tell apart.)
+                if (const u64 one = speed().cache_line(); lay_size > one && lay_size <= one * 32)
+                    for (u64 b = one; b < lay_size; b += one) bar.segs.push_back({static_cast<float>(b) / total, static_cast<float>(b) / total, 4.0f});
                 L.push_back(std::move(bar));
                 // (A member's own fields under it, one level down, unless they
                 // are a library's insides: std::'s, or one with no name.)

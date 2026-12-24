@@ -440,6 +440,7 @@
 
 ---------------------------------------------------------------- performance
 -- blit.opt.perf.hud = false  -- true: the performance HUD over the window (frame times, each subsystem's share, the memory); "Performance HUD (on or off)", \ xh
+-- blit.opt.perf.cache_line = 0  -- a cache line's bytes, for "Mark the fields threads share a cache line on" (64, 128); 0: this machine's
 
 ---------------------------------------------------------------- keys and scripts
 -- blit.opt.keys.leader = " "          -- what <leader> in a mapping stands for (Space; the command menu does not open on this key)

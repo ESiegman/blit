@@ -14,12 +14,14 @@
 
 namespace blit {
 
+class SpeedFeature;
+
 class CppDepthFeature {
 public:
     CppDepthFeature(BufferAccess& docs, TaskRunner& tasks, Status& status, Workspace& workspace, BuildAccess& build, DebugAccess& debug,
-                    TestAccess& tests, PerfAccess& perf, ViewAccess& views)
+                    TestAccess& tests, PerfAccess& perf, ViewAccess& views, SpeedFeature& speed)
         : docs_(docs), tasks_(tasks), status_(status), workspace_(workspace), build_(build), debug_(debug), tests_(tests), perf_(perf),
-          views_(views) {}
+          views_(views), speed_(speed) {}
     void build_times_pick();  // "Read the build's times…"
     void build_times_open(const std::string& dir);
     void tracy_capture_ask();  // "Capture with Tracy…"
@@ -45,6 +47,7 @@ private:
     TestAccess& tests_;
     PerfAccess& perf_;
     ViewAccess& views_;
+    SpeedFeature& speed_;  // (the remarks' loops, to mark)
 };
 
 }  // namespace blit
