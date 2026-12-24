@@ -193,6 +193,7 @@ bool App::event_asked(const SDL_Event& e) {
         case Wake::kProfile:
         case Wake::kAsm:
         case Wake::kTable:
+        case Wake::kPcap:
         case Wake::kCompare:
         case Wake::kSchematic:
         case Wake::kDesktop:
