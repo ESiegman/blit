@@ -104,6 +104,7 @@ class GitLabFeature;
 class GpuDumpFeature;
 class JsonTreeFeature;
 class IlaFeature;
+class AudioFeature;
 class BinaryFeature;
 class BusRegsFeature;
 class TrigFeature;
@@ -685,6 +686,7 @@ private:
     // as a picture in a tab of its own; h j k l choose a cell, Enter goes
     // into a submodule and Backspace back out, gd to a cell's source.
     // The binary inspector (appbinary.cpp): programs, libraries, object files, archives, firmware images; where their bytes are; two compared.
+    // Sound files as signals: their waveform and spectrogram (appaudio.cpp).
     // The flash read back, MCUboot's images, a heap trace's call sites (appfwimage.cpp).
     // Device actions without a debug session (appactions.cpp).
     // Static stack depth from GCC's call graphs and stack usage files (appstack.cpp).
@@ -2007,6 +2009,7 @@ private:
     FloorplanFeature& floorplan();
     NetlistFeature& netlist();
     BinaryFeature& binary();
+    AudioFeature& audio();
     FpgaUseFeature& fpga_use();
     ContainersFeature& container_tabs();
     SlurmFeature& slurm();

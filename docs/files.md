@@ -1,11 +1,12 @@
 # Files that aren't code
 
-Files blit shows as more than text: Markdown, pictures, PDFs, LaTeX and Typst, tables and data files (CSV, SQLite, Parquet, HDF5, MAT-files), and the workbench's other tools.
+Files blit shows as more than text: Markdown, pictures, sound, PDFs, LaTeX and Typst, tables and data files (CSV, SQLite, Parquet, HDF5, MAT-files), and the workbench's other tools.
 
 On this page:
 
 - [Markdown preview](#markdown-preview): [Diagram tabs](#diagram-tabs) · [A canvas for systems of blocks](#a-canvas-for-systems-of-blocks)
 - [Pictures](#pictures): [Pictures as data: the inspector](#pictures-as-data-the-inspector)
+- [Sound](#sound)
 - [PDFs](#pdfs): [The document library](#the-document-library) · [LaTeX and Typst](#latex-and-typst)
 - [Tables](#tables): [Plots](#plots) · [TensorBoard's logs](#tensorboards-logs) · [Benchmark results](#benchmark-results) · [Databases](#databases) · [Arrays and data files](#arrays-and-data-files) · [MAT-files](#mat-files)
 - [The workbench](#the-workbench): [JSON as a tree](#json-as-a-tree) · [The system log](#the-system-log) · [Containers](#containers) · [The machine](#the-machine) · [Who holds a port or device](#who-holds-a-port-or-device) · [Disk use](#disk-use) · [Comparing files](#comparing-files) · [The hex view](#the-hex-view) · [Numbers and the calculator](#numbers-and-the-calculator) · [Scratch tabs](#scratch-tabs) · [Docsets](#docsets) · [Other markups](#other-markups)
@@ -730,6 +731,49 @@ difference (MSE), the PSNR (over A's range of values, or 1 for a PNG's or
 a JPEG's), the largest difference, and how many pixels differ in any
 channel; "the same" where none does. Two of different sizes are not
 compared (A is shown, and the row says why).
+
+## Sound
+
+A sound file opens as a signal: its waveform, and under it its
+spectrogram over the same time. blit never plays it.
+
+- **A WAV** says what it is: whole samples of 8 to 32 bits, 32- and 64-bit
+  floats, A-law and µ-law, any rate, up to 1024 channels, RF64 and BW64
+  files past 4 GB, and big-endian ones (RIFX). One whose samples are packed (ADPCM, MP3) is not
+  unpacked: the tab names what they are packed as.
+- **Raw samples** (`.pcm`, `.raw`, or named by what they are: `.s16le`,
+  `.f32`, `.mulaw`) say nothing, so blit asks: the rate, the channels and
+  the samples, in any order (`16000 1 s16le`, `44.1k stereo f32`;
+  `skip=512` leaves out a header). `f` changes the answer, on a WAV too.
+  The samples can be `u8`, `s8`, and `s16`, `u16`, `s24`, `s32`, `f32` or
+  `f64` with `le` or `be` after them, `alaw` or `mulaw`.
+- **Any other file** is read as raw samples with **Open a file as audio…**
+  (`\fG`): a capture of an ADC or an I2S bus, a dump of a buffer.
+
+The lines at the top say what the file is, its loudest sample, what is on
+show, and what is at the cursor. Click a moment for each channel's sample
+there and the loudest tone about it, its frequency worked out between the
+spectrogram's steps. The mouse over the pictures says the time, the
+frequency and the level under it.
+
+| | |
+|---|---|
+| Zoom | `+` / `-` about the cursor; Cmd+wheel (Ctrl+wheel) or a pinch about the mouse; `0` shows all of it |
+| Move | `←` / `→` or `h` / `l`; the wheel |
+| The channels shown | `c` / `C`: all of them, or each alone |
+| The spectrogram's window | `w` / `W`: longer / shorter (256 to 16384 samples). A longer one tells closer tones apart, a shorter one shows better when they start |
+| Its frequencies | `o`: by octaves, or evenly spaced |
+| The waveform's height | `v`: full scale, or the file's loudest sample |
+| The file read again | `r` |
+
+Levels are in dB of full scale: a sine as loud as the samples can hold is
+0 dB. With all channels shown, the spectrogram is of their mean power. The
+waveform's darker band is the lowest and highest sample of each column, the
+brighter one its RMS level. Zoomed in far enough, each sample is a dot.
+
+A file up to 64 MB is held in memory. A larger one here is read once for its
+waveform, and after that only where it is looked at. One on another machine
+is fetched first (up to 512 MB).
 
 ## PDFs
 

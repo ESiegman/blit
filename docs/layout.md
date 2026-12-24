@@ -202,6 +202,8 @@ the editor (blit), but App: the engines, models and views its features use, the 
 - `asm.cpp, asm.hpp`: A file's assembly as its compiler makes it (-S -g), read for showing beside the source
 - `asmtab.hpp`: A file's assembly's tab, or a GPU kernel's ISA tab (appasm.cpp, appisa.cpp).
 - `atspi.cpp`: Screen readers (macOS: VoiceOver, at the end).
+- `audiofile.cpp, audiofile.hpp`: A sound file's samples (audiofile.cpp)
+- `audioview.cpp, audioview.hpp`: A sound file as a signal (audioview.cpp)
 - `benchres.cpp, benchres.hpp`: Benchmark results, read from what the tools write
 - `bibtex.cpp, bibtex.hpp`: BibTeX's .bib files, read (bibtex.cpp)
 - `binabi.cpp, binabi.hpp`: Two builds of a library compared as the programs built against it see them (its ABI)
@@ -320,6 +322,7 @@ the editor (blit), but App: the engines, models and views its features use, the 
 - `energy.cpp, energy.hpp`: Energy per region (the research notes' B2, after Quanto, Fonseca et al., OSDI 2008)
 - `engine.cpp, engine.hpp`: Engines: programs blit drives for what it shows natively, run with no terminal tab (a probe picker's listing, the Boards view's, `openFPGALoader --scan-usb`,...
 - `espparts.cpp, espparts.hpp`: An ESP32's partition table and NVS (appesp.cpp)
+- `fft.cpp, fft.hpp`: The Fourier transform a spectrum is made with (a wave's, a tone's, an audio file's)
 - `filelist.cpp, filelist.hpp`: A Verilog/SystemVerilog file list (`.f`), as simulators and synthesis tools read one
 - `findbox.hpp`: The box that finds things (appfind.cpp draws it)
 - `flash.cpp, flash.hpp`: Flashing a board, and programming an FPGA
@@ -695,6 +698,7 @@ the editor (blit), but App: the engines, models and views its features use, the 
 - `vendornetverilog.cpp`: A structural Verilog netlist as a Netlist (vendornet.hpp)
 - `vhdlindex.cpp`: A VHDL design's entities, architectures and packages read into the same index as Verilog's modules (hdlindex.hpp)
 - `viewtext.hpp`: A view's text put together line by line, coloured in runs, as a tab of a feature's own takes it (PanelHost::view_fill: off, style).
+- `viridis.hpp`: Viridis (matplotlib's), in 9 stops
 - `vivadomsgs.cpp, vivadomsgs.hpp`: Vivado's messages explained (a table of the common ones, by their IDs: [Synth 8-327], [DRC NSTD-1], [Place 30-574], [Timing 38-282]) and a project's rules fo...
 - `vivadoproj.cpp, vivadoproj.hpp`: A Vivado project read (appfpgagen.cpp imports it)
 - `vscode.cpp, vscode.hpp`: Another editor's project files, as STM32CubeIDE's VS Code extension, ESP-IDF's and PlatformIO's write them
@@ -729,6 +733,7 @@ the editor (blit): App and its features (app*.cpp, one file per feature), and ma
 - `apparchive.cpp, apparchive.hpp`: "Extract the archive chosen in Files to…" (apparchive.cpp)
 - `apparraycmp.cpp, apparraycmp.hpp`: "Compare two arrays…" (apparraycmp.cpp)
 - `appasm.cpp, appasm.hpp`: "Compile to assembly", the ISA tabs and the GPU kit (appasm.cpp, appisa.cpp, appgpukit.cpp)
+- `appaudio.cpp, appaudio.hpp`: A sound file in a tab of its own, as a signal (appaudio.cpp)
 - `appbench.cpp`: Benchmarks and screenshots that run inside the real app, on the real GPU path.
 - `appbenchres.cpp`: Benchmark results in the table view (benchres.hpp)
 - `appbigfile.cpp`: A file's text as it opens (textscan.hpp finds it)

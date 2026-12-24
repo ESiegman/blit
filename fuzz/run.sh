@@ -49,6 +49,7 @@ seed can
 seed packet
 seed ble
 seed texture "$top"/tests/images/*.png
+seed audio
 seed picture "$top"/tests/images/*.png "$top"/tests/images/*.gif "$top"/tests/images/*.svg "$top"/docs/*.png
 seed pdf "$top"/tests/images/*.pdf
 seed fst "$top"/tests/wave/*.fst

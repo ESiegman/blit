@@ -1027,6 +1027,7 @@ void App::menu_create() {
         {"Compare the firmware image with another build\xE2\x80\xA6", "Compare"},
         {"Open the file as hex", "View the file as"},
         {"Inspect a binary\xE2\x80\xA6", "View the file as"},
+        {"Open a file as audio\xE2\x80\xA6", "View the file as"},
         {"Go to an offset in the hex view\xE2\x80\xA6", "View the file as"},
         {"Show as a tree", "View the file as"},
         {"Show the CSV or TSV file as a table, or as text", "View the file as"},

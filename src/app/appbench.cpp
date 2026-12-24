@@ -128,6 +128,7 @@
 #include "apppacks.hpp"
 #include "appcapture.hpp"
 #include "appvalidusage.hpp"
+#include "appaudio.hpp"
 #include "appbinary.hpp"
 #include "appeditorconfig.hpp"
 #include "appcrash.hpp"
@@ -2476,6 +2477,10 @@ void App::run_script(const char* script) {
             std::fprintf(stderr, "%s\n", binary().dump(arg).c_str());
         } else if (verb == "binwait") {  // binwait:TEXT, nothing is being read and the binary inspector in front has TEXT in it (30 s at most)
             if (!settle_until([&] { return !binary().busy() && binary().dump({}).find(arg) != std::string::npos; }, 30'000)) std::fprintf(stderr, "binwait: %s\n", binary().dump({}).c_str());
+        } else if (verb == "audiodump") {  // the sound in front's lines, joined by |; audiodump:picture, what its spectrogram has; :click:PART, a press so far across it (appaudio.cpp)
+            std::fprintf(stderr, "%s\n", audio().dump(arg).c_str());
+        } else if (verb == "audiowait") {  // the sound in front is read and drawn (30 s at most)
+            if (!settle_until([&] { return !audio().busy() && audio().dump("picture") != "not drawn"; }, 30'000)) std::fprintf(stderr, "audiowait: %s\n", audio().dump({}).c_str());
         } else if (verb == "periphdump") {  // the Peripherals tab's lines, joined by |
             std::fprintf(stderr, "%s\n", dbg().debug_periph_dump().c_str());
         } else if (verb == "plotsaxes") {  // the figure shown's axes: where each is drawn (in points) and its limits

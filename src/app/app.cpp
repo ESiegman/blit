@@ -92,6 +92,7 @@
 #include "appcapture.hpp"
 #include "appvalidusage.hpp"
 #include "appencoding.hpp"
+#include "appaudio.hpp"
 #include "appbinary.hpp"
 #include "appscratch.hpp"
 #include "appdoccomment.hpp"
@@ -459,9 +460,9 @@ bool App::init(std::string* err) {
     testing().create();
     commands_create();
     jumps_create();
-    // (A file on another machine, a picture, a PDF, a dump's waves, a table, an instruction trace or a binary is opened once the window is up.)
+    // (A file on another machine, a picture, a PDF, a dump's waves, a table, an instruction trace, a sound or a binary is opened once the window is up.)
     const bool later_file = opt_.file && (is_remote(opt_.file) || ImageTabs::is_picture_path(opt_.file) || ImageTabs::is_data_path(opt_.file) || PdfTabs::is_pdf_path(opt_.file) || WaveTabs::is_wave_path(opt_.file) || TableTabs::is_table_path(opt_.file) || TableTabs::is_db_path(opt_.file) || TableTabs::is_data_path(opt_.file) || TableTabs::is_mat_path(opt_.file) ||
-                                         std::string_view(opt_.file).substr(std::string_view(opt_.file).find_last_of('/') + 1).starts_with("events.out.tfevents.") || std::string_view(opt_.file).ends_with(".itrace") || binary().opens(opt_.file));
+                                         std::string_view(opt_.file).substr(std::string_view(opt_.file).find_last_of('/') + 1).starts_with("events.out.tfevents.") || std::string_view(opt_.file).ends_with(".itrace") || AudioFeature::opens(opt_.file) || binary().opens(opt_.file));
     bool folder = false;  // blit DIR: a folder to work in, and its session (see appsession.cpp)
     if (opt_.file && !later_file)
         loader = std::jthread([&] {
@@ -1250,6 +1251,7 @@ bool App::open_path(const char* p, bool must_exist) {
     if (!text_open_ && !is_remote(full) && full.substr(full.find_last_of('/') + 1).starts_with("events.out.tfevents.")) return tables().tensorboard_open(parent_of(full)), true;  // TensorBoard's: its run's scalars, as a table
     if (TableTabs::is_db_path(full)) return tables().open(full);  // a SQLite database: its tables (here or there)
     if (TableTabs::is_mat_path(full)) return tables().open(full);  // a MAT-file: its variables (here or there)
+    if (!text_open_ && AudioFeature::opens(full)) return audio().open(full);  // a sound file: its waveform and spectrogram (appaudio.cpp)
     if (!text_open_ && !is_remote(full) && binary().opens(full)) return binary().open(full);  // a program, a library, an object file, a firmware image: the inspector (appbinary.cpp)
     if (!text_open_ && !is_remote(full) && full.ends_with(".itrace")) return itrace().open(full);  // an instruction trace: the lines that ran (appitrace.cpp)
     if (!text_open_ && !is_remote(full) && full.ends_with(".ioc") && cubemx().open(full)) return true;  // a CubeMX project: its pins and clocks (appioc.cpp; one it cannot read, as text)
@@ -2364,6 +2366,7 @@ void App::layout(int w, int h, FrameDesc& fd) {
     if (ui_ && ui_->ok()) machine().marks(fd, *ui_, theme_, *font_, scale_);  // (and a Machine tab's meters)
     if (ui_ && ui_->ok()) disk_use().marks(fd, *ui_, theme_, *font_, scale_);  // (and the disk use's treemap)
     if (ui_ && ui_->ok()) binary().marks(fd, *ui_, theme_, *font_, scale_);    // (the binary inspector's sections and treemap)
+    if (ui_ && ui_->ok()) audio().marks(fd, *ui_, theme_, *font_, scale_);     // (a sound's waveform and spectrogram)
     glyph_marks(fd);    // (and the block-character bars in blit's own reports)
     if (first) workbench_layout();  // (the live tabs on show: containers, machines)
     wave_layout(fd);   // (and a dump's waves')
@@ -2925,7 +2928,7 @@ void App::handle_event(const SDL_Event& e) {
             on_wheel(e.wheel);
             break;
         case SDL_EVENT_PINCH_UPDATE:
-            if (!images().pinch(e.pinch.scale) && !pdfs().pinch(e.pinch.scale)) wave_pinch(e.pinch.scale);  // (a picture, a PDF or waves are zoomed)
+            if (!images().pinch(e.pinch.scale) && !pdfs().pinch(e.pinch.scale) && !audio().pinch(e.pinch.scale)) wave_pinch(e.pinch.scale);  // (a picture, a PDF, a sound or waves are zoomed)
             break;
         case SDL_EVENT_MOUSE_BUTTON_DOWN:
             command_input(OpenBy::kClick, {});
@@ -2954,6 +2957,7 @@ void App::handle_event(const SDL_Event& e) {
             if (markdown().mouse_down(e.button)) break;    // a Markdown preview
             if (disk_use().mouse_down(e.button)) break;  // the disk use's treemap
             if (binary().mouse_down(e.button)) break;    // the binary inspector's sections and treemap
+            if (audio().mouse_down(e.button)) break;     // a sound's waveform and spectrogram
             if (images().mouse_down(e.button)) break;  // an image file's tab
             if (pdfs().mouse_down(e.button)) break;    // a PDF's
             if (tables().mouse_down(e.button)) break;  // a table's
@@ -3006,7 +3010,7 @@ void App::handle_event(const SDL_Event& e) {
                 break;
             }
             if (!dragging_ && !dragging_thumb_) tables().mouse_motion(e.motion);  // a plot's point under the pointer, read out
-            if (!dragging_ && !dragging_thumb_) disk_use().mouse_motion(e.motion), binary().mouse_motion(e.motion);  // the disk use's box under the pointer, said; the binary inspector's
+            if (!dragging_ && !dragging_thumb_) disk_use().mouse_motion(e.motion), binary().mouse_motion(e.motion), audio().mouse_motion(e.motion);  // the disk use's box under the pointer, said; the binary inspector's; what is under it in a sound
             hover_update(static_cast<int>(e.motion.x * density_), static_cast<int>(e.motion.y * density_));
             if (!dragging_ && !dragging_thumb_ && chrome_here() && studio().studio_mouse_motion(e.motion)) break;
             if (!dragging_ && !dragging_thumb_ &&
@@ -3493,6 +3497,7 @@ void App::on_key(const SDL_KeyboardEvent& k) {
         if (itrace().key(k)) return;         // an instruction trace (appitrace.cpp)
         if (board_tools().table_key(k)) return;    // a board's option bytes or eFuses (appactions.cpp)
         if (binary().key(k)) return;         // the binary inspector's (appbinary.cpp)
+        if (audio().key(k)) return;          // a sound's (appaudio.cpp)
     }
     if (script_keys_ && script_key(k)) return;  // a mapping of a script's has it (applua.cpp)
     if (!find_open_ && !panel_has_keyboard() && ctrl_x_key(k)) return;  // Ctrl-X Ctrl-F in Vim's Insert mode: a path completed
@@ -3739,6 +3744,7 @@ void App::on_wheel(const SDL_MouseWheelEvent& w) {
     if (images().wheel(w)) return;  // or an image file's tab
     if (pdfs().wheel(w)) return;    // or a PDF's
     if (tables().wheel(w)) return;  // or a table's
+    if (audio().wheel(w)) return;   // or a sound's
     if (wave_wheel(w)) return;   // or a dump's waves'
     if (tool_wheel(w)) return;   // or a side panel tab shown as a tab
     if (term_wheel(w)) return;   // or a terminal's
@@ -4093,6 +4099,7 @@ std::vector<std::string> App::busy_now() const {
     add(feature_busy("saving as root"), "saving as root");
     add(!formatting_.empty(), "formatting");
     add(feature_busy("binary"), "binaries");
+    add(feature_busy("audio"), "audio");
     add(feature_busy("floorplan"), "floorplan");
     add(feature_busy("netlist"), "netlist");
     add(feature_busy("fwimage"), "images");

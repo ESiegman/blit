@@ -32,6 +32,7 @@ Each section of the old single page is on the page below.
 | Markdown preview | [files.md](files.md#markdown-preview) |
 | Notebooks | [python.md](python.md#notebooks) |
 | Pictures | [files.md](files.md#pictures) |
+| Sound | [files.md](files.md#sound) |
 | PDFs | [files.md](files.md#pdfs) |
 | Tables | [files.md](files.md#tables) |
 | Notes | [notes.md](notes.md) |

@@ -11,6 +11,7 @@
 #include "appcommands.hpp"
 #include "imagetabs.hpp"
 #include "apparraycmp.hpp"
+#include "appaudio.hpp"
 #include "appdevdocs.hpp"
 #include "appdocs.hpp"
 #include "appdocsets.hpp"
@@ -79,6 +80,7 @@ BLIT_COMMANDS(Data, 1550) {
     cmds.own("Show the system log", {}, [this] { system_log().open(); });
     cmds.own("Read the file as a log", {}, [this] { system_log().file_open(); });
     cmds.own("Show the CSV or TSV file as a table, or as text", {}, [this] { tables().toggle(); }).needs |= kNeedCsv;
+    cmds.own("Open a file as audio\xE2\x80\xA6", {}, [this] { audio().choose(); });
     cmds.own("Open TensorBoard's logs\xE2\x80\xA6", {}, [this] { tables().tensorboard_pick(); });
     cmds.own("Compare the picture with another\xE2\x80\xA6", {}, [this] { images().compare_pick(); }).needs |= kNeedPicture;
     cmds.own("Compare two arrays\xE2\x80\xA6", {}, [this] { array_cmp().compare_ask(); });

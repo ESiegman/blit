@@ -158,6 +158,7 @@ std::vector<Leaf> leader_tree() {
     cmd("fh", "local history", "Show the file's local history");
     cmd("fu", "undo tree", "Show the undo tree");
     cmd("fX", "open as hex", "Open the file as hex");
+    cmd("fG", "open as audio\xE2\x80\xA6", "Open a file as audio\xE2\x80\xA6");
     cmd("fE", "encoding\xE2\x80\xA6", "Change the encoding\xE2\x80\xA6");
     cmd("fl", "line endings\xE2\x80\xA6", "Change the line endings\xE2\x80\xA6");
     cmd("f-", "line ends all LF", "Make the line ends LF");

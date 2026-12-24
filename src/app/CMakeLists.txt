@@ -12,6 +12,7 @@ add_executable(blit
   apparchive.cpp
   apparraycmp.cpp
   appasm.cpp
+  appaudio.cpp
   appbinary.cpp
   appbinabi.cpp
   appbinsize.cpp

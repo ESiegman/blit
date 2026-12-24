@@ -9,6 +9,8 @@ target_sources(blit PRIVATE
   asm.cpp
   atspi.cpp
   benchres.cpp
+  audiofile.cpp
+  audioview.cpp
   bibtex.cpp
   boardcmd.cpp
   boardsketch.cpp
@@ -50,6 +52,7 @@ target_sources(blit PRIVATE
   boardfind.cpp
   buildsdk.cpp
   buildzephyr.cpp
+  fft.cpp
   zephyrproj.cpp
   busbridge.cpp
   bustiming.cpp
