@@ -180,14 +180,20 @@ std::string NotesFeature::made_note(const std::string& file, std::string* why, N
     if (at.empty()) return {};
     std::string path = at + "/" + file;
     if (fs_kind(path) != 0) return path;
-    const std::string day = note_day_of(file), model = note_template_file(!from.empty() ? from : day.empty() ? "note" : "daily"), in = at + "/" + model;
+    NoteStart start_with = begun(file, from, why);
+    if (!why->empty()) return {};
+    if (*why = write(path, start_with.text); !why->empty()) return {};
+    if (start) *start = std::move(start_with);
+    return path;
+}
+
+NoteStart NotesFeature::begun(const std::string& file, const std::string& from, std::string* why) const {
+    why->clear();
+    const std::string day = note_day_of(file), model = note_template_file(!from.empty() ? from : day.empty() ? "note" : "daily"), in = folder() + "/" + model;
     std::string text = note_new_text("{{title}}");
     if (fs_kind(in) == 1)
-        if (std::string err; !fs_read_whole(in, &text, &err, 8u << 20, {})) return *why = model + " could not be read: " + err, std::string();
-    const NoteStart begun = note_from_template(text, note_title(file), day.empty() ? note_today() : day, note_time());
-    if (*why = write(path, begun.text); !why->empty()) return {};
-    if (start) *start = begun;
-    return path;
+        if (std::string err; !fs_read_whole(in, &text, &err, 8u << 20, {})) return *why = model + " could not be read: " + err, NoteStart();
+    return note_from_template(text, note_title(file), day.empty() ? note_today() : day, note_time());
 }
 
 void NotesFeature::open_new(const std::string& file, const std::string& from) {
@@ -371,7 +377,8 @@ std::string NotesFeature::captured(const std::string& line) {
 // The index says something else now: asked again, if the box is open.
 void NotesFeature::changed() {
     if (tab_.on) tasks_read();
-    if (index_ && on_changed) on_changed();
+    for (const auto& [_, tell] : on_changed)
+        if (index_) tell();
     const std::shared_ptr<Box> box = box_.lock();
     if (!box || !index_) return;
     status_.find_ask_footer(index_->status());

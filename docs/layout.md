@@ -577,6 +577,7 @@ the editor (blit), but App: the engines, models and views its features use, the 
 - `notecells.cpp, notecells.hpp`: The code in a Markdown file's cells (its fenced blocks), as the code tools take it
 - `noteembed.cpp, noteembed.hpp`: A note as it is shown
 - `notefiles.cpp, notefiles.hpp`: The notes blit makes and writes in for the user, and the rows its pickers show of them
+- `notehealth.cpp, notehealth.hpp`: What is wrong in the notes folder ("Check the notes for problems")
 - `notelinks.cpp, notelinks.hpp`: Links between notes: which note a link names (by its name, its path or another name it goes by), the names offered after "[[" as one is typed, the heading a...
 - `notemd.cpp, notemd.hpp`: blit's notes, read: a note is a Markdown file (.md) anywhere in the notes folder, and this finds in its text what makes it a note rather than a page
 - `noterepeat.cpp, noterepeat.hpp`: The day a task that repeats is due again
@@ -1036,6 +1037,7 @@ the editor (blit): App and its features (app*.cpp, one file per feature), and ma
 - `appnav.cpp`: Getting about the project
 - `appnetlist.cpp, appnetlist.hpp`: The vendor's schematic (appnetlist.cpp)
 - `appnotebook.cpp, appnotebook.hpp`: Jupyter notebooks: an .ipynb opened as the script of its cells, saved back as the notebook, its outputs shown
+- `appnotehealth.cpp, appnotehealth.hpp`: "Check the notes for problems" (appnotehealth.cpp, over notehealth.hpp)
 - `appnotelinks.cpp, appnotelinks.hpp`: Links between notes in the app (appnotelinks.cpp, over notelinks.hpp and the index appnotes.hpp keeps)
 - `appnotes.cpp, appnotes.hpp`: Notes (appnotes.cpp, over notesindex.hpp)
 - `appnotetasks.cpp`: The Notes window's Tasks tab (NotesFeature, appnotes.hpp)

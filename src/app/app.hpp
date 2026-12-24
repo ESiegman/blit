@@ -94,6 +94,7 @@ class SpellFeature;
 class LibraryFeature;
 class CiteFeature;
 class ExportFeature;
+class NoteHealthFeature;
 class NoteLinksFeature;
 class PictureLinkFeature;
 class NotesFeature;
@@ -2061,6 +2062,7 @@ private:
     SpellFeature& spelling();
     LibraryFeature& doc_library();
     NotesFeature& notes();
+    NoteHealthFeature& note_health();
     NoteLinksFeature& note_links();
     CiteFeature& cites();
     PictureLinkFeature& picture_links();

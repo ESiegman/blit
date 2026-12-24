@@ -20,6 +20,7 @@
 #include "applibrary.hpp"
 #include "appcite.hpp"
 #include "appexport.hpp"
+#include "appnotehealth.hpp"
 #include "appnotelinks.hpp"
 #include "apppicturelink.hpp"
 #include "appnotes.hpp"
@@ -60,6 +61,7 @@ BLIT_COMMANDS(Docs, 1500) {
     cmds.own("Peek at the linked note", {}, [this] { note_links().peek_here(); }).needs |= kNeedText;
     cmds.own("Show the links to this note", {}, [this] { note_links().links_show(); });
     cmds.own("Show the notes' tags", {}, [this] { note_links().tags_show(); });
+    cmds.own("Check the notes for problems", {}, [this] { note_health().show(); });
     cmds.own("Rename or move this note\xE2\x80\xA6", {}, [this] { note_links().rename(); }).needs |= kNeedText;
     cmds.own("Download a DevDocs set\xE2\x80\xA6", {}, [this] { dev_docs().choose(); });
     cmds.own("Search the docsets\xE2\x80\xA6", {}, [this] { docset_pages().search(); });

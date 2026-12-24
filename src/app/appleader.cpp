@@ -663,6 +663,7 @@ std::vector<Leaf> leader_tree() {
     cmd("Np", "peek at the linked note", "Peek at the linked note");
     cmd("Nb", "links to this note", "Show the links to this note");
     cmd("Nt", "the notes' tags", "Show the notes' tags");
+    cmd("Nh", "check the notes", "Check the notes for problems");
     cmd("Ni", "cite\xE2\x80\xA6", "Insert a citation\xE2\x80\xA6");
     cmd("Nv", "paste a picture", "Paste the picture and link it");
     cmd("Ne", "export to PDF", "Export to PDF");

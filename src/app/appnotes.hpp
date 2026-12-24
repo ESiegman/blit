@@ -88,8 +88,10 @@ public:
     // heading where there is no such template; *start: what it was given, if
     // it was made now.
     std::string made_note(const std::string& file, std::string* why, NoteStart* start = nullptr, const std::string& from = {});
+    // What such a note starts with (*why: its template cannot be read).
+    NoteStart begun(const std::string& file, const std::string& from, std::string* why) const;
     // Told, on the main thread, when the index says something else.
-    std::function<void()> on_changed;
+    std::map<const void*, std::function<void()>> on_changed;  // (by whose it is)
 
     bool busy() const;  // (the tests: something is being read, or asked)
     std::string dump(const std::string& what);

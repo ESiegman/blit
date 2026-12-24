@@ -70,6 +70,8 @@ private:
 // top: its %20s and backslashes read, the folder `in` is in put before it.
 // "" for one outside the notes folder.
 std::string note_target_path(std::string_view target, std::string_view in, std::string_view folder);
+// The same as a whole path, wherever that is.
+std::string note_target_whole(std::string_view target, std::string_view in, std::string_view folder);
 
 // Where pictures and files put into notes are kept, in the notes folder.
 inline constexpr const char* kNoteAttachments = "attachments";
@@ -83,6 +85,12 @@ std::vector<std::string> note_file_places(const NoteLink& link, std::string_view
 // one outside it, whole. `there` says what is in the notes folder: a name
 // alone is written only where it finds this file and no other.
 std::string note_file_link(std::string_view path, std::string_view in, bool embed, std::string_view folder, const std::function<bool(const std::string&)>& there);
+
+// Whether a link's target is a file's name, by its extension, and not a
+// note's ("main.cpp"; "Release 1.2" is a note's).
+bool note_names_file(std::string_view target);
+// Whether a [[link]] can say this name (one with a ], | or # in it: no).
+bool note_sayable(std::string_view name);
 
 // Where a [[ is being typed: the name so far starts at `from` and ends at
 // the cursor, `tail` bytes after the cursor are the rest of the link (its
@@ -133,6 +141,12 @@ struct NoteLinkEdit {
     u32 from = 0, to = 0;  // (bytes of the text)
     std::string text;
 };
+// What makes a link of the note `in` go to the note `to` of names, written
+// the way it is (by name or by path, with .md or without): its heading and
+// its text stay. And a Markdown link's target for a file at `path` (from
+// the notes folder).
+NoteLinkEdit note_link_aimed(std::string_view text, const NoteLink& link, std::string_view in, const NoteNames& names, u32 to);
+std::string note_target_written(std::string_view text, const NoteLink& link, std::string_view path, std::string_view in, std::string_view folder);
 // The edits that keep every link of a note going where it went before the
 // moves (`now`: where that note is after them): only what names the note is
 // changed, not its heading nor its text, and only where it would go

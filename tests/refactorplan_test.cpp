@@ -130,6 +130,21 @@ static void test_files() {
     check("not deleted", after(files, refactor_ticked(e, p)), "/old=y\n;/u=use new\n;/z=bye\n;");
 }
 
+// A text file to be deleted is shown with what is in it, the start of a long one.
+static void test_deleted() {
+    std::string many;
+    for (int i = 1; i <= 25; ++i) many += "l" + std::to_string(i) + "\n";
+    LspWorkspaceEdit e;
+    e.utf16 = false;
+    e.ops = {{LspFileOp::kDelete, "/z", "", false, false, false, 0}, {LspFileOp::kDelete, "/m", "", false, false, false, 0}, {LspFileOp::kDelete, "/gone", "", false, false, false, 0}};
+    const std::string text = refactor_lay(refactor_plan(e, "t", reader({{"/z", "bye\n"}, {"/m", many}})), "keys", [](const std::string& path) { return path.substr(1); }).text;
+    check("a deleted file's text", text.substr(text.find("[x] z")), "[x] z  (deleted)\n      1 - bye\n\n[x] m  (deleted)\n" + [] {
+        std::string s;
+        for (int i = 1; i <= 20; ++i) s += (i < 10 ? "       " : "      ") + std::to_string(i) + " - l" + std::to_string(i) + "\n";
+        return s;
+    }() + "           \xE2\x8B\xAF 5 more lines\n\n[x] gone  (deleted)");
+}
+
 static void test_lay() {
     const Files files = {{"/a", "1\n2\n3\n4\n5\n6\n7\n8\n9\n10\n"}, {"/b", "locked"}};
     LspWorkspaceEdit e;
@@ -156,6 +171,7 @@ int main() {
     test_changes();
     test_ticked();
     test_files();
+    test_deleted();
     test_lay();
     if (failed == 0) std::printf("refactorplan: all passed\n");
     return failed ? 1 : 0;

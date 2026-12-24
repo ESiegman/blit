@@ -580,14 +580,26 @@ std::vector<NoteLink> NotesDb::links(const std::string& path) {
 }
 
 void NotesDb::each_link(const std::function<void(const std::string& path, const NoteLink& link)>& each) {
-    db_->query("SELECT n.path, l.target, l.wiki, l.embed FROM links l JOIN notes n ON n.id = l.note ORDER BY l.note", {}, [&](const StateRow& r) {
+    db_->query("SELECT n.path, l.target, l.wiki, l.embed, l.heading, l.text, l.line FROM links l JOIN notes n ON n.id = l.note ORDER BY l.note, l.n", {}, [&](const StateRow& r) {
         NoteLink l;
         l.target = r[1].text();
         l.wiki = r[2].integer() != 0;
         l.embed = r[3].integer() != 0;
+        l.heading = r[4].text();
+        l.text = r[5].text();
+        l.line = static_cast<u32>(r[6].integer());
         each(r[0].text(), l);
         return true;
     });
+}
+
+void NotesDb::each_text(const std::function<bool(const std::string& path, std::string_view text, i64 size)>& each) {
+    db_->query("SELECT n.path, w.body, n.size FROM notes n JOIN words w ON w.rowid = n.id ORDER BY n.id", {}, [&](const StateRow& r) { return each(r[0].text(), r[1].text(), r[2].integer()); });
+}
+
+std::string NotesDb::text(const std::string& path) {
+    const std::optional<StateValue> body = db_->one("SELECT w.body FROM notes n JOIN words w ON w.rowid = n.id WHERE n.path = ?", {path});
+    return body ? body->text() : std::string();
 }
 
 std::vector<NoteTagAt> NotesDb::tags_at() {
