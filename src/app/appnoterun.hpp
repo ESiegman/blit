@@ -5,9 +5,13 @@
 // side by side. What a cell gives is saved in the note under it as it comes
 // (noteoutput.hpp: text, errors, tables, formulas; pictures in files), and
 // is said to be out of date once the cell, or one above it, has changed.
-// Nothing runs but what is asked for: opening a note starts nothing.
+// Nothing runs but what is asked for: opening a note starts nothing. A cell
+// made of other blocks runs with them in it; one whose code, and what it
+// uses, is as it was when it last ran is passed over by "Run the stale
+// cells" (note_cells_due).
 #include <SDL3/SDL_events.h>
 
+#include <functional>
 #include <map>
 #include <memory>
 #include <string>
@@ -78,7 +82,9 @@ private:
     At aligned(Doc& d, Note& n) const;
     size_t cell_at_cursor(const Doc& d, const At& at) const;
     std::string kernel_at_cursor(Doc& d, Note& n) const;
-    void queue(Doc& d, Note& n, const At& at, const std::vector<size_t>& cells);
+    bool queue(Doc& d, Note& n, const At& at, const std::vector<size_t>& cells);
+    void run_due(Doc& d, Note& n);
+    bool read_files(Doc& d, Note& n, const std::vector<std::string>& names, std::function<void(Doc&, Note&)> then = {});
     void next(Doc& d, Note& n);
     void send(Doc& d, Note& n, const std::shared_ptr<Run>& run);
     void finish(Doc& d, Note& n);

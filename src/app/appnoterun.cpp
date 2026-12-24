@@ -15,13 +15,16 @@
 #include "appnotebook.hpp"
 #include "appnotes.hpp"
 #include "apppython.hpp"
+#include "blitstate.hpp"
 #include "doc.hpp"
 #include "frame.hpp"
 #include "fsio.hpp"
 #include "json.hpp"
 #include "jupyterspecs.hpp"
 #include "kernel.hpp"
+#include "literate.hpp"
 #include "look.hpp"
+#include "mainqueue.hpp"
 #include "missing.hpp"
 #include "nbview.hpp"
 #include "notebook.hpp"
@@ -29,9 +32,11 @@
 #include "notelinks.hpp"
 #include "noteoutput.hpp"
 #include "notesaid.hpp"
+#include "pathwatch.hpp"
 #include "picturelink.hpp"
 #include "projenv.hpp"
 #include "remote.hpp"
+#include "sha256.hpp"
 #include "shell.hpp"
 #include "strutil.hpp"
 #include "textbox.hpp"
@@ -77,6 +82,32 @@ std::string in_a_line(std::string s) {
     return s;
 }
 
+constexpr u64 kMostHashed = 64u << 20;  // (a file a cell uses: a larger one by its size and time alone)
+constexpr u32 kFileQuietMs = 100;
+
+// What is in a file a cell uses, or a folder, as a word that is another once
+// it changes; "-": there is none. A worker's call.
+std::string file_hash(const std::string& path) {
+    const int kind = fs_kind(path);
+    if (!kind) return "-";
+    const auto stamp = [](const std::string& p) {
+        if (is_remote(p)) return std::to_string(fs_remote_stamp(p));
+        std::error_code ec;
+        const auto when = std::filesystem::last_write_time(p, ec);
+        return ec ? std::string("0") : std::to_string(when.time_since_epoch().count());
+    };
+    if (kind == 2) {
+        std::string all;
+        for (const FsEntry& e : fs_list(path)) all += e.name + "\n" + (e.dir ? "" : stamp(path + "/" + e.name)) + "\n";
+        return "folder " + sha256_hex(all);
+    }
+    std::error_code ec;
+    const u64 size = is_remote(path) ? 0 : std::filesystem::file_size(path, ec);
+    std::string bytes;
+    if (size > kMostHashed || !fs_read(path, &bytes, kMostHashed)) return std::to_string(size) + " " + stamp(path);
+    return sha256_hex(bytes);
+}
+
 bool a_shell(const std::string& kernel) { return kernel == "bash" || kernel == "zsh"; }
 
 }  // namespace
@@ -85,6 +116,8 @@ bool a_shell(const std::string& kernel) { return kernel == "bash" || kernel == "
 struct NoteRunFeature::Run {
     u64 key = 0;
     std::string kernel, code;
+    std::vector<std::string> files;  // it depends on
+    bool files_read = false, reading = false;  // looked at again as its turn came; which is under way
     u64 batch = 0;       // those asked for together run one after another, whatever their kernels
     std::string hash;    // of its code and what it could depend on (note_run_hash)
     NotebookOutputs outs;
@@ -120,6 +153,14 @@ struct NoteRunFeature::Note {
     std::vector<std::shared_ptr<Run>> finishing;  // done, but for a picture still being written
     std::map<u64, std::pair<u64, bool>> took;     // how long a cell last ran (ns), and whether without an error
     std::map<u64, std::string> wrong;             // why one could not run
+    std::set<std::string> silent;                 // the runs that ended well and gave nothing, by their hashes
+    // The files its cells use, as written: a hash of what is in each ("" not known yet).
+    struct File {
+        std::string hash;
+        std::unique_ptr<PathWatch> watch;
+    };
+    std::map<std::string, File> files;
+    u32 reading = 0;
     enum Written : u8 { kWriting, kWritten, kFailed };
     std::map<std::string, Written> pictures;      // the files written for it, by name
     u64 keys = 0, batches = 0, gen = 0;           // (gen: another whenever what marks() says may be)
@@ -162,7 +203,11 @@ NoteRunFeature::Note* NoteRunFeature::known(u64 doc) const {
 }
 NoteRunFeature::Note& NoteRunFeature::note(Doc& d) {
     std::unique_ptr<Note>& n = open_[d.id];
-    if (!n) n = std::make_unique<Note>();
+    if (!n) {
+        n = std::make_unique<Note>();
+        if (StateDb* const db = blit_state(); db && !d.ed.path.empty())
+            for (std::string& run : note_ran(*db, whole_path(d))) n->silent.insert(std::move(run));
+    }
     return *n;
 }
 
@@ -171,7 +216,10 @@ NoteRunFeature::Note& NoteRunFeature::note(Doc& d) {
 NoteRunFeature::At NoteRunFeature::aligned(Doc& d, Note& n) const {
     At at;
     at.text = d.ed.buf.text(0, d.ed.buf.size());
-    at.cells = note_run_cells(at.text);
+    at.cells = note_run_cells(at.text, [&](const std::string& name) {
+        const auto it = n.files.find(name);
+        return it == n.files.end() ? std::string() : it->second.hash;
+    });
     std::vector<NotebookCell> now(at.cells.size());
     for (size_t k = 0; k < now.size(); ++k) now[k].kind = at.cells[k].kernel, now[k].source = at.cells[k].code;
     const std::vector<CellMatch> match = notebook_match(now, n.cells);
@@ -181,6 +229,51 @@ NoteRunFeature::At NoteRunFeature::aligned(Doc& d, Note& n) const {
     }
     n.cells = std::move(now);
     return at;
+}
+
+// What is in these files, read by a worker, `then` once it is known (false:
+// they are on a machine that is not reached). From now on they are watched.
+bool NoteRunFeature::read_files(Doc& d, Note& n, const std::vector<std::string>& names, std::function<void(Doc&, Note&)> then) {
+    const std::string folder = d.ed.path.empty() ? workspace_.default_workdir() : parent_of(whole_path(d));
+    std::vector<std::pair<std::string, std::string>> all;  // (each with its path)
+    const char* const home = std::getenv("HOME");
+    for (const std::string& name : names) {
+        all.emplace_back(name, literate_path(name, folder, {}, home ? home : ""));
+        Note::File& f = n.files[name];
+        if (f.watch || is_remote(all.back().second)) continue;
+        PathWatchSpec spec;
+        spec.path = all.back().second, spec.quiet_ms = kFileQuietMs;
+        spec.notify = [this, id = d.id, name, main = tasks_.main_queue().handle()] {
+            main.post([this, id, name] {
+                Doc* const x = docs_.find_doc(id);
+                Note* const of = known(id);
+                const auto it = of ? of->files.find(name) : std::map<std::string, Note::File>::iterator();
+                if (!x || !of || it == of->files.end() || !it->second.watch) return;
+                (void)it->second.watch->take();
+                read_files(*x, *of, {name});
+            });
+        };
+        f.watch = std::make_unique<PathWatch>(std::move(spec));
+    }
+    ++n.reading;
+    auto work = [this, all = std::move(all), then = std::move(then), id = d.id](std::stop_token) -> std::function<void()> {
+        std::map<std::string, std::string> now;
+        for (const auto& [name, path] : all) now[name] = file_hash(path);
+        return [this, now, then, id] {
+            Doc* const x = docs_.find_doc(id);
+            Note* const of = known(id);
+            if (!x || !of) return;
+            --of->reading;
+            for (const auto& [name, hash] : now)
+                if (std::exchange(of->files[name].hash, hash) != hash) ++of->gen;
+            if (then) then(*x, *of);
+            status_.redraw();
+        };
+    };
+    if (!is_remote(folder)) return tasks_.job(std::move(work)), true;
+    if (tasks_.remote_errand(std::move(work))) return true;
+    --n.reading;
+    return false;
 }
 
 // The cell the cursor is in, with what is saved under it.
@@ -219,26 +312,53 @@ void NoteRunFeature::run(Do what) {
             break;
         case kAll:
         case kClearAll:
-            for (size_t k = 0; k < at.cells.size(); ++k) some.push_back(k);
-            break;
-        case kStale:
             for (size_t k = 0; k < at.cells.size(); ++k)
-                if (at.cells[k].stale) some.push_back(k);
-            if (some.empty()) return status_.notify("No output is out of date");
+                if (!at.cells[k].apart || what == kClearAll) some.push_back(k);
+            if (some.empty()) return status_.notify("Each of the note's blocks is a part of another, or of a file: with the cursor in one, it runs by itself", 1);
             break;
+        case kStale: {
+            // (Decided once the files they use are known as they are now.)
+            std::set<std::string> files;
+            for (const NoteRunCell& c : at.cells) files.insert(c.files.begin(), c.files.end());
+            if (files.empty()) return run_due(*d, n);
+            if (!read_files(*d, n, {files.begin(), files.end()}, [this](Doc& x, Note& of) { run_due(x, of); })) run_due(*d, n);
+            return;
+        }
         case kAbove:
-            for (size_t k = 0; k < at.cells.size() && at.cells[k].cell.line < line && k != here; ++k) some.push_back(k);
+            for (size_t k = 0; k < at.cells.size() && at.cells[k].cell.line < line && k != here; ++k)
+                if (!at.cells[k].apart) some.push_back(k);
             if (some.empty()) return status_.notify("No cell is above the cursor");
             break;
         case kBelow:
             for (size_t k = 0; k < at.cells.size(); ++k)
-                if (k == here || at.cells[k].cell.line >= line) some.push_back(k);
+                if (k == here || (at.cells[k].cell.line >= line && !at.cells[k].apart)) some.push_back(k);
             if (some.empty()) return status_.notify("No cell is below the cursor");
             break;
     }
     if (what == kClear || what == kClearAll) return clear(*d, n, at, some);
-    queue(*d, n, at, some);
-    if (what == kRun) go_cell(*d, at, here, 1);
+    if (queue(*d, n, at, some) && what == kRun) go_cell(*d, at, here, 1);
+}
+
+// Those whose code, or what it depends on, is not what it was when they last
+// ran well, and what they need that their kernel does not have.
+void NoteRunFeature::run_due(Doc& d, Note& n) {
+    const At at = aligned(d, n);
+    std::vector<bool> done(at.cells.size()), live(at.cells.size());
+    size_t all = 0;
+    for (size_t k = 0; k < at.cells.size(); ++k) {
+        const NoteRunCell& c = at.cells[k];
+        const auto r = n.runners.find(c.kernel);
+        const auto ran = r == n.runners.end() ? std::map<u64, std::string>::iterator() : r->second.ran.find(at.keys[k]);
+        live[k] = r != n.runners.end() && r->second.kernel && ran != r->second.ran.end() && ran->second == c.code;
+        done[k] = !n.wrong.contains(at.keys[k]) && (c.said.empty() ? n.silent.contains(c.now) : !c.stale && std::ranges::none_of(c.said, [](const NoteSaid& s) { return s.kind == NoteSaid::kError; }));
+        if ((r != n.runners.end() && r->second.running && r->second.running->key == at.keys[k]) || std::ranges::any_of(n.waiting, [&](const auto& w) { return w->key == at.keys[k]; }))
+            done[k] = live[k] = true;  // (it is on its way)
+        all += !c.apart;
+    }
+    const std::vector<size_t> some = note_cells_due(at.cells, done, live);
+    const size_t rest = all - some.size();
+    if (some.empty()) return status_.notify("No cell needs to run: the code and what it uses are as they were");
+    if (queue(d, n, at, some) && rest) status_.notify("Running " + std::to_string(some.size()) + (some.size() == 1 ? " cell; " : " cells; ") + std::to_string(rest) + (rest == 1 ? " is" : " are") + " as " + (rest == 1 ? "it was" : "they were"));
 }
 
 // To the first line of the next cell, or the one before; past the last one,
@@ -283,14 +403,16 @@ void NoteRunFeature::clear(Doc& d, Note& n, const At& at, const std::vector<size
     ++n.gen;
 }
 
-void NoteRunFeature::queue(Doc& d, Note& n, const At& at, const std::vector<size_t>& cells) {
-    if (std::string why; !workspace_.may_run(whole_path(d), &why)) return status_.notify(why, 1);
+bool NoteRunFeature::queue(Doc& d, Note& n, const At& at, const std::vector<size_t>& cells) {
+    if (std::string why; !workspace_.may_run(whole_path(d), &why)) return status_.notify(why, 1), false;
+    for (const size_t k : cells)
+        if (const std::string& wrong = at.cells[k].wrong; !wrong.empty()) return status_.notify("Not run: " + wrong, 1), false;
     const u64 batch = ++n.batches;
     for (const size_t k : cells) {
         const u64 key = at.keys[k];
         if (std::ranges::any_of(n.waiting, [&](const auto& w) { return w->key == key; })) continue;  // (it waits already)
         auto r = std::make_shared<Run>();
-        r->key = key, r->kernel = at.cells[k].kernel, r->code = at.cells[k].code, r->batch = batch;
+        r->key = key, r->kernel = at.cells[k].kernel, r->code = at.cells[k].code, r->files = at.cells[k].files, r->batch = batch;
         n.waiting.push_back(std::move(r));
         n.wrong.erase(key);
         Runner& of = n.runners[at.cells[k].kernel];
@@ -299,6 +421,7 @@ void NoteRunFeature::queue(Doc& d, Note& n, const At& at, const std::vector<size
     ++n.gen;
     next(d, n);
     status_.redraw();
+    return true;
 }
 
 // Those waiting whose turn it is, sent: each once its kernel is idle and
@@ -315,6 +438,14 @@ void NoteRunFeature::next(Doc& d, Note& n) {
             const bool turn = !held.contains(run->batch) && !busy.contains(run->kernel);
             held.insert(run->batch), busy.insert(run->kernel);
             if (!turn) continue;
+            if (!run->files.empty() && !std::exchange(run->files_read, true)) {  // (the files it uses, which a cell before it may have written)
+                run->reading = true;
+                run->reading = read_files(d, n, run->files, [this, run](Doc& x, Note& of) {
+                    run->reading = false;
+                    next(x, of);
+                });
+            }
+            if (run->reading) continue;
             const size_t had = n.waiting.size();
             if (ready(d, n, n.runners[run->kernel])) n.waiting.erase(n.waiting.begin() + static_cast<std::ptrdiff_t>(k)), send(d, n, run);
             again = n.waiting.size() != had;  // (sent; or it cannot be, and those it was for are gone)
@@ -328,14 +459,20 @@ void NoteRunFeature::send(Doc& d, Note& n, const std::shared_ptr<Run>& run) {
     // they ran with there (the text's, where they have not).
     const At at = aligned(d, n);
     const size_t here = at.find(run->key);
-    std::vector<std::string> codes;
-    for (size_t c = 0; c < here && here != kNoCell; ++c)
-        if (at.cells[c].kernel == run->kernel) {
-            const auto ran = r.ran.find(at.keys[c]);
-            codes.push_back(ran == r.ran.end() ? at.cells[c].code : ran->second);
-        }
-    codes.push_back(run->code);
-    run->hash = note_run_hash(codes);
+    if (here != kNoCell) {
+        run->hash = note_run_hash(at.cells, here, [&](size_t c) -> const std::string& {
+            if (c == here) return run->code;
+            const auto of = n.runners.find(at.cells[c].kernel);
+            if (of == n.runners.end()) return at.cells[c].code;
+            const auto ran = of->second.ran.find(at.keys[c]);
+            return ran == of->second.ran.end() ? at.cells[c].code : ran->second;
+        }, [&](const std::string& name) {
+            const std::string& hash = n.files[name].hash;
+            return hash.empty() ? std::string("-") : hash;
+        });
+        for (const std::string& f : at.cells[here].files)
+            if (n.files[f].hash == "-") status_.notify("The cell on line " + std::to_string(at.cells[here].cell.line + 1) + " uses " + f + ", which is neither a block of the note nor a file", 1);
+    }
     r.ran[run->key] = run->code;
     run->began = now_ns();
     r.running = run;
@@ -666,6 +803,8 @@ void NoteRunFeature::heard(Doc& d, Note& n, Runner& r) {
                 r.running = nullptr;
                 n.took[run->key] = {now_ns() - run->began, e.flag};
                 n.finishing.push_back(run);
+                if (e.flag && run->outs.empty() && !run->hash.empty() && n.silent.insert(run->hash).second && !d.ed.path.empty())
+                    if (StateDb* const db = blit_state()) note_ran_keep(*db, whole_path(d), run->hash);
                 if (!e.flag) std::erase_if(n.waiting, [&](const auto& w) { return w->batch == run->batch || w->kernel == run->kernel; });  // (as Jupyter: after an error, nothing more)
                 if (r.vars_doc && panels_.tab_open(r.vars_doc)) r.kernel->variables(r.vars_asked = ++r.values);  // (its variables' tab, as they are now)
                 else r.vars_doc = 0;
@@ -894,7 +1033,7 @@ void NoteRunFeature::go(u64 doc, const std::string& link, u64 line) {
     for (const NoteRunCell& c : at.cells)
         if (line >= c.cell.line && line < c.end) kernel = c.kernel;
     for (const NoteRunCell& c : at.cells)
-        if (c.kernel == kernel && c.nth == nth) return show_line(*d, std::min<u64>(c.cell.line + std::max(n, 1u), c.cell.end - 1));
+        if (c.kernel == kernel && c.nth == nth) return show_line(*d, c.note_line(std::max(n, 1u) - 1));
     status_.notify("That cell is not in the note any more");
 }
 
@@ -913,6 +1052,11 @@ void NoteRunFeature::marks(FrameDesc& fd, Font& font) {
         if (n.marked_rev != d->ed.revision() || n.marked_gen != n.gen || n.marked_second != second || n.marked_font != font.generation()) {
             n.marks.clear(), n.mark_cells.clear(), n.mark_texts.clear();
             const At at = aligned(*d, n);
+            std::set<std::string> unread;  // (the files they use, looked at the first time they are on show)
+            for (const NoteRunCell& c : at.cells)
+                for (const std::string& f : c.files)
+                    if (!n.files.contains(f)) unread.insert(f);
+            if (!unread.empty()) read_files(*d, n, {unread.begin(), unread.end()});
             for (size_t k = 0; k < at.cells.size(); ++k) {
                 const u64 key = at.keys[k];
                 const auto runner = n.runners.find(at.cells[k].kernel);
@@ -927,6 +1071,8 @@ void NoteRunFeature::marks(FrameDesc& fd, Font& font) {
                     said = runner != n.runners.end() && runner->second.looking ? "\xE2\x97\x8B looking for its kernel\xE2\x80\xA6" : "\xE2\x97\x8B waiting";
                 } else if (const auto wrong = n.wrong.find(key); wrong != n.wrong.end()) {
                     said = "\xE2\x9C\x97 " + wrong->second, ink = ink::kWarning;
+                } else if (!at.cells[k].wrong.empty()) {
+                    said = "\xE2\x9C\x97 " + at.cells[k].wrong, ink = ink::kWarning;
                 } else if (at.cells[k].stale) {
                     said = "\xE2\x9F\xB3 out of date", ink = ink::kWarning;
                 } else if (const auto t = n.took.find(key); t != n.took.end()) {
@@ -1006,7 +1152,7 @@ bool NoteRunFeature::settled() {
     tick();
     return std::ranges::all_of(open_, [](const auto& o) {
         const Note& n = *o.second;
-        return n.waiting.empty() && n.finishing.empty() && std::ranges::none_of(n.pictures, [](const auto& p) { return p.second == Note::kWriting; }) &&
+        return n.waiting.empty() && n.finishing.empty() && !n.reading && std::ranges::none_of(n.pictures, [](const auto& p) { return p.second == Note::kWriting; }) &&
                std::ranges::none_of(n.runners, [](const auto& r) { return r.second.running || r.second.looking || (r.second.kernel && r.second.vars_asked); });
     });
 }

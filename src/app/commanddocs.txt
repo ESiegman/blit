@@ -51,6 +51,7 @@ Bookmark this line… -- Keeps the cursor's line as a bookmark, with a note if y
 Bookmarks in the drawer -- Lists the bookmarks in the drawer, over the text.
 Break at a function… -- Stops each time the function you name is called.
 Bring back discarded text… -- Lists the recovered text discarded in the last 30 days, to look over again.
+Bring edits back to the note -- Puts what was edited in the source files a note writes back in the note's code blocks.
 Broadcast typing to every terminal -- Sends what you type to all open terminals at once.
 Broadcast typing to this terminal (on or off) -- Adds this terminal to those that get what you type in any of them.
 Browse the files inside an image… -- Opens what a disk, flash or filesystem image or an archive holds as a folder beside the project.
@@ -399,6 +400,7 @@ Git: Where HEAD has been (reflog)… -- Lists the commits HEAD was at, to get ba
 Go back -- Goes back to where you were before the last jump.
 Go back to the blit before -- Swaps this blit for the one the last update replaced, from the next start on.
 Go between a compiler definition and its generated code -- Goes from a compiler definition to the code generated from it, or back.
+Go between the note and its source file -- Goes from a line of the note's code to that line of the file it is written to, or back.
 Go forward -- Goes to the place after this one in the history of where you were.
 Go to a compiler definition… -- Finds an entry of the compiler's definition files by a part of its name.
 Go to a packet… -- Goes to a packet by its number.
@@ -848,7 +850,7 @@ Run the program with a live heap map… -- Runs a program with blit's allocator 
 Run the shader live -- Draws the shader in a tab beside it, again at each save, with a line for each of its inputs.
 Run the simulation with checkpoints… -- Runs the simulation and saves its state at the times you give.
 Run the simulation… -- Runs the simulation chosen, with a test and a seed.
-Run the stale cells -- Runs the cells whose code or inputs changed since they last ran.
+Run the stale cells -- Runs the cells whose code, or what they use, changed since they last ran, and passes over the rest.
 Run the state machine -- Steps through a Mermaid state diagram, event by event.
 Run the static analyzer on the file -- Runs the compiler's static analyzer on the file in front.
 Run the static analyzer on the project -- Runs the compiler's static analyzer on every file of the compile database.
@@ -1386,6 +1388,7 @@ Write compile_commands.json from Bazel -- Asks Bazel how each file is compiled, 
 Write the C++ out as another compiler reads it -- Shows the plain C++ beside the file as the other compiler (GCC or Clang) reads it.
 Write the hidden messages for Vivado (set_msg_config) -- Writes the messages hidden in the project as Vivado's own rules.
 Write the memory map's linker script and C header -- Writes the linker script and the C header that the memory map describes.
+Write the note's code to its files -- Writes the note's code blocks to the source files they name, and asks before it writes over one that was edited.
 Write the register map as a C header -- Writes a C header with the register map's addresses and fields.
 Write the register map as a UVM package -- Writes a UVM register package from the register map.
 Write to memory at the cursor… -- Writes bytes you type into the program's memory at the cursor.

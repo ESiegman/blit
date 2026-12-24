@@ -112,8 +112,14 @@ StateSchema blit_state_schema(const std::string& old_undo_dir, const std::string
                             {}});
     // (Notes taken off the list of those about where one is, noteshere.hpp: file "", everywhere.)
     s.migrations.push_back({6, "CREATE TABLE notes_hidden(folder TEXT NOT NULL, note TEXT NOT NULL, file TEXT NOT NULL, PRIMARY KEY(folder, note, file)) WITHOUT ROWID;", {}});
+    // (Files written out of a note's code blocks, as they were when the two last agreed: literate.hpp.)
+    s.migrations.push_back({7, "CREATE TABLE literate(file TEXT PRIMARY KEY, note TEXT NOT NULL, text BLOB NOT NULL, before BLOB NOT NULL, at INTEGER NOT NULL);"
+                               // (Runs of a note's cells that gave nothing to save there, by their hashes: noteoutput.hpp.)
+                               "CREATE TABLE note_ran(note TEXT NOT NULL, run TEXT NOT NULL, at INTEGER NOT NULL, PRIMARY KEY(note, run));", {}});
     s.caps.push_back({"undo", "written", "length(history)", 0, 64u << 20});
     s.caps.push_back({"file_tx", "id", "length(tx)", 200, 64u << 20});
+    s.caps.push_back({"literate", "at", "length(text) + length(before)", 5000, 32u << 20});
+    s.caps.push_back({"note_ran", "at", "length(note)", 20'000, 0});
     s.caps.push_back({"command_use", "last", "length(title)", 2000, 0});
     s.caps.push_back({"item_use", "last", "length(title)", 2000, 0});
     s.caps.push_back({"ask_history", "at", "length(answer)", 2000, 1u << 20});

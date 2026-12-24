@@ -22,6 +22,7 @@ struct LspCell {
     std::string language;  // blit's name for it ("python")
     u32 line = 0;          // its first line of code
     std::vector<u32> cut;  // for each of its lines, the bytes in front of its code (ASCII: as many columns, however they are counted)
+    std::vector<u32> held{};  // those of its lines that are no code but stand for some (<<name>>, another block), counted from its first: empty ones in the server's file, which its edits leave alone
     u32 end() const { return line + static_cast<u32>(cut.size()); }
     bool operator==(const LspCell&) const = default;
 };
@@ -52,7 +53,7 @@ void cells_range(std::span<const LspCell> cells, std::string_view language, u32*
 // them, and a line put where there is no code (an import, at the top of the
 // file) goes to the start of the first cell after it. kNothing: it only
 // changed the empty lines between; kOutside: it changes several cells at
-// once, which no edit to one place can. `lines`: how many the real file has;
+// once, which no edit to one place can, or a line that is held. `lines`: how many the real file has;
 // `lead`: a line's first bytes.
 enum class CellEdit : u8 { kMade, kNothing, kOutside };
 CellEdit cells_edit(std::span<const LspCell> cells, std::string_view language, u32 lines,

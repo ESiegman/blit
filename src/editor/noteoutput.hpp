@@ -20,6 +20,11 @@
 // depend on. Where the note's own hash is another now, they are out of date.
 // A picture is a file of the note's, known by its name ("cell-", the run,
 // what is in it), so that any other Markdown program shows it too.
+//
+// A cell can be made of others (noteblocks.hpp: <<name>>), and say what it
+// depends on in place of all the cells above it: "uses=load,data.csv", blocks
+// of the note by their names and files. Where there are files, the hash's
+// last four digits are theirs.
 #include <functional>
 #include <string>
 #include <string_view>
@@ -44,21 +49,52 @@ struct NoteSaid {
     u32 line = 0, end = 0; // where it is saved, [line, end)
 };
 
+// What a cell says it uses, or a block that is in it.
+struct NoteRunUse {
+    static constexpr u32 kNone = ~0u;
+    u32 cell = kNone;       // a cell, by its place in note_run_cells
+    std::string file;       // else a file, as written
+    std::string code_hash;  // else a block that is not run (data): of what it is
+};
+
 struct NoteRunCell {
     NoteCell cell;
     std::string kernel;
     u32 nth = 0;       // which of its kernel's cells it is, from 1
-    std::string code;  // without the line break at its end
+    std::string code;  // without the line break at its end, the blocks it includes in their places
+    std::vector<u32> lines;  // the note's line of each line of that (none: it includes nothing, and they are its own)
+    std::string wrong;       // why it cannot be put together, with the line
+    std::string name;        // it is a named block (name=)
+    // It is a part of another cell, or of a file (file=): run by itself when
+    // that is asked for, not with the others, which do not count on it.
+    bool apart = false;
+    bool says_uses = false;  // it says what it depends on
+    std::vector<NoteRunUse> uses;
     std::vector<NoteSaid> said;  // what is saved under it
     u32 end = 0;       // the line after all of that (the cell's own end: nothing is)
     std::string run;   // the hash that is of ("" there is none)
-    bool stale = false;  // which is not the code's now
-};
-// A note's cells that can be run (those with a closing fence), in order.
-std::vector<NoteRunCell> note_run_cells(std::string_view text);
+    std::string now;   // the hash a run would have now ("????" for its files' part, not known)
+    std::vector<std::string> files;  // those it depends on, as written, in the order of their names
+    bool stale = false;  // `run` is not `now`
 
-// The hash of a cell and those above it that ran in its kernel, by their code.
-std::string note_run_hash(const std::vector<std::string>& codes);
+    // The note's line of a line of its code (from 0).
+    u32 note_line(size_t of) const;
+};
+// A hash of what is in a file, by its name as written ("" not known, "-" it is not there).
+using NoteUsedFiles = std::function<std::string(const std::string&)>;
+// A note's cells that can be run (those with a closing fence), in order.
+// Without `files` a cell that uses one is out of date by its code alone.
+std::vector<NoteRunCell> note_run_cells(std::string_view text, const NoteUsedFiles& files = {});
+
+// The hash of a run of a cell: of its code, and what it could depend on (the
+// cells of its kernel above it, or what it says it uses). `code`: a cell's
+// code as it last ran, by its place (its own too).
+std::string note_run_hash(const std::vector<NoteRunCell>& cells, size_t of, const std::function<const std::string&(size_t)>& code, const NoteUsedFiles& files = {});
+
+// The cells to be run for all of them to be as the note is now: those not
+// `done` (what they gave is there, of their code now), and those they depend
+// on that are not `live` (run in their kernel as it is now).
+std::vector<size_t> note_cells_due(const std::vector<NoteRunCell>& cells, const std::vector<bool>& done, const std::vector<bool>& live);
 
 // An edit to the text: [from, to) replaced.
 struct NoteEdit {

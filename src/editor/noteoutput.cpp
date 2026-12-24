@@ -3,9 +3,11 @@
 #include <algorithm>
 #include <cstdio>
 #include <map>
+#include <set>
 #include <utility>
 
 #include "diagramlang.hpp"
+#include "noteblocks.hpp"
 #include "strutil.hpp"
 #include "utf8.hpp"
 
@@ -30,6 +32,148 @@ std::string hex8(u32 h) {
 u32 run_step(u32 h, std::string_view code) {
     h = fnv(h, str_trim_right(code));
     return (h ^ 0x1e) * 16777619u;
+}
+
+// Two hashes in one of the same length: the code's, and the files'.
+std::string hex4(u32 h) {
+    char b[8];
+    std::snprintf(b, sizeof b, "%04x", (h >> 16) ^ (h & 0xffff));
+    return b;
+}
+constexpr std::string_view kNotKnown = "????";
+bool same_run(std::string_view run, std::string_view now) {
+    return now.ends_with(kNotKnown) ? run.size() == now.size() && run.substr(0, 4) == now.substr(0, 4) : run == now;
+}
+
+// What each cell depends on, hashed. A cell that uses another one, which may
+// be below it, is worked out from that one's; going round in a circle, by
+// its code alone.
+class Runs {
+public:
+    using Code = std::function<const std::string&(size_t)>;
+    Runs(const std::vector<NoteRunCell>& cells, const Code& code) : cells_(cells), code_(code), uses_(cells.size()) {
+        for (size_t k = 0; k < cells.size(); ++k)
+            if (!cells[k].apart) chains_[cells[k].kernel].cells.push_back(k);
+    }
+    struct Of {
+        u32 hash = kFnv;
+        std::set<std::string> files;
+    };
+    // `by_itself`: with no thought for the cells above it.
+    Of run(size_t k, bool by_itself = false) {
+        const NoteRunCell& c = cells_[k];
+        Of out;
+        if (!c.says_uses && !by_itself)
+            if (const auto it = chains_.find(c.kernel); it != chains_.end()) out = before(it->second, k);
+        add(out, k);
+        return out;
+    }
+    std::string said(size_t k, const NoteUsedFiles& files, std::vector<std::string>* names) {
+        const Of of = run(k);
+        if (names) names->assign(of.files.begin(), of.files.end());
+        if (of.files.empty()) return hex8(of.hash);
+        u32 h = kFnv;
+        for (const std::string& f : of.files) {
+            const std::string is = files ? files(f) : std::string();
+            if (is.empty()) return hex4(of.hash) + std::string(kNotKnown);
+            h = run_step(run_step(h, f), is);
+        }
+        return hex4(of.hash) + hex4(h);
+    }
+
+private:
+    struct Chain {
+        std::vector<size_t> cells;
+        std::vector<Of> after;  // after each of them, as far as asked for
+    };
+    struct Uses {
+        enum : u8 { kNo, kNow, kDone } known = kNo;
+        Of of;
+    };
+    const Of& uses(size_t k) {
+        Uses& u = uses_[k];
+        if (u.known != Uses::kNo) return u.of;
+        u.known = Uses::kNow;
+        Of of;
+        for (const NoteRunUse& use : cells_[k].uses) {
+            if (!use.file.empty()) {
+                of.files.insert(use.file);
+            } else if (use.cell == NoteRunUse::kNone) {
+                of.hash = run_step(of.hash, use.code_hash);
+            } else {
+                const Of other = run(use.cell, cells_[use.cell].apart);
+                of.hash = run_step(of.hash, hex8(other.hash));
+                of.files.insert(other.files.begin(), other.files.end());
+            }
+        }
+        u.of = std::move(of), u.known = Uses::kDone;
+        return u.of;
+    }
+    void add(Of& to, size_t k) {
+        to.hash = run_step(to.hash, code_(k));
+        if (cells_[k].uses.empty()) return;
+        const Of& of = uses(k);
+        to.hash = run_step(to.hash, hex8(of.hash));
+        to.files.insert(of.files.begin(), of.files.end());
+    }
+    // After those of the chain above cell k.
+    Of before(Chain& c, size_t k) {
+        const size_t n = static_cast<size_t>(std::ranges::lower_bound(c.cells, k) - c.cells.begin());
+        while (c.after.size() < n) {
+            const size_t at = c.after.size();
+            Of next = at ? c.after[at - 1] : Of();
+            add(next, c.cells[at]);
+            if (c.after.size() == at) c.after.push_back(std::move(next));  // (else what it uses has gone further already)
+        }
+        return n ? c.after[n - 1] : Of();
+    }
+    const std::vector<NoteRunCell>& cells_;
+    const Code& code_;
+    std::vector<Uses> uses_;
+    std::map<std::string, Chain> chains_;
+};
+
+// The cells' blocks put together, what each says it uses, and which are a
+// part of something else.
+void put_together(std::string_view text, const Note& note, std::vector<NoteRunCell>& cells) {
+    const NoteCode code(text, note);
+    const std::vector<NoteCodeBlock>& blocks = code.blocks();
+    std::map<u32, u32> cell_at;  // (by its fence's line)
+    for (u32 k = 0; k < cells.size(); ++k) cell_at[cells[k].cell.line] = k;
+    for (u32 b = 0; b < blocks.size(); ++b) {
+        const auto it = cell_at.find(blocks[b].cell.line);
+        if (it == cell_at.end()) continue;
+        NoteRunCell& c = cells[it->second];
+        c.name = blocks[b].says.name;
+        c.apart = !blocks[b].says.file.empty() || code.included(b);
+        c.says_uses = blocks[b].says.says_uses;
+        std::set<u32> seen{b};
+        std::set<std::string> files;
+        const auto uses = [&](const auto& self, u32 of) -> void {
+            for (const std::string& u : blocks[of].says.uses) {
+                const std::vector<u32> named = code.named(u);
+                if (named.empty() && files.insert(u).second) c.uses.push_back({NoteRunUse::kNone, u, {}});
+                for (const u32 n : named) {
+                    if (!seen.insert(n).second) continue;
+                    if (const auto cell = cell_at.find(blocks[n].cell.line); cell != cell_at.end()) {
+                        c.uses.push_back({cell->second, {}, {}});
+                        continue;
+                    }
+                    c.uses.push_back({NoteRunUse::kNone, {}, hex8(run_step(kFnv, code.put_together({n}).text()))});
+                    self(self, n);  // (what it uses itself)
+                }
+            }
+        };
+        uses(uses, b);
+        if (std::ranges::none_of(blocks[b].lines, [](const std::string& l) { return l.find("<<") != std::string::npos; })) continue;
+        NoteCodeOut out = code.put_together({b});
+        c.code = out.text();
+        if (c.code.ends_with('\n')) c.code.pop_back();
+        for (const NoteCodeOut::From& f : out.from) c.lines.push_back(f.line);
+        if (!out.wrong.empty()) c.wrong = "line " + std::to_string(out.wrong.front().line + 1) + ": " + out.wrong.front().what;
+        for (const NoteCodeOut::Part& p : out.parts)
+            if (seen.insert(p.block).second) uses(uses, p.block);
+    }
 }
 
 // A text's lines, each [start, end) without its line break; one after the
@@ -113,12 +257,6 @@ std::string note_kernel(std::string_view lang) {
     return l;
 }
 
-std::string note_run_hash(const std::vector<std::string>& codes) {
-    u32 h = kFnv;
-    for (const std::string& c : codes) h = run_step(h, c);
-    return hex8(h);
-}
-
 std::string note_said_picture(std::string_view run, std::string_view bytes, std::string_view ending) {
     return "cell-" + std::string(run) + "-" + hex8(fnv(fnv(kFnv, bytes), ending)) + "." + std::string(ending);
 }
@@ -130,16 +268,23 @@ bool note_said_picture(std::string_view name) {
     return name.size() > 23 && name.starts_with("cell-") && hex(5) && name[13] == '-' && hex(14) && name[22] == '.' && name.find('.', 23) == kNone;
 }
 
-std::vector<NoteRunCell> note_run_cells(std::string_view text) {
+std::string note_run_hash(const std::vector<NoteRunCell>& cells, size_t of, const std::function<const std::string&(size_t)>& code, const NoteUsedFiles& files) {
+    return Runs(cells, code).said(of, files, nullptr);
+}
+
+u32 NoteRunCell::note_line(size_t of) const {
+    if (lines.empty()) return static_cast<u32>(std::min<size_t>(cell.line + 1 + of, cell.end - 1));
+    return lines[std::min(of, lines.size() - 1)];
+}
+
+std::vector<NoteRunCell> note_run_cells(std::string_view text, const NoteUsedFiles& files) {
     std::vector<NoteRunCell> out;
     if (text.find("```") == kNone && text.find("~~~") == kNone) return out;
-    const std::vector<NoteCell> cells = note_read(text).cells;
+    const Note note = note_read(text);
+    const std::vector<NoteCell>& cells = note.cells;
     const std::vector<std::pair<size_t, size_t>> lines = lines_of(text);
     const auto line = [&](size_t k) { return text.substr(lines[k].first, lines[k].second - lines[k].first); };
-    struct Kernel {
-        u32 cells = 0, hash = kFnv;
-    };
-    std::map<std::string, Kernel> kernels;
+    std::map<std::string, u32> kernels;
     for (size_t c = 0; c < cells.size(); ++c) {
         const NoteCell& cell = cells[c];
         std::string kernel = cell.output() || !cell.closed ? std::string() : note_kernel(cell.lang);
@@ -149,9 +294,7 @@ std::vector<NoteRunCell> note_run_cells(std::string_view text) {
         r.kernel = std::move(kernel);
         r.code = note_cell_code(text, cell);
         if (r.code.ends_with('\n')) r.code.pop_back();
-        Kernel& k = kernels[r.kernel];
-        r.nth = ++k.cells;
-        k.hash = run_step(k.hash, r.code);
+        r.nth = ++kernels[r.kernel];
         r.end = cell.end;
         // What is saved: blocks and pictures one after another (blank lines
         // may be between), the first of them with the run it is of.
@@ -186,9 +329,41 @@ std::vector<NoteRunCell> note_run_cells(std::string_view text) {
             at = s.end;
             r.said.push_back(std::move(s));
         }
-        r.stale = !r.said.empty() && r.run != hex8(k.hash);
         out.push_back(std::move(r));
     }
+    if (text.find("<<") != kNone || std::ranges::any_of(cells, [](const NoteCell& c) { return c.info.find('=') != std::string::npos; })) put_together(text, note, out);
+    const std::function<const std::string&(size_t)> code = [&](size_t k) -> const std::string& { return out[k].code; };
+    Runs runs(out, code);
+    for (size_t k = 0; k < out.size(); ++k) {
+        out[k].now = runs.said(k, files, &out[k].files);
+        out[k].stale = !out[k].said.empty() && !same_run(out[k].run, out[k].now);
+    }
+    return out;
+}
+
+std::vector<size_t> note_cells_due(const std::vector<NoteRunCell>& cells, const std::vector<bool>& done, const std::vector<bool>& live) {
+    std::vector<bool> due(cells.size());
+    std::vector<size_t> look, out;
+    const auto add = [&](size_t k) {
+        if (cells[k].apart || due[k]) return;
+        due[k] = true;
+        look.push_back(k);
+    };
+    for (size_t k = 0; k < cells.size(); ++k)
+        if (!done[k]) add(k);
+    while (!look.empty()) {
+        const size_t k = look.back();
+        look.pop_back();
+        const auto need = [&](size_t other) {
+            if (other != k && cells[other].kernel == cells[k].kernel && !live[other]) add(other);
+        };
+        if (!cells[k].says_uses)
+            for (size_t above = 0; above < k; ++above) need(above);
+        for (const NoteRunUse& u : cells[k].uses)
+            if (u.cell != NoteRunUse::kNone) need(u.cell);
+    }
+    for (size_t k = 0; k < cells.size(); ++k)
+        if (due[k]) out.push_back(k);
     return out;
 }
 

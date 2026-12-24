@@ -109,6 +109,7 @@ class NoteResultsFeature;
 class NotesHereFeature;
 class PictureLinkFeature;
 class NoteLiveFeature;
+class LiterateFeature;
 class NoteRunFeature;
 class NoteCardsFeature;
 class NoteMoveFeature;
@@ -2183,6 +2184,7 @@ private:
     NoteRunFeature& note_run();
     NoteResultsFeature& note_results();
     CodeNotesFeature& code_notes();
+    LiterateFeature& literate();
     NotesHereFeature& notes_here();
     ReqTraceFeature& requirements();
     NoteMoveFeature& note_moves();

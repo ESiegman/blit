@@ -42,6 +42,7 @@
 #include "apppio.hpp"
 #include "appcmdbench.hpp"
 #include "appcoz.hpp"
+#include "appliterate.hpp"
 #include "appomniprobe.hpp"
 #include "debugger.hpp"
 #include "pathmap.hpp"
@@ -449,6 +450,7 @@ void App::build_forget(u64 doc) {
 bool App::build_first_busy() const { return buildui_ && buildui_->builds.build_first_busy(); }
 int App::build_wait_ms() const { return buildui_ ? buildui_->builds.build_wait_ms() : -1; }
 void App::build_found(u64 doc, std::vector<BuildProblem> found) {
+    literate().problems(&found);  // (those in files written out of a note: said of the note)
     const u32 hidden = fpga_msgs().hide(&found);  // (those the project's rules hide: appfpgamsg.cpp)
     buildui_->builds.build_found(doc, std::move(found));
     buildui_->builds.build_hidden(doc, hidden);

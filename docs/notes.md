@@ -153,6 +153,9 @@ The notes' commands are in the command menu (`\`) of every window, under
 | | `\Nh`, `\NH` | Save the PDF passage to its note, or to a note… |
 | | `\Nm` | Move this comment to a note… |
 | | `\Ny` | Copy this comment to a note… |
+| | `\NW` | Write the note's code to its files |
+| | `\NU` | Bring edits back to the note |
+| | `\NS` | Go between the note and its source file |
 | | `\NO` | Notes folders… |
 | | `\NA` | Add a folder of notes… |
 | | `\NN` | Open the notes |
@@ -987,7 +990,7 @@ before it.
 | `Ctrl+Return` (`Cmd+Return` on a Mac) | **Run the cell and stay** | Runs it, and the cursor stays |
 | `\nN` | **Run all the cells** | In the order they are written, whatever their languages |
 | `\na`, `\nb` | **Run the cells above**, **Run the cell and those below** | |
-| `\nx` | **Run the stale cells** | Those whose output is out of date |
+| `\nx` | **Run the stale cells** | Those that changed, or use something that did: [the rest are passed over](#out-of-date) |
 | `\ni` | **Interrupt the kernel** | Ctrl+C in the kernel of the cursor's cell; in no cell, in every one that runs |
 | `\nR` | **Restart the kernel** | Likewise: ended and started again, with nothing defined |
 | `\nV` | **Show the notebook's variables** | What that kernel holds, in a table that follows its runs |
@@ -1051,7 +1054,125 @@ What is under a cell came from its code as it was, and from what the cells
 of its language above it had defined. Once one of them has changed, it is
 dimmed and the cell says `⟳ out of date`. That goes by the code alone, so a
 note opened a year later says it too, and it is right again if the code is
-put back. **Run the stale cells** runs them all.
+put back.
+
+**Run the stale cells** (`\nx`) runs those, and the cells that have not run
+yet or ended in an error. A cell whose code, and everything it uses, is as
+it was when it last ran is passed over, and the message says how many were.
+In a kernel started since, it first runs the cells above that the others
+need, for what they define is no longer there.
+
+A cell can say what it uses, in place of all the cells above it:
+
+```` text
+```python name=load
+data = read("runs.csv")
+```
+
+```python uses=load,limits.toml
+fit(data, open("limits.toml").read())
+```
+````
+
+`uses=` lists [named blocks](#named-blocks) of the note and files (from the
+note's folder), with commas between. The second cell is out of date when its
+own code, the block `load` or the file `limits.toml` changes, and a change
+to any other cell leaves it alone. The files are watched while the note is
+open. `uses=` with nothing after it says that the cell needs nothing else.
+A folder can be named too: it changes when a file in it does. (The preview
+and a PDF go by the code, and do not look at the files.)
+
+## Literate code
+
+A note can be where a program is written: the text explains it in the order
+that reads best, and its code blocks are written out to the source files a
+compiler wants.
+
+```` text
+```cpp file=src/lexer.cpp
+int next(const char*& p) {
+    <<skip-blanks>>
+    return *p ? *p++ : 0;
+}
+```
+
+Blanks mean nothing here.
+
+```cpp name=skip-blanks
+while (*p == ' ') ++p;
+```
+````
+
+| Keys | Command | |
+|---|---|---|
+| `\NW` | **Write the note's code to its files** | Each file the note names, made or brought up to date |
+| `\NU` | **Bring edits back to the note** | What was changed in the files, put in the blocks it is from. In a source file, for that file |
+| `\NS` | **Go between the note and its source file** | From a line of a block to that line of the file, and back |
+
+`file=` after the language names the file a block goes to, from the note's
+folder. Blocks that name the same file go one after another. For a project
+somewhere else, put its folder in the note's front matter:
+
+``` text
+---
+code: ~/Dev/uart
+---
+```
+
+A name with blanks is quoted (`file="my notes/a.py"`), and
+```` ```{.python file=a.py} ````, as Pandoc writes it, works too. The preview
+shows each block's file or name beside its language.
+
+### Named blocks
+
+A block with `name=` is included by a line with that name alone in `<<` and
+`>>`, in any other block: one of a file, or a cell that is run. Its lines go
+in there, indented as far as that line is. Blocks of the same name go in one
+after another, and an included block can include others. `F12`, `gd` or
+`\Ng` on such a line goes to the block. A line of code that really is
+`<<name>>` is written `@<<name>>`.
+
+A block that is included by another, or goes to a file, is a part of
+something else: **Run all the cells** leaves it out, and with the cursor in
+it `Shift+Return` still runs it.
+
+### Edits in the files
+
+The files can be edited like any others. After a block's first line, the
+note says where the two differ: `○ not written yet`, `⟳ changed since it was
+written`, `⟳ edited in the file`, `⟳ changed here and in the file`. In the
+source file, the status bar names the note it is from, and a click there
+goes to the line in the note.
+
+**A file you edited is never written over unasked.** blit remembers each
+file as it was when it and its note last agreed. If it is another now,
+**Write the note's code to its files** asks what to do with it:
+
+- bring its edits back to the note;
+- look at what that would change first;
+- write over it, or look at that first;
+- leave both as they are.
+
+If the note changed too, the changes of both are kept, and where they
+changed the same line you choose whose is taken. A file that was there
+before the note named it is asked about as well. What is written, and what
+is brought back, is undone with **Undo the last change to files**.
+
+Bringing back is exact: blit writes the note out again to check it, and if
+the blocks cannot give the file you have, it changes nothing and says which
+line is in the way. An edit to a block that is in several places is made in
+each of them.
+
+### Errors
+
+A problem a [build](build-and-test.md#building) reports in such a file is listed for the note,
+at the line and column it is from, so `F8` goes to the code you wrote. Its
+place in the file is kept under it. Errors of cells that include blocks go
+to the block's line in the same way. For a note on another machine, this
+works while the note is open.
+
+A note of a folder that [may not run](#several-folders-of-notes) writes no
+files, and one that would make files outside its own folder asks first.
 
 ## Finding in notes
 

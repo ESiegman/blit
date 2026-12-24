@@ -22,6 +22,7 @@
 #include "appcite.hpp"
 #include "appcodenotes.hpp"
 #include "appexport.hpp"
+#include "appliterate.hpp"
 #include "appnotehealth.hpp"
 #include "appnotelinks.hpp"
 #include "appnotelive.hpp"
@@ -84,11 +85,14 @@ BLIT_COMMANDS(Docs, 1500) {
     cmds.own("Move this comment to a note\xE2\x80\xA6", {}, [this] { code_notes().put(true); }).needs |= kNeedText;
     cmds.own("Copy this comment to a note\xE2\x80\xA6", {}, [this] { code_notes().put(false); }).needs |= kNeedText;
     cmds.own("Follow the link to a note", {}, [this] {
-        if (Doc* d = pane_->doc; !code_notes().follow(d->ed.cursor(), false, true)) note_links().follow_here();
+        if (Doc* d = pane_->doc; !literate().follow(d->ed.cursor(), false) && !code_notes().follow(d->ed.cursor(), false, true)) note_links().follow_here();
     }).needs |= kNeedText;
     cmds.own("Peek at the linked note", {}, [this] {
-        if (Doc* d = pane_->doc; !code_notes().follow(d->ed.cursor(), true, true)) note_links().peek_here();
+        if (Doc* d = pane_->doc; !literate().follow(d->ed.cursor(), true) && !code_notes().follow(d->ed.cursor(), true, true)) note_links().peek_here();
     }).needs |= kNeedText;
+    cmds.own("Write the note's code to its files", {}, [this] { literate().write(); }).needs |= kNeedText;
+    cmds.own("Bring edits back to the note", {}, [this] { literate().bring_back(); }).needs |= kNeedText;
+    cmds.own("Go between the note and its source file", {}, [this] { literate().go(); }).needs |= kNeedText;
     cmds.own("Copy a link to this block", {}, [this] { note_links().block_link(); }).needs |= kNeedText;
     cmds.own("Show the links to this note", {}, [this] { note_links().links_show(); });
     cmds.own("Show the notes' tags", {}, [this] { note_links().tags_show(); });

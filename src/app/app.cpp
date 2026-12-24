@@ -190,6 +190,7 @@
 
 #include "doclib.hpp"
 #include "appcite.hpp"
+#include "appliterate.hpp"
 #include "appnoteplan.hpp"
 #include "appnotes.hpp"
 #include "appreqtrace.hpp"
@@ -2637,6 +2638,7 @@ void App::layout(int w, int h, FrameDesc& fd) {
     hex_marks(fd);      // a struct's fields over a hex view's bytes
     embedded().cycles_marks(fd);   // the cycles a measurement between two lines came to, after the second
     notebooks().marks(fd, *font_);       // a notebook's saved outputs
+    literate().marks(fd, *font_);       // where a note and the files it writes differ
     note_run().marks(fd, *font_);        // what a note's cells do, those out of date
     proj_boxes().marks(fd);     // a Python function's values as its example ran
     lsp().lens_marks(fd);     // how many references each definition on show has

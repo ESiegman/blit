@@ -274,6 +274,7 @@
 #include "apphwscripts.hpp"
 #include "apprtt.hpp"
 #include "appemb.hpp"
+#include "appliterate.hpp"
 #include "linktab.hpp"
 #include "crashscan.hpp"
 #include "uipaint.hpp"
@@ -2142,8 +2143,8 @@ struct App::Lent final : AppCore {
     void cdb_check(const std::string& path) override { app.cdb_check(path); }
     bool bindings_definition(const LspLocation* server) override { return app.bindings_definition(server); }
     bool compiler_definition(u64 at) override { return app.compiler_defs().definition(at); }
-    bool note_follow(u64 at) override { return app.note_links().follow(at) || app.code_notes().follow(at, false) || app.cites().follow(at); }
-    bool note_peek(u64 at) override { return app.note_links().peek(at) || app.code_notes().follow(at, true); }
+    bool note_follow(u64 at) override { return app.note_links().follow(at) || app.code_notes().follow(at, false) || app.literate().follow(at, false) || app.cites().follow(at); }
+    bool note_peek(u64 at) override { return app.literate().follow(at, true) || app.note_links().peek(at) || app.code_notes().follow(at, true); }
     bool note_uses(u64 at) override { return app.note_links().uses(at); }
     bool note_names(bool begin, u64* from, u32* tail, std::vector<CompletionItem>* out) override { return app.note_links().complete(begin, from, tail, out) || app.cites().complete(begin, from, tail, out); }
     std::vector<std::string> cite_hover(u64 off) override { return app.cites().hover(off); }
@@ -2153,7 +2154,10 @@ struct App::Lent final : AppCore {
     std::vector<std::string> matlab_hover(u64 off) override { return app.matlab_code().hover(off); }
     bool math_at(u64 at, u32 cols, u32 rows, MathHover* out) override { return app.markdown().math_at(at, cols, rows, out); }
     u32 math_image(const std::string& picture) override { return app.markdown().math_image(picture); }
-    void notes_moved(const std::vector<std::pair<std::string, std::string>>& moves) override { app.note_links().moved(moves); }
+    void notes_moved(const std::vector<std::pair<std::string, std::string>>& moves) override {
+        app.literate().moved(moves);
+        app.note_links().moved(moves);
+    }
     bool ir_definition(u64 off, bool clicked) override { return app.ir().definition(off, clicked); }
     bool ir_uses(u64 off) override { return app.ir().uses(off); }
     bool script_sources(bool hover) override { return app.plugins().script_sources(hover); }
@@ -2397,6 +2401,7 @@ struct App::Features {
     NoteLinksFeature note_links{notes, core, core, core, core, core, core, core, core, core, core};
     NoteResultsFeature note_results{notes, core, core, core, core, core};
     CodeNotesFeature code_notes{notes, note_links, core, core, core, core, core};
+    LiterateFeature literate_code{core, core, core, core, core, core, core, core};
     NotesHereFeature notes_here{notes, core, core, core, core, core, core, core};
     ReqTraceFeature requirements{notes, core, core, core, core, core, core};
     NoteHealthFeature note_health{notes, core, core, core, core, core, core, core};
@@ -2674,6 +2679,7 @@ NoteHealthFeature& App::note_health() { return features().note_health; }
 NoteLinksFeature& App::note_links() { return features().note_links; }
 NoteResultsFeature& App::note_results() { return features().note_results; }
 CodeNotesFeature& App::code_notes() { return features().code_notes; }
+LiterateFeature& App::literate() { return features().literate_code; }
 NotesHereFeature& App::notes_here() { return features().notes_here; }
 ReqTraceFeature& App::requirements() { return features().requirements; }
 NoteMoveFeature& App::note_moves() { return features().note_moves; }
