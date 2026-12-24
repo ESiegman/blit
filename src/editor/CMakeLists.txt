@@ -152,6 +152,9 @@ target_sources(blit PRIVATE
   netcdf.cpp
   zarrstore.cpp
   datagen.cpp
+  filterquant.cpp
+  filterread.cpp
+  filterwrite.cpp
   debugformat.cpp
   debuginfo.cpp
   debugger.cpp

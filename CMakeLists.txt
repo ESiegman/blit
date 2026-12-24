@@ -1205,6 +1205,11 @@ if(BLIT_DEV)
   add_executable(blit_datagen_test tests/datagen_test.cpp src/editor/datagen.cpp src/editor/numformat.cpp src/editor/memtext.cpp)
   target_link_libraries(blit_datagen_test PRIVATE blit_core)
   add_test(NAME datagen COMMAND blit_datagen_test)
+
+  # Filters rounded to a number format, read from MATLAB and SciPy, and written as source (tests/filterquant_test.cpp).
+  add_executable(blit_filterquant_test tests/filterquant_test.cpp src/editor/filterquant.cpp src/editor/filterread.cpp src/editor/filterwrite.cpp src/editor/numformat.cpp)
+  target_link_libraries(blit_filterquant_test PRIVATE blit_core)
+  add_test(NAME filterquant COMMAND blit_filterquant_test)
   # A number, a Base64 text or a JWT decoded, and changed in any form (tests/valuedecode_test.cpp).
   add_executable(blit_valuedecode_test tests/valuedecode_test.cpp src/editor/valuedecode.cpp src/editor/numformat.cpp src/editor/numbercol.cpp)
   target_link_libraries(blit_valuedecode_test PRIVATE blit_core)
@@ -1789,6 +1794,8 @@ if(BLIT_DEV)
     blit_drive_test(reading)
     blit_drive_test(edit)
     blit_drive_test(columnedit)
+    # Filters from MATLAB and SciPy rounded to a number format, and written as source.
+    blit_drive_test(filters)
     blit_drive_test(testing)
     # Text brought back after a crash, looked over against the disk (apprecovery.cpp).
     blit_drive_test(recovery)

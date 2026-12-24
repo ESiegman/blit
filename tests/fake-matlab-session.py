@@ -9,7 +9,7 @@ its prompt (">> ", "K>> " when stopped in its debugger) as MATLAB would:
   run by fake-matlab.sh -batch in the job's folder, its output to JOB.out,
   how it ended to JOB.done (blit_session('interrupted') after a Ctrl+C);
 - blit's requests, framed by blit_session's marks: 'eval' (FOLDER/ID.m's
-  code) and 'ask' (vars, copy, value, children, stack, path, breaks,
+  code) and 'ask' (vars, filters, copy, value, children, stack, path, breaks,
   shadows, figures, export, publish, fixfloat), answered from its own small
   workspace (fixfloat: from MODEL.fixfloat.json, the signals of its two
   runs), and the parallel pool's and batch jobs' (tests/matlab/parallel);
@@ -1390,6 +1390,22 @@ class Matlab:
             with open(args[1], "w") as f:
                 f.write(":".join(self.path))
             return sorted(have)
+        if what == "filters":  # (as blit_session.m's filter_of has them: matrices of sections, vectors, structs)
+            say = lambda v: " ".join("%.17g" % x for x in v)
+            rows = []
+            for k, v in ws.items():
+                r = None
+                if isinstance(v, Struct) and "b" in v and "a" in v:
+                    r = {"kind": "tf", "b": say(as_mat(v["b"]).data), "a": say(as_mat(v["a"]).data)}
+                elif isinstance(v, Mat) and len(v.dims) == 2 and v.numel():
+                    n, m = v.dims
+                    if m == 6 and all(x == 1 for x in v.data[3 * n:4 * n]):
+                        r = {"kind": "sos", "sos": say(v.data[c * n + i] for i in range(n) for c in range(6))}
+                    elif 1 in v.dims:
+                        r = {"kind": "row", "row": say(v.data)}
+                if r:
+                    rows.append(dict(r, name=k))
+            return rows
         if what == "value":
             v = self.eval_expr(args[0])
             if len(args) > 1 and args[1]:
