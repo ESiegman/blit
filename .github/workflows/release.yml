@@ -88,5 +88,33 @@ jobs:
           sudo apt-get update -q >/dev/null; sudo apt-get install -y -q gdb libvulkan1 libfontconfig1 libfreetype6 binutils >/dev/null 2>&1
           tar xzf f/*linux-x86_64.tar.gz; b=$(ls -d blit-*linux-x86_64)/bin/blit
           $b --version || echo "rc $?"
-          readelf -lW $b; readelf -SW $b; readelf -dW $b
-          gdb -batch -ex run -ex bt -ex 'info registers' -ex 'x/20i $pc-40' -ex 'info proc mappings' --args $b --version 2>&1 | tail -150
+          sudo apt-get install -y -q libsdl3-0 >/dev/null 2>&1 || true
+          l=$(dirname $b)/../lib
+          gdb -batch -ex run -ex bt -ex 'x/6gx $sp' --args $b --version 2>&1 | grep -v "^\[" | head -40
+          readelf -lSdrW $l/libSDL3.so.0 | grep -v "GLOB_DAT\|JUMP_SLO" | head -140
+          mkdir sys; cp /usr/lib/x86_64-linux-gnu/libSDL3.so.0 sys/; LD_LIBRARY_PATH=$PWD/sys $b --version || echo "system SDL: rc $?"
+  sdl:
+    runs-on: ubuntu-latest
+    container: almalinux:9
+    steps:
+      - run: |
+          dnf -q -y install dnf-plugins-core >/dev/null; dnf config-manager --set-enabled crb
+          dnf -q -y install gcc-toolset-16-gcc-c++ gcc-toolset-16-binutils git file python3-pip libX11-devel libXext-devel libXrandr-devel libXcursor-devel libXi-devel libXScrnSaver-devel libXfixes-devel libXtst-devel libxkbcommon-devel wayland-devel wayland-protocols-devel mesa-libEGL-devel libdecor-devel >/dev/null
+          pip3 install -q 'cmake==3.31.6' 'ninja==1.13.2'
+          T=/opt/rh/gcc-toolset-16/root/usr/bin; export PATH=/usr/local/bin:$T:$PATH CC=$T/gcc CXX=$T/g++
+          git clone -q --depth 1 -b release-3.4.20 https://github.com/libsdl-org/SDL.git
+          cmake -S SDL -B b -G Ninja -DCMAKE_BUILD_TYPE=Release -DSDL_SHARED=ON -DSDL_STATIC=OFF -DSDL_TESTS=OFF -DSDL_EXAMPLES=OFF -DSDL_AUDIO=OFF -DSDL_CAMERA=OFF -DSDL_JOYSTICK=OFF -DSDL_HAPTIC=OFF -DSDL_HIDAPI=OFF -DSDL_SENSOR=OFF -DSDL_POWER=OFF >/dev/null
+          cmake --build b >/dev/null
+          curl -sSfL -o ld https://github.com/linuxdeploy/linuxdeploy/releases/download/1-alpha-20250213-2/linuxdeploy-x86_64.AppImage; chmod +x ld; ./ld --appimage-extract >/dev/null
+          printf '#include <SDL3/SDL.h>\n#include <stdio.h>\nint main(){printf("SDL %%d\\n", SDL_GetVersion());return 0;}' > t.c
+          $CC t.c -ISDL/include -Lb -lSDL3 -o t
+          L=squashfs-root/usr/bin; f=$(readlink -f b/libSDL3.so.0)
+          try() { mkdir -p $1; cp $f $1/libSDL3.so.0; }
+          try plain
+          try newstrip; strip newstrip/libSDL3.so.0
+          try strip; $L/strip strip/libSDL3.so.0 || true
+          try rpath; $L/patchelf --set-rpath '$ORIGIN' rpath/libSDL3.so.0
+          try both; $L/strip both/libSDL3.so.0 || true; $L/patchelf --set-rpath '$ORIGIN' both/libSDL3.so.0
+          try newboth; strip newboth/libSDL3.so.0; $L/patchelf --set-rpath '$ORIGIN' newboth/libSDL3.so.0
+          for d in plain newstrip strip rpath both newboth; do echo "$d: $(LD_LIBRARY_PATH=$PWD/$d ./t 2>&1) rc=$?"; done
+          readelf -lSW plain/libSDL3.so.0 | head -90
