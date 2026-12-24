@@ -13,6 +13,7 @@
 #include <cstring>
 #include <map>
 #include <memory>
+#include <set>
 
 #include "app.hpp"
 #include "appcommands.hpp"
@@ -28,6 +29,12 @@
 #include "vim.hpp"
 
 namespace blit {
+
+// What the tab needs of a file: the lines with a hit and those beside them.
+struct ResultsLines {
+    std::map<u32, std::string> lines;  // (a \r at the end left off)
+    u64 count = 0;                     // how many the file has
+};
 
 struct ResultsTab {
     std::string title;
@@ -46,10 +53,16 @@ struct ResultsTab {
         std::string whole;  // the row as made
     };
     std::vector<Row> rows;
+    // The files' lines as the tab last showed them, by path (none: not read
+    // yet, or it cannot be). Read once, off the main thread (results_read);
+    // a file open in a tab is taken from there, each time the tab is made.
+    std::map<std::string, ResultsLines> kept;
+    bool reading = false;
 };
 
 namespace {
 
+constexpr const char* kChanged = " (changed since these results were listed: search again)";
 constexpr size_t kLongest = 2000;  // a line longer than this is shown cut
 
 // A file's name as a heading shows it: from the project folder, or from ~ (as the lists do).
@@ -68,44 +81,92 @@ std::string padded(u32 n, u32 width) {
     return std::string(width > s.size() ? width - s.size() : 0, ' ') + s;
 }
 
-// A file's text cut into lines (a \r before a \n left off).
-std::vector<std::string> split_lines(std::string_view text) {
-    std::vector<std::string> out;
+constexpr u64 kFileMost = 256u << 20;  // (a larger one is neither shown from nor changed)
+
+// The lines wanted of each file: a hit's, and one on each side.
+std::map<std::string, std::set<u32>> lines_wanted(const std::vector<ResultHit>& hits) {
+    std::map<std::string, std::set<u32>> out;
+    for (const ResultHit& h : hits) {
+        std::set<u32>& w = out[h.path];
+        if (h.line) w.insert(h.line - 1);
+        w.insert(h.line);
+        w.insert(h.line + 1);
+    }
+    return out;
+}
+
+// Those lines of a file's text. (The end of the last line starts none after it.)
+ResultsLines lines_in(std::string_view text, const std::set<u32>& wanted) {
+    ResultsLines out;
+    auto want = wanted.begin();
     size_t at = 0;
-    while (at <= text.size()) {
-        size_t nl = text.find('\n', at);
-        if (nl == std::string_view::npos) nl = text.size();
-        std::string_view l = text.substr(at, nl - at);
-        if (!l.empty() && l.back() == '\r') l.remove_suffix(1);
-        out.emplace_back(l);
+    for (u32 l = 0; at < text.size() || l == 0; ++l) {
+        const size_t nl = std::min(text.find('\n', at), text.size());
+        if (want != wanted.end() && *want == l) {
+            std::string_view line = text.substr(at, nl - at);
+            if (line.ends_with('\r')) line.remove_suffix(1);
+            out.lines.emplace(l, line);
+            ++want;
+        }
+        ++out.count;
         at = nl + 1;
     }
     return out;
 }
 
+ResultsLines lines_in(const Editor& ed, const std::set<u32>& wanted) {
+    ResultsLines out;
+    out.count = ed.buf.line_count();
+    if (out.count > 1 && ed.buf.line_start(out.count - 1) == ed.buf.size()) --out.count;
+    for (const u32 l : wanted) {
+        if (l >= out.count) break;
+        const u64 s = ed.buf.line_start(l);
+        std::string line = ed.buf.text(s, ed.line_end(l) - s);
+        if (line.ends_with('\r')) line.pop_back();
+        out.lines.emplace(l, std::move(line));
+    }
+    return out;
+}
+
+// Whether a file still has the lines at these places that the tab shows.
+bool still_listed(const ResultsTab& t, const std::string& path, const std::vector<u32>& places, const ResultsLines& now) {
+    const auto shown = t.kept.find(path);
+    return shown != t.kept.end() && std::ranges::all_of(places, [&](u32 l) {
+        const auto was = shown->second.lines.find(l), is = now.lines.find(l);
+        return was != shown->second.lines.end() && is != now.lines.end() && was->second == is->second;
+    });
+}
+
 }  // namespace
 
-bool App::results_lines(const std::string& path, std::vector<std::string>* lines) {
-    Pane* where = nullptr;
-    size_t at = 0;
-    if (find_open(path, &where, &at)) {
-        const Doc& d = *where->docs[at];
-        if (d.loading) return false;
-        const Buffer& b = d.ed.buf;
-        for (u64 l = 0; l < b.line_count(); ++l) {
-            const u64 s = b.line_start(l);
-            std::string t = b.text(s, d.ed.line_end(l) - s);
-            if (!t.empty() && t.back() == '\r') t.pop_back();
-            lines->push_back(std::move(t));
+// The files not open in a tab read for their lines, on a thread; until they
+// are here the tab shows each hit's line as it was found.
+void App::results_read(Doc& d) {
+    const std::shared_ptr<ResultsTab> t = d.results;
+    std::map<std::string, std::set<u32>> wanted = lines_wanted(t->hits);
+    std::erase_if(wanted, [&](const auto& w) {
+        Pane* where = nullptr;
+        size_t at = 0;
+        return find_open(w.first, &where, &at) && !where->docs[at]->loading;
+    });
+    if (wanted.empty()) return;
+    t->reading = true;
+    cpp_job([t, id = d.id, wanted = std::move(wanted)](std::stop_token stop) -> std::function<void(App&)> {
+        auto got = std::make_shared<std::map<std::string, ResultsLines>>();
+        for (const auto& [path, lines] : wanted) {
+            if (stop.stop_requested()) return {};
+            std::string text, why;
+            if (fs_read_whole(path, &text, &why, kFileMost, stop)) got->emplace(path, lines_in(text, lines));
         }
-        if (lines->size() > 1 && lines->back().empty()) lines->pop_back();
-        return true;
-    }
-    std::string text;
-    if (!fs_read(path, &text)) return false;
-    *lines = split_lines(text);
-    if (lines->size() > 1 && lines->back().empty()) lines->pop_back();  // (the last line's end: no line after it)
-    return true;
+        return [t, id, got](App& a) {
+            t->reading = false;
+            for (auto& [path, lines] : *got) t->kept.insert_or_assign(path, std::move(lines));
+            Doc* const tab = a.find_doc(id);
+            if (!tab || tab->results != t || tab->ed.modified()) return;  // (gone, made again, or with changes typed in it)
+            const u64 row = tab->ed.buf.line_of(tab->ed.cursor());
+            a.results_fill(*tab, static_cast<i64>(row), row < t->rows.size() ? t->rows[static_cast<size_t>(row)].hit : -1);
+        };
+    });
 }
 
 // "Open ... as a tab": what kind gathers, shown.
@@ -152,6 +213,7 @@ void App::results_show(const std::string& title, std::vector<ResultHit> hits, co
     Doc* d = view_tab(id, title.c_str());
     d->results = t;
     d->read_only = true;
+    results_read(*d);
     results_fill(*d, 0);
     const size_t n = t->hits.size(), files = t->files.size();
     notify(std::to_string(n) + (n == 1 ? " hit in " : " hits in ") + std::to_string(files) + (files == 1 ? " file" : " files") +
@@ -162,7 +224,8 @@ void App::results_show(const std::string& title, std::vector<ResultHit> hits, co
 // count), its lines with a hit and one on each side (numbered, a hit's
 // number with ":", what matched lit), "⋯" where lines are left out
 // between; a problem's message (a caller's name) under its line.
-void App::results_fill(Doc& d, i64 near_row) {
+// (hit: the cursor goes to that one's line, if it is one.)
+void App::results_fill(Doc& d, i64 near_row, i32 near_hit) {
     ResultsTab& t = *d.results;
     t.rows.clear();
     t.files.clear();
@@ -189,12 +252,16 @@ void App::results_fill(Doc& d, i64 near_row) {
         files[it->second].second.push_back(i);
     }
     const std::string* root = panel_root();
+    const std::map<std::string, std::set<u32>> wanted = lines_wanted(t.hits);
     for (auto& [path, idx] : files) {
         std::stable_sort(idx.begin(), idx.end(), [&](size_t a, size_t b) { return t.hits[a].line < t.hits[b].line; });
         const i32 fi = static_cast<i32>(t.files.size());
         t.files.push_back(path);
-        std::vector<std::string> lines;
-        const bool known = results_lines(path, &lines);
+        Pane* where = nullptr;
+        size_t at = 0;
+        if (find_open(path, &where, &at) && !where->docs[at]->loading) t.kept.insert_or_assign(path, lines_in(where->docs[at]->ed, wanted.at(path)));
+        const auto read = t.kept.find(path);
+        const bool known = read != t.kept.end();
         std::map<u32, std::vector<size_t>> on;  // the hits on each line
         for (const size_t i : idx) on[t.hits[i].line].push_back(i);
         if (!text.empty()) put({}, "", {});
@@ -205,8 +272,9 @@ void App::results_fill(Doc& d, i64 near_row) {
         std::vector<u32> show;  // the lines shown, in order
         for (const auto& [l, _] : on) {
             if (known) {
-                if (l >= lines.size()) continue;
-                for (u32 k = l == 0 ? 0 : l - 1; k <= l + 1 && k < lines.size(); ++k)
+                const u64 count = read->second.count;
+                if (l >= count) continue;
+                for (u32 k = l == 0 ? 0 : l - 1; k <= l + 1 && k < count; ++k)
                     if (show.empty() || show.back() < k) show.push_back(k);
             } else {
                 show.push_back(l);
@@ -220,7 +288,7 @@ void App::results_fill(Doc& d, i64 near_row) {
             if (s > 0 && show[s - 1] + 1 < l) put({}, "  " + std::string(width, ' ') + "  \xE2\x8B\xAF", {{0u, u8{4}}});  // ⋯
             const auto hit = on.find(l);
             const bool is_hit = hit != on.end();
-            std::string line = known ? lines[l] : t.hits[hit->second.front()].text;
+            std::string line = known ? read->second.lines.at(l) : t.hits[hit->second.front()].text;
             ResultsTab::Row r;
             r.file = fi, r.line = l, r.hit = is_hit ? static_cast<i32>(hit->second.front()) : -1;
             if (line.size() > kLongest) line = line.substr(0, kLongest) + "\xE2\x80\xA6", r.cut = true;
@@ -255,6 +323,8 @@ void App::results_fill(Doc& d, i64 near_row) {
     if (t.rows.empty()) put({}, "No hits left", {{0u, u8{4}}});
     // (The cursor on the hit at that row or after it, else the last before it.)
     i64 to = -1;
+    for (size_t r = 0; near_hit >= 0 && r < t.rows.size() && to < 0; ++r)
+        if (t.rows[r].hit == near_hit) to = static_cast<i64>(r);
     for (size_t r = static_cast<size_t>(std::max<i64>(near_row, 0)); r < t.rows.size() && to < 0; ++r)
         if (t.rows[r].hit >= 0) to = static_cast<i64>(r);
     for (size_t r = std::min<size_t>(static_cast<size_t>(std::max<i64>(near_row, 0)), t.rows.size()); r-- > 0 && to < 0;)
@@ -326,13 +396,16 @@ bool App::results_key(const SDL_KeyboardEvent& k) {
     return true;
 }
 
-// A search's replace, on the lines of the hits left only.
+// A search's replace, on the lines of the hits left only: each still as the
+// tab shows it, or nothing is replaced (a line put in above would have
+// another one changed).
 void App::results_replace() {
     Doc* d = pane_->doc;
     if (!d || !d->results) return notify("No results tab in front");
     ResultsTab& t = *d->results;
     if (!t.can_replace) return notify("These results have nothing to replace with: search in files with \"Replace with\" there, then open them as a tab");
     if (t.editing && d->ed.modified()) return notify("The tab has changes of its own: save them, or stop editing it, first");
+    if (t.reading) return notify("The files are still being read: replace once their lines are shown", 1);
     std::map<std::string, std::vector<u32>> lines;
     for (const ResultHit& h : t.hits) lines[h.path].push_back(h.line);
     size_t n_lines = 0;
@@ -360,12 +433,17 @@ void App::results_replace() {
         if (find_open(path, &where, &at)) {
             const Doc& od = *where->docs[at];
             if (od.read_only || od.loading) failed.push_back(leaf_of(path) + (od.read_only ? " (read only)" : " (still loading)"));
+            else if (!still_listed(t, path, ls, lines_in(od.ed, {ls.begin(), ls.end()}))) failed.push_back(leaf_of(path) + kChanged);
             else tabs.emplace_back(od.id, &ls);
             continue;
         }
-        std::string text;
-        if (!fs_read(path, &text)) {
+        std::string text, why;
+        if (!fs_read_whole(path, &text, &why, kFileMost, {})) {
             failed.push_back(leaf_of(path) + " (cannot be read)");
+            continue;
+        }
+        if (!still_listed(t, path, ls, lines_in(text, {ls.begin(), ls.end()}))) {
+            failed.push_back(leaf_of(path) + kChanged);
             continue;
         }
         std::vector<u64> starts = {0};
@@ -420,6 +498,7 @@ void App::results_replace() {
     const std::string unsaved = save_changed(clean, dirty);
     for (FilesUndo::Open& o : undo.open)
         if (o.saved && find_doc(o.doc) && find_doc(o.doc)->ed.modified()) o.saved = false;  // (not saved after all)
+    if (Doc* back = find_doc(tab)) results_wrote(*back->results, undo.tx);
     files_keep(std::move(undo));
     if (Doc* back = find_doc(tab)) {
         Pane* where = nullptr;
@@ -434,6 +513,13 @@ void App::results_replace() {
     notify("Replaced " + std::to_string(hits) + (hits == 1 ? " hit in " : " hits in ") + std::to_string(changed) + (changed == 1 ? " file" : " files") + unsaved);
 }
 
+// Files just written: their lines, for the next time the tab is made.
+void App::results_wrote(ResultsTab& t, const FileTx& tx) {
+    const std::map<std::string, std::set<u32>> wanted = lines_wanted(t.hits);
+    for (const FileStep& s : tx.steps)
+        if (const auto w = wanted.find(s.path); w != wanted.end()) t.kept.insert_or_assign(s.path, lines_in(s.after, w->second));
+}
+
 // Edited in place, or read only again (what was changed and not saved going).
 void App::results_edit() {
     Doc* d = pane_->doc;
@@ -442,6 +528,7 @@ void App::results_edit() {
     t.editing = !t.editing;
     d->read_only = !t.editing;
     if (!t.editing) {
+        results_read(*d);  // (as the files are now)
         results_fill(*d, static_cast<i64>(d->ed.buf.line_of(d->ed.cursor())));
         return notify("The results are read only again");
     }
@@ -526,8 +613,8 @@ bool App::results_save(Doc& d) {
             else tabs.emplace_back(od.id, &changes);
             continue;
         }
-        std::string text;
-        if (!fs_read(path, &text)) {
+        std::string text, why;
+        if (!fs_read_whole(path, &text, &why, kFileMost, {})) {
             failed.push_back(leaf_of(path) + " (cannot be read)");
             continue;
         }
@@ -593,6 +680,7 @@ bool App::results_save(Doc& d) {
     const std::string unsaved = save_changed(clean, dirty);
     for (FilesUndo::Open& o : undo.open)
         if (o.saved && find_doc(o.doc) && find_doc(o.doc)->ed.modified()) o.saved = false;  // (not saved after all)
+    if (Doc* back = find_doc(tab)) results_wrote(*back->results, undo.tx);
     if (!undo.tx.empty() || undo.open.size() > 1) files_keep(std::move(undo));
     if (Doc* back = find_doc(tab)) {
         Pane* where = nullptr;

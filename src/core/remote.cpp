@@ -2845,6 +2845,10 @@ bool Remote::snapshot(const std::string& path, bool deep, u32 most, const std::v
 
 bool Remote::grep(u32 walk_id, const std::vector<u32>* only, const std::string& typed, u64 most_bytes, u32 most_lines, std::vector<FindHit>* hits,
                   std::vector<u32>* hit_files, bool* capped, const std::function<bool()>& stopped) {
+    if (only && only->empty()) {  // (no file to look in: asked there, none named means every one)
+        hits->clear(), hit_files->clear(), *capped = false;
+        return true;
+    }
     if (impl_->is_tree) {
         Impl::TreeWalk w;
         {

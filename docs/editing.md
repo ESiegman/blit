@@ -648,7 +648,8 @@ worked in, `:cd DIR` opens another, `:term` opens a terminal (`:term
 make test` runs it), `:make` runs the build task (`:make args`, make with
 them in a terminal), `:windo CMD` runs a command in each split and
 `:bufdo CMD` in each tab of this one, and `:changes` shows the change list.
-`:sort` sorts lines (`!` backwards, `i` case ignored, `u` one of each, `n`
+`:sort` sorts lines (`!` backwards, `i` case ignored, `u` one of each line
+there is twice or more, `n`
 by the number in each, `x` hexadecimal, `f` floating point, `b` binary,
 `o` octal, `/pattern/` by what follows the match, or with `r` by the match
 itself). `:!command` runs a shell command in the file's folder (on its
@@ -657,7 +658,10 @@ a line. With a range (`:'<,'>!sort`, `:%!jq .`) the lines go to it and
 its output takes their place; `:r !command` puts its output under the
 line, `:w !command` gives it the lines and shows what it said. `:saveas
 NAME` (`:sav`) writes the file there and the tab becomes that file (with
-no name it asks for one); `:e` of a file in a folder not there yet opens
+no name it asks for one), as `:w NAME` does too; neither writes over
+another file that is there without a `!` (`:w! NAME`, `:saveas! NAME`).
+A name typed with `./`, `../` or `//` in it is the same file as without
+them: it has one tab. `:e` of a file in a folder not there yet opens
 it new, and saving it makes the folder. `:ls`
 (`:buffers`, `:files`), `:reg` (`:di`), `:marks` and `:jumps` show their
 lists in a box.

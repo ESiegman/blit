@@ -204,6 +204,8 @@ RemoteFiles::RemoteFiles() : impl_(std::make_unique<Impl>()) {
             std::string there;
             RemoteStat st;
             if (const std::shared_ptr<Remote> r = connection(s.path, &there, stop); !r) d.error = remote_error(s.path), d.offline = true;
+            else if (s.fresh && r->stat(there, &st) && st.kind)
+                d.error = "a file of that name is there already (:w! NAME writes over it)";
             else if (s.known && r->stat(there, &st) && st.kind == 1 && st.modified_ns != s.known && st.modified_ns != written[s.path])
                 d.moved = true, d.modified = st.modified_ns;  // (asked about first)
             else {

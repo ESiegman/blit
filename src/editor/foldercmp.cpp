@@ -57,6 +57,14 @@ std::vector<FolderDiffRow> folder_diff_read(std::string_view out, const std::str
     return rows;
 }
 
+std::string folder_diff_why(int status, std::string_view out, std::string_view err, const std::vector<FolderDiffRow>& rows) {
+    const auto first = [](std::string_view s) { return std::string(s.substr(0, s.find('\n'))); };
+    if (status == 0) return {};
+    if (status == 1) return rows.empty() ? "The folders differ, but what diff said of it could not be read: " + first(out) : std::string();
+    const std::string said = first(!err.empty() ? err : rows.empty() ? out : std::string_view());
+    return (rows.empty() ? "The folders could not be compared" : "Not everything could be compared") + (said.empty() ? std::string(rows.empty() ? ": diff could not be run" : "") : ": " + said);
+}
+
 namespace {
 
 constexpr u64 kComparedMost = 1ull << 30;  // (a file larger than this is said to differ)

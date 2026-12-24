@@ -1721,7 +1721,9 @@ file, and `dd` drops it (on a heading, every hit in that file), so that
 **Replace in the hits left** (for a search made with Replace with there)
 replaces only on the lines still listed, asked first, a file open in a tab
 changed in one undo step and saved, as above, all or none; the tab then
-shows what the lines have become.
+shows what the lines have become. If a line is no longer what the tab
+lists (its file was changed since), nothing is replaced, and the bottom
+line says which file: search again.
 
 **Edit the results in place** makes the tab one to type in: change the
 lines (leave their numbers, the headings and the rest as they are), and

@@ -552,6 +552,16 @@ def test_two_instances(t):
     t.check("the second chosen: top.u_b.q added", ">  top.u_b.q[3:0] = 0 hex" in got.split(" ;; sim.vcd")[-1], True)
 
 
+def test_drivers_after_a_comment_that_is_none(t):
+    # A /* after // or in a string starts no comment: the lines after it are read.
+    t.init(INIT + 'blit.opt.hdl.drivers = "text"\n')
+    t.write("c/m.sv", 'module m(input logic a, output logic q);\n  logic n; // from src/*.sv\n  assign n = a;\n  initial $display("/*");\n  assign q = n; /* n\n  n */ \nendmodule\n')
+    t.write("c/files.f", "m.sv\n")
+    p = t.path("c")
+    got = run(t, "workdir:%s;vim:2Gfn;command:Show the drivers and loads of the signal at the cursor;settle;frame;finddump" % p, p + "/m.sv", cwd=p)
+    t.check("driven and read after them, and not in a comment", got.split(" ;; ")[-1].rstrip(), "pick [] 2 : >drives  3: assign n = a; reads   5: assign q = n;")
+
+
 def test_drivers_in_a_state_machine(t):
     t.write("u/uart_rx.sv", UART)
     t.write("u/files.f", "uart_rx.sv\n")

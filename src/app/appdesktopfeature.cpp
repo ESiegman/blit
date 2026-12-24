@@ -150,18 +150,19 @@ std::string sudo_copy(const std::string& from, const std::string& to, const std:
         return r.code < 0 && r.out.empty() ? way + " could not be run" : last_line(r.out);
     }
     if (Lsp::find_program("sudo").empty()) return "neither pkexec nor sudo is installed";
-    // Without a password first (sudo may need none, or remember one).
-    Ran r = run_local({"sudo", "-n", "/bin/sh", "-c", kCopyOver, "sh", from, to}, {}, stop);
+    // Without a password first (sudo may need none, or remember one). In
+    // English, whatever the system speaks: what it says is read here.
+    Ran r = run_local({"env", "LC_ALL=C", "sudo", "-n", "/bin/sh", "-c", kCopyOver, "sh", from, to}, {}, stop);
     if (r.code == 0) return {};
-    if (r.out.find("password") == std::string::npos) return last_line(r.out);
+    if (r.out.find("password") == std::string::npos && r.out.find("authentication is required") == std::string::npos) return last_line(r.out);
     std::optional<std::string> password = Remote::ask("", "sudo's password, to save " + name, true, stop);
     if (!password) return "called off";
     std::string input = *password + "\n";
     wipe(*password);
-    r = run_local({"sudo", "-k", "-S", "-p", "", "/bin/sh", "-c", kCopyOver, "sh", from, to}, input, stop);
+    r = run_local({"env", "LC_ALL=C", "sudo", "-k", "-S", "-p", "", "/bin/sh", "-c", kCopyOver, "sh", from, to}, input, stop);
     wipe(input);
     if (r.code == 0) return {};
-    if (r.out.find("incorrect password") != std::string::npos || r.out.find("Sorry, try again") != std::string::npos) return "the password was not right";
+    if (r.out.find("incorrect password") != std::string::npos || r.out.find("Sorry, try again") != std::string::npos || r.out.find("incorrect authentication") != std::string::npos) return "the password was not right";
     return last_line(r.out);
 }
 

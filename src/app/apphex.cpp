@@ -348,7 +348,7 @@ void App::hex_open(const std::string& want, i64 offset) {
     std::string path = want.empty() ? pane_->doc->ed.path : want;
     if (path.empty() && pane_->doc->hex) path = pane_->doc->hex->path;
     if (path.empty()) return notify("Open as hex: the tab in front has no file");
-    path = full_path(path);
+    path = plain_path(full_path(path));
     if (const Doc* open = hex_doc(path)) {  // (open already: to its tab)
         Pane* where = nullptr;
         size_t at = 0;

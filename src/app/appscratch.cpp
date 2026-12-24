@@ -5,8 +5,11 @@
 // crash with the other unsaved text (App::snap_save). Closing the tab and saying not to save it
 // is what lets it go.
 #include <dirent.h>
+#include <fcntl.h>
+#include <unistd.h>
 
 #include <algorithm>
+#include <cerrno>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -67,9 +70,21 @@ bool ScratchFeature::keep() {
     int n = 0;  // (the last number there)
     for (const std::string& name : kept_names(dir)) n = std::max(n, std::atoi(name.c_str() + std::strlen("scratch-")));
     for (const std::string& text : texts) {
-        char name[48];
-        std::snprintf(name, sizeof name, "/scratch-%03d.txt", ++n);
-        ok = ok && safe_write(dir + name, text, &err, SafeWrite::kForce) == SafeWrite::kOpen;
+        if (!ok) break;
+        // (Its name taken first: another blit quitting at the same moment
+        // writes under others.)
+        std::string path;
+        int fd = -1;
+        do {
+            char name[48];
+            std::snprintf(name, sizeof name, "/scratch-%03d.txt", ++n);
+            path = dir + name;
+            fd = ::open(path.c_str(), O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC, 0600);
+        } while (fd < 0 && errno == EEXIST);
+        if (fd < 0) err = errno_text(errno);
+        else ::close(fd);
+        ok = fd >= 0 && safe_write(path, text, &err, SafeWrite::kForce) == SafeWrite::kOpen;
+        if (fd >= 0 && !ok) ::unlink(path.c_str());
     }
     if (!ok) return status_.notify("The scratch tabs were not all kept: " + err, 1), false;
     for (const std::string& file : taken_files()) std::remove(file.c_str());
