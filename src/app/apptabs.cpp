@@ -18,6 +18,7 @@
 #include "appemb.hpp"
 #include "appgit.hpp"
 #include "appremote.hpp"
+#include "appscriptdocs.hpp"
 #include "appshare.hpp"
 #include "apptest.hpp"
 #include "git.hpp"
@@ -37,7 +38,7 @@ namespace {
 constexpr u32 kMaxLabel = 32;  // columns of a tab's name before it is cut short
 constexpr u32 kBlameCols = 32;  // width of the blame column, when it is on
 
-std::string_view base_name(std::string_view path) {
+std::string_view name_in(std::string_view path) {
     const size_t slash = path.find_last_of("/\\");
     return slash == std::string_view::npos ? path : path.substr(slash + 1);
 }
@@ -105,7 +106,7 @@ Doc* App::find_doc(u64 id, Pane** pane, size_t* index) {
 bool App::find_open(const std::string& full, Pane** pane, size_t* index) const {
     auto look = [&](Pane* p) {
         for (size_t i = 0; i < p->docs.size(); ++i)
-            if (!p->docs[i]->ed.path.empty() && full_path(p->docs[i]->ed.path) == full) {
+            if (const Doc& d = *p->docs[i]; d.given.empty() ? !d.ed.path.empty() && full_path(d.ed.path) == full : d.given == full) {
                 *pane = p;
                 *index = i;
                 return true;
@@ -202,7 +203,7 @@ void App::views_edited(Doc& d, u64 start, u64 old_end, u64 new_end) {
 // What can show in two splits at once: a file's text. (A terminal, a
 // profile, a preview, a picture or a PDF has one view, with state of its own.)
 bool App::shareable(const Doc& d) const {
-    return d.has_own_text() && !d.gitview && d.title.empty() && !d.ed.path.empty();
+    return d.has_own_text() && !d.gitview && (!d.given.empty() || (d.title.empty() && !d.ed.path.empty()));
 }
 
 // Shows, in the focused split, a file another split shows: the same
@@ -335,10 +336,11 @@ bool App::tab_close(size_t i, bool force, bool quit_if_last) {
         return true;
     }
     if (!force && pane_->docs[i]->term && !term_may_close(i)) return false;  // a program still running there (appterm.cpp)
+    if (!force && script_docs().hold_close(*pane_->docs[i])) return false;  // (or a script's document being saved)
     if (!force && i < pane_->docs.size() && remote().hold_close(*pane_->docs[i])) return false;  // a save to another machine under way: closing waits for it (appremote.cpp)
     if (pane_->docs[i]->ed.modified() && !force && !pane_->docs[i]->rebase && !sharing().owned(*pane_->docs[i])) {  // (a shared file's copy: the host keeps it)  // (a rebase's to-do closed: nothing done, nothing to save)
         tab_show(i);  // what the question is about
-        const std::string name(pane_->doc->ed.path.empty() ? std::string_view("this new file") : base_name(pane_->doc->ed.path));
+        const std::string name(!pane_->doc->given.empty() ? std::string_view(pane_->doc->title) : pane_->doc->ed.path.empty() ? std::string_view("this new file") : name_in(pane_->doc->ed.path));
         const std::string what = "Save the changes to " + name + " before closing it?";
         const SDL_MessageBoxButtonData buttons[] = {
             {SDL_MESSAGEBOX_BUTTON_RETURNKEY_DEFAULT, 1, "Save"},
@@ -360,7 +362,7 @@ bool App::tab_close(size_t i, bool force, bool quit_if_last) {
         SDL_ShowMessageBox(&box, &hit);
         if (hit == 0) return false;
         if (hit == 1) {
-            if (pane_->doc->ed.path.empty()) {
+            if (pane_->doc->address().empty()) {
                 // It needs a name first. The save dialog answers later, and
                 // the tab closes then (see the handling of user event 1).
                 close_after_save_ = true;
@@ -368,7 +370,7 @@ bool App::tab_close(size_t i, bool force, bool quit_if_last) {
                 return false;
             }
             save();
-            if (i < pane_->docs.size() && remote().hold_close(*pane_->docs[i])) return false;  // (to another machine: it closes once that is written)
+            if (i < pane_->docs.size() && (remote().hold_close(*pane_->docs[i]) || script_docs().hold_close(*pane_->docs[i]))) return false;  // (to another machine, or by a script: it closes once that is written)
             if (pane_->doc->ed.modified()) {  // it would not save (or asks first: it closes once saved over what is on disk)
                 if (pane_->doc->disk_moved) close_after_ask_ = pane_->doc->id;
                 return false;
@@ -610,9 +612,9 @@ std::vector<std::string> App::tab_labels(const Pane& p) const {
             labels[i] = "untitled";
             continue;
         }
-        const std::string_view name = base_name(path);
+        const std::string_view name = name_in(path);
         bool twice = false;
-        for (size_t k = 0; k < p.docs.size() && !twice; ++k) twice = k != i && base_name(p.docs[k]->ed.path) == name;
+        for (size_t k = 0; k < p.docs.size() && !twice; ++k) twice = k != i && name_in(p.docs[k]->ed.path) == name;
         // (A long one cut to its last columns: that is where names differ.)
         labels[i] = fit_text(twice ? with_folder(path) : name, kMaxLabel, true);
         if (p.docs[i]->gone) labels[i] += " (deleted)";
@@ -741,7 +743,7 @@ void App::tabs_layout(int w, int h, FrameDesc& fd, bool focused) {
             const TabBar::Span& s = t.spans[i];
             if (s.x1 <= t.scroll || s.x0 - t.scroll >= static_cast<int>(cols)) continue;
             const bool front = i == pane_->tab, changed = pane_->docs[i]->ed.modified();
-            const FileIcon ic = file_icon(base_name(pane_->docs[i]->title.empty() ? pane_->docs[i]->ed.path : pane_->docs[i]->title), false, false);
+            const FileIcon ic = file_icon(name_in(pane_->docs[i]->title.empty() ? pane_->docs[i]->ed.path : pane_->docs[i]->title), false, false);
             if (u32* a = cell(s.x0 + 1), *b = cell(s.x0 + 2); a && b) {
                 if (nerd) {
                     *a = (font.glyph(ic.nerd) & (Font::kWide - 1)) | (ic.ink << kCellInkShift);

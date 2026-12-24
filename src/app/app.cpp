@@ -103,6 +103,9 @@
 #include "appdoccomment.hpp"
 #include "appcolour.hpp"
 #include "appexits.hpp"
+#include "appscriptdocs.hpp"
+#include "appscriptmarks.hpp"
+#include "scriptdoc.hpp"
 #include "appir.hpp"
 #include "appirgraph.hpp"
 #include "appmemmap.hpp"
@@ -1175,7 +1178,8 @@ bool App::open_place(const OpenAsk& f) {
     return true;
 }
 
-// A file from another machine is in its tab: what opening a file starts.
+// A file from another machine, or a script's document, is in its tab: what
+// opening a file starts.
 void App::remote_opened(Pane& p, Doc& d, bool fresh) {
     d.loading = d.read_only = false;
     text_note(d);  // (a large file, invisible characters, mixed line ends: said)
@@ -1213,7 +1217,7 @@ void App::remote_opened(Pane& p, Doc& d, bool fresh) {
         if (jumped && &d == pane_->doc) jump_landed();
     }
     if (script_) script_opened(d.id, fresh);
-    if (rwatch_ && !rwatch_->root().empty()) rwatch_->file(d.ed.path);  // (heard as it is written there)
+    if (rwatch_ && !rwatch_->root().empty() && d.given.empty()) rwatch_->file(d.ed.path);  // (heard as it is written there)
     snap_remote_opened(d);  // (unsaved changes kept when blit last ran: put back)
 }
 
@@ -1225,7 +1229,11 @@ void App::remote_opened(Pane& p, Doc& d, bool fresh) {
 // `must_exist`: a file that is not there is not a new one to make; it is
 // said so (another machine's, when its answer comes), and no tab is left.
 bool App::open_path(const char* p, bool must_exist) {
-    const std::string full = full_path(p);
+    ScriptAddress given;  // (a document a script provides, lua://NAME/...: appscriptdocs.cpp)
+    std::string why;
+    const bool scripted = script_address(p);
+    if (scripted && !script_address_read(p, &given, &why)) return notify(why, 1), false;
+    const std::string full = scripted ? given.text() : full_path(p);
     remote().unreached_drop(full);
     // (The keyboard in the reference slot: what is pinned there stays, the file opens where the keyboard came from.)
     if (Pane* r = ref_pane(); r && pane_ == r && !ref_filling_)
@@ -1241,8 +1249,8 @@ bool App::open_path(const char* p, bool must_exist) {
         tab_show(have);
         return true;
     }
-    if (!is_remote(full) && is_array_folder(full)) return tables().open(full);  // a Zarr store, a folder: its arrays (arraystore.hpp)
-    if (SDL_PathInfo info; must_exist && !is_remote(full) && (!SDL_GetPathInfo(p, &info) || info.type != SDL_PATHTYPE_FILE)) {
+    if (!scripted && !is_remote(full) && is_array_folder(full)) return tables().open(full);  // a Zarr store, a folder: its arrays (arraystore.hpp)
+    if (SDL_PathInfo info; must_exist && !scripted && !is_remote(full) && (!SDL_GetPathInfo(p, &info) || info.type != SDL_PATHTYPE_FILE)) {
         notify("No file " + full, 1);
         return false;
     }
@@ -1251,8 +1259,8 @@ bool App::open_path(const char* p, bool must_exist) {
     if (Pane* to = open_target(); to != pane_) focus_pane(to);
     // (A Git LFS pointer, the file not fetched: as text, whatever its name says it is, and said so.)
     LfsPointer lfs;
-    const bool pointer = !is_remote(full) && lfs_pointer_here(full, &lfs);
-    if (!pointer) {
+    const bool pointer = !scripted && !is_remote(full) && lfs_pointer_here(full, &lfs);
+    if (!pointer && !scripted) {
     if (!text_open_ && TableTabs::is_data_path(full) && !array_name_only(full)) return tables().open(full);  // an .npz, Parquet, a workbook, a file of arrays: the table view (datafile.hpp)
     if (data_kind(full) == DataKind::kNpy && npy_as_table(full)) return tables().open(full);  // an array that is not a picture's shape: its table
     if (ImageTabs::is_data_path(full)) return images().open(full, true);  // a picture read as data: the inspector (inspect.hpp)
@@ -1273,8 +1281,12 @@ bool App::open_path(const char* p, bool must_exist) {
     auto fresh = std::make_shared<Doc>();
     fresh->ed.tab_width = cfg_.tab_width;
     std::string err;
-    const bool remote = is_remote(full);
-    if (remote) {  // another machine's: its tab now, and the file when it comes (appremote.cpp)
+    const bool remote = !scripted && is_remote(full);
+    if (scripted) {  // a script's: its tab now, and its text when the script gives it
+        fresh->given = full;
+        fresh->title = given.title();
+        fresh->loading = fresh->read_only = true;
+    } else if (remote) {  // another machine's: its tab now, and the file when it comes (appremote.cpp)
         fresh->ed.path = full;
         fresh->loading = fresh->read_only = true;
         fresh->must_exist = must_exist;
@@ -1301,13 +1313,13 @@ bool App::open_path(const char* p, bool must_exist) {
         }
         fresh->ed.path = p;  // a new file: created on first save
     }
-    if (!remote && SDL_GetPathInfo(p, nullptr)) recent_add(p, false);  // (one that is there: a new one is not, yet)
-    if (!remote) fresh->disk_stamp = file_stamp(p);
+    if (!remote && !scripted && SDL_GetPathInfo(p, nullptr)) recent_add(p, false);  // (one that is there: a new one is not, yet)
+    if (!remote && !scripted) fresh->disk_stamp = file_stamp(p);
     // (A text report blit wrote in its cache, OpenMP's, a topology's ...: read as one.)
     static const std::string cache = cache_dir() + "/";
-    if (!remote && full.starts_with(cache) && full.ends_with(".txt")) fresh->report = fresh->read_only = fresh->no_numbers = true;
+    if (!remote && !scripted && full.starts_with(cache) && full.ends_with(".txt")) fresh->report = fresh->read_only = fresh->no_numbers = true;
     fresh->id = next_doc_id_++;
-    const bool reuse = pane_->doc->ed.path.empty() && !pane_->doc->ed.modified() && pane_->doc->ed.buf.size() == 0 && !pane_->doc->read_only;  // (not a profile's tab)
+    const bool reuse = pane_->doc->address().empty() && !pane_->doc->ed.modified() && pane_->doc->ed.buf.size() == 0 && !pane_->doc->read_only;  // (not a profile's tab)
     size_t at = pane_->tab + 1;
     if (reuse) {
         lsp().stop_lsp();
@@ -1327,7 +1339,7 @@ bool App::open_path(const char* p, bool must_exist) {
         lsp_pending_ = true;
         grammars_pending_ = true;
     }
-    if (!remote) {
+    if (!remote && !scripted) {
         // Colours start for it now, wherever it is.
         Doc* front = pane_->doc;
         pane_->doc = pane_->docs[at].get();
@@ -1337,6 +1349,7 @@ bool App::open_path(const char* p, bool must_exist) {
     tab_show(at);
     pick_theme();
     dirty_ = true;
+    if (scripted) return script_docs().opened(*pane_->docs[at]), true;  // (the scripts hear of it when its text is here)
     if (!remote) watch_files();  // (heard of if another program writes it, wherever it is)
     if (remote) this->remote().load(*pane_->docs[at], false);  // (the scripts hear of it when it is here)
     else if (script_) script_opened(pane_->doc->id, pane_->doc->disk_stamp == 0);  // (BufReadPost or BufNewFile, and FileType, at the next tick)
@@ -1453,6 +1466,12 @@ bool App::save() {
     if (pane_->doc->diagram)
         if (const Doc* text = find_doc(diagram_tabs().follows(*pane_->doc)); text && !text->ed.path.empty() && !text->read_only) return save_docs({text->id}), !text->ed.modified();  // (a file's diagram: the file)
     if (pane_->doc->read_only) return false;  // a diff is not a file
+    if (!pane_->doc->given.empty()) {  // a script's document: the script saves it (appscriptdocs.cpp)
+        const u64 id = pane_->doc->id;
+        if (script_ && !script_write(false, id)) return false;  // (BufWritePre, and the "save" pipe)
+        Doc* const d = find_doc(id);
+        return d && script_docs().save(*d);
+    }
     if (pane_->doc->hex) {  // a hex view: its rows as the file's bytes (apphex.cpp)
         std::string err;
         if (!hex_save(*pane_->doc, &err)) return tell(SDL_MESSAGEBOX_ERROR, err.c_str()), false;
@@ -1591,7 +1610,7 @@ void App::save_all() {
     std::vector<u64> wanted;
     for (const std::unique_ptr<Pane>& p : panes_)
         for (const std::shared_ptr<Doc>& d : p->docs)
-            if (d->ed.modified() && !d->ed.path.empty() && !d->read_only && std::ranges::find(wanted, d->id) == wanted.end()) wanted.push_back(d->id);
+            if (d->ed.modified() && !d->address().empty() && !d->read_only && std::ranges::find(wanted, d->id) == wanted.end()) wanted.push_back(d->id);
     save_docs(wanted);
 }
 
@@ -1732,7 +1751,7 @@ void App::request_quit() {
     std::vector<std::string> names;  // of the files with changes, in the order of their tabs
     Pane* first_pane = nullptr;
     size_t first = 0;
-    auto unsaved_doc = [&](const Doc& d) { return d.ed.modified() && !remote().saving_all(d) && !scratch().kept(d) && !d.rebase && !sharing().owned(d); };  // (a scratch tab is kept, a rebase's to-do not saved: nothing to ask)
+    auto unsaved_doc = [&](const Doc& d) { return d.ed.modified() && !remote().saving_all(d) && !script_docs().saving_all(d) && !scratch().kept(d) && !d.rebase && !sharing().owned(d); };  // (a scratch tab is kept, a rebase's to-do not saved: nothing to ask)
     for (size_t k = panes_.size(); k-- > 0;)
         for (size_t i = panes_[k]->docs.size(); i-- > 0;)
             if (unsaved_doc(*panes_[k]->docs[i])) ++unsaved, first_pane = panes_[k].get(), first = i;
@@ -1742,12 +1761,16 @@ void App::request_quit() {
                                           : std::to_string(busy) + " programs are still running in terminals.";
     if (!unsaved) {
         if (busy && !confirm(running + (busy == 1 ? " Quit and end it?" : " Quit and end them?"), "Quit")) return;
-        if (remote().hold_quit(true)) return;
+        if (remote().hold_quit(true) || script_docs().hold_quit(true)) return;
         running_ = false;
         return;
     }
     for (Doc* d : open_docs()) {
             if (!unsaved_doc(*d)) continue;
+            if (!d->given.empty()) {
+                names.push_back(d->title);
+                continue;
+            }
             if (d->ed.path.empty()) {
                 ++unnamed;
                 continue;
@@ -1786,6 +1809,7 @@ void App::request_quit() {
     SDL_ShowMessageBox(&box, &hit);
     if (hit == 2) {
         if (remote().hold_quit(false)) return;  // (saves already under way are still waited for)
+        if (script_docs().hold_quit(false)) return void(quit_discard_ = true);
         quit_discard_ = true;  // (no snapshot of what was not saved)
         running_ = false;
     } else if (hit == 1) {
@@ -1798,7 +1822,7 @@ void App::request_quit() {
         quit_after_ask_ = false;
         for (size_t k = 0; k < panes_.size(); ++k)
             for (size_t i = 0; i < panes_[k]->docs.size(); ++i) {
-                if (!unsaved_doc(*panes_[k]->docs[i]) || panes_[k]->docs[i]->ed.path.empty()) continue;
+                if (!unsaved_doc(*panes_[k]->docs[i]) || panes_[k]->docs[i]->address().empty()) continue;
                 focus_pane(panes_[k].get());
                 tab_show(i);
                 saving_all_ = quit_after_ask_;
@@ -1808,7 +1832,7 @@ void App::request_quit() {
                     quit_after_ask_ = true;
                     continue;
                 }
-                if (pane_->doc->ed.modified() && !remote().saving(pane_->doc->id)) {  // it would not save: stay
+                if (pane_->doc->ed.modified() && !remote().saving(pane_->doc->id) && !script_docs().saving(pane_->doc->id)) {  // it would not save: stay
                     quit_after_ask_ = false;
                     return;
                 }
@@ -1816,14 +1840,14 @@ void App::request_quit() {
         if (quit_after_ask_) return;
         for (size_t k = 0; k < panes_.size(); ++k)
             for (size_t i = 0; i < panes_[k]->docs.size(); ++i) {
-                if (!panes_[k]->docs[i]->ed.modified() || remote().saving(panes_[k]->docs[i]->id) || panes_[k]->docs[i]->rebase) continue;
+                if (!panes_[k]->docs[i]->ed.modified() || remote().saving(panes_[k]->docs[i]->id) || script_docs().saving(panes_[k]->docs[i]->id) || panes_[k]->docs[i]->rebase) continue;
                 focus_pane(panes_[k].get());
                 tab_show(i);
                 quit_after_save_ = true;
                 save();
                 return;
             }
-        if (remote().hold_quit(true)) return;  // (once they are written, what is still not saved is asked about again)
+        if (remote().hold_quit(true) || script_docs().hold_quit(true)) return;  // (once they are written, what is still not saved is asked about again)
         running_ = false;
     }
 }
@@ -2427,7 +2451,8 @@ void App::layout(int w, int h, FrameDesc& fd) {
         snap_note();        // (and its unsaved text, a while from now)
     }
     spelling().marks(fd);    // words not known, underlined
-    if (script_ && first) script_layout(w, h, fd);  // marks, boxes and messages of the scripts'
+    if (script_) script_marks().draw(fd);  // the scripts' marks
+    if (script_ && first) script_layout(w, h, fd);  // and their boxes and messages
     profiling().prof_marks(fd);  // inline performance labels (after a server's and the scripts' notes)
     assembly().isa_marks(fd);   // GPU kernels' registers and memory after their definitions
     hdl().hdl_wave_marks(fd, *font_);  // the values at a wave tab's cursor, after the design's lines that name them
@@ -3945,7 +3970,7 @@ bool App::loop_once(int block_ms) {
         // until the mouse has rested long enough for a hover popup, or a
         // scroll thumb has been left alone long enough to fade.
         int wait = -1;
-        for (const int ms : {device_wait_ms(), lsp().lsp_wait_ms(), git().wait_ms(), fx_wait_ms(), minimap_wait_ms(), spelling().wait_ms(), watch_wait_ms(), notebooks().wait_ms(), proj_boxes().wait_ms(), profiles_wait_ms(), build_wait_ms(), tcl().wait_ms(), snap_wait_ms(), terms().guess_wait_ms(), ila().wait_ms(), lab_wait_ms(), leader().wait_ms(), right_wait_ms(), exits().wait_ms(), signatures().wait_ms(), sql().wait_ms(), matlab().wait_ms(), embedded().wait_ms(), device_list().wait_ms(), farm().wait_ms(), perf_wait_ms(), hardware_wait_ms(), keys_wait_ms(), script_ ? script_wait_ms() : -1, hdl().cdc_wait_ms(), debug_data().wait_ms(), script_debug().wait_ms()})
+        for (const int ms : {device_wait_ms(), lsp().lsp_wait_ms(), git().wait_ms(), fx_wait_ms(), minimap_wait_ms(), spelling().wait_ms(), watch_wait_ms(), notebooks().wait_ms(), proj_boxes().wait_ms(), profiles_wait_ms(), build_wait_ms(), tcl().wait_ms(), snap_wait_ms(), terms().guess_wait_ms(), ila().wait_ms(), lab_wait_ms(), leader().wait_ms(), right_wait_ms(), exits().wait_ms(), signatures().wait_ms(), sql().wait_ms(), matlab().wait_ms(), embedded().wait_ms(), device_list().wait_ms(), farm().wait_ms(), perf_wait_ms(), hardware_wait_ms(), keys_wait_ms(), script_ ? script_wait_ms() : -1, script_ ? script_marks().wait_ms() : -1, script_docs().wait_ms(), hdl().cdc_wait_ms(), debug_data().wait_ms(), script_debug().wait_ms()})
             if (ms >= 0 && (wait < 0 || ms < wait)) wait = ms;
         if (block_ms >= 0 && (wait < 0 || block_ms < wait)) wait = block_ms;
         bool got = false;
