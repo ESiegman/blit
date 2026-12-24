@@ -45,7 +45,7 @@ void WokwiFeature::scenario() {
     auto found = std::make_shared<std::vector<std::string>>();
     std::vector<std::string> shown;
     for (const std::string& f : files_under(root, {".yaml", ".yml"}, 4, 2000)) {
-        if (f.find("/build/") != std::string::npos) continue;
+        if (path_inside(f, root).find("/build/") != std::string_view::npos) continue;
         std::string text;
         if (fs_read(f, &text, 1 << 20) && wokwi_is_scenario(text)) {
             found->push_back(f.substr(root.size() + 1));

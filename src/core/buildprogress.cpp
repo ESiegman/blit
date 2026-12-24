@@ -567,7 +567,9 @@ bool BuildScan::progress_line(std::string_view text, bool unfinished) {
     progress_engine(shape->engine);
     if (progress_.engine.empty()) progress_.engine = std::string(kEngineName[engine_]);
     if (prog_start_ == 0) prog_start_ = now_s();
-    if (progress_.failed && shape->kind != kError) return true;  // (after a failure, what it goes on to say is not progress)
+    // (After a failure, what it goes on to say is not progress; but a
+    // build's next ERROR is a problem of its own.)
+    if (progress_.failed && shape->kind != kError) return !(prog_build_ && shape->kind == kFailedHere);
     // A stage under way: the one before it is done.
     auto begin = [&](std::string_view stage) {
         if (progress_.stage == stage) return;
@@ -594,7 +596,7 @@ bool BuildScan::progress_line(std::string_view text, bool unfinished) {
         message = trim(message);
         if (message.starts_with("** ") && message.ends_with(" **")) message = message.substr(3, message.size() - 6);
         const std::string m = prog_error_.empty() ? std::string(message) : std::string(message) + ": " + prog_error_;
-        if (prog_build_) return;  // (a build's ERROR: the HDL tools' reading places it, at its file and line: buildtools.cpp)
+        if (prog_build_) return;  // (a build's ERROR, left to the HDL tools' reading, which places it at its file and line: buildtools.cpp)
         if (!m.empty()) add(kProgram[engine_], 1, 0, 1, m);
     };
     switch (shape->kind) {
@@ -697,6 +699,7 @@ bool BuildScan::progress_line(std::string_view text, bool unfinished) {
             if (engine_ == kVivado && m.starts_with('['))  // ("[Labtools 27-2149] File top.bit not found.": the message alone)
                 if (const size_t close = m.find("] "); close != std::string_view::npos) m.remove_prefix(close + 2);
             fail(m);
+            if (prog_build_) return progress_changed(), false;  // (told by the tools' reading, not here)
             break;
         }
         case kFailedLine: fail(line); break;

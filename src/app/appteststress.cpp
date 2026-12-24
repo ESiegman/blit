@@ -66,18 +66,7 @@ std::string why_not(const TestCase& t) {
 
 }  // namespace
 
-std::string test_tmp(const std::string& root) {
-    std::string host, there;
-    if (split_remote(root, &host, &there)) {
-        std::string in;
-        const std::shared_ptr<Remote> r = remote_for(root, &in);
-        return remote_path(host, r && !r->cache().empty() ? r->cache() : std::string("/tmp"));
-    }
-    std::error_code ec;
-    std::string t = std::filesystem::temp_directory_path(ec).string();
-    while (t.size() > 1 && t.ends_with('/')) t.pop_back();
-    return t.empty() ? "/tmp" : t;
-}
+std::string test_tmp(const std::string& root) { return private_tmp_on(root); }
 
 TestStress::TestStress(PanelHost& panels, TaskRunner& tasks, Status& status, Workspace& workspace, BuildAccess& build, TermAccess& terms, StressHooks hooks)
     : panels_(panels), tasks_(tasks), status_(status), workspace_(workspace), build_(build), terms_(terms), hooks_(std::move(hooks)) {}
@@ -152,7 +141,9 @@ void TestStress::begin(StressAsk ask, u32 seed, bool same, int again) {
     g.plan.show = again >= 0;
     g.plan.before = of_.before, g.plan.after = of_.after;
     g.plan.mark = "blit-" + std::to_string(::getpid()) + "-" + std::to_string(++made_);
-    g.dir = tmp() + "/blit-stress-" + std::to_string(::getpid()) + "-" + std::to_string(made_);
+    const std::string in = tmp();
+    if (in.empty()) return status_.notify("The runs were not started: no folder for what they write (not connected?)", 1);
+    g.dir = in + "/blit-stress-" + std::to_string(::getpid()) + "-" + std::to_string(made_);
     g.plan.dir = on_host(g.dir);
     g.again = again;
     const TestCase& t = of_.tests[0];

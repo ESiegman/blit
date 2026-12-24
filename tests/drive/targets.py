@@ -47,6 +47,21 @@ def test_stm32_sources(t):
     t.check("flashing only once it can be (its toolchain here, or a probe)", out[-1], "no" if "not set up" in stm else "yes")
 
 
+def test_a_project_in_a_folder_named_esp(t):
+    # What is an ESP-IDF project's own (a folder esp... of the project's) is
+    # no STM32's; a project that is itself in such a folder is looked through.
+    d = t.path("esp/boards/fw")
+    t.write("esp/boards/fw/CMakeLists.txt", CMAKE)
+    t.write("esp/boards/fw/main.cpp", "int main() {}\n")
+    t.write("esp/boards/fw/firmware/blink.c", STM)
+    t.check("a project under ~/esp: its STM32 found", names(scan(t, d)), ["app", "STM32H743"])
+    d = t.path("both")
+    t.write("both/CMakeLists.txt", CMAKE)
+    t.write("both/main.cpp", "int main() {}\n")
+    t.write("both/esp32/main/blink.c", STM)
+    t.check("a folder esp32 of the project's: not an STM32's", names(scan(t, d)), ["app"])
+
+
 def test_fpga_needs_constraints(t):
     d = t.path("hdl")
     t.write("hdl/rtl/top.sv", SV)

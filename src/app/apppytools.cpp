@@ -435,11 +435,14 @@ void PyToolsFeature::valgrind_run() {
     build_.debug_target(&program, &args, &cwd);
     if (program.empty()) program = build_.build_program();
     if (program.empty() || program.ends_with(".py") || program.starts_with("-m ")) return status_.notify("No native program to run: choose one in the Debug tab (F5's), or build one");
+    if (!build_.run_config_trusted()) return;
     const std::string dir = cwd.empty() ? parent_of(program) : cwd;
     std::string host, there;
     const bool remote = split_remote(dir, &host, &there);
     std::string err;
-    std::string xml = private_tmp_on(dir) + "/blit-valgrind-" + std::to_string(::getpid()) + "-" + std::to_string(layout_.new_id()) + ".xml", h1;
+    std::string xml = private_tmp_on(dir, &err), h1;  // (blit's own folder there: /tmp is everybody's)
+    if (xml.empty()) return status_.notify("Valgrind has nowhere to write its report" + (err.empty() ? std::string() : ": " + err), 1);
+    xml += "/blit-valgrind-" + std::to_string(::getpid()) + "-" + std::to_string(layout_.new_id()) + ".xml";
     if (remote) split_remote(xml, &h1, &xml);
     std::string prog_there = program, h2;
     split_remote(program, &h2, &prog_there);
@@ -449,6 +452,7 @@ void PyToolsFeature::valgrind_run() {
     build_.build_first("Valgrind's run", [this, dir, cmd, xml, remote, host] {
         tasks_.run_command(dir, cmd, "Valgrind", [this, dir, xml, remote, host](int status) {
             if (status == 127) return;
+            if (status == TaskRunner::kClosed) return status_.notify("Valgrind's run was stopped: its terminal was closed", 1);
             std::string text, why;
             const std::string path = remote ? remote_path(host, xml) : xml;
             if (!fs_read(path, &text, 64u << 20) && !fs_run(dir, "cat " + sh_word(xml), &text, 30000)) return status_.notify("Valgrind wrote no report", 1);

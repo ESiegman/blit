@@ -289,7 +289,7 @@ void RuleCheckFeature::run(std::shared_ptr<Ask> ask) {
         std::string text;
         if (in.config.empty() || folder_trusted(in.root) || !fs_read(in.config, &text) || !sgconfig_loads_code(text)) continue;
         if (!status_.confirm("Trust " + in.root + "?\n\n" + name_of(in.config) + " has ast-grep load libraries of this folder's (customLanguages), which run as programs do, and you have not trusted the folder yet."
-                             "\n\nTrusting the folder lets its tasks and launch configurations run too, now and from now on.", "Trust and run", "Cancel", false))
+                             "\n\n" + session_.trust_lets(in.root), "Trust and run", "Cancel", false))
             return off("The rules were not checked: the folder is not trusted");
         session_.trust_folder(in.root);
     }

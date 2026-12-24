@@ -14,15 +14,23 @@ namespace blit {
 
 struct PackRef {
     std::string vendor, name, version, url;  // (url: the folder its .pdsc and .pack are in, ending in "/")
+    // (vendor, name and version: each a single file name's part)
     std::string pdsc() const { return url + vendor + "." + name + ".pdsc"; }
     std::string pack() const { return url + vendor + "." + name + "." + version + ".pack"; }
 };
-// The packs index.pidx lists (its <pdsc> entries).
+// The packs index.pidx lists (its <pdsc> entries; not one whose vendor,
+// name or version could not be part of a file's name).
 bool pack_index_read(std::string_view xml, std::vector<PackRef>* out, std::string* why);
+
+// A file's name in a pack, as one under the folder it is taken out into:
+// relative, with no empty, "." or ".." part. Any other is left out where a
+// name is read, and none is taken out of a zip.
+bool pack_path_ok(std::string_view name);
 
 struct PackBook {
     std::string name;   // a path in the pack, or a web address (http:// or https://)
     std::string title;
+    bool web() const { return name.starts_with("http://") || name.starts_with("https://"); }
 };
 struct PackDevice {
     std::string name;  // its Dname (or a variant's Dvariant)
@@ -40,7 +48,8 @@ const PackDevice* pack_device(const std::vector<PackDevice>& devices, std::strin
 
 // Files of a zip (stored or deflated), by their names in it ("/" between
 // folders, as CMSIS-Pack writes them; "\" taken as "/"): those of `names`
-// it has, each into out. False, and why, if it is not a zip blit can read.
+// it has, each into out (none that pack_path_ok refuses). False, and why,
+// if it is not a zip blit can read.
 bool zip_extract(std::string_view zip, const std::vector<std::string>& names, std::map<std::string, std::string>* out, std::string* why);
 
 }  // namespace blit

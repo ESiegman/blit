@@ -380,7 +380,7 @@ void EmbFeature::frames_show() {
         }
         csv += r.crc_ok ? ",ok\n" : ",wrong\n";
     }
-    const std::string dir = (cache_dir().empty() ? std::string("/tmp") : cache_dir()) + "/frames";
+    const std::string dir = (cache_dir().empty() ? private_tmp() : cache_dir()) + "/frames";
     std::string why;
     (void)fs_mkdirs(dir, &why);  // (what is made in it says if this failed)
     std::string name = f->name + " frames.csv";
@@ -1001,7 +1001,7 @@ void EmbFeature::perms_check() {
         if (!yes) want.push_back(g);
     }
     // What to do.
-    const std::string rules_path = (cache_dir().empty() ? std::string("/tmp") : cache_dir()) + "/60-blit-probes.rules";
+    const std::string rules_path = (cache_dir().empty() ? private_tmp() : cache_dir()) + "/60-blit-probes.rules";
     std::string why;
     const std::string rules = udev_rules_text(serial_group, exists("plugdev"));
     const bool rules_kept = fs_write(rules_path, rules, &why);
@@ -1127,7 +1127,7 @@ void EmbFeature::cubemx_preview() {
     }
     // (A copy of the project's .ioc, generated in a folder of its own; then
     // compared with the project's, its drivers and middleware left out.)
-    const std::string dir = (cache_dir().empty() ? std::string("/tmp") : cache_dir()) + "/cubemx/preview-" + std::to_string(::getpid());
+    const std::string dir = (cache_dir().empty() ? private_tmp() : cache_dir()) + "/cubemx/preview-" + std::to_string(::getpid());
     const std::string proj = parent_of(ioc);
     std::string name = base_name(ioc);
     name = name.substr(0, name.size() - 4);

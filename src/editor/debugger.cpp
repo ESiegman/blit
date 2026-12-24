@@ -4360,6 +4360,8 @@ void Debugger::debug_start() {
     // here at once; on another machine, waited for only when nothing says
     // what to debug yet, else F5 goes on as it was.)
     if (const std::string root = host_.build_root(); !root.empty() && !host_.build_ready_for(root) && u.program.empty()) return host_.build_when_ready([this] { debug_start(); });
+    // (However it is started: F5, the Debug tab's buttons, the next of a chain.)
+    if (const BuildTask* rc = host_.run_config(); rc && rc->foreign && (rc->board.set || u.from.starts_with(rc->name)) && !host_.run_config_trusted()) return;
     if (const BuildTask* rc = host_.run_config(); rc && !rc->debug.chain.empty() && u.chain_back.empty()) {
         u.chain = rc->debug.chain;
         u.chain_back = rc->name;
@@ -7501,6 +7503,7 @@ void Debugger::debug_table(const std::string& expr, std::function<void(const std
     if (!u.dap || u.state != State::kStopped || u.python.empty()) return done({}, "the program is not paused under debugpy");
     static u32 count = 0;
     const std::string dir = debug_tmp(u.remote);
+    if (dir.empty()) return done({}, "there is no folder for its file (not connected?)");
     std::string path = dir + "/blit-value-" + std::to_string(::getpid()) + "-" + std::to_string(++count) + ".csv";
     // (One expression: exec of the writer, given the value and the path.)
     const std::string py = "__import__('builtins').exec(" + py_literal(std::string(kPyTableWriter) + "_blit_table(x, path)\n") + ", {'x': (" + expr + "), 'path': " + py_literal(path) + "})";
@@ -7534,6 +7537,7 @@ void Debugger::debug_picture(const std::string& expr, std::function<void(const s
     if (!u.dap || u.state != State::kStopped || u.python.empty()) return done({}, "the program is not paused under debugpy");
     static u32 count = 0;
     const std::string dir = debug_tmp(u.remote);
+    if (dir.empty()) return done({}, "there is no folder for its file (not connected?)");
     std::string path = dir + "/blit-picture-" + std::to_string(::getpid()) + "-" + std::to_string(++count) + ".npy";
     // One expression (an evaluate takes no statements): numpy's save of it as
     // an array (a torch tensor's from wherever it is), channels first moved

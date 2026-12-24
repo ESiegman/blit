@@ -127,7 +127,7 @@ void MpiFeature::run(bool record) {
     }
     status_.ask(record ? "Record where the ranks wait, of" : "MPI command to run, its output by rank", command, [this, record, cwd, root](const std::string& typed) {
         const std::string_view text = str_trim(typed);
-        if (text.empty()) return;
+        if (text.empty() || !build_.run_config_trusted()) return;
         if (!mpi_command(text).found()) return status_.notify("The command starts no MPI launcher (mpirun, mpiexec or srun): " + std::string(text), 1);
         Asked a;
         a.command = text, a.record = record, a.dir = cwd, a.state = project_state(root, "mpi");

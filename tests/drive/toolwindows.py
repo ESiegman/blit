@@ -21,6 +21,15 @@ def test_outline(t):
     t.check("its button again: hidden", out[-1], "right: none")
 
 
+def test_inspector_at_rest(t):
+    # The Inspector asks the language servers about the symbol the cursor
+    # rests on; with none to ask, blit has nothing to wake for (it once drew
+    # again and again).
+    t.write("ins/a.txt", "a word\n")
+    out = t.once("workdir:%s;command:Show or hide the Inspector;frame;key:Right;frame;wait:500;frame;tickdump:inspector" % t.path("ins"), t.path("ins/a.txt"), size="2400x1400")  # (in a narrow window the Inspector is not shown)
+    t.check("no server for the file: it waits for nothing", out[-1], "-1")
+
+
 def test_history_follows_saves(t):
     # History lists the file's versions again as blit writes one (a save),
     # with no timer reading the folder every two seconds.

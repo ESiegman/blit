@@ -1634,6 +1634,14 @@ if(BLIT_DEV)
   add_executable(blit_pgo_test tests/pgo_test.cpp src/editor/pgo.cpp)
   target_link_libraries(blit_pgo_test PRIVATE blit_core)
   add_test(NAME pgo COMMAND blit_pgo_test)
+  # CMSIS-Pack: the index, a description, what is taken out of a pack (tests/packs_test.cpp).
+  add_executable(blit_packs_test tests/packs_test.cpp src/editor/packs.cpp src/editor/xmltree.cpp)
+  target_link_libraries(blit_packs_test PRIVATE blit_core ZLIB::ZLIB)
+  add_test(NAME packs COMMAND blit_packs_test)
+  # blit's own folder for temporary files (tests/privatetmp_test.cpp).
+  add_executable(blit_privatetmp_test tests/privatetmp_test.cpp)
+  target_link_libraries(blit_privatetmp_test PRIVATE blit_core)
+  add_test(NAME privatetmp COMMAND blit_privatetmp_test)
   # SPICE: ngspice's raw files, the VCD, the page (tests/spice_test.cpp).
   add_executable(blit_spice_test tests/spice_test.cpp src/editor/spice.cpp)
   target_link_libraries(blit_spice_test PRIVATE blit_core)

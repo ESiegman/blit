@@ -67,7 +67,8 @@ void UlpFeature::show() {
     std::vector<std::pair<std::string, std::string>> sources;
     for (const char* d : {"/main", "/components"})
         for (const std::string& f : files_under(root + d, {".c", ".cpp", ".cc", ".h", ".hpp"}, 6, 4000)) {
-            if (f.find("/ulp/") != std::string::npos || f.find("/ulp_") != std::string::npos || f.find("/lp_core/") != std::string::npos) continue;
+            const std::string_view in = path_inside(f, root);  // (not a folder the project is in)
+            if (in.find("/ulp/") != std::string_view::npos || in.find("/ulp_") != std::string_view::npos || in.find("/lp_core/") != std::string_view::npos) continue;
             std::string text;
             if (fs_read(f, &text, 4u << 20)) sources.emplace_back(f.substr(root.size() + 1), std::move(text));
         }

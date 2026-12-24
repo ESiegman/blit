@@ -2,7 +2,11 @@
 // (the drive test runs it with real CMake and GCC; clang's branch was run
 // by hand: 21.7 ms to 18.1 ms on tests/drive/cxx.py's workload), the
 // times read, the page.
+#include <unistd.h>
+
 #include <cstdio>
+#include <filesystem>
+#include <fstream>
 #include <string>
 
 #include "pgo.hpp"
@@ -22,6 +26,20 @@ int main() {
     check("a value", cmake_cache_get(cache, "CMAKE_CXX_COMPILER"), "/usr/bin/clang++");
     check("not a longer key's", cmake_cache_get(cache, "CMAKE_CXX_COMPILER_AR"), "/usr/bin/llvm-ar");
     check("its line's end", cmake_cache_get(cache, "CMAKE_GENERATOR") + "|" + cmake_cache_get(cache, "CMAKE_HOME_DIRECTORY") + "|" + cmake_cache_get(cache, "NOPE"), "Ninja|/p|");
+    {  // The build folder a program is in, and what is no program CMake made.
+        std::string top = (std::filesystem::temp_directory_path() / "blit-pgo-XXXXXX").string(), text;
+        if (!::mkdtemp(top.data())) return std::perror("mkdtemp"), 1;
+        std::filesystem::create_directories(top + "/build/src/bin");
+        std::ofstream(top + "/build/CMakeCache.txt") << cache;
+        const std::string found = cmake_folder_of(top + "/build/src/bin/app", &text);
+        check("the nearest folder above with a cache", found, top + "/build");
+        check("its text", text, cache);
+        for (const char* program : {"-m pkg.main", "matlab", "bin/app", "/app", ""}) {
+            const std::string none = cmake_folder_of(program, &text);
+            check("none: said, not looked for without end", none + text, "");
+        }
+        std::filesystem::remove_all(top);
+    }
     PgoPlan p;
     p.source = "/p", p.out = "/p/build-pgo", p.program = "bin/app", p.args = "--n 5", p.cxx = "/usr/bin/clang++", p.generator = "Ninja", p.target = "app", p.bolt = true;
     const std::string s = pgo_script(p);

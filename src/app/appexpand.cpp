@@ -195,7 +195,12 @@ void ExpandFeature::dump(Shown&, std::shared_ptr<Work> w) {
 void ExpandFeature::check(std::shared_ptr<Work> w) {
     tasks_.job([this, w = std::move(w)](std::stop_token) -> std::function<void()> {
         const std::string prefix = w->host.empty() ? std::string() : remote_prefix(w->host);
-        const std::string dir = w->host.empty() ? cache_dir() + "/expand" : private_tmp_on(prefix + "/").substr(prefix.size());
+        std::string dir = cache_dir() + "/expand";
+        if (!w->host.empty()) {
+            dir = private_tmp_on(prefix + "/");
+            if (dir.empty()) return [this, w] { checked(w, false); };  // (not connected)
+            dir.erase(0, prefix.size());
+        }
         std::random_device random;
         char name[40];
         std::snprintf(name, sizeof name, "/blit-%08x%08x-", static_cast<unsigned>(random()), static_cast<unsigned>(random()));

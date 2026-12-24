@@ -51,7 +51,7 @@ void StepCheckFeature::find() {
         if (!program.empty()) typed = (program.ends_with(".py") ? "python3 " : "") + program + (args.empty() ? "" : " " + args);
     }
     status_.ask("The command to run again and again", typed, [this](const std::string& command) {
-        if (str_trim(command).empty()) return;
+        if (str_trim(command).empty() || !build_.run_config_trusted()) return;
         status_.ask("How many times", d_->runs, [this, command](const std::string& runs) {
             StepsAsk ask{std::string(str_trim(command)), 0};
             std::string why;

@@ -24,7 +24,7 @@ void GpuCheckFeature::check() {
     std::string start = program.empty() ? std::string() : sh_word(program);
     if (!args.empty()) start += " " + args;
     status_.ask("Check a GPU program for memory errors and races (the program and its arguments)", start, [this, cwd](const std::string& typed) {
-        if (typed.find_first_not_of(" \t") != std::string::npos) choose(typed, cwd);
+        if (typed.find_first_not_of(" \t") != std::string::npos && build_.run_config_trusted()) choose(typed, cwd);
     });
 }
 

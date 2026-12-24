@@ -68,6 +68,7 @@ void GpuRaceFeature::begin(const std::string& checker) {
     build_.debug_target(&w.program, &w.args, &w.cwd);
     if (w.program.empty() || w.program.starts_with("-m ") || w.program.ends_with(".py")) w.program = build_.build_program(), w.args.clear(), w.cwd.clear();
     if (w.program.empty()) return status_.notify("No program to check: choose one in the Debug tab (F5's), or build one", 1);
+    if (!build_.run_config_trusted()) return;
     const std::string* open = workspace_.open_folder();
     w.root = open ? *open : workspace_.build_root();
     while (w.root.size() > 1 && w.root.ends_with('/')) w.root.pop_back();

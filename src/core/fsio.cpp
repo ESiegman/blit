@@ -15,6 +15,7 @@
 #include <cstring>
 #include <filesystem>
 #include <memory>
+#include <mutex>
 
 #include "buildscan.hpp"
 #include "process.hpp"
@@ -31,6 +32,11 @@ std::string parent_of(const std::string& path) {
     std::string host, there;
     if (split_remote(path, &host, &there)) return there.size() > 1 ? remote_path(host, parent_of(there)) : std::string();  // (another machine's: its parent there)
     return dir_of(path);
+}
+
+std::string_view path_inside(std::string_view path, std::string_view folder) {
+    while (folder.ends_with('/')) folder.remove_suffix(1);
+    return path.size() > folder.size() && path.starts_with(folder) && path[folder.size()] == '/' ? path.substr(folder.size()) : path;
 }
 
 std::string full_path(const std::string& path) {
@@ -345,36 +351,6 @@ bool fs_mkdirs(const std::string& path, std::string* err) {
     return true;
 }
 
-std::string private_tmp() {
-    struct Own {
-        std::string path;
-        pid_t pid = ::getpid();
-        Own() {
-            const char* tmp = std::getenv("TMPDIR");
-            for (std::string in : {std::string(tmp && *tmp ? tmp : "/tmp"), std::string("/tmp"), cache_dir()}) {
-                while (in.size() > 1 && in.back() == '/') in.pop_back();
-                if (in.empty()) continue;
-                std::string made = in + "/blit-XXXXXX";
-                if (!::mkdtemp(made.data())) continue;  // (0700)
-                path = std::move(made);
-                return;
-            }
-        }
-        ~Own() {
-            if (!path.empty() && pid == ::getpid()) ::rmdir(path.c_str());  // (not with files in it: what blit started may still read them)
-        }
-    };
-    static const Own own;
-    return own.path;
-}
-
-std::string private_tmp_on(const std::string& root) {
-    std::string host, there;
-    if (!split_remote(root, &host, &there)) return private_tmp();
-    const std::shared_ptr<Remote> r = remote_for(root, &there);
-    return remote_path(host, r && !r->cache().empty() ? r->cache() : std::string("/tmp"));
-}
-
 std::string cache_dir() {
     if (const char* d = std::getenv("BLIT_CACHE_DIR"); d && *d) return d;
 #if defined(__APPLE__)
@@ -383,6 +359,50 @@ std::string cache_dir() {
     if (const char* x = std::getenv("XDG_CACHE_HOME"); x && *x) return std::string(x) + "/blit";
     if (const char* home = std::getenv("HOME"); home && *home) return std::string(home) + "/.cache/blit";
 #endif
+    return {};
+}
+
+std::string private_tmp_new(std::string_view name, std::string* why) {
+    std::error_code ec;
+    std::string at = std::filesystem::temp_directory_path(ec).string(), err;
+    while (at.size() > 1 && at.ends_with('/')) at.pop_back();
+    // (No folder for temporary files, or none that can be written: blit's cache.)
+    for (const std::string& in : {at, cache_dir().empty() ? std::string() : cache_dir() + "/tmp"}) {
+        if (in.empty() || (in != at && !fs_mkdirs(in, &err))) continue;
+        std::string made = in + "/blit-" + std::string(name) + (name.empty() ? "" : "-") + "XXXXXX";
+        if (::mkdtemp(made.data())) return made;
+        err = "cannot make a folder in " + in + ": " + errno_text(errno);
+    }
+    if (why) *why = err.empty() ? "there is no folder for temporary files" : err;
+    return {};
+}
+
+std::string private_tmp(std::string* why) {
+    struct Own {
+        std::mutex mu;
+        std::string path;
+        pid_t pid = 0;
+    };
+    static Own& own = *new Own;  // (never freed: a worker may still ask as blit quits)
+    std::lock_guard l(own.mu);
+    if (!own.path.empty() && fs_kind(own.path) == 2) return own.path;  // (else made again: a cleaner of old temporary files took it)
+    const bool first = own.path.empty();
+    own.path = private_tmp_new({}, why);
+    own.pid = ::getpid();
+    if (first && !own.path.empty())
+        std::atexit([] {
+            std::lock_guard g(own.mu);
+            std::error_code ec;
+            if (!own.path.empty() && own.pid == ::getpid()) std::filesystem::remove_all(own.path, ec);
+        });
+    return own.path;
+}
+
+std::string private_tmp_on(const std::string& root, std::string* why) {
+    std::string host, there;
+    if (!split_remote(root, &host, &there)) return private_tmp(why);
+    if (const std::shared_ptr<Remote> r = remote_for(root, &there); r && !r->cache().empty()) return remote_path(host, r->cache());
+    if (why) *why = "not connected to " + host;
     return {};
 }
 
