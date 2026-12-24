@@ -70,6 +70,19 @@ int blit_mac_menu_press(const char* menu, const char* title);
 // (Cmd-click on its title): "" or null, none.
 void blit_mac_window_edited(void* window, int edited, const char* path);
 
+// The display a window (its NSWindow) is on: the time of its fastest and of
+// its slowest refresh, in nanoseconds (the same but on a ProMotion or
+// Adaptive-Sync display). False: not known.
+int blit_mac_display_rates(void* window, unsigned long long* fastest_ns, unsigned long long* slowest_ns);
+// Frames are to follow one another in the window, `hz` a second (its
+// display link runs: a display whose rate varies is kept at that one), or
+// no more of them (0: the link rests, and such a display slows down).
+void blit_mac_display_run(void* window, double hz);
+// The display's last refresh, on now_ns()'s clock, and the time from it to
+// the next, as the running link last told while events were read. False:
+// it has told nothing since it was started.
+int blit_mac_display_refresh(unsigned long long* at_ns, unsigned long long* period_ns);
+
 // Screen readers (VoiceOver), src/editor/atspi.cpp's A11y on macOS: whether
 // VoiceOver is on; the thing that has the keyboard, as one accessibility
 // element in the key window (kind: 0 a file's text, 1 a terminal, 2 a box

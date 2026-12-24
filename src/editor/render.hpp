@@ -8,6 +8,7 @@
 
 #include <functional>
 #include <memory>
+#include <span>
 #include <unordered_map>
 #include <string>
 #include <vector>
@@ -81,6 +82,10 @@ public:
     Result acquire();
     bool acquired() const { return acquired_; }
     void release();  // a frame acquired and not to be drawn after all
+    // How many frames init()'s window has been given, and those that have
+    // reached the screen since the last call (gpu.h).
+    u64 presented() const;
+    std::span<const BlitGpuShown> shown();
 
     // A picture (RGBA, colours multiplied by alpha) for PictureDraw: its id,
     // or 0 if it could not be made. Ids are never given twice, across a
@@ -192,6 +197,7 @@ private:
     bool software_ = false;
     std::string gpu_failed_;
     int off_w_ = 0, off_h_ = 0;
+    BlitGpuShown shown_[16];
     AnchorCache anchors_;
     GuideCache guides_;
     // A frame's uniform blocks and draws, kept from frame to frame for their memory.

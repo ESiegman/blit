@@ -75,7 +75,7 @@ TabLooks App::tab_looks() const {
 
 // Something has begun to move: frames follow one another until it is there.
 void App::fx_kick() {
-    if (!animating_ && !fx_moving_) last_step_ns_ = now_ns() - 8'000'000;
+    if (!fx_moving_) fx_fading_ = false;
     fx_moving_ = true;
 }
 
@@ -198,7 +198,7 @@ float App::fx_thumb(Pane& p, i64 sx, i64 sy) {
 // something still is.
 bool App::step_fx(double dt) {
     Fx& f = *fx_;
-    bool moving = false;
+    bool moving = false, fading = false;
     // The cursor: most of the way in the time the setting gives.
     if (f.cur_known && !std::equal(f.to, f.to + 4, f.cur)) {
         const double tau = cfg_.look_cursor_glide_ms * 1e-3 / 4;
@@ -220,7 +220,7 @@ bool App::step_fx(double dt) {
     }
     if (f.jump_left > 0) {
         f.jump_left = std::max(0.0f, f.jump_left - static_cast<float>(dt / kJumpS));
-        moving = moving || f.jump_left > 0;
+        fading = fading || f.jump_left > 0;
         dirty_ = true;
     }
     if (animations_on()) {
@@ -228,12 +228,13 @@ bool App::step_fx(double dt) {
         for (const std::unique_ptr<Pane>& p : panes_) {
             if (p->thumb_alpha <= 0 || now < p->thumb_until_ns) continue;
             p->thumb_alpha = std::max(0.0f, p->thumb_alpha - static_cast<float>(dt / kThumbFadeS));
-            moving = moving || p->thumb_alpha > 0;
+            fading = fading || p->thumb_alpha > 0;
             dirty_ = true;
         }
     }
-    fx_moving_ = moving;
-    return moving;
+    fx_moving_ = moving || fading;
+    fx_fading_ = fading && !moving;
+    return fx_moving_;
 }
 
 // Everything where it is going, at once (a scripted run, between events).
