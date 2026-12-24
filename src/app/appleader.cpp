@@ -383,6 +383,7 @@ std::vector<Leaf> leader_tree() {
     cmd("ge", "continue rebase / pick", "Git: Continue the rebase or cherry-pick");
     cmd("gT", "update submodules", "Git: Update the submodules");
     cmd("gj", "compare project with\xE2\x80\xA6", "Git: Compare the project with\xE2\x80\xA6");
+    cmd("g^", "browse a commit\xE2\x80\xA6", "Git: Browse the files of a commit\xE2\x80\xA6");
     cmd("gJ", "compare branch with\xE2\x80\xA6", "Git: Compare the branch with\xE2\x80\xA6");
     cmd("gW", "line's commit", "Git: Show the commit of the line");
     cmd("gN", "blame line's parent", "Git: Blame the line's commit's parent");
@@ -562,6 +563,7 @@ std::vector<Leaf> leader_tree() {
     cmd("Ci", "inspect a binary\xE2\x80\xA6", "Inspect a binary\xE2\x80\xA6");
     cmd("CK", "checksums\xE2\x80\xA6", "Work out checksums\xE2\x80\xA6");
     cmd("CN", "look inside\xE2\x80\xA6", "Look inside the file\xE2\x80\xA6");
+    cmd("CQ", "browse files inside\xE2\x80\xA6", "Browse the files inside an image\xE2\x80\xA6");
     cmd("CW", "parts list (SBOM)\xE2\x80\xA6", "List the parts (SBOM)\xE2\x80\xA6");
     cmd("CI", "compare sizes\xE2\x80\xA6", "Compare two builds' sizes\xE2\x80\xA6");
     cmd("CE", "ABI vs a commit\xE2\x80\xA6", "Check the ABI against an earlier commit\xE2\x80\xA6");

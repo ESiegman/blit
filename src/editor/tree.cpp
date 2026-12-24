@@ -4,6 +4,7 @@
 #include "strutil.hpp"
 #include "remote.hpp"
 #include "fsio.hpp"
+#include "treehost.hpp"
 
 #include <dirent.h>
 #include <sys/stat.h>
@@ -248,6 +249,13 @@ bool usable_name(const std::string& name, std::string* err) {
     return true;
 }
 
+// Whether a path is in a commit or an image, which nothing is changed in: said why.
+bool only_to_read(const std::string& path, std::string* err) {
+    if (!tree_address(path)) return false;
+    *err = tree_label(path) + " is only to read";
+    return true;
+}
+
 }  // namespace
 
 // A change to another machine's files, made on the reader's thread: it and
@@ -475,7 +483,7 @@ void FileTree::set_root(const std::string& path) {
     root_ = std::make_unique<Node>();
     root_->dir = root_->open = true;
     const size_t slash = clean.find_last_of("/\\");
-    root_->name = slash == std::string::npos || clean.size() == 1 ? clean : clean.substr(slash + 1);
+    root_->name = tree_address(clean) ? tree_shown(clean) : slash == std::string::npos || clean.size() == 1 ? clean : clean.substr(slash + 1);
     rows_stale_ = true;
     ++generation_;
     request(root_.get());
@@ -509,7 +517,7 @@ void FileTree::set_extras(const std::vector<std::string>& paths) {
             n = std::make_unique<Node>();
             n->dir = n->open = true;
             const size_t slash = top.find_last_of('/');
-            n->name = slash == std::string::npos || top.size() == 1 ? top : top.substr(slash + 1);
+            n->name = tree_address(top) ? tree_shown(top) : slash == std::string::npos || top.size() == 1 ? top : top.substr(slash + 1);
         }
         tops.push_back(top);
         nodes.push_back(std::move(n));
@@ -714,7 +722,7 @@ bool FileTree::poll() {
 bool FileTree::create(Node* folder, const std::string& name, bool as_folder, std::string* err) {
     if (!folder || !folder->dir) folder = root_.get();
     if (folder && folder->archive) return *err = "an archive is only to read (Extract to… takes what it holds out)", false;
-    if (!folder) return false;
+    if (!folder || only_to_read(path_of(folder), err)) return false;
     // (include/geo: each part a name, the folders on the way made, here.)
     for (size_t at = 0; at <= name.size();) {
         const size_t slash = std::min(name.find('/', at), name.size());
@@ -767,6 +775,7 @@ bool FileTree::create(Node* folder, const std::string& name, bool as_folder, std
 bool FileTree::rename(Node* node, const std::string& new_name, std::string* err) {
     if (!node || node == root_.get() || !node->parent) return false;
     if (node->archive == 2) return *err = "what an archive holds is only to read", false;
+    if (only_to_read(path_of(node), err)) return false;
     if (new_name.find('/') != std::string::npos) return rename_to(node, new_name, err);
     if (!usable_name(new_name, err)) return false;
     if (new_name == node->name) return true;
@@ -868,6 +877,7 @@ bool FileTree::move(Node* node, Node* folder, std::string* err) {
     if (node->archive == 2 || folder->archive) return *err = "an archive is only to read (Extract to… takes what it holds out)", false;
     if (node->parent == folder) return true;
     const std::string from = path_of(node), into = path_of(folder), to = into + "/" + node->name;
+    if (only_to_read(from, err) || only_to_read(into, err)) return false;
     if (is_remote(from) || is_remote(into)) {
         *err = "moving is for files on this machine";
         return false;
@@ -976,6 +986,7 @@ bool FileTree::trash(Node* node, std::string* err, bool forever) {
     if (!node || node == root_.get() || !node->parent) return false;
     if (node->archive == 2) return *err = "what an archive holds is only to read", false;
     const std::string from = path_of(node);
+    if (only_to_read(from, err)) return false;
     if (is_remote(from)) {  // (on the reader's thread; the node goes when it is done)
         Op op;
         op.change = {Change::kTrashed, from, {}, {}, forever};

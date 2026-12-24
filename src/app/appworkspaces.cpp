@@ -23,6 +23,7 @@
 #include "overrides.hpp"
 #include "scripthooks.hpp"
 #include "workspacefile.hpp"
+#include "treehost.hpp"
 
 namespace blit {
 
@@ -169,7 +170,7 @@ bool App::workspace_open(const std::string& name) {
     if (workspace_name_ != name) workspace_follow(w.folders[0]);
     std::vector<std::string> extras;
     for (size_t i = 1; i < w.folders.size(); ++i)
-        if (fs_kind(w.folders[i]) == 2) extras.push_back(w.folders[i]);
+        if (tree_address(w.folders[i]) || fs_kind(w.folders[i]) == 2) extras.push_back(w.folders[i]);
     panel_extras_set(extras);
     if (const std::vector<std::string> kept = perspective_names(); !w.perspective.empty() && std::ranges::find(kept, w.perspective) != kept.end()) perspective_restore(w.perspective, false);
     dirty_ = true;

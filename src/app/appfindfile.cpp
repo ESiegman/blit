@@ -25,6 +25,7 @@
 #include "lsp.hpp"
 #include "refactorplan.hpp"
 #include "remote.hpp"
+#include "treehost.hpp"
 #include "regex.hpp"
 #include "term.hpp"
 #include "termtabs.hpp"
@@ -326,6 +327,7 @@ bool FindFeature::files_ready(u64* hits) {
     FindBox& f = box();
     if (f.pattern.empty() || f.pattern.bad() || !input_.find_current(400) || !f.shown) return false;
     const FindResults& r = *f.shown;
+    if (tree_address(f.root)) return say(tree_label(f.root) + " is only to read: nothing is replaced"), false;
     if (!f.marks.empty()) return say("Replacing changes every hit: open the marked ones as a tab (" + std::string("Open Search in files' hits as a tab") + ") to replace in those alone"), false;
     if (r.searching) return say("Still searching: replace when it has finished"), false;
     if (r.capped) return say("More than " + std::to_string(Finder::kMaxLines) + " lines have it: narrow the search to replace"), false;
@@ -587,15 +589,26 @@ void FindFeature::scope(int scope, const std::string& folder) {
     f.scope = scope;
     if (scope == kScopeFolder) {
         const std::string* root = workspace_.open_folder();
-        const std::string top = root ? *root : workspace_.default_workdir();
+        std::string top = root ? *root : workspace_.default_workdir();
+        f.scope_tree.clear();
+        if (tree_address(folder)) {  // (in a commit or an image: searched in place of the project)
+            std::string host, there;
+            split_remote(folder, &host, &there);
+            top = remote_prefix(host);
+            for (const std::string& extra : workspace_.extra_folders())
+                if (folder == extra || folder.starts_with(extra + "/")) top = extra;
+            f.scope_tree = top;
+        }
         std::string rel = folder;
         if (rel.starts_with(top + "/")) rel = rel.substr(top.size() + 1);
         else if (rel == top) rel.clear();
         while (!rel.empty() && rel.back() == '/') rel.pop_back();
         f.scope_folder = rel.empty() ? std::string() : rel + "/";
-        if (rel.empty()) f.scope = kScopeAll;
+        if (rel.empty() && f.scope_tree.empty()) f.scope = kScopeAll;
     }
-    if (status_.find_open() && f.mode == kFindText) input_.find_query();
+    // (Another folder than the box is open on: opened again there.)
+    const bool same = tree_address(f.root) ? (scope == kScopeFolder ? f.scope_tree == f.root : scope != kScopeChanged) : scope != kScopeFolder || f.scope_tree.empty();
+    if (same && status_.find_open() && f.mode == kFindText) input_.find_query();
     else input_.find_box(kFindText);
 }
 
@@ -604,7 +617,8 @@ void FindFeature::scope(int scope, const std::string& folder) {
 void FindFeature::scope_next() {
     FindBox& f = box();
     int next = f.scope + 1;
-    if (next == kScopeFolder && f.scope_folder.empty()) next = kScopeAll;
+    if (next == kScopeChanged && tree_address(f.root)) next = kScopeOpen;  // (nothing changes in a commit or an image)
+    if (next == kScopeFolder && (f.scope_folder.empty() || (tree_address(f.root) && f.scope_tree != f.root))) next = kScopeAll;
     if (next > kScopeFolder) next = kScopeAll;
     f.scope = next;
     if (status_.find_open() && f.mode == kFindText) input_.find_query();

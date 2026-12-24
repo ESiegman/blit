@@ -21,6 +21,7 @@
 #include "fwimage.hpp"
 #include "hexrows.hpp"
 #include "remote.hpp"
+#include "treehost.hpp"
 #include "strutil.hpp"
 #include "textbox.hpp"
 #include "uipaint.hpp"
@@ -34,6 +35,17 @@ constexpr u32 kNone = ~0u;
 constexpr u32 kBeside = 72;  // (columns a page has before its treemap is beside it)
 
 std::string base_of(const std::string& p) { return std::string(path_base(p)); }
+
+// Another machine's, which is not read here (a file in a commit or an image of this one is).
+bool far(const std::string& path) { return is_remote(path) && !tree_here(path); }
+
+std::string head_of(const std::string& path) {
+    std::string head, why;
+    if (far(path)) return head;
+    if (!tree_address(path)) fs_read(path, &head, 4096);
+    else if (!fs_read_range(path, 0, 4096, 4096, &head, &why, {})) head.clear();
+    return head;
+}
 
 // What the readers may see of this machine.
 BinSource disk_of() {
@@ -269,15 +281,15 @@ BinaryFeature::~BinaryFeature() = default;
 // ---------------------------------------------------------------- opening
 
 bool BinaryFeature::opens(const std::string& path) const {
-    std::string head;
-    if (is_remote(path) || !fs_read(path, &head, 4096)) return false;
+    const std::string head = head_of(path);
+    if (head.empty()) return false;
     const BinFormat* const format = bin_format(base_of(path), head);
     return format && format->opens;
 }
 
 bool BinaryFeature::reads(const std::string& path) const {
-    std::string head;
-    return !path.empty() && !is_remote(path) && fs_read(path, &head, 4096) && bin_format(base_of(path), head);
+    const std::string head = path.empty() ? std::string() : head_of(path);
+    return !head.empty() && bin_format(base_of(path), head);
 }
 
 BinaryFeature::Tab* BinaryFeature::front() {
@@ -399,8 +411,8 @@ void BinaryFeature::inspect() {
     if (reads(here)) return void(open(here));
     status_.ask_file("Inspect the program, library, object file, archive, firmware image or linker map", here.empty() ? workspace_.build_root() + "/" : parent_of(here) + "/", [this](const std::string& typed) {
         if (typed.empty()) return;
-        const std::string path = typed[0] == '/' || is_remote(typed) ? typed : workspace_.build_root() + "/" + typed;
-        if (is_remote(path)) return status_.notify("A binary on another machine is not read here: copy it to this one first", 1);
+        const std::string path = typed[0] == '/' || is_remote(typed) ? full_path(typed) : workspace_.build_root() + "/" + typed;
+        if (far(path)) return status_.notify("A binary on another machine is not read here: copy it to this one first", 1);
         open(path);
     });
 }
@@ -419,16 +431,26 @@ void BinaryFeature::to_tab(const std::string& tab, const std::string& prompt) {
     const auto show = [tab](BinView& v) { v.show(tab); };
     if (Tab* const t = front(); t && t->view) return show(*t->view);
     const std::string here = docs_.front_path();
-    if (!here.empty() && !is_remote(here) && fs_kind(here) == 1) return void(open(here, show));
+    if (!here.empty() && !far(here) && fs_kind(here) == 1) return void(open(here, show));
     status_.ask_file(prompt, workspace_.build_root() + "/", [this, show](const std::string& typed) {
         if (typed.empty()) return;
-        const std::string path = typed[0] == '/' || is_remote(typed) ? typed : workspace_.build_root() + "/" + typed;
-        if (is_remote(path)) return status_.notify("A file on another machine is not read here: copy it to this one first", 1);
+        const std::string path = typed[0] == '/' || is_remote(typed) ? full_path(typed) : workspace_.build_root() + "/" + typed;
+        if (far(path)) return status_.notify("A file on another machine is not read here: copy it to this one first", 1);
         open(path, show);
     });
 }
 void BinaryFeature::checksums() { to_tab("Checksums", "Checksums, CRCs and hashes of"); }
 void BinaryFeature::contents() { to_tab("Contents", "Look for filesystems, archives and images inside"); }
+void BinaryFeature::browse() {
+    std::string here;  // (the image in front, else asked for)
+    if (Tab* const t = front(); t && !t->path.empty()) here = t->path;
+    if (!here.empty() && fs_kind(here) == 1) return panels_.browse_tree(fw_address(full_path(here)));
+    status_.ask_file("Browse the files inside the image", workspace_.build_root() + "/", [this](const std::string& typed) {
+        if (typed.empty()) return;
+        const std::string path = typed[0] == '/' || is_remote(typed) ? typed : workspace_.build_root() + "/" + typed;
+        panels_.browse_tree(fw_address(path));
+    });
+}
 void BinaryFeature::parts() { to_tab("Parts", "List the parts (SBOM) of"); }
 
 void BinaryFeature::compare_ask() {
@@ -437,7 +459,7 @@ void BinaryFeature::compare_ask() {
     std::string path = docs_.front_path();
     if (!reads(path)) path = board_elf();
     if (path.empty()) return status_.notify("Open an image first, or give a run configuration a board", 1);
-    if (is_remote(path) || fs_kind(path) != 1) return status_.notify(base_of(path) + " is not here to compare: Build makes it", 1);
+    if (far(path) || fs_kind(path) != 1) return status_.notify(base_of(path) + " is not here to compare: Build makes it", 1);
     open(path, ask);
 }
 

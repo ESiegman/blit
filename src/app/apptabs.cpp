@@ -25,6 +25,7 @@
 #include "appspeed.hpp"
 #include "apptest.hpp"
 #include "git.hpp"
+#include "treehost.hpp"
 #include "uipaint.hpp"
 #include "tests.hpp"
 #include "highlight.hpp"
@@ -625,7 +626,7 @@ std::vector<std::string> App::tab_labels(const Pane& p) const {
         bool twice = false;
         for (size_t k = 0; k < p.docs.size() && !twice; ++k) twice = k != i && name_in(p.docs[k]->ed.path) == name;
         // (A long one cut to its last columns: that is where names differ.)
-        labels[i] = fit_text(twice ? with_folder(path) : name, kMaxLabel, true);
+        labels[i] = fit_text(!twice ? name : tree_address(path) ? tree_shown(path) : with_folder(path), kMaxLabel, true);
         if (p.docs[i]->gone) labels[i] += " (deleted)";
     }
     return labels;
