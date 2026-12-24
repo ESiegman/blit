@@ -380,6 +380,8 @@ target_sources(blit PRIVATE
   mutation.cpp
   nbview.cpp
   netlist.cpp
+  nettalk.cpp
+  nettext.cpp
   ninjalog.cpp
   ninjaprogress.cpp
   notebook.cpp
@@ -552,6 +554,7 @@ target_sources(blit PRIVATE
   texdata.cpp
   tfevents.cpp
   timingpaths.cpp
+  tlsline.cpp
   timebus.cpp
   todos.cpp
   topdown.cpp
@@ -604,6 +607,7 @@ target_sources(blit PRIVATE
   wokwi.cpp
   workset.cpp
   wrap.cpp
+  wsframe.cpp
   xmltree.cpp
 )
 # (The properties below are the editor target's (TARGET_DIRECTORY), and

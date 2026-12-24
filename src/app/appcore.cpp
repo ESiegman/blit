@@ -134,6 +134,7 @@
 #include "appconcept.hpp"
 #include "appsigsync.hpp"
 #include "appspeed.hpp"
+#include "appnetpad.hpp"
 #include "appsql.hpp"
 #include "appscratch.hpp"
 #include "appbookmarks.hpp"
@@ -590,6 +591,7 @@ struct App::Lent final : AppCore {
     void ask(const std::string& prompt, const std::string& typed, std::function<void(const std::string&)> answered, AskKeep keep) override {
         app.find_choose(App::kFindInput, prompt, typed, std::move(answered), false, keep);
     }
+    void ask_hidden(const std::string& prompt, std::function<void(const std::string&)> answered) override { app.find_ask_hidden(prompt, std::move(answered)); }
     void ask_file(const std::string& prompt, const std::string& start, std::function<void(const std::string&)> picked) override {
         app.find_choose(App::kFindOpen, prompt, start, std::move(picked));
     }
@@ -2434,6 +2436,7 @@ struct App::Features {
     TableFeature tables{core, core, core, core, core, core, core, core, core, core};
     PcapFeature captures{core, core, core, core, core, core, core};
     SqlFeature sql{tables, core, core, core, core, core, core, core};
+    NetPadFeature requests{core, core, core, core, core, core, core, "blit/" + App::version()};
     InstanceFeature instances{core, core, core, core, core, core};
     RemoteFeature remote{core, core, core, core, core, core, core, core, core, core, core, core, core, core, core, core, core};  // (its files and connections go earlier, where App's remote_ did: RemoteGone)
     DiredFeature dired{core, core, core, core, core, core, core, core, core};
@@ -2577,6 +2580,7 @@ PassesFeature& App::passes() { return features().passes; }
 ExpandFeature& App::expander() { return features().expander; }
 ConceptFeature& App::concept_failures() { return features().concept_failures; }
 SqlFeature& App::sql() { return features().sql; }
+NetPadFeature& App::requests() { return features().requests; }
 SigSyncFeature& App::signatures() { return features().signatures; }
 SpeedFeature& App::speed() { return features().speed; }
 EditorConfigFeature& App::editorconfig() { return features().editorconfig; }

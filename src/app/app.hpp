@@ -177,6 +177,7 @@ class ConceptFeature;
 class SigSyncFeature;
 class SpeedFeature;
 class SqlFeature;
+class NetPadFeature;
 class EditorConfigFeature;
 class PyImportsFeature;
 class RegexEnginesFeature;
@@ -2143,6 +2144,7 @@ private:
     ConceptFeature& concept_failures();
     SigSyncFeature& signatures();
     SpeedFeature& speed();  // slow loops and shared cache lines, marked (appspeed.cpp)
+    NetPadFeature& requests();    // (appnetpad.hpp: .http files' requests sent, the answers beside them)
     SqlFeature& sql();            // (appsql.hpp: .sql files run on their databases, checked and completed)
     EditorConfigFeature& editorconfig();
     PyImportsFeature& py_imports();
@@ -2797,7 +2799,8 @@ public:
         kNeedSerial = 1u << 17,  // a serial port's tab open
         kNeedStream = 1u << 18,  // a serial port's or an RTT channel's tab open
         kNeedSql = 1u << 21,     // a .sql file in front
-        kNeedArrays = 1u << 23,  // a file of arrays in front (netCDF, HDF5, Zarr)
+        kNeedHttp = 1u << 25,    // a .http file in front
+        kNeedArrays = 1u << 24,  // a file of arrays in front (netCDF, HDF5, Zarr)
         kNeedText = 1u << 19,    // a tab with text of its own in front (not a terminal, a picture, a PDF ...)
     };
     u32 command_needs(std::string_view title) const;  // (0: offered wherever; a plugin's too)

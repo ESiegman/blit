@@ -1,6 +1,6 @@
 # Files that aren't code
 
-Files blit shows as more than text: Markdown, pictures, sound, PDFs, LaTeX and Typst, tables and data files (CSV, SQLite, Parquet, NetCDF, HDF5, Zarr, MAT-files), packet captures, and the workbench's other tools.
+Files blit shows as more than text: Markdown, pictures, sound, PDFs, LaTeX and Typst, tables and data files (CSV, SQLite, Parquet, NetCDF, HDF5, Zarr, MAT-files), packet captures, network requests written as text, and the workbench's other tools.
 
 On this page:
 
@@ -10,6 +10,7 @@ On this page:
 - [PDFs](#pdfs): [The document library](#the-document-library) · [LaTeX and Typst](#latex-and-typst)
 - [Tables](#tables): [Plots](#plots) · [TensorBoard's logs](#tensorboards-logs) · [Benchmark results](#benchmark-results) · [Databases](#databases) · [Arrays and data files](#arrays-and-data-files) · [Files of arrays: NetCDF, HDF5, Zarr](#files-of-arrays-netcdf-hdf5-zarr) · [MAT-files](#mat-files)
 - [Packet captures](#packet-captures): [Filtering packets](#filtering-packets) · [Following a conversation](#following-a-conversation) · [The project's own packets](#the-projects-own-packets) · [Large captures, and times](#large-captures-and-times)
+- [Network requests](#network-requests): [What a file says](#what-a-file-says) · [Conversations](#conversations) · [Secrets in requests](#secrets-in-requests)
 - [The workbench](#the-workbench): [JSON as a tree](#json-as-a-tree) · [The system log](#the-system-log) · [Log files](#log-files) · [A regular expression in each engine](#a-regular-expression-in-each-engine) · [Containers](#containers) · [The machine](#the-machine) · [Who holds a port or device](#who-holds-a-port-or-device) · [Disk use](#disk-use) · [Comparing files](#comparing-files) · [The hex view](#the-hex-view) · [Binary messages as a tree](#binary-messages-as-a-tree) · [Numbers and the calculator](#numbers-and-the-calculator) · [Scratch tabs](#scratch-tabs) · [Docsets](#docsets) · [Other markups](#other-markups)
 
 ## Markdown preview
@@ -1326,6 +1327,106 @@ The chosen packet is on the [time cursor shared across
 tabs](embedded.md#one-time-cursor-across-tabs): choosing one moves waves,
 traces and monitors to its moment, and the capture goes to the last packet
 that came by theirs.
+
+## Network requests
+
+A `.http` or `.rest` file holds requests as text: HTTP, WebSocket, TCP and
+UDP. The one the cursor is in is sent, and what comes back opens in a tab
+beside the file, with the short of it after the request's line.
+
+```http
+@host = localhost:8080
+
+### Add an item
+POST http://{{host}}/items
+Content-Type: application/json
+Authorization: Bearer {{secret:api}}
+
+{"name": "one"}
+
+### Talk to it
+WEBSOCKET ws://{{host}}/socket
+
+hello
+=== wait
+sent once something has come
+
+### A raw line
+TCP localhost:6379
+
+PING\r\n
+
+### A datagram
+UDP localhost:9000 hex
+
+01 02 ff
+```
+
+| | |
+|---|---|
+| Open the request scratchpad, a file kept in blit's data folder (`requests.http`) | `\Rqo` |
+| Send the request at the cursor | Cmd+Enter, Ctrl+Enter off a Mac (`\Rqs`) |
+| Stop it, or close its connection | `\Rqx` |
+| Keep a secret the file names in the keychain | `\Rqk` |
+| Forget one | `\Rqf` |
+
+Any `.http` file of a project works the same, and those written for
+JetBrains' HTTP Client or VS Code's REST Client mostly do: what blit does not
+read is marked on its line. Requests go from this machine, also those of a file
+on another one. Each is in the [network log](remote.md#the-network).
+
+### What a file says
+
+- `###` starts a request, and may name it.
+- `@name = value` gives a name for the whole file, put in wherever
+  `{{name}}` stands. A value may have other names in it.
+- `#` and `//` start a comment above a request or among its headers.
+  `# @timeout 5` is how long to wait, in seconds (`300 ms` and `2 m` too; an
+  HTTP request waits 30 s unless told), and `# @no-redirect` shows a redirect rather
+  than following it.
+- The request's line is a method and an address (`GET` when there is only an
+  address), then headers, an empty line and the body, sent as it is written.
+- `Authorization: Basic USER PASSWORD` is sent as Base64, as servers want it.
+
+An HTTP answer shows its status, size and time, its headers and its body: JSON
+spread over lines with its numbers as they were sent, anything that is not text
+in hex. HTTP goes through `curl`.
+
+### Conversations
+
+`WEBSOCKET ws://...` (or `wss://`), `TCP host:port` and `UDP host:port` keep the
+connection open, and the tab lists what went (`→`) and what came (`←`), with the
+seconds since the start. It ends when the server closes it, when you stop
+it or close the tab, or once nothing has come for as long as `@timeout` says (UDP: 5 s
+unless told). While it is open, Cmd+Enter in one of its messages sends that message
+again on it; on the request's line it starts over.
+
+- A line of `===` goes between messages. `=== wait` holds the next one until
+  something has come since the one before.
+- `hex` after the address, or after `===`, says the bytes are written in hex
+  (`01 02 ff`, `0x01, 0x02`). A WebSocket's go as a binary message. What
+  comes back is then shown in hex too.
+- TCP and UDP text is sent as it is written, with a line break between lines
+  and none at the end. `\r`, `\n`, `\t`, `\0`, `\x41` and `\\` are read; a line that
+  ends in `\n` gets no second line break. `crlf` after the address ends lines in `\r\n`.
+
+`wss://` checks the server's certificate, through curl's library (libcurl), which macOS and most Linux systems
+have. `CURL_CA_BUNDLE` or `SSL_CERT_FILE` names certificates of your own to trust.
+
+### Secrets in requests
+
+`{{secret:NAME}}` stands for a secret kept in the system's keychain, never in
+the file. The first time a request needs one it is asked for, hidden as it is
+typed, and kept from then on.
+
+Each is kept for one server (`https://api.example.com`), as
+`request:https://api.example.com NAME`. A request to another server asks for one of
+its own, so a file from somewhere else cannot send your secret away. For the
+same reason a request with a secret in it does not follow redirects.
+
+A secret is put in as the request is sent, percent-encoded in an address. It is
+written to no file, no log and no command line, and an answer that says it back shows
+its name in its place.
 
 ## The workbench
 

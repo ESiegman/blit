@@ -119,6 +119,9 @@ const std::vector<GrammarSource>& builtin_grammars() {
         // SQL of any dialect: blit's own too (the ones there are of one
         // dialect each, or 47 MB of C to compile).
         {.name = "sql", .comment = "--", .display = "SQL"},
+        // Network requests as text (nettext.hpp): blit's own, as it reads
+        // WebSocket, TCP and UDP ones too.
+        {.name = "http", .comment = "#", .display = "HTTP requests"},
         // MATLAB (.m, told from Objective-C's by its first line). Its own
         // queries are in folders for each editor, with Neovim's old capture
         // names: nvim-treesitter's, which pins this same commit.

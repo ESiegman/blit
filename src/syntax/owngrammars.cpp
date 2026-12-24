@@ -1,6 +1,7 @@
 #include "owngrammars.hpp"
 
 extern "C" const TSLanguage* tree_sitter_gccmd(void);
+extern "C" const TSLanguage* tree_sitter_http(void);
 extern "C" const TSLanguage* tree_sitter_sql(void);
 
 namespace blit {
@@ -73,8 +74,30 @@ constexpr std::string_view kSqlHighlights = R"scm(
 (block_comment) @comment
 )scm";
 
+// Network requests as text.
+constexpr std::string_view kHttpHighlights = R"scm(
+(separator) @label
+(message_separator) @label
+(comment) @comment
+(definition name: (name) @variable)
+(definition value: (value) @string)
+(method) @keyword
+(target) @string.special
+(header name: (header_name) @property)
+(header value: (value) @string)
+(variable) @variable.parameter
+["@" "=" ":"] @punctuation.delimiter
+)scm";
+
+constexpr std::string_view kHttpInjections = R"scm(
+((body) @injection.content
+  (#lua-match? @injection.content "^%s*[{%[]")
+  (#set! injection.language "json"))
+)scm";
+
 constexpr OwnGrammar kOwn[] = {
     {"gccmd", tree_sitter_gccmd, kGccMdHighlights, kGccMdInjections},
+    {"http", tree_sitter_http, kHttpHighlights, kHttpInjections},
     {"sql", tree_sitter_sql, kSqlHighlights, {}},
 };
 

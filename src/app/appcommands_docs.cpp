@@ -32,6 +32,7 @@
 #include "apppdf.hpp"
 #include "appreport.hpp"
 #include "appscriptdocs.hpp"
+#include "appnetpad.hpp"
 #include "appsql.hpp"
 #include "apptable.hpp"
 
@@ -82,6 +83,11 @@ BLIT_COMMANDS(Data, 1550) {
     cmds.own("Run the SQL statement", {}, [this] { sql().run_statement(); }).needs |= kNeedSql;
     cmds.own("Run the SQL file", {}, [this] { sql().run_file(); }).needs |= kNeedSql;
     cmds.own("Stop the SQL that runs", {}, [this] { sql().stop(); }).needs |= kNeedSql;
+    cmds.own("Open the request scratchpad", {}, [this] { requests().open_scratchpad(); });
+    cmds.own("Send the request", {}, [this] { requests().send(); }).needs |= kNeedHttp;
+    cmds.own("Stop the request", {}, [this] { requests().stop(); });
+    cmds.own("Keep a secret for requests\xE2\x80\xA6", {}, [this] { requests().secret_keep(); }).needs |= kNeedHttp;
+    cmds.own("Forget a secret for requests\xE2\x80\xA6", {}, [this] { requests().secret_forget(); }).needs |= kNeedHttp;
     cmds.own("Show as a tree", {}, [this] { json_trees().tree_open(); }).needs |= kNeedJson;
     cmds.own("Read the bytes as messages\xE2\x80\xA6", {}, [this] { messages().open(); });
     cmds.own("Show the system log", {}, [this] { system_log().open(); });

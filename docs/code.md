@@ -846,6 +846,7 @@ blit recognises by itself:
 | Typst | `typst` | `.typ` |
 | TableGen | `tablegen` | `.td` |
 | SQL | `sql` (part of blit) | `.sql` ([run on SQLite and PostgreSQL](files.md#sql-files)) |
+| HTTP requests | `http` (part of blit) | `.http`, `.rest` ([sent from the file](files.md#network-requests)) |
 | GCC machine description | `gccmd` (part of blit) | a `.md` in GCC's source (see [Compilers' definition files](compilers.md#colours)) |
 
 A `.m` file is MATLAB's or Objective-C's, told apart by its first line:
