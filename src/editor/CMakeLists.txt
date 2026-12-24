@@ -309,6 +309,7 @@ target_sources(blit PRIVATE
   luaapi_share.cpp
   luaapi_store.cpp
   luaapi_waves.cpp
+  luadebug.cpp
   luapack.cpp
   markdown.cpp
   matfile.cpp
@@ -439,6 +440,7 @@ target_sources(blit PRIVATE
   scopetrace.cpp
   supplyrails.cpp
   scriptstore.cpp
+  scripttrace.cpp
   secboot.cpp
   secret.cpp
   secretscan.cpp

@@ -86,6 +86,8 @@ have the details.
 - A mapping's right-hand side is keys or a function (no `<expr>`
   mappings). Marks stay on their line and column when the text around
   them changes.
+- A breakpoint in a `blit.debug.view` function does not stop: the debug
+  console says so ([Debugging scripts](plugins.md#debugging-scripts)).
 - Floating boxes (`blit.ui.float`) never take the keyboard; a script that
   needs keys uses `blit.ui.select`, `blit.ui.input` or a panel
   ([Panels, buttons and the menu](plugins.md#panels-buttons-and-the-menu)).

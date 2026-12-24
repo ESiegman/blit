@@ -36,6 +36,8 @@ struct lua_State;
 namespace blit {
 
 class ScriptStore;  // (scriptstore.hpp)
+class LuaDebugger;  // (luadebug.hpp)
+class ScriptTrace;  // (scripttrace.hpp)
 
 // Where plugins are: plugins/ in blit's data folder, or BLIT_PLUGIN_DIR.
 std::string plugins_dir(const std::string& data_dir);
@@ -260,6 +262,15 @@ struct ScriptUi {
     bool reload = false;   // a fresh start is wanted, once nothing is running
     bool announce = false; // and it is for init.lua saved: the bottom line says how it went
     u32 errors = 0;        // errors shown so far (one while init.lua ran again: it said which line)
+    // The scripts debugged and their events traced (appscriptdebug.cpp;
+    // null: not). held: one is stopped by the debugger and the window runs
+    // from inside its call (App::script_hold); held_at is where,
+    // going that it has been let go and its call is about to go on.
+    LuaDebugger* debug = nullptr;
+    ScriptTrace* trace = nullptr;
+    bool held = false, going = false;
+    std::string held_at;
+    std::unordered_map<std::string, std::string> chunk_files;  // the file each chunk is from, by its name in Lua ("@init.lua")
     std::string config_dir, data_dir, init_path;
     i64 init_stamp = 0;
 

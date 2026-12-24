@@ -486,6 +486,7 @@ the editor (blit), but App: the engines, models and views its features use, the 
 - `luaapi_store.cpp`: blit.store and blit.db
 - `luaapi_waves.cpp`: blit.waves: a wave tab's signals said by a function of a script's ("Waves: translate with a script…"; appwavescript.cpp calls it).
 - `luabuffer.hpp`: blit.buffer's value as Lua holds it
+- `luadebug.cpp, luadebug.hpp`: A debugger for the Lua scripts blit runs itself (init.lua, plugins, a project's .blit/init.lua), for the Debug tab
 - `luapack.cpp, luapack.hpp`: A Lua value as bytes, to be kept (blit.store), and back exactly as it was
 - `luavalues.hpp`: Lua's headers, and small helpers over its stack shared by the scripting's code (src/app/applua.cpp runs the scripts, src/editor/luaapi*.cpp is what they can...
 - `markdown.cpp, markdown.hpp`: Markdown, drawn as cells
@@ -610,6 +611,7 @@ the editor (blit), but App: the engines, models and views its features use, the 
 - `scripthooks.hpp`: The scripting state as the rest of App sees it
 - `scriptitems.hpp`: What a script adds to the window and is told (scriptaccess.hpp, scripthooks.hpp)
 - `scriptstore.cpp, scriptstore.hpp`: What one script keeps between runs (blit.store, blit.db)
+- `scripttrace.cpp, scripttrace.hpp`: What the scripts were called for, and what each call cost
 - `sdkfind.hpp`: What the finders of firmware's build systems share (buildsdk.cpp: ESP-IDF, PlatformIO, Arduino, MicroPython; buildzephyr.cpp: Zephyr)
 - `secboot.cpp, secboot.hpp`: ESP32 secure boot and flash encryption, checked (appsecboot.cpp)
 - `secret.cpp, secret.hpp`: Secrets kept by the system rather than in blit's own files
@@ -987,6 +989,7 @@ the editor (blit): App and its features (app*.cpp, one file per feature), and ma
 - `appschematic.cpp`: A Verilog, SystemVerilog or VHDL design's schematic in a tab of its own (schematic.hpp draws it, netlist.hpp reads yosys's netlist).
 - `appscpi.cpp, appscpi.hpp`: "Connect to an instrument (SCPI)…" and "Send the lines to the instrument" (appscpi.cpp)
 - `appscratch.cpp, appscratch.hpp`: Scratch buffers kept between sessions (appscratch.cpp)
+- `appscriptdebug.cpp, appscriptdebug.hpp`: blit's own Lua scripts (init.lua, the plugins, a project's) debugged in the running window
 - `appsecboot.cpp`: "Check secure boot and flash encryption (ESP-IDF)" (secboot.hpp)
 - `appsecrets.cpp, appsecrets.hpp`: "Git: Scan the changes for secrets" (appsecrets.cpp)
 - `appserial.cpp, appserial.hpp`: Serial monitors (appserial.cpp, serialtab.hpp)

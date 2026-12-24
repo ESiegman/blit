@@ -133,6 +133,7 @@ struct ScriptApi::Area<AsyncLua> : ScriptApi {
         const std::string who = it == s.tasks.end() ? std::string() : it->second;
         std::string said = "a task: ";
         const char* msg = lua_tostring(L, 2);
+        if (s.debug && co && co != L && !s.mem_refused && !(s.deadline && now_ns() > s.deadline)) s.debug->error(co, msg);
         if (std::exchange(s.mem_refused, false) && msg && std::string_view(msg).contains("not enough memory")) {
             said += "stopped: " + script::script_memory_said(s, who);
             a.notify(said, script::kError);

@@ -15,6 +15,8 @@
 #include "common.hpp"
 #include "scriptitems.hpp"
 
+struct lua_State;
+
 namespace blit {
 
 struct DebugValue;
@@ -103,6 +105,20 @@ public:
     // was given for `type`) called with the value as a table, and what it
     // gave read: false if the call failed (and the error was said).
     virtual bool script_debug_view(int fn, const std::string& type, const DebugValue& v, ScriptDebugView* out) = 0;
+
+    // For the scripts' debugger (appscriptdebug.hpp). Whether the script
+    // running now can wait where it is (if not, why), and the window run from
+    // inside its call until it is let go; every state's hook set again; a
+    // protected call of the debugger's own, given script.timeout_ms; init.lua
+    // and the plugins run again once no script runs; the file a chunk is from,
+    // by its name in Lua ("@init.lua"; "": none).
+    virtual bool script_can_hold(std::string* why) = 0;
+    virtual void script_hold() = 0;
+    virtual void script_let_go() = 0;
+    virtual void script_hooks() = 0;
+    virtual int script_pcall(lua_State* L, int nargs, int nres) = 0;
+    virtual void script_again() = 0;
+    virtual std::string script_file_named(const std::string& chunk) = 0;
 
     // init.lua's path.
     virtual std::string init_path() = 0;
