@@ -660,6 +660,8 @@ CMake finds it on the PATH or in `~/.local/bin` and, from ccache 4.8, tells
 it the folder to take paths from (so that worktrees share a cache) and,
 with `-DBLIT_PCH=ON`, the sloppiness precompiled headers need. A launcher
 of your own (`-DCMAKE_CXX_COMPILER_LAUNCHER=...`) is used instead.
+ccache does not see the files a source embeds (`#embed`), so CMake gives
+each such source a sum of them (`cmake/embedsums.cmake`).
 
 `--script` replays input through the real event handlers and `--shot` saves
 what the renderer drew, with no window involved.

@@ -3109,6 +3109,10 @@ void App::run_script(const char* script) {
         } else if (verb == "termmarks") {  // the terminal in front's commands as its shell marked them, its links, what is selected (TermTabs::marks_dump)
             term_sync();
             std::fprintf(stderr, "%s\n", terms().marks_dump().c_str());
+        } else if (verb == "termblocks") {  // the terminal in front's folds, filters and times, as said beside its prompts (TermTabs::blocks_dump)
+            term_sync();
+            frame();
+            std::fprintf(stderr, "%s\n", terms().blocks_dump().c_str());
         } else if (verb == "termmarkswait") {  // termmarkswait:TEXT, the terminal in front's marks (termmarks) have TEXT in them (10 s at most)
             if (!settle_until([&] { term_sync(); return terms().marks_dump().find(arg) != std::string::npos; }, 10'000))
                 std::fprintf(stderr, "termmarkswait: no \"%s\" in %s\n", arg.c_str(), terms().marks_dump().c_str());

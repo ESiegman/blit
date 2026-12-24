@@ -269,6 +269,7 @@ bool plain(const TermCell& c) { return c.cp == ' ' && c.fg == kTermDefault && c.
 // screen, so nothing comes back from the history; blank rows below the
 // cursor are not kept. The cursor goes with the character it was on.
 void Term::reflow(u32 cols, u32 rows, u32* cur_row, u32* cur_col, bool* pending) {
+    ++rewraps_;
     const size_t hist = history_.size(), cur_src = hist + std::min(*cur_row, rows_ - 1);
     auto src = [&](size_t i) -> const std::vector<TermCell>& { return i < hist ? history_[i] : cells_[i - hist]; };
     size_t last = cur_src;  // (the last row with anything on it, a picture, or the cursor)
@@ -1053,6 +1054,21 @@ void Term::sgr() {
     }
 }
 
+namespace {
+std::string percent_decoded(std::string_view s) {
+    std::string out;
+    for (size_t i = 0; i < s.size(); ++i) {
+        if (s[i] == '%' && i + 2 < s.size() && std::isxdigit(static_cast<unsigned char>(s[i + 1])) && std::isxdigit(static_cast<unsigned char>(s[i + 2]))) {
+            out += static_cast<char>(std::stoi(std::string(s.substr(i + 1, 2)), nullptr, 16));
+            i += 2;
+        } else {
+            out += s[i];
+        }
+    }
+    return out;
+}
+}  // namespace
+
 void Term::osc() {
     if (osc_over_) return;
     const size_t semi = osc_.find(';');
@@ -1113,17 +1129,18 @@ void Term::osc() {
             if (!own_host_.empty() && !host.empty() && first(host) != "localhost" && first(host) != first(own_host_)) return;
             path = slash == std::string::npos ? std::string() : path.substr(slash);
         }
-        std::string decoded;  // (%-escapes)
-        for (size_t i = 0; i < path.size(); ++i) {
-            if (path[i] == '%' && i + 2 < path.size() && std::isxdigit(static_cast<unsigned char>(path[i + 1])) && std::isxdigit(static_cast<unsigned char>(path[i + 2]))) {
-                decoded += static_cast<char>(std::stoi(path.substr(i + 1, 2), nullptr, 16));
-                i += 2;
-            } else {
-                decoded += path[i];
-            }
-        }
+        const std::string decoded = percent_decoded(path);
         if (!decoded.empty()) cwd_ = decoded;
     }
+}
+
+TermCommand& Term::command_begin(u64 line) {
+    TermCommand c;
+    c.id = ++command_ids_;
+    c.prompt = line;
+    commands_.push_back(std::move(c));
+    if (commands_.size() > std::max<size_t>(scrollback_, 1)) commands_.pop_front();
+    return commands_.back();
 }
 
 // A mark of a shell's (OSC 133) at the cursor: A starts a command at its
@@ -1137,34 +1154,32 @@ void Term::mark(u8 kind, std::string_view rest) {
     const u64 here = lines_gone_ + history_.size() + row_;
     TermCommand* last = commands_.empty() ? nullptr : &commands_.back();
     switch (kind) {
-        case 'A': {
+        case 'A':
             if (last && last->prompt == here && last->output == ~0ull) return;  // (the same prompt drawn again)
-            if (last && !last->ended && last->output != ~0ull) last->ended = true, last->end = here;
-            TermCommand c;
-            c.prompt = here;
-            commands_.push_back(c);
-            if (commands_.size() > std::max<size_t>(scrollback_, 1)) commands_.pop_front();
+            if (last && !last->ended && last->output != ~0ull) last->ended = true, last->end = here, last->ended_ns = now_ns();
+            command_begin(here);
             break;
-        }
         case 'B':
-            if (!last || last->ended) {  // (a prompt drawn again on a cleared screen, Ctrl+L's, its A gone with what was there: from here)
-                TermCommand c;
-                c.prompt = here;
-                commands_.push_back(c);
-                if (commands_.size() > std::max<size_t>(scrollback_, 1)) commands_.pop_front();
-                last = &commands_.back();
-            }
+            // (A prompt drawn again on a cleared screen, Ctrl+L's, its A gone with what was there: from here.)
+            if (!last || last->ended) last = &command_begin(here);
             last->input = wrap_next_ ? here + 1 : here;
             last->input_col = wrap_next_ ? 0 : std::min(col_, cols_ - 1);
             break;
         case 'C':
             if (!last || last->ended) return;
             last->output = here;
+            last->began_ns = now_ns();
+            for (size_t at = 0; at < rest.size();) {  // (cmdline_url=, among what it says split by ';')
+                const size_t end = std::min(rest.find(';', at), rest.size());
+                if (const std::string_view p = rest.substr(at, end - at); p.starts_with("cmdline_url=")) last->line = percent_decoded(p.substr(12));
+                at = end + 1;
+            }
             break;
         case 'D': {
             if (!last || last->ended) return;
             last->ended = true;
             last->end = here;
+            last->ended_ns = now_ns();
             int code = 0;
             size_t d = 0;
             while (d < rest.size() && d < 9 && std::isdigit(static_cast<unsigned char>(rest[d]))) code = code * 10 + (rest[d++] - '0');

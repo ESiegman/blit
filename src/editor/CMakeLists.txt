@@ -476,6 +476,7 @@ target_sources(blit PRIVATE
   tclread.cpp
   tclsession.cpp
   tcpclient.cpp
+  termblocks.cpp
   termtabs.cpp
   tokens.cpp
   jsproject.cpp
