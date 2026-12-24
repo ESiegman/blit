@@ -1,0 +1,44 @@
+========= COMPUTE-SANITIZER
+blocks: 3
+========= Invalid __global__ write of size 4 bytes
+=========     at put(float *, int, float)+0xb0 in src/vadd.cu:6
+=========     by thread (40,0,0) in block (2,0,0)
+=========     Address 0x7cc43a8002a0 is out of bounds
+=========     and is 1 bytes after the nearest allocation at 0x7cc43a800000 of size 672 bytes
+=========         Device Frame: vadd(float *, const float *, const float *, int)+0x230 in src/vadd.cu:14
+=========     Saved host backtrace up to driver entry point at kernel launch time
+=========         Host Frame: run() [0xadb6] in vadd
+=========         Host Frame: main [0xae66] in vadd
+=========
+========= Invalid __global__ write of size 4 bytes
+=========     at put(float *, int, float)+0xb0 in src/vadd.cu:6
+=========     by thread (41,0,0) in block (2,0,0)
+=========     Address 0x7cc43a8002a4 is out of bounds
+=========     and is 5 bytes after the nearest allocation at 0x7cc43a800000 of size 672 bytes
+=========         Device Frame: vadd(float *, const float *, const float *, int)+0x230 in src/vadd.cu:14
+=========
+========= Invalid __shared__ read of size 4 bytes
+=========     at vadd(float *, const float *, const float *, int):0x160 in src/vadd.cu:12
+=========     by thread (0,0,0) in block (0,0,0)
+=========     Address 0x00000101 is misaligned
+vadd: no error
+========= Malloc/Free error encountered : Double free
+=========     at 0x79d8
+=========     by thread (0,0,0) in block (0,0,0)
+=========     Address 0x400aff920
+=========
+========= Program hit cudaErrorMemoryAllocation (error 2) due to "out of memory" on CUDA API call to cudaMalloc.
+=========     Saved host backtrace up to driver entry point at error
+=========         Host Frame: cudaMalloc [0x56624] in vadd
+=========         Host Frame: main in src/main.cpp:21 [0xae5c] in vadd
+=========
+========= Leaked 1,024 bytes at 0x7879c0800000
+=========     Saved host backtrace up to driver entry point at allocation time
+=========         Host Frame: main [0xae5c] in vadd
+=========
+========= Leaked 1,024 bytes at 0x7879c0900000
+=========     Saved host backtrace up to driver entry point at allocation time
+=========         Host Frame: main [0xae5c] in vadd
+=========
+========= LEAK SUMMARY: 2048 bytes leaked in 2 allocations
+========= ERROR SUMMARY: 5 errors

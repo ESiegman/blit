@@ -276,6 +276,13 @@ bare file name in none of the folders tried (macOS's ASan symbolises with
 a list of the folder's files made on the reading thread the first time
 one is needed (none when several have it).
 
+A GPU checker's report is one the same way: NVIDIA's `compute-sanitizer`
+(memcheck, racecheck, initcheck, synccheck) and AddressSanitizer on AMD's
+GPUs, each at the kernel's line, with the thread, the address and the
+frames as its notes; an error many threads made is one row, counted
+(`×128`). A race has both accesses' lines. "Check a GPU program for memory
+errors and races…" [runs one](gpu.md#memory-errors-and-races).
+
 A program a task, a run configuration or a terminal's build runs may
 print **validation** messages, and each is a problem too. Vulkan's (on
 Linux) come from the Khronos validation layer

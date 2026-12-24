@@ -1,0 +1,20 @@
+E /p/src/block.cu:41 Race reported between Write access at sum(int *, int *)
+    and Read access at sum(int *, int *) [508 hazards] @/p/src/block.cu:51
+W /p/src/warp.cu:44 (Warp Level Programming) Potential RAW hazard detected at __shared__ 0x8c in block (0,0,0)
+    Write Thread (35,0,0) at sum(int *, int *) @/p/src/warp.cu:44
+    Read Thread (32,0,0) at sum(int *, int *) @/p/src/warp.cu:56
+    Current Value : 35
+E /p/src/init.cu:9 Uninitialized __global__ memory read of size 4 bytes
+    at add(int *) @/p/src/init.cu:9
+    by thread (31,0,0) in block (1,0,0)
+    Address 0x7f3c7ec000fc
+E - Unused __global__ memory in allocation 0x7fed9f400000 of size 100 bytes
+    Not written 80 bytes at offset 0x14 (0x7fed9f400014)
+    80% of allocation were unused.
+E /p/src/sync.cu:48 Barrier error detected. Invalid arguments
+    at __cuda_sm70_warpsync+0x30
+    by thread (0,0,0) in block (0,0,0)
+    Device Frame:__syncwarp(unsigned int) @/usr/local/cuda/include/sm_30_intrinsics.hpp:110
+    Device Frame:mine(int *) @/p/src/sync.cu:48
+E /p/src/sync.cu:36 Barrier called by threads starting at (32,0,0) in block (1,0,0), (active mask: 0xffffffff) at mine()
+E - process didn't terminate successfully

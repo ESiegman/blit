@@ -226,6 +226,7 @@ add_executable(blit
   apptransform.cpp
   appcolour.cpp
   appsymbols.cpp
+  appgpucheck.cpp
   appomniprobe.cpp
   apppacks.cpp
   apppanel.cpp

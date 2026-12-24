@@ -1,11 +1,14 @@
 # GPUs: GPU code from every vendor, ROCm and Triton
 
-Each kernel's GPU code beside its source, AMD's, NVIDIA's, Metal's and SPIR-V, with the registers and memory it takes. For HIP and ROCm: occupancy, the project's GPUs, traces across processes and ranks, rocprof-compute's analysis, and memory access checks with Omniprobe. NVIDIA's Nsight Systems and Nsight Compute reports and a cluster's OTF2 traces open too.
+Each kernel's GPU code beside its source, AMD's, NVIDIA's, Metal's and SPIR-V, with the registers and memory it takes. For HIP and ROCm: occupancy, the project's GPUs, traces across processes and ranks, rocprof-compute's analysis, and memory access checks with Omniprobe. NVIDIA's Nsight Systems and Nsight Compute reports and a cluster's OTF2 traces open too. CUDA programs are debugged with cuda-gdb and checked with compute-sanitizer.
 
 **Out of the box**, with ROCm installed: clangd reads host and device
 code, a HIP project builds from the Build tab, F5 debugs with rocgdb, and
 the Profile tab records with rocprofv3. The ISA tab shows the GPU code of
-the kernels or shaders in the file, compiled with the file's own command.
+the kernels or shaders in the file, compiled with the file's own command. With the
+CUDA toolkit, F5 debugs a CUDA program with cuda-gdb: its
+[warps, lanes and registers](debug-and-profile.md#hip-and-cuda-kernels) are
+shown as rocgdb's waves are.
 
 ## The GPU's code beside its source
 
@@ -356,6 +359,32 @@ have them.
   program that asks for device 0 gets the GPU chosen; the Machine tab's
   GPUs heading says which.
 
+### Memory errors and races
+
+"Check a GPU program for memory errors and races…" (`\dge`) asks for the
+program and its arguments (the Debug tab's, else the one the build made)
+and runs it under its vendor's checker as a task, on the project's machine.
+What it finds is in the [Problems tab](build-and-test.md#building) as it
+comes, at the kernel's line, the same error in many threads one row with
+how many.
+
+- **CUDA**: `compute-sanitizer` of the CUDA toolkit (on the PATH, in
+  `$CUDA_HOME/bin`, `$CUDA_PATH/bin`, `/usr/local/cuda/bin` or
+  `/opt/cuda/bin`). A list asks what to check for: *memcheck* (accesses out
+  of bounds, misaligned or freed, leaks, failed API calls), *racecheck*
+  (threads racing for shared or global memory), *initcheck* (memory read
+  before it is written), *synccheck* (barriers some threads never reach).
+  Compile with `-lineinfo` (or `-g -G`) for the lines; an error without one
+  is a problem with no place.
+- **HIP**: AddressSanitizer, which is built into the program:
+  `-g -fsanitize=address -shared-libsan` and a target with `xnack+`
+  (`--offload-arch=gfx90a:xnack+`). blit runs it with `HSA_XNACK=1` and
+  ROCm's own libraries built so where they are installed (`lib/asan`). A
+  program built without it is said to be, with these flags.
+
+The same reports are problems wherever a task or a run configuration prints
+them, as one that runs `compute-sanitizer` by itself.
+
 ### Memory accesses (Omniprobe)
 
 "Check the GPU kernels' memory
@@ -384,7 +413,7 @@ and needs a ROCm it supports (7.2 ran it; 10.1 instrumented no kernel).
 `p` clangd's view, `g` the GPUs, and `o` the occupancy calculator, `s`
 the architectures' figures, `i` a program's code, `n` its other form,
 `c` and `k` the ISA compared, `H` hipify
-shown first, `L` the porting lint, `M` Omniprobe's memory accesses (`O`
+shown first, `L` the porting lint, `e` memory errors and races, `M` Omniprobe's memory accesses (`O`
 opens a report), `S` a sweep, `l` a value in each lane.
 
 ## GPU traces across processes, and GPU memory

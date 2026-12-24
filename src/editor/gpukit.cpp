@@ -926,7 +926,7 @@ std::vector<std::string> lane_exprs(std::string_view typed) {
     return out;
 }
 
-std::vector<std::string> lane_grid(const std::vector<std::string>& exprs, const std::vector<LaneRow>& rows, std::vector<std::vector<std::pair<u32, u32>>>* odd) {
+std::vector<std::string> lane_grid(const std::vector<std::string>& exprs, const std::vector<LaneRow>& rows, std::vector<std::vector<std::pair<u32, u32>>>* odd, std::string_view item) {
     // Each column's width, and the value most active lanes have.
     const size_t n = exprs.size();
     std::vector<size_t> w(n);
@@ -952,7 +952,7 @@ std::vector<std::string> lane_grid(const std::vector<std::string>& exprs, const 
         return v;
     };
     std::vector<std::string> lines;
-    std::string head = "lane  " + cell("work-item", posw);
+    std::string head = "lane  " + cell(std::string(item), posw);
     for (size_t e = 0; e < n; ++e) head += cell(exprs[e], w[e]);
     while (!head.empty() && head.back() == ' ') head.pop_back();
     lines.push_back(head);

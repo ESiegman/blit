@@ -243,6 +243,7 @@ class LibFuzzFeature;
 class CozFeature;
 class CountersFeature;
 class OmniprobeFeature;
+class GpuCheckFeature;
 class CallOrderFeature;
 class PyConsoleFeature;
 class SlxFeature;
@@ -2307,6 +2308,7 @@ private:
     CozFeature& coz();
     CountersFeature& counters();  // counter groups, the CPU's roofline, contended lines, memory nodes (appcounters.cpp)
     OmniprobeFeature& omniprobe();
+    GpuCheckFeature& gpu_check();  // compute-sanitizer and AddressSanitizer on GPU kernels (appgpucheck.cpp)
     CallOrderFeature& call_order();
     PyConsoleFeature& py_vars();
     SlxFeature& slx();
