@@ -50,7 +50,7 @@ struct ProfileNode {
 
 struct ProfileLine {
     u64 self = 0, total = 0;
-    u64 hits = 0;  // times it ran, where the profiler counts them (line_profiler's); 0: not counted
+    u64 hits = 0;  // times it ran, or launched a GPU's kernel, where the profiler counts them (line_profiler's, Proton's); 0: not counted
     u64 whole = 0;  // its function's time, where each line is timed with what it called (line_profiler's); 0: it is not
     bool operator==(const ProfileLine&) const = default;
 };
@@ -74,6 +74,7 @@ struct Profile {
     std::string unit;    // what a sample's weight counts ("ns", "bytes")
     std::string kind = "time";  // what was recorded: "time" on the CPU, "memory" first touched, "waiting"
     std::vector<ProfileFunc> funcs;
+    bool own_said = false;  // which functions are the program's own is known (finish() leaves it; else those of the program's module are)
     std::vector<ProfileNode> nodes;  // [0]: the root, every sample
     std::vector<ProfileThread> by_thread;  // the heaviest first
     // Weight by source line: file -> line (from 1) -> weight.

@@ -305,8 +305,8 @@ void Profile::finish() {
     for (ProfileNode& n : nodes)
         std::ranges::sort(n.kids, [&](u32 a, u32 b) { return nodes[a].total != nodes[b].total ? nodes[a].total > nodes[b].total : funcs[nodes[a].func].name < funcs[nodes[b].func].name; });
     const std::string_view prog = base_name(program);
-    bool any_own = false;
-    for (size_t i = 1; i < funcs.size(); ++i) any_own |= funcs[i].own = !prog.empty() && base_name(funcs[i].module) == prog;
+    bool any_own = own_said;
+    for (size_t i = 1; i < funcs.size() && !own_said; ++i) any_own |= funcs[i].own = !prog.empty() && base_name(funcs[i].module) == prog;
     // (Read from a file, perf.data or a perf script's text, "program" is the
     // file's name: then the program is the module main() is in.)
     if (!any_own) {
@@ -421,7 +421,7 @@ bool Profile::from_json(std::string_view text, Profile* out, std::string* err) {
     p.unit = r["unit"].str(), p.output = r["output"].str(), p.note = r["note"].str();
     p.kind = r["kind"].str().empty() ? "time" : r["kind"].str();
     p.weight = static_cast<u64>(r["weight"].integer()), p.samples = static_cast<u64>(r["samples"].integer());
-    p.seconds = r["seconds"].number(), p.threads = static_cast<u32>(r["threads"].integer());
+    p.own_said = true, p.seconds = r["seconds"].number(), p.threads = static_cast<u32>(r["threads"].integer());
     for (json::Value f : r["funcs"])
         p.funcs.push_back({std::string(f.at(0).str()), std::string(f.at(1).str()), std::string(f.at(2).str()), static_cast<u32>(f.at(3).integer()),
                            static_cast<u64>(f.at(4).integer()), static_cast<u64>(f.at(5).integer()), f.at(6).integer() != 0});

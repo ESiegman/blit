@@ -23,7 +23,8 @@
 // - Tracy's captures (.tracy, through tracy-csvexport) and its CSV;
 // - Valgrind's: massif's heap (where the most of it was allocated, as a
 //   tree; the heap over time, for the memory lane) and callgrind's call
-//   graph (its first event, Ir mostly, shared out down the calls as stacks).
+//   graph (its first event, Ir mostly, shared out down the calls as stacks);
+// - Proton's, Triton's profiler (proton.hpp).
 #include <stop_token>
 #include <string>
 #include <string_view>
@@ -34,6 +35,14 @@ namespace blit {
 
 struct Profile;
 class SqlDb;
+
+// A Python function's file in a library (site-packages, the standard
+// library) or Python's own (a built-in, a frozen module): not the
+// program's.
+inline bool python_library(std::string_view file) {
+    return file.empty() || file.front() == '<' || file.find("/site-packages/") != std::string_view::npos || file.find("/dist-packages/") != std::string_view::npos ||
+           file.find("/lib/python3") != std::string_view::npos || file.find("/lib/pypy") != std::string_view::npos;
+}
 
 // A file read as whichever of those it is (here, or another machine's).
 bool read_profile_file(const std::string& path, std::stop_token stop, Profile* out, std::string* why);

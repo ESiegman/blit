@@ -1075,6 +1075,16 @@ Each recording opens in a tab of its own:
     script`) or an Instruments `.trace` folder (chosen whole; its Time
     Profiler, Virtual Memory or System Call table exported with `xctrace
     export`, and the frames xctrace left unnamed named with `atos`).
+  - Proton's, Triton's profiler: its `.hatchet` and `.hatchet_msgpack`
+    files and its Chrome trace. Each kernel's time is at the Python line it
+    is defined at, with how often it ran, and at the lines that launched
+    it, a lane for each GPU (where a kernel is defined is looked up in
+    Triton's cache on the machine the file is on). With PC sampling the
+    samples are at the kernel's own Python lines, and `K` on an instruction
+    in its [GPU code](gpu.md#triton-kernels) says what that line waited
+    for; its instrumentation's cycles and its scopes' CPU time are read as
+    well. (Written from Proton's own code, and not yet tried with a
+    recording from a real GPU.)
   - Valgrind's: massif's `massif.out.*` (where the heap's peak came from,
     with the heap over time as a memory lane under the timeline) and
     callgrind's `callgrind.out.*` (its call graph as stacks, weighed in
