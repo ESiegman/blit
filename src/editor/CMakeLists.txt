@@ -391,6 +391,8 @@ target_sources(blit PRIVATE
   noteresultread.cpp
   notecells.cpp
   notemd.cpp
+  notelists.cpp
+  notelive.cpp
   notesdb.cpp
   notesindex.cpp
   noterepeat.cpp

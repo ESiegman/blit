@@ -206,6 +206,38 @@ std::vector<std::string> written(const MdTable& t, size_t row, size_t col, size_
     return out;
 }
 
+// The lines of the table that are written otherwise now than in `old`, one
+// of those perhaps `gone`, one of the new ones perhaps `fresh`; the cursor
+// `in` bytes into what cell `col` of row `row` says.
+void changes_of(const MdTable& t, const std::vector<MdRow>& old, std::string_view text, size_t gone, size_t fresh, size_t row, size_t col, size_t in, TableResult* out) {
+    size_t cell_at = 0;
+    const std::vector<std::string> lines = written(t, row, col, &cell_at);
+    // (o: the old row, n: the new.)
+    i64 shift = 0;
+    for (size_t o = 0, n = 0; o < old.size() || n < lines.size();) {
+        if (o == gone) {
+            const u64 from = old[o - 1].to;
+            out->changes.push_back({from, old[o].to, ""});
+            shift -= static_cast<i64>(old[o].to - from);
+            ++o;
+            continue;
+        }
+        if (n == fresh) {
+            out->changes.push_back({old[o - 1].to, old[o - 1].to, t.nl + lines[n]});
+            if (n == row) out->cursor = static_cast<u64>(static_cast<i64>(old[o - 1].to) + shift) + t.nl.size() + cell_at + in;
+            shift += static_cast<i64>(t.nl.size() + lines[n].size());
+            ++n;
+            continue;
+        }
+        if (n == row) out->cursor = static_cast<u64>(static_cast<i64>(old[o].from) + shift) + cell_at + in;
+        if (lines[n] != text.substr(old[o].from, old[o].to - old[o].from)) {
+            out->changes.push_back({old[o].from, old[o].to, lines[n]});
+            shift += static_cast<i64>(lines[n].size()) - static_cast<i64>(old[o].to - old[o].from);
+        }
+        ++o, ++n;
+    }
+}
+
 }  // namespace
 
 TableResult markdown_table_edit(std::string_view text, u64 cursor, const TableEdit& e) {
@@ -258,32 +290,52 @@ TableResult markdown_table_edit(std::string_view text, u64 cursor, const TableEd
             row = other;
         }
     }
-    size_t cell_at = 0;
-    const std::vector<std::string> lines = written(t, row, col, &cell_at);
-    // The lines that are written otherwise now. (o: the old row, n: the new.)
-    i64 shift = 0;
-    for (size_t o = 0, n = 0; o < old.size() || n < lines.size();) {
-        if (o == gone) {
-            const u64 from = old[o - 1].to;
-            out.changes.push_back({from, old[o].to, ""});
-            shift -= static_cast<i64>(old[o].to - from);
-            ++o;
-            continue;
+    changes_of(t, old, text, gone, fresh, row, col, in, &out);
+    return out;
+}
+
+TableResult markdown_table_go(std::string_view text, u64 cursor, TableGo go) {
+    TableResult out;
+    MdTable t;
+    if (!read_table(text, cursor, &t)) return out;
+    const size_t at = std::min(static_cast<size_t>(cursor), text.size());
+    if (at < t.rows[0].from || at > t.rows.back().to) return out;  // (under it, or over it)
+    out.found = true;
+    size_t row = 0, col = 0, in = 0;
+    place(t, cursor, &row, &col, &in);
+    const std::vector<MdRow> old = t.rows;
+    size_t fresh = ~size_t{0};
+    if (go == TableGo::kNext) {
+        if (row == 1) row = 2, col = 0;
+        else if (++col >= t.columns) col = 0, row += row == 0 ? 2 : 1;
+    } else if (go == TableGo::kBefore) {
+        if (row == 1) row = 0, col = t.columns - 1;
+        else if (col > 0) --col;
+        else if (row > 0) row -= row == 2 ? 2 : 1, col = t.columns - 1;
+    } else {
+        const auto empty = [](const MdRow& r) { return std::ranges::all_of(r.cells, [](const std::string& c) { return trimmed(c).empty(); }); };
+        if (row > 2 && row + 1 == t.rows.size() && empty(t.rows[row])) {  // (done with the table: on under it)
+            const size_t from = old[row - 1].to, to = old[row].to;
+            const size_t next = to < text.size() ? text.find_first_not_of(" \t\r", to + 1) : std::string_view::npos;
+            const bool room = next != std::string_view::npos && text[next] == '\n';  // (an empty line there)
+            out.changes.push_back({from, to, room ? "" : t.nl + t.rows[row].prefix});
+            out.cursor = room ? from + t.nl.size() : from + t.nl.size() + t.rows[row].prefix.size();
+            return out;
         }
-        if (n == fresh) {
-            out.changes.push_back({old[o - 1].to, old[o - 1].to, t.nl + lines[n]});
-            if (n == row) out.cursor = static_cast<u64>(static_cast<i64>(old[o - 1].to) + shift) + t.nl.size() + cell_at + in;
-            shift += static_cast<i64>(t.nl.size() + lines[n].size());
-            ++n;
-            continue;
-        }
-        if (n == row) out.cursor = static_cast<u64>(static_cast<i64>(old[o].from) + shift) + cell_at + in;
-        if (lines[n] != text.substr(old[o].from, old[o].to - old[o].from)) {
-            out.changes.push_back({old[o].from, old[o].to, lines[n]});
-            shift += static_cast<i64>(lines[n].size()) - static_cast<i64>(old[o].to - old[o].from);
-        }
-        ++o, ++n;
+        row = row < 2 ? 2 : row + 1;
     }
+    for (MdRow& r : t.rows)
+        if (r.cells.size() < t.columns) r.cells.resize(t.columns);  // (a short row: its other cells are empty)
+    if (row >= t.rows.size()) {
+        MdRow r;
+        r.prefix = t.rows.back().prefix;
+        r.cells.resize(t.columns);
+        fresh = row = t.rows.size();
+        t.rows.push_back(std::move(r));
+    }
+    t.aligned = true, t.spaced = t.spaced_dashes = true;
+    t.widths.assign(t.columns, 3);
+    changes_of(t, old, text, ~size_t{0}, fresh, row, col, col < t.rows[row].cells.size() ? trimmed(t.rows[row].cells[col]).size() : 0, &out);
     return out;
 }
 

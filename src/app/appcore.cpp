@@ -98,6 +98,7 @@
 #include "diagrampage.hpp"
 #include "appimage.hpp"
 #include "appmarkdown.hpp"
+#include "appnotelive.hpp"
 #include "appble.hpp"
 #include "appcan.hpp"
 #include "apppackets.hpp"
@@ -1989,10 +1990,12 @@ struct App::Lent final : AppCore {
     void point_line_col(float x, float y, u64* line, u32* col) override { app.point_line_col(x, y, line, col); }
     u32 split_view(Pane* split) override { return split->view; }
     u64 split_cursor_line(Pane* split) override { return split->cur_line; }
-    u64 wrap_start_col(u64 row) override {
+    void cell_shows(u64 row, u32 cell, u64* line, u32* col) override {
         const Wrap* w = app.wrap_on();
-        return w ? w->start_col(row) : 0;
+        if (w && w->look() && app.note_live().point(app.pane_->id, *w, row, cell, false, line, col)) return;
+        *line = app.line_of_row(row), *col = cell + (w ? w->start_col(row) : 0);
     }
+    void shown_at(u64 line, u32 col, u64* row, u32* cell) override { app.shown_at(*app.pane_, line, col, row, cell); }
     void palette_set(u32 ink, const std::array<float, 4>& rgba) override { std::ranges::copy(rgba, app.theme_.palette[ink]); }
     void splits_relaid() override {
         for (const std::unique_ptr<Pane>& p : app.panes_) p->cache_rev = ~0ull;
@@ -2455,6 +2458,7 @@ struct App::Features {
     SysCanvasFeature sys_canvas{diagram_tabs, core, core, core, core, core};
     DiagramRunFeature diagram_runs{core, core, core, core};
     MarkdownFeature md_preview{citing, note_links, note_results, core, core, core, core, core, core, core, core, core, core, core};
+    NoteLiveFeature note_live{md_preview, notes, core, core, core, core};
     ExportFeature exporting{citing, notes, note_links, md_preview, pdfs, core, core, core, core, core};
     LeaderFeature command_menu{core, core, core, core, core, core, core, core};
     DesktopFeature desktop{core, core, core, core, core, core, core};
@@ -2498,6 +2502,8 @@ CmakeFeature& App::cmake() { return features().cmake; }
 ProjFeature& App::proj_boxes() { return features().proj_boxes; }
 SpellFeature& App::spelling() { return features().spelling; }
 LibraryFeature& App::doc_library() { return features().doc_library; }
+NoteLiveFeature& App::note_live() { return features().note_live; }
+const NoteLiveFeature& App::note_live() const { return const_cast<App*>(this)->features().note_live; }
 NotesFeature& App::notes() { return features().notes; }
 CiteFeature& App::cites() { return features().citing; }
 PictureLinkFeature& App::picture_links() { return features().picture_linking; }

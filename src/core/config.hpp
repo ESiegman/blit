@@ -405,6 +405,7 @@ struct Config {
     std::string docs_packs;  // the index of CMSIS-Packs (apppacks.cpp): empty, Arm's (www.keil.com/pack/index.pidx)
     std::vector<std::string> docs_pdfs;  // the document library's folders (doclib.hpp): each setting's added (a relative one the working folder's)
     std::vector<std::string> docs_sphinx;  // "package=base address" of Sphinx documentation with an objects.inv (more than the built-in ones)
+    bool notes_live = true;               // a note opens drawn as its preview is but for the cursor's line, and is edited there (notelive.hpp)
     std::string notes_folder = "~/Notes";  // where the notes are (notesindex.hpp): "~/" the home folder's
     std::string docs_devdocs;  // where DevDocs is (its docs.json and its sets' files under it); empty: DevDocs' own
     bool python_plots = true;         // what Python processes blit starts show, in the Plots tab (appplots.cpp)

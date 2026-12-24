@@ -465,6 +465,13 @@ if(BLIT_DEV)
   add_executable(blit_testtally_test tests/testtally_test.cpp src/editor/testtally.cpp)
   target_link_libraries(blit_testtally_test PRIVATE blit_core)
   add_test(NAME testtally COMMAND blit_testtally_test)
+  # A note's lines drawn as they mean, each character with its place (tests/notelive_test.cpp), and its lists by the keys (tests/notelists_test.cpp).
+  add_executable(blit_notelive_test tests/notelive_test.cpp src/editor/notelive.cpp src/editor/notemd.cpp src/editor/markdown.cpp src/editor/mathdraw.cpp src/editor/raster.cpp ${BLIT_DIAGRAM_LANGUAGES})
+  target_link_libraries(blit_notelive_test PRIVATE blit_core blit_microtex)
+  add_test(NAME notelive COMMAND blit_notelive_test)
+  add_executable(blit_notelists_test tests/notelists_test.cpp src/editor/notelists.cpp src/editor/notemd.cpp src/editor/mdtable.cpp src/editor/aligntext.cpp)
+  target_link_libraries(blit_notelists_test PRIVATE blit_core)
+  add_test(NAME notelists COMMAND blit_notelists_test)
   # A Vivado block design as a diagram tab's page: a Mermaid chart and its tables (tests/blockdesign_test.cpp).
   add_executable(blit_blockdesign_test tests/blockdesign_test.cpp src/editor/blockdesign.cpp)
   target_link_libraries(blit_blockdesign_test PRIVATE blit_core blit_lsp)

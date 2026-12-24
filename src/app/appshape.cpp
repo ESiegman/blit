@@ -13,6 +13,7 @@
 #include "appcommands.hpp"
 #include "appfind.hpp"
 #include "appdebug.hpp"
+#include "appnotelive.hpp"
 #include "applsp.hpp"
 #include "lsp.hpp"
 #include "tree.hpp"
@@ -563,6 +564,11 @@ void App::sticky_layout(FrameDesc& fd, const TextView& v) {
         g.has_sel = false;
         g.edits = nullptr;
         fill_grid(p.doc->ed.buf, pane_font(p), g, s.cells.data() + static_cast<size_t>(r) * s.cols + s.gutter);  // (a zoomed split's: in its font, as its text)
+        if (const std::span<const u32> drawn = note_live().head(p.id, s.lines[r], pane_font(p), live_inks_); !drawn.empty()) {  // (a note's heading, as it is drawn)
+            const auto row = s.cells.begin() + static_cast<std::ptrdiff_t>(r) * s.cols + s.gutter + v.grid.lead;
+            const size_t most = v.grid.cols - v.grid.lead, n = std::min(most, drawn.size());
+            std::fill_n(std::copy_n(drawn.begin(), n, row), most - n, 0u);
+        }
         if (s.gutter > 1) {
             std::ranges::fill(numbers.cells, 0u);
             const std::string n = std::to_string(s.lines[r] + 1);

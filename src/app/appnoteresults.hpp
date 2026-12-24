@@ -37,14 +37,18 @@ public:
     // (NoteSources::result). One not read yet is said to be on its way.
     std::function<std::string(const std::string& block, i64 line)> shown() const;
     // The blocks a preview shows: read if they are not yet, and again as
-    // what they are of changes, for as long as a preview has them.
+    // what they are of changes, for as long as a preview has them. `view`:
+    // its document; or, with kSplit, a split that shows them in the note's
+    // own text, which says so itself once it has none ({}).
+    static constexpr u64 kSplit = u64{1} << 63;
     void want(u64 view, const std::vector<std::string>& blocks);
     u64 gen(const std::vector<std::string>& blocks) const;  // another number once one of them reads otherwise
 
     void embed();        // "Embed a live result…"
     void freeze_here();  // "Freeze a live result at a run…": the block at the cursor
-    // A shown result's link followed, in the note `doc` ("result:freeze:12:..."). False: it is no such link.
-    bool follow(const std::string& url, u64 doc);
+    // A shown result's link followed, in the note `doc` ("result:freeze:12:...",
+    // its line counted from `from`). False: it is no such link.
+    bool follow(const std::string& url, u64 doc, u32 from = 0);
 
     bool busy() const { return under_way_ > 0; }  // (the tests)
 

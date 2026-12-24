@@ -35,6 +35,13 @@ struct TableResult {
 // The Markdown table at the cursor (in a comment too, its lines starting
 // alike: "/// | a | b |"). Its columns stay lined up if they were.
 TableResult markdown_table_edit(std::string_view text, u64 cursor, const TableEdit& edit);
+// The cursor to the end of another cell's text, the table lined up on the
+// way: the next cell (past a row's last, the next row's first; past the
+// table's last, a new row's), the one before (from the first of all,
+// nowhere), or the one under it (under the last row a new one; from a last
+// row with nothing in it, that row taken out and the cursor under the table).
+enum class TableGo : u8 { kNext, kBefore, kUnder };
+TableResult markdown_table_go(std::string_view text, u64 cursor, TableGo go);
 // Where the cells of the cursor's column are, the header left out (none: no table there).
 std::vector<std::pair<u64, u64>> markdown_table_column(std::string_view text, u64 cursor);
 

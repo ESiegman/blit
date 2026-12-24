@@ -408,7 +408,7 @@ void App::dock_hide() {
         }
     }
     if (p) k.away = take_pane(p, &k.room);
-    if (k.away) k.away->wrap.reset();  // (hidden, it is told of no file that closes: made again when it shows)
+    if (k.away) k.away->unwrap();  // (hidden, it is told of no file that closes: made again when it shows)
     if (back) focus_pane(back);
     dirty_ = true;
 }

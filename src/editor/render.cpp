@@ -862,6 +862,7 @@ Renderer::Result Renderer::draw(Font& font, LayoutFn layout, FrameStats* stats) 
             if (!text.masks.empty()) mask_grid(*v.buf, vf, text, text_cells);
             if (!text.decos.empty() || !text.notes.empty()) decorate_grid(text, text_cells);
             if (!text.inserts.empty()) insert_notes(text, text_cells);
+            if (!text.shown.empty()) shown_grid(text, text_cells);
             if (v.sel_radius > 0) round_selection(text, text_cells);
             // Flag the cells under the cursor, the scroll thumb and a tint (see the shader).
             auto mark = [&](const float* r) {

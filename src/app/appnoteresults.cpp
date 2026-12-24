@@ -139,7 +139,7 @@ void NoteResultsFeature::changed(const std::string& path) {
     const std::vector<std::string> blocks(it->second.blocks.begin(), it->second.blocks.end());
     for (const std::string& b : blocks) {
         Entry& e = entries_[b];
-        std::erase_if(e.views, [&](u64 v) { return !docs_.find_doc(v); });  // (previews closed since)
+        std::erase_if(e.views, [&](u64 v) { return !(v & kSplit) && !docs_.find_doc(v); });  // (previews closed since)
         if (e.views.empty()) forget(b);
         else read(b);
     }
@@ -257,16 +257,17 @@ void NoteResultsFeature::freeze(u64 doc, u32 line, i64 run) {
     if (d->read_only) return status_.notify("The note is read-only", 1);
     const std::optional<NoteResultEdit> e = note_result_freeze(d->ed.buf.text(0, d->ed.buf.size()), line, run);
     if (!e) return;
-    if (docs_.front_doc() == d) (void)docs_.front_changes({{e->from, e->to, e->text}}, {e->from});
+    const u64 c = d->ed.cursor();  // (it stays where it was in the text)
+    if (docs_.front_doc() == d) (void)docs_.front_changes({{e->from, e->to, e->text}}, {c < e->to ? std::min<u64>(c, e->from) : c - (e->to - e->from) + e->text.size()});
     else d->ed.apply_remote(e->from, e->to - e->from, e->text);
     status_.notify(run ? "Frozen at the run of " + note_result_time(run) : "It follows the newest run again");
 }
 
-bool NoteResultsFeature::follow(const std::string& url, u64 doc) {
+bool NoteResultsFeature::follow(const std::string& url, u64 doc, u32 from) {
     u32 line = 0;
     i64 run = 0;
     if (!note_result_link(url, &line, &run)) return false;
-    freeze(doc, line, run);
+    freeze(doc, from + line, run);
     return true;
 }
 

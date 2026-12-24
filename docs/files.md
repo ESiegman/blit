@@ -26,6 +26,9 @@ not Markdown (by its name, or the language chosen in the status bar), a
 notebook or an SVG, it draws nothing and says so on the bottom line; a new
 file of no language yet is taken as Markdown.
 
+A Markdown file can be shown drawn in its own tab as well, where you type,
+as notes are: [Live note editing](notes.md#live-note-editing).
+
 **Cmd+Option+V** (Ctrl+Alt+Shift+V on Linux), Preview in place of the file,
 shows the preview over the file, in the file's own split, and makes none. The
 same keys or Esc go back, and the preview is closed: the file has its

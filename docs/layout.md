@@ -149,6 +149,7 @@ blit_view: what is drawn, as cells and pictures, without a window.
 - `emoji_mac.h, emoji_mac.m`: Colour emoji on a Mac (emoji_mac.m)
 - `font.cpp, font.hpp`: Monospace glyph atlas.
 - `grid.cpp, grid.hpp`: Turns the visible part of the document into a grid of cells for the GPU.
+- `gridshown.cpp`: Rows of the view that show something else than their part of their line's text (GridSpec::shown), laid over the cells of it, with what is selected and marked...
 - `shape.cpp, shape.hpp`: Text shaping through HarfBuzz, for ligatures and OpenType font features.
 
 ## src/syntax
@@ -578,6 +579,8 @@ the editor (blit), but App: the engines, models and views its features use, the 
 - `noteembed.cpp, noteembed.hpp`: A note as it is shown
 - `notefiles.cpp, notefiles.hpp`: The notes blit makes and writes in for the user, and the rows its pickers show of them
 - `notelinks.cpp, notelinks.hpp`: Links between notes: which note a link names (by its name, its path or another name it goes by), the names offered after "[[" as one is typed, the heading a...
+- `notelists.cpp, notelists.hpp`: A note's lists by the keys
+- `notelive.cpp, notelive.hpp`: A note shown finished where it is edited
 - `notemd.cpp, notemd.hpp`: blit's notes, read: a note is a Markdown file (.md) anywhere in the notes folder, and this finds in its text what makes it a note rather than a page
 - `noterepeat.cpp, noterepeat.hpp`: The day a task that repeats is due again
 - `noteresult.cpp, noteresult.hpp`: A live result in a note
@@ -1041,6 +1044,7 @@ the editor (blit): App and its features (app*.cpp, one file per feature), and ma
 - `appnetlist.cpp, appnetlist.hpp`: The vendor's schematic (appnetlist.cpp)
 - `appnotebook.cpp, appnotebook.hpp`: Jupyter notebooks: an .ipynb opened as the script of its cells, saved back as the notebook, its outputs shown
 - `appnotelinks.cpp, appnotelinks.hpp`: Links between notes in the app (appnotelinks.cpp, over notelinks.hpp and the index appnotes.hpp keeps)
+- `appnotelive.cpp, appnotelive.hpp`: A note shown finished as it is edited (notelive.hpp)
 - `appnoteresults.cpp, appnoteresults.hpp`: A note's live results in the app (appnoteresults.cpp, over noteresult.hpp and noteresultread.hpp)
 - `appnotes.cpp, appnotes.hpp`: Notes (appnotes.cpp, over notesindex.hpp)
 - `appnotetasks.cpp`: The Notes window's Tasks tab (NotesFeature, appnotes.hpp)

@@ -777,7 +777,9 @@ void round_selection(const GridSpec& g, u32* cells) {
     runs.assign(g.rows, Run{});
     auto find_in = [&](u32 r, u64 col) {
         const u32* row = cells + static_cast<size_t>(r) * g.cols + lead;
-        const u64 first = g.col_at(r);
+        const bool shown = !g.shown.empty() && std::ranges::any_of(g.shown, [&](const GridShown& x) { return x.row == r; });
+        const u64 first = shown ? 0 : g.col_at(r);  // (one that shows something else than its text: looked along from its start)
+        if (shown) col = 0;
         u32 a = col > first ? static_cast<u32>(std::min<u64>(col - first, cols)) : 0;
         while (a < cols && !(row[a] & kCellSelected)) ++a;  // (a block starts at the line's text, which may be further in)
         u32 b = a;

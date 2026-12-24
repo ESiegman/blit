@@ -57,6 +57,7 @@ public:
     void link();     // "Insert a link to a note…", chosen from their names, at the cursor or over what is selected
     void tasks();    // "Show the open tasks in notes…": by due day; one chosen opens there
     void tick_here();  // "Tick the task on this line", or take its tick away; one that repeats goes on to its next day
+    void tick(u32 line);  // (that of another line, from 0)
     void capture();  // "Capture a note…": a line for Inbox.md, with a link to where the cursor is
     // A captured line put at the end of Inbox.md, here (by the Notes window
     // for a code window's): "" or why it could not be.
