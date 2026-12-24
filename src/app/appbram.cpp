@@ -22,6 +22,7 @@
 #include "bram.hpp"
 #include "build.hpp"
 #include "calc.hpp"
+#include "custominsn.hpp"
 #include "doc.hpp"
 #include "elf.hpp"
 #include "fsio.hpp"
@@ -282,6 +283,17 @@ void BramFeature::read_code(View& v) {
                 why = "cannot write " + there + ": " + why;
             } else {
                 const bool well = fs_run(root, "(" + code_command(kind, there) + "); s=$?; rm -f " + sh_word(there) + "; exit $s", &out, 60'000, stop);
+                // (The folder's custom instructions, which no objdump knows, by its description of them.)
+                if (const std::shared_ptr<const InsnBook> book = insn_book_of(root)) {
+                    const std::vector<std::pair<u64, std::string>> all = mem_runs(text, base, kind.little);
+                    const std::map<u64, std::string> runs(all.begin(), all.end());
+                    out = insn_disassembly(*book, kind.machine, kind.little, out, [&](u64 at) {
+                        const auto next = runs.upper_bound(at);
+                        if (next == runs.begin()) return std::string_view();
+                        const auto& [from, held] = *std::prev(next);
+                        return at - from < held.size() ? std::string_view(held).substr(static_cast<size_t>(at - from), 8) : std::string_view();
+                    });
+                }
                 code = code_lines(out);
                 if (!well || code.empty()) why = "no objdump here for it (" + objdumps_for(kind.machine).front() + " or llvm-objdump)";
             }

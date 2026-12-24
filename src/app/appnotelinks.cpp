@@ -13,7 +13,9 @@
 #include "keymods.hpp"
 #include "look.hpp"
 #include "lsp.hpp"
+#include "imagetabs.hpp"
 #include "mainqueue.hpp"
+#include "noteembed.hpp"
 #include "notefiles.hpp"
 #include "notelinks.hpp"
 #include "notesdb.hpp"
@@ -154,6 +156,8 @@ void NoteLinksFeature::ask_names() {
         return [this, names] {
             const bool first = !names_;
             names_ = names;
+            ++names_gen_;
+            status_.redraw();  // (a preview of a note: with what they say now)
             names_asked_ = false;
             if (std::exchange(names_wanted_, false)) ask_names();
             if (first) code_.lsp_typed("[");  // (a [[ typed meanwhile: its list now)
@@ -252,12 +256,11 @@ void NoteLinksFeature::go(const NoteLink& link, const std::string& in, bool peek
                 const NoteNames names(db ? db->notes() : std::vector<NoteInfo>(), folder);
                 if (const i32 i = names.find(link, in); i >= 0) return [this, link, peek, path = folder + "/" + names.notes()[static_cast<u32>(i)].path] { go_file(path, link, peek); };
                 // A file that is no note, or one not read yet: beside the
-                // note, from the top, or (a [[link]]) anywhere by its name.
+                // note, from the top, in attachments, or (a [[link]]) anywhere by its name.
                 std::vector<std::string> at;
                 const std::string beside = note_target_path(link.target, in, folder);
-                if (!beside.empty()) at.push_back(folder + "/" + beside);
+                for (const std::string& p : note_file_places(link, in, folder)) at.push_back(folder + "/" + p);
                 if (link.target[0] == '/') at.push_back(link.target);
-                else at.push_back(folder + "/" + link.target);
                 for (const std::string& p : at)
                     if (fs_kind(p) == 1) return [this, link, peek, p] { go_file(p, link, peek); };
                 const bool file = names_file(link.target) || link.target[0] == '/';
@@ -339,6 +342,64 @@ bool NoteLinksFeature::uses(u64 at) {
             panels_.quickfix("Links to " + shown(path) + ": " + std::to_string(rows.size()), std::move(rows));
         };
     });
+    return true;
+}
+
+// ---------------------------------------------------------------- shown
+
+bool NoteLinksFeature::showing(const std::string& path, const std::vector<std::string>* embeds, bool names, NoteSources* of, std::string* in) {
+    *in = note_of(path);
+    if (in->empty()) return false;
+    if (names && !names_ && !names_asked_) ask_names();
+    if (!files_) files_ = std::make_shared<NotesFiles>();
+    of->folder = notes_.folder();
+    of->names = names_;
+    of->sure = names_ && !names_asked_ && !notes_.busy();
+    of->named = [files = files_, folder = of->folder](std::string_view name) { return files->named(folder, name); };
+    of->picture = [](std::string_view p) { return ImageTabs::is_picture_path(p) || ImageTabs::is_svg_path(p); };
+    for (const Doc* d : docs_.open_docs())
+        if (d->ed.modified() && !d->loading && d->title.empty() && !d->drawn_over())
+            if (const std::string n = note_of(full_path(d->ed.path)); !n.empty() && (!embeds || std::ranges::find(*embeds, n) != embeds->end())) of->open[n] = d->ed.buf.text(0, d->ed.buf.size());
+    return true;
+}
+
+u64 NoteLinksFeature::showing_gen(const std::string& path, const std::vector<std::string>& embeds) const {
+    if (note_of(path).empty()) return 0;
+    u64 h = 1469598103934665603ull;
+    const auto mix = [&](u64 k) { h = (h ^ k) * 1099511628211ull; };
+    mix(names_gen_), mix(names_ && !names_asked_ && !notes_.busy());
+    if (!embeds.empty())
+        for (const Doc* d : docs_.open_docs())
+            if (d->ed.modified() && d->title.empty())
+                if (const std::string n = note_of(full_path(d->ed.path)); !n.empty() && std::ranges::find(embeds, n) != embeds.end()) mix(d->id), mix(d->ed.revision());
+    return h | 1;
+}
+
+bool NoteLinksFeature::showing_busy() const { return under_way_ > 0 || notes_.busy(); }
+
+void NoteLinksFeature::with_names(std::function<void()> then) {
+    NotesIndex* ix = notes_.index();
+    if (!ix) return then();
+    ++under_way_;
+    ix->read([this, then = std::move(then), main = tasks_.main_queue().handle()] {
+        main.post([this, then] {
+            if (under_way_) --under_way_;
+            if (!notes_.index()) return then();
+            look_up([this, then, folder = notes_.index()->folder()](NotesDb* db) {
+                auto names = std::make_shared<const NoteNames>(db ? db->notes() : std::vector<NoteInfo>(), folder);
+                return [this, then, names] {
+                    names_ = names, ++names_gen_;
+                    then();
+                };
+            });
+        });
+    });
+}
+
+bool NoteLinksFeature::follow_shown(const std::string& url, const std::string& path) {
+    NoteLink l;
+    if (!note_shown_link(url, &l)) return false;
+    go(l, note_of(path), false);
     return true;
 }
 
