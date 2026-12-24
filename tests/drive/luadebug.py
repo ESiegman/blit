@@ -99,7 +99,7 @@ def test_what_waits_while_one_is_stopped(t):
     got = run(t, at(t, 5) + "lua:blit.defer(50, function() print('the timer') end);lua:blit.run('Demo add');" + STOP + "wait:100;command:Demo other;lua:print('typed');vim::Demo<CR>;settle;key:F5;settle;command:Demo other")
     t.check("a command of the scripts' says it did not run; the timer comes after", got, [":Other did not run: the scripts are stopped at demo.lua:5 (F5 lets them go on)", "the script did not run: the scripts are stopped at demo.lua:5 (F5 lets them go on)", "sum 40", "the timer", "the other ran"])
     # Its own file saved while it is stopped: the plugin runs again once it goes on.
-    got = run(t, at(t, 5) + "lua:blit.run('Demo add');" + STOP + "open:%s;key:cmd+Home;text:print('new');key:Return;key:cmd+s;settle;debugdump;key:F5;settle;lua:blit.run('Demo add');" % demo(t) + STOP + "debugdump")
+    got = run(t, at(t, 5) + "lua:blit.run('Demo add');" + STOP + "open:%s;%s;text:print('new');key:Return;key:cmd+s;settle;debugdump;key:F5;settle;lua:blit.run('Demo add');" % (demo(t), "key:cmd+Up" if t.mac else "key:ctrl+Home") + STOP + "debugdump")
     t.check("the plugin saved while it is stopped: run again after", got, ["stopped (breakpoint); stack: add@5 function at line 8@9; vars: n=20 twice=40 count=0", "sum 40", "new", "Reloaded demo", "saved demo.lua", "stopped (breakpoint); stack: add@6 function at line 9@10; vars: n=20 twice=40 count=0", "script: over while a script of blit's is stopped at demo.lua:6: it goes on", "sum 40"])
 
 

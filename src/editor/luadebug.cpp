@@ -144,16 +144,17 @@ std::string shown(lua_State* L, int i, bool inside = true) {
     // (The fields by name, in order: lua_next has none. No more than some of a big table's.)
     std::map<std::string, std::string> named;
     size_t looked = 0;
+    const int top = lua_gettop(L);
     for (lua_pushnil(L); !more && lua_next(L, i); lua_pop(L, 1)) {
         if (++looked > 200) {
             more = true;
-            lua_pop(L, 2);
             break;
         }
         if (lua_isinteger(L, -2) && lua_tointeger(L, -2) >= 1 && lua_tointeger(L, -2) <= n) continue;
         const std::string key = lua_type(L, -2) == LUA_TSTRING ? std::string(lua_tostring(L, -2)) : std::string();
         named["" + (word(key) ? key : "[" + shown(L, -2, false) + "]")] = shown(L, -1, false);
     }
+    lua_settop(L, top);  // (left early, the loop leaves its key)
     const bool cut = more;
     more = false;
     for (const auto& [key, value] : named)

@@ -348,9 +348,14 @@ std::vector<BuildProblem> rule_problems(const std::vector<RuleHit>& hits, bool n
 
 namespace {
 
-std::string cell(std::string s) {
-    std::ranges::replace(s, '|', '/');
-    return s;
+// Text in a table of the page, as itself: a folder's "_" is not Markdown's.
+std::string cell(std::string_view s) {
+    std::string out;
+    for (const char c : s) {
+        if (std::string_view("\\*_`$[]<").find(c) != std::string_view::npos) out += '\\';
+        out += c == '|' ? '/' : c;
+    }
+    return out;
 }
 
 std::string counted(u64 n, const char* one, const char* many) { return std::to_string(n) + " " + (n == 1 ? one : many); }

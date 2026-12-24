@@ -254,9 +254,9 @@ def test_no_jj(t):
     without = t.path("without-jj")
     subprocess.run(["sh", "-c", '. "%s/without.sh" && without "$@"' % t.here, "sh", without, "jj"], check=True)
     env = {"PATH": without, "BLIT_PROGRAM_DIRS": ""}
-    t.check("none", run(t, "frame;gitwait;gitnote", **env), "jj is not installed on this machine: | git's view of this Jujutsu repository is | shown")
+    t.check("none", run(t, "frame;gitwait;gitnote", **env).replace(" | ", " "), "jj is not installed on %s: git's view of this Jujutsu repository is shown" % t.machine)
     os.rename(t.path("ada/.git"), t.path("gone"))
-    t.check("and no git's either", state(t, **env), "no repository: jj is not installed on this machine")
+    t.check("and no git's either", state(t, **env), "no repository: jj is not installed on " + t.machine)
 
 
 def test_keys(t):

@@ -160,7 +160,7 @@ def test_what_is_not_there(t):
         got = ask(b, "open:%s/sample.cpp;" % p + EXCEPTIONS)
         t.check("no objdump: the tables, and what is not known said", got[0] == "Exceptions: sample.cpp" and got[1].endswith("The code is not told apart: no objdump read the object"), True)
         units(t, "p", [t.path("bin", "gone++"), "-O2"], ["sample.cpp"])
-        t.check("no compiler", ask(b, "open:%s/sample.cpp;" % p + FRAMES)[-1].split("/")[-1], "gone++ is not installed on this machine")
+        t.check("no compiler", ask(b, "open:%s/sample.cpp;" % p + FRAMES)[-1].split("/")[-1], "gone++ is not installed on " + t.machine)
     finally:
         b.close()
 
