@@ -190,6 +190,7 @@ add_executable(blit
   appmessages.cpp
   appmatlab.cpp
   appmatlabcheck.cpp
+  appmatlabcheckup.cpp
   appmatlabcode.cpp
   appmatlabjobs.cpp
   appmatlabui.cpp

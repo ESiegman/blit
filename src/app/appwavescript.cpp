@@ -151,9 +151,7 @@ void run_matlab(const WaveLineJob& job, const std::string& root, const std::stri
         program = last_line(program);
     } else {
         program = matlab_program();
-        const char* path = std::getenv("PATH");
-        for (const char* const name : {"octave-cli", "octave"})
-            if (const std::vector<std::string> found = program.empty() ? find_on_path(name, path ? path : "") : std::vector<std::string>{}; !found.empty()) program = found.front();
+        if (program.empty()) program = octave_program();
     }
     if (program.empty()) return void(a->why = leaf(file) + " needs MATLAB or Octave, and neither is installed " + (remote ? "there" : "here"));
     const std::string dir = (remote ? project_state(root, "waves") : cache_dir()) + "/" + own_name("model-");

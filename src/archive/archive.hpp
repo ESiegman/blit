@@ -62,6 +62,10 @@ std::vector<std::pair<const ArchiveEntry*, std::string>> archive_part(const Arch
 // no owner, no time of theirs, names of any length ("" and why: zlib failed).
 std::string archive_pack(const std::vector<std::pair<std::string, std::string>>& files, std::string* why);
 
+// The same packed as a .zip, in the order given (deflated where that is
+// smaller, the names UTF-8, no times: the same files are the same bytes).
+std::string archive_zip(const std::vector<std::pair<std::string, std::string>>& files, std::string* why);
+
 // Whether that part is no more than blit writes out (by what the archive
 // says each file is, which archive_take holds it to): asked before any of
 // it is written.

@@ -1,5 +1,5 @@
-// MATLAB's files in the editor (milestone 25): a live script (.mlx) shown
-// read-only as the script it holds (mlx.hpp). And a MATLAB kept running in
+// MATLAB's files in the editor (milestone 25): a live script (.mlx) edited
+// as its text (mlxedit.hpp). And a MATLAB kept running in
 // the background, at its prompt, while a MATLAB file or project is open:
 // MATLAB takes ten seconds and more to start, so a run of `matlab -batch`
 // that finds it ready is run in it, and starts at once; and once blit's
@@ -13,6 +13,12 @@
 // MATLAB's prompt; blit_session (matlabsession.cpp) frames what blit asked
 // for with marks, and MATLAB's prompt (">> ", "K>> " in its debugger) says
 // where it is. Ctrl+C is SIGINT to MATLAB: what runs stops, MATLAB stays.
+//
+// Where no MATLAB is installed (or the project asks for Octave), GNU Octave
+// is in its place (matlab.hpp's matlab_runner, octavesession.hpp): a run of
+// `matlab -batch` is given to it, with what it lacks for the file said; and
+// blit's own features keep one at its prompt, started when they are first
+// used (Octave starts in a moment: none is kept waiting for runs).
 #include <fcntl.h>
 #include <memory>
 #include <poll.h>
@@ -33,9 +39,12 @@
 #include "fsio.hpp"
 #include "job.hpp"
 #include "matlab.hpp"
+#include "matlabneeds.hpp"
 #include "matlabsession.hpp"
 #include "matlabui.hpp"
 #include "mlx.hpp"
+#include "mlxedit.hpp"
+#include "octavesession.hpp"
 #include "remote.hpp"
 #include "strutil.hpp"
 #include "wake.hpp"
@@ -43,17 +52,53 @@
 namespace blit {
 
 // (Any thread: the file read at launch is read on a loader thread.) The
-// live script's bytes, just read into the tab, made its script, read-only;
-// what is wrong with one that cannot be read, said in its place.
+// live script's bytes, just read into the tab, made its text, to edit
+// (mlxedit.hpp); an app's, its class, read-only. What is wrong with one that
+// cannot be read, said in its place.
 void MatlabFeature::mlx_load(Doc& d) {
     if (is_mlapp_path(d.ed.path)) return app_load(d);
-    std::string script, why;
-    if (!mlx_script(d.ed.buf.text(0, d.ed.buf.size()), &script, &why)) script = "% This live script could not be read: " + why + "\n";
-    d.ed.open_bytes(d.ed.path, script);
+    std::string bytes = d.ed.buf.text(0, d.ed.buf.size()), text, why;
+    const bool ok = mlx_edit_open(bytes, &text, &why);
+    if (!ok) text = "% This live script could not be read: " + why + "\n";
+    d.ed.open_bytes(d.ed.path, text);
     d.ed.mark_saved();
-    d.mlx = d.read_only = true;
+    d.mlx = true;
+    d.read_only = !ok;
+    d.mlx_file = d.read_only ? nullptr : std::make_shared<std::string>(std::move(bytes));
 }
 
+// Whether the tab is saved as a live script: one that was read as one, or a
+// text whose name now ends in .mlx.
+bool MatlabFeature::live(const Doc& d) { return d.mlx_file || (!d.mlx && !d.nb && is_mlx_path(d.ed.path)); }
+
+// The file the tab's text makes, and from now on what it was (false, and
+// why: it could not be). Saved under the name of a .m, the plain-text live
+// script.
+bool MatlabFeature::mlx_bytes(Doc& d, std::string* bytes, std::string* why) {
+    std::string text = d.ed.buf.text(0, d.ed.buf.size()), reason;
+    if (!is_mlx_path(d.ed.path)) return *bytes = mlx_live_of_text(text), true;
+    if (!d.mlx_file) text = mlx_text_of_script(text);
+    if (!mlx_edit_save(d.mlx_file ? *d.mlx_file : std::string(), text, bytes, &reason)) return *why = "Not saved: " + reason, false;
+    if (!d.mlx_file) {  // (a script's text saved as one: shown as the live script it is now)
+        d.ed.replace(0, d.ed.buf.size(), text);
+        d.mlx = true;
+    }
+    d.mlx_file = std::make_shared<std::string>(*bytes);
+    return true;
+}
+
+bool MatlabFeature::mlx_save(Doc& d, std::string* err, unsigned flags) {
+    const std::shared_ptr<std::string> was = d.mlx_file;
+    std::string bytes;
+    if (!mlx_bytes(d, &bytes, err)) return false;
+    if (!fs_write(d.ed.path, bytes, err, flags)) {
+        d.mlx_file = was;
+        *err = "cannot save: " + d.ed.path + " (" + *err + ")";
+        return false;
+    }
+    d.ed.mark_saved();
+    return true;
+}
 
 namespace {
 
@@ -145,10 +190,12 @@ constexpr u64 kFarJob = ~0ull;
 
 // Looking for MATLAB on another machine, as matlab_root() does here: its
 // PATH's (a login shell's), else the newest in /usr/local/MATLAB, /opt/MATLAB
-// and ~/MATLAB; the release pinned (blit.opt.matlab.release), if there is one.
+// and ~/MATLAB, else Octave; the release pinned (blit.opt.matlab.release), if there is one.
 std::string far_find_command(const std::string& pinned) {
+    const std::string octave = "{ command -v octave || command -v octave-cli; }";
+    if (pinned == "octave" || pinned == "Octave") return octave + " | head -n 1";
     const std::string all = "{ command -v matlab; ls -d /usr/local/MATLAB/*/bin/matlab /opt/MATLAB/*/bin/matlab \"$HOME\"/MATLAB/*/bin/matlab 2>/dev/null | sort -r; }";
-    if (pinned.empty()) return all + " | head -n 1";
+    if (pinned.empty()) return "{ " + all + "; " + octave + "; } | head -n 1";
     return all + " | while read -r m; do r=$(cd \"$(dirname \"$(readlink -f \"$m\")\")/..\" && pwd); case \"$r\" in *" + pinned + "*) echo \"$m\"; break;; esac; done";
 }
 
@@ -161,6 +208,7 @@ std::string far_find_command(const std::string& pinned) {
 // its ready file looked for until it is there (MATLAB's process, for Ctrl+C).
 struct MatlabFeature::MatlabUi::Far {
     std::string host, program, plots_size;
+    bool octave = false;
     std::shared_ptr<Remote> conn;
     std::atomic<u32> proc{0};
     std::jthread thread;
@@ -195,12 +243,25 @@ void MatlabFeature::MatlabUi::Far::run(std::stop_token stop, std::shared_ptr<Sha
         std::string ignored;
         fs_run(remote_prefix(host) + folder, "rm -f ready ready.part interactive *.json *.m", &ignored, 10000);
     }
-    if (c->read(helpers + "/blit_session.m", 4u << 20, &had) != 0 || had != matlab_session_helper())
+    const std::string mine = helpers + (octave ? "/octave" : "");
+    if (octave) {
+        if (!c->make_dir(mine + "/live", true, &why)) return ended("cannot make Octave's folder there: " + why);
+        for (const OctaveHelper& h : octave_helpers()) {
+            const std::string file = mine + "/" + std::string(h.name);
+            if ((c->read(file, 1u << 20, &had) != 0 || had != h.text) && !c->write(file, std::string(h.text), &why)) return ended("cannot write " + std::string(h.name) + " there: " + why);
+        }
+    } else if (c->read(helpers + "/blit_session.m", 4u << 20, &had) != 0 || had != matlab_session_helper()) {
         if (!c->write(helpers + "/blit_session.m", std::string(matlab_session_helper()), &why)) return ended("cannot write blit_session.m there: " + why);
+    }
     if (!plots_size.empty()) c->write(folder + "/figures/size", plots_size, &why);
     RemoteProc p;
     const std::string start = "addpath(" + matlab_quote(helpers) + "); blit_session('start', " + matlab_quote(folder) + ", 0)";
-    if (!c->spawn({"/bin/sh", "-c", "exec \"$0\" -nodesktop -nosplash -r \"$1\" 2>&1", program, start}, folder, {}, &p, &why)) return ended("cannot start MATLAB there: " + why);
+    std::vector<std::string> argv{"/bin/sh", "-c", "exec \"$0\" -nodesktop -nosplash -r \"$1\" 2>&1", program, start};
+    if (octave) {
+        argv = octave_session_argv(program, mine, folder, 0);
+        argv.insert(argv.begin(), {"/bin/sh", "-c", "exec \"$0\" \"$@\" 2>&1"});
+    }
+    if (!c->spawn(argv, folder, {}, &p, &why)) return ended(std::string("cannot start ") + (octave ? "Octave" : "MATLAB") + " there: " + why);
     conn = c;
     proc = p.id;
     {
@@ -303,7 +364,7 @@ void MatlabFeature::stop() {
     m.stream = MatlabStream();
     m.where.clear();
     m.debugging = false;
-    fail("MATLAB has stopped");
+    fail(std::string(m.name()) + " has stopped");
     console_state();
 }
 
@@ -324,7 +385,7 @@ void MatlabFeature::take() {
     for (MatlabSaid& e : said) {
         // (Another machine's figure: copied to the Plots tab's folder here,
         // with its title and axes, and shown from there.)
-        if (e.kind == MatlabSaid::kFigure && !m.host.empty()) e.text = far_figure(e.text);
+        if ((e.kind == MatlabSaid::kFigure || e.kind == MatlabSaid::kLive) && !m.host.empty()) e.text = far_figure(e.text);
         auto find = [&](const std::string& id) -> MatlabUi::Ask* {
             for (MatlabUi::Ask& a : m.running)
                 if (a.id == id) return &a;
@@ -376,6 +437,7 @@ void MatlabFeature::take() {
             case MatlabSaid::kFigure:
                 if (MatlabUi::Ask* a = find(e.id); a && a->each) a->each(e);
                 break;
+            case MatlabSaid::kLive: break;  // (its picture is in the Plots tab's folder, which shows it)
             case MatlabSaid::kEnd: {
                 const auto it = std::ranges::find_if(m.running, [&](const MatlabUi::Ask& a) { return a.id == e.id; });
                 if (it == m.running.end()) break;
@@ -447,7 +509,7 @@ void MatlabFeature::tick() {
     // (The project's MATLAB, as its settings pin it: another, MATLAB started again with it.)
     if (workspace_.config().matlab_release != m.pinned) {
         m.pinned = workspace_.config().matlab_release;
-        if (!matlab_pin(m.pinned)) status_.notify("MATLAB " + m.pinned + " is not installed here: blit.opt.matlab.release names none of those found (\\ m r lists them)", 1);
+        if (!matlab_pin(m.pinned)) status_.notify((m.pinned == "octave" ? std::string("Octave") : "MATLAB " + m.pinned) + " is not installed here: blit.opt.matlab.release names none of those found (\\ m r lists them)", 1);
         m.failed = 0;
         if (m.job) stop();
     }
@@ -483,15 +545,15 @@ void MatlabFeature::tick() {
                 std::remove((m.dir + "/interactive").c_str());
                 ::rmdir((m.dir + "/busy").c_str());
             }
-            fail("MATLAB has ended");
-            if (was_ours) console_said("MATLAB has ended: its workspace is gone (the next command starts it again)", 2);
+            fail(std::string(m.name()) + " has ended");
+            if (was_ours) console_said(std::string(m.name()) + " has ended: its workspace is gone (the next command starts it again)", 2);
             console_state();
         }
     }
     // (Ctrl+C not heeded: MATLAB ended, and another started.)
     if (m.job && m.interrupted_ns && now - m.interrupted_ns >= kInterruptNs) {
         m.interrupted_ns = 0;
-        status_.notify("MATLAB did not stop at Ctrl+C: it was ended (another is starting)", 1);
+        status_.notify(std::string(m.name()) + " did not stop at Ctrl+C: it was ended (another is starting)", 1);
         stop();
     }
     // The machine it is for: the project's (another's, over SSH: the MATLAB
@@ -529,7 +591,8 @@ void MatlabFeature::tick() {
     }();
     // (blit's own features keep it, whatever is open: their workspace is in it.)
     const bool need = m.interactive || !m.waiting.empty() || !m.running.empty();
-    const bool want = need || (m.want && workspace_.config().matlab_session && !off);
+    // (Octave starts at once: one is started when it is used, none kept waiting.)
+    const bool want = need || (m.want && workspace_.config().matlab_session && !off && (m.job ? !m.octave : !host.empty() || !matlab_runner().octave));
     if (!want) {
         if (m.job && !m.unwanted_ns) m.unwanted_ns = now;
         // (Not in the middle of a run: once it has ended.)
@@ -599,19 +662,22 @@ void MatlabFeature::tick() {
         return;
     }
     if (m.failed >= 2) {
-        if (!m.waiting.empty()) fail("MATLAB could not start (twice): see blit's messages");
+        if (!m.waiting.empty()) fail(std::string(m.name()) + " could not start (twice): see blit's messages");
         return;
     }
     if (!host.empty()) return start_far(host, root);
-    const std::string program = matlab_program();
+    const auto [program, octave] = matlab_runner();
     if (program.empty()) {
-        if (!m.waiting.empty()) fail("No MATLAB on this machine (blit looks on the PATH, in /Applications, /usr/local/MATLAB, /opt/MATLAB and ~/MATLAB)");
+        if (!m.waiting.empty()) fail("No MATLAB on this machine, and no Octave (blit looks on the PATH, in /Applications, /usr/local/MATLAB, /opt/MATLAB and ~/MATLAB)");
         return;
     }
+    m.octave = octave;
+    m.stream = MatlabStream(octave);
     const std::string helpers = cache_dir() + "/matlab";
     m.dir = helpers + "/session-" + std::to_string(::getpid());
     std::string err, had;
     if (!fs_mkdirs(m.dir, &err)) return;
+    if (octave && !octave_helpers_write(helpers + "/octave", &err)) status_.notify("Cannot write Octave's helpers: " + err, 1);
     for (const FsEntry& e : fs_list(m.dir)) std::remove((m.dir + "/" + e.name).c_str());  // (what one before left)
     if ((!fs_read(helpers + "/blit_session.m", &had) || had != matlab_session_helper()) && !fs_write(helpers + "/blit_session.m", matlab_session_helper(), &err))
         status_.notify("Cannot write MATLAB's helpers: " + err, 1);
@@ -627,6 +693,11 @@ void MatlabFeature::tick() {
     // (At its prompt, its input the FIFO; what it writes as errors among what it prints, in order.)
     spec.argv = {"/bin/sh", "-c", "exec \"$0\" -nodesktop -nosplash -r \"$1\" <\"$2\" 2>&1", program,
                  "blit_session('start', " + matlab_quote(m.dir) + ", " + std::to_string(::getpid()) + ")", fifo};
+    if (octave) {
+        spec.argv = octave_session_argv(program, helpers + "/octave", m.dir, ::getpid());
+        spec.argv.insert(spec.argv.begin(), {"/bin/sh", "-c", "in=$1; shift; exec \"$0\" \"$@\" <\"$in\" 2>&1"});
+        spec.argv.insert(spec.argv.begin() + 4, fifo);
+    }
     spec.cwd = m.dir;
     spec.stream_out = spec.stream_err = true;
     spec.sink = [shared = m.shared](JobEvent&& e) {
@@ -699,13 +770,15 @@ void MatlabFeature::start_far(const std::string& host, const std::string& root) 
         return;
     }
     if (m.far_program.empty()) {
-        if (!m.waiting.empty()) fail("No MATLAB on " + host + " (blit looks on its PATH, in /usr/local/MATLAB, /opt/MATLAB and ~/MATLAB)");
+        if (!m.waiting.empty()) fail("No MATLAB on " + host + ", and no Octave (blit looks on its PATH, in /usr/local/MATLAB, /opt/MATLAB and ~/MATLAB)");
         return;
     }
     m.shared = std::make_shared<MatlabUi::Shared>();
     m.far = std::make_unique<MatlabUi::Far>();
     m.far->host = host;
     m.far->program = m.far_program;
+    m.octave = m.far->octave = m.far_program.substr(m.far_program.rfind('/') + 1).starts_with("octave");
+    m.stream = MatlabStream(m.octave);
     if (const char* plots = std::getenv("BLIT_PLOTS"); plots && *plots) fs_read(std::string(plots) + "/size", &m.far->plots_size, 256);
     m.far->thread = std::jthread([far = m.far.get(), shared = m.shared](std::stop_token stop) { far->run(stop, shared); });
     m.host = host;
@@ -770,7 +843,7 @@ void MatlabFeature::question(const std::string& what, const std::vector<std::str
             done(json, {});
         } else {
             std::remove(file.c_str());
-            done({}, why->empty() ? std::string(e.status == 130 ? "interrupted" : "MATLAB did not answer") : *why);
+            done({}, why->empty() ? e.status == 130 ? std::string("interrupted") : std::string(ui().name()) + " did not answer" : *why);
         }
     };
     m.waiting.push_back({id, matlab_ask_line(id, what, args), {}, std::move(each), false});
@@ -779,6 +852,7 @@ void MatlabFeature::question(const std::string& what, const std::vector<std::str
 
 void MatlabFeature::raw(const std::string& line, std::function<void(const MatlabSaid&)> each) {
     MatlabUi& m = ui();
+    m.frame = line.starts_with("dbup") ? m.frame + 1 : line.starts_with("dbdown") ? m.frame - std::min<size_t>(m.frame, 1) : 0;
     const std::string id = "r" + std::to_string(++m.next);
     m.waiting.push_back({id, line + "\n", {}, std::move(each), true});
     tick();
@@ -788,12 +862,12 @@ void MatlabFeature::raw(const std::string& line, std::function<void(const Matlab
 // debugger, the debugging quit. MATLAB stays, its workspace with it.
 void MatlabFeature::interrupt() {
     MatlabUi& m = ui();
-    if (!m.job || !m.ready) return status_.notify("MATLAB is not running", 1);
+    if (!m.job || !m.ready) return status_.notify(std::string(runner().name()) + " is not running", 1);
     if (m.debugging && m.running.size() <= 1) {
         raw("dbquit", {});
         return status_.notify("Debugging quit (dbquit)");
     }
-    if (m.at != MatlabUi::kRunning && m.waiting.empty()) return status_.notify("MATLAB is not running anything");
+    if (m.at != MatlabUi::kRunning && m.waiting.empty()) return status_.notify(std::string(m.name()) + " is not running anything");
     // (What waits its turn goes: it was asked before the interrupt.)
     std::deque<MatlabUi::Ask> gone = std::move(m.waiting);
     m.waiting.clear();
@@ -860,8 +934,25 @@ void MatlabFeature::answered(u64 limit_ms) {
 // given that MATLAB too (the pinned one, where a project pins one), which
 // it runs if the other is busy or gone by then. As it is, where there are
 // variables for it (they would not reach the MATLAB kept running), or it
-// is not a run of MATLAB's.
-std::string MatlabFeature::warm(const std::string& cmd, const std::string& dir) const {
+// is not a run of MATLAB's. Either way the run's figures are drawn into the
+// Plots tab as it goes (blit_figures start). With no MATLAB, Octave's.
+std::string MatlabFeature::warm(const std::string& given_cmd, const std::string& dir) const {
+    if (given_cmd.find(" -batch ") == std::string::npos) return given_cmd;
+    if (is_remote(dir)) return matlab_or_octave_command(given_cmd);
+    std::string cmd = given_cmd;
+    if (const MatlabRunner run = matlab_runner(); run.octave) {
+        const Doc* const ran = octave_doc(cmd);
+        const std::string helpers = cache_dir() + "/matlab/octave", extra = octave_live(ran);
+        cmd = octave_command(cmd, matlab_program(), run.program, helpers + (extra.empty() ? "" : ":" + extra));
+        if (cmd == given_cmd) return cmd;
+        std::string err;
+        if (!octave_helpers_write(helpers, &err)) status_.notify("Cannot write Octave's helpers: " + err, 1);
+        octave_ran(ran);
+        return cmd;
+    }
+    // (Into its statement, where that ends with blit_figures.)
+    if (cmd.find("blit_figures, end") != std::string::npos)
+        if (const size_t at = cmd.find(" -batch "); cmd[at + 8] == '\'' || cmd[at + 8] == '"') cmd.insert(at + 9, "blit_figures start; ");
     if (!matlabui_ || !matlabui_->job || !matlabui_->host.empty() || is_remote(dir) || !workspace_.config().matlab_session) return cmd;
     const std::string program = matlab_program();
     std::vector<std::string> words{"matlab"};
@@ -875,8 +966,54 @@ std::string MatlabFeature::warm(const std::string& cmd, const std::string& dir) 
     return cmd;
 }
 
+MatlabRunner MatlabFeature::runner() const {
+    if (matlabui_ && matlabui_->job) return {matlabui_->program, matlabui_->octave};
+    return matlab_runner();
+}
+
+// The live script in front, for Octave, which reads no .mlx: its code as a
+// .m of the same name in blit's cache, put on Octave's path for the run.
+std::string MatlabFeature::octave_live(const Doc* d) const {
+    if (!d || !d->mlx_file || is_remote(d->ed.path)) return {};
+    const std::string dir = cache_dir() + "/matlab/octave-live", name = d->ed.path.substr(d->ed.path.rfind('/') + 1);
+    std::string script, why;
+    if (!mlx_script(*d->mlx_file, &script, &why) || !fs_mkdirs(dir, &why) || !fs_write(dir + "/" + name.substr(0, name.rfind('.')) + ".m", script, &why)) return {};
+    return dir;
+}
+
+const Doc* MatlabFeature::octave_doc(const std::string& cmd) const {
+    size_t at = cmd.find(" -batch ");
+    if (at == std::string::npos) return nullptr;
+    at += 8;
+    if (at < cmd.size() && (cmd[at] == '\'' || cmd[at] == '"')) ++at;
+    const std::string name = cmd.substr(at, matlab_name_length(std::string_view(cmd).substr(at)));
+    for (const Doc* d : docs_.open_docs()) {
+        const std::string file = d->ed.path.substr(d->ed.path.rfind('/') + 1);
+        if (!name.empty() && (file == name + ".m" || file == name + ".mlx")) return d;
+    }
+    return nullptr;
+}
+
+// Said once a file, and again when what is lacking changes.
+void MatlabFeature::octave_ran(const Doc* d) const {
+    if (!d) return;
+    const std::string name = d->ed.path.substr(d->ed.path.rfind('/') + 1);
+    std::string lacks;
+    if (docs_.doc_language(*d) == "matlab" && d->ed.buf.size() < (2u << 20)) {
+        std::set<std::string> beside;  // (the functions beside it are the project's)
+        for (const FsEntry& e : fs_list(d->ed.path.substr(0, d->ed.path.rfind('/'))))
+            beside.insert(e.name.starts_with('@') || e.name.starts_with('+') ? e.name.substr(1) : e.name.substr(0, e.name.rfind('.')));
+        const MatlabCode code = matlab_code(d->ed.buf.text(0, d->ed.buf.size()));
+        lacks = octave_lacks_line(octave_lacks(code, name, [&](const std::string& n) { return beside.contains(n); }, nullptr));
+    }
+    if (!octave_said_.insert(name + "\n" + lacks).second) return;
+    const std::string why = matlab_program().empty() ? "No MATLAB here: Octave runs it" : "Octave runs it";
+    status_.notify(why + (lacks.empty() ? std::string() : ". " + lacks + " (\\ m o says what to use)"), lacks.empty() ? 0 : 1);
+}
+
 // (The tests: the MATLAB kept running, and waiting for it to be ready.)
 std::string MatlabFeature::dump() const {
+    if (matlabui_ && matlabui_->job && matlabui_->octave) return "octave: " + std::string(!matlabui_->ready ? "starting" : matlabui_->debugging ? "stopped " + matlabui_->where : "ready");
     if (!matlabui_ || !matlabui_->job) return std::string("matlab: none") + (matlabui_ && matlabui_->want ? " (wanted)" : "");
     const MatlabUi& m = *matlabui_;
     if (!m.ready) return "matlab: starting";

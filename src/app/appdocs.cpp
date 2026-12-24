@@ -790,8 +790,8 @@ void DocsFeature::matlab_help(const std::string& name) {
                 return;
             }
     }
-    if (matlab_program().empty()) return status_.notify("No help for " + name + ": no file of the project has it, and MATLAB is not installed here to ask", 1);
-    status_.notify("Asking MATLAB for help " + name + "\xE2\x80\xA6");
+    if (matlab_runner().program.empty()) return status_.notify("No help for " + name + ": no file of the project has it, and neither MATLAB nor Octave is installed here to ask", 1);
+    status_.notify(std::string("Asking ") + matlab_runner().name() + " for help " + name + "\xE2\x80\xA6");
     auto said = std::make_shared<std::string>();
     matlab_.matlab_eval("help " + name, [this, name, said](const MatlabSaid& e) {
         if (e.kind == MatlabSaid::kText) *said += e.text;

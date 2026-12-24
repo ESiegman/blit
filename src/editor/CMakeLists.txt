@@ -425,6 +425,10 @@ target_sources(blit PRIVATE
   matedit.cpp
   mlapp.cpp
   mlx.cpp
+  mlxedit.cpp
+  matlabneeds.cpp
+  matlabreport.cpp
+  octavesession.cpp
   mutation.cpp
   nbview.cpp
   netlist.cpp

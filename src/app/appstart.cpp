@@ -1576,7 +1576,7 @@ void App::project_facts() {
                     at = nl + 1;
                 }
                 if (!remote && f.tools.find(" vivado ") == std::string::npos && !vivado_installed("").empty()) f.tools += "vivado ";
-                if (!remote && f.tools.find(" matlab ") == std::string::npos && !matlab_program().empty()) f.tools += "matlab ";
+                if (!remote && f.tools.find(" matlab ") == std::string::npos && !matlab_runner().program.empty()) f.tools += "matlab ";  // (or Octave, in its place)
             }
             if (go()) f.idf_missing = esp_idf_missing(where);
         }

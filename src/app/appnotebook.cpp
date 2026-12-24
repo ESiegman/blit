@@ -1189,7 +1189,7 @@ void NotebookFeature::next(Doc& d) {
         nb.started = false;
         nb.outs.clear();
         nb.clear_next = false;
-        matlab_.matlab_eval(nb.running.code, [this, doc = d.id, key = nb.running.key](const MatlabSaid& e) { matlab_said(doc, key, e); });
+        matlab_.matlab_eval(matlab_section(nb.running.code, d.ed.buf.text(0, d.ed.buf.size())), [this, doc = d.id, key = nb.running.key](const MatlabSaid& e) { matlab_said(doc, key, e); });
         return;
     }
     if (!nb.kernel) {
@@ -1467,6 +1467,7 @@ std::string NotebookFeature::kernel_status(Doc& d, bool* lost) {
     if (nb.lang == "matlab") {
         const std::string m = matlab_.matlab_dump();
         const bool busy = nb.running.key || !nb.waiting.empty();
+        if (m.starts_with("octave: ")) return "Octave" + (m == "octave: ready" ? std::string(busy ? " \xC2\xB7 busy" : " \xC2\xB7 idle") : m == "octave: starting" ? " starting\xE2\x80\xA6" : " \xC2\xB7 stopped at debug>");
         if (m.starts_with("matlab: none")) return busy ? "MATLAB starting\xE2\x80\xA6" : "MATLAB not running";
         if (m.starts_with("matlab: starting")) return "MATLAB starting\xE2\x80\xA6";
         if (m.find(" K>>") != std::string::npos) return "MATLAB \xC2\xB7 stopped at K>>";
@@ -1778,7 +1779,7 @@ void NotebookFeature::matlab_said(u64 doc, u64 key, const MatlabSaid& e) {
             break;
         case MatlabSaid::kError: {
             const std::string first = e.text.substr(0, e.text.find('\n'));
-            out = "{\"output_type\": \"error\", \"ename\": \"MATLAB\", \"evalue\": ";
+            out = "{\"output_type\": \"error\", \"ename\": \"" + std::string(matlab_.matlab_dump().starts_with("octave") ? "Octave" : "MATLAB") + "\", \"evalue\": ";
             json::quote(out, first);
             out += ", \"traceback\": [";
             bool any = false;
@@ -1795,6 +1796,7 @@ void NotebookFeature::matlab_said(u64 doc, u64 key, const MatlabSaid& e) {
             nb.put_due = true;
             break;
         }
+        case MatlabSaid::kLive:  // (being drawn: shown now, and in its place what it is next)
         case MatlabSaid::kFigure: {
             std::string png, title;
             if (!fs_read(e.text, &png, 64u << 20)) break;
@@ -1804,7 +1806,7 @@ void NotebookFeature::matlab_said(u64 doc, u64 key, const MatlabSaid& e) {
             out += ", \"text/plain\": ";
             json::quote(out, title.empty() ? std::string("<Figure>") : "<Figure: " + title + ">");
             out += "}, \"metadata\": {}}";
-            nb.outs.add(out);
+            nb.outs.add(out, e.text);
             nb.put_due = true;
             break;
         }

@@ -1,4 +1,5 @@
 #include "matlab.hpp"
+#include "shell.hpp"
 
 #include <algorithm>
 #include <climits>
@@ -92,7 +93,7 @@ std::string matlab_root_fresh(const std::string& path_env) {
 
 namespace {
 std::mutex pin_mu;
-std::string pin_said, pin_root;  // (pin_mu) the pin, and the MATLAB it is
+std::string pin_said, pin_root, pin_octave;  // (pin_mu) the pin, and the MATLAB or the Octave it is
 }  // namespace
 
 std::vector<MatlabInstall> matlab_installs(const std::string& path_env, const std::string& home) {
@@ -151,8 +152,10 @@ std::vector<MatlabInstall> matlab_installs(const std::string& path_env, const st
 }
 
 bool matlab_pin(const std::string& pin) {
-    std::string root;
-    if (!pin.empty()) {
+    std::string root, octave;
+    if (pin == "octave" || pin == "Octave") octave = octave_program();
+    else if (const std::string base = pin.substr(pin.rfind('/') + 1); pin.starts_with('/') && base.starts_with("octave") && is_file(pin)) octave = pin;
+    if (!pin.empty() && octave.empty()) {
         const char* path = std::getenv("PATH");
         const char* home = std::getenv("HOME");
         for (const MatlabInstall& m : matlab_installs(path ? path : "", home ? home : ""))
@@ -167,7 +170,8 @@ bool matlab_pin(const std::string& pin) {
     std::lock_guard lock(pin_mu);
     pin_said = pin;
     pin_root = root;
-    return pin.empty() || !root.empty();
+    pin_octave = octave;
+    return pin.empty() || !root.empty() || !octave.empty();
 }
 
 std::string matlab_pinned() {
@@ -192,6 +196,117 @@ std::string matlab_root() {
 std::string matlab_program() {
     const std::string root = matlab_root();
     return root.empty() ? std::string() : root + "/bin/matlab";
+}
+
+std::string octave_program_fresh(const std::string& path_env) {
+#if defined(_WIN32)
+    (void)path_env;
+    return {};
+#else
+    for (std::string_view rest = path_env; !rest.empty();) {
+        const size_t colon = rest.find(':');
+        const std::string dir(rest.substr(0, colon));
+        rest = colon == std::string_view::npos ? std::string_view{} : rest.substr(colon + 1);
+        for (const char* name : {"/octave", "/octave-cli"})
+            if (!dir.empty() && is_file(dir + name)) return dir + name;
+    }
+    if (std::getenv("BLIT_PROGRAM_DIRS")) return {};  // (the tests': as for MATLAB above)
+    for (const char* p : {"/opt/homebrew/bin/octave", "/usr/local/bin/octave", "/usr/bin/octave", "/snap/bin/octave"})
+        if (is_file(p)) return p;
+#if defined(__APPLE__)
+    // (Octave's own app: Octave-9.2.0.app, its programs inside.)
+    std::string best;
+    if (DIR* d = opendir("/Applications")) {
+        while (const dirent* e = readdir(d)) {
+            const std::string n = e->d_name;
+            if (!n.starts_with("Octave") || !n.ends_with(".app") || (!best.empty() && n <= best)) continue;
+            if (is_file("/Applications/" + n + "/Contents/Resources/usr/bin/octave")) best = n;
+        }
+        closedir(d);
+    }
+    if (!best.empty()) return "/Applications/" + best + "/Contents/Resources/usr/bin/octave";
+#endif
+    return {};
+#endif
+}
+
+std::string octave_program() {
+    static std::once_flag once;
+    static std::string program;
+    std::call_once(once, [] {
+        const char* path = std::getenv("PATH");
+        program = octave_program_fresh(path ? path : "");
+    });
+    return program;
+}
+
+MatlabRunner matlab_runner() {
+    {
+        std::lock_guard lock(pin_mu);
+        if (!pin_octave.empty()) return {pin_octave, true};
+    }
+    if (std::string m = matlab_program(); !m.empty()) return {std::move(m), false};
+    std::string o = octave_program();
+    const bool octave = !o.empty();
+    return {std::move(o), octave};
+}
+
+namespace {
+
+// Where the shell word that starts at `at` ends: quotes and backslashes read.
+size_t shell_word_end(std::string_view s, size_t at) {
+    char in = 0;
+    for (; at < s.size(); ++at) {
+        const char c = s[at];
+        if (in) {
+            if (c == '\\' && in == '"') ++at;
+            else if (c == in) in = 0;
+        } else if (c == '\\') {
+            ++at;
+        } else if (c == '\'' || c == '"') {
+            in = c;
+        } else if (c == ' ' || c == '\t' || c == '\n' || c == ';' || c == '&' || c == '|' || c == '<' || c == '>' || c == ')') {
+            break;
+        }
+    }
+    return std::min(at, s.size());
+}
+
+// Each `matlab -batch WORD` of a command, given to `with` as the program
+// said and its statement's word; what it gives back is put in its place.
+template <class F>
+std::string each_batch(const std::string& cmd, const std::string& program, F with) {
+    std::string out;
+    size_t from = 0;
+    for (size_t at = 0; at < cmd.size();) {
+        size_t n = 0;
+        for (const std::string& w : {std::string("matlab"), program.empty() ? std::string() : sh_word(program)})
+            if (!w.empty() && cmd.compare(at, w.size() + 8, w + " -batch ") == 0) n = w.size();
+        const bool first = at == 0 || (at >= 3 && cmd.compare(at - 3, 3, "&& ") == 0) || (at >= 2 && cmd.compare(at - 2, 2, "; ") == 0);
+        if (!n || !first) {
+            ++at;
+            continue;
+        }
+        const size_t word = at + n + 8, end = shell_word_end(cmd, word);
+        out += cmd.substr(from, at - from) + with(cmd.substr(word, end - word));
+        from = at = end;
+    }
+    return out + cmd.substr(from);
+}
+
+}  // namespace
+
+std::string octave_command(const std::string& cmd, const std::string& program, const std::string& octave, const std::string& helpers) {
+    return each_batch(cmd, program, [&](const std::string& statement) {
+        if (helpers.empty()) return sh_word(octave) + " --no-gui --quiet --eval " + statement;
+        return "BLIT_STATEMENT=" + statement + " " + sh_word(octave) + " --no-gui --quiet -p " + sh_word(helpers) + " --eval blit_run";
+    });
+}
+
+std::string matlab_or_octave_command(const std::string& cmd) {
+    return each_batch(cmd, {}, [](const std::string& statement) {
+        return "$(command -v matlab >/dev/null 2>&1 || ! command -v octave >/dev/null 2>&1 && echo matlab -batch || echo octave --no-gui --quiet --eval) " + statement;
+    });
 }
 
 size_t matlab_name_length(std::string_view text) {

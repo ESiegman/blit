@@ -22,6 +22,11 @@
 // MATLAB stops at K>>: told as a stop (a breakpoint, a step, an error, a
 // warning or NaN/Inf, by what it said); back at >> after the statement: the
 // run has ended. Pause is not MATLAB's (Ctrl+C ends what runs).
+//
+// Given an Octave as its program, the same of Octave's debugger, whose
+// commands are MATLAB's, but that a file is named by its function
+// (blit_session's 'dbstop' and 'dbclear', octavesession.cpp), a stop is
+// said on a line of its own, and there is no stop at NaN or Inf.
 #include <fcntl.h>
 #include <poll.h>
 #include <signal.h>
@@ -40,11 +45,13 @@
 #include <memory>
 #include <optional>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include "fsio.hpp"
 #include "json.hpp"
 #include "matlabsession.hpp"
+#include "octavesession.hpp"
 #include "process.hpp"
 
 extern char** environ;
@@ -108,6 +115,28 @@ std::string value_of(const std::string& text) {
     return out;
 }
 
+// What Octave says of each stop ("stopped in f at line 3 [/w/f.m]", then
+// "3: the code"), which the Debug tab shows itself, left out. `code`: the
+// second line is to come (it may be in the next text).
+std::string without_stops(const std::string& text, bool& code) {
+    std::string out;
+    for (size_t at = 0; at < text.size();) {
+        const size_t nl = std::min(text.find('\n', at), text.size() - 1);
+        const std::string_view l = std::string_view(text).substr(at, nl + 1 - at);
+        at = nl + 1;
+        if (l.starts_with("stopped in ") && l.find(" at line ") != std::string_view::npos) {
+            code = true;
+            continue;
+        }
+        if (std::exchange(code, false)) {
+            const size_t d = l.find_first_not_of("0123456789");
+            if (d != std::string_view::npos && d > 0 && l[d] == ':') continue;
+        }
+        out += l;
+    }
+    return out;
+}
+
 class Adapter {
 public:
     int run();
@@ -143,6 +172,9 @@ private:
     pid_t pid_ = 0;
     int to_ = -1, from_ = -1;
     std::string dir_;
+    bool octave_ = false;
+    bool stop_code_ = false;  // (without_stops')
+    const char* name() const { return octave_ ? "Octave" : "MATLAB"; }
     MatlabStream stream_;
     bool at_prompt_ = false, debugging_ = false, ran_ = false, ended_ = false, quitting_ = false;
     std::chrono::steady_clock::time_point ready_at_{};  // (when its ready file was first seen)
@@ -241,22 +273,24 @@ bool said_line(const std::string& text, std::string_view start) {
 
 void Adapter::stopped_or_ended(bool stopped) {
     if (stopped) {
+        // (Stepped out of the program into what runs it: that is no place of the user's.)
+        if (const size_t at = since_.rfind("stopped in "); octave_ && at != std::string::npos && since_.compare(at + 11, 5, "blit_") == 0) return go("dbcont", reason_.c_str());
         std::string reason = reason_, text;
         if (said_line(since_, "NaN/Inf breakpoint")) reason = "exception", text = "NaN or Inf";
-        else if (said_line(since_, "Error")) reason = "exception", text = "an error";
-        else if (said_line(since_, "Warning:")) reason = "exception", text = "a warning";
+        else if (said_line(since_, octave_ ? "error: " : "Error")) reason = "exception", text = "an error";
+        else if (said_line(since_, octave_ ? "warning: " : "Warning:")) reason = "exception", text = "a warning";
         std::string body = "{\"reason\":" + jq(reason) + ",\"threadId\":1,\"allThreadsStopped\":true";
         if (!text.empty()) {
             std::string said = since_;
             while (!said.empty() && (said.back() == '\n' || said.back() == ' ')) said.pop_back();
-            body += ",\"description\":" + jq("MATLAB stopped at " + text) + ",\"text\":" + jq(said.substr(said.size() > 400 ? said.size() - 400 : 0));
+            body += ",\"description\":" + jq(std::string(name()) + " stopped at " + text) + ",\"text\":" + jq(said.substr(said.size() > 400 ? said.size() - 400 : 0));
         }
         event("stopped", body + "}");
         return;
     }
     if (ended_) return;
     ended_ = true;
-    const bool failed = said_line(since_, "Error");
+    const bool failed = said_line(since_, "Error") || (octave_ && said_line(since_, "error: "));
     event("exited", std::string("{\"exitCode\":") + (failed ? "1" : "0") + "}");
     event("terminated");
 }
@@ -281,7 +315,7 @@ void Adapter::heard(std::string_view bytes) {
                 else {
                     since_ += e.text;
                     if (since_.size() > 16384) since_.erase(0, since_.size() - 16384);
-                    output(e.text, ran_ ? "stdout" : "console");
+                    output(octave_ ? without_stops(e.text, stop_code_) : e.text, ran_ ? "stdout" : "console");
                 }
                 break;
             case MatlabSaid::kError:
@@ -302,6 +336,8 @@ void Adapter::heard(std::string_view bytes) {
 bool Adapter::start(const json::Value& args, std::string* why) {
     std::string program(args["program"].str());
     if (program.empty()) program = "matlab";
+    octave_ = std::string_view(program).substr(program.rfind('/') + 1).starts_with("octave");
+    stream_ = MatlabStream(octave_);
     statement_ = std::string(args["statement"].str());
     std::string cwd(args["cwd"].str());
     if (cwd.empty()) {
@@ -326,9 +362,15 @@ bool Adapter::start(const json::Value& args, std::string* why) {
     const std::string session = "blit_session('start', " + matlab_quote(dir_) + ", " + std::to_string(::getpid()) + ")";
     ProcessSpec spec;
     spec.argv = {"/bin/sh", "-c", "cd \"$2\" && exec \"$0\" -nodesktop -nosplash -r \"$1\"", program, session, cwd};
+    if (octave_) {
+        const std::string helpers = cache_dir() + "/matlab/octave";
+        if (!octave_helpers_write(helpers, &err)) return *why = "cannot write Octave's helpers: " + err, false;
+        spec.argv = octave_session_argv(program, helpers, dir_, ::getpid());
+        spec.cwd = cwd;
+    }
     spec.in = spec.out = Stdio::kPipe, spec.err = Stdio::kOut;
     Process p;
-    if (std::string e; !process_start(spec, &p, &e)) return *why = "cannot start MATLAB: " + e, false;
+    if (std::string e; !process_start(spec, &p, &e)) return *why = std::string("cannot start ") + name() + ": " + e, false;
     pid_ = p.pid;
     to_ = p.in;
     from_ = p.out;
@@ -384,7 +426,7 @@ void Adapter::request(const json::Value& req) {
             for (size_t i = 0; i < bps.size(); ++i) body += std::string(i ? "," : "") + "{\"verified\":false,\"message\":\"not a MATLAB file\"}";
             return respond(req, true, body + "]}");
         }
-        push({"dbclear('in', " + matlab_quote(path) + ");\n", {}, true, {}, {}, {}});
+        push({(octave_ ? "blit_session('dbclear', " : "dbclear('in', ") + matlab_quote(path) + ");\n", {}, true, {}, {}, {}});
         // Each one's dbstop, what MATLAB said against it (why it is not
         // set), then the lines dbstatus says it has: the answer once all
         // are in, each on the line MATLAB put it (a line with no code: the
@@ -415,7 +457,8 @@ void Adapter::request(const json::Value& req) {
                 std::ranges::replace(log, '\n', ' ');
                 also("blit_session('log', " + matlab_quote(log) + ")");
             }
-            push({"dbstop('in', " + matlab_quote(path) + ", 'at', '" + std::to_string(line) + "'" + (test.empty() ? std::string() : ", 'if', " + matlab_quote(test)) + ");\n", {}, true,
+            push({octave_ ? "blit_session('dbstop', " + matlab_quote(path) + ", '" + std::to_string(line) + "', " + matlab_quote(test) + ");\n"
+                          : "dbstop('in', " + matlab_quote(path) + ", 'at', '" + std::to_string(line) + "'" + (test.empty() ? std::string() : ", 'if', " + matlab_quote(test)) + ");\n", {}, true,
                   [set, i](bool, const std::string&, const std::string& error) {
                       std::string why = error;
                       while (!why.empty() && (why.back() == '\n' || why.back() == ' ')) why.pop_back();
@@ -451,6 +494,10 @@ void Adapter::request(const json::Value& req) {
         for (const char* id : {"error", "caught", "warning", "naninf"}) {
             const bool set = std::ranges::find(on, std::string(id)) != on.end();
             const std::string what = std::string(id) == "caught" ? "caught error" : id;
+            if (octave_ && what == "naninf") {
+                if (set) output("Octave has no stop at NaN or Inf\n", "console");
+                continue;
+            }
             push({std::string(set ? "dbstop" : "dbclear") + " if " + what + "\n", {}, true, {}, {}, {}});
         }
         respond(req, true);
@@ -463,7 +510,7 @@ void Adapter::request(const json::Value& req) {
         line.pop_back();  // (its newline: go's)
         go(line, "breakpoint");
     } else if (cmd == "threads") {
-        respond(req, true, "{\"threads\":[{\"id\":1,\"name\":\"MATLAB\"}]}");
+        respond(req, true, "{\"threads\":[{\"id\":1,\"name\":\"" + std::string(name()) + "\"}]}");
     } else if (cmd == "stackTrace") {
         if (!debugging_) return respond(req, true, "{\"stackFrames\":[],\"totalFrames\":0}");
         ask("stack", {}, [this, req_seq = req["seq"].integer()](const json::Doc& doc, const std::string& why) {
@@ -543,7 +590,7 @@ void Adapter::request(const json::Value& req) {
             respond(r.root(), true, "{\"result\":" + jq(value_of(text)) + ",\"variablesReference\":0}");
         });
     } else if (cmd == "continue" || cmd == "next" || cmd == "stepIn" || cmd == "stepOut") {
-        if (!debugging_) return respond(req, false, {}, "MATLAB is not stopped");
+        if (!debugging_) return respond(req, false, {}, std::string(name()) + " is not stopped");
         respond(req, true, cmd == "continue" ? "{\"allThreadsContinued\":true}" : std::string());
         go(cmd == "continue" ? "dbcont" : cmd == "next" ? "dbstep" : cmd == "stepIn" ? "dbstep in" : "dbstep out", cmd == "continue" ? "breakpoint" : "step");
     } else if (cmd == "pause") {
@@ -598,7 +645,7 @@ int Adapter::run() {
                 ::close(from_);
                 from_ = -1;
                 if (!quitting_) {
-                    output("MATLAB has ended\n", "console");
+                    output(std::string(name()) + " has ended\n", "console");
                     if (!ended_) {
                         ended_ = true;
                         event("exited", "{\"exitCode\":1}");

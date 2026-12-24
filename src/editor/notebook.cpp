@@ -437,13 +437,17 @@ size_t char_start(std::string_view s, size_t at) {
 
 }  // namespace
 
-bool NotebookOutputs::add(std::string_view output) {
+bool NotebookOutputs::add(std::string_view output, std::string_view drawn) {
     json::Doc doc;
     if (!doc.parse(std::string(output)) || !doc.root().is_object()) return false;
     const json::Value o = doc.root();
     if (o["output_type"].str() != "stream") {
+        if (!drawn.empty())
+            for (Out& had : outs_)
+                if (had.drawn == drawn) return had.json = output, true;
         outs_.emplace_back();
         outs_.back().json = output;
+        outs_.back().drawn = drawn;
         return true;
     }
     const std::string_view name = o["name"].str();

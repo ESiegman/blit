@@ -914,6 +914,10 @@ std::vector<Leaf> leader_tree() {
     cmd("mD", "publish PDF", "Publish the MATLAB script as PDF");
     cmd("mm", "import .mlx", "Import the live script as a .m");
     cmd("mL", "save .mlx as plain text\xE2\x80\xA6", "Save the live script as plain text (.m)\xE2\x80\xA6");
+    cmd("mX", "save as .mlx\xE2\x80\xA6", "Save the script as a live script (.mlx)\xE2\x80\xA6");
+    cmd("mo", "run in Octave too", "Run the MATLAB file in Octave too (what it lacks)");
+    cmd("mu", "what slows startup", "Show what slows MATLAB's startup");
+    cmd("mN", "project's toolboxes, licences", "Show the toolboxes and licences the project needs");
     cmd("mT", "package toolbox (.mltbx)", "Package the MATLAB toolbox (.mltbx)");
     cmd("md", "what it needs", "Show what the MATLAB function needs (files and toolboxes)");
     cmd("mg", "generate C (Coder)\xE2\x80\xA6", "Generate C from the MATLAB function (MATLAB Coder)\xE2\x80\xA6");
