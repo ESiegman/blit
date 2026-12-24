@@ -19,13 +19,17 @@ bool letter(char c) { return std::isalpha(static_cast<unsigned char>(c)) != 0; }
 
 // The bootstrap, in PowerShell (5.1's: the one that is always there). What
 // it reads and writes is bytes, on the streams themselves: PowerShell's own
-// input and output are text. The other agents in the folder, older blits',
-// go once a day has passed since they were used (one that runs cannot be
-// deleted there). The agent is given this program's input and output, and
-// waited for.
+// input and output are text. Its input is opened anew from its handle: the
+// stream [Console] gives waits for the input's end where sshd is at the
+// other end of it. The other agents in the folder, older blits', go once a
+// day has passed since they were used (one that runs cannot be deleted
+// there). The agent is given this program's input and output, and waited
+// for.
 constexpr std::string_view kScript =
     "$ProgressPreference='SilentlyContinue';$ErrorActionPreference='Stop';"
-    "$i=[Console]::OpenStandardInput();$o=[Console]::OpenStandardOutput();"
+    "try{$h=[Console].Assembly.GetType('Microsoft.Win32.Win32Native').GetMethod('GetStdHandle',[Reflection.BindingFlags]'NonPublic,Static').Invoke($null,@(-10));"
+    "$i=New-Object IO.FileStream((New-Object Microsoft.Win32.SafeHandles.SafeFileHandle($h,$false)),'Read',1,$false)}"
+    "catch{$i=[Console]::OpenStandardInput()};$o=[Console]::OpenStandardOutput();"
     "function S($t){$b=[Text.Encoding]::UTF8.GetBytes($t+\"`n\");$o.Write($b,0,$b.Length);$o.Flush()}"
     "function L{$s='';while(($c=$i.ReadByte()) -ne 10){if($c -lt 0){exit 1};$s+=[char]$c};$s}"
     "try{$d=@DIR@;S('BLIT-DIR /'+$d.Replace('\\','/'));S 'BLIT Windows x86_64';"

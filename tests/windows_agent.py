@@ -516,7 +516,9 @@ def bootstrap(host):
         said.append(line())
         if said[-1] == "BLIT-NEED":
             p.stdin.write(b"%d %s\n" % (len(body), hashlib.sha256(body).hexdigest().encode()))
-            p.stdin.write(body)
+            left = memoryview(body)
+            while left:
+                left = left[p.stdin.write(left):]
         said.append(line())
         t.said = said
         p.stdout = os.fdopen(os.dup(p.stdout.fileno()), "rb")

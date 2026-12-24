@@ -5,78 +5,60 @@ on:
     paths: [.github/workflows/try.yml]
 permissions:
   contents: read
-  actions: read
 jobs:
-  ssh:
+  build:
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        what: [x86_64, windows]
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - run: src/agent/build.sh ${{ matrix.what }}
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: agent-${{ matrix.what }}
+          path: agents/bin/
+  windows:
+    needs: build
     runs-on: windows-latest
-    timeout-minutes: 10
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
-          name: agent-windows
+          pattern: agent-{windows,x86_64}
+          merge-multiple: true
           path: agents/bin
-          run-id: 51508351228
-          github-token: ${{ github.token }}
-      - shell: powershell
-        timeout-minutes: 3
+      - name: What blit asks of it (tests/windows_agent.py)
+        run: python tests/windows_agent.py --all agents/bin/blit-agent-windows-x86_64.exe
+      # Its own sshd, with a key made for this run, let in by the machine
+      # itself alone: the agent copied and started as blit does it, whatever
+      # shell sshd gives a command to.
+      - name: Through ssh
+        timeout-minutes: 5
+        if: always()
+        shell: powershell
         run: |
-          mkdir -Force $HOME\.ssh, $env:ProgramData\ssh | Out-Null
           if (-not (Get-Service sshd -ErrorAction SilentlyContinue)) { Add-WindowsCapability -Online -Name OpenSSH.Server~~~~0.0.1.0 | Out-Null }
+          mkdir -Force $HOME\.ssh, $env:ProgramData\ssh | Out-Null
           ssh-keygen -t ed25519 -N '""' -f $HOME\.ssh\id_ed25519 -q
           Start-Service sshd
           copy $HOME\.ssh\id_ed25519.pub $env:ProgramData\ssh\administrators_authorized_keys
           icacls $env:ProgramData\ssh\administrators_authorized_keys /inheritance:r /grant "Administrators:F" /grant "SYSTEM:F" | Out-Null
-          Get-Command ssh -All | % Source
-      - shell: python
-        timeout-minutes: 5
+          foreach ($shell in "$env:windir\System32\cmd.exe", "$env:windir\System32\WindowsPowerShell\v1.0\powershell.exe", "$env:ProgramFiles\PowerShell\7\pwsh.exe") {
+            New-ItemProperty -Path HKLM:\SOFTWARE\OpenSSH -Name DefaultShell -Value $shell -PropertyType String -Force | Out-Null
+            echo $shell
+            python tests/windows_agent.py --ssh "$env:USERNAME@localhost" agents/bin/blit-agent-windows-x86_64.exe
+            if ($LASTEXITCODE) { exit 1 }
+            Get-Process blit-agent* | Stop-Process -Force
+            Start-Sleep 1
+            Remove-Item -Recurse -Force "$env:LOCALAPPDATA\blit test"
+          }
+      - name: In a WSL distribution
+        timeout-minutes: 8
+        if: always()
+        shell: powershell
         run: |
-          import base64, json, os, re, subprocess, threading, time
-          text = open("src/core/windowshost.cpp", encoding="utf-8").read()
-          parts = re.search(r"kScript =\n(.*?);\n\n", text, re.S).group(1)
-          script = "".join(json.loads(l.strip()) for l in parts.splitlines()).replace("@DIR@", "$env:LOCALAPPDATA+'\\blit test'")
-          command = re.search(r'return "(powershell [^"]*-EncodedCommand )"', text).group(1)
-          enc = lambda s: base64.b64encode(s.encode("utf-16-le")).decode()
-          tail = "$o=[Console]::OpenStandardOutput();$o.WriteByte(65);$o.Flush();"
-          byte = tail + "while(($c=$i.ReadByte()) -ge 0){$o.WriteByte($c);$o.Flush()}"
-          block = tail + "$b=New-Object byte[] 4096;while(($n=$i.Read($b,0,4096)) -gt 0){$o.Write($b,0,$n);$o.Flush()}"
-          con = "$i=[Console]::OpenStandardInput();"
-          fs = "$h=[Console].Assembly.GetType('Microsoft.Win32.Win32Native').GetMethod('GetStdHandle',[Reflection.BindingFlags]'NonPublic,Static').Invoke($null,@(-10));$i=New-Object IO.FileStream((New-Object Microsoft.Win32.SafeHandles.SafeFileHandle($h,$false)),'Read',4096,%s);"
-          child = tail + "$s=New-Object Diagnostics.ProcessStartInfo 'findstr','x';$s.UseShellExecute=$false;$q=[Diagnostics.Process]::Start($s);$q.WaitForExit()"
-          agent = tail + "$s=New-Object Diagnostics.ProcessStartInfo '" + os.path.abspath("agents/bin/blit-agent-windows-x86_64.exe") + "','';$s.UseShellExecute=$false;$q=[Diagnostics.Process]::Start($s);$q.WaitForExit()"
-          me = os.environ["USERNAME"] + "@localhost"
-          opts = ["-T", "-o", "BatchMode=yes", "-o", "StrictHostKeyChecking=no"]
-          ssh1 = r"C:\Windows\System32\OpenSSH\ssh.exe"
-          ssh2 = r"C:\Program Files\Git\usr\bin\ssh.exe"
-          for name, argv in {
-              "block": [ssh1, *opts, me, command + enc(con + block)],
-              "file": [ssh1, *opts, me, command + enc(fs % "$false" + byte)],
-              "file async": [ssh1, *opts, me, command + enc(fs % "$true" + byte)],
-              "file, block": [ssh1, *opts, me, command + enc(fs % "$false" + block)],
-              "file async, block": [ssh1, *opts, me, command + enc(fs % "$true" + block)],
-              "file, no InputFormat": [ssh1, *opts, me, command.replace("-InputFormat None ", "") + enc(fs % "$false" + byte)],
-              "child": [ssh1, *opts, me, command + enc(child)],
-              "agent": [ssh1, *opts, me, command + enc(agent)],
-              "python": [ssh1, *opts, me, "python -c \"import os;[os.write(1,os.read(0,999)) for i in range(3)]\""],
-          }.items():
-              t = time.time()
-              p = subprocess.Popen(argv, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, bufsize=0)
-              got = []
-              def read(f, k):
-                  while (b := f.read(65536)):
-                      got.append((round(time.time() - t, 1), k, b))
-              for f, k in ((p.stdout, "o"), (p.stderr, "e")):
-                  threading.Thread(target=read, args=(f, k), daemon=True).start()
-              time.sleep(3)
-              hello = b"\x15\x00\x00\x00\x01\x07\x00\x00\x00\x02\x00\x00\x00\x08\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00"
-              try:
-                  p.stdin.write(hello if name == "agent" else b"x first\n")
-              except OSError as e:
-                  print(e)
-              time.sleep(2)
-              p.stdin.write(b"" if name == "agent" else b"x more\n")
-              time.sleep(2)
-              p.stdin.close()
-              time.sleep(2)
-              print("--", name, p.poll(), got, flush=True)
-              p.kill()
+          wsl --install -d Ubuntu-24.04 --no-launch
+          wsl -d Ubuntu-24.04 -u root --exec sh -c "apt-get update -q >/dev/null; apt-get install -qy g++ gdb cmake make >/dev/null; gdb --version | head -1"
+          python tests/windows_agent.py --wsl Ubuntu-24.04 agents/bin/blit-agent-linux-x86_64
