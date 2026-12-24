@@ -169,10 +169,15 @@ public:
     // block, 3 and 4 an underline, 5 and 6 a bar.
     u32 cursor_shape() const { return cursor_shape_; }
     // How keys are to be told (what the program asked for): the kitty
-    // keyboard protocol's flags (of them only 1, disambiguate, is done; its
-    // stack, the screen's own), and xterm's modifyOtherKeys (0, 1, 2).
+    // keyboard protocol's flags (keyreport.hpp's kKeys*; its stack, the
+    // screen's own), and xterm's modifyOtherKeys (0, 1, 2).
     u32 kitty_keys() const { return kitty_keys_[alt_ ? 1 : 0].empty() ? 0 : kitty_keys_[alt_ ? 1 : 0].back(); }
     u32 modify_other_keys() const { return modify_other_keys_; }
+    // How often a program has asked for either; and all of it forgotten,
+    // the arrows' application keys too: whoever asked has gone without
+    // taking it back (a shell's mark that its command ended does this).
+    u64 keys_asked() const { return keys_asked_; }
+    void forget_keys();
     // The colours it is drawn with, for a program that asks (OSC 10, 11, 12
     // and 4: a light or dark theme told): 0xRRGGBB each, the 256 too.
     void set_colours(u32 fg, u32 bg, u32 cursor, const u32 (&palette)[256]);
@@ -286,6 +291,8 @@ private:
     u32 cursor_shape_ = 0;
     std::vector<u32> kitty_keys_[2];  // (the main screen's stack, the alternate's)
     u32 modify_other_keys_ = 0;
+    u64 keys_asked_ = 0;
+    bool passed_ = false;  // (what is read now came through tmux: its keys are tmux's)
     u32 colour_fg_ = 0xD4D4D4, colour_bg_ = 0x1E1E1E, colour_cursor_ = 0xD4D4D4;
     u32 palette_[256] = {};
     bool osc_bel_ = false;  // (the OSC under way ended with BEL, not ST: an answer ends the same way)

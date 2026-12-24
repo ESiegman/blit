@@ -923,6 +923,7 @@ int App::run_bench() {
 //   text:STRING            typed text
 //   key:[shift+][cmd+][word+]NAME   a key press, NAME as SDL names it (Left, Return, A, ...); cmd is the editor's key
 //                          (Cmd on a Mac, Ctrl elsewhere), word the one that moves by words; ctrl, alt and gui are those keys
+//   keyup:, keyrepeat:     the same key let go of, or still held
 //   drawerdump, viewtop    the drawer (what it has, whose the keyboard is); the first line on show and the cursor's
 //   keyof:COMMAND          the key that does a command now (as the command search names it): its first that Vim would not take
 //   wheel:N                N mouse wheel notches (negative scrolls down)
@@ -1083,7 +1084,7 @@ void App::run_script_items(std::string_view& rest, bool inside) {
             e.type = SDL_EVENT_TEXT_INPUT;
             e.text.text = arg.c_str();
             handle(e);
-        } else if (verb == "key") {
+        } else if (verb == "key" || verb == "keyup" || verb == "keyrepeat") {
             std::string name = arg;
             Uint16 mod = 0;
             for (;;) {
@@ -1102,11 +1103,12 @@ void App::run_script_items(std::string_view& rest, bool inside) {
                 where = SDL_GetScancodeFromName(name.substr(at + 1).c_str());
                 name.resize(at);
             }
-            e.type = SDL_EVENT_KEY_DOWN;
+            e.type = verb == "keyup" ? SDL_EVENT_KEY_UP : SDL_EVENT_KEY_DOWN;
             e.key.key = name.starts_with("U+") ? static_cast<SDL_Keycode>(std::strtoul(name.c_str() + 2, nullptr, 16)) : SDL_GetKeyFromName(name.c_str());
             e.key.scancode = where;
             e.key.mod = mod;
-            e.key.down = true;
+            e.key.down = verb != "keyup";
+            e.key.repeat = verb == "keyrepeat";
             if (e.key.key == SDLK_UNKNOWN) std::fprintf(stderr, "script: unknown key %s\n", name.c_str());
             handle(e);
         } else if (verb == "preedit") {  // preedit:TEXT[|START|LENGTH], what an input method is composing (empty: given up)
