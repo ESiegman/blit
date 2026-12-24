@@ -464,7 +464,7 @@ namespace {
 
 bool session_file(const Doc& d) {
     return !d.ed.path.empty() && d.title.empty() && d.has_own_text() && !d.hex && !d.nb && !d.sch &&
-           !d.asmv && !d.dired && !d.merge && !d.rebase && !d.gitview && !d.loading && !d.settings;
+           !d.asmv && !d.dired && !d.merge && !d.for_git() && !d.gitview && !d.loading && !d.settings;
 }
 
 }  // namespace

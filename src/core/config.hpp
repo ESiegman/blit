@@ -420,6 +420,7 @@ struct Config {
     bool working_set = true;  // the files and places visited on each branch kept, and brought back on switching to it
     bool change_coupling = true;  // the status bar says what the file in front usually changes with, by git's history
     bool config_status = true;  // the status bar says whether blit's own configuration, where it is in a git repository, is committed and pushed
+    bool recount_patches = true;  // a patch file's hunk headings made to count their lines as it is saved
     bool secret_scan = true;  // a commit from the Git tab looks at what it takes for keys and tokens first, and asks before committing one
     bool git_blame_ignore_revs = true;  // blame passes over the commits a repository's .git-blame-ignore-revs names
     // The kind of server origin is on, for links to lines, pull requests and
