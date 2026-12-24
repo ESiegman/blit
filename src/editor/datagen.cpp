@@ -352,7 +352,7 @@ std::string number_text(u64 raw, const NumFormat& f, int base) {
 std::string c_text(u64 raw, const GenRecipe& r) {
     const NumFormat& f = r.format;
     if (f.kind == NumFormat::kFloat) {
-        if (f.bits == 16) return "0x" + digits(raw, 16, 4);
+        if (f.bits <= 16) return "0x" + digits(raw, 16, f.bits / 4);
         std::string s = real_text(raw, f);
         if (s.find_first_of(".e") == std::string::npos) s += ".0";
         return f.bits == 32 ? s + "f" : s;

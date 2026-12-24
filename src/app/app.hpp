@@ -322,6 +322,7 @@ class LspFeature;
 class DebugDataFeature;
 class BundleFeature;
 class PrecisionFeature;
+class StepCheckFeature;
 class DebugFeature;
 class TermsFeature;
 class FindFeature;
@@ -2286,6 +2287,7 @@ private:
     DebugDataFeature& debug_data();
     BundleFeature& bundles();      // debug bundles (appbundle.cpp)
     PrecisionFeature& precision();
+    StepCheckFeature& step_check();
     Ppk2Feature& ppk2();
     PowerFeature& power();
     ScpiFeature& scpi();

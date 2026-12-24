@@ -508,6 +508,14 @@ of races between the CPU and the GPU…" (`\dgE`) reads the report of a run
 made elsewhere: `races.jsonl` from the run's folder, or what Scabbard wrote.
 Races between the threads of one kernel are another matter: these commands
 do not look inside a kernel.
+### Precision and repeatability
+
+A kernel's results in half precision, bfloat16 or 8-bit floats can be
+compared with those in full
+([Results in lower precisions](debug-and-profile.md#results-in-lower-precisions)),
+and a program that gives another result each time is run again and again to
+find the first kernel whose result changes
+([The first step that changes from run to run](debug-and-profile.md#the-first-step-that-changes-from-run-to-run)).
 
 `\dg` in the command menu has these: `R` ROCm, `a` the architectures,
 `p` clangd's view, `g` the GPUs, and `o` the occupancy calculator, `s`

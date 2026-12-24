@@ -11,6 +11,7 @@ target_sources(blit PRIVATE
   archpages.cpp
   archrules.cpp
   arraycmp.cpp
+  arrayformats.cpp
   artifactsync.cpp
   asm.cpp
   atspi.cpp
@@ -528,6 +529,7 @@ target_sources(blit PRIVATE
   precisionherbgrind.cpp
   precisionverrou.cpp
   precisionview.cpp
+  stepcheck.cpp
   probes.cpp
   profnames.cpp
   profread.cpp

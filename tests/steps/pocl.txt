@@ -1,0 +1,72 @@
+
+==blit== run 1 6 each
+
+==blit== run 2 6 each
+
+==blit== run 3 6 each
+
+==blit== run 4 6 each
+
+==blit== run 5 6 each
+
+==blit== run 6 6 each
+
+==blit== part head
+mode each
+status 0
+steps 4
+changed 3
+overlapped 0
+found 3 out
+
+==blit== part first
+s 2 k scale
+@ ./race+0x161a
+@ /usr/lib/x86_64-linux-gnu/libc.so.6+0x2a640
+@ /usr/lib/x86_64-linux-gnu/libc.so.6+0x2a757
+@ ./race+0x1244
+o 1 b88a254cae5f7876
+s 3 k smooth
+@ ./race+0x161a
+@ /usr/lib/x86_64-linux-gnu/libc.so.6+0x2a640
+@ /usr/lib/x86_64-linux-gnu/libc.so.6+0x2a757
+@ ./race+0x1244
+o 1 70c4c284ee0dd4dc
+
+==blit== part other
+s 3 k smooth
+@ ./race+0x161a
+@ /usr/lib/x86_64-linux-gnu/libc.so.6+0x2a640
+@ /usr/lib/x86_64-linux-gnu/libc.so.6+0x2a757
+@ ./race+0x1244
+o 1 f50a028ed8527022
+x 3 out 1
+
+==blit== part lines
+main	/tmp/cl/race.c:18 (discriminator 6)	
+__libc_init_first	??:?	
+__libc_start_main	??:?	
+_start	??:?	
+
+==blit== run 1 6 again
+
+==blit== run 2 6 again
+
+==blit== part buffer 1
+a /tmp/cl/.cache/blit/steps/buffer-1-a.bin
+b /tmp/cl/.cache/blit/steps/buffer-1-b.bin
+z 4194304 606207 305834 152918
+v 436904 3e0a4f3f32331b3f 3e0a4f3f3233673f
+v 436912 53b8ce3e7a144e3e 2a5c333f3d0aff3e
+v 436920 00d8a3bad8a350be 285c973e0ad7373f
+v 436928 feffcfbe0ad71bbf 0000043fec51a03e
+v 436936 14ae4fbf88eb713e 5e8fe23d713d943f
+v 436944 803d0a3d66668a3f d7a3743f6666b03f
+v 436952 c2f5603fb81e2d3f e17a963fb81e793f
+v 436960 5c8ff23e48e18a3e ae47453fa470113f
+v 436968 cccc8c3dc2f508be 3433bb3e90c2493f
+v 436976 f528acbe86eb09bf 86eb153ff528c43e
+v 436984 8fc23dbfcccc9c3e c3f5383e33339d3f
+v 436992 f07ad43d703dcabd af47833f52b8523f
+
+==blit== end
