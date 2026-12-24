@@ -797,7 +797,7 @@ void PcapTabs::Impl::draw(PcapView& v, const TabLooks& lk, double progress, u64 
             for (u32 r = 0; r < v.detail_rows; ++r) {
                 const size_t from = static_cast<size_t>(v.bytes_top + r) * v.across;
                 if (from >= v.bytes.size()) break;
-                char o[12];
+                char o[20];
                 std::snprintf(o, sizeof o, "%05zx", from);
                 put(v.detail_at + r, left + 1, o, kInkMuted);
                 for (u32 k = 0; k < v.across && from + k < v.bytes.size(); ++k) {
