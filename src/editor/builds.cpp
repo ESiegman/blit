@@ -3245,8 +3245,8 @@ void Builds::build_read(const std::string& path) {
         std::string text;
         if (!is_remote(path) && fs_kind(path) == 2) {
             // A folder: every SARIF file and optimisation remarks file in it
-            // (scan-build's reports, a build's .opt.yaml), however deep.
-            const std::vector<std::string> files = files_under(path, {".sarif", ".opt.yaml"}, 8, 5000);
+            // (scan-build's reports, a build's .opt.yaml or .opt-record.json.gz), however deep.
+            const std::vector<std::string> files = files_under(path, {".sarif", ".opt.yaml", ".opt-record.json.gz", ".opt-record.json"}, 8, 5000);
             auto exists = [](const std::string& p) {
                 struct stat st;
                 return ::stat(p.c_str(), &st) == 0 && S_ISREG(st.st_mode);

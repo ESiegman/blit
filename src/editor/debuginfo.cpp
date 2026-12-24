@@ -29,7 +29,7 @@ enum : u32 {
 enum : u32 {
     aSibling = 0x01, aBitOffset = 0x0c, aBitSize = 0x0d, aConstValue = 0x1c, aContaining = 0x1d, aUpperBound = 0x2f, aCount = 0x37, aMemberAt = 0x38, aDeclFile = 0x3a, aDeclLine = 0x3b,
     aArtificial = 0x34, aDeclaration = 0x3c, aExternal = 0x3f, aFrameBase = 0x40, aMacroInfo = 0x43, aType = 0x49, aSignature = 0x69, aDataBitOffset = 0x6b, aMacros = 0x79, aGnuMacros = 0x2119, aStringLength = 0x19, aReturnAddr = 0x2a,
-    aStaticLink = 0x48, aUseLocation = 0x4a, aVtableElem = 0x4d, aStartScope = 0x2c, aCallValue = 0x7e, aGnuLocviews = 0x2137, aSegment = 0x46,
+    aStaticLink = 0x48, aUseLocation = 0x4a, aVtableElem = 0x4d, aStartScope = 0x2c, aCallValue = 0x7e, aAlignment = 0x88, aGnuLocviews = 0x2137, aSegment = 0x46,
 };
 
 DebugPart part_of(std::string_view n) {
@@ -745,6 +745,43 @@ u64 DebugInfo::bytes_of_type(u64 type, u32 deep) const {
     return bytes_of_type(target, deep + 1);
 }
 
+u64 DebugInfo::past(const Entry& e) const {
+    if (!e.children) return e.next;
+    if (const Val next = attribute(e, aSibling); next.kind == Val::kRef && next.u > e.at) return next.u;
+    u64 at = e.next;
+    Entry in;
+    for (u32 depth = 1; depth && read_entry(at, &in); at = in.next) depth += !in.tag ? ~0u : in.children ? 1u : 0u;
+    return at;
+}
+
+u64 DebugInfo::align_of_type(u64 type, u32 deep) const {
+    Entry e;
+    if (deep > kDeep || type == kNone || !read_entry(type, &e)) return 1;
+    u64 most = 1;
+    if (const Val n = attribute(e, aAlignment); n.constant()) most = std::max<u64>(1, n.u);
+    if (e.tag == tStruct || e.tag == tClass || e.tag == tUnion) {
+        if (const DebugType* t = named(type); t && t->declared) {  // (described elsewhere)
+            for (const DebugType& d : types_)
+                if (!d.declared && d.kind < DebugType::kEnum && d.name == t->name) return align_of_type(d.entry, deep + 1);
+            return most;
+        }
+        Entry k;
+        for (u64 at = e.next; e.children && read_entry(at, &k) && k.tag; at = past(k)) {
+            if ((k.tag != tMember && k.tag != tInheritance) || attribute(k, aExternal).u || attribute(k, aDeclaration).u) continue;
+            if (const Val own = attribute(k, aAlignment); own.constant()) most = std::max(most, own.u);
+            const Val of = attribute(k, aType);
+            most = std::max(most, align_of_type(of.kind == Val::kRef ? of.u : kNone, deep + 1));
+        }
+        return most;
+    }
+    const bool whole = e.tag == tBase || e.tag == tEnum || e.tag == tPointer || e.tag == tReference || e.tag == tRvalue || e.tag == tPtrToMember;
+    if (whole) return std::max(most, std::min<u64>(std::max<u64>(1, bytes_of_type(type, 0)), 16));
+    const Val of = attribute(e, aType);
+    return std::max(most, align_of_type(of.kind == Val::kRef ? of.u : kNone, deep + 1));
+}
+
+u64 DebugInfo::align_of(const DebugType& t) const { return align_of_type(t.entry, 0); }
+
 u64 DebugInfo::size_of(u64 entry) const {
     Entry e;
     if (!read_entry(entry, &e)) return 0;
@@ -776,7 +813,7 @@ std::vector<DebugMember> DebugInfo::members(const DebugType& t, u32 deep) const 
     Entry e;
     if (!read_entry(t.entry, &e)) return out;
     if (e.tag == tTypedef || e.tag == tTemplateAlias) {
-        out.push_back({DebugMember::kMember, {}, type_of(t.entry), 0, size_of(t.entry), 0, 0, attribute(e, aType).u});
+        out.push_back({DebugMember::kMember, {}, type_of(t.entry), 0, size_of(t.entry), 0, 0, attribute(e, aType).u, 0, 0});
         return out;
     }
     // (An enum of several kinds of things, Rust's or Ada's: each kind's
@@ -788,6 +825,7 @@ std::vector<DebugMember> DebugInfo::members(const DebugType& t, u32 deep) const 
             m.name = front + string(k, kAtName);
             const Val type = attribute(k, aType), place = attribute(k, aMemberAt);
             m.of = type.kind == Val::kRef ? type.u : 0;
+            m.line = small(attribute(k, aDeclLine).u), m.file = small(attribute(k, aDeclFile).u);
             if (place.constant()) m.at = place.u;
             else if (place.kind == Val::kBlock) {  // (before DWARF 4: an operation that adds it)
                 Cursor c{place.str, 0, r_.little};
@@ -824,15 +862,7 @@ std::vector<DebugMember> DebugInfo::members(const DebugType& t, u32 deep) const 
             } else if ((k.tag == tVariantPart || k.tag == tVariant) && parts < 4) {
                 self(self, k, front, parts + 1);
             }
-            // Past it, and past what it holds.
-            at = k.next;
-            if (!k.children) continue;
-            if (const Val next = attribute(k, aSibling); next.kind == Val::kRef && next.u > k.at) {
-                at = next.u;
-                continue;
-            }
-            Entry in_it;
-            for (u32 depth = 1; depth && read_entry(at, &in_it); at = in_it.next) depth += !in_it.tag ? ~0u : in_it.children ? 1u : 0u;
+            at = past(k);
         }
     };
     within(within, e, {}, 0);

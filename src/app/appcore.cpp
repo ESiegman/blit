@@ -131,6 +131,7 @@
 #include "appirgraph.hpp"
 #include "apppasses.hpp"
 #include "appsigsync.hpp"
+#include "appspeed.hpp"
 #include "appsql.hpp"
 #include "appscratch.hpp"
 #include "appbookmarks.hpp"
@@ -2225,10 +2226,11 @@ struct App::Features {
     KicadProbeFeature kicad_probe{kicad, core, core, core, core, core, core, core};
     DevicetreeFeature devicetree{kicad, core, core, core, core, core, core};
     CxxToolsFeature cxx_tools{core, core, core, core, core, core, core, core, core, core};
-    CppDepthFeature cpp_depth{core, core, core, core, core, core, core, core, core};
+    ClangFeature clang_tools{core, core, core, core, core, core, core, core, core};
+    SpeedFeature speed{core, core, core, core, core, clang_tools};
+    CppDepthFeature cpp_depth{core, core, core, core, core, core, core, core, core, speed};
     SlowBuildFeature slow_builds{core, core, core, core, core};
     TestsFeature testing{core, core, core, core, core, core, core, core, core, core, core, core, core, core, core, core, core};
-    ClangFeature clang_tools{core, core, core, core, core, core, core, core, core};
     CmakeFeature cmake{core, core, core, core, core, core, core, core};
     ProjFeature proj_boxes{core, core, core, core, core, core};
     SpellFeature spelling{core, core, core, core, core, core};
@@ -2529,6 +2531,7 @@ HandoffFeature& App::handoffs() { return features().handoffs; }
 PassesFeature& App::passes() { return features().passes; }
 SqlFeature& App::sql() { return features().sql; }
 SigSyncFeature& App::signatures() { return features().signatures; }
+SpeedFeature& App::speed() { return features().speed; }
 EditorConfigFeature& App::editorconfig() { return features().editorconfig; }
 PyImportsFeature& App::py_imports() { return features().py_imports; }
 RegexEnginesFeature& App::regex_engines() { return features().regex_engines; }
