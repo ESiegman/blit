@@ -670,6 +670,12 @@ void Renderer::release() {
     blit_gpu_cancel(gpu_);
 }
 
+u64 Renderer::presented() const { return gpu_ ? blit_gpu_presented(gpu_) : 0; }
+
+std::span<const BlitGpuShown> Renderer::shown() {
+    return {shown_, gpu_ ? static_cast<size_t>(blit_gpu_shown(gpu_, shown_, static_cast<int>(std::size(shown_)))) : 0};
+}
+
 // The colour emoji on show (see Font::Colour), noted (the text shader
 // draws them, from the colour atlas: none costs a draw of its own): each
 // over its cells, in the text views (only rows the fill saw a

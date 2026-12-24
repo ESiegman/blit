@@ -1255,7 +1255,6 @@ struct App::Lent final : AppCore {
             const double ch = app.text_ch(), vh = app.view_h();
             app.pane_->target_y = std::clamp(static_cast<double>(app.row_of_line(line)) * ch - vh / 3, 0.0, std::max(0.0, app.max_scroll_y()));
             if (app.pane_->scroll_y != app.pane_->target_y) {
-                if (!app.animating_) app.last_step_ns_ = now_ns() - 8'000'000;
                 app.animating_ = true;
             }
             app.pane_ = keep;

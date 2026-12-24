@@ -545,20 +545,23 @@ struct Bench {
         u64 last = now_ns();
         const u64 t0 = last;
         u64 next_notch = t0;
-        a.last_step_ns_ = t0;
+        a.pacer_.forget();
         while (static_cast<double>(now_ns() - t0) * 1e-9 < seconds) {
             SDL_PumpEvents();
-            const u64 now = now_ns();
-            if (now >= next_notch) {  // a wheel notch every 60 ms
+            if (now_ns() >= next_notch) {  // a wheel notch every 60 ms
                 a.pane_->target_y += 3 * ch;
                 a.clamp_scroll();
                 a.animating_ = true;
                 next_notch += 60'000'000;
             }
-            a.step_scroll(std::min(static_cast<double>(now - a.last_step_ns_) * 1e-9, 0.05));
-            a.last_step_ns_ = now;
+            // (As a turn of the main loop: the wait, the motion, the frame.)
+            a.choose_images();
+            a.pace();
+            a.gpu_->acquire();
+            a.motion_step();
             FrameStats st;
             a.frame(&st);
+            a.motion_note();
             const u64 done = now_ns();
             gap.add(static_cast<double>(done - last) * 1e-6);
             cpu.add(static_cast<double>(st.cpu_ns) * 1e-3);
@@ -581,9 +584,14 @@ struct Bench {
                 std::fprintf(stderr, "%.1f%c", in_order[i] / median, (i % 40 == 39) ? '\n' : ' ');
             std::fputc('\n', stderr);
         }
+        // (By when they reached the screen, where the GPU's driver tells: the
+        // frames known of, and the refreshes that had none.)
+        const FramePacer& p = a.pacer_;
         header("pace");
-        std::printf(",\"frames\":%zu,\"late_frames\":%d,\"early_frames\":%d,\"hz\":%.1f", gap.v.size(), late, early,
+        std::printf(",\"frames\":%zu,\"seconds\":%.3f,\"late_frames\":%d,\"early_frames\":%d,\"hz\":%.1f", gap.v.size(), static_cast<double>(last - t0) * 1e-9, late, early,
                     1000.0 / median);
+        std::printf(",\"display\":\"%s\",\"display_hz\":%.2f,\"shown\":%llu,\"dropped\":%llu", p.describe().c_str(), p.hz(), static_cast<unsigned long long>(p.judged()),
+                    static_cast<unsigned long long>(p.dropped()));
         gap.print("frame_gap_ms");
         wait.print("swapchain_wait_ms");
         cpu.print("frame_cpu_us");
@@ -855,14 +863,9 @@ struct Bench {
             SDL_Event e;
             while (SDL_PollEvent(&e)) a.handle(e);
             a.fx_tick();
-            if (a.animating_ || a.fx_moving_) {
-                const u64 now = now_ns();
-                const double dt = std::min(static_cast<double>(now - a.last_step_ns_) * 1e-9, 0.05);
-                if (a.animating_) a.step_scroll(dt);
-                if (a.fx_moving_) a.step_fx(dt);
-                a.last_step_ns_ = now;
-            }
+            a.motion_step();
             if (a.dirty_) a.frame();
+            a.motion_note();
             const u64 now = now_ns();
             if (now >= give_up || (now >= settle_from && !a.dirty_ && !a.animating_ && !a.fx_moving_ && a.fx_wait_ms() < 0)) break;
             SDL_Delay(5);

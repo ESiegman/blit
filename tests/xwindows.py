@@ -45,13 +45,13 @@ def setup_env(top):
     return env
 
 
-def start_xvfb(env):
+def start_xvfb(env, more=()):
     """An X server on a display it picks (-displayfd: it writes the number), or None."""
     xvfb = shutil.which("Xvfb")
     if not xvfb:
         return None, "no Xvfb"
     r, w = os.pipe()
-    x = subprocess.Popen([xvfb, "-displayfd", str(w), "-screen", "0", "1600x1000x24", "-nolisten", "tcp"],
+    x = subprocess.Popen([xvfb, "-displayfd", str(w), "-screen", "0", "1600x1000x24", "-nolisten", "tcp", *more],
                          pass_fds=(w,), stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     os.close(w)
     display = b""
@@ -71,7 +71,7 @@ def start_xvfb(env):
     return x, None
 
 
-def start_weston(env, scale):
+def start_weston(env, scale, more=()):
     """A headless Weston (pixman: no GPU), its socket in XDG_RUNTIME_DIR, or None."""
     weston = shutil.which("weston")
     if not weston:
@@ -79,7 +79,7 @@ def start_weston(env, scale):
     sock = "blit-wayland-%d" % scale
     log = open(os.path.join(env["HOME"], "weston-%d.log" % scale), "w")
     w = subprocess.Popen([weston, "--backend=headless", "--renderer=pixman", "--socket=" + sock, "--width=1600", "--height=1000",
-                          "--scale=%d" % scale, "--idle-time=0", "--no-config"], env=env, stdout=log, stderr=subprocess.STDOUT)
+                          "--scale=%d" % scale, "--idle-time=0", "--no-config", *more], env=env, stdout=log, stderr=subprocess.STDOUT)
     path = os.path.join(env["XDG_RUNTIME_DIR"], sock)
     deadline = time.time() + 15
     while not os.path.exists(path) and time.time() < deadline and w.poll() is None:

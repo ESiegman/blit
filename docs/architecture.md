@@ -208,6 +208,7 @@ Quick lookup for the most common targets:
 | Key notation, mappings | src/core/keymap.* |
 | Drawing a frame | src/editor/render.*, frame.hpp (plain data); cells: src/view/grid.*; fonts: src/view/font.*, shape.* |
 | GPU backends | src/gpu/gpu.h, gpu_metal.m, gpu_vulkan.cpp; shaders/ |
+| When frames are drawn (the display's rate, fades, dropped frames) | src/editor/framepace.* (pure), App::pace and motion_step in src/app/app.cpp, the Mac's display link in src/gpu/macapp.m |
 | Look and motion | src/app/appfx.cpp, appchrome.cpp, src/editor/look.* |
 | Tabs, splits | src/app/apptabs.cpp, appsplit.cpp, src/editor/tabbar.hpp |
 | Pasting, the clipboard history, a paste changed for an earlier copy, macros as text | src/core/paste.* (lines re-indented, prompts taken off), src/app/appclip.cpp (`App::paste_other`, over `Editor::retake`), `Vim::on_put` and `Vim::macros` in src/core/vim.*, src/app/appmacros.cpp |
