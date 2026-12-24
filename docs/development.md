@@ -197,7 +197,7 @@ src/app/appsession.cpp      sessions: each project folder's tabs, splits, cursor
 src/core/remote.*           another machine's files over ssh: the connection, starting blit's agent there, its calls
 src/editor/remotetable.*    a CSV too large to fetch, read as a table by the agent there (kTable), its rows fetched as they are shown
 src/agentcore/sample.*          one look at a machine: CPUs, memory, swap, load, the busiest processes (built into the agent too: kSample)
-src/editor/slurm.*          a batch scheduler's calls (submit, list, cancel, signal, show), Slurm's: sbatch, squeue --json, scancel, scontrol
+src/editor/slurm.*          a batch scheduler's calls (submit, list, cancel, signal, show), Slurm's: sbatch, squeue --json, scancel, scontrol, sacct
 src/app/appslurm.cpp        batch jobs submitted from blit, watched while they are in the queue, the Build tab's Jobs section and the status bar's word
 src/app/appremote.cpp       files from another machine in the editor: read on a thread, the tab there at once
 src/core/profile.*          profiles: recording with perf or xctrace (here or on another machine), reading what they record
@@ -628,7 +628,7 @@ python3 tests/drive/run.py start build-debug/blit  # the start screen and the li
 python3 tests/drive/run.py session build-debug/blit  # sessions: kept on quit and when the folder changes, brought back by each way of opening a folder, with each file's chosen language
 python3 tests/drive/run.py remote build-debug/blit  # another machine's files, git and language server, through tests/fake-ssh.sh (BLIT_FAKE_SLOW=SECONDS makes it a slow host; BLIT_AGENT_LEVEL=1 acts as an old agent)
 python3 tests/drive/run.py windowsmachine build-debug/blit  # a Windows machine (tests/fake-windows.py behind tests/fake-ssh.sh, a folder its C:), its PowerShell terminal, MSVC's errors, and its WSL distributions
-python3 tests/drive/run.py slurm build-debug/blit  # batch jobs against stand-ins for sbatch, squeue, scontrol and scancel: submitted, watched while queued, done, followed, cancelled, an array, #SBATCH too late, a refusal
+python3 tests/drive/run.py slurm build-debug/blit  # batch jobs against stand-ins for sbatch, squeue, scontrol, sacct and scancel: submitted, watched while queued, done, followed, cancelled, an array, #SBATCH too late, a refusal
 python3 tests/drive/run.py agent build-debug/blit  # the agent outlives the connection: what it keeps running taken back, connecting again by itself (and its limits), when the agent ends
 python3 tests/drive/run.py profile build-debug/blit  # profiling tests/profile/spin.c here and through tests/fake-ssh.sh (skipped with no profiler)
 python3 tests/drive/run.py term build-debug/blit  # terminals: a shell's output, size, keys, copy and paste, here and through tests/fake-ssh.sh;
@@ -676,6 +676,9 @@ may be skipped); `--ssh HOST` has it copied and started through sshd as blit doe
 it, and `--wsl NAME` runs the Linux agent in a distribution, which builds and
 debugs a CMake project there. The **agents** workflow runs all three on
 GitHub's Windows.
+The agent here is asked in the same way by `tests/agent_test.py` (`ctest -R
+agentdirect`) what the program's own tests cannot stage: a mount slow to
+answer, a program found on the `PATH` it is given, a port in use on `::1`.
 
 A run with no window of its own (scripted, offscreen, or a benchmark)
 neither reads nor writes the list of files and folders opened lately;
@@ -865,7 +868,7 @@ The workflows in `.github/workflows/` run on GitHub Actions:
   for Windows on x86_64 (MinGW-w64), and each started, Windows's on a Windows machine
   (`tests/windows_agent.py`). They are not kept in git: `src/agent/agents.cmake` names a
   GitHub release, `agents-HASH` (the hash of the sources they were built
-  from, `src/agent/check.sh --hash`), with each one's SHA-256, and a
+  from, SQLite, libfst and the headers of `src/base` they use among them, `src/agent/check.sh --hash`), with each one's SHA-256, and a
   configure fetches them into the build folder's `agents/`
   (`cmake/agents.cmake`; `BLIT_FETCH_AGENTS`, `BLIT_REQUIRE_AGENTS` (as
   releases build), `BLIT_AGENTS_URL`). Ones built here by

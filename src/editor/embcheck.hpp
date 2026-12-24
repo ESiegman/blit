@@ -114,11 +114,17 @@ bool macro_bytes(std::string_view text, std::string* out, std::string* why);
 
 // ---- STM32H7 DMA, caches and the MPU
 
-// A DMA transfer in the sources: HAL_xxx_..._DMA(&h, buf, n) (the buffer
-// its second argument; HAL_DMA_Start's its 2nd and 3rd), its file's line.
+// The STM32 family sources or a CubeMX project (.ioc) name: "stm32h7", from
+// an #include of its HAL or device header, or from Mcu.Family; "" for none.
+std::string stm32_family(std::string_view text);
+
+// A DMA transfer in the sources: a buffer given to HAL_xxx_..._DMA(&h, ...)
+// or HAL_DMA_Start (which arguments are buffers, and which way each goes, is
+// a table's to say: a call with two is two of these), its file's line.
 struct DmaUse {
     std::string call, buffer, handle;
     u32 line = 0;  // (from 1)
+    bool written = false;  // the DMA writes it (a receive), and does not read it (a transmit)
 };
 std::vector<DmaUse> dma_uses(std::string_view source);
 // HAL_MPU_ConfigRegion's regions as the assignments before each call set
@@ -146,6 +152,8 @@ struct DmaProblem {
 // Each DMA buffer (its symbol's address and size, from the ELF) checked:
 // where it is, which DMA reaches it (by the peripheral its HAL call names:
 // BDMA for LPUART1, SPI6, I2C4, SAI4, ADC3, DFSDM2), the cache and the MPU.
+// The symbols are the ELF's names as they are there, a function's own static
+// too ("rx.0" or "go.rx" in C, "_ZZ2govE2rx" in C++).
 struct DmaSymbol {
     u64 addr = 0, size = 0;
 };

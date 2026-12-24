@@ -7,12 +7,14 @@
 #include <cstdint>
 #include <chrono>
 #include <cstring>
+#include <string_view>
 #include <thread>
 
 #include <fcntl.h>
 #include <poll.h>
 #include <signal.h>
 #include <spawn.h>
+#include <sys/stat.h>
 #include <sys/wait.h>
 #if defined(__APPLE__)
 #include <sys/sysctl.h>
@@ -32,6 +34,30 @@ void close_fd(int& fd) {
 }
 
 int status_of(int st) { return WIFEXITED(st) ? WEXITSTATUS(st) : WIFSIGNALED(st) ? 128 + WTERMSIG(st) : kProcessFailed; }
+
+// The PATH an environment gives (data() null: none, or blit's own).
+std::string_view path_in(const std::vector<std::string>* env) {
+    if (env)
+        for (const std::string& e : *env)
+            if (e.starts_with("PATH=")) return std::string_view(e).substr(5);
+    return {};
+}
+
+// Where a bare name is on that PATH, seen from the folder the program starts
+// in; "" on none of it. (posix_spawnp looks on blit's own PATH, whatever
+// environment the program is given.)
+std::string found_in(std::string_view path, const std::string& name, const std::string& cwd) {
+    for (size_t at = 0; !name.empty() && at <= path.size();) {
+        const size_t end = std::min(path.find(':', at), path.size());
+        std::string dir(path.substr(at, end - at));
+        at = end + 1;
+        if (!dir.starts_with('/')) dir = (cwd.empty() ? "." : cwd) + (dir.empty() ? "" : "/" + dir);
+        const std::string full = dir + "/" + name;
+        struct stat st;
+        if (::stat(full.c_str(), &st) == 0 && S_ISREG(st.st_mode) && ::access(full.c_str(), X_OK) == 0) return full;
+    }
+    return {};
+}
 
 }  // namespace
 
@@ -126,8 +152,10 @@ bool process_start(const ProcessSpec& spec, Process* p, std::string* why) {
     }
     char** const env = spec.env ? envp.data() : environ;
     pid_t pid = -1;
-    const int rc = spec.argv[0].find('/') == std::string::npos ? ::posix_spawnp(&pid, args[0], &fa, &attr, args.data(), env)
-                                                               : ::posix_spawn(&pid, args[0], &fa, &attr, args.data(), env);
+    int rc = ENOENT;
+    if (spec.argv[0].find('/') != std::string::npos) rc = ::posix_spawn(&pid, args[0], &fa, &attr, args.data(), env);
+    else if (const std::string_view path = path_in(spec.env); path.data() == nullptr) rc = ::posix_spawnp(&pid, args[0], &fa, &attr, args.data(), env);
+    else if (const std::string at = found_in(path, spec.argv[0], spec.cwd); !at.empty()) rc = ::posix_spawnp(&pid, at.c_str(), &fa, &attr, args.data(), env);
     posix_spawnattr_destroy(&attr);
     posix_spawn_file_actions_destroy(&fa);
     close_fd(in[0]), close_fd(out[1]), close_fd(err[1]);

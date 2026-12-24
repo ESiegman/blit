@@ -18,6 +18,7 @@
 
 #include "process.hpp"
 #include "remote.hpp"
+#include "shell.hpp"
 #include "treehost.hpp"
 #include "safewrite.hpp"
 #include "vfs.hpp"
@@ -413,8 +414,8 @@ bool fs_run(const std::string& dir, const std::string& command, std::string* out
 
 bool fs_run(const std::string& dir, const std::string& command, std::string* out, int ms, std::stop_token stop) {
     out->clear();
-    // (A login shell's: the PATH a terminal would have, where a program started from the Dock has little.)
-    const std::vector<std::string> argv = {"/bin/sh", "-c", "exec \"${SHELL:-/bin/sh}\" -lc \"$1\" </dev/null 2>/dev/null", "sh", command};
+    // (A login shell's: the PATH a terminal would have, where a program started from the Dock has little; and sh's words whatever that shell is.)
+    const std::vector<std::string> argv = {"/bin/sh", "-c", "exec </dev/null 2>/dev/null; " + std::string(kLoginSh), "sh", command};
     const i64 until = process_now_ms() + ms;
     std::string host, there;
     if (split_remote(dir, &host, &there)) {

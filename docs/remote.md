@@ -271,7 +271,8 @@ for a flash there, and sets its lines and speed, each at its time there.
 A TCP port there (a gdb server's, OpenOCD's telnet and RTT ports, a
 server on the board's network) is reached from here with "Reach a port on
 the project's machine…": `8000` listens at `localhost:8000` here (at a
-port the system gives, said, when 8000 is taken here), `host:8000` is a
+port the system gives, said, when 8000 is taken here, by a program on
+`127.0.0.1` or one on `::1`), `host:8000` is a
 host as that machine names it, and `9000:localhost:8000` names the port
 here first, as `ssh -L` takes it. Each connection made to it here starts
 the agent there as a pump (`blit-agent --connect HOST:PORT`), joined to it
@@ -570,7 +571,9 @@ seconds (`blit.opt.slurm.poll`, 5) for a minute after a job was submitted or
 changed, then every 15 s while one runs, and every 30 s, after ten
 minutes every minute, while they only wait; and not at all after: once
 the queue lets a job go, `scontrol show job` says how it ended (*Job
-48211 (train): done*, or its state). Enter on a job's row opens its log
+48211 (train): done*, or its state), and `sacct` once scontrol has
+forgotten it too, which it does after some minutes; a cluster that keeps
+no accounts leaves *ended; Slurm no longer says how*. Enter on a job's row opens its log
 (scontrol's `StdOut=`), which is read again as it grows; Delete cancels
 it with `scancel`, after asking. An array's tasks are one row,
 `48211_%a`, counted by state (`2 R 8 PD`). An `#SBATCH` line after the
@@ -865,7 +868,8 @@ Each one's cursor and selection is drawn in the
 others' views of the same file, with their name after the line their
 cursor is on, in their own colour. "Follow someone in the session…"
 (`\RSf`) makes your view go to the file they are in and keep their
-scroll; typing, or choosing "Stop following" there, ends it.
+scroll; typing in a file that is shared, or choosing "Stop following"
+there, ends it.
 
 #### The terminal
 

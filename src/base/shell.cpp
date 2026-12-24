@@ -31,4 +31,15 @@ std::string sh_join(std::span<const std::string> words, std::string_view also_pl
     return out;
 }
 
+// (The words go to the other kind in a variable, as each quotes in its own
+// way. csh and tcsh take -l only alone; their .cshrc is read without it.
+// " -lc " is what the agent for Windows looks for: its sh is no login one.)
+const std::string_view kLoginSh =
+    "s=\"${SHELL:-/bin/sh}\"; case \"${s##*/}\" in "
+    "false|nologin) exec /bin/sh -lc \"$1\" ;; "
+    "sh|bash|zsh|dash|ash|ksh|ksh93|mksh|yash|busybox) exec \"$s\" -lc \"$1\" ;; "
+    "csh|tcsh) f=-c ;; *) f=-lc ;; esac; "
+    "BLIT_SH=\"$1\"; export BLIT_SH; "
+    "exec \"$s\" \"$f\" \"exec /bin/sh -c 'c=\\\"\\$BLIT_SH\\\"; unset BLIT_SH; eval \\\"\\$c\\\"'\"";
+
 }  // namespace blit

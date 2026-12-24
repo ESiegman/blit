@@ -19,5 +19,11 @@ std::string sh_quote_inside(std::string_view s);
 std::string sh_word(std::string_view s, std::string_view also_plain = {});
 // Words, each as sh_word gives it, separated by spaces.
 std::string sh_join(std::span<const std::string> words, std::string_view also_plain = {});
+// What a `/bin/sh -c` is given to run its "$1", which is sh's words, with the
+// environment a terminal would have: by the user's login shell where that
+// takes sh's words, and by /bin/sh where it does not (fish, csh, nu), once
+// the login shell has read its own files. /bin/sh too for an account with no
+// shell to log in to.
+extern const std::string_view kLoginSh;
 
 }  // namespace blit

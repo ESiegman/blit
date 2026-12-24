@@ -2940,14 +2940,21 @@ call that uses the buffer, with why:
   before a transmit) or invalidate (`SCB_InvalidateDCache_by_Addr`,
   after a receive) (warnings);
 - a buffer that is not a global or static in the ELF (a local's address
-  given to DMA, gone by the time the transfer ends: a warning).
+  given to DMA, gone by the time the transfer ends: a warning). One
+  declared `static` inside a function, or in a namespace, is found; of
+  several with one name, a buffer is told of only when it would be wrong
+  whichever it is.
 
 The buffers' addresses and sizes come from the board's ELF (else the
 newest `.elf` under the folder); the calls (`HAL_xxx_..._DMA(&h, buf,
-n)`, `HAL_DMA_Start`'s source and destination), MPU regions and cache
+n)`, both buffers of a `TransmitReceive`, a memory's or a register's
+address before the buffer passed over, `HAL_DMA_Start`'s source and
+destination), MPU regions and cache
 calls from the project's own `.c` and `.cpp` files (ST's `Drivers/` and
 `Middlewares/` left out), read off the main thread. The check knows an
-H7's memory map; another chip is read as one, which blit says.
+H7's memory map only: a project for another chip (as its board, its
+`.ioc` file or the headers it includes say) is not checked, which blit
+says, and one that names no chip is read as an H7's, said too.
 
 ## Stack depth
 

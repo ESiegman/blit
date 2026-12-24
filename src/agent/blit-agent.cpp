@@ -71,6 +71,7 @@
 #include <deque>
 #include <format>
 #include <functional>
+#include <iterator>
 #include <map>
 #include <set>
 #include <memory>
@@ -154,9 +155,10 @@ struct Client {
         std::set<std::string> heard;
         bool all = false, lost = false;
         Clock::time_point since{};
-        // Those on a network or FUSE file system (NFS, Lustre, GPFS, sshfs),
-        // where inotify hears only this machine's changes: looked at every
-        // few seconds instead, by a thread of their own.
+        // Each is first looked at by a thread of their own, which may wait
+        // on its file system as long as that takes; and those on a network
+        // or FUSE one (NFS, Lustre, GPFS, sshfs), where inotify hears only
+        // this machine's changes, are looked at by it every few seconds.
         std::shared_ptr<Polled> polled;
     };
     std::map<uint32_t, Watching> watches;
@@ -1776,11 +1778,20 @@ constexpr auto kWatchGather = std::chrono::milliseconds(100);
 // network or FUSE file system: inotify there hears only this machine's
 // changes, not a compute node's or another login node's), by a thread of
 // their own, which wakes the main loop with what changed; and those to be
-// said to be polled (kChangedPolled), once.
+// said to be polled (kChangedPolled), once. Which of the two each is, the
+// thread finds out too: a mount whose server is slow or gone keeps it
+// waiting, and not the main loop, which every terminal and request needs.
 constexpr auto kPollEvery = std::chrono::seconds(2);
 struct Polled {
     std::mutex mu;
     std::condition_variable cv;
+    struct Asked {
+        std::string path;
+        bool file = false;
+        int64_t at = 0;  // (when, by the clock files are stamped with)
+    };
+    std::vector<Asked> asked;  // not looked at yet
+    std::vector<Asked> local;  // on this machine's own file systems: inotify's, for the main loop to watch
     std::map<std::string, std::pair<uint64_t, bool>> items;  // (path: its signature as last seen, a file's)
     std::set<std::string> heard, newly;
     bool stop = false;
@@ -1790,15 +1801,49 @@ struct Polled {
 using blit::dir_of;
 using blit::network_fs;
 
-// One more folder or file polled (its thread started with the first).
-void poll_add(Client::Watching& w, const std::string& path, bool file) {
+// Whether a folder or file has changed since it was asked to be watched, as
+// far as its time says (with a little to spare: the clock files are stamped
+// with ticks slowly): between then and now nothing was watching it.
+bool changed_since(const std::string& path, int64_t at) {
+    struct stat st;
+    return ::stat(path.c_str(), &st) == 0 && mtime_ns(st) >= at - 20'000'000;
+}
+
+// One more folder or file to watch or poll (its thread started with the first).
+void watch_ask(Client::Watching& w, const std::string& path, bool file) {
     if (!w.polled) {
         w.polled = std::make_shared<Polled>();
         std::thread([p = w.polled] {
             std::unique_lock lock(p->mu);
+            Clock::time_point due = Clock::now() + kPollEvery;
             while (!p->stop) {
-                p->cv.wait_for(lock, kPollEvery, [&] { return p->stop; });
+                p->cv.wait_until(lock, due, [&] { return p->stop || !p->asked.empty(); });
                 if (p->stop) break;
+                if (!p->asked.empty()) {
+                    std::vector<Polled::Asked> news = std::exchange(p->asked, {});
+                    lock.unlock();
+                    std::vector<Polled::Asked> local;
+                    std::vector<std::pair<Polled::Asked, uint64_t>> far;
+                    std::set<std::string> heard;
+                    for (Polled::Asked& a : news) {
+                        if (!network_fs(a.path)) {
+                            local.push_back(std::move(a));
+                            continue;
+                        }
+                        const uint64_t sig = blit::fs_signature(a.path, a.file);  // (the first look)
+                        if (changed_since(a.path, a.at)) heard.insert(a.file ? dir_of(a.path) : a.path);
+                        far.emplace_back(std::move(a), sig);
+                    }
+                    lock.lock();
+                    std::ranges::move(local, std::back_inserter(p->local));
+                    p->heard.merge(heard);
+                    for (auto& [a, sig] : far)
+                        if (p->items.emplace(a.path, std::make_pair(sig, a.file)).second) p->newly.insert(a.file ? dir_of(a.path) : a.path);
+                    wake_loop();
+                    continue;
+                }
+                due = Clock::now() + kPollEvery;
+                if (p->items.empty()) continue;
                 std::vector<std::pair<std::string, bool>> todo;
                 for (const auto& [where, it] : p->items) todo.emplace_back(where, it.second);
                 lock.unlock();
@@ -1817,9 +1862,12 @@ void poll_add(Client::Watching& w, const std::string& path, bool file) {
             }
         }).detach();
     }
-    const uint64_t sig = blit::fs_signature(path, file);  // (the first look)
-    std::lock_guard lock(w.polled->mu);
-    if (w.polled->items.emplace(path, std::make_pair(sig, file)).second) w.polled->newly.insert(file ? dir_of(path) : path);
+    const int64_t now = std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::system_clock::now().time_since_epoch()).count();
+    {
+        std::lock_guard lock(w.polled->mu);
+        w.polled->asked.push_back({path, file, now});
+    }
+    w.polled->cv.notify_all();
 }
 #endif
 
@@ -1872,18 +1920,28 @@ void watch_op(Client& cl, uint32_t watch, uint8_t what, const std::string& path)
     if (w.fd < 0) return;
     for (const auto& [wd, it] : w.wds)
         if (it.first == path) return;  // (watched already)
-    const bool file = what == kWatchFile;
-    if (network_fs(path)) return poll_add(w, path, file);  // (inotify would hear only this machine's changes there)
-    const uint32_t mask = file ? IN_MODIFY | IN_CLOSE_WRITE | IN_ATTRIB | IN_DELETE_SELF | IN_MOVE_SELF
-                               : IN_CREATE | IN_DELETE | IN_MOVED_FROM | IN_MOVED_TO | IN_CLOSE_WRITE | IN_ATTRIB | IN_DELETE_SELF | IN_MOVE_SELF | IN_ONLYDIR;
-    const int wd = ::inotify_add_watch(w.fd, path.c_str(), mask);
-    if (wd >= 0) w.wds[wd] = {path, file};
-    else if (errno == ENOSPC) watch_lost(w);  // (the system's most watches for this user: fs.inotify.max_user_watches)
+    watch_ask(w, path, what == kWatchFile);
 #else
     (void)path;
     watch_lost(w);
 #endif
 }
+
+#if defined(__linux__)
+// One on this machine's own file systems, as the thread found: inotify's.
+void watch_local(Client::Watching& w, const Polled::Asked& a) {
+    const auto& [path, file, at] = a;
+    if (w.fd < 0) return;
+    for (const auto& [wd, it] : w.wds)
+        if (it.first == path) return;  // (watched already)
+    const uint32_t mask = file ? IN_MODIFY | IN_CLOSE_WRITE | IN_ATTRIB | IN_DELETE_SELF | IN_MOVE_SELF
+                               : IN_CREATE | IN_DELETE | IN_MOVED_FROM | IN_MOVED_TO | IN_CLOSE_WRITE | IN_ATTRIB | IN_DELETE_SELF | IN_MOVE_SELF | IN_ONLYDIR;
+    const int wd = ::inotify_add_watch(w.fd, path.c_str(), mask);
+    if (wd >= 0) w.wds[wd] = {path, file};
+    else if (errno == ENOSPC) return watch_lost(w);  // (the system's most watches for this user: fs.inotify.max_user_watches)
+    if (wd >= 0 && changed_since(path, at)) watch_heard(w, file ? dir_of(path) : path);
+}
+#endif
 
 // What inotify has heard for a watch.
 void watch_read([[maybe_unused]] Client::Watching& w) {
@@ -1925,11 +1983,16 @@ void watch_tell(Client& cl) {
     for (auto& [id, w] : cl.watches) {
         if (w.polled) {  // (what the polling found, as though inotify had heard it; and what is polled, said once)
             std::set<std::string> heard, newly;
+            std::vector<Polled::Asked> local;
             {
                 std::lock_guard lock(w.polled->mu);
                 heard.swap(w.polled->heard);
                 newly.swap(w.polled->newly);
+                local.swap(w.polled->local);
             }
+#if defined(__linux__)
+            for (const Polled::Asked& a : local) watch_local(w, a);
+#endif
             for (const std::string& d : heard) watch_heard(w, d);
             if (!newly.empty() && cl.level.load() >= 8) {
                 Writer m;

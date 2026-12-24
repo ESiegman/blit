@@ -1287,6 +1287,18 @@ def test_a_tcp_port_there(t):
         got = run(there, "remotewait;forward:%s:localhost:%s;command:Stop reaching a port on another machine…;finddump;key:Return;forwarddump;lua:os.execute('python3 %s client %s hello > %s 2>&1')" % (here_port, there_port, tcp, here_port, d + "/tcp3"), r)
         last = (read(d + "/tcp3").splitlines() or [""])[-1].split(":")[0]
         check(t, 'stopped: no longer reached', "%s | %s" % (ports(got), last), 'blit: localhost:HERE here reaches localhost:THERE on box ;; pick [] 1 : >localhost:HERE  localhost:THERE on box ;; blit: localhost:HERE no longer reaches localhost:THERE on box ;; no ports reached | ConnectionRefusedError')
+        # (A server here on ::1 alone, as many a web tool's: "localhost" is it too.)
+        try:
+            v6 = socket.socket(socket.AF_INET6, socket.SOCK_STREAM)
+            v6.setsockopt(socket.IPPROTO_IPV6, socket.IPV6_V6ONLY, 1)
+            v6.bind(("::1", int(here_port)))
+            v6.listen(1)
+        except OSError:
+            pass  # (no ::1 here)
+        else:
+            got = run(there, "remotewait;forward:%s:localhost:%s;forwarddump" % (here_port, there_port), r)
+            check(t, 'a port that a program here has on ::1 alone: in use', ports(got), 'blit: Cannot reach localhost:THERE on box: port HERE is in use here ;; no ports reached')
+            v6.close()
         check(t, 'not a port: said', run(there, "remotewait;forward:a:b;forward:70000", r), 'blit: Not a port: a:b (a port, HOST:PORT, or LOCAL:HOST:PORT; -R for one there reaching one here) ;; blit: Not a port: 70000 (a port, HOST:PORT, or LOCAL:HOST:PORT; -R for one there reaching one here)')
         check(t, 'a project here: nothing to reach', run(there, "command:Reach a port on the project's machine…", d + "/m.txt"), 'blit: The project is on this machine: its ports are reached here as they are')
         got = " ;; ".join(ports(l) for l in lines_of(there, "remotewait;forward:%s:localhost:%s;lua:os.execute('python3 %s client %s hello > /dev/null 2>&1');forwarddump" % (here_port, there_port, tcp, here_port), r, env={"BLIT_AGENT_LEVEL": "5"}))
@@ -1679,6 +1691,14 @@ def test_the_ports_tab(t):
         got = run(there, "remotewait;command:Show the ports;frame;docdump:9", r, env={"PATH": t.path("quiet") + os.pathsep + t.env.get("PATH", os.environ.get("PATH", ""))})
         t.check("the tab: what is reached from here (nothing yet), what listens there", [l.strip(">| ") for l in got.split(" ;; ")[-8:-1]],
                 ["Ports", "Reached here", "none (a: reach a port)", "", "Listening on box", "none found yet", ""])
+        # One of three stopped from the picker: the tab's rows are the two left,
+        # and Delete on a row stops that one.
+        three = "remotewait;forward:localhost:7101;forward:localhost:7102;forward:localhost:7103;command:Show the ports;frame;"
+        got = run(there, three + "command:Stop reaching a port on another machine…;key:Return;frame;docdump:9;key:Down;key:Delete;forwarddump", r,
+                  env={"PATH": t.path("quiet") + os.pathsep + t.env.get("PATH", os.environ.get("PATH", ""))})
+        rows = re.findall(r"localhost:\d+  → localhost:(\d+) on box", got)
+        t.check("one stopped from the picker: its row gone from the tab", rows, ["7102", "7103"])
+        t.check("and Delete stops the port of its own row", re.findall(r"localhost:\d+ localhost:(\d+) on box", got.split(" ;; ")[-1]), ["7103"])
     finally:
         there.end()
 

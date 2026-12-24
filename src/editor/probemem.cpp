@@ -116,7 +116,7 @@ private:
     }
     bool connect(std::string* why) {
         if (conn_.in >= 0) return true;
-        conn_ = dial_ ? dial_(end_, why) : loopback_dial_tcp(end_, why);
+        conn_ = dial_ ? dial_(end_, why, {}) : loopback_dial_tcp(end_, why);
         if (conn_.in < 0) {
             if (why->empty()) *why = "cannot reach " + end_.text();
             return false;
