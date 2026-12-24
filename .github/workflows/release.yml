@@ -87,6 +87,6 @@ jobs:
       - run: |
           sudo apt-get update -q >/dev/null; sudo apt-get install -y -q gdb libvulkan1 libfontconfig1 libfreetype6 binutils >/dev/null 2>&1
           tar xzf f/*linux-x86_64.tar.gz; b=$(ls -d blit-*linux-x86_64)/bin/blit
-          $b --version; echo "rc $?"
+          $b --version || echo "rc $?"
           readelf -lW $b; readelf -SW $b; readelf -dW $b
           gdb -batch -ex run -ex bt -ex 'info registers' -ex 'x/20i $pc-40' -ex 'info proc mappings' --args $b --version 2>&1 | tail -150
