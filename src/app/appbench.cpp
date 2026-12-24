@@ -1460,6 +1460,8 @@ void App::run_script_items(std::string_view& rest, bool inside) {
             std::fprintf(stderr, "%s\n", remote().host_colors_dump().c_str());
         } else if (verb == "rebasedump") {  // the rebase tab in front: each commit's action and subject
             std::fprintf(stderr, "%s\n", git().rebase_dump().c_str());
+        } else if (verb == "gitlinenote") {  // what git says after a line of the text in front, as last drawn: a hunk's keys, who changed the line
+            std::fprintf(stderr, "%s\n", git().line_note_dump().c_str());
         } else if (verb == "mergedump") {  // the merge tab in front: its changes, what is taken of each conflict, and how many are open
             std::fprintf(stderr, "%s\n", git().merge_dump().c_str());
         } else if (verb == "gitview") {

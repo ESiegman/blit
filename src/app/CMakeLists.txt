@@ -124,6 +124,7 @@ add_executable(blit
   appgit.cpp
   appgitea.cpp
   appgithub.cpp
+  appgithunk.cpp
   appgitlab.cpp
   appgitabsorb.cpp
   appgitmore.cpp
