@@ -5,17 +5,23 @@
 // before it is freed, and some held to the end. Then what it writes out
 // must say exactly that: every allocation counted, with its bytes, and
 // held what was sampled and is still held, no more. In a BLIT_SANITIZE or
-// BLIT_TSAN build the sampler is checked as it runs too.
+// BLIT_TSAN build the sampler is checked as it runs too. The live heap
+// map's file (src/alloc/blit_heapmap.c, src/base/heapshare.h) is kept
+// beside it, and must have every block held at the end, whole, and no other.
 //
 //   blit_alloc_stress_test [THREADS [OPERATIONS]]
 #define _GNU_SOURCE
+#include <fcntl.h>
 #include <pthread.h>
 #include <stdatomic.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/stat.h>
 #include <unistd.h>
+
+#include "heapshare.h"
 
 void* blit_alloc_malloc(size_t n);
 void* blit_alloc_calloc(size_t c, size_t n);
@@ -141,6 +147,31 @@ static void* worker(void* arg) {
     return NULL;
 }
 
+// The map's file as the threads left it.
+static int map_wrong(unsigned long long want_held) {
+    char path[320];
+    snprintf(path, sizeof path, "%s/%d.heap", getenv("BLIT_HEAP_DIR"), (int)getpid());
+    const int fd = open(path, O_RDONLY);
+    HeapShareHead h;
+    if (fd < 0 || pread(fd, &h, sizeof h, 0) != (ssize_t)sizeof h || h.magic != HEAPSHARE_MAGIC) return fprintf(stderr, "%s: no map\n", path), 1;
+    unsigned long long whole = 0, big = 0, torn = 0, placeless = 0;
+    for (uint32_t i = 0; i < h.blocks; ++i) {
+        HeapShareBlock b;
+        if (pread(fd, &b, sizeof b, (off_t)(HEAPSHARE_AT_BLOCKS + i * sizeof b)) != (ssize_t)sizeof b) return fprintf(stderr, "%s: cut short\n", path), 1;
+        if (!b.addr) continue;
+        if (b.check != heapshare_check(b.addr, b.size, b.spare, b.site, b.born)) ++torn;
+        else ++whole, big += b.size == kBig, placeless += b.site <= HEAPSHARE_EARLY || b.site >= h.sites;
+    }
+    close(fd);
+    unlink(path), rmdir(getenv("BLIT_HEAP_DIR"));
+    printf("the map: %llu made, %llu freed, %llu held, in %u places\n", (unsigned long long)h.made, (unsigned long long)h.freed, whole, h.sites);
+    int failed = 0;
+    if (whole != want_held || big != want_held || torn || placeless) fprintf(stderr, "the map: %llu held (%llu of them large, %llu of no place), not %llu; %llu torn\n", whole, big, placeless, want_held, torn), failed = 1;
+    if (h.made != atomic_load(&g_allocs) || h.made - h.freed != want_held || h.missed)
+        fprintf(stderr, "the map: %llu made, %llu freed, %llu missed, of %llu\n", (unsigned long long)h.made, (unsigned long long)h.freed, (unsigned long long)h.missed, (unsigned long long)atomic_load(&g_allocs)), failed = 1;
+    return failed;
+}
+
 int main(int argc, char** argv) {
     int threads = argc > 1 ? atoi(argv[1]) : 8;
     if (argc > 2) g_ops = atoi(argv[2]);
@@ -156,6 +187,10 @@ int main(int argc, char** argv) {
         snprintf(rate, sizeof rate, "%d", kRate);
         setenv("BLIT_ALLOC_RATE", rate, 1);
         setenv("BLIT_ALLOC_OUT", out, 1);
+        char maps[300];
+        snprintf(maps, sizeof maps, "%s.d", out);
+        if (mkdir(maps, 0700)) return perror(maps), 1;
+        setenv("BLIT_HEAP_DIR", maps, 1);
         execv(argv[0], argv);
         perror("execv");
         return 1;
@@ -202,5 +237,5 @@ int main(int argc, char** argv) {
             failed = 1;
     if (held != want_held || held_big != want_held) fprintf(stderr, "%llu held (%llu of them large), not %llu\n", held, held_big, want_held), failed = 1;
     if (samples < want_held + 1000) fprintf(stderr, "only %llu samples\n", samples), failed = 1;
-    return failed;
+    return failed | map_wrong(want_held);
 }

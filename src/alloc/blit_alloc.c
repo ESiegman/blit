@@ -7,6 +7,8 @@
 // program ends (or is stopped with SIGINT or SIGTERM) what was sampled is
 // written to BLIT_ALLOC_OUT, each address named as dladdr knows it, for
 // profile.cpp to read: what was allocated, and what was still held.
+// With BLIT_HEAP_DIR set every block is kept instead, for the live heap map
+// (blit_heapmap.c).
 #define _GNU_SOURCE
 #include <dlfcn.h>
 #include <errno.h>
@@ -21,6 +23,8 @@
 #include <string.h>
 #include <sys/mman.h>
 #include <unistd.h>
+
+#include "blit_heapmap.h"
 
 // In a program built with AddressSanitizer, ThreadSanitizer or
 // MemorySanitizer, or for libFuzzer, the sanitizer's allocator is the real
@@ -78,6 +82,7 @@ static Sample* g_samples;  // (in memory of its own, from mmap: never through th
 static size_t g_count, g_cap;
 static atomic_ullong g_bytes, g_allocs;
 static atomic_int g_ready, g_written;
+static int g_map = -1;  // (whether the live heap map is kept; -1: not known yet. The sampler, then, only if it is to write too)
 // Which blocks are sampled and still held: a table of their addresses
 // (open addressing), and a filter of bits that a free looks at first.
 static uintptr_t* g_live;
@@ -176,7 +181,14 @@ static void note(void* p, size_t size) {
     t_busy = 0;
 }
 
+// A block handed out, to whichever of the two are kept.
+static inline void noted(void* p, size_t size) {
+    if (g_map) blit_heapmap_note(p, size);
+    note(p, size);
+}
+
 static void forget(void* p) {
+    if (g_map) blit_heapmap_forget(p);
     if (!p || !atomic_load(&g_ready)) return;
     const uint64_t h = hash_of((uintptr_t)p);
     if (!(atomic_load(&g_filter[(h >> 6) & ((1 << 14) - 1)]) & (1ull << (h & 63)))) return;  // (never sampled: the common case)
@@ -250,7 +262,10 @@ HOOK void blit_alloc_write_out(void) {
     close(fd);
 }
 
-static void write_out(void) { blit_alloc_write_out(); }
+static void write_out(void) {
+    if (g_map > 0) blit_heapmap_end();
+    blit_alloc_write_out();
+}
 
 static void on_signal(int sig) {
     write_out();
@@ -261,9 +276,12 @@ static void on_signal(int sig) {
 __attribute__((constructor)) static void start(void) {
     const char* rate = getenv("BLIT_ALLOC_RATE");
     if (rate && atol(rate) > 0) g_rate = (size_t)atol(rate);
+    g_map = blit_heapmap_start();
+    atexit(write_out);
+    const char* out = getenv("BLIT_ALLOC_OUT");
+    if (g_map > 0 && (!out || !*out)) return;  // (the map's file is as it was whatever ends the program: no signal is taken)
     signal(SIGINT, on_signal);
     signal(SIGTERM, on_signal);
-    atexit(write_out);
     atomic_store(&g_ready, 1);
 }
 
@@ -280,18 +298,18 @@ HOOK int blit_alloc_posix_memalign(void** out, size_t align, size_t n);
 
 HOOK void* blit_alloc_malloc(size_t n) {
     void* p = REAL_MALLOC(n);
-    note(p, n);
+    noted(p, n);
     return p;
 }
 HOOK void* blit_alloc_calloc(size_t c, size_t n) {
     void* p = REAL_CALLOC(c, n);
-    note(p, c * n);
+    noted(p, c * n);
     return p;
 }
 HOOK void* blit_alloc_realloc(void* old, size_t n) {
     forget(old);
     void* p = REAL_REALLOC(old, n);
-    note(p, n);
+    noted(p, n);
     return p;
 }
 HOOK void blit_alloc_free(void* p) {
@@ -301,13 +319,13 @@ HOOK void blit_alloc_free(void* p) {
 #if defined(REAL_MEMALIGN)
 HOOK int blit_alloc_posix_memalign(void** out, size_t align, size_t n) {
     const int rc = REAL_MEMALIGN(out, align, n);
-    if (rc == 0) note(*out, n);
+    if (rc == 0) noted(*out, n);
     return rc;
 }
 #else
 static void* memalign_noted(size_t align, size_t n) {
     void* p = __libc_memalign(align, n);
-    note(p, n);
+    noted(p, n);
     return p;
 }
 HOOK int blit_alloc_posix_memalign(void** out, size_t align, size_t n) {

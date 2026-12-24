@@ -115,6 +115,7 @@
 #include "appflashlayout.hpp"
 #include "appchip.hpp"
 #include "appregs.hpp"
+#include "appheapmap.hpp"
 #include "apprtos.hpp"
 #include "appstreamhealth.hpp"
 #include "appcrash.hpp"
@@ -2165,6 +2166,7 @@ struct App::Lent final : AppCore {
     std::string py_debugpy_why(const std::string& remote) override { return app.python().debugpy_why(remote); }
     void board_stopped_tell(bool stopped) override {
         app.rtos().stopped(stopped);
+        app.heap_map().stopped(stopped);
         app.embedded().stopped(stopped);
         app.pio().stopped(stopped);
         app.regs().stopped(stopped);
@@ -2281,6 +2283,7 @@ struct App::Features {
     NetlistFeature netlist{fpga_runs, core, core, core, core, core, core};
     BinaryFeature binary{core, core, core, core, core, core, core, core};
     AudioFeature audio{core, core, core, core, core, core};
+    HeapMapFeature heap_map{core, core, core, core, core, core, core, core};
     FpgaUseFeature fpga_use{core, core, core, core, core, core, core};
     ContainersFeature container_tabs{core, core, core, core, core, core, core};
     SlurmFeature slurm{core, core, core, core, core, core};
@@ -2509,6 +2512,7 @@ FloorplanFeature& App::floorplan() { return features().floorplan; }
 NetlistFeature& App::netlist() { return features().netlist; }
 BinaryFeature& App::binary() { return features().binary; }
 AudioFeature& App::audio() { return features().audio; }
+HeapMapFeature& App::heap_map() { return features().heap_map; }
 ContainersFeature& App::container_tabs() { return features().container_tabs; }
 SlurmFeature& App::slurm() { return features().slurm; }
 GiteaServer& App::gitea() { return features().gitea; }
@@ -2769,6 +2773,7 @@ bool App::feature_busy(std::string_view which) const {
     if (which == "containers") return features_->container_tabs.busy();
     if (which == "binary") return features_->binary.busy();
     if (which == "audio") return features_->audio.busy();
+    if (which == "heap") return features_->heap_map.busy();
     if (which == "fpga use") return features_->fpga_use.busy();
     if (which == "floorplan") return features_->floorplan.busy();
     if (which == "netlist") return features_->netlist.busy();

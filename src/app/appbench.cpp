@@ -41,6 +41,7 @@
 #include "appflashlayout.hpp"
 #include "appchip.hpp"
 #include "appdebugdata.hpp"
+#include "appheapmap.hpp"
 #include "appbundle.hpp"
 #include "appfarm.hpp"
 #include "appprecision.hpp"
@@ -2539,6 +2540,12 @@ void App::run_script_items(std::string_view& rest, bool inside) {
             std::fprintf(stderr, "%s\n", binary().dump(arg).c_str());
         } else if (verb == "binwait") {  // binwait:TEXT, nothing is being read and the binary inspector in front has TEXT in it (30 s at most)
             if (!settle_until([&] { return !binary().busy() && binary().dump({}).find(arg) != std::string::npos; }, 30'000)) std::fprintf(stderr, "binwait: %s\n", binary().dump({}).c_str());
+        } else if (verb == "heapdump") {  // the heap map in front's lines, joined by |, without the map's own; heapdump:picture, what it shows; heapdump:click:TEXT, a press on the first block whose words have TEXT (hole: the largest hole) (appheapmap.cpp)
+            std::string d;  // (one being drawn again is waited for)
+            (void)settle_until([&] { return (d = heap_map().dump(arg)) != "not drawn"; }, 10'000);
+            std::fprintf(stderr, "%s\n", d.c_str());
+        } else if (verb == "heapwait") {  // heapwait:TEXT, the heap map in front read and drawn, with TEXT in its lines (30 s at most)
+            if (!settle_until([&] { return heap_map().dump({}).find(arg) != std::string::npos && heap_map().dump("picture") != "not drawn"; }, 30'000)) std::fprintf(stderr, "heapwait: %s\n", heap_map().dump({}).c_str());
         } else if (verb == "audiodump") {  // the sound in front's lines, joined by |; audiodump:picture, what its spectrogram has; :click:PART, a press so far across it (appaudio.cpp)
             std::fprintf(stderr, "%s\n", audio().dump(arg).c_str());
         } else if (verb == "audiowait") {  // the sound in front is read and drawn (30 s at most)

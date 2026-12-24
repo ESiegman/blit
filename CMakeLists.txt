@@ -319,6 +319,10 @@ if(BLIT_DEV)
   add_executable(blit_rtos_test tests/rtos_test.cpp)
   target_link_libraries(blit_rtos_test PRIVATE blit_core)
   add_test(NAME rtos COMMAND blit_rtos_test)
+  # The live heap map: its model, the file blit's allocator writes, the heaps of a board's allocators, the map drawn (tests/heapmap_test.cpp).
+  add_executable(blit_heapmap_test tests/heapmap_test.cpp src/editor/heapmap.cpp src/editor/heapfile.cpp src/editor/heaptarget.cpp src/editor/heapdraw.cpp)
+  target_link_libraries(blit_heapmap_test PRIVATE blit_core)
+  add_test(NAME heapmaps COMMAND blit_heapmap_test)
   # The RP2040's and RP2350's PIO: instructions disassembled, state machines read, programs found (tests/pio_test.cpp).
   add_executable(blit_pio_test tests/pio_test.cpp)
   target_link_libraries(blit_pio_test PRIVATE blit_core)
@@ -1355,8 +1359,9 @@ if(BLIT_DEV)
   # The allocation sampler under load, built in (tests/alloc_stress.c): in a
   # sanitizer's build checked by it as it runs, as the rest are.
   if(NOT WIN32)
-    add_executable(blit_alloc_stress_test tests/alloc_stress.c src/alloc/blit_alloc.c)
+    add_executable(blit_alloc_stress_test tests/alloc_stress.c src/alloc/blit_alloc.c src/alloc/blit_heapmap.c)
     target_compile_definitions(blit_alloc_stress_test PRIVATE BLIT_ALLOC_NO_INTERPOSE)
+    target_include_directories(blit_alloc_stress_test PRIVATE src/base)
     target_compile_options(blit_alloc_stress_test PRIVATE -fno-omit-frame-pointer)
     target_link_libraries(blit_alloc_stress_test PRIVATE ${CMAKE_DL_LIBS} Threads::Threads)
     if(BLIT_SANITIZE)
@@ -1649,6 +1654,8 @@ if(BLIT_DEV)
     blit_drive_test(itrace)
     # The Kernel tab read while the board runs: FreeRTOS on an Arm and Zephyr on a RISC-V chip on QEMU.
     blit_drive_test(rtoslive)
+    # A heap as a live map (appheapmap.cpp): a program run with blit's allocator, and boards' under QEMU.
+    blit_drive_test(heapmap)
     # Its interrupts, memory protection and DMA rings, on the same two.
     blit_drive_test(chip_units)
     # A program put in a bitstream's block RAM, and a memory's text file as rows.

@@ -1123,8 +1123,6 @@ std::unordered_map<u64, AllocPlace> alloc_places(std::string_view text) {
     return out;
 }
 
-namespace {
-
 // A frame of the allocator itself: malloc and its kin, operator new (by its
 // name or as mangled), and the standard library's allocators around it.
 // Folded into the frame that called them (the program's own), as a time
@@ -1138,8 +1136,6 @@ bool allocator_frame(std::string_view n) {
         if (n.starts_with(start)) return true;
     return false;
 }
-
-}  // namespace
 
 bool parse_alloc(std::string_view text, const std::unordered_map<u64, AllocName>& names, Profile* all, Profile* held, std::string* err) {
     if (!text.starts_with("blit-alloc 1")) {
@@ -1341,6 +1337,8 @@ constexpr unsigned char kAllocLib[] = {
 #endif
 #endif
 
+}  // namespace
+
 std::string alloc_library(std::string* err) {
 #if defined(BLIT_ALLOC_EMBEDDED)
     const std::string_view bytes(reinterpret_cast<const char*>(kAllocLib), sizeof kAllocLib);
@@ -1368,6 +1366,8 @@ std::string alloc_library(std::string* err) {
     return {};
 #endif
 }
+
+namespace {
 
 }  // namespace
 
@@ -1530,9 +1530,10 @@ bool perf_script_to_file(const std::shared_ptr<Remote>& remote, const std::vecto
 // The sampler's addresses named, with their source lines: by atos on a Mac
 // (an image's addresses at a time, with its base), by addr2line elsewhere.
 // The system's own images are left to the names dladdr gave. (`missing`:
-// that the one to name them with is not installed, when it is not.)
-std::unordered_map<u64, AllocName> alloc_names(std::string_view text, std::string* missing) {
-    std::unordered_map<u64, AllocName> out;
+// that the one to name them with is not installed, when it is not.) Each
+// with the calls inlined at it, innermost first, where addr2line says them.
+std::unordered_map<u64, std::vector<AllocName>> alloc_chains(std::string_view text, std::string* missing) {
+    std::unordered_map<u64, std::vector<AllocName>> out;
     std::map<std::pair<std::string, u64>, std::vector<u64>> by_image;
     for (const auto& [addr, pl] : alloc_places(text)) {
         if (pl.image.starts_with("/usr/lib") || pl.image.starts_with("/System") || pl.image.starts_with("/lib")) continue;
@@ -1558,7 +1559,7 @@ std::unordered_map<u64, AllocName> alloc_names(std::string_view text, std::strin
             // (Each a return address, from backtrace(): the call is the byte
             // before it. The address itself can be the first of a function
             // inlined after the call, as a fortified memset is, and named so.)
-            std::vector<std::string> argv{"addr2line", "-C", "-f", "-e", image};
+            std::vector<std::string> argv{"addr2line", "-C", "-f", "-i", "-a", "-e", image};
             for (size_t k = from; k < to; ++k) argv.push_back(std::format("0x{:x}", (shared ? addrs[k] - base : addrs[k]) - 1));
 #endif
             Run r;
@@ -1576,10 +1577,10 @@ std::unordered_map<u64, AllocName> alloc_names(std::string_view text, std::strin
                 lines.push_back(std::string_view(said).substr(at, nl - at));
                 at = nl + 1;
             }
+#if defined(__APPLE__)
             for (size_t k = from; k < to; ++k) {
                 AllocName n;
                 n.module = image;
-#if defined(__APPLE__)
                 // "name (in image) (file:line)", or "0x... (in image)": no name known
                 if (k - from >= lines.size()) break;
                 const std::string_view l = lines[k - from];
@@ -1593,22 +1594,42 @@ std::unordered_map<u64, AllocName> alloc_names(std::string_view text, std::strin
                     u32 line = 0;
                     if (open > in + 4 && split_srcline(where, &file, &line)) n.file = file, n.line = line;
                 }
+                out[addrs[k]].push_back(std::move(n));
+            }
 #else
-                // two lines: the function ("??": not known), then "file:line" ("??:0")
-                const size_t at = (k - from) * 2;
-                if (at + 1 >= lines.size()) break;
-                if (lines[at] == "??") continue;
+            // The address ("0x..."), then two lines for each function there:
+            // its name ("??": not known), then "file:line" ("??:0").
+            size_t k = from;
+            bool begun = false;
+            for (size_t at = 0; at < lines.size();) {
+                if (lines[at].starts_with("0x")) {
+                    if (begun) ++k;
+                    begun = true, ++at;
+                    continue;
+                }
+                if (!begun || k >= to || at + 1 >= lines.size()) break;
+                AllocName n;
+                n.module = image;
                 n.name = lines[at];
                 std::string_view where = lines[at + 1];
+                at += 2;
+                if (n.name == "??") continue;
                 if (const size_t d = where.find(" (discriminator"); d != std::string_view::npos) where = where.substr(0, d);
                 std::string_view file;
                 u32 line = 0;
                 if (split_srcline(where, &file, &line)) n.file = file, n.line = line;
-#endif
-                out.emplace(addrs[k], std::move(n));
+                out[addrs[k]].push_back(std::move(n));
             }
+#endif
         }
     }
+    return out;
+}
+
+// The same, each address's innermost function alone.
+std::unordered_map<u64, AllocName> alloc_names(std::string_view text, std::string* missing) {
+    std::unordered_map<u64, AllocName> out;
+    for (auto& [at, chain] : alloc_chains(text, missing)) out.emplace(at, std::move(chain.front()));
     return out;
 }
 
@@ -1634,6 +1655,7 @@ bool parse_xctrace_named(const std::shared_ptr<Remote>& remote, std::string_view
 }  // namespace
 
 std::unordered_map<u64, AllocName> addresses_named(std::string_view text, std::string* missing) { return alloc_names(text, missing); }
+std::unordered_map<u64, std::vector<AllocName>> addresses_named_inlined(std::string_view text, std::string* missing) { return alloc_chains(text, missing); }
 
 struct ProfileJob::Impl {
     mutable std::mutex mu;
@@ -1684,11 +1706,7 @@ struct ProfileJob::Impl {
             return fail(err);
         }
         std::vector<std::string> env = req.env;
-#if defined(__APPLE__)
-        env.push_back("DYLD_INSERT_LIBRARIES=" + lib);
-#else
-        env.push_back("LD_PRELOAD=" + lib);
-#endif
+        env.push_back(std::string(kAllocPreload) + "=" + lib);
         env.push_back("BLIT_ALLOC_OUT=" + dir + "/alloc.txt");
         std::vector<std::string> argv{there};
         argv.insert(argv.end(), req.args.begin(), req.args.end());

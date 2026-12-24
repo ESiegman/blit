@@ -121,6 +121,7 @@
 #include "appeditorconfig.hpp"
 #include "appdevdocs.hpp"
 #include "appblitcrash.hpp"
+#include "appheapmap.hpp"
 #include "apprtos.hpp"
 #include "appstreamhealth.hpp"
 #include "appgitabsorb.hpp"
@@ -2466,6 +2467,7 @@ void App::layout(int w, int h, FrameDesc& fd) {
     if (ui_ && ui_->ok()) disk_use().marks(fd, *ui_, theme_, *font_, scale_);  // (and the disk use's treemap)
     if (ui_ && ui_->ok()) binary().marks(fd, *ui_, theme_, *font_, scale_);    // (the binary inspector's sections and treemap)
     if (ui_ && ui_->ok()) audio().marks(fd, *ui_, theme_, *font_, scale_);     // (a sound's waveform and spectrogram)
+    if (ui_ && ui_->ok()) heap_map().marks(fd, *ui_, theme_, *font_, scale_);  // (a heap's map)
     glyph_marks(fd);    // (and the block-character bars in blit's own reports)
     if (first) workbench_layout();  // (the live tabs on show: containers, machines)
     wave_layout(fd);   // (and a dump's waves')
@@ -3047,7 +3049,7 @@ void App::handle_event(const SDL_Event& e) {
             on_wheel(e.wheel);
             break;
         case SDL_EVENT_PINCH_UPDATE:
-            if (!images().pinch(e.pinch.scale) && !pdfs().pinch(e.pinch.scale) && !audio().pinch(e.pinch.scale)) wave_pinch(e.pinch.scale);  // (a picture, a PDF, a sound or waves are zoomed)
+            if (!images().pinch(e.pinch.scale) && !pdfs().pinch(e.pinch.scale) && !audio().pinch(e.pinch.scale) && !heap_map().pinch(e.pinch.scale)) wave_pinch(e.pinch.scale);  // (a picture, a PDF, a sound, a heap or waves are zoomed)
             break;
         case SDL_EVENT_MOUSE_BUTTON_DOWN:
             command_input(OpenBy::kClick, {});
@@ -3078,6 +3080,7 @@ void App::handle_event(const SDL_Event& e) {
             if (disk_use().mouse_down(e.button)) break;  // the disk use's treemap
             if (binary().mouse_down(e.button)) break;    // the binary inspector's sections and treemap
             if (audio().mouse_down(e.button)) break;     // a sound's waveform and spectrogram
+            if (heap_map().mouse_down(e.button)) break;  // a heap's map
             if (images().mouse_down(e.button)) break;  // an image file's tab
             if (pdfs().mouse_down(e.button)) break;    // a PDF's
             if (tables().mouse_down(e.button)) break;  // a table's
@@ -3133,7 +3136,7 @@ void App::handle_event(const SDL_Event& e) {
                 break;
             }
             if (!dragging_ && !dragging_thumb_) tables().mouse_motion(e.motion);  // a plot's point under the pointer, read out
-            if (!dragging_ && !dragging_thumb_) disk_use().mouse_motion(e.motion), binary().mouse_motion(e.motion), audio().mouse_motion(e.motion);  // the disk use's box under the pointer, said; the binary inspector's; what is under it in a sound
+            if (!dragging_ && !dragging_thumb_) disk_use().mouse_motion(e.motion), binary().mouse_motion(e.motion), audio().mouse_motion(e.motion), heap_map().mouse_motion(e.motion);  // the disk use's box under the pointer, said; the binary inspector's; what is under it in a sound, in a heap
             hover_update(static_cast<int>(e.motion.x * density_), static_cast<int>(e.motion.y * density_));
             if (!dragging_ && !dragging_thumb_ && chrome_here() && studio().studio_mouse_motion(e.motion)) break;
             if (!dragging_ && !dragging_thumb_ &&
@@ -3641,6 +3644,7 @@ void App::on_key(const SDL_KeyboardEvent& k) {
         if (board_tools().table_key(k)) return;    // a board's option bytes or eFuses (appactions.cpp)
         if (binary().key(k)) return;         // the binary inspector's (appbinary.cpp)
         if (audio().key(k)) return;          // a sound's (appaudio.cpp)
+        if (heap_map().key(k)) return;       // a heap's map (appheapmap.cpp)
     }
     if (script_keys_ && script_key(k)) return;  // a mapping of a script's has it (applua.cpp)
     if (!find_open_ && !panel_has_keyboard() && ctrl_x_key(k)) return;  // Ctrl-X Ctrl-F in Vim's Insert mode: a path completed
@@ -3881,6 +3885,7 @@ void App::on_wheel(const SDL_MouseWheelEvent& w) {
     if (tables().wheel(w)) return;  // or a table's
     if (captures().wheel(w)) return;  // or a packet capture's
     if (audio().wheel(w)) return;   // or a sound's
+    if (heap_map().wheel(w)) return;  // or a heap's map
     if (wave_wheel(w)) return;   // or a dump's waves'
     if (tool_wheel(w)) return;   // or a side panel tab shown as a tab
     if (term_wheel(w)) return;   // or a terminal's
@@ -4109,6 +4114,7 @@ bool App::loop_once(int block_ms) {
     bram().tick();      // (a memory file's rows, as its text changes: appbram.cpp)
     messages().tick();  // (a message's tree and its bytes: the value chosen lit, bytes edited read again: appmessages.cpp)
     rtos().tick();      // (the Kernel tab, read live while the board runs: apprtos.cpp)
+    heap_map().tick();  // (a heap's map, read as its program or its board runs: appheapmap.cpp)
     stream_health().tick();  // (the Stream health tab, as the streams go on: appstreamhealth.cpp)
     chip().tick();      // (a chip's units' tabs, as what they show is read: appchip.cpp)
     script_debug().tick();  // (the scripts' events, as they come)
@@ -4240,6 +4246,7 @@ std::vector<std::string> App::busy_now() const {
     add(!formatting_.empty(), "formatting");
     add(feature_busy("binary"), "binaries");
     add(feature_busy("audio"), "audio");
+    add(feature_busy("heap"), "heap map");
     add(feature_busy("floorplan"), "floorplan");
     add(feature_busy("netlist"), "netlist");
     add(feature_busy("fwimage"), "images");
