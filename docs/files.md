@@ -10,7 +10,7 @@ On this page:
 - [PDFs](#pdfs): [Passages in notes](#passages-in-notes) · [The document library](#the-document-library) · [LaTeX and Typst](#latex-and-typst)
 - [Tables](#tables): [Plots](#plots) · [TensorBoard's logs](#tensorboards-logs) · [Benchmark results](#benchmark-results) · [Databases](#databases) · [Arrays and data files](#arrays-and-data-files) · [Files of arrays: NetCDF, HDF5, Zarr](#files-of-arrays-netcdf-hdf5-zarr) · [MAT-files](#mat-files)
 - [Packet captures](#packet-captures): [Filtering packets](#filtering-packets) · [Following a conversation](#following-a-conversation) · [The project's own packets](#the-projects-own-packets) · [Large captures, and times](#large-captures-and-times)
-- [The workbench](#the-workbench): [JSON as a tree](#json-as-a-tree) · [The system log](#the-system-log) · [Log files](#log-files) · [A regular expression in each engine](#a-regular-expression-in-each-engine) · [Containers](#containers) · [The machine](#the-machine) · [Who holds a port or device](#who-holds-a-port-or-device) · [Disk use](#disk-use) · [Comparing files](#comparing-files) · [The hex view](#the-hex-view) · [Binary messages as a tree](#binary-messages-as-a-tree) · [Numbers and the calculator](#numbers-and-the-calculator) · [Scratch tabs](#scratch-tabs) · [Docsets](#docsets) · [Other markups](#other-markups)
+- [The workbench](#the-workbench): [JSON as a tree](#json-as-a-tree) · [The system log](#the-system-log) · [Log files](#log-files) · [A regular expression in each engine](#a-regular-expression-in-each-engine) · [Containers](#containers) · [The machine](#the-machine) · [Who holds a port or device](#who-holds-a-port-or-device) · [Disk use](#disk-use) · [Comparing files](#comparing-files) · [The hex view](#the-hex-view) · [Binary messages as a tree](#binary-messages-as-a-tree) · [Numbers and the calculator](#numbers-and-the-calculator) · [The scratchpad](#the-scratchpad) · [Scratch tabs](#scratch-tabs) · [Docsets](#docsets) · [Other markups](#other-markups)
 
 ## Markdown preview
 
@@ -1717,17 +1717,85 @@ character where it is one, with what the language server says; and
 [more of what it may stand for](#values-decoded).
 "Change the number's base" (`\cb`) writes the literal at the cursor in the
 next base: `0x10` to `16` to `0b10000` to `0o20` and back (`020` in C and
-C++, Verilog's `8'h10` to `8'd16` and on). "Calculator…" (`\c=`,
-`:Calc 1<<12`, or the command search) works out an expression: `+ - * / %`,
-`**`, `<< >> & | ^ ~` and brackets, numbers in any base, integers as 64
-bits, or floating point once one number has a point. It knows `pi`, `tau`
-and `e`, and `sin cos tan asin acos atan atan2 sinh cosh tanh exp ln log2
-log10 sqrt cbrt hypot pow` (`log` is `ln`); `floor`, `ceil`, `round` and
-`trunc` make an integer, and `min`, `max`, `abs`, `sign`, `popcount(x)` and
-`bitrev(x, bits)` keep one. The answer is listed
-in decimal, hexadecimal and binary; Enter puts the one chosen in at the
-cursor (after it, in Vim's Normal mode). A whole table of an expression's
-values: [Generated tables and test data](code.md#generated-tables-and-test-data).
+C++, Verilog's `8'h10` to `8'd16` and on).
+
+An expression can have `+ - * / %`, `**` for powers, `<< >> & | ^ ~` for
+bits and brackets, and numbers in any base: integers as 64 bits, or floating
+point once one number has a point. It knows `pi`, `tau` and `e`, and `sin cos
+tan asin acos atan atan2 sinh cosh tanh exp ln log2 log10 sqrt cbrt hypot
+pow` (`log` is `ln`); `floor`, `ceil`, `round` and `trunc` make an integer,
+and `min`, `max`, `abs`, `sign`, `popcount(x)` and `bitrev(x, bits)` keep one.
+"Calculator…" opens a page for them, with units:
+[the scratchpad](#the-scratchpad). `blit.calc` works one out for a script,
+and a whole table of an expression's values is
+[generated](code.md#generated-tables-and-test-data).
+
+### The scratchpad
+
+"Calculator…" (`\c=`, or `:Calc 5 V / 10 kohm`) opens a page beside the file
+in front where each line is worked out as you type it, its answer after it:
+
+```
+Vin = 5 V                          = 5 V
+R1 = 10 kohm                       = 10 kΩ
+R2 = 20 kohm                       = 20 kΩ
+Vout = Vin * R2 / (R1 + R2)        = 3.33333 V
+Vout / R2 in uA                    = 166.667 µA
+Vout + 2 A                         a voltage and a current do not add
+```
+
+A line is an expression, or a name given one. What follows `#` or `//` is a
+comment. A name has its value on the lines below it, and `ans` is the answer
+above. A line that cannot be worked out says why, with the part it is about
+underlined, and so do the lines that need it. The hover over a line (`K`, or
+the mouse) has its answer each way it can be written, or all of what is wrong.
+
+The page is one file, `scratchpad.calc` in blit's data folder
+(`~/.local/share/blit`), saved by itself. Any other file that ends in `.calc`
+is worked out the same way, and saved as your files are.
+
+**Units.** A unit goes after a number: `4.7 kohm`, `100nF`, `60 degC/W`,
+`4 nV/rtHz`, `35 um^2`. blit knows SI's units with their prefixes, `mil`,
+`inch`, `ft`, `ozcu` (the thickness of an ounce of copper), `degC` and
+`degF`, `min`, `h` and `days`, `Ah` and `Wh`, `bit`, `B`, `KiB` and `baud`,
+and `deg`, `ppm` and `%`. `u` is micro, `ohm` is Ω. `10k` and `4k7` are
+numbers with no unit, `4R7` is 4.7 Ω.
+
+- Adding, subtracting or comparing two different things is an error. So is a
+  unit where a plain number goes, as in `sin(5 V)`.
+- An answer is shown in the unit you gave, or the one that suits it. `in`,
+  `to` or `->` asks for another: `1 inch in mm`, `0.004 in %`, `255 in hex`.
+- A name may be a unit's too (`C = 1 uF`). After a number, `10 V / C` with
+  blanks divides by your `C`, and `10 V/C` is volts per coulomb.
+- `25 degC + 40 K` is 65 °C. The difference between two temperatures is in K.
+- Decibels are plain numbers: `db20` (voltages) and `db10` (powers) take a
+  ratio, `undb20` and `undb10` give it back, `dbm(1 W)` is 30 and `undbm(20)`
+  is 100 mW.
+
+Everything else is the [calculator](#numbers-and-the-calculator)'s, with two
+differences: `7 / 2` is 3.5 (`floor(7 / 2)` is 3), and a whole number too large
+for 64 bits becomes a floating-point one. `^` is xor between numbers, and a
+power only in a unit (`mm^2`).
+
+| Also | |
+|---|---|
+| `R1 \|\| R2`, `par(R1, R2, R3)` | side by side (worked out before `*` and `/`) |
+| `e24(R)`, and `e6`, `e12`, `e48`, `e96`, `e192` | the nearest standard value |
+| `microstrip(w, h, t, er)`, `stripline(w, b, t, er)` | a trace's impedance: its width, the height over the plane (between the planes), its thickness, the board's permittivity |
+| `diff_microstrip(w, s, h, t, er)`, `diff_stripline(w, s, b, t, er)` | a pair's, `s` apart (IPC-2141's approximation: within about 5 %) |
+| `microstrip_eeff(w, h, t, er)` | the permittivity a signal on it sees |
+| `c0`, `eps0`, `mu0`, `kB`, `qe`, `g0` | the constants of physics |
+
+**Add a calculation…** (`\c+`) puts one of the presets at the page's end, its
+formulas written out for you to change: voltage and feedback dividers and I2C
+pull-ups; RC, LC, RLC and Sallen-Key filters; single and differential trace
+impedance, terminations, vias and skin depth; and power, from a regulator's
+heat, a buck converter and trace width to battery life and decoupling.
+
+**Put the scratchpad line's answer in the code…** (`\c.`) lists the answer at
+the cursor each way it can be written (`1.66667 mA`, `0.001666666667`, a whole
+number in hexadecimal and binary). Enter puts the one chosen at the cursor of
+the file you opened the page from, or copies it if that file is closed.
 
 ### Values decoded
 

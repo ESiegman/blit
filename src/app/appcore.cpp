@@ -143,6 +143,7 @@
 #include "appscratch.hpp"
 #include "appbookmarks.hpp"
 #include "appmacros.hpp"
+#include "appscratchpad.hpp"
 #include "appvariant.hpp"
 #include "appfwimage.hpp"
 #include "appaudio.hpp"
@@ -2127,6 +2128,7 @@ struct App::Lent final : AppCore {
         if (h.rows.empty()) h.from = h.to = off;
         std::vector<ValueHover::Row> colour;  // (a colour's first: 0xFF8800 is both)
         for (std::string& l : app.colours().hover(off)) colour.push_back({std::move(l), -2, false});
+        for (std::string& l : app.scratchpad().hover(off)) colour.push_back({std::move(l), -2, false});  // (a scratchpad's line: its answer)
         h.rows.insert_range(h.rows.begin(), std::move(colour));
         return h;
     }
@@ -2363,6 +2365,7 @@ struct App::Features {
     ScratchFeature scratch{core, core, core};
     BookmarksFeature bookmarks{core, core, core, core, core, core};
     MacrosFeature macros{core, core, core, core};
+    ScratchpadFeature scratchpad{core, core, core, core, core};
     DocCommentFeature doc_comments{core, core, core};
     ExitsFeature exits{core, core, core};
     ScriptMarksFeature script_marks{core, core, core, core, core};
@@ -2598,6 +2601,7 @@ CmdBenchFeature& App::cmd_bench() { return features().cmd_bench; }
 ScratchFeature& App::scratch() { return features().scratch; }
 BookmarksFeature& App::bookmarks() { return features().bookmarks; }
 MacrosFeature& App::macros() { return features().macros; }
+ScratchpadFeature& App::scratchpad() { return features().scratchpad; }
 DocCommentFeature& App::doc_comments() { return features().doc_comments; }
 ExitsFeature& App::exits() { return features().exits; }
 ScriptMarksFeature& App::script_marks() { return features().script_marks; }

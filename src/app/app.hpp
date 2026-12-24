@@ -165,6 +165,7 @@ class CmdBenchFeature;
 class ScratchFeature;
 class BookmarksFeature;
 class MacrosFeature;
+class ScratchpadFeature;
 class DocCommentFeature;
 class ExitsFeature;
 class ScriptMarksFeature;
@@ -2158,6 +2159,7 @@ private:
     ScratchFeature& scratch();
     BookmarksFeature& bookmarks();
     MacrosFeature& macros();
+    ScratchpadFeature& scratchpad();
     DocCommentFeature& doc_comments();
     ExitsFeature& exits();
     ScriptMarksFeature& script_marks();
