@@ -221,7 +221,7 @@ def test_snippets(t):
     out, _ = run(t, at(21) + ";key:End;key:Return;text:cmain;key:Tab;lsptext", p)
     t.check("not C++'s", "int main" in out, False)
     # (The apostrophe and the bracket of the prose are none of the cell's.)
-    out, _ = run(t, at(7) + ";text:It's (a bracket ;%s;key:End;key:Return;text:beacon.ret;frame;key:Return;lsptext" % at(4), p)
+    out, _ = run(t, at(7) + ";text:It's (a bracket ;%s;key:End;key:Return;text:beacon.ret;compwait:return;frame;key:Return;lsptext" % at(4), p)
     t.check("a postfix template, of what the cell has before it", note(out)[4], "return beacon;")
     out, _ = run(t, at(4) + ";key:cmd+/;lsptext", p)
     t.check("a comment in a C++ cell", note(out)[3], "// int beacon = 1;")
