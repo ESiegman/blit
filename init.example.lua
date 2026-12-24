@@ -231,6 +231,7 @@
 
 ---------------------------------------------------------------- GPUs
 -- blit.opt.gpu.arch = ""             -- the architecture the ISA tab compiles for ("gfx942"); "": the compile command's first, else this machine's GPU
+-- blit.opt.gpu.scabbard_path = ""    -- the folder of LLNL's Scabbard, the one with libinstr.so in it (a checker for CPU and GPU races); "": $SCABBARD_PATH, else ROCm's scabbard folder
 -- blit.opt.gpu.status = false        -- the GPU's use in the status bar while something of this session runs on it
 
 ---------------------------------------------------------------- the commands

@@ -419,6 +419,9 @@ the editor (blit), but App: the engines, models and views its features use, the 
 - `gitrun.hpp`: Git run for a feature that needs several commands one after another (each asked with what the last one said)
 - `goldenfiles.cpp, goldenfiles.hpp`: Tests' expected files (golden files, snapshots) that no longer match what the tests make, to be looked over and accepted or not (apptestgolden.cpp).
 - `gpukit.cpp, gpukit.hpp`: What the GPU's smaller tools work out, without drawing anything (appgpukit.cpp draws them; tests/isa_test.cpp checks them)
+- `gpurace.cpp, gpurace.hpp`: Races between the CPU and the GPU ("Find races between the CPU and the GPU")
+- `gpuracerun.cpp`: A run for races between the CPU and the GPU (gpurace.hpp)
+- `gpuracescab.cpp`: The report LLNL's Scabbard writes as a program ends (gpurace.hpp), its rtl/src/ReportWriter.cpp's
 - `gpusample.cpp, gpusample.hpp`: The GPU's figures as amd-smi gives them (`amd-smi metric --json`, and `amd-smi process --json`; 27.x's shapes: {"gpu_data": [...]} once, a banner then an arr...
 - `gpuwaves.cpp, gpuwaves.hpp`: The GPU's waves as rocgdb lists them (`info threads`), for the Waves view (debugger.cpp)
 - `handoff.cpp, handoff.hpp`: A hardware handoff: the file an FPGA tool exports a design with, for the software side.
@@ -976,6 +979,7 @@ the editor (blit): App and its features (app*.cpp, one file per feature), and ma
 - `appgitmore.cpp, appgitmore.hpp`: More of git: the reflog, undoing the last thing git did, fixup commits and autosquash, patches out and in, a branch deleted, stashes, a rebase onto another b...
 - `appgpu.cpp, appgpu.hpp`: "Open a GPU dump…", "Dump the GPU's waves" and "Show the GPU machine's report" (appgpu.cpp)
 - `appgpukit.cpp`: The GPU's smaller tools (gpukit.hpp works them out)
+- `appgpurace.cpp, appgpurace.hpp`: "Find races between the CPU and the GPU" (appgpurace.cpp, over gpurace.hpp)
 - `apphandoff.cpp, apphandoff.hpp`: Software for the processor in an FPGA design (softproj.hpp makes it)
 - `apphdl.cpp, apphdl.hpp`: The HDL design (apphdl.cpp, apphdlwave.cpp, apphdlnet.cpp, appblocks.cpp, apphdlcheck.cpp, apphdlcdc.cpp, apphdlbits.cpp, appschematic.cpp)
 - `apphdlbits.cpp`: What a slice, a part-select or a concatenation in an HDL source stands for, in the hover (bitslice.hpp)

@@ -213,6 +213,7 @@ class SyntaxDiffFeature;
 class LibFuzzFeature;
 class CozFeature;
 class OmniprobeFeature;
+class GpuRaceFeature;
 class CallOrderFeature;
 class PyConsoleFeature;
 class SlxFeature;
@@ -2186,6 +2187,7 @@ private:
     LibFuzzFeature& libfuzz();
     CozFeature& coz();
     OmniprobeFeature& omniprobe();
+    GpuRaceFeature& gpu_races();
     CallOrderFeature& call_order();
     PyConsoleFeature& py_vars();
     SlxFeature& slx();

@@ -122,6 +122,7 @@ may differ from it in a way the stand-in does not show.
 | Jupyter kernels | ipykernel and jupyter_server | Dec 2026 | A kernelspec and a token-protected server, with no kernel left behind |
 | Causal profiling | Coz, in CI on Linux | Each change | A two-thread program's busy loop ranked first |
 | GPU memory accesses | Omniprobe on an MI300X, ROCm 7.2 | Dec 2026 | A strided read and an LDS bank conflict flagged at their lines, a coalesced kernel left clean |
+| Races between the CPU and the GPU | hipcc and Clang 22 with HIP 7.15's headers, nvcc 13.3 with GCC, built by CMake and make; no GPU, the runtimes were stand-ins. Scabbard's own report writer, given a run's events | Dec 2026 | Four waits missing from a program found in HIP and in CUDA, with both places of each; the same program with every wait in its place clean |
 | Fuzzing, deadlocks, TrustZone | clang's libFuzzer, a two-mutex deadlock under the debugger, arm-none-eabi-gcc `-mcmse` | Dec 2026 | A crashing target found, the deadlock shown, the two images built |
 | Workflows and vulnerable packages | actionlint 1.7, pip-audit 2.9 against PyPI, act 0.2 | Dec 2026 | Problems found and shown; a workflow run locally with blit's arguments |
 | Verilator profiling, FuseSoC | Verilator 5.032 (gprof, `verilator_profcfunc`, `verilator_gantt`), FuseSoC 2.4.7 | Dec 2026 | The profile read; FuseSoC's file lists matched and the configuration built and run |

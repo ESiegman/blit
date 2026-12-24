@@ -432,6 +432,7 @@ const Plain kPlain[] = {
     {"matlab.release", &Config::matlab_release},
     {"hdl.filelist", &Config::hdl_filelist},
     {"gpu.arch", &Config::gpu_arch},
+    {"gpu.scabbard_path", &Config::gpu_scabbard_path},
     {"test.golden_update", &Config::test_golden_update},
     {"python.pytest_args", &Config::python_pytest_args},
     {"keys.leader", &Config::key_leader},

@@ -175,6 +175,7 @@ src/app/appdebug.cpp        debugging: breakpoints, the session, the Debug tab, 
 src/editor/isa.*,           src/app/appisa.cpp  the ISA tab: a HIP file's or a program's GPU code, its kernels' resources, PC samples beside it
 src/editor/gpukit.*,        src/app/appgpukit.cpp  the GPU's smaller tools: instructions in words, ISA comparing, occupancy, the project's ROCm and GPUs, hipify shown first, the porting lint, sweeps
 src/editor/omniprobe.*,     src/app/appomniprobe.cpp  Omniprobe's memory analysis: accesses not coalesced, LDS bank conflicts, as problems and a report
+src/editor/gpurace*.*,      src/app/appgpurace.cpp  races between the CPU and the GPU: the program built again with a checker (src/editor/gpurace/, or Scabbard) and run, its report as problems and a page
 src/editor/coz.*,           src/app/appcoz.cpp  causal profiles (Coz): run, read as its viewer reads them, the lines by impact
 src/editor/cmdbench*.*,      src/app/appcmdbench.cpp  commands benchmarked: timed in turn (blit --bench-commands), outliers and noise, the order, against earlier commits
 src/editor/build.*          what a folder builds with: CMake, Meson, make, autotools, Ninja, uv and pip, and their tasks
