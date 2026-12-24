@@ -817,7 +817,8 @@ new name; the next ones go there too. With the Notes window open, it writes
 the note, so changes there that are not saved are kept.
 
 The passages the notes have of a PDF are washed in the theme's green on its
-pages, wherever it is open. The note is all there is of them: take the quote
+pages, wherever it is open (its links tell it by the file's name, so not once
+it has been renamed). The note is all there is of them: take the quote
 out of it and the page is clean again. The PDF itself is never written to.
 
 Following the link (in the note, its preview, or `gx` on it in a comment)
