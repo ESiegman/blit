@@ -362,8 +362,8 @@ std::vector<Leaf> leader_tree() {
     cmd("gW", "line's commit", "Git: Show the commit of the line");
     cmd("gN", "blame line's parent", "Git: Blame the line's commit's parent");
     cmd("gV", "diffs: two columns / one", "Git: Diffs in two columns or one");
-    cmd("g=", "edit hunk, then stage", "Git: Edit the hunk, then stage it");
-    cmd("g+", "merge's common ancestor", "Git: Show or hide the merge's common ancestor");
+    cmd("g~", "edit hunk, then stage", "Git: Edit the hunk, then stage it");
+    cmd("g|", "merge's common ancestor", "Git: Show or hide the merge's common ancestor");
     cmd("gQ", "resolve simple conflicts", "Git: Resolve the simple conflicts");
     cmd("gY", "stop applying mailbox", "Git: Stop applying the mailbox (am --abort)");
     group("gK", "git lfs");

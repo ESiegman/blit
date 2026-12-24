@@ -304,7 +304,7 @@ before. Cmd+S writes the result to the file (with any conflict still open
 between markers) and, once none is, stages it. Then commit; or **Abort
 merge**.
 
-`c` ("Git: Show or hide the merge's common ancestor", `\ g +`) shows a
+`c` ("Git: Show or hide the merge's common ancestor", `\ g |`) shows a
 fourth column before the others: the common ancestor, the lines as they
 were before either side changed them. A wide tab (132 columns of text or
 more) has it from the start.
@@ -395,7 +395,7 @@ the file it is for is still the patch's own affair.
 
 In a file's diff tab, of its changes or of what is staged, `e` opens the
 hunk the cursor is in as text in a tab of its own ("Git: Edit the hunk, then
-stage it", `\ g =`, does so from the file too, at a change that is saved),
+stage it", `\ g ~`, does so from the file too, at a change that is saved),
 to stage something other than what the file has, as `git add -p`'s `e` does.
 A line to be added starts with `+`, one taken away with `-`, one that stays
 with a space. Cmd+S (or `:w`) stages it; the file itself is not touched. A
