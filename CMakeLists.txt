@@ -812,6 +812,10 @@ if(BLIT_DEV)
   add_executable(blit_powerlife_test tests/powerlife_test.cpp src/editor/powerlife.cpp src/editor/powertrace.cpp src/editor/timebus.cpp)
   target_link_libraries(blit_powerlife_test PRIVATE blit_core)
   add_test(NAME powerlife COMMAND blit_powerlife_test)
+  # The updater's versions, channels, skipped versions, and the blit kept from before (tests/updatekeep_test.cpp).
+  add_executable(blit_updatekeep_test tests/updatekeep_test.cpp src/editor/updatekeep.cpp)
+  target_link_libraries(blit_updatekeep_test PRIVATE blit_core)
+  add_test(NAME updatekeep COMMAND blit_updatekeep_test)
   # What blit.async's tasks wait for (tests/httpask_test.cpp, tcpclient_test.cpp,
   # pathwatch_test.cpp): HTTP by curl, a TCP connection, a file or a folder.
   add_executable(blit_httpask_test tests/httpask_test.cpp src/editor/httpask.cpp)
