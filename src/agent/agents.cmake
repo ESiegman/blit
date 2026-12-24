@@ -6,8 +6,9 @@
 # fetched at configure time by cmake/agents.cmake, each checked against its
 # SHA-256 here. publish.sh prints this file for a new tag; the agents
 # workflow opens a pull request with it.
-set(BLIT_AGENTS_TAG "agents-d0568dcd61a9d24e")
-set(BLIT_AGENT_SHA256_x86_64 "b923c13444f0621c787a598029908b60a12c34fa39039935991e6daab8280011")
-set(BLIT_AGENT_SHA256_aarch64 "7c0685f8c8fe9a547eec4318a3ef7f4ab6821ed2b68a97dd10258ec7e5ddc9d7")
-set(BLIT_AGENT_SHA256_armv7 "2504b0aef38f68cbeb02f2c0f4045aeeac3bbe0c4546ba38c6d60017bcfdc592")
-set(BLIT_AGENT_SHA256_riscv64 "75aa52602d285a78fbafb7b6e49ab43220b7551029c0f32ffaf6379fd3daa064")
+set(BLIT_AGENTS_TAG "agents-c480c19cee210864")
+set(BLIT_AGENT_SHA256_x86_64 "a7a5ba0331cc8f124c24c702e10699451d51ceff2f0ab7bd2cfaa3eafe839630")
+set(BLIT_AGENT_SHA256_aarch64 "41a0631eb6421cdfea9054d3aa5f221238df20884e2d7ae6e2a57db412b99f78")
+set(BLIT_AGENT_SHA256_armv7 "fad51113857afaa19e90022ab902a2b7b80fa096a926eb9c3f1d69f1efd551a6")
+set(BLIT_AGENT_SHA256_riscv64 "d699a6df40a135a369bbbdc3c7b9ac2b626c13e93a764b480e1be751313f1b4a")
+set(BLIT_AGENT_SHA256_windows "e165113d8b01eceed6e30ea25c50036d4c10d7f2d6d939de82031d97fc415580")
