@@ -215,6 +215,8 @@ target_sources(blit PRIVATE
   gitpanel.cpp
   rangediff.cpp
   vcs.cpp
+  gfxcapture.cpp
+  gfxxml.cpp
   gpukit.cpp
   gpusample.cpp
   gpuwaves.cpp

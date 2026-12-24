@@ -372,6 +372,7 @@ bool unpack_zstd(std::string_view in, u64 most, std::string* out, u64* used, std
 }
 
 bool unpack_lz4_block(std::string_view in, u64 most, std::string* out, std::string* why) { return lz4_sequences(in, out->size(), most, out, why); }
+bool unpack_lz4_next(std::string_view in, size_t from, u64 most, std::string* out, std::string* why) { return lz4_sequences(in, from, most, out, why); }
 
 bool unpack_lzo_block(std::string_view in, u64 most, std::string* out, std::string* why) {
     const size_t start = out->size();

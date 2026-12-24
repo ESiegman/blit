@@ -269,6 +269,10 @@ if(BLIT_DEV)
   add_executable(blit_audio_test tests/audio_test.cpp src/editor/audiofile.cpp src/editor/audioview.cpp src/editor/fft.cpp)
   target_link_libraries(blit_audio_test PRIVATE blit_core)
   add_test(NAME audiofile COMMAND blit_audio_test)
+  # Graphics captures: RenderDoc's files against its own XML of them (tests/gfxcapture_test.cpp).
+  add_executable(blit_gfxcapture_test tests/gfxcapture_test.cpp src/editor/gfxcapture.cpp src/editor/gfxxml.cpp src/editor/xmltree.cpp)
+  target_link_libraries(blit_gfxcapture_test PRIVATE blit_archive blit_lsp blit_core ZLIB::ZLIB)
+  add_test(NAME gfxcapture COMMAND blit_gfxcapture_test ${CMAKE_SOURCE_DIR}/tests/graphics)
   # The wave tab's rows made by scripts and models, and timing violations out of simulators' logs.
   add_executable(blit_timinglog_test tests/timinglog_test.cpp src/editor/timinglog.cpp)
   target_link_libraries(blit_timinglog_test PRIVATE blit_archive blit_lsp blit_core)
