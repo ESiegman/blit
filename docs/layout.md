@@ -493,6 +493,7 @@ the editor (blit), but App: the engines, models and views its features use, the 
 - `ninjalog.cpp, ninjalog.hpp`: Ninja's log of a build (.ninja_log) and its graph as its own tools print it (ninja -t query, -t deps), read
 - `ninjaprogress.cpp, ninjaprogress.hpp`: How far a build has got, read from its output
 - `notebook.cpp, notebook.hpp`: A Jupyter notebook (.ipynb) as a script to edit, and back
+- `noteembed.cpp, noteembed.hpp`: A note as it is shown
 - `notefiles.cpp, notefiles.hpp`: The notes blit makes and writes in for the user, and the rows its pickers show of them
 - `notelinks.cpp, notelinks.hpp`: Links between notes: which note a link names (by its name, its path or another name it goes by), the names offered after "[[" as one is typed, the heading a...
 - `notemd.cpp, notemd.hpp`: blit's notes, read: a note is a Markdown file (.md) anywhere in the notes folder, and this finds in its text what makes it a note rather than a page
