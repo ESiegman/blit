@@ -12,6 +12,17 @@
 //     in  raw    axis[32]
 //   wire cam.video -> isp.raw "frames"    # 24 bits to 32: marked
 //
+// An input may have an address and a size, and is then a slave that several
+// masters may be wired to; and a block may say what it is made of:
+//
+//   block timer
+//     module timer_axil                   # its HDL module (none said: its name)
+//     param  WIDTH 16                     # a parameter of it
+//     regs   "timer.rdl"                  # its register map
+//     in  s_axi  axil[32] at 0x4000_0000 4K
+//   block cpu
+//     external                            # outside the system: no module of it
+//
 // A type is any word, its width in bits any number: nothing here knows a
 // bus, a language or a vendor. Two ends match where their types are the same
 // once names are followed, and their widths, where both say one.
@@ -48,6 +59,16 @@ struct SysPort {
     SysType is;        // and what that is ("axis", 24)
     SysDir dir = SysDir::kIn;
     u32 line = 0;      // (from 1)
+    std::string at;    // an address and a size as written ("0x4000_0000 4K"; "": none),
+    u64 base = 0, size = 0;  // and what they are (size 0: they do not read)
+    bool clash = false;      // another that a same master reaches has some of these addresses
+    u64 last() const { return base + (size - 1); }
+};
+
+// What a block says of itself: "module", "param", "regs" (a file) or "external".
+struct SysFact {
+    std::string what, name, value;  // (name: a param's)
+    u32 line = 0;
 };
 
 struct SysBlock {
@@ -56,6 +77,9 @@ struct SysBlock {
     int x = 0, y = 0;     // its top left, in cells
     u32 line = 0;
     std::vector<SysPort> ports;
+    std::vector<SysFact> facts;
+    const SysFact* fact(std::string_view what) const;  // (null: not said)
+    u32 last_line() const;                             // the last its statements are on
 };
 
 struct SysEnd {
@@ -81,7 +105,7 @@ struct SysDesign {
     u32 title_line = 0;
     std::vector<SysBlock> blocks;
     std::vector<SysWire> wires;
-    std::vector<SysMistake> mistakes;  // statements that do not read (left out of the rest)
+    std::vector<SysMistake> mistakes;  // statements that do not read (left out of the rest), and addresses two have
     std::vector<std::pair<std::string, SysType>> types;
     int find(std::string_view block) const;            // -1: none
     SysEnd end(std::string_view dotted) const;         // "cam.video"
@@ -93,6 +117,11 @@ struct SysDesign {
 // along their wires, below those it does.
 SysDesign sys_read(std::string_view text);
 bool sys_file(std::string_view path);  // a .blocks file
+
+// Two types an interconnect goes between, so that a wire may join them where
+// its input has an address: AXI4 with its bursts, and without (AXI4-Lite).
+bool sys_bridged(std::string_view a, std::string_view b);
+std::string sys_address(u64 a);  // "0x4000_0000"
 
 // Why a wire from one port to another does not go together ("": it does),
 // and in short; `design` is asked what else drives the port it goes to
@@ -123,7 +152,7 @@ struct SysEdit {
 
 // A block added at a place (nearby, where that is taken) from what was typed
 // (cam "Image sensor"); a port added to a block (out video axis[24]; no
-// direction: in); a wire between two ports (made to run from the one that
+// direction: in; a slave's address and size after its type); a wire between two ports (made to run from the one that
 // drives), or its why where it cannot be.
 SysEdit sys_add_block(std::string_view text, std::string_view typed, int x, int y);
 SysEdit sys_add_port(std::string_view text, std::string_view block, std::string_view typed);
