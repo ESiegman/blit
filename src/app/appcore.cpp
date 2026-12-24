@@ -711,6 +711,7 @@ struct App::Lent final : AppCore {
     void panel_focus(bool on) override { app.panel_focus(on); }
     void panel_refresh() override { app.panel_refresh(); }
     void tree_reveal(const std::string& path) override { app.panel_reveal_path(path); }
+    void browse_tree(const std::string& address) override { app.browse_tree(address); }
     void pr_run(std::vector<std::string> args, std::function<void(int, const std::string&, const std::string&)> done) override { app.github().run(std::move(args), done); }
     const std::vector<std::pair<u32, std::string>>& hdl_benches(const Doc& d) override { return app.fpga_gen().hdl_benches(d); }
     void docs_url(const std::string& url, bool known_host) override { app.docs().url(url, known_host); }
@@ -2441,7 +2442,7 @@ struct App::Features {
     DeviceUpdateFeature device_updates{core, core, core, core, core, core};
     KconfigFeature kconfig{core, core, core, core, core};
     StackFeature stack_depth{core, core, core, core, core};
-    FoldersFeature session_folders{core, core};
+    FoldersFeature session_folders{core, core, core};
     LfsFeature lfs{core, core, core, core, core};
     EspFeature esp{core, core, core, core, core, core, core};
     FlashWearFeature flash_wear{esp, core, core, core, core, core, core, core, core};

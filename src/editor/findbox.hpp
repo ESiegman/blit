@@ -239,6 +239,7 @@ struct FindBox {
     std::string globs;
     int scope = kScopeAll;
     std::string scope_folder;  // (kScopeFolder: from the folder searched, with its slash)
+    std::string scope_tree;    // (kScopeFolder: in a commit or an image, that one's top; "": in the project)
     bool vendor_out = false;
     std::string scope_note;    // (why the scope has no files: not a git repository)
     // (The changed or open files as last listed, and the open files' texts:

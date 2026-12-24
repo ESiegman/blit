@@ -292,6 +292,7 @@ public:
             out.push_back({'m', "merge", "Merge " + p.name + " with this change", kActMerge});
             out.push_back({'r', "rebase onto", "Rebase this change onto " + p.name, kActRebase});
             out.push_back({'h', "history", "Show its history (or back)", kActHistory});
+            out.push_back({'f', "files", "Browse its files", kActBrowse});
             if (!p.remote_branch) {
                 out.push_back({'b', "move here", "Move " + p.name + (tip(st) == "@" ? " to this change" : " to this change's parent"), kActMoveBookmark});
                 out.push_back({'\b', "delete", "Delete " + p.name + "\xE2\x80\xA6", kActDeleteBranch});
@@ -299,6 +300,7 @@ public:
         } else if (p.of == VcsAsk::kCommit && p.commit) {
             const bool working = p.commit->marks & GitCommit::kWorking, fixed = p.commit->marks & GitCommit::kImmutable;
             out.push_back({'\r', "show", "Show the change", kActShowCommit});
+            out.push_back({'f', "files", "Browse its files", kActBrowse});
             out.push_back({'n', "new on it", "New change on it", kActNewChange});
             if (!fixed) {
                 if (!working) out.push_back({'e', "edit", "Edit it", kActEdit});
@@ -310,6 +312,7 @@ public:
             if (!fixed) out.push_back({'\b', "abandon", "Abandon it\xE2\x80\xA6", kActAbandon});
         } else if (p.of == VcsAsk::kTag) {
             out.push_back({'\r', "show", "Show the tag", kActShowTag});
+            out.push_back({'f', "files", "Browse its files", kActBrowse});
             out.push_back({'p', "push", "Push it", kActPushTag});
             out.push_back({'\b', "delete", "Delete it\xE2\x80\xA6", kActDeleteTag});
         }

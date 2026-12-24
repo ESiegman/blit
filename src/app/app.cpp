@@ -204,6 +204,7 @@
 #include "picture.h"
 #include "qos.hpp"
 #include "remote.hpp"
+#include "treehost.hpp"
 #include "remotewatch.hpp"
 #include "safewrite.hpp"
 #include "trust.hpp"
@@ -1279,7 +1280,8 @@ bool App::open_place(const OpenAsk& f) {
 // A file from another machine, or a script's document, is in its tab: what
 // opening a file starts.
 void App::remote_opened(Pane& p, Doc& d, bool fresh) {
-    d.loading = d.read_only = false;
+    d.loading = false;
+    d.read_only = tree_address(d.ed.path);  // (a commit's, or an image's)
     text_note(d);  // (a large file, invisible characters, mixed line ends: said)
     Pane* const focused = pane_;
     Doc* const front = p.doc;
@@ -1311,7 +1313,7 @@ void App::remote_opened(Pane& p, Doc& d, bool fresh) {
         grammars_pending_ = true;
     }
     if (!session_arrived(p, d)) {  // (one a session opened: its view as it was left, and not opened by hand)
-        if (!fresh) recent_add(d.ed.path, false);
+        if (!fresh && !tree_address(d.ed.path)) recent_add(d.ed.path, false);
         if (jumped && &d == pane_->doc) jump_landed();
     }
     if (script_) script_opened(d.id, fresh);
@@ -1339,7 +1341,7 @@ App::OpensAs App::opens_as(const std::string& full) {
     if (!text_open_ && PcapFeature::opens(full)) return OpensAs::kCapture;
     if (!text_open_ && AudioFeature::opens(full)) return OpensAs::kSound;
     if (!text_open_ && full.ends_with(".blitbundle")) return OpensAs::kBundle;
-    if (!text_open_ && here && binary().opens(full)) return OpensAs::kBinary;
+    if (!text_open_ && (here || tree_here(full)) && binary().opens(full)) return OpensAs::kBinary;  // (a commit's or an image's too)
     if (!text_open_ && here && full.ends_with(".itrace")) return OpensAs::kInstructions;
     if (!text_open_ && here && full.ends_with(".ioc")) return OpensAs::kCubeMx;
     if (!text_open_ && here && TableTabs::is_table_path(full)) return OpensAs::kTable;  // a CSV or TSV as a table (apptable.cpp; another machine's once it comes)
@@ -1416,7 +1418,7 @@ bool App::open_path(const char* p, bool must_exist) {
     } else if (remote) {  // another machine's: its tab now, and the file when it comes (appremote.cpp)
         fresh->ed.path = full;
         fresh->loading = fresh->read_only = true;
-        fresh->must_exist = must_exist;
+        fresh->must_exist = must_exist || tree_address(full);  // (nothing is made in a commit or an image)
         fresh->as_text = text_open_;  // (a CSV or TSV: its text, not its table, when it comes)
     } else if (fresh->ed.open(p, &err)) {
         if (is_notebook_path(full)) notebooks().load(*fresh);  // (a notebook: the script of its cells)

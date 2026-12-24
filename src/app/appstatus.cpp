@@ -62,6 +62,7 @@
 #include "look.hpp"
 #include "lsp.hpp"
 #include "remote.hpp"
+#include "treehost.hpp"
 #include "scripthooks.hpp"
 #include "termtabs.hpp"
 #include "textbox.hpp"
@@ -432,7 +433,8 @@ void App::status_layout(int w, int h, FrameDesc& fd) {
                     std::shared_ptr<Remote> r;
                     for (const std::shared_ptr<Remote>& c : Remote::all())
                         if (c->host() == host) r = c;
-                    const Remote::State st = r ? r->state() : Remote::kConnecting;
+                    const bool tree = tree_address(host);  // (a commit's or an image's: no connection to speak of)
+                    const Remote::State st = tree ? Remote::kReady : r ? r->state() : Remote::kConnecting;
                     const char* icon = font.has(0x21C4) ? "\xE2\x87\x84 " : "";
                     Seg s;
                     s.action = kNone;
@@ -443,7 +445,7 @@ void App::status_layout(int w, int h, FrameDesc& fd) {
                         u.host_tone[0] = rgb[0], u.host_tone[1] = rgb[1], u.host_tone[2] = rgb[2], u.host_tone[3] = 1;
                     }
                     if (st == Remote::kReady) {
-                        s.text = icon + hop_label(host);
+                        s.text = icon + (tree ? tree_label(host) + " (read only)" : hop_label(host));
                         s.in = ink::kText;
                     } else if (st == Remote::kFailed && r->retrying()) {  // (made again by itself: a click tries now)
                         s.text = std::string(icon) + "reconnecting to " + hop_label(host) + "\xE2\x80\xA6";
@@ -465,7 +467,7 @@ void App::status_layout(int w, int h, FrameDesc& fd) {
                     // Its latency (the round trip of the pings the connection
                     // makes), muted while it is short, as a warning once a
                     // keystroke there would be felt to wait.
-                    if (const i64 ms = st == Remote::kReady ? r->latency_ms() : -1; ms >= 0)
+                    if (const i64 ms = st == Remote::kReady && r ? r->latency_ms() : -1; ms >= 0)
                         u.left.push_back({.text = std::to_string(ms) + " ms", .in = ms >= 300 ? ink::kWarning : ink::kMuted, .action = kNone, .gap = 1, .timing = true});
                 }
             }

@@ -5,7 +5,8 @@
 // A folder compare is `diff -rq` over the two (where they are, another
 // machine too), in a tab: the files that differ, those only in A and those
 // only in B. Enter on a file that differs compares the two; on one only on
-// one side, opens it. r runs it again.
+// one side, opens it. r runs it again. With one of them in a commit or an
+// image (treehost.hpp), blit compares them itself (foldercmp.hpp).
 
 #include <memory>
 
@@ -15,6 +16,8 @@
 #include "fsio.hpp"
 #include "strutil.hpp"
 #include "remote.hpp"
+#include "git.hpp"
+#include "treehost.hpp"
 
 namespace blit {
 
@@ -29,11 +32,22 @@ struct FolderCompare {
 
 namespace {
 
-std::string leaf_of(const std::string& path) { return std::string(path_base(path)); }
+std::string leaf_of(const std::string& path) { return std::string(path_base(tree_address(path) ? tree_shown(path) : path)); }
 
 std::string trimmed_dir(std::string p) {
     while (p.size() > 1 && p.back() == '/') p.pop_back();
     return p;
+}
+
+// The files git has under a folder or would add: none it ignores.
+bool tracked_files(const std::string& folder, std::vector<std::string>* files, std::stop_token stop) {
+    const GitRan r = git_ran(folder, {"ls-files", "-z", "--cached", "--others", "--exclude-standard"}, {}, stop);
+    if (r.code != 0) return false;
+    for (const std::string_view f : str_split(r.out, '\0'))
+        if (!f.empty()) files->emplace_back(f);
+    std::ranges::sort(*files);  // (one with a conflict is there three times)
+    files->erase(std::ranges::unique(*files).begin(), files->end());
+    return true;
 }
 
 }  // namespace
@@ -43,11 +57,18 @@ void FolderCompareFeature::ask() {
     const std::string* root = workspace_.open_folder();
     status_.ask_folder("Compare the folder", root ? *root + "/" : std::string(), [this](const std::string& a) {
         if (a.empty()) return;
-        const std::string first = is_remote(a) ? a : full_path(a);
+        const std::string first = full_path(a);
         const size_t slash = trimmed_dir(first).find_last_of('/');
-        status_.ask_folder("with the folder", slash == std::string::npos ? std::string() : first.substr(0, slash + 1), [this, first](const std::string& b) {
+        // (A commit or an image being browsed: what the project's folder is most likely held against.)
+        std::string with = slash == std::string::npos ? std::string() : first.substr(0, slash + 1);
+        const std::string* open = workspace_.open_folder();
+        if (tree_address(first)) with = open ? *open + "/" : std::string();
+        else if (open && trimmed_dir(first) == *open)
+            for (const std::string& e : workspace_.extra_folders())
+                if (tree_address(e)) with = e + "/";
+        status_.ask_folder("with the folder", with, [this, first](const std::string& b) {
             if (b.empty()) return;
-            compare(first, is_remote(b) ? b : full_path(b));
+            compare(first, full_path(b));
         });
     });
 }
@@ -57,7 +78,8 @@ u64 FolderCompareFeature::compare(const std::string& a_in, const std::string& b_
     std::string ha, hb, ta = a, tb = b;
     split_remote(a, &ha, &ta);
     split_remote(b, &hb, &tb);
-    if (ha != hb) return status_.notify("Both folders have to be on the same machine", 1), 0;
+    const bool tree = tree_address(a) || tree_address(b);
+    if (ha != hb && !tree) return status_.notify("Both folders have to be on the same machine", 1), 0;
     const std::string title = leaf_of(a) + " \xE2\x87\x84 " + leaf_of(b) + " (folders)";
     u64 id = 0;
     for (const auto& [doc, fc] : cmps_)
@@ -68,6 +90,22 @@ u64 FolderCompareFeature::compare(const std::string& a_in, const std::string& b_
     fc->a = a, fc->b = b, fc->running = true;
     fill(*d);
     std::erase_if(cmps_, [this](const auto& e) { return !docs_.find_doc(e.first); });
+    if (tree) {
+        tasks_.job([this, id, a, b](std::stop_token stop) -> std::function<void()> {
+            std::vector<FolderDiffRow> rows;
+            std::string why;
+            folder_compare(a, b, tracked_files, &rows, &why, stop);
+            return [this, id, rows = std::move(rows), why] {
+                const auto it = cmps_.find(id);
+                Doc* tab = docs_.find_doc(id);
+                if (it == cmps_.end() || !tab) return;
+                it->second->running = false, it->second->why = why, it->second->rows = rows;
+                fill(*tab);
+                status_.redraw();
+            };
+        });
+        return id;
+    }
     tasks_.host_run(ha, {"diff", "-rq", "-x", ".git", ta, tb}, std::string(), [this, id, ta, tb](int code, const std::string& out, const std::string& err) {
         const auto it = cmps_.find(id);
         Doc* tab = docs_.find_doc(id);
@@ -98,8 +136,8 @@ void FolderCompareFeature::fill(Doc& d) {
     };
     size_t n[4] = {};
     for (const FolderCompare::Row& r : fc.rows) ++n[r.kind];
-    line("A  " + fc.a, 3, -1);
-    line("B  " + fc.b, 3, -1);
+    line("A  " + (tree_address(fc.a) ? tree_shown(fc.a) : fc.a), 3, -1);
+    line("B  " + (tree_address(fc.b) ? tree_shown(fc.b) : fc.b), 3, -1);
     if (fc.running) line("comparing\xE2\x80\xA6", 4, -1);
     else if (!fc.why.empty()) line(fc.why, 0, -1);
     else if (fc.rows.empty()) line("The two folders are the same", 0, -1);

@@ -795,6 +795,9 @@ void GitPanel::git_do(u32 action, const std::string& arg) {
         case kActShowCommit:
             if (!name.empty()) host_.open_view(vcs().show(name), name, kViewOther, {});
             break;
+        case kActBrowse:
+            if (!name.empty()) host_.browse(name);
+            break;
         case kActBlame:
             host_.blame_toggle();
             break;
@@ -1366,9 +1369,11 @@ void GitPanel::git_panel_draw(TextBox& box, bool focused) {
             add("r", "rebase onto", kActRebase);
         }
         add("h", b.name == g.log_of || (b.current && !g.log_of.empty()) ? "back" : "history", kActHistory);
+        add("f", "files", kActBrowse);
         if (!b.current && !b.remote) add("Backspace", "delete", kActDeleteBranch);
     } else if (picked && picked->kind == kRowCommit) {
         add("Enter", "show", kActShowCommit);
+        add("f", "files", kActBrowse);
         if (!g.log_of.empty() && g.log_of != g.status.branch) add("c", "cherry-pick", kActPick);
         if (g.log_of.empty() && g.log_find.empty()) add("i", "rebase from here");
         add("g", g.status.bisect.on ? "good" : "bisect: good", kActBisectGood);
@@ -1377,11 +1382,13 @@ void GitPanel::git_panel_draw(TextBox& box, bool focused) {
         add("Tab", "message");
     } else if (picked && picked->kind == kRowStash) {
         add("Enter", "show", kActShowStash);
+        add("f", "files", kActBrowse);
         add("p", "pop", kActPop);
         add("a", "apply", kActApply);
         add("Backspace", "drop", kActDrop);
     } else if (picked && picked->kind == kRowTag) {
         add("Enter", "show", kActShowTag);
+        add("f", "files", kActBrowse);
         add("p", "push", kActPushTag);
         add("Backspace", "delete", kActDeleteTag);
     } else if (picked && picked->kind == kRowTree) {
@@ -1621,6 +1628,9 @@ bool GitPanel::git_panel_key(const SDL_KeyboardEvent& k) {
         case SDLK_O:
             if (kind == kRowEntry) git_do(kActOpenFile);
             return changed();
+        case SDLK_F:
+            if (kind == kRowCommit || kind == kRowBranch || kind == kRowTag || kind == kRowStash) git_do(kActBrowse);
+            return changed();
         case SDLK_U:
             if (kind == kRowModule) git_do(kActSubmodules);
             return changed();
@@ -1691,6 +1701,7 @@ void GitPanel::git_panel_click(int row, int col, const SDL_MouseButtonEvent& b) 
                 acts.push_back({"Rebase " + g.status.branch + " onto " + br.name, kActRebase});
             }
             acts.push_back({"Show its history", kActHistory});
+            acts.push_back({"Browse its files", kActBrowse});
             if (!br.current && !br.remote) acts.push_back({"Delete " + br.name + "\xE2\x80\xA6", kActDeleteBranch});
         } else if (r.kind == kRowEntry) {
             const GitEntry& e = g.status.entries[r.index & ~kStagedBit];
@@ -1712,6 +1723,7 @@ void GitPanel::git_panel_click(int row, int col, const SDL_MouseButtonEvent& b) 
             acts.push_back({"Unstage all", kActUnstageAll});
         } else if (r.kind == kRowCommit) {
             acts.push_back({"Show the commit", kActShowCommit});
+            acts.push_back({"Browse its files", kActBrowse});
             if (!g.log_of.empty() && g.log_of != g.status.branch) acts.push_back({"Cherry-pick onto " + g.status.branch, kActPick});
         } else {
             return;
@@ -1867,7 +1879,7 @@ void GitPanel::git_command(std::string_view name, const std::string& arg) {
                  {"forcepush", kActForcePush}, {"stashall", kActStashAll},   {"stashkeep", kActStashKeep}, {"unstageall", kActUnstageAll},
                  {"morehistory", kActMoreHistory}, {"describe", kActDescribe}, {"new", kActNewChange},       {"edit", kActEdit},
                  {"squash", kActSquash},       {"abandon", kActAbandon},     {"undo", kActUndo},           {"redo", kActRedo},
-                 {"movebookmark", kActMoveBookmark}, {"pushchange", kActPushChange},  {"pushdeleted", kActPushDeleted}};
+                 {"movebookmark", kActMoveBookmark}, {"pushchange", kActPushChange},  {"pushdeleted", kActPushDeleted}, {"browse", kActBrowse}};
     if (name == "columns") return host_.view_toggle();
     if (name == "find") {  // History searched (nothing: all of it again)
         s_->log_find = arg;

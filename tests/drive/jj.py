@@ -259,6 +259,17 @@ def test_no_jj(t):
     t.check("and no git's either", state(t, **env), "no repository: jj is not installed on " + t.machine)
 
 
+def test_a_changes_files(t):
+    # Browsed as a folder (tests/drive/addresses.py): jj says which commit, git's store has its files.
+    setup(t)
+    fresh(t)
+    said = lines(t, "frame;gitwait;git:browse:main;remotewait;settle;remotewait;settle;frame;treedump")
+    if os.environ.get("BLIT_TEST_JJ"):
+        t.check("a bookmark's files", re.findall(r"ada/(\S*)@", said[-1])[-2:], ["other.txt", "poem.txt"])
+    else:  # (the stand-in has no git store)
+        t.check("a bookmark's commit asked of git", [l for l in said if l.startswith("blit: There")], ["blit: There is no ada at HASH: git knows no such revision there"])
+
+
 def test_keys(t):
     # The tab's own keys, on its rows.
     setup(t)
