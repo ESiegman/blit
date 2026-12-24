@@ -1987,6 +1987,7 @@ const struct {
     {"js", "javascript"}, {"mjs", "javascript"}, {"cjs", "javascript"}, {"jsx", "javascript"},
     {"ts", "typescript"}, {"mts", "typescript"}, {"cts", "typescript"}, {"tsx", "tsx"},
     {"sv", "systemverilog"}, {"svh", "systemverilog"}, {"v", "verilog"}, {"vh", "verilog"}, {"vhd", "vhdl"}, {"vhdl", "vhdl"}, {"vho", "vhdl"},
+    {"veryl", "veryl"}, {"scala", "scala"}, {"sbt", "scala"}, {"sc", "scala"}, {"mill", "scala"},
     {"tcl", "tcl"}, {"tk", "tcl"}, {"tm", "tcl"}, {"xdc", "tcl"}, {"sdc", "tcl"},
     {"glsl", "glsl"}, {"vert", "glsl"}, {"frag", "glsl"}, {"comp", "glsl"}, {"geom", "glsl"}, {"tesc", "glsl"}, {"tese", "glsl"},
     {"mesh", "glsl"}, {"task", "glsl"}, {"rgen", "glsl"}, {"rint", "glsl"}, {"rahit", "glsl"}, {"rchit", "glsl"}, {"rmiss", "glsl"},

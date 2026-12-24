@@ -62,6 +62,7 @@
 #include "appbinary.hpp"
 #include "apppyimports.hpp"
 #include "appstack.hpp"
+#include "apphdl.hpp"
 #include "apphls.hpp"
 #include "hlsschedule.hpp"
 #include "archmodel.hpp"
@@ -349,7 +350,7 @@ std::vector<LabTarget> lab_scan(const std::string& root_s, LabSeen* seen, const 
     }
     auto ext = [](const fs::path& p) { return lower(p.extension().string()); };
     for (const fs::path& f : files)
-        if (const std::string e = ext(f); e == ".sv" || e == ".v" || e == ".vhd" || e == ".vhdl") *hdl = true;  // (an HDL design: its waves, its signals)
+        if (const std::string e = ext(f); e == ".sv" || e == ".v" || e == ".vhd" || e == ".vhdl" || e == ".veryl") *hdl = true;  // (an HDL design: its waves, its signals)
     // MATLAB code (an .m that is not Objective-C's), and a microcontroller's
     // sources of a kind with no card of its own: an RP2040's (the Pico SDK),
     // an nRF's (nrfx, the nRF Connect SDK), a Cortex-M's (CMSIS's core header).
@@ -1346,6 +1347,7 @@ u32 App::lab_have(bool ready) const {
             else if (e == ".ioc" || e == ".elf" || e == ".hex") stm = true;
             else if (e == ".hip" || e == ".cu") gpu = true;
             else if (e == ".m" || e == ".mlx" || e == ".slx" || e == ".mdl") matlab = true;
+            if (hdl_original(*d)) waves = true;  // (Veryl's, Amaranth's, SpinalHDL's: a design's sources)
             if (d->wave) waves = true;  // (a dump open: its waves)
         }
     if (ready) {  // (doing something with the target: only once it can be, here)

@@ -61,6 +61,7 @@ blit_core: editing, settings, files here and on other machines, and the engines 
 - `base64.hpp`: Base64: kitty's pictures come in it (term.cpp), and the debugger's memory (appdebug.cpp).
 - `blitstate.cpp, blitstate.hpp`: blit's own databases (statedb.hpp).
 - `boardactions.cpp, boardactions.hpp`: Device actions (milestone 18)
+- `buildhdlgen.cpp`: Part of the build's output read for problems (buildscan.hpp)
 - `buildmatch.cpp, buildmatch.hpp`: init.lua's patterns for a build's output (blit.build.matcher), made once into a table that the thread reading the output runs (buildmatch.cpp)
 - `buildmatlab.cpp`: Part of the build's output read for problems (buildscan.hpp)
 - `buildprogress.cpp`: Part of the build's output read for problems (buildscan.hpp)
@@ -426,7 +427,12 @@ the editor (blit), but App: the engines, models and views its features use, the 
 - `handoffxsa.cpp`: AMD's hardware handoff (handoff.hpp)
 - `hdfstore.cpp`: HDF5 files, and so netCDF-4's, through h5py where the file is (libhdf5 is not linked)
 - `hdlblocks.cpp, hdlblocks.hpp`: An interface-level block diagram of a module (the research notes' A4, after Fuhrmann and von Hanxleden, and ELK's port-constrained layouts)
+- `hdlbuild.cpp, hdlbuild.hpp`: The Build tab's tasks for hardware written in a language that writes Verilog (hdlgen.hpp)
 - `hdlexpr.cpp, hdlexpr.hpp`: A Verilog-style expression of numbers and names, read once and worked out as often as asked, each name's value given by the caller
+- `hdlgen.cpp, hdlgen.hpp`: Languages that write Verilog
+- `hdlgenamaranth.cpp`: Amaranth (a hardware language in Python) for the adapter (hdlgen.hpp).
+- `hdlgenspinal.cpp`: SpinalHDL (a hardware language in Scala) for the adapter (hdlgen.hpp).
+- `hdlgenveryl.cpp`: Veryl for the adapter (hdlgen.hpp).
 - `hdlindex.cpp, hdlindex.hpp`: A Verilog/SystemVerilog design's hierarchy, from its sources' text
 - `hdllint.cpp, hdllint.hpp`: What an HDL's lint said, read as the Problems tab lists it (apphdlcheck.cpp runs the lint)
 - `hdlnet.cpp, hdlnet.hpp`: A signal's drivers and loads through the elaborated design
@@ -981,6 +987,7 @@ the editor (blit): App and its features (app*.cpp, one file per feature), and ma
 - `apphdlbits.cpp`: What a slice, a part-select or a concatenation in an HDL source stands for, in the hover (bitslice.hpp)
 - `apphdlcdc.cpp`: The design's clock domains, read from its sources as they are now (cdcsource.hpp, on a worker; no synthesis and no vendor's tool)
 - `apphdlcheck.cpp`: A Verilog or VHDL source checked as it is opened and saved, and its instances made and wired
+- `apphdlgen.cpp`: The design seen from the sources it was written in, where those are Veryl's, Amaranth's or SpinalHDL's (hdlgen.hpp)
 - `apphdlnet.cpp`: gD, and "Show the drivers and loads of the signal at the cursor", through the elaborated design
 - `apphdlpkg.cpp, apphdlpkg.hpp`: "Show the HDL cores (FuseSoC, Bender)", "Make a simulation configuration from a core…" and "Fetch the HDL dependencies (bender, fusesoc)" (apphdlpkg.cpp)
 - `apphdlvhdl.cpp, apphdlvhdl.hpp`: "Run this testbench" for a VHDL testbench, an entity with no ports (apphdlvhdl.cpp)

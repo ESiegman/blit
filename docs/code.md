@@ -612,6 +612,8 @@ installed unless you press Install on the message that names a missing one.
 | Lua | `lua-language-server` |
 | SystemVerilog, Verilog | `slang-server`; `verible-verilog-ls` (verible) beside |
 | VHDL | `vhdl_ls` (rust_hdl) |
+| Veryl | `veryl-ls` |
+| Scala (SpinalHDL) | `metals` |
 | LaTeX, BibTeX | `texlab` |
 | Typst | `tinymist` |
 | GLSL | `glsl_analyzer`, `shader-language-server` |
@@ -828,6 +830,8 @@ blit recognises by itself:
 | SystemVerilog | `systemverilog` | `.sv`, `.svh` |
 | Verilog | SystemVerilog's | `.v`, `.vh` |
 | VHDL | `vhdl` | `.vhd`, `.vhdl`, `.vho` |
+| Veryl | `veryl` | `.veryl` |
+| Scala | `scala` | `.scala`, `.sbt`, `.sc`, `.mill` |
 | Tcl (with XDC and SDC constraints) | `tcl` | `.tcl`, `.tk`, `.tm`, `.xdc`, `.sdc`, a `#!` line for `tclsh` |
 | GLSL | `glsl` | `.glsl`, `.vert`, `.frag`, `.comp`, `.geom`, `.tesc`, `.tese`, `.mesh`, `.task`, `.rgen`, `.rint`, `.rahit`, `.rchit`, `.rmiss`, `.rcall`, `.vsh`, `.fsh` |
 | HLSL | `hlsl` | `.hlsl`, `.hlsli`, `.fx`, `.fxh` |

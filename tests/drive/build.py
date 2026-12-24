@@ -244,7 +244,7 @@ def test_init_luas_own(t):
         '  tasks = function(root, files) return {{name = "Hi", cmd = "echo hi from " .. #files}} end})\n'
         'blit.build.remove("Make")\n',
     )
-    t.check('functions, first, and a built-in taken away', run(t, t.path("mk"), "lua:local t = blit.build.tasks() print(t[1].system .. ' ' .. t[1].cmd .. ' ' .. #t .. ' ' .. table.concat(blit.build.systems(), ','))", init=fn), 'blit: Mine echo hi from 1 1 Mine,ESP-IDF,Zephyr,PlatformIO,Arduino,MicroPython,CMake,Meson,Autotools,Ninja,Cargo,Python,MATLAB,just,pixi')
+    t.check('functions, first, and a built-in taken away', run(t, t.path("mk"), "lua:local t = blit.build.tasks() print(t[1].system .. ' ' .. t[1].cmd .. ' ' .. #t .. ' ' .. table.concat(blit.build.systems(), ','))", init=fn), 'blit: Mine echo hi from 1 1 Mine,ESP-IDF,Zephyr,PlatformIO,Arduino,MicroPython,CMake,Meson,Autotools,Ninja,Cargo,Veryl,SpinalHDL,Amaranth,Python,MATLAB,just,pixi')
 
 
 def test_running(t):

@@ -80,6 +80,7 @@ work uses:
 | TypeScript, JavaScript | Node; TypeScript 7 or vtsls; Vitest or Jest; js-debug | the language server, tests, debugging |
 | MATLAB | MATLAB, MathWorks' language server | running, the language server |
 | Verilog, SystemVerilog, VHDL | Icarus Verilog or Verilator, slang-server or verible, GHDL or nvc and vhdl_ls, yosys | simulation, the language servers, schematics |
+| Veryl, Amaranth, SpinalHDL | Veryl with veryl-ls; Python with amaranth; a JDK, sbt or mill, and metals | building, simulation, the language servers |
 | FPGAs | Vivado, or yosys and nextpnr; openFPGALoader | builds and programming the board |
 | GPUs (HIP) | ROCm: hipcc or amdclang++, rocgdb, rocprofv3 | building, debugging, profiling |
 | Microcontrollers | Arm's GCC, probe-rs or OpenOCD, gdb; ESP-IDF for an ESP32 | building, flashing, debugging the board |

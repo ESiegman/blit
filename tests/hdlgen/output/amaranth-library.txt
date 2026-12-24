@@ -1,0 +1,15 @@
+Traceback (most recent call last):
+  File "/work/bad3.py", line 23, in <module>
+    verilog.convert(A())
+    ~~~~~~~~~~~~~~~^^^^^
+  File "/work/.venv/lib/python3.13/site-packages/amaranth/back/verilog.py", line 60, in convert
+    fragment = _ir.Fragment.get(elaboratable, platform)
+  File "/work/.venv/lib/python3.13/site-packages/amaranth/hdl/_ir.py", line 63, in get
+    new_obj = obj.elaborate(platform)
+  File "/work/bad3.py", line 11, in elaborate
+    connect(m, self, b)
+    ~~~~~~~^^^^^^^^^^^^
+  File "/work/.venv/lib/python3.13/site-packages/amaranth/lib/wiring.py", line 1479, in connect
+    raise ConnectionError(f"Member {first_path_as_string} is present in "
+                          f"{first_handle!r}, but not in {handle!r}")
+amaranth.lib.wiring.ConnectionError: Member 'x' is present in 0, but not in 1

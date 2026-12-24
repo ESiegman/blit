@@ -1,0 +1,48 @@
+Error:   × veryl check failed
+
+Warning: unassign_variable (https://doc.veryl-lang.org/book/07_appendix/02_semantic_error.html#unassign_variable)
+
+  ⚠ "unused" is unassigned
+   ╭─[/work/src/c.veryl:7:9]
+ 6 │     var a: logic<4>;
+ 7 │     var unused: logic;
+   ·         ───┬──
+   ·            ╰── Error location
+ 8 │     always_ff {
+   ╰────
+  help: 
+
+Warning: unused_variable (https://doc.veryl-lang.org/book/07_appendix/02_semantic_error.html#unused_variable)
+
+  ⚠ "unused" is unused
+   ╭─[/work/src/c.veryl:7:9]
+ 6 │     var a: logic<4>;
+ 7 │     var unused: logic;
+   ·         ───┬──
+   ·            ╰── Error location
+ 8 │     always_ff {
+   ╰────
+  help: add prefix `_` to unused variable name
+
+Error: multiple_assignment (https://doc.veryl-lang.org/book/07_appendix/02_semantic_error.html#multiple_assignment)
+
+  × "a" is assigned in multiple procedural blocks or assignment statements
+    ╭─[/work/src/c.veryl:10:13]
+  9 │         if_reset {
+ 10 │             a = 0;
+    ·             ┬
+    ·             ╰── Assigned
+ 11 │         } else {
+ 12 │             a += 1;
+    ·             ┬
+    ·             ╰── Assigned
+ 13 │         }
+ 14 │     }
+ 15 │     assign a = 3;
+    ·            ┬
+    ·            ╰── Assigned
+ 16 │     assign q = a;
+    ╰────
+  help: add `#[allow(multiple_assign)]` to the declaration of "a" if it is
+        intentional
+

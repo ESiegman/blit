@@ -1,0 +1,21 @@
+/// Counts up while enabled.
+pub module Counter #(
+    param WIDTH: u32 = 8,
+) (
+    clk  : input  clock       ,
+    rst  : input  reset       ,
+    en   : input  logic       ,
+    count: output logic<WIDTH>,
+) {
+    var value: logic<WIDTH>;
+
+    always_ff {
+        if_reset {
+            value = 0;
+        } else if en {
+            value += 1;
+        }
+    }
+
+    assign count = value;
+}

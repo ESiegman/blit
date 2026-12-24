@@ -42,6 +42,7 @@ constexpr Said kSaid[] = {
     {"counterexample trace: ", "", 0},              // SymbiYosys, an assertion that failed
     {"VCD info: dumpfile ", " opened for output.", 1},  // Icarus's vvp
     {"FST info: dumpfile ", " opened for output.", 1},
+    {"Dumping waveform to ", "", 1},                // Veryl's own simulator
     {"cover trace: ", "", 2},                       // SymbiYosys, a cover statement reached
 };
 

@@ -164,6 +164,8 @@ def built(t):
     t.write(B + "add.v", "// adder\nmodule add(input a, b, output y);\n  assign y = a ^ b;\nendmodule\n")
     t.write(B + "count.vhd", "-- counter\nlibrary ieee;\nuse ieee.std_logic_1164.all;\nentity count is\n  port (clk : in std_logic; q : out integer);\nend entity;\n"
             "architecture rtl of count is\nbegin\n  q <= 42;\nend architecture;\n")
+    t.write(B + "cnt.veryl", "/// counter\npub module Cnt (\n    clk: input  clock   ,\n    q  : output logic<8>,\n) {\n    always_ff (clk) {\n        q += 1;\n    }\n}\n")
+    t.write(B + "Cnt.scala", "// counter\nimport spinal.core._\ncase class Cnt() extends Component {\n  val q = Reg(UInt(8 bits)) init 0\n  q := q + 1\n}\n")
     t.write(B + "build.tcl", '# build\nset top counter\nproc run {n} {\n  puts "step $n"\n  return [expr {$n + 1}]\n}\n')
     t.write(B + "pins.xdc", "# clock\ncreate_clock -period 10.000 [get_ports clk]\n")
     t.write(B + "timing.sdc", "# clock\ncreate_clock -name clk -period 5 [get_ports clk]\n")
@@ -190,7 +192,7 @@ def test_which_language_built_in(t):
     B, own = built(t)
     got = ""
     for f in (
-        "top.sv x.svh add.v x.vh count.vhd x.vhdl x.vho build.tcl x.tk pins.xdc timing.sdc x.glsl x.vert fill.frag x.comp x.geom x.tesc x.tese x.mesh x.task x.rgen "
+        "top.sv x.svh add.v x.vh count.vhd x.vhdl x.vho cnt.veryl Cnt.scala build.sbt x.sc build.mill build.tcl x.tk pins.xdc timing.sdc x.glsl x.vert fill.frag x.comp x.geom x.tesc x.tese x.mesh x.task x.rgen "
         "fill.hlsl x.hlsli x.fx fill.wgsl fill.slang fill.metal add.cu x.cuh start.S x.s x.asm link.ld x.lds board.dts x.dtsi x.overlay "
         "Kconfig Kconfig.projbuild sdkconfig sdkconfig.defaults defconfig nrf52_defconfig "
         "app.js x.mjs x.cjs View.jsx app.ts x.mts x.d.cts App.tsx"
@@ -198,7 +200,7 @@ def test_which_language_built_in(t):
         if not os.path.exists(os.path.join(B, f)):
             t.write("work/built/" + f, "x\n")
         got += " " + f + language(t, os.path.join(B, f))
-    t.check("each ending and name", got, ' top.sv[systemverilog] x.svh[systemverilog] add.v[verilog] x.vh[verilog] count.vhd[vhdl] x.vhdl[vhdl] x.vho[vhdl] build.tcl[tcl] x.tk[tcl] pins.xdc[tcl] timing.sdc[tcl] x.glsl[glsl] x.vert[glsl] fill.frag[glsl] x.comp[glsl] x.geom[glsl] x.tesc[glsl] x.tese[glsl] x.mesh[glsl] x.task[glsl] x.rgen[glsl] fill.hlsl[hlsl] x.hlsli[hlsl] x.fx[hlsl] fill.wgsl[wgsl] fill.slang[slang] fill.metal[metal] add.cu[cuda] x.cuh[cuda] start.S[asm] x.s[asm] x.asm[asm] link.ld[linkerscript] x.lds[linkerscript] board.dts[devicetree] x.dtsi[devicetree] x.overlay[devicetree] Kconfig[kconfig] Kconfig.projbuild[kconfig] sdkconfig[kconfig] sdkconfig.defaults[kconfig] defconfig[kconfig] nrf52_defconfig[kconfig] app.js[javascript] x.mjs[javascript] x.cjs[javascript] View.jsx[javascript] app.ts[typescript] x.mts[typescript] x.d.cts[typescript] App.tsx[tsx]')
+    t.check("each ending and name", got, ' top.sv[systemverilog] x.svh[systemverilog] add.v[verilog] x.vh[verilog] count.vhd[vhdl] x.vhdl[vhdl] x.vho[vhdl] cnt.veryl[veryl] Cnt.scala[scala] build.sbt[scala] x.sc[scala] build.mill[scala] build.tcl[tcl] x.tk[tcl] pins.xdc[tcl] timing.sdc[tcl] x.glsl[glsl] x.vert[glsl] fill.frag[glsl] x.comp[glsl] x.geom[glsl] x.tesc[glsl] x.tese[glsl] x.mesh[glsl] x.task[glsl] x.rgen[glsl] fill.hlsl[hlsl] x.hlsli[hlsl] x.fx[hlsl] fill.wgsl[wgsl] fill.slang[slang] fill.metal[metal] add.cu[cuda] x.cuh[cuda] start.S[asm] x.s[asm] x.asm[asm] link.ld[linkerscript] x.lds[linkerscript] board.dts[devicetree] x.dtsi[devicetree] x.overlay[devicetree] Kconfig[kconfig] Kconfig.projbuild[kconfig] sdkconfig[kconfig] sdkconfig.defaults[kconfig] defconfig[kconfig] nrf52_defconfig[kconfig] app.js[javascript] x.mjs[javascript] x.cjs[javascript] View.jsx[javascript] app.ts[typescript] x.mts[typescript] x.d.cts[typescript] App.tsx[tsx]')
     t.write("work/built/script", "#!/usr/bin/env tclsh\nputs hi\n")
     t.check("a #! line for tclsh: Tcl", language(t, B + "/script"), "[tcl]")
     t.write("work/built/script", "#!/usr/bin/env node\nconsole.log(1)\n")
@@ -210,10 +212,10 @@ def test_names_in_the_status_bar(t):
     # Their names in the status bar (no grammar is installed in the scratch data folder).
     B, _ = built(t)
     got = ""
-    for f in "top.sv add.v count.vhd build.tcl fill.frag fill.hlsl fill.wgsl fill.slang fill.metal add.cu start.S link.ld board.dts Kconfig app.js app.ts App.tsx".split():
+    for f in "top.sv add.v count.vhd cnt.veryl Cnt.scala build.tcl fill.frag fill.hlsl fill.wgsl fill.slang fill.metal add.cu start.S link.ld board.dts Kconfig app.js app.ts App.tsx".split():
         line = run(t, "statusdump", os.path.join(B, f))
         got += ";" + (line[line.rfind(" LF ") + 4 :] if " LF " in line else line)
-    t.check("each one's name in the status bar", got, ';SystemVerilog (no colours);Verilog (no colours);VHDL (no colours);Tcl (no colours);GLSL (no colours);HLSL (no colours);WGSL (no colours);Slang (no colours);Metal (no colours);CUDA (no colours);Assembly (no colours);Linker script (no colours);Devicetree (no colours);Kconfig (no colours);JavaScript (no colours);TypeScript (no colours);TSX (no colours)')
+    t.check("each one's name in the status bar", got, ';SystemVerilog (no colours);Verilog (no colours);VHDL (no colours);Veryl (no colours);Scala (no colours);Tcl (no colours);GLSL (no colours);HLSL (no colours);WGSL (no colours);Slang (no colours);Metal (no colours);CUDA (no colours);Assembly (no colours);Linker script (no colours);Devicetree (no colours);Kconfig (no colours);JavaScript (no colours);TypeScript (no colours);TSX (no colours)')
 
 
 def test_gc_in_each(t):
@@ -221,10 +223,10 @@ def test_gc_in_each(t):
     B, _ = built(t)
     modal = t.write("modal.lua", OFF + "\nblit.opt.lsp.enabled = false\nblit.opt.editor.modal = true\n")
     got = ""
-    for f in "top.sv add.v count.vhd build.tcl pins.xdc fill.frag fill.hlsl fill.wgsl fill.slang fill.metal add.cu start.S link.ld board.dts Kconfig sdkconfig app.js app.ts App.tsx".split():
+    for f in "top.sv add.v count.vhd cnt.veryl Cnt.scala build.tcl pins.xdc fill.frag fill.hlsl fill.wgsl fill.slang fill.metal add.cu start.S link.ld board.dts Kconfig sdkconfig app.js app.ts App.tsx".split():
         line = run(t, "text:j;text:g;text:c;text:c;vimdump", os.path.join(B, f), modal)
         got += ";" + (line[line.rfind(" | ") + 3 :] if " | " in line else line)
-    t.check("gc in each", got, ';// module top(input logic clk, output logic [7:0] q);;// module add(input a, b, output y);;-- library ieee;;# set top counter;# create_clock -period 10.000 [get_ports clk];a colour;// float4 main(float4 p : SV_Position) : SV_Target {;// @fragment;// struct Params { float scale; };;// #include <metal_stdlib>;// __global__ void add(int* x) {;/* .global _start */;/* MEMORY */;// /dts-v1/;;# config BLINK_GPIO;# CONFIG_BLINK_GPIO=5;// const n = 42;;// interface Point { x: number };// export function App(props: { n: number }) {')
+    t.check("gc in each", got, ';// module top(input logic clk, output logic [7:0] q);;// module add(input a, b, output y);;-- library ieee;;// pub module Cnt (;// import spinal.core._;# set top counter;# create_clock -period 10.000 [get_ports clk];a colour;// float4 main(float4 p : SV_Position) : SV_Target {;// @fragment;// struct Params { float scale; };;// #include <metal_stdlib>;// __global__ void add(int* x) {;/* .global _start */;/* MEMORY */;// /dts-v1/;;# config BLINK_GPIO;# CONFIG_BLINK_GPIO=5;// const n = 42;;// interface Point { x: number };// export function App(props: { n: number }) {')
 
 
 def test_servers(t):
@@ -252,7 +254,7 @@ blit.opt.lsp.servers["slang-server"] = { enabled = false }
     )
     # ... and the presets, each the first of its language's on PATH (stand-ins here).
     on = t.write("on.lua", OFF + "\n")
-    for p in ("verible-verilog-ls", "vhdl_ls", "glsl_analyzer", "wgsl-analyzer", "shader-language-server", "slangd", "dts-lsp", "clangd"):
+    for p in ("verible-verilog-ls", "vhdl_ls", "veryl-ls", "metals", "glsl_analyzer", "wgsl-analyzer", "shader-language-server", "slangd", "dts-lsp", "clangd"):
         t.write("bin/" + p, "#!/bin/sh\nexit 0\n", 0o755)
     # (A home of its own: blit looks for servers in ~/.local/bin, ~/.cargo/bin
     # and the like too, where this machine's own may be.)
@@ -264,9 +266,9 @@ blit.opt.lsp.servers["slang-server"] = { enabled = false }
         return "".join(re.sub(r"  \(.*", "", l[len(re.match(r"lsp +", l).group(0)) :]) + "\n" for l in info.split("\n") if re.match(r"lsp +", l)).rstrip("\n")
 
     got = ""
-    for name in "top.sv add.v count.vhd fill.frag fill.wgsl fill.hlsl fill.slang board.dts add.cu fill.metal build.tcl Kconfig".split():
+    for name in "top.sv add.v count.vhd cnt.veryl Cnt.scala fill.frag fill.wgsl fill.hlsl fill.slang board.dts add.cu fill.metal build.tcl Kconfig".split():
         got += ";%s %s" % (name, server(name))
-    t.check("the server presets", got, ';top.sv verible;add.v verible;count.vhd vhdl_ls;fill.frag glsl_analyzer;fill.wgsl wgsl-analyzer;fill.hlsl shader-language-server;fill.slang slangd;board.dts dts-lsp;add.cu clangd;fill.metal no language server installed for metal;build.tcl no language server installed for tcl;Kconfig no language server installed for kconfig')
+    t.check("the server presets", got, ';top.sv verible;add.v verible;count.vhd vhdl_ls;cnt.veryl veryl-ls;Cnt.scala metals;fill.frag glsl_analyzer;fill.wgsl wgsl-analyzer;fill.hlsl shader-language-server;fill.slang slangd;board.dts dts-lsp;add.cu clangd;fill.metal no language server installed for metal;build.tcl no language server installed for tcl;Kconfig no language server installed for kconfig')
     os.remove(t.path("bin/glsl_analyzer"))
     t.check("GLSL without glsl_analyzer: the server for three", server("fill.frag"), "shader-language-server")
     # clangd tells CUDA's files by the name VS Code gives the language.
@@ -304,6 +306,8 @@ def test_colours(t):
     colours("top.sv", "systemverilog", "comment", "keyword", "number")
     colours("add.v", "systemverilog", "comment", "keyword")
     colours("count.vhd", "vhdl", "comment", "keyword", "number")
+    colours("cnt.veryl", "veryl", "comment", "keyword", "number")
+    colours("Cnt.scala", "scala", "comment", "keyword", "type", "number")
     colours("build.tcl", "tcl", "comment", "keyword", "function")
     colours("timing.sdc", "tcl", "comment", "function")
     colours("fill.frag", "glsl", "comment", "keyword", "type", "number")

@@ -233,6 +233,7 @@ void BuildScan::finish() {
     matcher_end();
     tool_end();
     rust_panic_end();
+    hdlgen_end();
     test_end();
     tested_.clear();
     progress_end();
@@ -316,7 +317,7 @@ void BuildScan::line(std::string_view text) {
         }
     }
     if (progress_line(text, false)) return;          // (before the tools': esptool's "ERROR: A fatal error occurred: ...")
-    if (rust_line(text) || suite_line(text) || test_line(text) || tool_line(text)) return;  // (the tests' first: timing's "ERROR: Max frequency ..." is theirs, a warning)
+    if (hdlgen_line(text) || rust_line(text) || suite_line(text) || test_line(text) || tool_line(text)) return;  // (the tests' first: timing's "ERROR: Max frequency ..." is theirs, a warning)
     if (tex_line(text)) return;
     compiler_line(text);
 }
@@ -431,7 +432,10 @@ bool BuildScan::python_line(std::string_view text) {
         if (!d) return false;
         py_ = true;
         const std::string_view path = t.substr(6, q - 6);
-        if (!path.starts_with('<')) {  // (not "<frozen runpy>", "<string>": the innermost of the program's own files)
+        // (Not "<frozen runpy>", "<string>"; nor an installed package's, where a file of the
+        // program's own called into it: the innermost of the program's own files.)
+        const bool package = path.find("/site-packages/") != std::string_view::npos || path.find("/dist-packages/") != std::string_view::npos;
+        if (!path.starts_with('<') && !(package && !py_path_.empty())) {
             py_path_ = std::string(path);
             py_line_ = std::max(number(n.substr(0, d)), 1u);
         }

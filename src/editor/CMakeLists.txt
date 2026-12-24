@@ -219,7 +219,12 @@ target_sources(blit PRIVATE
   gpusample.cpp
   gpuwaves.cpp
   hdlblocks.cpp
+  hdlbuild.cpp
   hdlexpr.cpp
+  hdlgen.cpp
+  hdlgenamaranth.cpp
+  hdlgenspinal.cpp
+  hdlgenveryl.cpp
   hdlindex.cpp
   hdllint.cpp
   hdlnet.cpp

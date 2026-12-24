@@ -1,0 +1,15 @@
+#[test(test_native)]
+module test_native {
+    inst clk: $tb::clock_gen;
+    inst rst: $tb::reset_gen(clk);
+    var led: logic<4>;
+    inst dut: Top (clk, rst, led);
+    initial {
+        rst.assert();
+        clk.next (5);
+        $assert  (led == 5, "led is wrong");
+        clk.next (5);
+        $assert  (led == 5, "led is wrong again");
+        $finish  ();
+    }
+}

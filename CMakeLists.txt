@@ -898,6 +898,14 @@ if(BLIT_DEV)
   add_executable(blit_hdllint_test tests/hdllint_test.cpp src/editor/hdllint.cpp)
   target_link_libraries(blit_hdllint_test PRIVATE blit_core)
   add_test(NAME hdllint COMMAND blit_hdllint_test)
+  # Veryl's, Amaranth's and SpinalHDL's Verilog traced back to their sources, and the sources read (tests/hdlgen_test.cpp).
+  add_executable(blit_hdlgen_test tests/hdlgen_test.cpp src/editor/hdlbuild.cpp src/editor/hdlgen.cpp src/editor/hdlgenveryl.cpp src/editor/hdlgenamaranth.cpp src/editor/hdlgenspinal.cpp src/editor/hdlindex.cpp src/editor/vhdlindex.cpp src/editor/hdlexpr.cpp src/editor/hdltokens.cpp src/editor/rtlmodel.cpp src/editor/rtlverilog.cpp src/editor/rtlvhdl.cpp src/editor/rtlcheck.cpp)
+  target_link_libraries(blit_hdlgen_test PRIVATE blit_core)
+  add_test(NAME hdlgen COMMAND blit_hdlgen_test ${CMAKE_SOURCE_DIR}/tests/hdlgen)
+  # Their projects' tasks, and what their tools print read for problems (tests/hdlbuild_test.cpp).
+  add_executable(blit_hdlbuild_test tests/hdlbuild_test.cpp src/editor/hdlbuild.cpp)
+  target_link_libraries(blit_hdlbuild_test PRIVATE blit_core)
+  add_test(NAME hdlbuild COMMAND blit_hdlbuild_test ${CMAKE_SOURCE_DIR}/tests/hdlgen)
   # blit's own checks of a design's logic, each with a good and a bad example in SystemVerilog and VHDL (tests/rtlcheck_test.cpp).
   add_executable(blit_rtlcheck_test tests/rtlcheck_test.cpp src/editor/hdlindex.cpp src/editor/vhdlindex.cpp src/editor/hdlexpr.cpp src/editor/hdltokens.cpp src/editor/rtlmodel.cpp src/editor/rtlverilog.cpp src/editor/rtlvhdl.cpp src/editor/rtlcheck.cpp)
   target_link_libraries(blit_rtlcheck_test PRIVATE blit_core)
@@ -1635,6 +1643,8 @@ if(BLIT_DEV)
     blit_drive_test(wavelines)
     # Simulation runs: Verilator, Icarus and SymbiYosys tasks opening the dump they wrote; the last run's waves on gW.
     blit_drive_test(simrun)
+    # Veryl, SpinalHDL and Amaranth: a counter in each from an edit to its waves and back (stand-in tools, tests/fake-hdlgen.py).
+    blit_drive_test(hdllangs)
     # SystemVerilog verification: simulation configurations, regressions, logs, assertions, coverage, UVM, constraints, register maps, X traced back (stand-in simulators).
     blit_drive_test(sv)
     # The ELF reader and address to source against addr2line (tests/drive/elf.py),

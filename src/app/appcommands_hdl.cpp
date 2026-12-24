@@ -43,6 +43,7 @@ BLIT_COMMANDS(Hdl, 2400) {
     cmds.own("Show the state machines", {}, [this] { hdl().schematic_open(true); }).needs |= kNeedFpga;
     cmds.own("Show the name at the cursor in the schematic", {}, [this] { hdl().schematic_here(); }).needs |= kNeedFpga;
     cmds.own("Show the design hierarchy", {}, [this] { hdl().hdl_hierarchy(); }).needs |= kNeedFpga;
+    cmds.own("Show the Verilog made from this line, or its source", {}, [this] { hdl().hdl_made_here(); }).needs |= kNeedHdl;
     cmds.own("Show the block diagram (instances and the bundles between them)", {}, [this] { hdl().hdl_blocks_show(); }).needs |= kNeedFpga;
     cmds.own("Show the clock domains and their crossings", {}, [this] { hdl().hdl_cdc_show(); }).needs |= kNeedFpga;
     cmds.own("Waive the clock-domain problem\xE2\x80\xA6", {}, [this] { hdl().hdl_cdc_waive(); }).needs |= kNeedHdl;

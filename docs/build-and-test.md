@@ -333,6 +333,12 @@ places it names as notes:
   `ERROR: [Synth 8-439] message [path:line]` and `CRITICAL WARNING` (as
   warnings), nextpnr's `ERROR:` and `Warning:` (an `(on line 3)` at that line
   of the `.pcf` its command named).
+- **Languages that write Verilog.** Veryl's diagrams (`Error:
+  undefined_identifier`, `╭─[a.veryl:16:22]`, its other labels and `help:`
+  notes) and its failed tests, scalac's and SpinalHDL's errors through sbt or
+  mill (SpinalHDL's at your own code's first line in the stack), and
+  Amaranth's Python tracebacks
+  ([Veryl, Amaranth and SpinalHDL](hdl.md#veryl-amaranth-and-spinalhdl)).
 - **Shader compilers.** glslang's `ERROR: a.frag:12: 'x' : message`, qsb's
   (glslang's, with no file: the one its command named), spirv-val's `error:
   line 12:` (its VUID the code, the instruction a note, the module its

@@ -1,0 +1,101 @@
+[Runtime] SpinalHDL v1.15.1    git head : 29acb00d94a438b959655fc7db981ac734c2d27c
+[Progress] at 0.000 : Elaborate components
+SLF4J: Failed to load class "org.slf4j.impl.StaticLoggerBinder".
+SLF4J: Defaulting to no-operation (NOP) logger implementation
+SLF4J: See http://www.slf4j.org/codes.html#StaticLoggerBinder for further details.
+[Progress] at 0.531 : Checks and transforms
+spinal.core.SpinalExit$.apply(Misc.scala:459)
+spinal.core.SpinalError$.apply(Misc.scala:514)
+spinal.core.internals.PhaseContext.checkPendingErrors(Phase.scala:178)
+spinal.core.internals.PhaseContext.doPhase(Phase.scala:194)
+spinal.core.internals.SpinalVerilogBoot$.$anonfun$singleShot$12(Phase.scala:3615)
+spinal.core.internals.SpinalVerilogBoot$.$anonfun$singleShot$12$adapted(Phase.scala:3613)
+scala.collection.IterableOnceOps.foreach(IterableOnce.scala:576)
+scala.collection.IterableOnceOps.foreach$(IterableOnce.scala:574)
+scala.collection.AbstractIterable.foreach(Iterable.scala:933)
+spinal.core.internals.SpinalVerilogBoot$.$anonfun$singleShot$7(Phase.scala:3613)
+spinal.core.ScopeProperty$.sandbox(ScopeProperty.scala:71)
+spinal.core.internals.SpinalVerilogBoot$.singleShot(Phase.scala:3544)
+spinal.core.internals.SpinalVerilogBoot$.apply(Phase.scala:3513)
+spinal.core.Spinal$.apply(Spinal.scala:490)
+spinal.core.SpinalConfig.generate(Spinal.scala:230)
+spinal.core.SpinalVerilog$.apply(Spinal.scala:533)
+bad.BadVerilog$.delayedEndpoint$bad$BadVerilog$1(Bad.scala:26)
+bad.BadVerilog$delayedInit$body.apply(Bad.scala:26)
+scala.Function0.apply$mcV$sp(Function0.scala:42)
+scala.Function0.apply$mcV$sp$(Function0.scala:42)
+scala.runtime.AbstractFunction0.apply$mcV$sp(AbstractFunction0.scala:17)
+scala.App.$anonfun$main$1(App.scala:98)
+scala.App.$anonfun$main$1$adapted(App.scala:98)
+scala.collection.IterableOnceOps.foreach(IterableOnce.scala:576)
+scala.collection.IterableOnceOps.foreach$(IterableOnce.scala:574)
+scala.collection.AbstractIterable.foreach(Iterable.scala:933)
+scala.App.main(App.scala:98)
+scala.App.main$(App.scala:96)
+bad.BadVerilog$.main(Bad.scala:26)
+bad.BadVerilog.main(Bad.scala)
+
+**********************************************************************************************
+[Warning] Elaboration failed (3 errors).
+          Spinal will restart with scala trace to help you to find the problem.
+**********************************************************************************************
+
+[Progress] at 0.624 : Elaborate components
+[Progress] at 0.644 : Checks and transforms
+Exception in thread "main" spinal.core.SpinalExit: 
+
+
+ Error detected in phase PhaseCheck_noLatchNoOverride
+********************************************************************************
+********************************************************************************
+
+NO DRIVER ON (toplevel/io_r : out Bool) (combinatorial signal with no logic connection), defined at
+    at bad.Bad$$anon$1.<init>(Bad.scala:9)
+    at bad.Bad.<init>(Bad.scala:6)
+    at bad.BadVerilog$.$anonfun$new$2(Bad.scala:26)
+
+
+********************************************************************************
+********************************************************************************
+
+LATCH DETECTED for the combinatorial signal (toplevel/x :  UInt[4 bits]) (no bits assigned), defined at
+    at bad.Bad.<init>(Bad.scala:11)
+    at bad.BadVerilog$.$anonfun$new$2(Bad.scala:26)
+
+
+********************************************************************************
+********************************************************************************
+
+Design's errors are listed above.
+SpinalHDL compiler exit stack : 
+
+	at spinal.core.SpinalExit$.apply(Misc.scala:459)
+	at spinal.core.SpinalError$.apply(Misc.scala:514)
+	at spinal.core.internals.PhaseContext.checkPendingErrors(Phase.scala:178)
+	at spinal.core.internals.PhaseContext.doPhase(Phase.scala:194)
+	at spinal.core.internals.SpinalVerilogBoot$.$anonfun$singleShot$12(Phase.scala:3615)
+	at spinal.core.internals.SpinalVerilogBoot$.$anonfun$singleShot$12$adapted(Phase.scala:3613)
+	at scala.collection.IterableOnceOps.foreach(IterableOnce.scala:576)
+	at scala.collection.IterableOnceOps.foreach$(IterableOnce.scala:574)
+	at scala.collection.AbstractIterable.foreach(Iterable.scala:933)
+	at spinal.core.internals.SpinalVerilogBoot$.$anonfun$singleShot$7(Phase.scala:3613)
+	at spinal.core.ScopeProperty$.sandbox(ScopeProperty.scala:71)
+	at spinal.core.internals.SpinalVerilogBoot$.singleShot(Phase.scala:3544)
+	at spinal.core.internals.SpinalVerilogBoot$.apply(Phase.scala:3539)
+	at spinal.core.Spinal$.apply(Spinal.scala:490)
+	at spinal.core.SpinalConfig.generate(Spinal.scala:230)
+	at spinal.core.SpinalVerilog$.apply(Spinal.scala:533)
+	at bad.BadVerilog$.delayedEndpoint$bad$BadVerilog$1(Bad.scala:26)
+	at bad.BadVerilog$delayedInit$body.apply(Bad.scala:26)
+	at scala.Function0.apply$mcV$sp(Function0.scala:42)
+	at scala.Function0.apply$mcV$sp$(Function0.scala:42)
+	at scala.runtime.AbstractFunction0.apply$mcV$sp(AbstractFunction0.scala:17)
+	at scala.App.$anonfun$main$1(App.scala:98)
+	at scala.App.$anonfun$main$1$adapted(App.scala:98)
+	at scala.collection.IterableOnceOps.foreach(IterableOnce.scala:576)
+	at scala.collection.IterableOnceOps.foreach$(IterableOnce.scala:574)
+	at scala.collection.AbstractIterable.foreach(Iterable.scala:933)
+	at scala.App.main(App.scala:98)
+	at scala.App.main$(App.scala:96)
+	at bad.BadVerilog$.main(Bad.scala:26)
+	at bad.BadVerilog.main(Bad.scala)

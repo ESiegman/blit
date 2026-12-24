@@ -132,6 +132,7 @@ add_executable(blit
   appgpu.cpp
   appgpukit.cpp
   apphdl.cpp
+  apphdlgen.cpp
   apphdlbits.cpp
   apphdlcdc.cpp
   apphdlcheck.cpp

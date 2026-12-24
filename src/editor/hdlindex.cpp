@@ -326,6 +326,10 @@ HdlFileIndex hdl_index_file(const std::string& path, std::string_view src) {
                 continue;
             }
             if (!start) continue;
+            if (x == "(" && k + 2 < stop && t[k + 1].text == "*" && t[k + 2].ident) {  // (an instance's attributes: (* keep *))
+                k = skip_group(t, k);
+                continue;
+            }
             start = false;
             if (x == "typedef") {  // (a type's name, not a signal)
                 while (k < stop && t[k].text != ";") ++k;
@@ -486,6 +490,8 @@ std::string bare(std::string_view p) {
     return s;
 }
 
+constexpr std::string_view kVerilatorTop = "TOP";  // the scope Verilator puts around the design's top, its ports in it
+
 }  // namespace
 
 bool hdl_path_place(const HdlIndex& ix, std::string_view path, HdlPlace* at, std::string* what) {
@@ -505,6 +511,7 @@ bool hdl_path_place(const HdlIndex& ix, std::string_view path, HdlPlace* at, std
             m = &it->second;
             break;
         }
+    if (!m && parts.size() > 1 && parts[0] == kVerilatorTop) parts.erase(parts.begin());  // (a port as the wrapper has it: TOP.clk)
     if (!m)  // (a path from inside a top: u_rx.state, its first part one of the top's instances)
         for (const std::string& top : ix.tops) {
             const HdlModule& tm = ix.modules.at(top);
@@ -584,6 +591,7 @@ const HdlModule* hdl_path_signal(const HdlIndex& ix, std::string_view path, std:
             m = &it->second;
             break;
         }
+    if (!m && parts[0] == kVerilatorTop) parts.erase(parts.begin());
     if (!m)
         for (const std::string& top : ix.tops) {
             const HdlModule& tm = ix.modules.at(top);

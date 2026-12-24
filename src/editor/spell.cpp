@@ -235,7 +235,7 @@ bool spell_technical(std::string_view word) {
         "dram", "bram", "lut", "luts", "dsp", "dsps", "fpga", "fpgas", "asic", "asics", "rtl", "synth", "netlist", "netlists", "bitstream", "bitstreams",
         "uart", "uarts", "spi", "gpio", "gpios", "dma", "irq", "irqs", "isr", "isrs", "nvic", "rtos", "mcu", "mcus", "soc", "socs", "baud", "debounce",
         "debounced", "debouncing", "mux", "muxes", "demux", "flops", "flipflop", "latched", "combinational", "combinatorial", "synthesizable", "synthesizes",
-        "vivado", "verilator", "iverilog", "yosys", "nextpnr", "xdc", "pll", "plls", "mmcm", "ila", "jtag", "swd", "dfu", "stm", "esp", "idf", "freertos",
+        "vivado", "veryl", "amaranth", "scala", "sbt", "verilator", "iverilog", "yosys", "nextpnr", "xdc", "pll", "plls", "mmcm", "ila", "jtag", "swd", "dfu", "stm", "esp", "idf", "freertos",
         "firmware", "bootloader", "bootloaders", "flashed", "flashing", "periph", "peripherals", "systick", "hal", "cmsis", "eeprom", "ecc", "crc", "crcs",
         // GPUs
         "gpu", "gpus", "cpu", "cpus", "hip", "rocm", "cuda", "opencl", "vulkan", "metal", "wavefront", "wavefronts", "warp", "warps", "vgpr", "vgprs", "sgpr",

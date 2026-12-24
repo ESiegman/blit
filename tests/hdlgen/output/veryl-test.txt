@@ -1,0 +1,5 @@
+[INFO ]       Output filelist (/work/counter.f)
+[INFO ]        Dumping waveform to /work/src/test_native.vcd
+[INFO ]    Executing test (test_native)
+[ERROR]       Failed test (test_native): led is wrong again
+[ERROR]    Completed tests : 0 passed, 1 failed

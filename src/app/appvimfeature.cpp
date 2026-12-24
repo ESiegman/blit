@@ -62,7 +62,7 @@ void comment_marks(const std::string& lang, std::string* left, std::string* righ
         const char* langs;  // names between spaces
     } table[] = {
         {"// ", "", " c cpp cuda hip rust go zig java kotlin swift c_sharp javascript typescript tsx json5 scss php glsl hlsl wgsl slang metal "
-                    "systemverilog verilog devicetree "},
+                    "systemverilog verilog veryl scala devicetree "},
         {"# ", "", " python ruby bash toml yaml cmake make graphql tcl kconfig "},
         {"-- ", "", " lua sql "},
         {"<!-- ", " -->", " html xml markdown vue svelte astro dtd "},
@@ -123,7 +123,7 @@ const IndentRules* indent_rules(const std::string& lang) {
         const char* langs;  // names between spaces
     } table[] = {
         {&kCLike, " c cpp cuda hip objc java c_sharp javascript typescript tsx php glsl hlsl slang metal dart "},
-        {&kBrackets, " rust go zig kotlin swift json json5 jsonc css scss wgsl scala tcl devicetree linkerscript "},
+        {&kBrackets, " rust go zig kotlin swift json json5 jsonc css scss wgsl scala veryl tcl devicetree linkerscript "},
         {&kPython, " python "},
         {&kLua, " lua "},
         {&kShell, " bash sh zsh "},

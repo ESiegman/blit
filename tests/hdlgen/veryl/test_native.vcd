@@ -1,0 +1,188 @@
+$timescale 1 us $end
+$scope module test_native $end
+$var wire 1 ! clk $end
+$var wire 1 " rst $end
+$var wire 4 # led $end
+$scope module dut $end
+$var wire 1 $ clk $end
+$var wire 4 % led $end
+$var wire 1 & rst $end
+$var wire 4 ' total $end
+$scope module u_counter $end
+$var wire 32 ( WIDTH $end
+$var wire 4 ) value $end
+$var wire 1 * rst $end
+$var wire 4 + count $end
+$var wire 1 , clk $end
+$var wire 1 - en $end
+$upscope $end
+$upscope $end
+$upscope $end
+$enddefinitions $end
+#0
+1-
+b0000 )
+b0000 '
+b0000 +
+b0000 #
+b0000 %
+0"
+0&
+0*
+1!
+1$
+1,
+b00000000000000000000000000000100 (
+#1
+0!
+0$
+0,
+#2
+1!
+1$
+1,
+#3
+0!
+0$
+0,
+#4
+1!
+1$
+1,
+#5
+0!
+0$
+0,
+#6
+b0001 )
+b0001 '
+b0001 +
+b0001 #
+b0001 %
+1"
+1&
+1*
+1!
+1$
+1,
+#7
+0!
+0$
+0,
+#8
+b0010 )
+b0010 '
+b0010 +
+b0010 #
+b0010 %
+1!
+1$
+1,
+#9
+0!
+0$
+0,
+#10
+b0011 )
+b0011 '
+b0011 +
+b0011 #
+b0011 %
+1!
+1$
+1,
+#11
+0!
+0$
+0,
+#12
+b0100 )
+b0100 '
+b0100 +
+b0100 #
+b0100 %
+1!
+1$
+1,
+#13
+0!
+0$
+0,
+#14
+b0101 )
+b0101 '
+b0101 +
+b0101 #
+b0101 %
+1!
+1$
+1,
+#15
+0!
+0$
+0,
+#16
+b0110 )
+b0110 '
+b0110 +
+b0110 #
+b0110 %
+1!
+1$
+1,
+#17
+0!
+0$
+0,
+#18
+b0111 )
+b0111 '
+b0111 +
+b0111 #
+b0111 %
+1!
+1$
+1,
+#19
+0!
+0$
+0,
+#20
+b1000 )
+b1000 '
+b1000 +
+b1000 #
+b1000 %
+1!
+1$
+1,
+#21
+0!
+0$
+0,
+#22
+b1001 )
+b1001 '
+b1001 +
+b1001 #
+b1001 %
+1!
+1$
+1,
+#23
+0!
+0$
+0,
+#24
+b1010 )
+b1010 '
+b1010 +
+b1010 #
+b1010 %
+1!
+1$
+1,
+#25
+0!
+0$
+0,

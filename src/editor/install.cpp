@@ -118,6 +118,11 @@ const std::vector<Recipe>& recipes() {
         {"openFPGALoader", {{"pacman", "openfpgaloader"}, {"apt", "openfpgaloader"}, {"apk", "openfpgaloader"}, {"brew", "openfpgaloader"}}},
         {"yosys", {{"pacman", "yosys"}, {"apt", "yosys"}, {"dnf", "yosys"}, {"apk", "yosys"}, {"brew", "yosys"}}},
         {"verilator", {{"pacman", "verilator"}, {"apt", "verilator"}, {"dnf", "verilator"}, {"zypper", "verilator"}, {"apk", "verilator"}, {"brew", "verilator"}, {"port", "verilator"}}},
+        // SpinalHDL's build and its language server. (Veryl is in none of
+        // these managers: its makers have verylup, or cargo install veryl.)
+        {"sbt", {{"brew", "sbt"}}},
+        {"mill", {{"brew", "mill"}}},
+        {"metals", {{"brew", "metals"}}},
         // Profilers, fuzzers and the tools a command runs that it says are
         // missing (each its own toast's Install).
         {"py-spy", {{"uv", "py-spy"}, {"pacman", "py-spy"}, {"apk", "py-spy"}, {"brew", "py-spy"}}},

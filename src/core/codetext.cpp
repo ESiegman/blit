@@ -40,6 +40,8 @@ constexpr CodeStyle kStyles[] = {
      .controls = " if for while with try async match ", .format_open = "f\"", .format_close = "\""},
     {.langs = " systemverilog verilog ", .line = "//", .open = "/*", .close = "*/", .tick = CodeStyle::kBase, .directive = '`', .events = true, .comma_counts = true,
      .block_open = "begin", .block_close = "end", .controls = kSvControls, .format_open = "$sformatf(\"", .format_close = "\")"},
+    {.langs = " veryl ", .line = "//", .open = "/*", .close = "*/", .tick = CodeStyle::kBase, .comma = CodeStyle::kUsual, .block_open = "{", .block_close = "}",
+     .controls = " if else for case switch ", .format_open = "$sformatf(\"", .format_close = "\")"},
     {.langs = " vhdl ", .line = "--", .open = "/*", .close = "*/", .tick = CodeStyle::kChar, .backslash = false, .semis = true},
     {.langs = " matlab ", .line = "%", .open = "%{", .close = "%}", .own_lines = true, .tick = CodeStyle::kTranspose, .backslash = false, .more = "...", .rows = true,
      .block_close = "end", .headed = true, .controls = " if for parfor while switch try spmd ",
