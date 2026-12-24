@@ -1221,6 +1221,10 @@ std::vector<Leaf> leader_tree() {
     cmd("xt", "as a buffer", "Open the problems as a tab");
     cmd("xr", "read from file\xE2\x80\xA6", "Read the problems from this file\xE2\x80\xA6");
     cmd("xC", "MISRA C (cppcheck)", "Check the code against MISRA C (cppcheck)");
+    cmd("xR", "the project's rules", "Check the code against its rules (semgrep, ast-grep)");
+    cmd("xE", "CERT C and C++", "Check the code against CERT C and C++");
+    cmd("xe", "CERT, this file", "Check this file against CERT C and C++");
+    cmd("xW", "waive finding\xE2\x80\xA6", "Waive the rule's finding\xE2\x80\xA6");
     cmd("xv", "vulnerable packages", "Check the packages for known vulnerabilities");
     cmd("xq", "as quickfix list", "Quickfix: the build's problems");
     cmd("xm", "messages", "Show the messages");

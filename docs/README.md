@@ -13,7 +13,7 @@ takes a first project from install to a breakpoint.
 - [Another machine, a container](remote.md): ssh and container workspaces, dev containers, sharing a session, the network.
 - [Building, running and testing](build-and-test.md): the Build tab, problems from tool output, tasks and run configurations, tests, new projects.
 - [Debugging and profiling](debug-and-profile.md): the debugger, recordings and replay, the Profile tab.
-- [C and C++](c-cpp.md): clangd, CMake, C++20 modules, PGO and BOLT, the assembly beside the file, MISRA C.
+- [C and C++](c-cpp.md): clangd, CMake, C++20 modules, PGO and BOLT, the assembly beside the file, MISRA C, CERT and the project's own rules.
 - [Compilers' definition files](compilers.md): LLVM's TableGen and GCC's machine descriptions, an instruction followed to its generated code and back.
 - [Python and notebooks](python.md): the project's Python and packages, the Python console, the Plots tab, notebooks.
 - [TypeScript and JavaScript](typescript.md): the language server, Vitest and Jest, and debugging Node programs.

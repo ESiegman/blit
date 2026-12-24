@@ -308,6 +308,9 @@ target_sources(blit PRIVATE
   regionuse.cpp
   mindmap.cpp
   misra.cpp
+  rulecheck.cpp
+  rulewaive.cpp
+  certrules.cpp
   mltbx.cpp
   mlx.cpp
   mutation.cpp

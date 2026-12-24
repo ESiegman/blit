@@ -1,6 +1,6 @@
 # C and C++
 
-What is particular to C and C++: clangd, CMake's cache, C++20 modules, profile-guided optimization and BOLT, one file on its own, the compiler's assembly and IR beside the file, and MISRA C checks.
+What is particular to C and C++: clangd, CMake's cache, C++20 modules, profile-guided optimization and BOLT, one file on its own, the compiler's assembly and IR beside the file, MISRA C, CERT C and C++, and the project's own rules.
 
 **Out of the box**, with a compiler, CMake (or Meson, or make) and clangd
 installed: colours, clangd's problems, completions and navigation, the
@@ -579,3 +579,96 @@ project, which blit passes as `--suppressions-list`. cppcheck isn't a
 certified checker, and its addon covers most of MISRA C:2012's rules,
 not all of them. Install cppcheck from your package manager; its misra
 addon comes with it.
+
+## CERT C and C++
+
+**Check the code against CERT C and C++** (`\ x E`) runs clang-tidy and
+cppcheck, whichever are installed, over the project's own sources as a
+build compiles them (its compile_commands.json, found as for
+[MISRA C](#misra-c); without one, every C and C++ file with the usual
+include folders). **Check this file against CERT C and C++** (`\ x e`)
+does the same for the file in front. Vendor folders and builds are left
+out.
+
+Each finding is in the Problems tab under its rule in
+[SEI's CERT standard](https://wiki.sei.cmu.edu/confluence/display/seccode)
+(`ARR30-C`, `ERR61-CPP`), whichever tool found it; what both find is one
+problem. A page then lists every rule of the standard: those broken, with
+what each asks, how many times and where first; those a tool looked for
+and found nothing; and those no tool here looks for, which are for whoever
+reviews the code. Neither tool is a certified checker, and a rule that was
+looked for can still be broken in a way the tool does not see.
+
+What each tool's checks mean in CERT's terms is a table in
+src/editor/certrules.cpp, so another checker is another table.
+
+## Rules of the project's own
+
+**Check the code against its rules (semgrep, ast-grep)** (`\ x R`) runs the
+rule files the project keeps, for any language
+[semgrep](https://semgrep.dev/docs/writing-rules/overview) or
+[ast-grep](https://ast-grep.github.io/guide/rule-config.html) reads.
+[Opengrep](https://github.com/opengrep/opengrep) runs semgrep's rules where
+semgrep isn't installed. Rules are read from:
+
+- `.semgrep.yml`, `semgrep.yml` and every `.yml` or `.yaml` in `.semgrep/`;
+- every one in `.blit/rules/`, semgrep's and ast-grep's side by side;
+- the folders ast-grep's own `sgconfig.yml` names;
+- the folder `rules/` beside your init.lua, for every project;
+- the files and folders in `blit.opt.check.rules`, for rules several
+  projects share:
+
+```lua
+blit.opt.check.rules = { "~/src/semgrep-rules/c", "tools/rules" }  -- (from the project's folder, unless / or ~ begins it)
+```
+
+A rule is a few lines:
+
+```yaml
+rules:
+  - id: no-atoi
+    pattern: atoi(...)
+    message: atoi cannot say that it failed; use parse_int()
+    languages: [c, cpp]
+    severity: ERROR
+```
+
+Each finding is a problem under the rule's id, and a page lists them by
+rule with the file each rule is from, and names a rule file that could not
+be read or a tool that is missing. An `sgconfig.yml` with
+`customLanguages` has ast-grep load libraries from the project, so blit
+asks whether you trust the folder first.
+
+Nothing is sent over the network by either check, nor fetched: a shared
+rule set is a folder you have downloaded, never a name in a registry.
+semgrep runs with its metrics and version check off and without its token,
+and every tool runs with proxy settings that lead nowhere.
+
+## Waiving a finding
+
+**Waive the rule's finding…** (`\ x W`) waives the finding picked in the
+Problems tab, or the one on the cursor's line, and asks why it is
+accepted. There are two ways:
+
+- *On this line*: a comment with the reason, then the words that each tool
+  that found it reads, on the lines before it:
+
+  ```c
+      // Waived: the buffer has a spare byte
+      // cppcheck-suppress arrayIndexOutOfBounds ; NOLINTNEXTLINE(clang-analyzer-security.ArrayBound)
+      line[64] = 0;
+  ```
+
+  This works for MISRA findings too.
+- *In the whole file*: a line in `.blit/rule-waivers.txt`, which is kept
+  with the code. Edit it to cover more files; `*` is any run of characters
+  in a name and `**` any number of folders:
+
+  ```text
+  no-atoi src/tools/*.c: these read only our own files
+  ERR33-C tests/**: a test that cannot print has nothing to tell
+  ```
+
+What is waived leaves the Problems tab at once, and the page counts it with
+its reason. A line of that file with no reason waives nothing and is a
+problem itself, and so is one whose rule no longer finds anything there.
