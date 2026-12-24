@@ -319,6 +319,7 @@ void test_command() {
     ask.what = CxxLayout::kTables, ask.type = "ns::Shape", ask.command = {"clang++-22", "-c", "a.cpp"}, ask.source = "a.cpp", ask.file = "/src/it's.hpp";
     const std::string t = cxx_object_command(ask)[2];
     check("a class's tables are asked for by a class over it", t.find("struct blit_probe_ : ns::Shape { virtual void blit_key_(); };") != std::string::npos && t.find("#include \"/src/it") != std::string::npos, t);
+    check("else the file's own, with type information, which the tables are told by", t.find("-frtti $more -c -o \"$d/o\" a.cpp") != std::string::npos, t);
     ask.command.clear();
     check("no command, none made", cxx_object_command(ask).empty());
 

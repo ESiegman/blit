@@ -232,7 +232,8 @@ std::vector<std::string> cxx_object_command(const CxxAsk& ask) {
     std::string s = "d=$(mktemp -d \"${TMPDIR:-/tmp}/blit-cxx.XXXXXX\") || exit 1\ntrap 'rm -rf \"$d\"' EXIT\n"
                     "if command -v base64 >/dev/null 2>&1; then lines() { base64 | fold -w 4096; }; else lines() { openssl base64; }; fi\n"
                     "part() { [ -s \"$2\" ] || return 0; echo \"" + std::string(kBegin) + "$1\"; lines <\"$2\"; echo; echo .; }\n";
-    const std::string own = with(options, {}) + (ask.what == CxxLayout::kTables ? " $more" : "") + " -c -o \"$d/o\" " + (ask.source.starts_with('-') ? "./" : "") + sh_word(ask.source) + " 2>\"$d/said\"";
+    // (Where a table starts is told by its type information: made even where the file goes without.)
+    const std::string own = with(options, {}) + (ask.what == CxxLayout::kTables ? " -frtti $more" : "") + " -c -o \"$d/o\" " + (ask.source.starts_with('-') ? "./" : "") + sh_word(ask.source) + " 2>\"$d/said\"";
     std::vector<std::string> bare;  // (the options, without the files they have included first)
     for (size_t i = 0; i < options.size(); ++i) {
         if (options[i] == "-include" || options[i] == "-include-pch" || options[i] == "-imacros") ++i;

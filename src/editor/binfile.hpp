@@ -125,6 +125,7 @@ struct BinFile {
     bool ranges = false;             // its sections are but the runs of bytes it has: named by their order, or alike
     u64 entry = 0;
     bool has_entry = false;
+    bool holds = false;  // it is there for the files in it: a filesystem, a disk's image, a packed file (bincontents.cpp opens it)
     std::vector<BinSegment> segments;
     std::vector<BinSection> sections;
     std::vector<BinSymbol> symbols;       // defined ones by address, then those needed
@@ -162,6 +163,7 @@ struct BinInput {
     std::string path, name;  // (path: "" for a part of another file)
     std::shared_ptr<const std::string> bytes;
     BinSource disk;
+    bool any = false;  // one of no format blit reads is still read, as its bytes alone (a file someone chose)
 };
 
 struct BinFormat {
@@ -188,6 +190,16 @@ std::shared_ptr<const BinFile> bin_part(const BinFile& f, size_t part, std::stri
 std::shared_ptr<const BinFile> bin_of_image(FwImage img);
 // What it puts in memory, by address, as a flasher writes it.
 FwImage bin_image(const BinFile& f);
+
+// Its bytes as they are in the device: the file whole, where it holds them
+// as they are; one that writes them as text or in blocks (Intel HEX,
+// S-records, UF2), or that is no file, its ranges.
+struct BinPiece {
+    std::string name;  // ("": the file)
+    u64 addr = 0;
+    std::string_view bytes;
+};
+std::vector<BinPiece> bin_pieces(const BinFile& f);
 
 // The object each symbol is from as a linker map says it, and its source
 // file as the debug information does ("" not said): what `symbols` has for
@@ -220,6 +232,9 @@ bool ar_is(std::string_view name, std::string_view head);
 bool ar_read(const BinInput& in, BinFile* out, std::string* why);
 bool image_is(std::string_view name, std::string_view head);
 bool image_read(const BinInput& in, BinFile* out, std::string* why);
+bool nested_is(std::string_view name, std::string_view head);  // (filesystems, disks, boot images)
+bool packed_is(std::string_view name, std::string_view head);  // (zip, tar, gzip and the rest)
+bool nested_read(const BinInput& in, BinFile* out, std::string* why);
 bool map_is(std::string_view name, std::string_view head);
 bool map_read(const BinInput& in, BinFile* out, std::string* why);
 
