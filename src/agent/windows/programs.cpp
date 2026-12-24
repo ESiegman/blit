@@ -394,7 +394,8 @@ bool command_line(std::vector<std::string> argv, const char* path, Line* out, st
         p = std::wstring(system, GetSystemDirectoryW(system, MAX_PATH)) + L"\\cmd.exe";
     } else {
         line = quoted(cygwin ? argv[0] : narrow(p), cygwin);
-        for (size_t i = 1; i < argv.size(); ++i) line += " " + quoted(native_word(argv[i]), cygwin);
+        const bool script = cygwin && (name == "sh" || name == "bash");
+        for (size_t i = 1; i < argv.size(); ++i) line += " " + quoted(script ? native_script(argv[i]) : native_word(argv[i]), cygwin);
     }
     *out = {p, wide(line)};
     if (out->text.size() > 32766) return *err = std::format("cannot run {}: Windows takes no command longer than 32767 characters", argv[0]), false;

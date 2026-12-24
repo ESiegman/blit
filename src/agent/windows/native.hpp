@@ -22,6 +22,9 @@ std::string posix_path(std::wstring_view path);
 // A word for a program of Windows's: each "/C:/" in it as "C:/" ("-I/C:/x",
 // "--dir=/C:/x"; not a URL's, "file:///C:/x").
 std::string native_word(std::string_view word);
+// The same for a script of sh's ("sh -c" and what blit writes after it): and
+// no login shell in it, and "/c/x" in the PATH it exports.
+std::string native_script(std::string_view script);
 
 // Where Git for Windows is ("C:\Program Files\Git"; "" for nowhere): its sh
 // runs what blit writes for sh, and /usr and the like are its folders.

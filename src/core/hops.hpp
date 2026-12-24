@@ -1,7 +1,8 @@
 #pragma once
 // A machine reached through a program rather than by ssh: a container
 // (docker exec, podman exec), a Kubernetes pod (kubectl exec), a batch job's
-// compute node (Slurm's srun, HTCondor's condor_ssh_to_job). Each kind is a
+// compute node (Slurm's srun, HTCondor's condor_ssh_to_job), a Linux
+// distribution in a Windows machine's WSL (wsl.exe). Each kind is a
 // row of a table (hops.cpp), so another is one more row. Its host is
 // "SCHEME:NAME" ("docker:dev", "slurm:48211"), and "SCHEME:NAME@MACHINE" runs
 // that program on another machine, itself any host blit reaches: an ssh one
@@ -27,6 +28,12 @@ struct HopKind {
     // in (srun's step): blit's agent is then started by one of its own, apart
     // from the connection, so that it outlives it as it does elsewhere.
     bool holds = false;
+    // One that is stopped once nothing started from outside it runs in it
+    // (WSL's distributions, their own programs or not): something is, apart
+    // from the connection, while blit's agent runs (hop_stay).
+    bool idles = false;
+    // Its program is Windows's, and is there only.
+    bool windows = false;
     // What it says once NAME is no more: not tried again by itself.
     std::string_view over;
     // The program's arguments that run `command` there, as `user` where it
@@ -47,6 +54,8 @@ std::string hop_machine(std::string_view host);
 // sh, which finds the program there). hold: a command run in it as well,
 // apart, that is not to end with this one (HopKind::holds).
 std::vector<std::string> hop_exec(std::string_view host, const std::string& user, const std::vector<std::string>& command, bool there, const std::vector<std::string>& hold = {});
+// The same for a Windows machine, whose agent finds the program itself (there may be no sh).
+std::vector<std::string> hop_exec_windows(std::string_view host, const std::string& user, const std::vector<std::string>& command);
 
 // For a job's agent, sh to be run there first: the folder of its socket, the
 // job's own ($r, and in the environment, where the agent looks).
@@ -57,6 +66,9 @@ std::string hop_job_folder(std::string_view host);
 // seconds for that agent, else starts its own.
 std::string hop_hold(std::string_view host, const std::string& folder, const std::vector<std::string>& names);
 extern const std::string_view kHopHeld;
+// The script of HopKind::idles: it stays while an agent of blit's runs there
+// (and ends at once where another such is).
+extern const std::string_view kHopStay;
 
 // Why its program failed, from what it wrote as errors: the line that says so.
 std::string hop_why(const HopKind& kind, std::string_view said);

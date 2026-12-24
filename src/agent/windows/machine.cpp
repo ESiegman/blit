@@ -107,23 +107,23 @@ std::string private_folder(const std::string& named) {
     if (at == INVALID_FILE_ATTRIBUTES || !(at & FILE_ATTRIBUTE_DIRECTORY) || (at & FILE_ATTRIBUTE_REPARSE_POINT)) return {};
     // (One there already: as this made it, or it is not used.)
     PSECURITY_DESCRIPTOR sd = nullptr;
-    if (GetNamedSecurityInfoW(dir.c_str(), SE_FILE_OBJECT, OWNER_SECURITY_INFORMATION | DACL_SECURITY_INFORMATION, nullptr, nullptr, nullptr, nullptr, &sd) != ERROR_SUCCESS) return {};
-    wchar_t* text = nullptr;
-    const bool told = ConvertSecurityDescriptorToStringSecurityDescriptorW(sd, SDDL_REVISION_1, OWNER_SECURITY_INFORMATION | DACL_SECURITY_INFORMATION, &text, nullptr);
-    LocalFree(sd);
-    if (!told) return {};
-    const std::wstring got = text;
-    LocalFree(text);
-    // ("O:S-1-5-21-...D:P(A;OICI;FA;;;S-1-5-21-...)(A;OICI;FA;;;SY)", its
-    // flags as Windows keeps them: "D:PAI".)
-    size_t grants = 0;
-    bool ours = got.starts_with(L"O:" + me) && got.contains(L"D:P");
-    for (size_t i = got.find(L'('); i != std::wstring::npos; i = got.find(L'(', i + 1), ++grants) {
-        const size_t end = got.find(L')', i);
-        const std::wstring ace = got.substr(i, end == std::wstring::npos ? end : end - i);
-        ours &= ace.ends_with(L";" + me) || ace.ends_with(L";SY");
+    PSID owner = nullptr;
+    PACL rights_there = nullptr;
+    if (GetNamedSecurityInfoW(dir.c_str(), SE_FILE_OBJECT, OWNER_SECURITY_INFORMATION | DACL_SECURITY_INFORMATION, &owner, nullptr, &rights_there, nullptr, &sd) != ERROR_SUCCESS) return {};
+    PSID mine = nullptr;
+    bool ok = ConvertStringSidToSidW(me.c_str(), &mine) && owner && EqualSid(owner, mine) && rights_there;
+    ACL_SIZE_INFORMATION n{};
+    ok = ok && GetAclInformation(rights_there, &n, sizeof n, AclSizeInformation);
+    for (DWORD i = 0; ok && i < n.AceCount; ++i) {
+        void* ace = nullptr;
+        ok = GetAce(rights_there, i, &ace) && static_cast<ACE_HEADER*>(ace)->AceType == ACCESS_ALLOWED_ACE_TYPE;
+        if (!ok) break;
+        const PSID who = &static_cast<ACCESS_ALLOWED_ACE*>(ace)->SidStart;
+        ok = EqualSid(who, mine) || IsWellKnownSid(who, WinLocalSystemSid);
     }
-    return ours && grants ? posix_path(dir) : std::string();
+    if (mine) LocalFree(mine);
+    LocalFree(sd);
+    return ok ? posix_path(dir) : std::string();
 }
 
 bool peer_is_mine(int fd) {

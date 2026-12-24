@@ -8,9 +8,19 @@ runs it on a Windows machine of GitHub's; under Wine it runs what Wine has.
 
 NAME: those cases alone. What is not there to try (no Visual Studio, no
 Git for Windows) is said and counted as skipped, unless --all is given:
-then it is a failure.
+then it is a failure. More on Windows, each on what the workflow sets up:
+
+  --ssh HOST                  the agent copied and started there through ssh,
+                              in the words of src/core/windowshost.cpp
+                              (AGENT.exe after it)
+  --wsl DISTRIBUTION AGENT    the Linux agent run in a WSL distribution, with
+                              g++, gdb and CMake there: a CMake project built
+                              and debugged
 """
 
+import base64
+import hashlib
+import json
 import os
 import re
 import shutil
@@ -22,7 +32,7 @@ import threading
 import time
 
 HELLO, STAT, READ, WRITE, LIST, MKDIR, CREATE, RENAME, TRASH, REALPATH, WALK, GREP, SPAWN, STDIN, KILL, WHICH, SPAWN_PTY, RESIZE = range(1, 19)
-RESUME, GOODBYE, QUERY, WATCH, SAMPLE, SNAPSHOT, UNTRASH = 21, 23, 26, 27, 28, 36, 37
+RESUME, GOODBYE, QUERY, WATCH, SAMPLE, SNAPSHOT, UNTRASH = 21, 23, 26, 27, 28, 35, 36
 REPLY, OUTPUT, EXIT, PART, CHANGED = 100, 101, 102, 105, 106
 QUIET, KEEP, WORK = 1, 2, 4
 
@@ -77,7 +87,7 @@ class Got:
 
 class Agent:
     def __init__(self, t, args=(), session="test", level=8):
-        self.p = subprocess.Popen(t.wine + [t.agent, *args], stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=t.log, env=t.env)
+        self.p = (t.start or self.here)(t, args)
         self.cv = threading.Condition()
         self.replies, self.parts, self.out, self.exits, self.changed = {}, {}, {}, {}, []
         self.gone = False
@@ -86,6 +96,10 @@ class Agent:
         r = self.ask(HELLO, u32(2) + u32(level) + s(session) + u32(20) + u32(60))
         self.version, self.home, self.system, self.pid = r.str(), r.str(), r.str(), r.u32()
         self.lasting = r.u8()
+
+    @staticmethod
+    def here(t, args):
+        return subprocess.Popen(t.wine + [t.agent, *args], stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=t.log, env=t.env)
 
     def read(self):
         f = self.p.stdout
@@ -174,8 +188,8 @@ class Agent:
 
 
 class T:
-    def __init__(self, wine, agent, strict):
-        self.wine, self.agent, self.strict = wine, os.path.abspath(agent), strict
+    def __init__(self, wine, agent, strict, start=None):
+        self.wine, self.agent, self.strict, self.start = wine, os.path.abspath(agent), strict, start
         self.env = dict(os.environ)
         self.dir = os.path.realpath(tempfile.mkdtemp(prefix="blit agent "))  # (a space in it, as a name there has)
         self.log = open(os.path.join(self.dir, "agent.log"), "w+b")
@@ -335,6 +349,13 @@ def test_a_shell(t):
     t.sh()
     st, out, err = t.a.run(["sh", "-c", 'cd "$1" && printf "%s\\n" "$2" > "x y" && cat "x y" && uname -s | cut -c1-5', "sh", t.path(), "it's \"so\" $HOME"])
     t.is_((st, out.decode().splitlines(), err), (0, ["it's \"so\" $HOME", "MINGW"], b""))
+    # A build's line, as blit writes it: the PATH in Windows's own order, a folder of the project's before it.
+    os.makedirs(os.path.join(t.dir, "to ols"), exist_ok=True)
+    with open(os.path.join(t.dir, "to ols", "mine"), "w", newline="\n") as h:
+        h.write("#!/bin/sh\necho mine \"$1\"\n")
+    st, out, err = t.a.run(["/bin/sh", "-c", 'exec "${SHELL:-/bin/sh}" -lc "$1"', "sh",
+                            "export PATH='%s':\"$PATH\"; mine '%s'; shopt -q login_shell && echo login; command -v find" % (t.path("to ols"), t.path("x y"))])
+    t.is_((st, out.decode().splitlines()[0], b"login" in out, err), (0, "mine " + t.path("x y")[1:], False, b""))
 
 
 def test_sqlite(t):
@@ -400,14 +421,12 @@ def test_it_outlives_the_connection(t):
     try:
         a = Agent(t, ["--attach"], session="kept")
         t.need("lasting agent", a.lasting)
-        flag = os.path.join(t.dir, "go")
-        p = a.program(["cmd", "/c", "echo first & (for /l %i in () do @if exist go (echo second & exit 5) else ping -n 2 127.0.0.1 >nul)"], cwd=t.path(), flags=KEEP | WORK)
+        p = a.program(["cmd", "/c", "echo first & ping -n 7 127.0.0.1 >nul & echo second & exit 5"], cwd=t.path(), flags=KEEP | WORK)
         a.wait(lambda: b"first" in a.out.get((p, 1), b""))
         had = len(a.out[p, 1])
         a.p.kill()
         a.p.wait()
-        open(flag, "w").close()
-        time.sleep(3)
+        time.sleep(1)
         b = Agent(t, ["--attach"], session="kept")
         t.is_(b.pid, a.pid)
         r = b.ask(RESUME, u32(1) + u32(p) + struct.pack("<QQ", had, 0))
@@ -457,8 +476,121 @@ def test_a_build_with_msvc(t):
     print("      as MSVC says it: " + next(l for l in out.decode("utf-8", "replace").splitlines() if "C2065" in l).strip())
 
 
+def alone(case, t):
+    try:
+        case(t)
+        print("ok    " + case.__name__)
+    except Exception:
+        t.log.seek(0)
+        print(t.log.read().decode("utf-8", "replace"))
+        raise
+    finally:
+        t.a.end()
+
+
+# ---------------------------------------------------------------- through ssh
+
+def bootstrap(host):
+    """The agent started on `host` as blit does it: src/core/windowshost.cpp's script, the agent copied when it asks."""
+    def start(t, args):
+        text = open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "src", "core", "windowshost.cpp"), encoding="utf-8").read()
+        parts = re.search(r"kScript =\n(.*?);\n\n", text, re.S).group(1)
+        script = "".join(json.loads(l.strip()) for l in parts.splitlines()).replace("@DIR@", "$env:LOCALAPPDATA+'\\blit test'")
+        command = re.search(r'return "(powershell [^"]*-EncodedCommand )"', text).group(1)
+        p = subprocess.Popen(["ssh", "-T", "-o", "BatchMode=yes", "-o", "StrictHostKeyChecking=accept-new", host,
+                              command + base64.b64encode(script.encode("utf-16-le")).decode()], stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=t.log, bufsize=0)
+        line = lambda: b"".join(iter(lambda: p.stdout.read(1), b"\n")).decode()
+        said = [line(), line()]
+        body = open(t.agent, "rb").read()
+        p.stdin.write(b"blit-agent-windows-x86_64-%s.exe\n" % hashlib.sha256(body).hexdigest()[:16].encode())
+        said.append(line())
+        if said[-1] == "BLIT-NEED":
+            p.stdin.write(b"%d %s\n" % (len(body), hashlib.sha256(body).hexdigest().encode()))
+            p.stdin.write(body)
+        said.append(line())
+        t.said = said
+        p.stdout = os.fdopen(os.dup(p.stdout.fileno()), "rb")
+        return p
+    return start
+
+
+def over_ssh(t):
+    """Copied, then found there; and a lasting agent, which the second connection comes back to."""
+    t.is_(t.said[1:], ["BLIT Windows x86_64", "BLIT-NEED", "BLIT-START"])
+    a = t.a
+    t.need("lasting agent", a.lasting)
+    st, out, _ = a.run(["cmd", "/c", "echo %USERNAME%"])
+    t.is_((st, out.strip().decode()), (0, os.environ["USERNAME"]))
+    a.p.kill()
+    a.p.wait()
+    t.a = Agent(t)
+    t.is_(t.said[2:], ["BLIT-HAVE", "BLIT-START"])
+    t.is_(t.a.pid, a.pid)
+
+
+# ---------------------------------------------------------------- in WSL
+
+def in_wsl(distro, linux):
+    """The Linux agent as src/core/hops.cpp's wsl row runs one."""
+    def start(t, args):
+        at = subprocess.run(["wsl.exe", "-d", distro, "--exec", "wslpath", "-a", os.path.abspath(linux).replace("\\", "/")], capture_output=True, text=True).stdout.strip()
+        return subprocess.Popen(["wsl.exe", "-d", distro, "--exec", "/bin/sh", "-c", 'exec "$0" "$@"', at, *args], stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=t.log)
+    return start
+
+
+def wsl_builds_and_debugs(t):
+    a = t.a
+    if "Linux" not in a.system:
+        raise Failed("it is %r" % a.system)
+    script = r"""set -e; rm -rf "$1"; mkdir -p "$1"; cd "$1"; printf '%s' "$2" > CMakeLists.txt
+printf '#include <cstdio>\nint main() {\n    int seven = 7;\n    std::printf("built in WSL %%d\\n", seven);\n}\n' > main.cpp
+cmake -S . -B build -DCMAKE_BUILD_TYPE=Debug; cmake --build build; ./build/hi"""
+    at = a.home + "/blit agent test"
+    st, out, err = a.run(["/bin/sh", "-c", script, "sh", at, CMAKE], seconds=300)
+    t.is_((st, out.strip().splitlines()[-1:], err if st else b""), (0, [b"built in WSL 7"], b""))
+    # gdb, spoken to as blit's debugger does (the Debug Adapter Protocol): stopped at a line, a variable read, and to the end.
+    p = a.program(["gdb", "-q", "-i", "dap"], cwd=at)
+    seq = iter(range(1, 100))
+
+    def told(want):
+        b, all_ = a.out.get((p, 1), b""), []
+        while (m := re.match(rb"\s*(?:[^\n]*\n)*?Content-Length: (\d+)\r\n\r\n", b)) and len(b) >= m.end() + int(m.group(1)):
+            all_.append(json.loads(b[m.end():m.end() + int(m.group(1))]))
+            b = b[m.end() + int(m.group(1)):]
+        return next((x for x in all_ if want(x)), None)
+
+    def ask(command, wait=True, **arguments):
+        n = next(seq)
+        b = json.dumps({"seq": n, "type": "request", "command": command, "arguments": arguments}).encode()
+        a.send(STDIN, u32(p) + s(b"Content-Length: %d\r\n\r\n%s" % (len(b), b)))
+        if wait:
+            r = a.wait(lambda: told(lambda x: x["type"] == "response" and x["request_seq"] == n), 60)
+            if not r["success"]:
+                raise Failed("%s: %r" % (command, r))
+            return r.get("body")
+
+    event = lambda name: a.wait(lambda: told(lambda x: x["type"] == "event" and x["event"] == name), 60)["body"]
+    ask("initialize", adapterID="gdb", linesStartAt1=True, columnsStartAt1=True)
+    ask("launch", wait=False, program=at + "/build/hi", cwd=at)
+    event("initialized")
+    ask("setBreakpoints", source={"path": at + "/main.cpp"}, breakpoints=[{"line": 4}])
+    ask("configurationDone")
+    stopped = event("stopped")
+    frame = ask("stackTrace", threadId=stopped["threadId"])["stackFrames"][0]
+    t.is_((frame["line"], frame["source"]["path"]), (4, at + "/main.cpp"))
+    t.is_(ask("evaluate", expression="seven", frameId=frame["id"])["result"], "7")
+    ask("continue", threadId=stopped["threadId"])
+    t.is_(event("exited")["exitCode"], 0)
+    ask("disconnect", wait=False)
+    a.run(["rm", "-rf", at])
+
+
 def main(args):
     wine, strict = [], False
+    if args[:1] == ["--ssh"]:
+        return alone(over_ssh, T([], args[2], True, bootstrap(args[1])))
+    if args[:1] == ["--wsl"]:
+        return alone(wsl_builds_and_debugs, T([], args[2], True, in_wsl(args[1], args[2])))
     while args and args[0].startswith("--"):
         o = args.pop(0)
         if o == "--wine":

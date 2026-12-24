@@ -3015,6 +3015,12 @@ int main(int argc, char** argv) {
         self_path = ::realpath(argv[0], real) ? std::string(real) : std::string();
     }
 #if defined(_WIN32)
+    if (mode == "--apart" && argc > 2) {  // (a program started apart from this connection: what keeps a WSL distribution running)
+        std::string err;
+        if (blit::win::start_apart({argv + 2, argv + argc}, nullptr, &err)) return 0;
+        std::fprintf(stderr, "%s\n", err.c_str());
+        return 1;
+    }
     if (mode == "--serve" || mode.empty()) blit::win::look_for_visual_studio();
 #endif
     if (mode == "--attach") return attach(argv[0]);

@@ -238,7 +238,8 @@ public:
     bool lasting() const;    // its agent outlives the connection (what was started kept is kept running)
     const std::string& host() const { return host_; }
     std::string home() const;
-    std::string system() const;   // "Linux x86_64"
+    std::string system() const;
+    bool windows() const;  // a Windows machine (windowshost.hpp)   // "Linux x86_64"
     std::string cache() const;       // blit's folder there (~/.cache/blit, or the host table's agent_dir): "" until connected
     std::string agent_path() const;  // blit's agent there (blit-agent --usb lists its USB devices; its pumps: pump.hpp); "" until connected
     u32 agent_level() const;         // what it can do (protocol.hpp's kAgentLevel, as it said it: 6 has the pumps); 0 until connected

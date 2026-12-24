@@ -1323,10 +1323,32 @@ struct Remote::Impl {
                 if (!tries.empty()) tries.pop_back();  // (nothing was begun: not one of the few in a while)
             }
             if (!ready) return fail(std::format("cannot connect to {}: {}", machine, by->error().empty() ? std::string("no answer") : by->error()));
+            const bool windows_there = by->windows();
+            if (hop->windows && !windows_there) {
+                {
+                    std::lock_guard lock(mu);
+                    refused_once = true;
+                }
+                return fail(std::format("{} has no {}: it is not a Windows machine", machine, hop->program));
+            }
+            const std::vector<std::string> run = {"/bin/sh", "-c", hop->job ? job_bootstrap(*hop, host, hs.agent_dir) : boot};
+            if (windows_there) words = hop_exec_windows(host, hs.user, run);
+            const std::vector<std::string> env = hop->windows ? std::vector<std::string>{"WSL_UTF8=1"} : std::vector<std::string>();
             RemoteProc p;
             p.bare = true;
             std::string why_not;
-            if (!by->spawn(words, {}, {}, &p, &why_not)) return fail(std::format("cannot run {} on {}: {}", hop->program, machine, why_not));
+            if (hop->idles) {  // (what keeps it from being stopped, started by that machine apart from this connection)
+                RemoteProc stay;
+                stay.bare = true, stay.errors = false;
+                std::vector<std::string> apart = {by->agent_path(), "--apart"};
+                const std::vector<std::string> w = hop_exec_windows(host, hs.user, {"/bin/sh", "-c", std::string(kHopStay), "blit-hop-stay"});
+                apart.insert(apart.end(), w.begin(), w.end());
+                if (by->spawn(apart, {}, env, &stay, &why_not)) by->wait(stay.id, 10'000);
+                else log_line(host, "nothing keeps it running once blit has gone: " + why_not);
+                for (const int fd : {stay.in, stay.out, stay.err})
+                    if (fd >= 0) ::close(fd);
+            }
+            if (!by->spawn(words, {}, env, &p, &why_not)) return fail(std::format("cannot run {} on {}: {}", hop->program, machine, why_not));
             {
                 std::lock_guard lock(mu);
                 carrier = by;
@@ -1427,6 +1449,11 @@ struct Remote::Impl {
             if (l.starts_with("BLIT-DIR ")) {
                 std::lock_guard lock(mu);
                 dir = l.substr(9);
+            } else if (hop_host(host) && !l.starts_with("BLIT")) {
+                // (Why it cannot, said as its output: wsl.exe does, and may in UTF-16.)
+                std::erase_if(l, [](char c) { return c == '\0' || c == '\r'; });
+                std::lock_guard lock(mu);
+                if (!l.empty() && ssh_errors.size() < 4096) ssh_errors += l + "\n";
             }
         } while (!l.starts_with("BLIT "));
         asking.reset();  // (in: ssh has nothing more to ask)
@@ -2099,6 +2126,7 @@ std::string Remote::system() const {
     std::lock_guard lock(impl_->mu);
     return impl_->system;
 }
+bool Remote::windows() const { return windows_system(system()); }
 std::string Remote::agent_path() const {
     std::lock_guard lock(impl_->mu);
     return impl_->dir.empty() || impl_->agent_file.empty() ? std::string() : impl_->dir + "/" + impl_->agent_file;

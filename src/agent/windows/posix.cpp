@@ -77,6 +77,7 @@ const std::wstring& git_folder() {
         }
         at.push_back(variable(L"ProgramFiles") + L"\\Git");
         at.push_back(variable(L"LOCALAPPDATA") + L"\\Programs\\Git");
+        at.push_back(variable(L"SystemDrive") + L"\\msys64");  // (MSYS2's, which Git's is made from)
         for (std::wstring& p : at) {
             while (p.ends_with(L'\\')) p.pop_back();
             if (!p.empty() && there(p + L"\\usr\\bin\\sh.exe")) return p;
@@ -141,6 +142,38 @@ std::string native_word(std::string_view word) {
         const bool path = word[i] == '/' && i + 2 < word.size() && word[i + 1] >= 'A' && word[i + 1] <= 'Z' && word[i + 2] == ':' &&
                           (i + 3 == word.size() || !(letter(word[i + 3]) || (word[i + 3] >= '0' && word[i + 3] <= '9'))) && (i == 0 || word[i - 1] != '/');
         if (!path) out += word[i];
+    }
+    return out;
+}
+
+std::string native_script(std::string_view script) {
+    std::string out;
+    while (!script.empty()) {
+        // (Not a login shell's: its files would put Git's own link.exe and
+        // find.exe before Visual Studio's and Windows's, which the PATH this
+        // agent gives has in order.)
+        const size_t login = script.find(" -lc "), path = script.find("export PATH=");
+        const size_t at = std::min(login, path);
+        out += native_word(script.substr(0, at));
+        if (at == std::string_view::npos) break;
+        script.remove_prefix(at);
+        if (at == login) {
+            out += " -c ";
+            script.remove_prefix(5);
+            continue;
+        }
+        // (sh's own PATH has a colon between its folders: /c/tools, not C:/tools.)
+        const std::string_view paths = script.substr(0, script.find(';'));
+        for (size_t i = 0; i < paths.size(); ++i) {
+            if (paths[i] == '/' && i + 2 < paths.size() && paths[i + 1] >= 'A' && paths[i + 1] <= 'Z' && paths[i + 2] == ':') {
+                out += '/';
+                out += static_cast<char>(paths[i + 1] - 'A' + 'a');
+                i += 2;
+            } else {
+                out += paths[i];
+            }
+        }
+        script.remove_prefix(paths.size());
     }
     return out;
 }
