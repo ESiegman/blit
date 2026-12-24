@@ -1924,10 +1924,11 @@ void App::host_run(const std::string& host, std::vector<std::string> argv, std::
     auto self = std::make_shared<std::shared_ptr<Engine>>();
     *self = Engine::run(
         std::move(spec), [out, err](std::string_view line, Engine::Stream st) { (st == Engine::kErr ? *err : *out).append(line).push_back('\n'); },
-        [this, out, err, done = carry_asked(std::move(done)), self](const EngineExit& x) {
+        // (Through the handle: it holds itself, and may end once the App has gone.)
+        [this, handle = main_.handle(), out, err, done = carry_asked(std::move(done)), self](const EngineExit& x) {
             const int code = x.started ? x.code : -1;
             if (code < 0 && !x.error.empty()) err->append(x.error);
-            main_.post([this, code, out, err, done, self] {
+            handle.post([this, code, out, err, done, self] {
                 std::erase(host_runs_, *self);
                 self->reset();  // (it held itself, through this)
                 done(code, *out, *err);
