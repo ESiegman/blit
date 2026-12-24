@@ -181,9 +181,10 @@ A file's `.editorconfig` properties (from the
 `.editorconfig` files in its folder and those above it, up to one with
 `root = true`; the nearest file's last matching section wins, a section
 with no `/` matching its name at any depth) are taken when it is first
-shown: `indent_style` and `indent_size` (`tab`: as wide as a tab) over
+shown, or gets its name as it is saved: `indent_style` and `indent_size` (`tab`: as wide as a tab) over
 `blit.opt.editor.indent_width` and the guess from its text, as if chosen from the
-status bar (which still changes them); `tab_width` its tabs' width;
+status bar (which still changes them). `indent_size` with no `indent_style` says only how wide:
+a Makefile, a Go file or a text indented with tabs keeps its tabs. `tab_width` its tabs' width;
 `end_of_line` a new, empty file's line ends (a file with lines keeps its
 own); and, as it is saved, `trim_trailing_whitespace` takes the spaces and
 tabs off the ends of the lines changed (since the last commit, in a

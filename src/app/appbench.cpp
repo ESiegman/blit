@@ -3041,7 +3041,7 @@ void App::run_script_items(std::string_view& rest, bool inside) {
         } else if (verb == "progresswait") {  // progresswait:TEXT, the Run button's words or the task row's have TEXT in them (10 s at most)
             if (!settle_until([&] { return build_progress_dump().find(arg) != std::string::npos; }, 10'000))
                 std::fprintf(stderr, "progresswait: no \"%s\" in %s\n", arg.c_str(), build_progress_dump().c_str());
-        } else if (verb == "enginerun") {  // enginerun:[host=H] [pty] [timeout=MS] [cancel=MS after its first line] [json] [input=TEXT] -- COMMAND, run by /bin/sh as an engine: its lines, then how it ended
+        } else if (verb == "enginerun") {  // enginerun:[host=H] [pty] [timeout=MS] [cancel=MS after its first line] [json] [raw] [input=TEXT] -- COMMAND, run by /bin/sh as an engine: its lines, then how it ended
             EngineSpec spec;
             u32 cancel_ms = 0;
             const size_t dashes = arg.starts_with("-- ") ? 0 : arg.find(" -- ");
@@ -3052,6 +3052,7 @@ void App::run_script_items(std::string_view& rest, bool inside) {
                 if (w.starts_with("host=")) spec.host = w.substr(5);
                 else if (w == "pty") spec.pty = true;
                 else if (w == "json") spec.json = true;
+                else if (w == "raw") spec.raw = true;
                 else if (w.starts_with("timeout=")) spec.timeout_ms = static_cast<u32>(std::atoi(w.c_str() + 8));
                 else if (w.starts_with("cancel=")) cancel_ms = static_cast<u32>(std::atoi(w.c_str() + 7));
                 else if (w.starts_with("input=")) spec.input = w.substr(6) + "\n";

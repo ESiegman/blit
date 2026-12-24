@@ -23,6 +23,7 @@
 
 #include <SDL3/SDL.h>
 
+#include "appeditorconfig.hpp"
 #include "app.hpp"
 #include "appcommands.hpp"
 #include "appvim.hpp"
@@ -2278,6 +2279,7 @@ void App::save_named(const std::string& path, u64 doc, bool fresh) {
     const std::string given = std::exchange(pane_->doc->given, {}), title = pane_->doc->title;
     if (!given.empty()) pane_->doc->title.clear();
     pane_->doc->ed.path = path;
+    if (path != was) editorconfig().renamed(*pane_->doc);
     pane_->doc->renamed_from = was;  // (to another machine: the saver puts it back if the write fails)
     const bool moved = std::exchange(pane_->doc->disk_moved, pane_->doc->disk_moved && path == was);  // (another file: what became of the old one is not asked about)
     pane_->doc->save_fresh = fresh;  // (on another machine: looked for there, before it is written)
@@ -2288,6 +2290,7 @@ void App::save_named(const std::string& path, u64 doc, bool fresh) {
     d->renamed_from.reset();
     if (!saved && d->ed.path == path) {  // (not written: the tab keeps the name it had, and its file)
         d->ed.path = was;
+        if (path != was) editorconfig().renamed(*d);
         if (!given.empty()) d->given = given, d->title = title;
         d->disk_moved = moved;
         lsp_pending_ = true;

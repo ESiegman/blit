@@ -51,6 +51,9 @@ def cases(t, where):
     got = run(t, "enginerun:%sjson -- echo '{\"probe\": \"ST-LINK\", \"index\": 2}' && echo plain" % h)
     t.check("%s, JSON lines as values" % where, got, "out json: probe=ST-LINK index=2\nout: plain\nexit: 0")
 
+    got = run(t, "enginerun:%sraw -- printf 'a\\033[1mb\\bc\\nlast'" % h)
+    t.check("%s, as it is: its escapes and control bytes kept" % where, got, "out: a\x1b[1mb\x08c\nout: last\nexit: 0")
+
     got = run(t, "enginerun:%sinput=hello -- read x && echo got $x" % h)
     t.check("%s, what it reads" % where, got, "out: got hello\nexit: 0")
 

@@ -394,7 +394,9 @@ bool VimFeature::key(const SDL_KeyboardEvent& k) {
         case SDLK_PAGEDOWN: v.kind = VimKey::kPageDown; break;
         case SDLK_DELETE: v.kind = VimKey::kDelete, moving = true; break;
         default:
-            if (ctrl && !alt && vim_takes_ctrl(k.key, insert)) {
+            // (Ctrl+Shift with a letter is the editor's: paste, copy, select all.
+            // Ctrl+Shift+6 is how some keyboards type Ctrl+^.)
+            if (ctrl && !alt && !(shift && k.key >= SDLK_A && k.key <= SDLK_Z) && vim_takes_ctrl(k.key, insert)) {
                 v.ch = k.key == SDLK_LEFTBRACKET ? '[' : k.key == SDLK_RIGHTBRACKET ? ']' : k.key == SDLK_6 || k.key == SDLK_CARET ? '^' : static_cast<u32>('a' + (k.key - SDLK_A));
                 v.ctrl = true;
                 break;
@@ -827,6 +829,23 @@ std::string VimFeature::float_dump() {
     return out;
 }
 
+// What a filter printed, its lines ended as the file's are. A \r before a
+// line break is part of the break where the file's lines, or all of these,
+// end in one; any other is the text's.
+static std::string shell_lines(const std::string& out, std::string_view nl) {
+    const auto breaks = std::ranges::count(out, '\n');
+    size_t both = 0;
+    for (size_t at = out.find("\r\n"); at != std::string::npos; at = out.find("\r\n", at + 2)) ++both;
+    const bool cr = nl.size() == 2 || (breaks > 0 && both == static_cast<size_t>(breaks));
+    std::string text;
+    for (size_t at = 0; at < out.size();) {
+        const size_t e = std::min(out.find('\n', at), out.size());
+        text.append(out, at, e - at - (cr && e > at && out[e - 1] == '\r' ? 1 : 0)).append(nl);
+        at = e + 1;
+    }
+    return text;
+}
+
 // :!CMD and the rest, run by the shell in the file's folder (on its
 // machine), off the main thread: what it prints is shown, or takes the
 // place of the lines given to it, or goes under the line, when it ends.
@@ -842,6 +861,7 @@ void VimFeature::shell(const VimRequest& q) {
     if (!file.empty()) spec.cwd = parent_of(file);
     else if (const std::string root = layout_.panel_root_dir(); !root.empty() && !is_remote(root)) spec.cwd = root;
     spec.input = q.name;
+    spec.raw = q.ranged || q.n == 2;  // (what goes into the text goes there as it was printed)
     spec.timeout_ms = 10 * 60'000;
     Ui::ShellRun run;
     run.state = std::make_shared<Ui::Shell>();
@@ -910,12 +930,7 @@ void VimFeature::shell_done() {
             }
             Editor& ed = d->ed;
             const char* nl = ed.crlf() ? "\r\n" : "\n";
-            std::string text;
-            for (size_t at = 0; at < out.size();) {
-                const size_t e = std::min(out.find('\n', at), out.size());
-                text.append(out, at, e - at).append(nl);
-                at = e + 1;
-            }
+            std::string text = shell_lines(out, nl);
             const u64 l0 = std::min<u64>(q.line0, ed.buf.line_count() - 1), l1 = std::min<u64>(q.line1, ed.buf.line_count() - 1);
             ed.begin_group();
             u64 lo, hi;

@@ -929,7 +929,7 @@ void App::status_pick(int what) {
         find_preview_item("Indentation", std::move(items), at, nullptr, [this, id](int i) {
             Doc* doc = find_doc(id);
             if (!doc || i < 0) return;
-            doc->indent_chosen = true;
+            doc->indent_chosen = true, doc->ec_indent = false;
             doc->indent_tabs = i == 0;
             doc->indent_step = i == 0 ? 0 : kIndentSteps[i - 1];
             if (pane_->doc == doc) vim_attach();  // (what Vim's > shifts by)

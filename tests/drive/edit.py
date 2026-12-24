@@ -57,6 +57,16 @@ def test_lines_moved_and_copied(t):
     t.check("one undo step (the cursor back where it was)", run(t, "key:Down;%s;key:cmd+Z" % DOWN), "one / two / three / four @ 2:1")
     t.check("copied below: the cursor goes with the copy", run(t, "key:Down;command:Copy the lines down"), "one / two / two / three / four @ 3:1")
     t.check("above: it stays with the lines it was on", run(t, "key:Down;command:Copy the lines up"), "one / two / two / three / four @ 2:1")
+    # In a file of CRLF lines, their ends stay so, and the cursor on its character.
+    def crlf(script):
+        with open(t.path("crlf.txt"), "wb") as f:
+            f.write(b"one\r\ntwo\r\nthree")
+        t.once("frame;key:Down;key:Right;%s;text:|;save;frame" % script, t.path("crlf.txt"), size="1000x600")
+        with open(t.path("crlf.txt"), "rb") as f:
+            return f.read().decode().replace("\r\n", "/")
+    t.check("CRLF: a line up", crlf(UP), "t|wo/one/three/")
+    t.check("CRLF: a line down, past the last", crlf(DOWN), "one/three/t|wo/")
+    t.check("CRLF: copied below", crlf("command:Copy the lines down"), "one/two/t|wo/three/")
     t.check("Vim: Visual mode's lines", run(t, "text:j;text:V;text:j;" + UP, init="vim"), "two / three / one / four @ 2:5")
 
 
@@ -166,6 +176,12 @@ def test_more_carets_than_one(t):
     t.check("nor at the last", carets(t, each, t.write("e2.txt", "ab\ncd\n")).split(" @")[0], "ab-ab / cd-cd / -")
     t.check("nothing selected at any: the clipboard stays as it was",
             carets(t, "key:shift+End;key:cmd+c;key:Down;%s;key:cmd+c;key:cmd+x;key:Escape;key:cmd+v" % BELOW, t.path("l.txt")).split(" @")[0], "one / twoone / three / four")
+    # Whole lines copied at each go back whole, one to each caret; pasted
+    # elsewhere they are those lines, with no empty ones between.
+    whole = "%s;key:shift+Down;key:cmd+c;" % BELOW
+    lines3 = t.write("w3.txt", "a\nb\nc\nd\n")
+    t.check("whole lines, pasted at as many carets", carets(t, whole + "key:Right;key:cmd+v", lines3).split(" @")[0], "a / a / b / b / c / d / ")
+    t.check("and at one", carets(t, whole + "key:Escape;key:%s;key:cmd+v" % ("cmd+Up" if t.mac else "ctrl+Home"), lines3).split(" @")[0], "a / b / a / b / c / d / ")
     t.check("Vim: a command at each", carets(t, "%s;%s;text:A!;key:Escape" % (BELOW, BELOW), t.path("l.txt"), vim), "one! / two! / three! / four @ *1:4 2:4 3:6")
     t.check("Vim: the matches as Visual mode's, changed at each", carets(t, "%s;%s;%s;text:cX;key:Escape" % (NEXT, NEXT, NEXT), t.path("m.txt"), vim), "X one / X two / bar X / end /  @ 1:1 2:1 *3:5")
     t.check("Vim: undone once, for all", carets(t, "%s;%s;text:dw;text:u" % (BELOW, BELOW), t.path("m.txt"), vim), "foo one / foo two / bar foo / end /  @ *1:1")
@@ -477,6 +493,25 @@ def test_editorconfig(t):
     t.check("a section of names ({a,b}): tabs", dump("ec/Makefile").split(" ;; ")[0].startswith("tabs 2 "), True)
     t.check("a section with a path (lib/**.c): from the file's folder, any depth", dump("ec/lib/x/d.c").split(" ;; ")[0].startswith("spaces 8 tab 8 "), True)
     t.check("a nearer file's over the root's", dump("ec/sub/p.py").split(" ;; ")[0].startswith("spaces 4 tab 4 "), True)
+    # A width with no indent_style: how wide only. What the text has, or its
+    # language wants, still says whether of tabs.
+    t.write("w/.editorconfig", "root = true\n[*]\nindent_size = 3\n")
+    t.write("w/Makefile", "all:\n")
+    t.write("w/tabs.txt", "a\n\tb\n")
+    t.write("w/none.txt", "a\n")
+    t.write("w/two.txt", "a\n  b\n    c\n")
+    for name, want in (("Makefile", "Tabs"), ("tabs.txt", "Tabs"), ("none.txt", "Spaces: 3"), ("two.txt", "Spaces: 3")):
+        got = dump("w/" + name)
+        t.check("indent_size alone, %s" % name, want in got or got, True)
+    # A file that gets its name as it is saved has them from then on; one saved under another name, that name's.
+    name = lambda path: [l for l in t.once("frame;key:cmd+n;frame;text:ix   ;key:Escape;text::;text:w %s;key:Return;settle;frame;ecdump;statusdump" % t.path(path), size="1200x700", env={"BLIT_INIT": t.path("vim.lua")}) if not l.startswith("blit:")][-2:]
+    got = name("ec/fresh.txt")
+    t.check("a new file, once it is saved under a name", (got[0].startswith("spaces 2 tab 2 "), "Spaces: 2" in got[1] or got[1]), (True, True))
+    with open(t.path("ec/fresh.txt")) as f:
+        t.check("trimmed and ended as they say", f.read(), "x\n")
+    t.write("ec/other.c", "int o;\n")
+    out = [l for l in t.once("frame;ecdump;text::;text:saveas %s;key:Return;settle;frame;ecdump;statusdump" % t.path("ec/lib/x/o.c"), t.path("ec/other.c"), size="1200x700", env={"BLIT_INIT": t.path("vim.lua")}) if not l.startswith("blit:")][-3:]
+    t.check("saved under another name: that name's", (out[0].startswith("spaces 2 tab 2 "), out[1].startswith("spaces 8 tab 8 "), "Spaces: 8" in out[2] or out), (True, True, True))
     t.check("above the root: not read", dump("ec/a.txt").find("@.editorconfig:") >= 0 and "7" not in dump("ec/a.txt").split(" | ")[0], True)
     t.once("frame;key:Home;text:!;key:%s;frame" % ("cmd+S" if t.mac else "ctrl+S"), t.path("ec/a.txt"), size="1200x700")
     with open(t.path("ec/a.txt")) as f:

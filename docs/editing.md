@@ -656,7 +656,7 @@ itself). `:!command` runs a shell command in the file's folder (on its
 machine): its output on the bottom line, or in a box when it is more than
 a line. With a range (`:'<,'>!sort`, `:%!jq .`) the lines go to it and
 its output takes their place; `:r !command` puts its output under the
-line, `:w !command` gives it the lines and shows what it said. `:saveas
+line (either way as it was printed, control characters too), `:w !command` gives it the lines and shows what it said. `:saveas
 NAME` (`:sav`) writes the file there and the tab becomes that file (with
 no name it asks for one), as `:w NAME` does too; neither writes over
 another file that is there without a `!` (`:w! NAME`, `:saveas! NAME`).

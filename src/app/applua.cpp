@@ -2572,12 +2572,12 @@ void App::script_set_command(const std::string& arg, bool local) {
             if ((name == "sw" || name == "shiftwidth" || name == "sts" || name == "softtabstop") && eq != std::string::npos) {
                 const int n = std::atoi(value.c_str());
                 if (n <= 0 || n > 16) return vim_->say("E487: Argument must be positive: " + word);
-                d.indent_chosen = true, d.indent_tabs = false, d.indent_step = static_cast<u32>(n);
+                d.indent_chosen = true, d.ec_indent = false, d.indent_tabs = false, d.indent_step = static_cast<u32>(n);
                 vim_attach();
                 continue;
             }
             if (name == "et" || name == "expandtab" || name == "noet" || name == "noexpandtab") {
-                d.indent_chosen = true;
+                d.indent_chosen = true, d.ec_indent = false;
                 d.indent_tabs = name.starts_with("no");
                 if (!d.indent_tabs && !d.indent_step) d.indent_step = indent_step();
                 vim_attach();

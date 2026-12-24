@@ -148,12 +148,13 @@ struct Writer {
             if (std::isspace(static_cast<unsigned char>(c))) {
                 if (!out.empty() && out.back() != ' ' && out.back() != '\n') out += ' ';
             } else {
-                if (c == '*' || c == '_' || c == '\\') out += '\\';  // (the text's own, not Markdown's emphasis)
+                if (c == '*' || c == '_' || c == '\\' || c == '<') out += '\\';  // (the text's own, not Markdown's emphasis or a tag)
                 out += c;
             }
         }
     }
-    // A node's inline text, written on its own (a link's, a cell's).
+    // A node's inline text, written on its own (a link's, a cell's): Markdown,
+    // which goes into `out` as it is (text() would escape it again).
     std::string inline_of(Node* n) {
         Writer w;
         w.base = base;
@@ -180,7 +181,11 @@ struct Writer {
         if (name.size() == 2 && name[0] == 'h' && name[1] >= '1' && name[1] <= '6') {
             const std::string t = inline_of(n);
             if (t.empty()) return;
-            if (inline_only) return text(t);
+            if (inline_only) {
+                block();
+                out += t + " ";
+                return;
+            }
             block();
             out += std::string(static_cast<size_t>(name[1] - '0'), '#') + " " + t;
             block();
@@ -231,7 +236,10 @@ struct Writer {
             const std::string t = inline_of(n);
             const std::string_view href = attr(n, "href");
             if (t.empty()) return;
-            if (href.empty() || href.starts_with("javascript:")) return text(t);
+            if (href.empty() || href.starts_with("javascript:")) {
+                out += t;
+                return;
+            }
             out += "[" + t + "](" + url_join(base, href) + ")";
             return;
         }
@@ -268,8 +276,6 @@ struct Writer {
                     const std::string_view inner = name_of(in);
                     if (inner == "ul" || inner == "ol") {
                         node(in);
-                    } else if (inner == "p" || inner == "div") {
-                        text(inline_of(in) + " ");
                     } else {
                         const bool was = inline_only;
                         inline_only = true;
@@ -345,10 +351,7 @@ struct Writer {
                         const std::string_view cn = name_of(cell);
                         if (cn != "td" && cn != "th") continue;
                         if (cn == "th" && rows.empty()) head = true;
-                        std::string t = inline_of(cell);
-                        std::string esc;
-                        for (const char ch : t) esc += ch == '|' ? std::string("\\|") : std::string(1, ch);
-                        row.push_back(std::move(esc));
+                        row.push_back(inline_of(cell));
                     }
                     if (!row.empty()) rows.push_back(std::move(row));
                 } else if (name == "thead" || name == "tbody" || name == "tfoot") {
@@ -359,9 +362,14 @@ struct Writer {
         };
         walk(n, 0);
         if (rows.empty()) return;
+        // (cells one after another, as text)
+        auto beside = [&](const std::vector<std::string>& r) {
+            for (const std::string& c : r)
+                if (!c.empty()) out += c + " ";
+        };
         if (inline_only) {
-            for (const auto& r : rows)
-                for (const std::string& c : r) text(c + " ");
+            block();
+            for (const auto& r : rows) beside(r);
             return;
         }
         size_t cols = 0;
@@ -370,7 +378,7 @@ struct Writer {
         if (cols == 1 || rows.size() == 1) {
             block();
             for (const auto& r : rows) {
-                for (const std::string& c : r) text(c + " ");
+                beside(r);
                 newline();
             }
             block();
@@ -379,7 +387,11 @@ struct Writer {
         block();
         auto line = [&](const std::vector<std::string>& r) {
             out += "|";
-            for (size_t k = 0; k < cols; ++k) out += " " + (k < r.size() ? r[k] : std::string()) + " |";
+            for (size_t k = 0; k < cols; ++k) {
+                out += ' ';
+                for (const char ch : k < r.size() ? r[k] : std::string()) out += ch == '|' ? "\\|" : std::string(1, ch);
+                out += " |";
+            }
             out += "\n";
         };
         size_t first = 0;

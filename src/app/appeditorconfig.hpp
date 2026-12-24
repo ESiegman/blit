@@ -11,6 +11,7 @@ class EditorConfigFeature {
 public:
     EditorConfigFeature(BufferAccess& docs, Workspace& workspace) : docs_(docs), workspace_(workspace) {}
     void load(Doc& d);       // its .editorconfig's properties taken
+    void renamed(Doc& d);    // it has a name, or another: they are read again for that one
     void on_save(Doc& d);    // trim_trailing_whitespace and insert_final_newline, before it is written
     std::string dump();      // (the tests: the file in front's properties and where each came from)
 

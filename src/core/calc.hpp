@@ -19,6 +19,7 @@ struct NumberLit {
     size_t start = 0, end = 0;  // its bytes in the line
     int base = 10;              // 2, 8, 10, 16
     u64 value = 0;
+    bool too_large = false;     // more than 64 bits: `value` is not it
     bool is_float = false;      // (1.5, 2e3: only shown, never in another base)
     double fvalue = 0;
     std::string width;          // Verilog's size before the ' ("8" in 8'hFF), "" if none
@@ -30,6 +31,7 @@ struct NumberLit {
 bool number_at(std::string_view line, size_t at, NumberLit* out, bool c_octal = true);
 // The literal written in the next base: 0x10 -> 16 -> 0b10000 -> 0o20 ->
 // 0x10 (Verilog's 'h 'd 'b 'o the same way round; in C, octal as 020).
+// "" for a floating-point one, and one of more than 64 bits.
 std::string number_next_base(const NumberLit& n, bool c_octal = true);
 // What a value is in each base, as signed and unsigned and as a character:
 // a line each, for the hover.

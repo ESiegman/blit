@@ -6,9 +6,10 @@
 namespace blit {
 
 std::string regex_script(size_t most) {
+    // (newline='': each \r\n stays two bytes, as they are where the matches are looked up)
     return "import re, sys\n"
-           "pat = open(sys.argv[1], encoding='utf-8').read()\n"
-           "s = open(sys.argv[2], encoding='utf-8', errors='surrogateescape').read()\n"
+           "pat = open(sys.argv[1], encoding='utf-8', newline='').read()\n"
+           "s = open(sys.argv[2], encoding='utf-8', errors='surrogateescape', newline='').read()\n"
            "try:\n"
            "    rx = re.compile(pat)\n"
            "except re.error as e:\n"

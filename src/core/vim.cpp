@@ -2445,6 +2445,40 @@ bool Vim::motion(Editor& ed, u32 c, bool ctrl, u32 count, bool counted, Motion* 
     return true;
 }
 
+// The > that ends the tag whose attributes start at text[i]: not one in a
+// quoted value, nor in JSX's {...} (`braces`: it has some). npos: there is none.
+static size_t tag_end(std::string_view text, size_t i, bool* braces) {
+    constexpr size_t kLongest = 16 << 10;  // (a "<" that turns out to be no tag is not followed far)
+    const size_t from = i, end = std::min(text.size(), i + kLongest);
+    // Past the string that starts at `at`; one not closed on its line (an apostrophe) is none.
+    auto past_string = [&](size_t at) {
+        for (size_t k = at + 1; k < end && (text[at] == '`' || text[k] != '\n'); ++k) {
+            if (text[k] == '\\') ++k;
+            else if (text[k] == text[at]) return k;
+        }
+        return at;
+    };
+    int depth = 0;
+    char before = 0;  // (the last character that is not a blank)
+    for (; i < end; ++i) {
+        const char c = text[i];
+        if (depth == 0 && c == '>') return i;
+        if (c == '{') ++depth, *braces = true;
+        else if (c == '}' && depth > 0) --depth;
+        else if (depth > 0 && c == '/' && text.substr(i, 2) == "/*") i = std::min(text.find("*/", i + 2), end - 1);
+        else if (depth > 0 ? c == '"' || c == '\'' || c == '`' : before == '=' && (c == '"' || c == '\'')) {
+            if (depth > 0) {
+                i = past_string(i);
+            } else if (const size_t to = text.find(c, i + 1); to != std::string_view::npos) {  // (a value has no escapes, and may be of several lines)
+                i = to;
+            }
+        }
+        if (!std::isspace(static_cast<u8>(c))) before = c;
+    }
+    *braces = false;
+    return text.find('>', from);
+}
+
 // The text an object key names around the cursor ("iw", "a(", "ip").
 bool Vim::text_object(Editor& ed, u32 c, bool around, u32 count, u64* lo, u64* hi, bool* linewise) {
     count = std::max<u32>(1, count);
@@ -2602,7 +2636,9 @@ bool Vim::text_object(Editor& ed, u32 c, bool around, u32 count, u64* lo, u64* h
                 size_t n1 = n0;
                 while (n1 < text.size() && (std::isalnum(static_cast<u8>(text[n1])) || std::strchr("-_:.", text[n1]))) ++n1;
                 if (n1 == n0 || !text[n1 - 1]) continue;  // a "<" that starts no tag
-                const size_t gt = text.find('>', n1);
+                if (!closing && n1 < text.size() && !std::strchr(" \t\r\n/><", text[n1])) continue;  // ("i<n;" is none either)
+                bool braces = false;
+                const size_t gt = closing ? text.find('>', n1) : tag_end(text, n1, &braces);
                 if (gt == std::string::npos) break;
                 const std::string_view name(text.data() + n0, n1 - n0);
                 if (closing) {
@@ -2620,7 +2656,7 @@ bool Vim::text_object(Editor& ed, u32 c, bool around, u32 count, u64* lo, u64* h
                 } else if (text[gt - 1] != '/') {  // ("<br/>" stands alone)
                     open.push_back({i, gt + 1, name});
                 }
-                i = gt;
+                if (!braces) i = gt;  // (else on inside them: tags in an attribute's {...} pair off too)
             }
             return false;
         }
@@ -2832,6 +2868,23 @@ bool Vim::text_object(Editor& ed, u32 c, bool around, u32 count, u64* lo, u64* h
 // between, where they are on lines of their own), or for a language
 // without them (Python, Lua) the lines under its header, its closing line
 // ("end") left out.
+namespace {
+
+// The next token of code; a quote that nothing closes (an apostrophe in
+// JSX's text, a string being typed) is a sign, and what is after it is read.
+CodeToken next_token(CodeLexer& lex, std::string_view text) {
+    CodeToken t = lex.next();
+    if (t.kind != CodeToken::kString) return t;
+    const char last = text[t.e - 1];
+    if (t.e - t.s > 1 && (last == '"' || last == '\'' || last == '`')) return t;
+    t.kind = CodeToken::kSign;
+    t.e = t.s + 1;
+    lex.skip_to(t.e);
+    return t;
+}
+
+}  // namespace
+
 bool Vim::scope_object(Editor& ed, const Scope& s, bool around, u64* lo, u64* hi, bool* linewise) {
     const u64 size = ed.buf.size(), a = std::min(s.start, size), b = std::min(s.end, size);
     if (b <= a) return false;
@@ -2857,15 +2910,17 @@ bool Vim::scope_object(Editor& ed, const Scope& s, bool around, u64* lo, u64* hi
     }
     // Where its header ends: at a "{" outside its brackets, a ":" ending a
     // line (Python), or the end of a line outside them that no "{" follows.
+    // (Read as its language's strings, characters and comments go: Rust's 'a
+    // opens nothing, and a brace in a string is none.)
+    const std::string text = ed.buf.text(a, std::min(b + 1, size) - a);
+    CodeLexer lex(text, *code, std::max(s.name_at, a) - a);
     int depth = 0;
     u64 open = kNone, head = kNone;
     constexpr u64 kFar = 1 << 16;
-    for (u64 i = std::max(s.name_at, a); i < b && i - a < kFar; ++i) {
-        const u8 ch = p.at(i);
-        if (ch == '"' || ch == '\'') {
-            for (++i; i < b && p.at(i) != ch && p.at(i) != '\n'; ++i)
-                if (p.at(i) == '\\') ++i;
-        } else if (ch == '(' || ch == '[') {
+    for (CodeToken t = next_token(lex, text); t.kind != CodeToken::kEnd && a + t.s < b && t.s < kFar; t = next_token(lex, text)) {
+        const u64 i = a + t.s;
+        const u8 ch = t.kind == CodeToken::kSign ? p.at(i) : 0;
+        if (ch == '(' || ch == '[') {
             ++depth;
         } else if (ch == ')' || ch == ']') {
             if (depth > 0) --depth;
@@ -2879,11 +2934,11 @@ bool Vim::scope_object(Editor& ed, const Scope& s, bool around, u64* lo, u64* hi
                 head = i;
                 break;
             }
-        } else if (depth == 0 && ch == '\n') {
-            u64 j = i + 1;
+        } else if (depth == 0 && t.kind == CodeToken::kNewline) {
+            u64 j = a + t.e;
             while (j < b && (p.at(j) == ' ' || p.at(j) == '\t' || p.at(j) == '\r' || p.at(j) == '\n')) ++j;
             if (j >= b || p.at(j) != '{') {
-                head = i - 1;
+                head = i;
                 break;
             }
         }
@@ -2891,15 +2946,20 @@ bool Vim::scope_object(Editor& ed, const Scope& s, bool around, u64* lo, u64* hi
     if (open != kNone) {
         u64 close = kNone;
         depth = 0;
-        for (u64 i = open + 1; i < b + 1 && i < size; ++i) {
-            const u8 ch = p.at(i);
-            if (ch == '{') ++depth;
-            else if (ch == '}' && depth-- == 0) {
-                close = i;
+        lex.skip_to(open + 1 - a);
+        for (CodeToken t = next_token(lex, text); t.kind != CodeToken::kEnd; t = next_token(lex, text)) {
+            if (t.kind != CodeToken::kSign) continue;
+            if (text[t.s] == '{') ++depth;
+            else if (text[t.s] == '}' && depth-- == 0) {
+                close = a + t.s;
                 break;
             }
         }
-        if (close == kNone) return false;
+        if (close == kNone) {  // (a brace in what is no string by those rules, a pattern: the last one of what the syntax tree has)
+            const size_t last = text.find_last_not_of(" \t\r\n;,)");
+            if (last == std::string::npos || text[last] != '}' || a + last <= open) return false;
+            close = a + last;
+        }
         const u64 lo_line = ed.buf.line_of(open), hi_line = ed.buf.line_of(close);
         if (hi_line > lo_line + 1 && first_nonblank(ed, hi_line) == close && first_nonblank(ed, lo_line + 1) <= ed.line_end(lo_line + 1)) {
             u64 rest = open + 1;
@@ -2970,23 +3030,16 @@ bool Vim::argument_object(Editor& ed, bool around, u32 count, u64* lo, u64* hi) 
     }
     // Its commas, outside brackets and strings inside it.
     std::vector<u64> seps{a};
-    int depth = 0;
     u64 b = kNone;
-    for (u64 i = a + 1; i < size && i - a < kFar; ++i) {
-        const u8 ch = p.at(i);
-        if (ch == '"' || ch == '\'') {
-            for (++i; i < size && p.at(i) != ch && p.at(i) != '\n'; ++i)
-                if (p.at(i) == '\\') ++i;
-        } else if (opener(ch)) {
-            ++depth;
-        } else if (closer(ch)) {
-            if (depth-- == 0) {
-                b = i;
-                break;
-            }
-        } else if (ch == ',' && depth == 0) {
-            seps.push_back(i);
-        }
+    const std::string text = ed.buf.text(a, std::min(size - a, kFar));
+    CodeLexer lex(text, *code, 1);
+    int depth = 0;
+    for (CodeToken t = next_token(lex, text); t.kind != CodeToken::kEnd && b == kNone; t = next_token(lex, text)) {
+        if (t.kind != CodeToken::kSign) continue;
+        const u8 ch = static_cast<u8>(text[t.s]);
+        if (opener(ch)) ++depth;
+        else if (closer(ch) && depth-- == 0) b = a + t.s;
+        else if (ch == ',' && depth == 0) seps.push_back(a + t.s);
     }
     if (b == kNone) return false;
     seps.push_back(b);
@@ -4295,7 +4348,7 @@ u32 Vim::insert_key(Editor& ed, const VimKey& k) {
             case 't':
             case 'd': {
                 // One level of indentation more, or one fewer, on this line.
-                const u64 line = ed.buf.line_of(ed.cursor()), start = ed.buf.line_start(line);
+                const u64 line = ed.buf.line_of(ed.cursor()), start = ed.buf.line_start(line), end = ed.line_end(line);
                 const u64 cur = ed.cursor();
                 if (k.ch == 't') {
                     ed.replace(start, start, shift);
@@ -4306,11 +4359,11 @@ u32 Vim::insert_key(Editor& ed, const VimKey& k) {
                     const u32 width = shift == "\t" ? ed.tab_width : static_cast<u32>(shift.size());
                     if (p.at(at) == '\t') ++at;
                     else
-                        while (at < cur && at - start < width && p.at(at) == ' ') ++at;
-                    if (at > start && at < cur && p.at(at) >= 0x80) at = ed.prev_char(ed.next_char(at));  // (a space with a mark on it stays)
+                        while (at < end && at - start < width && p.at(at) == ' ') ++at;
+                    if (at > start && at < end && p.at(at) >= 0x80) at = ed.prev_char(ed.next_char(at));  // (a space with a mark on it stays)
                     if (at > start) {
                         ed.replace(start, at, "");
-                        ed.move_to(cur - (at - start), false);
+                        ed.move_to(cur > at ? cur - (at - start) : start, false);  // (the cursor may be in what went, or before it)
                     }
                 }
                 insert_plain_ = false;
