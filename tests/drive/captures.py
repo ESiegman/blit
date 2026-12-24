@@ -103,6 +103,7 @@ def test_table(t):
 def test_filter(t):
     t.init(INIT)
     b = t.blit(sample(t, "mixed.pcap"), size="1500x1000")
+    b("pcapwait;frame")  # (read, however busy the machine is: f asks nothing of a capture that is not)
 
     def ask(typed):
         return "key:f;frame;key:cmd+a;text:%s;key:Return" % typed

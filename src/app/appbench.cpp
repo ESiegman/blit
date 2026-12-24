@@ -47,6 +47,7 @@
 #include "appmatlabjobs.hpp"
 #include "appprecision.hpp"
 #include "apprecovery.hpp"
+#include "appstepcheck.hpp"
 #include "appregs.hpp"
 #include "apprtt.hpp"
 #include "apprails.hpp"
@@ -1094,6 +1095,7 @@ void App::run_script_items(std::string_view& rest, bool inside) {
         if (what == "regs" || what == "reset" || what == "snap") return regs().dump(what);
         if (what == "vectors" || what == "logs" || what == "logplot" || what == "locks") return debug_data().dump(what);
         if (what == "precision" || what == "precisionnotes") return precision().dump(what);
+        if (what == "steps") return step_check().dump();
         if (what == "scriptevents") return script_debug().dump();
         if (what == "irqs" || what == "protection" || what == "rings") return chip().dump(what);
         if (what == "memory") return bram().dump();

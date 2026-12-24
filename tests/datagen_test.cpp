@@ -254,7 +254,14 @@ static void in_texts() {
         }
 }
 
+static void small_floats() {
+    check("8-bit floats", made("table i n=4 format=e4m3"), "0 / 1 / 2 / 3 / ");
+    check("in C, their bits", made("table i+1 n=2 format=e4m3", GenAs::kC).find("0x38, 0x40") != std::string::npos);
+    check("beyond the format", made("table 500+i n=1 format=e4m3"), "448 / ");
+}
+
 int main() {
+    small_floats();
     formats();
     tables();
     sequences();

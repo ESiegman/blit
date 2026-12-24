@@ -8,6 +8,8 @@
 #include <cstring>
 #include <limits>
 
+#include "numformat.hpp"
+
 namespace blit {
 
 namespace {
@@ -56,7 +58,20 @@ bool values(std::string_view b, char kind, u32 size, bool swap, u64 count, std::
     return true;
 }
 
-bool read_npy(std::string_view b, NumArray* out, std::string* why) {
+// Values of a float format NumPy has no kind for (bf16, e4m3).
+bool format_values(std::string_view b, const NumFormat& f, bool swap, u64 count, std::vector<double>* out, std::string* why) {
+    const u32 size = f.bits / 8;
+    if (b.size() / size < count) return *why = "cut short: " + std::to_string(b.size()) + " bytes for " + std::to_string(count) + " values", false;
+    out->resize(count);
+    for (u64 i = 0; i < count; ++i) (*out)[i] = num_value(size == 1 ? static_cast<u8>(b[i]) : load<u16>(b.data() + i * 2, swap), f);
+    return true;
+}
+bool small_float(const std::string& name, NumFormat* f) {
+    std::string why;
+    return num_format_parse(name, f, &why) && f->kind == NumFormat::kFloat && f->bits <= 16;
+}
+
+bool read_npy(std::string_view b, const std::string& dtype, NumArray* out, std::string* why) {
     if (b.size() < 10 || b.substr(0, 6) != "\x93NUMPY") return *why = "not a NumPy array (.npy)", false;
     const int major = static_cast<u8>(b[6]);
     size_t hlen = 0, at = 0;
@@ -87,10 +102,20 @@ bool read_npy(std::string_view b, NumArray* out, std::string* why) {
     u64 count = 1;
     for (const u64 n : a.shape) count *= n;
     if (a.kind == 'b') a.kind = 'u';
-    if (!values(b.substr(at + hlen), a.kind, a.size, swap, count, &a.v, why)) return false;
+    std::string type = descr;
+    if (a.kind == 'V' || (a.kind == 'f' && a.size == 1)) {
+        // (As ml_dtypes writes them: V2 a bfloat16, V1 an 8-bit float it does not say which, f1 an e5m2.)
+        NumFormat f;
+        if (!small_float(dtype.empty() && a.kind == 'f' ? "e5m2" : dtype, &f)) return *why = "the .npy does not say which float of " + std::to_string(a.size * 8) + " bits it holds: add dtype=" + (a.size == 2 ? "bf16" : "e4m3 or dtype=e5m2"), false;
+        if (f.bits != a.size * 8) return *why = "the .npy holds values of " + std::to_string(a.size * 8) + " bits, not " + f.text(), false;
+        if (!format_values(b.substr(at + hlen), f, swap, count, &a.v, why)) return false;
+        a.kind = 'f', type = f.text();
+    } else if (!values(b.substr(at + hlen), a.kind, a.size, swap, count, &a.v, why)) {
+        return false;
+    }
     std::string shape = "(";
     for (size_t i = 0; i < a.shape.size(); ++i) shape += (i ? ", " : "") + std::to_string(a.shape[i]);
-    a.what = "npy " + descr + " " + shape + (a.shape.size() == 1 ? ",)" : ")");
+    a.what = "npy " + type + " " + shape + (a.shape.size() == 1 ? ",)" : ")");
     *out = std::move(a);
     return true;
 }
@@ -139,10 +164,20 @@ bool read_text(std::string_view b, NumArray* out, std::string* why) {
 
 bool array_read(const std::string& name, std::string_view bytes, const std::string& dtype, NumArray* out, std::string* why) {
     const std::string e = ext_of(name);
-    if (e == "npy" || bytes.substr(0, 6) == "\x93NUMPY") return read_npy(bytes, out, why);
+    if (e == "npy" || bytes.substr(0, 6) == "\x93NUMPY") return read_npy(bytes, dtype, out, why);
     if (e == "csv" || e == "txt" || e == "tsv" || e == "dat") return read_text(bytes, out, why);
     std::string t = dtype;
     if (t.empty()) t = e == "f64" || e == "double" ? "f8" : e == "f16" ? "f2" : "f4";
+    if (NumFormat f; small_float(t, &f)) {
+        NumArray a;
+        a.kind = 'f', a.size = f.bits / 8;
+        if (bytes.size() % a.size) return *why = std::to_string(bytes.size()) + " bytes is not a whole number of " + t + " values", false;
+        const u64 count = bytes.size() / a.size;
+        if (!format_values(bytes, f, false, count, &a.v, why)) return false;
+        a.shape = {count}, a.what = "raw " + f.text() + " (" + std::to_string(count) + ",)";
+        *out = std::move(a);
+        return true;
+    }
     if (t.size() < 2 || !std::strchr("fiu", t[0])) return *why = "a raw file's type: f4, f8, i4, u2 ...", false;
     NumArray a;
     a.kind = t[0];
