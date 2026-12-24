@@ -91,10 +91,10 @@ DOMAINS = {
     # HTML as they are drawn, numbers compared, a regular expression tried.
     "data": """httpask tcpclient tlsline sql sqltext sqldb sqldb_sqlite sqldb_postgres xmltree chart diagram diagramtab diagramsave pngwrite sysblocks sysblocksdraw treemapdraw pdfpassage statemachine flowchart sequence gantt pie mindmap classdiagram
         diagramlang diagramsay c4 d2 d2parse plantuml plantumlsequence plantumlgraph plantumlactivity plantumlplan
-        markdown mdparse mathdraw htmldoc matfile datafile arraystore arraytable chunkadvice chunkcodec hdfstore netcdf zarrstore texdata viridis fft audiofile audioview picturestore arraycmp regextest regexengines regexpcre2 inspect noteresultdraw remotetable viewtext selpipe pipechain pipereads pipepage aligntext colourvalue symbolnames numbercol numformat valuedecode datagen filterquant filterread filterwrite mdtable matrixedit tableedit numbuf numplot msgtree msgcbor msgpack msgproto protofile ksyexpr ksyfile ksyread appmessages
+        markdown mdparse mathdraw htmldoc matfile datafile arraystore arraytable chunkadvice chunkcodec hdfstore netcdf zarrstore texdata gfxcapture gfxxml gfxframe gfxpicture gfxpage viridis fft audiofile audioview picturestore arraycmp regextest regexengines regexpcre2 inspect noteresultdraw remotetable viewtext selpipe pipechain pipereads pipepage aligntext colourvalue symbolnames numbercol numformat valuedecode datagen filterquant filterread filterwrite mdtable matrixedit tableedit numbuf numplot msgtree msgcbor msgpack msgproto protofile ksyexpr ksyfile ksyread appmessages
         protowire calcpage calcparts calcsyntax units""",
     # Traces read and indexed: Perfetto's, rocprof's, SystemView's, CSV.
-    "traces": "tracecalls traceindex tracereaders traceperfetto tracecsv tracerocpd tracensys nsysexport traceotf2 ranklinks traceview traceprofile traceuftrace tracefxt tracecpu tracecpufiles sysview systrace itrace itraceetm itraceinsn itracelist itracemtb itraceriscv itraceunit itracewalk",
+    "traces": "tracecalls traceindex rgpfile sqtt tracereaders traceperfetto tracecsv tracerocpd tracensys nsysexport traceotf2 ranklinks traceview traceprofile traceuftrace tracefxt tracecpu tracecpufiles sysview systrace itrace itraceetm itraceinsn itracelist itracemtb itraceriscv itraceunit itracewalk",
     # The build: what the folder builds and runs (run.json, tasks.json,
     # other tools' files, the SDKs, a project's environment), the simulator
     # a task runs.
@@ -174,7 +174,7 @@ DOMAINS = {
         apppicturelink""",
     # The tabs that show data of every kind (a table of any source, a
     # picture, a PDF, a packet capture, a folder's disk use) and the features that open them.
-    "views": """foldercmp diskuse appdiskuse tabletabs imagetabs pdftabs appaudio apparraycmp appjson appsql appimage apptable
+    "views": """foldercmp diskuse appdiskuse tabletabs imagetabs pdftabs appaudio appgraphics apparraycmp appjson appsql appimage apptable
         appcompare appdiagramview appdiagramrun appsyscanvas pcapfields pcapfile pcapfilter pcapstream pcaptabs apppcap""",
     # Network requests written as text (.http files), and their answers.
     "requests": "nettext wsframe nettalk appnetpad",

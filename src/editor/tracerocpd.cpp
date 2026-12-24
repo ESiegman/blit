@@ -34,6 +34,8 @@
 #include "sysview.hpp"
 #include "systrace.hpp"
 #include "tracecpu.hpp"
+#include "gfxcapture.hpp"
+#include "rgpfile.hpp"
 #include "tracereaders.hpp"
 
 namespace blit {
@@ -258,7 +260,7 @@ bool read_rocpd_trace(SqlDb& db, std::stop_token stop, TraceIndex* out, TraceAbo
 }
 
 bool is_trace_path(std::string_view path) {
-    return is_nsys_path(path) || path.ends_with(".otf2") || path.ends_with(".SVDat") || path.ends_with(".svdat") || path.ends_with(".SVdat");
+    return is_nsys_path(path) || path.ends_with(".otf2") || path.ends_with(".rgp") || path.ends_with(".SVDat") || path.ends_with(".svdat") || path.ends_with(".SVdat");
 }
 
 std::unique_ptr<SqlDb> open_trace_db(const std::string& path, std::stop_token stop, std::string* why) {
@@ -317,6 +319,13 @@ bool read_trace_file(const std::string& path, std::stop_token stop, TraceIndex* 
         const TraceFileReader beside = [&](const std::string& name, std::string* bytes, std::string* bad) { return fs_read_whole(path.substr(0, folder) + name, bytes, bad, kFileMost, stop); };
         return read_otf2_trace(text, stem.substr(folder), beside, stop, out, about, why);
     }
+    if (rgp_is(text)) return read_rgp_trace(text, stop, out, about, why);  // (AMD's, a frame's waves)
+    if (gfx_is_rdc(text)) {
+        // (A RenderDoc capture: the AMD profile that can be kept in one.)
+        std::string profile;
+        if (!gfx_rdc_section(text, 6, &profile, why)) return *why = "the capture has no AMD GPU profile in it (" + *why + ")", false;
+        return read_rgp_trace(profile, stop, out, about, why);
+    }
     if (looks_like_sysview(std::string_view(text).substr(0, 4096), path)) return read_sysview_trace(text, out, about, why);  // (SEGGER SystemView's)
     if (looks_like_itrace(text)) return read_itrace(text, out, about, why);  // (a chip's instruction trace, blit's own recording)
     if (looks_like_chrome_trace(std::string_view(text).substr(0, 4096))) return read_chrome_trace(std::move(text), out, about, why);  // (parsed where it is)
@@ -334,7 +343,7 @@ bool read_trace_file(const std::string& path, std::stop_token stop, TraceIndex* 
         if (::localtime_r(&when, &tm)) clock.utc_offset_s = static_cast<i32>(tm.tm_gmtoff);
         return looks_like_strace(head) ? read_strace(text, clock, out, about, why) : read_fs_usage(text, clock, out, about, why);
     }
-    return *why = "not a trace blit reads (a rocpd database, an Nsight Systems report, an OTF2 archive, a Perfetto trace, Chrome trace JSON, a SystemView recording, a uftrace recording, a Fuchsia trace, strace's or fs_usage's output)", false;
+    return *why = "not a trace blit reads (a rocpd database, an Nsight Systems report, an OTF2 archive, an AMD RGP profile, a Perfetto trace, Chrome trace JSON, a SystemView recording, a uftrace recording, a Fuchsia trace, strace's or fs_usage's output)", false;
 }
 
 }  // namespace blit

@@ -418,6 +418,11 @@ the editor (blit), but App: the engines, models and views its features use, the 
 - `fwlibs.cpp, fwlibs.hpp`: Firmware libraries and components (appfwlibs.cpp's "Add a library to the project…")
 - `fwpins.cpp, fwpins.hpp`: The pins a firmware's sources name
 - `gantt.cpp`: Gantt charts and timelines, laid out along time (a Gantt chart's tasks as bars against a date axis) or along a row of periods (a timeline's, each with its ev...
+- `gfxcapture.cpp, gfxcapture.hpp`: A graphics capture's calls (gfxcapture.cpp)
+- `gfxframe.cpp, gfxframe.hpp`: What a captured frame did (gfxframe.cpp), from its calls (gfxcapture.hpp)
+- `gfxpage.cpp, gfxpage.hpp`: Lines in each other shown as a tab's text, opened and shut (gfxpage.cpp)
+- `gfxpicture.cpp, gfxpicture.hpp`: A captured picture's bytes as values (gfxpicture.cpp)
+- `gfxxml.cpp`: A capture as RenderDoc itself writes it out (`renderdoccmd convert -c zip.xml`, or `-c xml`), read into the same model as an .rdc (gfxcapture.hpp)
 - `ghactions.cpp, ghactions.hpp`: GitHub Actions workflows written here
 - `git.cpp, git.hpp`: Git, by running the `git` program.
 - `gitabsorb.cpp, gitabsorb.hpp`: Staged fixes put into the commits they belong to ("Git: Absorb staged fixes into their commits").
@@ -675,6 +680,7 @@ the editor (blit), but App: the engines, models and views its features use, the 
 - `render.cpp, render.hpp`: The renderer: draws a frame (frame.hpp) as cells and a few draws.
 - `report.cpp, report.hpp`: An FPGA tool's report read as what it is
 - `resetcause.cpp, resetcause.hpp`: Why a chip last reset, from the register it keeps the cause in.
+- `rgpfile.cpp, rgpfile.hpp`: AMD's Radeon GPU Profiler files (.rgp, rgpfile.cpp), as its drivers, Mesa's and RenderDoc write them
 - `rtlcheck.cpp, rtlcheck.hpp`: blit's own checks of a design's logic, the same for Verilog and VHDL (rtlmodel.hpp's processes and assignments, whichever reader made them)
 - `rtleval.cpp, rtleval.hpp`: A module's logic worked out, bit by bit, from its source as rtlmodel.hpp reads it, whichever language wrote it
 - `rtlfuzz.cpp, rtlfuzz.hpp`: Coverage-guided fuzzing of RTL (RFUZZ, Laeufer et al., ICCAD 2018), with Verilator
@@ -740,6 +746,7 @@ the editor (blit), but App: the engines, models and views its features use, the 
 - `sqldb_postgres.cpp`: PostgreSQL as sqldb.hpp has databases, through its own psql
 - `sqldb_sqlite.cpp`: SQLite as sqldb.hpp has databases
 - `sqltext.cpp, sqltext.hpp`: SQL as text: a file cut into its statements, what one is (whether it writes, to every row), the database a file names on its first line, and what completes t...
+- `sqtt.cpp, sqtt.hpp`: AMD's thread traces read (sqtt.cpp)
 - `srcgraph.cpp, srcgraph.hpp`: What an HDL build reads, as a graph
 - `srcplan.cpp`: What a build reads, as the file that says so has it
 - `statemachine.cpp, statemachine.hpp`: A state diagram run: a Mermaid stateDiagram's text (one written by hand, or one blit makes of a state machine it read, such as an HDL design's: fsm.hpp) read...
@@ -994,6 +1001,7 @@ the editor (blit): App and its features (app*.cpp, one file per feature), and ma
 - `appgpu.cpp, appgpu.hpp`: "Open a GPU dump…", "Dump the GPU's waves" and "Show the GPU machine's report" (appgpu.cpp)
 - `appgpucheck.cpp, appgpucheck.hpp`: "Check a GPU program for memory errors and races…" (appgpucheck.cpp)
 - `appgpukit.cpp`: The GPU's smaller tools (gpukit.hpp works them out)
+- `appgraphics.cpp, appgraphics.hpp`: Graphics captures (appgraphics.cpp)
 - `apphandoff.cpp, apphandoff.hpp`: Software for the processor in an FPGA design (softproj.hpp makes it)
 - `apphdl.cpp, apphdl.hpp`: The HDL design (apphdl.cpp, apphdlwave.cpp, apphdlnet.cpp, appblocks.cpp, apphdlcheck.cpp, apphdlcdc.cpp, apphdlbits.cpp, appschematic.cpp)
 - `apphdlbits.cpp`: What a slice, a part-select or a concatenation in an HDL source stands for, in the hover (bitslice.hpp)

@@ -33,6 +33,7 @@ bool unpack_xz(std::string_view in, u64 most, std::string* out, u64* used, std::
 bool unpack_lzma(std::string_view in, u64 most, std::string* out, u64* used, std::string* why);  // (.lzma: its 13-byte head first)
 bool unpack_zstd(std::string_view in, u64 most, std::string* out, u64* used, std::string* why);
 bool unpack_lz4_block(std::string_view in, u64 most, std::string* out, std::string* why);  // (no frame about it)
+bool unpack_lz4_next(std::string_view in, size_t from, u64 most, std::string* out, std::string* why);  // (a block after others: its matches may reach back into *out, to `from`)
 bool unpack_lzo_block(std::string_view in, u64 most, std::string* out, std::string* why);  // (LZO1X, the kernel's)
 
 // What the readers here share: a file's integers within its bytes, 0 and

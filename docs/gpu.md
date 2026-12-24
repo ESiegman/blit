@@ -413,7 +413,7 @@ and needs a ROCm it supports (7.2 ran it; 10.1 instrumented no kernel).
 `p` clangd's view, `g` the GPUs, and `o` the occupancy calculator, `s`
 the architectures' figures, `i` a program's code, `n` its other form,
 `c` and `k` the ISA compared, `H` hipify
-shown first, `L` the porting lint, `e` memory errors and races, `M` Omniprobe's memory accesses (`O`
+shown first, `F` a [graphics capture](#graphics-captures), `L` the porting lint, `e` memory errors and races, `M` Omniprobe's memory accesses (`O`
 opens a report), `S` a sweep, `l` a value in each lane.
 
 ## GPU traces across processes, and GPU memory
@@ -517,6 +517,93 @@ be installed.
 A rank whose file is missing or damaged is named, and the rest is shown:
 a file cut off by a job's time limit is read as far as it goes. Score-P's
 profiles (`profile.cubex`) are not traces, and are not read.
+
+## Graphics captures
+
+A RenderDoc capture (`.rdc`) opened in blit, from the file tree, `blit
+frame.rdc` or **Open a graphics capture…** (`\dgF`), is a Capture tab with
+a State tab beside it. Nothing of it is run again, so it needs no GPU, no
+driver and no RenderDoc: a capture made on a Windows machine with one GPU
+opens on a Mac with another.
+
+The **Capture tab** has the frame's draws, dispatches, clears and copies,
+numbered in the order the GPU was given them, in their command buffers,
+render passes and the groups the program named, with what each was of
+(`36 indices × 2 instances`), and every resource by kind with its name and
+size. The **State tab** follows the cursor there:
+
+- **At a draw or a dispatch**: the call and its parameters; what it draws
+  into; the pipeline with its shaders; the vertex and index buffers; the
+  descriptor sets, textures and constants it reads; the blending, depth
+  and other settings; and the calls since the event before it. Pictures of
+  the targets and of the textures are under them.
+- **At a resource**: how it was made, what it held as the frame started,
+  its picture, and each event that uses it. Enter on one goes there.
+
+In both:
+
+| Key | |
+|---|---|
+| Enter | open or shut the line; on a resource's or an event's name in the State tab, go to it |
+| `za` `zo` `zc`, `zR` `zM` | open or shut a line, all of them |
+| `]` `[` | the next, the previous draw or dispatch |
+| Backspace | in the State tab: back to what was shown before |
+| `p`, or Enter on a picture | the picture alone, in a tab of its own: a PNG, or an array of numbers where it is of floats |
+| `m`, `f` | the picture's next level, its next layer or face |
+| `s` | the shader on the line: its GLSL, the source kept in its SPIR-V, else SPIR-V Tools' disassembly (`spirv-dis`), else its bytes |
+| `a` | the AMD profile taken with the capture ([below](#amds-gpu-profiles-rgp)) |
+| `yy` | copy the line's value |
+
+What a capture has depends on its API:
+
+| | Draws, passes, groups | State | Pictures |
+|---|---|---|---|
+| Vulkan, OpenGL | yes | yes | yes |
+| Direct3D 11 and 12, as `.rdc` | the calls' names alone | no | no |
+| Direct3D 11 and 12, as `.zip.xml` | yes | yes | yes |
+
+RenderDoc's own XML export has every API's parameters: `renderdoccmd
+convert -f frame.rdc -o frame.zip.xml -c zip.xml` writes it with a
+`frame.zip` of the buffers, and blit opens the `.zip.xml` (keep the two
+together).
+
+A picture is what the capture holds: what each resource had **as the frame
+started**, or what the program gave it before that. What a target looks
+like after a given draw is not in the file. It takes the draws being run
+again on a GPU, which RenderDoc does. A resource whose
+contents RenderDoc left out, because the frame fills it before it reads it,
+says so. Pictures in ASTC, ETC2 and several-plane video formats are not
+read, and are named.
+
+## AMD's GPU profiles (RGP)
+
+A Radeon GPU Profiler file (`.rgp`), as AMD's Radeon Developer Panel or
+Mesa (`MESA_VK_TRACE=rgp`) writes one, opens in the Trace tab, from the
+file tree or with "Open a trace…". So does an `.rdc` that RenderDoc took a
+profile with. It is read without a GPU and without AMD's tools.
+
+- **The frame**: its command buffers, its render passes and the program's
+  own groups, the pipelines as they were bound, each draw and dispatch from
+  when the GPU was given it until its last wave ended, and the barriers
+  with what each waited for and which caches it emptied.
+- **Each shader engine**: how many waves were at work at once, and a lane
+  to each SIMD with its waves. A wave is put down to the last draw or
+  dispatch the GPU had been given when it started.
+- **The traced waves' instructions**: a profile taken with instruction
+  timing has every instruction of the waves on one SIMD (in Mesa,
+  `RADV_THREAD_TRACE_INSTRUCTION_TIMING`, on unless it is turned off). Each
+  of those waves has a lane: when it issued a vector, scalar, memory or
+  other instruction, and where it stood waiting between two of them.
+
+Times are in the shader's clocks. **Show where the GPU's waves waited**
+(`\pW`) opens a page of them: the clocks spent issuing and waiting after
+each kind of instruction, the longest draws and dispatches with their
+pipelines and waves, each shader engine, and the queues' submissions.
+
+The waves of gfx9 (Vega, and the MI series), gfx11 (RDNA 3) and gfx12
+(RDNA 4) are read. Of a profile of another generation, RDNA 1 and 2 among
+them, the queues' submissions are shown, and it says which it is. A file's
+performance counters are named, not shown.
 
 ## The Compute tab
 

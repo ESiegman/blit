@@ -103,6 +103,7 @@ public:
     // that span chosen in the trace's tab (false: it is closed).
     void trace_calls_pick();
     bool trace_span_go(u64 tab, u32 span);
+    void trace_waits();  // "Show where the GPU's waves waited"
     bool trace_loading() const;
     void trace_layout(FrameDesc& fd);
     bool trace_key(const SDL_KeyboardEvent& k);

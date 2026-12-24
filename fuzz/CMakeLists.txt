@@ -132,12 +132,17 @@ set_source_files_properties(${top}/src/core/remote.cpp PROPERTIES COMPILE_DEFINI
 
 # Each reader's fuzzer (fuzz/targets.cmake).
 function(blit_fuzzer name)
-  cmake_parse_arguments(PARSE_ARGV 1 arg "OPENEXR;MATH;PICTURES;AGENT" "" "")
+  cmake_parse_arguments(PARSE_ARGV 1 arg "OPENEXR;BCDEC;MATH;PICTURES;AGENT" "" "")
   list(TRANSFORM arg_UNPARSED_ARGUMENTS PREPEND ${top}/)
   add_executable(fuzz_${name} ${CMAKE_CURRENT_SOURCE_DIR}/${name}.cpp ${arg_UNPARSED_ARGUMENTS})
   target_link_libraries(fuzz_${name} PRIVATE fuzz_common ZLIB::ZLIB)
   if(arg_OPENEXR)
     target_link_libraries(fuzz_${name} PRIVATE fuzz_openexr)
+  endif()
+  if(arg_BCDEC)
+    target_sources(fuzz_${name} PRIVATE ${top}/third_party/bcdec/bcdec.c)
+    target_include_directories(fuzz_${name} SYSTEM PRIVATE ${top}/third_party/bcdec)
+    target_compile_definitions(fuzz_${name} PRIVATE BCDEC_BC4BC5_PRECISE)
   endif()
   if(arg_MATH)
     target_link_libraries(fuzz_${name} PRIVATE fuzz_microtex)

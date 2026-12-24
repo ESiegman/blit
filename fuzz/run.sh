@@ -54,6 +54,8 @@ seed ble
 seed messages
 seed texture "$top"/tests/images/*.png
 seed audio
+seed graphics "$top"/tests/graphics/*.rdc "$top"/tests/graphics/*.xml
+seed rgp "$top"/tests/graphics/*.rgp
 seed picture "$top"/tests/images/*.png "$top"/tests/images/*.gif "$top"/tests/images/*.svg "$top"/docs/*.png
 seed pdf "$top"/tests/images/*.pdf
 seed fst "$top"/tests/wave/*.fst

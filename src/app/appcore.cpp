@@ -162,6 +162,7 @@
 #include "appfwimage.hpp"
 #include "appaudio.hpp"
 #include "appshader.hpp"
+#include "appgraphics.hpp"
 #include "appbinary.hpp"
 #include "appdoctor.hpp"
 #include "appsysview.hpp"
@@ -2395,6 +2396,7 @@ struct App::Features {
     BinaryFeature binary{core, core, core, core, core, core, core, core};
     AudioFeature audio{core, core, core, core, core, core};
     ShaderFeature shaders{core, core, core, core, core, core, core};
+    GraphicsFeature graphics{core, core, core, core, core, core, core, core};
     FpgaUseFeature fpga_use{core, core, core, core, core, core, core};
     ContainersFeature container_tabs{core, core, core, core, core, core, core};
     ThrowawayFeature throwaways{core, core, core, core, core, core};
@@ -2661,6 +2663,7 @@ NetlistFeature& App::netlist() { return features().netlist; }
 BinaryFeature& App::binary() { return features().binary; }
 AudioFeature& App::audio() { return features().audio; }
 ShaderFeature& App::shaders() { return features().shaders; }
+GraphicsFeature& App::graphics() { return features().graphics; }
 ContainersFeature& App::container_tabs() { return features().container_tabs; }
 ThrowawayFeature& App::throwaways() { return features().throwaways; }
 SlurmFeature& App::slurm() { return features().slurm; }
@@ -2941,6 +2944,7 @@ bool App::feature_busy(std::string_view which) const {
     if (which == "binary") return features_->binary.busy();
     if (which == "audio") return features_->audio.busy();
     if (which == "shaders") return features_->shaders.busy();
+    if (which == "graphics") return features_->graphics.busy();
     if (which == "fpga use") return features_->fpga_use.busy();
     if (which == "floorplan") return features_->floorplan.busy();
     if (which == "netlist") return features_->netlist.busy();

@@ -12,7 +12,7 @@ list(FILTER blit_fuzz_agentcore EXCLUDE REGEX "/(timeline|wave|waveila|wavewire|
 set(blit_fuzz_common src/agentcore/timeline.cpp src/agentcore/wave.cpp src/agentcore/waveila.cpp src/core/waveanalog.cpp src/agentcore/wavewire.cpp src/agentcore/wavefst.cpp
     src/core/missing.cpp)
 # Each is fuzz/NAME.cpp with the sources its reader needs more than those,
-# OPENEXR for those that read through OpenEXRCore and zstd, MATH for those
+# OPENEXR for those that read through OpenEXRCore and zstd, BCDEC for BC1 to BC7, MATH for those
 # that read through MicroTeX, and PICTURES for
 # those that read through picture.h (ImageIO, CoreGraphics and PDFKit on a
 # Mac; libpng, libjpeg-turbo, giflib, libwebp and poppler's programs
@@ -52,6 +52,9 @@ macro(blit_fuzz_targets)
   # (pictures, documents, dumps and what other programs send)
   blit_fuzzer(texture src/editor/texdata.cpp OPENEXR)
   blit_fuzzer(audio src/editor/audiofile.cpp src/base/strutil.cpp)
+  blit_fuzzer(graphics src/editor/gfxcapture.cpp src/editor/gfxframe.cpp src/editor/gfxpage.cpp src/editor/gfxpicture.cpp src/editor/gfxxml.cpp src/editor/texdata.cpp src/editor/xmltree.cpp src/archive/archive.cpp src/archive/unpack.cpp
+    src/archive/unpacklzma.cpp src/core/gunzip.cpp src/core/sizemap.cpp src/base/squarify.cpp src/base/strutil.cpp OPENEXR BCDEC)
+  blit_fuzzer(rgp src/editor/rgpfile.cpp src/editor/sqtt.cpp src/editor/traceindex.cpp src/core/elf.cpp)
   blit_fuzzer(picture PICTURES)
   blit_fuzzer(pdf PICTURES)
   blit_fuzzer(fst)

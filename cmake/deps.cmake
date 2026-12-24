@@ -69,6 +69,13 @@ add_library(blit_slhdsa STATIC third_party/slh-dsa/slh-dsa.c)
 target_include_directories(blit_slhdsa SYSTEM PUBLIC third_party/slh-dsa)
 target_compile_options(blit_slhdsa PRIVATE -O2 -w)
 
+# bcdec (third_party/bcdec: 0.985, MIT or the Unlicense): the pixels of
+# block-compressed textures (src/editor/gfxpicture.cpp).
+add_library(blit_bcdec STATIC third_party/bcdec/bcdec.c)
+target_include_directories(blit_bcdec SYSTEM PUBLIC third_party/bcdec)
+target_compile_definitions(blit_bcdec PUBLIC BCDEC_BC4BC5_PRECISE)
+target_compile_options(blit_bcdec PRIVATE -O2 -w)
+
 add_library(blit_sqlite STATIC third_party/sqlite/sqlite3.c)
 target_compile_definitions(blit_sqlite PRIVATE SQLITE_ENABLE_FTS5 SQLITE_OMIT_LOAD_EXTENSION SQLITE_DEFAULT_MEMSTATUS=0 SQLITE_THREADSAFE=2 SQLITE_OMIT_DEPRECATED SQLITE_OMIT_SHARED_CACHE SQLITE_LIKE_DOESNT_MATCH_BLOBS)
 target_include_directories(blit_sqlite SYSTEM INTERFACE third_party/sqlite)
