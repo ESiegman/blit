@@ -4,7 +4,9 @@
 // tabs, and the marks in the text, are the app's (appgit.cpp); what the
 // tab asks of the rest of blit is GitPanel::Host.
 #include "gitpanel.hpp"
+#include "jj.hpp"
 #include "netlog.hpp"
+#include "vcs.hpp"
 
 #include <algorithm>
 #include <climits>
@@ -122,18 +124,6 @@ u32 caret_row(const std::vector<MsgRow>& rows, size_t caret) {
     return r;
 }
 
-// What a file's diff tab shows: what is staged of it, or what is not. (The
-// prefixes are spelt out: a patch of it goes back to git apply, whatever
-// the user's settings for diffs.)
-std::vector<std::string> diff_args(const std::string& rel, bool staged) {
-    std::vector<std::string> args = {"diff", "--no-ext-diff", "--src-prefix=a/", "--dst-prefix=b/"};
-    if (staged) args.push_back("--cached");
-    args.insert(args.end(), {"--", rel});
-    return args;
-}
-
-
-
 // A character as UTF-8 (the graph's are all below U+10000).
 std::string utf8_of(char32_t c) {
     std::string out;
@@ -203,6 +193,7 @@ struct GitPanel::State : GitModel {
     // cherry-pick or a rebase stopped ("": none): taken away again with
     // the field still as it was given when they end without a commit.
     std::string given;
+    std::string noticed;  // what the last status had to say of how it was read (said once)
     // The message: where the next letter goes, its rows as the field shows
     // them (broken at `wrap` columns), and which of them are on show.
     size_t caret = 0;
@@ -238,6 +229,12 @@ std::string git_trim(const std::string& s) {
     const size_t a = s.find_first_not_of(" \t\r\n");
     if (a == std::string::npos) return {};
     return s.substr(a, s.find_last_not_of(" \t\r\n") - a + 1);
+}
+
+// A commit's sign in History's lanes.
+const char* commit_sign(VcsKind kind, u8 marks) {
+    if (kind == VcsKind::kGit) return "\xE2\x97\x8F";  // ●
+    return marks & GitCommit::kWorking ? "@" : marks & GitCommit::kImmutable ? "\xE2\x97\x86" : "\xE2\x97\x8B";  // ◆ ○
 }
 
 // How the last git command went, on the Git tab's rows: wrapped to its
@@ -276,7 +273,7 @@ bool GitPanel::take_status(Git::Result& r) {
         return false;
     }
     g.known = true;
-    const bool moved = r.status.head != g.status.head || r.status.root != g.status.root;
+    const bool moved = r.status.head != g.status.head || r.status.root != g.status.root || r.status.change.parents != g.status.change.parents;
     // (Another repository: the message typed for the last one, and what it
     // said, are not this one's.)
     if (!g.status.root.empty() && r.status.root != g.status.root) {
@@ -290,11 +287,23 @@ bool GitPanel::take_status(Git::Result& r) {
         wrap_message(g.message, g.wrap ? g.wrap : 40, &g.segs);
     }
     g.status = std::move(r.status);
+    // (How it was read, where there is something to say of it: once.)
+    if (g.status.notice != g.noticed) {
+        g.noticed = g.status.notice;
+        if (!g.noticed.empty()) g.note = first_line(g.noticed), g.note_bad = false, g.said = g.noticed != g.note ? g.noticed : std::string();
+    }
     // A merge, a cherry-pick or a rebase that stopped: the message git
     // wrote for its commit in the field, if the field is empty; when it is
     // over without a commit (abandoned), out again if it was not changed.
+    // Jujutsu's change has its message all along: the field has it, until
+    // something else is typed there.
     const bool stopped = g.status.merging || g.status.picking || g.status.rebasing;
-    if (stopped && g.given.empty() && g.message.empty() && !g.status.merge_msg.empty()) {
+    if (g.status.kind == VcsKind::kJj) {
+        const std::string& has = g.status.change.description;
+        const bool untouched = g.message == g.given || g.message == has;
+        if (has != g.given && (untouched || g.message.empty())) set_message(has);
+        if (untouched || g.message == has) g.given = has;
+    } else if (stopped && g.given.empty() && g.message.empty() && !g.status.merge_msg.empty()) {
         g.message = g.given = g.status.merge_msg;
         g.caret = g.message.size();
         g.field_top = 0;
@@ -338,7 +347,13 @@ bool GitPanel::take_status(Git::Result& r) {
 std::string GitPanel::take_action(Git::Result& r) {
     State& g = *s_;
     g.note = r.ok ? r.label + ": done" : r.label + ": " + why_failed(r.text);
-    if (r.ok && !r.text.empty() && r.text.size() < 120 && r.text.find('\n') == std::string::npos) g.note = r.label + ": " + r.text;
+    if (r.ok && !r.text.empty() && r.text.size() < 120 && r.text.find('\n') == std::string::npos) g.note = r.label == "Undo" || r.label == "Redo" ? r.text : r.label + ": " + r.text;
+    // (jj finishes a rebase or a squash whatever conflicts it made: said.)
+    if (const size_t at = r.text.find("New conflicts appeared in "); r.ok && at != std::string::npos) {
+        std::string line = first_line(r.text.substr(at));
+        while (line.ends_with(':')) line.pop_back();
+        g.note = r.label + ": done. " + line + " (Undo takes it back)";
+    }
     g.note_bad = !r.ok;
     g.said.clear();
     if (!r.ok) {
@@ -413,12 +428,11 @@ std::string GitPanel::take_action(Git::Result& r) {
     }
     if (r.ok && (r.label == "Commit" || r.label == "Amend" || r.label == "Stash with the message")) {
         g.given.clear();
-        g.message.clear();
+        set_message({});
         g.caret = 0;
-        g.field_top = 0;
-        wrap_message(g.message, g.wrap ? g.wrap : 40, &g.segs);
         g.field_rows = 1;
     }
+    if (r.ok && r.label == "Describe") g.given = g.message;  // (what the change has now: another's takes its place)
     if (r.label == "New worktree" && !g.new_tree.empty()) {  // made: opened as another tree is (kActOpenTree)
         const std::string tree = std::exchange(g.new_tree, {});
         if (r.ok) return tree;
@@ -431,6 +445,83 @@ bool GitPanel::scanning() const { return s_->scanning; }
 bool GitPanel::take_busy(const std::string& busy) {
     if (busy == s_->busy) return false;
     s_->busy = busy;
+    return true;
+}
+
+const Vcs& GitPanel::vcs() const { return vcs_of(s_->status.kind); }
+
+// The message field's words, and the caret after them.
+void GitPanel::set_message(const std::string& text) {
+    State& g = *s_;
+    g.message = text;
+    g.caret = g.message.size();
+    g.field_top = 0;
+    wrap_message(g.message, g.wrap ? g.wrap : 40, &g.segs);
+}
+
+void GitPanel::ask_message(const std::string& note) {
+    State& g = *s_;
+    host_.show_git();
+    g.input = 1;
+    g.pick(g.first(kRowMessage, 0));
+    g.top = 0;
+    g.note = note;
+    g.note_bad = false;
+}
+
+VcsAsk GitPanel::asked(u32 action, const std::string& arg) const {
+    const State& g = *s_;
+    VcsAsk ask;
+    ask.message = g.message;
+    // Where tags go: the server the branch follows, or else origin.
+    const std::string& up = g.status.upstream;
+    ask.server = g.status.kind == VcsKind::kJj ? (up.find('@') != std::string::npos ? up.substr(up.rfind('@') + 1) : push_remote(g.status))
+                 : up.find('/') != std::string::npos ? up.substr(0, up.find('/')) : "origin";
+    if (!arg.empty()) {
+        ask.of = VcsAsk::kNamed;
+        ask.name = arg;
+        for (const GitEntry& e : g.status.entries)
+            if (e.path == arg) ask.entry = &e;
+        for (const GitBranch& b : g.branches)
+            if (b.name == arg) ask.remote_branch = b.remote;
+        return ask;
+    }
+    const State::Row* row = g.sel >= 0 && static_cast<size_t>(g.sel) < g.rows.size() ? &g.rows[static_cast<size_t>(g.sel)] : nullptr;
+    const u32 i = row ? row->index & ~kStagedBit : 0;
+    switch (row ? row->kind : static_cast<u8>(kRowBlank)) {
+        case kRowEntry: ask.of = VcsAsk::kFile, ask.entry = &g.status.entries[i]; break;
+        case kRowBranch: ask.of = VcsAsk::kBranch, ask.remote_branch = g.branches[i].remote; break;
+        case kRowCommit: ask.of = VcsAsk::kCommit, ask.commit = &g.log[i]; break;
+        case kRowStash: ask.of = VcsAsk::kStash; break;
+        case kRowTag: ask.of = VcsAsk::kTag; break;
+        case kRowTree: ask.of = VcsAsk::kTree; break;
+        case kRowModule: ask.of = VcsAsk::kModule; break;
+        default: break;
+    }
+    if (ask.of != VcsAsk::kNothing) ask.name = g.name_of_row(*row);
+    // (Of a stash: the one named, the one picked, or the latest.)
+    if ((action == kActPop || action == kActApply || action == kActDrop || action == kActShowStash) && ask.of != VcsAsk::kStash) {
+        ask.of = VcsAsk::kStash;
+        ask.name = g.stashes.empty() ? std::string() : g.stashes[0].name;
+    }
+    return ask;
+}
+
+bool GitPanel::take_step(u32 action, VcsStep step) {
+    State& g = *s_;
+    if (!step.handled) return false;
+    if (!step.note.empty()) {
+        g.note = step.note;
+        g.note_bad = step.bad;
+        g.said.clear();
+    }
+    if (step.args.empty() || (!step.ask.empty() && !host_.confirm(step.ask, step.yes.c_str()))) return true;
+    if (!step.net.empty()) net_log(step.net, g.status.root);
+    if (step.switches) g.switching_ns = now_ns();  // (the working set of the branch comes back without asking: appworkset.cpp)
+    if (action == kActNewBranch || action == kActNewTag) g.input = 0;
+    g.busy = step.label;
+    g.note.clear();
+    git_.run(std::move(step.args), step.label, std::move(step.input));
     return true;
 }
 
@@ -478,35 +569,30 @@ void GitPanel::git_do(u32 action, const std::string& arg) {
         g.note.clear();
         git_.run(std::move(args), label, std::move(input));
     };
+    // What the version control program does by itself, in its own words
+    // (vcs.hpp); the rest, here.
+    const VcsAsk ask = asked(action, arg);
+    if (action == kActMerge) g.merging = ask.name;
+    if (take_step(action, vcs().step(action, ask, g.status))) {
+        ++gen_;
+        host_.redraw();
+        return;
+    }
     // The stash an action is about: the one named, the one picked, or the latest.
     auto stash = [&] { return !arg.empty() ? arg : kind == kRowStash ? name : g.stashes.empty() ? std::string() : g.stashes[0].name; };
     auto of_kind = [&](u8 k) { return !arg.empty() || kind == k ? name : std::string(); };
-    // Where tags go: the server the branch follows, or else origin.
-    const std::string server = g.status.upstream.find('/') != std::string::npos ? g.status.upstream.substr(0, g.status.upstream.find('/')) : "origin";
     const std::string full = g.status.root + "/" + name;
     switch (action) {
         case kActCommit: {
             std::string text = arg.empty() ? g.message : arg;
             while (!text.empty() && (text.back() == ' ' || text.back() == '\n' || text.back() == '\t' || text.back() == '\r')) text.pop_back();
             if (text.empty()) {  // it needs saying what the commit is: the message field, in view
-                host_.show_git();
-                g.input = 1;
-                g.pick(g.first(kRowMessage, 0));
-                g.top = 0;
-                g.note = "Type a message for the commit, then " + key_words("Cmd+Enter");
-                g.note_bad = false;
+                ask_message("Type a message for the commit, then " + key_words("Cmd+Enter"));
                 break;
             }
-            bool any_staged = false;
-            u32 known = 0, fresh = 0;
-            for (const GitEntry& e : g.status.entries) any_staged |= e.staged(), known += e.unstaged() && e.index != '?', fresh += e.index == '?';
-            // (Only files git does not know yet: a commit would take nothing,
-            // and git's "On branch main" would be all it said. A merge's
-            // commit takes its resolution, staged or not.)
-            if (!any_staged && !known && !g.status.merging) {
-                g.note = fresh ? "Nothing staged: " + std::to_string(fresh) + (fresh == 1 ? " new file is" : " new files are") + " not in git yet. Stage all (or a file's row, s), then commit"
-                               : std::string("Nothing to commit");
-                g.note_bad = false;
+            VcsStep commit = vcs().commit(text, g.status);
+            if (commit.args.empty()) {
+                take_step(action, std::move(commit));
                 break;
             }
             if (g.scanning) {
@@ -514,28 +600,25 @@ void GitPanel::git_do(u32 action, const std::string& arg) {
                 g.note_bad = false;
                 break;
             }
-            // With nothing staged, a commit takes every change to a file git already knows.
             // (The keyboard stays where it was: in the field, for the next message.)
-            std::vector<std::string> args = any_staged ? std::vector<std::string>{"commit", "-q", "-F", "-"} : std::vector<std::string>{"commit", "-q", "-a", "-F", "-"};
             // A key or token in what it takes: asked first (git.secret_scan).
             // The changes are read and looked at on a worker (a lockfile or
             // a minified bundle is megabytes of them), and the commit made,
             // or asked about, when they have been.
             const std::string root = g.status.root;
-            if (host_.secret_in_commit(root, any_staged, [this, root, args = std::move(args), text](const std::string& secret) mutable {
+            const bool any_staged = std::ranges::any_of(g.status.entries, [](const GitEntry& e) { return e.staged(); });
+            if (host_.secret_in_commit(root, vcs(), any_staged, [this, root, commit](const std::string& secret) mutable {
                     State& h = *s_;
                     h.scanning = false;
                     if (h.note.starts_with("Looking for secrets")) h.note.clear();
                     host_.redraw();
                     if (h.status.root != root) return;  // (another repository since: this commit is not its)
                     if (!secret.empty() && !host_.confirm("This commit has what looks like a secret: " + secret + ". Commit it anyway?", "Commit")) {
-                        h.note = "Not committed: " + secret + " (unstage it, or move it out of the code)";
+                        h.note = "Not committed: " + secret + (vcs().staging() ? " (unstage it, or move it out of the code)" : " (move it out of the code)");
                         h.note_bad = true;
                         return;
                     }
-                    h.busy = "Commit";
-                    h.note.clear();
-                    git_.run(std::move(args), "Commit", text + "\n");
+                    take_step(kActCommit, std::move(commit));
                 })) {
                 g.scanning = true;
                 g.note = "Looking for secrets in the changes\xE2\x80\xA6";
@@ -543,9 +626,10 @@ void GitPanel::git_do(u32 action, const std::string& arg) {
                 host_.redraw();
                 break;
             }
-            run(std::move(args), "Commit", text + "\n");
+            take_step(action, std::move(commit));
             break;
         }
+        case kActDescribe: ask_message("Type what the change does, then Describe the change"); break;
         case kActAmend: {
             // The last commit made again: with what is staged, and the
             // field's words as its message, or its own if the field is
@@ -562,16 +646,8 @@ void GitPanel::git_do(u32 action, const std::string& arg) {
             bool any_staged = false;
             for (const GitEntry& e : g.status.entries) any_staged |= e.staged();
             if (text.empty() && !any_staged) {
-                g.message = g.status.head_message;
-                g.caret = g.message.size();
-                g.field_top = 0;
-                wrap_message(g.message, g.wrap ? g.wrap : 40, &g.segs);
-                host_.show_git();
-                g.input = 1;
-                g.pick(g.first(kRowMessage, 0));
-                g.top = 0;
-                g.note = "The last commit's message: change it, then Amend again";
-                g.note_bad = false;
+                set_message(g.status.head_message);
+                ask_message("The last commit's message: change it, then Amend again");
                 break;
             }
             if (!g.status.upstream.empty() && g.status.ahead == 0 &&
@@ -629,11 +705,6 @@ void GitPanel::git_do(u32 action, const std::string& arg) {
                 run({"bisect", "run", "sh", "-c", arg}, "Bisect run");
             }
             break;
-        case kActBisectReset: run({"bisect", "reset"}, "End bisect"); break;
-        case kActPull:
-            net_log("git pull", g.status.root);
-            run({"pull", "--no-edit"}, "Pull");
-            break;
         case kActPush:
         case kActForcePush: {
             // A branch that follows nothing yet is published under its own
@@ -650,63 +721,30 @@ void GitPanel::git_do(u32 action, const std::string& arg) {
                     break;
                 }
                 if (remote.empty()) {
-                    g.note = "No remote to push to: git remote add NAME URL adds one";
+                    g.note = std::string("No remote to push to: ") + (vcs().kind() == VcsKind::kJj ? "jj git remote add NAME URL adds one" : "git remote add NAME URL adds one");
                     g.note_bad = true;
                     break;
                 }
             }
+            VcsStep push = vcs().push(remote, force, g.status);
             if (force) {  // (asked first, unless it was just offered for a push turned down)
                 const std::string there = g.status.upstream.empty() ? remote : g.status.upstream;
                 const std::string what = g.status.branch.empty() ? std::string("HEAD") : g.status.branch;
-                if (arg != "asked" && !host_.confirm("Force push " + what + " to " + there + "? What " + there + " has is replaced by this branch; it stops if the server has commits not fetched here.", "Force Push"))
-                    break;
-                net_log("git push --force-with-lease", g.status.root);
-                g.forced = g.status.upstream.empty() ? std::vector<std::string>{"push", "--force-with-lease", "--force-if-includes", "-u", remote, "HEAD"}
-                                                     : std::vector<std::string>{"push", "--force-with-lease", "--force-if-includes"};
-                run(g.forced, "Force push");
-                break;
+                if (arg != "asked") {
+                    push.ask = "Force push " + what + " to " + there + "? What " + there + " has is replaced by this branch; it stops if the server has commits not fetched here.";
+                    push.yes = "Force Push";
+                }
+                g.forced = push.args;
             }
-            net_log("git push", g.status.root);
             g.pushed_to = remote;
-            if (g.status.upstream.empty()) run({"push", "-u", remote, "HEAD"}, "Push");
-            else run({"push"}, "Push");
+            take_step(action, std::move(push));
             break;
         }
-        case kActFetch:
-            net_log("git fetch", g.status.root);
-            run({"fetch", "--all", "--prune"}, "Fetch");
-            break;
         case kActCancel: git_.cancel(); break;
-        case kActAbortMerge: run({"merge", "--abort"}, "Abort merge"); break;
-        case kActStage:
-            if (!name.empty()) run({"add", "--", name}, "Stage");
-            break;
-        case kActStageAll: run({"add", "-A"}, "Stage all"); break;
-        case kActUnstageAll:  // (the changes stay in the files)
-            if (g.status.head.empty()) run({"rm", "-r", "--cached", "-q", "--", ":/"}, "Unstage all");
-            else run({"reset", "-q"}, "Unstage all");
-            break;
-        case kActUnstage:
-            if (name.empty()) break;
-            if (g.status.head.empty()) {  // no commit yet to go back to
-                run({"rm", "--cached", "-q", "--", name}, "Unstage");
-            } else {
-                std::vector<std::string> args = {"restore", "--staged", "--", name};
-                if (entry && !entry->from.empty()) args.push_back(entry->from);
-                run(std::move(args), "Unstage");
-            }
-            break;
-        case kActDiscard:
-            if (!entry || entry->index == '?') {
-                g.note = "A file git does not know is not thrown away from here (the Files tab can move it to the Trash)";
-                g.note_bad = false;
-                break;
-            }
-            if (host_.confirm("Throw away the changes to " + std::string(name_of(name)) + " that are not staged? This cannot be undone.", "Discard"))
-                run({"restore", "--", name}, "Discard");
-            break;
         case kActIgnore: {
-            if (!entry || entry->index != '?') break;
+            // (Jujutsu has a new file in the change by itself: it is taken out of it again.)
+            const bool taken = entry && vcs().kind() == VcsKind::kJj && entry->work == 'A' && entry->index != '?';
+            if (!entry || (entry->index != '?' && !taken)) break;
             const std::string file = g.status.root + "/.gitignore";
             std::string text, err;
             fs_read(file, &text, 4u << 20);
@@ -726,6 +764,7 @@ void GitPanel::git_do(u32 action, const std::string& arg) {
             g.note = name + " added to .gitignore";
             g.note_bad = false;
             g.ignoring = name;  // (checked in the status this asks for)
+            if (taken) run({"jj", "file", "untrack", jj_file(name)}, "Ignore");
             git_.refresh(Git::kRefreshIgnored);
             break;
         }
@@ -740,40 +779,21 @@ void GitPanel::git_do(u32 action, const std::string& arg) {
                 host_.open_path(full.c_str());
             } else {
                 const bool cached = arg.empty() ? staged_side : !entry->unstaged();
-                host_.open_view(diff_args(name, cached), std::string(name_of(name)) + (cached ? " (staged)" : " (changes)"), cached ? kViewStaged : kViewChanges, name);
+                host_.open_view(vcs().file_diff(name, cached), std::string(name_of(name)) + (cached ? " (staged)" : " (changes)"), cached ? kViewStaged : kViewChanges, name);
             }
-            break;
-        case kActSwitch:
-            if (name.empty()) break;
-            g.switching_ns = now_ns();  // (the working set of the branch comes back without asking: appworkset.cpp)
-            // A branch on a server gets a local one of the same name that follows it.
-            if (row && arg.empty() && kind == kRowBranch && g.branches[row->index].remote) run({"switch", "-q", "--track", name}, "Switch");
-            else run({"switch", "-q", name}, "Switch");
-            break;
-        case kActMerge:
-            if (!name.empty()) g.merging = name, run({"merge", "--no-edit", name}, "Merge");
-            break;
-        case kActDeleteBranch:
-            if (!name.empty() && host_.confirm("Delete the branch " + name + "?", "Delete")) run({"branch", "-d", name}, "Delete branch");
             break;
         case kActNewBranch:
         case kActNewTag: {
-            const bool tag = action == kActNewTag;
-            if (arg.empty()) {  // its name, typed in its row
-                host_.show_git();
-                g.input = tag ? 3 : 2;
-                (tag ? g.tag_name : g.branch_name).clear();
-                g.pick(g.first(kRowAction, action));
-                g.top = 0;
-            } else {
-                if (tag && arg[0] != '-') run({"tag", arg}, "New tag");
-                else g.switching_ns = now_ns(), run({"switch", "-q", "-c", arg}, "New branch");
-                g.input = 0;
-            }
+            const bool tag = action == kActNewTag;  // (its name, typed in its row)
+            host_.show_git();
+            g.input = tag ? 3 : 2;
+            (tag ? g.tag_name : g.branch_name).clear();
+            g.pick(g.first(kRowAction, action));
+            g.top = 0;
             break;
         }
         case kActShowCommit:
-            if (!name.empty()) host_.open_view({"show", "--stat", "--patch", "--no-ext-diff", name}, name, kViewOther, {});
+            if (!name.empty()) host_.open_view(vcs().show(name), name, kViewOther, {});
             break;
         case kActBlame:
             host_.blame_toggle();
@@ -805,66 +825,21 @@ void GitPanel::git_do(u32 action, const std::string& arg) {
             run(std::move(args), action == kActStashAll ? "Stash with new files" : "Stash, keeping the staged");
             break;
         }
-        case kActPop:
-        case kActApply: {
-            const std::string which = stash();
-            if (which.empty()) break;
-            if (action == kActPop) run({"stash", "pop", "-q", which}, "Pop stash");
-            else run({"stash", "apply", "-q", which}, "Apply stash");
-            break;
-        }
-        case kActDrop: {
-            const std::string which = stash();
-            if (!which.empty() && host_.confirm("Drop " + which + "? Its changes are gone with it.", "Drop")) run({"stash", "drop", "-q", which}, "Drop stash");
-            break;
-        }
         case kActShowStash: {
             const std::string which = stash();
-            if (!which.empty()) host_.open_view({"stash", "show", "-p", "--no-ext-diff", which}, which, kViewOther, {});
+            if (!which.empty()) host_.open_view(vcs().show_stash(which), which, kViewOther, {});
             break;
         }
-        // The branch checked out rebased onto another (it asks: the commits
-        // are made anew), a commit cherry-picked from another branch's
-        // history. Either stops at conflicts for them to be settled, staged,
-        // and then continued (or given up).
-        case kActRebase: {
-            const std::string onto = of_kind(kRowBranch);
-            if (onto.empty() || onto == g.status.branch) break;
-            const std::string what = g.status.branch.empty() ? std::string("what is checked out") : g.status.branch;
-            if (host_.confirm("Rebase " + what + " onto " + onto + "? Its commits are made again on top of " + onto + ".", "Rebase")) run({"rebase", onto}, "Rebase");
-            break;
-        }
-        case kActContinue:
-            if (g.status.rebasing) run({"rebase", "--continue"}, "Continue rebase");
-            else if (g.status.picking) run({"cherry-pick", "--continue"}, "Continue cherry-pick");
-            break;
-        case kActAbortRebase: run({"rebase", "--abort"}, "Abort rebase"); break;
-        case kActPick: {
-            const std::string commit = of_kind(kRowCommit);
-            if (!commit.empty()) run({"cherry-pick", commit}, "Cherry-pick");
-            break;
-        }
-        case kActAbortPick: run({"cherry-pick", "--abort"}, "Abort cherry-pick"); break;
         case kActShowTag: {
             const std::string tag = of_kind(kRowTag);
-            if (!tag.empty()) host_.open_view({"show", "--stat", "--patch", "--no-ext-diff", tag}, tag, kViewOther, {});
-            break;
-        }
-        case kActPushTag: {
-            const std::string tag = of_kind(kRowTag);
-            if (!tag.empty()) run({"push", server, "refs/tags/" + tag}, "Push tag");
-            break;
-        }
-        case kActDeleteTag: {
-            const std::string tag = of_kind(kRowTag);
-            if (!tag.empty() && host_.confirm("Delete the tag " + tag + " here? (One pushed stays on the server.)", "Delete")) run({"tag", "-d", tag}, "Delete tag");
+            if (!tag.empty()) host_.open_view(vcs().show(tag), tag, kViewOther, {});
             break;
         }
         case kActHistory: {
             // The picked branch's commits in History; that branch again (or
             // the one checked out), the checked out one's.
             std::string branch = of_kind(kRowBranch);
-            if (branch == g.log_of || (row && arg.empty() && kind == kRowBranch && g.branches[row->index].current)) branch.clear();
+            if (branch == g.log_of || (vcs().staging() && row && arg.empty() && kind == kRowBranch && g.branches[row->index].current)) branch.clear();
             g.log_of = branch;
             git_.log_of(branch);
             break;
@@ -913,7 +888,6 @@ void GitPanel::git_do(u32 action, const std::string& arg) {
             if (host_.confirm("Remove the worktree at " + name + "? (Its branch stays.)", "Remove")) run({"worktree", "remove", name}, "Remove worktree");
             break;
         }
-        case kActSubmodules: run({"submodule", "update", "--init", "--recursive"}, "Update submodules"); break;
         default: break;
     }
     ++gen_;
@@ -945,19 +919,9 @@ void GitPanel::git_rows() {
         // each thing to do (reached with Up and Down like the files), then
         // how the last of them went.
         for (u32 k = 0; k < std::max<u32>(1, g.field_rows); ++k) g.rows.push_back({kRowMessage, k});
-        // (Pull, Push and Fetch only where there is a remote to do them
-        // with; Amend and Stash only where there is a commit.)
-        const bool remote = !g.status.origin.empty() || !g.status.upstream.empty() || std::ranges::any_of(g.branches, [](const GitBranch& b) { return b.remote; });
-        const bool born = !g.status.head.empty();
-        for (const u32 a : {kActCommit, kActAmend, kActPull, kActPush, kActFetch, kActStageAll, kActStash, kActNewBranch, kActNewTag, kActBlame})
-            if ((remote || (a != kActPull && a != kActPush && a != kActFetch)) && (born || (a != kActAmend && a != kActStash && a != kActNewTag)))
-                g.rows.push_back({kRowAction, a});
-        if (g.status.merging) g.rows.push_back({kRowAction, kActAbortMerge});
-        if (g.status.rebasing || g.status.picking) g.rows.push_back({kRowAction, kActContinue});
-        if (g.status.rebasing) g.rows.push_back({kRowAction, kActAbortRebase});
-        if (g.status.picking) g.rows.push_back({kRowAction, kActAbortPick});
-        if (g.status.bisect.on)
-            for (const u32 a : {kActBisectGood, kActBisectBad, kActBisectSkip, kActBisectRun, kActBisectReset}) g.rows.push_back({kRowAction, a});
+        const bool remote = !g.status.origin.empty() || !g.status.upstream.empty() || (g.status.kind == VcsKind::kJj && !g.status.remotes.empty()) ||
+                            std::ranges::any_of(g.branches, [](const GitBranch& b) { return b.remote; });
+        for (const u32 a : vcs().rows(g.status, remote)) g.rows.push_back({kRowAction, a});
         if (!g.busy.empty()) g.rows.push_back({kRowNote, 0});
         else  // (how the last went, whole: on as many rows as it takes)
             for (u32 k = 0; k < note_lines(g.note, g.said, g.wrap).size(); ++k) g.rows.push_back({kRowNote, k});
@@ -1045,17 +1009,21 @@ void GitPanel::git_panel_draw(TextBox& box, bool focused) {
         std::string counts;
         if (g.status.ahead) counts = "\xE2\x86\x91" + std::to_string(g.status.ahead);
         if (g.status.behind) counts += (counts.empty() ? "\xE2\x86\x93" : " \xE2\x86\x93") + std::to_string(g.status.behind);
-        const char* state = g.status.rebasing ? "rebasing" : g.status.picking ? "cherry-picking" : g.status.merging ? "merging" : nullptr;
+        const bool jj = g.status.kind == VcsKind::kJj;
+        const GitStatus::Change& change = g.status.change;
+        const char* state = jj ? (change.conflict ? "conflict" : change.divergent ? "divergent" : change.empty ? "empty" : nullptr) : g.status.rebasing ? "rebasing" : g.status.picking ? "cherry-picking" : g.status.merging ? "merging" : nullptr;
         // (its pull request's checks, where it has one on GitHub)
         const std::string pr = g.status.branch.empty() ? std::string() : host_.branch_pr(g.status.root, g.status.branch);
         if (!pr.empty()) counts += (counts.empty() ? "" : "  ") + pr;
         const u32 tail = (counts.empty() ? 0 : width_of(counts) + 1) + (state ? width_of(state) + 1 : 0);
         // A branch sign, the status bar's: Powerline's where the font has it, else ⎇.
-        u32 c = put(box, font, 1, 0, font.has(0xE0A0) ? "\xEE\x82\xA0 " : "\xE2\x8E\x87 ", ink::kMuted);
-        const std::string branch = g.status.branch.empty() ? "(no branch) " + g.status.head : g.status.branch;
+        // (Of a Jujutsu repository, the change being worked on, then the nearest bookmark.)
+        u32 c = jj ? put(box, font, 1, put(box, font, 1, 0, "@ ", ink::kMuted), change.id, ink::kAccentStrong) + 1
+                   : put(box, font, 1, 0, font.has(0xE0A0) ? "\xEE\x82\xA0 " : "\xE2\x8E\x87 ", ink::kMuted);
+        const std::string branch = !g.status.branch.empty() ? g.status.branch : jj ? std::string("(no bookmark)") : "(no branch) " + g.status.head;
         c = put(box, font, 1, c, fit_text(branch, cols > c + tail ? cols - c - tail : 1), ink::kText);
         if (!counts.empty()) c = put(box, font, 1, c + 1, counts, ink::kMuted);
-        if (state) put(box, font, 1, c + 1, state, ink::kWarning);
+        if (state) put(box, font, 1, c + 1, state, jj && !change.conflict && !change.divergent ? ink::kMuted : ink::kWarning);
     }
 
     g.top = std::min<u32>(g.top, g.rows.size() > g.body_rows ? static_cast<u32>(g.rows.size()) - g.body_rows : 0);
@@ -1168,6 +1136,12 @@ void GitPanel::git_panel_draw(TextBox& box, bool focused) {
             case kActInit: label = "Make it a repository"; key = "git init"; break;
             default: break;
         }
+        // (What Jujutsu calls it, and what of it there is to do there.)
+        if (g.status.repo)
+            if (std::string own = vcs().label(a, g.status, g.message); !own.empty()) {
+                label = std::move(own);
+                in = a == kActCommit ? (vcs().commit("-", g.status).args.empty() ? ink::kMuted : ink::kAccentStrong) : a == kActUndo && g.status.change.undo.empty() ? ink::kMuted : ink::kText;
+            }
         const std::string keys = a == kActInit ? std::string(key) : key_symbols(key, font);
         const u32 key_w = width_of(keys);
         put(box, font, r, 0, fit_text(label, cols > key_w + 2 ? cols - key_w - 2 : cols), in);
@@ -1184,7 +1158,7 @@ void GitPanel::git_panel_draw(TextBox& box, bool focused) {
                 break;
             case kRowAction:
                 if (row.index == kActNewBranch && g.input == 2) {
-                    field(r, g.branch_name, "Branch name", focused, {"Enter", "make it"});
+                    field(r, g.branch_name, vcs().kind() == VcsKind::kJj ? "Bookmark name" : "Branch name", focused, {"Enter", "make it"});
                     lit = false;
                 } else if (row.index == kActNewTag && g.input == 3) {
                     field(r, g.tag_name, "Tag name", focused, {"Enter", "make it"});
@@ -1213,9 +1187,9 @@ void GitPanel::git_panel_draw(TextBox& box, bool focused) {
                 else
                     for (const GitEntry& e : g.status.entries) n += row.index == kSecConflicts ? e.conflict : row.index == kSecStaged ? e.staged() : e.unstaged();
                 put(box, font, r, 0, g.fold[row.index] ? "\xE2\x96\xB8" : "\xE2\x96\xBE", ink::kMuted);  // a small triangle, right or down
-                u32 c = put(box, font, r, 2, kSections[row.index], ink::kHeading);
+                u32 c = put(box, font, r, 2, row.index == kSecBranches && vcs().kind() == VcsKind::kJj ? "Bookmarks" : kSections[row.index], ink::kHeading);
                 if (row.index == kSecHistory && !g.log_of.empty())
-                    c = put(box, font, r, c + 1, fit_text(g.log_of == "--all" ? "all branches" : g.log_of, cols > c + 6 ? cols - c - 6 : 1), ink::kText);
+                    c = put(box, font, r, c + 1, fit_text(g.log_of == "--all" ? (vcs().kind() == VcsKind::kJj ? "every change" : "all branches") : g.log_of, cols > c + 6 ? cols - c - 6 : 1), ink::kText);
                 if (row.index == kSecHistory && !g.log_find.empty())
                     c = put(box, font, r, c + 1, fit_text("\xE2\x80\x9C" + g.log_find + "\xE2\x80\x9D", cols > c + 6 ? cols - c - 6 : 1), ink::kAccent);
                 if (row.index == kSecHistory && g.status.bisect.on) {  // the bisect: the commit to try and how many are left, or the first bad one
@@ -1239,7 +1213,7 @@ void GitPanel::git_panel_draw(TextBox& box, bool focused) {
                 // The name, then the folder it is in, quieter; and on the
                 // picked row and the one under the mouse, at the end, the
                 // sign that stages or unstages it.
-                const bool sign = cols > 8 && (lit || static_cast<int>(r) == hover);
+                const bool sign = vcs().staging() && cols > 8 && (lit || static_cast<int>(r) == hover);
                 const u32 fits = cols > 4 + (sign ? 2 : 0) ? cols - 4 - (sign ? 2 : 0) : 0;
                 // (A new folder git names with its slash: the folder is its
                 // name, and what is before it where it is.)
@@ -1260,6 +1234,7 @@ void GitPanel::git_panel_draw(TextBox& box, bool focused) {
                 if (b.current) put(box, font, r, 2, "*", ink::kAccentStrong);  // the one checked out: where you are
                 const u32 c = put(box, font, r, 4, fit_text(b.name, cols > 4 ? cols - 4 : 0), b.current ? ink::kStrong : b.remote ? ink::kMuted : ink::kText);
                 if (b.current && g.status.head.empty() && c + 16 < cols) put(box, font, r, c + 1, "no commits yet", ink::kMuted);
+                if (b.conflict && c + 10 < cols) put(box, font, r, c + 1, "conflict", ink::kWarning);
                 break;
             }
             case kRowCommit: {  // its lanes, its hash, what points at it, its subject
@@ -1278,7 +1253,9 @@ void GitPanel::git_panel_draw(TextBox& box, bool focused) {
                         if (gr.cells[k] == U' ') continue;
                         // (The commit's dot in the text's ink, bold: a theme's guide inks,
                         // faint on purpose for the lines between, would lose it.)
-                        if (gr.cells[k] == U'\u25CF') put(box, font, r, at, utf8_of(gr.cells[k]), Ink{ink::kText.ink, Font::kBold});
+                        // (Of Jujutsu's changes, as jj log has them: @ the one being
+                        // worked on, a diamond one that is not to be rewritten.)
+                        if (gr.cells[k] == U'\u25CF') put(box, font, r, at, commit_sign(g.status.kind, c.marks), Ink{c.marks & GitCommit::kWorking ? ink::kAccentStrong.ink : ink::kText.ink, Font::kBold});
                         else put(box, font, r, at, utf8_of(gr.cells[k]), tl_guides ? Ink{kInkGuide + gr.lanes[k] % tl_guides, 0} : ink::kMuted);
                     }
                     ++at;
@@ -1288,7 +1265,12 @@ void GitPanel::git_panel_draw(TextBox& box, bool focused) {
                     if (at + 4 >= cols) break;
                     at = put(box, font, r, at, fit_text(ref.name, cols - at - 2), ref.tag ? ink::kWarning : ref.remote ? ink::kMuted : ref.head ? ink::kAccentStrong : ink::kAccent) + 1;
                 }
-                put(box, font, r, at, fit_text(c.subject, cols > at ? cols - at : 0), ink::kText);
+                if (g.status.kind == VcsKind::kJj) {
+                    if (c.marks & GitCommit::kConflict && at + 8 < cols) at = put(box, font, r, at, "conflict", ink::kRemoved) + 1;
+                    if (c.marks & GitCommit::kDivergent && at + 9 < cols) at = put(box, font, r, at, "divergent", ink::kWarning) + 1;
+                    if (c.marks & GitCommit::kEmpty && at + 7 < cols) at = put(box, font, r, at, "(empty)", ink::kMuted) + 1;
+                }
+                put(box, font, r, at, fit_text(c.subject.empty() ? std::string("(no description set)") : c.subject, cols > at ? cols - at : 0), c.subject.empty() ? ink::kMuted : ink::kText);
                 break;
             }
             case kRowStash: {  // its number, and what git called it
@@ -1338,8 +1320,10 @@ void GitPanel::git_panel_draw(TextBox& box, bool focused) {
         const char* what;
         u32 action;
     };
-    Key keys[8];
+    Key keys[12];
     u32 n = 0;
+    std::vector<std::string> own;  // (what own_keys' letters are written as)
+    own.reserve(std::size(keys));
     auto add = [&](const char* k, const char* what, u32 a = kActNone) { keys[n++] = {k, what, a}; };
     const State::Row* picked = g.sel >= 0 && static_cast<size_t>(g.sel) < g.rows.size() ? &g.rows[static_cast<size_t>(g.sel)] : nullptr;
     if (!g.status.repo) {
@@ -1351,6 +1335,13 @@ void GitPanel::git_panel_draw(TextBox& box, bool focused) {
     } else if (g.input == 1) {
         add("Cmd+Enter", "commit", kActCommit);
         add("Tab", "to the list");
+    } else if (const std::vector<VcsKey> theirs = vcs().own_keys() ? vcs().keys(asked(kActNone, {}), g.status) : std::vector<VcsKey>{}; !theirs.empty()) {
+        for (const VcsKey& k : theirs) {
+            if (n + 1 >= std::size(keys)) break;
+            own.push_back(k.key == '\r' ? "Enter" : k.key == '\b' ? "Backspace" : std::string(1, k.key));
+            add(own.back().c_str(), k.what, k.action);
+        }
+        add("Tab", "message");
     } else if (picked && picked->kind == kRowEntry) {
         const GitEntry& e = g.status.entries[picked->index & ~kStagedBit];
         if (picked->index & kStagedBit) {
@@ -1565,6 +1556,18 @@ bool GitPanel::git_panel_key(const SDL_KeyboardEvent& k) {
     const u8 kind = row ? row->kind : static_cast<u8>(kRowBlank);
     const bool plain = !(k.mod & (SDL_KMOD_CTRL | SDL_KMOD_GUI | SDL_KMOD_ALT));
     const bool other = kind == kRowBranch && !g.branches[row->index].current;  // a branch not checked out
+    // Jujutsu's keys for the row (vcs.hpp): the same letters the foot shows.
+    if (vcs().own_keys() && !cmd && !(k.mod & (SDL_KMOD_CTRL | SDL_KMOD_ALT)) && (kind == kRowEntry || kind == kRowBranch || kind == kRowCommit || kind == kRowTag)) {
+        const char pressed = k.key == SDLK_RETURN || k.key == SDLK_KP_ENTER ? '\r' : k.key == SDLK_BACKSPACE || k.key == SDLK_DELETE ? '\b' : k.key >= SDLK_A && k.key <= SDLK_Z ? static_cast<char>(k.key) : '\0';
+        if (pressed || k.key == SDLK_LEFT || k.key == SDLK_RIGHT) {
+            for (const VcsKey& own : vcs().keys(asked(kActNone, {}), g.status))
+                if (own.key == pressed) {
+                    git_do(own.action);
+                    break;
+                }
+            return changed();
+        }
+    }
     switch (k.key) {
         case SDLK_UP: step(-1); return changed();
         case SDLK_DOWN: step(1); return changed();
@@ -1671,7 +1674,16 @@ void GitPanel::git_panel_click(int row, int col, const SDL_MouseButtonEvent& b) 
         if (static_cast<u32>(row) >= g.foot_row || i >= g.rows.size()) return;
         const State::Row r = g.rows[i];
         std::vector<std::pair<std::string, u32>> acts;
-        if (r.kind == kRowBranch) {
+        if (vcs().own_keys() && (r.kind == kRowBranch || r.kind == kRowEntry || r.kind == kRowCommit || r.kind == kRowTag)) {
+            g.pick(static_cast<int>(i));
+            for (VcsKey& k : vcs().keys(asked(kActNone, {}), g.status)) acts.push_back({std::move(k.menu), k.action});
+        } else if (vcs().own_keys() && r.kind == kRowAction && r.index == kActPush) {
+            acts.push_back({vcs().label(kActPush, g.status, {}), kActPush});
+            if (!g.status.branch.empty()) acts.push_back({"Push the change as a new bookmark", kActPushChange});
+            acts.push_back({"Push the bookmarks deleted here", kActPushDeleted});
+        } else if (vcs().own_keys()) {
+            return;
+        } else if (r.kind == kRowBranch) {
             const GitBranch& br = g.branches[r.index];
             if (!br.current) {
                 acts.push_back({"Switch to " + br.name, kActSwitch});
@@ -1711,7 +1723,7 @@ void GitPanel::git_panel_click(int row, int col, const SDL_MouseButtonEvent& b) 
         std::vector<std::string> names;
         std::vector<u32> codes;
         for (auto& [name, act] : acts) names.push_back(std::move(name)), codes.push_back(act);
-        host_.choose_item(g.name_of_row(r).empty() ? std::string("Git") : g.name_of_row(r), std::move(names), [this, codes, i](int k) {
+        host_.choose_item(g.name_of_row(r).empty() || r.kind == kRowAction ? std::string("Git") : g.name_of_row(r), std::move(names), [this, codes, i](int k) {
             if (k < 0 || static_cast<size_t>(k) >= codes.size()) return;
             State& g2 = *s_;
             if (i < g2.rows.size()) g2.pick(static_cast<int>(i));
@@ -1781,7 +1793,7 @@ void GitPanel::git_panel_click(int row, int col, const SDL_MouseButtonEvent& b) 
         case kRowBranch:
             g.input = 0;
             g.pick(static_cast<int>(i));
-            if (b.clicks >= 2 && !g.branches[r.index].current) git_do(kActSwitch);
+            if (b.clicks >= 2 && (!vcs().staging() || !g.branches[r.index].current)) git_do(kActSwitch);
             break;
         case kRowCommit:
         case kRowStash:
@@ -1853,7 +1865,9 @@ void GitPanel::git_command(std::string_view name, const std::string& arg) {
                  {"submodules", kActSubmodules}, {"opentree", kActOpenTree}, {"bisect", kActBisectStart}, {"good", kActBisectGood},
                  {"bad", kActBisectBad},       {"skip", kActBisectSkip},     {"bisectrun", kActBisectRun}, {"bisectreset", kActBisectReset},
                  {"forcepush", kActForcePush}, {"stashall", kActStashAll},   {"stashkeep", kActStashKeep}, {"unstageall", kActUnstageAll},
-                 {"morehistory", kActMoreHistory}};
+                 {"morehistory", kActMoreHistory}, {"describe", kActDescribe}, {"new", kActNewChange},       {"edit", kActEdit},
+                 {"squash", kActSquash},       {"abandon", kActAbandon},     {"undo", kActUndo},           {"redo", kActRedo},
+                 {"movebookmark", kActMoveBookmark}, {"pushchange", kActPushChange},  {"pushdeleted", kActPushDeleted}};
     if (name == "columns") return host_.view_toggle();
     if (name == "find") {  // History searched (nothing: all of it again)
         s_->log_find = arg;
@@ -1869,7 +1883,7 @@ void GitPanel::git_command(std::string_view name, const std::string& arg) {
         return;
     }
     if (name == "staged") {  // (what is staged of a file, in a diff tab)
-        if (s_->status.repo) host_.open_view(diff_args(arg, true), std::string(name_of(arg)) + " (staged)", kViewStaged, arg);
+        if (s_->status.repo && vcs().staging()) host_.open_view(vcs().file_diff(arg, true), std::string(name_of(arg)) + " (staged)", kViewStaged, arg);
         return;
     }
     for (const auto& k : known)
@@ -1888,6 +1902,12 @@ std::string GitPanel::git_graph_dump() {
             const std::string& h = g.log[i].full;
             mark = h == b.bad ? "bad " : std::ranges::find(b.good, h) != b.good.end() ? "good " : std::ranges::find(b.skip, h) != b.skip.end() ? "skip " :
                    !g.status.head.empty() && h.starts_with(g.status.head) ? "try " : "";
+        }
+        if (g.status.kind == VcsKind::kJj) {
+            const u8 m = g.log[i].marks;
+            if (const size_t dot = lanes.find("\xE2\x97\x8F"); dot != std::string::npos) lanes.replace(dot, 3, commit_sign(g.status.kind, m));
+            mark = std::string(m & GitCommit::kConflict ? "conflict " : "") + (m & GitCommit::kDivergent ? "divergent " : "") + (m & GitCommit::kEmpty ? "(empty) " : "") +
+                   (g.log[i].subject.empty() ? "(no description set)" : "");
         }
         out += (i ? "\n" : "") + lanes + (lanes.empty() ? "" : "  ") + mark + g.log[i].subject;
         for (const GitRef& ref : refs_of(g.log[i].refs)) out += std::string(" [") + (ref.tag ? "tag " : "") + ref.name + "]";

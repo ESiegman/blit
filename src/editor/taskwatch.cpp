@@ -154,7 +154,7 @@ bool watch_match(const std::vector<std::string>& globs, std::string_view path) {
 
 std::vector<std::string> watch_skipped(const std::vector<std::string>& globs) {
     std::vector<std::string> out;
-    for (const char* dir : {".git", ".blit", ".pixi", ".venv", ".tox", ".mypy_cache", ".ruff_cache", ".pytest_cache", ".direnv", "__pycache__", "node_modules"})
+    for (const char* dir : {".git", ".jj", ".blit", ".pixi", ".venv", ".tox", ".mypy_cache", ".ruff_cache", ".pytest_cache", ".direnv", "__pycache__", "node_modules"})
         if (std::ranges::none_of(globs, [&](const std::string& g) { return !g.starts_with('!') && ("/" + g + "/").contains("/" + std::string(dir) + "/"); })) out.emplace_back(dir);
     return out;
 }
