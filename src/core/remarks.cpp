@@ -4,8 +4,9 @@
 #include <charconv>
 #include <map>
 
-#include "strutil.hpp"
 #include "addrsrc.hpp"
+#include "json.hpp"
+#include "strutil.hpp"
 
 namespace blit {
 
@@ -106,14 +107,175 @@ std::string demangle_word(const std::string& w) {
     return w;
 }
 
+// ---------------------------------------------------------------- GCC's
+
+constexpr std::string_view kGccRecord = "[{\"format\": \"1\", \"generator\"";
+
+// Past a JSON value at text[at] (which is well formed: its end is only
+// looked for): what a record is, before it is read.
+size_t past_value(std::string_view text, size_t at) {
+    u32 depth = 0;
+    for (; at < text.size(); ++at) {
+        const char c = text[at];
+        if (c == '"') {
+            for (++at; at < text.size() && text[at] != '"'; ++at)
+                if (text[at] == '\\') ++at;
+        } else if (c == '{' || c == '[') {
+            ++depth;
+            continue;
+        } else if (c == '}' || c == ']') {
+            if (depth == 0) return at;  // (the end of what it is in)
+            --depth;
+        } else if (depth || (c != ',' && c != ' ' && c != '\n')) {
+            continue;
+        } else {
+            return at;
+        }
+        if (!depth) return std::min(at + 1, text.size());
+    }
+    return text.size();
+}
+size_t past_comma(std::string_view text, size_t at) {
+    const size_t to = text.find_first_not_of(", \t\r\n", at);
+    return to == std::string_view::npos ? text.size() : to;
+}
+
+void gcc_passes(json::Value list, std::map<std::string, std::string, std::less<>>* names) {
+    for (const json::Value p : list) {
+        names->emplace(std::string(p["id"].str()), std::string(p["name"].str()));
+        gcc_passes(p["children"], names);
+    }
+}
+
+const char* gcc_kind(std::string_view k) { return k == "success" || k == "optimized" ? "Passed" : k == "failure" || k == "missed" ? "Missed" : "Analysis"; }
+
+// Its line breaks as spaces, none at its ends.
+std::string one_line(std::string_view s) {
+    std::string out;
+    for (const char c : s) {
+        const bool space = c == '\n' || c == '\r' || c == '\t' || c == ' ';
+        if (!space) out += c;
+        else if (!out.empty() && out.back() != ' ') out += ' ';
+    }
+    while (!out.empty() && out.back() == ' ') out.pop_back();
+    return out;
+}
+
+void gcc_record(json::Value v, const std::string& pass, bool step, size_t most, std::vector<Remark>* out) {
+    if (out->size() >= most) return;
+    Remark r;
+    const bool scope = v["kind"].str() == "scope";
+    r.kind = gcc_kind(v["kind"].str());
+    r.pass = pass;
+    r.step = step || scope;
+    r.function = demangle_word(std::string(v["function"].str()));
+    const json::Value at = v["location"], count = v["count"];
+    r.file = std::string(at["file"].str());
+    r.line = static_cast<u32>(at["line"].integer()), r.col = static_cast<u32>(at["column"].integer());
+    // (A guess at how often it runs is not a profile's count.)
+    if (const std::string_view q = count["quality"].str(); q == "precise" || q == "adjusted" || q == "auto-fdo" || q == "afdo") r.hotness = static_cast<u64>(std::max<i64>(0, count["value"].integer()));
+    std::string said;
+    for (const json::Value m : v["message"]) {
+        if (m.is_string()) said += m.str();
+        else
+            for (const char* key : {"expr", "stmt", "symtab_node"})
+                if (m[key].is_string()) said += m[key].str();
+    }
+    r.message = one_line(said);
+    if (!r.message.empty()) out->push_back(std::move(r));
+    for (const json::Value c : v["children"]) gcc_record(c, pass, true, most, out);
+}
+
+// GCC's record: [what made it, its passes, its records]. It is large (47 MB
+// for 500 lines of C++), nearly all of it steps: each record's end is found,
+// and only what is asked for is read.
+std::vector<Remark> gcc_json(std::string_view text, size_t most, bool steps) {
+    std::vector<Remark> out;
+    size_t at = past_comma(text, past_value(text, text.find('[') + 1));
+    size_t end = past_value(text, at);
+    json::Doc doc;
+    std::map<std::string, std::string, std::less<>> passes;
+    if (doc.parse(std::string(text.substr(at, end - at)))) gcc_passes(doc.root(), &passes);
+    at = past_comma(text, end);
+    if (at >= text.size() || text[at] != '[') return out;
+    for (at = past_comma(text, at + 1); at < text.size() && text[at] == '{' && out.size() < most; at = past_comma(text, end)) {
+        end = past_value(text, at);
+        const std::string_view r = text.substr(at, end - at);
+        // (Its kind and its pass are said before its message and what is under it.)
+        const auto said = [&](std::string_view key) {
+            const size_t k = r.find(key);
+            return k == std::string_view::npos ? std::string_view() : r.substr(k + key.size(), r.find('"', k + key.size()) - k - key.size());
+        };
+        const auto pass = passes.find(said("\"pass\": \""));
+        const std::string name = pass == passes.end() ? std::string() : pass->second;
+        if (said("\"kind\": \"") == "scope" && (!steps || name != "vect")) continue;
+        if (doc.parse(std::string(r))) gcc_record(doc.root(), name, false, most, &out);
+    }
+    return out;
+}
+
+// A line of -fopt-info's ("a.c:16:23: optimized: loop vectorized"): where its
+// place, its kind and what it says are. A step's is a space further in.
+bool gcc_line(std::string_view l, Remark* r) {
+    for (const std::string_view kind : {": optimized: ", ": missed: ", ": note: "}) {
+        const size_t k = l.find(kind);
+        if (k == std::string_view::npos) continue;
+        const std::string_view place = l.substr(0, k), said = l.substr(k + kind.size());
+        const size_t c = place.rfind(':');
+        const size_t n = c == std::string_view::npos || c == 0 ? std::string_view::npos : place.rfind(':', c - 1);
+        if (n == std::string_view::npos || n == 0) return false;
+        r->line = number(place.substr(n + 1, c - n - 1)), r->col = number(place.substr(c + 1));
+        if (!r->line) return false;
+        r->file = std::string(place.substr(0, n));
+        r->kind = gcc_kind(kind.substr(2, kind.size() - 4));
+        r->step = said.starts_with(' ');
+        r->message = one_line(said);
+        if (r->message.starts_with(' ')) r->message.erase(0, 1);
+        return true;
+    }
+    return false;
+}
+
+std::vector<Remark> gcc_text(std::string_view text, size_t most, bool steps) {
+    std::vector<Remark> out;
+    for (size_t at = 0; at < text.size() && out.size() < most;) {
+        const size_t nl = std::min(text.find('\n', at), text.size());
+        Remark r;
+        if (gcc_line(text.substr(at, nl - at), &r) && (steps || !r.step)) out.push_back(std::move(r));
+        at = nl + 1;
+    }
+    return out;
+}
+
+bool looks_like_gcc_text(std::string_view text) {
+    // (A build's output with such lines among its warnings is a build's output.)
+    for (const std::string_view w : {": warning: ", ": error: "})
+        if (text.substr(0, 1u << 16).find(w) != std::string_view::npos) return false;
+    Remark r;
+    for (int lines = 0; lines < 20 && !text.empty(); ++lines) {  // (its first lines may be of no place)
+        const size_t nl = std::min(text.find('\n'), text.size());
+        if (gcc_line(text.substr(0, nl), &r)) return r.kind != "Analysis" || r.message.find("vectorized") != std::string::npos || r.message.find("===") != std::string::npos;
+        text.remove_prefix(std::min(nl + 1, text.size()));
+    }
+    return false;
+}
+
 }  // namespace
+
+bool remarks_file(std::string_view path) {
+    return std::ranges::any_of(kRemarksEndings, [&](std::string_view e) { return path.ends_with(e); });
+}
 
 bool looks_like_remarks(std::string_view text) {
     const size_t at = text.find_first_not_of(" \t\r\n");
-    return at != std::string_view::npos && text.substr(at).starts_with("--- !");
+    if (at == std::string_view::npos) return false;
+    text.remove_prefix(at);
+    return text.starts_with("--- !") || text.starts_with(kGccRecord) || looks_like_gcc_text(text);
 }
 
-std::vector<Remark> parse_remarks(std::string_view text, size_t most) {
+std::vector<Remark> parse_remarks(std::string_view text, size_t most, bool steps) {
+    if (const size_t first = text.find_first_not_of(" \t\r\n"); first != std::string_view::npos && !text.substr(first).starts_with("--- !"))
+        return text.substr(first).starts_with(kGccRecord) ? gcc_json(text.substr(first), most, steps) : gcc_text(text, most, steps);
     std::vector<Remark> out;
     Remark r;
     bool in = false, args = false;

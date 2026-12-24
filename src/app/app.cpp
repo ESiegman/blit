@@ -113,6 +113,7 @@
 #include "appmemmap.hpp"
 #include "apppasses.hpp"
 #include "appsigsync.hpp"
+#include "appspeed.hpp"
 #include "appsql.hpp"
 #include "appeditorconfig.hpp"
 #include "appdevdocs.hpp"
@@ -2496,6 +2497,7 @@ void App::layout(int w, int h, FrameDesc& fd) {
     lsp().lens_marks(fd);     // how many references each definition on show has
     sql().marks(fd);         // the mistakes its database finds in a .sql file
     signatures().marks(fd);   // the declarations and definitions that no longer match
+    speed().marks(fd);        // what became of the loops, the fields that share a cache line
     prs().marks(fd, *font_);       // a pull request's comments, after their lines
     if (first) {
         history().tick();     // (typed in for a while: a version of it kept)

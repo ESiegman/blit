@@ -2,6 +2,7 @@
 
 #include <format>
 
+#include "gunzip.hpp"
 #include "json.hpp"
 #include "remarks.hpp"
 
@@ -332,6 +333,11 @@ bool read_ips(std::string_view text, const std::function<bool(const std::string&
 
 bool read_problems(std::string_view text, const std::string& path, const std::function<bool(const std::string&)>& exists, std::vector<BuildProblem>* out,
                    std::string* kind) {
+    std::string unpacked;
+    if (is_gzip(text)) {  // (GCC's record of its optimisations)
+        if (!gunzip(std::string(text), &unpacked, 2ull << 30, kind)) return false;
+        text = unpacked;
+    }
     const Where w = where_of(path);
     // macOS's crash report.
     if (path.ends_with(".ips") && read_ips(text, exists, out)) {
@@ -339,7 +345,7 @@ bool read_problems(std::string_view text, const std::string& path, const std::fu
         *kind = "crash report";
         return true;
     }
-    // Clang's optimisation remarks: what it did not do (a missed inlining or
+    // The compiler's optimisation remarks: what it did not do (a missed inlining or
     // vectorisation), a warning at its place; what it did, only in the table
     // of them (App::remarks_open).
     if (looks_like_remarks(text)) {
