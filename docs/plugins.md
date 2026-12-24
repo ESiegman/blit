@@ -5,7 +5,7 @@ Settings, keys, commands and plugins live in `~/.config/blit/init.lua`, in Lua 5
 On this page:
 
 - [Settings](#settings): [The settings screen's file (overrides.conf)](#the-settings-screens-file-overridesconf) · [The layers](#the-layers) · [Theme and font profiles](#theme-and-font-profiles) · [The system's settings](#the-systems-settings) · [A project's own settings](#a-projects-own-settings) · [Trusting a folder](#trusting-a-folder) · [.editorconfig](#editorconfig)
-- [Scripts and plugins](#scripts-and-plugins): [Keys in one place (contexts)](#keys-in-one-place-contexts) · [Key conflicts](#key-conflicts) · [A command's own keys](#a-commands-own-keys) · [Reloading a plugin](#reloading-a-plugin) · [Panels, buttons and the menu](#panels-buttons-and-the-menu) · [Menus, the gutter and the tree](#menus-the-gutter-and-the-tree) · [Documents, completion and hover](#documents-completion-and-hover) · [A wave tab's translators](#a-wave-tabs-translators)
+- [Scripts and plugins](#scripts-and-plugins): [Keys in one place (contexts)](#keys-in-one-place-contexts) · [Key conflicts](#key-conflicts) · [A command's own keys](#a-commands-own-keys) · [Reloading a plugin](#reloading-a-plugin) · [Debugging scripts](#debugging-scripts) · [The scripts' events](#the-scripts-events) · [Panels, buttons and the menu](#panels-buttons-and-the-menu) · [Menus, the gutter and the tree](#menus-the-gutter-and-the-tree) · [Documents, completion and hover](#documents-completion-and-hover) · [A wave tab's translators](#a-wave-tabs-translators)
 - [Example: a droplets panel](#example-a-droplets-panel)
 
 ## Settings
@@ -807,6 +807,61 @@ What should outlive blit itself goes in
 
 A reload asked for from inside the plugin's own Lua waits until that Lua
 has finished.
+
+### Debugging scripts
+
+**Debug init.lua and the plugins** (`\ d , s`) debugs blit's own Lua in the
+window you work in, with no debugger to install; **F5** with init.lua, one
+of its modules or a plugin's file in front does the same. Set a breakpoint
+(F9) in one, and the next time that line runs it stops there: the Debug tab
+shows the variables, the call stack and the tasks, and F10, F7 and
+Shift+F11 step. The keys and the tab are [the debugger's](debug-and-profile.md#breakpoints-f5-and-stepping).
+
+- **The window goes on while a script is stopped.** You type, save and open
+  files as before. The script's time limit (`blit.opt.script.timeout_ms`,
+  `input_timeout_ms`) stands still until you let it go on. The other
+  scripts wait: timers, answers from programs and events come once it goes
+  on, a save is not changed by `BufWritePre`, and a command or a mapping of
+  a script's says that it did not run and where the scripts are stopped.
+- **Breakpoints** take a condition, a hit count and a log message, written
+  in Lua (`n > 10`, `saved {e.file}`). They may use the function's own
+  variables. One on a line with no code moves to the next line that has.
+- **Variables** are the function's locals and what it uses from outside
+  (upvalues), and the globals below them. F2 sets one. The debug console
+  and the watches take any Lua: an expression, or statements.
+- **An error stops too**, where it is raised, before the call is given up,
+  with its message (*Errors that stop a script* under Exceptions in the
+  Debug tab turns that off). An error the script itself catches with
+  `pcall` does not.
+- **Restart** (Cmd+Shift+F5) runs init.lua and the plugins from the start,
+  so a breakpoint in what runs only once stops as well. **Pause** (F6)
+  stops at the next line any script runs. **Stop** (Shift+F5) lets the
+  scripts go on without the debugger.
+
+A view of another program's value (`blit.debug.view`) cannot wait, because
+the debugger is in the middle of showing it: a breakpoint in one does not
+stop, and the debug console says so. While nothing is debugged the scripts run at their full speed.
+
+### The scripts' events
+
+**Show the scripts' events as they happen** (`\ d , e`) opens a tab that
+lists each event the scripts are told of (`BufWritePost`, `CursorMoved`),
+newest last: when it was, the file or name it was for, and each function
+that ran for it, with its plugin, its line and the time it took. What is
+called for something else (a mapping, a command, a timer, a program's end)
+has a row too, and an event that nothing handles is listed as such, so you
+can see that a handler was never called. The same event again and again is
+one row, counted. In the tab:
+
+| | |
+|---|---|
+| Go to the function | Enter |
+| Only the events that ran something, or all | h |
+| Pause, or go on | p |
+| Clear | c |
+
+It is recorded for as long as the tab is open. The time a script was
+stopped by the debugger is left out of its time.
 
 ### Testing a plugin
 

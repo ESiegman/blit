@@ -372,7 +372,7 @@ bool PluginsFeature::plugin_unload(const std::string& name) {
     ScriptUi& s = *script_ui();
     const ScriptUi::PluginInfo* p = s.plugin(name);
     if (!p || !p->loaded) return false;
-    if (s.depth > 0) {  // (not from inside a script: once it has finished)
+    if (s.depth > 0 || s.held) {  // (not from inside a script: once it has finished)
         if (std::ranges::find(s.unload_wanted, name) == s.unload_wanted.end()) s.unload_wanted.push_back(name);
         return true;
     }
@@ -413,7 +413,7 @@ bool PluginsFeature::plugin_reload(const std::string& name, bool announce) {
     ScriptUi& s = *script_ui();
     const ScriptUi::PluginInfo* p = s.plugin(name);
     if (!p) return false;
-    if (s.depth > 0) {
+    if (s.depth > 0 || s.held) {
         if (std::ranges::find(s.reload_wanted, name) == s.reload_wanted.end()) s.reload_wanted.push_back(name);
         return true;
     }
@@ -733,7 +733,7 @@ void PluginsFeature::script_panel_render(const std::string& id, bool force) {
     if (!script_ui() || !script_ui()->L) return;
     ScriptUi& s = *script_ui();
     ScriptUi::Panel* p = s.panel(id);
-    if (!p || (p->rendered && !force)) return;
+    if (!p || (p->rendered && !force) || s.held) return;  // (stopped by the debugger: drawn once it goes on)
     p->rendered = true;
     if (p->render == LUA_NOREF || s.rendering == id) return;
     lua_State* L = s.L;
@@ -1100,7 +1100,7 @@ std::string PluginsFeature::script_ui_dump() {
 // ---------------------------------------------------------------- completion and hover sources
 
 bool PluginsFeature::script_sources(bool hover) const {
-    if (!script_ui() || !script_ui()->L || script_ui()->sources.empty()) return false;
+    if (!script_ui() || !script_ui()->L || script_ui()->sources.empty() || script_ui()->held) return false;
     const std::string lang = docs_.doc_language(*docs_.front_doc());
     return std::ranges::any_of(script_ui()->sources, [&](const ScriptUi::Source& x) { return x.hover == hover && (x.filetypes.empty() || std::ranges::find(x.filetypes, lang) != x.filetypes.end()); });
 }
@@ -1136,14 +1136,15 @@ static void ask_sources(ScriptUi& s, bool hover, u64 doc, u64 at, const std::str
 
 void PluginsFeature::script_complete_ask(u64 anchor) {
     if (!script_sources(false)) return;
-    const Doc& d = *docs_.front_doc();
+    const Doc& d = *docs_.front_doc();  // (not after the first is called: it may close it)
+    const u64 doc = d.id;
     const u64 cur = d.ed.cursor(), line = d.ed.buf.line_of(cur), start = d.ed.buf.line_start(line);
-    const std::string lang = docs_.doc_language(d), word = d.ed.buf.text(anchor, cur - std::min(anchor, cur)), before = d.ed.buf.text(start, cur - start);
+    const std::string lang = docs_.doc_language(d), file = d.ed.path, word = d.ed.buf.text(anchor, cur - std::min(anchor, cur)), before = d.ed.buf.text(start, cur - start);
     auto push_ctx = [&](lua_State* L) {
         lua_createtable(L, 0, 7);
-        lua_pushinteger(L, static_cast<lua_Integer>(d.id));
+        lua_pushinteger(L, static_cast<lua_Integer>(doc));
         lua_setfield(L, -2, "buf");
-        lua_pushlstring(L, d.ed.path.data(), d.ed.path.size());
+        lua_pushlstring(L, file.data(), file.size());
         lua_setfield(L, -2, "file");
         lua_pushlstring(L, lang.data(), lang.size());
         lua_setfield(L, -2, "filetype");
@@ -1156,7 +1157,7 @@ void PluginsFeature::script_complete_ask(u64 anchor) {
         lua_pushlstring(L, before.data(), before.size());
         lua_setfield(L, -2, "before");
     };
-    ask_sources(*script_ui(), false, d.id, anchor, lang, push_ctx, [this](int n, int r, const char* w, const std::string& id) { return script_source_call(n, r, w, id); });
+    ask_sources(*script_ui(), false, doc, anchor, lang, push_ctx, [this](int n, int r, const char* w, const std::string& id) { return script_source_call(n, r, w, id); });
 }
 
 // A completion or hover source called: on the way of typing, so in the
@@ -1179,14 +1180,15 @@ bool PluginsFeature::script_source_call(int nargs, int nres, const char* what, c
 
 void PluginsFeature::script_hover_ask(u64 off, u64 w0, u64 w1, bool mouse) {
     if (!script_sources(true)) return;
-    const Doc& d = *docs_.front_doc();
+    const Doc& d = *docs_.front_doc();  // (not after the first is called: it may close it)
+    const u64 doc = d.id;
     const u64 line = d.ed.buf.line_of(off), start = d.ed.buf.line_start(line);
-    const std::string lang = docs_.doc_language(d), word = w1 > w0 ? d.ed.buf.text(w0, w1 - w0) : std::string();
+    const std::string lang = docs_.doc_language(d), file = d.ed.path, word = w1 > w0 ? d.ed.buf.text(w0, w1 - w0) : std::string();
     auto push_ctx = [&](lua_State* L) {
         lua_createtable(L, 0, 7);
-        lua_pushinteger(L, static_cast<lua_Integer>(d.id));
+        lua_pushinteger(L, static_cast<lua_Integer>(doc));
         lua_setfield(L, -2, "buf");
-        lua_pushlstring(L, d.ed.path.data(), d.ed.path.size());
+        lua_pushlstring(L, file.data(), file.size());
         lua_setfield(L, -2, "file");
         lua_pushlstring(L, lang.data(), lang.size());
         lua_setfield(L, -2, "filetype");
@@ -1199,7 +1201,7 @@ void PluginsFeature::script_hover_ask(u64 off, u64 w0, u64 w1, bool mouse) {
         lua_pushboolean(L, mouse);
         lua_setfield(L, -2, "mouse");
     };
-    ask_sources(*script_ui(), true, d.id, off, lang, push_ctx, [this](int n, int r, const char* w, const std::string& id) { return script_source_call(n, r, w, id); });
+    ask_sources(*script_ui(), true, doc, off, lang, push_ctx, [this](int n, int r, const char* w, const std::string& id) { return script_source_call(n, r, w, id); });
 }
 
 // ---------------------------------------------------------------- documents
@@ -1479,6 +1481,7 @@ std::vector<ContextItem> PluginsFeature::script_context(std::string_view where, 
         if (c.where == where) items.push_back(c);  // (a copy: `when` may change the list)
     for (const ScriptUi::ContextItem& c : items) {
         if (c.when != LUA_NOREF) {
+            if (s.held) continue;  // (a script is stopped by the debugger: none can be asked)
             if (!script_ui() || script_ui()->L != L) return {};
             lua_rawgeti(L, LUA_REGISTRYINDEX, c.when);
             push_ctx(ctx);

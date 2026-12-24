@@ -180,7 +180,7 @@ DOMAINS = {
     # The Build tab and the runs of tasks (builds.cpp), and C and C++'s,
     # CMake's and the compilers' features.
     "runs": "builds appcmake appcxxtools appcxxmodules appclang appcpp appruns",
-    "scripts": "luavalues luabuffer luapack scripthooks scriptstore folderopts httpask pathwatch tcpclient appplugin appplugins",
+    "scripts": "luavalues luabuffer luapack scripthooks scriptstore folderopts httpask pathwatch tcpclient luadebug scripttrace appplugin appplugins appscriptdebug",
     "lsp": "refactorplan headermove signatures signatureedit apprefactor appsigsync applsp appsnippet snippet postfix appspell spell appnumber appdoccomment docstub appencoding appexits symbolfilter usekind",
     # The editor's own tools, beside App's core: the studio frame, Vim's
     # and the find box's sides, the command menu, the folder as text,
@@ -202,7 +202,7 @@ LOGIC_USES = {
     "notebook": "data build", "matlab": "data", "tests": "git build", "fpga": "data build tests devices git",
     "remote": "devices fpga", "terminal": "traces build devices matlab remote git", "forge": "", "docs": "", "notes": "",
     "pages": "data notes", "views": "data gpu", "setup": "matlab fpga", "runs": "build devices fpga terminal",
-    "lsp": "", "scripts": "data build tests setup lsp", "editor": "terminal",
+    "lsp": "", "scripts": "data build tests setup lsp debug", "editor": "terminal",
 }
 FEATURE_USES = {
     "data": "", "ir": "", "traces": "", "build": "", "devices": "", "terminal": "", "python": "", "binary": "",

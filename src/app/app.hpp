@@ -112,6 +112,7 @@ class DesignGraphFeature;
 class CheckpointFeature;
 class CosimFeature;
 class SimDebugFeature;
+class ScriptDebugFeature;
 class CiFeature;
 class FolderCompareFeature;
 class BoardActionsFeature;
@@ -2021,6 +2022,7 @@ private:
     CheckpointFeature& checkpoints();
     CosimFeature& cosim();
     SimDebugFeature& sim_debug();
+    ScriptDebugFeature& script_debug();  // blit's own scripts debugged, their events traced (appscriptdebug.hpp)
     CiFeature& ci();
     FolderCompareFeature& folder_cmp();
     BoardActionsFeature& board_tools();
@@ -2747,6 +2749,31 @@ private:
     // (budget_ms: a shorter time than script.timeout_ms for this call, one
     // on the way of typing: script.input_timeout_ms. 0: the usual.)
     bool script_call(int nargs, int nres, const char* what, float budget_ms = 0);
+    static int script_error(lua_State* L);  // (its message handler: the debugger told, the traceback added)
+    // A script stopped by the debugger (applua.cpp): whether it can wait
+    // where it is, the window run from inside its call until it is let go,
+    // and whether one is stopped (no other script runs meanwhile: one asked
+    // for is refused, script_refused says so, or waits). script_through_: what
+    // is under way now cannot be waited in (a frame being drawn).
+    bool script_can_hold(std::string* why) const;
+    void script_hold();
+    void script_let_go();
+    bool script_waits() const;
+    void script_refused(const std::string& what);
+    void script_traced(int base, const char* what, u64 took, bool failed);
+    void script_hooks();
+    int script_pcall(lua_State* L, int nargs, int nres);
+    std::string script_file_named(const std::string& chunk) const;
+    int script_through_ = 0;
+    struct ScriptThrough {
+        explicit ScriptThrough(App& a) : app(a) { ++app.script_through_; }
+        ~ScriptThrough() { --app.script_through_; }
+        ScriptThrough(const ScriptThrough&) = delete;
+        ScriptThrough& operator=(const ScriptThrough&) = delete;
+        App& app;
+    };
+    u64 script_held_ns_ = 0;         // how long scripts have been stopped, in all (no slowness of theirs)
+    Config* script_cfg_ = nullptr;   // (the settings in effect, while init.lua runs again on top of the defaults)
     // init.lua's serial decoders (blit.serial.decoder): their names; bytes
     // given to one (applua.cpp): 1, else 0 if it failed, -1 if none is named so.
     std::vector<std::string> script_serial_decoders();
@@ -2918,6 +2945,8 @@ private:
     std::string state_json();     // the state the driver's "state" answers: panes, tabs, busy
     u64 script_clock_ns_ = 0;     // the scripts' stopwatch (clock, lap, within): kept from one run to the next
     void run_script(const char* script);
+    void run_script_items(std::string_view& rest, bool inside);  // (held: while a script of blit's is stopped)
+    std::string_view* run_rest_ = nullptr;  // what is left of the script under way
     std::string picture_frames(int ms);  // (for the tests, appbench.cpp: frames drawn in `ms` milliseconds of the main loop)
     friend struct Bench;
 

@@ -846,6 +846,16 @@ if(BLIT_DEV)
   target_link_libraries(blit_luapack_test PRIVATE blit_view blit_lsp blit_lua SDL3::SDL3)
   target_include_directories(blit_luapack_test PRIVATE src/editor src/app)
   add_test(NAME luapack COMMAND blit_luapack_test)
+  # blit's own scripts debugged, by the requests the Debug tab makes (tests/luadebug_test.cpp),
+  # and the events they are told of, listed (tests/scripttrace_test.cpp).
+  add_executable(blit_luadebug_test tests/luadebug_test.cpp src/editor/luadebug.cpp src/editor/logpoints.cpp)
+  target_link_libraries(blit_luadebug_test PRIVATE blit_core blit_lua)
+  target_include_directories(blit_luadebug_test PRIVATE src/editor)
+  add_test(NAME luadebugger COMMAND blit_luadebug_test)
+  add_executable(blit_scripttrace_test tests/scripttrace_test.cpp src/editor/scripttrace.cpp)
+  target_link_libraries(blit_scripttrace_test PRIVATE blit_core)
+  target_include_directories(blit_scripttrace_test PRIVATE src/editor)
+  add_test(NAME scripttrace COMMAND blit_scripttrace_test)
   # Lines aligned, number sequences and columns, tables and matrices edited (tests/columns_test.cpp).
   add_executable(blit_columns_test tests/columns_test.cpp src/editor/aligntext.cpp src/editor/matrixedit.cpp src/editor/mdtable.cpp src/editor/numbercol.cpp)
   target_link_libraries(blit_columns_test PRIVATE blit_core)
@@ -1307,6 +1317,8 @@ if(BLIT_DEV)
     blit_drive_test(luaasync)
     # What scripts keep, their numbers and plots, and pipes.
     blit_drive_test(luadata)
+    # init.lua and the plugins stopped and stepped in the running window, and their events listed.
+    blit_drive_test(luadebug)
     blit_drive_test(start)
     blit_drive_test(targets)
     blit_drive_test(toolwindows)

@@ -154,6 +154,21 @@ def test_a_value_in_its_own_view(t):
         t.check(a + "its members", members, ["a", "value", "next", "value", "next", "value", "next", "prev (shown already)", "prev (shown already)", "prev"])
 
 
+def test_a_view_of_its_own_with_the_scripts_debugged(t):
+    # blit's own scripts debugged beside the program: a breakpoint in the
+    # view does not stop there (the debugger is showing what it gives), and
+    # the debug console says why.
+    setup(t)
+    here(t, "links.c", "cc", "-g", "-O0", "-o", "links", "links.c")
+    t.init(INIT + RING_VIEW)
+    line = (INIT + RING_VIEW)[: (INIT + RING_VIEW).index("  return {")].count("\n") + 1
+    P = "debug:program=" + t.path("here/links") + ";break:23;key:F5;debugwait:stopped;open:" + t.env["BLIT_INIT"] + ";break:%d;" % line
+    P += "command:Debug init.lua and the plugins;debugwait:answers;debugdump;debugpanel;debugpick:sessions:2;debugwait:stopped;open:" + t.path("here/links.c") + ";key:cmd+P;text::22:17;key:Return;"
+    out = t.once(P + "command:Show the value at the cursor in its own view;messagewait:r: ;mdwait;debugpanel;debugpick:sessions:2;debugdump", t.path("here/links.c"), size="1600x900")
+    t.check("both at once", [l for l in out if l.startswith("sessions: ")][0], "sessions: *blit's scripts running, links stopped; running")
+    t.check("shown as ever", [l for l in out if l.startswith("blit: r:")], ["blit: r: 3 rows"])
+    t.check("and why it did not stop", out[-1].partition("; output: ")[2], "not stopped at init.lua:%d: blit was in the middle of showing what it gives, and cannot wait there" % line)
+
 def test_a_linked_list_as_a_graph(t):
     # A list's nodes, each once, and the links between them (forward and back).
     setup(t)

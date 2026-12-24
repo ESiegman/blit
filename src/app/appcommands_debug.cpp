@@ -15,6 +15,7 @@
 #include "appdebugdata.hpp"
 #include "appnotebook.hpp"
 #include "apppytools.hpp"
+#include "appscriptdebug.hpp"
 
 namespace blit {
 
@@ -31,6 +32,8 @@ BLIT_COMMANDS(Debug, 2000) {
     cmds.own("Show the vector registers", {}, [this] { debug_data().vectors_show(); });
     cmds.own("Show what the log points say", {}, [this] { debug_data().logs_show(); });
     cmds.own("Plot the log points' numbers", {}, [this] { debug_data().logs_plot(); });
+    cmds.own("Debug init.lua and the plugins", {}, [this] { script_debug().start(); });
+    cmds.own("Show the scripts' events as they happen", {}, [this] { script_debug().events_show(); });
     cmds.own("Start or continue debugging", {key(SDLK_F5)}, [this] { debug().start(); });
     cmds.own("Stop debugging", {key(SDLK_F5, kS)}, [this] { dbg().debug_command("stop"); });
     cmds.own("Restart debugging", {key(SDLK_F5, kP | kS)}, [this] { dbg().debug_restart(); });

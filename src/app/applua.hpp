@@ -28,6 +28,7 @@
 #include "project.hpp"
 #include "tests.hpp"
 #include "textbox.hpp"
+#include "luadebug.hpp"
 #include "luavalues.hpp"
 #include "scripthooks.hpp"
 #include "utf8.hpp"
@@ -58,6 +59,10 @@ inline int traceback(lua_State* L) {
 // script that runs too long (src/editor/luaapi.cpp).
 void open_api(lua_State* L);
 void count_hook(lua_State* L, lua_Debug* ar);
+// The hook set on a state: every so many instructions, for the time and the
+// memory; every line and call too while the scripts are debugged and there
+// is something to stop at (luadebug.hpp).
+void hook_set(lua_State* L);
 // What a script that went past script.memory_mb is told, after "stopped: "
 // (the plugin named, when it was one's): applua.cpp.
 std::string script_memory_said(const ScriptUi& s, const std::string& who);

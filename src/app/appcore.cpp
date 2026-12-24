@@ -162,6 +162,7 @@
 #include "appdesigngraph.hpp"
 #include "appcheckpoint.hpp"
 #include "appcosim.hpp"
+#include "appscriptdebug.hpp"
 #include "appsimdebug.hpp"
 #include "appjson.hpp"
 #include "appgpu.hpp"
@@ -822,6 +823,9 @@ struct App::Lent final : AppCore {
     void debug_sim(const std::string& root, const std::string& arguments, std::function<void(u64, const std::string&)> stopped) override { app.dbg().debug_sim(root, arguments, std::move(stopped)); }
     bool debug_simulation() override { return app.dbg().debug_simulation(); }
     bool debug_sim_here() override { return app.sim_debug().start_here(); }
+    void debug_scripts(std::function<void(const json::Value&)> serve, const std::function<void(std::function<void(std::string)>)>& begun) override { app.dbg().debug_scripts(std::move(serve), begun); }
+    bool debugging_scripts() override { return app.debug().made() && app.dbg().debugging_scripts(); }
+    bool debug_scripts_here() override { return app.script_debug().start_here(); }
     void debug_python_listen(i64 port, int wait_s) override { app.dbg().debug_py_listen("127.0.0.1", port, wait_s); }
     void term_stop(u64 doc, bool hard) override { app.terms().stop(doc, hard); }
     void matlab_test_diff_show(const std::string& name, const std::string& message) override { app.matlab().test_diff_show(name, message); }
@@ -1988,6 +1992,16 @@ struct App::Lent final : AppCore {
     void script_complete_ask(u64 anchor) override { app.plugins().script_complete_ask(anchor); }
     void script_hover_ask(u64 off, u64 w0, u64 w1, bool mouse) override { app.plugins().script_hover_ask(off, w0, w1, mouse); }
     void script_lsp_answers() override { app.script_lsp_answers(); }
+    bool script_can_hold(std::string* why) override { return app.script_can_hold(why); }
+    void script_hold() override { app.script_hold(); }
+    void script_let_go() override { app.script_let_go(); }
+    void script_hooks() override { app.script_hooks(); }
+    int script_pcall(lua_State* L, int nargs, int nres) override { return app.script_pcall(L, nargs, nres); }
+    void script_again() override {
+        if (app.script_) app.script_->reload = true;
+        post_wake(Wake::kScript);
+    }
+    std::string script_file_named(const std::string& chunk) override { return app.script_file_named(chunk); }
     bool debug_stopped() override { return app.debug().stopped(); }
     bool debug_hover_value(const std::string& expr, std::function<void(std::string value, std::string type)> then) override {
         return app.dbg().debug_hover_value(expr, std::move(then));
@@ -2201,6 +2215,7 @@ struct App::Features {
     CheckpointFeature checkpoints{core, core, core, core, core};
     CosimFeature cosim{core, core, core, core, core, core, core, core, core, core};
     SimDebugFeature sim_debug{core, core, core, core, core, core, core};
+    ScriptDebugFeature script_debug{core, core, core, core, core, core};
     CiFeature ci{core, core, core, core, core, core, core};
     FolderCompareFeature folder_cmp{core, core, core, core, core, core};
     BoardActionsFeature board_tools{core, core, core, core, core, core, core, core};
@@ -2404,6 +2419,7 @@ DesignGraphFeature& App::design_graphs() { return features().design_graphs; }
 CheckpointFeature& App::checkpoints() { return features().checkpoints; }
 CosimFeature& App::cosim() { return features().cosim; }
 SimDebugFeature& App::sim_debug() { return features().sim_debug; }
+ScriptDebugFeature& App::script_debug() { return features().script_debug; }
 CiFeature& App::ci() { return features().ci; }
 FolderCompareFeature& App::folder_cmp() { return features().folder_cmp; }
 BoardActionsFeature& App::board_tools() { return features().board_tools; }

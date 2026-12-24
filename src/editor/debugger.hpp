@@ -172,6 +172,7 @@ public:
         virtual bool ran_there(const std::string& dir) = 0;
         virtual bool run_config_choose(const std::string&) { return false; }  // (debug.chain's next)
         virtual bool sim_debug() { return false; }  // (F5 on an HDL file, nothing else chosen: its project's simulation debugged; false: it says none)
+        virtual bool scripts_debug() { return false; }  // (F5 on one of blit's own Lua scripts, nothing else chosen: the scripts debugged; false: it is none)
         virtual void board_stopped(bool) {}  // (a board's session has stopped, its frames known (true), or ended: the Kernel tab read again)
         // A frame's source that is not here (built in a container, on CI,
         // on another machine): as the paths map has it (paths.map, and those
@@ -239,6 +240,12 @@ public:
     // A simulation line by line, through blit --sim-dap (simdap.cpp), given `arguments`; `stopped` before each stop.
     void debug_sim(const std::string& root, const std::string& arguments, std::function<void(u64, const std::string&)> stopped);
     bool debug_simulation() const;
+    // blit's own scripts debugged, in this process (luadebug.hpp): `serve`
+    // takes the requests, `begun` is given what takes the answers. Beside
+    // what is debugged already. Whether they are.
+    void debug_scripts(std::function<void(const json::Value&)> serve, const std::function<void(std::function<void(std::string)>)>& begun);
+    bool debugging_scripts() const;
+    void debug_scripts_loading();  // a file of theirs is about to be run: their breakpoints said again, for its text as it is now
     // A session's start (appdebug.cpp): the debugger started, then told to
     // launch, to attach to a process, or to open a core file.
     bool debug_open(const std::string& near, const std::string& dir, bool python, const std::string& adapter = {});
