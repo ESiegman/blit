@@ -53,6 +53,7 @@
 #include "textbox.hpp"
 #include "vim.hpp"
 #include "wake.hpp"
+#include "webplots.hpp"
 
 namespace blit {
 
@@ -532,18 +533,7 @@ bool NotebookFeature::cell(CellOp op) {
             Doc* nd = notebooks_.nb_of(d);
             if (!nd || nd != &d) return status_.notify("Not a notebook"), false;
             const std::vector<NotebookCell> model = aligned(notebook_cells(ed.buf.text(0, ed.buf.size())), *d.nb->cells);
-            const std::string name = d.ed.path.empty() ? std::string("notebook") : d.ed.path.substr(d.ed.path.find_last_of("/\\") + 1);
-            const std::string page = k < model.size() && model[k].outputs ? notebook_outputs_html(*model[k].outputs, name + ", cell " + std::to_string(k + 1)) : std::string();
-            if (page.empty()) return status_.notify("The cell has no outputs"), false;
-            const std::string dir = cache_dir() + "/outputs";
-            std::string stem = name.substr(0, name.rfind('.'));
-            for (char& c : stem)
-                if (!std::isalnum(static_cast<unsigned char>(c)) && c != '-' && c != '_') c = '_';
-            const std::string file = dir + "/" + stem + "-cell" + std::to_string(k + 1) + ".html";
-            std::string why;
-            if (!fs_mkdirs(dir, &why) || !fs_write(file, page, &why)) return status_.notify("Could not write " + file + ": " + why, 1), false;
-            panels_.open_url("file://" + file);
-            status_.notify("The cell's outputs, in the browser: " + file);
+            outputs_page(d, k, k < model.size() ? model[k].outputs : nullptr);
             return true;
         }
         case CellOp::kClear:
@@ -655,6 +645,71 @@ bool NotebookFeature::cell(CellOp op) {
     ed.end_group();
     status_.redraw();
     return true;
+}
+
+// A cell's outputs as a page in the browser, from a file here. Those with a
+// plot of Plotly's, Bokeh's or Altair's are first made live by the project's
+// Python, which has their JavaScript (blit_web.py: webplots.hpp), where the
+// notebook is: nothing is fetched to draw one.
+void NotebookFeature::outputs_page(const Doc& d, size_t cell, std::shared_ptr<const std::string> outputs) {
+    const std::string name = d.ed.path.empty() ? std::string("notebook") : d.ed.path.substr(d.ed.path.find_last_of("/\\") + 1);
+    std::string stem = name.substr(0, name.rfind('.'));
+    for (char& c : stem)
+        if (!std::isalnum(static_cast<unsigned char>(c)) && c != '-' && c != '_') c = '_';
+    const std::string dir = cache_dir() + "/outputs", number = std::to_string(cell + 1);
+    const std::string file = dir + "/" + stem + "-cell" + number + ".html", title = name + ", cell " + number;
+    if (!outputs || !web_plots_in(*outputs)) {
+        const std::string page = outputs ? notebook_outputs_html(*outputs, title) : std::string();
+        if (page.empty()) return status_.notify("The cell has no outputs");
+        std::string why;
+        if (!fs_mkdirs(dir, &why) || !fs_write(file, page, &why)) return status_.notify("Could not write " + file + ": " + why, 1);
+        panels_.open_url("file://" + file);
+        return status_.notify("The cell's outputs, in the browser: " + file);
+    }
+    const std::string folder = nb_folder(d, workspace_.default_workdir());
+    const std::optional<PyFound> py = python_.python_known(folder);
+    if (!py) {
+        status_.notify("Looking for the project's Python\xE2\x80\xA6");
+        const u64 id = d.id;
+        return python_.python_when(folder, [this, id, cell, outputs] {
+            if (const Doc* nd = docs_.find_doc(id)) outputs_page(*nd, cell, outputs);
+        });
+    }
+    static constexpr const char* kMaking = "Making the plot's page\xE2\x80\xA6";
+    status_.notify(kMaking);
+    tasks_.job([this, folder, python = py->command, outputs, dir, file, title](std::stop_token stop) -> std::function<void()> {
+        std::string why, out, at = dir, in_there = dir;  // (its folder as blit names it, and as it is named there)
+        if (std::string host, there; split_remote(folder, &host, &there)) {
+            const std::shared_ptr<Remote> r = Remote::get(host);
+            if (!r || !r->wait_ready(kRemoteWaitMs)) why = "not connected to " + host;
+            else in_there = r->cache() + "/outputs", at = remote_prefix(host) + in_there, (void)r->make_dir(in_there, true, &why);
+        }
+        const std::string in = "/web-" + std::to_string(::getpid()) + ".json";
+        std::vector<std::string> notes;
+        std::string page;
+        if (why.empty() && fs_mkdirs(dir, &why) && fs_write(at + "/blit_web.py", web_plots_module(), &why) && fs_write(at + in, *outputs, &why)) {
+            fs_run(folder, python + " " + sh_word(in_there + "/blit_web.py") + " " + sh_word(in_there + in), &out, 120'000, stop);
+            json::Doc got;
+            const size_t from = out.rfind(kWebPlotsMark);  // (after what a login shell may say)
+            if (from != std::string::npos && got.parse(out.substr(from + kWebPlotsMark.size())) && got.root()["outputs"].is_array()) {
+                for (const json::Value n : got.root()["notes"]) notes.emplace_back(n.str());
+                std::string live;
+                json::dump(live, got.root()["outputs"]);
+                page = notebook_outputs_html(live, title);
+            } else {
+                notes.emplace_back("The project's Python (" + python + ") could not make the plot's page");
+            }
+            if (page.empty()) page = notebook_outputs_html(*outputs, title);
+            (void)fs_write(file, page, &why);
+        }
+        return [this, why, notes, file] {
+            status_.unnotify(kMaking);
+            if (!why.empty()) return status_.notify("Could not make the plot's page: " + why, 1);
+            panels_.open_url("file://" + file);
+            if (!notes.empty()) status_.notify(notes.front(), 1);
+            else status_.notify("The cell's outputs, in the browser: " + file);
+        };
+    });
 }
 
 // A place a traceback in a notebook's output names (nbview.cpp's links):
