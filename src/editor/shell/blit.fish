@@ -35,7 +35,7 @@ if string match -qr '^[0-3]\.' -- $version
         printf '\e]133;D;%s\a' $status
     end
     function __blit_preexec --on-event fish_preexec
-        printf '\e]133;C\a'
+        printf '\e]133;C;cmdline_url=%s\a' (string escape --style=url -- "$argv[1]" | string join '')
     end
     # (The prompt marked as it is drawn: wrapped at the first prompt, once
     # config.fish has said what the prompt is.)

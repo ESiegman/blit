@@ -1237,6 +1237,12 @@ std::vector<Leaf> leader_tree() {
     cmd("tk", "previous prompt", "Go to the previous prompt");
     cmd("tj", "next prompt", "Go to the next prompt");
     cmd("to", "select output", "Select the command's output");
+    cmd("tz", "fold output", "Fold the command's output (or show it again)");
+    cmd("tZ", "fold long outputs", "Fold the terminal's long outputs");
+    cmd("tu", "show folded outputs", "Show the terminal's folded outputs");
+    cmd("t/", "filter output\xE2\x80\xA6", "Filter the command's output\xE2\x80\xA6");
+    cmd("ti", "pin output", "Pin the command's output");
+    cmd("t=", "compare with pinned", "Compare the command's output with the pinned one");
 
     group("x", "diagnostics");
     cmd("xx", "problems", "Show Problems");
