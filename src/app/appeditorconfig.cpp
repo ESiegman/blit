@@ -10,6 +10,7 @@
 #include "fsio.hpp"
 #include "git.hpp"
 #include "editorconfig.hpp"
+#include "patchedit.hpp"
 #include "remote.hpp"
 
 namespace blit {
@@ -42,8 +43,9 @@ void EditorConfigFeature::on_save(Doc& d) {
     // editor.trim_trailing where it says nothing. Only on the lines changed
     // since the last commit (or, out of git, since the file was last
     // saved), so that a save does not touch lines nobody edited; every line
-    // with editor.trim_whole_file.
-    const bool trim = ec.trim_trailing == 1 || (ec.trim_trailing == -1 && workspace_.config().trim_trailing);
+    // with editor.trim_whole_file. (Never a patch's: a line's white space
+    // there is the file's, which it would no longer apply to.)
+    const bool trim = !patch_path(d.ed.path) && (ec.trim_trailing == 1 || (ec.trim_trailing == -1 && workspace_.config().trim_trailing));
     if (!trim && !final_newline) return;
     Editor& ed = d.ed;
     bool began = false;

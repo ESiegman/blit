@@ -256,18 +256,27 @@ struct GitMerge {
         Kind kind = kSame;
         Take take = kOpen;
         bool simple = false;
+        bool no_base = false;  // a conflict read from markers that leave the ancestor out (conflictread.hpp)
         u32 b0 = 0, b1 = 0, y0 = 0, y1 = 0, t0 = 0, t1 = 0;  // its lines in each
         std::vector<Span> ys, ts;                             // a conflict's: each side's changes in it
     };
     std::vector<Chunk> chunks;
+    // What an open conflict's markers say in the result, and whether the
+    // base's lines are between them too (as git's diff3 and zdiff3 styles
+    // have them): the file's own markers, where it has any.
+    std::string yours_name = "yours", theirs_name = "theirs", base_name = "base";
+    bool base_markers = false;
     u32 open() const;  // conflicts not resolved
     std::vector<std::string> lines_of(const Chunk& c) const;  // the result's lines for it
     std::string result() const;
 };
 GitMerge merge3(std::string_view base, std::string_view yours, std::string_view theirs);
-// The merge laid out in three columns, theirs, the result and yours, each
-// a third of `cols` (long lines carried on below), the chunks beside each
-// other a row apart; the colours as a diff view's (1: what the result has
+// A conflict's changes on each side (ys, ts), worked out from its lines of
+// the three, and whether it is a simple one.
+void merge_changes(const GitMerge& m, GitMerge::Chunk& c);
+// The merge laid out in three columns, theirs, the result and yours, or in
+// four, the base before them, each as wide as the others in `cols` (long
+// lines carried on below), the chunks beside each other a row apart; the colours as a diff view's (1: what the result has
 // of a change, 2: an open conflict, 3: the titles, 4: muted); and the chunk
 // each row is of (~0u: the titles).
 struct GitMergeView {
@@ -275,10 +284,10 @@ struct GitMergeView {
     std::vector<u32> off;
     std::vector<u8> style;
     std::vector<u32> chunk_of_row;
-    std::vector<GitCode> codes;  // theirs, the result, yours
+    std::vector<GitCode> codes;  // theirs, the result, yours, the base
     std::vector<GitCodeRun> runs;
 };
-void merge_view(const GitMerge& m, u32 cols, u32 tab_width, GitMergeView* out);
+void merge_view(const GitMerge& m, u32 cols, u32 tab_width, GitMergeView* out, bool base = false);
 
 // Who last changed each line.
 struct GitBlame {
@@ -456,7 +465,9 @@ public:
     // Reported as an action, then a status.
     void stage(u64 doc, const std::string& path, std::vector<Piece> pieces, u32 line0, u32 line1, bool stage, std::string label, u8 encoding = 0);
     // A conflicted file's three versions from the index (`path`: its full
-    // path), merged (kMerge, for the document `doc`).
+    // path), merged, or the file's own markers where it was edited since
+    // or git has no conflict there (kMerge, for the document `doc`; its
+    // text is "markers" then).
     void merge(u64 doc, const std::string& path);
     // The branch whose commits a status lists (empty: the one checked out;
     // "--all": every branch's).

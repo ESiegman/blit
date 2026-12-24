@@ -38,6 +38,8 @@ namespace blit {
 class Git;
 struct GitResult;
 struct GitCode;
+struct GitDiff;
+struct GitMerge;
 struct GitCodeRun;
 struct TextBox;
 
@@ -122,6 +124,13 @@ public:
     void open_view(std::vector<std::string> args, const std::string& title, u8 kind, const std::string& path, u32 goto_line = 0);
     void view_toggle();
     void stage_here(bool stage);
+    // The hunk at the cursor (a diff tab's; in a file, its change's there,
+    // in the diff opened for it) in a tab of its own, to be edited; what is
+    // there staged (Cmd+S, :w); and a patch file about to be saved, its
+    // headings made to count its lines (appgithunk.cpp).
+    void hunk_edit();
+    void hunk_save();
+    void patch_saving(Doc& d);
     // Keys: a change's old text's box and what a change's mark offers (first,
     // before anything else has them); a merge's, a rebase's, a blame tab's and
     // a diff tab's (the tab in front's, where the text has the keyboard). A
@@ -147,6 +156,9 @@ public:
     void rebase_start();
     void merge_open(const std::string& full);
     void merge_take(u8 take, bool all_simple);
+    // The common ancestor's column in the merge tabs, shown or not (until
+    // it is asked for: where there is room for four).
+    void merge_base_toggle();
     u64 merge_files(const std::string& local, const std::string& remote, const std::string& base, const std::string& merged);
     // The file's (or, lines, the lines chosen's) history; lines first..last
     // (from 0) of a file's, as git log -L has it; a web link to the lines
@@ -185,8 +197,16 @@ public:
     std::string before_dump();
     std::string rebase_dump();
     std::string merge_dump();
+    std::string line_note_dump();
 
 private:
+    static constexpr std::string_view kHunkLabel = "Stage the edited hunk";
+    // A hunk's tab opened, its colours made again for its text as it is,
+    // and what git said of it.
+    void hunk_open(std::shared_ptr<const std::string> source, std::shared_ptr<const GitDiff> diff, size_t hunk, bool staged, const std::string& name);
+    void hunk_colour(Doc& d);
+    void hunk_sent(bool ok, const std::string& text);
+
     struct Ui;
     // A line of a rebase tab's to-do, read: its action, the commit (an index
     // of the tab's; none for an exec or a break, kept as it is written), and
@@ -231,6 +251,7 @@ private:
     void merge_lay(Doc& d, i64 chunk);
     bool merge_key(const SDL_KeyboardEvent& k);
     void merge_save();
+    u64 merge_alone(const std::string& full, std::shared_ptr<GitMerge> m, const char* then);
     void compare(const std::string& rev, const std::string& rel);
     void blame_then(Doc& d);
 
@@ -269,6 +290,8 @@ private:
     u32 jobs_ = 0;     // (git's work on workers not yet heard: a hook looked for, files staged again)
     std::map<u64, std::function<void(bool, std::string)>> asks_;  // (ask's, by the number they were asked with)
     u64 asked_ = 0;
+    int merge_base_ = -1;  // the merge tabs' common ancestor: shown (1), not (0), or where there is room (-1)
+    u64 hunk_sent_ = 0;    // the hunk's tab whose patch git has now
     std::map<u64, PicDiff> pic_diffs_;  // (a picture's diff tab, by its document: what git show is still to give it)
     std::shared_ptr<Ui> ui_;  // (last: the Git tab, which holds gen_ and git_; its colouring threads joined as it goes)
 };
