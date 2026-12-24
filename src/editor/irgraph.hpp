@@ -5,22 +5,21 @@
 // adapter says of its functions (IrText::functions in ir.hpp), so of every
 // IR alike.
 //
-// A graph of more than kIrGraphMost blocks (or functions) is not drawn as
-// one, too small to read: it is split into groups, each the blocks under one
-// that dominates them all and next to each other in the dominator tree, on
-// a diagram of its own; the first diagram has a box for each group, and
-// groups of groups where there are that many.
+// A graph of more than kIrGraphMost blocks (or functions) is drawn in groups
+// (graphfold.hpp), each the blocks under one that dominates them all and next
+// to each other in the dominator tree.
 #include <string>
 #include <string_view>
 #include <vector>
 
 #include "common.hpp"
 #include "diagrampage.hpp"
+#include "graphfold.hpp"
 #include "ir.hpp"
 
 namespace blit {
 
-constexpr size_t kIrGraphMost = 30;  // boxes on one diagram, besides those that stand for its neighbours
+constexpr size_t kIrGraphMost = kFoldMost;
 
 enum class IrGraphKind : u8 { kFlow, kDominators, kCalls };
 

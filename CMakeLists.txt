@@ -231,18 +231,23 @@ if(BLIT_DEV)
   add_executable(blit_tracecpu_test tests/tracecpu_test.cpp src/editor/traceuftrace.cpp src/editor/tracefxt.cpp src/editor/tracecpufiles.cpp src/editor/traceprofile.cpp src/editor/traceindex.cpp src/editor/traceview.cpp)
   target_link_libraries(blit_tracecpu_test PRIVATE blit_archive blit_core)
   # A cluster's ranks on one clock: OTF2 archives and Nsight Systems' exports (tests/ranktrace_test.cpp).
-  add_executable(blit_ranktrace_test tests/ranktrace_test.cpp src/editor/traceindex.cpp src/editor/tracereaders.cpp src/editor/traceperfetto.cpp src/editor/tracecsv.cpp src/editor/tracerocpd.cpp src/editor/tracensys.cpp src/editor/nsysexport.cpp src/editor/traceotf2.cpp src/editor/sysview.cpp src/editor/systrace.cpp src/editor/datafile.cpp src/editor/hdfstore.cpp src/editor/engine.cpp)
+  add_executable(blit_ranktrace_test tests/ranktrace_test.cpp src/editor/gpulinks.cpp src/editor/graphfold.cpp src/editor/traceview.cpp src/editor/traceindex.cpp src/editor/tracereaders.cpp src/editor/traceperfetto.cpp src/editor/tracecsv.cpp src/editor/tracerocpd.cpp src/editor/tracensys.cpp src/editor/nsysexport.cpp src/editor/traceotf2.cpp src/editor/sysview.cpp src/editor/systrace.cpp src/editor/datafile.cpp src/editor/hdfstore.cpp src/editor/engine.cpp)
   target_link_libraries(blit_ranktrace_test PRIVATE blit_archive blit_lsp blit_core blit_sqlite)
   add_test(NAME ranktrace_readers COMMAND blit_ranktrace_test)
   add_dependencies(blit blit_ranktrace_test)
   # A GPU's memory and copies over one program's trace by each vendor's tools (tests/gpumemory_test.cpp).
-  add_executable(blit_gpumemory_test tests/gpumemory_test.cpp src/editor/gpumemory.cpp src/editor/gpucopies.cpp src/editor/gpuplace.cpp src/editor/heapmap.cpp src/editor/traceindex.cpp src/editor/tracereaders.cpp src/editor/traceperfetto.cpp src/editor/tracecsv.cpp src/editor/tracerocpd.cpp src/editor/tracensys.cpp src/editor/nsysexport.cpp src/editor/traceotf2.cpp src/editor/sysview.cpp src/editor/systrace.cpp src/editor/datafile.cpp src/editor/hdfstore.cpp src/editor/engine.cpp)
+  add_executable(blit_gpumemory_test tests/gpumemory_test.cpp src/editor/gpumemory.cpp src/editor/gpucopies.cpp src/editor/gpuplace.cpp src/editor/heapmap.cpp src/editor/gpulinks.cpp src/editor/graphfold.cpp src/editor/traceview.cpp src/editor/traceindex.cpp src/editor/tracereaders.cpp src/editor/traceperfetto.cpp src/editor/tracecsv.cpp src/editor/tracerocpd.cpp src/editor/tracensys.cpp src/editor/nsysexport.cpp src/editor/traceotf2.cpp src/editor/sysview.cpp src/editor/systrace.cpp src/editor/datafile.cpp src/editor/hdfstore.cpp src/editor/engine.cpp)
   target_link_libraries(blit_gpumemory_test PRIVATE blit_archive blit_lsp blit_core blit_sqlite)
   add_test(NAME gpumemory COMMAND blit_gpumemory_test)
   # GPU memory accesses worked out from their index, against counts taken on real GPUs (tests/bankpattern_test.cpp).
   add_executable(blit_bankpattern_test tests/bankpattern_test.cpp src/editor/bankpattern.cpp)
   target_link_libraries(blit_bankpattern_test PRIVATE blit_core)
   add_test(NAME bankpattern COMMAND blit_bankpattern_test)
+  # What GPUs sent each other, and over which link: Nsight Systems', rocpd's and rocprofv3's traces, nvidia-smi's and amd-smi's links (tests/gpulinks_test.cpp).
+  add_executable(blit_gpulinks_test tests/gpulinks_test.cpp src/editor/gpulinks.cpp src/editor/graphfold.cpp src/editor/traceview.cpp src/editor/traceindex.cpp src/editor/tracereaders.cpp src/editor/traceperfetto.cpp src/editor/tracecsv.cpp src/editor/tracerocpd.cpp src/editor/tracensys.cpp src/editor/nsysexport.cpp src/editor/traceotf2.cpp src/editor/sysview.cpp src/editor/systrace.cpp src/editor/datafile.cpp src/editor/hdfstore.cpp src/editor/engine.cpp)
+  target_link_libraries(blit_gpulinks_test PRIVATE blit_archive blit_lsp blit_core blit_sqlite)
+  add_test(NAME gpulinks_readers COMMAND blit_gpulinks_test)
+  add_dependencies(blit blit_gpulinks_test)
   # A board's core dump read and served to gdb (tests/dump_test.cpp).
   add_executable(blit_dump_test tests/dump_test.cpp)
   target_link_libraries(blit_dump_test PRIVATE blit_core)
@@ -324,6 +329,10 @@ if(BLIT_DEV)
   add_executable(blit_gfxframe_test tests/gfxframe_test.cpp src/editor/gfxcapture.cpp src/editor/gfxframe.cpp src/editor/gfxpage.cpp src/editor/gfxpicture.cpp src/editor/gfxxml.cpp src/editor/texdata.cpp src/editor/xmltree.cpp)
   target_link_libraries(blit_gfxframe_test PRIVATE blit_archive blit_bcdec blit_lsp blit_core blit_openexr ZLIB::ZLIB)
   add_test(NAME gfxframe COMMAND blit_gfxframe_test ${CMAKE_SOURCE_DIR}/tests/graphics)
+  # GPU graphs as CUDA, HIP and SYCL print them, and a frame's command buffers, drawn through one format (tests/gpugraph_test.cpp).
+  add_executable(blit_gpugraph_test tests/gpugraph_test.cpp src/editor/gpugraph.cpp src/editor/gpugraphdot.cpp src/editor/graphfold.cpp src/editor/gfxcommands.cpp src/editor/gfxcapture.cpp src/editor/gfxframe.cpp src/editor/gfxxml.cpp src/editor/texdata.cpp src/editor/xmltree.cpp)
+  target_link_libraries(blit_gpugraph_test PRIVATE blit_archive blit_bcdec blit_lsp blit_core blit_openexr ZLIB::ZLIB)
+  add_test(NAME gpugraph COMMAND blit_gpugraph_test ${CMAKE_SOURCE_DIR}/tests/gpugraphs ${CMAKE_SOURCE_DIR}/tests/graphics)
   # AMD's RGP profiles as traces, real ones of three generations among them (tests/rgpfile_test.cpp).
   add_executable(blit_rgpfile_test tests/rgpfile_test.cpp src/editor/rgpfile.cpp src/editor/sqtt.cpp src/editor/traceindex.cpp)
   target_link_libraries(blit_rgpfile_test PRIVATE blit_core)
@@ -398,7 +407,7 @@ if(BLIT_DEV)
   target_link_libraries(blit_ir_test PRIVATE blit_syntax)
   add_test(NAME irread COMMAND blit_ir_test ${CMAKE_CURRENT_SOURCE_DIR}/tests/ir)
   # Functions' blocks, dominators and calls out of each IR, and their graphs, laid out (tests/irgraph_test.cpp).
-  add_executable(blit_irgraph_test tests/irgraph_test.cpp src/editor/ir.cpp src/editor/ircompilers.cpp src/editor/irgimple.cpp src/editor/irgraph.cpp src/editor/irllvm.cpp src/editor/irmlir.cpp src/editor/irrtl.cpp src/editor/diagramtab.cpp src/editor/chart.cpp src/editor/numbuf.cpp src/editor/raster.cpp src/editor/diagram.cpp src/editor/flowchart.cpp src/editor/classdiagram.cpp src/editor/sequence.cpp src/editor/pie.cpp src/editor/gantt.cpp src/editor/mindmap.cpp src/editor/wavedrom.cpp src/editor/timingcheck.cpp ${BLIT_DIAGRAM_LANGUAGES} src/editor/markdown.cpp src/editor/look.cpp)
+  add_executable(blit_irgraph_test tests/irgraph_test.cpp src/editor/ir.cpp src/editor/ircompilers.cpp src/editor/irgimple.cpp src/editor/irgraph.cpp src/editor/graphfold.cpp src/editor/irllvm.cpp src/editor/irmlir.cpp src/editor/irrtl.cpp src/editor/diagramtab.cpp src/editor/chart.cpp src/editor/numbuf.cpp src/editor/raster.cpp src/editor/diagram.cpp src/editor/flowchart.cpp src/editor/classdiagram.cpp src/editor/sequence.cpp src/editor/pie.cpp src/editor/gantt.cpp src/editor/mindmap.cpp src/editor/wavedrom.cpp src/editor/timingcheck.cpp ${BLIT_DIAGRAM_LANGUAGES} src/editor/markdown.cpp src/editor/look.cpp)
   target_link_libraries(blit_irgraph_test PRIVATE blit_core blit_view blit_syntax)
   add_test(NAME irgraph COMMAND blit_irgraph_test ${CMAKE_CURRENT_SOURCE_DIR}/tests/ir)
   # A chip's memory map: laid out, its linker script and header written, scripts read back in (tests/memmap_test.cpp).
@@ -430,7 +439,7 @@ if(BLIT_DEV)
   target_link_libraries(blit_debuginfo_test PRIVATE blit_core blit_view blit_archive blit_sign)
   add_test(NAME debuginfo COMMAND blit_debuginfo_test ${CMAKE_CURRENT_SOURCE_DIR}/tests/debuginfo)
   # What GCC and Clang make of each loop, from their reports (tests/loopreport_test.cpp).
-  add_executable(blit_loopreport_test tests/loopreport_test.cpp src/editor/loopreport.cpp src/editor/ir.cpp src/editor/ircompilers.cpp src/editor/irgimple.cpp src/editor/irgraph.cpp src/editor/irllvm.cpp src/editor/irmlir.cpp src/editor/irrtl.cpp)
+  add_executable(blit_loopreport_test tests/loopreport_test.cpp src/editor/loopreport.cpp src/editor/ir.cpp src/editor/ircompilers.cpp src/editor/irgimple.cpp src/editor/irgraph.cpp src/editor/graphfold.cpp src/editor/irllvm.cpp src/editor/irmlir.cpp src/editor/irrtl.cpp)
   target_link_libraries(blit_loopreport_test PRIVATE blit_core blit_view blit_syntax)
   add_test(NAME loopreport COMMAND blit_loopreport_test ${CMAKE_CURRENT_SOURCE_DIR}/tests/speed)
   # Fields that threads share a cache line on, from debug information and the code (tests/cacheshare_test.cpp).
@@ -1791,7 +1800,7 @@ if(BLIT_DEV)
   target_link_libraries(blit_proton_test PRIVATE blit_core)
   add_test(NAME proton COMMAND blit_proton_test)
   # Arrays compared, kernel tuning sweeps, rocprofv3's CSV across ranks (tests/gpumore_test.cpp).
-  add_executable(blit_gpumore_test tests/gpumore_test.cpp src/editor/arraycmp.cpp src/editor/numformat.cpp src/editor/gpukit.cpp src/editor/gpucode.cpp src/editor/gpuamd.cpp src/editor/gpuamdflow.cpp src/editor/gpuflow.cpp src/editor/isa.cpp src/editor/asm.cpp src/editor/tracecsv.cpp src/editor/traceindex.cpp src/editor/gpuplace.cpp)
+  add_executable(blit_gpumore_test tests/gpumore_test.cpp src/editor/arraycmp.cpp src/editor/numformat.cpp src/editor/gpukit.cpp src/editor/gpucode.cpp src/editor/gpuamd.cpp src/editor/gpuamdflow.cpp src/editor/gpuflow.cpp src/editor/isa.cpp src/editor/asm.cpp src/editor/tracecsv.cpp src/editor/gpulinks.cpp src/editor/graphfold.cpp src/editor/traceview.cpp src/editor/traceindex.cpp src/editor/gpuplace.cpp)
   target_link_libraries(blit_gpumore_test PRIVATE blit_syntax blit_core blit_lsp SDL3::SDL3)
   add_test(NAME gpumore COMMAND blit_gpumore_test)
   # A machine's CPUs, caches and NUMA nodes, and where a profile's threads ran (tests/topology_test.cpp).
@@ -2157,6 +2166,8 @@ if(BLIT_DEV)
   blit_drive_test(tracecpu)
   # Traces of many ranks and of NVIDIA GPUs: OTF2, Nsight Systems (a stand-in for nsys).
   blit_drive_test(ranktrace)
+  # GPU graphs, a frame's command buffers and the traffic between GPUs as diagrams (stand-ins for nvidia-smi and amd-smi).
+  blit_drive_test(gpugraphs)
   blit_drive_test(install)
   blit_drive_test(toasts)
   blit_drive_test(surface)

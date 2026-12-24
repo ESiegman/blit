@@ -1308,7 +1308,7 @@ struct App::Lent final : AppCore {
         app.pane_ = keep;
         return d;
     }
-    bool trace_span_go(u64 tab, u32 span) override { return app.profiling().trace_span_go(tab, span); }
+    bool trace_span_go(u64 tab, u32 span) override { return app.profiling().trace_span_go(tab, span) || app.graphics().event_go(tab, span); }
     TraceSeen trace_seen(u64 tab) override { return app.profiling().trace_seen(tab); }
     void trace_cursor_to(u64 tab, double ns) override { app.profiling().trace_cursor_to(tab, ns); }
     void line_shown_beside(u64 id, u64 line) override {

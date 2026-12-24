@@ -26,6 +26,7 @@
 #include "docsaccess.hpp"
 #include "dot.hpp"
 #include "fsio.hpp"
+#include "gpugraph.hpp"
 #include "imagetabs.hpp"
 #include "remote.hpp"
 #include "sysblocks.hpp"
@@ -153,6 +154,12 @@ DiagramPage file_page(const std::string& path, const std::string& text) {
         return p;
     }
     std::string why;
+    if (GpuGraph g; gpu_graph_dot(text, &g, &why) || !why.empty()) {  // (what CUDA, HIP or SYCL printed of a graph for a GPU)
+        if (why.empty()) p = gpu_graph_page(g, path, 0, name);
+        else p.diagrams.push_back({"", "", why, {}});
+        p.title = "Diagram: " + name;
+        return p;
+    }
     std::vector<DotNode> nodes;
     std::string chart = dot_to_mermaid(text, &why, &nodes);
     p.diagrams.push_back({"", std::move(chart), why, {}});

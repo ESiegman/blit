@@ -12,6 +12,8 @@
 //   m f           a picture's next level; its next layer, face or slice
 //   s             the line's shader: its source, or its code disassembled
 //   a             the AMD profile kept in the capture, in the Trace tab
+//   g             the frame's command buffers as a diagram: what is recorded
+//                 in each, and what must come after what
 //   yy            copy the line's value
 //
 // Reading, the state and the pictures are worked out on workers; the pages
@@ -27,6 +29,7 @@
 #include "appgraphics.hpp"
 #include "doc.hpp"
 #include "fsio.hpp"
+#include "gfxcommands.hpp"
 #include "frame.hpp"
 #include "gfxpage.hpp"
 #include "gfxpicture.hpp"
@@ -88,6 +91,7 @@ struct GraphicsFeature::View {
     std::stop_source stop;
     u64 clock = 0;
     bool z = false, y = false;
+    bool commands = false;  // (its diagram asked for before it was read)
 };
 
 namespace {
@@ -237,6 +241,48 @@ void GraphicsFeature::opened(const Shared& v) {
     fill(*v, v->tree, 0);
     if (const i64 line = first < events.size() ? v->tree.page.line_of_event(first) : -1; line >= 0) fill(*v, v->tree, line);
     layout_.tab_focus(v->tree.doc);
+    if (std::exchange(v->commands, false)) commands(v);
+}
+
+// ---------------------------------------------------------------- its commands as a diagram
+
+void GraphicsFeature::commands(const Shared& v) {
+    job(v, [this, frame = v->frame, tab = v->tree.doc, name = v->name](std::stop_token) -> std::function<void()> {
+        GpuGraph g;
+        std::string why;
+        if (!gfx_command_graph(*frame, &g, &why)) return [this, name, why] { status_.notify("No diagram of " + name + ": " + why, 1); };
+        return [this, page = gpu_graph_page(g, "", tab, name)]() mutable { panels_.open_diagram(std::move(page)); };
+    });
+}
+
+void GraphicsFeature::graph() {
+    const Doc* const front = docs_.front_doc();
+    if (const Shared v = front ? of_tab(front->id) : nullptr) return commands(v);
+    auto dot = [](const std::string& path) { return path.ends_with(".dot") || path.ends_with(".gv"); };
+    const std::string here = docs_.front_path(), root = workspace_.build_root();
+    if (front && dot(front->ed.path)) return panels_.diagram_beside();
+    status_.ask_file("A graph CUDA, HIP or SYCL printed (.dot), or a graphics capture (.rdc, .zip.xml)", here.empty() ? root + "/" : here, [this, root, dot](const std::string& typed) {
+        if (typed.empty()) return;
+        const std::string path = typed[0] == '/' || is_remote(typed) ? typed : root + "/" + typed;
+        if (!is_remote(path) && fs_kind(path) != 1) return status_.notify("No file " + path, 1);
+        if (dot(path)) {
+            if (docs_.open_file(path, true) && docs_.front_path() == path) panels_.diagram_beside();
+            return;
+        }
+        if (!opens(path)) return status_.notify(base_name(path) + " is not a graph (.dot) or a graphics capture (.rdc, .zip.xml)", 1);
+        open(path);
+        for (const Shared& v : open_)
+            if (v->path == path) return v->frame ? commands(v) : void(v->commands = true);
+    });
+}
+
+bool GraphicsFeature::event_go(u64 tab, u32 event) {
+    const Shared v = of_tab(tab);
+    if (!v || v->tree.doc != tab || !panels_.tab_open(tab)) return false;
+    layout_.tab_focus(tab);
+    go(v, event);
+    status_.redraw();
+    return true;
 }
 
 void GraphicsFeature::fill(View& v, Side& s, i64 line) {
@@ -530,6 +576,7 @@ bool GraphicsFeature::key(const SDL_KeyboardEvent& k) {
         case SDLK_A:
             if (v->capture->profile.empty()) return status_.notify("The capture has no AMD profile"), took();
             return panels_.open_trace(v->path), took();
+        case SDLK_G: return commands(v), took();
         case SDLK_M: case SDLK_F:
             if (!picture) return status_.notify("No picture is on the line"), took();
             return picture_other(v, picture, k.key == SDLK_M), took();

@@ -108,6 +108,7 @@ public:
     void trace_calls_pick();
     bool trace_span_go(u64 tab, u32 span);
     void trace_waits();  // "Show where the GPU's waves waited"
+    void trace_traffic();  // "Show what the trace's GPUs sent each other": of the range chosen in it, else of all of it
     bool trace_loading() const;
     void trace_layout(FrameDesc& fd);
     bool trace_key(const SDL_KeyboardEvent& k);

@@ -270,6 +270,7 @@ target_sources(blit PRIVATE
   rangediff.cpp
   vcs.cpp
   gfxcapture.cpp
+  gfxcommands.cpp
   gfxframe.cpp
   gfxpage.cpp
   gfxpicture.cpp
@@ -280,8 +281,11 @@ target_sources(blit PRIVATE
   gpuflow.cpp
   rgpfile.cpp
   sqtt.cpp
+  gpugraph.cpp
+  gpugraphdot.cpp
   gpukit.cpp
   bankpattern.cpp
+  gpulinks.cpp
   gpumetal.cpp
   gpunvidia.cpp
   gpunvidiaflow.cpp
@@ -329,6 +333,7 @@ target_sources(blit PRIVATE
   install.cpp
   instance.cpp
   instancefront.cpp
+  graphfold.cpp
   irqshare.cpp
   ir.cpp
   irclangast.cpp

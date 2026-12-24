@@ -946,6 +946,7 @@ Show Profile -- Opens the Profile tab: record a program and see where its time g
 Show Targets -- Opens the Targets tab: what the project's build systems can build and run.
 Show Tests -- Opens the Tests tab: every test, how it went and its output.
 Show Vivado's messages explained -- Lists the build's Vivado messages with what each means and what to do.
+Show a GPU graph or a frame's commands as a diagram… -- Draws a graph that CUDA, HIP or SYCL printed, or a captured frame's command buffers: what waits for what, and the longest chain.
 Show a Python program's asyncio tasks… -- Shows what each asyncio task of a running Python program waits for.
 Show a Triton kernel's GPU code… -- Lists the kernels in Triton's cache and shows the GPU code of one.
 Show a USB device's descriptors… -- Shows the USB descriptors of a device plugged in.
@@ -1206,6 +1207,7 @@ Show what the constraints cover -- Shows which clocks and ports each timing cons
 Show what the hardware tests measured -- Shows each hardware test's measurements by board, with their limits.
 Show what the log points say -- Lists what the log points printed, with the time and the place.
 Show what the specification's check found -- Shows how each property went, and the steps that break it.
+Show what the trace's GPUs sent each other -- Draws which GPU sent which how much, over which link, and how much of the link that took.
 Show what this is -- Shows the type and documentation of what is at the cursor.
 Show what this process is doing… -- Shows the stack of a running Python process, without stopping it for long.
 Show what to cut to break the cycles -- Lists the fewest lines to change so that no layers or files depend on each other in a ring.

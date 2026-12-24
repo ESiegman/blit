@@ -37,6 +37,12 @@ public:
     static bool opens(const std::string& path);  // (by its name)
     bool open(const std::string& path);
     void choose();  // "Open a graphics capture…"
+    // "Show a GPU graph or a frame's commands as a diagram…": the capture's
+    // in front, or the graph's a .dot file in front holds; else a file asked
+    // for. And a node of that diagram followed: the capture's tab at that
+    // event (false: it is closed).
+    void graph();
+    bool event_go(u64 tab, u32 event);
     void tick();    // (once a turn of the loop: the state of the draw the cursor is on)
     bool key(const SDL_KeyboardEvent& k);
     void marks(FrameDesc& fd, UiPaint& ui, const Theme& theme, const Font& font);  // (each frame) the pictures, over the lines kept for them
@@ -52,6 +58,7 @@ private:
     Shared of_tab(u64 doc) const;
     void job(const Shared& v, std::function<std::function<void()>(std::stop_token)> work);
     void opened(const Shared& v);
+    void commands(const Shared& v);
     void ask(const Shared& v, u32 event, u64 resource);
     void ask_next(const Shared& v);
     void fill(View& v, Side& s, i64 line);

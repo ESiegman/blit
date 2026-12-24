@@ -218,6 +218,8 @@ src/editor/isa.*,           src/app/appisa.cpp  AMD's assembly, remarks and samp
 src/editor/gpukit.*,        src/app/appgpukit.cpp  the GPU's smaller tools: instructions in words, ISA comparing, occupancy, the project's ROCm and GPUs, hipify shown first, the porting lint, sweeps
 src/editor/bankpattern.*    what a GPU memory access costs with nothing run: bank conflicts, lines, the changes that cost less
 src/editor/gpumemory.*, gpucopies.*  a trace's GPU memory (peaks, holes, leaks) and its copies that could overlap with work, from any vendor's trace
+src/editor/gpugraph.*, gpugraphdot.cpp, gfxcommands.*  CUDA, HIP and SYCL graphs and a frame's command buffers, read into one format and drawn
+src/editor/gpulinks.*       what GPUs sent each other in a trace, over which link (nvidia-smi's and amd-smi's text), and how much of it that took
 src/editor/omniprobe.*,     src/app/appomniprobe.cpp  Omniprobe's memory analysis: accesses not coalesced, LDS bank conflicts, as problems and a report
 src/editor/gpurace*.*,      src/app/appgpurace.cpp  races between the CPU and the GPU: the program built again with a checker (src/editor/gpurace/, or Scabbard) and run, its report as problems and a page
 src/editor/coz.*,           src/app/appcoz.cpp  causal profiles (Coz): run, read as its viewer reads them, the lines by impact

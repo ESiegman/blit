@@ -1287,6 +1287,7 @@ are show.
 | Run the shader live | `\dgG` |  |  | Draws the shader in a tab beside it, again at each save, with a line for each of its inputs. |
 | Stop the sweep | `\dgx` |  |  | Stops the sweep after the run under way. |
 | Capture a frame | `\dgf` |  |  | Records one frame of a running Metal program to a file that Xcode opens. |
+| Show a GPU graph or a frame's commands as a diagram… | `\dgj` |  |  | Draws a graph that CUDA, HIP or SYCL printed, or a captured frame's command buffers: what waits for what, and the longest chain. |
 | Open a graphics capture… | `\dgF` |  |  | Opens a RenderDoc or Radeon GPU Profiler capture, with a frame's draws, state and pictures. |
 | Open a GPU dump… | `\dgu` |  |  | Opens a dump of GPU waves, grouped by kernel and place. |
 | Dump a batch job's GPU waves | `\dgb` |  |  | Has a Slurm job's programs write their GPU waves to their log, and opens it. |
@@ -1847,6 +1848,7 @@ are show.
 | Show the trace's GPU memory | `\pM` |  |  | Plots the GPU memory in use over a trace, the holes left as blocks were freed, what keeps growing and what was never freed. |
 | Show the GPU's memory at the trace's cursor as a map | `\pG` |  |  | Draws the blocks and holes in a GPU's memory at the trace's cursor, by who allocated them, and follows the cursor. |
 | Show the trace's copies that could overlap with work | `\pV` |  |  | Lists the copies between the GPU and the host that ran with no kernel beside them, why, and what overlapping them could save. |
+| Show what the trace's GPUs sent each other | `\pD` |  |  | Draws which GPU sent which how much, over which link, and how much of the link that took. |
 | Trace a command's system calls… | `\pS` |  |  | Runs a command and shows its system calls over time. |
 | Trace a running program's system calls… | `\pA` |  |  | Records the system calls of a process that is already running. |
 | Plot a bpftrace program's numbers… | `\pB` |  |  | Runs a `bpftrace` program and plots the numbers it prints. |

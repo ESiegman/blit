@@ -1,0 +1,56 @@
+digraph dot {
+subgraph cluster_0 {
+label="graph_0"graph[style="dashed"];
+
+"graph_0_node_0"[style="solid"shape="record"label="{
+MEMCPY
+| {{ID | node handle} | {0 | 0x5581}}
+| {kind | HtoD}
+| {{srcPtr | dstPtr} | {pitch | ptr | xsize | ysize | pitch | ptr | xsize | size} | {0 | 0x7f00 | 0 | 0 | 0 | 0x7f80 | 0 | 0}}
+| {{srcPos | {{x | 0} | {y | 0} | {z | 0}}} | {dstPos | {{x | 0} | {y | 0} | {z | 0}}} | {Extent | {{Width | 1048576} | {Height | 1} | {Depth | 1}}}}
+}"];
+
+"graph_0_node_1"[style="solid"shape="record"label="{
+MEMSET
+| {{ID | node handle | dptr | pitch | value | elementSize | width | height | depth} | {1 | 0x5590 | 0x7f80 | 0 | 7 | 4 | 1024 | 16 | 1}}}"];
+
+"graph_0_node_2"[style="bold"shape="record"label="{
+KERNEL
+| {ID | 2 | blur(float const*, float*, int)\<\<\<(64,64,1),(16,16,1),(0,0,0),0\>\>\>}
+| {{node handle | func handle} | {0x55a0 | 0x55b0}}
+| {accessPolicyWindow | {base_ptr | num_bytes | hitRatio | hitProp | missProp} | {(nil) | 0 | 0.000000 | 0 | 0}}
+| {cooperative | 0}
+| {priority | 0}
+}"];
+
+"graph_0_node_3"[style="solid"shape="rectangle"label="3
+graph_1"];
+
+"graph_0_node_4"[style="solid"shape="trapezium"label="4
+MEMCPY
+(DtoH,1048576)"];
+
+"graph_0_node_5"[style="solid"shape="rectangle"label="5
+EVENT_RECORD"];
+
+"graph_0_node_0" -> "graph_0_node_1"
+"graph_0_node_1" -> "graph_0_node_2"
+"graph_0_node_1" -> "graph_0_node_3"
+"graph_0_node_2" -> "graph_0_node_4"
+"graph_0_node_3" -> "graph_0_node_4"
+"graph_0_node_4" -> "graph_0_node_5"
+"graph_0_node_0" -> "graph_0_node_4"
+}
+subgraph cluster_1 {
+label="graph_1"graph[style="dashed"];
+
+"graph_1_node_0"[style="bold"shape="octagon"label="0
+normalise(float*, int)
+"];
+
+"graph_1_node_1"[style="solid"shape="rectangle"label="1
+MEM_FREE"];
+
+"graph_1_node_0" -> "graph_1_node_1"
+}
+}

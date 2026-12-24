@@ -1,6 +1,6 @@
 # GPUs: GPU code from every vendor, ROCm and Triton
 
-Each kernel's GPU code beside its source, AMD's, NVIDIA's, Metal's and SPIR-V, with the registers and memory it takes. For HIP and ROCm: occupancy, the project's GPUs, traces across processes and ranks, rocprof-compute's analysis, memory access checks with Omniprobe. NVIDIA's Nsight Systems and Nsight Compute reports and a cluster's OTF2 traces open too. CUDA programs are debugged with cuda-gdb and checked with compute-sanitizer. Omniprobe, and races between the CPU and the GPU found.
+Each kernel's GPU code beside its source, AMD's, NVIDIA's, Metal's and SPIR-V, with the registers and memory it takes. For HIP and ROCm: occupancy, the project's GPUs, traces across processes and ranks, rocprof-compute's analysis, memory access checks with Omniprobe. NVIDIA's Nsight Systems and Nsight Compute reports and a cluster's OTF2 traces open too. CUDA programs are debugged with cuda-gdb and checked with compute-sanitizer. Omniprobe, and races between the CPU and the GPU found. CUDA, HIP and SYCL graphs and a frame's command buffers as diagrams, and what the GPUs sent each other over which link.
 
 **Out of the box**, with ROCm installed: clangd reads host and device
 code, a HIP project builds from the Build tab, F5 debugs with rocgdb, and
@@ -614,8 +614,8 @@ multi-GPU job run as `mpirun -np 8 rocprofv3 --kernel-trace
 - **RCCL collectives**, first: a lane for each process with its RCCL
   calls (`ncclAllReduce`, `ncclAllGather`...), so a rank that comes late
   to a collective, or spends longer in it, stands out against the
-  others. The link traffic between GPUs is not in rocprofv3's CSV, and is
-  not shown.
+  others. What the GPUs copied to each other is [a track for each
+  pair](#what-the-gpus-sent-each-other).
 - **Each process**: its threads' HIP, RCCL and marker calls, its GPUs'
   queues with their kernels (a kernel's VGPRs, SGPRs, LDS, scratch,
   work-group and grid in its fields), its copies, and a counter lane for
@@ -679,6 +679,95 @@ row goes to the longest of its copies in the trace. A copy to the GPU is held
 against the kernels before it and one from it against those after, so
 the figure is the most there is to save: whether they use the same data, only
 the program knows.
+
+## What the GPUs sent each other
+
+A trace of a program on several GPUs has a group **GPU links**: a track for
+each pair and direction that copied anything, named with the link that joins
+the two (`0 → 1 · NVLink ×12`), and under it the GB/s over time,
+all copies under way at once added up. A copy's fields say its size, its
+speed and how much of the link that is. `f` on the call that started a copy
+goes to it there too. (Speeds are in 10⁹ bytes a second, as the links' makers count
+them; sizes in units of 1,024.)
+
+**Show what the trace's GPUs sent each other** (`\pD`) draws the whole of
+it, or of the range chosen in the trace (`v`): the GPUs, the link between
+each two, and what went each way over it, how fast while a copy was under
+way and what share of the link that took (red from 80%). Enter on a link
+goes to its largest copy in the trace. `t` opens the numbers as a table:
+sizes, copies, busy time, mean and peak.
+
+These traces have it:
+
+| | Copies between GPUs | The links' own counters |
+|---|---|---|
+| Nsight Systems | yes, and unified memory's page migrations | NVLink, with `--gpu-metrics-devices=all` |
+| rocprofv3's rocpd database (`--output-format rocpd`) | yes | no |
+| rocprof-sys's rocpd database | yes | XGMI, as GB/s |
+| rocprofv3's CSV | when, but not how large | no |
+
+A collective library's kernels (NCCL's, RCCL's) write to the other GPU
+themselves, with no copy: that shows in the counters alone.
+
+**Which link** joins two GPUs, and what it carries, is taken from the first
+of these that says it:
+
+1. The trace: a rocpd database lists each GPU's XGMI and PCIe links.
+2. `gpu-links.HOST.txt` or `gpu-links.txt` beside the trace: what NVIDIA's
+   or AMD's tool printed on the machine it ran on.
+3. The tools themselves, where blit has the trace on the machine it ran on.
+
+For a trace looked at somewhere else, save the links once:
+
+```bash
+# NVIDIA
+(nvidia-smi topo -m; nvidia-smi nvlink -s;
+ nvidia-smi --query-gpu=index,pci.bus_id,pcie.link.gen.max,pcie.link.width.max --format=csv,noheader) > gpu-links.txt
+# AMD
+amd-smi topology --json > gpu-links.txt
+```
+
+Where none says it, the copies are shown without their link, and the page
+says so. The readers were written to the tools' documented output and
+their source, not tried on a machine with several GPUs.
+
+## GPU graphs and command buffers
+
+Work that a program hands a GPU as a whole, a graph or command buffers, as a
+diagram: what must wait for what, and what may run at the same time.
+
+- **CUDA, HIP and SYCL graphs**: the `.dot` file each prints.
+- **A frame's command buffers**: a RenderDoc capture's, Vulkan's (`.rdc`)
+  and Direct3D 12's (`.zip.xml`).
+
+**Show a GPU graph or a frame's commands as a diagram…** (`\dgj`) draws the
+`.dot` file or the capture in front, or asks for one. In a capture's tabs
+`g` does it. A `.dot` of any of the three is drawn this way by **the
+preview** too, and again as the file changes. To print one:
+
+```cpp
+cudaGraphDebugDotPrint(graph, "graph.dot", cudaGraphDebugDotFlagsVerbose);  // CUDA
+hipGraphDebugDotPrint(graph, "graph.dot", hipGraphDebugDotFlagsVerbose);    // HIP
+graph.print_graph("graph.dot", true);  // SYCL's command_graph, before finalize()
+```
+
+All are drawn the same way: a box for each kernel, copy, fill, draw, wait
+and host function, its shape its kind, with its size (a kernel's grid, a
+copy's bytes); a frame around each queue and command buffer. The thick
+arrows are the longest chain: no GPU runs the graph in fewer steps. A dotted
+arrow says what the others already say. Under the name are how many of each
+there are, and the most that are equally far from the start, about how many can
+run at once. Enter goes into a graph that is a node of another, else to the
+node's line in the file, or to the event in the Capture tab; Backspace goes
+back out. A graph of more than thirty nodes is drawn as groups to go
+into.
+
+A frame's arrows are what the program said: pipeline barriers, events,
+semaphores, fences, waits for a queue to be idle, and a render pass's own
+dependencies. Two passes with no arrow between them may run
+at the same time or in either order, whatever the order they were recorded in.
+OpenGL and Direct3D 11 have no command buffers (the driver keeps the order),
+and blit says so.
 
 ## Nsight Systems traces
 
@@ -778,6 +867,7 @@ In both:
 | `m`, `f` | the picture's next level, its next layer or face |
 | `s` | the shader on the line: its GLSL, the source kept in its SPIR-V, else SPIR-V Tools' disassembly (`spirv-dis`), else its bytes |
 | `a` | the AMD profile taken with the capture ([below](#amds-gpu-profiles-rgp)) |
+| `g` | the frame's command buffers [as a diagram](#gpu-graphs-and-command-buffers) |
 | `yy` | copy the line's value |
 
 What a capture has depends on its API:
