@@ -133,13 +133,13 @@ struct ContainersFeature::ContainersUi {
 
 bool ContainersFeature::busy() const { return ui_ && ui_->working; }
 
-// "Show the containers": of the machine the file in front is on.
+// "Show the containers": of the machine the file in front is on (or, with
+// no file in front, the folder).
 void ContainersFeature::open() {
-    std::string host;
-    if (docs_.front_doc() && is_remote(docs_.front_doc()->ed.path)) {
-        std::string there;
-        split_remote(docs_.front_doc()->ed.path, &host, &there);
-    }
+    std::string host, there, at;
+    if (const Doc* d = docs_.front_doc()) at = d->ed.path;
+    if (const std::string* root = workspace_.open_folder(); at.empty() && root) at = *root;
+    if (!split_remote(at, &host, &there)) host.clear();
     if (!ui_) ui_ = std::make_shared<ContainersUi>();
     u64& id = ui_->tabs[host];
     const bool had = id && docs_.find_doc(id);

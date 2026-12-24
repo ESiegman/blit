@@ -100,6 +100,7 @@ blit_core: editing, settings, files here and on other machines, and the engines 
 - `hexrows.cpp, hexrows.hpp`: A file's bytes as rows to read and edit (apphex.cpp's hex view), and C structs laid over them.
 - `highlight.hpp`: Style runs for a stretch of the document, as the syntax worker produces them
 - `history.cpp, history.hpp`: Local history: a file's text kept as it was at each save and every few minutes of typing, by the file's path, in blit's data folder
+- `hops.cpp, hops.hpp`: A machine reached through a program rather than by ssh
 - `hwtools.cpp, hwtools.hpp`: Which commands and paths write to hardware
 - `ioc.cpp, ioc.hpp`: An STM32CubeMX project (.ioc, milestone 18)
 - `isasamples.hpp`: A GPU's PC samples per instruction (isa.hpp reads them; a profile keeps them, profile.hpp)
@@ -450,6 +451,7 @@ the editor (blit), but App: the engines, models and views its features use, the 
 - `itraceunit.cpp, itraceunit.hpp`: The trace units of chips (itrace.hpp)
 - `itracewalk.hpp`: A program followed as an instruction trace's packets say (itrace.hpp's decoders share it)
 - `j1939.cpp, j1939.hpp`: J1939 over CAN (can.hpp)
+- `jobnodes.cpp, jobnodes.hpp`: The compute nodes of the user's running batch jobs, for "Open a job's node…" (appremotemore.cpp)
 - `jsproject.cpp, jsproject.hpp`: A JavaScript or TypeScript project's folders
 - `jstests.cpp, jstests.hpp`: The tests of a JavaScript or TypeScript project
 - `kernel.cpp, kernel.hpp`: A notebook's kernel: blit's own small Python helper (its text is in kernel.cpp, written to blit's cache folder when it is needed) run with the project's Pyth...

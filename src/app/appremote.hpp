@@ -103,6 +103,7 @@ public:
     // the tree, or "Download…").
     void room_check(const std::string& host);
     void salloc();
+    void job_node();  // the node of a running batch job, chosen and opened as a machine of its own
     bool drop(const std::string& file, float x, float y);  // a file dropped on the tree: false if not onto another machine's folder
     void upload(const std::string& from, const std::string& dir);
     void download();

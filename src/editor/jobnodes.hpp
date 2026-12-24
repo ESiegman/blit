@@ -1,0 +1,36 @@
+#pragma once
+// The compute nodes of the user's running batch jobs, for "Open a job's
+// node…" (appremotemore.cpp): what each batch system's own program lists,
+// read into one form, and how each node is written as a path (hops.hpp's
+// kinds that are jobs'). Another batch system is one more row of kQueues.
+#include <string>
+#include <string_view>
+#include <vector>
+
+namespace blit {
+
+struct JobNode {
+    std::string id;    // the job's ("48211", an array's task "48211_3")
+    std::string name;  // what the user called it
+    std::string node;  // one of the nodes it runs on
+    std::string note;  // its queue, and how long it has run, where they are said
+    std::string at;    // its path's start, before @MACHINE: "slurm://48211", "slurm://48211+n2"
+};
+
+struct JobNodes {
+    std::vector<JobNode> nodes;       // a job's together, as listed
+    std::vector<std::string> asked;   // the batch systems that are on the machine
+    std::string why;                  // what the first that failed said
+};
+
+// What sh runs on the machine to list them: every batch system there is on it asked.
+std::string job_nodes_script();
+JobNodes job_nodes_read(std::string_view out);
+// The batch systems known, for words: "Slurm, HTCondor".
+std::string job_systems();
+
+// The names a node list stands for: "n[01-03,7],gpu1" is n01, n02, n03, n7
+// and gpu1 (at most `most`: a list that is not one could stand for any number).
+std::vector<std::string> node_names(std::string_view list, size_t most = 4096);
+
+}  // namespace blit

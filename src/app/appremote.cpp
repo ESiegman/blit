@@ -443,7 +443,7 @@ void RemoteFeature::sync() {
         if (st == Remote::kReady && was != Remote::kReady) {
             up = true;
             code_.servers_forget_failed("@" + r->host());
-            if (!container_host(r->host())) room_check(r->host());  // (the room left on its disk: said if low)
+            if (!hop_host(r->host())) room_check(r->host());  // (the room left on its disk: said if low)
             std::erase_if(remote_->answered, [&](const std::string& k) { return k.starts_with("ssh " + r->host() + " "); });  // (what the keychain answered was right)
         }
         if (st == Remote::kFailed && was != Remote::kFailed) notebooks_.kernels_check();  // (a kernel there went with it)
