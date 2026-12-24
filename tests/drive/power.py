@@ -116,19 +116,28 @@ def test_battery_life(t):
         b("workdir:" + t.path("proj") + ";frame;command:Record the board's current with a PPK2\u2026;findwait;key:Return")
         time.sleep(2.1)  # (deliberate: about twenty of its wakings recorded)
         b("command:Stop recording the PPK2;settle")
-        got = b("frame;settle;command:Show sleep, wakes and battery life;settle;docdump:60")
+        b("frame;settle;command:Show sleep, wakes and battery life;settle")
+        got = page(t)
         # (The recording ends anywhere in a tenth of a second: a waking more or less of twenty.)
         t.check("the battery's life, as worked out by hand (within a waking's worth)", abs(lasts(got) - 164.3) < 8 or got[:12], True)
         text = "\n".join(got)
         t.check("the sleeps by the state's name, at 1 mA", bool(re.search(r"\| Stop \| \d+ \| .* \| 1\.00 mA \|", text)) or got, True)
         t.check("what woke it, by the input the board names: 10 ms and 50 uC each time", bool(re.search(r"\| Radio \| \d+ \| 10\.0 ms \| 10\.0 ms \| 50\.0 \u00b5C \| 5\.00 mA \|", text)) or got, True)
-        rows = [re.sub(r" = .*", "", l).strip(">").strip() for l in b("command:Focus the next split;frame;wavewait;frame;wavedump")[1:]]
+        rows = [re.sub(r" = [^,]*", "", l).strip(">").strip() for l in b("frame;wavewait;frame;wavedump")[1:]]
         t.check("its waves: the state and what woke it over the current, then the inputs", rows[:3], ["power.state", "power.woken_by", "power.current_uA, a plot 4 rows tall from 1000 to 5000"])
         # From its waves, the same recording again (not the waves blit made of it).
-        t.check("asked again from the waves", abs(lasts(b("command:Show sleep, wakes and battery life;settle;docdump:60")) - 164.3) < 8, True)
+        os.remove(max((os.path.join(numbers(t), f) for f in os.listdir(numbers(t)) if f.endswith(".md")), key=os.path.getmtime))
+        b("command:Show sleep, wakes and battery life;settle")
+        t.check("asked again from the waves", page(t), got)
         t.check("one page and one dump made", sorted(re.sub(r"[0-9]+", "N", f) for f in os.listdir(numbers(t)) if f.startswith("power-")), ["power-ppkN-N-N.md", "power-ppkN-N-N.vcd"])
     finally:
         b.close()
+
+
+def page(t):
+    """The page last written, its lines."""
+    with open(max((os.path.join(numbers(t), f) for f in os.listdir(numbers(t)) if f.startswith("power-") and f.endswith(".md")), key=os.path.getmtime)) as f:
+        return f.read().split("\n")
 
 
 def numbers(t):
@@ -155,10 +164,11 @@ def test_another_meter(t):
     t.write("proj/board.log", "\n".join(log) + "\n")
     b = t.blit(size="1600x1000")
     try:
-        got = b("workdir:%s;frame;command:Open a current recording\u2026;findwait;key:ctrl+u;text:%s;key:Return;settle;docdump:60" % (t.path("proj"), t.path("proj/run 7.csv")))
+        b("workdir:%s;frame;command:Open a current recording\u2026;findwait;key:ctrl+u;text:%s;key:Return;settle" % (t.path("proj"), t.path("proj/run 7.csv")))
+        got = page(t)
         t.check("the same life from another meter", abs(lasts(got) - 230 / 1.4) < 1.65 or got[:12], True)
-        causes = [re.sub(r"\| [0-9.]+% \|", "| S |", l.strip(">").strip()) for l in got if re.search(r"\| (RTC alarm|button) \|", l)]
-        t.check("what woke it, from the log's lines", [" | ".join(l.split(" | ")[:3]) for l in causes if " ms |" in l and " s |" not in l.split("| ")[1]], ["| RTC alarm | 19 | 10.0 ms", "| button | 1 | 10.0 ms"])
+        woke = got[got.index("## What woke it"):got.index("## Each sleep and waking")]
+        t.check("what woke it, from the log's lines", [l for l in woke if l.startswith("| ")][1:], ["| RTC alarm | 19 | 10.0 ms | 10.0 ms | 50.0 \u00b5C | 5.00 mA | 950 \u00b5C |", "| button | 1 | 10.0 ms | 10.0 ms | 50.0 \u00b5C | 5.00 mA | 50.0 \u00b5C |"])
         t.write("proj/.blit/power.json", '{ "battery": { "mah": 230 } }\n')
         t.check("a mistake in .blit/power.json is said", b("command:Open a current recording\u2026;findwait;key:ctrl+u;text:%s;key:Return;settle" % t.path("proj/run 7.csv"))[-1:], ['blit: .blit/power.json: "battery" has no "mah" (mAh, usable, self_discharge, volts, efficiency)'])
     finally:
@@ -179,7 +189,8 @@ def test_what_the_monitor_heard(t):
         dev.tell("say Wakeup cause: 4\\n")
         b("termwait:cause")
         time.sleep(0.6)
-        got = b("command:Stop recording the PPK2;settle;command:Show sleep, wakes and battery life;settle;docdump:60")
+        b("command:Stop recording the PPK2;settle;command:Show sleep, wakes and battery life;settle")
+        got = page(t)
         t.check("one waking by the RTC", bool([l for l in got if re.search(r"\| RTC alarm \| 1 \| ", l)]) or got, True)
     finally:
         b.close()

@@ -29,7 +29,7 @@ private:
     // A recording worked on: its file, which current of it, and when its
     // time 0 was, where that is known better than its file says.
     struct Ask {
-        std::string path, signal;
+        std::string path{}, signal{};
         bool placed = false;
         i64 unix_ns = 0;
     };

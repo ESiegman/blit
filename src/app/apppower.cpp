@@ -139,8 +139,8 @@ void PowerFeature::work(Ask ask) {
         if (!fs_mkdirs(dir, &why) || !fs_write(waves, power_vcd(report, trace), &why) || !fs_write(page, md, &why)) return failed("Cannot write to " + dir + ": " + why);
         return [this, waves, page, md, source = ask.path, zero = static_cast<i64>(std::llround(trace.start * 1e9))] {
             made_[waves] = {source, zero};
-            panels_.show_waves(waves, false, true);
             panels_.open_report(page, &md);
+            panels_.show_waves(waves, true, true);  // (over the page's text, beside the page itself)
         };
     });
 }

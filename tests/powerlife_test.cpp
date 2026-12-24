@@ -126,6 +126,9 @@ static void meters() {
     PowerTrace t = read(csv);
     check("its inputs, D0 first", t.inputs.size() == 8 && t.inputs[0].name == "D0" && t.inputs[0].edges.size() == 21 && t.inputs[7].edges.size() == 1);
 
+    const PowerReport beside = power_report(t, {}, kNoNames, {});
+    check("an input changes with the current of its row", beside.periods.size() > 1 && t.inputs[0].edges.size() > 1 && t.inputs[0].edges[1].first == beside.periods[1].from);
+
     // Another meter's: seconds, amps, volts, what it is before the headings.
     csv = "# a meter's export\n#time,current (A),voltage (V)\n";
     for (int i = 0; i < 100000; ++i) std::snprintf(b, sizeof b, "%.4f,%.9f,3.0000\n", i * 1e-4, known_ua(i) * 1e-6), csv += b;
@@ -200,7 +203,7 @@ static void causes() {
     near("its charge from edge to edge", r.wakes.empty() ? 0 : r.wakes[0].each_uc(), 200, 2);
     r = power_report(t, config(R"({ "sleep": { "input": "D7" } })"), names, {});
     same("an input there is not", r.why, "the recording has no input \"D7\" (\"sleep\"'s \"input\" in .blit/power.json)");
-    r = power_report(t, config(R"({ "log": { "wake": "^W:(\\w+)$", "sleep": "^S$" } })"), kNoNames, {at(1.51, "W:pin"), at(2.51, "Wakeup cause: 4")});
+    r = power_report(t, config(R"({ "log": { "wake": "^W:(\\w+)$", "sleep": "^S[\\w-]{0,3}$" } })"), kNoNames, {at(1.51, "W:pin"), at(2.51, "Wakeup cause: 4")});
     same("a project's own words", wakes_of(r), "Not said 9, pin 1");
 }
 

@@ -352,13 +352,18 @@ bool read_csv(std::string_view text, const std::string& want, PowerTrace* out, s
         if (!out->at.empty() && t <= out->at.back()) continue;
         out->at.push_back(t), out->ua.push_back(static_cast<float>(v * scale));
         if (volts_col < row.size() && value(row[volts_col], &v)) volt_sum += v * volts_unit(heads[volts_col]), ++volt_n;
+        // (A row's inputs are over the same time as its current: from the row before it.)
+        const double from = out->at.size() > 1 ? out->at[out->at.size() - 2] : t;
         for (const auto& [c, input] : bits)
-            if (c < row.size() && !row[c].empty()) edge(input, t, row[c] != "0" && lower(row[c]) != "low" && lower(row[c]) != "false" && row[c] != "-");
+            if (c < row.size() && !row[c].empty()) edge(input, from, row[c] != "0" && lower(row[c]) != "low" && lower(row[c]) != "false" && row[c] != "-");
         if (bits.empty() && packed < row.size())
-            for (size_t k = 0; k < std::min<size_t>(8, row[packed].size()); ++k) edge(k, t, row[packed][k] == '1');
+            for (size_t k = 0; k < std::min<size_t>(8, row[packed].size()); ++k) edge(k, from, row[packed][k] == '1');
     }
     if (volt_n > 0) out->volts = volt_sum / volt_n;
-    return finish(out, why);
+    if (!finish(out, why)) return false;
+    for (PowerTrace::Input& in : out->inputs)
+        if (!in.edges.empty()) in.edges.front().first = std::min(in.edges.front().first, out->start);
+    return true;
 }
 
 }  // namespace

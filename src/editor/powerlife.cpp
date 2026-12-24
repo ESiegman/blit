@@ -6,10 +6,11 @@
 #include <cmath>
 #include <cstdio>
 #include <functional>
+#include <memory>
 #include <optional>
-#include <regex>
 
 #include "json.hpp"
+#include "regex.hpp"
 #include "timebus.hpp"
 
 namespace blit {
@@ -56,7 +57,7 @@ std::string figures(double v) {
 }
 
 std::string current_words(double ua) {
-    const double a = std::fabs(ua);
+    const double a = std::fabs(ua) * 1.0005;  // (999.9 is 1.00 of the next)
     if (a >= 1e6) return figures(ua / 1e6) + " A";
     if (a >= 1e3) return figures(ua / 1e3) + " mA";
     if (a >= 1 || a == 0) return figures(ua) + " \xC2\xB5" "A";
@@ -64,7 +65,7 @@ std::string current_words(double ua) {
 }
 
 std::string charge_words(double uc) {
-    const double a = std::fabs(uc);
+    const double a = std::fabs(uc) * 1.0005;
     if (a >= 1e6) return figures(uc / 1e6) + " C";
     if (a >= 1e3) return figures(uc / 1e3) + " mC";
     return figures(uc) + " \xC2\xB5" "C";
@@ -73,8 +74,8 @@ std::string charge_words(double uc) {
 std::string span_words(double s) {
     if (s >= 7200) return figures(s / 3600) + " h";
     if (s >= 120) return figures(s / 60) + " min";
-    if (s >= 1) return figures(s) + " s";
-    if (s >= 1e-3) return figures(s * 1e3) + " ms";
+    if (s >= 0.9995) return figures(s) + " s";
+    if (s >= 0.9995e-3) return figures(s * 1e3) + " ms";
     return figures(s * 1e6) + " \xC2\xB5s";
 }
 
@@ -88,6 +89,13 @@ std::string life_words(double hours) {
 
 std::string percent(double part, double all) { return fixed(all > 0 ? 100 * part / all : 0, 1) + "%"; }
 
+// A number as it was given: "85", "3.7".
+std::string given(double v) {
+    char b[32];
+    std::snprintf(b, sizeof b, "%.6g", v);
+    return b;
+}
+
 // A name in a table's cell.
 std::string cell(std::string_view s) {
     std::string out;
@@ -98,12 +106,68 @@ std::string cell(std::string_view s) {
     return out;
 }
 
-bool compiled(const std::string& pattern, std::regex* out, std::string* why) {
-    try {
-        *out = std::regex(pattern, std::regex::ECMAScript | std::regex::icase | std::regex::optimize);
-    } catch (const std::regex_error&) {
-        return *why = "not a regular expression: " + pattern, false;
+// A regular expression as most programs write one, as Vim's \v has it
+// (regex.hpp: no pattern of a project's takes for ever here).
+std::string very_magic(std::string_view p) {
+    std::string out = "\\v\\c";
+    for (size_t i = 0; i < p.size(); ++i) {
+        const char c = p[i];
+        const std::string_view rest = p.substr(i);
+        if (rest.starts_with("(?:")) {
+            out += "%(", i += 2;
+        } else if (rest.starts_with("\\b")) {
+            out += "%(<|>)", ++i;
+        } else if (c == '\\' && i + 1 < p.size()) {
+            out += c, out += p[++i];
+        } else if (c == '[') {
+            // (A class: \w and the like in it, which Vim's has not, written out.)
+            size_t e = i + 1;
+            if (e < p.size() && p[e] == '^') ++e;
+            if (e < p.size() && p[e] == ']') ++e;
+            while (e < p.size() && p[e] != ']') e += p[e] == '\\' ? 2 : 1;
+            for (size_t k = i; k <= std::min(e, p.size() - 1); ++k) {
+                const std::string_view at = p.substr(k);
+                if (at.starts_with("\\w")) out += "0-9A-Za-z_", ++k;
+                else if (at.starts_with("\\d")) out += "0-9", ++k;
+                else if (at.starts_with("\\s")) out += " \\t", ++k;
+                else if (at[0] == '\\' && at.size() > 1) out += at.substr(0, 2), ++k;
+                else out += at[0];
+            }
+            i = e;
+        } else if (c == '*' || c == '+' || c == '?' || c == '{') {
+            const size_t e = c == '{' ? p.find('}', i) : i;
+            if (e == std::string_view::npos) {
+                out += "\\{";
+                continue;
+            }
+            const bool lazy = e + 1 < p.size() && p[e + 1] == '?';
+            const std::string_view times = c == '{' ? p.substr(i + 1, e - i - 1) : c == '*' ? "" : c == '+' ? "1," : "0,1";
+            if (lazy) out += "{-" + std::string(times) + "}";
+            else out += p.substr(i, e - i + 1);
+            i = e + lazy;
+        } else {
+            if (c == '=' || c == '@' || c == '%' || c == '<' || c == '>' || c == '&' || c == '~') out += '\\';
+            out += c;
+        }
     }
+    return out;
+}
+
+using Pattern = std::shared_ptr<const VimRegex>;
+
+bool compiled(const std::string& pattern, Pattern* out, std::string* why) {
+    std::string no;
+    *out = VimRegex::compile(very_magic(pattern), {}, &no);
+    if (!*out) *why = "not a regular expression: " + pattern;
+    return *out != nullptr;
+}
+
+// Whether it is in a line, and what its first group took (the whole, where it has none).
+bool found_in(const Pattern& p, const std::string& text, std::string* first) {
+    RegexMatch m;
+    if (!p->search(text, 0, text.size(), &m)) return false;
+    const u64* const g = m.group[1][0] == RegexMatch::kUnset ? m.group[0] : m.group[1];
+    *first = text.substr(g[0], g[1] - g[0]);
     return true;
 }
 
@@ -204,7 +268,8 @@ std::string plain(std::string_view s) {
 
 // What woke it, as the project names it: its text's own name, or its number's bits'.
 std::string cause_of(const std::string& said, const PowerConfig& c) {
-    const std::string s(trimmed(said, " \t\r\n.,;:!\"'()[]"));
+    std::string s(trimmed(said, " \t\r\n.,;:!\"'()[]"));
+    if (lower(s).starts_with("the ")) s.erase(0, 4);
     std::optional<u64> n;
     {
         const bool hex = s.starts_with("0x") || s.starts_with("0X");
@@ -227,9 +292,9 @@ std::string cause_of(const std::string& said, const PowerConfig& c) {
         for (const auto& [mask, name] : c.bits)
             if ((*n & mask) == mask && mask) bits += (bits.empty() ? "" : " + ") + name;
     if (!bits.empty()) return bits;
-    std::string out = s.substr(0, 60);
-    while (!out.empty() && (static_cast<unsigned char>(out.back()) & 0xC0) == 0x80 && out.size() < s.size()) out.pop_back();
-    return out;
+    size_t most = std::min<size_t>(60, s.size());
+    while (most > 0 && most < s.size() && (static_cast<unsigned char>(s[most]) & 0xC0) == 0x80) --most;  // (no character cut in two)
+    return s.substr(0, most);
 }
 
 // (The words firmware usually says it in: "Entering Stop 2 mode", "Going to
@@ -243,9 +308,9 @@ constexpr const char* kWakeWords[] = {
 
 std::vector<Said> said_in(const std::vector<PowerLogLine>& log, i64 origin, const PowerConfig& c, std::string* why) {
     std::vector<Said> out;
-    std::regex sleep, plain_sleep;
-    std::vector<std::regex> wakes;
-    if (!compiled(kSleepWords, &plain_sleep, why)) return out;
+    Pattern sleep, usual_sleep;
+    std::vector<Pattern> wakes;
+    if (!compiled(kSleepWords, &usual_sleep, why)) return out;
     if (!compiled(c.sleep_line.empty() ? kSleepWords : c.sleep_line, &sleep, why)) return out;
     if (!c.wake_line.empty()) {
         if (!compiled(c.wake_line, &wakes.emplace_back(), why)) return out;
@@ -256,19 +321,17 @@ std::vector<Said> said_in(const std::vector<PowerLogLine>& log, i64 origin, cons
     for (const PowerLogLine& l : log) {
         const std::string text = plain(l.text);
         const double at = static_cast<double>(l.unix_ns - origin) * 1e-9;
-        std::smatch m;
+        std::string what, none;
         bool done = false;
-        for (const std::regex& w : wakes) {
-            if (!std::regex_search(text, m, w)) continue;
-            const std::string cause = m.size() > 1 ? m[1].str() : std::string();
+        for (const Pattern& w : wakes) {
+            if (!found_in(w, text, &what)) continue;
             // ("Wakeup from deep sleep" says where from, not why.)
-            if (c.wake_line.empty() && &w == &wakes.back() && std::regex_search("go to " + cause, plain_sleep)) continue;
-            out.push_back({at, false, cause_of(cause, c)});
+            if (c.wake_line.empty() && &w == &wakes.back() && found_in(usual_sleep, "go to " + what, &none)) continue;
+            out.push_back({at, false, cause_of(what, c)});
             done = true;
             break;
         }
-        if (done || !std::regex_search(text, m, sleep)) continue;
-        out.push_back({at, true, std::string(trimmed(m.size() > 1 ? m[1].str() : std::string()))});
+        if (!done && found_in(sleep, text, &what)) out.push_back({at, true, std::string(trimmed(what))});
     }
     return out;
 }
@@ -429,7 +492,7 @@ bool power_config_read(const std::string& text, PowerConfig* out, std::string* w
             wrong("there is no \"" + key + "\" (signal, volts, sleep, states, log, wakes, battery, use)");
         }
     }
-    std::regex re;
+    Pattern re;
     if (!out->sleep_line.empty() && !compiled(out->sleep_line, &re, why)) return *why = "\"log\"'s \"sleep\" is " + *why, false;
     if (!out->wake_line.empty() && !compiled(out->wake_line, &re, why)) return *why = "\"log\"'s \"wake\" is " + *why, false;
     if (bad.empty()) return true;
@@ -667,10 +730,10 @@ std::string power_markdown(const PowerReport& r, const PowerConfig& c, const std
     if (!r.why.empty()) return md + "Nothing to show: " + r.why + ".\n";
     const PowerBattery& b = c.battery;
     if (b.mah > 0) {
-        md += "**A " + figures(b.mah) + " mAh battery lasts " + life_words(r.hours) + "**" + (r.by_use ? ", used as `.blit/power.json` says" : ", used as it was in this recording") + ".\n\n";
-        md += fixed(b.mah, b.mah == std::floor(b.mah) ? 0 : 2) + " mAh" + (b.usable < 100 ? " \xC3\x97 " + figures(b.usable) + "% usable" : std::string()) + " \xC3\xB7 " + current_words(r.battery_ua) + " = " + fixed(r.hours, r.hours < 100 ? 2 : 0) + " hours.";
+        md += "**A " + given(b.mah) + " mAh battery lasts " + life_words(r.hours) + "**" + (r.by_use ? ", used as `.blit/power.json` says" : ", used as it was in this recording") + ".\n\n";
+        md += given(b.mah) + " mAh" + (b.usable < 100 ? " \xC3\x97 " + given(b.usable) + "% usable" : std::string()) + " \xC3\xB7 " + current_words(r.battery_ua) + " = " + fixed(r.hours, r.hours < 100 ? 2 : 0) + " hours.";
         if (b.volts > 0 && r.volts > 0)
-            md += " The board's " + current_words(r.board_ua) + " at " + fixed(r.volts, 2) + " V is " + current_words(r.board_ua * r.volts / b.volts / (b.efficiency / 100)) + " from a " + fixed(b.volts, 2) + " V battery at " + figures(b.efficiency) + "% efficiency.";
+            md += " The board's " + current_words(r.board_ua) + " at " + fixed(r.volts, 2) + " V is " + current_words(r.board_ua * r.volts / b.volts / (b.efficiency / 100)) + " from a " + fixed(b.volts, 2) + " V battery at " + given(b.efficiency) + "% efficiency.";
         if (r.hours > 10 * kYearHours && b.self_discharge <= 0) md += " A cell runs down by itself in such a time: give its `\"self_discharge\"`, in percent a year.";
         md += "\n\n";
     } else {
