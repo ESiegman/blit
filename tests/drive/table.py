@@ -427,6 +427,37 @@ def test_read_there(t):
     t.check("plotted: each row read first", re.search(r"y b (\S+)\.\.(\S+) \| points (\d+)", got).group(3) if " y b " in got else got, "100000")
 
 
+def test_not_fetched_whole(t):
+    # A CSV or TSV there larger than blit fetches, opened as any file is: what
+    # the machine sends is counted, and is its first rows, not the file.
+    t.init(INIT)
+    T = t.path("fake")
+    os.makedirs(T + "/work", exist_ok=True)
+    rows = [(i, i * 7919 % 1000003) for i in range(1, 100_001)]
+    for name, sep in (("big.csv", ","), ("big.tsv", "\t")):
+        with open(T + "/work/" + name, "w") as f:
+            f.write("a" + sep + "b\n" + "".join("%d%s%d\n" % (a, sep, b) for a, b in rows))
+    size = os.path.getsize(T + "/work/big.csv")
+    sent, ssh = t.path("sent"), t.path("counted-ssh.sh")
+    with open(ssh, "w") as f:
+        f.write('#!/bin/sh\n"%s" "$@" | tee -a "%s"\n' % (os.path.join(t.here, "fake-ssh.sh"), sent))
+    os.chmod(ssh, 0o755)
+    t.env.update({"BLIT_SSH": ssh, "BLIT_FAKE_HOME": T, "BLIT_TABLE_FETCH_MOST": "100000"})
+    there = "ssh://box" + T + "/work/"
+
+    def opened(name, script="tabledump", **env):
+        open(sent, "w").close()
+        got = run(t, "remotewait;frame;tablewait;frame;tablewait;" + script, there + name, env=env)
+        return got.split(" | rows")[0], "whole" if os.path.getsize(sent) >= size else "a part" if os.path.getsize(sent) < size // 4 else os.path.getsize(sent)
+
+    t.check("a large CSV there: its table, the file not fetched", opened("big.csv"), ("big.csv 100000 rows 2 cols ',' | cursor 1,1 | cols a# b#", "a part"))
+    t.check("a TSV too", opened("big.tsv"), ("big.tsv 100000 rows 2 cols tab | cursor 1,1 | cols a# b#", "a part"))
+    t.check("its text, asked for: fetched", opened("big.csv", "command:Show the CSV or TSV file as a table, or as text;remotewait;frame;dump;lua:print(blit.lines(0, 2, 2)[1])"),
+            (">[big.csv big.csv*] ;; blit: 1,7919", "whole"))
+    t.check("an agent from before it could read tables: fetched, and shown", opened("big.csv", BLIT_AGENT_LEVEL="8"),
+            ("big.csv 100000 rows 2 cols ',' | cursor 1,1 | cols a# b#", "whole"))
+
+
 def tfrecord(data):
     import struct
     return struct.pack("<Q", len(data)) + b"\0\0\0\0" + data + b"\0\0\0\0"

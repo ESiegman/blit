@@ -111,8 +111,9 @@ if(NOT WIN32)
   add_dependencies(blit_core blit-agent)
   set_property(SOURCE remote.cpp APPEND PROPERTY COMPILE_DEFINITIONS BLIT_AGENT_HERE="${CMAKE_BINARY_DIR}/blit-agent")
   if(BLIT_DEV)
-    # (What the tests' stand-in for a Windows machine is given: tests/fake-windows.py.)
-    set_property(SOURCE remote.cpp APPEND PROPERTY COMPILE_DEFINITIONS BLIT_AGENT_STANDIN=1)
+    # (What the tests' stand-in for a Windows machine is given: tests/fake-windows.py;
+    # and their limit on a table fetched whole: Remote::table_fetch_most.)
+    set_property(SOURCE remote.cpp APPEND PROPERTY COMPILE_DEFINITIONS BLIT_AGENT_STANDIN=1 BLIT_DEV=1)
   endif()
   if(BLIT_DEV AND NOT APPLE)
     # (The tests' builds use the Linux agent built here, from these sources,

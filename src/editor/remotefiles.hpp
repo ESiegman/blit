@@ -28,8 +28,9 @@ class RemoteFiles {
 public:
     static constexpr u64 kKeepMost = 16u << 20;  // (Save::keep: as large as the local history keeps)
     static constexpr int kCapture = 8;  // (a Done's status, past Remote::fetch's own: an ILA capture's CSV, not read)
+    static constexpr int kTable = 9;    // (a CSV or TSV too large to fetch, not read: its table reads it there, remotetable.hpp)
 
-    // A file read: as Remote::fetch's status (6: a folder; kCapture), its
+    // A file read: as Remote::fetch's status (6: a folder; kCapture, kTable), its
     // bytes or why not, and its time there.
     struct Done {
         u64 doc = 0;
@@ -94,7 +95,8 @@ public:
     void keep_working(bool keep);
 
     void errand(RemoteErrand work);
-    void load(u64 doc, const std::string& path, bool reload, i64 known);  // (one asked for already is not asked again)
+    // (One asked for already is not asked again. as_text: a CSV or TSV's text is wanted, however large.)
+    void load(u64 doc, const std::string& path, bool reload, i64 known, bool as_text);
     void compare(u64 doc, const std::string& path);
     void save(Save s);  // (a save of the same document still waiting its turn gives way)
     // A document's text is about to go: a save copying it now finishes the
