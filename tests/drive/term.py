@@ -952,6 +952,22 @@ def test_following_a_file(t):
     T = t.path("there")
     t.write("there/proj/r.log", "far away\n")
     t.check("a file on another machine", lines(t, "workdir:ssh://box%s/proj;follow:ssh://box%s/proj/r.log;frame;termwait:far away;tabsdump" % (T, T))[-1], "untitled | Follow: r.log (box)")
+    # Its agent there killed three times (as restarts of that machine
+    # are): followed on from where it had got to each time.
+    far = t.path("there/proj/r.log")
+    b = t.blit(size="1200x600")
+    b("workdir:ssh://box%s/proj;follow:ssh://box%s;frame;termwait:far away" % (T, far))
+    rounds = 3
+    try:
+        for i in range(rounds):
+            subprocess.run(["pkill", "-9", "-f", T + "/.cache/blit/blit-agent"])
+            with open(far, "a") as f:
+                f.write("after restart %d.\n" % i)
+            b("termwait:restart %d." % i)
+        t.check("three restarts of the machine: every line, once", re.findall(r"after restart (\d+)\.", b.last("termdump")), [str(i) for i in range(rounds)])
+    finally:
+        b.close()
+        subprocess.run(["pkill", "-9", "-f", T + "/.cache/blit/blit-agent"])
 
 
 def test_copy_mode(t):

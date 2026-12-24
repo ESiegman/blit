@@ -331,6 +331,31 @@ std::string command_line(const std::vector<std::string>& words) { return sh_join
 
 // ---------------------------------------------------------------- includes
 
+void blank_block_comments(std::string* line, bool* inside, bool vhdl) {
+    std::string& l = *line;
+    char quote = 0;  // (in a string)
+    for (size_t i = 0; i < l.size(); ++i) {
+        const char c = l[i], next = i + 1 < l.size() ? l[i + 1] : '\0';
+        if (*inside) {
+            const bool end = c == '*' && next == '/';
+            l[i] = ' ';
+            if (end) l[++i] = ' ', *inside = false;
+        } else if (quote) {
+            if (c == '\\' && !vhdl) ++i;
+            else if (c == quote) quote = 0;
+        } else if (c == '"') {
+            quote = c;
+        } else if (c == '\'') {  // (a character, '"' or '\"'; not a number's: 8'hff, 1'000)
+            const size_t end = i + (next == '\\' && !vhdl ? 3 : 2);
+            if (end < l.size() && l[end] == '\'') i = end;
+        } else if (c == next && c == (vhdl ? '-' : '/')) {
+            return;
+        } else if (c == '/' && next == '*') {
+            l[i] = l[i + 1] = ' ', ++i, *inside = true;
+        }
+    }
+}
+
 std::vector<IncludeLine> include_lines(std::string_view text) {
     std::vector<IncludeLine> out;
     u32 line = 0;
@@ -340,13 +365,12 @@ std::vector<IncludeLine> include_lines(std::string_view text) {
         if (nl == std::string_view::npos) nl = text.size();
         std::string_view l = text.substr(at, nl - at);
         at = nl + 1;
-        if (in_comment) {
-            const size_t end = l.find("*/");
-            if (end == std::string_view::npos) continue;
-            in_comment = false;
-            l = l.substr(end + 2);
+        std::string plain;  // (only where there may be a comment)
+        if (in_comment || l.find("/*") != std::string_view::npos) {
+            plain = l;
+            blank_block_comments(&plain, &in_comment);
+            l = plain;
         }
-        if (const size_t open = l.find("/*"); open != std::string_view::npos && l.find("*/", open) == std::string_view::npos) in_comment = true;
         l = trim(l);
         if (!l.starts_with('#')) continue;
         l = trim(l.substr(1));

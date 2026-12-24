@@ -629,6 +629,10 @@ private:
     } confirm_;
     // Places in the document in front. They move with its text (edited()),
     // and are put by while another document is in front.
+    struct Exchange {  // cx: the first text marked, kept in step with edits
+        bool set = false;
+        u64 lo = 0, hi = 0;
+    };
     struct Places {
         std::vector<u64> jumps;  // where long moves started from
         size_t jump_at = 0;
@@ -636,6 +640,11 @@ private:
         Mode last_vmode = kVisual;
         std::vector<u64> changes;
         size_t change_at = 0;
+        // Where the next keys would edit: good only while the text is as it was.
+        Exchange exchange{};
+        u64 placed = ~0ull;
+        std::vector<u64> saved_carets{};
+        u64 revision = 0;
     };
     std::vector<u64> jumps_;
     size_t jump_at_ = 0;     // which of them the cursor went back to; jumps_.size() when it has not gone back
@@ -740,11 +749,7 @@ private:
         bool change = false;
         std::string name;
     } surround_;
-    // Exchange (cx): the first text marked, kept in step with edits.
-    struct Exchange {
-        bool set = false;
-        u64 lo = 0, hi = 0;
-    } exchange_;
+    Exchange exchange_;
     std::vector<JumpLabel> labels_;
     std::string jump_typed_;
     void jump_find(const Editor& ed);

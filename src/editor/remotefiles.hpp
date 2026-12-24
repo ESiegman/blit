@@ -54,6 +54,7 @@ public:
         i64 known = 0;
         u64 revision = 0;  // (the document's, when it was asked for)
         bool keep = false;  // (it goes over a text nobody read here: that is wanted, see Saved)
+        bool fresh = false;  // (a new name: not written if a file of that name is there)
     };
     // A save written, or not (moved: the file there changed since it was read).
     struct Saved {

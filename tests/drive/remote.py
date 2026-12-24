@@ -567,6 +567,26 @@ def test_folders_the_finder_and_the_box_that_opens_files(t):
         there.end()
 
 
+def test_a_name_that_is_a_file_there(t):
+    # :w NAME does not write over another file there without a "!" (looked for
+    # there, as it is saved), and one file there has one tab, however typed.
+    there = There(t)
+    r, w = there.r, there.work
+    vim = t.write("vim.lua", VIM)
+    try:
+        t.write("there/work/other.txt", "other\n")
+        got = run(there, "remotewait;frame;vim:x:w %s/other.txt<CR>;remotewait;settle;frame;tabsdump" % r, r + "/notes.txt", init=vim)
+        t.check(":w NAME of a file that is there: said, not written, the tab as it was", ("a file of that name is there already (:w! NAME writes over it)" in got, got.split(" ;; ")[-1], read(w + "/other.txt"), read(w + "/notes.txt")), (True, "notes.txt", "other\n", "hello\nworld\n"))
+        got = run(there, "remotewait;frame;vim:x:w %s/new.txt<CR>;remotewait;settle;frame;tabsdump" % r, r + "/notes.txt", init=vim)
+        t.check("a new one: written", (got.split(" ;; ")[-1], read(w + "/new.txt")), ("new.txt", "ello\nworld\n"))
+        got = run(there, "remotewait;frame;vim:x:w! %s/other.txt<CR>;remotewait;settle;frame;tabsdump" % r, r + "/notes.txt", init=vim)
+        t.check("with !: written over", (got.split(" ;; ")[-1], read(w + "/other.txt")), ("other.txt", "ello\nworld\n"))
+        got = run(there, "remotewait;frame;vim::e %s/./src/../notes.txt<CR>;remotewait;settle;frame;tabsdump" % r, r + "/notes.txt", init=vim)
+        t.check(":e of the file, with ./ and ../ in its name: its own tab", got.split(" ;; ")[-1], "notes.txt")
+    finally:
+        there.end()
+
+
 def git(cwd, home, *args):
     subprocess.run(["git"] + list(args), cwd=cwd, env=dict(os.environ, HOME=home), check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 
@@ -581,8 +601,11 @@ def test_git_run_there(t):
     git(repo, T, "init", "-q", "-b", "main")
     git(repo, T, "add", "-A")
     git(repo, T, "-c", "user.name=t", "-c", "user.email=t@example.invalid", "commit", "-qm", "first")
-    t.write("repo/notes.txt", "one\nTWO\nthree\nfour\n")
     try:
+        find = "remotewait;panel;frame;gitwait;frame;key:cmd+shift+F;text:one;key:alt+S;findwait;finddump"
+        t.check("Search in files, the changed ones, with none changed: no hits, not every file's", run(there, find, rr, init=there.git).split(" ;; ")[-1].rstrip(" :"), "text [one] {changed} 0 of 0")
+        t.write("repo/notes.txt", "one\nTWO\nthree\nfour\n")
+        t.check("one changed: its hits", run(there, find, rr, init=there.git).split(" ;; ")[-1], "text [one] {changed} 1 of 1 : >notes.txt:1:1")
         check(t, "git's view of a repository there", run(there, "remotewait;panel;frame;gitwait;frame;open:%s/notes.txt;remotewait;frame;gitwait;frame;gitwait;frame;gitdump" % rr, rr, init=there.git), 'main | changes M:notes.txt | branches *main | commits 1 "first" | lines 2~ 4+')
         check(t, 'a diff there: its tab names the machine', run(there, "remotewait;panel;frame;gitwait;frame;git:diff:notes.txt;gitwait;dump", rr, init=there.git), '>[untitled notes.txt (changes, box)*]')
         check(t, 'a tab closed while a slow blame of it runs: at once (the blame is stopped)', slow(

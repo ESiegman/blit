@@ -903,12 +903,17 @@ struct TermView {
     void read_loop(std::stop_token stop) {
         if (serial && pump) return serial_far_loop(stop);
         if (serial) return serial_loop(stop);
+        while (read_through(stop)) {}
+    }
+    // Until its output ends. True: it goes on from somewhere else (the file
+    // followed again, the terminal its keeper left), to be read as before.
+    bool read_through(std::stop_token stop) {
         if (!remote_dir.empty() && !std::exchange(started_again, false) && !start_remote(stop)) {
             status = 1;
             unstarted = true;
             ended = true;
             wake();
-            return;
+            return false;
         }
         if (starting && !start_kept(stop)) {
             joining = false;
@@ -916,7 +921,7 @@ struct TermView {
             unstarted = true;
             ended = true;
             wake();
-            return;
+            return false;
         }
         char buf[65536];
         bool first = true;
@@ -958,7 +963,7 @@ struct TermView {
                 break;  // (it has ended: a pseudo-terminal says EIO, a pipe its end)
             }
         }
-        if (stop.stop_requested()) return;
+        if (stop.stop_requested()) return false;
         if (scan) {
             scan->finish();
             if (crash) crash->finish();
@@ -967,17 +972,17 @@ struct TermView {
         int st = 0;
         if (conn) {
             while ((st = conn->wait(proc.id, 100)) == -2) {  // (as below: the tab closing is not held up)
-                if (stop.stop_requested()) return;
+                if (stop.stop_requested()) return false;
             }
-            if (follow && st == -1 && follow_again(stop)) return read_loop(stop);  // (its connection went with tail: tail again from where it had got to, once it is back)
+            if (follow && st == -1 && follow_again(stop)) return true;  // (its connection went with tail: tail again from where it had got to, once it is back)
         } else if (has_kept) {
             st = kept->wait_end(stop);
-            if (st == -2) return;
+            if (st == -2) return false;
             if (st == -1) {  // (its keeper was killed: its terminal is still here, and its program may be)
                 has_kept = false;
                 ::close(out);
                 out = in = pty.fd;
-                return read_loop(stop);
+                return true;
             }
         } else if (pty.pid > 0) {
             // (Looked at now and then: a program that outlives its terminal must not hold up closing the tab.)
@@ -988,7 +993,7 @@ struct TermView {
                     st = 0;
                     break;
                 }
-                if (stop.stop_requested()) return;
+                if (stop.stop_requested()) return false;
                 ::usleep(20'000);
             }
             st = WIFEXITED(st) ? WEXITSTATUS(st) : 128 + (WIFSIGNALED(st) ? WTERMSIG(st) : 0);
@@ -996,6 +1001,7 @@ struct TermView {
         status = st;
         ended = true;
         wake();
+        return false;
     }
 
     // What tail wrote, as the terminal is to be fed it: up to sh's word of

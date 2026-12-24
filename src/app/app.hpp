@@ -1062,7 +1062,7 @@ private:
     void find_swatches(const std::vector<std::array<float, 4>>& colours);
     void find_reasons(std::vector<std::string> why);  // (the same list: why each row is where it is, said under it while it is chosen)
     void find_notes(std::vector<std::string> notes);  // (the list just opened: a muted word at the right of each row)
-    void save_named(const std::string& path, u64 doc);
+    void save_named(const std::string& path, u64 doc, bool fresh = false);  // (fresh: nobody was asked about a file that is there already, and one is not written over)
     // Go to file for a split just made: what is chosen opens in it (appfind.cpp).
     void find_for_split(Pane* p);
     // A list of blit's own whose rows are tried out as the choice moves
@@ -1183,8 +1183,9 @@ private:
     void bindings_python_name();
     std::string bindings_dump();
     bool bindings_busy() const;  // (the index being made)
-    void results_fill(Doc& d, i64 near_row);  // its text made again from the hits left, the cursor on the hit nearest that row
-    bool results_lines(const std::string& path, std::vector<std::string>* lines);  // a file's lines: its tab's, else as on disk
+    void results_fill(Doc& d, i64 near_row, i32 near_hit = -1);  // its text made again from the hits left, the cursor on the hit nearest that row
+    void results_read(Doc& d);                // its files' lines read, on a thread, and the tab made again with them
+    static void results_wrote(ResultsTab& t, const FileTx& tx);  // (files written from it: their lines as they are now)
     // Issues, through gh (appissues.cpp): listed, an issue's tab, commented
     // on, closed, opened again, a new one.
     // Dev containers (appcontainer.cpp).

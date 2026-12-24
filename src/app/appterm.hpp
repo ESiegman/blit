@@ -10,6 +10,7 @@
 // the parts of AppCore it takes. (The terminals' split along the bottom, where
 // a terminal's tab goes, and the mouse on them are App's: appterm.cpp.)
 #include <algorithm>
+#include <functional>
 #include <memory>
 #include <string>
 #include <string_view>
@@ -112,6 +113,7 @@ public:
     void paste_ask(u64 doc, const std::string& text);
     void broadcast(int how);
     void broadcast_to(const TermView& from, std::string_view bytes);
+    void each_broadcast(const TermView& from, const std::function<void(TermView&)>& to);
     void open_uri(const std::string& uri, const std::string& dir);
 
     // A key, text, to the terminal in front (true: it took them); a key it

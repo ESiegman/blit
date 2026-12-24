@@ -329,4 +329,19 @@ def test_difftool_and_mergetool(t):
     )
     b("command:Close the tab")
     t.check("and its closing ends the wait", until_ended(p), 0)
+    if os.geteuid() != 0:
+        # One of the files cannot be read: said, with what diff did find.
+        t.write("left/secret.txt", "s\n")
+        t.write("right/secret.txt", "s\n")
+        os.chmod(t.path("left/secret.txt"), 0)
+        p = start(["--diff", t.path("left"), t.path("right")])
+        for _ in range(50):
+            if "(folders)" in b.one("tabsdump"):
+                break
+            b("wait:100")  # (kept: blit's loop run in steps until the asker's tab is open)
+        got = b.one("foldercmpwait;foldercmpdump").split(" | ")
+        t.check("a file that cannot be read: not all compared, why, and the rest", (got[0].startswith("Not everything could be compared: diff: "), "secret.txt" in got[0], got[1:]),
+                (True, True, ["b-only added.txt", "differ changed.txt", "b-only sub/.keep", "a-only sub/gone.txt"]))
+        b("command:Close the tab")
+        until_ended(p)
     t.check("--diff with one file: said, exit 2", subprocess.run([t.binary, "--diff", "old.c"], env=t.env, cwd=t.path("work"), capture_output=True, text=True, timeout=30).returncode, 2)

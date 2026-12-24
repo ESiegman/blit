@@ -96,6 +96,29 @@ static void includes() {
     for (const IncludeLine& i : include_lines("#include <vector>\n  #  include \"a/b.h\" // x\n/* #include \"no.h\"\n*/\n#import <Foundation/Foundation.h>\n#define X <y>\n#include_next <z.h>\n"))
         got += (i.angled ? "<" : "\"") + i.name + "@" + std::to_string(i.line) + " ";
     check("include lines", got, "<vector@0 \"a/b.h@1 <Foundation/Foundation.h@4 <z.h@6 ");
+    got.clear();
+    for (const IncludeLine& i : include_lines("// all of src/*.cpp\n#include \"a.h\"\nconst char* s = \"/*\";\n#include \"b.h\"\nchar q = '\"'; /* x */ /* y\n#include \"no.h\"\n*/ #include \"c.h\" /* z */\n#include \"d.h\"\n"))
+        got += i.name + "@" + std::to_string(i.line) + " ";
+    check("include lines after a /* that starts no comment", got, "a.h@1 b.h@3 c.h@6 d.h@7 ");
+}
+
+// Lines given one after another, those that end in a comment marked.
+static std::string blanked(std::vector<std::string> lines, bool vhdl = false) {
+    std::string out;
+    bool inside = false;
+    for (std::string& l : lines) {
+        blank_block_comments(&l, &inside, vhdl);
+        out += l + (inside ? "+|" : "|");
+    }
+    return out;
+}
+
+static void comments() {
+    check("comments blanked", blanked({"a /* b */ c /* d", "e", "f */ g"}), "a         c     +| +|     g|");
+    check("not a comment's start", blanked({"a; // src/*", "s = \"/*\"; b", "s = \"\\\"/*\"; b", "c = '\"'; /*"}), "a; // src/*|s = \"/*\"; b|s = \"\\\"/*\"; b|c = '\"';   +|");
+    check("a number's quote", blanked({"x = 8'hff; /* y */", "n = 1'000; /* y */"}), "x = 8'hff;        |n = 1'000;        |");
+    check("/*/ is a start only", blanked({"/*/ a", "*/ b"}), "     +|   b|");
+    check("VHDL", blanked({"a <= b; -- src/*", "c <= \"\\\"; /* d */", "e // f /* g"}, true), "a <= b; -- src/*|c <= \"\\\";        |e // f     +|");
 }
 
 static void macros() {
@@ -250,6 +273,7 @@ int main() {
     fixits();
     commands();
     includes();
+    comments();
     macros();
     layouts();
     cmake();

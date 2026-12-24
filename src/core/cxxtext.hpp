@@ -77,6 +77,12 @@ std::string command_line(const std::vector<std::string>& words);
 
 // ---------------------------------------------------------------- includes
 
+// A line of C, C++, Verilog or VHDL with its /* ... */ comments made blanks,
+// as long as it was. `inside`: whether it starts in one, then whether the
+// next line does. One written in quotes or after // starts none (vhdl: --
+// for //, and no backslash takes the character after it).
+void blank_block_comments(std::string* line, bool* inside, bool vhdl = false);
+
 struct IncludeLine {
     std::string name;    // as written between the quotes or brackets
     bool angled = false;

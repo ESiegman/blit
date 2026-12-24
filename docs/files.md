@@ -1880,6 +1880,8 @@ folders are, another machine too, leaving `.git` out) the files that differ,
 those only in A, those only in B, and any name that is a file on one side
 and a folder on the other. Enter on a file that differs compares the two as
 above; on one that is only on one side, opens it. r compares them again.
+What could not be compared (a file you may not read, a folder that is gone) is
+said at the top, with the rest listed under it.
 Either may be [a commit's files](git.md#a-commits-files-as-a-folder)
 (`git://v1.2/src`) or [what is inside an image](binaries.md#its-files-in-the-file-tree)
 (`fw://build/firmware.bin`): blit compares those itself, what the files hold

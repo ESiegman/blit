@@ -2587,15 +2587,21 @@ void regex_expand(std::string_view r, const RegexMatch& m, const std::function<s
     auto put = [&](std::string_view s) {
         for (size_t i = 0; i < s.size();) {
             const Decoded d = decode_utf8(reinterpret_cast<const u8*>(s.data()) + i, s.size() - i);
-            u32 cp = d.cp;
+            const u32 was = d.cp;
+            u32 cp = was;
             const Case c = one != kAsIs ? one : all;
             one = kAsIs;
             if (c == kUpper) cp = upper(cp);
             else if (c == kLower) cp = fold(cp);
-            if (c == kAsIs) out->append(s.substr(i, d.len));
+            if (cp == was) out->append(s.substr(i, d.len));  // (as it is written, bytes that are no UTF-8 too)
             else put_utf8(*out, cp);
             i += d.len;
         }
+    };
+    auto character = [&](size_t* k) {  // (the whole one that starts there: its case is its own)
+        const Decoded d = decode_utf8(reinterpret_cast<const u8*>(r.data()) + *k, r.size() - *k);
+        put(r.substr(*k, d.len));
+        *k += d.len - 1;
     };
     auto group = [&](u32 g) {
         if (m.group[g][0] == RegexMatch::kUnset || m.group[g][1] < m.group[g][0]) return;
@@ -2608,7 +2614,7 @@ void regex_expand(std::string_view r, const RegexMatch& m, const std::function<s
             continue;
         }
         if (ch != '\\' || k + 1 >= r.size()) {
-            put(r.substr(k, 1));
+            character(&k);
             continue;
         }
         const char n = r[++k];
@@ -2632,7 +2638,7 @@ void regex_expand(std::string_view r, const RegexMatch& m, const std::function<s
             case 'L': all = kLower; break;
             case 'E':
             case 'e': all = kAsIs; break;
-            default: put(r.substr(k, 1)); break;  // "\&", "\\", "\/" and the like: the character
+            default: character(&k); break;  // "\&", "\\", "\/" and the like: the character
         }
     }
 }
