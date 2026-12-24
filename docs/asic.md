@@ -18,7 +18,7 @@ A folder with one of these has the flow's tasks in the Build tab:
 | OpenROAD-flow-scripts | `config.mk` with a `DESIGN_NAME` and a `PLATFORM` | `make --file=FLOW/Makefile DESIGN_CONFIG=./config.mk`, FLOW from `$FLOW_HOME`, else `~/OpenROAD-flow-scripts/flow`, with the tools built there (its `env.sh`) |
 | SiliconCompiler | a Python script that imports `siliconcompiler` and has a `.run()` | `smake NAME` for each function of `make.py` that builds (`smake --file X.py NAME` for another script's), or `python3 X.py` for a script that runs by itself |
 
-**ASIC flow** runs all of it, and is the Run button's; **ASIC flow, to
+For the first two, **ASIC flow** runs all of it, and is the Run button's; **ASIC flow, to
 floorplan**, **to placement** and so on stop after that stage. A task of
 your own that runs either program is read in the same way, such as one that
 runs it in a container: what counts is that `librelane`, `openlane`,
@@ -33,7 +33,7 @@ files are read from there.
 
 Its tasks are named by script and function: **ASIC flow: make.py, build**,
 **FPGA flow: make.py, build**, or **Flow** where the script does not say
-which it is for. A function that has to be given something, or that starts
+which it is for. The first function is the Run button's. A function that has to be given something, or that starts
 with `_`, is no task. They run in the project's own environment: `uv run`
 beside a `uv.lock`, or for a script that lists what it needs at its top
 (`# /// script`), else the programs in `.venv` or `venv`, else those on the

@@ -431,7 +431,7 @@ void read(const FlowFiles& files, FlowRun* r) {
             const std::string path = files.whole(f.path);
             if (!(sub.ends_with(".rpt") || sub.ends_with(".json") || sub.ends_with(".lyrdb") || sub.ends_with(".drc")) || std::ranges::find(s.reports, path) != s.reports.end()) continue;
             if (sub.starts_with("timing/")) continue;  // (the same paths told in other ways)
-            s.reports.push_back(path);
+            if (path != s.design) s.reports.push_back(path);
         }
         if (n.tool == "openroad" && r->lefs.empty() && program) {
             const std::string log = files.text(tools);
@@ -582,14 +582,13 @@ void tasks(const std::string& root, const std::vector<FsEntry>& files, std::vect
         const bool own = text.find("# /// script") != std::string::npos;  // (one that says what it needs: uv has it for it)
         const bool main = text.find("__name__") != std::string::npos;
         const std::vector<Function> all = functions_of(text);
-        if (main || all.empty())
-            flow_task("SiliconCompiler", std::string(kind_of(text)) + ": " + e.name, own ? "uv run --script " + sh_word(e.name) : with + (uv ? "python " : bin.empty() ? "python3 " : "python ") + sh_word(e.name), own ? std::string() : *missing, out);
-        // (One function is what the script itself runs; smake is what runs one of several.)
-        if (own || (main && all.size() < 2)) continue;
-        for (const Function& f : all) {
+        // (smake first: it has its own Python, which need not be the PATH's.)
+        for (const Function& f : own ? std::vector<Function>() : all) {
             const std::string_view what = kind_of(f.body);
             flow_task("SiliconCompiler", std::string(what == "Flow" ? kind_of(text) : what) + ": " + e.name + ", " + f.name, with + "smake" + (e.name == "make.py" ? "" : " --file " + sh_word(e.name)) + " " + f.name, *missing, out);
         }
+        if (main || all.empty())
+            flow_task("SiliconCompiler", std::string(kind_of(text)) + ": " + e.name, own ? "uv run --script " + sh_word(e.name) : with + (uv ? "python " : bin.empty() ? "python3 " : "python ") + sh_word(e.name), own ? std::string() : *missing, out);
     }
 }
 

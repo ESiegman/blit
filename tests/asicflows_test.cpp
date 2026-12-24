@@ -370,7 +370,7 @@ static void scripts(const std::string& root) {
     put(root + "/several/make.py", kScript);
     put(root + "/several/lib.py", "from siliconcompiler import Design\n");
     put(root + "/bare/fpga.py", "from siliconcompiler import FPGA\nFPGA(1).run()\n");
-    check("a script that runs its one function", tasks("one"), "ASIC flow: heartbeat.py* = venv/bin/python heartbeat.py; ");
+    check("a script that runs by itself too", tasks("one"), "ASIC flow: heartbeat.py, build* = venv/bin/smake --file heartbeat.py build; ASIC flow: heartbeat.py = venv/bin/python heartbeat.py; ");
     check("a make.py, a task a function", tasks("several"), "ASIC flow: make.py, build* = venv/bin/smake build; ASIC flow: make.py, both = venv/bin/smake both; ");
     check("a script alone, with no SiliconCompiler", tasks("bare"), "FPGA flow: fpga.py* = .venv/bin/python fpga.py (missing); ");
     check("a script seen is its", std::string(asic_flow_tool("python3 fpga.py")), "SiliconCompiler");
