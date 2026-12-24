@@ -992,6 +992,7 @@ Show the GPIO pins -- Shows each pin's mode, level and function while the board 
 Show the GPU architectures' figures -- Lists the sizes and limits of each GPU architecture blit knows.
 Show the GPU machine's report -- Reports the ROCm version, driver, firmware and health of the machine's GPUs.
 Show the GPU's dispatches -- Lists the kernels running on the GPU, with its agents and queues.
+Show the GPU's memory at the trace's cursor as a map -- Draws the blocks and holes in a GPU's memory at the trace's cursor, by who allocated them, and follows the cursor.
 Show the GPU's vector registers -- Shows the current GPU wave's vector registers by lane.
 Show the GPU's waves -- Lists the GPU's waves by kernel and place while the program is stopped.
 Show the Git LFS files and locks -- Lists the files kept in Git LFS and who holds a lock on which.
@@ -1169,8 +1170,9 @@ Show the time bus -- Lists the tabs that share the time cursor, each with its cl
 Show the timing paths -- Lists the design's slowest paths, each with its cells and delays.
 Show the toolboxes and licences the project needs -- Lists the MathWorks products the project's files call, and which are installed and licensed.
 Show the toolchains and PATH -- Lists the compilers and build tools that blit would run, and where each comes from.
-Show the trace's GPU memory -- Shows how much GPU memory the traced program used over time.
+Show the trace's GPU memory -- Plots the GPU memory in use over a trace, the holes left as blocks were freed, what keeps growing and what was never freed.
 Show the trace's calls between modules… -- Draws the calls between a recorded program's parts as a sequence diagram.
+Show the trace's copies that could overlap with work -- Lists the copies between the GPU and the host that ran with no kernel beside them, why, and what overlapping them could save.
 Show the type hierarchy -- Shows the type at the cursor between its parents and its children.
 Show the undo tree -- Shows every state the file has been in as a tree, to go back to any of them.
 Show the valid/ready throughput of the handshakes in the waves -- Measures how often each valid/ready handshake in the waves moved data, waited or stood idle.
@@ -1392,6 +1394,7 @@ Where did this value come from? -- Goes back to the line that last wrote the var
 Who holds a port or device… -- Says which processes use a network port or a serial device.
 Why did this open? -- Says which command, key, setting or event opened what is on show.
 Why does the signal have this value at the waves' cursor? -- Shows the line that gave the signal its value at the wave cursor, and what that depended on.
+Work out a GPU memory access… -- Works out the stride, the bank conflicts and the cache lines of the array access at the cursor, with nothing run.
 Work out a bus's timing… -- Lists the clock divider settings that give a bus the speed you want, and their error.
 Work out a clock… -- Finds the settings of a chip's PLL that come nearest to the clocks you want.
 Work out a kernel's occupancy… -- Works out how many waves of a kernel fit on the GPU, and what limits them.

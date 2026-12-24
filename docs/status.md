@@ -133,6 +133,7 @@ may differ from it in a way the stand-in does not show.
 | Jupyter kernels | ipykernel and jupyter_server | Dec 2026 | A kernelspec and a token-protected server, with no kernel left behind |
 | Causal profiling | Coz, in CI on Linux | Each change | A two-thread program's busy loop ranked first |
 | GPU memory accesses | Omniprobe on an MI300X, ROCm 7.2 | Dec 2026 | A strided read and an LDS bank conflict flagged at their lines, a coalesced kernel left clean |
+| Bank conflicts with no run | 18 patterns' published counts, measured on an MI210 and an MI350X; NVIDIA's documented conflicts | Dec 2026 | The same counts for each. RDNA and Intel: the banks as published, compared with no hardware |
 | cuda-gdb | cuda-gdb 13.5 (CUDA 13), on a core dump written by hand in CUDA's format: 6 warps of an A100 | Dec 2026 | Warps, lanes, registers, values, shared memory and the stop's reason shown. No NVIDIA GPU was used: a live kernel's breakpoints and steps were not run |
 | GPU memory checks | compute-sanitizer 2026.4's documented reports; AddressSanitizer reports for AMD GPUs from ROCm's sources | Dec 2026 | Read into Problems. Neither ran on a GPU |
 | Races between the CPU and the GPU | hipcc and Clang 22 with HIP 7.15's headers, nvcc 13.3 with GCC, built by CMake and make; no GPU, the runtimes were stand-ins. Scabbard's own report writer, given a run's events | Dec 2026 | Four waits missing from a program found in HIP and in CUDA, with both places of each; the same program with every wait in its place clean |

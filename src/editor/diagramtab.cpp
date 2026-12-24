@@ -56,7 +56,7 @@ bool plots_draw(const std::vector<DiagramPlot>& plots, const DiagramStyle& st, D
         const double room = (y1 - y0) * 0.06;
         c.y.lo = y0 - room, c.y.hi = y1 + room;
         for (const DiagramPlot::Rule& r : p.rules)
-            if (!r.upright && !r.name.empty() && r.at >= y1) c.y.hi = y1 + 3 * room;  // (its name is written over it)
+            if (!r.name.empty() && (r.upright || r.at >= y1)) c.y.hi = y1 + 3 * room;  // (its name is written over it, or at its top)
         for (const DiagramPlot::Rule& r : p.rules)
             c.rules.push_back(r.upright ? ChartRule{r.at, c.y.lo, r.at, c.y.hi, r.name, kMdError, true, 0.9f} : ChartRule{x0, r.at, x1, r.at, r.name, kMdMuted, true, 1});
         Drawing one;

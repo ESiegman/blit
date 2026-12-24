@@ -274,6 +274,9 @@ private:
             const u32 order = pid == tid ? what : static_cast<u32>(tid) * 4 + 4 + what;
             const std::string name = what == kMarks ? "NVTX" + std::string(kDot) + own : what == kSamples ? "CPU samples" + std::string(kDot) + own : own;
             it->second = out_.track(name, static_cast<i32>(group(process(pid))), what == kMarks ? TraceKind::kMarker : TraceKind::kThread, order);
+            // (A thread's calls know their ranges: gpuuse.hpp.)
+            const auto calls = threads_.find({global, kCalls}), marks = threads_.find({global, kMarks});
+            if (calls != threads_.end() && marks != threads_.end()) about_.use->markers[calls->second] = marks->second;
         }
         return it->second;
     }
@@ -300,6 +303,8 @@ private:
         if (first->second != context) name += std::string(kDot) + "context " + std::to_string(context);
         return lane(p, gpu, name, TraceKind::kQueue, static_cast<u32>(id & 0xFFFFFF));
     }
+    // The GPU as gpuuse.hpp names it: a process's own, where there are several.
+    u32 used(Process& p, i64 gpu) { return about_.use->device(out_.tracks()[group(p)].name + ", GPU " + std::to_string(gpu)); }
     // A correlation id as this whole trace knows it: a process's own.
     static u64 corr(const Process& p, i64 id, u32 space = 0) { return id <= 0 || space > 3 ? 0 : (static_cast<u64>(p.index) << 34) | (static_cast<u64>(space) << 32) | static_cast<u32>(id); }
 
@@ -468,13 +473,17 @@ private:
             if (!c[14].empty()) words += kDot + c[14] + " registers";
             if (const i64 n = whole(c[15]) + whole(c[16])) words += std::string(kDot) + "shared " + bytes_text(n);
             if (const i64 n = whole(c[17])) words += std::string(kDot) + "local " + bytes_text(n);
-            out_.span_of_names(stream(p, whole(c[3]), whole(c[4]), whole(c[5])), at(c[0]), std::max(at(c[0]), at(c[1])), find(called, whole(c[7])), corr(p, whole(c[6])), out_.detail(std::move(words)), 0);
+            const u32 on = stream(p, whole(c[3]), whole(c[4]), whole(c[5]));
+            about_.use->queue(on, used(p, whole(c[3])), 0, whole(c[5]));
+            out_.span_of_names(on, at(c[0]), std::max(at(c[0]), at(c[1])), find(called, whole(c[7])), corr(p, whole(c[6])), out_.detail(std::move(words)), 0);
             ++about_.dispatches;
         });
         const std::string g = "CUPTI_ACTIVITY_KIND_GRAPH_TRACE";
         each(g, "SELECT start, \"end\", globalPid, deviceId, contextId, streamId, correlationId, " + col(g, "graphId") + " FROM CUPTI_ACTIVITY_KIND_GRAPH_TRACE ORDER BY start", [&](const auto& c) {
             Process& p = process(pid_of(whole(c[2])));
-            out_.span(stream(p, whole(c[3]), whole(c[4]), whole(c[5])), at(c[0]), std::max(at(c[0]), at(c[1])), "CUDA graph " + c[7], corr(p, whole(c[6])), "a whole graph's kernels");
+            const u32 on = stream(p, whole(c[3]), whole(c[4]), whole(c[5]));
+            about_.use->queue(on, used(p, whole(c[3])), 0, whole(c[5]));
+            out_.span(on, at(c[0]), std::max(at(c[0]), at(c[1])), "CUDA graph " + c[7], corr(p, whole(c[6])), "a whole graph's kernels");
             ++about_.dispatches;
         });
     }
@@ -493,7 +502,9 @@ private:
                 std::snprintf(rate, sizeof rate, "%.3g GB/s", static_cast<double>(whole(c[6])) / static_cast<double>(ns));
                 words += std::string(kDot) + rate;
             }
-            out_.span(lane(p, whole(c[3]), kind, TraceKind::kCopy, 0x3000000 + static_cast<u32>(whole(c[7]) & 0xFF)), at(c[0]), std::max(at(c[0]), at(c[1])), kind + " " + size, corr(p, whole(c[5])), std::move(words));
+            const u32 on = lane(p, whole(c[3]), kind, TraceKind::kCopy, 0x3000000 + static_cast<u32>(whole(c[7]) & 0xFF));
+            if (GpuUse::Way way; GpuUse::way_of(kind, &way)) about_.use->copies.push_back({at(c[0]), std::max(at(c[0]), at(c[1])), static_cast<u64>(std::max<i64>(0, whole(c[6]))), corr(p, whole(c[5])), used(p, whole(c[3])), on, way, (way == GpuUse::Way::kIn ? from : to) == "Pageable", whole(c[4])});
+            out_.span(on, at(c[0]), std::max(at(c[0]), at(c[1])), kind + " " + size, corr(p, whole(c[5])), std::move(words));
             ++about_.copies;
         });
         each("CUPTI_ACTIVITY_KIND_MEMSET", "SELECT start, \"end\", globalPid, deviceId, streamId, correlationId, bytes, value FROM CUPTI_ACTIVITY_KIND_MEMSET ORDER BY start", [&](const auto& c) {
@@ -594,20 +605,21 @@ private:
         });
     }
     void memory() {
-        // (Each allocation and each free: a running sum for each GPU, by kind of memory.)
         const auto kinds = labels("ENUM_CUDA_MEM_KIND"), does = labels("ENUM_CUDA_DEV_MEM_EVENT_OPER");
         auto frees = [&](i64 id) {
             const std::string what = find(does, id);
             return what.empty() ? id == 2 : has_word(what, "dealloc") || has_word(what, "release") || has_word(what, "free");  // (2: CUPTI's own number for it)
         };
-        std::map<std::tuple<i64, i64, i64>, std::pair<u32, i64>> sums;
-        each("CUDA_GPU_MEMORY_USAGE_EVENTS", "SELECT start, globalPid, deviceId, memKind, memoryOperationType, bytes FROM CUDA_GPU_MEMORY_USAGE_EVENTS ORDER BY start", [&](const auto& c) {
+        const std::string t = "CUDA_GPU_MEMORY_USAGE_EVENTS";
+        const auto variables = strings(t, "name");
+        each(t, "SELECT start, globalPid, deviceId, memKind, memoryOperationType, bytes, " + col(t, "address") + ", " + col(t, "correlationId") + ", " + col(t, "name") + " FROM CUDA_GPU_MEMORY_USAGE_EVENTS ORDER BY start", [&](const auto& c) {
             Process& p = process(pid_of(whole(c[1])));
             const i64 gpu = whole(c[2]), kind = whole(c[3]);
-            const auto [it, first] = sums.try_emplace({p.pid, gpu, kind});
-            if (first) it->second.first = lane(p, gpu, find(kinds, kind, std::string("Memory")) + " memory in use (bytes)", TraceKind::kCounter, 0x4000000 + static_cast<u32>(kind & 0xFF));
-            it->second.second += frees(whole(c[4])) ? -whole(c[5]) : whole(c[5]);
-            out_.counter(it->second.first, at(c[0]), static_cast<double>(std::max<i64>(0, it->second.second)));
+            const std::string what = find(kinds, kind);
+            const bool host = what == "Pinned" || what == "Pageable";
+            GpuUse& use = *about_.use;
+            const u32 pool = use.pool(out_.tracks()[group(p)].name, host ? "Host" : "GPU " + std::to_string(gpu), what, static_cast<i32>(device(p, gpu)), 0x4000000 + static_cast<u32>(kind & 0xFF));
+            use.events.push_back({at(c[0]), static_cast<u64>(whole(c[6])), static_cast<u64>(std::max<i64>(0, whole(c[5]))), corr(p, whole(c[7])), pool, -1, out_.name(find(variables, whole(c[8]), c[8])), frees(whole(c[4])), -1});
         });
     }
 
@@ -675,6 +687,7 @@ bool read_nsys_trace(const std::vector<std::pair<std::string, SqlDb*>>& files, s
     else if (hosts.size() > 1) about->host = std::to_string(hosts.size()) + " machines";
     about->messages = run.links.match();
     about->collectives = run.collectives.size();
+    about->use->settle(out);
     out->join(run.links.joined(), kLinks);
     out->finish();
     if (stop.stop_requested()) return false;

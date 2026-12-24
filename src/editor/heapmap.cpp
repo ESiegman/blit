@@ -192,8 +192,10 @@ std::string heap_bytes(u64 n) {
     return b;
 }
 
-std::string heap_time(u64 ms) {
+std::string heap_time(u64 t, u32 per_ms) {
     char b[48];
+    const u64 ms = t / std::max<u32>(1, per_ms);
+    if (per_ms > 1 && ms < 10) return std::snprintf(b, sizeof b, "%.2f ms", static_cast<double>(t) / per_ms), b;
     if (ms < 1000) std::snprintf(b, sizeof b, "%u ms", static_cast<unsigned>(ms));
     else if (ms < 60'000) std::snprintf(b, sizeof b, "%.1f s", static_cast<double>(ms) / 1000);
     else if (ms < 3'600'000) std::snprintf(b, sizeof b, "%u min %u s", static_cast<unsigned>(ms / 60'000), static_cast<unsigned>(ms / 1000 % 60));
@@ -253,7 +255,7 @@ std::string heap_growth_words(const HeapView& v) {
         }
         out = "Keeps growing: " + g.place.name;
         if (!g.place.file.empty()) out += " (" + g.place.file.substr(g.place.file.find_last_of('/') + 1) + ":" + std::to_string(g.place.line) + ")";
-        out += ", +" + heap_bytes(static_cast<u64>(std::max<i64>(g.growth.bytes, 0))) + " in " + counted(static_cast<u64>(std::max<i64>(g.growth.count, 0)), "block", "blocks") + " over " + heap_time(g.growth.ms);
+        out += ", +" + heap_bytes(static_cast<u64>(std::max<i64>(g.growth.bytes, 0))) + " in " + counted(static_cast<u64>(std::max<i64>(g.growth.count, 0)), "block", "blocks") + " over " + heap_time(g.growth.ms, v.per_ms);
     }
     return more ? out + ", and " + std::to_string(more) + " more" : out;
 }
@@ -278,7 +280,7 @@ std::string heap_spot_words(const HeapView& v, const HeapSpot& s) {
     if (!s.block) return hex_of(s.lo) + kDot + "a hole of " + heap_bytes(s.hi - s.lo);
     const HeapBlock& b = *s.block;
     std::string out = hex_of(s.data) + kDot + (b.asked ? heap_bytes(b.asked) + (b.size > b.asked ? " (takes " + heap_bytes(b.size) + ")" : "") : heap_bytes(b.size));
-    if (v.now >= b.born) out += kDot + ("held for " + heap_time(v.now - b.born));
+    if (v.now >= b.born) out += kDot + ("held for " + heap_time(v.now - b.born, v.per_ms));
     if (b.group < v.groups.size()) {
         const HeapPlace& p = v.groups[b.group].place;
         out += kDot + p.name;
