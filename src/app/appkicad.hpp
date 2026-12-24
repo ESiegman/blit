@@ -22,10 +22,12 @@ public:
     void show();   // the KiCad schematic drawn (kicad-cli), its parts and nets
     void check();  // its MCU's pins against the CubeMX project's
     bool busy() const { return busy_ > 0; }  // (kicad-cli running)
-
-private:
+    // The project's root schematic (asked for where there are more; said where
+    // there is none); a schematic's parts and nets, drawn too where `svg` says.
     void root(std::function<void(const std::string&)> then);
     void design(const std::string& sch, bool svg, std::function<void(const KicadDesign&, bool cli, const std::string& svg_dir)> then);
+
+private:
     BufferAccess& docs_;
     PanelHost& panels_;
     TaskRunner& tasks_;

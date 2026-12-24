@@ -99,6 +99,7 @@
 #include "appflashdump.hpp"
 #include "appflashwear.hpp"
 #include "appfloorplan.hpp"
+#include "appkicadprobe.hpp"
 #include "appnetlist.hpp"
 #include "appfpgaresults.hpp"
 #include "appfpgause.hpp"
@@ -2592,9 +2593,14 @@ void App::run_script(const char* script) {
             std::fprintf(stderr, "%s\n", floorplan().dump().c_str());
         } else if (verb == "floorplanwait") {  // the floorplan read (or written by Vivado) and painted (60 s at most)
             if (!settle_until([&] { return !floorplan().busy(); }, 60'000)) std::fprintf(stderr, "floorplanwait: still at it\n");
-        } else if (verb == "floorplanclick" || verb == "netlistclick") {  // floorplanclick:NAME, netlistclick:NAME, a click on that cell of the floorplan or the vendor's schematic in front, where it is drawn
+        } else if (verb == "kicaddump") {  // the board's tab: its drawing, the sources' chips, what is chosen, the link with KiCad
+            std::fprintf(stderr, "%s\n", kicad_probe().dump().c_str());
+        } else if (verb == "kicadwait") {  // the project read and the drawing painted; kicadwait:TEXT, and TEXT in what kicaddump says (20 s at most)
+            const auto kicad_busy = [&] { return std::ranges::any_of(features_busy(), [](const char* f) { return std::string_view(f) == "kicad"; }); };
+            if (!settle_until([&] { return !kicad_busy() && (arg.empty() || kicad_probe().dump().find(arg) != std::string::npos); }, 20'000)) std::fprintf(stderr, "kicadwait: still at it: %s\n", kicad_probe().dump().c_str());
+        } else if (verb == "floorplanclick" || verb == "netlistclick" || verb == "kicadclick") {  // floorplanclick:NAME, netlistclick:NAME, kicadclick:NET (or R1, or R1.2), a click on that cell of the floorplan or the vendor's schematic in front, or on that of the board, where it is drawn
             float x = 0, y = 0;
-            if (!(verb == "netlistclick" ? netlist().window_at(arg, &x, &y) : floorplan().window_at(arg, &x, &y))) {
+            if (!(verb == "netlistclick" ? netlist().window_at(arg, &x, &y) : verb == "kicadclick" ? kicad_probe().window_at(arg, &x, &y) : floorplan().window_at(arg, &x, &y))) {
                 std::fprintf(stderr, "%s: no cell %s on show\n", std::string(verb).c_str(), arg.c_str());
             } else {
                 e.type = SDL_EVENT_MOUSE_BUTTON_DOWN;

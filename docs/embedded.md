@@ -2867,8 +2867,61 @@ itself:
 - power symbols named by their value;
 - hierarchical labels joined to their sheet's pins, with sheets followed.
 
-Buses are not followed. On the test project (KiCad 9, two sheets) the
-files read this way give the same nets as `kicad-cli`.
+Buses are not followed. On the test projects (KiCad 9) the files read this
+way give the same nets as `kicad-cli`.
+
+### From a signal to the board, and KiCad linked
+
+**Follow the signal to the board (KiCad)** (`\hhn`) draws the whole way of
+the signal at the cursor, as a diagram: where it is in the sources, the
+chip's pin or ball, the net, what the net goes through (a resistor, an LED,
+a resistor pack), and the connector or the chip at its end. It starts from:
+
+- a top-level port of the Verilog or VHDL design, or a port of a module below that comes out at one;
+- a constraint's line (`.xdc`, `.sdc`, `.pcf`, `.lpf`, `.pdc`, `.cst`, `.qsf`);
+- a pin the firmware names: STM32's `LED_Pin` and `LED_GPIO_Port`, ESP-IDF's `GPIO_NUM_5`, Nordic's `NRF_GPIO_PIN_MAP(0,13)`, `PB5`, or a plain number with PIN, GPIO or LED in its name;
+- a line that uses a pin (`GPIOA, GPIO_PIN_5`), or an `.ioc` pin's line.
+
+Anywhere else it lists them all to choose from. blit finds the chip on the
+board by its pins: an FPGA's by the package's numbers, a microcontroller's
+by the names on its symbol, the part the project names first. A signal that
+ends at another chip goes on to the port or firmware pin there. Supplies are
+not followed. Each net says how it is routed (`2 pads, 14.2 mm on F.Cu`).
+`Enter` goes to a signal's source, and `t` opens the steps as a table. What
+does not agree is outlined and said: a pin with nothing on it, a pin the
+chip has not, a layout that is behind its schematic.
+
+**Show the board (KiCad)** (`\hhp`) draws the layout (`.kicad_pcb`) and
+each sheet of the schematic in a tab, the signal at the cursor lit. A click
+chooses a net, a part or a pin, and the bottom row says which port or
+firmware pin is on it, also through series parts.
+
+| Key | |
+|---|---|
+| `Tab` | The next drawing: the layout, then each sheet |
+| `/` | Find a net or a part by name, or a net by its signal |
+| `Enter` (`gd`) | Go to the signal's place in the sources |
+| `t` | Follow the net as a diagram |
+| `z` | Only what is round it, or all |
+| `L` | Link with KiCad, or unlink |
+| `r` | Read the files again (blit does so when they are saved) |
+| `Esc` | Let go of what is chosen |
+
+A layout with no schematic beside it is read alone. KiCad 6 to 10 files are
+read. Text on the board other than the parts' names is left out.
+
+**Link with KiCad** (`\hhl`) lights what you choose in blit in a KiCad
+that is running, and what you choose there in blit. KiCad has two ways in,
+and blit uses whichever is there:
+
+- **Its editors started on their own** (`eeschema led.kicad_sch`, or the Schematic Editor opened from the desktop, not from KiCad's project window). They listen on this machine's ports 4243 and 4242, and nothing needs setting up. The PCB editor lights nets this way, not parts. With both editors on their own, they hear blit but tell only each other what you choose.
+- **KiCad 9's API**, for the PCB editor, also from the project window. Turn it on in KiCad under Preferences, Plugins, "Enable KiCad API". Nets, parts and pads go both ways.
+
+KiCad 9's API has no schematic, so the Schematic Editor is linked only
+when it is started on its own. Its cross-probing settings (Preferences,
+Schematic Editor, Display Options) apply. blit matches what is selected in
+the PCB editor by the saved file, so save the board after changing it.
+Nothing is sent before you link, and nothing leaves this machine.
 
 ## Power traces (PPK2)
 
