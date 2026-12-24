@@ -219,6 +219,9 @@ if(BLIT_DEV)
   target_link_libraries(blit_isa_test PRIVATE blit_syntax blit_lsp)
   add_executable(blit_trace_test tests/trace_test.cpp src/editor/traceindex.cpp src/editor/tracereaders.cpp src/editor/traceperfetto.cpp src/editor/traceview.cpp src/editor/sysview.cpp)
   target_link_libraries(blit_trace_test PRIVATE blit_lsp blit_core)
+  # A CPU's function traces, uftrace's and magic-trace's (tests/tracecpu_test.cpp), for tests/drive/tracecpu.py.
+  add_executable(blit_tracecpu_test tests/tracecpu_test.cpp src/editor/traceuftrace.cpp src/editor/tracefxt.cpp src/editor/tracecpufiles.cpp src/editor/traceprofile.cpp src/editor/traceindex.cpp src/editor/traceview.cpp)
+  target_link_libraries(blit_tracecpu_test PRIVATE blit_archive blit_core)
   # A board's core dump read and served to gdb (tests/dump_test.cpp).
   add_executable(blit_dump_test tests/dump_test.cpp)
   target_link_libraries(blit_dump_test PRIVATE blit_core)
@@ -1837,6 +1840,8 @@ if(BLIT_DEV)
   blit_drive_test(isa)
   blit_drive_test(gpu)
   blit_drive_test(trace)
+  # Every call a program made on the CPU: uftrace's recordings, magic-trace's (tracecpu.hpp).
+  blit_drive_test(tracecpu)
   blit_drive_test(install)
   blit_drive_test(toasts)
   blit_drive_test(surface)

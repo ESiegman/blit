@@ -14,7 +14,8 @@
 // MI300X's rocprofv3 1.4.1 trace showed (2026-12-04).
 // Apart from tracereaders.cpp because it needs SQLite (sql.hpp), which
 // blit's agent doesn't carry. read_trace_file, which reads each kind (and
-// strace's and fs_usage's output, systrace.hpp), is here too.
+// strace's and fs_usage's output, systrace.hpp; uftrace's and magic-trace's
+// recordings, tracecpu.hpp), is here too.
 #include <algorithm>
 #include <cmath>
 #include <cstdlib>
@@ -31,6 +32,7 @@
 #include "sql.hpp"
 #include "sysview.hpp"
 #include "systrace.hpp"
+#include "tracecpu.hpp"
 #include "tracereaders.hpp"
 
 namespace blit {
@@ -81,6 +83,7 @@ bool read_rocpd_trace(SqlDb& db, std::stop_token stop, TraceIndex* out, TraceAbo
     std::string schema;
     for (u64 r = 0; r < meta->rows(); ++r)
         if (meta->cell(r, 1) == "schema_version") schema = meta->cell(r, 2);
+    about->no_source = "rocprofv3 keeps an API call's place only with its call stacks";
     about->kind = "rocpd" + (schema.empty() ? std::string() : " " + schema);
 
     // Processes, named for their programs.
@@ -253,7 +256,11 @@ bool read_rocpd_trace(SqlDb& db, std::stop_token stop, TraceIndex* out, TraceAbo
     return true;
 }
 
-bool read_trace_file(const std::string& path, std::stop_token stop, TraceIndex* out, TraceAbout* about, std::string* why) {
+bool read_trace_file(const std::string& path, std::stop_token stop, TraceIndex* out, TraceAbout* about, std::string* why, const std::function<void(double)>& progress) {
+    // Every call of a program on the CPU: a uftrace folder, a Fuchsia trace (tracecpu.hpp).
+    if (const std::string folder = uftrace_folder_of(path); !folder.empty()) return read_uftrace_folder(folder, {stop, progress}, out, about, why);
+    if (read_fxt_file(path, {stop, progress}, out, about, why)) return true;
+    if (!why->empty()) return false;
     if (is_db_path(path)) {
         std::unique_ptr<SqlDb> db;
         if (is_remote(path)) {
@@ -316,7 +323,7 @@ bool read_trace_file(const std::string& path, std::stop_token stop, TraceIndex* 
         if (::localtime_r(&when, &tm)) clock.utc_offset_s = static_cast<i32>(tm.tm_gmtoff);
         return looks_like_strace(head) ? read_strace(text, clock, out, about, why) : read_fs_usage(text, clock, out, about, why);
     }
-    return *why = "not a trace blit reads (a rocpd database, a Perfetto trace, Chrome trace JSON, a SystemView recording, strace's or fs_usage's output)", false;
+    return *why = "not a trace blit reads (a rocpd database, a Perfetto trace, Chrome trace JSON, a SystemView recording, a uftrace recording, a Fuchsia trace, strace's or fs_usage's output)", false;
 }
 
 }  // namespace blit

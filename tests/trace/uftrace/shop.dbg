@@ -1,0 +1,25 @@
+# path name: /work/shop
+# build-id: f147441d548a9ddbd02268d66aec1b23026d739a
+F: 1289 price_of
+L: 6 shop.c
+A: @arg1/s,arg2
+R: @retval
+F: 12b3 with_tax
+L: 8 shop.c
+A: @arg1
+R: @retval
+F: 12e7 depth
+L: 10 shop.c
+A: @arg1
+R: @retval
+F: 1317 order
+L: 12 shop.c
+A: @arg1/s,arg2
+R: @retval
+F: 1362 night_shift
+L: 17 shop.c
+A: @arg1/p
+R: @retval/p
+F: 1391 main
+L: 22 shop.c
+R: @retval

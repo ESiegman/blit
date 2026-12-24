@@ -142,7 +142,7 @@ def test_a_range_as_a_profile(t):
     setup(t)
     got = opened(t, t.path("proj/run_results.db"), "key:v;key:w;key:w;key:w;frame;tracedump")
     t.check("v, then the cursor moved: the range", got[2].strip().split("   ")[1].startswith("range 0 ns – 2.40 ms (2.40 ms)"), True)
-    got = opened(t, t.path("proj/run_results.db"), "key:v;key:w;key:w;key:w;key:Return;frame;profdump")
+    got = opened(t, t.path("proj/run_results.db"), "key:v;key:w;key:w;key:w;key:Return;settle;frame;profdump")
     t.check("Enter: each span's own time in it, as a profile", got[-1],
             "1 profiles; app (trace) by rocpd 3.0.4 · 0 ns – 2.40 ms of the trace on gpubox, 3 thread, over 10%: Host to device 4 MB hipMemcpy; tab: zoom all")
     got = opened(t, t.path("proj/run_results.db"), "key:v;key:w;key:w;key:w;key:z;frame;tracedump")

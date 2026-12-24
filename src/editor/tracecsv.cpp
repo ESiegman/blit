@@ -252,6 +252,7 @@ bool read_rocprof_csv(const std::vector<std::pair<std::string, std::string>>& fi
         }
     }
     if (!report.empty()) about->memory = "# GPU memory\n\n" + report;
+    about->no_source = "rocprofv3 keeps an API call's place only with its call stacks";
     about->kind = "rocprofv3 CSV";
     if (procs.size() > 1) about->program = std::to_string(procs.size()) + " processes";
     out->finish();

@@ -788,11 +788,16 @@ the editor (blit), but App: the engines, models and views its features use, the 
 - `tokens.cpp, tokens.hpp`: The tokens of the services blit's tools sign in to (GitHub's for gh, GitLab's for glab, Wokwi's for wokwi-cli), kept in the system's keychain (secret.hpp) un...
 - `toolchains.cpp, toolchains.hpp`: The toolchains this machine has, as blit --doctor and "Show the toolchains and PATH" (appdoctor.cpp) report them
 - `topdown.cpp, topdown.hpp`: Where a program's pipeline slots went, from `perf stat -j -M ...`
+- `tracecpu.hpp`: Traces of every call a program made on the CPU, as the Trace tab shows them (traceindex.hpp)
+- `tracecpufiles.cpp`: The files of a CPU's function traces (tracecpu.hpp)
 - `tracecsv.cpp`: rocprofv3's CSV output (--output-format csv) as a trace
+- `tracefxt.cpp`: A Fuchsia trace (fuchsia.dev's trace format: .fxt, .ftf) into a TraceIndex (tracecpu.hpp), which magic-trace writes
 - `traceindex.cpp, traceindex.hpp`: A trace as the Trace tab shows it (docs/research/blit/native-gpu.md 2.2)
 - `traceperfetto.cpp`: A Perfetto trace into a TraceIndex (tracereaders.hpp)
+- `traceprofile.cpp`: A range of a trace as a profile
 - `tracereaders.cpp, tracereaders.hpp`: Readers into a TraceIndex (traceindex.hpp)
 - `tracerocpd.cpp`: rocpd into a TraceIndex (tracereaders.hpp)
+- `traceuftrace.cpp`: A uftrace recording into a TraceIndex (tracecpu.hpp).
 - `traceview.cpp, traceview.hpp`: The Trace tab's view of a trace (docs/research/blit/native-gpu.md 4.2)
 - `tree.cpp, tree.hpp`: The file tree shown in the side panel
 - `treemapdraw.cpp, treemapdraw.hpp`: A drawing made into a picture tab's pixels, and a treemap as a drawing

@@ -54,6 +54,7 @@
 #include "term.hpp"
 #include "termtabs.hpp"
 #include "textbox.hpp"
+#include "tracecpu.hpp"
 #include "tree.hpp"
 #include "utf8.hpp"
 #include "vim.hpp"
@@ -2480,7 +2481,8 @@ void App::find_accept() {
         find_close(true);
         return chose(path);
     }
-    if (e.dir && !(f.mode == kFindOpen && f.chose && e.name.ends_with(".trace"))) {  // into it (a machine: its home folder; Instruments' .trace, a folder, is chosen whole)
+    const bool whole = f.mode == kFindOpen && ((f.chose && (e.name.ends_with(".trace") || uftrace_folder_of(f.dir + e.name) == f.dir + e.name)) || is_uftrace_folder(f.dir + e.name));
+    if (e.dir && !whole) {  // into it (a machine: its home folder; a recording that is a folder, Instruments' .trace or uftrace's, is chosen whole)
         f.typed = f.dir == "ssh://" ? f.dir + e.name + "/~/" : tilde(f.dir + e.name) + "/";
         return find_query();
     }
