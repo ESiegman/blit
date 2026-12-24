@@ -140,6 +140,7 @@
 #include "appkicadprobe.hpp"
 #include "appdevicetree.hpp"
 #include "apphostlogic.hpp"
+#include "appsimcompare.hpp"
 #include "appnetlist.hpp"
 #include "appfpgaresults.hpp"
 #include "appfpgause.hpp"
@@ -2754,6 +2755,10 @@ void App::run_script_items(std::string_view& rest, bool inside) {
             std::fprintf(stderr, "%s\n", bus_regs().dump().c_str());
         } else if (verb == "cosimdump") {  // the co-simulation: which is chosen, and where the design stopped
             std::fprintf(stderr, "%s\n", cosim().dump().c_str());
+        } else if (verb == "simcomparedump") {  // a simulator and the board compared: their tab
+            std::fprintf(stderr, "%s\n", sim_compare().dump().c_str());
+        } else if (verb == "simcomparewait") {  // the comparison asked for made (120 s at most)
+            settle_until([&] { return !sim_compare().busy(); }, 120'000);
         } else if (verb == "hostlogicdump") {  // the logic run here: the tab of its hardware calls
             std::fprintf(stderr, "%s\n", host_logic().dump().c_str());
         } else if (verb == "hostlogicwait") {  // what was asked of it done: a setup, a build, the program started (60 s at most); hostlogicwait:over, the program ended too

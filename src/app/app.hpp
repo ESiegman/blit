@@ -88,6 +88,7 @@ class KicadProbeFeature;
 class CxxLayoutFeature;
 class DevicetreeFeature;
 class HostLogicFeature;
+class SimCompareFeature;
 class CxxToolsFeature;
 class CppDepthFeature;
 class SlowBuildFeature;
@@ -2173,6 +2174,7 @@ private:
     DevicetreeFeature& devicetree();
     BoardSimFeature& board_sim();
     HostLogicFeature& host_logic();
+    SimCompareFeature& sim_compare();
     CxxToolsFeature& cxx_tools();
     CppDepthFeature& cpp_depth();
     SlowBuildFeature& slow_builds();

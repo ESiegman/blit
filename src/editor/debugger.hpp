@@ -238,6 +238,7 @@ public:
     void debug_break_event(const json::Value& body);
     u32 debug_gutter(u64 doc, Editor& ed, u64 line);
     std::string debug_session_text() const;  // (the breakpoints and watches, in the folder's session)
+    std::vector<std::string> debug_breaks_set() const;  // (those that are on, "/whole/path/app.c:42", and the functions')
     void debug_session_take(const std::vector<std::string>& lines);
     std::vector<u64> debug_break_lines(u64 doc, const Editor& ed);  // (the file's breakpoints' lines, from 0: the scroll bar's marks)
     void debug_start();

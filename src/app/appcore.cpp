@@ -63,6 +63,7 @@
 #include "appboardsim.hpp"
 #include "appdevicetree.hpp"
 #include "apphostlogic.hpp"
+#include "appsimcompare.hpp"
 #include "appmutation.hpp"
 #include "appspec.hpp"
 #include "appspice.hpp"
@@ -428,6 +429,8 @@ struct App::Lent final : AppCore {
     void board_live_job(LiveJob job) override { app.dbg().debug_live_job(std::move(job)); }
     const LiveRegs& board_regs() override { return app.dbg().debug_regs(); }
     std::shared_ptr<const Svd> board_svd(std::string* why) override { return app.dbg().debug_board_svd(why); }
+    std::string chip_svd(const std::string& chip) override { return app.dbg().debug_pack_svd(chip); }
+    std::vector<std::string> breakpoints_on() override { return app.dbg().debug_breaks_set(); }
     const FileCoverage* coverage_of(const std::string& path) override { return app.testing().coverage_file(path); }
     Doc* front_doc() override { return app.pane_ ? app.pane_->doc : nullptr; }
     std::string text_of_file(const Doc& d, const std::string& bytes) override {
@@ -2398,6 +2401,7 @@ struct App::Features {
     DevicetreeFeature devicetree{kicad, core, core, core, core, core, core};
     BoardSimFeature board_sim{core, core, core, core, core, core};
     HostLogicFeature host_logic{core, core, core, core, core, core, core, core, core};
+    SimCompareFeature sim_compare{core, core, core, core, core, core, core, core, core};
     CxxToolsFeature cxx_tools{core, core, core, core, core, core, core, core, core, core};
     ClangFeature clang_tools{core, core, core, core, core, core, core, core, core};
     SpeedFeature speed{core, core, core, core, core, clang_tools};
@@ -2674,6 +2678,7 @@ CxxLayoutFeature& App::cxx_layouts() { return features().cxx_layouts; }
 DevicetreeFeature& App::devicetree() { return features().devicetree; }
 BoardSimFeature& App::board_sim() { return features().board_sim; }
 HostLogicFeature& App::host_logic() { return features().host_logic; }
+SimCompareFeature& App::sim_compare() { return features().sim_compare; }
 CxxToolsFeature& App::cxx_tools() { return features().cxx_tools; }
 CppDepthFeature& App::cpp_depth() { return features().cpp_depth; }
 SlowBuildFeature& App::slow_builds() { return features().slow_builds; }
@@ -3052,6 +3057,7 @@ std::vector<const char*> App::features_busy() const {
     if (features_->pipelines.busy()) out.push_back("a pipeline");
     if (features_->rule_checks.busy()) out.push_back("rule checks");
     if (features_->host_logic.busy()) out.push_back("logic run here");
+    if (features_->sim_compare.busy()) out.push_back("a simulator compared with the board");
     if (features_->compiler_defs.busy()) out.push_back("compiler definitions");
     if (features_->mutation.busy()) out.push_back("mutation results");
     if (features_->step_check.busy()) out.push_back("results compared step by step");
