@@ -157,8 +157,8 @@ DOMAINS = {
     "python": """pydeps pyasync pyimportgraph pyimports pyvalue cython variants apppyasync
         apppyconsole apppyimports apppython apppytools appcython appvariant""",
     "notebook": "notebook nbview kernel kerneltable appnotebook",
-    "matlab": """plotfiles matlabdap matlabsession mlx mltbx slx appmatlab appmatlabui matlabui
-        appmex appmltbx appslx appplots""",
+    "matlab": """plotfiles matlabdap matlabsession matlabparallel mlx mltbx slx appmatlab appmatlabui matlabui
+        appmatlabjobs appmex appmltbx appslx appplots""",
     "tests": "tests cargotests jstests checkfail littests dejagnutests testpick mutation hwtests goldenfiles stressrun apptest apptestchecks apptestgolden apptesthw appteststress appmutation",
     "git": """git conflictread patchedit jj vcs gitrun gitabsorb rangediff sourcestate gitpanel patchfiles syntaxdiff hexdiff workset todos secretscan redact vulnscan archmodel callorder configsync
         appgit appgithunk appgitmore appgitabsorb apprangediff apphexdiff appsyntaxdiff appworkset apphistory apptodos appsecrets

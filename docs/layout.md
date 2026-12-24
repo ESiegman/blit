@@ -544,6 +544,7 @@ the editor (blit), but App: the engines, models and views its features use, the 
 - `matfile.cpp, matfile.hpp`: MATLAB's MAT-files (.mat) read for the table view (milestone 25)
 - `mathdraw.cpp, mathdraw.hpp`: TeX's math drawn: a formula laid out as TeX lays it out (fractions, roots, matrices, integrals with their limits, aligned equations) and painted by raster.hp...
 - `matlabdap.cpp`: blit --matlab-dap: MATLAB's debugger as a debug adapter (the Debug Adapter Protocol, on its standard input and output), for the Debug tab.
+- `matlabparallel.cpp, matlabparallel.hpp`: MATLAB's parallel pool and batch jobs (Parallel Computing Toolbox), as the MATLAB blit keeps running tells of them (blit_session's 'parallel', matlabsession....
 - `matlabsession.cpp, matlabsession.hpp`: What a MATLAB kept at its prompt says back (appmatlab.cpp's session, and the debug adapter's own MATLAB, matlabdap.cpp)
 - `matrixedit.cpp`: The matrix literal at the cursor, edited by rows and columns (tableedit.hpp).
 - `mcuboot.cpp, mcuboot.hpp`: MCUboot's images and slots (appmcuboot.cpp)
@@ -1023,6 +1024,7 @@ the editor (blit): App and its features (app*.cpp, one file per feature), and ma
 - `appmacros.cpp, appmacros.hpp`: Vim's macros edited as text (appmacros.cpp)
 - `appmarkdown.cpp, appmarkdown.hpp`: The Markdown preview (appmarkdown.cpp, markdown.cpp, diagram.cpp)
 - `appmatlab.cpp, appmatlab.hpp`: The MATLAB kept running, for runs and at its prompt for blit's own MATLAB features (matlab.hpp, matlabsession.hpp)
+- `appmatlabjobs.cpp, appmatlabjobs.hpp`: The "MATLAB jobs" tab ("Show MATLAB's parallel pool and batch jobs")
 - `appmatlabui.cpp`: What blit shows of the MATLAB it keeps running (appmatlab.cpp), its workspace kept between them
 - `appmca.cpp, appmca.hpp`: "Analyze the throughput of the selected instructions (llvm-mca)" (appmca.cpp)
 - `appmcuboot.cpp`: MCUboot (mcuboot.hpp).

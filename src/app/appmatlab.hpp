@@ -67,6 +67,8 @@ public:
     void viewer(int what);  // 0 an LTI system's responses, 1 a filter's or a signal's
     void test_diff_show(const std::string& name, const std::string& message);
 
+    std::string running() const;  // the command or section it is running, its first line ("" none)
+    bool idle() const;            // at its prompt, nothing asked of it
     void vars_stale();  // (the workspace's variables asked for again: a notebook's cell ran)
 
     bool console_doc(const Doc& d) const;  // its console: what is typed goes to its program

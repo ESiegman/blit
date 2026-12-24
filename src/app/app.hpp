@@ -208,6 +208,7 @@ class FoldersFeature;
 class LfsFeature;
 class EspFeature;
 class ContainerFeature;
+class MatlabJobsFeature;
 class MatlabToolsFeature;
 class SyntaxDiffFeature;
 class LibFuzzFeature;
@@ -2182,6 +2183,7 @@ private:
     EspFeature& esp();
     ContainerFeature& dev_container();
     MatlabToolsFeature& matlab_tools();
+    MatlabJobsFeature& matlab_jobs();  // the parallel pool and batch jobs (appmatlabjobs.cpp)
     SyntaxDiffFeature& syntax_diff();
     LibFuzzFeature& libfuzz();
     CozFeature& coz();

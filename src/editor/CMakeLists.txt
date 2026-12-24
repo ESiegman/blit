@@ -340,6 +340,7 @@ target_sources(blit PRIVATE
   farmjumpstarter.cpp
   farmlabgrid.cpp
   matlabdap.cpp
+  matlabparallel.cpp
   matlabsession.cpp
   mcuboot.cpp
   blehelper.cpp

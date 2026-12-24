@@ -37,6 +37,7 @@
 #include "matlabui.hpp"
 #include "mlx.hpp"
 #include "remote.hpp"
+#include "strutil.hpp"
 #include "wake.hpp"
 
 namespace blit {
@@ -813,6 +814,20 @@ void MatlabFeature::interrupt() {
 
 void MatlabFeature::vars_stale() {
     if (matlabui_) matlabui_->vars_due = true;
+}
+
+std::string MatlabFeature::running() const {
+    if (!matlabui_ || matlabui_->at != MatlabUi::kRunning) return {};
+    for (const MatlabUi::Ask& a : matlabui_->running)
+        if (a.id.starts_with('q')) {
+            const std::string_view code = str_trim(a.code);
+            return std::string(str_trim(code.substr(0, code.find('\n'))));
+        }
+    return {};
+}
+
+bool MatlabFeature::idle() const {
+    return matlabui_ && matlabui_->job && matlabui_->ready && matlabui_->at == MatlabUi::kIdle && matlabui_->waiting.empty() && matlabui_->running.empty();
 }
 
 long MatlabFeature::pid() const { return matlabui_ && matlabui_->job && matlabui_->host.empty() ? matlabui_->pid : 0; }  // (another machine's is no process here)

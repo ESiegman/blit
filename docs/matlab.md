@@ -271,6 +271,50 @@ fetched from MathWorks into `~/.cache/blit/mpm` the first time when it is
 not on the PATH. "Install a MATLAB toolbox…" (`\ m I`) does the same for a
 product typed by name. Your license must include the product.
 
+## Parallel pools and batch jobs
+
+With Parallel Computing Toolbox, "Show MATLAB's parallel pool and batch
+jobs" (`\ m j`) opens a tab of the pool the command window's MATLAB has and
+of a cluster profile's batch jobs. Without the toolbox, or a license for it,
+the tab says so.
+
+The pool's row says how many workers it has, whether it has work, and how
+long without any stops it. Under it, each worker has its machine and
+process, and while the tab is on show, for workers on MATLAB's own machine,
+the processor time and memory it takes and what it is working on: the
+command that MATLAB is running (a `parfor` or `spmd` of it), or a `parfeval`
+call. MATLAB does not say which worker has which call, so the calls are
+listed below the workers, those running with their time and then those
+waiting. While MATLAB runs a command it answers no questions: the load goes
+on being measured, and the rest is from before the command. "Start or stop
+MATLAB's parallel pool…" (`\ m J`, or `s` in the tab) starts one, on the
+profile chosen and with as many workers as are asked for, or stops the one
+there is.
+
+"Send the MATLAB file as a batch job…" (`\ m b`) sends the script or
+function in front (`b` in the tab asks for a file): it asks for the cluster
+profile (MATLAB's own, whatever scheduler each is for), how many workers the
+job's own `parfor` and `spmd` get, and a function's inputs, as MATLAB
+(`{100, x}`: variables of the workspace can be named). A script starts with
+an empty workspace. MATLAB's `batch` sends the files it needs along with it.
+Jobs on this machine's own profile end when MATLAB does, so also when blit
+quits; a cluster's go on.
+
+The newest hundred jobs are listed, newest first: number, name, state, how
+many tasks are done, when it started and how long it took. A job with a
+failed task is shown as failed (MATLAB calls it finished), with each failed
+task's error and line under it. A job that ends while blit follows it is
+said in a message. In the tab:
+
+| Key | What it does |
+|---|---|
+| Enter | On a failed task, goes to the line that failed: the project's own file, also where the worker ran a copy of it; on a job, lists what can be done with it (running it again, too); on the pool, starts or stops it |
+| `c` | What the job printed, its errors' reports, and the cluster's own log where it has one |
+| `o` | The job's results, as a table: a script's variables, or a function's outputs (`out1`, `out2`) |
+| `x`, `d` | Cancels the job; deletes it, with its results |
+| `b`, `s` | Sends a file; starts or stops the pool |
+| `p`, `r` | Another cluster profile; everything asked again |
+
 ## Simulink
 
 "Show the Simulink model" (`\ m k`) reads the `.slx` in

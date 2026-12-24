@@ -285,7 +285,7 @@ namespace {
 //   blit_session('ask', ID, WHAT, ...)
 //   (the workspace's variables, a value as a MAT-file, the path, the
 //   functions that shadow MATLAB's, the call stack, figures' new limits,
-//   an export, publish)
+//   an export, publish, the parallel pool, a cluster's batch jobs)
 // Each of blit's framed by marks (char(1) and B, X, F or E, and its ID).
 constexpr const char* kBlitSession = R"M(function out = blit_session(varargin)
 %BLIT_SESSION blit's MATLAB, kept at its prompt for runs and blit's console (written by blit).
@@ -723,8 +723,366 @@ switch what
         matlab.addons.toolbox.packageToolbox(opts);
         write_text(answer, jsonencode(struct('path', char(opts.OutputFile), 'name', char(opts.ToolboxName), 'version', char(opts.ToolboxVersion), ...
             'files', {cellstr(string(opts.ToolboxFiles))}, 'products', {products_of(prods)})));
+    case 'parallel'
+        % (PROFILE or '' the default one, the NUMBERS of the jobs blit has whole) the pool and a cluster's jobs
+        write_text(answer, jsonencode(parallel_now(args{1}, args{2})));
+    case 'pool_start'
+        % (PROFILE, how many WORKERS or '' the profile's own number)
+        parallel_need();
+        if isempty(args{2})
+            parpool(args{1});
+        else
+            parpool(args{1}, str2double(args{2}));
+        end
+        write_text(answer, '{}');
+    case 'pool_stop'
+        parallel_need();
+        delete(gcp('nocreate'));
+        write_text(answer, '{}');
+    case 'batch'
+        % (FOLDER, NAME, PROFILE, workers of its own POOL, OUTPUTS or '' a script, INPUTS as MATLAB)
+        parallel_need();
+        old = cd(args{1});
+        back = onCleanup(@() cd(old));
+        c = parcluster(args{3});
+        more = {};
+        if str2double(args{4}) > 0
+            more = {'Pool', str2double(args{4})};
+        end
+        if isempty(args{5})
+            % (Nothing of the workspace sent: as a run of the file starts.)
+            j = batch(c, args{2}, 'Workspace', struct(), more{:});
+        else
+            j = batch(c, args{2}, str2double(args{5}), evalin('base', args{6}), more{:});
+        end
+        try
+            j.Name = args{2};
+        catch
+        end
+        write_text(answer, jsonencode(struct('id', j.ID)));
+    case 'job'
+        % (PROFILE, NUMBER, log, results, cancel, delete or again)
+        parallel_need();
+        c = parcluster(args{1});
+        j = findJob(c, 'ID', str2double(args{2}));
+        if isempty(j)
+            error('Batch job %s is not there any more', args{2});
+        end
+        r = struct();
+        switch args{3}
+            case 'log'
+                r.text = job_log(c, j);
+            case 'results'
+                S = job_results(j);
+                if isempty(fieldnames(S))
+                    error('Batch job %s gave no results', args{2});
+                end
+                folder = fullfile(s.folder, 'values', id);
+                mkdir(folder);
+                r.path = fullfile(folder, ['job' args{2} '.mat']);
+                save(r.path, '-struct', 'S', '-v7');
+            case 'cancel'
+                cancel(j);
+            case 'delete'
+                delete(j);
+            case 'again'
+                k = recreate(j);
+                submit(k);
+                r.id = k.ID;
+        end
+        write_text(answer, jsonencode(r));
     otherwise
         error('blit_session: no such question: %s', what);
+end
+end
+
+function [m, unlicensed] = parallel_missing()
+m = '';
+unlicensed = false;
+if ~exist('parpool', 'file')
+    m = 'Parallel Computing Toolbox';
+elseif ~license('test', 'Distrib_Computing_Toolbox')
+    m = 'Parallel Computing Toolbox';
+    unlicensed = true;
+end
+end
+
+function parallel_need()
+[m, unlicensed] = parallel_missing();
+if unlicensed
+    error('This MATLAB''s license has no %s', m);
+elseif ~isempty(m)
+    error('''parpool'' requires %s.', m);
+end
+end
+
+function r = parallel_now(profile, known)
+r = struct('missing', '', 'unlicensed', false, 'profiles', {{}}, 'standard', '', 'profile', profile, 'local', false, 'takes_jobs', true, ...
+    'root', matlabroot, 'pool', [], 'jobs', {{}}, 'older', 0, 'error', '');
+[r.missing, r.unlicensed] = parallel_missing();
+if ~isempty(r.missing)
+    return
+end
+try
+    [r.profiles, r.standard] = parallel.listProfiles;
+catch  % (before R2022b)
+    [r.profiles, r.standard] = parallel.clusterProfiles;
+end
+if isempty(profile)
+    r.profile = r.standard;
+end
+p = gcp('nocreate');
+if ~isempty(p)
+    r.pool = pool_now(p);
+end
+try
+    c = parcluster(r.profile);
+    r.local = isa(c, 'parallel.cluster.Local');
+    r.takes_jobs = isprop(c, 'Jobs');
+    if ~r.takes_jobs
+        return
+    end
+    jobs = c.Jobs;
+    ids = str2double(strsplit(known, ','));
+    r.older = max(0, numel(jobs) - 100);
+    for k = r.older + 1:numel(jobs)
+        if any(ids == jobs(k).ID)
+            r.jobs{end + 1} = struct('id', jobs(k).ID, 'known', true);
+        else
+            r.jobs{end + 1} = job_now(jobs(k));
+        end
+    end
+catch err
+    r.error = err.message;
+end
+end
+
+function r = pool_now(p)
+r = struct('profile', '', 'workers', p.NumWorkers, 'busy', [], 'idle', 0, 'threads', isa(p, 'parallel.ThreadPool'), 'here', false, ...
+    'waiting', 0, 'list', {{}}, 'calls', {{}});
+if isprop(p, 'Busy')
+    r.busy = p.Busy;
+end
+try
+    if isfinite(p.IdleTimeout)
+        r.idle = p.IdleTimeout;
+    end
+catch
+end
+if r.threads
+    r.profile = 'Threads';
+else
+    try
+        r.here = isa(p.Cluster, 'parallel.cluster.Local');
+        r.profile = char(p.Cluster.Profile);
+    catch
+    end
+    try
+        r.list = pool_workers(p);
+    catch
+    end
+end
+try
+    q = p.FevalQueue;
+    r.waiting = numel(q.QueuedFutures);
+    r.calls = [calls_of(q.RunningFutures), calls_of(q.QueuedFutures)];
+catch
+end
+end
+
+function c = calls_of(futures)
+c = {};
+for k = 1:min(numel(futures), 200)
+    f = futures(k);
+    c{end + 1} = struct('function', function_text(f.Function), 'state', char(f.State), 'started', seconds_of(f.StartDateTime)); %#ok<AGROW>
+    if numel(c) >= 10 && strcmp(c{end}.state, 'queued')
+        return
+    end
+end
+end
+
+function rows = pool_workers(p)
+rows = {};
+if isprop(p, 'Workers')
+    w = p.Workers;
+    for k = 1:numel(w)
+        rows{end + 1} = worker_now(w(k)); %#ok<AGROW>
+    end
+    return
+end
+% (Before R2025a the pool does not say: each worker is asked who it is, once
+% a pool, and only while it has nothing to do.)
+had = getappdata(groot, 'blit_pool');
+if isempty(had) || ~isequal(had.pool, p)
+    q = p.FevalQueue;
+    if ~isempty(q.RunningFutures) || ~isempty(q.QueuedFutures)
+        return
+    end
+    f = parfevalOnAll(p, @() {{char(java.net.InetAddress.getLocalHost.getHostName), feature('getpid')}}, 1);
+    if ~wait(f, 'finished', 10)
+        cancel(f);
+        return
+    end
+    said = fetchOutputs(f);
+    for k = 1:numel(said)
+        rows{end + 1} = struct('host', said{k}{1}, 'pid', said{k}{2}); %#ok<AGROW>
+    end
+    had = struct('pool', p, 'rows', {rows});
+    setappdata(groot, 'blit_pool', had);
+end
+rows = had.rows;
+end
+
+function r = worker_now(w)
+r = struct('host', '', 'pid', 0);
+try
+    r.host = char(w.Host);
+catch
+    try
+        r.host = char(w.Name);  % (MATLAB Job Scheduler's have a name)
+    catch
+    end
+end
+try
+    r.pid = double(w.ProcessId);
+catch
+end
+end
+
+function r = job_now(j)
+r = struct('id', j.ID, 'name', char(j.Name), 'type', char(j.Type), 'state', char(j.State), 'user', '', 'submitted', seconds_of(j.SubmitDateTime), ...
+    'started', seconds_of(j.StartDateTime), 'finished', seconds_of(j.FinishDateTime), 'tasks', 0, 'done', 0, 'running', 0, 'failed', 0, 'failures', {{}});
+try
+    r.user = char(j.Username);
+catch
+end
+tasks = j.Tasks;
+r.tasks = numel(tasks);
+for k = 1:numel(tasks)
+    t = tasks(k);
+    state = char(t.State);
+    r.running = r.running + double(strcmp(state, 'running'));
+    if ~any(strcmp(state, {'finished', 'failed'}))
+        continue
+    end
+    r.done = r.done + 1;
+    if isempty(t.Error) && isempty(t.ErrorMessage)
+        continue
+    end
+    r.failed = r.failed + 1;
+    if numel(r.failures) >= 20
+        continue
+    end
+    e = task_error(t);
+    f = struct('id', t.ID, 'error', char(t.ErrorMessage), 'host', '', 'stack', {{}});
+    if ~isempty(e)
+        f.error = e.message;
+        for m = 1:numel(e.stack)
+            f.stack{end + 1} = struct('name', e.stack(m).name, 'file', e.stack(m).file, 'line', e.stack(m).line);
+        end
+    end
+    try
+        w = worker_now(t.Worker);
+        f.host = w.host;
+    catch
+    end
+    r.failures{end + 1} = f;
+end
+end
+
+function e = task_error(t)
+e = t.Error;
+try  % (from a parfor: what the worker's own error was)
+    if isa(e, 'ParallelException') && ~isempty(e.remotecause)
+        e = e.remotecause{1};
+    end
+catch
+end
+end
+
+function n = seconds_of(t)
+n = 0;
+if isempty(t) || ~isdatetime(t) || isnat(t)
+    return
+end
+if isempty(t.TimeZone)
+    t.TimeZone = 'local';
+end
+n = floor(posixtime(t));
+end
+
+function f = function_text(f)
+if isa(f, 'function_handle')
+    f = func2str(f);
+end
+f = char(f);
+end
+
+function text = job_log(c, j)
+text = '';
+tasks = j.Tasks;
+together = any(strcmp(char(j.Type), {'pool', 'spmd'}));  % (its tasks one run: one log of the cluster's)
+for k = 1:min(numel(tasks), 100)
+    t = tasks(k);
+    said = '';
+    try
+        said = char(t.Diary);
+    catch
+    end
+    e = task_error(t);
+    if ~isempty(e)
+        said = [said newline getReport(e, 'extended', 'hyperlinks', 'off')]; %#ok<AGROW>
+    elseif ~isempty(t.ErrorMessage)
+        said = [said newline char(t.ErrorMessage)]; %#ok<AGROW>
+    end
+    if ~together && ~isempty(t.ErrorMessage)
+        said = [said cluster_log(c, t)]; %#ok<AGROW>
+    end
+    if isempty(strtrim(said))
+        continue
+    end
+    if numel(tasks) > 1
+        text = [text sprintf('Task %d (%s)\n', t.ID, char(t.State))]; %#ok<AGROW>
+    end
+    text = [text said newline]; %#ok<AGROW>
+end
+if together
+    text = [text cluster_log(c, j)];
+end
+end
+
+function text = cluster_log(c, of)
+text = '';
+try
+    said = char(getDebugLog(c, of));
+    if ~isempty(strtrim(said))
+        text = [newline 'The cluster''s log' newline said newline];
+    end
+catch
+end
+end
+
+function S = job_results(j)
+S = struct();
+try  % (a script's: its variables)
+    v = load(j);
+    names = fieldnames(v);
+    for k = 1:numel(names)
+        S.(names{k}) = plain(v.(names{k}), 0);
+    end
+    return
+catch
+end
+tasks = j.Tasks;
+for k = 1:numel(tasks)
+    out = tasks(k).OutputArguments;
+    for m = 1:numel(out)
+        name = sprintf('out%d', m);
+        if numel(tasks) > 1
+            name = sprintf('task%d_out%d', tasks(k).ID, m);
+        end
+        S.(name) = plain(out{m}, 0);
+    end
 end
 end
 
