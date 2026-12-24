@@ -1,5 +1,5 @@
 #pragma once
-// The floorplan (appfloorplan.cpp): where an FPGA design landed on its chip,
+// The floorplan (appfloorplan.cpp): where a design landed on its chip,
 // in a tab of its own (floorplan.hpp reads it, floorplandraw.hpp draws it):
 // "Show the floorplan" (its cells by module), "Show the routing congestion"
 // (its tiles by how full they are), a timing path drawn across it, a
@@ -32,6 +32,7 @@ public:
     FloorplanFeature& operator=(const FloorplanFeature&) = delete;
 
     void show(bool congestion);    // the front file's design, else the last build's, the project's newest, or Vivado's
+    void show_design(const std::string& file, const std::string& dir, bool congestion);  // that one (a chip flow's stage's)
     void from_vivado();            // "Read the floorplan from Vivado": the design open there, else the routed checkpoint
     void show_path(size_t which);  // one of the Timing tab's paths drawn on it
     void done();                   // (Wake::kFloorplan: one read, or painted)

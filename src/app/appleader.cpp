@@ -1210,6 +1210,8 @@ std::vector<Leaf> leader_tree() {
     cmd("hvR", "routed design", "Show the routed design");
     cmd("hvF", "floorplan", "Show the floorplan");
     cmd("hvZ", "routing congestion", "Show the routing congestion");
+    cmd("hv.", "ASIC flow", "Show the ASIC flow");
+    cmd("hv,", "why the ASIC flow failed", "Go to why the ASIC flow failed");
     cmd("hvY", "floorplan from Vivado", "Read the floorplan from Vivado");
     cmd("hvN", "name in schematic", "Show the name at the cursor in the schematic");
     cmd("hvW", "copy as WaveDrom", "Copy as WaveDrom");

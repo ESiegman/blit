@@ -233,6 +233,10 @@ target_sources(blit PRIVATE
   floorplan.cpp
   floorplandraw.cpp
   floorplannextpnr.cpp
+  floorplandef.cpp
+  asicflow.cpp
+  asiclibrelane.cpp
+  asicorfs.cpp
   vendornet.cpp
   vendornetedif.cpp
   vendornetverilog.cpp

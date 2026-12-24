@@ -378,7 +378,8 @@ Vivado).
 
 **Show the timing paths** lists a design's worst paths in the Timing tab:
 those of the timing report in front (Vivado's `report_timing` or
-`report_timing_summary`, or nextpnr's `--report` JSON), else those the
+`report_timing_summary`, nextpnr's `--report` JSON, or OpenSTA's
+`report_checks`, from [a chip's flow](asic.md)), else those the
 last FPGA build wrote (the Run button's task's, else the last one's). A
 tab that shows a build's paths shows the next build's when it ends.
 
@@ -424,6 +425,9 @@ design is:
   for the design open in it, else for the build's routed checkpoint
   (`build/post_route.dcp`, or the newest `*_routed.dcp` of a project's
   runs), which it opens and closes again.
+
+A chip's layout, the DEF file of an [ASIC flow](asic.md#layout-congestion-and-timing), is drawn in the
+same way.
 
 A build that writes the design again draws an open floorplan again.
 

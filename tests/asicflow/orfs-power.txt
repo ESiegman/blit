@@ -1,0 +1,70 @@
+==> logs/nangate45/mac/dense/1_1_yosys_canonicalize.log
+Yosys 0.68
+3. Executing Verilog-2005 frontend: ./rtl/mac.v
+4. Executing Verilog-2005 frontend: /OpenROAD-flow-scripts/flow/platforms/nangate45/cells_clkgate.v
+Elapsed time: 0:00.21[h:]min:sec. CPU time: user 0.17 sys 0.02 (93%). Peak memory: 36788KB.
+==> logs/nangate45/mac/dense/1_2_yosys.log
+Yosys 0.68
+6.4.1. Executing Verilog-2005 frontend: /OpenROAD-flow-scripts/tools/install/yosys/bin/../share/yosys/techmap.v
+6.4.2. Executing Verilog-2005 frontend: /OpenROAD-flow-scripts/flow/platforms/common/lcu_kogge_stone.v
+9.1. Executing Verilog-2005 frontend: /OpenROAD-flow-scripts/flow/platforms/nangate45/cells_adders.v
+10.1. Executing Verilog-2005 frontend: /OpenROAD-flow-scripts/tools/install/yosys/bin/../share/yosys/techmap.v
+13.1. Executing Verilog-2005 frontend: /OpenROAD-flow-scripts/flow/platforms/nangate45/cells_latch.v
+25. Executing Verilog backend.
+Elapsed time: 0:00.72[h:]min:sec. CPU time: user 0.65 sys 0.04 (95%). Peak memory: 39676KB.
+==> logs/nangate45/mac/dense/1_synth.json
+{
+	"synth__design__core__area": 0,
+	"synth__design__instance__count": 500,
+	"synth__design__instance__count__stdcell": 500,
+	"synth__design__instance__area__stdcell": 890.036
+}
+==> logs/nangate45/mac/dense/1_synth.log
+OpenROAD 26Q4-4490-g51b519df38 
+[INFO ODB-0227] LEF file: /OpenROAD-flow-scripts/flow/platforms/nangate45/lef/NangateOpenCellLibrary.tech.lef, created 22 layers, 27 vias
+[INFO ODB-0227] LEF file: /OpenROAD-flow-scripts/flow/platforms/nangate45/lef/NangateOpenCellLibrary.macro.mod.lef, created 135 library cells
+Elapsed time: 0:00.32[h:]min:sec. CPU time: user 0.25 sys 0.06 (96%). Peak memory: 107444KB.
+==> logs/nangate45/mac/dense/2_1_floorplan.json
+{
+	"run__flow__platform__time_units": "1ns",
+	"floorplan__timing__setup__tns": -0.378096,
+	"floorplan__timing__hold__tns": 0,
+	"floorplan__timing__setup__ws": -0.0822939,
+	"floorplan__timing__hold__ws": 0.111386,
+	"floorplan__power__internal__total": 0.000698751,
+	"floorplan__power__switching__total": 0.000298902,
+	"floorplan__power__leakage__total": 2.23815e-05,
+	"floorplan__power__total": 0.00102004,
+	"floorplan__design__core__area": 651.168,
+	"floorplan__design__instance__count": 500,
+	"floorplan__design__instance__count__stdcell": 500,
+	"floorplan__design__instance__area__stdcell": 970.634,
+	"floorplan__design__instance__utilization": 1.4906
+}
+==> logs/nangate45/mac/dense/2_1_floorplan.log
+OpenROAD 26Q4-4490-g51b519df38 
+Elapsed time: 0:01.17[h:]min:sec. CPU time: user 0.79 sys 0.17 (82%). Peak memory: 142452KB.
+==> logs/nangate45/mac/dense/2_2_floorplan_macro.json
+{}
+==> logs/nangate45/mac/dense/2_2_floorplan_macro.log
+OpenROAD 26Q4-4490-g51b519df38 
+Elapsed time: 0:00.26[h:]min:sec. CPU time: user 0.20 sys 0.03 (88%). Peak memory: 108476KB.
+==> logs/nangate45/mac/dense/2_3_floorplan_tapcell.json
+{}
+==> logs/nangate45/mac/dense/2_3_floorplan_tapcell.log
+OpenROAD 26Q4-4490-g51b519df38 
+Elapsed time: 0:00.23[h:]min:sec. CPU time: user 0.19 sys 0.03 (93%). Peak memory: 108688KB.
+==> logs/nangate45/mac/dense/2_4_floorplan_pdn.json
+{}
+==> logs/nangate45/mac/dense/2_4_floorplan_pdn.log
+OpenROAD 26Q4-4490-g51b519df38 
+[ERROR PDN-0185] Insufficient width (25.84 um) to add straps on layer metal4 in grid "grid" with total strap width 28.5 um and offset 2.0 um.
+Elapsed time: 0:00.51[h:]min:sec. CPU time: user 0.27 sys 0.05 (60%). Peak memory: 102544KB.
+==> results/nangate45/mac/dense/2_1_floorplan.odb
+(OpenROAD's database)
+==> results/nangate45/mac/dense/2_2_floorplan_macro.odb
+(OpenROAD's database)
+==> results/nangate45/mac/dense/2_3_floorplan_tapcell.odb
+(OpenROAD's database)
+==> results/nangate45/mac/dense/2_4_floorplan_pdn-failed.odb
+(OpenROAD's database)

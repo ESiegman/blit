@@ -122,6 +122,7 @@ class ForwardFeature;
 class KeptTermsFeature;
 struct KeptInfo;
 class FpgaResultsFeature;
+class AsicFlowFeature;
 class FloorplanFeature;
 class NetlistFeature;
 class IocFeature;
@@ -2215,6 +2216,7 @@ private:
     FpgaResultsFeature& fpga_runs();
     IocFeature& cubemx();
     FloorplanFeature& floorplan();
+    AsicFlowFeature& asic_flow();
     NetlistFeature& netlist();
     BinaryFeature& binary();
     AudioFeature& audio();
@@ -2968,7 +2970,8 @@ public:
         kNeedMatlab = 1u << 7,  // MATLAB code (.m, .mlx, .slx) in the project or in front
         kNeedHls = 1u << 20,    // a Vitis HLS project (hls_config.cfg, hls.app), or an FPGA project
         kNeedHlsRun = 1u << 22,  // a run of any HLS tool with its schedule, or a kNeedHls project
-        kNeedProject = kNeedFpga | kNeedHdl | kNeedMcu | kNeedEsp | kNeedStm | kNeedGpu | kNeedGpuCode | kNeedMatlab | kNeedHls | kNeedHlsRun,
+        kNeedChip = 1u << 28,    // a design put on a chip: a chip flow's project (LibreLane, OpenROAD-flow-scripts), or an FPGA project
+        kNeedProject = kNeedFpga | kNeedHdl | kNeedMcu | kNeedEsp | kNeedStm | kNeedGpu | kNeedGpuCode | kNeedMatlab | kNeedHls | kNeedHlsRun | kNeedChip,
         kNeedWaves = 1u << 8,    // waves in front
         kNeedTerm = 1u << 9,     // a terminal in front
         kNeedCells = 1u << 10,   // a notebook, or a language with "# %%" cells, in front

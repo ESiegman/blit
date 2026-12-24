@@ -1,5 +1,6 @@
 #include "simrun.hpp"
 #include "strutil.hpp"
+#include "vfs.hpp"
 
 #include <sys/stat.h>
 
@@ -7,6 +8,7 @@
 #include <cctype>
 #include <charconv>
 #include <filesystem>
+#include <utility>
 
 namespace blit {
 
@@ -194,7 +196,7 @@ std::vector<SimDump> sim_find_here(const std::string& dir, i64 since) { return f
 
 std::vector<SimDump> files_written_here(const std::string& dir, i64 since, bool (*want)(std::string_view name)) {
     namespace fs = std::filesystem;
-    std::vector<SimDump> out;
+    std::vector<std::pair<i64, SimDump>> found;  // (when to the nanosecond, the file)
     std::error_code ec;
     for (fs::recursive_directory_iterator it(dir, fs::directory_options::skip_permission_denied, ec), end; !ec && it != end; it.increment(ec)) {
         const std::string name = it->path().filename().string();
@@ -205,9 +207,13 @@ std::vector<SimDump> files_written_here(const std::string& dir, i64 since, bool 
         if (!want(name) || name.starts_with('.')) continue;
         struct stat st{};
         if (::stat(it->path().c_str(), &st) != 0 || !S_ISREG(st.st_mode) || st.st_mtime < since) continue;
-        out.push_back({it->path().lexically_relative(dir).string(), static_cast<i64>(st.st_mtime)});
+        found.emplace_back(mtime_ns(st), SimDump{it->path().lexically_relative(dir).string(), static_cast<i64>(st.st_mtime)});
     }
-    std::ranges::stable_sort(out, [](const SimDump& a, const SimDump& b) { return a.when > b.when || (a.when == b.when && a.path < b.path); });
+    // (To the nanosecond: two short runs can end in the same second.)
+    std::ranges::stable_sort(found, [](const auto& a, const auto& b) { return a.first != b.first ? a.first > b.first : a.second.path < b.second.path; });
+    std::vector<SimDump> out;
+    out.reserve(found.size());
+    for (auto& f : found) out.push_back(std::move(f.second));
     return out;
 }
 

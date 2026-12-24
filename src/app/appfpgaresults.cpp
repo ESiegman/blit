@@ -23,6 +23,7 @@
 
 #include "appfpgakeep.hpp"
 #include "appfpgaresults.hpp"
+#include "asicflow.hpp"
 #include "doc.hpp"
 #include "floorplan.hpp"
 #include "fpgaresults.hpp"
@@ -59,6 +60,7 @@ struct FpgaRead {
     std::string placed, routed;     // (nextpnr's pictures of the design placed and routed, as kept in blit's cache)
     std::string design;             // (the placed design itself, where the tool wrote one: floorplan.hpp)
     bool run_kept = false;       // (in the project's state.db)
+    std::shared_ptr<const FlowRun> flow;  // (a chip flow's run: asicflow.hpp)
 };
 
 bool is_svg(std::string_view name) { return name.ends_with(".svg"); }
@@ -70,7 +72,7 @@ std::string kept_path(const FpgaLook& l) { return cache_dir() + "/results/" + st
 
 // A worker's call: the run's output and the files it wrote read, set against what was kept, and kept in their place.
 FpgaRead read_results(const FpgaLook& l, SourceState sources) {
-    FpgaRead out{l.term, l.key, l.name, l.dir, {}, {}, {}, {}, {}, {}, false};
+    FpgaRead out{l.term, l.key, l.name, l.dir, {}, {}, {}, {}, {}, {}, false, {}};
     FpgaResults r;
     r.errors = l.errors, r.warnings = l.warnings;
     r.when = wall_now();
@@ -86,6 +88,18 @@ FpgaRead read_results(const FpgaLook& l, SourceState sources) {
             found = sim_find_read(listed, ago);
     } else {
         found = files_written_here(l.dir, l.started - 2, fpga_results_file);
+    }
+    // (A chip flow's run: its own stages and reports, not whichever files are newest.)
+    if (const std::vector<FlowPlace> flows = asic_runs_in(l.dir, found); !flows.empty()) {
+        auto run = std::make_shared<FlowRun>(asic_run_read(flows.front(), l.root.empty() ? l.dir : l.root));
+        r = {};
+        r.errors = l.errors, r.warnings = l.warnings;
+        flow_results(*run, &r);
+        r.when = wall_now();
+        out.paths = flow_paths(*run);
+        out.design = flow_design(*run);
+        out.flow = std::move(run);
+        found.clear();
     }
     if (found.size() > kMostFiles) found.resize(kMostFiles);
     // (oldest first: of two of the same stage, the newer's taken)
@@ -124,8 +138,9 @@ FpgaRead read_results(const FpgaLook& l, SourceState sources) {
         }
     }
     if (!is_remote(l.root)) out.run_kept = fpga_run_keep(l.root, l.name, std::move(sources), r, modules);
+    if (out.flow) out.words = out.flow->failed ? flow_run_words(*out.flow) : std::string();
     if (r.empty()) return out;
-    if (said) r.from.insert(r.from.begin(), "the run's output");
+    if (said && !out.flow) r.from.insert(r.from.begin(), "the run's output");
     const std::string kept = kept_path(l);
     std::string was_text, err;
     FpgaResults was;
@@ -135,7 +150,7 @@ FpgaRead read_results(const FpgaLook& l, SourceState sources) {
         (void)fs_write(kept, fpga_results_json(r), &err);  // (a cache, for "what changed since": the results are shown either way)
     }
     if (!is_remote(l.root)) feed_keep_metrics(l.root, fpga_results_metrics(r, l.name));  // (its numbers at the commit: "what changed")
-    out.words = fpga_results_words(r, before ? &was : nullptr);
+    if (out.words.empty()) out.words = fpga_results_words(r, before ? &was : nullptr);  // (a flow that failed: where)
     out.page = fpga_results_markdown(r, before ? &was : nullptr, "Results: " + l.name);
     return out;
 }
@@ -161,6 +176,8 @@ struct FpgaResultsFeature::FpgaUi {
     std::map<std::string, Pictures> pictures;  // each task's last placed and routed pictures (kept copies)
     std::map<std::string, std::pair<std::string, std::string>> designs;  // each task's last placed design, and the folder it ran in
     u64 builds = 0;    // those ended
+    std::shared_ptr<const FlowRun> flow;  // the last chip flow's
+    u64 flows = 0, flow_term = 0;         // (how many there were, and its terminal)
     std::string last;  // the task whose results came last
     std::string open;  // the task whose next results are opened as they come (open_when_read)
     u64 kept = 0;  // (runs_kept)
@@ -220,7 +237,7 @@ void FpgaResultsFeature::began(u64 term, const std::string& key, const std::stri
     if (is_remote(dir) || !(kind == "synthesis" || kind.empty())) return;
     FpgaLook l;
     l.term = term, l.key = key, l.dir = dir, l.started = started, l.begins = true;
-    if (kind.empty() && fpga_tool(cmd).empty() && fs_kind(kept_path(l)) != 1) return;
+    if (kind.empty() && fpga_tool(cmd).empty() && asic_flow_tool(cmd).empty() && fs_kind(kept_path(l)) != 1) return;
     if (!fpgaui_) fpgaui_ = std::make_shared<FpgaUi>();
     fpgaui_->ask(std::move(l));
 }
@@ -261,12 +278,14 @@ void FpgaResultsFeature::sync() {
             fpgaui_->last = r.key;
         }
         ++fpgaui_->builds;
+        if (r.flow) fpgaui_->flow = r.flow, fpgaui_->flow_term = r.term, ++fpgaui_->flows;
         if (!r.design.empty()) fpgaui_->designs[r.key] = {r.design, r.dir}, fpgaui_->last = r.key;
         const bool open = !fpgaui_->open.empty() && fpgaui_->open == r.name;
         if (open) fpgaui_->open.clear();
         if (r.words.empty()) continue;
         if (open) panels_.open_page("Results: " + r.name, r.page);
         build_.build_results(r.term, r.words);
+        if (r.page.empty()) continue;  // (a flow that failed before it measured anything)
         pages_.docs_replace("Results: " + r.name, r.page);  // (its page, where it is open, made again)
         fpgaui_->pages[r.key] = {r.name, std::move(r.page)};
         fpgaui_->last = r.key;
@@ -301,6 +320,11 @@ void FpgaResultsFeature::open_when_read(const std::string& task) {
     fpgaui_->open = task;
 }
 
+std::shared_ptr<const FlowRun> FpgaResultsFeature::flow(u64* flows, u64* term) const {
+    *flows = fpgaui_ ? fpgaui_->flows : 0, *term = fpgaui_ ? fpgaui_->flow_term : 0;
+    return fpgaui_ ? fpgaui_->flow : nullptr;
+}
+
 // "Show the run's results": the Run button's task's last results, else the last FPGA build's, in the Docs tab.
 void FpgaResultsFeature::show_results() {
     if (fpgaui_) {
@@ -308,10 +332,16 @@ void FpgaResultsFeature::show_results() {
         if (it == fpgaui_->pages.end()) it = fpgaui_->pages.find(fpgaui_->last);
         if (it != fpgaui_->pages.end()) return panels_.open_page("Results: " + it->second.first, it->second.second);
     }
-    // (None blit ran: the reports a build left in the project, by make in
+    // (None blit ran: a chip flow's newest run; else the reports a build left in the project, by make in
     // a terminal or a source at the Tcl console: build/'s, else a Vivado
     // project's runs', the newest of each kind.)
     const std::string root = workspace_.build_root();
+    if (const std::vector<FlowPlace> flows = root.empty() ? std::vector<FlowPlace>() : asic_runs(root); !flows.empty()) {
+        const FlowRun run = asic_run_read(flows.front(), root);
+        FpgaResults r;
+        flow_results(run, &r);
+        if (!r.empty()) return panels_.open_page("Results: " + run.design, fpga_results_markdown(r, nullptr, "Results: " + run.design + " (" + run.flow + "'s run " + run.id + ")"));
+    }
     if (!root.empty() && !is_remote(root)) {
         std::vector<SimDump> found = files_written_here(root, 0, fpga_results_file);
         std::erase_if(found, [](const SimDump& f) { return !(f.path.ends_with(".rpt") || f.path.ends_with(".twr") || f.path.ends_with(".mrp")) || f.path.find("/.") != std::string::npos; });

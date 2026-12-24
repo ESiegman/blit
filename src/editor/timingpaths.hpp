@@ -6,7 +6,9 @@
 // Logic Levels, and its data path's table, a hop a line), and nextpnr's
 // --report JSON ("critical_paths": each clock pair's path, its segments
 // with their type, cells, ports, nets and delays; the slack from the clock's
-// constraint in "fmax"). Knows no window.
+// constraint in "fmax"), and OpenSTA's report_checks (PrimeTime's layout,
+// "Startpoint:", "Endpoint:", a line a pin with its delay and time, "slack
+// (MET)"), whatever columns it was asked for. Knows no window.
 #include <string>
 #include <string_view>
 #include <vector>
@@ -20,6 +22,7 @@ struct TimingHop {
     std::string name;  // a cell's pin ("n_reg[1]/Q") or a net's name
     bool net = false;
     std::string source;  // where the tool says it is from (nextpnr's routing segments: yosys's src, "blink.v:7.5-7.20")
+    std::string signal;  // the sources' own signal it drives, where its name is only a number (_1310_): "u_acc.sum[3]"
     double incr = 0, at = 0;  // its delay, and the path's time after it (ns; at 0 where not said)
 };
 
@@ -28,13 +31,14 @@ struct TimingPath {
     bool has_slack = false;
     double slack = 0;  // ns
     std::string from, to;  // the start's and the end's pins ("n_reg[1]/C"), or cells
+    std::string from_signal, to_signal;  // (as a hop's)
     std::string group;     // the clock (pair) it is in
     double requirement = 0, delay = 0, logic = 0, route = 0;
     u32 levels = 0;
     std::vector<TimingHop> hops;  // the data path's
 };
 
-// Every path the text has (Vivado's report, or nextpnr's JSON), worst slack first within setup, then hold.
+// Every path the text has (Vivado's report, nextpnr's JSON, or OpenSTA's report), worst slack first within setup, then hold.
 std::vector<TimingPath> timing_paths(std::string_view text);
 
 // The cell a pin is of ("u_cnt/q_reg[3]/C" is u_cnt/q_reg[3]): the name less its last part when that is a pin's (short, after a /).

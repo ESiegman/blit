@@ -1,0 +1,6 @@
+==> logs/nangate45/mac/missing/1_1_yosys_canonicalize.log
+Yosys 0.68
+3. Executing Verilog-2005 frontend: /work/bad/miss.v
+4. Executing Verilog-2005 frontend: /OpenROAD-flow-scripts/flow/platforms/nangate45/cells_clkgate.v
+ERROR: Module `\mult9' referenced in module `\mac' in cell `\u_mult' is not part of the design.
+Elapsed time: 0:00.25[h:]min:sec. CPU time: user 0.20 sys 0.01 (81%). Peak memory: 34112KB.

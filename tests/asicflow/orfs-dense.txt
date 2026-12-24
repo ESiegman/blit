@@ -1,0 +1,77 @@
+==> logs/nangate45/mac/congested/1_1_yosys_canonicalize.log
+Yosys 0.68
+3. Executing Verilog-2005 frontend: ./rtl/mac.v
+4. Executing Verilog-2005 frontend: /OpenROAD-flow-scripts/flow/platforms/nangate45/cells_clkgate.v
+Elapsed time: 0:00.16[h:]min:sec. CPU time: user 0.14 sys 0.01 (94%). Peak memory: 36920KB.
+==> logs/nangate45/mac/congested/1_2_yosys.log
+Yosys 0.68
+6.4.1. Executing Verilog-2005 frontend: /OpenROAD-flow-scripts/tools/install/yosys/bin/../share/yosys/techmap.v
+6.4.2. Executing Verilog-2005 frontend: /OpenROAD-flow-scripts/flow/platforms/common/lcu_kogge_stone.v
+9.1. Executing Verilog-2005 frontend: /OpenROAD-flow-scripts/flow/platforms/nangate45/cells_adders.v
+10.1. Executing Verilog-2005 frontend: /OpenROAD-flow-scripts/tools/install/yosys/bin/../share/yosys/techmap.v
+13.1. Executing Verilog-2005 frontend: /OpenROAD-flow-scripts/flow/platforms/nangate45/cells_latch.v
+25. Executing Verilog backend.
+Elapsed time: 0:00.96[h:]min:sec. CPU time: user 0.81 sys 0.07 (91%). Peak memory: 39480KB.
+==> logs/nangate45/mac/congested/1_synth.json
+{
+	"synth__design__core__area": 0,
+	"synth__design__instance__count": 500,
+	"synth__design__instance__count__stdcell": 500,
+	"synth__design__instance__area__stdcell": 890.036
+}
+==> logs/nangate45/mac/congested/1_synth.log
+OpenROAD 26Q4-4490-g51b519df38 
+[INFO ODB-0227] LEF file: /OpenROAD-flow-scripts/flow/platforms/nangate45/lef/NangateOpenCellLibrary.tech.lef, created 22 layers, 27 vias
+[INFO ODB-0227] LEF file: /OpenROAD-flow-scripts/flow/platforms/nangate45/lef/NangateOpenCellLibrary.macro.mod.lef, created 135 library cells
+Elapsed time: 0:00.40[h:]min:sec. CPU time: user 0.34 sys 0.04 (95%). Peak memory: 109300KB.
+==> logs/nangate45/mac/congested/2_1_floorplan.json
+{
+	"run__flow__platform__time_units": "1ns",
+	"floorplan__timing__setup__tns": -0.378096,
+	"floorplan__timing__hold__tns": 0,
+	"floorplan__timing__setup__ws": -0.0822939,
+	"floorplan__timing__hold__ws": 0.111386,
+	"floorplan__power__internal__total": 0.000698751,
+	"floorplan__power__switching__total": 0.000298902,
+	"floorplan__power__leakage__total": 2.23815e-05,
+	"floorplan__power__total": 0.00102004,
+	"floorplan__design__core__area": 971.432,
+	"floorplan__design__instance__count": 500,
+	"floorplan__design__instance__count__stdcell": 500,
+	"floorplan__design__instance__area__stdcell": 970.634,
+	"floorplan__design__instance__utilization": 0.999179
+}
+==> logs/nangate45/mac/congested/2_1_floorplan.log
+OpenROAD 26Q4-4490-g51b519df38 
+Elapsed time: 0:01.23[h:]min:sec. CPU time: user 0.70 sys 0.07 (62%). Peak memory: 134272KB.
+==> logs/nangate45/mac/congested/2_2_floorplan_macro.json
+{}
+==> logs/nangate45/mac/congested/2_2_floorplan_macro.log
+OpenROAD 26Q4-4490-g51b519df38 
+Elapsed time: 0:00.66[h:]min:sec. CPU time: user 0.26 sys 0.07 (49%). Peak memory: 99016KB.
+==> logs/nangate45/mac/congested/2_3_floorplan_tapcell.json
+{}
+==> logs/nangate45/mac/congested/2_3_floorplan_tapcell.log
+OpenROAD 26Q4-4490-g51b519df38 
+Elapsed time: 0:00.42[h:]min:sec. CPU time: user 0.26 sys 0.02 (67%). Peak memory: 101068KB.
+==> logs/nangate45/mac/congested/2_4_floorplan_pdn.json
+{}
+==> logs/nangate45/mac/congested/2_4_floorplan_pdn.log
+OpenROAD 26Q4-4490-g51b519df38 
+Elapsed time: 0:00.35[h:]min:sec. CPU time: user 0.25 sys 0.03 (79%). Peak memory: 103500KB.
+==> logs/nangate45/mac/congested/3_1_place_gp_skip_io.json
+{}
+==> logs/nangate45/mac/congested/3_1_place_gp_skip_io.log
+OpenROAD 26Q4-4490-g51b519df38 
+[ERROR GPL-0301] Utilization 107.891 % exceeds 100%.
+Elapsed time: 0:00.46[h:]min:sec. CPU time: user 0.24 sys 0.03 (59%). Peak memory: 101568KB.
+==> results/nangate45/mac/congested/2_1_floorplan.odb
+(OpenROAD's database)
+==> results/nangate45/mac/congested/2_2_floorplan_macro.odb
+(OpenROAD's database)
+==> results/nangate45/mac/congested/2_3_floorplan_tapcell.odb
+(OpenROAD's database)
+==> results/nangate45/mac/congested/2_4_floorplan_pdn.odb
+(OpenROAD's database)
+==> results/nangate45/mac/congested/3_1_place_gp_skip_io-failed.odb
+(OpenROAD's database)

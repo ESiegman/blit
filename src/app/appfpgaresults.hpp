@@ -22,6 +22,7 @@
 namespace blit {
 
 struct TimingPath;  // (timingpaths.hpp)
+struct FlowRun;     // (asicflow.hpp)
 
 class FpgaResultsFeature {
 public:
@@ -29,7 +30,7 @@ public:
                        DocsAccess& pages, ViewAccess& views)
         : docs_(docs), panels_(panels), status_(status), workspace_(workspace), build_(build), hdl_tools_(hdl_tools), pages_(pages), views_(views) {}
     void timing_show();
-    void timing_set(std::vector<TimingPath> paths, const std::string& source, const std::string& dir, bool from_run);
+    void timing_set(std::vector<TimingPath> paths, const std::string& source, const std::string& dir, bool from_run, const std::string& design = {});
     bool timing_key(const SDL_KeyboardEvent& k);
     std::string timing_dump();
     void began(u64 term, const std::string& key, const std::string& kind, const std::string& cmd, const std::string& dir, i64 started);
@@ -45,6 +46,12 @@ public:
     // the Timing tab shows, else that build's (floorplan's: appfloorplan.cpp).
     std::string design(std::string* dir, u64* builds = nullptr) const;
     std::vector<TimingPath> timing_now() const;
+    // The layout the Timing tab's paths are of, where whoever gave them said it (a chip flow's stage's), and its folder.
+    std::string timing_design(std::string* dir) const;
+    // The Timing tab's cursor on the worst path of setup's (else hold's), its hops open.
+    void timing_worst(bool setup);
+    // The last chip flow blit ran, as it ended (null: none); how many there were, and its terminal.
+    std::shared_ptr<const FlowRun> flow(u64* flows, u64* term) const;
 
 private:
     struct FpgaUi;
