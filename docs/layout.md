@@ -641,6 +641,7 @@ the editor (blit), but App: the engines, models and views its features use, the 
 - `project.cpp, project.hpp`: New projects: a kind (a CMake project, a Python package ...), the choices it offers (the language standard, what is built, the libraries it uses, tests, pres...
 - `projenv.cpp, projenv.hpp`: A project's environment
 - `protofile.cpp, protofile.hpp`: A .proto file read (Protocol Buffers' own language: proto2, proto3 and the editions), and those it imports
+- `proton.cpp, proton.hpp`: Proton's profiles (Triton's own profiler: `proton.start("run")`, or `proton script.py`), read into blit's
 - `provlog.cpp, provlog.hpp`: The provenance log (appprov.cpp keeps it, the runs table of the project's state.db, blitstate.hpp)
 - `psinit.cpp, psinit.hpp`: A Zynq-7000's processor system set up by gdb
 - `pyasync.cpp, pyasync.hpp`: A running Python program's asyncio tasks, as Python 3.14's `python -m asyncio pstree PID` prints them (read from the process without running anything in it)
@@ -1156,6 +1157,7 @@ the editor (blit): App and its features (app*.cpp, one file per feature), and ma
 - `apptrace.cpp`: The Trace tab (docs/research/blit/native-gpu.md 4)
 - `apptransform.cpp, apptransform.hpp`: The names' cases cycled and "Transform the text…" (apptransform.cpp, over texttransform.hpp)
 - `apptrig.cpp, apptrig.hpp`: "Trigger on one event after another…" (apptrig.cpp)
+- `apptriton.cpp`: Triton's kernels in the assembly tabs (part of AsmFeature)
 - `apptrustzone.cpp, apptrustzone.hpp`: "Check the TrustZone images (secure and non-secure)…" (apptrustzone.cpp)
 - `appulp.cpp, appulp.hpp`: "Show the ULP programs (ESP-IDF)" and "Watch the ULP's variables live" (appulp.cpp, over ulp.hpp)
 - `appundo.cpp`: Persistent undo and the undo tree's list (editor.hpp's undo tree).
