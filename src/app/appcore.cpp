@@ -2025,11 +2025,17 @@ struct App::Lent final : AppCore {
     void py_add_dependency(const std::string& name) override { app.py_tools().py_add_dependency(name); }
     void notebook_complete_ask(u64 start) override { app.notebooks().complete_ask(start); }
     bool notebook_kernel_up() override { return app.notebooks().kernel_up(); }
-    std::vector<std::string> number_hover(u64 off) override {
-        std::vector<std::string> lines = app.colours().hover(off);  // (a colour's first: 0xFF8800 is both)
-        lines.append_range(app.number_tools().hover(off));
-        return lines;
+    ValueHover value_hover(u64 off, bool mouse) override {
+        // (A secret masked on screen is not read out by the mouse resting on it.)
+        if (mouse && app.masked_at(off)) return {off, off, {{"Hidden on screen: decoded once the cursor is on its line", -2, true}}};
+        ValueHover h = app.number_tools().hover(off);
+        if (h.rows.empty()) h.from = h.to = off;
+        std::vector<ValueHover::Row> colour;  // (a colour's first: 0xFF8800 is both)
+        for (std::string& l : app.colours().hover(off)) colour.push_back({std::move(l), -2, false});
+        h.rows.insert_range(h.rows.begin(), std::move(colour));
+        return h;
     }
+    void value_edit(u64 off, int form) override { app.number_tools().edit(off, form); }
     bool spelling_fix() override { return app.spelling().fix(); }
     void hdl_server_args(LspServer* s, const std::string& folder) override { app.hdl().hdl_server_args(s, folder); }
     void clangd_overrides(LspServer* s, const std::string& folder) override { app.clang_tools().clangd_overrides(s, folder); }

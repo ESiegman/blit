@@ -395,6 +395,7 @@ target_sources(blit PRIVATE
   texttransform.cpp
   colourvalue.cpp
   symbolnames.cpp
+  valuedecode.cpp
   remotefiles.cpp
   remotetable.cpp
   render.cpp

@@ -815,6 +815,7 @@ BLIT_COMMANDS(Editing, 400) {
     cmds.own("Copy the lines up", {key(SDLK_UP, kA | kS)}, [this] { lines_copy(-1); });
     cmds.own("Calculator\xE2\x80\xA6", {}, [this] { number_tools().calc_open({}); });
     cmds.own("Change the number's base (hex, decimal, binary, octal)", {}, [this] { number_tools().cycle(); });
+    cmds.own("Change the value here in any form\xE2\x80\xA6", {}, [this] { number_tools().edit(); });
     cmds.own("Pick a colour\xE2\x80\xA6", {}, [this] { colours().pick(); }).needs |= kNeedText;
     cmds.own("Insert a symbol by name\xE2\x80\xA6", {}, [this] { symbols().pick(SymbolSet::kAll); });
     cmds.own("Insert a math symbol by name\xE2\x80\xA6", {}, [this] { symbols().pick(SymbolSet::kMath); });
