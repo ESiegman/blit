@@ -358,7 +358,7 @@ std::string card_page(const CardPage& p) {
         one[4] = static_cast<char>(one[4] - 'a' + 'A');
         // (Each kept whole where the row is broken: spaces no line ends at.)
         for (const char c : one) out += c == ' ' ? std::string("\xC2\xA0") : std::string(1, c);
-        out += g == CardGrade::kEasy ? "\n" : " \xC2\xB7 ";
+        out += g == CardGrade::kEasy ? "\n" : "\xC2\xA0\xC2\xB7 ";
     }
     return out;
 }

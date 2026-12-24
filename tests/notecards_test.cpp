@@ -162,7 +162,7 @@ void pages() {
     p.shown = true;
     std::string page = card_page(p).substr(card_page(p).find("A *"));
     for (size_t at = 0; (at = page.find("\xC2\xA0")) != std::string::npos;) page.replace(at, 2, "_");
-    check("answered", page, "A *name*.\n\n---\n\n`1`_Again,_1_min \xC2\xB7 `2`_Hard,_6_min \xC2\xB7 `3`_Good,_10_min \xC2\xB7 `4`_Easy,_8_days\n");
+    check("answered", page, "A *name*.\n\n---\n\n`1`_Again,_1_min_\xC2\xB7 `2`_Hard,_6_min_\xC2\xB7 `3`_Good,_10_min_\xC2\xB7 `4`_Easy,_8_days\n");
     CardDay day;
     day.next = now + kCardDay, day.then = 1, day.waiting = 2;
     check("done", card_page_done(day, 5, 12, now), "**Done for today**\n\n12 reviews. Next: 1 card tomorrow.\n\n2 new cards wait for another day. `n` goes on with them now.\n");
