@@ -431,6 +431,7 @@ void MatlabFeature::pump() {
         }
         m.at = MatlabUi::kRunning;
         m.last_sent = a.id.empty() ? ' ' : a.id[0];
+        if (!a.id.starts_with('a')) ++m.evals;
         m.running.push_back(std::move(a));
     }
 }
@@ -828,6 +829,19 @@ std::string MatlabFeature::running() const {
 
 bool MatlabFeature::idle() const {
     return matlabui_ && matlabui_->job && matlabui_->ready && matlabui_->at == MatlabUi::kIdle && matlabui_->waiting.empty() && matlabui_->running.empty();
+}
+
+u64 MatlabFeature::workspace_stamp() const {
+    if (!matlabui_ || !matlabui_->ready || !matlabui_->interactive || !matlabui_->host.empty()) return 0;
+    return static_cast<u64>(matlabui_->pid) << 32 | (matlabui_->evals + 1);
+}
+
+bool MatlabFeature::workspace_copy(const std::string& file, const std::string& paths, const std::vector<std::string>& names, std::function<void(bool ok)> done) {
+    if (!workspace_stamp() || matlabui_->at != MatlabUi::kIdle || !matlabui_->waiting.empty()) return false;
+    std::vector<std::string> args{file, paths};
+    args.insert(args.end(), names.begin(), names.end());
+    question("copy", args, [done = std::move(done)](const std::string& json, const std::string&) { done(!json.empty()); });
+    return true;
 }
 
 long MatlabFeature::pid() const { return matlabui_ && matlabui_->job && matlabui_->host.empty() ? matlabui_->pid : 0; }  // (another machine's is no process here)

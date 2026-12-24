@@ -74,6 +74,13 @@ public:
     // started, too).
     virtual std::string matlab_running() = 0;
     virtual bool matlab_idle() = 0;
+    // Its workspace copied for a run elsewhere (live values): a number that
+    // changes with each thing run at its prompt (0: there is no workspace of
+    // the user's here to copy), and those of `names` it has written to a
+    // MAT-file (none over 64 MB), its search path beside it. False: it is
+    // busy, and was not asked.
+    virtual u64 matlab_workspace_stamp() = 0;
+    virtual bool matlab_workspace_copy(const std::string& file, const std::string& paths, const std::vector<std::string>& names, std::function<void(bool ok)> done) = 0;
 };
 
 }  // namespace blit

@@ -11,6 +11,7 @@ says how the parts fit together.
 blit_base, below everything: JSON, regular expressions, shell words, strings, CSV, starting programs, the main thread's queue.
 
 - `common.hpp`: What every file of blit uses
+- `confine.cpp, confine.hpp`: A program started so that it cannot change the user's files, whatever it runs
 - `csv.cpp, csv.hpp`: CSV as RFC 4180 has it (the tools blit reads write it: rocprofv3, rocprof-compute, a trace's tables)
 - `json.cpp, json.hpp`: A small JSON reader and writer, for talking to language servers.
 - `mainqueue.cpp, mainqueue.hpp`: Work for the main thread, posted from any thread
@@ -543,13 +544,11 @@ the editor (blit), but App: the engines, models and views its features use, the 
 - `markdown.cpp, markdown.hpp`: Markdown, drawn as cells
 - `matfile.cpp, matfile.hpp`: MATLAB's MAT-files (.mat) read for the table view (milestone 25)
 - `mathdraw.cpp, mathdraw.hpp`: TeX's math drawn: a formula laid out as TeX lays it out (fractions, roots, matrices, integrals with their limits, aligned equations) and painted by raster.hp...
-- `matlabcheck.cpp, matlabcheck.hpp`: blit's own checks of MATLAB and Octave code, made from its text alone (matlabcode.hpp's tree), with no MATLAB
-- `matlabcode.cpp, matlabcode.hpp`: MATLAB's and Octave's code read into a tree
 - `matlabdap.cpp`: blit --matlab-dap: MATLAB's debugger as a debug adapter (the Debug Adapter Protocol, on its standard input and output), for the Debug tab.
-- `matlabflow.cpp`: A MATLAB function walked statement by statement, its variables' sizes kept (matlabshape.hpp), for the checks that need them (matlabcheck.hpp)
-- `matlabparfor.cpp`: parfor loops that MATLAB will not run in parallel (matlabcheck.hpp)
 - `matlabsession.cpp, matlabsession.hpp`: What a MATLAB kept at its prompt says back (appmatlab.cpp's session, and the debug adapter's own MATLAB, matlabdap.cpp)
-- `matlabshape.cpp, matlabshape.hpp`: The sizes of MATLAB's variables, as far as the code itself tells them
+- `matlive.cpp, matlive.hpp`: Live values in MATLAB and Octave code
+- `matlivehelper.cpp`: blit_live.m: what a copy of a file with its calls put in (matlive.hpp) says what its lines set to, and what runs that copy, in a MATLAB or an Octave of its o...
+- `matliverun.cpp, matliverun.hpp`: The MATLAB or Octave that live values are worked out in
 - `matrixedit.cpp`: The matrix literal at the cursor, edited by rows and columns (tableedit.hpp).
 - `mcuboot.cpp, mcuboot.hpp`: MCUboot's images and slots (appmcuboot.cpp)
 - `mdparse.hpp`: Markdown taken apart, before it is laid out (markdown.cpp)
@@ -562,8 +561,6 @@ the editor (blit), but App: the engines, models and views its features use, the 
 - `memtext.cpp, memtext.hpp`: A memory's contents as text, the files an HDL design's block RAM starts with
 - `mindmap.cpp`: Mindmaps, laid out as a balanced tree from the root, for the Markdown preview's pictures (diagram.hpp).
 - `misra.cpp, misra.hpp`: MISRA C checked with cppcheck's misra addon
-- `mlargs.cpp, mlargs.hpp`: MATLAB functions read by their signature and `arguments` blocks, and what a call may be given next.
-- `mlcheck.cpp, mlcheck.hpp`: What MATLAB's own checker (checkcode, the Code Analyzer) says of a file, with the fixes it wrote.
 - `mltbx.cpp, mltbx.hpp`: A MATLAB toolbox packaged (an .mltbx, by MATLAB's own matlab.addons.toolbox.packageToolbox) and what a function needs (the Dependency Analyzer's files and pr...
 - `mlx.cpp, mlx.hpp`: MATLAB's live scripts (.mlx), shown read-only as a script
 - `moduleuse.cpp, moduleuse.hpp`: What each module of an FPGA design uses
@@ -1030,8 +1027,6 @@ the editor (blit): App and its features (app*.cpp, one file per feature), and ma
 - `appmacros.cpp, appmacros.hpp`: Vim's macros edited as text (appmacros.cpp)
 - `appmarkdown.cpp, appmarkdown.hpp`: The Markdown preview (appmarkdown.cpp, markdown.cpp, diagram.cpp)
 - `appmatlab.cpp, appmatlab.hpp`: The MATLAB kept running, for runs and at its prompt for blit's own MATLAB features (matlab.hpp, matlabsession.hpp)
-- `appmatlabcheck.cpp, appmatlabcheck.hpp`: blit's own checks of a MATLAB file (matlabcheck.hpp), made as it is opened and saved, with no MATLAB
-- `appmatlabcode.cpp, appmatlabcode.hpp`: What MATLAB's checker (checkcode) says of a MATLAB file, with its fixes
 - `appmatlabui.cpp`: What blit shows of the MATLAB it keeps running (appmatlab.cpp), its workspace kept between them
 - `appmca.cpp, appmca.hpp`: "Analyze the throughput of the selected instructions (llvm-mca)" (appmca.cpp)
 - `appmcuboot.cpp`: MCUboot (mcuboot.hpp).
@@ -1074,9 +1069,11 @@ the editor (blit): App and its features (app*.cpp, one file per feature), and ma
 - `appprobe.cpp, appprobe.hpp`: The debug probes plugged in, found on a thread, and the one a board is debugged with chosen (appprobe.cpp)
 - `appprofile.cpp, appprofile.hpp`: "Record a profile", the Profile tab, profiles opened and compared, and traces (appprofile.cpp, apptrace.cpp)
 - `appprofiles.cpp`: Theme and font profiles
-- `appproj.cpp`: Projection boxes for Python (Lerner, CHI 2020; Babylonian programming's examples, Rauch et al. 2019)
-- `appprojbox.hpp`: "Show the values beside the function (projection boxes)" (appproj.cpp)
+- `appproj.cpp`: Projection boxes (Lerner, CHI 2020; Babylonian programming's examples, Rauch et al. 2019)
+- `appprojbox.hpp`: "Show the values beside the function (projection boxes)", and beside a MATLAB script's lines (appproj.cpp)
 - `appprojects.cpp, appprojects.hpp`: "Add a folder beside the project…", "Remove a folder added beside the project…" and "Open a folder in a new window…" (appprojects.cpp)
+- `appprojlang.hpp`: A language whose lines' values are shown beside them as it is written (appproj.cpp)
+- `appprojmatlab.cpp`: Live values in MATLAB and Octave (appprojlang.hpp)
 - `appprov.cpp`: Where a file came from (after noWorkflow: Murta et al., IPAW 2014)
 - `apppyasync.cpp, apppyasync.hpp`: "Show a Python program's asyncio tasks…" (apppyasync.cpp)
 - `apppyconsole.cpp, apppyconsole.hpp`: "Show the Python console's variables" (apppyconsole.cpp)

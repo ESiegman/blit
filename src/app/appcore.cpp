@@ -1167,6 +1167,10 @@ struct App::Lent final : AppCore {
     void matlab_vars_stale() override { app.matlab().vars_stale(); }
     std::string matlab_running() override { return app.matlab().running(); }
     bool matlab_idle() override { return app.matlab().idle(); }
+    u64 matlab_workspace_stamp() override { return app.matlab().workspace_stamp(); }
+    bool matlab_workspace_copy(const std::string& file, const std::string& paths, const std::vector<std::string>& names, std::function<void(bool)> done) override {
+        return app.matlab().workspace_copy(file, paths, names, std::move(done));
+    }
     void md_view_beside(bool keep_keys) override {
         Pane* const keep = app.pane_;
         app.markdown().open();
@@ -2348,7 +2352,7 @@ struct App::Features {
     SlowBuildFeature slow_builds{core, core, core, core, core};
     TestsFeature testing{core, core, core, core, core, core, core, core, core, core, core, core, core, core, core, core, core};
     CmakeFeature cmake{core, core, core, core, core, core, core, core};
-    ProjFeature proj_boxes{core, core, core, core, core, core};
+    ProjFeature proj_boxes{core, core, core, core, core, core, core};
     SpellFeature spelling{core, core, core, core, core, core};
     LibraryFeature doc_library{core, core, core, core};
     NotesFeature notes{core, core, core, core, core};
