@@ -4,8 +4,8 @@
 // page: its front matter (tags, aliases, date), its links ([[Note]],
 // [[Note#Heading|text]], ![[picture.png|480]], and Markdown's own), its
 // tags (#tag, #nested/tag), its tasks (- [ ] Read chapter 4
-// due:2026-01-20 every:week), its math ($...$, $$...$$), its callouts (> [!note]) and
-// its cells (fenced code). Each with where it is in the text, so that what
+// due:2026-01-20 every:week), its math ($...$, $$...$$), its callouts (> [!note]),
+// its cells (fenced code) and the blocks links can name (... ^sampling). Each with where it is in the text, so that what
 // uses it can follow it, light it, run it or rewrite it. Pure functions:
 // the index over every note is notesdb.hpp's, the drawing markdown.hpp's,
 // which these agree with on what is code and what is math.
@@ -109,8 +109,22 @@ struct NoteCell {
     bool output() const { return lang == "output" || lang == "result"; }
 };
 
+// A block of a note with a name of its own, for links to it alone
+// ([[Note#^sampling]]): what its last line ends with, "^sampling", or a line
+// with nothing else, under it (a table's, a cell's). A paragraph, a list's
+// item with what is under it, a table's row, a heading's section, a callout.
+struct NoteBlock {
+    std::string id;    // without its ^
+    std::string text;  // what it says, in one line: no bullet, no ^id
+    u32 line = 0, end = 0;  // its lines, [line, end)
+    u32 from = 0, to = 0;   // the ^id
+    bool apart = false;     // that is on a line of its own, under the block
+    bool row = false;       // a table's row
+};
+
 struct NoteFront {
     std::vector<std::string> aliases;
+    std::vector<std::string> code;  // code: ~/Dev/uart, the projects whose code meets its requirements: folders, or their names alone
     std::string date;  // "2026-12-18", "" none (or not a date)
     u32 lines = 0;     // how many it takes at the note's top, its ---s with them (0: there is none)
 };
@@ -124,6 +138,7 @@ struct Note {
     std::vector<NoteMath> math;
     std::vector<NoteCallout> callouts;
     std::vector<NoteCell> cells;
+    std::vector<NoteBlock> blocks;  // those with an id
     // What is text and nothing else, but for the cells: `code` in a line,
     // indented code, comments, <pre> and the like: [from, to), in no order.
     std::vector<std::pair<u32, u32>> verbatim;
@@ -166,6 +181,13 @@ struct NoteLine {
 // Every line's, in order (a text that ends with a line break has an empty
 // one after it, as an editor has it), and the callouts.
 std::vector<NoteLine> note_lines(std::string_view text, std::vector<NoteCallout>* callouts);
+// The block a line is in (the smallest of them), with an id or not; one
+// without: `from` and `to` are where " ^id" can be put, or, `apart`, a line
+// for it. False: the line is in none (blank, or front matter).
+bool note_block_around(std::string_view text, u32 line, NoteBlock* out);
+// Whether an id is a requirement's: capitals and a number, "REQ-7",
+// "SYS-UART-12", "FR-2.1". (A block with one is a requirement: reqtrace.hpp.)
+bool note_requirement(std::string_view id);
 
 // A cell's code by itself: each line without the quote's >s and the
 // indentation of its fence.
@@ -174,9 +196,6 @@ std::string note_cell_code(std::string_view text, const NoteCell& cell);
 // For each line of its code, the bytes of that in front of it. (A tab
 // that goes past the fence's column is left: it is code's too.)
 std::vector<u32> note_cell_cuts(std::string_view text, const NoteCell& cell);
-
-// How long the tag at s's start is, after its #, which is left out ("nested/tag"); 0: none.
-size_t note_tag_length(std::string_view s);
 
 // Whether a file is a note by its name (.md), and what a note is called: its
 // file's name without the .md ("classes/Compilers.md": "Compilers").

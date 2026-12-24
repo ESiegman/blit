@@ -2089,3 +2089,10 @@ Each is a warning in Problems. "Go to the decision record named here"
 (`\cqg`) opens the decision record that `ADR-7` at the cursor names
 (`docs/adr/0007-….md`), and "Show the code that cites this decision"
 (`\cqC`), in a decision record, lists the lines that name it.
+
+### Requirements and their tests
+
+"Show the requirements and their tests" (`\cqs`) lists the requirements
+written in the project's notes and Markdown files, those that no test
+cites first, with the code and tests that name each in a comment:
+[Requirements, and the code that meets them](notes.md#requirements-and-the-code-that-meets-them).

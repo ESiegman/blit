@@ -149,6 +149,14 @@ void test_headings() {
     check("the link under the cursor", at("[[B") + " " + at("]] and") + " " + at(" and") + " " + at("q.png") + " " + at("C.md"), "B B none q.png C.md");
 }
 
+void test_blocks() {
+    const Note n = note_read("# Top\n\nA rate of 16. ^rate\n\n- The first item of it\n\nx ^the-first-item-of-it\n");
+    check("a block", std::to_string(note_heading_line(n, "^rate")) + std::to_string(note_heading_line(n, "^Rate")) + std::to_string(note_heading_line(n, "%5Erate")) + std::to_string(note_heading_line(n, "^rat")), "222-1");
+    check("a name for one", note_block_name(n, "16 baud, a **Bit** long"), "baud-a-bit-long");
+    check("one that is taken", note_block_name(n, "The first item of it, which is long"), "the-first-item-of-it-2");
+    check("one with no words", note_block_name(n, "\xE2\x88\x91 12"), "block");
+}
+
 void test_mentions() {
     const auto said = [](const std::string& text) {
         std::string out;
@@ -262,6 +270,7 @@ int main() {
     test_typed();
     test_quick();
     test_headings();
+    test_blocks();
     test_mentions();
     test_moved();
     test_files();

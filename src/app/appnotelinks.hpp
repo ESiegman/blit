@@ -61,6 +61,7 @@ public:
 
     void follow_here();  // "Follow the link to a note": the one at the cursor, else said
     void peek_here();
+    void block_link();   // "Copy a link to this block": named first, if it has no name yet
     void rename();       // "Rename or move this note…"
     void links_show();   // "Show the links to this note": the Links tab, in a code window a list
     void tags_show();    // "Show the notes' tags": the Tags tab, in a code window a list to choose from
