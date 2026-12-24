@@ -20,6 +20,7 @@
 
 #include "ir.hpp"
 #include "ircompilers.hpp"
+#include "irgcctree.hpp"
 #include "strutil.hpp"
 #include "syntaxtree.hpp"
 
@@ -27,7 +28,7 @@ namespace blit {
 namespace {
 
 constexpr u32 kNone = SourceCode::kNone;
-constexpr size_t kShown = 90;  // (how much of a node's text a line has)
+constexpr size_t kShown = 90;  // (how much of a node's text a line of the tab has)
 constexpr int kDeepest = 250;  // (nodes inside one another: what a thread's stack has room for, 512 KB on a Mac)
 
 bool digit(char c) { return c >= '0' && c <= '9'; }
@@ -37,19 +38,8 @@ bool space(char c) { return c == ' ' || c == '\n' || c == '\r' || c == '\t'; }
 
 // ---------------------------------------------------------------- the dump's text, into nodes
 
-struct Mark {
-    std::string_view file;
-    u32 line = 0, col = 0;
-};
-struct Node {
-    std::string kind, text;
-    std::string name;              // a variable or a label: what it is called (`text` a name's too)
-    std::vector<u32> kids;
-    std::vector<Mark> marks;       // (at most one: its place)
-    u32 from = kNone, to = kNone;
-    u32 number = 0, refers = kNone;
-    bool dead = false;
-};
+using Mark = GccMark;
+using Node = GccNode;
 
 // A place at i ("[sum.cpp:9:5]"): its length (0: none).
 size_t mark_length(std::string_view s, size_t i, Mark* m = nullptr) {
@@ -72,7 +62,7 @@ size_t mark_length(std::string_view s, size_t i, Mark* m = nullptr) {
 
 class Dump {
 public:
-    Dump(std::string_view s, std::vector<Node>& nodes) : s_(s), nodes_(nodes) {}
+    Dump(std::string_view s, std::vector<Node>& nodes, size_t shown) : s_(s), nodes_(nodes), shown_(shown) {}
     std::vector<u32> statements() {
         std::vector<u32> out;
         for (skip(); i_ < s_.size(); skip()) add(out, statement());
@@ -110,7 +100,7 @@ private:
     // A piece of the dump as a line shows it: without the places, its spaces one each.
     std::string piece(size_t from, size_t to) const {
         std::string out;
-        for (size_t k = from; k < to;) {
+        for (size_t k = from, end = std::min(to, s_.size()); k < end;) {
             if (const size_t n = mark_length(s_, k)) {
                 k += n;
                 while (k < to && space(s_[k])) ++k;
@@ -121,7 +111,7 @@ private:
             } else {
                 out += s_[k];
             }
-            if (out.size() > kShown) {
+            if (out.size() > shown_) {
                 while (!out.empty() && (static_cast<unsigned char>(out.back()) & 0xc0) == 0x80) out.pop_back();
                 if (!out.empty()) out.pop_back();
                 return out + "\xE2\x80\xA6";
@@ -285,6 +275,7 @@ private:
             }
         }
         const size_t type_to = name;
+        const bool captured = s_.compare(std::min(k, s_.size()), 24, "[value-expr: __closure->") == 0;
         while (at(k) == '[' && !mark_length(s_, k)) k = past(k);  // a[3]
         while (at(k) == ' ') ++k;
         if (at(k) == '[') k = past(k);  // [value-expr: ...]
@@ -306,6 +297,7 @@ private:
         const bool type = whole.starts_with("typedef ");
         const u32 n = make(type ? "typedef" : "variable", {}, std::move(kids));
         nodes_[n].name = piece(name, name_to);
+        nodes_[n].captured = captured;
         nodes_[n].text = nodes_[n].name + " '" + std::string(str_trim(piece(from, type_to))) + piece(name_to, std::min(s_.find_first_of(" ;", name_to), s_.size())) + "'";
         return n;
     }
@@ -489,7 +481,7 @@ private:
             if (t[k] == ' ') {
                 ++k;
             } else if (letter(t[k]) || (t[k] == '.' && k > 0 && t[k - 1] == ' ' && k + 1 < t.size() && letter(t[k + 1]))) {  // (struct ._anon_0 &)
-                Dump d(t, nodes_);
+                Dump d(t, nodes_, shown_);
                 const size_t to = std::max(d.name_end(k), k + 1);
                 const std::string_view w = t.substr(k, to - k);
                 if (ended && w != "const" && w != "volatile" && w != "restrict" && w != "__restrict__" && w != "__restrict") return false;
@@ -499,12 +491,12 @@ private:
                 ++k;
             } else if (t[k] == '(' || t[k] == '[') {  // int (*) (int), T[3]
                 if (t[k] == '(' && k + 1 < t.size() && t[k + 1] != '*' && t[k + 1] != '&' && !ended) return false;
-                Dump d(t, nodes_);
+                Dump d(t, nodes_, shown_);
                 if (t[k] == '[' && mark_length(t, k)) return false;
                 k = d.past(k);
                 ended = true;
             } else if (t[k] == '<' || t[k] == '{') {
-                Dump d(t, nodes_);
+                Dump d(t, nodes_, shown_);
                 const size_t to = t[k] == '<' ? d.past_angles(k) : d.past(k);
                 if (to == std::string_view::npos) return false;
                 k = to;
@@ -703,6 +695,7 @@ private:
 
     std::string_view s_;
     std::vector<Node>& nodes_;
+    size_t shown_;  // (how much of a node's text is kept)
     size_t i_ = 0;
     int deep_ = 0;
     std::vector<Mark> pending_;  // (a statement's places that are its expression's)
@@ -899,6 +892,45 @@ std::string_view function_name(std::string_view heading, std::string_view* last)
     return heading;
 }
 
+}  // namespace
+
+std::vector<GccFunction> gcc_tree_read(std::string_view output, std::string_view source, const SourceCode& code, size_t shown, bool* placed) {
+    constexpr std::string_view kFunction = ";; Function ";
+    std::vector<GccFunction> all;
+    *placed = false;
+    for (size_t at = output.starts_with(kFunction) ? 0 : output.find("\n;; Function "); at < output.size();) {
+        at = output.find(kFunction, at);
+        const size_t nl = std::min(output.find('\n', at), output.size());
+        const size_t next = std::min(output.find("\n;; Function ", nl), output.size());
+        std::string_view last, body = output.substr(nl, next - nl);
+        const std::string_view name = function_name(output.substr(at + kFunction.size(), nl - at - kFunction.size()), &last);
+        at = next;
+        // Whose: one with a place in this file; with no places at all, one whose name the source has.
+        bool any = false, here = false;
+        Mark m;
+        for (size_t k = 0; !here && (k = body.find('[', k)) != std::string_view::npos; ++k)
+            if (mark_length(body, k, &m) && m.line) any = true, here = same_source(m.file, source);
+        *placed |= any;
+        if (!any)
+            for (u32 t = 0; !here && t + 1 < code.tokens().size(); ++t) here = !last.empty() && code.word(t) == last && code.word(t + 1) == "(";
+        if (!here) continue;
+        // (Its other lines of the dump's own, ";; enabled by -tree-original".)
+        while (body.starts_with("\n;;") || body.starts_with("\n\n")) body.remove_prefix(std::max<size_t>(std::min(body.find('\n', 1), body.size()), 1));
+        GccFunction& f = all.emplace_back();
+        f.name = std::string(name), f.last = std::string(last);
+        f.nodes.resize(1);
+        std::vector<u32> kids = Dump(body, f.nodes, shown).statements();
+        f.nodes[0].kind = "function";
+        f.nodes[0].kids = std::move(kids);
+        Placer place(f.nodes, code, source);
+        for (const u32 k : f.nodes[0].kids) place.place(k), place.settle(k, kNone, kNone);
+        place.whole_function(0, last);
+    }
+    return all;
+}
+
+namespace {
+
 // Every use of a variable and every goto given the node of what it names, by the blocks it is in.
 struct Names {
     std::vector<Node>& nodes;
@@ -945,43 +977,17 @@ void number(std::vector<Node>& nodes, u32 n, u32* last) {
 }
 
 IrShown gcc_tree(std::string_view output, std::string_view source, std::string_view text, bool debug) {
-    constexpr std::string_view kFunction = ";; Function ";
     const SourceCode code(text);
     std::vector<SyntaxNode> shown;
     bool placed = false;
     u32 numbers = 0;
-    std::string clean;
-    for (size_t at = output.starts_with(kFunction) ? 0 : output.find("\n;; Function "); at < output.size();) {
-        at = output.find(kFunction, at);
-        const size_t nl = std::min(output.find('\n', at), output.size());
-        const size_t next = std::min(output.find("\n;; Function ", nl), output.size());
-        std::string_view last, body = output.substr(nl, next - nl);
-        const std::string_view name = function_name(output.substr(at + kFunction.size(), nl - at - kFunction.size()), &last);
-        at = next;
-        // Whose: one with a place in this file; with no places at all, one whose name the source has.
-        bool any = false, here = false;
-        Mark m;
-        for (size_t k = 0; !here && (k = body.find('[', k)) != std::string_view::npos; ++k)
-            if (mark_length(body, k, &m) && m.line) any = true, here = same_source(m.file, source);
-        placed |= any;
-        if (!any)
-            for (u32 t = 0; !here && t + 1 < code.tokens().size(); ++t) here = !last.empty() && code.word(t) == last && code.word(t + 1) == "(";
-        if (!here) continue;
-        // (Its other lines of the dump's own, ";; enabled by -tree-original".)
-        while (body.starts_with("\n;;") || body.starts_with("\n\n")) body.remove_prefix(std::max<size_t>(std::min(body.find('\n', 1), body.size()), 1));
-        std::vector<Node> nodes(1);
-        std::vector<u32> kids = Dump(body, nodes).statements();
-        nodes[0].kind = "function";
-        nodes[0].text = name == last ? std::string(name) : std::string(last) + (last.empty() ? "'" : " '") + std::string(name) + "'";
-        nodes[0].kids = std::move(kids);
-        Placer place(nodes, code, source);
-        for (const u32 k : nodes[0].kids) place.place(k), place.settle(k, kNone, kNone);
-        place.whole_function(0, last);
-        Names names{nodes};
+    for (GccFunction& f : gcc_tree_read(output, source, code, kShown, &placed)) {
+        f.nodes[0].text = f.name == f.last ? f.name : f.last + (f.last.empty() ? "'" : " '") + f.name + "'";
+        Names names{f.nodes};
         names.labels(0);
         names.walk(0);
-        number(nodes, 0, &numbers);
-        write(nodes, 0, 0, shown);
+        number(f.nodes, 0, &numbers);
+        write(f.nodes, 0, 0, shown);
     }
     if (!shown.empty() && !placed) shown.insert(shown.begin(), {0, "// This GCC does not write where its nodes are in the source: there is nothing to link them by. GCC 16 does.", kNone, kNone});
     return syntax_tree_shown(shown, code, debug);

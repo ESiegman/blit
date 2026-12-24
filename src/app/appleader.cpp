@@ -570,6 +570,10 @@ std::vector<Leaf> leader_tree() {
     cmd("CJ", "shared cache lines", "Mark the fields threads share a cache line on (on or off)");
     cmd("CF", "fuzz a target\xE2\x80\xA6", "Fuzz a target\xE2\x80\xA6");
     cmd("CG", "debug a fuzz crash\xE2\x80\xA6", "Debug a fuzzing crash\xE2\x80\xA6");
+    group("CH", "what C++ leaves unsaid");
+    cmd("CHw", "written out plainly", "Show the C++ written out plainly beside the file");
+    cmd("CHo", "by another compiler", "Write the C++ out as another compiler reads it");
+    cmd("CHc", "why a concept failed", "Show why a concept or requires failed");
 
     group("r", "run / build");
     cmd("rb", "build", "Build the project");

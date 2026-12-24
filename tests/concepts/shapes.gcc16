@@ -1,0 +1,202 @@
+shapes.cpp:62:15: error: static assertion failed
+  • constraints not satisfied
+    • required by the constraints of ‘template<class T> concept Quiet’
+      shapes.cpp:45:9:   
+    • in requirements with ‘T a’ [with T = Big]
+      shapes.cpp:45:17:   
+    • ‘a.Big::swap(a)’ is not ‘noexcept’
+      shapes.cpp:46:13:
+    • nested requirement ‘((sizeof (T) >= 4) && ((sizeof (T) < 8) || Same<T, int>))’ is not satisfied, because
+      shapes.cpp:47:14:
+    • no operand of the disjunction is satisfied
+      shapes.cpp:47:47:
+      • the operand ‘(sizeof (T) < 8)’ is unsatisfied because
+        shapes.cpp:47:43:
+        • the expression ‘sizeof (T) < 8 [with T = Big]’ evaluated to ‘false’
+          shapes.cpp:47:43:
+      • the operand ‘Same<T, int>’ is unsatisfied because
+        shapes.cpp:47:50:
+        • required for the satisfaction of ‘Same<T, int>’ [with T = Big]
+          shapes.cpp:8:9:   
+        • the expression ‘same<T, U> [with T = Big; U = int]’ evaluated to ‘false’
+          shapes.cpp:8:16:
+shapes.cpp:63:15: error: static assertion failed
+  • constraints not satisfied
+    • required by the constraints of ‘template<class T> concept Quiet’
+      shapes.cpp:45:9:   
+    • in requirements with ‘T a’ [with T = Calm]
+      shapes.cpp:45:17:   
+    • nested requirement ‘((sizeof (T) >= 4) && ((sizeof (T) < 8) || Same<T, int>))’ is not satisfied, because
+      shapes.cpp:47:14:
+    • no operand of the disjunction is satisfied
+      shapes.cpp:47:47:
+      • the operand ‘(sizeof (T) < 8)’ is unsatisfied because
+        shapes.cpp:47:43:
+        • the expression ‘sizeof (T) < 8 [with T = Calm]’ evaluated to ‘false’
+          shapes.cpp:47:43:
+      • the operand ‘Same<T, int>’ is unsatisfied because
+        shapes.cpp:47:50:
+        • required for the satisfaction of ‘Same<T, int>’ [with T = Calm]
+          shapes.cpp:8:9:   
+        • the expression ‘same<T, U> [with T = Calm; U = int]’ evaluated to ‘false’
+          shapes.cpp:8:16:
+shapes.cpp: In function ‘int main()’:
+shapes.cpp:70:9: error: no matching function for call to ‘draw(Text)’
+  • there is 1 candidate
+    • candidate 1: ‘template<class T>  requires  Shape<T> void draw(const T&)’
+      shapes.cpp:37:6:
+      • template argument deduction/substitution failed:
+        • constraints not satisfied
+          • shapes.cpp: In substitution of ‘template<class T>  requires  Shape<T> void draw(const T&) [with T = Text]’:
+          • required from here
+            shapes.cpp:70:9:   
+          • required for the satisfaction of ‘HasArea<T>’ [with T = Text]
+            shapes.cpp:14:9:   
+          • required for the satisfaction of ‘Shape<T>’ [with T = Text]
+            shapes.cpp:24:9:   
+          • in requirements with ‘const T& t’ [with T = Text]
+            shapes.cpp:14:19:   
+          • ‘t.area()’ does not satisfy return-type-requirement, because
+            shapes.cpp:15:13:
+          • error: deduced expression type does not satisfy placeholder constraints
+          • constraints not satisfied
+            • required for the satisfaction of ‘Number<decltype(auto) [requires ::Number<<placeholder>, >]>’ [with decltype(auto) [requires ::Number<<placeholder>, >] = const char*]
+              shapes.cpp:11:9:   
+            • no operand of the disjunction is satisfied
+              shapes.cpp:11:49:
+              • the operand ‘Same<T, int>’ is unsatisfied because
+                shapes.cpp:11:18:
+                • required for the satisfaction of ‘Same<T, int>’ [with T = const char*]
+                  shapes.cpp:8:9:   
+                • required for the satisfaction of ‘Number<decltype(auto) [requires ::Number<<placeholder>, >]>’ [with decltype(auto) [requires ::Number<<placeholder>, >] = const char*]
+                  shapes.cpp:11:9:   
+                • the expression ‘same<T, U> [with T = const char*; U = int]’ evaluated to ‘false’
+                  shapes.cpp:8:16:
+              • the operand ‘Same<T, float>’ is unsatisfied because
+                shapes.cpp:11:34:
+                • required for the satisfaction of ‘Same<T, float>’ [with T = const char*]
+                  shapes.cpp:8:9:   
+                • required for the satisfaction of ‘Number<decltype(auto) [requires ::Number<<placeholder>, >]>’ [with decltype(auto) [requires ::Number<<placeholder>, >] = const char*]
+                  shapes.cpp:11:9:   
+                • the expression ‘same<T, U> [with T = const char*; U = float]’ evaluated to ‘false’
+                  shapes.cpp:8:16:
+              • the operand ‘Same<T, double>’ is unsatisfied because
+                shapes.cpp:11:52:
+                • required for the satisfaction of ‘Same<T, double>’ [with T = const char*]
+                  shapes.cpp:8:9:   
+                • required for the satisfaction of ‘Number<decltype(auto) [requires ::Number<<placeholder>, >]>’ [with decltype(auto) [requires ::Number<<placeholder>, >] = const char*]
+                  shapes.cpp:11:9:   
+                • the expression ‘same<T, U> [with T = const char*; U = double]’ evaluated to ‘false’
+                  shapes.cpp:8:16:
+          • the required expression ‘t.scale(2)’ is invalid, because
+            shapes.cpp:17:12:
+            • error: ‘const struct Text’ has no member named ‘scale’
+              shapes.cpp:17:7:
+shapes.cpp:71:9: error: no matching function for call to ‘draw(Big)’
+  • there is 1 candidate
+    • candidate 1: ‘template<class T>  requires  Shape<T> void draw(const T&)’
+      shapes.cpp:37:6:
+      • template argument deduction/substitution failed:
+        • constraints not satisfied
+          • shapes.cpp: In substitution of ‘template<class T>  requires  Shape<T> void draw(const T&) [with T = Big]’:
+          • required from here
+            shapes.cpp:71:9:   
+          • required for the satisfaction of ‘Small<T>’ [with T = Big]
+            shapes.cpp:21:9:   
+          • required for the satisfaction of ‘Shape<T>’ [with T = Big]
+            shapes.cpp:24:9:   
+          • the expression ‘sizeof (T) <= 16 [with T = Big]’ evaluated to ‘false’
+            shapes.cpp:21:27:
+shapes.cpp:72:15: error: template constraint failure for ‘template<class T>  requires  Shape<T> struct Canvas’
+shapes.cpp:72:15: note: constraints not satisfied
+  • shapes.cpp: In substitution of ‘template<class T>  requires  Shape<T> struct Canvas [with T = int]’:
+  • required from here
+    shapes.cpp:72:15:   
+  • required for the satisfaction of ‘HasArea<T>’ [with T = int]
+    shapes.cpp:14:9:   
+  • required for the satisfaction of ‘Shape<T>’ [with T = int]
+    shapes.cpp:24:9:   
+  • in requirements with ‘const T& t’ [with T = int]
+    shapes.cpp:14:19:   
+  • the required expression ‘t.area()’ is invalid, because
+    shapes.cpp:15:13:
+    • error: request for member ‘area’ in ‘t’, which is of non-class type ‘const int’
+      shapes.cpp:15:9:
+  • the required type ‘typename T::unit’ is invalid, because
+    shapes.cpp:16:14:
+  • error: ‘int’ is not a class, struct, or union type
+  • the required expression ‘t.scale(2)’ is invalid, because
+    shapes.cpp:17:12:
+    • error: request for member ‘scale’ in ‘t’, which is of non-class type ‘const int’
+      shapes.cpp:17:7:
+shapes.cpp:73:22: error: no matching function for call to ‘Box<Text>::twice()’
+  • there is 1 candidate
+    • candidate 1: ‘void Box<T>::twice() requires  Quiet<T> [with T = Text]’
+      shapes.cpp:55:10:
+      • constraints not satisfied
+        • shapes.cpp: In instantiation of ‘void Box<T>::twice() requires  Quiet<T> [with T = Text]’:
+        • required from here
+          shapes.cpp:73:22:   
+        • required for the satisfaction of ‘Quiet<T>’ [with T = Text]
+          shapes.cpp:45:9:   
+        • in requirements with ‘T a’ [with T = Text]
+          shapes.cpp:45:17:   
+        • the required expression ‘a.swap(a)’ is invalid, because
+          shapes.cpp:46:13:
+          • error: ‘struct Text’ has no member named ‘swap’
+            shapes.cpp:46:9:
+        • nested requirement ‘((sizeof (T) >= 4) && ((sizeof (T) < 8) || Same<T, int>))’ is not satisfied, because
+          shapes.cpp:47:14:
+        • the expression ‘sizeof (T) >= 4 [with T = Text]’ evaluated to ‘false’
+          shapes.cpp:47:24:
+shapes.cpp:74:20: error: no matching function for call to ‘Box<Text>::add(const char [6])’
+  • there is 1 candidate
+    • candidate 1: ‘template<class auto:1>  requires  Number<auto:1> void Box<T>::add(auto:1) [with T = Text]’
+      shapes.cpp:56:10:
+      • template argument deduction/substitution failed:
+        • constraints not satisfied
+          • shapes.cpp: In substitution of ‘template<class auto:1>  requires  Number<auto:1> void Box<Text>::add(auto:1) [with auto:1 = const char*]’:
+          • required from here
+            shapes.cpp:74:20:   
+          • required for the satisfaction of ‘Number<auto:1>’ [with auto:1 = const char*]
+            shapes.cpp:11:9:   
+          • no operand of the disjunction is satisfied
+            shapes.cpp:11:49:
+            • the operand ‘Same<T, int>’ is unsatisfied because
+              shapes.cpp:11:18:
+              • required for the satisfaction of ‘Same<T, int>’ [with T = const char*]
+                shapes.cpp:8:9:   
+              • required for the satisfaction of ‘Number<auto:1>’ [with auto:1 = const char*]
+                shapes.cpp:11:9:   
+              • the expression ‘same<T, U> [with T = const char*; U = int]’ evaluated to ‘false’
+                shapes.cpp:8:16:
+            • the operand ‘Same<T, float>’ is unsatisfied because
+              shapes.cpp:11:34:
+              • required for the satisfaction of ‘Same<T, float>’ [with T = const char*]
+                shapes.cpp:8:9:   
+              • required for the satisfaction of ‘Number<auto:1>’ [with auto:1 = const char*]
+                shapes.cpp:11:9:   
+              • the expression ‘same<T, U> [with T = const char*; U = float]’ evaluated to ‘false’
+                shapes.cpp:8:16:
+            • the operand ‘Same<T, double>’ is unsatisfied because
+              shapes.cpp:11:52:
+              • required for the satisfaction of ‘Same<T, double>’ [with T = const char*]
+                shapes.cpp:8:9:   
+              • required for the satisfaction of ‘Number<auto:1>’ [with auto:1 = const char*]
+                shapes.cpp:11:9:   
+              • the expression ‘same<T, U> [with T = const char*; U = double]’ evaluated to ‘false’
+                shapes.cpp:8:16:
+shapes.cpp:75:8: error: no matching function for call to ‘all(int, long int)’
+  • there is 1 candidate
+    • candidate 1: ‘template<class ... T>  requires (AllSame<int, T ...>) && !(Small<Big>) void all(T ...)’
+      shapes.cpp:67:6:
+      • template argument deduction/substitution failed:
+        • constraints not satisfied
+          • shapes.cpp: In substitution of ‘template<class ... T>  requires (AllSame<int, T ...>) && !(Small<Big>) void all(T ...) [with T = {int, long int}]’:
+          • required from here
+            shapes.cpp:75:8:   
+          • required for the satisfaction of ‘AllSame<int, T ...>’ [with T = {int, long int}]
+            shapes.cpp:51:9:   
+          • the expression ‘(Same<T, Rest> && ...) [with T = int; Rest = {int, long int}]’ evaluated to ‘false’
+            shapes.cpp:51:34:
+shapes.cpp:76:17: error: invalid conversion from ‘const char*’ to ‘int’ [-fpermissive]

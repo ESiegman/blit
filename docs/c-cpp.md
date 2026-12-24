@@ -518,6 +518,67 @@ each time the file is saved. GCC 16 writes where its nodes are. An older one
 that does not, such as GCC 13, gives the tree without the link, and its
 first line says so.
 
+### C++ written out plainly
+
+"Show the C++ written out plainly beside the file" (`\` C H w) shows a C++
+file beside it with what it leaves unsaid written out, as the compiler
+reads it:
+
+- **A lambda** is a class, named by its place (`__lambda_40_20`: line 40,
+  column 20), with a member for each capture and an `operator()`.
+- **A range loop** is a `for` over the range's own iterators, in a block
+  with `__range1`, `__begin1` and `__end1`.
+- **An implicit conversion** is a `static_cast`, and an `if (x)` that calls
+  a class's `operator bool` calls it by name.
+- **A temporary object** has a name of its own where naming it changes
+  nothing (`Text __temp1 = ...`), and a comment with its type where it
+  would change what happens first.
+
+The rest is as it was, comments and all. The line the cursor is on is lit in
+both, and saving the file writes it out again.
+
+The text is C++ that compiles. blit compiles it with the file's own command
+(only for its errors, nothing is built), leaves a place that is refused as it
+was in the source, and tries again until all of it compiles. The first lines
+say what was written out, whether it compiled and how many places were
+left. A range loop in a template is left too: what it becomes depends on the
+type the template is used with.
+
+It is made from a compiler's syntax tree: Clang's, or GCC's from version 16
+on, which says where its nodes are. The file's own compiler is asked if it is
+one of those, else one on the file's machine. "Write the C++ out as
+another compiler reads it" (`\` C H o) goes to the next. GCC's tree says less
+than Clang's: some types are `auto`, and only what it kept of the
+conversions is there.
+
+### Why a concept failed
+
+"Show why a concept or requires failed" (`\` C H c) compiles the file with its
+own command and shows the failed constraint at the cursor's line as a tree of
+its parts, in a tab beside the file:
+
+```
+✗ template <class T> requires Shape<T> void draw(const T&)   with T = Text
+  ✗ Shape<T>   'Text' does not satisfy 'Shape'
+    ✓ Small<T>
+    ✗ HasArea<T>   'Text' does not satisfy 'HasArea'
+      ✗ requires(const T& t)
+        ✗ { t.area() } -> Number   'const char *' does not satisfy 'Number'
+        · typename T::unit
+```
+
+Each concept has under it what it is made of: the sides of a `&&`, those of a
+`||` under "one of:", and a requires-expression's requirements. ✗ failed, with
+what the compiler said of it, ✓ was met, and · was not checked, because
+something before it had failed. Every template that could not be used for its
+constraints has a tree of its own. `Enter` goes to a part's place in the
+source, in a header too. With no failure on the cursor's line, the file's only
+one is shown, or a list asks which.
+
+It reads the errors of Clang and of GCC, new and old (GCC 16 nests them, GCC 13
+writes a line for each). Clang stops at the first requirement that failed,
+GCC checks all of them.
+
 ### Throughput
 
 "Analyze the throughput of the selected instructions

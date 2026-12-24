@@ -236,6 +236,7 @@ std::vector<IrChoice> ir_choices(bool trees);  // every one of the IRs, or of th
 // first that can. Empty: none can.
 std::vector<std::string> ir_look_command(const IrAdapter& ir, const std::vector<std::string>& command);
 std::vector<std::string> ir_look_command(const std::vector<std::string>& command);  // (for any of the IRs)
+std::vector<std::string> ir_look_command(const std::vector<const IrAdapter*>& irs, const std::vector<std::string>& command);  // (for these)
 // The compiler that makes it, with the file's options (all of them, the
 // file's own; another, those it takes), not asked for anything yet: what
 // ir_make_command asks for the IR, and what makes the assembly beside it.
