@@ -1,5 +1,5 @@
 #pragma once
-// "Git: Absorb the staged changes into their commits" (appgitabsorb.cpp): a
+// "Git: Absorb staged fixes into their commits" (appgitabsorb.cpp): a
 // feature of its own, through the parts of AppCore it takes.
 #include <SDL3/SDL_events.h>
 

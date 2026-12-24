@@ -1,4 +1,4 @@
-// "Git: Absorb the staged changes into their commits": the Absorb tab, each
+// "Git: Absorb staged fixes into their commits": the Absorb tab, each
 // staged change under the commit of the branch it belongs to, and those that
 // are unclear, which stay staged (gitabsorb.hpp works both out). x leaves a
 // change out or takes it in again, a writes the commits again with them.

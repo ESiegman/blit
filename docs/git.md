@@ -342,7 +342,7 @@ files (a merge tab settles a conflict here too) and stage them, then
 
 ## Absorbing fixes
 
-"Git: Absorb the staged changes into their commits…" (`\ g +`) finds the
+"Git: Absorb staged fixes into their commits…" (`\ g +`) finds the
 commit each staged change belongs to, so that a review's fixes can be
 staged together and go where they should have been from the start. The
 **Absorb** tab shows them before anything is changed: a commit after

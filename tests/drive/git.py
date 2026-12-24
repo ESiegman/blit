@@ -1426,7 +1426,7 @@ def test_fixup_and_autosquash(t):
     t.check("folded in", (subjects(t, "ada"), git(t, "ada", "show", "HEAD~1:poem.txt").split("\n")[1]), ("Four / Two / Start", "TWO!"))
 
 
-ABSORB = "command:Git: Absorb the staged changes into their commits…"
+ABSORB = "command:Git: Absorb staged fixes into their commits…"
 VERSIONS = "command:Git: Compare two versions of the branch, commit by commit…"
 UNDO = "command:Git: Undo the last git action"
 

@@ -1,6 +1,6 @@
 #pragma once
-// Staged fixes put into the commits they belong to ("Git: Absorb the staged
-// changes into their commits"). Each staged change is followed back through
+// Staged fixes put into the commits they belong to ("Git: Absorb
+// staged fixes into their commits"). Each staged change is followed back through
 // the branch's own commits, line by line, to the one commit that wrote the
 // lines it changes (or that it was put beside). One whose lines are of
 // several commits, or of none of the branch's, is unclear, and stays staged.

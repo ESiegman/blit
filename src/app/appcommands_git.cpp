@@ -184,7 +184,7 @@ BLIT_COMMANDS(Git, 3000) {
     cmds.own("Git: Squash the fixups into their commits (autosquash)", {}, [this] {
         if (Commands::git_ready(*this)) git_more().autosquash();
     });
-    cmds.own("Git: Absorb the staged changes into their commits\xE2\x80\xA6", {}, [this] {
+    cmds.own("Git: Absorb staged fixes into their commits\xE2\x80\xA6", {}, [this] {
         if (Commands::git_ready(*this)) git_absorb().show();
     });
     cmds.own("Git: Compare two versions of the branch, commit by commit\xE2\x80\xA6", {}, [this] {
