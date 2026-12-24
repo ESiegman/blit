@@ -11,7 +11,8 @@ its prompt (">> ", "K>> " when stopped in its debugger) as MATLAB would:
 - blit's requests, framed by blit_session's marks: 'eval' (FOLDER/ID.m's
   code) and 'ask' (vars, value, children, stack, path, breaks, shadows,
   figures, export, publish, fixfloat), answered from its own small
-  workspace (fixfloat: from MODEL.fixfloat.json, the signals of its two runs);
+  workspace (fixfloat: from MODEL.fixfloat.json, the signals of its two
+  runs), and the parallel pool's and batch jobs' (tests/matlab/parallel);
 - dbstop/dbclear lines (a condition's blit_session('hit', ...) and
   blit_session('log', ...) as blit_session.m has them), and at K>> dbstep,
   dbcont, dbquit, dbup, dbdown.
@@ -648,6 +649,7 @@ PLOTS = ("plot", "step", "bode", "pzmap", "freqz", "pspectrum", "bar", "scatter"
 
 class Matlab:
     def __init__(self, folder):
+        self.clusters, self.pool, self.ended = {}, [], {}  # (parallel's)
         self.folder = folder
         self.base = Frame("base", "")
         self.stack = [self.base]  # (the innermost last)
@@ -1462,7 +1464,73 @@ class Matlab:
                 for f in files:
                     z.write(f, "fsroot/" + os.path.relpath(f, folder))
             return {"path": out, "name": name, "version": version, "files": files, "products": [{"name": "MATLAB", "version": "26.2", "certain": True}]}
+        if what in ("parallel", "pool_start", "pool_stop", "batch", "job"):
+            return self.parallel(id, what, args)
         raise MatlabError("blit_session: no such question: %s" % what)
+
+    # Parallel Computing Toolbox, from the answers in $FAKE_MATLAB_PARALLEL
+    # (tests/matlab/parallel; not set: a MATLAB without the toolbox). What
+    # was asked of it since (a pool, jobs sent, cancelled, deleted) is kept
+    # beside them, and the jobs running are over once $FAKE_MATLAB_JOBS_END
+    # is there.
+
+    def parallel(self, id, what, args):
+        folder = os.environ.get("FAKE_MATLAB_PARALLEL")
+        if not folder:
+            if what != "parallel":
+                raise MatlabError("'parpool' requires Parallel Computing Toolbox.")
+            return {"missing": "Parallel Computing Toolbox", "unlicensed": False, "jobs": []}
+        if not self.clusters:
+            def answer(name):
+                with open(os.path.join(folder, name)) as f:
+                    return json.loads(f.read().replace("@P@", os.getcwd()))
+            self.clusters = {"Processes": answer("local.json"), "Lab cluster": answer("cluster.json")}
+            self.clusters["Lab cluster"]["pool"] = []
+            self.ended = answer("local-ended.json")
+        if what == "pool_start":
+            if self.pool:
+                raise MatlabError("Found an interactive session.\nYou cannot have multiple interactive sessions open simultaneously.")
+            self.pool = dict(self.ended["pool"], profile=args[0], busy=False, waiting=0, calls=[], workers=int(args[1] or 2),
+                             list=[{"host": "bench", "pid": os.getpid()} for _ in range(int(args[1] or 2))])
+            return {}
+        if what == "pool_stop":
+            self.pool = []
+            return {}
+        cluster = self.clusters[{"parallel": args[0] or "Processes", "batch": args[2] if what == "batch" else "", "job": args[0]}[what]]
+        jobs = cluster["jobs"]
+        end = os.environ.get("FAKE_MATLAB_JOBS_END")
+        if end and os.path.exists(end) and cluster["profile"] == "Processes":
+            jobs[:] = [dict(self.ended["jobs"][2], id=j["id"], name=j["name"]) if j["state"] == "running" else j for j in jobs]
+        if what == "parallel":
+            known = [int(k) for k in args[1].split(",") if k]
+            return dict(cluster, pool=self.pool, jobs=[{"id": j["id"], "known": True} if j["id"] in known else j for j in jobs])
+        if what == "batch":
+            log("batch %s" % " | ".join(args[1:]))
+            now = int(time.time())
+            jobs.append({"id": max(j["id"] for j in jobs) + 1, "name": args[1], "type": "independent", "state": "running", "user": "lab", "submitted": now, "started": now,
+                         "finished": 0, "tasks": 1, "done": 0, "running": 1, "failed": 0, "failures": []})
+            return {"id": jobs[-1]["id"]}
+        job = next((j for j in jobs if j["id"] == int(args[1])), None)
+        if not job:
+            raise MatlabError("Batch job %s is not there any more" % args[1])
+        log("job %s %s" % (args[1], args[2]))
+        if args[2] == "log":
+            return {"text": "Solving\n" + "".join("\nError using %s (line %d)\n%s\n" % (t["stack"][0]["name"], t["stack"][0]["line"], t["error"]) for t in job["failures"])}
+        if args[2] == "results":
+            values = os.path.join(self.folder, "values", id)
+            os.makedirs(values, exist_ok=True)
+            path = os.path.join(values, "job%s.mat" % args[1])
+            write_mat(path, "out1", Mat([2, 2], [1.0, 3.0, 2.0, 4.0]))
+            return {"path": path}
+        if args[2] == "cancel":
+            job.update(state="finished", finished=job["started"] + 5, done=1, running=0, failed=1,
+                       failures=[{"id": 1, "error": "The job was cancelled by user \"lab\".", "host": "", "stack": []}])
+        elif args[2] == "delete":
+            jobs.remove(job)
+        elif args[2] == "again":
+            jobs.append(dict(job, id=max(j["id"] for j in jobs) + 1, state="running", finished=0, done=0, running=1, failed=0, failures=[]))
+            return {"id": jobs[-1]["id"]}
+        return {}
 
 
 def strip_comment(text):
