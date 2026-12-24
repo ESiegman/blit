@@ -22,7 +22,10 @@
 #include <cstdlib>
 
 #include "appplugins.hpp"
+#include "docsaccess.hpp"
+#include "luabuffer.hpp"
 #include "luavalues.hpp"
+#include "panelplots.hpp"
 #include "apptest.hpp"
 #include "debugger.hpp"
 #include "doc.hpp"
@@ -96,7 +99,7 @@ i64 newest_lua(const std::string& dir, int depth = 0) {
 PluginsFeature::PluginsFeature(BufferAccess& docs, Status& status, Workspace& workspace, BuildAccess& build, DebugAccess& debug, LspAccess& code,
                                ScriptAccess& scripts, TestAccess& tests, FrameAccess& frame, LayoutAccess& layout, InputAccess& input)
     : docs_(docs), status_(status), workspace_(workspace), build_(build), debug_(debug), code_(code), scripts_(scripts), tests_(tests), frame_(frame),
-      layout_(layout), input_(input) {}
+      layout_(layout), input_(input), plots_(std::make_unique<PanelPlots>()) {}
 PluginsFeature::~PluginsFeature() = default;
 
 // ---------------------------------------------------------------- loading
@@ -176,7 +179,11 @@ void PluginsFeature::plugin_teardown(const std::string& owner) {
         gone(c.fn);
         return true;
     });
-    std::erase_if(s.snippets, [&](const ScriptUi::OwnSnippet& x) { return x.owner == owner; });
+    std::erase_if(s.snippets, [&](ScriptUi::OwnSnippet& x) {
+        if (x.owner != owner) return false;
+        s.snippet_unref(x);
+        return true;
+    });
     std::erase_if(s.postfixes, [&](const ScriptUi::OwnPostfix& x) { return x.owner == owner; });
     std::erase_if(s.handlers, [&](ScriptUi::Handler& h) {
         if (h.owner != owner) return false;
@@ -232,6 +239,7 @@ void PluginsFeature::plugin_teardown(const std::string& owner) {
         scripts_.find_drop_script();
         int f = fn, i = items;
         gone(f), gone(i);
+        s.pick_unref();
     }
     if (s.status_owner == owner && !owner.empty()) scripts_.script_status_clear(), s.status_owner.clear();
     std::vector<u32> nss;
@@ -299,7 +307,7 @@ void PluginsFeature::plugin_teardown(const std::string& owner) {
         for (ScriptUi::Panel::Key& k : p.keys) gone(k.fn);
         for (ScriptUi::Panel::Action& a : p.actions) gone(a.fn);
     }
-    if (std::erase_if(s.panels, [&](const ScriptUi::Panel& p) { return p.owner == owner; })) ++s.panels_gen;
+    if (std::erase_if(s.panels, [&](const ScriptUi::Panel& p) { return p.owner == owner; })) ++s.panels_gen, script_plots_sweep();
     std::erase_if(s.toolbar, [&](ScriptUi::ToolButton& b) {
         if (b.owner != owner) return false;
         gone(b.fn);
@@ -652,6 +660,7 @@ bool PluginsFeature::script_panel_hide(const std::string& id) {
 // those whose showing changed since they were last looked at; a panel shown
 // is drawn afresh from its render function.
 void PluginsFeature::script_panels_seen() {
+    script_plots_sweep();
     if (!script_ui() || !script_ui()->L) return;
     ScriptUi& s = *script_ui();
     lua_State* L = s.L;
@@ -726,6 +735,22 @@ void script_panel_rows(lua_State* L, int t, ScriptUi::Panel& p) {
             lua_pop(L, 1);
         }
         lua_pop(L, 1);
+        if (type == LUA_TTABLE) {
+            lua_rawgeti(L, t, static_cast<lua_Integer>(i));
+            const int row = lua_gettop(L);
+            if (field(L, row, "plot") != LUA_TNIL) {
+                auto plot = std::make_shared<NumPlot>();
+                if (num_plot_at(L, row + 1, 0, "its plot", plot.get())) {
+                    // (Its title over it, where the row says nothing itself.)
+                    if (r.text.empty() && r.spans.empty() && !plot->title.empty()) r.text = plot->title;
+                    r.plot = std::move(plot);
+                } else {
+                    r.plot_wrong = script::g_err;
+                }
+                r.plot_lines = r.plot ? static_cast<u32>(std::clamp<i64>(field_int(L, row, "height", 8), 3, 40)) : 1;
+            }
+            lua_settop(L, row - 1);
+        }
         // (One line each: a line break ends it.)
         if (const size_t nl = r.text.find('\n'); nl != std::string::npos) r.text.resize(nl);
         p.rows.push_back(std::move(r));
@@ -739,6 +764,21 @@ void script_panel_rows(lua_State* L, int t, ScriptUi::Panel& p) {
     for (u32 i = p.sel; i-- > 0;)
         if (!p.rows[i].heading) return void(p.sel = i);
 }
+
+// The rows from its first shown on that fit in so many lines (at least
+// one); the first shown, for the last to be in view.
+namespace {
+u32 rows_that_fit(const ScriptUi::Panel& p, u32 from, u32 lines) {
+    u32 n = 0, used = 0;
+    for (u32 i = from; i < p.rows.size() && used + p.rows[i].lines() <= lines; ++i) used += p.rows[i].lines(), ++n;
+    return std::max(n, 1u);
+}
+u32 top_for_last(const ScriptUi::Panel& p, u32 last, u32 lines) {
+    u32 top = last, used = p.rows[last].lines();
+    while (top > 0 && used + p.rows[top - 1].lines() <= lines) used += p.rows[--top].lines();
+    return top;
+}
+}  // namespace
 
 // Its render function called (when it has one: on show, when it is asked
 // to be drawn afresh) and what it gives taken as its rows.
@@ -870,6 +910,7 @@ void PluginsFeature::script_panel_draw(const std::string& id, TextBox& box, bool
     const bool hinted = !hints.empty() && rows > y0 + 3;
     const u32 bottom = hinted ? rows - 1 : rows;
     p->list_y = y0;
+    p->plots.clear();
     p->body = bottom > y0 ? bottom - y0 : 0;
     const u32 n = static_cast<u32>(p->rows.size());
     if (n == 0) {
@@ -879,12 +920,31 @@ void PluginsFeature::script_panel_draw(const std::string& id, TextBox& box, bool
             const u32 next = step_row(*p, std::min(p->sel, n - 1), 1);
             p->sel = chosen_ok(*p, next) ? next : step_row(*p, std::min(p->sel, n - 1), -1);
         }
-        if (p->sel < p->top) p->top = p->sel;
-        if (p->body && p->sel >= p->top + p->body) p->top = p->sel - p->body + 1;
-        if (p->top + p->body > n) p->top = n > p->body ? n - p->body : 0;
-        for (u32 r = 0; r < p->body && p->top + r < n; ++r) {
-            const ScriptUi::PanelRow& row = p->rows[p->top + r];
-            const u32 y = y0 + r;
+        p->top = std::min({p->top, p->sel, top_for_last(*p, n - 1, p->body)});
+        p->top = std::max(p->top, top_for_last(*p, p->sel, p->body));
+        for (u32 i = p->top, line = 0; line < p->body && i < n; line += p->rows[i++].lines()) {
+            const ScriptUi::PanelRow& row = p->rows[i];
+            const u32 y = y0 + line, left = p->body - line;  // (the lines left for it)
+            const bool chosen = i == p->sel;
+            const auto lit = [&](u32 at) {
+                if (focused) box.select_row(at);
+                else
+                    for (u32 k = 0; k < cols; ++k) box.cells[static_cast<size_t>(at) * cols + k] |= kCellHover;
+            };
+            // Its plot, under its text: a picture over these cells (script_panel_pictures).
+            if (row.plot_lines && left > row.text_lines()) {
+                const u32 at = y + row.text_lines(), lines = std::min(row.plot_lines, left - row.text_lines()), c0 = std::min(cols / 2, row.indent * 2);
+                std::string said = row.plot_wrong;
+                if (row.plot) {
+                    p->plots.push_back({i, at, c0, cols - c0, row.plot_lines, lines});
+                    said = plots_->why(id, i);
+                    if (said.empty() && !plots_->made(id, i)) said = "Plotting\xE2\x80\xA6";
+                }
+                put(box, font, at, c0, fit_text(said, cols - c0), ink::kMuted);
+                if (chosen && !row.text_lines())
+                    for (u32 k = 0; k < lines * cols; ++k) box.cells[static_cast<size_t>(at) * cols + k] |= kCellHover;  // (not a chosen row's colour, which the lines would be hard to read on)
+            }
+            if (!row.text_lines()) continue;
             u32 x = std::min(cols / 2, row.indent * 2);
             if (!row.icon.empty() && x + 3 < cols) {
                 // An icon of blit's by its name (in the studio frame), else the name's first letter.
@@ -909,17 +969,73 @@ void PluginsFeature::script_panel_draw(const std::string& id, TextBox& box, bool
             if (dw && room > dw + 8) put(box, font, y, cols - dw, row.detail, Ink{row.detail_ink, 0});
             else if (dw && room > 12 && width_of(row.text) + 3 < room)
                 put(box, font, y, x + width_of(row.text) + 2, fit_text(row.detail, room - width_of(row.text) - 2), Ink{row.detail_ink, 0});
-            if (p->top + r == p->sel) {
-                if (focused) box.select_row(y);
-                else
-                    for (u32 k = 0; k < cols; ++k) box.cells[static_cast<size_t>(y) * cols + k] |= kCellHover;
-            }
+            if (chosen) lit(y);
         }
     }
     if (hinted) {
         const std::vector<Hint> fit = fit_hints(hints, cols, font);
         put_hints(box, font, rows - 1, 0, fit);
     }
+}
+
+// A row's plot (from 0), a picture in this place of the window (pixels),
+// kept inside `clip`, over the popups so far. False when there is none to
+// show yet, or ever: what is said in its place.
+bool PluginsFeature::script_panel_plot(const std::string& id, u32 row, FrameDesc& fd, int x, int y, int w, int h, const int* clip, std::string* said) {
+    const ScriptUi::Panel* p = script_ui() ? script_ui()->panel(id) : nullptr;
+    if (!p || row >= p->rows.size()) return false;
+    *said = p->rows[row].plot_wrong;
+    if (!p->rows[row].plot || w <= 0 || h <= 0) return false;
+    ChartLooks looks;
+    const Font& font = frame_.font();
+    looks.density = std::max(1.0f, frame_.density());
+    looks.size = font.px() / looks.density * 0.72f;
+    looks.font_path = font.path(), looks.font_index = font.index();
+    const float* bg = frame_.frame_theme().popup_bg;
+    md_ink_colours(frame_.theme_colors(), bg, looks.pal.ink);
+    std::copy(bg, bg + 3, looks.pal.bg);
+    const PanelPlots::Shown at = plots_->at(frame_.renderer(), id, row, p->rows[row].plot, w, h, looks);
+    *said = !at.why.empty() ? at.why : "Plotting\xE2\x80\xA6";
+    if (!at.image || fd.picture_count >= std::size(fd.pictures)) return false;
+    PictureDraw& d = fd.pictures[fd.picture_count++];
+    d = PictureDraw{};
+    d.image = at.image;
+    // (One made for another size, until its own is there: as it is, not stretched.)
+    d.rect[0] = static_cast<float>(x), d.rect[1] = static_cast<float>(y);
+    d.rect[2] = static_cast<float>(x + at.w), d.rect[3] = static_cast<float>(y + at.h);
+    d.clip[0] = std::max(clip[0], x), d.clip[1] = std::max(clip[1], y), d.clip[2] = std::min(clip[2], x + w), d.clip[3] = std::min(clip[3], y + h);
+    d.after = fd.popup_count;
+    d.clear = true;
+    return true;
+}
+
+// The side panel's plots over its cells, whose first is at (x, y).
+void PluginsFeature::script_panel_pictures(const std::string& id, FrameDesc& fd, int x, int y, int cw, int ch, const int* clip) {
+    const ScriptUi::Panel* p = script_ui() ? script_ui()->panel(id) : nullptr;
+    if (!p) return;
+    std::string said;  // (in the cells already)
+    for (const ScriptUi::Panel::PlotAt& at : p->plots) {
+        const int top = y + static_cast<int>(at.line) * ch;
+        const int in[4] = {clip[0], clip[1], clip[2], std::min(clip[3], top + static_cast<int>(at.shown) * ch)};  // (one past the last row is cut there, not made smaller)
+        script_panel_plot(id, at.row, fd, x + static_cast<int>(at.col) * cw + cw / 2, top, static_cast<int>(at.cols) * cw - cw, static_cast<int>(at.lines) * ch, in, &said);
+    }
+}
+
+void PluginsFeature::script_plots_done() {
+    plots_->take(frame_.renderer());
+    if (script_ui()) ++script_ui()->panels_gen;  // (what the cells say in a plot's place)
+    status_.redraw();
+}
+
+bool PluginsFeature::script_plots_busy() const { return plots_->busy(); }
+
+// The pictures of plots that have gone from their panels let go of.
+void PluginsFeature::script_plots_sweep() {
+    if (!plots_->count()) return;
+    plots_->sweep(frame_.renderer(), [this](const std::string& id, u32 row) {
+        const ScriptUi::Panel* p = script_ui() ? script_ui()->panel(id) : nullptr;
+        return p && row < p->rows.size() && p->rows[row].plot;
+    });
 }
 
 // Keys while its tab (or tool window) has the keyboard: Up and Down (and j
@@ -944,10 +1060,10 @@ bool PluginsFeature::script_panel_key(const std::string& id, const SDL_KeyboardE
         case SDLK_HOME: p->sel = chosen_ok(*p, 0) ? 0 : step_row(*p, 0, 1); break;
         case SDLK_END: p->sel = n && chosen_ok(*p, n - 1) ? n - 1 : step_row(*p, n ? n - 1 : 0, -1); break;
         case SDLK_PAGEUP:
-            for (u32 i = 0; i < std::max(1u, p->body); ++i) p->sel = step_row(*p, p->sel, -1);
+            for (u32 i = n ? std::max(1u, p->sel - top_for_last(*p, p->sel, p->body)) : 0; i-- > 0;) p->sel = step_row(*p, p->sel, -1);
             break;
         case SDLK_PAGEDOWN:
-            for (u32 i = 0; i < std::max(1u, p->body); ++i) p->sel = step_row(*p, p->sel, 1);
+            for (u32 i = n ? rows_that_fit(*p, p->sel, p->body) : 0; i-- > 0;) p->sel = step_row(*p, p->sel, 1);
             break;
         case SDLK_RETURN:
         case SDLK_KP_ENTER:
@@ -991,7 +1107,8 @@ void PluginsFeature::script_panel_click(const std::string& id, int row, int col,
     (void)col;
     ScriptUi::Panel* p = script_ui() ? script_ui()->panel(id) : nullptr;
     if (!p || row < static_cast<int>(p->list_y) || static_cast<u32>(row) - p->list_y >= p->body) return;
-    const u32 i = p->top + (static_cast<u32>(row) - p->list_y);
+    u32 i = p->top, line = static_cast<u32>(row) - p->list_y;
+    while (i < p->rows.size() && line >= p->rows[i].lines()) line -= p->rows[i++].lines();
     script_panel_pick(id, i, b.button == SDL_BUTTON_RIGHT ? 2 : b.clicks >= 2 ? 1 : 0);
 }
 
@@ -1080,13 +1197,22 @@ void PluginsFeature::script_theme_seen() {
 
 // ---------------------------------------------------------------- the tests
 
+namespace {
+// "[plot: load, 100 points, 8 lines]", or why there is none.
+std::string plot_dump(const ScriptUi::PanelRow& r, const std::string& why) {
+    if (!r.plot_wrong.empty()) return "[no plot: " + r.plot_wrong + "]";
+    if (!r.plot) return {};
+    return "[plot: " + num_plot_said(*r.plot) + ", " + std::to_string(r.plot_lines) + " lines" + (why.empty() ? "" : ": " + why) + "]";
+}
+}  // namespace
+
 std::string PluginsFeature::script_panel_dump(const std::string& id) {
     const ScriptUi::Panel* p = script_ui() ? script_ui()->panel(id) : nullptr;
     if (!p) return "no panel " + id;
     std::string out = p->id + (p->right ? " right" : " left") + (script_panel_shown(id) ? " shown" : " hidden") + " [" + p->title + "]";
     if (!p->badge.empty()) out += " badge=" + p->badge;
     if (!p->subtitle.empty()) out += " | " + p->subtitle;
-    for (size_t i = 0; i < p->rows.size(); ++i) out += std::string(" | ") + (i == p->sel ? ">" : "") + (p->rows[i].heading ? "#" : "") + p->rows[i].text + (p->rows[i].detail.empty() ? "" : " (" + p->rows[i].detail + ")");
+    for (size_t i = 0; i < p->rows.size(); ++i) out += std::string(" | ") + (i == p->sel ? ">" : "") + (p->rows[i].heading ? "#" : "") + p->rows[i].text + (p->rows[i].detail.empty() ? "" : " (" + p->rows[i].detail + ")") + plot_dump(p->rows[i], plots_->why(id, static_cast<u32>(i)));
     return out;
 }
 

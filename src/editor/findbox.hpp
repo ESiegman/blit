@@ -37,6 +37,15 @@ struct ResultReplace {
     bool rules = false;
 };
 
+// What a list's owner shows of the row chosen (a script's picker): a file
+// from a line (from 0; -1: its top), or text in a language, called `path`;
+// or `note`, why there is nothing.
+struct ListPreview {
+    std::string path, text, lang, note;
+    i64 line = -1;
+    bool given = false;  // `text` is what is shown, not the file
+};
+
 struct FindBox {
     // What the box is for (App::kFind*, the same), the toggles
     // (App::kToggle*) and Search in files' scopes (App::kScope*).
@@ -302,6 +311,9 @@ struct FindBox {
     std::string pv_path;
     i64 pv_line = -2;
     std::string pv_note;  // (no file to read: why, in place of its lines)
+    bool pv_own = false;  // a list whose preview its owner gives (App::find_preview_given), row by row
+    std::shared_ptr<const ListPreview> pv_given;  // (what it gave last)
+    u32 pv_given_rows = 0;  // so many rows of it have been asked for (0: not yet)
     std::vector<u8> pv_ink;
     float pv_rgb[kPreviewInks][4] = {};
     const FindPreviewGot* pv_inked = nullptr;

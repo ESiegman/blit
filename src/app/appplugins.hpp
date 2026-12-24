@@ -35,6 +35,7 @@ namespace blit {
 struct FrameDesc;
 struct TextBox;
 struct ScriptUi;
+class PanelPlots;
 
 class PluginsFeature {
 public:
@@ -76,6 +77,13 @@ public:
     void script_panel_act(const std::string& id, int action);  // a header button
     // Its cells; with `icons` (the studio frame's), the rows' icons to draw over them, two columns each.
     void script_panel_draw(const std::string& id, TextBox& box, bool focused, std::vector<ScriptIcon>* icons = nullptr);
+    // The plots in its rows (blit.panel's `plot`): the side panel's, over its
+    // cells; one row's, for the right strip. One made (Wake::kPanelPlots);
+    // whether one is still to be.
+    void script_panel_pictures(const std::string& id, FrameDesc& fd, int x, int y, int cw, int ch, const int* clip);
+    bool script_panel_plot(const std::string& id, u32 row, FrameDesc& fd, int x, int y, int w, int h, const int* clip, std::string* said);
+    void script_plots_done();
+    bool script_plots_busy() const;
     bool script_panel_key(const std::string& id, const SDL_KeyboardEvent& k);
     bool script_panel_text(const std::string& id, std::string_view text);
     void script_panel_click(const std::string& id, int row, int col, const SDL_MouseButtonEvent& b);
@@ -138,6 +146,8 @@ private:
     ScriptUi* script_ui() const { return scripts_.script_ui(); }
     bool script_source_call(int nargs, int nres, const char* what, const std::string& id);  // a completion or hover source's
 
+    void script_plots_sweep();
+    std::unique_ptr<PanelPlots> plots_;
     struct ContextMenu;
     std::shared_ptr<ContextMenu> context_;
     bool context_text_ = false;  // (the text of a key the menu took: not typed)

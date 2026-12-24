@@ -294,6 +294,8 @@ target_sources(blit PRIVATE
   memtext.cpp
   numbercol.cpp
   numbuf.cpp
+  numplot.cpp
+  panelplots.cpp
   numformat.cpp
   refslot.cpp
   regsource.cpp
@@ -323,6 +325,7 @@ target_sources(blit PRIVATE
   luaapi_lsp.cpp
   luaapi_marks.cpp
   luaapi_panel.cpp
+  luaapi_test.cpp
   luaapi_pipe.cpp
   luaapi_plugin.cpp
   luaapi_share.cpp
