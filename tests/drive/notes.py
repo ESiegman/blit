@@ -23,11 +23,13 @@ import os
 import re
 import struct
 import subprocess
+import sys
 import threading
 import zlib
 
 import drive
 
+DOCEND = "key:cmd+Down" if sys.platform == "darwin" else "key:cmd+End"
 INIT = "blit.opt.lsp.enabled = false\nblit.opt.git.enabled = false\nblit.opt.editor.modal = false\n"
 
 NOTES = {
@@ -695,7 +697,7 @@ def test_live(t):
     t.check("the lines there are", len(lines), 27)
     lines, rows, _ = lived(b("key:Up;notelivedump"))
     t.check("the cursor's line as it is written", lines[1], "= # Rings and *fields*")
-    lines, rows, _ = lived(b("key:cmd+End;" + "key:Up;" * 14 + "notelivedump"))
+    lines, rows, _ = lived(b(DOCEND + ";" + "key:Up;" * 14 + "notelivedump"))
     t.check("in a table: all of it", [(lines[k][:2], rows[k]) for k in (11, 12, 13, 14)], [("= ", 1)] * 4)
     t.check("the rest drawn again", lines[1], "Rings and fields")
     b("command:Live note editing (on or off)")
@@ -710,6 +712,12 @@ def test_live(t):
     t.check("asked for there", lived(out)[0][1], "One")
     t.init(INIT + 'blit.opt.notes.folder = "%s"\nblit.opt.notes.live = false\n' % d)
     t.check("the setting", "off" in t.once("frame;notelivedump", note), True)
+    # (A file's end gone to before what is above it is drawn, which takes more rows than its text.)
+    t.init(INIT + 'blit.opt.notes.folder = "%s"\n' % d)
+    with open(note, "a") as f:
+        f.write("\n$$\n\\frac{a}{\\frac{b}{\\frac{c}{d}}}\n$$\n\n| a | b |\n|---|---|\n| 1 | 2 |\n\nThe very end")
+    out = t.once("frame;%s;frame;settle;frame;settle;rowsdump:40" % DOCEND, note, size="1400x700")
+    t.check("the cursor's line stays in view", any("The very end" in l for l in out), True)
 
 
 def test_live_vim(t):

@@ -149,8 +149,26 @@ void App::live_sync(Pane& p) {
     const double ch = pane_font(p).cell_h();
     const ViewKept kept(p, ch);
     const u64 was = live.gen(p.id);
-    const u32 tall = static_cast<u32>(std::max(1.0, (p.y1 - p.text_y) / ch));
-    if (live.sync(p.id, *p.doc, *p.wrap, tall, p.doc->placed == p.id)) kept.put_back(&p);
+    const double vh = p.y1 - p.text_y;
+    const u32 tall = static_cast<u32>(std::max(1.0, vh / ch));
+    // (Drawings above the cursor that take more rows than their text did
+    // must not push its line out of the view it was in.)
+    const auto cursor_y = [&] {
+        const Editor& ed = p.doc->ed;
+        const u64 line = ed.buf.line_of(ed.cursor());
+        u64 row = 0;
+        u32 x = 0;
+        shown_at(p, line, ed.col_between(ed.buf.line_start(line), ed.cursor()), &row, &x);
+        return static_cast<double>(row) * ch;
+    };
+    const bool here = p.doc->placed == p.id;
+    const double y = here ? cursor_y() : 0;
+    const bool seen = here && y + ch > p.target_y && y < p.target_y + vh;
+    if (live.sync(p.id, *p.doc, *p.wrap, tall, here)) {
+        kept.put_back(&p);
+        const double now = seen ? cursor_y() : 0;
+        if (const double by = now + ch - vh - p.target_y; seen && by > 0) p.target_y += by, p.scroll_y += by;
+    }
     if (live.gen(p.id) != was) p.cache_rev = ~0ull;
 }
 
