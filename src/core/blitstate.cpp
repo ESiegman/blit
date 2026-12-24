@@ -99,6 +99,11 @@ StateSchema blit_state_schema(const std::string& old_undo_dir, const std::string
                             "CREATE TABLE ask_history(id INTEGER PRIMARY KEY, prompt TEXT NOT NULL, command TEXT NOT NULL, answer TEXT NOT NULL, at INTEGER NOT NULL);"
                             "CREATE INDEX ask_history_prompt ON ask_history(prompt, command);",
                             [old_commands](StateDb& db, std::string* why) { return commands_move_in(db, old_commands, why); }});
+    // (Lines kept by the user with a note, bookmarks.hpp: never dropped for room.)
+    s.migrations.push_back({4,
+                            "CREATE TABLE bookmarks(id INTEGER PRIMARY KEY, path TEXT NOT NULL, line INTEGER NOT NULL, note TEXT NOT NULL, text TEXT NOT NULL,"
+                            " above TEXT NOT NULL, above_n INTEGER NOT NULL, below TEXT NOT NULL, below_n INTEGER NOT NULL, lost INTEGER NOT NULL, made INTEGER NOT NULL);",
+                            {}});
     s.caps.push_back({"undo", "written", "length(history)", 0, 64u << 20});
     s.caps.push_back({"file_tx", "id", "length(tx)", 200, 64u << 20});
     s.caps.push_back({"command_use", "last", "length(title)", 2000, 0});

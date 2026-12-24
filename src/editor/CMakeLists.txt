@@ -30,6 +30,7 @@ target_sources(blit PRIVATE
   bindebug.cpp
   binelf.cpp
   binfile.cpp
+  bookmarks.cpp
   binhex.cpp
   binimage.cpp
   bininspect.cpp
