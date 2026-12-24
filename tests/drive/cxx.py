@@ -147,6 +147,25 @@ def test_cmake_cache_and_targets(t):
     with open(p + "/CMakeLists.txt") as f:
         t.check("written into the add_library's sources", f.read().split("add_executable")[0].split("OFF)\n")[1], "add_library(mathlib STATIC\n    m.cpp\n    extra.cpp\n)\n")
 
+    # Its CMakeLists.txt open, with changes not saved yet: those stay, the
+    # source added to them, and neither it nor the tab in front saved.
+    def listed():
+        with open(p + "/CMakeLists.txt") as f:
+            return f.read()
+
+    was = listed()
+    t.write("cm/more.cpp", "int more() { return 4; }\n")
+    add = "open:%s/more.cpp;%scommand:Add this file to a CMake target…;settle;key:Down;key:Return;clangwait:added;settle;"
+    out = t.once("workdir:%s;open:%s/CMakeLists.txt;text:O# mine;key:Escape;%sopen:%s/CMakeLists.txt;frame;lsptext" % (p, p, add % (p, "text:O// new;key:Escape;"), p), size="1200x700", env=dict(t.env))
+    text = [l for l in out if l.startswith("# mine")]
+    t.check("unsaved changes kept, the source added after them", text and "m.cpp /     extra.cpp /     more.cpp / )" in text[-1], True)
+    t.check("said not to be saved", [l for l in out if "Added more.cpp" in l and "not saved: it has changes of its own" in l] != [], True)
+    t.check("the file as it was on disk", listed(), was)
+    with open(p + "/more.cpp") as f:
+        t.check("nor the tab in front saved", f.read(), "int more() { return 4; }\n")
+    t.once("workdir:%s;open:%s/CMakeLists.txt;%s" % (p, p, add % (p, "")), size="1200x700", env=dict(t.env))
+    t.check("open and as on disk: added, and saved", listed(), was.replace("extra.cpp\n", "extra.cpp\n    more.cpp\n"))
+
 
 def test_an_undefined_symbols_library(t):
     if t.mac:
@@ -204,6 +223,13 @@ def test_a_structs_layout(t):
     t.write("bin/clang++", "#!/bin/sh\ncase \"$*\" in *-fdump-record-layouts*) cat <<'END'\n%s\nEND\n;; *) exit 1;; esac\n" % LAYOUT, mode=0o755)
     env = {"PATH": t.path("bin") + os.pathsep + os.environ.get("PATH", True)}
     t.check("each field's offset and size, the holes between", run(t, p, "open:%s/p.cpp;key:Down;command:Show the struct's layout;clangwait:padding;tablewait;tabledump" % p, env=env, n=2), "clang: struct P: 24 bytes, align 8, 13 of padding |  / Layout: P 5 rows 5 cols tab | cursor 1,1 | cols Offset# Size# FieldT TypeT NoteT | rows 1:0,1,tag,char, 2:1,7,(padding),,7 bytes of padding 3:8,8,value,double, 4:16,2,n,short, 5:18,6,(padding),,6 bytes of padding")
+    # A compiler launcher before the compiler in the database: not the compiler.
+    # (That one, not the clang++ on the PATH.)
+    os.makedirs(t.path("own"))
+    os.rename(t.path("bin/clang++"), t.path("own/clang++"))
+    t.write("bin/clang++", "#!/bin/sh\nexit 1\n", mode=0o755)
+    t.write("lay/build/compile_commands.json", json.dumps([{"directory": p, "command": "ccache %s -c p.cpp" % t.path("own/clang++"), "file": p + "/p.cpp"}]))
+    t.check("by the compiler after ccache", run(t, p, "open:%s/p.cpp;key:Down;command:Show the struct's layout;clangwait:padding;tablewait;tabledump" % p, env=env, n=2).split(" |")[0], "clang: struct P: 24 bytes, align 8, 13 of padding")
 
 
 def test_a_compiler_caches_hits(t):
@@ -305,8 +331,15 @@ def test_cxx20_modules(t):
     page = "\n".join(out)
     t.check("the modules", "2 modules." in page and "- partition :ops: [src/math-ops.cppm]" in page and "- implementation unit: [src/math_impl.cpp]" in page, True)
     t.check("their importers", "Imported by: [src/main.cpp:1]" in page, True)
-    out = t.once("workdir:%s;frame;command:Go to the imported module;frame;statusdump" % d, d + "/src/main.cpp", size="1200x700", env=e)
+    out = t.once("workdir:%s;frame;command:Go to the imported module;settle;frame;statusdump" % d, d + "/src/main.cpp", size="1200x700", env=e)
     t.check("the import at the cursor: text's interface", [l for l in out if "text.cppm" in l][:1] != [], True)
+    # What was read is kept, a file written since read again.
+    text = open(os.path.join(d, "src/text.cppm")).read()
+    moved = "lua:blit.fs.write('%s/src/new_text.cppm', blit.fs.read('%s/src/text.cppm')) blit.fs.write('%s/src/text.cppm', '// it moved to another file\\n')" % (d, d, d)
+    out = t.once("workdir:%s;frame;command:Go to the imported module;settle;open:%s/src/main.cpp;%s;command:Go to the imported module;settle;frame;statusdump" % (d, d, moved), d + "/src/main.cpp", size="1200x700", env=e)
+    t.check("declared in another file since: that one", [l for l in out if "new_text.cppm" in l][:1] != [], True)
+    os.remove(os.path.join(d, "src/new_text.cppm"))
+    t.write("mods/src/text.cppm", text)
     out = t.once("workdir:%s;frame;statusdump" % d, d + "/src/math.cppm", size="1200x700", env=e)
     t.check("a .cppm is C++", [l for l in out if "C++" in l][:1] != [], True)
 

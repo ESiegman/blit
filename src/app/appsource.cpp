@@ -273,7 +273,13 @@ bool App::format_only_changed(Doc& d, const std::string& formatted) {
     if (!d.hunks_base) return false;
     const std::string was = d.ed.buf.text(0, d.ed.buf.size());
     const std::vector<LineEdit> edits = changed_line_edits(*d.hunks_base, was, formatted);
-    if (edits.empty()) return true;
+    if (!edits.empty()) line_edits_make(d, edits);
+    return true;
+}
+
+// A formatter's edits of whole lines (from the first to the last) made as
+// one step that undo takes back, the cursor staying where it was.
+void App::line_edits_make(Doc& d, const std::vector<LineEdit>& edits) {
     Editor& ed = d.ed;
     u64 cur = ed.cursor();
     ed.begin_group();
@@ -287,7 +293,6 @@ bool App::format_only_changed(Doc& d, const std::string& formatted) {
     for (const std::unique_ptr<Pane>& p : panes_) p->cache_rev = ~0ull;
     if (cfg_.modal) vim_attach();
     dirty_ = true;
-    return true;
 }
 
 // A C or C++ source clangd has: whether a compile_commands.json it would

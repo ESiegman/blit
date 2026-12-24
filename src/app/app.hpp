@@ -3038,7 +3038,7 @@ private:
     // failures in a row): true when it has failed often enough to be
     // turned off now (said); a plugin whose functions keep failing is
     // unloaded.
-    bool script_strike(bool ok, u32& fails, const std::string& owner, const std::string& what);
+    bool script_strike(bool ok, u32& fails, std::string owner, const std::string& what);
     bool script_file(const std::string& path);
     // Whether this run keeps what blit does between runs (one with a window
     // of its own); the file a script's store is in (blit.store, blit.db:
@@ -3325,6 +3325,7 @@ private:
     // version, all of it is new, and the whole of it is taken).
     void format_changed();
     bool format_only_changed(Doc& d, const std::string& formatted);
+    void line_edits_make(Doc& d, const std::vector<LineEdit>& edits);
     bool format_changed_ = false;  // (the format asked for is of those lines)
     // C and C++ tools' results read on workers, then put to use here
     // (appcpp.cpp): optimisation remarks, ... A job gives back what is to

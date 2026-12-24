@@ -8,6 +8,7 @@
 // file that names it, for the Problems tab.
 #include <string>
 #include <string_view>
+#include <unordered_map>
 #include <vector>
 
 #include "common.hpp"
@@ -29,9 +30,18 @@ std::vector<VulnHit> vuln_osv(std::string_view json);
 // pip-audit's JSON (`pip-audit -f json`: {"dependencies": [...]}, or the
 // bare list older ones print), for SOURCE (the file it was given).
 std::vector<VulnHit> vuln_pip_audit(std::string_view json, const std::string& source);
-// The line (from 1) of a lockfile or requirements file that names a
-// package (its name as PyPI compares them: case and -_. alike), 0 if none.
-u32 vuln_line(std::string_view text, std::string_view name);
+// Which line (from 1) of a lockfile or requirements file names each package
+// first (its name as PyPI compares them: case and -_. alike), 0 if none: the
+// file read once, however many advisories are of it.
+class VulnLines {
+public:
+    VulnLines() = default;
+    explicit VulnLines(std::string_view text);
+    u32 line(std::string_view name) const;
+
+private:
+    std::unordered_map<std::string, u32> first_;
+};
 // A page: the packages and their advisories, the highest severity first,
 // what fixes each, and how to read one (osv.dev's page for it).
 std::string vuln_markdown(const std::vector<VulnHit>& hits, const std::string& tool, const std::vector<std::string>& sources);

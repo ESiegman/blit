@@ -51,6 +51,11 @@ void MisraFeature::check() {
         std::string text;
         fs_read(in->out, &text, 64u << 20);
         if (status == 127) return status_.notify("cppcheck is not installed: install it from your package manager (its misra addon comes with it)", 1);
+        in->status = status;
+        if (status) {
+            in->failure = misra_failure(text);
+            status_.notify("cppcheck failed, so the code is not checked against MISRA C" + (in->failure.empty() ? std::string(" (its terminal says why)") : ": " + in->failure), 2);
+        }
         panels_.open_page("MISRA C", misra_markdown(misra_tally(text, in->root), *in));
     });
 }

@@ -729,7 +729,9 @@ int App::script_pcall(lua_State* L, int nargs, int nres) {
 // turned off, said once; and a plugin whose functions have failed ten
 // times since it was loaded is unloaded (:PlugReload brings it back), so
 // that a slow or broken one cannot keep blit slow or keep saying so.
-bool App::script_strike(bool ok, u32& fails, const std::string& owner, const std::string& what) {
+// (`fails` is counted first and not touched again, and the owner's name is a
+// copy: both are often a part of what the unloading takes away.)
+bool App::script_strike(bool ok, u32& fails, std::string owner, const std::string& what) {
     if (ok) {
         fails = 0;
         return false;
@@ -737,12 +739,13 @@ bool App::script_strike(bool ok, u32& fails, const std::string& owner, const std
     if (!script_ || !script_->L || script_waits()) return false;  // (it did not run: another is stopped)
     ScriptUi& s = *script_;
     constexpr u32 kInARow = 3, kPluginMost = 10;
+    const bool off = ++fails >= kInARow;
     if (!owner.empty() && s.plugin(owner) && ++s.plugin_fails[owner] == kPluginMost) {
         notify("The plugin " + owner + " kept failing (" + std::to_string(kPluginMost) + " errors or timeouts): unloaded; :PlugReload " + owner + " runs it again",
                kError);
         plugins().plugin_unload(owner);
     }
-    if (++fails < kInARow) return false;
+    if (!off) return false;
     notify((owner.empty() ? std::string() : owner + ": ") + what + " failed " + std::to_string(kInARow) + " times in a row: turned off" +
                (owner.empty() ? std::string(" (until the scripts are run again)") : " (:PlugReload " + owner + " turns it back on)"),
            kError);
@@ -1276,6 +1279,22 @@ void App::script_shutdown() {
     s.timers.clear();
     s.lives.clear();
     s.wave_translators.clear();
+    s.serial_decoders.clear();
+    s.debug_views.clear();
+    s.build_hooks.clear();
+    s.build_hidden.clear();
+    s.build_matchers.clear();
+    s.test_runners.clear();
+    s.test_hidden.clear();
+    s.project_hooks.clear();
+    s.project_hidden.clear();
+    s.snippets.clear();
+    s.postfixes.clear();
+    s.sources.clear();
+    s.context_items.clear();
+    s.tree_decos.clear();
+    ++s.tree_gen;
+    s.plugin_fails.clear();
     s.pipe_steps.clear();
     s.pipe_offers.clear();
     s.tasks.clear();
@@ -1327,7 +1346,11 @@ void App::script_restart() {
         }
         script_->reload = false;
     }
+    const bool built = script_ && !(script_->build_hooks.empty() && script_->build_hidden.empty() && script_->build_matchers.empty());
+    const bool tested = script_ && !(script_->test_runners.empty() && script_->test_hidden.empty());
     script_shutdown();
+    if (built) build_changed();  // (what the scripts no longer add, or no longer take away, shows)
+    if (tested) testing().tests_changed();
     script_settings_.clear();
     script_profiles_.clear();  // (blit.profile's: made again as init.lua runs)
     const u32 errors = script_ ? script_->errors : 0;
@@ -3149,6 +3172,19 @@ void App::script_put(Doc& d, u64 start, u64 end, std::string_view text) {
         if (eq < k) break;
     }
     if (same_front + same_back == old_len && same_front + same_back == text.size()) return;  // no change at all
+    // (Whole characters, and whole line breaks: é for è keeps no lone first
+    // byte, and "\r\n" is one break to a server.)
+    const auto old_at = [&](u64 i) {
+        char c = 0;
+        return ed.buf.read(start + i, &c, 1) == 1 ? c : '\0';
+    };
+    const auto splits = [](char before, char after) { return is_cont(static_cast<u8>(after)) || (before == '\r' && after == '\n'); };
+    const auto cut_in = [&](u64 at_old, u64 at_new) {
+        return (at_old > 0 && at_old < old_len && splits(old_at(at_old - 1), old_at(at_old))) ||
+               (at_new > 0 && at_new < text.size() && splits(text[at_new - 1], text[at_new]));
+    };
+    while (same_front > 0 && cut_in(same_front, same_front)) --same_front;
+    while (same_back > 0 && cut_in(old_len - same_back, text.size() - same_back)) --same_back;
     script_replace(d, start + same_front, end - same_back, text.substr(same_front, text.size() - same_front - same_back));
 }
 

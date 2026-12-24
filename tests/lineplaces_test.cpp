@@ -186,9 +186,31 @@ void windows_database() {
     std::vector<std::string> words;
     std::string at, got;
     check("a Windows file found as blit writes its path", compile_entry(text, "/C:/src/app/main.cpp", &words, &at) ? at : "none", "/C:/src/app/build");
+    const CompileDatabase db(text);
+    check("and in the database read once", db.find("/C:/src/app/main.cpp") ? db.find("/C:/src/app/main.cpp")->dir : "none", "/C:/src/app/build");
     for (const std::string& w : words) got += w + "|";
     check("its command's words, backslashes kept", got, "C:\\VS\\cl.exe|/nologo|-DNAME=\"x\"|-IC:\\Program Files\\inc|-c|C:\\src\\app\\main.cpp|");
     check("whose options they are", std::string(!words.empty() && msvc_driver(words[0]) ? "cl's" : "GCC's") + (msvc_driver("/usr/bin/clang++") ? " cl's" : " GCC's"), "cl's GCC's");
+}
+
+// A database read once and asked about each file: as compile_entry answers.
+void database_of_many() {
+    std::string text = "[";
+    for (int i = 0; i < 300; ++i)
+        text += std::string(i ? "," : "") + R"({"directory":"/b","command":"c++ -DN=)" + std::to_string(i) + " -c ../s/f" + std::to_string(i % 200) + R"(.cpp","file":"../s/f)" + std::to_string(i % 200) + R"(.cpp"})";
+    text += "]";
+    const CompileDatabase db(text);
+    check("each file once", std::to_string(db.commands().size()) + " " + std::to_string(compile_files(text).size()), "200 200");
+    bool same = true;
+    for (const CompileCommand& c : db.commands()) {
+        std::vector<std::string> words;
+        std::string at;
+        const CompileCommand* one = db.find(c.file);
+        same = same && one && compile_entry(text, c.file, &words, &at) && one->words == words && one->dir == at;
+    }
+    check("the same command as asked for one at a time", same ? "same" : "not", "same");
+    check("a file it has none for", db.find("/s/none.cpp") ? "one" : "none", "none");
+    check("no database", CompileDatabase("").find("/s/f1.cpp") ? "one" : "none", "none");
 }
 
 int main(int argc, char** argv) {
@@ -199,6 +221,7 @@ int main(int argc, char** argv) {
     forms();
     between();
     windows_database();
+    database_of_many();
     if (failed) std::printf("%d failed\n", failed);
     else std::puts("ok");
     return failed ? 1 : 0;
