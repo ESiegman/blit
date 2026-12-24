@@ -892,6 +892,8 @@ std::vector<Leaf> leader_tree() {
 
     group("m", "matlab");
     cmd("mc", "command window", "Open the MATLAB command window");
+    cmd("mv", "check file (checkcode)", "Check the MATLAB file (checkcode)");
+    cmd("mV", "fix all it can", "Make every fix MATLAB's checker has for the file");
     cmd("ml", "run lines", "Run the lines in MATLAB");
     cmd("ms", "run section", "Run the MATLAB section");
     cmd("mS", "run all sections", "Run all the MATLAB sections");

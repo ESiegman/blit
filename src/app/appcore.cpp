@@ -42,6 +42,7 @@
 #include "apppr.hpp"
 #include "appnotebook.hpp"
 #include "appmatlab.hpp"
+#include "appmatlabcode.hpp"
 #include "appplots.hpp"
 #include "apparch.hpp"
 #include "apppytools.hpp"
@@ -2110,6 +2111,9 @@ struct App::Lent final : AppCore {
     bool note_names(bool begin, u64* from, u32* tail, std::vector<CompletionItem>* out) override { return app.note_links().complete(begin, from, tail, out) || app.cites().complete(begin, from, tail, out); }
     std::vector<std::string> cite_hover(u64 off) override { return app.cites().hover(off); }
     bool sql_names(bool asked, u64* from, u32* tail, std::vector<CompletionItem>* out) override { return app.sql().names(asked, from, tail, out); }
+    bool matlab_names(bool asked, u64* from, u32* tail, std::vector<CompletionItem>* out) override { return app.matlab_code().names(asked, from, tail, out); }
+    bool matlab_signature(SignatureInfo* out) override { return app.matlab_code().signature(out); }
+    std::vector<std::string> matlab_hover(u64 off) override { return app.matlab_code().hover(off); }
     bool math_at(u64 at, u32 cols, u32 rows, MathHover* out) override { return app.markdown().math_at(at, cols, rows, out); }
     u32 math_image(const std::string& picture) override { return app.markdown().math_image(picture); }
     void notes_moved(const std::vector<std::pair<std::string, std::string>>& moves) override { app.note_links().moved(moves); }
@@ -2284,8 +2288,15 @@ struct App::Lent final : AppCore {
     std::string indent_unit() override { return app.indent_unit(); }
     void lsp_pop(u32 which) override { app.lsp().lsp_close(which); }
     bool lsp_completing() override { return app.lsp().lsp_completing(); }
-    std::vector<std::pair<std::string, std::string>> signature_actions() override { return app.signatures().actions(); }
-    void signature_run(std::string_view what) override { app.signatures().run(what); }
+    std::vector<std::pair<std::string, std::string>> signature_actions() override {
+        std::vector<std::pair<std::string, std::string>> all = app.signatures().actions();
+        for (auto& [title, what] : app.matlab_code().actions()) all.emplace_back(std::move(title), "matlab " + what);  // (and what MATLAB's checker says)
+        return all;
+    }
+    void signature_run(std::string_view what) override {
+        if (what.starts_with("matlab ")) app.matlab_code().run(what.substr(7));
+        else app.signatures().run(what);
+    }
     void lsp_after_key(u32 key) override { app.lsp().lsp_after_key(static_cast<SDL_Keycode>(key)); }
     void lsp_typed(const std::string& typed) override { app.lsp().lsp_typed(typed); }
     int visible_rows() override { return app.visible_rows(); }
@@ -2509,6 +2520,7 @@ struct App::Features {
     ArchFeature arch{core, core, core, core, core, core, core, core, core};
     PlotsFeature plots{core, core, core, core, core, core, core, core, core};
     MatlabFeature matlab{core, core, core, core, core, core, core, core, core};
+    MatlabCodeFeature matlab_code{core, core, core, core, core, core, core, core, matlab_checks};
     NotebookFeature notebooks{core, core, core, core, core, core, core, core, core, core, core, core, core, core};
     PrFeature prs{core, core, core, core, core, core, core, core, core, core, core};
     GitFeature git{core, core, core, core, core, core, core, core, core, core, core, core, core, core, core};
@@ -2773,6 +2785,7 @@ PyToolsFeature& App::py_tools() { return features().py_tools; }
 ArchFeature& App::arch() { return features().arch; }
 PlotsFeature& App::plots() { return features().plots; }
 MatlabFeature& App::matlab() { return features().matlab; }
+MatlabCodeFeature& App::matlab_code() { return features().matlab_code; }
 NotebookFeature& App::notebooks() { return features().notebooks; }
 PrFeature& App::prs() { return features().prs; }
 GitFeature& App::git() { return features().git; }

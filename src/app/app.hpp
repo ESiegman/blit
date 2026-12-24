@@ -272,6 +272,7 @@ class PyToolsFeature;
 class ArchFeature;
 class PlotsFeature;
 class MatlabFeature;
+class MatlabCodeFeature;
 class NotebookFeature;
 class PrFeature;
 class GitFeature;
@@ -2329,6 +2330,7 @@ private:
     ArchFeature& arch();
     PlotsFeature& plots();
     MatlabFeature& matlab();
+    MatlabCodeFeature& matlab_code();  // (appmatlabcode.hpp: its checker's fixes, calls hinted from arguments blocks)
     NotebookFeature& notebooks();
     PrFeature& prs();
     GitFeature& git();

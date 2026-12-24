@@ -13,6 +13,7 @@
 // %#ok<ID>, accepts what is said of it, as it does MATLAB's own messages.
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 #include "matlabcode.hpp"
@@ -26,6 +27,11 @@ struct MatlabCheck {
 };
 
 std::vector<MatlabCheck> matlab_checks(std::string_view text);
+
+// What MATLAB's own checker says too, by line (from 1) and message, left
+// out: its words are shown, with the fix it wrote.
+using MatlabSays = std::vector<std::pair<u32, std::string>>;
+std::vector<MatlabCheck> matlab_unsaid(std::vector<MatlabCheck> found, const MatlabSays& said);
 
 // (Its parts, a function of the file at a time.)
 void matlab_flow_checks(std::string_view text, const MatSource& file, const MatFunction& fn, std::vector<MatlabCheck>& to);
