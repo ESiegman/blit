@@ -76,6 +76,9 @@ public:
     std::string origin() const;
     std::string folder() const;
     GitSummary summary() const;
+    // What the repository's version control is asked in, Git or Jujutsu
+    // (vcs.hpp): a commit shown, a file at one.
+    const Vcs& vcs() const;
     const GitStatus* status_known() const;
     const std::vector<GitCommit>* log_known() const;
     const std::vector<GitBranch>* branches_known() const;
@@ -145,7 +148,8 @@ public:
     // The file's (or, lines, the lines chosen's) history; lines first..last
     // (from 0) of a file's, as git log -L has it; a web link to the lines
     // chosen on the clipboard; the file compared with a revision picked; the
-    // branches listed, then the git command on the one chosen; the project
+    // branches listed, then the git command on the one chosen; Jujutsu's
+    // changes likewise (those that may be rewritten alone, or all); the project
     // (or, branch, the branch since it left another) compared with one
     // picked, or with `rev`.
     void history(bool lines);
@@ -153,6 +157,7 @@ public:
     void permalink();
     void compare_pick();
     void branch_pick(const std::string& prompt, std::string_view action);
+    void change_pick(const std::string& prompt, std::string_view action, bool mutable_only);
     void project_pick(bool branch);
     void project_diff(const std::string& rev, bool branch);
     // Blame: the commit that last changed the cursor's line, shown; the file

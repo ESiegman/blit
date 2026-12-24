@@ -21,6 +21,9 @@
 namespace blit {
 
 struct TextBox;
+class Vcs;
+struct VcsAsk;
+struct VcsStep;
 
 namespace gitui {
 
@@ -84,6 +87,16 @@ enum : u32 {
     kActStashAll,     // a stash of the changes and the files git does not know yet (stash -u)
     kActStashKeep,    // a stash of the changes that leaves what is staged staged (stash --keep-index)
     kActUnstageAll,   // nothing staged any more (the changes kept in the files)
+    // Jujutsu's own (vcs.hpp says what each runs).
+    kActDescribe,      // the message field's words, the change's description
+    kActNewChange,     // a new change, on the picked one or the one being worked on
+    kActEdit,          // the picked change worked on again
+    kActSquash,        // a change's (or one file's) changes moved into its parent
+    kActAbandon,       // the picked change taken out
+    kActUndo,          // the last action taken back
+    kActRedo,          // and done again
+    kActMoveBookmark,  // a bookmark moved to the picked change, or to where the work is
+    kActPushDeleted,   // the bookmarks deleted here deleted on the server
 };
 
 // What a diff tab shows: a file's changes not staged yet, what of it is
@@ -100,8 +113,8 @@ inline std::string first_line(const std::string& s) {
     return cr == std::string::npos ? line : line.substr(cr + 1);
 }
 
-// Why a git command failed: the first line git said so on ("fatal:" or
-// "error:", after what it said it was doing, as worktree add does), else
+// Why a git command failed: the first line git (or jj) said so on ("fatal:",
+// "error:" or "Error:", after what it said it was doing, as worktree add does), else
 // the first line.
 inline std::string why_failed(const std::string& s) {
     // (A merge, rebase or pick that stopped at conflicts: which files, not
@@ -118,7 +131,7 @@ inline std::string why_failed(const std::string& s) {
     for (size_t at = 0; at < s.size();) {
         const size_t nl = s.find('\n', at);
         const std::string line = first_line(s.substr(at, nl == std::string::npos ? std::string::npos : nl - at));
-        if (line.starts_with("fatal:") || line.starts_with("error:")) return line;
+        if (line.starts_with("fatal:") || line.starts_with("error:") || line.starts_with("Error:")) return line;
         if (nl == std::string::npos) break;
         at = nl + 1;
     }
@@ -182,8 +195,8 @@ public:
         // (git.secret_scan), off the main thread: then is called on it
         // with the first found, said ("": none, or not looked). False: not
         // looked at all (then is not called).
-        virtual bool secret_in_commit(const std::string& root, bool staged, std::function<void(const std::string&)> then) {
-            (void)root, (void)staged, (void)then;
+        virtual bool secret_in_commit(const std::string& root, const Vcs& vcs, bool staged, std::function<void(const std::string&)> then) {
+            (void)root, (void)vcs, (void)staged, (void)then;
             return false;
         }
         virtual bool open_path(const std::string& path) = 0;
@@ -228,6 +241,7 @@ public:
     std::string take_action(Git::Result& r);
     bool take_busy(const std::string& busy);  // (whether it changed)
     bool scanning() const;                     // (a commit waits for its changes to be looked at for secrets)
+    const Vcs& vcs() const;                    // (what the repository is kept with: Git's words, or Jujutsu's)
 
     void git_follow();
     void git_do(u32 action, const std::string& arg = {});
@@ -245,6 +259,10 @@ public:
 
 private:
     struct State;
+    VcsAsk asked(u32 action, const std::string& arg) const;  // what an action is about: its argument, or the row picked
+    bool take_step(u32 action, VcsStep step);                // what it comes to, run or said (false: the tab's own to do)
+    void ask_message(const std::string& note);               // the message field, in view, to be typed into
+    void set_message(const std::string& text);
     Host& host_;
     Git& git_;
     u64& gen_;

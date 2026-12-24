@@ -168,6 +168,7 @@ target_sources(blit PRIVATE
   ghactions.cpp
   git.cpp
   gitpanel.cpp
+  vcs.cpp
   gpukit.cpp
   gpusample.cpp
   gpuwaves.cpp
@@ -443,6 +444,7 @@ target_sources(blit PRIVATE
   tcpclient.cpp
   termtabs.cpp
   tokens.cpp
+  jj.cpp
   jsproject.cpp
   jstests.cpp
   goldenfiles.cpp

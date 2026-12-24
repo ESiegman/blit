@@ -156,7 +156,7 @@ void App::Commands::show_tab(App& a, int tab, bool toggle) {
 // bottom line says why.
 bool App::Commands::git_ready(App& a) {
     if (!a.cfg_.git) a.notify("Git is off (git.enabled in Settings)");
-    else if (const GitSummary s = a.git().summary(); !s.repo) s.missing.empty() ? a.notify("The project folder is not a git repository") : a.notify(s.missing, 1);
+    else if (const GitSummary s = a.git().summary(); !s.repo) s.missing.empty() ? a.notify("The project folder is not a Git or Jujutsu repository") : a.notify(s.missing, 1);
     else return true;
     return false;
 }
@@ -1003,7 +1003,7 @@ void App::menu_create() {
     // A group's submenu: its name as a Mac menu says it (none of them "Window", the system's).
     static const std::pair<const char*, const char*> kNames[] = {
         {"R", "Remote"}, {"N", "Notes"}, {"RS", "Share and pair"}, {"x", "Problems"}, {"w", "Splits"}, {"W", "Waves"}, {"C", "C and C++"}, {"y", "Python"},
-        {"n", "Notebook cells"}, {"m", "MATLAB"}, {"p", "Profile"}, {"gG", "GitHub and GitLab"}, {"gK", "Git LFS"}, {"gv", "Bisect"}, {"dR", "rr"}, {"dg", "GPU"},
+        {"n", "Notebook cells"}, {"m", "MATLAB"}, {"p", "Profile"}, {"gG", "GitHub and GitLab"}, {"gK", "Git LFS"}, {"gv", "Bisect"}, {"g@", "Jujutsu"}, {"dR", "rr"}, {"dg", "GPU"},
         {"dM", "Memory"}, {"he", "ESP32"}, {"h,", "Registers and memory"}, {"h;", "Instruction trace"}, {"hq", "CAN bus"}, {"h*", "Packets and bus timing"}, {"hV", "Device updates and TrustZone"}, {"hH", "Filesystem images"}, {"hh", "Bench, USB, BLE and Wokwi"}, {"ho", "RTOS"}, {"hP", "PPK2"}, {"bW", "Working set"}, {"hv", "FPGA and Vivado"}, {"hu", "Simulation and UVM"}, {"hi", "Serial port"}, {"sQ", "Quickfix"},
     };
     // The File menu's rarer commands in submenus of their own, by what they

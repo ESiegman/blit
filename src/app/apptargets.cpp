@@ -76,6 +76,7 @@
 #include "fsio.hpp"
 #include "git.hpp"
 #include "gitpanel.hpp"
+#include "vcs.hpp"
 #include "isa.hpp"
 #include "look.hpp"
 #include "lsp.hpp"
@@ -3280,7 +3281,7 @@ bool App::lab_mouse_down(int px, int py) {
             else if (what == "actions") lsp().lsp_actions();
             else if (what == "include") lsp().lsp_actions_only(2);
             else if (what == "test") testing().run({std::strtoul(arg.c_str(), nullptr, 10)});
-            else if (what == "commit") git().open_view({"show", "--stat", "--patch", "--no-ext-diff", arg}, arg.substr(0, 10), gitui::kViewOther, {});
+            else if (what == "commit") git().open_view(git().vcs().show(arg), arg.substr(0, 10), gitui::kViewOther, {});
             else if (what == "hist" && of) git().history_of(*of, std::strtoull(arg.c_str(), nullptr, 10), std::strtoull(arg.c_str() + arg.find(':') + 1, nullptr, 10));
             else if (what == "includers") clang_tools().includers_show();
             else if (what == "compile") clang_tools().compile_command_show();

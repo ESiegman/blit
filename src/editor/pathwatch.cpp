@@ -214,7 +214,8 @@ bool PathWatch::Shared::watch_folder(bool made) {
     const auto ours = [&](const std::string& dir) {
         if (dir == root) return true;
         if (!spec.recursive || dir.size() <= root.size() || !dir.starts_with(root)) return false;
-        return !(dir.substr(root.size()) + "/").contains("/.git/");
+        const std::string in = dir.substr(root.size()) + "/";
+        return !in.contains("/.git/") && !in.contains("/.jj/");
     };
     bool again = spec.recursive || made;  // the first time round: every folder
     while (wait(kLookThereMs)) {

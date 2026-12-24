@@ -68,7 +68,7 @@ std::string js_top(const std::string& dir) {
     std::string top = whole(dir);
     for (std::string d = top; !d.empty(); d = above(d)) {
         if (there(d + "/package.json")) top = d;
-        if (lock_in(d) || there(d + "/.git")) return d;
+        if (lock_in(d) || there(d + "/.git") || there(d + "/.jj")) return d;
     }
     return top;
 }

@@ -29,8 +29,14 @@ struct GitEntry {
     bool unstaged() const { return (work != '.' || index == '?') && !conflict; }
 };
 
+// What a repository is kept with. (One with both has Jujutsu's own view:
+// what git sees of it there is only a copy jj keeps up to date.)
+enum class VcsKind : u8 { kGit, kJj };
+
 struct GitStatus {
     bool repo = false;
+    VcsKind kind = VcsKind::kGit;
+    std::string notice;    // something to say of how it was read, once ("jj is not installed on this Mac: Git's view of it is shown")
     std::string missing;   // (not one, as git is not installed where it is: said, "git is not installed on this Mac")
     std::string root;      // the top of the working tree
     std::string branch;    // empty when no branch is checked out
@@ -60,6 +66,18 @@ struct GitStatus {
         std::vector<std::string> good, skip;
         u32 left = 0;
     } bisect;
+    // The change being worked on in a Jujutsu repository (jj.hpp): the
+    // working tree is always in one, so nothing is staged; `head` above is
+    // its parent, `branch` the nearest bookmark.
+    struct Change {
+        std::string id, commit;            // the change's id, shortened, and the commit it is now, whole
+        std::string description;
+        std::vector<std::string> parents;  // commits, whole
+        bool empty = false, conflict = false, divergent = false, immutable = false;
+        bool colocated = false;            // git's own folder is beside jj's: git's words work there too
+        bool bookmark_behind = false;      // the nearest bookmark is not at the last change with something in it
+        std::string undo, redo;            // what Undo would undo, and Redo do again ("": nothing)
+    } change;
     std::vector<std::string> ignored;  // what .gitignore leaves out (a folder with its slash, all of it), from the top; the file tree dims it
 };
 
@@ -100,6 +118,7 @@ std::string message_without_comments(std::string_view text);
 struct GitBranch {
     std::string name;
     bool current = false, remote = false;
+    bool conflict = false;  // (a Jujutsu bookmark moved to two places at once)
 };
 
 struct GitCommit {
@@ -108,6 +127,11 @@ struct GitCommit {
     std::vector<std::string> parents;  // theirs, whole
     std::string refs;                  // what points at it, as git decorates it ("HEAD -> main, origin/main, tag: v1")
     i64 time = 0;                      // committed, in seconds since 1970
+    // Of a Jujutsu change (whose id `hash` is, not its commit's): the one
+    // being worked on, one that is not to be rewritten, with nothing in it,
+    // with conflicts, or with another commit of the same id.
+    enum : u8 { kWorking = 1, kImmutable = 2, kEmpty = 4, kConflict = 8, kDivergent = 16 };
+    u8 marks = 0;
 };
 
 // History as a graph: for each commit of a log (newest first), the row of

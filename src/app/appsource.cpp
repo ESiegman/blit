@@ -304,7 +304,7 @@ void App::cdb_check(const std::string& path) {
                 root = dir;
                 break;
             }
-            if (repo.empty() && fs_kind(dir + "/.git") != 0) repo = dir;
+            if (repo.empty() && (fs_kind(dir + "/.git") != 0 || fs_kind(dir + "/.jj") != 0)) repo = dir;
             if (parent_of(dir) == dir) break;
         }
         if (root.empty()) root = repo.empty() ? parent_of(path) : repo;

@@ -403,6 +403,7 @@ bool exists(const std::string& file) {
 // Whether a folder holds a marker: a file's name, or "*.prj", any file
 // that ends so.
 bool has_marker(const std::string& dir, const std::string& m) {
+    if (m == ".git") return exists(dir + "/.git") || exists(dir + "/.jj");  // (any version control's own folder)
     if (!m.starts_with("*.")) return exists(dir + "/" + m);
     DIR* d = opendir(dir.c_str());
     if (!d) return false;

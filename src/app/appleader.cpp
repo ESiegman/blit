@@ -379,6 +379,18 @@ std::vector<Leaf> leader_tree() {
     cmd("gvk", "skip", "Git: Bisect: skip the commit checked out");
     cmd("gvr", "run\xE2\x80\xA6", "Git: Bisect: run a task or a command\xE2\x80\xA6");
     cmd("gve", "end", "Git: Bisect: end");
+    group("g@", "jujutsu");
+    cmd("g@d", "describe the change", "Jujutsu: Describe the change");
+    cmd("g@n", "new change", "Jujutsu: New change");
+    cmd("g@N", "new change on\xE2\x80\xA6", "Jujutsu: New change on\xE2\x80\xA6");
+    cmd("g@e", "edit a change\xE2\x80\xA6", "Jujutsu: Edit a change\xE2\x80\xA6");
+    cmd("g@s", "squash into the parent", "Jujutsu: Squash the change into its parent");
+    cmd("g@r", "rebase onto\xE2\x80\xA6", "Jujutsu: Rebase the change onto\xE2\x80\xA6");
+    cmd("g@x", "abandon a change\xE2\x80\xA6", "Jujutsu: Abandon a change\xE2\x80\xA6");
+    cmd("g@u", "undo", "Jujutsu: Undo");
+    cmd("g@U", "redo", "Jujutsu: Redo");
+    cmd("g@b", "move the bookmark here", "Jujutsu: Move the bookmark here");
+    cmd("g@p", "push deleted bookmarks", "Jujutsu: Push the bookmarks deleted here");
     cmd("gq", "compare by syntax\xE2\x80\xA6", "Git: Compare the file by its syntax with a commit\xE2\x80\xA6");
     cmd("gGv", "review in call order\xE2\x80\xA6", "Git: Review the changes in call order\xE2\x80\xA6");
     cmd("gGV", "mark reviewed\xE2\x80\xA6", "Git: Mark a function of the review as reviewed (on or off)\xE2\x80\xA6");

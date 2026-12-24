@@ -85,7 +85,7 @@ void FileSnapshots::seed(const std::string& root, const std::vector<std::string>
         if (!read(dir, &e)) continue;
         seen += e.size();
         for (const auto& [name, st] : e)
-            if (st.dir && name != ".git" && std::ranges::find(skip, name) == skip.end()) todo.push_back(dir + "/" + name);
+            if (st.dir && name != ".git" && name != ".jj" && std::ranges::find(skip, name) == skip.end()) todo.push_back(dir + "/" + name);
         dirs_[dir] = std::move(e);
     }
 }
@@ -125,7 +125,7 @@ void FileSnapshots::look_one(const std::string& dir, std::vector<FileChange>* ou
         const std::string path = dir + "/" + name;
         if (w == was.end()) {
             if (!st.dir || tell_dirs_) out->push_back({path, FileChange::kCreated, st.dir});
-            if (st.dir && depth < 32 && name != ".git") {  // (a folder made: what is in it, made)
+            if (st.dir && depth < 32 && name != ".git" && name != ".jj") {  // (a folder made: what is in it, made)
                 dirs_[path];
                 look_one(path, out, depth + 1);
             }
