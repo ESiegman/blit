@@ -17,7 +17,7 @@ template <>
 struct ScriptApi::Area<BuildLua> : ScriptApi {
     // ------------------------------------------------ blit.build
     static void push_task(lua_State* L, const BuildTask& t) {
-        lua_createtable(L, 0, 13);
+        lua_createtable(L, 0, 16);
         lua_pushlstring(L, t.system.data(), t.system.size());
         lua_setfield(L, -2, "system");
         lua_pushlstring(L, t.name.data(), t.name.size());
@@ -45,6 +45,16 @@ struct ScriptApi::Area<BuildLua> : ScriptApi {
         lua_setfield(L, -2, "before");
         lua_pushboolean(L, t.foreign);
         lua_setfield(L, -2, "foreign");
+        lua_pushboolean(L, t.service);
+        lua_setfield(L, -2, "service");
+        for (const auto& [name, list] : {std::pair{"needs", &t.needs}, std::pair{"watch", &t.watch}}) {
+            lua_createtable(L, static_cast<int>(list->size()), 0);
+            for (size_t i = 0; i < list->size(); ++i) {
+                lua_pushlstring(L, (*list)[i].data(), (*list)[i].size());
+                lua_rawseti(L, -2, static_cast<lua_Integer>(i + 1));
+            }
+            lua_setfield(L, -2, name);
+        }
     }
 
     // blit.build.add(name, {detect = file(s) | function(root, files), tasks = list | function(root, files), first = bool})
@@ -169,7 +179,7 @@ struct ScriptApi::Area<BuildLua> : ScriptApi {
         return 1;
     }
 
-    // blit.build.tasks() -> the Build tab's tasks ({system, name, cmd, cwd, default, kind, long, program, args, adapter, request, before, foreign} each).
+    // blit.build.tasks() -> the Build tab's tasks ({system, name, cmd, cwd, default, kind, long, program, args, adapter, request, before, foreign, service, needs, watch} each).
     // blit.build.compile_command(path): the command a C or C++ file is
     // compiled with (from the compile database; a header's, through its
     // context): its words, with dir, source (the file it compiles) and
