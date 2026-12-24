@@ -14,8 +14,11 @@ jobs:
           sudo apt-get update -q >/dev/null; sudo apt-get install -qy gdb >/dev/null; gdb --version | head -1
           cat > dap.py <<'P'
           import subprocess,json,re,time,threading,os
-          at="/tmp/w t"
+          import sys
+          at=sys.argv[1]
+          prog=sys.argv[2]+"/hi"+("\"" if sys.argv[2][0]=="\"" else "")
           os.makedirs(at,exist_ok=True)
+          print("=====",sys.argv)
           open(at+"/main.cpp","w").write('#include <cstdio>\nint main() {\n    int seven = 7;\n    std::printf("built in WSL %d\\n", seven);\n}\n')
           subprocess.run(["g++","-g","-o",at+"/hi",at+"/main.cpp"],check=True)
           p=subprocess.Popen(["gdb","-q","-i","dap"],cwd=at,stdin=subprocess.PIPE,stdout=subprocess.PIPE,bufsize=0)
@@ -29,40 +32,13 @@ jobs:
               b=json.dumps({"seq":n,"type":"request","command":c,"arguments":a}).encode()
               p.stdin.write(b"Content-Length: %d\r\n\r\n%s"%(len(b),b))
           ask("initialize",adapterID="gdb",linesStartAt1=True,columnsStartAt1=True); time.sleep(2)
-          ask("launch",program=at+"/hi",cwd=at); time.sleep(2)
+          ask("launch",program=prog,cwd=at); time.sleep(2)
           ask("setBreakpoints",source={"path":at+"/main.cpp"},breakpoints=[{"line":4}]); time.sleep(1)
-          ask("configurationDone"); time.sleep(40)
+          ask("configurationDone"); time.sleep(5)
           p.kill()
           P
-          python3 dap.py; DEBUGINFOD_URLS= python3 dap.py
-  wsl:
-    runs-on: windows-latest
-    timeout-minutes: 12
-    steps:
-      - shell: powershell
-        run: |
-          @'
-          import subprocess,json,re,time,threading,os
-          at="/tmp/w t"
-          os.makedirs(at,exist_ok=True)
-          open(at+"/main.cpp","w").write('#include <cstdio>\nint main() {\n    int seven = 7;\n    std::printf("built in WSL %d\\n", seven);\n}\n')
-          subprocess.run(["g++","-g","-o",at+"/hi",at+"/main.cpp"],check=True)
-          p=subprocess.Popen(["gdb","-q","-i","dap"],cwd=at,stdin=subprocess.PIPE,stdout=subprocess.PIPE,bufsize=0)
-          def rd():
-              while (b:=p.stdout.read(65536)): print(time.time()-T, b.decode()[:1500],flush=True)
-          T=time.time()
-          threading.Thread(target=rd,daemon=True).start()
-          n=0
-          def ask(c,**a):
-              global n; n+=1
-              b=json.dumps({"seq":n,"type":"request","command":c,"arguments":a}).encode()
-              p.stdin.write(b"Content-Length: %d\r\n\r\n%s"%(len(b),b))
-          ask("initialize",adapterID="gdb",linesStartAt1=True,columnsStartAt1=True); time.sleep(2)
-          ask("launch",program=at+"/hi",cwd=at); time.sleep(2)
-          ask("setBreakpoints",source={"path":at+"/main.cpp"},breakpoints=[{"line":4}]); time.sleep(1)
-          ask("configurationDone"); time.sleep(40)
-          p.kill()
-          '@ | Out-File -Encoding ascii dap.py
-          wsl --install -d Ubuntu-24.04 --no-launch
-          wsl -d Ubuntu-24.04 -u root --exec sh -c "apt-get update -q >/dev/null; apt-get install -qy g++ gdb >/dev/null; uname -a"
-          wsl -d Ubuntu-24.04 -u root --exec sh -c "tr -d '\r' < dap.py > /tmp/dap.py; python3 /tmp/dap.py; echo ======; DEBUGINFOD_URLS= python3 /tmp/dap.py"
+          python3 dap.py "/tmp/wt" "/tmp/wt"
+          python3 dap.py "/tmp/w t" "/tmp/w\\ t"
+          python3 dap.py "/tmp/w t" '"/tmp/w t'
+          sed -n '/^def launch/,$p' /usr/share/gdb/python/gdb/dap/launch.py
+          grep -n -A25 'def exec_and_expect_stop\|def exec_and_log' /usr/share/gdb/python/gdb/dap/*.py
