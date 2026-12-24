@@ -1,0 +1,73 @@
+/* A chip made up for the tests, its pins written as a Rockchip's are. */
+#include <dt-bindings/gpio/gpio.h>
+
+/ {
+	#address-cells = <2>;
+	#size-cells = <2>;
+
+	soc {
+		#address-cells = <2>;
+		#size-cells = <2>;
+		compatible = "simple-bus";
+		ranges;
+
+		uart2: serial@ff1a0000 {
+			compatible = "snps,dw-apb-uart";
+			reg = <0x0 0xff1a0000 0x0 0x100>;
+			pinctrl-names = "default";
+			pinctrl-0 = <&uart2_xfer>;
+			status = "disabled";
+		};
+
+		i2c1: i2c@ff110000 {
+			compatible = "rockchip,rk3399-i2c";
+			reg = <0x0 0xff110000 0x0 0x1000>;
+			#address-cells = <1>;
+			#size-cells = <0>;
+			pinctrl-names = "default";
+			pinctrl-0 = <&i2c1_xfer>;
+			status = "disabled";
+		};
+	};
+
+	pinctrl: pinctrl {
+		compatible = "rockchip,rk3399-pinctrl";
+		#address-cells = <2>;
+		#size-cells = <2>;
+		ranges;
+
+		gpio0: gpio@ff720000 {
+			compatible = "rockchip,gpio-bank";
+			reg = <0x0 0xff720000 0x0 0x100>;
+			gpio-controller;
+			#gpio-cells = <2>;
+		};
+
+		gpio4: gpio@ff790000 {
+			compatible = "rockchip,gpio-bank";
+			reg = <0x0 0xff790000 0x0 0x100>;
+			gpio-controller;
+			#gpio-cells = <2>;
+		};
+
+		pcfg_pull_up: pcfg-pull-up {
+			bias-pull-up;
+		};
+
+		uart2 {
+			uart2_xfer: uart2-xfer {
+				rockchip,pins =
+					<4 19 1 &pcfg_pull_up>,
+					<4 20 1 &pcfg_pull_up>;
+			};
+		};
+
+		i2c1 {
+			i2c1_xfer: i2c1-xfer {
+				rockchip,pins =
+					<4 1 1 &pcfg_pull_up>,
+					<4 2 1 &pcfg_pull_up>;
+			};
+		};
+	};
+};

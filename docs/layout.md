@@ -318,6 +318,7 @@ the editor (blit), but App: the engines, models and views its features use, the 
 - `dejagnutests.cpp, dejagnutests.hpp`: DejaGnu's tests for the Tests tab, with what GCC's test suites put in them (gcc, g++, gfortran, libstdc++, libgomp ...)
 - `devicedesk.cpp, devicedesk.hpp`: The desk: who is using each piece of hardware, one owner at a time.
 - `devicelist.cpp, devicelist.hpp`: The hardware on the desk as one list (the Devices tab, appdevices.cpp)
+- `devicetree.cpp, devicetree.hpp`: A devicetree as its sources make it
 - `diagram.cpp, diagram.hpp`: Mermaid diagrams drawn as pictures, for the Markdown preview.
 - `diagramlang.cpp, diagramlang.hpp`: Diagrams written in other languages than Mermaid's (PlantUML, D2, C4's macros), said again as Mermaid sources, which blit lays out and draws itself (diagram....
 - `diagrampage.hpp`: A feature's diagrams, as a diagram tab shows them (appdiagramview.cpp)
@@ -330,6 +331,11 @@ the editor (blit), but App: the engines, models and views its features use, the 
 - `doclib.cpp, doclib.hpp`: The document library (milestone 12)
 - `docpdf.cpp, docpdf.hpp`: A Markdown document set on pages, as a PDF (docpdf.cpp)
 - `docstub.cpp, docstub.hpp`: Documentation comments written from a function's signature
+- `dtfind.cpp, dtfind.hpp`: The devicetrees of a folder, and one read
+- `dtpinrules.cpp`: How each pin controller writes a pin in a devicetree (dtpins.hpp), as data, and the reading of its JSON, a project's .blit/pins.json too.
+- `dtpins.cpp, dtpins.hpp`: The chip's pins as a devicetree uses them
+- `dtschematic.cpp, dtschematic.hpp`: A devicetree's pins held against the board's schematic
+- `dtview.cpp, dtview.hpp`: A devicetree as a tab's text (chipviews.hpp's ChipText)
 - `dumpplace.cpp, dumpplace.hpp`: Where in its flash a board's firmware keeps the dump of its last crash (dumpflash.hpp), of what the project says the flash holds (flashlayout.hpp).
 - `dwarfwords.cpp, dwarfwords.hpp`: DWARF's numbers in words
 - `editorconfig.cpp, editorconfig.hpp`: .editorconfig (editorconfig.org's specification, 0.17)
@@ -815,6 +821,7 @@ the editor (blit): App and its features (app*.cpp, one file per feature), and ma
 - `appdesktopfeature.cpp`: Living on a desktop (appdesktop.hpp)
 - `appdevdocs.cpp, appdevdocs.hpp`: "Download a DevDocs set…" (appdevdocs.cpp)
 - `appdevices.cpp, appdevices.hpp`: The Devices tab ("Show the devices", appdevices.cpp)
+- `appdevicetree.cpp, appdevicetree.hpp`: "Show the devicetree", "Show the devicetree's pins" and "Check the devicetree against the schematic (KiCad)" (appdevicetree.cpp)
 - `appdeviceupdate.cpp, appdeviceupdate.hpp`: Device updates (appdeviceupdate.cpp)
 - `appdiag.cpp, appdiag.hpp`: What blit says about itself (appdiag.cpp)
 - `appdiagramrun.cpp, appdiagramrun.hpp`: "Run the state machine" and "Check the timing diagram" (appdiagramrun.cpp)

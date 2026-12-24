@@ -67,6 +67,7 @@
 #include "appflashwear.hpp"
 #include "appfloorplan.hpp"
 #include "appkicadprobe.hpp"
+#include "appdevicetree.hpp"
 #include "appnetlist.hpp"
 #include "appfpgaresults.hpp"
 #include "appfpgause.hpp"
@@ -1532,6 +1533,7 @@ bool App::save() {
         hdl().hdl_list_check(path);  // (a Verilog file list: checked again)
         bus_regs().agree_file(path, true);  // (a source, a header, a register map: the registers held against each other again)
         kicad_probe().saved(path);    // (a board's drawing, a signal's way across it: read again)
+        devicetree().saved(path);     // (the devicetree it is a part of: read again)
         design_graphs().saved(path);  // (what the build reads, what the constraints cover: drawn again)
         lsp().lens_saved();        // (and what refers to what counted again)
         testing().saved(path);    // (the tests run again, when that is on)
@@ -3429,6 +3431,7 @@ void App::on_key(const SDL_KeyboardEvent& k) {
         if (fpga_runs().timing_key(k)) return;  // the Timing tab: Enter, gd, g w, g s (apptiming.cpp)
         if (flash_wear().key(k)) return; // a flash's wear: h j k l, w, c, t, r (appflashwear.cpp)
         if (kicad_probe().key(k)) return;  // a board's drawing: Tab, /, Enter, t, z, L (appkicadprobe.cpp)
+        if (devicetree().key(k)) return;   // the devicetree's tabs: Enter, b, a, o, e, p, t, s (appdevicetree.cpp)
         if (floorplan().key(k)) return;  // the floorplan: h j k l, Enter, c, [ ], m, n, b, / (appfloorplan.cpp)
         if (netlist().key(k)) return;  // a vendor's schematic: h j k l, Enter, a, < >, m, n, t, / (appnetlist.cpp)
         if (fpga_reports().key(k)) return; // a report: Enter, a table, or the word's place in the design (appreport.cpp)

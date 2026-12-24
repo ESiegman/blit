@@ -48,6 +48,7 @@
 #include "appfpgagen.hpp"
 #include "appkicad.hpp"
 #include "appkicadprobe.hpp"
+#include "appdevicetree.hpp"
 #include "appmutation.hpp"
 #include "appspice.hpp"
 #include "appulp.hpp"
@@ -568,7 +569,8 @@ struct App::Lent final : AppCore {
         app.qf_open();
     }
     void problems(u64* set, const std::string& title, std::vector<BuildProblem> found) override {
-        if (!*set) *set = app.next_doc_id_++;
+        if (*set) app.build_forget(*set);
+        else *set = app.next_doc_id_++;
         app.builds().build_crashes(*set, title, std::move(found));
     }
     void forget_problems(u64 set) override { app.build_forget(set); }
@@ -2173,6 +2175,7 @@ struct App::Features {
     MutationFeature mutation{core, core, core, core, core, core};
     KicadFeature kicad{core, core, core, core, core};
     KicadProbeFeature kicad_probe{kicad, core, core, core, core, core, core, core};
+    DevicetreeFeature devicetree{kicad, core, core, core, core, core, core};
     CxxToolsFeature cxx_tools{core, core, core, core, core, core, core, core, core, core};
     CppDepthFeature cpp_depth{core, core, core, core, core, core, core, core, core};
     SlowBuildFeature slow_builds{core, core, core, core, core};
@@ -2377,6 +2380,7 @@ AsmFeature& App::assembly() { return features().assembly; }
 MutationFeature& App::mutation() { return features().mutation; }
 KicadFeature& App::kicad() { return features().kicad; }
 KicadProbeFeature& App::kicad_probe() { return features().kicad_probe; }
+DevicetreeFeature& App::devicetree() { return features().devicetree; }
 CxxToolsFeature& App::cxx_tools() { return features().cxx_tools; }
 CppDepthFeature& App::cpp_depth() { return features().cpp_depth; }
 SlowBuildFeature& App::slow_builds() { return features().slow_builds; }
@@ -2667,6 +2671,7 @@ std::vector<const char*> App::features_busy() const {
     std::vector<const char*> out;
     if (!features_) return out;
     if (features_->kicad.busy() || features_->kicad_probe.busy()) out.push_back("kicad");
+    if (features_->devicetree.busy()) out.push_back("devicetree");
     if (features_->compiler_defs.busy()) out.push_back("compiler definitions");
     if (features_->mutation.busy()) out.push_back("mutation results");
     return out;
