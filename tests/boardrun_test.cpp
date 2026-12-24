@@ -11,6 +11,7 @@
 
 #include "boardsim.hpp"
 #include "dtfind.hpp"
+#include "gdbpacket.hpp"
 
 using namespace blit;
 
@@ -239,10 +240,10 @@ static void qemu() {
           "-chardev socket,id=blit0,path=/t/blit0,server=on,wait=off -serial chardev:blit0 -device tmp105,bus=i2c");
     check("a packet", gdb_packet("Z2,20000010,1"), "$Z2,20000010,1#98");
     std::string in = "+$OK#9a+$T05thr", body;
-    check("the next one", gdb_next(&in, &body) ? body : "none", "OK");
-    check("half of one", gdb_next(&in, &body) ? body : "none", "none");
+    check("the next one", gdb_packet_next(&in, &body) ? body : "none", "OK");
+    check("half of one", gdb_packet_next(&in, &body) ? body : "none", "none");
     in += "ead:01;#07";
-    check("the rest of it", gdb_next(&in, &body) ? body : "none", "T05thread:01;");
+    check("the rest of it", gdb_packet_next(&in, &body) ? body : "none", "T05thread:01;");
 }
 
 static void command_line() {

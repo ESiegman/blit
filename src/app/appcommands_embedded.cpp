@@ -36,6 +36,7 @@
 #include "appkicadprobe.hpp"
 #include "appboardsim.hpp"
 #include "appdevicetree.hpp"
+#include "apphostlogic.hpp"
 #include "apphandoff.hpp"
 #include "appmemmap.hpp"
 #include "apppacks.hpp"
@@ -79,6 +80,14 @@ BLIT_COMMANDS(Embedded, 2500) {
     cmds.own("Check the devicetree against the schematic (KiCad)", {}, [this] { devicetree().against_schematic(); });
     cmds.own("Make a Renode board from the devicetree", {}, [this] { board_sim().make(); });
     cmds.own("Run a board script\xE2\x80\xA6", {}, [this] { board_sim().run(); });
+    cmds.own("Run the logic here, its hardware calls on the board", {}, [this] { host_logic().run(); });
+    cmds.own("Replay the recorded hardware calls\xE2\x80\xA6", {}, [this] { host_logic().replay(); });
+    cmds.own("Set up logic to run here, its hardware on the board\xE2\x80\xA6", {}, [this] { host_logic().set_up(); });
+    cmds.own("Choose the logic that runs here\xE2\x80\xA6", {}, [this] { host_logic().choose(); });
+    cmds.own("Edit the logic that runs here", {}, [this] { host_logic().edit(); });
+    cmds.own("Show the hardware calls", {}, [this] { host_logic().show(); });
+    cmds.own("Keep the recording of the hardware calls\xE2\x80\xA6", {}, [this] { host_logic().keep(); });
+    cmds.own("Stop the logic and let go of the board", {}, [this] { host_logic().stop(); });
     cmds.own("Find the pack for this chip\xE2\x80\xA6", {}, [this] { packs().find(); });
     cmds.own("Add a library to the project\xE2\x80\xA6", {}, [this] { fw_libs().add(); });  // (PlatformIO, Arduino, ESP-IDF: appfwlibs.cpp)
     // Serial monitors: a terminal tab whose program is the device on a port (appserial.cpp).

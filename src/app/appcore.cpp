@@ -55,6 +55,7 @@
 #include "appkicadprobe.hpp"
 #include "appboardsim.hpp"
 #include "appdevicetree.hpp"
+#include "apphostlogic.hpp"
 #include "appmutation.hpp"
 #include "appspice.hpp"
 #include "appulp.hpp"
@@ -2304,6 +2305,7 @@ struct App::Features {
     CxxLayoutFeature cxx_layouts{core, core, core, core};
     DevicetreeFeature devicetree{kicad, core, core, core, core, core, core};
     BoardSimFeature board_sim{core, core, core, core, core, core};
+    HostLogicFeature host_logic{core, core, core, core, core, core, core, core, core};
     CxxToolsFeature cxx_tools{core, core, core, core, core, core, core, core, core, core};
     ClangFeature clang_tools{core, core, core, core, core, core, core, core, core};
     SpeedFeature speed{core, core, core, core, core, clang_tools};
@@ -2541,6 +2543,7 @@ KicadProbeFeature& App::kicad_probe() { return features().kicad_probe; }
 CxxLayoutFeature& App::cxx_layouts() { return features().cxx_layouts; }
 DevicetreeFeature& App::devicetree() { return features().devicetree; }
 BoardSimFeature& App::board_sim() { return features().board_sim; }
+HostLogicFeature& App::host_logic() { return features().host_logic; }
 CxxToolsFeature& App::cxx_tools() { return features().cxx_tools; }
 CppDepthFeature& App::cpp_depth() { return features().cpp_depth; }
 SlowBuildFeature& App::slow_builds() { return features().slow_builds; }
@@ -2871,6 +2874,7 @@ std::vector<const char*> App::features_busy() const {
     if (features_->cxx_layouts.busy()) out.push_back("C++ layouts");
     if (features_->devicetree.busy()) out.push_back("devicetree");
     if (features_->rule_checks.busy()) out.push_back("rule checks");
+    if (features_->host_logic.busy()) out.push_back("logic run here");
     if (features_->compiler_defs.busy()) out.push_back("compiler definitions");
     if (features_->mutation.busy()) out.push_back("mutation results");
     if (plugins().script_plots_busy()) out.push_back("plots in panels");
