@@ -15,6 +15,7 @@
 #include "build.hpp"
 #include "engine.hpp"
 #include "remote.hpp"
+#include "strutil.hpp"
 
 namespace blit {
 
@@ -64,7 +65,7 @@ std::vector<std::string> unhex(std::string_view hex) {
 // project puts folders before or after is that, around the PATH of what
 // starts there (`base`: blit's own, or the agent's), not the login shell's
 // in its place.
-std::vector<std::string> beyond(const std::vector<std::string>& base, const std::vector<std::string>& login, const std::vector<std::string>& proj) {
+std::vector<std::string> beyond(const std::vector<std::string>& base, const std::vector<std::string>& login, const std::vector<std::string>& proj, std::vector<std::string>* path) {
     std::vector<std::string> out;
     auto value = [](const std::vector<std::string>& env, std::string_view name) {
         for (const std::string& e : env)
@@ -79,6 +80,9 @@ std::vector<std::string> beyond(const std::vector<std::string>& base, const std:
             const std::string was = value(login, "PATH"), now = e.substr(5), own = value(base, "PATH");
             if (const size_t at = was.empty() ? std::string::npos : now.find(was); at != std::string::npos && !own.empty()) {
                 out.push_back("PATH=" + now.substr(0, at) + own + now.substr(at + was.size()));
+                for (const std::string& part : {now.substr(0, at), now.substr(at + was.size())})
+                    for (const std::string_view d : str_split(part, ':'))
+                        if (!d.empty()) path->emplace_back(d);
                 continue;
             }
         }
@@ -161,7 +165,7 @@ void ask(const std::string& root, unsigned gen, unsigned wait_ms) {
                             : ex.timed_out ? std::string("its shell took too long")
                                            : said.empty() ? std::string("its shell said nothing") : said.substr(said.rfind('\n') == std::string::npos ? 0 : said.rfind('\n') + 1);
             } else {
-                got.vars = beyond(unhex(base), unhex(login), unhex(proj));
+                got.vars = beyond(unhex(base), unhex(login), unhex(proj), &got.path);
                 got.all = unhex(base);  // (what starts there, with the project's over it)
                 for (const std::string& v : got.vars) {
                     const std::string_view name = std::string_view(v).substr(0, v.find('=') + 1);
@@ -237,7 +241,7 @@ std::string project_env_root(const std::string& dir) {
 }
 
 ProjectEnv project_env(const std::string& dir, unsigned wait_ms) {
-    if (dir.empty()) return {true, {}, {}, {}};
+    if (dir.empty()) return {true, {}, {}, {}, {}};
     const std::string root = project_env_root(dir);
     std::string host, there;
     const std::string now = split_remote(root, &host, &there) ? std::string() : stamp(root);
@@ -290,6 +294,8 @@ ProjectEnv project_env(const std::string& dir, unsigned wait_ms) {
                     if (split_remote(root, &h, &p) || !own) continue;
                     prior = own;
                 }
+                for (const std::string_view d : str_split(value, ':'))
+                    if (name == "PATH" && !d.empty()) out.path.emplace_back(d);
                 value += prior.empty() ? std::string() : ":" + prior;
             }
             for (std::vector<std::string>* list : {&out.vars, &out.all}) {

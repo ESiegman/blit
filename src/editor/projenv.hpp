@@ -20,6 +20,7 @@ struct ProjectEnv {
     bool ready = false;              // asked and answered (or given up on: see error)
     std::vector<std::string> vars;   // "NAME=value": what the folder adds to a login shell there (a PATH it puts folders around: those around blit's own)
     std::vector<std::string> all;    // what starts there has, with those over it (for $VAR in run.json)
+    std::vector<std::string> path;   // the folders it puts on the PATH, its own choices for the project (project_env_overlay) with them
     std::string error;               // why it could not be asked ("" if it was)
 };
 

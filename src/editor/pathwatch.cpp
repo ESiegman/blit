@@ -92,7 +92,7 @@ struct PathWatch::Shared {
     PathWatchSpec spec;
     std::mutex mu;
     std::condition_variable cv;
-    bool leave = false, fresh = false, heard = false;  // (mu)
+    bool leave = false, fresh = false, heard = false, underway = false;  // (mu)
     std::vector<FileChange> changes;                   // (mu)
     std::stop_source stop;
 
@@ -162,7 +162,10 @@ bool PathWatch::Shared::watch_file(Stamp told) {
             }
             if (now.kind == 1 && folder) w.file(spec.path);  // (a new file under the name: it is watched itself)
         }
-        begun = true;
+        if (!std::exchange(begun, true)) {
+            std::lock_guard lock(mu);
+            underway = true;
+        }
         if (first) {
             const u64 quiet = static_cast<u64>(spec.quiet_ms) * 1'000'000;
             if (t - since >= quiet || (!spec.ready && t - first >= static_cast<u64>(kMostHeld) * 1'000'000)) {
@@ -201,7 +204,7 @@ bool PathWatch::Shared::watch_folder(bool made) {
         std::lock_guard lock(mu);
         heard = true;
     } else if (spec.recursive) {
-        snaps.seed(root, {}, kMostEntries, stop.get_token());
+        snaps.seed(root, spec.skip, kMostEntries, stop.get_token());
         for (const std::string& d : snaps.under(root))
             if (d != root) w.add(d);
         // (What changed in one between its look and its watch: looked at again below.)
@@ -214,9 +217,14 @@ bool PathWatch::Shared::watch_folder(bool made) {
     const auto ours = [&](const std::string& dir) {
         if (dir == root) return true;
         if (!spec.recursive || dir.size() <= root.size() || !dir.starts_with(root)) return false;
-        return !(dir.substr(root.size()) + "/").contains("/.git/");
+        const std::string in = dir.substr(root.size()) + "/";
+        return !in.contains("/.git/") && std::ranges::none_of(spec.skip, [&](const std::string& s) { return in.contains("/" + s + "/"); });
     };
     bool again = spec.recursive || made;  // the first time round: every folder
+    {
+        std::lock_guard lock(mu);
+        underway = true;
+    }
     while (wait(kLookThereMs)) {
         std::vector<std::string> dirs;
         const auto gather = [&] {
@@ -292,6 +300,11 @@ PathWatch::~PathWatch() {
 std::vector<FileChange> PathWatch::take() {
     std::lock_guard lock(s_->mu);
     return std::exchange(s_->changes, {});
+}
+
+bool PathWatch::watching() const {
+    std::lock_guard lock(s_->mu);
+    return s_->underway;
 }
 
 bool PathWatch::news() {

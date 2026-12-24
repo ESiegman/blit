@@ -92,6 +92,7 @@ target_sources(blit PRIVATE
   checkpointdesign.cpp
   citations.cpp
   classdiagram.cpp
+  cleanenv.cpp
   cmakeproj.cpp
   compdefs.cpp
   compdefs_gccmd.cpp
@@ -400,6 +401,9 @@ target_sources(blit PRIVATE
   rtlcheck.cpp
   rtleval.cpp
   rtlfuzz.cpp
+  taskfiles.cpp
+  taskplan.cpp
+  taskwatch.cpp
   tbgen.cpp
   tbreplay.cpp
   rtlmodel.cpp
@@ -420,6 +424,7 @@ target_sources(blit PRIVATE
   sequence.cpp
   seqtrace.cpp
   serialtab.cpp
+  servicewait.cpp
   stopjson.cpp
   stoprecord.cpp
   share.cpp

@@ -219,6 +219,8 @@ Quick lookup for the most common targets:
 | Terminals | src/core/term.* (xterm parser), src/agentcore/pty.*, src/app/appterm.cpp, appterms.cpp |
 | Debugger | src/editor/dap.*, debugger.*, debugtext.* (parsing), src/app/appdebug.cpp, appdebugview.cpp |
 | Build, run, tasks | src/editor/build.*, cmakeproj.*, vscode.*, engine.*; src/app/appbuild.cpp, appcmake.cpp |
+| Task runners' files (just, pixi) as the Build tab's tasks | src/editor/taskfiles.* (each runner a reader), TOML by src/base/toml.* |
+| What a task needs first, services waited for, tasks run again as files change, clean runs | src/editor/taskplan.* (the order), servicewait.* (whether one answers), taskwatch.* (globs, bursts), cleanenv.* (the copy, its shell script, why it failed); all run by src/editor/builds.cpp (`needs_first`, `chain_step`, `watch_look`, `run_clean`) |
 | What makes a build slow (critical path, headers timed, files grown, precompiled headers and unity builds) | src/editor/ninjalog.* (Ninja's log and its tools' output), slowbuild.* (the costs and the page; each compiler's precompiled headers and each build system's lines are rows of tables), buildkeep.* and src/core/compiletimes.* (each file's time at each commit), src/app/appslowbuild.cpp (runs Ninja's tools and the compiler) |
 | Tests: what a runner lists and how a run went; a compiler's suites and their failed checks | src/editor/tests.* (the table of runners, a `TestAdapter` for each kind), cargotests.*, jstests.*; littests.*, dejagnutests.* (a `SuiteKind` too: checkfail.*); src/app/apptest.cpp, apptestchecks.cpp |
 | Tests' expected files that changed: found, diffed, accepted or not | src/editor/goldenfiles.*; src/app/apptestgolden.cpp |
