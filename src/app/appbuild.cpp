@@ -30,6 +30,7 @@
 #include "appmatlab.hpp"
 #include "appsv.hpp"
 #include "appfpgaresults.hpp"
+#include "apphdl.hpp"
 #include "appslurm.hpp"
 #include "appsim.hpp"
 #include "appfuzz.hpp"
@@ -449,6 +450,7 @@ void App::build_forget(u64 doc) {
 bool App::build_first_busy() const { return buildui_ && buildui_->builds.build_first_busy(); }
 int App::build_wait_ms() const { return buildui_ ? buildui_->builds.build_wait_ms() : -1; }
 void App::build_found(u64 doc, std::vector<BuildProblem> found) {
+    hdl().hdl_problems_original(&found);  // (those in Verilog that other sources made: at the lines they came from, apphdlgen.cpp)
     const u32 hidden = fpga_msgs().hide(&found);  // (those the project's rules hide: appfpgamsg.cpp)
     buildui_->builds.build_found(doc, std::move(found));
     buildui_->builds.build_hidden(doc, hidden);

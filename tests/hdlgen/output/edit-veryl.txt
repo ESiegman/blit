@@ -1,0 +1,14 @@
+Error:   × veryl check failed
+
+Error: undefined_identifier (https://doc.veryl-lang.org/book/07_appendix/02_semantic_error.html#undefined_identifier)
+
+  × "totl" is undefined
+    ╭─[@ROOT@/src/counter.veryl:16:22]
+ 15 │         } else if en {
+ 16 │             value += totl;
+    ·                      ──┬─
+    ·                        ╰── Error location
+ 17 │         }
+    ╰────
+  help: 
+

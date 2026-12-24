@@ -1010,6 +1010,7 @@ Show the UVM TLM connections -- Draws which UVM components' ports are connected.
 Show the UVM class hierarchy -- Draws the design's UVM classes and what each extends.
 Show the UVM factory overrides -- Shows which UVM types the factory replaces, and with what.
 Show the VIO probes -- Shows the VIO's inputs in the FPGA and sets its outputs.
+Show the Verilog made from this line, or its source -- Goes from a line of Veryl, Amaranth or SpinalHDL to the Verilog made from it, and back.
 Show the Vulkan spec's statement of the picked problem's VUID -- Shows what the Vulkan specification says about the validation error picked in Problems.
 Show the agent's messages as a sequence diagram -- Draws the last messages between blit and its agent on the other machine as a sequence diagram.
 Show the architecture's rules -- Lists what breaks the rules of layers.toml, what each layer uses, and the files in no layer.

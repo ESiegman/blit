@@ -29,6 +29,7 @@
 #include "filelist.hpp"
 #include "frame.hpp"
 #include "fsm.hpp"
+#include "hdlgen.hpp"
 #include "hdlindex.hpp"
 #include "hdlyosys.hpp"
 #include "fsio.hpp"
@@ -135,6 +136,15 @@ bool HdlFeature::hdl_sources(HdlSources* out) {
         out->files = hdl_far_files();
         out->root = is_remote(here) ? here.substr(0, here.rfind('/')) : *proot;
         if (out->files.empty()) return status_.notify("No Verilog, SystemVerilog or VHDL files in " + out->root + ", and no file list (files.f) in the working folder", 1), false;
+    } else if (const std::vector<std::string> made = here.empty() || !hdl_source_name(here) ? hdl_generated() : std::vector<std::string>(); !made.empty()) {
+        // (the Verilog that Veryl, Amaranth or SpinalHDL made of the project's sources: the
+        // index's, so that a module two of them have is read once)
+        out->root = proot ? *proot : here.substr(0, here.rfind('/'));
+        std::set<std::string> used;
+        if (const std::shared_ptr<const HdlIndex> ix = hdl_index_now())
+            for (const auto& [name, m] : ix->modules) used.insert(m.at.file);
+        for (const std::string& f : made)
+            if (used.contains(f)) out->files.push_back(f);
     } else {
         const std::string dir = here.empty() ? (workspace_.open_folder() ? *workspace_.open_folder() : workspace_.default_workdir()) : here.substr(0, here.rfind('/'));
         out->root = dir;
@@ -154,6 +164,10 @@ bool HdlFeature::hdl_sources(HdlSources* out) {
                 }
         if (out->top.empty()) out->top = module_of_text(text);
     }
+    if (const Doc* d = docs_.front_doc(); out->top.empty() && hdl_original(*d))  // (a source it was made from: of the modules made from the one here, one that nothing instantiates first)
+        if (const HdlView v = hdl_view(); v.from)
+            for (const HdlModule* m : v.from->made_here(here, static_cast<u32>(d->ed.buf.line_of(d->ed.cursor()) + 1)))
+                if (hdl_source_name(m->at.file) && (out->top.empty() || std::ranges::find(v.ix->tops, m->name) != v.ix->tops.end())) out->top = m->name.substr(m->name.starts_with('\\') ? 1 : 0);
     return true;
 }
 
@@ -821,6 +835,7 @@ bool HdlFeature::schematic_key(const SDL_KeyboardEvent& k) {
             file = src_path(v, file);
             // (its case item: the state's name and a colon, after the declaration)
             std::string text;
+            if (hdl_frontend_of(file)) return hdl_go_name(source_module(f.module), f.signal, file, line, col);
             const std::string& name = f.states[static_cast<size_t>(v.state)].name;
             if (hdl_text(file, &text)) {
                 u32 ln = 1;
@@ -833,13 +848,13 @@ bool HdlFeature::schematic_key(const SDL_KeyboardEvent& k) {
                             const bool start = p == 0 || !(std::isalnum(static_cast<unsigned char>(l[p - 1])) || l[p - 1] == '_');
                             size_t q = p + name.size();
                             while (q < l.size() && (l[q] == ' ' || l[q] == '\t')) ++q;
-                            if (start && q < l.size() && l[q] == ':' && (q + 1 >= l.size() || l[q + 1] != ':')) return void(docs_.go_to(file, ln, static_cast<u32>(p + 1)));
+                            if (start && q < l.size() && l[q] == ':' && (q + 1 >= l.size() || l[q + 1] != ':')) return hdl_go(file, ln, static_cast<u32>(p + 1));
                         }
                     ++ln;
                     at = nl + 1;
                 }
             }
-            docs_.go_to(file, line, col);  // (no case item found: its declaration)
+            hdl_go(file, line, col);  // (no case item found: its declaration)
         };
         if (v.g) {
             v.g = false;
@@ -883,12 +898,14 @@ bool HdlFeature::schematic_key(const SDL_KeyboardEvent& k) {
         if (k.key == SDLK_D && !shift && v.sch && v.lit >= 0) {  // gd: the chosen one's source
             std::string file;
             u32 line = 0, col = 0;
-            if (!netlist_src(v.sch->nodes[static_cast<size_t>(v.lit)].src, &file, &line, &col)) {
+            const SchNode& n = v.sch->nodes[static_cast<size_t>(v.lit)];
+            if (!netlist_src(n.src, &file, &line, &col)) {
                 status_.notify("No source place for it in the netlist", 1);
                 return true;
             }
             file = src_path(v, file);
-            docs_.go_to(file, line, col);
+            if (const NlModule* m = shown_module(v)) hdl_go_name(source_module(m->name), n.name, file, line, col);
+            else hdl_go(file, line, col);
             return true;
         }
         return true;
@@ -995,7 +1012,7 @@ bool HdlFeature::schematic_key(const SDL_KeyboardEvent& k) {
 
 void HdlFeature::schematic_here() {
     std::string module, name;
-    if (hdl_name_here(&module, &name, true)) schematic_open(false, {}, module, name);
+    if (hdl_name_here(&module, &name, true)) schematic_open(false, {}, module.substr(module.starts_with('\\') ? 1 : 0), name);
 }
 
 void HdlFeature::schematic_cone(SchView& v, bool fresh) {

@@ -47,6 +47,7 @@ struct HdlDriverRow {
     u8 kind = 0;
     std::string item, file;
     u32 line = 0, col = 0;
+    bool own = false;  // one of its module's own lines
 };
 
 // The design's sources, as yosys reads them (HdlFeature::hdl_sources).
@@ -56,6 +57,9 @@ struct HdlSources {
     std::string top;   // (empty: the one yosys finds)
     bool listed = false;  // (from the project's file list)
 };
+
+// Whether a tab is a source of one of the languages that write Verilog (apphdlgen.cpp).
+bool hdl_original(const Doc& d);
 
 class HdlFeature {
 public:
@@ -81,6 +85,9 @@ public:
     void hdl_connect_ports(bool all);
     void hdl_wave_add(const std::string& module, const std::string& name);
     void hdl_wave_add_here();
+    // The sources a design's Verilog was made from (Veryl's, Amaranth's, SpinalHDL's; apphdlgen.cpp, hdlgen.hpp).
+    void hdl_made_here();                                              // "Show the Verilog made from this line"
+    void hdl_problems_original(std::vector<struct BuildProblem>* found);  // problems in generated Verilog, put where it came from
     void hdl_net_done();  // (yosys's netlist for hdl_drivers come)
     bool hdl_net_busy() const;
     void hdl_cdc_show();   // "Show the clock domains and their crossings" (apphdlcdc.cpp)
@@ -108,6 +115,19 @@ public:
     void hdl_blocks_show(const std::string& module = {});  // "Show the block diagram" (hdlblocks.hpp): the module the cursor is in, else the top  // "Show which interrupts and tasks share which globals" (irqshare.hpp)  // "Show the energy per region" (energy.hpp)
 
 private:
+    struct HdlView {
+        std::shared_ptr<const HdlIndex> ix;
+        std::shared_ptr<const class HdlOrigins> from;  // (null: the design is its own source)
+    };
+    struct HdlGenUi;
+    HdlGenUi* hdl_gen();
+    std::vector<std::string> hdl_generated();
+    HdlView hdl_view();  // the design as its waves and its hierarchy see it
+    bool hdl_far_view(HdlView* v);
+    void hdl_go(const std::string& file, u32 line, u32 col);  // (a place of the design: in its original, where it has one)
+    void hdl_go_name(const std::string& module, const std::string& name, const std::string& file, u32 line, u32 col);
+    bool hdl_original_names(std::vector<std::pair<std::string, std::string>>* out, bool instances = false);
+    void hdl_wave_add_any(const std::vector<std::pair<std::string, std::string>>& which);
     struct HdlCheckUi;
     struct HdlCdcUi;
     struct HdlBitsUi;
@@ -167,6 +187,7 @@ private:
     std::shared_ptr<SchUi> schui_;
     std::shared_ptr<struct HdlNetUi> hdlnet_;  // gD through the design: yosys's runs
     std::shared_ptr<HdlUi> hdl_;
+    std::shared_ptr<HdlGenUi> gen_;
 };
 
 }  // namespace blit

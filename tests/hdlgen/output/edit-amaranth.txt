@@ -1,0 +1,17 @@
+Traceback (most recent call last):
+  File "@ROOT@/counter.py", line 42, in <module>
+    f.write(verilog.convert(Top()))
+            ~~~~~~~~~~~~~~~^^^^^^^
+  File "@ROOT@/.venv/lib/python3.13/site-packages/amaranth/back/verilog.py", line 60, in convert
+    fragment = _ir.Fragment.get(elaboratable, platform)
+  File "@ROOT@/.venv/lib/python3.13/site-packages/amaranth/hdl/_ir.py", line 63, in get
+    new_obj = obj.elaborate(platform)
+  File "@ROOT@/.venv/lib/python3.13/site-packages/amaranth/hdl/_dsl.py", line 694, in elaborate
+    fragment.add_subfragment(Fragment.get(submodule, platform), name, src_loc=src_loc)
+                             ~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^
+  File "@ROOT@/.venv/lib/python3.13/site-packages/amaranth/hdl/_ir.py", line 63, in get
+    new_obj = obj.elaborate(platform)
+  File "@ROOT@/counter.py", line 18, in elaborate
+    m.d.sync += value.eq(value + totl)
+                                 ^^^^
+NameError: name 'totl' is not defined
