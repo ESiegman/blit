@@ -98,13 +98,12 @@ bool variant_switch(std::string_view text, std::string_view comment, const Varia
         for (const VariantBlock::Variant& v : b.variants)
             if (i >= v.from && i < v.to) of = &v;
         if (of && l.find_first_not_of(" \t\r") != std::string::npos) {
-            const bool off = commented(l, comment, col);
-            if (of->name == name && off) {  // (in: the comment and a space after it taken out)
-                l.erase(col, comment.size());
-                if (l.size() > col && l[col] == ' ') l.erase(col, 1);
-            } else if (of->name != name && !off) {  // (out: at the block's column)
-                if (l.size() < col) l.resize(col, ' ');
-                l.insert(col, std::string(comment) + " ");
+            const size_t at = std::min(col, lead(l).size());  // (the block's column, or where a line indented less starts)
+            if (of->name == name && !of->active && commented(l, comment, col)) {  // (in: the comment and a space after it taken out)
+                l.erase(at, comment.size());
+                if (l.size() > at && l[at] == ' ') l.erase(at, 1);
+            } else if (of->name != name && of->active) {  // (out: its own comments too, or they would come back as code)
+                l.insert(at, std::string(comment) + " ");
             }
         }
         *lines += l + "\n";
@@ -114,11 +113,12 @@ bool variant_switch(std::string_view text, std::string_view comment, const Varia
 
 std::string variant_wrap(std::string_view lines, std::string_view comment, const std::string& a, const std::string& b) {
     const std::vector<std::string_view> ls = lines_of(lines);
-    size_t col = std::string::npos;
-    for (const std::string_view l : ls)
-        if (l.find_first_not_of(" \t\r") != std::string_view::npos) col = std::min(col, lead(l).size());
-    if (col == std::string::npos) col = 0;
-    const std::string indent = ls.empty() ? std::string() : std::string(lead(ls.front()).substr(0, std::min(col, lead(ls.front()).size())));
+    // (The markers as far in as the line of code indented least: that is
+    // where the comments go, and where a switch looks for them.)
+    const auto blank = [](std::string_view l) { return l.find_first_not_of(" \t\r") == std::string_view::npos; };
+    const auto least = std::ranges::min_element(ls, {}, [&](std::string_view l) { return blank(l) ? std::string_view::npos : lead(l).size(); });
+    const std::string indent = least == ls.end() || blank(*least) ? std::string() : std::string(lead(*least));
+    const size_t col = indent.size();
     const std::string c(comment);
     std::string out = indent + c + " @variant " + a + "\n";
     for (const std::string_view l : ls) out += std::string(l) + "\n";
@@ -126,7 +126,6 @@ std::string variant_wrap(std::string_view lines, std::string_view comment, const
     for (const std::string_view l : ls) {
         std::string x(l);
         if (x.find_first_not_of(" \t\r") != std::string::npos) {
-            if (x.size() < col) x.resize(col, ' ');
             x.insert(col, c + " ");
         }
         out += x + "\n";

@@ -187,7 +187,7 @@ public:
     std::string hover_dump(bool text = false);  // (tests) the hover's rows, and where it is down the window (text: what they say)
     std::string lsp_extras_dump(bool colours = false);  // (tests) the inlay hints and the servers' colours on show (with what each colour is)
     std::string completion_dump();  // (tests) the completion list's rows, as label and detail
-    std::string signature_dump();   // (tests) the signature shown: its label, the argument being typed, which overload of how many
+    std::string signature_dump(bool rows = false);  // (tests) the signature shown: its label, the argument being typed, which overload of how many; or its rows as drawn
     std::string tags_dump();        // (tests) the stretches on show drawn faded (not needed) or struck through (deprecated)
 
     void remember_place();  // where the cursor is now is somewhere to come back to

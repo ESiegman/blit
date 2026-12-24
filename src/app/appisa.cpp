@@ -518,6 +518,7 @@ bool AsmFeature::isa_key(const SDL_KeyboardEvent& k) {
             return panels_.key_taken(), true;
         }
         // d: this ISA against the next architecture's, in a comparison tab.
+        if (t.asking) return status_.notify("The code for " + (t.arch.empty() ? std::string("this GPU") : t.arch) + " is still being read"), panels_.key_taken(), true;
         IsaUi& u = ui(isa_);
         u.compare_id = d->id;
         u.compare_text = t.made.text;
@@ -594,6 +595,7 @@ void AsmFeature::isa_binary_ask(Doc& d) {
         if (!tab || !tab->asmv) return;
         AsmTab& a = *tab->asmv;
         a.asking = false;
+        if (std::exchange(a.again, false)) return asm_ask(*tab);  // (another architecture asked for since: that one's code, not this under its name)
         const GpuSaid said = gpu_said(err);
         if (said.vendor) a.vendor = said.vendor, a.form = std::min(said.form, said.vendor->forms.size() - 1);
         if (!said.archs.empty()) a.archs = said.archs;

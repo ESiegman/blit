@@ -656,6 +656,8 @@ def test_signature_help(t):
     typed = lambda w: ";".join("text:" + c for c in w)
     t.check("an inner call closed: still the outer one's, its second argument", got(t, "key:%s;%s;lspwait;%s;lspwait;sigdump" % (TEXT_END, typed("call("), typed("1,f(x)"))), "void call(int first, [const char* second], double third) 1/1")
     t.check("a new line in the arguments: still shown", got(t, "key:%s;%s;lspwait;%s;key:Return;lspwait;sigdump" % (TEXT_END, typed("call("), typed("1,"))), "void call(int first, [const char* second], double third) 1/1")
+    out = t.once("workdir:%s;frame;lspsettle;key:%s;%s;lspwait;%s;lspwait;frame;sigdump:rows" % (t.path("proj"), TEXT_END, typed("call("), typed("1,")), t.path("proj/a.cpp"), size="480x700")
+    t.check("wrapped in a narrow window: the argument marked in each row it is in", out[-1].split(" / Calls")[0], "void call(int first, [const char*] / [second], double third)")
     t.check("the call left: gone", got(t, "key:%s;%s;lspwait;key:End;lspwait;sigdump" % (TEXT_END, typed("call("))), "no signature")
     over = "key:%s;%s;lspwait;key:alt+Down;sigdump" % (TEXT_END, typed("over("))
     t.check("Option+Down: the next overload", got(t, over), "void over([int a], int b) 2/2")
@@ -741,6 +743,23 @@ def test_formatting_and_completion(t):
     t.check("formatted with the file's indentation, not the tab width", got(t, "key:alt+shift+F;lspwait;lsptext", P + "/ind.cpp"), "int f() { /   int k; /   FMTOPTS tabSize 2 spaces / } / ")
     g = got(t, "text:x;key:cmd+S;lspwait;lsptext", init="save") + " / " + read(P + "/a.cpp").replace("\n", "|")
     t.check("with lsp.format_on_save, a save formats first", g, "xint shared = 1; // ERROR / call(1, 2, 3); / WARN shared /  / xint shared = 1; // ERROR|call(1, 2, 3);|WARN shared|")
+
+
+def test_completing_at_several_carets(t):
+    # A completion taken with several carets: at each of them, what was
+    # typed there replaced, an import's lines once, and one undo for it all.
+    setup(t)
+    below = "key:%s;key:Return;key:Up;command:Add a caret on the line below;" % TEXT_END
+    head = "int shared = 1; // ERROR / call(1,   2, 3);    / WARN shared   / "
+    take = "text:%s;key:ctrl+space;lspwait;frame;key:Return;"
+    t.check("a word at both", got(t, below + take % "getv" + "text:();lsptext"), head + "getValue() / getValue()")
+    t.check("one undo takes it back at both", got(t, below + take % "getv" + "key:cmd+Z;lsptext"), head + "getv / getv")
+    t.check("a snippet: its first stop at each place of both", got(t, below + take % "for_l" + "text:j;lsptext"), head + "for (j = 0; j < n; ++j) {} / for (j = 0; j < n; ++j) {}")
+    t.check("and Tab to the next, then the end", got(t, below + take % "for_l" + "text:j;key:Tab;text:10;key:Tab;text:go();lsptext"), head + "for (j = 0; j < 10; ++j) {go()} / for (j = 0; j < 10; ++j) {go()}")
+    t.check("lines put in at the top: once, the carets still in place",
+            got(t, "key:%s;text:// TWOLINES;key:Return;key:Return;key:Up;command:Add a caret on the line below;text:vec;key:ctrl+space;lspwait;frame;key:Return;text:<int>;lsptext" % TEXT_END),
+            "#include <vector> / #include <array> / " + head + "// TWOLINES / vector<int> / vector<int>")
+    t.check("a caret with other text by it: put in there, nothing taken out", got(t, "key:%s;text:al;key:Return;text:x;key:Up;key:End;command:Add a caret on the line below;key:ctrl+space;lspwait;frame;key:Return;lsptext" % TEXT_END), head + "alpha / xalpha")
 
 
 def test_refactor_and_includes(t):

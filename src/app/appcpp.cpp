@@ -21,6 +21,7 @@
 #include "build.hpp"
 #include "fsio.hpp"
 #include "gunzip.hpp"
+#include "hwtools.hpp"
 #include "loopreport.hpp"
 #include "profile.hpp"
 #include "profread.hpp"
@@ -311,42 +312,12 @@ static i64 mtime_of(const std::string& path) {
     return ::stat(path.c_str(), &st) == 0 ? static_cast<i64>(st.st_mtime) : 0;
 }
 
-// The program a command runs, by its file's name: behind KEY=VALUE, env,
-// nice and the like ("nice -n 5 ./build/inventory 100" is "inventory").
-static std::string run_program(std::string_view cmd) {
-    static constexpr std::string_view kWrappers[] = {"env", "nice", "nohup", "timeout", "stdbuf", "taskset", "chrt", "ionice", "time", "caffeinate", "exec"};
-    bool after_wrapper = false;
-    while (!cmd.empty()) {
-        while (!cmd.empty() && cmd.front() == ' ') cmd.remove_prefix(1);
-        size_t end = 0;
-        char quote = 0;
-        while (end < cmd.size() && (quote || cmd[end] != ' ')) {
-            if (cmd[end] == '"' || cmd[end] == '\'') quote = quote == cmd[end] ? 0 : quote ? quote : cmd[end];
-            ++end;
-        }
-        std::string word(cmd.substr(0, end));
-        cmd.remove_prefix(end);
-        std::erase(word, '"');
-        std::erase(word, '\'');
-        if (word.empty()) continue;
-        if (word.find('=') != std::string::npos && word.find('/') == std::string::npos) continue;
-        if (after_wrapper && (word.front() == '-' || std::isdigit(static_cast<unsigned char>(word.front())))) continue;
-        const std::string base = word.substr(word.find_last_of('/') + 1);
-        if (std::ranges::find(kWrappers, std::string_view(base)) != std::end(kWrappers)) {
-            after_wrapper = true;
-            continue;
-        }
-        return base;
-    }
-    return {};
-}
-
 // A run that crashed (SIGSEGV, SIGABRT...): its core, where the system
 // kept one (systemd's coredumpctl, a core file in the folder it ran in,
 // the Mac's /cores), offered to debug; on a Mac, else its crash report.
 void CppDepthFeature::run_crashed(const std::string& cmd, const std::string& dir, const std::string& how, i64 started_at) {
     if (is_remote(dir)) return;
-    const std::string program = run_program(cmd);
+    const std::string program = program_run(cmd);
     if (program.empty()) return;
     tasks_.job([this, program, dir, how, started_at](std::stop_token) -> std::function<void()> {
         // (The system writes the core as the program dies: a moment for it.)

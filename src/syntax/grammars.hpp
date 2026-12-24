@@ -35,6 +35,9 @@ std::string grammar_parser(const std::vector<GrammarSource>& list, std::string_v
 // Every alias in the list with the grammar it uses: {"metal", "cpp"}.
 std::vector<std::pair<std::string, std::string>> grammar_parsers(const std::vector<GrammarSource>& list);
 
+// The function a grammar's library exports: "tree_sitter_c_sharp" for "c-sharp".
+std::string grammar_symbol(std::string_view name);
+
 // The folder grammars are installed into ($XDG_DATA_HOME/blit, usually
 // ~/.local/share/blit); parsers/ and queries/ are below it.
 // BLIT_GRAMMAR_INSTALL_DIR names another for `blit --install-grammar`

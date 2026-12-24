@@ -212,6 +212,10 @@ public:
         bool sticky = false;
     };
     std::vector<Span> spans;
+    // What a change at the primary replaces, `before` just before it and
+    // `after` just after it, as it is at the cursor now (in each_caret()):
+    // [first, second), or nothing (both the cursor) where the text there is another.
+    std::pair<u64, u64> same_around(std::string_view before, std::string_view after) const;
     // Every caret, the primary among them, in the order of the text; *primary: which it is.
     std::vector<Caret> all_carets(size_t* primary = nullptr) const;
     template <class F>
