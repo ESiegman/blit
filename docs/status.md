@@ -69,7 +69,7 @@ have the details.
   on x86-64, and through it to its WSL distributions. Files up to 1 GB.
 - On a Windows machine: files, search, git, tasks, builds and a terminal,
   but no debugger, profiling, serial ports or USB devices (a WSL
-  distribution on it has the first two:
+  distribution on it has the debugger:
   [Windows machines](remote.md#windows-machines)).
 - A language server's own output there is not kept, and programs a script
   starts run here unless it asks for that machine

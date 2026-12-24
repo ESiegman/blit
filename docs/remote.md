@@ -652,7 +652,7 @@ the connection drops.
 What a Windows machine does not have, each said by name when it is asked for:
 
 - the debugger, and profiling (a [WSL distribution](#a-wsl-distribution) on
-  it has both);
+  it has the debugger, and profiling where `perf` is installed in it);
 - its serial ports, its USB devices, its load figure, its CPUs' topology and who
   holds a file or a port;
 - a mark at each command in PowerShell's terminal, which bash, zsh and fish
