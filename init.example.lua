@@ -380,6 +380,8 @@
 -- blit.opt.terminal.notify = true              -- a program's notification is the system's while blit is behind another window
 -- blit.opt.terminal.split_height = 0.3         -- the terminals' split (a build's output) as it opens: a share of the window below 1, else rows (20)
 -- blit.opt.terminal.scrollback = 10000       -- lines a terminal keeps above its screen
+-- blit.opt.terminal.command_times = true       -- how long each command took, at the right of its prompt
+-- blit.opt.terminal.fold_over = 0              -- a command's output of more lines than this folded as it ends (not one that failed); 0: none
 -- blit.opt.terminal.paste_confirm = true       -- a paste of several lines into a shell that has not asked for bracketed paste is asked about first
 -- blit.opt.terminal.predict = "auto"           -- on another machine, what is typed shown at once, underlined until its echo comes: "auto" (once echoes are slow), "on", "off"
 -- blit.opt.terminal.osc52 = "allow"            -- what a terminal's program (tmux, Vim over ssh) may do to the clipboard: "allow" (and say so), "ask" first, "off"

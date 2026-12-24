@@ -329,6 +329,7 @@ const Plain kPlain[] = {
     {"perf.hud", &Config::perf_hud},
     {"terminal.shell_integration", &Config::term_integration},
     {"terminal.notify", &Config::term_notify},
+    {"terminal.command_times", &Config::term_command_times},
     {"paths.auto", &Config::path_auto},
     {"syntax.enabled", &Config::syntax},
     {"format.on_save", &Config::format_on_save},
@@ -687,6 +688,7 @@ struct Parser {
             return;
         }
         if (key == "terminal.scrollback") return number(key, v, 0, 1'000'000, &c.term_scrollback);
+        if (key == "terminal.fold_over") return number(key, v, 0, 1'000'000, &c.term_fold_over);
         if (key == "terminal.paste_confirm" || key == "terminal.env_project" || key == "terminal.env_preset" || key == "terminal.env_run" || key == "terminal.env_file") {
             bool* out = key == "terminal.paste_confirm" ? &c.term_paste_confirm
                         : key == "terminal.env_project" ? &c.term_env_project
@@ -1446,6 +1448,7 @@ const Getter kGetters[] = {
     BLIT_GET("terminal.predict", str(c.term_predict)),
     BLIT_GET("terminal.osc52", str(c.term_osc52)),
     BLIT_GET("terminal.scrollback", num(c.term_scrollback)),
+    BLIT_GET("terminal.fold_over", num(c.term_fold_over)),
     BLIT_GET("commands.fpga", str(c.cmd_fpga)),
     BLIT_GET("commands.hdl", str(c.cmd_hdl)),
     BLIT_GET("commands.mcu", str(c.cmd_mcu)),
