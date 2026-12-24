@@ -9,6 +9,7 @@
 #include "flash.hpp"
 #include "json.hpp"
 #include "missing.hpp"
+#include "strutil.hpp"
 #include "zephyrproj.hpp"
 
 namespace blit {
@@ -84,6 +85,14 @@ std::string json_of(std::string_view s) {
 }
 
 }  // namespace
+
+std::vector<std::string> qemu_programs(int elf_machine, bool wide) {
+    std::vector<std::string> out;
+    for (const ElfMachine& m : kMachines)
+        if (m.number == elf_machine)
+            for (const std::string_view w : str_split(wide && !m.qemu64.empty() ? m.qemu64 : m.qemu, ' ')) out.emplace_back(w);
+    return out;
+}
 
 std::string qemu_machine(const Board& b, std::string* why) {
     if (!b.debug_machine.empty()) return b.debug_machine;

@@ -1,0 +1,24 @@
+# A thermometer's values, from the script and from a file, and what only
+# Renode can do to a device on a bus: registers of one it has no model of,
+# answers dropped, a bit of the controller's own stuck.
+set thermometer Temperature 21
+expect "temperature 21"
+set thermometer Temperature 23.5
+expect "temperature 23"
+feed thermometer Temperature from warm.csv column celsius every 100ms
+expect "temperature 25"
+expect "temperature 28"
+expect "temperature 31"
+
+renode: set hts221 0x0f = bc
+renode: expect "humidity sensor 188"
+renode: drop 2 replies from thermometer
+renode: expect "thermometer silent"
+renode: expect "thermometer answers"
+renode: unplug thermometer for 30ms
+renode: expect "thermometer silent"
+renode: expect "thermometer answers"
+renode: stick bit 15 of i2c1+0x18 high
+renode: expect "bus stuck"
+renode: free all
+renode: expect "bus free"

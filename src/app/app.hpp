@@ -72,6 +72,7 @@ struct StructLayout;  // hexrows.hpp
 struct HexLit;
 class UlpFeature;
 class SpiceFeature;
+class BoardSimFeature;
 class WokwiFeature;
 class DevicesFeature;
 class FarmFeature;
@@ -2078,6 +2079,7 @@ private:
     KicadProbeFeature& kicad_probe();
     CxxLayoutFeature& cxx_layouts();
     DevicetreeFeature& devicetree();
+    BoardSimFeature& board_sim();
     CxxToolsFeature& cxx_tools();
     CppDepthFeature& cpp_depth();
     SlowBuildFeature& slow_builds();

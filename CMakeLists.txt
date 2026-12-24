@@ -1311,6 +1311,19 @@ if(BLIT_DEV)
   add_executable(blit_dtread_test tests/dtread_test.cpp src/editor/devicetree.cpp src/editor/dtpins.cpp src/editor/dtpinrules.cpp src/editor/dtfind.cpp src/editor/dtschematic.cpp src/editor/dtview.cpp src/editor/chipexpr.cpp src/editor/chipviews.cpp src/editor/zephyrproj.cpp src/editor/kicad.cpp src/editor/boardsketch.cpp src/editor/signalchain.cpp src/editor/flowpage.cpp src/editor/raster.cpp src/editor/diagram.cpp src/editor/flowchart.cpp src/editor/classdiagram.cpp src/editor/sequence.cpp src/editor/pie.cpp src/editor/gantt.cpp src/editor/mindmap.cpp src/editor/wavedrom.cpp src/editor/timingcheck.cpp ${BLIT_DIAGRAM_LANGUAGES} src/editor/markdown.cpp src/editor/look.cpp)
   target_link_libraries(blit_dtread_test PRIVATE blit_core blit_view blit_syntax)
   add_test(NAME dtread COMMAND blit_dtread_test ${CMAKE_SOURCE_DIR}/tests/devicetree)
+  # Simulated boards: a board's Renode platform made from its devicetree (tests/simboard_test.cpp), board scripts read
+  # (tests/simscript_test.cpp), planned and run with no simulator (tests/boardrun_test.cpp).
+  add_executable(blit_simboard_test tests/simboard_test.cpp src/editor/simboard.cpp src/editor/simmodels.cpp src/editor/devicetree.cpp src/editor/dtfind.cpp src/editor/zephyrproj.cpp)
+  target_link_libraries(blit_simboard_test PRIVATE blit_core)
+  add_test(NAME simboard COMMAND blit_simboard_test ${CMAKE_SOURCE_DIR}/tests/boardsim)
+  add_executable(blit_simscript_test tests/simscript_test.cpp src/editor/simscript.cpp)
+  target_link_libraries(blit_simscript_test PRIVATE blit_core)
+  add_test(NAME simscript COMMAND blit_simscript_test)
+  add_executable(blit_boardrun_test tests/boardrun_test.cpp src/editor/boardrun.cpp src/editor/boardsim.cpp src/editor/simscript.cpp src/editor/simlink.cpp src/editor/simrenode.cpp src/editor/simqemu.cpp src/editor/boarddebug.cpp src/editor/loopback.cpp src/editor/toolchains.cpp src/editor/simboard.cpp src/editor/simmodels.cpp src/editor/devicetree.cpp src/editor/dtfind.cpp src/editor/zephyrproj.cpp)
+  target_link_libraries(blit_boardrun_test PRIVATE blit_core)
+  target_include_directories(blit_boardrun_test PRIVATE ${CMAKE_BINARY_DIR})
+  add_dependencies(blit_boardrun_test blit_embed_lists)
+  add_test(NAME boardrun COMMAND blit_boardrun_test ${CMAKE_SOURCE_DIR}/tests/boardsim)
   # CPU energy (RAPL): perf stat's lines, the page (tests/rapl_test.cpp).
   add_executable(blit_rapl_test tests/rapl_test.cpp src/editor/rapl.cpp)
   target_link_libraries(blit_rapl_test PRIVATE blit_core)
@@ -1399,6 +1412,9 @@ if(BLIT_DEV)
   add_dependencies(blit_cosim_test blit_embed_lists)
   add_test(NAME cosimparse COMMAND blit_cosim_test ${CMAKE_SOURCE_DIR}/tests/cosim)
   add_test(NAME cosimruns COMMAND ${blit_test_home} ${BLIT_PYTHON} ${CMAKE_SOURCE_DIR}/tests/cosim_runs.py $<TARGET_FILE:blit_cosim_test>)
+  # Board scripts run (blit --board-sim): one fault script for an Arm and a RISC-V board, on a stand-in for Renode
+  # and on the simulators there are, with the cross compilers there are (tests/boardsim_runs.py).
+  add_test(NAME boardsimruns COMMAND ${blit_test_home} ${BLIT_PYTHON} ${CMAKE_SOURCE_DIR}/tests/boardsim_runs.py $<TARGET_FILE:blit>)
   # A simulation's checkpoints: a design told from its testbench and what has changed in it (tests/checkpoint_test.cpp),
   # and runs saved and restarted with the simulators there are (tests/checkpoint_runs.py).
   add_executable(blit_checkpoint_test tests/checkpoint_test.cpp src/editor/checkpointdesign.cpp src/editor/simcheckpoint.cpp src/editor/vcdsplice.cpp src/editor/svconfig.cpp src/editor/filelist.cpp src/editor/rtlwidth.cpp src/editor/hdlindex.cpp src/editor/vhdlindex.cpp src/editor/hdlexpr.cpp src/editor/hdltokens.cpp src/editor/rtlmodel.cpp src/editor/rtlverilog.cpp src/editor/rtlvhdl.cpp src/editor/rtlcheck.cpp)
@@ -1656,6 +1672,8 @@ if(BLIT_DEV)
     blit_drive_test(zephyr)
     # The devicetree: a Zephyr build's and a Linux board's, an overlay that moves a UART onto pins in use, the problem at its line, and the pins against a KiCad schematic.
     blit_drive_test(devicetree)
+    # Simulated boards: a script chosen and run on a stand-in Renode, a step that failed at its line, a script read as it is saved, a devicetree's platform written.
+    blit_drive_test(boardsim)
     # The device manager: an Arm probe and an FPGA cable flashed during a debug (or hardware) session with a serial monitor open, neither closed by hand; the Devices tab.
     blit_drive_test(devices)
     # A board farm's boards reserved, their power and their consoles, through stand-ins for Labgrid's client and Jumpstarter's.

@@ -53,6 +53,7 @@
 #include "appfpgagen.hpp"
 #include "appkicad.hpp"
 #include "appkicadprobe.hpp"
+#include "appboardsim.hpp"
 #include "appdevicetree.hpp"
 #include "appmutation.hpp"
 #include "appspice.hpp"
@@ -2294,6 +2295,7 @@ struct App::Features {
     KicadProbeFeature kicad_probe{kicad, core, core, core, core, core, core, core};
     CxxLayoutFeature cxx_layouts{core, core, core, core};
     DevicetreeFeature devicetree{kicad, core, core, core, core, core, core};
+    BoardSimFeature board_sim{core, core, core, core, core, core};
     CxxToolsFeature cxx_tools{core, core, core, core, core, core, core, core, core, core};
     ClangFeature clang_tools{core, core, core, core, core, core, core, core, core};
     SpeedFeature speed{core, core, core, core, core, clang_tools};
@@ -2529,6 +2531,7 @@ KicadFeature& App::kicad() { return features().kicad; }
 KicadProbeFeature& App::kicad_probe() { return features().kicad_probe; }
 CxxLayoutFeature& App::cxx_layouts() { return features().cxx_layouts; }
 DevicetreeFeature& App::devicetree() { return features().devicetree; }
+BoardSimFeature& App::board_sim() { return features().board_sim; }
 CxxToolsFeature& App::cxx_tools() { return features().cxx_tools; }
 CppDepthFeature& App::cpp_depth() { return features().cpp_depth; }
 SlowBuildFeature& App::slow_builds() { return features().slow_builds; }
