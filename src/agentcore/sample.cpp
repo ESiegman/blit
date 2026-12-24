@@ -27,6 +27,11 @@
 
 namespace blit {
 
+#if defined(_WIN32)  // (src/agent/windows/machine.cpp)
+bool windows_look(std::vector<std::pair<u64, u64>>* cores, std::map<i32, u64>* times, std::map<i32, MachineProc>* procs, MachineSample* s, std::string* why);
+void windows_finish(MachineProc& m);
+#endif
+
 namespace {
 
 // What the look before left: each core's busy and total time, and each
@@ -239,6 +244,11 @@ void finish(MachineProc& m) {
     }
     if (!cmd.empty()) m.command = cmd.substr(0, 300);
 }
+
+#elif defined(_WIN32)
+
+bool look(Raw& r, MachineSample* s, std::string* why) { return windows_look(&r.cores, &r.times, &r.procs, s, why); }
+void finish(MachineProc& m) { windows_finish(m); }
 
 #else
 

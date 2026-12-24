@@ -1,7 +1,8 @@
 #pragma once
 // One look at a machine: its CPUs (busy, each core and in all, since the
 // look before), memory, swap, load, and the processes using most CPU and
-// most memory. /proc on Linux, the Mach and libproc calls on macOS. Built
+// most memory. /proc on Linux, the Mach and libproc calls on macOS, the
+// NT ones in the Windows agent (src/agent/windows/machine.cpp). Built
 // into blit (this machine's) and into the agent (another's: kSample,
 // protocol.hpp), so it knows nothing of either: plain POSIX and the
 // system's own calls.
@@ -29,7 +30,7 @@ struct MachineSample {
     std::vector<double> cores;    // each core's percent
     u64 mem_total = 0, mem_used = 0, mem_cached = 0;  // bytes (used: not free, not cache)
     u64 swap_total = 0, swap_used = 0;
-    double load[3] = {0, 0, 0};   // 1, 5 and 15 minutes
+    double load[3] = {0, 0, 0};   // 1, 5 and 15 minutes (below 0: Windows, which has no such figure)
     std::vector<MachineProc> by_cpu, by_mem;  // the most of each, most first
     u32 procs = 0;                // how many there are
 };

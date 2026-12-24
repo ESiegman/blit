@@ -1,6 +1,6 @@
-# The Linux agents blit embeds (src/core/remote.cpp), one per processor.
-# Each comes from, in this order:
-#   1. agents/bin/blit-agent-linux-ARCH at the top of the sources, when
+# The agents blit embeds (src/core/remote.cpp): Linux's, one per processor,
+# and Windows's ("windows" below). Each comes from, in this order:
+#   1. agents/bin/blit-agent-linux-ARCH (blit-agent-windows-x86_64.exe) at the top of the sources, when
 #      there is one: built here by src/agent/build.sh (not kept in git);
 #   2. the build folder's agents/, fetched before and still matching
 #      src/agent/agents.cmake's SHA-256;
@@ -9,29 +9,40 @@
 # A download that fails leaves blit without that agent (a warning: blit
 # then says it has no agent for such a machine), unless
 # BLIT_REQUIRE_AGENTS, as releases build. A download whose sum is not the
-# manifest's always stops the configure.
+# manifest's always stops the configure. (A release made before there was
+# an agent for Windows names none: blit then says it has none.)
 # Sets BLIT_AGENT_FILE_<arch> to the file, or to nothing.
 include_guard(GLOBAL)
 include("${CMAKE_SOURCE_DIR}/src/agent/agents.cmake")
 
-option(BLIT_FETCH_AGENTS "Download the Linux agents blit embeds from the release src/agent/agents.cmake names" ON)
-option(BLIT_REQUIRE_AGENTS "Fail the configure when a Linux agent cannot be had (releases)" OFF)
+option(BLIT_FETCH_AGENTS "Download the agents blit embeds from the release src/agent/agents.cmake names" ON)
+option(BLIT_REQUIRE_AGENTS "Fail the configure when an agent cannot be had (releases)" OFF)
 set(BLIT_AGENTS_URL "https://github.com/ESiegman/blit/releases/download/${BLIT_AGENTS_TAG}"
-    CACHE STRING "Where the Linux agents are downloaded from (a URL base; file:// works)")
+    CACHE STRING "Where the agents are downloaded from (a URL base; file:// works)")
 
-set(blit_agent_arches x86_64 aarch64 armv7 riscv64)
+set(blit_agent_arches x86_64 aarch64 armv7 riscv64 windows)
 set(blit_agents_dir "${CMAKE_BINARY_DIR}/agents")
 
 function(blit_agent_missing arch why)
-  if(BLIT_REQUIRE_AGENTS)
-    message(FATAL_ERROR "blit-agent-linux-${arch}: ${why} (BLIT_REQUIRE_AGENTS)")
+  if(arch STREQUAL "windows")
+    set(name "blit-agent-windows-x86_64.exe")
+    set(machines "Windows")
+  else()
+    set(name "blit-agent-linux-${arch}")
+    set(machines "Linux ${arch}")
   endif()
-  message(WARNING "blit-agent-linux-${arch}: ${why}; blit is built without it, and cannot work on Linux ${arch} machines. "
+  if(BLIT_REQUIRE_AGENTS)
+    message(FATAL_ERROR "${name}: ${why} (BLIT_REQUIRE_AGENTS)")
+  endif()
+  message(WARNING "${name}: ${why}; blit is built without it, and cannot work on ${machines} machines. "
                   "Build it with src/agent/build.sh ${arch}, or set BLIT_AGENTS_URL.")
 endfunction()
 
 foreach(arch IN LISTS blit_agent_arches)
   set(name "blit-agent-linux-${arch}")
+  if(arch STREQUAL "windows")
+    set(name "blit-agent-windows-x86_64.exe")
+  endif()
   set(local "${CMAKE_SOURCE_DIR}/agents/bin/${name}")
   set(fetched "${blit_agents_dir}/${name}")
   set(want "${BLIT_AGENT_SHA256_${arch}}")
@@ -39,6 +50,8 @@ foreach(arch IN LISTS blit_agent_arches)
   if(EXISTS "${local}")
     message(STATUS "${name}: the one built here (agents/bin)")
     set(BLIT_AGENT_FILE_${arch} "${local}")
+  elseif(want STREQUAL "")
+    message(STATUS "${name}: the release src/agent/agents.cmake names has none")
   else()
     set(have "")
     if(EXISTS "${fetched}")

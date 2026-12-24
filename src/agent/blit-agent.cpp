@@ -95,6 +95,9 @@
 #include "vfs.hpp"
 #include "wave.hpp"
 #include "wavewire.hpp"
+#if defined(_WIN32)
+#include "programs.hpp"
+#endif
 
 // The hash of the sources this agent was built from (src/agent/check.sh
 // --hash, which src/agent/build.sh passes), kept in the binary as a string
@@ -755,8 +758,12 @@ struct Writes : Serial {
 };
 
 std::string home() {
+#if defined(_WIN32)
+    return blit::win::home_folder();
+#else
     const char* h = std::getenv("HOME");
     return h ? h : "";
+#endif
 }
 
 // Into the freedesktop trash (~/.local/share/Trash), as file managers do,
@@ -784,6 +791,9 @@ bool trash(const std::string& named, std::string* err, std::string* into) {
     int vwhy = 0;
     const int why = blit::trash_freedesktop(path, false, &vol, &vwhy, into);
     if (why == 0) return true;
+#if defined(_WIN32)
+    if (why == EXDEV) return *err = std::format("cannot move {} to the Recycle Bin: its drive has none that would hold it; delete it from a terminal to delete it for good", path), false;
+#endif
     if (!vol.empty()) also = std::format(" (nor to {}: {}; delete it from a terminal to delete it for good)", vol, std::strerror(vwhy));
     *err = std::format("cannot move {} to the trash: {}{}", path, std::strerror(why), also);
     return false;
@@ -941,75 +951,13 @@ void in_flow(Session& s, uint32_t id, Child& c, bool paused) {
 }
 
 // (quiet: what it writes as errors goes nowhere, rather than to blit, which would not read it.)
-bool spawn(Session& s, uint32_t id, const std::string& cwd, std::vector<std::string> argv, std::span<const std::string> env, bool quiet, std::string* err) {
-    int in[2], out[2], er[2] = {-1, -1};
-    if (::pipe(in) != 0) return *err = "cannot make a pipe", false;
-    if (::pipe(out) != 0) {
-        ::close(in[0]), ::close(in[1]);
-        return *err = "cannot make a pipe", false;
-    }
-    if (!quiet && ::pipe(er) != 0) {
-        ::close(in[0]), ::close(in[1]), ::close(out[0]), ::close(out[1]);
-        return *err = "cannot make a pipe", false;
-    }
-    for (const int fd : {in[1], out[0], er[0]}) {
-        if (fd < 0) continue;
-        ::fcntl(fd, F_SETFD, FD_CLOEXEC);
-        ::fcntl(fd, F_SETFL, ::fcntl(fd, F_GETFL) | O_NONBLOCK);
-    }
-    // Into its folder by way of a shell (posix_spawn has no portable way),
-    // which then becomes the program itself.
-    std::vector<std::string> words;
-    if (!cwd.empty()) {
-        words = {"/bin/sh", "-c", "cd \"$1\" && shift && exec \"$@\"", "sh", cwd};
-        words.insert(words.end(), argv.begin(), argv.end());
-    } else {
-        words = std::move(argv);
-    }
-    std::vector<char*> args;
-    for (std::string& w : words) args.push_back(w.data());
-    args.push_back(nullptr);
-    // The environment: the connection's (the PATH a login there has now,
-    // its SSH_AUTH_SOCK), or this process's for one that did not say, and
-    // what blit gives over it.
-    std::vector<std::string> envs = blit::merged_env(s.env.empty() ? nullptr : &s.env, env);
-    std::vector<char*> envp;
-    for (std::string& e : envs) envp.push_back(e.data());
-    envp.push_back(nullptr);
-    posix_spawn_file_actions_t fa;
-    posix_spawn_file_actions_init(&fa);
-    posix_spawn_file_actions_adddup2(&fa, in[0], 0);
-    posix_spawn_file_actions_adddup2(&fa, out[1], 1);
-    if (quiet) posix_spawn_file_actions_addopen(&fa, 2, "/dev/null", O_WRONLY, 0);
-    else posix_spawn_file_actions_adddup2(&fa, er[1], 2);
-    for (const int fd : {in[0], out[1], er[1]})
-        if (fd >= 0) posix_spawn_file_actions_addclose(&fa, fd);
-    // (A process group of its own: what it starts in turn, a language
-    // server's worker, is ended with it when blit goes.)
-    posix_spawnattr_t attr;
-    posix_spawnattr_init(&attr);
-    posix_spawnattr_setflags(&attr, POSIX_SPAWN_SETPGROUP | POSIX_SPAWN_SETSIGDEF);
-    posix_spawnattr_setpgroup(&attr, 0);
-    {  // (what the agent ignores, a hangup above all, not ignored by what it starts)
-        sigset_t def;
-        sigemptyset(&def);
-        for (const int sig : {SIGHUP, SIGTERM, SIGINT, SIGQUIT, SIGPIPE}) sigaddset(&def, sig);
-        posix_spawnattr_setsigdefault(&attr, &def);
-    }
-    pid_t pid = 0;
-    const int rc = ::posix_spawnp(&pid, args[0], &fa, &attr, args.data(), envp.data());
-    posix_spawnattr_destroy(&attr);
-    posix_spawn_file_actions_destroy(&fa);
-    ::close(in[0]), ::close(out[1]);
-    if (er[1] >= 0) ::close(er[1]);
-    if (rc != 0) {
-        ::close(in[1]), ::close(out[0]);
-        if (er[0] >= 0) ::close(er[0]);
-        *err = std::format("cannot run {}: {}", words.empty() ? "" : words[0], std::strerror(rc));
-        return false;
-    }
+bool spawn(Session& s, uint32_t id, const std::string& cwd, const std::vector<std::string>& argv, const std::vector<std::string>& env, bool quiet, std::string* err) {
+    // (In the connection's environment, the PATH a login there has now, its
+    // SSH_AUTH_SOCK, or this process's for one that did not say.)
+    blit::Piped p;
+    if (!blit::pipe_spawn(argv, cwd, env, quiet, &p, err, s.env.empty() ? nullptr : &s.env)) return false;
     Child& c = s.children[id];
-    c.pid = pid, c.in = in[1], c.out = out[0], c.err = er[0];
+    c.pid = p.pid, c.in = p.in, c.out = p.out, c.err = p.err;
     return true;
 }
 
@@ -1260,6 +1208,8 @@ bool peer_is_mine(int c) {
     ucred cred{};
     socklen_t len = sizeof cred;
     return ::getsockopt(c, SOL_SOCKET, SO_PEERCRED, &cred, &len) == 0 && cred.uid == ::getuid();
+#elif defined(_WIN32)
+    return blit::win::peer_is_mine(c);
 #else
     uid_t uid = 0;
     gid_t gid = 0;
@@ -1272,6 +1222,9 @@ bool peer_is_mine(int c) {
 // which then knows by its name what it is to do: `name` beside it (false if
 // it cannot be made there).
 bool link_beside(const std::string& name) {
+#if defined(_WIN32)
+    return blit::win::second_name(self_path, name);
+#else
     const std::string target = self_path.substr(self_path.rfind('/') + 1);
     char linked[PATH_MAX];
     const ssize_t length = ::readlink(name.c_str(), linked, sizeof linked - 1);
@@ -1283,6 +1236,14 @@ bool link_beside(const std::string& name) {
         return false;
     }
     return true;
+#endif
+}
+
+// This program's path with `what` at the end of its name ("-edit"): before
+// the ".exe" a program has on Windows.
+std::string named_for(std::string_view what) {
+    const size_t end = self_path.ends_with(".exe") ? self_path.size() - 4 : self_path.size();
+    return self_path.substr(0, end) + std::string(what) + self_path.substr(end);
 }
 
 bool edit_server() {
@@ -1294,7 +1255,7 @@ bool edit_server() {
     // EDITOR a program's whole path with nothing after it, as `"$EDITOR" file`
     // needs: a link beside this program whose name says what it is for.
     // (Where it cannot be made, the program and --edit, which most run with a shell.)
-    edit_program = self_path + "-edit";
+    edit_program = named_for("-edit");
     if (!link_beside(edit_program)) edit_program = self_path + " --edit";
     edit_fd = fd, edit_path = path;
     std::thread([fd] {
@@ -1391,7 +1352,12 @@ int edit_files(int argc, char** argv, int first) {
         std::vector<char*> args = {const_cast<char*>("vi")};
         for (int i = first; i < argc; ++i) args.push_back(argv[i]);
         args.push_back(nullptr);
+#if defined(_WIN32)
+        const intptr_t did = ::_spawnvp(_P_WAIT, "vi", args.data());  // (Git for Windows's; a process there cannot become another)
+        if (did >= 0) return static_cast<int>(did);
+#else
         ::execvp("vi", args.data());
+#endif
         std::fprintf(stderr, "blit-agent --edit: no blit to ask, and no vi\n");
         return 1;
     };
@@ -1406,7 +1372,11 @@ int edit_files(int argc, char** argv, int first) {
     char cwd[PATH_MAX];
     const std::string here = ::getcwd(cwd, sizeof cwd) ? std::string(cwd) : std::string();
     for (int i = first; i < argc; ++i) {
-        const std::string f = argv[i];
+        std::string f = argv[i];
+#if defined(_WIN32)
+        std::ranges::replace(f, '\\', '/');
+        if (f.size() > 2 && f[1] == ':' && f[2] == '/') f = "/" + f;  // ("C:\\x": /C:/x)
+#endif
         if (f.empty() || f[0] == '+' || f[0] == '-') continue;  // (vi's +LINE, and options: not files)
         char real[PATH_MAX];
         std::string whole = f[0] == '/' ? f : here + "/" + f;
@@ -1508,13 +1478,13 @@ bool ask_server() {
     if (fd < 0) return false;
     // (SSH_ASKPASS and SUDO_ASKPASS are run as they are, without a shell:
     // a whole path, or there is no askpass.)
-    ask_program = self_path + "-askpass";
+    ask_program = named_for("-askpass");
     if (!link_beside(ask_program)) {
         ::close(fd);
         ::unlink(path.c_str());
         return false;
     }
-    link_beside(self_path.substr(0, self_path.rfind('/')) + "/blit-pinentry");
+    link_beside(self_path.substr(0, self_path.rfind('/')) + "/blit-pinentry" + (self_path.ends_with(".exe") ? ".exe" : ""));
     ask_fd = fd, ask_path = path;
     std::thread([fd] {
         for (;;) {
@@ -1644,6 +1614,8 @@ std::string parent_name() {
 #elif defined(__APPLE__)
     char buf[256] = {};
     return ::proc_name(::getppid(), buf, sizeof buf) > 0 ? std::string(buf) : std::string();
+#elif defined(_WIN32)
+    return blit::win::parent_name();
 #else
     return {};
 #endif
@@ -2412,7 +2384,7 @@ void handle(const std::shared_ptr<Client>& cl, uint8_t op, uint32_t id, std::str
             std::string done = r.n > 0 ? r.str() : std::string();
             if (flags & kAskpass) give_askpass(s, env);
             std::string err = argv.empty() ? "nothing to run" : "";
-            const bool ok = !argv.empty() && spawn(s, proc, cwd, std::move(argv), env, (flags & kQuiet) != 0, &err);
+            const bool ok = !argv.empty() && spawn(s, proc, cwd, argv, env, (flags & kQuiet) != 0, &err);
             if (ok) {
                 Child& c = s.children[proc];
                 c.keep = (flags & kKeep) != 0, c.work = (flags & kWork) != 0;
@@ -2713,16 +2685,7 @@ void run(std::shared_ptr<Client> first) {
                 if (c < 0) break;
                 ::fcntl(c, F_SETFD, FD_CLOEXEC);
                 ::fcntl(c, F_SETFL, ::fcntl(c, F_GETFL) | O_NONBLOCK);
-#if defined(__linux__)
-                ucred cred{};
-                socklen_t len = sizeof cred;
-                const bool mine = ::getsockopt(c, SOL_SOCKET, SO_PEERCRED, &cred, &len) == 0 && cred.uid == ::getuid();
-#else
-                uid_t uid = 0;
-                gid_t gid = 0;
-                const bool mine = ::getpeereid(c, &uid, &gid) == 0 && uid == ::getuid();
-#endif
-                if (!mine) {  // (only this user's: the folder is theirs alone, but even so)
+                if (!peer_is_mine(c)) {  // (only this user's: the folder is theirs alone, but even so)
                     ::close(c);
                     continue;
                 }
@@ -2808,11 +2771,15 @@ void run(std::shared_ptr<Client> first) {
 // enter (none if it is not so: then there is no lasting agent).
 std::string socket_dir() {
     const char* run = ::getenv("BLIT_AGENT_RUN");  // (the tests': a folder of their own, or one that will not do)
+#if defined(_WIN32)
+    return blit::win::private_folder(run && *run ? std::string(run) : std::string());
+#else
     const std::string dir = run && *run ? std::string(run) : std::format("/tmp/blit-{}", ::getuid());
     ::mkdir(dir.c_str(), 0700);
     struct stat st{};
     if (::lstat(dir.c_str(), &st) != 0 || !S_ISDIR(st.st_mode) || st.st_uid != ::getuid() || (st.st_mode & 077) != 0) return {};
     return dir;
+#endif
 }
 
 // The agent's socket: one for each agent (each version, each place it was
@@ -2842,6 +2809,13 @@ int connect_to(const std::string& path) {
     return c;
 }
 
+#if defined(_WIN32)
+// The lasting agent, started apart from this connection.
+void start_daemon(const char*, const std::string& path) {
+    std::string err;
+    blit::win::start_apart({self_path, "--serve", path}, nullptr, &err);
+}
+#else
 // Whether a program can be run in a systemd scope of this user's (where
 // logind ends what a login started when it ends, that is what lasts).
 bool scope_works() {
@@ -2887,6 +2861,7 @@ void start_daemon(const char* self, const std::string& path) {
     ::execv(self, const_cast<char* const*>(argv));
     std::_Exit(1);
 }
+#endif
 
 void make_wake_pipe() {
     int p[2];
@@ -3028,17 +3003,26 @@ int main(int argc, char** argv) {
     std::atexit(wave_files_gone);  // (lanes written for blit and not fetched)
     const std::string_view mode = argc > 1 ? argv[1] : "";
     if (mode == "--edit") return edit_files(argc, argv, 2);  // (EDITOR in a terminal of the agent's)
-    if (std::string_view(argv[0]).ends_with("-edit")) return edit_files(argc, argv, 1);  // (the same, by its link)
-    if (std::string_view(argv[0]).ends_with("-askpass")) return askpass(argc > 1 ? argv[1] : "");  // (GIT_ASKPASS, SSH_ASKPASS, SUDO_ASKPASS there)
-    if (std::string_view(argv[0]).ends_with("-pinentry")) return pinentry();  // (gpg-agent's pinentry-program)
+    std::string_view called = argv[0];
+    if (called.ends_with(".exe")) called.remove_suffix(4);  // (Windows)
+    if (called.ends_with("-edit")) return edit_files(argc, argv, 1);  // (the same, by its link)
+    if (called.ends_with("-askpass")) return askpass(argc > 1 ? argv[1] : "");  // (GIT_ASKPASS, SSH_ASKPASS, SUDO_ASKPASS there)
+    if (called.ends_with("-pinentry")) return pinentry();  // (gpg-agent's pinentry-program)
     if (mode == "--askpass") return askpass(argc > 2 ? argv[2] : "");
     if (mode == "--pinentry") return pinentry();
     {
         char real[PATH_MAX];
         self_path = ::realpath(argv[0], real) ? std::string(real) : std::string();
     }
+#if defined(_WIN32)
+    if (mode == "--serve" || mode.empty()) blit::win::look_for_visual_studio();
+#endif
     if (mode == "--attach") return attach(argv[0]);
     if (mode == "--usb") {  // (this machine's USB devices, for blit's probe picker: usb.hpp)
+#if defined(_WIN32)
+        std::fprintf(stderr, "blit does not list the USB devices of a Windows machine\n");
+        return 1;
+#endif
         const std::string list = blit::usb_text(blit::usb_list());
         return std::fwrite(list.data(), 1, list.size(), stdout) == list.size() ? 0 : 1;
     }
