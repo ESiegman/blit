@@ -10,6 +10,7 @@
 #include <map>
 #include <numbers>
 
+#include "fft.hpp"
 #include "regspace.hpp"
 #include "wave.hpp"
 
@@ -932,34 +933,6 @@ bool wave_decode_run(const Wave& w, const WaveDecode& d, std::vector<WaveDecoded
 
 // ---------------------------------------------------------------- spectrum
 
-namespace {
-
-// (Radix 2, in place: x.size() a power of two.)
-void fft(std::vector<std::complex<double>>& x) {
-    const u64 n = x.size();
-    for (u64 i = 1, j = 0; i < n; ++i) {
-        u64 bit = n >> 1;
-        for (; j & bit; bit >>= 1) j ^= bit;
-        j ^= bit;
-        if (i < j) std::swap(x[i], x[j]);
-    }
-    for (u64 len = 2; len <= n; len <<= 1) {
-        const double a = -2 * std::numbers::pi / static_cast<double>(len);
-        const std::complex<double> wl(std::cos(a), std::sin(a));
-        for (u64 i = 0; i < n; i += len) {
-            std::complex<double> wk(1, 0);
-            for (u64 j = 0; j < len / 2; ++j) {
-                const std::complex<double> u = x[i + j], v = x[i + j + len / 2] * wk;
-                x[i + j] = u + v;
-                x[i + j + len / 2] = u - v;
-                wk *= wl;
-            }
-        }
-    }
-}
-
-}  // namespace
-
 bool wave_spectrum(const Wave& w, const Lane& lane, bool (*values)(const Lane&, u64, const void*, double*), const void* ctx, u64 t0, u64 t1,
                    WaveSpectrum* out, std::string* why) {
     *out = {};
@@ -992,7 +965,7 @@ bool wave_spectrum(const Wave& w, const Lane& lane, bool (*values)(const Lane&, 
         x[k] = (x[k].real() - mean) * hann;
         wsum += hann;
     }
-    fft(x);
+    Fft(n).run(x.data());
     out->per_sample = w.samples;
     const double seconds = w.samples ? static_cast<double>(span) : static_cast<double>(span) * w.unit_mult * std::pow(10.0, w.unit_exp);
     const double fs = static_cast<double>(n) / seconds;
@@ -1030,7 +1003,7 @@ bool spectrum_tone(std::span<const double> samples, double rate_hz, WaveTone* ou
         x[k] = (samples[k] - mean) * win;
         wsum += win;
     }
-    fft(x);
+    Fft(n).run(x.data());
     // Each bin's power, one-sided.
     const u64 half = n / 2;
     std::vector<double> p(half + 1);
