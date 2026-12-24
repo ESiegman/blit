@@ -95,6 +95,7 @@ class LibraryFeature;
 class CiteFeature;
 class ExportFeature;
 class NoteLinksFeature;
+class NoteResultsFeature;
 class PictureLinkFeature;
 class NotesFeature;
 class HexDiffFeature;
@@ -1476,6 +1477,7 @@ private:
     void jumps_take(std::string_view text);
     std::shared_ptr<Jumps> jumps_;
     // (The overhaul's entry points; each is implemented by the part named.)
+    std::vector<std::string> recent_folders() const;  // appstart.cpp: Workspace::recent_folders
     std::vector<std::string> recent_remote_folders() const;  // appstart.cpp: folders on other machines opened lately, the latest first
     std::vector<std::string> recent_files(size_t most) const;  // appstart.cpp: files opened lately, the latest first, that are still there
     std::string recent_local_folder() const;                    // appstart.cpp: the latest folder on this machine opened that is still there (none: empty)
@@ -2062,6 +2064,7 @@ private:
     LibraryFeature& doc_library();
     NotesFeature& notes();
     NoteLinksFeature& note_links();
+    NoteResultsFeature& note_results();
     CiteFeature& cites();
     PictureLinkFeature& picture_links();
     ExportFeature& exports();

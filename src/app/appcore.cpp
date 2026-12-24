@@ -206,6 +206,7 @@
 #include "appcite.hpp"
 #include "appexport.hpp"
 #include "appnotelinks.hpp"
+#include "appnoteresults.hpp"
 #include "apppicturelink.hpp"
 #include "appnotes.hpp"
 #include "builds.hpp"
@@ -339,6 +340,7 @@ struct App::Lent final : AppCore {
         if (!app.panel_is_open()) app.panel_toggle();
         app.panel_show_tab(0);
     }
+    std::vector<std::string> recent_folders() override { return app.recent_folders(); }
     bool windowed() override { return app.win_ != nullptr; }
     const std::string& notes_window() override { return app.notes_dir_; }
     void when_built(std::function<void()> then) override { app.builds().build_when_ready(std::move(then)); }
@@ -2273,6 +2275,7 @@ struct App::Features {
     CiteFeature citing{core, core, core, core, core, core};
     PictureLinkFeature picture_linking{notes, core, core, core, core};
     NoteLinksFeature note_links{notes, core, core, core, core, core, core, core, core, core, core};
+    NoteResultsFeature note_results{notes, core, core, core, core, core};
     HexDiffFeature hexdiffs{core, core, core, core, core};
     ForwardFeature forwards{core, core, core, core};
     FpgaResultsFeature fpga_runs{core, core, core, core, core, core, core, core};
@@ -2451,7 +2454,7 @@ struct App::Features {
     DiagramViewFeature diagram_tabs{core, core, core, core, core, core, core, core, core};
     SysCanvasFeature sys_canvas{diagram_tabs, core, core, core, core, core};
     DiagramRunFeature diagram_runs{core, core, core, core};
-    MarkdownFeature md_preview{citing, note_links, core, core, core, core, core, core, core, core, core, core, core};
+    MarkdownFeature md_preview{citing, note_links, note_results, core, core, core, core, core, core, core, core, core, core, core};
     ExportFeature exporting{citing, notes, note_links, md_preview, pdfs, core, core, core, core, core};
     LeaderFeature command_menu{core, core, core, core, core, core, core, core};
     DesktopFeature desktop{core, core, core, core, core, core, core};
@@ -2500,6 +2503,7 @@ CiteFeature& App::cites() { return features().citing; }
 PictureLinkFeature& App::picture_links() { return features().picture_linking; }
 ExportFeature& App::exports() { return features().exporting; }
 NoteLinksFeature& App::note_links() { return features().note_links; }
+NoteResultsFeature& App::note_results() { return features().note_results; }
 HexDiffFeature& App::hexdiffs() { return features().hexdiffs; }
 ForwardFeature& App::forwards() { return features().forwards; }
 FpgaResultsFeature& App::fpga_runs() { return features().fpga_runs; }

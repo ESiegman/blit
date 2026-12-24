@@ -30,6 +30,7 @@ namespace blit {
 
 class CiteFeature;
 class NoteLinksFeature;
+class NoteResultsFeature;
 struct FrameDesc;
 struct MathHover;  // (lspaccess.hpp)
 
@@ -38,8 +39,8 @@ struct MathHover;  // (lspaccess.hpp)
 bool markdown_code_colours(std::string_view word, std::string_view code, std::span<const GrammarSource> grammars, const SyntaxOptions& opt, std::vector<u8>* inks);
 class MarkdownFeature {
 public:
-    MarkdownFeature(CiteFeature& cites, NoteLinksFeature& notes, BufferAccess& docs, PanelHost& panels, TaskRunner& tasks, Status& status, Workspace& workspace, NotebookAccess& notebooks,
-                    PerfAccess& perf, FrameAccess& frame, LayoutAccess& layout, InputAccess& input, ViewAccess& views);
+    MarkdownFeature(CiteFeature& cites, NoteLinksFeature& notes, NoteResultsFeature& results, BufferAccess& docs, PanelHost& panels, TaskRunner& tasks, Status& status, Workspace& workspace,
+                    NotebookAccess& notebooks, PerfAccess& perf, FrameAccess& frame, LayoutAccess& layout, InputAccess& input, ViewAccess& views);
     ~MarkdownFeature();
     MarkdownFeature(const MarkdownFeature&) = delete;
     MarkdownFeature& operator=(const MarkdownFeature&) = delete;
@@ -112,6 +113,7 @@ private:
 
     CiteFeature& cites_;
     NoteLinksFeature& notes_;
+    NoteResultsFeature& results_;
     BufferAccess& docs_;
 
     PanelHost& panels_;

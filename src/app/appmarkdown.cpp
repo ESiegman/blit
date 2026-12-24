@@ -47,6 +47,7 @@
 #include "doc.hpp"
 #include "lspaccess.hpp"
 #include "appnotelinks.hpp"
+#include "appnoteresults.hpp"
 #include "noteembed.hpp"
 #include "notemd.hpp"
 #include "fsio.hpp"
@@ -102,7 +103,7 @@ struct MdView {
     // A note's: the notes it embeds, as last drawn; what those and the
     // folder were then (NoteLinksFeature::showing_gen); and when it was, if
     // a file it names was not there: looked for again a while after.
-    std::vector<std::string> embeds;
+    std::vector<std::string> embeds, results;  // (and its live results: their blocks)
     u64 asked_notes = 0, missing_ns = 0;
     u64 renders = 0;
     bool fresh = false;
@@ -367,7 +368,7 @@ struct MarkdownFeature::Worker {
         std::vector<MdRow> rows;
         std::vector<u32> heads;  // a notebook's: each cell's first line
         std::vector<std::string> wanted;  // pictures it names that were not known yet
-        std::vector<std::string> embeds;  // the notes shown in it
+        std::vector<std::string> embeds, results;  // the notes shown in it, and its live results
         bool missing = false;             // a file it names was not found
         std::map<std::string, std::shared_ptr<const MdDiagramPicture>> diagrams;
     };
@@ -612,23 +613,24 @@ struct MarkdownFeature::Worker {
         // A note: what it embeds, its pictures and its links as Markdown.
         // (Drawn in the frame, the first time: a file is not looked for in
         // the whole folder yet.)
+        // (The job's own text stays: the worker is given the same job after.)
         NoteShown shown;
         if (j.notes) {
             NoteSources of = *j.notes;
             if (!self) of.named = nullptr;
             shown = note_shown(j.text, j.note, note_lookup(std::move(of)));
-            j.text = std::move(shown.text);
-            d.embeds = std::move(shown.embeds);
+            d.embeds = std::move(shown.embeds), d.results = std::move(shown.results);
             d.missing = shown.missing;
         }
+        const std::string& text = j.notes ? shown.text : j.text;
         // Its citations written out first, and each row's line then the file's own again.
-        if (CitedText cited; j.cites.book && citations_write(j.text, *j.cites.book, j.cites.style, &cited)) {
+        if (CitedText cited; j.cites.book && citations_write(text, *j.cites.book, j.cites.style, &cited)) {
             d.rows = md_render(cited.text, j.width, size, j.colour && coloured ? colour : MdCodeFn{}, diagram, j.glyphs, math);
             for (MdRow& r : d.rows) r.line = shown.line_of(cited.line_of(r.line));
             finish();
             return d;
         }
-        d.rows = md_render(j.text, j.width, size, j.colour && coloured ? colour : MdCodeFn{}, diagram, j.glyphs, math);
+        d.rows = md_render(text, j.width, size, j.colour && coloured ? colour : MdCodeFn{}, diagram, j.glyphs, math);
         for (MdRow& r : d.rows) r.line = shown.line_of(r.line);
         finish();
         return d;
@@ -674,6 +676,8 @@ void MarkdownFeature::sync() {
         v.diagrams = std::move(d.diagrams);
         if (d.embeds != v.embeds) v.asked_notes = 0;  // (drawn again with what those of them open say, not saved yet)
         v.embeds = std::move(d.embeds);
+        if (!d.results.empty() || !v.results.empty()) results_.want(d.view, d.results);
+        v.results = std::move(d.results);
         v.missing_ns = d.missing ? now_ns() : 0;
         for (const auto& [name, pic] : v.diagrams)  // (a formula's when it is on show: there may be thousands)
             if (name.starts_with("diagram:")) panels_.picture_made(name, pic->rgba.data(), pic->w, pic->h);
@@ -760,14 +764,14 @@ void MarkdownFeature::wait() {
     // (A preview drawn asks for its next rows, and for the pictures in
     // them, as it is drawn: until the worker has drawn all it was asked
     // for, the pictures asked for have come, and a frame asks for no more.)
-    tasks_.settle_until([&] { return !busy() && !cites_.busy() && !notes_.showing_busy() && !views_.pictures_busy() && !frame_.redraw_due(); }, 20'000);
+    tasks_.settle_until([&] { return !busy() && !cites_.busy() && !notes_.showing_busy() && !results_.busy() && !views_.pictures_busy() && !frame_.redraw_due(); }, 20'000);
     frame_.frame_now();  // (the rows that came, put in the cells: what a click lands on)
 }
 
-MarkdownFeature::MarkdownFeature(CiteFeature& cites, NoteLinksFeature& notes, BufferAccess& docs, PanelHost& panels, TaskRunner& tasks, Status& status, Workspace& workspace,
-                                 NotebookAccess& notebooks, PerfAccess& perf, FrameAccess& frame, LayoutAccess& layout, InputAccess& input,
+MarkdownFeature::MarkdownFeature(CiteFeature& cites, NoteLinksFeature& notes, NoteResultsFeature& results, BufferAccess& docs, PanelHost& panels, TaskRunner& tasks, Status& status,
+                                 Workspace& workspace, NotebookAccess& notebooks, PerfAccess& perf, FrameAccess& frame, LayoutAccess& layout, InputAccess& input,
                                  ViewAccess& views)
-    : cites_(cites), notes_(notes), docs_(docs), panels_(panels), tasks_(tasks), status_(status), workspace_(workspace), notebooks_(notebooks), perf_(perf), frame_(frame),
+    : cites_(cites), notes_(notes), results_(results), docs_(docs), panels_(panels), tasks_(tasks), status_(status), workspace_(workspace), notebooks_(notebooks), perf_(perf), frame_(frame),
       layout_(layout), input_(input), views_(views) {}
 MarkdownFeature::~MarkdownFeature() = default;
 
@@ -931,7 +935,7 @@ void MarkdownFeature::layout(FrameDesc& fd) {
         CiteLook cites;
         if (src && v.cites) cites = cites_.look(*src);  // (its .bib files read again, when they change)
         const std::string note_path = src && !v.notebook && !src->ed.path.empty() ? full_path(src->ed.path) : std::string();
-        const u64 notes_gen = note_path.empty() ? 0 : notes_.showing_gen(note_path, v.embeds);
+        const u64 notes_gen = note_path.empty() ? 0 : notes_.showing_gen(note_path, v.embeds) + results_.gen(v.results);
         if (v.missing_ns && now_ns() - v.missing_ns > kLookAgain) v.missing_ns = 0, v.asked_notes = 0;
         if (src && (src->ed.revision() != v.asked_rev || notes_gen != v.asked_notes || cites.gen != v.asked_cites || width != v.asked_width || rows != v.asked_tall || views_.pictures_gen() != v.asked_pictures || workspace_.config().markdown_web_pictures != v.asked_web ||
                     nb_gen != v.asked_nb || look != v.asked_look)) {
@@ -950,6 +954,7 @@ void MarkdownFeature::layout(FrameDesc& fd) {
             if (notes_gen) {
                 j.notes = std::make_shared<NoteSources>();
                 if (!notes_.showing(note_path, &v.embeds, j.text.contains("[[") || j.text.contains(".md"), j.notes.get(), &j.note)) j.notes = nullptr;
+                else j.notes->result = results_.shown();
             }
             j.web = workspace_.config().markdown_web_pictures;
             j.density = frame_.density(), j.cw = cw, j.ch = ch, j.baseline = font.baseline();
@@ -1445,7 +1450,7 @@ bool MarkdownFeature::mouse_down(const SDL_MouseButtonEvent& b) {
             perf_.arch_link(link);  // (an architecture report's: what is behind a cell or an edge)
         } else if (Doc* src = docs_.find_doc(v.source); src && !src->ed.path.empty()) {
             const std::string of = full_path(src->ed.path);
-            if (notes_.follow_shown(link, of)) break;
+            if (results_.follow(link, v.source) || notes_.follow_shown(link, of)) break;
             std::string path = link.substr(0, link.find('#'));
             if (!is_remote(path)) path = picture_source(std::string(parent_of(of)), path, false);  // (its %20s read)
             if (path.empty()) break;

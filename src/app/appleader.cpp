@@ -665,6 +665,8 @@ std::vector<Leaf> leader_tree() {
     cmd("Nt", "the notes' tags", "Show the notes' tags");
     cmd("Ni", "cite\xE2\x80\xA6", "Insert a citation\xE2\x80\xA6");
     cmd("Nv", "paste a picture", "Paste the picture and link it");
+    cmd("NR", "embed a live result\xE2\x80\xA6", "Embed a live result\xE2\x80\xA6");
+    cmd("NF", "freeze a result\xE2\x80\xA6", "Freeze a live result at a run\xE2\x80\xA6");
     cmd("Ne", "export to PDF", "Export to PDF");
     cmd("Nr", "rename or move this note\xE2\x80\xA6", "Rename or move this note\xE2\x80\xA6");
 

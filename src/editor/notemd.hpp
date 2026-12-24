@@ -104,8 +104,9 @@ struct NoteCell {
     u32 indent = 0;    // the columns the fence is in by
     u32 quote = 0;     // the >s it is in
     bool closed = false;  // it has its closing fence
-    // What the cell above it said, saved in the note: not a cell to run.
-    bool output() const { return lang == "output"; }
+    // What the cell above it said, saved in the note, or a live result
+    // (noteresult.hpp): not a cell to run.
+    bool output() const { return lang == "output" || lang == "result"; }
 };
 
 struct NoteFront {

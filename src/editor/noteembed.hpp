@@ -30,6 +30,10 @@ struct NoteLookup {
     std::function<std::string(const NoteLink& link, const std::string& in)> file;
     // Whether a file of this name is a picture.
     std::function<bool(std::string_view path)> picture;
+    // A ```result block (noteresult.hpp) as Markdown, by its own lines; `line`:
+    // where it is in the note shown, from 0 (-1: in one embedded in it).
+    // None: it stays as it is written.
+    std::function<std::string(const std::string& block, i64 line)> result;
     bool sure = true;    // every note there is is known (else a note not found is not said to be missing)
     bool links = true;   // links to notes are links, to "note:PATH#HEADING" (else their text)
 };
@@ -38,6 +42,7 @@ struct NoteShown {
     std::string text;
     std::vector<u32> lines;           // each line's own in the note, from 0
     std::vector<std::string> embeds;  // the notes shown in it
+    std::vector<std::string> results;  // the result blocks in it and in those, their own lines
     std::vector<std::string> wrong;   // what could not be shown, and why
     bool missing = false;             // a file it names was not found
     u32 line_of(u32 line) const { return lines.empty() ? line : lines[std::min<size_t>(line, lines.size() - 1)]; }
@@ -47,6 +52,10 @@ NoteShown note_shown(std::string_view text, const std::string& in, const NoteLoo
 // What a "note:" link of a shown note goes to: the link it stands for.
 bool note_shown_link(std::string_view url, NoteLink* out);
 
+// A file's path as a link's address: nothing in it that means something to a
+// Markdown link, a table or an HTML attribute.
+std::string note_file_address(std::string_view path);
+
 // The notes of a folder as a lookup's source (a worker's calls).
 struct NoteSources {
     std::string folder;                      // whole path
@@ -55,6 +64,7 @@ struct NoteSources {
     std::map<std::string, std::string> open;  // the notes open with changes not saved: their text
     std::function<std::string(std::string_view name)> named;  // a file by its name, wherever in the folder it is, "" none (null: looked for where it most likely is, not everywhere)
     std::function<bool(std::string_view)> picture;
+    std::function<std::string(const std::string& block, i64 line)> result;  // (as NoteLookup's)
 };
 NoteLookup note_lookup(NoteSources of);
 

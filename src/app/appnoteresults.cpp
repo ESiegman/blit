@@ -1,0 +1,294 @@
+// A note's live results in the app (appnoteresults.hpp): what the previews
+// show of them, and the commands that put one into a note and freeze it.
+#include "appnoteresults.hpp"
+
+#include <algorithm>
+#include <optional>
+#include <shared_mutex>
+#include <utility>
+
+#include "appnotes.hpp"
+#include "doc.hpp"
+#include "fsio.hpp"
+#include "imagetabs.hpp"
+#include "lsp.hpp"
+#include "mainqueue.hpp"
+#include "notelinks.hpp"
+#include "noteresult.hpp"
+#include "noteresultread.hpp"
+#include "pathwatch.hpp"
+#include "remote.hpp"
+#include "strutil.hpp"
+#include "tabletabs.hpp"
+#include "textchange.hpp"
+#include "wave.hpp"
+#include "wavetabs.hpp"
+
+namespace blit {
+
+namespace {
+
+constexpr u32 kQuietMs = 300;         // a file being written, or a run's rows: once they are all there
+constexpr size_t kMostProjects = 24;  // whose results are offered
+
+// What is on show in a tab, as a result of its file: a dump's signals and
+// time, a table's plot, a picture. None: it is none of these.
+std::optional<NoteResultAsk> asked_of(const Doc& d) {
+    NoteResultAsk a;
+    if (d.wave) {
+        a.kind = NoteResultAsk::kWaves, a.target = note_result_home(WaveTabs::path(*d.wave));
+        const WaveTabs::OnShow on = WaveTabs::on_show(*d.wave);
+        const std::shared_ptr<const Wave> w = WaveTabs::dump(*d.wave);
+        if (on.signals.empty() || !w) return std::nullopt;
+        const std::shared_lock lock(w->mu);
+        a.signals = on.signals, a.from = note_wave_time(*w, on.from), a.to = note_wave_time(*w, on.to);
+        return a;
+    }
+    a.kind = NoteResultAsk::kPlot;
+    if (d.image) {
+        const std::string& path = ImageTabs::path(*d.image);
+        if (!note_result_picture(path)) return std::nullopt;
+        return a.target = note_result_home(path), a;
+    }
+    const std::string full = d.ed.path.empty() ? std::string() : full_path(d.ed.path);
+    if (full.empty()) return std::nullopt;
+    if (d.table && TableTabs::is_table_path(full)) {
+        a.target = note_result_home(full);
+        if (std::string x; TableTabs::plotted(*d.table, &x, &a.y, &a.points)) a.x = x.empty() ? "row" : x;
+        return a;
+    }
+    if (TableTabs::is_table_path(full) || note_result_picture(full)) return a.target = note_result_home(full), a;
+    return std::nullopt;
+}
+
+std::string row_of(const NoteResultAsk& a) {
+    if (a.kind == NoteResultAsk::kWaves)
+        return "The waves on show: " + std::to_string(a.signals.size()) + (a.signals.size() == 1 ? " signal, " : " signals, ") + a.from + " to " + a.to;
+    return (note_result_picture(a.target) ? "The picture on show: " : "The table on show, plotted: ") + std::string(path_base(a.target));
+}
+
+}  // namespace
+
+NoteResultsFeature::NoteResultsFeature(NotesFeature& notes, BufferAccess& docs, Status& status, TaskRunner& tasks, Workspace& workspace, InputAccess& input)
+    : notes_(notes), docs_(docs), status_(status), tasks_(tasks), workspace_(workspace), input_(input), known_(std::make_shared<const Known>()) {}
+NoteResultsFeature::~NoteResultsFeature() = default;
+
+std::string NoteResultsFeature::folder() const { return notes_.folder(); }
+
+// ---------------------------------------------------------------- shown
+
+std::function<std::string(const std::string& block, i64 line)> NoteResultsFeature::shown() const {
+    return [known = known_](const std::string& block, i64 line) {
+        if (const auto it = known->find(block); it != known->end()) return note_result_markdown(*it->second, line);
+        NoteResultShown s;
+        if (!note_result_ask(block, &s.ask, &s.why)) s.how = NoteResultShown::kWrong;
+        return note_result_markdown(s, line);
+    };
+}
+
+u64 NoteResultsFeature::gen(const std::vector<std::string>& blocks) const {
+    u64 h = 0;
+    for (const std::string& b : blocks)
+        if (const auto it = entries_.find(b); it != entries_.end()) h = h * 1099511628211ull + it->second.gen;
+    return h;
+}
+
+void NoteResultsFeature::want(u64 view, const std::vector<std::string>& blocks) {
+    std::vector<std::string> gone;
+    for (auto& [block, e] : entries_) {
+        if (std::ranges::find(blocks, block) == blocks.end()) e.views.erase(view);
+        if (e.views.empty()) gone.push_back(block);
+    }
+    for (const std::string& b : gone) forget(b);
+    for (const std::string& b : blocks) {
+        const auto [it, fresh] = entries_.try_emplace(b);
+        it->second.views.insert(view);
+        if (fresh) read(b);
+    }
+}
+
+void NoteResultsFeature::forget(const std::string& block) {
+    watch(block, {});
+    entries_.erase(block);
+}
+
+void NoteResultsFeature::watch(const std::string& block, const std::vector<std::string>& paths) {
+    Entry& e = entries_[block];
+    for (const std::string& p : e.watched) {
+        if (std::ranges::find(paths, p) != paths.end()) continue;
+        Watch& w = watches_[p];
+        w.blocks.erase(block);
+        if (w.blocks.empty()) watches_.erase(p);
+    }
+    for (const std::string& p : paths) {
+        Watch& w = watches_[p];
+        w.blocks.insert(block);
+        if (w.on) continue;
+        PathWatchSpec spec;
+        spec.path = p, spec.quiet_ms = kQuietMs;
+        spec.notify = [this, p, main = tasks_.main_queue().handle()] { main.post([this, p] { changed(p); }); };
+        w.on = std::make_unique<PathWatch>(std::move(spec));
+    }
+    e.watched = paths;
+}
+
+void NoteResultsFeature::changed(const std::string& path) {
+    const auto it = watches_.find(path);
+    if (it == watches_.end()) return;
+    (void)it->second.on->take();
+    const std::vector<std::string> blocks(it->second.blocks.begin(), it->second.blocks.end());
+    for (const std::string& b : blocks) {
+        Entry& e = entries_[b];
+        std::erase_if(e.views, [&](u64 v) { return !docs_.find_doc(v); });  // (previews closed since)
+        if (e.views.empty()) forget(b);
+        else read(b);
+    }
+}
+
+void NoteResultsFeature::read(const std::string& block) {
+    Entry& e = entries_[block];
+    if (e.reading) return void(e.again = true);
+    e.reading = true, e.again = false;
+    ++under_way_;
+    tasks_.job([this, block, notes = folder()](std::stop_token stop) -> std::function<void()> {
+        auto now = std::make_shared<const NoteResultShown>(note_result_get(block, notes, true, stop));
+        return [this, block, now, paths = note_result_watched(block, notes)] {
+            --under_way_;
+            const auto it = entries_.find(block);
+            if (it == entries_.end()) return;
+            Entry& got = it->second;
+            got.reading = false;
+            const bool first = got.watched.empty();
+            watch(block, paths);
+            if (std::string said = note_result_markdown(*now, 0) + now->picture; !got.now || said != got.said) {
+                got.now = now, got.said = std::move(said), got.gen = ++gens_;
+                Known all;
+                for (const auto& [b, x] : entries_)
+                    if (x.now) all.emplace(b, x.now);
+                known_ = std::make_shared<const Known>(std::move(all));
+                status_.redraw();
+            }
+            if (got.again || first) read(block);  // (first: it may have changed before it was watched)
+        };
+    });
+}
+
+// ---------------------------------------------------------------- put into a note
+
+bool NoteResultsFeature::in_note() const {
+    const Doc* const d = docs_.front_doc();
+    return d && !d->read_only && !d->drawn_over() && note_file(d->ed.path) && !notes_.inside(full_path(d->ed.path)).empty();
+}
+
+void NoteResultsFeature::put(const NoteResultAsk& ask, bool note, u64 doc) {
+    const std::string block = note_result_block(ask);
+    if (!note) {
+        input_.clip_set(block);
+        return status_.notify("Copied: paste it into a note, whose preview shows the result");
+    }
+    Doc* const d = docs_.front_doc();
+    if (!d || d->id != doc) return;  // (another tab by now)
+    // (On a line of its own: the cursor's, if nothing is on it, else after it.)
+    const Buffer& buf = d->ed.buf;
+    const u64 line = docs_.front_cursor_line(), from = buf.line_start(line), end = line + 1 < buf.line_count() ? buf.line_start(line + 1) - 1 : buf.size();
+    const bool bare = str_trim(buf.text(from, end - from)).empty();
+    const std::string text = (bare ? "" : "\n\n") + std::string(str_trim_right(block, "\n"));
+    if (!docs_.front_changes({{bare ? from : end, end, text}}, {(bare ? from : end) + text.size()})) return;
+    docs_.cursor_shown();
+    status_.redraw();
+}
+
+void NoteResultsFeature::embed() {
+    const Doc* const front = docs_.front_doc();
+    const bool note = in_note();
+    const u64 doc = front ? front->id : 0;
+    std::vector<NoteResultFound> here;
+    if (front && !note)
+        if (const std::optional<NoteResultAsk> a = asked_of(*front)) here.push_back({*a, row_of(*a)});
+    std::vector<std::string> projects;
+    const auto add = [&](const std::string& path) {
+        if (!path.empty() && !is_remote(path) && projects.size() < kMostProjects && std::ranges::find(projects, path) == projects.end()) projects.push_back(path);
+    };
+    if (const std::string* open = workspace_.open_folder()) add(*open);
+    for (const std::string& p : workspace_.extra_folders()) add(p);
+    add(workspace_.build_root());
+    for (const std::string& p : workspace_.recent_folders()) add(p);
+    ++under_way_;
+    tasks_.job([this, note, doc, here = std::move(here), projects = std::move(projects)](std::stop_token stop) mutable -> std::function<void()> {
+        for (const std::string& p : projects) {
+            if (stop.stop_requested()) break;
+            for (NoteResultFound& f : note_results_of(p)) {
+                f.said = std::string(path_base(p)) + ": " + f.ask.task + " (" + note_result_word(f.ask.kind) + "), " + f.said;
+                here.push_back(std::move(f));
+            }
+        }
+        return [this, note, doc, found = std::move(here)] {
+            --under_way_;
+            std::vector<std::string> rows;
+            for (const NoteResultFound& f : found) rows.push_back(f.said);
+            const size_t files = rows.size();
+            rows.emplace_back("A data file's plot, or a picture\xE2\x80\xA6");
+            rows.emplace_back("A stretch of a waveform\xE2\x80\xA6");
+            status_.choose(note ? "Embed which result" : "Copy which result for a note", rows, [this, note, doc, found, files](int i) {
+                if (i < 0) return;
+                const size_t k = static_cast<size_t>(i);
+                if (k < files) return put(found[k].ask, note, doc);
+                const bool waves = k > files;
+                status_.ask_file(waves ? "Which dump" : "Which CSV, TSV or picture", {}, [this, note, doc, waves](const std::string& picked) {
+                    if (picked.empty()) return;
+                    NoteResultAsk a;
+                    a.kind = waves ? NoteResultAsk::kWaves : NoteResultAsk::kPlot, a.target = note_result_home(full_path(picked));
+                    const bool can = waves ? WaveTabs::is_wave_path(picked) : TableTabs::is_table_path(picked) || note_result_picture(picked);
+                    if (is_remote(a.target)) return status_.notify("That file is on another machine: a note shows only what is on this one", 1);
+                    if (!can) return status_.notify(std::string(path_base(picked)) + (waves ? " is no waveform dump" : " is no CSV, TSV or picture"), 1);
+                    put(a, note, doc);
+                });
+            });
+            status_.find_ask_footer(note ? "It shows the newest run, and runs nothing" : "Copied, to paste into a note");
+        };
+    });
+}
+
+// ---------------------------------------------------------------- frozen
+
+void NoteResultsFeature::freeze(u64 doc, u32 line, i64 run) {
+    Doc* const d = docs_.find_doc(doc);
+    if (!d) return;
+    if (d->read_only) return status_.notify("The note is read-only", 1);
+    const std::optional<NoteResultEdit> e = note_result_freeze(d->ed.buf.text(0, d->ed.buf.size()), line, run);
+    if (!e) return;
+    if (docs_.front_doc() == d) (void)docs_.front_changes({{e->from, e->to, e->text}}, {e->from});
+    else d->ed.apply_remote(e->from, e->to - e->from, e->text);
+    status_.notify(run ? "Frozen at the run of " + note_result_time(run) : "It follows the newest run again");
+}
+
+bool NoteResultsFeature::follow(const std::string& url, u64 doc) {
+    u32 line = 0;
+    i64 run = 0;
+    if (!note_result_link(url, &line, &run)) return false;
+    freeze(doc, line, run);
+    return true;
+}
+
+void NoteResultsFeature::freeze_here() {
+    const Doc* const d = docs_.front_doc();
+    const u32 line = static_cast<u32>(docs_.front_cursor_line());
+    const std::optional<std::string> block = d && in_note() ? note_result_at(d->ed.buf.text(0, d->ed.buf.size()), line) : std::nullopt;
+    if (!block) return status_.notify("Put the cursor in a note's ```result block first", 1);
+    ++under_way_;
+    tasks_.job([this, block = *block, line, doc = d->id, notes = folder()](std::stop_token) -> std::function<void()> {
+        return [this, block, line, doc, runs = note_result_runs(block, notes)] {
+            --under_way_;
+            if (runs.empty()) return status_.notify("There is no run of it here to freeze it at", 1);
+            std::vector<std::string> rows{"The newest, as it changes"};
+            for (const NoteResultRun& r : runs) rows.push_back(r.said);
+            status_.choose("Show which run", std::move(rows), [this, block, line, doc, runs](int i) {
+                const Doc* const now = docs_.find_doc(doc);
+                if (i < 0 || static_cast<size_t>(i) > runs.size() || !now || note_result_at(now->ed.buf.text(0, now->ed.buf.size()), line) != block) return;
+                freeze(doc, line, i ? runs[static_cast<size_t>(i) - 1].at : 0);
+            });
+        };
+    });
+}
+
+}  // namespace blit

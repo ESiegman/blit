@@ -581,6 +581,13 @@ std::vector<std::string> App::recent_files(size_t most) const {
     return out;
 }
 
+std::vector<std::string> App::recent_folders() const {
+    std::vector<std::string> out;
+    for (Recent& r : recent_read(recent_file(opt_, win_ != nullptr, true)))
+        if (r.dir && !is_remote(r.path) && still_there(r)) out.push_back(std::move(r.path));
+    return out;
+}
+
 std::vector<std::string> App::recent_remote_folders() const {
     std::vector<std::string> out;
     if (!start_) return out;

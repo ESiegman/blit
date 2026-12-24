@@ -139,6 +139,41 @@ static void test_store(const std::string& dir) {
     check("oldest went", !feed_get(*db, a.id).has_value());
 }
 
+// A task's last run, the one before it and one by when it ended, and the
+// sizes a build gave: with no commit too, and never another build's.
+static void test_last(const std::string& dir) {
+    std::string why;
+    const std::shared_ptr<StateDb> db = StateDb::open(dir + "/last.db", project_state_schema({}), &why);
+    if (!db) return check("last: opened", why, "");
+    const auto add = [&](const char* kind, const char* name, const char* commit, i64 ended, bool stopped = false) {
+        FeedRun r;
+        r.kind = kind, r.name = name, r.commit = commit, r.ended = ended, r.stopped = stopped, r.log = std::string("log of ") + std::to_string(ended);
+        (void)feed_add(*db, r);
+        return r;
+    };
+    const FeedRun a = add("build", "fw", "", 100), b = add("build", "fw", "cccc", 200), c = add("build", "app", "cccc", 300);
+    (void)add("test", "fw", "cccc", 400), (void)add("build", "fw", "cccc", 500, true);
+    const auto ended = [](const std::optional<FeedRun>& r) { return r ? r->ended : i64{-1}; };
+    check("last: a task's, one stopped left out", ended(feed_last(*db, "build", "fw")), 200);
+    check("last: any task's", ended(feed_last(*db, "build", "")), 300);
+    check("last: the one before", ended(feed_last(*db, "build", "fw", 0, b.id)), 100);
+    check("last: none before", ended(feed_last(*db, "build", "fw", 0, a.id)), -1);
+    check("last: by when it ended, its log with it", feed_last(*db, "build", "", 100).value_or(FeedRun{}).log, "log of 100");
+    check("last: none of that kind", ended(feed_last(*db, "bench", "")), -1);
+    (void)feed_metrics_add(*db, "", "", a.id, 100, {{"program size: fw", 10, "B"}});
+    (void)feed_metrics_add(*db, "cccc", "main", b.id, 200, {{"program size: fw", 20, "B"}, {"build time: fw", 2, "s"}});
+    (void)feed_metrics_add(*db, "cccc", "main", 0, 210, {{"size: FLASH", 5, "B"}});
+    (void)feed_metrics_add(*db, "cccc", "main", 0, 310, {{"size: FLASH", 6, "B"}});
+    const auto sizes = [&](const FeedRun& r) {
+        std::string s;
+        for (const FeedMetric& m : feed_sizes_of(*db, r)) s += m.name + " " + std::to_string(static_cast<int>(m.value)) + "; ";
+        return s;
+    };
+    check("sizes: with no commit", sizes(a), "program size: fw 10; ");
+    check("sizes: and those measured until the next build", sizes(b), "program size: fw 20; size: FLASH 5; ");
+    check("sizes: the next build's", sizes(c), "size: FLASH 6; ");
+}
+
 static void test_git(const std::string& dir) {
     const std::string repo = dir + "/repo";
     write(repo + "/.git/HEAD", "ref: refs/heads/main\n");
@@ -293,6 +328,7 @@ int main() {
     if (!made) return 1;
     const std::string dir = made;
     test_store(dir);
+    test_last(dir);
     test_git(dir);
     test_kinds();
     test_summary();
