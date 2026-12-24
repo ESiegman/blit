@@ -194,7 +194,9 @@ target_sources(blit PRIVATE
   gantt.cpp
   ghactions.cpp
   git.cpp
+  gitabsorb.cpp
   gitpanel.cpp
+  rangediff.cpp
   gpukit.cpp
   gpusample.cpp
   gpuwaves.cpp
