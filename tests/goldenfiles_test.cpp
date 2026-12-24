@@ -43,7 +43,7 @@ std::string decided(GoldenFile f, const std::vector<size_t>& accepted) {
     for (GoldenChange& c : f.changes) c.state = GoldenChange::kRejected;
     for (const size_t i : accepted) f.changes[i].state = GoldenChange::kAccepted;
     bool there = false;
-    const std::string text = golden_text(f, &there);
+    const std::string text = pick_text(f, &there);
     return there ? text : "(none)";
 }
 
@@ -107,7 +107,7 @@ void decisions() {
 
     GoldenFile half = f;
     half.changes[0].state = GoldenChange::kAccepted;
-    const GoldenPage p = golden_page({half, fresh}, "keys", [](const std::string& x) { return x; });
+    const PickPage p = golden_page({half, fresh}, "keys", [](const std::string& x) { return x; });
     std::string text = p.text;
     for (size_t at; (at = text.find('\n')) != std::string::npos;) text.replace(at, 1, "|");
     check("the page", text,
@@ -116,7 +116,7 @@ void decisions() {
     size_t lines = 1;
     for (const char c : p.text) lines += c == '\n';
     check("a row for each line", std::to_string(p.rows.size()), std::to_string(lines));
-    const GoldenButton& last = p.buttons.back();
+    const PickButton& last = p.buttons.back();
     check("a button's place", std::to_string(last.file) + "." + std::to_string(last.change) + (last.accept ? "a" : "r") + " " + std::to_string(last.to - last.from), "1.0r 8");
 }
 

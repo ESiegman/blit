@@ -147,6 +147,9 @@ BLIT_COMMANDS(Git, 3000) {
     cmds.own("Git: Compare the file with\xE2\x80\xA6", {}, [this] {
         if (Commands::git_ready(*this)) git().compare_pick();
     });
+    cmds.own("Git: Browse the files of a commit\xE2\x80\xA6", {}, [this] {
+        if (Commands::git_ready(*this)) git().browse_pick();
+    });
     cmds.own("Git: History of all branches", {}, [this] {
         if (!Commands::git_ready(*this)) return;
         Commands::show_tab(*this, Commands::kGit, false);

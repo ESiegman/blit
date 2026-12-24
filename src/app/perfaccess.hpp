@@ -39,6 +39,10 @@ public:
     virtual void take_profile(std::shared_ptr<Profile> p) = 0;
     virtual void remarks_kept(std::shared_ptr<const std::vector<std::pair<std::string, Remark>>> kept) = 0;
 
+    // A trace's tab brought to the front with a span of it chosen (false:
+    // the tab is closed, or shows no trace).
+    virtual bool trace_span_go(u64 tab, u32 span) = 0;
+
     // Each split but the keyboard's that shows a tab in front scrolled (smoothly)
     // to have a line of it a third of the way down.
     virtual void line_shown_beside(u64 id, u64 line) = 0;

@@ -27,6 +27,8 @@ std::string state_broken_name(const std::string& path, i64 when) {
     return path + ".broken-" + stamp;
 }
 
+std::string state_before_name(const std::string& path, int version) { return path + ".v" + std::to_string(version); }
+
 StateDb::~StateDb() {
     if (db_) sqlite3_close_v2(db_);
 }
@@ -125,14 +127,34 @@ int StateDb::version() {
     return v ? static_cast<int>(v->integer()) : 0;
 }
 
+// The database as it is at version `have`, copied whole to PATH.vN (made
+// apart, then renamed, so a copy there is a whole one), and those of
+// versions before it taken away. Failing is no reason to stop: without the
+// copy, a blit gone back to starts with none of this state.
+void StateDb::copy_before(int have) {
+    const std::string to = state_before_name(path_, have), fresh = to + ".new";
+    std::remove(fresh.c_str());
+    // (Another blit may have brought the file up to date meanwhile: then its copy is the one.)
+    if (exec("VACUUM INTO ?", {StateValue(fresh)}) && version() == have) std::rename(fresh.c_str(), to.c_str());
+    std::remove(fresh.c_str());
+    for (int n = 1; n < have; ++n) std::remove(state_before_name(path_, n).c_str());
+}
+
 bool StateDb::migrate(std::string* why) {
     std::lock_guard lock(mu_);
     const int have = version();
     const int newest = schema_.migrations.empty() ? 0 : schema_.migrations.back().version;
+    if (have > newest && schema_.keep_before && fs_kind(state_before_name(path_, newest)) == 1) {
+        // (This blit was gone back to: its own copy, from before the newer one, is what it goes on with.)
+        sqlite3_close_v2(db_), db_ = nullptr;
+        path_ = state_before_name(path_, newest);
+        return start(why, nullptr) && migrate(why);
+    }
     if (have > newest) {
         *why = path_ + " was made by a newer blit (its version " + std::to_string(have) + ", this blit's " + std::to_string(newest) + ")";
         return false;
     }
+    if (schema_.keep_before && have > 0 && have < newest) copy_before(have);
     for (const StateMigration& m : schema_.migrations) {
         if (m.version <= have) continue;
         std::string err;

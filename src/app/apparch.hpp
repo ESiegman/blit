@@ -1,11 +1,14 @@
 #pragma once
 // "Show the files that change together", "Show the dependency structure
 // matrix" and "Check the architecture against its sketch" (apparch.cpp): a
-// feature of its own, through the parts of AppCore it takes.
+// feature of its own, through the parts of AppCore it takes. And the
+// architecture's rules, layers.toml, checked as one types
+// (apparchrules.cpp).
 #include <functional>
 #include <map>
 #include <memory>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include "bufferaccess.hpp"
@@ -35,11 +38,28 @@ public:
     void docs_check();
     void adr_go();
     void adr_cited();
+    // The rules: their reports, and the baseline of what breaks them already.
+    void rules_show();
+    void baseline_save();
+    void cuts_show();
+    void shown_show();
+    void tick();     // (once a turn of the loop: what was typed or written since is checked)
+    int wait_ms();   // until a check is due (-1: none is)
+    bool busy();
+    void saved(const std::string& path);  // a file saved here
+    void heard(const std::string& dir);   // a folder something was written in
 
     u64 gen() const { return gen_; }  // (counts up as what it shows of the history changes)
 
 private:
     struct ArchUi;
+    struct RulesUi;
+    struct Modules;
+    RulesUi& rules();
+    void rules_look();
+    void rules_problems(const struct ArchLooked& k);
+    void rules_start();
+    void modules_page(const char* name, std::function<std::pair<std::string, std::string>(const std::string& root, const Modules&)> page);
     ArchUi& ui();
     void history(std::function<void()> then);
     void hotspots_draw(const std::string& root, const std::vector<struct ArchFile>& files, const std::map<std::string, u32>& churn);
@@ -53,6 +73,7 @@ private:
     LayoutAccess& layout_;
     ViewAccess& views_;
     std::shared_ptr<ArchUi> arch_;
+    std::shared_ptr<RulesUi> rules_;
     u64 gen_ = 0;
 };
 

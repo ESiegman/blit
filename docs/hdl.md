@@ -529,18 +529,22 @@ one.
 
 #### Clocks and IP
 
-**Make a clock (MMCM)…** (`\ h v k`) asks for the
-clock in and those wanted out, in MHz (`100 -> 25, 40`; up to seven out),
-and works out a 7-series MMCM's settings for them within the -1 speed
-grade's limits (the VCO 600 to 1200 MHz, the phase detector 10 to 450,
-the multiplier 2 to 64 in eighths, the first output's divider in eighths,
-the others' whole): those whose outputs come nearest, then with the
-fastest VCO. It writes them as a module of their own, `clk_mmcm.v` beside
-the file in front (an `MMCME2_BASE`, each output through a `BUFG`, and
-`locked`), its first line saying what each output gives (and what was
-asked where that differs), adds it to the file list, and puts an instance
-of it at the cursor, its clock in the module's clock input and a wire for
-each output named by its frequency (`clk_25mhz`). An FPGA project's
+**Make a clock (PLL or MMCM)…** (`\ h v k`) asks for the FPGA's PLL, those
+of the project's part first, then for the clock in and those wanted out, in
+MHz (`100 -> 25, 40`), and works out its settings within the limits of the
+part's speed grade: those whose outputs come nearest, then with the fastest
+VCO (the least jitter; the slowest or a middle one where the maker asks for
+that). It writes them as a module of their own beside the file in front
+(`clk_mmcm.v` or `clk_pll.v`), its first line saying what each output gives
+(and what was asked where that differs), adds it to the file list, and puts
+an instance of it at the cursor, its clock in the module's clock input and a
+wire for each output named by its frequency (`clk_25mhz`). The PLLs are the
+7 series', UltraScale's and UltraScale+'s MMCM and PLL, Lattice's iCE40,
+ECP5, MachXO2 and MachXO3, Gowin's, Intel's Cyclone IV, Cyclone 10 LP and
+MAX 10, and [any described in the project](embedded.md#clocks); there the
+other settings that come near can be compared too, and settings checked.
+
+An FPGA project's
 `build.tcl` reads IP made in Vivado's catalog and kept as sources
 (`ip/NAME/NAME.xci`) with `read_ip`; **Regenerate the IP (.xci)** (`\ h v
 G`) makes the IP's output products again: the `.xci` in front, else every

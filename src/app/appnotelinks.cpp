@@ -8,6 +8,7 @@
 #include <cstdlib>
 
 #include "appnotes.hpp"
+#include "codenotes.hpp"
 #include "doc.hpp"
 #include "fsio.hpp"
 #include "keymods.hpp"
@@ -21,6 +22,7 @@
 #include "notesdb.hpp"
 #include "notesindex.hpp"
 #include "notetemplate.hpp"
+#include "pdfpassage.hpp"
 #include "remote.hpp"
 #include "strutil.hpp"
 
@@ -243,8 +245,13 @@ void NoteLinksFeature::peek_here() {
 // Where a link goes, once every note there is has been read; the note made,
 // if there is none (peek: said).
 void NoteLinksFeature::go(const NoteLink& link, const std::string& in, bool peek) {
+    if (CodeNotePlace to; on_code && !link.wiki && code_note_place(link.target, link.heading, &to)) return on_code(to, peek);
     if (link.outside()) return peek ? status_.notify(link.target + " is no note: following the link opens it") : layout_.open_link(link.target, false);
     if (link.target.empty()) return go_file(notes_.folder() + "/" + in, link, peek);
+    // A page of a PDF (from the note's folder, if its path is not whole): the
+    // file is found where it is now (apphighlight.cpp).
+    if (const std::string pdf = link.target + "#" + link.heading; !link.heading.empty() && pdf_link_read(pdf, nullptr, nullptr))
+        return peek ? status_.notify("A passage of a PDF: following the link opens it") : layout_.open_link(pdf_link_from(pdf, parent_of(notes_.folder() + "/" + in)), false);
     NotesIndex* ix = notes_.index();
     if (!ix) return;
     ++under_way_;
@@ -397,6 +404,7 @@ void NoteLinksFeature::with_names(std::function<void()> then) {
 }
 
 bool NoteLinksFeature::follow_shown(const std::string& url, const std::string& path) {
+    if (CodeNotePlace to; on_code && code_note_place(url, {}, &to)) return on_code(to, false), true;
     NoteLink l;
     if (!note_shown_link(url, &l)) return false;
     go(l, note_of(path), false);

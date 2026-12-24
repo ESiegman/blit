@@ -1,10 +1,10 @@
 # Another machine, a container
 
-A folder on another machine (`ssh://`) or in a container (`docker://`, `podman://`, `k8s://`) opens as a project, with everything running there through a small agent blit copies over.
+A folder on another machine (`ssh://`), in a container (`docker://`, `podman://`, `k8s://`), in a local Linux environment (`distrobox://`, `lima://`, `orbstack://`, `nix://`), on the node of a batch job (`slurm://`, `condor://`) or in a WSL distribution (`wsl://`) opens as a project, with everything running there through a small agent blit copies over.
 
 On this page:
 
-- [Working on another machine](#working-on-another-machine): [Saved while the machine is away](#saved-while-the-machine-is-away) · [How far away it is](#how-far-away-it-is) · [Each machine's colour](#each-machines-colour) · [Room on its disk](#room-on-its-disk) · [The agent outlives the connection](#the-agent-outlives-the-connection) · [Ports on that machine](#ports-on-that-machine) · [The Ports tab](#the-ports-tab) · [A host's own settings](#a-hosts-own-settings) · [Passwords asked there](#passwords-asked-there) · [On a cluster's compute node](#on-a-clusters-compute-node) · [Batch jobs](#batch-jobs) · [An interactive allocation](#an-interactive-allocation) · [Dev containers](#dev-containers) · [Sharing a session](#sharing-a-session) · [Limits there](#limits-there)
+- [Working on another machine](#working-on-another-machine): [Saved while the machine is away](#saved-while-the-machine-is-away) · [How far away it is](#how-far-away-it-is) · [Each machine's colour](#each-machines-colour) · [Room on its disk](#room-on-its-disk) · [The agent outlives the connection](#the-agent-outlives-the-connection) · [Through another machine](#through-another-machine) · [Ports on that machine](#ports-on-that-machine) · [The Ports tab](#the-ports-tab) · [Files a build sends back](#files-a-build-sends-back) · [A host's own settings](#a-hosts-own-settings) · [Passwords asked there](#passwords-asked-there) · [On a cluster's compute node](#on-a-clusters-compute-node) · [Batch jobs](#batch-jobs) · [An interactive allocation](#an-interactive-allocation) · [Dev containers](#dev-containers) · [Local Linux environments](#local-linux-environments) · [A throwaway container](#a-throwaway-container) · [Windows machines](#windows-machines) · [A WSL distribution](#a-wsl-distribution) · [Sharing a session](#sharing-a-session) · [Limits there](#limits-there)
 - [The network](#the-network): [Sharing a session is the one thing that listens](#sharing-a-session-is-the-one-thing-that-listens)
 
 ## Working on another machine
@@ -39,8 +39,8 @@ there, and `~` is the home folder on the other machine.
 The first time it connects, blit copies its agent (a small static program,
 about 2 MB) to `~/.cache/blit` on that machine and starts it; blit carries
 one for Linux on x86_64, on 64-bit ARM, on 32-bit ARM (a Raspberry Pi's
-32-bit system: armv7l, and armv8l) and on RISC-V (riscv64), and for the
-machine blit itself runs on. After that
+32-bit system: armv7l, and armv8l) and on RISC-V (riscv64), for
+[Windows](#windows-machines) on x86_64, and for the machine blit itself runs on. After that
 it is only started. A new build of blit brings a new agent, kept next to
 the old one. The agents of older builds are deleted as blit connects,
 in the background, once none has been used for a day and nothing there is
@@ -223,6 +223,33 @@ and is started again when needed. Each program's environment is the
 connection's, so a `PATH` changed in a login file there is seen by what is
 started once connected again.
 
+### Through another machine
+
+A container, a pod, a job's node or a WSL distribution can be on another
+machine: its address then ends with that machine, as `NAME@HOST`:
+
+```bash
+./build/blit docker://dev@devbox/work             # a container on devbox
+./build/blit slurm://48211@login/home/me/train    # the node job 48211 runs on, by the login node
+./build/blit docker://dev@slurm:48211@login/work  # a container on that node
+```
+
+HOST is anything blit reaches, with a user and a port as ssh has them
+(`docker://dev@me@devbox:2222/work`), or another of these written
+`KIND:NAME` as in the last line. That machine's agent, over the connection
+blit has to it, runs `docker exec` (or `srun`, or the like) there, so nothing
+is asked twice (a second ssh login, a second code) and nothing need be open
+between this computer and the last machine. The remote log says *docker exec
+on devbox, by its agent*. Everything works there as it does one machine away:
+terminals, language servers, the debugger, builds, the tree.
+
+When a machine on the way drops, the ones past it go with it, and blit
+connects to each again by itself: the last one as soon as the one before it
+is back. The agent on each machine outlives its connection (above), so a
+terminal two machines away goes on where it was. A machine that refuses
+the connection (a key it does not take) is not tried again, nor is what lies
+past it, until you connect again by hand; that connects each on the way.
+
 ### Ports on that machine
 
 A board plugged into it is reached as one
@@ -327,6 +354,53 @@ version, the machine, whether it outlives the connection, and how long its
 first answer took), gone or failed and why, and every line ssh wrote on its
 error stream. Asked again, it is read again in the same tab.
 
+### Files a build sends back
+
+A project on another machine says in its `.blit/sync.toml` which of the
+files its builds make come back to this one: the programs, the
+bitstreams. "Choose which files a remote build sends back" (`\ R F`) opens
+the file, written first with each of its keys explained where there is
+none.
+
+```toml
+to = "~/boards/blinky"
+flash = "here"
+after = ["Build", "Bitstream"]
+
+[[files]]
+path = ["build/*.elf", "*.bit"]
+except = "build/test_*"
+```
+
+| Key | What it says |
+|---|---|
+| `to` | the folder here they go into, a whole path or one from `~/`, laid out as the project is; without it, blit's own for the project (`fetched` in its [state folder](install.md#where-blit-keeps-things)) |
+| `flash` | `"here"`: the project's boards are plugged into this machine, and are [flashed from here](embedded.md#built-on-another-machine-flashed-from-this-one); `"there"` (the default): into the project's |
+| `after` | the tasks after which they are fetched, by name; without it, every task that goes well but a flash; `[]`: only when asked |
+| `[[files]]` | which files: `path`, a glob or a list of them from the project's folder, as `.gitignore` has them (one with no slash is of any folder), less those of `except`. As many tables as you like. `.git`, `.blit` and `node_modules` are not looked in |
+
+They are fetched once a task there has gone well (nothing after one that
+failed or was stopped), and by "Fetch the build's files from the
+project's machine" (`\ R f`). Only those that changed are copied: a file is
+the same when its SHA-256 is, never by its size or its time, as two
+machines' clocks differ. It is summed there with `sha256sum`, `shasum`
+or `openssl`, the first that machine has; with none of them blit says so
+and fetches nothing. A copy is read back against the sum before it takes
+the old one's place, so a connection lost half way leaves no half file, and
+one written again meanwhile is copied again.
+
+The folder here never keeps an older build's files: what is no longer
+made there, or that no rule names any more, is taken away here too
+(but not a file you changed here since). Nor does blit write over a file it did not
+put there, or into a folder that holds another project's: it says
+which. What it fetched is noted in the folder's `.blit-fetched.json`.
+
+The rules work wherever blit reaches a project: over ssh, in a
+container, in a pod. Until the folder is
+[trusted](plugins.md#trusting-a-folder), nothing is put in a folder it names
+(`to`), nor flashed from here. Source folders are not kept in step: the
+files are edited where they are.
+
 ### A host's own settings
 
 In init.lua, `blit.opt.remote.hosts.NAME`
@@ -425,20 +499,54 @@ the system asks at most once whether blit may read it.
 
 ### On a cluster's compute node
 
-`via` starts blit's agent itself under
-other words there, so that everything blit does on that host happens on a
-node of a job you hold (an `salloc`, or a job that sleeps):
+`slurm://JOB/path` is a file or a folder on the node a running job of yours
+is on (an `salloc`, an `sbatch`), and `slurm://JOB@LOGIN/path` the same
+through the cluster's login node, which is the usual way: the compute nodes
+then need no ssh of their own.
+
+```bash
+./build/blit slurm://48211@login.cluster.org/home/me/train
+```
+
+"Open a job's node…" (`\ R n`) lists your running jobs on the machine of
+the file in front (or of the open folder), each with its node, queue and
+time, and opens the one chosen at the same folder there. A job on several
+nodes has a row for each: `slurm://48211+n2@login/path` is its node `n2`
+(without one, Slurm chooses the first). An array's task is its own number or
+`48211_3`.
+
+blit's agent is a step of the job, beside what it already runs (`srun
+--jobid=48211 --overlap`): what you start there has the job's GPUs, its
+memory limit and its `$SLURM_*` variables, and ends when the job does. Each
+job has an agent of its own, two on one node too. A second step holds the agent, as
+Slurm ends all that a step started once the step is over: so a terminal
+there outlives a lost connection, as on any machine. The node is given the
+login node's [settings](#a-hosts-own-settings) (`env`, `wrap`, `agent_dir`,
+`color`), or its own under `blit.opt.remote.hosts["slurm:48211@login"]`. When the
+job has ended, blit says so in srun's words and doesn't ask again.
+
+HTCondor's jobs are `condor://JOB/path` and `condor://JOB@SUBMIT/path`
+(`condor://7.0@submit/home/me/fit`), reached with `condor_ssh_to_job` from the
+machine they were submitted on; "Open a job's node…" lists them beside
+Slurm's. `$BLIT_SRUN` and `$BLIT_CONDOR_SSH` name another program in place of
+either.
+
+For another batch system, or an address of your own, `via` starts blit's
+agent under other words there, so that everything blit does on that host
+happens where they put it:
 
 ```lua
-blit.opt.remote.hosts["gpu-node"] = { via = { "srun", "--jobid=48211", "--overlap" } }
+blit.opt.remote.hosts["gpu-node"] = { via = { "srun", "--jobid=48211", "--overlap", "--unbuffered" } }
 ```
 
 `ssh://gpu-node/...` then connects to the login node as `gpu-node` is
 reached (a `Host gpu-node` in `~/.ssh/config` naming the login node), and
-the agent runs where srun puts it, with the job's GPUs and its
-`$SLURM_*` variables; the remote log says *the agent started under srun
---jobid=48211 --overlap*. A notebook's kernel can go there alone with
-`blit.opt.python.kernel_wrap` (see [Notebooks](python.md#notebooks)).
+the agent runs where those words put it; the remote log says *the agent
+started under srun --jobid=48211 --overlap --unbuffered*. What they start
+has to pass bytes on as they come: srun without `--unbuffered` holds them
+until a line ends, and blit would wait for them in vain. A notebook's kernel can go
+there alone with `blit.opt.python.kernel_wrap` (see
+[Notebooks](python.md#notebooks)).
 
 ### Batch jobs
 
@@ -491,13 +599,13 @@ What it needs:
   outlives it, so connecting again is quick without one).
   `blit.opt.remote.hosts.NAME.control_master = true` uses it all the same.
 - A Linux machine (x86-64, ARM64, 32-bit ARM, armv7, as a Raspberry Pi's
-  32-bit system is, or RISC-V, riscv64) or a Mac of the same kind as this
-  one. The Linux agents are built with GCC 16 in Docker by
+  32-bit system is, or RISC-V, riscv64), a [Windows](#windows-machines) one
+  (x86-64) or a Mac of the same kind as this one. The Linux and Windows agents are built with GCC 16 in Docker by
   `src/agent/build.sh`, published as a GitHub release and fetched, each
   checked against its SHA-256, when blit is configured
   (`cmake/agents.cmake`); blit carries them inside itself (`#embed`). The Mac's own is built with blit.
-- `/bin/sh`, `uname`, `head`, `mkdir` and `cksum` there, which every such
-  machine has (without `cksum`, only the copied agent's size is checked).
+- `/bin/sh`, `uname`, `head`, `mkdir` and `cksum` there, which every Linux
+  machine and Mac has (without `cksum`, only the copied agent's size is checked).
 - A home there that programs may be run from. Where it is mounted
   `noexec`, `blit.opt.remote.hosts.NAME.agent_dir` (above) puts the agent
   in a folder that is not, such as `/scratch/$USER/blit`.
@@ -508,10 +616,7 @@ A running container is another machine too: `docker://NAME/path` is a
 file or a folder in it, reached through `docker exec` instead of ssh, with
 blit's agent copied in the same way (into the container's `$HOME`, so the
 first open in a new container takes a moment). A container on another
-machine is `docker://NAME@HOST/path` (`docker://dev@me@box:2222/work`):
-that machine's agent, over the connection blit has to it, runs `docker
-exec` there, so nothing is asked twice (a second ssh login, a second
-code); the remote log says *docker exec on box, by its agent*.
+machine is `docker://NAME@HOST/path` ([Through another machine](#through-another-machine)).
 
 ![a folder opened inside the dev container its devcontainer.json makes](https://raw.githubusercontent.com/ESiegman/blit/gh-pages/media/container.png)
 
@@ -555,6 +660,141 @@ blit's agent's there, and so every program blit starts in it;
 when it is opened. When docker's daemon is not running, opening says
 *docker is not running* (and docker's own words), not that the image did
 not build. Comments and trailing commas in devcontainer.json are fine.
+
+### Local Linux environments
+
+The Linux environments this machine has beside its containers are listed
+in the same tab as those ("Show the containers", [Containers](files.md#containers)),
+each kind under its name, and open as folders the same way: `o` on one,
+or its path given to blit.
+
+| | Listed by | Its paths |
+|---|---|---|
+| [Distrobox](https://distrobox.it)'s boxes | `distrobox list` | `distrobox://NAME/path` |
+| [Lima](https://lima-vm.io)'s virtual machines | `limactl list` | `lima://NAME/path` |
+| [OrbStack](https://orbstack.dev)'s machines | `orbctl list` | `orbstack://NAME/path` |
+| The folder's [Nix](https://nixos.org) shells | its `flake.nix`, `shell.nix` or `default.nix` | `nix://FOLDER/path` |
+
+`o` opens the folder that is open here where the environment has it at the
+same path (Distrobox shares your home, Lima and OrbStack mount it, a Nix
+shell is this machine), and says so and opens the environment's home folder
+where it has not. The tree, the terminals, the language servers, builds and
+the debugger are then the environment's. Each is listed by its own tool,
+on the machine of the file in front; a tool that is not installed there is
+named on the tab's last line, and the others are listed all the same.
+`NAME@HOST` is one on another machine, as for a container.
+
+- **Nix shells**: the shells the flake of the folder open (or of the
+  nearest folder above it that has one) gives for this system, and its
+  `shell.nix`. Opening one runs `nix develop` with the flake's shell, which
+  builds or fetches what it needs the first time, so it may take minutes; the
+  shell's `PATH`, variables and `shellHook` are what every program blit
+  starts there has. The terminals are your own shell, but never a login
+  shell, whose files would set `PATH` anew. In a path the flake's folder
+  is written with `%2F` for each `/` (`nix://%2Fhome%2Fme%2Fapp%23ci/home/me/app`:
+  the shell `ci` of `/home/me/app`); blit writes it so, and shows it as
+  `nix:app#ci`. Flakes need not be turned on in Nix's own settings.
+  The shell is as the flake was when blit connected: after a change to it,
+  open the folder in it again ("Stop the agent on the server" first).
+- **Distrobox** starts a box that is stopped as it is entered. Its first
+  start installs what it needs, and is waited for (up to ten minutes).
+- **Lima** and **OrbStack**: `s` starts a machine that is stopped.
+
+`$BLIT_DISTROBOX`, `$BLIT_LIMACTL`, `$BLIT_ORBCTL` and `$BLIT_NIX` name
+another program in place of each. (Nix and Distrobox were tried for real.
+Lima and OrbStack were tested with stand-ins that answer as their command
+lines do, not yet with the real ones.)
+
+### A throwaway container
+
+"Open a throwaway container…" (`\ R w`) makes a container to try a problem
+in: choose an image from those docker (or podman) has, or type another's
+name (`debian:12`), and blit starts it with a copy of the folder open
+in `/work`, and opens that. Build there, install what you like, break it:
+the folder on this machine is not mounted, so nothing in it changes. The
+copy has what git tracks as it is on disk now, new files that git does not
+ignore, and `.git`; a folder that is not a repository is copied whole.
+
+"Close the throwaway container" (`\ R W`) asks, opens the folder it was a
+copy of again, and the container goes with everything in it. It goes as well when
+blit quits, and when blit is killed: the container's only program ends when
+blit does. Nothing is left behind: not the container, its volumes, nor the
+image, where it was fetched for this; and blit keeps no session, recent
+folder or typed path of it. To keep a change, copy it out first ("Save a copy on
+this machine…").
+
+### Windows machines
+
+A Windows machine that runs OpenSSH's server is opened like any other, its
+drives as folders:
+
+```bash
+./build/blit ssh://me@winbox/C:/Users/me/project
+./build/blit ssh://winbox/                        # its drives
+```
+
+Nothing is installed on it by hand: blit finds no `sh` there, asks
+PowerShell instead (whatever shell sshd gives commands to), copies its agent
+to `%LOCALAPPDATA%\blit` and starts it, and remembers that the host is a
+Windows one. The tree, the finder, search, git, saving, the Recycle Bin,
+[Show the machine](#working-on-another-machine), the ports listening there
+and downloads work as elsewhere, and a program started there goes on when
+the connection drops.
+
+- **Paths and line endings.** A path is written `/C:/Users/me/x.c` in blit
+  and `C:\Users\me\x.c` to the programs there; one a program prints
+  (`C:\Users\me\x.c(12)`) opens from the terminal and from the build's
+  output. A file keeps the line endings it has.
+- **The terminal** is PowerShell (`pwsh` where it is installed, else
+  Windows's own).
+- **Tasks and builds** run through the `sh` of
+  [Git for Windows](https://git-scm.com/download/win) (or MSYS2's), as their
+  commands are written for one; without it blit says *cannot run sh: it comes with Git
+  for Windows, which is not installed there*. A program with a name of its
+  own needs no `sh`. A `tasks.json`'s or `launch.json`'s `windows` part is
+  the one that counts for a project there.
+- **MSVC.** What blit starts there has the environment of Visual Studio's
+  developer prompt (the newest Visual Studio or Build Tools that has the C++
+  tools, found with `vswhere`), so `cl`, `link`, `cmake` and `ninja` that
+  come with it are found. A CMake project configures and builds as anywhere
+  (for a generator with several configurations, with `--config`), and the
+  errors of `cl`, `link` and MSBuild are listed as problems at their lines.
+
+What a Windows machine does not have, each said by name when it is asked for:
+
+- the debugger, and profiling (a [WSL distribution](#a-wsl-distribution) on
+  it has the debugger, and profiling where `perf` is installed in it);
+- its serial ports, its USB devices, its load figure, its CPUs' topology and who
+  holds a file or a port;
+- a [clean environment](build-and-test.md#build-in-a-clean-environment) to run a task in;
+- a mark at each command in PowerShell's terminal, which bash, zsh and fish
+  have ([Terminal](editing.md#terminal));
+- an ARM processor: the agent is x86-64's, which Windows on ARM runs by
+  emulation.
+
+blit itself runs on Linux and the Mac, not on Windows.
+
+### A WSL distribution
+
+A Linux distribution in a Windows machine's WSL is a machine of its own,
+opened through that machine: `wsl://NAME@HOST/path`.
+
+```bash
+./build/blit wsl://Ubuntu-24.04@winbox/home/me/project
+```
+
+"Open a WSL distribution…" (`\ R L`) lists those of the Windows machine of
+the file in front (or of the open folder; with neither, of the Windows
+machines blit has been to), each with whether it runs and its WSL version, and
+opens the one chosen at its home folder, or at the folder in front, which it
+has under `/mnt` (`C:\Users\me\x` is `/mnt/c/Users/me/x`).
+
+The agent there is Linux's, run by `wsl.exe` on the Windows machine, so
+everything works as on a Linux machine: a shell, tasks, language servers, git
+and the debugger, with the distribution's own tools (`sudo apt install g++ gdb cmake`,
+once, for a CMake project). WSL stops a distribution that nothing on the
+Windows side uses, so blit keeps a program running there for as long as its
+agent does: a terminal there outlives a lost connection, as on any machine.
 
 ### Sharing a session
 
@@ -666,6 +906,9 @@ the network log**, `\ xN`; kept across runs in blit's cache as
   fetch) and pictures from the web in Markdown;
 - what scripts ask for with `blit.http` and `blit.tcp` (see
   [Web pages](plugins.md#web-pages)), without the address's query, name
+  or password;
+- requests you send from a `.http` file (see
+  [Network requests](files.md#network-requests)), without the address's query
   or password;
 - GitHub through `gh` (issues, pull requests, CI runs), a Gitea or a
   Forgejo that is `origin`'s (the same but issues) and git's own pull,

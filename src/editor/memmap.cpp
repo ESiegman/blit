@@ -282,7 +282,7 @@ struct Line {
         s.remove_prefix(e + 1);
         return true;
     }
-    bool value(MemValue* out) {
+    bool value(MemMapValue* out) {
         s = trim(s);
         const size_t n = ld_expression(s);
         if (!n) return false;
@@ -301,7 +301,7 @@ std::string settings(Line& l, MemItem* it) {
     while (!trim(l.s).empty()) {
         if (l.quoted(&it->note)) continue;
         const std::string w = l.word();
-        auto value = [&](MemValue* v) { return l.value(v) ? std::string() : w + " needs a number (0x20000000, 64K, ORIGIN(RAM) + 4K)"; };
+        auto value = [&](MemMapValue* v) { return l.value(v) ? std::string() : w + " needs a number (0x20000000, 64K, ORIGIN(RAM) + 4K)"; };
         auto name = [&](std::string* v) { return (*v = l.word()).empty() ? w + " needs a region's name" : std::string(); };
         auto quoted = [&](std::string* v) { return l.quoted(v) ? std::string() : w + " needs ld's words in quotes"; };
         std::string why;
@@ -324,7 +324,7 @@ std::string settings(Line& l, MemItem* it) {
     return it->size.text.empty() ? it->name + " needs a size: size 64K" : std::string();
 }
 
-std::string value_words(const char* key, const MemValue& v) { return v.text.empty() ? std::string() : std::string(" ") + key + " " + v.text; }
+std::string value_words(const char* key, const MemMapValue& v) { return v.text.empty() ? std::string() : std::string(" ") + key + " " + v.text; }
 
 // The sections that only take room, whatever is linked.
 bool takes_room(const MemItem& it) { return !it.has_body && (it.reserve || it.name == ".stack" || it.name == ".heap"); }
@@ -489,7 +489,7 @@ int memmap_region(const MemMap& m, std::string_view name) {
 
 void memmap_evaluate(MemMap* m) {
     for (MemItem& it : m->items)
-        for (MemValue* v : {&it.at, &it.size, &it.align}) {
+        for (MemMapValue* v : {&it.at, &it.size, &it.align}) {
             if (v->text.empty()) continue;
             const Expr::Value got = Expr{m, {}}.of(v->text);
             v->known = got.has_value();
@@ -828,7 +828,7 @@ Place place_of(std::string_view st, bool before_first) {
     return kTop;
 }
 
-std::string literal(const MemValue& v, bool address) {
+std::string literal(const MemMapValue& v, bool address) {
     if (!v.known) return v.text;
     const bool plain = std::isdigit(static_cast<unsigned char>(v.text[0])) && std::ranges::all_of(v.text, [](char c) { return std::isalnum(static_cast<unsigned char>(c)); });
     if (plain) return v.text;

@@ -10,6 +10,7 @@
 #include "apppdf.hpp"
 #include "doc.hpp"
 #include "keymods.hpp"
+#include "pdfpassage.hpp"
 #include "pdftabs.hpp"
 #include "remote.hpp"
 #include "render.hpp"
@@ -27,6 +28,10 @@ struct PdfFeature::Pdfs final : PdfTabs::Host {
     void redraw() override { f.status_.redraw(); }
     void copy(const std::string& text) override {
         if (f.workspace_.windowed()) SDL_SetClipboardText(text.c_str());
+    }
+    void say(const std::string& what) override { f.status_.notify(what, 1); }
+    void save(const std::string& path, const PdfPassage& passage, const std::string& text, bool ask) override {
+        if (f.on_save) f.on_save(path, passage, text, ask);
     }
     void open_url(const std::string& url) override { f.layout_.open_link(url, (SDL_GetModState() & SDL_KMOD_SHIFT) != 0); }
 };
@@ -47,6 +52,7 @@ bool PdfFeature::open(const std::string& full) {
         if (!is_remote(full)) d.disk_stamp = PdfTabs::file_stamp(full);
         d.pdf = pdfs_->tabs.open(full, d.id);
     });
+    if (on_opened) on_opened();
     return true;
 }
 
@@ -67,6 +73,32 @@ void PdfFeature::go_point(const std::string& full, int page, double y) {
 void PdfFeature::show(int page, const std::string& find) {
     Doc* const d = docs_.front_doc();
     if (pdfs_ && d && d->pdf) pdfs_->tabs.show(*d->pdf, page, find);
+    status_.redraw();
+}
+
+void PdfFeature::show(const PdfPassage& passage) {
+    Doc* const d = docs_.front_doc();
+    if (pdfs_ && d && d->pdf) pdfs_->tabs.show(*d->pdf, passage);
+    status_.redraw();
+}
+
+void PdfFeature::passages(Doc& d, const std::vector<PdfPassage>& have) {
+    if (pdfs_ && d.pdf) pdfs_->tabs.passages(*d.pdf, have);
+    status_.redraw();
+}
+
+void PdfFeature::spread() {
+    if (Doc* const d = docs_.front_doc(); pdfs_ && d && d->pdf) pdfs_->tabs.spread(*d->pdf);
+    status_.redraw();
+}
+
+void PdfFeature::pin() {
+    if (Doc* const d = docs_.front_doc(); pdfs_ && d && d->pdf) pdfs_->tabs.pin(*d->pdf);
+    status_.redraw();
+}
+
+void PdfFeature::save(bool ask) {
+    if (Doc* const d = docs_.front_doc(); pdfs_ && d && d->pdf) pdfs_->tabs.save(*d->pdf, ask);
     status_.redraw();
 }
 

@@ -12,6 +12,7 @@
 #include "appcolour.hpp"
 #include "appnumber.hpp"
 #include "appsymbols.hpp"
+#include "appscratchpad.hpp"
 #include "symbolnames.hpp"
 #include "appsnippet.hpp"
 #include "apptransform.hpp"
@@ -696,16 +697,20 @@ void App::caret_click(float x, float y, bool drag) {
     dirty_ = true;
 }
 
-// Copied with more carets than one: what each has selected, a line each.
-std::string App::carets_text() const {
+// Copied with more carets than one: what each has selected, a line each (an
+// empty one for a caret with nothing selected, so that each line goes back
+// to its own). False: none has anything selected, and nothing is copied.
+bool App::carets_text(std::string* out) const {
     const Editor& ed = pane_->doc->ed;
-    std::string out;
+    out->clear();
+    bool any = false, first = true;
     for (const Editor::Caret& c : ed.all_carets()) {
         const u64 lo = std::min(c.cursor, c.anchor), hi = std::max(c.cursor, c.anchor);
-        if (!out.empty()) out += '\n';
-        out += ed.buf.text(lo, hi - lo);
+        if (!std::exchange(first, false)) *out += '\n';
+        *out += ed.buf.text(lo, hi - lo);
+        any = any || hi > lo;
     }
-    return out;
+    return any;
 }
 
 // Pasted with more carets than one: as many lines as carets, a line each;
@@ -720,8 +725,9 @@ void App::carets_paste(const std::string& text, bool fit) {
         lines.push_back(text.substr(at, nl - at));
         at = nl + 1;
     }
-    if (!text.empty() && text.back() == '\n') lines.pop_back();
-    const bool spread = lines.size() == ed.carets().size() + 1;
+    const size_t carets = ed.carets().size() + 1;
+    if (text.ends_with('\n') && lines.size() != carets) lines.pop_back();  // (whole lines copied: no last empty one)
+    const bool spread = lines.size() == carets;
     size_t k = 0;
     ed.each_caret([&] {
         if (spread) return ed.insert(lines[k++]);
@@ -813,7 +819,9 @@ BLIT_COMMANDS(Editing, 400) {
     cmds.own("Move the lines down", {key(SDLK_DOWN, kA)}, [this] { lines_move(1); });
     cmds.own("Copy the lines down", {key(SDLK_DOWN, kA | kS)}, [this] { lines_copy(1); });
     cmds.own("Copy the lines up", {key(SDLK_UP, kA | kS)}, [this] { lines_copy(-1); });
-    cmds.own("Calculator\xE2\x80\xA6", {}, [this] { number_tools().calc_open({}); });
+    cmds.own("Calculator\xE2\x80\xA6", {}, [this] { scratchpad().open(); });
+    cmds.own("Add a calculation (divider, filter, trace, power)\xE2\x80\xA6", {}, [this] { scratchpad().add(); });
+    cmds.own("Put the scratchpad line's answer in the code\xE2\x80\xA6", {}, [this] { scratchpad().answer(); });
     cmds.own("Change the number's base (hex, decimal, binary, octal)", {}, [this] { number_tools().cycle(); });
     cmds.own("Change the value here in any form\xE2\x80\xA6", {}, [this] { number_tools().edit(); });
     cmds.own("Pick a colour\xE2\x80\xA6", {}, [this] { colours().pick(); }).needs |= kNeedText;

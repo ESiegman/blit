@@ -34,7 +34,7 @@
 
 namespace blit {
 
-struct MemValue {
+struct MemMapValue {
     std::string text;    // as written ("": not given)
     bool known = false;  // (v is it)
     u64 v = 0;
@@ -44,7 +44,7 @@ struct MemItem {
     enum Kind : u8 { kRegion, kDevice, kSection, kConst, kScript, kComment };
     u8 kind = kRegion;
     std::string name;
-    MemValue at, size, align;  // (a constant's value: size)
+    MemMapValue at, size, align;  // (a constant's value: size)
     std::string attrs;         // a region's: rwx
     std::string region, load;  // a section's: where it is, where it is loaded from
     std::string type;          // a section's, NOLOAD or another of ld's

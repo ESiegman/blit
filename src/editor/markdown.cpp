@@ -195,6 +195,7 @@ std::string raised(int n) {
 }
 
 constexpr int kMostDepth = 32;  // quotes, lists, emphasis and links nested deeper than this are taken as text
+constexpr size_t kMostWiki = 1024;  // a [[link]] is no longer than this
 
 std::string entity(std::string_view s, size_t* len) {
     static const std::pair<const char*, const char*> kNamed[] = {{"&amp;", "&"},  {"&lt;", "<"},       {"&gt;", ">"},       {"&quot;", "\""},
@@ -682,11 +683,20 @@ class Marks {
     size_t trimmed_for_ = std::string_view::npos, trimmed_ = 0;
 };
 
+// Where each byte of a span's text is in the source, from `at` on: one after
+// another (its own text), or all there (what stands for something).
+void places(Span& sp, u32 at, bool own) {
+    sp.at.assign(sp.text.size(), at);
+    if (own)
+        for (size_t k = 0; k < sp.at.size(); ++k) sp.at[k] += static_cast<u32>(k);
+}
+
 void parse_inline(std::string_view s, const Span& as, const Refs& refs, std::vector<Span>& out) {
     static thread_local int depth = 0;
     if (depth >= kMostDepth) {  // (nested deeper than anyone writes: as it is)
         Span sp = as;
         sp.text = std::string(s);
+        if (refs.source) places(sp, static_cast<u32>(s.data() - refs.source), true);
         out.push_back(std::move(sp));
         return;
     }
@@ -696,12 +706,32 @@ void parse_inline(std::string_view s, const Span& as, const Refs& refs, std::vec
         ~Deeper() { --d; }
     } deeper(depth);
     std::string buf;
+    std::vector<u32> buf_at;  // (where each of its bytes is in the source, where that is asked: MdRefs::source)
     auto flush = [&] {
         if (buf.empty()) return;
         Span sp = as;
         sp.text = std::move(buf);
+        sp.at = std::move(buf_at);
         out.push_back(std::move(sp));
         buf.clear();
+        buf_at.clear();
+    };
+    const auto place = [&](size_t i) { return refs.source ? static_cast<u32>(s.data() + i - refs.source) : 0; };
+    // Text for the buffer: s's own from i on, or what stands for what is there.
+    auto keep = [&](size_t i, size_t n) {
+        buf.append(s.substr(i, n));
+        if (refs.source)
+            for (size_t k = 0; k < n; ++k) buf_at.push_back(place(i + k));
+    };
+    auto stand = [&](size_t i, std::string_view text) {
+        buf += text;
+        if (refs.source) buf_at.insert(buf_at.end(), text.size(), place(i));
+    };
+    // A span that is not from the buffer: all of it stands for what is at i,
+    // or (own) is s's text from there on.
+    auto put = [&](Span sp, size_t i, bool own = false) {
+        if (refs.source) places(sp, place(i), own);
+        out.push_back(std::move(sp));
     };
     // Where something is taken out (a comment, a tag), one space after it
     // goes too when there is one before: "a <!-- x --> b" is "a b".
@@ -717,7 +747,7 @@ void parse_inline(std::string_view s, const Span& as, const Refs& refs, std::vec
         parse_inline(text, inner, refs, out);
     };
     // Math ($x$, $$x$$, $`x`$, \(x\)): drawn, or its TeX as text, slanted.
-    auto math = [&](std::string_view tex) {
+    auto math = [&](std::string_view tex, size_t i) {
         flush();
         Span sp = as;
         sp.text = md_math_text(tex, refs.glyphs);
@@ -730,7 +760,7 @@ void parse_inline(std::string_view s, const Span& as, const Refs& refs, std::vec
             pic.in_text = true;
             sp.pic = std::make_shared<const MdPic>(std::move(pic));
         }
-        out.push_back(std::move(sp));
+        put(std::move(sp), i);
     };
     Marks marks(s);
     for (size_t i = 0; i < s.size();) {
@@ -742,7 +772,7 @@ void parse_inline(std::string_view s, const Span& as, const Refs& refs, std::vec
         };
         if (c == '\\' && i + 1 < s.size() && s[i + 1] == '(') {
             if (const size_t close = marks.found("\\)", i + 2); math_to(i + 2, close)) {
-                math(s.substr(i + 2, close - i - 2));
+                math(s.substr(i + 2, close - i - 2), i);
                 i = close + 2;
                 continue;
             }
@@ -753,26 +783,26 @@ void parse_inline(std::string_view s, const Span& as, const Refs& refs, std::vec
                 while (k < s.size() && s[k] == '`') ++k;
                 const size_t end = marks.ticks(k, k - i - 1);
                 if (end != std::string_view::npos && end + (k - i - 1) < s.size() && s[end + (k - i - 1)] == '$') {
-                    math(trim(s.substr(k, end - k)));
+                    math(trim(s.substr(k, end - k)), i);
                     i = end + (k - i - 1) + 1;
                     continue;
                 }
             } else if (s[i + 1] == '$') {
                 if (const size_t close = marks.found("$$", i + 2); math_to(i + 2, close)) {
-                    math(s.substr(i + 2, close - i - 2));
+                    math(s.substr(i + 2, close - i - 2), i);
                     i = close + 2;
                     continue;
                 }
             } else if (s[i + 1] != ' ' && s[i + 1] != '\t' && s[i + 1] != '\n') {
                 if (const size_t close = marks.dollar_close(i + 2); math_to(i + 1, close)) {
-                    math(s.substr(i + 1, close - i - 1));
+                    math(s.substr(i + 1, close - i - 1), i);
                     i = close + 1;
                     continue;
                 }
             }
         }
         if (c == '\\' && i + 1 < s.size() && std::ispunct(static_cast<unsigned char>(s[i + 1]))) {
-            buf += s[i + 1];
+            keep(i + 1, 1);
             i += 2;
             continue;
         }
@@ -790,21 +820,22 @@ void parse_inline(std::string_view s, const Span& as, const Refs& refs, std::vec
             const std::string_view run = s.substr(i, k - i);
             const size_t end = marks.ticks(k, run.size());
             if (end == std::string_view::npos || (end + run.size() < s.size() && s[end + run.size()] == '`')) {
-                buf += run;
+                keep(i, run.size());
                 i = k;
                 continue;
             }
             std::string code(s.substr(k, end - k));
             for (char& ch : code)
                 if (ch == '\n') ch = ' ';
-            if (code.size() >= 2 && code.front() == ' ' && code.back() == ' ' && code.find_first_not_of(' ') != std::string::npos) code = code.substr(1, code.size() - 2);
+            const bool spaced = code.size() >= 2 && code.front() == ' ' && code.back() == ' ' && code.find_first_not_of(' ') != std::string::npos;
+            if (spaced) code = code.substr(1, code.size() - 2);
             flush();
             Span sp = as;
             sp.text = code;
             sp.ink = as.link.empty() ? kMdCode : kMdLink;
             sp.tone = kMdCodeTone;
             sp.style &= static_cast<u8>(~kMdItalic);
-            out.push_back(std::move(sp));
+            put(std::move(sp), k + (spaced ? 1 : 0), true);
             i = end + run.size();
             continue;
         }
@@ -848,7 +879,7 @@ void parse_inline(std::string_view s, const Span& as, const Refs& refs, std::vec
                         pic.image = src;
                         pic.image_w = attribute_px(inner, "width");
                         pic.image_h = attribute_px(inner, "height");
-                        out.push_back(std::move(pic));
+                        put(std::move(pic), i);
                     }
                     i = end + 1;
                     continue;
@@ -877,9 +908,9 @@ void parse_inline(std::string_view s, const Span& as, const Refs& refs, std::vec
                         if (name == "a") {
                             const std::string href = attribute(inner, "href");
                             if (std::string id = attribute(inner, "id"); !id.empty() || !(id = attribute(inner, "name")).empty()) {  // (a place links go to)
-                                Span place = as;
-                                place.id = std::move(id);
-                                out.push_back(std::move(place));
+                                Span spot = as;
+                                spot.id = std::move(id);
+                                out.push_back(std::move(spot));
                             }
                             if (href.empty()) parse_inline(body, as, refs, out);
                             else link_span(body, href);
@@ -887,9 +918,9 @@ void parse_inline(std::string_view s, const Span& as, const Refs& refs, std::vec
                             look.tone = kMdCodeTone;
                             Span edge = look;
                             edge.text = "\xC2\xA0";
-                            out.push_back(edge);
+                            put(edge, i);
                             parse_inline(body, look, refs, out);
-                            out.push_back(edge);
+                            put(edge, at);
                         } else if (name == "sub" || name == "sup") {  // (in Unicode's raised or lowered characters where it has them all, else ^x, _x)
                             std::vector<Span> said;
                             parse_inline(body, as, refs, said);
@@ -898,7 +929,7 @@ void parse_inline(std::string_view s, const Span& as, const Refs& refs, std::vec
                             Span sp = as;
                             if (refs.scripts_apart) sp.text = text, sp.raise = name == "sup" ? 1 : -1;
                             else if (!scripted(text, name == "sup", refs.glyphs, &sp.text)) sp.text = script_mark(name == "sup" ? '^' : '_', text);
-                            out.push_back(std::move(sp));
+                            put(std::move(sp), end + 1);
                         } else {
                             parse_inline(body, look, refs, out);
                         }
@@ -919,6 +950,36 @@ void parse_inline(std::string_view s, const Span& as, const Refs& refs, std::vec
                     i = past_gap(end + 1);
                     continue;
                 }
+            }
+        }
+        if (refs.source && c == '!' && s.substr(i).starts_with("![[")) {  // (a picture, or a note, embedded: likewise)
+            const std::string_view after = s.substr(i + 3, kMostWiki);
+            if (const size_t to = after.find("]]"); to != std::string_view::npos && to > 0 && after.substr(0, to).find_first_of("[\n") == std::string_view::npos) {
+                flush();
+                Span sp = as;
+                sp.ink = kMdLink;
+                sp.text = after.substr(0, to);
+                sp.image = sp.text.substr(0, sp.text.find('|'));
+                put(std::move(sp), i + 3, true);
+                i += to + 5;
+                continue;
+            }
+        }
+        if (refs.source && c == '[' && s.substr(i).starts_with("[[")) {  // (a note's link, where the text is a note's own: elsewhere it has been written as Markdown's by now, noteembed.hpp)
+            const std::string_view after = s.substr(i + 2, kMostWiki);
+            const size_t to = after.find("]]"), close = i + 2 + to;
+            const std::string_view inner = after.substr(0, to == std::string_view::npos ? 0 : to);
+            if (!inner.empty() && inner.find('[') == std::string_view::npos && inner.find('\n') == std::string_view::npos) {
+                size_t bar = inner.find('|');
+                if (bar != std::string_view::npos && bar + 1 >= inner.size()) bar = std::string_view::npos;
+                flush();
+                Span sp = as;
+                sp.ink = kMdLink;
+                sp.link = inner.substr(0, bar != std::string_view::npos && bar > 0 && inner[bar - 1] == '\\' ? bar - 1 : bar);  // (\|: in a table)
+                sp.text = bar == std::string_view::npos ? inner : inner.substr(bar + 1);
+                put(std::move(sp), i + 2 + (bar == std::string_view::npos ? 0 : bar + 1), true);
+                i = close + 2;
+                continue;
             }
         }
         if ((c == '!' && i + 1 < s.size() && s[i + 1] == '[') || c == '[') {
@@ -961,7 +1022,7 @@ void parse_inline(std::string_view s, const Span& as, const Refs& refs, std::vec
                         note.ink = kMdLink;
                         note.style = 0;
                         note.link = "#fn-" + std::to_string(n);
-                        out.push_back(std::move(note));
+                        put(std::move(note), i);
                         i = close + 1;
                         continue;
                     }
@@ -974,7 +1035,7 @@ void parse_inline(std::string_view s, const Span& as, const Refs& refs, std::vec
                         pic.ink = kMdLink;
                         pic.link = as.link.empty() ? url : as.link;
                         pic.image = url;
-                        out.push_back(std::move(pic));
+                        put(std::move(pic), i);
                     } else {
                         link_span(text, url);
                     }
@@ -1002,7 +1063,7 @@ void parse_inline(std::string_view s, const Span& as, const Refs& refs, std::vec
                     continue;
                 }
             }
-            buf.append(s.substr(i, k - i));
+            keep(i, k - i);
             i = k;
             continue;
         }
@@ -1010,7 +1071,7 @@ void parse_inline(std::string_view s, const Span& as, const Refs& refs, std::vec
             size_t len = 0;
             const std::string e = entity(s.substr(i), &len);
             if (len) {
-                buf += e;
+                stand(i, e);
                 i += len;
                 continue;
             }
@@ -1021,11 +1082,11 @@ void parse_inline(std::string_view s, const Span& as, const Refs& refs, std::vec
             while (end < s.size() && s[end] != ' ' && s[end] != '\t' && s[end] != '\n' && s[end] != '<') ++end;
             while (end > i && std::strchr(".,:;!?)'\"", s[end - 1])) --end;  // (the sentence's, not the address's)
             const std::string url(s.substr(i, end - i));
-            link_span(url, url.starts_with("www.") ? "https://" + url : url);
+            link_span(s.substr(i, end - i), url.starts_with("www.") ? "https://" + url : url);
             i = end;
             continue;
         }
-        buf += c;
+        keep(i, 1);
         ++i;
     }
     flush();
@@ -1568,7 +1629,8 @@ void parse_into(const std::vector<Line>& lines, Refs& refs, std::vector<Block>& 
             if (blank(l)) break;
             if (!b.text.empty()) {
                 const std::string_view tl = trim(l);
-                if (indent_of(l) <= 3 && !tl.empty() && (tl.find_first_not_of('=') == std::string_view::npos || tl.find_first_not_of('-') == std::string_view::npos)) {
+                const bool item = tl == "-" && (l.ends_with(' ') || l.ends_with('\t'));  // (one just started, "- ", with nothing in it yet)
+                if (indent_of(l) <= 3 && !tl.empty() && !item && (tl.find_first_not_of('=') == std::string_view::npos || tl.find_first_not_of('-') == std::string_view::npos)) {
                     b.kind = Block::kHeading;
                     b.level = tl[0] == '=' ? 1 : 2;
                     ++i;
@@ -2519,17 +2581,26 @@ std::vector<MdBlock> md_blocks(std::string_view text, MdRefs& refs) {
             if (!yaml) break;
         }
     // (links can be defined after they are used: their definitions are gathered first)
-    for (const Line& l : lines) {
-        const std::string_view s = trim(l.text);
-        const size_t close = s.find("]:");
-        if (s.starts_with('[') && close != std::string_view::npos && close > 1 && s[1] != '^') {
-            std::string_view dest = trim(s.substr(close + 2));
-            if (const size_t sp = dest.find_first_of(" \t"); sp != std::string_view::npos) dest = dest.substr(0, sp);
-            if (!dest.empty()) refs.set(lower(s.substr(1, close - 1)), std::string(dest));
-        }
-    }
+    for (const Line& l : lines) md_definition(l.text, refs);
     return parse_blocks(lines, refs);
 }
+
+bool md_definition(std::string_view line, MdRefs& refs) {
+    const std::string_view s = trim(line);
+    if (!s.starts_with('[')) return false;
+    const size_t close = s.find("]:");
+    if (close == std::string_view::npos || close < 2 || s[1] == '^') return false;
+    std::string_view dest = trim(s.substr(close + 2));
+    if (const size_t sp = dest.find_first_of(" \t"); sp != std::string_view::npos) dest = dest.substr(0, sp);
+    if (dest.empty()) return false;
+    refs.set(lower(s.substr(1, close - 1)), std::string(dest));
+    return true;
+}
+bool md_table_head(std::string_view line, std::string_view under) {
+    std::vector<int> align;
+    return line.find('|') != std::string_view::npos && table_delims(under, &align) && table_cells(line).size() == align.size();
+}
+bool md_table_row(std::string_view line) { return !blank(line) && line.find('|') != std::string_view::npos && !starts_block(line); }
 
 std::string md_joined(const std::vector<std::string>& text) { return joined(text); }
 void md_inline(std::string_view text, const MdSpan& as, const MdRefs& refs, std::vector<MdSpan>& out) { parse_inline(text, as, refs, out); }
@@ -2599,7 +2670,12 @@ std::string md_escape(std::string_view text) {
     std::string out;
     out.reserve(text.size());
     for (const char c : text) {
-        if (std::ispunct(static_cast<unsigned char>(c))) out += '\\';
+        // (Not \( and, at a line's start, \[: those begin math. A "(" means something only after a "]", which is escaped.)
+        if (c == '[' && out.empty()) {
+            out += "&#91;";
+            continue;
+        }
+        if (std::ispunct(static_cast<unsigned char>(c)) && c != '(') out += '\\';
         out += c == '\n' || c == '\t' || c == '\r' ? ' ' : c;
     }
     return out;

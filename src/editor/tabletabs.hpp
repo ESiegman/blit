@@ -91,6 +91,9 @@ public:
     // Plotted once its columns are read: column x along x (-1: the rows'
     // places), the ys up (a spectrum's levels against its frequencies).
     static void plot_when_read(TableView& v, i64 x, std::vector<u32> ys, bool markers = false);  // (markers: a scatter)
+    // What its plot is of, if one is on show: the column along x ("": the
+    // rows' places) and those up it. False: none is, or a text's values are counted.
+    static bool plotted(const TableView& v, std::string* x, std::vector<std::string>* ys, bool* markers);
     static bool has_arrays(const TableView& v);  // (a file of arrays' tab: arraystore.hpp)
     bool array_details(TableView& v);             // its array's page (c): chunks, compression, what reading costs; false: none here
     // What the workers have done: a file read, rows sorted, filtered, found, counted.

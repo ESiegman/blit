@@ -20,6 +20,7 @@ namespace blit {
 struct BuildTask;
 struct BuildProblem;
 struct RunEnvironment;
+struct SyncRules;
 
 // A target the project runs on (the Targets tool window's card, the
 // toolbar's chooser): 0 this machine, 1 an STM32, 2 an ESP32, 3 an FPGA,
@@ -42,6 +43,12 @@ public:
     // The Run button's run configuration if it has a board, else the first
     // that has one (null: none).
     virtual const BuildTask* board_config() = 0;
+    // Which files the project's builds send back here, for one on another
+    // machine (its .blit/sync.toml: artifactsync.hpp); and the folder on the
+    // machine its boards are plugged into: the project's own, or the one here
+    // those files go into (flash = "here"), where the flash tool then runs.
+    virtual const SyncRules& sync_rules() = 0;
+    virtual std::string boards_root() = 0;
     // The folder's build tasks and run configurations, as the Run button
     // lists them.
     virtual std::vector<BuildTask> build_tasks() = 0;

@@ -17,6 +17,7 @@
 namespace blit {
 
 struct Doc;
+struct KeptInfo;
 struct TermLit;
 class LinkTab;
 
@@ -27,6 +28,10 @@ public:
     // The board's streams open in tabs (its RTT channels, semihosting), each
     // with its tab's document.
     virtual std::vector<std::pair<Doc*, std::shared_ptr<LinkTab>>> term_links() = 0;
+
+    // The lines the monitors open have heard from their devices (serial, RTT,
+    // semihosting), each with the wall-clock time (ns) it came at.
+    virtual std::vector<std::pair<u64, std::string>> monitor_lines() = 0;
 
     // A terminal tab running `command` in `dir` (none: a shell), titled
     // `title`: its tab's number.
@@ -58,6 +63,11 @@ public:
     // A terminal in the terminals' split, the keyboard left where it was, and
     // its end told; a terminal's program's process and device.
     virtual u64 term_docked(const std::string& dir, const std::string& command, const std::string& title) = 0;
+    // One left running by a blit that has gone, joined in a tab of the
+    // terminals' split (keys: the keyboard on it); those open here whose
+    // programs outlive blit: each its tab, and its number (termkeep.hpp).
+    virtual u64 term_join(const KeptInfo& k, bool keys) = 0;
+    virtual std::vector<std::pair<u64, std::string>> term_kept() = 0;
     virtual void term_ended(u64 doc, std::function<void(int)> then) = 0;
     virtual i64 term_pid(u64 doc) = 0;
     virtual std::string term_tty(u64 doc) = 0;

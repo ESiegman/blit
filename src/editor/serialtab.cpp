@@ -7,6 +7,7 @@
 #include <algorithm>
 #include <utility>
 
+#include "hops.hpp"
 #include "strutil.hpp"
 #include "pump.hpp"
 
@@ -37,7 +38,7 @@ SerialTab::SerialTab(SerialPortId id, SerialConfig cfg, SerialReturn ret, std::m
 
 std::string SerialTab::title() {
     std::lock_guard lock(mu_);
-    std::string t = shown_ + (id_.host.empty() ? "" : " on " + id_.host) + " " + std::to_string(cfg_.baud);
+    std::string t = shown_ + (id_.host.empty() ? "" : " on " + hop_label(id_.host)) + " " + std::to_string(cfg_.baud);
     if (const std::string f = serial_framing(cfg_); f != "8N1") t += " " + f;
     if (state_ == kOpening) t += " (opening)";
     else if (state_ == kGone) t += " (gone)";
@@ -183,7 +184,7 @@ bool SerialTab::is(const std::string& serial, const std::string& port, const std
 std::string SerialTab::dump() {
     std::lock_guard lock(mu_);
     static const char* const kState[] = {"opening", "open", "gone", "released"};
-    std::string out = std::string(kState[state_]) + " " + base_name(device_) + (id_.host.empty() ? "" : " on " + id_.host) + " " + serial_text(cfg_) + " return " + serial_return_name(ret_now()) +
+    std::string out = std::string(kState[state_]) + " " + base_name(device_) + (id_.host.empty() ? "" : " on " + hop_label(id_.host)) + " " + serial_text(cfg_) + " return " + serial_return_name(ret_now()) +
                       (stamps_on() ? " times" : "") + (hex_on() ? " hex" : "") + " dtr " + (dtr_ ? "on" : "off") + " rts " + (rts_ ? "on" : "off");
     if (!id_.serial.empty()) out += " serial " + id_.serial;
     if (!log_file().empty()) out += " log " + base_name(log_file());

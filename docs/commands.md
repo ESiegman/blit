@@ -299,7 +299,9 @@ follow them; the keys still go to Vim as they always did.
 | | |
 |---|---|
 | `blit FILE...`, `blit FILE:LINE[:COL]`, `blit DIR` | open files (at a line and column, as compilers and grep print them) or a folder to work in |
-| `blit ssh://host/path`, `docker://name/path`, `podman://name/path`, `k8s://pod/path` | a file or folder on another machine, in a container or in a Kubernetes pod ([Another machine, a container](remote.md)) |
+| `blit ssh://host/path`, `docker://name/path`, `podman://name/path`, `k8s://pod/path`, `slurm://job/path`, `condor://job/path`, `wsl://name@host/path` | a file or folder on another machine, in a container, in a Kubernetes pod, on a batch job's node or in a Windows machine's WSL; `distrobox://`, `lima://`, `orbstack://` and `nix://` the same in a local Linux environment; `NAME@HOST` for one on another machine ([Another machine, a container](remote.md)) |
+| `blit git://REVISION/PATH`, `git://REPOSITORY@REVISION/PATH` | a file or folder as it is in a commit, a branch or a tag, read only ([A commit's files as a folder](git.md#a-commits-files-as-a-folder)) |
+| `blit fw://IMAGE/PATH` | a file or folder inside a firmware image, a disk's image or an archive, read only ([Its files in the file tree](binaries.md#its-files-in-the-file-tree)) |
 | `-n`, `--new` / `-w`, `--wait` / `-` | a blit of its own / wait until the tabs are closed / read stdin into a new tab |
 | `--notes [DIR]` | the Notes window, for the notes folder or another ([Notes](notes.md#the-notes-window)) |
 | `--diff A B [NAME]`, `--merge LOCAL REMOTE BASE MERGED` | blit as git's difftool and mergetool ([Comparing files](files.md#comparing-files)); two ELF files are compared in the terminal ([below](#two-elf-files)) |
@@ -310,7 +312,7 @@ follow them; the keys still go to Vim as they always did.
 | `--grammars`, `--install-grammar NAME,...` | list the grammars for syntax colours, and fetch and build them (`all` for every one) |
 | `--remote-command`, `--remote-eval`, `--remote-query` | ask a running blit (below) |
 | `--headless`, `--lua FILE [ARG...]`, `--lua-test [PATH...]` | blit with no window: run init.lua, a Lua script or Lua tests from a terminal or CI ([below](#no-window-scripts-and-tests)) |
-| `--verify-release FILE NAME`, `--uninstall [--purge]` | check a download's signature; take blit out ([Installing blit](install.md)) |
+| `--verify-release FILE NAME`, `--go-back`, `--uninstall [--purge]` | check a download's signature; put back the blit kept from before the last update; take blit out ([Installing blit](install.md)) |
 
 ### Opening files
 

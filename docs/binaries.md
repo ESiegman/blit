@@ -7,7 +7,7 @@ built for. The Instructions tab uses the objdump of the file's processor
 (LLVM's reads most of them) and names it when it is missing. The ABI tab
 uses [libabigail or abi-compliance-checker](#abi).
 
-On this page: [Opening one](#opening-one) · [Overview](#overview) · [Sections](#sections) · [Hex](#hex) · [Symbols](#symbols) · [Size](#size) · [Instructions](#instructions) · [Compare](#compare) · [ABI](#abi) · [Debug info](#debug-info) · [Contents](#contents) · [Checksums](#checksums) · [Parts](#parts) · [What it reads](#what-it-reads)
+On this page: [Opening one](#opening-one) · [Overview](#overview) · [Sections](#sections) · [Hex](#hex) · [Symbols](#symbols) · [Size](#size) · [Instructions](#instructions) · [Compare](#compare) · [ABI](#abi) · [Debug info](#debug-info) · [Contents](#contents) · [Its files in the file tree](#its-files-in-the-file-tree) · [Checksums](#checksums) · [Parts](#parts) · [What it reads](#what-it-reads)
 
 ## Opening one
 
@@ -337,9 +337,39 @@ mounted or run, and no program is needed.
 | **/** | filters by name what is open |
 | **T** | the list as a table |
 
-Links are listed, and not written when files are taken out, so nothing lands
-outside the folder. Encrypted images, UBI, JFFS2 and YAFFS are not opened. A
-file that is itself a filesystem or a disk's image opens on this tab.
+When files of the same names are in that folder, it asks whether they stay or
+are replaced. Links are listed, and not written when files are taken out, so
+nothing lands outside the folder. Encrypted images, UBI, JFFS2 and YAFFS are
+not opened. A file that is itself a filesystem or a disk's image opens on this
+tab.
+
+## Its files in the file tree
+
+"Browse the files inside an image…" (`\ C Q`), or **Browse the files inside**
+in a file's menu in the file tree, opens what an image holds as a folder
+beside the project: of the image in front, or of one that is asked for. A
+filesystem or an archive shows its files at once. A flash or a disk shows
+its parts, by the partition table's names (or by kind and place,
+`SquashFS@0x10000`): each as a folder of what is in it, down to the images
+in that, with the part itself, as its bytes are, beside it.
+
+The files are looked through as the project's are: Go to file and Search in
+files while one of them is in front, or from the folder's menu, and
+"Compare two folders…" with another image, or a folder of files that were to
+go into it. Two images are compared by what their files hold, whatever each
+is packed as. Everything in it is read only, and nothing is mounted or run.
+An image built again while it is open is read again.
+
+Its address, which "Open a file…", "Open a folder…" and the command line
+take, is `fw://` and the image's path, then the path in it:
+
+```bash
+blit fw://build/firmware.bin/SquashFS@0x10000/etc/os-release
+```
+
+It reads the [same kinds](#contents) as the Contents tab. At most 1 GB is
+unpacked from one image. A [commit](git.md#a-commits-files-as-a-folder) can be
+browsed the same way, and an image that is in a commit too.
 
 ## Checksums
 

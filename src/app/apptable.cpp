@@ -16,6 +16,7 @@
 #include "datafile.hpp"
 #include "doc.hpp"
 #include "docsaccess.hpp"
+#include "hops.hpp"
 #include "strutil.hpp"
 #include "compute.hpp"
 #include "engine.hpp"
@@ -552,7 +553,7 @@ void TableFeature::compute_compare_done() {
             choices.push_back({-2, folder});
         }
         if (items.empty()) {
-            status_.notify("No workload to compare " + m.workload + " with: none other in its database, and no workload folder beside it in " + d.dir + (d.host.empty() ? "" : " on " + d.host), 1);
+            status_.notify("No workload to compare " + m.workload + " with: none other in its database, and no workload folder beside it in " + d.dir + (d.host.empty() ? "" : " on " + hop_label(d.host)), 1);
             continue;
         }
         auto ctx = std::make_shared<CompareUi::Done>(std::move(d));
@@ -610,7 +611,7 @@ void TableFeature::compute_compare_done() {
                         r.why = rocprof_compute_python_text(text, r.host);
                     } else if (e.code != 0 || !e.started) {
                         const std::string why = !e.error.empty() ? e.error : compute_said(text);
-                        r.why = "rocprof-compute could not compare them" + (r.host.empty() ? std::string() : " on " + r.host) + (why.empty() ? "" : ": " + why);
+                        r.why = "rocprof-compute could not compare them" + (r.host.empty() ? std::string() : " on " + hop_label(r.host)) + (why.empty() ? "" : ": " + why);
                     }
                     {
                         std::lock_guard lock(keep->mu);

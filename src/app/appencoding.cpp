@@ -46,16 +46,24 @@ void EncodingFeature::detect(Doc& d) {
     d.encoding = static_cast<u8>(e);
 }
 
-bool EncodingFeature::write(Doc& d, std::string* err, unsigned flags) {
+bool EncodingFeature::bytes(const Doc& d, std::string* out, std::string* err) const {
     const Encoding e = static_cast<Encoding>(d.encoding);
     size_t lost = 0;
-    const std::string bytes = encoding_encode(d.ed.buf.text(0, d.ed.buf.size()), e, &lost);
+    *out = d.ed.buf.text(0, d.ed.buf.size());
+    if (e == Encoding::kUtf8) return true;
+    *out = encoding_encode(*out, e, &lost);
     if (lost) {
         *err = std::to_string(lost) + (lost == 1 ? " character" : " characters") + " in " + std::string(base_name(d.ed.path)) + " cannot be written in " + encoding_name(e) +
                ": not saved. Change its encoding (in the status bar) to UTF-8, or take them out.";
         return false;
     }
-    if (!fs_write(d.ed.path, bytes, err, flags)) {
+    return true;
+}
+
+bool EncodingFeature::write(Doc& d, std::string* err, unsigned flags) {
+    std::string text;
+    if (!bytes(d, &text, err)) return false;
+    if (!fs_write(d.ed.path, text, err, flags)) {
         if (!is_remote(d.ed.path)) *err = "cannot save: " + d.ed.path + " (" + *err + ")";
         return false;
     }

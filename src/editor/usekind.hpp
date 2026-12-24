@@ -10,12 +10,12 @@
 
 namespace blit {
 
-enum class UseKind : u8 { kRead, kWrite, kCall, kDeclare };
+enum class NameUseKind : u8 { kRead, kWrite, kCall, kDeclare };
 
 // The use at bytes [col, end) of a line: a write (an assignment's left side,
 // ++ or -- on it, a declaration with a value), a call (a "(" after it), a
 // declaration with no value ("int x;", a parameter), else a read.
-UseKind use_kind(std::string_view line, size_t col, size_t end);
+NameUseKind use_kind(std::string_view line, size_t col, size_t end);
 
 // A use of a name in a document, by bytes.
 struct NameUse {

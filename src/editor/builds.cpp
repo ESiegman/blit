@@ -31,6 +31,7 @@
 #include "strutil.hpp"
 #include "json.hpp"
 #include "shell.hpp"
+#include "artifactsync.hpp"
 #include "boarddebug.hpp"
 #include "boardfind.hpp"
 #include "buildread.hpp"
@@ -51,6 +52,7 @@
 #include "missing.hpp"
 #include "notify.hpp"
 #include "remote.hpp"
+#include "windowshost.hpp"
 #include "render.hpp"
 #include "serial.hpp"
 #include "serialtab.hpp"
@@ -277,12 +279,14 @@ struct Builds::State {
         std::vector<BuildTask> tasks;
         RunEnvironments environments;  // (run.json's)
         std::string problem;  // what is wrong with .blit/run.json, if anything
+        SyncRules sync;
     };
     std::mutex mu;
     std::optional<Found> found;  // (mu)
     bool looking = false;
     std::vector<std::function<void()>> when_ready;  // (build_when_ready)
     std::string looking_at;
+    SyncRules sync;  // root's .blit/sync.toml, for a folder on another machine
     // The output terminal of the last run.
     u64 doc = 0;
     std::string dir;  // the folder it ran in (on another machine: ssh://host/...)
@@ -584,7 +588,9 @@ std::string with_gpu_archs(const std::string& root, const std::string& options) 
     return options + (options.empty() ? "" : " ") + "-DCMAKE_HIP_ARCHITECTURES=" + q + " -DGPU_TARGETS=" + q;
 }
 
-std::string with_cmake(std::string cmd, const std::string& type, const std::string& target, const std::string& options = {}) {
+// (visual_studio: CMake may write a solution there, whose build type is the
+// build's to choose, not the configure's: said to both.)
+std::string with_cmake(std::string cmd, const std::string& type, const std::string& target, const std::string& options = {}, bool visual_studio = false) {
     auto word_end = [&](size_t from) {  // (a word sh_quote quoted ends at a space outside its quotes)
         bool quoted = false;
         size_t e = from;
@@ -604,6 +610,8 @@ std::string with_cmake(std::string cmd, const std::string& type, const std::stri
             cmd = "cmake -S . -B " + dir + " -DCMAKE_BUILD_TYPE=" + type + " && " + cmd;
         }
     }
+    if (visual_studio && !type.empty() && cmd.find("--config ") == std::string::npos && cmd.find("cmake --build --preset") == std::string::npos)
+        if (const size_t build = cmd.find("cmake --build "); build != std::string::npos) cmd.insert(word_end(build + 14), " --config " + type);
     if (!options.empty()) {  // (each configure given them, a build configured first with them)
         if (cmd.find("cmake -S . -B ") == std::string::npos && cmd.find("cmake --preset ") == std::string::npos)
             if (const size_t build = cmd.find("cmake --build "); build != std::string::npos && !std::string_view(cmd).substr(build + 14).starts_with("--preset") && cmd.find("--target clean") == std::string::npos) {
@@ -723,6 +731,11 @@ void Builds::build_follow() {
         std::string run_problem;
         std::vector<BuildTask> configs = read_run_configs(root, &run_problem, &f.environments);
         if (f.problem.empty()) f.problem = std::move(run_problem);
+        // (What its builds send back here, and which machine its boards are plugged into.)
+        if (std::string text; is_remote(root) && fs_read(root + "/" + kSyncRules, &text)) {
+            f.sync = blit::sync_rules(text);
+            if (f.problem.empty()) f.problem = f.sync.problem;
+        }
         f.tasks.insert(f.tasks.end(), std::make_move_iterator(configs.begin()), std::make_move_iterator(configs.end()));
         // (A folder's own .blit/tasks.json and run.json: run once the folder is trusted, as .vscode's are: trust.hpp.)
         if (!f.tasks.empty() && folder_held_back(root))
@@ -890,6 +903,7 @@ void Builds::build_sync() {
         }
     }
     u.root = f->root;
+    u.sync = std::move(f->sync);
     if (u.cmake_for != u.root) {  // (a project's build type, target and options, as it last had them)
         u.cmake_for = u.root;
         u.cmake_type = cmake_choice(u.root, "type");
@@ -1090,7 +1104,7 @@ void Builds::build_first_now(const std::string& what, std::function<void()> go, 
         }, no);
         return;
     }
-    const std::string cmd = b.system == "CMake" ? cmake_asked(b.cwd.empty() ? u.root : std::string(), with_cmake(b.cmd, type, u.cmake_target, with_gpu_archs(u.root, u.cmake_options))) : b.cmd;
+    const std::string cmd = b.system == "CMake" ? cmake_asked(b.cwd.empty() ? u.root : std::string(), with_cmake(b.cmd, type, u.cmake_target, with_gpu_archs(u.root, u.cmake_options), windows_system(remote_system(u.root)))) : b.cmd;
     const u64 doc = build_command(b.cwd.empty() ? u.root : u.root + "/" + b.cwd, with_setup(b, with_vars(cmd, host_.vars())), b.name, b.problems, &b);
     if (!doc) return not_begun("Cannot run " + b.name + " before " + what);
     u.last_key = task_key(b);  // (how it goes shows on its row)
@@ -1361,6 +1375,16 @@ void Builds::build_note(const std::string& row, const std::string& words) {
     host_.redraw();
 }
 
+const SyncRules& Builds::sync_rules() const {
+    static const SyncRules kNone;
+    return s_->root == host_.root() ? s_->sync : kNone;
+}
+
+std::string Builds::boards_root() const {
+    const std::string root = host_.root();
+    return sync_rules().here ? sync_folder(root, s_->sync) : root;
+}
+
 const BuildTask* Builds::board_config() {
     State& u = *s_;
     const std::string root = host_.root();
@@ -1616,7 +1640,7 @@ bool Builds::ask_first(const BuildTask& t, std::function<void(const std::string&
 std::string Builds::task_command(const BuildTask& t) {
     State& u = *s_;
     if (t.system != "CMake") return t.cmd;
-    const std::string cmd = with_cmake(t.cmd, u.cmake_type, u.cmake_target, with_gpu_archs(u.root, u.cmake_options));
+    const std::string cmd = with_cmake(t.cmd, u.cmake_type, u.cmake_target, with_gpu_archs(u.root, u.cmake_options), windows_system(remote_system(u.root)));
     return t.config ? cmd : cmake_asked(t.cwd.empty() ? u.root : std::string(), cmd);
 }
 
@@ -1901,7 +1925,7 @@ void Builds::build_watch_end_pick() {
 std::string Builds::clean_task(const BuildTask& t) {
     State& u = *s_;
     const std::string cmd = build_from_nothing(u.root, t);
-    return t.system == "CMake" ? with_cmake(cmd, u.cmake_type, u.cmake_target, with_gpu_archs(u.root, u.cmake_options)) : cmd;
+    return t.system == "CMake" ? with_cmake(cmd, u.cmake_type, u.cmake_target, with_gpu_archs(u.root, u.cmake_options), windows_system(remote_system(u.root))) : cmd;
 }
 
 void Builds::run_clean(int index, const std::string& chosen) {
@@ -1910,6 +1934,7 @@ void Builds::run_clean(int index, const std::string& chosen) {
     const BuildTask t = u.tasks[static_cast<size_t>(index)];
     if (t.service) return host_.notify(t.name + " goes on running: a task that needs it can be run in a clean environment", 1);
     if (!t.action.empty() || t.board.set) return host_.notify(t.name + " is for a board: only what builds and runs here has a clean environment", 1);
+    if (windows_system(remote_system(u.root))) return host_.notify("blit makes no clean environment on a Windows machine", 1);
     if (chosen.empty() && ask_first(t, [this, key = task_key(t)](const std::string& cmd) {
             for (size_t k = 0; k < s_->tasks.size(); ++k)
                 if (task_key(s_->tasks[k]) == key) return run_clean(static_cast<int>(k), cmd);
@@ -2929,7 +2954,7 @@ void Builds::build_panel_draw(TextBox& box, bool focused) {
         const bool cur = task_key(t) == u.current;
         if (cur) put(box, font, y, 0, "\xE2\x96\xB6", ink::kAccent);
         const u32 c = put(box, font, y, 2, fit_text(t.name, cols > 2 ? cols - 2 : 1), cur ? ink::kStrong : ink::kText);
-        std::string after = t.system == "CMake" ? with_cmake(t.cmd, u.cmake_type, u.cmake_target, with_gpu_archs(u.root, u.cmake_options)) : t.cmd;
+        std::string after = t.system == "CMake" ? with_cmake(t.cmd, u.cmake_type, u.cmake_target, with_gpu_archs(u.root, u.cmake_options), windows_system(remote_system(u.root))) : t.cmd;
         Ink in = ink::kMuted;
 
         // (A long task's run whose tab is open says how it goes here too

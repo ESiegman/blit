@@ -1,4 +1,5 @@
 #include "profread.hpp"
+#include "hops.hpp"
 #include "strutil.hpp"
 #include "shell.hpp"
 #include "isa.hpp"
@@ -1235,7 +1236,7 @@ bool read_profile_file(const std::string& path, std::stop_token stop, Profile* o
         std::string said;
         const std::string dir = path.substr(0, path.find_last_of('/'));
         if (!fs_run(dir.empty() ? "/" : dir, "tracy-csvexport -u " + quoted, &said, 300'000) || said.empty())
-            return *why = "tracy-csvexport could not read it (is Tracy's csvexport installed" + (host.empty() ? std::string() : " on " + host) + "?)", false;
+            return *why = "tracy-csvexport could not read it (is Tracy's csvexport installed" + (host.empty() ? std::string() : " on " + hop_label(host)) + "?)", false;
         if (!parse_tracy_csv(said, out, why)) return false;
         out->program = std::string(base_of(path));
         return true;
@@ -1252,7 +1253,7 @@ bool read_profile_file(const std::string& path, std::stop_token stop, Profile* o
         std::string said;
         const std::string dir = path.substr(0, path.find_last_of('/'));
         if (!fs_run(dir.empty() ? "/" : dir, cmd, &said, 300'000) || said.empty())
-            return *why = "heaptrack_print could not read it (is heaptrack installed" + (host.empty() ? std::string() : " on " + host) + "?)", false;
+            return *why = "heaptrack_print could not read it (is heaptrack installed" + (host.empty() ? std::string() : " on " + hop_label(host)) + "?)", false;
         const size_t cut = said.find("#blit-massif\n");
         const std::string_view folded = std::string_view(said).substr(0, cut), massif = cut == std::string::npos ? std::string_view{} : std::string_view(said).substr(cut + 13);
         Profile over_time;

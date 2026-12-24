@@ -510,7 +510,7 @@ def test_clipboard_history_and_registers(t):
 
 
 def test_numbers_and_calculator(t):
-    """The number at the cursor in the next base; the calculator's answer
+    """The number at the cursor in the next base; the scratchpad's answer
     put in."""
     setup(t)
     fresh(t)
@@ -518,9 +518,10 @@ def test_numbers_and_calculator(t):
     nb = lambda s: (t.once("frame;text:f0;" + s + ";lsptext", t.path("n.c"), size="1200x700") or [""])[-1]
     t.check("0x10 to 16", nb("command:Change the number's base (hex, decimal, binary, octal)"), "int x = 16; / ")
     t.check("and to 0b10000", nb("command:Change the number's base (hex, decimal, binary, octal);command:Change the number's base (hex, decimal, binary, octal)"), "int x = 0b10000; / ")
-    out = lines(t, "frame;text::;text:Calc (1<<4) + 0x10;key:Return;frame;finddump")
-    t.check(":Calc lists the answer", out[-1] if out else "", "pick [] 3 : >32 0x20 0b100000")
-    out = lines(t, "frame;text::;text:Calc (1<<4) + 0x10;key:Return;frame;key:Return;frame;vimdump")
+    out = lines(t, "frame;text::;text:Calc (1<<4) + 0x10;key:Return;frame;calcdump")
+    t.check(":Calc works it out in the scratchpad", out[-1] if out else "", "4: 32 (0x20)")
+    out = lines(t, "frame;text::;text:Calc (1<<4) + 0x10;key:Return;frame;command:Put the scratchpad line's answer in the code\u2026;finddump;key:Return;frame;vimdump")
+    t.check("its answer each way", out[-2] if len(out) > 1 else "", "pick [] 3 : >32 0x20 0b100000")
     t.check("Enter puts it in after the cursor", out[-1] if out else "", "NORMAL |  | 1:3 | h32ello world")
     out = lines(t, "frame;lua:print(blit.calc('6*7'), select(2, blit.calc('1+')))")
     t.check("blit.calc: the answer, or nil and why", out[-1] if out else "", "blit: 42\tthe expression ends too soon")

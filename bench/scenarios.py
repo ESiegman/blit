@@ -165,6 +165,14 @@ add("scroll_everything", 1, "Scrolling C++ with everything on",
 add("keys_everything", 1, "Keys into C++ with everything on",
     off("--bench", "keys", "--script", "ready;diag;text:Go", "{data}/real-200k.cpp"),
     frame_cpu(), init="everything", label="keys_everything", needs=("real",))
+# A note of 5,000 lines shown finished as it is edited (notes.live): a key a
+# frame into the middle of it, and scrolled through.
+add("note_keys", 1, "Keys into a 5,000-line note shown live",
+    off("--bench", "keys", "--script", "command:Live note editing (on or off);frame;mdwait;line:2500;vim:2500Go", "{data}/note-5k.md"),
+    frame_cpu() + frame_whole(), init="modal", label="note_keys", needs=("note",))
+add("note_scroll", 1, "Scrolling through a 5,000-line note shown live",
+    off("--bench", "scroll", "--script", "command:Live note editing (on or off);frame;mdwait", "{data}/note-5k.md"),
+    frame_cpu() + frame_whole(), init="full", label="note_scroll", needs=("note",))
 # The window in four splits, three of them showing other files and standing still.
 add("scroll_4_splits", 1, "Scrolling in one of four splits",
     off("--bench", "scroll", "--script",
@@ -286,7 +294,7 @@ add("idle_everything_window", 1, "A minute idle in a window, everything on",
 # The order bench/run.sh writes them in (it runs the text core itself).
 SUITE_OFFSCREEN = ["assist", "popups", "scroll", "scroll_log", "scroll_utf8", "select", "jump", "hscroll", "hscroll_long",
                    "hscroll_far", "type", "type_log", "keys", "keys_insert", "keys_normal", "scroll_full",
-                   "scroll_everything", "keys_everything", "scroll_4_splits", "scroll_4k"]
+                   "scroll_everything", "keys_everything", "scroll_4_splits", "scroll_4k", "note_keys", "note_scroll"]
 SUITE_WINDOW = ["startup_window", "startup_window_log", "startup_floor", "keypress", "scroll_window", "pace", "idle_window",
                 "idle_everything_window"]
 
@@ -362,6 +370,13 @@ def prepare(data, build, names, src_root, log=sys.stderr):
             lines = f.read().split(b"\n")[:50000]
         with open(real50, "wb") as f:
             f.write(b"\n".join(lines) + b"\n")
+    note = os.path.join(data, "note-5k.md")
+    if "note" in needs and not os.path.exists(note):
+        part = ("## Part %d\n\nSome **bold** words, a [link](https://example.org) and $x_%d^2$ in a line that goes on for a while, so that it takes "
+                "a row or two in most windows, and *then* ends.\n\n> [!note] Mind this\n> It goes on.\n\n- one\n- [ ] two\n  - under it\n\n"
+                "| name | n |\n|---|---|\n| a | %d |\n| b | 2 |\n\n```c\nint x = 1;\n```\n\n")
+        with open(note, "w") as f:
+            f.write("".join(part % (i, i, i) for i in range(5000 // part.count("\n") + 1)))
     wave = os.path.join(data, "wave-1m.vcd")
     if "wave" in needs and not os.path.exists(wave):
         log.write("writing %s\n" % wave)

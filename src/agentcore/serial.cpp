@@ -1,5 +1,6 @@
 #include "serial.hpp"
 
+#if !defined(_WIN32)
 #include <dirent.h>
 #include <fcntl.h>
 #include <grp.h>
@@ -10,6 +11,7 @@
 #include <sys/stat.h>
 #include <termios.h>
 #include <unistd.h>
+#endif
 #if defined(__APPLE__)
 #include <IOKit/serial/ioss.h>
 #endif
@@ -30,6 +32,13 @@ bool serial_linux_speed(int fd, u32 baud);  // (serial_linux.cpp: termios2, whos
 
 namespace {
 
+std::string lower(std::string_view s) {
+    std::string out(s);
+    for (char& c : out) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+    return out;
+}
+
+#if !defined(_WIN32)
 struct Speed {
     u32 baud;
     speed_t code;
@@ -48,12 +57,6 @@ constexpr Speed kSpeeds[] = {
 std::string base_name(const std::string& path) {
     const size_t slash = path.find_last_of('/');
     return slash == std::string::npos ? path : path.substr(slash + 1);
-}
-
-std::string lower(std::string_view s) {
-    std::string out(s);
-    for (char& c : out) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
-    return out;
 }
 
 // The name of a user or group by its number, from /etc/passwd or
@@ -95,6 +98,7 @@ std::string why_not(const std::string& path, int e) {
     }
     return "Cannot open " + name + ": " + std::strerror(e);
 }
+#endif
 
 }  // namespace
 
@@ -143,6 +147,26 @@ bool serial_parse(std::string_view text, SerialConfig* c) {
     return true;
 }
 
+#if defined(_WIN32)
+// (A Windows machine opened over ssh: its ports, COM3 and the like, are
+// not blit's to open there.)
+namespace {
+bool none_here(std::string* err) { return *err = "blit does not open the serial ports of a Windows machine", false; }
+}  // namespace
+bool serial_open(const std::string&, const SerialConfig&, int*, std::string* err) { return none_here(err); }
+void serial_close(int) {}
+bool serial_configure(int, const SerialConfig&, std::string* err) { return none_here(err); }
+bool serial_set_lines(int, int, int, std::string* err) { return none_here(err); }
+bool serial_break(int, std::string* err) { return none_here(err); }
+SerialPortId serial_identify(const std::string& path) {
+    SerialPortId id;
+    id.path = path;
+    return id;
+}
+std::string serial_locate(const SerialPortId&, std::string* why) { return none_here(why), std::string(); }
+std::string serial_device(const std::string& path) { return path; }
+std::string serial_by_id(const std::string&) { return {}; }
+#else
 bool serial_open(const std::string& path, const SerialConfig& c, int* fd, std::string* err) {
     const int f = ::open(path.c_str(), O_RDWR | O_NOCTTY | O_NONBLOCK | O_CLOEXEC);
     if (f < 0) {
@@ -308,5 +332,6 @@ std::string serial_by_id(const std::string& dev) {
     return {};
 #endif
 }
+#endif
 
 }  // namespace blit

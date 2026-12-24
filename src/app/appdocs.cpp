@@ -22,6 +22,7 @@
 #include "apppython.hpp"
 #include "doc.hpp"
 #include "font.hpp"
+#include "hops.hpp"
 #include "look.hpp"
 #include "shell.hpp"
 #include "sphinxinv.hpp"
@@ -723,35 +724,6 @@ bool DocsFeature::sphinx_lookup(const std::string& name) {
     return true;
 }
 
-// "Search the documentation": every man page on the machine the file in
-// front is on (the files in the folders man looks in), one chosen opened in
-// the Docs tab.
-void DocsFeature::search() {
-    const Doc* const front = docs_.front_doc();
-    std::string where = front && !front->docs ? front->ed.path : std::string();
-    if (where.empty() && workspace_.open_folder()) where = *workspace_.open_folder();
-    auto job = std::make_shared<ManJob>();
-    job->title = job->name = "the documentation";
-    job->what = "documentation";
-    if (std::string h, t; split_remote(where, &h, &t)) job->host = h;
-    man_jobs_.push_back(job);
-    // (The list is open at once, saying it is being read, so that what is
-    // typed meanwhile is the search's and not keys for the file behind it;
-    // the rows come when the pages have been listed.)
-    auto choice = std::make_shared<Choice>();
-    choice_ = choice;
-    input_.find_live_items("Documentation", [](const std::string&) {}, [this, choice](int i) {
-        if (i < 0) return;
-        const size_t k = static_cast<size_t>(i), sets = choice->sets.size(), docsets = choice->docsets.size();
-        if (k < sets) pages_.devdocs_open(choice->sets[k].first, choice->sets[k].second);
-        else if (k - sets < docsets) pages_.docset_open(choice->docsets[k - sets].first, choice->docsets[k - sets].second);
-        else if (k - sets - docsets < choice->names.size()) man_open(choice->names[k - sets - docsets]);
-    });
-    input_.find_wait("Reading the man pages\xE2\x80\xA6");
-    run(job, "p=$(manpath 2>/dev/null); [ -n \"$p\" ] || p=${MANPATH:-/usr/local/share/man:/usr/share/man}; echo index; "
-             "for d in $(echo \"$p\" | tr ':' ' '); do for s in \"$d\"/man*; do [ -d \"$s\" ] && ls \"$s\"; done; done 2>/dev/null");
-}
-
 // A Python name's documentation, as pydoc writes it (with the project's
 // Python, on the machine the file in front is on), in the Docs tab.
 void DocsFeature::pydoc_open(const std::string& name) {
@@ -902,7 +874,7 @@ void DocsFeature::man_done() {
             }
         }
         it = man_jobs_.erase(it);
-        const std::string where = j->host.empty() ? std::string() : " on " + j->host;
+        const std::string where = j->host.empty() ? std::string() : " on " + hop_label(j->host);
         // (Its section from its file, where it was looked for in several: printf.3.gz is printf(3).)
         if (j->title == j->name && !j->file.empty()) {
             std::string base = j->file.substr(j->file.rfind('/') + 1);
@@ -929,61 +901,6 @@ void DocsFeature::man_done() {
             open(h.title.empty() ? j->title : h.title, h.markdown, j->file);
             continue;
         }
-        if (j->kind == "index") {  // (Search the documentation: the pages' names, name(section), to choose from)
-            std::vector<std::string> names;
-            for (size_t at = 0; at < j->text.size();) {
-                size_t nl = j->text.find('\n', at);
-                if (nl == std::string::npos) nl = j->text.size();
-                std::string f = j->text.substr(at, nl - at);
-                at = nl + 1;
-                for (const char* ext : {".gz", ".bz2", ".xz", ".zst"})
-                    if (f.ends_with(ext)) f.resize(f.size() - std::strlen(ext));
-                const size_t dot = f.rfind('.');
-                if (dot == std::string::npos || dot == 0 || dot + 1 >= f.size()) continue;
-                names.push_back(f.substr(0, dot) + "(" + f.substr(dot + 1) + ")");
-            }
-            std::ranges::sort(names);
-            names.erase(std::unique(names.begin(), names.end()), names.end());
-            // (Small letters before capitals, abort(3) before AllPlanes(3):
-            // the C library's names before X11's and the like.)
-            std::ranges::stable_sort(names, [](const std::string& a, const std::string& b) { return std::islower(static_cast<unsigned char>(a[0])) && !std::islower(static_cast<unsigned char>(b[0])); });
-            // (The man pages in the order the file in front would want them:
-            // C's library calls (3, then 2) for C and C++, commands (1, 8)
-            // for a shell or a Makefile, else commands; a library's own
-            // sections (3ssl, 3pm) after those; names that do not start
-            // with a letter, 4ccconv(1) and @TSET@(1), last. In each,
-            // as the alphabet has them.)
-            const std::string lang = docs_.front_doc() ? docs_.doc_language(*docs_.front_doc()) : std::string();
-            const bool c = lang == "c" || lang == "cpp" || lang == "cuda" || lang == "objc" || lang == "objcpp" || lang == "hip";
-            const std::string_view order = c ? "321" : "18";
-            auto rank = [&](const std::string& n) {
-                const size_t open = n.rfind('(');
-                const char section = open + 1 < n.size() ? n[open + 1] : '?';
-                const size_t at = order.find(section);
-                const bool own = open + 3 < n.size();  // (a library's own section, 3ssl, 3pm, 3tcl: after the plain ones)
-                return (std::isalpha(static_cast<unsigned char>(n[0])) ? 0 : 100) + (own ? 10 : 0) + static_cast<int>(at == std::string_view::npos ? order.size() : at);
-            };
-            std::ranges::stable_sort(names, [&](const std::string& a, const std::string& b) { return rank(a) < rank(b); });
-            // (The DevDocs sets' entries first, then Dash's and Zeal's
-            // docsets': each set installed by choice, for this work.)
-            std::vector<std::string> items;
-            std::vector<std::pair<std::string, std::string>> sets;
-            pages_.devdocs_entries(&items, &sets);
-            std::vector<std::pair<size_t, std::string>> docsets;
-            pages_.docset_entries(&items, &docsets);
-            items.insert(items.end(), names.begin(), names.end());
-            const bool listing = input_.find_waiting("Documentation");
-            if (items.empty()) {
-                if (listing) input_.find_close(false);
-                status_.notify("No man pages" + where, 1);
-                continue;
-            }
-            if (!listing) continue;  // (the list was closed meanwhile: not opened again)
-            if (choice_) *choice_ = Choice{std::move(names), std::move(sets), std::move(docsets)};
-            status_.find_set_items(std::move(items));
-            continue;
-        }
-        if (j->what == "documentation" && input_.find_waiting("Documentation")) input_.find_close(false);  // (the pages could not be listed: the list waiting for them goes)
         const std::string no = "No " + j->what + " for " + j->title + where;
         if (!j->why.empty()) status_.notify(no + ": " + j->why, 1);
         else if (j->kind == "md" && j->text.find_first_not_of(" \n") != std::string::npos) open(j->title, j->text);

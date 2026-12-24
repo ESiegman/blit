@@ -25,6 +25,7 @@ struct Doc;
 struct Pane;
 struct TermLines;
 struct ImageView;
+struct PdfPassage;
 struct PictureInfo;
 struct TabLooks;
 
@@ -137,6 +138,9 @@ public:
     // A file or folder shown in the file tree: the Files tab shown, each
     // folder down to it opened as it is read, the tree scrolled to it.
     virtual void tree_reveal(const std::string& path) = 0;
+    // A commit's or an image's files (treehost.hpp) as a top folder of the
+    // Files tab beside the project, once they are read (or why they are not).
+    virtual void browse_tree(const std::string& address) = 0;
 
     // A documentation page opened in the Docs tab from its URL (known_host:
     // fetched whatever its host, one blit chose and not docs.hosts').
@@ -165,6 +169,8 @@ public:
     // it has one, else in a split to the right of a file being edited (where
     // the Docs tab is, if there is one), as K's pages go.
     virtual void pdf_open_beside(const std::string& path, int page, const std::string& find) = 0;
+    // The same, at a passage (pdfpassage.hpp), which is chosen there.
+    virtual void pdf_open_passage(const std::string& path, const PdfPassage& passage) = 0;
 };
 
 }  // namespace blit

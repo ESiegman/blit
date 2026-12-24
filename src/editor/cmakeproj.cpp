@@ -5,6 +5,7 @@
 #include "build.hpp"
 #include "fsio.hpp"
 #include "json.hpp"
+#include "windowshost.hpp"
 
 namespace blit {
 
@@ -19,8 +20,8 @@ bool read_json(const std::string& path, json::Doc* doc) {
 }
 
 std::string whole(const std::string& base, std::string_view path) {
-    if (path.empty() || path.starts_with('/')) return std::string(path);
-    return base + "/" + std::string(path);
+    const std::string p = windows_path(path);  // (CMake's own C:/x)
+    return p.empty() || p.starts_with('/') ? p : base + "/" + p;
 }
 
 }  // namespace
@@ -67,8 +68,8 @@ bool cmake_read(const std::string& build, CmakeModel* out, std::string* why) {
     }
     json::Doc cm;
     if (codemodel.empty() || !read_json(codemodel, &cm)) return *why = "CMake's code model cannot be read", false;
-    out->source = std::string(cm.root()["paths"]["source"].str());
-    if (const std::string_view b = cm.root()["paths"]["build"].str(); !b.empty()) out->build = std::string(b);
+    out->source = windows_path(cm.root()["paths"]["source"].str());
+    if (const std::string_view b = cm.root()["paths"]["build"].str(); !b.empty()) out->build = windows_path(b);
     const json::Value configs = cm.root()["configurations"];
     // (A multi-config generator's: the build type's configuration, else the first.)
     json::Value config;

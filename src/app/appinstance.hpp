@@ -26,7 +26,7 @@ public:
     // at `socket` (the Notes window's own, from before it has a window; "":
     // the program's). False if another blit has it.
     bool start(const std::string& socket = {});
-    std::function<std::string(const std::string&)> on_capture;  // a line for Inbox.md: why it could not be kept, "" if it was
+    std::function<std::string(const std::string& line, const std::string& note)> on_capture;  // a line for Inbox.md ("" note) or text for a note: why it could not be kept, "" if it was
     void stop();          // and no longer: those waiting on their tabs are told
     void remote_edits();  // EDITOR on another machine's, and a notification clicked, taken in
     void take();          // (Wake::kInstance) the files handed over are opened

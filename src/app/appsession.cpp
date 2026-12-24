@@ -57,6 +57,7 @@
 #include "appmarkdown.hpp"
 #include "appremote.hpp"
 #include "apppython.hpp"
+#include "apprecovery.hpp"
 #include "appscratch.hpp"
 #include "builds.hpp"
 #include "debugger.hpp"
@@ -65,10 +66,14 @@
 #include "grammars.hpp"
 #include "projenv.hpp"
 #include "remote.hpp"
+#include "treehost.hpp"
 #include "scriptdoc.hpp"
 #include "scripthooks.hpp"
+#include "safewrite.hpp"
 #include "trust.hpp"
 #include "termtabs.hpp"
+#include "unsaved.hpp"
+#include "throwaway.hpp"
 #include "wake.hpp"
 
 namespace blit {
@@ -116,7 +121,7 @@ std::string session_file(const std::string& dir, const std::string& folder) {
     return dir + name;
 }
 
-// Its unsaved snapshots' folder (a file each, named in the session's "snap" lines).
+// Its unsaved snapshots' folder (unsaved.hpp).
 std::string snap_dir(const std::string& dir, const std::string& folder) { return session_file(dir, folder) + ".unsaved"; }
 
 // A file here: its change time (0: not there).
@@ -128,11 +133,10 @@ i64 path_stamp(const std::string& path) {
 // Its Vim state's (registers, marks, history, jumps: Vim::state_text), beside it.
 std::string vim_state_file(const std::string& dir, const std::string& folder) { return session_file(dir, folder) + ".vim"; }
 
-// A folder as sessions know it: whole, with no slash at its end.
+// A folder as sessions know it: whole, with no ".." in it (trust.hpp) and
+// no slash at its end.
 std::string folder_key(const std::string& path) {
-    std::string out = full_path(path);
-    while (out.size() > 1 && out.back() == '/') out.pop_back();
-    return out;
+    return trust_key(full_path(path));
 }
 
 // (Plain C library calls: this one also runs on a thread before SDL is up.)
@@ -146,32 +150,13 @@ std::string read_file(const std::string& path) {
     return out;
 }
 
-// A file written whole: beside itself, then put in its place, so that a
-// crash or a full disk as it is written leaves the one before, never half
-// of one (App::state_file_write).
+// A file written whole: beside itself, on the disk, then put in its place,
+// so that a crash, a power cut or a full disk as it is written leaves the
+// one before, never half of one nor an empty one (App::state_file_write).
 bool write_whole(const std::string& path, std::string_view text) {
-    if (const size_t slash = path.find_last_of('/'); slash != std::string::npos) SDL_CreateDirectory(path.substr(0, slash).c_str());  // (and the folders above it)
-    const std::string tmp = path + ".tmp" + std::to_string(::getpid());  // (two blits on one folder each write whole files)
-    FILE* f = std::fopen(tmp.c_str(), "wb");
-    if (!f) return false;
-    const bool ok = std::fwrite(text.data(), 1, text.size(), f) == text.size();
-    if (std::fclose(f) == 0 && ok && std::rename(tmp.c_str(), path.c_str()) == 0) return true;
-    std::remove(tmp.c_str());
-    return false;
-}
-
-void write_file(const std::string& path, const std::string& text) { write_whole(path, text); }
-
-// The same, of a document's pieces (buf.snapshot), written as they are.
-void write_pieces(const std::string& path, const std::vector<Piece>& pieces) {
-    if (const size_t slash = path.find_last_of('/'); slash != std::string::npos) SDL_CreateDirectory(path.substr(0, slash).c_str());
-    const std::string tmp = path + ".tmp" + std::to_string(::getpid());
-    FILE* f = std::fopen(tmp.c_str(), "wb");
-    if (!f) return;
-    bool ok = true;
-    for (const Piece& p : pieces) ok = ok && std::fwrite(p.p, 1, p.len, f) == p.len;
-    if (std::fclose(f) == 0 && ok) std::rename(tmp.c_str(), path.c_str());
-    else std::remove(tmp.c_str());
+    std::string err;
+    if (const size_t slash = path.find_last_of('/'); slash != std::string::npos && !fs_mkdirs(path.substr(0, slash), &err)) return false;  // (and the folders above it)
+    return safe_write(path, text, &err, SafeWrite::kForce) == SafeWrite::kOpen;
 }
 
 std::vector<std::string_view> fields(std::string_view line, size_t most) {
@@ -236,21 +221,16 @@ struct App::Session {
     std::map<std::string, FileUse> uses;  // the files used lately (Go to file's ranking), by path
     std::map<std::string, std::vector<std::pair<u64, u64>>> folds;  // each file's folds closed: their header lines and last lines (from 0), by path
     std::vector<std::string> terms;  // the folders the terminals' shells were in, in their order
+    std::vector<std::string> term_ids;  // (as long) and each one's number, if it was left running ("": it was not): termkeep.hpp
     std::vector<std::string> roots;  // the session's other folders, beside the first (appprojects.cpp)
     std::map<std::string, std::vector<std::string>> run_args;  // the arguments each run configuration was run with ("Run with arguments…"), newest first
     std::vector<std::pair<std::string, std::string>> paths;  // the paths printed mapped to the project's (the debugger's sources chosen)
-    // Unsaved snapshots: the snapshot's file, where the cursor was, the
-    // file's change time then, its path ("": a new file).
-    struct Snap {
-        std::string name, path;
-        u64 line = 0, col = 0;
-        i64 stamp = 0;
-    };
-    std::vector<Snap> snaps;
+    std::vector<UnsavedText> snaps;  // unsaved snapshots, as sessions named them before they had lists of their own (unsaved.hpp)
     std::unique_ptr<Node> root;
 
     // Reads one; false if it is not a session of this folder.
     bool parse(std::string_view text, const std::string& want) {
+        std::string term_kept;  // (the number of the terminal the next line is of)
         std::vector<std::string_view> lines;
         while (!text.empty()) {
             const size_t nl = text.find('\n');
@@ -271,12 +251,7 @@ struct App::Session {
             if (f[0] == "python" && f.size() >= 3) python.emplace_back(f[1], fields(l, 3)[2]);  // python, the folder, the Python (a command may have tabs)
             if (f[0] == "ref" || f[0] == "reffront") ref.line(l);  // the reference slot's (refslot.hpp)
             if (f[0] == "pin" && f.size() >= 2 && pins.size() < 4) pins.emplace_back(fields(l, 2)[1]);  // pin, the path (it may have tabs)
-            if (f[0] == "snap" && f.size() >= 4) {  // snap, its file, the line, the byte in it, the change time, the path (last: it may have tabs; "" for a new file)
-                const std::vector<std::string_view> x = fields(l, 6);
-                if (x.size() == 6 && !x[1].empty() && x[1].find('/') == std::string_view::npos)
-                    snaps.push_back({std::string(x[1]), std::string(x[5]), static_cast<u64>(std::max(0.0, number(x[2]))), static_cast<u64>(std::max(0.0, number(x[3]))),
-                                     std::strtoll(std::string(x[4]).c_str(), nullptr, 10)});  // (nanoseconds: more than a double holds)
-            }
+            if (UnsavedText t; f[0] == "snap" && unsaved_line_read(l, &t)) snaps.push_back(std::move(t));
             if (f[0] == "fold" && f.size() >= 3) {  // fold, its folds (HEADER-LAST, commas between), the path (last: it may have tabs)
                 const std::vector<std::string_view> x = fields(l, 3);
                 std::vector<std::pair<u64, u64>>& list = folds[std::string(x[2])];
@@ -288,7 +263,9 @@ struct App::Session {
                         list.emplace_back(static_cast<u64>(std::max(0.0, number(one.substr(0, dash)))), static_cast<u64>(std::max(0.0, number(one.substr(dash + 1)))));
                 }
             }
-            if (f[0] == "term" && f.size() >= 2 && terms.size() < 16) terms.emplace_back(fields(l, 2)[1]);  // term, the folder (it may have tabs)
+            if (f[0] == "termkept" && f.size() >= 2) term_kept = f[1];  // termkept, the number of the next line's terminal
+            if (f[0] == "term" && f.size() >= 2 && terms.size() < 16)  // term, the folder (it may have tabs)
+                terms.emplace_back(fields(l, 2)[1]), term_ids.emplace_back(std::exchange(term_kept, {}));
             if (f[0] == "root" && f.size() >= 2 && roots.size() < 32) roots.emplace_back(fields(l, 2)[1]);  // root, another folder of the session (it may have tabs)
             if (f[0] == "runargs" && f.size() >= 2) {  // runargs, the configuration, its arguments (last: they may have tabs), newest first
                 const std::vector<std::string_view> x = fields(l, 3);
@@ -373,28 +350,39 @@ struct App::Session {
 
 struct App::SessionUi {
     std::string dir;     // where sessions are kept ("": this run keeps none)
+    std::string loose;   // the snapshots of what is in no project folder's session: a window's with no folder, the scratch tabs
     std::string recent;  // and the list of what was opened lately
     std::string folder;  // the project folder whose session this window holds ("": none)
     std::map<std::string, int> tabs;           // each folder's tab count, as Recent shows it
     std::map<std::string, std::string> wrote;  // what this run last wrote for a folder (newer than its file while that is on its way)
     std::map<std::string, std::string> vim_wrote;  // and of its Vim state
-    // The unsaved snapshots of this window's folder: each tab's file and the
-    // revision of its text it was written at; the files kept, as last written.
+    // The unsaved snapshots (unsaved.hpp): each tab's file, the folder of
+    // snapshots it is in, and the revision of its text it was written at.
     struct Kept {
-        std::string name;
+        std::string name, dir;
         u64 rev = 0;
         u64 at_ns = 0;  // (when its text was last taken: one over 64 MB is taken once a minute at most)
     };
     std::map<u64, Kept> snaps;
-    std::set<std::string> snap_files;
+    // The folders this run has snapshots in: its list there as last
+    // written, and the files taken over from runs that ended (gone once
+    // what was in them is in the list).
+    struct SnapFolder {
+        std::string list;
+        bool written = false;  // (the list is on disk so)
+        std::set<std::string> taken;
+    };
+    std::map<std::string, SnapFolder> snap_folders;
+    bool snap_failed = false;  // (the last could not be written: said once, until one is)
     // Another machine's files' snapshots, waiting for their files to come
     // (snap_remote_opened): each one's text, and where it was.
     struct Waiting {
-        std::string name, path, text;
-        u64 line = 0, col = 0;
-        i64 stamp = 0;
+        UnsavedText was;
+        std::string text;
+        Kept kept;  // (its file as this run's, once written)
     };
     std::vector<Waiting> waiting;
+    std::map<u64, Kept> held;  // (those of the review of recovered text: RecoveryFeature::held)
     u64 snap_seq = 0;
     // Files from another machine still on their way: the view to give each when it is here.
     std::map<u64, std::pair<double, double>> views;
@@ -478,7 +466,7 @@ struct App::SessionUi {
                         working = true;
                     }
                     if (job.run) job.run();
-                    else write_file(job.file, job.text);
+                    else write_whole(job.file, job.text);
                     std::lock_guard lock(mu);
                     working = false;
                 }
@@ -509,6 +497,9 @@ void App::session_create() {
     session_ = std::make_shared<SessionUi>();
     SessionUi& u = *session_;
     u.dir = sessions_dir(opt_);
+    if (!u.dir.empty()) recovery().folder = u.dir + "/discarded";
+    recovery().changed = [this] { snap_soon(); };
+    if (!u.dir.empty()) u.loose = u.dir + (opt_.notes ? "/notes.unsaved" : "/loose.unsaved");
     u.recent = recent_path(opt_);
     // The start screen will show Recent: its folders' tab counts are read
     // while the window starts, ready for its first frame.
@@ -531,6 +522,8 @@ int App::session_tabs(const std::string& dir, bool wait) {
     return it == u.tabs.end() ? -1 : it->second;
 }
 
+const std::string& App::session_folder() const { return session_->folder; }
+
 // A folder opened to work in. The folder the window had keeps its session;
 // this one's comes back, if it has one and this one is not already the
 // window's. True if it came back.
@@ -538,9 +531,13 @@ bool App::project_open(const std::string& path) {
     SessionUi& u = *session_;
     const std::string dir = folder_key(path);
     if (dir.empty()) return false;
+    if (tree_address(dir)) return browse_tree(dir), false;  // (a commit or an image: beside the project, which stays)
     remote().unreached_drop(dir);
     const bool same = dir == u.folder;
-    if (!same) session_save();
+    if (!same) {
+        session_save();
+        snap_soon();  // (what is unsaved and stays in the window: kept with this folder now)
+    }
     panel_set_workdir(dir);
     recent_add(dir, true);
     if (same) return false;
@@ -569,11 +566,14 @@ bool App::project_open(const std::string& path) {
         // (None for it: the last folder's files go, kept in its session, as
         // another folder's session would have them go; what must stay stays.)
         if (!was.empty() && !restoring_) session_leave(was, dir);
+        snap_restore(snap_dir(u.dir, dir), {});  // (texts a crash left all the same, before its first session was written)
+        const std::vector<std::string> none;
+        term_restore(none, &none, false);  // (what was left running with it open is its own all the same)
         return false;
     }
     const OpenScope why(*this, OpenBy::kSession, {}, "blit.opt.editor.restore = false");
     session_apply(st);
-    snap_restore(st);
+    snap_restore(snap_dir(u.dir, dir), st.snaps);
     return true;
 }
 
@@ -581,12 +581,12 @@ bool App::project_open(const std::string& path) {
 
 // The window as a session: a line for each split and each of its files,
 // in the order of the tree (a split of two, then its halves).
-std::string App::session_text(const std::string& extra) {
+std::string App::session_text() {
     SessionUi& u = *session_;
     size_t count = 0;
     // (A document a script provides: by its address, asked for again.)
     auto kept = [](const Doc& d) { return !d.given.empty() || (!d.ed.path.empty() && d.title.empty() && d.ed.path.find('\n') == std::string::npos); };
-    auto file_of = [](const Doc& d) { return d.given.empty() ? full_path(d.ed.path) : d.given; };
+    auto address_of = [](const Doc& d) { return d.given.empty() ? full_path(d.ed.path) : d.given; };
     auto emit = [&](auto&& self, const SplitNode* n) -> std::string {
         if (!n) return {};
         if (!n->pane) {
@@ -622,7 +622,7 @@ std::string App::session_text(const std::string& extra) {
             char nums[96];
             std::snprintf(nums, sizeof nums, "file\t%llu\t%llu\t%.2f\t%.2f\t", static_cast<unsigned long long>(line), static_cast<unsigned long long>(col),
                           std::max(0.0, top), std::max(0.0, left));
-            files += nums + file_of(d) + "\n";
+            files += nums + address_of(d) + "\n";
             ++shown;
         }
         if (!shown) return {};
@@ -659,18 +659,21 @@ std::string App::session_text(const std::string& extra) {
     std::set<std::string> folded;
     for (const std::unique_ptr<Pane>& p : panes_)
         for (const std::shared_ptr<Doc>& d : p->docs) {
-            if (!kept(*d) || d->folds.empty() || d->loading || !folded.insert(file_of(*d)).second) continue;
+            if (!kept(*d) || d->folds.empty() || d->loading || !folded.insert(address_of(*d)).second) continue;
             d->folds.sync(d->ed.buf, d->ed.revision());
             std::string list;
             for (const Folds::Fold& f : d->folds.all())
                 list += (list.empty() ? "" : ",") + std::to_string(d->ed.buf.line_of(f.head)) + "-" + std::to_string(d->ed.buf.line_of(f.end));
-            if (!list.empty()) out += "fold\t" + list + "\t" + file_of(*d) + "\n";
+            if (!list.empty()) out += "fold\t" + list + "\t" + address_of(*d) + "\n";
         }
     // The terminals' shells (not a task's, a monitor's, a followed file's or
     // the Python console), by the folder each is in now: opened there again.
     for (Doc* d : terms().all())
         if (!TermTabs::keep(*d->term) && !TermTabs::follow(*d->term) && !TermTabs::stream(*d->term) && !TermTabs::python(*d->term) && !TermTabs::ended(*d->term))
-            if (const std::string dir = TermTabs::cwd_now(*d->term); !dir.empty() && dir.find('\n') == std::string::npos) out += "term\t" + dir + "\n";
+            if (const std::string dir = TermTabs::cwd_now(*d->term); !dir.empty() && dir.find('\n') == std::string::npos) {
+                if (const std::string id = TermTabs::kept_id(*d->term); !id.empty()) out += "termkept\t" + id + "\n";
+                out += "term\t" + dir + "\n";
+            }
     // The arguments each run configuration was run with.
     for (const auto& [config, list] : run_args_)
         if (config.find_first_of("\t\n") == std::string::npos)
@@ -683,9 +686,9 @@ std::string App::session_text(const std::string& extra) {
     std::set<std::string> said;
     for (const std::unique_ptr<Pane>& p : panes_)
         for (const std::shared_ptr<Doc>& d : p->docs)
-            if (kept(*d) && !d->lang.empty() && d->lang.find_first_of("\t\n") == std::string::npos && said.insert(file_of(*d)).second)
-                out += "lang\t" + d->lang + "\t" + file_of(*d) + "\n";
-    return out + extra + splits;
+            if (kept(*d) && !d->lang.empty() && d->lang.find_first_of("\t\n") == std::string::npos && said.insert(address_of(*d)).second)
+                out += "lang\t" + d->lang + "\t" + address_of(*d) + "\n";
+    return out + splits;
 }
 
 // ---------------------------------------------------------------- layouts
@@ -734,93 +737,24 @@ bool App::layout_apply_text(const std::string& text) {
 }
 
 // The project folder's session, as things are now; written on the
-// writer's thread (on quit, blit waits for it before it goes).
+// writer's thread (on quit, blit waits for it before it goes). The unsaved
+// text first (snap_save), whatever becomes of the session.
 void App::session_save(SaveWhy why) {
     SessionUi& u = *session_;
+    bool scratch_kept = false;
     if (why == kSaveQuit) {
-        scratch().keep();  // (the scratch tabs, kept whatever the session does)
+        scratch_kept = scratch().keep();  // (the scratch tabs, kept whatever the session does)
         for (Doc* d : open_docs()) undo_keep(*d);  // (and each saved file's undo history)
+        terms_stay();
     }
-    if (u.folder.empty() || u.dir.empty() || !cfg_.restore) return;
-    // The unsaved snapshots: each tab with changes not saved (a new file's
-    // too, one here or nowhere yet, or on another machine: kept here), its
-    // text written again only when it has changed since. Its pieces are
-    // taken here (no copy of the text: typing in a file of tens of MB does
-    // not stop at each), and written out on the writer's thread, the
-    // editor holding on to their bytes until they are. One over 64 MB is
-    // written once a minute at most; one over 1 GB is not kept. When the
-    // folder changes, its tabs go with the window to the next one, and none
-    // is kept here.
-    struct Taken {
-        std::vector<Piece> pieces;
-        std::shared_ptr<void> held;  // (the editor waits for this before it lets the bytes go)
-    };
-    std::map<std::string, std::shared_ptr<Taken>> texts;  // (the snapshots to write: their files' texts)
-    std::set<std::string> keep;
-    std::string lines;
-    std::map<u64, SessionUi::Kept> snaps;
-    const u64 now = now_ns();
-    bool later = false;  // (a large one's text not taken this time: the timer set again for it)
-    if (why != kSaveAway && !(why == kSaveQuit && quit_discard_))
-        for (Doc* d : open_docs()) {
-            if (!d->ed.modified() || d->drawn_over() || d->nb || d->loading || (!d->title.empty() && d->given.empty())) continue;
-            if (scratch().kept(*d)) continue;  // (kept as a scratch tab: appscratch.cpp)
-            if (d->ed.buf.size() > (1ull << 30) || d->ed.path.find('\n') != std::string::npos) continue;
-            SessionUi::Kept k;
-            if (const auto was = u.snaps.find(d->id); was != u.snaps.end()) k = was->second;
-            else k.name = std::to_string(::getpid()) + "-" + std::to_string(++u.snap_seq), k.rev = ~0ull;
-            if (k.rev != d->ed.revision()) {
-                if (why == kSaveTimer && d->ed.buf.size() > (64u << 20) && k.at_ns && now - k.at_ns < 60'000'000'000ull) {
-                    later = true;
-                } else {
-                    auto t = std::make_shared<Taken>();
-                    d->ed.buf.snapshot(&t->pieces);
-                    t->held = d->ed.piece_readers.hold();
-                    texts[k.name] = std::move(t);
-                    k.rev = d->ed.revision(), k.at_ns = now;
-                }
-            }
-            keep.insert(k.name);
-            const u64 cur = std::min(d->ed.cursor(), d->ed.buf.size()), line = d->ed.buf.line_of(cur);
-            const std::string path = !d->given.empty() ? d->given : d->ed.path.empty() ? std::string() : full_path(d->ed.path);
-            // (Its file's time of change as it was: another machine's as
-            // its agent last said it, asked again when it is opened; a
-            // script's document: its saved text's hash.)
-            const i64 stamp = path.empty() ? 0 : is_remote(path) || !d->given.empty() ? d->disk_stamp : path_stamp(path);
-            lines += "snap\t" + k.name + "\t" + std::to_string(line) + "\t" + std::to_string(cur - d->ed.buf.line_start(line)) + "\t" + std::to_string(stamp) + "\t" +
-                     path + "\n";
-            snaps[d->id] = std::move(k);
-        }
-    if (why != kSaveAway && !(why == kSaveQuit && quit_discard_))
-        for (const SessionUi::Waiting& w : u.waiting) {  // (another machine's, not come yet: kept as they were)
-            keep.insert(w.name);
-            lines += "snap\t" + w.name + "\t" + std::to_string(w.line) + "\t" + std::to_string(w.col) + "\t" + std::to_string(w.stamp) + "\t" + w.path + "\n";
-        }
-    if (later && !snap_due_ns_) snap_due_ns_ = now + 60'000'000'000ull;
-    std::string text = session_text(lines);
+    terms_belong();
+    if (u.dir.empty()) return;
+    if (why != kSaveAway) snap_save(why, scratch_kept);
+    if (u.folder.empty() || !cfg_.restore || throwaway_path(u.folder)) return;
+    std::string text = session_text();
     std::string vim = cfg_.modal ? modal().state_text() : std::string();  // (with Vim off, the state a run with it kept is left as it is)
-    const bool same = u.wrote.contains(u.folder) && u.wrote[u.folder] == text && texts.empty() && keep == u.snap_files &&
-                      (!cfg_.modal || (u.vim_wrote.contains(u.folder) && u.vim_wrote[u.folder] == vim));
-    u.snaps = why == kSaveAway ? std::map<u64, SessionUi::Kept>{} : std::move(snaps);
+    const bool same = u.wrote.contains(u.folder) && u.wrote[u.folder] == text && (!cfg_.modal || (u.vim_wrote.contains(u.folder) && u.vim_wrote[u.folder] == vim));
     if (why == kSaveTimer && same) return;  // (nothing new since)
-    // The snapshots first, the session that names them after (on the writer, in turn).
-    if (!texts.empty() || keep != u.snap_files)
-        u.run([folder = snap_dir(u.dir, u.folder), texts = std::move(texts), keep] {
-            for (const auto& [name, t] : texts) {
-                write_pieces(folder + "/" + name, t->pieces);
-                t->held.reset();  // (done with the editor's bytes)
-            }
-            if (DIR* dir = ::opendir(folder.c_str())) {  // (those no tab has now, and any a write left half done)
-                std::vector<std::string> gone;
-                while (const dirent* e = ::readdir(dir))
-                    if (e->d_name[0] != '.' && !keep.contains(e->d_name)) gone.push_back(e->d_name);
-                ::closedir(dir);
-                for (const std::string& name : gone) std::remove((folder + "/" + name).c_str());
-                if (keep.empty()) ::rmdir(folder.c_str());
-            }
-        });
-    u.snap_files = std::move(keep);
-    if (why == kSaveAway) u.snap_files.clear();
     u.tabs[u.folder] = header_tabs(text, u.folder);
     u.wrote[u.folder] = text;
     ++session_gen_;
@@ -844,10 +778,183 @@ u64 snap_every_ns() {
     return every;
 }
 
+// A text on its way to its snapshot.
+struct Taken {
+    std::string name;
+    std::vector<Piece> pieces;
+    std::string own;             // (a text of no tab yet: the piece is of this)
+    std::shared_ptr<void> held;  // (the editor waits for this before it lets the bytes go)
+};
+
 }  // namespace
 
+// The unsaved snapshots: each tab with changes not saved (a new file's too,
+// one here or nowhere yet, or on another machine: kept here), its text
+// written again only when it has changed since. With the project folder's,
+// or, in a window with none, with those of such windows; the scratch tabs
+// (appscratch.cpp) with the latter in any window, until quitting keeps
+// them its own way. A text's pieces are taken here (no copy of it: typing
+// in a file of tens of MB does not stop at each), and written out on the
+// writer's thread, the editor holding on to their bytes until they are. One
+// over 64 MB is written once a minute at most; one over 1 GB is not kept.
+//
+// The texts first, then the list that names them, and only then are those
+// no tab has now taken away, and what runs that ended had left: at any
+// moment what is on disk is whole. So too when the folder changes: what
+// was with the last one goes once it is with the next. One that could not
+// be written (a full disk) is said, and tried again.
+void App::snap_save(SaveWhy why, bool scratch_kept) {
+    SessionUi& u = *session_;
+    const std::string runs = u.dir + "/running";
+    const std::string project = !u.folder.empty() && cfg_.restore && !throwaway_path(u.folder) ? snap_dir(u.dir, u.folder) : std::string();
+    struct Now {
+        std::string list;
+        std::set<std::string> keep;
+        std::vector<std::shared_ptr<Taken>> texts;
+    };
+    std::map<std::string, Now> all;
+    std::map<u64, SessionUi::Kept> snaps;
+    const u64 now = now_ns();
+    bool later = false;  // (a large one's text not taken this time: the timer set again for it)
+    // (Its file as this run's: the one it has, or a new one.)
+    auto placed = [&](SessionUi::Kept& k, const std::string& dir) {
+        if (k.name.empty() || k.dir != dir) k = {unsaved_run(runs) + "." + std::to_string(++u.snap_seq), dir, ~0ull, 0};
+    };
+    auto listed = [&](const SessionUi::Kept& k, UnsavedText t) {
+        t.name = k.name;
+        all[k.dir].keep.insert(k.name);
+        all[k.dir].list += unsaved_line(t);
+    };
+    const bool discard = why == kSaveQuit && quit_discard_;
+    for (Doc* d : open_docs()) {
+        if (!d->ed.modified() || d->drawn_over() || d->nb || d->loading || (!d->title.empty() && d->given.empty())) continue;
+        if (throwaway_path(d->ed.path)) continue;  // (its container goes with the window: nowhere to put it back)
+        const bool is_scratch = scratch().kept(*d);
+        if (is_scratch ? scratch_kept : discard || !cfg_.restore) continue;
+        const std::string& dir = is_scratch || project.empty() ? u.loose : project;
+        if (d->ed.buf.size() > (1ull << 30) || d->ed.path.find('\n') != std::string::npos) continue;
+        SessionUi::Kept k;
+        if (const auto was = u.snaps.find(d->id); was != u.snaps.end()) k = was->second;
+        placed(k, dir);
+        if (k.rev != d->ed.revision()) {
+            if (why == kSaveTimer && d->ed.buf.size() > (64u << 20) && k.at_ns && now - k.at_ns < 60'000'000'000ull) {
+                later = true;
+            } else {
+                auto t = std::make_shared<Taken>();
+                t->name = k.name;
+                d->ed.buf.snapshot(&t->pieces);
+                t->held = d->ed.piece_readers.hold();
+                all[dir].texts.push_back(std::move(t));
+                k.rev = d->ed.revision(), k.at_ns = now;
+            }
+        }
+        UnsavedText t;
+        const u64 cur = std::min(d->ed.cursor(), d->ed.buf.size());
+        t.line = d->ed.buf.line_of(cur), t.col = cur - d->ed.buf.line_start(t.line);
+        t.path = !d->given.empty() ? d->given : d->ed.path.empty() ? std::string() : full_path(d->ed.path);
+        // (Its file's time of change as it was: another machine's as its
+        // agent last said it, asked again when it is opened; a script's
+        // document: its saved text's hash.)
+        t.stamp = t.path.empty() ? 0 : is_remote(t.path) || !d->given.empty() ? d->disk_stamp : path_stamp(t.path);
+        listed(k, std::move(t));
+        snaps[d->id] = std::move(k);
+    }
+    if (!discard)
+        for (SessionUi::Waiting& w : u.waiting) {  // (another machine's, not come yet: kept as they were)
+            placed(w.kept, project.empty() ? u.loose : project);
+            if (w.kept.rev) {
+                auto t = std::make_shared<Taken>();
+                t->name = w.kept.name;
+                t->own = w.text;
+                all[w.kept.dir].texts.push_back(std::move(t));
+                w.kept.rev = 0;
+            }
+            listed(w.kept, w.was);
+        }
+    if (later && !snap_due_ns_) snap_due_ns_ = now + 60'000'000'000ull;
+    u.snaps = std::move(snaps);
+    // (Those to be looked over: until they have been, however blit ends.)
+    std::map<u64, SessionUi::Kept> held;
+    for (const RecoveryFeature::Held& h : recovery().held()) {
+        SessionUi::Kept k;
+        if (const auto was = u.held.find(h.id); was != u.held.end()) k = was->second;
+        placed(k, project.empty() ? u.loose : project);
+        if (k.rev) {
+            auto t = std::make_shared<Taken>();
+            t->name = k.name;
+            t->own = *h.text;
+            all[k.dir].texts.push_back(std::move(t));
+            k.rev = 0;
+        }
+        listed(k, *h.was);
+        held[h.id] = std::move(k);
+    }
+    u.held = std::move(held);
+    // The folder's, then the windows' with none, then those left behind.
+    std::vector<std::string> dirs;
+    if (!project.empty()) dirs.push_back(project);
+    dirs.push_back(u.loose);
+    for (const auto& [dir, f] : u.snap_folders)
+        if (std::ranges::find(dirs, dir) == dirs.end()) dirs.push_back(dir);
+    for (const std::string& dir : dirs) {
+        Now& n = all[dir];
+        SessionUi::SnapFolder& f = u.snap_folders[dir];
+        std::vector<std::string> was_kept = dir == u.loose ? scratch().taken_files() : std::vector<std::string>();
+        if (n.texts.empty() && f.taken.empty() && was_kept.empty() && (f.written ? f.list == n.list : n.list.empty())) {
+            if (n.list.empty()) u.snap_folders.erase(dir);
+            continue;
+        }
+        f.list = n.list;
+        f.written = true;
+        u.run([this, handle = main_.handle(), dir, runs, n = std::move(n), taken = std::exchange(f.taken, {}), was_kept = std::move(was_kept)] {
+            std::string err;
+            std::set<std::string> failed;
+            for (const std::shared_ptr<Taken>& t : n.texts) {
+                if (!t->own.empty()) t->pieces = {Piece{t->own.data(), static_cast<u32>(t->own.size()), 0}};
+                if (!unsaved_write(dir, t->name, t->pieces, &err)) failed.insert(t->name);
+                t->held.reset();  // (done with the editor's bytes)
+            }
+            const bool ok = unsaved_list_write(dir, unsaved_run(runs), n.list, &err) && failed.empty();
+            if (ok) {
+                unsaved_clean(dir, runs, n.keep, taken);
+                for (const std::string& file : was_kept) std::remove(file.c_str());  // (what the last quit kept: with these now)
+            }
+            handle.post([this, dir, failed, ok, taken, was_kept, err] {
+                if (!ok && !was_kept.empty()) scratch().take_back(was_kept);
+                snap_written(dir, failed, ok, taken, err);
+            });
+        });
+    }
+}
+
+// How a folder's snapshots went (main thread). Not written: told once, and
+// tried again in a while, the texts that could not be with them.
+void App::snap_written(const std::string& dir, const std::set<std::string>& failed, bool ok, const std::set<std::string>& taken, const std::string& err) {
+    SessionUi& u = *session_;
+    if (ok) {
+        u.snap_failed = false;
+        return;
+    }
+    for (auto& [doc, k] : u.snaps)
+        if (failed.contains(k.name)) k.rev = ~0ull, k.at_ns = 0;
+    for (SessionUi::Waiting& w : u.waiting)
+        if (failed.contains(w.kept.name)) w.kept.rev = ~0ull;
+    for (auto& [item, k] : u.held)
+        if (failed.contains(k.name)) k.rev = ~0ull;
+    SessionUi::SnapFolder& f = u.snap_folders[dir];
+    f.written = false;
+    f.taken.insert(taken.begin(), taken.end());
+    if (!snap_due_ns_) snap_due_ns_ = now_ns() + snap_every_ns() * 3;
+    if (!std::exchange(u.snap_failed, true)) notify("The text not saved yet could not be kept for a crash: " + err + ". Save it, or make room; blit tries again", 2);
+}
+
 void App::snap_note() {
-    if (!snap_due_ns_ && !session_->folder.empty() && !session_->dir.empty() && cfg_.restore) snap_due_ns_ = now_ns() + snap_every_ns();
+    if (!snap_due_ns_ && !session_->dir.empty() && (cfg_.restore || cfg_.keep_scratch)) snap_due_ns_ = now_ns() + snap_every_ns();
+}
+
+void App::snap_soon() {
+    snap_due_ns_ = 0;
+    snap_note();
 }
 
 bool App::snap_settled() const { return !snap_due_ns_ && session_->idle(); }
@@ -864,93 +971,117 @@ void App::snap_tick() {
     session_save(kSaveTimer);
 }
 
-// The folder's snapshots, after its tabs have come back: a file's text put
-// back in its tab (one edit: undo goes back to what is on disk), unless the
-// file has changed since, when the text goes in a new tab and that is said;
-// a new file's in a new tab.
-void App::snap_restore(const Session& st) {
+// The snapshots runs that ended left in a folder of them, after the
+// project folder's tabs have come back: a file's text put back in its tab
+// (one edit: undo goes back to what is on disk), unless the file has
+// changed since, or its tab has changes of its own, when the text waits in
+// the review of recovered text (apprecovery.hpp), which then comes up; a
+// new file's in a new tab. `named`: those a
+// session of an older blit's names. What they left goes once this run has
+// kept the texts itself (snap_save).
+void App::snap_restore(const std::string& folder, const std::vector<UnsavedText>& named) {
     SessionUi& u = *session_;
-    if (st.snaps.empty()) return;
-    const std::string folder = snap_dir(u.dir, u.folder);
-    for (const Session::Snap& s : st.snaps) {
-        const std::string file = folder + "/" + s.name;
-        if (path_stamp(file) == 0) continue;
-        const std::string text = read_file(file);
+    std::set<std::string> files;
+    std::vector<UnsavedText> left = unsaved_left(folder, u.dir + "/running", named, &files);
+    std::vector<std::string> texts(left.size());
+    std::string why;
+    for (size_t i = 0; i < left.size(); ++i)
+        if (!fs_read_whole(folder + "/" + left[i].name, &texts[i], &why, 1ull << 30, {})) left[i].name.clear();
+    if (!why.empty()) {  // (one that cannot be read: nothing of theirs taken away, so that the next start tries again)
+        files.clear();
+        notify("Text kept from before blit ended could not be read: " + why + ". It is still in " + folder, 2);
+    }
+    if (!files.empty()) u.snap_folders[folder].taken.insert(files.begin(), files.end()), snap_soon();
+    if (left.empty()) return;
+    for (size_t i = 0; i < left.size(); ++i) {
+        const UnsavedText& s = left[i];
+        if (s.name.empty()) continue;
+        const std::string& text = texts[i];
         Doc* d = nullptr;
-        bool kept = false;
         if ((is_remote(s.path) || script_address(s.path)) && s.stamp != 0) {
             // (Its file comes from its machine on a thread, or a script gives it: the text put
             // back once it has, if it has not changed there since.)
-            u.waiting.push_back({s.name, s.path, text, s.line, s.col, s.stamp});
+            u.waiting.push_back({s, text, {}});
             Pane* where = nullptr;
             size_t index = 0;
             if (!find_open(s.path, &where, &index)) open_path(s.path.c_str());
             else if (Doc* there = where->docs[index].get(); !there->loading) snap_remote_opened(*there);
             continue;
         }
-        if (!s.path.empty() && path_stamp(s.path) == s.stamp && s.stamp != 0) {
+        const bool same = !s.path.empty() && path_stamp(s.path) == s.stamp;
+        if (!s.path.empty()) d = recovery().tab_of(s.path, true);
+        if (d) {
             Pane* where = nullptr;
             size_t index = 0;
-            if (find_open(s.path, &where, &index)) {
-                focus_pane(where);
-                tab_show(index);
-            } else {
-                open_path(s.path.c_str());
-            }
-            if (pane_->doc && pane_->doc->ed.path == s.path && !pane_->doc->loading) d = pane_->doc;
-        }
-        if (d) {
-            Editor& ed = d->ed;
-            ed.begin_group();
-            ed.replace(0, ed.buf.size(), text);
-            ed.end_group();
-            kept = true;
+            if (find_doc(d->id, &where, &index)) focus_pane(where), tab_show(index);
+            if (!snap_put_back(*d, s, text, same, d->ed.modified() ? "its tab has other changes: not in it yet" : "changed on disk since: not in its tab yet")) continue;
         } else {
-            tab_new();
+            // (The empty tab blit starts with takes the first.)
+            const Doc& front = *pane_->doc;
+            if (!front.ed.path.empty() || !front.title.empty() || front.ed.buf.size() || front.ed.modified() || front.term || front.read_only || front.hex) tab_new();
             d = pane_->doc;
             d->ed.insert(text);
-            if (!s.path.empty()) {
-                const size_t slash = s.path.find_last_of('/');
-                notify(s.path.substr(slash == std::string::npos ? 0 : slash + 1) + " changed on disk after blit kept its unsaved changes: they are in a new tab", 1);
-            }
+            if (!s.path.empty()) notify(std::string(base_name(s.path)) + " cannot be changed here: the changes blit kept for it are in a new tab", 1);
         }
         Editor& ed = d->ed;
         const u64 last = ed.buf.line_count() ? ed.buf.line_count() - 1 : 0, line = std::min(s.line, last), start = ed.buf.line_start(line);
         ed.move_to(std::min(start + s.col, ed.line_end(line)), false);
-        if (kept || s.path.empty()) u.snaps[d->id] = {s.name, ed.revision()};  // (the same file kept, until it changes)
     }
-    u.snap_files.clear();  // (those on disk now: the next snapshot keeps those it still wants, and the rest go)
-    for (const Session::Snap& s : st.snaps) u.snap_files.insert(s.name);
     scroll_to_cursor(true);
+    recovery().appear(true);  // (what of it is not as on disk, to look over)
     dirty_ = true;
+}
+
+// A kept text put back in its file's tab as one edit, where the file is as
+// it was (`same`) and the tab has no changes of its own; else kept by the
+// review of recovered text, which has it differ from the tab (`why`). One
+// that is what the tab has already is no news. True: it is in the tab.
+bool App::snap_put_back(Doc& d, const UnsavedText& was, const std::string& text, bool same, const char* why) {
+    std::string now = d.ed.buf.text(0, d.ed.buf.size());
+    if (now == text) return false;
+    if (!same || d.ed.modified()) return recovery().hold(d, was, text, why), false;
+    d.ed.begin_group();
+    d.ed.replace(0, d.ed.buf.size(), text);
+    d.ed.end_group();
+    recovery().put_back(d, was, std::move(now));
+    return true;
+}
+
+// As blit starts: what a crash left of windows with no folder, and of the
+// scratch tabs. The file blit was started with stays in front.
+void App::snap_restore_loose() {
+    SessionUi& u = *session_;
+    if (u.loose.empty()) return;
+    const u64 front = pane_->doc->ed.path.empty() ? 0 : pane_->doc->id;
+    snap_restore(u.loose, {});
+    Pane* where = nullptr;
+    size_t at = 0;
+    if (!front || pane_->doc->id == front || !find_doc(front, &where, &at)) return;
+    focus_pane(where);
+    tab_show(at);
 }
 
 // A file from another machine in its tab: the snapshot of its unsaved
 // changes put back, if one waits for it and the file there is as it was;
-// else in a new tab, and said.
+// else kept for the review of recovered text. Either way that is said.
 void App::snap_remote_opened(Doc& d) {
     if (!session_ || session_->waiting.empty()) return;
     SessionUi& u = *session_;
-    const auto it = std::ranges::find_if(u.waiting, [&](const SessionUi::Waiting& w) { return w.path == (d.given.empty() ? full_path(d.ed.path) : d.given); });
+    const auto it = std::ranges::find_if(u.waiting, [&](const SessionUi::Waiting& w) { return w.was.path == (d.given.empty() ? full_path(d.ed.path) : d.given); });
     if (it == u.waiting.end()) return;
     const SessionUi::Waiting w = std::move(*it);
     u.waiting.erase(it);
-    Doc* into = &d;
-    if (d.disk_stamp == w.stamp && !d.read_only) {
-        d.ed.begin_group();
-        d.ed.replace(0, d.ed.buf.size(), w.text);
-        d.ed.end_group();
-        u.snaps[d.id] = {w.name, d.ed.revision()};
-    } else {
+    const bool same = d.disk_stamp == w.was.stamp;
+    if (d.read_only) {
         tab_new();
-        into = pane_->doc;
-        into->ed.insert(w.text);
-        const size_t slash = w.path.find_last_of('/');
-        notify(w.path.substr(slash == std::string::npos ? 0 : slash + 1) + (d.given.empty() ? " changed on its machine" : " changed") + " after blit kept its unsaved changes: they are in a new tab", 1);
+        pane_->doc->ed.insert(w.text);
+        notify(std::string(base_name(w.was.path)) + " cannot be changed here: the changes blit kept for it are in a new tab", 1);
+    } else if (snap_put_back(d, w.was, w.text, same, d.ed.modified() ? "its tab has other changes: not in it yet" : d.given.empty() ? "changed on its machine since: not in its tab yet" : "changed since: not in its tab yet")) {
+        Editor& ed = d.ed;
+        const u64 last = ed.buf.line_count() ? ed.buf.line_count() - 1 : 0, line = std::min(w.was.line, last), start = ed.buf.line_start(line);
+        ed.move_to(std::min(start + w.was.col, ed.line_end(line)), false);
     }
-    Editor& ed = into->ed;
-    const u64 last = ed.buf.line_count() ? ed.buf.line_count() - 1 : 0, line = std::min(w.line, last), start = ed.buf.line_start(line);
-    ed.move_to(std::min(start + w.col, ed.line_end(line)), false);
+    recovery().appear(false);
     snap_note();  // (written again as this window's)
     dirty_ = true;
 }
@@ -1185,10 +1316,10 @@ void App::session_apply(Session& st) {
     // The terminals, each in the folder its shell was in, in the split along
     // the bottom (the keyboard staying where it is); not when the window has
     // shells running already (brought from the folder before).
-    if (!st.terms.empty()) {
+    if (!layout_applying_ || !st.terms.empty()) {
         bool shells = false;
         for (Doc* d : terms().all()) shells |= !TermTabs::keep(*d->term) && !TermTabs::stream(*d->term) && !TermTabs::follow(*d->term) && !TermTabs::ended(*d->term);
-        if (!shells) term_restore(st.terms);
+        term_restore(st.terms, layout_applying_ ? nullptr : &st.term_ids, !shells);
     }
     if (st.panel) panel_session_set(st.panel_open, st.panel_tab, st.panel_cols);
     if (!layout_applying_ && !st.roots.empty()) panel_extras_set(st.roots);  // (the folder's others, beside it)
@@ -1303,6 +1434,9 @@ bool App::session_dropped(u64 doc, const std::string& why) {
 
 namespace {
 
+constexpr const char* kGitHooks = "its git hooks";
+constexpr const char* kGitPrograms = "programs its .git/config names";
+
 // What of a folder's own waits for it to be trusted (trust.hpp), what it
 // has of it, as the message says it. Any thread: a folder on another
 // machine is looked at there.
@@ -1334,8 +1468,8 @@ std::vector<std::string> held_files(const std::string& dir) {
                                   "uploadpack", "receivepack", "editor", "gitproxy"})
                 runs |= config.find(k) != std::string::npos;
         }
-        if (hooks) out.emplace_back("its git hooks");
-        if (runs) out.emplace_back("programs its .git/config names");
+        if (hooks) out.emplace_back(kGitHooks);
+        if (runs) out.emplace_back(kGitPrograms);
     }
     return out;
 }
@@ -1364,20 +1498,58 @@ std::string file_head(const std::string& path) {
 
 }  // namespace
 
+// What waits for a folder to be trusted, looked at once for the message and
+// the box: its own files, and those of the .blit folder of the work tree it
+// is in, which is what is trusted (trust_top). Any thread.
+struct App::TrustAsk {
+    std::string dir, top;
+    bool held = false;               // (not trusted; else it is, and `files` are scripts not as they were approved)
+    std::vector<std::string> files;  // as the message and the box list them (the work tree's by their whole paths)
+    struct Script {
+        std::string named, dir, head;  // as listed, the folder it is of, and what it starts with
+        FolderScripts seen;            // (its hash as it was read for the box: that is what Trust approves)
+    };
+    std::vector<Script> scripts;
+};
+
+App::TrustAsk App::trust_look(const std::string& dir) {
+    TrustAsk a;
+    a.dir = trust_key(dir);
+    a.top = trust_top(dir);
+    a.held = folder_held_back(dir);
+    auto script = [&](const std::string& of, const std::string& rel, const std::string& named) {
+        FolderScripts now = folder_scripts(of);
+        const auto it = now.find(rel);
+        if (it == now.end()) return;
+        a.scripts.push_back({named, of, file_head(of + "/" + rel), {{rel, it->second}}});
+    };
+    if (!a.held) {
+        a.files = folder_scripts_waiting(a.dir);
+        for (const std::string& f : a.files) script(a.dir, f, f);
+        return a;
+    }
+    a.files = held_files(a.dir);
+    for (const auto& [rel, hash] : folder_scripts(a.dir)) script(a.dir, rel, rel);
+    if (a.top == a.dir) return a;
+    for (const std::string& f : held_files(a.top))
+        if (f != kGitHooks && f != kGitPrograms) a.files.push_back(a.top + "/" + f);  // (its git's were said with the folder's)
+    for (const auto& [rel, hash] : folder_scripts(a.top)) script(a.top, rel, a.top + "/" + rel);
+    return a;
+}
+
 // Once a folder is the one worked in: one not trusted (or whose .blit files
 // changed since it was) that has something of its own that waits is
 // offered, in a message (nothing waits on it). A folder on another machine
-// is looked at there first, on a thread.
-void App::trust_check(const std::string& dir) {
+// is looked at there first, on a thread. (again: whatever was asked before.)
+void App::trust_check(const std::string& dir, bool again) {
     if (dir.empty()) return;
     const std::string top = trust_top(dir);
-    if (folder_trust_asked(top)) return;
-    if (!is_remote(dir)) return trust_offer(dir, held_files(dir));
-    folder_trust_later(top);  // (asked once, whatever the thread finds)
+    if (!again && folder_trust_asked(top)) return;
+    folder_trust_later(top);  // (asked once, whatever is found)
+    if (!is_remote(dir)) return trust_offer(trust_look(dir));
     copy_thread([this, dir](std::stop_token) {
-        std::vector<std::string> files = folder_held_back(dir) || !folder_scripts_ok(dir) ? held_files(dir) : std::vector<std::string>{};
-        main_.post([this, dir, files = std::move(files)] {
-            if (const std::string* root = panel_root(); root && *root == dir) trust_offer(dir, files, true);
+        main_.post([this, dir, a = std::make_shared<TrustAsk>(trust_look(dir))] {
+            if (const std::string* root = panel_root(); root && *root == dir) trust_offer(*a);
         });
     });
 }
@@ -1385,64 +1557,72 @@ void App::trust_check(const std::string& dir) {
 // Asked once a run, in a message with a button that opens a box saying what
 // would run, with Trust and Not now: nothing is trusted by a click on the
 // message itself. Letting it go is "not now".
-void App::trust_offer(const std::string& dir, const std::vector<std::string>& found, bool looked) {
-    const std::string top = trust_top(dir);
-    if (!looked && folder_trust_asked(top)) return;
-    const bool held = folder_held_back(dir);
-    std::vector<std::string> files = found;
-    if (!held) {
-        if (folder_scripts_ok(dir)) return;
-        // (Trusted, but its .blit/init.lua or .blit/env changed since: those.)
-        std::erase_if(files, [](const std::string& f) { return f != ".blit/init.lua" && f != ".blit/env"; });
-    }
-    folder_trust_later(top);
-    if (files.empty()) return;
-    const std::string text = held ? top + " is not trusted, so blit runs none of its own files: " + listed(files) +
-                                        ". Trust\xE2\x80\xA6 shows them, with Trust and Not now (\"Trust this folder\" in the command search asks again)."
-                                  : dir + "/" + listed(files) + " changed since you trusted the folder, so it waits. Trust\xE2\x80\xA6 shows it, with Trust and Not now.";
-    notify_act(text, kWarn, "Trust\xE2\x80\xA6", [this, dir, files] { trust_ask(dir, files); });
+void App::trust_offer(const TrustAsk& a) {
+    if (a.files.empty()) return;
+    const bool one = a.files.size() == 1;
+    const std::string text = a.held ? a.top + " is not trusted, so blit runs none of its own files: " + listed(a.files) +
+                                          ". Trust\xE2\x80\xA6 shows them, with Trust and Not now (\"Trust this folder\" in the command search asks again)."
+                                    : a.dir + "/" + listed(a.files) + (one ? " is" : " are") + " new or changed since you trusted the folder, so " + (one ? "it waits. Trust\xE2\x80\xA6 shows it" : "they wait. Trust\xE2\x80\xA6 shows them") +
+                                          ", with Trust and Not now.";
+    notify_act(text, kWarn, "Trust\xE2\x80\xA6", [this, dir = a.dir] { trust_show(dir); });
 }
 
-// The box the message opens: what trusting the folder would let run, the
-// start of its .blit/init.lua and .blit/env shown; Trust or Not now.
-void App::trust_ask(const std::string& dir, const std::vector<std::string>& files) {
-    const std::string top = trust_top(dir);
-    const bool held = folder_held_back(dir);
-    std::string asked = held ? "Trust " + top + "?\n\nUntil you do, blit runs none of its own files. Trusting it lets these run, now and from now on:\n\n"
-                             : "Trust " + dir + "'s changed files?\n\nThey changed since you trusted the folder (a pull, a checkout), and wait until you trust them:\n\n";
-    for (const std::string& f : files) asked += "  " + f + "\n";
-    for (const char* f : {".blit/init.lua", ".blit/env"})
-        if (std::ranges::find(files, std::string(f)) != files.end())
-            if (const std::string head = file_head(dir + "/" + f); !head.empty()) asked += "\n" + std::string(f) + ":\n" + head;
+// The box, with the folder's files as they are now (on another machine:
+// read there first, on a thread).
+void App::trust_show(const std::string& dir) {
+    if (!is_remote(dir)) return trust_ask(trust_look(dir));
+    copy_thread([this, dir](std::stop_token) {
+        main_.post([this, a = std::make_shared<TrustAsk>(trust_look(dir))] { trust_ask(*a); });
+    });
+}
+
+// What trusting the folder would let run, the start of each of its scripts
+// shown; Trust or Not now. What is approved is what was shown: a script
+// changed while the box was open waits again.
+void App::trust_ask(const TrustAsk& a) {
+    if (!a.held && a.files.empty()) return;  // (nothing waits any more)
+    std::string asked = !a.held          ? "Trust " + a.dir + "'s new or changed files?\n\nThey are new or changed since you trusted the folder (a pull, a checkout), and wait until you trust them:\n\n"
+                        : a.files.empty() ? "Trust " + a.top + "?\n\nIt has no files of its own that wait now. Trusting it lets what it gets later (its tasks, its scripts) run without asking.\n"
+                                          : "Trust " + a.top + "?\n\nUntil you do, blit runs none of its own files. Trusting it lets these run, now and from now on:\n\n";
+    for (const std::string& f : a.files) asked += "  " + f + "\n";
+    for (const TrustAsk::Script& s : a.scripts)
+        if (!s.head.empty()) asked += "\n" + s.named + ":\n" + s.head;
     asked += "\nTrust it only if you know where it came from: these can run any program as you.";
     if (!confirm(asked, "Trust", "Not now", false)) return;
-    trust_folder(dir);
+    folder_trust(a.top);
+    for (const TrustAsk::Script& s : a.scripts) folder_scripts_approve(s.dir, s.seen);
+    trust_folder(a.dir);
 }
 
-// Trusted: remembered (trust.hpp), the folder worked in's own .blit files
-// as they are now with it, and what waited read now.
+// Trusted: remembered (trust.hpp), and what waited read now. The scripts
+// approved are those a box showed (trust_ask): trusted for something else
+// (to run a task, to debug), the folder's scripts are offered now.
 void App::trust_folder(const std::string& dir) {
     const std::string top = trust_top(dir);
     folder_trust(top);
-    folder_scripts_approve(dir);
     project_env_forget(top);
-    if (const std::string* root = panel_root(); root && (*root == top || root->starts_with(top + "/"))) {
-        folder_scripts_approve(*root);
-        project_env_forget(*root);
-        project_lua_.clear();
-        if (script_) project_script(*root);
+    project_env_forget(dir);
+    std::string offer;
+    if (const std::string* root = panel_root(); root && !root->empty()) {
+        if (const std::string at = trust_key(*root); at == top || at.starts_with(top + "/")) {
+            project_env_forget(*root);
+            project_lua_.clear();
+            if (script_) project_script(*root);
+            if (is_remote(*root) || !folder_scripts_ok(*root)) offer = *root;
+        }
     }
     build_changed();
     python().again(true);              // (its .venv's Python, now that it may be run)
     if (cfg_.git) git_->refresh();  // (git with the folder's own settings and hooks)
     notify("Trusted " + top + ": its own files run from now on");
+    if (!offer.empty()) trust_check(offer, true);
 }
 
 void App::trust_here() {
     const std::string* root = panel_root();
     if (!root || root->empty()) return notify("Open a folder first", kWarn);
     if (!folder_held_back(*root) && folder_scripts_ok(*root)) return notify(*root + " is trusted already");
-    trust_folder(*root);
+    trust_show(*root);
 }
 
 // .blit/local.lua is the user's own, for this machine: offered to be kept
@@ -1471,6 +1651,7 @@ void App::local_settings_open() {
         if (!fs_mkdirs(dir, &err) ||
             !fs_write(file, "-- This project's settings for you alone (kept out of git: .blit/.gitignore). Read after .blit/init.lua, over it.\n-- blit.opt.editor.tab_width = 4\n", &err))
             return notify("Could not make " + file + ": " + err, kError);
+        if (const FolderScripts now = folder_scripts(*root); now.contains(".blit/local.lua")) folder_scripts_approve(*root, {{".blit/local.lua", now.at(".blit/local.lua")}});  // (made here)
         std::string ignore;
         fs_read(dir + "/.gitignore", &ignore);
         if (ignore.find("local.lua") == std::string::npos) {

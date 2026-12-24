@@ -8,7 +8,7 @@ the Build tab, Flash programs it, and F5 debugs it on the chip. ESP-IDF,
 PlatformIO and the rest are used where the project has them. A missing
 tool is named, with an Install button.
 
-On this page: [ESP-IDF and PlatformIO](#esp-idf-and-platformio) · [Zephyr](#zephyr) · [The board: probe and port](#the-board-probe-and-port) · [Devices](#devices) · [Flashing the board](#flashing-the-board) · [Debugging the board](#debugging-the-board) · [Where the bytes are](#where-the-bytes-are) · [Linker scripts](#linker-scripts) · [A memory map drawn](#a-memory-map-drawn) · [Board actions](#board-actions) · [An ESP32's partition table and NVS](#an-esp32s-partition-table-and-nvs) · [Bench instruments (SCPI)](#bench-instruments-scpi) · [A USB device's descriptors](#a-usb-devices-descriptors) · [BLE devices](#ble-devices) · [Filesystem images](#filesystem-images) · [Flash wear](#flash-wear) · [Signed images and MCUboot's slots](#signed-images-and-mcuboots-slots) · [Device updates](#device-updates) · [Wokwi](#wokwi) · [TrustZone's two images](#trustzones-two-images) · [Packets and bus timing](#packets-and-bus-timing) · [A CAN bus](#a-can-bus) · [DMA buffers, caches and the MPU (STM32H7)](#dma-buffers-caches-and-the-mpu-stm32h7) · [Stack depth](#stack-depth) · [A register's number as its fields](#a-registers-number-as-its-fields) · [Which interrupts and tasks share which globals](#which-interrupts-and-tasks-share-which-globals) · [RTOS tasks and queues](#rtos-tasks-and-queues) · [RTOS timeline (SystemView)](#rtos-timeline-systemview) · [Firmware images](#firmware-images) · [Kconfig (ESP-IDF)](#kconfig-esp-idf) · [STM32CubeMX projects (.ioc)](#stm32cubemx-projects-ioc) · [Devicetree](#devicetree) · [Power traces (PPK2)](#power-traces-ppk2) · [One time cursor across tabs](#one-time-cursor-across-tabs) · [Crash dumps decoded](#crash-dumps-decoded) · [Core dumps from a board](#core-dumps-from-a-board) · [Crash dumps kept in flash](#crash-dumps-kept-in-flash) · [The serial monitor](#the-serial-monitor) · [RTT, semihosting and defmt](#rtt-semihosting-and-defmt) · [SWO: ITM text, exception trace, PC sampling](#swo-itm-text-exception-trace-pc-sampling) · [An instruction trace from the chip](#an-instruction-trace-from-the-chip)
+On this page: [ESP-IDF and PlatformIO](#esp-idf-and-platformio) · [Zephyr](#zephyr) · [The board: probe and port](#the-board-probe-and-port) · [Devices](#devices) · [Flashing the board](#flashing-the-board) · [Debugging the board](#debugging-the-board) · [The logic here, its hardware on the board](#the-logic-here-its-hardware-on-the-board) · [Where the bytes are](#where-the-bytes-are) · [Linker scripts](#linker-scripts) · [A memory map drawn](#a-memory-map-drawn) · [Board actions](#board-actions) · [An ESP32's partition table and NVS](#an-esp32s-partition-table-and-nvs) · [Bench instruments (SCPI)](#bench-instruments-scpi) · [A USB device's descriptors](#a-usb-devices-descriptors) · [BLE devices](#ble-devices) · [Filesystem images](#filesystem-images) · [Flash wear](#flash-wear) · [Signed images and MCUboot's slots](#signed-images-and-mcuboots-slots) · [Device updates](#device-updates) · [Wokwi](#wokwi) · [Simulated boards](#simulated-boards) · [TrustZone's two images](#trustzones-two-images) · [Packets, timing and pinouts](#packets-timing-and-pinouts) · [A CAN bus](#a-can-bus) · [DMA buffers, caches and the MPU (STM32H7)](#dma-buffers-caches-and-the-mpu-stm32h7) · [Stack depth](#stack-depth) · [A register's number as its fields](#a-registers-number-as-its-fields) · [Which interrupts and tasks share which globals](#which-interrupts-and-tasks-share-which-globals) · [RTOS tasks and queues](#rtos-tasks-and-queues) · [RTOS timeline (SystemView)](#rtos-timeline-systemview) · [Firmware images](#firmware-images) · [Kconfig (ESP-IDF)](#kconfig-esp-idf) · [STM32CubeMX projects (.ioc)](#stm32cubemx-projects-ioc) · [Devicetree](#devicetree) · [Power traces (PPK2)](#power-traces-ppk2) · [One time cursor across tabs](#one-time-cursor-across-tabs) · [Crash dumps decoded](#crash-dumps-decoded) · [Core dumps from a board](#core-dumps-from-a-board) · [Crash dumps kept in flash](#crash-dumps-kept-in-flash) · [The serial monitor](#the-serial-monitor) · [RTT, semihosting and defmt](#rtt-semihosting-and-defmt) · [SWO: ITM text, exception trace, PC sampling](#swo-itm-text-exception-trace-pc-sampling) · [An instruction trace from the chip](#an-instruction-trace-from-the-chip)
 
 ## ESP-IDF and PlatformIO
 
@@ -581,6 +581,30 @@ named without its `.elf` (`build/blinky`, as one made for a folder is)
 is the `.elf` beside it. What is written is read before the tool runs:
 one that is not there is said, and the board is not touched (picotool
 with `-f` would have rebooted it into BOOTSEL first).
+
+### Built on another machine, flashed from this one
+
+The project on another machine ([remote.md](remote.md)), the board on
+your desk: `flash = "here"` in the project's `.blit/sync.toml`, which also
+says [which files its builds send back](remote.md#files-a-build-sends-back).
+"Flash the board" then builds there, brings the image here (whether a rule
+names it or not; an ESP-IDF build's every file) with the others the
+rules name, those that changed alone, and runs the board's tool on this
+machine, in the folder here. An `.elf`, a `.bin` and a `.bit` alike. The
+probe picker and the Devices tab list this machine's probes for it, and a
+tool that is not installed is looked for, and named, here.
+
+An image that is not the one there now is never flashed. When its build
+failed, when the file is gone, when the machine cannot be reached or a
+copy cannot be made, blit says why (`Not flashed: there is no build/fw.elf
+on box`) and the board is not touched. A bitstream is not loaded
+after its synthesis failed, as the one still there is an earlier
+design's: "Flash anyway" loads it.
+
+The debugger, Board actions, RTT, the look for a crash dump and west stay
+on the project's machine: F5 on such a board says so (a simulated one,
+under QEMU, is debugged there as ever), and so does a flash with `west`,
+which needs its build folder.
 
 ### The UF2 copy
 
@@ -1436,6 +1460,154 @@ them (CR, CFGR, D1CFGR to D3CFGR, PLLCKSELR, PLL1DIVR, read at every
 stop): what CubeMX was told and what the chip runs at, one above the
 other. HSE's frequency comes from the .ioc's `HSE_VALUE`.
 
+## The logic here, its hardware on the board
+
+An application's logic can be built and run on this machine, while the
+functions of its hardware layer (a HAL, a BSP, drivers) are carried out
+by a real board. A small program on the board waits to be asked for a
+call, makes it and sends back what it gave. A change of the logic then
+takes a compile here, not a flash, and the board keeps what it was set
+to.
+
+"Set up logic to run here, its hardware on the board…" (`\hhhs`) asks
+for the header that declares the hardware's functions, the source with
+the logic's `main`, and how the board is reached. It writes
+`.blit/hostlogic.json`, yours to change:
+
+```json
+{
+  "active": "thermostat",
+  "configs": [
+    { "name": "thermostat",
+      "logic": { "sources": ["app/main.c", "app/control.c"], "incdirs": ["app", "hal"] },
+      "hardware": { "headers": ["hal/hal.h"], "board_files": "board_calls", "slow_ms": 5,
+                    "calls": { "delay_ms": "here",
+                               "fifo_read": { "data": "out[8]", "slow_ms": 20 } } },
+      "link": "serial:/dev/ttyACM0 115200" }
+  ]
+}
+```
+
+| Command | Keys | What it does |
+|---|---|---|
+| Run the logic here, its hardware calls on the board | `\hhhr` | builds the logic, reaches the board and starts the logic in a terminal, with its calls in a tab |
+| Replay the recorded hardware calls… | `\hhhp` | the same with no board: a recording answers |
+| Show the hardware calls | `\hhhh` | the tab of its calls |
+| Keep the recording of the hardware calls… | `\hhhk` | the last run's calls copied into the project |
+| Set up logic to run here, its hardware on the board… | `\hhhs` | above |
+| Choose the logic that runs here… | `\hhhc` | which one the others mean, where there are several |
+| Edit the logic that runs here | `\hhhe` | opens `.blit/hostlogic.json` |
+| Stop the logic and let go of the board | `\hhhx` | ends the logic and the link |
+
+**The board's program** is made of your hardware layer's own sources,
+the four C files blit writes in `board_files` (`blit_board_calls.c`,
+`blit_board.c` and their headers), and a `main`:
+
+```c
+#include "blit_board.h"
+
+int main(void) {
+    board_init();                          /* the clocks, the pins, the UART */
+    blit_board_serial(uart_get, uart_put); /* over serial alone */
+    for (;;) blit_board_serve();
+}
+```
+
+`uart_get` gives a byte that has come, or -1; `uart_put` sends one.
+Build and flash it as any other program. It is C99 with nothing of a
+processor, a compiler or a library in it. Until the board answers, the
+tab says what is waited for, and the logic starts by itself once it
+does. When the header changes so that calls are carried otherwise, the
+files are written again and the logic waits for the board's new program:
+the two sides never disagree about what a call means.
+
+**A save** of a source or a header the logic was built from compiles
+what it reaches and starts the logic again. The link stays open and the
+board is left running, so what the last run set in the hardware stays
+set. A source that does not compile is in the Problems list, and the
+logic built before it goes on.
+
+**The calls' tab** lists each function with its calls, its typical and
+its worst time, and then the calls themselves with their arguments, what
+they gave, and when. A time is the whole call's, as the logic waited for
+it. `slow_ms` is the limit, for all or for one function. A function over
+it is marked, with how often. Where the bytes alone take longer than the
+limit, it is said to be too slow for this link: no change of the board's
+code will help, a faster port or a probe may. In the tab:
+
+| Key | What it does |
+|---|---|
+| Enter | goes to the function's declaration |
+| `f` | shows one function's calls alone, or all again |
+| `r`, `s` | starts the logic again; stops it and lets go of the board |
+| `k`, `p` | keeps the recording; replays one |
+
+**A recording** is kept of every run (the last two, and those you keep,
+as text files with a `.calls` ending). Replayed, each call is given what
+the board gave then: in the recording's order for as long as the logic
+asks for the same, else what the same call gave where it was made at
+all. The first call that differs is said, so a recording also tells
+whether a change of the logic changes what it does to the hardware.
+Answers come at once, and the times shown are the board's.
+
+**The link**, `"link"`:
+
+| Value | What it is |
+|---|---|
+| `"serial"`, `"serial:/dev/ttyACM0 115200"` | the board's port, or this one; 115200 8N1 unless it says |
+| `"probe"` | the memory of the running board, through the tool of its run configuration's debug preset: OpenOCD, probe-rs, pyOCD or J-Link's server (also QEMU's and Renode's own) |
+| `"gdb:HOST:PORT"`, `"openocd:HOST:PORT"` | a gdb server, or OpenOCD's Tcl port, that runs already |
+
+Over a probe the board needs no UART: blit writes a call into
+`blit_board_box` in its memory and reads the answer there. It finds it
+in the board's program, `"elf"` (else the run configuration's). A server
+that cannot read a processor's memory while it runs has it stopped for
+each access, and that is counted in the times. Lost or spoiled bytes on
+a port are found by a checksum and sent again, and a call is never made
+twice for that. The port or probe is one the [Devices view](#devices)
+lists: flashing borrows it, and the logic starts again after. A link
+that writes to the board needs [hardware armed](hardware-tests.md) when
+a script opens it.
+
+**What can be carried**: numbers, `bool`, enums, floats, text, structs
+of these, fixed arrays, and pointers to them. A pointer to `const` goes
+to the board, another comes back. How many a pointer has is taken from a
+parameter named as a length beside it (`length`, `len`, `size`,
+`count`…), and `"calls"` says it otherwise: `"out[6]"`, `"in[2 * n]"`,
+`"inout[length]"`, or `"handle"` for a pointer that is only the board's
+own to follow. A function that is `"here"` is not carried: the logic has
+its own. What blit cannot carry it leaves out, and the tab says why;
+logic that calls it does not link, with that sentence.
+
+The logic is compiled by `compiler` (`cc`; `cxx` for C++) with `cflags`,
+`defines` and `ldflags`, and is given `args`. For a project with a build
+of its own, `"build"` is its command, `{files}` in it the two sources
+blit adds, and `"program"` is what it makes.
+
+What it cannot do:
+
+- The board cannot call the logic: an interrupt's or a driver's callback
+  has nowhere to go. Have the logic ask (`button_pressed()`).
+- A variable the hardware layer shares (`extern`) and its inline
+  functions and macros that touch registers are not calls: the logic
+  sees this machine's.
+- One call is made at a time, and each waits for the link: about two
+  milliseconds at 115200 baud, and 9 more for each 100 bytes.
+- On a processor with a data cache, `blit_board_box` has to be in memory
+  that is not cached, or a probe reads what was there before.
+- A call may take 512 bytes with its answer (`BLIT_BOARD_ROOM` on the
+  board's compile raises it), and 5 seconds (`"answer_ms"`).
+- The project and the board are on this machine. Closing the calls' tab
+  ends the run.
+
+It has been run on QEMU's emulated Arm (Cortex-M3) and RISC-V (FE310)
+boards, over their serial ports and through QEMU's gdb server, and not
+yet on a real board. The four probe tools' servers have not been tried
+with a probe.
+
+What blit makes for a run is in `.blit/hostlogic/NAME`, which git is
+told to leave out.
+
 ## Where the bytes are
 
 **Show where the bytes are** reads the board's firmware (the run
@@ -2133,6 +2305,177 @@ missing.
 - **F5** on a board whose `debug` is `"wokwi"` debugs the simulation,
   as any board is (see the presets above).
 
+## Simulated boards
+
+A **board script** says what happens to a board while its firmware runs: a
+button pressed, a sensor's values, a modem that stops answering, a supply
+that fails. blit runs it on a simulated board, in
+[Renode](https://renode.io) or [QEMU](https://www.qemu.org), and says at
+which line the firmware did not do what was expected. The script names what
+the [devicetree](#devicetree) names, so the same one runs on another board
+or in the other simulator.
+
+```
+# modem.simscript
+board boards/plank.dts
+program build/app.elf
+
+device modem on uart4
+    "AT\r" -> "OK\r\n" after 20ms
+
+expect "modem ready" within 2s
+press sw0
+expect "button pressed"
+
+drop 4 replies from modem
+expect "modem lost"
+stick bit 3 of mode high
+expect "memory fault"
+brownout 50ms
+expect "boot"
+```
+
+**Run a board script…** (`\hhx`) lists the folder's `.simscript` files, the
+one in front first, each with the simulators it can be run in. The run is a
+task: its tab shows what the firmware printed and what was done to the
+board, with the board's own time, and a step that failed is in the Problems
+list at its line. A script is also read each time it is saved.
+
+A build pipeline runs the same thing. The exit status is 0 when the script
+passed, 1 when it did not, and 2 when it could not be run:
+
+```sh
+blit --board-sim modem.simscript
+blit --board-sim modem.simscript --with renode --with qemu --elf build/app.elf --board boards/plank.dts
+```
+
+`--elf`, `--board` (a board's `.dts`, then its overlays) and `--machine` go
+before what the script says. `--root` is the project's folder.
+`--write-board FILE.repl` writes the [Renode board](#the-renode-board) and
+runs nothing.
+
+Renode comes from
+[its releases](https://github.com/renode/renode/releases) (1.16 or later,
+its folder on the `PATH`), QEMU from its packages (`qemu-system-arm`,
+`qemu-system-riscv`; `brew install qemu`). With neither simulator named,
+blit takes the first that is installed and can do all the script asks,
+Renode before QEMU. One that is missing is named, and the other still runs.
+
+### What a script can say
+
+First, what it runs. All of these can be left out where the project says
+them:
+
+| Line | |
+|---|---|
+| `board FILE.dts OVERLAY…` | The devicetree, from the script's folder: a board's source and its overlays, a compiled `.dtb`, or a build's folder. Without it, the project's own |
+| `program FILE` | The ELF. Without it, the run configuration's, or a Zephyr build's |
+| `console UART` | The serial port `expect` listens to. Without it, the devicetree's console |
+| `machine NAME` | QEMU's machine, for a board blit does not know one for (`qemu-system-arm -M help`) |
+| `run on renode qemu` | The simulators to run it in, one after the other |
+| `device NAME on UART` | Another device on a serial port, with a rule on each line under it: `"what it hears" -> "what it answers" after 20ms` |
+
+Then what happens, one line after another:
+
+| Line | |
+|---|---|
+| `press sw0 for 80ms`, `release sw0` | A button, by its label or alias. Active low or high as its `gpios` say |
+| `set gpioc.13 high`, `set hts221.drdy-gpios low` | A level at a pin. `on` and `off` mean what the pin's flags say |
+| `set tmp108 temperature 21.5` | What a sensor measures, by the name of its model's channel. A name that is wrong is answered with those there are |
+| `set hts221 0x0f = bc 01` | Bytes in a device's registers, for one that has no model |
+| `set usart2+0x1c = 0xc0` | A word at an address, in a device's registers or in a variable |
+| `feed tmp108 temperature from warm.csv column celsius every 100ms` | A column of a file, a value at a time. For a pin, 0 is low; for a serial port, each line of a text file is sent |
+| `send uart4 "RING\r\n"` | Bytes to a serial port |
+| `wait 200ms`, `at 2s` | Time passes; the next line comes at this time |
+| `expect "ready" on uart4 within 2s` | Waits for a text, 5 seconds where no time is said. Each `expect` looks after the one before |
+| `never "HardFault"` | From here on, this text fails the script |
+| `monitor "info registers"` | A command for the simulator's own monitor, its answer shown |
+
+And the faults:
+
+| Line | |
+|---|---|
+| `drop 3 replies from modem` | The next answers of a device are lost: one of the script's own, or one on an I2C bus, which then does not acknowledge its address |
+| `unplug modem for 2s`, `plug modem` | The device is not there |
+| `stick gpioc.4 low for 1s` | A pin that stays as it is, whatever is done to it |
+| `stick bit 14 of rcc+0x04 high` | A bit that reads the same whatever is written: of a device's register, an address or a variable |
+| `free gpioc.4`, `free bit 14 of rcc+0x04`, `free all` | No longer stuck |
+| `brownout 50ms` | The supply fails for a time. RAM comes back with anything in it, flash as it was, and the chip starts again with a brown-out as its reason, where blit knows that register |
+
+A press, an unplug or a stuck pin with `for TIME` goes on beside the lines
+after it. Times are written `20us`, `250ms`, `1.5s`, `2min`. A line that
+starts with `renode:` or `qemu:` is for that simulator alone.
+
+What each simulator can do:
+
+| | Renode | QEMU |
+|---|---|---|
+| The board | Made from the devicetree | One of QEMU's own machines, the one that is this board |
+| Pins, serial ports, stuck pins, brown-outs | ✓ | ✓ |
+| Sensors | Those Renode has a model of, and registers for any other | Those QEMU has (TMP105 and LM75, TMP421, LSM303DLHC) |
+| Dropped replies on an I2C bus | ✓ | |
+| Stuck bits | Registers and memory | Memory |
+| Time | The board's own: the same each run, slower or faster than a clock | As it passes, so a run is not quite the same twice |
+
+Something the simulator cannot do is said before the run starts, at its
+line.
+
+### The Renode board
+
+**Make a Renode board from the devicetree** (`\hhR`) writes the board as
+a Renode platform, `.blit/sim/BOARD.repl`, and opens it. A board script
+does the same by itself for each run; the file is for debugging on the
+board, or to go on from: under another name, as the command writes over
+it. F5 debugs on it with this in the run configuration's `board`:
+
+```json
+"debug": { "preset": "renode", "machine": ".blit/sim/plank.repl" }
+```
+
+The processor (Cortex-M, RISC-V), its memories, interrupt controllers and
+every device that is on are placed and wired as the tree says. Clock
+controllers, power controllers and flash controllers that only have to say
+"ready" are registers that say it. A device blit has no model for is a
+stretch of registers that read as zero, and is listed. A model that an older
+Renode lacks is left out in the same way, with a note.
+
+### Describing a simulated part
+
+What stands for a device is data. A project adds its own in
+`.blit/simboard.json`, looked at before blit's:
+
+```json
+{
+  "parts": [
+    { "device": ["acme,uart"], "kind": "uart", "renode": "UART.NS16550",
+      "with": { "wideRegisters": true }, "irq": "IRQ" },
+    { "device": ["acme,clock"], "stub": {
+        "ready": ["0x00[17] = 0x00[16]"],
+        "start": { "0x00": "0x1" }, "brownout": { "0x74": "0x8" } } },
+    { "device": ["acme,thermometer"], "kind": "sensor", "renode": "Sensors.TMP108",
+      "qemu": "tmp105", "channels": { "Temperature": ["temperature", 1000] } }
+  ],
+  "machines": [ { "board": ["acme,plank"], "qemu": "mps2-an385" } ]
+}
+```
+
+- **`device`**: its `compatible`; `*` stands for anything. `chip` limits a row to boards with one of these `compatible`, `when` to a property's value.
+- **`kind`**: `processor`, `cpu lines` (an interrupt controller whose lines are the processor's own), `controller`, `uart`, `gpio`, `i2c`, `spi` or `sensor`. None for any other device.
+- **`renode`**: Renode's model, and `with` its parameters. `"clock"` is what the processor runs at, `"$PROP"` a property's value, `"&COMPATIBLE"` the name of that part of the board.
+- **`irq`**: the output that is its interrupt: `"IRQ"`, a list by the names of its interrupts, or `"numbered"` for one output each.
+- **`stub`**: registers in place of a model. They keep what is written. `ready` makes bits follow others, `start` is what they hold at power-on, and `brownout` what they hold after one.
+- **`qemu`**, **`channels`**: QEMU's device for a sensor, and for each channel its property and what a value is multiplied by.
+- **`machines`**: the QEMU machine a `board` is.
+
+blit's own, in src/editor/simmodels.cpp, are examples.
+
+### Limits
+
+- A simulated board is as good as its models. A driver that waits for something a model leaves out does not get past it: `monitor` shows where.
+- Processors other than Cortex-M and RISC-V have no Renode board. QEMU runs any it has a machine for, with `machine`.
+- Dropped replies are for I2C devices and a script's own. On SPI nothing tells an answer from none.
+- In QEMU a stuck bit stops the program for a moment at each write to its byte, so timing changes.
+
 ## TrustZone's two images
 
 **Check the TrustZone images (secure and non-secure)…** (`\ h V t`)
@@ -2164,7 +2507,7 @@ A page says:
   regions. Where the SAU is set up in code instead (the Pico SDK's
   RP2350), this part is left out.
 
-## Packets and bus timing
+## Packets, timing and pinouts
 
 ### Packets built from their fields
 
@@ -2327,6 +2670,104 @@ of `low_times` × `pre` × `n` + `low_plus` clocks and a high time likewise,
 or, with `"split": true`, a `low` and a `high` of its own, each times `pre`.
 `set` has the registers' expressions. CAN FD's faster dividers go in `data`,
 beside `modes`.
+
+### Clocks
+
+**Work out a clock…** (`\ h * k`) asks for the PLL, the clock in and those
+wanted out (`8 -> 168, 48`, in MHz unless a unit is said), and lists the
+settings that come nearest, each with what it really gives and how far off
+that is. The PLLs of the run configuration's chip, of the project's
+STM32CubeMX file or of its FPGA's part come first; the crystal is the one the
+CubeMX file says, the speed grade the part's.
+
+| Maker | PLLs |
+|---|---|
+| ST | STM32 F0, F1, F2, F3, F4, F7, G0, G4, H5, H7, L0, L1, L4, L4+, U5, WB: with the AHB's and APBs' prescalers and the FLASH's wait states |
+| AMD (Xilinx) | MMCM and PLL of the 7 series, UltraScale and UltraScale+, by speed grade |
+| Lattice | iCE40, ECP5, MachXO2 and MachXO3, Nexus |
+| Gowin | GW1N, GW1NR, GW1NZ, GW1NSR, GW2A, GW2AR |
+| Intel (Altera) | Cyclone IV E, Cyclone 10 LP, MAX 10 (`altpll`) |
+| Raspberry Pi | RP2040, RP2350 |
+
+In the tab, Enter on a row shows its settings and code, `r` asks for other
+clocks, `o` for another PLL, `y` copies the code, and `w` writes it: for an
+FPGA a Verilog module and its instance, as
+[Make a clock](hdl.md#clocks-and-ip) does, for a microcontroller C at the
+cursor of the source that was in front (ST's HAL, the pico-sdk).
+
+More can be said in what is asked:
+
+- a source by its name, `HSI 170`, or with its clock, `HSE=25 168`
+  (`PAD=12 48` for an iCE40's own clock pin);
+- `-` for an output not wanted (`100 -> -, 50`), or outputs by name
+  (`SYSCLK=168MHz Q=48MHz`);
+- `grade=-2` for another speed grade;
+- settings a project already has, to check them: `8 d=8 m=336 p=2 q=7`
+  gives the clocks they make, and what breaks the chip's limits.
+
+A PLL that is not listed is described in `.blit/clocks.json`. All have one
+shape: the phase detector runs at in / `d`, the VCO at that × `m` (×
+`post`, where the feedback is taken after an output's divider), an output at
+the VCO / its `div` (/ `then`, where there is a second divider).
+
+```json
+{"plls": [{
+  "name": "my SoC's PLL", "chips": ["mysoc"], "clock": "XTAL", "hz": 24000000, "usual": "200",
+  "in": [10, 50], "d": {"from": 1, "to": 63}, "m": {"from": 16, "to": 255},
+  "pfd": [2, 25], "vco": [400, 1000], "prefer": "high",
+  "outputs": [{"name": "CPU", "div": {"values": [1, 2, 4, 8]}, "hz": [1, 400]}],
+  "set": {"PLLCFG": "(d - 1) * 256 + m:x", "CPUDIV": "log2(cpu)"},
+  "code": "init"
+}], "codes": {"init": {"language": "c", "lines": [
+  "SYS->PLLCFG = ${(d - 1) * 256 + m:x};  // ${f_cpu:mhz} MHz"]}}}
+```
+
+Limits are in MHz, `hz` in Hz. A divider is a range (`from`, `to`, `step`)
+or its `values`; `prefer` is the VCO wanted of settings equally near
+(`high`, `low` or a frequency). `set` and the code's `${…}` are expressions
+of `in`, `d`, `m`, `pfd`, `vco`, each output's divider by its name in small
+letters and its frequency as `f_name`; after a `:` comes how it is written
+(`mhz`, `x` for hexadecimal, `.3` for decimals, `b7` for binary digits).
+`sources`, `grades` and `modes` are lists of variants, each with a `name` and
+whatever it has different. `buses` are clocks divided from the first output,
+each no faster than its `most`.
+
+### Pinout cards
+
+**Look up a pinout…** (`\ h * p`) searches the pinouts of connectors and
+boards by the connector's name, a pin's or a signal's (`usb-c cc1`,
+`esp32 gpio17`, `swclk`), and draws the card with its pins as they lie:
+ground in one colour, supplies in another, what each pin can do beside it.
+The project's own cards come first, then those for the run configuration's
+chip or the design's FPGA. In the tab, `o` looks up another and `y` copies
+the row.
+
+- **Debug and programming**: ARM Cortex (10, 20 and 20 with trace), ST's
+  STDC14, Tag-Connect, Raspberry Pi's 3 pins, AVR ISP, JTAG and UPDI, PIC
+  ICSP, and the JTAG headers of Xilinx, Intel and Microchip.
+- **Between boards**: Pmod, mikroBUS, UEXT, Qwiic and STEMMA QT, Grove, an
+  FTDI cable's serial.
+- **Everything else**: USB (A, B, Mini, Micro, USB 3, USB-C), HDMI, DVI, VGA,
+  RJ45, RS-232, CAN, OBD-II, SD and microSD, SIM, M.2, mini PCIe, PCIe x1, ATX.
+- **Boards**: Raspberry Pi and Pico, Arduino Uno, Leonardo, Nano and Nano
+  ESP32, Adafruit's Feathers, ESP32-DevKitC and ESP32-S3-DevKitC-1, ST's
+  Nucleo-64, the Blue Pill, the PocketBeagle, and the FPGA's pins on each FPGA
+  board New Project knows.
+
+A card of the project's own goes in `.blit/pinouts.json`:
+
+```json
+{"cards": [{
+  "name": "Motor board J3", "words": "encoder pwm", "layout": "pairs",
+  "pins": [["1", "3V3"], ["2", "GND"], ["3", "ENC_A", "PB4, TIM3_CH1"], ["4", "ENC_B", "PB5, TIM3_CH2"]]
+}]}
+```
+
+`layout` is `list` (one under the other), `pairs` (a pin header's two rows,
+odd and even), `dip` (down the left side and up the right; `left` says how
+many are on the left) or `columns` (down one, then down the other). A board
+with several connectors has `parts`, each with a `name`, `layout` and `pins`.
+`words` are others it is found by, `chips` how the chips it is for begin.
 
 ## A CAN bus
 
@@ -2818,7 +3259,8 @@ on another machine is configured with its Menuconfig task instead.
 ## STM32CubeMX projects (.ioc)
 
 Opening a `.ioc`, or **Show the CubeMX project's pins and clocks** (the
-`.ioc` in front, else the folder's), shows the project in two tabs.
+`.ioc` in front, else the folder's), shows the project in two tabs (named
+with a line, `blit led.ioc:14`, its text is opened there instead).
 **Pins** lists every pin of the package in order of position, with what
 CubeMX assigned it (`GPIO_Output`, `USART2_TX`, `SYS_JTMS-SWDIO`), its
 label, and its mode; power, reset and boot pins are dimmed. Below them
@@ -3106,6 +3548,88 @@ well as its share of a 0.1 ms bin. This works the same on ESP32, RP2040
 and STM32, since it needs only a GPIO. Energy per function, from the
 SWO's PC samples lined up against the current, isn't done yet: blit's
 SWO reader hasn't been tried on a board.
+
+### Sleep, wakes and battery life
+
+**Show sleep, wakes and battery life** (`\hPw`) works out from a recording
+when the board slept, what woke it, and how long a battery will last. It
+takes the recording in the tab in front, or the last one made. The waves
+come up with two rows over the current, the sleep state and what woke the
+chip. Beside them is a page with:
+
+- the battery's life, with the sum it comes from;
+- what drains it, the largest first: the sleep itself, each cause of
+  waking, the battery's self-discharge. Each has the life without it;
+- each sleep state's time and mean current, and each cause's wakes, with
+  how long the chip stayed awake and the charge each one took;
+- what doesn't add up: a state that draws more than it should, or a sleep
+  the board announced while its current stayed up.
+
+The recording can be from any meter:
+
+- a PPK2, recorded by blit;
+- an instrument's readings, logged with `l` in its tab (`MEAS:CURR? every
+  0.02`), or the supply rails' log;
+- a meter's own CSV or VCD, with **Open a current recording…** (`\hPo`).
+  blit looks for a time column and a current column by their names and
+  units: `Timestamp(ms),Current(uA),D0-D7`, `time,current (A),voltage (V)`.
+  A current with no unit is taken to be in amps.
+
+**Asleep** is what lies below a threshold blit finds between the current's
+two levels. A pulse shorter than 1 ms is part of the sleep it is in, as a
+regulator's are. A meter that reads slowly misses short wakes, or
+measures only a piece of them.
+
+**What woke it** comes from what the firmware logs. Print it as the chip
+wakes (`Wakeup cause: RTC`, `Woken by the button`) and before it sleeps
+(`Entering Stop 2`), with the serial or RTT monitor open. blit reads the
+monitors' lines beside the recording by the wall clock, and gives each to
+the nearest change of the current. A file made without a wall clock (the
+nRF Connect program's CSV) can be lined up first with **Align this tab's
+time with the shared cursor** in its waves; then ask again. Or wire what
+wakes the chip to one of the meter's logic inputs, which needs no log.
+
+**Edit the sleep states and the battery** (`\hPb`) opens
+`.blit/power.json`, made with an example where there is none:
+
+```json
+{
+  "states": { "Standby": "2 uA", "Stop 2": "20 uA" },
+  "log": { "names": { "4": "RTC alarm" }, "bits": { "0x1": "Button" } },
+  "wakes": { "D1": "Button" },
+  "battery": { "mAh": 230, "usable": 85, "self_discharge": 1 },
+  "use": { "RTC alarm": "every 15 min", "Button": "20 a day" }
+}
+```
+
+- **`states`**: the sleep states, and the most each should draw. A sleep
+  the log doesn't name is the first state it fits under.
+- **`sleep`**: how a sleep is known. `"below": "20 uA"` sets the threshold,
+  `"input": "!D1"` takes it from a logic input (`!`: while it is low), and
+  `"shortest": "1 ms"` is the shortest sleep or wake that counts.
+- **`log`**: `names` turns what the log prints into a cause's name, and
+  `bits` names the bits of a number, as a wakeup flag register has.
+  `sleep` and `wake` are regular expressions for lines worded another way;
+  their first group is the state or the cause. `file` is a log to read,
+  each line starting with its date and time, as **Log the serial port to a
+  file…** writes it. `late` is how long after the event its line may come
+  (`"250 ms"`).
+- **`wakes`**: the logic inputs that wake the chip, by their number or the
+  board's name for them.
+- **`battery`**: its capacity in `mAh`, the percentage `usable` before the
+  board browns out, and its `self_discharge` in percent a year. Behind a
+  switching regulator, also its `volts` and the regulator's `efficiency`
+  in percent.
+- **`use`**: how often each cause comes in real use (`every 15 min`, `20 a
+  day`, `never`; `*` for the others). The charge of each wake and the
+  current asleep are the measured ones. Without it, the battery's life is
+  that of the recording repeated.
+- **`signal`**: which current, where a recording has several; and
+  **`volts`**: the board's, where the recording doesn't say.
+
+The life is the usable capacity divided by the average current. A real
+cell also gives less when it is cold, old or asked for short peaks, which
+`usable` has to allow for.
 
 ## One time cursor across tabs
 

@@ -26,6 +26,7 @@
 #include <algorithm>
 #include <cctype>
 #include <deque>
+#include <optional>
 #include <cerrno>
 #include <cmath>
 #include <cstring>
@@ -39,6 +40,7 @@
 #include "finder.hpp"
 #include "findmore.hpp"
 #include "font.hpp"
+#include "hops.hpp"
 #include "json.hpp"
 #include "keymap.hpp"
 #include "keymods.hpp"
@@ -52,11 +54,14 @@
 #include "redact.hpp"
 #include "pump.hpp"
 #include "remote.hpp"
+#include "windowshost.hpp"
 #include "render.hpp"
 #include "serialtab.hpp"
 #include "shellint.hpp"
 #include "term.hpp"
 #include "termblocks.hpp"
+#include "termkey.hpp"
+#include "termkeep.hpp"
 #include "textbox.hpp"
 #include "utf8.hpp"
 #include "wake.hpp"
@@ -111,7 +116,20 @@ struct TermView {
     std::mutex mu;  // (the screen: written by the reader, drawn by the main thread)
     Term term{80, 24};
     // The program: here (a pseudo-terminal) or there (through the agent).
+    // One kept (termkeep.hpp) is started, or joined, by the reader, which
+    // sets pty (its process, no child of blit's; its terminal) before `in`:
+    // pid() and tty() are what the main thread asks.
     Pty pty;
+    std::unique_ptr<KeepSpec> keep_spec;  // (the reader's: one to start)
+    std::string keep_id;                  // (one to join)
+    std::string keep_with;                // (blit's own program, its keeper)
+    std::shared_ptr<KeptLink> kept;       // (out_mu, until it is set; let go of only as the tab goes)
+    std::atomic<bool> has_kept{false};    // (it is set)
+    bool joins = false;                   // it was running before this blit (joined, not started)
+    bool stays = false;                   // the tab goes, its program does not (blit quits)
+    std::atomic<bool> joining{false};     // what it wrote before is being put on the screen: its size is that of then
+    pid_t pid() const { return in >= 0 ? pty.pid : -1; }
+    int tty() const { return in >= 0 ? pty.fd : -1; }
     std::shared_ptr<Remote> conn;
     RemoteProc proc;
     std::string host;  // empty: here
@@ -121,7 +139,7 @@ struct TermView {
     std::atomic<bool> told{false}, ended{false};
     bool unstarted = false;  // (there: it never started, and the screen says why; set before ended)
     bool keep = false;    // a command's (a build's): the tab stays when it ends, and says how it went
-    bool stopped = false;  // (and it was ended from here: term_stop)
+    std::atomic<bool> stopped{false}, stop_hard{false};  // (and it was ended from here: term_stop)
     std::string command;  // (that command)
     std::string title;    // the tab's name, whatever the program calls itself
     std::string dir;      // the folder it was started in
@@ -344,9 +362,18 @@ struct TermView {
         bool pattern_back = false;
         u64 gen = 0;            // (counts its changes: the tab is drawn again)
     } vi;
-    bool ctrl_backslash = false;  // Ctrl+\ was typed: Ctrl+N next is copy mode, anything else sends it on
+    std::optional<TermKey> ctrl_backslash;  // Ctrl+\ was typed: Ctrl+N next is copy mode, anything else sends it on
     // Typing broadcast to every terminal that has this on.
     bool broadcast = false;
+    // Keys as its program asked for them (keyreport.hpp): the key whose text
+    // is still to come; those pressed that are told as they are let go of;
+    // the number each is told with; and, here, the program in front as the
+    // reader heard keys asked for (its process group), and how often.
+    std::optional<TermKey> key_typed;
+    std::vector<u32> keys_held;
+    u32 key_serial = 0;
+    pid_t keys_owner = 0;  // (mu)
+    u64 keys_asked = 0;    // (the reader's)
     // Alt held with a key that types, on Linux: its text, when it comes, sent after ESC (Meta).
     bool alt_text = false;
     // The keyboard told the program it has (focus events, 1004), and synchronized
@@ -370,15 +397,17 @@ struct TermView {
         link.reset();  // (its link's thread stopped: it draws on the screen here)
         // The program is hung up on (a shell ends), and the reader stops.
         if (conn && proc.id) conn->kill(proc.id, SIGHUP);
-        if (!ended) signal_group(pty.pid, SIGHUP);
+        if (has_kept && !stays) kept->end(false);
+        else if (!ended && !has_kept) signal_group(pid(), SIGHUP);
         reader.request_stop();
         if (reader.joinable()) reader.join();
         if (conn && proc.id) conn->kill(proc.id, SIGHUP);  // (started meanwhile)
+        if (has_kept && !stays) kept->end(false);
         if (in >= 0 && in != out) ::close(in);
         if (far_err >= 0) ::close(far_err);
         if (out >= 0 && serial && !pump) serial_close(out);  // (its hold on the port let go of: serial.hpp)
         else if (out >= 0) ::close(out);
-        if (pty.pid > 0 && !ended) {  // (not one the reader has seen end and reaped)
+        if (pty.pid > 0 && !ended && !has_kept) {  // (not one the reader has seen end and reaped, nor one kept, its keeper's)
             int st = 0;
             if (::waitpid(pty.pid, &st, WNOHANG) == 0) {
                 // A shell that ignores the hangup does not get to keep the tab, or its programs, alive.
@@ -404,6 +433,7 @@ struct TermView {
     // and the program started there, before anything can be read.
     std::string remote_dir, remote_err;
     std::vector<std::string> remote_argv, remote_env;
+    bool remote_login = false;  // (the user's own shell: PowerShell on a Windows machine)
     bool start_remote(std::stop_token& stop) {
         auto say = [&](const std::string& what) {
             std::lock_guard lock(mu);
@@ -413,7 +443,7 @@ struct TermView {
             std::lock_guard lock(mu);
             term.set_own_host({});  // (whatever name the shell there gives its machine)
         }
-        say("\x1b[2mConnecting to " + host + "\xE2\x80\xA6\x1b[0m\r");
+        say("\x1b[2mConnecting to " + hop_label(host) + "\xE2\x80\xA6\x1b[0m\r");
         if (!told.exchange(true)) wake();
         std::string there;
         std::shared_ptr<Remote> c;
@@ -440,12 +470,17 @@ struct TermView {
         RemoteProc p;
         p.keep = true;  // (it outlives a dropped connection, and is taken back with what it wrote meanwhile)
         p.work = keep && !follow;  // (a task's counts as working while it runs: a shell's only while a program is in front of it)
+        // (A Windows machine's shell is PowerShell, the newer where it is
+        // there. A file is followed with no terminal: Windows's writes what
+        // it is given again in its own way, and the file's bytes are wanted.)
+        if (c->windows() && remote_login) remote_argv = {c->which("pwsh").empty() ? "powershell" : "pwsh", "-NoLogo"};
+        if (c->windows() && follow) h = w = 0, p.errors = false;
         p.shell = !keep;  // (a shell's is given the askpass only with remote.askpass_terminals; a command's always)
         if (!c->spawn(remote_argv, there, remote_env, &p, &err, h, w)) {
             say("\x1b[K\x1b[31mCannot start a shell on " + host + ": " + err + "\x1b[0m\r\n");
             return false;
         }
-        ::close(p.err);  // (a terminal's errors come with its output)
+        if (p.err >= 0) ::close(p.err);  // (a terminal's errors come with its output)
         ::fcntl(p.in, F_SETFL, ::fcntl(p.in, F_GETFL) | O_NONBLOCK);
         conn = c;
         proc = p;
@@ -460,6 +495,84 @@ struct TermView {
             conn->resize(proc.id, term.rows(), term.cols(), term.cols() * term.cell_w(), term.rows() * term.cell_h());
         }
         return true;
+    }
+
+    // A program here that outlives blit: its keeper started, or the one
+    // there is joined, and what it wrote before put on the screen. Where
+    // none can be had, the program is started as any other: it ends with
+    // blit, and all else is as it was.
+    bool start_kept(std::stop_token& stop) {
+        std::string why;
+        if (keep_spec) {
+            keep_id = kept_start(keep_with, *keep_spec, &why);
+            if (keep_id.empty()) {
+                if (!pty_spawn(keep_spec->argv, keep_spec->cwd, keep_spec->env, keep_spec->rows, keep_spec->cols, &pty, &why)) {
+                    std::lock_guard lock(mu);
+                    term.feed("\x1b[31mCannot start a terminal: " + why + "\x1b[0m\r\n");
+                    return false;
+                }
+                out = pty.fd;
+                begun(pty.fd);
+                return true;
+            }
+        }
+        std::shared_ptr<KeptLink> l = KeptLink::join(keep_id, &why);
+        if (!l) {
+            std::lock_guard lock(mu);
+            term.feed("\x1b[31mCannot join the terminal kept: " + why + "\x1b[0m\r\n");
+            return false;
+        }
+        pty.pid = static_cast<pid_t>(l->info().pid);
+        pty.fd = l->tty();
+        out = l->out();
+        started_ns = now_ns() - l->info().ran_ms * 1'000'000;
+        kept = l;
+        has_kept = true;
+        for (KeptPiece p; !stop.stop_requested() && l->past(&p);) {
+            if (joins) {
+                std::lock_guard lock(mu);
+                term.set_clock(p.at_ns);
+                if (p.cols) term.resize(p.cols, p.rows);
+            }
+            for (std::string_view rest = p.bytes; !rest.empty() && !stop.stop_requested();) {  // (a part at a time: the screen is drawn meanwhile)
+                const std::string_view part = rest.substr(0, 65536);
+                rest.remove_prefix(part.size());
+                take(part, !joins);
+            }
+        }
+        if (joins) {
+            std::lock_guard lock(mu);
+            term.set_clock(0);
+            std::string gone;
+            (void)term.take_clipboard(&gone);  // (what it asked for then is not done again)
+            (void)term.take_notes();
+        }
+        joining = false;
+        begun(pty.fd);
+        {
+            std::lock_guard lock(mu);
+            size_told();  // (as it is now: it may have changed meanwhile)
+        }
+        if (!told.exchange(true)) wake();
+        return true;
+    }
+    // Its program runs: what was typed meanwhile goes to it, and the stop asked for.
+    void begun(int fd) {
+        std::string typed;
+        {
+            std::lock_guard lock(out_mu);
+            in = fd;
+            starting = false;
+            typed.swap(early);
+        }
+        if (!typed.empty()) put(typed);
+        if (stopped) signal_group(pty.pid, stop_hard ? SIGKILL : SIGINT);
+    }
+    // Its size told to the program, in pixels too. (mu held)
+    void size_told() {
+        const u32 w = term.cols() * term.cell_w(), h = term.rows() * term.cell_h();
+        if (has_kept) kept->resize(term.cols(), term.rows(), w, h);
+        else if (tty() >= 0) pty_resize(tty(), term.rows(), term.cols(), w, h);
     }
 
     // What the scan has found, handed over (on the reader's thread).
@@ -720,11 +833,85 @@ struct TermView {
         }
     }
 
+    // What the program wrote (now; or before, for one joined: its questions
+    // have been answered, what it asked for done), onto the screen, and read
+    // for what a build says.
+    void take(std::string_view bytes, bool now) {
+        heard += bytes.size();
+        std::string_view got = bytes;
+        std::string followed;
+        if (follow) {
+            followed = follow_take(got);
+            got = followed;
+            if (got.empty()) return;
+        }
+        // (A crash dump's decoded lines go on the screen under the
+        // line each decodes, between the bytes before and after it.)
+        crash_lines.clear();
+        if (crash) crash->feed(got, &crash_lines);
+        std::string reply;
+        std::vector<std::string> shown;  // (the rows to the cursor, for an engine that draws its bars in place: BuildScan::screen)
+        const bool in_place = scan && scan->wants_screen();
+        {
+            std::lock_guard lock(mu);
+            size_t at = 0;
+            for (const CrashScan::Insert& c : crash_lines) {
+                term.feed(got.substr(at, c.at - at));
+                term.feed(c.text);
+                at = c.at;
+            }
+            term.feed(got.substr(at));
+            if (tty() >= 0 && term.keys_asked() != keys_asked) {
+                keys_asked = term.keys_asked();
+                keys_owner = now ? ::tcgetpgrp(tty()) : 0;  // (one from before was asked for by who knows which)
+            }
+            guess_check();
+            reply = term.take_reply();
+            if (in_place)
+                for (u32 row = 0; row <= term.cursor_row() && row < term.rows(); ++row) shown.push_back(term.row_text(row));
+        }
+        if (now && !reply.empty()) send(reply);
+        if (!host.empty() && !follow) printed_feed(got);
+        if (now && !scan && !follow) {  // (a shell's: a sanitizer's report begun, offered as problems: appterm.cpp)
+            const std::string look = sanitizer_tail + std::string(got);
+            for (const std::string_view h : {"ERROR: AddressSanitizer", "ERROR: LeakSanitizer", "WARNING: ThreadSanitizer", "WARNING: MemorySanitizer",
+                                             "ERROR: HWAddressSanitizer", ": runtime error: "})
+                if (look.find(h) != std::string::npos) {
+                    sanitizer_news = true;
+                    break;
+                }
+            sanitizer_tail = look.substr(look.size() > 32 ? look.size() - 32 : 0);
+        }
+        if (scan) {  // (before the main thread is told: it takes what was found when it is)
+            if (!follow) {  // (the build's own count of its steps, the last said)
+                steps_tail += got;
+                if (BuildSteps st; build_steps_scan(steps_tail, &st)) {
+                    std::lock_guard lock(scan_mu);
+                    if (!(st == scan_steps)) scan_steps = st, scan_steps_new = true, scan_news = true;
+                }
+                steps_tail = std::string(build_steps_tail(steps_tail));
+            }
+            scan->feed(follow ? got : bytes);
+            if (follow) scan_fed = now_ns();
+            if (in_place) scan->screen(shown);
+            scan_hand_over();
+        }
+        if (!told.exchange(true)) wake();
+    }
+
     // What the program writes, onto the screen; what the screen answers, back to it.
     void read_loop(std::stop_token stop) {
         if (serial && pump) return serial_far_loop(stop);
         if (serial) return serial_loop(stop);
         if (!remote_dir.empty() && !std::exchange(started_again, false) && !start_remote(stop)) {
+            status = 1;
+            unstarted = true;
+            ended = true;
+            wake();
+            return;
+        }
+        if (starting && !start_kept(stop)) {
+            joining = false;
             status = 1;
             unstarted = true;
             ended = true;
@@ -737,7 +924,7 @@ struct TermView {
             // (What the program has not yet taken of what was written to it is offered again whenever it can.)
             const bool backed_up = backed.load();
             const int wi = in == out ? 0 : 1;
-            pollfd p[2] = {{out, POLLIN, 0}, {in, 0, 0}};
+            pollfd p[2] = {{out, POLLIN, 0}, {has_kept && !backed_up ? -1 : in.load(), 0, 0}};  // (a kept one's end is said by its output's)
             if (backed_up) p[wi].events |= POLLOUT;
             int wait = 100;
             {
@@ -758,70 +945,15 @@ struct TermView {
             if (backed_up && (p[wi].revents & (POLLOUT | POLLERR | POLLHUP))) flush_backlog();
             if (!(p[0].revents & ~POLLOUT)) continue;
             const ssize_t k = ::read(out, buf, sizeof buf);
-            if (k > 0 && first && pty.fd >= 0) {
+            if (k > 0 && first && tty() >= 0) {
                 // (The tab's size again, now the program has its terminal
                 // open: a size set before that may not have held.)
                 first = false;
                 std::lock_guard lock(mu);
-                pty_resize(pty.fd, term.rows(), term.cols(), term.cols() * term.cell_w(), term.rows() * term.cell_h());  // (in pixels too: kitty's icat asks)
+                size_told();  // (in pixels too: kitty's icat asks)
             }
             if (k > 0) {
-                heard += static_cast<u64>(k);
-                std::string_view got(buf, static_cast<size_t>(k));
-                std::string followed;
-                if (follow) {
-                    followed = follow_take(got);
-                    got = followed;
-                    if (got.empty()) continue;
-                }
-                // (A crash dump's decoded lines go on the screen under the
-                // line each decodes, between the bytes before and after it.)
-                crash_lines.clear();
-                if (crash) crash->feed(got, &crash_lines);
-                std::string reply;
-                std::vector<std::string> shown;  // (the rows to the cursor, for an engine that draws its bars in place: BuildScan::screen)
-                const bool in_place = scan && scan->wants_screen();
-                {
-                    std::lock_guard lock(mu);
-                    size_t at = 0;
-                    for (const CrashScan::Insert& c : crash_lines) {
-                        term.feed(got.substr(at, c.at - at));
-                        term.feed(c.text);
-                        at = c.at;
-                    }
-                    term.feed(got.substr(at));
-                    guess_check();
-                    reply = term.take_reply();
-                    if (in_place)
-                        for (u32 row = 0; row <= term.cursor_row() && row < term.rows(); ++row) shown.push_back(term.row_text(row));
-                }
-                if (!reply.empty()) send(reply);
-                if (!host.empty() && !follow) printed_feed(got);
-                if (!scan && !follow) {  // (a shell's: a sanitizer's report begun, offered as problems: appterm.cpp)
-                    const std::string look = sanitizer_tail + std::string(got);
-                    for (const std::string_view h : {"ERROR: AddressSanitizer", "ERROR: LeakSanitizer", "WARNING: ThreadSanitizer", "WARNING: MemorySanitizer",
-                                                     "ERROR: HWAddressSanitizer", ": runtime error: "})
-                        if (look.find(h) != std::string::npos) {
-                            sanitizer_news = true;
-                            break;
-                        }
-                    sanitizer_tail = look.substr(look.size() > 32 ? look.size() - 32 : 0);
-                }
-                if (scan) {  // (before the main thread is told: it takes what was found when it is)
-                    if (!follow) {  // (the build's own count of its steps, the last said)
-                        steps_tail += got;
-                        if (BuildSteps st; build_steps_scan(steps_tail, &st)) {
-                            std::lock_guard lock(scan_mu);
-                            if (!(st == scan_steps)) scan_steps = st, scan_steps_new = true, scan_news = true;
-                        }
-                        steps_tail = std::string(build_steps_tail(steps_tail));
-                    }
-                    scan->feed(follow ? got : std::string_view(buf, static_cast<size_t>(k)));
-                    if (follow) scan_fed = now_ns();
-                    if (in_place) scan->screen(shown);
-                    scan_hand_over();
-                }
-                if (!told.exchange(true)) wake();
+                take(std::string_view(buf, static_cast<size_t>(k)), true);
             } else if (k == 0 || (errno != EAGAIN && errno != EINTR)) {
                 break;  // (it has ended: a pseudo-terminal says EIO, a pipe its end)
             }
@@ -838,6 +970,15 @@ struct TermView {
                 if (stop.stop_requested()) return;
             }
             if (follow && st == -1 && follow_again(stop)) return read_loop(stop);  // (its connection went with tail: tail again from where it had got to, once it is back)
+        } else if (has_kept) {
+            st = kept->wait_end(stop);
+            if (st == -2) return;
+            if (st == -1) {  // (its keeper was killed: its terminal is still here, and its program may be)
+                has_kept = false;
+                ::close(out);
+                out = in = pty.fd;
+                return read_loop(stop);
+            }
         } else if (pty.pid > 0) {
             // (Looked at now and then: a program that outlives its terminal must not hold up closing the tab.)
             for (;;) {
@@ -939,6 +1080,8 @@ struct TermView {
     std::string backlog;
     size_t backlog_at = 0;
     std::atomic<bool> backed{false};
+    std::atomic<bool> starting{false};  // (one kept, until its program runs)
+    std::string early;                  // and what was typed until then (out_mu)
 
     void send(std::string_view s) {
         if (link) {  // (down its link: what it does not take now, its thread writes as it can)
@@ -953,6 +1096,7 @@ struct TermView {
     void put(std::string_view s) {
         std::lock_guard lock(out_mu);  // (first: a serial port may be closed meanwhile, under it)
         const int fd = in;
+        if (fd < 0 && starting && !ended) early.append(s);  // (it has not started yet)
         if (fd < 0 || ended) return;
         if (backlog_at < backlog.size()) {  // (what is waiting goes first)
             backlog.append(s);
@@ -1082,6 +1226,36 @@ bool TermTabs::grid(int w, int h, int cw, int ch, u32* cols, u32* rows) {
     return true;
 }
 
+// What a command prints, read as a build's.
+static void scan_for(TermView& v, bool remote) {
+    const std::string& dir = v.dir;
+    if (remote) {  // (not looked for on another machine: a round trip each)
+        v.scan = std::make_unique<BuildScan>(dir);
+        return;
+    }
+    // (A file is looked for there when a relative path could be from more than one folder, or is a bare name.)
+    TermView* const tv = &v;
+    v.scan = std::make_unique<BuildScan>(
+        dir,
+        [](const std::string& p) {
+            struct stat st;
+            return ::stat(p.c_str(), &st) == 0 && S_ISREG(st.st_mode);
+        },
+        [tv](const std::string& name) {
+            std::shared_ptr<const FileIndex> files;
+            {
+                std::lock_guard lock(tv->scan_mu);
+                files = tv->scan_files;
+            }
+            if (!files) {
+                files = Finder::walk(tv->dir, FinderOptions{}, nullptr, 0, &finder_hooks());
+                std::lock_guard lock(tv->scan_mu);
+                tv->scan_files = files;
+            }
+            return file_named(*files, name);
+        });
+}
+
 // A terminal in `dir`: a shell there, or on the machine that folder is on.
 // A hint shows dimmed on its first line, above what the shell writes.
 std::shared_ptr<TermView> TermTabs::open(const Start& s, std::string* why) {
@@ -1135,30 +1309,7 @@ std::shared_ptr<TermView> TermTabs::open(const Start& s, std::string* why) {
     v->command = command;
     v->title = s.title;
     v->dir = dir;
-    if (v->keep && !console && remote)  // (not looked for on another machine: a round trip each)
-        v->scan = std::make_unique<BuildScan>(dir);
-    else if (v->keep && !console) {  // (a file is looked for there when a relative path could be from more than one folder, or is a bare name)
-        TermView* const tv = v.get();
-        v->scan = std::make_unique<BuildScan>(
-            dir,
-            [](const std::string& p) {
-                struct stat st;
-                return ::stat(p.c_str(), &st) == 0 && S_ISREG(st.st_mode);
-            },
-            [tv](const std::string& name) {
-                std::shared_ptr<const FileIndex> files;
-                {
-                    std::lock_guard lock(tv->scan_mu);
-                    files = tv->scan_files;
-                }
-                if (!files) {
-                    files = Finder::walk(tv->dir, FinderOptions{}, nullptr, 0, &finder_hooks());
-                    std::lock_guard lock(tv->scan_mu);
-                    tv->scan_files = files;
-                }
-                return file_named(*files, name);
-            });
-    }
+    if (v->keep && !console) scan_for(*v, remote);
     if (v->scan) v->scan->use_matchers(s.matchers);  // (before its reader starts)
     if (v->scan) v->scan->use_command(command);
     if (v->scan && s.crash) v->crash = std::make_unique<CrashScan>(*s.crash);
@@ -1171,7 +1322,12 @@ std::shared_ptr<TermView> TermTabs::open(const Start& s, std::string* why) {
         v->host = host;
         v->remote_dir = dir;
         v->remote_argv = argv;
+        v->remote_login = command.empty() && !console && s.follow.empty() && std::getenv("BLIT_TERM_SHELL") == nullptr;
         v->remote_env = env;
+    } else if (s.outlives) {  // (its keeper started, and joined, on the reader's thread)
+        v->keep_with = program_path();
+        v->keep_spec = std::make_unique<KeepSpec>(KeepSpec{argv, env, dir, cols, rows, command, s.title, s.root, s.idle_s});
+        v->starting = true;
     } else {
         if (!pty_spawn(argv, dir, env, rows, cols, &v->pty, why)) return nullptr;
         v->in = v->out = v->pty.fd;
@@ -1185,6 +1341,39 @@ std::shared_ptr<TermView> TermTabs::open(const Start& s, std::string* why) {
         v->term.resize(cols, rows);
         v->term.set_cell_px(static_cast<u32>(tl.font->cell_w()), static_cast<u32>(tl.font->cell_h()));
         if (!s.hint.empty()) v->term.feed("\x1b[2m" + s.hint + "\x1b[0m\r\n");  // (before the reader: the shell's first line comes after it)
+    }
+    TermView* raw = v.get();
+    v->reader = std::jthread([raw](std::stop_token stop) { raw->read_loop(stop); });
+    return v;
+}
+
+// A terminal that was kept running (termkeep.hpp), joined: what it wrote
+// goes on its screen again, a command's read again for problems, and it is
+// as any other from then on.
+std::shared_ptr<TermView> TermTabs::open_kept(const KeptInfo& k, const Start& s) {
+    auto v = std::make_shared<TermView>();
+    v->term.set_scrollback(host_.scrollback());
+    v->keep = !k.command.empty();
+    v->command = k.command;
+    v->title = k.title;
+    v->dir = k.cwd;
+    v->joins = v->joining = v->starting = true;
+    v->keep_id = k.id;
+    v->started_ns = now_ns() - k.ran_ms * 1'000'000;
+    if (v->keep) {
+        scan_for(*v, false);
+        v->scan->use_matchers(s.matchers);
+        v->scan->use_command(k.command);
+        if (s.crash) v->crash = std::make_unique<CrashScan>(*s.crash);
+    }
+    static const bool reader = (Term::set_picture_reader(read_picture), true);
+    (void)reader;
+    v->gpu = &gpu_;
+    const TabLooks tl = host_.looks();
+    {
+        std::lock_guard lock(v->mu);
+        v->term.resize(s.cols, s.rows);
+        v->term.set_cell_px(static_cast<u32>(tl.font->cell_w()), static_cast<u32>(tl.font->cell_h()));
     }
     TermView* raw = v.get();
     v->reader = std::jthread([raw](std::stop_token stop) { raw->read_loop(stop); });
@@ -1301,7 +1490,13 @@ u64 TermTabs::memory_bytes(TermView& v) {
     for (size_t i = 0, n = v.term.history(); i < n; ++i) cells += v.term.history_line(i).capacity();
     return cells * sizeof(TermCell);
 }
-bool TermTabs::lasting(const TermView& v) { return v.conn && v.conn->lasting(); }
+bool TermTabs::lasting(const TermView& v) { return (v.conn && v.conn->lasting()) || v.has_kept; }
+bool TermTabs::joined(const TermView& v) { return v.joins; }
+std::string TermTabs::kept_id(const TermView& v) { return v.has_kept ? v.keep_id : std::string(); }
+void TermTabs::kept_belongs(TermView& v, const std::string& root, u64 idle_s) {
+    if (v.has_kept && !v.ended) v.kept->belongs(root, idle_s);
+}
+void TermTabs::stay(TermView& v) { v.stays = true; }
 bool TermTabs::follow(const TermView& v) { return v.follow; }
 bool TermTabs::esc_spare(TermView& v) {
     const std::lock_guard lock(v.mu);
@@ -1325,10 +1520,26 @@ void TermTabs::send(TermView& v, std::string_view bytes) {
 // says it was stopped when it has ended (say_ended).
 void TermTabs::stop(TermView& v, bool hard) {
     if (v.ended) return;
+    v.stop_hard = hard;
     v.stopped = true;
     const int sig = hard ? SIGKILL : SIGINT;
     if (v.in >= 0 && v.conn && v.proc.id) v.conn->kill(v.proc.id, sig);  // (there: once it has started, which `in` says)
-    signal_group(v.pty.pid, sig);
+    signal_group(v.pid(), sig);
+}
+
+std::string TermTabs::process_folder(i64 pid) {
+#if defined(__linux__)
+    char buf[4096];
+    const std::string link = "/proc/" + std::to_string(pid) + "/cwd";
+    if (const ssize_t n = ::readlink(link.c_str(), buf, sizeof buf - 1); n > 0) return std::string(buf, static_cast<size_t>(n));
+#elif defined(__APPLE__)
+    proc_vnodepathinfo info{};
+    if (::proc_pidinfo(static_cast<int>(pid), PROC_PIDVNODEPATHINFO, 0, &info, sizeof info) == static_cast<int>(sizeof info) && info.pvi_cdir.vip_path[0])
+        return info.pvi_cdir.vip_path;
+#else
+    (void)pid;
+#endif
+    return {};
 }
 
 std::string TermTabs::cwd_now(TermView& v) {
@@ -1338,25 +1549,16 @@ std::string TermTabs::cwd_now(TermView& v) {
         std::lock_guard lock(v.mu);
         if (!v.term.cwd().empty()) return prefix + v.term.cwd();  // (what the shell said, OSC 7)
     }
-    if (v.pty.pid > 0 && !v.ended) {  // (else where its shell is, as the system has it)
-#if defined(__linux__)
-        char buf[4096];
-        const std::string link = "/proc/" + std::to_string(v.pty.pid) + "/cwd";
-        if (const ssize_t n = ::readlink(link.c_str(), buf, sizeof buf - 1); n > 0) return std::string(buf, static_cast<size_t>(n));
-#elif defined(__APPLE__)
-        proc_vnodepathinfo info{};
-        if (::proc_pidinfo(static_cast<int>(v.pty.pid), PROC_PIDVNODEPATHINFO, 0, &info, sizeof info) == static_cast<int>(sizeof info) && info.pvi_cdir.vip_path[0])
-            return info.pvi_cdir.vip_path;
-#endif
-    }
+    if (v.pid() > 0 && !v.ended)  // (else where its shell is, as the system has it)
+        if (std::string at = process_folder(v.pid()); !at.empty()) return at;
     return v.dir;
 }
 
-i64 TermTabs::pid(const TermView& v) { return !v.ended ? std::max<i64>(0, v.pty.pid) : 0; }
+i64 TermTabs::pid(const TermView& v) { return !v.ended ? std::max<i64>(0, v.pid()) : 0; }
 
 std::string TermTabs::tty(const TermView& v) {
-    if (v.pty.fd < 0) return {};
-    const char* name = ::ptsname(v.pty.fd);
+    if (v.tty() < 0) return {};
+    const char* name = ::ptsname(v.tty());
     return name ? name : "";
 }
 
@@ -1461,7 +1663,7 @@ TermTabs::News TermTabs::sync(TermView& v) {
             if (!shown.empty()) title = shown;
         }
         if (title.size() > 60) title = "\xE2\x80\xA6" + title.substr(title.size() - 59);
-        n.title = v.host.empty() ? title : title + " (" + v.host + ")";
+        n.title = v.host.empty() ? title : title + " (" + hop_label(v.host) + ")";
     }
     if (!v.ended) return n;
     n.ended = true;
@@ -1685,9 +1887,9 @@ std::string named(std::vector<std::string> argv) {
 bool busy_with_(const TermView& v, std::string* what) {
     if (v.ended || v.follow) return false;  // (a follow-file tab's tail is no work of the user's: closing it asks nothing)
     if (v.keep) return *what = fit_text(v.command, 48), true;
-    if (v.pty.fd < 0 || v.pty.pid <= 0) return false;
-    const pid_t fg = ::tcgetpgrp(v.pty.fd);
-    if (fg <= 0 || fg == v.pty.pid) return false;
+    if (v.tty() < 0 || v.pid() <= 0) return false;
+    const pid_t fg = ::tcgetpgrp(v.tty());
+    if (fg <= 0 || fg == v.pid()) return false;
     *what = named(args_of(fg));
     return true;
 }
@@ -1695,6 +1897,7 @@ bool busy_with_(const TermView& v, std::string* what) {
 }  // namespace
 
 bool TermTabs::busy_with(const TermView& v, std::string* what) { return busy_with_(v, what); }
+std::string TermTabs::process_words(i64 pid) { return named(args_of(static_cast<pid_t>(pid))); }
 
 // ---------------------------------------------------------------- copy mode
 
@@ -2599,11 +2802,12 @@ void TermTabs::layout(std::span<const Placed> on_show, FrameDesc& fd) {
             held_until_ns_ = held_until_ns_ ? std::min(held_until_ns_, v.size_since + kSettleNs) : v.size_since + kSettleNs;
             cols = t.cols(), rows = t.rows();
         }
+        if (v.joining) cols = t.cols(), rows = t.rows();  // (what it wrote before is still coming, at the size it had then)
         if (t.cols() != cols || t.rows() != rows || px) {  // the tab's size: the program is told (in pixels too, for its pictures)
             if (t.cols() != cols) v.selected = v.selecting = false;  // (its lines are wrapped again: the places chosen are not where they were)
             if (t.cols() != cols || t.rows() != rows) t.resize(cols, rows);
             if (v.conn) v.conn->resize(v.proc.id, rows, cols, cols * static_cast<u32>(cw), rows * static_cast<u32>(ch));
-            else if (v.pty.fd >= 0) pty_resize(v.pty.fd, rows, cols, cols * static_cast<u32>(cw), rows * static_cast<u32>(ch));
+            else if (!v.joining) v.size_told();
         }
         if (host_.fold_over() > 0) folds_ended(v);
         v.scroll = std::min<u64>(v.scroll, v.deep());
@@ -2936,6 +3140,56 @@ void TermTabs::type(TermView& v, std::string_view bytes) {
     if (v.broadcast) host_.broadcast(v, bytes);
 }
 
+// A key to one terminal, as its program asked for keys: whether it was told of it.
+bool TermTabs::send_key(TermView& v, const TermKey& k) {
+    KeyModes m;
+    {
+        std::lock_guard lock(v.mu);
+        m.flags = v.term.kitty_keys(), m.other_keys = v.term.modify_other_keys();
+        // (A shell that marks nothing, back at its prompt, and the program
+        // that had asked gone without taking it back: it crashed.)
+        if ((m.flags || m.other_keys) && v.tty() >= 0 && v.keys_owner > 0 && v.keys_owner != v.pid() && ::tcgetpgrp(v.tty()) == v.pid() &&
+            ::kill(-v.keys_owner, 0) != 0 && errno == ESRCH) {
+            v.term.forget_keys();
+            m.flags = m.other_keys = 0;
+        }
+        m.app_cursor = v.term.app_cursor_keys();
+    }
+    m.alt_escapes = kCtrlShared;
+    const std::string enter = v.stream() ? v.stream()->return_bytes() : "\r";  // (a serial tab's: CR, LF or both, as chosen)
+    m.enter = enter.c_str();
+    if (k.event == TermKey::kRelease && !std::erase(v.keys_held, k.id)) return false;
+    if (m.flags & kKeysSerials) m.serial = v.key_serial = v.key_serial % 0x7FFFFFFF + 1;
+    const std::string s = key_report(k, m);
+    if (s.empty()) return false;
+    if (k.event == TermKey::kPress && key_release_due(k, m) && !std::ranges::contains(v.keys_held, k.id)) v.keys_held.push_back(k.id);
+    v.send(s);
+    return true;
+}
+
+bool TermTabs::type_key(TermView& v, const TermKey& k) {
+    const bool told = send_key(v, k);
+    if (v.broadcast) host_.broadcast_key(v, k);
+    return told;
+}
+
+void TermTabs::key_up(TermView& v, const SDL_KeyboardEvent& k) {
+    const TermKey key = term_key(k);
+    if (v.key_typed && v.key_typed->id == key.id) v.key_typed.reset();  // (it typed nothing: an accent waiting for its letter)
+    send_key(v, key);
+}
+
+bool TermTabs::spare_key(TermView& v, const SDL_KeyboardEvent& k) {
+    if (v.follow || v.vi.on || v.stream()) return false;
+    {
+        std::lock_guard lock(v.mu);
+        if (!(v.term.kitty_keys() & (kKeysApart | kKeysAll))) return false;
+    }
+    v.scroll = 0;
+    v.selected = false;
+    return type_key(v, term_key(k));
+}
+
 void TermTabs::set_broadcast(TermView& v, bool on) {
     v.broadcast = on;
     v.drawn = ~0ull;
@@ -2944,9 +3198,9 @@ void TermTabs::set_broadcast(TermView& v, bool on) {
 bool TermTabs::broadcasting(const TermView& v) { return v.broadcast; }
 
 TermTabs::Key TermTabs::key(TermView& v, const SDL_KeyboardEvent& k, bool command) {
-    Key took = Key::kTook;
     const bool cmd = k.mod & kPrimaryMod, ctrl = k.mod & SDL_KMOD_CTRL, alt = k.mod & SDL_KMOD_ALT, shift = k.mod & SDL_KMOD_SHIFT;
     v.alt_text = false;  // (a key's text, Meta's: only the text that comes with this key)
+    v.key_typed.reset();
     if ((v.keep || v.stream()) && k.key == SDLK_F8 && !ctrl && !alt && !(k.mod & SDL_KMOD_GUI)) return Key::kNotMine;  // (a build's output, a board's: F8 is the editor's, their problems)
     // The editor's own shortcuts stay its (Cmd+W, Cmd+T, Cmd+1 ...), but for
     // copying, pasting, choosing all and clearing. Where Ctrl is the editor's
@@ -3012,18 +3266,25 @@ TermTabs::Key TermTabs::key(TermView& v, const SDL_KeyboardEvent& k, bool comman
     if (v.vi.on) return vi_key(v, k);
     // Ctrl+\ Ctrl+N: copy mode, as Neovim's terminal has it. Ctrl+\ waits
     // for the next key: Ctrl+\ again sends one, anything else sends it and then that key.
-    if (k.key == SDLK_LCTRL || k.key == SDLK_RCTRL || k.key == SDLK_LSHIFT || k.key == SDLK_RSHIFT || k.key == SDLK_LALT || k.key == SDLK_RALT || k.key == SDLK_LGUI ||
-        k.key == SDLK_RGUI)
+    const TermKey tk = term_key(k);
+    if (key_is_modifier(tk.code)) {  // (told only to a program that asked for every key)
+        if (!v.follow) type_key(v, tk);
         return Key::kTook;
-    if (std::exchange(v.ctrl_backslash, false)) {
+    }
+    if (const std::optional<TermKey> first = std::exchange(v.ctrl_backslash, std::nullopt)) {
         if (ctrl && !alt && k.key == SDLK_N) {
             vi_enter(v);
             return Key::kChanged;
         }
-        if (!v.follow) type(v, "\x1c");
+        if (!v.follow) {
+            TermKey up = *first;
+            up.event = TermKey::kRelease;
+            type_key(v, *first);
+            type_key(v, up);
+        }
         if (ctrl && !alt && k.key == SDLK_BACKSLASH) return Key::kTookKey;
     } else if (ctrl && !alt && !shift && k.key == SDLK_BACKSLASH && !(k.mod & SDL_KMOD_GUI)) {
-        v.ctrl_backslash = true;
+        v.ctrl_backslash = tk;
         return Key::kTookKey;
     }
     if (v.follow) {  // a follow-file tab is for reading: the history's keys, and nothing for tail
@@ -3047,97 +3308,26 @@ TermTabs::Key TermTabs::key(TermView& v, const SDL_KeyboardEvent& k, bool comman
         v.scroll = k.key == SDLK_PAGEUP ? std::min<u64>(v.scroll + page, v.deep()) : v.scroll > page ? v.scroll - page : 0;
         return Key::kChanged;
     }
-    bool app_keys;
+    if (ctrl && k.key == SDLK_TAB) return Key::kNotMine;  // (the editor's: the next tab)
+    if (tk.types) {  // (told once its text has come: text())
+        v.key_typed = tk;
+        return Key::kTook;
+    }
+    const bool chars = tk.code && tk.code < TermKey::kEscape;
     u32 kitty, other_keys;
     {
         std::lock_guard lock(v.mu);
-        app_keys = v.term.app_cursor_keys();
         kitty = v.term.kitty_keys(), other_keys = v.term.modify_other_keys();
     }
-    // A key's modifiers, as xterm numbers them in "\e[1;<n>X".
-    const int mods = 1 + (shift ? 1 : 0) + (alt ? 2 : 0) + (ctrl ? 4 : 0);
-    // Keys a program asked to have told apart (Shift+Return from Return,
-    // Ctrl+I from Tab, Esc from the start of a sequence): the kitty keyboard
-    // protocol's (its flag 1: CSI code;mods u), or xterm's modifyOtherKeys 2
-    // (CSI 27;mods;code ~).
-    const bool apart = kitty & 1;
-    auto csi_u = [&](int code) { return "\x1b[" + std::to_string(code) + (mods > 1 ? ";" + std::to_string(mods) : "") + "u"; };
-    auto other = [&](int code) { return "\x1b[27;" + std::to_string(mods) + ";" + std::to_string(code) + "~"; };
-    auto cursor = [&](char c) {
-        if (mods > 1) return std::string("\x1b[1;") + std::to_string(mods) + c;
-        return std::string(app_keys ? "\x1bO" : "\x1b[") + c;
-    };
-    auto tilde = [&](int n) { return "\x1b[" + std::to_string(n) + (mods > 1 ? ";" + std::to_string(mods) : "") + "~"; };
-    std::string s;
-    switch (k.key) {
-        case SDLK_RETURN:
-        case SDLK_KP_ENTER:
-            if (apart && mods > 1) s = csi_u(13);
-            else if (other_keys == 2 && (shift || ctrl)) s = other(13);
-            else s = alt ? "\x1b\r" : v.stream() ? v.stream()->return_bytes() : "\r";  // (a serial tab's: CR, LF or both, as chosen)
-            break;
-        case SDLK_BACKSPACE:
-            if (apart && mods > 1) s = csi_u(127);
-            else s = ctrl ? "\x08" : alt ? "\x1b\x7f" : "\x7f";
-            break;
-        case SDLK_TAB:
-            if (ctrl) return Key::kNotMine;  // (the editor's: the next tab)
-            s = apart && mods > 1 ? csi_u(9) : shift ? "\x1b[Z" : "\t";
-            break;
-        case SDLK_ESCAPE: s = apart ? csi_u(27) : "\x1b"; break;
-        case SDLK_UP: s = cursor('A'); break;
-        case SDLK_DOWN: s = cursor('B'); break;
-        case SDLK_RIGHT: s = cursor('C'); break;
-        case SDLK_LEFT: s = cursor('D'); break;
-        case SDLK_HOME: s = cursor('H'); break;
-        case SDLK_END: s = cursor('F'); break;
-        case SDLK_INSERT: s = tilde(2); break;
-        case SDLK_DELETE: s = tilde(3); break;
-        case SDLK_PAGEUP: s = tilde(5); break;
-        case SDLK_PAGEDOWN: s = tilde(6); break;
-        case SDLK_F1: s = mods > 1 ? "\x1b[1;" + std::to_string(mods) + "P" : "\x1bOP"; break;
-        case SDLK_F2: s = mods > 1 ? "\x1b[1;" + std::to_string(mods) + "Q" : "\x1bOQ"; break;
-        case SDLK_F3: s = mods > 1 ? "\x1b[1;" + std::to_string(mods) + "R" : "\x1bOR"; break;
-        case SDLK_F4: s = mods > 1 ? "\x1b[1;" + std::to_string(mods) + "S" : "\x1bOS"; break;
-        case SDLK_F5: s = tilde(15); break;
-        case SDLK_F6: s = tilde(17); break;
-        case SDLK_F7: s = tilde(18); break;
-        case SDLK_F8: s = tilde(19); break;
-        case SDLK_F9: s = tilde(20); break;
-        case SDLK_F10: s = tilde(21); break;
-        case SDLK_F11: s = tilde(23); break;
-        case SDLK_F12: s = tilde(24); break;
-        default:
-            if ((ctrl || (alt && kPrimaryMod != SDL_KMOD_GUI)) && !(k.mod & SDL_KMOD_GUI) && (apart || other_keys == 2) && k.key >= 0x20 && k.key < 0x7F) {
-                // (Asked for: Ctrl+ or Alt+ any key told as its own code,
-                // unshifted, with the modifiers; its text not typed after it.)
-                s = apart ? csi_u(static_cast<int>(k.key)) : other(static_cast<int>(k.key));
-                took = Key::kTookKey;
-            } else if (ctrl && !(k.mod & SDL_KMOD_GUI)) {  // Ctrl+letter and the like: the control characters
-                const SDL_Keycode key = k.key;
-                if (key >= SDLK_A && key <= SDLK_Z) s = std::string(1, static_cast<char>(key - SDLK_A + 1));
-                else if (key == SDLK_SPACE || key == SDLK_2) s = std::string(1, '\0');
-                else if (key == SDLK_LEFTBRACKET || key == SDLK_3) s = "\x1b";
-                else if (key == SDLK_BACKSLASH || key == SDLK_4) s = "\x1c";
-                else if (key == SDLK_RIGHTBRACKET || key == SDLK_5) s = "\x1d";
-                else if (key == SDLK_6) s = "\x1e";
-                else if (key == SDLK_SLASH || key == SDLK_MINUS || key == SDLK_7) s = "\x1f";
-                if (!s.empty() && alt) s = "\x1b" + s;
-            } else if (alt && kPrimaryMod != SDL_KMOD_GUI && k.key >= SDLK_A && k.key <= SDLK_Z) {  // (Alt is Meta; on a Mac, Option types letters of its own)
-                s = std::string("\x1b") + static_cast<char>(shift ? 'A' + (k.key - SDLK_A) : 'a' + (k.key - SDLK_A));
-                took = Key::kTookKey;
-            } else if (alt && kPrimaryMod != SDL_KMOD_GUI && k.key >= 0x20 && k.key < 0x7F) {
-                // Alt with any other key that types (Alt+., Alt+digit, Alt+/):
-                // ESC and its text, as it comes (shifted as the layout has it).
-                v.alt_text = true;
-                return Key::kTook;
-            }
-            break;
+    if (chars && alt && !ctrl && kCtrlShared && !(k.mod & SDL_KMOD_GUI) && !(k.key >= SDLK_A && k.key <= SDLK_Z) && !kitty && other_keys != 2) {
+        // Alt with any other key that types (Alt+., Alt+digit, Alt+/):
+        // ESC and its text, as it comes (shifted as the layout has it).
+        v.alt_text = true;
+        return Key::kTook;
     }
-    // Keys that type (their text comes as text) and the rest are the
-    // terminal's too, so that Vim's keys and the editor's do not act on its
-    // tab; but Ctrl+Tab still goes between tabs.
-    if (s.empty()) return ctrl && k.key == SDLK_TAB ? Key::kNotMine : Key::kTook;
+    // Keys the program is not told of are the terminal's too, so that Vim's
+    // keys and the editor's do not act on its tab.
+    if (!type_key(v, tk)) return Key::kTook;
     v.scroll = 0;
     v.selected = false;
     if (v.conn) {  // (the guesses: Return starts again; Backspace takes back the last; any other key leaves the screen to say)
@@ -3146,11 +3336,11 @@ TermTabs::Key TermTabs::key(TermView& v, const SDL_KeyboardEvent& k, bool comman
         else if (k.key == SDLK_BACKSPACE && !ctrl && !alt && !v.guesses.empty()) v.guesses.pop_back(), ++v.guess_gen;
         else if (!v.guesses.empty()) v.guess_stop(false);
     }
-    type(v, s);
-    return took;
+    return chars && (alt || kitty || other_keys == 2) ? Key::kTookKey : Key::kTook;  // (its text not typed after it)
 }
 
 bool TermTabs::text(TermView& v, const char* text) {
+    TermKey typed = std::exchange(v.key_typed, std::nullopt).value_or(TermKey{});
     if (v.vi.on) return vi_text(v, text), true;
     if (v.follow) return false;  // (nothing typed reaches tail)
     if (v.link && v.link->defmt()) {  // (a defmt channel's: 1 to 5 the lowest level shown; nothing goes to the board)
@@ -3168,7 +3358,10 @@ bool TermTabs::text(TermView& v, const char* text) {
         return false;
     }
     const bool guessed = guess(v, text);  // (before it is sent: its echo may come at once)
-    type(v, text);
+    typed.text = text;
+    if (typed.code) typed.mods &= ~static_cast<u32>(TermKey::kAlt);  // (Option's part in it done, on a Mac)
+    typed.types = true;
+    type_key(v, typed);
     return guessed;
 }
 
@@ -3408,14 +3601,16 @@ bool TermTabs::go_place(TermView& v, u64 line, u32 col) {
             }
         }
     }
-    TextPlace place;
-    if (at == std::string::npos || !place_in_text(text, at, &place, host_.waves_open())) return false;
-    if (place.time) return host_.go_to_time(place);
-
     // The machine it is on: here, or "ssh://host" for one there.
     std::string prefix, there;
     std::string host;
     if (split_remote(v.dir, &host, &there)) prefix = v.dir.substr(0, v.dir.size() - there.size());
+    const bool windows = windows_system(remote_system(v.dir));
+    if (windows && at != std::string::npos) text = windows_line(text, &at);
+    TextPlace place;
+    if (at == std::string::npos || !place_in_text(text, at, &place, host_.waves_open())) return false;
+    if (place.time) return host_.go_to_time(place);
+    if (windows) std::ranges::replace(place.path, '\\', '/');
     if (!cwd.empty()) dirs.push_back(prefix + cwd);
     {
         std::lock_guard lock(v.scan_mu);

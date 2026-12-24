@@ -25,6 +25,8 @@
 #include "appdocsets.hpp"
 #include "datafile.hpp"
 #include "doc.hpp"
+#include "docsearch.hpp"
+#include "docsources.hpp"
 #include "fsio.hpp"
 #include "htmldoc.hpp"
 #include "missing.hpp"
@@ -122,6 +124,29 @@ void docset_read(Docsets::Set& s) {
     for (u64 r = 0; r < t->rows(); ++r) s.entries.push_back({t->cell(r, 0), t->cell(r, 1), clean_path(t->cell(r, 2))});
 }
 
+// The docsets there are, by name, their entries not read yet.
+std::vector<Docsets::Set> docsets_there() {
+    std::vector<Docsets::Set> sets;
+    for (const std::string& folder : docset_folders())
+        for (const FsEntry& e : fs_list(folder)) {
+            if (!e.dir) continue;
+            std::vector<std::string> dirs;
+            if (e.name.ends_with(".docset")) dirs.push_back(folder + "/" + e.name);
+            else  // (Dash's: a folder of its own for each)
+                for (const FsEntry& in : fs_list(folder + "/" + e.name))
+                    if (in.dir && in.name.ends_with(".docset")) dirs.push_back(folder + "/" + e.name + "/" + in.name);
+            for (std::string& dir : dirs) {
+                if (std::ranges::any_of(sets, [&](const Docsets::Set& s) { return s.dir == dir; })) continue;
+                Docsets::Set s;
+                s.name = docset_name(dir);
+                s.dir = std::move(dir);
+                sets.push_back(std::move(s));
+            }
+        }
+    std::ranges::sort(sets, {}, &Docsets::Set::name);
+    return sets;
+}
+
 }  // namespace
 
 Docsets& DocsetsFeature::docsets() {
@@ -129,40 +154,37 @@ Docsets& DocsetsFeature::docsets() {
     Docsets& ds = *docsets_;
     if (!ds.found) {
         ds.found = true;
-        for (const std::string& folder : docset_folders())
-            for (const FsEntry& e : fs_list(folder)) {
-                if (!e.dir) continue;
-                std::vector<std::string> dirs;
-                if (e.name.ends_with(".docset")) dirs.push_back(folder + "/" + e.name);
-                else  // (Dash's: a folder of its own for each)
-                    for (const FsEntry& in : fs_list(folder + "/" + e.name))
-                        if (in.dir && in.name.ends_with(".docset")) dirs.push_back(folder + "/" + e.name + "/" + in.name);
-                for (std::string& dir : dirs) {
-                    if (std::ranges::any_of(ds.sets, [&](const Docsets::Set& s) { return s.dir == dir; })) continue;
-                    Docsets::Set s;
-                    s.name = docset_name(dir);
-                    s.dir = std::move(dir);
-                    ds.sets.push_back(std::move(s));
-                }
-            }
-        std::ranges::sort(ds.sets, {}, &Docsets::Set::name);
+        ds.sets = docsets_there();
     }
     for (Docsets::Set& s : ds.sets)
         if (!s.read) docset_read(s);
     return ds;
 }
 
+std::string DocsetsFeature::names_stamp() {
+    std::string out;
+    for (const Docsets::Set& s : docsets_there()) out += s.dir + " " + doc_file_stamp(s.dir + "/Contents/Resources/docSet.dsidx") + "\n";
+    return out;
+}
+
+void DocsetsFeature::names(DocNames* to, std::string* wrong) {
+    for (Docsets::Set& s : docsets_there()) {
+        docset_read(s);
+        if (!s.why.empty()) *wrong += (wrong->empty() ? "Docset " : "; docset ") + s.name + ": " + s.why;
+        const u32 set = to->add_set(s.name + " docset", s.dir, doc_set_language(s.name));
+        for (const Docsets::Entry& e : s.entries) to->add(set, e.name, e.type, e.path);
+    }
+}
+
 // A docset's page (its path in the Documents folder, with its #anchor),
 // read into the Docs tab; one that is a web address, as the Docs tab has
 // such addresses.
-bool DocsetsFeature::open(size_t set, const std::string& path, const std::string& title) {
-    Docsets& ds = docsets();
-    if (set >= ds.sets.size()) return false;
+bool DocsetsFeature::open_in(const std::string& dir, const std::string& path, const std::string& title) {
     if (path.starts_with("http://") || path.starts_with("https://")) {
         panels_.docs_url(path);
         return true;
     }
-    const std::string file = ds.sets[set].dir + "/Contents/Resources/Documents/" + path.substr(0, path.find('#'));
+    const std::string file = dir + "/Contents/Resources/Documents/" + path.substr(0, path.find('#'));
     std::string text;
     if (!fs_read(file, &text, 64u << 20)) return status_.notify("Cannot read " + file, 1), true;
     const size_t hash = path.find('#');
@@ -177,18 +199,8 @@ bool DocsetsFeature::lookup(const std::string& name) {
     Docsets& ds = docsets();
     for (size_t i = 0; i < ds.sets.size(); ++i)
         for (const Docsets::Entry& e : ds.sets[i].entries)
-            if (e.name == name || e.name == name + "()") return open(i, e.path, e.name);
+            if (e.name == name || e.name == name + "()") return open_in(ds.sets[i].dir, e.path, e.name);
     return false;
-}
-
-// Every docset's entries, for "Search the documentation": "entry  · type · Docset", and where each is.
-void DocsetsFeature::entries(std::vector<std::string>* items, std::vector<std::pair<size_t, std::string>>* where) {
-    Docsets& ds = docsets();
-    for (size_t i = 0; i < ds.sets.size(); ++i)
-        for (const Docsets::Entry& e : ds.sets[i].entries) {
-            items->push_back(e.name + "  \xC2\xB7 " + (e.type.empty() ? std::string() : e.type + "  \xC2\xB7 ") + ds.sets[i].name);
-            where->emplace_back(i, e.path);
-        }
 }
 
 // "Search the docsets…": their entries alone.
@@ -205,13 +217,17 @@ void DocsetsFeature::search() {
         return status_.notify(std::string("No docsets in ") + where + ": " + who + " downloads them there. \"Search the documentation\xE2\x80\xA6\" searches what is on this machine meanwhile", 1);
     }
     std::vector<std::string> items;
-    std::vector<std::pair<size_t, std::string>> where;
-    entries(&items, &where);
+    std::vector<std::pair<std::string, std::string>> where;  // (the docset's folder, the page)
+    for (const Docsets::Set& s : ds.sets)
+        for (const Docsets::Entry& e : s.entries) {
+            items.push_back(e.name + "  \xC2\xB7 " + (e.type.empty() ? std::string() : e.type + "  \xC2\xB7 ") + s.name);
+            where.emplace_back(s.dir, e.path);
+        }
     for (const Docsets::Set& s : ds.sets)
         if (!s.why.empty()) status_.notify("Docset " + s.name + ": " + s.why, 1);
     if (items.empty()) return status_.notify("The docsets have no entries", 1);
     status_.choose("Docsets", std::move(items), [this, where](int i) {
-        if (i >= 0 && static_cast<size_t>(i) < where.size()) open(where[static_cast<size_t>(i)].first, where[static_cast<size_t>(i)].second);
+        if (i >= 0 && static_cast<size_t>(i) < where.size()) (void)open_in(where[static_cast<size_t>(i)].first, where[static_cast<size_t>(i)].second);
     });
 }
 

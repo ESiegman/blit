@@ -36,6 +36,7 @@
 #include "editor.hpp"
 #include "folds.hpp"
 #include "frame.hpp"
+#include "framepace.hpp"
 #include "font.hpp"
 #include "fsio.hpp"
 #include "githunk.hpp"
@@ -72,6 +73,7 @@ struct StructLayout;  // hexrows.hpp
 struct HexLit;
 class UlpFeature;
 class SpiceFeature;
+class BoardSimFeature;
 class WokwiFeature;
 class DevicesFeature;
 class FarmFeature;
@@ -83,6 +85,7 @@ class KicadFeature;
 class KicadProbeFeature;
 class CxxLayoutFeature;
 class DevicetreeFeature;
+class HostLogicFeature;
 class CxxToolsFeature;
 class CppDepthFeature;
 class SlowBuildFeature;
@@ -94,17 +97,25 @@ class SpellFeature;
 class LibraryFeature;
 class CiteFeature;
 class ExportFeature;
+class HighlightFeature;
+class CodeNotesFeature;
 class NoteLinksFeature;
+class NoteResultsFeature;
 class PictureLinkFeature;
+class NoteLiveFeature;
+class NoteCardsFeature;
 class NotesFeature;
 class HexDiffFeature;
 class ForwardFeature;
+class KeptTermsFeature;
+struct KeptInfo;
 class FpgaResultsFeature;
 class FloorplanFeature;
 class NetlistFeature;
 class IocFeature;
 class FpgaUseFeature;
 class ContainersFeature;
+class ThrowawayFeature;
 class SlurmFeature;
 class GiteaServer;
 class GitHubServer;
@@ -160,9 +171,12 @@ class DoctorFeature;
 class FwImageFeature;
 class VariantFeature;
 class CmdBenchFeature;
+class RecoveryFeature;
 class ScratchFeature;
+class PipelineFeature;
 class BookmarksFeature;
 class MacrosFeature;
+class ScratchpadFeature;
 class DocCommentFeature;
 class ExitsFeature;
 class ScriptMarksFeature;
@@ -177,6 +191,7 @@ class ConceptFeature;
 class SigSyncFeature;
 class SpeedFeature;
 class SqlFeature;
+class NetPadFeature;
 class EditorConfigFeature;
 class PyImportsFeature;
 class RegexEnginesFeature;
@@ -188,10 +203,12 @@ class StreamHealthFeature;
 class PioFeature;
 class RegsFeature;
 class BramFeature;
+class ArtifactsFeature;
 class FlashLayoutFeature;
 class ItraceFeature;
 class ChipFeature;
 class Ppk2Feature;
+class PowerFeature;
 class ScpiFeature;
 class OscilloscopeFeature;
 class RailsFeature;
@@ -200,6 +217,8 @@ class DeviceUpdateFeature;
 class FlashDumpFeature;
 class PacketsFeature;
 class BusTimingFeature;
+class ClockFeature;
+class PinoutFeature;
 class FlashWearFeature;
 class BleFeature;
 class KconfigFeature;
@@ -265,6 +284,7 @@ class DiredFeature;
 class RefactorFeature;
 class HistoryFeature;
 class DocsFeature;
+class DocSearchFeature;
 class DiagFeature;
 class SerialFeature;
 class FirmwareFeature;
@@ -457,6 +477,7 @@ std::string_view init_template();
 std::string lua_meta_text();  // blit's Lua API as lua-language-server's library (luaapi.cpp)
 
 struct TabBar;  // a pane's tab bar and line numbers, as cells (apptabs.cpp)
+struct UnsavedText;  // a text kept for a crash (unsaved.hpp)
 struct Crumbs;  // a pane's breadcrumbs under its tabs, as cells (appshape.cpp)
 struct Sticky;  // the scope lines pinned at the top of a pane's view (appshape.cpp)
 struct Ruler;   // the marks along a pane's scroll bar (appshape.cpp)
@@ -507,8 +528,10 @@ struct Pane {
     std::vector<GridDeco> masks;  // the secrets drawn masked on the rows on show (GridSpec::masks), and what is known of its text's lines
     RedactLines redact;
     std::unique_ptr<Wrap> wrap;           // this view's soft wrap, while its file wraps (appwrap.cpp)
+    std::unique_ptr<Wrap> as_written;     // of a note shown live (wrap's look): the rows its text would take as it is written, which moves up and down go by
     std::vector<GridNote> fold_notes;  // (fold_notes(): the notes after its folded lines, with the others)
     std::vector<u32> fold_note_cells;
+    void unwrap() { wrap.reset(), as_written.reset(); }
     u32 cur_col = 0;
     u32 cur_x = 0;  // the column along its row, where it is drawn: cur_col less where a wrapped line's row starts
     u64 sel_line0 = 0, sel_line1 = 0;
@@ -599,6 +622,8 @@ private:
 
     FrameResult frame(FrameStats* st = nullptr);
     void pace();  // holds the next frame back to the display's rate, where the window system does not
+    void motion_step();   // what moves, moved on for the frame begun
+    void motion_note();   // and whether anything still does: what the frames after it are paced for
     void choose_images();  // how many images of the window may be under way, for what is drawn now
     // The GPU's device lost (a reset, a driver after suspend, a compositor
     // restarted) or frames failing one after another: the unsaved text kept
@@ -640,7 +665,7 @@ private:
     void carets_to_visual();
     void carets_from_visual();
     void caret_click(float x, float y, bool drag);
-    std::string carets_text() const;
+    bool carets_text(std::string* out) const;
     void carets_paste(const std::string& text, bool fit = false);
     std::vector<std::pair<u64, u64>> carets_chosen();  // what each caret has selected (BufferAccess::front_chosen)
     bool text_changes(const std::vector<TextChange>& changes, const std::vector<u64>& carets);  // (BufferAccess::front_changes)
@@ -827,11 +852,18 @@ private:
     void zoom_refont(const std::vector<std::tuple<Pane*, int, int>>& was);
     std::string zoom_dump() const;
     bool open_path(const char* p, bool must_exist = false);
+    enum class OpensAs : u8 { kText, kLfsPointer, kTable, kInspector, kPicture, kPdf, kWave, kRecording, kTensorBoard, kBinary, kInstructions, kCubeMx, kCapture, kSound, kBundle };
+    OpensAs opens_as(const std::string& full);  // (which view a file of that name gets)
     bool open_place(const OpenAsk& f);  // a file (at a line), or a folder to work in (app.cpp; a later `blit`'s, dropped on the window)
     void open_named(std::string name);
     bool save();  // false: not written (nor on its way to another machine)
     void disk_changed_under(Doc& d);  // its file changed on disk under its own changes: a notice, and the next save asks
-    void save_ask(u64 doc, bool wait = false);  // whether to save over what is on disk now, asked in the box (wait: once it is free)
+    enum class DiskLook : u8 { kGo, kRead, kAsked };  // (written; read again instead; asked about)
+    DiskLook disk_look(Doc& d, bool over, bool sudo = false);  // its file as it is about to be written (app.cpp)
+    static const std::string& file_of(const Doc& d);  // the file saving it writes, a hex view's too ("": it needs a name; a script's document: its address)
+    static bool has_file(const Doc& d) { return !file_of(d).empty(); }
+    static std::string asked_name(const Doc& d);  // what the questions about saving call it (a script's document: its title)
+    void save_ask(u64 doc, bool wait = false, bool sudo = false);  // whether to save over what is on disk now, asked in the box (wait: once it is free; sudo: then as root)
     void save_ask_next();             // the next of those waiting for the box, asked when it is free
     void save_ask_read_only(u64 doc);  // its file is read-only: whether to write it anyway, asked in the box
     bool save_asks_waiting();          // (one of those still to be asked about)
@@ -1292,6 +1324,14 @@ private:
     const Wrap* wrap_on() const;
     void wrap_toggle();
     void wrap_forget(const Doc& d);
+    // A note shown live (appnotelive.hpp): its lines measured again where
+    // what is drawn of them changed, the cursor's as it is written; the
+    // rows on show put in the view.
+    void live_sync(Pane& p);
+    void live_layout(FrameDesc& fd, TextView& v);
+    void shown_at(const Pane& p, u64 line, u32 col, u64* row, u32* x) const;  // the row a place of the split's text is shown on, and the column along it
+    void live_inks(u32 inks);  // (the colours it is drawn in, in the theme's palette, of which the syntax has the first `inks`)
+    u32 live_inks_[32] = {};
     std::string wrap_dump();
     // The minimap (appminimap.cpp).
     bool minimap_on(const Pane& p) const;
@@ -1356,6 +1396,8 @@ private:
     // The hex editor (apphex.cpp).
     void hex_open(const std::string& path, i64 offset = -1);  // (at a byte of it: the hex editor, though the file has an inspector)
     bool hex_save(Doc& d, std::string* err);
+    void hex_reread(Doc& d);
+    static i64 hex_stamp(const std::string& path);  // its file's change time, here or there (0: not there)
     void hex_goto();
     void hex_to(u64 byte);  // the cursor put on it
     Doc* hex_doc(const std::string& path);  // the hex view open on a file (null: none)
@@ -1476,6 +1518,7 @@ private:
     void jumps_take(std::string_view text);
     std::shared_ptr<Jumps> jumps_;
     // (The overhaul's entry points; each is implemented by the part named.)
+    std::vector<std::string> recent_folders() const;  // appstart.cpp: Workspace::recent_folders
     std::vector<std::string> recent_remote_folders() const;  // appstart.cpp: folders on other machines opened lately, the latest first
     std::vector<std::string> recent_files(size_t most) const;  // appstart.cpp: files opened lately, the latest first, that are still there
     std::string recent_local_folder() const;                    // appstart.cpp: the latest folder on this machine opened that is still there (none: empty)
@@ -1610,6 +1653,7 @@ private:
     std::shared_ptr<Fx> fx_;
     bool fx_live_ = true;     // things move; false: they are drawn where they end up (scripted runs)
     bool fx_moving_ = false;  // something is on its way: frames follow one another
+    bool fx_fading_ = false;  // and all of it only fades (nothing changes place): fewer will do
 
     // Modal editing: VimFeature (appvim.hpp) has the keys, the bottom line,
     // the matches lit, :!, the command-line window; App keeps the engine
@@ -1674,18 +1718,25 @@ private:
     bool project_open(const std::string& dir);  // a folder opened to work in: the last one's session kept, this one's back (true: it came back)
     void worktree_open(const std::string& dir, const std::string& from);  // another working tree, so: with no session, from's tabs at their places in it
     // The project folder's, as things are now: when the folder changes
-    // (kSaveAway), on quit (kSaveQuit: the unsaved snapshots of what is left with
-    // changes, none after "Don't Save"), and on the snapshots' timer (kSaveTimer).
+    // (kSaveAway: the unsaved snapshots go with the tabs), on quit (kSaveQuit: the
+    // snapshots of what is left with changes, none after "Don't Save"), and on the
+    // snapshots' timer (kSaveTimer).
     enum SaveWhy : u8 { kSaveAway, kSaveQuit, kSaveTimer };
     void session_save(SaveWhy why = kSaveAway);
     // Unsaved snapshots: the text of each tab with changes not saved (a new
     // file's too), written on the session's writer a while after typing,
-    // brought back with the folder after blit was ended without asking.
+    // brought back with the folder (a window's with none, and the scratch
+    // tabs: as blit starts) after blit was ended without asking.
+    void snap_save(SaveWhy why, bool scratch_kept);
+    void snap_written(const std::string& dir, const std::set<std::string>& failed, bool ok, const std::set<std::string>& taken, const std::string& err);
     void snap_note();          // a frame drawn: a snapshot due in a while, if none is
     void snap_tick();          // (the main loop's: one due, taken)
     int snap_wait_ms() const;
     bool snap_settled() const;  // (tests: no snapshot due, and the session writer idle)
-    void snap_restore(const Session& st);
+    void snap_soon();           // (one due in a while from now, whatever was)
+    void snap_restore(const std::string& folder, const std::vector<UnsavedText>& named);
+    bool snap_put_back(Doc& d, const UnsavedText& was, const std::string& text, bool same, const char* why);
+    void snap_restore_loose();  // (as blit starts: those of no project folder)
     void snap_remote_opened(Doc& d);  // (another machine's file come: its snapshot put back, if one waits for it)
     static bool state_file_write(const std::string& path, std::string_view text);  // (beside it, then in its place)
     void state_run(std::function<void()> f);           // (on the session's writer thread, in turn)
@@ -1699,8 +1750,9 @@ private:
     bool session_arrived(Pane& p, Doc& d);      // a file from another machine is in its tab (true: one a session opened)
     bool session_dropped(u64 doc, const std::string& why);  // one that could not be read (why: "" not there): a session's goes quietly
     std::string session_dump();
-    std::string session_text(const std::string& extra = {});  // (extra: lines before the splits')
+    std::string session_text();
     void session_apply(Session& st);
+    const std::string& session_folder() const;  // the folder the window's session is of ("": none is open)
     void session_leave(const std::string& was, const std::string& now);  // the last folder's tabs closed (another folder with no session of its own)
     void panel_session(bool* open, std::string* tab, int* cols) const;  // (apppanel.cpp)
     void panel_session_set(bool open, const std::string& tab, int cols);
@@ -1845,7 +1897,16 @@ private:
     // (A command's output is read for problems, with init.lua's `matchers`,
     // and for crash dumps, decoded as `crash` says.)
     u64 term_open(const std::string& dir = {}, const std::string& command = {}, const std::string& title = {}, std::string_view hint = {}, bool console = false,
-                  std::shared_ptr<const BuildMatchers> matchers = {}, const CrashOptions* crash = nullptr);
+                  std::shared_ptr<const BuildMatchers> matchers = {}, const CrashOptions* crash = nullptr, bool outlives = true);
+    // Terminals whose programs outlive blit (termkeep.hpp; terminal.keep):
+    // whether this run has any to do with them (not a scripted run, but for
+    // the tests' own; not --clean, nor the Notes window); one joined, in the
+    // terminals' split (0, and said: it could not be); all of them told the
+    // folder worked in, which brings them back, and, as blit goes, left running.
+    bool terms_keep() const;
+    u64 term_join(const KeptInfo& k, bool focus);
+    void terms_belong();
+    void terms_stay();
     // What a task's or a run's crash dumps are decoded with: the ELF of its
     // run configuration's board (else the newest the build made), and its
     // panic formats (appcrash.cpp).
@@ -1932,7 +1993,11 @@ private:
     void term_send_text(const std::string& text);
     u64 term_last_ = 0;  // the terminal that last had the keyboard
     Doc* term_front_or_last();
-    void term_restore(const std::vector<std::string>& dirs);  // (a session's) shells opened again in these folders, in the split along the bottom
+    // (A session's) the folder's terminals back, in the split along the
+    // bottom: those still running joined (ids: each shell's in the session,
+    // "" for one not kept), and, if `shells`, new shells for the rest in the
+    // folders theirs were in. (ids null: a layout's, new shells alone.)
+    void term_restore(const std::vector<std::string>& dirs, const std::vector<std::string>* ids, bool shells);
     void fold_restore(Doc& d, const std::vector<std::pair<u64, u64>>& folds);  // (a session's) folds closed again: header and last lines
     // A follow-file tab: the file in front (or `path`), followed as it grows
     // (tail -F, there for a file on another machine), beside it.
@@ -1975,9 +2040,12 @@ private:
     // A folder's own files wait for trust (trust.hpp, appsession.cpp): offered once a run,
     // without stopping anything, in a message whose button opens a box with
     // Trust and Not now; trusted, they are read again.
-    void trust_check(const std::string& dir);  // (the folder worked in, as it becomes that)
-    void trust_offer(const std::string& dir, const std::vector<std::string>& found, bool looked = false);
-    void trust_ask(const std::string& dir, const std::vector<std::string>& files);
+    void trust_check(const std::string& dir, bool again = false);  // (the folder worked in, as it becomes that)
+    struct TrustAsk;  // what waits, as it was looked at
+    static TrustAsk trust_look(const std::string& dir);
+    void trust_offer(const TrustAsk& a);
+    void trust_show(const std::string& dir);
+    void trust_ask(const TrustAsk& a);
     void trust_folder(const std::string& dir);
     void trust_here();
     void local_ignored_check(const std::string& dir);  // .blit/local.lua kept out of git, or offered to be
@@ -2051,6 +2119,8 @@ private:
     KicadProbeFeature& kicad_probe();
     CxxLayoutFeature& cxx_layouts();
     DevicetreeFeature& devicetree();
+    BoardSimFeature& board_sim();
+    HostLogicFeature& host_logic();
     CxxToolsFeature& cxx_tools();
     CppDepthFeature& cpp_depth();
     SlowBuildFeature& slow_builds();
@@ -2062,11 +2132,18 @@ private:
     LibraryFeature& doc_library();
     NotesFeature& notes();
     NoteLinksFeature& note_links();
+    NoteLiveFeature& note_live();
+    const NoteLiveFeature& note_live() const;
+    NoteResultsFeature& note_results();
+    CodeNotesFeature& code_notes();
     CiteFeature& cites();
     PictureLinkFeature& picture_links();
     ExportFeature& exports();
+    HighlightFeature& highlights();
+    NoteCardsFeature& note_cards();
     HexDiffFeature& hexdiffs();
     ForwardFeature& forwards();
+    KeptTermsFeature& kept_terms();
     FpgaResultsFeature& fpga_runs();
     IocFeature& cubemx();
     FloorplanFeature& floorplan();
@@ -2075,6 +2152,7 @@ private:
     AudioFeature& audio();
     FpgaUseFeature& fpga_use();
     ContainersFeature& container_tabs();
+    ThrowawayFeature& throwaways();
     SlurmFeature& slurm();
     GiteaServer& gitea();
     GitHubServer& github();
@@ -2086,6 +2164,7 @@ private:
     BusRegsFeature& bus_regs();
     TrigFeature& triggers();
     InsnFeature& custom_insns();
+    PipelineFeature& pipelines();
     WaveScriptFeature& wave_scripts();
     DesignGraphFeature& design_graphs();
     CheckpointFeature& checkpoints();
@@ -2127,9 +2206,11 @@ private:
     FwImageFeature& fwimage();
     VariantFeature& variants();
     CmdBenchFeature& cmd_bench();
+    RecoveryFeature& recovery();
     ScratchFeature& scratch();
     BookmarksFeature& bookmarks();
     MacrosFeature& macros();
+    ScratchpadFeature& scratchpad();
     DocCommentFeature& doc_comments();
     ExitsFeature& exits();
     ScriptMarksFeature& script_marks();
@@ -2143,6 +2224,7 @@ private:
     ConceptFeature& concept_failures();
     SigSyncFeature& signatures();
     SpeedFeature& speed();  // slow loops and shared cache lines, marked (appspeed.cpp)
+    NetPadFeature& requests();    // (appnetpad.hpp: .http files' requests sent, the answers beside them)
     SqlFeature& sql();            // (appsql.hpp: .sql files run on their databases, checked and completed)
     EditorConfigFeature& editorconfig();
     PyImportsFeature& py_imports();
@@ -2158,10 +2240,12 @@ private:
     ChipFeature& chip();
     BramFeature& bram();
     FlashLayoutFeature& flash_layout();
+    ArtifactsFeature& artifacts();  // what a build on another machine made, fetched here (appartifacts.cpp)
     DebugDataFeature& debug_data();
     BundleFeature& bundles();      // debug bundles (appbundle.cpp)
     PrecisionFeature& precision();
     Ppk2Feature& ppk2();
+    PowerFeature& power();
     ScpiFeature& scpi();
     OscilloscopeFeature& oscilloscope();
     RailsFeature& rails();
@@ -2172,6 +2256,8 @@ private:
     DeviceUpdateFeature& device_updates();
     PacketsFeature& packets();
     BusTimingFeature& bus_timing();
+    ClockFeature& clocks();
+    PinoutFeature& pinouts();
     FlashWearFeature& flash_wear();
     FlashDumpFeature& flash_dump();
     BleFeature& ble();
@@ -2238,6 +2324,7 @@ private:
     RefactorFeature& refactors();
     HistoryFeature& history();
     DocsFeature& docs();
+    DocSearchFeature& doc_search();
     DiagFeature& diag();
     SerialFeature& serial_mon();
     FirmwareFeature& firmware();
@@ -2402,6 +2489,7 @@ private:
     std::vector<std::string> panel_extras() const;
     bool panel_has_extras() const;
     void panel_extras_set(const std::vector<std::string>& paths);
+    void browse_tree(const std::string& address);  // a commit or an image as one of them (treehost.hpp)
     std::string panel_extras_top(const std::string& path) const;  // the top folder a path is in (the first's, or another's), or ""
     // The session folder the file in front is in, with folders added beside
     // (else the one it was last: a tab of no file's keeps it); without them
@@ -2541,6 +2629,7 @@ private:
     void split_close();                         // Cmd+Shift+W: the split with the keyboard goes, its tabs to the one beside it
     void split_only();                          // Ctrl-W o, :only: every other split goes, its tabs to this one
     bool last_split(const Pane* p) const { return !p->win && split_ && split_->pane == p; }  // the first window's only one: it stays
+    void keys_back(Pane* was);                  // the keyboard back to a split, unless that has gone meanwhile (its last tab closed)
     void remove_pane(Pane* p);                  // takes it out of the arrangement and lets it go
     std::unique_ptr<Pane> take_pane(Pane* p, float* room);  // takes it out and keeps it whole (room: the share it had)
     bool put_pane(std::unique_ptr<Pane>& p, Pane* target, Edge edge, float room);  // puts it back beside target
@@ -2797,7 +2886,8 @@ public:
         kNeedSerial = 1u << 17,  // a serial port's tab open
         kNeedStream = 1u << 18,  // a serial port's or an RTT channel's tab open
         kNeedSql = 1u << 21,     // a .sql file in front
-        kNeedArrays = 1u << 23,  // a file of arrays in front (netCDF, HDF5, Zarr)
+        kNeedHttp = 1u << 25,    // a .http file in front
+        kNeedArrays = 1u << 24,  // a file of arrays in front (netCDF, HDF5, Zarr)
         kNeedText = 1u << 19,    // a tab with text of its own in front (not a terminal, a picture, a PDF ...)
     };
     u32 command_needs(std::string_view title) const;  // (0: offered wherever; a plugin's too)
@@ -3189,14 +3279,11 @@ private:
     int pad_x_ = 0;
 
     bool animating_ = false;
-    u64 last_step_ns_ = 0;
     u64 precise_until_ns_ = 0;
 
-    // Frames are never drawn faster than the display shows them: this is
-    // the display's refresh period, when the last frame began, and whether
-    // the window system held that frame back itself (see frame()).
-    u64 frame_period_ns_ = 0, last_frame_ns_ = 0;
-    bool last_frame_paced_ = true;
+    // Frames are never drawn faster than the display shows them, and what
+    // moves goes a refresh's worth in each (framepace.hpp).
+    FramePacer pacer_;
 
     u64 frames_ = 0;
     bool running_ = true;

@@ -5,6 +5,8 @@
 // parts of AppCore it takes.
 #include <memory>
 #include <string>
+#include <utility>
+#include <vector>
 
 #include "bufferaccess.hpp"
 #include "panelhost.hpp"
@@ -24,10 +26,19 @@ public:
     bool k();
     bool link(const std::string& link);
     bool busy() const;
+    // For a link whose file has moved (apphighlight.cpp): whether there is a
+    // library, and DocLibrary's named and having.
+    bool any() const;
+    std::vector<std::string> named(const std::string& file) const;
+    std::vector<std::pair<std::string, int>> having(const std::string& words) const;
     std::string dump(const std::string& what);
 
-private:
+    // A document at a page (from 0), `find` ("" nothing) looked for there.
     void open(const std::string& path, int page, const std::string& find);
+    // Its index's file ("": no folders are named, there is no library).
+    std::string database() const;
+
+private:
     BufferAccess& docs_;
     PanelHost& panels_;
     Status& status_;

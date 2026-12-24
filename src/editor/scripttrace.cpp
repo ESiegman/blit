@@ -83,9 +83,9 @@ std::string trace_time(u64 ns) {
     return b;
 }
 
-void scripttrace_text(ViewText* out, std::vector<TraceLine>* lines, const ScriptTrace& trace, bool handled_only) {
+void scripttrace_text(ViewText* out, std::vector<ScriptTraceLine>* lines, const ScriptTrace& trace, bool handled_only) {
     lines->clear();
-    const auto end = [&](TraceLine l = {}) { out->end(), lines->push_back(l); };
+    const auto end = [&](ScriptTraceLine l = {}) { out->end(), lines->push_back(l); };
     const std::deque<ScriptTrace::Row>& rows = trace.rows();
     u64 all = 0;
     for (const ScriptTrace::Row& r : rows) all += r.depth ? 0 : r.ns();

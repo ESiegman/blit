@@ -54,6 +54,10 @@ bool board_simulated(std::string_view preset);
 // when QEMU emulates none for it (an STM32H7: debug.machine names one).
 std::string qemu_machine(const Board& b, std::string* why);
 
+// The QEMU programs that run an ELF of this processor (its e_machine, and
+// whether it is a 64-bit one), the first that is here the one to take.
+std::vector<std::string> qemu_programs(int elf_machine, bool wide);
+
 // What a board's preset starts: `elf` the ELF's path as the debugger's
 // machine has it; `attach`, the running board as it is (no reset, no
 // flash, no run to main); `load`, gdb loads the image itself, for a board

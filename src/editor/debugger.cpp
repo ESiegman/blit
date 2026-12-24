@@ -76,6 +76,7 @@
 #include "config.hpp"
 #include "packs.hpp"
 #include "remote.hpp"
+#include "windowshost.hpp"
 #include "trust.hpp"
 #include "render.hpp"
 #include "custominsn.hpp"
@@ -316,6 +317,26 @@ std::string laid_over(const std::string& base, const std::string& over) {
     std::string out;
     laid_over(out, b.root(), o.root());
     return out;
+}
+
+// gdb's launch of a program whose path has a space or the like in it: gdb up
+// to 15 gives the path to its `file` as it is, which takes it apart there.
+// Asked for by blit instead, quoted, ahead of the commands in `before`.
+void gdb_file(std::string* args, std::vector<std::string>* before) {
+    json::Doc d;
+    if (!d.parse(*args)) return;
+    const std::string program(d.root()["program"].str());
+    if (!program.starts_with('/') || program.find_first_of(" \t'\"\\") == std::string::npos) return;
+    std::string file = "file \"", rest = "{";
+    for (const char c : program) file += c == '"' || c == '\\' ? std::string{'\\', c} : std::string(1, c);
+    for (const json::Value m : d.root()) {
+        if (m.key() == "program") continue;
+        rest += (rest.size() > 1 ? "," : "") + json::quoted(m.key()) + ":";
+        json::dump(rest, m);
+    }
+    *args = rest + "}";
+    std::erase(*before, file + '"');  // (a restart's: there already)
+    before->insert(before->begin(), file + '"');
 }
 
 // A Python program that is not a .py: a script whose first line runs
@@ -744,6 +765,7 @@ struct DebugSession {
     // can_restart), else how to start it again; and whether F5 started it
     // (it is built again first).
     std::string began, began_args;
+    std::function<void()> launch;  // (gdb's, to be sent when the breakpoints are)
     std::function<void()> again;
     bool can_restart = false, by_f5 = false;
     // A board's (boarddebug.hpp): where F5 runs it to once it is attached
@@ -2287,6 +2309,10 @@ bool Debugger::debug_open(const std::string& near, const std::string& dir, bool 
     std::string host, there;
     // (Attaching names no program: the machine is the folder's.)
     const bool remote = split_remote(near.empty() ? dir : near, &host, &there);
+    if (remote && windows_system(remote_system(near.empty() ? dir : near))) {
+        host_.notify("blit does not debug on a Windows machine: programs are built and run on " + machine_name(host) + ", and debugged in a WSL distribution there (Open a WSL distribution\xE2\x80\xA6)", 3);
+        return false;
+    }
     u.remote = remote ? remote_prefix(host) : std::string();
     u.image = near;
     u.dap = std::make_unique<Dap>();
@@ -4555,6 +4581,10 @@ void Debugger::debug_board(bool attach) {
     // Restart, or F5 just after Shift+F5. Its flash and session wait for
     // that, on a wake.)
     if (debug_board_ending()) return debug_board_free([this, attach] { debug_board(attach); });
+    // (Its gdb server would look for the probe on the project's machine; one that is simulated runs there.)
+    if (const BuildTask* found = attach ? host_.board_config() : debug_board_config();
+        found && is_remote(host_.build_root()) && !is_remote(host_.boards_root()) && !board_simulated(board_preset(found->board)))
+        return host_.notify("Not debugged: the board is plugged into this machine (flash = \"here\" in .blit/sync.toml), and the debugger runs on the project's. \"Flash the board\" flashes it from here", 1);
     // (A board that names no probe: the one plugged in that goes with it, looked for first.)
     if (const BuildTask* found = attach ? host_.board_config() : debug_board_config(); found && !u.matched && board_wants_probe(found->board))
         return host_.probe_match(found->board, [this, attach](const Board* b) {
@@ -6207,29 +6237,37 @@ void Debugger::debug_begin(const std::string& request, const std::string& args_i
                            }
                        }
                        args = laid_over(args, v.over);
+                       if (v.gdb && request == "launch") gdb_file(&args, &v.after);
                        v.began = request;
                        v.began_args = args;
-                       v.dap->request(request, args, [this, request](const Dap::Message& r) {
-                           if (!r.success) {
-                               s_->error = (request == "launch" ? "cannot launch it: " : "cannot attach: ") + (r.message.empty() ? std::string("the debugger said no") : r.message);
-                               if (request == "attach" && (r.message.find("not permitted") != std::string::npos || r.message.find("ptrace") != std::string::npos))
-                                   s_->error += ptrace_hint(s_->remote);
-                               if (s_->board) {
-                                   const std::string said = s_->dap->errors();
-                                   s_->error += server_said(said);
-                                   // (The probe could not reach the core: firmware that sleeps,
-                                   // takes the debug pins or faults at once is reached under reset.)
-                                   if (flash_connect_failed(said) || flash_connect_failed(r.message))
-                                       s_->error += ". \"Debug the board, connecting under reset\" (\\dH) holds the chip in reset while the probe connects";
+                       auto ask = [this, request, args] {
+                           s_->dap->request(request, args, [this, request](const Dap::Message& r) {
+                               if (!r.success) {
+                                   s_->error = (request == "launch" ? "cannot launch it: " : "cannot attach: ") + (r.message.empty() ? std::string("the debugger said no") : r.message);
+                                   if (request == "attach" && (r.message.find("not permitted") != std::string::npos || r.message.find("ptrace") != std::string::npos))
+                                       s_->error += ptrace_hint(s_->remote);
+                                   if (s_->board) {
+                                       const std::string said = s_->dap->errors();
+                                       s_->error += server_said(said);
+                                       // (The probe could not reach the core: firmware that sleeps,
+                                       // takes the debug pins or faults at once is reached under reset.)
+                                       if (flash_connect_failed(said) || flash_connect_failed(r.message))
+                                           s_->error += ". \"Debug the board, connecting under reset\" (\\dH) holds the chip in reset while the probe connects";
+                                   }
+                                   s_->end_soon = true;
+                               } else if (s_->how == "attach") {
+                                   // (Attached, and connected to the target an attach names, a gdb
+                                   // server: only now do `monitor reset halt` and `load` reach it.
+                                   // gdb attaches once it is configured; lldb-dap at once.)
+                                   debug_send_after();
                                }
-                               s_->end_soon = true;
-                           } else if (s_->how == "attach") {
-                               // (Attached, and connected to the target an attach names, a gdb
-                               // server: only now do `monitor reset halt` and `load` reach it.
-                               // gdb attaches once it is configured; lldb-dap at once.)
-                               debug_send_after();
-                           }
-                       });
+                           });
+                       };
+                       // (gdb up to 15 runs the program as soon as it is told to
+                       // launch it, not once it is configured: told last, then,
+                       // when the breakpoints are set.)
+                       if (v.gdb && request == "launch") v.launch = ask;
+                       else ask();
                    });
     ++gen_;
     host_.redraw();
@@ -7021,6 +7059,7 @@ void Debugger::debug_sync_session(bool* stopped) {
             debug_signals_apply();
             debug_locks_begin();
             if (u.freeze && u.gdb) u.dap->request("evaluate", "{\"expression\":\"set scheduler-locking on\",\"context\":\"repl\"}");
+            if (const auto launch = std::exchange(u.launch, nullptr)) launch();
             u.dap->request("configurationDone");
             // (As other clients do, the threads are asked for once now: lldb-dap answers the
             // first such question with those it had at the start, whenever it is asked.)

@@ -193,17 +193,19 @@ void DesktopFeature::save_sudo() {
     Doc& d = *front;
     if (d.read_only || d.term || d.ed.path.empty()) return status_.notify("Save with sudo: the tab in front has no file to save");
     if (is_remote(d.ed.path)) return status_.notify("Save with sudo is for a file on this machine");
+    const bool over = std::exchange(d.save_over, false);
+    if (!session_.sudo_goes_on(d, over)) return;  // (its file changed on disk: asked about first, as any save does)
     ui();
     char real[PATH_MAX];
     const std::string path = ::realpath(d.ed.path.c_str(), real) ? std::string(real) : full_path(d.ed.path);
-    std::string err;
+    std::string err, text;
+    if (!session_.text_to_save(d, &text, &err)) return status_.notify(err, 1);
     const std::string dir = cache_dir() + "/sudo";
     if (cache_dir().empty() || !fs_mkdirs(dir, &err)) return status_.notify("Save with sudo: no folder for the copy (" + err + ")");
     std::string tmp = dir + "/save-XXXXXX";
     const int fd = ::mkstemp(tmp.data());
     if (fd < 0) return status_.notify(std::string("Save with sudo: ") + std::strerror(errno));
     ::fchmod(fd, 0600);
-    const std::string text = session_.text_to_save(d);
     bool ok = true;
     for (size_t at = 0; ok && at < text.size();) {
         const ssize_t k = ::write(fd, text.data() + at, text.size() - at);
@@ -216,7 +218,7 @@ void DesktopFeature::save_sudo() {
         ::unlink(tmp.c_str());
         return status_.notify("Save with sudo: the copy could not be written to " + dir);
     }
-    session_.history_before_save(d);
+    session_.history_before_save(d, over);
     Ui::Done job;
     job.doc = d.id;
     job.path = d.ed.path;
@@ -266,16 +268,19 @@ bool DesktopFeature::sudo_busy() const { return ui_ && ui_->pending > 0; }
 
 // A save refused for want of permission (the file's, or its folder's, on
 // this machine): saving as root offered.
-bool DesktopFeature::save_denied(const Doc& d) {
+bool DesktopFeature::save_denied(const Doc& d, bool over) {
     if (is_remote(d.ed.path) || d.ed.path.empty()) return false;
     const std::string path = full_path(d.ed.path);
     const bool there = fs_kind(path) == 1;
     if (::access(there ? path.c_str() : parent_of(path).c_str(), W_OK) == 0 || (errno != EACCES && errno != EPERM)) return false;
     const u64 id = d.id;
+    const i64 stamp = over ? file_stamp(path) : 0;
     status_.choose(name_of(path) + " cannot be written by " + (std::getenv("USER") ? std::string(std::getenv("USER")) : std::string("this user")),
-                     {"Save with sudo", "Leave it unsaved"}, [this, id](int i) {
+                     {"Save with sudo", "Leave it unsaved"}, [this, id, path, over, stamp](int i) {
                          if (i != 0) return;
-                         if (!docs_.find_doc(id)) return;
+                         Doc* const now = docs_.find_doc(id);
+                         if (!now) return;
+                         now->save_over = over && file_stamp(path) == stamp;  // (what is on disk was asked about already)
                          layout_.tab_focus(id);
                          save_sudo();
                      });

@@ -70,6 +70,20 @@ def test_closing_another_window(t):
     windows(t, "and the first window back", three + ";%s;window:1;windowfocus;window:0;windowfocus" % NEW, "windows: >0: [a.txt *b.txt] | 1: [*c.txt]")
 
 
+def test_quitting_with_files_in_two_windows(t):
+    # Quitting from one window asks about the files of every window, and
+    # saves them all; so does Save all.
+    T, three = setup(t)
+    begin = "key:Home;text:A;%s;key:Home;text:B;%s;window:1;frame" % (three.replace("open:%s/b.txt;" % T, ""), NEW)
+    out = t.once(begin + ";answer:save;key:cmd+q;asked", t.path("work/a.txt"), size=SIZE)
+    t.check("asked about both", out[-1:], ["Save the changes to a.txt and c.txt before quitting?"])
+    t.check("and both saved", [open(t.path("work/%s.txt" % f)).readline() for f in "ac"], ["Aline 0 of a\n", "Bline 0 of c\n"])
+    out = t.once(begin + ";window:0;frame;answer:dontsave;key:cmd+q;asked", t.path("work/a.txt"), size=SIZE)
+    t.check("from the first window too", out[-1:], ["Save the changes to a.txt and c.txt before quitting?"])
+    t.once(begin + ";command:Save all;frame", t.path("work/a.txt"), size=SIZE)
+    t.check("Save all from one window: both", [open(t.path("work/%s.txt" % f)).readline() for f in "ac"], ["AAline 0 of a\n", "BBline 0 of c\n"])
+
+
 def test_kept_in_the_session(t):
     # A window of its own is not kept: its tabs come back beside the first
     # window's splits.

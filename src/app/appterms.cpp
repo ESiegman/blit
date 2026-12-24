@@ -83,6 +83,11 @@ struct TermsFeature::Host final : TermTabs::Host {
     void broadcast(const TermView& from, std::string_view bytes) override { f.broadcast_to(from, bytes); }
     bool command_times() override { return f.workspace_.config().term_command_times; }
     u64 fold_over() override { return static_cast<u64>(std::max(0, f.workspace_.config().term_fold_over)); }
+    void broadcast_key(const TermView& from, const TermKey& k) override {
+        for (Doc* d : f.all())
+            if (d->term.get() != &from && TermTabs::broadcasting(*d->term) && !TermTabs::ended(*d->term)) TermTabs::send_key(*d->term, k);
+        f.status_.redraw();
+    }
     size_t scrollback() override { return static_cast<size_t>(f.workspace_.config().term_scrollback); }
     int predict() override { return f.workspace_.config().term_predict == "off" ? 0 : f.workspace_.config().term_predict == "on" ? 2 : 1; }
 };
@@ -545,6 +550,20 @@ bool TermsFeature::key(const SDL_KeyboardEvent& k) {
         case TermTabs::Key::kTookKey: drop_text_ = true; return true;
     }
     return false;
+}
+
+bool TermsFeature::spare_key(const SDL_KeyboardEvent& k) {
+    Doc* const d = docs_.front_doc();
+    if (!d->term || !tabs().spare_key(*d->term, k)) return false;
+    drop_text_ = true;
+    status_.redraw();
+    return true;
+}
+
+// (Whichever is in front by now: the one told of its press knows it.)
+void TermsFeature::key_up(const SDL_KeyboardEvent& k) {
+    if (!host_) return;
+    for (Doc* d : all()) tabs().key_up(*d->term, k);
 }
 
 bool TermsFeature::text(const char* text) {

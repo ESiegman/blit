@@ -1,7 +1,8 @@
 #pragma once
 // "Show the containers" (appcontainers.cpp): a tab of a machine's
-// containers, images and compose projects, to start, stop, inspect and
-// shell into, a feature of its own, through the parts of AppCore it takes.
+// containers, images, compose projects and other Linux environments, to
+// start, stop, inspect and shell into, a feature of its own, through the
+// parts of AppCore it takes.
 #include <SDL3/SDL_events.h>
 
 #include <memory>
@@ -17,6 +18,8 @@
 #include "workspace.hpp"
 
 namespace blit {
+
+struct ContainerRow;
 
 class ContainersFeature {
 public:
@@ -36,6 +39,10 @@ private:
     void watch(Doc& d);  // (its engine's events and stats, once the first list has said which)
     void fill(Doc& d);
     void act(Doc& d, std::vector<std::string> args, const std::string& said);
+    void list_envs(Doc& d);  // (the environments that are not docker's: localenvs.hpp)
+    void open_env(Doc& d, const ContainerRow& row);
+    void env_key(Doc& d, const ContainerRow& row, const SDL_KeyboardEvent& k, bool enter, const std::string& dir);
+    void act_sh(Doc& d, const std::string& line, const std::string& said, const std::string& tool);
     void inspect(Doc& d, const std::string& what, const std::string& name);
     BufferAccess& docs_;
     PanelHost& panels_;

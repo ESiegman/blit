@@ -114,7 +114,7 @@ void App::preview_back() {
     if (Pane* p = nullptr; find_doc(preview, &p, &at)) {
         pane_ = p;
         tab_close(at, true);
-        pane_ = keep;
+        keys_back(keep);
         place_view(pane_);
     }
     dirty_ = true;
@@ -137,7 +137,7 @@ BLIT_COMMANDS(Preview, 1545) {
     cmds.own("Run the state machine", {}, [this] { diagram_runs().run(); });
     cmds.own("Check the timing diagram", {}, [this] { diagram_runs().check(); });
     cmds.own("Open the block canvas", {}, [this] { sys_canvas().open(); });
-    cmds.own("Save the diagram as a picture\xE2\x80\xA6", {}, [this] { diagram_tabs().save(); });
+    cmds.own("Save the diagram as a picture or text\xE2\x80\xA6", {}, [this] { diagram_tabs().save(); });
     cmds.own("Preview in place of the file (on or off)", {key(SDLK_V, kCtrlShared ? kP | kA | kS : kP | kA)}, [this] { preview_in_place(); }).state = [this] { return pane_->doc && pane_->doc->over ? 1 : 0; };
 }
 
