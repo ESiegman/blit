@@ -366,6 +366,18 @@ window that runs them: [Debugging scripts](plugins.md#debugging-scripts).
   MPICH's `PMI_RANK`, Slurm's `SLURM_PROCID`), launchers and shells left
   out, of the Run button's program (else the one most of them run), on
   the project's machine; a HIP program's with rocgdb, a CUDA program's with cuda-gdb. On Linux.
+  *Compare a variable across the MPI ranks…* (`\d@v`) then shows an
+  expression's value in every rank, the name at the cursor offered: ranks
+  with the same value in one row, the ones that differ from the rest in
+  red, a struct or an array by the members that are not the same
+  everywhere (an address only by whether it is null and what it points
+  at), and for numbers the smallest, the largest and the mean. Each rank
+  is read in the function shown, wherever in it the rank is, so ranks
+  stopped inside an MPI call are compared too. Members a rank is apart in
+  come first. The tab is read again at
+  each stop; in it `e` asks for another expression, Enter goes to where a
+  rank is, `p` pauses every rank and `c` lets every one go on (*Pause
+  every MPI rank*, *Continue every MPI rank*).
 - **Completing what is evaluated.** Tab in the Evaluate box completes
   what is typed as the debugger would: one answer goes in, several that
   share more than is typed that much, else a list of them to choose from.
@@ -1485,6 +1497,60 @@ with `OMP_WAIT_POLICY=passive`, or once a thread's spin has run out and
 it sleeps, its waiting is not counted. Kernels offloaded with `omp
 target` run on the GPU, and the GPU's trace shows them (their names start
 with `__omp_offloading_`).
+
+#### MPI programs, rank by rank
+
+"Run an MPI program, its output by rank…" (`\d@r`) runs a command that
+starts one (`mpirun -np 8 ./solver`), on the project's machine. The run
+configuration's command is offered where it is such a one, else the last
+one run. blit asks the launcher which MPI it is (Open MPI, MPICH, Intel
+MPI or Slurm's `srun`), has it say whose each line is with that MPI's own
+option, and takes the labels off again. The *MPI ranks* tab then has every
+line with its rank before it, whole where two ranks' lines were cut into
+each other, and what went to standard error in red. In it:
+
+- `f` filters: `0,3-5` those ranks, `error` the lines with that text,
+  `3 error` both; `a` shows all of them again;
+- Enter shows only the rank of the line at the cursor (and again, all),
+  `o` opens that rank's lines in a tab of their own;
+- `s` splits the output into a part for each rank, ranks that printed the
+  very same together, so the odd one stands out;
+- `r` runs the command again, `w` runs it with its waiting recorded.
+
+"Split this output by MPI rank" (`\d@s`) does the same with a terminal's
+output or a log that is labelled already (`--tag-output`, `-prepend-rank`,
+`srun --label`). "Stop the MPI run" (`\d@x`) ends it.
+
+**Which rank the others wait for.** "Record where the MPI ranks wait…"
+(`\d@w`) runs the command with a small recorder in every rank: a library
+that times the MPI calls a rank can wait in (receives, waits, barriers,
+reductions and the other collectives; from C, C++ and Fortran) and passes
+each on. blit builds it with the MPI's own `mpicc`, once, and has the
+launcher preload it, so the program is not built again; it has to use the
+MPI library as a shared one. When the run ends, or is stopped, blit says
+what it came to: *Rank 5 is slow: the others wait for it 62% of the run
+(12.3 s each), most of it in MPI_Allreduce at solver.c:45*. Or that the
+ranks wait for one another but not for the same one each time, that they
+all wait alike (for the messages themselves), or that the work is even.
+
+"Show where the MPI ranks wait" (`\d@m`) is the map of it: a row for each
+rank, a column for each step, coloured by the share of the step the rank
+spent waiting, with a dot on the rank the others waited for in that step,
+and each rank's waiting in all beside it. A slow rank is the row that hardly
+waits. A step is what the program itself repeats: from one `MPI_Allreduce` (or
+other call every rank makes together) to the next, the least frequent one
+made through the run; `s` chooses another, and `t` cuts the run into
+slices of time instead, as it is when the ranks make no such calls. A click
+or `h j k l` choose a cell, whose waiting and the call it was in are said
+in the bottom row; Enter goes to that call in the source; `b` goes to the
+step that was held up most; `c` colours by time waited rather than by
+share; `i` lists the calls the ranks waited in, the longest first.
+
+Calls made by a thread other than the one that started MPI are not
+counted. A run of more operations than are kept
+(131,072 a rank, fewer with more ranks) has neighbours joined, two or
+more to a row of the record. The recorder's files are in the project's
+state folder (on another machine, in the project's `.blit/mpi`).
 
 #### The CPU's layout, and where threads ran
 

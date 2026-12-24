@@ -153,8 +153,9 @@ the real thing.
 - [Recordings you can question](docs/debug-and-profile.md#recording-and-replay-rr):
   run backwards under rr, ask where a value came from, a logpoint over the
   whole run, rr's chaos mode until it fails, stop at the first NaN, find
-  the lines that lose precision (Herbgrind, Verrou), or the first GPU kernel
-  whose result changes from run to run.
+  the lines that lose precision (Herbgrind, Verrou), find the first GPU kernel
+  whose result changes from run to run, or name the MPI rank the others wait
+  for.
 - [Waves that answer questions](docs/hdl.md#questions-the-waves-answer-x-sources-why-this-value-virtual-signals-pipelines):
   where an X comes from, why a signal has its value, virtual signals,
   valid/ready throughput, pipeline diagrams, failed assertions explained.

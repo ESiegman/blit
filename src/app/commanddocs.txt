@@ -133,6 +133,7 @@ Code actions, showing each edit first… -- Lists the language server's fixes an
 Command search -- Finds any command by a part of its name and runs it.
 Command search: find by keys -- Finds the command that a key you press belongs to.
 Comment or uncomment the lines -- Comments the lines out, or takes their comment signs away.
+Compare a variable across the MPI ranks… -- Shows an expression's value in every MPI rank being debugged, and which ranks differ.
 Compare compilers' assembly… -- Shows two compilers' assembly of the file in front side by side.
 Compare fixed point with floating point… -- Finds a Simulink model's or two CSV tables' signals that differ in fixed point, and from when.
 Compare the IR with another pass's… -- Shows the difference between the IR after any two compiler passes.
@@ -161,6 +162,7 @@ Connect the instance's ports to same-named signals -- Connects the ports the ins
 Connect to a server… -- Opens a folder on another machine over SSH, in a container or in a pod.
 Connect to an instrument (SCPI)… -- Opens a console to a bench instrument on the network, USB or a serial port.
 Continue backwards (rr) -- Runs backwards to the last breakpoint before this point.
+Continue every MPI rank -- Lets every MPI rank being debugged go on.
 Copy -- Copies the selection to the clipboard, or the cursor's line with nothing selected.
 Copy a link to this block -- Copies a link to the note's paragraph, list item or table at the cursor.
 Copy as WaveDrom -- Copies the waves on show as WaveDrom text.
@@ -647,6 +649,7 @@ Paste -- Pastes the clipboard's text, or a copied picture into a note.
 Paste the copy after, in its place -- Puts the clipboard entry after it in place of the text just pasted.
 Paste the copy before, in its place -- Puts the clipboard entry before it in place of the text just pasted.
 Paste the picture and link it -- Saves the clipboard's picture beside the note and puts in a link to it.
+Pause every MPI rank -- Pauses every MPI rank being debugged.
 Pause the CAN replay, or go on -- Pauses the CAN replay, or lets it go on.
 Pause the program being debugged -- Stops the running program where it is.
 Peek at the linked note -- Shows the linked note in a box without leaving the text.
@@ -737,6 +740,7 @@ Record the program until it fails (rr chaos mode) -- Runs the program under `rr`
 Record the program with rr -- Records a run of the program with `rr`, to debug it forwards and backwards later.
 Record the run from here, to step back (on or off) -- Has the debugger record from here on, so that you can step back to this point.
 Record the test until it fails (rr chaos mode) -- Runs the test under `rr` until it fails, and keeps that run to replay.
+Record where the MPI ranks wait… -- Runs an MPI program and records how long each rank waits for the others, then names the slow one.
 Redo -- Does again what was undone last.
 Redo the last change to files -- Does again the change to files on disk that was taken back last.
 Redo the layout change -- Makes the layout change taken back last again.
@@ -799,6 +803,7 @@ Run a regression… -- Runs a list of tests over many seeds and shows how each w
 Run a task in a clean environment… -- Runs a task in a fresh copy of the project, without your own settings and tools.
 Run all the MATLAB sections -- Runs every section of the MATLAB file, in order.
 Run all the cells -- Runs every cell of the notebook, in order.
+Run an MPI program, its output by rank… -- Runs an MPI program and shows each line with the rank that printed it.
 Run mutation testing (mutmut, mull) -- Changes the code in small ways and shows which changes no test notices.
 Run the CI run's failed jobs again -- Runs the jobs that failed in the CI run again.
 Run the HLS C simulation -- Runs the HLS function's C testbench.
@@ -1063,6 +1068,7 @@ Show the memory file as rows (.mem, .coe, $readmemh) -- Shows a memory file as r
 Show the memory protection map -- Shows which addresses may be read, written and run, from the MPU's or PMP's registers.
 Show the merge requests (GitLab) -- Lists the project's open GitLab merge requests.
 Show the messages -- Lists the last messages blit showed.
+Show the MPI ranks' output -- Shows the last MPI run's output by rank.
 Show the name at the cursor in the schematic -- Goes to the signal or instance at the cursor in the schematic.
 Show the network log -- Lists every request blit made to the network, with what asked for it.
 Show the next reference -- Shows the next of the tabs in the reference slot.
@@ -1156,6 +1162,7 @@ Show what this process is doing… -- Shows the stack of a running Python proces
 Show what to cut to break the cycles -- Lists the fewest lines to change so that no layers or files depend on each other in a ring.
 Show where the Profile tab's program's pipeline slots go (top-down) -- Says what holds the processor back: the front end, bad guesses, the back end or nothing.
 Show where the bytes are -- Shows how much of the board's flash and RAM each section, file and function takes.
+Show where the MPI ranks wait -- Shows the last recorded MPI run as a map of waiting time by rank and step.
 Show which interrupts and tasks share which globals -- Lists the global variables that interrupts and tasks share without protection.
 Show who includes this file -- Lists the files that include the one in front, directly or through others.
 Show why a concept or requires failed -- Shows the constraint that failed at the cursor's line as a tree of its parts.
@@ -1172,6 +1179,7 @@ Split below -- Splits the view and shows the file in front below as well.
 Split the cell at the cursor -- Splits the cell in two at the cursor.
 Split the list onto a line each, or join it -- Puts each item of the list or call at the cursor on a line of its own, or joins them again.
 Split the selection by a pattern… -- Splits the selection at each match of a pattern, with a caret on each part.
+Split this output by MPI rank -- Splits the labelled output in this tab by the rank that printed it.
 Split to the right -- Splits the view and shows the file in front on the right as well.
 Start another debugging session -- Starts a second debugging session beside the one under way.
 Start or continue debugging -- Starts the program in the debugger, or lets a stopped one run on.
@@ -1204,6 +1212,7 @@ Stop the board's RTT server -- Ends the server that reads the board's RTT channe
 Stop the build -- Stops the build or run under way.
 Stop the firmware when the design does… -- Stops the firmware in its debugger when a condition on the design's signals holds.
 Stop the logic and let go of the board -- Ends the logic running here and its link to the board.
+Stop the MPI run -- Stops the MPI program blit is running; what it recorded so far is kept.
 Stop the oscilloscope's capture -- Ends the capture from the oscilloscope.
 Stop the packet sequence -- Stops the packet sequence that is running.
 Stop the pipeline's step -- Stops the step that is running.
