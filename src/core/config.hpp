@@ -410,6 +410,7 @@ struct Config {
     bool python_plots = true;         // what Python processes blit starts show, in the Plots tab (appplots.cpp)
     bool python_activate = true;      // a terminal opened in a project with a venv has it activated (VIRTUAL_ENV, its bin first on the PATH)
     std::string matlab_release;       // the MATLAB a project uses: a release ("R2024b") or a MATLAB's folder; "" the PATH's, else the newest found
+    bool matlab_checks = true;        // blit's own checks of MATLAB files (arrays that grow in a loop, copies, a row and a column expanded, parfor and GPU code that will not run in parallel)
     bool matlab_session = true;       // a MATLAB kept running while a MATLAB file or project is open, which runs of `matlab -batch` are run in (no start of their own to wait for)
     bool notebook_reactive = false;   // a notebook cell that ran: the stale cells below it run too (as Pluto and marimo do)
     bool python_autoreload = true;    // a notebook's kernel imports again, before each cell, its folder's modules changed since (IPython's %autoreload 2)

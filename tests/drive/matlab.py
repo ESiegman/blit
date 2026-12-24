@@ -255,6 +255,26 @@ def test_figures(t):
     t.check("(blit_figures.m, written into blit's cache)", [h.replace(t.dir, "@") for h in helper], ["@/cache/matlab/blit_figures.m"])
 
 
+def test_checks(t):
+    """blit's own checks (appmatlabcheck.cpp), with no MATLAB: made as a file
+    is opened, and again as it is saved; %#ok, the setting, and Objective-C
+    let be."""
+    setup(t)
+    os.remove(t.path("bin/matlab"))
+    init = t.write("nomatlab.lua", INIT + "blit.opt.matlab.session = false\n")
+    t.write("q/grow.m", "function x = grow(n)\n  for k = 1:n\n    x(k) = k;\n  end\nend\n")
+    t.write("q/loop.m", "% Octave's too.\nfor k = 1:9\n  hold on\nendfor\nparfor k = 1:2:n\n  disp(k)\nendparfor\n")
+    t.write("q/objc.m", "#import <Foundation/Foundation.h>\nfor k = 1:n\nx(k) = k;\nend\n")
+    grow = "Checks grow.m 1 | file @/q/grow.m | >W 3:5 x grows each time round the loop, and MATLAB may copy all of it to make room: give it its full size before the loop, such as zeros(1, n)"
+    t.check("as it is opened", run(t, "frame;problemsdump", t.path("q/grow.m"), init=init).endswith(grow), True)
+    t.check("a script's parfor", "W 5:12 parfor counts whole numbers one after another, and this goes by 2" in run(t, "frame;problemsdump", t.path("q/loop.m"), init=init), True)
+    t.check("Objective-C's .m", "Checks" in run(t, "frame;problemsdump", t.path("q/objc.m"), init=init), False)
+    off = t.write("off.lua", INIT + "blit.opt.matlab.session = false\nblit.opt.matlab.checks = false\n")
+    t.check("blit.opt.matlab.checks = false", "Checks" in run(t, "frame;problemsdump", t.path("q/grow.m"), init=off), False)
+    got = run(t, "frame;key:down;key:down;key:end;text: %#ok<AGROW>;frame;key:cmd+s;frame;problemsdump", t.path("q/grow.m"), init=init)
+    t.check("accepted in the line, and saved: gone", ("Checks" in got, "%#ok<AGROW>" in open(t.path("q/grow.m")).read()), (False, True))
+
+
 def test_kept_running(t):
     # MATLAB kept running for the runs while a MATLAB file or project is
     # open (MATLAB takes its time to start): started in the background, and

@@ -59,6 +59,7 @@
 #include "apppr.hpp"
 #include "appnotebook.hpp"
 #include "appmatlab.hpp"
+#include "appmatlabcheck.hpp"
 #include "appplots.hpp"
 #include "apppython.hpp"
 #include "apphdl.hpp"
@@ -668,6 +669,7 @@ bool App::init(std::string* err) {
     if (file_ok && !pane_->doc->ed.path.empty()) recent_add(pane_->doc->ed.path, false);
     if (file_ok && !pane_->doc->ed.path.empty() && !is_remote(pane_->doc->ed.path)) watch_files();  // (heard of if another program writes it, as a file opened later is: not only once the window is focused)
     if (file_ok) hdl().hdl_list_check(pane_->doc->ed.path);  // (a Verilog file list given: its problems; a source: its checks)
+    if (file_ok) matlab_checks().look(pane_->doc->ed.path);  // (a MATLAB file: its checks)
     if (file_ok) bus_regs().agree_file(pane_->doc->ed.path, false);  // (a design's source or register map: the registers held against each other)
     script_started(!file_ok && !folder);
     if (later_file) open_path(opt_.file);
@@ -1270,6 +1272,7 @@ void App::remote_opened(Pane& p, Doc& d, bool fresh) {
         if (jumped && &d == pane_->doc) jump_landed();
     }
     if (script_) script_opened(d.id, fresh);
+    matlab_checks().look(d.ed.path);  // (a MATLAB file: its checks)
     if (rwatch_ && !rwatch_->root().empty() && d.given.empty()) rwatch_->file(d.ed.path);  // (heard as it is written there)
     snap_remote_opened(d);  // (unsaved changes kept when blit last ran: put back)
 }
@@ -1410,6 +1413,7 @@ bool App::open_path(const char* p, bool must_exist) {
     else if (script_) script_opened(pane_->doc->id, pane_->doc->disk_stamp == 0);  // (BufReadPost or BufNewFile, and FileType, at the next tick)
     if (pane_->doc->nb && !restoring_) markdown().open();  // (a notebook: drawn beside its script)
     hdl().hdl_list_check(p);  // (a Verilog file list: what it names that is not there, as problems, another machine's read there; a source: its checks)
+    matlab_checks().look(p);  // (a MATLAB file: its checks)
     bus_regs().agree_file(p, false);  // (and the registers held against each other)
     return true;
 }
@@ -1621,6 +1625,7 @@ bool App::save() {
         assembly().asm_saved(path);     // (its assembly made again)
         messages().saved(path);         // (the messages read by it: read again)
         hdl().hdl_list_check(path);  // (a Verilog file list: checked again)
+        matlab_checks().look(path);  // (a MATLAB file: checked again)
         bus_regs().agree_file(path, true);  // (a source, a header, a register map: the registers held against each other again)
         custom_insns().saved(path);  // (the custom instructions' description: its faults said, its header written again)
         kicad_probe().saved(path);    // (a board's drawing, a signal's way across it: read again)

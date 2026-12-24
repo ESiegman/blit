@@ -178,6 +178,7 @@ add_executable(blit
   appmarkdown.cpp
   appmessages.cpp
   appmatlab.cpp
+  appmatlabcheck.cpp
   appmatlabui.cpp
   appmca.cpp
   appmcuboot.cpp

@@ -898,6 +898,10 @@ if(BLIT_DEV)
   add_executable(blit_hdllint_test tests/hdllint_test.cpp src/editor/hdllint.cpp)
   target_link_libraries(blit_hdllint_test PRIVATE blit_core)
   add_test(NAME hdllint COMMAND blit_hdllint_test)
+  # blit's own checks of MATLAB code, each with a good and a bad example, and its reader (tests/matlabcheck_test.cpp, tests/matlab/checks/).
+  add_executable(blit_matlabcheck_test tests/matlabcheck_test.cpp src/editor/matlabcheck.cpp src/editor/matlabcode.cpp src/editor/matlabflow.cpp src/editor/matlabparfor.cpp src/editor/matlabshape.cpp)
+  target_link_libraries(blit_matlabcheck_test PRIVATE blit_core)
+  add_test(NAME matlabcheck COMMAND blit_matlabcheck_test ${CMAKE_SOURCE_DIR}/tests/matlab/checks)
   # blit's own checks of a design's logic, each with a good and a bad example in SystemVerilog and VHDL (tests/rtlcheck_test.cpp).
   add_executable(blit_rtlcheck_test tests/rtlcheck_test.cpp src/editor/hdlindex.cpp src/editor/vhdlindex.cpp src/editor/hdlexpr.cpp src/editor/hdltokens.cpp src/editor/rtlmodel.cpp src/editor/rtlverilog.cpp src/editor/rtlvhdl.cpp src/editor/rtlcheck.cpp)
   target_link_libraries(blit_rtlcheck_test PRIVATE blit_core)
