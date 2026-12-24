@@ -27,6 +27,7 @@
 #include "json.hpp"
 #include "lsp.hpp"
 #include "notelinks.hpp"
+#include "noteshere.hpp"
 #include "notesdb.hpp"
 #include "notesindex.hpp"
 #include "scan.hpp"
@@ -1077,6 +1078,15 @@ int notes(const char* top, int n) {
             for (const char* typed : {"", "n", "note 7", "nt99", "zzz"}) timed(("notes_complete_ms " + std::string(*typed ? typed : "(nothing)")).c_str(), [&] { sum += note_complete(names, typed, 100).size(); });
             timed("notes_backlinks_ms", [&] { sum += notes_db->links_to("topic 0/note 7.md", names).size(); });
             timed("notes_mentions_ms", [&] { sum += notes_db->mentions("topic 0/note 7.md", names, 200, &more).size(); });
+            // What the Notes tab asks as the cursor comes to rest: a name few notes have, one that all do, and a tag.
+            for (const char* name : {"nt99_x", "Note"}) {
+                NotePlace place;
+                place.path = "/src/lexer.cpp";
+                place.tags = {"topic1"};
+                note_place_code(&place, name, 0, {}, "cpp");
+                std::vector<NoteHere> about;
+                timed(("notes_here_ms " + std::string(name)).c_str(), [&] { (void)notes_db->here(place, NoteNames({}, dir), &about), sum += about.size(); });
+            }
             timed("notes_rename_finds_ms", [&] {
                 const NoteMoved how = note_moved(infos, {{"topic 0/note 7.md", "topic 1/renamed.md"}}, dir);
                 notes_db->each_link([&](const std::string& in, const NoteLink& l) { sum += note_link_moved(l, in, how); });

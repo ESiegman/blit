@@ -15,6 +15,7 @@
 
 #include "fsio.hpp"
 #include "notelinks.hpp"
+#include "noteshere.hpp"
 #include "statedb.hpp"
 #include "strutil.hpp"
 #include "vfs.hpp"
@@ -663,6 +664,81 @@ std::vector<NoteHit> NotesDb::mentions(const std::string& path, const NoteNames&
     });
     std::ranges::stable_sort(out, {}, &NoteHit::path);
     return out;
+}
+
+bool NotesDb::here(const NotePlace& place, const NoteNames& names, std::vector<NoteHere>* out) {
+    out->clear();
+    if (place.path.empty()) return true;
+    // The notes with a link that may be to it, then those with its names in
+    // them, each read once.
+    std::vector<std::string> called = place.note.empty() ? std::vector<std::string>{std::string(path_base(place.path))} : std::vector<std::string>{place.title()};
+    std::vector<std::string> said = note_place_file_names(place);
+    if (const i32 me = place.note.empty() ? -1 : names.at(place.note); me >= 0)
+        for (const std::string& a : names.notes()[static_cast<u32>(me)].aliases) called.push_back(a), said.push_back(a);
+    for (const NotePlaceName& n : place.names) said.push_back(n.text);
+    std::string links = "instr(l.target, '%')", words;
+    std::vector<StateValue> args{place.note};
+    for (const std::string& c : called) links += " OR instr(lower(l.target), ?)", args.emplace_back(str_lower(c));
+    for (const std::string& s : said) {
+        if (std::ranges::none_of(s, [](char c) { return std::isalnum(static_cast<unsigned char>(c)) || (c & 0x80); })) continue;
+        std::string quoted;
+        for (const char c : s) quoted += c == '"' ? "\"\"" : std::string(1, c);
+        words += (words.empty() ? "\"" : " OR \"") + quoted + "\"";
+    }
+    std::unordered_map<std::string, size_t> at;
+    std::vector<std::pair<std::string, std::string>> tags;  // (in small letters; the note that gave it)
+    for (const std::string& t : place.tags) tags.emplace_back(t, std::string());
+    std::set<i64> read;
+    const auto one = [&](const StateRow& r) {
+        if (!read.insert(r[0].integer()).second) return true;
+        const std::string &path = r[1].text(), &body = r[3].text();
+        const Note note = note_read(body);
+        const std::vector<NoteReason> why = note_reasons(note, body, path, place, names);
+        if (why.empty()) return true;
+        at[path] = out->size();
+        NoteHere& h = out->emplace_back();
+        h.path = path, h.modified = r[2].integer();
+        for (const NoteReason& w : why) {
+            NoteHit hit;
+            hit.path = path;
+            h.hits.push_back({w.why, w.what, {}, w.from == w.to ? hit : hit_at(path, body, w.line, w.from, w.to)});
+        }
+        if (place.note.empty() && why[0].why <= NoteWhy::kLinksFile)
+            for (const NoteTag& t : note.tags)
+                if (std::string low = str_lower(t.name); std::ranges::none_of(tags, [&](const auto& k) { return k.first == low; })) tags.emplace_back(std::move(low), std::string(note_title(path)));
+        return true;
+    };
+    if (!db_->query("SELECT n.id, n.path, n.modified, w.body FROM notes n JOIN words w ON w.rowid = n.id WHERE n.path <> ? AND n.id IN (SELECT l.note FROM links l WHERE " + links + ")", args, one)) return false;
+    if (!words.empty() &&
+        !db_->query("SELECT n.id, n.path, n.modified, w.body FROM words w CROSS JOIN notes n ON n.id = w.rowid WHERE words MATCH ? AND n.path <> ? ORDER BY w.rank LIMIT ?", {words, place.note, static_cast<i64>(kMostNaming)}, one))
+        return false;
+    std::vector<NoteHere> tagged;
+    std::unordered_map<std::string, size_t> tagged_at;
+    for (const auto& [tag, from] : tags) {
+        // (With the tag, or one nested in it; a note once for each.)
+        const bool ok = db_->query("SELECT n.path, n.modified, min(t.name) FROM tags t JOIN notes n ON n.id = t.note WHERE (t.key = ? OR substr(t.key, 1, length(?) + 1) = ? || '/') AND n.path <> ? GROUP BY n.id", {tag, tag, tag, place.note},
+                                   [&](const StateRow& r) {
+                                       const std::string& path = r[0].text();
+                                       NoteHereHit h{NoteWhy::kTag, r[2].text(), from, {}};
+                                       h.at.path = path;
+                                       if (const auto it = at.find(path); it != at.end()) {
+                                           // (Not what the note itself gave.)
+                                           if (from != note_title(path)) (*out)[it->second].hits.push_back(std::move(h));
+                                           return true;
+                                       }
+                                       const auto [it, fresh] = tagged_at.try_emplace(path, tagged.size());
+                                       if (fresh) tagged.push_back({path, r[1].integer(), {}});
+                                       tagged[it->second].hits.push_back(std::move(h));
+                                       return true;
+                                   });
+        if (!ok) return false;
+    }
+    std::ranges::stable_sort(tagged, [](const NoteHere& a, const NoteHere& b) { return std::tuple(b.hits.size(), b.modified, a.path) < std::tuple(a.hits.size(), a.modified, b.path); });
+    if (tagged.size() > kMostTagged) tagged.resize(kMostTagged);
+    std::ranges::move(tagged, std::back_inserter(*out));
+    // The strongest reason first; of those, the notes changed last.
+    std::ranges::stable_sort(*out, [](const NoteHere& a, const NoteHere& b) { return std::tuple(a.hits[0].why, b.modified, a.path) < std::tuple(b.hits[0].why, a.modified, b.path); });
+    return true;
 }
 
 }  // namespace blit

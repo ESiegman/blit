@@ -145,6 +145,10 @@ std::vector<u32> note_cell_cuts(std::string_view text, const NoteCell& cell);
 bool note_file(std::string_view path);
 std::string_view note_title(std::string_view path);
 
+// How long the tag's name at s's start is (letters of any language, digits,
+// _ and -, parts between single slashes; a letter somewhere: #12 is not one).
+size_t note_tag_length(std::string_view s);
+
 // What an effort: says, in minutes ("1h30m", "45m", "1.5h"); 0: it is none.
 u32 note_effort(std::string_view s);
 

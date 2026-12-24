@@ -21,6 +21,7 @@
 #include "appcite.hpp"
 #include "appexport.hpp"
 #include "appnotelinks.hpp"
+#include "appnoteshere.hpp"
 #include "apppicturelink.hpp"
 #include "appnotes.hpp"
 #include "applog.hpp"
@@ -60,6 +61,7 @@ BLIT_COMMANDS(Docs, 1500) {
     cmds.own("Peek at the linked note", {}, [this] { note_links().peek_here(); }).needs |= kNeedText;
     cmds.own("Show the links to this note", {}, [this] { note_links().links_show(); });
     cmds.own("Show the notes' tags", {}, [this] { note_links().tags_show(); });
+    cmds.own("Show the notes about this place", {}, [this] { panel_show_named("Notes"); });
     cmds.own("Rename or move this note\xE2\x80\xA6", {}, [this] { note_links().rename(); }).needs |= kNeedText;
     cmds.own("Download a DevDocs set\xE2\x80\xA6", {}, [this] { dev_docs().choose(); });
     cmds.own("Search the docsets\xE2\x80\xA6", {}, [this] { docset_pages().search(); });
@@ -150,6 +152,21 @@ BLIT_PANEL(Tags, 920) {
     };
     tab.wheel = [this](float dy) { note_links().panel_wheel(NoteLinksFeature::kTags, dy); };
     tab.draw = [this](PanelDraw& d) { note_links().panel_draw(NoteLinksFeature::kTags, d.box, d.focus); };
+}
+
+// The side panel's Notes tab: the notes about the file in front and what the
+// cursor is in, and why (appnoteshere.cpp). In every window.
+BLIT_PANEL(Notes, 1200) {
+    tab.icon = 0xF02D;  // (a book)
+    tab.mark = "N";
+    tab.gen = [this] { return std::array<u64, 2>{notes_here().gen(), 0}; };
+    tab.key = [this](const SDL_KeyboardEvent& k) { return notes_here().key(k); };
+    tab.click = [this](int row, int, const SDL_MouseButtonEvent& b) {
+        notes_here().click(row, b);
+        return true;
+    };
+    tab.wheel = [this](float dy) { notes_here().wheel(dy); };
+    tab.draw = [this](PanelDraw& d) { notes_here().draw(d.box, d.focus); };
 }
 
 }  // namespace blit

@@ -1776,6 +1776,8 @@ bool PdfTabs::locked(const PdfView& v) { return v.locked; }
 
 int PdfTabs::pages(const PdfView& v) { return v.state == PdfView::kReady && !v.locked ? static_cast<int>(v.pages.size()) : 0; }
 
+int PdfTabs::page(const PdfView& v) { return pages(v) ? v.current_page() : -1; }
+
 void PdfTabs::show(PdfView& v, int page, const std::string& find) {
     if (!find.empty()) {
         v.finding = true;

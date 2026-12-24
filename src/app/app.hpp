@@ -95,6 +95,7 @@ class LibraryFeature;
 class CiteFeature;
 class ExportFeature;
 class NoteLinksFeature;
+class NotesHereFeature;
 class PictureLinkFeature;
 class NotesFeature;
 class HexDiffFeature;
@@ -2062,6 +2063,7 @@ private:
     LibraryFeature& doc_library();
     NotesFeature& notes();
     NoteLinksFeature& note_links();
+    NotesHereFeature& notes_here();
     CiteFeature& cites();
     PictureLinkFeature& picture_links();
     ExportFeature& exports();

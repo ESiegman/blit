@@ -218,6 +218,8 @@ src/editor/notesindex.*     that index kept current off the main thread (the fol
 src/app/appnotes.cpp        "Find in notes…" and the notes' other commands, the notes folder's index started when first asked for, the Notes window opened or handed to
 src/app/appnotelinks.cpp    links between notes: completed, followed (the note made), peeked at, rewritten when a note moves; the Links and Tags tabs
 src/app/appnotetasks.cpp    the Notes window's Tasks tab: every note's tasks, drawn, ticked in their notes
+src/editor/noteshere.*      the notes about where the cursor is: what a note has to say to be listed, the rows, those hidden
+src/app/appnoteshere.cpp    the side panel's Notes tab: the cursor followed, the index asked once it is at rest
 src/app/appmarkdown.cpp     the Markdown preview's tab: drawn again as the file changes, following its cursor, links, pictures
 src/app/appimage.cpp        pictures: read on threads of their own and put on the GPU; an image file's tab (zoom, move)
 src/gpu/picture.h           image files and PDF pages read into pixels (C); src/gpu/picture_mac.m does it with macOS's ImageIO and CoreGraphics,

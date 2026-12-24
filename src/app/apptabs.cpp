@@ -11,6 +11,7 @@
 #include "app.hpp"
 #include "appcommands.hpp"
 #include "appbookmarks.hpp"
+#include "appnoteshere.hpp"
 #include "appdebug.hpp"
 #include "appplugins.hpp"
 #include "applsp.hpp"
@@ -423,6 +424,7 @@ bool App::tab_close(size_t i, bool force, bool quit_if_last) {
 // old name go by the new one.
 void App::renamed_on_disk(const std::string& from, const std::string& to) {
     bookmarks().renamed(from, to);
+    notes_here().renamed(from, to);
     for (const std::unique_ptr<Pane>& p : panes_)
       for (const std::shared_ptr<Doc>& d : p->docs) {
         if (d->ed.path.empty()) continue;

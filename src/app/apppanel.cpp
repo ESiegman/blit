@@ -656,13 +656,13 @@ void App::panel_reveal_path(const std::string& path) {
     panel_reveal();
 }
 
-// (The Notes window: Files, Problems, Git and Bookmarks, not the tabs of building,
+// (The Notes window: Files, Problems, Git, Bookmarks and Notes, not the tabs of building,
 // debugging and boards; and the notes' own, which a code window has not.)
 bool App::panel_tab_here(u32 tab) const {
     if (tab >= side_->plugin_tab()) return true;
     const std::string& name = side_->tabs[tab].name;
     if (name == "Links" || name == "Tags" || name == "Tasks") return opt_.notes;
-    return !opt_.notes || name == "Files" || name == "Problems" || name == "Git" || name == "Bookmarks";
+    return !opt_.notes || name == "Files" || name == "Problems" || name == "Git" || name == "Bookmarks" || name == "Notes";
 }
 
 // Every tab, in the bar's order: the built-in ones, then the plugins' (their ids).

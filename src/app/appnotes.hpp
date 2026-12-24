@@ -90,6 +90,7 @@ public:
     std::string made_note(const std::string& file, std::string* why, NoteStart* start = nullptr, const std::string& from = {});
     // Told, on the main thread, when the index says something else.
     std::function<void()> on_changed;
+    u64 index_gen() const { return index_gen_; }  // (another number each time it does)
 
     bool busy() const;  // (the tests: something is being read, or asked)
     std::string dump(const std::string& what);
@@ -156,7 +157,7 @@ private:
     std::unique_ptr<NotesIndex> index_;
     std::weak_ptr<Box> box_;
     mutable std::string real_of_, real_;  // (inside: the notes folder, and with every link in it followed)
-    u64 asked_ = 0;
+    u64 asked_ = 0, index_gen_ = 0;
     u64 waiting_ = 0, waits_ = 0;  // (ask_read's last question, still to be answered; how many there have been)
 };
 

@@ -3,7 +3,7 @@
 // folder: each file's undo history kept between sessions (appundo.cpp) and
 // the changes to many files kept for undoing and redoing them
 // (appfiletx.cpp), how often commands are run and the answers given to
-// questions (appcmduse.cpp), the bookmarks (appbookmarks.cpp). Each project's, state.db beside the project's other
+// questions (appcmduse.cpp), the bookmarks (appbookmarks.cpp), the notes hidden (appnoteshere.cpp). Each project's, state.db beside the project's other
 // state (project_state): the runs kept for "Where did this file come
 // from?" (appprov.cpp), and the Recent Runs feed with the numbers kept at
 // each commit (runfeed.hpp). Their schemas (migrations, each moving in what was
@@ -18,8 +18,8 @@ namespace blit {
 // blit's own: undo (each file's history, 64 MB in all), file_tx (changes
 // to files, the last 200 and 64 MB), command_use (how often each command is
 // run, 2,000 commands) and ask_history (answers given to questions, the last
-// 2,000 and 1 MB), 192 MB for the whole file; and bookmarks (bookmarks.hpp),
-// all of them. The undo
+// 2,000 and 1 MB), 192 MB for the whole file; bookmarks (bookmarks.hpp) and
+// notes_hidden (noteshere.hpp), all of them. The undo
 // files kept before in `old_undo_dir` (one a file, named by a hash of its
 // path) are moved in, and their folder taken away; so is `old_commands`, the
 // file that had the commands run lately.
