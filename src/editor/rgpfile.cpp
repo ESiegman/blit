@@ -478,7 +478,7 @@ bool read_rgp_trace(std::string_view bytes, std::stop_token stop, TraceIndex* ou
             if (!w.did.empty()) {
                 if (traced < 0) traced = static_cast<i32>(out->track("Engine " + std::to_string(s.engine) + "'s instructions", -1, TraceKind::kGroup, 11 + 2 * static_cast<u32>(si)));
                 auto slot = slots.find(key);
-                if (slot == slots.end()) slot = slots.emplace(key, out->track(place + " wave " + std::to_string(key & 255), traced, TraceKind::kThread, key)).first;
+                if (slot == slots.end()) slot = slots.emplace(key, out->track("Wave " + std::to_string(key & 255) + ", " + place, traced, TraceKind::kThread, key)).first;
                 std::ranges::stable_sort(w.did, {}, &Issued::at);
                 u64 waited = 0;
                 const auto rest = [&](size_t row, u64 from, u64 until) {

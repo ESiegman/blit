@@ -68,7 +68,7 @@ static void frame() {
     check("a SIMD's waves", track(t, "WGP 0 SIMD 0"),
           "100-184 1 Draw indexed (wave slot 0, 84 clocks (33.6 ns), 5 instructions, waiting 92.9% of it)\n"
           "224-424 2 Dispatch (wave slot 0, 200 clocks (80 ns))\n224-424 2 Dispatch (wave slot 1, 200 clocks (80 ns))\n");
-    check("the traced wave", track(t, "WGP 0 SIMD 0 wave 0", false), "100-110 waiting for its first instruction\n110-111 scalar memory\n112-113 wait or hint\n113-162 waiting\n162-163 vector\n163-164 vector\n164-166 memory\n166-184 waiting after memory\n");
+    check("the traced wave", track(t, "Wave 0, WGP 0 SIMD 0", false), "100-110 waiting for its first instruction\n110-111 scalar memory\n112-113 wait or hint\n113-162 waiting\n162-163 vector\n163-164 vector\n164-166 memory\n166-184 waiting after memory\n");
     a.waits = close(a.waits);
     has("the page", a.waits, "2 draws and dispatches ran as 10 waves");
     has("the waits by kind", a.waits, "| wait or hint | 2 | 2 |");
@@ -93,7 +93,7 @@ static void real(const std::string& name, const std::string& gpu, const std::str
     has(name + ": its instructions", a.waits, "| vector |");
     const auto& tr = t.tracks();
     check(name + ": its units", std::ranges::any_of(tr, [&](const TraceTrack& x) { return x.name.starts_with(unit + " "); }));
-    check(name + ": its waves' own", std::ranges::any_of(tr, [&](const TraceTrack& x) { return x.name.contains(" wave "); }));
+    check(name + ": its waves' own", std::ranges::any_of(tr, [&](const TraceTrack& x) { return x.name.starts_with("Wave "); }));
 }
 
 static void unread() {
