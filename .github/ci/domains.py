@@ -97,7 +97,7 @@ DOMAINS = {
     # The build: what the folder builds and runs (run.json, tasks.json,
     # other tools' files, the SDKs, a project's environment), the simulator
     # a task runs.
-    "build": "jsproject compiledb build cargo buildkeep buildlist buildsdk cmakeproj ninjalog ninjaprogress vscode projenv simrun tclread",
+    "build": "jsproject compiledb build cargo buildkeep buildlist buildsdk buildzephyr sdkfind zephyrproj boardfind cmakeproj ninjalog ninjaprogress vscode projenv simrun tclread",
     # The board as blit reaches it: its probes, flash tools, serial ports,
     # RTT, SVD and core registers, CMSIS packs, the agent's pumps and
     # loopback sockets.
@@ -110,7 +110,8 @@ DOMAINS = {
     # binarchive, binimage) and looked into, a tab for each question.
     "binary": """binfile binelf binmacho binarchive binimage bininspect bintabs binhex binsymbols binsizes bincode
         binbreak bindebug debuginfo debugshare debugsplit dwarfwords
-        bincompare binabi binabigail binabicc binabicommit binabitab appbinary appbinabi appbinsize""",
+        bincompare binabi binabigail binabicc binabicommit binabitab bincontents binchecks binparts
+        checksum storedcheck partslist partspackages partsexport appbinary appbinabi appbinsize""",
     "fpga": """hdllint vivadoproj hdlblocks hdlexpr hdlindex hdlnet hdlpkg hdltokens hdlyosys vhdlindex
         checkpointdesign simcheckpoint vcdsplice appcheckpoint
         rtlcheck rtlmodel rtlverilog rtlvhdl vendornet vendornetedif vendornetverilog netview appnetlist
@@ -130,9 +131,9 @@ DOMAINS = {
     # The terminals and the tabs of their kind: a serial port's, a board's
     # stream, the shell's integration.
     "terminal": "termtabs shellint streamtab serialtab linktab appterm.hpp appterms",
-    "embedded": """provlog packet packetlink packetrun bustiming apppackets appbustiming can cankcd canbits canreplay j1939 ble blehelper cbor smp smpsession flashwear flashwearlfs flashwearesp flashweardraw appdeviceupdate appflashwear usbdesc espparts ulp mcuboot secboot trustzone irqshare
-        energy memmap memmapdraw memmapld flashlayout flashparts flashfind regionuse handoff handoffxsa handofflitex softcore softproj psinit apphandoff lfs fsimage kicad spice wokwi fwlibs misra appactions appble appcan appcanreplay appemb appesp
-        appfirmware appflash appflashlayout appfsimage appfwimage appfwlibs appioc appirqshare appitrace appkconfig appkicad
+    "embedded": """provlog packet packetlink packetrun bustiming apppackets appbustiming can cankcd canbits canreplay j1939 ble blehelper cbor smp smpsession flashwear flashwearlfs flashwearesp flashweardraw appdeviceupdate appflashwear appflashdump dumpplace usbdesc espparts ulp mcuboot secboot trustzone irqshare
+        energy memmap memmapdraw memmapld flashlayout flashparts flashfind regionuse handoff handoffxsa handofflitex softcore softproj psinit apphandoff lfs fsimage kicad kicadpcb kicadlink boardsketch signalchain fwpins spice wokwi fwlibs misra appactions appble appcan appcanreplay appemb appesp
+        appfirmware appflash appflashlayout appfsimage appfwimage appfwlibs appioc appirqshare appitrace appkconfig appkicad appkicadprobe
         applfs appmcuboot appmemmap appmisra apppacks apppins apppio appppk2 appprobe appbram appchip appregs apprtos apprtt appscpi apposcilloscope apprails
         appsecboot appserial appspice appsysview apptrustzone appulp appusbdesc appdevices apphwscripts appwokwi appcapture
         appprov appstreamhealth""",

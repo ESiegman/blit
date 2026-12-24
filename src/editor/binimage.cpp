@@ -71,6 +71,15 @@ FwImage bin_image(const BinFile& f) {
     return img;
 }
 
+std::vector<BinPiece> bin_pieces(const BinFile& f) {
+    const bool written = f.format == "Intel HEX" || f.format == "S-record" || f.format == "UF2";
+    if (f.bytes && !written) return {{"", 0, *f.bytes}};
+    std::vector<BinPiece> out;
+    for (const BinSection& s : f.sections)
+        if (!s.bytes.empty()) out.push_back({s.name, s.addr, s.bytes});
+    return out;
+}
+
 bool map_is(std::string_view name, std::string_view head) {
     if (!name.ends_with(".map")) return false;
     const std::string_view line = head.substr(head.find_first_not_of(" \r\n") == std::string_view::npos ? head.size() : head.find_first_not_of(" \r\n"));

@@ -27,6 +27,10 @@ add_library(blit_core STATIC
   dot.cpp
   dwarf.cpp
   editor.cpp
+  dumpesp.cpp
+  dumpflash.cpp
+  dumpimage.cpp
+  dumpserver.cpp
   elf.cpp
   elfdiff.cpp
   encoding.cpp

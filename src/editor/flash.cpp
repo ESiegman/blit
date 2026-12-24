@@ -11,6 +11,7 @@
 #include "json.hpp"
 #include "remote.hpp"
 #include "strutil.hpp"
+#include "zephyrproj.hpp"
 
 namespace blit {
 
@@ -119,6 +120,11 @@ constexpr FlashTool kTools[] = {
     // sets a Zynq's processor system up. A pipe: its output is flushed
     // line by line, not checked against a real one (AMD's licence).
     {"xsdb", {"xsdb", ""}, kPipe, "program", {"${image}"}},
+    // Zephyr's west (v4.4, scripts/west_commands/run_common.py): what the
+    // build made written with one of the runners its board has, told which
+    // probe where one was chosen; --skip-rebuild, as blit has built it. A
+    // terminal: it runs the vendor's own tool, whose bars are drawn there.
+    {"west", {"west", ""}, kPty, "flash", {"flash", "-d ${dir}", "--skip-rebuild", "-r ${runner}", "${probe}"}},
 };
 
 // The UF2 copy, run where the board is: the .uf2 written to the volume a
@@ -800,6 +806,11 @@ FlashPlan flash_plan(const Board& b, const std::string& tool_name, const std::st
         if (image.parts.size() > 1) return plan.why = "pgrcmd runs one chain file (.xcf)", plan;
         vars = {{"xcf", word(first.path)}};
         mode = FlashMode::kSram;  // (what it writes is the .xcf's to say)
+    } else if (tool_name == "west") {
+        if (b.west.build.empty()) return plan.why = "west needs the build to flash: the board's west.build, its build folder", plan;
+        const std::string runner = zephyr_runner_for(b, false);
+        vars = {{"dir", word(b.west.build)}, {"runner", word(runner)}, {"probe", zephyr_probe_words(runner, b)}};
+        same += "|" + b.west.build + "|" + runner;
     } else if (tool_name == "xsdb") {
         if (mode == FlashMode::kFpgaFlash) return plan.why = "xsdb programs the FPGA only until its power goes: Vivado or openFPGALoader writes its flash", plan;
         vars = {{"image", word(first.path)}};
@@ -866,6 +877,7 @@ FlashPlan flash_plan(const Board& b, const std::string& tool_name, const std::st
         for (const auto& [status, words] : kPgrcmdCodes) cmd += " " + std::to_string(status) + ") echo " + sh_word("pgrcmd: " + std::string(words) + " (return code " + std::to_string(status - 256) + ")") + ";;";
         cmd += " esac; exit $s";
     }
+    if (tool_name == "west" && !b.west.base.empty()) cmd = "ZEPHYR_BASE=" + sh_word(b.west.base) + " " + cmd;  // (in no workspace: whose Zephyr)
     plan.shown = cmd;
     if (!script.empty()) {  // (J-Link's command file, Vivado's Tcl, made for the run and gone after, with what was written beside it: Vivado's .mcs and .prm)
         std::string lines;

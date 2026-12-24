@@ -15,11 +15,13 @@
 #include <functional>
 
 #include "app.hpp"
+#include "appcrash.hpp"
 #include "perfhud.hpp"
 #include "appcommands.hpp"
 #include "appterm.hpp"
 #include "apptermdock.hpp"
 #include "appdebug.hpp"
+#include "appflashdump.hpp"
 #include "appserial.hpp"
 #include "apppython.hpp"
 #include "apptcl.hpp"
@@ -218,6 +220,8 @@ void App::term_sync() {
             if (!n.printed.empty()) forwards().ports_printed(TermTabs::host(v), std::move(n.printed));  // (there: addresses its programs printed, offered)
             if (n.sanitizer)  // (a sanitizer's report in a shell's output: its stacks offered as problems)
                 notify_act("A sanitizer's report in " + d.title, 0, "Read it as problems", [this, id = d.id] { terms().report_problems(id); });
+            for (std::string& c : n.cores) crash_decode().core_came(std::move(c));  // (a core dump in it: kept, and offered to the debugger)
+            for (const FlashDumpSaid& s : n.flash_dumps) flash_dump().said(s);  // (one it keeps in its flash: offered to be read)
             if (n.follow) {  // (a follow-file tab's: the problems in its lines under its name in the Problems tab; its end said, its tab kept)
                 if (n.found_new) builds().build_crashes(d.id, d.title, std::move(n.found));
                 if (n.ended && !d.term_closed) {

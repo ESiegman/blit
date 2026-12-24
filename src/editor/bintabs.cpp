@@ -23,7 +23,7 @@ class Overview : public BinTab {
 public:
     using BinTab::BinTab;
 
-    std::string keys() const override { return "Enter opens a library, a member or a range's bytes \xC2\xB7 r reads the file again \xC2\xB7 Tab or 1-9 another tab"; }
+    std::string keys() const override { return "Enter opens a library, a member or a range's bytes \xC2\xB7 r reads the file again \xC2\xB7 Tab or 1-9 and 0 another tab"; }
 
     void fill(BinPage& p) override {
         const BinFile& f = *v_.file;
@@ -171,7 +171,7 @@ class Sections : public BinTab {
 public:
     using BinTab::BinTab;
 
-    std::string keys() const override { return "Enter its bytes \xC2\xB7 d its instructions \xC2\xB7 y its symbols \xC2\xB7 s sorts \xC2\xB7 / filters \xC2\xB7 T as a table"; }
+    std::string keys() const override { return "Enter its bytes \xC2\xB7 d its instructions \xC2\xB7 y its symbols \xC2\xB7 c its checksums \xC2\xB7 s sorts \xC2\xB7 / filters \xC2\xB7 T as a table"; }
 
     void show(const BinGoal& g) override {
         if (g.what == BinGoal::kSection) chosen_ = g.index, filter_.clear(), goto_ = true;
@@ -223,12 +223,13 @@ public:
             v_.host.ask("Filter the sections by name (nothing: all)", filter_, [this](const std::string& typed) { filter_ = typed, v_.refresh(BinView::kHead); });
             return true;
         }
-        if (k.key != BinKey::kEnter && k.key != 'd' && k.key != 'y' && k.key != 'x') return false;
+        if (k.key != BinKey::kEnter && k.key != 'c' && k.key != 'd' && k.key != 'y' && k.key != 'x') return false;
         if (k.ref >= f.sections.size()) return true;
         const BinSection& s = f.sections[k.ref];
         chosen_ = k.ref;
         if (k.key == 'y') v_.show("Symbols", {BinGoal::kSection, k.ref, 0, 0});
         else if (s.bytes.empty()) v_.host.say(s.name + (s.use == BinSection::kZeroed ? " takes no room in the file: it is zeroed when the program starts" : " has no bytes in the file"), 1);
+        else if (k.key == 'c') v_.show("Checksums", {BinGoal::kSection, k.ref, 0, 0});
         else if (k.key != 'd') v_.show("Hex", {BinGoal::kSection, k.ref, 0, 0});
         else if (s.use != BinSection::kCode && s.use != BinSection::kOther) v_.host.say(s.name + " holds no instructions", 1);
         else v_.show("Instructions", {BinGoal::kSection, k.ref, 0, 0});

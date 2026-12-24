@@ -292,6 +292,12 @@ std::vector<const ArchiveEntry*> archive_folder(const Archive& a, std::string_vi
 bool archive_take(const Archive& a, const ArchiveEntry& e, std::string* out, std::string* why) {
     out->clear();
     if (e.dir) return *why = e.path + " is a folder", false;
+    if (!e.link.empty()) return *why = e.path + " is a link to " + e.link, false;
+    if (a.take) {
+        if (!a.take(e, out, why)) return false;
+        if (out->size() > e.size) return out->clear(), *why = "damaged at " + e.path, false;  // (more than it was counted as)
+        return true;
+    }
     const std::string& b = a.bytes;
     if (a.kind != "zip") {  // (a tar's bytes are as they are)
         if (e.at > b.size() || e.size > b.size() - e.at) return *why = "cut short", false;
@@ -345,6 +351,7 @@ std::vector<std::pair<const ArchiveEntry*, std::string>> archive_part(const Arch
     const size_t slash = under.rfind('/');
     const size_t cut = under.empty() ? 0 : slash == std::string_view::npos ? 0 : slash + 1;  // (what is above it: not kept)
     for (const ArchiveEntry& e : a.entries) {
+        if (!e.link.empty()) continue;
         if (!under.empty() && e.path != under && !(e.path.size() > under.size() && e.path.starts_with(under) && e.path[under.size()] == '/')) continue;
         // (Nothing that would land outside the folder.)
         const std::string_view p = e.path;

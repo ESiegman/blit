@@ -6,8 +6,10 @@
 
 #include <algorithm>
 #include <cmath>
+#include <set>
 #include <utility>
 
+#include "archive.hpp"
 #include "bininspect.hpp"
 #include "build.hpp"
 #include "buildscan.hpp"
@@ -43,7 +45,7 @@ BinSource disk_of() {
 
 std::shared_ptr<const BinFile> read_file(const std::string& path, std::string* why, std::stop_token stop) {
     BinInput in;
-    in.path = path, in.name = base_of(path), in.disk = disk_of();
+    in.path = path, in.name = base_of(path), in.disk = disk_of(), in.any = true;
     std::string bytes;
     if (!fs_read_whole(path, &bytes, why, kMostFile, stop)) return nullptr;
     in.bytes = std::make_shared<const std::string>(std::move(bytes));
@@ -175,7 +177,88 @@ struct BinaryFeature::Tab : BinHost {
     void earlier() override { f.abi_commit(path); }
     void problems(const std::string& title, std::vector<BuildProblem> found) override { f.panels_.problems(&f.abi_problems_[path], title, std::move(found)); }
 
+    void open_bytes(const std::string& part, std::shared_ptr<const std::string> bytes, const std::string& tab) override {
+        const std::string full = name + "/" + part;
+        // (A folder for each file it is out of, so that two of one name do not meet.)
+        const std::string to = scratch() + "/" + hex_u64(std::hash<std::string>{}(path.empty() ? name : path)) + "/" + part;
+        work([&f = f, full, part, to, bytes = std::move(bytes), tab](std::stop_token) -> std::function<void()> {
+            BinInput in;
+            std::string why;
+            in.name = part, in.bytes = bytes, in.any = !tab.empty();
+            if (const std::shared_ptr<const BinFile> file = bin_read(std::move(in), &why))
+                return [&f, full, file, tab] {
+                    f.open_read(full, file, [tab](BinView& v) {
+                        if (!tab.empty() && v.tab(tab)) v.show(tab);
+                    });
+                };
+            const bool ok = fs_mkdirs(parent_of(to), &why) && fs_write(to, *bytes, &why);
+            return [&f, full, to, ok, why] {
+                if (!ok) return f.status_.notify("Could not take out " + full, 2, why);
+                if (!f.docs_.open_file(to, true)) return;
+                if (Doc* const d = f.docs_.front_doc()) d->read_only = true;  // (a copy: what is written to it would not reach the image)
+                f.status_.notify("Opened from " + path_of(full) + ", read only");
+            };
+        });
+    }
+    void extract(const std::string& what, std::shared_ptr<const Archive> files, const std::string& under) override {
+        const std::string beside = path.empty() ? f.workspace_.build_root() : parent_of(path);
+        std::string folder(path_base(what));
+        folder = folder.substr(0, folder.find('.')) + "-files";
+        f.status_.ask_folder("Take " + what + " out to", under.empty() ? archive_folder_free(beside + "/" + folder) : beside + "/", [w = self, what, files, under](std::string dir) {
+            const auto t = w.lock();
+            if (!t || dir.empty()) return;
+            while (dir.size() > 1 && dir.back() == '/') dir.pop_back();
+            if (is_remote(dir)) return t->f.status_.notify("Files are taken out to a folder of this machine", 1);
+            BinaryFeature& feature = t->f;
+            // (It goes on if the inspector is closed.)
+            feature.job([&feature, files, under, dir](std::stop_token) -> std::function<void()> {
+                return [&feature, files, under, dir, there = archive_clashes(*files, under, dir)] {
+                    if (there.empty()) return take_out(feature, files, under, dir, {});
+                    const ArchiveAsk ask = archive_ask(there, dir);
+                    feature.status_.choose(ask.question, {ask.keep, ask.replace}, [&feature, files, under, dir, there](int i) {
+                        if (i >= 0) take_out(feature, files, under, dir, i == 0 ? std::set<std::string>(there.begin(), there.end()) : std::set<std::string>());
+                    });
+                };
+            });
+        });
+    }
+    static void take_out(BinaryFeature& feature, const std::shared_ptr<const Archive>& files, const std::string& under, const std::string& dir, std::set<std::string> leave) {
+        feature.job([&feature, files, under, dir, leave = std::move(leave)](std::stop_token) -> std::function<void()> {
+            std::string why;
+            u32 n = 0;
+            const bool ok = archive_extract(*files, under, dir, &n, &why, leave);
+            const auto links = std::ranges::count_if(files->entries, [&](const ArchiveEntry& e) { return !e.link.empty() && e.path.starts_with(under); });
+            return [&feature, dir, ok, n, why, links, kept = leave.size()] {
+                if (!ok) return feature.status_.notify("Could not take files out to " + dir, 2, why);
+                feature.status_.notify("Took out " + std::to_string(n) + (n == 1 ? " file to " : " files to ") + dir + (links ? "; links are left out (" + std::to_string(links) + ")" : "") + (kept ? "; " + std::to_string(kept) + " there already kept" : ""));
+                feature.panels_.panel_refresh();
+            };
+        });
+    }
+    void save(const std::string& prompt, const std::string& file, std::string contents) override {
+        const std::string beside = path.empty() ? f.workspace_.build_root() : parent_of(path);
+        f.status_.ask(prompt, beside + "/" + file, [w = self, contents = std::make_shared<const std::string>(std::move(contents))](const std::string& typed) {
+            const auto t = w.lock();
+            if (!t || typed.empty()) return;
+            BinaryFeature& feature = t->f;
+            const std::string to = typed[0] == '/' ? typed : feature.workspace_.build_root() + "/" + typed;
+            if (fs_kind(to) == 2) return feature.status_.notify(to + " is a folder: type a file's name", 1);
+            if (fs_kind(to) == 1 && !feature.status_.confirm(base_of(to) + " is there already. Write over it?", "Write over it", "Cancel", false)) return;
+            feature.job([&feature, to, contents](std::stop_token) -> std::function<void()> {
+                std::string why;
+                const bool ok = fs_mkdirs(parent_of(to), &why) && fs_write(to, *contents, &why);
+                return [&feature, to, ok, why] {
+                    if (!ok) return feature.status_.notify("Could not write " + to, 2, why);
+                    feature.status_.notify("Wrote " + to);
+                    feature.panels_.panel_refresh();
+                };
+            });
+        });
+    }
+    std::string version() override { return f.workspace_.version(); }
+
 private:
+    static std::string path_of(const std::string& full) { return full.substr(0, full.rfind('/')); }
     static bool is_word(char c) { return std::isalnum(static_cast<unsigned char>(c)) || c == '_'; }
 };
 
@@ -329,6 +412,24 @@ std::string BinaryFeature::board_elf() {
     if (!p.empty() && p[0] != '/' && !is_remote(p)) p = workspace_.build_root() + "/" + p;
     return p;
 }
+
+// A command that leads to a tab: of the inspector in front, else of the
+// file in front, whatever it is, else of one asked for.
+void BinaryFeature::to_tab(const std::string& tab, const std::string& prompt) {
+    const auto show = [tab](BinView& v) { v.show(tab); };
+    if (Tab* const t = front(); t && t->view) return show(*t->view);
+    const std::string here = docs_.front_path();
+    if (!here.empty() && !is_remote(here) && fs_kind(here) == 1) return void(open(here, show));
+    status_.ask_file(prompt, workspace_.build_root() + "/", [this, show](const std::string& typed) {
+        if (typed.empty()) return;
+        const std::string path = typed[0] == '/' || is_remote(typed) ? typed : workspace_.build_root() + "/" + typed;
+        if (is_remote(path)) return status_.notify("A file on another machine is not read here: copy it to this one first", 1);
+        open(path, show);
+    });
+}
+void BinaryFeature::checksums() { to_tab("Checksums", "Checksums, CRCs and hashes of"); }
+void BinaryFeature::contents() { to_tab("Contents", "Look for filesystems, archives and images inside"); }
+void BinaryFeature::parts() { to_tab("Parts", "List the parts (SBOM) of"); }
 
 void BinaryFeature::compare_ask() {
     const auto ask = [](BinView& v) { v.show("Compare"), v.key({'c', false, 0, 0}); };

@@ -63,8 +63,10 @@
 #include "applibrary.hpp"
 #include "apphexdiff.hpp"
 #include "appforward.hpp"
+#include "appflashdump.hpp"
 #include "appflashwear.hpp"
 #include "appfloorplan.hpp"
+#include "appkicadprobe.hpp"
 #include "appnetlist.hpp"
 #include "appfpgaresults.hpp"
 #include "appfpgause.hpp"
@@ -1568,6 +1570,7 @@ bool App::save() {
         assembly().asm_saved(path);     // (its assembly made again)
         hdl().hdl_list_check(path);  // (a Verilog file list: checked again)
         bus_regs().agree_file(path, true);  // (a source, a header, a register map: the registers held against each other again)
+        kicad_probe().saved(path);    // (a board's drawing, a signal's way across it: read again)
         design_graphs().saved(path);  // (what the build reads, what the constraints cover: drawn again)
         lsp().lens_saved();        // (and what refers to what counted again)
         testing().saved(path);    // (the tests run again, when that is on)
@@ -2933,6 +2936,7 @@ void App::handle_event(const SDL_Event& e) {
             if (cfg_.git) git_->refresh();
             config_sync().look();  // (a commit or a push made elsewhere)
             script_focus(true);  // and init.lua, if it was changed in another program
+            flash_dump().look_again();  // (a board plugged in meanwhile: a crash dump in its flash)
             profiles_check();    // (and the profiles for the display it is on)
             dirty_ = true;       // (a terminal's cursor, and its program told: focus events)
             break;
@@ -3458,6 +3462,7 @@ void App::on_key(const SDL_KeyboardEvent& k) {
         if (fpga_use().key(k)) return;  // the Utilization and Trend tabs: Enter, o, r, c, t (appfpgause.cpp)
         if (fpga_runs().timing_key(k)) return;  // the Timing tab: Enter, gd, g w, g s (apptiming.cpp)
         if (flash_wear().key(k)) return; // a flash's wear: h j k l, w, c, t, r (appflashwear.cpp)
+        if (kicad_probe().key(k)) return;  // a board's drawing: Tab, /, Enter, t, z, L (appkicadprobe.cpp)
         if (floorplan().key(k)) return;  // the floorplan: h j k l, Enter, c, [ ], m, n, b, / (appfloorplan.cpp)
         if (netlist().key(k)) return;  // a vendor's schematic: h j k l, Enter, a, < >, m, n, t, / (appnetlist.cpp)
         if (fpga_reports().key(k)) return; // a report: Enter, a table, or the word's place in the design (appreport.cpp)
@@ -3997,7 +4002,9 @@ bool App::loop_once(int block_ms) {
     packets().sync(); // (the packets' file read again, their devices let go of with their tab)
     device_updates().sync(); // (a device let go of, its tab closed)
     flash_wear().sync(); // (and a flash's wear)
+    flash_dump().tick(); // (a connected board looked at for a crash dump in its flash)
     netlist().sync();   // (a vendor's schematic, for a new theme or font)
+    kicad_probe().sync();  // (a board's drawing, for a new theme, or KiCad's files saved)
     floorplan().sync(); // (the floorplan, for a new theme, or a build that wrote its design anew)
     bram().tick();      // (a memory file's rows, as its text changes: appbram.cpp)
     rtos().tick();      // (the Kernel tab, read live while the board runs: apprtos.cpp)
@@ -4143,6 +4150,7 @@ std::vector<std::string> App::busy_now() const {
     add(feature_busy("ble"), "ble");
     add(feature_busy("device updates"), "device updates");
     add(feature_busy("flash wear"), "flash wear");
+    add(feature_busy("crash dumps in flash"), "crash dumps in flash");
     add(debug().board_ending(), "board debugger");
     add(const_cast<App*>(this)->modal().shell_busy(), "shell");
     add(workbench_busy(), "workbench");

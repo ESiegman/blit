@@ -33,6 +33,9 @@ public:
     // fn), the partition picked where there are several.
     void fs_save_then(std::function<void(const std::string& file, const EspPart&, FsKind)> fn);
     bool here();  // the project is ESP-IDF's, or its board an ESP32
+    // Its board, as esptool reads it: the run configuration's, else the chip
+    // sdkconfig says on the port it is found on. False: not an ESP32's.
+    bool board_of(Board* b);
 
 private:
     bool parts_find(std::vector<EspPart>* parts, std::string* from, u32* flash, std::vector<std::string>* errors);

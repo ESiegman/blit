@@ -181,6 +181,13 @@ void EspFeature::fs_pick() {
     });
 }
 
+bool EspFeature::board_of(Board* b) {
+    if (const BuildTask* c = build_.board_config()) *b = c->board;
+    if (!board(&b->chip, &b->port)) return false;
+    b->flash = "esptool";
+    return true;
+}
+
 bool EspFeature::here() {
     std::string chip, port;
     return board(&chip, &port);

@@ -8,6 +8,8 @@
 #include <set>
 #include <tuple>
 
+#include "boardsketch.hpp"
+
 namespace blit {
 
 const std::string& Sx::head() const {
@@ -128,7 +130,34 @@ void finish(KicadDesign& d) {
 
 }  // namespace
 
+const KicadNet* kicad_net_at(const KicadDesign& d, std::string_view ref, std::string_view pin) {
+    for (const KicadNet& n : d.nets)
+        for (const KicadNode& k : n.nodes)
+            if (k.ref == ref && k.pin == pin) return &n;
+    return nullptr;
+}
+
+const KicadNet* kicad_net_named(const KicadDesign& d, std::string_view name) {
+    const auto it = std::find_if(d.nets.begin(), d.nets.end(), [&](const KicadNet& n) { return n.name == name; });
+    return it == d.nets.end() ? nullptr : &*it;
+}
+
 bool kicad_unconnected(const KicadNet& n) { return n.nodes.size() <= 1 && n.name.starts_with("unconnected-"); }
+
+// KiCad 10 writes each pin's number after its name ("PA4_11" for PA4 on pin
+// 11), KiCad 9 the name alone, which may itself end so ("Pin_2").
+static void plain_pin_names(const Sx& root, KicadDesign& d) {
+    const Sx* design = root.get("design");
+    const Sx* tool = design ? design->get("tool") : nullptr;
+    const std::string by = tool ? tool->str(1) : "";
+    const size_t at = by.find_first_of("0123456789");
+    if (at == std::string::npos || std::atoi(by.c_str() + at) < 10) return;
+    auto numbered = [](const KicadNode& k) { return k.name.empty() || k.name.ends_with("_" + k.pin); };
+    if (!std::ranges::all_of(d.nets, [&](const KicadNet& n) { return std::ranges::all_of(n.nodes, numbered); })) return;
+    for (KicadNet& n : d.nets)
+        for (KicadNode& k : n.nodes)
+            if (!k.name.empty()) k.name.resize(k.name.size() - k.pin.size() - 1);
+}
 
 KicadDesign kicad_netlist(std::string_view text) {
     KicadDesign d;
@@ -159,6 +188,7 @@ KicadDesign kicad_netlist(std::string_view text) {
             }
             if (!net.nodes.empty()) d.nets.push_back(std::move(net));
         }
+    plain_pin_names(root, d);
     finish(d);
     return d;
 }
@@ -173,6 +203,8 @@ struct LibPin {
 struct LibSym {
     std::vector<LibPin> pins;
     bool power = false;
+    int units = 1;
+    const Sx* sx = nullptr;  // (its shapes, to draw)
 };
 
 i64 grid(double mm) { return static_cast<i64>(std::llround(mm * 10000)); }
@@ -181,6 +213,33 @@ struct Seg {
     i64 ax, ay, bx, by;
     u32 node;
 };
+
+// "Name_U_B", a symbol's part: its unit (0: every unit's) and body style (0: both).
+std::pair<int, int> unit_of(const std::string& name) {
+    const size_t b = name.rfind('_'), a = b == std::string::npos || b == 0 ? std::string::npos : name.rfind('_', b - 1);
+    return {a == std::string::npos ? 0 : std::atoi(name.c_str() + a + 1), b == std::string::npos ? 0 : std::atoi(name.c_str() + b + 1)};
+}
+
+// A unit as KiCad says it after its part: A to Z, AA, AB ... (0: none).
+std::string unit_letters(int unit) {
+    std::string s;
+    for (; unit > 0; unit = (unit - 1) / 26) s.insert(s.begin(), static_cast<char>('A' + (unit - 1) % 26));
+    return s;
+}
+// A pin's name in a net's: KiCad escapes what its own names part by.
+std::string in_net(const std::string& name) {
+    std::string s;
+    for (const char c : name) s += c == '/' ? std::string("{slash}") : std::string(1, c);
+    return s;
+}
+
+bool hidden(const Sx* e) {
+    if (!e) return false;
+    if (const Sx* h = e->get("hide")) return h->str(1) != "no";
+    for (const Sx& a : e->list)
+        if (!a.is_list && a.atom == "hide") return true;
+    return hidden(e->get("effects"));
+}
 
 bool on_middle(const Seg& s, i64 x, i64 y) {
     if ((x == s.ax && y == s.ay) || (x == s.bx && y == s.by)) return false;
@@ -202,14 +261,16 @@ struct Reader {
     struct PinAt {
         KicadNode node;
         u32 at;
+        std::string unit;  // ("U1A": its part's, where that has more than one unit)
     };
     std::vector<PinAt> pins;
     std::set<std::string> refs;
     KicadDesign out;
     u32 insts = 0;
     bool told_bus = false;
+    std::vector<BoardSketch>* sheets;  // (null: not drawn)
 
-    explicit Reader(const std::function<std::string(const std::string&)>& r) : read(r) {}
+    Reader(const std::function<std::string(const std::string&)>& r, std::vector<BoardSketch>* draw) : read(r), sheets(draw) {}
     u32 add() {
         parent.push_back(static_cast<u32>(parent.size()));
         return static_cast<u32>(parent.size() - 1);
@@ -233,17 +294,107 @@ struct Reader {
         return it->second;
     }
 
+    // ---- the sheets drawn (a shape's net is its node, until the nets are known)
+
+    SketchShape& shape(size_t on, SketchInk ink, std::vector<RasterPoint> pts, i32 node = -1, i32 part = -1) {
+        SketchShape g;
+        g.ink = ink, g.pts = std::move(pts), g.net = node, g.part = part;
+        (*sheets)[on].shapes.push_back(std::move(g));
+        return (*sheets)[on].shapes.back();
+    }
+    // Words at `at`, turned so that they are read from below or the right; `align` 0 from there, 1 centred, 2 ending there.
+    void words(size_t on, SketchInk ink, const std::string& text, RasterPoint at, double size, bool up, u8 align, i32 node = -1, i32 part = -1) {
+        if (text.empty() || text == "~") return;
+        SketchShape& g = shape(on, ink, {at}, node, part);
+        g.text = text, g.size = static_cast<float>(size), g.angle = up ? 90.0f : 0.0f, g.align = align;
+    }
+    static double font_size(const Sx* e) {
+        const Sx *fx = e ? e->get("effects") : nullptr, *font = fx ? fx->get("font") : nullptr, *size = font ? font->get("size") : nullptr;
+        return size ? size->num(1) : 1.27;
+    }
+    // A symbol's field ("Reference", "Value"), where it is shown; turned with the symbol.
+    void field(size_t on, const Sx* p, const std::string& text, double turned, i32 node, i32 part) {
+        const Sx* at = p ? p->get("at") : nullptr;
+        if (!at || hidden(p)) return;
+        const bool up = std::llround(std::abs(at->num(3) + turned) / 90) % 2 == 1;
+        const Sx *fx = p->get("effects"), *just = fx ? fx->get("justify") : nullptr;
+        u8 align = 1;
+        for (size_t i = 1; just && i < just->list.size(); ++i) align = just->str(i) == "left" ? 0 : just->str(i) == "right" ? 2 : align;
+        words(on, SketchInk::kLabel, text, {static_cast<float>(at->num(1)), static_cast<float>(at->num(2))}, font_size(p), up, align, node, part);
+    }
+    // A symbol's body and its pins, as `place` puts the library's points on the sheet.
+    void symbol(size_t on, const LibSym& L, int unit, int style, const std::function<RasterPoint(double, double)>& place, const std::vector<u32>& nodes, i32 part) {
+        auto point = [&](const Sx* e) { return e ? place(e->num(1), e->num(2)) : place(0, 0); };
+        const bool named_pins = !hidden(L.sx->get("pin_names")) && !L.power, numbers = !hidden(L.sx->get("pin_numbers")) && !L.power;
+        const Sx* pin_names = L.sx->get("pin_names");
+        const double gap = pin_names && pin_names->get("offset") ? pin_names->get("offset")->num(1) : 0.508;
+        const i32 of_net = L.power && !nodes.empty() ? static_cast<i32>(nodes[0]) : -1;
+        size_t nth = 0;
+        for (const Sx* u : L.sx->all("symbol")) {
+            const auto [un, st] = unit_of(u->str(1));
+            if ((un != 0 && un != unit) || (st != 0 && st != style)) continue;
+            for (const Sx& e : u->list) {
+                const std::string& h = e.head();
+                std::vector<RasterPoint> pts;
+                if (h == "rectangle" && e.get("start") && e.get("end")) {
+                    const Sx *a = e.get("start"), *b = e.get("end");
+                    pts = {place(a->num(1), a->num(2)), place(b->num(1), a->num(2)), place(b->num(1), b->num(2)), place(a->num(1), b->num(2)), place(a->num(1), a->num(2))};
+                } else if (h == "polyline" && e.get("pts")) {
+                    for (const Sx* p : e.get("pts")->all("xy")) pts.push_back(point(p));
+                } else if (h == "circle") {
+                    pts = sketch_circle(point(e.get("center")), e.get("radius") ? static_cast<float>(e.get("radius")->num(1)) : 0.5f);
+                } else if (h == "arc") {
+                    sketch_arc(&pts, point(e.get("start")), point(e.get("mid")), point(e.get("end")));
+                } else if (h == "pin") {
+                    const i32 node = nth < nodes.size() ? static_cast<i32>(nodes[nth]) : -1;
+                    ++nth;
+                    const Sx* at = e.get("at");
+                    if (!at || hidden(&e)) continue;
+                    const double len = e.get("length") ? e.get("length")->num(1) : 2.54, a = at->num(3) * M_PI / 180;
+                    const RasterPoint tip = point(at), root = place(at->num(1) + len * std::cos(a), at->num(2) + len * std::sin(a));
+                    SketchShape& g = shape(on, SketchInk::kPin, {tip, root}, node, part);
+                    const std::string number = e.get("number") ? e.get("number")->str(1) : "", name = e.get("name") ? e.get("name")->str(1) : "";
+                    if (!L.power) g.pin = number;
+                    // (Its way in, from the inner end on: the name goes on that way, the number is over the line.)
+                    const RasterPoint in = place(at->num(1) + (len + gap) * std::cos(a), at->num(2) + (len + gap) * std::sin(a));
+                    const bool up = std::abs(root.y - tip.y) > std::abs(root.x - tip.x);
+                    const bool back = up ? root.y > tip.y : root.x < tip.x;
+                    if (named_pins && gap > 0) words(on, SketchInk::kPin, name, in, font_size(e.get("name")), up, back ? 2 : 0, node, part);
+                    const RasterPoint mid{(tip.x + root.x) / 2 - (up ? 0.9f : 0), (tip.y + root.y) / 2 - (up ? 0 : 0.9f)};
+                    if (numbers) words(on, SketchInk::kPin, number, mid, font_size(e.get("number")), up, 1, node, part);
+                    continue;
+                }
+                if (pts.empty()) continue;
+                const Sx *stroke = e.get("stroke"), *fill = e.get("fill");
+                const bool solid = fill && fill->get("type") && fill->get("type")->str(1) == "outline";
+                SketchShape& g = shape(on, L.power ? SketchInk::kLabel : SketchInk::kBody, std::move(pts), of_net, part);
+                g.area = solid, g.width = stroke && stroke->get("width") ? static_cast<float>(stroke->get("width")->num(1)) : 0;
+            }
+        }
+    }
+
     void sheet(const Sx& s, const std::string& path, const std::string& sheet_names, u32 inst, int depth) {
+        const size_t on = sheets ? sheets->size() : 0;
+        std::map<std::string, i32> drawn;  // the parts on this sheet's drawing
+        if (sheets) {
+            sheets->emplace_back();
+            sheets->back().name = sheet_names;
+        }
+        auto part_on = [&](const std::string& ref) {
+            const auto [it, fresh] = drawn.try_emplace(ref, static_cast<i32>(drawn.size()));
+            if (fresh) (*sheets)[on].parts.push_back(ref);
+            return it->second;
+        };
+        auto at_of = [](const Sx* at) { return RasterPoint{static_cast<float>(at->num(1)), static_cast<float>(at->num(2))}; };
         std::map<std::string, LibSym> lib;
         if (const Sx* ls = s.get("lib_symbols"))
             for (const Sx* sym : ls->all("symbol")) {
                 LibSym& L = lib[sym->str(1)];
+                L.sx = sym;
                 L.power = sym->get("power") != nullptr;
                 for (const Sx* u : sym->all("symbol")) {
-                    // "Name_U_B": its unit (0: every unit's) and body style (0: both).
-                    const std::string un = u->str(1);
-                    const size_t b = un.rfind('_'), a = b == std::string::npos || b == 0 ? std::string::npos : un.rfind('_', b - 1);
-                    const int unit = a == std::string::npos ? 0 : std::atoi(un.c_str() + a + 1), style = b == std::string::npos ? 0 : std::atoi(un.c_str() + b + 1);
+                    const auto [unit, style] = unit_of(u->str(1));
+                    L.units = std::max(L.units, unit);
                     for (const Sx* p : u->all("pin")) {
                         LibPin lp;
                         lp.type = p->str(1);
@@ -265,8 +416,16 @@ struct Reader {
                 g.node = point(inst, g.ax, g.ay);
                 join(g.node, point(inst, g.bx, g.by));
                 segs.push_back(g);
+                if (sheets) shape(on, SketchInk::kWire, {at_of(xy[k]), at_of(xy[k + 1])}, static_cast<i32>(g.node));
             }
         }
+        if (sheets)
+            for (const Sx* w : s.all("bus"))
+                if (const Sx* pts = w->get("pts")) {
+                    std::vector<RasterPoint> line;
+                    for (const Sx* p : pts->all("xy")) line.push_back(at_of(p));
+                    shape(on, SketchInk::kSheet, std::move(line)).width = 0.5f;
+                }
         if (!told_bus && (s.get("bus") || s.get("bus_entry"))) {
             out.notes.push_back("buses are not followed: a net carried on a bus is split where it enters it");
             told_bus = true;
@@ -279,7 +438,10 @@ struct Reader {
             return n;
         };
         for (const Sx* j : s.all("junction"))
-            if (const Sx* at = j->get("at")) touch(grid(at->num(1)), grid(at->num(2)));
+            if (const Sx* at = j->get("at")) {
+                const u32 n = touch(grid(at->num(1)), grid(at->num(2)));
+                if (sheets) shape(on, SketchInk::kWire, sketch_circle(at_of(at), 0.45f), static_cast<i32>(n)).area = true;
+            }
         const std::string in = std::to_string(inst);
         for (const char* kind : {"label", "global_label", "hierarchical_label"})
             for (const Sx* l : s.all(kind)) {
@@ -290,6 +452,15 @@ struct Reader {
                 const std::string_view k = kind;
                 const std::string key = k == "label" ? "L:" + in + ":" + name : k == "global_label" ? "G:" + name : "H:" + in + ":" + name;
                 join(n, named(key));
+                if (sheets) {
+                    // (On the wire's upper side; turned 180 it ends where it is.)
+                    const int turn = static_cast<int>(std::llround(at->num(3) / 90)) & 3;
+                    RasterPoint p = at_of(at);
+                    if (turn & 1) p.x -= k == "label" ? 0.9f : 0;
+                    else p.y -= k == "label" ? 0.9f : 0;
+                    if (k != "label") (turn & 1 ? p.y : p.x) += turn == 0 || turn == 3 ? 0.8f : -0.8f;
+                    words(on, SketchInk::kLabel, name, p, font_size(l), turn & 1, turn >= 2 ? 2 : 0, static_cast<i32>(n));
+                }
                 namings.push_back({k == "global_label" ? 1 : k == "label" ? 2 : 3 + depth, k == "global_label" ? name : sheet_names + name, n});
             }
         for (const Sx* sym : s.all("symbol")) {
@@ -303,9 +474,10 @@ struct Reader {
                 continue;
             }
             std::string ref, value, footprint;
+            const Sx *ref_at = nullptr, *value_at = nullptr;
             for (const Sx* p : sym->all("property")) {
-                if (p->str(1) == "Reference") ref = p->str(2);
-                else if (p->str(1) == "Value") value = p->str(2);
+                if (p->str(1) == "Reference") ref = p->str(2), ref_at = p;
+                else if (p->str(1) == "Value") value = p->str(2), value_at = p;
                 else if (p->str(1) == "Footprint") footprint = p->str(2);
             }
             if (const Sx* insts_ = sym->get("instances"))
@@ -317,19 +489,34 @@ struct Reader {
             const int style = bs ? std::atoi(bs->str(1).c_str()) : 1;
             const double X = at->num(1), Y = at->num(2), rot = at->num(3) * M_PI / 180;
             const std::string mirror = sym->get("mirror") ? sym->get("mirror")->str(1) : "";
-            for (const LibPin& p : L->second.pins) {
-                if ((p.unit != 0 && p.unit != unit) || (p.style != 0 && p.style != style)) continue;
-                // Turned (anticlockwise, the library's y up), then mirrored; the sheet's y is down.
-                double rx = p.x * std::cos(rot) - p.y * std::sin(rot), ry = p.x * std::sin(rot) + p.y * std::cos(rot);
+            // Turned (anticlockwise, the library's y up), then mirrored; the sheet's y is down.
+            auto place = [&](double x, double y) {
+                double rx = x * std::cos(rot) - y * std::sin(rot), ry = x * std::sin(rot) + y * std::cos(rot);
                 if (mirror == "x") ry = -ry;
                 if (mirror == "y") rx = -rx;
-                const u32 n = point(inst, grid(X + rx), grid(Y - ry));
+                return std::pair(X + rx, Y - ry);
+            };
+            std::vector<u32> nodes;
+            for (const LibPin& p : L->second.pins) {
+                if ((p.unit != 0 && p.unit != unit) || (p.style != 0 && p.style != style)) continue;
+                const auto [px, py] = place(p.x, p.y);
+                const u32 n = point(inst, grid(px), grid(py));
+                nodes.push_back(n);
                 if (L->second.power) {
                     join(n, named("G:" + value));
                     namings.push_back({0, value, n});
                     continue;
                 }
-                pins.push_back({{ref, p.number, p.name, p.type}, n});
+                pins.push_back({{ref, p.number, p.name, p.type}, n, ref + unit_letters(L->second.units > 1 ? unit : 0)});
+            }
+            if (sheets) {
+                const i32 part = L->second.power || ref.empty() || ref[0] == '#' ? -1 : part_on(ref);
+                symbol(on, L->second, unit, style, [&](double x, double y) {
+                    const auto [px, py] = place(x, y);
+                    return RasterPoint{static_cast<float>(px), static_cast<float>(py)};
+                }, nodes, part);
+                if (!L->second.power) field(on, ref_at, ref, at->num(3), -1, part);
+                field(on, value_at, value, at->num(3), L->second.power && !nodes.empty() ? static_cast<i32>(nodes[0]) : -1, part);
             }
             if (!L->second.power && !ref.empty() && ref[0] != '#' && refs.insert(ref).second) {
                 std::string lib_id = sym->get("lib_id") ? sym->get("lib_id")->str(1) : id;
@@ -348,7 +535,20 @@ struct Reader {
             for (const Sx* p : sh->all("pin")) {
                 const Sx* pat = p->get("at");
                 if (!pat) continue;
-                join(touch(grid(pat->num(1)), grid(pat->num(2))), named("H:" + cin + ":" + p->str(1)));
+                const u32 n = touch(grid(pat->num(1)), grid(pat->num(2)));
+                join(n, named("H:" + cin + ":" + p->str(1)));
+                if (sheets) {
+                    // (Its angle is the way out of the sheet's box: the name is inside.)
+                    const int turn = static_cast<int>(std::llround(pat->num(3) / 90)) & 3;
+                    RasterPoint at = at_of(pat);
+                    (turn & 1 ? at.y : at.x) += turn == 0 || turn == 3 ? -0.8f : 0.8f;
+                    words(on, SketchInk::kLabel, p->str(1), at, font_size(p), turn & 1, turn == 0 || turn == 1 ? 2 : 0, static_cast<i32>(n));
+                }
+            }
+            if (const Sx *a = sh->get("at"), *z = sh->get("size"); sheets && a && z) {
+                const float x = static_cast<float>(a->num(1)), y = static_cast<float>(a->num(2)), w = static_cast<float>(z->num(1)), h = static_cast<float>(z->num(2));
+                shape(on, SketchInk::kSheet, {{x, y}, {x + w, y}, {x + w, y + h}, {x, y + h}, {x, y}});
+                words(on, SketchInk::kSheet, name, {x, y - 1}, 1.27, false, 0);
             }
             if (depth > 16) continue;
             const std::string text = file.empty() ? std::string() : read(file);
@@ -363,13 +563,15 @@ struct Reader {
 
 }  // namespace
 
-KicadDesign kicad_schematic(std::string_view root_text, const std::function<std::string(const std::string&)>& read_sheet) {
-    Reader r(read_sheet);
+KicadDesign kicad_schematic(std::string_view root_text, const std::function<std::string(const std::string&)>& read_sheet, std::vector<BoardSketch>* sheets) {
+    if (sheets) sheets->clear();
+    Reader r(read_sheet, sheets);
     const Sx root = sx_parse(root_text);
     const std::string uuid = root.get("uuid") ? root.get("uuid")->str(1) : "";
     r.sheet(root, "/" + uuid, "/", 0, 0);
     std::map<u32, KicadNet> nets;
-    for (const Reader::PinAt& p : r.pins) nets[r.find(p.at)].nodes.push_back(p.node);
+    std::map<std::pair<std::string, std::string>, std::string> unit;  // a pin's part, with its unit
+    for (const Reader::PinAt& p : r.pins) nets[r.find(p.at)].nodes.push_back(p.node), unit[{p.node.ref, p.node.pin}] = p.unit;
     std::map<u32, const Reader::Naming*> best;
     for (const Reader::Naming& n : r.namings) {
         const Reader::Naming*& b = best[r.find(n.node)];
@@ -384,11 +586,34 @@ KicadDesign kicad_schematic(std::string_view root_text, const std::function<std:
             for (const KicadNode& k : net.nodes)
                 if (k.name != "~" && !k.name.empty() && (n->name == "~" || n->name.empty() || node_less(k, *n))) n = &k;
             const bool named_pin = n->name != "~" && !n->name.empty();
-            net.name = net.nodes.size() == 1 ? "unconnected-(" + n->ref + "-" + (named_pin ? n->name + "-" : std::string()) + "Pad" + n->pin + ")"
-                                             : "Net-(" + n->ref + "-" + (named_pin ? n->name : "Pad" + n->pin) + ")";
+            const std::string& ref = unit[{n->ref, n->pin}];
+            net.name = net.nodes.size() == 1 ? "unconnected-(" + ref + "-" + (named_pin ? in_net(n->name) + "-" : std::string()) + "Pad" + n->pin + ")"
+                                             : "Net-(" + ref + "-" + (named_pin ? in_net(n->name) : "Pad" + n->pin) + ")";
         }
-        r.out.nets.push_back(std::move(net));
     }
+    if (sheets) {
+        // Each shape's node made its net's, by the names just given.
+        for (BoardSketch& s : *sheets) {
+            std::map<u32, i32> of;
+            for (SketchShape& g : s.shapes) {
+                if (g.net < 0) continue;
+                const u32 node = r.find(static_cast<u32>(g.net));
+                const auto n = nets.find(node);
+                const auto b = best.find(node);
+                if (n == nets.end() && b == best.end()) {
+                    g.net = -1;
+                    continue;
+                }
+                const auto [it, fresh] = of.try_emplace(node, static_cast<i32>(s.nets.size()));
+                if (fresh) s.nets.push_back({n != nets.end() ? n->second.name : b->second->name, {}});
+                g.net = it->second;
+            }
+            for (const Reader::PinAt& p : r.pins)
+                if (const auto it = of.find(r.find(p.at)); it != of.end()) s.nets[static_cast<size_t>(it->second)].pins.emplace_back(p.node.ref, p.node.pin);
+            sketch_bounds(&s);
+        }
+    }
+    for (auto& [node, net] : nets) r.out.nets.push_back(std::move(net));
     finish(r.out);
     return std::move(r.out);
 }
