@@ -132,7 +132,7 @@ DOMAINS = {
     # The terminals and the tabs of their kind: a serial port's, a board's
     # stream, the shell's integration.
     "terminal": "termtabs shellint streamtab serialtab linktab appterm.hpp appterms",
-    "embedded": """provlog packet packetlink packetrun bustiming apppackets appbustiming can cankcd canbits canreplay j1939 ble blehelper cbor smp smpsession flashwear flashwearlfs flashwearesp flashweardraw appdeviceupdate appflashwear appflashdump dumpplace usbdesc espparts ulp mcuboot secboot trustzone irqshare
+    "embedded": """provlog packet packetlink packetrun bustiming apppackets appbustiming clockcalc appclocks pinouts apppinouts can cankcd canbits canreplay j1939 ble blehelper cbor smp smpsession flashwear flashwearlfs flashwearesp flashweardraw appdeviceupdate appflashwear appflashdump dumpplace usbdesc espparts ulp mcuboot secboot trustzone irqshare
         energy memmap memmapdraw memmapld flashlayout flashparts flashfind regionuse handoff handoffxsa handofflitex softcore softproj psinit apphandoff lfs fsimage kicad kicadpcb kicadlink boardsketch signalchain fwpins spice wokwi fwlibs misra appactions appble appcan appcanreplay appemb appesp
         appfirmware appflash appflashlayout appfsimage appfwimage appfwlibs appioc appirqshare appitrace appkconfig appkicad appkicadprobe
         devicetree dtpins dtpinrules dtfind dtschematic dtview appdevicetree
@@ -176,7 +176,7 @@ DOMAINS = {
         appcompare appdiagramview appdiagramrun appsyscanvas""",
     # New projects (their kinds and libraries) and what a feature needs
     # installed.
-    "setup": "project libraries install appinstall appproj appprojects appprojbox",
+    "setup": "project boardpinouts libraries install appinstall appproj appprojects appprojbox",
     # The files a compiler is generated from (TableGen, GCC's .md): their
     # definitions, the code made of them, and what an entry expands to.
     "compilers": "compdefs compdefs_tablegen compdefs_gccmd compdefsask appcompdefs",
@@ -204,7 +204,7 @@ LOGIC_USES = {
     "compilers": "", "gpu": "data build ir", "perf": "data build gpu", "python": "", "debug": "build devices gpu python",
     "notebook": "data build", "matlab": "data", "tests": "git build", "fpga": "data build tests devices git",
     "remote": "devices fpga", "terminal": "traces build devices matlab remote git", "forge": "", "docs": "", "notes": "data",
-    "pages": "data notes", "views": "data gpu", "setup": "matlab fpga", "runs": "build devices fpga terminal",
+    "pages": "data notes", "views": "data gpu", "setup": "matlab embedded fpga", "runs": "build devices fpga terminal",
     "lsp": "", "scripts": "data build tests setup lsp", "editor": "terminal",
 }
 FEATURE_USES = {

@@ -97,6 +97,8 @@
 #include "appcan.hpp"
 #include "apppackets.hpp"
 #include "appbustiming.hpp"
+#include "appclocks.hpp"
+#include "apppinouts.hpp"
 #include "appscpi.hpp"
 #include "apposcilloscope.hpp"
 #include "apprails.hpp"
@@ -2277,6 +2279,8 @@ struct App::Features {
     CanFeature can_bus{core, core, core, core, core};
     PacketsFeature packets{core, core, core, core, core, core, core};
     BusTimingFeature bus_timing{core, core, core, core};
+    ClockFeature clocks{core, core, core, core, core, core, core};
+    PinoutFeature pinouts{core, core, core, core, core};
     BleFeature ble{core, core, core, core, core};
     DeviceUpdateFeature device_updates{core, core, core, core, core, core};
     KconfigFeature kconfig{core, core, core, core, core};
@@ -2489,6 +2493,8 @@ FlashDumpFeature& App::flash_dump() { return features().flash_dump; }
 DeviceUpdateFeature& App::device_updates() { return features().device_updates; }
 PacketsFeature& App::packets() { return features().packets; }
 BusTimingFeature& App::bus_timing() { return features().bus_timing; }
+ClockFeature& App::clocks() { return features().clocks; }
+PinoutFeature& App::pinouts() { return features().pinouts; }
 CanFeature& App::can_bus() { return features().can_bus; }
 BleFeature& App::ble() { return features().ble; }
 KconfigFeature& App::kconfig() { return features().kconfig; }

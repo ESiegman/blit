@@ -1,0 +1,653 @@
+{
+  "plls": [
+    {
+      "name": "Raspberry Pi RP2040 system PLL",
+      "chips": ["rp2040"],
+      "clock": "XOSC",
+      "hz": 12000000.0,
+      "usual": "125",
+      "in": [1, 50],
+      "d": {"from": 1, "to": 63},
+      "m": {"from": 16, "to": 320},
+      "pfd": [5, 100],
+      "vco": [750, 1600],
+      "prefer": "high",
+      "outputs": [{"name": "SYS", "for": "clk_sys", "div": {"from": 1, "to": 7}, "then": {"from": 1, "to": 7}}],
+      "set": {"REFDIV": "d", "FBDIV": "m", "PD1": "sys", "PD2": "sys_then"},
+      "code": "pico",
+      "note": "The chip is rated for 133 MHz (200 MHz at 1.15 V). Faster needs a higher core voltage first (vreg_set_voltage) and may need a slower flash clock."
+    },
+    {
+      "name": "Raspberry Pi RP2350 system PLL",
+      "chips": ["rp2350"],
+      "clock": "XOSC",
+      "hz": 12000000.0,
+      "usual": "150",
+      "in": [1, 50],
+      "d": {"from": 1, "to": 63},
+      "m": {"from": 16, "to": 320},
+      "pfd": [5, 100],
+      "vco": [750, 1600],
+      "prefer": "high",
+      "outputs": [{"name": "SYS", "for": "clk_sys", "div": {"from": 1, "to": 7}, "then": {"from": 1, "to": 7}}],
+      "set": {"REFDIV": "d", "FBDIV": "m", "PD1": "sys", "PD2": "sys_then"},
+      "code": "pico",
+      "note": "The chip is rated for 150 MHz. Faster needs a higher core voltage first (vreg_set_voltage) and may need a slower flash clock."
+    },
+    {
+      "name": "Gowin GW1N-9 rPLL",
+      "chips": ["gw1n-lv9", "gw1n-uv9", "gw1n-ev9", "gw1n-9"],
+      "files": [".cst"],
+      "clock": "a clock pin",
+      "hz": 27000000.0,
+      "usual": "54",
+      "in": [3, 400],
+      "d": {"from": 1, "to": 64},
+      "m": {"from": 1, "to": 64},
+      "post": {"values": [2, 4, 8, 16, 32, 48, 64, 80, 96, 112, 128], "output": "CLKOUT"},
+      "pfd": [3, 400],
+      "vco": [400, 1200],
+      "prefer": "high",
+      "outputs": [
+        {"name": "CLKOUT", "div": {"values": [2, 4, 8, 16, 32, 48, 64, 80, 96, 112, 128]}, "hz": [3.125, 600]},
+        {"name": "CLKOUTD", "from": "CLKOUT", "div": {"from": 2, "to": 128, "step": 2}, "hz": [0.0244140625, 300.0]}
+      ],
+      "grades": [
+        {
+          "name": "C6/I5",
+          "in": [3, 400],
+          "pfd": [3, 400],
+          "vco": [400, 1200],
+          "outputs": [
+            {"name": "CLKOUT", "div": {"values": [2, 4, 8, 16, 32, 48, 64, 80, 96, 112, 128]}, "hz": [3.125, 600]},
+            {"name": "CLKOUTD", "from": "CLKOUT", "div": {"from": 2, "to": 128, "step": 2}, "hz": [0.0244140625, 300.0]}
+          ]
+        },
+        {
+          "name": "C7/I6",
+          "in": [3, 400],
+          "pfd": [3, 400],
+          "vco": [400, 1200],
+          "outputs": [
+            {"name": "CLKOUT", "div": {"values": [2, 4, 8, 16, 32, 48, 64, 80, 96, 112, 128]}, "hz": [3.125, 600]},
+            {"name": "CLKOUTD", "from": "CLKOUT", "div": {"from": 2, "to": 128, "step": 2}, "hz": [0.0244140625, 300.0]}
+          ]
+        },
+        {
+          "name": "C5/I4",
+          "in": [3, 320],
+          "pfd": [3, 320],
+          "vco": [320, 960],
+          "outputs": [
+            {"name": "CLKOUT", "div": {"values": [2, 4, 8, 16, 32, 48, 64, 80, 96, 112, 128]}, "hz": [2.5, 480]},
+            {"name": "CLKOUTD", "from": "CLKOUT", "div": {"from": 2, "to": 128, "step": 2}, "hz": [0.01953125, 240.0]}
+          ]
+        }
+      ],
+      "set": {"IDIV_SEL": "d - 1", "FBDIV_SEL": "m - 1", "ODIV_SEL": "clkout", "CLKOUTD DYN_SDIV_SEL": "clkoutd"},
+      "words": {"PRIMITIVE": "rPLL", "DEVICE": "GW1N-9C", "VREN": ""},
+      "file": "clk_pll",
+      "code": "gowin",
+      "note": "The DEVICE is the C revision's (the Tang Nano 9K has it): the IDE asks for the name without the C for an older one."
+    },
+    {
+      "name": "Gowin GW1NR-9 rPLL",
+      "chips": ["gw1nr-lv9", "gw1nr-uv9", "gw1nr-ev9", "gw1nr-9"],
+      "files": [".cst"],
+      "clock": "a clock pin",
+      "hz": 27000000.0,
+      "usual": "54",
+      "in": [3, 400],
+      "d": {"from": 1, "to": 64},
+      "m": {"from": 1, "to": 64},
+      "post": {"values": [2, 4, 8, 16, 32, 48, 64, 80, 96, 112, 128], "output": "CLKOUT"},
+      "pfd": [3, 400],
+      "vco": [400, 1200],
+      "prefer": "high",
+      "outputs": [
+        {"name": "CLKOUT", "div": {"values": [2, 4, 8, 16, 32, 48, 64, 80, 96, 112, 128]}, "hz": [3.125, 600]},
+        {"name": "CLKOUTD", "from": "CLKOUT", "div": {"from": 2, "to": 128, "step": 2}, "hz": [0.0244140625, 300.0]}
+      ],
+      "grades": [
+        {
+          "name": "C6/I5",
+          "in": [3, 400],
+          "pfd": [3, 400],
+          "vco": [400, 1200],
+          "outputs": [
+            {"name": "CLKOUT", "div": {"values": [2, 4, 8, 16, 32, 48, 64, 80, 96, 112, 128]}, "hz": [3.125, 600]},
+            {"name": "CLKOUTD", "from": "CLKOUT", "div": {"from": 2, "to": 128, "step": 2}, "hz": [0.0244140625, 300.0]}
+          ]
+        },
+        {
+          "name": "C7/I6",
+          "in": [3, 400],
+          "pfd": [3, 400],
+          "vco": [400, 1200],
+          "outputs": [
+            {"name": "CLKOUT", "div": {"values": [2, 4, 8, 16, 32, 48, 64, 80, 96, 112, 128]}, "hz": [3.125, 600]},
+            {"name": "CLKOUTD", "from": "CLKOUT", "div": {"from": 2, "to": 128, "step": 2}, "hz": [0.0244140625, 300.0]}
+          ]
+        },
+        {
+          "name": "C5/I4",
+          "in": [3, 320],
+          "pfd": [3, 320],
+          "vco": [320, 960],
+          "outputs": [
+            {"name": "CLKOUT", "div": {"values": [2, 4, 8, 16, 32, 48, 64, 80, 96, 112, 128]}, "hz": [2.5, 480]},
+            {"name": "CLKOUTD", "from": "CLKOUT", "div": {"from": 2, "to": 128, "step": 2}, "hz": [0.01953125, 240.0]}
+          ]
+        }
+      ],
+      "set": {"IDIV_SEL": "d - 1", "FBDIV_SEL": "m - 1", "ODIV_SEL": "clkout", "CLKOUTD DYN_SDIV_SEL": "clkoutd"},
+      "words": {"PRIMITIVE": "rPLL", "DEVICE": "GW1NR-9C", "VREN": ""},
+      "file": "clk_pll",
+      "code": "gowin",
+      "note": "The DEVICE is the C revision's (the Tang Nano 9K has it): the IDE asks for the name without the C for an older one."
+    },
+    {
+      "name": "Gowin GW1N-1 rPLL",
+      "chips": ["gw1n-lv1", "gw1n-uv1", "gw1n-ev1", "gw1n-1"],
+      "files": [".cst"],
+      "clock": "a clock pin",
+      "hz": 27000000.0,
+      "usual": "54",
+      "in": [3, 400],
+      "d": {"from": 1, "to": 64},
+      "m": {"from": 1, "to": 64},
+      "post": {"values": [2, 4, 8, 16, 32, 48, 64, 80, 96, 112, 128], "output": "CLKOUT"},
+      "pfd": [3, 400],
+      "vco": [400, 900],
+      "prefer": "high",
+      "outputs": [
+        {"name": "CLKOUT", "div": {"values": [2, 4, 8, 16, 32, 48, 64, 80, 96, 112, 128]}, "hz": [3.125, 450]},
+        {"name": "CLKOUTD", "from": "CLKOUT", "div": {"from": 2, "to": 128, "step": 2}, "hz": [0.0244140625, 225.0]}
+      ],
+      "grades": [
+        {
+          "name": "C6/I5",
+          "in": [3, 400],
+          "pfd": [3, 400],
+          "vco": [400, 900],
+          "outputs": [
+            {"name": "CLKOUT", "div": {"values": [2, 4, 8, 16, 32, 48, 64, 80, 96, 112, 128]}, "hz": [3.125, 450]},
+            {"name": "CLKOUTD", "from": "CLKOUT", "div": {"from": 2, "to": 128, "step": 2}, "hz": [0.0244140625, 225.0]}
+          ]
+        },
+        {
+          "name": "C5/I4",
+          "in": [3, 320],
+          "pfd": [3, 320],
+          "vco": [320, 720],
+          "outputs": [
+            {"name": "CLKOUT", "div": {"values": [2, 4, 8, 16, 32, 48, 64, 80, 96, 112, 128]}, "hz": [2.5, 360]},
+            {"name": "CLKOUTD", "from": "CLKOUT", "div": {"from": 2, "to": 128, "step": 2}, "hz": [0.01953125, 180.0]}
+          ]
+        }
+      ],
+      "set": {"IDIV_SEL": "d - 1", "FBDIV_SEL": "m - 1", "ODIV_SEL": "clkout", "CLKOUTD DYN_SDIV_SEL": "clkoutd"},
+      "words": {"PRIMITIVE": "rPLL", "DEVICE": "GW1N-1", "VREN": ""},
+      "file": "clk_pll",
+      "code": "gowin"
+    },
+    {
+      "name": "Gowin GW1NZ-1 rPLL",
+      "chips": ["gw1nz-lv1", "gw1nz-uv1", "gw1nz-ev1", "gw1nz-1"],
+      "files": [".cst"],
+      "clock": "a clock pin",
+      "hz": 27000000.0,
+      "usual": "54",
+      "in": [3, 400],
+      "d": {"from": 1, "to": 64},
+      "m": {"from": 1, "to": 64},
+      "post": {"values": [2, 4, 8, 16, 32, 48, 64, 80, 96, 112, 128], "output": "CLKOUT"},
+      "pfd": [3, 400],
+      "vco": [400, 800],
+      "prefer": "high",
+      "outputs": [
+        {"name": "CLKOUT", "div": {"values": [2, 4, 8, 16, 32, 48, 64, 80, 96, 112, 128]}, "hz": [3.125, 400]},
+        {"name": "CLKOUTD", "from": "CLKOUT", "div": {"from": 2, "to": 128, "step": 2}, "hz": [0.0244140625, 200.0]}
+      ],
+      "grades": [
+        {
+          "name": "C6/I5",
+          "in": [3, 400],
+          "pfd": [3, 400],
+          "vco": [400, 800],
+          "outputs": [
+            {"name": "CLKOUT", "div": {"values": [2, 4, 8, 16, 32, 48, 64, 80, 96, 112, 128]}, "hz": [3.125, 400]},
+            {"name": "CLKOUTD", "from": "CLKOUT", "div": {"from": 2, "to": 128, "step": 2}, "hz": [0.0244140625, 200.0]}
+          ]
+        }
+      ],
+      "set": {"IDIV_SEL": "d - 1", "FBDIV_SEL": "m - 1", "ODIV_SEL": "clkout", "CLKOUTD DYN_SDIV_SEL": "clkoutd"},
+      "words": {"PRIMITIVE": "rPLL", "DEVICE": "GW1NZ-1", "VREN": ""},
+      "file": "clk_pll",
+      "code": "gowin"
+    },
+    {
+      "name": "Gowin GW1NSR-4C PLLVR",
+      "chips": ["gw1nsr-lv4", "gw1nsr-uv4", "gw1nsr-ev4", "gw1nsr-4"],
+      "files": [".cst"],
+      "clock": "a clock pin",
+      "hz": 27000000.0,
+      "usual": "54",
+      "in": [3, 400],
+      "d": {"from": 1, "to": 64},
+      "m": {"from": 1, "to": 64},
+      "post": {"values": [2, 4, 8, 16, 32, 48, 64, 80, 96, 112, 128], "output": "CLKOUT"},
+      "pfd": [3, 400],
+      "vco": [400, 1200],
+      "prefer": "high",
+      "outputs": [
+        {"name": "CLKOUT", "div": {"values": [2, 4, 8, 16, 32, 48, 64, 80, 96, 112, 128]}, "hz": [3.125, 600]},
+        {"name": "CLKOUTD", "from": "CLKOUT", "div": {"from": 2, "to": 128, "step": 2}, "hz": [0.0244140625, 300.0]}
+      ],
+      "grades": [
+        {
+          "name": "C6/I5",
+          "in": [3, 400],
+          "pfd": [3, 400],
+          "vco": [400, 1200],
+          "outputs": [
+            {"name": "CLKOUT", "div": {"values": [2, 4, 8, 16, 32, 48, 64, 80, 96, 112, 128]}, "hz": [3.125, 600]},
+            {"name": "CLKOUTD", "from": "CLKOUT", "div": {"from": 2, "to": 128, "step": 2}, "hz": [0.0244140625, 300.0]}
+          ]
+        },
+        {
+          "name": "C7/I6",
+          "in": [3, 400],
+          "pfd": [3, 400],
+          "vco": [400, 1200],
+          "outputs": [
+            {"name": "CLKOUT", "div": {"values": [2, 4, 8, 16, 32, 48, 64, 80, 96, 112, 128]}, "hz": [3.125, 600]},
+            {"name": "CLKOUTD", "from": "CLKOUT", "div": {"from": 2, "to": 128, "step": 2}, "hz": [0.0244140625, 300.0]}
+          ]
+        },
+        {
+          "name": "C5/I4",
+          "in": [3, 320],
+          "pfd": [3, 320],
+          "vco": [320, 960],
+          "outputs": [
+            {"name": "CLKOUT", "div": {"values": [2, 4, 8, 16, 32, 48, 64, 80, 96, 112, 128]}, "hz": [2.5, 480]},
+            {"name": "CLKOUTD", "from": "CLKOUT", "div": {"from": 2, "to": 128, "step": 2}, "hz": [0.01953125, 240.0]}
+          ]
+        }
+      ],
+      "set": {"IDIV_SEL": "d - 1", "FBDIV_SEL": "m - 1", "ODIV_SEL": "clkout", "CLKOUTD DYN_SDIV_SEL": "clkoutd"},
+      "words": {"PRIMITIVE": "PLLVR", "DEVICE": "GW1NSR-4C", "VREN": " .VREN(1'b1),"},
+      "file": "clk_pll",
+      "code": "gowin"
+    },
+    {
+      "name": "Gowin GW2A-18 rPLL",
+      "chips": ["gw2a-lv18", "gw2a-uv18", "gw2a-ev18", "gw2a-18"],
+      "files": [".cst"],
+      "clock": "a clock pin",
+      "hz": 27000000.0,
+      "usual": "54",
+      "in": [3, 500],
+      "d": {"from": 1, "to": 64},
+      "m": {"from": 1, "to": 64},
+      "post": {"values": [2, 4, 8, 16, 32, 48, 64, 80, 96, 112, 128], "output": "CLKOUT"},
+      "pfd": [3, 500],
+      "vco": [500, 1250],
+      "prefer": "high",
+      "outputs": [
+        {"name": "CLKOUT", "div": {"values": [2, 4, 8, 16, 32, 48, 64, 80, 96, 112, 128]}, "hz": [3.90625, 625]},
+        {"name": "CLKOUTD", "from": "CLKOUT", "div": {"from": 2, "to": 128, "step": 2}, "hz": [0.030517578125, 312.5]}
+      ],
+      "grades": [
+        {
+          "name": "C8/I7",
+          "in": [3, 500],
+          "pfd": [3, 500],
+          "vco": [500, 1250],
+          "outputs": [
+            {"name": "CLKOUT", "div": {"values": [2, 4, 8, 16, 32, 48, 64, 80, 96, 112, 128]}, "hz": [3.90625, 625]},
+            {"name": "CLKOUTD", "from": "CLKOUT", "div": {"from": 2, "to": 128, "step": 2}, "hz": [0.030517578125, 312.5]}
+          ]
+        }
+      ],
+      "set": {"IDIV_SEL": "d - 1", "FBDIV_SEL": "m - 1", "ODIV_SEL": "clkout", "CLKOUTD DYN_SDIV_SEL": "clkoutd"},
+      "words": {"PRIMITIVE": "rPLL", "DEVICE": "GW2A-18C", "VREN": ""},
+      "file": "clk_pll",
+      "code": "gowin",
+      "note": "The limits are the C8/I7 grade's."
+    },
+    {
+      "name": "Gowin GW2AR-18 rPLL",
+      "chips": ["gw2ar-lv18", "gw2ar-uv18", "gw2ar-ev18", "gw2ar-18"],
+      "files": [".cst"],
+      "clock": "a clock pin",
+      "hz": 27000000.0,
+      "usual": "54",
+      "in": [3, 500],
+      "d": {"from": 1, "to": 64},
+      "m": {"from": 1, "to": 64},
+      "post": {"values": [2, 4, 8, 16, 32, 48, 64, 80, 96, 112, 128], "output": "CLKOUT"},
+      "pfd": [3, 500],
+      "vco": [500, 1250],
+      "prefer": "high",
+      "outputs": [
+        {"name": "CLKOUT", "div": {"values": [2, 4, 8, 16, 32, 48, 64, 80, 96, 112, 128]}, "hz": [3.90625, 625]},
+        {"name": "CLKOUTD", "from": "CLKOUT", "div": {"from": 2, "to": 128, "step": 2}, "hz": [0.030517578125, 312.5]}
+      ],
+      "grades": [
+        {
+          "name": "C8/I7",
+          "in": [3, 500],
+          "pfd": [3, 500],
+          "vco": [500, 1250],
+          "outputs": [
+            {"name": "CLKOUT", "div": {"values": [2, 4, 8, 16, 32, 48, 64, 80, 96, 112, 128]}, "hz": [3.90625, 625]},
+            {"name": "CLKOUTD", "from": "CLKOUT", "div": {"from": 2, "to": 128, "step": 2}, "hz": [0.030517578125, 312.5]}
+          ]
+        }
+      ],
+      "set": {"IDIV_SEL": "d - 1", "FBDIV_SEL": "m - 1", "ODIV_SEL": "clkout", "CLKOUTD DYN_SDIV_SEL": "clkoutd"},
+      "words": {"PRIMITIVE": "rPLL", "DEVICE": "GW2AR-18C", "VREN": ""},
+      "file": "clk_pll",
+      "code": "gowin",
+      "note": "The limits are the C8/I7 grade's."
+    },
+    {
+      "name": "Intel Cyclone IV PLL (ALTPLL)",
+      "chips": ["ep4ce"],
+      "files": [".qsf"],
+      "clock": "a clock pin",
+      "hz": 50000000.0,
+      "usual": "100",
+      "in": [5, 472.5],
+      "d": {"from": 1, "to": 512},
+      "m": {"from": 1, "to": 512},
+      "pfd": [5, 325],
+      "vco": [600, 1300],
+      "prefer": "high",
+      "outputs": [
+        {"name": "C0", "div": {"from": 1, "to": 512}},
+        {"name": "C1", "div": {"from": 1, "to": 512}},
+        {"name": "C2", "div": {"from": 1, "to": 512}},
+        {"name": "C3", "div": {"from": 1, "to": 512}},
+        {"name": "C4", "div": {"from": 1, "to": 512}}
+      ],
+      "out": [0.01, 402.5],
+      "grades": [
+        {"name": "C8", "out": [0.01, 402.5]},
+        {"name": "C7", "out": [0.01, 450]},
+        {"name": "C6", "out": [0.01, 472.5]},
+        {"name": "I7", "out": [0.01, 450]}
+      ],
+      "set": {
+        "N": "d",
+        "M": "m",
+        "C0 C0": "c0",
+        "C1 C1": "c1",
+        "C2 C2": "c2",
+        "C3 C3": "c3",
+        "C4 C4": "c4",
+        "C0 clk0_multiply_by": "m",
+        "C1 clk1_multiply_by": "m",
+        "C2 clk2_multiply_by": "m",
+        "C3 clk3_multiply_by": "m",
+        "C4 clk4_multiply_by": "m",
+        "C0 clk0_divide_by": "d * c0",
+        "C1 clk1_divide_by": "d * c1",
+        "C2 clk2_divide_by": "d * c2",
+        "C3 clk3_divide_by": "d * c3",
+        "C4 clk4_divide_by": "d * c4"
+      },
+      "words": {"FAMILY": "Cyclone IV E"},
+      "file": "clk_pll",
+      "code": "altpll",
+      "note": "Quartus works out N, M and C itself from each output's multiply_by and divide_by, and its fitter reports those it took."
+    },
+    {
+      "name": "Intel Cyclone 10 LP PLL (ALTPLL)",
+      "chips": ["10cl"],
+      "files": [".qsf"],
+      "clock": "a clock pin",
+      "hz": 50000000.0,
+      "usual": "100",
+      "in": [5, 472.5],
+      "d": {"from": 1, "to": 512},
+      "m": {"from": 1, "to": 512},
+      "pfd": [5, 325],
+      "vco": [600, 1300],
+      "prefer": "high",
+      "outputs": [
+        {"name": "C0", "div": {"from": 1, "to": 512}},
+        {"name": "C1", "div": {"from": 1, "to": 512}},
+        {"name": "C2", "div": {"from": 1, "to": 512}},
+        {"name": "C3", "div": {"from": 1, "to": 512}},
+        {"name": "C4", "div": {"from": 1, "to": 512}}
+      ],
+      "out": [0.01, 402.5],
+      "grades": [
+        {"name": "C8", "out": [0.01, 402.5]},
+        {"name": "C7", "out": [0.01, 450]},
+        {"name": "C6", "out": [0.01, 472.5]},
+        {"name": "I7", "out": [0.01, 450]}
+      ],
+      "set": {
+        "N": "d",
+        "M": "m",
+        "C0 C0": "c0",
+        "C1 C1": "c1",
+        "C2 C2": "c2",
+        "C3 C3": "c3",
+        "C4 C4": "c4",
+        "C0 clk0_multiply_by": "m",
+        "C1 clk1_multiply_by": "m",
+        "C2 clk2_multiply_by": "m",
+        "C3 clk3_multiply_by": "m",
+        "C4 clk4_multiply_by": "m",
+        "C0 clk0_divide_by": "d * c0",
+        "C1 clk1_divide_by": "d * c1",
+        "C2 clk2_divide_by": "d * c2",
+        "C3 clk3_divide_by": "d * c3",
+        "C4 clk4_divide_by": "d * c4"
+      },
+      "words": {"FAMILY": "Cyclone 10 LP"},
+      "file": "clk_pll",
+      "code": "altpll",
+      "note": "Quartus works out N, M and C itself from each output's multiply_by and divide_by, and its fitter reports those it took."
+    },
+    {
+      "name": "Intel MAX 10 PLL (ALTPLL)",
+      "chips": ["10m"],
+      "files": [".qsf"],
+      "clock": "a clock pin",
+      "hz": 50000000.0,
+      "usual": "100",
+      "in": [5, 472.5],
+      "d": {"from": 1, "to": 512},
+      "m": {"from": 1, "to": 512},
+      "pfd": [5, 325],
+      "vco": [600, 1300],
+      "prefer": "high",
+      "outputs": [
+        {"name": "C0", "div": {"from": 1, "to": 512}},
+        {"name": "C1", "div": {"from": 1, "to": 512}},
+        {"name": "C2", "div": {"from": 1, "to": 512}},
+        {"name": "C3", "div": {"from": 1, "to": 512}},
+        {"name": "C4", "div": {"from": 1, "to": 512}}
+      ],
+      "out": [0.01, 402.5],
+      "grades": [
+        {"name": "C8", "out": [0.01, 402.5]},
+        {"name": "C7", "out": [0.01, 450]},
+        {"name": "C6", "out": [0.01, 472.5]},
+        {"name": "I7", "out": [0.01, 450]}
+      ],
+      "set": {
+        "N": "d",
+        "M": "m",
+        "C0 C0": "c0",
+        "C1 C1": "c1",
+        "C2 C2": "c2",
+        "C3 C3": "c3",
+        "C4 C4": "c4",
+        "C0 clk0_multiply_by": "m",
+        "C1 clk1_multiply_by": "m",
+        "C2 clk2_multiply_by": "m",
+        "C3 clk3_multiply_by": "m",
+        "C4 clk4_multiply_by": "m",
+        "C0 clk0_divide_by": "d * c0",
+        "C1 clk1_divide_by": "d * c1",
+        "C2 clk2_divide_by": "d * c2",
+        "C3 clk3_divide_by": "d * c3",
+        "C4 clk4_divide_by": "d * c4"
+      },
+      "words": {"FAMILY": "MAX 10"},
+      "file": "clk_pll",
+      "code": "altpll",
+      "note": "Quartus works out N, M and C itself from each output's multiply_by and divide_by, and its fitter reports those it took."
+    }
+  ],
+  "codes": {
+    "pico": {
+      "language": "c",
+      "lines": [
+        "// ${@about}",
+        "// (written by blit) The VCO at ${vco:mhz} MHz; hardware/clocks.h and hardware/pll.h (pico-sdk).",
+        "static void clk_sys_from_pll(void) {",
+        "    // clk_sys runs from the reference clock while its PLL is set.",
+        "    clock_configure(clk_sys, CLOCKS_CLK_SYS_CTRL_SRC_VALUE_CLK_REF, 0, ${in}, ${in});",
+        "    pll_init(pll_sys, ${d}, ${vco}, ${sys}, ${sys_then});",
+        "    clock_configure(clk_sys, CLOCKS_CLK_SYS_CTRL_SRC_VALUE_CLKSRC_CLK_SYS_AUX,",
+        "                    CLOCKS_CLK_SYS_CTRL_AUXSRC_VALUE_CLKSRC_PLL_SYS, ${round(f_sys)}, ${round(f_sys)});",
+        "}"
+      ]
+    },
+    "gowin": {
+      "language": "verilog",
+      "lines": [
+        "// ${@about}",
+        "// A Gowin ${@PRIMITIVE} (written by blit), the VCO at ${vco:mhz} MHz.",
+        "module ${@name} (",
+        "    input  wire clk_in,  // ${in:mhz} MHz",
+        "    input  wire reset,   // high: held in reset",
+        "    output wire clk_out0,  // ${f_clkout:mhz} MHz",
+        "?CLKOUTD:    output wire clk_out1,  // ${f_clkoutd:mhz} MHz",
+        "    output wire locked",
+        ");",
+        "    ${@PRIMITIVE} #(",
+        "        .FCLKIN(\"${in:mhz}\"),",
+        "        .DEVICE(\"${@DEVICE}\"),",
+        "        .DYN_IDIV_SEL(\"false\"),",
+        "        .IDIV_SEL(${d-1}),  // the phase detector at ${pfd:mhz} MHz",
+        "        .DYN_FBDIV_SEL(\"false\"),",
+        "        .FBDIV_SEL(${m-1}),",
+        "        .DYN_ODIV_SEL(\"false\"),",
+        "        .ODIV_SEL(${clkout}),",
+        "        .PSDA_SEL(\"0000\"),",
+        "        .DYN_DA_EN(\"false\"),",
+        "        .DUTYDA_SEL(\"1000\"),",
+        "        .CLKOUT_FT_DIR(1'b1),",
+        "        .CLKOUTP_FT_DIR(1'b1),",
+        "        .CLKOUT_DLY_STEP(0),",
+        "        .CLKOUTP_DLY_STEP(0),",
+        "        .CLKFB_SEL(\"internal\"),",
+        "        .CLKOUT_BYPASS(\"false\"),",
+        "        .CLKOUTP_BYPASS(\"false\"),",
+        "        .CLKOUTD_BYPASS(\"false\"),",
+        "        .DYN_SDIV_SEL(${max(2, clkoutd)}),",
+        "        .CLKOUTD_SRC(\"CLKOUT\"),",
+        "        .CLKOUTD3_SRC(\"CLKOUT\")",
+        "    ) pll (",
+        "        .CLKIN(clk_in),${@VREN}",
+        "        .CLKFB(1'b0),",
+        "        .RESET(reset),",
+        "        .RESET_P(1'b0),",
+        "        .FBDSEL(6'b0),",
+        "        .IDSEL(6'b0),",
+        "        .ODSEL(6'b0),",
+        "        .PSDA(4'b0),",
+        "        .DUTYDA(4'b0),",
+        "        .FDLY(4'b0),",
+        "        .CLKOUT(clk_out0),",
+        "        .CLKOUTP(),",
+        "?CLKOUTD:        .CLKOUTD(clk_out1),",
+        "!CLKOUTD:        .CLKOUTD(),",
+        "        .CLKOUTD3(),",
+        "        .LOCK(locked)",
+        "    );",
+        "endmodule"
+      ]
+    },
+    "altpll": {
+      "language": "verilog",
+      "lines": [
+        "// ${@about}",
+        "// An ALTPLL (written by blit), the VCO at ${vco:mhz} MHz.",
+        "module ${@name} (",
+        "    input  wire clk_in,  // ${in:mhz} MHz",
+        "    input  wire reset,   // high: held in reset",
+        "?C0:    output wire clk_out0,  // ${f_c0:mhz} MHz",
+        "?C1:    output wire clk_out1,  // ${f_c1:mhz} MHz",
+        "?C2:    output wire clk_out2,  // ${f_c2:mhz} MHz",
+        "?C3:    output wire clk_out3,  // ${f_c3:mhz} MHz",
+        "?C4:    output wire clk_out4,  // ${f_c4:mhz} MHz",
+        "    output wire locked",
+        ");",
+        "    wire [4:0] clk;",
+        "?C0:    assign clk_out0 = clk[0];",
+        "?C1:    assign clk_out1 = clk[1];",
+        "?C2:    assign clk_out2 = clk[2];",
+        "?C3:    assign clk_out3 = clk[3];",
+        "?C4:    assign clk_out4 = clk[4];",
+        "    altpll #(",
+        "        .intended_device_family(\"${@FAMILY}\"),",
+        "        .lpm_type(\"altpll\"),",
+        "        .operation_mode(\"NORMAL\"),",
+        "        .compensate_clock(\"CLK0\"),",
+        "        .pll_type(\"AUTO\"),",
+        "        .inclk0_input_frequency(${round(1e12 / in)}),  // ps",
+        "?C0:        .clk0_multiply_by(${m}),",
+        "?C0:        .clk0_divide_by(${d * c0}),",
+        "?C0:        .clk0_duty_cycle(50),",
+        "?C0:        .clk0_phase_shift(\"0\"),",
+        "?C0:        .port_clk0(\"PORT_USED\"),",
+        "!C0:        .port_clk0(\"PORT_UNUSED\"),",
+        "?C1:        .clk1_multiply_by(${m}),",
+        "?C1:        .clk1_divide_by(${d * c1}),",
+        "?C1:        .clk1_duty_cycle(50),",
+        "?C1:        .clk1_phase_shift(\"0\"),",
+        "?C1:        .port_clk1(\"PORT_USED\"),",
+        "!C1:        .port_clk1(\"PORT_UNUSED\"),",
+        "?C2:        .clk2_multiply_by(${m}),",
+        "?C2:        .clk2_divide_by(${d * c2}),",
+        "?C2:        .clk2_duty_cycle(50),",
+        "?C2:        .clk2_phase_shift(\"0\"),",
+        "?C2:        .port_clk2(\"PORT_USED\"),",
+        "!C2:        .port_clk2(\"PORT_UNUSED\"),",
+        "?C3:        .clk3_multiply_by(${m}),",
+        "?C3:        .clk3_divide_by(${d * c3}),",
+        "?C3:        .clk3_duty_cycle(50),",
+        "?C3:        .clk3_phase_shift(\"0\"),",
+        "?C3:        .port_clk3(\"PORT_USED\"),",
+        "!C3:        .port_clk3(\"PORT_UNUSED\"),",
+        "?C4:        .clk4_multiply_by(${m}),",
+        "?C4:        .clk4_divide_by(${d * c4}),",
+        "?C4:        .clk4_duty_cycle(50),",
+        "?C4:        .clk4_phase_shift(\"0\"),",
+        "?C4:        .port_clk4(\"PORT_USED\"),",
+        "!C4:        .port_clk4(\"PORT_UNUSED\"),",
+        "        .port_areset(\"PORT_USED\"),",
+        "        .port_inclk0(\"PORT_USED\"),",
+        "        .port_locked(\"PORT_USED\"),",
+        "        .width_clock(5)",
+        "    ) pll (",
+        "        .inclk({1'b0, clk_in}),",
+        "        .areset(reset),",
+        "        .clk(clk),",
+        "        .locked(locked)",
+        "    );",
+        "endmodule"
+      ]
+    }
+  }
+}

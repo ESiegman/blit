@@ -944,12 +944,14 @@ std::vector<Leaf> leader_tree() {
     cmd("hqp", "pause the replay", "Pause the CAN replay, or go on");
     cmd("hqn", "replay's next frame", "Send the CAN replay's next frame");
     cmd("hqX", "stop the replay", "Stop the CAN replay");
-    group("h*", "packets, bus timing");
+    group("h*", "packets, timing, pinouts");
     cmd("h*b", "build and send", "Build and send packets");
     cmd("h*s", "send a packet\xE2\x80\xA6", "Send a packet\xE2\x80\xA6");
     cmd("h*r", "run a sequence\xE2\x80\xA6", "Run a packet sequence\xE2\x80\xA6");
     cmd("h*x", "stop the sequence", "Stop the packet sequence");
     cmd("h*t", "a bus's timing\xE2\x80\xA6", "Work out a bus's timing\xE2\x80\xA6");
+    cmd("h*k", "a clock (PLL)\xE2\x80\xA6", "Work out a clock\xE2\x80\xA6");
+    cmd("h*p", "a pinout\xE2\x80\xA6", "Look up a pinout\xE2\x80\xA6");
     group("h#", "block RAM");
     cmd("h#l", "program in & load", "Put the program in the bitstream's block RAM and load it");
     cmd("h#f", "program in & write flash", "Put the program in the bitstream's block RAM and write the FPGA's flash");
@@ -992,7 +994,7 @@ std::vector<Leaf> leader_tree() {
     cmd("hvM", "missing ports", "Add the instance's missing ports");
     cmd("hvg", "XDC port \xE2\x86\x92 RTL", "Go to the port's declaration in the RTL");
     cmd("hvX", "import .xpr\xE2\x80\xA6", "Import a Vivado project (.xpr)\xE2\x80\xA6");
-    cmd("hvk", "clock (MMCM)\xE2\x80\xA6", "Make a clock (MMCM)\xE2\x80\xA6");
+    cmd("hvk", "clock (PLL, MMCM)\xE2\x80\xA6", "Make a clock (PLL or MMCM)\xE2\x80\xA6");
     cmd("hvG", "regenerate IP", "Regenerate the IP (.xci)");
     cmd("hvD", "mark for debug", "Mark the signal for debug");
     cmd("hvL", "ILA from marks\xE2\x80\xA6", "Set up an ILA for the signals marked for debug\xE2\x80\xA6");

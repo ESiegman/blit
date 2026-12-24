@@ -15,6 +15,8 @@
 #include "appcan.hpp"
 #include "apppackets.hpp"
 #include "appbustiming.hpp"
+#include "appclocks.hpp"
+#include "apppinouts.hpp"
 #include "appdevices.hpp"
 #include "appdeviceupdate.hpp"
 #include "appemb.hpp"
@@ -195,6 +197,8 @@ BLIT_COMMANDS(Embedded, 2500) {
     cmds.own("Run a packet sequence\xE2\x80\xA6", {}, [this] { packets().sequence_pick(); });
     cmds.own("Stop the packet sequence", {}, [this] { packets().stop(); });
     cmds.own("Work out a bus's timing\xE2\x80\xA6", {}, [this] { bus_timing().pick(); });
+    cmds.own("Work out a clock\xE2\x80\xA6", {}, [this] { clocks().pick(false); });
+    cmds.own("Look up a pinout\xE2\x80\xA6", {}, [this] { pinouts().pick(); });
     cmds.own("Show the flash layout", {}, [this] { flash_layout().show(); });
     // The memory-map designer (appmemmap.cpp).
     cmds.own("New memory map\xE2\x80\xA6", {}, [this] { memory_maps().make(); });

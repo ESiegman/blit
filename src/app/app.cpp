@@ -123,6 +123,8 @@
 #include "appcan.hpp"
 #include "apppackets.hpp"
 #include "appbustiming.hpp"
+#include "appclocks.hpp"
+#include "apppinouts.hpp"
 #include "appble.hpp"
 #include "appdeviceupdate.hpp"
 #include "appkconfig.hpp"
@@ -3424,6 +3426,8 @@ void App::on_key(const SDL_KeyboardEvent& k) {
         if (scpi().key(k)) return;   // an instrument's tab: i, l, x (appscpi.cpp)
         if (packets().key(k)) return;    // the packets' tab: Enter, s, r, x, d, e (apppackets.cpp)
         if (bus_timing().key(k)) return; // the bus timing's: Enter, r, o (appbustiming.cpp)
+        if (clocks().key(k)) return; // a clock's: Enter, r, o, w, y (appclocks.cpp)
+        if (pinouts().key(k)) return; // a pinout card's: o, y (apppinouts.cpp)
         if (can_bus().key(k)) return;    // the CAN bus tab: s sends a frame, x stops watching (appcan.cpp)
         if (gitlab().key(k)) return;  // a GitLab pipeline's: Enter, r, x (appgitlab.cpp)
         if (triggers().key(k)) return;  // a trigger sequence: its rows, t, w, r (apptrig.cpp)

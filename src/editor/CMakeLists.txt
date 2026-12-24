@@ -67,6 +67,8 @@ target_sources(blit PRIVATE
   dtview.cpp
   busbridge.cpp
   bustiming.cpp
+  clockcalc.cpp
+  pinouts.cpp boardpinouts.cpp
   c4.cpp
   callorder.cpp
   can.cpp
@@ -545,3 +547,19 @@ set_source_files_properties(raster.cpp diagram.cpp boardsketch.cpp chart.cpp mem
 # with exceptions, caught there.)
 set_source_files_properties(mathdraw.cpp DIRECTORY ${CMAKE_SOURCE_DIR} TARGET_DIRECTORY blit PROPERTIES COMPILE_OPTIONS "-ffp-contract=off;-fno-lto;-fexceptions;-frtti"
   OBJECT_DEPENDS ${CMAKE_SOURCE_DIR}/third_party/microtex/font/XITSMath-Regular.clm2)
+# (The data these embed: neither GCC's depfile nor ccache knows of #embed's
+# files, so a hash of them in the command has them compiled again.)
+foreach(data clocks:clockcalc.cpp pinouts:pinouts.cpp)
+  string(REPLACE ":" ";" data ${data})
+  list(GET data 0 folder)
+  list(GET data 1 source)
+  file(GLOB files CONFIGURE_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/${folder}/*.json)
+  set_property(DIRECTORY ${CMAKE_SOURCE_DIR} APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS ${files})
+  set(hashes)
+  foreach(f ${files})
+    file(SHA256 ${f} h)
+    string(APPEND hashes ${h})
+  endforeach()
+  string(SHA256 hashes "${hashes}")
+  set_source_files_properties(${source} DIRECTORY ${CMAKE_SOURCE_DIR} TARGET_DIRECTORY blit PROPERTIES COMPILE_DEFINITIONS BLIT_DATA_HASH=0x${hashes})
+endforeach()
