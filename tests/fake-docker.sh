@@ -84,7 +84,10 @@ FIELDS
         name=$1
         shift
         [ "$(cat "$state/$name" 2>/dev/null)" = true ] || { echo "Error: container $name is not running" >&2; exit 1; }
-        [ -n "${BLIT_FAKE_HOME:-}" ] && HOME=$BLIT_FAKE_HOME && export HOME
+        # ($BLIT_FAKE_CONTAINER_HOME: one of its own, where the machine docker
+        # runs on is a stand-in too, and $BLIT_FAKE_HOME that one's.)
+        home=${BLIT_FAKE_CONTAINER_HOME:-${BLIT_FAKE_HOME:-}}
+        [ -n "$home" ] && HOME=$home && export HOME
         exec "$@" ;;
     *) echo "fake docker: $what?" >&2; exit 1 ;;
 esac

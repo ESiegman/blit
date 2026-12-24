@@ -236,6 +236,7 @@ target_sources(blit PRIVATE
   itraceriscv.cpp
   itraceunit.cpp
   j1939.cpp
+  jobnodes.cpp
   kernel.cpp
   kerneltable.cpp
   keyshow.cpp

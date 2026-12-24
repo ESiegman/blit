@@ -190,14 +190,26 @@ constexpr std::string_view kBootstrap =
 // The bootstrap with the folder the agent is kept in there: the host
 // table's agent_dir (a whole path, or one from home; $USER and the like the
 // shell's there), else ~/.cache/blit.
-std::string bootstrap(const std::string& dir) {
-    std::string b(kBootstrap);
+std::string agent_folder(const std::string& dir) {
     // (Inside the bootstrap's double quotes, itself in single quotes: no
     // quote, backslash or backquote of its own, as config.cpp has it for via.)
-    if (dir.empty() || dir.find_first_of("'\"\\`\n") != std::string::npos) return b;
-    const std::string d = dir.starts_with("~/") ? "$HOME/" + dir.substr(2) : dir[0] == '/' || dir[0] == '$' ? dir : "$HOME/" + dir;
+    if (dir.empty() || dir.find_first_of("'\"\\`\n") != std::string::npos) return "$HOME/.cache/blit";
+    return dir.starts_with("~/") ? "$HOME/" + dir.substr(2) : dir[0] == '/' || dir[0] == '$' ? dir : "$HOME/" + dir;
+}
+
+std::string bootstrap(const std::string& dir) {
+    std::string b(kBootstrap);
     const std::string was = "d=\"$HOME/.cache/blit\"";
-    b.replace(b.find(was), was.size(), "d=\"" + d + "\"");
+    b.replace(b.find(was), was.size(), "d=\"" + agent_folder(dir) + "\"");
+    return b;
+}
+
+// The bootstrap for a job's node (hops.hpp): its agent the job's own, and,
+// where what is started there ends with what started it, one that is held
+// apart from the connection, waited for.
+std::string job_bootstrap(const HopKind& hop, const std::string& host, const std::string& dir) {
+    std::string b = hop_job_folder(host) + bootstrap(dir);
+    if (hop.holds) b.insert(b.rfind("echo BLIT-START"), kHopHeld);
     return b;
 }
 
@@ -214,11 +226,19 @@ std::function<std::vector<std::string>(Remote&)> spawn_env;  // (see Remote::set
 
 // A host's settings (registry_mu held): as written (me@box:2222), else as
 // ssh is given it (me@box), else without whose it is (box).
+// (A container: as written alone; docker:NAME@box is not box. A job's node
+// has box's, as its files and programs are: but for how box itself is
+// reached.)
 RemoteHost host_settings_locked(const std::string& written) {
-    if (container_host(written)) {  // (a container: as written alone; docker:NAME@box is not box)
+    if (const HopKind* hop = hop_kind(written)) {
         if (auto it = host_table.find(written); it != host_table.end()) return it->second;
         if (auto it = own_hosts.find(written); it != own_hosts.end()) return it->second;
-        return {};
+        const std::string machine = hop_machine(written);
+        if (!hop->job || machine.empty()) return {};
+        RemoteHost h = host_settings_locked(machine);
+        h.via.clear();
+        h.forward_agent = h.control_master = false;
+        return h;
     }
     std::string host, port;
     host_port(written, &host, &port);
@@ -504,9 +524,10 @@ u32 remote_cksum(std::string_view bytes) {
 }
 
 #if !defined(BLIT_NO_REMOTE)
-bool is_remote(std::string_view path) { return path.starts_with("ssh://") || path.starts_with("docker://") || path.starts_with("podman://") || path.starts_with("k8s://"); }
+bool is_remote(std::string_view path) { return !path.starts_with('/') && (path.starts_with("ssh://") || hop_scheme(path)); }
 
-// (A container's "host" is "docker:NAME", "podman:NAME" or "k8s:POD": a name ssh never has.)
+// (A hop's "host" is "docker:NAME" or "slurm:JOB". An ssh host of such a
+// name with a port, ssh://slurm:2222/, is "[slurm]:2222".)
 bool split_remote(std::string_view path, std::string* host, std::string* there) {
     if (!is_remote(path)) return false;
     const size_t colon = path.find("://");
@@ -517,6 +538,7 @@ bool split_remote(std::string_view path, std::string* host, std::string* there) 
     *there = slash == std::string_view::npos ? std::string("/") : std::string(path.substr(slash));
     if (host->empty() || host->front() == '-' || host->front() == '+') return false;  // (never one ssh, docker or kubectl would take for an option)
     if (scheme != "ssh") *host = scheme + ":" + *host;
+    else if (const HopKind* k = hop_kind(*host)) *host = "[" + std::string(k->scheme) + "]" + host->substr(k->scheme.size());
     return true;
 }
 #endif
@@ -533,13 +555,15 @@ void host_port(const std::string& written, std::string* host, std::string* port)
         const size_t open = h.find('[');
         if (open == std::string::npos) return;
         h = h.substr(0, open) + h.substr(open + 1, h.size() - open - 2);
+    } else if (h.size() > 2 && h.front() == '[' && h.back() == ']') {  // ("[slurm]:2222": split_remote)
+        h = h.substr(1, h.size() - 2);
     }
     *host = h;
     *port = written.substr(colon + 1);
 }
 
 std::string remote_prefix(std::string_view host) {
-    if (container_host(host)) {
+    if (hop_host(host)) {
         const size_t colon = host.find(':');
         return std::format("{}://{}", host.substr(0, colon), host.substr(colon + 1));
     }
@@ -552,44 +576,6 @@ bool remote_prompt_keepable(std::string_view prompt) {
     for (const std::string_view once : {"code", "token", "otp", "verif", "passcode", "duo", "response", "one-time", "one time", "challenge", "yubi", "2fa", "mfa"})
         if (p.find(once) != std::string::npos) return false;
     return p.find("password") != std::string::npos || p.find("passphrase") != std::string::npos;
-}
-
-std::string container_program_word(std::string_view host) {
-    if (host.starts_with("podman:")) return "\"${BLIT_PODMAN:-podman}\"";
-    if (host.starts_with("k8s:")) return "\"${BLIT_KUBECTL:-kubectl}\"";
-    return "\"${BLIT_DOCKER:-docker}\"";
-}
-
-std::vector<std::string> container_exec(std::string_view host, const std::string& user, const std::vector<std::string>& command) {
-    if (!container_host(host)) return {};
-    const size_t colon = host.find(':'), on = host.find('@');
-    const std::string name(host.substr(colon + 1, on == std::string_view::npos ? std::string_view::npos : on - colon - 1));
-    auto env_or = [](const char* var, const char* otherwise) {
-        const char* v = std::getenv(var);
-        return std::string(v && *v ? v : otherwise);
-    };
-    std::vector<std::string> words;
-    if (host.starts_with("k8s:")) {
-        // NAMESPACE+POD+CONTAINER, NAMESPACE+POD, or POD. (kubectl exec has no user: the container's own.)
-        std::vector<std::string> parts;
-        for (size_t a = 0;;) {
-            const size_t b = name.find('+', a);
-            parts.push_back(name.substr(a, b == std::string::npos ? std::string::npos : b - a));
-            if (b == std::string::npos) break;
-            a = b + 1;
-        }
-        words = {env_or("BLIT_KUBECTL", "kubectl"), "exec", "-i"};
-        if (parts.size() >= 2) words.insert(words.end(), {"-n", parts[0]});
-        words.push_back(parts.size() >= 2 ? parts[1] : parts[0]);
-        if (parts.size() >= 3) words.insert(words.end(), {"-c", parts[2]});
-        words.push_back("--");
-    } else {
-        words = {host.starts_with("podman:") ? env_or("BLIT_PODMAN", "podman") : env_or("BLIT_DOCKER", "docker"), "exec", "-i"};
-        if (!user.empty()) words.insert(words.end(), {"-u", user});
-        words.push_back(name);
-    }
-    words.insert(words.end(), command.begin(), command.end());
-    return words;
 }
 
 std::string remote_path(std::string_view host, std::string_view there) {
@@ -715,8 +701,10 @@ struct Remote::Impl {
     std::string dir;         // where it is kept there (~/.cache/blit, or the host table's agent_dir), as the bootstrap said it
     std::string ssh_errors;  // the last of what ssh said on its error stream
     pid_t ssh = -1;
-    std::shared_ptr<Remote> carrier;  // a container on another machine: that machine's connection, whose agent runs docker exec
-    u32 carried = 0;                  // (and the docker exec it runs: what stands for ssh)
+    std::shared_ptr<Remote> carrier;  // a hop on another machine: that machine's connection, whose agent runs docker exec (or srun...)
+    u32 carried = 0;                  // (and the program it runs: what stands for ssh)
+    u32 machine_ups = 0;              // that machine's Remote::connection() when it was last asked for
+    bool machine_refused = false;     // refused_once, because that machine's was
     int to = -1, from = -1, errs = -1;  // ssh's input (written here), output and errors (read here)
     u32 agent_level = 0;  // what the agent can do (protocol.hpp's kAgentLevel, as it says it)
     bool lasting = false; // the agent outlives the connection (it says so in hello)
@@ -857,6 +845,25 @@ struct Remote::Impl {
         asked = true;
         state = kConnecting;
         progress = std::format("{} to {}", ever_up ? "reconnecting" : "connecting", self->host_);
+    }
+
+    // Whether it is being made, or is about to be: worth waiting for.
+    bool coming() const {
+        std::lock_guard lock(mu);
+        return coming_locked();
+    }
+    bool coming_locked() const {
+        return state == kConnecting || (state == kReady && !up) || (retry_ns && (retry_ns == ~0ull || retry_ns <= now_ns() + kSoonNs)) || asked;
+    }
+
+    // How many times that host's connection has been up, if it is now (0: it is not).
+    static u32 machine_up(const std::string& host) {
+        std::shared_ptr<Remote> r;
+        {
+            std::lock_guard lock(registry_mu);
+            if (auto it = registry.find(host); it != registry.end()) r = it->second;
+        }
+        return r && r->state() == Remote::kReady ? r->connection() : 0;
     }
 
     // Whether it is to be made again by itself when it goes (mu is held).
@@ -1095,8 +1102,20 @@ struct Remote::Impl {
             // (A machine that slept: the wall clock has gone on where this one
             // did not. Woken, it tries again at once.)
             u64 wall = wall_ns(), mono = now_ns();
+            const std::string machine = hop_machine(self->host_);
             while (!closing && !asked && !(retry_ns && now_ns() >= retry_ns)) {
-                cv.wait_for(lock, std::chrono::seconds(1));
+                cv.wait_for(lock, std::chrono::milliseconds(machine.empty() ? 1000 : 250));
+                // (The machine on the way to it is back: tried at once.)
+                if (!machine.empty() && (retry_ns || machine_refused)) {
+                    lock.unlock();
+                    const u32 ups_now = machine_up(machine);
+                    lock.lock();
+                    if (ups_now && ups_now != machine_ups) {
+                        if (std::exchange(machine_refused, false)) refused_once = false;
+                        machine_ups = ups_now;
+                        if (again_by_itself()) break;
+                    }
+                }
                 const u64 w2 = wall_ns(), m2 = now_ns();
                 if (retry_ns && static_cast<i64>(w2 - wall) - static_cast<i64>(m2 - mono) > 5'000'000'000ll) break;
                 wall = w2, mono = m2;
@@ -1178,6 +1197,7 @@ struct Remote::Impl {
             std::lock_guard lock(registry_mu);
             hs = host_settings_locked(host);
         }
+        const HopKind* const hop = hop_kind(host);
         const std::string boot = bootstrap(hs.agent_dir);
         std::vector<std::string> words = {ssh_env && *ssh_env ? ssh_env : "ssh", "-T", "-o", asking ? "BatchMode=no" : "BatchMode=yes", "-o", "ServerAliveInterval=15",
                                           "-o", "ServerAliveCountMax=2", "-o", "ConnectTimeout=20"};
@@ -1193,35 +1213,52 @@ struct Remote::Impl {
         std::string via;  // (the agent started under these: srun into a job's node; no ' in them)
         for (const std::string& w : hs.via) via += "'" + w + "' ";
         words.insert(words.end(), {"--", ssh_host, std::format("exec {}/bin/sh -c '{}'", via, boot)});
-        const size_t on = host.find('@');
-        if (container_host(host)) {  // a container or a pod: the same, through docker, podman or kubectl exec (nothing to ask)
-            words = container_exec(host, hs.user, {"/bin/sh", "-c", boot});
+        const std::string machine = hop_machine(host);
+        if (hop) {  // a container, a pod or a job's node: the same, through docker exec, srun... (nothing to ask)
+            std::vector<std::string> hold;
+            if (hop->holds) {
+                std::vector<std::string> names;
+                for (const AgentBinary& a : agent_binaries()) names.push_back(agent_name(a.bytes, a.system));
+                // (Of two for one system, the last is the one used: handshake.)
+                hold = {"/bin/sh", "-c", hop_hold(host, agent_folder(hs.agent_dir), names)};
+            }
+            words = hop_exec(host, hs.user, {"/bin/sh", "-c", hop->job ? job_bootstrap(*hop, host, hs.agent_dir) : boot}, !machine.empty(), hold);
             asking.reset();
         }
-        if (container_host(host) && on != std::string::npos) {
-            // A container on another machine (docker://NAME@HOST/path): docker
-            // exec run there by that machine's agent, over its connection, its
-            // pipes standing for ssh's. (docker as a login shell there finds
-            // it, or $BLIT_DOCKER: the tests'.)
-            const std::string machine = host.substr(on + 1);
-            const std::string engine = host.starts_with("k8s:") ? "kubectl" : host.substr(0, host.find(':'));
-            log_line(host, engine + " exec on " + machine + ", by its agent");
+        if (hop && !machine.empty()) {
+            // On another machine (docker://NAME@HOST/path): run there by that
+            // machine's agent, over its connection, its pipes standing for
+            // ssh's. (The program as a login shell there finds it.)
+            log_line(host, std::format("{} on {}, by its agent", hop->called, machine));
             set_progress(std::format("{} to {}", ever_up ? "reconnecting" : "connecting", machine));
             std::shared_ptr<Remote> by = Remote::get(machine);
             bool ready = false;
-            for (int waited = 0; !ready && waited < 60'000 && by->state() != Remote::kFailed; waited += 200) {
+            for (int waited = 0; !ready && waited < 60'000 && by->impl_->coming(); waited += 200) {
                 {
                     std::lock_guard lock(mu);
                     if (closing) return fail("closed");
                 }
                 ready = by->wait_ready(200);
             }
+            {
+                std::lock_guard lock(mu);
+                machine_ups = by->connection();
+            }
+            if (!ready) {
+                bool for_good;  // (refused, or its agent stopped: this one waits for it to be connected by hand, too)
+                {
+                    std::lock_guard lock(by->impl_->mu);
+                    for_good = by->impl_->refused_once || by->impl_->stopped;
+                }
+                std::lock_guard lock(mu);
+                refused_once = machine_refused = for_good;
+                if (!tries.empty()) tries.pop_back();  // (nothing was begun: not one of the few in a while)
+            }
             if (!ready) return fail(std::format("cannot connect to {}: {}", machine, by->error().empty() ? std::string("no answer") : by->error()));
-            std::vector<std::string> there = {"/bin/sh", "-c", "exec " + container_program_word(host) + " \"$@\"", "sh"};
-            there.insert(there.end(), words.begin() + 1, words.end());
             RemoteProc p;
+            p.bare = true;
             std::string why_not;
-            if (!by->spawn(there, {}, {}, &p, &why_not)) return fail(std::format("cannot run {} on {}: {}", engine, machine, why_not));
+            if (!by->spawn(words, {}, {}, &p, &why_not)) return fail(std::format("cannot run {} on {}: {}", hop->program, machine, why_not));
             {
                 std::lock_guard lock(mu);
                 carrier = by;
@@ -1234,9 +1271,9 @@ struct Remote::Impl {
             std::string said;  // (the command, but for the bootstrap's script)
             for (size_t i = 0; i + 1 < words.size(); ++i) said += (i ? " " : "") + words[i];
             log_line(host, said + " <bootstrap>");
-            if (!container_host(host)) net_log("connection to another machine (ssh)", host);
+            if (!hop) net_log("connection to another machine (ssh)", host);
             if (!hs.agent_dir.empty()) log_line(host, "the agent kept in " + hs.agent_dir);
-            if (!hs.via.empty() && !container_host(host)) {
+            if (!hs.via.empty() && !hop) {
                 std::string v;
                 for (const std::string& x : hs.via) v += (v.empty() ? "" : " ") + x;
                 log_line(host, "the agent started under " + v);
@@ -1269,15 +1306,15 @@ struct Remote::Impl {
             std::lock_guard lock(mu);
             ssh = p.pid;
         }
-        if (!started)  // (ssh, or docker for a container: which, where it is not installed)
+        if (!started)  // (ssh, or a hop's program: which, where it is not installed)
             return fail(rc == ENOENT && words[0].find('/') == std::string::npos ? not_installed(words[0], {}) : std::format("cannot run {}: {}", words[0], std::strerror(rc)));
         to = p.in, from = p.out, errs = p.err;
         handshake(std::move(asking));
     }
 
     // The bootstrap's lines, the agent copied if it is not there, and its
-    // hello: on ssh's pipes (or docker exec's, or those of a docker exec run
-    // by another machine's agent).
+    // hello: on ssh's pipes (or a hop's program's, run here or by another
+    // machine's agent).
     void handshake(std::unique_ptr<AskServer> asking) {
         const std::string& host = self->host_;
         // What ssh says goes nowhere until it is needed to say why something failed.
@@ -1301,6 +1338,11 @@ struct Remote::Impl {
             ::usleep(100'000);  // (ssh's own reason may come just after)
             std::lock_guard lock(mu);
             std::string said = ssh_errors;
+            if (const HopKind* hop = hop_kind(self->host_)) {
+                if (!hop->over.empty() && said.find(hop->over) != std::string::npos) refused_once = true;  // (the job has ended)
+                if (hop_missing(*hop, said)) return not_installed(hop->program, hop_machine(self->host_));
+                said = hop_why(*hop, said);
+            }
             if (refused(said)) refused_once = true;
             while (!said.empty() && (said.back() == '\n' || said.back() == '\r')) said.pop_back();
             if (const size_t nl = said.rfind('\n'); nl != std::string::npos) said = said.substr(nl + 1);
@@ -1809,7 +1851,10 @@ void Remote::set_agent_times(u32 idle_s, u32 keep_s) {
 
 void Remote::set_wanted(const std::vector<std::string>& hosts) {
     std::lock_guard lock(registry_mu);
-    for (auto& [host, r] : registry) r->impl_->wanted = std::ranges::find(hosts, host) != hosts.end();
+    std::vector<std::string> all;  // (and each machine on the way to one)
+    for (const std::string& h : hosts)
+        for (std::string at = h; !at.empty(); at = hop_machine(at)) all.push_back(at);
+    for (auto& [host, r] : registry) r->impl_->wanted = std::ranges::find(all, host) != all.end();
 }
 
 std::vector<RemoteAsk> Remote::asks() {
@@ -1895,6 +1940,7 @@ std::optional<std::string> Remote::ask(const std::string& host, const std::strin
 }
 
 void Remote::reconnect(const std::string& host) {
+    if (const std::string machine = hop_machine(host); !machine.empty()) reconnect(machine);
     std::shared_ptr<Remote> r;
     {
         std::lock_guard lock(registry_mu);
@@ -1906,7 +1952,7 @@ void Remote::reconnect(const std::string& host) {
     {
         std::lock_guard lock(m.mu);
         if (m.state != kFailed) return;
-        m.refused_once = m.stopped = false;  // (by hand: whatever stopped it)
+        m.refused_once = m.machine_refused = m.stopped = false;  // (by hand: whatever stopped it)
         m.again_now();
     }
     m.cv.notify_all();
@@ -2033,8 +2079,7 @@ bool Remote::wait_ready(int ms) {
     std::unique_lock lock(m.mu);
     for (;;) {
         if (m.up && m.state == kReady) return true;
-        const bool coming = m.state == kConnecting || (m.state == kReady && !m.up) || (m.retry_ns && (m.retry_ns == ~0ull || m.retry_ns <= now_ns() + kSoonNs)) || m.asked;
-        if (m.closing || !coming || now_ns() >= until) return false;
+        if (m.closing || !m.coming_locked() || now_ns() >= until) return false;
         m.cv.wait_for(lock, std::chrono::nanoseconds(std::min<u64>(until - now_ns(), 100'000'000)));
     }
 }
@@ -2594,7 +2639,7 @@ bool Remote::spawn(const std::vector<std::string>& argv, const std::string& cwd,
         if (std::ranges::none_of(hs.env, names) && std::ranges::none_of(env, names)) vars.push_back(v);
     }
     vars.insert(vars.end(), hs.env.begin(), hs.env.end());
-    if (!hs.wrap.empty() && !argv.empty() && argv[0] != agent_path()) words.insert(words.begin(), hs.wrap.begin(), hs.wrap.end());
+    if (!hs.wrap.empty() && !argv.empty() && !out->bare && argv[0] != agent_path()) words.insert(words.begin(), hs.wrap.begin(), hs.wrap.end());
     vars.insert(vars.end(), env.begin(), env.end());
     Writer w;
     w.u32(id).str(cwd);

@@ -51,6 +51,7 @@ BLIT_COMMANDS(Remote, 2800) {
     cmds.own("Copy the join string", {}, [this] { sharing().copy_join(); });
     cmds.own("Download from another machine\xE2\x80\xA6", {}, [this] { remote().download(); });
     cmds.own("Slurm: An interactive allocation\xE2\x80\xA6", {}, [this] { remote().salloc(); });
+    cmds.own("Open a job's node\xE2\x80\xA6", {}, [this] { remote().job_node(); });
     // Secrets.
     cmds.own("Keep a token in the keychain\xE2\x80\xA6", {}, [this] { tokens_keep_pick(); });
     cmds.own("Forget a token kept in the keychain\xE2\x80\xA6", {}, [this] { tokens_forget_pick(); });

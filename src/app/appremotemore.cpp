@@ -2,7 +2,8 @@
 // the connections followed, and the saves): the room left on a machine's
 // disk, looked at as it connects (df, and quota where there is one), said
 // when it runs low; Slurm's interactive allocation, salloc in a terminal
-// whose shell is on the node it was given; and files carried between this
+// whose shell is on the node it was given; a running job's node opened as a
+// machine of its own (slurm://JOB@LOGIN); and files carried between this
 // machine and another: dropped onto the tree's folder there (uploaded), or
 // "Download…" of the file or folder there that is chosen.
 #include <SDL3/SDL.h>
@@ -15,9 +16,12 @@
 #include "appremote.hpp"
 #include "doc.hpp"
 #include "fsio.hpp"
+#include "jobnodes.hpp"
 #include "mainqueue.hpp"
+#include "missing.hpp"
 #include "remote.hpp"
 #include "scripthooks.hpp"
+#include "termtabs.hpp"
 #include "wake.hpp"
 
 namespace blit {
@@ -109,6 +113,41 @@ void RemoteFeature::salloc() {
         last = typed;
         const std::string cmd = "salloc " + typed + " srun --pty \"${SHELL:-/bin/sh}\" -l";
         terms_.term_open(root, cmd, "salloc");
+    });
+}
+
+// ---------------------------------------------------------------- a job's node
+
+// "Open a job's node…": the user's running batch jobs on the machine of the
+// tab in front (or the folder's), a row a node (jobnodes.hpp), and the folder
+// opened on the one chosen, reached through that machine: slurm://48211@login/...
+void RemoteFeature::job_node() {
+    std::string at, there, host;
+    if (const Doc* d = docs_.front_doc()) at = d->term ? TermTabs::folder(*d->term) : d->ed.path.empty() ? std::string() : parent_of(d->ed.path);
+    const std::string* root = workspace_.open_folder();
+    if (root && (!is_remote(at) || at.starts_with(*root))) at = *root;
+    if (!split_remote(at, &host, &there)) host.clear(), there = at;
+    // (On a job's node already: the machine it was reached from.)
+    for (const HopKind* k = hop_kind(host); k && k->job; k = hop_kind(host)) host = hop_machine(host);
+    status_.notify("Looking for the jobs running\xE2\x80\xA6");
+    tasks_.host_run(host, {"/bin/sh", "-c", job_nodes_script()}, {}, [this, host, there](int code, const std::string& out, const std::string& err) {
+        const std::string where = machine_name(host);
+        const JobNodes jobs = job_nodes_read(out);
+        if (jobs.nodes.empty()) {
+            if (code != 0 && jobs.asked.empty()) return status_.notify("The jobs on " + where + " could not be listed: " + err.substr(0, err.find('\n')), kError);
+            if (jobs.asked.empty()) return status_.notify("No batch system (" + job_systems() + ") is on " + where, kWarn);
+            return status_.notify(jobs.why.empty() ? "No job of yours is running on " + where : "The jobs on " + where + " could not be listed: " + jobs.why, kWarn);
+        }
+        std::vector<std::string> rows, notes, paths;
+        for (const JobNode& j : jobs.nodes) {
+            rows.push_back(j.id + "  " + j.name + "  " + j.node);
+            notes.push_back(j.note);
+            paths.push_back(j.at + (host.empty() ? "" : "@" + host) + (there.empty() ? "/" : there));
+        }
+        status_.choose("Open the node of a job on " + where, std::move(rows), [this, paths](int i) {
+            if (i >= 0 && static_cast<size_t>(i) < paths.size()) session_.open_project(paths[static_cast<size_t>(i)]);
+        });
+        status_.find_notes(std::move(notes));
     });
 }
 

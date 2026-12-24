@@ -217,7 +217,7 @@ void MachineFeature::choose() {
     std::vector<std::string> hosts;
     auto add = [&](const std::string& path) {
         std::string h, there;
-        if (is_remote(path) && split_remote(path, &h, &there) && !container_host(h) && !std::ranges::contains(hosts, h)) hosts.push_back(h);
+        if (is_remote(path) && split_remote(path, &h, &there) && !hop_host(h) && !std::ranges::contains(hosts, h)) hosts.push_back(h);
     };
     if (const std::string* root = workspace_.open_folder()) add(*root);
     layout_.each_tab([&](Doc& d, bool) { add(d.ed.path); });
