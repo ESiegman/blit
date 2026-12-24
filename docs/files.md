@@ -1454,6 +1454,9 @@ each value as MATLAB writes it in one (`{'p'}` a cell's). A scalar's value
 is on its row; Enter on an array or a table opens it; inside a struct or a
 cell they read the same. An object of another class opens as its
 properties. Another machine's file is fetched whole first, up to 64 MB.
+Objects that refer to each other (a list linked both ways) open one
+inside the other; one inside itself is said by its first place (`the same
+node object as head`).
 
 ## Packet captures
 

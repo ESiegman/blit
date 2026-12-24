@@ -244,8 +244,15 @@ bool play_apng(const Apng& a, int w, int h, Show&& show) {
     std::vector<uint8_t> canvas(static_cast<size_t>(w) * static_cast<size_t>(h) * 4, 0), before;
     for (size_t i = 0; i < a.frames.size(); ++i) {
         const Apng::Frame& f = a.frames[i];
+        // (One that does not lie whole on the canvas is no frame APNG allows:
+        // nothing of it is drawn, nor cleared after it.)
+        const bool inside = static_cast<uint64_t>(f.x) + f.w <= static_cast<uint64_t>(w) && static_cast<uint64_t>(f.y) + f.h <= static_cast<uint64_t>(h);
+        if (!inside) {
+            show(i, canvas.data(), f.ms);
+            continue;
+        }
         Pixels p;
-        const bool ok = !f.data.empty() && f.x + f.w <= static_cast<uint32_t>(w) && f.y + f.h <= static_cast<uint32_t>(h) && decode_apng_frame(a, f, &p);
+        const bool ok = !f.data.empty() && decode_apng_frame(a, f, &p);
         if (f.dispose == 2) before = canvas;
         if (ok) {
             for (uint32_t y = 0; y < f.h; ++y) {
@@ -264,8 +271,8 @@ bool play_apng(const Apng& a, int w, int h, Show&& show) {
         }
         show(i, canvas.data(), f.ms);
         if (f.dispose == 1) {
-            for (uint32_t y = 0; y < f.h && f.y + y < static_cast<uint32_t>(h); ++y)
-                std::memset(canvas.data() + ((static_cast<size_t>(f.y) + y) * static_cast<size_t>(w) + f.x) * 4, 0, static_cast<size_t>(std::min<uint32_t>(f.w, static_cast<uint32_t>(w) - f.x)) * 4);
+            for (uint32_t y = 0; y < f.h; ++y)
+                std::memset(canvas.data() + ((static_cast<size_t>(f.y) + y) * static_cast<size_t>(w) + f.x) * 4, 0, static_cast<size_t>(f.w) * 4);
         } else if (f.dispose == 2 && !before.empty()) {
             canvas.swap(before);
         }

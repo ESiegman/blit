@@ -307,6 +307,35 @@ Count  Block Line  Kind                 Origin Source Code
           "/work/counter.v: 5 6! 9");
 }
 
+// Groups and points inside one another, more than a list has room for as it
+// is first made: each bin in the point it was written in.
+static void nested() {
+    std::string x = "<report>", close;
+    for (int g = 0; g < 12; ++g) {
+        const std::string n = std::to_string(g);
+        x += "<covergroup name=\"cg" + n + "\"><coverpoint name=\"p" + n + "\"><bin name=\"in\" hits=\"1\"/>";
+        for (int p = 0; p < 6; ++p) x += "<coverpoint name=\"q" + std::to_string(p) + "\"><bin name=\"b\" hits=\"" + std::to_string(p) + "\"/></coverpoint>";
+        close = "<bin name=\"after\" hits=\"" + n + "\"/></coverpoint></covergroup>" + close;
+    }
+    FuncCov c;
+    std::string why, got;
+    if (!cov_read(x + close + "</report>", &c, &why)) got = why;
+    for (const CovGroup& g : c.groups) {
+        got += g.name + ":";
+        for (const CovPoint& p : g.points) {
+            got += " " + p.name;
+            for (const CovBin& b : p.bins) got += "." + b.name + std::to_string(b.hits);
+        }
+        got += "\n";
+    }
+    std::string want;
+    for (int g = 0; g < 12; ++g) {
+        const std::string n = std::to_string(g);
+        want += "cg" + n + ": p" + n + ".in1.after" + n + " q0.b0 q1.b1 q2.b2 q3.b3 q4.b4 q5.b5\n";
+    }
+    check("groups in groups", got, want);
+}
+
 static void ucis() {
     // A merged one, with the tests that reached each bin.
     const std::string x = R"(<?xml version="1.0"?>
@@ -413,6 +442,7 @@ int main() {
     questa();
     vcs();
     xcelium();
+    nested();
     ucis();
     merging();
     databases();

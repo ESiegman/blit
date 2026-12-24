@@ -60,6 +60,7 @@ private:
     void object_go(const std::string& name, const std::string& kind);
     void complete();
     void warm_take();
+    void session_gone();  // (what waited for it told so)
     BufferAccess& docs_;
     PanelHost& panels_;
     Status& status_;

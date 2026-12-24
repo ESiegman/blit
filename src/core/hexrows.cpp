@@ -129,6 +129,16 @@ constexpr TypeInfo kTypes[] = {
 
 }  // namespace
 
+std::string struct_find_regex(std::string_view name) {
+    std::string n;
+    for (const char c : name) {
+        if (std::string_view(".[\\()*+?{|^$").contains(c)) n += '\\';
+        n += c;
+    }
+    // ("struct NAME {" and "} NAME;", either over two lines or three.)
+    return "(^|struct[[:space:]])[[:space:]]*" + n + "[[:space:]]*(\\{|$)|(^|\\})[[:space:]]*" + n + "[[:space:]]*(;|$)";
+}
+
 std::string_view struct_find(std::string_view text, std::string_view name) {
     // "struct NAME {" ... "};"
     for (size_t at = text.find(name); at != std::string_view::npos; at = text.find(name, at + 1)) {

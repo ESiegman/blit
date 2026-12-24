@@ -98,9 +98,6 @@ struct HdlFeature::SchUi {
 
 namespace {
 
-// A word as yosys's command line reads it.
-std::string yq(const std::string& s) { return s.find_first_of(" \t;\"") == std::string::npos ? s : "\"" + s + "\""; }
-
 std::string module_of_text(const std::string& text) {
     size_t at = 0;
     while ((at = text.find("module", at)) != std::string::npos) {
@@ -308,16 +305,14 @@ void HdlFeature::schematic_make(u64 id, const SchView& v, int mode) {
                 r.why = yosys_no_ghdl(host);
             }
         }
-        if (r.why.empty()) {
-            std::string script = hdl_yosys_read(files, incdirs, defines, top, slang == 1);
-            script += top.empty() ? "hierarchy -check -auto-top; " : "hierarchy -check -top " + yq(top) + "; ";
+        if (std::optional<std::string> script = r.why.empty() ? hdl_yosys_read(files, incdirs, defines, top, slang == 1, &r.why) : std::nullopt) {
             // (the state machines: found before opt merges their registers' enables and resets, which hides them)
-            if (gate) script += "synth" + (top.empty() ? std::string(" -auto-top") : " -top " + yq(top)) + "; write_json -compat-int";  // (synth keeps the hierarchy)
-            else script += fsm ? "proc; opt_clean; fsm_detect; fsm_extract; write_json -compat-int" : "proc; opt -purge; write_json -compat-int";
+            if (gate) *script += "synth" + (top.empty() ? std::string(" -auto-top") : " -top " + yosys_word(top).value_or(top)) + "; write_json -compat-int";  // (synth keeps the hierarchy)
+            else *script += fsm ? "proc; opt_clean; fsm_detect; fsm_extract; write_json -compat-int" : "proc; opt -purge; write_json -compat-int";
             std::string out, err;
             std::vector<std::string> argv = {"yosys", "-q"};
             if (ghdl == 2) argv.insert(argv.end(), {"-m", "ghdl"});
-            argv.insert(argv.end(), {"-p", script});
+            argv.insert(argv.end(), {"-p", *script});
             const EngineExit ex = run(argv, &out, &err);
             if (!ex.started) {
                 r.why = !ex.error.empty() ? ex.error : not_installed("yosys", host);

@@ -27,10 +27,11 @@
 #include <unistd.h>
 
 #include <algorithm>
-#include <atomic>
 #include <cerrno>
 #include <cstdlib>
 #include <mutex>
+#include <stop_token>
+#include <thread>
 
 #include "appmatlab.hpp"
 #include "build.hpp"
@@ -206,22 +207,25 @@ std::string far_find_command(const std::string& pinned) {
 // folder made beside it (the Plots tab's size copied to its figures), MATLAB
 // started in it with its input the agent's pipe; then what it says read, and
 // its ready file looked for until it is there (MATLAB's process, for Ctrl+C).
+// Its thread shares it and is waited for by nobody: a question to a machine
+// that no longer answers may keep it a while after end().
 struct MatlabFeature::MatlabUi::Far {
     std::string host, program, plots_size;
+    std::stop_source stops;
+    std::mutex mu;  // (of the two below)
     bool octave = false;
     std::shared_ptr<Remote> conn;
-    std::atomic<u32> proc{0};
-    std::jthread thread;
-    void run(std::stop_token stop, std::shared_ptr<Shared> shared);
-    ~Far() {
-        if (thread.joinable()) {
-            thread.request_stop();
-            if (const u32 p = proc.load(); p && conn) conn->kill(p, SIGTERM);
-        }
+    u32 proc = 0;
+    void run(std::shared_ptr<Shared> shared);
+    void end() {
+        stops.request_stop();
+        std::lock_guard lock(mu);
+        if (conn && proc) conn->kill(proc, SIGTERM);
     }
 };
 
-void MatlabFeature::MatlabUi::Far::run(std::stop_token stop, std::shared_ptr<Shared> box) {
+void MatlabFeature::MatlabUi::Far::run(std::shared_ptr<Shared> box) {
+    const std::stop_token stop = stops.get_token();
     auto ended = [&](const std::string& why) {
         {
             std::lock_guard lock(box->mu);
@@ -241,8 +245,9 @@ void MatlabFeature::MatlabUi::Far::run(std::stop_token stop, std::shared_ptr<Sha
     if (!c->make_dir(folder + "/figures", true, &why)) return ended("cannot make MATLAB's folder there: " + why);
     {  // (what one before left: its ready file is not this one's)
         std::string ignored;
-        fs_run(remote_prefix(host) + folder, "rm -f ready ready.part interactive *.json *.m", &ignored, 10000);
+        fs_run(remote_prefix(host) + folder, "rm -f ready ready.part interactive *.json *.m", &ignored, 10000, stop);
     }
+    if (stop.stop_requested()) return;
     const std::string mine = helpers + (octave ? "/octave" : "");
     if (octave) {
         if (!c->make_dir(mine + "/live", true, &why)) return ended("cannot make Octave's folder there: " + why);
@@ -254,6 +259,7 @@ void MatlabFeature::MatlabUi::Far::run(std::stop_token stop, std::shared_ptr<Sha
         if (!c->write(helpers + "/blit_session.m", std::string(matlab_session_helper()), &why)) return ended("cannot write blit_session.m there: " + why);
     }
     if (!plots_size.empty()) c->write(folder + "/figures/size", plots_size, &why);
+    if (stop.stop_requested()) return;
     RemoteProc p;
     const std::string start = "addpath(" + matlab_quote(helpers) + "); blit_session('start', " + matlab_quote(folder) + ", 0)";
     std::vector<std::string> argv{"/bin/sh", "-c", "exec \"$0\" -nodesktop -nosplash -r \"$1\" 2>&1", program, start};
@@ -262,8 +268,17 @@ void MatlabFeature::MatlabUi::Far::run(std::stop_token stop, std::shared_ptr<Sha
         argv.insert(argv.begin(), {"/bin/sh", "-c", "exec \"$0\" \"$@\" 2>&1"});
     }
     if (!c->spawn(argv, folder, {}, &p, &why)) return ended(std::string("cannot start ") + (octave ? "Octave" : "MATLAB") + " there: " + why);
-    conn = c;
-    proc = p.id;
+    {
+        std::lock_guard lock(mu);
+        conn = c;
+        proc = p.id;
+    }
+    if (stop.stop_requested()) {  // (told to end before it had a number to be ended by)
+        c->kill(p.id, SIGTERM);
+        for (const int fd : {p.in, p.out, p.err})
+            if (fd >= 0) ::close(fd);
+        return;
+    }
     {
         std::lock_guard lock(box->mu);
         box->far_in = p.in;
@@ -318,8 +333,18 @@ MatlabFeature::MatlabUi::MatlabUi() = default;
 
 MatlabFeature::MatlabUi::~MatlabUi() {
     if (!dir.empty() && host.empty()) std::remove((dir + "/ready").c_str());  // (it goes on its own: Jobs ends it too, and its input closes)
-    far.reset();  // (another machine's: told to end)
+    far_end();
     if (in >= 0) ::close(in);
+}
+
+// Another machine's told to end, and let go of (its input, if it was not taken yet, closed).
+void MatlabFeature::MatlabUi::far_end() {
+    if (!far) return;
+    far->end();
+    far.reset();
+    std::lock_guard lock(shared->mu);
+    if (in < 0 && shared->far_in >= 0) ::close(shared->far_in);
+    shared->far_in = -1;
 }
 
 MatlabFeature::MatlabUi& MatlabFeature::ui() {
@@ -351,7 +376,9 @@ void MatlabFeature::stop() {
         ::rmdir((m.dir + "/busy").c_str());
         m.jobs.stop(m.job);
     }
-    m.far.reset();  // (another machine's: told to end there)
+    m.far_end();
+    m.heard.clear();
+    m.figure = MatlabUi::kFigureNew;
     m.host.clear();
     m.job = 0;
     m.ready = false;
@@ -378,14 +405,22 @@ void MatlabFeature::take() {
         out = std::move(m.shared->out);
         m.shared->out.clear();
     }
-    if (out.empty()) return;
-    if (!m.ready) m.looked_ns = 0;  // (it said something while starting: its ready looked for now, not at the next look)
-    std::vector<MatlabSaid> said;
-    m.stream.feed(out, &said);
-    for (MatlabSaid& e : said) {
+    if (!out.empty()) {
+        if (!m.ready) m.looked_ns = 0;  // (it said something while starting: its ready looked for now, not at the next look)
+        std::vector<MatlabSaid> said;
+        m.stream.feed(out, &said);
+        for (MatlabSaid& e : said) m.heard.push_back(std::move(e));
+    }
+    if (m.heard.empty() || m.taking) return;
+    m.taking = true;  // (whoever is told may ask for more, which looks here again: what comes then waits its turn)
+    while (!m.heard.empty()) {
         // (Another machine's figure: copied to the Plots tab's folder here,
-        // with its title and axes, and shown from there.)
-        if ((e.kind == MatlabSaid::kFigure || e.kind == MatlabSaid::kLive) && !m.host.empty()) e.text = far_figure(e.text);
+        // with its title and axes, on the worker, and shown from there; what
+        // MATLAB said after it waits for it.)
+        if ((m.heard.front().kind == MatlabSaid::kFigure || m.heard.front().kind == MatlabSaid::kLive) && !m.host.empty() && m.figure != MatlabUi::kFigureHere && !far_figure(m.heard.front().text)) break;
+        m.figure = MatlabUi::kFigureNew;
+        MatlabSaid e = std::move(m.heard.front());
+        m.heard.pop_front();
         auto find = [&](const std::string& id) -> MatlabUi::Ask* {
             for (MatlabUi::Ask& a : m.running)
                 if (a.id == id) return &a;
@@ -448,7 +483,44 @@ void MatlabFeature::take() {
             }
         }
     }
+    m.taking = false;
     status_.redraw();
+}
+
+static void write_all(int fd, std::string_view s) {
+    while (!s.empty()) {
+        const ssize_t k = ::write(fd, s.data(), s.size());
+        if (k > 0) s.remove_prefix(static_cast<size_t>(k));
+        else if (k == 0 || errno != EINTR) return;
+    }
+}
+
+// Code for another machine's MATLAB: its file written there and then its
+// line to MATLAB's input, on the worker (which sends a Ctrl+C asked for
+// after it, after it).
+void MatlabFeature::far_ask(const std::string& id, const std::string& code, const std::string& line) {
+    MatlabUi& m = ui();
+    const int in = ::fcntl(m.in, F_DUPFD_CLOEXEC, 0);  // (one of its own: MATLAB may be stopped meanwhile)
+    tasks_.remote_errand([this, in, shared = m.shared, file = m.dir + "/" + id + ".m", id, code, line](std::stop_token) -> std::function<void()> {
+        std::string err;
+        const bool wrote = fs_write(file, code, &err);
+        if (wrote) write_all(in, line);
+        if (in >= 0) ::close(in);
+        if (wrote) return [] {};
+        return [this, shared, id, err] {
+            MatlabUi& u = ui();
+            const auto it = std::ranges::find(u.running, id, &MatlabUi::Ask::id);
+            if (u.shared != shared || it == u.running.end()) return;
+            const MatlabUi::Ask failed = std::move(*it);
+            u.running.erase(it);
+            u.at = u.debugging ? MatlabUi::kStopped : MatlabUi::kIdle;
+            if (failed.each) {
+                failed.each({MatlabSaid::kError, id, "cannot write " + id + ".m: " + err, 0, false});
+                failed.each({MatlabSaid::kEnd, id, {}, 1, false});
+            }
+            tick();
+        };
+    });
 }
 
 // The next thing asked, written to its input: when it is ready and at its
@@ -464,7 +536,7 @@ void MatlabFeature::pump() {
         std::string err;
         if (!m.interactive) {  // (blit's own from now on: runs have MATLABs of their own, and it starts in the project's folder)
             m.interactive = true;
-            (void)fs_write(m.dir + "/interactive", "", &err);  // (blit's own temporary folder: a failure there shows as MATLAB's)
+            if (m.host.empty()) (void)fs_write(m.dir + "/interactive", "", &err);  // (blit's own temporary folder: a failure there shows as MATLAB's; no run there looks for another machine's)
             const std::string root = workspace_.build_root();
             std::string host, there = root;
             if (!root.empty() && (!split_remote(root, &host, &there) || host == m.host)) {
@@ -477,6 +549,13 @@ void MatlabFeature::pump() {
         MatlabUi::Ask a = std::move(m.waiting.front());
         m.waiting.pop_front();
         const bool evals = a.id.starts_with('q') || a.id.starts_with('p');  // (code run where the prompt is: its file read by blit_session, even empty)
+        if (evals && !m.host.empty()) {
+            far_ask(a.id, a.code, a.line);
+            m.at = MatlabUi::kRunning;
+            m.last_sent = a.id[0];
+            m.running.push_back(std::move(a));
+            continue;
+        }
         if (evals && !fs_write(m.dir + "/" + a.id + ".m", a.code, &err)) {
             if (a.each) {
                 a.each({MatlabSaid::kError, a.id, "cannot write " + a.id + ".m: " + err, 0, false});
@@ -484,14 +563,7 @@ void MatlabFeature::pump() {
             }
             continue;
         }
-        const char* p = a.line.data();
-        size_t n = a.line.size();
-        while (n > 0) {
-            const ssize_t k = ::write(m.in, p, n);
-            if (k > 0) p += k, n -= static_cast<size_t>(k);
-            else if (k < 0 && errno == EINTR) continue;
-            else break;
-        }
+        write_all(m.in, a.line);
         m.at = MatlabUi::kRunning;
         m.last_sent = a.id.empty() ? ' ' : a.id[0];
         if (!a.id.starts_with('a')) ++m.evals;
@@ -515,8 +587,8 @@ void MatlabFeature::tick() {
     }
     if (m.job) {
         take();
-        std::lock_guard lock(m.shared->mu);
-        if (m.shared->ended) {  // (it ended: started again below, if it is still wanted)
+        std::unique_lock lock(m.shared->mu);
+        if (m.shared->ended && m.shared->out.empty() && m.heard.empty()) {  // (it ended, all it said taken: started again below, if it is still wanted)
             if (!m.ready) {
                 ++m.failed;
                 std::string said = m.shared->said;
@@ -525,9 +597,9 @@ void MatlabFeature::tick() {
                 std::fprintf(stderr, "blit: MATLAB, kept running for runs, ended as it started (%d)%s\n", m.shared->code, said.empty() ? "" : (": " + said).c_str());
             }
             m.shared->ended = false;
-            m.shared->out.clear();
             const bool was_ours = m.interactive;
-            m.far.reset();
+            lock.unlock();
+            m.far_end();
             m.host.clear();
             m.job = 0;
             m.ready = false;
@@ -774,13 +846,13 @@ void MatlabFeature::start_far(const std::string& host, const std::string& root) 
         return;
     }
     m.shared = std::make_shared<MatlabUi::Shared>();
-    m.far = std::make_unique<MatlabUi::Far>();
+    m.far = std::make_shared<MatlabUi::Far>();
     m.far->host = host;
     m.far->program = m.far_program;
     m.octave = m.far->octave = m.far_program.substr(m.far_program.rfind('/') + 1).starts_with("octave");
     m.stream = MatlabStream(m.octave);
     if (const char* plots = std::getenv("BLIT_PLOTS"); plots && *plots) fs_read(std::string(plots) + "/size", &m.far->plots_size, 256);
-    m.far->thread = std::jthread([far = m.far.get(), shared = m.shared](std::stop_token stop) { far->run(stop, shared); });
+    std::thread([far = m.far, shared = m.shared] { far->run(shared); }).detach();
     m.host = host;
     m.program = m.far_program;
     m.dir.clear();
@@ -802,23 +874,42 @@ std::string MatlabFeature::here(const std::string& path) const {
     return remote_prefix(matlabui_->host) + path;
 }
 
-// A figure another machine's MATLAB drew (its path there): its picture,
-// title and axes copied to the Plots tab's folder here, by the same name
-// (drawn again, it is the same picture, changed); the copy's path. As it
-// was, if it cannot be read.
-std::string MatlabFeature::far_figure(const std::string& there) {
-    const MatlabUi& m = ui();
-    const char* plots = std::getenv("BLIT_PLOTS");
-    const std::string from = remote_prefix(m.host) + there;
-    if (!plots || !*plots || !there.ends_with(".png")) return from;
-    const std::string name = there.substr(there.rfind('/') + 1), stem = name.substr(0, name.size() - 4), dir = plots;
+// A figure another machine's MATLAB drew (its path there, `at`): its
+// picture, title and axes copied to `plots` here, by the same name (drawn
+// again, it is the same picture, changed); the copy's path. As it was, if it
+// cannot be read. (On a worker.)
+static std::string figure_copy(const std::string& from, const std::string& plots) {
+    const std::string name = from.substr(from.rfind('/') + 1), stem = name.substr(0, name.size() - 4);
     std::string png, err;
-    if (!fs_read(from, &png, 64u << 20) || !fs_write(dir + "/" + name, png, &err)) return from;
+    if (!fs_read(from, &png, 64u << 20)) return from;
     for (const char* more : {".title", ".axes"}) {
         std::string text;
-        if (fs_read(from.substr(0, from.size() - 4) + more, &text, 1u << 20)) (void)fs_write(dir + "/" + stem + more, text, &err);  // (a file beside it, copied when there: a failure shows as MATLAB's)
+        if (fs_read(from.substr(0, from.size() - 4) + more, &text, 1u << 20)) (void)fs_write(plots + "/" + stem + more, text, &err);  // (a file beside it, copied when there: a failure shows as MATLAB's)
     }
-    return dir + "/" + name;
+    // (Last: the Plots tab lists a picture as soon as it is there, by its title.)
+    return fs_write(plots + "/" + name, png, &err) ? plots + "/" + name : from;
+}
+
+// The figure MATLAB on another machine has just told of, copied here: true
+// if there is nothing to wait for (its path then as it is to be shown).
+bool MatlabFeature::far_figure(std::string& at) {
+    MatlabUi& m = ui();
+    if (m.figure == MatlabUi::kFigureComing) return false;
+    const char* plots = std::getenv("BLIT_PLOTS");
+    const std::string from = remote_prefix(m.host) + at;
+    if (!plots || !*plots || !at.ends_with(".png")) return at = from, true;
+    m.figure = MatlabUi::kFigureComing;
+    const bool asked = tasks_.remote_errand([this, shared = m.shared, from, dir = std::string(plots)](std::stop_token) -> std::function<void()> {
+        return [this, shared, copy = figure_copy(from, dir)] {
+            MatlabUi& u = ui();
+            if (u.shared != shared || u.figure != MatlabUi::kFigureComing || u.heard.empty()) return;  // (stopped meanwhile)
+            u.heard.front().text = copy;
+            u.figure = MatlabUi::kFigureHere;
+            tick();
+        };
+    });
+    if (!asked) at = from;
+    return !asked;
 }
 
 std::string MatlabFeature::eval(const std::string& code, std::function<void(const MatlabSaid&)> each) {
@@ -837,14 +928,29 @@ void MatlabFeature::question(const std::string& what, const std::vector<std::str
         if (e.kind == MatlabSaid::kError) *why += e.text;
         if (e.kind != MatlabSaid::kEnd) return;
         const std::string file = ui().dir + "/" + id + ".json";
-        std::string json;
-        if (e.status == 0 && fs_read(file, &json, 64u << 20)) {
-            std::remove(file.c_str());  // (another machine's: left in its folder there, which the next MATLAB's start clears)
-            done(json, {});
-        } else {
+        const auto give = [why, done, status = e.status, name = std::string(ui().name())](bool read, const std::string& json) {
+            if (read) done(json, {});
+            else done({}, why->empty() ? status == 130 ? std::string("interrupted") : name + " did not answer" : *why);
+        };
+        if (e.status != 0 || ui().host.empty()) {
+            std::string json;
+            const bool read = e.status == 0 && fs_read(file, &json, 64u << 20);
             std::remove(file.c_str());
-            done({}, why->empty() ? e.status == 130 ? std::string("interrupted") : std::string(ui().name()) + " did not answer" : *why);
+            return give(read, json);
         }
+        // (Another machine's: read on the worker, and left in its folder there, which the next MATLAB's start clears.)
+        ++ui().fetching;
+        const bool asked = tasks_.remote_errand([this, file, give](std::stop_token) -> std::function<void()> {
+            auto json = std::make_shared<std::string>();
+            const bool read = fs_read(file, json.get(), 64u << 20);
+            return [this, give, read, json] {
+                --ui().fetching;
+                give(read, *json);
+            };
+        });
+        if (asked) return;
+        --ui().fetching;
+        give(false, {});
     };
     m.waiting.push_back({id, matlab_ask_line(id, what, args), {}, std::move(each), false});
     tick();
@@ -925,7 +1031,7 @@ long MatlabFeature::pid() const { return matlabui_ && matlabui_->job && matlabui
 // A command, a section's run or a question's that has not answered yet: the
 // tests' settle waits for them (and for MATLAB at its prompt).
 void MatlabFeature::answered(u64 limit_ms) {
-    tasks_.settle_until([this] { return !matlabui_ || (matlabui_->waiting.empty() && (matlabui_->running.empty() || matlabui_->at == MatlabUi::kStopped)); }, limit_ms);
+    tasks_.settle_until([this] { return !matlabui_ || (matlabui_->waiting.empty() && !matlabui_->fetching && (matlabui_->running.empty() || matlabui_->at == MatlabUi::kStopped)); }, limit_ms);
 }
 
 // A run's command, `matlab -batch STATEMENT` (the PATH's MATLAB, or the one

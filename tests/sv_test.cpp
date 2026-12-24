@@ -182,6 +182,13 @@ static void regress() {
     check("its line", v.line, 2);
     check("cause", regress_cause(v.error), "UVM_ERROR [MISMATCH] exp <h> got <h>");
     check("passed", regress_judge("UVM_ERROR :    0\nUVM_FATAL :    0\n", 0).passed, true);
+    // (Beside UVM's summary, which has none of the simulator's own; a UVM error the summary has not was demoted.)
+    v = regress_judge("# UVM_INFO @ 0: reporter [RNTST] Running test\n# ** Error: Assertion error.\n# UVM_ERROR :    0\n# UVM_FATAL :    0\n", 0);
+    check("an assertion's error beside a clean summary", v.passed ? "passed" : v.error + " " + std::to_string(v.line) + " " + std::to_string(v.errors), "** Error: Assertion error. 2 1");
+    v = regress_judge("UVM_ERROR tb.sv(40) @ 1250: scb [MISMATCH] once\nUVM_ERROR :    0\nUVM_FATAL :    0\n", 0);
+    check("a demoted error", v.passed ? "passed" + v.error : v.error, "passed");
+    v = regress_judge("UVM_ERROR tb.sv(40) @ 1250: scb [MISMATCH] once\n** Error: bad\nUVM_ERROR :    1\nUVM_FATAL :    0\n", 0);
+    check("one of each", v.error + " " + std::to_string(v.errors), "UVM_ERROR tb.sv(40) @ 1250: scb [MISMATCH] once 2");
     check("a status", regress_judge("ok\n", 3).error, "exited with status 3");
     check("verilator's", regress_judge("%Error: tb.sv:12: Assertion failed in TOP.tb.a_ok\n", 0).passed, false);
     // VHDL's: GHDL ends with 0 all the same; alerts a test expected, as its report says at the end, are no failure.
@@ -355,6 +362,13 @@ static void uvm() {
     check("constraints", static_cast<long long>(rc.constraints.size()), 3);
     check("its vars", join(rc.constraints[2].vars), "len");
     check("bounds", join(sv_rand_bounds(rc), "|"), "addr: c_addr says <= 15, c_hi says >= 32");
+    // (A number cut short, as while it is typed: no bound.)
+    for (const char* cut : {"4'", "4'h", "'"}) {
+        SvRandClass half = rc;
+        half.constraints.resize(1);
+        half.constraints[0].body = std::string(" addr <= ") + cut + "; ";
+        check(cut, join(sv_rand_bounds(half), "|"), "");
+    }
     const std::string t = sv_rand_test(rc, 5, "");
     check("test prints", t.find("$display(\"BLIT_RAND %0d addr=%0d len=%0d kind=%0d\", i, obj.addr, obj.len, obj.kind)") != std::string::npos, 1);
     check("imports", t.find("import env_pkg::*;") != std::string::npos, 1);

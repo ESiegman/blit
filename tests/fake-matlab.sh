@@ -34,6 +34,11 @@ while [ $# -gt 0 ]; do
     esac
 done
 case "$statement" in
+    "addpath('"*"; blit_session('start'"*)
+        # (Another machine's: blit_session.m's folder put on its path first, and no Plots tab's folder there.)
+        unset BLIT_PLOTS
+        exec python3 "${FAKE_MATLAB_PY:?}" "$statement" "$0"
+        ;;
     "blit_session('"*)
         # (Started at its prompt, as blit keeps it: tests/fake-matlab-session.py.)
         exec python3 "${FAKE_MATLAB_PY:?}" "$statement" "$0"

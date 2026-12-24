@@ -91,7 +91,7 @@ void wave_virtual_whole(const Wave& w, WaveVirtual* v, const std::string& scope)
         if (const i64 var = wave_resolve(w, v->clock, scope); var >= 0) v->clock = w.path(static_cast<u32>(var));
 }
 
-bool wave_virtual_run(const Wave& w, const WaveVirtual& v, const std::string& scope, WaveDecoded* out, std::string* why) {
+bool wave_virtual_run(const Wave& w, const WaveVirtual& v, const std::string& scope, WaveDecoded* out, std::string* why, const std::stop_token& stop) {
     // prev(x) read as a name of its own, __prev__x.
     std::string text;
     for (size_t i = 0; i < v.expr.size();) {
@@ -136,8 +136,12 @@ bool wave_virtual_run(const Wave& w, const WaveVirtual& v, const std::string& sc
         if (cv < 0) return *why = "No clock " + v.clock + " in the dump", false;
         clock = &w.lanes[w.vars[static_cast<size_t>(cv)].lane];
         if (clock->kind() != LaneKind::kBits) return *why = v.clock + " is not a signal of bits", false;
+    }
+    if (!out) return true;
+    if (clock) {
         u64 before = 2;  // (not 0 or 1: the first value is no edge)
         for (u64 i = 0; i < clock->size(); ++i) {
+            if (stop.stop_requested()) return *why = "stopped", false;
             const u64 b = clock->xz(i, 0, 1) ? 2 : clock->bits(i, 0, 1);
             if ((v.edge >= 0 && before == 0 && b == 1) || (v.edge <= 0 && before == 1 && b == 0)) when.push_back(clock->time(i));
             before = b;
@@ -168,6 +172,7 @@ bool wave_virtual_run(const Wave& w, const WaveVirtual& v, const std::string& sc
     u64 last_sample = ~0ull;
     bool all_bits = true;
     for (const u64 t : when) {
+        if (stop.stop_requested()) return *why = "stopped", false;
         u64 r = 0;
         const bool known = e.eval(
             [&](const std::string& n, u64* x) {

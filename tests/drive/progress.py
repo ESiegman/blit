@@ -609,6 +609,10 @@ def test_vivado_build_in_the_warm_session(t):
     t.check("fpga.warm_build never: a fresh vivado", runs, ["tcl", "batch"])
     got, runs = warm(t, "buildrun:Vivado build;buildwait;builddump:text", sample)
     t.check("no console running: a fresh vivado (auto)", runs, ["batch"])
+    # The session ended while the build in it says nothing: nothing more can
+    # come of it, so its task has failed, and does not wait on.
+    got, runs = warm(t, console + "buildrun:Vivado build;progresswait:Synth;command:End the Tcl session;buildwait;progressdump", "Command: synth_design -top top\nsilent 90\n")
+    t.check("the session ended under a build: the task failed", got[-1:], ["button: ▶ Vivado build · failed (exit 1) · stopped in Synth | row: failed: exited with code 1 · stopped in Synth"])
 
 
 def test_vivado_writing_the_fpgas_flash(t):

@@ -59,7 +59,12 @@ struct Window : BinHost {
     void open(const std::string& path) override { opened = path; }
     void open_part(size_t p) override { part = p; }
     void edit_bytes(u64 offset) override { edited = offset; }
-    bool layout(const std::string& spec, StructLayout* out, std::string* why) override { return struct_parse(spec, out, why); }
+    void layout(const std::string& spec, std::function<void(const StructLayout* s, const std::string& why)> then) override {
+        StructLayout s;
+        std::string why;
+        const bool ok = struct_parse(spec, &s, &why);
+        then(ok ? &s : nullptr, why);
+    }
     void table(const std::string& title, std::string tsv) override { tabled = title + "\n" + tsv; }
     std::string scratch() override {
         const char* tmp = std::getenv("TMPDIR");  // (the test's own: /tmp is every test's)

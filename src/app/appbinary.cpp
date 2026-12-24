@@ -175,7 +175,11 @@ struct BinaryFeature::Tab : BinHost {
         f.open_read(name + "(" + view->file->parts[part].name + ")", file);
     }
     void edit_bytes(u64 offset) override { f.views_.hex_edit(path, offset); }
-    bool layout(const std::string& spec, StructLayout* out, std::string* why) override { return f.views_.struct_layout(spec, path.empty() ? std::string() : parent_of(path), out, why); }
+    void layout(const std::string& spec, std::function<void(const StructLayout* s, const std::string& why)> then) override {
+        f.views_.struct_layout(spec, path.empty() ? std::string() : parent_of(path), [w = self, v = view.get(), then = std::move(then)](const StructLayout* s, const std::string& why) {
+            if (const auto t = w.lock(); t && t->view.get() == v) then(s, why);
+        });
+    }
     void table(const std::string& title, std::string tsv) override {
         f.views_.open_table(title, [tsv = std::move(tsv)](std::stop_token closing, std::function<void()>, std::string* why) { return std::unique_ptr<TableSource>(CsvSource::from_bytes(tsv, "binary.tsv", closing, [](u64, u64) {}, why)); }, {});
     }

@@ -354,6 +354,7 @@ bool wave_property(std::string_view text_in, WaveProperty* out, std::string* why
         if (!s.starts_with("(")) return *why = "disable iff with no (", false;
         size_t close = 0;
         out->disable = trim(inside(s, 0, &close));
+        if (close >= s.size()) return *why = "disable iff ( with no ) to close it", false;
         s = trim(std::string_view(s).substr(close + 1));
     }
     if (s.empty()) return *why = "No property in: " + out->text, false;
@@ -436,10 +437,11 @@ std::string wave_property_at(std::string_view src, u32 line, std::string* block_
     // The always block before it, its clock.
     block_clock->clear();
     *comb = false;
-    const size_t a = src.rfind("always", from);
+    constexpr std::string_view kAlways = "always";
+    const size_t a = from >= kAlways.size() ? src.rfind(kAlways, from - kAlways.size()) : std::string_view::npos;  // (whole before it: not the line's own)
     if (a != std::string_view::npos) {
         std::string head(src.substr(a, std::min<size_t>(200, from - a)));
-        size_t k = 6;
+        size_t k = kAlways.size();
         while (k < head.size() && word_char(head[k])) ++k;
         std::string rest = trim(std::string_view(head).substr(k));
         std::string clk;

@@ -1,6 +1,7 @@
 // Model check: random edits applied to both blit::Buffer and a std::string,
 // with contents, line index and structure compared along the way.
 #include <fcntl.h>
+#include <regex.h>
 #include <dirent.h>
 #include <sys/socket.h>
 #include <sys/stat.h>
@@ -26,6 +27,7 @@
 #include <functional>
 #include <mutex>
 #include <random>
+#include <sstream>
 #include <stop_token>
 #include <string>
 #include <thread>
@@ -9685,6 +9687,22 @@ void editor_parts_test() {
     check(struct_parse("struct packed { u8 a; u32 b; }", &sl, &why) && sl.fields[1].offset == 1 && sl.size == 5, "struct: packed");
     check(!struct_parse("struct { widget w; }", &sl, &why), "struct: a type not known");
     check(struct_find("int x;\ntypedef struct { int a; } thing_t;\nstruct other { int b; };\n", "other") == "struct other { int b; };", "struct: found by name");
+    {  // (the pattern grep looks through another machine's files with: a line of each text it is found in, none of one that only uses it)
+        const auto matches = [](const std::string& lines, const char* name) {
+            regex_t re;
+            if (::regcomp(&re, struct_find_regex(name).c_str(), REG_EXTENDED | REG_NOSUB) != 0) return false;
+            bool any = false;
+            std::istringstream in(lines);
+            for (std::string l; std::getline(in, l);) any = any || ::regexec(&re, l.c_str(), 0, nullptr, 0) == 0;
+            ::regfree(&re);
+            return any;
+        };
+        for (const char* has : {"struct hdr { int b; };\n", "struct hdr {\n    int b;\n};\n", "struct hdr\n{\n    int b;\n};\n", "struct\n  hdr {\n    int b;\n};\n", "typedef struct {\n    int b;\n} hdr;\n",
+                                "typedef struct {\n    int b;\n}\nhdr;\n", "typedef struct { int b; }\nhdr\n;\n"})
+            check(!struct_find(has, "hdr").empty() && matches(has, "hdr"), "struct: the pattern of a text that has it");
+        check(!matches("struct hdr* next;\nvoid f(struct hdr h);\nstruct hdr2 {\n};\nmy_struct_hdr {\n", "hdr"), "struct: not of one that uses it");
+        check(!matches("struct abc {\n", "a.c") && matches("struct a.c {\n", "a.c"), "struct: a name's own characters");
+    }
     check(struct_parse("struct { u16 a; } big", &sl, &why) && sl.big_endian && struct_value(sl.fields[0], reinterpret_cast<const u8*>("\x01\x02"), true).find("258") != std::string::npos,
           "struct: big-endian values");
 

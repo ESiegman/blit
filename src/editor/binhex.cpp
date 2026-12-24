@@ -211,10 +211,14 @@ public:
             take_off();
         } else {
             last_ = spec;
-            StructLayout s;
-            std::string why;
-            if (!v_.host.layout(spec, &s, &why)) return v_.host.say(why, 1), true;
-            laid_ = std::move(s), laid_at_ = keep;
+            v_.host.layout(spec, [this, keep, whole = whole_, section = section_, from = run_.addr](const StructLayout* s, const std::string& why) {
+                if (!s) return v_.host.say(why, 1);
+                if (whole_ != whole || section_ != section || run_.addr != from) return;  // (other bytes are on show by now)
+                laid_ = *s, laid_at_ = keep;
+                want_ = keep;
+                v_.refresh();
+            });
+            return true;
         }
         want_ = keep;
         v_.refresh();
