@@ -42,6 +42,9 @@
 #include "appvalidusage.hpp"
 #include "builds.hpp"
 #include "cmakeproj.hpp"
+#include "appbazel.hpp"
+#include "bazel.hpp"
+#include "strutil.hpp"
 #include "cxxtext.hpp"
 #include "datafile.hpp"
 #include "debugger.hpp"
@@ -1226,7 +1229,8 @@ void App::project_files_check(const std::string& saved) {
                                          "Cargo.toml", "package.json", "pyproject.toml", "setup.py", "configure.ac", "platformio.ini", "justfile", "Justfile",
                                          ".blit/run.json", ".blit/tasks.json", ".blit/init.lua", ".vscode/tasks.json", ".vscode/launch.json", ".git", ".jj", "pytest.ini", "tox.ini",
                                          // (what a Python project's tasks are read from too: uv sync makes uv.lock and .venv)
-                                         "uv.lock", ".venv", "venv", "requirements.txt", "setup.cfg", "conftest.py", "main.py"};
+                                         "uv.lock", ".venv", "venv", "requirements.txt", "setup.cfg", "conftest.py", "main.py",
+                                         "MODULE.bazel", "WORKSPACE.bazel", "WORKSPACE", "BUILD.bazel", "BUILD", "spack.yaml", "spack.lock"};
     std::string sig;
     for (const char* name : kNames) {
         struct stat st {};
@@ -1252,8 +1256,11 @@ void App::project_files_check(const std::string& saved) {
         }
     }
     if (const std::string dir = cmake_active_build(*root); !dir.empty() && fs_kind(dir + "/compile_commands.json") == 1) db += dir;
+    if (const std::string dir = bazel_db_made(*root); !dir.empty()) db += dir;
     // (One of them saved by blit: changed, whatever was known of it.)
-    const bool own = !saved.empty() && saved.starts_with(*root + "/") && std::ranges::any_of(kNames, [&](const char* n) { return saved.substr(root->size() + 1) == n; });
+    const bool own = !saved.empty() && saved.starts_with(*root + "/") &&
+                     (std::ranges::any_of(kNames, [&](const char* n) { return saved.substr(root->size() + 1) == n; }) || (bazel_file(path_base(saved)) && bazel_workspace(*root)));  // (a package's BUILD file, in any folder)
+    if (own) bazel().saved(saved);
     if (project_sig_root_ != *root && !own) {  // (the folder's first look: what is there now is what it starts from)
         project_sig_root_ = *root;
         project_sig_ = std::move(sig);

@@ -306,7 +306,10 @@ src/editor/vscode.*         VS Code's tasks.json and launch.json read (JSON with
 src/editor/trust.*          folders trusted (by the user alone) to run their own files, remembered with a hash of .blit/init.lua and .blit/env
 src/app/appdevdocs.cpp      DevDocs' sets: listed and downloaded on request, then read offline (K, the search, their pages)
 src/editor/htmldoc.*        the HTML reader: a page parsed with lexbor (third_party/lexbor) and written as the Docs tab's Markdown
-src/editor/projenv.*        a project's environment: what its folder adds to a login shell there (.blit/env, direnv, mise), for its servers, debugger and kernel; .env files read
+src/editor/bazel*.*         Bazel: BUILD files' targets, the Build tab's tasks, aquery's answer as a compile database; its tests listed, run and read
+src/app/appbazel.cpp        Bazel asked how a workspace's files are compiled, for clangd, and again as its BUILD files are saved
+src/editor/spack.*          a Spack environment activated for a project, and its tasks; src/app/appspack.cpp: the one chosen
+src/editor/projenv.*        a project's environment: what its folder adds to a login shell there (.blit/env, Spack, direnv, mise), for its servers, debugger and kernel; .env files read
 src/editor/compdefs*.*      compiler definition files (TableGen, GCC's .md): their entries read, the names they come to, the code generated from them
 src/app/appcompdefs.cpp     what is asked of them from the text: generated code and back, a definition, what one expands to
 src/editor/pathmap.*        paths printed by a build elsewhere (/build/src/...) mapped to the project's: paths.map, and a guess by their last folders
@@ -692,6 +695,7 @@ python3 tests/drive/run.py debug build-debug/blit  # debugging tests/debug/count
 python3 tests/drive/run.py python build-debug/blit  # the project's Python: each project and subproject's, found again when a venv comes or goes, pinned, chosen and kept, in the status bar, the console's and the language server's (stand-in Pythons)
 python3 tests/drive/run.py validation build-debug/blit  # Vulkan's and Metal's validation messages as problems, the spec's statements of VUIDs
 python3 tests/drive/run.py lsp build-debug/blit  # language servers against the test server: several at once, Problems across files, references, rename, formatting, code actions, hints, colours
+python3 tests/drive/run.py spackbazel build-debug/blit  # Bazel workspaces and Spack environments with nothing set up: targets, tests, clangd, the debugger (stand-ins for both)
 python3 tests/drive/run.py build build-debug/blit  # the Build tab (each kind of folder, init.lua's systems, running), a fake build's problems (F8, Cmd+click) and new projects (a stand-in vcpkg)
 python3 tests/drive/run.py problems build-debug/blit  # problems from init.lua's own patterns (the manual's for Questa, Xcelium and UVM) and the tasks that name them, a failed run's, and from SARIF, GCC's JSON and logs
 python3 tests/drive/run.py markdown build-debug/blit  # the Markdown preview: tests/markdown/*.md against what they should draw, Mermaid, typing, Cmd+Shift+V, coloured code

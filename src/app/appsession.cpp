@@ -72,6 +72,7 @@
 #include "scripthooks.hpp"
 #include "safewrite.hpp"
 #include "trust.hpp"
+#include "bazel.hpp"
 #include "termtabs.hpp"
 #include "unsaved.hpp"
 #include "throwaway.hpp"
@@ -1457,6 +1458,9 @@ std::vector<std::string> held_files(const std::string& dir) {
         }
     for (const char* f : {".gdbinit", ".lldbinit"})
         if (is_file(f)) out.emplace_back(f);
+    // (What Bazel runs to answer anything of a workspace; what a Spack environment's packages are made by.)
+    for (const char* f : {"MODULE.bazel", "WORKSPACE.bazel", "WORKSPACE", "spack.yaml"})
+        if (is_file(f)) out.emplace_back(f);
     // (Its git's: hooks it would run, and programs its own settings name.)
     if (const std::string top = folder_work_tree(dir); here && !top.empty()) {
         bool hooks = false;
@@ -1603,6 +1607,7 @@ void App::trust_folder(const std::string& dir) {
     folder_trust(top);
     project_env_forget(top);
     project_env_forget(dir);
+    if (cfg_.lsp && (bazel_workspace(dir) || fs_kind(dir + "/spack.yaml") == 1)) lsp().lsp_restart();  // (what these say of the project could not be asked for before)
     std::string offer;
     if (const std::string* root = panel_root(); root && !root->empty()) {
         if (const std::string at = trust_key(*root); at == top || at.starts_with(top + "/")) {

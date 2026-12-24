@@ -50,6 +50,7 @@
 #include "debugger.hpp"
 #include "fwlibs.hpp"
 #include "cmakeproj.hpp"
+#include "bazel.hpp"
 #include "git.hpp"
 #include "trust.hpp"
 #include "lsp.hpp"
@@ -330,6 +331,7 @@ void App::cdb_check(const std::string& path) {
         std::string db;
         const int known = compile_command_known(path, root, &db);
         if (known == 1) return;
+        if (known < 0 && bazel_workspace(root) && !folder_held_back(root)) return;  // (made of what Bazel says; it says so if it cannot: appbazel.cpp)
         // (clangd has its flags another way: a compile_flags.txt, or a
         // .clangd that names where its database is, as blit's own templates
         // write, beside the file or in a folder above it in the project.)

@@ -72,7 +72,7 @@ struct TestOutcome;
 // Rust's), beside its row of commands below; the Tests tab asks it and
 // knows no language itself.
 struct TestAdapter {
-    const char* extension;              // the source files its tests are written in (".rs")
+    const char* extension;              // the source files its tests are written in (".rs"; whole names, "/BUILD.bazel|/BUILD")
     std::vector<std::string> programs;  // what it runs: one not installed is said
     // What its `list` printed, as tests: id, name, group, command (the
     // program and the arguments that run that test alone), target, home and source.
@@ -96,6 +96,12 @@ struct TestAdapter {
     // One whose tests are files with checks in them (checkfail.hpp), found by
     // a project's builds rather than by `detect`; `extension` is "" then.
     const struct SuiteKind* suite = nullptr;
+    // Whether a test's program is made from a file, where its list says that:
+    // that file's C++ tests are then run and debugged as that test (null: not said).
+    bool (*made_from)(const TestCase& t, const std::string& path) = nullptr;
+    // Listing them runs the project's own code (Bazel's rules): not before the
+    // folder is trusted (trust.hpp).
+    bool trusted = false;
 };
 // The adapter whose tests a source file has, by its name (null: none).
 const TestAdapter* test_adapter_for(std::string_view path);
@@ -172,6 +178,8 @@ struct TestOutcome {
     std::string failure_output;  // (as TestCase's)
 };
 std::vector<TestOutcome> parse_junit(std::string_view xml);
+// XML text with its entities as the characters they stand for (&lt; &#10;).
+std::string xml_text(std::string_view s);
 
 // The two values an assertion compared, as a failure's text says them:
 // pytest's `assert L == R` (its "E" lines), unittest's "X != Y",

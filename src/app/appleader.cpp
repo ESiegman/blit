@@ -583,6 +583,7 @@ std::vector<Leaf> leader_tree() {
     cmd("CD", "debug configure", "Debug the CMake configure");
     cmd("CM", "throughput (llvm-mca)", "Analyze the throughput of the selected instructions (llvm-mca)");
     cmd("CA", "add to target\xE2\x80\xA6", "Add this file to a CMake target\xE2\x80\xA6");
+    cmd("rZ", "flags from Bazel", "Write compile_commands.json from Bazel");
     cmd("Cn", "Conan install", "Install the Conan dependencies");
     cmd("Cb", "struct over bytes\xE2\x80\xA6", "Lay a C struct over the bytes\xE2\x80\xA6");
     cmd("CB", "take struct off", "Take the struct off the bytes");
@@ -617,6 +618,7 @@ std::vector<Leaf> leader_tree() {
     cmd("rk", "build in a clean environment", "Build in a clean environment");
     cmd("rK", "task in a clean environment\xE2\x80\xA6", "Run a task in a clean environment\xE2\x80\xA6");
     cmd("rc", "CMake config\xE2\x80\xA6", "Choose the CMake configuration\xE2\x80\xA6");
+    cmd("rY", "Spack environment\xE2\x80\xA6", "Choose the Spack environment\xE2\x80\xA6");
     cmd("re", "run configs", "Edit the run configurations");
     cmd("ra", "run with arguments\xE2\x80\xA6", "Run with arguments\xE2\x80\xA6");
     cmd("rt", "tests", "Run the tests");

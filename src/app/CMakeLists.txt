@@ -41,6 +41,7 @@ add_executable(blit
   appcite.cpp
   appclang.cpp
   appclip.cpp
+  appbazel.cpp
   appcmake.cpp
   appactionrank.cpp
   appcmduse.cpp
@@ -297,6 +298,7 @@ add_executable(blit
   appslx.cpp
   appsnippet.cpp
   appslowbuild.cpp
+  appspack.cpp
   appspell.cpp
   appspice.cpp
   appsplit.cpp

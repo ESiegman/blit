@@ -187,6 +187,7 @@
 #include "appreqtrace.hpp"
 #include "apppicturelink.hpp"
 #include "projenv.hpp"
+#include "appspack.hpp"
 #include "imagetabs.hpp"
 #include "mlx.hpp"
 #include "netlog.hpp"
@@ -3366,6 +3367,7 @@ void App::handle_event(const SDL_Event& e) {
             if (e.user.code == static_cast<Sint32>(Wake::kProjectEnv)) {  // a project's environment: the files waiting for it go on to their servers
                 lsp_pending_ = true;
                 dirty_ = true;
+                spack().env_came();  // (what its Spack had to say)
                 break;
             }
             if (e.user.code == static_cast<Sint32>(Wake::kWorkbench)) {  // the workbench's tabs (milestone 24)

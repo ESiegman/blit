@@ -11,7 +11,9 @@
 #include <map>
 #include <set>
 
+#include "bazeltests.hpp"
 #include "cargotests.hpp"
+#include "strutil.hpp"
 #include "dejagnutests.hpp"
 #include "littests.hpp"
 #include "shell.hpp"
@@ -304,6 +306,8 @@ kind == "f" && $1 == "function" { g = nm($0); if (g != n && tolower(g) ~ /^test|
         // its settings; every program built, then asked for its tests.)
         {"Cargo", {"Cargo.toml"}, "", cargo_test_list(), "", "", "", "", ".config/nextest.toml", &cargo_test_adapter()},
         {"nextest", {".config/nextest.toml"}, "", nextest_test_list(), "", "", "", "", "", &nextest_adapter()},
+        // (Bazel's: each test target a test, of any language its rules have.)
+        {"Bazel", {"MODULE.bazel", "WORKSPACE.bazel", "WORKSPACE"}, "", bazel_test_list(), "", "", "", "", "", &bazel_test_adapter()},
         // (Compilers' test suites, found by the project's builds.)
         {"lit", {}, "", lit_test_list(), "", "", "", "", "", &lit_adapter()},
         {"DejaGnu", {}, "", dejagnu_test_list(), "", "", "", "", "", &dejagnu_adapter()},
@@ -311,9 +315,14 @@ kind == "f" && $1 == "function" { g = nm($0); if (g != n && tolower(g) ~ /^test|
     return runners;
 }
 
+std::string xml_text(std::string_view s) { return unescape(s); }
+
 const TestAdapter* test_adapter_for(std::string_view path) {
+    const std::string whole = "/" + std::string(path);
     for (const TestRunner& r : builtin_test_runners())
-        if (r.adapter && !r.adapter->suite && path.ends_with(r.adapter->extension)) return r.adapter;
+        if (r.adapter && !r.adapter->suite)
+            for (const std::string_view e : str_split(r.adapter->extension, '|'))
+                if (whole.ends_with(e)) return r.adapter;
     return nullptr;
 }
 

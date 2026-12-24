@@ -1,0 +1,86 @@
+blit-root /w/sample
+blit-real /private/w/sample
+<?xml version="1.1" encoding="UTF-8" standalone="no"?>
+<query version="2">
+    <rule class="cc_test" location="/private/w/sample/tests/BUILD.bazel:10:8" name="//tests:broken_test">
+        <string name="name" value="broken_test"/>
+        <string name="size" value="small"/>
+        <list name="srcs">
+            <label value="//tests:broken_test.cc"/>
+        </list>
+        <list name="deps">
+            <label value="//lib:sums"/>
+            <label value="@rules_cc//:link_extra_lib"/>
+        </list>
+        <boolean configurable="yes" name="linkstatic"/>
+        <rule-input name="//lib:sums"/>
+        <rule-input name="//tests:broken_test.cc"/>
+    </rule>
+    <rule class="cc_test" location="/private/w/sample/tests/BUILD.bazel:36:8" name="//tests:flaky_test">
+        <string name="name" value="flaky_test"/>
+        <list name="tags">
+            <string value="manual"/>
+        </list>
+        <boolean name="flaky" value="true"/>
+        <list name="srcs">
+            <label value="//tests:flaky_test.cc"/>
+        </list>
+        <list name="deps">
+            <label value="@rules_cc//:link_extra_lib"/>
+        </list>
+        <boolean configurable="yes" name="linkstatic"/>
+        <rule-input name="//tests:flaky_test.cc"/>
+    </rule>
+    <rule class="cc_test" location="/private/w/sample/tests/BUILD.bazel:17:8" name="//tests:google_test">
+        <string name="name" value="google_test"/>
+        <list name="srcs">
+            <label value="//tests:google_test.cc"/>
+        </list>
+        <list name="deps">
+            <label value="//lib:sums"/>
+            <label value="@googletest//:gtest_main"/>
+            <label value="@rules_cc//:link_extra_lib"/>
+        </list>
+        <boolean configurable="yes" name="linkstatic"/>
+        <rule-input name="//lib:sums"/>
+        <rule-input name="//tests:google_test.cc"/>
+    </rule>
+    <rule class="cc_test" location="/private/w/sample/tests/BUILD.bazel:23:8" name="//tests:nobuild_test">
+        <string name="name" value="nobuild_test"/>
+        <list name="tags">
+            <string value="manual"/>
+        </list>
+        <list name="srcs">
+            <label value="//tests:nobuild_test.cc"/>
+        </list>
+        <list name="deps">
+            <label value="@rules_cc//:link_extra_lib"/>
+        </list>
+        <boolean configurable="yes" name="linkstatic"/>
+        <rule-input name="//tests:nobuild_test.cc"/>
+    </rule>
+    <rule class="sh_test" location="/private/w/sample/tests/BUILD.bazel:29:8" name="//tests:slow_test">
+        <string name="name" value="slow_test"/>
+        <list name="tags">
+            <string value="manual"/>
+        </list>
+        <string name="timeout" value="short"/>
+        <list name="srcs">
+            <label value="//tests:slow.sh"/>
+        </list>
+        <rule-input name="//tests:slow.sh"/>
+    </rule>
+    <rule class="cc_test" location="/private/w/sample/tests/BUILD.bazel:4:8" name="//tests:sums_test">
+        <string name="name" value="sums_test"/>
+        <list name="srcs">
+            <label value="//tests:sums_test.cc"/>
+        </list>
+        <list name="deps">
+            <label value="//lib:sums"/>
+            <label value="@rules_cc//:link_extra_lib"/>
+        </list>
+        <boolean configurable="yes" name="linkstatic"/>
+        <rule-input name="//lib:sums"/>
+        <rule-input name="//tests:sums_test.cc"/>
+    </rule>
+</query>

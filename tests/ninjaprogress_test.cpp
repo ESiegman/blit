@@ -34,6 +34,9 @@ int main() {
     check("cmake's, done", line("[100%] Linking CXX executable a"), "100%");
     check("a smart terminal's redraw", line("\x1b[K[3/10] CXX a.o"), "3/10");
     check("in colour", line("\x1b[1m\x1b[32m[7/9]\x1b[0m CC b.o"), "7/9");
+    check("bazel's", line("\x1b[32m[24 / 46]\x1b[0m Compiling googletest/src/gtest.cc; 1s linux-sandbox ... (4 actions, 3 running)"), "24/46");
+    check("bazel's, over a thousand", line("[1,204 / 15,310] 2 / 3 tests, 1 failed; Compiling a.cc"), "1204/15310");
+    check("commas that are no thousands", line("[1,2 / 15] nope"), "-");
     check("not at the start", line("  [3/10] indented"), "-");
     check("a word in brackets", line("[INFO] Scanning for projects..."), "-");
     check("not numbers", line("[3/x] nope"), "-");
