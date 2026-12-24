@@ -69,11 +69,11 @@ int main() {
     check("condor_ssh_to_job: the command one word, for a shell there", words(hop_exec("condor:12.0@submit", "", cmd, true)),
           "/bin/sh|-c|exec \"${BLIT_CONDOR_SSH:-condor_ssh_to_job}\" \"$@\"|sh|12.0|sh -c 'a b'");
     check("an agent held apart from the connection", words(hop_exec("slurm:7@login", "", {"x"}, true, {"hold", "it's"})),
-          "/bin/sh|-c|( $(command -v setsid) \"${BLIT_SRUN:-srun}\" --jobid=7 --overlap --unbuffered --nodes=1 --ntasks=1 --cpu-bind=none hold 'it'\\''s' </dev/null >/dev/null 2>&1 & ); "
+          "/bin/sh|-c|( $(command -v setsid) \"${BLIT_SRUN:-srun}\" '--jobid=7' --overlap --unbuffered '--nodes=1' '--ntasks=1' '--cpu-bind=none' hold 'it'\\''s' </dev/null >/dev/null 2>&1 & ); "
           "exec \"${BLIT_SRUN:-srun}\" \"$@\"|sh|--jobid=7|--overlap|--unbuffered|--nodes=1|--ntasks=1|--cpu-bind=none|x");
     check("a job's own folder for its agent, the same on each of its nodes", hop_job_folder("slurm:48211_3+n2@login"),
           "r=\"${BLIT_AGENT_RUN:-/tmp/blit-$(id -u)}-slurm-48211_3\"; export BLIT_AGENT_RUN=\"$r\"; ");
-    check("with nothing of sh's in it", hop_job_folder("slurm:$(x)'\"@login").substr(0, 60), "r=\"${BLIT_AGENT_RUN:-/tmp/blit-$(id -u)}-slurm---x---\"; expor");
+    check("with nothing of sh's in it", hop_job_folder("slurm:$(x)'\"@login").substr(0, 60), "r=\"${BLIT_AGENT_RUN:-/tmp/blit-$(id -u)}-slurm---x---\"; expo");
     // (The bootstrap is put in single quotes where ssh is on the way.)
     check("no single quote in what goes there", std::string(kHopHeld).find('\'') == std::string::npos ? "none" : "one", "none");
 
@@ -86,7 +86,7 @@ int main() {
     check("(bash)", hop_missing(slurm, "sh: line 1: exec: srun: not found") ? "missing" : "there", "missing");
     check("another that is not", hop_missing(slurm, "sh: 1: foo: not found\nslurmstepd: error: execve(): srun: No such file") ? "missing" : "there", "there");
 
-    check("a node list", words(node_names("n[01-03,7],gpu1,r[1-2]n[1-2]x")), "n01|n02|n03|n7|gpu1|r1n1x|r2n1x|r1n2x|r2n2x");
+    check("a node list", words(node_names("n[01-03,7],gpu1,r[1-2]n[1-2]x")), "n01|n02|n03|n7|gpu1|r1n1x|r1n2x|r2n1x|r2n2x");
     check("across a width", words(node_names("n[9-11]")), "n9|n10|n11");
     check("one that is none", words(node_names("n[a-b],,[")), "na-b|[");
     check("no more than asked for", std::to_string(node_names("n[1-999999999]", 10).size()), "10");

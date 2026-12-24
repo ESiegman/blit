@@ -22,6 +22,7 @@
 #include "remote.hpp"
 #include "scripthooks.hpp"
 #include "termtabs.hpp"
+#include "textbox.hpp"
 #include "wake.hpp"
 #include "windowshost.hpp"
 
@@ -135,8 +136,10 @@ void RemoteFeature::job_node() {
     std::string there, host = machine_in_front(&there);
     // (On a job's node already: the machine it was reached from.)
     for (const HopKind* k = hop_kind(host); k && k->job; k = hop_kind(host)) host = hop_machine(host);
-    status_.notify("Looking for the jobs running\xE2\x80\xA6");
+    static const std::string looking = "Looking for the jobs running\xE2\x80\xA6";
+    status_.notify(looking);
     tasks_.host_run(host, {"/bin/sh", "-c", job_nodes_script()}, {}, [this, host, there](int code, const std::string& out, const std::string& err) {
+        status_.unnotify(looking);
         const std::string where = machine_name(host);
         const JobNodes jobs = job_nodes_read(out);
         if (jobs.nodes.empty()) {
@@ -145,8 +148,10 @@ void RemoteFeature::job_node() {
             return status_.notify(jobs.why.empty() ? "No job of yours is running on " + where : "The jobs on " + where + " could not be listed: " + jobs.why, kWarn);
         }
         std::vector<std::string> rows, notes, paths;
+        u32 ids = 0, names = 0;  // (each a column)
+        for (const JobNode& j : jobs.nodes) ids = std::max(ids, width_of(j.id)), names = std::max(names, width_of(j.name));
         for (const JobNode& j : jobs.nodes) {
-            rows.push_back(j.id + "  " + j.name + "  " + j.node);
+            rows.push_back(j.id + std::string(ids - width_of(j.id) + 2, ' ') + j.name + std::string(names - width_of(j.name) + 2, ' ') + j.node);
             notes.push_back(j.note);
             paths.push_back(j.at + (host.empty() ? "" : "@" + host) + (there.empty() ? "/" : there));
         }

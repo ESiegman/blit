@@ -577,7 +577,7 @@ struct Parser {
             if (field == "via") {
                 if (!as_string_array(v, &h.via) || std::ranges::any_of(h.via, [](const std::string& w) { return w.find_first_of("'\n") != std::string::npos; })) {
                     h.via.clear();
-                    warn(std::string(key) + " should be a list like [\"srun\", \"--jobid=48211\", \"--overlap\"], with no ' in it");
+                    warn(std::string(key) + " should be a list like [\"srun\", \"--jobid=48211\", \"--overlap\", \"--unbuffered\"], with no ' in it");
                 }
                 return;
             }

@@ -731,6 +731,7 @@ struct Remote::Impl {
     u32 carried = 0;                  // (and the program it runs: what stands for ssh)
     u32 machine_ups = 0;              // that machine's Remote::connection() when it was last asked for
     bool machine_refused = false;     // refused_once, because that machine's was
+    bool over = false;                // refused_once, because the job it was in has ended, and all it ran
     int to = -1, from = -1, errs = -1;  // ssh's input (written here), output and errors (read here)
     u32 agent_level = 0;  // what the agent can do (protocol.hpp's kAgentLevel, as it says it)
     bool lasting = false; // the agent outlives the connection (it says so in hello)
@@ -920,7 +921,7 @@ struct Remote::Impl {
             retry_ns = again_by_itself() ? ~0ull : 0;  // (when: decided once the connection has been let go of)
             for (auto& [id, slot] : pending) slot->done = slot->failed = true;
             for (auto& [id, p] : procs)
-                if (!p->exited && !(p->keep && lasting && !closing && !stopped)) {
+                if (!p->exited && !(p->keep && lasting && !closing && !stopped && !over)) {
                     p->exited = true;
                     p->status = -1;
                     p->queue.push_back({0, {}});
@@ -1303,7 +1304,7 @@ struct Remote::Impl {
             log_line(host, std::format("{} on {}, by its agent", hop->called, machine));
             set_progress(std::format("{} to {}", ever_up ? "reconnecting" : "connecting", machine));
             std::shared_ptr<Remote> by = Remote::get(machine);
-            bool ready = false;
+            bool ready = by->wait_ready(0);
             for (int waited = 0; !ready && waited < 60'000 && by->impl_->coming(); waited += 200) {
                 {
                     std::lock_guard lock(mu);
@@ -1325,7 +1326,11 @@ struct Remote::Impl {
                 refused_once = machine_refused = for_good;
                 if (!tries.empty()) tries.pop_back();  // (nothing was begun: not one of the few in a while)
             }
-            if (!ready) return fail(std::format("cannot connect to {}: {}", machine, by->error().empty() ? std::string("no answer") : by->error()));
+            if (!ready) {
+                const std::string why = by->error();
+                const std::string said = std::format("cannot connect to {}", machine);
+                return fail(why.starts_with(said) ? why : std::format("{}: {}", said, why.empty() ? std::string("no answer") : why));
+            }
             const bool windows_there = by->windows();
             if (hop->windows && !windows_there) {
                 {
@@ -1432,7 +1437,7 @@ struct Remote::Impl {
             std::lock_guard lock(mu);
             std::string said = ssh_errors;
             if (const HopKind* hop = hop_kind(self->host_)) {
-                if (!hop->over.empty() && said.find(hop->over) != std::string::npos) refused_once = true;  // (the job has ended)
+                if (!hop->over.empty() && said.find(hop->over) != std::string::npos) refused_once = over = true;
                 if (hop_missing(*hop, said)) return not_installed(hop->program, hop_machine(self->host_));
                 said = hop_why(*hop, said);
             }
@@ -2057,7 +2062,7 @@ void Remote::reconnect(const std::string& host) {
     {
         std::lock_guard lock(m.mu);
         if (m.state != kFailed) return;
-        m.refused_once = m.machine_refused = m.stopped = false;  // (by hand: whatever stopped it)
+        m.refused_once = m.machine_refused = m.over = m.stopped = false;  // (by hand: whatever stopped it)
         m.again_now();
     }
     m.cv.notify_all();
