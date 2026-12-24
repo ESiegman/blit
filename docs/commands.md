@@ -1070,6 +1070,7 @@ are show.
 | Show the tasks on a time grid | `\NG` |  |  | Shows the notes' tasks by day and hour, a week side by side. |
 | Move the task or section to another note… | `\Ns` |  |  | Moves what is at the cursor to a note you pick, and mends the links to it. |
 | Archive the task or section | `\Nz` |  |  | Moves what is at the cursor to the note's archive, and mends the links to it. |
+| Show the project board | `\NB` |  |  | Shows TODO comments and notes' tasks as cards in columns, moved by keyboard, with the decision records beside them. |
 | Tick the task on this line | `\Nx` |  |  | Ticks the task on the cursor's line, or takes the tick away. |
 | Live note editing (on or off) | `\Nw` |  |  | Shows a note finished as you edit it, all but the cursor's line, or as it is written. |
 | Indent the list item | `\N>` |  |  | Moves the list item and what is under it one level in. |
@@ -1441,6 +1442,10 @@ are show.
 | Choose the logic that runs here… | `\hhhc` |  |  | Picks which logic of .blit/hostlogic.json the other commands run. |
 | Edit the logic that runs here | `\hhhe` |  |  | Opens .blit/hostlogic.json, which says what runs here and how the board is reached. |
 | Stop the logic and let go of the board | `\hhhx` |  |  | Ends the logic running here and its link to the board. |
+| Compare the simulator with the board | `\hh==` |  |  | Runs the program on a simulator and on the board, and lists the registers and interrupts that differ at the breakpoints. |
+| Compare the simulator with the board as it was | `\hh=b` |  |  | Runs the simulator alone, against what the board had the last time. |
+| Show what differed between the simulator and the board | `\hh=h` |  |  | Shows the last comparison again, with nothing run. |
+| Edit how the simulator and the board are compared | `\hh=e` |  |  | Opens .blit/simcompare.json: the two sides, the points, the registers and what is left out. |
 | Arm hardware for scripts | `\hha` |  |  | Lets Lua scripts write to hardware for some minutes. |
 | Show what the hardware tests measured | `\hhm` |  |  | Shows each hardware test's measurements by board, with their limits. |
 | Disarm hardware for scripts | `\hhd` |  |  | Ends the time in which Lua scripts may write to hardware. |
@@ -1545,6 +1550,8 @@ are show.
 | Show the routed design | `\hvR` |  |  | Shows nextpnr's picture of the routed design. |
 | Show the floorplan | `\hvF` |  |  | Draws where on the chip each module's cells were placed. |
 | Show the routing congestion | `\hvZ` |  |  | Draws how full the chip's wiring is, area by area. |
+| Show the ASIC flow | `\hv.` |  |  | Lists each stage of the last LibreLane or OpenROAD run, with its time and result. |
+| Go to why the ASIC flow failed | `\hv,` |  |  | Opens the source line, setting, timing paths or report behind the last chip flow's failure. |
 | Read the floorplan from Vivado | `\hvY` |  |  | Asks Vivado where the design's cells were placed. |
 | Show the name at the cursor in the schematic | `\hvN` |  |  | Goes to the signal or instance at the cursor in the schematic. |
 | Copy as WaveDrom | `\hvW` |  |  | Copies the waves on show as WaveDrom text. |
