@@ -96,6 +96,7 @@ blit_core: editing, settings, files here and on other machines, and the engines 
 - `findmore.cpp, findmore.hpp`: blit's finder (finder.hpp, which its agent has too) with what only blit has
 - `fsio.cpp, fsio.hpp`: Files and folders, here or on another machine (ssh://host/path, through blit's agent)
 - `fwimage.cpp, fwimage.hpp`: A firmware image read whole (milestone 18, the embedded design's E12)
+- `gunzip.cpp, gunzip.hpp`: A gzipped file unpacked in memory, whole.
 - `hexrows.cpp, hexrows.hpp`: A file's bytes as rows to read and edit (apphex.cpp's hex view), and C structs laid over them.
 - `highlight.hpp`: Style runs for a stretch of the document, as the syntax worker produces them
 - `history.cpp, history.hpp`: Local history: a file's text kept as it was at each save and every few minutes of typing, by the file's path, in blit's data folder
@@ -261,6 +262,7 @@ the editor (blit), but App: the engines, models and views its features use, the 
 - `busbridge.cpp, busbridge.hpp`: The bridges that read and write a design's registers with no CPU running
 - `bustiming.cpp, bustiming.hpp`: A bus's bit timing worked out from the clock of the peripheral that drives it (appbustiming.cpp)
 - `c4.cpp`: C4 diagrams (people, systems, containers, components, what they are deployed on, and the relations between them), written with C4's macros
+- `cacheshare.cpp, cacheshare.hpp`: Fields of a struct that different threads use, and that lie on one cache line
 - `callorder.cpp, callorder.hpp`: A change reviewed in call order (A3)
 - `can.cpp, can.hpp`: CAN bus frames and the files that say what is in them (appcan.cpp)
 - `canbits.cpp, canbits.hpp`: Which bits of a CAN message change (appcan.cpp)
@@ -460,6 +462,7 @@ the editor (blit), but App: the engines, models and views its features use, the 
 - `logread.cpp, logread.hpp`: A log read (applog.cpp shows it)
 - `look.cpp, look.hpp`: How every box looks, in one place
 - `loopback.cpp, loopback.hpp`: The loopback socket module (evaluation 6.9 item 5; the embedded design's F1)
+- `loopreport.cpp, loopreport.hpp`: What a compiler made of each loop in a file
 - `luaapi.cpp, luaapi.hpp`: The functions scripts call, as the files of blit's Lua API share them (src/editor/luaapi*.cpp)
 - `luaapi_async.cpp`: blit.async, blit.http, blit.tcp and blit.fs.watch
 - `luaapi_buffer.cpp`: blit.buffer and blit.plot
@@ -981,6 +984,7 @@ the editor (blit): App and its features (app*.cpp, one file per feature), and ma
 - `appslx.cpp, appslx.hpp`: "Show the Simulink model" and "Run the Simulink model (sim)" (appslx.cpp)
 - `appsnippet.cpp, appsnippet.hpp`: Snippets (appsnippet.cpp)
 - `appsource.cpp`: What App keeps of a source file's tools outside the language servers (theirs are LspFeature's, applsp.cpp)
+- `appspeed.cpp, appspeed.hpp`: What holds a file's code back, marked at its lines (appspeed.cpp)
 - `appspell.cpp, appspell.hpp`: Spelling (appspell.cpp, spell.hpp)
 - `appspice.cpp, appspice.hpp`: "Run the SPICE netlist (ngspice)" (appspice.cpp, over spice.hpp)
 - `appsplit.cpp`: Splits: the window divided into panes, side by side or one above the other, each with its own tabs.

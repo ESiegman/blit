@@ -544,7 +544,7 @@ not marked. A new compiler's reports are a row of
 Two threads that write two fields on one cache line take the line from
 each other at every write, though neither uses the other's field (false
 sharing). "Mark the fields threads share a cache line on (on or off)"
-(`\` C K) marks them in the struct with `⇄`: `shares a 64-byte line with
+(`\` C J) marks them in the struct with `⇄`: `shares a 64-byte line with
 tail, which push() writes`. It marks, too, an array each thread has an
 element of (`its elements share 64-byte lines`), and a struct kept in one
 (`the next Slot in its array is on the same 64-byte line`).

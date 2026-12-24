@@ -537,7 +537,7 @@ std::vector<Leaf> leader_tree() {
     cmd("CL", "vcpkg toolchain\xE2\x80\xA6", "Chain-load a preset's toolchain through vcpkg\xE2\x80\xA6");
     cmd("Cp", "optimisation remarks\xE2\x80\xA6", "Read the optimisation remarks\xE2\x80\xA6");
     cmd("Cj", "loops explained", "Explain the file's loops (on or off)");
-    cmd("CK", "shared cache lines", "Mark the fields threads share a cache line on (on or off)");
+    cmd("CJ", "shared cache lines", "Mark the fields threads share a cache line on (on or off)");
     cmd("CF", "fuzz a target\xE2\x80\xA6", "Fuzz a target\xE2\x80\xA6");
     cmd("CG", "debug a fuzz crash\xE2\x80\xA6", "Debug a fuzzing crash\xE2\x80\xA6");
 
