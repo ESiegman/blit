@@ -5,6 +5,7 @@
 // preview's diagrams (diagram.hpp) draw it. What DOT has and a flowchart
 // has not (colours, ranks, ports, HTML tables) is left out; an HTML
 // label's text is kept.
+#include <map>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -17,6 +18,40 @@ struct DotNode {
     std::string id, label;
     unsigned line = 0;
 };
+
+// A graph as it is written: its nodes and edges with every attribute, its
+// subgraphs, and the order it says them in (a subgraph's items between its
+// kOpen and its kClose, each node it names one of them).
+struct DotGraph {
+    struct Node {
+        std::string id;
+        std::map<std::string, std::string> attrs;  // (its own, and those its node [...] gives)
+        unsigned line = 0;
+        int cluster = -1;  // the subgraph it is first named in, or -1
+        const std::string& attr(const std::string& key) const;  // ("": none)
+    };
+    struct Edge {
+        size_t from = 0, to = 0;
+        std::map<std::string, std::string> attrs;
+        bool arrow = true;  // (->, else --)
+        unsigned line = 0;
+    };
+    struct Cluster {
+        std::string id, label;
+        int parent = -1;
+        unsigned line = 0;
+    };
+    struct Item {
+        enum Kind : unsigned char { kNode, kEdge, kOpen, kClose } kind = kNode;
+        size_t index = 0;
+    };
+    std::string name, label, direction = "TD";
+    std::vector<Node> nodes;
+    std::vector<Edge> edges;
+    std::vector<Cluster> clusters;
+    std::vector<Item> items;
+};
+bool dot_read(std::string_view dot, DotGraph* out, std::string* why);
 
 // The flowchart's source (from "flowchart TD"); empty, with why, where the
 // text is no graph. `nodes`, if given: the graph's nodes, in order.

@@ -1,0 +1,15 @@
+digraph dot {
+"0x55d0c0" [style=bold, label="ID = 0x55d0c0\nTYPE = CGCopy Host-to-Device \nSrc: 0x7ffc10 Dst: 0x55a100\n"];
+"0x55d1e0" [style=bold, label="ID = 0x55d1e0\nTYPE = CGExecKernel \nNAME = _ZTS7ScaleIt\nARGS = \n0) Type: Accessor Ptr: 0x55a200\n1) Type: STD_Layout Ptr: 0x55a210\n"];
+  "0x55d0c0" -> "0x55d1e0"
+"0x55d300" [style=bold, label="ID = 0x55d300\nTYPE = CGExecKernel \nNAME = _ZTSN4demo4StepIfEE\nARGS = \n"];
+  "0x55d0c0" -> "0x55d300"
+"0x55d420" [style=bold, label="ID = 0x55d420\nTYPE = CGCopyUSM \nSrc: 0x7f1000 Dst: 0x7f2000 Length: 4096\n"];
+  "0x55d1e0" -> "0x55d420"
+  "0x55d300" -> "0x55d420"
+"0x55d540" [style=bold, label="ID = 0x55d540\nTYPE = CGFillUSM \nDst: 0x7f3000 Length: 1536 Pattern: \n"];
+"0x55d660" [style=bold, label="ID = 0x55d660\nTYPE = CGHostTask \n"];
+  "0x55d540" -> "0x55d660"
+  "0x55d420" -> "0x55d660"
+"0x55d780" [style=bold, label="ID = 0x55d780\nTYPE = CGNewThing \n"];
+}

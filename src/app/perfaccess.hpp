@@ -57,7 +57,8 @@ public:
     virtual void remarks_kept(std::shared_ptr<const std::vector<std::pair<std::string, Remark>>> kept) = 0;
 
     // A trace's tab brought to the front with a span of it chosen (false:
-    // the tab is closed, or shows no trace).
+    // the tab is closed, or shows no trace). A graphics capture's tab: its
+    // event of that number.
     virtual bool trace_span_go(u64 tab, u32 span) = 0;
     // The trace in a tab; tab 0: that of the tab in front, else of the last
     // opened that says something of a GPU's memory. And its cursor moved.
