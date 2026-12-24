@@ -59,6 +59,7 @@
 #include "apppr.hpp"
 #include "appnotebook.hpp"
 #include "appmatlab.hpp"
+#include "appmatlabcode.hpp"
 #include "appplots.hpp"
 #include "apppython.hpp"
 #include "apphdl.hpp"
@@ -2503,6 +2504,7 @@ void App::layout(int w, int h, FrameDesc& fd) {
     proj_boxes().marks(fd);     // a Python function's values as its example ran
     lsp().lens_marks(fd);     // how many references each definition on show has
     sql().marks(fd);         // the mistakes its database finds in a .sql file
+    matlab_code().marks(fd);  // what MATLAB's checker says of a .m file
     signatures().marks(fd);   // the declarations and definitions that no longer match
     speed().marks(fd);        // what became of the loops, the fields that share a cache line
     prs().marks(fd, *font_);       // a pull request's comments, after their lines
@@ -4046,7 +4048,7 @@ bool App::loop_once(int block_ms) {
         // until the mouse has rested long enough for a hover popup, or a
         // scroll thumb has been left alone long enough to fade.
         int wait = -1;
-        for (const int ms : {device_wait_ms(), lsp().lsp_wait_ms(), git().wait_ms(), fx_wait_ms(), minimap_wait_ms(), spelling().wait_ms(), watch_wait_ms(), notebooks().wait_ms(), proj_boxes().wait_ms(), profiles_wait_ms(), build_wait_ms(), tcl().wait_ms(), snap_wait_ms(), terms().guess_wait_ms(), ila().wait_ms(), lab_wait_ms(), leader().wait_ms(), right_wait_ms(), exits().wait_ms(), signatures().wait_ms(), sql().wait_ms(), matlab().wait_ms(), embedded().wait_ms(), device_list().wait_ms(), farm().wait_ms(), perf_wait_ms(), hardware_wait_ms(), keys_wait_ms(), script_ ? script_wait_ms() : -1, script_ ? script_marks().wait_ms() : -1, script_docs().wait_ms(), hdl().cdc_wait_ms(), debug_data().wait_ms(), script_debug().wait_ms(), messages().wait_ms()})
+        for (const int ms : {device_wait_ms(), lsp().lsp_wait_ms(), git().wait_ms(), fx_wait_ms(), minimap_wait_ms(), spelling().wait_ms(), watch_wait_ms(), notebooks().wait_ms(), proj_boxes().wait_ms(), profiles_wait_ms(), build_wait_ms(), tcl().wait_ms(), snap_wait_ms(), terms().guess_wait_ms(), ila().wait_ms(), lab_wait_ms(), leader().wait_ms(), right_wait_ms(), exits().wait_ms(), signatures().wait_ms(), sql().wait_ms(), matlab().wait_ms(), matlab_code().wait_ms(), embedded().wait_ms(), device_list().wait_ms(), farm().wait_ms(), perf_wait_ms(), hardware_wait_ms(), keys_wait_ms(), script_ ? script_wait_ms() : -1, script_ ? script_marks().wait_ms() : -1, script_docs().wait_ms(), hdl().cdc_wait_ms(), debug_data().wait_ms(), script_debug().wait_ms(), messages().wait_ms()})
             if (ms >= 0 && (wait < 0 || ms < wait)) wait = ms;
         if (block_ms >= 0 && (wait < 0 || block_ms < wait)) wait = block_ms;
         bool got = false;
@@ -4088,6 +4090,7 @@ bool App::loop_once(int block_ms) {
         lab_tick();    // (the USB devices looked at again; the cursor's symbol asked about)
         right_tick();  // (the docked Outline asked again after an edit; History read again)
         matlab().tick();  // (the MATLAB kept running: ready, or not wanted for a while)
+        if (matlab_code().wait_ms() == 0) dirty_ = true;  // (a MATLAB file typed in: checked again)
         if (sql().wait_ms() == 0) dirty_ = true;  // (and the .sql file typed in)
         if (hdl().cdc_wait_ms() == 0) dirty_ = true;  // (and the HDL source typed in: its signals' domains)
         if (signatures().wait_ms() == 0) dirty_ = true;  // (and the declarations that go with this file's definitions)

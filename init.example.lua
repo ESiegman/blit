@@ -218,6 +218,7 @@
 
 ---------------------------------------------------------------- MATLAB
 -- blit.opt.matlab.release = ""       -- the MATLAB a project uses: a release ("R2024b") or a MATLAB's folder; "": the PATH's, else the newest found
+-- blit.opt.matlab.checkcode = true   -- a MATLAB file checked by MATLAB's own checker as it is typed, where no language server does it
 -- blit.opt.matlab.session = true     -- a MATLAB kept running while a MATLAB file is open, so runs do not wait for one to start
 
 ---------------------------------------------------------------- HDL and FPGAs

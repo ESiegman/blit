@@ -8,6 +8,7 @@
 #include "app.hpp"
 #include "appcommands.hpp"
 #include "appmatlab.hpp"
+#include "appmatlabcode.hpp"
 #include "appmex.hpp"
 #include "appmltbx.hpp"
 #include "appnotebook.hpp"
@@ -18,6 +19,8 @@ namespace blit {
 BLIT_COMMANDS(Matlab, 2300) {
     // An FPGA tool's Tcl shell, kept running (apptcl.cpp).
     // MATLAB: the MATLAB blit keeps running, at its prompt (appmatlabui.cpp).
+    cmds.own("Check the MATLAB file (checkcode)", {}, [this] { matlab_code().check(); }).needs |= kNeedMatlab;
+    cmds.own("Make every fix MATLAB's checker has for the file", {}, [this] { matlab_code().fix_all(); }).needs |= kNeedMatlab;
     cmds.own("Open the MATLAB command window", {}, [this] { matlab().console(); }).needs |= kNeedMatlab;
     cmds.own("Debug the MEX file in MATLAB", {}, [this] { mex().debug(); }).needs |= kNeedMatlab;
     cmds.own("Run the lines in MATLAB", {}, [this] { matlab().send_lines(); }).needs |= kNeedMatlab;

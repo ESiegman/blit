@@ -92,6 +92,7 @@
 #include "apppr.hpp"
 #include "appnotebook.hpp"
 #include "appmatlab.hpp"
+#include "appmatlabcode.hpp"
 #include "appplots.hpp"
 #include "apppytools.hpp"
 #include "apppython.hpp"
@@ -972,6 +973,7 @@ int App::run_bench() {
 //                          run it, its version); then blit's copies of debugpy, or why one could not be had
 //   runconfdump            print the run configuration chosen, and what Debug and Profile would run with it
 //   seldump                print what is selected in the file in front, in [ ], its lines joined by " / " (or none)
+//   checkcodedump          print what MATLAB's checker says of the .m file in front, once it has: line, message's id, (fix) if it has one
 //   syncdump               print the C and C++ signatures of the file in front that do not match their other side (line, name, where the other is, what differs)
 //   exitsdump              print the exits lit of the function at the cursor (its lines; each line:column-column, from 1)
 //   shapedump              print the brackets on show in the file in front (line:column=depth, "-" not the tree's)
@@ -1530,6 +1532,8 @@ void App::run_script_items(std::string_view& rest, bool inside) {
             std::fprintf(stderr, "words %s\n", out.empty() ? "none" : out.c_str());
         } else if (verb == "sqldump") {  // the .sql file in front: its database, that one's tables, each mistake found (20 s at most)
             std::fprintf(stderr, "%s\n", sql().dump().c_str());
+        } else if (verb == "checkcodedump") {  // the MATLAB file in front: what its checker says, once it has (20 s at most)
+            std::fprintf(stderr, "%s\n", matlab_code().dump().c_str());
         } else if (verb == "syncdump") {  // the signatures of the file in front that do not match their other side
             std::fprintf(stderr, "%s\n", signatures().dump().c_str());
         } else if (verb == "colours") {  // the colours on show as they are underlined; colours:picker, what the picker shows; colours:places, where its parts are

@@ -1,6 +1,6 @@
 # MATLAB
 
-MATLAB's tasks in the Build tab, a MATLAB kept warm in the background, the command window, figures, MEX files, coverage and Simulink models.
+MATLAB's tasks in the Build tab, a MATLAB kept warm in the background, its checker's fixes, hints from arguments blocks, the command window, figures, MEX files, coverage and Simulink models.
 
 **Out of the box**, with MATLAB installed: its files open with colours,
 the Build tab has Run the file, `runtests` and `buildtool`, and a MATLAB
@@ -51,6 +51,60 @@ MATLAB kept running is theirs, its workspace kept, and runs have MATLABs
 of their own again. It goes a minute after the last MATLAB file is closed
 and the folder is no MATLAB project, and when blit quits.
 `blit.opt.matlab.session = false` keeps none.
+
+## Messages and fixes
+
+What MATLAB's own checker (`checkcode`, the Code Analyzer) says of the
+file in front is marked under the code as it is typed, with the words after
+an error's line and after the line the cursor is on. It is the `mlint`
+program of [the MATLAB blit finds](#which-matlab) that is asked, which needs
+no MATLAB running. Where a language server checks the file, its messages
+show instead: MathWorks' own says the same ones.
+
+**Fixes and refactorings here** (`Option+Enter`, `Alt+Enter` on Linux) on a
+line with a message lists what can be done:
+
+- the fix the checker wrote for it ("Add a semicolon"),
+- every fix of that kind in the file,
+- **Hold back** the message, on this line (`%#ok<NOPRT>`) or in the whole
+  file (`%#ok<*NOPRT>`), added to a `%#ok` that is there already.
+
+"Make every fix MATLAB's checker has for the file" (`\ m V`) makes them all;
+two that touch the same code are not made together, the second is there to
+make after. Each of these is one step to undo, and none saves the file.
+
+"Check the MATLAB file (checkcode)" (`\ m v`) puts the messages in the
+Problems tab, where they are kept current from then on, and "Apply the
+compiler's fix" makes the fix of the one picked. In a project on another
+machine, or with a MATLAB that has no `mlint`, these two commands ask the
+MATLAB kept at its prompt instead, and nothing is checked by itself.
+`blit.opt.matlab.checkcode = false` turns the marks as you type off.
+
+## Hints from arguments blocks
+
+A call of one of the project's functions shows its signature as `(` or `,`
+is typed, read from the function's `arguments` block: the argument being
+typed in colour, then its size, class, validators and default, its comment,
+and the first line of the function's help. An argument in `[ ]` can be left
+out, and `Mode=` is one given by name. The mouse resting on a function's
+name shows all of its arguments. No MATLAB is needed.
+
+What may be typed there is completed:
+
+- the values an argument may have, from `mustBeMember`, `logical` or an
+  enumeration of the project's, quoted as they need to be,
+- the names of name-value arguments that are not given yet, in either form
+  (`Mode="fast"` or `"Mode", "fast"`), and a class's properties for
+  `opts.?ClassName`. They come once one is begun, when only names can
+  follow, or with `Ctrl+Space`.
+
+It works for functions in the file, in the project's folders, in `private`
+folders and in packages (`geo.plot.mark(`, and after `import geo.plot.*`),
+for a class's constructor and static methods, and for the methods of an
+object: one made by `s = Shape(3)` or declared `s (1,1) Shape` in an
+arguments block, called as `s.area(` or `area(s, `, inherited ones and those
+in an `@Shape` folder too. In a project on another machine, only the files
+open in tabs are read.
 
 ## On another machine
 
