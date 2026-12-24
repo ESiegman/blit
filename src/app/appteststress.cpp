@@ -1,9 +1,12 @@
 #include "appteststress.hpp"
 
 #include <SDL3/SDL.h>
+#include <sys/stat.h>
 #include <unistd.h>
 
 #include <algorithm>
+#include <cerrno>
+#include <cstring>
 #include <filesystem>
 #include <random>
 #include <utility>
@@ -251,7 +254,9 @@ void TestStress::write(Going g, std::string program, std::vector<std::string> en
             for (const TestCase& t : there) which.push_back(&t);
             files.emplace_back("CTestTestfile.cmake", stress_ctest_file(which, stress_seed_args(framework, "$ENV{BLIT_TEST_SEED}")));
         }
-        bool ok = fs_mkdirs(g.dir, &err);
+        // (Here, in a folder that others can write in: a new one, never one already there.)
+        bool ok = is_remote(g.dir) ? fs_mkdirs(g.dir, &err) : ::mkdir(g.dir.c_str(), 0700) == 0;
+        if (!ok && err.empty()) err = std::strerror(errno);
         for (const auto& [file, text] : files) ok = ok && fs_write(g.dir + "/" + file, text, &err);
         if (ok && of.tests[0].runner == TestCase::kPytest) ok = fs_mkdirs(plugin, &err) && fs_write(plugin + "/blit_seed.py", kStressPytest, &err);
         return [this, g, ok, err, framework] {

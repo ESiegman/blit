@@ -364,6 +364,21 @@ static void own(const std::string& root) {
     check("they were read", l.files().size() > 1000 && l.deps().size() > 5000);
 }
 
+// The Python files alone: the others do not use up how many are read.
+static void python_alone() {
+    std::string dir = std::filesystem::temp_directory_path().string() + "/blit-archpy-XXXXXX", err;
+    if (!::mkdtemp(dir.data())) return check("a folder for the test", false);
+    for (const char* name : {"/a.c", "/b.cpp", "/c.m", "/d.py", "/e.sv", "/f.py"}) check("written", fs_write(dir + name, "import x\n", &err));
+    std::string got;
+    for (const ArchFile& f : arch_python_files(dir, {}, 2)) got += f.path + ":" + std::to_string(f.lines) + " ";
+    check("two files at most: both of the Python ones", got, "d.py:1 f.py:1 ");
+    std::stop_source stop;
+    stop.request_stop();
+    check("stopped: none", arch_python_files(dir, stop.get_token()).empty());
+    std::error_code ec;
+    std::filesystem::remove_all(dir, ec);
+}
+
 int main(int argc, char** argv) {
     toml();
     dependencies();
@@ -373,6 +388,7 @@ int main(int argc, char** argv) {
     shown();
     first_rules();
     live();
+    python_alone();
     if (argc > 1) own(argv[1]);
     if (!failed) std::printf("the architecture's rules: ok\n");
     return failed ? 1 : 0;

@@ -301,7 +301,9 @@ steps.mean()
 
 A Markdown cell's lines are commented, under `# %% [markdown]`; a raw
 cell is under `# %% [raw]`. A blank line separates the cells, and is not
-part of them. Text before the first `# %%` is a code cell. Cells are
+part of them. Text before the first `# %%` is a code cell. A line of a
+cell's own that would read as such a line has a backslash there
+(`# \%% x`), which is not saved. Cells are
 added, moved and taken away by typing the lines. The language server
 sees the script; its word that the expression a cell ends with is unused
 (basedpyright's `reportUnusedExpression`, Ruff's `B018`) is left out,
@@ -632,7 +634,8 @@ and the notebook runs as it does in blit's kernel: outputs, pictures,
 errors, interrupting, restarting. Completion and `K` ask that kernel; the
 value at the cursor and the notebook's variables are asked of a Python
 kernel only. The choice is kept in blit's cache by the notebook's path,
-not in the notebook (a server's token stays out of the file), and the
+not in the notebook (a server's token stays out of the file, and out of
+every command line), and the
 status bar reads `Jupyter NAME (LANGUAGE)`, with `on the server` for a
 server's. A kernel on a server is shut down when the notebook's tab
 closes; one blit did not start (a server's other sessions) is not

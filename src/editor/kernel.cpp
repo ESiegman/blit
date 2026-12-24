@@ -16,6 +16,7 @@
 #include <map>
 #include <optional>
 #include <mutex>
+#include <set>
 #include <random>
 #include <stop_token>
 #include <thread>
@@ -99,8 +100,9 @@ struct Kernel::Link {
     std::atomic<i64> helper_pid{-1};  // (as it says)
     // Questions asked by asker(): their answers, by id, as they come.
     std::mutex ask_mu;
-    std::condition_variable ask_cv;
+    std::condition_variable_any ask_cv;
     std::map<u64, std::optional<std::string>> asked;  // (an id asked for: its answer once it has come)
+    std::set<u64> let_go;                             // (and those no longer waited for)
     std::atomic<u64> ask_ids{1ull << 48};
     std::atomic<bool> ended{false}, stopping{false};
     std::jthread reader;
@@ -230,6 +232,7 @@ void Kernel::Link::heard(std::string_view line) {
     } else if (type == "value") {  // (value(): its answer, as it is)
         {
             std::lock_guard lock(ask_mu);
+            if (let_go.erase(e.cell)) return;
             if (const auto it = asked.find(e.cell); it != asked.end()) {  // (asker()'s: to whoever waits for it)
                 it->second = std::string(line);
                 ask_cv.notify_all();
@@ -361,6 +364,13 @@ void Kernel::Link::end() {
     if (c && id && c->wait(id, 3000) == -2) c->wait(id, 3000);
 }
 
+void Kernel::jupyter(std::string_view what) {
+    if (!link_) return;
+    std::string line;
+    json::quote(line, what);
+    link_->send(line + "\n");
+}
+
 void Kernel::run(u64 cell, std::string_view code, u32 columns, bool reload) {
     if (!link_) return;
     std::string line = std::string(kRunOp) + ",\"id\":" + std::to_string(cell) + ",\"columns\":" + std::to_string(columns) + (reload ? ",\"reload\":true" : "") + ",\"code\":";
@@ -462,19 +472,22 @@ std::string_view Kernel::helper() { return kHelper; }
 
 Kernel::Ask Kernel::asker() const {
     std::shared_ptr<Link> l = link_;
-    return [l](const std::string& fields, std::string* answer, int ms) {
+    return [l](const std::string& fields, std::string* answer, int ms, const std::stop_token& stop) {
         answer->clear();
-        if (!l || l->ended) return false;
+        if (!l || l->ended || stop.stop_requested()) return false;
         const u64 id = l->ask_ids++;
         {
             std::lock_guard lock(l->ask_mu);
-            l->asked[id];
+            if (ms) l->asked[id];
+            else l->let_go.insert(id);
         }
         l->send("{\"id\":" + std::to_string(id) + "," + fields + "}\n");
+        if (!ms) return true;
         std::unique_lock lock(l->ask_mu);
-        const bool got = l->ask_cv.wait_for(lock, std::chrono::milliseconds(ms), [&] { return l->asked[id].has_value() || l->ended.load(); });
-        if (got && l->asked[id]) *answer = std::move(*l->asked[id]);
-        const bool ok = got && !answer->empty();
+        l->ask_cv.wait_for(lock, stop, std::chrono::milliseconds(ms), [&] { return l->asked[id].has_value() || l->ended.load(); });
+        if (l->asked[id]) *answer = std::move(*l->asked[id]);
+        else l->let_go.insert(id);
+        const bool ok = !answer->empty();
         l->asked.erase(id);
         return ok;
     };
@@ -496,6 +509,17 @@ null = os.open(os.devnull, os.O_RDONLY)
 os.dup2(null, 0)  # (the program reads nothing of blit's)
 os.close(null)
 sys.stdin = open(os.devnull)
+
+
+_own = []
+
+
+def own_folder():
+    """A folder only this user may enter, for the files blit reads from here
+    (0700, its name not to be known before)."""
+    if not _own or not os.path.isdir(_own[0]):
+        _own[:] = [tempfile.mkdtemp(prefix="blit-")]
+    return _own[0]
 
 
 def plain(o):  # (what JSON has no word for: bytes as base64, as a notebook keeps a picture)
@@ -543,7 +567,9 @@ def quiet():  # (threads of the helper's own take no Ctrl+C: it goes to the cell
 
 # With BLIT_JUPYTER set, this helper runs no cells itself: it is a bridge to
 # a Jupyter kernel, as blit's protocol in and Jupyter's out. BLIT_JUPYTER
-# is a kernelspec's name (a kernel started here with jupyter_client, in
+# is "-", and what it is bridged to comes as the first line of blit's (the
+# server's token is not then in a command line, which every user can see):
+# a kernelspec's name (a kernel started here with jupyter_client, in
 # the notebook's folder) or a Jupyter server's URL with its token
 # (http://host:8888/?token=..., a kernel started there, BLIT_JUPYTER_KERNEL's
 # kernelspec or the server's default, over its REST API and a websocket of
@@ -631,15 +657,18 @@ def jupyter_bridge(target):
                 if b0 & 128:
                     return parts[0][0], b"".join(d for _, d in parts)
 
-    def after_me(code, *args):
+    def after_me(code, *args, secret=""):
         # (blit ends the helper's group at once, with SIGKILL: a process of
         # its own session waits for the helper to go, then does what
-        # close() would have, so the kernel does not outlive it.)
-        watch = "import os, sys, time\nwhile True:\n    try:\n        os.kill(%d, 0)\n    except OSError:\n        break\n    try:\n        if open('/proc/%d/stat').read().rsplit(')', 1)[1].split()[0] == 'Z':\n            break\n    except OSError:\n        pass\n    time.sleep(0.5)\n" % (os.getpid(), os.getpid())
+        # close() would have, so the kernel does not outlive it. `secret`
+        # is written to it, not put in its command line.)
+        watch = "import os, sys, time\nsecret = sys.stdin.read()\nwhile True:\n    try:\n        os.kill(%d, 0)\n    except OSError:\n        break\n    try:\n        if open('/proc/%d/stat').read().rsplit(')', 1)[1].split()[0] == 'Z':\n            break\n    except OSError:\n        pass\n    time.sleep(0.5)\n" % (os.getpid(), os.getpid())
         try:
             import subprocess
-            subprocess.Popen([sys.executable, "-c", watch + code] + [str(a) for a in args], start_new_session=True,
-                             stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, close_fds=True)
+            p = subprocess.Popen([sys.executable, "-c", watch + code] + [str(a) for a in args], start_new_session=True,
+                                 stdin=subprocess.PIPE, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, close_fds=True)
+            p.stdin.write(secret.encode())
+            p.stdin.close()
         except Exception:
             pass
 
@@ -655,8 +684,8 @@ def jupyter_bridge(target):
                 name = self.http("GET", "/api/kernelspecs").get("default", "python3")
             self.kernel = self.http("POST", "/api/kernels", {"name": name})["id"]
             self.name = name
-            after_me("import urllib.request\ntry:\n    urllib.request.urlopen(urllib.request.Request(sys.argv[1], method='DELETE', headers={'Authorization': 'token ' + sys.argv[2]} if sys.argv[2] else {}), timeout=10)\nexcept Exception:\n    pass\n",
-                     self.base + "/api/kernels/" + self.kernel, self.token)
+            after_me("import urllib.request\ntry:\n    urllib.request.urlopen(urllib.request.Request(sys.argv[1], method='DELETE', headers={'Authorization': 'token ' + secret} if secret else {}), timeout=10)\nexcept Exception:\n    pass\n",
+                     self.base + "/api/kernels/" + self.kernel, secret=self.token)
             self.session = uuid.uuid4().hex
             ws = ("wss" if u.scheme == "https" else "ws") + "://%s%s/api/kernels/%s/channels?session_id=%s" % (u.netloc, self.base[len(u.scheme) + 3 + len(u.netloc):], self.kernel, self.session)
             self.ws = Ws(ws, self.headers)
@@ -859,7 +888,7 @@ def jupyter_bridge(target):
                 else:
                     expr = msg.get("expr", "")
                     csv_text = caught(JUPYTER_VALUE.replace("BLIT_EXPR", json.dumps(expr)))
-                    path = os.path.join(tempfile.gettempdir(), "blit-value-%d-%d.csv" % (os.getpid(), cell))
+                    path = os.path.join(own_folder(), "blit-value-%d-%d.csv" % (os.getpid(), cell))
                     with open(path, "w", encoding="utf-8") as f:
                         f.write(csv_text)
                     rows = max(0, csv_text.count("\n") - 1)
@@ -949,7 +978,7 @@ del _blit_value
 
 
 if os.environ.get("BLIT_JUPYTER"):
-    jupyter_bridge(os.environ["BLIT_JUPYTER"])
+    jupyter_bridge(json.loads(listen.readline() or b'""') if os.environ["BLIT_JUPYTER"] == "-" else os.environ["BLIT_JUPYTER"])
     os._exit(0)
 
 
@@ -1666,7 +1695,7 @@ def value_table(msg):
         out.update(ok=False, error="not a table: " + out["kind"], text=repr(value)[:2000])
         return out
     header, rows = shape
-    path = os.path.join(tempfile.gettempdir(), "blit-value-%d-%d.csv" % (os.getpid(), msg.get("id", 0)))
+    path = os.path.join(own_folder(), "blit-value-%d-%d.csv" % (os.getpid(), msg.get("id", 0)))
     n, most, cut = 0, 1000000, False
     with open(path, "w", newline="", encoding="utf-8") as f:
         w = csv.writer(f)
@@ -1859,7 +1888,7 @@ def picture_of(msg):
         a = a[y0:y1:step, x0:x1:step]
     if a.dtype.kind == "f" and a.dtype != numpy.float32:
         a = a.astype(numpy.float32)
-    path = os.path.join(tempfile.gettempdir(), "blit-picture-%d-%d.npy" % (os.getpid(), of if of is not None else msg.get("id", 0)))
+    path = os.path.join(own_folder(), "blit-picture-%d-%d.npy" % (os.getpid(), of if of is not None else msg.get("id", 0)))
     if of is not None:
         path = path[:-4] + "-part.npy"
     numpy.save(path, numpy.ascontiguousarray(a))

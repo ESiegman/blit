@@ -2,7 +2,6 @@
 
 #include <algorithm>
 #include <cctype>
-#include <charconv>
 #include <cmath>
 #include <cstdio>
 #include <map>
@@ -127,20 +126,7 @@ void pretty(std::string& out, json::Value v, int depth, Split split = kWhole) {
         out.append(static_cast<size_t>(d), ' ');
     };
     switch (v.type()) {
-        case json::Type::Number: {
-            const double n = v.number();
-            char buf[32];
-            if (n == std::floor(n) && std::fabs(n) < 9e15) {
-                const auto r = std::to_chars(buf, buf + sizeof buf, static_cast<i64>(n));
-                out.append(buf, static_cast<size_t>(r.ptr - buf));
-            } else if (std::isfinite(n)) {
-                const auto r = std::to_chars(buf, buf + sizeof buf, n);
-                out.append(buf, static_cast<size_t>(r.ptr - buf));
-            } else {
-                out += "NaN";
-            }
-            break;
-        }
+        case json::Type::Number: out += v.number_text(); break;  // (as it was written: 1.0 is no 1 in Python, nor is a long integer a double)
         case json::Type::Array: {
             if (v.size() == 0) {
                 out += "[]";
@@ -233,6 +219,28 @@ bool matlab_head(std::string_view line) {
     return line == "%%" || line.starts_with("%% ") || line.starts_with("%%\t");
 }
 
+// A cell's own line that would read as a head (code's "# %% x", or
+// Markdown's "%% x" once commented) is in the script with a backslash
+// before its %% ("# \%% x"), and one that has backslashes there already with
+// one more, so that each comes back as it was. Where that backslash goes or
+// is, and whether the line has one; npos: an ordinary line.
+size_t mark_at(std::string_view line, bool* marked) {
+    size_t at = line.starts_with("# ") ? 2 : line.starts_with("#") ? 1 : std::string_view::npos;
+    if (at == std::string_view::npos) return at;
+    const size_t to = std::min(line.find_first_not_of('\\', at), line.size());
+    *marked = to > at;
+    return head_line(std::string(line.substr(0, at)) + std::string(line.substr(to))) ? at : std::string_view::npos;
+}
+
+// A cell's line, put in the script.
+void script_line(std::string& script, std::string_view line) {
+    bool marked = false;
+    const size_t at = mark_at(line, &marked);
+    if (at == std::string_view::npos) script += line;
+    else script.append(line.substr(0, at)).append("\\").append(line.substr(at));
+    script += '\n';
+}
+
 std::string kind_of_head(std::string_view line) {
     if (line.find("[markdown]") != std::string_view::npos || line.find("[md]") != std::string_view::npos) return "markdown";
     if (line.find("[raw]") != std::string_view::npos) return "raw";
@@ -263,20 +271,12 @@ bool notebook_read(std::string_view text, std::vector<NotebookCell>* cells, std:
         }
         if (!script->empty()) *script += "\n";
         *script += cell.kind == "code" ? "# %%\n" : cell.kind == "markdown" ? "# %% [markdown]\n" : "# %% [raw]\n";
-        if (cell.kind == "markdown") {  // (each line commented: the script is still Python)
-            size_t at = 0;
-            while (at <= cell.source.size() && !cell.source.empty()) {
-                size_t nl = cell.source.find('\n', at);
-                if (nl == std::string::npos) nl = cell.source.size();
-                const std::string_view l(cell.source.data() + at, nl - at);
-                *script += l.empty() ? "#" : "# ";
-                *script += l;
-                *script += '\n';
-                at = nl + 1;
-            }
-        } else if (!cell.source.empty()) {
-            *script += cell.source;
-            *script += '\n';
+        for (size_t at = 0; at <= cell.source.size() && !cell.source.empty();) {
+            const size_t nl = std::min(cell.source.find('\n', at), cell.source.size());
+            const std::string_view l(cell.source.data() + at, nl - at);
+            if (cell.kind != "markdown") script_line(*script, l);
+            else script_line(*script, (l.empty() ? "#" : "# ") + std::string(l));  // (each line commented: the script is still Python)
+            at = nl + 1;
         }
         cells->push_back(std::move(cell));
     }
@@ -572,6 +572,12 @@ std::vector<NotebookCell> notebook_cells(std::string_view script) {
         cell.kind = c.head == c.first || matlab_head(lines[c.head]) ? "code" : kind_of_head(lines[c.head]);
         for (u64 l = c.first; l < c.end; ++l) {
             std::string_view line = lines[l];
+            std::string own;
+            bool marked = false;
+            if (const size_t at = mark_at(line, &marked); at != std::string_view::npos && marked) {  // (script_line's backslash off)
+                own.append(line.substr(0, at)).append(line.substr(at + 1));
+                line = own;
+            }
             if (cell.kind == "markdown") {  // (its comment marks off)
                 if (line.starts_with("# ")) line.remove_prefix(2);
                 else if (line.starts_with("#")) line.remove_prefix(1);

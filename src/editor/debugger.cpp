@@ -2662,13 +2662,12 @@ void Debugger::debug_core_pick() {
                 const Core c = cores[static_cast<size_t>(i)];
                 std::string host, there;
                 const bool far = split_remote(dir, &host, &there);
-                const char* tmp = std::getenv("TMPDIR");
-                const std::string folder = far || !tmp || !*tmp ? std::string("/tmp") : std::string(tmp);
-                const std::string file = folder + (folder.ends_with('/') ? "" : "/") + "blit-core-" + std::to_string(c.pid);
+                std::string file = private_tmp_on(dir) + "/blit-core-" + std::to_string(c.pid);
+                if (far) split_remote(file, &host, &file);
                 host_.notify("Writing out the core of " + base_name(c.exe) + "\xE2\x80\xA6");
                 host_.job([this, dir, c, file, far, host](std::stop_token) -> std::function<void()> {
                     std::string said;
-                    const bool wrote = fs_run(dir, "coredumpctl dump " + std::to_string(c.pid) + " --no-pager --output=" + sh_word(file) + " >/dev/null 2>&1 && echo ok", &said, 120000) &&
+                    const bool wrote = fs_run(dir, "umask 077; coredumpctl dump " + std::to_string(c.pid) + " --no-pager --output=" + sh_word(file) + " >/dev/null 2>&1 && echo ok", &said, 120000) &&
                                        said.find("ok") != std::string::npos;
                     return [this, c, file, far, host, wrote] {
                         if (!wrote) return host_.notify("coredumpctl could not write out the core of " + base_name(c.exe), 2);
@@ -3010,7 +3009,11 @@ void Debugger::debug_py_listen(const std::string& host, i64 port, int wait_s) {
 static std::string cmake_relay(const std::string& source, const std::string& build) {
     static constexpr std::string_view kRelay =
         "import json, os, socket, subprocess, sys, tempfile, threading, time\n"
-        "path = os.path.join(tempfile.gettempdir(), 'blit-cmake-%d.sock' % os.getpid())\n"
+        "own = tempfile.mkdtemp(prefix='blit-')\n"
+        "if len(own) > 90:\n"  // (a socket's path has little room)
+        "    os.rmdir(own)\n"
+        "    own = tempfile.mkdtemp(prefix='blit-', dir='/tmp')\n"
+        "path = os.path.join(own, 'cmake.sock')\n"
         "log = ['--debugger-dap-log', os.environ['BLIT_CMAKE_DAP_LOG']] if os.environ.get('BLIT_CMAKE_DAP_LOG') else []\n"
         "p = subprocess.Popen(['cmake', '--debugger', '--debugger-pipe', path] + log + ['-S', sys.argv[1], '-B', sys.argv[2]], stdout=subprocess.PIPE, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL)\n"
         "lock = threading.Lock()\n"
@@ -3067,6 +3070,10 @@ static std::string cmake_relay(const std::string& source, const std::string& bui
         "time.sleep(0.2)\n"
         "try:\n"
         "    os.unlink(path)\n"
+        "except OSError:\n"
+        "    pass\n"
+        "try:\n"
+        "    os.rmdir(own)\n"
         "except OSError:\n"
         "    pass\n";
     return "exec python3 -c " + sh_word(std::string(kRelay)) + " " + sh_word(source) + " " + sh_word(build);
@@ -7313,6 +7320,14 @@ std::string py_literal(std::string_view s) {
     return out + "'";
 }
 
+// The folder on the program's machine (`remote`: its prefix, "" for this
+// one) for a file it writes, as that machine names it.
+std::string debug_tmp(const std::string& remote) {
+    const std::string at = private_tmp_on(remote.empty() ? std::string("/") : remote + "/");
+    std::string host, there;
+    return split_remote(at, &host, &there) ? there : at;
+}
+
 }  // namespace
 
 // A value of the paused Python program (an expression in the frame shown)
@@ -7322,8 +7337,8 @@ void Debugger::debug_table(const std::string& expr, std::function<void(const std
     State& u = *s_;
     if (!u.dap || u.state != State::kStopped || u.python.empty()) return done({}, "the program is not paused under debugpy");
     static u32 count = 0;
-    const std::string dir = u.remote.empty() ? (std::getenv("TMPDIR") && *std::getenv("TMPDIR") ? std::string(std::getenv("TMPDIR")) : std::string("/tmp")) : std::string("/tmp");
-    std::string path = dir + (dir.ends_with('/') ? "" : "/") + "blit-value-" + std::to_string(::getpid()) + "-" + std::to_string(++count) + ".csv";
+    const std::string dir = debug_tmp(u.remote);
+    std::string path = dir + "/blit-value-" + std::to_string(::getpid()) + "-" + std::to_string(++count) + ".csv";
     // (One expression: exec of the writer, given the value and the path.)
     const std::string py = "__import__('builtins').exec(" + py_literal(std::string(kPyTableWriter) + "_blit_table(x, path)\n") + ", {'x': (" + expr + "), 'path': " + py_literal(path) + "})";
     const std::string frame = u.frame < u.frames.size() ? ",\"frameId\":" + std::to_string(u.frames[u.frame].id) : std::string();
@@ -7354,16 +7369,16 @@ void Debugger::debug_var_table(u32 var) {
 void Debugger::debug_picture(const std::string& expr, std::function<void(const std::string& path, const std::string& why)> done) {
     State& u = *s_;
     if (!u.dap || u.state != State::kStopped || u.python.empty()) return done({}, "the program is not paused under debugpy");
-    // Where: this machine's temporary folder, or /tmp on the program's.
     static u32 count = 0;
-    const std::string dir = u.remote.empty() ? (std::getenv("TMPDIR") && *std::getenv("TMPDIR") ? std::string(std::getenv("TMPDIR")) : std::string("/tmp")) : std::string("/tmp");
-    std::string path = dir + (dir.ends_with('/') ? "" : "/") + "blit-picture-" + std::to_string(::getpid()) + "-" + std::to_string(++count) + ".npy";
+    const std::string dir = debug_tmp(u.remote);
+    std::string path = dir + "/blit-picture-" + std::to_string(::getpid()) + "-" + std::to_string(++count) + ".npy";
     // One expression (an evaluate takes no statements): numpy's save of it as
     // an array (a torch tensor's from wherever it is), channels first moved
     // last, as the kernel's helper does.
-    const std::string py = "(lambda np, x: np.save(" + json::quoted(path) +
+    // (The file made first, for this user only.)
+    const std::string py = "(lambda np, os, x: os.close(os.open(" + json::quoted(path) + ", os.O_CREAT | os.O_WRONLY, 0o600)) or np.save(" + json::quoted(path) +
                            ", (lambda a: np.moveaxis(a, 0, -1) if a.ndim == 3 and a.shape[0] in (1, 3, 4) and a.shape[2] > 4 else a)"
-                           "(np.asarray(x.detach().cpu() if hasattr(x, 'detach') else x))))(__import__('numpy'), (" +
+                           "(np.asarray(x.detach().cpu() if hasattr(x, 'detach') else x))))(__import__('numpy'), __import__('os'), (" +
                            expr + "))";
     const std::string frame = u.frame < u.frames.size() ? ",\"frameId\":" + std::to_string(u.frames[u.frame].id) : std::string();
     ++u.asking;

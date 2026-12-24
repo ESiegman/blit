@@ -152,8 +152,12 @@ public:
     virtual void table_show_source(const std::string& title, std::unique_ptr<TableSource> src) = 0;
 
     // A web address opened with the system's opener (a test run says it
-    // instead).
+    // instead): one that blit made.
     virtual void open_url(const std::string& url) = 0;
+    // The same, for an address read from elsewhere (a program's output, a
+    // document, a server's answer): a web page's or mail's at once, any other
+    // kind asked about first.
+    virtual void open_link_outside(const std::string& url) = 0;
 
     // A picture made by a feature (RGBA, `opaque`: no alpha to blend) kept
     // under `name`, and a tab's view of the one of that name (imagetabs.hpp).

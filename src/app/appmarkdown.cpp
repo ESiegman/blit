@@ -1723,6 +1723,10 @@ bool MarkdownFeature::mouse_down(const SDL_MouseButtonEvent& b) {
                 break;
             }
             if (results_.follow(link, v.source) || notes_.follow_shown(link, of)) break;
+            if (link.find("://") != std::string::npos && !is_remote(link)) {  // (another program's address, not a file's name)
+                layout_.open_link(link, false);
+                break;
+            }
             std::string path = link.substr(0, link.find('#'));
             if (!is_remote(path)) path = picture_source(std::string(parent_of(of)), path, false);  // (its %20s read)
             if (path.empty()) break;

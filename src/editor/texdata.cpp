@@ -64,6 +64,10 @@ float srgb_fast(float v) {
 
 }  // namespace
 
+// The most deflate packs: 258 bytes in two bits.
+constexpr size_t kDeflateMost = 1032;
+constexpr size_t kExrTrusted = size_t{256} << 20;  // (room made for an OpenEXR picture up to this large as it says)
+
 bool texture_read_pfm(std::string_view b, TextureData* out, std::string* why) {
     size_t at = 0;
     const std::string_view kind = line_at(b, &at);
@@ -104,6 +108,10 @@ bool texture_read_hdr(std::string_view b, TextureData* out, std::string* why) {
     char ys = 0, xs = 0, ya = 0, xa = 0;
     if (std::sscanf(res.c_str(), "%c%c %d %c%c %d", &ys, &ya, &h, &xs, &xa, &w) != 6 || ya != 'Y' || xa != 'X' || w <= 0 || h <= 0 || w > 65536 || h > 65536)
         return *why = "a Radiance HDR's size line is not read", false;
+    // (What its lines take at the least, each byte of a run-length one in a
+    // run of 127: a file with less has no such picture, and no room is made for it.)
+    const u64 flat = static_cast<u64>(w) * 4, packed = w >= 8 && w < 32768 ? 4 + 4 * 2 * ((static_cast<u64>(w) + 126) / 127) : flat;
+    if (static_cast<u64>(b.size() - std::min(at, b.size())) / std::min(flat, packed) < static_cast<u64>(h)) return *why = "the Radiance HDR is cut short", false;
     std::vector<u8> scan(static_cast<size_t>(w) * 4);
     out->w = w, out->h = h, out->channels = 3;
     out->px.assign(static_cast<size_t>(w) * static_cast<size_t>(h) * 3, 0);
@@ -182,7 +190,7 @@ bool texture_read_npy(std::string_view b, TextureData* out, std::string* why) {
     const int size = std::atoi(descr.c_str() + 2);
     const bool swap = (order == '>' && little_endian_host()) || (order == '<' && !little_endian_host());
     const size_t n = static_cast<size_t>(w) * static_cast<size_t>(h) * static_cast<size_t>(ch);
-    if (size <= 0 || b.size() - at < n * static_cast<size_t>(size)) return *why = "the .npy is cut short", false;
+    if (size <= 0 || (b.size() - at) / static_cast<size_t>(size) < n) return *why = "the .npy is cut short", false;
     out->w = w, out->h = h, out->channels = ch;
     out->px.resize(n);
     for (size_t i = 0; i < n; ++i) {
@@ -246,8 +254,9 @@ bool texture_read_exr(std::string_view bytes, TextureData* out, std::string* why
     if (exr_get_data_window(ctx, 0, &dw) != EXR_ERR_SUCCESS || exr_get_channels(ctx, 0, &chl) != EXR_ERR_SUCCESS || !chl || exr_get_storage(ctx, 0, &storage) != EXR_ERR_SUCCESS)
         return *why = "an OpenEXR file whose first part cannot be read", false;
     if (storage != EXR_STORAGE_SCANLINE && storage != EXR_STORAGE_TILED) return *why = "a deep OpenEXR file, which is not read", false;
-    const int w = dw.max.x - dw.min.x + 1, h = dw.max.y - dw.min.y + 1;
-    if (w <= 0 || h <= 0 || w > 65536 || h > 65536) return *why = "an OpenEXR file of no size, or too large", false;
+    const i64 wide = i64{dw.max.x} - dw.min.x + 1, high = i64{dw.max.y} - dw.min.y + 1;
+    if (wide <= 0 || high <= 0 || wide > 65536 || high > 65536) return *why = "an OpenEXR file of no size, or too large", false;
+    const int w = static_cast<int>(wide), h = static_cast<int>(high);
     // Which channels, in which place: R G B A; else Y; else the first.
     std::vector<std::string> names;
     for (int i = 0; i < chl->num_channels; ++i) names.emplace_back(chl->entries[i].name.str, static_cast<size_t>(chl->entries[i].name.length));
@@ -257,8 +266,29 @@ bool texture_read_exr(std::string_view bytes, TextureData* out, std::string* why
     if (want.empty() && std::ranges::find(names, std::string("Y")) != names.end()) want.emplace_back("Y");
     if (want.empty() && !names.empty()) want.push_back(names.front());
     if (want.empty()) return *why = "an OpenEXR file with no channels", false;
+    // Its chunks: every so many lines, or the first level's tiles.
+    int32_t per = 1, tx = 0, ty = 0;
+    uint32_t xs = 0, ys = 0;
+    if (storage == EXR_STORAGE_SCANLINE) {
+        exr_get_scanlines_per_chunk(ctx, 0, &per);
+        per = std::max(1, per);
+    } else if (exr_get_tile_counts(ctx, 0, 0, 0, &tx, &ty) != EXR_ERR_SUCCESS || exr_get_tile_descriptor(ctx, 0, &xs, &ys, nullptr, nullptr) != EXR_ERR_SUCCESS) {
+        return *why = "an OpenEXR file whose tiles cannot be counted", false;
+    }
+    const size_t n = static_cast<size_t>(w) * static_cast<size_t>(h) * want.size();
+    // (For a large one, whether the file holds that much, before room is
+    // made for it: its chunks are all there, and pack no better than
+    // deflate can, 1032 to 1, half floats made whole ones.)
+    if (n * sizeof(float) > kExrTrusted) {
+        u64 packed = 0;
+        bool all = true;
+        exr_chunk_info_t ci{};
+        for (int y = dw.min.y; storage == EXR_STORAGE_SCANLINE && all && y <= dw.max.y; y += per) all = exr_read_scanline_chunk_info(ctx, 0, y, &ci) == EXR_ERR_SUCCESS, packed += ci.packed_size;
+        for (int k = 0; all && k < tx * ty; ++k) all = exr_read_tile_chunk_info(ctx, 0, k % tx, k / tx, 0, 0, &ci) == EXR_ERR_SUCCESS, packed += ci.packed_size;
+        if (!all || n * sizeof(float) / (2 * kDeflateMost) > packed) return *why = "the OpenEXR file is cut short", false;
+    }
     out->w = w, out->h = h, out->channels = static_cast<int>(want.size());
-    out->px.assign(static_cast<size_t>(w) * static_cast<size_t>(h) * want.size(), std::numeric_limits<float>::quiet_NaN());
+    out->px.assign(n, std::numeric_limits<float>::quiet_NaN());
     // Each chunk (lines, or tiles of the first level) decoded straight into its place, as float.
     // (x0, y0: the chunk's place in the picture; a tile's chunk info has its index, not its pixels)
     auto decode = [&](exr_chunk_info_t& ci, int x0, int y0) -> bool {
@@ -283,17 +313,11 @@ bool texture_read_exr(std::string_view bytes, TextureData* out, std::string* why
         return ok;
     };
     if (storage == EXR_STORAGE_SCANLINE) {
-        int32_t per = 1;
-        exr_get_scanlines_per_chunk(ctx, 0, &per);
-        for (int y = dw.min.y; y <= dw.max.y; y += std::max(1, per)) {
+        for (int y = dw.min.y; y <= dw.max.y; y += per) {
             exr_chunk_info_t ci{};
             if (exr_read_scanline_chunk_info(ctx, 0, y, &ci) != EXR_ERR_SUCCESS || !decode(ci, ci.start_x - dw.min.x, ci.start_y - dw.min.y)) return *why = "an OpenEXR file whose lines cannot be read", false;
         }
     } else {
-        int32_t tx = 0, ty = 0;
-        uint32_t xs = 0, ys = 0;
-        if (exr_get_tile_counts(ctx, 0, 0, 0, &tx, &ty) != EXR_ERR_SUCCESS || exr_get_tile_descriptor(ctx, 0, &xs, &ys, nullptr, nullptr) != EXR_ERR_SUCCESS)
-            return *why = "an OpenEXR file whose tiles cannot be counted", false;
         for (int j = 0; j < ty; ++j)
             for (int i = 0; i < tx; ++i) {
                 exr_chunk_info_t ci{};
@@ -302,7 +326,7 @@ bool texture_read_exr(std::string_view bytes, TextureData* out, std::string* why
             }
     }
     std::string list;
-    for (const std::string& n : want) list += n;
+    for (const std::string& channel : want) list += channel;
     out->format = "OpenEXR " + list + (storage == EXR_STORAGE_TILED ? " tiled" : "");
     texture_stats(out);
     return true;
@@ -356,6 +380,7 @@ bool texture_read_png(std::string_view b, TextureData* out, std::string* why) {
         const u64 pw = (w + static_cast<u32>(passes[p].dx - passes[p].x0 - 1)) / static_cast<u32>(passes[p].dx), ph = (h + static_cast<u32>(passes[p].dy - passes[p].y0 - 1)) / static_cast<u32>(passes[p].dy);
         if (pw && ph) need += ph * (1 + (pw * static_cast<u64>(samples * depth) + 7) / 8);
     }
+    if (need / kDeflateMost > idat.size()) return *why = "the PNG's pixels are cut short or damaged", false;  // (before room is made for them)
     std::string raw(need, '\0');
     z_stream z{};
     if (inflateInit(&z) != Z_OK) return *why = "zlib could not start", false;

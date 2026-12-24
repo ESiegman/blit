@@ -48,6 +48,19 @@ def test_npy_one_dimension(t):
     t.check("big-endian whole numbers", run(t, "tablewait;frame;tabledump", b).split(" | rows ")[1], "1:-2 2:300")
 
 
+def test_npy_shapes(t):
+    """A shape whose product does not fit, or with no elements: said, or an empty table; nothing past the file is read."""
+    t.init(INIT)
+    for name, descr, shape in (("over", "<f8", (2**61, 8)), ("wrap", "<f8", (2**32, 2**32)), ("wrapped", "|u1", (2**32, 2**32 + 1, 3)), ("long", "<U4611686018427387904", (4,)), ("slices", "<f4", (2**62, 2, 4))):
+        p = t.write(name + ".npy", npy(descr, shape, bytes(64)))
+        got = run(t, "tablewait;frame;key:shift+g;frame;tabledump", p)
+        t.check(name + ": said, no rows", got.startswith(name + ".npy") and " rows " not in got.split(" | ")[0], True)
+    for name, shape in (("none", (0,)), ("rows", (0, 5)), ("cols", (5, 0)), ("deep", (0, 3, 5)), ("inner", (3, 0, 5))):
+        p = t.write(name + ".npy", npy("<f8", shape, b""))
+        got = run(t, "tablewait;frame;key:shift+g;key:];frame;key:l;key:y;key:p;frame;tabledump", p)
+        t.check(name + ": empty, still running", got.split(" ;; ")[-1].startswith(name + ".npy"), True)
+
+
 def test_npy_slices(t):
     t.init(INIT)
     p = t.write("c.npy", npy("<i4", (2, 2, 5), struct.pack("<20i", *range(20))))

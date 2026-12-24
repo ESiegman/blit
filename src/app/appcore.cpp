@@ -777,6 +777,7 @@ struct App::Lent final : AppCore {
     u32 test_take_outcomes(const std::vector<TestOutcome>& outcomes) override { return app.testing().take_outcomes(outcomes); }
     bool tcl_vivado() override { return app.tcl().vivado(); }
     void open_url(const std::string& url) override { app.open_url(url); }
+    void open_link_outside(const std::string& url) override { app.open_link_outside(url); }
     std::string git_origin() override { return app.git().origin(); }
     void git_refresh() override { if (app.cfg_.git) app.git_->refresh(); }
     void build_tab_changed() override { ++app.build_counts_.gen; }
@@ -2372,7 +2373,7 @@ struct App::Features {
     McaFeature mca{core, core, core, core};
     SimFeature sim_runs{core, core, core, core, core, core, core};
     LogFeature system_log{core, core, core, core};
-    DocsetsFeature docset_pages{core, core, core};
+    DocsetsFeature docset_pages{core, core, core, core};
     VhdlBenchFeature vhdl_benches{core, core, core, core, core};
     IssuesFeature issues{core, core, core, core, core, core};
     ProbesFeature probe_picker{core, core, core, core};
@@ -2418,7 +2419,7 @@ struct App::Features {
     EditorConfigFeature editorconfig{core, core};
     PyImportsFeature py_imports{core, core, core, core, core, core};
     RegexEnginesFeature regex_engines{core, core, core, core, core, core, core};
-    DevDocsFeature dev_docs{core, core, core};
+    DevDocsFeature dev_docs{core, core, core, core};
     OwnCrashFeature own_crashes{core, core, core};
     CrashFeature crash_decode{core, core, core, core, core};
     RtosFeature rtos{core, core, core, core};
@@ -2884,7 +2885,7 @@ bool App::feature_busy(std::string_view which) const {
     if (which == "signatures") return features_->signatures.busy();
     if (which == "documentation") return features_->doc_searches.busy();
     if (which == "man page") return features_->docs_tab.busy();
-    if (which == "devdocs") return features_->dev_docs.busy();
+    if (which == "devdocs") return features_->dev_docs.busy() || features_->docset_pages.searching();
     if (which == "dialogs") return features_->desktop.dialogs_busy();
     if (which == "serial ports") return features_->serial_mon.busy();
     if (which == "firmware") return features_->firmware.busy();

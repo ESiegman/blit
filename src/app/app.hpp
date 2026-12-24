@@ -910,6 +910,7 @@ private:
     // the system's opener, the plugins'
     // signs in the gutter, the servers' problems in the Problems tab.
     void open_url(const std::string& url);  // with the system's opener (a test run says it instead)
+    void open_link_outside(const std::string& url);  // the same, asked first unless a web page's or mail's
     u32 script_gutter(const Doc& d, u64 line);  // a plugin's sign beside the line (blit.mark's sign), 0: none
     u64 script_gutter_gen();              // counts up whenever a sign may have come or gone
     bool script_sign_click(const SDL_MouseButtonEvent& b);  // SignClick, for the line whose sign was clicked

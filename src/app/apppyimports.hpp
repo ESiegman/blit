@@ -26,6 +26,7 @@ private:
     Workspace& workspace_;
     PythonAccess& python_;
     u64 problems_ = 0;
+    bool drawing_ = false;  // (the graph is being worked out)
     std::string regex_last_;
 };
 

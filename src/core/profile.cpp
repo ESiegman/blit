@@ -1347,9 +1347,11 @@ std::string alloc_library(std::string* err) {
     const std::string_view bytes(reinterpret_cast<const char*>(kAllocLib), sizeof kAllocLib);
     u64 h = 1469598103934665603ull;
     for (const char c : bytes) h = (h ^ static_cast<u8>(c)) * 1099511628211ull;
-    const char* tmp = std::getenv("TMPDIR");
-    std::string dir = tmp && *tmp ? tmp : "/tmp";
-    while (dir.size() > 1 && dir.back() == '/') dir.pop_back();
+    // (In blit's cache, kept for the next time; not where another user could
+    // have put one of that name, nor under a name LD_PRELOAD cannot take.)
+    std::string dir = cache_dir().empty() ? std::string() : cache_dir() + "/alloc";
+    if (dir.empty() || dir.find_first_of(" :") != std::string::npos || !fs_mkdirs(dir, err)) dir = private_tmp();
+    err->clear();
 #if defined(__APPLE__)
     const std::string path = std::format("{}/blit-alloc-{:016x}.dylib", dir, h);
 #else

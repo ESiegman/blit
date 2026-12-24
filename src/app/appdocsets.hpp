@@ -5,6 +5,7 @@
 #include "bufferaccess.hpp"
 #include "panelhost.hpp"
 #include "status.hpp"
+#include "taskrunner.hpp"
 
 namespace blit {
 
@@ -12,7 +13,7 @@ class DocNames;
 
 class DocsetsFeature {
 public:
-    DocsetsFeature(BufferAccess& docs, PanelHost& panels, Status& status) : docs_(docs), panels_(panels), status_(status) {}
+    DocsetsFeature(BufferAccess& docs, PanelHost& panels, Status& status, TaskRunner& tasks) : docs_(docs), panels_(panels), status_(status), tasks_(tasks) {}
     // A page of the docset in the folder `dir` (its path there, with its #anchor).
     bool open_in(const std::string& dir, const std::string& path, const std::string& title = {});
     bool lookup(const std::string& name);
@@ -22,6 +23,7 @@ public:
     static std::string names_stamp();
     static void names(DocNames* to, std::string* wrong);
     void search();
+    bool searching() const { return searching_; }
     static bool is_markup_path(const std::string& path);
     void markup_open();
     bool markup_busy() const;
@@ -30,11 +32,13 @@ public:
 
 private:
     struct MarkupUi;
-    struct Docsets& docsets();  // Dash's and Zeal's docsets: read where they keep them
+    void choose(const struct Docsets& ds);  // (its docsets' entries, to pick from)
     BufferAccess& docs_;
     PanelHost& panels_;
     Status& status_;
-    std::shared_ptr<struct Docsets> docsets_;
+    TaskRunner& tasks_;
+    std::shared_ptr<struct Docsets> docsets_;  // Dash's and Zeal's docsets, found the first time a name is looked up
+    bool searching_ = false;
     std::shared_ptr<MarkupUi> markup_ui_;
     std::string markup_engine_;
 };

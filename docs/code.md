@@ -205,7 +205,8 @@ made); on a Mac, every folder under it.
   Docs and others, and those `blit.opt.docs.hosts` names in Settings. Such a page
   is fetched with curl and kept in blit's cache, so it opens again with no
   network. Enter on a link in the Docs tab follows it there; Shift+Enter,
-  and a link to any other site, opens the browser.
+  and a link to any other site, opens the browser. A link that is neither
+  the web's nor mail's asks first, showing the whole address.
 - **Python's library documentation**: `K` on a name of a package whose
   Sphinx documentation has an inventory (`objects.inv`: NumPy, SciPy,
   pandas, Matplotlib, PyTorch, and those `blit.opt.docs.sphinx` names as

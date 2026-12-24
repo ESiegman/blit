@@ -41,6 +41,7 @@ public:
     struct PyUi;
     PythonFeature(BufferAccess& docs, TaskRunner& tasks, Status& status, Workspace& workspace, LspAccess& code, PythonAccess& python)
         : docs_(docs), tasks_(tasks), status_(status), workspace_(workspace), code_(code), python_(python) {}
+    ~PythonFeature();
     bool busy() const;
     // A folder's, if it is known (else it is looked for, and gen() counts up
     // when it comes); `then` run once it is known (at once, if it is); the

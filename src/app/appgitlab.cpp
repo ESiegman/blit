@@ -143,7 +143,7 @@ void GitLabFeature::mrs() {
                                          });
                                          break;
                                      case 5: pipelines(m.iid); break;
-                                     case 6: panels_.open_url(m.url); break;
+                                     case 6: panels_.open_link_outside(m.url); break;
                                      default: break;
                                  }
                              });

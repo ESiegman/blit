@@ -472,7 +472,7 @@ std::string isa_from_binary_script(const std::string& program, const std::string
     // offloading driver in .llvm.offloading (llvm-objdump --offloading takes
     // them out). An object file (.o) holds a bundle the bundler reads as it is.
     std::string s = "p=" + sh_quote(program) + "; a=" + sh_quote(arch) +
-                    "; d=$(mktemp -d 2>/dev/null || echo /tmp/blit-isa-$$); mkdir -p \"$d\"; trap 'rm -rf \"$d\"' EXIT; "
+                    "; d=$(mktemp -d \"${TMPDIR:-/tmp}/blit-isa.XXXXXX\") || exit 1; trap 'rm -rf \"$d\"' EXIT; "
                     "co=; "
                     "if llvm-readelf -S \"$p\" 2>/dev/null | grep -q '\\.hip_fatbin'; then "
                     "  llvm-objcopy --dump-section=.hip_fatbin=\"$d/fat\" \"$p\" \"$d/copy\" 2>/dev/null || objcopy -O binary --only-section=.hip_fatbin \"$p\" \"$d/fat\" || exit 3; "

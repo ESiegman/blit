@@ -609,7 +609,7 @@ int main(int argc, char** argv) {
         } else if (command == "evaluate" && a["expression"].str().starts_with("delete ")) {
             event("breakpoint", "{\"reason\":\"removed\",\"breakpoint\":{\"id\":" + std::string(a["expression"].str().substr(7)) + "}}");
             respond(v, true, R"({"result":"","variablesReference":0})");
-        } else if (command == "evaluate" && a["expression"].str().starts_with("(lambda np, x: np.save(\"")) {
+        } else if (command == "evaluate" && a["expression"].str().starts_with("(lambda np, os, x: os.close(os.open(\"")) {
             // ("Show the array at the cursor as a picture" under debugpy: numpy's
             // save of the name at its end. "nope": not defined; else a 4 x 5
             // float32 array of 0 to 19, written where it was asked.)

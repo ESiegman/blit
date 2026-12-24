@@ -22,7 +22,9 @@ again brings it to the front; from the preview, it (or Esc) goes back to
 the file. In the preview the arrows, `j` and `k`, Page Up and Page Down
 (or Space and `b`), Home and End (or `g` and `G`) and the wheel scroll it;
 a click on a link opens a web address in the browser, another file beside
-this one in a tab, and `#heading` goes to that heading. In a file that is
+this one in a tab, and `#heading` goes to that heading; an address that is
+neither the web's nor a `mailto:` (an app's own scheme, `smb:`) asks
+first, showing the whole of it. In a file that is
 not Markdown (by its name, or the language chosen in the status bar), a
 notebook or an SVG, it draws nothing and says so on the bottom line; a new
 file of no language yet is taken as Markdown.
@@ -846,7 +848,8 @@ the pages it draws; the row says which of how many is the current one, the
 matches on the pages on show are washed in the theme's warning colour and
 the current one in its accent, and the view moves to it. A **link** within
 the document goes to its place; one to the web opens in the browser (the
-system's own opener). The **outline**, when the document has one, is a
+system's own opener), and one to anything else but mail asks first,
+showing the whole address. The **outline**, when the document has one, is a
 list in a box at the left, each entry indented by how deep it is, the one
 the view is in lit; the wheel scrolls it.
 
@@ -985,7 +988,8 @@ A CSV or TSV file opens as a table in a tab of its own (here or on another
 machine): the columns' names along the top with a mark for what each
 holds (`#` whole numbers, `.` numbers, `T` text), each row's number in the
 file down the left, numbers to the right in the theme's colour for them,
-and empty cells left blank. The separator is found from the first line (a
+and empty cells left blank. A quote that does not start its field is one
+of its characters (`3.5" disk`). The separator is found from the first line (a
 comma, a tab, a semicolon or a bar outside quotes; a `.tsv` is tab
 separated), and quoted fields may hold separators, quotes written twice
 and line breaks. The row at the bottom says where the cursor is, of how
@@ -1017,8 +1021,9 @@ Another machine's file up to 64 MB is fetched whole, in parts, as its
 text would be. A larger one is read there, by blit's agent: it indexes
 the file, and sorts, filters, finds and counts there, and only the rows
 on show come here, a few hundred at a time as they come into view (a row
-on its way is drawn empty for that moment). A plot or a copied cell
-fetches the rows it needs. An agent from an older blit's build can't do
+on its way is drawn empty for that moment). A plot, and what is copied,
+waits for the rows it needs and is made of all of them; the bottom row
+says if some cannot be read. An agent from an older blit's build can't do
 that, and the table says so.
 
 ### Plots

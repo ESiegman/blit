@@ -251,10 +251,12 @@ bool arch_source(std::string_view path) {
 
 std::string arch_uncommented(const std::string& path, std::string_view text) { return uncommented(text, lang_of(path)); }
 
-std::vector<ArchFile> arch_files(const std::string& root, size_t most, bool every_language, const std::function<bool(const std::string&)>& skip) {
+static std::vector<ArchFile> read_files(const std::string& root, size_t most, const std::function<bool(const std::string&)>& skip, const std::function<bool(std::string_view)>& wanted,
+                                        const std::stop_token& stop) {
     std::vector<ArchFile> out;
     if (!most) return out;
-    walk_files(root, skip, [&](std::string_view p) { return every_language ? lang_of(p) != kNone : arch_source(p); }, [&](const std::string& p) {
+    walk_files(root, skip, wanted, [&](const std::string& p) {
+        if (stop.stop_requested()) return false;
         ArchFile f;
         f.path = p;
         if (!fs_read(root + "/" + p, &f.text, 1u << 20)) return true;
@@ -263,6 +265,14 @@ std::vector<ArchFile> arch_files(const std::string& root, size_t most, bool ever
         return out.size() < most;
     });
     return out;
+}
+
+std::vector<ArchFile> arch_files(const std::string& root, size_t most, bool every_language, const std::function<bool(const std::string&)>& skip) {
+    return read_files(root, most, skip, [&](std::string_view p) { return every_language ? lang_of(p) != kNone : arch_source(p); }, {});
+}
+
+std::vector<ArchFile> arch_python_files(const std::string& root, const std::stop_token& stop, size_t most) {
+    return read_files(root, most, {}, [](std::string_view p) { return p.ends_with(".py"); }, stop);
 }
 
 std::vector<std::pair<std::string, u64>> arch_paths(const std::string& root, size_t most, const std::function<bool(const std::string&)>& skip) {

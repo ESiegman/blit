@@ -1233,9 +1233,7 @@ void TestsFeature::run(const std::vector<size_t>& which, bool coverage, const st
         tmp = remote_path(host, r && !r->cache().empty() ? r->cache() : std::string("/tmp"));
         darwin = r && r->system().starts_with("Darwin");
     } else {
-        std::error_code ec;
-        tmp = std::filesystem::temp_directory_path(ec).string();
-        if (tmp.empty()) tmp = "/tmp";
+        tmp = private_tmp();
     }
     std::vector<std::string> parts;
     std::set<size_t> helpers;  // (parts that read coverage or clear the way: not a test, so their status is not the run's)
@@ -4030,8 +4028,7 @@ void TestsFeature::reduce() {
     status_.ask("The command that fails (run in " + leaf_of(root) + ")", cmd, [this, path, root, text](const std::string& command) {
         if (command.empty()) return;
         status_.ask("Text its output has when it fails the same way (none: any failure)", text, [this, path, root, command](const std::string& keep) {
-            std::error_code ec;
-            const std::string dir = std::filesystem::temp_directory_path(ec).string() + "/blit-reduce-" + std::to_string(::getpid());
+            const std::string dir = private_tmp() + "/reduce";
             std::string err;
             if (!fs_mkdirs(dir, &err)) return status_.notify("Could not make " + dir + ": " + err, 1);
             // Interesting: the command fails, and says the text.
