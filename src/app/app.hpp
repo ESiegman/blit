@@ -241,6 +241,7 @@ class MatlabToolsFeature;
 class SyntaxDiffFeature;
 class LibFuzzFeature;
 class CozFeature;
+class CountersFeature;
 class OmniprobeFeature;
 class CallOrderFeature;
 class PyConsoleFeature;
@@ -2304,6 +2305,7 @@ private:
     SyntaxDiffFeature& syntax_diff();
     LibFuzzFeature& libfuzz();
     CozFeature& coz();
+    CountersFeature& counters();  // counter groups, the CPU's roofline, contended lines, memory nodes (appcounters.cpp)
     OmniprobeFeature& omniprobe();
     CallOrderFeature& call_order();
     PyConsoleFeature& py_vars();

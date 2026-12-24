@@ -7,6 +7,11 @@
 // program ends (or is stopped with SIGINT or SIGTERM) what was sampled is
 // written to BLIT_ALLOC_OUT, each address named as dladdr knows it, for
 // profile.cpp to read: what was allocated, and what was still held.
+//
+// With BLIT_ALLOC_PLACE_MS (Linux), which memory node each sampled block's
+// pages are on is asked of the kernel too, that often in milliseconds and as
+// the block is freed: where they landed, and each time they moved
+// (memplace.cpp reads it).
 #define _GNU_SOURCE
 #include <dlfcn.h>
 #include <errno.h>
@@ -20,7 +25,11 @@
 #include <stdlib.h>
 #include <string.h>
 #include <sys/mman.h>
+#include <time.h>
 #include <unistd.h>
+#if defined(__linux__)
+#include <sys/syscall.h>
+#endif
 
 // In a program built with AddressSanitizer, ThreadSanitizer or
 // MemorySanitizer, or for libFuzzer, the sanitizer's allocator is the real
@@ -96,6 +105,187 @@ static uint64_t hash_of(uintptr_t p) {
     return h ^ (h >> 29);
 }
 
+// ---------------------------------------------------------------- where the pages are
+
+// The kernel's answers: each page's node, or a negative errno (-ENOENT: not
+// touched yet), and the node of the CPU this thread is on. (A test gives its
+// own: tests/alloc_places.c.)
+#if defined(BLIT_ALLOC_PLACES_TEST)
+long blit_alloc_test_pages(unsigned long n, void** pages, int* status);
+int blit_alloc_test_node(void);
+#define PLACE_PAGES blit_alloc_test_pages
+#define PLACE_NODE blit_alloc_test_node
+#elif defined(__linux__)
+static long place_pages(unsigned long n, void** pages, int* status) { return syscall(SYS_move_pages, 0, n, pages, NULL, status, 0); }
+static int place_node(void) {
+    unsigned cpu = 0, node = 0;
+    return syscall(SYS_getcpu, &cpu, &node, NULL) == 0 ? (int)node : -1;
+}
+#define PLACE_PAGES place_pages
+#define PLACE_NODE place_node
+#endif
+
+#if defined(PLACE_PAGES)
+enum { kPages = 64, kBatch = 1024, kUntouched = -1, kUnread = -2 };
+
+typedef struct {
+    int ran;               // the node of the thread that allocated it (-1: not known)
+    int n;                 // the pages looked at
+    short first[kPages];   // the node each was first seen on
+    short now[kPages];
+} Place;
+typedef struct {
+    size_t sample;
+    unsigned ms;
+    short from, to;
+    unsigned pages;
+} Move;
+
+static int g_place_ms;    // (0: not asked for)
+static atomic_int g_place_err;  // the kernel's refusal
+static Place* g_places;   // as g_samples
+static Move* g_moves;
+static size_t g_moves_n, g_moves_cap;
+static size_t g_page = 4096;
+static struct timespec g_began;
+
+static unsigned place_time(void) {
+    struct timespec t;
+    clock_gettime(CLOCK_MONOTONIC, &t);
+    return (unsigned)((t.tv_sec - g_began.tv_sec) * 1000 + (t.tv_nsec - g_began.tv_nsec) / 1000000);
+}
+
+static uintptr_t place_page(const Sample* s, int i, int n) {
+    const uintptr_t lo = (uintptr_t)s->ptr & ~(uintptr_t)(g_page - 1), hi = ((uintptr_t)s->ptr + (s->size ? s->size - 1 : 0)) & ~(uintptr_t)(g_page - 1);
+    const size_t pages = (hi - lo) / g_page + 1;  // (more than are looked at: evenly over them)
+    return lo + (size_t)i * pages / (size_t)n * g_page;
+}
+
+static void place_moved(size_t sample, unsigned ms, short from, short to) {
+    for (size_t i = g_moves_n; i-- > 0 && g_moves[i].sample == sample && g_moves[i].ms == ms;)
+        if (g_moves[i].from == from && g_moves[i].to == to) return (void)++g_moves[i].pages;
+    if (g_moves_n == g_moves_cap) {
+        const size_t cap = g_moves_cap ? g_moves_cap * 2 : 4096;
+        Move* m = raw(cap * sizeof(Move));
+        if (!m) return;
+        if (g_moves) memcpy(m, g_moves, g_moves_n * sizeof(Move)), munmap(g_moves, g_moves_cap * sizeof(Move));
+        g_moves = m, g_moves_cap = cap;
+    }
+    g_moves[g_moves_n++] = (Move){sample, ms, from, to, 1};
+}
+
+// Some samples' pages asked about at once. (With the lock held: none of them is freed meanwhile.)
+static void place_look(const size_t* samples, size_t n) {
+    static void* pages[kBatch];
+    static int status[kBatch];
+    size_t k = 0;
+    for (size_t i = 0; i < n; ++i)
+        for (int j = 0; j < g_places[samples[i]].n; ++j) pages[k++] = (void*)place_page(&g_samples[samples[i]], j, g_places[samples[i]].n);
+    if (!k) return;
+    if (PLACE_PAGES(k, pages, status) < 0) {
+        g_place_err = errno;
+        return;
+    }
+    const unsigned ms = place_time();
+    k = 0;
+    for (size_t i = 0; i < n; ++i) {
+        Place* p = &g_places[samples[i]];
+        for (int j = 0; j < p->n; ++j, ++k) {
+            if (status[k] < 0) {
+                if (p->first[j] < 0) p->first[j] = status[k] == -ENOENT || status[k] == -EFAULT ? kUntouched : kUnread;  // (-EFAULT: the zero page)
+                continue;  // (swapped out, or being moved: where it was)
+            }
+            const short at = (short)status[k];
+            if (p->first[j] < 0) p->first[j] = at;
+            else if (p->now[j] != at) place_moved(samples[i], ms, p->now[j], at);
+            p->now[j] = at;
+        }
+    }
+}
+
+static void place_round(void) {
+    size_t batch[kBatch / kPages];
+    for (size_t at = 0;;) {
+        size_t n = 0;
+        pthread_mutex_lock(&g_lock);  // (let go between batches: the program's own threads wait for it)
+        for (; at < g_count && n < kBatch / kPages; ++at)
+            if (g_samples[at].live) batch[n++] = at;
+        if (n) place_look(batch, n);
+        const int more = at < g_count && !g_place_err;
+        pthread_mutex_unlock(&g_lock);
+        if (!more) return;
+    }
+}
+
+static void* place_watch(void* arg) {
+    (void)arg;
+    t_busy = 1;
+    while (!atomic_load(&g_written) && !g_place_err) {
+        place_round();
+        const struct timespec t = {g_place_ms / 1000, (long)(g_place_ms % 1000) * 1000000};
+        nanosleep(&t, NULL);
+    }
+    return NULL;
+}
+
+// (A child of fork has only the thread that forked: the lock is its own again.)
+static void place_fork(void) { pthread_mutex_lock(&g_lock); }
+static void place_forked(void) { pthread_mutex_unlock(&g_lock); }
+
+static void place_start(void) {
+    const char* ms = getenv("BLIT_ALLOC_PLACE_MS");
+    if (!ms || atoi(ms) <= 0) return;
+    g_place_ms = atoi(ms);
+    g_page = (size_t)sysconf(_SC_PAGESIZE);
+    clock_gettime(CLOCK_MONOTONIC, &g_began);
+    pthread_atfork(place_fork, place_forked, place_forked);
+    sigset_t all, was;
+    sigfillset(&all);  // (the program's signals are for its own threads)
+    pthread_sigmask(SIG_SETMASK, &all, &was);
+    pthread_t t;
+    if (pthread_create(&t, NULL, place_watch, NULL) == 0) pthread_detach(t);
+    pthread_sigmask(SIG_SETMASK, &was, NULL);
+}
+
+static void place_new(size_t index) {
+    if (!g_places) return;
+    Place* p = &g_places[index];
+    const Sample* s = &g_samples[index];
+    const uintptr_t lo = (uintptr_t)s->ptr & ~(uintptr_t)(g_page - 1), hi = ((uintptr_t)s->ptr + (s->size ? s->size - 1 : 0)) & ~(uintptr_t)(g_page - 1);
+    const size_t pages = (hi - lo) / g_page + 1;
+    p->ran = PLACE_NODE();
+    p->n = pages > kPages ? kPages : (int)pages;
+    for (int i = 0; i < p->n; ++i) p->first[i] = p->now[i] = kUntouched;
+}
+
+static void place_write(int fd, void (*put)(int, const char*, size_t)) {
+    if (!g_place_ms) return;
+    char line[1024];
+    int k = snprintf(line, sizeof line, "place %zu %d %u %d\n", g_page, g_place_ms, place_time(), atomic_load(&g_place_err));
+    put(fd, line, (size_t)k);
+    for (size_t i = 0; i < g_count && g_places; ++i) {
+        const Place* p = &g_places[i];
+        int untouched = 0, unread = 0;
+        for (int j = 0; j < p->n; ++j) untouched += p->first[j] == kUntouched, unread += p->first[j] == kUnread;
+        k = snprintf(line, sizeof line, "n %zu %d %d %d %d", i, p->ran, p->n, untouched, unread);
+        put(fd, line, (size_t)k);
+        for (int j = 0; j < p->n; ++j) {
+            int before = 0, same = 1;
+            for (int o = 0; o < j; ++o) before += p->first[o] == p->first[j];
+            if (before || p->first[j] < 0) continue;
+            for (int o = j + 1; o < p->n; ++o) same += p->first[o] == p->first[j];
+            k = snprintf(line, sizeof line, " %d:%d", p->first[j], same);
+            put(fd, line, (size_t)k);
+        }
+        put(fd, "\n", 1);
+    }
+    for (size_t i = 0; i < g_moves_n; ++i) {
+        k = snprintf(line, sizeof line, "m %zu %u %d %d %u\n", g_moves[i].sample, g_moves[i].ms, g_moves[i].from, g_moves[i].to, g_moves[i].pages);
+        put(fd, line, (size_t)k);
+    }
+}
+#endif
+
 static void live_put(uintptr_t p, size_t index) {
     if (g_live_n * 2 >= g_live_cap) {
         const size_t cap = g_live_cap ? g_live_cap * 2 : 4096;
@@ -127,6 +317,9 @@ static void live_take(uintptr_t p) {
     size_t k = hash_of(p) & (g_live_cap - 1);
     while (g_live[2 * k] && g_live[2 * k] != p) k = (k + 1) & (g_live_cap - 1);
     if (!g_live[2 * k]) return;
+#if defined(PLACE_PAGES)
+    if (g_places && !g_place_err) place_look(&g_live[2 * k + 1], 1);  // (the last that is seen of it)
+#endif
     g_samples[g_live[2 * k + 1]].live = 0;
     g_live[2 * k] = 0;
     --g_live_n;
@@ -161,7 +354,17 @@ static void note(void* p, size_t size) {
         Sample* s = raw(cap * sizeof(Sample));
         if (s) {
             if (g_samples) memcpy(s, g_samples, g_count * sizeof(Sample)), munmap(g_samples, g_cap * sizeof(Sample));
-            g_samples = s, g_cap = cap;
+            g_samples = s;
+#if defined(PLACE_PAGES)
+            if (g_place_ms) {
+                Place* q = raw(cap * sizeof(Place));
+                if (q && g_places) memcpy(q, g_places, g_count * sizeof(Place));
+                if (g_places) munmap(g_places, g_cap * sizeof(Place));
+                g_places = q;
+                if (!q) g_place_err = ENOMEM;
+            }
+#endif
+            g_cap = cap;
         }
     }
     if (g_count < g_cap) {
@@ -170,6 +373,9 @@ static void note(void* p, size_t size) {
         s->n = n > 2 ? n - 2 : 0;  // (the sampler's own two frames left out)
         memcpy(s->frames, frames + 2, (size_t)s->n * sizeof(void*));
         live_put((uintptr_t)p, g_count);
+#if defined(PLACE_PAGES)
+        place_new(g_count);
+#endif
         ++g_count;
     }
     pthread_mutex_unlock(&g_lock);
@@ -205,6 +411,9 @@ HOOK void blit_alloc_write_out(void) {
     const char* path = getenv("BLIT_ALLOC_OUT");
     if (!path || !*path) return;
     t_busy = 1;
+#if defined(PLACE_PAGES)
+    if (g_place_ms && !g_place_err) place_round();
+#endif
     const int fd = open(path, O_WRONLY | O_CREAT | O_TRUNC, 0600);
     if (fd < 0) return;
     char line[1024];
@@ -246,6 +455,9 @@ HOOK void blit_alloc_write_out(void) {
             put(fd, line, (size_t)k);
         }
     if (seen) munmap(seen, cap * sizeof(uintptr_t));
+#if defined(PLACE_PAGES)
+    place_write(fd, put);
+#endif
     pthread_mutex_unlock(&g_lock);
     close(fd);
 }
@@ -264,6 +476,9 @@ __attribute__((constructor)) static void start(void) {
     signal(SIGINT, on_signal);
     signal(SIGTERM, on_signal);
     atexit(write_out);
+#if defined(PLACE_PAGES)
+    place_start();
+#endif
     atomic_store(&g_ready, 1);
 }
 
