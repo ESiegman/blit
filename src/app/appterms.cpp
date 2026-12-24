@@ -23,9 +23,12 @@
 #include "projenv.hpp"
 #include "remote.hpp"
 #include "serialtab.hpp"
+#include "termblocks.hpp"
 #include "termtabs.hpp"
 
 namespace blit {
+
+void diff_text(std::string_view was, std::string_view now, std::string* text, std::vector<u32>* off, std::vector<u8>* style, i64* first);  // (apphistory.cpp)
 
 struct TermsFeature::Host final : TermTabs::Host {
     TermsFeature& f;
@@ -78,6 +81,8 @@ struct TermsFeature::Host final : TermTabs::Host {
         return true;
     }
     void broadcast(const TermView& from, std::string_view bytes) override { f.broadcast_to(from, bytes); }
+    bool command_times() override { return f.workspace_.config().term_command_times; }
+    u64 fold_over() override { return static_cast<u64>(std::max(0, f.workspace_.config().term_fold_over)); }
     size_t scrollback() override { return static_cast<size_t>(f.workspace_.config().term_scrollback); }
     int predict() override { return f.workspace_.config().term_predict == "off" ? 0 : f.workspace_.config().term_predict == "on" ? 2 : 1; }
 };
@@ -296,6 +301,144 @@ void TermsFeature::select_output() {
     status_.redraw();
 }
 
+// ---------------------------------------------------------------- its commands as blocks
+
+// The terminal in front, else the one last used, brought to the front; null (said) where none is open.
+TermView* TermsFeature::asked_terminal() {
+    Doc* const d = terms_.term_front_or_last();
+    if (!d) status_.notify("A command's output is a terminal's: none is open");
+    return d ? d->term.get() : nullptr;
+}
+
+void TermsFeature::fold() {
+    TermView* const v = asked_terminal();
+    std::string why;
+    if (v && !TermTabs::fold(*v, &why)) status_.notify(why);
+    status_.redraw();
+}
+
+void TermsFeature::fold_long() {
+    TermView* const v = asked_terminal();
+    if (!v) return;
+    const u64 over = host_->fold_over(), n = TermTabs::fold_long(*v, over);
+    status_.notify(n ? "Folded " + std::to_string(n) + (n == 1 ? " output" : " outputs")
+                     : "No output to fold is longer than " + (over ? std::to_string(over) + " lines (terminal.fold_over)" : std::string("the terminal")));
+    status_.redraw();
+}
+
+void TermsFeature::unfold_all() {
+    TermView* const v = asked_terminal();
+    if (v && !TermTabs::unfold_all(*v)) status_.notify("No output is folded in this terminal");
+    status_.redraw();
+}
+
+namespace {
+
+// A command's line as a title has it: its first line, not too long.
+std::string title_of(const std::string& line) {
+    const size_t nl = line.find('\n');
+    if (line.empty()) return "command";
+    return text_cut(line.substr(0, nl), 40) + (nl != std::string::npos && nl <= 40 ? "\xE2\x80\xA6" : "");
+}
+
+}  // namespace
+
+void TermsFeature::filter() {
+    TermView* const v = asked_terminal();
+    if (!v) return;
+    TermBlock b;
+    std::string why;
+    if (!TermTabs::block(*v, &b, &why)) return status_.notify(why);
+    if (b.text.empty()) return status_.notify("That command printed nothing");
+    status_.ask("Lines with (or /pattern/)", b.filter, [this, doc_id = TermTabs::doc(*v), id = b.id](const std::string& typed) {
+        Doc* const d = doc(doc_id);
+        std::string why_not;
+        if (d && !TermTabs::filter(*d->term, id, typed, &why_not)) status_.notify(why_not, 1);
+        status_.redraw();
+    });
+}
+
+// A read-only tab titled `title`, shown in a split with text (one made
+// beside the terminal, where every split has a terminal in front), the
+// keyboard left where it is.
+Doc* TermsFeature::tab_aside(const std::string& title) {
+    Pane* into = nullptr;
+    for (const auto& [split, front] : layout_.front_splits())
+        if (!into && !front->term && split != layout_.dock_pane()) into = split;
+    Doc* const d = into ? layout_.new_doc_in(into) : layout_.new_doc_beside();
+    if (!d) return nullptr;
+    d->title = title;
+    d->read_only = true;
+    return d;
+}
+
+void TermsFeature::pin() {
+    TermView* const v = asked_terminal();
+    if (!v) return;
+    TermBlock b;
+    std::string why;
+    if (!TermTabs::block(*v, &b, &why)) return status_.notify(why);
+    if (b.text.empty()) return status_.notify("That command printed nothing");
+    std::erase_if(pins_, [&](const Pinned& p) { return !layout_.find_doc_any(p.doc); });
+    const std::string name = title_of(b.line);
+    const auto had = std::ranges::count(pins_, b.line, &Pinned::line);
+    Doc* const d = tab_aside("Pinned: " + name + (had ? " (" + std::to_string(had + 1) + ")" : ""));
+    if (!d) return;
+    d->ed.open_bytes({}, b.text);
+    d->ed.mark_saved();
+    pins_.push_back({d->id, TermTabs::doc(*v), b.id, 0, b.line});
+    status_.notify("Pinned what " + name + " printed" + (b.running ? " so far" : b.took_ns ? " (it took " + term_took_text(b.took_ns) + ")" : "") + (b.cut ? "; its start has gone from the history (terminal.scrollback)" : "") +
+                   ": run it again, then Compare the command's output with the pinned one");
+    status_.redraw();
+}
+
+// The pin: the one in front, else the last one of the same command, else
+// the last. What it is compared with: the command asked about, if that is
+// another run of it; else the last other run of it; else (another command
+// altogether, gone to) the command asked about.
+void TermsFeature::compare_pinned() {
+    std::erase_if(pins_, [&](const Pinned& p) { return !layout_.find_doc_any(p.doc); });
+    if (pins_.empty()) return status_.notify("No output is pinned: Pin the command's output first");
+    const u64 front = docs_.front_id();
+    TermView* const v = asked_terminal();
+    if (!v) return;
+    TermBlock b;
+    std::string why;
+    if (!TermTabs::block(*v, &b, &why)) return status_.notify(why);
+    size_t at = pins_.size();
+    for (size_t i = pins_.size(); i-- > 0 && at == pins_.size();)
+        if (pins_[i].doc == front || pins_[i].diff == front) at = i;
+    for (size_t i = pins_.size(); i-- > 0 && at == pins_.size();)
+        if (pins_[i].line == b.line) at = i;
+    if (at == pins_.size()) at = pins_.size() - 1;
+    Pinned& p = pins_[at];
+    const u64 here = TermTabs::doc(*v), own = p.term == here ? p.id : 0;
+    if (b.line != p.line || b.id == own)
+        if (TermBlock again; TermTabs::block_like(*v, p.line, own, &again)) b = std::move(again);
+    if (b.id == own && own) return status_.notify(title_of(p.line) + " has not run again in this terminal since it was pinned");
+    const Doc* const was = layout_.find_doc_any(p.doc);
+    if (!was) return;
+    const std::string name = title_of(b.line), old = was->ed.buf.text(0, was->ed.buf.size());
+    const std::string took = b.took_ns ? " (it took " + term_took_text(b.took_ns) + ")" : std::string();
+    if (old == b.text) return status_.notify("The same as pinned, line for line: " + name + took);
+    std::string text;
+    std::vector<u32> off;
+    std::vector<u8> style;
+    i64 first = 0;
+    diff_text(old, b.text, &text, &off, &style, &first);
+    const std::string title = name + " (against the pinned)";
+    Doc* tab = p.diff ? layout_.find_doc_any(p.diff) : nullptr;
+    if (!tab) tab = tab_aside(title);
+    if (!tab) return;
+    tab->title = title;
+    p.diff = tab->id;
+    panels_.view_fill(tab->id, std::move(text), std::move(off), std::move(style), std::max<i64>(0, first), 0);
+    layout_.tab_revealed(tab->id);
+    frame_.theme_pick();
+    if (b.running || b.cut) status_.notify(b.running ? name + " is still running: compared with what it has printed so far" : "The start of what " + name + " printed has gone from the history (terminal.scrollback)");
+    status_.redraw();
+}
+
 // Cmd+click on a link a program put on its text: a file's (file://, on the
 // machine the terminal is on) opened in a split with text; a web page's or
 // mail's, by the system's opener; another kind, the same once allowed.
@@ -439,6 +582,11 @@ std::string TermsFeature::drawn_dump() {
 std::string TermsFeature::dim_dump() {
     Doc* const d = docs_.front_doc();
     return d->term ? TermTabs::dim_dump(*d->term) : "no terminal";
+}
+
+std::string TermsFeature::blocks_dump() {
+    Doc* const d = docs_.front_doc();
+    return d->term ? tabs().blocks_dump(*d->term) : "no terminal";
 }
 
 std::string TermsFeature::marks_dump() {

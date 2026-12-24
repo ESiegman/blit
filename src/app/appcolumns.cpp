@@ -170,13 +170,18 @@ ColumnsFeature::Numbers ColumnsFeature::numbers_chosen() {
     const Doc* d = docs_.front_doc();
     if (!d || !d->has_own_text()) return out;
     const Editor& ed = d->ed;
-    const std::string lang = docs_.front_language();
+    const std::string lang = docs_.code_language();
     std::vector<std::pair<u64, u64>> ranges = docs_.front_chosen();
     const bool none = ranges.size() == 1 && ranges[0].first == ranges[0].second;
     if (none) {
         const std::string text = docs_.front_text();
         std::vector<std::pair<u64, u64>> column = markdown_table_column(text, ranges[0].first);
-        if (const MatrixSyntax* s = matrix_syntax(lang); column.empty() && s) column = matrix_column(text, ranges[0].first, *s);
+        if (const MatrixSyntax* s = matrix_syntax(lang); column.empty() && s) {
+            u64 code_lo = 0, code_hi = 0;  // (a note's cell read by itself)
+            docs_.code_around(ranges[0].first, &code_lo, &code_hi);
+            column = matrix_column(std::string_view(text).substr(code_lo, code_hi - code_lo), ranges[0].first - code_lo, *s);
+            for (auto& [lo, hi] : column) lo += code_lo, hi += code_lo;
+        }
         if (!column.empty()) ranges = std::move(column);
     }
     for (const auto& [lo, hi] : ranges) {
@@ -230,7 +235,13 @@ void ColumnsFeature::table(const TableEdit& edit) {
     const std::string text = docs_.front_text();
     const u64 cursor = d->ed.cursor();
     TableResult r = markdown_table_edit(text, cursor, edit);
-    if (const MatrixSyntax* s = matrix_syntax(docs_.front_language()); !r.found && s) r = matrix_edit(text, cursor, *s, edit);
+    if (const MatrixSyntax* s = matrix_syntax(docs_.code_language()); !r.found && s) {
+        u64 code_lo = 0, code_hi = 0;
+        docs_.code_around(cursor, &code_lo, &code_hi);
+        r = matrix_edit(std::string_view(text).substr(code_lo, code_hi - code_lo), cursor - code_lo, *s, edit);
+        for (TextChange& c : r.changes) c.at += code_lo, c.to += code_lo;
+        r.cursor += code_lo;
+    }
     if (!r.found) return status_.notify("No table or matrix at the cursor");
     if (!r.why.empty()) return status_.notify(r.why);
     if (docs_.front_changes(r.changes, {r.cursor}) && !r.note.empty()) status_.notify(r.note, 1);

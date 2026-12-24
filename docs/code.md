@@ -933,7 +933,8 @@ does not know is left out rather than guessed.
 
 **A language inside another** is coloured with its own grammar, where it
 is installed: a Markdown file's fenced code blocks by the language after
-the fence (`` ```python ``); SQL in a string that starts as a statement
+the fence (`` ```python ``), which fold and match brackets as that
+language does too ([a note's cells](notes.md#code-in-cells) have its other tools); SQL in a string that starts as a statement
 does (`SELECT ... FROM`, `INSERT INTO`, `UPDATE ... SET`, `DELETE FROM`,
 `WITH ... AS (`, `CREATE TABLE`, ..., the first word in capitals or in
 small letters, so that a sentence is not taken for one) in C, C++,
@@ -1276,6 +1277,10 @@ blit.snippet("fn", "int ${1:name}(${2:void})\n{\n\t$0\n}", {lang = "cpp", desc =
 blit.snippet("todo", "// TODO($TM_FILENAME_BASE): $0")
 blit.snippet("wrap", "(${TM_SELECTED_TEXT})$0")
 ```
+
+What goes in at a stop can be worked out by a function, such as the ports
+of the module named at the stop before it: see
+[Snippets that Lua fills in](plugins.md#snippets-that-lua-fills-in).
 
 The body is in the servers' form: `$1`, `${1:default}` (with stops inside
 it), `${1|one,two|}`, `$0`; variables (`$TM_FILENAME`, `$TM_SELECTED_TEXT`,

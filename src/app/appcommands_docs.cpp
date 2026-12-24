@@ -11,6 +11,7 @@
 #include "appcommands.hpp"
 #include "imagetabs.hpp"
 #include "apparraycmp.hpp"
+#include "appaudio.hpp"
 #include "appdevdocs.hpp"
 #include "appdocs.hpp"
 #include "appdocsets.hpp"
@@ -23,10 +24,14 @@
 #include "apppicturelink.hpp"
 #include "appnotes.hpp"
 #include "applog.hpp"
+#include "appregexengines.hpp"
+#include "appmessages.hpp"
 #include "apppanel.hpp"
 #include "appmarkdown.hpp"
+#include "apppcap.hpp"
 #include "apppdf.hpp"
 #include "appreport.hpp"
+#include "appscriptdocs.hpp"
 #include "appsql.hpp"
 #include "apptable.hpp"
 
@@ -34,6 +39,7 @@ namespace blit {
 
 BLIT_COMMANDS(Docs, 1500) {
     cmds.own("Go to page\xE2\x80\xA6", {}, [this] { pdfs().page_ask(); }).needs |= kNeedPdf;
+    cmds.own("Refresh the document a script provides", {}, [this] { script_docs().refresh_front(); });
     cmds.own("Search the documentation\xE2\x80\xA6", {}, [this] { docs().search(); });
     cmds.own("Search the document library\xE2\x80\xA6", {}, [this] { doc_library().search(); });
     cmds.own("Find in notes\xE2\x80\xA6", {}, [this] { notes().find(); });
@@ -48,6 +54,7 @@ BLIT_COMMANDS(Docs, 1500) {
         if (opt_.notes) panel_show_named("Tasks");  // (the Notes window's; a code window's: a list to choose from)
         else notes().tasks();
     });
+    cmds.own("Tick the task on this line", {}, [this] { notes().tick_here(); }).needs |= kNeedText;
     cmds.own("Capture a note\xE2\x80\xA6", {}, [this] { notes().capture(); });
     cmds.own("Follow the link to a note", {}, [this] { note_links().follow_here(); }).needs |= kNeedText;
     cmds.own("Peek at the linked note", {}, [this] { note_links().peek_here(); }).needs |= kNeedText;
@@ -76,12 +83,29 @@ BLIT_COMMANDS(Data, 1550) {
     cmds.own("Run the SQL file", {}, [this] { sql().run_file(); }).needs |= kNeedSql;
     cmds.own("Stop the SQL that runs", {}, [this] { sql().stop(); }).needs |= kNeedSql;
     cmds.own("Show as a tree", {}, [this] { json_trees().tree_open(); }).needs |= kNeedJson;
+    cmds.own("Read the bytes as messages\xE2\x80\xA6", {}, [this] { messages().open(); });
     cmds.own("Show the system log", {}, [this] { system_log().open(); });
     cmds.own("Read the file as a log", {}, [this] { system_log().file_open(); });
+    cmds.own("Try a regular expression in each engine\xE2\x80\xA6", {}, [this] { regex_engines().ask(); });
     cmds.own("Show the CSV or TSV file as a table, or as text", {}, [this] { tables().toggle(); }).needs |= kNeedCsv;
+    cmds.own("Open a file as audio\xE2\x80\xA6", {}, [this] { audio().choose(); });
     cmds.own("Open TensorBoard's logs\xE2\x80\xA6", {}, [this] { tables().tensorboard_pick(); });
+    cmds.own("Open a folder of arrays (Zarr)\xE2\x80\xA6", {}, [this] { tables().arrays_pick(); });
+    cmds.own("Show the array's chunks and compression", {}, [this] { tables().array_details(); }).needs |= kNeedArrays;
     cmds.own("Compare the picture with another\xE2\x80\xA6", {}, [this] { images().compare_pick(); }).needs |= kNeedPicture;
     cmds.own("Compare two arrays\xE2\x80\xA6", {}, [this] { array_cmp().compare_ask(); });
+}
+
+// A packet capture, and its packets (apppcap.cpp).
+BLIT_COMMANDS(Captures, 1560) {
+    cmds.own("Open a packet capture\xE2\x80\xA6", {}, [this] { captures().open_ask(); });
+    cmds.own("Filter the packets\xE2\x80\xA6", {}, [this] { captures().filter(); }).needs |= kNeedCapture;
+    cmds.own("Show every packet", {}, [this] { captures().every_packet(); }).needs |= kNeedCapture;
+    cmds.own("Follow the packet's conversation", {}, [this] { captures().follow(false); }).needs |= kNeedCapture;
+    cmds.own("Follow the packet's conversation as bytes", {}, [this] { captures().follow(true); }).needs |= kNeedCapture;
+    cmds.own("Go to a packet\xE2\x80\xA6", {}, [this] { captures().go_ask(); }).needs |= kNeedCapture;
+    cmds.own("Show the packets' times another way", {}, [this] { captures().times(); }).needs |= kNeedCapture;
+    cmds.own("Read the capture again", {}, [this] { captures().again(); }).needs |= kNeedCapture;
 }
 
 // The Notes window's Tasks tab: the notes' tasks, what is overdue first (appnotetasks.cpp).

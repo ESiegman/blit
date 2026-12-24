@@ -15,10 +15,13 @@
 #include "common.hpp"
 #include "scriptitems.hpp"
 
+struct lua_State;
+
 namespace blit {
 
 struct DebugValue;
 struct ScriptUi;
+struct ScriptAnswer;
 
 class ScriptAccess {
 public:
@@ -65,6 +68,16 @@ public:
     virtual void script_hook(u32 event, u64 doc, const std::string& file, const std::string& match) = 0;
     virtual void script_fire_hook(u32 event, u64 doc, const std::string& file, const std::string& match) = 0;
     virtual void script_mask() = 0;
+
+    // A function of a script's (its reference) called with what `push` leaves
+    // on the stack, as a task that takes a slice of the frame at a time and
+    // may wait (blit.async): `done` is told what came of it, once, perhaps
+    // before this returns, while Lua runs (it reads the answer and keeps it:
+    // nothing else). *run: its number, set before it begins (0: it did not).
+    // Called off: told so. Only while no script runs (script_idle).
+    virtual bool script_idle() = 0;
+    virtual void script_ask(int fn, const std::function<void(lua_State*)>& push, u64* run, std::function<void(const ScriptAnswer&)> done) = 0;
+    virtual void script_ask_stop(u64 run) = 0;
     virtual bool script_strike(bool ok, u32& fails, const std::string& owner, const std::string& what) = 0;
     virtual void script_keys_set(bool on) = 0;
     virtual void script_status_clear() = 0;
@@ -103,6 +116,25 @@ public:
     // was given for `type`) called with the value as a table, and what it
     // gave read: false if the call failed (and the error was said).
     virtual bool script_debug_view(int fn, const std::string& type, const DebugValue& v, ScriptDebugView* out) = 0;
+
+    // For the scripts' debugger (appscriptdebug.hpp). Whether the script
+    // running now can wait where it is (if not, why), and the window run from
+    // inside its call until it is let go; every state's hook set again; a
+    // protected call of the debugger's own, given script.timeout_ms; init.lua
+    // and the plugins run again once no script runs; the file a chunk is from,
+    // by its name in Lua ("@init.lua"; "": none).
+    virtual bool script_can_hold(std::string* why) = 0;
+    virtual void script_hold() = 0;
+    virtual void script_let_go() = 0;
+    virtual void script_hooks() = 0;
+    virtual int script_pcall(lua_State* L, int nargs, int nres) = 0;
+    virtual void script_again() = 0;
+    virtual std::string script_file_named(const std::string& chunk) = 0;
+    // A snippet of a script's, by its number (ScriptUi::OwnSnippet::id): its
+    // body as its function gives it (stop -1), or what goes in at a stop, a
+    // snippet's body too. False when it has no such function, or it gave
+    // nothing (or failed, and the error was said).
+    virtual bool script_snippet(u64 id, i64 stop, const ScriptSnippetAsk& ask, std::string* body) = 0;
 
     // init.lua's path.
     virtual std::string init_path() = 0;

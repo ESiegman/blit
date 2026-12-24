@@ -131,6 +131,16 @@ static void test_kept() {
     for (const NoteTaskIn& t : db->tasks(true)) tasks += t.path + ":" + std::to_string(t.task.line) + " " + t.task.text + " " + t.task.due + ";";
     check("the open tasks, by when they are due", tasks, "math/Groups.md:6 Prove Lagrange 2026-01-05;Compilers.md:10 Read chapter 4 2026-01-20;math/Groups.md:7 Someday ;");
     check("the done ones too", static_cast<i64>(db->tasks(false).size()), 4);
+    put("Words.md", "- [ ] Scales due:2025-01-05 every:week done:2024-12-29 streak:3 effort:90m id:scales needs:book,x\n- [x] Buy the book id:book\n");
+    (void)scan(*db);
+    const std::vector<NoteTaskIn> open_ones = db->tasks(true);
+    check("and one done that others may wait for", static_cast<i64>(open_ones.size()), 5);
+    if (!open_ones.empty()) {
+        const NoteTask& t = open_ones[0].task;
+        check("all a task says", t.text + " " + t.repeat + " " + t.last + " " + std::to_string(t.streak) + " " + std::to_string(t.effort) + " " + t.id + " " + std::to_string(t.needs.size()) + " " + (t.needs.empty() ? "" : t.needs.back()), "Scales every:week 2024-12-29 3 90 scales 2 x");
+    }
+    std::filesystem::remove(dir + "/Words.md");
+    (void)scan(*db);
     std::string links;
     for (const NoteLink& l : db->links("Compilers.md")) links += (l.embed ? "!" : "") + l.target + "#" + l.heading + "|" + l.text + ";";
     check("a note's links", links, "Grammars#LL(1)|LL;!tree.png#|300;");

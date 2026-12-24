@@ -431,9 +431,11 @@ each in the system's keychain (the login keychain on a Mac, with
 |---|---|---|---|
 | GitHub's | `token:github` | `gh`: [pull requests](git.md#pull-requests), [issues](git.md#issues), [CI runs](git.md#ci-runs) | `GH_TOKEN` |
 | GitLab's | `token:gitlab` | `glab`: [GitLab](git.md#gitlab)'s merge requests and pipelines | `GITLAB_TOKEN` |
+| A Gitea's or a Forgejo's, one for each server | `token:gitea:ADDRESS` | nothing: blit asks that server itself, for [its pull requests and runs](git.md#gitea-and-forgejo) | an `Authorization` header |
 | Wokwi's | `token:wokwi` | `wokwi-cli`: [Wokwi](embedded.md#wokwi)'s simulations, and debugging one | `WOKWI_CLI_TOKEN` |
 
-**Keep a token in the keychain…** (`\ R t`) asks which, then the token, the typing
+**Keep a token in the keychain…** (`\ R t`) asks which (for a Gitea or a
+Forgejo, its address too), then the token, the typing
 hidden (it is never shown, and the box keeps nothing of it once answered).
 **Forget a token kept in the keychain…** (`\ R T`) takes one out. Each is kept under
 the service `blit`, as the passwords above are.
@@ -655,6 +657,7 @@ What a Windows machine does not have, each said by name when it is asked for:
   it has the debugger, and profiling where `perf` is installed in it);
 - its serial ports, its USB devices, its load figure, its CPUs' topology and who
   holds a file or a port;
+- a [clean environment](build-and-test.md#build-in-a-clean-environment) to run a task in;
 - a mark at each command in PowerShell's terminal, which bash, zsh and fish
   have ([Terminal](editing.md#terminal));
 - an ARM processor: the agent is x86-64's, which Windows on ARM runs by
@@ -795,7 +798,8 @@ the network log**, `\ xN`; kept across runs in blit's cache as
 - what scripts ask for with `blit.http` and `blit.tcp` (see
   [Web pages](plugins.md#web-pages)), without the address's query, name
   or password;
-- GitHub through `gh` (issues, pull requests, CI runs) and git's own pull,
+- GitHub through `gh` (issues, pull requests, CI runs), a Gitea or a
+  Forgejo that is `origin`'s (the same but issues) and git's own pull,
   push and fetch from the Git tab;
 - connections to other machines with ssh, and blit's agent copied there.
 

@@ -3,6 +3,7 @@
 # and the filesystems, archives and images inside other files (nest.cpp).
 add_library(blit_archive STATIC
   archive.cpp
+  elfunpack.cpp
   nest.cpp
   nestarchives.cpp
   nestboot.cpp

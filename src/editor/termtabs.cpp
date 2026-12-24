@@ -29,6 +29,7 @@
 #include <cerrno>
 #include <cmath>
 #include <cstring>
+#include <functional>
 #include <mutex>
 #include <thread>
 
@@ -56,6 +57,7 @@
 #include "serialtab.hpp"
 #include "shellint.hpp"
 #include "term.hpp"
+#include "termblocks.hpp"
 #include "textbox.hpp"
 #include "utf8.hpp"
 #include "wake.hpp"
@@ -281,7 +283,45 @@ struct TermView {
     int cw = 0, ch = 0;  // (and its cells: a zoomed split's are its own size, though its cells are the window's font's)
     float palette[32][4] = {};
     float tones[8][4] = {};
-    u64 scroll = 0;  // lines of the history scrolled into view (0: the screen)
+    u64 scroll = 0;  // rows scrolled into view above the last ones (0: the screen), of those shown
+    // Outputs folded or filtered (termblocks.hpp): the rows left out of the
+    // view, and what is said at the right of each command's prompt in it
+    // (where a click folds it, or opens it), as last drawn. The rows of the
+    // view (from 0) and what is kept (an index, from the oldest) are turned
+    // into each other here and nowhere else. (mu held)
+    TermBlocks blocks;
+    struct Tag {
+        u32 row, col0, col1;
+        u64 id;
+    };
+    std::vector<Tag> tags;
+    u64 folds_seen = 0;  // (the last command looked at for terminal.fold_over)
+    u64 deep() {  // how far back the view goes
+        blocks.update(term);
+        const u64 n = blocks.count(), screen = term.rows();
+        return n > screen ? n - screen : 0;
+    }
+    u64 top_place() {
+        const u64 d = deep();
+        return d - std::min(scroll, d);
+    }
+    u64 row_index(u32 row) {  // (~0: below the last row there is)
+        const u64 place = top_place() + row;
+        return place < blocks.count() ? blocks.index(place) : ~0ull;
+    }
+    i64 index_row(u64 index) {  // (less than 0, or past the rows: out of view; a row left out: kNoRow)
+        const u64 top = top_place();
+        return blocks.hidden(index) ? kNoRow : static_cast<i64>(blocks.places(index)) - static_cast<i64>(top);
+    }
+    static constexpr i64 kNoRow = INT64_MIN;
+    void top_at(u64 index) {  // the view's top there (as far as it goes)
+        const u64 d = deep();
+        scroll = d - std::min(blocks.places(index), d);
+    }
+    void show_index(u64 index) {  // a row about to be gone to: no fold hides it
+        blocks.update(term);
+        if (const u64 id = blocks.hider(index)) blocks.open(id), blocks.update(term);
+    }
     // What is selected, from (line, column) to (line, column), lines counted
     // from the oldest in the history.
     bool selecting = false, selected = false;
@@ -1795,16 +1835,18 @@ static u64 vi_index(const Term& t, u64 line) {
 static void vi_settle(TermView& v) {
     TermView::Vi& m = v.vi;
     const Term& t = v.term;
-    const u64 gone = vi_gone(t), hist = t.history(), rows = t.rows();
+    const u64 gone = vi_gone(t), rows = t.rows();
     const u64 at = vi_index(t, m.line);
     m.line = gone + at;
     m.col = std::min(m.col, std::max<u32>(vi_len(t, at), 1) - 1);
-    u64 top = vi_index(t, m.top);
-    if (at < top) top = at;
-    if (at >= top + rows) top = at + 1 - rows;
-    top = std::min(top, hist);  // (the screen's top row is the lowest the view's top goes)
-    m.top = gone + top;
-    v.scroll = hist - top;
+    v.show_index(at);  // (gone to in a fold, a match in it: the fold opens, as Vim's do)
+    const u64 deep = v.deep(), place = v.blocks.places(at);
+    u64 top = v.blocks.places(vi_index(t, m.top));
+    if (place < top) top = place;
+    if (place >= top + rows) top = place + 1 - rows;
+    top = std::min(top, deep);  // (the screen's top row is the lowest the view's top goes)
+    m.top = gone + v.blocks.index(top);
+    v.scroll = deep - top;
     if (m.visual) {
         const u64 a = vi_index(t, m.vline);
         ViPos p0{a, m.vcol}, p1{at, m.col};
@@ -1817,6 +1859,14 @@ static void vi_settle(TermView& v) {
     ++m.gen;
 }
 
+// (v.mu held.) The row `by` rows down (up, less than 0) of those shown, as
+// far as there are any: a fold is stepped over.
+static u64 vi_step(TermView& v, u64 index, i64 by) {
+    v.blocks.update(v.term);
+    const i64 last = static_cast<i64>(v.blocks.count()) - 1;
+    return v.blocks.index(static_cast<u64>(std::clamp<i64>(static_cast<i64>(v.blocks.places(index)) + by, 0, last)));
+}
+
 void TermTabs::vi_enter(TermView& v) {
     std::lock_guard lock(v.mu);
     TermView::Vi& m = v.vi;
@@ -1826,9 +1876,9 @@ void TermTabs::vi_enter(TermView& v) {
     m.on = true;
     // The cursor where the view shows the terminal's: on the screen at its
     // cursor, in the history at the view's bottom row.
-    const u64 top = hist - std::min<u64>(v.scroll, hist);
+    const u64 top = v.blocks.index(v.top_place());
     m.top = gone + top;
-    m.line = gone + (v.scroll ? top + t.rows() - 1 : hist + t.cursor_row());
+    m.line = gone + (v.scroll ? vi_step(v, top, t.rows() - 1) : hist + t.cursor_row());
     m.col = v.scroll ? 0 : t.cursor_col();
     m.want = m.col;
     v.selected = false;
@@ -1855,6 +1905,90 @@ static std::string vi_status(const TermView& v, std::string* right) {
     std::string s = m.visual == 2 ? "COPY: VISUAL LINE" : m.visual ? "COPY: VISUAL" : "COPY";
     if (!m.said.empty()) s += "  " + m.said;
     return s;
+}
+
+// ---------------------------------------------------------------- commands as blocks (v.mu held)
+
+// The command asked about: in copy mode the one the cursor is in, else the
+// one gone to last, else the last that printed (one that has ended before
+// one that runs). -1, and why: none.
+static i64 block_at(const TermView& v, std::string* why) {
+    const Term& t = v.term;
+    const std::deque<TermCommand>& cmds = t.commands();
+    if (t.alt_screen()) return *why = "A full-screen program is in front", -1;
+    if (cmds.empty()) return *why = t.marked() ? "No command is kept" : "The shell marks no commands (blit's shell integration, or the shell's own)", -1;
+    if (v.vi.on) {
+        for (size_t i = cmds.size(); i-- > 0;)
+            if (cmds[i].prompt <= v.vi.line) return static_cast<i64>(i);
+        return *why = "The cursor is in no command", -1;
+    }
+    if (v.chosen >= 0 && static_cast<size_t>(v.chosen) < cmds.size() && cmds[static_cast<size_t>(v.chosen)].prompt == v.chosen_line) return v.chosen;
+    u64 a = 0, b = 0;
+    for (const bool ended : {true, false})
+        for (size_t i = cmds.size(); i-- > 0;)
+            if (cmds[i].ended == ended && term_output_rows(t, i, &a, &b)) return static_cast<i64>(i);
+    return *why = "No command has printed anything", -1;
+}
+
+// A change of what is folded, the row with this index kept where it is in
+// the view (copy mode's cursor with it, brought out of what is folded now);
+// a view at the end stays there, unless what was folded is to be seen.
+static void blocks_change(TermView& v, u64 keep, bool opens, const std::function<void()>& change) {
+    const i64 row = v.index_row(keep);
+    const bool at_end = v.scroll == 0;
+    change();
+    v.blocks.update(v.term);
+    if (!v.vi.on && at_end && !opens) return;
+    const u64 deep = v.deep(), place = v.blocks.places(keep);
+    const u64 above = static_cast<u64>(std::clamp<i64>(row, 0, static_cast<i64>(v.term.rows()) - 1));
+    v.scroll = deep - std::min(place > above ? place - above : 0, deep);
+    if (v.vi.on) {
+        const u64 gone = vi_gone(v.term);
+        if (v.blocks.hidden(vi_index(v.term, v.vi.line))) v.vi.line = gone + keep, v.vi.col = 0;
+        v.vi.top = gone + v.blocks.index(deep - v.scroll);
+    }
+}
+
+// Folded (how 1), opened (-1), or the other of what it is (0).
+static bool block_fold_one(TermView& v, size_t which, int how, std::string* why) {
+    const Term& t = v.term;
+    const u64 id = t.commands()[which].id;
+    u64 a = 0, b = 0;
+    if (!term_head_rows(t, which, &a, &b)) return *why = "That command has gone from the history", false;
+    const bool folded = v.blocks.find(id) != nullptr;
+    if (how == 0) how = folded ? -1 : 1;
+    if (how < 0) {
+        blocks_change(v, a, true, [&] { v.blocks.open(id); });
+        return true;
+    }
+    if (u64 x = 0, y = 0; !term_output_rows(t, which, &x, &y)) return *why = "That command printed nothing", false;
+    blocks_change(v, a, false, [&] { v.blocks.fold(id); });
+    return true;
+}
+
+static bool block_fold(TermView& v, int how, std::string* why) {
+    const i64 which = block_at(v, why);
+    return which >= 0 && block_fold_one(v, static_cast<size_t>(which), how, why);
+}
+
+// Every output of more than `over` rows, of a command that has ended,
+// folded: how many were.
+static u64 blocks_fold_long(TermView& v, u64 over) {
+    const Term& t = v.term;
+    u64 n = 0;
+    v.blocks.update(t);
+    const u64 keep = v.vi.on ? vi_index(t, v.vi.line) : v.blocks.index(v.top_place());
+    u64 head = keep;
+    std::vector<u64> ids;
+    for (size_t i = 0; i < t.commands().size(); ++i) {
+        const TermCommand& c = t.commands()[i];
+        u64 a = 0, b = 0;
+        if (!c.ended || !term_output_rows(t, i, &a, &b) || b - a <= over || v.blocks.find(c.id)) continue;
+        ids.push_back(c.id), ++n;
+        if (keep >= a && keep < b && term_head_rows(t, i, &a, &b)) head = a;
+    }
+    if (n) blocks_change(v, head, false, [&] { for (const u64 id : ids) v.blocks.fold(id); });
+    return n;
 }
 
 // A search for the pattern from the cursor (n: the same way; N: the other),
@@ -1901,7 +2035,6 @@ TermTabs::Key TermTabs::vi_key(TermView& v, const SDL_KeyboardEvent& k) {
         std::lock_guard lock(v.mu);
         TermView::Vi& m = v.vi;
         const Term& t = v.term;
-        const u64 n = t.history() + t.rows();
         const u64 rows = t.rows();
         if (m.prompt) {
             if (k.key == SDLK_ESCAPE || (ctrl && k.key == SDLK_C)) {
@@ -1921,14 +2054,11 @@ TermTabs::Key TermTabs::vi_key(TermView& v, const SDL_KeyboardEvent& k) {
             return Key::kChanged;
         }
         auto down = [&](i64 by) {
-            const i64 at = static_cast<i64>(vi_index(t, m.line));
-            const i64 to = std::clamp<i64>(at + by, 0, static_cast<i64>(n) - 1);
-            m.line = vi_gone(t) + static_cast<u64>(to);
+            m.line = vi_gone(t) + vi_step(v, vi_index(t, m.line), by);
             m.col = m.want;
         };
         auto view = [&](i64 by) {  // (the view and the cursor together, by rows)
-            const i64 top = static_cast<i64>(vi_index(t, m.top));
-            m.top = vi_gone(t) + static_cast<u64>(std::clamp<i64>(top + by, 0, static_cast<i64>(t.history())));
+            m.top = vi_gone(t) + vi_step(v, vi_index(t, m.top), by);  // (no lower than the screen's top: vi_settle)
             down(by);
         };
         m.said.clear();
@@ -1954,10 +2084,10 @@ TermTabs::Key TermTabs::vi_key(TermView& v, const SDL_KeyboardEvent& k) {
         } else if ((ctrl && !alt && k.key == SDLK_F) || k.key == SDLK_PAGEDOWN) {
             view(page);
         } else if (ctrl && !alt && k.key == SDLK_Y) {
-            m.top = vi_gone(t) + (vi_index(t, m.top) > 0 ? vi_index(t, m.top) - 1 : 0);
-            if (vi_index(t, m.line) >= vi_index(t, m.top) + rows) down(-1);
+            m.top = vi_gone(t) + vi_step(v, vi_index(t, m.top), -1);
+            if (v.blocks.places(vi_index(t, m.line)) >= v.blocks.places(vi_index(t, m.top)) + rows) down(-1);
         } else if (ctrl && !alt && k.key == SDLK_E) {
-            m.top = vi_gone(t) + std::min<u64>(vi_index(t, m.top) + 1, t.history());
+            if (v.blocks.places(vi_index(t, m.top)) < v.deep()) m.top = vi_gone(t) + vi_step(v, vi_index(t, m.top), 1);
             if (vi_index(t, m.line) < vi_index(t, m.top)) down(1);
         } else if (k.key == SDLK_UP || k.key == SDLK_DOWN) {
             down(k.key == SDLK_UP ? -1 : 1);
@@ -2050,10 +2180,14 @@ void TermTabs::vi_text(TermView& v, const char* text) {
             if (!keep_want) m.want = q.c;
         };
         auto down = [&](i64 by) {
-            const i64 to = std::clamp<i64>(static_cast<i64>(p.i) + by, 0, static_cast<i64>(n) - 1);
-            m.line = vi_gone(t) + static_cast<u64>(to);
+            m.line = vi_gone(t) + vi_step(v, p.i, by);
             m.col = m.want;
         };
+        auto go = [&](u64 index) {
+            m.line = vi_gone(t) + std::min(index, n - 1);
+            m.col = m.want;
+        };
+        auto in_view = [&](u64 row) { go(vi_step(v, vi_index(t, m.top), static_cast<i64>(row))); };
         auto last_line = [&] {  // (G: the last row with something on it, or the cursor's)
             u64 l = t.history() + (t.alt_screen() ? t.rows() - 1 : t.cursor_row());
             for (u64 i = n; i-- > l + 1;)
@@ -2062,7 +2196,7 @@ void TermTabs::vi_text(TermView& v, const char* text) {
         };
         if (before == "g") {
             if (ch == 'g') {
-                down(static_cast<i64>(counted ? count - 1 : 0) - static_cast<i64>(p.i));
+                go(counted ? count - 1 : 0);
                 m.col = 0, m.want = 0;
             } else if (ch == 'e') {
                 for (u64 k = 0; k < count; ++k) {
@@ -2073,6 +2207,16 @@ void TermTabs::vi_text(TermView& v, const char* text) {
             }
         } else if (before == "y") {
             if (ch == 'y') yank = true, yank_lines = count;
+        } else if (before == "z") {  // (Vim's keys for folds: the output of the command the cursor is in, or every one)
+            if (ch == 'a' || ch == 'c' || ch == 'o') {
+                std::string why;
+                if (!block_fold(v, ch == 'a' ? 0 : ch == 'c' ? 1 : -1, &why)) m.said = why;
+            } else if (ch == 'M') {
+                const u64 folded = blocks_fold_long(v, 1);
+                if (!folded) m.said = "no output to fold";
+            } else if (ch == 'R') {
+                v.blocks.open_all();
+            }
         } else {
             switch (ch) {
                 case 'h': p.c = p.c > count ? p.c - static_cast<u32>(count) : 0; put(p); break;
@@ -2118,12 +2262,13 @@ void TermTabs::vi_text(TermView& v, const char* text) {
                     }
                     put(p);
                     break;
-                case 'G': down(static_cast<i64>(counted ? count - 1 : last_line()) - static_cast<i64>(p.i)); break;
-                case 'H': down(static_cast<i64>(vi_index(t, m.top)) - static_cast<i64>(p.i)); break;
-                case 'M': down(static_cast<i64>(vi_index(t, m.top) + rows / 2) - static_cast<i64>(p.i)); break;
-                case 'L': down(static_cast<i64>(vi_index(t, m.top) + rows - 1) - static_cast<i64>(p.i)); break;
+                case 'G': go(counted ? count - 1 : last_line()); break;
+                case 'H': in_view(0); break;
+                case 'M': in_view(rows / 2); break;
+                case 'L': in_view(rows - 1); break;
                 case 'g':
                 case 'y':
+                case 'z':
                     if (ch == 'y' && m.visual) {
                         yank = true;
                         break;
@@ -2261,11 +2406,10 @@ void pictures(FrameDesc& fd, TermView& v, int x, int y, int w, int h, int cw, in
                 if (const u32 id = gpu.image_add(p.rgba->data(), static_cast<int>(p.w), static_cast<int>(p.h))) v.pics.emplace_back(p.rgba, id);
     }
     const bool alt = t.alt_screen();
-    const u64 first = t.lines_gone() + t.history() - v.scroll;  // the line at the top of the view
     for (const TermPicture& p : t.pictures()) {
-        if (p.alt != alt || fd.picture_count >= std::size(fd.pictures)) continue;
-        const i64 row = alt ? static_cast<i64>(p.line) : static_cast<i64>(p.line) - static_cast<i64>(first);
-        if (row + static_cast<i64>(p.rows) <= 0 || row >= static_cast<i64>(v.rows)) continue;
+        if (p.alt != alt || fd.picture_count >= std::size(fd.pictures) || (!alt && p.line < t.lines_gone())) continue;
+        const i64 row = alt ? static_cast<i64>(p.line) : v.index_row(p.line - t.lines_gone());
+        if (row == TermView::kNoRow || row + static_cast<i64>(p.rows) <= 0 || row >= static_cast<i64>(v.rows)) continue;
         u32 image = 0;
         for (const auto& [pixels, id] : v.pics)
             if (pixels == p.rgba) image = id;
@@ -2295,9 +2439,9 @@ void pictures(FrameDesc& fd, TermView& v, int x, int y, int w, int h, int cw, in
 void marks(FrameDesc& fd, TermView& v, int x, int y, int w, int h, int cw, int /*ch*/, Font& font, const Theme& theme, Font* size) {
     const Term& t = v.term;
     const std::deque<TermCommand>& cmds = t.commands();
-    const u64 hist = t.history(), first = t.lines_gone() + hist - v.scroll;  // (the line at the view's top)
+    const u64 hist = t.history(), top = v.top_place(), total = v.blocks.count();  // (of the rows shown)
     const bool ends = hist > 0 && !t.alt_screen();
-    const u64 key = t.commands_generation() * 31 ^ first * 7 ^ static_cast<u64>(v.rows) << 40 ^ font.generation() * 131 ^ static_cast<u64>(v.chosen + 1) * 977 ^ hist * 3;
+    const u64 key = t.commands_generation() * 31 ^ (t.lines_gone() + top) * 7 ^ total * 0x9E3779B97F4A7C15ull ^ v.blocks.generation() * 0xC2B2AE3D27D4EB4Full ^ static_cast<u64>(v.rows) << 40 ^ font.generation() * 131 ^ static_cast<u64>(v.chosen + 1) * 977 ^ hist * 3;
     if (key != v.marks_drawn || v.prompts_box.rows != v.rows) {
         v.marks_drawn = key;
         auto ink_of = [&](const TermCommand& m, bool chosen) -> u32 { return chosen ? kInkAccent : !m.ended || m.exit < 0 ? kInkMuted : m.exit == 0 ? kInkAdded : kInkDiagnostic; };
@@ -2307,13 +2451,14 @@ void marks(FrameDesc& fd, TermView& v, int x, int y, int w, int h, int cw, int /
         std::ranges::fill(v.ends_box.cells, 0u);
         const u32 bar = font.glyph(0x258E) & (Font::kWide - 1), edge = font.glyph(0x2595) & (Font::kWide - 1);
         std::vector<u8> prio(v.rows, 0);
-        const u64 total = hist + t.rows();
         for (size_t i = 0; i < cmds.size(); ++i) {
             const TermCommand& m = cmds[i];
-            if (!t.alt_screen() && m.prompt >= first && m.prompt < first + v.rows)
-                v.prompts_box.cells[m.prompt - first] = bar | ink_of(m, static_cast<i64>(i) == v.chosen) << kCellInkShift;
-            if (ends && m.ended && m.exit >= 0 && m.prompt >= t.lines_gone()) {
-                const u32 r = static_cast<u32>(std::min<u64>(v.rows - 1, (m.prompt - t.lines_gone()) * v.rows / std::max<u64>(total, 1)));
+            if (m.prompt < t.lines_gone()) continue;
+            const u64 at = m.prompt - t.lines_gone();
+            if (const i64 row = v.index_row(at); !t.alt_screen() && row >= 0 && row < static_cast<i64>(v.rows))
+                v.prompts_box.cells[static_cast<size_t>(row)] = bar | ink_of(m, static_cast<i64>(i) == v.chosen) << kCellInkShift;
+            if (ends && m.ended && m.exit >= 0) {
+                const u32 r = static_cast<u32>(std::min<u64>(v.rows - 1, v.blocks.places(at) * v.rows / std::max<u64>(total, 1)));
                 const u8 pr = m.exit == 0 ? 1 : 2;
                 if (pr > prio[r]) prio[r] = pr, v.ends_box.cells[r] = edge | ink_of(m, false) << kCellInkShift;
             }
@@ -2338,7 +2483,92 @@ void marks(FrameDesc& fd, TermView& v, int x, int y, int w, int h, int cw, int /
     }
 }
 
+// What is said at the right of a command's prompt: what is folded of its
+// output (a filter's, with its text), and how long it took.
+struct BlockTag {
+    u32 row = 0, col = 0;
+    u64 id = 0;
+    std::string fold, took;
+    bool selected = false;  // (rows folded there are selected: they are copied too)
+};
+
+// (v.mu held.) Those in the view: on the first row of the prompt (of what
+// was typed, when that is longer) with room for it after its text; a fold
+// with no room is said over the end of the first in the view, and so is the
+// time of the command gone to.
+std::vector<BlockTag> block_tags(TermView& v, u32 rows, u32 cols, bool times) {
+    std::vector<BlockTag> out;
+    const Term& t = v.term;
+    const std::deque<TermCommand>& cmds = t.commands();
+    for (size_t i = 0; i < cmds.size(); ++i) {
+        const TermCommand& c = cmds[i];
+        u64 a = 0, b = 0;
+        if (!term_head_rows(t, i, &a, &b)) continue;
+        if (v.index_row(a) >= static_cast<i64>(rows)) break;  // (they go down the view)
+        if (v.index_row(b - 1) < 0) continue;
+        BlockTag g;
+        g.id = c.id;
+        if (const TermBlocks::Fold* f = v.blocks.find(c.id)) {
+            const std::string of = term_count_text(f->lines) + (f->lines == 1 ? " line" : " lines");
+            g.fold = f->filter ? "\xE2\x96\xB8 " + term_count_text(f->kept) + " of " + of + " with " + text_cut(f->filter->typed(), 24) : "\xE2\x96\xB8 " + of;
+            u64 x = 0, y = 0;
+            g.selected = v.selected && term_output_rows(t, i, &x, &y) && v.sel_line0 < y && v.sel_line1 >= x;
+        }
+        if (times && c.ended && c.took_ns()) g.took = (g.fold.empty() ? "" : "  ") + term_took_text(c.took_ns());
+        const u32 wide = static_cast<u32>(text_chars(g.fold) + text_chars(g.took));
+        if (!wide || wide + 2 > cols) continue;
+        g.col = cols - wide;
+        i64 at = -1, first = -1;
+        for (u64 k = a; k < b && at < 0; ++k) {
+            const i64 row = v.index_row(k);
+            if (row < 0 || row >= static_cast<i64>(rows)) continue;
+            if (first < 0) first = row;
+            if (vi_len(t, k) + 2 <= g.col) at = row;
+        }
+        if (at < 0 && (!g.fold.empty() || static_cast<i64>(i) == v.chosen)) at = first;
+        if (at < 0) continue;
+        g.row = static_cast<u32>(at);
+        out.push_back(std::move(g));
+    }
+    return out;
+}
+
 }  // namespace
+
+// (v.mu held.) terminal.fold_over: each command that has ended since this
+// was last asked, that did well, and whose output is longer, folded.
+void TermTabs::folds_ended(TermView& v) {
+    const Term& t = v.term;
+    const std::deque<TermCommand>& cmds = t.commands();
+    const u64 over = host_.fold_over();
+    for (size_t i = 0; i < cmds.size(); ++i) {
+        const TermCommand& c = cmds[i];
+        if (c.id <= v.folds_seen) continue;
+        if (!c.ended && c.output != ~0ull) break;  // (it runs)
+        if (!c.ended) continue;
+        v.folds_seen = c.id;
+        u64 a = 0, b = 0;
+        std::string why;
+        if (c.exit <= 0 && term_output_rows(t, i, &a, &b) && b - a > over) block_fold_one(v, i, 1, &why);
+    }
+}
+
+// (v.mu held.) A search's matches in the rows of the view: asked for each
+// run of rows that follow on (a fold's rows are in between).
+void TermTabs::lit_rows(TermView& v, u32 rows, u32 cols, std::vector<TermLit>* out) {
+    const Term& t = v.term;
+    const u64 gone = t.alt_screen() ? 0 : t.lines_gone();
+    for (u32 r = 0; r < rows;) {
+        const u64 index = v.row_index(r);
+        if (index == ~0ull) break;
+        u32 e = r + 1;
+        while (e < rows && v.row_index(e) == index + (e - r)) ++e;
+        std::vector<TermLit> some;
+        host_.find_lit(v.doc, gone + index, e - r, cols, t.alt_screen(), &some);
+        for (TermLit& m : some) m.row += r, out->push_back(m);
+        r = e;
+    }
+}
 
 // Draws each terminal tab on show in its pane, over the text area: one box
 // of the screen's cells, with the screen's colours.
@@ -2383,8 +2613,9 @@ void TermTabs::layout(std::span<const Placed> on_show, FrameDesc& fd) {
             if (v.conn) v.conn->resize(v.proc.id, rows, cols, cols * static_cast<u32>(cw), rows * static_cast<u32>(ch));
             else if (v.pty.fd >= 0) pty_resize(v.pty.fd, rows, cols, cols * static_cast<u32>(cw), rows * static_cast<u32>(ch));
         }
-        v.scroll = std::min<u64>(v.scroll, t.history());
-        if (v.vi.on) v.scroll = t.history() - std::min<u64>(vi_index(t, v.vi.top), t.history());  // (copy mode's view stays on its lines as the program writes)
+        if (host_.fold_over() > 0) folds_ended(v);
+        v.scroll = std::min<u64>(v.scroll, v.deep());
+        if (v.vi.on) v.top_at(vi_index(t, v.vi.top));  // (copy mode's view stays on its lines as the program writes)
         // Focus events (1004): the program told as the keyboard comes and goes.
         if (t.focus_events() && focused != v.focus_told) focus_news.emplace_back(&v, focused);
         v.focus_told = focused;
@@ -2426,7 +2657,8 @@ void TermTabs::layout(std::span<const Placed> on_show, FrameDesc& fd) {
             v.guess_shown = guesses;
             u64 key = (guesses ? (v.guess_gen + 1) * 0xD6E8FEB86659FD93ull : 0) ^ lit * 0x9E3779B97F4A7C15ull ^ t.generation() * 1000003ull ^ v.scroll * 7919 ^ font.generation() * 31 ^ (focused ? 1 : 0) ^ static_cast<u64>(cols) << 40 ^
                       (v.selected ? v.sel_line0 * 131 + v.sel_line1 * 137 + v.sel_col0 * 139 + v.sel_col1 * 149 + 1 : 0) ^ static_cast<u64>(pack(theme.fg)) << 8 ^
-                      static_cast<u64>(pack(theme.bg)) << 20 ^ tl.theme_gen * 0x100000001B3ull ^ (v.vi.on ? (v.vi.gen + 1) * 0xC2B2AE3D27D4EB4Full : 0) ^ (v.broadcast ? 0x5bd1e995ull : 0) ^ (tl.redact ? 0x27D4EB2Full : 0);
+                      static_cast<u64>(pack(theme.bg)) << 20 ^ tl.theme_gen * 0x100000001B3ull ^ (v.vi.on ? (v.vi.gen + 1) * 0xC2B2AE3D27D4EB4Full : 0) ^ (v.broadcast ? 0x5bd1e995ull : 0) ^ (tl.redact ? 0x27D4EB2Full : 0) ^
+                      (t.commands().empty() ? 0 : (v.blocks.generation() * 0xFF51AFD7ED558CCDull ^ t.commands_generation() * 0x9FB21C651E98DF25ull ^ static_cast<u64>(v.chosen + 2) * 0x2545F491ull ^ (host_.command_times() ? 0x1F35ull : 0)));
             if (key != v.drawn || v.cols != cols || v.rows != rows) {
                 v.drawn = key;
                 v.cols = cols, v.rows = rows;
@@ -2446,9 +2678,15 @@ void TermTabs::layout(std::span<const Placed> on_show, FrameDesc& fd) {
                 Colours pal;
                 pal.inks.push_back(fg0);  // ([0] the default text colour)
                 if (lit) pal.most = kMatchTone - 1;
-                const u64 hist = t.history(), first = hist - v.scroll;  // the line at the top of the view, counted from the oldest
+                const u64 hist = t.history();
+                std::vector<u64> at_row(rows);  // the row of what is kept, counted from the oldest, on each row of the view (~0: none)
+                for (u32 r = 0; r < rows; ++r) at_row[r] = v.row_index(r);
                 for (u32 r = 0; r < rows; ++r) {
-                    const u64 line = first + r;
+                    const u64 line = at_row[r];
+                    if (line == ~0ull) {  // (folded so far that what is left does not fill the view)
+                        std::fill_n(v.box.cells.data() + static_cast<size_t>(r) * cols, cols, font.glyph(' ') & (Font::kWide - 1));
+                        continue;
+                    }
                     const TermCell* cells = line < hist ? t.history_line(line).data() : &t.at(static_cast<u32>(line - hist), 0);
                     const u32 n = line < hist ? static_cast<u32>(std::min<size_t>(t.history_line(line).size(), cols)) : cols;
                     u32* out = v.box.cells.data() + static_cast<size_t>(r) * cols;
@@ -2525,7 +2763,8 @@ void TermTabs::layout(std::span<const Placed> on_show, FrameDesc& fd) {
                     const u32 dot = font.glyph(0x2022) & (Font::kWide - 1);
                     std::string text;
                     for (u32 r = 0; r < rows; ++r) {
-                        const u64 line = first + r;
+                        const u64 line = at_row[r];
+                        if (line == ~0ull) continue;
                         const TermCell* cells = line < hist ? t.history_line(line).data() : &t.at(static_cast<u32>(line - hist), 0);
                         const u32 n = line < hist ? static_cast<u32>(std::min<size_t>(t.history_line(line).size(), cols)) : cols;
                         text.assign(n, '\x01');
@@ -2539,14 +2778,15 @@ void TermTabs::layout(std::span<const Placed> on_show, FrameDesc& fd) {
                 // The guesses, underlined, where their echo will be.
                 if (guesses)
                     for (const TermView::Guess& g : v.guesses) {
-                        if (g.row >= rows || g.col >= cols) continue;
+                        const i64 row = v.index_row(hist + g.row);
+                        if (row < 0 || row >= static_cast<i64>(rows) || g.col >= cols) continue;
                         const u32 style = font.ensure_style(Font::kUnderline) ? Font::kUnderline : 0;
-                        v.box.cells[static_cast<size_t>(g.row) * cols + g.col] = (font.glyph(g.cp, style) & (Font::kWide - 1)) | pal.ink(fg0) << kCellInkShift;
+                        v.box.cells[static_cast<size_t>(row) * cols + g.col] = (font.glyph(g.cp, style) & (Font::kWide - 1)) | pal.ink(fg0) << kCellInkShift;
                     }
                 // A search's matches, the one chosen as what is selected.
                 if (lit) {
                     std::vector<TermLit> found;
-                    host_.find_lit(v.doc, (t.alt_screen() ? 0 : t.lines_gone()) + first, rows, cols, t.alt_screen(), &found);
+                    lit_rows(v, rows, cols, &found);
                     for (const TermLit& m : found)
                         for (u32 c = m.col0; c < m.col1 && c < cols; ++c) {
                             u32& cell = v.box.cells[static_cast<size_t>(m.row) * cols + c];
@@ -2556,8 +2796,8 @@ void TermTabs::layout(std::span<const Placed> on_show, FrameDesc& fd) {
                 // The cursor: a block where it is, the character on it in the background's colour.
                 // Or the shape the program asked for (DECSCUSR: 3 and 4 an
                 // underline, 5 and 6 a bar, Vim's Insert mode's), in the text's colour.
-                if (v.scroll == 0 && t.cursor_visible() && !v.ended && !v.vi.on) {
-                    u32& cell = v.box.cells[static_cast<size_t>(t.cursor_row()) * cols + t.cursor_col()];
+                if (const i64 row = v.index_row(hist + t.cursor_row()); v.scroll == 0 && row >= 0 && row < static_cast<i64>(rows) && t.cursor_visible() && !v.ended && !v.vi.on) {
+                    u32& cell = v.box.cells[static_cast<size_t>(row) * cols + t.cursor_col()];
                     const u32 shape = t.cursor_shape();
                     if (focused && shape >= 3) cell = (cell & ~0xFFFFu) | (font.mark(cell & 0xFFFFu, shape >= 5 ? Font::kMarkBar : Font::kMarkUnderline) & (Font::kWide - 1));
                     else if (focused) cell = (cell & 0xFFFFu) | pal.ink(bg0) << kCellInkShift | kCellSelected;
@@ -2573,11 +2813,28 @@ void TermTabs::layout(std::span<const Placed> on_show, FrameDesc& fd) {
                         out[col++] = (font.glyph(cp) & (Font::kWide - 1)) | pal.ink(fg0) << kCellInkShift | kCellSelected | kSelectionTone << kCellDecoShift;
                     }
                 };
+                // At the right of each command's prompt: how long it took, and what is folded of what it printed.
+                v.tags.clear();
+                if (!t.commands().empty() && !t.alt_screen()) {
+                    const u32 quiet = ((fg0 >> 16 & 0xFF) + (bg0 >> 16 & 0xFF)) / 2 << 16 | ((fg0 >> 8 & 0xFF) + (bg0 >> 8 & 0xFF)) / 2 << 8 | ((fg0 & 0xFF) + (bg0 & 0xFF)) / 2;
+                    const u32 plain = pal.ink(quiet), strong = pal.ink(fg0);
+                    for (const BlockTag& g : block_tags(v, rows, cols, host_.command_times())) {
+                        u32* out = v.box.cells.data() + static_cast<size_t>(g.row) * cols;
+                        u32 col = g.col;
+                        for (u32 c = col - 2; c < col; ++c) out[c] = font.glyph(' ') & (Font::kWide - 1);  // (a long command line stops short of it)
+                        for (const auto& [text, bright] : {std::pair<const std::string&, bool>{g.fold, true}, {g.took, false}})
+                            for (size_t k = 0; k < text.size() && col < cols;) {
+                                const Decoded d = decode_utf8(reinterpret_cast<const u8*>(text.data()) + k, text.size() - k);
+                                k += d.len;
+                                out[col++] = (font.glyph(d.cp) & (Font::kWide - 1)) | (bright ? strong : plain) << kCellInkShift | (g.selected ? kCellSelected | kSelectionTone << kCellDecoShift : 0);
+                            }
+                        v.tags.push_back({g.row, g.col, col, g.id});
+                    }
+                }
                 // Copy mode: its cursor, a block, and its status over the view's last row.
                 if (v.vi.on) {
-                    const u64 cur = vi_index(t, v.vi.line);
-                    if (cur >= first && cur < first + rows) {
-                        u32& cell = v.box.cells[static_cast<size_t>(cur - first) * cols + std::min(v.vi.col, cols - 1)];
+                    if (const i64 row = v.index_row(vi_index(t, v.vi.line)); row >= 0 && row < static_cast<i64>(rows)) {
+                        u32& cell = v.box.cells[static_cast<size_t>(row) * cols + std::min(v.vi.col, cols - 1)];
                         cell = (cell & 0xFFFFu) | pal.ink(bg0) << kCellInkShift | kCellSelected;
                     }
                     std::string right;
@@ -2781,13 +3038,13 @@ TermTabs::Key TermTabs::key(TermView& v, const SDL_KeyboardEvent& k, bool comman
         const bool page = k.key == SDLK_PAGEUP || k.key == SDLK_PAGEDOWN;
         if (page || k.key == SDLK_HOME || k.key == SDLK_END) {
             std::lock_guard lock(v.mu);
-            const u64 rows = std::max<u32>(1, v.term.rows() - 1), hist = v.term.history();
+            const u64 rows = std::max<u32>(1, v.term.rows() - 1), hist = v.deep();
             v.scroll = k.key == SDLK_HOME ? hist : k.key == SDLK_END ? 0 : k.key == SDLK_PAGEUP ? std::min<u64>(v.scroll + rows, hist) : v.scroll > rows ? v.scroll - rows : 0;
             return Key::kChanged;
         }
         if (k.key == SDLK_UP || k.key == SDLK_DOWN) {
             std::lock_guard lock(v.mu);
-            v.scroll = k.key == SDLK_UP ? std::min<u64>(v.scroll + 1, v.term.history()) : v.scroll > 0 ? v.scroll - 1 : 0;
+            v.scroll = k.key == SDLK_UP ? std::min<u64>(v.scroll + 1, v.deep()) : v.scroll > 0 ? v.scroll - 1 : 0;
             return Key::kChanged;
         }
         return ctrl && k.key == SDLK_TAB ? Key::kNotMine : Key::kTookKey;
@@ -2795,7 +3052,7 @@ TermTabs::Key TermTabs::key(TermView& v, const SDL_KeyboardEvent& k, bool comman
     if (shift && (k.key == SDLK_PAGEUP || k.key == SDLK_PAGEDOWN)) {  // the history
         std::lock_guard lock(v.mu);
         const u64 page = std::max<u32>(1, v.term.rows() - 1);
-        v.scroll = k.key == SDLK_PAGEUP ? std::min<u64>(v.scroll + page, v.term.history()) : v.scroll > page ? v.scroll - page : 0;
+        v.scroll = k.key == SDLK_PAGEUP ? std::min<u64>(v.scroll + page, v.deep()) : v.scroll > page ? v.scroll - page : 0;
         return Key::kChanged;
     }
     bool app_keys;
@@ -2986,9 +3243,13 @@ bool mouse_cell(TermView& v, int px, int py, int cw, int ch, u32* row, u32* col)
     if (v.cw > 0) cw = v.cw, ch = v.ch;
     if (!v.cols || v.scroll != 0) return false;
     *col = static_cast<u32>(std::clamp((px - v.x - v.pad_x) / cw, 0, static_cast<int>(v.cols) - 1));
-    *row = static_cast<u32>(std::clamp((py - v.y - v.pad_y) / ch, 0, static_cast<int>(v.rows) - 1));
+    const u32 at = static_cast<u32>(std::clamp((py - v.y - v.pad_y) / ch, 0, static_cast<int>(v.rows) - 1));
     std::lock_guard lock(v.mu);
-    return v.term.mouse_mode() != 0;
+    if (v.term.mouse_mode() == 0) return false;
+    const u64 index = v.row_index(at), hist = v.term.history();  // (a fold above brings rows of the history into view)
+    if (index != ~0ull && index < hist) return false;
+    *row = index == ~0ull ? v.term.rows() - 1 : static_cast<u32>(index - hist);
+    return true;
 }
 
 }  // namespace
@@ -3000,7 +3261,8 @@ bool TermTabs::hit(TermView& v, int px, int py, int cw, int ch, u64* line, u32* 
     const int c = std::clamp((px - v.x - v.pad_x) / cw, 0, static_cast<int>(v.cols) - 1);
     const int r = std::clamp((py - v.y - v.pad_y) / ch, 0, static_cast<int>(v.rows) - 1);
     std::lock_guard lock(v.mu);
-    *line = v.term.history() - v.scroll + static_cast<u64>(r);
+    const u64 index = v.row_index(static_cast<u32>(r));
+    *line = index != ~0ull ? index : v.term.history() + v.term.rows() - 1;
     *col = static_cast<u32>(c);
     return true;
 }
@@ -3008,10 +3270,30 @@ bool TermTabs::hit(TermView& v, int px, int py, int cw, int ch, u64* line, u32* 
 bool TermTabs::cursor_px(TermView& v, int cw, int ch, int* x, int* y) {
     if (v.cw > 0) cw = v.cw, ch = v.ch;
     std::lock_guard lock(v.mu);
-    if (!v.cols || v.scroll != 0 || v.ended || !v.term.cursor_visible() || v.term.cursor_row() >= v.rows || v.term.cursor_col() >= v.cols) return false;
+    if (!v.cols || v.scroll != 0 || v.ended || !v.term.cursor_visible() || v.term.cursor_col() >= v.cols) return false;
+    const i64 row = v.index_row(v.term.history() + v.term.cursor_row());
+    if (row < 0 || row >= static_cast<i64>(v.rows)) return false;
     *x = v.x + v.pad_x + static_cast<int>(v.term.cursor_col()) * cw;
-    *y = v.y + v.pad_y + static_cast<int>(v.term.cursor_row()) * ch;
+    *y = v.y + v.pad_y + static_cast<int>(row) * ch;
     return true;
+}
+
+// A click on what is said at the right of a prompt: its output folded, or
+// what is folded (or filtered) shown again. Whether it was one.
+bool TermTabs::tag_click(TermView& v, int px, int py, int cw, int ch) {
+    if (px < v.x + v.pad_x || py < v.y + v.pad_y) return false;
+    const u32 col = static_cast<u32>((px - v.x - v.pad_x) / cw), row = static_cast<u32>((py - v.y - v.pad_y) / ch);
+    std::lock_guard lock(v.mu);
+    for (const TermView::Tag& g : v.tags) {
+        if (g.row != row || col < g.col0 || col >= g.col1) continue;
+        const std::deque<TermCommand>& cmds = v.term.commands();
+        const auto it = std::ranges::find(cmds, g.id, &TermCommand::id);
+        std::string why;
+        if (it != cmds.end()) block_fold_one(v, static_cast<size_t>(it - cmds.begin()), 0, &why);
+        v.selected = v.selecting = false;
+        return true;
+    }
+    return false;
 }
 
 void TermTabs::mouse_down(TermView& v, const SDL_MouseButtonEvent& b, int px, int py, SDL_Keymod mod) {
@@ -3021,6 +3303,7 @@ void TermTabs::mouse_down(TermView& v, const SDL_MouseButtonEvent& b, int px, in
     u32 col = 0;
     if (!hit(v, px, py, cw, ch, &line, &col)) return;
     if (b.button == SDL_BUTTON_LEFT && (mod & kPrimaryMod) && go_place(v, line, col)) return;  // Cmd+click on a path:line
+    if (b.button == SDL_BUTTON_LEFT && !(mod & SDL_KMOD_SHIFT) && tag_click(v, px, py, cw, ch)) return;  // what is said at a prompt's right
     // A program that asked for the mouse is told of it (with Shift, it is the terminal's own: choosing text).
     u32 mrow = 0, mcol = 0;
     const int button = b.button == SDL_BUTTON_LEFT ? 0 : b.button == SDL_BUTTON_MIDDLE ? 1 : b.button == SDL_BUTTON_RIGHT ? 2 : -1;
@@ -3270,7 +3553,7 @@ bool TermTabs::wheel(TermView& v, float wy, int px, int py, SDL_Keymod mod) {
         std::lock_guard lock(v.mu);
         alt = v.term.alt_screen();
         app_keys = v.term.app_cursor_keys();
-        hist = v.term.history();
+        hist = v.deep();
     }
     if (alt) {  // a full-screen program (less, an editor): the wheel is its arrows
         std::string s;
@@ -3316,8 +3599,7 @@ bool TermTabs::prompt_step(TermView& v, int by, std::string* why) {
         if (by > 0) v.scroll = 0, v.chosen = -1;
         return *why = by < 0 ? "No prompt before this one" : "No prompt after this one", false;
     }
-    const u64 at = cmds[static_cast<size_t>(to)].prompt - gone;  // (its row among the history's and the screen's)
-    v.scroll = at >= hist ? 0 : hist - at;
+    v.top_at(cmds[static_cast<size_t>(to)].prompt - gone);
     v.chosen = to;
     v.chosen_line = cmds[static_cast<size_t>(to)].prompt;
     v.selected = false;
@@ -3349,12 +3631,104 @@ bool TermTabs::select_output(TermView& v, std::string* why) {
     v.selecting = false;
     v.sel_line0 = m.output - gone, v.sel_col0 = 0;
     v.sel_line1 = end - 1 - gone, v.sel_col1 = t.cols();
-    const u64 top = hist - std::min(v.scroll, hist);
-    if (v.sel_line0 < top || v.sel_line0 >= top + t.rows()) v.scroll = v.sel_line0 >= hist ? 0 : hist - v.sel_line0;
+    // (Folded: its prompt's, which says so, selected; what is copied is all of it.)
+    u64 see = v.sel_line0;
+    v.blocks.update(t);
+    if (v.blocks.hidden(see))
+        if (u64 a = 0, b = 0; term_head_rows(t, static_cast<size_t>(which), &a, &b)) see = a;
+    if (const i64 row = v.index_row(see); row < 0 || row >= static_cast<i64>(t.rows())) v.top_at(see);
+    return true;
+}
+
+// (v.mu held.) A command as it is now: its line, its output, how it went.
+static void block_take(const TermView& v, size_t which, TermBlock* out) {
+    const Term& t = v.term;
+    const TermCommand& c = t.commands()[which];
+    *out = TermBlock{};
+    out->id = c.id;
+    out->line = term_command_line(t, c);
+    out->running = !c.ended;
+    out->exit = c.exit;
+    out->took_ns = c.took_ns();
+    u64 a = 0, b = 0;
+    if (term_output_rows(t, which, &a, &b, &out->cut)) out->text = term_lines_text(t, a, b);
+    if (const TermBlocks::Fold* f = v.blocks.find(c.id); f && f->filter) out->filter = f->filter->typed();
+}
+
+bool TermTabs::fold(TermView& v, std::string* why) {
+    std::lock_guard lock(v.mu);
+    if (!block_fold(v, 0, why)) return false;
+    if (v.vi.on) vi_settle(v);
+    return true;
+}
+
+u64 TermTabs::fold_long(TermView& v, u64 over) {
+    std::lock_guard lock(v.mu);
+    const u64 n = blocks_fold_long(v, over ? over : v.term.rows());
+    if (n && v.vi.on) vi_settle(v);
+    return n;
+}
+
+bool TermTabs::unfold_all(TermView& v) {
+    std::lock_guard lock(v.mu);
+    if (!v.blocks.any()) return false;
+    const u64 keep = v.vi.on ? vi_index(v.term, v.vi.line) : v.blocks.index(v.top_place());
+    blocks_change(v, keep, false, [&] { v.blocks.open_all(); });
+    if (v.vi.on) vi_settle(v);
+    return true;
+}
+
+bool TermTabs::block(TermView& v, TermBlock* out, std::string* why) {
+    std::lock_guard lock(v.mu);
+    const i64 which = block_at(v, why);
+    if (which < 0) return false;
+    block_take(v, static_cast<size_t>(which), out);
+    return true;
+}
+
+bool TermTabs::block_like(TermView& v, const std::string& line, u64 not_id, TermBlock* out) {
+    std::lock_guard lock(v.mu);
+    const std::deque<TermCommand>& cmds = v.term.commands();
+    u64 a = 0, b = 0;
+    for (size_t i = cmds.size(); i-- > 0;)
+        if (cmds[i].id != not_id && cmds[i].ended && term_command_line(v.term, cmds[i]) == line && term_output_rows(v.term, i, &a, &b)) {
+            block_take(v, i, out);
+            return true;
+        }
+    return false;
+}
+
+bool TermTabs::filter(TermView& v, u64 id, const std::string& typed, std::string* why) {
+    std::shared_ptr<const TermFilter> f;
+    if (!typed.empty() && !(f = TermFilter::make(typed, why))) return false;
+    std::lock_guard lock(v.mu);
+    const std::deque<TermCommand>& cmds = v.term.commands();
+    const auto it = std::ranges::find(cmds, id, &TermCommand::id);
+    u64 a = 0, b = 0;
+    if (it == cmds.end() || !term_head_rows(v.term, static_cast<size_t>(it - cmds.begin()), &a, &b)) return *why = "That command has gone from the history", false;
+    blocks_change(v, a, !f, [&] {
+        if (f) v.blocks.fold(id, f);
+        else v.blocks.open(id);
+    });
+    if (v.vi.on) vi_settle(v);
     return true;
 }
 
 // ---------------------------------------------------------------- for the tests
+
+// The blocks in the view: what is said at each prompt's right, "ROW text"
+// (a time as its unit alone: how long it took is not the same twice).
+std::string TermTabs::blocks_dump(TermView& v) {
+    std::lock_guard lock(v.mu);
+    std::string out;
+    if (v.term.commands().empty()) return "none";
+    v.blocks.update(v.term);
+    for (const BlockTag& g : block_tags(v, v.term.rows(), v.term.cols(), host_.command_times())) {
+        const std::string timed = g.took.empty() ? "" : g.fold.empty() ? "timed" : ", timed";
+        out += (out.empty() ? "" : " | ") + std::to_string(g.row) + " " + (g.fold.empty() ? "" : g.fold.substr(4)) + timed + (g.selected ? " selected" : "");
+    }
+    return out.empty() ? "nothing said" : out;
+}
 
 // Its commands as its shell marked them: "prompt ROW > ROW = CODE", rows
 // from the screen's top (less than 0: in the history); the one gone to
@@ -3413,7 +3787,7 @@ std::string TermTabs::dump(TermView& v) {
     if (host_.find_key(v.doc)) {
         std::vector<TermLit> found;
         const Term& t = v.term;
-        host_.find_lit(v.doc, (t.alt_screen() ? 0 : t.lines_gone()) + t.history() - v.scroll, t.rows(), t.cols(), t.alt_screen(), &found);
+        lit_rows(v, t.rows(), t.cols(), &found);
         for (const TermLit& m : found) out += " lit " + std::to_string(m.row) + ":" + std::to_string(m.col0) + "-" + std::to_string(m.col1) + (m.chosen ? "*" : "");
     }
     return out;
@@ -3487,6 +3861,7 @@ bool TermTabs::text_at(TermView& v, const std::string& text, float* x, float* y)
             *n = l < hist ? static_cast<u32>(std::min<size_t>(t.history_line(l).size(), t.cols())) : t.cols();
             return l < hist ? t.history_line(l).data() : &t.at(static_cast<u32>(l - hist), 0);
         };
+        u64 at_index = 0;
         u64 in_history = end;  // (the first found there, if none is on the screen)
         u32 history_col = 0;
         std::string line;
@@ -3509,10 +3884,13 @@ bool TermTabs::text_at(TermView& v, const std::string& text, float* x, float* y)
             const size_t at = line.find(text);
             if (at == std::string::npos) continue;
             const auto [r, c] = cell_of[at];
-            if (r >= hist) row = static_cast<u32>(r - hist), col = c, found = true;
+            if (r >= hist) at_index = r, col = c, found = true;
             else if (in_history == end) in_history = r, history_col = c;
         }
-        if (!found && in_history != end) row = 0, col = history_col, found = true, v.scroll = hist - in_history;
+        if (!found && in_history != end) at_index = in_history, col = history_col, found = true, v.top_at(at_index);
+        const i64 at_row = found ? v.index_row(at_index) : 0;  // (one a fold leaves out is nowhere)
+        if (at_row < 0 || at_row >= static_cast<i64>(t.rows())) return false;
+        row = static_cast<u32>(at_row);
     }
     if (!found || !v.cols) return false;
     const TabLooks tl = host_.looks();
@@ -3532,7 +3910,8 @@ bool TermTabs::lines(TermView& v, TermLines* out) {
     std::lock_guard lock(v.mu);
     const Term& t = v.term;
     const u64 hist = t.history(), n = hist + t.rows();
-    out->below = n - v.scroll;
+    const u64 last = v.row_index(t.rows() - 1);
+    out->below = last == ~0ull ? n : last + 1;
     if (t.generation() == out->gen && t.cols() == out->cols && t.alt_screen() == out->alt) return false;
     out->gen = t.generation();
     out->cols = t.cols();
@@ -3567,13 +3946,16 @@ bool TermTabs::lines(TermView& v, TermLines* out) {
 void TermTabs::view_line(TermView& v, u64 line, bool near_top) {
     std::lock_guard lock(v.mu);
     const Term& t = v.term;
-    const u64 hist = t.history(), first = t.alt_screen() ? 0 : t.lines_gone(), rows = t.rows();
+    const u64 first = t.alt_screen() ? 0 : t.lines_gone(), rows = t.rows();
     if (line == ~0ull || line < first) {
         v.scroll = 0;
-    } else if (const u64 at = line - first, top = hist - v.scroll; at < top || at >= top + rows) {
-        const u64 above = near_top ? std::min<u64>(2, rows / 4) : rows / 2;
-        const u64 want = at > above ? at - above : 0;
-        v.scroll = want >= hist ? 0 : hist - want;
+        return;
+    }
+    const u64 at = std::min(line - first, t.history() + rows - 1);
+    v.show_index(at);  // (a fold it is in opens)
+    if (const i64 row = v.index_row(at); row < 0 || row >= static_cast<i64>(rows)) {
+        const u64 above = near_top ? std::min<u64>(2, rows / 4) : rows / 2, place = v.blocks.places(at), deep = v.deep();
+        v.scroll = deep - std::min(place > above ? place - above : 0, deep);
     }
 }
 

@@ -316,7 +316,7 @@ void NoteLinksFeature::go_file(const std::string& path, const NoteLink& link, bo
 bool NoteLinksFeature::uses(u64 at) {
     const Doc* d = docs_.front_doc();
     const std::string in = d ? note_of(docs_.front_path()) : std::string();
-    if (in.empty()) return false;
+    if (in.empty() || docs_.front_cell()) return false;  // (in a cell: its code's uses, its language's server's to say)
     if (!notes_.index()) return true;
     const Note note = note_read(d->ed.buf.text(0, d->ed.buf.size()));
     const NoteLink* l = note_link_at(note, at);

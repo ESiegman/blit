@@ -47,6 +47,19 @@ static std::string tasks(const std::string& s) {
     }
     return out;
 }
+// What each word of a task's line says, and what is left of it.
+static std::string words(const std::string& s) {
+    std::string out;
+    for (const NoteTask& t : note_read(s).tasks) {
+        std::string says = t.text + " |";
+        for (const NoteTaskWord& w : t.words) says += " " + std::to_string(w.kind) + "<" + at(s, w.from, w.to) + ">";
+        for (const std::string& n : t.needs) says += " needs " + n;
+        if (t.effort) says += " " + std::to_string(t.effort) + " min";
+        if (t.streak >= 0) says += " " + std::to_string(t.streak) + " in a row";
+        add(out, says + " .." + at(s, t.end > 3 ? t.end - 3 : 0, t.end));
+    }
+    return out;
+}
 static std::string math(const std::string& s) {
     std::string out;
     for (const NoteMath& m : note_read(s).math) add(out, std::to_string(m.line) + (m.block ? "B " : " ") + m.tex + " <" + at(s, m.from, m.to) + ">");
@@ -139,6 +152,20 @@ static void test_tasks() {
     check("one under another", tasks("- [ ] a\n  - [ ] b\n\t- [x] c\n\n  - [ ] d\n"), "0+0 o a | 1+2 o b | 2+4 x c | 4+2 o d");
     check("due in the middle", tasks("- [ ] a due:2026-02-28 #x b\n- [ ] (due:2026-02-28)\n- [ ] due:2026-02-28."), "0+0 o a #x b @2026-02-28 | 1+0 o (due:2026-02-28) | 2+0 o . @2026-02-28");
     check("not a day", tasks("- [ ] a due:2026-02-30\n- [ ] b due:tomorrow\n- [ ] overdue:2026-01-01"), "0+0 o a due:2026-02-30 | 1+0 o b due:tomorrow | 2+0 o overdue:2026-01-01");
+    check("the words of one", words("- [ ] Scales every:day due:2026-01-20 done:2026-01-19 streak:12 effort:1h30m \r\n"), "Scales | 1<every:day> 0<due:2026-01-20> 2<done:2026-01-19> 3<streak:12> 6<effort:1h30m> 90 min 12 in a row ..30m");
+    check("in the middle, and a full stop", words("- [ ] Write id:lexer the needs:a,B/2 lexer (effort:2h), after:3days."), "Write the lexer (effort:2h),. | 4<id:lexer> 5<needs:a,B/2> 1<after:3days> needs a needs B/2 ..ys.");
+    check("the first of a kind, but all it needs", words("- [ ] a id:x id:y needs:p needs:q effort:5m effort:6m"), "a id:y effort:6m | 4<id:x> 5<needs:p> 5<needs:q> 6<effort:5m> needs p needs q 5 min ..:6m");
+    check("none of them", words("- [ ] every:fortnight every: after:monday needs:a,,b id:a+b effort:0m effort:long streak:-1 streak: done:today"), "every:fortnight every: after:monday needs:a,,b id:a+b effort:0m effort:long streak:-1 streak: done:today | ..day");
+    check("nothing else", words("- [ ] due:2026-01-20"), " | 0<due:2026-01-20> ..-20");
+    std::string rules;
+    for (const char* r : {"every:day", "every:2weeks", "Every:Month@31", "every:year@29", "every:mon,thu", "every:weekday", "after:10days", "every:sunday", "every:0days", "every:1000days", "every:month@32", "every:month@0", "every:day@3", "after:month@3", "every:mon,", "every:2mon", "every:weeksx", "every", "due:day"}) {
+        const std::optional<NoteRepeat> n = note_repeat(r);
+        rules += n ? std::to_string(n->n) + (n->after ? "a" : "e") + std::to_string(n->unit) + "/" + std::to_string(n->days) + "/" + std::to_string(n->on) + " " : "- ";
+    }
+    check("how they repeat", rules, "1e0/0/0 2e1/0/0 1e2/0/31 1e3/0/29 1e4/18/0 1e4/62/0 10a0/0/0 1e4/1/0 - - - - - - - - - - - ");
+    std::string efforts;
+    for (const char* e : {"45m", "2h", "1h30m", "1.5h", "0.25h", "90min", "1h30", "h", "1.h", "30m1h", "1h1h", "99999h", "", "-1h"}) efforts += std::to_string(note_effort(e)) + " ";
+    check("efforts", efforts, "45 120 90 90 15 90 0 0 0 0 0 0 0 0 ");
     check("in a quote", tasks("> - [ ] a\n> - [x] b"), "0+0 o a | 1+0 x b");
     check("not tasks", tasks("- [] a\n- [y] b\n[ ] c\n- [ ](x)\n    \n```\n- [ ] d\n```"), "");
     check("empty", tasks("- [ ]\n- [x] "), "0+0 o  | 1+0 x ");

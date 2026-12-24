@@ -281,6 +281,7 @@ struct Config {
     bool lsp_uses = true;            // the other uses of the symbol at the cursor marked, once it has rested
     bool spell = true;               // the words of comments, strings and prose checked, in English (appspell.cpp)
     bool update_check = true;        // the latest release looked for at the start, once a day (appupdate.cpp)
+    int perf_cache_line = 0;         // a cache line's bytes, for which fields share one (0: this machine's)
     bool perf_hud = false;           // the performance HUD over the window: frame times, each subsystem's share, the memory (appperfhud.cpp)
     bool crash_reports = false;      // a crash of blit's own written down where only this machine has it, and offered at the next start (crash.cpp)
     bool update_auto = true;         // and a newer one installed without asking, where blit was installed to update itself (appupdate.cpp)
@@ -315,6 +316,10 @@ struct Config {
     // What a terminal's program may do to the clipboard (OSC 52, as tmux
     // and Vim over ssh set it): "allow" (and say so), "ask" first, "off".
     std::string term_osc52 = "allow";
+    // How long each command took said beside its prompt; an output of more lines
+    // than this folded as its command ends, if it did well (0: none is).
+    bool term_command_times = true;
+    int term_fold_over = 0;
     int term_scrollback = 10000;  // lines a terminal keeps above its screen (terminal.scrollback)
     // commands.fpga, .hdl, .mcu, .esp32, .stm32, .gpu, .matlab: each kind's
     // commands offered when the project has that kind ("auto"), always
@@ -329,6 +334,9 @@ struct Config {
     bool term_env_preset = true;
     bool term_env_run = true;
     bool term_env_file = true;
+    std::string farm_coordinator;               // the board farm's address, as labgrid-client's -x has it ("": as it is set up itself) (appfarm.cpp)
+    int farm_lease_minutes = 120;               // how long a farm's board is reserved for, where that has a length (Jumpstarter)
+    std::vector<std::string> debug_bundle_leave_out;  // words left out of a debug bundle besides the secrets blit finds (appbundle.cpp)
     std::vector<std::string> devices_machines;  // more machines whose hardware the Devices tab lists, as ssh names them (appdevices.cpp)
     bool flash_dump_look = true;      // a connected board's flash looked at for a crash dump nobody has read (appflashdump.cpp)
     int flash_rated_erases = 100000;  // how many erases a sector of flash is rated for: what its wear is measured against (appflashwear.cpp)
@@ -379,6 +387,7 @@ struct Config {
     // [debug], [test], [python], [docs], [matlab]
     bool debug_registers = false;     // a board's registers after the lines that name them (asked for: reading them is the board's business)
     bool debug_inline_values = true;  // while stopped, the values of the variables a line names after its end
+    std::string debug_precision_path;  // the folders of the Valgrinds that have a precision checker (Herbgrind, Verrou), a colon between, on the program's machine; "" those on PATH
     bool debug_debuginfod = true;     // gdb fetches the debug info and sources a library lacks from the servers DEBUGINFOD_URLS names (where it names any)
     int test_repeat = 100;            // "Run the test until it fails": how many runs at most
     int test_jobs = 0;                // CTest's tests run at once (ctest -j): 0, as many as the machine has cores; 1, one at a time (tests that share state)
@@ -391,6 +400,7 @@ struct Config {
     std::string python_pytest_args;   // more words for pytest, each run of the Tests tab's (-x, -k EXPR, -p PLUGIN, --maxfail=2...)
     bool python_strip_outputs = false;  // a notebook saved without its cells' outputs and counts (they stay in the view until it is opened again)
     std::vector<std::string> compiler_builds;  // builds of a compiler kept away from its source, for its definition files' generated code (compdefs.hpp) and its test suites in the Tests tab (lit's, DejaGnu's): each setting's added (a relative one the open folder's)
+    std::vector<std::string> check_rules;  // folders (or files) of rules shared between projects, for "Check the code against its rules" (rulecheck.hpp): each setting's added
     std::vector<std::string> docs_hosts;  // more hosts whose pages open in the Docs tab (appdocs.cpp has the built-in ones)
     std::string docs_packs;  // the index of CMSIS-Packs (apppacks.cpp): empty, Arm's (www.keil.com/pack/index.pidx)
     std::vector<std::string> docs_pdfs;  // the document library's folders (doclib.hpp): each setting's added (a relative one the working folder's)
@@ -410,6 +420,7 @@ struct Config {
     bool working_set = true;  // the files and places visited on each branch kept, and brought back on switching to it
     bool change_coupling = true;  // the status bar says what the file in front usually changes with, by git's history
     bool config_status = true;  // the status bar says whether blit's own configuration, where it is in a git repository, is committed and pushed
+    bool recount_patches = true;  // a patch file's hunk headings made to count their lines as it is saved
     bool secret_scan = true;  // a commit from the Git tab looks at what it takes for keys and tokens first, and asks before committing one
     bool git_blame_ignore_revs = true;  // blame passes over the commits a repository's .git-blame-ignore-revs names
     // The kind of server origin is on, for links to lines, pull requests and
@@ -418,6 +429,10 @@ struct Config {
     // and per host (git.forges["git.example.edu"] = "gitlab"), over it.
     std::string git_forge = "auto";
     std::map<std::string, std::string> git_forges;
+    // Where a host's pages are, for a Gitea or a Forgejo whose origin does
+    // not say (an ssh one, its pages on another port or under a folder):
+    // git.forge_urls["git.example.edu"] = "https://git.example.edu:3000".
+    std::map<std::string, std::string> git_forge_urls;
 
     // [panel]
     bool panel_open = false;  // show the side panel when blit starts

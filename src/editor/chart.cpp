@@ -463,4 +463,21 @@ bool chart_layout(const Chart& c, const DiagramStyle& style, float w, float h, D
     return true;
 }
 
+bool chart_picture(const Chart& c, const ChartLooks& looks, int w, int h, std::stop_token stop, ChartFrame* frame, std::vector<u8>* rgba, std::string* err) {
+    DiagramFont font;
+    font.open(looks.font_path, looks.font_index, font_fallbacks());
+    DiagramStyle st;
+    st.font = &font;
+    st.size = looks.size;
+    st.palette = looks.pal;
+    st.stop = stop;
+    Drawing d;
+    if (!chart_layout(c, st, static_cast<float>(w) / looks.density, static_cast<float>(h) / looks.density, &d, frame, err)) return false;
+    if (stop.stop_requested()) return false;
+    RasterImage img(w, h);
+    diagram_paint(d, looks.density, font, &img);
+    *rgba = std::move(img.pixels());
+    return true;
+}
+
 }  // namespace blit

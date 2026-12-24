@@ -155,6 +155,21 @@ def test_a_value_in_its_own_view(t):
         t.check(a + "its members", members, ["a", "value", "next", "value", "next", "value", "next", "prev (shown already)", "prev (shown already)", "prev"])
 
 
+def test_a_view_of_its_own_with_the_scripts_debugged(t):
+    # blit's own scripts debugged beside the program: a breakpoint in the
+    # view does not stop there (the debugger is showing what it gives), and
+    # the debug console says why.
+    setup(t)
+    here(t, "links.c", "cc", "-g", "-O0", "-o", "links", "links.c")
+    t.init(INIT + RING_VIEW)
+    line = (INIT + RING_VIEW)[: (INIT + RING_VIEW).index("  return {")].count("\n") + 1
+    P = "debug:program=" + t.path("here/links") + ";break:23;key:F5;debugwait:stopped;open:" + t.env["BLIT_INIT"] + ";break:%d;" % line
+    P += "command:Debug init.lua and the plugins;debugwait:answers;debugdump;debugpanel;debugpick:sessions:2;debugwait:stopped;open:" + t.path("here/links.c") + ";key:cmd+P;text::22:17;key:Return;"
+    out = t.once(P + "command:Show the value at the cursor in its own view;messagewait:r: ;mdwait;debugpanel;debugpick:sessions:2;debugdump", t.path("here/links.c"), size="1600x900")
+    t.check("both at once", [l for l in out if l.startswith("sessions: ")][0], "sessions: *blit's scripts running, links stopped; running")
+    t.check("shown as ever", [l for l in out if l.startswith("blit: r:")], ["blit: r: 3 rows"])
+    t.check("and why it did not stop", out[-1].partition("; output: ")[2], "not stopped at init.lua:%d: blit was in the middle of showing what it gives, and cannot wait there" % line)
+
 def test_a_linked_list_as_a_graph(t):
     # A list's nodes, each once, and the links between them (forward and back).
     setup(t)
@@ -1820,20 +1835,21 @@ def test_sanitizer_report(t):
 
 def test_the_debug_state_saved_to_share(t):
     # Stopped at a breakpoint, the debug state saved as one file: a tar.gz
-    # with the Debug tab as text (the stack, the variables), the breakpoints
-    # and a README saying what it is.
+    # with the stop's threads, stack and variables, the breakpoints and a
+    # README saying what it is. (Opened again, and what is left out of it:
+    # tests/drive/debugbundle.py.)
     import tarfile
     setup(t)
     P = program(t)
     dest = t.path("bundle.tar.gz")
-    got = run(t, P + ";break:8;key:F5;debugwait:stopped;command:Save the debug state as a bundle to share…;key:cmd+a;text:%s;key:Return;messagewait:Saved the debug state" % dest)
+    got = run(t, P + ";break:8;key:F5;debugwait:stopped;command:Save the debug state as a bundle to share…;key:Return;key:cmd+a;text:%s;key:Return;messagewait:Saved the debug state" % dest)
     t.check("said", "Saved the debug state in @/bundle.tar.gz" in got, True)
     with tarfile.open(dest) as tar:
-        names = sorted(n.split("/", 1)[1] for n in tar.getnames() if "/" in n)
-        tab = tar.extractfile([m for m in tar.getmembers() if m.name.endswith("/debug-tab.txt")][0]).read().decode()
-        marks = tar.extractfile([m for m in tar.getmembers() if m.name.endswith("/breakpoints-and-watches.txt")][0]).read().decode()
-    t.check("its files", [n for n in names if n in ("README.txt", "debug-tab.txt", "breakpoints-and-watches.txt", "messages.txt")], ["README.txt", "breakpoints-and-watches.txt", "debug-tab.txt", "messages.txt"])
-    t.check("the stack and the variables in the Debug tab's text", ("square" in tab, "x" in tab), (True, True))
+        wanted = ["README.txt", "breakpoints-and-watches.txt", "bundle.json", "logs/messages.txt", "stop.json", "stop.txt"]
+        t.check("its files", sorted(n for n in tar.getnames() if n in wanted), wanted)
+        stop = tar.extractfile("stop.txt").read().decode()
+        marks = tar.extractfile("breakpoints-and-watches.txt").read().decode()
+    t.check("the stack and the variables", ("square" in stop, re.search(r"^ *x = ", stop, re.M) is not None), (True, True))
     t.check("the breakpoint, its line counted from 1", [os.path.basename(l) for l in marks.splitlines() if l.startswith("breakpoint ")], ["count.c:8"])
 
 

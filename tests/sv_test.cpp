@@ -15,6 +15,7 @@
 #include "svregress.hpp"
 #include "svuvm.hpp"
 #include "svxtrace.hpp"
+#include "yaml.hpp"
 
 using namespace blit;
 

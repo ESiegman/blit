@@ -5,6 +5,7 @@
 // (Each area's block: appcommands.hpp, BLIT_COMMANDS.)
 #include <SDL3/SDL.h>
 
+#include <algorithm>
 #include <string>
 #include <vector>
 
@@ -13,11 +14,15 @@
 #include "appcontainer.hpp"
 #include "appcontainers.hpp"
 #include "appforward.hpp"
+#include "appgit.hpp"
+#include "appgitea.hpp"
 #include "appmachine.hpp"
 #include "appdiskuse.hpp"
 #include "appremote.hpp"
 #include "appshare.hpp"
 #include "appslurm.hpp"
+#include "giteaapi.hpp"
+#include "strutil.hpp"
 #include "tokens.hpp"
 
 namespace blit {
@@ -69,8 +74,11 @@ namespace {
 std::vector<std::string> token_names() {
     std::vector<std::string> out;
     for (const TokenKind& t : token_kinds()) out.push_back(std::string(t.name) + "  (" + t.env + ")");
+    out.push_back("Gitea or Forgejo (pull requests, Actions runs)  (one for each server)");
     return out;
 }
+
+std::string trimmed(const std::string& typed) { return std::string(str_trim(typed, " \n\r")); }
 
 }  // namespace
 
@@ -78,18 +86,35 @@ std::vector<std::string> token_names() {
 // "token:NAME" and handed to the tool in its environment from then on.
 void App::tokens_keep_pick() {
     find_choose_item("Keep which token in the keychain", token_names(), [this](int i) {
-        if (i < 0 || static_cast<size_t>(i) >= token_kinds().size()) return;
+        if (i < 0) return;
+        if (static_cast<size_t>(i) >= token_kinds().size()) return server_token_ask("The server the token is for", [this](const std::string& address) {
+            find_ask_hidden("Token of " + address + " (hidden as it is typed)", [this, address](const std::string& typed) {
+                std::string value = trimmed(typed), why;
+                if (value.empty()) return notify("No token given: nothing kept");
+                if (!server_token_keep(address, value, &why)) notify("Not kept in the keychain: " + why, 1);
+                else notify("The token of " + address + " kept in the keychain: blit signs in there with it from now on");
+                std::fill(value.begin(), value.end(), '\0');
+            });
+        });
         const TokenKind& t = token_kinds()[static_cast<size_t>(i)];
         find_ask_hidden(std::string(t.env) + " (hidden as it is typed)", [this, &t](const std::string& typed) {
-            std::string value = typed;
-            while (!value.empty() && (value.back() == ' ' || value.back() == '\n' || value.back() == '\r')) value.pop_back();
-            while (!value.empty() && value.front() == ' ') value.erase(0, 1);
+            std::string value = trimmed(typed);
             if (value.empty()) return notify("No token given: nothing kept");
             std::string why;
             if (!token_keep(t, value, &why)) notify("Not kept in the keychain: " + why, 1);
             else notify(std::string(t.env) + " kept in the keychain: " + t.program + " is given it from now on");
             std::fill(value.begin(), value.end(), '\0');
         });
+    });
+}
+
+// Which Gitea or Forgejo: origin's, there to start with, or the one typed.
+void App::server_token_ask(const std::string& prompt, std::function<void(const std::string& address)> then) {
+    const std::string here = git().forge() == "gitea" ? gitea().address() : std::string();
+    find_choose(kFindInput, prompt, here.empty() ? "https://" : here, [this, then = std::move(then)](const std::string& typed) {
+        const std::string address = gitea_address(typed);
+        if (address.empty()) return notify("Not a server's address: " + typed, 1);
+        then(address);
     });
 }
 
@@ -102,6 +127,11 @@ void App::tokens_forget_pick() {
             if (std::string why; !token_forget(t, &why)) notify("Not forgotten: " + why, 1);
             else gone.push_back(t.env);
         }
+        if (std::ranges::any_of(some, [](int i) { return static_cast<size_t>(i) >= token_kinds().size(); }))
+            server_token_ask("The server whose token to forget", [this](const std::string& address) {
+                if (std::string why; !server_token_forget(address, &why)) notify("Not forgotten: " + why, 1);
+                else notify("The token of " + address + " is no longer kept in the keychain");
+            });
         if (!gone.empty()) notify(files_said(gone) + (gone.size() == 1 ? " is" : " are") + " no longer kept in the keychain");
     });
 }

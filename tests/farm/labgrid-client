@@ -1,0 +1,89 @@
+#!/usr/bin/env python3
+"""A stand-in for labgrid-client (26.1): its places in $FARM/places.json,
+what it was asked in $FARM/log. It says what the real one says for each."""
+
+import json
+import os
+import sys
+
+D = os.environ["FARM"]
+args = sys.argv[1:]
+with open(D + "/log", "a") as f:
+    f.write("labgrid-client " + " ".join(args) + "\n")
+ME = "vm/dev"
+S = json.load(open(D + "/places.json"))
+
+
+def keep():
+    json.dump(S, open(D + "/places.json", "w"))
+
+
+def fail(why):
+    print("labgrid-client: error: " + why, file=sys.stderr)
+    sys.exit(1)
+
+
+place = coordinator = None
+while args and args[0].startswith("-"):
+    o = args.pop(0)
+    if o == "-p":
+        place = args.pop(0)
+    elif o == "-x":
+        coordinator = args.pop(0)
+if S.get("away"):
+    print("Server error: Error: Could not connect to coordinator", file=sys.stderr)
+    sys.exit(1)
+cmd = args.pop(0)
+places = S["places"]
+if cmd == "places":
+    for n, p in sorted(places.items()):
+        print("Place '%s':" % n)
+        if p.get("aliases"):
+            print("  aliases: " + p["aliases"])
+        if p.get("comment"):
+            print("  comment: " + p["comment"])
+        if p.get("tags"):
+            print("  tags: " + p["tags"])
+        print("  matches:\n    labhost/%s/*" % n)
+        print("  acquired: %s\n  acquired resources:" % p.get("who"))
+        if p.get("who"):
+            for r in ("NetworkPowerPort", "NetworkSerialPort"):
+                print("    labhost/%s/%s/%s" % (n, r, r))
+        print("  created: 2026-12-23 21:22:17.258370\n  changed: 2026-12-23 21:40:55.025474")
+elif cmd == "reservations":
+    for t, r in S.get("reservations", {}).items():
+        print("Reservation '%s':\n  owner: %s\n  id:    %s\n  state: %s\n  filters:\n    main: name=%s" % (t, r["owner"], t, r["state"], r["name"]))
+elif cmd == "reserve":
+    S["reservations"] = {"GSWD3HVHAP": {"owner": ME, "state": "waiting", "name": args[-1].split("=")[1]}}
+    keep()
+    print("export LG_TOKEN=GSWD3HVHAP")
+elif cmd == "wait":
+    # (Whoever had it lets go.)
+    n = S["reservations"][args[0]]["name"]
+    places[n]["who"] = None
+    del S["reservations"][args[0]]
+    keep()
+elif cmd == "cancel-reservation":
+    S["reservations"].pop(args[0], None)
+    keep()
+elif cmd == "acquire":
+    if places[place].get("who"):
+        fail("place %s is already acquired by %s" % (place, places[place]["who"]))
+    places[place]["who"] = ME
+    keep()
+    print("acquired place " + place)
+elif places[place].get("who") != ME:
+    fail("place %s is not acquired by your user, acquired by %s" % (place, places[place].get("who")))
+elif cmd == "release":
+    places[place]["who"] = None
+    keep()
+    print("released place " + place)
+elif cmd == "power":
+    if S.get("pdu_broken"):
+        fail("remote power switch pdu.example did not answer")
+elif cmd == "console":
+    print("connecting to NetworkSerialPort\nboot: hello from " + place)
+elif cmd == "bootstrap":
+    print("wrote " + os.path.basename(args[0]))
+else:
+    fail("no such command: " + cmd)

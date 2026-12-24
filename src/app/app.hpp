@@ -56,6 +56,8 @@
 #include "vimpattern.hpp"
 #include "wrap.hpp"
 
+struct lua_State;
+
 namespace blit {
 
 
@@ -67,16 +69,19 @@ struct TextBox;       // textbox.hpp
 struct FileList;
 struct HdlIndex;
 struct StructLayout;  // hexrows.hpp
+struct HexLit;
 class UlpFeature;
 class SpiceFeature;
 class WokwiFeature;
 class DevicesFeature;
+class FarmFeature;
 class DeviceDesk;
 class ProfileFeature;
 class AsmFeature;
 class MutationFeature;
 class KicadFeature;
 class KicadProbeFeature;
+class CxxLayoutFeature;
 class DevicetreeFeature;
 class CxxToolsFeature;
 class CppDepthFeature;
@@ -101,10 +106,14 @@ class IocFeature;
 class FpgaUseFeature;
 class ContainersFeature;
 class SlurmFeature;
+class GiteaServer;
+class GitHubServer;
 class GitLabFeature;
 class GpuDumpFeature;
 class JsonTreeFeature;
+class MessagesFeature;
 class IlaFeature;
+class AudioFeature;
 class BinaryFeature;
 class BusRegsFeature;
 class TrigFeature;
@@ -114,6 +123,7 @@ class DesignGraphFeature;
 class CheckpointFeature;
 class CosimFeature;
 class SimDebugFeature;
+class ScriptDebugFeature;
 class CiFeature;
 class FolderCompareFeature;
 class BoardActionsFeature;
@@ -151,17 +161,25 @@ class FwImageFeature;
 class VariantFeature;
 class CmdBenchFeature;
 class ScratchFeature;
+class BookmarksFeature;
+class MacrosFeature;
 class DocCommentFeature;
 class ExitsFeature;
+class ScriptMarksFeature;
+class ScriptDocsFeature;
 class IrFeature;
 class IrGraphFeature;
 class MemmapFeature;
 class HandoffFeature;
 class PassesFeature;
+class ExpandFeature;
+class ConceptFeature;
 class SigSyncFeature;
+class SpeedFeature;
 class SqlFeature;
 class EditorConfigFeature;
 class PyImportsFeature;
+class RegexEnginesFeature;
 class DevDocsFeature;
 class OwnCrashFeature;
 class CrashFeature;
@@ -210,6 +228,7 @@ class CompDefsFeature;
 class TodosFeature;
 class PyAsyncFeature;
 class MisraFeature;
+class RuleCheckFeature;
 class HdlPkgFeature;
 class UsbDescFeature;
 class SecretsFeature;
@@ -229,12 +248,15 @@ class NotebookFeature;
 class PrFeature;
 class GitFeature;
 class GitMoreFeature;
+class GitAbsorbFeature;
+class RangeDiffFeature;
 class WorksetFeature;
 class UpdateFeature;
 class InstallFeature;
 class MachineFeature;
 class DiskFeature;
 class PdfFeature;
+class PcapFeature;
 class TableFeature;
 class InstanceFeature;
 class ShareFeature;
@@ -259,12 +281,15 @@ class LeaderFeature;
 class DesktopFeature;
 class LspFeature;
 class DebugDataFeature;
+class BundleFeature;
+class PrecisionFeature;
 class DebugFeature;
 class TermsFeature;
 class FindFeature;
 class SnippetsFeature;
 class VimFeature;
 struct FindBox;
+struct ListPreview;  // (findbox.hpp)
 class PluginsFeature;
 class StudioFeature;
 struct ScriptUi;
@@ -616,7 +641,7 @@ private:
     void carets_from_visual();
     void caret_click(float x, float y, bool drag);
     std::string carets_text() const;
-    void carets_paste(const std::string& text);
+    void carets_paste(const std::string& text, bool fit = false);
     std::vector<std::pair<u64, u64>> carets_chosen();  // what each caret has selected (BufferAccess::front_chosen)
     bool text_changes(const std::vector<TextChange>& changes, const std::vector<u64>& carets);  // (BufferAccess::front_changes)
     std::string caret_dump() const;
@@ -637,6 +662,10 @@ private:
     void sync_syntax();
     void settle_syntax();
     std::string file_language() const;
+    const std::vector<LspCell>& doc_cells(Doc& d) const;  // (BufferAccess has these three)
+    const LspCell* front_cell() const;
+    std::string code_language() const;
+    bool code_around(u64 at, u64* lo, u64* hi) const;
     void want_grammars();
     void sync_grammars();
     void grammar_install();  // the grammar of the file in front's language, fetched and built (a command)
@@ -689,6 +718,7 @@ private:
     // as a picture in a tab of its own; h j k l choose a cell, Enter goes
     // into a submodule and Backspace back out, gd to a cell's source.
     // The binary inspector (appbinary.cpp): programs, libraries, object files, archives, firmware images; where their bytes are; two compared.
+    // Sound files as signals: their waveform and spectrogram (appaudio.cpp).
     // The flash read back, MCUboot's images, a heap trace's call sites (appfwimage.cpp).
     // Device actions without a debug session (appactions.cpp).
     // Static stack depth from GCC's call graphs and stack usage files (appstack.cpp).
@@ -849,7 +879,7 @@ private:
     // signs in the gutter, the servers' problems in the Problems tab.
     void open_url(const std::string& url);  // with the system's opener (a test run says it instead)
     u32 script_gutter(const Doc& d, u64 line);  // a plugin's sign beside the line (blit.mark's sign), 0: none
-    u64 script_gutter_gen() const;              // counts up whenever a sign may have come or gone
+    u64 script_gutter_gen();              // counts up whenever a sign may have come or gone
     bool script_sign_click(const SDL_MouseButtonEvent& b);  // SignClick, for the line whose sign was clicked
     void lsp_go_problem(size_t i);  // (apppanel.cpp) the language servers' problem i, counted across files
 
@@ -932,6 +962,12 @@ private:
     // The box as a picker for a script (input: a line to type, no list).
     void find_pick(std::vector<std::string> items, const std::string& prompt, bool input, const std::string& typed);
     void find_drop_script();
+    void find_preview_own();  // a script's picker with a preview of the row chosen
+    void find_preview_given(ListPreview p);
+    i64 find_pick_at() const;
+    void script_preview(bool from_script = false);  // the row chosen in a script's picker, its preview asked for (appluaask.cpp)
+    void script_preview_done(u64 asking, lua_State* L, int i);
+    bool script_snippet(u64 id, i64 stop, const ScriptSnippetAsk& ask, std::string* body);
     void find_resume();  // "Reopen the last finder": as it was shut, what was typed and the row it was on  // a script's picker that is open shuts
     // A question ssh asks while connecting (remote.hpp), in the box: hidden as
     // it is typed if it is secret. The box open before it comes back after.
@@ -947,6 +983,7 @@ private:
     // A line asked for that is hidden as it is typed (a token): never shown, dumped or kept once answered.
     void find_ask_hidden(const std::string& prompt, std::function<void(const std::string&)> chose);
     void tokens_keep_pick();    // "Keep a token in the keychain…" (appcommands_remote.cpp)
+    void server_token_ask(const std::string& prompt, std::function<void(const std::string& address)> then);  // (which Gitea or Forgejo it is of)
     void tokens_forget_pick();  // "Forget a token kept in the keychain…"
     void find_choose_item(const std::string& prompt, std::vector<std::string> items, std::function<void(int)> chose, const std::string& typed = {});
     void find_ask_footer(const std::string& question, bool warning = false);  // (warning: what went wrong, not a question)
@@ -1278,8 +1315,25 @@ private:
         std::string text;
         bool linewise = false;
         i64 when = 0;
+        bool blockwise = false;  // (yanked as a rectangle)
     };
     std::vector<ClipEntry> clip_hist_;
+    // The paste last made (Cmd+V, one from the history, Vim's puts), for
+    // "Paste the copy before, in its place": while the text is as it left it
+    // (`revision`), what went in is taken out again (Editor::retake: `point`
+    // is the save_point() before it) and another copy put there by `put`
+    // (`fit`: its lines moved to where that place is indented). The copies
+    // are those of the history as they were at the first change, with what
+    // was pasted among them (`first`, `was`: it goes back in as it went in).
+    struct PasteLast {
+        u64 doc = 0, revision = 0, point = 0;
+        std::function<void(Doc&, const ClipEntry&, bool fit)> put;
+        std::function<ClipEntry()> was;
+        std::vector<ClipEntry> copies;  // (empty: not changed yet)
+        size_t at = 0, first = 0;
+    } paste_last_;
+    void paste_text(Doc& d, const std::string& text);  // text pasted at its carets, or over what they have selected
+    bool paste_other(i64 by);  // what was just pasted changed for the copy so many before it (after it: by > 0); false: there is none
     std::string primary_last_;
     std::string clip_owned_;  // (what blit last put on the clipboard: handed over at quit)
     std::string clip_own_picture_, clip_own_file_;  // (and what is on it besides text: the tests)
@@ -1290,12 +1344,12 @@ private:
     std::string clip_picture();  // a picture on it, as its file's bytes ("" none)
     std::string clip_file();     // the first file here copied in a file manager ("" none)
     bool picture_dropped(const std::string& file, float x, float y);  // a picture's file onto a Markdown file's text: put into it (apppicturelink.hpp)
-    void clip_note(const std::string& text, bool linewise);
+    void clip_note(const std::string& text, bool linewise, bool blockwise = false);
     void clip_history_show();
     void clip_primary_note();      // what is selected now, as the PRIMARY selection
     bool clip_primary_paste(u64 at);  // the middle button: PRIMARY pasted there
     void clip_handoff();
-    void paste_prepare(const Doc& d, std::string* text, u64 at);  // (Cmd+V: prompts off, lines to the cursor's indentation)
+    void paste_prepare(const Doc& d, std::string* text, u64 at, bool fit = false);  // (Cmd+V: prompts off, lines to the cursor's indentation where the settings say so, or `fit`)
     // Numbers (appnumber.cpp): a literal's bases in the hover, its base cycled, a calculator.
     // Encodings (appencoding.cpp): a file not in UTF-8 read as its encoding
     // says and written back in it; the status bar's encoding, and a change.
@@ -1304,6 +1358,10 @@ private:
     bool hex_save(Doc& d, std::string* err);
     void hex_goto();
     void hex_to(u64 byte);  // the cursor put on it
+    Doc* hex_doc(const std::string& path);  // the hex view open on a file (null: none)
+    std::string hex_file(u64 doc);
+    u64 hex_cursor(u64 doc);
+    void hex_light(u64 doc, const HexLit& lit, bool go);  // (viewaccess.hpp)
     void hex_struct(const std::string& spec);
     bool struct_layout(const std::string& spec, const std::string& near, StructLayout* out, std::string* why);  // (a name looked for in the tabs, then the project)
     // "Pipe the selection to…" (apppipe.cpp): the selection to the
@@ -1991,6 +2049,7 @@ private:
     MutationFeature& mutation();
     KicadFeature& kicad();
     KicadProbeFeature& kicad_probe();
+    CxxLayoutFeature& cxx_layouts();
     DevicetreeFeature& devicetree();
     CxxToolsFeature& cxx_tools();
     CppDepthFeature& cpp_depth();
@@ -2013,12 +2072,16 @@ private:
     FloorplanFeature& floorplan();
     NetlistFeature& netlist();
     BinaryFeature& binary();
+    AudioFeature& audio();
     FpgaUseFeature& fpga_use();
     ContainersFeature& container_tabs();
     SlurmFeature& slurm();
+    GiteaServer& gitea();
+    GitHubServer& github();
     GitLabFeature& gitlab();
     GpuDumpFeature& gpu_dumps();
     JsonTreeFeature& json_trees();
+    MessagesFeature& messages();
     IlaFeature& ila();
     BusRegsFeature& bus_regs();
     TrigFeature& triggers();
@@ -2028,6 +2091,7 @@ private:
     CheckpointFeature& checkpoints();
     CosimFeature& cosim();
     SimDebugFeature& sim_debug();
+    ScriptDebugFeature& script_debug();  // blit's own scripts debugged, their events traced (appscriptdebug.hpp)
     CiFeature& ci();
     FolderCompareFeature& folder_cmp();
     BoardActionsFeature& board_tools();
@@ -2064,17 +2128,25 @@ private:
     VariantFeature& variants();
     CmdBenchFeature& cmd_bench();
     ScratchFeature& scratch();
+    BookmarksFeature& bookmarks();
+    MacrosFeature& macros();
     DocCommentFeature& doc_comments();
     ExitsFeature& exits();
+    ScriptMarksFeature& script_marks();
+    ScriptDocsFeature& script_docs();
     IrFeature& ir();
     IrGraphFeature& ir_graphs();
     MemmapFeature& memory_maps();
     HandoffFeature& handoffs();
     PassesFeature& passes();
+    ExpandFeature& expander();
+    ConceptFeature& concept_failures();
     SigSyncFeature& signatures();
+    SpeedFeature& speed();  // slow loops and shared cache lines, marked (appspeed.cpp)
     SqlFeature& sql();            // (appsql.hpp: .sql files run on their databases, checked and completed)
     EditorConfigFeature& editorconfig();
     PyImportsFeature& py_imports();
+    RegexEnginesFeature& regex_engines();  // (not regexengines.hpp's: the command that tries them)
     DevDocsFeature& dev_docs();
     OwnCrashFeature& own_crashes();
     CrashFeature& crash_decode();
@@ -2087,11 +2159,14 @@ private:
     BramFeature& bram();
     FlashLayoutFeature& flash_layout();
     DebugDataFeature& debug_data();
+    BundleFeature& bundles();      // debug bundles (appbundle.cpp)
+    PrecisionFeature& precision();
     Ppk2Feature& ppk2();
     ScpiFeature& scpi();
     OscilloscopeFeature& oscilloscope();
     RailsFeature& rails();
     DevicesFeature& device_list();  // the Devices tab (appdevices.cpp)
+    FarmFeature& farm();           // the Board farm tab (appfarm.cpp)
     DeviceDesk& device_desk();      // who has each device (devicedesk.hpp)
     CanFeature& can_bus();
     DeviceUpdateFeature& device_updates();
@@ -2126,6 +2201,7 @@ private:
     TodosFeature& todos();
     PyAsyncFeature& pyasync();
     MisraFeature& misra();
+    RuleCheckFeature& rule_checks();
     HdlPkgFeature& hdl_pkg();
     UsbDescFeature& usb_desc();
     SecretsFeature& secrets();
@@ -2145,12 +2221,15 @@ private:
     PrFeature& prs();
     GitFeature& git();
     GitMoreFeature& git_more();
+    GitAbsorbFeature& git_absorb();
+    RangeDiffFeature& range_diff();
     WorksetFeature& workset();
     UpdateFeature& updates();
     InstallFeature& installs();
     MachineFeature& machine();
     DiskFeature& disk_use();
     PdfFeature& pdfs();
+    PcapFeature& captures();
     TableFeature& tables();
     InstanceFeature& instances();
     ShareFeature& sharing();
@@ -2484,7 +2563,7 @@ private:
     void drag_drop();
     void drag_cancel();  // every drag ends where it is, nothing dropped
     void wheel_pane(const SDL_MouseWheelEvent& w);
-    void forget_doc(const Doc* d);  // a document is about to go: nothing may still point at it
+    void forget_doc(Doc* d);  // a document is about to go: nothing may still point at it
     void layout_pane(FrameDesc& fd, bool focused);
 
     // Line numbers (apptabs.cpp).
@@ -2713,10 +2792,12 @@ public:
         kNeedJson = 1u << 13,    // a JSON file in front
         kNeedDb = 1u << 14,      // a database's tables in front
         kNeedCsv = 1u << 15,     // a CSV or TSV file in front (as a table or as text)
+        kNeedCapture = 1u << 23, // a packet capture in front
         kNeedPicture = 1u << 16, // a picture in front
         kNeedSerial = 1u << 17,  // a serial port's tab open
         kNeedStream = 1u << 18,  // a serial port's or an RTT channel's tab open
         kNeedSql = 1u << 21,     // a .sql file in front
+        kNeedArrays = 1u << 23,  // a file of arrays in front (netCDF, HDF5, Zarr)
         kNeedText = 1u << 19,    // a tab with text of its own in front (not a terminal, a picture, a PDF ...)
     };
     u32 command_needs(std::string_view title) const;  // (0: offered wherever; a plugin's too)
@@ -2756,6 +2837,31 @@ private:
     // (budget_ms: a shorter time than script.timeout_ms for this call, one
     // on the way of typing: script.input_timeout_ms. 0: the usual.)
     bool script_call(int nargs, int nres, const char* what, float budget_ms = 0);
+    static int script_error(lua_State* L);  // (its message handler: the debugger told, the traceback added)
+    // A script stopped by the debugger (applua.cpp): whether it can wait
+    // where it is, the window run from inside its call until it is let go,
+    // and whether one is stopped (no other script runs meanwhile: one asked
+    // for is refused, script_refused says so, or waits). script_through_: what
+    // is under way now cannot be waited in (a frame being drawn).
+    bool script_can_hold(std::string* why) const;
+    void script_hold();
+    void script_let_go();
+    bool script_waits() const;
+    void script_refused(const std::string& what);
+    void script_traced(int base, const char* what, u64 took, bool failed);
+    void script_hooks();
+    int script_pcall(lua_State* L, int nargs, int nres);
+    std::string script_file_named(const std::string& chunk) const;
+    int script_through_ = 0;
+    struct ScriptThrough {
+        explicit ScriptThrough(App& a) : app(a) { ++app.script_through_; }
+        ~ScriptThrough() { --app.script_through_; }
+        ScriptThrough(const ScriptThrough&) = delete;
+        ScriptThrough& operator=(const ScriptThrough&) = delete;
+        App& app;
+    };
+    u64 script_held_ns_ = 0;         // how long scripts have been stopped, in all (no slowness of theirs)
+    Config* script_cfg_ = nullptr;   // (the settings in effect, while init.lua runs again on top of the defaults)
     // init.lua's serial decoders (blit.serial.decoder): their names; bytes
     // given to one (applua.cpp): 1, else 0 if it failed, -1 if none is named so.
     std::vector<std::string> script_serial_decoders();
@@ -2859,7 +2965,7 @@ private:
     bool script_write(bool after, u64 doc);  // false: the document went meanwhile
     void script_opened(u64 doc, bool fresh);
     void script_filetype(u64 doc);  // its language was chosen: FileType again
-    void script_closed(const Doc& d);
+    void script_closed(Doc& d);
     void script_focus(bool gained);
     void script_saved(const std::string& path);
     void script_dir(const std::string& dir);
@@ -2874,6 +2980,8 @@ private:
     void script_timers();  // those due
     void script_lives();   // what is watched and connected to (ScriptUi::Live) has news
     void script_tasks_cancel(const std::string* owner);
+    void script_ask(int fn, const std::function<void(lua_State*)>& push, u64* run, std::function<void(const ScriptAnswer&)> done);  // (ScriptAccess's)
+    void script_ask_stop(u64 run);
     void script_finish();  // (no window: until every task of blit.async's has ended)
     void script_system_done(const std::string& owner, const std::string& program, bool show, int code, std::string_view out, std::string_view err);
     void script_close_floats();
@@ -2881,13 +2989,14 @@ private:
     void script_group(Doc& d);
     void script_layout(int w, int h, FrameDesc& fd);
     std::string script_dump();
-    bool script_busy() const;  // programs running, timers waiting (not ones that repeat), keys held
+    bool script_busy();  // programs running, timers waiting (not ones that repeat), keys held
     bool programs_busy() const;  // host_run's programs (blit's own, not the scripts'), which end, still running
     void apply_config(Config next);
     std::shared_ptr<ScriptUi> script_;  // null until there is a script (or a message)
     // (Whether init has set blit's own environment (PYTHONPATH, MATLABPATH,
     // ...): until then the plugins' programs wait to start, Jobs::hold.)
     bool env_settled_ = false;
+    bool masked_at(u64 off) const;  // a secret drawn masked in the split in front is there
     bool secrets_shown_ = false;  // "Show or hide the secrets on screen": editor.redact_secrets set aside for the session
     std::vector<ConfigSetting> script_settings_;  // made on top of the settings file's
     // The project's own Lua file (<working folder>/.blit/init.lua), run when
@@ -2927,6 +3036,8 @@ private:
     std::string state_json();     // the state the driver's "state" answers: panes, tabs, busy
     u64 script_clock_ns_ = 0;     // the scripts' stopwatch (clock, lap, within): kept from one run to the next
     void run_script(const char* script);
+    void run_script_items(std::string_view& rest, bool inside);  // (held: while a script of blit's is stopped)
+    std::string_view* run_rest_ = nullptr;  // what is left of the script under way
     std::string picture_frames(int ms);  // (for the tests, appbench.cpp: frames drawn in `ms` milliseconds of the main loop)
     friend struct Bench;
 
@@ -3032,8 +3143,8 @@ private:
     // A file formatted by its language's program (appsource.cpp).
     std::pair<u32, bool> format_indent();  // the file in front's indentation for a server's formatting: a level's columns, and whether in spaces
     bool format_with_program();  // the file in front by its language's format.programs entry (false: none), waited for (2 s at most)
-    bool format_program_spec(const Doc& d, struct EngineSpec* spec);
-    void format_program_take(Doc& d, const struct EngineExit& ex, std::string out, const std::string& err, const std::string& program, const std::string& host);
+    bool format_program_spec(const Doc& d, struct EngineSpec* spec, const LspCell* cell = nullptr);  // (cell: only that one, by its own language's program)
+    void format_program_take(Doc& d, const struct EngineExit& ex, std::string out, const std::string& err, const std::string& program, const std::string& host, const LspCell* cell = nullptr);
     bool format_soon(bool then_save, bool changed_only);  // the same off the main thread, then saved if asked (false: no program)
     bool formatting(u64 doc) const;  // (its program is formatting it: the status bar says so)
     void save_key();                 // Cmd+S, :w: save(), formatted first without waiting (format_soon)

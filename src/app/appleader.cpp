@@ -158,12 +158,14 @@ std::vector<Leaf> leader_tree() {
     cmd("fh", "local history", "Show the file's local history");
     cmd("fu", "undo tree", "Show the undo tree");
     cmd("fX", "open as hex", "Open the file as hex");
+    cmd("fG", "open as audio\xE2\x80\xA6", "Open a file as audio\xE2\x80\xA6");
     cmd("fE", "encoding\xE2\x80\xA6", "Change the encoding\xE2\x80\xA6");
     cmd("fl", "line endings\xE2\x80\xA6", "Change the line endings\xE2\x80\xA6");
     cmd("f-", "line ends all LF", "Make the line ends LF");
     cmd("f=", "line ends all CRLF", "Make the line ends CRLF");
     cmd("f.", "scratch tab", "New scratch tab");
     cmd("fd", "diff with disk", "Compare with disk");
+    cmd("fZ", "refresh script's document", "Refresh the document a script provides");
     cmd("fe", "edit folder (dired)", "Edit the folder as text");
     cmd("fc", "init.lua", "Open init.lua");
     cmd("f,", "settings", "Settings");
@@ -189,6 +191,7 @@ std::vector<Leaf> leader_tree() {
     cmd("fQf", "run file", "Run the SQL file");
     cmd("fQx", "stop", "Stop the SQL that runs");
     cmd("fj", "JSON as a tree", "Show as a tree");
+    cmd("fJ", "bytes as messages\xE2\x80\xA6", "Read the bytes as messages\xE2\x80\xA6");
     cmd("fC", "compare with file\xE2\x80\xA6", "Compare with another file\xE2\x80\xA6");
     cmd("fH", "hex: go to offset\xE2\x80\xA6", "Go to an offset in the hex view\xE2\x80\xA6");
     cmd("fV", "CSV as table / text", "Show the CSV or TSV file as a table, or as text");
@@ -210,6 +213,9 @@ std::vector<Leaf> leader_tree() {
     cmd("Ex", "cut", "Cut");
     cmd("Ec", "copy", "Copy");
     cmd("Ep", "paste", "Paste");
+    cmd("EP", "paste copy before", "Paste the copy before, in its place");
+    cmd("EV", "paste copy after", "Paste the copy after, in its place");
+    cmd("E@", "edit a macro\xE2\x80\xA6", "Edit a macro\xE2\x80\xA6");
     cmd("Ea", "select all", "Select all");
     cmd("Ee", "expand selection", "Expand the selection");
     cmd("EE", "shrink selection", "Shrink the selection");
@@ -327,6 +333,8 @@ std::vector<Leaf> leader_tree() {
     cmd("gU", "undo last git action", "Git: Undo the last git action");
     cmd("gF", "fixup commit\xE2\x80\xA6", "Git: Fix up a commit with what is staged\xE2\x80\xA6");
     cmd("ga", "autosquash", "Git: Squash the fixups into their commits (autosquash)");
+    cmd("g+", "absorb staged into commits\xE2\x80\xA6", "Git: Absorb staged fixes into their commits\xE2\x80\xA6");
+    cmd("g=", "compare branch versions\xE2\x80\xA6", "Git: Compare two versions of the branch, commit by commit\xE2\x80\xA6");
     cmd("gO", "patches out\xE2\x80\xA6", "Git: Save commits as patches\xE2\x80\xA6");
     cmd("gI", "apply patch\xE2\x80\xA6", "Git: Apply a patch or a mailbox\xE2\x80\xA6");
     cmd("gd", "diff project", "Git: Show all the changes");
@@ -368,6 +376,8 @@ std::vector<Leaf> leader_tree() {
     cmd("gW", "line's commit", "Git: Show the commit of the line");
     cmd("gN", "blame line's parent", "Git: Blame the line's commit's parent");
     cmd("gV", "diffs: two columns / one", "Git: Diffs in two columns or one");
+    cmd("g~", "edit hunk, then stage", "Git: Edit the hunk, then stage it");
+    cmd("g|", "merge's common ancestor", "Git: Show or hide the merge's common ancestor");
     cmd("gQ", "resolve simple conflicts", "Git: Resolve the simple conflicts");
     cmd("gY", "stop applying mailbox", "Git: Stop applying the mailbox (am --abort)");
     group("gK", "git lfs");
@@ -385,6 +395,19 @@ std::vector<Leaf> leader_tree() {
     cmd("gvk", "skip", "Git: Bisect: skip the commit checked out");
     cmd("gvr", "run\xE2\x80\xA6", "Git: Bisect: run a task or a command\xE2\x80\xA6");
     cmd("gve", "end", "Git: Bisect: end");
+    group("g@", "jujutsu");
+    cmd("g@d", "describe the change", "Jujutsu: Describe the change");
+    cmd("g@n", "new change", "Jujutsu: New change");
+    cmd("g@N", "new change on\xE2\x80\xA6", "Jujutsu: New change on\xE2\x80\xA6");
+    cmd("g@e", "edit a change\xE2\x80\xA6", "Jujutsu: Edit a change\xE2\x80\xA6");
+    cmd("g@s", "squash into the parent", "Jujutsu: Squash the change into its parent");
+    cmd("g@r", "rebase onto\xE2\x80\xA6", "Jujutsu: Rebase the change onto\xE2\x80\xA6");
+    cmd("g@x", "abandon a change\xE2\x80\xA6", "Jujutsu: Abandon a change\xE2\x80\xA6");
+    cmd("g@u", "undo", "Jujutsu: Undo");
+    cmd("g@U", "redo", "Jujutsu: Redo");
+    cmd("g@b", "move the bookmark here", "Jujutsu: Move the bookmark here");
+    cmd("g@p", "push as a new bookmark", "Jujutsu: Push the change as a new bookmark");
+    cmd("g@P", "push deleted bookmarks", "Jujutsu: Push the bookmarks deleted here");
     cmd("gq", "compare by syntax\xE2\x80\xA6", "Git: Compare the file by its syntax with a commit\xE2\x80\xA6");
     cmd("gGv", "review in call order\xE2\x80\xA6", "Git: Review the changes in call order\xE2\x80\xA6");
     cmd("gGV", "mark reviewed\xE2\x80\xA6", "Git: Mark a function of the review as reviewed (on or off)\xE2\x80\xA6");
@@ -441,6 +464,7 @@ std::vector<Leaf> leader_tree() {
     cmd("cM", "doc comment", "Document the function (Doxygen, docstring or help block)");
     cmd("c=", "calculator\xE2\x80\xA6", "Calculator\xE2\x80\xA6");
     cmd("cb", "number base", "Change the number's base (hex, decimal, binary, octal)");
+    cmd("c#", "value, any form\xE2\x80\xA6", "Change the value here in any form\xE2\x80\xA6");
     cmd("cz", "fold / unfold", "Fold or unfold the block at the cursor");
     cmd("cL", "restart LSP", "Restart the language server");
     cmd("cS", "restart this file's server", "Restart this file's language server");
@@ -503,6 +527,10 @@ std::vector<Leaf> leader_tree() {
     cmd("Cd", "defines\xE2\x80\xA6", "Choose the preprocessor defines\xE2\x80\xA6");
     cmd("Ce", "expand macro", "Expand the macro here");
     cmd("Cl", "struct layout", "Show the struct's layout");
+    group("Cy", "what the compiler lays out");
+    cmd("Cyc", "coroutine's frame", "Show the coroutine's frame");
+    cmd("Cyv", "virtual tables", "Show the class's virtual tables");
+    cmd("Cye", "what exceptions add", "Show what exceptions add to each function");
     cmd("Cw", "who includes this", "Show who includes this file");
     cmd("Ct", "include tree", "Show the file's include tree");
     cmd("Ca", "add #include", "Add the missing #include");
@@ -542,14 +570,25 @@ std::vector<Leaf> leader_tree() {
     cmd("CP", "PGO and BOLT", "Build with profile-guided optimization (PGO, BOLT)");
     cmd("CL", "vcpkg toolchain\xE2\x80\xA6", "Chain-load a preset's toolchain through vcpkg\xE2\x80\xA6");
     cmd("Cp", "optimisation remarks\xE2\x80\xA6", "Read the optimisation remarks\xE2\x80\xA6");
+    cmd("Cj", "loops explained", "Explain the file's loops (on or off)");
+    cmd("CJ", "shared cache lines", "Mark the fields threads share a cache line on (on or off)");
     cmd("CF", "fuzz a target\xE2\x80\xA6", "Fuzz a target\xE2\x80\xA6");
     cmd("CG", "debug a fuzz crash\xE2\x80\xA6", "Debug a fuzzing crash\xE2\x80\xA6");
+    group("CH", "what C++ leaves unsaid");
+    cmd("CHw", "written out plainly", "Show the C++ written out plainly beside the file");
+    cmd("CHo", "by another compiler", "Write the C++ out as another compiler reads it");
+    cmd("CHc", "why a concept failed", "Show why a concept or requires failed");
 
     group("r", "run / build");
     cmd("rb", "build", "Build the project");
     cmd("rB", "run the chosen task (Run button)", "Run the chosen task");
     cmd("rs", "stop", "Stop the build");
+    cmd("rq", "stop a running task\xE2\x80\xA6", "Stop a running task\xE2\x80\xA6");
     cmd("rl", "build log", "Show Build");
+    cmd("rA", "rerun when files change\xE2\x80\xA6", "Rerun a task when files change\xE2\x80\xA6");
+    cmd("rX", "stop rerunning\xE2\x80\xA6", "Stop rerunning a task when files change\xE2\x80\xA6");
+    cmd("rk", "build in a clean environment", "Build in a clean environment");
+    cmd("rK", "task in a clean environment\xE2\x80\xA6", "Run a task in a clean environment\xE2\x80\xA6");
     cmd("rc", "CMake config\xE2\x80\xA6", "Choose the CMake configuration\xE2\x80\xA6");
     cmd("re", "run configs", "Edit the run configurations");
     cmd("ra", "run with arguments\xE2\x80\xA6", "Run with arguments\xE2\x80\xA6");
@@ -618,6 +657,7 @@ std::vector<Leaf> leader_tree() {
     cmd("N[", "daily note before", "Open the daily note before");
     cmd("N]", "daily note after", "Open the daily note after");
     cmd("Na", "open tasks\xE2\x80\xA6", "Show the open tasks in notes\xE2\x80\xA6");
+    cmd("Nx", "tick the task", "Tick the task on this line");
     cmd("Nc", "capture a note\xE2\x80\xA6", "Capture a note\xE2\x80\xA6");
     cmd("Ng", "follow the link", "Follow the link to a note");
     cmd("Np", "peek at the linked note", "Peek at the linked note");
@@ -662,6 +702,8 @@ std::vector<Leaf> leader_tree() {
     cmd("nW", "where file came from", "Where did this file come from?");
     cmd("nP", "plot array at cursor", "Plot the array at the cursor");
     cmd("nE", "choose kernel\xE2\x80\xA6", "Choose the notebook's kernel\xE2\x80\xA6");
+    cmd("nz", "folder of arrays (Zarr)\xE2\x80\xA6", "Open a folder of arrays (Zarr)\xE2\x80\xA6");
+    cmd("nZ", "array's chunks, compression", "Show the array's chunks and compression");
     cmd("nt", "TensorBoard logs\xE2\x80\xA6", "Open TensorBoard's logs\xE2\x80\xA6");
 
     group("d", "debug");
@@ -701,6 +743,7 @@ std::vector<Leaf> leader_tree() {
     cmd("dz", "hold other threads", "Hold the other threads while stepping (on or off)");
     cmd("dV", "valgrind memcheck", "Run the program under Valgrind's memcheck");
     cmd("dX", "share state\xE2\x80\xA6", "Save the debug state as a bundle to share\xE2\x80\xA6");
+    cmd("d<", "open a bundle\xE2\x80\xA6", "Open a debug bundle\xE2\x80\xA6");
     cmd("dF", "stop at first NaN", "Stop at the first NaN (on or off)");
     group("dR", "rr");
     cmd("dRr", "record", "Record the program with rr");
@@ -737,7 +780,15 @@ std::vector<Leaf> leader_tree() {
     cmd("d,l", "log points", "Show what the log points say");
     cmd("d,p", "plot log points", "Plot the log points' numbers");
     cmd("d,o", "lock order", "Show the order threads take locks");
+    cmd("d,s", "blit's scripts (Lua)", "Debug init.lua and the plugins");
+    cmd("d,e", "scripts' events", "Show the scripts' events as they happen");
     cmd("d,r", "record lock order", "Record the order threads take locks (on or off)");
+    group("d%", "precision");
+    cmd("d%p", "find lines that lose it", "Find the lines that lose precision");
+    cmd("d%w", "with the checker\xE2\x80\xA6", "Find the lines that lose precision with\xE2\x80\xA6");
+    cmd("d%s", "what was found", "Show the lines that lose precision");
+    cmd("d%f", "follow a bad result", "Follow a bad result to its cause");
+    cmd("d%x", "stop the check", "Stop the precision check");
     group("dM", "memory");
     cmd("dMn", "next page", "Next page of memory");
     cmd("dMp", "previous page", "Previous page of memory");
@@ -814,6 +865,10 @@ std::vector<Leaf> leader_tree() {
     cmd("hF", "flash anyway", "Flash anyway");
     cmd("hp", "probe\xE2\x80\xA6", "Choose the probe\xE2\x80\xA6");
     cmd("h.", "devices", "Show the devices");
+    group("h:", "board farm");
+    cmd("h:f", "boards", "Show the board farm");
+    cmd("h:p", "my board's power off and on", "Switch my farm board's power off and on");
+    cmd("h:c", "my board's console", "Open my farm board's console");
     cmd("hb", "board actions\xE2\x80\xA6", "Board actions\xE2\x80\xA6");
     cmd("ha", "attach to board", "Attach to the running board");
     cmd("hs", "serial monitor", "Open the board's serial monitor");
@@ -1203,12 +1258,21 @@ std::vector<Leaf> leader_tree() {
     cmd("wg", "to reference / back", "Go to the reference slot (or back)");
     cmd("wX", "close reference slot", "Close the reference slot");
 
+    group("k", "bookmarks");
+    cmd("ka", "bookmark line, note\xE2\x80\xA6", "Bookmark this line\xE2\x80\xA6");
+    cmd("kd", "remove this line's", "Remove the bookmark on this line");
+    cmd("kn", "next", "Go to the next bookmark");
+    cmd("kp", "previous", "Go to the previous bookmark");
+    cmd("kk", "in the drawer", "Bookmarks in the drawer");
+    cmd("kK", "in the side panel", "Show Bookmarks");
+
     group("t", "terminal");
     cmd("tt", "toggle", "Show or hide the terminal");
     cmd("td", "drawer", "Show or hide the drawer");
     cmd("tD", "tool in the drawer\xE2\x80\xA6", "Open a tool in the drawer\xE2\x80\xA6");
     cmd("tU", "in the drawer", "Terminal in the drawer");
     cmd("tO", "problems, drawer", "Problems in the drawer");
+    cmd("tK", "bookmarks, drawer", "Bookmarks in the drawer");
     cmd("tR", "recent runs, drawer", "Recent runs in the drawer");
     cmd("tn", "new", "New terminal");
     cmd("th", "new, this machine", "New terminal on this machine");
@@ -1227,6 +1291,12 @@ std::vector<Leaf> leader_tree() {
     cmd("tk", "previous prompt", "Go to the previous prompt");
     cmd("tj", "next prompt", "Go to the next prompt");
     cmd("to", "select output", "Select the command's output");
+    cmd("tz", "fold output", "Fold the command's output (or show it again)");
+    cmd("tZ", "fold long outputs", "Fold the terminal's long outputs");
+    cmd("tu", "show folded outputs", "Show the terminal's folded outputs");
+    cmd("t/", "filter output\xE2\x80\xA6", "Filter the command's output\xE2\x80\xA6");
+    cmd("ti", "pin output", "Pin the command's output");
+    cmd("t=", "compare with pinned", "Compare the command's output with the pinned one");
 
     group("x", "diagnostics");
     cmd("xx", "problems", "Show Problems");
@@ -1235,6 +1305,10 @@ std::vector<Leaf> leader_tree() {
     cmd("xt", "as a buffer", "Open the problems as a tab");
     cmd("xr", "read from file\xE2\x80\xA6", "Read the problems from this file\xE2\x80\xA6");
     cmd("xC", "MISRA C (cppcheck)", "Check the code against MISRA C (cppcheck)");
+    cmd("xR", "the project's rules", "Check the code against its rules (semgrep, ast-grep)");
+    cmd("xE", "CERT C and C++", "Check the code against CERT C and C++");
+    cmd("xe", "CERT, this file", "Check this file against CERT C and C++");
+    cmd("xW", "waive finding\xE2\x80\xA6", "Waive the rule's finding\xE2\x80\xA6");
     cmd("xv", "vulnerable packages", "Check the packages for known vulnerabilities");
     cmd("xq", "as quickfix list", "Quickfix: the build's problems");
     cmd("xm", "messages", "Show the messages");
@@ -1249,10 +1323,20 @@ std::vector<Leaf> leader_tree() {
     cmd("xb", "merge build + LSP", "Merge the build's and the language servers' problems, or keep them apart");
     cmd("xg", "system log", "Show the system log");
     cmd("xL", "file as a log", "Read the file as a log");
+    cmd("xG", "regex, each engine\xE2\x80\xA6", "Try a regular expression in each engine\xE2\x80\xA6");
     cmd("xu", "unmute messages\xE2\x80\xA6", "Unmute messages\xE2\x80\xA6");
     cmd("xc", "dismiss messages", "Dismiss the messages");
     cmd("xo", "press message's button", "Press the message's button");
     cmd("xw", "work under way", "Show the work under way");
+    group("xk", "packet capture");
+    cmd("xko", "open\xE2\x80\xA6", "Open a packet capture\xE2\x80\xA6");
+    cmd("xkf", "filter\xE2\x80\xA6", "Filter the packets\xE2\x80\xA6");
+    cmd("xka", "every packet", "Show every packet");
+    cmd("xks", "follow conversation", "Follow the packet's conversation");
+    cmd("xkS", "follow as bytes", "Follow the packet's conversation as bytes");
+    cmd("xkg", "go to packet\xE2\x80\xA6", "Go to a packet\xE2\x80\xA6");
+    cmd("xkt", "times another way", "Show the packets' times another way");
+    cmd("xkr", "read again", "Read the capture again");
 
     group("p", "profile");
     cmd("pr", "record", "Record a profile of the Profile tab's program");

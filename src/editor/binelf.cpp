@@ -220,6 +220,72 @@ std::vector<BinFix> fixes_of(const Elf& e) {
     return out;
 }
 
+// Those that write a distance from where they are, over four or eight bytes
+// (Arm's PREL31: the lower 31 bits of four).
+struct Distance {
+    u16 machine;
+    u16 type;
+    u8 bytes = 4;
+    u8 bits = 0;  // (0: all of them)
+};
+constexpr Distance kDistances[] = {
+    {62, 2}, {62, 4}, {62, 24, 8}, {3, 2}, {3, 4},      // x86-64: PC32, PLT32, PC64; x86: PC32, PLT32
+    {kArm, 3}, {kArm, 41}, {kArm, 42, 4, 31},           // Arm: REL32, TARGET2, PREL31
+    {183, 261}, {183, 260, 8}, {kRiscv, 57},            // AArch64: PREL32, PREL64; RISC-V: 32_PCREL
+};
+
+// What an object's code and data say of other places. Those of a kind in
+// neither table are an instruction's: which function or variable it names.
+std::vector<BinRef> refs_of(const Elf& e) {
+    std::vector<BinRef> out;
+    const auto& sections = e.sections();
+    for (const ElfSection& s : sections) {
+        const bool rela = s.type == 4;
+        if ((!rela && s.type != 9) || s.info >= sections.size() || !(sections[s.info].flags & 2) || s.link >= sections.size() || sections[s.link].link >= sections.size()) continue;
+        BinBytes b{e.data(s), e.little()}, table{e.data(sections[s.link]), e.little()}, bytes{e.data(sections[s.info]), e.little()};
+        const std::string_view names = e.data(sections[sections[s.link].link]);
+        const u32 word = e.address_size();
+        const u64 each = word * (rela ? 3 : 2), symbol = e.wide() ? 24 : 16;
+        for (u64 at = 0; at + each <= b.b.size(); at += each) {
+            const u64 info = b.at(at + word, word);
+            const u32 type = static_cast<u32>(e.wide() ? info & 0xffffffff : info & 0xff);
+            const u64 number = e.wide() ? info >> 32 : info >> 8;
+            if (!type || !number) continue;  // (a word to the linker alone)
+            const Raw y = raw_symbol(table, number * symbol, names, e.wide());
+            if (!table.ok) return out;
+            BinRef r;
+            r.section = s.info - 1u;
+            const u64 offset = b.at(at, word);
+            r.at = sections[s.info].addr + offset;
+            r.target = y.shndx && y.shndx < sections.size() ? y.shndx - 1u : ~0u;
+            if (y.type != 3) r.name = y.name;
+            u64 more = rela ? b.at(at + 2 * word, word) : 0;
+            if (rela && word == 4) more = static_cast<u64>(static_cast<i64>(static_cast<i32>(more)));
+            const auto mine = [&](const auto& x) { return x.machine == e.machine() && x.type == type; };
+            if (const auto k = std::ranges::find_if(kRelocations, mine); k != std::end(kRelocations)) {
+                // (RISC-V's SET8 and on are a part of a distance; the rest are whole addresses.)
+                const bool part = e.machine() == kRiscv && type >= 54;
+                r.how = k->how == BinFix::kAdd ? BinRef::kAdd : k->how == BinFix::kSub ? BinRef::kSub : part ? BinRef::kSet : BinRef::kAddress;
+                r.bytes = k->bytes;
+                if (!rela) more = bytes.at(offset, r.bytes);
+            } else if (const auto d = std::ranges::find_if(kDistances, mine); d != std::end(kDistances)) {
+                r.how = BinRef::kNear, r.bytes = d->bytes;
+                if (!rela) {
+                    const u32 unused = 64 - (d->bits ? d->bits : 8 * d->bytes);
+                    more = static_cast<u64>(static_cast<i64>(bytes.at(offset, d->bytes) << unused) >> unused);
+                }
+            } else {
+                r.inside = !rela;
+            }
+            if (word == 4) more = static_cast<u64>(static_cast<i64>(static_cast<i32>(more)));
+            // (A Thumb function's lowest bit says that it is one.)
+            r.value = (e.machine() == kArm && y.type == 2 ? y.value & ~1ull : y.value) + more;
+            out.push_back(r);
+        }
+    }
+    return out;
+}
+
 // The libraries it loads, where they are on this machine: in the folders it
 // names, then the system's. Each one found is read for what it gives.
 struct Found {
@@ -322,7 +388,7 @@ bool elf_read(const BinInput& in, BinFile* f, std::string* why) {
     f->extents.push_back({"file header", 0, own, ~0u});
     if (!e->segments().empty()) f->extents.push_back({"program headers", phoff, e->segments().size() * (wide ? 56 : 32), ~0u});
     if (!sections.empty()) f->extents.push_back({"section headers", shoff, sections.size() * (wide ? 64 : 40), ~0u});
-    if (e->type() == 1) f->fixes = [e] { return fixes_of(*e); };
+    if (e->type() == 1) f->fixes = [e] { return fixes_of(*e); }, f->refs = [e] { return refs_of(*e); };
 
     // Its own symbols (elf.hpp's), those others can use marked.
     std::unordered_set<std::string_view> exported;

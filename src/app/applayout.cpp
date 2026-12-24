@@ -19,6 +19,7 @@
 #include "appcommands.hpp"
 #include "applsp.hpp"
 #include "appterm.hpp"
+#include "datafile.hpp"
 #include "layouthistory.hpp"
 
 namespace blit {
@@ -195,7 +196,7 @@ void App::layout_step(bool redo) {
     }();
     auto exists = [](const std::string& path) {
         struct stat st;
-        return is_remote(path) || (::stat(path.c_str(), &st) == 0 && S_ISREG(st.st_mode));
+        return is_remote(path) || (::stat(path.c_str(), &st) == 0 && (S_ISREG(st.st_mode) || is_array_folder(path)));
     };
     // (One that comes to what there is already is passed over: a split whose only tab cannot come back.)
     for (LayoutShot to; redo ? w.history.redo(now, &to) : w.history.undo(now, &to);) {

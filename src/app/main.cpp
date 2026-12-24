@@ -27,9 +27,11 @@
 #include "elfdiff.hpp"
 #include "instance.hpp"
 #include "loginpath.hpp"
+#include "bundledap.hpp"
 #include "matlabsession.hpp"
 #include "simdap.hpp"
 #include "process.hpp"
+#include "regexengines.hpp"
 #include "remote.hpp"
 #include "sign.hpp"
 #if defined(__APPLE__)
@@ -185,12 +187,16 @@ int main(int argc, char** argv) {
 #endif
     // MATLAB's debugger, for the Debug tab (matlabdap.cpp).
     if (argc >= 2 && !std::strcmp(argv[1], "--matlab-dap")) return blit::matlab_dap_main();
+    // A debug bundle's stop, for the Debug tab (bundledap.cpp).
+    if (argc >= 3 && !std::strcmp(argv[1], "--bundle-dap")) return blit::bundle_dap_main(argv[2]);
     // A simulation's, line by line (simdap.cpp).
     if (argc >= 2 && !std::strcmp(argv[1], "--sim-dap")) return blit::sim_dap_main();
     // Run by git bisect run, for benchmark results to decide (appgit.cpp).
     if (argc >= 2 && !std::strcmp(argv[1], "--bisect-bench")) return blit::bench_bisect(argc, argv);
     // "Benchmark commands", in its terminal (cmdbench.hpp).
     if (argc >= 2 && !std::strcmp(argv[1], "--bench-commands")) return blit::cmdbench_main(argc, argv);
+    // A regular expression tried by the system's PCRE2 (regexengines.hpp).
+    if (argc == 4 && !std::strcmp(argv[1], "--regex-pcre2")) return blit::regex_pcre2_main(argv[2], argv[3]);
     // A crash dump served to gdb, which starts this itself (dumpserver.hpp).
     if (argc >= 3 && !std::strcmp(argv[1], "--dump-server")) return blit::dump_server_main(argv[2], argc >= 4 ? argv[3] : "");
     // A fetched release checked against its signature, apart from the window (appupdate.cpp).

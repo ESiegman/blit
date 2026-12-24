@@ -1,6 +1,6 @@
 # C and C++
 
-What is particular to C and C++: clangd, CMake's cache, C++20 modules, profile-guided optimization and BOLT, one file on its own, the compiler's assembly and IR beside the file, and MISRA C checks.
+What is particular to C and C++: clangd, CMake's cache, C++20 modules, profile-guided optimization and BOLT, one file on its own, the compiler's assembly and IR beside the file, MISRA C, CERT C and C++, and the project's own rules.
 
 **Out of the box**, with a compiler, CMake (or Meson, or make) and clangd
 installed: colours, clangd's problems, completions and navigation, the
@@ -131,6 +131,40 @@ each field's offset, size and type, bases and nested members indented
 under it, and a row for each hole of padding; the notice says the size,
 alignment and the padding in all. It needs `clang` (or `clang++`) on the
 PATH, or a database whose compiler is Clang.
+
+Three commands show what else the compiler lays out. Each compiles the
+file as it is saved, with its own command and its own compiler, to an
+object blit reads and throws away, on the machine the file is on. GCC
+and Clang both work, for any processor blit reads objects of (x86, Arm,
+AArch64 and RISC-V for the code; the rest have no code sizes), as ELF or
+Mach-O. A header is compiled through a source that includes it. Each
+opens a table, whose Enter goes to a row's line in the source:
+
+- "Show the coroutine's frame" (`\Cyc`) lists what the coroutine at the
+  cursor keeps in its frame, byte by byte: its parameters, variables and
+  temporaries, what it waits on, its promise, the runtime's own fields
+  and the padding, each with why it is there. For a variable that is
+  where it is used after a `co_await` or `co_yield` it lives across; one
+  never named after a suspension is said to be so, as are parameters
+  kept by reference. Outside a coroutine it lists the file's, with their
+  frames' sizes, and Enter shows one. The size is the one the compiled
+  program asks for, optimized or not. Where the optimizer keeps a value
+  without its name, the row says so.
+- "Show the class's virtual tables" (`\Cyv`) lists every word of the
+  virtual tables of the class at the cursor: which function fills each
+  slot, whether it overrides, is inherited or is new, the class that
+  first declared it, and what is added to `this` on the way. The class
+  needs no table of its own in the file. Outside a class it lists the
+  file's classes that have one.
+- "Show what exceptions add to each function" (`\Cye`) lists the file's
+  functions, the most first: the bytes of code run only once something
+  is thrown (`Handling`), of code that throws, of the tables that say
+  what to do, and of the unwinder's entries. `Added` leaves the last out
+  where the compiler makes them without exceptions too, and the notice
+  says so. `Why` names what is caught, what is destroyed on the way and
+  what is thrown. It needs an `objdump` that reads the object, the
+  compiler's own or LLVM's, to tell the code apart; without one the
+  tables are still counted.
 
 "Show who includes this file" (`\Cw`) reads the project's `#include`
 lines (from the files of the compile database, with each one's include
@@ -484,6 +518,67 @@ each time the file is saved. GCC 16 writes where its nodes are. An older one
 that does not, such as GCC 13, gives the tree without the link, and its
 first line says so.
 
+### C++ written out plainly
+
+"Show the C++ written out plainly beside the file" (`\` C H w) shows a C++
+file beside it with what it leaves unsaid written out, as the compiler
+reads it:
+
+- **A lambda** is a class, named by its place (`__lambda_40_20`: line 40,
+  column 20), with a member for each capture and an `operator()`.
+- **A range loop** is a `for` over the range's own iterators, in a block
+  with `__range1`, `__begin1` and `__end1`.
+- **An implicit conversion** is a `static_cast`, and an `if (x)` that calls
+  a class's `operator bool` calls it by name.
+- **A temporary object** has a name of its own where naming it changes
+  nothing (`Text __temp1 = ...`), and a comment with its type where it
+  would change what happens first.
+
+The rest is as it was, comments and all. The line the cursor is on is lit in
+both, and saving the file writes it out again.
+
+The text is C++ that compiles. blit compiles it with the file's own command
+(only for its errors, nothing is built), leaves a place that is refused as it
+was in the source, and tries again until all of it compiles. The first lines
+say what was written out, whether it compiled and how many places were
+left. A range loop in a template is left too: what it becomes depends on the
+type the template is used with.
+
+It is made from a compiler's syntax tree: Clang's, or GCC's from version 16
+on, which says where its nodes are. The file's own compiler is asked if it is
+one of those, else one on the file's machine. "Write the C++ out as
+another compiler reads it" (`\` C H o) goes to the next. GCC's tree says less
+than Clang's: some types are `auto`, and only what it kept of the
+conversions is there.
+
+### Why a concept failed
+
+"Show why a concept or requires failed" (`\` C H c) compiles the file with its
+own command and shows the failed constraint at the cursor's line as a tree of
+its parts, in a tab beside the file:
+
+```
+✗ template <class T> requires Shape<T> void draw(const T&)   with T = Text
+  ✗ Shape<T>   'Text' does not satisfy 'Shape'
+    ✓ Small<T>
+    ✗ HasArea<T>   'Text' does not satisfy 'HasArea'
+      ✗ requires(const T& t)
+        ✗ { t.area() } -> Number   'const char *' does not satisfy 'Number'
+        · typename T::unit
+```
+
+Each concept has under it what it is made of: the sides of a `&&`, those of a
+`||` under "one of:", and a requires-expression's requirements. ✗ failed, with
+what the compiler said of it, ✓ was met, and · was not checked, because
+something before it had failed. Every template that could not be used for its
+constraints has a tree of its own. `Enter` goes to a part's place in the
+source, in a header too. With no failure on the cursor's line, the file's only
+one is shown, or a list asks which.
+
+It reads the errors of Clang and of GCC, new and old (GCC 16 nests them, GCC 13
+writes a line for each). Clang stops at the first requirement that failed,
+GCC checks all of them.
+
 ### Throughput
 
 "Analyze the throughput of the selected instructions
@@ -502,6 +597,82 @@ report opens in a tab: the resources each instruction uses, its
 bottlenecks, and a timeline of the first iterations. llvm-mca is looked
 for on the PATH, with its version after its name too (`llvm-mca-21`).
 An ESP32's Xtensa is not one llvm-mca models, and is said so.
+
+### Loops left slow
+
+"Explain the file's loops (on or off)" (`\` C j) compiles the file in front
+with its own command, asks its compiler, GCC or Clang, what became of each
+loop, and says so after the loop's line:
+
+- `8 at a time, then 4, the last one alone`: vectorized, with a tail. Of
+  what the vectors leave over, some goes in a second, narrower loop, and
+  the rest a step at a time. Where the compiler knows how many steps the
+  loop has, it is how many are left; else the most there can be (`up to 3
+  left one by one`).
+- `2 unaligned accesses`: vector loads and stores of memory not known to
+  begin where a vector does.
+- `not vectorized: control flow in loop`: one step at a time, and the
+  compiler's reason. Of loops one inside another, only the innermost is
+  said to be so, unless the compiler vectorized another.
+- `one by one if its arrays overlap`: it has a second copy that is not
+  vectorized, for when they do.
+
+A loop with a tail or an unaligned access has a half circle (`◐`) in the
+gutter and one that is not vectorized an empty one (`○`); a loop that is
+vectorized whole is only said, in grey. A loop compiled in several places
+(a template's, one inlined) is marked by the worst of them. Where the
+vectors' length is the machine's own (Arm's SVE, RISC-V's V), it is `4 or
+more at a time`.
+
+A build that does not optimise (`-O0`, `-Og`, `-O1`) vectorizes nothing, so
+its file is compiled with `-O3`, and the message says so. The file is read
+as it is saved, and again each time it is; what is past an edit has no
+marks until then. "Read the optimisation remarks…" (`\` C p) marks the loops
+of a whole build at once, from the files `-fsave-optimization-record`
+writes: Clang's `.opt.yaml` (without what is left over, which they do not
+say) and GCC's `.opt-record.json.gz`. A source changed since that build is
+not marked. A new compiler's reports are a row of
+[loopreport.cpp](../src/editor/loopreport.cpp)'s table.
+
+### Fields threads share a cache line on
+
+Two threads that write two fields on one cache line take the line from
+each other at every write, though neither uses the other's field (false
+sharing). "Mark the fields threads share a cache line on (on or off)"
+(`\` C J) marks them in the struct with `⇄`: `shares a 64-byte line with
+tail, which push() writes`. It marks, too, an array each thread has an
+element of (`its elements share 64-byte lines`), and a struct kept in one
+(`the next Slot in its array is on the same 64-byte line`).
+
+Where the fields lie is the file's own compiler's word, any that writes
+DWARF debug information. Two fields count as sharing a line if they can,
+wherever a struct with that alignment may begin. Who uses them is read from
+the project's C and C++ files (up to 4,000 of them, else those of the
+file's folder), with no compiler:
+
+- threads are those started by `std::thread`, `std::jthread`,
+  `std::async`, `pthread_create`, C11's `thrd_create`, Windows', SDL's and
+  GLib's calls, Linux's `kthread_run`, FreeRTOS', Zephyr's, ThreadX's and
+  CMSIS-RTOS' tasks, OpenMP's `parallel` and TBB's `parallel_for`; each
+  runs the function it is given and what that calls;
+- what starts threads counts while they run (until they are joined), and so
+  does each function nothing seen here calls;
+- only what is done over and over counts: in a loop, or by what a loop
+  calls. A function that nothing seen here calls is taken to be called often
+  where it uses an atomic or a `volatile`;
+- in code that starts no thread itself, only atomics and `volatile`s count,
+  by the functions that write them (`if they run in different threads`);
+- left alone are constructors and set-up (`init`, `create`, `close`), fields
+  used under one lock, a flag that is only ever set to one value, two fields
+  that the same threads write, and a plain field (not an array) that one
+  thread writes and another uses, as something else then keeps them apart.
+
+It is a reading of the code, not a measurement: a function called through a
+pointer is not followed, nor a field of something whose type is not written
+out (`auto x = get();`). `blit.opt.perf.cache_line` is the line's size, 64
+or 128 for most; left at 0 it is this machine's for a file compiled for it,
+and 64 for another's. The struct's hover divides its bytes at the same
+size.
 
 ## C++20 modules
 
@@ -579,3 +750,96 @@ project, which blit passes as `--suppressions-list`. cppcheck isn't a
 certified checker, and its addon covers most of MISRA C:2012's rules,
 not all of them. Install cppcheck from your package manager; its misra
 addon comes with it.
+
+## CERT C and C++
+
+**Check the code against CERT C and C++** (`\ x E`) runs clang-tidy and
+cppcheck, whichever are installed, over the project's own sources as a
+build compiles them (its compile_commands.json, found as for
+[MISRA C](#misra-c); without one, every C and C++ file with the usual
+include folders). **Check this file against CERT C and C++** (`\ x e`)
+does the same for the file in front. Vendor folders and builds are left
+out.
+
+Each finding is in the Problems tab under its rule in
+[SEI's CERT standard](https://wiki.sei.cmu.edu/confluence/display/seccode)
+(`ARR30-C`, `ERR61-CPP`), whichever tool found it; what both find is one
+problem. A page then lists every rule of the standard: those broken, with
+what each asks, how many times and where first; those a tool looked for
+and found nothing; and those no tool here looks for, which are for whoever
+reviews the code. Neither tool is a certified checker, and a rule that was
+looked for can still be broken in a way the tool does not see.
+
+What each tool's checks mean in CERT's terms is a table in
+src/editor/certrules.cpp, so another checker is another table.
+
+## Rules of the project's own
+
+**Check the code against its rules (semgrep, ast-grep)** (`\ x R`) runs the
+rule files the project keeps, for any language
+[semgrep](https://semgrep.dev/docs/writing-rules/overview) or
+[ast-grep](https://ast-grep.github.io/guide/rule-config.html) reads.
+[Opengrep](https://github.com/opengrep/opengrep) runs semgrep's rules where
+semgrep isn't installed. Rules are read from:
+
+- `.semgrep.yml`, `semgrep.yml` and every `.yml` or `.yaml` in `.semgrep/`;
+- every one in `.blit/rules/`, semgrep's and ast-grep's side by side;
+- the folders ast-grep's own `sgconfig.yml` names;
+- the folder `rules/` beside your init.lua, for every project;
+- the files and folders in `blit.opt.check.rules`, for rules several
+  projects share:
+
+```lua
+blit.opt.check.rules = { "~/src/semgrep-rules/c", "tools/rules" }  -- (from the project's folder, unless / or ~ begins it)
+```
+
+A rule is a few lines:
+
+```yaml
+rules:
+  - id: no-atoi
+    pattern: atoi(...)
+    message: atoi cannot say that it failed; use parse_int()
+    languages: [c, cpp]
+    severity: ERROR
+```
+
+Each finding is a problem under the rule's id, and a page lists them by
+rule with the file each rule is from, and names a rule file that could not
+be read or a tool that is missing. An `sgconfig.yml` with
+`customLanguages` has ast-grep load libraries from the project, so blit
+asks whether you trust the folder first.
+
+Nothing is sent over the network by either check, nor fetched: a shared
+rule set is a folder you have downloaded, never a name in a registry.
+semgrep runs with its metrics and version check off and without its token,
+and every tool runs with proxy settings that lead nowhere.
+
+## Waiving a finding
+
+**Waive the rule's finding…** (`\ x W`) waives the finding picked in the
+Problems tab, or the one on the cursor's line, and asks why it is
+accepted. There are two ways:
+
+- *On this line*: a comment with the reason, then the words that each tool
+  that found it reads, on the lines before it:
+
+  ```c
+      // Waived: the buffer has a spare byte
+      // cppcheck-suppress arrayIndexOutOfBounds ; NOLINTNEXTLINE(clang-analyzer-security.ArrayBound)
+      line[64] = 0;
+  ```
+
+  This works for MISRA findings too.
+- *In the whole file*: a line in `.blit/rule-waivers.txt`, which is kept
+  with the code. Edit it to cover more files; `*` is any run of characters
+  in a name and `**` any number of folders:
+
+  ```text
+  no-atoi src/tools/*.c: these read only our own files
+  ERR33-C tests/**: a test that cannot print has nothing to tell
+  ```
+
+What is waived leaves the Problems tab at once, and the page counts it with
+its reason. A line of that file with no reason waives nothing and is a
+problem itself, and so is one whose rule no longer finds anything there.

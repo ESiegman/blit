@@ -4,7 +4,7 @@ The debugger (lldb-dap, gdb, rocgdb or debugpy), recordings you can run backward
 
 On this page:
 
-- [Debugging](#debugging): [Breakpoints, F5 and stepping](#breakpoints-f5-and-stepping) · [Breakpoints of every kind](#breakpoints-of-every-kind) · [Values](#values) · [Running to a place, attaching, Python](#running-to-a-place-attaching-python) · [Threads, signals and crashes](#threads-signals-and-crashes) · [Disassembly, memory and registers](#disassembly-memory-and-registers) · [Sessions, the console and exceptions](#sessions-the-console-and-exceptions) · [Which debugger](#which-debugger) · [A value in each lane](#a-value-in-each-lane) · [The project's own debugger commands](#the-projects-own-debugger-commands) · [Watches opened](#watches-opened) · [A value in its own view](#a-value-in-its-own-view) · [Linked structures as a graph](#linked-structures-as-a-graph) · [Memory as values](#memory-as-values) · [Recording and replay (rr)](#recording-and-replay-rr) · [Crashes](#crashes)
+- [Debugging](#debugging): [Breakpoints, F5 and stepping](#breakpoints-f5-and-stepping) · [Breakpoints of every kind](#breakpoints-of-every-kind) · [blit's own scripts](#blits-own-scripts) · [Values](#values) · [Running to a place, attaching, Python](#running-to-a-place-attaching-python) · [Threads, signals and crashes](#threads-signals-and-crashes) · [Disassembly, memory and registers](#disassembly-memory-and-registers) · [Sessions, the console and exceptions](#sessions-the-console-and-exceptions) · [Which debugger](#which-debugger) · [A value in each lane](#a-value-in-each-lane) · [The project's own debugger commands](#the-projects-own-debugger-commands) · [Watches opened](#watches-opened) · [A value in its own view](#a-value-in-its-own-view) · [Linked structures as a graph](#linked-structures-as-a-graph) · [Memory as values](#memory-as-values) · [Recording and replay (rr)](#recording-and-replay-rr) · [Crashes](#crashes) · [Debug bundles](#debug-bundles)
 - [Profiling](#profiling): [Attaching](#attaching) · [Causal profiling (Coz)](#causal-profiling-coz) · [Events, energy and the CPU](#events-energy-and-the-cpu) · [Benchmarking commands](#benchmarking-commands) · [Build times and parameter sweeps](#build-times-and-parameter-sweeps) · [Tracy](#tracy) · [Limits of profiling](#limits-of-profiling)
 
 ## Debugging
@@ -132,6 +132,11 @@ it, Delete takes it away), and what the program printed.
   function named starts, wherever it is; the Debug tab lists them under
   *Function breakpoints* (Enter changes the name, Delete takes one away).
 
+### blit's own scripts
+
+init.lua and the plugins are debugged with the same tab and keys, in the
+window that runs them: [Debugging scripts](plugins.md#debugging-scripts).
+
 ### Values
 
 - **Big arrays and deep stacks.** An array of more than a hundred
@@ -184,15 +189,9 @@ it, Delete takes it away), and what the program printed.
   a board's firmware made (Zephyr's) opens the same way: [core dumps from a
   board](embedded.md#core-dumps-from-a-board).
 - **Sharing what the debugger shows.** *Save the debug state as a bundle
-  to share…* (`\ d X`) asks where (`blit-debug-WHEN.tar.gz` in the project,
-  or in home for one on another machine, to start with) and writes one file to attach to a bug report or send to a
-  colleague: the Debug tab as text (threads, the stack, the variables as
-  they are open), the breakpoints and watches, the project's
-  `.blit/run.json`, `CMakePresets.json` and `.vscode/launch.json`, the
-  build folder and its last output, the run's output and the debug
-  console, and blit's messages, with a README that says what each is
-  and blit's version. Nothing is sent anywhere: look at it before you
-  share it, since a program's output can hold anything.
+  to share…* (`\ d X`) writes one file to send to a colleague or attach to
+  a bug report, which opens in their blit as the stop was: see
+  [Debug bundles](#debug-bundles).
 - **Python, attached to.** *Attach to debugpy listening…* asks for
   `host:port` (nothing: `localhost:5678`) and connects to a program
   started with `python -m debugpy --listen 5678` (here, or on the
@@ -722,6 +721,55 @@ does. Apple's and most Arm processors have no trap for it, so a native
 program there runs on (Python's NumPy still raises). MATLAB has its own,
 "MATLAB: stop on NaN or Inf".
 
+#### Lines that lose precision
+
+"Find the lines that lose precision" (`\ d % p`) builds the program the
+Debug tab would start and runs it under a checker of its floating-point
+arithmetic, on the machine the project is on. The lines where digits are
+lost are underlined, with a note after them of how much and with which
+inputs, and are listed in the Problems tab. "Show the lines that lose
+precision" (`\ d % s`) opens the whole report: the results that went wrong,
+each with the operations that caused it, then every operation found, the
+worst first. **Enter** goes to its line.
+
+"Follow a bad result to its cause" (`\ d % f`) goes from a result to the
+operation that spoiled it: the results of the cursor's line, or one chosen
+of all there are. A result with several causes lists them.
+
+Two checkers are known, both tools of [Valgrind](https://valgrind.org):
+
+- [Herbgrind](https://herbgrind.ucsd.edu) computes everything a second time
+  with exact numbers. One run gives the bits each operation loses, the
+  expression it computes, the values it lost them with, and the numbers
+  printed, comparisons and conversions to integers that this spoils. It runs
+  on Linux on x86-64.
+- [Verrou](https://edf-hpc.github.io/verrou/vr-manual.html) tells where the
+  leading digits of two numbers cancel, and can round at random. blit runs
+  the program again and again: to see how many bits cancel at each line,
+  which printed numbers change when every operation is rounded at random,
+  and then on fewer and fewer lines, until those whose rounding spoils a
+  result are left. The maths library's functions are among those rounded:
+  one that spoils a result is told at the line that calls it. It runs on
+  Linux on x86-64 and Arm; 2.6 or newer is needed, and 2.7 to find those
+  calls. It does not tell the inputs, and the program should print its
+  results and need no typing.
+
+The first of them that the machine has is used; "Find the lines that lose
+precision with…" (`\ d % w`) chooses. They are Valgrinds of their own, so
+where they are not on PATH `blit.opt.debug.precision_path` names their
+folders (`"/opt/verrou:/opt/herbgrind"`). Neither runs on macOS: there, open
+the project on a Linux machine. Where there is no checker, blit says which
+would run and where to get it.
+
+Build with `-g`, or the lines have no numbers (Herbgrind reads no DWARF 5,
+which is what compilers write now: blit asks `addr2line`, of binutils, for
+its lines then). A program runs tens to
+hundreds of times slower under them, so give it a small input; "Stop the
+precision check" (`\ d % x`) ends it. A cancellation is not always an error:
+two numbers that are exact may cancel and lose nothing, so look first at
+those that a bad result leads back to. The notes go when their line is
+changed, and all of them at the next check.
+
 ### Crashes
 
 "Open a crash…" lists macOS's crash reports
@@ -735,6 +783,61 @@ A run configuration with a [board](embedded.md#the-board-probe-and-port) is
 debugged on the board, through its preset: F5 builds it, flashes it,
 resets it and runs to `main`, and *Attach to the running board* looks at
 it as it is ([Debugging the board](embedded.md#debugging-the-board)).
+
+### Debug bundles
+
+*Save the debug state as a bundle to share…* (`\ d X`) writes a stop, with
+all that is needed to look around it, as one file. blit on another machine
+opens it, with neither the project, the debugger, the program running nor
+the board. It asks for the steps that lead to it (`;` between them, Enter
+for none), then where to write it (`blit-debug-WHEN.blitbundle` in the
+project, or in home for one on another machine, to start with), and shows
+the page the other person will see. In it are:
+
+- the stop: up to 64 threads, their stacks, and the variables and
+  registers of the frames near the top (16 of the stopped thread's, 3 of
+  each other's), some levels deep, with the exception or
+  [the fault report](embedded.md#the-fault-report)
+- the program, and the project's sources on the stacks
+- the logs (the last 2,000 lines of each): the last run's output, the debug
+  console, what a board's serial and RTT tabs said, blit's messages
+- the breakpoints and watches, a board's peripheral registers as read last
+- the versions of blit, the system, the debugger and the compilers, the
+  board, the project's commit, and the steps
+- the project's `.blit/run.json`, `CMakePresets.json` and
+  `.vscode/launch.json`
+
+**Opening one.** *Open a debug bundle…* (`\ d <`), `blit FILE.blitbundle`,
+or the file in the side panel. The Debug tab shows the stop as it did
+there: threads, frames, variables that open, registers, and watches on
+what was written down. It is to read only: stepping, writing and
+expressions that would need the program say so. Beside it a page lists the
+steps, the stack, the files and the versions; **Enter** opens a frame's
+source or a file, **d** goes back to the Debug tab. The file is a
+`.tar.gz`, so any tar opens it too: `stop.txt` has the stop as text, and
+`README.txt` says what each file is.
+
+**What is left out.** Before anything is written, these are put as
+`[left out]`, or written over with `x` in the program, whose length and
+addresses stay as they are:
+
+- values of what is named a secret (`WIFI_PASS`, `api_token`, `aes_key`) in
+  sources, settings, logs and variables, and every environment variable's
+  value in the run configurations
+- keys and tokens by their shape, and private keys
+- those same values (of 6 characters or more) wherever else they are: a
+  password in `secrets.h` is taken out of the program, the log and the
+  memory a variable showed too
+- home folders (`~`), the project's folder (`<project>`), and the names of
+  the user and the machines
+- the words of `blit.opt.debug.bundle_leave_out` (`{ "projectname" }`)
+
+The page counts what was taken out, and says what is not in the bundle at
+all: shells' tabs, which may hold anything, and the program when it can't
+be looked through. Memory is not in it beyond what the variables show. A
+secret under an ordinary name with no known shape is not found, so look
+the page and its files over before you share one. Nothing is sent
+anywhere by blit.
 
 ## Profiling
 

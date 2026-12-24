@@ -24,6 +24,7 @@
 #include "appruns.hpp"
 #include "appsnippet.hpp"
 #include "appterm.hpp"
+#include "appbookmarks.hpp"
 #include "appdebug.hpp"
 #include "appstudio.hpp"
 #include "appplugins.hpp"
@@ -40,6 +41,9 @@
 #include "appflashlayout.hpp"
 #include "appchip.hpp"
 #include "appdebugdata.hpp"
+#include "appbundle.hpp"
+#include "appfarm.hpp"
+#include "appprecision.hpp"
 #include "appregs.hpp"
 #include "apprtt.hpp"
 #include "apprails.hpp"
@@ -54,10 +58,14 @@
 #include "appdiag.hpp"
 #include "appcolour.hpp"
 #include "appexits.hpp"
+#include "appscriptdocs.hpp"
+#include "appscriptmarks.hpp"
 #include "appir.hpp"
 #include "appirgraph.hpp"
 #include "apppasses.hpp"
+#include "appconcept.hpp"
 #include "appsigsync.hpp"
+#include "appspeed.hpp"
 #include "appsql.hpp"
 #include "apphistory.hpp"
 #include "appprofile.hpp"
@@ -65,7 +73,9 @@
 #include "appasm.hpp"
 #include "ir.hpp"
 #include "apptable.hpp"
+#include "apppcap.hpp"
 #include "apppdf.hpp"
+#include "appcxxlayout.hpp"
 #include "appcxxtools.hpp"
 #include "appcpp.hpp"
 #include "appslowbuild.hpp"
@@ -94,6 +104,7 @@
 #include "appexport.hpp"
 #include "appnotelinks.hpp"
 #include "apppicturelink.hpp"
+#include "appmessages.hpp"
 #include "appnotes.hpp"
 #include "apphexdiff.hpp"
 #include "appforward.hpp"
@@ -119,6 +130,7 @@
 #include "appdesigngraph.hpp"
 #include "appcheckpoint.hpp"
 #include "appcosim.hpp"
+#include "appscriptdebug.hpp"
 #include "appsimdebug.hpp"
 #include "appila.hpp"
 #include "appcompare.hpp"
@@ -131,11 +143,14 @@
 #include "apppacks.hpp"
 #include "appcapture.hpp"
 #include "appvalidusage.hpp"
+#include "appaudio.hpp"
 #include "appbinary.hpp"
 #include "appeditorconfig.hpp"
 #include "appcrash.hpp"
 #include "apprtos.hpp"
 #include "appstreamhealth.hpp"
+#include "appgitabsorb.hpp"
+#include "apprangediff.hpp"
 #include "appkconfig.hpp"
 #include "appstack.hpp"
 #include "builds.hpp"
@@ -341,6 +356,7 @@ struct Bench {
         frames(name, a.opt_.frames > 0 ? a.opt_.frames : 3000, [&](int i) {
             a.pane_->target_y = max > 0 ? std::fmod(i * 3.37 * ch, max) : 0;
             snap();
+            if (a.script_) a.script_tick();  // (as the loop does before each frame: a script's marks for the lines come into view)
         });
         return 0;
     }
@@ -1019,12 +1035,29 @@ bool App::script_at(const std::string& arg, float* x, float* y) const {
 }
 
 void App::run_script(const char* script) {
+    std::string_view rest = script;
+    run_script_items(rest, false);
+}
+
+// The items of a script, each taken off `rest` as it is done. inside: one of
+// blit's own Lua scripts is stopped by the debugger inside the item before,
+// and those after it are done until it goes on (App::script_hold).
+void App::run_script_items(std::string_view& rest, bool inside) {
+    struct Under {
+        App& a;
+        std::string_view* was;
+        ~Under() { a.run_rest_ = was; }
+    } const under{*this, std::exchange(run_rest_, &rest)};
     // An embedded tab's or view's text, by whose it is.
     const auto emb_dump = [this](const std::string& what) {
         if (what == "pio") return pio().dump();
         if (what == "itrace") return itrace().dump();
+        if (what == "farm") return farm().dump();
+        if (what == "bundle") return bundles().dump();
         if (what == "regs" || what == "reset" || what == "snap") return regs().dump(what);
         if (what == "vectors" || what == "logs" || what == "logplot" || what == "locks") return debug_data().dump(what);
+        if (what == "precision" || what == "precisionnotes") return precision().dump(what);
+        if (what == "scriptevents") return script_debug().dump();
         if (what == "irqs" || what == "protection" || what == "rings") return chip().dump(what);
         if (what == "memory") return bram().dump();
         if (what == "devicetree" || what == "dtpins" || what == "dtcursor") return devicetree().dump(what);
@@ -1032,10 +1065,9 @@ void App::run_script(const char* script) {
         if (what == "flashdump") return flash_dump().dump();
         return embedded().dump(what);
     };
-    std::string_view rest = script;
     if (!script_clock_ns_) script_clock_ns_ = now_ns();
     u64& clock_ns = script_clock_ns_;
-    while (!rest.empty()) {
+    while (!rest.empty() && (!inside || !script_->going)) {
         const size_t semi = rest.find(';');
         std::string_view item = rest.substr(0, semi);
         rest = semi == std::string_view::npos ? std::string_view{} : rest.substr(semi + 1);
@@ -1186,6 +1218,12 @@ void App::run_script(const char* script) {
             std::fprintf(stderr, "%s\n", lsp().lsp_dump().c_str());
         } else if (verb == "hoverdump") {  // the hover box: its rows and where it is down the window (after a frame); hoverdump:text, what its rows say
             std::fprintf(stderr, "%s\n", lsp().hover_dump(arg == "text").c_str());
+        } else if (verb == "hoverclick") {  // hoverclick:ROW, a click on that row (from 1) of the hover box
+            e.type = SDL_EVENT_MOUSE_BUTTON_DOWN;
+            e.button.button = SDL_BUTTON_LEFT;
+            e.button.clicks = 1;
+            if (lsp().hover_row(std::atoi(arg.c_str()) - 1, &e.button.x, &e.button.y)) handle(e);
+            else std::fprintf(stderr, "hoverclick: no row %s\n", arg.c_str());
         } else if (verb == "hoverwait") {  // until the bits of an HDL slice, asked for by a hover, are said
             settle_until([&] { return !lsp().hover_waits(); }, 20'000);
         } else if (verb == "lsptext") {
@@ -1422,6 +1460,8 @@ void App::run_script(const char* script) {
             std::fprintf(stderr, "%s\n", remote().host_colors_dump().c_str());
         } else if (verb == "rebasedump") {  // the rebase tab in front: each commit's action and subject
             std::fprintf(stderr, "%s\n", git().rebase_dump().c_str());
+        } else if (verb == "gitlinenote") {  // what git says after a line of the text in front, as last drawn: a hunk's keys, who changed the line
+            std::fprintf(stderr, "%s\n", git().line_note_dump().c_str());
         } else if (verb == "mergedump") {  // the merge tab in front: its changes, what is taken of each conflict, and how many are open
             std::fprintf(stderr, "%s\n", git().merge_dump().c_str());
         } else if (verb == "gitview") {
@@ -2126,6 +2166,13 @@ void App::run_script(const char* script) {
             for (const u64 until = now_ns() + 60'000'000'000ull; passes().busy() && now_ns() < until;) loop_once(5);
             frame();
             if (!arg.starts_with("open:")) std::fprintf(stderr, "%s\n", passes().dump(arg).c_str());
+        } else if (verb == "cxxdump") {  // once a C++ layout asked for is made: its table's title, what was said of it, and its rows
+            for (const u64 until = now_ns() + 60'000'000'000ull; cxx_layouts().busy() && now_ns() < until;) loop_once(5);
+            frame();
+            std::fprintf(stderr, "%s\n", cxx_layouts().dump().c_str());
+        } else if (verb == "conceptwait") {  // until the compile that is to say why a constraint failed has been read
+            settle_until([&] { return !concept_failures().busy(); }, 60'000);
+            frame();
         } else if (verb == "nbdump") {  // the notebook in front's saved outputs on show, as "line: output"
             frame();
             std::fprintf(stderr, "%s\n", notebooks().dump().c_str());
@@ -2197,6 +2244,8 @@ void App::run_script(const char* script) {
         } else if (verb == "viewtop") {  // the first line the split in front shows (from 1), and the cursor's
             std::fprintf(stderr, "top %llu, cursor %llu\n", static_cast<unsigned long long>(line_of_row(static_cast<u64>(std::max(0.0, pane_->target_y) / text_ch())) + 1),
                          static_cast<unsigned long long>(pane_->doc->ed.buf.line_of(pane_->doc->ed.cursor()) + 1));
+        } else if (verb == "bookmarksdump") {  // the bookmarks listed: each file, then its lines with their notes
+            std::fprintf(stderr, "bookmarks %s\n", bookmarks().dump().c_str());
         } else if (verb == "drawerdump") {  // the drawer: its tool, its tab, whether it has the keyboard and is inside the splits
             std::fprintf(stderr, "%s\n", drawer_dump().c_str());
         } else if (verb == "peekdump") {  // a peek's box: its file:line, that line, whether it has the keyboard and is inside its split
@@ -2302,6 +2351,10 @@ void App::run_script(const char* script) {
             std::fprintf(stderr, "markup: %s\n", docset_pages().markup_engine().c_str());
         } else if (verb == "jsondump") {  // a JSON tree's: what yp or yy copied last, and the path of the line in front's cursor (appjson.cpp)
             std::fprintf(stderr, "copied: %s | at: %s\n", json_trees().clip().c_str(), pane_->doc && pane_->doc->jtree ? json_trees().at(*pane_->doc).c_str() : "(no JSON tree)");
+        } else if (verb == "messagesdump") {  // a message's tree: the value its cursor is on, the one lit, what was copied last (appmessages.cpp)
+            settle_until([&] { return !messages().busy() && messages().wait_ms() < 0; }, 60'000);
+            frame();
+            std::fprintf(stderr, "%s\n", messages().dump().c_str());
         } else if (verb == "resultsdump") {  // the tab in front's title, then its lines joined by "|" (the cursor's marked >), and "editing" if it is edited in place
             const Editor& ed = pane_->doc->ed;
             const u64 at = ed.buf.line_of(ed.cursor());
@@ -2455,7 +2508,7 @@ void App::run_script(const char* script) {
             std::fprintf(stderr, "%s\n", stack_depth().dump().c_str());
         } else if (verb == "stackwait") {  // the stack usage files read (30 s at most)
             if (!settle_until([&] { return !stack_depth().busy(); }, 30'000)) std::fprintf(stderr, "stackwait: still reading\n");
-        } else if (verb == "embdump") {  // embdump:WHAT, appdevicetree.cpp's: devicetree, dtpins, dtcursor; appemb.cpp's: dma, cycles, gpio, clock, perms, frames, blocks, hover; appregs.cpp's: regs, reset, snap; appchip.cpp's: irqs, protection, rings; appbram.cpp's: memory; apppio.cpp's: pio; appitrace.cpp's: itrace; appdebugdata.cpp's: vectors, logs, logplot, locks
+        } else if (verb == "embdump") {  // embdump:WHAT, appdevicetree.cpp's: devicetree, dtpins, dtcursor; appemb.cpp's: dma, cycles, gpio, clock, perms, frames, blocks, hover; appregs.cpp's: regs, reset, snap; appchip.cpp's: irqs, protection, rings; appbram.cpp's: memory; apppio.cpp's: pio; appitrace.cpp's: itrace; appdebugdata.cpp's: vectors, logs, logplot, locks; appfarm.cpp's: farm; appbundle.cpp's: bundle; appscriptdebug.cpp's: scriptevents
             std::fprintf(stderr, "emb: %s\n", emb_dump(arg).c_str());
         } else if (verb == "embwait") {  // embwait:WHAT=TEXT, embdump:WHAT has TEXT in it (10 s at most)
             const size_t eq = arg.find('=');
@@ -2464,6 +2517,10 @@ void App::run_script(const char* script) {
             if (!settle_until([&] { return dump().find(want) != std::string::npos; }, 10'000)) std::fprintf(stderr, "embwait: %s\n", dump().c_str());
         } else if (verb == "rtosdump") {  // the Kernel tab's lines, joined by |; rtosdump:cursor, its cursor's line (apprtos.cpp)
             std::fprintf(stderr, "%s\n", rtos().dump(arg == "cursor").c_str());
+        } else if (verb == "absorbdump") {  // the Absorb tab's lines, joined by | (appgitabsorb.cpp)
+            std::fprintf(stderr, "%s\n", git_absorb().dump().c_str());
+        } else if (verb == "rangedump") {  // the Versions compared tab's (apprangediff.cpp)
+            std::fprintf(stderr, "%s\n", range_diff().dump().c_str());
         } else if (verb == "healthdump") {  // the Stream health tab's lines, joined by | (appstreamhealth.cpp)
             std::fprintf(stderr, "%s\n", stream_health().dump().c_str());
         } else if (verb == "healthwait") {  // healthwait:TEXT, the Stream health tab has TEXT in it (30 s at most)
@@ -2482,6 +2539,10 @@ void App::run_script(const char* script) {
             std::fprintf(stderr, "%s\n", binary().dump(arg).c_str());
         } else if (verb == "binwait") {  // binwait:TEXT, nothing is being read and the binary inspector in front has TEXT in it (30 s at most)
             if (!settle_until([&] { return !binary().busy() && binary().dump({}).find(arg) != std::string::npos; }, 30'000)) std::fprintf(stderr, "binwait: %s\n", binary().dump({}).c_str());
+        } else if (verb == "audiodump") {  // the sound in front's lines, joined by |; audiodump:picture, what its spectrogram has; :click:PART, a press so far across it (appaudio.cpp)
+            std::fprintf(stderr, "%s\n", audio().dump(arg).c_str());
+        } else if (verb == "audiowait") {  // the sound in front is read and drawn (30 s at most)
+            if (!settle_until([&] { return !audio().busy() && audio().dump("picture") != "not drawn"; }, 30'000)) std::fprintf(stderr, "audiowait: %s\n", audio().dump({}).c_str());
         } else if (verb == "periphdump") {  // the Peripherals tab's lines, joined by |
             std::fprintf(stderr, "%s\n", dbg().debug_periph_dump().c_str());
         } else if (verb == "plotsaxes") {  // the figure shown's axes: where each is drawn (in points) and its limits
@@ -2508,10 +2569,14 @@ void App::run_script(const char* script) {
             std::fprintf(stderr, "%s\n", profiling().systrace_dump().c_str());
         } else if (verb == "tracedump") {  // tracedump[:status|:tones], the trace tab in front: its title, then its rows as drawn (with :tones, each cell's colour under them)
             std::fprintf(stderr, "%s\n", profiling().trace_dump(arg).c_str());
+        } else if (verb == "pcapwait") {  // the captures read, filtered, and what is followed in them (60 s at most: a large one)
+            settle_until([&] { return !feature_busy("captures"); }, 60'000);
+        } else if (verb == "pcapdump") {  // pcapdump[:rows|:tree|:bytes|:clip], the packet capture in front (pcaptabs.cpp says what each prints)
+            std::fprintf(stderr, "%s\n", captures().dump(arg).c_str());
         } else if (verb == "tablewait") {  // the tables read, and their sorts, filters, finds and counts done (20 s at most)
             settle_until([&] { return !sql().busy(); }, 20'000);  // (a query buffer's statement first)
             tables().wait();
-        } else if (verb == "tabledump") {  // tabledump[:clip|:info|:opened], the table tab in front (tabletabs.cpp says what each prints)
+        } else if (verb == "tabledump") {  // tabledump[:clip|:info|:opened|:widths], the table tab in front (tabletabs.cpp says what each prints)
             std::fprintf(stderr, "%s\n", tables().dump(arg).c_str());
         } else if (verb == "wavewait") {  // the dumps read, their views read and their tiles on show painted (20 s at most); wavewait:rows, the tab's rows made
             wave_wait(arg == "rows");
@@ -2689,6 +2754,12 @@ void App::run_script(const char* script) {
         } else if (verb == "buildtextwait") {  // buildtextwait:TEXT, the last run's output (builddump:text's) has TEXT in it (10 s at most)
             if (!settle_until([&] { return builds().build_dump("text").find(arg) != std::string::npos; }, 10'000))
                 std::fprintf(stderr, "buildtextwait: no \"%s\" in %s\n", arg.c_str(), builds().build_dump("text").c_str());
+        } else if (verb == "servicewait") {  // servicewait:NAME, that service answers (30 s at most; as builddump:services has it)
+            if (!settle_until([&] { return builds().build_dump("services").find("[" + arg + ": ready]") != std::string::npos; }, 30'000))
+                std::fprintf(stderr, "servicewait: %s\n", builds().build_dump("services").c_str());
+        } else if (verb == "rerunwait") {  // rerunwait:N, a task run again as files change was run again N times, and that has ended (0: its folder is watched; 30 s at most)
+            if (!settle_until([&] { return builds().build_watch_ran(static_cast<u32>(std::atoi(arg.c_str()))); }, 30'000))
+                std::fprintf(stderr, "rerunwait: %s\n", builds().build_dump("watches").c_str());
         } else if (verb == "buildolder") {  // buildolder:S, the long tasks running made S seconds older (as if they had run that long)
             builds().build_older(std::atoi(arg.c_str()));
         } else if (verb == "blur") {  // the window behind another (what that does, as the event does it)
@@ -2889,6 +2960,8 @@ void App::run_script(const char* script) {
             if (!builds().build_run_named(arg, true)) std::fprintf(stderr, "buildrun: no \"%s\"\n", arg.c_str());
         } else if (verb == "coverageread") {  // coverageread:PATH, "Load coverage from a file…" with that file chosen (then settle)
             cpp_depth().coverage_open(arg);
+        } else if (verb == "speed") {  // speed, the loops' and the shared cache lines' marks in the file in front, once its compiler is done
+            std::fprintf(stderr, "%s\n", speed().dump().c_str());
         } else if (verb == "remarksread") {  // remarksread:PATH, "Read the optimisation remarks…" with that file or folder chosen (buildwait, then settle)
             cpp_depth().remarks_open(arg);
         } else if (verb == "problemsread") {  // problemsread:PATH, "Read the problems from this file" with that file chosen (buildwait waits for it)
@@ -3099,6 +3172,10 @@ void App::run_script(const char* script) {
         } else if (verb == "termmarks") {  // the terminal in front's commands as its shell marked them, its links, what is selected (TermTabs::marks_dump)
             term_sync();
             std::fprintf(stderr, "%s\n", terms().marks_dump().c_str());
+        } else if (verb == "termblocks") {  // the terminal in front's folds, filters and times, as said beside its prompts (TermTabs::blocks_dump)
+            term_sync();
+            frame();
+            std::fprintf(stderr, "%s\n", terms().blocks_dump().c_str());
         } else if (verb == "termmarkswait") {  // termmarkswait:TEXT, the terminal in front's marks (termmarks) have TEXT in them (10 s at most)
             if (!settle_until([&] { term_sync(); return terms().marks_dump().find(arg) != std::string::npos; }, 10'000))
                 std::fprintf(stderr, "termmarkswait: no \"%s\" in %s\n", arg.c_str(), terms().marks_dump().c_str());
@@ -3217,6 +3294,10 @@ void App::run_script(const char* script) {
             for (u64 l = 0; l < d.ed.buf.line_count(); ++l)
                 if (const u32 sg = script_gutter(d, l)) out += " " + std::to_string(l + 1) + ":" + std::to_string((sg >> kCellInkShift) & 0x1F);
             std::fprintf(stderr, "%s\n", out.c_str());
+        } else if (verb == "marksdump") {  // the scripts' marks of the text in front, the lines last on show, how many lines the providers were asked about
+            std::fprintf(stderr, "%s\n", script_marks().dump().c_str());
+        } else if (verb == "scriptdocs") {  // the documents of lua:// open: each one's address, title and how it is
+            std::fprintf(stderr, "%s\n", script_docs().dump().c_str());
         } else if (verb == "uidump") {  // the plugins' panels, toolbar buttons, status items, menu keys and plugins, one line
             std::fprintf(stderr, "%s\n", plugins().script_ui_dump().c_str());
         } else if (verb == "paneldump") {  // paneldump:ID, a plugin's panel: where, whether on show, its title, subtitle and rows (">" the chosen one)

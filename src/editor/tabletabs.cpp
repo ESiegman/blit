@@ -17,6 +17,8 @@
 #include <thread>
 #include <unordered_map>
 
+#include "arraytable.hpp"
+#include "chunkadvice.hpp"
 #include "strutil.hpp"
 #include "buildscan.hpp"
 #include "chart.hpp"
@@ -26,6 +28,7 @@
 #include "fsio.hpp"
 #include "matfile.hpp"
 #include "numbuf.hpp"
+#include "numplot.hpp"
 #include "raster.hpp"
 #include "remote.hpp"
 #include "remotetable.hpp"
@@ -52,7 +55,10 @@ constexpr u64 kSqlRowsMost = 5'000'000;   // (a table's or query's rows held, at
 constexpr u64 kMatMost = 2ull << 30;       // (a MAT-file's bytes read, at most)
 constexpr u64 kDataMost = 2ull << 30;      // (an .npy or .npz read whole, at most)
 constexpr u64 kEngineRowsMost = 1'000'000;  // (rows an engine hands over, at most: Parquet, a sheet, a dataset)
-constexpr u32 kWidthMost = 32, kWidthLeast = 3;
+constexpr u64 kPartOrderMost = 100'000'000;  // (rows read a part at a time that are sorted or filtered, at most)
+constexpr u64 kPartPlotMost = 2'000'000;     // (and plotted)
+constexpr u64 kPartCopyMost = 5'000'000;     // (and cells copied)
+constexpr u32 kWidthMost = 32, kWidthLeast = 3, kFullMost = 160;
 constexpr u32 kGap = 2;                   // (cells between columns)
 constexpr u32 kInfoCols = 38;             // (the column's figures, at the right)
 constexpr u32 kInkNumber = 1;             // (the palette's: the theme's colour for numbers)
@@ -118,6 +124,23 @@ std::string one_line(const std::string& s) {
     return out;
 }
 
+// What must have every cell of a table that is read as it is shown
+// (arraytable.hpp): its rows, waited for on the worker that asks.
+std::shared_ptr<TableSource> every_cell(const std::shared_ptr<TableSource>& src, std::stop_token stop) {
+    if (const auto* p = part_source(src.get())) return p->waiting(std::move(stop));
+    return src;
+}
+// The part of an array that is on show; null for a table of anything else.
+const ArrayView* array_on_show(const TableSource* src) {
+    const PartSource* p = part_source(src);
+    return p ? p->on_show() : nullptr;
+}
+// Why some of them could not be read ("": all were).
+std::string cells_trouble(const std::shared_ptr<TableSource>& src) {
+    const auto* p = part_source(src.get());
+    return p ? p->trouble() : std::string();
+}
+
 std::string md_cell(const std::string& s) {
     std::string out;
     for (const char c : s) out += c == '|' ? std::string("\\|") : c == '\n' ? std::string(" ") : std::string(1, c);
@@ -127,7 +150,7 @@ std::string md_cell(const std::string& s) {
 }  // namespace
 
 // What a plot is made from, taken on the main thread.
-struct PlotJob {
+struct PlotJob : ChartLooks {
     std::shared_ptr<TableSource> src;
     const NumTable* nums = nullptr;  // (src, when it is numbers in buffers: read where they are)
     bool all = true;
@@ -140,65 +163,17 @@ struct PlotJob {
     bool markers = false;  // (a scatter: points, never joined, x in order or not)
     std::vector<TableColumn> cols;
     int w = 0, h = 0;  // pixels
-    float density = 1, size = 13;
-    std::string font_path;
-    int font_index = 0;
-    DiagramPalette pal;
 };
 
 namespace {
 
-// A chart laid out at the job's size and painted, in its font and inks.
-bool chart_picture(const Chart& c, const PlotJob& j, std::stop_token stop, ChartFrame* frame, std::vector<u8>* rgba, std::string* why) {
-    DiagramFont font;
-    font.open(j.font_path, j.font_index, font_fallbacks());
-    DiagramStyle st;
-    st.font = &font;
-    st.size = j.size;
-    st.palette = j.pal;
-    st.stop = stop;
-    Drawing d;
-    if (!chart_layout(c, st, static_cast<float>(j.w) / j.density, static_cast<float>(j.h) / j.density, &d, frame, why)) return false;
-    if (stop.stop_requested()) return false;
-    RasterImage img(j.w, j.h);
-    diagram_paint(d, j.density, font, &img);
-    *rgba = std::move(img.pixels());
-    return true;
-}
-
-// How a plot over an axis of numbers is drawn: a line where x never goes back.
-ChartSeries::Kind plot_kind(const PlotJob& j, const ChartValues& xs) {
-    if (j.markers) return ChartSeries::kMarkers;
-    if (j.x < 0) return ChartSeries::kLine;
-    double last = -INFINITY;
-    for (size_t i = 0; i < xs.size(); ++i) {
-        const double x = xs[i];
-        if (!std::isfinite(x)) continue;
-        if (x < last) return ChartSeries::kMarkers;
-        last = x;
-    }
-    return ChartSeries::kLine;
-}
-
 // The plot of numbers in buffers, each series the buffer itself (a million
 // samples are plotted from where they were put, not read into anything).
 void plot_buffers(const PlotJob& j, Chart& c) {
-    const size_t from = static_cast<size_t>(j.r0), n = static_cast<size_t>(j.r1 - j.r0 + 1);
-    ChartValues xs = ChartValues::even(static_cast<double>(j.first_place), 1, n);
-    if (j.x >= 0) {
-        const NumColumn& x = j.nums->column(static_cast<size_t>(j.x));
-        xs = x.even ? ChartValues::even(x.start + x.step * static_cast<double>(from), x.step, n) : ChartValues(x.span.part(from, n));
-    }
-    const ChartSeries::Kind kind = plot_kind(j, xs);
-    for (const u32 k : j.ys) {
-        const NumColumn& y = j.nums->column(k);
-        ChartSeries se;
-        se.kind = kind;
-        se.x = xs;
-        se.y = y.even ? ChartValues::even(y.start + y.step * static_cast<double>(from), y.step, n) : ChartValues(y.span.part(from, n));
-        se.name = y.name;
-        c.series.push_back(std::move(se));
-    }
+    std::vector<const NumColumn*> ys;
+    for (const u32 k : j.ys) ys.push_back(&j.nums->column(k));
+    num_series(j.x >= 0 ? &j.nums->column(static_cast<size_t>(j.x)) : nullptr, ys, j.markers, j.first_place, static_cast<size_t>(j.r0),
+               static_cast<size_t>(j.r1 - j.r0 + 1), &c);
 }
 
 // The plot's numbers from the rows, laid out and painted.
@@ -255,7 +230,7 @@ void plot_make(PlotJob& j, std::stop_token stop, Chart& c, std::vector<u32>& row
             for (size_t k = 0; k < j.ys.size(); ++k) c.series[k].y.push_back(j.ys[k] < cells.size() && cell_number(cells[j.ys[k]], &v) ? v : NAN);
         }
         const ChartValues along(std::move(xs));
-        const ChartSeries::Kind kind = names ? ChartSeries::kBars : plot_kind(j, along);
+        const ChartSeries::Kind kind = names ? ChartSeries::kBars : num_plot_kind(j.markers, j.x >= 0, along);
         for (size_t k = 0; k < j.ys.size(); ++k) {
             c.series[k].kind = kind;
             c.series[k].x = along;
@@ -266,14 +241,14 @@ void plot_make(PlotJob& j, std::stop_token stop, Chart& c, std::vector<u32>& row
         c.x.title = j.x < 0 ? "row" : j.cols[static_cast<size_t>(j.x)].name;
         if (j.ys.size() == 1) c.y.title = ycol.name, c.series[0].name.clear();
     }
-    chart_picture(c, j, stop, frame, rgba, why);
+    chart_picture(c, j, j.w, j.h, stop, frame, rgba, why);
 }
 
 }  // namespace
 
 // What a worker hands back.
 struct TableDone {
-    enum Kind : u8 { kNone, kRead, kOrder, kFound, kStats, kPlot, kCompute, kRoof, kMem } kind = kNone;
+    enum Kind : u8 { kNone, kRead, kOrder, kFound, kStats, kPlot, kCompute, kRoof, kMem, kCopied, kTrouble } kind = kNone;
     u64 gen = 0;  // (the job's: an older one's result is dropped)
     std::shared_ptr<TableSource> src;
     std::string why;
@@ -308,6 +283,12 @@ struct TableDone {
     bool cut = false;           // (more rows than kSqlRowsMost)
     std::shared_ptr<TableSource> listing;  // (a database written to: its tables, listed again)
     u64 row = 0;                           // (and the row to go back to)
+    u32 col = 0, left = 0;                 // (an array's slice after another: the column kept too)
+    std::shared_ptr<ArrayStore> store;     // (a file of arrays: arraystore.hpp)
+    DataKind data = DataKind::kNone;       // (what its first bytes say it is, where its name said another)
+    bool reset = false;                    // (kTrouble: of putting the rows in order, which are in their own again)
+    bool stored = false;                   // (an array's numbers as they are kept)
+    std::string text;                      // (kCopied; else: this file is to be opened as text)
 };
 
 // What a worker shares with the view, the view's to keep alive.
@@ -319,6 +300,7 @@ struct TableShared {
     bool working = false;  // (a job under way)
     bool plotting = false;  // (a plot being drawn)
     bool computing = false;  // (a kernel's values being read)
+    bool away = false;       // (a picture or a page being made)
     std::string python;      // (a data file's engine's Python, once found: data_open)
 };
 
@@ -360,7 +342,11 @@ struct TableView {
     }
     std::string member;
     u64 page = 0, pages = 1, data_total = 0;
-    std::jthread pictured;  // (a dataset being written out to be shown as a picture)
+    // A file of arrays (arraystore.hpp): `listing` is its tree, and an
+    // array's slice is read a part at a time (ArrayTable).
+    std::shared_ptr<ArrayStore> store;
+    bool stored = false;    // r: its numbers as they are kept, not scaled
+    std::jthread pictured;  // (a dataset being written out to be shown as a picture, or an array measured)
     std::string pending_sql;  // (a query buffer's statement and its answer, come before the database was read)
     std::shared_ptr<TableSource> pending_rows;
     bool pending_cut = false;
@@ -368,6 +354,8 @@ struct TableView {
     std::string error;
     std::vector<TableColumn> cols;
     std::vector<bool> hidden;
+    std::string foot;       // what the bottom row said last, at its right
+    std::vector<u32> full;  // the width each column's name and first rows ask for: given where there is room
     std::vector<u32> order;  // the source's rows shown, in order (all: every row, in the file's)
     bool all = true;
     std::vector<TableFilter> filters;
@@ -474,7 +462,7 @@ struct TableView {
 
 // A data file's first read (datafile.hpp): an .npy's array, an .npz's
 // list of arrays, or what its engine reads (a Parquet file's rows, a
-// workbook's sheets, an HDF5 file's datasets), on the reader's thread.
+// workbook's sheets, a file of arrays' tree), on the reader's thread.
 void data_open(const std::string& full, const std::string& name, DataKind kind, bool have, std::string given, const std::function<std::string()>& python_of,
                const std::shared_ptr<TableShared>& sh, std::stop_token stop, TableDone& d) {
     if (kind == DataKind::kNpy || kind == DataKind::kNpz) {
@@ -497,6 +485,26 @@ void data_open(const std::string& full, const std::string& name, DataKind kind, 
         d.src = npz_listing(*bytes, &d.why);
         d.members = d.src != nullptr;
         return;
+    }
+    if (kind == DataKind::kArrays) {  // (a file of arrays; or a MAT-file, HDF5 too, under another name)
+        std::string head, w;
+        const bool read = fs_kind(full) != 2 && fs_read_range(full, 0, kArrayHead, kArrayHead, &head, &w, stop);
+        if (read && head.starts_with("MATLAB 7.3 MAT-file")) {
+            d.data = kind = DataKind::kMat73;
+        } else if (read && is_remote(full) && !head.empty() && !array_format_of(head, false) && head.find('\0') == std::string::npos) {
+            d.text = full;  // (G-code is named .nc too: opened as the text it is)
+            return;
+        } else {
+            auto python = [&python_of, &sh] {
+                std::string p = python_of ? python_of() : std::string("python3");
+                std::lock_guard lock(sh->mu);
+                return sh->python = p, p;
+            };
+            d.store = array_store_open({.path = full, .python = python}, stop, &d.why);
+            d.members = d.store != nullptr;
+            if (d.store) d.src = std::make_shared<ArrayTree>(d.store);
+            return;
+        }
     }
     std::string host, there = full;
     if (is_remote(full)) split_remote(full, &host, &there);
@@ -676,7 +684,7 @@ struct TableTabs::Impl {
             d.kind = TableDone::kRoof;
             d.key = key;
             d.w = j->w, d.h = j->h, d.density = j->density;
-            if (chart_picture(*c, *j, stop, &d.frame, &d.rgba, &d.why)) d.chart = std::move(*c);
+            if (chart_picture(*c, *j, j->w, j->h, stop, &d.frame, &d.rgba, &d.why)) d.chart = std::move(*c);
             {
                 std::lock_guard lock(sh->mu);
                 sh->plotting = false;
@@ -845,8 +853,15 @@ struct TableTabs::Impl {
             d.kind = TableDone::kPlot;
             d.key = key;
             d.w = j->w, d.h = j->h, d.density = j->density;
-            if (j->all || !j->rows.empty()) plot_make(*j, stop, d.chart, d.rows, &d.frame, &d.rgba, &d.why);
-            else d.why = "No rows to plot";
+            if (part_source(j->src.get()) && (j->all ? j->r1 - j->r0 + 1 : j->rows.size()) > kPartPlotMost) {
+                d.why = "Too many rows to plot: at most " + commas(kPartPlotMost) + " of an array this large";
+            } else if (j->all || !j->rows.empty()) {
+                j->src = every_cell(j->src, stop);
+                plot_make(*j, stop, d.chart, d.rows, &d.frame, &d.rgba, &d.why);
+                if (std::string t = cells_trouble(j->src); d.why.empty() && !t.empty()) d.why = std::move(t);
+            } else {
+                d.why = "No rows to plot";
+            }
             {
                 std::lock_guard lock(sh->mu);
                 sh->plotting = false;
@@ -998,7 +1013,7 @@ struct TableTabs::Impl {
             TableDone d;
             d.kind = TableDone::kRead;
             fn(stop, d);
-            if (!d.src && d.why.empty() && !stop.stop_requested()) d.why = "could not be read";
+            if (!d.src && d.why.empty() && d.text.empty() && !stop.stop_requested()) d.why = "could not be read";
             {
                 std::lock_guard lock(sh->mu);
                 sh->working = false;
@@ -1056,6 +1071,13 @@ struct TableTabs::Impl {
         });
     }
 
+    // Which part is on show: an array's slice said by its axes.
+    static std::string member_place(const TableView& v) {
+        const auto* t = array_on_show(v.src.get());
+        if (!t) return v.member;
+        return t->place() + (t->stored && t->numbers_change() ? " as stored" : "");
+    }
+
     // Where the rows opened into have gone, from the top: "s.data{2}".
     static std::string trail(const TableView& v) {
         std::string out;
@@ -1100,10 +1122,99 @@ struct TableTabs::Impl {
         });
     }
 
+    // An array of a file of arrays, or slice `page` of the one on show: its
+    // first cells read, the others as they are shown. (`keep`: the cursor stays where it is.)
+    void array_read(TableView& v, const std::string& path, u64 page, bool keep) {
+        if (v.src && v.src == v.listing) v.listing_row = v.row;
+        say(v, {});
+        const u64 row = keep ? v.row : 0;
+        const u32 col = keep ? v.col : 0, left = keep ? v.left : 0;
+        if (!keep) v.stored = false;
+        std::shared_ptr<ArrayStore> store = v.store;
+        std::shared_ptr<TableShared> sh = v.sh;
+        const bool stored = v.stored;
+        v.src.reset();
+        v.table = path;
+        read(v, [store, sh, path, page, stored, row, col, left](std::stop_token stop, TableDone& d) {
+            d.table = path;
+            const auto& nodes = store->nodes();
+            const auto n = std::ranges::find(nodes, path, &ArrayNode::path);
+            ArrayView view;
+            if (n == nodes.end()) return void(d.why = "no " + path + " in it");
+            if (!array_view(store, static_cast<size_t>(n - nodes.begin()), page, stored, &view, &d.why)) return;
+            d.page = view.page, d.pages = view.pages, d.row = row, d.col = col, d.left = left, d.stored = stored;
+            d.src = ArrayTable::open(std::move(view), [sh] {
+                {
+                    std::lock_guard lock(sh->mu);
+                    sh->done.emplace_back();  // (more cells have come: drawn again)
+                }
+                post_wake(Wake::kTable);
+            }, stop, &d.why);
+        });
+    }
+
+    // The array on show, or the tree's row: its page (chunkadvice.hpp), how
+    // much of it there is in the file asked first.
+    void array_page_open(TableView& v) {
+        size_t node = 0;
+        if (const auto* t = array_on_show(v.src.get())) node = t->node;
+        else if (const auto* tree = array_tree(v.src.get()); tree && v.row < v.shown()) node = tree->node(v.source_row(v.row));
+        else return;
+        say(v, "Measuring " + v.store->nodes()[node].path + "\xE2\x80\xA6");
+        away(v, [store = v.store, node, name = v.name](std::stop_token stop) -> std::string {
+            const ArrayNode& n = store->nodes()[node];
+            ArrayStorage m = n.storage;
+            std::string why, language, command;
+            if (n.kind == ArrayNode::kArray) {
+                if (!store->measure(node, stop, &m, &why)) return "picture-failed:" + why;
+                command = store->rechunk(node, chunks_for(n, std::vector<bool>(n.shape.size(), true)), &language);
+            }
+            return "page:" + name + " " + n.path + "\n" + array_page(n, store->format(), m, command, language);
+        });
+    }
+
+    // Something made on a thread of its own for the app to open ("picture:",
+    // "page:", or "picture-failed:" and why), handed back as the reads are.
+    void away(TableView& v, std::function<std::string(std::stop_token)> make) {
+        v.pictured.request_stop();
+        v.pictured = {};
+        std::shared_ptr<TableShared> sh = v.sh;
+        {
+            std::lock_guard lock(sh->mu);
+            sh->away = true;
+        }
+        v.pictured = std::jthread([sh, make = std::move(make)](std::stop_token stop) {
+            TableDone d;
+            d.why = make(stop);
+            {
+                std::lock_guard lock(sh->mu);
+                sh->away = false;
+                if (!stop.stop_requested()) sh->done.push_back(std::move(d));
+            }
+            post_wake(Wake::kTable);
+        });
+    }
+
     // P: the array on show as a picture, in the inspector (an .npy, an
-    // .npz's array written out to the cache; an HDF5 dataset written as an
-    // .npy where the file is, by its engine).
+    // .npz's array written out to the cache; a slice of a file of arrays'
+    // the same, read for it; a MAT-file's variable written as an .npy where
+    // the file is, by its engine).
     void picture(TableView& v) {
+        if (const auto* t = array_on_show(v.src.get())) {
+            const std::string dir = cache_dir() + "/arrays";
+            if (std::string err; !fs_mkdirs(dir, &err)) return say(v, err, true);
+            say(v, "Reading " + t->place() + "\xE2\x80\xA6");
+            return away(v, [view = *t, row = v.shown() ? v.source_row(v.row) : 0, col = v.col, dir, name = v.name](std::stop_token stop) -> std::string {
+                std::string npy, said, why, safe = name + view.place().substr(0, view.place().rfind(" ("));
+                if (!array_picture(view, row, col, stop, &npy, &said, &why)) return "picture-failed:" + why;
+                for (char& c : safe)
+                    if (c == '/' || c == ' ' || c == ':') c = '_';
+                if (!said.empty()) safe += "_part_" + std::to_string(row / kArrayPicture) + "_" + std::to_string(col / kArrayPicture);
+                const std::string out = dir + "/" + safe + (view.stored ? "_stored" : "") + ".npy";
+                if (!fs_write(out, npy, &why)) return "picture-failed:Could not write " + out + ": " + why;
+                return "picture:" + out + (said.empty() ? "" : "\nThe picture is of " + said);
+            });
+        }
         if (v.members && v.src == v.listing) return say(v, "Open an array first (Enter)");
         if (v.data == DataKind::kNpy) return host.open_picture(v.path);
         if (v.data == DataKind::kNpz && v.data_bytes) {
@@ -1117,7 +1228,7 @@ struct TableTabs::Impl {
             if (!fs_mkdirs(cache_dir() + "/arrays", &err) || !fs_write(out, one, &err)) return say(v, "Could not write " + out + ": " + err, true);
             return host.open_picture(out);
         }
-        if (v.data == DataKind::kHdf5) {
+        if (v.data == DataKind::kMat73) {
             std::string host_name, there = v.path;
             if (is_remote(v.path)) split_remote(v.path, &host_name, &there);
             std::string safe = v.member;
@@ -1129,21 +1240,11 @@ struct TableTabs::Impl {
             if (std::string err; host_name.empty() && !fs_mkdirs(cache_dir() + "/arrays", &err)) return say(v, err, true);
 
             say(v, "Writing " + v.member + " as an array\xE2\x80\xA6");
-            std::shared_ptr<TableShared> sh = v.sh;
-            const std::string python = v.engine_python(), member = v.member;
-            v.pictured = std::jthread([sh, host_name, there, python, member, out_there](std::stop_token stop) {
+            return away(v, [host_name, there, python = v.engine_python(), member = v.member, out_there](std::stop_token stop) -> std::string {
                 std::string why, made;
-                TableDone d;
-                d.kind = TableDone::kNone;
-                if (engine_member_npy(host_name, there, python, member, out_there, stop, &why, &made)) d.why = "picture:" + (host_name.empty() ? made : remote_prefix(host_name) + made);
-                else d.why = "picture-failed:" + why;
-                {
-                    std::lock_guard lock(sh->mu);
-                    sh->done.push_back(std::move(d));
-                }
-                post_wake(Wake::kTable);
+                if (!engine_member_npy(host_name, there, python, member, out_there, stop, &why, &made)) return "picture-failed:" + why;
+                return "picture:" + (host_name.empty() ? made : remote_prefix(host_name) + made);
             });
-            return;
         }
         say(v, "Not an array: nothing to show as a picture");
     }
@@ -1174,12 +1275,17 @@ struct TableTabs::Impl {
             ++v.gen;
             return;
         }
-        std::shared_ptr<TableSource> src = v.src;
+        if (v.src->rows() > kPartOrderMost && part_source(v.src.get())) {
+            v.filters.clear(), v.sort_col = -1;
+            return say(v, "Too many rows to sort or filter (" + commas(v.src->rows()) + "; at most " + commas(kPartOrderMost) + ")", true);
+        }
+        const std::shared_ptr<TableSource> held = v.src;
         const std::vector<TableFilter> filters = v.filters;
         const i64 col = v.sort_col;
         const bool asc = v.sort_asc;
         const i64 keep = v.shown() ? static_cast<i64>(v.source_row(std::min(v.row, v.shown() - 1))) : -1;
-        job(v, filters.empty() ? "sorting" : "filtering", [src, filters, col, asc, keep](std::stop_token stop, TableDone& d) {
+        job(v, filters.empty() ? "sorting" : "filtering", [held, filters, col, asc, keep](std::stop_token stop, TableDone& d) {
+            const std::shared_ptr<TableSource> src = every_cell(held, stop);
             d.kind = TableDone::kOrder;
             if (filters.empty()) {
                 d.order.resize(src->rows());
@@ -1195,7 +1301,17 @@ struct TableTabs::Impl {
                         d.keep = static_cast<i64>(i);
                         break;
                     }
+            troubled(src, d);
+            d.reset = d.kind == TableDone::kTrouble;
         });
+    }
+
+    // A job whose rows could not all be read has no answer, but why.
+    static void troubled(const std::shared_ptr<TableSource>& src, TableDone& d) {
+        std::string why = cells_trouble(src);
+        if (why.empty()) return;
+        d.kind = TableDone::kTrouble;
+        d.why = std::move(why);
     }
 
     void find(TableView& v, bool forward) {
@@ -1207,7 +1323,9 @@ struct TableTabs::Impl {
         const i64 col = v.search_col;
         job(v, "finding", [=](std::stop_token stop, TableDone& d) {
             d.kind = TableDone::kFound;
-            d.found = src->orders_itself() ? src->find_there(from, needle, col, forward) : table_find(*src, order, count, from, needle, col, forward, stop);
+            const std::shared_ptr<TableSource> all_of = every_cell(src, stop);
+            d.found = src->orders_itself() ? src->find_there(from, needle, col, forward) : table_find(*all_of, order, count, from, needle, col, forward, stop);
+            if (d.found < 0) troubled(all_of, d);
         });
     }
 
@@ -1219,7 +1337,9 @@ struct TableTabs::Impl {
         const u32 col = v.col;
         job(v, "counting", [=](std::stop_token stop, TableDone& d) {
             d.kind = TableDone::kStats;
-            d.stats = src->orders_itself() ? src->stats_there(col) : table_stats(*src, order, all, col, stop);
+            const std::shared_ptr<TableSource> all_of = every_cell(src, stop);
+            d.stats = src->orders_itself() ? src->stats_there(col) : table_stats(*all_of, order, all, col, stop);
+            troubled(all_of, d);
         });
     }
 
@@ -1228,13 +1348,15 @@ struct TableTabs::Impl {
         v.cols = v.src->columns();
         v.hidden.assign(v.cols.size(), false);
         std::vector<std::string> cells;
-        const u64 n = std::min<u64>(v.src->rows(), 200);
-        for (u32 c = 0; c < v.cols.size(); ++c) v.cols[c].width = std::max(kWidthLeast, width_of(v.cols[c].name) + 2);
+        const bool parts = part_source(v.src.get()) != nullptr;  // (their widths are given: most cells are not here)
+        const u64 n = parts ? 0 : std::min<u64>(v.src->rows(), 200);
+        for (u32 c = 0; c < v.cols.size() && !parts; ++c) v.cols[c].width = std::max(kWidthLeast, width_of(v.cols[c].name) + 2);
         for (u64 r = 0; r < n; ++r) {
             v.src->row(r, cells);
             for (u32 c = 0; c < v.cols.size() && c < cells.size(); ++c) v.cols[c].width = std::max(v.cols[c].width, width_of(cells[c]));
         }
-        for (TableColumn& c : v.cols) c.width = std::clamp(c.width, kWidthLeast, kWidthMost);
+        v.full.clear();
+        for (TableColumn& c : v.cols) v.full.push_back(std::min(c.width, kFullMost)), c.width = std::clamp(c.width, kWidthLeast, kWidthMost);
         if (v.plot_wanted.size() >= 2) {
             v.plot_x = v.plot_wanted[0] < static_cast<i64>(v.cols.size()) ? v.plot_wanted[0] : -1;
             v.plot_ys.clear();
@@ -1255,12 +1377,14 @@ struct TableTabs::Impl {
         v.col = std::min<u32>(v.col, static_cast<u32>(v.cols.size() - 1));
         if (v.left > v.col) v.left = v.col;
         const u32 room = v.grid_cols > v.gutter + (v.info ? kInfoCols : 0) ? v.grid_cols - v.gutter - (v.info ? kInfoCols : 0) : 1;
-        for (;;) {
-            u32 used = 0;
-            for (u32 c = v.left; c <= v.col; ++c)
-                if (!v.hidden[c]) used += v.cols[c].width + kGap;
-            if (used <= room || v.left == v.col) break;
-            ++v.left;
+        u32 used = 0;  // (from the cursor's back, as many as there is room for)
+        for (u32 c = v.col;; --c) {
+            if (!v.hidden[c]) used += v.cols[c].width + kGap;
+            if (used > room && c < v.col) {
+                v.left = std::max(v.left, c + 1);
+                break;
+            }
+            if (c <= v.left) break;
         }
     }
 
@@ -1292,13 +1416,23 @@ struct TableTabs::Impl {
         return c;
     }
 
+    // A row's cells, for the columns on show (of a table read as it is shown, only those are asked for).
+    static void cells_on_show(const TableView& v, u64 row, std::vector<std::string>& cells) {
+        if (!part_source(v.src.get())) return v.src->row(row, cells);
+        cells.assign(v.cols.size(), std::string());
+        for (const u32 c : v.col_of) cells[c] = v.src->cell(row, c);
+    }
+
     std::string cell(const TableView& v, u64 r, u32 c) const { return v.src && r < v.shown() ? v.src->cell(v.source_row(r), c) : std::string(); }
 
     // The cells from (r0, c0) to (r1, c1), the hidden columns left out: as
     // TSV, or (md) a Markdown table under the columns' names.
-    std::string block(const TableView& v, u64 r0, u32 c0, u64 r1, u32 c1, bool md) {
-        if (r0 > r1) std::swap(r0, r1);
-        if (c0 > c1) std::swap(c0, c1);
+    static std::string block(const TableView& v, u64 r0, u32 c0, u64 r1, u32 c1, bool md) {
+        std::vector<u64> rows;
+        for (u64 r = std::min(r0, r1); r <= std::max(r0, r1) && r < v.shown(); ++r) rows.push_back(v.source_row(r));
+        return block_of(*v.src, v.cols, v.hidden, rows, std::min(c0, c1), std::max(c0, c1), md);
+    }
+    static std::string block_of(const TableSource& src, const std::vector<TableColumn>& cols, const std::vector<bool>& hidden, const std::vector<u64>& rows, u32 c0, u32 c1, bool md) {
         std::string out;
         auto line = [&](const std::vector<std::string>& cells) {
             if (md) {
@@ -1311,20 +1445,20 @@ struct TableTabs::Impl {
         };
         std::vector<std::string> names;
         for (u32 c = c0; c <= c1; ++c)
-            if (!v.hidden[c]) names.push_back(v.cols[c].name);
+            if (!hidden[c]) names.push_back(cols[c].name);
         if (md) {
             line(names);
             out += "|";
             for (u32 c = c0; c <= c1; ++c)
-                if (!v.hidden[c]) out += v.cols[c].type == ColType::kText ? " --- |" : " ---: |";
+                if (!hidden[c]) out += cols[c].type == ColType::kText ? " --- |" : " ---: |";
             out += "\n";
         }
         std::vector<std::string> all, cells;
-        for (u64 r = r0; r <= r1 && r < v.shown(); ++r) {
-            v.src->row(v.source_row(r), all);
+        for (const u64 r : rows) {
+            src.row(r, all);
             cells.clear();
             for (u32 c = c0; c <= c1; ++c)
-                if (!v.hidden[c]) cells.push_back(c < all.size() ? all[c] : std::string());
+                if (!hidden[c]) cells.push_back(c < all.size() ? all[c] : std::string());
             line(cells);
         }
         return out;
@@ -1337,6 +1471,27 @@ struct TableTabs::Impl {
         say(v, "Copied " + what);
     }
 
+    // A block copied (as `md`, a Markdown table), its cells waited for on
+    // the worker where they are not all here.
+    void copy_block(TableView& v, u64 r0, u32 c0, u64 r1, u32 c1, bool md, const std::string& what) {
+        if (!part_source(v.src.get())) return copy(v, block(v, r0, c0, r1, c1, md), what);
+        if (r0 > r1) std::swap(r0, r1);
+        if (c0 > c1) std::swap(c0, c1);
+        if (r0 >= v.shown()) return;
+        r1 = std::min(r1, v.shown() - 1);
+        if ((r1 - r0 + 1) > kPartCopyMost / (c1 - c0 + 1)) return say(v, "Too much to copy: at most " + commas(kPartCopyMost) + " cells", true);
+        std::vector<u64> rows;
+        for (u64 r = r0; r <= r1; ++r) rows.push_back(v.source_row(r));
+        job(v, "copying", [held = v.src, cols = v.cols, hidden = v.hidden, rows = std::move(rows), c0, c1, md, what](std::stop_token stop, TableDone& d) {
+            const std::shared_ptr<TableSource> src = every_cell(held, stop);
+            d.kind = TableDone::kCopied;
+            // (One cell on its own: only its column is read.)
+            d.text = rows.size() == 1 && c0 == c1 && !md ? src->cell(rows[0], c0) + "\n" : block_of(*src, cols, hidden, rows, c0, c1, md);
+            d.table = what;
+            troubled(src, d);
+        });
+    }
+
     // Enter: a database's table opens; a cell naming a place in a file goes
     // there; a long one opens to be read.
     void enter(TableView& v) {
@@ -1347,7 +1502,14 @@ struct TableTabs::Impl {
         }
         if (v.members && v.src == v.listing) {
             const std::string name = cell(v, v.row, 0);
-            if (v.data == DataKind::kHdf5 && cell(v, v.row, 1) == "group") return say(v, name + " is a group: its datasets are listed under it");
+            if (const auto* tree = array_tree(v.src.get()); tree && v.row < v.shown()) {
+                const ArrayNode& at = v.store->nodes()[tree->node(v.source_row(v.row))];
+                if (at.kind == ArrayNode::kGroup) return fold(v, *tree);
+                if (at.kind == ArrayNode::kDimension) return say(v, at.name() + " is a dimension: a length with a name, and no values of its own");
+                v.opened = "member " + at.path;
+                return array_read(v, at.path, 0, false);
+            }
+            if (v.data == DataKind::kMat73 && cell(v, v.row, 1) == "group") return say(v, name + " is a group: its datasets are listed under it");
             v.opened = "member " + name;
             return member_read(v, name, 0);
         }
@@ -1378,6 +1540,18 @@ struct TableTabs::Impl {
             return;
         }
         say(v, "Nothing more in this cell");
+    }
+
+    // A group of a file of arrays folded or unfolded, the tree otherwise where it was.
+    void fold(TableView& v, const ArrayTree& tree) {
+        if (!v.all) return say(v, "Groups fold while the tree is in its own order: s and F put it back");
+        std::shared_ptr<ArrayTree> now = tree.toggled(v.row);
+        const u64 row = v.row, top = v.top;
+        const u32 col = v.col, left = v.left;
+        v.listing = now;
+        show(v, std::move(now), row);
+        v.top = std::min(top, row), v.col = col, v.left = left;
+        show_row(v);
     }
 
     void filter_typed(TableView& v, u32 col, const std::string& typed) {
@@ -1425,6 +1599,15 @@ void TableTabs::database_changed(TableView& v) {
         else d.src = db->query("SELECT * FROM " + SqlDb::quoted(table), kSqlRowsMost, stop, table, &d.cut, &d.why);
     });
 }
+bool TableTabs::has_arrays(const TableView& v) { return v.store != nullptr; }
+
+bool TableTabs::array_details(TableView& v) {
+    if (!v.store || !v.src) return false;
+    impl_->array_page_open(v);
+    impl_->host.redraw();
+    return true;
+}
+
 bool TableTabs::is_data_path(std::string_view path) { return is_data_table_path(path); }
 
 std::shared_ptr<TableView> TableTabs::open(const std::string& full, u64 doc, std::string* bytes) {
@@ -1443,9 +1626,9 @@ std::shared_ptr<TableView> TableTabs::open(const std::string& full, u64 doc, std
         std::string head, why;
         if (have ? mat_is_hdf5(std::string_view(given).substr(0, std::min<size_t>(given.size(), 520)))
                  : !is_remote(full) && fs_read_range(full, 0, 520, 520, &head, &why, {}) && mat_is_hdf5(head))
-            kind = DataKind::kHdf5;
+            kind = DataKind::kMat73;
     }
-    if (const DataKind data = kind; data != DataKind::kNone) {  // (NumPy, Parquet, a workbook, HDF5: datafile.hpp)
+    if (const DataKind data = kind; data != DataKind::kNone) {  // (NumPy, Parquet, a workbook, a file of arrays: datafile.hpp)
         v->data = data;
         std::function<std::string()> python_of;
         if (data != DataKind::kNpy && data != DataKind::kNpz) python_of = impl_->host.python_for(full);
@@ -1455,7 +1638,11 @@ std::shared_ptr<TableView> TableTabs::open(const std::string& full, u64 doc, std
         return v;
     }
     const bool database = is_db_path(full), mat = is_mat_path(full);
-    impl_->read(*v, [full, name = v->name, sh, have, database, mat, given = std::move(given)](std::stop_token stop, TableDone& d) mutable {
+    impl_->read(*v, [full, name = v->name, sh, have, database, mat, python_of = impl_->host.python_for(full), given = std::move(given)](std::stop_token stop, TableDone& d) mutable {
+        if (!have && !database && !mat && !is_table_path(full) && fs_kind(full) == 2) {  // (a folder: arrays, whatever its name)
+            d.data = DataKind::kArrays;
+            return data_open(full, name, d.data, false, {}, python_of, sh, stop, d);
+        }
         auto progress = [&](u64 done, u64 total) {
             std::lock_guard lock(sh->mu);
             sh->progress = total ? static_cast<double>(done) / static_cast<double>(total) : 0;
@@ -1581,15 +1768,29 @@ void TableTabs::sync(std::span<TableView* const> all) {
             changed = true;
             ++v.gen;
             if (d.kind == TableDone::kNone) {  // (rows of another machine's table have come: drawn again; or a dataset written to be shown as a picture)
-                if (d.why.starts_with("picture:")) m.say(v, ""), m.host.open_picture(d.why.substr(8));
+                if (d.why.starts_with("picture:")) {
+                    const size_t nl = d.why.find('\n');  // (what it is of, where that is not all)
+                    m.say(v, nl == std::string::npos ? std::string() : d.why.substr(nl + 1));
+                    m.host.open_picture(d.why.substr(8, nl == std::string::npos ? nl : nl - 8));
+                } else if (d.why.starts_with("page:")) {
+                    const size_t nl = d.why.find('\n');
+                    m.say(v, "");
+                    m.host.show_page(d.why.substr(5, nl - 5), d.why.substr(nl + 1));
+                } else if (std::string t = cells_trouble(v.src); d.why.empty() && !t.empty()) m.say(v, t, true);
                 else if (d.why.starts_with("picture-failed:")) m.say(v, d.why.substr(15), true);
                 continue;
             }
             if (d.kind == TableDone::kRead) {
                 v.reading = false;
+                if (!d.text.empty()) {
+                    m.host.text_instead(v.doc, d.text);
+                    continue;
+                }
                 if (d.db) v.db = std::move(d.db);
                 if (d.bytes) v.data_bytes = std::move(d.bytes);
                 if (d.members && d.table.empty()) v.members = true;
+                if (d.store) v.store = std::move(d.store);
+                if (d.data != DataKind::kNone) v.data = d.data;
                 if (d.listing) v.listing = std::move(d.listing);
                 if (d.src && d.src == v.src && v.db) continue;  // (an answer on show, its database written to since: as it was)
                 if (!d.src) {
@@ -1609,6 +1810,8 @@ void TableTabs::sync(std::span<TableView* const> all) {
                     if (!d.table.empty() || !v.members) v.table = d.table;
                 }
                 m.show(v, src, std::min(d.row, src->rows() ? src->rows() - 1 : 0));
+                if (d.col) v.col = d.col, v.left = d.left, m.show_col(v);
+                v.stored = d.stored;
                 if (d.compute) {
                     v.compute = std::make_unique<ComputeView>();
                     compute_start(*v.compute, d.compute);
@@ -1723,6 +1926,11 @@ void TableTabs::sync(std::span<TableView* const> all) {
                 }
             } else if (d.kind == TableDone::kStats) {
                 v.stats = std::move(d.stats);
+            } else if (d.kind == TableDone::kCopied) {
+                m.copy(v, std::move(d.text), d.table);
+            } else if (d.kind == TableDone::kTrouble) {  // (the rows as they were)
+                if (d.reset) v.all = true, v.order.clear(), v.sort_col = -1, v.filters.clear(), ++v.rows_gen;
+                m.say(v, d.why, true);
             }
         }
     }
@@ -1828,11 +2036,20 @@ void TableTabs::layout(std::span<const Placed> on_show, FrameDesc& fd) {
                 need += want[c] + kGap;
                 if (v.cols[c].type == ColType::kText && want[c] > 12) text += want[c] - 12;
             }
-            if (need > v.info_at && text) {
+            if (need > v.info_at && text && !array_tree(v.src.get())) {  // (a tree's names and shapes are its point: its last columns are gone to)
                 const u32 over = std::min(need - v.info_at, text);
                 for (u32 c = v.left; c < v.cols.size(); ++c)
                     if (!v.hidden[c] && v.cols[c].type == ColType::kText && want[c] > 12)
                         want[c] -= static_cast<u32>((static_cast<u64>(want[c] - 12) * over + text - 1) / text);
+            }
+            // (Room to spare: to the columns that are cut.)
+            if (need < v.info_at) {
+                const auto lacks = [&](u32 c) { return !v.hidden[c] && c < v.full.size() && v.full[c] > want[c] ? v.full[c] - want[c] : 0; };
+                u32 lack = 0;
+                for (u32 c = v.left; c < v.cols.size(); ++c) lack += lacks(c);
+                const u32 spare = std::min(lack, v.info_at - need);
+                for (u32 c = v.left; c < v.cols.size(); ++c)
+                    if (const u32 l = lacks(c)) want[c] += static_cast<u32>(static_cast<u64>(l) * spare / lack);
             }
             u32 at = v.gutter;
             for (u32 c = v.left; c < v.cols.size() && at < v.info_at; ++c) {
@@ -1862,7 +2079,7 @@ void TableTabs::layout(std::span<const Placed> on_show, FrameDesc& fd) {
                 const u64 sr = v.source_row(r);
                 const std::string num = commas(v.src->number(sr) + 1);
                 put(gr, v.gutter - 1 - std::min<u32>(v.gutter - 1, static_cast<u32>(num.size())), num, r == v.row ? kInkAccent : kInkMuted);
-                v.src->row(sr, cells);
+                m.cells_on_show(v, sr, cells);
                 for (size_t k = 0; k < v.col_of.size(); ++k) {
                     const u32 c = v.col_of[k];
                     const auto [cx, wd] = v.col_at[k];
@@ -1943,7 +2160,7 @@ void TableTabs::layout(std::span<const Placed> on_show, FrameDesc& fd) {
             // The bottom row: where the cursor is, how the rows are ordered, what is under way.
             std::string where = (v.db ? (v.table.empty() ? std::string("tables") : v.table) + " \xC2\xB7 " : std::string()) +
                                 (!v.up.empty() ? Impl::trail(v) + " \xC2\xB7 " : std::string()) +
-                                (v.members ? (v.src == v.listing ? std::string(v.data == DataKind::kNpz ? "arrays" : v.data == DataKind::kSheet ? "sheets" : "datasets") : v.member) + " \xC2\xB7 " : std::string()) +
+                                (v.members ? (v.src == v.listing ? (v.store ? v.store->format() : std::string(v.data == DataKind::kNpz ? "arrays" : v.data == DataKind::kSheet ? "sheets" : "datasets")) : Impl::member_place(v)) + " \xC2\xB7 " : std::string()) +
                                 (v.pages > 1 ? "slice " + std::to_string(v.page + 1) + " of " + commas(v.pages) + " \xC2\xB7 " : std::string()) + "row " + commas(rows_n ? v.row + 1 : 0) + " of " + commas(rows_n);
             if (v.src->total() != rows_n) where += " (" + commas(v.src->total()) + " in all)";
             if (!v.cols.empty()) where += " \xC2\xB7 col " + std::to_string(v.col + 1) + " of " + std::to_string(v.cols.size()) + " " + v.cols[v.col].name;
@@ -1953,8 +2170,14 @@ void TableTabs::layout(std::span<const Placed> on_show, FrameDesc& fd) {
             std::string right = working && !v.job_what.empty() ? v.job_what + "\xE2\x80\xA6" : v.message;
             if (v.plot && v.pointer >= 0 && right.empty()) right = m.reading(v, v.pointer);
             if (v.visual) right = "block: y copies, gy as Markdown";
+            // (Nothing to say: the cursor's own cell, where its column cuts it.)
+            u32 ink = (working || v.visual) ? kInkAccent : v.message_bad ? kInkDiagnostic : kInkMuted;
+            if (right.empty() && rows_n && e + 16 < cols)
+                if (const auto k = std::ranges::find(v.col_of, v.col); k != v.col_of.end())
+                    if (const std::string s = std::string(trimmed(m.cell(v, v.row, v.col))); width_of(s) > v.col_at[static_cast<size_t>(k - v.col_of.begin())].second) right = fit(s, cols - e - 4), ink = 0;
+            v.foot = right;
             if (!right.empty() && e + 3 + width_of(right) < cols)
-                put(rows - 1, cols - 1 - width_of(right), right, (working || v.visual) ? kInkAccent : v.message_bad ? kInkDiagnostic : kInkMuted);
+                put(rows - 1, cols - 1 - width_of(right), right, ink);
         }
         Popup& q = fd.popups[fd.popup_count++];
         q = Popup{};
@@ -2051,7 +2274,7 @@ TableTabs::Key TableTabs::key(TableView& v, const SDL_KeyboardEvent& k) {
         v.count.clear();
         if (v.pages <= 1) return m.say(v, "One slice: nothing to step through"), m.host.redraw(), Key::kTook;
         const u64 to = k.key == SDLK_RIGHTBRACKET ? std::min(v.pages - 1, v.page + by) : v.page >= by ? v.page - by : 0;
-        if (to != v.page) m.member_read(v, v.member, to);
+        if (to != v.page) v.store ? m.array_read(v, v.member, to, true) : m.member_read(v, v.member, to);
         else m.say(v, k.key == SDLK_RIGHTBRACKET ? "The last slice" : "The first slice");
         m.host.redraw();
         return Key::kTook;
@@ -2062,6 +2285,23 @@ TableTabs::Key TableTabs::key(TableView& v, const SDL_KeyboardEvent& k) {
     }
     if (v.data != DataKind::kNone && k.key == SDLK_P && shift && !ctrl) {
         m.picture(v);
+        m.host.redraw();
+        return Key::kTook;
+    }
+    // A file of arrays: c opens the page of the array on show or of the
+    // tree's row (its chunks, what reading it costs, its attributes); r
+    // shows a packed array's numbers as they are stored, and back.
+    if (v.store && k.key == SDLK_C && !shift && !ctrl) {
+        m.array_page_open(v);
+        m.host.redraw();
+        return Key::kTook;
+    }
+    if (const auto* t = v.store && k.key == SDLK_R && !shift && !ctrl ? array_on_show(v.src.get()) : nullptr) {
+        if (!t->numbers_change()) m.say(v, "Its numbers are shown as they are stored: it has no scale, offset or missing value");
+        else {
+            v.stored = !v.stored;
+            m.array_read(v, v.member, v.page, true);
+        }
         m.host.redraw();
         return Key::kTook;
     }
@@ -2126,8 +2366,8 @@ TableTabs::Key TableTabs::key(TableView& v, const SDL_KeyboardEvent& k) {
             return done();
         }
         if (k.key == SDLK_Y && !shift) {
-            if (v.visual) m.copy(v, m.block(v, v.vrow, v.vcol, v.row, v.col, true), "the block as a Markdown table");
-            else m.copy(v, m.block(v, v.row, 0, v.row, static_cast<u32>(v.cols.size() - 1), true), "the row as a Markdown table");
+            if (v.visual) m.copy_block(v, v.vrow, v.vcol, v.row, v.col, true, "the block as a Markdown table");
+            else m.copy_block(v, v.row, 0, v.row, static_cast<u32>(v.cols.size() - 1), true, "the row as a Markdown table");
             v.visual = false;
             return done();
         }
@@ -2208,7 +2448,13 @@ TableTabs::Key TableTabs::key(TableView& v, const SDL_KeyboardEvent& k) {
             return done();
         case SDLK_COMMA: case SDLK_PERIOD:
             if (!shift) return done();
-            v.cols[v.col].width = std::clamp<u32>(k.key == SDLK_PERIOD ? v.cols[v.col].width + 2 : v.cols[v.col].width - std::min<u32>(2, v.cols[v.col].width), kWidthLeast, 200);
+            {
+                // (From what it has on show, where room to spare made that more.)
+                u32& w = v.cols[v.col].width;
+                if (const auto at = std::ranges::find(v.col_of, v.col); at != v.col_of.end()) w = std::max(w, v.col_at[static_cast<size_t>(at - v.col_of.begin())].second);
+                w = std::clamp<u32>(k.key == SDLK_PERIOD ? w + 2 : w - std::min<u32>(2, w), kWidthLeast, 200);
+            }
+            if (v.col < v.full.size()) v.full[v.col] = v.cols[v.col].width;
             ++v.gen;
             return done();
         case SDLK_MINUS:
@@ -2223,8 +2469,9 @@ TableTabs::Key TableTabs::key(TableView& v, const SDL_KeyboardEvent& k) {
             v.hidden.assign(v.cols.size(), false);
             return done();
         case SDLK_Y:
-            if (v.visual) m.copy(v, m.block(v, v.vrow, v.vcol, v.row, v.col, false), "the block");
-            else if (shift) m.copy(v, m.block(v, v.row, 0, v.row, static_cast<u32>(v.cols.size() - 1), false), "the row");
+            if (v.visual) m.copy_block(v, v.vrow, v.vcol, v.row, v.col, false, "the block");
+            else if (shift) m.copy_block(v, v.row, 0, v.row, static_cast<u32>(v.cols.size() - 1), false, "the row");
+            else if (part_source(v.src.get())) m.copy_block(v, v.row, v.col, v.row, v.col, false, "the cell");
             else {
                 v.clip = m.cell(v, v.row, v.col);
                 m.host.copy(v.clip);
@@ -2374,7 +2621,7 @@ void TableTabs::compute_reload(TableView& v, i64 shown, i64 base) { impl_->compu
 bool TableTabs::busy(std::span<TableView* const> all) const {
     for (TableView* const v : all) {
         std::lock_guard lock(v->sh->mu);
-        if (v->sh->working || v->sh->plotting || v->sh->computing || !v->sh->done.empty()) return true;
+        if (v->sh->working || v->sh->plotting || v->sh->computing || v->sh->away || !v->sh->done.empty()) return true;
         if (v->src && v->src->fetching()) return true;  // (rows of another machine's table on their way)
     }
     return false;
@@ -2388,7 +2635,8 @@ std::string TableTabs::dump(const TableView& v) const {
     if (v.compute && v.compute_on) return compute_dump(*v.compute, {});
     std::string out = v.name + " " + std::to_string(v.src->total()) + " rows " + std::to_string(v.cols.size()) + " cols";
     if (v.shown() != v.src->total()) out += " (" + std::to_string(v.shown()) + " shown)";
-    if (const std::string k = v.src->kind(); !k.empty()) out += " " + k;
+    if (array_on_show(v.src.get())) out += " " + Impl::member_place(v);
+    else if (const std::string k = v.src->kind(); !k.empty()) out += " " + k;
     out += " | cursor " + std::to_string(v.row + 1) + "," + std::to_string(v.col + 1);
     if (v.sort_col >= 0) out += " | sorted " + v.cols[static_cast<size_t>(v.sort_col)].name + (v.sort_asc ? " up" : " down");
     for (const TableFilter& f : v.filters) out += " | filter " + v.cols[f.col].name + " " + f.text;
@@ -2398,7 +2646,7 @@ std::string TableTabs::dump(const TableView& v) const {
     std::vector<std::string> cells;
     for (u32 i = 0; i < v.data_rows() && v.top + i < v.shown() && i < 5; ++i) {
         const u64 sr = v.source_row(v.top + i);
-        v.src->row(sr, cells);
+        Impl::cells_on_show(v, sr, cells);
         out += " " + std::to_string(v.src->number(sr) + 1) + ":";
         for (size_t k = 0; k < v.col_of.size(); ++k) out += (k ? "," : "") + one_line(v.col_of[k] < cells.size() ? cells[v.col_of[k]] : std::string());
     }
@@ -2429,6 +2677,11 @@ std::string TableTabs::dump_more(const TableView* v, std::string_view what) cons
     }
     if (v->compute && v->compute_on && (what == "desc" || what == "blocks" || what == "block" || what == "kernels" || what == "chart" || what == "chart items")) return compute_dump(*v->compute, what);
     if (what == "clip") return "copied: " + one_line(v->clip);
+    if (what == "widths") {  // (each column on show, and what the bottom row says at its right)
+        std::string out;
+        for (size_t k = 0; k < v->col_of.size(); ++k) out += v->cols[v->col_of[k]].name + " " + std::to_string(v->col_at[k].second) + ", ";
+        return out + "| " + v->foot;
+    }
     if (what == "opened") return "opened: " + (v->opened.empty() ? std::string("nothing") : v->opened);
     if (what == "inks") {  // each cell with an ink of its own: row,column (the source's, from 1) and the ink's role
         std::vector<std::pair<u64, u32>> keys;

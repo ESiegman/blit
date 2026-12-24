@@ -325,7 +325,7 @@ void WaveScriptFeature::begin(const std::shared_ptr<WaveLineJob>& job, bool pyth
 // some at a time, which gives back what the function said of each.
 void WaveScriptFeature::lua_step() {
     while (!lua_.empty() && lua_.front().job->stop.stop_requested()) lua_.pop_front();
-    if (lua_.empty()) return;
+    if (lua_.empty() || scripts_.script_ui()->held) return;  // (a script stopped by the debugger: once it goes on)
     InLua& q = lua_.front();
     const std::shared_ptr<WaveLineJob> job = q.job;
     WaveScriptAnswer& a = job->answer;

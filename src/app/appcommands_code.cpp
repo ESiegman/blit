@@ -11,16 +11,20 @@
 #include "appbinary.hpp"
 #include "appexits.hpp"
 #include "appsigsync.hpp"
+#include "appspeed.hpp"
 #include "appcommands.hpp"
 #include "lsp.hpp"
 #include "apparch.hpp"
 #include "appasm.hpp"
 #include "apppasses.hpp"
+#include "appexpand.hpp"
+#include "appconcept.hpp"
 #include "appclang.hpp"
 #include "appcmake.hpp"
 #include "appcompdefs.hpp"
 #include "appcpp.hpp"
 #include "appslowbuild.hpp"
+#include "appcxxlayout.hpp"
 #include "appcxxmodules.hpp"
 #include "appcxxtools.hpp"
 #include "appdebug.hpp"
@@ -29,8 +33,10 @@
 #include "applsp.hpp"
 #include "appmca.hpp"
 #include "appmisra.hpp"
+#include "apprulecheck.hpp"
 #include "apprefactor.hpp"
 #include "apptodos.hpp"
+#include "remote.hpp"
 
 namespace blit {
 
@@ -118,6 +124,18 @@ BLIT_COMMANDS(Cpp, 710) {
     cmds.own("Choose the preprocessor defines\xE2\x80\xA6", {}, [this] { clang_tools().define_set_pick(); });
     cmds.own("Expand the macro here", {}, [this] { clang_tools().macro_expand_here(); });
     cmds.own("Show the struct's layout", {}, [this] { clang_tools().struct_layout_show(); });
+    // (A header is compiled through a source that includes it: its context.)
+    const auto cxx_layout = [this](CxxLayout what) {
+        cxx_layouts().show(what, [this](const std::string& path, auto then) {
+            ClangFeature::CppCommand c;
+            std::string why;
+            if (!is_remote(path) && clang_tools().cpp_command(path, &c, &why, false) && c.header) return then(true, c.words, c.dir, c.source);
+            assembly().compile_command(path, [then](bool found, std::vector<std::string> argv, std::string dir, const std::string&) { then(found, std::move(argv), std::move(dir), std::string()); });
+        });
+    };
+    cmds.own("Show the coroutine's frame", {}, [cxx_layout] { cxx_layout(CxxLayout::kFrames); });
+    cmds.own("Show the class's virtual tables", {}, [cxx_layout] { cxx_layout(CxxLayout::kTables); });
+    cmds.own("Show what exceptions add to each function", {}, [cxx_layout] { cxx_layout(CxxLayout::kExceptions); });
     cmds.own("Show who includes this file", {}, [this] { clang_tools().includers_show(); });
     cmds.own("Show the file's include tree", {}, [this] { clang_tools().include_tree_show(); });
     cmds.own("Show the overload's candidates", {}, [this] { clang_tools().overload_table_show(); });
@@ -128,6 +146,13 @@ BLIT_COMMANDS(Cpp, 710) {
     cmds.own("Show the compiler's IR beside the file\xE2\x80\xA6", {}, [this] { assembly().ir_open(); });
     cmds.own("Show the source, its IR and its assembly side by side", {}, [this] { assembly().panes_open(); });
     cmds.own("Show the compiler's syntax tree beside the file\xE2\x80\xA6", {}, [this] { assembly().ir_open(true); });
+    cmds.own("Show the C++ written out plainly beside the file", {}, [this] {
+        expander().open([this](const std::string& path, auto then) { assembly().compile_command(path, std::move(then)); });
+    });
+    cmds.own("Write the C++ out as another compiler reads it", {}, [this] { expander().other(); });
+    cmds.own("Show why a concept or requires failed", {}, [this] {
+        concept_failures().open([this](const std::string& path, auto then) { assembly().compile_command(path, std::move(then)); });
+    });
     cmds.own("Step through the compiler's passes\xE2\x80\xA6", {}, [this] {
         passes().open([this](const std::string& path, auto then) { assembly().compile_command(path, std::move(then)); });
     });
@@ -151,7 +176,13 @@ BLIT_COMMANDS(Cpp, 710) {
     cmds.own("Run the static analyzer on the file", {}, [this] { assembly().analyze(false); });
     cmds.own("Run the static analyzer on the project", {}, [this] { assembly().analyze(true); });
     cmds.own("Read the optimisation remarks\xE2\x80\xA6", {}, [this] { cpp_depth().remarks_pick(); });
+    cmds.own("Explain the file's loops (on or off)", {}, [this] { speed().loops(); }).state = [this] { return speed().loops_on() ? 1 : 0; };
+    cmds.own("Mark the fields threads share a cache line on (on or off)", {}, [this] { speed().sharing(); }).state = [this] { return speed().sharing_on() ? 1 : 0; };
     cmds.own("Check the code against MISRA C (cppcheck)", {}, [this] { misra().check(); });
+    cmds.own("Check the code against its rules (semgrep, ast-grep)", {}, [this] { rule_checks().check_rules(); });
+    cmds.own("Check the code against CERT C and C++", {}, [this] { rule_checks().check_cert(true); });
+    cmds.own("Check this file against CERT C and C++", {}, [this] { rule_checks().check_cert(false); });
+    cmds.own("Waive the rule's finding\xE2\x80\xA6", {}, [this] { rule_checks().waive(); });
     cmds.own("Read the build's times\xE2\x80\xA6", {}, [this] { cpp_depth().build_times_pick(); });
     cmds.own("Find what makes the build slow", {}, [this] { slow_builds().show(); });
     cmds.own("Capture with Tracy\xE2\x80\xA6", {}, [this] { cpp_depth().tracy_capture_ask(); });

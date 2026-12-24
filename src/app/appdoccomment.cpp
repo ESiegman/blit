@@ -77,7 +77,7 @@ bool DocCommentFeature::key(const SDL_KeyboardEvent& k) {
     const u64 cur = ed.cursor(), line = ed.buf.line_of(cur), start = ed.buf.line_start(line), end = ed.line_end(line);
     const std::string before = ed.buf.text(start, cur - start), after = trimmed(ed.buf.text(cur, end - cur)), what = trimmed(before);
     if (what != "/**" && what != "\"\"\"" && what != "'''" && what != "%") return false;
-    const std::string lang = docs_.front_language();
+    const std::string lang = docs_.code_language();
     const std::string ind = indent_of(before);
     DocSig sig;
     std::string body;
@@ -112,7 +112,7 @@ void DocCommentFeature::insert() {
     Doc& d = *docs_.front_doc();
     Editor& ed = d.ed;
     if (d.read_only || d.drawn_over()) return status_.notify("Not in a file of code", 1);
-    const std::string lang = docs_.front_language();
+    const std::string lang = docs_.code_language();
     const u64 line = ed.buf.line_of(ed.cursor());
     DocSig sig;
     u64 at_line = 0;  // (the comment goes on a new line before this one)

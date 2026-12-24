@@ -1,0 +1,132 @@
+// orders.cpp written out, as GCC reads it: 5 lambdas, 3 range loops, 9 conversions, 4 temporaries.
+// It compiles again.
+// 1 range loop in templates left as in the source: what they become depends on the type.
+// GCC's tree has classes by their last name only and does not say which have a destructor: `auto` stands for their types, and every temporary object is written.
+
+// What C++ leaves unsaid, for tests/cxxexpand_test.cpp.
+#define TWICE(x) ((x) + (x))
+inline int live = 0;
+struct Text {
+    const char* at;
+    int size;
+    Text(const char* s) : at(s), size(0) { while (static_cast<bool>(s[size])) ++size; ++live; }
+    Text(const Text& o) : at(o.at), size(o.size) { ++live; }
+    ~Text() { --live; }
+    explicit operator bool() const { return size != 0; }
+    friend Text operator+(const Text& a, const Text& b) { return a.size > b.size ? a : b; }
+};
+struct Items {
+    int of[4] = {3, 1, 4, 1};
+    const int* begin() const { return of; }
+    const int* end() const { return of + 4; }
+};
+struct Shape { int sides = 0; };
+struct Square : Shape { Square() { sides = 4; } };
+
+int length(const Text& t) { return t.size; }
+int sides(const Shape& s) { return s.sides; }
+Items stock() { return {}; }
+
+long total(const Items& items, short weight) {
+    long sum = 0;
+    {
+        auto&& __range1 = items;
+        const int* __begin1 = __range1.begin();
+        const int* __end1 = __range1.end();
+        for (; __begin1 != __end1; ++__begin1) {
+            int n = *__begin1;
+            sum += static_cast<long>(n * static_cast<int>(weight));
+        }
+    }
+    {
+        auto&& __range2 = stock();
+        const int* __begin2 = __range2.begin();
+        const int* __end2 = __range2.end();
+        for (; __begin2 != __end2; ++__begin2) {
+            const int& n = *__begin2;
+            if (n == 1) continue;
+            sum += static_cast<long>('a' + n);
+        }
+    }
+    double part[] = {0.5, 1.5};
+    {
+        double (&__range3)[2] = part;
+        double* __begin3 = __range3;
+        double* __end3 = __range3 + 2;
+        for (; __begin3 != __end3; ++__begin3) {
+            double p = *__begin3;
+            sum = static_cast<long>(static_cast<double>(sum) + p);
+        }
+    }
+    return sum;
+}
+
+struct Order {
+    int base = 10;
+    int price(int each) {
+        using __lambda_40_20___this = __typeof__(this);
+        struct __lambda_40_20 {
+            __lambda_40_20___this __this;
+            const int each;
+            auto operator()(int n) const {
+                return __this->base + n * static_cast<int>(each);
+            }
+        };
+        auto one = __lambda_40_20{this, each};
+        using __lambda_41_21___this = __typeof__(*this);
+        struct __lambda_41_21 {
+            __lambda_41_21___this __this;
+            auto operator()() const {
+                return __this.base;
+            }
+        };
+        auto copy = __lambda_41_21{*this};
+        return one(2) + copy();
+    }
+};
+
+template <class Range>
+int count(const Range& r) {
+    int n = 0;
+    for (const auto& x : r) n += x > 1;
+    return n;
+}
+
+struct __lambda_57_17 {
+    template <class __T1>
+    auto operator()(__T1 v) const {
+        return v;
+    }
+};
+int main() {
+    Items items;
+    int calls = 0, step = 2;
+    struct __lambda_56_16 {
+        int& calls;
+        int step;
+        int big;
+        auto operator()(int n) {
+            ++calls; return step++ + big + n;
+        }
+    };
+    auto add = __lambda_56_16{calls, step, 1 + step};
+    auto same = __lambda_57_17{};
+    struct __lambda_58_26 {
+        auto operator()(int n) const {
+            return -n;
+        }
+        static auto __invoke(int n) {
+            return -n;
+        }
+        using __pointer = int (*)(int);
+        constexpr operator __pointer() const { return __invoke; }
+    };
+    int (*negate)(int) = __lambda_58_26{};
+    auto __temp1 = /* a temporary Text */ Text("ab") + /* a temporary Text */ Text("abcd");
+    const Text& longer = __temp1;
+    Square square;
+    unsigned char low = static_cast<unsigned char>(300 + calls);
+    if (longer) add(1);
+    int all = length("four") + sides(square) + add(same(3)) + negate(1) + static_cast<int>(TWICE(low)) + longer.size;
+    return static_cast<int>(total(items, 2)) + /* a temporary Order */ Order().price(3) + count(items) + all + live;
+}

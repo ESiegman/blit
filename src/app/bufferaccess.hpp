@@ -18,6 +18,7 @@
 
 namespace blit {
 
+struct LspCell;
 struct SyntaxStructure;
 struct Doc;
 
@@ -32,6 +33,11 @@ public:
     virtual Doc* find_doc(u64 id) = 0;
     virtual std::vector<Doc*> open_docs() = 0;
     virtual std::string doc_language(const Doc& d) = 0;
+    // The code in a Markdown file's cells (its fenced blocks), as its text
+    // is now, each by blit's name for its language (notecells.hpp); none in
+    // any other file. The one the front document's cursor is in (null: none).
+    virtual const std::vector<LspCell>& doc_cells(Doc& d) = 0;
+    virtual const LspCell* front_cell() = 0;
     // A new tab beside the one in front, its document filled in before it
     // is shown; a tab brought to the front (its split focused); the view in
     // front scrolled to its cursor.
@@ -45,8 +51,15 @@ public:
     // snippet's body (as a language server writes one) put in place of
     // bytes `from` to `to` there, its tab stops stepped through.
     virtual std::string front_language() = 0;
+    // The language of the code at the cursor: its cell's in a Markdown file
+    // ("text" for a cell of none known), else the file's.
+    virtual std::string code_language() = 0;
+    // The bytes of the file in front that are one text of code with the one
+    // at `at`: its cell's in a note, else all of them (false).
+    virtual bool code_around(u64 at, u64* lo, u64* hi) = 0;
     virtual bool inserting() = 0;
-    virtual void snippet(std::string_view body, u64 from, u64 to, const std::string& selected) = 0;
+    // (own: a script's, by its number, whose functions fill it in; 0: none)
+    virtual void snippet(std::string_view body, u64 from, u64 to, const std::string& selected, u64 own = 0) = 0;
 
     // The file in front: its full path ("" for none, or a tab that is no
     // file); saved if it has changes (false: it was not, and the user was
@@ -109,6 +122,9 @@ public:
     // An open document's text put in place as if its file were read again
     // (false: it is not open).
     virtual bool reread_text(u64 id, const std::string& text) = 0;
+    // The text of a tab that was `loading` is in it: what opening a file
+    // starts (its colours, the place it was opened to go to, the scripts told).
+    virtual void doc_arrived(u64 id) = 0;
     // The document in front changed or its cursor moved by a feature: modal
     // editing told so; text put in at its cursor as a paste puts it (after it
     // in Vim's Normal mode).

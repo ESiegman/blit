@@ -34,8 +34,11 @@
 #include "appupdate.hpp"
 #include "applua.hpp"
 #include "builds.hpp"
+#include "debugger.hpp"
 #include "debugtext.hpp"
 #include "appdiag.hpp"
+#include "appscriptdocs.hpp"
+#include "appscriptmarks.hpp"
 #include "embcheck.hpp"
 #include "streamtab.hpp"
 #include "apptest.hpp"
@@ -61,7 +64,10 @@
 #include "missing.hpp"
 #include "look.hpp"
 #include "remote.hpp"
+#include "render.hpp"
+#include "scriptdoc.hpp"
 #include "scriptstore.hpp"
+#include "scripttrace.hpp"
 #include "textbox.hpp"
 #include "uipaint.hpp"
 #include "utf8.hpp"
@@ -84,6 +90,7 @@ void ScriptUi::unref(int& r) {
 ScriptUi::~ScriptUi() {
     jobs.reset();
     if (L) {
+        if (debug) debug->attach(nullptr);
         lua_sethook(L, nullptr, 0, 0);
         lua_close(L);
     }
@@ -142,7 +149,8 @@ bool App::script_ensure() {
     s.L = L;
     *static_cast<App**>(lua_getextraspace(L)) = this;
     luaL_openlibs(L);
-    lua_sethook(L, count_hook, LUA_MASKCOUNT, 10000);
+    if (s.debug) s.debug->attach(L);
+    hook_set(L);
     // (debug.sethook would take away the hook that stops a script that runs
     // too long, script.timeout_ms: it says so instead. The rest of the
     // debug library stays, for tracebacks and the like.)
@@ -151,6 +159,7 @@ bool App::script_ensure() {
         lua_setfield(L, -2, "sethook");
     }
     lua_pop(L, 1);
+    if (s.trace) script_mask();
     open_api(L);
     lua_pushlstring(L, s.config_dir.data(), s.config_dir.size());
     lua_setfield(L, -2, "config_dir");
@@ -287,6 +296,9 @@ std::string said_of(const std::string& out, const std::string& err, int code) {
     while (!t.empty() && (t.front() == '\n' || t.front() == ' ')) t.erase(0, 1);
     return t.empty() ? "exited with code " + std::to_string(code) : t;
 }
+
+// (The time of day, in ms: what the events' record says.)
+i64 wall_ms() { return static_cast<i64>(std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::system_clock::now().time_since_epoch()).count()); }
 
 }  // namespace
 
@@ -474,14 +486,19 @@ void App::plug_list() {
 bool App::script_call(int nargs, int nres, const char* what, float budget_ms) {
     ScriptUi& s = *script_;
     lua_State* L = s.L;
+    if (script_waits()) {  // (another is stopped by the debugger: one runs at a time)
+        lua_pop(L, nargs + 1);
+        script_refused(what && *what ? what : "the script");
+        return false;
+    }
     const int base = lua_gettop(L) - nargs;
     // (Below the function, a copy of it, to name its plugin if it runs out
     // of memory: Lua's error for that has no traceback, and no place.)
     lua_pushvalue(L, base);
-    lua_pushcfunction(L, traceback);
+    lua_pushcfunction(L, script_error);
     lua_insert(L, base);
     lua_insert(L, base);
-    const u64 began = now_ns();
+    const u64 began = now_ns(), held = script_held_ns_;
     const int floor = std::exchange(s.api_floor, script::g_in_api);
     s.mem_limit = static_cast<size_t>(cfg_.script_memory_mb) << 20;  // (the setting as it is now)
     if (s.depth == 0) open_see();  // (what was open before it: not its doing)
@@ -491,7 +508,7 @@ bool App::script_call(int nargs, int nres, const char* what, float budget_ms) {
         // (The hook that keeps the time put back each time, whatever a
         // script did with its own: debug.sethook is blit's, but a hook set
         // from C by a library would take its place.)
-        lua_sethook(L, count_hook, LUA_MASKCOUNT, 10000);
+        hook_set(L);
         const bool short_one = budget_ms > 0 && budget_ms < cfg_.script_timeout_ms;
         s.limit = short_one ? "script.input_timeout_ms" : "script.timeout_ms";
         s.deadline = began + static_cast<u64>(short_one ? std::max(10.0f, budget_ms) : std::max(100.0f, cfg_.script_timeout_ms)) * 1'000'000;
@@ -501,14 +518,18 @@ bool App::script_call(int nargs, int nres, const char* what, float budget_ms) {
     lua_Debug from;
     lua_pushvalue(L, base);
     s.called = lua_isfunction(L, -1) && lua_getinfo(L, ">S", &from) && from.source ? from.source : "";
+    if (s.trace) s.trace->enter();
     const int rc = lua_pcall(L, nargs, nres, base + 1);
+    const u64 took = now_ns() - began - (script_held_ns_ - held);  // (but while it was stopped by the debugger)
+    if (s.trace) script_traced(base, what, took, rc != LUA_OK);
     s.called = std::move(caller);
     s.api_floor = floor;
     if (s.depth == 1) open_script(base, what);
     if (--s.depth == 0) {
         if (!s.stores.empty()) script_stores_leave(rc == LUA_OK);
-        diag().slow_note(std::string("Lua") + (what && *what ? std::string(" (") + what + ")" : std::string()), now_ns() - began);
-        if (s.deadline && now_ns() > s.deadline) lua_sethook(L, count_hook, LUA_MASKCOUNT, 10000);  // (the timeout's hook at every instruction, back to its usual pace)
+        diag().slow_note(std::string("Lua") + (what && *what ? std::string(" (") + what + ")" : std::string()), took);
+        if (s.debug) s.debug->call_ended();
+        if (s.deadline && now_ns() > s.deadline) hook_set(L);  // (the timeout's hook at every instruction, back to its usual pace)
         s.deadline = 0;
         for (const u64 id : s.grouped)
             if (Doc* d = find_doc(id)) d->ed.end_group();
@@ -543,6 +564,164 @@ bool App::script_call(int nargs, int nres, const char* what, float budget_ms) {
     return true;
 }
 
+// lua_pcall's message handler for a script's call: an error nothing in the
+// script catches is the debugger's to stop at, where it was raised (not one
+// of blit's own: out of time, out of memory); then the traceback.
+int App::script_error(lua_State* L) {
+    ScriptUi& s = *app_of(L)->script_;
+    if (s.debug && !s.mem_refused && !(s.deadline && now_ns() > s.deadline) && lua_checkstack(L, 40)) s.debug->error(L, lua_tostring(L, 1));
+    return traceback(L);
+}
+
+// The function called at `base`, for the trace: what it was called for,
+// where it is, and what it took.
+void App::script_traced(int base, const char* what, u64 took, bool failed) {
+    ScriptUi& s = *script_;
+    lua_Debug ar;
+    ScriptTrace::Hook h;
+    h.ns = took, h.failed = failed;
+    lua_pushvalue(s.L, base);
+    if (lua_isfunction(s.L, -1)) {
+        lua_getinfo(s.L, ">S", &ar);
+        if (ar.source && ar.source[0] == '@') h.owner = s.owner_of_source(ar.source), h.path = script_file_named(ar.source);
+        h.place = ar.what[0] == 'C' ? "(built in)" : h.path.empty() ? ar.short_src : base_name(h.path);
+        h.line = ar.linedefined > 0 ? static_cast<u32>(ar.linedefined) : 0;
+    } else {
+        lua_pop(s.L, 1);
+    }
+    s.trace->call(std::move(h), what && *what ? what : "a file or a line run", wall_ms());
+}
+
+// ---------------------------------------------------------------- stopped by the debugger
+
+// The file a chunk is from, by its name in Lua: one script_file ran, or one
+// `require` found (named by its path).
+std::string App::script_file_named(const std::string& chunk) const {
+    if (!script_ || chunk.size() < 2 || chunk[0] != '@') return {};
+    if (const auto it = script_->chunk_files.find(chunk); it != script_->chunk_files.end()) return it->second;
+    const std::string path = chunk.substr(1);
+    if (path[0] == '/') return kind_of(path) ? path : std::string();
+    for (const std::string& dir : {script_->config_dir, script_->data_dir})
+        if (kind_of(dir + "/" + path)) return dir + "/" + path;
+    return {};
+}
+
+// Every state's hook as the debugger needs it now (hook_set): the scripts'
+// own and each task's. (Other coroutines' as they are resumed: LuaDebugger.)
+void App::script_hooks() {
+    if (!script_ || !script_->L) return;
+    hook_set(script_->L);
+    for (const auto& [co, owner] : script_->tasks) hook_set(co);
+}
+
+// A script can wait only where the window can run meanwhile: not while a
+// frame is drawn or something else is under way that asks it for a value,
+// nor before the window is there or once it goes.
+bool App::script_can_hold(std::string* why) const {
+    if (!running_) *why = "blit is ending";
+    else if (!gpu_ || !pane_ || !font_) *why = "there is no window yet";
+    else if (script_through_) *why = "blit was in the middle of showing what it gives, and cannot wait there";
+    else return true;
+    return false;
+}
+
+// The script that runs now is stopped (by the debugger, in Lua's hook): the
+// window's loop runs from here, inside its call, until it is let go. What
+// the call had under way is put aside as if none ran: its time limit (its
+// time stands still), its undo step (what is typed now is not part of it),
+// the window it was for.
+void App::script_hold() {
+    const std::shared_ptr<ScriptUi> keep = script_;
+    ScriptUi& s = *keep;
+    if (scope_) scope_->end();
+    gpu_->release();
+    for (const u64 id : std::exchange(s.grouped, {}))
+        if (Doc* d = find_doc(id)) d->ed.end_group();
+    const int depth = std::exchange(s.depth, 0), floor = s.api_floor, feeding = std::exchange(s.feeding, 0), unmapped = std::exchange(s.unmapped, 0), expanding = std::exchange(s.expanding, 0);
+    const u64 deadline = std::exchange(s.deadline, 0);
+    const char* const limit = s.limit;
+    lua_State *const task = std::exchange(s.task, nullptr), *const acting = std::exchange(s.acting, nullptr);
+    const bool replaying = std::exchange(s.replaying, false), starting = std::exchange(s.starting, false);
+    // (init.lua run again on top of the defaults: the window goes on with the settings it had.)
+    Config* const settings = std::exchange(script_cfg_, nullptr);
+    if (settings) std::swap(cfg_, *settings);
+    // (A tab closed meanwhile may be the one it is called for: kept until it returns.)
+    std::vector<std::shared_ptr<Doc>> docs;
+    for (const std::unique_ptr<Pane>& p : panes_) docs.insert(docs.end(), p->docs.begin(), p->docs.end());
+    {
+        const AskedScope nobody(user_asked_, false);
+        s.held = true, s.going = false;
+        s.held_at = s.debug ? s.debug->held_at() : std::string();
+        const u64 began = now_ns();
+        dirty_ = true;
+        while (running_ && !s.going) {
+            if (!run_rest_) {
+                loop_once(-1);
+                continue;
+            }
+            run_script_items(*run_rest_, true);  // (the tests': what they do next, they do while it is stopped)
+            if (s.going || !running_) break;
+            std::fprintf(stderr, "script: over while a script of blit's is stopped at %s: it goes on\n", s.held_at.c_str());
+            if (s.debug) s.debug->go_on();
+            else s.going = true;
+        }
+        s.held = false;
+        s.held_at.clear();
+        const u64 held = now_ns() - began;
+        script_held_ns_ += held;
+        s.deadline = deadline ? deadline + held : 0;
+        if (const auto it = s.sliced.find(task); it != s.sliced.end()) it->second.from += held, it->second.until += held;  // (nor of its slice)
+    }
+    if (settings) std::swap(cfg_, *settings), script_cfg_ = settings;
+    s.depth = depth, s.api_floor = floor, s.feeding = feeding, s.unmapped = unmapped, s.expanding = expanding;
+    s.limit = limit, s.task = task, s.acting = acting, s.replaying = replaying, s.starting = starting;
+    if (!running_) {  // (blit ends: it is not waited for)
+        if (s.debug) s.debug->give_up();
+        s.deadline = 1;
+    }
+    if (s.L) s.seen = false;  // (where the cursor and the text are now is where it is told of changes from)
+    dirty_ = true;
+    post_wake(Wake::kScript);  // (what programs said meanwhile, and the wave rows that waited)
+    post_wake(Wake::kWave);
+}
+
+void App::script_let_go() {
+    if (script_) script_->going = true;
+}
+
+bool App::script_waits() const { return script_ && script_->held && script_->depth == 0; }
+
+// Something of a script's was to run while one is stopped.
+void App::script_refused(const std::string& what) {
+    notify(what + " did not run: the scripts are stopped at " + script_->held_at + " (F5 lets them go on)", kWarn);
+}
+
+// A call of the debugger's own (a condition, what is typed in the console),
+// on a state of its own: given as long as a script is, and the time of the
+// call it is made in stands still meanwhile.
+int App::script_pcall(lua_State* L, int nargs, int nres) {
+    ScriptUi& s = *script_;
+    const u64 began = now_ns(), deadline = s.deadline;
+    const char* const limit = std::exchange(s.limit, "script.timeout_ms");
+    const int floor = std::exchange(s.api_floor, script::g_in_api);
+    s.mem_limit = static_cast<size_t>(cfg_.script_memory_mb) << 20;
+    s.deadline = began + static_cast<u64>(std::max(100.0f, cfg_.script_timeout_ms)) * 1'000'000;
+    s.mem_refused = false;
+    lua_sethook(L, count_hook, LUA_MASKCOUNT, 10000);
+    ++s.depth;
+    const int rc = lua_pcall(L, nargs, nres, 0);
+    if (--s.depth == 0) {
+        if (!s.stores.empty()) script_stores_leave(rc == LUA_OK);
+        for (const u64 id : std::exchange(s.grouped, {}))
+            if (Doc* d = find_doc(id)) d->ed.end_group();
+    }
+    s.mem_refused = false;
+    s.api_floor = floor, s.limit = limit;
+    s.deadline = deadline ? deadline + (now_ns() - began) : 0;
+    dirty_ = true;
+    return rc;
+}
+
 // A handler's, a timer's or a completion or hover source's call counted:
 // a function that fails (an error, or out of time) three times in a row is
 // turned off, said once; and a plugin whose functions have failed ten
@@ -553,7 +732,7 @@ bool App::script_strike(bool ok, u32& fails, const std::string& owner, const std
         fails = 0;
         return false;
     }
-    if (!script_ || !script_->L) return false;
+    if (!script_ || !script_->L || script_waits()) return false;  // (it did not run: another is stopped)
     ScriptUi& s = *script_;
     constexpr u32 kInARow = 3, kPluginMost = 10;
     if (!owner.empty() && s.plugin(owner) && ++s.plugin_fails[owner] == kPluginMost) {
@@ -590,6 +769,8 @@ bool App::script_file(const std::string& path) {
     } else if (name.starts_with(s.config_dir + "/")) name.erase(0, s.config_dir.size() + 1);
     else if (name.starts_with(s.data_dir + "/")) name.erase(0, s.data_dir.size() + 1);
     else if (home && *home && name.starts_with(std::string(home) + "/")) name = "~" + name.substr(std::strlen(home));
+    s.chunk_files["@" + name] = path;
+    if (s.debug && s.debug->on()) dbg().debug_scripts_loading();  // (its lines may have moved since)
     if (luaL_loadbufferx(L, text.data(), text.size(), ("@" + name).c_str(), "t") != LUA_OK) {
         const char* msg = lua_tostring(L, -1);
         notify(msg ? msg : ("cannot load " + path), kError);
@@ -891,7 +1072,7 @@ void App::script_started(bool fresh) {
                 vim_->keys(pane_->doc->ed, arg);
                 vim_after(Vim::kHandled);
                 break;
-            case 'o': open_path(full_path(arg).c_str()); break;
+            case 'o': open_path(script_address(arg) ? arg.c_str() : full_path(arg).c_str()); break;
             case 'b': (void)builds().build_run_named(arg, true); break;
             default:
                 if (!script_feed(arg, what == 'F', &err)) notify("blit.feed: " + err, kError);
@@ -1012,7 +1193,7 @@ std::string App::setting_from(const std::string& key) const {
 // The tasks of a plugin's ("": init.lua's; none: every one) cancelled: what
 // each waits for called off, its <close> variables closed.
 void App::script_tasks_cancel(const std::string* owner) {
-    if (!script_ || !script_->L || script_->tasks.empty() || script_->depth > 0) return;
+    if (!script_ || !script_->L || script_->tasks.empty() || script_->depth > 0 || script_->held) return;
     lua_State* L = script_->L;
     lua_rawgeti(L, LUA_REGISTRYINDEX, script_->api);
     lua_getfield(L, -1, "async");
@@ -1023,14 +1204,53 @@ void App::script_tasks_cancel(const std::string* owner) {
     script_call(owner ? 1 : 0, 0, "blit.async");
 }
 
+// A script's function asked for something, as a task that runs a slice at a
+// time (ScriptAccess::script_ask; ScriptUi::Slice).
+void App::script_ask(int fn, const std::function<void(lua_State*)>& push, u64* run, std::function<void(const ScriptAnswer&)> done) {
+    *run = 0;
+    if (!script_ || !script_->L || script_->depth > 0) return;
+    ScriptUi& s = *script_;
+    lua_State* L = s.L;
+    const u64 id = s.next_ask++;
+    s.asks[id] = std::move(done);
+    *run = id;
+    if (!script_lib("async", "_ask")) return;
+    lua_pushinteger(L, static_cast<lua_Integer>(id));
+    lua_rawgeti(L, LUA_REGISTRYINDEX, fn);
+    push(L);
+    if (script_call(3, 0, "blit.async") || !script_ || script_->L != L) return;
+    // (It could not be begun, no memory left: that was said, and that is its answer.)
+    if (const auto it = s.asks.find(id); it != s.asks.end()) {
+        const auto told = std::move(it->second);
+        s.asks.erase(it);
+        ScriptAnswer a;
+        a.id = id, a.how = ScriptAnswer::kFailed, a.why = "it could not be run";
+        told(a);
+    }
+}
+
+void App::script_ask_stop(u64 run) {
+    if (!script_ || !script_->L || script_->depth > 0 || !script_->asks.contains(run) || !script_lib("async", "_ask_stop")) return;
+    lua_pushinteger(script_->L, static_cast<lua_Integer>(run));
+    script_call(1, 0, "blit.async");
+}
+
 // Everything scripts set up goes (keys, commands, handlers, timers, jobs,
 // boxes), and the Lua state with it. Messages stay.
 void App::script_shutdown() {
     if (!script_) return;
     ScriptUi& s = *script_;
-    s.pick_fn = s.pick_items = LUA_NOREF;  // (a picker of a script's that is open shuts, without calling anything)
+    s.pick_fn = s.pick_items = s.pick_preview = LUA_NOREF;  // (a picker of a script's that is open shuts, without calling anything)
     find_drop_script();
     script_tasks_cancel(nullptr);
+    for (const auto& [id, done] : std::exchange(s.asks, {})) {  // (any left: called off too)
+        ScriptAnswer a;
+        a.id = id;
+        done(a);
+    }
+    s.sliced.clear();
+    s.mark_sources.clear();
+    s.doc_sources.clear();
     hw_scripts().scripts_gone();
     if (s.jobs) s.jobs->stop_all();
     s.jobs.reset();
@@ -1064,7 +1284,7 @@ void App::script_shutdown() {
     s.lsp_asks.clear();
     s.floats.clear();
     s.marks.clear();
-    ++s.marks_gen;
+    ++s.marks_gen, ++s.puts_gen;
     s.marks_unsorted.clear();
     s.namespaces.clear();
     s.pick_fn = s.pick_items = LUA_NOREF;
@@ -1087,6 +1307,8 @@ void App::script_shutdown() {
     script_keys_ = false;
     script_modes_ = false;
     script_status_.clear();
+    s.chunk_files.clear();
+    if (s.debug) s.debug->attach(nullptr);
     if (s.L) lua_close(s.L);
     s.L = nullptr;
     s.api = LUA_NOREF;
@@ -1097,7 +1319,7 @@ void App::script_shutdown() {
 // make on top of the settings file's.
 void App::script_restart() {
     if (script_) {
-        if (script_->depth > 0) {  // (not from inside a script: when it has finished)
+        if (script_->depth > 0 || script_->held) {  // (not from inside a script: when it has finished)
             script_->reload = true;
             return;
         }
@@ -1111,7 +1333,9 @@ void App::script_restart() {
     // back to them); what it ends with is then put into effect at once.
     Config now = cfg_;
     cfg_ = make_config();
+    script_cfg_ = &now;
     script_start();  // (its settings go straight into cfg_ while it starts)
+    script_cfg_ = nullptr;
     Config next = std::move(cfg_);
     cfg_ = std::move(now);
     apply_config(std::move(next));
@@ -1434,6 +1658,7 @@ std::string App::key_context() const {
     if (d.image) return "image";
     if (d.pdf) return "pdf";
     if (d.table) return "table";
+    if (d.pcap) return "capture";
     if (d.prof) return "profile";
     return {};
 }
@@ -1664,7 +1889,7 @@ void App::typed_text(const char* text) {
 void App::script_mask() {
     ScriptUi& s = *script_;
     const u32 had = s.mask;
-    s.mask = 0;
+    s.mask = s.trace ? ~0u >> (32 - kEvCount) : 0;  // (traced: every event is told of, whether something handles it or not)
     for (const ScriptUi::Handler& h : s.handlers) s.mask |= h.events;
     if ((s.mask & kWatched) && !(had & kWatched)) s.seen = false;  // looked at from now on
     script_modes_ = s.mask & (bit(kEvModeChanged) | bit(kEvInsertEnter) | bit(kEvInsertLeave));
@@ -1699,7 +1924,7 @@ std::string App::doc_language(const Doc& d) const {
 void App::script_event(u32 event, u64 doc, std::string file, std::string match) {
     if (!script_ || !(script_->mask & bit(event))) return;
     if (file.empty() && doc)
-        if (Doc* d = find_doc(doc)) file = d->ed.path;
+        if (Doc* d = find_doc(doc)) file = d->address();
     script_->queue.push_back({event, doc, std::move(file), std::move(match), {}});
 }
 
@@ -1708,6 +1933,7 @@ void App::script_git_status(const std::string& root, const std::string& branch) 
 // blit.lsp.request's answers: each given to its function, as Lua's (nil and
 // why, when the server said it failed).
 void App::script_lsp_answers() {
+    if (script_waits()) return;  // (script_jobs asks again once the scripts go on)
     std::vector<Lsp::RawAnswer> got = lsp_->take_raw();
     for (Lsp::RawAnswer& r : got) {
         if (!script_ || !script_->L) return;
@@ -1733,8 +1959,22 @@ void App::script_lsp_answers() {
 // The handlers of an event, now. `data`: a stack slot with something for them, or 0.
 void App::script_fire(u32 event, u64 doc, const std::string& file, const std::string& match, int data) {
     if (!script_ || !script_->L || !(script_->mask & bit(event))) return;
+    if (script_waits()) {  // (told of once the scripts go on)
+        if (!data) script_->queue.push_back({event, doc, file, match, {}});
+        return;
+    }
     ScriptUi& s = *script_;
     const std::string& against = matched_by_name(event) ? match : file;
+    // (Its functions, in the trace, are of this event; until the return, whichever it is.)
+    struct Traced {
+        std::weak_ptr<ScriptUi> ui;
+        const ScriptTrace* trace;
+        ~Traced() {
+            if (const std::shared_ptr<ScriptUi> s = ui.lock(); s && s->trace && s->trace == trace) s->trace->end();
+        }
+    };
+    const Traced traced{script_, s.trace};
+    if (s.trace) s.trace->begin(kEventNames[event], matched_by_name(event) ? against : base_name(against), wall_ms(), doc);
     std::vector<u64> ids;
     for (const ScriptUi::Handler& h : s.handlers)
         if ((h.events & bit(event)) && pattern_matches(h.pattern, against)) ids.push_back(h.id);
@@ -1791,9 +2031,15 @@ bool App::script_write(bool after, u64 doc) {
     const u32 ev = after ? kEvBufWritePost : kEvBufWritePre;
     const bool piped = !after && std::ranges::any_of(script_->pipe_steps, [](const ScriptUi::PipeStep& p) { return p.pipe == "save"; });
     if ((!(script_->mask & bit(ev)) && !piped) || script_->writing == doc) return true;
+    if (script_waits()) {  // (saved as it is: what would change it before cannot run)
+        const bool any = std::ranges::any_of(script_->handlers, [&](const ScriptUi::Handler& h) { return h.events & bit(ev); });
+        if (after) script_fire(ev, doc, find_doc(doc) ? find_doc(doc)->ed.path : std::string(), {});
+        else if (any || piped) script_refused("What scripts do before a save");
+        return true;
+    }
     Doc* d = find_doc(doc);
     if (!d) return false;
-    const std::string path = d->ed.path;
+    const std::string path = d->address();
     const u64 was = script_->writing;
     script_->writing = doc;
     script_fire(ev, doc, path, path);
@@ -1812,21 +2058,23 @@ void App::script_opened(u64 doc, bool fresh) {
     if (!script_) return;
     Doc* d = find_doc(doc);
     if (!d) return;
-    script_event(fresh ? kEvBufNewFile : kEvBufReadPost, doc, d->ed.path, d->ed.path);
-    script_event(kEvFileType, doc, d->ed.path, doc_language(*d));
+    script_event(fresh ? kEvBufNewFile : kEvBufReadPost, doc, d->address(), d->address());
+    script_event(kEvFileType, doc, d->address(), doc_language(*d));
 }
 
 void App::script_filetype(u64 doc) {
-    if (const Doc* d = script_ ? find_doc(doc) : nullptr) script_event(kEvFileType, doc, d->ed.path, doc_language(*d));
+    if (const Doc* d = script_ ? find_doc(doc) : nullptr) script_event(kEvFileType, doc, d->address(), doc_language(*d));
 }
 
-void App::script_closed(const Doc& d) {
+void App::script_closed(Doc& d) {
     if (!script_) return;
+    script_marks().closed(d);
+    script_docs().closed(d.id);
     script_->marks.erase(d.id);
     ++script_->marks_gen;
     for (int gone : script_->maps.clear_buf(d.id)) script_->unref(gone);
     std::erase_if(script_->docs, [&](const auto& x) { return x.first == d.id; });
-    script_event(kEvBufDelete, d.id, d.ed.path, d.ed.path);
+    script_event(kEvBufDelete, d.id, d.address(), d.address());
 }
 
 // A task of the Build tab's started, or ended (appbuild.cpp): BuildStart and
@@ -2401,6 +2649,7 @@ void App::script_chose(bool chosen, int index, const std::string& typed) {
     lua_State* L = s.L;
     const int fn = s.pick_fn, items = s.pick_items;
     s.pick_fn = s.pick_items = LUA_NOREF;
+    s.pick_unref();
     lua_rawgeti(L, LUA_REGISTRYINDEX, fn);
     luaL_unref(L, LUA_REGISTRYINDEX, fn);
     if (!chosen) {
@@ -2502,6 +2751,11 @@ void App::hardware_tick() {
 // that are to go, a fresh start that was asked for.
 void App::script_tick() {
     ScriptUi& s = *script_;
+    if (s.held) {  // (one is stopped: the rest wait for it; mappings to other keys and the messages go on)
+        if (!s.pending.empty() && now_ns() >= s.pending_until) script_match(true);
+        if (s.jobs && s.jobs->waiting()) script_jobs();
+        return script_expire();
+    }
     if (s.reload && s.depth == 0) {
         script_restart();
         return;
@@ -2512,6 +2766,7 @@ void App::script_tick() {
     }
     if (!s.L) {
         // (Only messages: their boxes go when their time is up.)
+        script_docs().tick();  // (a session's documents of scripts there are none of: they say so)
         script_expire();
         return;
     }
@@ -2526,9 +2781,14 @@ void App::script_tick() {
     if (!script_ || !script_->L) return;
     script_timers();
     if (!script_ || !script_->L) return;
+    script_marks().tick();  // (the marks of the lines on show: asked for, and put in place)
+    script_docs().tick();   // (the scripts' documents: loaded, saved)
+    if (!script_ || !script_->L) return;
     script_tick_queue();
     if (!script_ || !script_->L) return;
     if (!script_->panels.empty() && script_->depth == 0) plugins().script_panels_seen();  // (a panel shown or hidden by a click, a tab, a key)
+    if (!script_ || !script_->L) return;
+    script_preview();
     if (!script_ || !script_->L) return;
     script_watch();
     script_expire();
@@ -2713,11 +2973,12 @@ void App::script_expire() {
 // How long the loop may sleep before something here is due (-1: as long as it likes).
 int App::script_wait_ms() const {
     const ScriptUi& s = *script_;
-    if (std::ranges::any_of(s.lives, &ScriptUi::Live::stopped)) return 0;
-    if (s.reload || !s.queue.empty() || !s.backlog.empty() || !s.reload_wanted.empty() || !s.unload_wanted.empty()) return 0;
+    // (Nothing of the scripts' own is due while one is stopped by the debugger.)
+    if (!s.held && (s.reload || !s.queue.empty() || !s.backlog.empty() || !s.reload_wanted.empty() || !s.unload_wanted.empty() || std::ranges::any_of(s.lives, &ScriptUi::Live::stopped))) return 0;
     u64 next = ~0ull;
     if (!s.pending.empty()) next = std::min(next, s.pending_until);
-    for (const ScriptUi::Timer& t : s.timers) next = std::min(next, t.due);
+    if (!s.held)
+        for (const ScriptUi::Timer& t : s.timers) next = std::min(next, t.due);
     for (const ScriptUi::Toast& t : s.toasts)
         if (t.until && !t.held) next = std::min(next, t.until);
     for (const ScriptUi::Doing& d : s.doing) next = std::min(next, d.since + kDoingNs);
@@ -2743,6 +3004,14 @@ void App::script_jobs() {
     }
     for (const JobEvent& e : events)
         if (e.kind == JobEvent::kExit && e.id >= ScriptUi::kThereFirst) s.there_runs.erase(e.id);
+    if (s.held) {  // (a script is stopped: only what blit itself ran is heard of; the scripts' wait, in the order they came)
+        const auto theirs = std::stable_partition(events.begin(), events.end(), [&](const JobEvent& e) { return s.native_jobs.contains(e.id); });
+        s.backlog.insert(s.backlog.end(), std::make_move_iterator(theirs), std::make_move_iterator(events.end()));
+        events.erase(theirs, events.end());
+    } else {
+        script_lsp_answers();  // (those that came while one was)
+        if (!script_ || !script_->L) return;
+    }
     for (JobEvent& e : events) {
         if (!script_ || !script_->L) return;
         if (auto mine = s.native_jobs.find(e.id); mine != s.native_jobs.end()) {  // (blit's own: only how it ended)
@@ -2953,56 +3222,6 @@ void App::script_layout(int w, int h, FrameDesc& fd) {
     const Look lk = look();
     const int cw = font.cell_w(), ch = font.cell_h(), pad_x = lk.edge, pad_y = lk.pad_y, gap = lk.gap;
     const float border = static_cast<float>(lk.hair);
-
-    // Marks in each view of a document that has them.
-    if (!s.marks.empty())
-        for (u32 v = 0; v < fd.view_count && v < kMaxViews; ++v) {
-            GridSpec& g = fd.views[v].grid;
-            auto it = s.marks.find(g.doc);
-            if (it == s.marks.end() || it->second.empty()) continue;
-            Doc* d = find_doc(g.doc);
-            if (!d) continue;
-            const Editor& ed = d->ed;
-            std::vector<GridDeco>& decos = s.view_decos[v];
-            std::vector<GridNote>& notes = s.view_notes[v];
-            decos.assign(g.decos.begin(), g.decos.end());
-            notes.assign(g.notes.begin(), g.notes.end());
-            const size_t had_notes = notes.size();
-            const u64 lines = ed.buf.line_count();
-            std::vector<ScriptUi::Mark>& all = it->second;
-            if (s.marks_unsorted.erase(g.doc))
-                std::stable_sort(all.begin(), all.end(), [](const ScriptUi::Mark& x, const ScriptUi::Mark& y) { return x.line < y.line; });
-            // Only those on the lines in view are looked at.
-            auto first = std::lower_bound(all.begin(), all.end(), g.top_line, [](const ScriptUi::Mark& x, u64 l) { return x.line < l; });
-            for (auto mi = first; mi != all.end() && mi->line < g.bottom(); ++mi) {
-                ScriptUi::Mark& m = *mi;
-                if (m.line >= lines) break;
-                const u64 start = ed.buf.line_start(m.line), end = ed.line_end(m.line);
-                if (m.kind) {
-                    const u64 a = std::min<u64>(start + m.col0, end), b = std::min<u64>(start + std::max(m.col1, m.col0 + 1), end);
-                    const u32 c0 = ed.col_between(start, a), c1 = std::max(ed.col_between(start, b), c0 + 1);
-                    decos.push_back({m.line, c0, c1, m.kind});
-                }
-                if (!m.note.empty()) {
-                    // One note to a line: the first there, a language server's before a script's.
-                    bool taken = notes.size() > had_notes && notes.back().line == m.line;  // (the marks come by line)
-                    for (size_t k = 0; k < had_notes && !taken; ++k) taken = notes[k].line == m.line;
-                    if (taken) continue;
-                    if (m.font != font.generation()) {
-                        m.font = font.generation();
-                        // (Upright: an italic face may be a script hand.)
-                        const std::string text = fit_text(m.note, 200);
-                        TextBox box;
-                        box.resize(std::max<u32>(width_of(text), 1), 1);
-                        box.put(font, 0, 0, text, m.note_ink);
-                        m.cells = std::move(box.cells);
-                    }
-                    notes.push_back({m.line, ed.col_between(start, end) + 3, m.cells.data(), static_cast<u32>(m.cells.size())});
-                }
-            }
-            g.decos = decos;
-            g.notes = notes;
-        }
 
     // Floating boxes.
     for (ScriptUi::Float& f : s.floats) {
@@ -3254,10 +3473,11 @@ void App::script_layout(int w, int h, FrameDesc& fd) {
 
 bool App::programs_busy() const { return !host_runs_.empty() || (script_ && !script_->native_jobs.empty()); }
 
-bool App::script_busy() const {
+bool App::script_busy() {
     if (!script_ || !script_->L) return false;
     const ScriptUi& s = *script_;
     if (!s.pending.empty() || !s.queue.empty() || !s.backlog.empty() || (s.jobs && (s.jobs->running() > 0 || s.jobs->waiting())) || !s.job_calls.empty() || !s.native_jobs.empty() || !s.there_runs.empty() || s.there_said || !s.tasks.empty()) return true;
+    if (script_marks().wait_ms() == 0 || script_docs().wait_ms() == 0) return true;
     for (const ScriptUi::Timer& t : s.timers)
         if (!t.every) return true;
     return false;
@@ -3275,27 +3495,13 @@ std::string App::script_dump() {
     return out;
 }
 
-// A plugin's sign in the gutter (the last one put on the line wins).
-u32 App::script_gutter(const Doc& d, u64 line) {
-    if (!script_) return 0;
-    ScriptUi& s = *script_;
-    if (s.signs_doc != d.id || s.signs_gen != s.marks_gen) {
-        s.signs_doc = d.id;
-        s.signs_gen = s.marks_gen;
-        s.signs.clear();
-        if (auto it = s.marks.find(d.id); it != s.marks.end())
-            for (const ScriptUi::Mark& m : it->second)
-                if (m.sign) s.signs.emplace_back(m.line, (font_->glyph(m.sign) & (Font::kWide - 1)) | (m.sign_ink << kCellInkShift));
-        std::stable_sort(s.signs.begin(), s.signs.end(), [](const auto& x, const auto& y) { return x.first < y.first; });
-    }
-    auto it = std::upper_bound(s.signs.begin(), s.signs.end(), line, [](u64 l, const auto& x) { return l < x.first; });
-    return it != s.signs.begin() && (it - 1)->first == line ? (it - 1)->second : 0;
-}
+// A script's sign in the gutter.
+u32 App::script_gutter(const Doc& d, u64 line) { return script_ ? script_marks().sign(d, line) : 0; }
+u64 App::script_gutter_gen() { return script_ ? script_marks().signs_gen() : 0; }
 
-u64 App::script_gutter_gen() const { return script_ ? script_->marks_gen : 0; }
-
-// A click on a plugin's sign: SignClick, its match the sign's namespace,
-// its data {line = (from 1), ns = (the namespace's number)}.
+// A click on a plugin's sign: SignClick, its match the sign's namespace (or
+// its provider's id, blit.marks.add), its data {line = (from 1), ns = (the
+// namespace's number, 0 for a provider's)}.
 bool App::script_sign_click(const SDL_MouseButtonEvent& b) {
     if (!script_ || !script_->L || !(script_->mask & bit(kEvSignClick)) || b.button != SDL_BUTTON_LEFT || !cfg_.line_numbers) return false;
     const int px = static_cast<int>(b.x * density_), py = static_cast<int>(b.y * density_), cw = text_cw(), ch = text_ch();
@@ -3306,13 +3512,9 @@ bool App::script_sign_click(const SDL_MouseButtonEvent& b) {
     Doc& d = *pane_->doc;
     if (!script_gutter(d, line) || debug().gutter(d, line) || testing().gutter(d, line)) return false;  // (what is drawn there is the click's)
     ScriptUi& s = *script_;
-    auto it = s.marks.find(d.id);
-    if (it == s.marks.end()) return false;
-    u32 ns = 0;
-    for (const ScriptUi::Mark& m : it->second)
-        if (m.sign && m.line == line) ns = m.ns;  // (the last one's, as drawn)
-    if (!ns) return false;
-    const std::string name = ns <= s.namespaces.size() ? s.namespaces[ns - 1] : std::string();
+    std::string name;
+    i64 ns = 0;
+    if (!script_marks().sign_of(d, line, &name, &ns)) return false;
     lua_State* L = s.L;
     lua_createtable(L, 0, 2);
     lua_pushinteger(L, static_cast<lua_Integer>(line + 1));
@@ -3320,7 +3522,7 @@ bool App::script_sign_click(const SDL_MouseButtonEvent& b) {
     lua_pushinteger(L, static_cast<lua_Integer>(ns));
     lua_setfield(L, -2, "ns");
     const u64 id = d.id;
-    script_fire(kEvSignClick, id, d.ed.path, name, -1);
+    script_fire(kEvSignClick, id, d.address(), name, -1);
     if (script_ && script_->L == L) lua_pop(L, 1);
     dirty_ = true;
     return true;
@@ -3619,7 +3821,7 @@ std::vector<std::string> App::script_serial_decoders() {
 }
 
 int App::script_serial_decode(const std::string& name, const std::string& bytes, std::vector<FrameRow>* rows, i64* used) {
-    if (!script_) return -1;
+    if (!script_ || script_waits()) return -1;  // (what comes is kept until it can run)
     int fn = LUA_NOREF;
     for (const ScriptUi::SerialDecoder& sd : script_->serial_decoders)
         if (sd.name == name) fn = sd.fn;
@@ -3724,7 +3926,8 @@ void lua_json(lua_State* L, int i, json::Writer& w, int depth = 0) {
 // appdebugview.cpp writes the report of what it gave).
 bool App::debug_view_run(int fn, const std::string& type, const DebugValue& v, ScriptDebugView* out) {
     *out = {};
-    if (!script_ || !script_->L) return false;
+    if (!script_ || !script_->L || script_waits()) return false;
+    const ScriptThrough through(*this);  // (the debugger's own rows are being made of it)
     lua_State* L = script_->L;
     lua_rawgeti(L, LUA_REGISTRYINDEX, fn);
     // (The value as a table: its name, type, value, address,
@@ -3849,6 +4052,7 @@ std::string App::remote_eval(const std::string& eval) {
     // so is what it runs. "return " is tried first, so that an
     // expression gives its value.)
     if (!script_ensure()) return failed("Lua could not be started");
+    if (script_waits()) return failed("the scripts are stopped at " + script_->held_at + " by the debugger");
     lua_State* L = script_->L;
     const int top = lua_gettop(L);
     std::string code = "return " + eval;

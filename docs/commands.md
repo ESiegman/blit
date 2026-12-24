@@ -32,6 +32,7 @@ Cmd](#keys-without-cmd). The Linux column is without modes.
 | Delete word | Option+Backspace/Delete | Ctrl+Backspace/Delete |
 | Delete to line start | Cmd+Backspace | |
 | Copy / cut / paste | Cmd+C / X / V | Ctrl+C / X / V (or Ctrl+Shift+C / X / V) |
+| The last paste changed for the copy before it / after it | Option+Y / Option+Shift+Y (`[y` `]y`) | Alt+Y / Alt+Shift+Y (`[y` `]y`) |
 | Undo / redo | Cmd+Z / Shift+Cmd+Z | Ctrl+Z / Ctrl+Y or Ctrl+Shift+Z |
 | Select all | Cmd+A | Ctrl+A (or Ctrl+Shift+A) |
 | Expand the selection to what the syntax tree has around it / shrink it back | Ctrl+Shift+Cmd+Right / Left | Alt+Shift+= / - |
@@ -390,6 +391,21 @@ each. A line per test (`ok`, `FAIL` with where and why, or `skip`), then
 the count; the exit code is 1 if any failed. blit's own are in
 [tests/lua](../tests/lua), run by ctest.
 
+A test file also has `ui`, to use what a plugin shows with no window:
+
+| | |
+|---|---|
+| `ui.command(line)` | a plugin's own `:` command run (`blit.cmd` needs a window) |
+| `ui.picker()` | the `blit.ui.select` picker that is open, or nil: `prompt`, `rows` (their texts, best first), `at` (the row chosen) and `preview` (`text`, or `file` and `line`, with `filetype` and `note`) |
+| `ui.type(text)`, `ui.move(row)` | type in it, or choose a row; both give what `ui.picker()` does |
+| `ui.accept(row)`, `ui.cancel()` | take a row (the one chosen, unless said), or shut it |
+| `ui.panel(id)` | a panel's rows, made by its `render`; a `plot` as `series` (the names), `x`, `points` and `height` |
+| `ui.open(id, row)` | Enter on a panel's row |
+| `ui.snippet(trigger, typed, opts)` | the text a snippet leaves in an empty file, `typed` a list of what is typed at each stop in turn (`false`: left as it is); opts: `filetype`, `file`, `before` (text already in the line) |
+
+A plugin's own tests load it with `blit.plugin.load(folder)`. The sample
+plugin's do so: [examples/plugins/modules](../examples/plugins/modules).
+
 ### Two ELF files
 
 `blit --diff a.elf b.elf`, when both are ELF files (by their first bytes;
@@ -407,8 +423,8 @@ when one cannot be read. In the window, the
 On a Mac the menu bar has every command of the command menu, by what they
 are for: File, Edit, View, Search, Go, Code, Git, Run, Debug, Terminal,
 Hardware and Help, each with its keys beside it. The command menu's groups
-inside them are submenus (Code ▸ C and C++, Git ▸ GitHub, Hardware ▸ FPGA
-and Vivado), and what cannot be used where the keyboard is, or in this
+inside them are submenus (Code ▸ C and C++, Git ▸ Pull requests
+and CI, Hardware ▸ FPGA and Vivado), and what cannot be used where the keyboard is, or in this
 project, is hidden, as it is in the command menu. A click
 runs the command as the command search would; the keys themselves stay
 the window's, so Cmd+C in a terminal or a box still does what it does

@@ -137,12 +137,16 @@ std::string build_configure(const PresetLists& lists, std::string_view name, int
 // (A project's presets files read, for the two below.)
 struct PresetFiles {
     json::Doc docs[2];
-    PresetLists configures;
+    PresetLists configures, builds, tests;
     explicit PresetFiles(const std::string& root) {
         const char* const names[2] = {"CMakePresets.json", "CMakeUserPresets.json"};
         for (int i = 0; i < 2; ++i) {
             std::string text;
-            if (fs_read(root + "/" + names[i], &text) && docs[i].parse(text)) configures.push_back(docs[i].root()["configurePresets"]);
+            if (fs_read(root + "/" + names[i], &text) && docs[i].parse(text)) {
+                configures.push_back(docs[i].root()["configurePresets"]);
+                builds.push_back(docs[i].root()["buildPresets"]);
+                tests.push_back(docs[i].root()["testPresets"]);
+            }
         }
     }
 };
@@ -532,6 +536,10 @@ void platformio(Look& c) { find_platformio(c.root, c.files, c.out); }
 void arduino(Look& c) { find_arduino(c.root, c.files, c.out); }
 void micropython(Look& c) { find_micropython(c.root, c.files, c.out); }
 
+// Task runners' (taskfiles.cpp).
+void just(Look& c) { find_just(c.root, c.files, c.out); }
+void pixi(Look& c) { find_pixi(c.root, c.files, c.out); }
+
 // Rust's (cargo.cpp).
 void cargo(Look& c) { find_cargo(c.root, c.files, c.out); }
 
@@ -540,10 +548,35 @@ struct System {
     void (*find)(Look&);
 };
 // (C, C++ and HIP's, firmware's, Rust's, Python's and MATLAB's: others are init.lua's to add, with blit.build.add.)
-const System kSystems[] = {{"ESP-IDF", esp_idf}, {"Zephyr", zephyr}, {"PlatformIO", platformio}, {"Arduino", arduino}, {"MicroPython", micropython}, {"CMake", cmake}, {"Meson", meson}, {"Make", make}, {"Autotools", autotools}, {"Ninja", ninja}, {"Cargo", cargo}, {"Python", python}, {"MATLAB", matlab}};
+const System kSystems[] = {{"ESP-IDF", esp_idf}, {"Zephyr", zephyr}, {"PlatformIO", platformio}, {"Arduino", arduino}, {"MicroPython", micropython}, {"CMake", cmake}, {"Meson", meson}, {"Make", make}, {"Autotools", autotools}, {"Ninja", ninja}, {"Cargo", cargo}, {"Python", python}, {"MATLAB", matlab}, {"just", just}, {"pixi", pixi}};
 
 // A string member of run.json's, as text ("" when it is not one).
 std::string text_of(json::Value v) { return std::string(v.str()); }
+
+// One text or a list of them.
+std::vector<std::string> texts_of(json::Value v) {
+    std::vector<std::string> out;
+    if (v.is_string() && !v.str().empty()) out.emplace_back(v.str());
+    if (v.is_array())
+        for (const json::Value x : v)
+            if (!x.str().empty()) out.emplace_back(x.str());
+    return out;
+}
+
+// A service's "ready". False, and why: what is wrong with it.
+bool ready_read(json::Value r, ServiceReady* out, std::string* why) {
+    if (!r.is_object()) return *why = "is an object: \"port\", \"url\", \"command\", \"output\" or \"file\", and \"timeout\"", false;
+    out->port = static_cast<int>(std::clamp<i64>(r["port"].integer(), 0, 65536));
+    out->url = r["url"].str();
+    out->command = r["command"].str();
+    out->output = r["output"].str();
+    out->file = r["file"].str();
+    if (r["timeout"].is_number()) out->timeout_s = static_cast<u32>(std::clamp<i64>(r["timeout"].integer(), 1, 86'400));
+    if (!out->any()) return *why = "says nothing to wait for: \"port\", \"url\", \"command\", \"output\" or \"file\"", false;
+    if ((r["port"].exists() && !r["port"].is_number()) || out->port > 65535) return out->port = 0, *why = "'s port is a number up to 65535", false;
+    if (!out->output.empty() && !Regex(out->output).ok()) return *why = "'s output is not a regular expression blit takes: " + out->output, out->output.clear(), false;
+    return true;
+}
 
 // A board object read from run.json (read_run_configs's part): what is
 // wrong with it, if anything (config: the configuration's name, to say so).
@@ -825,6 +858,11 @@ std::vector<BuildTask> read_tasks(const std::string& root, std::string* problem)
         if (j["problems"].is_string()) t.problems.emplace_back(j["problems"].str());
         for (const json::Value m : j["problems"]) t.problems.emplace_back(m.str());
         t.lasting = j["long"].boolean();
+        t.needs = texts_of(j["needs"]);
+        t.watch = texts_of(j["watch"]);
+        t.service = j["service"].boolean() || j["ready"].exists();
+        if (t.service) t.lasting = true;  // (a tab of its own, which the next run leaves alone)
+        if (std::string why; j["ready"].exists() && !ready_read(j["ready"], &t.ready, &why)) *problem = std::string(kTasks) + ": " + t.name + "'s ready " + why;
         t.kind = std::string(j["kind"].str());
         if (!t.kind.empty() && std::ranges::find_if(kTaskKinds, [&](const char* k) { return t.kind == k; }) == std::end(kTaskKinds)) {
             std::string kinds;
@@ -869,6 +907,16 @@ std::string with_choice(std::string_view cmd, std::string_view choice) {
     for (const auto& [name, value] : {std::pair<std::string_view, std::string>{"${choice}", sh_word(choice)}, {"${choice_dir}", sh_word(dir)}})
         for (size_t at = out.find(name); at != std::string::npos; at = out.find(name, at + value.size())) out.replace(at, name.size(), value);
     return out;
+}
+
+CleanNeeds read_clean_needs(const std::string& root) {
+    CleanNeeds n;
+    std::string text;
+    json::Doc doc;
+    if (!fs_read(root + "/" + kTasks, &text) || !doc.parse(text) || !doc.root().is_object()) return n;
+    n.path = texts_of(doc.root()["clean"]["path"]);
+    n.keep = texts_of(doc.root()["clean"]["keep"]);
+    return n;
 }
 
 std::string with_vars(std::string_view cmd, const TaskVars& vars) {
@@ -996,6 +1044,7 @@ std::vector<BuildTask> read_run_configs(const std::string& root, std::string* pr
         const std::string cwd = expand(c["cwd"].str());
         t.cwd = cwd == "." ? std::string() : cwd;
         t.before = std::string(c["build"].str());
+        t.needs = texts_of(c["needs"]);
         if (c["problems"].is_string()) t.problems.emplace_back(c["problems"].str());
         for (const json::Value m : c["problems"]) t.problems.emplace_back(m.str());
         if (const json::Value d = c["debug"]; d.is_object()) {
@@ -1128,6 +1177,43 @@ std::string gpu_dump_of(std::string_view cmd) {
         }
     }
     return {};
+}
+
+std::string build_from_nothing(const std::string& root, const BuildTask& t) {
+    // (The word after `what` in the command, a quoted one whole; "" if it is not there.)
+    const auto after = [&](std::string_view what) -> std::string {
+        const size_t at = t.cmd.find(what);
+        if (at == std::string::npos) return {};
+        size_t e = at + what.size();
+        for (bool quoted = false; e < t.cmd.size() && (quoted || t.cmd[e] != ' '); ++e)
+            if (t.cmd[e] == '\'') quoted = !quoted;
+        return t.cmd.substr(at + what.size(), e - at - what.size());
+    };
+    if (t.config) return t.cmd;
+    if (t.system == "CMake") {
+        if (t.cmd.contains("cmake -S ") || t.cmd.contains("cmake --preset ")) return t.cmd;
+        if (const std::string dir = after("cmake --build "); !dir.empty() && !dir.starts_with("--")) return "cmake -S . -B " + dir + " && " + t.cmd;
+        if (const std::string dir = after("ctest --test-dir "); !dir.empty()) return "cmake -S . -B " + dir + " && cmake --build " + dir + " --parallel && " + t.cmd;
+        const auto plain = [](std::string w) { return w.size() > 1 && w.starts_with('\'') && w.ends_with('\'') ? w.substr(1, w.size() - 2) : w; };
+        const std::string build = plain(after("cmake --build --preset ")), test = plain(after("ctest --preset "));
+        if (build.empty() && test.empty()) return t.cmd;
+        const PresetFiles f(root);
+        if (!build.empty()) {
+            const std::string conf = build_configure(f.builds, build);
+            return conf.empty() ? t.cmd : "cmake --preset " + sh_word(conf) + " && " + t.cmd;
+        }
+        const std::string conf = build_configure(f.tests, test), dir = conf.empty() ? std::string() : cmake_preset_dir(root, conf);
+        return dir.empty() ? t.cmd : "cmake --preset " + sh_word(conf) + " && cmake --build " + sh_word(dir) + " --parallel && " + t.cmd;
+    }
+    if (t.system == "Meson" && !t.cmd.contains("meson setup")) {
+        std::string dir = after("meson compile -C ");
+        if (dir.empty()) dir = after("meson test -C ");
+        if (!dir.empty()) return "meson setup " + dir + " && " + t.cmd;
+    }
+    // (autotools' Makefile is configure's to write, and configure often autoreconf's.)
+    if (t.system == "Make" && fs_kind(root + "/config.status") == 1)
+        return (fs_kind(root + "/configure.ac") == 1 ? "{ [ -x configure ] || autoreconf -fi; } && ./configure && " : "./configure && ") + t.cmd;
+    return t.cmd;
 }
 
 std::vector<BuildTask> detect_builds(const std::string& root, const std::vector<FsEntry>& files, const std::vector<std::string>& hidden) {

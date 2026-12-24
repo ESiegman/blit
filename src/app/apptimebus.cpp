@@ -13,6 +13,7 @@
 #include "app.hpp"
 #include "appcommands.hpp"
 #include "appdocs.hpp"
+#include "apppcap.hpp"
 #include "appprofile.hpp"
 #include "appterm.hpp"
 #include "linktab.hpp"
@@ -87,6 +88,11 @@ void App::time_bus_sync() {
                     bus.join(d->id, d->title, TimeBus::Kind::kTrace, m);
                 }
                 viewers.push_back({d->id, [d](i64* ns) { return ProfileFeature::trace_cursor(*d, ns); }, [this, d](i64 ns) { ProfileFeature::trace_go(*d, ns), dirty_ = true; }});
+            } else if (d->pcap) {
+                alive.push_back(d->id);
+                if (i64 at = 0; !PcapFeature::time(*d, &at)) continue;  // (nothing read yet, or its packets have no times)
+                if (!bus.find(d->id)) bus.join(d->id, std::string(path_base(d->ed.path)), TimeBus::Kind::kLog, TimeMap{0, 0, PcapFeature::wall_clock(*d)});
+                viewers.push_back({d->id, [d](i64* ns) { return PcapFeature::time(*d, ns); }, [this, d](i64 ns) { captures().go_time(*d, ns), dirty_ = true; }});
             }
         }
     for (Doc* const d : terms().all()) {
@@ -131,7 +137,7 @@ namespace {
 // The tab in front's time on the bus: its id, and its cursor's local time
 // (false, why, where it shows none).
 bool front_time(Doc* d, TimeBus& bus, u64* id, i64* local, std::string* why) {
-    if (!d || !bus.find(d->id)) return *why = "The tab in front shows no time the bus knows: a wave tab, a trace, or a serial or RTT monitor", false;
+    if (!d || !bus.find(d->id)) return *why = "The tab in front shows no time the bus knows: a wave tab, a trace, a packet capture, or a serial or RTT monitor", false;
     *id = d->id;
     if (d->wave) {
         double unit = 0;
@@ -140,6 +146,7 @@ bool front_time(Doc* d, TimeBus& bus, u64* id, i64* local, std::string* why) {
         return true;
     }
     if (d->trace) return ProfileFeature::trace_cursor(*d, local) ? true : (*why = "The trace is still being read", false);
+    if (d->pcap) return PcapFeature::time(*d, local) ? true : (*why = "The packet chosen has no time", false);
     if (d->term) {
         const std::shared_ptr<StreamTab> st = TermTabs::stream(*d->term);
         u64 line = 0, t = 0;

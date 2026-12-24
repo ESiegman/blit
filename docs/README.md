@@ -13,7 +13,7 @@ takes a first project from install to a breakpoint.
 - [Another machine, a container](remote.md): ssh and container workspaces, dev containers, sharing a session, the network.
 - [Building, running and testing](build-and-test.md): the Build tab, problems from tool output, tasks and run configurations, tests, new projects.
 - [Debugging and profiling](debug-and-profile.md): the debugger, recordings and replay, the Profile tab.
-- [C and C++](c-cpp.md): clangd, CMake, C++20 modules, PGO and BOLT, the assembly beside the file, MISRA C.
+- [C and C++](c-cpp.md): clangd, CMake, C++20 modules, PGO and BOLT, the assembly beside the file, MISRA C, CERT and the project's own rules.
 - [Compilers' definition files](compilers.md): LLVM's TableGen and GCC's machine descriptions, an instruction followed to its generated code and back.
 - [Python and notebooks](python.md): the project's Python and packages, the Python console, the Plots tab, notebooks.
 - [TypeScript and JavaScript](typescript.md): the language server, Vitest and Jest, and debugging Node programs.
@@ -26,7 +26,7 @@ takes a first project from install to a breakpoint.
 - [GPUs](gpu.md): HIP's ISA, ROCm, GPU traces and the Compute tab.
 - [Embedded](embedded.md): ESP-IDF and PlatformIO, probes, flashing, board debugging, RTOS, the serial monitor, RTT and SWO, and more.
 - [Binaries](binaries.md): a program, library, object file, archive or firmware image opened: its sections, bytes, symbols, sizes and instructions, two compared, a library's ABI checked against an older build, what is packed inside, checksums and a parts list (SBOM).
-- [Files that aren't code](files.md): Markdown, pictures, PDFs, LaTeX and Typst, tables and data files, the workbench.
+- [Files that aren't code](files.md): Markdown, pictures, sound, PDFs, LaTeX and Typst, tables and data files, the workbench.
 - [Notes](notes.md): a folder of Markdown notes, what is written in them, and finding in all of them.
 - [Settings and plugins](plugins.md): settings, init.lua and the Lua API.
 - [Architecture guide](architecture.md): a map of the source for agents and new contributors: the hard rules CI enforces, where to find things, how to add a command, setting, feature or test.

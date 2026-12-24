@@ -178,8 +178,10 @@
 -- blit.opt.git.blame_ignore_revs = true  -- blame passes over the commits the repository's .git-blame-ignore-revs names
 -- blit.opt.git.forge = "auto"  -- the kind of server origin is on, for links to lines, pull requests and CI: "auto" (as its host's name says), "github", "gitlab", "gitea", "bitbucket", "sourcehut"
 -- blit.opt.git.forges["git.example.edu"] = "gitlab"  -- and one host's, over it
+-- blit.opt.git.forge_urls["git.example.edu"] = "https://git.example.edu:3000"  -- where a Gitea's or a Forgejo's pages are, when origin is over ssh and they are not at https://HOST
 -- blit.opt.git.working_set = true      -- the files and places visited on each branch kept, and brought back on switching to it
 -- blit.opt.git.change_coupling = true  -- the status bar says which files the one in front usually changes with, by git's history
+-- blit.opt.git.recount_patches = true  -- a patch file (.patch, .diff, .rej) saved has its hunks' headings made to count their lines as they are now
 -- blit.opt.git.secret_scan = true      -- a commit from the Git tab looks for keys and tokens in what it takes, and asks before committing one
 -- blit.opt.git.config_status = true    -- the status bar says whether blit's own configuration, where it is in a git repository, is committed and pushed
 
@@ -187,12 +189,16 @@
 -- Tab after the trigger puts one in; Tab goes on through its stops.
 -- blit.snippet("fn", "int ${1:name}(${2:void})\n{\n\t$0\n}", {lang = "cpp", desc = "a function"})
 -- blit.snippet("todo", "// TODO($TM_FILENAME_BASE): $0")
+-- fill: a stop worked out by a function from the ones before it (docs/plugins.md, "Snippets that Lua fills in").
+-- blit.snippet("get", "int ${1:x}() const { return ${2:x_}; }", {lang = "cpp", fill = {[2] = function(c) return c.plain(c.stops[1] .. "_") end}})
 -- And after an expression and a dot: `a + b.twice` (docs/code.md, "Postfix templates").
 -- blit.postfix("twice", "2 * $OPERAND", {lang = "cpp", desc = "doubled"})
 
 ---------------------------------------------------------------- debugging
 -- blit.opt.debug.inline_values = true  -- while stopped, the values of the variables a line names after its end
 -- blit.opt.debug.registers = false     -- a board's registers after the lines that name them, live where they can be read as it runs
+-- blit.opt.debug.bundle_leave_out = { "projectname" }  -- words left out of a debug bundle, besides the secrets blit finds
+-- blit.opt.debug.precision_path = "/opt/verrou:/opt/herbgrind"  -- where the Valgrinds with a precision checker are, if not on PATH
 -- blit.opt.debug.debuginfod = true    -- gdb fetches a library's missing debug info and sources from the servers DEBUGINFOD_URLS names
 
 ---------------------------------------------------------------- Python
@@ -324,6 +330,7 @@
 -- blit.opt.search.vendor = { "third_party/", "third-party/", "3rdparty/", "vendor/", "external/", "extern/", "_deps/" }  -- vendored code: opened read only, and left out of Search in files on Option+V
 -- blit.opt.search.vendor_read_only = true  -- vendored and generated files open read only (Allow editing this file lets you change one)
 -- blit.opt.compiler.builds = {}    -- builds of LLVM or GCC kept away from their source, for their definition files' generated code and their test suites (lit, DejaGnu): { "~/build/llvm" }
+-- blit.opt.check.rules = {}         -- folders of semgrep or ast-grep rules shared between projects, for "Check the code against its rules": { "~/src/semgrep-rules/c" }
 -- blit.opt.docs.pdfs = {}          -- folders of PDFs (datasheets, manuals) for the document library: { "~/Documents/Datasheets", "docs/vendor" }
 -- blit.opt.docs.packs = ""          -- the CMSIS-Pack index's address, for a mirror; "": Arm's (www.keil.com/pack/index.pidx)
 
@@ -379,6 +386,8 @@
 -- blit.opt.terminal.notify = true              -- a program's notification is the system's while blit is behind another window
 -- blit.opt.terminal.split_height = 0.3         -- the terminals' split (a build's output) as it opens: a share of the window below 1, else rows (20)
 -- blit.opt.terminal.scrollback = 10000       -- lines a terminal keeps above its screen
+-- blit.opt.terminal.command_times = true       -- how long each command took, at the right of its prompt
+-- blit.opt.terminal.fold_over = 0              -- a command's output of more lines than this folded as it ends (not one that failed); 0: none
 -- blit.opt.terminal.paste_confirm = true       -- a paste of several lines into a shell that has not asked for bracketed paste is asked about first
 -- blit.opt.terminal.predict = "auto"           -- on another machine, what is typed shown at once, underlined until its echo comes: "auto" (once echoes are slow), "on", "off"
 -- blit.opt.terminal.osc52 = "allow"            -- what a terminal's program (tmux, Vim over ssh) may do to the clipboard: "allow" (and say so), "ask" first, "off"
@@ -411,6 +420,8 @@
 
 ---------------------------------------------------------------- the hardware on the desk
 -- blit.opt.devices.machines = { "labpc" }  -- more machines whose probes, cables, ports and meters the Devices tab lists, as ssh names them
+-- blit.opt.farm.coordinator = "lab.example:20408"  -- the Labgrid coordinator the Board farm tab asks (else LG_COORDINATOR)
+-- blit.opt.farm.lease_minutes = 120  -- how long a board is reserved for, where the farm wants a length (Jumpstarter)
 
 ---------------------------------------------------------------- serial ports
 -- blit.opt.serial.baud = 115200  -- a serial tab's speed when the board's run configuration gives none
@@ -433,6 +444,7 @@
 
 ---------------------------------------------------------------- performance
 -- blit.opt.perf.hud = false  -- true: the performance HUD over the window (frame times, each subsystem's share, the memory); "Performance HUD (on or off)", \ xh
+-- blit.opt.perf.cache_line = 0  -- a cache line's bytes, for "Mark the fields threads share a cache line on" (64, 128); 0: this machine's
 
 ---------------------------------------------------------------- keys and scripts
 -- blit.opt.keys.leader = " "          -- what <leader> in a mapping stands for (Space; the command menu does not open on this key)

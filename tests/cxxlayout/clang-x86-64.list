@@ -1,0 +1,3143 @@
+
+clang-x86-64.o: file format elf64-x86-64
+
+Disassembly of section .text:
+
+0000000000000000 <_Z7servingRK4Wait>:
+       0:      	pushq	%rbp
+       1:      	movq	%rsp, %rbp
+       4:      	subq	$0x20, %rsp
+       8:      	movq	%rdi, -0x10(%rbp)
+       c:      	leaq	-0x14(%rbp), %rdi
+      10:      	callq	0x15 <_Z7servingRK4Wait+0x15>
+      15:      	movq	-0x10(%rbp), %rsi
+      19:      	leaq	-0x14(%rbp), %rdi
+      1d:      	movl	$0x2, %edx
+      22:      	callq	0x27 <_Z7servingRK4Wait+0x27>
+      27:      	movq	%rax, -0x8(%rbp)
+      2b:      	movq	-0x8(%rbp), %rax
+      2f:      	addq	$0x20, %rsp
+      33:      	popq	%rbp
+      34:      	retq
+      35:      	nopw	%cs:(%rax,%rax)
+
+0000000000000040 <_Z4oncei>:
+      40:      	pushq	%rbp
+      41:      	movq	%rsp, %rbp
+      44:      	subq	$0xf0, %rsp
+      4b:      	movl	%edi, -0xc(%rbp)
+      4e:      	xorl	%eax, %eax
+      50:      	movb	$0x1, %cl
+      52:      	testb	$0x1, %cl
+      55:      	movq	%rax, -0x50(%rbp)
+      59:      	jne	0x65 <_Z4oncei+0x25>
+      5b:      	movq	-0x50(%rbp), %rax
+      5f:      	movq	%rax, -0x58(%rbp)
+      63:      	jmp	0x7b <_Z4oncei+0x3b>
+      65:      	movl	$0x30, %edi
+      6a:      	callq	0x6f <_Z4oncei+0x2f>
+      6f:      	movq	%rax, -0x60(%rbp)
+      73:      	movq	-0x60(%rbp), %rax
+      77:      	movq	%rax, -0x58(%rbp)
+      7b:      	movq	-0x58(%rbp), %rax
+      7f:      	movq	%rax, -0x68(%rbp)
+      83:      	leaq	0x1916(%rip), %rcx      # 0x19a0 <_Z4oncei.resume>
+      8a:      	movq	%rcx, (%rax)
+      8d:      	movb	$0x1, %sil
+      90:      	leaq	0x1f89(%rip), %rcx      # 0x2020 <_Z4oncei.cleanup>
+      97:      	leaq	0x1c22(%rip), %rdx      # 0x1cc0 <_Z4oncei.destroy>
+      9e:      	testb	$0x1, %sil
+      a2:      	cmovneq	%rdx, %rcx
+      a6:      	movq	%rcx, 0x8(%rax)
+      aa:      	movq	-0x68(%rbp), %rax
+      ae:      	movq	%rax, %rcx
+      b1:      	addq	$0x14, %rcx
+      b5:      	movq	%rcx, -0x98(%rbp)
+      bc:      	movq	%rax, %rcx
+      bf:      	addq	$0x29, %rcx
+      c3:      	movq	%rcx, -0x90(%rbp)
+      ca:      	movq	%rax, %rcx
+      cd:      	addq	$0x18, %rcx
+      d1:      	movq	%rcx, -0x88(%rbp)
+      d8:      	movq	%rax, %rcx
+      db:      	addq	$0x20, %rcx
+      df:      	movq	%rcx, -0x80(%rbp)
+      e3:      	movq	%rax, %rcx
+      e6:      	addq	$0x2a, %rcx
+      ea:      	movq	%rcx, -0x78(%rbp)
+      ee:      	addq	$0x10, %rax
+      f2:      	movq	%rax, -0x70(%rbp)
+      f6:      	movq	-0x70(%rbp), %rdi
+      fa:      	movq	-0x98(%rbp), %rax
+     101:      	movl	-0xc(%rbp), %ecx
+     104:      	movl	%ecx, (%rax)
+     106:      	movl	(%rax), %eax
+     108:      	movl	%eax, (%rdi)
+     10a:      	callq	0x10f <_Z4oncei+0xcf>
+     10f:      	movq	%rax, -0xa0(%rbp)
+     116:      	jmp	0x118 <_Z4oncei+0xd8>
+     118:      	movq	-0x70(%rbp), %rdi
+     11c:      	movq	-0xa0(%rbp), %rax
+     123:      	movq	%rax, -0x8(%rbp)
+     127:      	callq	0x12c <_Z4oncei+0xec>
+     12c:      	movq	-0x90(%rbp), %rdi
+     133:      	callq	0x138 <_Z4oncei+0xf8>
+     138:      	testb	$0x1, %al
+     13a:      	jne	0x198 <_Z4oncei+0x158>
+     13c:      	movq	-0x68(%rbp), %rax
+     140:      	movb	$0x0, 0x28(%rax)
+     144:      	movq	-0x68(%rbp), %rsi
+     148:      	movq	-0x90(%rbp), %rdi
+     14f:      	callq	0x450 <_Z4oncei.__await_suspend_wrapper__init>
+     154:      	jmp	0x156 <_Z4oncei+0x116>
+     156:      	jmp	0x158 <_Z4oncei+0x118>
+     158:      	xorl	%eax, %eax
+     15a:      	testb	%al, %al
+     15c:      	jne	0x198 <_Z4oncei+0x158>
+     15e:      	jmp	0x160 <_Z4oncei+0x120>
+     160:      	movb	$0x1, %al
+     162:      	testb	%al, %al
+     164:      	jne	0x414 <_Z4oncei+0x3d4>
+     16a:      	jmp	0x16c <_Z4oncei+0x12c>
+     16c:      	movl	$0x2, %eax
+     171:      	movl	%eax, -0xa4(%rbp)
+     177:      	jmp	0x179 <_Z4oncei+0x139>
+     179:      	movl	-0xa4(%rbp), %eax
+     17f:      	movl	%eax, -0xa8(%rbp)
+     185:      	jmp	0x1b8 <_Z4oncei+0x178>
+     187:      	movq	%rax, %rcx
+     18a:      	movl	%edx, %eax
+     18c:      	movq	%rcx, -0x20(%rbp)
+     190:      	movl	%eax, -0x24(%rbp)
+     193:      	jmp	0x42b <_Z4oncei+0x3eb>
+     198:      	movq	-0x90(%rbp), %rdi
+     19f:      	callq	0x1a4 <_Z4oncei+0x164>
+     1a4:      	xorl	%eax, %eax
+     1a6:      	movl	%eax, -0xac(%rbp)
+     1ac:      	movl	-0xac(%rbp), %eax
+     1b2:      	movl	%eax, -0xa8(%rbp)
+     1b8:      	movl	-0xa8(%rbp), %eax
+     1be:      	cmpl	$0x0, %eax
+     1c1:      	movl	%eax, -0xb0(%rbp)
+     1c7:      	je	0x1da <_Z4oncei+0x19a>
+     1c9:      	movl	-0xb0(%rbp), %eax
+     1cf:      	movl	%eax, -0xb4(%rbp)
+     1d5:      	jmp	0x3e0 <_Z4oncei+0x3a0>
+     1da:      	movq	-0x88(%rbp), %rdi
+     1e1:      	movq	-0x98(%rbp), %rax
+     1e8:      	cvtsi2sdl	(%rax), %xmm0
+     1ec:      	movsd	%xmm0, (%rdi)
+     1f0:      	callq	0x1f5 <_Z4oncei+0x1b5>
+     1f5:      	jmp	0x1f7 <_Z4oncei+0x1b7>
+     1f7:      	movq	-0x80(%rbp), %rdi
+     1fb:      	movq	-0x98(%rbp), %rax
+     202:      	movslq	(%rax), %rax
+     205:      	movq	%rax, (%rdi)
+     208:      	callq	0x20d <_Z4oncei+0x1cd>
+     20d:      	testb	$0x1, %al
+     20f:      	jne	0x26a <_Z4oncei+0x22a>
+     211:      	movq	-0x68(%rbp), %rax
+     215:      	movb	$0x1, 0x28(%rax)
+     219:      	movq	-0x68(%rbp), %rsi
+     21d:      	movq	-0x80(%rbp), %rdi
+     221:      	callq	0x4a0 <_Z4oncei.__await_suspend_wrapper__await>
+     226:      	jmp	0x228 <_Z4oncei+0x1e8>
+     228:      	jmp	0x22a <_Z4oncei+0x1ea>
+     22a:      	xorl	%eax, %eax
+     22c:      	testb	%al, %al
+     22e:      	jne	0x26a <_Z4oncei+0x22a>
+     230:      	jmp	0x232 <_Z4oncei+0x1f2>
+     232:      	movb	$0x1, %al
+     234:      	testb	%al, %al
+     236:      	jne	0x414 <_Z4oncei+0x3d4>
+     23c:      	jmp	0x23e <_Z4oncei+0x1fe>
+     23e:      	movl	$0x2, %eax
+     243:      	movl	%eax, -0xb8(%rbp)
+     249:      	jmp	0x24b <_Z4oncei+0x20b>
+     24b:      	movl	-0xb8(%rbp), %eax
+     251:      	movl	%eax, -0xbc(%rbp)
+     257:      	jmp	0x28b <_Z4oncei+0x24b>
+     259:      	movq	%rax, %rcx
+     25c:      	movl	%edx, %eax
+     25e:      	movq	%rcx, -0x20(%rbp)
+     262:      	movl	%eax, -0x24(%rbp)
+     265:      	jmp	0x2fb <_Z4oncei+0x2bb>
+     26a:      	movq	-0x80(%rbp), %rdi
+     26e:      	callq	0x273 <_Z4oncei+0x233>
+     273:      	movq	%rax, -0x40(%rbp)
+     277:      	xorl	%eax, %eax
+     279:      	movl	%eax, -0xc0(%rbp)
+     27f:      	movl	-0xc0(%rbp), %eax
+     285:      	movl	%eax, -0xbc(%rbp)
+     28b:      	movl	-0xbc(%rbp), %eax
+     291:      	cmpl	$0x0, %eax
+     294:      	movl	%eax, -0xc4(%rbp)
+     29a:      	je	0x2aa <_Z4oncei+0x26a>
+     29c:      	movl	-0xc4(%rbp), %eax
+     2a2:      	movl	%eax, -0xc8(%rbp)
+     2a8:      	jmp	0x2ce <_Z4oncei+0x28e>
+     2aa:      	movq	-0x88(%rbp), %rdi
+     2b1:      	callq	0x2b6 <_Z4oncei+0x276>
+     2b6:      	jmp	0x2b8 <_Z4oncei+0x278>
+     2b8:      	xorl	%eax, %eax
+     2ba:      	movl	%eax, -0xcc(%rbp)
+     2c0:      	jmp	0x2c2 <_Z4oncei+0x282>
+     2c2:      	movl	-0xcc(%rbp), %eax
+     2c8:      	movl	%eax, -0xc8(%rbp)
+     2ce:      	movl	-0xc8(%rbp), %eax
+     2d4:      	cmpl	$0x0, %eax
+     2d7:      	movl	%eax, -0xd0(%rbp)
+     2dd:      	je	0x2f0 <_Z4oncei+0x2b0>
+     2df:      	movl	-0xd0(%rbp), %eax
+     2e5:      	movl	%eax, -0xb4(%rbp)
+     2eb:      	jmp	0x3e0 <_Z4oncei+0x3a0>
+     2f0:      	movq	-0x70(%rbp), %rdi
+     2f4:      	callq	0x2f9 <_Z4oncei+0x2b9>
+     2f9:      	jmp	0x318 <_Z4oncei+0x2d8>
+     2fb:      	movq	-0x20(%rbp), %rdi
+     2ff:      	callq	0x304 <_Z4oncei+0x2c4>
+     304:      	movq	-0x70(%rbp), %rdi
+     308:      	callq	0x30d <_Z4oncei+0x2cd>
+     30d:      	callq	0x312 <_Z4oncei+0x2d2>
+     312:      	jmp	0x314 <_Z4oncei+0x2d4>
+     314:      	jmp	0x316 <_Z4oncei+0x2d6>
+     316:      	jmp	0x318 <_Z4oncei+0x2d8>
+     318:      	movq	-0x70(%rbp), %rdi
+     31c:      	callq	0x321 <_Z4oncei+0x2e1>
+     321:      	movq	-0x78(%rbp), %rdi
+     325:      	callq	0x32a <_Z4oncei+0x2ea>
+     32a:      	testb	$0x1, %al
+     32c:      	jne	0x38e <_Z4oncei+0x34e>
+     32e:      	movq	-0x68(%rbp), %rax
+     332:      	movq	$0x0, (%rax)
+     339:      	movb	$0x2, 0x28(%rax)
+     33d:      	movq	-0x68(%rbp), %rsi
+     341:      	movq	-0x78(%rbp), %rdi
+     345:      	callq	0x4f0 <_Z4oncei.__await_suspend_wrapper__final>
+     34a:      	jmp	0x34c <_Z4oncei+0x30c>
+     34c:      	jmp	0x34e <_Z4oncei+0x30e>
+     34e:      	xorl	%eax, %eax
+     350:      	testb	%al, %al
+     352:      	jne	0x38e <_Z4oncei+0x34e>
+     354:      	jmp	0x356 <_Z4oncei+0x316>
+     356:      	movb	$0x1, %al
+     358:      	testb	%al, %al
+     35a:      	jne	0x414 <_Z4oncei+0x3d4>
+     360:      	jmp	0x362 <_Z4oncei+0x322>
+     362:      	movl	$0x2, %eax
+     367:      	movl	%eax, -0xd4(%rbp)
+     36d:      	jmp	0x36f <_Z4oncei+0x32f>
+     36f:      	movl	-0xd4(%rbp), %eax
+     375:      	movl	%eax, -0xd8(%rbp)
+     37b:      	jmp	0x3ab <_Z4oncei+0x36b>
+     37d:      	movq	%rax, %rcx
+     380:      	movl	%edx, %eax
+     382:      	movq	%rcx, -0x20(%rbp)
+     386:      	movl	%eax, -0x24(%rbp)
+     389:      	jmp	0x425 <_Z4oncei+0x3e5>
+     38e:      	movq	-0x78(%rbp), %rdi
+     392:      	callq	0x397 <_Z4oncei+0x357>
+     397:      	xorl	%eax, %eax
+     399:      	movl	%eax, -0xdc(%rbp)
+     39f:      	movl	-0xdc(%rbp), %eax
+     3a5:      	movl	%eax, -0xd8(%rbp)
+     3ab:      	movl	-0xd8(%rbp), %eax
+     3b1:      	cmpl	$0x0, %eax
+     3b4:      	movl	%eax, -0xe0(%rbp)
+     3ba:      	je	0x3ca <_Z4oncei+0x38a>
+     3bc:      	movl	-0xe0(%rbp), %eax
+     3c2:      	movl	%eax, -0xb4(%rbp)
+     3c8:      	jmp	0x3e0 <_Z4oncei+0x3a0>
+     3ca:      	xorl	%eax, %eax
+     3cc:      	movl	%eax, -0xe4(%rbp)
+     3d2:      	jmp	0x3d4 <_Z4oncei+0x394>
+     3d4:      	movl	-0xe4(%rbp), %eax
+     3da:      	movl	%eax, -0xb4(%rbp)
+     3e0:      	movq	-0x68(%rbp), %rax
+     3e4:      	movl	-0xb4(%rbp), %ecx
+     3ea:      	movl	%ecx, -0xe8(%rbp)
+     3f0:      	cmpq	$0x0, %rax
+     3f4:      	je	0x404 <_Z4oncei+0x3c4>
+     3f6:      	movq	-0x68(%rbp), %rdi
+     3fa:      	movl	$0x30, %esi
+     3ff:      	callq	0x404 <_Z4oncei+0x3c4>
+     404:      	movl	-0xe8(%rbp), %eax
+     40a:      	testl	%eax, %eax
+     40c:      	je	0x412 <_Z4oncei+0x3d2>
+     40e:      	jmp	0x410 <_Z4oncei+0x3d0>
+     410:      	jmp	0x414 <_Z4oncei+0x3d4>
+     412:      	jmp	0x414 <_Z4oncei+0x3d4>
+     414:      	jmp	0x416 <_Z4oncei+0x3d6>
+     416:      	jmp	0x418 <_Z4oncei+0x3d8>
+     418:      	movq	-0x8(%rbp), %rax
+     41c:      	addq	$0xf0, %rsp
+     423:      	popq	%rbp
+     424:      	retq
+     425:      	jmp	0x427 <_Z4oncei+0x3e7>
+     427:      	jmp	0x429 <_Z4oncei+0x3e9>
+     429:      	jmp	0x42b <_Z4oncei+0x3eb>
+     42b:      	movq	-0x68(%rbp), %rax
+     42f:      	cmpq	$0x0, %rax
+     433:      	je	0x443 <_Z4oncei+0x403>
+     435:      	movq	-0x68(%rbp), %rdi
+     439:      	movl	$0x30, %esi
+     43e:      	callq	0x443 <_Z4oncei+0x403>
+     443:      	jmp	0x445 <_Z4oncei+0x405>
+     445:      	movq	-0x20(%rbp), %rdi
+     449:      	callq	0x44e <_Z4oncei+0x40e>
+     44e:      	nop
+
+0000000000000450 <_Z4oncei.__await_suspend_wrapper__init>:
+     450:      	subq	$0x28, %rsp
+     454:      	movq	%rdi, 0x20(%rsp)
+     459:      	movq	%rsi, 0x18(%rsp)
+     45e:      	movq	0x20(%rsp), %rax
+     463:      	movq	%rax, (%rsp)
+     467:      	movq	0x18(%rsp), %rdi
+     46c:      	callq	0x471 <_Z4oncei.__await_suspend_wrapper__init+0x21>
+     471:      	movq	(%rsp), %rdi
+     475:      	movq	%rax, 0x8(%rsp)
+     47a:      	movq	0x8(%rsp), %rax
+     47f:      	movq	%rax, 0x10(%rsp)
+     484:      	movq	0x10(%rsp), %rsi
+     489:      	callq	0x48e <_Z4oncei.__await_suspend_wrapper__init+0x3e>
+     48e:      	addq	$0x28, %rsp
+     492:      	retq
+     493:      	nopw	%cs:(%rax,%rax)
+
+00000000000004a0 <_Z4oncei.__await_suspend_wrapper__await>:
+     4a0:      	subq	$0x28, %rsp
+     4a4:      	movq	%rdi, 0x20(%rsp)
+     4a9:      	movq	%rsi, 0x18(%rsp)
+     4ae:      	movq	0x20(%rsp), %rax
+     4b3:      	movq	%rax, (%rsp)
+     4b7:      	movq	0x18(%rsp), %rdi
+     4bc:      	callq	0x4c1 <_Z4oncei.__await_suspend_wrapper__await+0x21>
+     4c1:      	movq	(%rsp), %rdi
+     4c5:      	movq	%rax, 0x8(%rsp)
+     4ca:      	movq	0x8(%rsp), %rax
+     4cf:      	movq	%rax, 0x10(%rsp)
+     4d4:      	movq	0x10(%rsp), %rsi
+     4d9:      	callq	0x4de <_Z4oncei.__await_suspend_wrapper__await+0x3e>
+     4de:      	addq	$0x28, %rsp
+     4e2:      	retq
+     4e3:      	nopw	%cs:(%rax,%rax)
+
+00000000000004f0 <_Z4oncei.__await_suspend_wrapper__final>:
+     4f0:      	subq	$0x28, %rsp
+     4f4:      	movq	%rdi, 0x20(%rsp)
+     4f9:      	movq	%rsi, 0x18(%rsp)
+     4fe:      	movq	0x20(%rsp), %rax
+     503:      	movq	%rax, (%rsp)
+     507:      	movq	0x18(%rsp), %rdi
+     50c:      	callq	0x511 <_Z4oncei.__await_suspend_wrapper__final+0x21>
+     511:      	movq	(%rsp), %rdi
+     515:      	movq	%rax, 0x8(%rsp)
+     51a:      	movq	0x8(%rsp), %rax
+     51f:      	movq	%rax, 0x10(%rsp)
+     524:      	movq	0x10(%rsp), %rsi
+     529:      	callq	0x52e <_Z4oncei.__await_suspend_wrapper__final+0x3e>
+     52e:      	addq	$0x28, %rsp
+     532:      	retq
+     533:      	nopw	%cs:(%rax,%rax)
+
+0000000000000540 <_ZN2ui3Dot4saveEv>:
+     540:      	pushq	%rbp
+     541:      	movq	%rsp, %rbp
+     544:      	movq	%rdi, -0x8(%rbp)
+     548:      	popq	%rbp
+     549:      	retq
+     54a:      	nopw	(%rax,%rax)
+
+0000000000000550 <_ZTv0_n24_N2ui3Dot4saveEv>:
+     550:      	pushq	%rbp
+     551:      	movq	%rsp, %rbp
+     554:      	movq	%rdi, -0x8(%rbp)
+     558:      	movq	-0x8(%rbp), %rdi
+     55c:      	movq	(%rdi), %rax
+     55f:      	movq	-0x18(%rax), %rax
+     563:      	addq	%rax, %rdi
+     566:      	popq	%rbp
+     567:      	jmp	0x56c <_ZTv0_n24_N2ui3Dot4saveEv+0x1c>
+     56c:      	nopl	(%rax)
+
+0000000000000570 <_Z5plaini>:
+     570:      	pushq	%rbp
+     571:      	movq	%rsp, %rbp
+     574:      	movl	%edi, -0x4(%rbp)
+     577:      	imull	$0x3, -0x4(%rbp), %eax
+     57b:      	popq	%rbp
+     57c:      	retq
+     57d:      	nopl	(%rax)
+
+0000000000000580 <_Z6lockedi>:
+     580:      	pushq	%rbp
+     581:      	movq	%rsp, %rbp
+     584:      	subq	$0x20, %rsp
+     588:      	movl	%edi, -0x4(%rbp)
+     58b:      	leaq	-0x5(%rbp), %rdi
+     58f:      	callq	0x594 <_Z6lockedi+0x14>
+     594:      	movl	-0x4(%rbp), %edi
+     597:      	callq	0x59c <_Z6lockedi+0x1c>
+     59c:      	movl	%eax, -0x18(%rbp)
+     59f:      	jmp	0x5a1 <_Z6lockedi+0x21>
+     5a1:      	leaq	-0x5(%rbp), %rdi
+     5a5:      	callq	0x5aa <_Z6lockedi+0x2a>
+     5aa:      	movl	-0x18(%rbp), %eax
+     5ad:      	addq	$0x20, %rsp
+     5b1:      	popq	%rbp
+     5b2:      	retq
+     5b3:      	movq	%rax, %rcx
+     5b6:      	movl	%edx, %eax
+     5b8:      	movq	%rcx, -0x10(%rbp)
+     5bc:      	movl	%eax, -0x14(%rbp)
+     5bf:      	leaq	-0x5(%rbp), %rdi
+     5c3:      	callq	0x5c8 <_Z6lockedi+0x48>
+     5c8:      	movq	-0x10(%rbp), %rdi
+     5cc:      	callq	0x5d1 <_Z6lockedi+0x51>
+     5d1:      	nopw	%cs:(%rax,%rax)
+
+00000000000005e0 <_Z6caughti>:
+     5e0:      	pushq	%rbp
+     5e1:      	movq	%rsp, %rbp
+     5e4:      	subq	$0x30, %rsp
+     5e8:      	movl	%edi, -0x8(%rbp)
+     5eb:      	leaq	-0x9(%rbp), %rdi
+     5ef:      	callq	0x5f4 <_Z6caughti+0x14>
+     5f4:      	jmp	0x5f6 <_Z6caughti+0x16>
+     5f6:      	movl	-0x8(%rbp), %edi
+     5f9:      	callq	0x5fe <_Z6caughti+0x1e>
+     5fe:      	movl	%eax, -0x2c(%rbp)
+     601:      	jmp	0x603 <_Z6caughti+0x23>
+     603:      	movl	-0x2c(%rbp), %eax
+     606:      	movl	%eax, -0x4(%rbp)
+     609:      	leaq	-0x9(%rbp), %rdi
+     60d:      	callq	0x612 <_Z6caughti+0x32>
+     612:      	jmp	0x6a0 <_Z6caughti+0xc0>
+     617:      	movq	%rax, %rcx
+     61a:      	movl	%edx, %eax
+     61c:      	movq	%rcx, -0x18(%rbp)
+     620:      	movl	%eax, -0x1c(%rbp)
+     623:      	jmp	0x63a <_Z6caughti+0x5a>
+     625:      	movq	%rax, %rcx
+     628:      	movl	%edx, %eax
+     62a:      	movq	%rcx, -0x18(%rbp)
+     62e:      	movl	%eax, -0x1c(%rbp)
+     631:      	leaq	-0x9(%rbp), %rdi
+     635:      	callq	0x63a <_Z6caughti+0x5a>
+     63a:      	movl	-0x1c(%rbp), %eax
+     63d:      	movl	$0x2, %ecx
+     642:      	cmpl	%ecx, %eax
+     644:      	jne	0x66f <_Z6caughti+0x8f>
+     646:      	movq	-0x18(%rbp), %rdi
+     64a:      	callq	0x64f <_Z6caughti+0x6f>
+     64f:      	movq	%rax, -0x28(%rbp)
+     653:      	leaq	(%rip), %rdi            # 0x65a <_Z6caughti+0x7a>
+     65a:      	callq	0x65f <_Z6caughti+0x7f>
+     65f:      	movq	-0x28(%rbp), %rax
+     663:      	movl	(%rax), %eax
+     665:      	movl	%eax, -0x4(%rbp)
+     668:      	callq	0x66d <_Z6caughti+0x8d>
+     66d:      	jmp	0x6a0 <_Z6caughti+0xc0>
+     66f:      	movq	-0x18(%rbp), %rdi
+     673:      	callq	0x678 <_Z6caughti+0x98>
+     678:      	leaq	(%rip), %rdi            # 0x67f <_Z6caughti+0x9f>
+     67f:      	callq	0x684 <_Z6caughti+0xa4>
+     684:      	callq	0x689 <_Z6caughti+0xa9>
+     689:      	jmp	0x6ba <_Z6caughti+0xda>
+     68b:      	movq	%rax, %rcx
+     68e:      	movl	%edx, %eax
+     690:      	movq	%rcx, -0x18(%rbp)
+     694:      	movl	%eax, -0x1c(%rbp)
+     697:      	callq	0x69c <_Z6caughti+0xbc>
+     69c:      	jmp	0x69e <_Z6caughti+0xbe>
+     69e:      	jmp	0x6a9 <_Z6caughti+0xc9>
+     6a0:      	movl	-0x4(%rbp), %eax
+     6a3:      	addq	$0x30, %rsp
+     6a7:      	popq	%rbp
+     6a8:      	retq
+     6a9:      	movq	-0x18(%rbp), %rdi
+     6ad:      	callq	0x6b2 <_Z6caughti+0xd2>
+     6b2:      	movq	%rax, %rdi
+     6b5:      	callq	0x6ba <_Z6caughti+0xda>
+     6ba:      	nopw	(%rax,%rax)
+
+00000000000006c0 <_Z5checki>:
+     6c0:      	pushq	%rbp
+     6c1:      	movq	%rsp, %rbp
+     6c4:      	subq	$0x10, %rsp
+     6c8:      	movl	%edi, -0x4(%rbp)
+     6cb:      	cmpl	$0x0, -0x4(%rbp)
+     6cf:      	jge	0x6f3 <_Z5checki+0x33>
+     6d1:      	movl	$0x4, %edi
+     6d6:      	callq	0x6db <_Z5checki+0x1b>
+     6db:      	movq	%rax, %rdi
+     6de:      	movl	-0x4(%rbp), %eax
+     6e1:      	movl	%eax, (%rdi)
+     6e3:      	leaq	(%rip), %rsi            # 0x6ea <_Z5checki+0x2a>
+     6ea:      	xorl	%eax, %eax
+     6ec:      	movl	%eax, %edx
+     6ee:      	callq	0x6f3 <_Z5checki+0x33>
+     6f3:      	addq	$0x10, %rsp
+     6f7:      	popq	%rbp
+     6f8:      	retq
+     6f9:      	nopl	(%rax)
+
+0000000000000700 <_Z5quieti>:
+     700:      	pushq	%rbp
+     701:      	movq	%rsp, %rbp
+     704:      	subq	$0x10, %rsp
+     708:      	movl	%edi, -0x4(%rbp)
+     70b:      	movl	-0x4(%rbp), %edi
+     70e:      	callq	0x713 <_Z5quieti+0x13>
+     713:      	movl	%eax, -0x8(%rbp)
+     716:      	jmp	0x718 <_Z5quieti+0x18>
+     718:      	movl	-0x8(%rbp), %eax
+     71b:      	addl	$0x1, %eax
+     71e:      	addq	$0x10, %rsp
+     722:      	popq	%rbp
+     723:      	retq
+     724:      	movq	%rax, %rdi
+     727:      	callq	0x72c <_Z5quieti+0x2c>
+     72c:      	nopl	(%rax)
+
+0000000000000730 <_ZN3net6Server5serveERK4Waiti.__await_suspend_wrapper__init>:
+     730:      	subq	$0x28, %rsp
+     734:      	movq	%rdi, 0x20(%rsp)
+     739:      	movq	%rsi, 0x18(%rsp)
+     73e:      	movq	0x20(%rsp), %rax
+     743:      	movq	%rax, (%rsp)
+     747:      	movq	0x18(%rsp), %rdi
+     74c:      	callq	0x751 <_ZN3net6Server5serveERK4Waiti.__await_suspend_wrapper__init+0x21>
+     751:      	movq	(%rsp), %rdi
+     755:      	movq	%rax, 0x8(%rsp)
+     75a:      	movq	0x8(%rsp), %rax
+     75f:      	movq	%rax, 0x10(%rsp)
+     764:      	movq	0x10(%rsp), %rsi
+     769:      	callq	0x76e <_ZN3net6Server5serveERK4Waiti.__await_suspend_wrapper__init+0x3e>
+     76e:      	addq	$0x28, %rsp
+     772:      	retq
+     773:      	nopw	%cs:(%rax,%rax)
+
+0000000000000780 <_ZN3net6Server5serveERK4Waiti.__await_suspend_wrapper__await>:
+     780:      	subq	$0x28, %rsp
+     784:      	movq	%rdi, 0x20(%rsp)
+     789:      	movq	%rsi, 0x18(%rsp)
+     78e:      	movq	0x20(%rsp), %rax
+     793:      	movq	%rax, (%rsp)
+     797:      	movq	0x18(%rsp), %rdi
+     79c:      	callq	0x7a1 <_ZN3net6Server5serveERK4Waiti.__await_suspend_wrapper__await+0x21>
+     7a1:      	movq	(%rsp), %rdi
+     7a5:      	movq	%rax, 0x8(%rsp)
+     7aa:      	movq	0x8(%rsp), %rax
+     7af:      	movq	%rax, 0x10(%rsp)
+     7b4:      	movq	0x10(%rsp), %rsi
+     7b9:      	callq	0x7be <_ZN3net6Server5serveERK4Waiti.__await_suspend_wrapper__await+0x3e>
+     7be:      	addq	$0x28, %rsp
+     7c2:      	retq
+     7c3:      	nopw	%cs:(%rax,%rax)
+
+00000000000007d0 <_ZN3net6Server5serveERK4Waiti.__await_suspend_wrapper__yield>:
+     7d0:      	subq	$0x28, %rsp
+     7d4:      	movq	%rdi, 0x20(%rsp)
+     7d9:      	movq	%rsi, 0x18(%rsp)
+     7de:      	movq	0x20(%rsp), %rax
+     7e3:      	movq	%rax, (%rsp)
+     7e7:      	movq	0x18(%rsp), %rdi
+     7ec:      	callq	0x7f1 <_ZN3net6Server5serveERK4Waiti.__await_suspend_wrapper__yield+0x21>
+     7f1:      	movq	(%rsp), %rdi
+     7f5:      	movq	%rax, 0x8(%rsp)
+     7fa:      	movq	0x8(%rsp), %rax
+     7ff:      	movq	%rax, 0x10(%rsp)
+     804:      	movq	0x10(%rsp), %rsi
+     809:      	callq	0x80e <_ZN3net6Server5serveERK4Waiti.__await_suspend_wrapper__yield+0x3e>
+     80e:      	addq	$0x28, %rsp
+     812:      	retq
+     813:      	nopw	%cs:(%rax,%rax)
+
+0000000000000820 <_ZN3net6Server5serveERK4Waiti.__await_suspend_wrapper__final>:
+     820:      	subq	$0x28, %rsp
+     824:      	movq	%rdi, 0x20(%rsp)
+     829:      	movq	%rsi, 0x18(%rsp)
+     82e:      	movq	0x20(%rsp), %rax
+     833:      	movq	%rax, (%rsp)
+     837:      	movq	0x18(%rsp), %rdi
+     83c:      	callq	0x841 <_ZN3net6Server5serveERK4Waiti.__await_suspend_wrapper__final+0x21>
+     841:      	movq	(%rsp), %rdi
+     845:      	movq	%rax, 0x8(%rsp)
+     84a:      	movq	0x8(%rsp), %rax
+     84f:      	movq	%rax, 0x10(%rsp)
+     854:      	movq	0x10(%rsp), %rsi
+     859:      	callq	0x85e <_ZN3net6Server5serveERK4Waiti.__await_suspend_wrapper__final+0x3e>
+     85e:      	addq	$0x28, %rsp
+     862:      	retq
+     863:      	nopw	%cs:(%rax,%rax)
+
+0000000000000870 <_ZN3net6Server5serveERK4Waiti.resume>:
+     870:      	pushq	%rbp
+     871:      	movq	%rsp, %rbp
+     874:      	subq	$0x120, %rsp            # imm = 0x120
+     87b:      	movq	%rdi, -0xa0(%rbp)
+     882:      	movq	%rdi, -0x8(%rbp)
+     886:      	movq	%rdi, %rax
+     889:      	addq	$0x18, %rax
+     88d:      	movq	%rax, -0x98(%rbp)
+     894:      	movq	%rdi, %rax
+     897:      	addq	$0x14, %rax
+     89b:      	movq	%rax, -0x90(%rbp)
+     8a2:      	movq	%rdi, %rax
+     8a5:      	addq	$0x81, %rax
+     8ab:      	movq	%rax, -0x88(%rbp)
+     8b2:      	movq	%rdi, %rax
+     8b5:      	addq	$0x20, %rax
+     8b9:      	movq	%rax, -0x80(%rbp)
+     8bd:      	movq	%rdi, %rax
+     8c0:      	addq	$0x78, %rax
+     8c4:      	movq	%rax, -0x78(%rbp)
+     8c8:      	movq	%rdi, %rax
+     8cb:      	addq	$0x7c, %rax
+     8cf:      	movq	%rax, -0x70(%rbp)
+     8d3:      	movq	%rdi, %rax
+     8d6:      	addq	$0x60, %rax
+     8da:      	movq	%rax, -0x68(%rbp)
+     8de:      	movq	%rdi, %rax
+     8e1:      	addq	$0x68, %rax
+     8e5:      	movq	%rax, -0x60(%rbp)
+     8e9:      	movq	%rdi, %rax
+     8ec:      	addq	$0x70, %rax
+     8f0:      	movq	%rax, -0x58(%rbp)
+     8f4:      	movq	%rdi, %rax
+     8f7:      	addq	$0x82, %rax
+     8fd:      	movq	%rax, -0x50(%rbp)
+     901:      	movq	%rdi, %rax
+     904:      	addq	$0x83, %rax
+     90a:      	movq	%rax, -0x48(%rbp)
+     90e:      	addq	$0x10, %rdi
+     912:      	movq	%rdi, -0x40(%rbp)
+     916:      	movq	-0xa0(%rbp), %rax
+     91d:      	movb	0x80(%rax), %al
+     923:      	movb	%al, -0xa1(%rbp)
+     929:      	subb	$0x2, %al
+     92b:      	je	0xb73 <_ZN3net6Server5serveERK4Waiti.resume+0x303>
+     931:      	jmp	0x933 <_ZN3net6Server5serveERK4Waiti.resume+0xc3>
+     933:      	movb	-0xa1(%rbp), %al
+     939:      	testb	$0x3, %al
+     93b:      	je	0x944 <_ZN3net6Server5serveERK4Waiti.resume+0xd4>
+     93d:      	jmp	0x93f <_ZN3net6Server5serveERK4Waiti.resume+0xcf>
+     93f:      	jmp	0xa6c <_ZN3net6Server5serveERK4Waiti.resume+0x1fc>
+     944:      	jmp	0x946 <_ZN3net6Server5serveERK4Waiti.resume+0xd6>
+     946:      	jmp	0x948 <_ZN3net6Server5serveERK4Waiti.resume+0xd8>
+     948:      	movb	$0x1, %al
+     94a:      	testb	%al, %al
+     94c:      	jne	0x977 <_ZN3net6Server5serveERK4Waiti.resume+0x107>
+     94e:      	jmp	0x950 <_ZN3net6Server5serveERK4Waiti.resume+0xe0>
+     950:      	movb	$0x1, %al
+     952:      	testb	%al, %al
+     954:      	jne	0xde2 <_ZN3net6Server5serveERK4Waiti.resume+0x572>
+     95a:      	jmp	0x95c <_ZN3net6Server5serveERK4Waiti.resume+0xec>
+     95c:      	movl	$0x2, %eax
+     961:      	movl	%eax, -0xa8(%rbp)
+     967:      	jmp	0x969 <_ZN3net6Server5serveERK4Waiti.resume+0xf9>
+     969:      	movl	-0xa8(%rbp), %eax
+     96f:      	movl	%eax, -0xac(%rbp)
+     975:      	jmp	0x997 <_ZN3net6Server5serveERK4Waiti.resume+0x127>
+     977:      	movq	-0x88(%rbp), %rdi
+     97e:      	callq	0x983 <_ZN3net6Server5serveERK4Waiti.resume+0x113>
+     983:      	xorl	%eax, %eax
+     985:      	movl	%eax, -0xb0(%rbp)
+     98b:      	movl	-0xb0(%rbp), %eax
+     991:      	movl	%eax, -0xac(%rbp)
+     997:      	movl	-0xac(%rbp), %eax
+     99d:      	cmpl	$0x0, %eax
+     9a0:      	movl	%eax, -0xb4(%rbp)
+     9a6:      	je	0x9b9 <_ZN3net6Server5serveERK4Waiti.resume+0x149>
+     9a8:      	movl	-0xb4(%rbp), %eax
+     9ae:      	movl	%eax, -0xb8(%rbp)
+     9b4:      	jmp	0xda8 <_ZN3net6Server5serveERK4Waiti.resume+0x538>
+     9b9:      	movq	-0x78(%rbp), %rdi
+     9bd:      	movq	-0x90(%rbp), %rax
+     9c4:      	movl	(%rax), %ecx
+     9c6:      	movl	%ecx, %eax
+     9c8:      	leal	(%rax,%rax,2), %eax
+     9cb:      	movl	%eax, (%rdi)
+     9cd:      	callq	0x9d2 <_ZN3net6Server5serveERK4Waiti.resume+0x162>
+     9d2:      	jmp	0x9d4 <_ZN3net6Server5serveERK4Waiti.resume+0x164>
+     9d4:      	movq	-0x70(%rbp), %rax
+     9d8:      	movl	$0x0, (%rax)
+     9de:      	movq	-0x90(%rbp), %rcx
+     9e5:      	movq	-0x70(%rbp), %rax
+     9e9:      	movl	(%rax), %eax
+     9eb:      	cmpl	(%rcx), %eax
+     9ed:      	jl	0xa1e <_ZN3net6Server5serveERK4Waiti.resume+0x1ae>
+     9ef:      	movl	$0x4, %eax
+     9f4:      	movl	%eax, -0xbc(%rbp)
+     9fa:      	jmp	0x9fc <_ZN3net6Server5serveERK4Waiti.resume+0x18c>
+     9fc:      	movl	-0xbc(%rbp), %eax
+     a02:      	movl	%eax, -0xc0(%rbp)
+     a08:      	jmp	0xc43 <_ZN3net6Server5serveERK4Waiti.resume+0x3d3>
+     a0d:      	movq	%rax, %rcx
+     a10:      	movl	%edx, %eax
+     a12:      	movq	%rcx, -0x18(%rbp)
+     a16:      	movl	%eax, -0xc(%rbp)
+     a19:      	jmp	0xcb8 <_ZN3net6Server5serveERK4Waiti.resume+0x448>
+     a1e:      	movq	-0x80(%rbp), %rdi
+     a22:      	callq	0xa27 <_ZN3net6Server5serveERK4Waiti.resume+0x1b7>
+     a27:      	jmp	0xa29 <_ZN3net6Server5serveERK4Waiti.resume+0x1b9>
+     a29:      	movq	-0x60(%rbp), %rdi
+     a2d:      	movq	-0x70(%rbp), %rax
+     a31:      	movslq	(%rax), %rax
+     a34:      	movq	%rax, (%rdi)
+     a37:      	callq	0xa3c <_ZN3net6Server5serveERK4Waiti.resume+0x1cc>
+     a3c:      	testb	$0x1, %al
+     a3e:      	jne	0xaca <_ZN3net6Server5serveERK4Waiti.resume+0x25a>
+     a44:      	movq	-0xa0(%rbp), %rax
+     a4b:      	movb	$0x1, 0x80(%rax)
+     a52:      	movq	-0xa0(%rbp), %rsi
+     a59:      	movq	-0x60(%rbp), %rdi
+     a5d:      	callq	0x780 <_ZN3net6Server5serveERK4Waiti.__await_suspend_wrapper__await>
+     a62:      	movb	$-0x1, %al
+     a64:      	movb	%al, -0xc1(%rbp)
+     a6a:      	jmp	0xa76 <_ZN3net6Server5serveERK4Waiti.resume+0x206>
+     a6c:      	xorl	%eax, %eax
+     a6e:      	movb	%al, -0xc1(%rbp)
+     a74:      	jmp	0xa76 <_ZN3net6Server5serveERK4Waiti.resume+0x206>
+     a76:      	movb	-0xc1(%rbp), %al
+     a7c:      	movb	%al, -0xc2(%rbp)
+     a82:      	movb	-0xc2(%rbp), %al
+     a88:      	testb	%al, %al
+     a8a:      	je	0xaca <_ZN3net6Server5serveERK4Waiti.resume+0x25a>
+     a8c:      	jmp	0xa8e <_ZN3net6Server5serveERK4Waiti.resume+0x21e>
+     a8e:      	movb	-0xc2(%rbp), %al
+     a94:      	subb	$0x1, %al
+     a96:      	jne	0xde2 <_ZN3net6Server5serveERK4Waiti.resume+0x572>
+     a9c:      	jmp	0xa9e <_ZN3net6Server5serveERK4Waiti.resume+0x22e>
+     a9e:      	movl	$0x2, %eax
+     aa3:      	movl	%eax, -0xc8(%rbp)
+     aa9:      	jmp	0xaab <_ZN3net6Server5serveERK4Waiti.resume+0x23b>
+     aab:      	movl	-0xc8(%rbp), %eax
+     ab1:      	movl	%eax, -0xcc(%rbp)
+     ab7:      	jmp	0xaf1 <_ZN3net6Server5serveERK4Waiti.resume+0x281>
+     ab9:      	movq	%rax, %rcx
+     abc:      	movl	%edx, %eax
+     abe:      	movq	%rcx, -0x18(%rbp)
+     ac2:      	movl	%eax, -0xc(%rbp)
+     ac5:      	jmp	0xc62 <_ZN3net6Server5serveERK4Waiti.resume+0x3f2>
+     aca:      	movq	-0x60(%rbp), %rdi
+     ace:      	callq	0xad3 <_ZN3net6Server5serveERK4Waiti.resume+0x263>
+     ad3:      	movq	%rax, %rcx
+     ad6:      	movq	-0x58(%rbp), %rax
+     ada:      	movq	%rcx, (%rax)
+     add:      	xorl	%eax, %eax
+     adf:      	movl	%eax, -0xd0(%rbp)
+     ae5:      	movl	-0xd0(%rbp), %eax
+     aeb:      	movl	%eax, -0xcc(%rbp)
+     af1:      	movl	-0xcc(%rbp), %eax
+     af7:      	cmpl	$0x0, %eax
+     afa:      	movl	%eax, -0xd4(%rbp)
+     b00:      	je	0xb13 <_ZN3net6Server5serveERK4Waiti.resume+0x2a3>
+     b02:      	movl	-0xd4(%rbp), %eax
+     b08:      	movl	%eax, -0xd8(%rbp)
+     b0e:      	jmp	0xc12 <_ZN3net6Server5serveERK4Waiti.resume+0x3a2>
+     b13:      	movq	-0x40(%rbp), %rdi
+     b17:      	movq	-0x68(%rbp), %rax
+     b1b:      	movq	-0x80(%rbp), %rcx
+     b1f:      	movq	-0x70(%rbp), %rdx
+     b23:      	movq	-0x58(%rbp), %rsi
+     b27:      	movq	(%rsi), %rsi
+     b2a:      	movq	%rsi, (%rax)
+     b2d:      	movslq	(%rdx), %rdx
+     b30:      	movsbl	(%rcx,%rdx), %esi
+     b34:      	movq	(%rax), %rax
+     b37:      	addl	%eax, %esi
+     b39:      	callq	0xb3e <_ZN3net6Server5serveERK4Waiti.resume+0x2ce>
+     b3e:      	movq	-0x50(%rbp), %rdi
+     b42:      	callq	0xb47 <_ZN3net6Server5serveERK4Waiti.resume+0x2d7>
+     b47:      	testb	$0x1, %al
+     b49:      	jne	0xbc0 <_ZN3net6Server5serveERK4Waiti.resume+0x350>
+     b4b:      	movq	-0xa0(%rbp), %rax
+     b52:      	movb	$0x2, 0x80(%rax)
+     b59:      	movq	-0xa0(%rbp), %rsi
+     b60:      	movq	-0x50(%rbp), %rdi
+     b64:      	callq	0x7d0 <_ZN3net6Server5serveERK4Waiti.__await_suspend_wrapper__yield>
+     b69:      	movb	$-0x1, %al
+     b6b:      	movb	%al, -0xd9(%rbp)
+     b71:      	jmp	0xb7d <_ZN3net6Server5serveERK4Waiti.resume+0x30d>
+     b73:      	xorl	%eax, %eax
+     b75:      	movb	%al, -0xd9(%rbp)
+     b7b:      	jmp	0xb7d <_ZN3net6Server5serveERK4Waiti.resume+0x30d>
+     b7d:      	movb	-0xd9(%rbp), %al
+     b83:      	movb	%al, -0xda(%rbp)
+     b89:      	movb	-0xda(%rbp), %al
+     b8f:      	testb	%al, %al
+     b91:      	je	0xbc0 <_ZN3net6Server5serveERK4Waiti.resume+0x350>
+     b93:      	jmp	0xb95 <_ZN3net6Server5serveERK4Waiti.resume+0x325>
+     b95:      	movb	-0xda(%rbp), %al
+     b9b:      	subb	$0x1, %al
+     b9d:      	jne	0xde2 <_ZN3net6Server5serveERK4Waiti.resume+0x572>
+     ba3:      	jmp	0xba5 <_ZN3net6Server5serveERK4Waiti.resume+0x335>
+     ba5:      	movl	$0x2, %eax
+     baa:      	movl	%eax, -0xe0(%rbp)
+     bb0:      	jmp	0xbb2 <_ZN3net6Server5serveERK4Waiti.resume+0x342>
+     bb2:      	movl	-0xe0(%rbp), %eax
+     bb8:      	movl	%eax, -0xe4(%rbp)
+     bbe:      	jmp	0xbdd <_ZN3net6Server5serveERK4Waiti.resume+0x36d>
+     bc0:      	movq	-0x50(%rbp), %rdi
+     bc4:      	callq	0xbc9 <_ZN3net6Server5serveERK4Waiti.resume+0x359>
+     bc9:      	xorl	%eax, %eax
+     bcb:      	movl	%eax, -0xe8(%rbp)
+     bd1:      	movl	-0xe8(%rbp), %eax
+     bd7:      	movl	%eax, -0xe4(%rbp)
+     bdd:      	movl	-0xe4(%rbp), %eax
+     be3:      	cmpl	$0x0, %eax
+     be6:      	movl	%eax, -0xec(%rbp)
+     bec:      	je	0xbfc <_ZN3net6Server5serveERK4Waiti.resume+0x38c>
+     bee:      	movl	-0xec(%rbp), %eax
+     bf4:      	movl	%eax, -0xd8(%rbp)
+     bfa:      	jmp	0xc12 <_ZN3net6Server5serveERK4Waiti.resume+0x3a2>
+     bfc:      	xorl	%eax, %eax
+     bfe:      	movl	%eax, -0xf0(%rbp)
+     c04:      	jmp	0xc06 <_ZN3net6Server5serveERK4Waiti.resume+0x396>
+     c06:      	movl	-0xf0(%rbp), %eax
+     c0c:      	movl	%eax, -0xd8(%rbp)
+     c12:      	movl	-0xd8(%rbp), %eax
+     c18:      	cmpl	$0x0, %eax
+     c1b:      	movl	%eax, -0xf4(%rbp)
+     c21:      	je	0xc31 <_ZN3net6Server5serveERK4Waiti.resume+0x3c1>
+     c23:      	movl	-0xf4(%rbp), %eax
+     c29:      	movl	%eax, -0xc0(%rbp)
+     c2f:      	jmp	0xc43 <_ZN3net6Server5serveERK4Waiti.resume+0x3d3>
+     c31:      	jmp	0xc33 <_ZN3net6Server5serveERK4Waiti.resume+0x3c3>
+     c33:      	movq	-0x70(%rbp), %rax
+     c37:      	movl	(%rax), %ecx
+     c39:      	addl	$0x1, %ecx
+     c3c:      	movl	%ecx, (%rax)
+     c3e:      	jmp	0x9de <_ZN3net6Server5serveERK4Waiti.resume+0x16e>
+     c43:      	movl	-0xc0(%rbp), %eax
+     c49:      	cmpl	$0x4, %eax
+     c4c:      	movl	%eax, -0xf8(%rbp)
+     c52:      	je	0xc64 <_ZN3net6Server5serveERK4Waiti.resume+0x3f4>
+     c54:      	movl	-0xf8(%rbp), %eax
+     c5a:      	movl	%eax, -0xfc(%rbp)
+     c60:      	jmp	0xc8b <_ZN3net6Server5serveERK4Waiti.resume+0x41b>
+     c62:      	jmp	0xcb8 <_ZN3net6Server5serveERK4Waiti.resume+0x448>
+     c64:      	movq	-0x98(%rbp), %rax
+     c6b:      	movq	(%rax), %rdi
+     c6e:      	callq	0xc73 <_ZN3net6Server5serveERK4Waiti.resume+0x403>
+     c73:      	jmp	0xc75 <_ZN3net6Server5serveERK4Waiti.resume+0x405>
+     c75:      	xorl	%eax, %eax
+     c77:      	movl	%eax, -0x100(%rbp)
+     c7d:      	jmp	0xc7f <_ZN3net6Server5serveERK4Waiti.resume+0x40f>
+     c7f:      	movl	-0x100(%rbp), %eax
+     c85:      	movl	%eax, -0xfc(%rbp)
+     c8b:      	movl	-0xfc(%rbp), %eax
+     c91:      	cmpl	$0x0, %eax
+     c94:      	movl	%eax, -0x104(%rbp)
+     c9a:      	je	0xcad <_ZN3net6Server5serveERK4Waiti.resume+0x43d>
+     c9c:      	movl	-0x104(%rbp), %eax
+     ca2:      	movl	%eax, -0xb8(%rbp)
+     ca8:      	jmp	0xda8 <_ZN3net6Server5serveERK4Waiti.resume+0x538>
+     cad:      	movq	-0x40(%rbp), %rdi
+     cb1:      	callq	0xcb6 <_ZN3net6Server5serveERK4Waiti.resume+0x446>
+     cb6:      	jmp	0xcd7 <_ZN3net6Server5serveERK4Waiti.resume+0x467>
+     cb8:      	jmp	0xcba <_ZN3net6Server5serveERK4Waiti.resume+0x44a>
+     cba:      	movq	-0x18(%rbp), %rdi
+     cbe:      	callq	0xcc3 <_ZN3net6Server5serveERK4Waiti.resume+0x453>
+     cc3:      	movq	-0x40(%rbp), %rdi
+     cc7:      	callq	0xccc <_ZN3net6Server5serveERK4Waiti.resume+0x45c>
+     ccc:      	callq	0xcd1 <_ZN3net6Server5serveERK4Waiti.resume+0x461>
+     cd1:      	jmp	0xcd3 <_ZN3net6Server5serveERK4Waiti.resume+0x463>
+     cd3:      	jmp	0xcd5 <_ZN3net6Server5serveERK4Waiti.resume+0x465>
+     cd5:      	jmp	0xcd7 <_ZN3net6Server5serveERK4Waiti.resume+0x467>
+     cd7:      	movq	-0x40(%rbp), %rdi
+     cdb:      	callq	0xce0 <_ZN3net6Server5serveERK4Waiti.resume+0x470>
+     ce0:      	movq	-0x48(%rbp), %rdi
+     ce4:      	callq	0xce9 <_ZN3net6Server5serveERK4Waiti.resume+0x479>
+     ce9:      	testb	$0x1, %al
+     ceb:      	jne	0xd56 <_ZN3net6Server5serveERK4Waiti.resume+0x4e6>
+     ced:      	movq	-0xa0(%rbp), %rax
+     cf4:      	movq	$0x0, (%rax)
+     cfb:      	movb	$0x3, 0x80(%rax)
+     d02:      	movq	-0xa0(%rbp), %rsi
+     d09:      	movq	-0x48(%rbp), %rdi
+     d0d:      	callq	0x820 <_ZN3net6Server5serveERK4Waiti.__await_suspend_wrapper__final>
+     d12:      	jmp	0xd14 <_ZN3net6Server5serveERK4Waiti.resume+0x4a4>
+     d14:      	jmp	0xd16 <_ZN3net6Server5serveERK4Waiti.resume+0x4a6>
+     d16:      	xorl	%eax, %eax
+     d18:      	testb	%al, %al
+     d1a:      	jne	0xd56 <_ZN3net6Server5serveERK4Waiti.resume+0x4e6>
+     d1c:      	jmp	0xd1e <_ZN3net6Server5serveERK4Waiti.resume+0x4ae>
+     d1e:      	movb	$0x1, %al
+     d20:      	testb	%al, %al
+     d22:      	jne	0xde2 <_ZN3net6Server5serveERK4Waiti.resume+0x572>
+     d28:      	jmp	0xd2a <_ZN3net6Server5serveERK4Waiti.resume+0x4ba>
+     d2a:      	movl	$0x2, %eax
+     d2f:      	movl	%eax, -0x108(%rbp)
+     d35:      	jmp	0xd37 <_ZN3net6Server5serveERK4Waiti.resume+0x4c7>
+     d37:      	movl	-0x108(%rbp), %eax
+     d3d:      	movl	%eax, -0x10c(%rbp)
+     d43:      	jmp	0xd73 <_ZN3net6Server5serveERK4Waiti.resume+0x503>
+     d45:      	movq	%rax, %rcx
+     d48:      	movl	%edx, %eax
+     d4a:      	movq	%rcx, -0x18(%rbp)
+     d4e:      	movl	%eax, -0xc(%rbp)
+     d51:      	jmp	0xded <_ZN3net6Server5serveERK4Waiti.resume+0x57d>
+     d56:      	movq	-0x48(%rbp), %rdi
+     d5a:      	callq	0xd5f <_ZN3net6Server5serveERK4Waiti.resume+0x4ef>
+     d5f:      	xorl	%eax, %eax
+     d61:      	movl	%eax, -0x110(%rbp)
+     d67:      	movl	-0x110(%rbp), %eax
+     d6d:      	movl	%eax, -0x10c(%rbp)
+     d73:      	movl	-0x10c(%rbp), %eax
+     d79:      	cmpl	$0x0, %eax
+     d7c:      	movl	%eax, -0x114(%rbp)
+     d82:      	je	0xd92 <_ZN3net6Server5serveERK4Waiti.resume+0x522>
+     d84:      	movl	-0x114(%rbp), %eax
+     d8a:      	movl	%eax, -0xb8(%rbp)
+     d90:      	jmp	0xda8 <_ZN3net6Server5serveERK4Waiti.resume+0x538>
+     d92:      	xorl	%eax, %eax
+     d94:      	movl	%eax, -0x118(%rbp)
+     d9a:      	jmp	0xd9c <_ZN3net6Server5serveERK4Waiti.resume+0x52c>
+     d9c:      	movl	-0x118(%rbp), %eax
+     da2:      	movl	%eax, -0xb8(%rbp)
+     da8:      	movq	-0xa0(%rbp), %rax
+     daf:      	movl	-0xb8(%rbp), %ecx
+     db5:      	movl	%ecx, -0x11c(%rbp)
+     dbb:      	cmpq	$0x0, %rax
+     dbf:      	je	0xdd2 <_ZN3net6Server5serveERK4Waiti.resume+0x562>
+     dc1:      	movq	-0xa0(%rbp), %rdi
+     dc8:      	movl	$0x88, %esi
+     dcd:      	callq	0xdd2 <_ZN3net6Server5serveERK4Waiti.resume+0x562>
+     dd2:      	movl	-0x11c(%rbp), %eax
+     dd8:      	testl	%eax, %eax
+     dda:      	je	0xde0 <_ZN3net6Server5serveERK4Waiti.resume+0x570>
+     ddc:      	jmp	0xdde <_ZN3net6Server5serveERK4Waiti.resume+0x56e>
+     dde:      	jmp	0xde2 <_ZN3net6Server5serveERK4Waiti.resume+0x572>
+     de0:      	jmp	0xde2 <_ZN3net6Server5serveERK4Waiti.resume+0x572>
+     de2:      	jmp	0xde4 <_ZN3net6Server5serveERK4Waiti.resume+0x574>
+     de4:      	addq	$0x120, %rsp            # imm = 0x120
+     deb:      	popq	%rbp
+     dec:      	retq
+     ded:      	movq	-0xa0(%rbp), %rax
+     df4:      	movq	$0x0, (%rax)
+     dfb:      	movb	$0x3, 0x80(%rax)
+     e02:      	jmp	0xe04 <_ZN3net6Server5serveERK4Waiti.resume+0x594>
+     e04:      	movq	-0x18(%rbp), %rdi
+     e08:      	callq	0xe0d <_ZN3net6Server5serveERK4Waiti.resume+0x59d>
+     e0d:      	nopl	(%rax)
+
+0000000000000e10 <_ZN3net6Server5serveERK4Waiti.destroy>:
+     e10:      	pushq	%rbp
+     e11:      	movq	%rsp, %rbp
+     e14:      	subq	$0x130, %rsp            # imm = 0x130
+     e1b:      	movq	%rdi, -0xa0(%rbp)
+     e22:      	movq	%rdi, -0x8(%rbp)
+     e26:      	movq	%rdi, %rax
+     e29:      	addq	$0x18, %rax
+     e2d:      	movq	%rax, -0x98(%rbp)
+     e34:      	movq	%rdi, %rax
+     e37:      	addq	$0x14, %rax
+     e3b:      	movq	%rax, -0x90(%rbp)
+     e42:      	movq	%rdi, %rax
+     e45:      	addq	$0x81, %rax
+     e4b:      	movq	%rax, -0x88(%rbp)
+     e52:      	movq	%rdi, %rax
+     e55:      	addq	$0x20, %rax
+     e59:      	movq	%rax, -0x80(%rbp)
+     e5d:      	movq	%rdi, %rax
+     e60:      	addq	$0x78, %rax
+     e64:      	movq	%rax, -0x78(%rbp)
+     e68:      	movq	%rdi, %rax
+     e6b:      	addq	$0x7c, %rax
+     e6f:      	movq	%rax, -0x70(%rbp)
+     e73:      	movq	%rdi, %rax
+     e76:      	addq	$0x60, %rax
+     e7a:      	movq	%rax, -0x68(%rbp)
+     e7e:      	movq	%rdi, %rax
+     e81:      	addq	$0x68, %rax
+     e85:      	movq	%rax, -0x60(%rbp)
+     e89:      	movq	%rdi, %rax
+     e8c:      	addq	$0x70, %rax
+     e90:      	movq	%rax, -0x58(%rbp)
+     e94:      	movq	%rdi, %rax
+     e97:      	addq	$0x82, %rax
+     e9d:      	movq	%rax, -0x50(%rbp)
+     ea1:      	movq	%rdi, %rax
+     ea4:      	addq	$0x83, %rax
+     eaa:      	movq	%rax, -0x48(%rbp)
+     eae:      	addq	$0x10, %rdi
+     eb2:      	movq	%rdi, -0x40(%rbp)
+     eb6:      	movq	-0xa0(%rbp), %rax
+     ebd:      	movb	0x80(%rax), %al
+     ec3:      	addb	$0x2, %al
+     ec5:      	movzbl	%al, %eax
+     ec8:      	andl	$0x3, %eax
+     ecb:      	movq	%rax, -0xa8(%rbp)
+     ed2:      	movq	-0xa8(%rbp), %rcx
+     ed9:      	leaq	(%rip), %rax            # 0xee0 <_ZN3net6Server5serveERK4Waiti.destroy+0xd0>
+     ee0:      	movslq	(%rax,%rcx,4), %rcx
+     ee4:      	addq	%rcx, %rax
+     ee7:      	jmpq	*%rax
+     ee9:      	jmp	0xeeb <_ZN3net6Server5serveERK4Waiti.destroy+0xdb>
+     eeb:      	jmp	0xeed <_ZN3net6Server5serveERK4Waiti.destroy+0xdd>
+     eed:      	xorl	%eax, %eax
+     eef:      	testb	%al, %al
+     ef1:      	jne	0xf1c <_ZN3net6Server5serveERK4Waiti.destroy+0x10c>
+     ef3:      	jmp	0xef5 <_ZN3net6Server5serveERK4Waiti.destroy+0xe5>
+     ef5:      	xorl	%eax, %eax
+     ef7:      	testb	%al, %al
+     ef9:      	jne	0x13af <_ZN3net6Server5serveERK4Waiti.destroy+0x59f>
+     eff:      	jmp	0xf01 <_ZN3net6Server5serveERK4Waiti.destroy+0xf1>
+     f01:      	movl	$0x2, %eax
+     f06:      	movl	%eax, -0xac(%rbp)
+     f0c:      	jmp	0xf0e <_ZN3net6Server5serveERK4Waiti.destroy+0xfe>
+     f0e:      	movl	-0xac(%rbp), %eax
+     f14:      	movl	%eax, -0xb0(%rbp)
+     f1a:      	jmp	0xf3c <_ZN3net6Server5serveERK4Waiti.destroy+0x12c>
+     f1c:      	movq	-0x88(%rbp), %rdi
+     f23:      	callq	0xf28 <_ZN3net6Server5serveERK4Waiti.destroy+0x118>
+     f28:      	xorl	%eax, %eax
+     f2a:      	movl	%eax, -0xb4(%rbp)
+     f30:      	movl	-0xb4(%rbp), %eax
+     f36:      	movl	%eax, -0xb0(%rbp)
+     f3c:      	movl	-0xb0(%rbp), %eax
+     f42:      	cmpl	$0x0, %eax
+     f45:      	movl	%eax, -0xb8(%rbp)
+     f4b:      	je	0xf5e <_ZN3net6Server5serveERK4Waiti.destroy+0x14e>
+     f4d:      	movl	-0xb8(%rbp), %eax
+     f53:      	movl	%eax, -0xbc(%rbp)
+     f59:      	jmp	0x1375 <_ZN3net6Server5serveERK4Waiti.destroy+0x565>
+     f5e:      	movq	-0x78(%rbp), %rdi
+     f62:      	movq	-0x90(%rbp), %rax
+     f69:      	movl	(%rax), %ecx
+     f6b:      	movl	%ecx, %eax
+     f6d:      	leal	(%rax,%rax,2), %eax
+     f70:      	movl	%eax, (%rdi)
+     f72:      	callq	0xf77 <_ZN3net6Server5serveERK4Waiti.destroy+0x167>
+     f77:      	jmp	0xf79 <_ZN3net6Server5serveERK4Waiti.destroy+0x169>
+     f79:      	movq	-0x70(%rbp), %rax
+     f7d:      	movl	$0x0, (%rax)
+     f83:      	movq	-0x90(%rbp), %rcx
+     f8a:      	movq	-0x70(%rbp), %rax
+     f8e:      	movl	(%rax), %eax
+     f90:      	cmpl	(%rcx), %eax
+     f92:      	jl	0xfc3 <_ZN3net6Server5serveERK4Waiti.destroy+0x1b3>
+     f94:      	movl	$0x4, %eax
+     f99:      	movl	%eax, -0xc0(%rbp)
+     f9f:      	jmp	0xfa1 <_ZN3net6Server5serveERK4Waiti.destroy+0x191>
+     fa1:      	movl	-0xc0(%rbp), %eax
+     fa7:      	movl	%eax, -0xc4(%rbp)
+     fad:      	jmp	0x11e8 <_ZN3net6Server5serveERK4Waiti.destroy+0x3d8>
+     fb2:      	movq	%rax, %rcx
+     fb5:      	movl	%edx, %eax
+     fb7:      	movq	%rcx, -0x18(%rbp)
+     fbb:      	movl	%eax, -0xc(%rbp)
+     fbe:      	jmp	0x125d <_ZN3net6Server5serveERK4Waiti.destroy+0x44d>
+     fc3:      	movq	-0x80(%rbp), %rdi
+     fc7:      	callq	0xfcc <_ZN3net6Server5serveERK4Waiti.destroy+0x1bc>
+     fcc:      	jmp	0xfce <_ZN3net6Server5serveERK4Waiti.destroy+0x1be>
+     fce:      	movq	-0x60(%rbp), %rdi
+     fd2:      	movq	-0x70(%rbp), %rax
+     fd6:      	movslq	(%rax), %rax
+     fd9:      	movq	%rax, (%rdi)
+     fdc:      	callq	0xfe1 <_ZN3net6Server5serveERK4Waiti.destroy+0x1d1>
+     fe1:      	testb	$0x1, %al
+     fe3:      	jne	0x106f <_ZN3net6Server5serveERK4Waiti.destroy+0x25f>
+     fe9:      	movq	-0xa0(%rbp), %rax
+     ff0:      	movb	$0x1, 0x80(%rax)
+     ff7:      	movq	-0xa0(%rbp), %rsi
+     ffe:      	movq	-0x60(%rbp), %rdi
+    1002:      	callq	0x780 <_ZN3net6Server5serveERK4Waiti.__await_suspend_wrapper__await>
+    1007:      	movb	$-0x1, %al
+    1009:      	movb	%al, -0xc5(%rbp)
+    100f:      	jmp	0x101b <_ZN3net6Server5serveERK4Waiti.destroy+0x20b>
+    1011:      	movb	$0x1, %al
+    1013:      	movb	%al, -0xc5(%rbp)
+    1019:      	jmp	0x101b <_ZN3net6Server5serveERK4Waiti.destroy+0x20b>
+    101b:      	movb	-0xc5(%rbp), %al
+    1021:      	movb	%al, -0xc6(%rbp)
+    1027:      	movb	-0xc6(%rbp), %al
+    102d:      	testb	%al, %al
+    102f:      	je	0x106f <_ZN3net6Server5serveERK4Waiti.destroy+0x25f>
+    1031:      	jmp	0x1033 <_ZN3net6Server5serveERK4Waiti.destroy+0x223>
+    1033:      	movb	-0xc6(%rbp), %al
+    1039:      	subb	$0x1, %al
+    103b:      	jne	0x13af <_ZN3net6Server5serveERK4Waiti.destroy+0x59f>
+    1041:      	jmp	0x1043 <_ZN3net6Server5serveERK4Waiti.destroy+0x233>
+    1043:      	movl	$0x2, %eax
+    1048:      	movl	%eax, -0xcc(%rbp)
+    104e:      	jmp	0x1050 <_ZN3net6Server5serveERK4Waiti.destroy+0x240>
+    1050:      	movl	-0xcc(%rbp), %eax
+    1056:      	movl	%eax, -0xd0(%rbp)
+    105c:      	jmp	0x1096 <_ZN3net6Server5serveERK4Waiti.destroy+0x286>
+    105e:      	movq	%rax, %rcx
+    1061:      	movl	%edx, %eax
+    1063:      	movq	%rcx, -0x18(%rbp)
+    1067:      	movl	%eax, -0xc(%rbp)
+    106a:      	jmp	0x1207 <_ZN3net6Server5serveERK4Waiti.destroy+0x3f7>
+    106f:      	movq	-0x60(%rbp), %rdi
+    1073:      	callq	0x1078 <_ZN3net6Server5serveERK4Waiti.destroy+0x268>
+    1078:      	movq	%rax, %rcx
+    107b:      	movq	-0x58(%rbp), %rax
+    107f:      	movq	%rcx, (%rax)
+    1082:      	xorl	%eax, %eax
+    1084:      	movl	%eax, -0xd4(%rbp)
+    108a:      	movl	-0xd4(%rbp), %eax
+    1090:      	movl	%eax, -0xd0(%rbp)
+    1096:      	movl	-0xd0(%rbp), %eax
+    109c:      	cmpl	$0x0, %eax
+    109f:      	movl	%eax, -0xd8(%rbp)
+    10a5:      	je	0x10b8 <_ZN3net6Server5serveERK4Waiti.destroy+0x2a8>
+    10a7:      	movl	-0xd8(%rbp), %eax
+    10ad:      	movl	%eax, -0xdc(%rbp)
+    10b3:      	jmp	0x11b7 <_ZN3net6Server5serveERK4Waiti.destroy+0x3a7>
+    10b8:      	movq	-0x40(%rbp), %rdi
+    10bc:      	movq	-0x68(%rbp), %rax
+    10c0:      	movq	-0x80(%rbp), %rcx
+    10c4:      	movq	-0x70(%rbp), %rdx
+    10c8:      	movq	-0x58(%rbp), %rsi
+    10cc:      	movq	(%rsi), %rsi
+    10cf:      	movq	%rsi, (%rax)
+    10d2:      	movslq	(%rdx), %rdx
+    10d5:      	movsbl	(%rcx,%rdx), %esi
+    10d9:      	movq	(%rax), %rax
+    10dc:      	addl	%eax, %esi
+    10de:      	callq	0x10e3 <_ZN3net6Server5serveERK4Waiti.destroy+0x2d3>
+    10e3:      	movq	-0x50(%rbp), %rdi
+    10e7:      	callq	0x10ec <_ZN3net6Server5serveERK4Waiti.destroy+0x2dc>
+    10ec:      	testb	$0x1, %al
+    10ee:      	jne	0x1165 <_ZN3net6Server5serveERK4Waiti.destroy+0x355>
+    10f0:      	movq	-0xa0(%rbp), %rax
+    10f7:      	movb	$0x2, 0x80(%rax)
+    10fe:      	movq	-0xa0(%rbp), %rsi
+    1105:      	movq	-0x50(%rbp), %rdi
+    1109:      	callq	0x7d0 <_ZN3net6Server5serveERK4Waiti.__await_suspend_wrapper__yield>
+    110e:      	movb	$-0x1, %al
+    1110:      	movb	%al, -0xdd(%rbp)
+    1116:      	jmp	0x1122 <_ZN3net6Server5serveERK4Waiti.destroy+0x312>
+    1118:      	movb	$0x1, %al
+    111a:      	movb	%al, -0xdd(%rbp)
+    1120:      	jmp	0x1122 <_ZN3net6Server5serveERK4Waiti.destroy+0x312>
+    1122:      	movb	-0xdd(%rbp), %al
+    1128:      	movb	%al, -0xde(%rbp)
+    112e:      	movb	-0xde(%rbp), %al
+    1134:      	testb	%al, %al
+    1136:      	je	0x1165 <_ZN3net6Server5serveERK4Waiti.destroy+0x355>
+    1138:      	jmp	0x113a <_ZN3net6Server5serveERK4Waiti.destroy+0x32a>
+    113a:      	movb	-0xde(%rbp), %al
+    1140:      	subb	$0x1, %al
+    1142:      	jne	0x13af <_ZN3net6Server5serveERK4Waiti.destroy+0x59f>
+    1148:      	jmp	0x114a <_ZN3net6Server5serveERK4Waiti.destroy+0x33a>
+    114a:      	movl	$0x2, %eax
+    114f:      	movl	%eax, -0xe4(%rbp)
+    1155:      	jmp	0x1157 <_ZN3net6Server5serveERK4Waiti.destroy+0x347>
+    1157:      	movl	-0xe4(%rbp), %eax
+    115d:      	movl	%eax, -0xe8(%rbp)
+    1163:      	jmp	0x1182 <_ZN3net6Server5serveERK4Waiti.destroy+0x372>
+    1165:      	movq	-0x50(%rbp), %rdi
+    1169:      	callq	0x116e <_ZN3net6Server5serveERK4Waiti.destroy+0x35e>
+    116e:      	xorl	%eax, %eax
+    1170:      	movl	%eax, -0xec(%rbp)
+    1176:      	movl	-0xec(%rbp), %eax
+    117c:      	movl	%eax, -0xe8(%rbp)
+    1182:      	movl	-0xe8(%rbp), %eax
+    1188:      	cmpl	$0x0, %eax
+    118b:      	movl	%eax, -0xf0(%rbp)
+    1191:      	je	0x11a1 <_ZN3net6Server5serveERK4Waiti.destroy+0x391>
+    1193:      	movl	-0xf0(%rbp), %eax
+    1199:      	movl	%eax, -0xdc(%rbp)
+    119f:      	jmp	0x11b7 <_ZN3net6Server5serveERK4Waiti.destroy+0x3a7>
+    11a1:      	xorl	%eax, %eax
+    11a3:      	movl	%eax, -0xf4(%rbp)
+    11a9:      	jmp	0x11ab <_ZN3net6Server5serveERK4Waiti.destroy+0x39b>
+    11ab:      	movl	-0xf4(%rbp), %eax
+    11b1:      	movl	%eax, -0xdc(%rbp)
+    11b7:      	movl	-0xdc(%rbp), %eax
+    11bd:      	cmpl	$0x0, %eax
+    11c0:      	movl	%eax, -0xf8(%rbp)
+    11c6:      	je	0x11d6 <_ZN3net6Server5serveERK4Waiti.destroy+0x3c6>
+    11c8:      	movl	-0xf8(%rbp), %eax
+    11ce:      	movl	%eax, -0xc4(%rbp)
+    11d4:      	jmp	0x11e8 <_ZN3net6Server5serveERK4Waiti.destroy+0x3d8>
+    11d6:      	jmp	0x11d8 <_ZN3net6Server5serveERK4Waiti.destroy+0x3c8>
+    11d8:      	movq	-0x70(%rbp), %rax
+    11dc:      	movl	(%rax), %ecx
+    11de:      	addl	$0x1, %ecx
+    11e1:      	movl	%ecx, (%rax)
+    11e3:      	jmp	0xf83 <_ZN3net6Server5serveERK4Waiti.destroy+0x173>
+    11e8:      	movl	-0xc4(%rbp), %eax
+    11ee:      	cmpl	$0x4, %eax
+    11f1:      	movl	%eax, -0xfc(%rbp)
+    11f7:      	je	0x1209 <_ZN3net6Server5serveERK4Waiti.destroy+0x3f9>
+    11f9:      	movl	-0xfc(%rbp), %eax
+    11ff:      	movl	%eax, -0x100(%rbp)
+    1205:      	jmp	0x1230 <_ZN3net6Server5serveERK4Waiti.destroy+0x420>
+    1207:      	jmp	0x125d <_ZN3net6Server5serveERK4Waiti.destroy+0x44d>
+    1209:      	movq	-0x98(%rbp), %rax
+    1210:      	movq	(%rax), %rdi
+    1213:      	callq	0x1218 <_ZN3net6Server5serveERK4Waiti.destroy+0x408>
+    1218:      	jmp	0x121a <_ZN3net6Server5serveERK4Waiti.destroy+0x40a>
+    121a:      	xorl	%eax, %eax
+    121c:      	movl	%eax, -0x104(%rbp)
+    1222:      	jmp	0x1224 <_ZN3net6Server5serveERK4Waiti.destroy+0x414>
+    1224:      	movl	-0x104(%rbp), %eax
+    122a:      	movl	%eax, -0x100(%rbp)
+    1230:      	movl	-0x100(%rbp), %eax
+    1236:      	cmpl	$0x0, %eax
+    1239:      	movl	%eax, -0x108(%rbp)
+    123f:      	je	0x1252 <_ZN3net6Server5serveERK4Waiti.destroy+0x442>
+    1241:      	movl	-0x108(%rbp), %eax
+    1247:      	movl	%eax, -0xbc(%rbp)
+    124d:      	jmp	0x1375 <_ZN3net6Server5serveERK4Waiti.destroy+0x565>
+    1252:      	movq	-0x40(%rbp), %rdi
+    1256:      	callq	0x125b <_ZN3net6Server5serveERK4Waiti.destroy+0x44b>
+    125b:      	jmp	0x127c <_ZN3net6Server5serveERK4Waiti.destroy+0x46c>
+    125d:      	jmp	0x125f <_ZN3net6Server5serveERK4Waiti.destroy+0x44f>
+    125f:      	movq	-0x18(%rbp), %rdi
+    1263:      	callq	0x1268 <_ZN3net6Server5serveERK4Waiti.destroy+0x458>
+    1268:      	movq	-0x40(%rbp), %rdi
+    126c:      	callq	0x1271 <_ZN3net6Server5serveERK4Waiti.destroy+0x461>
+    1271:      	callq	0x1276 <_ZN3net6Server5serveERK4Waiti.destroy+0x466>
+    1276:      	jmp	0x1278 <_ZN3net6Server5serveERK4Waiti.destroy+0x468>
+    1278:      	jmp	0x127a <_ZN3net6Server5serveERK4Waiti.destroy+0x46a>
+    127a:      	jmp	0x127c <_ZN3net6Server5serveERK4Waiti.destroy+0x46c>
+    127c:      	movq	-0x40(%rbp), %rdi
+    1280:      	callq	0x1285 <_ZN3net6Server5serveERK4Waiti.destroy+0x475>
+    1285:      	movq	-0x48(%rbp), %rdi
+    1289:      	callq	0x128e <_ZN3net6Server5serveERK4Waiti.destroy+0x47e>
+    128e:      	testb	$0x1, %al
+    1290:      	jne	0x1323 <_ZN3net6Server5serveERK4Waiti.destroy+0x513>
+    1296:      	movq	-0xa0(%rbp), %rax
+    129d:      	movq	$0x0, (%rax)
+    12a4:      	movb	$0x3, 0x80(%rax)
+    12ab:      	movq	-0xa0(%rbp), %rsi
+    12b2:      	movq	-0x48(%rbp), %rdi
+    12b6:      	callq	0x820 <_ZN3net6Server5serveERK4Waiti.__await_suspend_wrapper__final>
+    12bb:      	movb	$-0x1, %al
+    12bd:      	movb	%al, -0x109(%rbp)
+    12c3:      	jmp	0x12cf <_ZN3net6Server5serveERK4Waiti.destroy+0x4bf>
+    12c5:      	movb	$0x1, %al
+    12c7:      	movb	%al, -0x109(%rbp)
+    12cd:      	jmp	0x12cf <_ZN3net6Server5serveERK4Waiti.destroy+0x4bf>
+    12cf:      	movb	-0x109(%rbp), %al
+    12d5:      	movb	%al, -0x10a(%rbp)
+    12db:      	movb	-0x10a(%rbp), %al
+    12e1:      	testb	%al, %al
+    12e3:      	je	0x1323 <_ZN3net6Server5serveERK4Waiti.destroy+0x513>
+    12e5:      	jmp	0x12e7 <_ZN3net6Server5serveERK4Waiti.destroy+0x4d7>
+    12e7:      	movb	-0x10a(%rbp), %al
+    12ed:      	subb	$0x1, %al
+    12ef:      	jne	0x13af <_ZN3net6Server5serveERK4Waiti.destroy+0x59f>
+    12f5:      	jmp	0x12f7 <_ZN3net6Server5serveERK4Waiti.destroy+0x4e7>
+    12f7:      	movl	$0x2, %eax
+    12fc:      	movl	%eax, -0x110(%rbp)
+    1302:      	jmp	0x1304 <_ZN3net6Server5serveERK4Waiti.destroy+0x4f4>
+    1304:      	movl	-0x110(%rbp), %eax
+    130a:      	movl	%eax, -0x114(%rbp)
+    1310:      	jmp	0x1340 <_ZN3net6Server5serveERK4Waiti.destroy+0x530>
+    1312:      	movq	%rax, %rcx
+    1315:      	movl	%edx, %eax
+    1317:      	movq	%rcx, -0x18(%rbp)
+    131b:      	movl	%eax, -0xc(%rbp)
+    131e:      	jmp	0x13ba <_ZN3net6Server5serveERK4Waiti.destroy+0x5aa>
+    1323:      	movq	-0x48(%rbp), %rdi
+    1327:      	callq	0x132c <_ZN3net6Server5serveERK4Waiti.destroy+0x51c>
+    132c:      	xorl	%eax, %eax
+    132e:      	movl	%eax, -0x118(%rbp)
+    1334:      	movl	-0x118(%rbp), %eax
+    133a:      	movl	%eax, -0x114(%rbp)
+    1340:      	movl	-0x114(%rbp), %eax
+    1346:      	cmpl	$0x0, %eax
+    1349:      	movl	%eax, -0x11c(%rbp)
+    134f:      	je	0x135f <_ZN3net6Server5serveERK4Waiti.destroy+0x54f>
+    1351:      	movl	-0x11c(%rbp), %eax
+    1357:      	movl	%eax, -0xbc(%rbp)
+    135d:      	jmp	0x1375 <_ZN3net6Server5serveERK4Waiti.destroy+0x565>
+    135f:      	xorl	%eax, %eax
+    1361:      	movl	%eax, -0x120(%rbp)
+    1367:      	jmp	0x1369 <_ZN3net6Server5serveERK4Waiti.destroy+0x559>
+    1369:      	movl	-0x120(%rbp), %eax
+    136f:      	movl	%eax, -0xbc(%rbp)
+    1375:      	movq	-0xa0(%rbp), %rax
+    137c:      	movl	-0xbc(%rbp), %ecx
+    1382:      	movl	%ecx, -0x124(%rbp)
+    1388:      	cmpq	$0x0, %rax
+    138c:      	je	0x139f <_ZN3net6Server5serveERK4Waiti.destroy+0x58f>
+    138e:      	movq	-0xa0(%rbp), %rdi
+    1395:      	movl	$0x88, %esi
+    139a:      	callq	0x139f <_ZN3net6Server5serveERK4Waiti.destroy+0x58f>
+    139f:      	movl	-0x124(%rbp), %eax
+    13a5:      	testl	%eax, %eax
+    13a7:      	je	0x13ad <_ZN3net6Server5serveERK4Waiti.destroy+0x59d>
+    13a9:      	jmp	0x13ab <_ZN3net6Server5serveERK4Waiti.destroy+0x59b>
+    13ab:      	jmp	0x13af <_ZN3net6Server5serveERK4Waiti.destroy+0x59f>
+    13ad:      	jmp	0x13af <_ZN3net6Server5serveERK4Waiti.destroy+0x59f>
+    13af:      	jmp	0x13b1 <_ZN3net6Server5serveERK4Waiti.destroy+0x5a1>
+    13b1:      	addq	$0x130, %rsp            # imm = 0x130
+    13b8:      	popq	%rbp
+    13b9:      	retq
+    13ba:      	movq	-0xa0(%rbp), %rax
+    13c1:      	movq	$0x0, (%rax)
+    13c8:      	movb	$0x3, 0x80(%rax)
+    13cf:      	jmp	0x13d1 <_ZN3net6Server5serveERK4Waiti.destroy+0x5c1>
+    13d1:      	movq	-0x18(%rbp), %rdi
+    13d5:      	callq	0x13da <_ZN3net6Server5serveERK4Waiti.destroy+0x5ca>
+    13da:      	nopw	(%rax,%rax)
+
+00000000000013e0 <_ZN3net6Server5serveERK4Waiti.cleanup>:
+    13e0:      	pushq	%rbp
+    13e1:      	movq	%rsp, %rbp
+    13e4:      	subq	$0x130, %rsp            # imm = 0x130
+    13eb:      	movq	%rdi, -0xa0(%rbp)
+    13f2:      	movq	%rdi, -0x8(%rbp)
+    13f6:      	movq	%rdi, %rax
+    13f9:      	addq	$0x18, %rax
+    13fd:      	movq	%rax, -0x98(%rbp)
+    1404:      	movq	%rdi, %rax
+    1407:      	addq	$0x14, %rax
+    140b:      	movq	%rax, -0x90(%rbp)
+    1412:      	movq	%rdi, %rax
+    1415:      	addq	$0x81, %rax
+    141b:      	movq	%rax, -0x88(%rbp)
+    1422:      	movq	%rdi, %rax
+    1425:      	addq	$0x20, %rax
+    1429:      	movq	%rax, -0x80(%rbp)
+    142d:      	movq	%rdi, %rax
+    1430:      	addq	$0x78, %rax
+    1434:      	movq	%rax, -0x78(%rbp)
+    1438:      	movq	%rdi, %rax
+    143b:      	addq	$0x7c, %rax
+    143f:      	movq	%rax, -0x70(%rbp)
+    1443:      	movq	%rdi, %rax
+    1446:      	addq	$0x60, %rax
+    144a:      	movq	%rax, -0x68(%rbp)
+    144e:      	movq	%rdi, %rax
+    1451:      	addq	$0x68, %rax
+    1455:      	movq	%rax, -0x60(%rbp)
+    1459:      	movq	%rdi, %rax
+    145c:      	addq	$0x70, %rax
+    1460:      	movq	%rax, -0x58(%rbp)
+    1464:      	movq	%rdi, %rax
+    1467:      	addq	$0x82, %rax
+    146d:      	movq	%rax, -0x50(%rbp)
+    1471:      	movq	%rdi, %rax
+    1474:      	addq	$0x83, %rax
+    147a:      	movq	%rax, -0x48(%rbp)
+    147e:      	addq	$0x10, %rdi
+    1482:      	movq	%rdi, -0x40(%rbp)
+    1486:      	movq	-0xa0(%rbp), %rax
+    148d:      	movb	0x80(%rax), %al
+    1493:      	addb	$0x2, %al
+    1495:      	movzbl	%al, %eax
+    1498:      	andl	$0x3, %eax
+    149b:      	movq	%rax, -0xa8(%rbp)
+    14a2:      	movq	-0xa8(%rbp), %rcx
+    14a9:      	leaq	(%rip), %rax            # 0x14b0 <_ZN3net6Server5serveERK4Waiti.cleanup+0xd0>
+    14b0:      	movslq	(%rax,%rcx,4), %rcx
+    14b4:      	addq	%rcx, %rax
+    14b7:      	jmpq	*%rax
+    14b9:      	jmp	0x14bb <_ZN3net6Server5serveERK4Waiti.cleanup+0xdb>
+    14bb:      	jmp	0x14bd <_ZN3net6Server5serveERK4Waiti.cleanup+0xdd>
+    14bd:      	xorl	%eax, %eax
+    14bf:      	testb	%al, %al
+    14c1:      	jne	0x14ec <_ZN3net6Server5serveERK4Waiti.cleanup+0x10c>
+    14c3:      	jmp	0x14c5 <_ZN3net6Server5serveERK4Waiti.cleanup+0xe5>
+    14c5:      	xorl	%eax, %eax
+    14c7:      	testb	%al, %al
+    14c9:      	jne	0x1971 <_ZN3net6Server5serveERK4Waiti.cleanup+0x591>
+    14cf:      	jmp	0x14d1 <_ZN3net6Server5serveERK4Waiti.cleanup+0xf1>
+    14d1:      	movl	$0x2, %eax
+    14d6:      	movl	%eax, -0xac(%rbp)
+    14dc:      	jmp	0x14de <_ZN3net6Server5serveERK4Waiti.cleanup+0xfe>
+    14de:      	movl	-0xac(%rbp), %eax
+    14e4:      	movl	%eax, -0xb0(%rbp)
+    14ea:      	jmp	0x150c <_ZN3net6Server5serveERK4Waiti.cleanup+0x12c>
+    14ec:      	movq	-0x88(%rbp), %rdi
+    14f3:      	callq	0x14f8 <_ZN3net6Server5serveERK4Waiti.cleanup+0x118>
+    14f8:      	xorl	%eax, %eax
+    14fa:      	movl	%eax, -0xb4(%rbp)
+    1500:      	movl	-0xb4(%rbp), %eax
+    1506:      	movl	%eax, -0xb0(%rbp)
+    150c:      	movl	-0xb0(%rbp), %eax
+    1512:      	cmpl	$0x0, %eax
+    1515:      	movl	%eax, -0xb8(%rbp)
+    151b:      	je	0x152e <_ZN3net6Server5serveERK4Waiti.cleanup+0x14e>
+    151d:      	movl	-0xb8(%rbp), %eax
+    1523:      	movl	%eax, -0xbc(%rbp)
+    1529:      	jmp	0x1945 <_ZN3net6Server5serveERK4Waiti.cleanup+0x565>
+    152e:      	movq	-0x78(%rbp), %rdi
+    1532:      	movq	-0x90(%rbp), %rax
+    1539:      	movl	(%rax), %ecx
+    153b:      	movl	%ecx, %eax
+    153d:      	leal	(%rax,%rax,2), %eax
+    1540:      	movl	%eax, (%rdi)
+    1542:      	callq	0x1547 <_ZN3net6Server5serveERK4Waiti.cleanup+0x167>
+    1547:      	jmp	0x1549 <_ZN3net6Server5serveERK4Waiti.cleanup+0x169>
+    1549:      	movq	-0x70(%rbp), %rax
+    154d:      	movl	$0x0, (%rax)
+    1553:      	movq	-0x90(%rbp), %rcx
+    155a:      	movq	-0x70(%rbp), %rax
+    155e:      	movl	(%rax), %eax
+    1560:      	cmpl	(%rcx), %eax
+    1562:      	jl	0x1593 <_ZN3net6Server5serveERK4Waiti.cleanup+0x1b3>
+    1564:      	movl	$0x4, %eax
+    1569:      	movl	%eax, -0xc0(%rbp)
+    156f:      	jmp	0x1571 <_ZN3net6Server5serveERK4Waiti.cleanup+0x191>
+    1571:      	movl	-0xc0(%rbp), %eax
+    1577:      	movl	%eax, -0xc4(%rbp)
+    157d:      	jmp	0x17b8 <_ZN3net6Server5serveERK4Waiti.cleanup+0x3d8>
+    1582:      	movq	%rax, %rcx
+    1585:      	movl	%edx, %eax
+    1587:      	movq	%rcx, -0x18(%rbp)
+    158b:      	movl	%eax, -0xc(%rbp)
+    158e:      	jmp	0x182d <_ZN3net6Server5serveERK4Waiti.cleanup+0x44d>
+    1593:      	movq	-0x80(%rbp), %rdi
+    1597:      	callq	0x159c <_ZN3net6Server5serveERK4Waiti.cleanup+0x1bc>
+    159c:      	jmp	0x159e <_ZN3net6Server5serveERK4Waiti.cleanup+0x1be>
+    159e:      	movq	-0x60(%rbp), %rdi
+    15a2:      	movq	-0x70(%rbp), %rax
+    15a6:      	movslq	(%rax), %rax
+    15a9:      	movq	%rax, (%rdi)
+    15ac:      	callq	0x15b1 <_ZN3net6Server5serveERK4Waiti.cleanup+0x1d1>
+    15b1:      	testb	$0x1, %al
+    15b3:      	jne	0x163f <_ZN3net6Server5serveERK4Waiti.cleanup+0x25f>
+    15b9:      	movq	-0xa0(%rbp), %rax
+    15c0:      	movb	$0x1, 0x80(%rax)
+    15c7:      	movq	-0xa0(%rbp), %rsi
+    15ce:      	movq	-0x60(%rbp), %rdi
+    15d2:      	callq	0x780 <_ZN3net6Server5serveERK4Waiti.__await_suspend_wrapper__await>
+    15d7:      	movb	$-0x1, %al
+    15d9:      	movb	%al, -0xc5(%rbp)
+    15df:      	jmp	0x15eb <_ZN3net6Server5serveERK4Waiti.cleanup+0x20b>
+    15e1:      	movb	$0x1, %al
+    15e3:      	movb	%al, -0xc5(%rbp)
+    15e9:      	jmp	0x15eb <_ZN3net6Server5serveERK4Waiti.cleanup+0x20b>
+    15eb:      	movb	-0xc5(%rbp), %al
+    15f1:      	movb	%al, -0xc6(%rbp)
+    15f7:      	movb	-0xc6(%rbp), %al
+    15fd:      	testb	%al, %al
+    15ff:      	je	0x163f <_ZN3net6Server5serveERK4Waiti.cleanup+0x25f>
+    1601:      	jmp	0x1603 <_ZN3net6Server5serveERK4Waiti.cleanup+0x223>
+    1603:      	movb	-0xc6(%rbp), %al
+    1609:      	subb	$0x1, %al
+    160b:      	jne	0x1971 <_ZN3net6Server5serveERK4Waiti.cleanup+0x591>
+    1611:      	jmp	0x1613 <_ZN3net6Server5serveERK4Waiti.cleanup+0x233>
+    1613:      	movl	$0x2, %eax
+    1618:      	movl	%eax, -0xcc(%rbp)
+    161e:      	jmp	0x1620 <_ZN3net6Server5serveERK4Waiti.cleanup+0x240>
+    1620:      	movl	-0xcc(%rbp), %eax
+    1626:      	movl	%eax, -0xd0(%rbp)
+    162c:      	jmp	0x1666 <_ZN3net6Server5serveERK4Waiti.cleanup+0x286>
+    162e:      	movq	%rax, %rcx
+    1631:      	movl	%edx, %eax
+    1633:      	movq	%rcx, -0x18(%rbp)
+    1637:      	movl	%eax, -0xc(%rbp)
+    163a:      	jmp	0x17d7 <_ZN3net6Server5serveERK4Waiti.cleanup+0x3f7>
+    163f:      	movq	-0x60(%rbp), %rdi
+    1643:      	callq	0x1648 <_ZN3net6Server5serveERK4Waiti.cleanup+0x268>
+    1648:      	movq	%rax, %rcx
+    164b:      	movq	-0x58(%rbp), %rax
+    164f:      	movq	%rcx, (%rax)
+    1652:      	xorl	%eax, %eax
+    1654:      	movl	%eax, -0xd4(%rbp)
+    165a:      	movl	-0xd4(%rbp), %eax
+    1660:      	movl	%eax, -0xd0(%rbp)
+    1666:      	movl	-0xd0(%rbp), %eax
+    166c:      	cmpl	$0x0, %eax
+    166f:      	movl	%eax, -0xd8(%rbp)
+    1675:      	je	0x1688 <_ZN3net6Server5serveERK4Waiti.cleanup+0x2a8>
+    1677:      	movl	-0xd8(%rbp), %eax
+    167d:      	movl	%eax, -0xdc(%rbp)
+    1683:      	jmp	0x1787 <_ZN3net6Server5serveERK4Waiti.cleanup+0x3a7>
+    1688:      	movq	-0x40(%rbp), %rdi
+    168c:      	movq	-0x68(%rbp), %rax
+    1690:      	movq	-0x80(%rbp), %rcx
+    1694:      	movq	-0x70(%rbp), %rdx
+    1698:      	movq	-0x58(%rbp), %rsi
+    169c:      	movq	(%rsi), %rsi
+    169f:      	movq	%rsi, (%rax)
+    16a2:      	movslq	(%rdx), %rdx
+    16a5:      	movsbl	(%rcx,%rdx), %esi
+    16a9:      	movq	(%rax), %rax
+    16ac:      	addl	%eax, %esi
+    16ae:      	callq	0x16b3 <_ZN3net6Server5serveERK4Waiti.cleanup+0x2d3>
+    16b3:      	movq	-0x50(%rbp), %rdi
+    16b7:      	callq	0x16bc <_ZN3net6Server5serveERK4Waiti.cleanup+0x2dc>
+    16bc:      	testb	$0x1, %al
+    16be:      	jne	0x1735 <_ZN3net6Server5serveERK4Waiti.cleanup+0x355>
+    16c0:      	movq	-0xa0(%rbp), %rax
+    16c7:      	movb	$0x2, 0x80(%rax)
+    16ce:      	movq	-0xa0(%rbp), %rsi
+    16d5:      	movq	-0x50(%rbp), %rdi
+    16d9:      	callq	0x7d0 <_ZN3net6Server5serveERK4Waiti.__await_suspend_wrapper__yield>
+    16de:      	movb	$-0x1, %al
+    16e0:      	movb	%al, -0xdd(%rbp)
+    16e6:      	jmp	0x16f2 <_ZN3net6Server5serveERK4Waiti.cleanup+0x312>
+    16e8:      	movb	$0x1, %al
+    16ea:      	movb	%al, -0xdd(%rbp)
+    16f0:      	jmp	0x16f2 <_ZN3net6Server5serveERK4Waiti.cleanup+0x312>
+    16f2:      	movb	-0xdd(%rbp), %al
+    16f8:      	movb	%al, -0xde(%rbp)
+    16fe:      	movb	-0xde(%rbp), %al
+    1704:      	testb	%al, %al
+    1706:      	je	0x1735 <_ZN3net6Server5serveERK4Waiti.cleanup+0x355>
+    1708:      	jmp	0x170a <_ZN3net6Server5serveERK4Waiti.cleanup+0x32a>
+    170a:      	movb	-0xde(%rbp), %al
+    1710:      	subb	$0x1, %al
+    1712:      	jne	0x1971 <_ZN3net6Server5serveERK4Waiti.cleanup+0x591>
+    1718:      	jmp	0x171a <_ZN3net6Server5serveERK4Waiti.cleanup+0x33a>
+    171a:      	movl	$0x2, %eax
+    171f:      	movl	%eax, -0xe4(%rbp)
+    1725:      	jmp	0x1727 <_ZN3net6Server5serveERK4Waiti.cleanup+0x347>
+    1727:      	movl	-0xe4(%rbp), %eax
+    172d:      	movl	%eax, -0xe8(%rbp)
+    1733:      	jmp	0x1752 <_ZN3net6Server5serveERK4Waiti.cleanup+0x372>
+    1735:      	movq	-0x50(%rbp), %rdi
+    1739:      	callq	0x173e <_ZN3net6Server5serveERK4Waiti.cleanup+0x35e>
+    173e:      	xorl	%eax, %eax
+    1740:      	movl	%eax, -0xec(%rbp)
+    1746:      	movl	-0xec(%rbp), %eax
+    174c:      	movl	%eax, -0xe8(%rbp)
+    1752:      	movl	-0xe8(%rbp), %eax
+    1758:      	cmpl	$0x0, %eax
+    175b:      	movl	%eax, -0xf0(%rbp)
+    1761:      	je	0x1771 <_ZN3net6Server5serveERK4Waiti.cleanup+0x391>
+    1763:      	movl	-0xf0(%rbp), %eax
+    1769:      	movl	%eax, -0xdc(%rbp)
+    176f:      	jmp	0x1787 <_ZN3net6Server5serveERK4Waiti.cleanup+0x3a7>
+    1771:      	xorl	%eax, %eax
+    1773:      	movl	%eax, -0xf4(%rbp)
+    1779:      	jmp	0x177b <_ZN3net6Server5serveERK4Waiti.cleanup+0x39b>
+    177b:      	movl	-0xf4(%rbp), %eax
+    1781:      	movl	%eax, -0xdc(%rbp)
+    1787:      	movl	-0xdc(%rbp), %eax
+    178d:      	cmpl	$0x0, %eax
+    1790:      	movl	%eax, -0xf8(%rbp)
+    1796:      	je	0x17a6 <_ZN3net6Server5serveERK4Waiti.cleanup+0x3c6>
+    1798:      	movl	-0xf8(%rbp), %eax
+    179e:      	movl	%eax, -0xc4(%rbp)
+    17a4:      	jmp	0x17b8 <_ZN3net6Server5serveERK4Waiti.cleanup+0x3d8>
+    17a6:      	jmp	0x17a8 <_ZN3net6Server5serveERK4Waiti.cleanup+0x3c8>
+    17a8:      	movq	-0x70(%rbp), %rax
+    17ac:      	movl	(%rax), %ecx
+    17ae:      	addl	$0x1, %ecx
+    17b1:      	movl	%ecx, (%rax)
+    17b3:      	jmp	0x1553 <_ZN3net6Server5serveERK4Waiti.cleanup+0x173>
+    17b8:      	movl	-0xc4(%rbp), %eax
+    17be:      	cmpl	$0x4, %eax
+    17c1:      	movl	%eax, -0xfc(%rbp)
+    17c7:      	je	0x17d9 <_ZN3net6Server5serveERK4Waiti.cleanup+0x3f9>
+    17c9:      	movl	-0xfc(%rbp), %eax
+    17cf:      	movl	%eax, -0x100(%rbp)
+    17d5:      	jmp	0x1800 <_ZN3net6Server5serveERK4Waiti.cleanup+0x420>
+    17d7:      	jmp	0x182d <_ZN3net6Server5serveERK4Waiti.cleanup+0x44d>
+    17d9:      	movq	-0x98(%rbp), %rax
+    17e0:      	movq	(%rax), %rdi
+    17e3:      	callq	0x17e8 <_ZN3net6Server5serveERK4Waiti.cleanup+0x408>
+    17e8:      	jmp	0x17ea <_ZN3net6Server5serveERK4Waiti.cleanup+0x40a>
+    17ea:      	xorl	%eax, %eax
+    17ec:      	movl	%eax, -0x104(%rbp)
+    17f2:      	jmp	0x17f4 <_ZN3net6Server5serveERK4Waiti.cleanup+0x414>
+    17f4:      	movl	-0x104(%rbp), %eax
+    17fa:      	movl	%eax, -0x100(%rbp)
+    1800:      	movl	-0x100(%rbp), %eax
+    1806:      	cmpl	$0x0, %eax
+    1809:      	movl	%eax, -0x108(%rbp)
+    180f:      	je	0x1822 <_ZN3net6Server5serveERK4Waiti.cleanup+0x442>
+    1811:      	movl	-0x108(%rbp), %eax
+    1817:      	movl	%eax, -0xbc(%rbp)
+    181d:      	jmp	0x1945 <_ZN3net6Server5serveERK4Waiti.cleanup+0x565>
+    1822:      	movq	-0x40(%rbp), %rdi
+    1826:      	callq	0x182b <_ZN3net6Server5serveERK4Waiti.cleanup+0x44b>
+    182b:      	jmp	0x184c <_ZN3net6Server5serveERK4Waiti.cleanup+0x46c>
+    182d:      	jmp	0x182f <_ZN3net6Server5serveERK4Waiti.cleanup+0x44f>
+    182f:      	movq	-0x18(%rbp), %rdi
+    1833:      	callq	0x1838 <_ZN3net6Server5serveERK4Waiti.cleanup+0x458>
+    1838:      	movq	-0x40(%rbp), %rdi
+    183c:      	callq	0x1841 <_ZN3net6Server5serveERK4Waiti.cleanup+0x461>
+    1841:      	callq	0x1846 <_ZN3net6Server5serveERK4Waiti.cleanup+0x466>
+    1846:      	jmp	0x1848 <_ZN3net6Server5serveERK4Waiti.cleanup+0x468>
+    1848:      	jmp	0x184a <_ZN3net6Server5serveERK4Waiti.cleanup+0x46a>
+    184a:      	jmp	0x184c <_ZN3net6Server5serveERK4Waiti.cleanup+0x46c>
+    184c:      	movq	-0x40(%rbp), %rdi
+    1850:      	callq	0x1855 <_ZN3net6Server5serveERK4Waiti.cleanup+0x475>
+    1855:      	movq	-0x48(%rbp), %rdi
+    1859:      	callq	0x185e <_ZN3net6Server5serveERK4Waiti.cleanup+0x47e>
+    185e:      	testb	$0x1, %al
+    1860:      	jne	0x18f3 <_ZN3net6Server5serveERK4Waiti.cleanup+0x513>
+    1866:      	movq	-0xa0(%rbp), %rax
+    186d:      	movq	$0x0, (%rax)
+    1874:      	movb	$0x3, 0x80(%rax)
+    187b:      	movq	-0xa0(%rbp), %rsi
+    1882:      	movq	-0x48(%rbp), %rdi
+    1886:      	callq	0x820 <_ZN3net6Server5serveERK4Waiti.__await_suspend_wrapper__final>
+    188b:      	movb	$-0x1, %al
+    188d:      	movb	%al, -0x109(%rbp)
+    1893:      	jmp	0x189f <_ZN3net6Server5serveERK4Waiti.cleanup+0x4bf>
+    1895:      	movb	$0x1, %al
+    1897:      	movb	%al, -0x109(%rbp)
+    189d:      	jmp	0x189f <_ZN3net6Server5serveERK4Waiti.cleanup+0x4bf>
+    189f:      	movb	-0x109(%rbp), %al
+    18a5:      	movb	%al, -0x10a(%rbp)
+    18ab:      	movb	-0x10a(%rbp), %al
+    18b1:      	testb	%al, %al
+    18b3:      	je	0x18f3 <_ZN3net6Server5serveERK4Waiti.cleanup+0x513>
+    18b5:      	jmp	0x18b7 <_ZN3net6Server5serveERK4Waiti.cleanup+0x4d7>
+    18b7:      	movb	-0x10a(%rbp), %al
+    18bd:      	subb	$0x1, %al
+    18bf:      	jne	0x1971 <_ZN3net6Server5serveERK4Waiti.cleanup+0x591>
+    18c5:      	jmp	0x18c7 <_ZN3net6Server5serveERK4Waiti.cleanup+0x4e7>
+    18c7:      	movl	$0x2, %eax
+    18cc:      	movl	%eax, -0x110(%rbp)
+    18d2:      	jmp	0x18d4 <_ZN3net6Server5serveERK4Waiti.cleanup+0x4f4>
+    18d4:      	movl	-0x110(%rbp), %eax
+    18da:      	movl	%eax, -0x114(%rbp)
+    18e0:      	jmp	0x1910 <_ZN3net6Server5serveERK4Waiti.cleanup+0x530>
+    18e2:      	movq	%rax, %rcx
+    18e5:      	movl	%edx, %eax
+    18e7:      	movq	%rcx, -0x18(%rbp)
+    18eb:      	movl	%eax, -0xc(%rbp)
+    18ee:      	jmp	0x197c <_ZN3net6Server5serveERK4Waiti.cleanup+0x59c>
+    18f3:      	movq	-0x48(%rbp), %rdi
+    18f7:      	callq	0x18fc <_ZN3net6Server5serveERK4Waiti.cleanup+0x51c>
+    18fc:      	xorl	%eax, %eax
+    18fe:      	movl	%eax, -0x118(%rbp)
+    1904:      	movl	-0x118(%rbp), %eax
+    190a:      	movl	%eax, -0x114(%rbp)
+    1910:      	movl	-0x114(%rbp), %eax
+    1916:      	cmpl	$0x0, %eax
+    1919:      	movl	%eax, -0x11c(%rbp)
+    191f:      	je	0x192f <_ZN3net6Server5serveERK4Waiti.cleanup+0x54f>
+    1921:      	movl	-0x11c(%rbp), %eax
+    1927:      	movl	%eax, -0xbc(%rbp)
+    192d:      	jmp	0x1945 <_ZN3net6Server5serveERK4Waiti.cleanup+0x565>
+    192f:      	xorl	%eax, %eax
+    1931:      	movl	%eax, -0x120(%rbp)
+    1937:      	jmp	0x1939 <_ZN3net6Server5serveERK4Waiti.cleanup+0x559>
+    1939:      	movl	-0x120(%rbp), %eax
+    193f:      	movl	%eax, -0xbc(%rbp)
+    1945:      	movl	-0xbc(%rbp), %eax
+    194b:      	movl	%eax, -0x124(%rbp)
+    1951:      	jmp	0x1961 <_ZN3net6Server5serveERK4Waiti.cleanup+0x581>
+    1953:      	xorl	%eax, %eax
+    1955:      	movl	%eax, %edi
+    1957:      	movl	$0x88, %esi
+    195c:      	callq	0x1961 <_ZN3net6Server5serveERK4Waiti.cleanup+0x581>
+    1961:      	movl	-0x124(%rbp), %eax
+    1967:      	testl	%eax, %eax
+    1969:      	je	0x196f <_ZN3net6Server5serveERK4Waiti.cleanup+0x58f>
+    196b:      	jmp	0x196d <_ZN3net6Server5serveERK4Waiti.cleanup+0x58d>
+    196d:      	jmp	0x1971 <_ZN3net6Server5serveERK4Waiti.cleanup+0x591>
+    196f:      	jmp	0x1971 <_ZN3net6Server5serveERK4Waiti.cleanup+0x591>
+    1971:      	jmp	0x1973 <_ZN3net6Server5serveERK4Waiti.cleanup+0x593>
+    1973:      	addq	$0x130, %rsp            # imm = 0x130
+    197a:      	popq	%rbp
+    197b:      	retq
+    197c:      	movq	-0xa0(%rbp), %rax
+    1983:      	movq	$0x0, (%rax)
+    198a:      	movb	$0x3, 0x80(%rax)
+    1991:      	jmp	0x1993 <_ZN3net6Server5serveERK4Waiti.cleanup+0x5b3>
+    1993:      	movq	-0x18(%rbp), %rdi
+    1997:      	callq	0x199c <_ZN3net6Server5serveERK4Waiti.cleanup+0x5bc>
+    199c:      	nopl	(%rax)
+
+00000000000019a0 <_Z4oncei.resume>:
+    19a0:      	pushq	%rbp
+    19a1:      	movq	%rsp, %rbp
+    19a4:      	subq	$0xc0, %rsp
+    19ab:      	movq	%rdi, -0x68(%rbp)
+    19af:      	movq	%rdi, -0x8(%rbp)
+    19b3:      	movq	%rdi, %rax
+    19b6:      	addq	$0x14, %rax
+    19ba:      	movq	%rax, -0x60(%rbp)
+    19be:      	movq	%rdi, %rax
+    19c1:      	addq	$0x29, %rax
+    19c5:      	movq	%rax, -0x58(%rbp)
+    19c9:      	movq	%rdi, %rax
+    19cc:      	addq	$0x18, %rax
+    19d0:      	movq	%rax, -0x50(%rbp)
+    19d4:      	movq	%rdi, %rax
+    19d7:      	addq	$0x20, %rax
+    19db:      	movq	%rax, -0x48(%rbp)
+    19df:      	movq	%rdi, %rax
+    19e2:      	addq	$0x2a, %rax
+    19e6:      	movq	%rax, -0x40(%rbp)
+    19ea:      	addq	$0x10, %rdi
+    19ee:      	movq	%rdi, -0x38(%rbp)
+    19f2:      	movq	-0x68(%rbp), %rax
+    19f6:      	movb	0x28(%rax), %al
+    19f9:      	testb	%al, %al
+    19fb:      	je	0x1a04 <_Z4oncei.resume+0x64>
+    19fd:      	jmp	0x19ff <_Z4oncei.resume+0x5f>
+    19ff:      	jmp	0x1aa2 <_Z4oncei.resume+0x102>
+    1a04:      	jmp	0x1a06 <_Z4oncei.resume+0x66>
+    1a06:      	jmp	0x1a08 <_Z4oncei.resume+0x68>
+    1a08:      	movb	$0x1, %al
+    1a0a:      	testb	%al, %al
+    1a0c:      	jne	0x1a2e <_Z4oncei.resume+0x8e>
+    1a0e:      	jmp	0x1a10 <_Z4oncei.resume+0x70>
+    1a10:      	movb	$0x1, %al
+    1a12:      	testb	%al, %al
+    1a14:      	jne	0x1c8c <_Z4oncei.resume+0x2ec>
+    1a1a:      	jmp	0x1a1c <_Z4oncei.resume+0x7c>
+    1a1c:      	movl	$0x2, %eax
+    1a21:      	movl	%eax, -0x6c(%rbp)
+    1a24:      	jmp	0x1a26 <_Z4oncei.resume+0x86>
+    1a26:      	movl	-0x6c(%rbp), %eax
+    1a29:      	movl	%eax, -0x70(%rbp)
+    1a2c:      	jmp	0x1a42 <_Z4oncei.resume+0xa2>
+    1a2e:      	movq	-0x58(%rbp), %rdi
+    1a32:      	callq	0x1a37 <_Z4oncei.resume+0x97>
+    1a37:      	xorl	%eax, %eax
+    1a39:      	movl	%eax, -0x74(%rbp)
+    1a3c:      	movl	-0x74(%rbp), %eax
+    1a3f:      	movl	%eax, -0x70(%rbp)
+    1a42:      	movl	-0x70(%rbp), %eax
+    1a45:      	cmpl	$0x0, %eax
+    1a48:      	movl	%eax, -0x78(%rbp)
+    1a4b:      	je	0x1a58 <_Z4oncei.resume+0xb8>
+    1a4d:      	movl	-0x78(%rbp), %eax
+    1a50:      	movl	%eax, -0x7c(%rbp)
+    1a53:      	jmp	0x1c5b <_Z4oncei.resume+0x2bb>
+    1a58:      	movq	-0x50(%rbp), %rdi
+    1a5c:      	movq	-0x60(%rbp), %rax
+    1a60:      	cvtsi2sdl	(%rax), %xmm0
+    1a64:      	movsd	%xmm0, (%rdi)
+    1a68:      	callq	0x1a6d <_Z4oncei.resume+0xcd>
+    1a6d:      	jmp	0x1a6f <_Z4oncei.resume+0xcf>
+    1a6f:      	movq	-0x48(%rbp), %rdi
+    1a73:      	movq	-0x60(%rbp), %rax
+    1a77:      	movslq	(%rax), %rax
+    1a7a:      	movq	%rax, (%rdi)
+    1a7d:      	callq	0x1a82 <_Z4oncei.resume+0xe2>
+    1a82:      	testb	$0x1, %al
+    1a84:      	jne	0x1af1 <_Z4oncei.resume+0x151>
+    1a86:      	movq	-0x68(%rbp), %rax
+    1a8a:      	movb	$0x1, 0x28(%rax)
+    1a8e:      	movq	-0x68(%rbp), %rsi
+    1a92:      	movq	-0x48(%rbp), %rdi
+    1a96:      	callq	0x4a0 <_Z4oncei.__await_suspend_wrapper__await>
+    1a9b:      	movb	$-0x1, %al
+    1a9d:      	movb	%al, -0x7d(%rbp)
+    1aa0:      	jmp	0x1aa9 <_Z4oncei.resume+0x109>
+    1aa2:      	xorl	%eax, %eax
+    1aa4:      	movb	%al, -0x7d(%rbp)
+    1aa7:      	jmp	0x1aa9 <_Z4oncei.resume+0x109>
+    1aa9:      	movb	-0x7d(%rbp), %al
+    1aac:      	movb	%al, -0x7e(%rbp)
+    1aaf:      	movb	-0x7e(%rbp), %al
+    1ab2:      	testb	%al, %al
+    1ab4:      	je	0x1af1 <_Z4oncei.resume+0x151>
+    1ab6:      	jmp	0x1ab8 <_Z4oncei.resume+0x118>
+    1ab8:      	movb	-0x7e(%rbp), %al
+    1abb:      	subb	$0x1, %al
+    1abd:      	jne	0x1c8c <_Z4oncei.resume+0x2ec>
+    1ac3:      	jmp	0x1ac5 <_Z4oncei.resume+0x125>
+    1ac5:      	movl	$0x2, %eax
+    1aca:      	movl	%eax, -0x84(%rbp)
+    1ad0:      	jmp	0x1ad2 <_Z4oncei.resume+0x132>
+    1ad2:      	movl	-0x84(%rbp), %eax
+    1ad8:      	movl	%eax, -0x88(%rbp)
+    1ade:      	jmp	0x1b12 <_Z4oncei.resume+0x172>
+    1ae0:      	movq	%rax, %rcx
+    1ae3:      	movl	%edx, %eax
+    1ae5:      	movq	%rcx, -0x20(%rbp)
+    1ae9:      	movl	%eax, -0x14(%rbp)
+    1aec:      	jmp	0x1b7c <_Z4oncei.resume+0x1dc>
+    1af1:      	movq	-0x48(%rbp), %rdi
+    1af5:      	callq	0x1afa <_Z4oncei.resume+0x15a>
+    1afa:      	movq	%rax, -0x10(%rbp)
+    1afe:      	xorl	%eax, %eax
+    1b00:      	movl	%eax, -0x8c(%rbp)
+    1b06:      	movl	-0x8c(%rbp), %eax
+    1b0c:      	movl	%eax, -0x88(%rbp)
+    1b12:      	movl	-0x88(%rbp), %eax
+    1b18:      	cmpl	$0x0, %eax
+    1b1b:      	movl	%eax, -0x90(%rbp)
+    1b21:      	je	0x1b31 <_Z4oncei.resume+0x191>
+    1b23:      	movl	-0x90(%rbp), %eax
+    1b29:      	movl	%eax, -0x94(%rbp)
+    1b2f:      	jmp	0x1b52 <_Z4oncei.resume+0x1b2>
+    1b31:      	movq	-0x50(%rbp), %rdi
+    1b35:      	callq	0x1b3a <_Z4oncei.resume+0x19a>
+    1b3a:      	jmp	0x1b3c <_Z4oncei.resume+0x19c>
+    1b3c:      	xorl	%eax, %eax
+    1b3e:      	movl	%eax, -0x98(%rbp)
+    1b44:      	jmp	0x1b46 <_Z4oncei.resume+0x1a6>
+    1b46:      	movl	-0x98(%rbp), %eax
+    1b4c:      	movl	%eax, -0x94(%rbp)
+    1b52:      	movl	-0x94(%rbp), %eax
+    1b58:      	cmpl	$0x0, %eax
+    1b5b:      	movl	%eax, -0x9c(%rbp)
+    1b61:      	je	0x1b71 <_Z4oncei.resume+0x1d1>
+    1b63:      	movl	-0x9c(%rbp), %eax
+    1b69:      	movl	%eax, -0x7c(%rbp)
+    1b6c:      	jmp	0x1c5b <_Z4oncei.resume+0x2bb>
+    1b71:      	movq	-0x38(%rbp), %rdi
+    1b75:      	callq	0x1b7a <_Z4oncei.resume+0x1da>
+    1b7a:      	jmp	0x1b99 <_Z4oncei.resume+0x1f9>
+    1b7c:      	movq	-0x20(%rbp), %rdi
+    1b80:      	callq	0x1b85 <_Z4oncei.resume+0x1e5>
+    1b85:      	movq	-0x38(%rbp), %rdi
+    1b89:      	callq	0x1b8e <_Z4oncei.resume+0x1ee>
+    1b8e:      	callq	0x1b93 <_Z4oncei.resume+0x1f3>
+    1b93:      	jmp	0x1b95 <_Z4oncei.resume+0x1f5>
+    1b95:      	jmp	0x1b97 <_Z4oncei.resume+0x1f7>
+    1b97:      	jmp	0x1b99 <_Z4oncei.resume+0x1f9>
+    1b99:      	movq	-0x38(%rbp), %rdi
+    1b9d:      	callq	0x1ba2 <_Z4oncei.resume+0x202>
+    1ba2:      	movq	-0x40(%rbp), %rdi
+    1ba6:      	callq	0x1bab <_Z4oncei.resume+0x20b>
+    1bab:      	testb	$0x1, %al
+    1bad:      	jne	0x1c0f <_Z4oncei.resume+0x26f>
+    1baf:      	movq	-0x68(%rbp), %rax
+    1bb3:      	movq	$0x0, (%rax)
+    1bba:      	movb	$0x2, 0x28(%rax)
+    1bbe:      	movq	-0x68(%rbp), %rsi
+    1bc2:      	movq	-0x40(%rbp), %rdi
+    1bc6:      	callq	0x4f0 <_Z4oncei.__await_suspend_wrapper__final>
+    1bcb:      	jmp	0x1bcd <_Z4oncei.resume+0x22d>
+    1bcd:      	jmp	0x1bcf <_Z4oncei.resume+0x22f>
+    1bcf:      	xorl	%eax, %eax
+    1bd1:      	testb	%al, %al
+    1bd3:      	jne	0x1c0f <_Z4oncei.resume+0x26f>
+    1bd5:      	jmp	0x1bd7 <_Z4oncei.resume+0x237>
+    1bd7:      	movb	$0x1, %al
+    1bd9:      	testb	%al, %al
+    1bdb:      	jne	0x1c8c <_Z4oncei.resume+0x2ec>
+    1be1:      	jmp	0x1be3 <_Z4oncei.resume+0x243>
+    1be3:      	movl	$0x2, %eax
+    1be8:      	movl	%eax, -0xa0(%rbp)
+    1bee:      	jmp	0x1bf0 <_Z4oncei.resume+0x250>
+    1bf0:      	movl	-0xa0(%rbp), %eax
+    1bf6:      	movl	%eax, -0xa4(%rbp)
+    1bfc:      	jmp	0x1c2c <_Z4oncei.resume+0x28c>
+    1bfe:      	movq	%rax, %rcx
+    1c01:      	movl	%edx, %eax
+    1c03:      	movq	%rcx, -0x20(%rbp)
+    1c07:      	movl	%eax, -0x14(%rbp)
+    1c0a:      	jmp	0x1c97 <_Z4oncei.resume+0x2f7>
+    1c0f:      	movq	-0x40(%rbp), %rdi
+    1c13:      	callq	0x1c18 <_Z4oncei.resume+0x278>
+    1c18:      	xorl	%eax, %eax
+    1c1a:      	movl	%eax, -0xa8(%rbp)
+    1c20:      	movl	-0xa8(%rbp), %eax
+    1c26:      	movl	%eax, -0xa4(%rbp)
+    1c2c:      	movl	-0xa4(%rbp), %eax
+    1c32:      	cmpl	$0x0, %eax
+    1c35:      	movl	%eax, -0xac(%rbp)
+    1c3b:      	je	0x1c48 <_Z4oncei.resume+0x2a8>
+    1c3d:      	movl	-0xac(%rbp), %eax
+    1c43:      	movl	%eax, -0x7c(%rbp)
+    1c46:      	jmp	0x1c5b <_Z4oncei.resume+0x2bb>
+    1c48:      	xorl	%eax, %eax
+    1c4a:      	movl	%eax, -0xb0(%rbp)
+    1c50:      	jmp	0x1c52 <_Z4oncei.resume+0x2b2>
+    1c52:      	movl	-0xb0(%rbp), %eax
+    1c58:      	movl	%eax, -0x7c(%rbp)
+    1c5b:      	movq	-0x68(%rbp), %rax
+    1c5f:      	movl	-0x7c(%rbp), %ecx
+    1c62:      	movl	%ecx, -0xb4(%rbp)
+    1c68:      	cmpq	$0x0, %rax
+    1c6c:      	je	0x1c7c <_Z4oncei.resume+0x2dc>
+    1c6e:      	movq	-0x68(%rbp), %rdi
+    1c72:      	movl	$0x30, %esi
+    1c77:      	callq	0x1c7c <_Z4oncei.resume+0x2dc>
+    1c7c:      	movl	-0xb4(%rbp), %eax
+    1c82:      	testl	%eax, %eax
+    1c84:      	je	0x1c8a <_Z4oncei.resume+0x2ea>
+    1c86:      	jmp	0x1c88 <_Z4oncei.resume+0x2e8>
+    1c88:      	jmp	0x1c8c <_Z4oncei.resume+0x2ec>
+    1c8a:      	jmp	0x1c8c <_Z4oncei.resume+0x2ec>
+    1c8c:      	jmp	0x1c8e <_Z4oncei.resume+0x2ee>
+    1c8e:      	addq	$0xc0, %rsp
+    1c95:      	popq	%rbp
+    1c96:      	retq
+    1c97:      	movq	-0x68(%rbp), %rax
+    1c9b:      	movq	$0x0, (%rax)
+    1ca2:      	movb	$0x2, 0x28(%rax)
+    1ca6:      	jmp	0x1ca8 <_Z4oncei.resume+0x308>
+    1ca8:      	movq	-0x20(%rbp), %rdi
+    1cac:      	callq	0x1cb1 <_Z4oncei.resume+0x311>
+    1cb1:      	nopw	%cs:(%rax,%rax)
+
+0000000000001cc0 <_Z4oncei.destroy>:
+    1cc0:      	pushq	%rbp
+    1cc1:      	movq	%rsp, %rbp
+    1cc4:      	subq	$0xc0, %rsp
+    1ccb:      	movq	%rdi, -0x68(%rbp)
+    1ccf:      	movq	%rdi, -0x8(%rbp)
+    1cd3:      	movq	%rdi, %rax
+    1cd6:      	addq	$0x14, %rax
+    1cda:      	movq	%rax, -0x60(%rbp)
+    1cde:      	movq	%rdi, %rax
+    1ce1:      	addq	$0x29, %rax
+    1ce5:      	movq	%rax, -0x58(%rbp)
+    1ce9:      	movq	%rdi, %rax
+    1cec:      	addq	$0x18, %rax
+    1cf0:      	movq	%rax, -0x50(%rbp)
+    1cf4:      	movq	%rdi, %rax
+    1cf7:      	addq	$0x20, %rax
+    1cfb:      	movq	%rax, -0x48(%rbp)
+    1cff:      	movq	%rdi, %rax
+    1d02:      	addq	$0x2a, %rax
+    1d06:      	movq	%rax, -0x40(%rbp)
+    1d0a:      	addq	$0x10, %rdi
+    1d0e:      	movq	%rdi, -0x38(%rbp)
+    1d12:      	movq	-0x68(%rbp), %rax
+    1d16:      	movb	0x28(%rax), %al
+    1d19:      	movb	%al, -0x69(%rbp)
+    1d1c:      	subb	$0x2, %al
+    1d1e:      	je	0x1f1b <_Z4oncei.destroy+0x25b>
+    1d24:      	jmp	0x1d26 <_Z4oncei.destroy+0x66>
+    1d26:      	movb	-0x69(%rbp), %al
+    1d29:      	testb	$0x3, %al
+    1d2b:      	je	0x1d34 <_Z4oncei.destroy+0x74>
+    1d2d:      	jmp	0x1d2f <_Z4oncei.destroy+0x6f>
+    1d2f:      	jmp	0x1dd5 <_Z4oncei.destroy+0x115>
+    1d34:      	jmp	0x1d36 <_Z4oncei.destroy+0x76>
+    1d36:      	jmp	0x1d38 <_Z4oncei.destroy+0x78>
+    1d38:      	xorl	%eax, %eax
+    1d3a:      	testb	%al, %al
+    1d3c:      	jne	0x1d5e <_Z4oncei.destroy+0x9e>
+    1d3e:      	jmp	0x1d40 <_Z4oncei.destroy+0x80>
+    1d40:      	xorl	%eax, %eax
+    1d42:      	testb	%al, %al
+    1d44:      	jne	0x1ff6 <_Z4oncei.destroy+0x336>
+    1d4a:      	jmp	0x1d4c <_Z4oncei.destroy+0x8c>
+    1d4c:      	movl	$0x2, %eax
+    1d51:      	movl	%eax, -0x70(%rbp)
+    1d54:      	jmp	0x1d56 <_Z4oncei.destroy+0x96>
+    1d56:      	movl	-0x70(%rbp), %eax
+    1d59:      	movl	%eax, -0x74(%rbp)
+    1d5c:      	jmp	0x1d72 <_Z4oncei.destroy+0xb2>
+    1d5e:      	movq	-0x58(%rbp), %rdi
+    1d62:      	callq	0x1d67 <_Z4oncei.destroy+0xa7>
+    1d67:      	xorl	%eax, %eax
+    1d69:      	movl	%eax, -0x78(%rbp)
+    1d6c:      	movl	-0x78(%rbp), %eax
+    1d6f:      	movl	%eax, -0x74(%rbp)
+    1d72:      	movl	-0x74(%rbp), %eax
+    1d75:      	cmpl	$0x0, %eax
+    1d78:      	movl	%eax, -0x7c(%rbp)
+    1d7b:      	je	0x1d88 <_Z4oncei.destroy+0xc8>
+    1d7d:      	movl	-0x7c(%rbp), %eax
+    1d80:      	movl	%eax, -0x80(%rbp)
+    1d83:      	jmp	0x1fc5 <_Z4oncei.destroy+0x305>
+    1d88:      	movq	-0x50(%rbp), %rdi
+    1d8c:      	movq	-0x60(%rbp), %rax
+    1d90:      	cvtsi2sdl	(%rax), %xmm0
+    1d94:      	movsd	%xmm0, (%rdi)
+    1d98:      	callq	0x1d9d <_Z4oncei.destroy+0xdd>
+    1d9d:      	jmp	0x1d9f <_Z4oncei.destroy+0xdf>
+    1d9f:      	movq	-0x48(%rbp), %rdi
+    1da3:      	movq	-0x60(%rbp), %rax
+    1da7:      	movslq	(%rax), %rax
+    1daa:      	movq	%rax, (%rdi)
+    1dad:      	callq	0x1db2 <_Z4oncei.destroy+0xf2>
+    1db2:      	testb	$0x1, %al
+    1db4:      	jne	0x1e33 <_Z4oncei.destroy+0x173>
+    1db6:      	movq	-0x68(%rbp), %rax
+    1dba:      	movb	$0x1, 0x28(%rax)
+    1dbe:      	movq	-0x68(%rbp), %rsi
+    1dc2:      	movq	-0x48(%rbp), %rdi
+    1dc6:      	callq	0x4a0 <_Z4oncei.__await_suspend_wrapper__await>
+    1dcb:      	movb	$-0x1, %al
+    1dcd:      	movb	%al, -0x81(%rbp)
+    1dd3:      	jmp	0x1ddf <_Z4oncei.destroy+0x11f>
+    1dd5:      	movb	$0x1, %al
+    1dd7:      	movb	%al, -0x81(%rbp)
+    1ddd:      	jmp	0x1ddf <_Z4oncei.destroy+0x11f>
+    1ddf:      	movb	-0x81(%rbp), %al
+    1de5:      	movb	%al, -0x82(%rbp)
+    1deb:      	movb	-0x82(%rbp), %al
+    1df1:      	testb	%al, %al
+    1df3:      	je	0x1e33 <_Z4oncei.destroy+0x173>
+    1df5:      	jmp	0x1df7 <_Z4oncei.destroy+0x137>
+    1df7:      	movb	-0x82(%rbp), %al
+    1dfd:      	subb	$0x1, %al
+    1dff:      	jne	0x1ff6 <_Z4oncei.destroy+0x336>
+    1e05:      	jmp	0x1e07 <_Z4oncei.destroy+0x147>
+    1e07:      	movl	$0x2, %eax
+    1e0c:      	movl	%eax, -0x88(%rbp)
+    1e12:      	jmp	0x1e14 <_Z4oncei.destroy+0x154>
+    1e14:      	movl	-0x88(%rbp), %eax
+    1e1a:      	movl	%eax, -0x8c(%rbp)
+    1e20:      	jmp	0x1e54 <_Z4oncei.destroy+0x194>
+    1e22:      	movq	%rax, %rcx
+    1e25:      	movl	%edx, %eax
+    1e27:      	movq	%rcx, -0x20(%rbp)
+    1e2b:      	movl	%eax, -0x14(%rbp)
+    1e2e:      	jmp	0x1ebe <_Z4oncei.destroy+0x1fe>
+    1e33:      	movq	-0x48(%rbp), %rdi
+    1e37:      	callq	0x1e3c <_Z4oncei.destroy+0x17c>
+    1e3c:      	movq	%rax, -0x10(%rbp)
+    1e40:      	xorl	%eax, %eax
+    1e42:      	movl	%eax, -0x90(%rbp)
+    1e48:      	movl	-0x90(%rbp), %eax
+    1e4e:      	movl	%eax, -0x8c(%rbp)
+    1e54:      	movl	-0x8c(%rbp), %eax
+    1e5a:      	cmpl	$0x0, %eax
+    1e5d:      	movl	%eax, -0x94(%rbp)
+    1e63:      	je	0x1e73 <_Z4oncei.destroy+0x1b3>
+    1e65:      	movl	-0x94(%rbp), %eax
+    1e6b:      	movl	%eax, -0x98(%rbp)
+    1e71:      	jmp	0x1e94 <_Z4oncei.destroy+0x1d4>
+    1e73:      	movq	-0x50(%rbp), %rdi
+    1e77:      	callq	0x1e7c <_Z4oncei.destroy+0x1bc>
+    1e7c:      	jmp	0x1e7e <_Z4oncei.destroy+0x1be>
+    1e7e:      	xorl	%eax, %eax
+    1e80:      	movl	%eax, -0x9c(%rbp)
+    1e86:      	jmp	0x1e88 <_Z4oncei.destroy+0x1c8>
+    1e88:      	movl	-0x9c(%rbp), %eax
+    1e8e:      	movl	%eax, -0x98(%rbp)
+    1e94:      	movl	-0x98(%rbp), %eax
+    1e9a:      	cmpl	$0x0, %eax
+    1e9d:      	movl	%eax, -0xa0(%rbp)
+    1ea3:      	je	0x1eb3 <_Z4oncei.destroy+0x1f3>
+    1ea5:      	movl	-0xa0(%rbp), %eax
+    1eab:      	movl	%eax, -0x80(%rbp)
+    1eae:      	jmp	0x1fc5 <_Z4oncei.destroy+0x305>
+    1eb3:      	movq	-0x38(%rbp), %rdi
+    1eb7:      	callq	0x1ebc <_Z4oncei.destroy+0x1fc>
+    1ebc:      	jmp	0x1edb <_Z4oncei.destroy+0x21b>
+    1ebe:      	movq	-0x20(%rbp), %rdi
+    1ec2:      	callq	0x1ec7 <_Z4oncei.destroy+0x207>
+    1ec7:      	movq	-0x38(%rbp), %rdi
+    1ecb:      	callq	0x1ed0 <_Z4oncei.destroy+0x210>
+    1ed0:      	callq	0x1ed5 <_Z4oncei.destroy+0x215>
+    1ed5:      	jmp	0x1ed7 <_Z4oncei.destroy+0x217>
+    1ed7:      	jmp	0x1ed9 <_Z4oncei.destroy+0x219>
+    1ed9:      	jmp	0x1edb <_Z4oncei.destroy+0x21b>
+    1edb:      	movq	-0x38(%rbp), %rdi
+    1edf:      	callq	0x1ee4 <_Z4oncei.destroy+0x224>
+    1ee4:      	movq	-0x40(%rbp), %rdi
+    1ee8:      	callq	0x1eed <_Z4oncei.destroy+0x22d>
+    1eed:      	testb	$0x1, %al
+    1eef:      	jne	0x1f79 <_Z4oncei.destroy+0x2b9>
+    1ef5:      	movq	-0x68(%rbp), %rax
+    1ef9:      	movq	$0x0, (%rax)
+    1f00:      	movb	$0x2, 0x28(%rax)
+    1f04:      	movq	-0x68(%rbp), %rsi
+    1f08:      	movq	-0x40(%rbp), %rdi
+    1f0c:      	callq	0x4f0 <_Z4oncei.__await_suspend_wrapper__final>
+    1f11:      	movb	$-0x1, %al
+    1f13:      	movb	%al, -0xa1(%rbp)
+    1f19:      	jmp	0x1f25 <_Z4oncei.destroy+0x265>
+    1f1b:      	movb	$0x1, %al
+    1f1d:      	movb	%al, -0xa1(%rbp)
+    1f23:      	jmp	0x1f25 <_Z4oncei.destroy+0x265>
+    1f25:      	movb	-0xa1(%rbp), %al
+    1f2b:      	movb	%al, -0xa2(%rbp)
+    1f31:      	movb	-0xa2(%rbp), %al
+    1f37:      	testb	%al, %al
+    1f39:      	je	0x1f79 <_Z4oncei.destroy+0x2b9>
+    1f3b:      	jmp	0x1f3d <_Z4oncei.destroy+0x27d>
+    1f3d:      	movb	-0xa2(%rbp), %al
+    1f43:      	subb	$0x1, %al
+    1f45:      	jne	0x1ff6 <_Z4oncei.destroy+0x336>
+    1f4b:      	jmp	0x1f4d <_Z4oncei.destroy+0x28d>
+    1f4d:      	movl	$0x2, %eax
+    1f52:      	movl	%eax, -0xa8(%rbp)
+    1f58:      	jmp	0x1f5a <_Z4oncei.destroy+0x29a>
+    1f5a:      	movl	-0xa8(%rbp), %eax
+    1f60:      	movl	%eax, -0xac(%rbp)
+    1f66:      	jmp	0x1f96 <_Z4oncei.destroy+0x2d6>
+    1f68:      	movq	%rax, %rcx
+    1f6b:      	movl	%edx, %eax
+    1f6d:      	movq	%rcx, -0x20(%rbp)
+    1f71:      	movl	%eax, -0x14(%rbp)
+    1f74:      	jmp	0x2001 <_Z4oncei.destroy+0x341>
+    1f79:      	movq	-0x40(%rbp), %rdi
+    1f7d:      	callq	0x1f82 <_Z4oncei.destroy+0x2c2>
+    1f82:      	xorl	%eax, %eax
+    1f84:      	movl	%eax, -0xb0(%rbp)
+    1f8a:      	movl	-0xb0(%rbp), %eax
+    1f90:      	movl	%eax, -0xac(%rbp)
+    1f96:      	movl	-0xac(%rbp), %eax
+    1f9c:      	cmpl	$0x0, %eax
+    1f9f:      	movl	%eax, -0xb4(%rbp)
+    1fa5:      	je	0x1fb2 <_Z4oncei.destroy+0x2f2>
+    1fa7:      	movl	-0xb4(%rbp), %eax
+    1fad:      	movl	%eax, -0x80(%rbp)
+    1fb0:      	jmp	0x1fc5 <_Z4oncei.destroy+0x305>
+    1fb2:      	xorl	%eax, %eax
+    1fb4:      	movl	%eax, -0xb8(%rbp)
+    1fba:      	jmp	0x1fbc <_Z4oncei.destroy+0x2fc>
+    1fbc:      	movl	-0xb8(%rbp), %eax
+    1fc2:      	movl	%eax, -0x80(%rbp)
+    1fc5:      	movq	-0x68(%rbp), %rax
+    1fc9:      	movl	-0x80(%rbp), %ecx
+    1fcc:      	movl	%ecx, -0xbc(%rbp)
+    1fd2:      	cmpq	$0x0, %rax
+    1fd6:      	je	0x1fe6 <_Z4oncei.destroy+0x326>
+    1fd8:      	movq	-0x68(%rbp), %rdi
+    1fdc:      	movl	$0x30, %esi
+    1fe1:      	callq	0x1fe6 <_Z4oncei.destroy+0x326>
+    1fe6:      	movl	-0xbc(%rbp), %eax
+    1fec:      	testl	%eax, %eax
+    1fee:      	je	0x1ff4 <_Z4oncei.destroy+0x334>
+    1ff0:      	jmp	0x1ff2 <_Z4oncei.destroy+0x332>
+    1ff2:      	jmp	0x1ff6 <_Z4oncei.destroy+0x336>
+    1ff4:      	jmp	0x1ff6 <_Z4oncei.destroy+0x336>
+    1ff6:      	jmp	0x1ff8 <_Z4oncei.destroy+0x338>
+    1ff8:      	addq	$0xc0, %rsp
+    1fff:      	popq	%rbp
+    2000:      	retq
+    2001:      	movq	-0x68(%rbp), %rax
+    2005:      	movq	$0x0, (%rax)
+    200c:      	movb	$0x2, 0x28(%rax)
+    2010:      	jmp	0x2012 <_Z4oncei.destroy+0x352>
+    2012:      	movq	-0x20(%rbp), %rdi
+    2016:      	callq	0x201b <_Z4oncei.destroy+0x35b>
+    201b:      	nopl	(%rax,%rax)
+
+0000000000002020 <_Z4oncei.cleanup>:
+    2020:      	pushq	%rbp
+    2021:      	movq	%rsp, %rbp
+    2024:      	subq	$0xc0, %rsp
+    202b:      	movq	%rdi, -0x68(%rbp)
+    202f:      	movq	%rdi, -0x8(%rbp)
+    2033:      	movq	%rdi, %rax
+    2036:      	addq	$0x14, %rax
+    203a:      	movq	%rax, -0x60(%rbp)
+    203e:      	movq	%rdi, %rax
+    2041:      	addq	$0x29, %rax
+    2045:      	movq	%rax, -0x58(%rbp)
+    2049:      	movq	%rdi, %rax
+    204c:      	addq	$0x18, %rax
+    2050:      	movq	%rax, -0x50(%rbp)
+    2054:      	movq	%rdi, %rax
+    2057:      	addq	$0x20, %rax
+    205b:      	movq	%rax, -0x48(%rbp)
+    205f:      	movq	%rdi, %rax
+    2062:      	addq	$0x2a, %rax
+    2066:      	movq	%rax, -0x40(%rbp)
+    206a:      	addq	$0x10, %rdi
+    206e:      	movq	%rdi, -0x38(%rbp)
+    2072:      	movq	-0x68(%rbp), %rax
+    2076:      	movb	0x28(%rax), %al
+    2079:      	movb	%al, -0x69(%rbp)
+    207c:      	subb	$0x2, %al
+    207e:      	je	0x227b <_Z4oncei.cleanup+0x25b>
+    2084:      	jmp	0x2086 <_Z4oncei.cleanup+0x66>
+    2086:      	movb	-0x69(%rbp), %al
+    2089:      	testb	$0x3, %al
+    208b:      	je	0x2094 <_Z4oncei.cleanup+0x74>
+    208d:      	jmp	0x208f <_Z4oncei.cleanup+0x6f>
+    208f:      	jmp	0x2135 <_Z4oncei.cleanup+0x115>
+    2094:      	jmp	0x2096 <_Z4oncei.cleanup+0x76>
+    2096:      	jmp	0x2098 <_Z4oncei.cleanup+0x78>
+    2098:      	xorl	%eax, %eax
+    209a:      	testb	%al, %al
+    209c:      	jne	0x20be <_Z4oncei.cleanup+0x9e>
+    209e:      	jmp	0x20a0 <_Z4oncei.cleanup+0x80>
+    20a0:      	xorl	%eax, %eax
+    20a2:      	testb	%al, %al
+    20a4:      	jne	0x234e <_Z4oncei.cleanup+0x32e>
+    20aa:      	jmp	0x20ac <_Z4oncei.cleanup+0x8c>
+    20ac:      	movl	$0x2, %eax
+    20b1:      	movl	%eax, -0x70(%rbp)
+    20b4:      	jmp	0x20b6 <_Z4oncei.cleanup+0x96>
+    20b6:      	movl	-0x70(%rbp), %eax
+    20b9:      	movl	%eax, -0x74(%rbp)
+    20bc:      	jmp	0x20d2 <_Z4oncei.cleanup+0xb2>
+    20be:      	movq	-0x58(%rbp), %rdi
+    20c2:      	callq	0x20c7 <_Z4oncei.cleanup+0xa7>
+    20c7:      	xorl	%eax, %eax
+    20c9:      	movl	%eax, -0x78(%rbp)
+    20cc:      	movl	-0x78(%rbp), %eax
+    20cf:      	movl	%eax, -0x74(%rbp)
+    20d2:      	movl	-0x74(%rbp), %eax
+    20d5:      	cmpl	$0x0, %eax
+    20d8:      	movl	%eax, -0x7c(%rbp)
+    20db:      	je	0x20e8 <_Z4oncei.cleanup+0xc8>
+    20dd:      	movl	-0x7c(%rbp), %eax
+    20e0:      	movl	%eax, -0x80(%rbp)
+    20e3:      	jmp	0x2325 <_Z4oncei.cleanup+0x305>
+    20e8:      	movq	-0x50(%rbp), %rdi
+    20ec:      	movq	-0x60(%rbp), %rax
+    20f0:      	cvtsi2sdl	(%rax), %xmm0
+    20f4:      	movsd	%xmm0, (%rdi)
+    20f8:      	callq	0x20fd <_Z4oncei.cleanup+0xdd>
+    20fd:      	jmp	0x20ff <_Z4oncei.cleanup+0xdf>
+    20ff:      	movq	-0x48(%rbp), %rdi
+    2103:      	movq	-0x60(%rbp), %rax
+    2107:      	movslq	(%rax), %rax
+    210a:      	movq	%rax, (%rdi)
+    210d:      	callq	0x2112 <_Z4oncei.cleanup+0xf2>
+    2112:      	testb	$0x1, %al
+    2114:      	jne	0x2193 <_Z4oncei.cleanup+0x173>
+    2116:      	movq	-0x68(%rbp), %rax
+    211a:      	movb	$0x1, 0x28(%rax)
+    211e:      	movq	-0x68(%rbp), %rsi
+    2122:      	movq	-0x48(%rbp), %rdi
+    2126:      	callq	0x4a0 <_Z4oncei.__await_suspend_wrapper__await>
+    212b:      	movb	$-0x1, %al
+    212d:      	movb	%al, -0x81(%rbp)
+    2133:      	jmp	0x213f <_Z4oncei.cleanup+0x11f>
+    2135:      	movb	$0x1, %al
+    2137:      	movb	%al, -0x81(%rbp)
+    213d:      	jmp	0x213f <_Z4oncei.cleanup+0x11f>
+    213f:      	movb	-0x81(%rbp), %al
+    2145:      	movb	%al, -0x82(%rbp)
+    214b:      	movb	-0x82(%rbp), %al
+    2151:      	testb	%al, %al
+    2153:      	je	0x2193 <_Z4oncei.cleanup+0x173>
+    2155:      	jmp	0x2157 <_Z4oncei.cleanup+0x137>
+    2157:      	movb	-0x82(%rbp), %al
+    215d:      	subb	$0x1, %al
+    215f:      	jne	0x234e <_Z4oncei.cleanup+0x32e>
+    2165:      	jmp	0x2167 <_Z4oncei.cleanup+0x147>
+    2167:      	movl	$0x2, %eax
+    216c:      	movl	%eax, -0x88(%rbp)
+    2172:      	jmp	0x2174 <_Z4oncei.cleanup+0x154>
+    2174:      	movl	-0x88(%rbp), %eax
+    217a:      	movl	%eax, -0x8c(%rbp)
+    2180:      	jmp	0x21b4 <_Z4oncei.cleanup+0x194>
+    2182:      	movq	%rax, %rcx
+    2185:      	movl	%edx, %eax
+    2187:      	movq	%rcx, -0x20(%rbp)
+    218b:      	movl	%eax, -0x14(%rbp)
+    218e:      	jmp	0x221e <_Z4oncei.cleanup+0x1fe>
+    2193:      	movq	-0x48(%rbp), %rdi
+    2197:      	callq	0x219c <_Z4oncei.cleanup+0x17c>
+    219c:      	movq	%rax, -0x10(%rbp)
+    21a0:      	xorl	%eax, %eax
+    21a2:      	movl	%eax, -0x90(%rbp)
+    21a8:      	movl	-0x90(%rbp), %eax
+    21ae:      	movl	%eax, -0x8c(%rbp)
+    21b4:      	movl	-0x8c(%rbp), %eax
+    21ba:      	cmpl	$0x0, %eax
+    21bd:      	movl	%eax, -0x94(%rbp)
+    21c3:      	je	0x21d3 <_Z4oncei.cleanup+0x1b3>
+    21c5:      	movl	-0x94(%rbp), %eax
+    21cb:      	movl	%eax, -0x98(%rbp)
+    21d1:      	jmp	0x21f4 <_Z4oncei.cleanup+0x1d4>
+    21d3:      	movq	-0x50(%rbp), %rdi
+    21d7:      	callq	0x21dc <_Z4oncei.cleanup+0x1bc>
+    21dc:      	jmp	0x21de <_Z4oncei.cleanup+0x1be>
+    21de:      	xorl	%eax, %eax
+    21e0:      	movl	%eax, -0x9c(%rbp)
+    21e6:      	jmp	0x21e8 <_Z4oncei.cleanup+0x1c8>
+    21e8:      	movl	-0x9c(%rbp), %eax
+    21ee:      	movl	%eax, -0x98(%rbp)
+    21f4:      	movl	-0x98(%rbp), %eax
+    21fa:      	cmpl	$0x0, %eax
+    21fd:      	movl	%eax, -0xa0(%rbp)
+    2203:      	je	0x2213 <_Z4oncei.cleanup+0x1f3>
+    2205:      	movl	-0xa0(%rbp), %eax
+    220b:      	movl	%eax, -0x80(%rbp)
+    220e:      	jmp	0x2325 <_Z4oncei.cleanup+0x305>
+    2213:      	movq	-0x38(%rbp), %rdi
+    2217:      	callq	0x221c <_Z4oncei.cleanup+0x1fc>
+    221c:      	jmp	0x223b <_Z4oncei.cleanup+0x21b>
+    221e:      	movq	-0x20(%rbp), %rdi
+    2222:      	callq	0x2227 <_Z4oncei.cleanup+0x207>
+    2227:      	movq	-0x38(%rbp), %rdi
+    222b:      	callq	0x2230 <_Z4oncei.cleanup+0x210>
+    2230:      	callq	0x2235 <_Z4oncei.cleanup+0x215>
+    2235:      	jmp	0x2237 <_Z4oncei.cleanup+0x217>
+    2237:      	jmp	0x2239 <_Z4oncei.cleanup+0x219>
+    2239:      	jmp	0x223b <_Z4oncei.cleanup+0x21b>
+    223b:      	movq	-0x38(%rbp), %rdi
+    223f:      	callq	0x2244 <_Z4oncei.cleanup+0x224>
+    2244:      	movq	-0x40(%rbp), %rdi
+    2248:      	callq	0x224d <_Z4oncei.cleanup+0x22d>
+    224d:      	testb	$0x1, %al
+    224f:      	jne	0x22d9 <_Z4oncei.cleanup+0x2b9>
+    2255:      	movq	-0x68(%rbp), %rax
+    2259:      	movq	$0x0, (%rax)
+    2260:      	movb	$0x2, 0x28(%rax)
+    2264:      	movq	-0x68(%rbp), %rsi
+    2268:      	movq	-0x40(%rbp), %rdi
+    226c:      	callq	0x4f0 <_Z4oncei.__await_suspend_wrapper__final>
+    2271:      	movb	$-0x1, %al
+    2273:      	movb	%al, -0xa1(%rbp)
+    2279:      	jmp	0x2285 <_Z4oncei.cleanup+0x265>
+    227b:      	movb	$0x1, %al
+    227d:      	movb	%al, -0xa1(%rbp)
+    2283:      	jmp	0x2285 <_Z4oncei.cleanup+0x265>
+    2285:      	movb	-0xa1(%rbp), %al
+    228b:      	movb	%al, -0xa2(%rbp)
+    2291:      	movb	-0xa2(%rbp), %al
+    2297:      	testb	%al, %al
+    2299:      	je	0x22d9 <_Z4oncei.cleanup+0x2b9>
+    229b:      	jmp	0x229d <_Z4oncei.cleanup+0x27d>
+    229d:      	movb	-0xa2(%rbp), %al
+    22a3:      	subb	$0x1, %al
+    22a5:      	jne	0x234e <_Z4oncei.cleanup+0x32e>
+    22ab:      	jmp	0x22ad <_Z4oncei.cleanup+0x28d>
+    22ad:      	movl	$0x2, %eax
+    22b2:      	movl	%eax, -0xa8(%rbp)
+    22b8:      	jmp	0x22ba <_Z4oncei.cleanup+0x29a>
+    22ba:      	movl	-0xa8(%rbp), %eax
+    22c0:      	movl	%eax, -0xac(%rbp)
+    22c6:      	jmp	0x22f6 <_Z4oncei.cleanup+0x2d6>
+    22c8:      	movq	%rax, %rcx
+    22cb:      	movl	%edx, %eax
+    22cd:      	movq	%rcx, -0x20(%rbp)
+    22d1:      	movl	%eax, -0x14(%rbp)
+    22d4:      	jmp	0x2359 <_Z4oncei.cleanup+0x339>
+    22d9:      	movq	-0x40(%rbp), %rdi
+    22dd:      	callq	0x22e2 <_Z4oncei.cleanup+0x2c2>
+    22e2:      	xorl	%eax, %eax
+    22e4:      	movl	%eax, -0xb0(%rbp)
+    22ea:      	movl	-0xb0(%rbp), %eax
+    22f0:      	movl	%eax, -0xac(%rbp)
+    22f6:      	movl	-0xac(%rbp), %eax
+    22fc:      	cmpl	$0x0, %eax
+    22ff:      	movl	%eax, -0xb4(%rbp)
+    2305:      	je	0x2312 <_Z4oncei.cleanup+0x2f2>
+    2307:      	movl	-0xb4(%rbp), %eax
+    230d:      	movl	%eax, -0x80(%rbp)
+    2310:      	jmp	0x2325 <_Z4oncei.cleanup+0x305>
+    2312:      	xorl	%eax, %eax
+    2314:      	movl	%eax, -0xb8(%rbp)
+    231a:      	jmp	0x231c <_Z4oncei.cleanup+0x2fc>
+    231c:      	movl	-0xb8(%rbp), %eax
+    2322:      	movl	%eax, -0x80(%rbp)
+    2325:      	movl	-0x80(%rbp), %eax
+    2328:      	movl	%eax, -0xbc(%rbp)
+    232e:      	jmp	0x233e <_Z4oncei.cleanup+0x31e>
+    2330:      	xorl	%eax, %eax
+    2332:      	movl	%eax, %edi
+    2334:      	movl	$0x30, %esi
+    2339:      	callq	0x233e <_Z4oncei.cleanup+0x31e>
+    233e:      	movl	-0xbc(%rbp), %eax
+    2344:      	testl	%eax, %eax
+    2346:      	je	0x234c <_Z4oncei.cleanup+0x32c>
+    2348:      	jmp	0x234a <_Z4oncei.cleanup+0x32a>
+    234a:      	jmp	0x234e <_Z4oncei.cleanup+0x32e>
+    234c:      	jmp	0x234e <_Z4oncei.cleanup+0x32e>
+    234e:      	jmp	0x2350 <_Z4oncei.cleanup+0x330>
+    2350:      	addq	$0xc0, %rsp
+    2357:      	popq	%rbp
+    2358:      	retq
+    2359:      	movq	-0x68(%rbp), %rax
+    235d:      	movq	$0x0, (%rax)
+    2364:      	movb	$0x2, 0x28(%rax)
+    2368:      	jmp	0x236a <_Z4oncei.cleanup+0x34a>
+    236a:      	movq	-0x20(%rbp), %rdi
+    236e:      	callq	0x2373 <_Z4oncei.cleanup+0x353>
+
+Disassembly of section .text._ZN3net6ServerC2Ev:
+
+0000000000000000 <_ZN3net6ServerC2Ev>:
+       0:      	pushq	%rbp
+       1:      	movq	%rsp, %rbp
+       4:      	movq	%rdi, -0x8(%rbp)
+       8:      	movq	-0x8(%rbp), %rax
+       c:      	movl	$0x50, (%rax)
+      12:      	popq	%rbp
+      13:      	retq
+
+Disassembly of section .text._ZN3net6Server5serveERK4Waiti:
+
+0000000000000000 <_ZN3net6Server5serveERK4Waiti>:
+       0:      	pushq	%rbp
+       1:      	movq	%rsp, %rbp
+       4:      	subq	$0x1a0, %rsp            # imm = 0x1A0
+       b:      	movq	%rdi, -0x10(%rbp)
+       f:      	movq	%rsi, -0x18(%rbp)
+      13:      	movl	%edx, -0x1c(%rbp)
+      16:      	xorl	%eax, %eax
+      18:      	movb	$0x1, %cl
+      1a:      	testb	$0x1, %cl
+      1d:      	movq	%rax, -0xb0(%rbp)
+      24:      	jne	0x36 <_ZN3net6Server5serveERK4Waiti+0x36>
+      26:      	movq	-0xb0(%rbp), %rax
+      2d:      	movq	%rax, -0xb8(%rbp)
+      34:      	jmp	0x55 <_ZN3net6Server5serveERK4Waiti+0x55>
+      36:      	movl	$0x88, %edi
+      3b:      	callq	0x40 <_ZN3net6Server5serveERK4Waiti+0x40>
+      40:      	movq	%rax, -0xc0(%rbp)
+      47:      	movq	-0xc0(%rbp), %rax
+      4e:      	movq	%rax, -0xb8(%rbp)
+      55:      	movq	-0xb8(%rbp), %rax
+      5c:      	movq	%rax, -0xc8(%rbp)
+      63:      	leaq	(%rip), %rcx            # 0x6a <_ZN3net6Server5serveERK4Waiti+0x6a>
+      6a:      	movq	%rcx, (%rax)
+      6d:      	movb	$0x1, %sil
+      70:      	leaq	(%rip), %rcx            # 0x77 <_ZN3net6Server5serveERK4Waiti+0x77>
+      77:      	leaq	(%rip), %rdx            # 0x7e <_ZN3net6Server5serveERK4Waiti+0x7e>
+      7e:      	testb	$0x1, %sil
+      82:      	cmovneq	%rdx, %rcx
+      86:      	movq	%rcx, 0x8(%rax)
+      8a:      	movq	-0xc8(%rbp), %rax
+      91:      	movq	%rax, %rcx
+      94:      	addq	$0x18, %rcx
+      98:      	movq	%rcx, -0x128(%rbp)
+      9f:      	movq	%rax, %rcx
+      a2:      	addq	$0x14, %rcx
+      a6:      	movq	%rcx, -0x120(%rbp)
+      ad:      	movq	%rax, %rcx
+      b0:      	addq	$0x81, %rcx
+      b7:      	movq	%rcx, -0x118(%rbp)
+      be:      	movq	%rax, %rcx
+      c1:      	addq	$0x20, %rcx
+      c5:      	movq	%rcx, -0x110(%rbp)
+      cc:      	movq	%rax, %rcx
+      cf:      	addq	$0x78, %rcx
+      d3:      	movq	%rcx, -0x108(%rbp)
+      da:      	movq	%rax, %rcx
+      dd:      	addq	$0x7c, %rcx
+      e1:      	movq	%rcx, -0x100(%rbp)
+      e8:      	movq	%rax, %rcx
+      eb:      	addq	$0x60, %rcx
+      ef:      	movq	%rcx, -0xf8(%rbp)
+      f6:      	movq	%rax, %rcx
+      f9:      	addq	$0x68, %rcx
+      fd:      	movq	%rcx, -0xf0(%rbp)
+     104:      	movq	%rax, %rcx
+     107:      	addq	$0x70, %rcx
+     10b:      	movq	%rcx, -0xe8(%rbp)
+     112:      	movq	%rax, %rcx
+     115:      	addq	$0x82, %rcx
+     11c:      	movq	%rcx, -0xe0(%rbp)
+     123:      	movq	%rax, %rcx
+     126:      	addq	$0x83, %rcx
+     12d:      	movq	%rcx, -0xd8(%rbp)
+     134:      	addq	$0x10, %rax
+     138:      	movq	%rax, -0xd0(%rbp)
+     13f:      	movq	-0xd0(%rbp), %rdi
+     146:      	movq	-0x120(%rbp), %rax
+     14d:      	movq	-0x128(%rbp), %rcx
+     154:      	movq	-0x18(%rbp), %rdx
+     158:      	movq	%rdx, (%rcx)
+     15b:      	movl	-0x1c(%rbp), %ecx
+     15e:      	movl	%ecx, (%rax)
+     160:      	callq	0x165 <_ZN3net6Server5serveERK4Waiti+0x165>
+     165:      	movq	-0xd0(%rbp), %rdi
+     16c:      	callq	0x171 <_ZN3net6Server5serveERK4Waiti+0x171>
+     171:      	movq	%rax, -0x130(%rbp)
+     178:      	jmp	0x17a <_ZN3net6Server5serveERK4Waiti+0x17a>
+     17a:      	movq	-0xd0(%rbp), %rdi
+     181:      	movq	-0x130(%rbp), %rax
+     188:      	movq	%rax, -0x8(%rbp)
+     18c:      	callq	0x191 <_ZN3net6Server5serveERK4Waiti+0x191>
+     191:      	movq	-0x118(%rbp), %rdi
+     198:      	callq	0x19d <_ZN3net6Server5serveERK4Waiti+0x19d>
+     19d:      	testb	$0x1, %al
+     19f:      	jne	0x206 <_ZN3net6Server5serveERK4Waiti+0x206>
+     1a1:      	movq	-0xc8(%rbp), %rax
+     1a8:      	movb	$0x0, 0x80(%rax)
+     1af:      	movq	-0xc8(%rbp), %rsi
+     1b6:      	movq	-0x118(%rbp), %rdi
+     1bd:      	callq	0x1c2 <_ZN3net6Server5serveERK4Waiti+0x1c2>
+     1c2:      	jmp	0x1c4 <_ZN3net6Server5serveERK4Waiti+0x1c4>
+     1c4:      	jmp	0x1c6 <_ZN3net6Server5serveERK4Waiti+0x1c6>
+     1c6:      	xorl	%eax, %eax
+     1c8:      	testb	%al, %al
+     1ca:      	jne	0x206 <_ZN3net6Server5serveERK4Waiti+0x206>
+     1cc:      	jmp	0x1ce <_ZN3net6Server5serveERK4Waiti+0x1ce>
+     1ce:      	movb	$0x1, %al
+     1d0:      	testb	%al, %al
+     1d2:      	jne	0x66d <_ZN3net6Server5serveERK4Waiti+0x66d>
+     1d8:      	jmp	0x1da <_ZN3net6Server5serveERK4Waiti+0x1da>
+     1da:      	movl	$0x2, %eax
+     1df:      	movl	%eax, -0x134(%rbp)
+     1e5:      	jmp	0x1e7 <_ZN3net6Server5serveERK4Waiti+0x1e7>
+     1e7:      	movl	-0x134(%rbp), %eax
+     1ed:      	movl	%eax, -0x138(%rbp)
+     1f3:      	jmp	0x226 <_ZN3net6Server5serveERK4Waiti+0x226>
+     1f5:      	movq	%rax, %rcx
+     1f8:      	movl	%edx, %eax
+     1fa:      	movq	%rcx, -0x38(%rbp)
+     1fe:      	movl	%eax, -0x3c(%rbp)
+     201:      	jmp	0x684 <_ZN3net6Server5serveERK4Waiti+0x684>
+     206:      	movq	-0x118(%rbp), %rdi
+     20d:      	callq	0x212 <_ZN3net6Server5serveERK4Waiti+0x212>
+     212:      	xorl	%eax, %eax
+     214:      	movl	%eax, -0x13c(%rbp)
+     21a:      	movl	-0x13c(%rbp), %eax
+     220:      	movl	%eax, -0x138(%rbp)
+     226:      	movl	-0x138(%rbp), %eax
+     22c:      	cmpl	$0x0, %eax
+     22f:      	movl	%eax, -0x140(%rbp)
+     235:      	je	0x248 <_ZN3net6Server5serveERK4Waiti+0x248>
+     237:      	movl	-0x140(%rbp), %eax
+     23d:      	movl	%eax, -0x144(%rbp)
+     243:      	jmp	0x633 <_ZN3net6Server5serveERK4Waiti+0x633>
+     248:      	movq	-0x108(%rbp), %rdi
+     24f:      	movq	-0x120(%rbp), %rax
+     256:      	movl	(%rax), %ecx
+     258:      	movl	%ecx, %eax
+     25a:      	leal	(%rax,%rax,2), %eax
+     25d:      	movl	%eax, (%rdi)
+     25f:      	callq	0x264 <_ZN3net6Server5serveERK4Waiti+0x264>
+     264:      	jmp	0x266 <_ZN3net6Server5serveERK4Waiti+0x266>
+     266:      	movq	-0x100(%rbp), %rax
+     26d:      	movl	$0x0, (%rax)
+     273:      	movq	-0x120(%rbp), %rcx
+     27a:      	movq	-0x100(%rbp), %rax
+     281:      	movl	(%rax), %eax
+     283:      	cmpl	(%rcx), %eax
+     285:      	jl	0x2b6 <_ZN3net6Server5serveERK4Waiti+0x2b6>
+     287:      	movl	$0x4, %eax
+     28c:      	movl	%eax, -0x148(%rbp)
+     292:      	jmp	0x294 <_ZN3net6Server5serveERK4Waiti+0x294>
+     294:      	movl	-0x148(%rbp), %eax
+     29a:      	movl	%eax, -0x14c(%rbp)
+     2a0:      	jmp	0x4bc <_ZN3net6Server5serveERK4Waiti+0x4bc>
+     2a5:      	movq	%rax, %rcx
+     2a8:      	movl	%edx, %eax
+     2aa:      	movq	%rcx, -0x38(%rbp)
+     2ae:      	movl	%eax, -0x3c(%rbp)
+     2b1:      	jmp	0x534 <_ZN3net6Server5serveERK4Waiti+0x534>
+     2b6:      	movq	-0x110(%rbp), %rdi
+     2bd:      	callq	0x2c2 <_ZN3net6Server5serveERK4Waiti+0x2c2>
+     2c2:      	jmp	0x2c4 <_ZN3net6Server5serveERK4Waiti+0x2c4>
+     2c4:      	movq	-0xf0(%rbp), %rdi
+     2cb:      	movq	-0x100(%rbp), %rax
+     2d2:      	movslq	(%rax), %rax
+     2d5:      	movq	%rax, (%rdi)
+     2d8:      	callq	0x2dd <_ZN3net6Server5serveERK4Waiti+0x2dd>
+     2dd:      	testb	$0x1, %al
+     2df:      	jne	0x346 <_ZN3net6Server5serveERK4Waiti+0x346>
+     2e1:      	movq	-0xc8(%rbp), %rax
+     2e8:      	movb	$0x1, 0x80(%rax)
+     2ef:      	movq	-0xc8(%rbp), %rsi
+     2f6:      	movq	-0xf0(%rbp), %rdi
+     2fd:      	callq	0x302 <_ZN3net6Server5serveERK4Waiti+0x302>
+     302:      	jmp	0x304 <_ZN3net6Server5serveERK4Waiti+0x304>
+     304:      	jmp	0x306 <_ZN3net6Server5serveERK4Waiti+0x306>
+     306:      	xorl	%eax, %eax
+     308:      	testb	%al, %al
+     30a:      	jne	0x346 <_ZN3net6Server5serveERK4Waiti+0x346>
+     30c:      	jmp	0x30e <_ZN3net6Server5serveERK4Waiti+0x30e>
+     30e:      	movb	$0x1, %al
+     310:      	testb	%al, %al
+     312:      	jne	0x66d <_ZN3net6Server5serveERK4Waiti+0x66d>
+     318:      	jmp	0x31a <_ZN3net6Server5serveERK4Waiti+0x31a>
+     31a:      	movl	$0x2, %eax
+     31f:      	movl	%eax, -0x150(%rbp)
+     325:      	jmp	0x327 <_ZN3net6Server5serveERK4Waiti+0x327>
+     327:      	movl	-0x150(%rbp), %eax
+     32d:      	movl	%eax, -0x154(%rbp)
+     333:      	jmp	0x373 <_ZN3net6Server5serveERK4Waiti+0x373>
+     335:      	movq	%rax, %rcx
+     338:      	movl	%edx, %eax
+     33a:      	movq	%rcx, -0x38(%rbp)
+     33e:      	movl	%eax, -0x3c(%rbp)
+     341:      	jmp	0x4db <_ZN3net6Server5serveERK4Waiti+0x4db>
+     346:      	movq	-0xf0(%rbp), %rdi
+     34d:      	callq	0x352 <_ZN3net6Server5serveERK4Waiti+0x352>
+     352:      	movq	%rax, %rcx
+     355:      	movq	-0xe8(%rbp), %rax
+     35c:      	movq	%rcx, (%rax)
+     35f:      	xorl	%eax, %eax
+     361:      	movl	%eax, -0x158(%rbp)
+     367:      	movl	-0x158(%rbp), %eax
+     36d:      	movl	%eax, -0x154(%rbp)
+     373:      	movl	-0x154(%rbp), %eax
+     379:      	cmpl	$0x0, %eax
+     37c:      	movl	%eax, -0x15c(%rbp)
+     382:      	je	0x395 <_ZN3net6Server5serveERK4Waiti+0x395>
+     384:      	movl	-0x15c(%rbp), %eax
+     38a:      	movl	%eax, -0x160(%rbp)
+     390:      	jmp	0x488 <_ZN3net6Server5serveERK4Waiti+0x488>
+     395:      	movq	-0xd0(%rbp), %rdi
+     39c:      	movq	-0xf8(%rbp), %rax
+     3a3:      	movq	-0x110(%rbp), %rcx
+     3aa:      	movq	-0x100(%rbp), %rdx
+     3b1:      	movq	-0xe8(%rbp), %rsi
+     3b8:      	movq	(%rsi), %rsi
+     3bb:      	movq	%rsi, (%rax)
+     3be:      	movslq	(%rdx), %rdx
+     3c1:      	movsbl	(%rcx,%rdx), %esi
+     3c5:      	movq	(%rax), %rax
+     3c8:      	addl	%eax, %esi
+     3ca:      	callq	0x3cf <_ZN3net6Server5serveERK4Waiti+0x3cf>
+     3cf:      	movq	-0xe0(%rbp), %rdi
+     3d6:      	callq	0x3db <_ZN3net6Server5serveERK4Waiti+0x3db>
+     3db:      	testb	$0x1, %al
+     3dd:      	jne	0x433 <_ZN3net6Server5serveERK4Waiti+0x433>
+     3df:      	movq	-0xc8(%rbp), %rax
+     3e6:      	movb	$0x2, 0x80(%rax)
+     3ed:      	movq	-0xc8(%rbp), %rsi
+     3f4:      	movq	-0xe0(%rbp), %rdi
+     3fb:      	callq	0x400 <_ZN3net6Server5serveERK4Waiti+0x400>
+     400:      	jmp	0x402 <_ZN3net6Server5serveERK4Waiti+0x402>
+     402:      	jmp	0x404 <_ZN3net6Server5serveERK4Waiti+0x404>
+     404:      	xorl	%eax, %eax
+     406:      	testb	%al, %al
+     408:      	jne	0x433 <_ZN3net6Server5serveERK4Waiti+0x433>
+     40a:      	jmp	0x40c <_ZN3net6Server5serveERK4Waiti+0x40c>
+     40c:      	movb	$0x1, %al
+     40e:      	testb	%al, %al
+     410:      	jne	0x66d <_ZN3net6Server5serveERK4Waiti+0x66d>
+     416:      	jmp	0x418 <_ZN3net6Server5serveERK4Waiti+0x418>
+     418:      	movl	$0x2, %eax
+     41d:      	movl	%eax, -0x164(%rbp)
+     423:      	jmp	0x425 <_ZN3net6Server5serveERK4Waiti+0x425>
+     425:      	movl	-0x164(%rbp), %eax
+     42b:      	movl	%eax, -0x168(%rbp)
+     431:      	jmp	0x453 <_ZN3net6Server5serveERK4Waiti+0x453>
+     433:      	movq	-0xe0(%rbp), %rdi
+     43a:      	callq	0x43f <_ZN3net6Server5serveERK4Waiti+0x43f>
+     43f:      	xorl	%eax, %eax
+     441:      	movl	%eax, -0x16c(%rbp)
+     447:      	movl	-0x16c(%rbp), %eax
+     44d:      	movl	%eax, -0x168(%rbp)
+     453:      	movl	-0x168(%rbp), %eax
+     459:      	cmpl	$0x0, %eax
+     45c:      	movl	%eax, -0x170(%rbp)
+     462:      	je	0x472 <_ZN3net6Server5serveERK4Waiti+0x472>
+     464:      	movl	-0x170(%rbp), %eax
+     46a:      	movl	%eax, -0x160(%rbp)
+     470:      	jmp	0x488 <_ZN3net6Server5serveERK4Waiti+0x488>
+     472:      	xorl	%eax, %eax
+     474:      	movl	%eax, -0x174(%rbp)
+     47a:      	jmp	0x47c <_ZN3net6Server5serveERK4Waiti+0x47c>
+     47c:      	movl	-0x174(%rbp), %eax
+     482:      	movl	%eax, -0x160(%rbp)
+     488:      	movl	-0x160(%rbp), %eax
+     48e:      	cmpl	$0x0, %eax
+     491:      	movl	%eax, -0x178(%rbp)
+     497:      	je	0x4a7 <_ZN3net6Server5serveERK4Waiti+0x4a7>
+     499:      	movl	-0x178(%rbp), %eax
+     49f:      	movl	%eax, -0x14c(%rbp)
+     4a5:      	jmp	0x4bc <_ZN3net6Server5serveERK4Waiti+0x4bc>
+     4a7:      	jmp	0x4a9 <_ZN3net6Server5serveERK4Waiti+0x4a9>
+     4a9:      	movq	-0x100(%rbp), %rax
+     4b0:      	movl	(%rax), %ecx
+     4b2:      	addl	$0x1, %ecx
+     4b5:      	movl	%ecx, (%rax)
+     4b7:      	jmp	0x273 <_ZN3net6Server5serveERK4Waiti+0x273>
+     4bc:      	movl	-0x14c(%rbp), %eax
+     4c2:      	cmpl	$0x4, %eax
+     4c5:      	movl	%eax, -0x17c(%rbp)
+     4cb:      	je	0x4dd <_ZN3net6Server5serveERK4Waiti+0x4dd>
+     4cd:      	movl	-0x17c(%rbp), %eax
+     4d3:      	movl	%eax, -0x180(%rbp)
+     4d9:      	jmp	0x504 <_ZN3net6Server5serveERK4Waiti+0x504>
+     4db:      	jmp	0x534 <_ZN3net6Server5serveERK4Waiti+0x534>
+     4dd:      	movq	-0x128(%rbp), %rax
+     4e4:      	movq	(%rax), %rdi
+     4e7:      	callq	0x4ec <_ZN3net6Server5serveERK4Waiti+0x4ec>
+     4ec:      	jmp	0x4ee <_ZN3net6Server5serveERK4Waiti+0x4ee>
+     4ee:      	xorl	%eax, %eax
+     4f0:      	movl	%eax, -0x184(%rbp)
+     4f6:      	jmp	0x4f8 <_ZN3net6Server5serveERK4Waiti+0x4f8>
+     4f8:      	movl	-0x184(%rbp), %eax
+     4fe:      	movl	%eax, -0x180(%rbp)
+     504:      	movl	-0x180(%rbp), %eax
+     50a:      	cmpl	$0x0, %eax
+     50d:      	movl	%eax, -0x188(%rbp)
+     513:      	je	0x526 <_ZN3net6Server5serveERK4Waiti+0x526>
+     515:      	movl	-0x188(%rbp), %eax
+     51b:      	movl	%eax, -0x144(%rbp)
+     521:      	jmp	0x633 <_ZN3net6Server5serveERK4Waiti+0x633>
+     526:      	movq	-0xd0(%rbp), %rdi
+     52d:      	callq	0x532 <_ZN3net6Server5serveERK4Waiti+0x532>
+     532:      	jmp	0x556 <_ZN3net6Server5serveERK4Waiti+0x556>
+     534:      	jmp	0x536 <_ZN3net6Server5serveERK4Waiti+0x536>
+     536:      	movq	-0x38(%rbp), %rdi
+     53a:      	callq	0x53f <_ZN3net6Server5serveERK4Waiti+0x53f>
+     53f:      	movq	-0xd0(%rbp), %rdi
+     546:      	callq	0x54b <_ZN3net6Server5serveERK4Waiti+0x54b>
+     54b:      	callq	0x550 <_ZN3net6Server5serveERK4Waiti+0x550>
+     550:      	jmp	0x552 <_ZN3net6Server5serveERK4Waiti+0x552>
+     552:      	jmp	0x554 <_ZN3net6Server5serveERK4Waiti+0x554>
+     554:      	jmp	0x556 <_ZN3net6Server5serveERK4Waiti+0x556>
+     556:      	movq	-0xd0(%rbp), %rdi
+     55d:      	callq	0x562 <_ZN3net6Server5serveERK4Waiti+0x562>
+     562:      	movq	-0xd8(%rbp), %rdi
+     569:      	callq	0x56e <_ZN3net6Server5serveERK4Waiti+0x56e>
+     56e:      	testb	$0x1, %al
+     570:      	jne	0x5de <_ZN3net6Server5serveERK4Waiti+0x5de>
+     572:      	movq	-0xc8(%rbp), %rax
+     579:      	movq	$0x0, (%rax)
+     580:      	movb	$0x3, 0x80(%rax)
+     587:      	movq	-0xc8(%rbp), %rsi
+     58e:      	movq	-0xd8(%rbp), %rdi
+     595:      	callq	0x59a <_ZN3net6Server5serveERK4Waiti+0x59a>
+     59a:      	jmp	0x59c <_ZN3net6Server5serveERK4Waiti+0x59c>
+     59c:      	jmp	0x59e <_ZN3net6Server5serveERK4Waiti+0x59e>
+     59e:      	xorl	%eax, %eax
+     5a0:      	testb	%al, %al
+     5a2:      	jne	0x5de <_ZN3net6Server5serveERK4Waiti+0x5de>
+     5a4:      	jmp	0x5a6 <_ZN3net6Server5serveERK4Waiti+0x5a6>
+     5a6:      	movb	$0x1, %al
+     5a8:      	testb	%al, %al
+     5aa:      	jne	0x66d <_ZN3net6Server5serveERK4Waiti+0x66d>
+     5b0:      	jmp	0x5b2 <_ZN3net6Server5serveERK4Waiti+0x5b2>
+     5b2:      	movl	$0x2, %eax
+     5b7:      	movl	%eax, -0x18c(%rbp)
+     5bd:      	jmp	0x5bf <_ZN3net6Server5serveERK4Waiti+0x5bf>
+     5bf:      	movl	-0x18c(%rbp), %eax
+     5c5:      	movl	%eax, -0x190(%rbp)
+     5cb:      	jmp	0x5fe <_ZN3net6Server5serveERK4Waiti+0x5fe>
+     5cd:      	movq	%rax, %rcx
+     5d0:      	movl	%edx, %eax
+     5d2:      	movq	%rcx, -0x38(%rbp)
+     5d6:      	movl	%eax, -0x3c(%rbp)
+     5d9:      	jmp	0x67e <_ZN3net6Server5serveERK4Waiti+0x67e>
+     5de:      	movq	-0xd8(%rbp), %rdi
+     5e5:      	callq	0x5ea <_ZN3net6Server5serveERK4Waiti+0x5ea>
+     5ea:      	xorl	%eax, %eax
+     5ec:      	movl	%eax, -0x194(%rbp)
+     5f2:      	movl	-0x194(%rbp), %eax
+     5f8:      	movl	%eax, -0x190(%rbp)
+     5fe:      	movl	-0x190(%rbp), %eax
+     604:      	cmpl	$0x0, %eax
+     607:      	movl	%eax, -0x198(%rbp)
+     60d:      	je	0x61d <_ZN3net6Server5serveERK4Waiti+0x61d>
+     60f:      	movl	-0x198(%rbp), %eax
+     615:      	movl	%eax, -0x144(%rbp)
+     61b:      	jmp	0x633 <_ZN3net6Server5serveERK4Waiti+0x633>
+     61d:      	xorl	%eax, %eax
+     61f:      	movl	%eax, -0x19c(%rbp)
+     625:      	jmp	0x627 <_ZN3net6Server5serveERK4Waiti+0x627>
+     627:      	movl	-0x19c(%rbp), %eax
+     62d:      	movl	%eax, -0x144(%rbp)
+     633:      	movq	-0xc8(%rbp), %rax
+     63a:      	movl	-0x144(%rbp), %ecx
+     640:      	movl	%ecx, -0x1a0(%rbp)
+     646:      	cmpq	$0x0, %rax
+     64a:      	je	0x65d <_ZN3net6Server5serveERK4Waiti+0x65d>
+     64c:      	movq	-0xc8(%rbp), %rdi
+     653:      	movl	$0x88, %esi
+     658:      	callq	0x65d <_ZN3net6Server5serveERK4Waiti+0x65d>
+     65d:      	movl	-0x1a0(%rbp), %eax
+     663:      	testl	%eax, %eax
+     665:      	je	0x66b <_ZN3net6Server5serveERK4Waiti+0x66b>
+     667:      	jmp	0x669 <_ZN3net6Server5serveERK4Waiti+0x669>
+     669:      	jmp	0x66d <_ZN3net6Server5serveERK4Waiti+0x66d>
+     66b:      	jmp	0x66d <_ZN3net6Server5serveERK4Waiti+0x66d>
+     66d:      	jmp	0x66f <_ZN3net6Server5serveERK4Waiti+0x66f>
+     66f:      	jmp	0x671 <_ZN3net6Server5serveERK4Waiti+0x671>
+     671:      	movq	-0x8(%rbp), %rax
+     675:      	addq	$0x1a0, %rsp            # imm = 0x1A0
+     67c:      	popq	%rbp
+     67d:      	retq
+     67e:      	jmp	0x680 <_ZN3net6Server5serveERK4Waiti+0x680>
+     680:      	jmp	0x682 <_ZN3net6Server5serveERK4Waiti+0x682>
+     682:      	jmp	0x684 <_ZN3net6Server5serveERK4Waiti+0x684>
+     684:      	movq	-0xc8(%rbp), %rax
+     68b:      	cmpq	$0x0, %rax
+     68f:      	je	0x6a2 <_ZN3net6Server5serveERK4Waiti+0x6a2>
+     691:      	movq	-0xc8(%rbp), %rdi
+     698:      	movl	$0x88, %esi
+     69d:      	callq	0x6a2 <_ZN3net6Server5serveERK4Waiti+0x6a2>
+     6a2:      	jmp	0x6a4 <_ZN3net6Server5serveERK4Waiti+0x6a4>
+     6a4:      	movq	-0x38(%rbp), %rdi
+     6a8:      	callq	0x6ad <_ZN3net6Server5serveERK4Waiti+0x6ad>
+
+Disassembly of section .text._ZN4Task12promise_type17get_return_objectEv:
+
+0000000000000000 <_ZN4Task12promise_type17get_return_objectEv>:
+       0:      	pushq	%rbp
+       1:      	movq	%rsp, %rbp
+       4:      	subq	$0x10, %rsp
+       8:      	movq	%rdi, -0x10(%rbp)
+       c:      	movq	-0x10(%rbp), %rdi
+      10:      	callq	0x15 <_ZN4Task12promise_type17get_return_objectEv+0x15>
+      15:      	movq	%rax, -0x8(%rbp)
+      19:      	movq	-0x8(%rbp), %rax
+      1d:      	addq	$0x10, %rsp
+      21:      	popq	%rbp
+      22:      	retq
+
+Disassembly of section .text._ZN4Task12promise_type15initial_suspendEv:
+
+0000000000000000 <_ZN4Task12promise_type15initial_suspendEv>:
+       0:      	pushq	%rbp
+       1:      	movq	%rsp, %rbp
+       4:      	movq	%rdi, -0x8(%rbp)
+       8:      	popq	%rbp
+       9:      	retq
+
+Disassembly of section .text._ZNKSt14suspend_always11await_readyEv:
+
+0000000000000000 <_ZNKSt14suspend_always11await_readyEv>:
+       0:      	pushq	%rbp
+       1:      	movq	%rsp, %rbp
+       4:      	movq	%rdi, -0x8(%rbp)
+       8:      	xorl	%eax, %eax
+       a:      	andb	$0x1, %al
+       c:      	popq	%rbp
+       d:      	retq
+
+Disassembly of section .text._ZNKSt14suspend_always13await_suspendESt16coroutine_handleIvE:
+
+0000000000000000 <_ZNKSt14suspend_always13await_suspendESt16coroutine_handleIvE>:
+       0:      	pushq	%rbp
+       1:      	movq	%rsp, %rbp
+       4:      	movq	%rsi, -0x8(%rbp)
+       8:      	movq	%rdi, -0x10(%rbp)
+       c:      	popq	%rbp
+       d:      	retq
+
+Disassembly of section .text._ZNSt16coroutine_handleIN4Task12promise_typeEE12from_addressEPv:
+
+0000000000000000 <_ZNSt16coroutine_handleIN4Task12promise_typeEE12from_addressEPv>:
+       0:      	pushq	%rbp
+       1:      	movq	%rsp, %rbp
+       4:      	subq	$0x10, %rsp
+       8:      	movq	%rdi, -0x10(%rbp)
+       c:      	leaq	-0x8(%rbp), %rdi
+      10:      	callq	0x15 <_ZNSt16coroutine_handleIN4Task12promise_typeEE12from_addressEPv+0x15>
+      15:      	movq	-0x10(%rbp), %rax
+      19:      	movq	%rax, -0x8(%rbp)
+      1d:      	movq	-0x8(%rbp), %rax
+      21:      	addq	$0x10, %rsp
+      25:      	popq	%rbp
+      26:      	retq
+
+Disassembly of section .text._ZNKSt14suspend_always12await_resumeEv:
+
+0000000000000000 <_ZNKSt14suspend_always12await_resumeEv>:
+       0:      	pushq	%rbp
+       1:      	movq	%rsp, %rbp
+       4:      	movq	%rdi, -0x8(%rbp)
+       8:      	popq	%rbp
+       9:      	retq
+
+Disassembly of section .text._ZNK4Wait11await_readyEv:
+
+0000000000000000 <_ZNK4Wait11await_readyEv>:
+       0:      	pushq	%rbp
+       1:      	movq	%rsp, %rbp
+       4:      	movq	%rdi, -0x8(%rbp)
+       8:      	xorl	%eax, %eax
+       a:      	andb	$0x1, %al
+       c:      	popq	%rbp
+       d:      	retq
+
+Disassembly of section .text._ZN4Wait13await_suspendESt16coroutine_handleIvE:
+
+0000000000000000 <_ZN4Wait13await_suspendESt16coroutine_handleIvE>:
+       0:      	pushq	%rbp
+       1:      	movq	%rsp, %rbp
+       4:      	movq	%rsi, -0x8(%rbp)
+       8:      	movq	%rdi, -0x10(%rbp)
+       c:      	popq	%rbp
+       d:      	retq
+
+Disassembly of section .text._ZN4Wait12await_resumeEv:
+
+0000000000000000 <_ZN4Wait12await_resumeEv>:
+       0:      	pushq	%rbp
+       1:      	movq	%rsp, %rbp
+       4:      	movq	%rdi, -0x8(%rbp)
+       8:      	movq	-0x8(%rbp), %rax
+       c:      	movq	(%rax), %rax
+       f:      	popq	%rbp
+      10:      	retq
+
+Disassembly of section .text._ZN4Task12promise_type11return_voidEv:
+
+0000000000000000 <_ZN4Task12promise_type11return_voidEv>:
+       0:      	pushq	%rbp
+       1:      	movq	%rsp, %rbp
+       4:      	movq	%rdi, -0x8(%rbp)
+       8:      	popq	%rbp
+       9:      	retq
+
+Disassembly of section .text._ZN4Task12promise_type19unhandled_exceptionEv:
+
+0000000000000000 <_ZN4Task12promise_type19unhandled_exceptionEv>:
+       0:      	pushq	%rbp
+       1:      	movq	%rsp, %rbp
+       4:      	movq	%rdi, -0x8(%rbp)
+       8:      	popq	%rbp
+       9:      	retq
+
+Disassembly of section .text.__clang_call_terminate:
+
+0000000000000000 <__clang_call_terminate>:
+       0:      	pushq	%rbp
+       1:      	movq	%rsp, %rbp
+       4:      	callq	0x9 <__clang_call_terminate+0x9>
+       9:      	callq	0xe <__clang_call_terminate+0xe>
+
+Disassembly of section .text._ZN4Task12promise_type13final_suspendEv:
+
+0000000000000000 <_ZN4Task12promise_type13final_suspendEv>:
+       0:      	pushq	%rbp
+       1:      	movq	%rsp, %rbp
+       4:      	movq	%rdi, -0x8(%rbp)
+       8:      	popq	%rbp
+       9:      	retq
+
+Disassembly of section .text._ZN2ui4BaseD1Ev:
+
+0000000000000000 <_ZN2ui4BaseD1Ev>:
+       0:      	pushq	%rbp
+       1:      	movq	%rsp, %rbp
+       4:      	subq	$0x10, %rsp
+       8:      	movq	%rdi, -0x8(%rbp)
+       c:      	movq	-0x8(%rbp), %rdi
+      10:      	movq	%rdi, -0x10(%rbp)
+      14:      	movq	(%rip), %rsi            # 0x1b <_ZN2ui4BaseD1Ev+0x1b>
+      1b:      	callq	0x20 <_ZN2ui4BaseD1Ev+0x20>
+      20:      	movq	-0x10(%rbp), %rdi
+      24:      	addq	$0x10, %rdi
+      28:      	callq	0x2d <_ZN2ui4BaseD1Ev+0x2d>
+      2d:      	addq	$0x10, %rsp
+      31:      	popq	%rbp
+      32:      	retq
+
+Disassembly of section .text._ZN2ui4BaseD0Ev:
+
+0000000000000000 <_ZN2ui4BaseD0Ev>:
+       0:      	pushq	%rbp
+       1:      	movq	%rsp, %rbp
+       4:      	subq	$0x10, %rsp
+       8:      	movq	%rdi, -0x8(%rbp)
+       c:      	movq	-0x8(%rbp), %rdi
+      10:      	movq	%rdi, -0x10(%rbp)
+      14:      	callq	0x19 <_ZN2ui4BaseD0Ev+0x19>
+      19:      	movq	-0x10(%rbp), %rdi
+      1d:      	movl	$0x20, %esi
+      22:      	callq	0x27 <_ZN2ui4BaseD0Ev+0x27>
+      27:      	addq	$0x10, %rsp
+      2b:      	popq	%rbp
+      2c:      	retq
+
+Disassembly of section .text._ZTv0_n32_N2ui4BaseD1Ev:
+
+0000000000000000 <_ZTv0_n32_N2ui4BaseD1Ev>:
+       0:      	pushq	%rbp
+       1:      	movq	%rsp, %rbp
+       4:      	movq	%rdi, -0x8(%rbp)
+       8:      	movq	-0x8(%rbp), %rdi
+       c:      	movq	(%rdi), %rax
+       f:      	movq	-0x20(%rax), %rax
+      13:      	addq	%rax, %rdi
+      16:      	popq	%rbp
+      17:      	jmp	0x1c <_ZTv0_n32_N2ui4BaseD1Ev+0x1c>
+
+Disassembly of section .text._ZTv0_n32_N2ui4BaseD0Ev:
+
+0000000000000000 <_ZTv0_n32_N2ui4BaseD0Ev>:
+       0:      	pushq	%rbp
+       1:      	movq	%rsp, %rbp
+       4:      	movq	%rdi, -0x8(%rbp)
+       8:      	movq	-0x8(%rbp), %rdi
+       c:      	movq	(%rdi), %rax
+       f:      	movq	-0x20(%rax), %rax
+      13:      	addq	%rax, %rdi
+      16:      	popq	%rbp
+      17:      	jmp	0x1c <_ZTv0_n32_N2ui4BaseD0Ev+0x1c>
+
+Disassembly of section .text._ZN2ui3DotD1Ev:
+
+0000000000000000 <_ZN2ui3DotD1Ev>:
+       0:      	pushq	%rbp
+       1:      	movq	%rsp, %rbp
+       4:      	subq	$0x10, %rsp
+       8:      	movq	%rdi, -0x8(%rbp)
+       c:      	movq	-0x8(%rbp), %rdi
+      10:      	movq	%rdi, -0x10(%rbp)
+      14:      	leaq	(%rip), %rsi            # 0x1b <_ZN2ui3DotD1Ev+0x1b>
+      1b:      	callq	0x20 <_ZN2ui3DotD1Ev+0x20>
+      20:      	movq	-0x10(%rbp), %rdi
+      24:      	addq	$0x20, %rdi
+      28:      	callq	0x2d <_ZN2ui3DotD1Ev+0x2d>
+      2d:      	addq	$0x10, %rsp
+      31:      	popq	%rbp
+      32:      	retq
+
+Disassembly of section .text._ZN2ui3DotD0Ev:
+
+0000000000000000 <_ZN2ui3DotD0Ev>:
+       0:      	pushq	%rbp
+       1:      	movq	%rsp, %rbp
+       4:      	subq	$0x10, %rsp
+       8:      	movq	%rdi, -0x8(%rbp)
+       c:      	movq	-0x8(%rbp), %rdi
+      10:      	movq	%rdi, -0x10(%rbp)
+      14:      	callq	0x19 <_ZN2ui3DotD0Ev+0x19>
+      19:      	movq	-0x10(%rbp), %rdi
+      1d:      	movl	$0x30, %esi
+      22:      	callq	0x27 <_ZN2ui3DotD0Ev+0x27>
+      27:      	addq	$0x10, %rsp
+      2b:      	popq	%rbp
+      2c:      	retq
+
+Disassembly of section .text._ZNK2ui3Dot4areaEv:
+
+0000000000000000 <_ZNK2ui3Dot4areaEv>:
+       0:      	pushq	%rbp
+       1:      	movq	%rsp, %rbp
+       4:      	movq	%rdi, -0x8(%rbp)
+       8:      	xorps	%xmm0, %xmm0
+       b:      	popq	%rbp
+       c:      	retq
+
+Disassembly of section .text._ZThn16_N2ui3DotD1Ev:
+
+0000000000000000 <_ZThn16_N2ui3DotD1Ev>:
+       0:      	pushq	%rbp
+       1:      	movq	%rsp, %rbp
+       4:      	movq	%rdi, -0x8(%rbp)
+       8:      	movq	-0x8(%rbp), %rdi
+       c:      	addq	$-0x10, %rdi
+      10:      	popq	%rbp
+      11:      	jmp	0x16 <_ZThn16_N2ui3DotD1Ev+0x16>
+
+Disassembly of section .text._ZThn16_N2ui3DotD0Ev:
+
+0000000000000000 <_ZThn16_N2ui3DotD0Ev>:
+       0:      	pushq	%rbp
+       1:      	movq	%rsp, %rbp
+       4:      	movq	%rdi, -0x8(%rbp)
+       8:      	movq	-0x8(%rbp), %rdi
+       c:      	addq	$-0x10, %rdi
+      10:      	popq	%rbp
+      11:      	jmp	0x16 <_ZThn16_N2ui3DotD0Ev+0x16>
+
+Disassembly of section .text._ZThn16_NK2ui3Dot4areaEv:
+
+0000000000000000 <_ZThn16_NK2ui3Dot4areaEv>:
+       0:      	pushq	%rbp
+       1:      	movq	%rsp, %rbp
+       4:      	movq	%rdi, -0x8(%rbp)
+       8:      	movq	-0x8(%rbp), %rdi
+       c:      	addq	$-0x10, %rdi
+      10:      	popq	%rbp
+      11:      	jmp	0x16 <_ZThn16_NK2ui3Dot4areaEv+0x16>
+
+Disassembly of section .text._ZNK2ui5Shape4nameEv:
+
+0000000000000000 <_ZNK2ui5Shape4nameEv>:
+       0:      	pushq	%rbp
+       1:      	movq	%rsp, %rbp
+       4:      	movq	%rdi, -0x8(%rbp)
+       8:      	leaq	(%rip), %rax            # 0xf <_ZNK2ui5Shape4nameEv+0xf>
+       f:      	popq	%rbp
+      10:      	retq
+
+Disassembly of section .text._ZTv0_n32_N2ui3DotD1Ev:
+
+0000000000000000 <_ZTv0_n32_N2ui3DotD1Ev>:
+       0:      	pushq	%rbp
+       1:      	movq	%rsp, %rbp
+       4:      	movq	%rdi, -0x8(%rbp)
+       8:      	movq	-0x8(%rbp), %rdi
+       c:      	movq	(%rdi), %rax
+       f:      	movq	-0x20(%rax), %rax
+      13:      	addq	%rax, %rdi
+      16:      	popq	%rbp
+      17:      	jmp	0x1c <_ZTv0_n32_N2ui3DotD1Ev+0x1c>
+
+Disassembly of section .text._ZTv0_n32_N2ui3DotD0Ev:
+
+0000000000000000 <_ZTv0_n32_N2ui3DotD0Ev>:
+       0:      	pushq	%rbp
+       1:      	movq	%rsp, %rbp
+       4:      	movq	%rdi, -0x8(%rbp)
+       8:      	movq	-0x8(%rbp), %rdi
+       c:      	movq	(%rdi), %rax
+       f:      	movq	-0x20(%rax), %rax
+      13:      	addq	%rax, %rdi
+      16:      	popq	%rbp
+      17:      	jmp	0x1c <_ZTv0_n32_N2ui3DotD0Ev+0x1c>
+
+Disassembly of section .text._ZN4Task12promise_typeC2Ev:
+
+0000000000000000 <_ZN4Task12promise_typeC2Ev>:
+       0:      	pushq	%rbp
+       1:      	movq	%rsp, %rbp
+       4:      	movq	%rdi, -0x8(%rbp)
+       8:      	movq	-0x8(%rbp), %rax
+       c:      	movl	$0x0, (%rax)
+      12:      	popq	%rbp
+      13:      	retq
+
+Disassembly of section .text._ZN4Task12promise_type11yield_valueEi:
+
+0000000000000000 <_ZN4Task12promise_type11yield_valueEi>:
+       0:      	pushq	%rbp
+       1:      	movq	%rsp, %rbp
+       4:      	movq	%rdi, -0x8(%rbp)
+       8:      	movl	%esi, -0xc(%rbp)
+       b:      	movq	-0x8(%rbp), %rax
+       f:      	movl	-0xc(%rbp), %ecx
+      12:      	movl	%ecx, (%rax)
+      14:      	popq	%rbp
+      15:      	retq
+
+Disassembly of section .text._ZNSt16coroutine_handleIN4Task12promise_typeEE12from_promiseERS1_:
+
+0000000000000000 <_ZNSt16coroutine_handleIN4Task12promise_typeEE12from_promiseERS1_>:
+       0:      	pushq	%rbp
+       1:      	movq	%rsp, %rbp
+       4:      	subq	$0x10, %rsp
+       8:      	movq	%rdi, -0x10(%rbp)
+       c:      	leaq	-0x8(%rbp), %rdi
+      10:      	callq	0x15 <_ZNSt16coroutine_handleIN4Task12promise_typeEE12from_promiseERS1_+0x15>
+      15:      	movq	-0x10(%rbp), %rax
+      19:      	addq	$-0x10, %rax
+      1d:      	movq	%rax, -0x8(%rbp)
+      21:      	movq	-0x8(%rbp), %rax
+      25:      	addq	$0x10, %rsp
+      29:      	popq	%rbp
+      2a:      	retq
+
+Disassembly of section .text._ZNSt16coroutine_handleIN4Task12promise_typeEEC2Ev:
+
+0000000000000000 <_ZNSt16coroutine_handleIN4Task12promise_typeEEC2Ev>:
+       0:      	pushq	%rbp
+       1:      	movq	%rsp, %rbp
+       4:      	subq	$0x10, %rsp
+       8:      	movq	%rdi, -0x8(%rbp)
+       c:      	movq	-0x8(%rbp), %rdi
+      10:      	callq	0x15 <_ZNSt16coroutine_handleIN4Task12promise_typeEEC2Ev+0x15>
+      15:      	addq	$0x10, %rsp
+      19:      	popq	%rbp
+      1a:      	retq
+
+Disassembly of section .text._ZNSt16coroutine_handleIvEC2Ev:
+
+0000000000000000 <_ZNSt16coroutine_handleIvEC2Ev>:
+       0:      	pushq	%rbp
+       1:      	movq	%rsp, %rbp
+       4:      	movq	%rdi, -0x8(%rbp)
+       8:      	movq	-0x8(%rbp), %rax
+       c:      	movq	$0x0, (%rax)
+      13:      	popq	%rbp
+      14:      	retq
+
+Disassembly of section .text._ZN2ui4BaseD2Ev:
+
+0000000000000000 <_ZN2ui4BaseD2Ev>:
+       0:      	pushq	%rbp
+       1:      	movq	%rsp, %rbp
+       4:      	movq	%rdi, -0x8(%rbp)
+       8:      	movq	%rsi, -0x10(%rbp)
+       c:      	popq	%rbp
+       d:      	retq
+
+Disassembly of section .text._ZN2ui5SavedD2Ev:
+
+0000000000000000 <_ZN2ui5SavedD2Ev>:
+       0:      	pushq	%rbp
+       1:      	movq	%rsp, %rbp
+       4:      	movq	%rdi, -0x8(%rbp)
+       8:      	popq	%rbp
+       9:      	retq
+
+Disassembly of section .text._ZN2ui3DotD2Ev:
+
+0000000000000000 <_ZN2ui3DotD2Ev>:
+       0:      	pushq	%rbp
+       1:      	movq	%rsp, %rbp
+       4:      	subq	$0x20, %rsp
+       8:      	movq	%rdi, -0x8(%rbp)
+       c:      	movq	%rsi, -0x10(%rbp)
+      10:      	movq	-0x8(%rbp), %rdi
+      14:      	movq	%rdi, -0x18(%rbp)
+      18:      	movq	-0x10(%rbp), %rax
+      1c:      	movq	%rax, -0x20(%rbp)
+      20:      	addq	$0x10, %rdi
+      24:      	callq	0x29 <_ZN2ui3DotD2Ev+0x29>
+      29:      	movq	-0x20(%rbp), %rsi
+      2d:      	movq	-0x18(%rbp), %rdi
+      31:      	addq	$0x8, %rsi
+      35:      	callq	0x3a <_ZN2ui3DotD2Ev+0x3a>
+      3a:      	addq	$0x20, %rsp
+      3e:      	popq	%rbp
+      3f:      	retq

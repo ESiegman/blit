@@ -131,6 +131,14 @@ int main() {
     check("secret_delete", secret_delete("token:wokwi", &why) ? "yes" : why, "yes");
     check("secret_get: none", secret_get("token:wokwi", &got, &why) ? got : "none", "none");
 
+    // A Gitea's or a Forgejo's: one for each server, by its address.
+    check("a server's kept", server_token_keep("https://codeberg.org", token, &why) ? "yes" : why, "yes");
+    token_cache_clear();
+    check("read back, for that address", server_token("https://codeberg.org"), token);
+    check("not for the same host unencrypted, nor another", server_token("http://codeberg.org") + server_token("https://codeberg.org.example"), "");
+    check("a server's forgotten", server_token_forget("https://codeberg.org", &why) ? "yes" : why, "yes");
+    check("(none then)", server_token("https://codeberg.org"), "");
+
     check("the secret never in the stand-in's arguments", read(log).find(token) == std::string::npos ? "never" : "there", "never");
 
     ProcessSpec rm;

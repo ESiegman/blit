@@ -3,7 +3,8 @@
 // appbuild.cpp): SARIF 2.1 (each result at its first location, its rule as
 // the code, its related locations and code flows as notes), GCC's JSON
 // diagnostics (-fdiagnostics-format=json, and json-file; its children as
-// notes), else a log, read as a build's output is (BuildScan). Run on a
+// notes), a compiler's optimisation remarks (remarks.hpp; GCC's gzipped as it
+// writes them), else a log, read as a build's output is (BuildScan). Run on a
 // worker thread; nothing here knows about windows.
 #include <functional>
 #include <string>

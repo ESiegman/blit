@@ -479,6 +479,40 @@ is watched, the work that needs that device says who has it and does not
 start. Stop what you do not want back (Shift+F5, closing the tab) while it
 is lent, and it is not started again.
 
+### A board farm
+
+**Show the board farm** (`\ h : f`) lists the boards that several people
+share through [Labgrid](https://labgrid.readthedocs.io) or
+[Jumpstarter](https://jumpstarter.dev): each with its other names, whether
+it is free, yours or who has it, until when, and its tags. blit asks the
+farm's own program, `labgrid-client` or `jmp`, which must be installed and
+set up here; one that is not is named, and the other farm is listed all the
+same.
+
+- **s** reserves a free board, and releases yours. For one that somebody
+  else has it waits in line, in a terminal tab, until the board is yours.
+- **p** switches your board's power off and on, **c** opens its console in
+  a terminal tab.
+- **Enter** lists all that the board can do, *Write firmware to it…* among it: a
+  file from this machine is written the way the farm does it (Labgrid's
+  `bootstrap`, a Jumpstarter driver that has `flash`), and never while
+  something else of blit's uses the board.
+- **r** asks again; while the tab is on show it follows by itself.
+
+*Switch my farm board's power off and on* (`\ h : p`) and *Open my farm
+board's console* (`\ h : c`) do so from anywhere, for the board you have.
+Only a board that you have reserved can be switched or written to, and a
+Lua script can only once [hardware is
+armed](hardware-tests.md#only-while-armed) for scripts.
+
+Which Labgrid coordinator is `LG_COORDINATOR`'s to say, from the
+environment or the project's `.env`, or `blit.opt.farm.coordinator`'s
+(`"lab.example:20408"`). Jumpstarter is asked as `jmp login` left it, and a
+board is reserved for `blit.opt.farm.lease_minutes` (120). Its power and
+console are the drivers called `power` and `serial`, as its examples name
+them. A board on another machine that no farm shares is reached over ssh:
+see [On another machine](#on-another-machine).
+
 ### Scripts and tests on the board
 
 A Lua script can flash the board, talk to its port, measure its current and
@@ -2195,6 +2229,9 @@ an `id` (`"extended": true` for one of 29 bits that would fit 11) and up to
 | `"spi": "ftdi://ftdi:232h/1"`, `hz`, `mode`, `cs` | an FTDI cable, by the Python package `pyftdi` |
 | `"spi": {"command": ["my-spi", "--bus", "2"]}` | a program of your own, run for each transfer: given the bytes in hex, it prints those it read in hex. Only in a folder you trust |
 
+A packet that is not sent but looked for in [packet captures](files.md#the-projects-own-packets)
+has a UDP or TCP `port` in place of a `link`.
+
 A link is opened by the first packet sent on it and kept until the tab is
 closed. It is listed in the [Devices](#devices) tab, and a serial monitor,
 a flash or a debugger that needs the same port gets it. Opening a serial
@@ -3073,14 +3110,16 @@ SWO reader hasn't been tried on a board.
 ## One time cursor across tabs
 
 The tabs that show time share one time cursor, the time bus: a wave tab
-(a PPK2 recording among them), a trace tab, and a serial, RTT or
-semihosting monitor. Move the cursor in one, and every linked tab moves
+(a PPK2 recording among them), a trace tab, a [packet
+capture](files.md#packet-captures), and a serial, RTT or semihosting monitor. Move the cursor in one, and every linked tab moves
 to the same moment, each in its own time: a spike in the board's current
 marks the line the board printed just before it, and choosing a line in
 the monitor puts the current trace's cursor where that line came.
 
 - In a wave tab and a trace tab, the cursor is the tab's own (moved by
   the mouse or the keys as always).
+- In a packet capture, it is the packet chosen, or the last one that came
+  by the shared cursor's moment.
 - In a monitor, it is the line chosen: copy mode's cursor (**Copy mode
   in the terminal (Vim's keys over its lines)**), or the first line
   selected. Each line keeps the time it came by the host's clock, the
@@ -3094,7 +3133,7 @@ it is linked as it opens: a monitor, by its lines' times, and a PPK2
 recording, whose VCD says when its first sample was (a `$comment` with
 `unix_ns=` and the time in nanoseconds, which any tool's VCD may carry
 too). So are an instrument's logged readings, a scope's traces and the supply
-rails' log ([bench instruments](#bench-instruments-scpi)). So the current and the board's log line up with no setting. So
+rails' log ([bench instruments](#bench-instruments-scpi)). So the current and the board's log line up with no setting. So do a packet capture's, unless its device counted from when it started. So
 does a trace of system calls (strace's or fs_usage's, whose times are the
 wall clock's) and a bpftrace program's plot (see
 [system calls on a timeline](debug-and-profile.md#system-calls-on-a-timeline)).

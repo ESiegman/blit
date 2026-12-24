@@ -12,6 +12,7 @@ add_executable(blit
   apparchive.cpp
   apparraycmp.cpp
   appasm.cpp
+  appaudio.cpp
   appbinary.cpp
   appbinabi.cpp
   appbinsize.cpp
@@ -23,12 +24,14 @@ add_executable(blit
   appbuild.cpp
   appbusregs.cpp
   appcheckpoint.cpp
+  appconcept.cpp
   appcosim.cpp
   appcallorder.cpp
   appcan.cpp
   appcanreplay.cpp
   appcapture.cpp
   appbram.cpp
+  appexpand.cpp
   appflashlayout.cpp
   appchip.cpp
   appci.cpp
@@ -43,6 +46,7 @@ add_executable(blit
   appcommands_code.cpp
   appcommands_debug.cpp
   appcommands_docs.cpp
+  appcommands_edit.cpp
   appcommands_embedded.cpp
   appcommands_git.cpp
   appcommands_gpu.cpp
@@ -62,10 +66,13 @@ add_executable(blit
   appcrash.cpp
   appcompdefs.cpp
   appcxxmodules.cpp
+  appcxxlayout.cpp
   appcxxtools.cpp
   appcython.cpp
   appdebug.cpp
+  appbundle.cpp
   appdebugdata.cpp
+  appfarm.cpp
   appdebugview.cpp
   appdesktop.cpp
   appdesktopfeature.cpp
@@ -86,6 +93,7 @@ add_executable(blit
   appexport.cpp
   apppicturelink.cpp
   appsigsync.cpp
+  appspeed.cpp
   appdocs.cpp
   appdocsets.cpp
   appedit.cpp
@@ -114,8 +122,13 @@ add_executable(blit
   appfx.cpp
   appghactions.cpp
   appgit.cpp
+  appgitea.cpp
+  appgithub.cpp
+  appgithunk.cpp
   appgitlab.cpp
+  appgitabsorb.cpp
   appgitmore.cpp
+  apprangediff.cpp
   appgpu.cpp
   appgpukit.cpp
   apphdl.cpp
@@ -159,9 +172,11 @@ add_executable(blit
   appreference.cpp
   appsource.cpp
   applua.cpp
+  appluaask.cpp
   appheadless.cpp
   appmachine.cpp
   appmarkdown.cpp
+  appmessages.cpp
   appmatlab.cpp
   appmatlabui.cpp
   appmca.cpp
@@ -171,6 +186,7 @@ add_executable(blit
   apphandoff.cpp
   appmemmap.cpp
   appmisra.cpp
+  apprulecheck.cpp
   appmltbx.cpp
   appmutation.cpp
   appnav.cpp
@@ -197,8 +213,11 @@ add_executable(blit
   appregs.cpp
   appplots.cpp
   appplugin.cpp
+  appscriptdocs.cpp
+  appscriptmarks.cpp
   appppk2.cpp
   apppr.cpp
+  appprecision.cpp
   appprobe.cpp
   appprofile.cpp
   appprofiles.cpp
@@ -209,6 +228,7 @@ add_executable(blit
   apppyasync.cpp
   apppyconsole.cpp
   apppyimports.cpp
+  appregexengines.cpp
   apppython.cpp
   apppytools.cpp
   appqemu.cpp
@@ -225,6 +245,9 @@ add_executable(blit
   apposcilloscope.cpp
   apprails.cpp
   appscratch.cpp
+  appbookmarks.cpp
+  appmacros.cpp
+  appscriptdebug.cpp
   appsecboot.cpp
   appsecrets.cpp
   appserial.cpp
@@ -253,6 +276,7 @@ add_executable(blit
   appsvmatrix.cpp
   appsyntaxdiff.cpp
   appsysview.cpp
+  apppcap.cpp
   apptable.cpp
   apptabs.cpp
   apptargets.cpp
@@ -344,6 +368,7 @@ endforeach()
 add_custom_target(blit_embed_lists DEPENDS ${BLIT_EMBED_LISTS})
 add_dependencies(blit blit_embed_lists)
 target_include_directories(blit PRIVATE ${CMAKE_BINARY_DIR})
+target_include_directories(blit SYSTEM PRIVATE ${CMAKE_SOURCE_DIR}/third_party/openexr/external/zstd/lib)  # (chunkcodec.cpp: the zstd blit_openexr carries)
 target_link_libraries(blit PRIVATE blit_view blit_syntax blit_lsp blit_gpu blit_sign blit_sqlite blit_lexbor blit_microtex blit_openexr blit_archive blit_lua SDL3::SDL3)
 # Spelling on Linux: Hunspell (blit_hunspell) and its en_US dictionary.
 if(NOT APPLE)

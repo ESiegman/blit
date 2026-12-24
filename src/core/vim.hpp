@@ -279,10 +279,31 @@ public:
     // "* where there is a PRIMARY selection (Linux): else it is the clipboard, as "+ is.
     std::function<std::string()> primary_get;
     std::function<void(const std::string&)> primary_set;
+    // What a register holds.
+    struct Register {
+        std::string text;
+        bool linewise = false;
+        bool blockwise = false;  // a rectangle: its lines go side by side with the text, not between
+    };
     // Told of each yank (the clipboard history keeps them).
-    std::function<void(const std::string&, bool linewise)> on_yank;
+    std::function<void(const Register&)> on_yank;
+    // Told of each put (p, P, ]p, one over a selection ...), once it is made:
+    // what went in, the editor's save_point() before it, and how to make it
+    // again at the same place with something else (`fit`: lines moved to
+    // where that place is indented), the text there as it was before it.
+    using PutAgain = std::function<void(Editor& ed, const Register& what, bool fit)>;
+    std::function<void(const Editor& ed, u64 point, const std::shared_ptr<const Register>& what, PutAgain again)> on_put;
+    // [y and ]y: what was just put changed for the copy so many before it (or
+    // after). False: there is none, or nothing was just put.
+    std::function<bool(i64 by)> put_other;
     // A register given text (from the clipboard history): it and "" hold it.
-    void set_register(char name, std::string text, bool linewise);
+    void set_register(char name, std::string text, bool linewise, bool blockwise = false);
+    // The macros recorded (q), by name, each as its keys in Vim's notation;
+    // and one's keys put in place of what it had (none: it is forgotten).
+    // Line breaks in the keys are left out (a macro's Enter is <CR>). False,
+    // with why: they are not all keys a macro can hold; it is as it was.
+    std::vector<std::pair<char, std::string>> macros() const;
+    bool set_macro(char name, std::string_view keys, std::string* why);
     // The word that pairs with one at `at` (SystemVerilog's begin and end,
     // module and endmodule): % goes to where it starts.
     std::function<bool(u64 at, u64* to)> word_mate;
@@ -306,6 +327,9 @@ public:
     // g( on a statement), and the facts of the language's text that the
     // edits by structure go by (structedit.hpp; never null).
     std::function<bool(u64 at, std::vector<CodeStatements>*)> statements;
+    // The bytes that are one text of code with the one at `at` (a cell of a
+    // note's, whose code its prose is not); false: all of it.
+    std::function<bool(u64 at, u64* lo, u64* hi)> code_around;
     const CodeStyle* code = &code_style({});
     // The edits by structure as Normal mode's keys do them, for a caller
     // with no modes: g) and g( (count places on), g| (a list split or
@@ -432,11 +456,6 @@ private:
         bool keep_column = false;  // an up or down move: the column wanted stays as it was
         bool jump = false;         // a long way: where it started is worth going back to (<C-o>)
     };
-    struct Register {
-        std::string text;
-        bool linewise = false;
-        bool blockwise = false;  // a rectangle: its lines go side by side with the text, not between
-    };
     enum Await : u8 { kNothing, kFindChar, kReplaceChar, kRegisterName, kMarkSet, kMarkJump, kMacroStart, kMacroPlay, kObject, kPrefixG, kPrefixZ, kPrefixWindow, kInsertRegister, kPrefixBracket, kInsertLiteral, kSurroundAdd, kSurroundName, kSurroundDelete, kSurroundChange, kSurroundChangeTo, kJumpChars, kPrefixGr, kExprRegister };
 
     u32 normal_key(Editor& ed, const VimKey& k);
@@ -467,6 +486,9 @@ private:
     void operate_lines(Editor& ed, char op, u64 line0, u64 line1, bool keep_column = false);
     bool commented(const Editor& ed, u64 line) const;
     void put(Editor& ed, bool before, u32 count, bool then_after = false, bool reindent = false);
+    void put_in(Editor& ed, const Register& r, bool before, u32 count, bool then_after, bool reindent, bool fit);
+    void put_over(Editor& ed, u64 lo, u64 hi, bool linewise, const Register& r, bool fit);
+    void put_told(Editor& ed, u64 point, const std::shared_ptr<const Register>& what, PutAgain again);
     void enter_insert(Editor& ed, u32 count, Mode mode = kInsert);
     void leave_insert(Editor& ed);
     bool drop_indent(Editor& ed, u64 at);

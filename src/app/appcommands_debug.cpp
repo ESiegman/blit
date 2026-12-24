@@ -11,15 +11,19 @@
 #include "appcommands.hpp"
 #include "apppanel.hpp"
 #include "debugger.hpp"
+#include "appbundle.hpp"
 #include "appdebug.hpp"
 #include "appdebugdata.hpp"
+#include "appprecision.hpp"
 #include "appnotebook.hpp"
 #include "apppytools.hpp"
+#include "appscriptdebug.hpp"
 
 namespace blit {
 
 BLIT_COMMANDS(Debug, 2000) {
-    cmds.own("Save the debug state as a bundle to share\xE2\x80\xA6", {}, [this] { debug().bundle(); });
+    cmds.own("Save the debug state as a bundle to share\xE2\x80\xA6", {}, [this] { bundles().save(); });
+    cmds.own("Open a debug bundle\xE2\x80\xA6", {}, [this] { bundles().choose(); });
     cmds.own("Show the value at the cursor", {}, [this] { debug().value_at_cursor(); });
     cmds.own("Plot the array at the cursor", {}, [this] { debug().value_plot(); });
     cmds.own("Show the array at the cursor as a picture", {}, [this] { debug().array_picture(); });
@@ -28,9 +32,16 @@ BLIT_COMMANDS(Debug, 2000) {
     cmds.own("Show the threads by stack and their locks", {}, [this] { debug().threads_show(); });
     cmds.own("Record the order threads take locks (on or off)", {}, [this] { debug_data().locks_record(); });
     cmds.own("Show the order threads take locks", {}, [this] { debug_data().locks_show(); });
+    cmds.own("Find the lines that lose precision", {}, [this] { precision().find(false); });
+    cmds.own("Find the lines that lose precision with\xE2\x80\xA6", {}, [this] { precision().find(true); });
+    cmds.own("Stop the precision check", {}, [this] { precision().stop(); });
+    cmds.own("Show the lines that lose precision", {}, [this] { precision().show(); });
+    cmds.own("Follow a bad result to its cause", {}, [this] { precision().follow(); });
     cmds.own("Show the vector registers", {}, [this] { debug_data().vectors_show(); });
     cmds.own("Show what the log points say", {}, [this] { debug_data().logs_show(); });
     cmds.own("Plot the log points' numbers", {}, [this] { debug_data().logs_plot(); });
+    cmds.own("Debug init.lua and the plugins", {}, [this] { script_debug().start(); });
+    cmds.own("Show the scripts' events as they happen", {}, [this] { script_debug().events_show(); });
     cmds.own("Start or continue debugging", {key(SDLK_F5)}, [this] { debug().start(); });
     cmds.own("Stop debugging", {key(SDLK_F5, kS)}, [this] { dbg().debug_command("stop"); });
     cmds.own("Restart debugging", {key(SDLK_F5, kP | kS)}, [this] { dbg().debug_restart(); });

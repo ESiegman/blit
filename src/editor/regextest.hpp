@@ -10,6 +10,8 @@
 
 namespace blit {
 
+inline constexpr size_t kRegexMost = 2000;  // the most matches listed
+
 struct PyReGroup {
     std::string name;            // "" when it has none
     long start = -1, end = -1;   // bytes; -1: the group took no part
@@ -28,10 +30,13 @@ struct PyReRun {
 // The Python that reads the pattern and the text from the files named by
 // argv[1] and argv[2] and prints each match ("m START END", then "g NAME
 // START END" for each group; "e POS MESSAGE" when it will not compile).
-std::string regex_script(size_t most = 2000);
+std::string regex_script(size_t most = kRegexMost);
 PyReRun regex_parse(std::string_view out);
 // The page: the pattern, the count, each match with its line (from
 // `first_line`, linked into `path` when there is one) and groups.
+std::string regex_matches_table(const PyReRun& r, std::string_view text, const std::string& path, u32 first_line);  // (only its table of matches)
+std::string regex_cell(std::string_view s);  // text as a cell of a table has it: its breaks said, a long one cut
+std::string regex_escaped(std::string_view s);  // words of an engine's as Markdown's own text
 std::string regex_markdown(const PyReRun& r, std::string_view pattern, std::string_view text, const std::string& path, u32 first_line);
 
 }  // namespace blit

@@ -192,9 +192,9 @@ public:
     bool on_primary() const { return active_ < 0 || active_ == primary_at_; }
 
     // Ranges kept in step with the text (a snippet's tab stops): an insert
-    // before one moves it, one at its end or inside it makes it longer, one
-    // at its start moves it on (unless it is `sticky`, the stop being
-    // filled in, which then takes it); what is taken out of one is gone from
+    // before one moves it, one inside it makes it longer, and one at its start
+    // or its end is the `sticky` one's, the stop being filled in (an empty one
+    // there stays before it if it comes before it in the list); what is taken out of one is gone from
     // it. An undo or a redo, or opening a file, drops them all.
     struct Span {
         u64 a = 0, b = 0;
@@ -368,6 +368,15 @@ public:
         if (!undo_.empty()) undo_.back().sealed = true;
         undo_trim();
     }
+
+    // The edits made since save_point() gave `point`, taken out as if they
+    // had never been made (not undone: there is nothing to redo), the cursor
+    // back where it was, and a group begun that goes on with the step they
+    // were part of: what is made in their place, then end_group(), is undone
+    // with the rest of that step, or as one step of its own. (A paste changed
+    // for another.) False: nothing done, no group begun; they are not the
+    // last edits made any more.
+    bool retake(u64 point);
 
     // The undo tree. An edit made after some undos does not lose what was
     // undone: those steps are kept as a branch, from the place they forked

@@ -340,6 +340,57 @@ private:
         callouts_.pop_back();
     }
 
+    // A word that says something of a task, put in it: how many of its
+    // bytes do (not a full stop after it). 0: it is a word like any other,
+    // as is a second one of its kind.
+    static u32 task_word(std::string_view w, NoteTask* t) {
+        const size_t colon = w.find(':');
+        if (colon == kNone) return 0;
+        const std::string_view name = w.substr(0, colon);
+        w = w.substr(0, w.find_last_not_of(".,;:)!") + 1);
+        if (w.size() <= colon + 1) return 0;
+        const std::string_view says = w.substr(colon + 1);
+        NoteTaskWord::Kind kind = NoteTaskWord::kDue;
+        if (name == "due") {
+            if (!t->due.empty() || !note_date(says)) return 0;
+            t->due = says;
+        } else if (name == "every" || name == "after") {
+            if (!t->repeat.empty() || !note_repeat(w)) return 0;
+            t->repeat = w;
+            kind = NoteTaskWord::kRepeat;
+        } else if (name == "done") {
+            if (!t->last.empty() || !note_date(says)) return 0;
+            t->last = says;
+            kind = NoteTaskWord::kLast;
+        } else if (name == "streak") {
+            if (t->streak >= 0 || says.size() > 6 || !std::ranges::all_of(says, digit)) return 0;
+            t->streak = 0;
+            for (const char c : says) t->streak = t->streak * 10 + (c - '0');
+            kind = NoteTaskWord::kStreak;
+        } else if (name == "id") {
+            if (!t->id.empty() || !task_id(says)) return 0;
+            t->id = says;
+            kind = NoteTaskWord::kId;
+        } else if (name == "needs") {
+            const std::vector<std::string_view> ids = str_split(says, ',');
+            if (!std::ranges::all_of(ids, task_id)) return 0;
+            t->needs.insert(t->needs.end(), ids.begin(), ids.end());
+            kind = NoteTaskWord::kNeeds;
+        } else if (name == "effort") {
+            if (t->effort || !note_effort(says)) return 0;
+            t->effort = note_effort(says);
+            kind = NoteTaskWord::kEffort;
+        } else {
+            return 0;
+        }
+        t->words.push_back({kind, 0, 0});
+        return static_cast<u32>(w.size());
+    }
+    // (A letter of any language, a digit, or one of -_./)
+    static bool task_id(std::string_view s) {
+        return !s.empty() && std::ranges::all_of(s, [](char c) { return alpha(c) || digit(c) || static_cast<unsigned char>(c) >= 0x80 || c == '-' || c == '_' || c == '.' || c == '/'; });
+    }
+
     void task(std::string_view body, u32 indent) {
         NoteTask t;
         t.line = line_;
@@ -348,15 +399,18 @@ private:
         t.done = body[1] != ' ';
         const std::string_view s = str_trim(body.substr(3));
         t.text = s;
-        for (size_t at = s.find("due:"); at != kNone; at = s.find("due:", at + 4)) {
-            const size_t end = at + 14;
-            if (at > 0 && s[at - 1] != ' ' && s[at - 1] != '\t') continue;
-            if (!note_date(s.substr(at + 4, 10)) || (end < s.size() && !std::strchr(" \t.,;:)!", s[end]))) continue;
-            t.due = s.substr(at + 4, 10);
-            const std::string_view before = str_trim_right(s.substr(0, at)), after = end < s.size() ? s.substr(end) : std::string_view();
-            const std::string_view more = str_trim_left(after);
-            t.text = std::string(before) + (!before.empty() && more.size() != after.size() ? " " : "") + std::string(more);
-            break;
+        t.end = s.empty() ? t.mark + 2 : place(s) + static_cast<u32>(s.size());
+        for (size_t at = 0, end = 0; at < s.size(); at = end) {
+            at = s.find_first_not_of(" \t", at);
+            if (at == kNone) break;
+            end = std::min(s.find_first_of(" \t", at), s.size());
+            if (const u32 n = task_word(s.substr(at, end - at), &t)) t.words.back().from = place(s) + static_cast<u32>(at), t.words.back().to = t.words.back().from + n;
+        }
+        // (Taken out of what it says, from the last back, and the space before each.)
+        for (size_t i = t.words.size(); i-- > 0;) {
+            const size_t at = t.words[i].from - place(s), end = t.words[i].to - place(s);
+            const std::string_view before = str_trim_right(std::string_view(t.text).substr(0, at)), after = std::string_view(t.text).substr(end), more = str_trim_left(after);
+            t.text = std::string(before) + (!before.empty() && more.size() != after.size() && !more.empty() ? " " : "") + std::string(more);
         }
         note_.tasks.push_back(std::move(t));
     }
@@ -837,6 +891,24 @@ std::string note_cell_code(std::string_view text, const NoteCell& cell) {
     return out;
 }
 
+std::vector<u32> note_cell_cuts(std::string_view text, const NoteCell& cell) {
+    std::vector<u32> out;
+    std::string_view code = text.substr(std::min<size_t>(cell.from, text.size()), cell.to - cell.from);
+    for (u32 line = cell.line + 1; line < cell.end - (cell.closed ? 1 : 0); ++line) {
+        const size_t nl = code.find('\n');
+        const std::string_view l = code.substr(0, nl);
+        code = nl == kNone ? std::string_view() : code.substr(nl + 1);
+        size_t at = 0;
+        quote_marks(l, cell.quote, 3 + cell.indent, &at);
+        for (u32 col = 0; at < l.size() && (l[at] == ' ' || l[at] == '\t'); ++at) {
+            col += l[at] == ' ' ? 1 : 4 - col % 4;
+            if (col > cell.indent) break;
+        }
+        out.push_back(static_cast<u32>(at));
+    }
+    return out;
+}
+
 bool note_file(std::string_view path) {
     const std::string_view name = path_base(path);
     return name.size() > 3 && name[0] != '.' && str_lower(name.substr(name.size() - 3)) == ".md";
@@ -846,6 +918,91 @@ std::string_view note_title(std::string_view path) {
     std::string_view name = path_base(path);
     if (note_file(path)) name.remove_suffix(3);
     return name;
+}
+
+std::optional<NoteRepeat> note_repeat(std::string_view word) {
+    const std::string all = str_lower(word);
+    std::string_view s = all;
+    NoteRepeat r;
+    r.after = s.starts_with("after:");
+    if (!r.after && !s.starts_with("every:")) return std::nullopt;
+    s.remove_prefix(6);
+    static constexpr std::string_view kDays[] = {"sunday", "monday", "tuesday", "wednesday", "thursday", "friday", "saturday"};
+    if (!r.after) {
+        if (s == "weekday" || s == "weekdays") r.days = 0b0111110;
+        else
+            for (const std::string_view name : str_split(s, ',')) {
+                const auto* const d = std::ranges::find_if(kDays, [&](std::string_view day) { return name == day || name == day.substr(0, 3); });
+                if (d == std::end(kDays)) {
+                    r.days = 0;
+                    break;
+                }
+                r.days = static_cast<u8>(r.days | 1u << (d - std::begin(kDays)));
+            }
+        if (r.days) {
+            r.unit = NoteRepeat::kNamed;
+            return r;
+        }
+    }
+    const auto number = [&](size_t most) -> std::optional<u32> {
+        u32 v = 0;
+        size_t n = 0;
+        for (; n < s.size() && digit(s[n]); ++n)
+            if (n < most) v = v * 10 + static_cast<u32>(s[n] - '0');
+        if (n == 0 || n > most || v == 0) return std::nullopt;
+        s.remove_prefix(n);
+        return v;
+    };
+    if (!s.empty() && digit(s[0])) {
+        const std::optional<u32> n = number(3);
+        if (!n) return std::nullopt;
+        r.n = *n;
+    }
+    static constexpr std::string_view kUnits[] = {"day", "week", "month", "year"};
+    size_t u = 0;
+    while (u < std::size(kUnits) && !s.starts_with(kUnits[u])) ++u;
+    if (u == std::size(kUnits)) return std::nullopt;
+    s.remove_prefix(kUnits[u].size());
+    if (s.starts_with('s')) s.remove_prefix(1);
+    r.unit = static_cast<NoteRepeat::Unit>(u);
+    if (!r.after && u >= NoteRepeat::kMonth && s.starts_with('@')) {
+        s.remove_prefix(1);
+        const std::optional<u32> on = number(2);
+        if (!on || *on > 31) return std::nullopt;
+        r.on = *on;
+    }
+    if (!s.empty()) return std::nullopt;
+    return r;
+}
+
+u32 note_effort(std::string_view s) {
+    // (In hundredths of a minute, as "1.25h" may be.)
+    u32 sum = 0;
+    for (bool hours = false; !s.empty();) {
+        u32 v = 0, part = 0;
+        size_t n = 0;
+        for (; n < s.size() && digit(s[n]); ++n)
+            if (n < 4) v = v * 10 + static_cast<u32>(s[n] - '0');
+        if (n == 0 || n > 4) return 0;
+        s.remove_prefix(n);
+        if (s.starts_with('.')) {
+            for (n = 1; n < s.size() && digit(s[n]); ++n)
+                if (n < 3) part += static_cast<u32>(s[n] - '0') * (n == 1 ? 10 : 1);
+            if (n == 1 || n > 3) return 0;
+            s.remove_prefix(n);
+        }
+        if (s.starts_with('h') && !hours) {
+            sum += (v * 100 + part) * 60;
+            hours = true;
+            s.remove_prefix(1);
+        } else if (s == "m" || s == "min") {
+            sum += v * 100 + part;
+            break;
+        } else {
+            return 0;
+        }
+    }
+    return (sum + 50) / 100;
 }
 
 bool note_date(std::string_view s) {

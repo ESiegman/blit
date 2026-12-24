@@ -1,0 +1,6 @@
+/p/src/parse.c:19:9: error: Array 'line[64]' accessed at index 64, which is out of bounds. [arrayIndexOutOfBounds]
+/p/src/ring.cpp:7:7: style: Exception should be caught by reference. [catchExceptionByValue]
+/p/include/ring.hpp:11:17: error: Using iterator to member container 'slots' that may be invalid. [invalidContainer]
+/p/include/ring.hpp:9:30: note: Iterator to container is created here.
+/p/include/ring.hpp:10:15: note: After calling 'push_back', iterators or references to the container's data may be invalid .
+/p/include/ring.hpp:11:17: note: Using iterator to member container 'slots' that may be invalid.

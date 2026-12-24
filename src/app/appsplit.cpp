@@ -15,6 +15,7 @@
 #include "applsp.hpp"
 #include "appserial.hpp"
 #include "appremote.hpp"
+#include "appbookmarks.hpp"
 #include "appdired.hpp"
 #include "apprefactor.hpp"
 #include "appnotebook.hpp"
@@ -185,7 +186,7 @@ void App::focus_pane(Pane* p) {
     if (pane_->doc) vim_attach();
 }
 
-void App::forget_doc(const Doc* d) {
+void App::forget_doc(Doc* d) {
     layout_doc_gone(*d);  // (where it was, for a split brought back with it)
     undo_keep(*d);  // (its undo history kept for its file, if it is saved)
     remote().forget(d->id);  // (a save of it to another machine under way: it takes its own copy of the text)
@@ -196,6 +197,7 @@ void App::forget_doc(const Doc* d) {
     wrap_forget(*d);     // (and the soft wrap maps made for it)
     if (d->nb) notebooks().forget(*d);  // (a notebook's kernel ends)
     build_forget(d->id);  // (a run of a task's: no longer the Build tab's)
+    bookmarks().doc_closed(*d);  // (its bookmarks as its file has them)
     modal().doc_closed(*d);   // (its marks kept by its file)
     dired().forget(*d);     // (a folder's tab: its lines no longer kept)
     refactors().forget(*d); // (a preview put aside: whoever waits for it told)

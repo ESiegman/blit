@@ -91,6 +91,8 @@ have the details.
 - A mapping's right-hand side is keys or a function (no `<expr>`
   mappings). Marks stay on their line and column when the text around
   them changes.
+- A breakpoint in a `blit.debug.view` function does not stop: the debug
+  console says so ([Debugging scripts](plugins.md#debugging-scripts)).
 - Floating boxes (`blit.ui.float`) never take the keyboard; a script that
   needs keys uses `blit.ui.select`, `blit.ui.input` or a panel
   ([Panels, buttons and the menu](plugins.md#panels-buttons-and-the-menu)).
@@ -130,10 +132,13 @@ may differ from it in a way the stand-in does not show.
 | Verilator profiling, FuseSoC | Verilator 5.032 (gprof, `verilator_profcfunc`, `verilator_gantt`), FuseSoC 2.4.7 | Dec 2026 | The profile read; FuseSoC's file lists matched and the configuration built and run |
 | C++20 modules, PGO, SPICE | clang 21 with CMake 4.2, GCC's PGO, ngspice 45.2 | Dec 2026 | The modules built, PGO's whole path, a netlist run |
 | Compiler definition files | LLVM 22.1.8's RISC-V and MSP430 (`llvm-tblgen` 22), GCC 16.2's riscv and msp430 | Dec 2026 | `ADDI`, `VADD_V`, `ADD16rr`, `add<mode>3` and others followed from their definition to the generated code and back, and expanded |
+| Binary messages | Kaitai Struct's compiler 0.11 with its JavaScript runtime, protobuf 7.37 for Python, cbor2 6.3, msgpack 1.2 | Dec 2026 | A PNG, ZIP, ELF, GIF, BMP, JPEG, ICO, WAV, gzip, DER and SQLite file read by Kaitai's own descriptions with the same values; random CBOR and MessagePack the same as those libraries'; a Protocol Buffers message with and without its `.proto` |
 | KiCad schematics | kicad-cli 9.0.8, KiCad 9's symbol libraries | Dec 2026 | The nets blit reads match kicad-cli's |
 | KiCad linked | KiCad 9.0.8's schematic and PCB editors, on Linux; files saved by KiCad 10.0.6 | Dec 2026 | Nets, parts and pins lit both ways, by its editors' ports and by its API; a signal followed over the KiCad 10 files |
 | Devicetrees | Zephyr 4.4's boards, 13 boards and an overlay of Linux 6.12, a tree compiled by dtc 1.7, a build folder made by Zephyr 4.4's CMake | Dec 2026 | Read without a wrong problem; the pins of STM32, nRF, i.MX, Rockchip, Raspberry Pi and others named as their sources name them |
 | ABI checks | libabigail 2.4, abi-dumper 1.2, abi-compliance-checker 2.3, on Linux | Dec 2026 | A C++ and a C library compared with an older version by both: functions removed, fields moved, what is only new |
+| Rule checks, CERT C and C++ | semgrep 1.190, Opengrep 1.12, ast-grep 0.51, clang-tidy 23.1, cppcheck 2.13, on Linux | Dec 2026 | Findings of all five under their rules, waived by the comment each reads; no network connection opened by any (strace) |
+| Lines that lose precision | Herbgrind (Valgrind 3.15) and Verrou 2.7.0, on Linux x86-64 | Dec 2026 | The smaller root of a quadratic: the subtraction that cancels found by both, and the results it spoils led back to it and to the `sqrt` before it (`tests/precision` is these runs) |
 | Mutation testing | mutmut 3.10, a StrykerJS 9 report | Dec 2026 | Surviving mutants shown at their lines |
 | CPU energy | perf 7.0, with and without permission | Dec 2026 | perf's output read (the machine's RAPL counter read 0, so no real figure yet) |
 
@@ -145,7 +150,7 @@ probe, Lauterbach, Keil and IAR.
 Newer features met only stand-ins so far: rr recordings, the RP2040 and
 RP2350 PIO tab on a real board, arduino-cli and mpremote, SymbiYosys
 counterexamples explained, Vitis HLS, Bambu, VIO, Triton, rocprofv3 across ranks,
-nvc and vhdl_ls, probes on a real board, glab and GitLab, latexmk, Typst,
+nvc and vhdl_ls, probes on a real board, glab and GitLab, Gitea and Forgejo (recorded answers), latexmk, Typst,
 texlab and tinymist, git calling blit as its difftool and mergetool,
 esptool's `read_flash`, CAN tools, predictive echo over a real connection,
 imgtool and MCUboot slots, device updates over SMP, flash wear and crash dumps read off a board's flash, SCPI instruments (oscilloscope captures and

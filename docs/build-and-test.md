@@ -4,7 +4,7 @@ The Build tab runs the folder's tasks and reads what they print into problems. R
 
 On this page:
 
-- [Building](#building): [Where a file came from](#where-a-file-came-from) · [Builds in the Tcl console's Vivado](#builds-in-the-tcl-consoles-vivado) · [Patterns of your own](#patterns-of-your-own) · [Problems from a file](#problems-from-a-file) · [The folder's own tasks](#the-folders-own-tasks) · [Run configurations](#run-configurations) · [Another editor's tasks and launch configurations](#another-editors-tasks-and-launch-configurations)
+- [Building](#building): [Where a file came from](#where-a-file-came-from) · [Builds in the Tcl console's Vivado](#builds-in-the-tcl-consoles-vivado) · [Patterns of your own](#patterns-of-your-own) · [Problems from a file](#problems-from-a-file) · [The folder's own tasks](#the-folders-own-tasks) · [Tasks that need others, and services](#tasks-that-need-others-and-services) · [Run a task again when files change](#run-a-task-again-when-files-change) · [Build in a clean environment](#build-in-a-clean-environment) · [just and pixi](#just-and-pixi) · [Run configurations](#run-configurations) · [Another editor's tasks and launch configurations](#another-editors-tasks-and-launch-configurations)
 - [Tests](#tests): [A failure as a diff](#a-failure-as-a-diff) · [Expected files](#expected-files) · [In the tab](#in-the-tab) · [Until it fails](#until-it-fails) · [Stress a test](#stress-a-test) · [Locate the fault](#locate-the-fault) · [The lines only one test runs](#the-lines-only-one-test-runs) · [Property-based tests](#property-based-tests) · [Reduce a failure](#reduce-a-failure) · [Mutation testing](#mutation-testing) · [Fuzzing](#fuzzing)
 - [New projects](#new-projects): [Verilog without a board](#verilog-without-a-board) · [The boards' kinds](#the-boards-kinds) · [Libraries are looked up, not ticked from a list of a few](#libraries-are-looked-up-not-ticked-from-a-list-of-a-few) · [vcpkg in a project](#vcpkg-in-a-project)
 
@@ -18,7 +18,8 @@ make (with its targets), autotools and Ninja for C, C++ and HIP,
 or pip for Python (its `.venv`, `pytest` when there are tests, `python -m`
 for a package with a `__main__`, and `uv run --script` for a script with
 PEP 723's `# /// script` block, which names its own dependencies), and
-[Cargo](rust.md#building-and-running) for Rust. Other languages' build systems are
+[Cargo](rust.md#building-and-running) for Rust, and the tasks of two task
+runners, [just and pixi](#just-and-pixi). Other languages' build systems are
 init.lua's to add, with `blit.build.add` (below). A build preset whose
 folder has not been configured yet (a fresh clone) configures it first
 (`cmake --preset debug && cmake --build --preset debug`). Its folder may
@@ -60,6 +61,9 @@ terminal would (a tool's own way to stop, which lets go of a probe), and
 a second Stop kills one that will not end. Its tab stays, with what it
 wrote and the problems found in it, and says `[stopped after 4.2 s]`;
 its row says "stopped", and a run that was stopped is not a failure.
+With several runs going, **Stop a running task…** (`\rq`) lists them and
+stops the one you pick; Delete on the row of a running long task stops
+that one.
 
 When a run ends while blit is behind another window, the system says so
 in a notification: the task's name, and "Done in 3.2 s" or "Failed with
@@ -638,6 +642,9 @@ are the Build tab's first tasks, under **Tasks**:
   environment, on top of blit's; `problems`: the patterns its output is
   read with, as a task's (above).
 - `long`: see below.
+- `needs`, `service`, `ready`:
+  [what runs first](#tasks-that-need-others-and-services); `watch`:
+  [the files it is run again for](#run-a-task-again-when-files-change).
 - `kind`: the kind of work it is: `flash`, `program` (an FPGA),
   `synthesis`, `simulation` or `gpu-profile`, shown on its row before its
   command (and given to `BuildStart` and `BuildDone`). A task whose
@@ -686,6 +693,131 @@ blit.on("BuildDone", { pattern = "Flash" }, function(e)
 end)
 ```
 
+### Tasks that need others, and services
+
+`"needs"` names the tasks that run before this one, in order, each with
+what it needs itself; if one fails, the rest do not run. A task that two
+others need runs once. A **service** is a task that goes on running
+(a server, a database, a simulator that listens): what needs it does not
+wait for its end but for its answer.
+
+```json
+{ "tasks": [
+  { "label": "Migrate", "command": "./migrate.sh", "needs": ["Database"] },
+  { "label": "Database", "command": "postgres -D data", "service": true,
+    "ready": { "port": 5432 } },
+  { "label": "Server", "command": "python3 -m http.server 8080",
+    "ready": { "url": "http://localhost:8080/", "timeout": 20 } },
+  { "label": "Test", "command": "pytest tests/api", "needs": ["Migrate", "Server"] }
+] }
+```
+
+`"ready"` says when a service answers (a task with a `ready` is a service
+without saying so). All that it names must hold:
+
+- `port`: something accepts connections on that port of the machine.
+- `url`: a request to it succeeds (asked with `curl`; its certificate is
+  not checked).
+- `command`: a line for the shell, run again and again, ends well
+  (`pg_isready`).
+- `output`: a regular expression that a line of its output matches.
+- `file`: that file exists.
+- `timeout`: how many seconds it has (60).
+
+A service with no `ready` counts as ready as soon as it has started.
+
+Running **Test** above starts the database, waits for its port, runs
+Migrate, starts the server, waits for its answer, and then runs the tests.
+The services' rows say "starting…" and "ready" with their time, the
+task's row "waits for Server", and the Run button "■ Server, then Test".
+A service has an output tab of its own, as a long task has, and is left
+running: the next task that needs it uses it as it is. One whose port
+answers already (you started it in a terminal) is used too, and blit says
+so. If a service ends or does not answer in time, blit says which and why,
+and what needs it is not started. Stop, or another task run meanwhile,
+calls the waiting off. Stop ends a service without asking first, however
+long it has run.
+
+A run configuration (below) takes `"needs"` too, so that F5 or Profile
+starts the server its program talks to. On another machine the services
+run, and are asked, there.
+
+### Run a task again when files change
+
+**Rerun a task when files change…** (`\rA`) asks which task, then which
+files: globs apart by blanks, `**/*.py` for the file in front's kind unless
+the task has a `"watch"` list of its own:
+
+```json
+{ "label": "Test", "command": "pytest -q", "watch": ["src/**/*.py", "tests/", "!src/gen/"] }
+```
+
+`*` is any part of a name, `**/` any folders, `{c,h}` either, a folder's
+name all that is in it, and a glob after `!` leaves files out. From then
+on the task runs once each time one of them changes, whoever changed it
+(blit, a formatter, git). Saves that come together (Save all, a branch
+switched) are one run, a quarter of a second after the last of them; files
+that change while the task runs give one more run after it. A service is
+started afresh instead. A file written again with the text it last
+ran for is no change.
+
+Its row says "reruns on" and the globs. **Stop rerunning a task when files
+change…** (`\rX`) ends it, and so does quitting. A task that itself writes
+a new version of a file it is watched by would never rest: after five runs
+in a row that set themselves off, blit stops it and says which file it was.
+Folders that tools fill (`.git`, `node_modules`, `.venv`, `target` and such)
+are not watched unless a glob names them.
+
+### Build in a clean environment
+
+A build can work only because of your shell: a program in `~/bin`, a
+`CPATH` in a `.zshrc`, a file from an earlier build that git ignores. **Build
+in a clean environment** (`\rk`) builds what the Run button builds the way
+another machine would, and **Run a task in a clean environment…** (`\rK`)
+does it for any task, a test for example:
+
+- The project is copied to a temporary folder without what git ignores, with
+  your files as they are now, saved but not committed. (With no git, without
+  build folders and object files.) The copy is removed after the run, and
+  your project is not touched.
+- The PATH is the system's own, with `/usr/local/bin` and Homebrew's folder.
+- Of your shell's variables only the few that every program expects are
+  there (`HOME`, `LANG`, `TERM`, the proxies'), and those the project itself
+  sets: `.blit/env`, direnv's and mise's.
+- The build starts from nothing: a CMake or Meson project is configured
+  first, and the tasks it needs run in the copy too. Its services are
+  started as usual.
+
+When it fails, blit says what was hidden, where it can tell: "gentool is in
+~/bin, which only your shell puts on the PATH", "config.h is in your
+project, but git ignores it", or "MY_SDK is set only in your shell, and
+Makefile:12 names it". Its problems are at your project's
+files. What the project does need from outside goes into
+`.blit/tasks.json`, for everyone who builds it:
+
+```json
+{ "clean": { "path": ["~/arm-gcc/bin", "tools"], "keep": ["LM_LICENSE_FILE"] },
+  "tasks": [ ... ] }
+```
+
+`path` lists folders put before the system's PATH (from the project's folder,
+or whole), and `keep` the variables taken from your shell. This is a check for
+hidden needs, not a sandbox: programs can still read your home folder.
+
+### just and pixi
+
+A `justfile`'s recipes are listed under **just**, with those of its imports
+and its modules (`docs::serve`), without the private ones and those of
+another system. A recipe with a parameter that has no default asks for it,
+and what you type is split as a shell splits it. A
+[pixi](https://pixi.sh) project's tasks (`pixi.toml`, or `[tool.pixi]` in
+`pyproject.toml`) are listed under **pixi**. One that only one environment
+has runs in it (`pixi run -e lint lint`), and one that several have asks
+which. Both are run by the tool itself, so what a recipe depends on runs as
+it always does. The rows are there without `just` or `pixi` installed;
+running one then says what is missing. Any other task can name one in its
+`needs`.
+
 ### Run configurations
 
 What to run, with what, lives beside the project in `.blit/run.json`
@@ -710,7 +842,9 @@ under F5, debugpy's `-m`).
 another machine, a whole path for `program` is one there, and it runs
 there); `args` may also be one
 line (`"--steps 100"`), split as a shell splits it; `build`, a task of
-the Build tab's to run first, may be left out; `problems` names the
+the Build tab's to run first, may be left out; `needs`, other tasks to run
+before it, or [services](#tasks-that-need-others-and-services) to wait for;
+`problems` names the
 patterns its output is read with, as a task's (above); `crash`, a
 firmware's own panic format (see "Crash dumps decoded").
 `envFile` names a file of variables (`.env`'s lines: `NAME=value`,
@@ -839,7 +973,9 @@ A folder with VS Code's `.vscode/tasks.json` or `.vscode/launch.json` (as
 STM32Cube's, ESP-IDF's and PlatformIO's extensions write them) has them
 in the Build tab too, under **VS Code**: each task a task (a shell task's
 command as a line, a process's words quoted, `options.cwd` and
-`options.env`, its first `dependsOn` run first), and each launch
+`options.env`, all of its `dependsOn` run first; one with `isBackground`
+is a [service](#tasks-that-need-others-and-services), ready once a line
+matches its problem matcher's `endsPattern`), and each launch
 configuration a run configuration F5 debugs: `cppdbg` with gdb (its
 `miDebuggerPath`, `-i dap`; a `miDebuggerServerAddress` is a target
 attached to, `setupCommands` run once it has; `MIMode: lldb` is

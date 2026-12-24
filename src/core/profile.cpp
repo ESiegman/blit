@@ -1336,6 +1336,10 @@ const std::vector<std::string> kXctrace = {
 constexpr unsigned char kAllocLib[] = {
 #embed BLIT_ALLOC_HERE
 };
+// (Its sum: a compiler cache sees a change in it here, as remote.cpp's agents'.)
+#if __has_include("alloc_sums.h")
+#include "alloc_sums.h"
+#endif
 #endif
 
 std::string alloc_library(std::string* err) {

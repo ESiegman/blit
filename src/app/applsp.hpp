@@ -132,6 +132,10 @@ public:
     // Every tab with text a server could have is open on one (didOpen and
     // didClose follow the tabs); and a document about to go is let go of.
     void lsp_reconcile();
+    void cells_reconcile(Doc& d, bool wanted, bool one_folder, const std::function<const std::vector<LspServer>&(const std::string& folder)>& list_of);
+    void none_installed(const std::string& lang, const std::vector<LspServer>& mine, const std::string& folder);
+    void cell_look(u64 off);
+    void cell_free();
     std::string why_none(const Doc& d);  // (why it has no server, in words)
     void lsp_forget(const Doc& d);
     void lsp_saved_new(const Doc& d);  // (a file saved: its server tried again, if none took it before)
@@ -178,6 +182,7 @@ public:
     void lsp_extras(FrameDesc& fd);  // inlay hints and the server's colours, for each view
     static std::string hint_text(const InlayHint& h);  // (an inlay hint as it is drawn)
     std::string lsp_dump();  // (tests) the servers, and each tab's place on one
+    bool hover_row(int row, float* x, float* y) const;  // the middle of a row of the hover box, in the window
     bool hover_waits() const;  // (tests) an HDL slice's bits are still to come
     std::string hover_dump(bool text = false);  // (tests) the hover's rows, and where it is down the window (text: what they say)
     std::string lsp_extras_dump(bool colours = false);  // (tests) the inlay hints and the servers' colours on show (with what each colour is)

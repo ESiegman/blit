@@ -16,6 +16,7 @@
 #include "folds.hpp"
 #include "githunk.hpp"
 #include "highlight.hpp"
+#include "lspcells.hpp"
 #include "syntax.hpp"
 
 namespace blit {
@@ -34,6 +35,7 @@ struct SettingsView;
 struct ImageView;
 struct SchView;
 struct PdfView;
+struct PcapView;
 struct TableView;
 struct WaveView;
 struct Doc;
@@ -48,10 +50,12 @@ struct OtherViews final : EditWatch {
 };
 
 // What a tab is (Doc::kind): text, or a view of its own drawn over the text area.
-enum class DocKind : u8 { kText, kTerminal, kProfile, kTrace, kMarkdown, kImage, kPdf, kTable, kWave, kTool };
+enum class DocKind : u8 { kText, kTerminal, kProfile, kTrace, kMarkdown, kImage, kPdf, kTable, kPcap, kWave, kTool };
 
 struct Doc {
     Editor ed;
+    std::vector<LspCell> cells;  // the code in a Markdown file's cells, as of cells_rev (BufferAccess::doc_cells)
+    u64 cells_rev = ~0ull;
     Syntax syntax;  // after ed: it must let go of the buffer first
     Folds folds;    // what is folded away (listening to ed while there is any)
     Folds made;     // the folds one made (zf, Vim's manual ones): kept while open too, for zc to close again
@@ -115,8 +119,12 @@ struct Doc {
     std::vector<std::string> code_styles;
     std::vector<u8> line_signs;
     std::shared_ptr<RebaseView> rebase;  // an interactive rebase's tab: the commits, and what is done with each (appgit.cpp)
+    std::shared_ptr<struct HunkTab> hunk_tab;  // a hunk being edited before it is staged (appgithunk.cpp)
+    // Its text goes to git as it is saved, not to a file: closed, there is nothing to save.
+    bool for_git() const { return rebase || hunk_tab; }
     std::shared_ptr<struct DirEdit> dired;  // a folder's tab, its entries as text to edit (appdired.cpp)
     bool pins_list = false;  // "Edit the pinned files": saved, its lines are the pins (appfind.cpp)
+    char macro = 0;  // a macro's tab (appmacros.cpp): saved, its text is the macro of this name
     std::shared_ptr<MergeView> merge;  // a merge tab's: a conflicted file's three versions, and what is taken of each (appgit.cpp)
     u64 seen_rev = ~0ull, changed_ns = 0;  // when its text was last seen to have changed
     u64 hist_rev = ~0ull, hist_ns = 0;     // the text last kept in its local history, and when (apphistory.cpp; 0: not yet this session)
@@ -135,6 +143,10 @@ struct Doc {
     // (compared, its history, shown in its folder) is done with it.
     std::string page_of;
     const std::string& file() const { return ed.path.empty() ? page_of : ed.path; }
+    // A document a script provides (blit.doc.provide): its address,
+    // lua://NAME/..., which it has in place of a file (appscriptdocs.cpp).
+    std::string given;
+    const std::string& address() const { return given.empty() ? ed.path : given; }
     // The command-line window's (q: q/ q?, appvim.cpp): which history it
     // shows (':' or '/'; 0: it is not one), and the split it was opened from.
     char cmdwin = 0;
@@ -197,6 +209,7 @@ struct Doc {
     std::shared_ptr<SchView> sch;      // a schematic's tab (appschematic.cpp): its picture is `image`'s
     std::shared_ptr<struct DiagramView> diagram;  // a diagram tab (appdiagramview.cpp): its picture is `image`'s
     std::shared_ptr<PdfView> pdf;      // a PDF's tab: drawn over it too (pdftabs.hpp)
+    std::shared_ptr<PcapView> pcap;    // a packet capture: drawn over it too (pcaptabs.hpp)
     std::shared_ptr<TableView> table;  // a CSV or TSV file's table: drawn over it too (tabletabs.hpp)
     bool as_text = false;              // (a CSV or TSV file on another machine asked for as its text: not made a table when it comes)
     std::shared_ptr<WaveView> wave;    // a dump's waves' tab: drawn over it too (wavetabs.hpp)
@@ -214,6 +227,7 @@ struct Doc {
         if (image) return DocKind::kImage;  // (a schematic's and a diagram tab's too: their pictures are image's)
         if (pdf) return DocKind::kPdf;
         if (table) return DocKind::kTable;
+        if (pcap) return DocKind::kPcap;
         if (wave) return DocKind::kWave;
         if (tool) return DocKind::kTool;
         return DocKind::kText;

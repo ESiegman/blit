@@ -9,6 +9,7 @@
 
 #include "luavalues.hpp"
 #include "numbuf.hpp"
+#include "numplot.hpp"
 
 namespace blit {
 
@@ -46,6 +47,10 @@ inline bool buf_room(lua_State* L, const ScriptUi& s, u64 more) {
     lua_gc(L, LUA_GCCOLLECT);
     return fits();
 }
+// What blit.plot takes, read: the value at i (a buffer, or a table of series),
+// and with a buffer its options at `opts` (0: none). False once fail() has
+// said why it is none (`what`: whose value it is). (luaapi_buffer.cpp)
+bool num_plot_at(lua_State* L, int i, int opts, const char* what, NumPlot* out);
 inline int no_room(const char* what, const ScriptUi& s) { return fail("%s: there is no room for it in script.memory_mb (%zu MB)", what, s.mem_limit >> 20); }
 
 }  // namespace script

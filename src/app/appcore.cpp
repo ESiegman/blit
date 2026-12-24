@@ -16,10 +16,12 @@
 #include "applsp.hpp"
 #include "appdebug.hpp"
 #include "appdebugdata.hpp"
+#include "appprecision.hpp"
 #include "appterm.hpp"
 #include "appfind.hpp"
 #include "findbox.hpp"
 #include "flash.hpp"
+#include "apppcap.hpp"
 #include "apptable.hpp"
 #include "appdired.hpp"
 #include "apprefactor.hpp"
@@ -33,7 +35,9 @@
 #include "appupdate.hpp"
 #include "appworkset.hpp"
 #include "appgit.hpp"
+#include "appgitabsorb.hpp"
 #include "appgitmore.hpp"
+#include "apprangediff.hpp"
 #include "apppr.hpp"
 #include "appnotebook.hpp"
 #include "appmatlab.hpp"
@@ -59,6 +63,7 @@
 #include "appusbdesc.hpp"
 #include "apphdlpkg.hpp"
 #include "appmisra.hpp"
+#include "apprulecheck.hpp"
 #include "apppyasync.hpp"
 #include "apptodos.hpp"
 #include "appcompdefs.hpp"
@@ -101,6 +106,8 @@
 #include "apposcilloscope.hpp"
 #include "apprails.hpp"
 #include "appdevices.hpp"
+#include "appfarm.hpp"
+#include "appbundle.hpp"
 #include "appdeviceupdate.hpp"
 #include "appppk2.hpp"
 #include "apppio.hpp"
@@ -114,17 +121,26 @@
 #include "appblitcrash.hpp"
 #include "appdevdocs.hpp"
 #include "apppyimports.hpp"
+#include "appregexengines.hpp"
 #include "appeditorconfig.hpp"
 #include "appdoccomment.hpp"
 #include "appexits.hpp"
+#include "appscriptdocs.hpp"
+#include "appscriptmarks.hpp"
 #include "appir.hpp"
 #include "appirgraph.hpp"
 #include "apppasses.hpp"
+#include "appexpand.hpp"
+#include "appconcept.hpp"
 #include "appsigsync.hpp"
+#include "appspeed.hpp"
 #include "appsql.hpp"
 #include "appscratch.hpp"
+#include "appbookmarks.hpp"
+#include "appmacros.hpp"
 #include "appvariant.hpp"
 #include "appfwimage.hpp"
+#include "appaudio.hpp"
 #include "appbinary.hpp"
 #include "appdoctor.hpp"
 #include "appsysview.hpp"
@@ -166,9 +182,13 @@
 #include "appdesigngraph.hpp"
 #include "appcheckpoint.hpp"
 #include "appcosim.hpp"
+#include "appscriptdebug.hpp"
 #include "appsimdebug.hpp"
 #include "appjson.hpp"
+#include "appmessages.hpp"
 #include "appgpu.hpp"
+#include "appgitea.hpp"
+#include "appgithub.hpp"
 #include "appgitlab.hpp"
 #include "appslurm.hpp"
 #include "appcontainers.hpp"
@@ -196,6 +216,7 @@
 #include "apptest.hpp"
 #include "appcpp.hpp"
 #include "appslowbuild.hpp"
+#include "appcxxlayout.hpp"
 #include "appcxxtools.hpp"
 #include "appasm.hpp"
 #include "appprofile.hpp"
@@ -215,6 +236,7 @@
 #include "debugger.hpp"
 #include "editor.hpp"
 #include "hexdiff.hpp"
+#include "hexrows.hpp"
 #include "inspect.hpp"
 #include "git.hpp"
 #include "livewatch.hpp"
@@ -305,6 +327,9 @@ struct App::Lent final : AppCore {
     void git_ask(std::vector<std::string> args, const std::string& label, std::function<void(bool, std::string)> then) override {
         app.git().ask(std::move(args), label, std::move(then));
     }
+    void git_steps(GitSteps steps, const std::string& label, bool changes, std::function<void(bool, std::string)> then) override {
+        app.git().steps(std::move(steps), label, changes, std::move(then));
+    }
     std::string default_workdir() override { return app.default_workdir(); }
     std::vector<std::string> extra_folders() override { return app.panel_extras(); }
     std::string front_folder() override { return app.front_folder(); }
@@ -344,6 +369,8 @@ struct App::Lent final : AppCore {
     Doc* find_doc(u64 id) override { return id ? app.find_doc(id) : nullptr; }
     std::vector<Doc*> open_docs() override { return app.open_docs(); }
     std::string doc_language(const Doc& d) override { return app.doc_language(d); }
+    const std::vector<LspCell>& doc_cells(Doc& d) override { return app.doc_cells(d); }
+    const LspCell* front_cell() override { return app.front_cell(); }
     Doc* new_doc() override { return app.add_doc(app.pane_->tab + 1); }
     void show_doc(u64 id) override {
         Pane* p = nullptr;
@@ -352,14 +379,18 @@ struct App::Lent final : AppCore {
         if (p != app.pane_) app.focus_pane(p);
         app.tab_show(i);
     }
-    void cursor_shown() override { app.scroll_to_cursor(); }
+    void cursor_shown() override {
+        if (app.font_) app.scroll_to_cursor();  // (a script's test has no window: blit --lua-test)
+    }
     Doc* new_tab() override {
         app.tab_new();
         return app.pane_->doc;
     }
     std::string front_language() override { return app.file_language(); }
+    std::string code_language() override { return app.code_language(); }
+    bool code_around(u64 at, u64* lo, u64* hi) override { return app.code_around(at, lo, hi); }
     bool inserting() override { return !app.cfg_.modal || app.vim_->mode() == Vim::kInsert; }
-    void snippet(std::string_view body, u64 from, u64 to, const std::string& selected) override { app.snippets().expand(body, from, to, selected); }
+    void snippet(std::string_view body, u64 from, u64 to, const std::string& selected, u64 own) override { app.snippets().expand(body, from, to, selected, own); }
     std::string front_path() override {
         const Doc* d = app.pane_ ? app.pane_->doc : nullptr;
         return d && !d->file().empty() ? full_path(d->file()) : std::string();
@@ -613,6 +644,10 @@ struct App::Lent final : AppCore {
         if (app.cfg_.modal && app.pane_->doc == d) app.vim_attach();
         return true;
     }
+    void doc_arrived(u64 id) override {
+        Pane* where = nullptr;
+        if (Doc* d = app.find_doc(id, &where); d && where) app.remote_opened(*where, *d, false);
+    }
     void vim_attach() override { app.vim_attach(); }
     void paste(const std::string& text) override {
         Doc* d = app.pane_ ? app.pane_->doc : nullptr;
@@ -641,7 +676,7 @@ struct App::Lent final : AppCore {
     void panel_focus(bool on) override { app.panel_focus(on); }
     void panel_refresh() override { app.panel_refresh(); }
     void tree_reveal(const std::string& path) override { app.panel_reveal_path(path); }
-    void pr_run(std::vector<std::string> args, std::function<void(int, const std::string&, const std::string&)> done) override { app.prs().run(std::move(args), done); }
+    void pr_run(std::vector<std::string> args, std::function<void(int, const std::string&, const std::string&)> done) override { app.github().run(std::move(args), done); }
     const std::vector<std::pair<u32, std::string>>& hdl_benches(const Doc& d) override { return app.fpga_gen().hdl_benches(d); }
     void docs_url(const std::string& url, bool known_host) override { app.docs().url(url, known_host); }
     bool on_show(u64 id) override {
@@ -674,11 +709,32 @@ struct App::Lent final : AppCore {
     void find_ask_footer(const std::string& question, bool warning) override { app.find_ask_footer(question, warning); }
     void flash_forget() override { app.flashing().forget(); }
     void hex_edit(const std::string& path, u64 offset) override { app.hex_open(path, static_cast<i64>(offset)); }
+    u64 hex_tab(const std::string& path) override {
+        const Doc* d = app.hex_doc(path);
+        return d ? d->id : 0;
+    }
+    std::string hex_file(u64 tab) override { return app.hex_file(tab); }
+    bool hex_bytes(u64 tab, std::string* bytes, std::string* why) override {
+        const Doc* d = app.find_doc(tab);
+        return d && d->hex ? hex_parse(d->ed.buf.text(0, d->ed.buf.size()), bytes, why) : (*why = "its hex view is closed", false);
+    }
+    u64 hex_cursor(u64 tab) override { return app.hex_cursor(tab); }
+    void hex_light(u64 tab, const HexLit& lit, bool go) override { app.hex_light(tab, lit, go); }
     bool struct_layout(const std::string& spec, const std::string& near, StructLayout* out, std::string* why) override { return app.struct_layout(spec, near, out, why); }
     u64 hexdiff_files(const std::string& a, const std::string& b, std::string name_a, std::string name_b) override { return app.hexdiffs().files(a, b, std::move(name_a), std::move(name_b)); }
     bool gitlab_origin() override { return app.gitlab().origin(); }
     void gitlab_pipelines(i64 mr) override { app.gitlab().pipelines(mr); }
     std::string git_forge() override { return app.git().forge(); }
+    ForgeServer& forge_server() override {
+        if (app.git().forge() == "gitea") return app.gitea();
+        return app.github();
+    }
+    bool forge_served(const char* what) override {
+        const std::string f = app.git().forge();
+        if (f.empty() || f == "github" || f == "gitea") return true;
+        app.notify(std::string(what) + " in blit are GitHub's, GitLab's (through glab), Gitea's and Forgejo's: origin is on a " + f + " server", 1);
+        return false;
+    }
     u32 test_take_outcomes(const std::vector<TestOutcome>& outcomes) override { return app.testing().take_outcomes(outcomes); }
     bool tcl_vivado() override { return app.tcl().vivado(); }
     void open_url(const std::string& url) override { app.open_url(url); }
@@ -827,6 +883,9 @@ struct App::Lent final : AppCore {
     void debug_sim(const std::string& root, const std::string& arguments, std::function<void(u64, const std::string&)> stopped) override { app.dbg().debug_sim(root, arguments, std::move(stopped)); }
     bool debug_simulation() override { return app.dbg().debug_simulation(); }
     bool debug_sim_here() override { return app.sim_debug().start_here(); }
+    void debug_scripts(std::function<void(const json::Value&)> serve, const std::function<void(std::function<void(std::string)>)>& begun) override { app.dbg().debug_scripts(std::move(serve), begun); }
+    bool debugging_scripts() override { return app.debug().made() && app.dbg().debugging_scripts(); }
+    bool debug_scripts_here() override { return app.script_debug().start_here(); }
     void debug_python_listen(i64 port, int wait_s) override { app.dbg().debug_py_listen("127.0.0.1", port, wait_s); }
     void term_stop(u64 doc, bool hard) override { app.terms().stop(doc, hard); }
     void matlab_test_diff_show(const std::string& name, const std::string& message) override { app.matlab().test_diff_show(name, message); }
@@ -1067,6 +1126,7 @@ struct App::Lent final : AppCore {
     bool ran_there(const std::string& path) override { return app.ran_there(path); }
     bool build_run_named(const std::string& name) override { return app.builds().build_run_named(name); }
     const GitStatus* git_status_known() override { return app.git().status_known(); }
+    const Vcs& git_vcs() override { return app.git().vcs(); }
     const std::vector<GitCommit>* git_log_known() override { return app.git().log_known(); }
     const std::vector<GitBranch>* git_branches_known() override { return app.git().branches_known(); }
     const std::vector<GitStash>* git_stashes_known() override { return app.git().stashes_known(); }
@@ -1221,7 +1281,7 @@ struct App::Lent final : AppCore {
         Doc* const made = fresh.get();
         if (in && in_at < in->docs.size()) return app.doc_in_place(in, in_at, std::move(fresh)) ? made : nullptr;
         Pane* const pane = app.pane_;
-        const bool reuse = pane->doc && pane->doc->ed.path.empty() && !pane->doc->ed.modified() && pane->doc->ed.buf.size() == 0 && !pane->doc->read_only;
+        const bool reuse = pane->doc && pane->doc->address().empty() && !pane->doc->ed.modified() && pane->doc->ed.buf.size() == 0 && !pane->doc->read_only;
         size_t at = pane->docs.empty() ? 0 : pane->tab + 1;  // (a new split, empty: its first)
         if (reuse) {
             app.lsp().stop_lsp();
@@ -1783,6 +1843,7 @@ struct App::Lent final : AppCore {
     ScriptUi* script_ui() override { return app.script_.get(); }
     bool script_call(int nargs, int nres, const char* what, float budget_ms) override { return app.script_call(nargs, nres, what, budget_ms); }
     bool script_debug_view(int fn, const std::string& type, const DebugValue& v, ScriptDebugView* out) override { return app.debug_view_run(fn, type, v, out); }
+    bool script_snippet(u64 id, i64 stop, const ScriptSnippetAsk& ask, std::string* body) override { return app.script_snippet(id, stop, ask, body); }
     bool script_lib(const char* table, const char* name) override { return app.script_lib(table, name); }
     bool script_call_text(const char* table, const char* name, const std::string& text) override { return app.script_call_text(table, name, text); }
     bool script_ensure() override { return app.script_ensure(); }
@@ -1791,6 +1852,9 @@ struct App::Lent final : AppCore {
     void script_hook(u32 event, u64 doc, const std::string& file, const std::string& match) override { app.script_event(event, doc, file, match); }
     void script_fire_hook(u32 event, u64 doc, const std::string& file, const std::string& match) override { app.script_fire(event, doc, file, match); }
     void script_mask() override { app.script_mask(); }
+    bool script_idle() override { return app.script_ && app.script_->L && app.script_->depth == 0; }
+    void script_ask(int fn, const std::function<void(lua_State*)>& push, u64* run, std::function<void(const ScriptAnswer&)> done) override { app.script_ask(fn, push, run, std::move(done)); }
+    void script_ask_stop(u64 run) override { app.script_ask_stop(run); }
     bool script_strike(bool ok, u32& fails, const std::string& owner, const std::string& what) override { return app.script_strike(ok, fails, owner, what); }
     void script_keys_set(bool on) override { app.script_keys_ = on; }
     void script_status_clear() override { app.script_status_.clear(); }
@@ -1981,6 +2045,7 @@ struct App::Lent final : AppCore {
     bool note_follow(u64 at) override { return app.note_links().follow(at) || app.cites().follow(at); }
     bool note_peek(u64 at) override { return app.note_links().peek(at); }
     bool note_uses(u64 at) override { return app.note_links().uses(at); }
+    std::string notes_folder_of(const std::string& path) override { return app.notes().inside(path).empty() ? std::string() : app.notes().folder(); }
     bool note_names(bool begin, u64* from, u32* tail, std::vector<CompletionItem>* out) override { return app.note_links().complete(begin, from, tail, out) || app.cites().complete(begin, from, tail, out); }
     std::vector<std::string> cite_hover(u64 off) override { return app.cites().hover(off); }
     bool sql_names(bool asked, u64* from, u32* tail, std::vector<CompletionItem>* out) override { return app.sql().names(asked, from, tail, out); }
@@ -1993,6 +2058,16 @@ struct App::Lent final : AppCore {
     void script_complete_ask(u64 anchor) override { app.plugins().script_complete_ask(anchor); }
     void script_hover_ask(u64 off, u64 w0, u64 w1, bool mouse) override { app.plugins().script_hover_ask(off, w0, w1, mouse); }
     void script_lsp_answers() override { app.script_lsp_answers(); }
+    bool script_can_hold(std::string* why) override { return app.script_can_hold(why); }
+    void script_hold() override { app.script_hold(); }
+    void script_let_go() override { app.script_let_go(); }
+    void script_hooks() override { app.script_hooks(); }
+    int script_pcall(lua_State* L, int nargs, int nres) override { return app.script_pcall(L, nargs, nres); }
+    void script_again() override {
+        if (app.script_) app.script_->reload = true;
+        post_wake(Wake::kScript);
+    }
+    std::string script_file_named(const std::string& chunk) override { return app.script_file_named(chunk); }
     bool debug_stopped() override { return app.debug().stopped(); }
     bool debug_hover_value(const std::string& expr, std::function<void(std::string value, std::string type)> then) override {
         return app.dbg().debug_hover_value(expr, std::move(then));
@@ -2021,11 +2096,17 @@ struct App::Lent final : AppCore {
     void py_add_dependency(const std::string& name) override { app.py_tools().py_add_dependency(name); }
     void notebook_complete_ask(u64 start) override { app.notebooks().complete_ask(start); }
     bool notebook_kernel_up() override { return app.notebooks().kernel_up(); }
-    std::vector<std::string> number_hover(u64 off) override {
-        std::vector<std::string> lines = app.colours().hover(off);  // (a colour's first: 0xFF8800 is both)
-        lines.append_range(app.number_tools().hover(off));
-        return lines;
+    ValueHover value_hover(u64 off, bool mouse) override {
+        // (A secret masked on screen is not read out by the mouse resting on it.)
+        if (mouse && app.masked_at(off)) return {off, off, {{"Hidden on screen: decoded once the cursor is on its line", -2, true}}};
+        ValueHover h = app.number_tools().hover(off);
+        if (h.rows.empty()) h.from = h.to = off;
+        std::vector<ValueHover::Row> colour;  // (a colour's first: 0xFF8800 is both)
+        for (std::string& l : app.colours().hover(off)) colour.push_back({std::move(l), -2, false});
+        h.rows.insert_range(h.rows.begin(), std::move(colour));
+        return h;
     }
+    void value_edit(u64 off, int form) override { app.number_tools().edit(off, form); }
     bool spelling_fix() override { return app.spelling().fix(); }
     void hdl_server_args(LspServer* s, const std::string& folder) override { app.hdl().hdl_server_args(s, folder); }
     void clangd_overrides(LspServer* s, const std::string& folder) override { app.clang_tools().clangd_overrides(s, folder); }
@@ -2176,12 +2257,14 @@ struct App::Features {
     MutationFeature mutation{core, core, core, core, core, core};
     KicadFeature kicad{core, core, core, core, core};
     KicadProbeFeature kicad_probe{kicad, core, core, core, core, core, core, core};
+    CxxLayoutFeature cxx_layouts{core, core, core, core};
     DevicetreeFeature devicetree{kicad, core, core, core, core, core, core};
     CxxToolsFeature cxx_tools{core, core, core, core, core, core, core, core, core, core};
-    CppDepthFeature cpp_depth{core, core, core, core, core, core, core, core, core};
+    ClangFeature clang_tools{core, core, core, core, core, core, core, core, core};
+    SpeedFeature speed{core, core, core, core, core, clang_tools};
+    CppDepthFeature cpp_depth{core, core, core, core, core, core, core, core, core, speed};
     SlowBuildFeature slow_builds{core, core, core, core, core};
     TestsFeature testing{core, core, core, core, core, core, core, core, core, core, core, core, core, core, core, core, core};
-    ClangFeature clang_tools{core, core, core, core, core, core, core, core, core};
     CmakeFeature cmake{core, core, core, core, core, core, core, core};
     ProjFeature proj_boxes{core, core, core, core, core, core};
     SpellFeature spelling{core, core, core, core, core, core};
@@ -2197,12 +2280,14 @@ struct App::Features {
     FloorplanFeature floorplan{fpga_runs, core, core, core, core, core, core};
     NetlistFeature netlist{fpga_runs, core, core, core, core, core, core};
     BinaryFeature binary{core, core, core, core, core, core, core, core};
+    AudioFeature audio{core, core, core, core, core, core};
     FpgaUseFeature fpga_use{core, core, core, core, core, core, core};
     ContainersFeature container_tabs{core, core, core, core, core, core, core};
     SlurmFeature slurm{core, core, core, core, core, core};
     GitLabFeature gitlab{core, core, core, core, core, core, core, core};
     GpuDumpFeature gpu_dumps{core, core, core, core, core, core, core};
     JsonTreeFeature json_trees{core, core, core, core};
+    MessagesFeature messages{core, core, core, core, core, core, core};
     IlaFeature ila{core, core, core, core, core, core};
     BusRegsFeature bus_regs{core, core, core, core, core, core, core, core, core};
     TrigFeature triggers{core, core, core, core, core, core};
@@ -2212,6 +2297,9 @@ struct App::Features {
     CheckpointFeature checkpoints{core, core, core, core, core};
     CosimFeature cosim{core, core, core, core, core, core, core, core, core, core};
     SimDebugFeature sim_debug{core, core, core, core, core, core, core};
+    ScriptDebugFeature script_debug{core, core, core, core, core, core};
+    GitHubServer github{core, core, core, core};
+    GiteaServer gitea{core, core, core};
     CiFeature ci{core, core, core, core, core, core, core};
     FolderCompareFeature folder_cmp{core, core, core, core, core, core};
     BoardActionsFeature board_tools{core, core, core, core, core, core, core, core};
@@ -2248,16 +2336,23 @@ struct App::Features {
     VariantFeature variants{core, core, core, core, core};
     CmdBenchFeature cmd_bench{core, core, core, core, core};
     ScratchFeature scratch{core, core, core};
+    BookmarksFeature bookmarks{core, core, core, core, core, core};
+    MacrosFeature macros{core, core, core, core};
     DocCommentFeature doc_comments{core, core, core};
     ExitsFeature exits{core, core, core};
+    ScriptMarksFeature script_marks{core, core, core, core, core};
+    ScriptDocsFeature script_docs{core, core, core, core, core, core};
     IrFeature ir{core, core, core, core, core};
     IrGraphFeature ir_graphs{core, core, core, core, core};
     MemmapFeature memory_maps{core, core, core, core, core};
     HandoffFeature handoffs{core, core, core, core, core, core, core, core};
     PassesFeature passes{core, core, core, core, core, core, core};
+    ExpandFeature expander{core, core, core, core, core, core, core};
+    ConceptFeature concept_failures{core, core, core, core, core, core};
     SigSyncFeature signatures{core, core, core, core, core, core, core, core};
     EditorConfigFeature editorconfig{core, core};
     PyImportsFeature py_imports{core, core, core, core, core, core};
+    RegexEnginesFeature regex_engines{core, core, core, core, core, core, core};
     DevDocsFeature dev_docs{core, core, core};
     OwnCrashFeature own_crashes{core, core, core};
     CrashFeature crash_decode{core, core, core, core, core};
@@ -2274,6 +2369,7 @@ struct App::Features {
     OscilloscopeFeature oscilloscope{core, core, core, core, core};
     RailsFeature rails{core, core, core, core, core, core};
     DevicesFeature device_list{core, core, core, core, core, core, core, core};
+    FarmFeature board_farm{core, core, core, core, core, core};
     CanFeature can_bus{core, core, core, core, core};
     PacketsFeature packets{core, core, core, core, core, core, core};
     BusTimingFeature bus_timing{core, core, core, core};
@@ -2307,6 +2403,7 @@ struct App::Features {
     TodosFeature todos{core, core, core, core};
     PyAsyncFeature pyasync{core, core, core, core};
     MisraFeature misra{core, core, core, core};
+    RuleCheckFeature rule_checks{core, core, core, core, core, core, core};
     HdlPkgFeature hdl_pkg{core, core, core, core};
     UsbDescFeature usb_desc{core, core, core};
     SecretsFeature secrets{core, core, core, core};
@@ -2326,6 +2423,8 @@ struct App::Features {
     PrFeature prs{core, core, core, core, core, core, core, core, core, core, core};
     GitFeature git{core, core, core, core, core, core, core, core, core, core, core, core, core, core, core};
     GitMoreFeature git_more{core, core, core, core, core};
+    GitAbsorbFeature git_absorb{core, core, core, core};
+    RangeDiffFeature range_diff{core, core, core, core};
     WorksetFeature workset{core, core, core, core, core};
     UpdateFeature updates{core, core, core, core, core, core, core};
     InstallFeature installs{core};
@@ -2333,6 +2432,7 @@ struct App::Features {
     DiskFeature disk_use{core, core, core, core, core, core};
     PdfFeature pdfs{core, core, core, core, core, core, core, core};
     TableFeature tables{core, core, core, core, core, core, core, core, core, core};
+    PcapFeature captures{core, core, core, core, core, core, core};
     SqlFeature sql{tables, core, core, core, core, core, core, core};
     InstanceFeature instances{core, core, core, core, core, core};
     RemoteFeature remote{core, core, core, core, core, core, core, core, core, core, core, core, core, core, core, core, core};  // (its files and connections go earlier, where App's remote_ did: RemoteGone)
@@ -2358,8 +2458,10 @@ struct App::Features {
     LspFeature language{core, core, core, core, core, core, core, core, core, core, core, core, core, core, core, core, core, core, core};
     PluginsFeature plugin_ui{core, core, core, core, core, core, core, core, core, core, core};
     StudioFeature frame{core, core, core, core, core, core, core, core, core, core, core, core, core, core};
-    DebugFeature debugging{core, core, core, core, core, core, core, core, core, core, core, core, core, core, core, core, core, core, core, core};
+    DebugFeature debugging{core, core, core, core, core, core, core, core, core, core, core, core, core, core, core, core, core, core, core};
     DebugDataFeature debug_data{debugging, tables, core, core, core, core, core, core, core};
+    BundleFeature debug_bundles{debugging, core, core, core, core, core, core, core, core};
+    PrecisionFeature precision_checks{core, core, core, core, core, core};
     TermsFeature terminals{core, core, core, core, core, core, core, core, core, core, core, core, core};
     FindFeature finder{core, core, core, core, core, core, core, core, core, core, core};
     SnippetsFeature snippet_runs{core, core, core, core, core, core, core, core};
@@ -2382,6 +2484,7 @@ AsmFeature& App::assembly() { return features().assembly; }
 MutationFeature& App::mutation() { return features().mutation; }
 KicadFeature& App::kicad() { return features().kicad; }
 KicadProbeFeature& App::kicad_probe() { return features().kicad_probe; }
+CxxLayoutFeature& App::cxx_layouts() { return features().cxx_layouts; }
 DevicetreeFeature& App::devicetree() { return features().devicetree; }
 CxxToolsFeature& App::cxx_tools() { return features().cxx_tools; }
 CppDepthFeature& App::cpp_depth() { return features().cpp_depth; }
@@ -2405,11 +2508,15 @@ FpgaUseFeature& App::fpga_use() { return features().fpga_use; }
 FloorplanFeature& App::floorplan() { return features().floorplan; }
 NetlistFeature& App::netlist() { return features().netlist; }
 BinaryFeature& App::binary() { return features().binary; }
+AudioFeature& App::audio() { return features().audio; }
 ContainersFeature& App::container_tabs() { return features().container_tabs; }
 SlurmFeature& App::slurm() { return features().slurm; }
+GiteaServer& App::gitea() { return features().gitea; }
+GitHubServer& App::github() { return features().github; }
 GitLabFeature& App::gitlab() { return features().gitlab; }
 GpuDumpFeature& App::gpu_dumps() { return features().gpu_dumps; }
 JsonTreeFeature& App::json_trees() { return features().json_trees; }
+MessagesFeature& App::messages() { return features().messages; }
 IlaFeature& App::ila() { return features().ila; }
 BusRegsFeature& App::bus_regs() { return features().bus_regs; }
 TrigFeature& App::triggers() { return features().triggers; }
@@ -2419,6 +2526,7 @@ DesignGraphFeature& App::design_graphs() { return features().design_graphs; }
 CheckpointFeature& App::checkpoints() { return features().checkpoints; }
 CosimFeature& App::cosim() { return features().cosim; }
 SimDebugFeature& App::sim_debug() { return features().sim_debug; }
+ScriptDebugFeature& App::script_debug() { return features().script_debug; }
 CiFeature& App::ci() { return features().ci; }
 FolderCompareFeature& App::folder_cmp() { return features().folder_cmp; }
 BoardActionsFeature& App::board_tools() { return features().board_tools; }
@@ -2455,17 +2563,25 @@ FwImageFeature& App::fwimage() { return features().fwimage; }
 VariantFeature& App::variants() { return features().variants; }
 CmdBenchFeature& App::cmd_bench() { return features().cmd_bench; }
 ScratchFeature& App::scratch() { return features().scratch; }
+BookmarksFeature& App::bookmarks() { return features().bookmarks; }
+MacrosFeature& App::macros() { return features().macros; }
 DocCommentFeature& App::doc_comments() { return features().doc_comments; }
 ExitsFeature& App::exits() { return features().exits; }
+ScriptMarksFeature& App::script_marks() { return features().script_marks; }
+ScriptDocsFeature& App::script_docs() { return features().script_docs; }
 IrFeature& App::ir() { return features().ir; }
 IrGraphFeature& App::ir_graphs() { return features().ir_graphs; }
 MemmapFeature& App::memory_maps() { return features().memory_maps; }
 HandoffFeature& App::handoffs() { return features().handoffs; }
 PassesFeature& App::passes() { return features().passes; }
+ExpandFeature& App::expander() { return features().expander; }
+ConceptFeature& App::concept_failures() { return features().concept_failures; }
 SqlFeature& App::sql() { return features().sql; }
 SigSyncFeature& App::signatures() { return features().signatures; }
+SpeedFeature& App::speed() { return features().speed; }
 EditorConfigFeature& App::editorconfig() { return features().editorconfig; }
 PyImportsFeature& App::py_imports() { return features().py_imports; }
+RegexEnginesFeature& App::regex_engines() { return features().regex_engines; }
 DevDocsFeature& App::dev_docs() { return features().dev_docs; }
 OwnCrashFeature& App::own_crashes() { return features().own_crashes; }
 CrashFeature& App::crash_decode() { return features().crash_decode; }
@@ -2477,12 +2593,15 @@ ItraceFeature& App::itrace() { return features().itrace; }
 ChipFeature& App::chip() { return features().chip; }
 BramFeature& App::bram() { return features().bram; }
 FlashLayoutFeature& App::flash_layout() { return features().flash_layout; }
+PrecisionFeature& App::precision() { return features().precision_checks; }
 DebugDataFeature& App::debug_data() { return features().debug_data; }
+BundleFeature& App::bundles() { return features().debug_bundles; }
 Ppk2Feature& App::ppk2() { return features().ppk2; }
 ScpiFeature& App::scpi() { return features().scpi; }
 OscilloscopeFeature& App::oscilloscope() { return features().oscilloscope; }
 RailsFeature& App::rails() { return features().rails; }
 DevicesFeature& App::device_list() { return features().device_list; }
+FarmFeature& App::farm() { return features().board_farm; }
 DeviceDesk& App::device_desk() { return features().core.desk; }
 FlashWearFeature& App::flash_wear() { return features().flash_wear; }
 FlashDumpFeature& App::flash_dump() { return features().flash_dump; }
@@ -2517,6 +2636,7 @@ CompDefsFeature& App::compiler_defs() { return features().compiler_defs; }
 TodosFeature& App::todos() { return features().todos; }
 PyAsyncFeature& App::pyasync() { return features().pyasync; }
 MisraFeature& App::misra() { return features().misra; }
+RuleCheckFeature& App::rule_checks() { return features().rule_checks; }
 HdlPkgFeature& App::hdl_pkg() { return features().hdl_pkg; }
 UsbDescFeature& App::usb_desc() { return features().usb_desc; }
 SecretsFeature& App::secrets() { return features().secrets; }
@@ -2536,12 +2656,15 @@ NotebookFeature& App::notebooks() { return features().notebooks; }
 PrFeature& App::prs() { return features().prs; }
 GitFeature& App::git() { return features().git; }
 GitMoreFeature& App::git_more() { return features().git_more; }
+GitAbsorbFeature& App::git_absorb() { return features().git_absorb; }
+RangeDiffFeature& App::range_diff() { return features().range_diff; }
 WorksetFeature& App::workset() { return features().workset; }
 UpdateFeature& App::updates() { return features().updates; }
 InstallFeature& App::installs() { return features().installs; }
 MachineFeature& App::machine() { return features().machine; }
 DiskFeature& App::disk_use() { return features().disk_use; }
 PdfFeature& App::pdfs() { return features().pdfs; }
+PcapFeature& App::captures() { return features().captures; }
 TableFeature& App::tables() { return features().tables; }
 InstanceFeature& App::instances() { return features().instances; }
 ShareFeature& App::sharing() { return features().sharing; }
@@ -2623,10 +2746,13 @@ bool App::feature_busy(std::string_view which) const {
     if (which == "diagrams") return features_->diagram_tabs.busy();
     if (which == "markdown") return features_->md_preview.busy();
     if (which == "saving as root") return features_->desktop.sudo_busy();
+    if (which == "captures") return features_->captures.busy();
     if (which == "packets") return features_->packets.busy();
     if (which == "can") return features_->can_bus.busy();
     if (which == "scpi") return features_->scpi.busy() || features_->oscilloscope.busy() || features_->rails.busy();
     if (which == "devices") return features_->device_list.busy();
+    if (which == "board farm") return features_->board_farm.busy();
+    if (which == "debug bundle") return features_->debug_bundles.busy();
     if (which == "hardware for scripts") return features_->hw_scripts.busy();
     if (which == "ble") return features_->ble.busy();
     if (which == "flash wear") return features_->flash_wear.busy();
@@ -2639,8 +2765,10 @@ bool App::feature_busy(std::string_view which) const {
     if (which == "markup") return features_->docset_pages.markup_busy();
     if (which == "simulations") return features_->sim_runs.busy();
     if (which == "json") return features_->json_trees.busy();
+    if (which == "messages") return features_->messages.busy();
     if (which == "containers") return features_->container_tabs.busy();
     if (which == "binary") return features_->binary.busy();
+    if (which == "audio") return features_->audio.busy();
     if (which == "fpga use") return features_->fpga_use.busy();
     if (which == "floorplan") return features_->floorplan.busy();
     if (which == "netlist") return features_->netlist.busy();
@@ -2674,9 +2802,12 @@ std::vector<const char*> App::features_busy() const {
     std::vector<const char*> out;
     if (!features_) return out;
     if (features_->kicad.busy() || features_->kicad_probe.busy()) out.push_back("kicad");
+    if (features_->cxx_layouts.busy()) out.push_back("C++ layouts");
     if (features_->devicetree.busy()) out.push_back("devicetree");
+    if (features_->rule_checks.busy()) out.push_back("rule checks");
     if (features_->compiler_defs.busy()) out.push_back("compiler definitions");
     if (features_->mutation.busy()) out.push_back("mutation results");
+    if (plugins().script_plots_busy()) out.push_back("plots in panels");
     return out;
 }
 

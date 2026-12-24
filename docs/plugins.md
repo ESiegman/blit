@@ -5,7 +5,7 @@ Settings, keys, commands and plugins live in `~/.config/blit/init.lua`, in Lua 5
 On this page:
 
 - [Settings](#settings): [The settings screen's file (overrides.conf)](#the-settings-screens-file-overridesconf) · [The layers](#the-layers) · [Theme and font profiles](#theme-and-font-profiles) · [The system's settings](#the-systems-settings) · [A project's own settings](#a-projects-own-settings) · [Trusting a folder](#trusting-a-folder) · [.editorconfig](#editorconfig)
-- [Scripts and plugins](#scripts-and-plugins): [Keys in one place (contexts)](#keys-in-one-place-contexts) · [Key conflicts](#key-conflicts) · [A command's own keys](#a-commands-own-keys) · [Reloading a plugin](#reloading-a-plugin) · [Panels, buttons and the menu](#panels-buttons-and-the-menu) · [Menus, the gutter and the tree](#menus-the-gutter-and-the-tree) · [Documents, completion and hover](#documents-completion-and-hover) · [A wave tab's translators](#a-wave-tabs-translators)
+- [Scripts and plugins](#scripts-and-plugins): [Keys in one place (contexts)](#keys-in-one-place-contexts) · [Key conflicts](#key-conflicts) · [A command's own keys](#a-commands-own-keys) · [Reloading a plugin](#reloading-a-plugin) · [Debugging scripts](#debugging-scripts) · [The scripts' events](#the-scripts-events) · [Panels, buttons and the menu](#panels-buttons-and-the-menu) · [Menus, the gutter and the tree](#menus-the-gutter-and-the-tree) · [Documents, completion and hover](#documents-completion-and-hover) · [A wave tab's translators](#a-wave-tabs-translators)
 - [Example: a droplets panel](#example-a-droplets-panel)
 
 ## Settings
@@ -388,7 +388,7 @@ front):
 | `blit.opt.SECTION.NAME` | read and set any setting (`blit.opt.lsp.servers.x = { command = {...} }`) |
 | `blit.map(mode, lhs, rhs, opts)`, `blit.unmap(mode, lhs, opts)`, `blit.maps()` | mappings; opts: `desc`, `remap`, `context` (where: `terminal`, `files`, `git`, a panel's id; see above), `buffer` (`true` or a buffer: only in it, over everyone's; they go when it shuts) |
 | `blit.command(name, fn_or_line, opts)`, `blit.delcommand(name)` | `:Name`; opts: `nargs` (`0`, `1`, `?`, `+`, `*`), `bang`, `range`, `desc`, `title` (its name in the command search, which `blit.run` and the command menu find it by); fn gets `args`, `fargs`, `bang`, `line1`, `line2` |
-| `blit.snippet(trigger, body, opts)` | a snippet of one's own (Tab after `trigger` puts it in); opts: `lang` (a language or a list of them; none: every one), `desc` |
+| `blit.snippet(trigger, body, opts)` | a snippet of one's own (Tab after `trigger` puts it in); `body` is text or a function that gives it; opts: `lang` (a language or a list of them; none: every one), `desc`, `fill` (functions that work out what goes in at a stop: [Snippets that Lua fills in](#snippets-that-lua-fills-in)) |
 | `blit.postfix(name, body, opts)` | a postfix template of one's own (`expr.name` becomes `body`, a snippet with `$EXPR` or `$OPERAND` in it); opts: `lang` as above, `desc`, `takes` (`"value"`, `"statement"` or `"whole"`: [Postfix templates](code.md#postfix-templates)) |
 | `blit.on(events, opts, fn)` → id, `blit.off(id or group)`, `blit.group(name)`, `blit.emit(name, data)` | events; opts: `pattern`, `once`, `group`; fn gets `event`, `buf`, `file`, `match`, `data` |
 | `blit.cmd(line)`, `blit.normal(keys)`, `blit.feed(keys, remap)` | a command line, Vim keys, keys as if typed |
@@ -398,7 +398,7 @@ front):
 | `blit.buf()`, `blit.bufs()`, `blit.info(buf)` | info: `id`, `path`, `name`, `language`, `lines`, `bytes`, `modified`, `readonly` |
 | `blit.lines(buf, first, last)`, `blit.set_lines(buf, first, last, lines)`, `blit.text(buf)` | `set_lines` with `last = first - 1` puts lines in before `first` |
 | `blit.cursor()`, `blit.set_cursor(line, col)`, `blit.selection()`, `blit.insert(text)` | |
-| `blit.open(path)`, `blit.save(buf)`, `blit.close(buf, force)` | |
+| `blit.open(path)`, `blit.save(buf)`, `blit.close(buf, force)` | a path, or a script's document by its address (`lua://NAME/...`) |
 | `blit.workdir()`, `blit.set_workdir(dir)`, `blit.fs.list(dir)`, `blit.fs.exists(path)` | |
 | `blit.fs.read(path, most)`, `blit.fs.write(path, text)`, `blit.fs.mkdir(path)` | a file's text, written, a folder made (with those above it); here or `ssh://`; nil and why when they cannot |
 | `blit.fs.edit({[path] = text, ...}, what)` | several files' texts set at once, all or none (a file not there made; an open file's in its tab, in one undo step), as one change to files that "Undo the last change to files" takes back, said as `what`; true, or nil and why |
@@ -432,9 +432,11 @@ front):
 | `blit.secret.get(key)`, `blit.secret.set(key, value)`, `blit.secret.delete(key)` | a secret (a token, a password) kept by the system: the login keychain on a Mac (`security`), the Secret Service elsewhere (`secret-tool`, GNOME Keyring or KWallet), under the service `blit`, each plugin's keys its own (kept as `plugin:NAME:key`) and a project's `.blit/init.lua`'s its folder's (`project:FOLDER:key`), so none reads another's or blit's own (saved ssh passwords; keys starting `ssh `, `askpass `, `plugin:` or `project:` are refused); get gives nil when there is none; each gives nil and why when the keychain cannot be asked |
 | `blit.notify(text, level)`, `print(...)`, `blit.messages()` | levels `info`, `warn`, `error`; `:messages` shows the last ones |
 | `blit.ui.float(text_or_lines, opts)` → id, `blit.ui.set(id, text)`, `blit.ui.close(id)` | a box; opts: `title`, `at` (`cursor`, `center`, `editor` with `row`/`col`, `top-right`, `bottom-right`), `width`, `height`, `close` (`esc`, `move`, `never`), `timeout`, `ink` |
-| `blit.ui.select(items, opts, fn)`, `blit.ui.input(opts, fn)` | the finder box as a picker (fuzzy, as Cmd+P) or a line to type; opts: `prompt`, `format`, `default` |
+| `blit.ui.select(items, opts, fn)`, `blit.ui.input(opts, fn)` | the finder box as a picker (fuzzy, as Cmd+P) or a line to type; opts: `prompt`, `format`, `default`, and `preview` for the picker ([A picker with a preview](#a-picker-with-a-preview)) |
 | `blit.ui.status(text)` | text on the right of the status bar (of Vim's bottom line, with the bar off) |
-| `blit.ns(name)`, `blit.mark(buf, ns, line, col1, col2, opts)`, `blit.clear_marks(buf, ns)` | marks over the text; opts: `kind` (`match`, `select`, `error`, `warning`, `info`, `hint`), `note` (text after the end of the line; after a line longer than the split is wide, moved back to a cell after its text and cut at the edge, never drawn over it), `note_ink`, `sign` (a character in the gutter beside the line; a click on it is `SignClick`) and `sign_ink` |
+| `blit.ns(name)`, `blit.mark(buf, ns, line, col1, col2, opts)`, `blit.clear_marks(buf, ns)` | marks over the text; opts: `kind` (`match`, `select`, `error`, `warning`, `info`, `hint`), `note` (text after the end of the line; after a line longer than the split is wide, moved back to a cell after its text and cut at the edge, never drawn over it), `note_ink`, `inline` (text drawn before the character at `col1`, which it moves aside; the file does not change) and `inline_ink`, (a character in the gutter beside the line; a click on it is `SignClick`) and `sign_ink` |
+| `blit.marks.add(id, fn_or_spec)`, `blit.marks.remove(id)`, `blit.marks.refresh(id, buf)` | marks worked out for the lines on screen; see [Marks for the lines on screen](#marks-for-the-lines-on-screen) |
+| `blit.doc.provide(name, spec)`, `blit.doc.unprovide(name)`, `blit.doc.refresh(buf)`, `blit.doc.address(buf)` | documents opened by an address, `lua://NAME/...`; see [Documents a script provides](#documents-a-script-provides) |
 | `blit.panel.add(id, spec)` and the rest of `blit.panel` | a view of a plugin's own: a tab of the side panel or a tool window of the right strip; see [Panels, buttons and the menu](#panels-buttons-and-the-menu) |
 | `blit.toolbar.add(id, spec)`, `blit.toolbar.set(id, fields)`, `blit.toolbar.remove(id)` | a button on the toolbar (the toolbar frame's); spec: `icon`, `text`, `tip`, `ink`, `run`, `lit`, `enabled` |
 | `blit.status.add(id, text_or_spec)`, `blit.status.set(id, text_or_fields)`, `blit.status.remove(id)` | an item of the status bar; spec: `text`, `ink`, `side` (`right`, the default, or `left`), `priority` (0 to 9: on the right, the lowest goes first when there is no room), `run` (a click) |
@@ -724,7 +726,8 @@ is a buffer, or `{ start =, step = }` for even places; without it they are
 the rows' places. `title` names the tab, and `markers = true` draws points
 and no line. It gives the tab's number: given back as `doc`, the plot is
 drawn there again, for data that is still coming. The tab is a
-[table](files.md) with its plot open, so its keys work on it. The
+[table](files.md) with its plot open, so its keys work on it. A panel's
+row can have a plot too ([Plots in a panel](#plots-in-a-panel)). The
 plot reads the buffers' own memory; writing to a buffer that is plotted
 makes the script a copy first, so the plot stays as it was.
 
@@ -808,12 +811,151 @@ What should outlive blit itself goes in
 A reload asked for from inside the plugin's own Lua waits until that Lua
 has finished.
 
+### Debugging scripts
+
+**Debug init.lua and the plugins** (`\ d , s`) debugs blit's own Lua in the
+window you work in, with no debugger to install; **F5** with init.lua, one
+of its modules or a plugin's file in front does the same. Set a breakpoint
+(F9) in one, and the next time that line runs it stops there: the Debug tab
+shows the variables, the call stack and the tasks, and F10, F7 and
+Shift+F11 step. The keys and the tab are [the debugger's](debug-and-profile.md#breakpoints-f5-and-stepping).
+
+- **The window goes on while a script is stopped.** You type, save and open
+  files as before. The script's time limit (`blit.opt.script.timeout_ms`,
+  `input_timeout_ms`) stands still until you let it go on. The other
+  scripts wait: timers, answers from programs and events come once it goes
+  on, a save is not changed by `BufWritePre`, and a command or a mapping of
+  a script's says that it did not run and where the scripts are stopped.
+- **Breakpoints** take a condition, a hit count and a log message, written
+  in Lua (`n > 10`, `saved {e.file}`). They may use the function's own
+  variables. One on a line with no code moves to the next line that has.
+- **Variables** are the function's locals and what it uses from outside
+  (upvalues), and the globals below them. F2 sets one. The debug console
+  and the watches take any Lua: an expression, or statements.
+- **An error stops too**, where it is raised, before the call is given up,
+  with its message (*Errors that stop a script* under Exceptions in the
+  Debug tab turns that off). An error the script itself catches with
+  `pcall` does not.
+- **Restart** (Cmd+Shift+F5) runs init.lua and the plugins from the start,
+  so a breakpoint in what runs only once stops as well. **Pause** (F6)
+  stops at the next line any script runs. **Stop** (Shift+F5) lets the
+  scripts go on without the debugger.
+
+A view of another program's value (`blit.debug.view`) cannot wait, because
+the debugger is in the middle of showing it: a breakpoint in one does not
+stop, and the debug console says so. While nothing is debugged the scripts run at their full speed.
+
+### The scripts' events
+
+**Show the scripts' events as they happen** (`\ d , e`) opens a tab that
+lists each event the scripts are told of (`BufWritePost`, `CursorMoved`),
+newest last: when it was, the file or name it was for, and each function
+that ran for it, with its plugin, its line and the time it took. What is
+called for something else (a mapping, a command, a timer, a program's end)
+has a row too, and an event that nothing handles is listed as such, so you
+can see that a handler was never called. The same event again and again is
+one row, counted. In the tab:
+
+| | |
+|---|---|
+| Go to the function | Enter |
+| Only the events that ran something, or all | h |
+| Pause, or go on | p |
+| Clear | c |
+
+It is recorded for as long as the tab is open. The time a script was
+stopped by the debugger is left out of its time.
+
 ### Testing a plugin
 
 A plugin's Lua can be tested with no window: `blit --lua-test` runs every
 `*_test.lua` under `tests/lua` (or the folders named) with init.lua's
 `blit` table, and `blit --lua script.lua` runs a script the same way. See
 [No window: scripts and tests](commands.md#no-window-scripts-and-tests).
+There a test also has `ui`, which uses the plugin's picker, panel and
+snippets as a person would.
+
+[examples/plugins/modules](../examples/plugins/modules) is a whole plugin
+to copy from: a picker of a folder's Verilog and VHDL modules with their
+source beside it, a panel that plots how many ports each has, a snippet
+that copies a module's ports, and the tests of all three:
+
+```bash
+blit --clean --lua-test examples/plugins/modules
+```
+
+### A picker with a preview
+
+`preview` in `blit.ui.select`'s options is a function that is given the
+item chosen and its number, and gives what to show of it. It is shown
+where Cmd+P shows a file: beside the list where there is room, under it
+where there is not, and nowhere with `blit.opt.search.preview = false`.
+
+```lua
+blit.ui.select(modules, {
+  prompt = "Module",
+  format = function(m) return m.name end,
+  preview = function(m) return { file = m.path, line = m.line } end,
+}, function(m) if m then blit.open(m.path) end end)
+```
+
+It gives one of these:
+
+| | |
+|---|---|
+| text, or a list of lines | shown as it is |
+| `{ text = …, filetype = "cpp" }` (or `lines = {…}`) | in that language's colours, where its grammar is installed; `line = N` marks a line and brings it into view |
+| `{ file = path, line = N }` | the file, read in the background, with line N marked |
+| nil | nothing, or what `done` is given later |
+
+`preview(item, i, done)`: a preview that has to be waited for (a program's
+output, a page) gives nothing at once and calls `done(what)` when it has
+it. It is dropped if another row has been chosen since. The function is
+called once for each row the arrows stop at, on the thread that draws, so
+it has the time a key's handler has (`blit.opt.script.input_timeout_ms`).
+One that fails says so once and is not called again for that picker.
+
+### Snippets that Lua fills in
+
+`fill` in `blit.snippet`'s options has a function for each stop whose text
+is worked out rather than typed. It is called when Tab arrives at the
+stop, so it knows what was typed in the stops before it:
+
+```lua
+blit.snippet("inst", "${1:module} u_$1 (\n\t${2:.port(signal)}\n);", {
+  lang = { "verilog", "systemverilog" },
+  fill = {
+    [2] = function(c)
+      local ports = ports_of(c.stops[1])          -- your own: { "clk", "rst", ... }, or nil
+      if not ports then return nil end            -- the placeholder stays
+      local out = {}
+      for i, p in ipairs(ports) do out[i] = (".%s(${%d:%s})"):format(p, i, p) end
+      return table.concat(out, ",\n")
+    end,
+  },
+})
+```
+
+What it gives is a snippet itself, with stops of its own: Tab goes through
+them and then on to the outer one's next. Text that may have a `$`, a `}`
+or a `\` in it goes through `c.plain(text)`. An empty text is put in and
+passed over, and nil leaves the placeholder. Shift+Tab goes back; when Tab
+comes to the stop again and its function gives the same as before, what was
+typed in it since is kept. Stop 0 is where the snippet ends.
+
+The body can be a function too, called when the snippet goes in: it gives
+the body, or nil to put nothing in. Both are given a table:
+
+| | |
+|---|---|
+| `c.buf`, `c.file`, `c.filetype` | the file it goes into |
+| `c.line`, `c.col` | where |
+| `c.selection`, `c.trigger` | the text that was selected, and the word that put it in |
+| `c.stop`, `c.text`, `c.stops` | for a stop: its number, its placeholder, and the text of each stop now, by number |
+| `c.plain(text)` | the text as a snippet with no stops in it |
+
+A function that fails says why and its placeholder stays. These snippets
+are in the completion list and in "Insert a snippet…" as any others are.
 
 ### Panels, buttons and the menu
 
@@ -858,7 +1000,8 @@ A row is text, or a table: `text`, `detail` (after it, quieter), `icon`
 `heading` (a row the arrows pass over: bold and muted unless `ink` says otherwise), `spans` (text in pieces of
 their own ink: `{ {"main", "strong"}, {" 3 files", "muted"} }`), and any
 fields of one's own; the functions are given the row as it was given and
-its number. The panel's options: `title`, `icon`, `side`, `order` (among
+its number. A row with `plot` has a plot under its text, or is only the
+plot if it has none (see [Plots in a panel](#plots-in-a-panel)). The panel's options: `title`, `icon`, `side`, `order` (among
 the plugins' panels on that side), `subtitle` (the line over the rows),
 `empty`, `badge` and `badge_ink` (on its button), `render`, `rows`, `open`,
 `select`, `menu`, `keys` (a list as above, or `{ x = fn }`), `actions`
@@ -870,6 +1013,27 @@ fields)` changes what it is given; `blit.panel.show(id, { focus = true })`,
 are the row chosen; `badge(id, text, ink)`; `remove(id)`; `list()`. With
 the keyboard in a panel the arrows, `j` and `k`, Home, End and the page
 keys move, Enter opens, `m` is the menu, and Esc leaves it.
+
+#### Plots in a panel
+
+A row's `plot` takes what [`blit.plot`](#buffers-of-numbers-and-plots)
+takes: a buffer, or a table of named ones with `x`, `title` and `markers`.
+`height` is how many lines it has, 8 unless said (3 to 40).
+
+```lua
+local load = blit.buffer.new("f64", 60)
+blit.panel.add("load", {
+  title = "Load", side = "right",
+  rows = { { text = "Last minute", plot = { { "load", load }, x = { start = -59, step = 1, name = "s" } }, height = 10 } },
+  open = function(row) blit.plot(row.plot) end,     -- Enter: the same plot in a tab, to zoom and measure in
+})
+```
+
+The picture is drawn in the background and again when the panel is a new
+width or the theme changes. It shows the numbers as they were when the
+panel was given its rows: after writing to a buffer, call
+`blit.panel.refresh(id)` (with `render`) or `blit.panel.set`. A plot that
+cannot be drawn says why in its place, and the other rows are shown.
 
 **Inks** are the theme's, by name: `muted`, `accent`, `error`, `warning`,
 `info`, `hint`, `added`, `changed`, and for text `heading`, `strong`,
@@ -996,6 +1160,132 @@ long enough to hold up typing (`blit.opt.diag.slow_ms`) is in "Show blit's own
 state". A mapping that types itself is stopped 20 deep. Things
 `init.lua` asks for that need the window (`blit.open`, `blit.cmd`) happen
 once the window is there.
+
+### Marks for the lines on screen
+
+`blit.mark` puts a mark on a line and leaves it there. For marks that
+follow from the text, give blit a function instead: it is asked about the
+lines on screen, and only those, so a file of 100,000 lines scrolls as it
+does without it.
+
+```lua
+-- The sum of the numbers on each line, after it, and a sign beside the big ones.
+blit.marks.add("sums", { filetypes = { "csv" }, provide = function(c)
+  local out = {}
+  for i, text in ipairs(c.lines) do
+    local sum = 0
+    for n in text:gmatch("%d+") do sum = sum + tonumber(n) end
+    out[#out + 1] = { line = c.first + i - 1, note = "= " .. sum, sign = sum > 1000 and "!" or nil }
+  end
+  return out
+end })
+
+-- Text between the characters: what git calls each commit named in the text.
+blit.marks.add("commits", function(c)
+  local out = {}
+  for i, text in ipairs(c.lines) do
+    for at, sha, stop in text:gmatch("()%f[%x](%x%x%x%x%x%x%x+)%f[%X]()") do
+      local r = blit.async.system({ "git", "log", "-1", "--format=%s", sha })
+      if r.code == 0 then
+        out[#out + 1] = { line = c.first + i - 1, col = stop, inline = " " .. blit.trim(r.stdout), inline_ink = "muted" }
+      end
+    end
+  end
+  return out
+end)
+```
+
+The function gets `buf`, `file`, `filetype`, `first` and `last` (the lines
+asked about) and `lines` (their texts; one longer than 64 KB is cut there).
+It gives back a list of marks: `line`, `col` and `end_col` where the mark is
+for a part of the line, and `blit.mark`'s options (`kind`, `note`, `sign`,
+`inline`). A line has one note: a language server's, then `blit.mark`'s,
+then the providers' in the order they were added. A click on a provider's sign is
+`SignClick`, with its id as the event's `match`. Text put `inline` is not
+drawn on the cursor's line, so that the cursor goes by the text's own
+columns.
+
+In place of the function, a table: `provide` (the function), `filetypes` (a
+language or a list of them; none: every file), `settle` (milliseconds
+without typing before it is asked again after an edit; 0 unless said) and
+`whole` (true: what it says of a line depends on others too, so an edit
+anywhere asks again about all the lines on screen).
+
+What it said of a line is kept while the line stays as it is, wherever
+edits move it. `blit.marks.refresh(id, buf)` asks again, for what follows
+from something else than the text (no `id`: every provider; no `buf`: every
+file). `blit.marks.remove(id)` takes one away; adding one of the same id
+replaces it.
+
+The function runs as a `blit.async` task that blit gives a small part of
+each frame, 3 ms for all of them, so one that is slow never holds up typing
+or drawing: its marks come later, and the ones before stay meanwhile. It
+may wait with everything under [Waiting without callbacks](#waiting-without-callbacks).
+It may not stop blit to wait: `blit.system` without a callback is an error
+there. When its lines are scrolled away before it is done, it is stopped,
+and asked about the lines now on screen. One that has run longer than
+`blit.opt.script.timeout_ms` in all is stopped with an error, as is one that stays
+inside one call of Lua's library (a `string.rep` of a gigabyte, a `sort`)
+for longer than `blit.opt.script.input_timeout_ms`; three errors in a row turn it off.
+
+### Documents a script provides
+
+```lua
+-- lua://wiki/Main_Page and the rest, to read, edit and save.
+blit.doc.provide("wiki", {
+  filetype = "markdown",
+  load = function(c)
+    local r, why = blit.http.get("https://wiki.example/raw/" .. c.path)
+    if not r then return nil, why end
+    if not r.ok then return nil, "the wiki said " .. r.status end
+    return r.body
+  end,
+  save = function(c)
+    local r, why = blit.http.post("https://wiki.example/raw/" .. c.path, { body = c.text })
+    if not r then return false, why end
+    if not r.ok then return false, "the wiki said " .. r.status end
+  end,
+})
+blit.map("n", "<leader>w", function() blit.open("lua://wiki/Main_Page") end)
+```
+
+`blit.doc.provide(name, spec)` answers for every address that starts
+`lua://NAME/`. Such an address opens wherever a file does: `blit.open`,
+`:e lua://wiki/Main_Page`, a session that had it open. An address opens in
+one tab: opened again, that tab comes to the front.
+
+Each function is a task, as in [Marks for the lines on screen](#marks-for-the-lines-on-screen):
+it may wait, and it never holds up blit. It gets `buf`, `address`, `name`
+(the provider's), `path` (what follows `lua://NAME/`) and, for `save` and
+`refresh`, `text` (the document's now).
+
+- `load` gives the text: a string, a list of lines, or a table with `text`
+  or `lines` and any of `name` (the tab's; the last part of the address
+  unless said), `filetype` (a language; else the provider's, else what the
+  address ends in says) and `readonly`. `nil` or `false` and a reason: the
+  tab says why it could not be loaded. The tab is there at once, for
+  reading, until the text comes.
+- `save` writes `c.text` wherever it belongs. Nothing, or anything but
+  `false` or `nil` and a reason, means that it is saved; an error or a
+  reason is said, and the document stays changed. With a `save`, the document is one to
+  edit, saved as a file is (`Cmd+S`, `:w`, **Save all**, on closing and on
+  quitting, with `BufWritePre`, the "save" pipe and `BufWritePost`).
+  Closing its tab or quitting while a save is under way waits for it, and
+  offers not to. Without a `save` the document is for reading.
+- `refresh` gives the text again, as `load` does (without one, `load` is
+  asked); nothing means nothing new. Only the lines that changed are put
+  in, as one step to undo, so the cursor, the marks and the undo history
+  stay. It is asked for by **Refresh the document a script provides**
+  (`\ f Z`) and `blit.doc.refresh(buf)`, which never replace changes that are
+  not saved, and by `:e!`, which does.
+
+A document stays open when its provider goes (`blit.doc.unprovide(name)`,
+its plugin unloaded): its text stays, and saving says that nothing provides
+it. When there is a provider again, it is refreshed if it has no unsaved
+changes. One opened, by a session for example, before there is a provider
+says so in its tab and is loaded once there is one. `blit.doc.address(buf)` gives
+a document's address, nil for any other tab; its `path` in `blit.info`, and
+the `file` of its events, are the address too.
 
 ### A wave tab's translators
 

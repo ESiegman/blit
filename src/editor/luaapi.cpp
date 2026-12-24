@@ -12,8 +12,11 @@
 #include <set>
 
 #include "calc.hpp"
+#include "appscriptdocs.hpp"
 #include "loginpath.hpp"
+#include "luamarks.hpp"
 #include "sample.hpp"
+#include "scriptdoc.hpp"
 #include "vim.hpp"
 
 namespace blit {
@@ -33,11 +36,50 @@ extern const char* const kPrelude;
 
 template <>
 struct ScriptApi::Area<CoreLua> : ScriptApi {
-    static void hook(lua_State* L, lua_Debug*) {
+    // Whether a task that runs a slice at a time may stop here and go on at
+    // the next turn: in Lua of its own (not in a coroutine it made, in a
+    // function that Lua's library calls, nor in the Lua blit.async is made of).
+    static bool may_yield(lua_State* L, const App::ScriptUi& s) {
+        if (L != s.task || s.acting || !lua_isyieldable(L)) return false;
+        lua_Debug at;
+        return lua_getstack(L, 0, &at) && lua_getinfo(L, "S", &at) && at.source && std::string_view(at.source) != "=?" && std::string_view(at.source) != "=blit";
+    }
+
+    static void hook_set(lua_State* L) {
+        const App::ScriptUi& s = ui(L);
+        lua_sethook(L, hook, LUA_MASKCOUNT | (s.debug && s.debug->armed() ? LUA_MASKLINE | LUA_MASKCALL : 0), 10000);
+    }
+
+    static void hook(lua_State* L, lua_Debug* ar) {
         App::ScriptUi& s = ui(L);
-        const bool late = s.deadline && now_ns() > s.deadline;
+        if (ar->event != LUA_HOOKCOUNT) {  // (a line, a call: the debugger's)
+            if (s.debug && s.debug->armed()) s.debug->hook(L, ar);
+            else hook_set(L);  // (a coroutine from when it was)
+            return;
+        }
+        const u64 now = s.deadline ? now_ns() : 0;
+        bool late = s.deadline && now > s.deadline;
+        const char* limit = s.limit;
+        if (const auto it = late || L == s.L || !s.task ? s.sliced.end() : s.sliced.find(s.task); it != s.sliced.end()) {
+            // What blit asked for (a provider's marks): its slice used up, it
+            // yields; one that cannot is stopped once it has held blit up as
+            // long as a handler of typing may, and any once it has run as
+            // long, all its slices together, as a script may.
+            const ScriptUi::Slice& x = it->second;
+            const u64 ran = now > x.from ? now - x.from : 0;
+            const Config& cfg = app(L).cfg_;
+            const auto ns = [](float ms) { return static_cast<u64>(ms) * 1'000'000; };
+            if (x.used + ran > ns(std::max(100.0f, cfg.script_timeout_ms))) {
+                late = true, limit = "script.timeout_ms";
+            } else if (now > x.until && may_yield(L, s)) {
+                lua_yield(L, 0);  // (from a hook: it comes back here, and yields as the hook returns)
+                return;
+            } else if (ran > ns(std::max(10.0f, cfg.script_input_timeout_ms))) {
+                late = true, limit = "script.input_timeout_ms";
+            }
+        }
         // (A coroutine stopped once that went on: back to its usual pace.)
-        if (!late && lua_gethookcount(L) == 1) lua_sethook(L, hook, LUA_MASKCOUNT, 10000);
+        if (!late && lua_gethookcount(L) == 1) hook_set(L);
         bool full = false;
         if (!late && s.mem_limit && s.mem_used > s.mem_limit) {
             // Past script.memory_mb by what blit's own functions made for
@@ -59,11 +101,10 @@ struct ScriptApi::Area<CoreLua> : ScriptApi {
             for (int level = 0; who.empty() && !s.plugins.empty() && lua_getstack(L, level, &at); ++level)
                 if (lua_getinfo(L, "S", &at) && at.source && at.source[0] == '@') who = s.owner_of_source(at.source);
             std::string what;
-            if (late) what = (who.empty() ? std::string("a script ") : "the plugin " + who + " ") + "ran for longer than " + s.limit;
+            if (late) what = (who.empty() ? std::string("a script ") : "the plugin " + who + " ") + "ran for longer than " + limit;
             else what = script::script_memory_said(s, who);
-            lua_Debug ar;
-            if (lua_getstack(L, 0, &ar) && lua_getinfo(L, "Sl", &ar) && ar.currentline > 0)
-                lua_pushfstring(L, "%s:%d: stopped: %s", ar.short_src, ar.currentline, what.c_str());
+            if (lua_getstack(L, 0, &at) && lua_getinfo(L, "Sl", &at) && at.currentline > 0)
+                lua_pushfstring(L, "%s:%d: stopped: %s", at.short_src, at.currentline, what.c_str());
             else
                 lua_pushfstring(L, "stopped: %s", what.c_str());
             --script::g_in_api;
@@ -86,7 +127,7 @@ struct ScriptApi::Area<CoreLua> : ScriptApi {
             const std::string_view name(k);
             if (name.size() > key.size() && name.starts_with(key) && name[key.size()] == '.') return true;
         }
-        for (const std::string_view open : {"themes", "lsp.servers", "syntax.grammars", "syntax.styles", "format.programs", "remote.hosts", "remote.ports", "paths.map", "git.forges"})
+        for (const std::string_view open : {"themes", "lsp.servers", "syntax.grammars", "syntax.styles", "format.programs", "remote.hosts", "remote.ports", "paths.map", "git.forges", "git.forge_urls"})
             if (key == open || (key.size() > open.size() && key.starts_with(open) && key[open.size()] == '.')) return true;
         return false;
     }
@@ -588,7 +629,8 @@ struct ScriptApi::Area<CoreLua> : ScriptApi {
         return timer(L);
     }
 
-    // blit.ui.select(items, opts, fn), or (items, fn): opts are prompt and format.
+    // blit.ui.select(items, opts, fn), or (items, fn): opts are prompt, format
+    // and preview (a function that gives what to show of the item chosen).
     static int ui_select(lua_State* L) {
         lua_settop(L, 3);
         if (lua_isfunction(L, 2)) {
@@ -622,8 +664,9 @@ struct ScriptApi::Area<CoreLua> : ScriptApi {
         else lua_pushcfunction(L, noop);
         lua_pushvalue(L, 1);
         lua_insert(L, -4);  // (..., items, shown, prompt, fn)
-        lua_rotate(L, 1, 4);
-        lua_settop(L, 4);
+        if (field(L, 2, "preview") != LUA_TNIL && !lua_isfunction(L, -1)) return fail("blit.ui.select: preview is a function");
+        lua_rotate(L, 1, 5);
+        lua_settop(L, 5);
         return select(L);
     }
 
@@ -988,15 +1031,44 @@ struct ScriptApi::Area<CoreLua> : ScriptApi {
         return 0;
     }
 
-    // blit.snippet(trigger, body, {lang = "cpp" or {"c", "cpp"}, desc = "..."})
+    // A picker's preview given later: done(what), as its function would have
+    // given it (dropped when another row has been chosen since).
+    static int preview_done(lua_State* L) {
+        app(L).script_preview_done(static_cast<u64>(lua_tointeger(L, lua_upvalueindex(1))), L, 1);
+        return 0;
+    }
+
+    // c.plain(text): text as a snippet's body, with nothing in it a stop or a variable.
+    static int snippet_plain(lua_State* L) {
+        if (!is_str(L, 1) && lua_type(L, 1) != LUA_TNUMBER) return fail("plain: text is wanted");
+        std::string out;
+        for (const char c : str_at(L, 1)) {
+            if (c == '$' || c == '}' || c == '\\') out += '\\';
+            out += c;
+        }
+        lua_pushlstring(L, out.data(), out.size());
+        return 1;
+    }
+
+    // blit.snippet(trigger, body, {lang = "cpp" or {"c", "cpp"}, desc = "...", fill = {[n] = function(c) ... end}}),
+    // where body is text, or a function that gives it.
     static int snippet(lua_State* L) {
         if (!is_str(L, 1) || str_at(L, 1).empty()) return fail("blit.snippet: a trigger is wanted (the word Tab puts it in after)");
-        if (!is_str(L, 2)) return fail("blit.snippet: its body is wanted, as a string ($1, ${2:default}, $0 ...)");
+        if (!is_str(L, 2) && !lua_isfunction(L, 2)) return fail("blit.snippet: its body is wanted, as a string ($1, ${2:default}, $0 ...) or a function that gives one");
+        if (const int t = field(L, 3, "fill"); t != LUA_TNIL) {
+            if (t != LUA_TTABLE) return fail("blit.snippet: fill is a table of functions, by the number of the stop each fills in");
+            for (lua_pushnil(L); lua_next(L, -2); lua_pop(L, 1)) {
+                i64 stop = -1;
+                if (lua_type(L, -2) != LUA_TNUMBER || !int_at(L, -2, &stop) || stop < 0 || stop > 0xffff || !lua_isfunction(L, -1))
+                    return fail("blit.snippet: fill is a table of functions, by the number of the stop each fills in");
+            }
+        }
+        lua_pop(L, 1);
         ScriptUi::OwnSnippet s;
         s.trigger = std::string(str_at(L, 1));
         for (const char c : s.trigger)
             if (c == ' ' || c == '\t' || c == '\n') return fail("blit.snippet: a trigger has no blanks in it");
-        s.body = std::string(str_at(L, 2));
+        if (is_str(L, 2)) s.body = std::string(str_at(L, 2));
         s.desc = field_str(L, 3, "desc");
         s.owner = owner(L);
         if (field(L, 3, "lang") == LUA_TSTRING) {
@@ -1010,8 +1082,20 @@ struct ScriptApi::Area<CoreLua> : ScriptApi {
         }
         lua_pop(L, 1);
         App::ScriptUi& u = ui(L);
+        s.id = ++u.snippet_ids;
+        if (lua_isfunction(L, 2)) {
+            lua_pushvalue(L, 2);
+            s.body_fn = luaL_ref(L, LUA_REGISTRYINDEX);
+        }
+        if (field(L, 3, "fill") == LUA_TTABLE)
+            for (lua_pushnil(L); lua_next(L, -2);) {
+                const u32 stop = static_cast<u32>(lua_tointeger(L, -2));
+                s.fills.emplace_back(stop, luaL_ref(L, LUA_REGISTRYINDEX));  // (the value taken: the key is left for lua_next)
+            }
+        lua_pop(L, 1);
         for (ScriptUi::OwnSnippet& have : u.snippets)
             if (have.trigger == s.trigger && have.langs == s.langs) {
+                u.snippet_unref(have);
                 have = std::move(s);
                 return 0;
             }
@@ -1127,7 +1211,7 @@ struct ScriptApi::Area<CoreLua> : ScriptApi {
         if (!is_str(L, 1)) return fail("blit.emit: a name is wanted");
         App& a = app(L);
         const std::string name(str_at(L, 1));
-        a.script_fire(kEvUser, a.pane_->doc->id, a.pane_->doc->ed.path, name, lua_isnoneornil(L, 2) ? 0 : 2);
+        a.script_fire(kEvUser, a.pane_->doc->id, a.pane_->doc->address(), name, lua_isnoneornil(L, 2) ? 0 : 2);
         return 0;
     }
 
@@ -1392,6 +1476,11 @@ struct ScriptApi::Area<CoreLua> : ScriptApi {
             lua_pushinteger(L, static_cast<lua_Integer>(id));
             return 1;
         }
+        if (s.task && L != s.L && s.sliced.contains(s.task)) {  // (os.execute and io.popen too)
+            s.unref(calls.out);
+            s.unref(calls.err);
+            return fail("blit.system: what gives blit marks or a document cannot stop it to wait for %s: blit.async.system(argv) waits without", program.c_str());
+        }
         // Waited for, here and now: no longer than it may, and what other
         // jobs say meanwhile is kept for later.
         s.unref(calls.out);
@@ -1469,7 +1558,7 @@ struct ScriptApi::Area<CoreLua> : ScriptApi {
         lua_createtable(L, 0, 8);
         lua_pushinteger(L, static_cast<lua_Integer>(d->id));
         lua_setfield(L, -2, "id");
-        lua_pushlstring(L, d->ed.path.data(), d->ed.path.size());
+        lua_pushlstring(L, d->address().data(), d->address().size());
         lua_setfield(L, -2, "path");
         const std::string name = d->title.empty() ? (d->ed.path.empty() ? std::string("untitled") : base_name(d->ed.path)) : d->title;
         lua_pushlstring(L, name.data(), name.size());
@@ -1636,7 +1725,9 @@ struct ScriptApi::Area<CoreLua> : ScriptApi {
         if (!is_str(L, 1)) return fail("blit.open: a path is wanted");
         App& a = app(L);
         if (!a.font_) return later(L, 'o');
-        {
+        if (script_address(str_at(L, 1))) {
+            if (std::string why; !a.script_docs().open(std::string(str_at(L, 1)), &why)) return fail("blit.open: %s", why.c_str());
+        } else {
             std::string path(str_at(L, 1));
             if (path.starts_with("~/") && SDL_getenv("HOME")) path = std::string(SDL_getenv("HOME")) + path.substr(1);
             if (!path.empty() && path[0] != '/') {
@@ -1726,19 +1817,9 @@ struct ScriptApi::Area<CoreLua> : ScriptApi {
         m.line = l;
         m.col0 = static_cast<u32>(std::clamp<i64>(c0, 1, 1 << 30) - 1);
         m.col1 = static_cast<u32>(std::clamp<i64>(c1, 0, 1 << 30));  // (the last column, from 1, is where the mark ends, left out from 0)
-        const std::string kind = field_str(L, 6, "kind", c1 > 0 ? "match" : "");
-        m.kind = kind == "error" ? 1 : kind == "warning" || kind == "warn" ? 2 : kind == "info" ? 3 : kind == "hint" ? 4 : kind == "match" ? kDecoMatch : kind == "select" ? kDecoSelect : 0;
-        m.note = field_str(L, 6, "note");
-        m.note_ink = ink_named(field_str(L, 6, "note_ink", "muted"));
-        if (!m.note_ink) m.note_ink = kInkMuted;
-        if (!kind.empty() && !m.kind) return fail("blit.mark: unknown kind \"%s\" (match, select, error, warning, info, hint)", kind.c_str());
-        if (const std::string sign = field_str(L, 6, "sign"); !sign.empty()) {
-            m.sign = decode_utf8(reinterpret_cast<const u8*>(sign.data()), sign.size()).cp;
-            const std::string ink = field_str(L, 6, "sign_ink", "accent");
-            m.sign_ink = ink_style_named(ink).first;
-            if (!m.sign_ink && ink != "text" && ink != "strong" && ink != "bold") return fail("blit.mark: unknown ink \"%s\"", ink.c_str());
-            ++s.marks_gen;
-        }
+        if (std::string why; !mark_said(L, 6, c1 > 0, &m, &why)) return fail("blit.mark: %s", why.c_str());
+        if (m.sign) ++s.marks_gen;
+        if (!m.put.empty()) ++s.puts_gen;
         std::vector<ScriptUi::Mark>& all = s.marks[d->id];
         if (!all.empty() && all.back().line > m.line) s.marks_unsorted.insert(d->id);  // (put in order when they are next drawn)
         all.push_back(std::move(m));
@@ -1757,7 +1838,7 @@ struct ScriptApi::Area<CoreLua> : ScriptApi {
         if (it == s.marks.end()) return 0;
         if (ns == 0) s.marks.erase(it);
         else std::erase_if(it->second, [&](const ScriptUi::Mark& m) { return m.ns == static_cast<u32>(ns); });
-        ++s.marks_gen;
+        ++s.marks_gen, ++s.puts_gen;
         a.dirty_ = true;
         return 0;
     }
@@ -1829,7 +1910,7 @@ struct ScriptApi::Area<CoreLua> : ScriptApi {
         return 1;
     }
 
-    // blit._select(items, shown, prompt, fn)
+    // blit._select(items, shown, prompt, fn, preview)
     static int select(lua_State* L) {
         if (!lua_istable(L, 1) || !lua_istable(L, 2) || !lua_isfunction(L, 4)) return fail("blit.ui.select: a list of items and a function are wanted");
         App& a = app(L);
@@ -1837,8 +1918,12 @@ struct ScriptApi::Area<CoreLua> : ScriptApi {
         std::vector<std::string> shown = strings_at(L, 2);
         const std::string prompt = is_str(L, 3) ? std::string(str_at(L, 3)) : std::string("Pick");
         a.find_pick(std::move(shown), prompt, false, {});  // (a pick that was open is answered "nothing" first)
-        s.unref(s.pick_fn);
-        s.unref(s.pick_items);
+        s.pick_unref();
+        if (lua_isfunction(L, 5)) {
+            lua_pushvalue(L, 5);
+            s.pick_preview = luaL_ref(L, LUA_REGISTRYINDEX);
+            a.find_preview_own();
+        }
         lua_pushvalue(L, 4);
         s.pick_fn = luaL_ref(L, LUA_REGISTRYINDEX);
         s.pick_owner = owner(L);
@@ -1855,8 +1940,7 @@ struct ScriptApi::Area<CoreLua> : ScriptApi {
         const std::string prompt = is_str(L, 1) ? std::string(str_at(L, 1)) : std::string("Input");
         const std::string typed = is_str(L, 2) ? std::string(str_at(L, 2)) : std::string();
         a.find_pick({}, prompt, true, typed);
-        s.unref(s.pick_fn);
-        s.unref(s.pick_items);
+        s.pick_unref();
         lua_pushvalue(L, 3);
         s.pick_fn = luaL_ref(L, LUA_REGISTRYINDEX);
         s.pick_owner = owner(L);
@@ -1930,6 +2014,8 @@ using Api = ScriptApi::Area<CoreLua>;
 
 // (What other areas' functions call of this file's: luaapi.hpp.)
 int ScriptApi::on_events(lua_State* L) { return Api::on_events(L); }
+int script::preview_done(lua_State* L) { return api<Api::preview_done>(L); }
+int script::snippet_plain(lua_State* L) { return api<Api::snippet_plain>(L); }
 int ScriptApi::opt_put(lua_State* L, const std::string& key, int value, const std::string& where, int depth) { return Api::opt_put(L, key, value, where, depth); }
 
 namespace script {
@@ -2108,6 +2194,7 @@ void open_api(lua_State* L) {
 }
 
 void count_hook(lua_State* L, lua_Debug* ar) { Api::hook(L, ar); }
+void hook_set(lua_State* L) { Api::hook_set(L); }
 void push_json_text(lua_State* L, std::string text) {
     json::Doc doc;
     if (doc.parse(std::move(text))) ScriptApi::push_json(L, doc.root());
@@ -2221,10 +2308,20 @@ std::string lua_meta_text() {
         {"hardware.test", "fun(name: string, opts: { timeout?: integer, boards?: string[] }|fun(t: blit.HardwareTest), fn?: fun(t: blit.HardwareTest))"},
         {"project.add", "fun(name: string, spec: { description?: string, fields?: { key: string, label?: string, kind?: \"text\"|\"switch\"|\"choice\"|\"libraries\", choices?: string[], default?: string|boolean, when?: table }[], create: fun(dir: string, values: table<string, string|boolean>): string?, string?, build?: string, test?: string })"},
         {"project.remove", "fun(name: string)"},
+        {"mark", "fun(buf: integer, ns: integer, line: integer, first?: integer, last?: integer, opts?: blit.MarkOptions)"},
+        {"marks.add", "fun(id: string, of: blit.MarkProvider|{ provide: blit.MarkProvider, filetypes?: string|string[], settle?: integer, whole?: boolean })"},
+        {"marks.remove", "fun(id: string): boolean"},
+        {"marks.refresh", "fun(id?: string, buf?: integer)"},
+        {"doc.provide", "fun(name: string, of: { load: fun(c: blit.DocAsk): (string|string[]|blit.DocText)?, string?; save?: fun(c: blit.DocAsk): boolean?, string?; refresh?: fun(c: blit.DocAsk): (string|string[]|blit.DocText)?, string?; filetype?: string })"},
+        {"doc.unprovide", "fun(name: string): boolean"},
+        {"doc.refresh", "fun(buf?: integer): boolean"},
+        {"doc.address", "fun(buf?: integer): string?"},
         {"status.add", "fun(id: string, item: string|{ text: string, ink?: string, side?: \"left\"|\"right\", priority?: integer, run?: fun() })"},
         {"status.set", "fun(id: string, item: string|{ text?: string, ink?: string, side?: \"left\"|\"right\", priority?: integer, run?: fun() })"},
         {"status.remove", "fun(id: string)"},
         {"ui.status", "fun(text: string)"},
+        {"ui.select", "fun(items: any[], opts: blit.SelectOptions|fun(item: any, i?: integer), fn?: fun(item: any, i?: integer))"},
+        {"snippet", "fun(trigger: string, body: string|fun(c: blit.SnippetPlace): string?, opts?: { lang?: string|string[], desc?: string, fill?: table<integer, fun(c: blit.SnippetPlace): string?> })"},
         // (Those written in Lua, luaapi_async.cpp: listed from here.)
         {"async.current", "fun(): blit.Task?"},
         {"async.sleep", "fun(ms: integer)"},
@@ -2285,10 +2382,23 @@ std::string lua_meta_text() {
         if (area == "pipe.") out += "---@overload fun(value: any, ...: blit.PipeStep|string): any\n";
         out += "\n";
     }
+    out +=
+        "---@class blit.MarkOptions\n---@field kind? \"match\"|\"select\"|\"error\"|\"warning\"|\"info\"|\"hint\"\n---@field note? string\n---@field note_ink? string\n"
+        "---@field sign? string\n---@field sign_ink? string\n---@field inline? string\n---@field inline_ink? string\n\n"
+        "---@class blit.LineMark: blit.MarkOptions\n---@field line integer\n---@field col? integer\n---@field end_col? integer\n\n"
+        "---@alias blit.MarkProvider fun(c: { buf: integer, file: string, filetype: string, first: integer, last: integer, lines: string[] }): blit.LineMark[]?\n\n"
+        "---@class blit.DocAsk\n---@field buf integer\n---@field address string\n---@field name string\n---@field path string\n---@field text? string\n\n"
+        "---@class blit.DocText\n---@field text? string\n---@field lines? string[]\n---@field filetype? string\n---@field name? string\n---@field readonly? boolean\n\n";
     // What those give (luaapi_async.cpp).
     out +=
         "---@class blit.Task\n---@field cancel fun(self): boolean\n---@field state fun(self): \"running\"|\"done\"|\"failed\"|\"cancelled\"\n"
         "---@field wait fun(self, opts?: { timeout?: integer }): any\n\n"
+        "---@class blit.Preview\n---@field text string?\n---@field lines string[]?\n---@field file string?\n---@field line integer?\n---@field filetype string?\n\n"
+        "---@class blit.SelectOptions\n---@field prompt string?\n---@field format (fun(item: any): string)?\n"
+        "---@field preview (fun(item: any, i: integer, done: fun(what?: string|string[]|blit.Preview)): string|string[]|blit.Preview|nil)?\n\n"
+        "---@class blit.SnippetPlace\n---@field buf integer\n---@field file string\n---@field filetype string\n---@field line integer\n---@field col integer\n"
+        "---@field selection string\n---@field trigger string\n---@field stop integer?\n---@field text string?\n---@field stops table<integer, string>?\n"
+        "---@field plain fun(text: string|number): string\n\n"
         "---@class blit.Change\n---@field path string\n---@field type \"created\"|\"changed\"|\"deleted\"\n---@field dir boolean?\n\n"
         "---@class blit.Watch\n---@field next fun(self, opts?: { timeout?: integer }): blit.Change[]?, string?\n---@field stop fun(self)\n\n"
         "---@class blit.HttpOptions\n---@field headers table<string, string>?\n---@field body string?\n---@field json any\n---@field timeout integer?\n"

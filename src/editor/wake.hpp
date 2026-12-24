@@ -44,6 +44,7 @@ enum class Wake : std::int32_t {
     kRtt = 83,          // a board's RTT: channels found, a server ended, probe-rs's events
     kFirmware = 84,     // a firmware's board's ports have been listed (an ESP-IDF or PlatformIO Monitor)
     kDrive = 85,        // the tests' driver has a command (appdrive.cpp)
+    kPcap = 188,        // a packet capture has been read further, filtered, or a conversation of its followed (pcaptabs.cpp)
     kTable = 86,        // a table has been read, or its rows sorted, filtered, found in or counted
     kInstall = 87,      // an install's plan has been made, or its steps have run
     kCompare = 88,      // workloads to compare with have been listed, or rocprof-compute has compared two
@@ -61,6 +62,7 @@ enum class Wake : std::int32_t {
     kShell = 131,       // a command run from Vim's command line (:!, the ! operator) has ended
     kBle = 148,         // the BLE helper said something, or ended (appble.cpp)
     kDeviceUpdate = 186, // a device's images: its link brought something, or time has passed (appdeviceupdate.cpp)
+    kPanelPlots = 191,  // a plot in a plugin's panel has been made (panelplots.cpp)
     kPackets = 187,     // a packet's link brought something, or time has passed (apppackets.cpp)
     kScpi = 147,        // an instrument has answered, logged a reading, or its link ended (appscpi.cpp)
     kCan = 146,         // a CAN bus watched has written more, or the watch ended (appcan.cpp)

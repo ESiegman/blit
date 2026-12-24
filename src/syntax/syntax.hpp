@@ -176,6 +176,10 @@ public:
     // names one ("c++", "py", "sh", "yml", a language's name or one of its
     // file endings, built in or from the settings); "" if none.
     static std::string language_named(std::string_view name, std::span<const GrammarSource> own, const SyntaxOptions& opt);
+    // The same whether a grammar for it is installed or not; and the ending
+    // a language's files have ("py"; its own name where none is known).
+    static std::string language_called(std::string_view name, std::span<const GrammarSource> own = {});
+    static std::string file_ending(std::string_view lang, std::span<const GrammarSource> own = {});
     // Colours a piece of text on its own, all at once, on the calling
     // thread (for a worker: it parses, and the first time a language is
     // used it waits for its query to compile). Out: the style id of each
@@ -287,6 +291,7 @@ private:
     };
     bool ask(const Buffer& buf, Ask& q, int wait_ms);
     void answer(Ask& q);
+    void answer_tree(Engine& e, Ask& q);  // (of one tree: the file's, or a Markdown code block's)
 
     void run();
     void work(Job& job);

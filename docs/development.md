@@ -126,6 +126,9 @@ src/app/applayout.cpp       layout undo and redo, a split maximized, a split's s
 src/editor/tabbar.hpp       a split's tab bar and line numbers as cells
 src/core/vim.*              modal editing: modes, counts, operators, motions, text objects, registers, marks and jumps, the command line
 src/app/appvim.cpp          keys on their way to Vim, what it asks of the application, the bottom line, search matches, the block selection
+src/app/appmacros.cpp       a recorded macro's keys as text in a tab, saved back
+src/editor/bookmarks.*      bookmarks: a line found again in a changed text, a place followed through edits, their table in state.db
+src/app/appbookmarks.cpp    bookmarks followed in open files, their tab in the side panel and the drawer
 src/editor/git.*            git: running it on a thread of its own, reading what it prints, comparing lines
 src/app/appgit.cpp          the Git tab, marks beside changed lines, blame, diff tabs, files read again
 src/editor/textbox.hpp      text as cells, for popups and the panel
@@ -206,7 +209,8 @@ src/editor/memmap.*,        memmapld.cpp, memmapdraw.cpp, src/app/appmemmap.cpp 
 src/editor/notemd.*         a note's Markdown read: links, tags, front matter, tasks, math, callouts, cells, each with its place in the text
 src/editor/notefiles.*      the notes blit makes and writes in: a new note's file by the name typed, today's, a captured line, links and tasks as rows
 src/editor/notetemplate.*   a new note from a template, filled in; the daily notes' days, before and after
-src/editor/notetasks.*      the Tasks tab's rows, by when tasks are due; a task ticked in its note
+src/editor/notetasks.*      the Tasks tab's rows, by when tasks are due, by day or by note; what waits for what, and loops of it; a task ticked in its note
+src/editor/noterepeat.*     the day a task that repeats is due again
 src/editor/notelinks.*      links between notes: the note one names, names completed after [[, mentions without one, the edits a move asks for, the Links and Tags tabs' rows
 src/editor/sqldb.*          the databases SQL runs on, an adapter each: tables listed, statements checked without being run, run; sqltext.* reads the SQL
 src/editor/notesdb.*        every note in one SQLite full-text index: the folder looked through, what changed read again, searched by words, tag: and path:
@@ -237,6 +241,11 @@ src/editor/cmakeproj.*      CMake's file API: the query blit leaves in a build f
 src/app/appcmake.cpp        the active CMake configuration: chosen, kept, and given to clangd, the tests, the assembly view, Run and the Target row
 src/editor/editorconfig.*   .editorconfig read: its files up to the root, its sections' globs, a file's properties
 src/app/appeditorconfig.cpp  a file's .editorconfig in its tab: indentation and tabs when shown, trimming and a last newline when saved
+src/editor/taskfiles.*      just's recipes and pixi's tasks read, as the Build tab's
+src/editor/taskplan.*       what a task needs run first, in order, and the services it waits for
+src/editor/servicewait.*    a service asked until it answers: a port, a URL, a command, a file
+src/editor/taskwatch.*      the files a task is run again for: globs, and a burst of saves told of once
+src/editor/cleanenv.*       a build in a clean environment: the copy, its shell script, why it failed
 src/editor/vscode.*         VS Code's tasks.json and launch.json read (JSON with comments), as tasks and run configurations of another tool's
 src/editor/trust.*          folders trusted (by the user alone) to run their own files, remembered with a hash of .blit/init.lua and .blit/env
 src/app/appdevdocs.cpp      DevDocs' sets: listed and downloaded on request, then read offline (K, the search, their pages)
@@ -286,8 +295,9 @@ machine, work on a worker and the main thread's queue), Status (status.hpp:
 what the user is told and asked), Workspace (workspace.hpp: the settings
 and the folders worked in), BuildAccess (buildaccess.hpp: the build's
 targets, run configurations and runs), and one per domain: GitAccess (git
-as last read and run), ForgeAccess (GitHub's and GitLab's pull requests and
-runs), DebugAccess (the debugger and its views), BoardAccess (the board: its
+as last read and run), ForgeAccess (the pull requests and runs of
+origin's server: a ForgeServer, forgeserver.hpp, for GitHub or for a Gitea
+or a Forgejo, and GitLab's own tabs), DebugAccess (the debugger and its views), BoardAccess (the board: its
 probe, flashing, serial ports, RTT), DeviceAccess (who has each probe,
 cable and port, one owner at a time), HdlAccess (Vivado, the design's index,
 simulations, the waves), LspAccess (the language servers), PythonAccess,
@@ -667,6 +677,8 @@ CMake finds it on the PATH or in `~/.local/bin` and, from ccache 4.8, tells
 it the folder to take paths from (so that worktrees share a cache) and,
 with `-DBLIT_PCH=ON`, the sloppiness precompiled headers need. A launcher
 of your own (`-DCMAKE_CXX_COMPILER_LAUNCHER=...`) is used instead.
+ccache does not see the files a source embeds (`#embed`), so CMake gives
+each such source a sum of them (`cmake/embedsums.cmake`).
 
 `--script` replays input through the real event handlers and `--shot` saves
 what the renderer drew, with no window involved.

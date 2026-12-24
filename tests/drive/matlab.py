@@ -821,7 +821,7 @@ def test_mat_file(t):
     with open(t.path("new.mat"), "wb") as f:
         f.write(b"MATLAB 7.3 MAT-file, Platform: GLNXA64, Created on: Thu Dec  3 12:00:00 2026 HDF5 schema 1.00 .".ljust(116) + b"\0" * 12 + b"\0" * 384 + b"\x89HDF\r\n\x1a\n" + b"\0" * 400)
     got = table(t, "tablewait;frame;tabledump", t.path("new.mat"))
-    t.check("MATLAB 7.3's: read as HDF5 is (Python's h5py; not a MAT-file the MAT reader refused)", (got.startswith("new.mat"), "MAT-file" in got), (True, False))
+    t.check("MATLAB 7.3's: read as HDF5 is (Python's h5py; not a MAT-file the MAT reader refused)", (got.startswith("new.mat"), "not a MAT-file" in got), (True, False))
 
 
 def test_live_script(t):

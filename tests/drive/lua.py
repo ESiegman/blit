@@ -595,7 +595,7 @@ def test_toolbar_status_and_menu(t):
     t.check(
         "the command menu: a plugin's group and key",
         run(t, "leader:x;leader:?;leader:d;paneldump:demo"),
-        "\\x: x=problems n=next problem p=previous problem t=as a buffer r=read from file\u2026 C=MISRA C (cppcheck) v=vulnerable packages q=as quickfix list m=messages M=mute messages like… s=blit's own state h=performance HUD j=stop a job… N=network log l=language servers f=files not read T=toolchains and PATH b=merge build + LSP g=system log L=file as a log u=unmute messages\u2026 c=dismiss messages o=press message's button w=work under way d=demo panel ; shown ; demo left shown [Demo] | run 1 | #Machines | >alpha (up) | beta (off) | gamma",
+        "\\x: x=problems n=next problem p=previous problem t=as a buffer r=read from file\u2026 C=MISRA C (cppcheck) R=the project's rules E=CERT C and C++ e=CERT, this file W=waive finding\u2026 v=vulnerable packages q=as quickfix list m=messages M=mute messages like… s=blit's own state h=performance HUD j=stop a job… N=network log l=language servers f=files not read T=toolchains and PATH b=merge build + LSP g=system log L=file as a log G=regex, each engine… u=unmute messages\u2026 c=dismiss messages o=press message's button w=work under way k=+packet capture d=demo panel ; shown ; demo left shown [Demo] | run 1 | #Machines | >alpha (up) | beta (off) | gamma",
     )
     fresh(t)
     demo(t)
@@ -1046,7 +1046,7 @@ def test_every_area_s_table_and_tab(t):
     names = ", ".join("'%s'" % n for n in tables)
     got = run(t, "lua:local gone = {} for _, n in ipairs({%s}) do local k = 0 for _, f in pairs(type(blit[n]) == 'table' and blit[n] or {}) do if type(f) == 'function' then k = k + 1 end end if k == 0 then gone[#gone + 1] = n end end print('missing:' .. table.concat(gone, ' '))" % names)
     t.check("every area's table, with its functions", got, "missing:")
-    tabs = ["files", "problems", "git", "profile", "debug", "build", "tests", "targets", "runs"]
+    tabs = ["files", "problems", "git", "profile", "debug", "build", "tests", "targets", "runs", "bookmarks"]
     got = run(t, "lua:local out = {} for _, n in ipairs({%s}) do blit.layout.set({panel = n}) out[#out + 1] = blit.layout.get().panel.tab end print(table.concat(out, ' '))" % ", ".join("'%s'" % n for n in tabs))
     t.check("every area's tab, by its name", got, " ".join(tabs))
     step = "key:ctrl+Tab;lua:print(blit.layout.get().panel.tab)"

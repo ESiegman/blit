@@ -1489,7 +1489,7 @@ void Vim::store(char name, std::string text, bool linewise, bool yank, const cha
             regs_['-'] = r;
         }
     }
-    if (yank && on_yank) on_yank(r->text, linewise);  // (the clipboard history's)
+    if (yank && on_yank) on_yank(*r);  // (the clipboard history's)
     if (name == '*' && primary_set) {  // (on Linux "* is the PRIMARY selection, "+ the clipboard, as in Vim)
         primary_set(r->text);
     } else if (name == '+' || name == '*') {
@@ -1525,8 +1525,8 @@ void Vim::store(char name, std::string text, bool linewise, bool yank, const cha
     regs_['"'] = std::move(r);
 }
 
-void Vim::set_register(char name, std::string text, bool linewise) {
-    auto r = std::make_shared<const Register>(Register{std::move(text), linewise, false});
+void Vim::set_register(char name, std::string text, bool linewise, bool blockwise) {
+    auto r = std::make_shared<const Register>(Register{std::move(text), linewise, blockwise});
     if (name && name != '"') regs_[lower(name)] = r;
     regs_['"'] = std::move(r);
 }
@@ -2836,7 +2836,11 @@ bool Vim::scope_object(Editor& ed, const Scope& s, bool around, u64* lo, u64* hi
     if (around) {
         u64 after = b;
         while (after < ed.line_end(lb) && (p.at(after) == ' ' || p.at(after) == '\t')) ++after;
-        if (first_nonblank(ed, la) == a && after == ed.line_end(lb)) {
+        // (In a cell of a note, a quote's marks before it are no code of the line's.)
+        u64 before = first_nonblank(ed, la), cell_lo = 0, cell_hi = 0;
+        if (before < a && p.at(before) == '>' && code_around && code_around(a, &cell_lo, &cell_hi))
+            while (before < a && (p.at(before) == '>' || p.at(before) == ' ' || p.at(before) == '\t')) ++before;
+        if (before == a && after == ed.line_end(lb)) {
             *lo = ed.buf.line_start(la);
             *hi = next_line(lb);
             *linewise = true;
@@ -3040,7 +3044,9 @@ void Vim::around(const Editor& ed, u64 cur, Around* a) const {
     constexpr u64 kWhole = 8u << 20, kReach = 2u << 20;
     const u64 size = ed.buf.size();
     u64 hi = size;
-    if (size > kWhole) {
+    if (code_around && code_around(cur, &a->base, &hi)) {
+        // (a cell of a note: its own lines)
+    } else if (size > kWhole) {
         a->base = ed.buf.line_start(ed.buf.line_of(cur > kReach ? cur - kReach : 0));
         hi = ed.line_end(ed.buf.line_of(std::min(cur + kReach, size)));
     }
@@ -3747,12 +3753,49 @@ void Vim::toggle_comment(Editor& ed, u64 line0, u64 line1) {
 
 void Vim::put(Editor& ed, bool before, u32 count, bool then_after, bool reindent) {
     const auto held = fetch(reg_);
-    const Register& r = *held;
-    if (r.text.empty()) {
+    if (held->text.empty()) {
         message_ = "E353: Nothing in register";
         return;
     }
     if (refuse()) return;
+    const u64 point = ed.save_point(), at = ed.cursor();
+    put_in(ed, *held, before, count, then_after, reindent, false);
+    put_told(ed, point, held, [=, this](Editor& e, const Register& r, bool fit) {
+        e.move_to(at, false);
+        put_in(e, r, before, count, then_after, reindent, fit);
+    });
+}
+
+// on_put told; what it makes later is no change of the command under way
+// then ("." goes on doing what it did).
+void Vim::put_told(Editor& ed, u64 point, const std::shared_ptr<const Register>& what, PutAgain again) {
+    if (!on_put) return;
+    on_put(ed, point, what, [this, again = std::move(again)](Editor& e, const Register& r, bool fit) {
+        const bool changing = changing_;
+        again(e, r, fit);
+        changing_ = changing;
+    });
+}
+
+// The bytes [lo, hi), which Visual mode had selected (whole lines, or not),
+// with a register's text in their place.
+void Vim::put_over(Editor& ed, u64 lo, u64 hi, bool linewise, const Register& r, bool fit) {
+    const std::string nl = line_break(ed);  // ("\r\n" in a CRLF text)
+    std::string moved;
+    if (fit && !r.blockwise) {
+        const u64 line = ed.buf.line_of(lo), ls = ed.buf.line_start(line);
+        const std::string here = ed.buf.text(ls, ed.line_end(line) - ls);
+        const size_t indent = std::min(here.find_first_not_of(" \t"), here.size());
+        moved = linewise || r.linewise ? blit::paste_reindent(r.text, std::string_view(here).substr(0, indent), ed.tab_width)
+                                       : blit::paste_reindent_at(r.text, here, static_cast<size_t>(lo - ls), ed.tab_width);
+    }
+    const std::string& text = fit && !r.blockwise ? moved : r.text;
+    ed.replace(lo, hi, linewise && !r.linewise ? text + nl : !linewise && r.linewise ? nl + text : text);
+    changing_ = true;
+    go(ed, lo);
+}
+
+void Vim::put_in(Editor& ed, const Register& r, bool before, u32 count, bool then_after, bool reindent, bool fit) {
     count = std::max<u32>(1, count);
     std::string many;  // (the register's text as it is, unless it goes in more than once)
     if (count > 1) {
@@ -3770,7 +3813,7 @@ void Vim::put(Editor& ed, bool before, u32 count, bool then_after, bool reindent
         if (paste_strip_prompts(&adjusted, paste_python)) text = adjusted;
         else adjusted.clear();
     }
-    if (r.linewise && (reindent || paste_reindent)) {
+    if (r.linewise && (reindent || paste_reindent || fit)) {
         const u64 ls = ed.buf.line_start(line);
         u64 e = ls;
         const u64 le = ed.line_end(line);
@@ -3840,6 +3883,11 @@ void Vim::put(Editor& ed, bool before, u32 count, bool then_after, bool reindent
     } else {
         const u64 end = ed.line_end(line);
         const u64 at = before || end == ed.buf.line_start(line) ? cur : std::min(ed.next_char(cur), end);
+        if (fit) {
+            const u64 ls = ed.buf.line_start(line);
+            adjusted = paste_reindent_at(text, ed.buf.text(ls, end - ls), static_cast<size_t>(at - ls), ed.tab_width);
+            text = adjusted;
+        }
         ed.replace(at, at, text);
         // On the last character of what went in (at its start, if it spans lines); gp: just after it.
         if (then_after) go(ed, at + text.size());
@@ -5531,17 +5579,15 @@ u32 Vim::normal_key(Editor& ed, const VimKey& k) {
                 }
                 if (refuse()) return done();
                 const auto held = fetch(reg_);
-                const Register& r = *held;
                 const bool linewise = mode_ == kVisualLine;
                 leave_visual(ed);
+                std::string old = ed.buf.text(lo, hi - lo);
+                const u64 point = ed.save_point();
                 ed.begin_group();
-                const std::string old = ed.buf.text(lo, hi - lo);
-                const std::string nl = line_break(ed);  // ("\r\n" in a CRLF text)
-                ed.replace(lo, hi, linewise && !r.linewise ? r.text + nl : !linewise && r.linewise ? nl + r.text : r.text);
+                put_over(ed, lo, hi, linewise, *held, false);
                 ed.end_group();
                 if (c == 'p') regs_['"'] = std::make_shared<const Register>(Register{std::move(old), linewise});  // (P keeps the register: it can be put again)
-                changing_ = true;
-                go(ed, lo);
+                put_told(ed, point, held, [this, lo = lo, hi = hi, linewise](Editor& e, const Register& r, bool fit) { put_over(e, lo, hi, linewise, r, fit); });
                 return done();
             }
             case ':':
@@ -5709,6 +5755,14 @@ u32 Vim::normal_key(Editor& ed, const VimKey& k) {
         case kLB | 'p':  // [p [P ]P: before it
         case kLB | 'P':
         case kRB | 'P': put(ed, true, times, false, true); return done();
+        case kLB | 'y':  // [y ]y: what was just put changed for the copy before it, or after
+        case kRB | 'y': {
+            const i64 by = c == (kLB | 'y') ? -static_cast<i64>(times) : static_cast<i64>(times);
+            clear_pending();
+            const bool found = put_other && put_other(by);
+            failed_ = !found;
+            return done();
+        }
         case '&':
         case kG | '&':
             // The last :s again: on this line, or (g&) on every line with its flags.
@@ -7745,6 +7799,51 @@ std::string Vim::state_text(const MarkWhere& where) const {
         for (const FileMark& m : those) out += "mark\t" + std::string(1, m.name) + "\t" + std::to_string(m.line) + "\t" + std::to_string(m.col) + "\t" + path + "\n";
     }
     return out;
+}
+
+std::vector<std::pair<char, std::string>> Vim::macros() const {
+    std::vector<std::pair<char, std::string>> out;
+    for (const auto& [name, keys] : macros_) {
+        if (keys.empty()) continue;
+        // (Characters as they are, but "<", which starts a key's name, and a
+        // space that is not between two of them: it would not be seen, or
+        // might be trimmed.)
+        auto letter = [&](size_t i) { return i < keys.size() && keys[i].kind == VimKey::kChar && !keys[i].ctrl && keys[i].ch != ' '; };
+        std::string text;
+        for (size_t i = 0; i < keys.size(); ++i) {
+            if (letter(i) ? keys[i].ch != '<' : keys[i].kind == VimKey::kChar && !keys[i].ctrl && i > 0 && letter(i - 1) && letter(i + 1)) {
+                append_utf8(&text, keys[i].ch);
+                continue;
+            }
+            MapKey k;
+            k.kind = keys[i].kind;
+            k.mods = keys[i].ctrl ? static_cast<u8>(MapKey::kCtrl) : u8{0};
+            k.ch = keys[i].ch;
+            text += key_notation(std::span(&k, 1));
+        }
+        out.emplace_back(name, std::move(text));
+    }
+    std::ranges::sort(out);
+    return out;
+}
+
+bool Vim::set_macro(char name, std::string_view text, std::string* why) {
+    std::string whole;
+    for (const char c : text)
+        if (c != '\n' && c != '\r') whole += c;
+    std::vector<MapKey> keys;
+    if (!parse_keys(whole, {}, &keys, why)) return false;
+    std::vector<VimKey> out;
+    for (const MapKey& k : keys) {
+        if (k.kind > MapKey::kDelete || (k.mods & ~MapKey::kCtrl)) {
+            if (why) *why = key_notation(std::span(&k, 1)) + " is not a key a macro can hold (Vim's own are: characters, <C-a>, <Esc>, <CR>, <Left> ...)";
+            return false;
+        }
+        out.push_back({k.kind, k.ch, (k.mods & MapKey::kCtrl) != 0});
+    }
+    if (out.empty()) macros_.erase(name);
+    else macros_[name] = std::move(out);
+    return true;
 }
 
 void Vim::state_take(std::string_view text) {

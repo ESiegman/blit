@@ -62,6 +62,15 @@ struct ContextItem {
     std::function<void()> run;
 };
 using ContextField = std::pair<std::string, std::variant<std::string, i64, bool>>;
+// What a snippet's function (blit.snippet's body or fill) is given: where
+// the snippet is, what is at its stops now, and the stop it fills in.
+struct ScriptSnippetAsk {
+    u64 doc = 0;
+    std::string file, lang, selection;
+    u64 line = 0, col = 0;  // from 0
+    std::string text;       // what is at the stop
+    std::vector<std::pair<u32, std::string>> stops;
+};
 // What a script's view of a debugged value gave (blit.debug.view's
 // function): text, a table or a plot's columns and rows, or a tree as a
 // Markdown list.

@@ -1,6 +1,6 @@
 # Git
 
-Git is built in: changed lines in the gutter, blame, the Git tab for staging, history, merges, rebases and the rest, pull requests on GitHub and merge requests on GitLab, and blit as Git's difftool and mergetool.
+Git is built in: changed lines in the gutter, blame, the Git tab for staging, history, merges, rebases and the rest, pull requests on GitHub, Gitea and Forgejo and merge requests on GitLab, and blit as Git's difftool and mergetool. Jujutsu repositories work in the same tab.
 
 ![the Git tab and a diff in two columns](https://raw.githubusercontent.com/ESiegman/blit/gh-pages/media/git.png)
 
@@ -24,7 +24,7 @@ answered. Where git is not installed on the folder's machine, the Git tab says s
 ("git is not installed on lab") in place of "Not a git repository", and
 so does what needs a repository.
 
-On this page: [In the text](#in-the-text) · [The Git tab](#the-git-tab) · [A file's history](#a-files-history) · [Merging](#merging) · [Rebasing interactively](#rebasing-interactively) · [Fixups](#fixups) · [Where HEAD has been](#where-head-has-been) · [Patches](#patches) · [Git's difftool and mergetool](#gits-difftool-and-mergetool) · [Pull requests](#pull-requests) · [Issues](#issues) · [CI runs](#ci-runs) · [Workflows written here](#workflows-written-here) · [CI on the status bar](#ci-on-the-status-bar) · [GitLab](#gitlab) · [A link to the lines](#a-link-to-the-lines) · [Which kind of server](#which-kind-of-server) · [Compare the file by its syntax](#compare-the-file-by-its-syntax) · [Review in call order](#review-in-call-order) · [A working set per branch](#a-working-set-per-branch) · [Code colours in diffs and merges](#code-colours-in-diffs-and-merges) · [Git LFS](#git-lfs) · [Secrets before a commit](#secrets-before-a-commit)
+On this page: [In the text](#in-the-text) · [The Git tab](#the-git-tab) · [Jujutsu](#jujutsu) · [A file's history](#a-files-history) · [Merging](#merging) · [Rebasing interactively](#rebasing-interactively) · [Fixups](#fixups) · [Absorbing fixes](#absorbing-fixes) · [Comparing two versions of a branch](#comparing-two-versions-of-a-branch) · [Where HEAD has been](#where-head-has-been) · [Patches](#patches) · [Git's difftool and mergetool](#gits-difftool-and-mergetool) · [Pull requests](#pull-requests) · [Issues](#issues) · [CI runs](#ci-runs) · [Workflows written here](#workflows-written-here) · [CI on the status bar](#ci-on-the-status-bar) · [Gitea and Forgejo](#gitea-and-forgejo) · [GitLab](#gitlab) · [A link to the lines](#a-link-to-the-lines) · [Which kind of server](#which-kind-of-server) · [Compare the file by its syntax](#compare-the-file-by-its-syntax) · [Review in call order](#review-in-call-order) · [A working set per branch](#a-working-set-per-branch) · [Code colours in diffs and merges](#code-colours-in-diffs-and-merges) · [Git LFS](#git-lfs) · [Secrets before a commit](#secrets-before-a-commit)
 
 ## In the text
 
@@ -277,6 +277,88 @@ it started. The command search has "Git: Bisect: start", "…: the commit
 checked out is good", "…is bad", "…: skip the commit checked out", "…:
 run a task or a command…" and "…: end".
 
+## Jujutsu
+
+A folder kept with [Jujutsu](https://jj-vcs.github.io/jj/) (`jj`) works in
+the same tab, with Jujutsu's own actions: blit runs the `jj` program as it
+runs git, and it needs jj 0.38 or newer. A folder with both (`jj git init
+--colocate` keeps git's own folder beside Jujutsu's) shows Jujutsu's view.
+Where jj is not installed, or is too old, the tab says so and shows git's
+view of the folder, if there is one.
+
+From the top, the tab has:
+
+- The bookmark nearest to the change you are working on, with how many
+  commits it is ahead of (↑) and behind (↓) its server's, and the change's
+  own id.
+- The message: the description of the change. Cmd+Enter commits: the change
+  is given the message, and a new, empty one is started on it.
+- **Commit** takes everything that is changed, as nothing is staged in a
+  Jujutsu repository. **Describe the change** saves the message and stays on
+  the change. **New change** starts another on it, and **Squash into the
+  parent** moves what it changes into the one before.
+- **Fetch** and **Push**, where there is a server. Push sends the bookmark
+  named at the top, and follows it on the server from then on. With no
+  bookmark near, it makes one for the change, as `jj git push --change`
+  does. A right click on Push has **Push the change as a new bookmark** for
+  when there is one, and sends the deletion of bookmarks deleted here.
+- **Move NAME to this change** (or to its parent, when this one is empty)
+  shows when the bookmark was left behind: a bookmark does not go along with
+  new changes as a git branch does.
+- **New bookmark…** and **New tag…** name the change, or its parent when it
+  is empty.
+- **Undo** and **Redo**, each saying what it takes back or does again.
+- The files changed, the bookmarks, the tags and the history, which shows
+  the changes that may still be rewritten and all they are made on. In it
+  `@` is the change you are working on and `◆` one that may not be rewritten
+  (it is on the server's main branch, or tagged); one with a conflict, or
+  with nothing in it, says so.
+
+Each row has its keys, which the foot of the tab lists, and a right click
+offers the same by name:
+
+| Row | Keys |
+| --- | --- |
+| A file | Enter its changes, `s` squash them into the parent, Backspace discard them, `i` ignore a new one, `o` open it |
+| A bookmark | Enter a new change on it, `m` merge it with this change, `r` rebase this change onto it, `b` move it here, `h` its history, Backspace delete it |
+| A change in the history | Enter show it, `n` a new change on it, `e` edit it, `s` squash it into its parent, `r` rebase this change onto it, `b` move the bookmark there, `c` copy it under this change, Backspace abandon it |
+| A tag | Enter show it, `p` push it, Backspace delete it |
+
+**Undo takes back an action and keeps your edits.** `jj undo` puts the
+files back to how they were before the action, and what you typed since goes
+with it. blit's Undo puts back the repository, then puts the files you
+edited since into the change again. Undo again goes one action further back,
+and Redo goes forward. A push is not undone, as the server keeps it.
+
+A merge or a rebase always finishes: what conflicts is kept in the change,
+its files marked in the list, and you settle it when you want to. Enter on
+one opens it in [three columns](#merging), and saving is all it takes.
+
+The marks beside the lines, their old text and **Revert this change**
+compare with the change's parent. Blame, diffs, a file's history and the
+comparisons work as in a Git repository. Where one asks for a commit, type a
+change's id, a bookmark, or anything else `jj` takes as a revision, such as
+`description(substring:"parser")`.
+
+The command search has "Jujutsu: Describe the change", "Jujutsu: New
+change", "Jujutsu: New change on…", "Jujutsu: Edit a change…", "Jujutsu:
+Squash the change into its parent", "Jujutsu: Rebase the change onto…",
+"Jujutsu: Abandon a change…", "Jujutsu: Undo", "Jujutsu: Redo", "Jujutsu:
+Move the bookmark here", "Jujutsu: Push the change as a new bookmark" and
+"Jujutsu: Push the bookmarks deleted here"
+(`\ g @` in the command menu). The commands named for Git do what Jujutsu has
+for them: Commit, Push, Fetch, Merge, Rebase and Undo work, and "Git: Where
+HEAD has been (reflog)…" shows jj's log of operations.
+
+What Git alone has says so and names Jujutsu's own way: staging, stashes,
+fixups, an interactive rebase, bisecting, worktrees and submodules. The
+history of chosen lines and patches come from git, and need git's folder
+beside Jujutsu's.
+
+New files are part of the change at once, unless `.gitignore` leaves them
+out. One too large for jj (`snapshot.max-new-file-size`) or left out by
+`snapshot.auto-track` is listed as new, and `s` on it tracks it.
+
 ## A file's history
 
 "Git: The file's history" opens a tab of the
@@ -303,6 +385,22 @@ green, what it leaves muted. `]` and `[` go to the next conflict and the one
 before. Cmd+S writes the result to the file (with any conflict still open
 between markers) and, once none is, stages it. Then commit; or **Abort
 merge**.
+
+`c` ("Git: Show or hide the merge's common ancestor", `\ g |`) shows a
+fourth column before the others: the common ancestor, the lines as they
+were before either side changed them. A wide tab (132 columns of text or
+more) has it from the start.
+
+A file edited since git wrote its markers (a conflict settled by hand, a
+line changed beside them) is merged from the file as it is, so that what
+was done there is kept. The markers may be in any of git's styles
+(`merge.conflictStyle`): `merge`, or `diff3` and `zdiff3`, which have the
+ancestor's lines between them too; a conflict left open is written back in
+the style the file has. "Git: Merge the file's conflicts" also opens a file
+git has no conflict for, committed with its markers in, written by another
+program or in no repository at all, from its markers alone: there Cmd+S
+saves and stages nothing, and where the markers leave the ancestor out its
+column says so.
 
 ![a merge stopped for conflicts, in three columns: theirs, the result, and ours](https://raw.githubusercontent.com/ESiegman/blit/gh-pages/media/merge.png)
 
@@ -340,6 +438,52 @@ files (a merge tab settles a conflict here too) and stage them, then
 **Continue rebase** (or **Continue cherry-pick**), or give it up with
 **Abort rebase** (**Abort cherry-pick**).
 
+## Absorbing fixes
+
+"Git: Absorb staged fixes into their commits…" (`\ g +`) finds the
+commit each staged change belongs to, so that a review's fixes can be
+staged together and go where they should have been from the start. The
+**Absorb** tab shows them before anything is changed: a commit after
+another, each with the changes that go into it, then what stays staged and
+why. In it, `x` leaves the change at the cursor out (or takes it in again),
+Enter goes to the change in its file, or shows the commit, and `a` absorbs
+them.
+
+A change belongs to the commit that wrote the lines it changes; one that
+only adds lines, to the commit whose line it is beside, or that took lines
+out there. It is unclear, and stays staged, when those lines are of several
+commits, or older than the branch. A new, deleted or binary file, or a
+change of mode, stays staged too.
+
+Only the branch's own commits are changed: those since the last merge that
+are on no server's branch but the branch's own copy, nor on `main` or
+`master` here (the last 200 at most). Where some are pushed already the
+tab says so, and `a` asks first, as pushing them again needs a force push.
+
+The commits are written again with their fixes in them: their authors,
+dates and messages are kept, and they are signed if `commit.gpgsign` is
+set. The files and what else is staged are not touched, so nothing can
+conflict and no hooks run. "Git: Undo the last git action" (`\ g U`) puts the
+branch back, with the changes staged again.
+
+## Comparing two versions of a branch
+
+"Git: Compare two versions of the branch, commit by commit…" (`\ g =`)
+shows what a rebase, an amend or absorbed fixes did to a branch. It lists
+the versions to compare the branch checked out with: the branch it follows
+(what was pushed), where the branch was before (its reflog), and the other
+branches. Any two can be typed instead, as `OLD..NEW`; one alone is
+compared with the branch checked out.
+
+The **Versions** tab pairs the commits of the two, as `git range-diff`
+does: `=` the same, `!` changed, `-` gone, `+` new, each with its place and
+its hash in both. Under a changed one is how its patch differs: the first
+sign is what changed between the versions, the second the commit's own.
+Enter opens or closes that, or shows a commit that has none; `s` shows the
+commit. Each version is compared from where it left the branch both were
+made from (the server's default branch, or `main`), so the commits a rebase
+brought along are not listed. Merges are left out.
+
 ## Where HEAD has been
 
 "Git: Where HEAD has been (reflog)…" (`\ g L`)
@@ -352,8 +496,8 @@ which commits leave it and which come back, and asks. "Git: Undo the last
 git action" (`\ g U`) undoes what the reflog's latest entry did, asking
 first, as above: a commit or an amend (`reset --soft HEAD@{1}`, its changes
 left staged), a checkout (the branch before checked out again), a rebase
-(back to before it began), and a merge, pull, cherry-pick, revert, reset or
-`am` (back to before it). Anything else is said, and left.
+(back to before it began), changes absorbed (their commits as they were, the changes staged), and a
+merge, pull, cherry-pick, revert, reset or `am` (back to before it). Anything else is said, and left.
 
 ## Patches
 
@@ -365,6 +509,31 @@ applied as commits with `git am --3way`, keeping their authors and
 messages; a plain diff is checked first and applied to the files with `git
 apply`. A mailbox that stops at a conflict stops as a rebase does;
 "Git: Stop applying the mailbox (am --abort)" gives it up.
+
+A patch file (`.patch`, `.diff` or `.rej`) can be edited by hand: as it is
+saved, each hunk's heading (`@@ -12,3 +12,4 @@`) is made to count the lines
+under it as they are now, and the hunks after it in the file are moved by as
+much, so that git does not call the patch corrupt. Headings already right
+are left alone, white space at the ends of its lines is never trimmed, and
+undo takes the counts back too. `blit.opt.git.recount_patches = false`
+leaves the headings as they are typed. Whether the lines it names are in
+the file it is for is still the patch's own affair.
+
+### Editing a hunk
+
+In a file's diff tab, of its changes or of what is staged, `e` opens the
+hunk the cursor is in as text in a tab of its own ("Git: Edit the hunk, then
+stage it", `\ g ~`, does so from the file too, at a change that is saved),
+to stage something other than what the file has, as `git add -p`'s `e` does.
+A line to be added starts with `+`, one taken away with `-`, one that stays
+with a space. Cmd+S (or `:w`) stages it; the file itself is not touched. A
+staged hunk edited so is staged as it reads then.
+
+An edited hunk always applies, whatever was typed in it: a line of the file
+that the edit lost stays in the file, a context line typed over is that line
+changed, and a line with no sign before it is added; blit says how many
+lines it put right. The heading's numbers need no care: they are counted
+again.
 
 ## Git's difftool and mergetool
 
@@ -391,7 +560,9 @@ git config --global mergetool.blit.trustExitCode false
 
 **Pull requests** go through GitHub's own command, `gh`, signed in as it
 is (`gh auth login`, or a token [kept in the keychain](remote.md#tokens-in-the-keychain)),
-in the repository it takes this one to be. "Git: Pull
+in the repository it takes this one to be; those on a Gitea or a Forgejo
+go through [its own API](#gitea-and-forgejo), with the same commands and
+tabs. "Git: Pull
 requests…" lists the open ones (number, title, author, branch, and a draft
 or a review's verdict); the one chosen offers:
 
@@ -429,7 +600,8 @@ words. **Git: Make a pull request of this branch…** asks for its title (the
 last commit's, to change) and its description, and makes it. The Git tab's
 branch line names the branch's pull request and its checks (`#12 ✓3 ✗1
 ●1`), asked of `gh` in the background (again a minute later, or when the
-branch changes), for a repository whose remote is on GitHub.
+branch changes), for a repository whose remote is on GitHub, or of the
+server itself on a Gitea or a Forgejo.
 
 ## Issues
 
@@ -443,17 +615,19 @@ planned) and **Git: Open the issue again** do that, and **Git: New
 issue…** asks for a title and a description and makes one, its tab opened;
 each is asked about first.
 
-What posts to GitHub (an answer, a review, a comment) is asked about first.
+What posts to the server (an answer, a review, a comment) is asked about
+first, by its name.
 Each runs in the background; what goes wrong is what `gh` said. A
 repository on another machine (a folder opened over ssh) is GitHub's to
 `gh` through its origin: `gh` runs here, pointed at it by `-R owner/name`,
 and a pull request is checked out there by git (its head fetched as the
-branch `pr-N`, then switched to). One whose origin is not on GitHub is
-said to be.
+branch `pr-N`, then switched to). Issues are GitHub's only: in a
+repository whose origin is elsewhere, that is said.
 
 ## CI runs
 
-**CI runs** go through `gh` too. "CI: Show the runs" lists the repository's
+**CI runs** go through `gh` too (Gitea's and Forgejo's Actions through
+[their own API](#gitea-and-forgejo)). "CI: Show the runs" lists the repository's
 latest, the newest first: ✓ passed, ✗ failed, ⊘ cancelled or skipped, ●
 running, ○ waiting, with the workflow and its number, the commit's title,
 the branch, what started it and when. The one chosen opens a tab of its
@@ -520,6 +694,49 @@ column go on in the rows below. `|` again goes back to one column, and
 diffs open the way the last one was turned. Two columns stage the same way:
 a row selected is both its lines.
 
+## Gitea and Forgejo
+
+The pull requests and the Actions runs of a **Gitea** or a **Forgejo**
+(Codeberg, a school's or a company's own) are listed, read, answered and
+merged with the commands above, in the same tabs: blit asks the server's
+own API, through `curl`, and no other program is needed. Which server is
+`origin`'s: `https://HOST` for an ssh address. One whose web address is
+another (a port, a path, plain http on a network of your own) is said in
+init.lua:
+
+```lua
+blit.opt.git.forges["git.example.edu"] = "gitea"                              -- what it is, where its name does not say
+blit.opt.git.forge_urls["git.example.edu"] = "https://git.example.edu:3000"   -- where its web pages are
+```
+
+**The token.** What is public can be read without one. To read a private
+repository, and to post, make a token on the server (Settings →
+Applications, with leave to read and write repositories and issues) and
+keep it with **Keep a token in the keychain…** (`\ R t`), "Gitea or
+Forgejo": it asks for the server's address (`origin`'s is there already),
+then the token, hidden as it is typed. Each server has its own, sent to
+that address only ([Tokens in the keychain](remote.md#tokens-in-the-keychain)).
+Where the server sends blit on to another (a storage it keeps files in),
+the token does not go along.
+
+What differs from GitHub:
+
+- A pull request is checked out by git: its head fetched
+  (`refs/pull/N/head`) as the branch `pr-N`, which is brought up to date
+  the next time, unless it has commits of its own.
+- An answer to a line's comment is a new comment on the same line, which
+  is how these servers thread them.
+- Runs need Gitea 1.25 or Forgejo 16. To run them again needs Gitea 1.26
+  or Forgejo 17, to cancel one Forgejo 16 or the Gitea after 1.26. An
+  older one has no such thing in its API, and blit says so.
+- Forgejo has no "failed jobs only": each failed job is run again by
+  itself.
+- In a job's log the runner's checkout (`/workspace/OWNER/REPO/`, or
+  `~/.cache/act/HASH/hostexecutor/` where it runs without a container) is
+  taken as the repository here.
+
+(Met recorded answers of both only so far, never a real server.)
+
 ## GitLab
 
 **GitLab** goes through its own command, `glab` (its sign-in or a token
@@ -563,8 +780,9 @@ init.lua: `blit.opt.git.forges["git.example.edu"] = "gitlab"` for one
 host, or `blit.opt.git.forge = "gitea"` for every remote (`auto`, the
 default, goes by the name; then `github`, `gitlab`, `gitea`, `bitbucket`,
 `sourcehut`). Links to lines, "Git: Pull requests…" and "CI: Show the
-runs" go by it: GitLab's through `glab`, GitHub's through `gh`, and the others
-say that blit has no pull requests or CI runs for them.
+runs" go by it: GitLab's through `glab`, GitHub's through `gh`, Gitea's and
+Forgejo's (both `gitea`) through [their API](#gitea-and-forgejo), and the
+others say that blit has no pull requests or CI runs for them.
 
 ## Compare the file by its syntax
 

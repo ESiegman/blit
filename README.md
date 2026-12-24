@@ -69,7 +69,7 @@ the start screen, locally or on another machine.
 
 | Kind of work | What blit does with it |
 |---|---|
-| [**C and C++**](docs/c-cpp.md) | CMake (with presets), Meson and make from the Build tab; clangd with the right compiler driver; CTest, GoogleTest, Catch2 and doctest; lldb-dap or gdb; the compiler's assembly, LLVM IR, MLIR, GIMPLE, RTL or syntax tree beside the file, linked line by line; the IR after every pass, and which pass changed a line; C++20 modules; profile-guided optimization and BOLT; static analysis and MISRA C checks; fuzzing with libFuzzer or AFL++. |
+| [**C and C++**](docs/c-cpp.md) | CMake (with presets), Meson and make from the Build tab; clangd with the right compiler driver; CTest, GoogleTest, Catch2 and doctest; lldb-dap or gdb; the compiler's assembly, LLVM IR, MLIR, GIMPLE, RTL or syntax tree beside the file, linked line by line; the IR after every pass, and which pass changed a line; lambdas, range loops and conversions written out plainly, and why a concept failed; C++20 modules; profile-guided optimization and BOLT; static analysis, MISRA C and CERT C and C++ checks, and the project's own semgrep and ast-grep rules; fuzzing with libFuzzer or AFL++. |
 | [**Python**](docs/python.md) | One Python per project (uv, `.venv`, conda, or one you choose) used by everything: pyright or basedpyright with Ruff, debugpy, pytest and coverage, a Python console, notebooks run cell by cell on a Jupyter kernel, values as tables, figures in a Plots tab, and profiles from py-spy, memray or cProfile. |
 | [**TypeScript and JavaScript**](docs/typescript.md) | Colours, errors and completions from the project's own TypeScript; Vitest and Jest tests listed, run, covered and debugged from the Tests tab; Node programs debugged with breakpoints and variables |
 | [**MATLAB**](docs/matlab.md) | MathWorks' language server; `buildtool`, Run the file and `runtests` as Build tab tasks; a MATLAB kept warm in the background; figures with data tips in the Plots tab; MEX files debugged with lldb; coverage; Simulink models read. |
@@ -81,7 +81,7 @@ the start screen, locally or on another machine.
 | [**Debugging and profiling**](docs/debug-and-profile.md) | Breakpoints of every kind, watches, disassembly and memory; recordings to run backwards and ask where a value came from (rr); flame graphs from perf or xctrace; causal profiles with Coz; energy from RAPL; parameter sweeps. |
 | [**Notes**](docs/notes.md) | A folder of Markdown notes in a window of their own, searched as you type by words, tags and folders, with a line captured from code in two keys. |
 | [**Binaries**](docs/binaries.md) | ELF and Mach-O programs, libraries and object files, archives and firmware images in one inspector: sections coloured by how random they are, bytes with C structs laid over them, symbols with the library or object each is from, sizes by region, section, source file, symbol or template with what changed since another build, instructions, the types, variables and line tables of the debug information, two builds compared, what breaks a library's ABI since a commit, the filesystems and archives inside opened down to their files, checksums worked out and checked, and a parts list as SPDX or CycloneDX. |
-| [**Files that aren't code**](docs/files.md) | Markdown with Mermaid, citations and export to PDF, LaTeX and Typst, PDFs, pictures, tables from CSV, SQLite, Parquet, HDF5 and MAT-files, and SQL run on SQLite and PostgreSQL. |
+| [**Files that aren't code**](docs/files.md) | Markdown with Mermaid, citations and export to PDF, LaTeX and Typst, PDFs, pictures, sound files as a waveform and a spectrogram, tables from CSV, SQLite, Parquet, NetCDF, HDF5, Zarr and MAT-files, SQL run on SQLite and PostgreSQL, and packet captures (pcap, pcapng). |
 
 ### C and C++
 
@@ -122,8 +122,8 @@ own, and terminals with Vim's motions over their history.
 **Code and Git.** Any number of language servers at once, tree-sitter
 colours, and Search in files across a whole tree
 ([Code](docs/code.md)). Git is built in: staging hunks or lines, history
-as a graph, three-way merges, interactive rebase, GitHub and GitLab, and
-blit as Git's difftool and mergetool ([Git](docs/git.md)).
+as a graph, three-way merges, interactive rebase, GitHub, GitLab, Gitea
+and Forgejo, and blit as Git's difftool and mergetool ([Git](docs/git.md)).
 
 <img src="https://raw.githubusercontent.com/ESiegman/blit/gh-pages/media/cmdmenu.png" alt="the command menu, opened with Cmd+; in Insert mode: its groups and keys" width="49%"> <img src="https://raw.githubusercontent.com/ESiegman/blit/gh-pages/media/everywhere.png" alt="Search everywhere: files, symbols and commands under their headings" width="49%">
 
@@ -152,7 +152,8 @@ the real thing.
 
 - [Recordings you can question](docs/debug-and-profile.md#recording-and-replay-rr):
   run backwards under rr, ask where a value came from, a logpoint over the
-  whole run, rr's chaos mode until it fails, stop at the first NaN.
+  whole run, rr's chaos mode until it fails, stop at the first NaN, find
+  the lines that lose precision (Herbgrind, Verrou).
 - [Waves that answer questions](docs/hdl.md#questions-the-waves-answer-x-sources-why-this-value-virtual-signals-pipelines):
   where an X comes from, why a signal has its value, virtual signals,
   valid/ready throughput, pipeline diagrams, failed assertions explained.

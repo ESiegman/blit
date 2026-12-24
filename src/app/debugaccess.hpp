@@ -17,6 +17,10 @@
 
 namespace blit {
 
+namespace json {
+class Value;
+}
+
 struct FileCoverage;
 struct Svd;
 struct LinkSpec;  // (linktab.hpp)
@@ -99,6 +103,13 @@ public:
     virtual bool debug_simulation() = 0;
     // F5 with an HDL file in front: its project's simulation (false: it says none).
     virtual bool debug_sim_here() = 0;
+
+    // blit's own scripts debugged (appscriptdebug.hpp): `serve` takes the
+    // Debug tab's requests, `begun` is given what takes the answers. Whether
+    // they are; and F5 with one of them in front (false: it is none).
+    virtual void debug_scripts(std::function<void(const json::Value&)> serve, const std::function<void(std::function<void(std::string)>)>& begun) = 0;
+    virtual bool debugging_scripts() = 0;
+    virtual bool debug_scripts_here() = 0;
 
     // A core dump debugged with its program.
     virtual void debug_core(const std::string& program, const std::string& core) = 0;

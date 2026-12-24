@@ -9,6 +9,7 @@
 #include <set>
 
 #include "fsio.hpp"
+#include "gunzip.hpp"
 #include <sys/stat.h>
 
 namespace blit {
@@ -184,33 +185,6 @@ bool read_tar(Archive* a, std::string* why) {
     return true;
 }
 
-bool gunzip(const std::string& in, std::string* out, u64 most, std::string* why) {
-    z_stream z{};
-    if (inflateInit2(&z, 16 + MAX_WBITS) != Z_OK) return *why = "zlib could not start", false;
-    z.next_in = reinterpret_cast<Bytef*>(const_cast<char*>(in.data()));
-    z.avail_in = static_cast<uInt>(std::min<size_t>(in.size(), 0xFFFFFFFFu));
-    char buf[1 << 16];
-    int r = Z_OK;
-    while (r != Z_STREAM_END) {
-        z.next_out = reinterpret_cast<Bytef*>(buf);
-        z.avail_out = sizeof buf;
-        r = inflate(&z, Z_NO_FLUSH);
-        if (r != Z_OK && r != Z_STREAM_END) break;
-        out->append(buf, sizeof buf - z.avail_out);
-        if (out->size() > most) {
-            inflateEnd(&z);
-            return *why = "larger than blit unpacks", false;
-        }
-        if (r == Z_STREAM_END && z.avail_in > 0) {  // (gzip members one after another: each in turn)
-            inflateReset(&z);
-            r = Z_OK;
-        }
-    }
-    inflateEnd(&z);
-    if (r != Z_STREAM_END) return *why = "its gzip is damaged", false;
-    return true;
-}
-
 bool unzstd(const std::string& in, std::string* out, u64 most, std::string* why) {
     ZSTD_DStream* z = ZSTD_createDStream();
     if (!z) return *why = "zstd could not start", false;
@@ -355,6 +329,63 @@ std::vector<std::pair<const ArchiveEntry*, std::string>> archive_part(const Arch
             continue;
         out.emplace_back(&e, std::string(p.substr(cut)));
     }
+    return out;
+}
+
+namespace {
+
+// A tar entry's header and bytes: ustar's, its numbers in octal.
+void tar_add(std::string* tar, std::string_view name, char type, std::string_view bytes) {
+    std::string h(512, '\0');
+    auto put = [&h](size_t at, std::string_view v) { h.replace(at, v.size(), v); };
+    auto octal = [&put](size_t at, size_t digits, u64 v) {
+        std::string s(digits, '0');
+        for (size_t i = digits; i-- > 0; v >>= 3) s[i] = static_cast<char>('0' + (v & 7));
+        put(at, s);
+    };
+    put(0, name.substr(0, 100));
+    octal(100, 7, 0644), octal(108, 7, 0), octal(116, 7, 0);
+    octal(124, 11, bytes.size()), octal(136, 11, 0);
+    put(148, "        ");
+    h[156] = type;
+    put(257, std::string_view("ustar\00000", 8));
+    u64 sum = 0;
+    for (const char c : h) sum += static_cast<u8>(c);
+    octal(148, 6, sum);
+    h[154] = '\0';
+    *tar += h;
+    *tar += bytes;
+    tar->resize((tar->size() + 511) / 512 * 512, '\0');
+}
+
+}  // namespace
+
+std::string archive_pack(const std::vector<std::pair<std::string, std::string>>& files, std::string* why) {
+    std::string tar;
+    for (const auto& [name, bytes] : files) {
+        if (name.size() > 100) tar_add(&tar, "././@LongLink", 'L', name + '\0');  // (GNU's way with a long one)
+        tar_add(&tar, name, '0', bytes);
+    }
+    tar.resize(tar.size() + 1024, '\0');
+    z_stream z{};
+    if (deflateInit2(&z, 6, Z_DEFLATED, 16 + MAX_WBITS, 8, Z_DEFAULT_STRATEGY) != Z_OK) return *why = "zlib could not start", std::string();
+    std::string out;
+    std::vector<char> room(1u << 18);
+    int r = Z_OK;
+    for (size_t at = 0; r == Z_OK;) {
+        const size_t n = std::min<size_t>(tar.size() - at, 1u << 30);  // (zlib counts in 32 bits)
+        z.next_in = reinterpret_cast<Bytef*>(tar.data() + at), z.avail_in = static_cast<uInt>(n);
+        at += n;
+        const int how = at == tar.size() ? Z_FINISH : Z_NO_FLUSH;
+        do {
+            z.next_out = reinterpret_cast<Bytef*>(room.data()), z.avail_out = static_cast<uInt>(room.size());
+            r = deflate(&z, how);
+            out.append(room.data(), room.size() - z.avail_out);
+        } while (r == Z_OK && (z.avail_out == 0 || z.avail_in > 0));
+        if (r == Z_BUF_ERROR && how == Z_NO_FLUSH) r = Z_OK;  // (all of this piece taken)
+    }
+    deflateEnd(&z);
+    if (r != Z_STREAM_END) return *why = "it could not be packed", std::string();
     return out;
 }
 

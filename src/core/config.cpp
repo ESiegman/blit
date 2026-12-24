@@ -329,6 +329,7 @@ const Plain kPlain[] = {
     {"perf.hud", &Config::perf_hud},
     {"terminal.shell_integration", &Config::term_integration},
     {"terminal.notify", &Config::term_notify},
+    {"terminal.command_times", &Config::term_command_times},
     {"paths.auto", &Config::path_auto},
     {"syntax.enabled", &Config::syntax},
     {"format.on_save", &Config::format_on_save},
@@ -336,6 +337,7 @@ const Plain kPlain[] = {
     {"git.enabled", &Config::git},
     {"git.working_set", &Config::working_set},
     {"git.change_coupling", &Config::change_coupling},
+    {"git.recount_patches", &Config::recount_patches},
     {"git.secret_scan", &Config::secret_scan},
     {"git.config_status", &Config::config_status},
     {"git.blame_ignore_revs", &Config::git_blame_ignore_revs},
@@ -352,6 +354,7 @@ const Plain kPlain[] = {
     {"debug.registers", &Config::debug_registers},
     {"flash.dump_look", &Config::flash_dump_look},
     {"debug.debuginfod", &Config::debug_debuginfod},
+    {"debug.precision_path", &Config::debug_precision_path},
     {"test.hypothesis_stats", &Config::test_hypothesis},
     {"python.strip_outputs", &Config::python_strip_outputs},
     {"panel.open", &Config::panel_open},
@@ -379,6 +382,8 @@ const Plain kPlain[] = {
     {"remote.agent_keep", &Config::agent_keep, 1, 720},
     {"terminal.split_height", &Config::term_split_height, 0.1, 500},
     {"flash.rated_erases", &Config::flash_rated_erases, 100, 10'000'000},
+    {"farm.coordinator", &Config::farm_coordinator},
+    {"farm.lease_minutes", &Config::farm_lease_minutes, 1, 100'000},
     {"serial.baud", &Config::serial_baud, 50, 20'000'000},
     {"timeline.max_mb", &Config::timeline_max_mb, 16, 1 << 20},
     {"wave.remote_fetch_mb", &Config::wave_remote_fetch_mb, 1, 1 << 20},
@@ -411,6 +416,7 @@ const Plain kPlain[] = {
     {"bench.seconds", &Config::bench_seconds, 0, 3600},
     {"build.region_warn", &Config::region_warn, 0, 100},
     {"notify.job_seconds", &Config::notify_job_seconds, 0, 86400},
+    {"perf.cache_line", &Config::perf_cache_line, 0, 4096},
     {"diag.slow_ms", &Config::slow_ms, 1, 60000},
     {"font.family", &Config::font_family},
     {"font.style", &Config::font_style},
@@ -685,6 +691,7 @@ struct Parser {
             return;
         }
         if (key == "terminal.scrollback") return number(key, v, 0, 1'000'000, &c.term_scrollback);
+        if (key == "terminal.fold_over") return number(key, v, 0, 1'000'000, &c.term_fold_over);
         if (key == "terminal.paste_confirm" || key == "terminal.env_project" || key == "terminal.env_preset" || key == "terminal.env_run" || key == "terminal.env_file") {
             bool* out = key == "terminal.paste_confirm" ? &c.term_paste_confirm
                         : key == "terminal.env_project" ? &c.term_env_project
@@ -840,12 +847,25 @@ struct Parser {
             } else return warn(std::string(key) + ": the host is missing (git.forges[\"git.example.edu\"] = \"gitlab\")");
             return;
         }
+        if (key.starts_with("git.forge_urls")) {
+            std::string url;
+            if (!as_string(v, &url) || (!url.starts_with("https://") && !url.starts_with("http://"))) return warn(std::string(key) + " should be an address like \"https://git.example.edu:3000\"");
+            if (key.size() <= 15) return warn(std::string(key) + ": the host is missing (git.forge_urls[\"git.example.edu\"] = \"https://git.example.edu:3000\")");
+            std::string host(key.substr(15));
+            for (char& ch : host) ch = static_cast<char>(std::tolower(static_cast<unsigned char>(ch)));
+            c.git_forge_urls[host] = url;
+            return;
+        }
         if (key == "python.kernel_wrap") {
             if (!as_string_array(v, &c.python_kernel_wrap)) warn("python.kernel_wrap should be a list like [\"srun\", \"--pty\"]");
             return;
         }
         if (key == "docs.sphinx") {
             if (!as_string_array(v, &c.docs_sphinx)) warn("docs.sphinx should be a list like [\"mypkg=https://mypkg.readthedocs.io/en/latest/\"]");
+            return;
+        }
+        if (key == "debug.bundle_leave_out") {
+            if (!as_string_array(v, &c.debug_bundle_leave_out)) warn("debug.bundle_leave_out should be a list like [\"projectname\"]");
             return;
         }
         if (key == "devices.machines") {
@@ -868,6 +888,13 @@ struct Parser {
             if (!as_string_array(v, &more)) return warn("compiler.builds should be a list like [\"~/build/llvm\"]");
             for (std::string& f : more)
                 if (std::ranges::find(c.compiler_builds, f) == c.compiler_builds.end()) c.compiler_builds.push_back(std::move(f));
+            return;
+        }
+        if (key == "check.rules") {  // (each setting adds its folders: the project file's to the user's)
+            std::vector<std::string> more;
+            if (!as_string_array(v, &more)) return warn("check.rules should be a list like [\"~/src/semgrep-rules/c\"]");
+            for (std::string& f : more)
+                if (std::ranges::find(c.check_rules, f) == c.check_rules.end()) c.check_rules.push_back(std::move(f));
             return;
         }
         if (key == "hdl.lint") {
@@ -1440,6 +1467,7 @@ const Getter kGetters[] = {
     BLIT_GET("terminal.predict", str(c.term_predict)),
     BLIT_GET("terminal.osc52", str(c.term_osc52)),
     BLIT_GET("terminal.scrollback", num(c.term_scrollback)),
+    BLIT_GET("terminal.fold_over", num(c.term_fold_over)),
     BLIT_GET("commands.fpga", str(c.cmd_fpga)),
     BLIT_GET("commands.hdl", str(c.cmd_hdl)),
     BLIT_GET("commands.mcu", str(c.cmd_mcu)),
@@ -1458,7 +1486,9 @@ const Getter kGetters[] = {
     BLIT_GET("python.kernel_wrap", list(c.python_kernel_wrap)),
     BLIT_GET("docs.hosts", list(c.docs_hosts)),
     BLIT_GET("devices.machines", list(c.devices_machines)),
+    BLIT_GET("debug.bundle_leave_out", list(c.debug_bundle_leave_out)),
     BLIT_GET("docs.pdfs", list(c.docs_pdfs)),
+    BLIT_GET("check.rules", list(c.check_rules)),
     BLIT_GET("compiler.builds", list(c.compiler_builds)),
     BLIT_GET("docs.sphinx", list(c.docs_sphinx)),
     BLIT_GET("hdl.lint", str(c.hdl_lint)),

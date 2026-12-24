@@ -30,6 +30,7 @@
 #include "appremote.hpp"
 #include "appprofile.hpp"
 #include "apppdf.hpp"
+#include "apptable.hpp"
 #include "apptest.hpp"
 #include "apppython.hpp"
 #include "apparchive.hpp"
@@ -39,6 +40,7 @@
 #include "builds.hpp"
 #include "cmakeproj.hpp"
 #include "cxxtext.hpp"
+#include "datafile.hpp"
 #include "debugger.hpp"
 #include "fsio.hpp"
 #include "git.hpp"
@@ -553,7 +555,7 @@ std::string App::default_workdir() const {
         std::string at = dir;
         for (int up = 0; up < 40 && at.size() > 1 && at != home; ++up) {
             SDL_PathInfo info;
-            for (const char* vc : {"/.git", "/.hg", "/.svn"})
+            for (const char* vc : {"/.git", "/.jj", "/.hg", "/.svn"})
                 if (SDL_GetPathInfo((at + vc).c_str(), &info)) return at;
             if (by_build_file.empty())
                 for (const char* f : build_files)
@@ -654,13 +656,13 @@ void App::panel_reveal_path(const std::string& path) {
     panel_reveal();
 }
 
-// (The Notes window: Files, Problems and Git, not the tabs of building,
+// (The Notes window: Files, Problems, Git and Bookmarks, not the tabs of building,
 // debugging and boards; and the notes' own, which a code window has not.)
 bool App::panel_tab_here(u32 tab) const {
     if (tab >= side_->plugin_tab()) return true;
     const std::string& name = side_->tabs[tab].name;
     if (name == "Links" || name == "Tags" || name == "Tasks") return opt_.notes;
-    return !opt_.notes || name == "Files" || name == "Problems" || name == "Git";
+    return !opt_.notes || name == "Files" || name == "Problems" || name == "Git" || name == "Bookmarks";
 }
 
 // Every tab, in the bar's order: the built-in ones, then the plugins' (their ids).
@@ -986,6 +988,7 @@ void App::watch_follow() {
         for (const FileTree::Row& r : s.tree.rows())
             if (r.node->dir && r.node->open && !r.node->archive) watch_->add(s.tree.path_of(r.node));
         watch_->add(root);
+        if (const std::string ops = root + "/.jj/repo/op_heads/heads"; cfg_.git && fs_kind(ops) == 2) watch_->add(ops);  // (Jujutsu's: every action of it, a terminal's too, changes this)
     }
     watch_files();
     if (const std::string why = watch_->warning(); !why.empty()) notify(why, 1);  // (inotify's watches ran out: the rest polled, and how to raise the limit)
@@ -1015,6 +1018,17 @@ bool in_git_dir(std::string_view dir, std::string_view root) {
     for (size_t at = dir.find("/.git"); at != std::string_view::npos; at = dir.find("/.git", at + 1))
         if (at + 5 == dir.size() || dir[at + 5] == '/') return true;
     return false;
+}
+
+// Jujutsu's own folder likewise (.jj): kJjSays for where each of its actions
+// leaves its mark, kJjQuiet for the rest, its locks among it, which a mere
+// look at the repository touches (blit's own look, over and over).
+enum : u8 { kJjNot, kJjQuiet, kJjSays };
+u8 in_jj_dir(std::string_view dir, std::string_view root) {
+    if (root.size() > 1 && dir.starts_with(root)) dir.remove_prefix(root.size());
+    const std::string at = std::string(dir) + "/";
+    if (at.find("/.jj/") == std::string::npos) return kJjNot;
+    return at.find("/.jj/repo/op_heads/") != std::string::npos ? kJjSays : kJjQuiet;
 }
 
 // A folder git's last status says .gitignore leaves out (a build's output,
@@ -1084,6 +1098,10 @@ void App::watch_take() {
         const bool tree = list == &heard.trees;
         for (std::string dir : *list) {
             if (!watch_real_.empty() && watch_real_ != root && dir.starts_with(watch_real_)) dir = root + dir.substr(watch_real_.size());
+            if (const u8 jj = in_jj_dir(dir, root)) {
+                if (jj == kJjSays) watch_git_ = std::max<u8>(watch_git_, 1);
+                continue;
+            }
             python().heard(dir);  // (a venv made or taken away: the project's Python looked for again)
             if (dir == cache || (dir.starts_with(cache) && dir[cache.size()] == '/')) {
                 FileTree::Node* node = s.tree.find(dir);
@@ -1193,7 +1211,7 @@ void App::project_files_check(const std::string& saved) {
     }
     static const char* const kNames[] = {"CMakeLists.txt", "CMakePresets.json", "CMakeUserPresets.json", "meson.build", "Makefile", "makefile", "GNUmakefile",
                                          "Cargo.toml", "package.json", "pyproject.toml", "setup.py", "configure.ac", "platformio.ini", "justfile", "Justfile",
-                                         ".blit/run.json", ".blit/tasks.json", ".blit/init.lua", ".vscode/tasks.json", ".vscode/launch.json", ".git", "pytest.ini", "tox.ini",
+                                         ".blit/run.json", ".blit/tasks.json", ".blit/init.lua", ".vscode/tasks.json", ".vscode/launch.json", ".git", ".jj", "pytest.ini", "tox.ini",
                                          // (what a Python project's tasks are read from too: uv sync makes uv.lock and .venv)
                                          "uv.lock", ".venv", "venv", "requirements.txt", "setup.cfg", "conftest.py", "main.py"};
     std::string sig;
@@ -1231,11 +1249,12 @@ void App::project_files_check(const std::string& saved) {
     }
     project_sig_root_ = *root;
     if (sig != project_sig_ || own) {
-        const bool git_was = project_sig_.find(".git:") != std::string::npos, git_now = sig.find(".git:") != std::string::npos;
+        const auto repos = [](const std::string& s) { return s.contains(".git:") + 2 * s.contains(".jj:"); };
+        const int git_was = repos(project_sig_), git_now = repos(sig);
         project_sig_ = std::move(sig);
         build_changed();  // (its tasks and run configurations read again)
         testing().find();      // (its tests found again)
-        if (cfg_.git && git_was != git_now) git().command("look", {});  // (a repository made there: git init in a terminal)
+        if (cfg_.git && git_was != git_now) git().command("look", {});  // (a repository made there: git init, or jj, in a terminal)
     }
     if (db != project_db_) {
         const bool appeared = project_db_.empty() && !db.empty();
@@ -2255,6 +2274,10 @@ void App::panel_layout(int w, int h, FrameDesc& fd) {
         }
         ui.unclip();
     }
+    if (s.tab == s.plugin_tab()) {  // (its plots, over their cells)
+        const int clip[4] = {ox, oy, ox + width - line, oy + h};
+        plugins().script_panel_pictures(panel_script_id_, fd, ox + pad_x, oy + pad_y, cw, ch, clip);
+    }
     if (PanelTab* t = s.shown(); t && t->paint) t->paint(ox, oy + pad_y + ch, width - line, h - pad_y - ch, s.focus);
 }
 
@@ -2326,6 +2349,8 @@ void App::panel_menu_open(const std::string& target, int x, int y) {
     for (u32 i = 0; i < kMenuCount; ++i)
         items.push_back({i == kMenuTrash && !FileTree::has_trash() ? "Delete" : kMenu[i], font_ ? key_symbols(kMenuKeys[i], *font_) : std::string(), [this, i] { panel_menu_do(i); }});
     const FileTree::Node* node = s.tree.find(target);
+    if (node && node->dir && (is_remote(target) ? data_kind(target) == DataKind::kArrays : is_array_folder(target)))  // (a Zarr store)
+        items.push_back({"Open its arrays", {}, [this, target] { tables().arrays_open(target); }});
     std::vector<ContextItem> more = plugins().script_context("tree", {{"path", target}, {"dir", node && node->dir}, {"root", s.tree.root()}});
     if (!more.empty()) {
         items.push_back({});

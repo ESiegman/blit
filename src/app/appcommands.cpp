@@ -36,6 +36,7 @@
 #include "appleader.hpp"
 #include "applsp.hpp"
 #include "appsql.hpp"
+#include "apptable.hpp"
 #include "appserial.hpp"
 #include "appupdate.hpp"
 #include "appvim.hpp"
@@ -156,7 +157,7 @@ void App::Commands::show_tab(App& a, int tab, bool toggle) {
 // bottom line says why.
 bool App::Commands::git_ready(App& a) {
     if (!a.cfg_.git) a.notify("Git is off (git.enabled in Settings)");
-    else if (const GitSummary s = a.git().summary(); !s.repo) s.missing.empty() ? a.notify("The project folder is not a git repository") : a.notify(s.missing, 1);
+    else if (const GitSummary s = a.git().summary(); !s.repo) s.missing.empty() ? a.notify("The project folder is not a Git or Jujutsu repository") : a.notify(s.missing, 1);
     else return true;
     return false;
 }
@@ -379,7 +380,9 @@ u32 App::front_have() const {
     if (front.pdf) have |= kNeedPdf;
     const std::string& path = front.ed.path;
     if (front.jtree || (front.has_own_text() && (path.ends_with(".json") || path.ends_with(".geojson") || path.ends_with(".ipynb") || lang == "json"))) have |= kNeedJson;
+    if (front.pcap) have |= kNeedCapture;
     if (front.table && TableTabs::is_db_path(path)) have |= kNeedDb;
+    if (front.table && const_cast<App&>(*this).tables().arrays_front()) have |= kNeedArrays;
     if (SqlFeature::sql_doc(&front)) have |= kNeedSql;
     if (!path.empty() && TableTabs::is_table_path(path)) have |= kNeedCsv;
     if (front.image || (!path.empty() && (ImageTabs::is_picture_path(path) || ImageTabs::is_data_path(path)))) have |= kNeedPicture;
@@ -421,7 +424,7 @@ void App::comment_lines() {
     if (panel_has_keyboard()) panel_focus(false);
     vim_attach();
     vim_language();  // (the file's comment syntax)
-    if (vim_->comment_left.empty()) return notify("No comment syntax is known for " + (file_language().empty() ? std::string("this file") : file_language()));
+    if (vim_->comment_left.empty()) return notify("No comment syntax is known for " + (code_language().empty() ? std::string("this file") : code_language()));
     Editor& ed = d.ed;
     if (cfg_.modal && vim_->mode() != Vim::kInsert && vim_->mode() != Vim::kReplace) {  // (as gc and gcc are, Visual mode left)
         const bool visual = vim_->mode() == Vim::kVisual || vim_->mode() == Vim::kVisualLine || vim_->mode() == Vim::kVisualBlock;
@@ -995,7 +998,7 @@ void App::menu_create() {
           "Step out"}},
         {"Terminal", "t", {}},
         {"Hardware", "h",
-         {"Flash the board", "Attach to the running board", "Read the flash back and compare", "Choose the probe\xE2\x80\xA6", "Show the devices", "-", "Open the board's serial monitor",
+         {"Flash the board", "Attach to the running board", "Read the flash back and compare", "Choose the probe\xE2\x80\xA6", "Show the devices", "Show the board farm", "-", "Open the board's serial monitor",
           "Open the board's RTT", "Show the peripherals", "Show the fault report", "Show the RTOS's tasks and queues", "Show the stack depth", "-",
           "Program the FPGA (SRAM)", "Program the FPGA's flash", "Show the timing paths", "Show the pins", "Open the last run's waves", "Run the simulation\xE2\x80\xA6", "Debug the simulation line by line\xE2\x80\xA6",
           "Run a regression\xE2\x80\xA6", "Open a simulation log\xE2\x80\xA6"}},
@@ -1003,7 +1006,7 @@ void App::menu_create() {
     // A group's submenu: its name as a Mac menu says it (none of them "Window", the system's).
     static const std::pair<const char*, const char*> kNames[] = {
         {"R", "Remote"}, {"N", "Notes"}, {"RS", "Share and pair"}, {"x", "Problems"}, {"w", "Splits"}, {"W", "Waves"}, {"C", "C and C++"}, {"y", "Python"},
-        {"n", "Notebook cells"}, {"m", "MATLAB"}, {"p", "Profile"}, {"gG", "GitHub and GitLab"}, {"gK", "Git LFS"}, {"gv", "Bisect"}, {"dR", "rr"}, {"dg", "GPU"},
+        {"n", "Notebook cells"}, {"m", "MATLAB"}, {"p", "Profile"}, {"gG", "Pull requests and CI"}, {"gK", "Git LFS"}, {"gv", "Bisect"}, {"g@", "Jujutsu"}, {"dR", "rr"}, {"dg", "GPU"},
         {"dM", "Memory"}, {"he", "ESP32"}, {"h,", "Registers and memory"}, {"h;", "Instruction trace"}, {"hq", "CAN bus"}, {"h*", "Packets and bus timing"}, {"hV", "Device updates and TrustZone"}, {"hH", "Filesystem images"}, {"hh", "Bench, USB, BLE and Wokwi"}, {"ho", "RTOS"}, {"hP", "PPK2"}, {"bW", "Working set"}, {"hv", "FPGA and Vivado"}, {"hu", "Simulation and UVM"}, {"hi", "Serial port"}, {"sQ", "Quickfix"},
     };
     // The File menu's rarer commands in submenus of their own, by what they
@@ -1027,11 +1030,13 @@ void App::menu_create() {
         {"Compare the firmware image with another build\xE2\x80\xA6", "Compare"},
         {"Open the file as hex", "View the file as"},
         {"Inspect a binary\xE2\x80\xA6", "View the file as"},
+        {"Open a file as audio\xE2\x80\xA6", "View the file as"},
         {"Work out checksums\xE2\x80\xA6", "View the file as"},
         {"Look inside the file\xE2\x80\xA6", "View the file as"},
         {"List the parts (SBOM)\xE2\x80\xA6", "View the file as"},
         {"Go to an offset in the hex view\xE2\x80\xA6", "View the file as"},
         {"Show as a tree", "View the file as"},
+        {"Read the bytes as messages\xE2\x80\xA6", "View the file as"},
         {"Show the CSV or TSV file as a table, or as text", "View the file as"},
         {"Query this database in a buffer", "View the file as"},
         {"Go to page\xE2\x80\xA6", "View the file as"},

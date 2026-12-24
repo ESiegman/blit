@@ -50,7 +50,9 @@
 #include "appslurm.hpp"
 #include "appgpu.hpp"
 #include "appjson.hpp"
+#include "appmessages.hpp"
 #include "appencoding.hpp"
+#include "appscriptdocs.hpp"
 #include "builds.hpp"
 #include "debugger.hpp"
 #include "encoding.hpp"
@@ -235,7 +237,7 @@ void App::status_layout(int w, int h, FrameDesc& fd) {
     // (A view blit made, read only: the debug console, the memory, a dashboard,
     // a listing in its cache: no indentation or line ends of a file's.)
     static const std::string cache = cache_dir();
-    const bool generated = (d.read_only && (ed.path.empty() || ed.path.starts_with(cache))) || debug().console_doc(d);
+    const bool generated = (d.read_only && d.given.empty() && (ed.path.empty() || ed.path.starts_with(cache))) || debug().console_doc(d);
     const bool start = start_shown();  // the start screen, or its New project tab: the project folder and the settings file
     const bool page = d.report || d.settings;  // (a report blit wrote, the settings screen: read, no mode, place or language to show)
     const bool modal = cfg_.modal && text && !start && !page;
@@ -261,6 +263,7 @@ void App::status_layout(int w, int h, FrameDesc& fd) {
     mix(d.read_only ? 1 : 0);
     mix(d.vendor_locked() ? 1 : 0);
     mix(d.loading ? 1 : 0);
+    mix(script_docs().saving(d.id) ? 1 : 0);
     mix(remote_gen_);
     mix(cfg_.host_colors ? 1 : 2);
     const std::string ci = cfg_.git ? git_more().ci_status_text() : std::string();  // (the branch's checks, asked of gh a minute apart)
@@ -334,7 +337,6 @@ void App::status_layout(int w, int h, FrameDesc& fd) {
     const bool visual = vim_selection(&vlo, &vhi);
     mix_at(visual ? vlo * 31 + vhi : 0);
     auto at_text = [&] {
-        if (d.jtree) return json_trees().at(d);  // (a JSON tree's line: its path)
         std::string at = "Ln " + count_text(pane_->cur_line + 1) + ", Col " + count_text(static_cast<u64>(pane_->cur_col) + 1);
         u64 lo = visual ? vlo : std::min(ed.anchor(), ed.cursor()), hi = visual ? vhi : std::max(ed.anchor(), ed.cursor());
         if (ed.multi()) {  // (more carets than one: how many, for what one has selected says little)
@@ -509,7 +511,7 @@ void App::status_layout(int w, int h, FrameDesc& fd) {
             // another machine has none until a folder there is opened (finding
             // one would ask that machine).
             {
-                std::string path = ed.path.empty() ? (d.title.empty() ? std::string("untitled") : d.title) : full_path(ed.path);
+                std::string path = !d.given.empty() ? d.given : ed.path.empty() ? (d.title.empty() ? std::string("untitled") : d.title) : full_path(ed.path);
                 // (a table blit wrote for what it shows, a report's or a comparison's in its cache, a kernel's value: named by its tab, not by that file)
                 const std::string own = cache_dir() + "/";
                 const bool made = !ed.path.empty() && !d.title.empty() && d.table &&
@@ -556,16 +558,17 @@ void App::status_layout(int w, int h, FrameDesc& fd) {
                 const std::string how = coming ? count_text(coming->done >> 20) + " of " + count_text((coming->total + (1u << 20) - 1) >> 20) + " MB\xE2\x80\xA6" : std::string();
                 if (mine) u.left.push_back({"loading " + how, ink::kMuted, kStopFetch, 2});
                 else if (d.loading) u.left.push_back({"loading\xE2\x80\xA6", ink::kMuted, kNone, 2});
-                else if (remote().saving(d.id)) u.left.push_back({"saving\xE2\x80\xA6", ink::kMuted, kNone, 2});  // (remote_gen_ says when this changes)
+                else if (remote().saving(d.id) || script_docs().saving(d.id)) u.left.push_back({"saving\xE2\x80\xA6", ink::kMuted, kNone, 2});  // (remote_gen_ says when this changes)
                 else if (formatting(d.id)) u.left.push_back({"formatting\xE2\x80\xA6", ink::kMuted, kNone, 2});  // (and when this does: format_soon)
                 else if (remote().save_queued(d.id)) u.left.push_back({"saved once " + (split_remote(ed.path, &host, &there) ? host : std::string("its machine")) + " is back", ink::kWarning, kNone, 2});
-                else if (d.merge) u.left.push_back({"t theirs  y yours  b both  e each  x undo  a all simple  ] [ conflicts  " + key_symbols("Cmd+S", font) + " save", ink::kMuted, kNone, 2});  // (a merge's keys: read only, but for these)
+                else if (d.hunk_tab) u.left.push_back({"+ added  - taken away  " + key_symbols("Cmd+S", font) + " stage", ink::kMuted, kNone, 2});
+                else if (d.merge) u.left.push_back({"t theirs  y yours  b both  e each  x undo  a all simple  c ancestor  ] [ conflicts  " + key_symbols("Cmd+S", font) + " save", ink::kMuted, kNone, 2});  // (a merge's keys: read only, but for these)
                 else if (d.read_only && (d.has_own_text() || d.md) && !d.settings) u.left.push_back({"read only", ink::kMuted, kNone, 2});  // (the settings' page: changed with Enter, not typed into)
                 else if (d.vendor_locked()) u.left.push_back({d.vendored == "generated" ? "generated, read only" : d.vendored == "binary" ? "binary, read only" : "vendored, read only", ink::kMuted, kNone, 2});
                 else if (ed.modified()) u.left.push_back({font.has(0x25CF) ? "\xE2\x97\x8F" : "*", ink::kAccent, kNone, 1});
                 if (coming && !mine) u.left.push_back({"fetching " + coming->path.substr(coming->path.find_last_of('/') + 1) + " " + how, ink::kMuted, kStopFetch, 2});
                 // (what it usually changes with, by the history: quiet)
-                if (cfg_.git && cfg_.change_coupling && !ed.path.empty() && !d.table && !d.wave)
+                if (cfg_.git && cfg_.change_coupling && !ed.path.empty() && !d.table && !d.pcap && !d.wave)
                     if (const std::string n = arch().note(full_path(ed.path)); !n.empty()) u.left.push_back({n, ink::kMuted, kNone, 3});
             }
 
@@ -634,9 +637,11 @@ void App::status_layout(int w, int h, FrameDesc& fd) {
                 // (Room kept for the file's longest line number and a column of
                 // two figures: what is beside it does not come and go as it moves.)
                 Seg at{at_text(), ink::kMuted, kGoLine, 2, 5};
-                if (!d.jtree) at.least = width_of("Ln " + count_text(ed.buf.line_count()) + ", Col " + count_text(10));
+                at.least = width_of("Ln " + count_text(ed.buf.line_count()) + ", Col " + count_text(10));
                 u.right.push_back(std::move(at));
             }
+            // (A tree's: the path of the value its cursor is on, a message's bytes with it.)
+            if (std::string value = d.jtree ? json_trees().at(d) : view ? messages().at(d.id) : std::string(); !value.empty()) u.right.push_back({std::move(value), ink::kMuted, kNone, 2, 5});
             const u32 step = text ? indent_step() : 0;
             if (text && !generated) u.right.push_back({d.indent_tabs ? std::string("Tabs") : "Spaces: " + count_text(step), ink::kMuted, kIndent, 2, 2});
             if (text && !generated && d.encoding) u.right.push_back({encoding_name(static_cast<Encoding>(d.encoding)), ink::kMuted, kEncoding, 2, 2});  // (UTF-8, the usual, goes unsaid)

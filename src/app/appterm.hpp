@@ -92,6 +92,17 @@ public:
     // what it printed (or the one given) read as a build's problems.
     void prompt(int by);
     void select_output();
+    // Its commands as blocks (TermTabs::fold and the rest): the output of
+    // the one asked about folded or shown again, every long one folded, all
+    // shown; filtered by a text asked for. Its output kept in a tab of text
+    // beside (a pin: until that tab is closed), and compared with a later
+    // run's.
+    void fold();
+    void fold_long();
+    void unfold_all();
+    void filter();
+    void pin();
+    void compare_pinned();
     void lines_tab();
     void report_problems(u64 doc = 0);
 
@@ -126,6 +137,7 @@ public:
     std::string dim_dump();
     std::string drawn_dump();
     std::string marks_dump();
+    std::string blocks_dump();  // (what is said beside its prompts: TermTabs::blocks_dump)
     bool wait(const std::string& text);
     bool wait_last(const std::string& text);
     bool wait_front(const std::string& text);
@@ -135,6 +147,16 @@ public:
 private:
     struct Host;
     std::vector<TermView*> on_show();
+    // An output pinned: its tab, whose text it is, the command that printed
+    // it (its line, and its number in the terminal it ran in), and the tab
+    // of the last comparison with it.
+    struct Pinned {
+        u64 doc = 0, term = 0, id = 0, diff = 0;
+        std::string line;
+    };
+    std::vector<Pinned> pins_;
+    TermView* asked_terminal();
+    Doc* tab_aside(const std::string& title);
     BufferAccess& docs_;
     PanelHost& panels_;
     TaskRunner& tasks_;

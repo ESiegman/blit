@@ -10,6 +10,7 @@
 
 #include "app.hpp"
 #include "appcommands.hpp"
+#include "appbookmarks.hpp"
 #include "appdebug.hpp"
 #include "appplugins.hpp"
 #include "applsp.hpp"
@@ -17,7 +18,9 @@
 #include "appemb.hpp"
 #include "appgit.hpp"
 #include "appremote.hpp"
+#include "appscriptdocs.hpp"
 #include "appshare.hpp"
+#include "appspeed.hpp"
 #include "apptest.hpp"
 #include "git.hpp"
 #include "uipaint.hpp"
@@ -36,7 +39,7 @@ namespace {
 constexpr u32 kMaxLabel = 32;  // columns of a tab's name before it is cut short
 constexpr u32 kBlameCols = 32;  // width of the blame column, when it is on
 
-std::string_view base_name(std::string_view path) {
+std::string_view name_in(std::string_view path) {
     const size_t slash = path.find_last_of("/\\");
     return slash == std::string_view::npos ? path : path.substr(slash + 1);
 }
@@ -104,7 +107,7 @@ Doc* App::find_doc(u64 id, Pane** pane, size_t* index) {
 bool App::find_open(const std::string& full, Pane** pane, size_t* index) const {
     auto look = [&](Pane* p) {
         for (size_t i = 0; i < p->docs.size(); ++i)
-            if (!p->docs[i]->ed.path.empty() && full_path(p->docs[i]->ed.path) == full) {
+            if (const Doc& d = *p->docs[i]; d.given.empty() ? !d.ed.path.empty() && full_path(d.ed.path) == full : d.given == full) {
                 *pane = p;
                 *index = i;
                 return true;
@@ -201,7 +204,7 @@ void App::views_edited(Doc& d, u64 start, u64 old_end, u64 new_end) {
 // What can show in two splits at once: a file's text. (A terminal, a
 // profile, a preview, a picture or a PDF has one view, with state of its own.)
 bool App::shareable(const Doc& d) const {
-    return d.has_own_text() && !d.gitview && d.title.empty() && !d.ed.path.empty();
+    return d.has_own_text() && !d.gitview && (!d.given.empty() || (d.title.empty() && !d.ed.path.empty()));
 }
 
 // Shows, in the focused split, a file another split shows: the same
@@ -334,10 +337,11 @@ bool App::tab_close(size_t i, bool force, bool quit_if_last) {
         return true;
     }
     if (!force && pane_->docs[i]->term && !term_may_close(i)) return false;  // a program still running there (appterm.cpp)
+    if (!force && script_docs().hold_close(*pane_->docs[i])) return false;  // (or a script's document being saved)
     if (!force && i < pane_->docs.size() && remote().hold_close(*pane_->docs[i])) return false;  // a save to another machine under way: closing waits for it (appremote.cpp)
-    if (pane_->docs[i]->ed.modified() && !force && !pane_->docs[i]->rebase && !sharing().owned(*pane_->docs[i])) {  // (a shared file's copy: the host keeps it)  // (a rebase's to-do closed: nothing done, nothing to save)
+    if (pane_->docs[i]->ed.modified() && !force && !pane_->docs[i]->for_git() && !sharing().owned(*pane_->docs[i])) {  // (a shared file's copy: the host keeps it)  // (a rebase's to-do or a hunk being edited closed: nothing done, nothing to save)
         tab_show(i);  // what the question is about
-        const std::string name(pane_->doc->ed.path.empty() ? std::string_view("this new file") : base_name(pane_->doc->ed.path));
+        const std::string name(!pane_->doc->given.empty() ? std::string_view(pane_->doc->title) : pane_->doc->ed.path.empty() ? std::string_view("this new file") : name_in(pane_->doc->ed.path));
         const std::string what = "Save the changes to " + name + " before closing it?";
         const SDL_MessageBoxButtonData buttons[] = {
             {SDL_MESSAGEBOX_BUTTON_RETURNKEY_DEFAULT, 1, "Save"},
@@ -359,7 +363,7 @@ bool App::tab_close(size_t i, bool force, bool quit_if_last) {
         SDL_ShowMessageBox(&box, &hit);
         if (hit == 0) return false;
         if (hit == 1) {
-            if (pane_->doc->ed.path.empty()) {
+            if (pane_->doc->address().empty()) {
                 // It needs a name first. The save dialog answers later, and
                 // the tab closes then (see the handling of user event 1).
                 close_after_save_ = true;
@@ -367,7 +371,7 @@ bool App::tab_close(size_t i, bool force, bool quit_if_last) {
                 return false;
             }
             save();
-            if (i < pane_->docs.size() && remote().hold_close(*pane_->docs[i])) return false;  // (to another machine: it closes once that is written)
+            if (i < pane_->docs.size() && (remote().hold_close(*pane_->docs[i]) || script_docs().hold_close(*pane_->docs[i]))) return false;  // (to another machine, or by a script: it closes once that is written)
             if (pane_->doc->ed.modified()) {  // it would not save (or asks first: it closes once saved over what is on disk)
                 if (pane_->doc->disk_moved) close_after_ask_ = pane_->doc->id;
                 return false;
@@ -418,6 +422,7 @@ bool App::tab_close(size_t i, bool force, bool quit_if_last) {
 // A file or folder was renamed (in the side panel): open files under the
 // old name go by the new one.
 void App::renamed_on_disk(const std::string& from, const std::string& to) {
+    bookmarks().renamed(from, to);
     for (const std::unique_ptr<Pane>& p : panes_)
       for (const std::shared_ptr<Doc>& d : p->docs) {
         if (d->ed.path.empty()) continue;
@@ -608,9 +613,9 @@ std::vector<std::string> App::tab_labels(const Pane& p) const {
             labels[i] = "untitled";
             continue;
         }
-        const std::string_view name = base_name(path);
+        const std::string_view name = name_in(path);
         bool twice = false;
-        for (size_t k = 0; k < p.docs.size() && !twice; ++k) twice = k != i && base_name(p.docs[k]->ed.path) == name;
+        for (size_t k = 0; k < p.docs.size() && !twice; ++k) twice = k != i && name_in(p.docs[k]->ed.path) == name;
         // (A long one cut to its last columns: that is where names differ.)
         labels[i] = fit_text(twice ? with_folder(path) : name, kMaxLabel, true);
         if (p.docs[i]->gone) labels[i] += " (deleted)";
@@ -739,7 +744,7 @@ void App::tabs_layout(int w, int h, FrameDesc& fd, bool focused) {
             const TabBar::Span& s = t.spans[i];
             if (s.x1 <= t.scroll || s.x0 - t.scroll >= static_cast<int>(cols)) continue;
             const bool front = i == pane_->tab, changed = pane_->docs[i]->ed.modified();
-            const FileIcon ic = file_icon(base_name(pane_->docs[i]->title.empty() ? pane_->docs[i]->ed.path : pane_->docs[i]->title), false, false);
+            const FileIcon ic = file_icon(name_in(pane_->docs[i]->title.empty() ? pane_->docs[i]->ed.path : pane_->docs[i]->title), false, false);
             if (u32* a = cell(s.x0 + 1), *b = cell(s.x0 + 2); a && b) {
                 if (nerd) {
                     *a = (font.glyph(ic.nerd) & (Font::kWide - 1)) | (ic.ink << kCellInkShift);
@@ -873,7 +878,7 @@ void App::gutter_layout(int w, int h, FrameDesc& fd) {
     auto row_at = [&](u64 line) -> i64 { return static_cast<i64>(wrap ? wrap->row_of(line) : folds ? folds->row_of(line) : line); };
     auto shown_at = [&](u64 line) -> i64 { return static_cast<i64>(folds ? folds->row_of(line) : line); };  // (lines on show: what j and k count)
     const u64 git_key = (((((doc.id * 1000003 + doc.hunks_gen) * 1000003 + doc.blame_gen) * 4 + (shown ? 2 : 0) + (blame ? 1 : 0)) * 2 + (relative ? 1 : 0)) ^ debug_gen_ * 0x9E3779B97F4A7C15ull ^ lsp().marks_gen() * 0xC2B2AE3D27D4EB4Full) +
-                        (folds ? (folds->generation() + doc.ed.revision()) * 0x632BE59BD9B4E019ull : 0) + testing().shown_gen() * 0x2545F4914F6CDD1Dull + script_gutter_gen() * 0xD6E8FEB86659FD93ull + embedded().cubemx_gutter(doc, ~0ull) * 0xA24BAED4963EE407ull +
+                        (folds ? (folds->generation() + doc.ed.revision()) * 0x632BE59BD9B4E019ull : 0) + testing().shown_gen() * 0x2545F4914F6CDD1Dull + bookmarks().gen() * 0x8CB92BA72F3D8DD7ull + script_gutter_gen() * 0xD6E8FEB86659FD93ull + speed().gen(doc) * 0x9E6C63D0876A9A47ull + embedded().cubemx_gutter(doc, ~0ull) * 0xA24BAED4963EE407ull +
                         (wrap ? (wrap->rows() * 31 + wrap->width() + doc.ed.revision()) * 0x9FB21C651E98DF25ull : 0);
     const bool same_rows = first == t.g_first && lines == t.g_lines && font_->generation() == t.g_font && box.cols == cols && box.rows == rows && git_key == t.g_git;
     const FileCoverage* cov = testing().coverage(doc);  // (the lines a run with coverage ran and missed: their numbers coloured)
@@ -964,8 +969,10 @@ void App::gutter_layout(int w, int h, FrameDesc& fd) {
             u32 sign = 0;
             if (const u32 mark = debug().gutter(doc, at)) sign = mark;  // a breakpoint, or where the program has stopped
             else if (const u32 test = testing().gutter(doc, at)) sign = test;  // a test defined here, as its last run went
+            else if (const u32 star = bookmarks().gutter(doc, at, font)) sign = star;  // a bookmark
             else if (folds && folds->header(at)) sign = (font.glyph(0x203A) & (Font::kWide - 1)) | (kInkAccent << kCellInkShift);  // lines folded under it
             else if (const u32 fix = lsp().lsp_gutter(doc, at)) sign = fix;  // a problem the language server has a fix for
+            else if (const u32 slow = speed().gutter(doc, at)) sign = slow;  // a loop not vectorized whole, a field that shares a cache line
             else if (const u32 plug = script_gutter(doc, at)) sign = plug;  // a plugin's sign (blit.mark)
             else if (const u32 user = embedded().cubemx_gutter(doc, at)) sign = user;  // a line of CubeMX's USER CODE blocks (appemb.cpp)
             if (sign && signs) row[0] = sign;

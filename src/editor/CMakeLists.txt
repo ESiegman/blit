@@ -9,9 +9,19 @@ target_sources(blit PRIVATE
   asm.cpp
   atspi.cpp
   benchres.cpp
+  audiofile.cpp
+  audioview.cpp
   bibtex.cpp
   boardcmd.cpp
   boardsketch.cpp
+  cacheshare.cpp
+  conceptfail.cpp
+  coroframe.cpp
+  cxxexpand.cpp
+  cxxexpandclang.cpp
+  cxxexpandgcc.cpp
+  cxxobject.cpp
+  cxxshape.cpp
   dumpplace.cpp
   cmdbench.cpp
   cmdbenchrun.cpp
@@ -30,6 +40,7 @@ target_sources(blit PRIVATE
   bindebug.cpp
   binelf.cpp
   binfile.cpp
+  bookmarks.cpp
   binhex.cpp
   binimage.cpp
   bininspect.cpp
@@ -55,9 +66,18 @@ target_sources(blit PRIVATE
   builds.cpp
   buildkeep.cpp
   buildlist.cpp
+  bundle.cpp
+  bundleclean.cpp
+  bundledap.cpp
+  bundlemake.cpp
   boardfind.cpp
   buildsdk.cpp
   buildzephyr.cpp
+  excost.cpp
+  fft.cpp
+  loopreport.cpp
+  objcode.cpp
+  vtables.cpp
   zephyrproj.cpp
   devicetree.cpp
   dtfind.cpp
@@ -88,6 +108,7 @@ target_sources(blit PRIVATE
   checkpointdesign.cpp
   citations.cpp
   classdiagram.cpp
+  cleanenv.cpp
   cmakeproj.cpp
   compdefs.cpp
   compdefs_gccmd.cpp
@@ -95,8 +116,9 @@ target_sources(blit PRIVATE
   compdefsask.cpp
   compiledb.cpp
   compute.cpp
-  configsync.cpp
+    configsync.cpp
   containers.cpp
+  conflictread.cpp
   conread.cpp
   constraints.cpp
   cosim.cpp
@@ -108,7 +130,14 @@ target_sources(blit PRIVATE
   crash.cpp
   cython.cpp
   dap.cpp
+  arraystore.cpp
+  arraytable.cpp
+  chunkadvice.cpp
+  chunkcodec.cpp
   datafile.cpp
+  hdfstore.cpp
+  netcdf.cpp
+  zarrstore.cpp
   datagen.cpp
   debugformat.cpp
   debuginfo.cpp
@@ -168,6 +197,7 @@ target_sources(blit PRIVATE
   folderopts.cpp
   folds.cpp
   forgeread.cpp
+  giteaapi.cpp
   formal.cpp
   forward.cpp
   forwardspec.cpp
@@ -181,7 +211,10 @@ target_sources(blit PRIVATE
   gantt.cpp
   ghactions.cpp
   git.cpp
+  gitabsorb.cpp
   gitpanel.cpp
+  rangediff.cpp
+  vcs.cpp
   gpukit.cpp
   gpusample.cpp
   gpuwaves.cpp
@@ -255,12 +288,15 @@ target_sources(blit PRIVATE
   logpoints.cpp
   loginpath.cpp
   logread.cpp
+  logtable.cpp
   matrixedit.cpp
   mdtable.cpp
   memsnap.cpp
   memtext.cpp
   numbercol.cpp
   numbuf.cpp
+  numplot.cpp
+  panelplots.cpp
   numformat.cpp
   refslot.cpp
   regsource.cpp
@@ -288,21 +324,35 @@ target_sources(blit PRIVATE
   luaapi_git.cpp
   luaapi_layout.cpp
   luaapi_lsp.cpp
+  luaapi_marks.cpp
   luaapi_panel.cpp
+  luaapi_test.cpp
   luaapi_pipe.cpp
   luaapi_plugin.cpp
   luaapi_share.cpp
   luaapi_store.cpp
   luaapi_waves.cpp
+  luadebug.cpp
   luapack.cpp
   markdown.cpp
   matfile.cpp
   mathdraw.cpp
+  farm.cpp
+  farmjumpstarter.cpp
+  farmlabgrid.cpp
   matlabdap.cpp
   matlabsession.cpp
   mcuboot.cpp
   blehelper.cpp
   cbor.cpp
+  msgcbor.cpp
+  msgpack.cpp
+  msgproto.cpp
+  msgtree.cpp
+  protofile.cpp
+  ksyexpr.cpp
+  ksyfile.cpp
+  ksyread.cpp
   flashwear.cpp
   flashweardraw.cpp
   flashwearesp.cpp
@@ -323,6 +373,9 @@ target_sources(blit PRIVATE
   regionuse.cpp
   mindmap.cpp
   misra.cpp
+  rulecheck.cpp
+  rulewaive.cpp
+  certrules.cpp
   mltbx.cpp
   mlx.cpp
   mutation.cpp
@@ -334,17 +387,25 @@ target_sources(blit PRIVATE
   notefiles.cpp
   noteembed.cpp
   notelinks.cpp
+  notecells.cpp
   notemd.cpp
   notesdb.cpp
   notesindex.cpp
+  noterepeat.cpp
   notetasks.cpp
   notetemplate.cpp
   notify.cpp
   omniprobe.cpp
   packs.cpp
+  patchedit.cpp
   patchfiles.cpp
   pathmap.cpp
   packet.cpp
+  pcapfields.cpp
+  pcapfile.cpp
+  pcapfilter.cpp
+  pcapstream.cpp
+  pcaptabs.cpp
   packetlink.cpp
   packetrun.cpp
   pathwatch.cpp
@@ -364,6 +425,10 @@ target_sources(blit PRIVATE
   plotfiles.cpp
   pngwrite.cpp
   postfix.cpp
+  precision.cpp
+  precisionherbgrind.cpp
+  precisionverrou.cpp
+  precisionview.cpp
   probes.cpp
   profnames.cpp
   profread.cpp
@@ -382,11 +447,14 @@ target_sources(blit PRIVATE
   custominsnsets.cpp
   insnheader.cpp
   insnuse.cpp
+  regexengines.cpp
+  regexpcre2.cpp
   regextest.cpp
   selpipe.cpp
   texttransform.cpp
   colourvalue.cpp
   symbolnames.cpp
+  valuedecode.cpp
   remotefiles.cpp
   remotetable.cpp
   render.cpp
@@ -394,6 +462,9 @@ target_sources(blit PRIVATE
   rtlcheck.cpp
   rtleval.cpp
   rtlfuzz.cpp
+  taskfiles.cpp
+  taskplan.cpp
+  taskwatch.cpp
   tbgen.cpp
   tbreplay.cpp
   rtlmodel.cpp
@@ -407,13 +478,18 @@ target_sources(blit PRIVATE
   instrument.cpp
   scopetrace.cpp
   supplyrails.cpp
+  scriptdoc.cpp
   scriptstore.cpp
+  scripttrace.cpp
   secboot.cpp
   secret.cpp
   secretscan.cpp
   sequence.cpp
   seqtrace.cpp
   serialtab.cpp
+  servicewait.cpp
+  stopjson.cpp
+  stoprecord.cpp
   share.cpp
   shellint.cpp
   signatureedit.cpp
@@ -463,8 +539,10 @@ target_sources(blit PRIVATE
   tclread.cpp
   tclsession.cpp
   tcpclient.cpp
+  termblocks.cpp
   termtabs.cpp
   tokens.cpp
+  jj.cpp
   jsproject.cpp
   jstests.cpp
   goldenfiles.cpp

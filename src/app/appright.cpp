@@ -54,6 +54,10 @@ struct App::RightUi {
     };
     std::vector<Spot> spots;
     int list_y0 = 0, list_y1 = 0, row_h = 0, rows = 0;
+    // Where each row starts, and the last ends, in the list (empty: every row row_h tall).
+    std::vector<int> row_at;
+    int top_of(int i) const { return row_at.empty() ? i * row_h : row_at[std::min(static_cast<size_t>(std::max(i, 0)), row_at.size() - 1)]; }
+    int tall(int i) const { return row_at.empty() ? row_h : top_of(i + 1) - top_of(i); }
     // Outline.
     std::vector<LspSymbol> syms;
     std::string from;  // what gave them ("clangd", "the syntax tree")
@@ -494,22 +498,27 @@ void App::right_layout(int w, int h, FrameDesc& fd) {
     r.list_y0 = top + pt(4);
     r.list_y1 = y1 - detail_h;
     r.row_h = pt(r.tool == kRightHistory ? 38 : 22);
+    r.row_at.clear();
     ui.clip(x0 + pt(1), r.list_y0, x0 + width, r.list_y1);
+    auto plot_alone = [&](int i) { return static_cast<size_t>(i) < sp->rows.size() && !sp->rows[static_cast<size_t>(i)].text_lines(); };
     auto row_box = [&](int i, int y, bool chosen) {
         const int rx = x0 + pt(4), rw = width - pt(8);
-        r.spots.push_back({rx, y, rx + rw, y + r.row_h, 0, i});
+        const int tall = r.tall(i);
+        const bool plot = sp && tall > r.row_h && plot_alone(i);
+        r.spots.push_back({rx, y, rx + rw, y + tall, 0, i});
         if (chosen) {
-            ui.rect(rx, y, rw, r.row_h, c.sel, static_cast<float>(pt(3)));
-            ui.rect(rx, y + pt(3), pt(2), r.row_h - pt(6), c.accent);
+            // (A plot is not laid on a chosen row's colour, which its lines would be hard to read on.)
+            ui.rect(rx, y, rw, plot ? tall : r.row_h, plot ? c.hover : c.sel, static_cast<float>(pt(3)));
+            ui.rect(rx, y + pt(3), pt(2), tall - pt(6), c.accent);
         } else if (hot(0, i)) {
-            ui.rect(rx, y, rw, r.row_h, c.hover, static_cast<float>(pt(3)));
+            ui.rect(rx, y, rw, plot ? tall : r.row_h, c.hover, static_cast<float>(pt(3)));
         }
     };
     auto keep_in_view = [&](int i) {
         const int span = r.list_y1 - r.list_y0;
-        const int ry = i * r.row_h;
+        const int ry = r.top_of(i);
         if (ry < r.scroll) r.scroll = ry;
-        else if (ry + r.row_h > r.scroll + span) r.scroll = ry + r.row_h - span;
+        else if (ry + r.tall(i) > r.scroll + span) r.scroll = ry + r.tall(i) - span;
     };
     if (r.tool == kRightOutline) {
         right_filter();
@@ -556,7 +565,11 @@ void App::right_layout(int w, int h, FrameDesc& fd) {
     } else if (sp) {
         // A plugin's rows: each indented, an icon, its text (or its pieces),
         // what more there is at the right; the chosen one lit.
+        // Under a row's text, or alone, its plot: so many lines of text more.
         r.rows = static_cast<int>(sp->rows.size());
+        const int line_h = r.row_h;
+        r.row_at.assign(1, 0);
+        for (const ScriptUi::PanelRow& row : sp->rows) r.row_at.push_back(r.row_at.back() + static_cast<int>(row.lines()) * line_h);
         if (sp->rows.empty()) ui.text(lx + pt(4), r.list_y0 + pt(6), pt(20), sp->empty.empty() ? std::string("Nothing here") : sp->empty, 12, c.muted);
         if (!sp->rows.empty() && (sp->sel >= sp->rows.size() || sp->rows[sp->sel].heading)) {
             u32 k = std::min<u32>(sp->sel, static_cast<u32>(sp->rows.size()) - 1);
@@ -577,10 +590,18 @@ void App::right_layout(int w, int h, FrameDesc& fd) {
         if (static_cast<int>(sp->sel) != r.sel && r.focus) keep_in_view(static_cast<int>(sp->sel));
         r.sel = static_cast<int>(sp->sel);
         for (int i = 0; i < r.rows; ++i) {
-            const int y = r.list_y0 + i * r.row_h - r.scroll;
-            if (y + r.row_h < r.list_y0 || y > r.list_y1) continue;
+            const int y = r.list_y0 + r.top_of(i) - r.scroll, tall = r.tall(i);
+            if (y + tall < r.list_y0 || y > r.list_y1) continue;
             const ScriptUi::PanelRow& row = sp->rows[static_cast<size_t>(i)];
             if (!row.heading) row_box(i, y, i == static_cast<int>(sp->sel));
+            if (row.plot_lines) {
+                const int px = lx + pt(4) + static_cast<int>(std::min<u32>(row.indent, 8)) * pt(12), py = y + static_cast<int>(row.text_lines()) * line_h + pt(2);
+                const int clip[4] = {x0 + pt(1), r.list_y0, x0 + width, r.list_y1};
+                std::string said;
+                if (!plugins().script_panel_plot(sp->id, static_cast<u32>(i), fd, px, py, lr - px, static_cast<int>(row.plot_lines) * line_h - pt(4), clip, &said))
+                    ui.text(px, py, line_h, said, 11.5f, c.muted, false, lr - px);
+                if (!row.text_lines()) continue;
+            }
             int x = lx + pt(4) + static_cast<int>(std::min<u32>(row.indent, 8)) * pt(12);
             if (!row.icon.empty()) {
                 const int icon = ui_icon_named(row.icon);
@@ -831,8 +852,8 @@ bool App::right_wheel(const SDL_MouseWheelEvent& w) {
     if (!right_in(px, py)) return false;
     RightUi& r = *right_;
     const int span = r.list_y1 - r.list_y0;
-    r.scroll = std::clamp(r.scroll - static_cast<int>(w.y * static_cast<float>(r.row_h) * 2), 0, std::max(0, r.rows * r.row_h - span));
-    r.follow = r.scroll >= r.rows * r.row_h - span;
+    r.scroll = std::clamp(r.scroll - static_cast<int>(w.y * static_cast<float>(r.row_h) * 2), 0, std::max(0, r.top_of(r.rows) - span));
+    r.follow = r.scroll >= r.top_of(r.rows) - span;
     dirty_ = true;
     return true;
 }

@@ -35,6 +35,7 @@ public:
     bool boolean(bool otherwise = false) const;
     double number(double otherwise = 0) const;
     i64 integer(i64 otherwise = 0) const;
+    std::string_view number_text() const;  // a number as it was written, every digit of it ("" unless one)
     std::string_view str() const;  // "" unless a string
 
     // Member of an object; a Value that does not exist if there is none.

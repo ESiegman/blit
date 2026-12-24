@@ -157,7 +157,7 @@ struct VimFeature::Ui {
     u32 font = ~0u;
     // The file the comment markers were looked up for, and its language as chosen.
     u64 comment_doc = ~0ull;
-    std::string comment_path, comment_lang;
+    std::string comment_path, comment_lang, comment_cell;
     // Search matches on screen and Visual Block mode's rectangle, with
     // whatever else underlines the text.
     std::vector<GridDeco> marks, block, all;
@@ -291,7 +291,7 @@ void VimFeature::attach() {
     vim().shift = input_.indent_unit();
     vim().paste_reindent = workspace_.config().paste_reindent;
     vim().paste_prompts = workspace_.config().paste_strip_prompts;
-    vim().paste_python = docs_.front_language() == "python";
+    vim().paste_python = docs_.code_language() == "python";
     vim().ignore_case = workspace_.config().ignore_case;
     vim().smart_case = workspace_.config().smart_case;
     language();
@@ -303,13 +303,17 @@ void VimFeature::attach() {
 void VimFeature::language() {
     const Doc& d = front();
     Ui& u = *ui_;
-    if (u.comment_doc != d.id || u.comment_path != d.ed.path || u.comment_lang != d.lang) {
+    // (At the cursor: a note's cell has its own.)
+    const LspCell* cell = docs_.front_cell();
+    const std::string& cell_lang = cell ? cell->language : std::string();
+    if (u.comment_doc != d.id || u.comment_path != d.ed.path || u.comment_lang != d.lang || u.comment_cell != cell_lang) {
         u.comment_doc = d.id;
         u.comment_path = d.ed.path;
         u.comment_lang = d.lang;
+        u.comment_cell = cell_lang;
         // (The settings' comment for the language first; for an alias, what
         // the language whose grammar it uses has, where it has none.)
-        const std::string lang = docs_.front_language();
+        const std::string lang = docs_.code_language();
         const std::vector<GrammarSource> list = grammar_list(workspace_.config().grammars);
         const GrammarSource* g = find_grammar(list, lang);
         const std::string parser = grammar_parser(list, lang);

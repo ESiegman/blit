@@ -14,6 +14,7 @@
 
 #include "buffer.hpp"
 #include "githunk.hpp"
+#include "gitrun.hpp"
 
 namespace blit {
 
@@ -29,8 +30,14 @@ struct GitEntry {
     bool unstaged() const { return (work != '.' || index == '?') && !conflict; }
 };
 
+// What a repository is kept with. (One with both has Jujutsu's own view:
+// what git sees of it there is only a copy jj keeps up to date.)
+enum class VcsKind : u8 { kGit, kJj };
+
 struct GitStatus {
     bool repo = false;
+    VcsKind kind = VcsKind::kGit;
+    std::string notice;    // something to say of how it was read, once ("jj is not installed on this Mac: Git's view of it is shown")
     std::string missing;   // (not one, as git is not installed where it is: said, "git is not installed on this Mac")
     std::string root;      // the top of the working tree
     std::string branch;    // empty when no branch is checked out
@@ -60,6 +67,18 @@ struct GitStatus {
         std::vector<std::string> good, skip;
         u32 left = 0;
     } bisect;
+    // The change being worked on in a Jujutsu repository (jj.hpp): the
+    // working tree is always in one, so nothing is staged; `head` above is
+    // its parent, `branch` the nearest bookmark.
+    struct Change {
+        std::string id, commit;            // the change's id, shortened, and the commit it is now, whole
+        std::string description;
+        std::vector<std::string> parents;  // commits, whole
+        bool empty = false, conflict = false, divergent = false, immutable = false;
+        bool colocated = false;            // git's own folder is beside jj's: git's words work there too
+        bool bookmark_behind = false;      // the nearest bookmark is not at the last change with something in it
+        std::string undo, redo;            // what Undo would undo, and Redo do again ("": nothing)
+    } change;
     std::vector<std::string> ignored;  // what .gitignore leaves out (a folder with its slash, all of it), from the top; the file tree dims it
 };
 
@@ -100,6 +119,7 @@ std::string message_without_comments(std::string_view text);
 struct GitBranch {
     std::string name;
     bool current = false, remote = false;
+    bool conflict = false;  // (a Jujutsu bookmark moved to two places at once)
 };
 
 struct GitCommit {
@@ -108,6 +128,11 @@ struct GitCommit {
     std::vector<std::string> parents;  // theirs, whole
     std::string refs;                  // what points at it, as git decorates it ("HEAD -> main, origin/main, tag: v1")
     i64 time = 0;                      // committed, in seconds since 1970
+    // Of a Jujutsu change (whose id `hash` is, not its commit's): the one
+    // being worked on, one that is not to be rewritten, with nothing in it,
+    // with conflicts, or with another commit of the same id.
+    enum : u8 { kWorking = 1, kImmutable = 2, kEmpty = 4, kConflict = 8, kDivergent = 16 };
+    u8 marks = 0;
 };
 
 // History as a graph: for each commit of a log (newest first), the row of
@@ -231,18 +256,27 @@ struct GitMerge {
         Kind kind = kSame;
         Take take = kOpen;
         bool simple = false;
+        bool no_base = false;  // a conflict read from markers that leave the ancestor out (conflictread.hpp)
         u32 b0 = 0, b1 = 0, y0 = 0, y1 = 0, t0 = 0, t1 = 0;  // its lines in each
         std::vector<Span> ys, ts;                             // a conflict's: each side's changes in it
     };
     std::vector<Chunk> chunks;
+    // What an open conflict's markers say in the result, and whether the
+    // base's lines are between them too (as git's diff3 and zdiff3 styles
+    // have them): the file's own markers, where it has any.
+    std::string yours_name = "yours", theirs_name = "theirs", base_name = "base";
+    bool base_markers = false;
     u32 open() const;  // conflicts not resolved
     std::vector<std::string> lines_of(const Chunk& c) const;  // the result's lines for it
     std::string result() const;
 };
 GitMerge merge3(std::string_view base, std::string_view yours, std::string_view theirs);
-// The merge laid out in three columns, theirs, the result and yours, each
-// a third of `cols` (long lines carried on below), the chunks beside each
-// other a row apart; the colours as a diff view's (1: what the result has
+// A conflict's changes on each side (ys, ts), worked out from its lines of
+// the three, and whether it is a simple one.
+void merge_changes(const GitMerge& m, GitMerge::Chunk& c);
+// The merge laid out in three columns, theirs, the result and yours, or in
+// four, the base before them, each as wide as the others in `cols` (long
+// lines carried on below), the chunks beside each other a row apart; the colours as a diff view's (1: what the result has
 // of a change, 2: an open conflict, 3: the titles, 4: muted); and the chunk
 // each row is of (~0u: the titles).
 struct GitMergeView {
@@ -250,10 +284,10 @@ struct GitMergeView {
     std::vector<u32> off;
     std::vector<u8> style;
     std::vector<u32> chunk_of_row;
-    std::vector<GitCode> codes;  // theirs, the result, yours
+    std::vector<GitCode> codes;  // theirs, the result, yours, the base
     std::vector<GitCodeRun> runs;
 };
-void merge_view(const GitMerge& m, u32 cols, u32 tab_width, GitMergeView* out);
+void merge_view(const GitMerge& m, u32 cols, u32 tab_width, GitMergeView* out, bool base = false);
 
 // Who last changed each line.
 struct GitBlame {
@@ -416,6 +450,11 @@ public:
     void blame_at(u64 doc, u64 revision, const std::string& rev, const std::string& rel);
     // The output of `git ARGS`, for a tab.
     void text(u64 doc, std::vector<std::string> args, std::string label);
+    // Several git commands one after another, what a feature does with them
+    // run on git's thread (kText, for `doc`: what it said). `changes`: they
+    // change the repository, so they wait their turn with what else does,
+    // and the status is read again after them.
+    void steps(u64 doc, GitSteps fn, std::string label, bool changes);
     // A diff for a tab (kView): the output of `git ARGS` read and laid out
     // as diff_view() does; or, with `source`, that diff laid out again
     // (git is not run).
@@ -426,7 +465,9 @@ public:
     // Reported as an action, then a status.
     void stage(u64 doc, const std::string& path, std::vector<Piece> pieces, u32 line0, u32 line1, bool stage, std::string label, u8 encoding = 0);
     // A conflicted file's three versions from the index (`path`: its full
-    // path), merged (kMerge, for the document `doc`).
+    // path), merged, or the file's own markers where it was edited since
+    // or git has no conflict there (kMerge, for the document `doc`; its
+    // text is "markers" then).
     void merge(u64 doc, const std::string& path);
     // The branch whose commits a status lists (empty: the one checked out;
     // "--all": every branch's).

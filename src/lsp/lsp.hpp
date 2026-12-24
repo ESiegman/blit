@@ -32,6 +32,7 @@
 
 #include "config.hpp"
 #include "editor.hpp"
+#include "lspcells.hpp"
 
 namespace blit {
 
@@ -114,6 +115,7 @@ struct CompletionItem {
     // The item as the server sent it, to ask it for the rest
     // (completionItem/resolve) when it says little; empty once asked.
     std::string resolve;
+    u64 own = 0;  // a script's snippet (blit.snippet), by its number: its functions fill it in
     // A postfix template (postfix.hpp), and the other names a server has for
     // it, between spaces: what is not listed again.
     bool postfix = false;
@@ -280,6 +282,13 @@ struct ProblemFile {
 // without this header.
 enum class LspPlaceKind : u8 { kImplementation, kTypeDefinition, kDeclaration, kDefinitions };
 
+// Where a document's cells are found (Lsp::open_cells).
+struct LspCellSource {
+    std::string folder;  // what their servers are started for, where no marker file says otherwise (the notes folder)
+    std::function<std::vector<LspCell>(std::string_view text)> read;  // the cells of a text; the languages as LspServer has them
+    std::function<std::string(const std::string& language)> ending;   // a language's file name ending ("py")
+};
+
 class Lsp final : public EditListener {
 public:
     // What poll() reports as new.
@@ -382,6 +391,25 @@ public:
     // folder on another machine, and asking again later may do.
     bool open(u64 key, Editor& ed, const std::string& path, const std::string& language,
               const std::vector<LspServer>& servers, bool* wait = nullptr);
+    // The other languages' code in a document (a note's cells), on their
+    // servers: all of one language's cells are a file there (lspcells.hpp),
+    // which starts as they do in the file's folder and is on no disk. The
+    // document may be open itself too (open(): a note on a Markdown server).
+    // Everything below takes and gives the document's own places, whichever
+    // server they are for; what is given for a document (its problems,
+    // hints, lenses, colours) is every server's. Call it again when
+    // cells_wait() says so, which costs nothing else. The languages found
+    // now to have no server (their cells are not looked at again until
+    // forgive_cells()); *wait as open()'s.
+    std::vector<std::string> open_cells(u64 key, Editor& ed, const std::string& path, const LspCellSource& source,
+                                        const std::vector<LspServer>& servers, bool* wait = nullptr);
+    bool has_cells(u64 key) const;  // (it was given to open_cells())
+    // Whether its cells are now of other languages than those opened.
+    bool cells_wait(u64 key) const;
+    void close_cells(u64 key);
+    void forgive_cells();
+    // The language of the cell a place of such a document is in ("": of none).
+    std::string cell_language(u64 key, u64 at) const;
     // Tells its server it is closed, and forgets what was said about it.
     void close_doc(u64 key);
     bool is_open(u64 key) const;
@@ -402,8 +430,11 @@ public:
     // Its text was replaced without an edit (read again from disk): the
     // server is sent it whole. Cheap when it was not.
     void refresh(u64 key);
-    // The document in front, or none (0).
-    void follow(u64 key);
+    // The document in front, or none (0). The questions about one with cells
+    // are for the server of the cell the cursor is in, wherever it goes, or
+    // outside them for its own; or, `at` given, of the cell that place is in
+    // (the mouse's), until it is followed again.
+    void follow(u64 key, u64 at = ~0ull);
     void unfollow();
     u64 front() const;
     // Every server stops (the settings changed), every document goes, and
@@ -558,6 +589,9 @@ public:
         u32 count = 0;
     };
     void count_references(u64 offset, u64 tag);
+    bool can_count(u64 key) const;  // (of a note's cells: any has a server that finds references)
+    std::string counted_by(u64 key, u64 offset) const;  // (the server that would be asked there, as shown; "" none)
+    bool asking_place() const;  // a hover, a definition or a link asked and not answered
     // The Inspector's questions about the name at a place in the document in
     // front, asked of every server that answers them and kept apart from the
     // editor's own (the mouse's hover, F12): what it is (hover), where it is
@@ -783,17 +817,29 @@ public:
     struct Inbox;    // what the workers have parsed, for poll()
     struct Server;   // one connection, as the main thread sees it
     struct Document; // one open document
+    struct Cells;    // a document's cells, each language's of them a Document
 
 private:
     Server* start_server(const LspServer& s, const std::string& program, const std::string& root, const std::string& remote,
                          std::vector<LspServer> candidates, const std::vector<std::string>& env = {});
-    Document* doc_of(u64 key) const;
+    Document* doc_of(u64 key) const;    // (of one with cells, that in front if one of its is, else its own, else its first language's)
+    Document* whole_of(u64 key) const;  // the document itself, on its own server
+    Document* part_of(u64 key, std::string_view language) const;  // its cells of a language
+    Document* part_at(u64 key, u64 at) const;  // what the place is asked of: its cell's, else the document itself
+    Cells* cells_of(u64 key) const;
+    Document* open_here(u64 key, Editor& ed, const std::string& as_given, const std::string& full, const std::string& dir, const std::string& folder,
+                        const std::string& language, const std::vector<LspServer>& servers, bool* wait, Down** gone, Cells* cells);
+    void close_scratch();
+    template <class F>
+    void each_of(u64 key, F&& f) const;
+    void ask_hints(Document* d, u64 first_line, u64 last_line);
+    void ask_tokens(Document* d);
     Document* formatter(Document* d, bool range) const;  // the file's server beside its own with formatting, else its own (null: none can)
     Server* server_by_id(u32 id) const;
     void send_start(Server* s);  // its start_commands run
-    Document* asked_doc(bool (*can)(const Server&)) const;  // the document in front on the server to ask (null: none can answer)
+    Document* asked_doc(bool (*can)(const Server&), Document* of = nullptr) const;  // the document in front (or `of`) on the server to ask (null: none can answer)
     Document* add_document(Server* s, u64 key, Editor* ed, const Buffer* buf, const std::string& as_given, const std::string& full,
-                           const std::string& language);
+                           const std::string& language, Cells* cells = nullptr);
     void drop_document(Document* d, bool tell);
     void flush_opens();
     void send_python(Server* s);
@@ -805,6 +851,7 @@ private:
     void pull_document(Document* d);
     void pull_workspace(Server* s);
     bool front_ready() const;
+    void settle() const;
     void server_crashed(Server* s, const std::string& why);
     Down* down_at(const std::string& name, const std::string& remote, const std::string& root);
     std::string root_for(const LspServer& server, const std::string& dir) const;

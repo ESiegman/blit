@@ -25,14 +25,13 @@
 #include <time.h>
 
 #include "fsio.hpp"
+#include "gunzip.hpp"
 #include "itrace.hpp"
 #include "remote.hpp"
 #include "sql.hpp"
 #include "sysview.hpp"
 #include "systrace.hpp"
 #include "tracereaders.hpp"
-
-#include <zlib.h>
 
 namespace blit {
 
@@ -42,35 +41,7 @@ constexpr u64 kMost = 8'000'000;  // rows asked for at most, of each view
 constexpr u64 kFileMost = 1ull << 30;         // (a JSON trace read whole, at most)
 constexpr u64 kRemoteDbMost = 512ull << 20;  // (a database fetched from an older agent's machine)
 
-// A gzipped file's text (PyTorch's export_chrome_trace to a .json.gz, a
-// CI artefact's): each gzip member in turn, up to kGzipMost.
-constexpr u64 kGzipMost = 2ull << 30;
-bool gunzipped(const std::string& in, std::string* out, std::string* why) {
-    z_stream z{};
-    if (inflateInit2(&z, 16 + MAX_WBITS) != Z_OK) return *why = "zlib could not start", false;
-    z.next_in = reinterpret_cast<Bytef*>(const_cast<char*>(in.data()));
-    z.avail_in = static_cast<uInt>(std::min<size_t>(in.size(), 0xFFFFFFFFu));
-    char buf[1 << 16];
-    int r = Z_OK;
-    while (r != Z_STREAM_END) {
-        z.next_out = reinterpret_cast<Bytef*>(buf);
-        z.avail_out = sizeof buf;
-        r = inflate(&z, Z_NO_FLUSH);
-        if (r != Z_OK && r != Z_STREAM_END) break;
-        out->append(buf, sizeof buf - z.avail_out);
-        if (out->size() > kGzipMost) {
-            inflateEnd(&z);
-            return *why = "larger unpacked than blit reads (2 GB)", false;
-        }
-        if (r == Z_STREAM_END && z.avail_in > 0) {
-            inflateReset(&z);
-            r = Z_OK;
-        }
-    }
-    inflateEnd(&z);
-    if (r != Z_STREAM_END) return *why = "its gzip is damaged", false;
-    return true;
-}
+constexpr u64 kGzipMost = 2ull << 30;  // (a gzipped trace unpacked, PyTorch's export_chrome_trace to a .json.gz, a CI artefact's)
 
 std::unique_ptr<SqlTable> ask(SqlDb& db, std::string_view sql, std::stop_token stop, std::string* why) {
     bool cut = false;
@@ -324,7 +295,7 @@ bool read_trace_file(const std::string& path, std::stop_token stop, TraceIndex* 
     if (!fs_read_whole(path, &text, why, kFileMost, stop)) return false;
     if (text.size() > 2 && static_cast<u8>(text[0]) == 0x1F && static_cast<u8>(text[1]) == 0x8B) {  // (gzipped: a .json.gz)
         std::string plain;
-        if (!gunzipped(text, &plain, why)) return false;
+        if (!gunzip(text, &plain, kGzipMost, why)) return false;
         text = std::move(plain);
     }
     if (looks_like_sysview(std::string_view(text).substr(0, 4096), path)) return read_sysview_trace(text, out, about, why);  // (SEGGER SystemView's)

@@ -176,11 +176,13 @@ def test_what_is_not_there(t):
     w = Box(t)
     w.put(".blit/run.json" if os.makedirs(w.app + "/.blit") is None else "", '{ "configurations": [ { "name": "app", "program": "app.exe" } ] }')
     w.put("app.exe", "MZ")
+    w.put("Makefile", "all:\n\tcl main.cpp\n")
     try:
         b = t.blit("ssh://box/C:/src/app", size="1400x800")
         b("remotewait;buildsettle;frame")
         t.check("the debugger", said(b, "command:Start or continue debugging;frame", "Windows"),
                 "blit: blit does not debug on a Windows machine: programs are built and run on box, and debugged in a WSL distribution there (Open a WSL distribution\u2026)")
+        t.check("a clean environment", said(b, "command:Build in a clean environment;frame", "Windows"), "blit: blit makes no clean environment on a Windows machine")
         b.close()
 
         b = t.blit("ssh://box/C:/src/app/main.cpp", size="1400x800")  # (asked of the machine of the file in front)

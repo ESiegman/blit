@@ -5,8 +5,10 @@ complex values; a picture's shape still opening in the inspector), an
 .npz's arrays listed and each opened with Enter; and the files read
 through an engine where they are: Parquet through duckdb (a stand-in here,
 on the PATH) or Python's pyarrow, polars or pandas; a workbook's sheets
-through openpyxl; an HDF5 file's datasets through h5py (each where that
-Python module is installed, else skipped).
+through openpyxl (each where that Python module is installed, else skipped).
+Files of arrays (arraystore.hpp) as a tree, its groups folding, an array as
+a table read as it is shown: netCDF's and Zarr's by blit, HDF5's through h5py
+(tests/arrays has one of each, tests/arraystore_test.cpp checks their cells).
 """
 
 import io
@@ -125,6 +127,138 @@ def test_workbook(t):
             "w.xlsx 2 rows 3 cols ',' | cursor 1,1 | cols sheetT rows# columns# | rows 1:one,3,2 2:two,1,1 ;; w.xlsx 2 rows 2 cols ',' | cursor 1,1 | cols k# vT | rows 1:1,a 2:2,b")
 
 
+ARRAYS = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "arrays")
+READ = "tablewait;settle;frame;tabledump"
+
+
+def arrays(t, name, unzipped=None):
+    """One of tests/arrays, copied to the test's folder (`unzipped`: a store's folder, taken out of its zip)."""
+    if unzipped:
+        with zipfile.ZipFile(os.path.join(ARRAYS, name)) as z:
+            z.extractall(t.path(unzipped))
+        return t.path(unzipped)
+    return shutil.copy(os.path.join(ARRAYS, name), t.path(name))
+
+
+def rows(dump):
+    return dump.split(" | rows ")[1].replace("\u00a0", " ")
+
+
+def place(dump):
+    """What an array's table says it is of ("/t [time 0, :, :]")."""
+    return dump.split(" cols ", 1)[1].split(" | ")[0]
+
+
+def steps(t, script, path, size="2600x900", **kw):
+    """The table as it opens, then after each step (keys: "j", or "j;key:Return")."""
+    keys = "".join(";key:" + k + ";" + READ for k in script)
+    return run(t, READ + keys, path, size=size, **kw).split(" ;; ")
+
+
+def test_netcdf(t):
+    t.init(INIT)
+    p = arrays(t, "ocean2.nc")
+    tree = steps(t, [], p)[0]
+    t.check("a netCDF file as a tree: arrays, and a dimension with none", rows(tree),
+            "1:▾ /,,,,,,title=A small ocean,/ 2:  flag,(3,),time (grows),byte,by record,,,/flag 3:  lat,(4,),lat,double,one piece,,units=degrees_north,/lat"
+            " 4:  spare,(9,),,dimension,,,,/spare 5:  station,(4, 6),lat, name,char,one piece,,,/station")
+    down = "j;key:j;key:j"
+    got = steps(t, [down, "Return"], p)
+    t.check("a dimension on its own has nothing to open", got[2].split(" | ")[-1], "spare is a dimension: a length with a name, and no values of its own")
+    got = steps(t, [down + ";key:j;key:j;key:j;key:Return", "]", "j", "r", "r", "BackSpace"], p)
+    t.check("an array: a slice of its last two axes, its numbers worked out, a missing one empty", [place(got[1]), rows(got[1])],
+            ["/temp [time 0, :, :] (degC)", "1:,10.5,11,11.5,12 2:15,15.5,16,16.5,17 3:20,20.5,21,21.5,22 4:25,25.5,26,26.5,27"])
+    t.check("the next slice", [place(got[2]), rows(got[2]).split(" ")[0]], ["/temp [time 1, :, :] (degC)", "1:60,60.5,61,61.5,62"])
+    t.check("as they are stored, the cursor where it was", [place(got[4]), rows(got[4]).split(" ")[0], "cursor 2,1" in got[4]], ["/temp [time 1, :, :] (degC) as stored", "1:100,101,102,103,104", True])
+    t.check("and worked out again", rows(got[5]), rows(got[3]))
+    t.check("back in the tree, at the array", "array tree | cursor 7,1" in got[6], True)
+
+
+def test_larger_than_memory(t):
+    """A netCDF file of 64 GB (nearly all of it never written, so it takes no room): opened, and read at its end."""
+    t.init(INIT)
+    name = lambda s: struct.pack(">I", len(s)) + s.encode().ljust((len(s) + 3) // 4 * 4, b"\0")
+    head = b"CDF\x02" + struct.pack(">I", 0) + struct.pack(">II", 10, 2) + name("row") + struct.pack(">I", 2000000000) + name("x") + struct.pack(">I", 8)
+    head += struct.pack(">II", 0, 0) + struct.pack(">II", 11, 1) + name("v") + struct.pack(">III", 2, 0, 1) + struct.pack(">II", 0, 0) + struct.pack(">II", 4, 0xffffffff)
+    head += struct.pack(">Q", len(head) + 8)
+    p = t.path("large.nc")
+    with open(p, "wb") as f:
+        f.write(head)
+        f.seek(len(head) + 2000000000 * 32 - 32)
+        f.write(struct.pack(">8i", *range(1, 9)))
+    got = steps(t, ["j;key:Return", "shift+g"], p, size="1400x330")
+    t.check("its rows", got[1].split(" cols")[0], "large.nc 2000000000 rows 8")
+    t.check("its last row", rows(got[2]).split(" ")[-1], "2000000000:1,2,3,4,5,6,7,8")
+
+
+def test_zarr(t):
+    t.init(INIT)
+    p = arrays(t, "three.zarr.zip", "three.zarr")
+    got = steps(t, ["j", "Return", "Return"], p)
+    t.check("a Zarr folder: its groups open", rows(got[0]).split(" 4:")[0], "1:▾ /,,,,,,title=Version 3,/ 2:  ▾ deep,,,,,,,/deep 3:    t_shards_part,(4, 6),,float32,1 × 2,zstd,,/deep/t_shards_part")
+    t.check("one folded", rows(got[2]).split(" 4:")[0], "1:▾ /,,,,,,title=Version 3,/ 2:  ▸ deep,,,,,,,/deep 3:  t_big,(5, 6, 7),,int32,2 × 4 × 3,zstd,,/t_big")
+    t.check("and unfolded", rows(got[3]), rows(got[0]))
+    z = arrays(t, "two.zarr.zip")
+    got = steps(t, ["/;frame;text:t_half;key:Return", "Return", "s"], z)
+    t.check("a zipped one: found, opened, what was never written its fill value", [place(got[2]), rows(got[2])],
+            ["/sub/t_half", "1:0,1,2,-1.5,-1.5,-1.5 2:10,11,12,-1.5,-1.5,-1.5 3:-1.5,-1.5,-1.5,-1.5,-1.5,-1.5 4:-1.5,-1.5,-1.5,-1.5,-1.5,-1.5"])
+    t.check("sorted, every cell waited for", rows(got[3]).split(" ")[0:2], ["3:-1.5,-1.5,-1.5,-1.5,-1.5,-1.5", "4:-1.5,-1.5,-1.5,-1.5,-1.5,-1.5"])
+    got = steps(t, ["/;frame;text:t_bz2;key:Return", "Return"], z)
+    t.check("a packer blit has no reader for is named", "bz2" in got[2], True)
+
+
+def test_arrays_page(t):
+    """c: an array's chunks, what reading it costs, and what to do about it; P its picture."""
+    t.init(INIT)
+    p = arrays(t, "three.zarr.zip", "three.zarr")
+    got = t.once("workdir:%s;%s;key:/;frame;text:t_blosc;key:Return;settle;settle;command:Show the array's chunks and compression;settle;frame;settle;frame;docdump:80" % (t.dir, READ), p, size="1400x700")
+    text = "\n".join(got)
+    for what, part in (("its chunks", "Chunks: 2 × 60 × 100, 47 KB each unpacked; 2 in all"), ("its packing", "blosc zstd"), ("the costs", "| Reading "),
+                       ("the advice", "## Advice"), ("the command", "rechunk((2, 90, 100))")):
+        t.check("the page: " + what, part in text or text, True)
+    got = run(t, READ + ";key:/;frame;text:t_blosc;key:Return;settle;settle;key:Return;" + READ + ";key:shift+p;settle;imagewait;frame;settle;frame;imagedump", p)
+    t.check("a slice as a picture", re.search(r"npy <i4 \(90, 100\) 100x90", got) is not None or got, True)
+
+
+def test_arrays_by_folder(t):
+    """A folder of arrays not named .zarr, opened by the command; a .nc that is text."""
+    t.init(INIT)
+    p = arrays(t, "three.zarr.zip", "store")
+    ask = "workdir:%s;command:Open a folder of arrays (Zarr)…;key:Return;"
+    got = run(t, ask % p + READ, t.write("a.txt", "x\n"), size="2600x900")
+    t.check("a folder of arrays by the command", got.startswith("store 11 rows 8 cols array tree") or got, True)
+    empty = t.path("empty")
+    os.makedirs(empty)
+    got = run(t, ask % empty + "settle;frame;toastdump", t.write("a.txt", "x\n"), said=True)
+    t.check("one with none: said", "it has no zarr.json, .zgroup or .zarray" in got or got, True)
+    g = t.write("part.nc", "G21 G90\nG0 X10 Y5\n")
+    got = run(t, "settle;frame;docdump:4", g)
+    t.check("G-code named .nc is text", "G0 X10 Y5" in got or got, True)
+
+
+def test_arrays_on_another_machine(t):
+    """The same there: only what is shown fetched, and a .nc of text its text."""
+    t.init(INIT)
+    T = t.path("fake")
+    os.makedirs(T + "/work")
+    shutil.copy(os.path.join(ARRAYS, "ocean1.nc"), T + "/work/ocean1.nc")
+    shutil.copytree(arrays(t, "three.zarr.zip", "three.zarr"), T + "/work/three.zarr")
+    with open(T + "/work/part.nc", "w") as f:
+        f.write("G21 G90\nG0 X10 Y5\n")
+    t.env.update({"BLIT_SSH": os.path.join(t.here, "fake-ssh.sh"), "BLIT_FAKE_HOME": T})
+    there = "ssh://box" + T + "/work/"
+    ready = "remotewait;frame;" + READ
+    got = run(t, ready + ";key:/;frame;text:temp;key:Return;settle;key:Return;" + READ, there + "ocean1.nc", size="2600x900").split(" ;; ")
+    t.check("netCDF there", [place(got[1]), rows(got[1]).split(" ")[1]], ["/temp [time 0, :, :] (degC)", "2:15,15.5,16,16.5,17"])
+    got = run(t, ready + ";key:/;frame;text:t_shards;key:Return;settle;key:n;settle;key:Return;" + READ, there + "three.zarr", size="2600x900").split(" ;; ")
+    t.check("a Zarr folder there", [got[0].split(" cols")[0], rows(got[1]).split(" ")[1]], ["three.zarr 11 rows 8", "2:10,11,12,13,14,15,16"])
+    got = run(t, "remotewait;frame;settle;frame;remotewait;settle;frame;docdump:4", there + "part.nc")
+    t.check("text there named .nc", "G0 X10 Y5" in got or got, True)
+    if has_module("h5py"):
+        shutil.copy(os.path.join(ARRAYS, "ocean4.nc"), T + "/work/ocean4.nc")
+        t.check("netCDF-4 there, by the Python there", run(t, ready, there + "ocean4.nc").split(" cols")[0], "ocean4.nc 6 rows 8")
+
+
 def test_hdf5(t):
     t.init(INIT)
     if not has_module("h5py"):
@@ -134,12 +268,28 @@ def test_hdf5(t):
                     "import h5py, numpy as np, sys\nf = h5py.File(sys.argv[1], 'w'); f.attrs['run'] = 7\ng = f.create_group('g')\n"
                     "d = g.create_dataset('m', data=np.arange(12, dtype='i4').reshape(2, 2, 3)); d.attrs['unit'] = 'mV'\n"
                     "f.create_dataset('v', data=np.array([0.5, 1.5]))\nf.close()", p], check=True)
-    got = run(t, "tablewait;frame;tabledump;key:j;key:Return;tablewait;frame;tabledump;key:j;key:Return;tablewait;frame;tabledump;key:];tablewait;frame;tabledump", p)
-    t.check("HDF5: groups and datasets with their attributes; a group says so; a dataset's slices", got,
-            "f.h5 4 rows 5 cols ',' | cursor 1,1 | cols nameT kindT shapeT typeT attributesT | rows 1:/,group,,,run=7 2:/g,group,,, 3:/g/m,dataset,(2, 2, 3),int32,unit=mV 4:/v,dataset,(2,),float64,"
-            " ;; f.h5 4 rows 5 cols ',' | cursor 2,1 | cols nameT kindT shapeT typeT attributesT | rows 1:/,group,,,run=7 2:/g,group,,, 3:/g/m,dataset,(2, 2, 3),int32,unit=mV 4:/v,dataset,(2,),float64, | /g is a group: its datasets are listed under it"
-            " ;; f.h5 2 rows 3 cols ',' | cursor 1,1 | cols 0# 1# 2# | rows 1:0,1,2 2:3,4,5"
-            " ;; f.h5 2 rows 3 cols ',' | cursor 1,1 | cols 0# 1# 2# | rows 1:6,7,8 2:9,10,11")
+    got = steps(t, ["j;key:j;key:Return", "]"], p)
+    t.check("HDF5: groups and datasets with their attributes", rows(got[0]), "1:▾ /,,,,,,run=7,/ 2:  ▾ g,,,,,,,/g 3:    m,(2, 2, 3),,int32,one piece,,unit=mV,/g/m 4:  v,(2,),,float64,one piece,,,/v")
+    t.check("a dataset's slices", [place(got[1]), rows(got[1]), place(got[2]), rows(got[2])], ["/g/m [0, :, :]", "1:0,1,2 2:3,4,5", "/g/m [1, :, :]", "1:6,7,8 2:9,10,11"])
+    p = arrays(t, "ocean4.nc")
+    got = steps(t, ["j;key:j;key:Return", "7;key:]"], p)
+    t.check("a netCDF-4 file, HDF5 inside: its array's numbers worked out", [place(got[1]), rows(got[1]).split(" ")[1].split(",")[:3]], ["/deep/temp [time 0, :, :] (degC)", ["2:5", "5.5", "6"]])
+    t.check("a count before ] stops at the last", place(got[2]), "/deep/temp [time 5, :, :] (degC)")
+    page = "\n".join(t.once(READ + ";key:j;key:j;key:c;settle;frame;settle;frame;docdump:80", p, size="1400x700"))
+    for what, part in (("its chunks", "Chunks: 1 × 20 × 25, 1000 bytes each unpacked; 24 in all"), ("its packing", "Packing: shuffle, gzip 4"), ("the command", "nccopy -c deep/temp:")):
+        t.check("the page: " + what, part in page or page, True)
+
+
+def test_hdf5_without_h5py(t):
+    """No h5py where the file is: named, with what to install, and the other formats still open."""
+    t.init(INIT)
+    t.write("bin/python3", "#!%s\nimport sys\nsys.modules['h5py'], sys.executable = None, sys.argv[0]  # (as where it is not installed)\nat = sys.argv.index('-c')\ncode, sys.argv = sys.argv[at + 1], ['-c'] + sys.argv[at + 2:]\n"
+            "exec(compile(code, '-c', 'exec'), {'__name__': '__main__'})\n" % shutil.which("python3"), mode=0o755)
+    env = dict(t.env)
+    env["PATH"] = t.path("bin") + os.pathsep + os.environ.get("PATH", "")
+    got = run(t, "tablewait;settle;frame;tabledump", arrays(t, "ocean4.nc"), env=env)
+    t.check("said, and what to install", "h5py" in got and "install" in got or got, True)
+    t.check("netCDF's own format needs none", steps(t, [], arrays(t, "ocean1.nc"), env=env)[0].split(" cols")[0], "ocean1.nc 8 rows 8")
 
 
 MAT73 = r"""import sys
@@ -342,6 +492,79 @@ def test_a_file_as_a_log(t):
              "5 kept | 2 warning 12:00:02.5 WARN slow clock | 3 error UVM_ERROR tb.sv(12) mismatch | 4 error   at cycle 40",
              "5 kept | 2 warning 12:00:02.5 WARN slow clock"])
     t.check("Enter: the line in the file", "> |UVM_ERROR tb.sv(12) mismatch" in parts[3:], True)
+
+
+def test_a_structured_log(t):
+    # JSON lines as a table: the loggers' time, level and message, the other
+    # fields as columns, the time between rows, a line that is not JSON kept;
+    # followed as it grows; v, f on the fields, t, c, o and Enter.
+    t.init(INIT)
+    lines = ['{"time":"2026-12-03T12:00:00.000Z","level":"info","app":"web","msg":"start","status":200}',
+             '{"time":"2026-12-03T12:00:00.250Z","level":"warn","app":"web","msg":"slow","status":200,"took":812.5}',
+             "Traceback (most recent call last):",
+             '{"time":"2026-12-03T12:00:02.250Z","level":"error","app":"web","msg":"failed","status":503,"req":{"path":"/api/v2"}}']
+    log = t.write("app.jsonl", "\n".join(lines) + "\n")
+    b = t.blit(log, size="1600x700")
+    b("command:Read the file as a log;logwait:4;settle")
+    got = b.one("docdump:20")
+    t.check("the heading: what every row has said once", "in every row: app=web" in got, True)
+    rows = [l.strip("> ").replace("|", "") for l in b("key:Up;docdump:20") if "00Z" in l or "50Z" in l or "Traceback" in l or "since" in l]
+    t.check("the table", [" ".join(r.split()) for r in rows],
+            ["2026-12-03 since level status took req.path message",
+             "1 12:00:00.000Z info 200 start",
+             "2 12:00:00.250Z +250 ms warning 200 812.5 slow",
+             "3 warning Traceback (most recent call last):",
+             "4 12:00:02.250Z +2.00 s error 503 /api/v2 failed"])
+    with open(log, "a") as f:
+        f.write('{"time":1796299205000,"level":50,"app":"web","msg":"again","status":500}\nnot JSON either\n')
+    dump = lambda: b.last("logdump")
+    b("logwait:6")
+    t.check("it follows the file as it grows, whatever the line", dump().split(" | ")[-2:], ["5 error " + TIME_OF(1796299205) + " again app=web status=500", "6 error not JSON either"])
+    b("key:f;text:status>=500 !again;key:Return")
+    t.check("f: by a field, and text it has not", dump(), "6 kept | 4 error 2026-12-03T12:00:02.250Z failed app=web status=503 req.path=/api/v2")
+    b("key:f;key:cmd+A;text:path~^/api;key:Return")
+    t.check("f: a field by the end of its name, by a pattern", dump().count(" | "), 1)
+    t.check("f: a pattern that is not one, said", "The filter: not a regular expression: (" in " ".join(b("key:f;key:cmd+A;text:path~(;key:Return")), True)
+    b("key:shift+F;key:v;key:v")
+    t.check("v: warnings and errors", [r.split()[0] for r in dump().split(" | ")[1:]], ["2", "3", "4", "5", "6"])
+    b("key:v;key:v;key:c;key:cmd+A;text:took;key:Return;key:pageup;key:pageup;key:Down;key:Down;key:Down;key:t")
+    rows = [" ".join(l.strip("> ").replace("|", "").split()) for l in b("docdump:20")]
+    t.check("c: the columns asked for; t: times counted from the row", [r for r in rows if r.startswith(("2026", "1 ", "4 "))],
+            ["2026-12-03 since level took message", "1 12:00:00.000Z -250 ms info start status=200", "4 12:00:02.250Z +2.00 s error failed status=503 req.path=/api/v2"])
+    t.check("o: the entry whole", [l.strip("> |") for l in b("key:o;docdump:20")],
+            ["app.jsonl:2", "Line 2  2026-12-03T12:00:00.250Z  warning", "", "slow", "", "app     web", "status  200", "took    812.5", ""])
+    b("command:Close the tab")
+    t.check("Enter: the line in the file", '> |{"time":"2026-12-03T12:00:00.250Z"' in b.one("settle;key:Return;settle;docdump:0"), True)
+
+
+def TIME_OF(s):
+    return __import__("time").strftime("%Y-%m-%d %H:%M:%S.000", __import__("time").localtime(s))
+
+
+def test_a_pattern_in_each_engine(t):
+    # "Try a regular expression in each engine…": stand-ins for node, cargo
+    # and a C++ compiler with RE2, each printing an answer of its own; the
+    # page says where they differ. Then none of them here: each named.
+    t.init(INIT)
+    f = t.write("rx/a.txt", "one end\ntwo end\n")
+    t.write("bin/node", "#!/bin/sh\ntest -r \"$1\" && test \"$(cat \"$2\")\" = 'end$' && printf 'v Node.js 99.0\\n'\n", 0o755)
+    t.write("bin/pkg-config", "#!/bin/sh\ncase $1 in --modversion) echo 11.0;; *) echo -lre2;; esac\n", 0o755)
+    program = "cat >\"$out\" <<'EOF'\n#!/bin/sh\n[ $# = 0 ] && exit 0\necho 'm %s'\nEOF\nchmod +x \"$out\"\n"
+    t.write("bin/c++", "#!/bin/sh\nwhile [ $# -gt 0 ]; do [ \"$1\" = -o ] && out=$2; shift; done\n" + program % "12 15", 0o755)
+    t.write("bin/cargo", "#!/bin/sh\n[ \"$1\" = build ] || exit 1\nmkdir -p target/release\nprintf '[[package]]\\nname = \"regex\"\\nversion = \"1.99\"\\n' >Cargo.lock\nout=target/release/run\n" + program % "4 7", 0o755)
+    ask = "command:Try a regular expression in each engine…;text:end$;key:Return;cppwait;settle;frame;docdump:60"
+    page = [" ".join(l.strip("> |").split()) for l in t.once(ask, f, env={"PATH": t.path("bin") + ":" + t.env.get("PATH", os.environ["PATH"])})]
+    row = lambda name: [l.split("|") and l for l in page if l.startswith(name + " ")][:1]
+    t.check("ECMAScript's, by node", "Node.js 99.0" in str(row("ECMAScript")) and "no match" in str(row("ECMAScript")), True)
+    t.check("RE2's", "RE2 11.0" in str(row("RE2")) and "1 match" in str(row("RE2")), True)
+    t.check("Rust's", "regex 1.99" in str(row("Rust")) and "1 match" in str(row("Rust")), True)
+    t.check("Python's own", "1 match" in str(row("Python")), True)
+    t.check("said in a message, and where they differ", any("The engines differ: 3 answers" in l for l in page) and any("Where they differ" in l for l in page), True)
+    bare = t.path("bare")
+    os.system('. "%s/without.sh" && without "%s" node bun deno cargo c++ g++ clang++' % (t.here, bare))
+    page = " ".join(t.once(ask, f, env={"PATH": bare, "BLIT_CACHE_DIR": t.path("cache2")}))
+    t.check("none of them here: each named", [w in page for w in ("it needs node, bun or deno", "it needs cargo", "it needs the RE2 library")], [True] * 3)
+    t.check("and Python's answer still given", "Matches (Python" in page, True)
 
 
 def test_system_log_none(t):

@@ -38,7 +38,7 @@ constexpr u32 kBlank = 0;
 
 // The commands whose keys work wherever the keyboard is, a terminal too.
 constexpr std::string_view kDrawerCommands[] = {"Show or hide the drawer", "Open a tool in the drawer\xE2\x80\xA6", "Terminal in the drawer", "Problems in the drawer",
-                                                "Recent runs in the drawer"};
+                                                "Recent runs in the drawer", "Bookmarks in the drawer"};
 
 }  // namespace
 
@@ -322,6 +322,7 @@ BLIT_COMMANDS(Drawer, 615) {
     cmds.own("Terminal in the drawer", {}, [this] { drawer_toggle("Terminal"); });
     cmds.own("Problems in the drawer", {}, [this] { drawer_toggle("Problems"); });
     cmds.own("Recent runs in the drawer", {}, [this] { drawer_toggle("Runs"); });
+    cmds.own("Bookmarks in the drawer", {}, [this] { drawer_toggle("Bookmarks"); });
 }
 
 }  // namespace blit

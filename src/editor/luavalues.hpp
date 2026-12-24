@@ -7,6 +7,7 @@
 // applua.hpp adds what needs it.
 #include <lua.hpp>
 
+#include <algorithm>
 #include <cmath>
 #include <cstdarg>
 #include <cstdio>
@@ -100,7 +101,17 @@ inline std::vector<std::string> strings_at(lua_State* L, int t) {
     }
     return out;
 }
-// Tasks from a list: {name =, cmd =, cwd =, default =, problems =} each, or a command alone.
+// A field that is a string or a list of them.
+inline std::vector<std::string> field_strings(lua_State* L, int t, const char* name) {
+    std::vector<std::string> out;
+    if (field(L, t, name) == LUA_TSTRING) out.emplace_back(str_at(L, -1));
+    else out = strings_at(L, -1);
+    lua_pop(L, 1);
+    return out;
+}
+// Tasks from a list: {name =, cmd =, cwd =, default =, problems =, needs =,
+// watch =, service =, ready = {port =, url =, command =, output =, file =,
+// timeout =}} each, or a command alone.
 inline std::vector<BuildTask> tasks_at(lua_State* L, int t, const std::string& system) {
     std::vector<BuildTask> out;
     if (!lua_istable(L, t)) return out;
@@ -117,9 +128,21 @@ inline std::vector<BuildTask> tasks_at(lua_State* L, int t, const std::string& s
             task.name = field_str(L, -1, "name", task.cmd);
             task.cwd = field_str(L, -1, "cwd");
             task.def = field_bool(L, -1, "default", false);
-            if (field(L, -1, "problems") == LUA_TSTRING) task.problems.emplace_back(str_at(L, -1));  // ("none")
-            else task.problems = strings_at(L, -1);
+            task.problems = field_strings(L, -1, "problems");  // (or "none")
+            task.needs = field_strings(L, -1, "needs");
+            task.watch = field_strings(L, -1, "watch");
+            task.service = field_bool(L, -1, "service", false);
+            if (field(L, -1, "ready") == LUA_TTABLE) {
+                task.service = true;
+                task.ready.port = static_cast<int>(std::clamp<i64>(field_int(L, -1, "port", 0), 0, 65535));
+                task.ready.url = field_str(L, -1, "url");
+                task.ready.command = field_str(L, -1, "command");
+                task.ready.output = field_str(L, -1, "output");
+                task.ready.file = field_str(L, -1, "file");
+                task.ready.timeout_s = static_cast<u32>(std::clamp<i64>(field_int(L, -1, "timeout", task.ready.timeout_s), 1, 86'400));
+            }
             lua_pop(L, 1);
+            task.lasting = task.service;
         }
         lua_pop(L, 1);
         if (!task.cmd.empty()) out.push_back(std::move(task));
@@ -195,6 +218,10 @@ const struct {
 // where, the source's id). (src/editor/luaapi_lsp.cpp)
 int complete_done(lua_State* L);
 int hover_done(lua_State* L);
+// A picker's preview's `done` (its upvalue: which asking), and a snippet's
+// c.plain (src/editor/luaapi.cpp).
+int preview_done(lua_State* L);
+int snippet_plain(lua_State* L);
 }  // namespace script
 using namespace script;
 

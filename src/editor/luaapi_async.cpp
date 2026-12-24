@@ -77,8 +77,10 @@ struct ScriptApi::Area<AsyncLua> : ScriptApi {
     }
 
     // ------------------------------------------------ tasks
-    // _begun(co, fn) -> whose it is: a task's coroutine, before it first
-    // runs. It is of the plugin its function is from, else of the caller's.
+    // _begun(co, fn, sliced) -> whose it is: a task's coroutine, before it
+    // first runs. It is of the plugin its function is from, else of the
+    // caller's. Sliced: it runs a slice at a time (ScriptUi::Slice), as do
+    // the tasks it starts.
     static int task_begun(lua_State* L) {
         App::ScriptUi& s = ui(L);
         lua_State* co = co_at(L, 1);
@@ -91,6 +93,7 @@ struct ScriptApi::Area<AsyncLua> : ScriptApi {
         lua_pushlstring(L, who.data(), who.size());
         s.tasks[co] = std::move(who);
         if (!project.empty()) s.task_projects[co] = std::move(project);
+        if (lua_toboolean(L, 3) || (s.task && s.sliced.contains(s.task))) s.sliced[co] = {};
         return 1;
     }
 
@@ -99,6 +102,7 @@ struct ScriptApi::Area<AsyncLua> : ScriptApi {
         lua_State* co = co_at(L, 1);
         s.tasks.erase(co);
         s.task_projects.erase(co);
+        s.sliced.erase(co);
         if (s.task == co) s.task = nullptr;
         if (s.acting == co) s.acting = nullptr;
         return 0;
@@ -112,7 +116,23 @@ struct ScriptApi::Area<AsyncLua> : ScriptApi {
         else lua_pushnil(L);
         return 1;
     }
-    static int task_enter(lua_State* L) { return swap_task(L, &ui(L).task); }
+    // (A sliced task's time is kept here: it is given a new slice when it is
+    // resumed, named by its coroutine; not when a task it had resumed itself
+    // is left again, and it is named by its address.)
+    static int task_enter(lua_State* L) {
+        App::ScriptUi& s = ui(L);
+        if (s.sliced.empty()) return swap_task(L, &s.task);
+        const u64 now = now_ns();
+        if (const auto it = s.sliced.find(s.task); it != s.sliced.end()) it->second.used += now - it->second.from;
+        const bool resumed = lua_isthread(L, 1);
+        const int n = swap_task(L, &s.task);
+        if (const auto it = s.sliced.find(s.task); it != s.sliced.end()) {
+            constexpr u64 kFrameShare = 3'000'000, kLeast = 250'000;  // (what all of them may take of a frame, and one of them at least)
+            it->second.from = now;
+            if (resumed) it->second.until = now + std::max(kFrameShare / s.sliced.size(), kLeast);
+        }
+        return n;
+    }
     static int task_acting(lua_State* L) { return swap_task(L, &ui(L).acting); }
 
     // _turn() -> which call into Lua this is, and whether it has used up its
@@ -133,6 +153,7 @@ struct ScriptApi::Area<AsyncLua> : ScriptApi {
         const std::string who = it == s.tasks.end() ? std::string() : it->second;
         std::string said = "a task: ";
         const char* msg = lua_tostring(L, 2);
+        if (s.debug && co && co != L && !s.mem_refused && !(s.deadline && now_ns() > s.deadline)) s.debug->error(co, msg);
         if (std::exchange(s.mem_refused, false) && msg && std::string_view(msg).contains("not enough memory")) {
             said += "stopped: " + script::script_memory_said(s, who);
             a.notify(said, script::kError);
@@ -148,6 +169,33 @@ struct ScriptApi::Area<AsyncLua> : ScriptApi {
         }
         u32 fails = 0;
         a.script_strike(false, fails, who, "a task");
+        return 0;
+    }
+
+    // _answer(id, "done", values...), (id, "failed", why, trace), (id, "cancelled"):
+    // what came of what blit asked a script for (App::script_ask).
+    static int answer(lua_State* L) {
+        App::ScriptUi& s = ui(L);
+        i64 id = 0;
+        if (!int_at(L, 1, &id)) return 0;
+        const auto it = s.asks.find(static_cast<u64>(id));
+        if (it == s.asks.end()) return 0;
+        const auto done = std::move(it->second);
+        s.asks.erase(it);
+        ScriptAnswer a;
+        a.id = static_cast<u64>(id);
+        const std::string_view how = str_at(L, 2);
+        a.how = how == "done" ? ScriptAnswer::kDone : how == "failed" ? ScriptAnswer::kFailed : ScriptAnswer::kCancelled;
+        a.L = L;
+        a.at = 3;
+        a.n = std::max(0, lua_gettop(L) - 2);
+        if (a.how == ScriptAnswer::kFailed) {
+            a.why = std::string(str_at(L, 3));
+            if (a.why.empty()) a.why = "error";
+            a.trace = std::string(str_at(L, 4));
+            s.mem_refused = false;
+        }
+        done(a);
         return 0;
     }
 
@@ -351,7 +399,7 @@ using Api = ScriptApi::Area<AsyncLua>;
 const luaL_Reg kAsync[] = {{"_begun", api<Api::task_begun>},   {"_ended", api<Api::task_ended>},   {"_enter", api<Api::task_enter>},
                            {"_acting", api<Api::task_acting>}, {"_turn", api<Api::task_turn>},     {"_failed", api<Api::task_failed>},
                            {"_now", api<Api::now_ms>},         {"_live_stop", api<Api::live_stop>}, {"_watch", api<Api::watch>},
-                           {"_changes", api<Api::changes>},    {"_build", api<Api::build>},        {"_build_stop", api<Api::build_stop>},
+                           {"_answer", api<Api::answer>},      {"_changes", api<Api::changes>},    {"_build", api<Api::build>},        {"_build_stop", api<Api::build_stop>},
                            {nullptr, nullptr}};
 const luaL_Reg kHttp[] = {{"_ask", api<Api::http>}, {"_json", api<Api::json_text>}, {nullptr, nullptr}};
 const luaL_Reg kTcp[] = {{"_connect", api<Api::tcp>}, {"_take", api<Api::tcp_take>}, {"_send", api<Api::tcp_send>}, {nullptr, nullptr}};
@@ -369,14 +417,14 @@ namespace script {
 extern const char* const kAsyncLua = R"lua(
 local blit = ...
 local A, H, T = blit.async, blit.http, blit.tcp
-local begun, ended, enter, acting, turn, failed, clock = A._begun, A._ended, A._enter, A._acting, A._turn, A._failed, A._now
+local begun, ended, enter, acting, turn, failed, clock, answer = A._begun, A._ended, A._enter, A._acting, A._turn, A._failed, A._now, A._answer
 local live_stop, watch_path, changes_of, build, build_stop = A._live_stop, A._watch, A._changes, A._build, A._build_stop
 local http, json, tcp, tcp_take, tcp_send = H._ask, H._json, T._connect, T._take, T._send
 local system, kill, on, off = blit.system, blit.kill, blit.on, blit.off
 local defer, undefer = blit.defer, blit.stop
 local running, yieldable, resume, status, close, create, yield =
   coroutine.running, coroutine.isyieldable, coroutine.resume, coroutine.status, coroutine.close, coroutine.create, coroutine.yield
-local pack, unpack, pcall, error, type = table.pack, table.unpack, pcall, error, type
+local pack, unpack, pcall, error, type, tostring, traceback = table.pack, table.unpack, pcall, error, type, tostring, debug.traceback
 
 local tasks = {}  -- by coroutine: every task that has not ended
 local Task = { __name = "blit.Task" }
@@ -391,6 +439,7 @@ local function finish(t, r)
   elseif r[1] then t.is, t.out = "done", pack(unpack(r, 2, r.n))
   else
     t.is, t.why = "failed", r[2]
+    if t.asked then t.trace = traceback(t.co, tostring(r[2])) end
     if not t.heard and #t.waiters == 0 then failed(t.co, r[2]) end
     pcall(close, t.co)  -- (its <close> variables)
   end
@@ -522,6 +571,25 @@ local function spawn(heard, fn, ...)
   tasks[t.co] = t
   go(t, ...)
   return t
+end
+
+-- What blit asks of a script (App::script_ask): fn(c), as a task that runs a
+-- slice at a time. What comes of it goes to `answer`, by its number.
+local asked = {}
+function A._ask(id, fn, c)
+  local t = setmetatable({ co = create(fn), is = "running", waiters = {}, heard = true, asked = true }, Task)
+  t.owner = begun(t.co, fn, true)
+  tasks[t.co], asked[id] = t, t
+  t.waiters[1] = function()
+    asked[id] = nil
+    if t.is == "done" then answer(id, "done", unpack(t.out, 1, t.out.n))
+    elseif t.is == "failed" then answer(id, "failed", tostring(t.why), t.trace)
+    else answer(id, "cancelled") end
+  end
+  go(t, c)
+end
+function A._ask_stop(id)
+  if asked[id] then asked[id]:cancel() end
 end
 
 setmetatable(A, { __call = function(_, fn, ...)

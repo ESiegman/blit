@@ -20,6 +20,7 @@
 #include "appnotelinks.hpp"
 #include "appdatagen.hpp"
 #include "appnumber.hpp"
+#include "appscriptdocs.hpp"
 #include "builds.hpp"
 #include "fsio.hpp"
 #include "git.hpp"
@@ -34,6 +35,7 @@
 #include "buildscan.hpp"
 #include "look.hpp"
 #include "remote.hpp"
+#include "scriptdoc.hpp"
 #include "textbox.hpp"
 #include "utf8.hpp"
 
@@ -41,7 +43,13 @@ namespace blit {
 void App::vim_create() {
     vim_->clipboard_get = [this] { return clip_get(); };
     vim_->clipboard_set = [this](const std::string& s) { clip_set(s); };
-    vim_->on_yank = [this](const std::string& s, bool linewise) { clip_note(s, linewise); };  // (the clipboard history)
+    vim_->on_yank = [this](const Vim::Register& r) { clip_note(r.text, r.linewise, r.blockwise); };  // (the clipboard history)
+    vim_->on_put = [this](const Editor& ed, u64 point, const std::shared_ptr<const Vim::Register>& what, Vim::PutAgain again) {
+        if (!pane_ || !pane_->doc || &pane_->doc->ed != &ed) return;
+        paste_last_ = {pane_->doc->id, ed.revision(), point, [again = std::move(again)](Doc& d, const ClipEntry& e, bool fit) { again(d.ed, {e.text, e.linewise, e.blockwise}, fit); },
+                       [what] { return ClipEntry{what->text, what->linewise, 0, what->blockwise}; }, {}, 0, 0};
+    };
+    vim_->put_other = [this](i64 by) { return paste_other(by); };
 #if defined(__linux__)
     vim_->primary_get = [this]() -> std::string {
         if (!cfg_.primary_selection) return clip_get();
@@ -83,6 +91,7 @@ void App::vim_create() {
         }
         return true;
     };
+    vim_->code_around = [this](u64 at, u64* lo, u64* hi) { return code_around(at, lo, hi); };
     vim_->nodes_around = [this](u64 lo, u64 hi, std::vector<std::pair<u64, u64>>* out) {
         return pane_ && pane_->doc && pane_->doc->syntax.active() && pane_->doc->syntax.ask_around(pane_->doc->ed.buf, lo, hi, out);
     };
@@ -218,9 +227,13 @@ void App::vim_after(u32 result) {
                     git().rebase_start();
                     break;
                 }
+                if (pane_->doc->hunk_tab) {  // (and in a hunk being edited: staged)
+                    git().hunk_save();
+                    break;
+                }
                 if (q.then_close) save();  // (:wq: written before the tab goes, formatted or not)
                 else save_key();           // (:w: formatted first without waiting, with format.on_save)
-                if (q.then_close && (!pane_->doc->ed.modified() || remote().saving(pane_->doc->id))) tab_close(pane_->tab);  // (another machine's: once written)
+                if (q.then_close && (!pane_->doc->ed.modified() || remote().saving(pane_->doc->id) || script_docs().saving(pane_->doc->id))) tab_close(pane_->tab);  // (another machine's: once written)
                 else if (q.then_close && (pane_->doc->disk_moved || (!is_remote(pane_->doc->ed.path) && file_read_only(full_path(pane_->doc->ed.path)) && read_only_writable(full_path(pane_->doc->ed.path))))) close_after_ask_ = pane_->doc->id;  // (asked first: closed once saved over what is on disk, or the read-only file written)
                 break;
             }
@@ -242,6 +255,10 @@ void App::vim_after(u32 result) {
                 // A name that is not a whole path is taken from the working directory.
                 std::string path = q.arg;
                 if (!path.empty() && path[0] == '~' && SDL_getenv("HOME")) path = std::string(SDL_getenv("HOME")) + path.substr(1);
+                if (script_address(path)) {  // (a document a script provides)
+                    (void)open_path(path.c_str());
+                    break;
+                }
                 if (!path.empty() && path[0] != '/') {
                     const std::string* root = panel_root();
                     path = (root ? *root : default_workdir()) + "/" + path;
@@ -258,7 +275,8 @@ void App::vim_after(u32 result) {
             }
             case VimRequest::kReload: {  // :e!, as Vim has it: the file as it is on disk, what was typed in it gone
                 Doc& d = *pane_->doc;
-                if (d.ed.path.empty() || d.read_only) vim_->say("E32: No file name");
+                if (!d.given.empty()) (void)script_docs().refresh(d.id, true);  // (a script's document: as the script has it)
+                else if (d.ed.path.empty() || d.read_only) vim_->say("E32: No file name");
                 else if (is_remote(d.ed.path)) vim_->say("Not read again: " + d.ed.path + " is on another machine");
                 else if (SDL_PathInfo info; !SDL_GetPathInfo(d.ed.path.c_str(), &info) || info.type != SDL_PATHTYPE_FILE) vim_->say("No file " + d.ed.path);
                 else {

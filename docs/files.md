@@ -1,14 +1,16 @@
 # Files that aren't code
 
-Files blit shows as more than text: Markdown, pictures, PDFs, LaTeX and Typst, tables and data files (CSV, SQLite, Parquet, HDF5, MAT-files), and the workbench's other tools.
+Files blit shows as more than text: Markdown, pictures, sound, PDFs, LaTeX and Typst, tables and data files (CSV, SQLite, Parquet, NetCDF, HDF5, Zarr, MAT-files), packet captures, and the workbench's other tools.
 
 On this page:
 
 - [Markdown preview](#markdown-preview): [Diagram tabs](#diagram-tabs) · [A canvas for systems of blocks](#a-canvas-for-systems-of-blocks)
 - [Pictures](#pictures): [Pictures as data: the inspector](#pictures-as-data-the-inspector)
+- [Sound](#sound)
 - [PDFs](#pdfs): [The document library](#the-document-library) · [LaTeX and Typst](#latex-and-typst)
-- [Tables](#tables): [Plots](#plots) · [TensorBoard's logs](#tensorboards-logs) · [Benchmark results](#benchmark-results) · [Databases](#databases) · [Arrays and data files](#arrays-and-data-files) · [MAT-files](#mat-files)
-- [The workbench](#the-workbench): [JSON as a tree](#json-as-a-tree) · [The system log](#the-system-log) · [Containers](#containers) · [The machine](#the-machine) · [Who holds a port or device](#who-holds-a-port-or-device) · [Disk use](#disk-use) · [Comparing files](#comparing-files) · [The hex view](#the-hex-view) · [Numbers and the calculator](#numbers-and-the-calculator) · [Scratch tabs](#scratch-tabs) · [Docsets](#docsets) · [Other markups](#other-markups)
+- [Tables](#tables): [Plots](#plots) · [TensorBoard's logs](#tensorboards-logs) · [Benchmark results](#benchmark-results) · [Databases](#databases) · [Arrays and data files](#arrays-and-data-files) · [Files of arrays: NetCDF, HDF5, Zarr](#files-of-arrays-netcdf-hdf5-zarr) · [MAT-files](#mat-files)
+- [Packet captures](#packet-captures): [Filtering packets](#filtering-packets) · [Following a conversation](#following-a-conversation) · [The project's own packets](#the-projects-own-packets) · [Large captures, and times](#large-captures-and-times)
+- [The workbench](#the-workbench): [JSON as a tree](#json-as-a-tree) · [The system log](#the-system-log) · [Log files](#log-files) · [A regular expression in each engine](#a-regular-expression-in-each-engine) · [Containers](#containers) · [The machine](#the-machine) · [Who holds a port or device](#who-holds-a-port-or-device) · [Disk use](#disk-use) · [Comparing files](#comparing-files) · [The hex view](#the-hex-view) · [Binary messages as a tree](#binary-messages-as-a-tree) · [Numbers and the calculator](#numbers-and-the-calculator) · [Scratch tabs](#scratch-tabs) · [Docsets](#docsets) · [Other markups](#other-markups)
 
 ## Markdown preview
 
@@ -735,6 +737,49 @@ a JPEG's), the largest difference, and how many pixels differ in any
 channel; "the same" where none does. Two of different sizes are not
 compared (A is shown, and the row says why).
 
+## Sound
+
+A sound file opens as a signal: its waveform, and under it its
+spectrogram over the same time. blit never plays it.
+
+- **A WAV** says what it is: whole samples of 8 to 32 bits, 32- and 64-bit
+  floats, A-law and µ-law, any rate, up to 1024 channels, RF64 and BW64
+  files past 4 GB, and big-endian ones (RIFX). One whose samples are packed (ADPCM, MP3) is not
+  unpacked: the tab names what they are packed as.
+- **Raw samples** (`.pcm`, `.raw`, or named by what they are: `.s16le`,
+  `.f32`, `.mulaw`) say nothing, so blit asks: the rate, the channels and
+  the samples, in any order (`16000 1 s16le`, `44.1k stereo f32`;
+  `skip=512` leaves out a header). `f` changes the answer, on a WAV too.
+  The samples can be `u8`, `s8`, and `s16`, `u16`, `s24`, `s32`, `f32` or
+  `f64` with `le` or `be` after them, `alaw` or `mulaw`.
+- **Any other file** is read as raw samples with **Open a file as audio…**
+  (`\fG`): a capture of an ADC or an I2S bus, a dump of a buffer.
+
+The lines at the top say what the file is, its loudest sample, what is on
+show, and what is at the cursor. Click a moment for each channel's sample
+there and the loudest tone about it, its frequency worked out between the
+spectrogram's steps. The mouse over the pictures says the time, the
+frequency and the level under it.
+
+| | |
+|---|---|
+| Zoom | `+` / `-` about the cursor; Cmd+wheel (Ctrl+wheel) or a pinch about the mouse; `0` shows all of it |
+| Move | `←` / `→` or `h` / `l`; the wheel |
+| The channels shown | `c` / `C`: all of them, or each alone |
+| The spectrogram's window | `w` / `W`: longer / shorter (256 to 16384 samples). A longer one tells closer tones apart, a shorter one shows better when they start |
+| Its frequencies | `o`: by octaves, or evenly spaced |
+| The waveform's height | `v`: full scale, or the file's loudest sample |
+| The file read again | `r` |
+
+Levels are in dB of full scale: a sine as loud as the samples can hold is
+0 dB. With all channels shown, the spectrogram is of their mean power. The
+waveform's darker band is the lowest and highest sample of each column, the
+brighter one its RMS level. Zoomed in far enough, each sample is a dot.
+
+A file up to 64 MB is held in memory. A larger one here is read once for its
+waveform, and after that only where it is looked at. One on another machine
+is fetched first (up to 512 MB).
+
 ## PDFs
 
 A PDF opens in a tab of its own too (here or on another machine): its
@@ -904,7 +949,7 @@ many rows, how they are sorted and filtered, and what is being worked on.
 | Sort | `s` on a column: up, then down, then the file's order again; or click its name |
 | Filter | `f` on a column, then what to keep: `> 3`, `<= 1e-3`, `== Rome` (or `== "two words"`), `!= x`, `~ regex`, `null`, `!null`; filters add up, and `F` clears them |
 | A column's figures | `i`: its rows, empty ones, distinct values, and of numbers the least, most, mean and spread with a histogram; `i` again or Esc hides them |
-| Widths, hiding | `<` / `>` narrower and wider; `-` hides the column, `=` shows them all |
+| Widths, hiding | `<` / `>` narrower and wider; `-` hides the column, `=` shows them all. A column that is cut is given what room there is to spare, and the bottom row shows the cursor's cell whole |
 | Copy | `y` the cell, `Y` the row (tab separated), Ctrl+V then a move and `y` a block; `gy` the block (or the row) as a Markdown table |
 | Open | Enter (or two clicks) on a cell naming `path:line` goes there; on one longer than its column, its text opens in a tab of its own; `gd` in a report's table goes to what the cell names in the design (see FPGA reports) |
 | Plot | `p` on a column, or on a Ctrl+V block, plots it under the rows; `p` again or Esc closes it |
@@ -1087,14 +1132,73 @@ Parquet, Feather and Arrow files are read through DuckDB's command line
 where `duckdb` is installed, else Python's pyarrow, polars or pandas;
 spreadsheets (`.xlsx`, `.xlsm`) through Python's openpyxl (DuckDB's
 excel extension where it is already installed; blit installs nothing), a
-workbook's sheets listed first; HDF5 through a short h5py script (libhdf5
-is not linked): its groups and datasets listed with their types, shapes
-and attributes, Enter reading a dataset's rows (a slice at a time, as an
-array's, past two dimensions), `P` its picture. Each runs where the file
-is, here or on its machine through blit's agent, and hands over the first
-1,000,000 rows (the bottom row says how many there were). The Python is
-the project's (see The project's Python), else `python3`. A module that is
-not there is said, with what to install, and not installed.
+workbook's sheets listed first. Each runs where the file is, here or on
+its machine through blit's agent, and hands over the first 1,000,000 rows
+(the bottom row says how many there were). The Python is the project's
+(see The project's Python), else `python3`. A module that is not there is
+said, with what to install, and not installed.
+
+### Files of arrays: NetCDF, HDF5, Zarr
+
+NetCDF (`.nc`, `.nc4`), HDF5 (`.h5`, `.hdf5`, `.he5`) and Zarr (a `.zarr`
+folder, or one zipped as `.zarr.zip`) open as a tree of what is in them:
+the groups, each array with its shape, dimensions, type, chunks, packing
+and attributes, and the dimensions no array has the name of. Only what is
+shown is read, a part at a time as you scroll, so a file far larger than
+memory opens as fast as a small one; a cell that is still being read is
+empty until it comes.
+
+| Key | In the tree | In an array |
+|---|---|---|
+| Enter | Opens an array; folds or unfolds a group | |
+| Backspace | | Back to the tree |
+| `]`, `[` | | The next slice, the one before (a count before them: that many) |
+| `c` | The array's page: its chunks and compression, and advice | The same |
+| `r` | | Its numbers as they are stored, and back |
+| `P` | | The slice as a picture, in the inspector |
+| `p` | | Plots the column, as in any table |
+
+An array of one dimension is a column; of two, rows and columns; of more,
+a slice of its last two axes at a time, the bottom row saying which
+(`/temp [time 3, :, :] (degC)`); of records, their fields side by side.
+One with more than 20,000 columns is cut into widths of that many, stepped
+through as slices are. All that tables do works in each: a sort, a search,
+a filter or a copy reads the cells it needs on a thread of its own (sorts
+and filters up to 100,000,000 rows, plots up to 2,000,000, copies up to
+5,000,000 cells). A picture is of up to 4,096 cells a side, around the
+cursor, and the bottom row says which part.
+
+Where an array has a `scale_factor`, an `add_offset` or a missing value
+(`_FillValue`, `missing_value`: the CF conventions), its numbers are shown
+worked out and the missing ones empty; `r` shows what is stored.
+
+`c` (or "Show the array's chunks and compression") opens a page about the
+array: its size in the file and unpacked, the chunks' shape, how many are
+written, the smallest and the largest, and what they are packed with. A
+table gives what each way of reading it costs (along each axis, one slice,
+all of it): how many chunks are read, and how much is unpacked for what
+was wanted, with the chunks that would suit that way better. Under it is
+advice: which way of reading its chunks suit and which they make slow, a
+chunk larger than the library's cache (and the setting that mends it),
+chunks too small or too many, packing that saves nothing or has no shuffle
+before it; and the command that writes the array again in other chunks
+(`nccopy`, `h5repack` or a few lines of Python), to copy.
+
+NetCDF's three classic versions and Zarr's versions 2 and 3 are read by
+blit itself, here and through its agent on another machine. Zarr's chunks
+may be packed with gzip, zlib, zstd, LZ4 or Blosc (any of its packers but
+Snappy), shuffled, delta-coded, transposed, checked, or kept many to a
+shard; one packed with something else is listed, and opening it names what
+is missing. HDF5 files, and NetCDF-4's, which are HDF5 inside, are read by
+a short script of the project's Python where the file is, and need h5py
+there. A MAT-file of MATLAB 7.3 keeps [its own view](#mat-files).
+
+A Zarr store is a folder. One named `.zarr`, or with `zarr.json`,
+`.zgroup` or `.zarray` in it, opens as arrays from the command line
+(`blit data.zarr`) or dropped on the window; in the file tree, its menu
+has "Open its arrays", and "Open a folder of arrays (Zarr)…" (`\nz`) asks
+for one. A `.nc` file that is text (a machine tool's G-code has the same
+ending) opens as text.
 
 ### MAT-files
 
@@ -1111,8 +1215,7 @@ each, a sparse matrix as its rows, columns and values. Backspace goes back
 up, the cursor where it was, and the bottom row says where the table is
 (`s.data{2}`). All that tables have works in each. MATLAB 4's files
 (`save -v4`: matrices, text and sparse matrices) are read the same way. A
-v7.3 file is an HDF5 file, and opens as one does ([Arrays and data files](#arrays-and-data-files), through
-Python's h5py), read as MATLAB has it: its variables listed with their
+v7.3 file is an HDF5 file, read through Python's h5py as MATLAB has it: its variables listed with their
 MATLAB class and size (`2x3`, not HDF5's reversed shape; MATLAB's own
 `#refs#` and `#subsystem#` left out), each matrix the right way round, its
 pages one at a time (`]` and `[`), text as rows of text, a logical as
@@ -1131,6 +1234,98 @@ each value as MATLAB writes it in one (`{'p'}` a cell's). A scalar's value
 is on its row; Enter on an array or a table opens it; inside a struct or a
 cell they read the same. An object of another class opens as its
 properties. Another machine's file is fetched whole first, up to 64 MB.
+
+## Packet captures
+
+A `.pcap` or `.pcapng` file, as Wireshark, tshark, tcpdump and dumpcap
+write them, opens as a table of its packets: each one's number, time, two
+ends, protocol and length, and what it says. Under the table are the
+chosen packet's headers as a tree of fields, and its bytes. The chosen
+field's bytes are lit, and a byte chosen finds its field. A `.cap` file
+opens so too when it holds a capture, and **Open a packet capture…**
+(`\ x k o`) opens one of any name.
+
+| | |
+|---|---|
+| Move | `j` `k` and the arrows, with a count; `gg` / `G`, `12G` packet 12; Ctrl+D / Ctrl+U half a screen, Ctrl+F / Ctrl+B and Page Down / Up a screen; the wheel |
+| Packets, fields, bytes | Tab and Shift+Tab, or a click; Esc goes back to the packets |
+| Fields | `l` / `h` or Enter open and shut a header; what is open stays open from packet to packet |
+| Filter | `f` or `/`; among the fields, the chosen one is offered as the filter; `F` shows every packet again |
+| Follow a conversation | `s` as text, `S` as bytes, or two clicks on a packet |
+| Times | `t`: since the first packet, since the one shown before, the clock's |
+| Copy | `y`: the packet's row, the field, or the field's bytes in hex |
+| Read again | `r`, for a capture that has grown |
+
+The commands' keys begin with `\ x k`.
+
+Ethernet (with VLANs and 802.3's LLC and SNAP), Linux's "any" interface,
+BSD's loopback, bare IP and SocketCAN are read, and in them ARP, IPv4 and
+IPv6 with their options, extension headers and fragments, ICMP and ICMPv6,
+TCP with its options, and UDP. Checksums are worked out for the chosen
+packet, and a wrong one is said. What the capture cut off is said too. Any
+other protocol is shown as its data.
+
+### Filtering packets
+
+A filter tests fields by the names Wireshark's filters have for them. The
+name of the chosen field is the one `f` offers.
+
+| Filter | Packets it shows |
+|---|---|
+| `tcp`, `arp`, `ipv6` | those with that header |
+| `tcp.port == 443`, `port == 53` | either end's port; `tcp.srcport`, `udp.dstport` for one end's |
+| `ip.addr == 10.0.0.0/8`, `192.0.2.10` | either end's address, or in that network |
+| `tcp.flags.syn && !tcp.flags.ack` | a flag set, another not; `and`, `or`, `not` and brackets do as well |
+| `frame.len > 1000`, `ip.ttl < 5` | also `>=`, `<=`, `!=` |
+| `data contains "HTTP"`, `data contains 0d:0a`, `"login"` | text or bytes in the data; quoted text alone, anywhere in the packet |
+| `stream == 12` | the conversation packet 12 is of |
+| `frame.number >= 100`, `frame.time_relative > 1.5` | by number, by seconds since the first |
+| `checksum.wrong` | a checksum that is not right |
+
+`!=` shows packets that have the field where none of them is that value: with
+`tcp.port != 80`, neither port is 80.
+
+### Following a conversation
+
+`s` on a TCP or UDP packet opens what its two ends said to each other in a
+tab of its own, the one that began it in the text's colour and the other in
+the accent's. TCP's bytes are put in order by their sequence numbers: a
+packet that came late is in its place, one sent again is there once, and
+bytes that are not in the capture are said to be missing. The same ports used
+again later are another conversation. `x` shows it as bytes or as text, and
+Enter goes to the packet the line came in. The first 16 MB are shown.
+
+### The project's own packets
+
+A packet the project describes in `.blit/packets.json` ([Packets and bus
+timing](embedded.md#packets-and-bus-timing)) is shown by its name and its
+fields' values. It is known by its start bytes, a field that is always the
+same, or its CRC. With `"port": 5005` it is looked for only on that UDP or
+TCP port, and then it needs none of those, nor a `link`:
+
+```json
+{"packets": {
+  "reading": {"port": 5005, "fields": [
+    {"name": "kind", "type": "u8", "values": {"TEMP": 0, "VOLTS": 1}},
+    {"name": "value", "type": "i16le", "scale": 0.1}]}
+}}
+```
+
+A CAN frame in a capture is read by the packet with its `id`, else by the
+`.dbc` or `.kcd` files in the open folder.
+
+### Large captures, and times
+
+The packets are found on a thread of their own and shown while they are.
+Only those on show are read further, so a capture of a gigabyte moves as a
+small one does, and the file is never held in memory. A filter runs on
+another thread and shows what passes as it is found. Another machine's
+capture is fetched whole first, up to 256 MB.
+
+The chosen packet is on the [time cursor shared across
+tabs](embedded.md#one-time-cursor-across-tabs): choosing one moves waves,
+traces and monitors to its moment, and the capture goes to the last packet
+that came by theirs.
 
 ## The workbench
 
@@ -1160,6 +1355,77 @@ message, the last 20,000 kept. `v` steps through the least level shown,
 (`F` all again), Space pauses and goes on, and Enter opens an entry whole
 in a tab to read. The lines
 are made again only while the tab is on show.
+
+### Log files
+
+**Read the file as a log** (`\` x L) shows the file in front, here or on
+another machine, as the system log's tab shows that log: its last 20,000
+lines, then each line that is added to it. A line's level is read from its
+words (`ERROR`, `[W]`, `UVM_WARNING`, `error:`) and the time it starts with
+is a column. `v`, `f`, `F` and Space work as in the system log, and Enter
+goes to the line in the file.
+
+A file with lines that are JSON objects (JSON Lines, NDJSON) is shown as a
+table. The time, level and message are found under the names common loggers
+give them: pino, bunyan, zap, zerolog, logrus, Go's slog, Rust's tracing,
+structlog, python-json-logger, Serilog, Elastic's, Google Cloud's,
+OpenTelemetry's, MongoDB's and journalctl's. The most common other fields
+are columns, one inside another by its path (`req.method`). A field with
+the same value in every row is said once above the table, and the rest
+follow the message. *since* is the time since the row before it, of the
+rows shown. The date is at the top of the time column when all the rows are
+of one day. A line that is not JSON, such as a stack trace's, is kept where
+it is, with its text as its message and, if it says no level, the level of
+the entry before it.
+
+| | |
+|---|---|
+| `v` | the levels shown: all, info and above, warnings and errors, errors |
+| `f`, `F` | only rows that fit a filter; all again |
+| `t` | the times counted from the row under the cursor, and following paused; on the same row again, from each row's before it |
+| `c` | the fields shown as columns, by name (none named: blit chooses) |
+| `o` | the entry whole, a field on each line |
+| Enter | the line in the file |
+| Space | following paused, and going on |
+
+A filter is one or more terms, and a row must fit them all:
+
+| Term | Rows it keeps |
+|---|---|
+| `status>=500` | the field compared, as numbers where both are (`=`, `!=`, `<`, `<=`, `>`, `>=`); `status` also finds `res.status` |
+| `path~^/api`, `path!~^/api` | the field matches a simple regular expression, or does not |
+| `level>=warning` | warnings and what is more serious, whatever words or numbers the logger uses |
+| `timeout`, `"timed out"`, `!retry` | the text is somewhere in the row, in any case, or is nowhere in it |
+
+### A regular expression in each engine
+
+**Try a regular expression in each engine…** (`\` x G) asks for a pattern
+and tries it on the selection, else the whole file, with Python's `re`,
+PCRE2, ECMAScript (without and with its `u` flag, `/u`), RE2 and Rust's `regex`.
+Each is the real engine, as this machine has it:
+
+| Engine | What it needs |
+|---|---|
+| Python | the project's Python |
+| PCRE2 | its library, `libpcre2-8`, which most systems have |
+| ECMAScript | Node.js, Bun or Deno |
+| RE2 | its library and a C++ compiler, or the Python package `google-re2` |
+| Rust | Cargo, which fetches the `regex` crate and builds it the first time |
+
+The page lists what each engine found, then **Where they differ**: a row for
+each place that two of them match differently, with what each matched and a
+link to the place. A pattern that an engine does not take is said with the
+engine's own words. An engine that is not installed is named with what it
+needs, and one still at it after 10 seconds is stopped. The other engines'
+answers are given either way.
+
+Each engine runs with its defaults, on the whole text at once, so differences
+like these show: `$` also matches before a last line break in Python and
+PCRE2, `\d` takes in every script's digits in Python and Rust, and RE2 and
+Rust have no look-ahead. Flags go in the pattern: `(?im)` at its start works
+in every engine (ECMAScript, which has no such group, is given the flags).
+
+To try a pattern with Python alone, see [the Python page](python.md).
 
 ### Containers
 
@@ -1326,13 +1592,83 @@ turns, every other one on a tint, so where one ends and the next starts
 is seen; and after each row, beside it, the fields that start on that row
 with their values (`magic=0x7f454c46  version=2`), in the same inks. They
 follow the bytes as they are typed over. "Take the struct off the bytes"
-stops drawing it; laying another moves it to the cursor's byte.
+stops drawing it; laying another moves it to the cursor's byte. A file
+of messages, or one a Kaitai Struct description describes, is read as a
+[tree beside its bytes](#binary-messages-as-a-tree).
+
+### Binary messages as a tree
+
+**Read the bytes as messages…** (`\fJ`) reads the file in front, its hex
+view or a program in the binary inspector, and shows its values as a tree
+beside the file's hex view. It first asks what the bytes are, the
+likeliest first:
+
+- the format its name or its bytes look like: Protocol Buffers (one
+  message, or a run of them each with its length first), CBOR or
+  MessagePack;
+- a message of a `.proto` of the project's: Protocol Buffers with the
+  names, types and enums it gives them;
+- a [Kaitai Struct](https://kaitai.io) description (`.ksy`) of the
+  project's, which can describe any binary file. One whose
+  `file-extension` is the file's comes first of all;
+- a `.proto` or a `.ksy` from elsewhere, or the same choice again for the
+  bytes from the hex view's cursor on.
+
+The two tabs go together. The value the tree's cursor is on is lit in the
+hex view, which scrolls to it: its key and length on a tint, its value in
+the accent too, with its name and value after the row. With the keyboard
+in the hex view, the tree goes to the value of the byte the cursor is on.
+Bytes typed over are read again as you type, and so is everything when the
+`.proto` or the `.ksy` is saved. What was open stays open. The status bar
+has the value's path (`entries[1].body.x`) and where its bytes are.
+
+| | |
+|---|---|
+| Open, close | Enter or `za` the line's message or list; `zo` / `zc`; `zR` all (to a limit), `zM` none. Of a long list 2,000 are shown at a time, and Enter on its "… more" or "… before" line shows more |
+| Another reading | `t`: a value whose bytes don't say what they are, read the next way they can be (a varint as a signed one or a bool; bytes as text, as a message, as packed numbers, as CBOR) |
+| Go | `x` to its bytes in the hex view, `d` to the line of the `.proto` or `.ksy` that describes it, `e` to the next value that could not be read |
+| Copy | `yp` its path, `yy` its value as JSON |
+| Read again | `r`: as something else |
+
+Damaged or cut-off data is shown as far as it goes: the lines at the top
+say how many bytes were read, at which byte and in which value it stopped,
+and why, and the tree is open there. A value that is wrong on its own is
+marked, and the ones after it are still read where their place is known.
+
+**Protocol Buffers** without a `.proto` are shown by their fields' numbers.
+Their bytes say only a value's size, so blit guesses the rest (text,
+another message, a number or bytes), and `t` steps through the others. With
+a `.proto`, a field the description doesn't have is shown by its number.
+`import`s are looked for beside the file, in the folders above it and in
+the project; Google's own (`google/protobuf/timestamp.proto` and the
+like) are built in. A `Timestamp` and a `Duration` are shown as a date and
+as seconds, and an `Any` as the message in it where the `.proto` has it.
+proto2, proto3 and the editions, extensions, groups and maps are read.
+
+**CBOR** and **MessagePack** have their names, dates, big numbers, tags and
+extension types shown, and CBOR or MessagePack inside a byte string opened
+in its place. Several values one after another are a list.
+
+**Kaitai Struct** descriptions are read as Kaitai's own compiler reads
+them, with no compiler needed: `seq`, `instances`, `types` with `params`,
+`enums`, `switch-on`, `repeat`, `if`, `size`, `terminator`, `contents`,
+`valid`, `process` (`xor`, `rol`, `ror`, `zlib`), bit-sized numbers,
+`imports` and the expression language. Its
+[format gallery](https://formats.kaitai.io) has some for PNG, ZIP, ELF and
+many more: put the `.ksy` in the project. An instance is read when what it
+is in is opened. Bytes that were unpacked have `~` after their offset, as
+they are not in the file as they are shown; choosing one lights what they were
+unpacked from. A `process` that is a program of its own can't be undone,
+and says so.
+
+At most 64 MB of a file is read, and 1,000,000 values.
 
 ### Numbers and the calculator
 
 The hover over a number literal (Vim's `K`, or the mouse) shows it in
 hexadecimal, decimal, binary and octal, signed and unsigned, and as a
-character where it is one, under what the language server says.
+character where it is one, with what the language server says; and
+[more of what it may stand for](#values-decoded).
 "Change the number's base" (`\cb`) writes the literal at the cursor in the
 next base: `0x10` to `16` to `0b10000` to `0o20` and back (`020` in C and
 C++, Verilog's `8'h10` to `8'd16` and on). "Calculator…" (`\c=`,
@@ -1346,6 +1682,41 @@ log10 sqrt cbrt hypot pow` (`log` is `ln`); `floor`, `ceil`, `round` and
 in decimal, hexadecimal and binary; Enter puts the one chosen in at the
 cursor (after it, in Vim's Normal mode). A whole table of an expression's
 values: [Generated tables and test data](code.md#generated-tables-and-test-data).
+
+### Values decoded
+
+The hover decodes what is under it, in any text file, with a language
+server or without one:
+
+| On | It shows |
+|---|---|
+| `1.5f`, `0.1` | its bits as f32, f16 and (with no `f`) f64, each split into sign, exponent and fraction, and with its bytes swapped |
+| `0x3C00`, `0x3FC00000`, `16'hC000` | written with all 16, 32 or 64 bits: the half, single or double precision number they are, split the same way, and the bytes swapped |
+| `1700000000`, `1700000000123` | a decimal number that counts seconds, milliseconds, microseconds or nanoseconds since 1970 to a time from 2001 to 2099: that time, in UTC and as local time |
+| `"aGVsbG8gd29ybGQ="` | Base64, its usual alphabet or the one for URLs: its text, or its bytes in hexadecimal |
+| `eyJhbGciOi…` | a JWT: its header and each claim, `exp`, `iat`, `nbf` and `auth_time` as times, and whether it has expired. Its signature is not checked |
+
+A word that only might be Base64 is left alone: it has to decode to text, or
+have padding or some length.
+
+**Changing it.** Click a row of the hover, or put the cursor on the value and
+use "Change the value here in any form…" (`\c#`) to choose among all its
+forms: the bases, `i16` or `u16`, a character, `bf16` too, sign, exponent and
+fraction (`0 127 0x400000`), the bytes swapped, a time, Base64's text or
+bytes, a JWT's header, payload or one claim. Type the form anew and Enter
+writes it back the way the value was written: `0x3FC00000` with its f32 made
+`2.5` becomes `0x40200000`, a float stays a float, and the base, zeros in
+front, capitals, separators, Verilog's size, C's suffix and Base64's alphabet
+and padding are kept. Numbers are worked out as the calculator does
+(`1/3.0`); a time is `2026-01-31 12:00:00`, with `Z` or `+01:00` after it if
+wanted; text has `\n`, `\t`, `\\` and `\x1b` for what a line cannot show. What
+does not fit is not written, and blit says why.
+
+All of it is worked out by blit itself: a token is sent nowhere, what is typed
+for a JWT or a Base64 text is not kept among a question's earlier answers, and
+no message has it in it. A changed JWT keeps its old signature, which no
+longer matches. A secret that is [hidden on screen](editing.md#secrets-hidden-on-screen) is not
+decoded by the mouse until the cursor is on its line.
 
 ### Scratch tabs
 

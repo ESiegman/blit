@@ -15,11 +15,13 @@
 #include "appghactions.hpp"
 #include "appgit.hpp"
 #include "appgitlab.hpp"
+#include "appgitabsorb.hpp"
 #include "appgitmore.hpp"
 #include "appissues.hpp"
 #include "applfs.hpp"
 #include "apppr.hpp"
 #include "apppytools.hpp"
+#include "apprangediff.hpp"
 #include "appsecrets.hpp"
 #include "appconfigsync.hpp"
 #include "appsyntaxdiff.hpp"
@@ -154,9 +156,12 @@ BLIT_COMMANDS(Git, 3000) {
         if (Commands::git_ready(*this)) git_more().rebase_onto_pick();
     });
     cmds.own("Git: Merge the file's conflicts", {}, [this] {
-        if (!Commands::git_ready(*this)) return;
         if (pane_->doc->ed.path.empty()) return notify("Not a file in the repository");
-        git().merge_open(full_path(pane_->doc->ed.path));
+        git().merge_open(full_path(pane_->doc->ed.path));  // (out of a repository: by the file's own markers)
+    });
+    cmds.own("Git: Show or hide the merge's common ancestor", {}, [this] { git().merge_base_toggle(); });
+    cmds.own("Git: Edit the hunk, then stage it", {}, [this] {
+        if (Commands::git_ready(*this)) git().hunk_edit();
     });
     cmds.own("Git: Resolve the simple conflicts", {}, [this] {
         if (Commands::git_ready(*this)) git().merge_take(0, true);
@@ -181,6 +186,12 @@ BLIT_COMMANDS(Git, 3000) {
     });
     cmds.own("Git: Squash the fixups into their commits (autosquash)", {}, [this] {
         if (Commands::git_ready(*this)) git_more().autosquash();
+    });
+    cmds.own("Git: Absorb staged fixes into their commits\xE2\x80\xA6", {}, [this] {
+        if (Commands::git_ready(*this)) git_absorb().show();
+    });
+    cmds.own("Git: Compare two versions of the branch, commit by commit\xE2\x80\xA6", {}, [this] {
+        if (Commands::git_ready(*this)) range_diff().pick();
     });
     cmds.own("Git: Save commits as patches\xE2\x80\xA6", {}, [this] {
         if (Commands::git_ready(*this)) git_more().patches_out();
@@ -213,6 +224,26 @@ BLIT_COMMANDS(Git, 3000) {
                                       std::pair{"Git: Drop a stash\xE2\x80\xA6", "drop"}, std::pair{"Git: Show a stash\xE2\x80\xA6", "showstash"}})
         cmds.own(title, {}, [this, v = std::string(verb)] {
             if (Commands::git_ready(*this)) git_more().stash_pick(v);
+        });
+    // (A Jujutsu repository's own; the others above do there what jj has
+    // for it, or say so.)
+    cmds.git_action("Jujutsu: Describe the change", "describe");
+    cmds.git_action("Jujutsu: New change", "new");
+    cmds.git_action("Jujutsu: Squash the change into its parent", "squash");
+    cmds.git_action("Jujutsu: Undo", "undo");
+    cmds.git_action("Jujutsu: Redo", "redo");
+    cmds.git_action("Jujutsu: Move the bookmark here", "movebookmark");
+    cmds.git_action("Jujutsu: Push the change as a new bookmark", "pushchange");
+    cmds.git_action("Jujutsu: Push the bookmarks deleted here", "pushdeleted");
+    struct ByChange {
+        const char *title, *prompt, *action;
+        bool rewrites;
+    };
+    for (const ByChange& c : {ByChange{"Jujutsu: New change on\xE2\x80\xA6", "New change on", "new", false}, ByChange{"Jujutsu: Edit a change\xE2\x80\xA6", "Edit which change", "edit", true},
+                              ByChange{"Jujutsu: Rebase the change onto\xE2\x80\xA6", "Rebase the change onto", "rebase", false},
+                              ByChange{"Jujutsu: Abandon a change\xE2\x80\xA6", "Abandon which change", "abandon", true}})
+        cmds.own(c.title, {}, [this, c] {
+            if (Commands::git_ready(*this)) git().change_pick(c.prompt, c.action, c.rewrites);
         });
 }
 
