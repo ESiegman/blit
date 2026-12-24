@@ -31,9 +31,6 @@
 
 namespace blit {
 
-// The plain part of YAML as JSON text (false, and why, where it is not that).
-bool yaml_json(std::string_view yaml, std::string* json, std::string* why);
-
 struct RegressTest {
     std::string name;
     std::vector<std::string> seeds, plusargs, configs;

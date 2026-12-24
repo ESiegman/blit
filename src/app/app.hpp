@@ -67,6 +67,7 @@ struct TextBox;       // textbox.hpp
 struct FileList;
 struct HdlIndex;
 struct StructLayout;  // hexrows.hpp
+struct HexLit;
 class UlpFeature;
 class SpiceFeature;
 class WokwiFeature;
@@ -106,6 +107,7 @@ class SlurmFeature;
 class GitLabFeature;
 class GpuDumpFeature;
 class JsonTreeFeature;
+class MessagesFeature;
 class IlaFeature;
 class AudioFeature;
 class BinaryFeature;
@@ -1344,6 +1346,10 @@ private:
     bool hex_save(Doc& d, std::string* err);
     void hex_goto();
     void hex_to(u64 byte);  // the cursor put on it
+    Doc* hex_doc(const std::string& path);  // the hex view open on a file (null: none)
+    std::string hex_file(u64 doc);
+    u64 hex_cursor(u64 doc);
+    void hex_light(u64 doc, const HexLit& lit, bool go);  // (viewaccess.hpp)
     void hex_struct(const std::string& spec);
     bool struct_layout(const std::string& spec, const std::string& near, StructLayout* out, std::string* why);  // (a name looked for in the tabs, then the project)
     // "Pipe the selection to…" (apppipe.cpp): the selection to the
@@ -2061,6 +2067,7 @@ private:
     GitLabFeature& gitlab();
     GpuDumpFeature& gpu_dumps();
     JsonTreeFeature& json_trees();
+    MessagesFeature& messages();
     IlaFeature& ila();
     BusRegsFeature& bus_regs();
     TrigFeature& triggers();
