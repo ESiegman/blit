@@ -481,9 +481,15 @@ target_sources(blit PRIVATE
   noteembed.cpp
   notehealth.cpp
   notelinks.cpp
+  notebooknote.cpp
   noteoutput.cpp
   notesaid.cpp
   jupyterspecs.cpp
+  celltalk.cpp
+  cellsplit.cpp
+  nativekernel.cpp
+  luakernel.cpp
+  luacells.cpp
   shellkernel.cpp
   codenotes.cpp
   noteresult.cpp

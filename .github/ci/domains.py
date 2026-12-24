@@ -157,7 +157,7 @@ DOMAINS = {
         appprofile apptrace appsystrace appomniprobe appgpurace appbenchres appslowbuild""",
     "python": """pydeps pyasync pyenvcheck typecheck pyimportgraph pyimports pyvalue cython variants apppyasync
         apppyconsole apppyenv apppyimports apppython apppytools appcython appvariant""",
-    "notebook": "notebook nbview kernel shellkernel kerneltable appnotebook",
+    "notebook": "notebook nbview kernel shellkernel celltalk cellsplit nativekernel luakernel luacells kerneltable appnotebook",
     "matlab": """plotfiles matlabcode matlabshape matlabflow matlabparfor matlabcheck appmatlabcheck webplots matlabdap matlabsession matlabneeds matlabreport octavesession matedit mlapp matlive matlivehelper matliverun mlargs mlcheck matlabparallel mlx mlxedit mltbx slx slxflow slxpage gencode fixcompare appmatlab appmatlabcode appmatlabui matlabui
         appmatlabcheckup appmatlabjobs appmex appmlapp appmltbx appslx appplots appfilter""",
     "tests": "tests testtally cargotests bazeltests jstests checkfail littests dejagnutests testpick mutation hwtests goldenfiles stressrun propcase fixturegraph apptest apptestchecks apptestgolden apptesthw apptestprops appteststress appmutation",
@@ -171,7 +171,7 @@ DOMAINS = {
     "notes": "cardschedule notecards codenotes notecells notefiles notefolders noteembed notehealth noteresult noteresultread notelinks notelists notelive notemd noteoutput noteplan noterefile notesall notesdb noteshere notesindex noterepeat notetasks notetemplate reqtrace appnotes appnotefolders appnotehealth appcodenotes appnotelinks appnotemove appnoteplan appnoteshere appnoteresults appnotetasks appreqtrace",
     # A document (Markdown, a note) written: its citations, pictures put into
     # it, its pages as a PDF; every kind of documentation searched at once.
-    "pages": """bibtex notesaid jupyterspecs citations picturelink docpdf docsearch docsources pdfwrite appdocsearch appexport appnotecards apphighlight
+    "pages": """bibtex notebooknote notesaid jupyterspecs citations picturelink docpdf docsearch docsources pdfwrite appdocsearch appexport appnotenotebook appnotecards apphighlight
         apppicturelink""",
     # The tabs that show data of every kind (a table of any source, a
     # picture, a PDF, a packet capture, a folder's disk use) and the features that open them.

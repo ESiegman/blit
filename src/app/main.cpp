@@ -31,6 +31,7 @@
 #include "elfdiff.hpp"
 #include "instance.hpp"
 #include "loginpath.hpp"
+#include "luakernel.hpp"
 #include "bundledap.hpp"
 #include "matlabsession.hpp"
 #include "simdap.hpp"
@@ -201,6 +202,7 @@ int main(int argc, char** argv) {
     // A debug bundle's stop, for the Debug tab (bundledap.cpp).
     if (argc >= 3 && !std::strcmp(argv[1], "--bundle-dap")) return blit::bundle_dap_main(argv[2]);
     // A simulation's, line by line (simdap.cpp).
+    if (argc >= 3 && !std::strcmp(argv[1], "--lua-cells")) return blit::lua_cells_main(argv[2]);
     if (argc >= 2 && !std::strcmp(argv[1], "--sim-dap")) return blit::sim_dap_main();
     // Run by git bisect run, for benchmark results to decide (appgit.cpp).
     if (argc >= 2 && !std::strcmp(argv[1], "--bisect-bench")) return blit::bench_bisect(argc, argv);

@@ -42,6 +42,7 @@
 #include "kerneltable.hpp"
 #include "matlabsession.hpp"
 #include "matlabui.hpp"
+#include "strutil.hpp"
 #include "look.hpp"
 #include "missing.hpp"
 #include "notebook.hpp"
@@ -1776,70 +1777,59 @@ bool NotebookFeature::matlab_begin(Doc& d) {
     return true;
 }
 
+std::string NotebookFeature::matlab_output(const MatlabSaid& e) const {
+    std::string out;
+    if (e.kind == MatlabSaid::kText) {
+        out = "{\"output_type\": \"stream\", \"name\": \"stdout\", \"text\": ";
+        json::quote(out, e.text);
+        out += "}";
+    } else if (e.kind == MatlabSaid::kError) {
+        out = "{\"output_type\": \"error\", \"ename\": \"" + std::string(matlab_.matlab_dump().starts_with("octave") ? "Octave" : "MATLAB") + "\", \"evalue\": ";
+        json::quote(out, e.text.substr(0, e.text.find('\n')));
+        out += ", \"traceback\": [";
+        bool any = false;
+        for (const std::string_view line : str_split(e.text, '\n')) {
+            if (std::exchange(any, true)) out += ", ";
+            json::quote(out, line);
+        }
+        out += "]}";
+    } else if (e.kind == MatlabSaid::kLive || e.kind == MatlabSaid::kFigure) {
+        std::string png, title;
+        if (!fs_read(e.text, &png, 64u << 20)) return {};
+        fs_read(e.text.substr(0, e.text.size() - 4) + ".title", &title);
+        out = "{\"output_type\": \"display_data\", \"data\": {\"image/png\": ";
+        json::quote(out, to_base64(png));
+        out += ", \"text/plain\": ";
+        json::quote(out, title.empty() ? std::string("<Figure>") : "<Figure: " + title + ">");
+        out += "}, \"metadata\": {}}";
+    } else if (e.kind == MatlabSaid::kEnd && e.status == 130) {
+        out = R"J({"output_type": "error", "ename": "MATLAB", "evalue": "Interrupted", "traceback": ["Interrupted (Ctrl+C)"]})J";
+    }
+    return out;
+}
+
 // What MATLAB said of a section it runs: into the model as a kernel's
-// outputs are (Jupyter's JSON): its text as a stream, its error, each
-// figure it drew as a PNG; at its end the next section waiting sent.
+// outputs are; at its end the next section waiting sent.
 void NotebookFeature::matlab_said(u64 doc, u64 key, const MatlabSaid& e) {
     Doc* d = docs_.find_doc(doc);
     if (!d || !d->nb || d->nb->running.key != key) return;
     NotebookTab& nb = *d->nb;
-    std::string out;
-    switch (e.kind) {
-        case MatlabSaid::kBegin:
-            nb.started = true;
-            nb.count = nb.count < 0 ? 1 : nb.count + 1;
-            nb.outs.clear();
-            nb.put_due = true;
-            break;
-        case MatlabSaid::kText:
-            out = "{\"output_type\": \"stream\", \"name\": \"stdout\", \"text\": ";
-            json::quote(out, e.text);
-            out += "}";
-            nb.outs.add(out);
-            nb.put_due = true;
-            break;
-        case MatlabSaid::kError: {
-            const std::string first = e.text.substr(0, e.text.find('\n'));
-            out = "{\"output_type\": \"error\", \"ename\": \"" + std::string(matlab_.matlab_dump().starts_with("octave") ? "Octave" : "MATLAB") + "\", \"evalue\": ";
-            json::quote(out, first);
-            out += ", \"traceback\": [";
-            bool any = false;
-            for (size_t at = 0; at <= e.text.size();) {
-                size_t nl = e.text.find('\n', at);
-                if (nl == std::string::npos) nl = e.text.size();
-                if (any) out += ", ";
-                json::quote(out, e.text.substr(at, nl - at));
-                any = true;
-                at = nl + 1;
-            }
-            out += "]}";
-            nb.outs.add(out);
-            nb.put_due = true;
-            break;
-        }
-        case MatlabSaid::kLive:  // (being drawn: shown now, and in its place what it is next)
-        case MatlabSaid::kFigure: {
-            std::string png, title;
-            if (!fs_read(e.text, &png, 64u << 20)) break;
-            fs_read(e.text.substr(0, e.text.size() - 4) + ".title", &title);
-            out = "{\"output_type\": \"display_data\", \"data\": {\"image/png\": ";
-            json::quote(out, to_base64(png));
-            out += ", \"text/plain\": ";
-            json::quote(out, title.empty() ? std::string("<Figure>") : "<Figure: " + title + ">");
-            out += "}, \"metadata\": {}}";
-            nb.outs.add(out, e.text);
-            nb.put_due = true;
-            break;
-        }
-        case MatlabSaid::kEnd:
-            if (e.status == 130) nb.outs.add(R"J({"output_type": "error", "ename": "MATLAB", "evalue": "Interrupted", "traceback": ["Interrupted (Ctrl+C)"]})J");
-            put_running(*d, false);
-            nb.running = {};
-            if (e.status != 0) drop_waiting(*d);  // (as Jupyter: after an error, nothing more)
-            matlab_.matlab_vars_stale();
-            next(*d);
-            break;
-        case MatlabSaid::kPrompt: break;
+    if (e.kind == MatlabSaid::kBegin) {
+        nb.started = true;
+        nb.count = nb.count < 0 ? 1 : nb.count + 1;
+        nb.outs.clear();
+        nb.put_due = true;
+    } else if (const std::string out = matlab_output(e); !out.empty()) {
+        // (A figure still being drawn: shown now, and in its place what it is next.)
+        nb.outs.add(out, e.kind == MatlabSaid::kLive || e.kind == MatlabSaid::kFigure ? e.text : std::string());
+        nb.put_due = true;
+    }
+    if (e.kind == MatlabSaid::kEnd) {
+        put_running(*d, false);
+        nb.running = {};
+        if (e.status != 0) drop_waiting(*d);  // (as Jupyter: after an error, nothing more)
+        matlab_.matlab_vars_stale();
+        next(*d);
     }
     if (nb.put_due && nb.running.key && now_ns() >= nb.put_ns + kPutNs) put_running(*d, true, true);
     status_.redraw();

@@ -66,6 +66,12 @@ std::string NotesFeature::made_folder(std::string* why) const {
     return at;
 }
 
+std::string NotesFeature::pictures_folder(const std::string& path, bool* wiki) const {
+    const std::string place = inside(path);
+    *wiki = !place.empty();
+    return *wiki ? folders().all()[folders().of(place)].path + "/" + kNoteAttachments : parent_of(path);
+}
+
 NotesIndex* NotesFeature::index() {
     const std::string at = folder(), named = workspace_.config().notes_folder;
     const char* wrong = wrong_folder(at);

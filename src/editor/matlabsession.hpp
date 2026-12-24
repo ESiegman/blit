@@ -66,6 +66,11 @@ std::string matlab_eval_line(std::string_view id, bool stop_on_error);
 // at in the script. Octave makes them before it runs the section
 // (octavesession.cpp), MATLAB passes over them.
 std::string matlab_section(std::string_view code, std::string_view script);
+// A note's cell as it is sent: its functions and those the cells before it
+// made (the last of each name) after its code, as matlab_section has a
+// script's, each after a line "%blit-function %% NAME". MATLAB's session
+// writes each into a file of its own, since its eval takes none.
+std::string matlab_cell(std::string_view code, const std::vector<std::string>& before);
 // The line for one of blit_session's own questions: blit_session('ask', ID, WHAT, ARGS...).
 std::string matlab_ask_line(std::string_view id, std::string_view what, const std::vector<std::string>& args = {});
 
