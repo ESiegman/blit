@@ -16,6 +16,7 @@
 #include "applsp.hpp"
 #include "appdebug.hpp"
 #include "appdebugdata.hpp"
+#include "appprecision.hpp"
 #include "appterm.hpp"
 #include "appfind.hpp"
 #include "findbox.hpp"
@@ -2383,6 +2384,7 @@ struct App::Features {
     DebugFeature debugging{core, core, core, core, core, core, core, core, core, core, core, core, core, core, core, core, core, core, core};
     DebugDataFeature debug_data{debugging, tables, core, core, core, core, core, core, core};
     BundleFeature debug_bundles{debugging, core, core, core, core, core, core, core, core};
+    PrecisionFeature precision_checks{core, core, core, core, core, core};
     TermsFeature terminals{core, core, core, core, core, core, core, core, core, core, core, core, core};
     FindFeature finder{core, core, core, core, core, core, core, core, core, core, core};
     SnippetsFeature snippet_runs{core, core, core, core, core, core, core, core};
@@ -2502,6 +2504,7 @@ ItraceFeature& App::itrace() { return features().itrace; }
 ChipFeature& App::chip() { return features().chip; }
 BramFeature& App::bram() { return features().bram; }
 FlashLayoutFeature& App::flash_layout() { return features().flash_layout; }
+PrecisionFeature& App::precision() { return features().precision_checks; }
 DebugDataFeature& App::debug_data() { return features().debug_data; }
 BundleFeature& App::bundles() { return features().debug_bundles; }
 Ppk2Feature& App::ppk2() { return features().ppk2; }
