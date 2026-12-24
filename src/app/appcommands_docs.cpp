@@ -11,6 +11,7 @@
 #include "appcommands.hpp"
 #include "imagetabs.hpp"
 #include "apparraycmp.hpp"
+#include "appaudio.hpp"
 #include "appdevdocs.hpp"
 #include "appdocs.hpp"
 #include "appdocsets.hpp"
@@ -85,6 +86,7 @@ BLIT_COMMANDS(Data, 1550) {
     cmds.own("Read the file as a log", {}, [this] { system_log().file_open(); });
     cmds.own("Try a regular expression in each engine\xE2\x80\xA6", {}, [this] { regex_engines().ask(); });
     cmds.own("Show the CSV or TSV file as a table, or as text", {}, [this] { tables().toggle(); }).needs |= kNeedCsv;
+    cmds.own("Open a file as audio\xE2\x80\xA6", {}, [this] { audio().choose(); });
     cmds.own("Open TensorBoard's logs\xE2\x80\xA6", {}, [this] { tables().tensorboard_pick(); });
     cmds.own("Open a folder of arrays (Zarr)\xE2\x80\xA6", {}, [this] { tables().arrays_pick(); });
     cmds.own("Show the array's chunks and compression", {}, [this] { tables().array_details(); }).needs |= kNeedArrays;
