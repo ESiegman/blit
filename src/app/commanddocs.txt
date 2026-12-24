@@ -649,6 +649,7 @@ Open the notes -- Opens the Notes window on your notes folder.
 Open the plot in the browser -- Opens a Plotly, Bokeh or Altair plot live in the browser.
 Open the problems as a tab -- Opens the problems in a tab that stays.
 Open the project's private settings (.blit/local.lua) -- Opens the project's own settings that git ignores.
+Open the queue model -- Opens the picture of a .queues file beside its text, or starts a new one: throughput, latency and the full queue.
 Open the references as a tab -- Opens the references found in a tab that stays.
 Open the request scratchpad -- Opens a file of blit's own to write and send HTTP and other network requests from.
 Open the routed checkpoint in the Tcl console -- Opens the finished design in Vivado's Tcl shell, to ask questions about it.
@@ -909,6 +910,7 @@ Send the request -- Sends the request at the cursor, and shows what comes back.
 Send the selection to a MATLAB scratch tab -- Adds the selection to an untitled MATLAB tab, to run it from there.
 Send the selection to a Python scratch tab -- Adds the selection to an untitled Python tab, to run it from there.
 Set a breakpoint's condition and hit count… -- Has a breakpoint stop only when a condition holds, or after a number of hits.
+Set a measured run beside the queue model… -- Puts the numbers of the waves or the trace open in a tab next to the model's.
 Set a setting for this workspace… -- Gives a setting a value that holds only in this workspace.
 Set the live watch's trigger… -- Records the live watch around the moment a value crosses a level.
 Set up a co-simulation for a module… -- Writes what is needed to run firmware against a module with an AXI, Wishbone or APB port.

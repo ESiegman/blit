@@ -2346,7 +2346,8 @@ each edge of the nearest clock over the stretch chosen with `v` (else
 the whole run), the cycles it transferred, stalled (valid without
 ready), starved (ready without valid) and idled, with its longest stall
 (Enter goes there). A scope with one handshake held back while another
-starves is named as the one that limits the flow.
+starves is named as the one that limits the flow. A [model of the
+queues](files.md#queues-throughput-and-latency) can be set beside the same waves.
 
 #### A pipeline diagram
 

@@ -46,7 +46,8 @@ struct WaveFlow {
     u64 cycles = 0, transfers = 0, stalls = 0, starves = 0, idles = 0, unknown = 0;
     u64 longest = 0, longest_at = 0;  // the longest run of stalled cycles, and the time it began
 };
-WaveFlow wave_flow(const Wave& w, const WaveHandshake& h, const std::vector<u64>& edges, u64 t0, u64 t1);
+// `moved`, if given: the time of each transfer.
+WaveFlow wave_flow(const Wave& w, const WaveHandshake& h, const std::vector<u64>& edges, u64 t0, u64 t1, std::vector<u64>* moved = nullptr);
 
 // ---- pipeline
 

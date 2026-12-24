@@ -114,6 +114,7 @@ public:
     // trace's start (false: still being read, or not read); and the cursor
     // moved there.
     static bool trace_cursor(const Doc& d, i64* ns);
+    static bool trace_opened(const Doc& d, TraceOpen* out);  // (false: no trace's tab, still being read, or not of times)
     // And when its time 0 was by the wall clock (Unix ns), where its times
     // were the wall clock's (strace's, fs_usage's): false where not.
     static bool trace_origin(const Doc& d, i64* unix_ns);

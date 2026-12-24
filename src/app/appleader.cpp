@@ -1629,6 +1629,8 @@ std::vector<Leaf> leader_tree() {
     cmd("um", "run state machine", "Run the state machine");
     cmd("uT", "check timing diagram", "Check the timing diagram");
     cmd("uB", "block canvas", "Open the block canvas");
+    cmd("uQ", "queue model", "Open the queue model");
+    cmd("uM", "queue model: run\xE2\x80\xA6", "Set a measured run beside the queue model\xE2\x80\xA6");
     cmd("uP", "save diagram\xE2\x80\xA6", "Save the diagram as a picture or text\xE2\x80\xA6");
     cmd("u+", "bigger text", "Make the text bigger");
     cmd("u-", "smaller text", "Make the text smaller");

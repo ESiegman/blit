@@ -28,6 +28,7 @@
 #include "appdiagramview.hpp"
 #include "appaxicompose.hpp"
 #include "appsyscanvas.hpp"
+#include "appqueues.hpp"
 #include "appimage.hpp"
 #include "appmarkdown.hpp"
 #include "appnotelive.hpp"
@@ -2548,6 +2549,7 @@ void App::layout(int w, int h, FrameDesc& fd) {
     host_logic().sync();    // (the board let go of, once the calls' tab is closed)
     counters().sync();      // (the CPU's roofline, for a new theme)
     fpga_use().sync();      // (the treemap of a design's modules and its trend's graphs, for a new theme)
+    queue_models().sync();  // (a model of queues whose text was edited: worked out again)
     diagram_tabs().sync();  // (a diagram tab whose file was edited, or a new look: painted again)
     place_panes(w, h);
     preview_claim();  // (a preview asked for in place of its file, come: apppreview.cpp)
@@ -3803,6 +3805,7 @@ void App::on_key(const SDL_KeyboardEvent& k) {
         if (hdl().schematic_key(k)) return;  // a schematic's (appschematic.cpp), before its picture's own keys
         if (sys_canvas().key(k)) return;    // a system of blocks' canvas (appsyscanvas.cpp), before its tab's own keys
         if (axi_compose().key(k)) return;   // G there: its HDL (appaxicompose.cpp)
+        if (queue_models().key(k)) return;  // a model of queues' picture: m (appqueues.cpp)
         if (memory_maps().key(k)) return;  // a memory map's picture: a r c x J K w (appmemmap.cpp)
         if (diagram_runs().key(k)) return;  // a state machine's run (appdiagramrun.cpp), before its tab's own keys
         if (diagram_tabs().key(k)) return;  // a diagram tab's (appdiagramview.cpp), before its picture's own keys

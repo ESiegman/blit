@@ -586,6 +586,14 @@ bool ProfileFeature::trace_wheel(const SDL_MouseWheelEvent& w) {
     return true;
 }
 
+bool ProfileFeature::trace_opened(const Doc& d, TraceOpen* out) {
+    if (!d.trace || d.trace->loading || !d.trace->v.ix || !d.trace->v.about.unit.empty()) return false;
+    const TraceView& v = d.trace->v;
+    out->path = v.path, out->ix = v.ix, out->t0 = 0, out->t1 = static_cast<double>(v.ix->length());
+    (void)v.range(&out->t0, &out->t1);
+    return true;
+}
+
 bool ProfileFeature::trace_cursor(const Doc& d, i64* ns) {
     if (!d.trace || d.trace->loading || !d.trace->v.ix) return false;
     *ns = std::llround(d.trace->v.cursor);
