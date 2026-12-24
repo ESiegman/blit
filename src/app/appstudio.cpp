@@ -70,6 +70,7 @@ enum Tool : u8 {
     kTRuns,                                                              // the side panel's Runs (appruns.cpp)
     kTLinks, kTTags, kTTasks,                                            // and the Notes window's (appnotelinks.cpp, appnotetasks.cpp)
     kTBookmarks,                                                         // the side panel's Bookmarks (appbookmarks.cpp)
+    kTNotes,                                                             // and its Notes, those about where the cursor is (appnoteshere.cpp)
     kTools
 };
 struct ToolDef {
@@ -84,12 +85,13 @@ constexpr ToolDef kToolDefs[kTools] = {
     {"Messages", UiIcon::kBell, -1},  {"Targets", UiIcon::kChip, 7},     {"Inspector", UiIcon::kInspect, -1}, {"Runs", UiIcon::kHistory, 8},
     {"Links", UiIcon::kLink, 9},      {"Tags", UiIcon::kTag, 10},          {"Tasks", UiIcon::kCheck, 11},
     {"Bookmarks", UiIcon::kBookmark, 12},
+    {"Notes", UiIcon::kBook, 13},
 };
-constexpr Tool kLeftTop[] = {kTProject, kTTargets, kTGit, kTProblems, kTBuild, kTDebug, kTTests, kTProfile, kTRuns, kTBookmarks};
+constexpr Tool kLeftTop[] = {kTProject, kTTargets, kTGit, kTProblems, kTBuild, kTDebug, kTTests, kTProfile, kTRuns, kTBookmarks, kTNotes};
 constexpr Tool kLeftFoot[] = {kTTerminal, kTSerial, kTConsole};
 constexpr Tool kRight[] = {kTInspector, kTOutline, kTHistory, kTMessages};
 // (The Notes window's: none of building, debugging or boards.)
-constexpr Tool kNotesLeft[] = {kTProject, kTTasks, kTLinks, kTTags, kTGit, kTProblems, kTBookmarks};
+constexpr Tool kNotesLeft[] = {kTProject, kTTasks, kTLinks, kTTags, kTGit, kTProblems, kTBookmarks, kTNotes};
 constexpr Tool kNotesFoot[] = {kTTerminal};
 constexpr Tool kNotesRight[] = {kTOutline, kTHistory, kTMessages};
 

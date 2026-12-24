@@ -72,6 +72,7 @@ public:
     Key key(PdfView& v, const SDL_KeyboardEvent& k);
     // How many pages it has (0: not read, or locked); one gone to (from 0), as a jump Ctrl-O comes back from.
     static int pages(const PdfView& v);
+    static int page(const PdfView& v);  // the one on show, from 0 (-1: not read, or locked)
     static bool locked(const PdfView& v);  // it asks for its password: what is typed is that
     static void go_page(PdfView& v, int page);
     // A place on a page (from 0; y in points down from its top) shown a

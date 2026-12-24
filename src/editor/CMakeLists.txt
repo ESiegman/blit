@@ -424,6 +424,7 @@ target_sources(blit PRIVATE
   noteresult.cpp
   noteresultdraw.cpp
   noteresultread.cpp
+  noteshere.cpp
   notecells.cpp
   notemd.cpp
   notelists.cpp

@@ -630,6 +630,7 @@ the editor (blit), but App: the engines, models and views its features use, the 
 - `noteresultdraw.cpp, noteresultdraw.hpp`: The pictures of a note's live results (noteresult.hpp), kept as text so that they are drawn in the colours and at the width they are looked at in
 - `noteresultread.cpp, noteresultread.hpp`: A note's live results read (noteresult.hpp)
 - `notesdb.cpp, notesdb.hpp`: Every note of the notes folder in one SQLite index (over statedb.hpp and notemd.hpp)
+- `noteshere.cpp, noteshere.hpp`: The notes about where one is
 - `notesindex.cpp, notesindex.hpp`: The notes' index (notesdb.hpp) kept as the files are, off the main thread
 - `notetasks.cpp, notetasks.hpp`: The notes' tasks as a list to work from
 - `notetemplate.cpp, notetemplate.hpp`: What a new note starts with, from a template
@@ -1124,6 +1125,7 @@ the editor (blit): App and its features (app*.cpp, one file per feature), and ma
 - `appnotelive.cpp, appnotelive.hpp`: A note shown finished as it is edited (notelive.hpp)
 - `appnoteresults.cpp, appnoteresults.hpp`: A note's live results in the app (appnoteresults.cpp, over noteresult.hpp and noteresultread.hpp)
 - `appnotes.cpp, appnotes.hpp`: Notes (appnotes.cpp, over notesindex.hpp)
+- `appnoteshere.cpp, appnoteshere.hpp`: The side panel's Notes tab
 - `appnotetasks.cpp`: The Notes window's Tasks tab (NotesFeature, appnotes.hpp)
 - `appnumber.cpp, appnumber.hpp`: Values in the text: a number, a Base64 text or a JWT decoded for the hover and changed in any of its forms, and a number's base cycled (appnumber.cpp)
 - `appomniprobe.cpp, appomniprobe.hpp`: "Check the GPU kernels' memory accesses (Omniprobe)…" and "Open an Omniprobe report of the GPU's memory accesses…" (appomniprobe.cpp)

@@ -40,21 +40,6 @@ bool plain(std::string_view path, std::string* out) {
 
 int hex(char c) { return c >= '0' && c <= '9' ? c - '0' : c >= 'a' && c <= 'f' ? c - 'a' + 10 : c >= 'A' && c <= 'F' ? c - 'A' + 10 : -1; }
 
-std::string decoded(std::string_view s) {
-    std::string out;
-    for (size_t i = 0; i < s.size(); ++i) {
-        if (s[i] == '%' && i + 2 < s.size() && hex(s[i + 1]) >= 0 && hex(s[i + 2]) >= 0) {
-            out += static_cast<char>(hex(s[i + 1]) * 16 + hex(s[i + 2]));
-            i += 2;
-        } else if (s[i] == '\\' && i + 1 < s.size() && std::ispunct(static_cast<unsigned char>(s[i + 1]))) {
-            out += s[++i];
-        } else {
-            out += s[i];
-        }
-    }
-    return out;
-}
-
 // A path as a Markdown link writes it (angled: between < and >).
 std::string encoded(std::string_view path, bool angled) {
     std::string out;
@@ -126,6 +111,21 @@ std::string note_said(const std::string& path) { return std::string(no_md(path))
 
 }  // namespace
 
+std::string note_target_text(std::string_view s) {
+    std::string out;
+    for (size_t i = 0; i < s.size(); ++i) {
+        if (s[i] == '%' && i + 2 < s.size() && hex(s[i + 1]) >= 0 && hex(s[i + 2]) >= 0) {
+            out += static_cast<char>(hex(s[i + 1]) * 16 + hex(s[i + 2]));
+            i += 2;
+        } else if (s[i] == '\\' && i + 1 < s.size() && std::ispunct(static_cast<unsigned char>(s[i + 1]))) {
+            out += s[++i];
+        } else {
+            out += s[i];
+        }
+    }
+    return out;
+}
+
 // ---------------------------------------------------------------- names
 
 NoteNames::NoteNames(const std::vector<NoteInfo>& notes, std::string folder) : folder_(std::move(folder)) {
@@ -176,7 +176,7 @@ i32 NoteNames::find(const NoteLink& link, std::string_view in) const {
         if (!path.empty())
             if (const i32 i = at(path); i >= 0) return i;
         std::string top;
-        return plain(decoded(link.target), &top) && !top.empty() && link.target[0] != '/' ? at(top) : -1;
+        return plain(note_target_text(link.target), &top) && !top.empty() && link.target[0] != '/' ? at(top) : -1;
     }
     std::string name;
     if (!plain(no_md(link.target), &name) || name.empty()) return -1;
@@ -217,7 +217,7 @@ std::string NoteNames::link_to(u32 note, std::string_view in, std::string_view s
 }
 
 std::string note_target_path(std::string_view target, std::string_view in, std::string_view folder) {
-    const std::string t = decoded(target);
+    const std::string t = note_target_text(target);
     std::string out;
     if (t.starts_with('/')) return !folder.empty() && in_path(t, folder) && plain(std::string_view(t).substr(folder.size() + 1), &out) ? out : std::string();
     const std::string_view dir = path_dir(in);
@@ -233,7 +233,7 @@ std::vector<std::string> note_file_places(const NoteLink& link, std::string_view
     add(note_target_path(link.target, in, folder));
     if (link.target[0] == '/') return out;
     std::string top;
-    if (plain(link.wiki ? std::string(link.target) : decoded(link.target), &top) && !top.empty()) {
+    if (plain(link.wiki ? std::string(link.target) : note_target_text(link.target), &top) && !top.empty()) {
         add(top);
         if (link.wiki) add(std::string(kNoteAttachments) + "/" + top);
     }
@@ -365,7 +365,7 @@ i64 note_heading_line(const Note& note, std::string_view heading) {
     };
     for (const NoteHeading& h : note.headings)
         if (str_lower(h.text) == want) return h.line;
-    const std::string as = anchor(decoded(want));
+    const std::string as = anchor(note_target_text(want));
     for (const NoteHeading& h : note.headings)
         if (!as.empty() && anchor(h.text) == as) return h.line;
     return -1;
