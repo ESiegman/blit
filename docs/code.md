@@ -567,7 +567,7 @@ lists the moved file by name is not changed.
   saved. A click on one lists those references, as Find references does.
   None are shown while clangd knows only the open files (they would count
   those alone), and all come once its index is built; none are asked
-  while a server says it is busy (indexing). pyright, basedpyright and
+  while a server says it is busy (indexing). pyright, basedpyright, ty and
   pylsp search the whole project for each, so they are asked only when
   the settings set `blit.opt.lsp.reference_counts = true` themselves.
 - **Code lenses**, with `blit.opt.lsp.code_lenses`: what a server says about a
@@ -646,7 +646,7 @@ installed unless you press Install on the message that names a missing one.
 | Language | Servers, the first one found is used |
 |---|---|
 | C, C++, HIP, CUDA (told it as `cuda-cpp`) | `clangd` |
-| Python | `pyright`, `basedpyright`, `pylsp`; `ruff` beside |
+| Python | `pyright`, `basedpyright`, `ty`, `pylsp` (first the one the project is set up for: a `ty.toml`, `[tool.ty]`, `pyrightconfig.json`...); `ruff` beside |
 | Rust | `rust-analyzer` (one for a whole Cargo workspace: [Rust](rust.md)) |
 | TypeScript, JavaScript (with JSX) | `tsc` of TypeScript 7 or later, `vtsls`, `typescript-language-server`; the project's own in `node_modules/.bin` first ([TypeScript](typescript.md#errors-and-completion)) |
 | CMake | `neocmakelsp`, `cmake-language-server` |

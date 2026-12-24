@@ -270,6 +270,7 @@ target_sources(blit PRIVATE
   hungstacks.cpp
   ila.cpp
   imagetabs.cpp
+  importtime.cpp
   inspect.cpp
   install.cpp
   instance.cpp
@@ -490,6 +491,7 @@ target_sources(blit PRIVATE
   pyasync.cpp
   pyrun.cpp
   pydeps.cpp
+  pyenvcheck.cpp
   pyimportgraph.cpp
   pyimports.cpp
   refactorplan.cpp
@@ -633,6 +635,7 @@ target_sources(blit PRIVATE
   textscan.cpp
   tree.cpp
   treemapdraw.cpp
+  typecheck.cpp
   trigsamples.cpp
   trigseq.cpp
   trigwrite.cpp

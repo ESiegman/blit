@@ -15,7 +15,8 @@
 // - Python's: cProfile's (pstats, `python -m cProfile -o run.prof`) and
 //   line_profiler's `.lprof`, read by a small helper run with the
 //   project's Python where the file is (pstats and pickle are Python's
-//   own); and Scalene's JSON, read here.
+//   own); and Scalene's JSON, read here; and what `python -X importtime`
+//   prints (importtime.hpp).
 // - perf's perf.data and Instruments' .trace, read by the profiler that
 //   made them (profile.hpp's read_recording).
 // - a build's times: Clang's -ftime-trace and ninja's .ninja_log;
