@@ -67,6 +67,8 @@ public:
     void viewer(int what);  // 0 an LTI system's responses, 1 a filter's or a signal's
     void test_diff_show(const std::string& name, const std::string& message);
 
+    u64 workspace_stamp() const;  // (0: no workspace of the user's on this machine)
+    bool workspace_copy(const std::string& file, const std::string& paths, const std::vector<std::string>& names, std::function<void(bool ok)> done);
     void vars_stale();  // (the workspace's variables asked for again: a notebook's cell ran)
 
     bool console_doc(const Doc& d) const;  // its console: what is typed goes to its program

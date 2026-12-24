@@ -276,6 +276,9 @@ if(BLIT_DEV)
   add_executable(blit_wavescript_test tests/wavescript_test.cpp src/editor/wavescript.cpp src/editor/wavemodel.cpp src/editor/waveview.cpp src/editor/wavevirtual.cpp src/editor/hdlexpr.cpp)
   target_link_libraries(blit_wavescript_test PRIVATE blit_archive blit_lsp blit_core)
   add_test(NAME wavescript COMMAND blit_wavescript_test)
+  add_executable(blit_matlive_test tests/matlive_test.cpp src/editor/matlive.cpp src/editor/matlivehelper.cpp src/editor/matliverun.cpp src/editor/matlabsession.cpp)
+  target_link_libraries(blit_matlive_test PRIVATE blit_archive blit_lsp blit_core)
+  add_test(NAME matlive COMMAND blit_matlive_test)
   add_executable(blit_streamplot_test tests/streamplot_test.cpp)
   target_link_libraries(blit_streamplot_test PRIVATE blit_core)
   add_test(NAME streamplot COMMAND blit_streamplot_test)
@@ -1625,6 +1628,8 @@ if(BLIT_DEV)
     blit_drive_test(python)
     # MATLAB: .m told from Objective-C's, its server told the MATLAB found, its tasks, a run's problems and figures, MAT-files as tables, live scripts (a stand-in for matlab, tests/fake-matlab.sh).
     blit_drive_test(matlab)
+    # Live values beside MATLAB code, run on a copy that cannot change a file or the workspace, stopped when slow (a stand-in for MATLAB, tests/fake-matlab-live.py, and Octave where it is here).
+    blit_drive_test(matlablive)
     # Characters of more than one code point (marks, emoji sequences, flags) and of other widths.
     blit_drive_test(unicode)
     # Waveforms: the timeline model and the VCD reader, on dumps from Icarus, Verilator, Yosys and pyvcd.

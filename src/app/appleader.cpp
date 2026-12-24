@@ -833,6 +833,7 @@ std::vector<Leaf> leader_tree() {
     cmd("ml", "run lines", "Run the lines in MATLAB");
     cmd("ms", "run section", "Run the MATLAB section");
     cmd("mS", "run all sections", "Run all the MATLAB sections");
+    cmd("m=", "live values", "Show live values beside the MATLAB code");
     cmd("mi", "interrupt", "Interrupt MATLAB");
     cmd("mR", "restart", "Restart MATLAB");
     cmd("mw", "workspace", "Show MATLAB's workspace");

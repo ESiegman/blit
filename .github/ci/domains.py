@@ -157,7 +157,7 @@ DOMAINS = {
     "python": """pydeps pyasync pyimportgraph pyimports pyvalue cython variants apppyasync
         apppyconsole apppyimports apppython apppytools appcython appvariant""",
     "notebook": "notebook nbview kernel kerneltable appnotebook",
-    "matlab": """plotfiles matlabdap matlabsession mlx mltbx slx appmatlab appmatlabui matlabui
+    "matlab": """plotfiles matlabdap matlabsession matlive matlivehelper matliverun mlx mltbx slx appmatlab appmatlabui matlabui
         appmex appmltbx appslx appplots""",
     "tests": "tests cargotests jstests checkfail littests dejagnutests testpick mutation hwtests goldenfiles stressrun apptest apptestchecks apptestgolden apptesthw appteststress appmutation",
     "git": """git conflictread patchedit jj vcs gitrun gitabsorb rangediff sourcestate gitpanel patchfiles syntaxdiff hexdiff workset todos secretscan redact vulnscan archmodel callorder configsync
@@ -178,7 +178,7 @@ DOMAINS = {
         appcompare appdiagramview appdiagramrun appsyscanvas pcapfields pcapfile pcapfilter pcapstream pcaptabs apppcap""",
     # New projects (their kinds and libraries) and what a feature needs
     # installed.
-    "setup": "project libraries install appinstall appproj appprojects appprojbox",
+    "setup": "project libraries install appinstall appproj appprojects appprojbox appprojlang appprojmatlab",
     # The files a compiler is generated from (TableGen, GCC's .md): their
     # definitions, the code made of them, and what an entry expands to.
     # Code checked against rules: MISRA C, CERT C and C++, and rule files of

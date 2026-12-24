@@ -77,6 +77,7 @@ struct MatlabFeature::MatlabUi {
     std::deque<Ask> waiting;
     std::vector<Ask> running;  // (more than one only while stopped in the debugger: what runs at K>> is inside what stopped)
     u64 next = 0;
+    u64 evals = 0;             // things run at its prompt, whose workspace they may have changed
     bool holding = false;      // FOLDER/busy is blit's: a run then has a MATLAB of its own
     bool interactive = false;  // blit's own features have used it (FOLDER/interactive): its workspace is theirs
     bool interrupting = false;

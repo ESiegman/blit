@@ -222,6 +222,7 @@ add_executable(blit
   appprofile.cpp
   appprofiles.cpp
   appproj.cpp
+  appprojmatlab.cpp
   appprojects.cpp
   appprov.cpp
   appruns.cpp
