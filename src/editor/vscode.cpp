@@ -70,7 +70,7 @@ std::string read_text(const std::string& path) {
 
 // A path written in the file: whole (from the folder when it is not).
 std::string whole(const std::string& root, const std::string& p) {
-    if (p.empty() || p.starts_with('/') || p.starts_with("ssh://") || p.starts_with("docker://") || p.starts_with("podman://") || p.starts_with("k8s://")) return p;
+    if (p.empty() || p.starts_with('/') || is_remote(p)) return p;
     return root + "/" + p;
 }
 

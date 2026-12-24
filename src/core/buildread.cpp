@@ -3,6 +3,7 @@
 #include <format>
 
 #include "gunzip.hpp"
+#include "hops.hpp"
 #include "json.hpp"
 #include "remarks.hpp"
 
@@ -21,7 +22,7 @@ struct Where {
 Where where_of(const std::string& path) {
     Where w;
     std::string p = path;
-    if (p.starts_with("ssh://") || p.starts_with("docker://") || p.starts_with("podman://") || p.starts_with("k8s://")) {
+    if (p.starts_with("ssh://") || hop_scheme(p)) {
         const size_t slash = p.find('/', p.find("://") + 3);
         w.prefix = p.substr(0, slash);
         p = slash == std::string::npos ? "/" : p.substr(slash);

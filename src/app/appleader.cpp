@@ -1462,6 +1462,7 @@ std::vector<Leaf> leader_tree() {
     cmd("Rf", "fetch build", "Fetch the build's files from the project's machine");
     cmd("RF", "what is fetched", "Choose which files a remote build sends back");
     cmd("Ra", "salloc\xE2\x80\xA6", "Slurm: An interactive allocation\xE2\x80\xA6");
+    cmd("Rn", "job's node\xE2\x80\xA6", "Open a job's node\xE2\x80\xA6");
     cmd("Rt", "keep a token\xE2\x80\xA6", "Keep a token in the keychain\xE2\x80\xA6");
     cmd("RT", "forget a token\xE2\x80\xA6", "Forget a token kept in the keychain\xE2\x80\xA6");
     cmd("Rv", "secrets shown / hidden", "Show or hide the secrets on screen");
