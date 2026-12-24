@@ -1259,7 +1259,7 @@ void App::Find::load_commands(App& a) {
             {"Show the GPU's waves", " warps cuda threads lanes"},
             {"Show the GPU's vector registers", " cuda warp lanes"},
             {"Show the GPU's dispatches", " cuda kernels devices agents queues"},
-            {"Check a GPU program for memory errors and races\xE2\x80\xA6", " compute-sanitizer cuda-memcheck racecheck initcheck synccheck address sanitizer asan"},
+            {"Check a GPU program for memory errors and races\xE2\x80\xA6", " asan racecheck memcheck cuda compute-sanitizer"},
         };
         for (const auto& [title, also] : kAlso)
             if (it.title == title) words += also;
