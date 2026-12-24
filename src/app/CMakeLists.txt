@@ -178,6 +178,7 @@ add_executable(blit
   applog.cpp
   applsp.cpp
   apprefactor.cpp
+  apprefactorsteps.cpp
   appreference.cpp
   appsource.cpp
   applua.cpp

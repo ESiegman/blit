@@ -47,6 +47,7 @@
 #include "apprefactor.hpp"
 #include "appprofile.hpp"
 #include "apparch.hpp"
+#include "apprefactorsteps.hpp"
 #include "appasm.hpp"
 #include "apppcap.hpp"
 #include "apptable.hpp"
@@ -1717,6 +1718,7 @@ bool App::save() {
         custom_insns().saved(path);  // (the custom instructions' description: its faults said, its header written again)
         kicad_probe().saved(path);    // (a board's drawing, a signal's way across it: read again)
         arch().saved(path);           // (a source, the architecture's rules: checked again)
+        refactor_steps().saved(path);  // (what is left of the refactors' steps: counted again)
         board_sim().saved(path);      // (a board script: what is wrong in it said)
         devicetree().saved(path);     // (the devicetree it is a part of: read again)
         host_logic().saved(path);     // (the logic that runs here with its hardware on a board: built, and started again)
@@ -3726,6 +3728,7 @@ void App::on_key(const SDL_KeyboardEvent& k) {
         if (container_tabs().key(k)) return;  // the containers tab's: Enter, x, o, s, r, D, i, R (appcontainers.cpp)
         if (forwards().ports_key(k)) return;       // the Ports tab's: Enter, Delete, a (appforward.cpp)
         if (kept_terms().key(k)) return;  // the kept terminals': Enter, Delete, r (appkept.cpp)
+        if (refactor_steps().key(k)) return;  // the refactors': Enter, l, e, x, w, n (apprefactorsteps.cpp)
         if (machine().key(k)) return;     // the Machine tab's: K, 9K, H, R (appmachine.cpp)
         if (disk_use().key(k)) return;    // the disk use's: Enter, Backspace, r, g, Escape (appdiskuse.cpp)
         if (concept_failures().key(k)) return;  // why a constraint failed: Enter (appconcept.cpp)
@@ -4213,7 +4216,7 @@ bool App::loop_once(int block_ms) {
         // until the mouse has rested long enough for a hover popup, or a
         // scroll thumb has been left alone long enough to fade.
         int wait = -1;
-        for (const int ms : {device_wait_ms(), lsp().lsp_wait_ms(), git().wait_ms(), fx_wait_ms(), minimap_wait_ms(), spelling().wait_ms(), watch_wait_ms(), notebooks().wait_ms(), proj_boxes().wait_ms(), profiles_wait_ms(), build_wait_ms(), tcl().wait_ms(), snap_wait_ms(), terms().guess_wait_ms(), ila().wait_ms(), lab_wait_ms(), leader().wait_ms(), right_wait_ms(), exits().wait_ms(), signatures().wait_ms(), sql().wait_ms(), requests().wait_ms(), pipelines().wait_ms(), scratchpad().wait_ms(), matlab().wait_ms(), embedded().wait_ms(), device_list().wait_ms(), farm().wait_ms(), perf_wait_ms(), hardware_wait_ms(), keys_wait_ms(), script_ ? script_wait_ms() : -1, script_ ? script_marks().wait_ms() : -1, script_docs().wait_ms(), hdl().cdc_wait_ms(), arch().wait_ms(), debug_data().wait_ms(), script_debug().wait_ms(), messages().wait_ms()})
+        for (const int ms : {device_wait_ms(), lsp().lsp_wait_ms(), git().wait_ms(), fx_wait_ms(), minimap_wait_ms(), spelling().wait_ms(), watch_wait_ms(), notebooks().wait_ms(), proj_boxes().wait_ms(), profiles_wait_ms(), build_wait_ms(), tcl().wait_ms(), snap_wait_ms(), terms().guess_wait_ms(), ila().wait_ms(), lab_wait_ms(), leader().wait_ms(), right_wait_ms(), exits().wait_ms(), signatures().wait_ms(), sql().wait_ms(), requests().wait_ms(), pipelines().wait_ms(), scratchpad().wait_ms(), matlab().wait_ms(), embedded().wait_ms(), device_list().wait_ms(), farm().wait_ms(), perf_wait_ms(), hardware_wait_ms(), keys_wait_ms(), script_ ? script_wait_ms() : -1, script_ ? script_marks().wait_ms() : -1, script_docs().wait_ms(), hdl().cdc_wait_ms(), arch().wait_ms(), refactor_steps().wait_ms(), debug_data().wait_ms(), script_debug().wait_ms(), messages().wait_ms()})
             if (ms >= 0 && (wait < 0 || ms < wait)) wait = ms;
         if (block_ms >= 0 && (wait < 0 || block_ms < wait)) wait = block_ms;
         bool got = false;
@@ -4284,6 +4287,8 @@ bool App::loop_once(int block_ms) {
     script_debug().tick();  // (the scripts' events, as they come)
     debug_data().tick();  // (the vector registers at each stop, what the log points say, the locks' order)
     arch().tick();      // (the architecture's rules, for what was typed or written since: apparchrules.cpp)
+    refactor_steps().tick();  // (what is left of the refactors' steps, as the code changes: apprefactorsteps.cpp)
+    if (refactor_steps().folders_new()) watch_follow();
     regs().tick();      // (the reset cause's tab, as its registers are read anew: appregs.cpp)
     device_desk().look();   // (a probe or port free again: given back to those waiting for it)
     farm().tick();          // (the Board farm tab on show: its farms asked again)
@@ -4420,6 +4425,7 @@ std::vector<std::string> App::busy_now() const {
     add(feature_busy("packets"), "packets");
     add(feature_busy("captures"), "packet captures");
     add(feature_busy("architecture"), "architecture");
+    add(feature_busy("refactors"), "refactors");
     add(feature_busy("scpi"), "instruments");
     add(feature_busy("devices"), "devices");
     add(feature_busy("hardware for scripts"), "hardware for scripts");

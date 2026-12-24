@@ -925,6 +925,10 @@ if(BLIT_DEV)
   add_executable(blit_archrules_test tests/archrules_test.cpp src/editor/archrules.cpp src/editor/archmodel.cpp src/editor/archcycles.cpp src/editor/archnames.cpp src/editor/archlive.cpp)
   target_link_libraries(blit_archrules_test PRIVATE blit_lsp blit_core)
   add_test(NAME archrules COMMAND blit_archrules_test ${CMAKE_SOURCE_DIR})
+  # A long refactor's plan read, changed and shown, what is left of its steps counted as files change (tests/refactorsteps_test.cpp).
+  add_executable(blit_refactorsteps_test tests/refactorsteps_test.cpp src/editor/refactorsteps.cpp src/editor/refactorcount.cpp src/editor/archrules.cpp src/editor/archmodel.cpp src/editor/archcycles.cpp)
+  target_link_libraries(blit_refactorsteps_test PRIVATE blit_lsp blit_core)
+  add_test(NAME refactorsteps COMMAND blit_refactorsteps_test)
   # A Python project's import graph and import-linter contracts (tests/pyimportgraph_test.cpp).
   add_executable(blit_pyimportgraph_test tests/pyimportgraph_test.cpp src/editor/pyimportgraph.cpp)
   target_link_libraries(blit_pyimportgraph_test PRIVATE blit_core)
@@ -1764,6 +1768,8 @@ if(BLIT_DEV)
     blit_drive_test(recording)
     # The project's shape: what changes together, the dependency matrix, the architecture against its sketch, hotspots, docs that stay true.
     blit_drive_test(arch)
+    # Long refactors followed: a step finished, one that comes back.
+    blit_drive_test(longrefactor)
     blit_drive_test(locate)
     blit_drive_test(runs)
     # Find what makes the build slow: a slow header named, by GCC's timings and Clang's.

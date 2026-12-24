@@ -8,7 +8,7 @@ On this page:
 - [Syntax highlighting](#syntax-highlighting): [Brackets and quotes close themselves](#brackets-and-quotes-close-themselves) · [More carets than one](#more-carets-than-one) · [A name's case, and text transformed](#a-names-case-and-text-transformed) · [Columns: aligning, sequences, sums](#columns-aligning-sequences-sums) · [Tables and matrices](#tables-and-matrices) · [Generated tables and test data](#generated-tables-and-test-data) · [Snippets](#snippets) · [Postfix templates](#postfix-templates) · [Documentation comments](#documentation-comments) · [Folding and the scroll bar's marks](#folding-and-the-scroll-bars-marks)
 - [Finding files and text](#finding-files-and-text): [Pinned files](#pinned-files) · [Which files](#which-files) · [Vendored and generated code](#vendored-and-generated-code) · [The quickfix list](#the-quickfix-list) · [Structural search](#structural-search) · [Results as a tab](#results-as-a-tab) · [No system file dialogs](#no-system-file-dialogs) · [TODOs](#todos) · [Patterns and their limits](#patterns-and-their-limits)
 - [Side panel](#side-panel)
-- [The project's shape](#the-projects-shape): [What a file changes with](#what-a-file-changes-with) · [The dependency structure matrix](#the-dependency-structure-matrix) · [The architecture against its sketch](#the-architecture-against-its-sketch) · [Rules checked as you type](#rules-checked-as-you-type) · [What to cut to break a cycle](#what-to-cut-to-break-a-cycle) · [What each module shows to the others](#what-each-module-shows-to-the-others) · [The hotspot map](#the-hotspot-map) · [Docs that stay true](#docs-that-stay-true)
+- [The project's shape](#the-projects-shape): [What a file changes with](#what-a-file-changes-with) · [The dependency structure matrix](#the-dependency-structure-matrix) · [The architecture against its sketch](#the-architecture-against-its-sketch) · [Rules checked as you type](#rules-checked-as-you-type) · [What to cut to break a cycle](#what-to-cut-to-break-a-cycle) · [What each module shows to the others](#what-each-module-shows-to-the-others) · [Long refactors, step by step](#long-refactors-step-by-step) · [The hotspot map](#the-hotspot-map) · [Docs that stay true](#docs-that-stay-true)
 
 ## Language servers
 
@@ -2071,6 +2071,79 @@ them the others use, and those that only the module itself does, which could
 move to a header of its own. It reads the names of C, C++ and Python files
 and Verilog's modules. A name counts as used where a file that reaches it
 has the word.
+
+### Long refactors, step by step
+
+A refactor that takes weeks has a plan in the project's `refactors` folder (or
+`.blit/refactors`), a TOML file that is committed with the code. Each step
+says which files it covers and what to search them for, and blit counts what
+is left as the code changes, saved or not.
+
+```toml
+name = "Panels, not widgets"
+why = "two words for one thing"      # shown under the name
+exclude = ["third_party/**"]         # in none of its steps
+
+[[step]]
+name = "The core"
+files = ["src/core/**"]              # no `files`: the whole project
+word = "Widget"                      # each use counts
+was = 120                            # how many there were at the start
+
+[[step]]
+name = "No call of the old functions"
+text = ["widget_new(", "widget_free("]
+done = "2026-12-20"                  # the day it was finished
+
+[[step]]
+name = "The old folder is gone"
+files = ["src/widget/**"]
+gone = true
+
+[[step]]
+name = "Tell the plugin authors"     # nothing to search for: ticked by hand
+```
+
+- **`word`** is a whole word and **`text`** any text, both in the case they
+  are written in. **`pattern`** is a
+  [pattern](#patterns-and-their-limits) as the search box takes one.
+- **`lacks`** counts the files that have none of the texts given, for
+  something every file should get.
+- **`gone = true`** counts the files that are still there.
+- `files` and `exclude` are globs as in [Which files](#which-files). Each
+  search takes one string or a list, and a step's searches are added up.
+  What `.gitignore` leaves out, files over 8 MB and the plans themselves are
+  not counted.
+
+"Plan a refactor…" (`\cqn`) asks for the old name (the one at the cursor, to
+begin with) and writes a plan from where it is used: a step for each part of
+the project, and a last one for the whole of it, which finds new files too.
+Vendored folders are left out. Change the steps to the ones you want.
+
+"Show the refactors" (`\cqs`) opens a tab with every plan: how many steps are
+finished, and for each what is left, with a bar where the plan says how many
+there were. The step at hand is open, with its files, where each first has
+something left and how much. It follows the code while you work. In it:
+
+| Key | Does |
+|---|---|
+| Enter | opens a file at that place, or a plan; folds or unfolds a step |
+| `l` | lists every place of the step in the [quickfix list](#the-quickfix-list) |
+| `x` | writes in the plan that the step is finished, or takes that out |
+| `e` | opens the plan at the step |
+| `w` | writes the count there is now as the step's start (on the plan's name: for every step that has none) |
+| `n` | starts a new plan |
+
+When you save the change that takes a step's last use away, blit writes the
+day in the plan as `done`. It does so only for changes made while the project
+stays at one commit: a branch you check out or a pull brings its own plan,
+and there the tab says "not noted as finished" until you press `x`.
+
+**A finished step that comes back** is marked in red in the tab, and each
+place is a warning in Problems, under "Refactors", with a link to the step.
+As `done` is in the repository, that holds for everyone who opens the project
+in blit, long after the refactor is over. Finish it again, or press `x` to
+open the step again.
 
 ### The hotspot map
 

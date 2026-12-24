@@ -261,6 +261,7 @@ class HdlFeature;
 class PythonFeature;
 class PyToolsFeature;
 class ArchFeature;
+class RefactorStepsFeature;
 class PlotsFeature;
 class MatlabFeature;
 class NotebookFeature;
@@ -2301,6 +2302,7 @@ private:
     PythonFeature& python();
     PyToolsFeature& py_tools();
     ArchFeature& arch();
+    RefactorStepsFeature& refactor_steps();
     PlotsFeature& plots();
     MatlabFeature& matlab();
     NotebookFeature& notebooks();

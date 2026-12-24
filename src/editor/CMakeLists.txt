@@ -480,7 +480,9 @@ target_sources(blit PRIVATE
   pydeps.cpp
   pyimportgraph.cpp
   pyimports.cpp
+  refactorcount.cpp
   refactorplan.cpp
+  refactorsteps.cpp
   rapl.cpp
   raster.cpp
   rawdisasm.cpp

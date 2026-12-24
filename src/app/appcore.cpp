@@ -44,6 +44,7 @@
 #include "appmatlab.hpp"
 #include "appplots.hpp"
 #include "apparch.hpp"
+#include "apprefactorsteps.hpp"
 #include "apppytools.hpp"
 #include "apppython.hpp"
 #include "apphdl.hpp"
@@ -2486,6 +2487,7 @@ struct App::Features {
     PythonFeature python{core, core, core, core, core, core};
     PyToolsFeature py_tools{core, core, core, core, core, core, core, core, core};
     ArchFeature arch{core, core, core, core, core, core, core, core, core};
+    RefactorStepsFeature refactor_steps{core, core, core, core, core, core, core};
     PlotsFeature plots{core, core, core, core, core, core, core, core, core};
     MatlabFeature matlab{core, core, core, core, core, core, core, core, core};
     NotebookFeature notebooks{core, core, core, core, core, core, core, core, core, core, core, core, core, core};
@@ -2742,6 +2744,7 @@ HdlFeature& App::hdl() { return features().hdl; }
 PythonFeature& App::python() { return features().python; }
 PyToolsFeature& App::py_tools() { return features().py_tools; }
 ArchFeature& App::arch() { return features().arch; }
+RefactorStepsFeature& App::refactor_steps() { return features().refactor_steps; }
 PlotsFeature& App::plots() { return features().plots; }
 MatlabFeature& App::matlab() { return features().matlab; }
 NotebookFeature& App::notebooks() { return features().notebooks; }
@@ -2841,6 +2844,7 @@ bool App::feature_busy(std::string_view which) const {
     if (which == "saving as root") return features_->desktop.sudo_busy();
     if (which == "captures") return features_->captures.busy();
     if (which == "architecture") return features_->arch.busy();
+    if (which == "refactors") return features_->refactor_steps.busy();
     if (which == "packets") return features_->packets.busy();
     if (which == "can") return features_->can_bus.busy();
     if (which == "scpi") return features_->scpi.busy() || features_->oscilloscope.busy() || features_->rails.busy();
