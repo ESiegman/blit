@@ -13,6 +13,7 @@ On this page:
 - [Templates](#templates)
 - [Tasks](#tasks)
 - [Links between notes](#links-between-notes)
+- [Pictures, files and embeds](#pictures-files-and-embeds)
 - [Capturing a note from code](#capturing-a-note-from-code)
 - [What is written in a note](#what-is-written-in-a-note)
 - [Finding in notes](#finding-in-notes)
@@ -212,6 +213,43 @@ Files tab or in the folder as text. Notes open with changes not saved keep them.
 **Undo the last change to files** takes the move and every link back in one step.
 A move made outside blit changes no links.
 
+## Pictures, files and embeds
+
+These are drawn in the note's [preview](files.md#markdown-preview) and in its
+[PDF](files.md#export-to-pdf).
+
+**Pictures.** Paste a picture into a note, or drop its file on the text: it
+is saved in the folder `attachments` of the notes folder and put where the
+cursor or the pointer is, as `![[Compilers-1.png]]`. It is drawn there, in
+the middle of a sentence too (the text goes on under it), and a GIF moves.
+`![[plot.png|480]]` is 480 wide, `![[plot.png|480x300]]` 300 high too, and
+`![[plot.png|The plot]]` says what to show where it cannot be drawn. A
+picture that is in the notes folder already is not copied.
+
+**Other files.** A PDF, or any other file, dropped on a note's text or copied
+and pasted there, is a link to it where it is, not a copy: from the note's
+folder if it is in the notes folder, else by its whole path. A note dropped
+is a `[[link]]`. (To open a file by dropping it, drop it anywhere but on the
+text.)
+
+**Embeds.** `![[Groups]]` shows all of the note Groups, and
+`![[Groups#Order]]` the part under that heading, with what is under the
+smaller headings in it. It is drawn with a line beside it under the note's
+name, which is a link to it. What it embeds, its pictures, links and
+footnotes are drawn as they are in it. `![[#Order]]` shows another part of
+the same note. It is kept as the other note is, with what is typed there and
+not saved yet.
+
+A note that would show itself again, by itself or through another, is a link
+there, and says so; so is one there is not, and one more than 8 embeds deep.
+In a table or a heading an embed is a link too.
+
+**Where a file is looked for.** `![[plot.png]]` is the one beside the note,
+then the one at that path from the top of the notes folder, then the one in
+`attachments`, then one of that name anywhere in the notes folder. When a
+note is moved in blit, or a picture is moved or renamed there, the links
+change where they have to, so that the note keeps its pictures.
+
 ## Capturing a note from code
 
 **Capture a note…** (`\Nc`) puts a line at the end of `Inbox.md`, without
@@ -234,7 +272,8 @@ Markdown, and in it:
 |---|---|
 | `[[Compilers]]`, `[[Compilers#Parsing]]`, `[[Compilers\|the class]]` | A link to a note by its name, to a heading in it, and with other text shown |
 | `[text](classes/Compilers.md)` | Markdown's own link does the same |
-| `![[parse-tree.png]]`, `![[parse-tree.png\|480]]` | A picture, and one 480 wide |
+| `![[parse-tree.png]]`, `![[parse-tree.png\|480]]` | [A picture](#pictures-files-and-embeds), and one 480 wide |
+| `![[Compilers]]`, `![[Compilers#Parsing]]` | [That note shown here](#pictures-files-and-embeds), or a part of it |
 | `#algebra`, `#math/algebra` | A tag, and one nested in `math` |
 | `- [ ] Read chapter 4 due:2026-01-20` | A task, and the day it is due; `- [x]` is done |
 | `$x^2$`, `$$ ... $$` | [Math](files.md#markdown-preview) in a line, and on lines of its own: drawn in the preview, and in a box when the mouse rests on it (or `K`) |
@@ -255,10 +294,8 @@ date: 2026-12-18
 What is in code, in a comment (`<!-- ... -->`) or after a backslash
 (`\#not-a-tag`) is only text. A number alone (`#12`) is not a tag.
 
-Citations (`[@knuth84]`, from a `.bib` file in the notes folder), pictures
-pasted or dropped into a note, and a note as a PDF (`\Ne`):
-[Citations](files.md#citations), [Pictures put into a
-document](files.md#pictures-put-into-a-document) and [Export to
+Citations (`[@knuth84]`, from a `.bib` file in the notes folder) and a note
+as a PDF (`\Ne`): [Citations](files.md#citations) and [Export to
 PDF](files.md#export-to-pdf).
 
 ## Finding in notes

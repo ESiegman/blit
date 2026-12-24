@@ -9,6 +9,7 @@
 #include "../gpu/picture.h"
 #include "appcite.hpp"
 #include "appmarkdown.hpp"
+#include "appnotelinks.hpp"
 #include "appnotes.hpp"
 #include "apppdf.hpp"
 #include "diagram.hpp"
@@ -16,7 +17,7 @@
 #include "docpdf.hpp"
 #include "fsio.hpp"
 #include "grammars.hpp"
-#include "notesindex.hpp"
+#include "noteembed.hpp"
 #include "picturelink.hpp"
 #include "picturestore.hpp"
 #include "remote.hpp"
@@ -65,7 +66,8 @@ std::string made_now() {
 
 struct ExportFeature::Work {
     std::string text, path, pdf, folder;
-    std::string notes;  // the notes folder, for a note's [[links]] and ![[pictures]] ("": it is no note)
+    std::string note;    // a note's path from the notes folder ("": it is none), and what it embeds is found with
+    NoteSources notes;
     CiteAsk cites;
     BibStyle style{};
     std::string font, code_font;
@@ -99,7 +101,6 @@ void ExportFeature::to_pdf() {
     w->text = d->ed.buf.text(0, d->ed.buf.size());
     w->path = full_path(d->ed.path), w->folder = parent_of(w->path);
     w->pdf = w->path.substr(0, w->path.rfind('.')) + ".pdf";
-    if (!notes_.inside(w->path).empty()) w->notes = notes_.folder();
     w->cites = cites_.ask_of(*d, &w->style);
     w->font = cfg.markdown_pdf_font, w->paper = cfg.markdown_paper;
     w->code_font = frame_.font().path(), w->code_index = frame_.font().index();
@@ -108,7 +109,16 @@ void ExportFeature::to_pdf() {
     w->syntax.parsers = grammar_parsers(grammar_list(cfg.grammars));
     w->grammars = cfg.grammars;
     under_way_ = true;
-    // A PDF there that blit did not write is asked about first.
+    // (A note's: once the notes it may embed have been read.)
+    if (notes_.inside(w->path).empty()) return ask(w);
+    links_.with_names([this, w] {
+        if (!links_.showing(w->path, nullptr, false, &w->notes, &w->note)) w->note.clear();
+        ask(w);
+    });
+}
+
+// A PDF there that blit did not write is asked about first.
+void ExportFeature::ask(const std::shared_ptr<Work>& w) {
     on_worker(w->path, [this, w](std::stop_token stop) -> std::function<void()> {
         std::string head, why;
         const int kind = fs_kind(w->pdf);
@@ -128,7 +138,13 @@ void ExportFeature::to_pdf() {
 void ExportFeature::write(const std::shared_ptr<Work>& w) {
     on_worker(w->path, [this, w](std::stop_token stop) -> std::function<void()> {
         Made made;
-        std::string text = w->notes.empty() ? w->text : note_as_markdown(w->text);
+        std::string text = w->text;
+        if (!w->note.empty()) {
+            NoteLookup at = note_lookup(w->notes);
+            at.links = false;  // (nothing on a page opens a note)
+            NoteShown shown = note_shown(w->text, w->note, at);
+            text = std::move(shown.text), made.wrong = std::move(shown.wrong);
+        }
         std::string stamp;
         if (text.contains('@'))
             if (const std::shared_ptr<const CiteBook> book = cite_load(w->cites, &stamp, stop)) {
@@ -154,11 +170,7 @@ void ExportFeature::write(const std::shared_ptr<Work>& w) {
             std::string path = picture_source(w->folder, src, w->web), bytes, why;
             if (path.empty()) return false;
             if (path.starts_with("http://") || path.starts_with("https://")) return picture_web_read(path, &bytes, &why, stop) && picture_of(bytes, out);
-            if (!w->notes.empty() && fs_kind(path) != 1) {  // (a note's: from the top of the notes, or anywhere in them by its name)
-                const std::string beside = w->notes + "/" + src;
-                path = fs_kind(beside) == 1 ? beside : notes_file_named(w->notes, path_base(src));
-            }
-            return !path.empty() && fs_read_whole(path, &bytes, &why, kMostPicture, stop) && picture_of(bytes, out);
+            return fs_read_whole(path, &bytes, &why, kMostPicture, stop) && picture_of(bytes, out);
         };
         DocPdfMade pdf;
         std::string why;

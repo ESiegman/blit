@@ -14,7 +14,7 @@ On this page:
 - [HDL tests and formal runs](#hdl-tests-and-formal-runs): [Formal runs](#formal-runs) · [Test runners](#test-runners) · [cocotb](#cocotb)
 - [Schematics and state machines](#schematics-and-state-machines)
 - [Waves](#waves): [Values](#values) · [Plots](#plots) · [Two runs compared](#two-runs-compared) · [A value again](#a-value-again) · [Looking for a value](#looking-for-a-value) · [Names from the design](#names-from-the-design) · [Colours](#colours) · [The waves](#the-waves) · [Captures, protocol decoders and spectrum](#captures-protocol-decoders-and-spectrum) · [Scripts, models and timing violations](#scripts-models-and-timing-violations) · [Waves from simulation runs](#waves-from-simulation-runs) · [Limits of the wave reader](#limits-of-the-wave-reader)
-- [SystemVerilog verification](#systemverilog-verification): [Simulation configurations](#simulation-configurations) · [FuseSoC, Bender and SPICE](#fusesoc-bender-and-spice) · [Regressions, logs, coverage and UVM](#regressions-logs-coverage-and-uvm) · [Firmware against the simulated design](#firmware-against-the-simulated-design) · [Questions the waves answer: X sources, why this value, virtual signals, pipelines](#questions-the-waves-answer-x-sources-why-this-value-virtual-signals-pipelines)
+- [SystemVerilog verification](#systemverilog-verification): [Simulation configurations](#simulation-configurations) · [FuseSoC, Bender and SPICE](#fusesoc-bender-and-spice) · [Regressions, logs, coverage and UVM](#regressions-logs-coverage-and-uvm) · [Firmware against the simulated design](#firmware-against-the-simulated-design) · [Custom instructions](#custom-instructions) · [Interrupt latency](#interrupt-latency) · [Questions the waves answer: X sources, why this value, virtual signals, pipelines](#questions-the-waves-answer-x-sources-why-this-value-virtual-signals-pipelines)
 
 ## Sources: structure, checks, instances and testbenches
 
@@ -2096,6 +2096,158 @@ What it cannot do:
 What blit makes for a run is in `.blit/cosim/NAME`, which git is told to
 leave out: `build.sh` and `run.sh` there build and run it with no blit
 (a CI job's).
+
+### Custom instructions
+
+A processor in a design may have instructions of its own. "Show the
+custom instructions" (`\huI`) reads one description of them,
+`.blit/instructions.json`, and from it come their names in every
+disassembly blit shows, a header that lets C and assembly use them, where
+the built program has them, and how many cycles each took in a
+simulation. The first time, a file with one is written, for the
+processor of the program the folder builds, and opened to edit.
+
+```json
+{ "header": "fw/custom_insn.h",
+  "instructions": [
+    { "set": "riscv", "syntax": "fir.step {rd}, {rs1}, {rs2}",
+      "encoding": "0000001 rs2 rs1 000 rd 0001011",
+      "says": "a sample into the filter, its output back" },
+    { "set": "riscv", "syntax": "fir.gain {rd}, {rs1}, {gain}, {mode}",
+      "encoding": "gain:6 mode:1 00000 rs1 001 rd 0001011",
+      "operands": { "gain": "unsigned*4", "mode": ["wrap", "clip"] } },
+    { "set": "thumb", "syntax": "fir.step {rd}, {rn}, {rm}",
+      "encoding": "11101110 0100 rn rd 0000 0000 rm" } ] }
+```
+
+- **`encoding`** is the instruction's bits from the highest to the
+  lowest, as a manual draws them: `0`, `1`, `-` for a bit that does not
+  matter, and operands. An operand that is no register says its width,
+  `imm:12`, or which of its bits these are, `imm[11:5]` (its lowest may be
+  left out, as a branch's are: they are 0).
+- **`syntax`** is how it is written, its operands in braces.
+- **`operands`** says what one is where its name does not: a register
+  file (`x`, `f out`, `x inout`), `unsigned`, `signed`, `pc` (from the
+  instruction's address), each with `*4` or `+1` after it if its value is
+  so much more than its bits, or a list of names by value. The usual names
+  of the set's manual are known: `rd` is written, `rs1` and `rs2` are read.
+
+The sets known are RISC-V (`riscv`), Arm Thumb (`thumb`), OpenRISC
+(`openrisc`), MIPS (`mips`) and Nios II (`nios2`). Another is described in
+the same file, under `"sets"`, as blit describes those
+([custominsnsets.cpp](../src/editor/custominsnsets.cpp) has them, and what
+each key means):
+
+```json
+"sets": [ { "id": "toy", "title": "Toy", "machine": 4242,
+  "unit": 8, "first": "high", "lengths": [["1-------", 24], ["--------", 8]],
+  "registers": { "r": { "names": "a0 a1 a2 a3 b0 b1 b2 b3" } },
+  "fields": { "d": "r out", "s": "r" },
+  "directives": { "24": ".byte3 {value}" }, "defined": "__toy__" } ]
+```
+
+As the file is saved, what is wrong with it is in the Problems list at its
+line: bits that are missing or there twice, a length the set has none of,
+two instructions that one word may be, and, as a warning, bits outside
+those the set leaves for custom instructions.
+
+**The header** (`"header"`; `w` writes it, and saving the description
+writes it again) has an assembler macro for each instruction, and a C
+function, or a macro where an operand is a constant. No compiler or
+assembler has to know the instruction: it is given its bits, by the
+directive the set has for that (`.insn`, `.inst.w`, `.long`). A constant
+outside its range is an error as it is assembled. A file of that name that
+blit did not write is not written over. In assembly, operands in brackets
+are written with commas too: `lx.w a0, 4, a1` for `lx.w {rd}, {imm}({rs1})`.
+
+**In disassemblies** the instructions have their names, coloured: the
+[Instructions tab](binaries.md#instructions) of the binary inspector, the
+debugger's disassembly, and the rows of a memory file.
+
+**The tab** lists each instruction with:
+
+- its uses in the program: address, function, source line, operands. The
+  program is the run configuration's, else the one the folder built; `p`
+  chooses another. A line the assembler gave no place (LLVM's gives none
+  to `.insn`) has that of the instruction before;
+- the cycles it took in a simulation, how often each number, and when the
+  longest one began. The waves are those in a tab in front, else the
+  newest dump of the project; `t` chooses others. Where the core's trace
+  says the address, each use has its own cycles too.
+
+Enter goes to what a line names: the source line, the moment in the waves,
+the description. `r` reads the program and the waves again.
+
+These interfaces are known by their signals' names, anywhere in the dump:
+
+| Signals | What they are | The cycles counted |
+|---|---|---|
+| `pcpi_valid`, `pcpi_insn`, `pcpi_ready` | PicoRV32's co-processor interface | from the request until it is done |
+| `issue_valid`, `issue_req.instr`, `result_valid`, `result.id`… | CV-X-IF, OpenHW's extension interface, by its IDs | from issue to result |
+| `rvfi_valid`, `rvfi_insn`, `rvfi_pc_rdata` | RVFI, the trace most open RISC-V cores have | from the end of the instruction before |
+| `lastStageIsFiring`, `lastStageInstruction`, `lastStagePc` | VexRiscv | from the end of the instruction before |
+| `traceport_exec_valid_o`, `…_insn_o`, `…_pc_o` | mor1kx (OpenRISC) | from the end of the instruction before |
+
+A pipeline named in `.blit/pipeline.txt` ([a pipeline
+diagram](#a-pipeline-diagram)) counts too, from an instruction's first
+stage to its last. For any other core or unit, `"watch"` names the signals,
+as expressions like those of [virtual signals](#virtual-signals), read just
+before each clock edge:
+
+```json
+"watch": [ { "name": "FIR unit", "clock": "tb.clk", "insn": "fir_op",
+             "start": "fir_go && fir_ready", "done": "fir_done" },
+           { "name": "core", "retired": "wb_valid && !stall", "pc": "wb_pc" } ]
+```
+
+`start_id` and `done_id` tell apart instructions that are in the unit at
+once, `unless` is a reset, and without `insn` the program's bytes at `pc`
+say which instruction it is.
+
+### Interrupt latency
+
+"Show the interrupt latency" (`\huq`) counts the clock's cycles from the
+moment an interrupt is asked for until the first instruction of its
+handler has ended, in one simulation or in many. `.blit/interrupts.json`
+says which signal asks and which function handles it; the first time, one
+is made from the waves in front (signals named `irq`, `*_irq` and the
+like, the buses found) and the program's functions, and opened to edit.
+
+```json
+{ "interrupts": [ { "name": "timer", "request": "tb.irq_timer",
+                    "handler": "timer_isr", "most": 80 } ],
+  "buses": [ { "name": "memory", "request": "tb.mem_valid", "done": "tb.mem_ready" },
+             { "name": "DMA", "request": "tb.dma_valid", "done": "tb.dma_ready", "other": true } ],
+  "runs": "build/runs" }
+```
+
+- **The runs** are the dumps `"runs"` names (a folder, with all under it,
+  or a file), else those the last [regression](#regressions) left, else
+  the waves in a tab. `f` chooses others. They are measured a few at a
+  time, the numbers on show as they come.
+- **The handler** is a function of the program or an address. Without one,
+  it is the first instruction of whatever handler the core says it entered
+  (RVFI's `rvfi_intr`).
+- **The core** is found as for custom instructions, by RVFI, VexRiscv's or
+  mor1kx's signals; `"core": { "retired": "wb_valid", "pc": "wb_pc" }`
+  names another's.
+- **The buses** are found by their handshakes where none are named:
+  Wishbone, AHB, APB, Avalon, `req`/`gnt` and any `valid`/`ready`. One that
+  is `"other"` is not the core's: a DMA engine's, say, that only asks
+  beside it.
+
+For each interrupt the tab shows the least, the median, the 99th
+percentile and the most, and how they are spread; the same for those that
+waited for no bus, for one, and while another asked too; how many cycles
+went into waiting for each bus, and beside whom; and the longest, each
+with its run, the function it interrupted, and what it waited for. Enter
+on one opens that run's waves where it was asked for. More cycles than
+`"most"`, and a run that ended before the handler began, are in the
+Problems list too.
+
+A request that rises again while the last still waits is served with it,
+and counted once. What the numbers say is the simulation's: a memory model
+faster than the board's gives shorter ones.
 
 ### Questions the waves answer: X sources, why this value, virtual signals, pipelines
 

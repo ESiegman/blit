@@ -71,6 +71,19 @@ private:
 // "" for one outside the notes folder.
 std::string note_target_path(std::string_view target, std::string_view in, std::string_view folder);
 
+// Where pictures and files put into notes are kept, in the notes folder.
+inline constexpr const char* kNoteAttachments = "attachments";
+// Where a file a link in the note `in` names may be, from the notes folder,
+// the first that is there being it: beside the note, from the top, and (a
+// [[link]]'s) in attachments. (After those a [[link]]'s is looked for
+// anywhere by its name.)
+std::vector<std::string> note_file_places(const NoteLink& link, std::string_view in, std::string_view folder);
+// What puts a file into the note `in`, `embed`ded or as a link: ![[plot.png]]
+// or [notes.pdf](../files/notes.pdf). `path`: from the notes folder, or, of
+// one outside it, whole. `there` says what is in the notes folder: a name
+// alone is written only where it finds this file and no other.
+std::string note_file_link(std::string_view path, std::string_view in, bool embed, std::string_view folder, const std::function<bool(const std::string&)>& there);
+
 // Where a [[ is being typed: the name so far starts at `from` and ends at
 // the cursor, `tail` bytes after the cursor are the rest of the link (its
 // ]] with it). `line`: the cursor's line; `at`: the cursor in it. False: it
