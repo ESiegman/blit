@@ -1,6 +1,7 @@
 // A program for the profiling tests with two threads: the second, named
-// "worker", does twice the work of the first, each in a function of its
-// own, so that which thread and which function is heavier is never in doubt.
+// "worker", does twice the work of the first, each in a function of its own
+// with the same loop, so that which thread and which function is heavier is
+// never in doubt (a loop of other operations is twice as slow on some CPUs).
 #define _GNU_SOURCE  // (glibc declares pthread_setname_np only then)
 #include <pthread.h>
 #include <stdio.h>
@@ -19,8 +20,8 @@ __attribute__((noinline)) static double main_work(int n)
 __attribute__((noinline)) static double worker_work(int n)
 {
     volatile double s = 1;
-    for (int i = 1; i < n; ++i)
-        s *= 1.0000001;
+    for (int i = 0; i < n; ++i)
+        s += (double)i * 0.25;
     return s;
 }
 
