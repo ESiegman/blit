@@ -386,6 +386,8 @@
 -- blit.opt.terminal.shell_integration = true   -- zsh, bash and fish started with blit's file, which marks their prompts (your files left as they are)
 -- blit.opt.terminal.notify = true              -- a program's notification is the system's while blit is behind another window
 -- blit.opt.terminal.split_height = 0.3         -- the terminals' split (a build's output) as it opens: a share of the window below 1, else rows (20)
+-- blit.opt.terminal.keep = true                -- a terminal's program (a build, a shell) runs on when blit quits, crashes or is updated, and is joined again with its folder
+-- blit.opt.terminal.keep_idle = 24             -- hours one left with no window may sit at its prompt, or done, before it ends (0: until it is ended)
 -- blit.opt.terminal.scrollback = 10000       -- lines a terminal keeps above its screen
 -- blit.opt.terminal.command_times = true       -- how long each command took, at the right of its prompt
 -- blit.opt.terminal.fold_over = 0              -- a command's output of more lines than this folded as it ends (not one that failed); 0: none

@@ -1168,7 +1168,7 @@ void Term::mark(u8 kind, std::string_view rest) {
     switch (kind) {
         case 'A':
             if (last && last->prompt == here && last->output == ~0ull) return;  // (the same prompt drawn again)
-            if (last && !last->ended && last->output != ~0ull) last->ended = true, last->end = here, last->ended_ns = now_ns();
+            if (last && !last->ended && last->output != ~0ull) last->ended = true, last->end = here, last->ended_ns = clock_ns_ ? clock_ns_ : now_ns();
             command_begin(here);
             break;
         case 'B':
@@ -1180,7 +1180,7 @@ void Term::mark(u8 kind, std::string_view rest) {
         case 'C':
             if (!last || last->ended) return;
             last->output = here;
-            last->began_ns = now_ns();
+            last->began_ns = clock_ns_ ? clock_ns_ : now_ns();
             for (size_t at = 0; at < rest.size();) {  // (cmdline_url=, among what it says split by ';')
                 const size_t end = std::min(rest.find(';', at), rest.size());
                 if (const std::string_view p = rest.substr(at, end - at); p.starts_with("cmdline_url=")) last->line = percent_decoded(p.substr(12));
@@ -1191,7 +1191,7 @@ void Term::mark(u8 kind, std::string_view rest) {
             if (!last || last->ended) return;
             last->ended = true;
             last->end = here;
-            last->ended_ns = now_ns();
+            last->ended_ns = clock_ns_ ? clock_ns_ : now_ns();
             int code = 0;
             size_t d = 0;
             while (d < rest.size() && d < 9 && std::isdigit(static_cast<unsigned char>(rest[d]))) code = code * 10 + (rest[d++] - '0');

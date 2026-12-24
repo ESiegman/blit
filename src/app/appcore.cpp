@@ -209,6 +209,7 @@
 #include "appfpgaresults.hpp"
 #include "appfpgause.hpp"
 #include "appforward.hpp"
+#include "appkept.hpp"
 #include "apphexdiff.hpp"
 #include "apphighlight.hpp"
 #include "applibrary.hpp"
@@ -2181,6 +2182,13 @@ struct App::Lent final : AppCore {
                 if (p.get() == keep) app.pane_ = keep;
     }
     u64 term_docked(const std::string& dir, const std::string& command, const std::string& title) override { return app.term_docked(dir, command, title); }
+    u64 term_join(const KeptInfo& k, bool focus) override { return app.term_join(k, focus); }
+    std::vector<std::pair<u64, std::string>> term_kept() override {
+        std::vector<std::pair<u64, std::string>> out;
+        for (Doc* d : app.terms().all())
+            if (std::string id = TermTabs::kept_id(*d->term); !id.empty()) out.emplace_back(d->id, std::move(id));
+        return out;
+    }
     void term_ended(u64 doc, std::function<void(int)> then) override { app.term_ended_[doc] = std::move(then); }
     i64 term_pid(u64 doc) override { return app.terms().pid(doc); }
     std::string term_tty(u64 doc) override { return app.terms().tty(doc); }
@@ -2312,6 +2320,7 @@ struct App::Features {
     NoteLinksFeature note_links{notes, core, core, core, core, core, core, core, core, core, core};
     HexDiffFeature hexdiffs{core, core, core, core, core};
     ForwardFeature forwards{core, core, core, core};
+    KeptTermsFeature kept_terms{core, core, core, core, core, core};
     FpgaResultsFeature fpga_runs{core, core, core, core, core, core, core, core};
     IocFeature cubemx{core, core, core, core, core};
     FloorplanFeature floorplan{fpga_runs, core, core, core, core, core, core};
@@ -2549,6 +2558,7 @@ ExportFeature& App::exports() { return features().exporting; }
 NoteLinksFeature& App::note_links() { return features().note_links; }
 HexDiffFeature& App::hexdiffs() { return features().hexdiffs; }
 ForwardFeature& App::forwards() { return features().forwards; }
+KeptTermsFeature& App::kept_terms() { return features().kept_terms; }
 FpgaResultsFeature& App::fpga_runs() { return features().fpga_runs; }
 IocFeature& App::cubemx() { return features().cubemx; }
 FpgaUseFeature& App::fpga_use() { return features().fpga_use; }

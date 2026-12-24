@@ -1790,11 +1790,12 @@ programs write are drawn masked, as in files
 ([Secrets hidden on screen](#secrets-hidden-on-screen)).
 
 - Closing a terminal whose program is still running asks first ("'npm run
-  dev' is still running in this terminal. Close it?"), and so does quitting
-  ("2 programs are still running in terminals."), counting the hidden ones.
-  A shell at its prompt is closed without asking. What a shell on another
-  machine runs cannot be seen from here, so only a build's command counts
-  there.
+  dev' is still running in this terminal. Close it?"). A shell at its prompt
+  is closed without asking. What a shell on another machine runs cannot be
+  seen from here, so only a build's command counts there. Quitting blit ends
+  nothing on this machine ([terminals that keep running](#terminals-that-keep-running));
+  it asks about those that would end with it ("2 programs are still running
+  in terminals."), counting the hidden ones.
 - The shell is your login shell. When the folder is on another machine
   (`ssh://host/...`), the terminal runs there, through blit's agent, on
   the same connection as the files; it connects by itself if it has to.
@@ -2041,6 +2042,37 @@ in.
 An output longer than the terminal keeps
 (`blit.opt.terminal.scrollback`) is folded, pinned and compared from the
 oldest line kept, and pinning says so.
+
+### Terminals that keep running
+
+A shell, a build or any other command in a terminal on this machine goes on
+when blit quits, crashes or is updated. Open its folder again and its tab is
+back: the same shell, with its history, its variables and what it was
+running, and everything it wrote while blit was gone. A build that ended
+meanwhile shows how it went, and its problems are in the Problems tab.
+
+- **Show the kept terminals** (`\ t a`) lists every one there is, with its
+  folder, how long it has run, and whether it is open in this window, in
+  another blit, or nowhere. Enter opens one here, or goes to its tab; Delete
+  ends it (asked first if something runs in it); r looks again. When blit
+  starts, it says so if a program is still running that no folder will bring
+  back (one started with no folder open).
+- One left with no window ends by itself after a day at its prompt, or a day
+  after its command ended. `blit.opt.terminal.keep_idle = 8` makes that 8
+  hours, and `0` never. A program still running is never ended for its age.
+- Closing a terminal's tab ends what is in it, as before.
+- What each wrote last, up to 4 MB, is kept in memory and comes back with
+  it. Nothing of it is written to a file.
+- `blit.opt.terminal.keep = false` has terminals end with blit.
+
+Each kept terminal has a small process of its own (`blit --keep-terminal`),
+which has the terminal and holds what is written to it until a blit joins.
+Not kept: the Python console, a debugged program's terminal, a serial
+port's, and the later steps of a task (a build then a flash: the step that
+runs goes on, the next one is blit's to start). Nor are folds and pins; the
+times commands took are. Everything ends when the machine restarts, and
+where the system ends an account's processes as it logs out (systemd's
+`KillUserProcesses=yes`). A shell on another machine is kept by [blit's agent](remote.md) there.
 
 ### Following a file
 
