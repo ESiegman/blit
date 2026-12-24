@@ -5,6 +5,7 @@
 #include <cmath>
 #include <cstdio>
 #include <functional>
+#include <limits>
 #include <map>
 
 namespace blit {
@@ -29,7 +30,11 @@ u64 hash_of(std::string_view s) {
     return h;
 }
 
-std::string count_of(u64 n, const char* one, const char* many) { return std::to_string(n) + " " + (n == 1 ? one : many); }
+std::string count_of(u64 n, const char* one, const char* many) {  // ("33,333,325 spans")
+    std::string s = std::to_string(n);
+    for (size_t i = s.size(); i > 3; i -= 3) s.insert(i - 3, ",");
+    return s + " " + (n == 1 ? one : many);
+}
 
 }  // namespace
 
@@ -240,38 +245,19 @@ bool TraceView::step_span(bool forward) {
 }
 
 bool TraceView::step_same(bool forward) {
-    std::vector<u32> list;
-    const auto& spans = ix->spans();
-    if (!find.empty()) {
-        list = hits;
-    } else {
-        const i64 f = focus();
-        if (f < 0) return false;
-        const u32 name = spans[static_cast<size_t>(f)].name;
-        for (u32 i = 0; i < spans.size(); ++i)
-            if (spans[i].name == name) list.push_back(i);
-        std::ranges::stable_sort(list, [&](u32 a, u32 b) { return spans[a].t0 < spans[b].t0; });
-    }
-    if (list.empty()) return false;
     const i64 f = focus();
-    // The next after the cursor (or, at a span of the list, after it); round at the ends.
-    auto key = [&](u32 s) { return std::pair{static_cast<double>(spans[s].t0), s}; };
-    const std::pair<double, u32> here{cursor, f >= 0 ? static_cast<u32>(f) : (forward ? 0u : ~0u)};
-    u32 pick = list[forward ? 0 : list.size() - 1];
-    if (forward) {
-        for (const u32 s : list)
-            if (key(s) > here) {
-                pick = s;
-                break;
-            }
-    } else {
-        for (size_t i = list.size(); i-- > 0;)
-            if (key(list[i]) < here) {
-                pick = list[i];
-                break;
-            }
+    std::vector<u32> names = found;
+    if (find.empty()) {
+        if (f < 0) return false;
+        names = {ix->spans()[static_cast<size_t>(f)].name};
     }
-    select(pick);
+    // The next after the cursor (or, at a span of the list, after it); round at the ends.
+    const i64 last = std::numeric_limits<i64>::max();
+    i64 pick = forward ? ix->next_named(names, static_cast<i64>(std::floor(cursor)), cursor > std::floor(cursor) ? last : f)
+                       : ix->prev_named(names, static_cast<i64>(std::ceil(cursor)), cursor < std::ceil(cursor) ? 0 : f >= 0 ? f : last);
+    if (pick < 0) pick = forward ? ix->next_named(names, -1, -1) : ix->prev_named(names, last, last);
+    if (pick < 0) return false;
+    select(static_cast<u32>(pick));
     return true;
 }
 
@@ -341,16 +327,13 @@ void TraceView::show_all() {
 
 void TraceView::set_find(const std::string& text) {
     find = text;
-    hits = text.empty() ? std::vector<u32>{} : ix->find(text);
-    if (hits.empty()) return;
-    const auto& spans = ix->spans();
-    u32 pick = hits[0];
-    for (const u32 s : hits)
-        if (static_cast<double>(spans[s].t0) >= cursor) {
-            pick = s;
-            break;
-        }
-    select(pick);
+    found = text.empty() ? std::vector<u32>{} : ix->find(text);
+    hits = 0;
+    for (const u32 n : found) hits += ix->named(n).size();
+    if (!hits) return;
+    i64 pick = ix->next_named(found, static_cast<i64>(std::ceil(cursor)), -1);  // (at the cursor or after it, else the first)
+    if (pick < 0) pick = ix->next_named(found, -1, -1);
+    select(static_cast<u32>(pick));
 }
 
 double TraceView::col_time(u32 col) const { return t0 + (t1 - t0) * col / std::max<u32>(1, lanes); }
@@ -437,31 +420,35 @@ void TraceView::render(TraceGrid& g, u32 cols, u32 rows) {
     if (about.samples) counts += " " + std::string(kDot) + " " + count_of(about.samples, "CPU sample", "CPU samples");
     if (about.markers) counts += " " + std::string(kDot) + " " + count_of(about.markers, "marker", "markers");
     if (about.skipped) counts += " " + std::string(kDot) + " " + count_of(about.skipped, "event", "events") + " not shown";
+    if (!about.said.empty()) counts += " " + std::string(kDot) + " " + about.said;
     g.put(0, c + 2, counts, 1);
     std::string win = trace_time(std::max(0.0, t0), about.unit) + " \xE2\x80\x93 " + trace_time(std::min(len, t1), about.unit) + " (" + trace_time(t1 - t0, about.unit) + " shown)";
     if (double a = 0, b = 0; range(&a, &b)) win += "   range " + trace_time(a, about.unit) + " \xE2\x80\x93 " + trace_time(b, about.unit) + " (" + trace_time(b - a, about.unit) + ") \xC2\xB7 Enter: a profile of it, z: zoom to it";
-    if (!find.empty()) win += "   /" + find + ": " + (hits.empty() ? std::string("none") : count_of(hits.size(), "span", "spans"));
+    if (!find.empty()) win += "   /" + find + ": " + (hits ? count_of(hits, "span", "spans") : std::string("none"));
     g.put(1, 1, win, 1);
 
     // The minimap: how busy the whole trace is, the window lit.
     mini_row = 2;
     g.put(mini_row, 1, "whole trace", 1, label - 1);
     {
-        std::vector<double> busy(lanes, 0);
-        std::vector<u32> rows_busy(lanes, 0);  // (and how many rows are busy in each column: the shape the minimap is drawn with)
-        std::vector<TraceCell> cells;
-        u32 n = 0;
-        for (u32 t = 0; t < tracks.size() && n < 64; ++t)
-            for (u32 r = 0; r < tracks[t].rows && n < 64; ++r, ++n) {
-                ix->window(t, r, 0, static_cast<u64>(len), lanes, &cells);
-                for (u32 k = 0; k < lanes; ++k) busy[k] = std::max<double>(busy[k], cells[k].busy), rows_busy[k] += cells[k].busy > 0 || cells[k].span >= 0;
-            }
-        const u32 most_rows = std::max<u32>(1, *std::ranges::max_element(rows_busy));
+        // (It changes only with its width: worked out once.)
+        if (whole_of_ != ix.get() || whole_.size() != lanes) {
+            whole_of_ = ix.get();
+            whole_rows_.assign(lanes, 0), whole_.assign(lanes, 0);
+            std::vector<TraceCell> cells;
+            u32 n = 0;
+            for (u32 t = 0; t < tracks.size() && n < 64; ++t)
+                for (u32 r = 0; r < tracks[t].rows && n < 64; ++r, ++n) {
+                    ix->window(t, r, 0, static_cast<u64>(len), lanes, &cells);
+                    for (u32 k = 0; k < lanes; ++k) whole_[k] = std::max(whole_[k], cells[k].busy), whole_rows_[k] += cells[k].busy > 0 || cells[k].span >= 0;
+                }
+        }
+        const u32 most_rows = std::max<u32>(1, *std::ranges::max_element(whole_rows_));
         shapes.push_back({Shape::kWindow, mini_row, static_cast<float>(std::max(0.0, t0) / len * lanes), static_cast<float>(std::min(len, t1) / len * lanes), 0, 0, {}});
         for (u32 k = 0; k < lanes; ++k) {
             TraceGridCell& cell = g.at(mini_row, lane_col + k);
-            if (rows_busy[k]) shapes.push_back({Shape::kBusy, mini_row, static_cast<float>(k), static_cast<float>(k + 1), static_cast<float>(rows_busy[k]) / static_cast<float>(most_rows), 0, {}});
-            if (busy[k] > 0) cell.ch = kLower[std::clamp(static_cast<int>(std::ceil(busy[k] * 8)) - 1, 0, 7)], cell.ink = 1;
+            if (whole_rows_[k]) shapes.push_back({Shape::kBusy, mini_row, static_cast<float>(k), static_cast<float>(k + 1), static_cast<float>(whole_rows_[k]) / static_cast<float>(most_rows), 0, {}});
+            if (whole_[k] > 0) cell.ch = kLower[std::clamp(static_cast<int>(std::ceil(whole_[k] * 8)) - 1, 0, 7)], cell.ink = 1;
             const double a = len * k / lanes, b = len * (k + 1) / lanes;
             if (b > t0 && a < t1) cell.tone = 8;
         }
@@ -530,7 +517,7 @@ void TraceView::render(TraceGrid& g, u32 cols, u32 rows) {
         if (l.group) {  // how busy what it holds is, a column at a time
             std::vector<double> busy(lanes, 0);
             std::function<void(u32)> add = [&](u32 t) {
-                for (u32 r = 0; r < tracks[t].rows; ++r) {
+                for (u32 r = 0; r < (tracks[t].nested ? std::min<u32>(1, tracks[t].rows) : tracks[t].rows); ++r) {  // (calls inside calls: the outermost are all there is to see)
                     window_of(t, r);
                     for (u32 k = 0; k < lanes; ++k) busy[k] = std::max<double>(busy[k], cells[k].busy);
                 }
@@ -630,12 +617,18 @@ void TraceView::render(TraceGrid& g, u32 cols, u32 rows) {
             }
             // Instants, on the track's first row.
             if (l.row == 0)
-                for (const auto& [t, n] : ix->instants(l.track))
-                    if (const i64 k = col_of(static_cast<double>(t)); k >= 0 && k < static_cast<i64>(lanes)) {
+                for (auto at = std::ranges::lower_bound(ix->instants(l.track), w0, {}, &std::pair<u64, u32>::first); at != ix->instants(l.track).end();) {
+                    const i64 k = col_of(static_cast<double>(at->first));
+                    if (k >= static_cast<i64>(lanes)) break;
+                    if (k >= 0) {
                         g.at(row, lane_col + static_cast<u32>(k)).ch = "\xE2\x97\x86", g.at(row, lane_col + static_cast<u32>(k)).ink = 2;
-                        const float at = static_cast<float>((static_cast<double>(t) - t0) / cw);
-                        shapes.push_back({Shape::kInstant, row, at, at, 0, 0, {}});
+                        const float c0 = static_cast<float>((static_cast<double>(at->first) - t0) / cw);
+                        shapes.push_back({Shape::kInstant, row, c0, c0, 0, 0, {}});
                     }
+                    // (One is drawn for each quarter of a column, however many are there.)
+                    const u64 past = std::max(at->first + 1, static_cast<u64>(std::max(0.0, static_cast<double>(at->first) + cw / 4)));
+                    at = std::ranges::lower_bound(at, ix->instants(l.track).end(), past, {}, &std::pair<u64, u32>::first);
+                }
         }
         // The cursor's column on the line chosen.
         if (chosen)

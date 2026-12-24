@@ -191,6 +191,7 @@
 #include "pdftabs.hpp"
 #include "tabletabs.hpp"
 #include "datafile.hpp"
+#include "tracecpu.hpp"
 #include "uipaint.hpp"
 #include "vim.hpp"
 #include "watch.hpp"
@@ -1275,6 +1276,7 @@ bool App::open_place(const OpenAsk& f) {
     if (!is_remote(f.path)) {
         if (struct stat st; ::stat(f.path.c_str(), &st) == 0 && S_ISDIR(st.st_mode)) {
             if (is_array_folder(full_path(f.path))) return tables().open(full_path(f.path));  // (a Zarr store: its arrays)
+            if (is_uftrace_folder(full_path(f.path))) return profiling().trace_open(full_path(f.path)), true;  // (a uftrace recording: its calls)
             if (!project_open(full_path(f.path)) && !panel_px()) panel_toggle();  // (the folder, shown)
             dirty_ = true;
             return true;
@@ -1341,6 +1343,7 @@ App::OpensAs App::opens_as(const std::string& full) {
     LfsPointer lfs;
     if (here && lfs_pointer_here(full, &lfs)) return OpensAs::kLfsPointer;
     if (here && is_array_folder(full)) return OpensAs::kTable;  // a Zarr store, a folder: its arrays (arraystore.hpp)
+    if (here && is_uftrace_folder(full)) return OpensAs::kRecording;  // a uftrace recording, a folder: its calls on a timeline (tracecpu.hpp)
     if (!text_open_ && TableTabs::is_data_path(full) && !array_name_only(full)) return OpensAs::kTable;  // an .npz, Parquet, a workbook, a file of arrays: the table view (datafile.hpp)
     if (data_kind(full) == DataKind::kNpy && npy_as_table(full)) return OpensAs::kTable;  // an array that is not a picture's shape: its table
     if (ImageTabs::is_data_path(full)) return OpensAs::kInspector;
@@ -1348,6 +1351,7 @@ App::OpensAs App::opens_as(const std::string& full) {
     if (PdfTabs::is_pdf_path(full)) return OpensAs::kPdf;
     if (WaveTabs::is_wave_path(full)) return OpensAs::kWave;
     if (!text_open_ && (full.ends_with(".SVDat") || full.ends_with(".svdat") || full.ends_with(".SVdat"))) return OpensAs::kRecording;
+    if (!text_open_ && is_fxt_path(full)) return OpensAs::kRecording;  // a Fuchsia trace, magic-trace's (tracecpu.hpp; here or there)
     if (!text_open_ && here && full.substr(full.find_last_of('/') + 1).starts_with("events.out.tfevents.")) return OpensAs::kTensorBoard;
     if (TableTabs::is_db_path(full)) return OpensAs::kTable;   // a SQLite database: its tables (here or there)
     if (TableTabs::is_mat_path(full)) return OpensAs::kTable;  // a MAT-file: its variables (here or there)
@@ -1390,6 +1394,7 @@ bool App::open_path(const char* p, bool must_exist) {
         return true;
     }
     if (!scripted && !is_remote(full) && is_array_folder(full)) return tables().open(full);  // a Zarr store, a folder: its arrays (arraystore.hpp)
+    if (!scripted && !is_remote(full) && is_uftrace_folder(full)) return profiling().trace_open(full), true;  // a uftrace recording, a folder: its calls on a timeline (tracecpu.hpp)
     if (SDL_PathInfo info; must_exist && !scripted && !is_remote(full) && (!SDL_GetPathInfo(p, &info) || info.type != SDL_PATHTYPE_FILE)) {
         notify("No file " + full, 1);
         return false;
@@ -1409,7 +1414,7 @@ bool App::open_path(const char* p, bool must_exist) {
         case OpensAs::kPicture: return images().open(full);          // in a tab of its own (appimage.cpp)
         case OpensAs::kPdf: return pdfs().open(full);                // a PDF too (apppdf.cpp)
         case OpensAs::kWave: return wave_open(full);                 // and a dump's waves (appwave.cpp)
-        case OpensAs::kRecording: return profiling().trace_open(full), true;                    // a SystemView recording: its timeline (sysview.hpp)
+        case OpensAs::kRecording: return profiling().trace_open(full), true;                    // a SystemView recording, or a CPU's calls: on a timeline (sysview.hpp, tracecpu.hpp)
         case OpensAs::kTensorBoard: return tables().tensorboard_open(parent_of(full)), true;  // its run's scalars, as a table
         case OpensAs::kBinary: return binary().open(full);        // a program, a library, an object file, a firmware image: the inspector (appbinary.cpp)
         case OpensAs::kInstructions: return itrace().open(full);  // an instruction trace: the lines that ran (appitrace.cpp)

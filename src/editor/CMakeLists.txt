@@ -635,12 +635,16 @@ target_sources(blit PRIVATE
   timebus.cpp
   todos.cpp
   topdown.cpp
+  tracecpufiles.cpp
   tracecsv.cpp
   tracecalls.cpp
+  tracefxt.cpp
   traceindex.cpp
   traceperfetto.cpp
+  traceprofile.cpp
   tracereaders.cpp
   tracerocpd.cpp
+  traceuftrace.cpp
   traceview.cpp
   textscan.cpp
   tree.cpp

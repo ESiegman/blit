@@ -4,6 +4,7 @@
 // PyTorch's profiler and Perfetto's export write it), and rocprofv3's rocpd
 // database (its regions, kernels, memory copies and markers; read where it
 // is, through blit's agent for one on another machine).
+#include <functional>
 #include <stop_token>
 #include <string>
 #include <string_view>
@@ -23,6 +24,8 @@ struct TraceAbout {
     u64 samples = 0;  // (the CPU's, rocprof-sys's)
     u64 skipped = 0;  // events of kinds blit does not show (an async span never ended, an object's snapshot): said
     std::string memory;  // (GPU memory's peaks and what was never freed, as Markdown: rocprofv3's memory allocation trace)
+    std::string said;    // (what of the recording is not shown, in words, for the heading)
+    std::string no_source;  // (why a span has no source place, in words)
     std::string unit;    // (what its times count, where that is no ns: "instructions")
     bool wall_clock = false;  // (its times were the wall clock's, Unix ns: the index's start() is when its time 0 was; strace's, fs_usage's)
 };
@@ -42,7 +45,9 @@ bool looks_like_perfetto(std::string_view head);
 bool looks_like_rocprof_csv(const std::string& path);
 bool read_rocprof_csv(const std::vector<std::pair<std::string, std::string>>& files, TraceIndex* out, TraceAbout* about, std::string* why);
 // A file read as whichever of those it is (here, or another machine's:
-// a database asked there through blit's agent). (tracerocpd.cpp, blit's own.)
-bool read_trace_file(const std::string& path, std::stop_token stop, TraceIndex* out, TraceAbout* about, std::string* why);
+// a database asked there through blit's agent). progress: how much of it is
+// read, 0 to 1, told now and then of one that takes a while. (tracerocpd.cpp,
+// blit's own.)
+bool read_trace_file(const std::string& path, std::stop_token stop, TraceIndex* out, TraceAbout* about, std::string* why, const std::function<void(double)>& progress = {});
 
 }  // namespace blit

@@ -59,6 +59,13 @@ void TraceIndex::span(u32 track, u64 t0, u64 t1, std::string_view nm, u64 corr, 
     spans_.push_back(s);
 }
 
+u32 TraceIndex::begin(u32 track, u64 t0, u32 nm, u32 cat, u32 place, u32 det) {
+    TraceSpan s;
+    s.t0 = s.t1 = t0, s.track = track, s.name = nm, s.cat = cat, s.place = place, s.detail = det;
+    spans_.push_back(s);
+    return static_cast<u32>(spans_.size() - 1);
+}
+
 void TraceIndex::span_of(std::string_view cat, std::string_view place) {
     if (spans_.empty()) return;
     if (!cat.empty()) spans_.back().cat = name(cat);
@@ -92,24 +99,38 @@ void TraceIndex::finish() {
         for (auto& [t, n] : c) t -= lo, end_ = std::max(end_, t);
         std::ranges::stable_sort(c, {}, &std::pair<u64, u32>::first);
     }
-    // By track, then start, the longer first (an enclosing span before what it encloses).
-    std::ranges::stable_sort(spans_, [](const TraceSpan& a, const TraceSpan& b) {
-        if (a.track != b.track) return a.track < b.track;
-        if (a.t0 != b.t0) return a.t0 < b.t0;
-        return a.t1 > b.t1;
-    });
+    // By track, then start, the longer first (an enclosing span before what
+    // it encloses). A big trace's reader mostly gives them so already: only
+    // what is out of order is sorted.
+    if (!std::ranges::is_sorted(spans_, {}, &TraceSpan::track)) {
+        std::vector<u32> at(tracks_.size() + 1, 0);
+        for (const TraceSpan& s : spans_) ++at[s.track + 1];
+        for (size_t t = 1; t < at.size(); ++t) at[t] += at[t - 1];
+        std::vector<TraceSpan> by(spans_.size());
+        for (const TraceSpan& s : spans_) by[at[s.track]++] = s;
+        spans_ = std::move(by);
+    }
+    track_first_.assign(tracks_.size() + 1, 0);
+    for (const TraceSpan& s : spans_) ++track_first_[s.track + 1];
+    for (size_t t = 1; t < track_first_.size(); ++t) track_first_[t] += track_first_[t - 1];
+    const auto before = [](const TraceSpan& a, const TraceSpan& b) { return a.t0 != b.t0 ? a.t0 < b.t0 : a.t1 > b.t1; };
     for (auto& r : rows_) r.clear();
     std::vector<u64> ends;
-    u32 cur = std::numeric_limits<u32>::max();
-    for (u32 i = 0; i < spans_.size(); ++i) {
-        TraceSpan& s = spans_[i];
-        if (s.track != cur) cur = s.track, ends.clear();
-        u32 r = 0;
-        while (r < ends.size() && ends[r] > s.t0) ++r;
-        if (r == ends.size()) ends.push_back(0), rows_[cur].emplace_back();
-        ends[r] = s.t1;
-        s.row = r;
-        rows_[cur][r].spans.push_back(i);
+    for (u32 t = 0; t < tracks_.size(); ++t) {
+        const auto first = spans_.begin() + track_first_[t], last = spans_.begin() + track_first_[t + 1];
+        if (!std::is_sorted(first, last, before)) std::stable_sort(first, last, before);
+        ends.clear();
+        tracks_[t].nested = true;
+        bool falling = true;  // (each row's end is no later than the one's above it: the first row free is found by halves)
+        for (u32 i = track_first_[t]; i < track_first_[t + 1]; ++i) {
+            TraceSpan& s = spans_[i];
+            const u32 r = static_cast<u32>((falling ? std::ranges::partition_point(ends, [&](u64 e) { return e > s.t0; }) : std::ranges::find_if(ends, [&](u64 e) { return e <= s.t0; })) - ends.begin());
+            if (r == ends.size()) ends.push_back(0), rows_[t].emplace_back();
+            ends[r] = s.t1;
+            if (r && ends[r - 1] < s.t1) tracks_[t].nested = falling = false;
+            s.row = r;
+            rows_[t][r].spans.push_back(i);
+        }
     }
     for (u32 t = 0; t < tracks_.size(); ++t) {
         tracks_[t].rows = static_cast<u32>(rows_[t].size());
@@ -121,6 +142,12 @@ void TraceIndex::finish() {
     by_corr_.clear();
     for (u32 i = 0; i < spans_.size(); ++i)
         if (spans_[i].corr) by_corr_.emplace(spans_[i].corr, i);
+    name_first_.assign(names_.size() + 1, 0);
+    for (const TraceSpan& s : spans_) ++name_first_[s.name + 1];
+    for (size_t n = 1; n < name_first_.size(); ++n) name_first_[n] += name_first_[n - 1];
+    by_name_.resize(spans_.size());
+    std::vector<u32> next(name_first_.begin(), name_first_.end() - 1);
+    for (u32 i = 0; i < spans_.size(); ++i) by_name_[next[spans_[i].name]++] = i;
     finished_ = true;
 }
 
@@ -134,12 +161,22 @@ void TraceIndex::window(u32 track, u32 r, u64 t0, u64 t1, u32 columns, std::vect
     if (track >= rows_.size() || r >= rows_[track].size() || t1 <= t0 || !columns) return;
     const Row& row = rows_[track][r];
     const double width = static_cast<double>(t1 - t0) / columns;
+    // [i, j): the spans that overlap a column (a row's do not overlap: their
+    // ends are in order too). The next column's start where this one's end,
+    // so each is looked for from there, a longer step at a time, then by
+    // halves: a row of millions costs what is on show of it.
+    const u32* const at = row.spans.data();
+    const size_t n = row.spans.size();
+    size_t j = static_cast<size_t>(std::ranges::partition_point(row.spans, [&](u32 s) { return spans_[s].t1 <= t0; }) - row.spans.begin());
     for (u32 c = 0; c < columns; ++c) {
         const u64 a = t0 + static_cast<u64>(width * c), b = c + 1 == columns ? t1 : t0 + static_cast<u64>(width * (c + 1));
         if (b <= a) continue;
-        // [i, j): the spans that overlap [a, b) (a row's do not overlap: their ends are in order too).
-        const auto i = static_cast<size_t>(std::ranges::partition_point(row.spans, [&](u32 s) { return spans_[s].t1 <= a; }) - row.spans.begin());
-        const auto j = static_cast<size_t>(std::ranges::partition_point(row.spans, [&](u32 s) { return spans_[s].t0 < b; }) - row.spans.begin());
+        size_t i = j > 0 && spans_[at[j - 1]].t1 > a ? j - 1 : j;
+        while (i < n && spans_[at[i]].t1 <= a) ++i;  // (of no length, at its start)
+        size_t step = 1, lo = i, hi = i;
+        while (hi < n && spans_[at[hi]].t0 < b) lo = hi + 1, hi += step, step *= 2;
+        hi = std::min(hi, n);
+        j = static_cast<size_t>(std::partition_point(at + lo, at + std::max(lo, hi), [&](u32 s) { return spans_[s].t0 < b; }) - at);
         if (j <= i) continue;
         const TraceSpan& first = spans_[row.spans[i]];
         const TraceSpan& last = spans_[row.spans[j - 1]];
@@ -219,16 +256,48 @@ std::vector<u32> TraceIndex::find(std::string_view text) const {
     std::vector<u32> out;
     const std::string want = lower(text);
     if (want.empty()) return out;
-    std::vector<bool> hit(names_.size());
-    for (size_t i = 1; i < names_.size(); ++i) hit[i] = lower(names_[i]).find(want) != std::string::npos;
-    for (u32 i = 0; i < spans_.size(); ++i)
-        if (hit[spans_[i].name]) out.push_back(i);
-    std::ranges::stable_sort(out, [&](u32 x, u32 y) { return spans_[x].t0 < spans_[y].t0; });
+    for (u32 i = 1; i < names_.size(); ++i)
+        if (!named(i).empty() && lower(names_[i]).find(want) != std::string::npos) out.push_back(i);
     return out;
 }
 
+std::span<const u32> TraceIndex::named(u32 nm) const {
+    if (static_cast<size_t>(nm) + 1 >= name_first_.size()) return {};
+    return std::span(by_name_).subspan(name_first_[nm], name_first_[nm + 1] - name_first_[nm]);
+}
+
+// (A name's spans on one track are in order: the first of each such run past
+// the place, and the earliest of those.)
+i64 TraceIndex::next_named(std::span<const u32> names, i64 t, i64 at) const {
+    const auto past = [&](u32 s) { return std::pair{static_cast<i64>(spans_[s].t0), static_cast<i64>(s)} > std::pair{t, at}; };
+    i64 best = -1;
+    for (const u32 nm : names)
+        for (std::span<const u32> left = named(nm); !left.empty();) {
+            const u32 end = track_first_[spans_[left[0]].track + 1];
+            const auto run = left.first(static_cast<size_t>(std::ranges::partition_point(left, [&](u32 s) { return s < end; }) - left.begin()));
+            if (const auto it = std::ranges::partition_point(run, [&](u32 s) { return !past(s); }); it != run.end())
+                if (best < 0 || std::pair{spans_[*it].t0, static_cast<i64>(*it)} < std::pair{spans_[static_cast<size_t>(best)].t0, best}) best = *it;
+            left = left.subspan(run.size());
+        }
+    return best;
+}
+
+i64 TraceIndex::prev_named(std::span<const u32> names, i64 t, i64 at) const {
+    const auto short_of = [&](u32 s) { return std::pair{static_cast<i64>(spans_[s].t0), static_cast<i64>(s)} < std::pair{t, at}; };
+    i64 best = -1;
+    for (const u32 nm : names)
+        for (std::span<const u32> left = named(nm); !left.empty();) {
+            const u32 end = track_first_[spans_[left[0]].track + 1];
+            const auto run = left.first(static_cast<size_t>(std::ranges::partition_point(left, [&](u32 s) { return s < end; }) - left.begin()));
+            if (const auto it = std::ranges::partition_point(run, short_of); it != run.begin())
+                if (const u32 s = *std::prev(it); best < 0 || std::pair{spans_[s].t0, static_cast<i64>(s)} > std::pair{spans_[static_cast<size_t>(best)].t0, best}) best = s;
+            left = left.subspan(run.size());
+        }
+    return best;
+}
+
 size_t TraceIndex::memory() const {
-    size_t n = spans_.capacity() * sizeof(TraceSpan);
+    size_t n = spans_.size() * sizeof(TraceSpan) + (by_name_.capacity() + name_first_.capacity()) * 4;
     for (const auto& rs : rows_)
         for (const Row& r : rs) n += r.spans.capacity() * 4 + r.sum.capacity() * 8;
     for (const std::string& s : names_) n += s.capacity() + 32;

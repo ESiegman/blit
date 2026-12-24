@@ -53,6 +53,7 @@ bool read_chrome_trace(std::string&& text, TraceIndex* out, TraceAbout* about, s
     about->kind = "Chrome trace JSON";
     const json::Value viz = doc.root().is_object() ? doc.root()["viztracer_metadata"] : json::Value();  // (a Python program's calls, by VizTracer)
     if (viz.exists()) {
+        about->no_source = "a function of Python's own, written in C";
         about->kind = "VizTracer" + (viz["version"].str().empty() ? std::string() : " " + std::string(viz["version"].str()));
         if (viz["overflow"].boolean()) about->kind += ", its last calls only (its buffer was full)";
     }
@@ -112,7 +113,6 @@ bool read_chrome_trace(std::string&& text, TraceIndex* out, TraceAbout* about, s
         u32 args = 0;
         u64 corr = 0;
         u32 cat = 0, place = 0;
-        std::string place;
     };
     std::vector<Pending> spans;
     struct FlowAt {
@@ -151,6 +151,7 @@ bool read_chrome_trace(std::string&& text, TraceIndex* out, TraceAbout* about, s
         if (ph == "X") {
             const u32 tr = thread(pid, tid);
             spans.push_back({tr, t, t + ns_of(e["dur"].number()), name, out->detail(args_of(e)), 0, cat_of(e), place_of(e)});
+            if (std::string at; viz.exists() && viztracer_name(&spans.back().name, &at) && !at.empty()) spans.back().place = out->name(at);
         } else if (ph == "B") {
             stacks[thread(pid, tid)].push_back({t, name, args_of(e), cat_of(e), place_of(e)});
         } else if (ph == "E") {
@@ -161,7 +162,6 @@ bool read_chrome_trace(std::string&& text, TraceIndex* out, TraceAbout* about, s
             st.pop_back();
             std::string a = args_of(e);
             spans.push_back({tr, o.t, t, o.name, out->detail(a.empty() ? o.args : o.args.empty() ? a : o.args + " " + a), 0, o.cat, o.place});
-            if (std::string at; viz.exists() && viztracer_name(&spans.back().name, &at)) spans.back().place = out->name(at);
         } else if (ph == "b" || ph == "e" || ph == "S" || ph == "F" || (ph == "n" && (e["id"].exists() || e["id2"].exists()))) {
             // Async spans (nestable b/e, and the older S/F): overlapping
             // work, a request's or a copy's, on a track of their own for

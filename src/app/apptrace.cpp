@@ -3,7 +3,7 @@
 // pane's text area as the Profile tab is (traceview.hpp draws its cells;
 // this puts them on the screen and sends them the keys and the mouse).
 // "Open a trace…" reads the file on a thread (another machine's database
-// asked there, through blit's agent) and opens the tab when it has.
+// asked there, through blit's agent), the tab saying how far it is.
 //
 // Keys, Vim's first: h l pan a tenth of the view, H L a view, Left Right
 // the cursor a column; + - zoom about the cursor, 0 the whole trace; j k
@@ -46,6 +46,7 @@ struct TraceTab {
     u32 cols = 0, rows = 0;
     bool g_pending = false;   // (g typed: d next goes to the source)
     bool loading = true;
+    int percent = 0;          // (how much of it is read, where its reader says)
     std::string why;          // (it could not be read)
 };
 
@@ -57,6 +58,19 @@ struct TraceUi {
 namespace {
 
 std::string leaf(std::string_view path) { return std::string(path_base(path)); }
+
+// Where a source file a trace names is: there; else, of one built in
+// another folder or named from it, the longest end of its path that is in
+// the folder open here; else as it was named.
+std::string source_here(const std::string& file, const std::string& root) {
+    if (root.empty() || is_remote(root) || (file.starts_with('/') && fs_kind(file) == 1)) return file;
+    for (size_t at = file.starts_with('/') ? 1 : 0;;) {
+        if (const std::string here = root + "/" + file.substr(at); fs_kind(here) == 1) return here;
+        const size_t next = file.find('/', at);
+        if (next == std::string::npos) return file;
+        at = next + 1;
+    }
+}
 
 // Spans' colours: hues mixed into the background, so that the text on them
 // reads in a light theme and a dark one; 7 the accent's, for the span at the cursor.
@@ -89,7 +103,7 @@ void ProfileFeature::trace_memory() {
 
 void ProfileFeature::trace_pick() {
     const std::string start = workspace_.build_root();
-    status_.ask_file("Open a trace (rocpd database, rocprofv3 CSV, Chrome trace JSON)", start.empty() ? std::string() : start + "/", [this](const std::string& path) {
+    status_.ask_file("Open a trace (uftrace.data folder, .fxt, rocpd database, rocprofv3 CSV, Chrome trace JSON)", start.empty() ? std::string() : start + "/", [this](const std::string& path) {
         if (!path.empty()) trace_open(full_path(path));
     });
 }
@@ -108,7 +122,15 @@ void ProfileFeature::trace_open(const std::string& path) {
         auto ix = std::make_shared<TraceIndex>();
         TraceAbout about;
         std::string why;
-        const bool ok = read_trace_file(path, stop, ix.get(), &about, &why);
+        int told = 0;
+        const bool ok = read_trace_file(path, stop, ix.get(), &about, &why, [&](double part) {
+            const int percent = static_cast<int>(part * 100);
+            if (percent <= told) return;
+            told = percent;
+            tasks_.main_queue().post([this, id, percent] {
+                if (Doc* tab = docs_.find_doc(id); tab && tab->trace) tab->trace->percent = percent, ++tab->trace->gen, status_.redraw();
+            });
+        });
         if (stop.stop_requested()) return;
         tasks_.main_queue().post([this, id, ok, ix = std::move(ix), about = std::move(about), why = std::move(why)]() mutable {
             Doc* tab = docs_.find_doc(id);
@@ -163,7 +185,7 @@ void ProfileFeature::trace_layout(FrameDesc& fd) {
             } else {
                 t.grid.cols = cols, t.grid.rows = rows;
                 t.grid.cells.assign(static_cast<size_t>(cols) * rows, TraceGridCell{});
-                t.grid.put(1, 2, t.loading ? "Reading " + leaf(t.v.path) + "\xE2\x80\xA6" : "Cannot read " + leaf(t.v.path) + ": " + t.why, t.loading ? 1 : 0);
+                t.grid.put(1, 2, t.loading ? "Reading " + leaf(t.v.path) + "\xE2\x80\xA6" + (t.percent ? " " + std::to_string(t.percent) + "%" : "") : "Cannot read " + leaf(t.v.path) + ": " + t.why, t.loading ? 1 : 0);
             }
             t.box.resize(cols, rows);
             for (u32 r = 0; r < rows; ++r)
@@ -298,65 +320,30 @@ void ProfileFeature::trace_go_source(TraceTab& t) {
         std::string file = place.substr(0, colon);
         const u32 line = colon == std::string::npos ? 1 : static_cast<u32>(std::max(1L, std::strtol(place.c_str() + colon + 1, nullptr, 10)));
         if (std::string host, there; split_remote(v.path, &host, &there) && file.starts_with('/')) file = remote_prefix(host) + file;
+        else if (!is_remote(file)) file = source_here(file, workspace_.build_root());
         docs_.go_to(file, line, 1);
         return;
     }
-    status_.notify("No source recorded for " + trace_short_name(ix.name_of(ix.spans()[static_cast<size_t>(f)].name)) + (v.about.kind.starts_with("VizTracer") ? " (a function of Python's own, written in C)" : " (rocprofv3 keeps an API call's place only with its call stacks)"));
+    status_.notify("No source recorded for " + trace_short_name(ix.name_of(ix.spans()[static_cast<size_t>(f)].name)) + (v.about.no_source.empty() ? std::string() : " (" + v.about.no_source + ")"));
 }
 
-// A range of the trace as a profile (Enter on a range): each span's own
-// time in it (less what the spans under it took), under the spans that hold
-// it, under its track: the Profile tab's flame graph, its heaviest first.
+// A range of the trace as a profile (Enter on a range): trace_profile, on a
+// worker (a range of millions of calls takes seconds), in the Profile tab.
 void ProfileFeature::trace_range_profile(TraceTab& t) {
-    const TraceView& v = t.v;
     double a = 0, b = 0;
-    if (!v.range(&a, &b) || !profui_) return;
-    const TraceIndex& ix = *v.ix;
-    const auto& spans = ix.spans();
-    const u64 lo = a <= 0 ? 0 : static_cast<u64>(a), hi = b <= 0 ? 0 : static_cast<u64>(b);
-    auto overlap = [&](const TraceSpan& s) { return std::min(s.t1, hi) > std::max(s.t0, lo) ? std::min(s.t1, hi) - std::max(s.t0, lo) : 0; };
-    auto p = std::make_shared<Profile>();
-    p->program = v.about.program.empty() ? leaf(v.path) : v.about.program;
-    p->host = v.about.host;
-    p->backend = v.about.kind + " \xC2\xB7 " + trace_time(a, v.about.unit) + " \xE2\x80\x93 " + trace_time(b, v.about.unit) + " of the trace";
-    p->kind = "trace";
-    p->unit = v.about.unit.empty() ? "ns" : v.about.unit;
-    if (v.about.unit.empty()) p->seconds = (b - a) * 1e-9;
-    std::vector<std::string> names;  // (the frames' names, kept while they are added)
-    std::vector<Profile::Frame> frames;
-    for (u32 tr = 0; tr < ix.tracks().size(); ++tr) {
-        const TraceTrack& track = ix.tracks()[tr];
-        if (track.kind == TraceKind::kGroup || track.kind == TraceKind::kCounter) continue;
-        for (u32 r = 0; r < track.rows; ++r)
-            for (const u32 si : ix.row(tr, r)) {
-                const TraceSpan& s = spans[si];
-                if (s.t1 <= lo) continue;
-                if (s.t0 >= hi) break;
-                u64 own = overlap(s);
-                // (less what the spans on the row under it, inside it, took)
-                const auto& under = ix.row(tr, r + 1);
-                for (auto it = std::ranges::partition_point(under, [&](u32 x) { return spans[x].t0 < s.t0; }); it != under.end() && spans[*it].t0 < s.t1; ++it) {
-                    const u64 o = overlap(spans[*it]);
-                    own = own > o ? own - o : 0;
-                }
-                if (!own) continue;
-                // Its stack: it, the spans that hold it (on the rows over it), its track.
-                names.clear();
-                names.push_back(trace_short_name(ix.name_of(s.name)));
-                for (u32 up = r; up-- > 0;) {
-                    const i64 h = ix.prev_span(tr, up, s.t0 + 1);
-                    if (h >= 0 && spans[static_cast<size_t>(h)].t1 >= s.t1) names.push_back(trace_short_name(ix.name_of(spans[static_cast<size_t>(h)].name)));
-                }
-                names.push_back(track.name);
-                frames.clear();
-                for (const std::string& n : names) frames.push_back({n, {}, {}, 0});
-                p->add(frames, own, tr + 1, track.name, static_cast<double>(s.t0) * 1e-9);
-            }
-    }
-    if (!p->samples) return status_.notify("Nothing ran in that range");
+    if (!t.v.range(&a, &b) || !profui_) return;
+    TraceAbout about = t.v.about;
+    if (about.program.empty()) about.program = leaf(t.v.path);
     t.v.range0 = -1;
     ++t.gen;
-    prof_take_profile(std::move(p));
+    tasks_.job([this, ix = t.v.ix, about = std::move(about), a, b](std::stop_token stop) -> std::function<void()> {
+        std::shared_ptr<Profile> p = trace_profile(*ix, about, a, b, stop);
+        if (!p) return {};
+        return [this, p = std::move(p)]() mutable {
+            if (!p->samples) return status_.notify("Nothing ran in that range");
+            prof_take_profile(std::move(p));
+        };
+    });
 }
 
 // The calls between a trace's modules (tracecalls.hpp): first which modules,
@@ -508,7 +495,7 @@ bool ProfileFeature::trace_key(const SDL_KeyboardEvent& k) {
                 Doc* d = docs_.find_doc(id);
                 if (!d || !d->trace || !d->trace->v.ix) return;
                 d->trace->v.set_find(s);
-                if (!s.empty() && d->trace->v.hits.empty()) status_.notify("No span named like \"" + s + "\"");
+                if (!s.empty() && !d->trace->v.hits) status_.notify("No span named like \"" + s + "\"");
                 ++d->trace->gen;
                 status_.redraw();
             });

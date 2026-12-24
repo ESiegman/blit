@@ -1,0 +1,16 @@
+5609cbb72000-5609cbb77000 r-xp 00000000 00:00 0                          /work/shop build-id:f147441d548a9ddbd02268d66aec1b23026d739a
+7f83f44a0000-7f83f44d5000 r-xp 00000000 00:00 0                          /usr/lib/x86_64-linux-gnu/liblzma.so.5.8.3 build-id:b3ae536ae60e03b847f0311329907db8729d518f
+7f83f44d5000-7f83f4600000 r-xp 00000000 00:00 0                          /usr/lib/x86_64-linux-gnu/libm.so.6 build-id:f0d0c581ea8ceed5afa3df82483fa6bc6bbd8e6e
+7f83f4600000-7f83f4eec000 r-xp 00000000 00:00 0                          /usr/lib/x86_64-linux-gnu/libcapstone.so.5 build-id:845fe8497e3d00a7e47878165ecb451ff7c7a0f9
+7f83f4f1e000-7f83f4fe1000 r-xp 00000000 00:00 0                          /usr/lib/x86_64-linux-gnu/libzstd.so.1.5.7 build-id:0180b63a3912d78d02cffb50853f683e733da4f6
+7f83f4fe1000-7f83f5000000 r-xp 00000000 00:00 0                          /usr/lib/x86_64-linux-gnu/libz.so.1.3.2 build-id:acde07c07db7d64d1d92fe810accf6ce08d962fe
+7f83f5000000-7f83f52c8000 r-xp 00000000 00:00 0                          /usr/lib/x86_64-linux-gnu/libstdc++.so.6.0.36 build-id:850374d9386974fb53ddeace7a4583b934ebb582
+7f83f52d2000-7f83f52e7000 r-xp 00000000 00:00 0                          /usr/lib/x86_64-linux-gnu/libbz2.so.1.0.4 build-id:5535dc87332f7a44e29dd67e367ae5414db6d55a
+7f83f52e9000-7f83f5317000 r-xp 00000000 00:00 0                          /usr/lib/x86_64-linux-gnu/libgcc_s.so.1 build-id:93b319cbe307b383581c7fb73674efa424a72791
+7f83f5319000-7f83f53e0000 r-xp 00000000 00:00 0                          /usr/lib/x86_64-linux-gnu/libdw-0.196.so build-id:33bb52d6f5f7176def38731588907716023c0c3c
+7f83f53e0000-7f83f5400000 r-xp 00000000 00:00 0                          /usr/lib/x86_64-linux-gnu/libelf-0.196.so build-id:d059d2daa0c2a582be78fcb5f2c6d5c50bbdd829
+7f83f5400000-7f83f561a000 r-xp 00000000 00:00 0                          /usr/lib/x86_64-linux-gnu/libc.so.6 build-id:5c6ef14e93d7793dc6b155982295fddfbc7f5eb9
+7f83f5627000-7f83f5671000 r-xp 00000000 00:00 0                          /usr/lib/x86_64-linux-gnu/uftrace/libmcount.so build-id:993590ea0aa435228d8f835a44fb02679fa1802a
+7f83f5674000-7f83f5681000 r--p 00000000 00:00 0                          /etc/ld.so.cache
+7f83f5689000-7f83f56cb000 r-xp 00000000 00:00 0                          /usr/lib/x86_64-linux-gnu/ld-linux-x86-64.so.2 build-id:45fdeb3c44505a97e013ebb0133e49b983c05c71
+7ffc45272000-7ffc45297000 rw-p 00000000 00:00 0                          [stack]
