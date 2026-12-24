@@ -422,6 +422,8 @@ target_sources(blit PRIVATE
   mlargs.cpp
   mlcheck.cpp
   mltbx.cpp
+  matedit.cpp
+  mlapp.cpp
   mlx.cpp
   mutation.cpp
   nbview.cpp

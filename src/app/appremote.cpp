@@ -131,6 +131,7 @@ void RemoteFeature::save(Doc& d, bool over) {
     s.was = std::exchange(d.renamed_from, std::nullopt);
     s.known = over || s.was ? 0 : d.disk_stamp;  // (a Save as writes over what is there: it has been asked about)
     if (d.nb && !python_.nb_script(d)) s.text = notebooks_.nb_json(d);  // (a notebook: written as one)
+    else if (std::string why; d.app && !session_.text_to_save(d, &s.text, &why)) return status_.notify(why, 1);  // (an App Designer app: its package)
     else d.ed.buf.snapshot(&s.pieces);
     s.revision = d.ed.revision();
     s.keep = over || s.was;  // (the local history has what it is written over)

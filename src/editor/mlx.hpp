@@ -13,7 +13,7 @@ namespace blit {
 
 bool is_mlx_path(std::string_view path);  // .mlx, any case
 // An App Designer app (.mlapp): the same packaging, its document.xml the
-// app's classdef as one code paragraph; shown the same way, read-only.
+// app's classdef as one code paragraph (mlapp.hpp reads and writes it).
 bool is_mlapp_path(std::string_view path);
 
 // The script a live script's bytes hold; false, and why, if they are not one.

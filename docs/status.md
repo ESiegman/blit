@@ -82,7 +82,9 @@ have the details.
 - PDFs are for reading. On Linux a link on a turned page may point a
   little off. Find ignores case for A to Z only.
 - MATLAB: a live script (`.mlx`) opens read only ("Import the live script
-  as a .m" makes one to edit). A Simulink model (`.slx`) is read, drawn
+  as a .m" makes one to edit). In an App Designer app (`.mlapp`) the code
+  is edited, not the layout, and this was never tried on an app MATLAB
+  saved: keep a copy of yours. A Simulink model (`.slx`) is read, drawn
   and run with `sim` ([Simulink](matlab.md#simulink)), but not edited; an
   `.mdl` model is not read. Its sample times and algebraic loops are worked
   out from the file: what only Simulink knows (a library's or an

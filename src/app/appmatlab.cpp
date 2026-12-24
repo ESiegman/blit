@@ -46,6 +46,7 @@ namespace blit {
 // live script's bytes, just read into the tab, made its script, read-only;
 // what is wrong with one that cannot be read, said in its place.
 void MatlabFeature::mlx_load(Doc& d) {
+    if (is_mlapp_path(d.ed.path)) return app_load(d);
     std::string script, why;
     if (!mlx_script(d.ed.buf.text(0, d.ed.buf.size()), &script, &why)) script = "% This live script could not be read: " + why + "\n";
     d.ed.open_bytes(d.ed.path, script);
@@ -441,6 +442,7 @@ void MatlabFeature::pump() {
 // use), started or stopped; what it said taken.
 void MatlabFeature::tick() {
     MatlabUi& m = ui();
+    app_tick();
     const u64 now = now_ns();
     // (The project's MATLAB, as its settings pin it: another, MATLAB started again with it.)
     if (workspace_.config().matlab_release != m.pinned) {
