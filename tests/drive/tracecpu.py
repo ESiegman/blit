@@ -362,5 +362,6 @@ def test_magic_trace_in_blit(t):
     got = t.once("tracewait;frame;tracedump", p + ".gz", size="1400x900")
     t.check("the file on the command line", got[0], "Trace: trace.fxt.gz")
     t.check("the heading", got[1].strip().split("   ")[0], "shop  magic-trace · 1.00 µs · 6 spans")
+    t.check("its two threads under their one process", [l.strip().split("  ")[0].strip()[:8] for l in got if "\u25be" in l or "hread 90" in l], ["\u25be shop 9", "Main thr", "Thread 9"])
     got = opened(t, p + ".gz", "key:/;text:night;key:Return;key:Return;frame;docdump:0")
     t.check("Enter: its source", got[-1], "> |void *night_shift(void *arg) {")

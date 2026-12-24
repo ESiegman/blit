@@ -255,6 +255,10 @@ private:
     u32 group_of(u64 pid) {
         const auto it = groups_.find(pid);
         if (it != groups_.end()) return it->second;
+        if (about_.kind == "magic-trace")  // (its process of each thread: those of one process together)
+            if (const std::string own = magic_name(pid).pid; !own.empty())
+                for (const auto& [other, track] : groups_)
+                    if (magic_name(other).pid == own) return groups_.emplace(pid, track).first->second;
         return groups_[pid] = out_.track("", -1, TraceKind::kGroup, static_cast<u32>(groups_.size()));
     }
 
