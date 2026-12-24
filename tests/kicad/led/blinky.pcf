@@ -1,0 +1,4 @@
+# iCE40 HX8K, BG121
+set_io led A11
+set_io uart_tx B9
+set_io irq C9

@@ -20,6 +20,8 @@
 
 namespace blit {
 
+struct BoardSketch;  // (boardsketch.hpp)
+
 // An S-expression: an atom, or a list (its head, an atom, first).
 struct Sx {
     std::string atom;
@@ -52,8 +54,12 @@ struct KicadDesign {
 
 KicadDesign kicad_netlist(std::string_view text);
 // The root sheet's text, and a reader of a sheet's file by its name as the
-// root's folder has it ("" when there is none).
-KicadDesign kicad_schematic(std::string_view root, const std::function<std::string(const std::string&)>& read_sheet);
+// root's folder has it ("" when there is none). `sheets`: each sheet drawn
+// too, the root's first, its wires and pins knowing their nets.
+KicadDesign kicad_schematic(std::string_view root, const std::function<std::string(const std::string&)>& read_sheet, std::vector<BoardSketch>* sheets = nullptr);
+// The net a part's pin is on, or the net of that name (null: none).
+const KicadNet* kicad_net_at(const KicadDesign& d, std::string_view ref, std::string_view pin);
+const KicadNet* kicad_net_named(const KicadDesign& d, std::string_view name);
 // A net with one pin and no name: KiCad's "unconnected-(...)".
 bool kicad_unconnected(const KicadNet& n);
 
