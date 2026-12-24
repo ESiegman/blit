@@ -678,6 +678,7 @@ Pin this file (or unpin it) -- Pins the file to the short list that has keys of 
 Pin to the reference slot -- Keeps the tab on show in a split of its own that opened files leave alone.
 Pipe the selection to… -- Sends the selection, or the file, to another tool of blit's: a comparison, a plot, the terminal and more.
 Place the Profile tab's program on the CPU's roofline -- Draws how near the program comes to the most the CPU and its memory can do.
+Plan a refactor… -- Writes a plan for a long refactor from where a name is used, a step for each part of the project.
 Plan the struct's data layout -- Compares ways to lay out the struct at the cursor by how many cache lines the loops that use it bring in.
 Plot a bpftrace program's numbers… -- Runs a `bpftrace` program and plots the numbers it prints.
 Plot a filter's response or a signal's spectrum… -- Plots a filter's frequency response, or a vector's spectrum, from MATLAB's workspace.
@@ -1121,6 +1122,7 @@ Show the profiled function's instructions by cost -- Shows how much time each ma
 Show the property-based tests' statistics -- Shows what cases Hypothesis or another property-based tool tried.
 Show the races between the CPU and the GPU -- Opens the last run's report of races again.
 Show the recent runs -- Lists the last builds, tests and runs and how each ended.
+Show the refactors -- Shows each refactor's plan with what is left of its steps, counted as the code changes.
 Show the reference before -- Shows the tab before this one in the reference slot.
 Show the remote log -- Shows what each connection to another machine did and said since blit started.
 Show the report's tables -- Lists the tables of the report in front and opens one.

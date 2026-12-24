@@ -39,6 +39,7 @@
 #include "appmisra.hpp"
 #include "apprulecheck.hpp"
 #include "apprefactor.hpp"
+#include "apprefactorsteps.hpp"
 #include "apptodos.hpp"
 #include "remote.hpp"
 
@@ -208,6 +209,8 @@ BLIT_COMMANDS(Architecture, 720) {
     cmds.own("Save the architecture's baseline", {}, [this] { arch().baseline_save(); });
     cmds.own("Show what to cut to break the cycles", {}, [this] { arch().cuts_show(); });
     cmds.own("Show what each module shows to the others", {}, [this] { arch().shown_show(); });
+    cmds.own("Show the refactors", {}, [this] { refactor_steps().show(); });
+    cmds.own("Plan a refactor\xE2\x80\xA6", {}, [this] { refactor_steps().start(); });
     cmds.own("Show the hotspot map", {}, [this] { arch().hotspots_show(); });
     cmds.own("Check the docs' code references", {}, [this] { arch().docs_check(); });
     cmds.own("Go to the decision record named here", {}, [this] { arch().adr_go(); });

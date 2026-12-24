@@ -652,7 +652,9 @@ the editor (blit), but App: the engines, models and views its features use, the 
 - `raster.cpp, raster.hpp`: A small anti-aliased rasterizer
 - `rawdisasm.cpp, rawdisasm.hpp`: Instructions with no program file around them
 - `redact.cpp, redact.hpp`: Secrets hidden on screen
+- `refactorcount.cpp, refactorcount.hpp`: What is left of every refactor's steps (refactorsteps.hpp), kept while the project is edited
 - `refactorplan.cpp, refactorplan.hpp`: What a change to many files (a rename, a code action, Replace in files, the #includes of a file moved) would do, to be looked over before it is done (apprefa...
+- `refactorsteps.cpp, refactorsteps.hpp`: A long refactor's plan, kept in the repository (refactors/NAME.toml, or .blit/refactors/NAME.toml)
 - `refslot.cpp, refslot.hpp`: The reference slot's list (appreference.cpp)
 - `regagree.cpp, regagree.hpp`: Whether the register maps, the RTL and the firmware of a project say the same of its registers
 - `regagreefw.cpp`: The firmware held against the register maps (regagree.hpp)
@@ -1083,6 +1085,7 @@ the editor (blit): App and its features (app*.cpp, one file per feature), and ma
 - `apprails.cpp, apprails.hpp`: "Show the supply rails" (apprails.cpp)
 - `apprangediff.cpp, apprangediff.hpp`: "Git: Compare two versions of the branch, commit by commit" (apprangediff.cpp)
 - `apprefactor.cpp, apprefactor.hpp`: The preview of a change to many files (apprefactor.cpp, over refactorplan.hpp)
+- `apprefactorsteps.cpp, apprefactorsteps.hpp`: Long refactors followed (apprefactorsteps.cpp, over refactorsteps.hpp and refactorcount.hpp)
 - `appreference.cpp`: Tool tabs and the reference slot.
 - `appregagree.cpp`: Whether a project's register maps, its RTL and its firmware say the same of its registers (docs/hdl.md, "Maps, RTL and firmware that disagree"; regagree.hpp...
 - `appregexengines.cpp, appregexengines.hpp`: "Try a regular expression in each engine…" (appregexengines.cpp)

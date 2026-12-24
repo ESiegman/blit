@@ -282,6 +282,7 @@ class HdlFeature;
 class PythonFeature;
 class PyToolsFeature;
 class ArchFeature;
+class RefactorStepsFeature;
 class PlotsFeature;
 class MatlabFeature;
 class MatlabCodeFeature;
@@ -2369,6 +2370,7 @@ private:
     PythonFeature& python();
     PyToolsFeature& py_tools();
     ArchFeature& arch();
+    RefactorStepsFeature& refactor_steps();
     PlotsFeature& plots();
     MatlabFeature& matlab();
     MatlabCodeFeature& matlab_code();  // (appmatlabcode.hpp: its checker's fixes, calls hinted from arguments blocks)
