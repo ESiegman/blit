@@ -106,17 +106,27 @@ void GpuDumpFeature::dump_pick() {
     });
 }
 
+// (Read and taken apart on a worker: a big kernel's dump is tens of
+// megabytes, and may be on another machine.)
 void GpuDumpFeature::dump_open(const std::string& path, bool quiet) {
-    std::string text;
-    if (!fs_read(path, &text, 64u << 20)) {
-        if (!quiet) status_.notify("Could not read " + path, 1);
-        return;
-    }
-    const std::vector<GpuDumpWave> waves = read_debug_agent_dump(text);
-    if (waves.empty()) {
-        if (!quiet) status_.notify(dump_leaf(path) + " has no waves in it (not a rocr-debug-agent dump?)", 1);
-        return;
-    }
+    const std::string reading = "Reading " + dump_leaf(path) + "\xE2\x80\xA6";
+    if (!quiet) status_.notify(reading);
+    tasks_.job([this, path, quiet, reading](std::stop_token stop) -> std::function<void()> {
+        std::string text, why;
+        const bool read = fs_read_whole(path, &text, &why, 64u << 20, stop);
+        if (stop.stop_requested()) return {};
+        std::vector<GpuDumpWave> waves;
+        if (read) waves = read_debug_agent_dump(text);
+        return [this, path, quiet, reading, read, waves = std::move(waves)] {
+            if (!quiet) status_.unnotify(reading);
+            if (!waves.empty()) return dump_show(path, waves);
+            if (!quiet) status_.notify(read ? dump_leaf(path) + " has no waves in it (not a rocr-debug-agent dump?)" : "Could not read " + path, 1);
+        };
+    });
+}
+
+// A dump's tab: its waves by group, then each one's registers.
+void GpuDumpFeature::dump_show(const std::string& path, const std::vector<GpuDumpWave>& waves) {
     if (!stat_) stat_ = std::make_shared<GpuUi>();
     GpuUi& g = *stat_;
     std::erase_if(g.dumps, [&](const GpuUi::Dump& d) { return !docs_.find_doc(d.doc); });

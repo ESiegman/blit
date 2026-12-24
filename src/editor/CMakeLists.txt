@@ -311,6 +311,7 @@ target_sources(blit PRIVATE
   streamloss.cpp
   lintwaive.cpp
   littests.cpp
+  livelook.cpp
   livewatch.cpp
   lockorder.cpp
   logpoints.cpp
@@ -471,6 +472,7 @@ target_sources(blit PRIVATE
   precisionverrou.cpp
   precisionview.cpp
   probes.cpp
+  proflanes.cpp
   profnames.cpp
   profread.cpp
   project.cpp

@@ -12,6 +12,7 @@
 #include "remote.hpp"
 
 #include "fsio.hpp"
+#include "utf8.hpp"
 
 namespace blit {
 
@@ -253,6 +254,24 @@ bool folder_trust_asked(const std::string& root) {
     const std::string key = trust_key(root);
     std::lock_guard l(g_mu);
     return g_later.contains(key);
+}
+
+bool trust_box_shows(std::string_view text) {
+    constexpr size_t kRows = 40, kCols = 100;
+    size_t rows = 1, col = 0;
+    for (size_t i = 0; i < text.size() && rows <= kRows;) {
+        if (text[i] == '\n' || text.substr(i, 2) == "\r\n") {
+            i += text[i] == '\n' ? 1 : 2;
+            ++rows, col = 0;
+            continue;
+        }
+        const auto [cp, n] = decode_utf8(reinterpret_cast<const u8*>(text.data()) + i, text.size() - i);
+        const bool unseen = (cp < 0x20 && cp != '\t') || (cp >= 0x7f && cp < 0xa0) || (cp >= 0x200b && cp <= 0x200f) || (cp >= 0x2028 && cp <= 0x202e) || (cp >= 0x2060 && cp <= 0x206f) || cp == 0xfeff;
+        if (unseen || cp == 0xfffd) return false;
+        i += n;
+        if (++col > kCols) ++rows, col = 1;  // (it wraps there)
+    }
+    return rows <= kRows;
 }
 
 }  // namespace blit

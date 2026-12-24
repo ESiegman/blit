@@ -190,7 +190,7 @@ struct AllocName {
     std::string name, module, file;
     u32 line = 0;
 };
-bool parse_alloc(std::string_view text, const std::unordered_map<u64, AllocName>& names, Profile* all, Profile* held, std::string* err);
+bool parse_alloc(std::string_view text, const std::unordered_map<u64, AllocName>& names, Profile* all, Profile* held, std::string* err, std::stop_token stop = {});
 // The sampler's lines that say where each address is: its image, that
 // image's base, and the symbol dladdr found (empty: none).
 struct AllocPlace {
@@ -202,7 +202,7 @@ std::unordered_map<u64, AllocPlace> alloc_places(std::string_view text);
 // by addr2line elsewhere (each taken as a return address: the call before
 // it named); the system's own images left out. (missing: that the one to
 // name them with is not installed.)
-std::unordered_map<u64, AllocName> addresses_named(std::string_view text, std::string* missing);
+std::unordered_map<u64, AllocName> addresses_named(std::string_view text, std::string* missing, std::stop_token stop = {});
 
 // The two profilers' output read into a profile (prefix: put before every
 // source path, "ssh://host" for one recorded on another machine).
@@ -212,8 +212,9 @@ std::unordered_map<u64, AllocName> addresses_named(std::string_view text, std::s
 // the System Call Trace's calls, each weighing how long it took.)
 // (lines: source lines perf left as "module[offset]", found elsewhere
 // (perf_lines_found's addr2line), by perf_line_key(module, offset).)
+// (stop: a reader asked to stop returns false within a line of what it reads.)
 bool parse_perf_script(std::string_view text, const std::string& prefix, Profile* out, std::string* err, u64 scale = 1,
-                       const std::unordered_map<std::string, std::string>* lines = nullptr);
+                       const std::unordered_map<std::string, std::string>* lines = nullptr, std::stop_token stop = {});
 std::string perf_line_key(std::string_view module, u64 offset);
 // Whether most of a profile's stacks are cut short (their outermost frame
 // not where a program or a thread starts): perf's frame-pointer walk
@@ -226,7 +227,7 @@ struct XctraceName {
     u32 line = 0;
 };
 bool parse_xctrace(std::string_view xml, const std::string& prefix, Profile* out, std::string* err,
-                   const std::unordered_map<u64, XctraceName>* names = nullptr);
+                   const std::unordered_map<u64, XctraceName>* names = nullptr, std::stop_token stop = {});
 // The frames xctrace's export could not name ("<deduplicated_symbol>": the
 // linker folded identical functions into one, and the trace kept no name
 // for it), by binary: its path, where it was loaded, their addresses; for
@@ -236,7 +237,7 @@ struct XctraceUnnamed {
     u64 load = 0;
     std::vector<u64> addrs;
 };
-std::vector<XctraceUnnamed> xctrace_unnamed(std::string_view xml);
+std::vector<XctraceUnnamed> xctrace_unnamed(std::string_view xml, std::stop_token stop = {});
 // atos's lines ("name (in image) (file:line)", or "name (in image) + 12";
 // an address alone where it knew nothing), one for each of addrs, read into names.
 void read_atos(std::string_view text, const std::vector<u64>& addrs, std::unordered_map<u64, XctraceName>* names);
@@ -244,7 +245,7 @@ void read_atos(std::string_view text, const std::vector<u64>& addrs, std::unorde
 // and the switches themselves (--show-switch-events), as samples of the
 // stacks the threads waited on, each weighing the nanoseconds until its
 // thread ran again (a thread preempted, not waiting, is left out).
-std::string perf_waits_as_samples(std::string_view text);
+std::string perf_waits_as_samples(std::string_view text, std::stop_token stop = {});
 
 // What to record.
 struct ProfileRequest {

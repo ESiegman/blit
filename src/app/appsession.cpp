@@ -1483,16 +1483,19 @@ std::string listed(const std::vector<std::string>& files) {
 // The start of a file, for the box that asks: what it would run.
 std::string file_head(const std::string& path) {
     std::string text;
-    if (!fs_read(path, &text, 4096)) return {};
+    if (!fs_read(path, &text, 4097)) return {};
+    bool cut = text.size() > 4096;
+    if (cut) text.resize(4096);
     std::string out;
     int lines = 0;
     for (size_t at = 0; at < text.size() && lines < 12; ++lines) {
         size_t nl = text.find('\n', at);
         if (nl == std::string::npos) nl = text.size();
-        out += "    " + text.substr(at, std::min<size_t>(nl - at, 100)) + "\n";
+        out += "    " + text.substr(at, std::min<size_t>(nl - at, 100)) + (nl - at > 100 ? "\xE2\x80\xA6\n" : "\n");
         at = nl + 1;
-        if (lines == 11 && at < text.size()) out += "    \xE2\x80\xA6\n";
+        if (lines == 11 && at < text.size()) cut = true;
     }
+    if (cut) out += "    \xE2\x80\xA6\n";  // (there is more of it, said)
     return out;
 }
 

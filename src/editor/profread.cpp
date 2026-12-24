@@ -13,6 +13,7 @@
 #include <functional>
 #include <map>
 #include <memory>
+#include <ranges>
 #include <unordered_map>
 #include <vector>
 
@@ -82,11 +83,18 @@ void mark_own_python(Profile* p) {
     for (size_t i = 1; i < p->funcs.size(); ++i) p->funcs[i].own = !python_library(p->funcs[i].file);
 }
 
-// The Python where a file is, to read it with: the project's virtual
-// environment's (in its folder or one above), else python3.
-constexpr const char* kPythonNear =
-    "for d in . .. ../.. ../../..; do for v in .venv venv; do if [ -x \"$d/$v/bin/python\" ]; then exec \"$d/$v/bin/python\" \"$@\"; fi; done; done; "
-    "exec python3 \"$@\"";
+// Asked to stop: what was read so far is no profile.
+bool stopped(const std::stop_token& stop, std::string* why) {
+    if (!stop.stop_requested()) return false;
+    *why = "Stopped";
+    return true;
+}
+
+// The Python that reads a file: python3 on the PATH, and only its own
+// modules (-I: none from the folder it is run in, which is the file's, and
+// none the environment names). Not a .venv near the file: a folder a
+// profile is only looked at in has nothing of its own run.
+constexpr const char* kPython = "python3 -I -c ";
 
 extern const char kPyprofHelper[];
 
@@ -94,7 +102,7 @@ extern const char kPyprofHelper[];
 
 const char* pyprof_helper() { return kPyprofHelper; }
 
-bool parse_pyprof(std::string_view text, Profile* out, std::string* why) {
+bool parse_pyprof(std::string_view text, Profile* out, std::string* why, std::stop_token stop) {
     json::Doc doc;
     if (!doc.parse(std::string(text)) || !doc.root().is_object()) return *why = "Python could not read it", false;
     const json::Value root = doc.root();
@@ -109,11 +117,13 @@ bool parse_pyprof(std::string_view text, Profile* out, std::string* why) {
     Profile& p = *out;
     const bool lines = root["tool"].str() == "line_profiler";
     std::vector<Profile::Frame> stack;
+    std::vector<i64> ids;
     for (const json::Value s : root["stacks"]) {
         stack.clear();
-        const json::Value ids = s.at(0);
-        for (size_t k = ids.size(); k-- > 0;) {  // (written outermost first)
-            const i64 i = ids.at(k).integer(-1);
+        if (stopped(stop, why)) return false;
+        ids.clear();
+        for (const json::Value id : s.at(0)) ids.push_back(id.integer(-1));
+        for (const i64 i : ids | std::views::reverse) {  // (written outermost first)
             if (i < 0 || static_cast<size_t>(i) >= fs.size()) return *why = "the helper's frames do not match its stacks", false;
             const F& f = fs[static_cast<size_t>(i)];
             stack.push_back({f.name, f.file.empty() ? std::string_view("built-in") : std::string_view(f.file), f.file, f.line});
@@ -137,7 +147,7 @@ bool parse_pyprof(std::string_view text, Profile* out, std::string* why) {
     return true;
 }
 
-bool parse_matlab_profile(std::string_view text, Profile* out, std::string* why) {
+bool parse_matlab_profile(std::string_view text, Profile* out, std::string* why, std::stop_token stop) {
     json::Doc doc;
     if (!doc.parse(std::string(text)) || !doc.root()["blit_matlab_profile"].exists()) return *why = "not MATLAB's profile as blit writes it", false;
     struct F {
@@ -149,6 +159,7 @@ bool parse_matlab_profile(std::string_view text, Profile* out, std::string* why)
     };
     std::vector<F> fs;
     const json::Value list = doc.root()["functions"];
+    const size_t count = list.size();
     for (const json::Value f : list) {
         F x;
         x.name = std::string(f["name"].str());
@@ -157,13 +168,13 @@ bool parse_matlab_profile(std::string_view text, Profile* out, std::string* why)
         double under = 0;
         for (const json::Value k : f["children"]) {
             const i64 i = k.at(0).integer(0) - 1;  // (MATLAB's indices from 1)
-            if (i < 0 || static_cast<size_t>(i) >= list.size()) continue;
+            if (i < 0 || static_cast<size_t>(i) >= count) continue;
             x.kids.emplace_back(static_cast<u32>(i), k.at(1).number(0));
             under += k.at(1).number(0);
         }
         x.self = std::max(0.0, x.total - under);
         for (const json::Value k : f["parents"])
-            if (const i64 i = k.integer(0) - 1; i >= 0 && static_cast<size_t>(i) < list.size()) x.parents.push_back(static_cast<u32>(i));
+            if (const i64 i = k.integer(0) - 1; i >= 0 && static_cast<size_t>(i) < count) x.parents.push_back(static_cast<u32>(i));
         for (const json::Value l : f["lines"]) {
             const u32 line = static_cast<u32>(l.at(0).integer(0));
             if (line && (!x.line || line < x.line)) x.line = line;
@@ -233,12 +244,15 @@ bool parse_matlab_profile(std::string_view text, Profile* out, std::string* why)
     std::ranges::sort(roots, [&](u32 a, u32 b) { return fs[a].total > fs[b].total; });
     for (const u32 r : roots) walk(walk, r, fs[r].total);
     // Each line's time, and how often it ran.
-    for (size_t i = 0; i < fs.size(); ++i) {
-        if (fs[i].file.empty()) continue;
-        for (const json::Value l : list.at(i)["lines"]) {
+    size_t i = 0;
+    for (const json::Value entry : list) {  // (fs: one for each)
+        if (stopped(stop, why)) return false;
+        const F& f = fs[i++];
+        if (f.file.empty()) continue;
+        for (const json::Value l : entry["lines"]) {
             const u32 line = static_cast<u32>(l.at(0).integer(0));
             if (!line) continue;
-            ProfileLine& pl = p.lines[fs[i].file][line];
+            ProfileLine& pl = p.lines[f.file][line];
             const u64 ns = static_cast<u64>(std::llround(l.at(2).number(0) * 1e9));
             pl.self += ns, pl.total += ns;
             pl.hits += static_cast<u64>(l.at(1).integer(0));
@@ -249,14 +263,14 @@ bool parse_matlab_profile(std::string_view text, Profile* out, std::string* why)
     p.backend = "MATLAB's profiler";
     if (budget <= 0) p.note = "its call tree cut at 200,000 paths";
     // (Its own code: what is not MATLAB's, in its toolbox folders, nor built in.)
-    for (size_t i = 1; i < p.funcs.size(); ++i) {
-        const std::string& file = p.funcs[i].file;
-        p.funcs[i].own = !file.empty() && file.find("/toolbox/") == std::string::npos;
+    for (size_t k = 1; k < p.funcs.size(); ++k) {
+        const std::string& file = p.funcs[k].file;
+        p.funcs[k].own = !file.empty() && file.find("/toolbox/") == std::string::npos;
     }
     return true;
 }
 
-bool parse_scalene(std::string text, Profile* out, std::string* why) {
+bool parse_scalene(std::string text, Profile* out, std::string* why, std::stop_token stop) {
     json::Doc doc;
     if (!doc.parse(std::move(text))) return *why = "not JSON", false;
     const json::Value root = doc.root();
@@ -265,17 +279,20 @@ bool parse_scalene(std::string text, Profile* out, std::string* why) {
     const double elapsed = root["elapsed_time_sec"].number(0);
     std::vector<Profile::Frame> stack;
     std::vector<std::string> keep;  // (the frames' names and files, alive while added)
+    std::vector<std::string_view> written;
     // Its stacks: "file func:line;" each, the outermost first, with the
     // Python and native seconds spent in them.
     for (const json::Value s : root["stacks"]) {
         const json::Value frames = s.at(0), t = s.at(1);
         const double secs = t["python_time"].number(0) + t["c_time"].number(0);
         if (!frames.is_array() || secs <= 0) continue;
+        if (stopped(stop, why)) return false;
+        written.clear();
+        for (const json::Value f : frames) written.push_back(trim(f.str()));
         keep.clear();
-        keep.reserve(frames.size() * 2);
+        keep.reserve(written.size() * 2);
         stack.clear();
-        for (size_t k = frames.size(); k-- > 0;) {
-            std::string_view f = trim(frames.at(k).str());
+        for (std::string_view f : written | std::views::reverse) {
             if (f.ends_with(';')) f.remove_suffix(1);
             const size_t sp = f.rfind(' '), colon = f.rfind(':');
             if (sp == std::string_view::npos || colon == std::string_view::npos || colon < sp) continue;
@@ -325,7 +342,7 @@ bool parse_scalene(std::string text, Profile* out, std::string* why) {
 namespace {
 }  // namespace
 
-bool parse_pc_samples(std::string samples, std::string kernels, Profile* out, std::string* why) {
+bool parse_pc_samples(std::string samples, std::string kernels, Profile* out, std::string* why, std::stop_token stop) {
     Profile& p = *out;
     {
         // (By instruction too, for the ISA tab: not needed for the rest, so its failing fails nothing.)
@@ -348,7 +365,7 @@ bool parse_pc_samples(std::string samples, std::string kernels, Profile* out, st
         if (auto k = CsvSource::from_bytes(std::move(kernels), "kernel_trace.csv", {}, {}, &ignore)) {
             const i64 id = column_of(*k, "Dispatch_Id"), name = column_of(*k, "Kernel_Name"), agent = column_of(*k, "Agent_Id");
             if (id >= 0 && name >= 0)
-                for (u64 r = 0; r < k->rows(); ++r)
+                for (u64 r = 0; r < k->rows() && !stop.stop_requested(); ++r)
                     dispatches[k->cell(r, static_cast<u32>(id))] = {k->cell(r, static_cast<u32>(name)), agent >= 0 ? k->cell(r, static_cast<u32>(agent)) : std::string()};
         }
     }
@@ -358,6 +375,7 @@ bool parse_pc_samples(std::string samples, std::string kernels, Profile* out, st
     double t0 = INFINITY, t1 = -INFINITY;
     std::string kernel, file;
     for (u64 r = 0; r < s->rows(); ++r) {
+        if (stopped(stop, why)) return false;
         const std::string id = cell(r, c_dispatch);
         const auto d = dispatches.find(id);
         kernel = cell(r, c_kernel);
@@ -390,7 +408,7 @@ bool parse_pc_samples(std::string samples, std::string kernels, Profile* out, st
     return true;
 }
 
-bool parse_thread_trace_stats(std::string csv, Profile* out, std::string* why) {
+bool parse_thread_trace_stats(std::string csv, Profile* out, std::string* why, std::stop_token stop) {
     Profile& p = *out;
     auto s = CsvSource::from_bytes(std::move(csv), "stats.csv", {}, {}, why);
     if (!s) return false;
@@ -403,6 +421,7 @@ bool parse_thread_trace_stats(std::string csv, Profile* out, std::string* why) {
     std::vector<Profile::Frame> frames(1);
     std::string kernel = "kernel";
     for (u64 r = 0; r < s->rows(); ++r) {
+        if (stopped(stop, why)) return false;
         const std::string insn = cell(r, c_insn);
         if (insn.starts_with(';')) {  // ("; _Z4vaddPKfS0_Pfi": a kernel's start, its name in Source)
             kernel = cell(r, c_src).empty() ? insn.substr(insn.find_first_not_of("; ")) : cell(r, c_src);
@@ -437,7 +456,7 @@ bool parse_thread_trace_stats(std::string csv, Profile* out, std::string* why) {
     return true;
 }
 
-bool parse_collapsed(std::string_view text, Profile* out, std::string* why) {
+bool parse_collapsed(std::string_view text, Profile* out, std::string* why, std::stop_token stop) {
     Profile& p = *out;
     std::vector<std::string_view> parts;
     std::vector<Profile::Frame> frames;
@@ -447,6 +466,7 @@ bool parse_collapsed(std::string_view text, Profile* out, std::string* why) {
         if (nl == std::string_view::npos) nl = text.size();
         const std::string_view line = trim(text.substr(at, nl - at));
         at = nl + 1;
+        if (stopped(stop, why)) return false;
         if (line.empty() || line.front() == '#') continue;
         const size_t sp = line.find_last_of(" \t");
         if (sp == std::string_view::npos) return *why = "not collapsed stacks (a line without a count)", false;
@@ -471,7 +491,7 @@ bool parse_collapsed(std::string_view text, Profile* out, std::string* why) {
     return true;
 }
 
-bool parse_massif(std::string_view text, Profile* out, std::string* why) {
+bool parse_massif(std::string_view text, Profile* out, std::string* why, std::stop_token stop) {
     // Each snapshot: its time and heap, and (some) the tree of where it was
     // allocated. The peak's tree, else the detailed one with the most heap.
     struct Node {
@@ -493,6 +513,7 @@ bool parse_massif(std::string_view text, Profile* out, std::string* why) {
         if (nl == std::string_view::npos) nl = text.size();
         const std::string_view raw = text.substr(at, nl - at), line = trim(raw);
         at = nl + 1;
+        if (stopped(stop, why)) return false;
         if (line.empty() || line.front() == '#') continue;
         auto value = [&](std::string_view key) { return line.substr(key.size()); };
         if (line.starts_with("time_unit:")) unit = trim(value("time_unit:"));
@@ -579,7 +600,7 @@ bool parse_massif(std::string_view text, Profile* out, std::string* why) {
     return true;
 }
 
-bool parse_callgrind(std::string_view text, Profile* out, std::string* why) {
+bool parse_callgrind(std::string_view text, Profile* out, std::string* why, std::stop_token stop) {
     // Names given once, then by number: "fn=(3) main", later "fn=(3)".
     std::unordered_map<std::string, std::string> fl_names, fn_names, ob_names;
     auto named = [](std::unordered_map<std::string, std::string>& names, std::string_view v) {
@@ -612,6 +633,8 @@ bool parse_callgrind(std::string_view text, Profile* out, std::string* why) {
         if (nl == std::string_view::npos) nl = text.size();
         const std::string_view line = trim(text.substr(at, nl - at));
         at = nl + 1;
+        if (stopped(stop, why)) return false;
+        if (stopped(stop, why)) return false;
         if (line.empty() || line.front() == '#') continue;
         const char c = line.front();
         if ((c >= '0' && c <= '9') || c == '+' || c == '-' || c == '*') {
@@ -715,6 +738,7 @@ bool parse_callgrind(std::string_view text, Profile* out, std::string* why) {
         p.add(frames, static_cast<u64>(std::llround(w)));
     };
     std::function<void(std::string_view, double)> visit = [&](std::string_view name, double w) {
+        if (stop.stop_requested()) return;
         const Fn& f = fns.find(std::string(name))->second;
         const double all = static_cast<double>(incl(f));
         if (all <= 0) return;
@@ -741,6 +765,7 @@ bool parse_callgrind(std::string_view text, Profile* out, std::string* why) {
         call_lines.pop_back();
     };
     for (const std::string_view r : roots) visit(r, static_cast<double>(incl(fns.find(std::string(r))->second)));
+    if (stopped(stop, why)) return false;
     if (!p.samples) return *why = "callgrind counted nothing", false;
     const std::string_view first_event = std::string_view(events).substr(0, events.find(' '));
     p.unit = first_event == "Ir" ? "instructions" : std::string(first_event);
@@ -851,7 +876,7 @@ bool parse_time_trace(std::string_view text, std::string_view name, u64 thread, 
     return true;
 }
 
-bool parse_tracy_csv(std::string_view text, Profile* out, std::string* why) {
+bool parse_tracy_csv(std::string_view text, Profile* out, std::string* why, std::stop_token stop) {
     // tracy-csvexport -u: a line for each zone run, "name,src_file,src_line,
     // ns_since_start,exec_time_ns,thread[,value]" (a name with commas in
     // quotes); by the header's names.
@@ -881,6 +906,7 @@ bool parse_tracy_csv(std::string_view text, Profile* out, std::string* why) {
         if (nl == std::string_view::npos) nl = text.size();
         const std::string_view l = trim(text.substr(at, nl - at));
         at = nl + 1;
+        if (stopped(stop, why)) return false;
         if (l.empty()) continue;
         std::vector<std::string> f = split(l);
         if (head.empty()) {
@@ -959,7 +985,7 @@ bool parse_ninja_log(std::string_view text, Profile* out, std::string* why) {
     return true;
 }
 
-bool parse_speedscope(std::string text, Profile* out, std::string* why) {
+bool parse_speedscope(std::string text, Profile* out, std::string* why, std::stop_token stop) {
     json::Doc doc;
     if (!doc.parse(std::move(text))) return *why = "not JSON", false;
     const json::Value root = doc.root();
@@ -990,12 +1016,17 @@ bool parse_speedscope(std::string text, Profile* out, std::string* why) {
         else if (unit != this_unit) return *why = "its profiles count in different units", false;
         const std::string name = pr["name"].exists() ? std::string(pr["name"].str()) : "profile " + std::to_string(thread);
         if (pr["type"].str() == "sampled") {
-            const json::Value samples = pr["samples"], weights = pr["weights"];
-            for (size_t i = 0; i < samples.size(); ++i) {
+            // (Side by side, a sample and its weight: an array's element by its
+            // number is found by walking to it.)
+            const json::Value weights = pr["weights"];
+            auto weight = weights.begin();
+            for (const json::Value s : pr["samples"]) {
+                if (stopped(stop, why)) return false;
                 stack.clear();
-                const json::Value s = samples.at(i);
-                for (size_t k = s.size(); k-- > 0;) stack.push_back(frame(s.at(k).integer()));  // (written root first)
-                const double w = i < weights.size() ? weights.at(i).number(1) : 1;
+                for (const json::Value f : s) stack.push_back(frame(f.integer()));
+                std::ranges::reverse(stack);  // (written root first)
+                double w = 1;
+                if (weight != weights.end()) w = (*weight).number(1), ++weight;
                 p.add(stack, static_cast<u64>(std::llround(w * scale)), thread, name);
             }
         } else if (pr["type"].str() == "evented") {
@@ -1003,6 +1034,7 @@ bool parse_speedscope(std::string text, Profile* out, std::string* why) {
             std::vector<i64> open;
             double last = pr["startValue"].number(0);
             for (const json::Value e : pr["events"]) {
+                if (stopped(stop, why)) return false;
                 const double at = e["at"].number(last);
                 if (!open.empty() && at > last) {
                     stack.clear();
@@ -1079,7 +1111,7 @@ bool read_rocpd(SqlDb& db, std::stop_token stop, Profile* out, std::string* why)
     std::vector<Profile::Frame> frames(2);
     const std::string kernels = "Kernels", copies = "Memory copies", runtime = "ROCm runtime";
     for (u64 r = 0; r < ks->rows(); ++r) {
-        if ((r & 0xfff) == 0 && stop.stop_requested()) return false;
+        if ((r & 0xfff) == 0 && stopped(stop, why)) return false;
         const std::string name = ks->cell(r, 0);
         const double start = number(ks->cell(r, 1)), end = number(ks->cell(r, 2));
         if (!std::isfinite(start) || !std::isfinite(end) || end < start) continue;
@@ -1095,6 +1127,7 @@ bool read_rocpd(SqlDb& db, std::stop_token stop, Profile* out, std::string* why)
     // And each memory copy, on a lane of its own.
     if (auto cs = ask(db, "SELECT name, start, \"end\" FROM memory_copies ORDER BY start", stop, &ignore)) {
         for (u64 r = 0; r < cs->rows(); ++r) {
+            if ((r & 0xfff) == 0 && stopped(stop, why)) return false;
             std::string name = cs->cell(r, 0);
             if (name.starts_with("MEMORY_COPY_")) {  // ("MEMORY_COPY_HOST_TO_DEVICE": "Host to device")
                 name = name.substr(12);
@@ -1131,7 +1164,7 @@ bool read_rocpd(SqlDb& db, std::stop_token stop, Profile* out, std::string* why)
         std::map<std::string, std::vector<Sample>> by_thread;
         bool cut = false;
         for (u64 r = 0; r < ss->rows(); ++r) {
-            if ((r & 0xfff) == 0 && stop.stop_requested()) return false;
+            if ((r & 0xfff) == 0 && stopped(stop, why)) return false;
             const std::string tid = ss->cell(r, 0);
             const double t = number(ss->cell(r, 1));
             std::vector<Sample>& v = by_thread[tid];
@@ -1158,6 +1191,7 @@ bool read_rocpd(SqlDb& db, std::stop_token stop, Profile* out, std::string* why)
             const std::string where = "CPU \xC2\xB7 thread " + tid;
             const u64 l = lane(where);
             for (const Sample& s : samples) {
+                if (stopped(stop, why)) return false;
                 if (s.stack.empty()) continue;
                 stack.clear();
                 for (auto it = s.stack.rbegin(); it != s.stack.rend(); ++it) stack.push_back({it->name, it->module, it->file, it->line});
@@ -1178,7 +1212,7 @@ bool read_profile_file(const std::string& path, std::stop_token stop, Profile* o
         if (is_remote(path)) {
             std::string there;
             std::shared_ptr<Remote> r;
-            for (int waited = 0; !r && waited < 30000 && !stop.stop_requested(); waited += 200) r = remote_for(path, &there, 200);
+            r = remote_for(path, &there, kRemoteWaitMs, stop);
             if (!r) return *why = remote_error(path), false;
             if (r->agent_level() >= 7) {
                 db = SqlDb::on(std::move(r), there, why);
@@ -1196,8 +1230,7 @@ bool read_profile_file(const std::string& path, std::stop_token stop, Profile* o
         return true;
     }
     // Python's that Python reads: cProfile's and line_profiler's, by the
-    // helper, run with the Python where the file is (there, for another
-    // machine's).
+    // helper, run where the file is (there, for another machine's).
     const std::string_view ext = std::string_view(path).substr(std::min(path.size(), path.find_last_of('.') + 1));
     if (ext == "prof" || ext == "pstats" || ext == "cprof" || ext == "lprof") {
         std::string host, there, folder, name;
@@ -1206,11 +1239,13 @@ bool read_profile_file(const std::string& path, std::stop_token stop, Profile* o
         folder = slash == std::string::npos ? "." : path.substr(0, slash ? slash : 1);
         name = path.substr(slash + 1);
         std::string text;
-        const std::string cmd = std::string("sh -c ") + sh_word(kPythonNear) + " sh -c " + sh_word(kPyprofHelper) + " " + sh_word(name);
+        const std::string cmd = kPython + sh_word(kPyprofHelper) + " " + sh_word(name);
         if (fs_kind(path) != 1) return *why = fs_kind(folder) == 2 ? "there is no such file" : "there is no such folder: " + folder, false;
-        if (!fs_run(folder, cmd, &text, 120000) || text.empty())
+        const bool ran = fs_run(folder, cmd, &text, 120'000, stop);
+        if (stopped(stop, why)) return false;
+        if (!ran || text.empty())
             return *why = "Python could not read it (" + std::string(remote ? "on " + host : "here") + "; is python3 installed?)", false;
-        if (!parse_pyprof(text, out, why)) return false;
+        if (!parse_pyprof(text, out, why, stop)) return false;
         if (out->program.empty()) out->program = name;
         if (remote) {
             const std::string prefix = remote_prefix(host);
@@ -1235,9 +1270,11 @@ bool read_profile_file(const std::string& path, std::stop_token stop, Profile* o
         const std::string quoted = sh_quote(there);
         std::string said;
         const std::string dir = path.substr(0, path.find_last_of('/'));
-        if (!fs_run(dir.empty() ? "/" : dir, "tracy-csvexport -u " + quoted, &said, 300'000) || said.empty())
+        const bool ran = fs_run(dir.empty() ? "/" : dir, "tracy-csvexport -u " + quoted, &said, 300'000, stop);
+        if (stopped(stop, why)) return false;
+        if (!ran || said.empty())
             return *why = "tracy-csvexport could not read it (is Tracy's csvexport installed" + (host.empty() ? std::string() : " on " + hop_label(host)) + "?)", false;
-        if (!parse_tracy_csv(said, out, why)) return false;
+        if (!parse_tracy_csv(said, out, why, stop)) return false;
         out->program = std::string(base_of(path));
         return true;
     }
@@ -1252,14 +1289,16 @@ bool read_profile_file(const std::string& path, std::stop_token stop, Profile* o
                                 " -F \"$d/f\" --flamegraph-cost-type peak -M \"$d/m\" >/dev/null 2>&1; [ -s \"$d/f\" ] && cat \"$d/f\" && echo '#blit-massif' && cat \"$d/m\" 2>/dev/null; e=$?; rm -rf \"$d\"; exit $e";
         std::string said;
         const std::string dir = path.substr(0, path.find_last_of('/'));
-        if (!fs_run(dir.empty() ? "/" : dir, cmd, &said, 300'000) || said.empty())
+        const bool ran = fs_run(dir.empty() ? "/" : dir, cmd, &said, 300'000, stop);
+        if (stopped(stop, why)) return false;
+        if (!ran || said.empty())
             return *why = "heaptrack_print could not read it (is heaptrack installed" + (host.empty() ? std::string() : " on " + hop_label(host)) + "?)", false;
         const size_t cut = said.find("#blit-massif\n");
         const std::string_view folded = std::string_view(said).substr(0, cut), massif = cut == std::string::npos ? std::string_view{} : std::string_view(said).substr(cut + 13);
         Profile over_time;
         std::string ignore;
-        if (!massif.empty()) parse_massif(massif, &over_time, &ignore);  // (its heap over time only)
-        if (!parse_collapsed(folded, out, why)) return false;
+        if (!massif.empty()) parse_massif(massif, &over_time, &ignore, stop);  // (its heap over time only)
+        if (!parse_collapsed(folded, out, why, stop)) return false;
         out->heap = std::move(over_time.heap);
         out->heap_unit = over_time.heap_unit;
         out->unit = "bytes";
@@ -1275,11 +1314,11 @@ bool read_profile_file(const std::string& path, std::stop_token stop, Profile* o
     const bool att = path.ends_with(".csv") && text.starts_with("\"CodeObj\",\"Vaddr\",\"Instruction\",\"Hitcount\"");
     if (const size_t at = path.rfind("_pc_sampling_"); att || (at != std::string::npos && path.ends_with(".csv"))) {
         if (att) {
-            if (!parse_thread_trace_stats(std::move(text), out, why)) return false;
+            if (!parse_thread_trace_stats(std::move(text), out, why, stop)) return false;
         } else {
             std::string kernels, ignore;
             (void)fs_read_whole(path.substr(0, at) + "_kernel_trace.csv", &kernels, &ignore, kFileMost, stop);  // (not there: left empty, which is said below)
-            if (!parse_pc_samples(std::move(text), std::move(kernels), out, why)) return false;
+            if (!parse_pc_samples(std::move(text), std::move(kernels), out, why, stop)) return false;
         }
         if (out->program.empty()) out->program = std::string(base_of(path));
         // (another machine's samples: their source files are that machine's)
@@ -1301,17 +1340,17 @@ bool read_profile_file(const std::string& path, std::stop_token stop, Profile* o
     const std::string_view t = trim(text);
     // Valgrind's: massif's heap snapshots, callgrind's call graph.
     if (t.starts_with("desc:") && t.find("\nsnapshot=") != std::string_view::npos) {
-        const bool ok = parse_massif(t, out, why);
+        const bool ok = parse_massif(t, out, why, stop);
         if (ok && out->program.empty()) out->program = std::string(base_of(path));
         return ok;
     }
     if (t.starts_with("# callgrind format") || ((t.starts_with("version:") || t.starts_with("creator:")) && t.find("\nevents:") != std::string_view::npos)) {
-        const bool ok = parse_callgrind(t, out, why);
+        const bool ok = parse_callgrind(t, out, why, stop);
         if (ok && out->program.empty()) out->program = std::string(base_of(path));
         return ok;
     }
     if (t.starts_with("name,src_file,src_line,ns_since_start")) {  // (tracy-csvexport -u's)
-        const bool ok = parse_tracy_csv(t, out, why);
+        const bool ok = parse_tracy_csv(t, out, why, stop);
         if (ok && out->program.empty()) out->program = std::string(base_of(path));
         return ok;
     }
@@ -1328,23 +1367,25 @@ bool read_profile_file(const std::string& path, std::stop_token stop, Profile* o
     }
     if (t.starts_with('{')) {
         if (t.substr(0, 64).find("\"blit_matlab_profile\"") != std::string_view::npos) {
-            const bool ok = parse_matlab_profile(t, out, why);
+            const bool ok = parse_matlab_profile(t, out, why, stop);
             if (ok && out->program.empty()) out->program = std::string(base_of(path));
             return ok;
         }
         if (t.find("\"blit_profile\"") != std::string_view::npos) return Profile::from_json(text, out, why);
-        if (t.find("\"elapsed_time_sec\"") != std::string_view::npos && t.find("\"files\"") != std::string_view::npos) return parse_scalene(std::move(text), out, why);
-        const bool ok = parse_speedscope(std::move(text), out, why);
+        if (t.find("\"elapsed_time_sec\"") != std::string_view::npos && t.find("\"files\"") != std::string_view::npos) return parse_scalene(std::move(text), out, why, stop);
+        const bool ok = parse_speedscope(std::move(text), out, why, stop);
         if (ok && out->program.empty()) out->program = std::string(base_of(path));
         return ok;
     }
     std::string not_collapsed;
-    if (parse_collapsed(t, out, &not_collapsed)) {
+    if (parse_collapsed(t, out, &not_collapsed, stop)) {
         out->program = std::string(base_of(path));
         return true;
     }
+    if (stopped(stop, why)) return false;
     *out = Profile{};
-    if (parse_perf_script(t, {}, out, why) && out->samples && out->funcs.size() > 1) return true;  // (a sample with a frame: perf script reads any line as a sample)
+    if (parse_perf_script(t, {}, out, why, 1, nullptr, stop) && out->samples && out->funcs.size() > 1) return true;  // (a sample with a frame: perf script reads any line as a sample)
+    if (stopped(stop, why)) return false;
     *out = Profile{};
     *why = "not a profile this reader knows (rocpd, speedscope, collapsed stacks, perf script, cProfile, line_profiler, Scalene, blit's own)";
     return false;
@@ -1357,7 +1398,7 @@ const char kPyprofHelper[] = R"PY(# blit's reader of Python's profiles that only
 # (pstats, marshal) and line_profiler's .lprof (a pickle). Writes one line
 # of JSON for blit (profread.cpp): its frames (name, file, line) and its
 # stacks (frame numbers, the outermost first) each with its weight in ns.
-import json, marshal, os, pickle, sys
+import collections, json, marshal, os, pickle, sys
 
 path = sys.argv[1]
 here = os.path.dirname(os.path.abspath(path))
@@ -1394,12 +1435,19 @@ class Stats:  # (line_profiler's LineStats, read without line_profiler)
         self.__dict__.update(state if isinstance(state, dict) else state[1] if isinstance(state, tuple) and len(state) > 1 and isinstance(state[1], dict) else {})
 
 
+# What a LineStats is made of: plain values and the containers of them,
+# each by its name. Nothing else a pickle asks for is given to it, whatever
+# module it is in.
+PLAIN = {("builtins", t.__name__): t for t in (bool, int, float, complex, str, bytes, bytearray, list, dict, tuple, set, frozenset, object)}
+PLAIN.update({("collections", t.__name__): t for t in (collections.OrderedDict, collections.defaultdict)})
+
+
 class Reader(pickle.Unpickler):
     def find_class(self, module, name):
-        if module.startswith("line_profiler") and name == "LineStats":
+        if module.split(".")[0] == "line_profiler" and name == "LineStats":
             return Stats
-        if module in ("builtins", "copyreg", "collections", "_codecs"):
-            return super().find_class(module, name)
+        if (module, name) in PLAIN:
+            return PLAIN[module, name]
         raise pickle.UnpicklingError("not line_profiler's: %s.%s" % (module, name))
 
 

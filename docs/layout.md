@@ -346,7 +346,7 @@ the editor (blit), but App: the engines, models and views its features use, the 
 - `conread.cpp`: Constraint files read into what constraints.hpp keeps
 - `constraints.cpp, constraints.hpp`: An FPGA design's constraints, linked to what they are of
 - `containers.cpp, containers.hpp`: What docker and podman say of their containers, read (appcontainers.cpp asks and shows it)
-- `coredumps.cpp, coredumps.hpp`: The cores systemd keeps, as coredumpctl lists them (appcpp.cpp offers to debug one).
+- `coredumps.cpp, coredumps.hpp`: The cores systemd keeps, as coredumpctl lists them (appcpp.cpp offers to debug one), and those blit has it write out for a debugger to read.
 - `corereg.cpp, corereg.hpp`: A board's core, decoded (milestone 18)
 - `coretrace.cpp, coretrace.hpp`: A processor's instructions as a simulation's dump shows them (docs/hdl.md, "Custom instructions" and "Interrupt latency")
 - `coroframe.cpp, coroframe.hpp`: What a C++ coroutine keeps in its frame, and why
@@ -545,6 +545,7 @@ the editor (blit), but App: the engines, models and views its features use, the 
 - `linktab.cpp, linktab.hpp`: A board's stream as a tab (the embedded design's E6)
 - `lintwaive.cpp, lintwaive.hpp`: A Verilator warning waived
 - `littests.cpp, littests.hpp`: lit's tests for the Tests tab (LLVM's test runner, and that of projects built on LLVM or that took it up)
+- `livelook.cpp, livelook.hpp`: What a live tab (the Machine tab's figures, the containers') is kept up to date by
 - `livewatch.cpp, livewatch.hpp`: Live watch (milestone 18, the embedded design's E14)
 - `localenvs.cpp, localenvs.hpp`: The Linux environments on a machine beside its containers, for the containers tab (appcontainers.cpp)
 - `lockorder.cpp, lockorder.hpp`: The order a program's threads take its locks in, recorded while it runs under the debugger
@@ -687,6 +688,7 @@ the editor (blit), but App: the engines, models and views its features use, the 
 - `probemem.cpp, probemem.hpp`: A running board's memory read and written through its debug probe, over a connection that stays open
 - `probes.cpp, probes.hpp`: What a USB device is, to someone who works on boards
 - `probeserver.cpp, probeserver.hpp`: The server through which a board's debug probe gives its memory (probemem.hpp), by the board's debug preset
+- `proflanes.cpp, proflanes.hpp`: The Profile tab's lanes and rows, worked out from its profile
 - `profnames.cpp, profnames.hpp`: A profile's function names as the profiler shows them (appprofile.cpp)
 - `profread.cpp, profread.hpp`: Profiles made elsewhere, read into blit's (profile.hpp), so that the Profile tab's flame graph, bottom-up, callers and callees, timeline and Compare work on...
 - `project.cpp, project.hpp`: New projects: a kind (a CMake project, a Python package ...), the choices it offers (the language standard, what is built, the libraries it uses, tests, pres...

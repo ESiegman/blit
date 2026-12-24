@@ -580,7 +580,9 @@ folder is read by lldb-dap as it starts (its `initCommands`), and a
 `.gdbinit` there by gdb before the program runs: breakpoints, settings and
 pretty printers of the project's own. Their commands can run any program
 (`shell`, `python`, `script`), so only in a folder you trust: in one you
-have not, F5 asks first, showing them, and Not now debugs without them.
+have not, F5 asks first, showing all of them, and Not now debugs without
+them. Files too long to show in full are left out, and blit says so: read
+them, then "Trust this folder" lets them run.
 
 ### Watches opened
 

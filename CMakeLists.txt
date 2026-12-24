@@ -1028,6 +1028,18 @@ if(BLIT_DEV)
   add_executable(blit_coredumps_test tests/coredumps_test.cpp src/editor/coredumps.cpp)
   target_link_libraries(blit_coredumps_test PRIVATE blit_core)
   add_test(NAME coredumps COMMAND blit_coredumps_test)
+  # The Profile tab's lanes and rows (tests/proflanes_test.cpp).
+  add_executable(blit_proflanes_test tests/proflanes_test.cpp src/editor/proflanes.cpp)
+  target_link_libraries(blit_proflanes_test PRIVATE blit_core)
+  add_test(NAME proflanes COMMAND blit_proflanes_test)
+  # What keeps a live tab up to date (tests/livelook_test.cpp).
+  add_executable(blit_livelook_test tests/livelook_test.cpp src/editor/livelook.cpp)
+  target_link_libraries(blit_livelook_test PRIVATE blit_base)
+  add_test(NAME livelook COMMAND blit_livelook_test)
+  # A debugger's bytes as typed values (tests/memview_test.cpp).
+  add_executable(blit_memview_test tests/memview_test.cpp)
+  target_link_libraries(blit_memview_test PRIVATE blit_core)
+  add_test(NAME memview COMMAND blit_memview_test)
   # A profile's function names, short, tidied and bare (tests/profnames_test.cpp).
   add_executable(blit_profnames_test tests/profnames_test.cpp src/editor/profnames.cpp)
   target_link_libraries(blit_profnames_test PRIVATE blit_core)

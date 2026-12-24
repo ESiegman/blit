@@ -338,3 +338,13 @@ def test_on_another_machine(t):
     got = run(t, "remotewait;frame;tablewait;frame;tabledump;key:j;tablewait;tabledump;tabledump:db;key:4;frame;tablewait;frame;tablewait;tabledump:roof", "ssh://box" + T + "/work/rocprof_compute_vadd.db")
     t.check("another machine's analysis, asked there: the kernels, a kernel's values, the roofline", " ;; ".join(l.split(" | ")[5] if l.startswith("compute") else l.split(" | first mark")[0].split(" | ")[0] for l in got.split(" ;; ")),
             "kernel All kernels ;; kernel vector_add ;; database: asked there ;; roofline x 0.01..1000 y 43.01..490k")
+
+
+def test_a_pane_a_few_rows_high(t):
+    # The kernels' and the blocks' lists in a pane shorter than its heading
+    # and theirs: what fits is drawn, and nothing past it.
+    t.init(INIT)
+    p = make_analysis(t.path("rocprof_compute_vadd.db"))
+    for high in (100, 130, 160, 190, 220, 260):
+        got = run(t, "tablewait;frame;key:j;frame;key:Tab;key:j;frame;key:4;frame;tabledump:kernels", p, size="1000x%d" % high)
+        t.check("a window %d high" % high, got.startswith("All kernels 4 ") or got, True)

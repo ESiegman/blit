@@ -5660,6 +5660,21 @@ void profile_test() {
         std::string err;
         check(!blit::parse_perf_script("", "", &p, &err) && !err.empty(), "perf: nothing recorded is an error");
         check(!blit::parse_xctrace("<trace-query-result></trace-query-result>", "", &p, &err), "xctrace: nothing recorded is an error");
+        // Asked to stop, each reader stops: it gives no profile.
+        std::stop_source stop;
+        stop.request_stop();
+        auto stopped = [&](const char* what, auto&& read) {
+            blit::Profile q;
+            std::string why;
+            check(!read(&q, &why) && why == "Stopped" && q.samples == 0, std::string(what) + ": stopped (" + why + ")");
+        };
+        stopped("perf", [&](blit::Profile* q, std::string* why) { return blit::parse_perf_script(slurp("perf-script.txt"), "", q, why, 1, nullptr, stop.get_token()); });
+        stopped("xctrace", [&](blit::Profile* q, std::string* why) { return blit::parse_xctrace(slurp("xctrace-time-profile.xml"), "", q, why, nullptr, stop.get_token()); });
+        stopped("allocations", [&](blit::Profile* q, std::string* why) {
+            blit::Profile held;
+            return blit::parse_alloc("blit-alloc 1\nrate 1\ns 16 16 1 1000\ntotal 16 1\n", {}, q, &held, why, stop.get_token());
+        });
+        check(blit::perf_waits_as_samples(slurp("perf-waits.txt"), stop.get_token()).empty(), "perf's waits: stopped");
     }
     if (failures) std::exit(1);
 #endif

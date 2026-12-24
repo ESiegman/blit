@@ -21,6 +21,7 @@ import sqlite3
 import json
 import struct
 import subprocess
+import sys
 
 INIT = "blit.opt.lsp.enabled = false\nblit.opt.git.enabled = false\nblit.opt.editor.modal = false\n"
 
@@ -134,6 +135,24 @@ def test_containers_by_podman(t):
 def looks(line):
     m = re.search(r"\| (\d+) looks? \|", line)
     return int(m.group(1)) if m else -1
+
+
+def test_processes_with_lines_in_their_commands(t):
+    # Processes whose arguments hold new lines (python3 -c with a script): one
+    # line each still, so a process's line is the one its keys act on, with
+    # another such above it. (Busy, to be among the ones shown.)
+    t.init(INIT)
+    x = t.write("x.txt", "x\n")
+    procs = [subprocess.Popen([sys.executable, "-c", "a = %d\nb = 2\nwhile a:\n    pass\n" % n], stdin=subprocess.DEVNULL) for n in (1, 2)]
+    try:
+        got = t.once("command:Show the machine;machinewait:3;" + ";".join("machinedump:go:%d;docdump:0" % p.pid for p in procs), x)
+        for n, p in enumerate(procs, 1):
+            line = [l for l in got if "a = %d b = 2 while a:" % n in l]
+            t.check("the process's own line, its command on it", bool(line) and re.search(r"\b%d\b" % p.pid, line[0]) is not None or got, True)
+    finally:
+        for p in procs:
+            p.kill()
+            p.wait()
 
 
 def test_machine(t):

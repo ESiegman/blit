@@ -113,6 +113,8 @@ public:
 
     // A core dump debugged with its program.
     virtual void debug_core(const std::string& program, const std::string& core) = 0;
+    // The same for one systemd keeps, of that process on `dir`'s machine.
+    virtual void debug_core_kept(const std::string& dir, const std::string& exe, i64 pid) = 0;
 
     // The folder worked in changed: what Debug ran in the last one forgotten.
     virtual void debug_forget(const std::string& was, const std::string& now) = 0;

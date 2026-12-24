@@ -635,11 +635,11 @@ int remote_askpass(const char* socket_path, const char* prompt) {
     return ok ? 0 : 1;
 }
 
-std::shared_ptr<Remote> remote_for(std::string_view path, std::string* there, int wait_ms) {
+std::shared_ptr<Remote> remote_for(std::string_view path, std::string* there, int wait_ms, std::stop_token stop) {
     std::string host;
     if (!split_remote(path, &host, there)) return nullptr;
     std::shared_ptr<Remote> r = Remote::get(host);
-    if (r->state() == Remote::kReady || (wait_ms > 0 && r->wait_ready(wait_ms))) return r;
+    if (r->state() == Remote::kReady || (wait_ms > 0 && r->wait_ready(wait_ms, std::move(stop)))) return r;
     return nullptr;
 }
 
@@ -2302,13 +2302,13 @@ bool Remote::stop_agent() {
 
 // Ready, or (while it is being made again by itself, and the next try is
 // soon) once it is back: a save just after a drop waits for that.
-bool Remote::wait_ready(int ms) {
+bool Remote::wait_ready(int ms, std::stop_token stop) {
     Impl& m = *impl_;
     const u64 until = now_ns() + static_cast<u64>(std::max(ms, 0)) * 1'000'000;
     std::unique_lock lock(m.mu);
     for (;;) {
         if (m.up && m.state == kReady) return true;
-        if (m.closing || !m.coming_locked() || now_ns() >= until) return false;
+        if (m.closing || !m.coming_locked() || stop.stop_requested() || now_ns() >= until) return false;
         m.cv.wait_for(lock, std::chrono::nanoseconds(std::min<u64>(until - now_ns(), 100'000'000)));
     }
 }

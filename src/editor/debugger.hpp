@@ -41,6 +41,7 @@ struct ScriptDebugger;
 struct GridSpec;
 struct TextBox;
 struct VecRegs;     // (vecregs.hpp)
+struct WrittenCore;  // (coredumps.hpp)
 class LogBook;      // (logpoints.hpp)
 class LockRecord;   // (lockorder.hpp)
 namespace json {
@@ -447,7 +448,8 @@ public:
     void debug_freeze_toggle();    // the other threads held while the one shown steps or goes on
     void debug_sanitizer_toggle(); // a stop at a sanitizer's report (ASan, UBSan, TSan), before the program goes on or dies
     void debug_core(const std::string& program, const std::string& core);  // (a program's core, or a board's dump: program "" for the one it is of)
-    void debug_core_open(const std::string& program, const std::string& core);
+    void debug_core_open(const std::string& program, const std::string& core, std::shared_ptr<const WrittenCore> written = {});
+    void debug_core_kept(const std::string& dir, const std::string& exe, i64 pid);  // (one systemd keeps: written out, then debugged)
     void debug_core_look(const std::string& file, std::function<void(bool dump)> then);
     void debug_dump(const std::string& program, const std::string& file);
     void debug_dump_open(const std::string& program, const std::string& elf, const std::string& file, const std::string& here, std::shared_ptr<const DumpImage> dump);

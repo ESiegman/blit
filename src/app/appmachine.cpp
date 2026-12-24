@@ -31,13 +31,11 @@
 #include <sys/statvfs.h>
 
 #include <algorithm>
-#include <atomic>
 #include <cctype>
 #include <cerrno>
 #include <cmath>
 #include <cstdlib>
 #include <cstring>
-#include <condition_variable>
 #include <deque>
 #include <mutex>
 #include <set>
@@ -50,6 +48,7 @@
 #include "frame.hpp"
 #include "gpusample.hpp"
 #include "holders.hpp"
+#include "livelook.hpp"
 #include "missing.hpp"
 #include "remote.hpp"
 #include "sample.hpp"
@@ -126,6 +125,13 @@ void gpu_look_read(const std::string& out, std::vector<GpuStat>* gpus, std::vect
     if (mark != std::string::npos) read_amd_smi_process(std::string_view(out).substr(mark + 14), procs);
 }
 
+// Text as one line: what would end it, or move about in it, a space.
+std::string one_line(std::string s) {
+    for (char& c : s)
+        if (static_cast<u8>(c) < 0x20 || c == 0x7f) c = ' ';
+    return s;
+}
+
 std::string pct_text(double p) {
     char b[16];
     std::snprintf(b, sizeof b, "%3.0f%%", p);
@@ -170,19 +176,7 @@ struct MachineTab {
     };
     std::vector<Meter> meters;
     u32 count = 0;  // (a count typed before K: 9 is SIGKILL)
-    std::atomic<bool> on_show{false};
-    std::mutex mu;
-    std::condition_variable cv;
-    bool stop = false;
-    std::thread th;
-    ~MachineTab() {
-        {
-            std::lock_guard lock(mu);
-            stop = true;
-        }
-        cv.notify_all();
-        if (th.joinable()) th.join();
-    }
+    LiveLook live;  // (looked at once a second, while it is on show)
 };
 
 struct MachineFeature::MachineUi {
@@ -250,44 +244,27 @@ void MachineFeature::open(const std::string& host) {
     ui->first.insert(d->id);
     fill(*d);
     const u64 doc = d->id;
-    MachineTab* raw = t.get();
-    t->on_show = true;  // (it is in front now: its first look at once)
-    t->th = std::thread([ui, doc, host, raw] {
-        bool first = true;
-        u64 gpu_turn = 0;
-        for (;;) {
-            if (!first) {
-                std::unique_lock lock(raw->mu);
-                raw->cv.wait_for(lock, std::chrono::seconds(1), [&] { return raw->stop; });
-                if (raw->stop) return;
-            } else {
-                std::lock_guard lock(raw->mu);
-                if (raw->stop) return;
-            }
-            first = false;
-            if (!raw->on_show.load()) continue;
-            MachineUi::Came c;
-            c.doc = doc;
-            if (host.empty()) {
-                if (!machine_sample(kMost, &c.s, &c.why) && c.why.empty()) c.why = "it could not be looked at";
-            } else {
-                std::string there;
-                const std::shared_ptr<Remote> r = remote_for(remote_prefix(host) + "/", &there, kRemoteWaitMs);
-                if (!r) c.why = remote_error(remote_prefix(host) + "/");
-                else if (!r->sample(kMost, &c.s, &c.why) && c.why.empty()) c.why = "it could not be looked at";
-            }
-            // (The GPUs every other look: amd-smi takes a moment.)
-            if (gpu_turn++ % 2 == 0) {
-                std::string out, err, why;
-                int code = 0;
-                std::stop_source never;
-                if (engine_capture(host, {"sh", "-c", gpu_look_script()}, {}, 15'000, never.get_token(), &out, &err, &code, &why)) {
-                    c.gpu = true;
-                    gpu_look_read(out, &c.gpus, &c.gpu_procs, &c.gpu_from);
-                }
-            }
-            ui->post(std::move(c));
+    t->live.start(std::chrono::seconds(1), true, [ui, doc, host, gpu_turn = u64{0}](std::stop_token stop) mutable {
+        MachineUi::Came c;
+        c.doc = doc;
+        if (host.empty()) {
+            if (!machine_sample(kMost, &c.s, &c.why) && c.why.empty()) c.why = "it could not be looked at";
+        } else {
+            std::string there;
+            const std::shared_ptr<Remote> r = remote_for(remote_prefix(host) + "/", &there, kRemoteWaitMs, stop);
+            if (!r) c.why = remote_error(remote_prefix(host) + "/");
+            else if (!r->sample(kMost, &c.s, &c.why) && c.why.empty()) c.why = "it could not be looked at";
         }
+        // (The GPUs every other look: amd-smi takes a moment.)
+        if (gpu_turn++ % 2 == 0) {
+            std::string out, err, why;
+            int code = 0;
+            if (engine_capture(host, {"sh", "-c", gpu_look_script()}, {}, 15'000, stop, &out, &err, &code, &why)) {
+                c.gpu = true;
+                gpu_look_read(out, &c.gpus, &c.gpu_procs, &c.gpu_from);
+            }
+        }
+        if (!stop.stop_requested()) ui->post(std::move(c));
     });
 }
 
@@ -379,10 +356,13 @@ void MachineFeature::fill(Doc& d) {
         }
         return out + after;
     };
+    // (One line, whatever is in it: a program may name itself, and its
+    // arguments, with new lines in them, and K acts on the line it is on.)
     auto put = [&](const std::string& line, u8 st, MachineTab::Row row = {}) {
         off.push_back(static_cast<u32>(text.size()));
         style.push_back(st);
-        text += line + "\n";
+        text += one_line(line) + "\n";
+        row.command = one_line(row.command);
         t.lines.push_back(std::move(row));
     };
     // (Who holds what was asked, at the top: before the first look too.)
@@ -674,9 +654,7 @@ void MachineFeature::shown() {
     const bool window = session_.window_shown();
     layout_.each_tab([&](Doc& d, bool in_front) {
         if (!d.machine) return;
-        const bool on = window && in_front;
-        if (on && !d.machine->on_show.exchange(on)) d.machine->cv.notify_all();
-        d.machine->on_show = on;
+        d.machine->live.show(window && in_front);
     });
 }
 

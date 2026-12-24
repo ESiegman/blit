@@ -944,3 +944,24 @@ def test_known_vulnerable_packages(t):
     out = t.once("workdir:%s;frame;command:Check the packages for known vulnerabilities;messagewait:installed" % P, P + "/requirements.txt", env=env)
     t.check("neither installed", [l for l in out if l.startswith("blit: Neither")],
             ["blit: Neither osv-scanner nor pip-audit is installed (brew install osv-scanner, or pip install pip-audit for Python's packages)"])
+
+
+def test_cython_is_the_projects(t):
+    # cython -a by the project's own environment (its cython beside its
+    # Python), once the folder is trusted; until then the PATH's. Run in
+    # blit's own folder, so a module beside the .pyx is not what it imports.
+    setup(t)
+    P = t.path("c")
+    venv(t, P + "/.venv", "3.99.1")
+    fake = '#!/bin/sh\necho "%s in $PWD" >>"' + t.path("cythons") + '"\nwhile [ $# -gt 1 ]; do [ "$1" = -o ] && echo "<pre>nothing</pre>" >"${2%%.c}.html"; shift; done\n'
+    t.write("c/.venv/bin/cython", fake % "the project's", mode=0o755)
+    t.write("bin/cython", fake % "the PATH's", mode=0o755)
+    x = t.write("c/fast.pyx", "def f(int x):\n    return x\n")
+    env = {"PATH": t.path("bin") + os.pathsep + os.environ["PATH"]}
+    go = "workdir:%s;frame;command:Annotate the Cython file (cython -a);messagewait:every line is C" % P
+    for trusted, whose in (("0", "the project's"), (None, "the PATH's")):
+        got = run(t, go, x, env=dict(env, BLIT_TRUST_PROJECTS=trusted))
+        t.check("trusted: annotated" if trusted else "not trusted: too", "fast.pyx: every line is C" in got or got, True)
+        with open(t.path("cythons")) as f:
+            who, where = f.read().splitlines()[-1].split(" in ")
+        t.check("by %s, not in the project's folder" % whose, [who, where.startswith(t.path("cache") + "/")], [whose, True])

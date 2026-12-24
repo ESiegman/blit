@@ -939,6 +939,7 @@ struct App::Lent final : AppCore {
     void open_table_file(const std::string& path, Pane* in, size_t in_at, std::string* bytes) override { app.tables().open(path, in, in_at, bytes); }
     void take_profile(std::shared_ptr<Profile> p) override { app.profiling().prof_take_profile(std::move(p)); }
     void debug_core(const std::string& program, const std::string& core) override { app.dbg().debug_core(program, core); }
+    void debug_core_kept(const std::string& dir, const std::string& exe, i64 pid) override { app.dbg().debug_core_kept(dir, exe, pid); }
     void remarks_kept(std::shared_ptr<const std::vector<std::pair<std::string, Remark>>> kept) override { app.remarks_kept_ = std::move(kept); }
     void save_in_pane_of(const Doc* d) override {
         Pane* const keep = app.pane_;
@@ -2460,9 +2461,9 @@ struct App::Features {
     CallOrderFeature call_order{core, core, core, core, core};
     PyConsoleFeature py_vars{core, core, core, core, core, core, core};
     SlxFeature slx{core, core, core, core, core};
-    CythonFeature cython{core, core, core, core};
+    CythonFeature cython{core, core, core, core, core};
     VulnsFeature vulns{core, core, core, core};
-    ArrayCmpFeature array_cmp{core, core, core, core};
+    ArrayCmpFeature array_cmp{core, core, core, core, core};
     PgoFeature pgo{core, core, core, core, core};
     HlsFeature hls{core, core, core, core, core, core};
     GhActionsFeature gh_actions{core, core, core, core};

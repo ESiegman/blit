@@ -72,11 +72,16 @@ std::vector<CythonLine> cython_annotation(std::string_view html) {
     return out;
 }
 
-std::string cython_command(const std::string& source, std::string_view text, const std::string& out_c) {
+std::string cython_command(const std::string& python, const std::string& source, std::string_view text, const std::string& out_c) {
     const bool cpp = text.find("# distutils: language = c++") != std::string_view::npos || text.find("# distutils: language=c++") != std::string_view::npos;
-    return "if [ -x .venv/bin/cython ]; then C=.venv/bin/cython; elif command -v cython >/dev/null 2>&1; then C=cython; "
-           "elif python3 -c 'import Cython' 2>/dev/null; then C='python3 -m cython'; else echo 'Cython is not installed (pip install cython)' >&2; exit 127; fi; "
-           "$C -a" + std::string(cpp ? " --cplus" : "") + " -o " + sh_quote(out_c) + " " + sh_quote(source);
+    std::string which;
+    if (const size_t slash = python.rfind('/'); slash != std::string::npos) {
+        const std::string beside = sh_quote(python.substr(0, slash) + "/cython"), py = sh_quote(python);
+        which = "if [ -x " + beside + " ]; then set -- " + beside + "; elif " + py + " -c 'import Cython' 2>/dev/null; then set -- " + py + " -m cython; el";
+    }
+    return which + "if command -v cython >/dev/null 2>&1; then set -- cython; elif python3 -c 'import Cython' 2>/dev/null; then set -- python3 -m cython; "
+           "else echo 'Cython is not installed (pip install cython)' >&2; exit 127; fi; "
+           "\"$@\" -a" + std::string(cpp ? " --cplus" : "") + " -o " + sh_quote(out_c) + " " + sh_quote(source);
 }
 
 std::string cython_markdown(const std::vector<CythonLine>& lines, const std::string& name, const std::string& path) {
