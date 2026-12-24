@@ -54,7 +54,7 @@ ValueHover NumberFeature::hover(u64 off) const {
     std::string text;
     u64 start = 0;
     DecodedValue v;
-    if (!line_at(d.ed, off, &text, &start) || off - start >= text.size() || !value_decode(text, static_cast<size_t>(off - start), ask_of(docs_.front_language(), false), &v)) return {};
+    if (!line_at(d.ed, off, &text, &start) || off - start >= text.size() || !value_decode(text, static_cast<size_t>(off - start), ask_of(docs_.code_language(), false), &v)) return {};
     ValueHover out{start + v.start, start + v.end, {}};
     for (ValueRow& r : v.rows) out.rows.push_back({std::move(r.text), d.read_only ? -2 : r.form, r.muted});
     return out;
@@ -69,7 +69,7 @@ void NumberFeature::edit(u64 off, int form) {
     u64 start = 0;
     DecodedValue v;
     if (!line_at(d.ed, off, &text, &start)) return status_.notify("This line is too long to look for a value in");
-    if (!value_decode(text, static_cast<size_t>(off - start), ask_of(docs_.front_language(), true), &v)) return status_.notify("No number, Base64 or JWT at the cursor");
+    if (!value_decode(text, static_cast<size_t>(off - start), ask_of(docs_.code_language(), true), &v)) return status_.notify("No number, Base64 or JWT at the cursor");
     const u64 doc = d.id, revision = d.ed.revision();
     if (form >= 0) return form_typed(doc, revision, off, form);
     // (Its values beside the names, not in them: a row chosen is kept for
@@ -88,7 +88,7 @@ void NumberFeature::form_typed(u64 doc, u64 revision, u64 off, int form) {
     const auto read = [this, doc, revision, off](std::string* text, u64* start, DecodedValue* v, ValueAsk* ask) -> Doc* {
         Doc* d = docs_.find_doc(doc);
         if (!d || d != docs_.front_doc() || d->read_only || d->ed.revision() != revision) return nullptr;
-        *ask = ask_of(docs_.front_language(), true);
+        *ask = ask_of(docs_.code_language(), true);
         return line_at(d->ed, off, text, start) && value_decode(*text, static_cast<size_t>(off - *start), *ask, v) ? d : nullptr;
     };
     std::string text;
@@ -121,7 +121,7 @@ void NumberFeature::cycle() {
     const u64 cur = ed.cursor(), line = ed.buf.line_of(cur), ls = ed.buf.line_start(line), le = ed.line_end(line);
     const std::string text = ed.buf.text(ls, le - ls);
     NumberLit n;
-    const bool c = c_like(docs_.front_language());
+    const bool c = c_like(docs_.code_language());
     // (At the cursor; else the first one after it on the line, as Ctrl-A finds one.)
     bool found = number_at(text, static_cast<size_t>(cur - ls), &n, c);
     for (size_t at = static_cast<size_t>(cur - ls); !found && at < text.size(); ++at)

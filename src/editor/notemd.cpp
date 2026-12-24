@@ -837,6 +837,24 @@ std::string note_cell_code(std::string_view text, const NoteCell& cell) {
     return out;
 }
 
+std::vector<u32> note_cell_cuts(std::string_view text, const NoteCell& cell) {
+    std::vector<u32> out;
+    std::string_view code = text.substr(std::min<size_t>(cell.from, text.size()), cell.to - cell.from);
+    for (u32 line = cell.line + 1; line < cell.end - (cell.closed ? 1 : 0); ++line) {
+        const size_t nl = code.find('\n');
+        const std::string_view l = code.substr(0, nl);
+        code = nl == kNone ? std::string_view() : code.substr(nl + 1);
+        size_t at = 0;
+        quote_marks(l, cell.quote, 3 + cell.indent, &at);
+        for (u32 col = 0; at < l.size() && (l[at] == ' ' || l[at] == '\t'); ++at) {
+            col += l[at] == ' ' ? 1 : 4 - col % 4;
+            if (col > cell.indent) break;
+        }
+        out.push_back(static_cast<u32>(at));
+    }
+    return out;
+}
+
 bool note_file(std::string_view path) {
     const std::string_view name = path_base(path);
     return name.size() > 3 && name[0] != '.' && str_lower(name.substr(name.size() - 3)) == ".md";

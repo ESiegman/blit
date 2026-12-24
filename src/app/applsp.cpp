@@ -68,6 +68,8 @@
 #include "fsio.hpp"
 #include "grammars.hpp"
 #include "json.hpp"
+#include "notecells.hpp"
+#include "notemd.hpp"
 #include "look.hpp"
 #include "refactorplan.hpp"
 #include "missing.hpp"
@@ -268,9 +270,10 @@ std::string program_of(const LspServer& s) {
 // Why a key that asks the language server for something (completion,
 // hover, definition) got nothing, in words for the bottom line: the server
 // that would serve the file and what keeps it, where that is known.
-std::string why_no_server(const Config& cfg, const Lsp& lsp, bool following, const std::vector<std::string>& failed, const Doc& d, const std::vector<LspServer>& servers) {
+// (`cell`: the language of the note's cell the cursor is in, "" for a file.)
+std::string why_no_server(const Config& cfg, const Lsp& lsp, bool following, const std::vector<std::string>& failed, const Doc& d, const std::vector<LspServer>& servers, const std::string& cell) {
     if (following && lsp.attached() && !lsp.ready()) return lsp.server_name() + " is still starting";
-    const std::string why = "No language server for this file: ";
+    const std::string why = cell.empty() ? "No language server for this file: " : "No language server for this cell: ";
     if (!cfg.lsp) return why + "language servers are off (lsp.enabled in Settings)";
     if (const Lsp::Down* down = lsp.down_of(d.id)) {
         if (!down->crashed) return why + down->shown + " would not start (Restart this file's language server tries it again)";
@@ -283,7 +286,8 @@ std::string why_no_server(const Config& cfg, const Lsp& lsp, bool following, con
     char head[128];
     const u64 n = d.ed.buf.read(0, head, sizeof head);
     const std::string_view first(head, static_cast<size_t>(std::min<u64>(n, std::string_view(head, n).find('\n'))));
-    const std::string lang = lsp_language(Syntax::language_for(d.ed.path, first, cfg.grammars));
+    if (!cell.empty() && !lsp.has_cells(d.id)) return why + "only a note's cells have one (notes.folder in Settings)";
+    const std::string lang = lsp_language(cell.empty() ? Syntax::language_for(d.ed.path, first, cfg.grammars) : cell == "text" ? std::string() : cell);
     if (lang.empty()) return why + "its language is not one blit knows";
     const LspServer *missing = nullptr, *broke = nullptr;
     for (const LspServer& s : servers) {
@@ -711,6 +715,7 @@ void LspFeature::lsp_forget_failed(const std::string& suffix) {
     if (!assist_) return;
     std::erase_if(assist_->failed, [&](const std::string& n) { return n.ends_with(suffix); });
     assist_->tried.clear();
+    lsp_->forgive_cells();
 }
 
 // Every tab whose text a server could have gets its document opened on one
@@ -773,12 +778,14 @@ void LspFeature::lsp_reconcile() {
             // (A large file, or one with a very long line: none until allowed, appbigfile.cpp.)
             const bool wanted = server_text(d) && !d.loading && !d.ed.path.empty() &&
                                 (d.large_allowed || (!d.large && static_cast<double>(d.ed.buf.size()) <= most));
+            cells_reconcile(d, wanted, extras.empty(), list_of);
             if (const std::string* as = lsp_->opened_as(d.id)) {
                 if (wanted && *as == d.ed.path) {
                     lsp_->refresh(d.id);  // (read again from disk meanwhile: sent again)
                     continue;
                 }
                 lsp_->close_doc(d.id);
+                if (wanted) cells_reconcile(d, wanted, extras.empty(), list_of);  // (its cells closed with it)
             }
             if (!wanted) continue;
             if (std::ranges::any_of(a.tried, [&](const auto& t) { return t.first == d.id && t.second == d.ed.path; })) continue;
@@ -806,29 +813,62 @@ void LspFeature::lsp_reconcile() {
             }
             a.tried.push_back({d.id, d.ed.path});
             // None taken here: none of the language's servers installed, said (another machine's says so itself).
-            if (remote || lang.empty() || a.said_missing.contains(lang)) continue;
-            std::vector<std::string> names;
-            bool installed = false;
-            for (const LspServer& s : mine)
-                if (s.enabled && !s.command.empty() && std::ranges::find(s.languages, lang) != s.languages.end())
-                    names.push_back(program_of(s)), installed = installed || !Lsp::server_program(s).empty();
-            if (names.empty() || installed) continue;
-            a.said_missing.insert(lang);
-            // (Said once for a project, not each time it is opened: the
-            // status bar and the Settings still say it.)
-            const std::string* root = folder.empty() ? workspace_.open_folder() : &folder;
-            if (root && !root->empty()) {
-                std::string key = "no server said: " + lang;
-                for (const std::string& server : names) key += " " + server;
-                if (cmake_choice(*root, key) == "1") continue;
-                cmake_choice_set(*root, key, "1");
-            }
-            const bool was = status_.answering(false);  // (found missing as a file was opened: not what was asked)
-            status_.notify(no_server_installed(language_name(lang, workspace_.config().grammars), names, {}), 1);
-            status_.answering(was);
+            if (!remote && !lang.empty()) none_installed(lang, mine, folder);
         }
     for (const auto& [folder, list] : lists)
         if (!folder.empty() && folder != first) lsp_->start_commands(list, folder);
+}
+
+// None of a language's servers taken for a file: said, where none is installed.
+void LspFeature::none_installed(const std::string& lang, const std::vector<LspServer>& mine, const std::string& folder) {
+    Assist& a = *assist_;
+    if (a.said_missing.contains(lang)) return;
+    std::vector<std::string> names;
+    bool installed = false;
+    for (const LspServer& s : mine)
+        if (s.enabled && !s.command.empty() && std::ranges::find(s.languages, lang) != s.languages.end())
+            names.push_back(program_of(s)), installed = installed || !Lsp::server_program(s).empty();
+    if (names.empty() || installed) return;
+    a.said_missing.insert(lang);
+    // (Said once for a project, not each time it is opened: the
+    // status bar and the Settings still say it.)
+    const std::string* root = folder.empty() ? workspace_.open_folder() : &folder;
+    if (root && !root->empty()) {
+        std::string key = "no server said: " + lang;
+        for (const std::string& server : names) key += " " + server;
+        if (cmake_choice(*root, key) == "1") return;
+        cmake_choice_set(*root, key, "1");
+    }
+    const bool was = status_.answering(false);  // (found missing as a file was opened: not what was asked)
+    status_.notify(no_server_installed(language_name(lang, workspace_.config().grammars), names, {}), 1);
+    status_.answering(was);
+}
+
+// A note's cells on their languages' servers, the ones there are now (a
+// language written in it since is one more server; its last cell gone, one
+// less). Notes only, the Markdown files of the notes folder: a README's
+// blocks are of many programs, and hardly ever whole.
+void LspFeature::cells_reconcile(Doc& d, bool wanted, bool one_folder, const std::function<const std::vector<LspServer>&(const std::string&)>& list_of) {
+    const std::string notes = wanted && !is_remote(d.ed.path) && note_file(d.ed.path) ? code_.notes_folder_of(full_path(d.ed.path)) : std::string();
+    if (notes.empty() || d.ed.buf.size() > kCellsMost) return lsp_->close_cells(d.id);
+    LspCellSource source;
+    source.folder = notes;
+    source.ending = [this](const std::string& lang) { return Syntax::file_ending(lang, workspace_.config().grammars); };
+    source.read = [this, id = d.id](std::string_view) {
+        std::vector<LspCell> out;
+        if (Doc* on = docs_.find_doc(id))
+            for (const LspCell& c : docs_.doc_cells(*on)) {
+                if (c.language == "text") continue;
+                out.push_back(c);
+                out.back().language = lsp_language(c.language);
+            }
+        return out;
+    };
+    const std::string folder = one_folder ? std::string() : code_.folder_of(d.ed.path);
+    const std::vector<LspServer>& mine = list_of(folder);
+    bool wait = false;
+    for (const std::string& lang : lsp_->open_cells(d.id, d.ed, d.ed.path, source, mine, &wait)) none_installed(lang, mine, folder);
+    if (wait) assist_->waiting = true;
 }
 
 // Why a file has no server, by its session folder's servers (a folder
@@ -836,7 +876,8 @@ void LspFeature::lsp_reconcile() {
 std::string LspFeature::why_none(const Doc& d) {
     const std::string folder = workspace_.extra_folders().empty() || is_remote(d.ed.path) ? std::string() : code_.folder_of(d.ed.path);
     const std::vector<LspServer> servers = folder.empty() ? lsp_server_list(workspace_.config().lsp_servers) : code_.folder_lsp_servers(folder);
-    return why_no_server(workspace_.config(), *lsp_, lsp_doc_ == docs_.front_doc(), assist_->failed, d, servers);
+    const LspCell* cell = &d == docs_.front_doc() ? docs_.front_cell() : nullptr;
+    return why_no_server(workspace_.config(), *lsp_, lsp_doc_ == docs_.front_doc(), assist_->failed, d, servers, cell ? cell->language : std::string());
 }
 
 // The document in front is the one the questions are about. Any tab that
@@ -937,6 +978,7 @@ void LspFeature::lsp_close(u32 what) {
         a.own = a.asked = false;
         status_.redraw();
     }
+    if (what & kPopHover) cell_free();
     if ((what & kPopHover) && (a.hover_open || a.hover_pending || a.hover_bits || a.hover_due_ns)) {
         a.hover_open = a.hover_pending = a.hover_bits = false;
         a.hover_due_ns = 0;
@@ -946,6 +988,15 @@ void LspFeature::lsp_close(u32 what) {
         a.sig_open = false;
         status_.redraw();
     }
+}
+
+// What is asked of a note's servers is about the cell of a place the mouse
+// is on, not the cursor's; and of the cursor's again.
+void LspFeature::cell_look(u64 off) {
+    if (const Doc* d = docs_.front_doc(); d && lsp_doc_ == d && lsp_->has_cells(d->id)) lsp_->follow(d->id, off);
+}
+void LspFeature::cell_free() {
+    if (lsp_doc_ && lsp_->has_cells(lsp_doc_->id)) lsp_->follow(lsp_doc_->id);
 }
 
 // Takes in what the servers have sent since last time.
@@ -1014,6 +1065,7 @@ void LspFeature::sync_lsp() {
                 status_.notify(no_server_installed(language_name(m.language, workspace_.config().grammars), programs, m.host), 1);
             }
         a.tried.clear();
+        lsp_->forgive_cells();
         if (lsp_doc_ && !lsp_->is_open(lsp_doc_->id)) {
             lsp_doc_ = nullptr;
             lsp_close(kPopAll);
@@ -2423,7 +2475,7 @@ void LspFeature::lsp_actions_on_save() {
     Assist& a = *assist_;
     if (!workspace_.config().lsp || workspace_.config().lsp_actions_on_save.empty()) return;
     Doc& d = *docs_.front_doc();
-    if (!lsp_->is_open(d.id)) return;
+    if (!lsp_->is_open(d.id) || lsp_->has_cells(d.id)) return;  // (a note's cells are left as they are written)
     lsp_->follow(d.id);
     lsp_doc_ = &d;
     const u64 until = now_ns() + 1'000'000'000ull;
@@ -2560,7 +2612,7 @@ void LspFeature::lsp_format_on_save() {
     if ((workspace_.config().format_on_save || workspace_.config().lsp_format_on_save) && code_.format_with_program()) return code_.format_changed_set(false);  // (its language's program first)
     if (!workspace_.config().lsp || !workspace_.config().lsp_format_on_save) return;
     Doc& d = *docs_.front_doc();
-    if (!lsp_->is_open(d.id)) return;
+    if (!lsp_->is_open(d.id) || lsp_->has_cells(d.id)) return;
     lsp_->follow(d.id);
     lsp_doc_ = &d;
     if (!lsp_->can_format(false)) return;
@@ -2872,9 +2924,9 @@ bool LspFeature::own_completion() const {
     return !(lsp_->ready() && lsp_->can_complete() && lsp_doc_ == d);
 }
 
-// A file of a language other than prose (plain text, Markdown).
+// A file of a language other than prose (plain text, Markdown), or a note's cell of one.
 bool LspFeature::code_file() const {
-    const std::string l = docs_.front_language();
+    const std::string l = docs_.code_language();
     return !l.empty() && l != "markdown" && l != "text";
 }
 
@@ -2885,7 +2937,7 @@ void LspFeature::own_completions(u64 start, u64 cur) {
     Assist& a = *assist_;
     a.own_items.clear();
     ++a.own_serial;
-    const std::string lang = docs_.front_language();
+    const std::string lang = docs_.code_language();
     board_.ldscript_completions(&a.own_items);  // (a linker script's: its regions, sections and symbols, ld's words: appemb.cpp)
     hdl_tools_.xdc_items(&a.own_items);  // (an XDC file's: the top's ports, its commands: apppins.cpp)
     code_.snippet_items(lang, &a.own_items);
@@ -2928,7 +2980,7 @@ void LspFeature::own_completions(u64 start, u64 cur) {
     };
     for (const auto& [at, w] : words) take(w, "");
     for (Doc* d : docs_.open_docs()) {  // (the other open files of its language: a megabyte of each)
-        if (d == docs_.front_doc() || d->loading || docs_.doc_language(*d) != lang) continue;
+        if (d == docs_.front_doc() || d->loading || (docs_.doc_language(*d) != lang && docs_.doc_language(*d) != docs_.front_language())) continue;
         std::vector<std::pair<u64, std::string>> theirs;
         add_words(d->ed.buf, 0, std::min<u64>(d->ed.buf.size(), span), &theirs);
         const std::string name = d->ed.path.substr(d->ed.path.find_last_of('/') + 1);
@@ -3220,6 +3272,7 @@ void LspFeature::bits_said(u64 off, const std::vector<BitsLine>& said) {
 
 void LspFeature::show_hover(u64 off, bool at_cursor) {
     Assist& a = *assist_;
+    if (!at_cursor) cell_look(off);
     ValueHover decoded = code_.value_hover(off, !at_cursor);  // (a number, Base64 or a JWT: decoded; a colour)
     // Math in Markdown: it drawn, no taller than the rows a hover has.
     const bool math = code_.math_at(off, std::clamp(static_cast<u32>(frame_.window_w() / frame_.font().cell_w()), 20u, kInfoCols + 4) - 4, kHoverRows - 4, &a.hover_math);
@@ -3415,6 +3468,8 @@ void LspFeature::lsp_tick() {
         code_.lsp_soon(true);
         status_.redraw();
     }
+    if (lsp_doc_ && lsp_->has_cells(lsp_doc_->id) && !a.hover_open && !a.hover_pending && !a.link_pending && !lsp_->asking_place()) cell_free();
+    if (const Doc* d = docs_.front_doc(); d && lsp_->cells_wait(d->id)) code_.lsp_soon(true);  // (a cell in another language: its server)
     if (a.extras_due_ns && now_ns() >= a.extras_due_ns) {  // (a frame asks for the hints and colours now due)
         a.extras_due_ns = 0;
         status_.redraw();
@@ -3852,6 +3907,7 @@ bool LspFeature::lsp_click(float x, float y, bool cmd) {
     }
     lsp_close(kPopAll);
     if (cmd && (code_.ir_definition(frame_.offset_at_point(x, y), true) || code_.note_follow(frame_.offset_at_point(x, y)))) return true;
+    if (cmd) cell_look(frame_.offset_at_point(x, y));
     if (cmd && (lsp_->can_link() || lsp_->can_define())) {
         lsp_link(frame_.offset_at_point(x, y), {}, true);
         return true;
@@ -4296,6 +4352,7 @@ u32 LspFeature::lsp_popups_open() const { return popups_drawn_; }
 void LspFeature::lsp_forgive() {
     assist_->failed.clear();
     assist_->tried.clear();
+    lsp_->forgive_cells();
     assist_->said_missing.clear();
     lsp_doc_ = nullptr;
     lsp_->shutdown();
@@ -4421,7 +4478,7 @@ void LspFeature::lsp_extras(FrameDesc& fd) {
             bool inks_hold = true;
             for (const auto& [ink, c] : x.inks)
                 inks_hold = inks_hold && frame_.frame_theme().palette[ink][0] == c.r && frame_.frame_theme().palette[ink][1] == c.g && frame_.frame_theme().palette[ink][2] == c.b && frame_.frame_theme().palette[ink][3] == 1;
-            const u64 lut_key = (reinterpret_cast<u64>(&types) * 31 + styles) * 2 + (frame_.dark() ? 1 : 0);
+            const u64 lut_key = ((reinterpret_cast<u64>(&types) + types.size()) * 31 + styles) * 2 + (frame_.dark() ? 1 : 0);
             if (lut_key != x.lut_key || !inks_hold || x.styles != styles || (own && std::memcmp(x.lut, d.style_bits, styles * sizeof(u32)) != 0)) {
                 x.lut_key = lut_key;
                 x.styles = styles;
@@ -4900,10 +4957,12 @@ void LspFeature::lens_marks(FrameDesc& fd) {
     auto later = [&] {
         if (std::exchange(a.lens_due_ns, 0)) a.lens_rev = ~0ull;
     };
-    if (frame_.focus_view() >= fd.view_count || !lsp_->ready() || lsp_doc_ != docs_.front_doc()) return later();
+    if (frame_.focus_view() >= fd.view_count || lsp_doc_ != docs_.front_doc() || !lsp_doc_) return later();
     Doc& d = *docs_.front_doc();
+    const bool cells = lsp_->has_cells(d.id);  // (a note's: each cell's definitions counted by its own server, wherever the cursor is)
+    if (!cells && !lsp_->ready()) return later();
     // (Counts: none while clangd knows the open files only, which would count those alone.)
-    const bool counts = workspace_.config().lsp_ref_counts && lsp_->can_references() && !lsp_->partial() && (workspace_.config().lsp_ref_counts_set || !references_unindexed(lsp_->server_name()));
+    const bool counts = workspace_.config().lsp_ref_counts && (cells ? lsp_->can_count(d.id) : lsp_->can_references() && !lsp_->partial() && (workspace_.config().lsp_ref_counts_set || !references_unindexed(lsp_->server_name())));
     const bool lenses = workspace_.config().lsp_code_lenses && lsp_->can_lens(d.id);
     if (!counts && !lenses) return later();
     const u64 now = now_ns();
@@ -4943,7 +5002,12 @@ void LspFeature::lens_marks(FrameDesc& fd) {
             std::string name = sc.name + '\x1f' + std::to_string(sc.kind);
             name += '\x1f' + std::to_string(seen[name]++);
             const u64 line = d.ed.buf.line_of(sc.name_at);
-            if (line >= g.top_line && line < g.bottom()) shown.emplace_back(&sc, std::move(name));
+            if (line < g.top_line || line >= g.bottom()) continue;
+            if (cells) {  // (its cell's server finds them, or none does)
+                const std::string by = lsp_->counted_by(d.id, sc.name_at);
+                if (by.empty() || (!workspace_.config().lsp_ref_counts_set && references_unindexed(by))) continue;
+            }
+            shown.emplace_back(&sc, std::move(name));
         }
     }
     // (While the server says it is busy, an index being built: asked once it is done.)
@@ -5395,6 +5459,7 @@ void LspFeature::lsp_restart() {
     stop_lsp();
     a.failed.clear();
     a.tried.clear();
+    lsp_->forgive_cells();
     a.said_missing.clear();
     lsp_->shutdown();
     start_lsp();
@@ -5410,6 +5475,7 @@ void LspFeature::lsp_restart_one() {
     stop_lsp(true);
     const std::string name = lsp_->restart(d->id);
     assist_->tried.clear();
+    lsp_->forgive_cells();
     start_lsp();
     status_.notify(name.empty() ? "No language server for this file" : name + " started again", name.empty() ? 1 : 0);
 }
@@ -5418,6 +5484,7 @@ void LspFeature::lsp_restart_server(const std::string& shown, const std::string&
     stop_lsp(true);
     const bool any = lsp_->restart_server(shown, root);
     assist_->tried.clear();
+    lsp_->forgive_cells();
     start_lsp();
     if (any) status_.notify(shown + " started again");
 }

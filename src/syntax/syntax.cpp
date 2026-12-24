@@ -611,6 +611,7 @@ struct Syntax::Engine {
 
     std::vector<Cap> caps;
     std::string text, text2;
+    std::string own_text;  // (block_at's: the text its snapshot is of)
 
     // Brackets' styles by depth (0: no such style), and the shape last
     // made, to go out with the colours.
@@ -690,7 +691,32 @@ struct Syntax::Engine {
     bool injections_read = false;
     TSQueryCursor* injection_cursor = nullptr;
     std::map<std::string, std::unique_ptr<Engine>> subs;
-    std::unordered_map<u64, std::vector<u8>> inject_kept;
+    struct Kept {
+        std::vector<u8> styles;  // a style for each byte, by that language's names
+        SyntaxStructure shape;   // (a Markdown code block's: its brackets, folds and definitions, from its first byte and line)
+    };
+    std::unordered_map<u64, Kept> inject_kept;
+    // Markdown's code blocks met by the last inject(): where each one's code
+    // starts, and what was made of it (in inject_kept, until the next).
+    struct Block {
+        u32 at = 0, row = 0;
+        const Kept* kept = nullptr;
+    };
+    std::vector<Block> blocks;
+    void shape_blocks(SyntaxStructure* out) const;  // what they hold put in with the rest
+    // The code block a stretch is in, parsed by itself: an engine with its
+    // tree (null: it is in none, or in a language not installed), and where
+    // its code starts. *content: the node of this tree that holds it.
+    std::unique_ptr<Engine> asked;
+    u64 asked_key = 0;
+    Engine* block_at(u32 lo, u32 hi, u32* base, TSNode* content);
+    bool parse_piece(const std::string& code, const std::vector<std::pair<u32, u32>>& cuts);  // this one's tree, of a piece of another's text
+    void find_bracket_styles(const std::vector<std::string>& names) {
+        for (u32 k = 0; k < kBracketDepths; ++k) {
+            const auto it = std::ranges::find(names, std::string_view(kBracketStyles[k]));
+            bracket_style[k] = it == names.end() ? 0 : static_cast<u8>(it - names.begin());
+        }
+    }
     size_t inject_kept_bytes = 0;
     u8 style_for(const std::string& name);
 };
@@ -1036,13 +1062,56 @@ u64 fnv(std::string_view a, std::string_view b) {
 }
 }  // namespace
 
+// What the marks of a quote and the indentation of a list are in a node of
+// Markdown's that spans lines (a code block's text, a paragraph): not the
+// text's, as bytes from `from`.
+static std::vector<std::pair<u32, u32>> continuations(TSNode n, u32 from, u32 to) {
+    std::vector<std::pair<u32, u32>> out;
+    for (u32 k = 0; k < ts_node_child_count(n); ++k) {
+        const TSNode c = ts_node_child(n, k);
+        const u32 s = ts_node_start_byte(c), e = ts_node_end_byte(c);
+        if (s >= from && e <= to && e > s && std::string_view(ts_node_type(c)) == "block_continuation") out.emplace_back(s - from, e - from);
+    }
+    return out;
+}
+
+bool Syntax::Engine::parse_piece(const std::string& code, const std::vector<std::pair<u32, u32>>& cuts) {
+    if (walking) ts_tree_cursor_delete(&walk), walking = false;
+    if (tree) ts_tree_delete(tree);
+    std::vector<TSRange> ranges;  // (the text but for `cuts`)
+    if (!cuts.empty()) {
+        TSPoint at{0, 0};
+        u32 seen = 0;
+        auto point = [&](u32 to) {
+            for (; seen < to; ++seen) at = code[seen] == '\n' ? TSPoint{at.row + 1, 0} : TSPoint{at.row, at.column + 1};
+            return at;
+        };
+        u32 from = 0;
+        for (size_t k = 0; k <= cuts.size(); ++k) {
+            const u32 to = k < cuts.size() ? cuts[k].first : static_cast<u32>(code.size());
+            if (to > from) {
+                const TSPoint a = point(from), b = point(to);
+                ranges.push_back({a, b, from, to});
+            }
+            if (k < cuts.size()) from = cuts[k].second;
+        }
+    }
+    ts_parser_set_included_ranges(parser, ranges.data(), static_cast<u32>(ranges.size()));
+    tree = ts_parser_parse_string(parser, nullptr, code.data(), static_cast<u32>(code.size()));
+    snap.pieces.assign(1, {code.data(), static_cast<u32>(code.size()), 0});
+    snap.index();
+    return tree != nullptr;
+}
+
 void Syntax::Engine::inject(u32 lo, u32 hi) {
     inject_waiting.clear();
+    blocks.clear();
     if (!opt || !tree || hi <= lo) return;
     const bool markdown = lang == "markdown";
     struct Region {
         std::string target;
         u32 cs = 0, ce = 0;
+        TSNode node{};  // (Markdown's: what holds it)
     };
     std::vector<Region> regions;
     std::string buf, before;
@@ -1075,9 +1144,10 @@ void Syntax::Engine::inject(u32 lo, u32 hi) {
             if (pat.disabled || (!pat.preds.empty() && !accept(pat, m))) continue;
             std::string target = inj.language_of[m.pattern_index];
             u32 cs = 0, ce = 0;
+            TSNode node{};
             for (u16 k = 0; k < m.capture_count; ++k) {
                 const TSQueryCapture& c = m.captures[k];
-                if (c.index == inj.content) cs = ts_node_start_byte(c.node), ce = ts_node_end_byte(c.node);
+                if (c.index == inj.content) cs = ts_node_start_byte(c.node), ce = ts_node_end_byte(c.node), node = c.node;
                 else if (c.index == inj.language && target.empty()) target = std::string(node_text(c.node, &buf, 64));
             }
             if (const auto [from, to] = inj.offset[m.pattern_index]; (from || to) && ce > cs) {
@@ -1087,7 +1157,7 @@ void Syntax::Engine::inject(u32 lo, u32 hi) {
             if (target.empty() || ce <= cs) continue;
             if (const size_t sp = target.find_first_of(" \t{"); sp != std::string::npos) target.resize(sp);
             target = Syntax::language_named(target, {}, *opt);
-            if (!target.empty() && target != lang) regions.push_back({std::move(target), cs, ce});
+            if (!target.empty() && target != lang) regions.push_back({std::move(target), cs, ce, node});
         }
         std::ranges::stable_sort(regions, {}, &Region::cs);
         size_t keep = 0;  // (two patterns on one stretch: the first)
@@ -1112,6 +1182,7 @@ void Syntax::Engine::inject(u32 lo, u32 hi) {
         if (e <= lo || s >= hi) continue;
         const std::string_view type = ts_node_type(n);
         std::string target;
+        TSNode node{};
         u32 cs = 0, ce = 0;  // the contents
         if (markdown && type == "fenced_code_block") {
             for (u32 k = 0; k < ts_node_child_count(n); ++k) {
@@ -1123,12 +1194,12 @@ void Syntax::Engine::inject(u32 lo, u32 hi) {
                     if (sp != std::string::npos) info.resize(sp);
                     target = Syntax::language_named(info, {}, *opt);
                 } else if (ct == "code_fence_content") {
-                    cs = ts_node_start_byte(c), ce = ts_node_end_byte(c);
+                    cs = ts_node_start_byte(c), ce = ts_node_end_byte(c), node = c;
                 }
             }
         } else if (markdown && (type == "inline" || type == "pipe_table_cell")) {
             target = "markdown_inline";
-            cs = s, ce = e;
+            cs = s, ce = e, node = n;
         } else if (!markdown && (type == "string_literal" || type == "raw_string_literal" || type == "string")) {
             for (u32 k = 0; k < ts_node_child_count(n); ++k) {
                 const TSNode c = ts_node_child(n, k);
@@ -1151,7 +1222,7 @@ void Syntax::Engine::inject(u32 lo, u32 hi) {
             for (u32 k = ts_node_child_count(n); k-- > 0;) stack.push_back(ts_node_child(n, k));
             continue;
         }
-        if (!target.empty() && ce > cs && !covered(cs, ce)) regions.push_back({std::move(target), cs, ce});
+        if (!target.empty() && ce > cs && !covered(cs, ce)) regions.push_back({std::move(target), cs, ce, node});
     }
 
     // Each painted with its own grammar's colours. One whose text was
@@ -1187,33 +1258,39 @@ void Syntax::Engine::inject(u32 lo, u32 hi) {
                 e->parser = ts_parser_new();
                 if (!ts_parser_set_language(e->parser, other->language)) continue;
                 e->use(pick);
+                {
+                    std::lock_guard lk(other->mu);
+                    e->find_bracket_styles(other->names);
+                }
                 it = subs.emplace(r.target, std::move(e)).first;
             }
             sub = it->second.get();
         }
         inner.clear();
         snap.copy(r.cs, r.ce - r.cs, &inner);
-        const u64 key = fnv(r.target, inner);
+        const std::vector<std::pair<u32, u32>> cuts = markdown && !ts_node_is_null(r.node) ? continuations(r.node, r.cs, r.ce) : std::vector<std::pair<u32, u32>>();
+        const bool block = markdown && !ts_node_is_null(r.node) && std::string_view(ts_node_type(r.node)) == "code_fence_content";
+        std::string what = r.target;
+        for (const auto& [from, to] : cuts) what += ' ' + std::to_string(from) + '-' + std::to_string(to);
+        const u64 key = fnv(what, inner);
         auto kept = inject_kept.find(key);
         if (kept == inject_kept.end()) {
             if (parsed >= 64 || bytes >= (256u << 10)) continue;
             ++parsed;
             bytes += r.ce - r.cs;
             Engine& e = *sub;
-            if (e.walking) ts_tree_cursor_delete(&e.walk), e.walking = false;
-            if (e.tree) ts_tree_delete(e.tree);
             const u32 n = static_cast<u32>(inner.size());
-            e.tree = ts_parser_parse_string(e.parser, nullptr, inner.data(), n);
-            if (!e.tree) continue;
-            e.snap.pieces.assign(1, {inner.data(), n, 0});
-            e.snap.index();
+            if (!e.parse_piece(inner, cuts)) continue;
             if (!e.collect(0, n, [] { return false; })) continue;
             e.paint.resize(n);
             e.paint_lo = 0;
             e.paint_hi = n;
             e.paint_caps(0, n);
+            Kept made;
+            if (block) e.shape(0, n, &made.shape, true);
+            made.styles = std::move(e.paint);
             inject_kept_bytes += n;
-            kept = inject_kept.emplace(key, std::move(e.paint)).first;
+            kept = inject_kept.emplace(key, std::move(made)).first;
             e.paint = {};
             e.snap.pieces.clear();  // (inner goes on to the next region)
         }
@@ -1228,10 +1305,80 @@ void Syntax::Engine::inject(u32 lo, u32 hi) {
             for (size_t k = 0; k < 256; ++k) map[k] = k < names.size() ? style_for(names[k]) : 0;
             m = maps.emplace(r.target, map).first;
         }
-        const std::vector<u8>& styles = kept->second;
+        if (block) blocks.push_back({r.cs, ts_node_start_point(r.node).row, &kept->second});
+        const std::vector<u8>& styles = kept->second.styles;
         for (u32 k = std::max(r.cs, std::max(lo, paint_lo)); k < std::min({r.ce, hi, paint_hi}) && k - r.cs < styles.size(); ++k)
             if (const u8 st = m->second[styles[k - r.cs]]) paint[k - paint_lo] = st;
     }
+}
+
+void Syntax::Engine::shape_blocks(SyntaxStructure* out) const {
+    if (blocks.empty()) return;
+    const size_t own = out->scopes.size();
+    for (const Block& b : blocks) {
+        const SyntaxStructure& in = b.kept->shape;
+        for (const auto& [open, close] : in.pairs) out->pairs.emplace_back(open + b.at, close + b.at);
+        for (SyntaxWords w : in.words) {
+            w.open += b.at, w.open_end += b.at, w.close += b.at, w.close_end += b.at;
+            out->words.push_back(w);
+        }
+        for (const SyntaxFold& f : in.folds) out->folds.push_back({f.header + b.row, f.last + b.row});
+        u32 depth = 0;  // (under the headings it is under)
+        for (size_t k = 0; k < own; ++k) depth += out->scopes[k].start <= b.at && b.at < out->scopes[k].end;
+        for (SyntaxScope sc : in.scopes) {
+            sc.depth += depth, sc.start += b.at, sc.end += b.at, sc.name_at += b.at;
+            out->scopes.push_back(std::move(sc));
+        }
+    }
+    std::ranges::sort(out->pairs);
+    std::ranges::stable_sort(out->words, {}, &SyntaxWords::open);
+    std::ranges::stable_sort(out->scopes, {}, &SyntaxScope::start);
+    std::ranges::sort(out->folds, [](const SyntaxFold& a, const SyntaxFold& b) { return a.header != b.header ? a.header < b.header : a.last > b.last; });
+    out->folds.erase(std::ranges::unique(out->folds, [](const SyntaxFold& a, const SyntaxFold& b) { return a.header == b.header; }).begin(), out->folds.end());
+}
+
+Syntax::Engine* Syntax::Engine::block_at(u32 lo, u32 hi, u32* base, TSNode* content) {
+    if (lang != "markdown" || !opt || !tree) return nullptr;
+    TSNode n = ts_node_descendant_for_byte_range(ts_tree_root_node(tree), lo, hi);
+    while (!ts_node_is_null(n) && std::string_view(ts_node_type(n)) != "fenced_code_block") n = ts_node_parent(n);
+    if (ts_node_is_null(n)) return nullptr;
+    std::string target, buf;
+    *content = {};
+    for (u32 k = 0; k < ts_node_child_count(n); ++k) {
+        const TSNode c = ts_node_child(n, k);
+        const std::string_view type = ts_node_type(c);
+        if (type == "info_string") {
+            std::string info(node_text(c, &buf, 64));
+            if (const size_t sp = info.find_first_of(" \t{"); sp != std::string::npos) info.resize(sp);
+            target = Syntax::language_named(info, {}, *opt);
+        } else if (type == "code_fence_content") {
+            *content = c;
+        }
+    }
+    if (target.empty() || text_reader(target) || ts_node_is_null(*content)) return nullptr;
+    const u32 s = ts_node_start_byte(*content), e = ts_node_end_byte(*content);
+    if (lo < s || hi > e || e - s > (1u << 20)) return nullptr;
+    *base = s;
+    std::string inner;
+    snap.copy(s, e - s, &inner);
+    const std::vector<std::pair<u32, u32>> cuts = continuations(*content, s, e);
+    std::string what = target;
+    for (const auto& [from, to] : cuts) what += ' ' + std::to_string(from) + '-' + std::to_string(to);
+    const u64 key = fnv(what, inner);
+    if (asked && asked_key == key) return asked.get();
+    std::string err;
+    const std::shared_ptr<Bundle> bundle_there = get_bundle(parser_of(target, *opt), *opt, &err);
+    if (!bundle_there) return nullptr;
+    auto made = std::make_unique<Engine>();
+    made->bundle = bundle_there;
+    made->lang = target;
+    made->parser = ts_parser_new();
+    if (!ts_parser_set_language(made->parser, bundle_there->language)) return nullptr;
+    made->own_text = std::move(inner);
+    if (!made->parse_piece(made->own_text, cuts)) return nullptr;
+    asked = std::move(made);
+    asked_key = key;
+    return asked.get();
 }
 
 // ---------------------------------------------------------------- shape
@@ -1821,6 +1968,40 @@ const TextReader* text_reader(std::string_view lang) {
     return nullptr;
 }
 
+// Built in: C, C++, Python, and the files around them (build
+// files, settings, notes, scripts); JavaScript and TypeScript; hardware (SystemVerilog, Verilog,
+// Tcl), shaders, CUDA and HIP and firmware's other files; MATLAB. Any other language
+// comes from the settings (language_for).
+namespace {
+const struct {
+    const char* ext;
+    const char* lang;
+} kByEnding[] = {
+    {"c", "c"}, {"h", "cpp"}, {"ino", "cpp"}, {"pde", "cpp"}, {"cc", "cpp"}, {"cpp", "cpp"}, {"cxx", "cpp"}, {"hpp", "cpp"}, {"hh", "cpp"},
+    {"hxx", "cpp"}, {"ipp", "cpp"}, {"inl", "cpp"}, {"hip", "hip"}, {"mm", "cpp"},
+    {"cppm", "cpp"}, {"ixx", "cpp"}, {"mpp", "cpp"}, {"cxxm", "cpp"}, {"ccm", "cpp"}, {"c++m", "cpp"},  // (C++20 module units)  // (Objective-C++ to clangd; .m below)
+    {"py", "python"}, {"pyi", "python"}, {"ipynb", "python"},
+    {"cmake", "cmake"}, {"mk", "make"}, {"json", "json"}, {"jsonc", "json"}, {"bd", "json"}, {"toml", "toml"},
+    {"yaml", "yaml"}, {"yml", "yaml"}, {"md", "markdown"}, {"markdown", "markdown"},
+    {"sh", "bash"}, {"bash", "bash"}, {"zsh", "bash"}, {"lua", "lua"}, {"rs", "rust"},
+    {"js", "javascript"}, {"mjs", "javascript"}, {"cjs", "javascript"}, {"jsx", "javascript"},
+    {"ts", "typescript"}, {"mts", "typescript"}, {"cts", "typescript"}, {"tsx", "tsx"},
+    {"sv", "systemverilog"}, {"svh", "systemverilog"}, {"v", "verilog"}, {"vh", "verilog"}, {"vhd", "vhdl"}, {"vhdl", "vhdl"}, {"vho", "vhdl"},
+    {"tcl", "tcl"}, {"tk", "tcl"}, {"tm", "tcl"}, {"xdc", "tcl"}, {"sdc", "tcl"},
+    {"glsl", "glsl"}, {"vert", "glsl"}, {"frag", "glsl"}, {"comp", "glsl"}, {"geom", "glsl"}, {"tesc", "glsl"}, {"tese", "glsl"},
+    {"mesh", "glsl"}, {"task", "glsl"}, {"rgen", "glsl"}, {"rint", "glsl"}, {"rahit", "glsl"}, {"rchit", "glsl"}, {"rmiss", "glsl"},
+    {"rcall", "glsl"}, {"vsh", "glsl"}, {"fsh", "glsl"},
+    {"hlsl", "hlsl"}, {"hlsli", "hlsl"}, {"fx", "hlsl"}, {"fxh", "hlsl"}, {"wgsl", "wgsl"}, {"slang", "slang"}, {"metal", "metal"},
+    {"cu", "cuda"}, {"cuh", "cuda"},
+    {"s", "asm"}, {"asm", "asm"}, {"pio", "pio"}, {"ld", "linkerscript"}, {"lds", "linkerscript"},
+    {"td", "tablegen"}, {"sql", "sql"},
+    {"dts", "devicetree"}, {"dtsi", "devicetree"}, {"dtso", "devicetree"}, {"overlay", "devicetree"},
+    {"mlx", "matlab"},  // (a live script: shown as its code, read-only)
+    {"mlapp", "matlab"},  // (an App Designer app: its code, read-only)
+    {"tex", "latex"}, {"sty", "latex"}, {"cls", "latex"}, {"ltx", "latex"}, {"dtx", "latex"}, {"bib", "bibtex"}, {"typ", "typst"},
+};
+}  // namespace
+
 std::string Syntax::language_for(std::string_view path, std::string_view first_line, std::span<const GrammarSource> own) {
     const size_t slash = path.find_last_of("/\\");
     const std::string_view name = slash == std::string_view::npos ? path : path.substr(slash + 1);
@@ -1837,37 +2018,6 @@ std::string Syntax::language_for(std::string_view path, std::string_view first_l
         for (const GrammarSource& g : own)
             if (std::ranges::find(g.extensions, ext) != g.extensions.end()) return g.name;
 
-    // Built in: C, C++, Python, and the files around them (build
-    // files, settings, notes, scripts); JavaScript and TypeScript; hardware (SystemVerilog, Verilog,
-    // Tcl), shaders, CUDA and HIP and firmware's other files; MATLAB. Any other language
-    // comes from the settings, as above.
-    static const struct {
-        const char* ext;
-        const char* lang;
-    } by_ext[] = {
-        {"c", "c"}, {"h", "cpp"}, {"ino", "cpp"}, {"pde", "cpp"}, {"cc", "cpp"}, {"cpp", "cpp"}, {"cxx", "cpp"}, {"hpp", "cpp"}, {"hh", "cpp"},
-        {"hxx", "cpp"}, {"ipp", "cpp"}, {"inl", "cpp"}, {"hip", "hip"}, {"mm", "cpp"},
-        {"cppm", "cpp"}, {"ixx", "cpp"}, {"mpp", "cpp"}, {"cxxm", "cpp"}, {"ccm", "cpp"}, {"c++m", "cpp"},  // (C++20 module units)  // (Objective-C++ to clangd; .m below)
-        {"py", "python"}, {"pyi", "python"}, {"ipynb", "python"},
-        {"cmake", "cmake"}, {"mk", "make"}, {"json", "json"}, {"jsonc", "json"}, {"bd", "json"}, {"toml", "toml"},
-        {"yaml", "yaml"}, {"yml", "yaml"}, {"md", "markdown"}, {"markdown", "markdown"},
-        {"sh", "bash"}, {"bash", "bash"}, {"zsh", "bash"}, {"lua", "lua"}, {"rs", "rust"},
-        {"js", "javascript"}, {"mjs", "javascript"}, {"cjs", "javascript"}, {"jsx", "javascript"},
-        {"ts", "typescript"}, {"mts", "typescript"}, {"cts", "typescript"}, {"tsx", "tsx"},
-        {"sv", "systemverilog"}, {"svh", "systemverilog"}, {"v", "verilog"}, {"vh", "verilog"}, {"vhd", "vhdl"}, {"vhdl", "vhdl"}, {"vho", "vhdl"},
-        {"tcl", "tcl"}, {"tk", "tcl"}, {"tm", "tcl"}, {"xdc", "tcl"}, {"sdc", "tcl"},
-        {"glsl", "glsl"}, {"vert", "glsl"}, {"frag", "glsl"}, {"comp", "glsl"}, {"geom", "glsl"}, {"tesc", "glsl"}, {"tese", "glsl"},
-        {"mesh", "glsl"}, {"task", "glsl"}, {"rgen", "glsl"}, {"rint", "glsl"}, {"rahit", "glsl"}, {"rchit", "glsl"}, {"rmiss", "glsl"},
-        {"rcall", "glsl"}, {"vsh", "glsl"}, {"fsh", "glsl"},
-        {"hlsl", "hlsl"}, {"hlsli", "hlsl"}, {"fx", "hlsl"}, {"fxh", "hlsl"}, {"wgsl", "wgsl"}, {"slang", "slang"}, {"metal", "metal"},
-        {"cu", "cuda"}, {"cuh", "cuda"},
-        {"s", "asm"}, {"asm", "asm"}, {"pio", "pio"}, {"ld", "linkerscript"}, {"lds", "linkerscript"},
-        {"td", "tablegen"}, {"sql", "sql"},
-        {"dts", "devicetree"}, {"dtsi", "devicetree"}, {"dtso", "devicetree"}, {"overlay", "devicetree"},
-        {"mlx", "matlab"},  // (a live script: shown as its code, read-only)
-        {"mlapp", "matlab"},  // (an App Designer app: its code, read-only)
-        {"tex", "latex"}, {"sty", "latex"}, {"cls", "latex"}, {"ltx", "latex"}, {"dtx", "latex"}, {"bib", "bibtex"}, {"typ", "typst"},
-    };
     // .md is Markdown's, and GCC's machine descriptions': those are in a GCC
     // tree's gcc/config, and start with a comment (;;) or a definition.
     if (ext == "md" && (first_line.starts_with(";;") || first_line.starts_with("(define_") || first_line.starts_with("(include \"") ||
@@ -1875,7 +2025,7 @@ std::string Syntax::language_for(std::string_view path, std::string_view first_l
         return "gccmd";
     // .m is MATLAB's and Objective-C's: told apart by the first line.
     if (ext == "m") return m_file_is_matlab(first_line) ? "matlab" : "c";
-    for (const auto& e : by_ext)
+    for (const auto& e : kByEnding)
         if (ext == e.ext) return e.lang;
     for (const TextReader& r : text_readers())
         if (r.is_file && r.is_file(name)) return r.lang;
@@ -1932,19 +2082,47 @@ bool Syntax::installed(const std::string& lang, const SyntaxOptions& opt) {
     return !lang.empty() && (text_reader(lang) || own_grammar(parser_of(lang, opt)) || !find_parser(parser_of(lang, opt), opt).empty());
 }
 
-// A code block's language, by its name, an alias, or a file ending.
-std::string Syntax::language_named(std::string_view name, std::span<const GrammarSource> own, const SyntaxOptions& opt) {
-    std::string n;
-    for (const char c : name) n += static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+// Other names a code block's language goes by (its files' endings are too).
+static std::string language_alias(std::string_view name) {
     static const struct {
         const char* name;
         const char* lang;
     } aliases[] = {
         {"c++", "cpp"}, {"python3", "python"}, {"shell", "bash"}, {"objc", "c"}, {"objective-c", "c"}, {"octave", "matlab"}, {"node", "javascript"},
     };
-    std::string lang;
     for (const auto& a : aliases)
-        if (n == a.name) lang = a.lang;
+        if (name == a.name) return a.lang;
+    return {};
+}
+
+std::string Syntax::language_called(std::string_view name, std::span<const GrammarSource> own) {
+    std::string n;
+    for (const char c : name) n += static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+    if (std::string lang = language_alias(n); !lang.empty()) return lang;
+    if (n.empty() || n.find_first_of("/\\.") != std::string::npos) return {};
+    for (const GrammarSource& g : own)
+        if (g.name == n) return n;
+    for (const auto& e : kByEnding)
+        if (n == e.lang) return n;
+    if (std::string lang = language_for("x." + n, "", own); !lang.empty()) return lang;
+    return language_for(n, "", own);
+}
+
+std::string Syntax::file_ending(std::string_view lang, std::span<const GrammarSource> own) {
+    if (lang == "cpp") return "cpp";  // (a header's comes first in the list)
+    if (lang == "matlab") return "m";
+    for (const auto& e : kByEnding)
+        if (lang == e.lang) return e.ext;
+    for (const GrammarSource& g : own)
+        if (g.name == lang && !g.extensions.empty()) return g.extensions[0];
+    return std::string(lang);
+}
+
+// A code block's language, by its name, an alias, or a file ending.
+std::string Syntax::language_named(std::string_view name, std::span<const GrammarSource> own, const SyntaxOptions& opt) {
+    std::string n;
+    for (const char c : name) n += static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+    std::string lang = language_alias(n);
     if (lang.empty() && !n.empty() && n.find_first_of("/\\.") == std::string::npos) {
         if (installed(n, opt)) lang = n;
         else if (lang = language_for("x." + n, "", own); lang.empty()) lang = language_for(n, "", own);
@@ -2287,6 +2465,28 @@ bool sv_statement(std::string_view t) {
 
 }  // namespace
 
+// A node and those it is in, as ranges, after those found already.
+static void around_nodes(TSNode from, std::vector<std::pair<u64, u64>>* ranges, u64 lo, u64 hi) {
+    u64 have_lo = ranges->empty() ? lo : ranges->back().first, have_hi = ranges->empty() ? hi : ranges->back().second;
+    auto offer = [&](u64 a, u64 b) {
+        if (a <= have_lo && b >= have_hi && (a < have_lo || b > have_hi)) {
+            ranges->emplace_back(a, b);
+            have_lo = a, have_hi = b;
+        }
+    };
+    for (TSNode n = from; !ts_node_is_null(n); n = ts_node_parent(n)) {
+        const u32 count = ts_node_child_count(n);
+        if (count >= 2) {
+            const TSNode first = ts_node_child(n, 0), last = ts_node_child(n, count - 1);
+            const std::string_view a = ts_node_type(first), b = ts_node_type(last);
+            if (!ts_node_is_named(first) && !ts_node_is_named(last) &&
+                ((a == "(" && b == ")") || (a == "[" && b == "]") || (a == "{" && b == "}") || (a == "\"" && b == "\"")))
+                offer(ts_node_end_byte(first), ts_node_start_byte(last));
+        }
+        offer(ts_node_start_byte(n), ts_node_end_byte(n));
+    }
+}
+
 // On the worker: a question, of the tree as it is (which is of the text it
 // was asked about: the edits before it were sent first).
 void Syntax::answer(Ask& q) {
@@ -2305,6 +2505,31 @@ void Syntax::answer(Ask& q) {
         q.ok = true;
         return;
     }
+    // (In a Markdown code block, asked of its code.)
+    u32 base = 0;
+    TSNode content{};
+    Engine* block = e.block_at(static_cast<u32>(std::min<u64>(q.lo, size)), static_cast<u32>(std::min<u64>(q.kind == Ask::kAround ? q.hi : q.lo, size)), &base, &content);
+    if (block) {
+        Ask in;
+        in.kind = q.kind;
+        in.lo = std::min<u64>(q.lo, size) - base;
+        in.hi = std::min<u64>(std::max(q.lo, q.hi), size) - base;
+        answer_tree(*block, in);
+        for (SyntaxStatements& b : in.blocks)
+            for (SyntaxStatements::Item& i : b.items) i.start += base, i.end += base;
+        if (in.exits.end) in.exits.start += base, in.exits.end += base;
+        for (auto* list : {&in.exits.exits, &in.exits.inner})
+            for (auto& [a, b] : *list) a += base, b += base;
+        for (auto& [a, b] : in.ranges) a += base, b += base;
+        q.blocks = std::move(in.blocks), q.exits = std::move(in.exits), q.ranges = std::move(in.ranges), q.ok = in.ok;
+        if (q.kind == Ask::kAround) around_nodes(content, &q.ranges, q.lo, q.hi);  // (then what the block is in)
+        return;
+    }
+    answer_tree(e, q);
+}
+
+void Syntax::answer_tree(Engine& e, Ask& q) {
+    const u32 size = e.snap.size;
     if (q.kind == Ask::kStatements) {
         // From the root down to the byte, each node on the way whose children are statements.
         const u32 at = static_cast<u32>(std::min<u64>(q.lo, size));
@@ -2353,24 +2578,7 @@ void Syntax::answer(Ask& q) {
     // The nodes around the range, each larger than the last; a node in
     // brackets offers what is between them first.
     const u32 lo = static_cast<u32>(std::min<u64>(q.lo, size)), hi = static_cast<u32>(std::min<u64>(q.hi, size));
-    u64 have_lo = lo, have_hi = hi;
-    auto offer = [&](u64 a, u64 b) {
-        if (a <= have_lo && b >= have_hi && (a < have_lo || b > have_hi)) {
-            q.ranges.emplace_back(a, b);
-            have_lo = a, have_hi = b;
-        }
-    };
-    for (TSNode n = ts_node_descendant_for_byte_range(ts_tree_root_node(e.tree), lo, hi); !ts_node_is_null(n); n = ts_node_parent(n)) {
-        const u32 count = ts_node_child_count(n);
-        if (count >= 2) {
-            const TSNode first = ts_node_child(n, 0), last = ts_node_child(n, count - 1);
-            const std::string_view a = ts_node_type(first), b = ts_node_type(last);
-            if (!ts_node_is_named(first) && !ts_node_is_named(last) &&
-                ((a == "(" && b == ")") || (a == "[" && b == "]") || (a == "{" && b == "}") || (a == "\"" && b == "\"")))
-                offer(ts_node_end_byte(first), ts_node_start_byte(last));
-        }
-        offer(ts_node_start_byte(n), ts_node_end_byte(n));
-    }
+    around_nodes(ts_node_descendant_for_byte_range(ts_tree_root_node(e.tree), lo, hi), &q.ranges, lo, hi);
     q.ok = true;
 }
 
@@ -2544,10 +2752,7 @@ void Syntax::work(Job& job) {
             return false;
         }
         if (pick != e.sets || !e.names_sent) {
-            for (u32 k = 0; k < kBracketDepths; ++k) {
-                const auto it = std::ranges::find(b.names, std::string_view(kBracketStyles[k]));
-                e.bracket_style[k] = it == b.names.end() ? 0 : static_cast<u8>(it - b.names.begin());
-            }
+            e.find_bracket_styles(b.names);
         }
         if (pick != e.sets) {
             const bool first = e.sets == nullptr;
@@ -2597,6 +2802,7 @@ void Syntax::work(Job& job) {
         e.paint_caps(lo, hi);
         e.inject(lo, hi);
         e.shape(lo, hi, &e.shaped, true);
+        e.shape_blocks(&e.shaped);
         return true;
     };
 
@@ -2668,6 +2874,7 @@ void Syntax::work(Job& job) {
         e.paint_caps(vlo, vhi);
         e.inject(vlo, vhi);
         e.shape(vlo, vhi, &e.shaped, true);
+        e.shape_blocks(&e.shaped);
         send();
         std::lock_guard lk(mu_);
         stats_.visible_ms = since(t0);
