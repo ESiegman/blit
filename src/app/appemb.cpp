@@ -1067,6 +1067,12 @@ const std::vector<std::pair<u32, u32>>& EmbFeature::EmbUi::blocks_for(const Doc&
     return b.runs;
 }
 
+void EmbFeature::doc_closed(u64 doc) {
+    if (!embui_) return;
+    embui_->blocks.erase(doc);
+    std::erase(embui_->warned, doc);
+}
+
 // (line ~0: a number that changes whenever the file's marks may have.)
 u32 EmbFeature::cubemx_gutter(const Doc& d, u64 line) {
     if (!generated(d)) return 0;

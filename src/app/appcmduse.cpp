@@ -87,6 +87,7 @@ struct App::CmdUse {
     } seen;
     OpenCause panel, right, dock, drawer;
     std::unordered_map<u64, OpenCause> docs;
+    size_t docs_most = 64;  // (more than that: those of the tabs closed since go)
 };
 
 namespace {
@@ -396,7 +397,10 @@ void App::open_see(const OpenCause* given) {
         if (right) u.right = c;
         if (dock) u.dock = c;
         if (drawer) u.drawer = c;
-        if (u.docs.size() > 4000) std::erase_if(u.docs, [this](const auto& d) { return !find_doc(d.first); });
+        if (u.docs.size() > u.docs_most) {
+            std::erase_if(u.docs, [this](const auto& d) { return !find_doc(d.first); });
+            u.docs_most = 64 + 2 * u.docs.size();
+        }
         for (u64 id = std::max(was.next_doc, now.next_doc > 1000 ? now.next_doc - 1000 : 0); id < now.next_doc; ++id) u.docs[id] = c;
     }
     if (panel_script_id_ != was.panel_script) now.panel_script = panel_script_id_;

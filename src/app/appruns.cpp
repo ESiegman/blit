@@ -93,6 +93,7 @@ void RunsFeature::over(const BuildRunOver& o) {
         const i64 id = r.id;
         return [this, id, doc, proj] {
             --pending_;
+            std::erase_if(tabs_, [this](const auto& t) { return !docs_.find_doc(t.second); });  // (the tabs closed since)
             if (doc) tabs_[id] = doc;
             if (proj == root()) refresh();
         };

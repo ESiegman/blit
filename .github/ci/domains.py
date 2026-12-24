@@ -45,7 +45,7 @@ APP = """app appbench appbigfile appbuild appchrome appclip appcmduse appcommand
 appcommands_docs appcommands_edit appcommands_embedded appcommands_git appcommands_gpu appcommands_hdl
 appcommands_matlab appcommands_python appcommands_remote appcommands_tests appcore appdrive appedit
 appfiletx appfind.cpp appheadless applua.cpp appluaask appfocus appfx apphex applayout applua.hpp appminimap appnav apppanel apppeek appdrawer apppreview
-appperfhud appprofiles appreference appresults appright appsession appsettings appworkspaces appshape appsource appsplit appstart appstatus apptabs
+appperfhud appprofiles appreference appresults appright appsession appsettings appworkspaces appshape appsoak appsource appsplit appstart appstatus apptabs
 apppipe apptargets appterm.cpp apptermdock apptimebus appundo appvim.cpp appwave appwindows appworkbench appwrap appzoom
 appdesktop.cpp main""".split()
 

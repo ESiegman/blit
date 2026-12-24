@@ -329,6 +329,7 @@ Quick lookup for the most common targets:
 | Bench instruments by their descriptions: a scope's traces as waves, supply rails | src/editor/instrument.* (`kKnown`: a make is an entry of JSON; the formulas; `InstrumentTalk` says a description's commands over scpi.hpp's link and asks the gate before each), scopetrace.* (a capture, thinned, as a dump), supplyrails.* (the table, a supply, the log); src/app/apposcilloscope.cpp and apprails.cpp (borrowed from the desk, on a thread each). Simulated instruments of each make: tests/drive/instruments.py |
 | System calls on a timeline (strace, fs_usage, bpftrace) | src/editor/systrace.* (strace's and fs_usage's output read into a trace, bpftrace's JSON lines as numbers, the command lines), src/app/appsystrace.cpp (runs in a terminal, the trace opened at the end, bpftrace's file read as it grows into a plot) |
 | Test driver (`--drive`) | src/app/appdrive.cpp; script verbs (`--script`): src/app/appbench.cpp |
+| Soak test: what is measured, leaks planted | src/app/appsoak.cpp; the work and the judge: tests/drive/soaking.py |
 
 A file's first comment says what it is, and often names the files it works
 with. Read the first 20 lines before reading further.
