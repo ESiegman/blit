@@ -6,6 +6,7 @@
 #include <thread>
 
 #include "app.hpp"
+#include "encoding.hpp"
 #include "appvim.hpp"
 #include "appsnippet.hpp"
 #include "appplugins.hpp"
@@ -398,6 +399,9 @@ struct App::Lent final : AppCore {
     std::shared_ptr<const Svd> board_svd(std::string* why) override { return app.dbg().debug_board_svd(why); }
     const FileCoverage* coverage_of(const std::string& path) override { return app.testing().coverage_file(path); }
     Doc* front_doc() override { return app.pane_ ? app.pane_->doc : nullptr; }
+    std::string text_of_file(const Doc& d, const std::string& bytes) override {
+        return d.mlx ? MatlabFeature::code_of(bytes, d.ed.path) : encoding_text(bytes, static_cast<Encoding>(d.encoding));
+    }
     Doc* find_doc(u64 id) override { return id ? app.find_doc(id) : nullptr; }
     std::vector<Doc*> open_docs() override { return app.open_docs(); }
     std::string doc_language(const Doc& d) override { return app.doc_language(d); }
@@ -1875,6 +1879,7 @@ struct App::Lent final : AppCore {
     }
 
     bool text_to_save(Doc& d, std::string* out, std::string* err) override {
+        if (MatlabFeature::app_file(d)) return app.matlab().app_bytes(d, out, err);
         if (!d.nb || NotebookFeature::script(d)) return app.encodings().bytes(d, out, err);
         return *out = app.notebooks().json_of(d), true;
     }

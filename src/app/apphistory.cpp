@@ -19,7 +19,6 @@
 #include "doc.hpp"
 #include "secretscan.hpp"
 #include "scripthooks.hpp"
-#include "encoding.hpp"
 #include "fsio.hpp"
 #include "git.hpp"
 #include "grammars.hpp"
@@ -143,13 +142,13 @@ void HistoryFeature::before_save(Doc& d, bool over) {
         return;
     }
     std::string was;
-    if (fs_read(d.ed.path, &was, kLargest + 1) && was.size() <= kLargest) keep_doc(d, true, encoding_text(was, static_cast<Encoding>(d.encoding)));  // (as text, as every version is)
+    if (fs_read(d.ed.path, &was, kLargest + 1) && was.size() <= kLargest) keep_doc(d, true, docs_.text_of_file(d, was));  // (as text, as every version is)
 }
 
 void HistoryFeature::saved_over(Doc& d, std::string was, std::string now) {
     if (!wanted(d)) return;
-    if (!was.empty() && was.size() <= kLargest) keep_doc(d, true, encoding_text(was, static_cast<Encoding>(d.encoding)));
-    if (now.size() <= kLargest) keep_doc(d, true, std::move(now));
+    if (!was.empty() && was.size() <= kLargest) keep_doc(d, true, docs_.text_of_file(d, was));
+    if (now.size() <= kLargest) keep_doc(d, true, d.mlx ? docs_.text_of_file(d, now) : std::move(now));
 }
 
 void HistoryFeature::saved(Doc& d) {

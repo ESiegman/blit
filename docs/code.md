@@ -886,7 +886,7 @@ blit recognises by itself:
 | Linker script | `linkerscript` | `.ld`, `.lds` |
 | Devicetree | `devicetree` | `.dts`, `.dtsi`, `.dtso`, `.overlay` |
 | Kconfig | `kconfig` | `Kconfig`, `Kconfig.*`, and the configurations made with it: `sdkconfig`, `sdkconfig.*`, `defconfig`, `*_defconfig` |
-| MATLAB | `matlab` | `.m` (a MATLAB one), `.mlx` and `.mlapp` (shown as their code, read only: see "MATLAB" under Building) |
+| MATLAB | `matlab` | `.m` (a MATLAB one), `.mlx` (shown as its code, read only) and `.mlapp` (its code, [to edit](matlab.md)) |
 | LaTeX | `latex` | `.tex`, `.sty`, `.cls`, `.ltx`, `.dtx` |
 | BibTeX | `bibtex` | `.bib` |
 | Typst | `typst` | `.typ` |

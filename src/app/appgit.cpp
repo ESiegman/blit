@@ -664,7 +664,7 @@ void GitFeature::want(Doc& d) {
         }
         return;
     }
-    if (!cfg().git || !g.m().status.repo || d.ed.path.empty() || d.read_only || d.ed.buf.size() > kGitMaxBytes) return;
+    if (!cfg().git || !g.m().status.repo || d.ed.path.empty() || d.read_only || d.mlx || d.ed.buf.size() > kGitMaxBytes) return;  // (mlx: git has the package, not its code)
     const u64 rev = d.ed.revision();
     const u64 now = now_ns();
     if (d.seen_rev != rev) {

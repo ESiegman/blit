@@ -1295,7 +1295,7 @@ bool App::open_place(const OpenAsk& f) {
 // opening a file starts.
 void App::remote_opened(Pane& p, Doc& d, bool fresh) {
     d.loading = false;
-    d.read_only = tree_address(d.ed.path);  // (a commit's, or an image's)
+    d.read_only = tree_address(d.ed.path) || (d.mlx && !d.app);  // (a commit's, or an image's; a live script, an app that cannot be edited: as on this machine)
     text_note(d);  // (a large file, invisible characters, mixed line ends: said)
     Pane* const focused = pane_;
     Doc* const front = p.doc;
@@ -1661,6 +1661,10 @@ bool App::save() {
         find_save_for(pane_->doc->id);
         return false;
     }
+    if (is_mlapp_path(pane_->doc->ed.path) && !pane_->doc->app) {
+        notify("Not saved: an App Designer app (.mlapp) is a package App Designer makes, not a text", 1);
+        return false;
+    }
     const u64 id = pane_->doc->id;
     // (Its file changed on disk under its changes here: asked about first, once.)
     const bool over = std::exchange(pane_->doc->save_over, false);
@@ -1682,9 +1686,12 @@ bool App::save() {
         focus_pane(where);
         tab_show(at);
     }
+    const bool designed = MatlabFeature::app_file(*pane_->doc);  // (an App Designer app: its code put back in its package)
     lsp().lsp_format_on_save();  // (lsp.format_on_save: its server formats it first)
-    if (!pane_->doc->nb || NotebookFeature::script(*pane_->doc)) editorconfig().on_save(*pane_->doc);  // (and its .editorconfig's trimming and last newline)
+    if (!designed && (!pane_->doc->nb || NotebookFeature::script(*pane_->doc))) editorconfig().on_save(*pane_->doc);  // (and its .editorconfig's trimming and last newline)
     git().patch_saving(*pane_->doc);  // (a patch file's headings, counted again)
+    std::string err;
+    if (std::string bytes; designed && !matlab().app_bytes(*pane_->doc, &bytes, &err)) return tell(SDL_MESSAGEBOX_ERROR, err.c_str()), false;
     if (is_remote(pane_->doc->ed.path)) {  // to another machine: written on a thread, and saved once it has been (appremote.cpp)
         // (Its local history, kept here from the text here: the text as read
         // from there, then this. One written over a text there that was
@@ -1695,7 +1702,6 @@ bool App::save() {
         return true;
     }
     history().before_save(*pane_->doc, over);  // (the first save this session, or over what another program wrote: the text on disk kept first)
-    std::string err;
     // (A new file in a folder not made yet, :e newdir/x.py's: the folders made, and said.)
     if (const std::string dir = parent_of(full_path(pane_->doc->ed.path)); !dir.empty() && fs_kind(dir) == 0) {
         if (!fs_mkdirs(dir, &err)) return tell(SDL_MESSAGEBOX_ERROR, ("cannot make the folder " + dir + ": " + err).c_str()), false;
@@ -1703,6 +1709,7 @@ bool App::save() {
     }
     const bool notebook = (pane_->doc->nb && !NotebookFeature::script(*pane_->doc)) || (is_notebook_path(pane_->doc->ed.path) && !pane_->doc->nb && notebooks().made_new(*pane_->doc));  // (a script run in a kernel: its text)
     const bool saved = notebook ? notebooks().save(*pane_->doc, &err, force)  // (a notebook: written as one)
+                       : designed ? matlab().app_save(*pane_->doc, &err, force)
                        : pane_->doc->encoding ? encodings().write(*pane_->doc, &err, force)  // (in the encoding it was read in)
                        : pane_->doc->ed.save(&err, nullptr, force);
     if (!saved) {
@@ -1712,6 +1719,7 @@ bool App::save() {
     } else {
         lsp_pending_ = true;  // a new file has a name now: a server can have it
     }
+    if (saved && pane_->doc->app && !designed) matlab().app_drop(*pane_->doc), pane_->doc->mlx = false;  // (an app's code saved as a .m: a text from here on)
     if (saved) lsp().lsp_saved_new(*pane_->doc);  // (one none took when it was opened, its folder not made yet: tried again)
     if (saved) {
         pane_->doc->disk_stamp = file_stamp(pane_->doc->ed.path);
@@ -2818,6 +2826,7 @@ void App::layout_pane(FrameDesc& fd, bool focused) {
         p.thumb_alpha = 0;
         p.thumb_x = p.thumb_y = -1;
     }
+    MatlabFeature::app_layout(*p.doc, theme_, static_cast<int>(ch), fd, v);  // (what App Designer writes in an app: faint)
     // A line down the text after column editor.ruler (Vim's colorcolumn),
     // under what is laid over the text later (a sticky header, a box).
     if (cfg_.ruler > 0 && !p.doc->marks && fd.popup_count < std::size(fd.popups)) {

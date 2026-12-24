@@ -821,7 +821,7 @@ void MatlabFeature::publish(const std::string& format) {
 // (their text) as comments after.
 void MatlabFeature::import_mlx() {
     const Doc& d = *docs_.front_doc();
-    if (!d.mlx || d.ed.path.empty()) return status_.notify("Import: a live script (.mlx) here", 1);
+    if (!d.mlx || !is_mlx_path(d.ed.path)) return status_.notify("Import: a live script (.mlx) here", 1);
     const std::string from = full_path(d.ed.path), to = from.substr(0, from.size() - 4) + ".m";
     if (fs_kind(to) != 0) return status_.notify(to.substr(to.rfind('/') + 1) + " is there already: not written over", 1);
     std::string bytes, script, why, err;
@@ -839,7 +839,7 @@ void MatlabFeature::import_mlx() {
 // it in the Live Editor.
 void MatlabFeature::mlx_live() {
     const Doc& d = *docs_.front_doc();
-    if (!d.mlx || d.ed.path.empty()) return status_.notify("Save as plain text: a live script (.mlx) here", 1);
+    if (!d.mlx || !is_mlx_path(d.ed.path)) return status_.notify("Save as plain text: a live script (.mlx) here", 1);
     const std::string from = full_path(d.ed.path);
     status_.ask("Save the live script as plain text (.m)", from.substr(0, from.size() - 4) + "Live.m", [this, from](const std::string& typed) {
         if (typed.empty()) return;

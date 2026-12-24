@@ -1997,7 +1997,7 @@ const struct {
     {"td", "tablegen"}, {"sql", "sql"}, {"http", "http"}, {"rest", "http"},
     {"dts", "devicetree"}, {"dtsi", "devicetree"}, {"dtso", "devicetree"}, {"overlay", "devicetree"},
     {"mlx", "matlab"},  // (a live script: shown as its code, read-only)
-    {"mlapp", "matlab"},  // (an App Designer app: its code, read-only)
+    {"mlapp", "matlab"},  // (an App Designer app: its code)
     {"tex", "latex"}, {"sty", "latex"}, {"cls", "latex"}, {"ltx", "latex"}, {"dtx", "latex"}, {"bib", "bibtex"}, {"typ", "typst"},
 };
 }  // namespace

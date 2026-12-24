@@ -568,10 +568,33 @@ A live script (`.mlx`) opens read only, as the script it holds: its code
 as written, a title or a heading as a `%%` section line, its text as `%`
 comment lines (equations, pictures and the outputs saved with it are left
 out; "Import the live script as a .m", above, keeps those outputs' text).
-An App Designer app (`.mlapp`) opens the same way, read only, as its
-classdef: its components as `createComponents` makes them, its callbacks
-and properties, to read, search and go to definitions in. Edit it in App
-Designer, which keeps the layout beside the code.
+
+**App Designer apps** (`.mlapp`) open as their classdef, to edit and save
+where App Designer's own Code View lets you:
+
+- The body of each callback and of the startup function, and the app's own
+  properties and functions (between the components and the callbacks).
+- The rest is App Designer's: the components, `createComponents`, the
+  functions' first lines. It is drawn faint, the status bar says "App
+  Designer's, read only" with the cursor there, and an edit that would
+  change it is not made. New components, callbacks and the layout are made
+  in App Designer.
+- A save changes the code in both places an app keeps it (the class MATLAB
+  runs, and the model App Designer opens), and nothing else in the file.
+  The result is read back before it is written; if it would not be the same
+  app with your change, the file stays as it was and blit says why.
+- An app is **read only**, and blit says why as it opens, when blit cannot
+  be sure of it: one saved by a MATLAB newer than R2026b, one whose two
+  copies of the code differ, one with something in its model blit does not
+  know. App Designer can change those.
+- A class is named as its file, so Save As under another `.mlapp` name is
+  refused: use App Designer's. Save As to a `.m` writes the class as plain
+  code.
+- Formatting on save and the language server's edits are off for an app,
+  and Git's change marks are not drawn (Git has the package, not its code).
+
+Close the app in App Designer before you save it here: App Designer does
+not look at the file again, and its next save would write over yours.
 A MAT-file opens as a table ("Tables", below).
 
 **Debugging and profiling a MATLAB run configuration** are MATLAB's
