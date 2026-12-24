@@ -19,6 +19,20 @@ std::string id_text(json::Value v) {
     return {};
 }
 
+// A span as VizTracer names it, "Session.load (/p/app.py:12)": its function,
+// and its place (none for a built-in's, "list.append", or a frozen module's).
+bool viztracer_name(std::string* name, std::string* place) {
+    if (!name->ends_with(')')) return false;
+    const size_t open = name->find(" ("), colon = name->rfind(':');
+    if (open == std::string::npos || colon == std::string::npos || colon < open + 2) return false;
+    for (size_t i = colon + 1; i + 1 < name->size(); ++i)
+        if ((*name)[i] < '0' || (*name)[i] > '9') return false;
+    if (colon + 2 == name->size()) return false;
+    if ((*name)[open + 2] != '<') *place = name->substr(open + 2, name->size() - open - 3);
+    name->resize(open);
+    return true;
+}
+
 }  // namespace
 
 bool looks_like_chrome_trace(std::string_view head) {
@@ -37,6 +51,11 @@ bool read_chrome_trace(std::string&& text, TraceIndex* out, TraceAbout* about, s
     if (events.is_object()) events = events["traceEvents"];
     if (!events.is_array()) return *why = "no traceEvents in it", false;
     about->kind = "Chrome trace JSON";
+    const json::Value viz = doc.root().is_object() ? doc.root()["viztracer_metadata"] : json::Value();  // (a Python program's calls, by VizTracer)
+    if (viz.exists()) {
+        about->kind = "VizTracer" + (viz["version"].str().empty() ? std::string() : " " + std::string(viz["version"].str()));
+        if (viz["overflow"].boolean()) about->kind += ", its last calls only (its buffer was full)";
+    }
 
     // Names first (M events may come anywhere).
     std::map<std::string, std::string> proc_names;
@@ -91,6 +110,7 @@ bool read_chrome_trace(std::string&& text, TraceIndex* out, TraceAbout* about, s
         std::string name;
         u32 args = 0;
         u64 corr = 0;
+        std::string place;
     };
     std::vector<Pending> spans;
     struct FlowAt {
@@ -118,7 +138,8 @@ bool read_chrome_trace(std::string&& text, TraceIndex* out, TraceAbout* about, s
         const std::string name(e["name"].str());
         if (ph == "X") {
             const u32 tr = thread(pid, tid);
-            spans.push_back({tr, t, t + ns_of(e["dur"].number()), name, out->detail(args_of(e))});
+            spans.push_back({tr, t, t + ns_of(e["dur"].number()), name, out->detail(args_of(e)), 0, {}});
+            if (viz.exists()) viztracer_name(&spans.back().name, &spans.back().place);
         } else if (ph == "B") {
             stacks[thread(pid, tid)].push_back({t, name, args_of(e)});
         } else if (ph == "E") {
@@ -128,7 +149,7 @@ bool read_chrome_trace(std::string&& text, TraceIndex* out, TraceAbout* about, s
             Open o = std::move(st.back());
             st.pop_back();
             std::string a = args_of(e);
-            spans.push_back({tr, o.t, t, o.name, out->detail(a.empty() ? o.args : o.args.empty() ? a : o.args + " " + a)});
+            spans.push_back({tr, o.t, t, o.name, out->detail(a.empty() ? o.args : o.args.empty() ? a : o.args + " " + a), 0, {}});
         } else if (ph == "b" || ph == "e" || ph == "S" || ph == "F" || (ph == "n" && (e["id"].exists() || e["id2"].exists()))) {
             // Async spans (nestable b/e, and the older S/F): overlapping
             // work, a request's or a copy's, on a track of their own for
@@ -162,7 +183,7 @@ bool read_chrome_trace(std::string&& text, TraceIndex* out, TraceAbout* about, s
             Open o = std::move(st[k]);
             st.erase(st.begin() + static_cast<std::ptrdiff_t>(k));
             const std::string a = args_of(e);
-            spans.push_back({tr, o.t, t, o.name, out->detail(a.empty() ? o.args : o.args.empty() ? a : o.args + " " + a)});
+            spans.push_back({tr, o.t, t, o.name, out->detail(a.empty() ? o.args : o.args.empty() ? a : o.args + " " + a), 0, {}});
         } else if (ph == "T" || ph == "p") {  // (an older async span's steps: marks on its track)
             out->instant(async_track(pid, std::string(e["cat"].str())), t, name);
         } else if (ph == "i" || ph == "I" || ph == "n" || ph == "R") {
@@ -215,7 +236,7 @@ bool read_chrome_trace(std::string&& text, TraceIndex* out, TraceAbout* about, s
         while (at >= 0 && spans[static_cast<size_t>(at)].t1 < f.t) at = outer[static_cast<size_t>(at)];
         if (at >= 0 && !spans[static_cast<size_t>(at)].corr) spans[static_cast<size_t>(at)].corr = (1ull << 62) | f.id;
     }
-    for (Pending& s : spans) out->span_with(s.track, s.t0, s.t1, s.name, s.corr, s.args);
+    for (Pending& s : spans) out->span_with(s.track, s.t0, s.t1, s.name, s.corr, s.args, s.place);
     about->spans = spans.size();
     out->finish();
     if (!n) return *why = "no events in it", false;

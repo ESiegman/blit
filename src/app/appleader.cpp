@@ -645,6 +645,10 @@ std::vector<Leaf> leader_tree() {
     cmd("yC", "cython annotate", "Annotate the Cython file (cython -a)");
     cmd("yA", "asyncio tasks\xE2\x80\xA6", "Show a Python program's asyncio tasks\xE2\x80\xA6");
     cmd("yI", "import graph", "Show the Python import graph");
+    cmd("yt", "time each line", "Time each line of a Python program (line_profiler)");
+    cmd("yT", "trace calls", "Trace a Python program's calls (VizTracer)");
+    cmd("yl", "threads, interpreter lock", "Show what a Python program's threads wait for (the interpreter lock)");
+    cmd("yo", "objects kept, cycles", "Show what a Python program keeps, and its reference cycles");
     cmd("yR", "regex tester\xE2\x80\xA6", "Try a regular expression (Python's re)\xE2\x80\xA6");
 
     group("N", "notes, documents");

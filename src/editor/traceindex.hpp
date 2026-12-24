@@ -59,7 +59,7 @@ public:
     u32 name(std::string_view text);  // its id (0 is "")
     u32 detail(std::string text);     // its id (0 is none)
     void span(u32 track, u64 t0, u64 t1, std::string_view name, u64 corr = 0, std::string detail = {}, std::string_view place = {});
-    void span_with(u32 track, u64 t0, u64 t1, std::string_view name, u64 corr, u32 detail);  // (its detail's id, from detail())
+    void span_with(u32 track, u64 t0, u64 t1, std::string_view name, u64 corr, u32 detail, std::string_view place = {});  // (its detail's id, from detail())
     void instant(u32 track, u64 t, std::string_view name);
     void counter(u32 track, u64 t, double value);
     // Times made to start from the earliest, spans sorted and laid into rows.

@@ -5,7 +5,7 @@ The debugger (lldb-dap, gdb, rocgdb or debugpy), recordings you can run backward
 On this page:
 
 - [Debugging](#debugging): [Breakpoints, F5 and stepping](#breakpoints-f5-and-stepping) · [Breakpoints of every kind](#breakpoints-of-every-kind) · [blit's own scripts](#blits-own-scripts) · [Values](#values) · [Running to a place, attaching, Python](#running-to-a-place-attaching-python) · [Threads, signals and crashes](#threads-signals-and-crashes) · [Disassembly, memory and registers](#disassembly-memory-and-registers) · [Sessions, the console and exceptions](#sessions-the-console-and-exceptions) · [Which debugger](#which-debugger) · [A value in each lane](#a-value-in-each-lane) · [The project's own debugger commands](#the-projects-own-debugger-commands) · [Watches opened](#watches-opened) · [A value in its own view](#a-value-in-its-own-view) · [Linked structures as a graph](#linked-structures-as-a-graph) · [Memory as values](#memory-as-values) · [Recording and replay (rr)](#recording-and-replay-rr) · [Crashes](#crashes) · [Debug bundles](#debug-bundles)
-- [Profiling](#profiling): [Attaching](#attaching) · [Causal profiling (Coz)](#causal-profiling-coz) · [Events, energy and the CPU](#events-energy-and-the-cpu) · [Benchmarking commands](#benchmarking-commands) · [Build times and parameter sweeps](#build-times-and-parameter-sweeps) · [Tracy](#tracy) · [Limits of profiling](#limits-of-profiling)
+- [Profiling](#profiling): [Attaching](#attaching) · [Python programs](#python-programs) · [Causal profiling (Coz)](#causal-profiling-coz) · [Events, energy and the CPU](#events-energy-and-the-cpu) · [Benchmarking commands](#benchmarking-commands) · [Build times and parameter sweeps](#build-times-and-parameter-sweeps) · [Tracy](#tracy) · [Limits of profiling](#limits-of-profiling)
 
 ## Debugging
 
@@ -869,8 +869,10 @@ where its threads waited:
   what records; `BLIT_PY_PROFILER=py-spy`, `tachyon` or `cprofile` in
   blit's environment chooses one. The Profile tab says which will record
   (and has no Call stack row: the stacks are Python's). Where memray is
-  not installed, Record says what to install. **Measure** offers only
-  the program's time and its memory.
+  not installed, Record says what to install. **Measure** offers its
+  time, its memory, and what is only Python's: each line's time, its
+  threads' waits, every call, the objects it keeps (see
+  [Python programs](#python-programs)).
 - **Program**: chosen in the box that opens files. An `ssh://host/path`
   program is recorded on that machine, with that machine's profiler (see
   [Working on another machine](remote.md#working-on-another-machine)).
@@ -1060,6 +1062,83 @@ Each recording opens in a tab of its own:
 "Attach the profiler to a running program…" lists your
 processes and records the one chosen (`perf record -p`, `xctrace record
 --attach`) until **Stop**; the profile opens as a recording does.
+
+### Python programs
+
+Four more things to measure of a Python program, in the Profile tab's
+**Measure** or by a command, which records the program the tab has (or the
+file in front). Each runs the program with the
+[project's Python](python.md#the-projects-python), here or on the machine
+it is on; what one needs that is not installed is named, and the others
+work without it.
+
+#### The time of each line
+
+*Time each line of a Python program (line_profiler)* (`\` y t) runs it
+under **line_profiler** (`pip install line_profiler`), every function of
+the project's own files timed without a `@profile` in them, and the
+program's top level too. The gutter then has each line's time beside its
+number, red where it is more than half of its function's, yellow over a
+tenth; after a line that took much, its share of its function and how
+often it ran. The times go with *Inline performance labels*, move with
+their lines as you edit, and one on a line you change goes. A
+`.lprof` file opened with "Open a profile…" gives the same.
+
+A line's time is with what it called, and timing every line slows a
+program that runs many short ones; compare lines, not runs. Threads are
+timed, processes the program starts are not.
+
+#### Waiting for the interpreter lock
+
+*Show what a Python program's threads wait for (the interpreter lock)*
+(`\` y l) looks at each thread every 10 ms from inside the program, with a
+runner of blit's own: nothing to install. The profile that opens has the
+threads' waits as stacks under what they waited for, the interpreter lock
+(the GIL) or another lock, and a page beside it says
+
+- how long each thread ran, waited for the interpreter lock, waited for
+  another lock or thread, waited for a core, and was in a call (a read, a
+  sleep);
+- where in the program they waited for each, and whose code held the
+  interpreter lock meanwhile;
+- what stands in the way of running without that lock on a free-threaded
+  Python (3.13t and later): the extension modules that do not say they can,
+  the ones built for the stable ABI, and, when it was run on a
+  free-threaded Python, which import turned the lock on and where.
+
+On Linux the system says how long each thread ran and what it is blocked
+on, so the waits are exact but for the 10 ms. On a Mac the time on a core is the
+system's and the rest is read from the line each thread is at: a thread
+that waits for the interpreter lock after a call that blocked counts as
+still in that call.
+
+#### Every call, on a timeline
+
+*Trace a Python program's calls (VizTracer)* (`\` y T) runs it under
+**VizTracer** (`pip install viztracer`) and opens what it wrote in the
+Trace tab (as [system calls](#system-calls-on-a-timeline) are): a track for each thread, each call a
+span, and the span chosen says where its function is (Enter goes there).
+The trace is kept in the project's `.blit/profiles/trace`. VizTracer keeps the last million events; a longer
+program's first ones are lost, and the tab says so. A `.json` that
+VizTracer wrote itself opens with "Open a trace…".
+
+#### Objects kept, and reference cycles
+
+*Show what a Python program keeps, and its reference cycles* (`\` y o)
+runs it with a runner of blit's own (nothing to install) and opens a page
+of what is still held when it ends:
+
+- the variables that hold the most, with how many objects are under each;
+- each kind of object by how much there is of it: the line that made it,
+  what keeps it alive (`store.CACHE[…]`, `app.worker.queue[…]`), and how
+  many there were as the program ran, so that a leak's bars only rise;
+- the reference cycles: objects that hold each other, which only Python's
+  cycle collector frees, as a path (`Node.parent → Node.children[…] →
+  Node`), how many, and where they were made.
+
+**Stop** works for a program that does not end by itself, a server's say:
+the page is of what it held then. Following every allocation makes the
+program several times slower.
 
 ### Causal profiling (Coz)
 
@@ -1387,7 +1466,8 @@ output are kept in blit's cache (`systrace`), and dropped a day later.
 - Memory first touched counts pages, not allocations: blocks reused from
   the heap do not show. Every allocation samples them, on this machine
   only, and not for a program the system protects.
-- Waiting on Linux needs `kernel.perf_event_paranoid` at 1 or lower.
+- Waiting on Linux needs `kernel.perf_event_paranoid` at 1 or lower (not
+  for a Python program, which is looked at from inside).
 - A function's label goes on the nearest line, at or above the first of
   its lines with time on it, that names it with a bracket after it; or on
   that first line, if none does.

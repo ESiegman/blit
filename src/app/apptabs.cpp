@@ -20,6 +20,7 @@
 #include "appremote.hpp"
 #include "appscriptdocs.hpp"
 #include "appshare.hpp"
+#include "appprofile.hpp"
 #include "appspeed.hpp"
 #include "apptest.hpp"
 #include "git.hpp"
@@ -844,8 +845,8 @@ int App::gutter_px() const {
     for (u64 n = pane_->doc->ed.buf.line_count(); n >= 10; n /= 10) ++digits;
     const int cw = text_cw();
     const bool signs = gutter_signs(*pane_->doc);
-    // (The column of signs, or half a cell; the numbers; git's cell; with blame on, a column for it on the left.)
-    return static_cast<int>(std::max<u32>(digits, 3) + 1 + (signs ? 1 : 0) + (pane_->doc->gutter_debug ? 1 : 0) + (blame_shown(*pane_->doc) ? kBlameCols : 0)) * cw + (signs ? 0 : cw / 4 * 2);  // (an even number of pixels: whole points on a Retina screen)
+    // (The column of signs, or half a cell; the numbers; git's cell; with blame on, a column for it on the left, and before it each line's time, where a profile timed the lines.)
+    return static_cast<int>(std::max<u32>(digits, 3) + 1 + (signs ? 1 : 0) + (pane_->doc->gutter_debug ? 1 : 0) + (blame_shown(*pane_->doc) ? kBlameCols : 0) + (const_cast<App*>(this)->profiling().prof_line_times(*pane_->doc) ? ProfileFeature::kTimeCols : 0)) * cw + (signs ? 0 : cw / 4 * 2);  // (an even number of pixels: whole points on a Retina screen)
 }
 
 // The numbers are a grid one cell row taller than the text area, moved up by
@@ -867,6 +868,7 @@ void App::gutter_layout(int w, int h, FrameDesc& fd) {
     // Blame is shown only while it is the blame of the text as it is.
     const bool shown = blame_shown(doc);
     const GitBlame* blame = shown && doc.blame && doc.blame_rev == doc.ed.revision() ? doc.blame.get() : nullptr;
+    const u64 timed = profiling().prof_line_gen(doc);           // (each line's time beside it, as line_profiler had it; 0: none)
     const bool relative = cfg_.relative_numbers && cfg_.modal;  // (counts for j and k are Vim's)
     const Folds* folds = folds_on();  // (lines folded away: each row's line from the map)
     const Wrap* wrap = wrap_on();     // (lines wrapped: the map has a line's rows, its first numbered)
@@ -879,7 +881,7 @@ void App::gutter_layout(int w, int h, FrameDesc& fd) {
     auto shown_at = [&](u64 line) -> i64 { return static_cast<i64>(folds ? folds->row_of(line) : line); };  // (lines on show: what j and k count)
     const u64 git_key = (((((doc.id * 1000003 + doc.hunks_gen) * 1000003 + doc.blame_gen) * 4 + (shown ? 2 : 0) + (blame ? 1 : 0)) * 2 + (relative ? 1 : 0)) ^ debug_gen_ * 0x9E3779B97F4A7C15ull ^ lsp().marks_gen() * 0xC2B2AE3D27D4EB4Full) +
                         (folds ? (folds->generation() + doc.ed.revision()) * 0x632BE59BD9B4E019ull : 0) + testing().shown_gen() * 0x2545F4914F6CDD1Dull + bookmarks().gen() * 0x8CB92BA72F3D8DD7ull + script_gutter_gen() * 0xD6E8FEB86659FD93ull + speed().gen(doc) * 0x9E6C63D0876A9A47ull + embedded().cubemx_gutter(doc, ~0ull) * 0xA24BAED4963EE407ull +
-                        (wrap ? (wrap->rows() * 31 + wrap->width() + doc.ed.revision()) * 0x9FB21C651E98DF25ull : 0);
+                        (wrap ? (wrap->rows() * 31 + wrap->width() + doc.ed.revision()) * 0x9FB21C651E98DF25ull : 0) + timed * 0xD1B54A32D192ED03ull;
     const bool same_rows = first == t.g_first && lines == t.g_lines && font_->generation() == t.g_font && box.cols == cols && box.rows == rows && git_key == t.g_git;
     const FileCoverage* cov = testing().coverage(doc);  // (the lines a run with coverage ran and missed: their numbers coloured)
     if (same_rows && pane_->cur_line != t.g_current && !blame && !relative && !cov) {
@@ -982,6 +984,18 @@ void App::gutter_layout(int w, int h, FrameDesc& fd) {
             }
             if (const u32 bug = testing().gutter_debug(doc, at); bug && doc.gutter_debug) row[signs ? 1 : 0] = bug;  // (its own column, made and kept as that of the signs is)
             else if (bug) pane_->doc->gutter_debug = pane_->doc->gutter_signs = true, dirty_ = true;
+            // The line's time (line_profiler's), at the right of its column.
+            const u32 marks = (signs ? 1 : 0) + (doc.gutter_debug ? 1 : 0);
+            if (timed && cols > ProfileFeature::kTimeCols + marks) {
+                u32 heat = 0;
+                if (const std::string time = profiling().prof_line_time(doc, at, &heat); !time.empty()) {
+                    TextBox cell;
+                    cell.resize(ProfileFeature::kTimeCols - 1, 1);
+                    const u32 need = width_of(time);
+                    cell.put(font, 0, need < ProfileFeature::kTimeCols - 1 ? ProfileFeature::kTimeCols - 1 - need : 0, time, heat);
+                    std::ranges::copy(cell.cells, row + marks);
+                }
+            }
             // Blame: who and when, on the first line of each run of lines
             // from one commit (and on the top row, whatever it is).
             if (blame && static_cast<u64>(line) < blame->lines.size() && cols > kBlameCols) {
@@ -1003,7 +1017,7 @@ void App::gutter_layout(int w, int h, FrameDesc& fd) {
                             cell.put(font, 0, start, age, kInkMuted);
                         }
                     }
-                    std::copy(cell.cells.begin(), cell.cells.end(), box.cells.begin() + static_cast<std::ptrdiff_t>(static_cast<size_t>(r) * cols + (signs ? 1 : 0) + (doc.gutter_debug ? 1 : 0)));
+                    std::copy(cell.cells.begin(), cell.cells.end(), box.cells.begin() + static_cast<std::ptrdiff_t>(static_cast<size_t>(r) * cols + marks + (timed ? ProfileFeature::kTimeCols : 0)));
                 }
             }
         }
@@ -1038,15 +1052,23 @@ std::string App::gutter_dump() {
     if (gutter_px() == 0) return "gutter none";  // (none drawn: the box is the last one's)
     const TextBox& box = pane_->bar->gutter;
     std::string out = "gutter";
+    // (Each line's time, where the profile shown has them: "7(312ms!)", with
+    // ! where it is most of its function's and * where it is much of it.)
+    const bool timed = profiling().prof_line_times(*pane_->doc);
+    const u32 time0 = (gutter_signs(*pane_->doc) ? 1 : 0) + (pane_->doc->gutter_debug ? 1 : 0), time1 = timed ? time0 + ProfileFeature::kTimeCols : time0;
     for (u32 r = 0; r < box.rows; ++r) {
         const u32* row = box.cells.data() + static_cast<size_t>(r) * box.cols;
-        std::string one;
-        for (u32 c = 0; c + 1 < box.cols; ++c)
+        std::string one, time;
+        u32 heat = 0;
+        for (u32 c = time0; c < time1 && c < box.cols; ++c)
+            if (const u32 ch = row[c] & (Font::kWide - 1); ch && ch != ' ') time += ch < 0x80 ? static_cast<char>(ch) : 'u', heat = (row[c] >> kCellInkShift) & 0x1F;
+        for (u32 c = time1; c + 1 < box.cols; ++c)
             if (const u32 ch = row[c] & (Font::kWide - 1); ch >= '0' && ch <= '9') one += static_cast<char>(ch);
         if (const u32 mark = row[box.cols - 1]) {
             const u32 ink = (mark >> kCellInkShift) & 0x1F;
             one += ink == kInkAdded ? '+' : ink == kInkChanged ? '~' : '-';
         }
+        if (!time.empty()) one += "(" + time + (heat == kInkDiagnostic ? "!" : heat == kInkDiagnostic + 1 ? "*" : "") + ")";
         out += " " + (one.empty() ? std::string(".") : one);
     }
     return out;

@@ -1502,7 +1502,7 @@ void App::run_script_items(std::string_view& rest, bool inside) {
             up.type = SDL_EVENT_MOUSE_BUTTON_UP;
             up.button.button = SDL_BUTTON_LEFT;
             handle(up);
-        } else if (verb == "gutterdump") {  // the rows of the line numbers in front: each one's number and change mark
+        } else if (verb == "gutterdump") {  // the rows of the line numbers in front: each one's number and change mark (and its time in brackets, where a profile timed lines)
             std::fprintf(stderr, "%s\n", gutter_dump().c_str());
         } else if (verb == "seldump") {  // what is selected (Vim's Visual mode, or the editor's), its lines joined by " / "
             const Editor& ed = pane_->doc->ed;

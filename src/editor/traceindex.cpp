@@ -45,10 +45,10 @@ u32 TraceIndex::detail(std::string text) {
     return id;
 }
 
-void TraceIndex::span_with(u32 track, u64 t0, u64 t1, std::string_view nm, u64 corr, u32 det) {
+void TraceIndex::span_with(u32 track, u64 t0, u64 t1, std::string_view nm, u64 corr, u32 det, std::string_view place) {
     if (track >= tracks_.size()) return;
     TraceSpan s;
-    s.t0 = t0, s.t1 = std::max(t0, t1), s.track = track, s.name = name(nm), s.corr = corr, s.detail = det < details_.size() ? det : 0;
+    s.t0 = t0, s.t1 = std::max(t0, t1), s.track = track, s.name = name(nm), s.corr = corr, s.detail = det < details_.size() ? det : 0, s.place = name(place);
     spans_.push_back(s);
 }
 

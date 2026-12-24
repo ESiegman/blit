@@ -46,6 +46,7 @@ public:
     void prof_open_pick();  // "Open a profile…"
     void prof_attach_pick();  // "Attach the profiler to a running program…"
     void prof_attach(i64 pid, const std::string& name);
+    void prof_python(const std::string& kind);  // a Python program's lines timed ("lines"), its calls traced ("calls"), the objects it keeps ("objects")
     void prof_stat();  // "Count the Profile tab's program's events (perf stat)"
     void prof_energy();  // "Measure the Profile tab's program's energy (RAPL)"
     void prof_insns();  // "Show the profiled function's instructions by cost" (I)
@@ -104,9 +105,19 @@ public:
     bool systrace_busy() const;   // (the tests: a run not yet ended, or bpftrace's output still being read)
     std::string systrace_dump();  // (the tests: the last command line, the plot's names)
     void prof_toggle_labels();
+    // Time per line in the gutter: where the profile in the code timed each
+    // line (line_profiler's), its text for a line ("1.24 s", its ink; "":
+    // none), and whether the file has any (its column is there only then).
+    static constexpr u32 kTimeCols = 9;
+    bool prof_line_times(const Doc& d);
+    std::string prof_line_time(const Doc& d, u64 line, u32* ink);
+    u64 prof_line_gen(const Doc& d);  // (changes with them)
 
 private:
+    void prof_python_report(const std::string& said, const std::string& program, const std::string& profile);
     struct ProfUi;
+    struct ProfNotes;  // (a file's labels and its lines' times)
+    ProfNotes* prof_notes(const Doc& d);
     void prof_open(std::shared_ptr<Profile> p);
     std::string prof_kept_folder() const;
     void prof_list_kept();

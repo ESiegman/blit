@@ -299,7 +299,7 @@ void ProfileFeature::trace_go_source(TraceTab& t) {
         docs_.go_to(file, line, 1);
         return;
     }
-    status_.notify("No source recorded for " + trace_short_name(ix.name_of(ix.spans()[static_cast<size_t>(f)].name)) + " (rocprofv3 keeps an API call's place only with its call stacks)");
+    status_.notify("No source recorded for " + trace_short_name(ix.name_of(ix.spans()[static_cast<size_t>(f)].name)) + (v.about.kind.starts_with("VizTracer") ? " (a function of Python's own, written in C)" : " (rocprofv3 keeps an API call's place only with its call stacks)"));
 }
 
 // A range of the trace as a profile (Enter on a range): each span's own
