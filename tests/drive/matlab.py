@@ -512,6 +512,26 @@ def test_session_figures(t):
         b.close()
 
 
+def test_on_another_machine(t):
+    # A project on another machine, whose answers take a while: its MATLAB
+    # runs there, asked and heard without the window waiting for it: a line's
+    # output, an error's report, and a figure drawn there, in the Plots tab
+    # here. Closed while it starts: at once.
+    setup(t)
+    P = project(t)
+    there = "ssh://box" + P
+    slow = {"BLIT_SSH": os.path.join(t.here, "fake-ssh.sh"), "BLIT_FAKE_HOME": t.path("home"), "BLIT_FAKE_SLOW": "0.2", "SHELL": "/bin/sh"}
+    got = session(t, "workdir:%s;remotewait;frame;command:Open the MATLAB command window;matlabwait;matlabanswered;clock;matlabcmd:x = 1:5;frame;within:150;matlabanswered;"
+                  "matlabcmd:plot(x, x);matlabanswered;matlabcmd:error('bad');matlabanswered;plotswait:1;plotsdump;matlabconsole;matlabdump" % there, there + "/main.m", env=slow)
+    t.check("asked without waiting", [l for l in got if l.startswith(("within", "took"))], ["within 150 ms"])
+    t.check("what each line printed, and the figure", [got[-3].rstrip("*"), got[-2].split(" | ", 2)[2]] if len(got) > 2 and got[-2].count(" | ") > 1 else got[-3:], [
+        "1 plots >Figure 1",
+        ">> x = 1:5 | x = |  |      1     2     3     4     5 |  | >> plot(x, x) | ~(Figure 1: in the Plots tab) | >> error('bad') | !bad | > "])
+    got = session(t, "workdir:%s;remotewait;frame;command:Open the MATLAB command window;frame;clock;key:cmd+w;key:cmd+w;frame;within:300" % there, there + "/main.m",
+                  env=dict(slow, FAKE_MATLAB_HOLD=t.path("never")))
+    t.check("closed while it starts: at once", got[-1:], ["within 300 ms"])
+
+
 def test_data_tips(t):
     # A figure's data in the Plots tab (what its axes draw, NAME.data): a
     # click by a point says its data tip, after the figure's title; a

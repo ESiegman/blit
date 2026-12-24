@@ -161,17 +161,17 @@ void App::pipe_plot(const std::string& text) {
 // The bytes with a struct laid over them from their start, in a tab beside.
 void App::pipe_struct(const std::string& bytes, const std::string& spec) {
     pipe_struct_last_ = spec;
-    StructLayout s;
-    std::string why;
-    if (!struct_layout(spec, pane_->doc->ed.path.empty() ? std::string() : parent_of(pane_->doc->ed.path), &s, &why)) return notify(why, 1);
-    Doc* tab = pipe_view("Struct over the selection");
-    std::string text = pipe_struct_text(s, bytes);
-    std::vector<u32> off{0};
-    std::vector<u8> style{3};
-    if (const size_t nl = text.find('\n'); nl != std::string::npos) off.push_back(static_cast<u32>(nl + 1)), style.push_back(0);
-    view_tab_fill(*tab, std::move(text), std::move(off), std::move(style), 0, 0);
-    pick_theme();
-    dirty_ = true;
+    struct_layout(spec, pane_->doc->ed.path.empty() ? std::string() : parent_of(pane_->doc->ed.path), [this, bytes](const StructLayout* s, const std::string& why) {
+        if (!s) return notify(why, 1);
+        Doc* tab = pipe_view("Struct over the selection");
+        std::string text = pipe_struct_text(*s, bytes);
+        std::vector<u32> off{0};
+        std::vector<u8> style{3};
+        if (const size_t nl = text.find('\n'); nl != std::string::npos) off.push_back(static_cast<u32>(nl + 1)), style.push_back(0);
+        view_tab_fill(*tab, std::move(text), std::move(off), std::move(style), 0, 0);
+        pick_theme();
+        dirty_ = true;
+    });
 }
 
 // The text at the end of the language's scratch tab (an untitled one in it

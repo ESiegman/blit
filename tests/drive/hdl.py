@@ -2041,7 +2041,7 @@ def test_hls(t):
         t.write("bin/" + tool, FAKE_VPP, 0o755)
     log = t.path("hls.log")
     env = {"PATH": t.path("bin") + ":" + os.environ["PATH"], "HLS_LOG": log, "HLS_FIXTURES": os.path.join(t.here, "hls")}
-    got = run(t, "workdir:%s;frame;command:Run HLS synthesis;frame;buildwait;frame;frame;docdump:60" % P, P + "/fir/fir.cpp", env=env)
+    got = run(t, "workdir:%s;frame;command:Run HLS synthesis;diagramwait;buildwait;diagramwait;frame;docdump:60" % P, P + "/fir/fir.cpp", env=env)
     t.check("synthesis: v++ in the config's folder", open(log).read(), "v++ -c --mode hls --config hls_config.cfg --work_dir hls\n")
     for what, want in (
         ("its page", "HLS: fir"),
@@ -2050,11 +2050,16 @@ def test_hls(t):
     ):
         t.check("HLS: " + what, want in got, True)
     open(log, "w").close()
-    got = run(t, "workdir:%s;frame;command:Run the HLS C/RTL co-simulation;frame;buildwait;frame;frame;docdump:80" % P, P + "/fir/fir.cpp", env=env)
+    got = run(t, "workdir:%s;frame;command:Run the HLS C/RTL co-simulation;diagramwait;buildwait;diagramwait;frame;docdump:80" % P, P + "/fir/fir.cpp", env=env)
     t.check("co-simulation: vitis-run --cosim", open(log).read(), "vitis-run --mode hls --cosim --config hls_config.cfg --work_dir hls\n")
     t.check("co-simulation: its latency with the synthesis's", "| Verilog | Pass | 4115 | 4115 | 4115 | 4116 | 4116 | 4116 | 16463 |" in got, True)
+    # On another machine: the project and its newest report looked for there.
+    far = "ssh://box" + P
+    got = run(t, "workdir:%s;remotewait;frame;command:Show the HLS report;diagramwait;remotewait;frame;docdump:80" % far, far + "/fir/fir.cpp",
+              env=dict(env, BLIT_SSH=os.path.join(t.here, "fake-ssh.sh"), BLIT_FAKE_HOME=t.path("home")))
+    t.check("another machine's report, both runs in it", ("HLS: fir" in got, "| Verilog | Pass | 4115 |" in got), (True, True))
     open(log, "w").close()
-    run(t, "workdir:%s;frame;command:Run the HLS C simulation;frame;buildwait;frame" % P, P + "/fir/fir.cpp", env=env)
+    run(t, "workdir:%s;frame;command:Run the HLS C simulation;diagramwait;buildwait;frame" % P, P + "/fir/fir.cpp", env=env)
     t.check("C simulation: vitis-run --csim", open(log).read(), "vitis-run --mode hls --csim --config hls_config.cfg --work_dir hls\n")
 
 

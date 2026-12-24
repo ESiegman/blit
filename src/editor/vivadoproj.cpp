@@ -4,11 +4,22 @@
 #include <cstring>
 #include <utility>
 
+#include "json.hpp"
+#include "shell.hpp"
+#include "tclsession.hpp"
 #include "xmltree.hpp"
 
 namespace blit {
 
 namespace {
+
+// On one line: a new line or another control character in it (written as
+// &#10; in the XML) made a space, as none belongs in a name.
+std::string one_line(std::string s) {
+    for (char& c : s)
+        if (static_cast<unsigned char>(c) < 0x20 || c == 0x7f) c = ' ';
+    return s;
+}
 
 // An attribute's value in a tag's text (Name="x"), "" if it has none.
 std::string xml_attr(std::string_view tag, std::string_view name) {
@@ -19,10 +30,32 @@ std::string xml_attr(std::string_view tag, std::string_view name) {
         const char quote = tag[q + 1];
         const size_t e = tag.find(quote, q + 2);
         if (e == std::string_view::npos) return {};
-        return xml_unescape(tag.substr(q + 2, e - q - 2));
+        return one_line(xml_unescape(tag.substr(q + 2, e - q - 2)));
     }
     return {};
 }
+
+// A Tcl word that is s, whatever is in it: as it is, in braces, or (where
+// braces would not hold it) in quotes, what Tcl reads in them escaped.
+std::string tcl_braced(const std::string& s) { return s.find_first_of("{}\\\r\n") == std::string::npos ? "{" + s + "}" : tcl_quote(s); }
+bool tcl_plain(const std::string& s) { return !s.empty() && s.find_first_of(" \t\r\n\"$[]{}\\;#") == std::string::npos; }
+std::string tcl_word_of(const std::string& s) { return tcl_plain(s) ? s : tcl_braced(s); }
+
+// A Tcl word that is a list of these.
+std::string tcl_list_of(const std::vector<std::string>& all) {
+    std::string out;
+    for (const std::string& s : all) out += (out.empty() ? "" : " ") + tcl_word_of(s);
+    return std::ranges::all_of(all, tcl_plain) ? "{" + out + "}" : "[list " + out + "]";
+}
+
+std::string json_text(std::string_view s) {
+    std::string out;
+    json::quote(out, s);
+    return out;
+}
+
+bool is_vhdl(const std::string& f) { return f.ends_with(".vhd") || f.ends_with(".vhdl"); }
+bool is_header(const std::string& f) { return f.ends_with(".vh") || f.ends_with(".svh"); }
 
 }  // namespace
 
@@ -91,6 +124,86 @@ Xpr xpr_read(std::string_view text, const std::string& dir, const std::string& n
         }
     }
     return x;
+}
+
+std::vector<std::pair<std::string, std::string>> xpr_files(const Xpr& x, const std::string& dir, const std::string& base) {
+    const std::string top = x.top.empty() ? "top" : x.top, shown = one_line(base);
+    auto rel = [&](const std::string& p) {  // (from the project's folder: ../rtl/a.sv for one beside it)
+        std::string r = p;
+        if (p.starts_with(dir + "/")) {
+            r = p.substr(dir.size() + 1);
+        } else {
+            size_t common = 0;
+            for (size_t k = 0; k < std::min(p.size(), dir.size()); ++k)
+                if (p[k] != dir[k]) break;
+                else if (p[k] == '/') common = k;
+            std::string up;
+            for (size_t k = common; k < dir.size(); ++k)
+                if (dir[k] == '/') up += "../";
+            if (common) r = up + p.substr(common + 1);
+        }
+        return r.starts_with('-') || r.starts_with('+') ? "./" + r : r;  // (a file's name, not an option)
+    };
+    auto word = [&](const std::string& p) { return tcl_word_of(rel(p)); };
+    // The file list: Verilog alone, which blit's index and the simulators read.
+    // (a name with a space in it: in quotes, which a list's reader takes off)
+    auto listed = [](const std::string& w) { return w.find_first_of(" #") == std::string::npos ? w : w.find('"') == std::string::npos ? "\"" + w + "\"" : "'" + w + "'"; };
+    std::string list = "// " + shown + "'s sources (imported by blit), the simulation's after them.\n";
+    for (const std::string& i : x.incdirs) list += listed("+incdir+" + rel(i)) + "\n";
+    for (const std::string& d : x.defines) list += listed("+define+" + d) + "\n";
+    for (const std::string& f : x.sources)
+        if (!is_vhdl(f) && !is_header(f)) list += listed(rel(f)) + "\n";
+    for (const std::string& f : x.sim)
+        if (!is_vhdl(f) && std::ranges::find(x.sources, f) == x.sources.end()) list += listed(rel(f)) + "\n";
+    if (!x.top.empty()) list += "--top " + listed(x.top) + "\n";
+    // The build in non-project mode.
+    std::string tcl = "# " + shown + " in Vivado's non-project mode (imported by blit): vivado -mode batch -source build.tcl\nset part " + (x.part.empty() ? "xc7a35tcpg236-1" : tcl_word_of(x.part)) +
+                      (x.part.empty() ? "  ;# (the project names no part: say yours)" : "") + "\nfile mkdir build\n";
+    for (const std::string& f : x.sources)
+        if (!is_header(f)) tcl += (f.ends_with(".sv") ? "read_verilog -sv " : is_vhdl(f) ? "read_vhdl " : "read_verilog ") + word(f) + "\n";
+    for (const std::string& f : x.ips) tcl += "read_ip " + word(f) + "\n";
+    // (a block design: read, its output products made, and its wrapper,
+    // which Vivado makes as design_1_wrapper.v beside it, read where the
+    // project's sources do not have it already)
+    for (const std::string& f : x.bds) {
+        const std::string bd = f.substr(f.rfind('/') + 1, f.size() - f.rfind('/') - 4);
+        tcl += "read_bd " + word(f) + "\nset_property synth_checkpoint_mode None [get_files " + word(f) + "]\ngenerate_target all [get_files " + word(f) + "]\n";
+        if (std::ranges::none_of(x.sources, [&](const std::string& s) { return s.ends_with("/" + bd + "_wrapper.v") || s.ends_with("/" + bd + "_wrapper.vhd"); }))
+            tcl += "make_wrapper -top -files [get_files " + word(f) + "]\nread_verilog " + word(f.substr(0, f.rfind('/')) + "/hdl/" + bd + "_wrapper.v") + "\n";
+    }
+    for (const std::string& f : x.constraints) tcl += "read_xdc " + word(f) + "\n";
+    for (const std::string& f : x.other) tcl += "# (not read here: " + rel(f) + "; the project's own runs build it)\n";
+    std::string opts;  // (its include folders and defines, as synth_design takes them)
+    if (!x.incdirs.empty()) {
+        std::vector<std::string> dirs;
+        for (const std::string& i : x.incdirs) dirs.push_back(rel(i));
+        opts += " -include_dirs " + tcl_list_of(dirs);
+    }
+    if (!x.defines.empty()) opts += " -verilog_define " + tcl_list_of(x.defines);
+    tcl += "synth_design -top " + tcl_word_of(top) + " -part $part" + opts + "\nwrite_checkpoint -force build/post_synth.dcp\nopt_design\nplace_design\nroute_design\n"
+           "write_checkpoint -force build/post_route.dcp\nreport_timing_summary -max_paths 20 -report_unconstrained -file build/timing.rpt\nreport_utilization -file build/utilization.rpt\nreport_utilization -hierarchical -file build/hierarchy.rpt\n"
+           "report_power -file build/power.rpt\nreport_methodology -file build/methodology.rpt\nreport_cdc -file build/cdc.rpt\n"
+           "write_bitstream -force " + tcl_word_of("build/" + top + ".bit") + "\n";
+    // The Build tab's tasks.
+    std::string tasks = "{ \"tasks\": [\n  { \"label\": \"Vivado build\", \"command\": \"vivado -mode batch -nojournal -log build/vivado.log -source build.tcl\", \"kind\": \"synthesis\" },\n"
+                        "  { \"label\": \"Vivado project's runs\", \"command\": \"vivado -mode batch -nojournal -nolog -source .blit/xpr_runs.tcl\", \"kind\": \"synthesis\" }";
+    if (!x.sim_top.empty()) {
+        std::string srcs;
+        for (const std::string& f : x.sources)
+            if (f.ends_with(".v") || f.ends_with(".sv")) srcs += " " + sh_word(rel(f));
+        for (const std::string& f : x.sim)
+            if ((f.ends_with(".v") || f.ends_with(".sv")) && std::ranges::find(x.sources, f) == x.sources.end()) srcs += " " + sh_word(rel(f));
+        const std::string snapshot = sh_word(x.sim_top + "_sim");
+        tasks += ",\n  { \"label\": " + json_text("Simulate " + x.sim_top) + ", \"command\": " +
+                 json_text("xvlog --nolog --sv" + srcs + " && xelab --nolog -debug typical " + sh_word(x.sim_top) + " -s " + snapshot + " && xsim --nolog " + snapshot + " -R") +
+                 ", \"kind\": \"simulation\" }";
+    }
+    tasks += "\n] }\n";
+    return {{"files.f", list},
+            {"build.tcl", tcl},
+            {".blit/tasks.json", tasks},
+            {".blit/xpr_runs.tcl", "# " + shown + "'s own runs, the project kept as it is (blit's \"Vivado project's runs\" task).\nopen_project " + tcl_braced(base) + "\nreset_run synth_1\n"
+                                   "launch_runs impl_1 -to_step write_bitstream -jobs 4\nwait_on_run impl_1\nputs \"Bitstream: [get_property DIRECTORY [get_runs impl_1]]\"\n"}};
 }
 
 }  // namespace blit

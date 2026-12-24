@@ -293,9 +293,33 @@ static void runs() {
     check("every one in a bar", std::to_string(counted), std::to_string(t.all.count));
 }
 
+// An assertion as it is written (waveflow.hpp), whole or cut short, and
+// the one at a line of a source with the clock of the block it is in.
+static void assertions() {
+    const auto read = [](const std::string& text) {
+        WaveProperty p;
+        std::string why;
+        return wave_property(text, &p, &why) ? p.clock + " / " + p.disable + " / " + p.ante + " / " + p.cons + " / " + std::to_string(p.delay) : "no: " + why;
+    };
+    check("an assertion", read("assert property (@(posedge clk) disable iff (rst) req |-> ##2 ack);"), "clk / rst / req / ack / 2");
+    check("disable iff not closed", read("disable iff (rst req |-> ack"), "no: disable iff ( with no ) to close it");
+    check("disable iff not closed, no more", read("disable iff ("), "no: disable iff ( with no ) to close it");
+    const auto at = [](const std::string& src, u32 line) {
+        std::string clock;
+        bool comb = false;
+        const std::string text = wave_property_at(src, line, &clock, &comb);
+        return text + " by " + (comb ? "*" : clock);
+    };
+    const std::string src = "always @(posedge clk) begin\n    assert (a == b);\nend\nalways_comb\n    assert (c);\n";
+    check("at its line", at(src, 2) + "; " + at(src, 5), "assert (a == b) by posedge clk; assert (c) by *");
+    check("at a line that starts with always, the first", at("always @(posedge clk) a <= b;\n", 1), "always @(posedge clk) a <= b by ");
+    check("at one after another", at("always @(posedge clk) a <= b;\nalways @(negedge ck2) c <= d;\n", 2), "always @(negedge ck2) c <= d by posedge clk");
+}
+
 int main(int argc, char** argv) {
     here = argc > 1 ? argv[1] : "tests/custominsn";
     std::setvbuf(stdout, nullptr, _IOLBF, 0);
+    assertions();
     picorv32();
     others();
     known();

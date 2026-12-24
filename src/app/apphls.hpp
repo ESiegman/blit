@@ -23,14 +23,14 @@ public:
     bool reading() const { return reading_; }
 
 private:
-    void show_in(const std::string& dir);
+    void show_in(const std::string& in, bool find);
     PanelHost& panels_;
     TaskRunner& tasks_;
     Status& status_;
     Workspace& workspace_;
     LspAccess& code_;
     BufferAccess& docs_;
-    bool reading_ = false;  // (a schedule, on a worker)
+    bool reading_ = false;  // (a project, a report or a schedule, on a worker)
 };
 
 }  // namespace blit

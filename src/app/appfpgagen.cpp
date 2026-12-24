@@ -660,84 +660,13 @@ void FpgaGenFeature::fpga_import_xpr() {
         const Xpr x = xpr_read(text, dir, name);
         if (x.sources.empty()) return status_.notify(base + " names no Verilog or VHDL sources", 1);
         const std::string top = x.top.empty() ? "top" : x.top;
-        auto rel = [&](const std::string& p) {  // (from the project's folder: ../rtl/a.sv for one beside it)
-            if (p.starts_with(dir + "/")) return p.substr(dir.size() + 1);
-            size_t common = 0;
-            for (size_t k = 0; k < std::min(p.size(), dir.size()); ++k)
-                if (p[k] != dir[k]) break;
-                else if (p[k] == '/') common = k;
-            std::string up;
-            for (size_t k = common; k < dir.size(); ++k)
-                if (dir[k] == '/') up += "../";
-            return common ? up + p.substr(common + 1) : p;
-        };
-        auto brace = [](const std::string& p) { return p.find_first_of(" $[]") == std::string::npos ? p : "{" + p + "}"; };
         std::vector<std::string> kept, wrote;
         std::string err;
-        auto put = [&](const std::string& file, const std::string& body) {
-            if (fs_kind(dir + "/" + file) != 0) return kept.push_back(file);
-            if (!fs_mkdirs(parent_of(dir + "/" + file), &err) || !fs_write(dir + "/" + file, body, &err)) return status_.notify("Could not write " + file + ": " + err, 1);
-            wrote.push_back(file);
-        };
-        // (the file list: Verilog alone, which blit's index and the simulators read)
-        std::string list = "// " + base + "'s sources (imported by blit), the simulation's after them.\n";
-        for (const std::string& i : x.incdirs) list += "+incdir+" + rel(i) + "\n";
-        for (const std::string& d : x.defines) list += "+define+" + d + "\n";
-        for (const std::string& f : x.sources)
-            if (!f.ends_with(".vhd") && !f.ends_with(".vhdl") && !f.ends_with(".vh") && !f.ends_with(".svh")) list += rel(f) + "\n";
-        for (const std::string& f : x.sim)
-            if (!f.ends_with(".vhd") && !f.ends_with(".vhdl") && std::ranges::find(x.sources, f) == x.sources.end()) list += rel(f) + "\n";
-        if (!x.top.empty()) list += "--top " + x.top + "\n";
-        put("files.f", list);
-        std::string tcl = "# " + base + " in Vivado's non-project mode (imported by blit): vivado -mode batch -source build.tcl\nset part " + (x.part.empty() ? "xc7a35tcpg236-1" : x.part) +
-                          (x.part.empty() ? "  ;# (the project names no part: say yours)" : "") + "\nfile mkdir build\n";
-        for (const std::string& f : x.sources) {
-            if (f.ends_with(".vh") || f.ends_with(".svh")) continue;
-            tcl += (f.ends_with(".sv") ? "read_verilog -sv " : f.ends_with(".vhd") || f.ends_with(".vhdl") ? "read_vhdl " : "read_verilog ") + brace(rel(f)) + "\n";
+        for (const auto& [file, body] : xpr_files(x, dir, base)) {
+            if (fs_kind(dir + "/" + file) != 0) kept.push_back(file);
+            else if (!fs_mkdirs(parent_of(dir + "/" + file), &err) || !fs_write(dir + "/" + file, body, &err)) status_.notify("Could not write " + file + ": " + err, 1);
+            else wrote.push_back(file);
         }
-        for (const std::string& f : x.ips) tcl += "read_ip " + brace(rel(f)) + "\n";
-        // (a block design: read, its output products made, and its wrapper,
-        // which Vivado makes as design_1_wrapper.v beside it, read where the
-        // project's sources do not have it already)
-        for (const std::string& f : x.bds) {
-            const std::string bd = f.substr(f.rfind('/') + 1, f.size() - f.rfind('/') - 4);
-            tcl += "read_bd " + brace(rel(f)) + "\nset_property synth_checkpoint_mode None [get_files " + brace(rel(f)) + "]\ngenerate_target all [get_files " + brace(rel(f)) + "]\n";
-            if (std::ranges::none_of(x.sources, [&](const std::string& s) { return s.ends_with("/" + bd + "_wrapper.v") || s.ends_with("/" + bd + "_wrapper.vhd"); }))
-                tcl += "make_wrapper -top -files [get_files " + brace(rel(f)) + "]\nread_verilog " + brace(rel(parent_of(f) + "/hdl/" + bd + "_wrapper.v")) + "\n";
-        }
-        for (const std::string& f : x.constraints) tcl += "read_xdc " + brace(rel(f)) + "\n";
-        for (const std::string& f : x.other) tcl += "# (not read here: " + rel(f) + "; the project's own runs build it)\n";
-        std::string opts;  // (its include folders and defines, as synth_design takes them)
-        if (!x.incdirs.empty()) {
-            opts += " -include_dirs {";
-            for (size_t k = 0; k < x.incdirs.size(); ++k) opts += (k ? " " : "") + brace(rel(x.incdirs[k]));
-            opts += "}";
-        }
-        if (!x.defines.empty()) {
-            opts += " -verilog_define {";
-            for (size_t k = 0; k < x.defines.size(); ++k) opts += (k ? " " : "") + x.defines[k];
-            opts += "}";
-        }
-        tcl += "synth_design -top " + top + " -part $part" + opts + "\nwrite_checkpoint -force build/post_synth.dcp\nopt_design\nplace_design\nroute_design\n"
-               "write_checkpoint -force build/post_route.dcp\nreport_timing_summary -max_paths 20 -report_unconstrained -file build/timing.rpt\nreport_utilization -file build/utilization.rpt\nreport_utilization -hierarchical -file build/hierarchy.rpt\n"
-               "report_power -file build/power.rpt\nreport_methodology -file build/methodology.rpt\nreport_cdc -file build/cdc.rpt\n"
-               "write_bitstream -force build/" + top + ".bit\n";
-        put("build.tcl", tcl);
-        std::string tasks = "{ \"tasks\": [\n  { \"label\": \"Vivado build\", \"command\": \"vivado -mode batch -nojournal -log build/vivado.log -source build.tcl\", \"kind\": \"synthesis\" },\n"
-                            "  { \"label\": \"Vivado project's runs\", \"command\": \"vivado -mode batch -nojournal -nolog -source .blit/xpr_runs.tcl\", \"kind\": \"synthesis\" }";
-        if (!x.sim_top.empty()) {
-            std::string srcs;
-            for (const std::string& f : x.sources)
-                if (f.ends_with(".v") || f.ends_with(".sv")) srcs += " " + rel(f);
-            for (const std::string& f : x.sim)
-                if ((f.ends_with(".v") || f.ends_with(".sv")) && std::ranges::find(x.sources, f) == x.sources.end()) srcs += " " + rel(f);
-            tasks += ",\n  { \"label\": \"Simulate " + x.sim_top + "\", \"command\": \"xvlog --nolog --sv" + srcs + " && xelab --nolog -debug typical " + x.sim_top + " -s " + x.sim_top +
-                     "_sim && xsim --nolog " + x.sim_top + "_sim -R\", \"kind\": \"simulation\" }";
-        }
-        tasks += "\n] }\n";
-        put(".blit/tasks.json", tasks);
-        put(".blit/xpr_runs.tcl", "# " + base + "'s own runs, the project kept as it is (blit's \"Vivado project's runs\" task).\nopen_project {" + base + "}\nreset_run synth_1\n"
-                                  "launch_runs impl_1 -to_step write_bitstream -jobs 4\nwait_on_run impl_1\nputs \"Bitstream: [get_property DIRECTORY [get_runs impl_1]]\"\n");
         std::string said = "Imported " + base + " (" + std::to_string(x.sources.size()) + " sources, " + std::to_string(x.constraints.size()) + " constraint files" +
                            (x.ips.empty() ? "" : ", " + std::to_string(x.ips.size()) + " IP") +
                            (x.bds.empty() ? "" : ", " + std::to_string(x.bds.size()) + " block design" + (x.bds.size() == 1 ? "" : "s")) + "; part " + (x.part.empty() ? "not said" : x.part) + ", top " + top + ")";

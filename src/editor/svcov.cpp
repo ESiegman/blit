@@ -322,15 +322,24 @@ bool cov_read_xml(std::string_view text, FuncCov* out) {
         if (s.empty()) s = n.get("name");
         return s;
     };
-    std::function<void(const XmlNode&, CovGroup*, CovPoint*)> walk = [&](const XmlNode& n, CovGroup* g, CovPoint* p) {
+    // (The group and the point by their places: one nested in another adds to
+    // the lists they are in, which moves them.)
+    constexpr size_t kNone = ~size_t{0};
+    const auto group = [&](const std::string& name) {
+        const CovGroup* at = &cov_group(out, name);  // (first: it may move the list)
+        return static_cast<size_t>(at - out->groups.data());
+    };
+    std::function<void(const XmlNode&, size_t, size_t)> walk = [&](const XmlNode& n, size_t g, size_t p) {
         const std::string tag = lower(n.name);
         if (tag.find("covergroup") != std::string::npos || tag == "cg" || tag == "cgtype" || tag == "cginstance") {
-            g = &cov_group(out, name_of(n).empty() ? std::string("covergroup") : name_of(n));
-            p = nullptr;
+            g = group(name_of(n).empty() ? std::string("covergroup") : name_of(n));
+            p = kNone;
         } else if (tag.find("coverpoint") != std::string::npos || tag == "cross" || tag == "cvp") {
-            if (!g) g = &cov_group(out, "covergroup");
-            p = &cov_point(*g, cov_short(name_of(n)), tag == "cross");
-        } else if ((tag == "bin" || tag.ends_with("bin")) && p) {
+            if (g == kNone) g = group("covergroup");
+            CovGroup& of = out->groups[g];
+            const CovPoint* at = &cov_point(of, cov_short(name_of(n)), tag == "cross");
+            p = static_cast<size_t>(at - of.points.data());
+        } else if ((tag == "bin" || tag.ends_with("bin")) && p != kNone) {
             u64 hits = 0, least = 1;
             for (const char* k : {"hits", "count", "hit_count", "value"})
                 if (!n.attr(k).empty() && number(n.attr(k), &hits)) break;
@@ -338,14 +347,14 @@ bool cov_read_xml(std::string_view text, FuncCov* out) {
             for (const char* k : {"at_least", "atleast", "goal"})
                 if (!n.attr(k).empty()) number(n.attr(k), &least);
             const std::string kind = lower(n.attr("type") + n.attr("kind"));
-            put_bin(bins, *p, {name_of(n), hits, std::max<u64>(1, least), tag.starts_with("ignore") || tag.starts_with("illegal") || kind.find("ignore") != std::string::npos ||
+            put_bin(bins, out->groups[g].points[p], {name_of(n), hits, std::max<u64>(1, least), tag.starts_with("ignore") || tag.starts_with("illegal") || kind.find("ignore") != std::string::npos ||
                                                                                 kind.find("illegal") != std::string::npos});
             any = true;
             return;
         }
         for (const auto& k : n.kids) walk(*k, g, p);
     };
-    walk(*root, nullptr, nullptr);
+    walk(*root, kNone, kNone);
     return any;
 }
 

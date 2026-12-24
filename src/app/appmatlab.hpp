@@ -102,7 +102,7 @@ public:
 private:
     void stop();
     void start_far(const std::string& host, const std::string& root);  // (the project's MATLAB on another machine, over SSH)
-    std::string far_figure(const std::string& there);
+    bool far_figure(std::string& at);  // (false: being copied here)
     const Doc* octave_doc(const std::string& cmd) const;  // the tab of the script a `matlab -batch` command runs, null if none
     void octave_ran(const Doc* d) const;  // (a run is Octave's, for want of a MATLAB: said, with what it lacks for the file in front)
     std::string octave_live(const Doc* d) const;  // a live script (.mlx) as a .m, which Octave reads: its folder
@@ -112,6 +112,7 @@ private:
     void take();
     void fail(const std::string& why);
     void pump();
+    void far_ask(const std::string& id, const std::string& code, const std::string& line);
     void raw(const std::string& line, std::function<void(const MatlabSaid&)> each);  // a debugger's command, as it is
     void stopped();  // (it has stopped in its debugger: where, said)
     void console_fill(bool to_input);

@@ -41,6 +41,7 @@
 #include <algorithm>
 #include <cstdlib>
 #include <atomic>
+#include <chrono>
 #include <condition_variable>
 #include <cmath>
 #include <cstdio>
@@ -49,6 +50,7 @@
 #include <map>
 #include <set>
 #include <mutex>
+#include <optional>
 #include <shared_mutex>
 #include <thread>
 #include <unordered_map>
@@ -298,14 +300,17 @@ struct WaveView {
     // Protocol decoders (wavedecode.hpp): each its line, kept with the view,
     // and what it added to this reading of the dump: a variable a row it
     // decoded, in a scope "decoded" (decoded again as a followed dump grows,
-    // and when it is read again); its rows put at the end of the list the
-    // first time.
+    // and when it is read again, on a thread of its own: Decoding); its rows
+    // put at the end of the list the first time.
     struct Decoder {
         std::string text;
         const Wave* on = nullptr;  // (the reading its variables are in: null, none yet)
         u64 upto = ~0ull;          // (how far that reading was read when it was decoded)
-        size_t here = 0;           // (and how many of its lanes were here: another machine's come as they are wanted)
-        const RegSpace* regs = nullptr;  // (the registers it named)
+        size_t here = 0;           // (and how many of its lanes were not here: another machine's come as they are wanted)
+        size_t lanes = 0;          // (and how many it had: one that failed may be of a row made since)
+        u64 asked = 0;             // (the question under way, Decoding::Job's number: 0, none)
+        u64 made = 0;              // (a line's: WaveView::made as it was asked)
+        std::shared_ptr<const RegSpace> regs;  // (the registers it named)
         bool names_registers() const { return !text.starts_with(kVirtual) && !line && text.find(" regs=") != std::string::npos; }
         // (A line a script, a model or a log answers, waveline.hpp: made by
         // lines_run, not by decode.)
@@ -320,7 +325,35 @@ struct WaveView {
         std::string error;
     };
     std::vector<Decoder> decoders;
-    std::shared_ptr<const RegSpace> regs;  // (the project's registers, as the decoders last had them)
+    // The decoding thread: one decoder at a time run over the dump, its lock
+    // held shared, and what it gave handed back for sync to put in the dump.
+    // Run again as the dump grows, it waits first, in proportion to how long
+    // the last run took. Let go of, it stops part way.
+    struct Decoding {
+        struct Job {
+            u64 number = 0;
+            std::shared_ptr<Wave> wave;
+            std::string text;
+            std::shared_ptr<const RegSpace> regs;
+            size_t here = 0, lanes = 0;
+            int wait_ms = 0;
+        };
+        struct Done {
+            Job job;
+            u64 upto = 0;  // (how far the dump was read)
+            std::vector<WaveDecoded> got;
+            std::string why;
+        };
+        std::mutex mu;
+        std::condition_variable_any cv;
+        std::optional<Job> job;
+        std::optional<Done> done;
+        bool working = false, waiting = false;
+        int took_ms = 0;      // (the last run)
+        std::jthread thread;  // (last: it stops first)
+    };
+    std::unique_ptr<Decoding> decoding;
+    u64 decode_asked = 0, made = 0;  // (the questions asked of it, and the answers put in the dump)
     std::string decoded;  // (what the last decoding said, for the tests)
     std::vector<WaveRow> rows;
     // The scales of rows drawn as plots: each lane's (in each format) lowest
@@ -746,27 +779,37 @@ WaveLoad::Fetch wlf_dump(const std::string& path, u64 fetch_most) {
         // /tmp of everyone's, which another account could put a file at first.)
         std::string out = remote ? std::string() : scratch_dir() + "/" + name, said;
         const std::string to = remote ? "\"$d\"/" + name : sh_word(out);
-        const bool made = fs_run(dir, "command -v wlf2vcd >/dev/null || { echo 'no wlf2vcd'; exit 3; }; " + std::string(remote ? "d=$(mktemp -d) || exit 4; " : "") +
-                                          "wlf2vcd " + sh_word(file) + " -o " + to + " 2>&1" + (remote ? " || { s=$?; rm -rf \"$d\"; exit $s; }; echo \"@@blit-out $d\"" : ""),
-                                 &said, 600'000);
-        if (made && remote) {
-            const size_t at = said.rfind("@@blit-out ");
-            std::string d = at == std::string::npos ? std::string() : said.substr(at + 11);
-            while (!d.empty() && (d.back() == '\n' || d.back() == '\r')) d.pop_back();
-            out = d.empty() ? std::string() : d + "/" + name;
+        // (The folder said before the conversion starts: a stop ends it, and there is still something to remove.)
+        const bool made = fs_run(dir, "command -v wlf2vcd >/dev/null || { echo 'no wlf2vcd'; exit 3; }; " +
+                                          std::string(remote ? "d=$(mktemp -d) || exit 4; echo \"@@blit-out $d\"; " : "") + "wlf2vcd " + sh_word(file) + " -o " + to + " 2>&1",
+                                 &said, 600'000, stop);
+        std::string folder;  // (there)
+        if (const size_t at = said.find("@@blit-out "); remote && at != std::string::npos) {
+            const size_t end = std::min(said.find('\n', at), said.size());
+            folder = said.substr(at + 11, end - at - 11);
+            while (!folder.empty() && folder.back() == '\r') folder.pop_back();
+            said.erase(at, end + 1 - at);
+            if (!folder.empty()) out = folder + "/" + name;
         }
-        const std::string got = remote ? path.substr(0, path.size() - there.size()) + out : out;
+        // (Another machine's on a thread of its own: the tab is being closed, and its machine may not answer.)
+        const auto gone = [&] {
+            if (!remote) std::remove(out.c_str());
+            else if (!folder.empty()) std::thread([dir, folder] {
+                std::string ignored;
+                fs_run(dir, "rm -rf " + sh_word(folder), &ignored);
+            }).detach();
+        };
+        if (stop.stop_requested()) return gone(), false;
         if (!made || out.empty()) {
             *why = said.find("no wlf2vcd") != std::string::npos
                        ? "a WLF is Questa's own format, read through Questa's wlf2vcd, which is not on the PATH " + std::string(remote ? "there" : "here") +
                              " (or write a VCD: vcd file waves.vcd; vcd add -r /*)"
                        : "wlf2vcd could not make it a VCD: " + said.substr(0, said.find('\n'));
-            if (!remote) fs_run(dir, "rm -f " + sh_word(out), &said);
-            return false;
+            return gone(), false;
         }
         std::string err;
-        const bool read = fs_read_range(got, 0, ~0ull, fetch_most, bytes, &err, stop);
-        fs_run(dir, remote ? "rm -rf " + sh_word(out.substr(0, out.rfind('/'))) : "rm -f " + sh_word(out), &said);
+        const bool read = fs_read_range(remote ? path.substr(0, path.size() - there.size()) + out : out, 0, ~0ull, fetch_most, bytes, &err, stop);
+        gone();
         if (!read) *why = err.starts_with("the file is too big") ? "its VCD is larger than " + std::to_string(fetch_most >> 20) + " MB (wave.remote_fetch_mb)" : err;
         return read;
     };
@@ -1188,66 +1231,158 @@ u64 put_lanes(Wave& w, std::vector<u32>* vars, const char* scope_name, std::vect
     return count;
 }
 
-// The decoders run, where the dump is read to its end (or as far as it is
-// written, followed) and they have not been on it as it is now: their
-// rows' lanes made (or made again) under the dump's lock, their rows added
-// to the list the first time. What could not be decoded is said once.
+// The decoding thread (WaveView::Decoding).
+void decode_work(WaveView::Decoding& c, std::stop_token st) {
+    for (;;) {
+        WaveView::Decoding::Done r;
+        {
+            std::unique_lock l(c.mu);
+            c.cv.wait(l, st, [&] { return c.job.has_value(); });
+            if (st.stop_requested()) return;
+            if (const int ms = c.job->wait_ms) {
+                c.waiting = true;
+                l.unlock();
+                wake();  // (the lines that waited for it are asked meanwhile)
+                l.lock();
+                c.cv.wait_for(l, st, std::chrono::milliseconds(ms), [&] { return c.job->wait_ms == 0; });  // (0: another put in its place)
+                if (st.stop_requested()) return;
+                c.waiting = false;
+            }
+            r.job = std::move(*c.job);
+            c.job.reset();
+            c.working = true;
+        }
+        const u64 from = now_ns();
+        {
+            std::shared_lock lock(r.job.wave->mu);
+            const Wave& w = *r.job.wave;
+            r.upto = w.reached;
+            // (A virtual signal's line, "virtual name = expression": made from the dump's signals, wavevirtual.hpp.)
+            if (const std::string_view text = r.job.text; text.starts_with(kVirtual)) {
+                WaveVirtual vs;
+                r.got.emplace_back();
+                if (!wave_virtual_parse(text.substr(kVirtual.size()), &vs, &r.why) || !wave_virtual_run(w, vs, {}, &r.got.back(), &r.why, st)) r.got.clear();
+            } else {
+                WaveDecode spec;
+                if (wave_decode_parse(text, &spec, &r.why)) {
+                    spec.stop = st;
+                    if (wave_decode_run(w, spec, &r.got, &r.why, r.job.regs.get())) r.why.clear();
+                }
+            }
+        }
+        if (st.stop_requested()) return;
+        {
+            std::lock_guard l(c.mu);
+            c.took_ms = static_cast<int>(std::min<u64>((now_ns() - from) / 1'000'000, 3'600'000));
+            c.done = std::move(r);
+            c.working = false;
+        }
+        wake();
+    }
+}
+
+// What the decoding thread gave put in the dump under its lock (false: the
+// load or a painter has the lock, next time): the decoder's lanes made, or
+// made again, its rows added to the list the first time. What could not be
+// decoded is said once.
+bool decode_take(WaveView& v, WaveTabs::Host& host) {
+    if (!v.decoding) return true;
+    std::optional<WaveView::Decoding::Done> done;
+    std::unique_lock lock(v.wave->mu, std::defer_lock);
+    {
+        std::lock_guard l(v.decoding->mu);
+        if (!v.decoding->done) return true;
+        if (!lock.try_lock()) return false;
+        done.swap(v.decoding->done);
+    }
+    const auto at = std::ranges::find(v.decoders, done->job.number, &WaveView::Decoder::asked);
+    if (at == v.decoders.end() || done->job.wave != v.wave) return true;  // (taken away meanwhile)
+    WaveView::Decoder& d = *at;
+    Wave& w = *v.wave;
+    if (d.on != &w) d.vars.clear(), d.rows = false;
+    d.on = &w;
+    d.asked = 0;
+    d.upto = done->upto;
+    d.here = done->job.here;
+    d.lanes = done->job.lanes;
+    d.regs = std::move(done->job.regs);
+    const bool virt = d.text.starts_with(kVirtual);
+    ++v.made;
+    ++v.gen;
+    if (!done->why.empty()) {
+        lock.unlock();
+        if (done->why != d.error) host.notify((virt ? "Not made: " : "Not decoded: ") + done->why, 1);
+        d.error = v.decoded = done->why;
+        host.redraw();
+        return true;
+    }
+    d.error.clear();
+    const u64 count = put_lanes(w, &d.vars, virt ? "virtual" : "decoded", done->got);
+    v.decoded = d.text + ": " + std::to_string(count) + (virt ? (count == 1 ? " change" : " changes") : count == 1 ? " transaction" : " transactions");
+    // (Their plots' scales and pyramids were of the lanes before.)
+    std::erase_if(v.plots, [&](const auto& p) { return std::ranges::any_of(d.vars, [&](u32 var) { return p.first >> 24 == w.vars[var].lane; }); });
+    v.pyramids.clear();
+    const bool added = !d.rows;
+    if (added)
+        for (const u32 var : d.vars) {
+            WaveItem it;
+            it.sig.var = var;
+            it.sig.fmt.radix = virt && w.vars[var].width == 1 ? WaveRadix::kBinary : WaveRadix::kHex;
+            it.sig.colour = virt ? 4 : 0;  // (a virtual signal in a colour of its own: the theme's accent)
+            v.items.push_back(std::move(it));
+        }
+    d.rows = true;
+    lock.unlock();
+    for (auto& [k, t] : v.tiles) t.upto = 0;  // (painted again: a decoded lane may have changed)
+    if (added) rows_again(v);
+    host.redraw();
+    return true;
+}
+
+// Whether a decoder is being run on the dump (not: waiting to be run again on a longer one).
+bool decode_busy(const WaveView& v) {
+    if (!v.decoding) return false;
+    std::lock_guard l(v.decoding->mu);
+    return (v.decoding->job && !v.decoding->waiting) || v.decoding->working || v.decoding->done;
+}
+
+// The decoders run, one after the other (one may be of another's row),
+// where the dump is read to its end (or as far as it is written, followed)
+// and they have not been on it as it is now.
 void decode(WaveView& v, WaveTabs::Host& host) {
+    if (!decode_take(v, host)) return;
     if (!v.started || v.decoders.empty() || !(v.now.done || v.now.settled)) return;
-    const size_t here = v.wave->lanes.size() - static_cast<size_t>(std::count(v.absent.begin(), v.absent.end(), u8{1}));
+    bool waiting = false;
+    if (v.decoding) {
+        std::lock_guard l(v.decoding->mu);
+        if (v.decoding->working || v.decoding->done || (v.decoding->job && !v.decoding->waiting)) return;
+        waiting = v.decoding->job.has_value();
+    }
+    const Wave* w = v.wave.get();
+    const size_t here = static_cast<size_t>(std::count(v.absent.begin(), v.absent.end(), u8{1})), lanes = w->lanes.size();
     // (One that names registers waits for them to be read, and has them again when they are other ones.)
     std::shared_ptr<const RegSpace> regs;
-    const bool named = std::ranges::any_of(v.decoders, &WaveView::Decoder::names_registers), ready = !named || host.registers(&regs);
-    const auto is_due = [&](const WaveView::Decoder& d) {
-        return !d.line && (ready || !d.names_registers()) && (d.on != v.wave.get() || d.upto != v.now.reached || d.here != here || (d.names_registers() && d.regs != regs.get()));
-    };
-    if (std::ranges::none_of(v.decoders, is_due)) return;
-    std::unique_lock lock(v.wave->mu, std::try_to_lock);
-    if (!lock.owns_lock()) return;
-    Wave& w = *v.wave;
-    bool added = false;
+    const bool ready = std::ranges::none_of(v.decoders, &WaveView::Decoder::names_registers) || host.registers(&regs);
+    // (The one furthest behind first, so that a dump growing fast leaves none out.)
+    WaveView::Decoder* next = nullptr;
     for (WaveView::Decoder& d : v.decoders) {
-        if (!is_due(d)) continue;
-        if (d.on != &w) d.vars.clear(), d.rows = false;
-        d.on = &w;
-        d.upto = v.now.reached;
-        d.here = here;
-        d.regs = d.names_registers() ? regs.get() : nullptr;
-        WaveDecode spec;
-        std::vector<WaveDecoded> got;
-        std::string why;
-        // (A virtual signal's line, "virtual name = expression": made from the dump's signals, wavevirtual.hpp.)
-        const bool virt = d.text.starts_with(kVirtual);
-        WaveVirtual vs;
-        if (virt) {
-            got.emplace_back();
-            if (!wave_virtual_parse(std::string_view(d.text).substr(kVirtual.size()), &vs, &why) || !wave_virtual_run(w, vs, {}, &got.back(), &why)) got.clear();
-        }
-        if (virt ? got.empty() : !wave_decode_parse(d.text, &spec, &why) || !wave_decode_run(w, spec, &got, &why, regs.get())) {
-            if (why != d.error) host.notify((virt ? "Not made: " : "Not decoded: ") + why, 1);
-            d.error = v.decoded = why;
-            continue;
-        }
-        d.error.clear();
-        const u64 count = put_lanes(w, &d.vars, virt ? "virtual" : "decoded", got);
-        v.decoded = d.text + ": " + std::to_string(count) + (virt ? (count == 1 ? " change" : " changes") : count == 1 ? " transaction" : " transactions");
-        if (!d.rows) {
-            for (const u32 var : d.vars) {
-                WaveItem it;
-                it.sig.var = var;
-                it.sig.fmt.radix = virt && w.vars[var].width == 1 ? WaveRadix::kBinary : WaveRadix::kHex;
-                it.sig.colour = virt ? 4 : 0;  // (a virtual signal in a colour of its own: the theme's accent)
-                v.items.push_back(std::move(it));
-            }
-            d.rows = added = true;
-        }
+        if (d.line || (!ready && d.names_registers())) continue;
+        const bool due = d.on != w || d.upto < v.now.reached || d.here != here || (!d.error.empty() && d.lanes != lanes) || (d.names_registers() && d.regs != regs);
+        if (due && (!next || (next->on == w && (d.on != w || d.upto < next->upto)))) next = &d;
     }
-    if (named && ready) v.regs = regs;  // (kept while the decoders point at it)
-    for (auto& [k, t] : v.tiles) t.upto = 0;  // (painted again: a decoded lane may have changed)
-    lock.unlock();
-    if (added) rows_again(v);
-    ++v.gen;
-    host.redraw();
+    if (!next || (waiting && next->on == w)) return;  // (a decoder just added goes before one that waits to be run again)
+    if (!v.decoding) {
+        v.decoding = std::make_unique<WaveView::Decoding>();
+        WaveView::Decoding* cp = v.decoding.get();
+        cp->thread = std::jthread([cp](std::stop_token st) { decode_work(*cp, st); });
+    }
+    next->asked = ++v.decode_asked;
+    {
+        std::lock_guard l(v.decoding->mu);
+        const int wait = next->on == w && next->upto < v.now.reached && v.decoding->took_ms > 50 ? std::min(3 * v.decoding->took_ms, 5000) : 0;
+        v.decoding->job = {next->asked, v.wave, next->text, next->names_registers() ? regs : nullptr, here, lanes, wait};
+    }
+    v.decoding->cv.notify_one();
 }
 
 // A decoder none of whose rows are left goes with its last (`lines`: only
@@ -1333,7 +1468,7 @@ void lines_run(WaveView& v, WaveTabs::Host& host) {
     if (!v.started || !(v.now.done || v.now.settled)) return;
     const size_t here = static_cast<size_t>(std::count(v.absent.begin(), v.absent.end(), u8{1}));  // (another machine's lanes still to come)
     // (They may be of a decoder's row, or a virtual signal: those first. And one of another's, after it.)
-    if (std::ranges::any_of(v.decoders, [&](const WaveView::Decoder& d) { return !d.line && d.on != v.wave.get(); })) return;
+    if (decode_busy(v) || std::ranges::any_of(v.decoders, [&](const WaveView::Decoder& d) { return !d.line && d.on != v.wave.get(); })) return;
     bool waits = false;
     for (size_t k = 0; k < v.decoders.size(); ++k) {
         WaveView::Decoder& d = v.decoders[k];
@@ -1341,12 +1476,12 @@ void lines_run(WaveView& v, WaveTabs::Host& host) {
         if (waits && (d.text.find("=translated.") != std::string::npos || d.text.find("=model.") != std::string::npos || d.text.find("=timing.") != std::string::npos)) return;
         const u64 stamp = host.line_stamp(d.line->line(), {v.root, v.path});
         std::string why;
-        if (d.on != v.wave.get() || d.upto != v.now.reached || d.here != here || d.stamp != stamp) {
+        if (d.on != v.wave.get() || d.upto != v.now.reached || d.here != here || d.made != v.made || d.stamp != stamp) {
             std::shared_lock lock(v.wave->mu, std::try_to_lock);
             if (!lock.owns_lock()) return;
             if (d.stamp != stamp) d.line->forget();
             if (d.on != v.wave.get()) d.vars.clear(), d.rows = false;
-            d.on = v.wave.get(), d.upto = v.now.reached, d.here = here, d.stamp = stamp;
+            d.on = v.wave.get(), d.upto = v.now.reached, d.here = here, d.made = v.made, d.stamp = stamp;
             d.job = nullptr;
             if (const std::shared_ptr<WaveLineJob> job = d.line->ask(*v.wave, &why)) {
                 struct Stops {
@@ -1715,6 +1850,7 @@ void put_in_place(WaveView& v) {
     v.dropped = 0;
     v.names_fit = 0;
     v.pyramids.clear();      // (the new reading's lanes)
+    v.decoding.reset();      // (and its decoders, run on it)
     compare_forget(v);
     for (auto& [k, t] : v.tiles) t.upto = 0;  // (painted again, from the new reading)
     v.again_note.clear();
@@ -2783,8 +2919,7 @@ void WaveTabs::Impl::act(WaveView& v, int act) {
                 // (Names written short made whole, so that the line means the same wherever it is read again.)
                 {
                     std::shared_lock lock(d.wave->mu);
-                    WaveDecoded probe;
-                    if (!wave_virtual_run(*d.wave, vs, at, &probe, &why)) {
+                    if (!wave_virtual_run(*d.wave, vs, at, nullptr, &why)) {
                         d.decoded = why;
                         host.notify("Not made: " + why, 1);
                         return;
@@ -2848,20 +2983,27 @@ void WaveTabs::Impl::act(WaveView& v, int act) {
         }
         case kWaveSpectrum: {
             if (!sig || row->kind == WaveRow::kBit) break;
-            const Lane& lane = w.lanes[w.vars[sig->var].lane];
-            if (!wave_plottable(lane)) {
+            const WaveFormat fmt = wave_row_format(v.items, *row);
+            const auto number = [](const Lane& l, u64 i, const void* f, double* out) { return wave_number(l, i, *static_cast<const WaveFormat*>(f), out); };
+            WaveSpectrum sp;
+            WaveTone tone;  // (an ADC's figures, where the changes are samples evenly spaced)
+            std::string why, no_tone;
+            bool plots = false, ok = false, toned = false;
+            {
+                std::shared_lock lock(v.wave->mu);  // (the load may be adding to the lane)
+                const Lane& lane = w.lanes[w.vars[sig->var].lane];
+                plots = wave_plottable(lane);
+                // The stretch chosen (v), else the view's.
+                u64 t0 = static_cast<u64>(std::max(0.0, v.left)), t1 = static_cast<u64>(std::max(0.0, v.left + view));
+                if (v.ranging) t0 = std::min(v.range_from, v.cursor), t1 = std::max(v.range_from, v.cursor);
+                t0 = std::max(t0, w.start), t1 = std::min(t1, w.end);
+                ok = plots && wave_spectrum(w, lane, number, &fmt, t0, t1, &sp, &why);
+                toned = ok && wave_tone(w, lane, number, &fmt, t0, t1, &tone, &no_tone);
+            }
+            if (!plots) {
                 host.notify("A spectrum is of a real, or a bus of 64 bits or fewer", 1);
                 break;
             }
-            // The stretch chosen (v), else the view's.
-            u64 t0 = static_cast<u64>(std::max(0.0, v.left)), t1 = static_cast<u64>(std::max(0.0, v.left + view));
-            if (v.ranging) t0 = std::min(v.range_from, v.cursor), t1 = std::max(v.range_from, v.cursor);
-            t0 = std::max(t0, w.start), t1 = std::min(t1, w.end);
-            const WaveFormat fmt = wave_row_format(v.items, *row);
-            WaveSpectrum sp;
-            std::string why;
-            const bool ok = wave_spectrum(
-                w, lane, [](const Lane& l, u64 i, const void* f, double* out) { return wave_number(l, i, *static_cast<const WaveFormat*>(f), out); }, &fmt, t0, t1, &sp, &why);
             if (!ok) {
                 v.decoded = why;
                 host.notify("No spectrum: " + why, 1);
@@ -2876,12 +3018,7 @@ void WaveTabs::Impl::act(WaveView& v, int act) {
             }
             std::snprintf(buf, sizeof buf, "%.6g %s at %.1f dB, %llu points", sp.peak_hz, unit.c_str(), sp.peak_db, static_cast<unsigned long long>(sp.points));
             v.decoded = std::string("Spectrum of ") + wave_var_name(w, sig->var) + ": peak " + buf;
-            // An ADC's figures, where the changes are samples evenly spaced.
-            WaveTone tone;
-            std::string no_tone;
-            if (wave_tone(
-                    w, lane, [](const Lane& l, u64 i, const void* f, double* out) { return wave_number(l, i, *static_cast<const WaveFormat*>(f), out); }, &fmt, t0, t1,
-                    &tone, &no_tone)) {
+            if (toned) {
                 std::snprintf(buf, sizeof buf, "; SNR %.1f dB, THD %.1f dB, SINAD %.1f dB, SFDR %.1f dB, ENOB %.2f bits", tone.snr, tone.thd, tone.sinad, tone.sfdr,
                               tone.enob);
                 v.decoded += buf;
@@ -3579,9 +3716,10 @@ bool WaveTabs::busy(std::span<WaveView* const> all, std::span<WaveView* const> o
             if (!lock.owns_lock() || v.again->wave->header) return true;
         }
         // (A decoder not yet run on the dump as it is read now.)
+        if (v.decoding && decode_busy(v)) return true;
         if (v.started && (v.now.done || v.now.settled))
             for (const WaveView::Decoder& d : v.decoders)
-                if (d.on != v.wave.get() || d.upto != v.now.reached || d.job || d.ready || (d.line && d.stamp != impl_->host.line_stamp(d.line->line(), {v.root, v.path}))) return true;
+                if (d.on != v.wave.get() || d.upto != v.now.reached || d.job || d.ready || (d.line && d.made != v.made) || (d.line && d.stamp != impl_->host.line_stamp(d.line->line(), {v.root, v.path}))) return true;
     }
     for (const WaveView* const v : on_show)
         if (v->changed || (v->started && v->missing) || comparing(*v)) return true;

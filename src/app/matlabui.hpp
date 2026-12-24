@@ -42,7 +42,8 @@ struct MatlabFeature::MatlabUi {
     // agent there, as a notebook's kernel is): started and read on a thread
     // of its own (appmatlab.cpp).
     struct Far;
-    std::unique_ptr<Far> far;
+    std::shared_ptr<Far> far;
+    void far_end();
     std::string host;          // the machine it runs on ("" this one); dir is then ssh://host/..., `there` the same as MATLAB names it
     std::string there;
     std::string far_host, far_program = "?";  // (that machine's MATLAB, as looked for there: "" none; "?" not looked for yet)
@@ -65,6 +66,10 @@ struct MatlabFeature::MatlabUi {
     int in = -1;     // its input: FOLDER/in, a FIFO, held open here
     long pid = 0;    // MATLAB's process (its ready file says)
     MatlabStream stream;
+    std::deque<MatlabSaid> heard;  // what it said, not yet given to whoever asked (behind a figure being copied from another machine)
+    bool taking = false;           // (being given)
+    enum Figure : u8 { kFigureNew, kFigureComing, kFigureHere } figure = kFigureNew;  // the first of them, if it is such a figure
+    u32 fetching = 0;  // answers being read from another machine
     // Where it is: starting; at >> (idle); running a line blit wrote (or a
     // run's); at K>>, stopped in its debugger.
     enum At : u8 { kStarting, kIdle, kRunning, kStopped } at = kStarting;
