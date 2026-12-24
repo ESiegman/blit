@@ -265,6 +265,7 @@ class TrustZoneFeature;
 class CxxModulesFeature;
 class CompDefsFeature;
 class TodosFeature;
+class KanbanFeature;
 class PyAsyncFeature;
 class MisraFeature;
 class RuleCheckFeature;
@@ -781,6 +782,7 @@ private:
     // Sound files as signals: their waveform and spectrogram (appaudio.cpp).
     // A shader run live, its inputs changed as it runs (appshader.cpp).
     // A program's heap, and a board's, as a live map (appheapmap.cpp).
+    // The project board: TODO comments and notes' tasks in columns, decision records beside them (appkanban.cpp).
     // The flash read back, MCUboot's images, a heap trace's call sites (appfwimage.cpp).
     // Device actions without a debug session (appactions.cpp).
     // Static stack depth from GCC's call graphs and stack usage files (appstack.cpp).
@@ -2358,6 +2360,7 @@ private:
     CxxModulesFeature& cxx_modules();
     CompDefsFeature& compiler_defs();
     TodosFeature& todos();
+    KanbanFeature& kanban();
     PyAsyncFeature& pyasync();
     MisraFeature& misra();
     RuleCheckFeature& rule_checks();

@@ -32,6 +32,7 @@
 #include "apppicturelink.hpp"
 #include "appnotecards.hpp"
 #include "appnotes.hpp"
+#include "appkanban.hpp"
 #include "applog.hpp"
 #include "appregexengines.hpp"
 #include "appmessages.hpp"
@@ -73,6 +74,7 @@ BLIT_COMMANDS(Docs, 1500) {
     cmds.own("Show the tasks on a time grid", {}, [this] { note_plan().open(); });
     cmds.own("Move the task or section to another note\xE2\x80\xA6", {}, [this] { note_moves().here(false); }).needs |= kNeedText;
     cmds.own("Archive the task or section", {}, [this] { note_moves().here(true); }).needs |= kNeedText;
+    cmds.own("Show the project board", {}, [this] { kanban().open(); });
     cmds.own("Tick the task on this line", {}, [this] { notes().tick_here(); }).needs |= kNeedText;
     cmds.own("Live note editing (on or off)", {}, [this] { note_live().toggle(); }).state = [this] { return pane_->doc && note_live().on(*pane_->doc) ? 1 : 0; };
     using Live = NoteLiveFeature;

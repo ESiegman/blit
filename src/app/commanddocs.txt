@@ -151,6 +151,8 @@ Compare the firmware image with another build… -- Shows what grew, shrank or m
 Compare the picture with another… -- Shows two pictures side by side with their differences.
 Compare the selection with the clipboard -- Compares what is selected with what is on the clipboard.
 Compare the selection with the one marked -- Compares what is selected with the selection marked before.
+Compare the simulator with the board -- Runs the program on a simulator and on the board, and lists the registers and interrupts that differ at the breakpoints.
+Compare the simulator with the board as it was -- Runs the simulator alone, against what the board had the last time.
 Compare the sizes with an earlier build… -- Shows which functions and objects grew or shrank against an earlier build of the program.
 Compare two arrays… -- Compares two saved arrays and shows where, and by how much, they differ.
 Compare two builds' sizes… -- Compares two built programs and lists each section and symbol whose size changed.
@@ -220,6 +222,7 @@ Draw the worst timing path from the vendor's netlist -- Draws the cells and wire
 Dump a batch job's GPU waves -- Has a Slurm job's programs write their GPU waves to their log, and opens it.
 Dump the GPU's waves -- Has a running GPU program write all its waves to a dump, and opens it.
 Edit a macro… -- Opens a recorded macro's keys as text, to change and save them.
+Edit how the simulator and the board are compared -- Opens .blit/simcompare.json: the two sides, the points, the registers and what is left out.
 Edit the co-simulations -- Opens `.blit/cosim.json`, where the co-simulations are described.
 Edit the folder as text -- Opens a folder's listing as text, where editing a line renames, moves or deletes a file.
 Edit the logic that runs here -- Opens .blit/hostlogic.json, which says what runs here and how the board is reached.
@@ -463,6 +466,7 @@ Go to the split on the right -- Moves the keyboard to the split on the right.
 Go to the table cell before -- Goes to the cell before in the note's table.
 Go to the test, header or binding file… -- Goes to the test, header, source or binding file that belongs to the one in front.
 Go to the type definition -- Goes to where the type of what is at the cursor is defined.
+Go to why the ASIC flow failed -- Opens the source line, setting, timing paths or report behind the last chip flow's failure.
 Hide the contended cache lines' marks -- Takes the marks of contended fields off the source.
 Hide the picked Vivado message in the project -- Leaves the picked Vivado message out of the project's problems from now on.
 Highlight this large file anyway -- Colours the syntax of a file so large that blit leaves it plain.
@@ -973,6 +977,7 @@ Show or hide the terminal -- Shows the terminals, or hides them while their prog
 Show or hide who changed each line (git blame) -- Shows beside each line who last changed it, when and in which commit.
 Show registers in the source (or hide them) -- Shows the values of the chip's registers beside the lines that use them, or hides them.
 Show sleep, wakes and battery life -- Works out from a current recording when the board slept, what woke it and how long a battery lasts.
+Show the ASIC flow -- Lists each stage of the last LibreLane or OpenROAD run, with its time and result.
 Show the BLE exchange as a sequence diagram -- Draws the reads, writes and notifications between blit and the BLE device.
 Show the C++ module graph -- Draws which C++20 modules import which.
 Show the C++ written out plainly beside the file -- Shows a C++ file with what it leaves unsaid written out: types, conversions, calls the compiler adds.
@@ -1124,6 +1129,7 @@ Show the ports -- Lists the ports that programs listen on and those forwarded fr
 Show the problem's line in the build output -- Goes to the line of the build's output that the problem was read from.
 Show the profile's OpenMP regions -- Shows the profile's OpenMP regions and how evenly their threads worked.
 Show the profiled function's instructions by cost -- Shows how much time each machine instruction of the function took.
+Show the project board -- Shows TODO comments and notes' tasks as cards in columns, moved by keyboard, with the decision records beside them.
 Show the property-based tests' statistics -- Shows what cases Hypothesis or another property-based tool tried.
 Show the races between the CPU and the GPU -- Opens the last run's report of races again.
 Show the recent runs -- Lists the last builds, tests and runs and how each ended.
@@ -1183,6 +1189,7 @@ Show utilization by module -- Shows what each module of the design uses: LUTs, r
 Show vcpkg's state -- Lists the packages `vcpkg.json` asks for beside what each build folder has installed.
 Show what a Python program keeps, and its reference cycles -- Runs the program and lists what is still held in memory when it ends.
 Show what a Python program's threads wait for (the interpreter lock) -- Runs the program and shows how long each thread waited, and for what.
+Show what differed between the simulator and the board -- Shows the last comparison again, with nothing run.
 Show what each module shows to the others -- Lists the files and names of each module that others use, and those only it uses.
 Show what exceptions add to each function -- Lists the code and tables that exceptions add to each function of the file.
 Show what is in the wheel -- Shows the files and metadata in a built Python package.

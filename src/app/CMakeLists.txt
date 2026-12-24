@@ -233,6 +233,7 @@ add_executable(blit
   appreqtrace.cpp
   appnotes.cpp
   appnotetasks.cpp
+  appkanban.cpp
   appnumber.cpp
   apptransform.cpp
   appcolour.cpp

@@ -716,6 +716,7 @@ std::vector<Leaf> leader_tree() {
     cmd("NG", "tasks on a time grid", "Show the tasks on a time grid");
     cmd("Ns", "move task or section\xE2\x80\xA6", "Move the task or section to another note\xE2\x80\xA6");
     cmd("Nz", "archive task or section", "Archive the task or section");
+    cmd("NB", "project board", "Show the project board");
     cmd("Nx", "tick the task", "Tick the task on this line");
     cmd("Nw", "live note editing", "Live note editing (on or off)");
     cmd("N>", "indent the list item", "Indent the list item");
