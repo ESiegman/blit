@@ -113,10 +113,10 @@ std::vector<CiLogLine> ci_log_read(std::string_view log);
 // A line without the time a runner wrote before it ("2026-01-02T03:04:05.1234567Z text").
 std::string_view ci_untimed(std::string_view line);
 
-// A log's line as the runner wrote it, with its paths as the repository's
+// A log's line, or a whole report, as the runner wrote it, with its paths as the repository's
 // here: the checkout's folder on a runner (/home/runner/work/R/R/,
 // /Users/runner/work/R/R/, D:\a\R\R\, D:/a/R/R/) is `root`.
-std::string ci_path_map(std::string_view line, const std::string& root);
+std::string ci_path_map(std::string_view text, const std::string& root);
 
 // An open issue as `gh issue list --json
 // number,title,author,labels,comments,updatedAt` lists it: its labels'
@@ -157,6 +157,10 @@ bool gitlab_jobs_read(std::string_view json, std::vector<GitLabJob>* out);
 // The project's path on its GitLab (group/sub/project) from origin's URL,
 // whatever form it takes ("": none).
 std::string gitlab_project_path(std::string_view url);
+
+// Text a GitLab runner wrote (a log), its checkout's paths
+// (/builds/GROUP/PROJECT/x.c) those of the repository at `root`.
+std::string gitlab_path_map(std::string_view text, const std::string& project, const std::string& root);
 
 // A job's log as it is shown: GitLab's section markers
 // ("section_start:1700000000:build_script\r\e[0K") and colours out.

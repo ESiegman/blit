@@ -1028,6 +1028,8 @@ int App::run_bench() {
 //   compdump               print the completion list's rows (label and detail), joined by " | "
 //   compwait:TEXT          wait until that list has TEXT in it (10 s at most)
 //   asked                  print the last question a box would have asked (scripted runs answer yes, or Don't Save)
+//   answer:no              what is asked is answered no from here on (answer:yes: back)
+//   offerclick:N           a click on row N (from 0) of the box a change's mark offers
 //   answer:save            closing a tab or quitting with changes is answered Save from here on (answer:dontsave: back)
 //   clock; within:MS       start a stopwatch; print whether the main thread got here within MS milliseconds
 //   lap:LABEL              print the milliseconds since the stopwatch started (or the last lap), and start it again
@@ -1506,10 +1508,11 @@ void App::run_script_items(std::string_view& rest, bool inside) {
             std::fprintf(stderr, "%s\n", git().note_dump().c_str());
         } else if (verb == "gitbefore") {
             std::fprintf(stderr, "%s\n", git().before_dump().c_str());
-        } else if (verb == "gutterclick" || verb == "breakclick" || verb == "bugclick") {  // (where the gutter last drew that line's mark: its last cell; or its first; or the second, a test's debug button; N,alt: with Alt held)
+        } else if (verb == "gutterclick" || verb == "breakclick" || verb == "bugclick" || verb == "offerclick") {  // (where the gutter last drew that line's mark: its last cell; or its first; or the second, a test's debug button; N,alt: with Alt held)
             const double ch = text_ch(), cw = text_cw();
-            const double py = pane_->text_y + (std::atof(arg.c_str()) - 1) * ch - pane_->scroll_y + ch / 2,
-                         px = verb == "breakclick" ? pane_->x0 + cw / 2 : verb == "bugclick" ? pane_->x0 + cw * 3 / 2 : pane_->text_x - cw / 2;
+            double py = pane_->text_y + (std::atof(arg.c_str()) - 1) * ch - pane_->scroll_y + ch / 2,
+                   px = verb == "breakclick" ? pane_->x0 + cw / 2 : verb == "bugclick" ? pane_->x0 + cw * 3 / 2 : pane_->text_x - cw / 2;
+            if (verb == "offerclick" && !git().offer_row(std::atoi(arg.c_str()), &px, &py)) std::fprintf(stderr, "offerclick: nothing is offered\n");
             e.type = SDL_EVENT_MOUSE_BUTTON_DOWN;
             e.button.button = SDL_BUTTON_LEFT;
             e.button.x = static_cast<float>(px / density_);
@@ -3198,6 +3201,7 @@ void App::run_script_items(std::string_view& rest, bool inside) {
             term_end();
         } else if (verb == "answer") {  // (save or dontsave; keep or end, for jobs on other machines)
             if (arg == "keep" || arg == "end") answer_keep_ = arg == "keep";
+            else if (arg == "no" || arg == "yes") answer_no_ = arg == "no";
             else answer_save_ = arg == "save";
         } else if (verb == "clangwait") {  // clangwait:TEXT, what the last C and C++ command said (appclang.cpp, appcxxtools.cpp) has TEXT in it (20 s at most), then it
             const auto said = [&] { return clang_tools().dump() + " | " + cxx_tools().cxxtools_dump(); };

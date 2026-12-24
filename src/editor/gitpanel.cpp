@@ -525,6 +525,43 @@ bool GitPanel::take_step(u32 action, VcsStep step) {
     return true;
 }
 
+// The changes are read and looked at on a worker (a lockfile or a minified
+// bundle is megabytes of them), and the commit made, or asked about, when
+// they have been (git.secret_scan).
+void GitPanel::secrets_then(bool staged, const std::string& not_done, std::function<void()> go) {
+    State& g = *s_;
+    if (g.scanning) {
+        g.note = "Still looking for secrets in the last commit's changes";
+        g.note_bad = false;
+        return;
+    }
+    const std::string root = g.status.root;
+    const bool looking = host_.secret_in_commit(root, vcs(), staged, [this, root, not_done, go](const std::string& secret, const std::string& unread) {
+        State& h = *s_;
+        h.scanning = false;
+        if (h.note.starts_with("Looking for secrets")) h.note.clear();
+        ++gen_;
+        host_.redraw();
+        if (h.status.root != root) return;  // (another repository since: this commit is not its)
+        if (!unread.empty() && !host_.confirm("The changes could not be looked at for secrets: " + unread + ". Commit them anyway?", "Commit")) {
+            h.note = not_done + ": the changes could not be looked at for secrets (" + unread + ")";
+            h.note_bad = true;
+            return;
+        }
+        if (!secret.empty() && !host_.confirm("This commit has what looks like a secret: " + secret + ". Commit it anyway?", "Commit")) {
+            h.note = not_done + ": " + secret + (vcs().staging() ? " (unstage it, or move it out of the code)" : " (move it out of the code)");
+            h.note_bad = true;
+            return;
+        }
+        go();
+    });
+    if (!looking) return go();
+    g.scanning = true;
+    g.note = "Looking for secrets in the changes\xE2\x80\xA6";
+    g.note_bad = false;
+    host_.redraw();
+}
+
 void GitPanel::git_do(u32 action, const std::string& arg) {
     State& g = *s_;
     if (!host_.git_on()) return;
@@ -595,38 +632,9 @@ void GitPanel::git_do(u32 action, const std::string& arg) {
                 take_step(action, std::move(commit));
                 break;
             }
-            if (g.scanning) {
-                g.note = "Still looking for secrets in the last commit's changes";
-                g.note_bad = false;
-                break;
-            }
             // (The keyboard stays where it was: in the field, for the next message.)
-            // A key or token in what it takes: asked first (git.secret_scan).
-            // The changes are read and looked at on a worker (a lockfile or
-            // a minified bundle is megabytes of them), and the commit made,
-            // or asked about, when they have been.
-            const std::string root = g.status.root;
             const bool any_staged = std::ranges::any_of(g.status.entries, [](const GitEntry& e) { return e.staged(); });
-            if (host_.secret_in_commit(root, vcs(), any_staged, [this, root, commit](const std::string& secret) mutable {
-                    State& h = *s_;
-                    h.scanning = false;
-                    if (h.note.starts_with("Looking for secrets")) h.note.clear();
-                    host_.redraw();
-                    if (h.status.root != root) return;  // (another repository since: this commit is not its)
-                    if (!secret.empty() && !host_.confirm("This commit has what looks like a secret: " + secret + ". Commit it anyway?", "Commit")) {
-                        h.note = "Not committed: " + secret + (vcs().staging() ? " (unstage it, or move it out of the code)" : " (move it out of the code)");
-                        h.note_bad = true;
-                        return;
-                    }
-                    take_step(kActCommit, std::move(commit));
-                })) {
-                g.scanning = true;
-                g.note = "Looking for secrets in the changes\xE2\x80\xA6";
-                g.note_bad = false;
-                host_.redraw();
-                break;
-            }
-            take_step(action, std::move(commit));
+            secrets_then(any_staged, "Not committed", [this, commit]() mutable { take_step(kActCommit, std::move(commit)); });
             break;
         }
         case kActDescribe: ask_message("Type what the change does, then Describe the change"); break;
@@ -653,8 +661,14 @@ void GitPanel::git_do(u32 action, const std::string& arg) {
             if (!g.status.upstream.empty() && g.status.ahead == 0 &&
                 !host_.confirm("The last commit is on " + g.status.upstream + " already. Amend it anyway? (Pushing it again then needs --force: Push offers a force push with a lease.)", "Amend"))
                 break;
-            if (text.empty()) run({"commit", "-q", "--amend", "--no-edit"}, "Amend");
-            else run({"commit", "-q", "--amend", "-F", "-"}, "Amend", text + "\n");
+            auto amend = [this, text] {
+                s_->busy = "Amend";
+                s_->note.clear();
+                if (text.empty()) git_.run({"commit", "-q", "--amend", "--no-edit"}, "Amend");
+                else git_.run({"commit", "-q", "--amend", "-F", "-"}, "Amend", text + "\n");
+            };
+            if (any_staged) secrets_then(true, "Not amended", std::move(amend));
+            else amend();  // (the message alone)
             break;
         }
         // A bisect: started (with the commits named, the bad one first),

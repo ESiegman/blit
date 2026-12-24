@@ -76,15 +76,6 @@ std::string ago(std::string_view iso) {
     return std::to_string(s / 86400) + " d ago";
 }
 
-// A runner's path (/builds/GROUP/PROJECT/x.c) taken as the repository's here.
-std::string mapped(std::string_view line, const std::string& project, const std::string& root) {
-    std::string out(line);
-    if (project.empty() || root.empty()) return out;
-    const std::string from = "/builds/" + project + "/";
-    for (size_t at = out.find(from); at != std::string::npos; at = out.find(from, at + root.size() + 1)) out.replace(at, from.size(), root + "/");
-    return out;
-}
-
 }  // namespace
 
 // (Origin on a host named gitlab, or one git.forge or git.forges says is GitLab's.)
@@ -318,7 +309,7 @@ void GitLabFeature::log(i64 job, const std::string& title) {
         status_.unnotify("Reading the log of " + title + "\xE2\x80\xA6");
         if (code != 0) return status_.notify(glab_failed(code, out, err), 1);
         const std::string root = workspace_.git_root(), project = gitlab_project_path(repo_.git_origin());
-        std::string text = mapped(gitlab_log_tidy(out), project, root);
+        std::string text = gitlab_path_map(gitlab_log_tidy(out), project, root);
         BuildScan scan(root, [](const std::string& p) { return fs_kind(p) == 1; });
         scan.feed(text);
         scan.finish();

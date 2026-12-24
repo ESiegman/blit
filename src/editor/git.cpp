@@ -731,6 +731,16 @@ std::vector<GitHunk> diff_lines(std::span<const u64> base, std::span<const u64> 
     return out;
 }
 
+i64 line_now(std::span<const GitHunk> changes, u64 line) {
+    i64 shift = 0;
+    for (const GitHunk& h : changes) {
+        if (line < h.old_line) break;
+        if (line < static_cast<u64>(h.old_line) + h.removed) return -1;
+        shift += static_cast<i64>(h.count) - static_cast<i64>(h.removed);
+    }
+    return static_cast<i64>(line) + shift;
+}
+
 // ---------------------------------------------------------------- diffs, read and laid out
 
 namespace {
@@ -1608,10 +1618,10 @@ bool git_held_back(const std::string& root) {
     return held && !root.empty() && held(root);
 }
 
-std::vector<std::string> git_guard_words(std::string_view config_z) {
+std::vector<GitSetting> git_guard_settings(std::string_view config_z) {
     // Always: fsmonitor and hooks off, and no ext:: transport (a URL that
     // runs a command).
-    std::vector<std::string> out = {"-c", "core.fsmonitor=false", "-c", "core.hooksPath=/dev/null", "-c", "protocol.ext.allow=never"};
+    std::vector<GitSetting> out = {{"core.fsmonitor", "false"}, {"core.hooksPath", "/dev/null"}, {"protocol.ext.allow", "never"}};
     std::vector<std::string> own;                              // (the folder's settings that run a program, each once, in order)
     std::unordered_map<std::string, std::vector<std::string>> users;  // (the user's own values of them)
     std::vector<std::pair<std::string, std::pair<std::string, std::string>>> entries;
@@ -1637,20 +1647,32 @@ std::vector<std::string> git_guard_words(std::string_view config_z) {
         }
     }
     for (const std::string& key : own) {
-        // (A key `-c` cannot carry, a subsection with a '=' in it: passed
-        // over. Only credential URLs could have one.)
-        if (key.find('=') != std::string::npos) continue;
         std::string none;
         runs_a_program(key, &none);
         const auto u = users.find(key);
         const bool listed = key.starts_with("credential.");  // (a list: emptied, then the user's own again)
         if (listed) {
-            out.insert(out.end(), {"-c", key + "="});
+            out.push_back({key, {}});
             if (u != users.end())
-                for (const std::string& v : u->second) out.insert(out.end(), {"-c", key + "=" + v});
+                for (const std::string& v : u->second) out.push_back({key, v});
         } else {
-            out.insert(out.end(), {"-c", key + "=" + (u != users.end() ? u->second.back() : none)});
+            out.push_back({key, u != users.end() ? u->second.back() : none});
         }
+    }
+    return out;
+}
+
+std::vector<std::string> git_guard_words(std::span<const GitSetting> settings, std::vector<std::string>* env) {
+    std::vector<std::string> out;
+    size_t n = 0;
+    for (const GitSetting& s : settings) {
+        if (s.key.find('=') == std::string::npos) {
+            out.insert(out.end(), {"-c", s.key + "=" + s.value});
+            continue;
+        }
+        const std::string var = "BLIT_GUARD_" + std::to_string(n++);
+        out.push_back("--config-env=" + s.key + "=" + var);
+        if (env) env->push_back(var + "=" + s.value);
     }
     return out;
 }
@@ -1729,11 +1751,11 @@ void pump(int in, int out, int err, std::string_view input, Ran& r) {
     if (err_open) close(err);
 }
 
-std::vector<std::string> guard_words_for(const std::string& program, const std::string& root);
+std::vector<GitSetting> guard_settings_for(const std::string& program, const std::string& root);
 
 // The words of every git blit runs, here or on another machine: the
 // program, the options all of them get, in a folder not trusted what keeps
-// its own settings from running anything (guard: guard_words_for), the
+// its own settings from running anything (guard: git_guard_words), the
 // repository (-C), then its own arguments. (One place for what every git
 // is given.)
 std::vector<std::string> git_words(const std::string& program, const std::string& root, const std::vector<std::string>& args, std::vector<std::string> guard = {}) {
@@ -1840,6 +1862,8 @@ Ran run_git(Child& child, const std::string& program, const std::string& root, c
             std::string_view input, bool guarded = true, const std::vector<std::string>& more = {}) {
     std::vector<std::string> env = git_env();
     env.insert(env.end(), more.begin(), more.end());
+    std::vector<std::string> guard;
+    if (guarded && !root.empty()) guard = git_guard_words(guard_settings_for(is_remote(root) ? "git" : program, root), &env);
     if (is_remote(root)) {
         std::string there;
         const std::shared_ptr<Remote> conn = remote_for(root, &there, kRemoteWaitMs);
@@ -1848,9 +1872,9 @@ Ran run_git(Child& child, const std::string& program, const std::string& root, c
             r.err = remote_error(root);
             return r;
         }
-        return run_words_remote(child, conn, root, there, git_words("git", there, args, guarded ? guard_words_for("git", root) : std::vector<std::string>{}), env, input);
+        return run_words_remote(child, conn, root, there, git_words("git", there, args, std::move(guard)), env, input);
     }
-    return run_words(child, git_words(program, root, args, guarded && !root.empty() ? guard_words_for(program, root) : std::vector<std::string>{}), {}, env, input);
+    return run_words(child, git_words(program, root, args, std::move(guard)), {}, env, input);
 }
 
 // Runs jj (jj.hpp) in the repository `root` and waits for it, likewise. The
@@ -1864,13 +1888,10 @@ Ran run_jj(Child& child, const std::string& program, const std::string& root, co
     env.insert(env.end(), {"JJ_EDITOR=true", "PAGER=cat"});
     if (held_back) {
         const std::string git = is_remote(root) ? std::string() : Lsp::find_program("git");
-        const std::vector<std::string> guard = git.empty() ? git_guard_words({}) : guard_words_for(git, gitdir.empty() ? root : gitdir);
         size_t n = 0;
-        for (size_t i = 0; i + 1 < guard.size(); i += 2) {
-            const size_t eq = guard[i + 1].find('=');
-            if (eq == std::string::npos) continue;
-            env.push_back("GIT_CONFIG_KEY_" + std::to_string(n) + "=" + guard[i + 1].substr(0, eq));
-            env.push_back("GIT_CONFIG_VALUE_" + std::to_string(n) + "=" + guard[i + 1].substr(eq + 1));
+        for (const GitSetting& s : git.empty() ? git_guard_settings({}) : guard_settings_for(git, gitdir.empty() ? root : gitdir)) {
+            env.push_back("GIT_CONFIG_KEY_" + std::to_string(n) + "=" + s.key);
+            env.push_back("GIT_CONFIG_VALUE_" + std::to_string(n) + "=" + s.value);
             ++n;
         }
         env.push_back("GIT_CONFIG_COUNT=" + std::to_string(n));
@@ -1892,12 +1913,12 @@ Ran run_jj(Child& child, const std::string& program, const std::string& root, co
 // asked of git 2.26 and later's --show-scope, else (an older git) of the
 // repository's own file alone, its entries taken as the folder's. Kept a
 // little while, and for a folder here until its .git or .git/config changes.
-std::vector<std::string> guard_words_for(const std::string& program, const std::string& root) {
+std::vector<GitSetting> guard_settings_for(const std::string& program, const std::string& root) {
     if (!git_held_back(root)) return {};
     struct Kept {
         std::chrono::steady_clock::time_point at;
         std::string stamp;
-        std::vector<std::string> words;
+        std::vector<GitSetting> settings;
     };
     static std::mutex mu;
     static std::unordered_map<std::string, Kept> kept;
@@ -1910,7 +1931,7 @@ std::vector<std::string> guard_words_for(const std::string& program, const std::
     const auto now = std::chrono::steady_clock::now();
     {
         std::lock_guard l(mu);
-        if (const auto it = kept.find(root); it != kept.end() && it->second.stamp == stamp && now - it->second.at < std::chrono::seconds(30)) return it->second.words;
+        if (const auto it = kept.find(root); it != kept.end() && it->second.stamp == stamp && now - it->second.at < std::chrono::seconds(30)) return it->second.settings;
     }
     Child child;
     Ran r = run_git(child, program, root, {"config", "--list", "--show-scope", "-z"}, {}, false);
@@ -1925,11 +1946,11 @@ std::vector<std::string> guard_words_for(const std::string& program, const std::
             at = z + 1;
         }
     }
-    std::vector<std::string> words = git_guard_words(listed);
+    std::vector<GitSetting> settings = git_guard_settings(listed);
     std::lock_guard l(mu);
     if (kept.size() > 64) kept.clear();
-    kept[root] = {now, stamp, words};
-    return words;
+    kept[root] = {now, stamp, settings};
+    return settings;
 }
 
 // The log a status lists: how many commits at first (History asks for more
@@ -2062,30 +2083,48 @@ GitRan git_ran(const std::string& root, const std::vector<std::string>& args, st
 #endif
 }
 
+namespace {
+
+// What keeps a folder's own settings from running anything (none where it is trusted).
+std::vector<GitSetting> guard_of(const std::string& program, const std::string& root) {
+#if !defined(_WIN32)
+    if (!git_held_back(root)) return {};
+    if (is_remote(root)) return git_guard_settings({});
+    const std::string git = program.find('/') != std::string::npos ? program : Lsp::find_program(program.empty() ? "git" : program);
+    return git.empty() ? git_guard_settings({}) : guard_settings_for(git, root);
+#else
+    return (void)program, (void)root, std::vector<GitSetting>{};
+#endif
+}
+
+}  // namespace
+
 std::string git_guard_sh(const std::string& root) {
-    const std::vector<std::string> guard = git_guard("git", root);
-    const auto word = [](std::string_view w) { return sh_quote(w); };
     std::string env;
     int n = 0;
-    for (size_t i = 0; i + 1 < guard.size(); i += 2, ++n) {
-        const std::string& kv = guard[i + 1];
-        const size_t eq = kv.find('=');
-        env += " GIT_CONFIG_KEY_" + std::to_string(n) + "=" + word(kv.substr(0, eq)) + " GIT_CONFIG_VALUE_" + std::to_string(n) + "=" +
-               word(eq == std::string::npos ? std::string_view() : std::string_view(kv).substr(eq + 1));
+    for (const GitSetting& s : guard_of("git", root)) {
+        env += " GIT_CONFIG_KEY_" + std::to_string(n) + "=" + sh_quote(s.key) + " GIT_CONFIG_VALUE_" + std::to_string(n) + "=" + sh_quote(s.value);
+        ++n;
     }
     return n ? "export GIT_CONFIG_COUNT=" + std::to_string(n) + env + "; " : std::string();
 }
 
-std::vector<std::string> git_guard(const std::string& program, const std::string& root) {
-#if !defined(_WIN32)
-    if (!git_held_back(root)) return {};
-    if (is_remote(root)) return git_guard_words({});
-    const std::string git = program.find('/') != std::string::npos ? program : Lsp::find_program(program.empty() ? "git" : program);
-    return git.empty() ? git_guard_words({}) : guard_words_for(git, root);
-#else
-    (void)program, (void)root;
-    return {};
-#endif
+std::vector<std::string> git_guard(const std::string& program, const std::string& root) { return git_guard_words(guard_of(program, root)); }
+
+std::string path_in_repo(const std::string& root, std::string full) {
+    char real[PATH_MAX];
+    if (!is_remote(full) && ::realpath(full.c_str(), real)) full = real;
+    if (root.empty() || !full.starts_with(root + "/")) return {};
+    return full.substr(root.size() + 1);
+}
+
+bool merge_file_read(const std::string& path, std::string* text, std::string* why) {
+    text->clear();
+    return !path.starts_with("/dev/") && fs_kind(path) != 0 ? fs_read_whole(path, text, why, 256u << 20, {}) : true;
+}
+
+std::string git_pathspec(const std::string& path) {
+    return path.starts_with(':') || path.find_first_of("*?[\\") != std::string::npos ? ":(literal)" + path : path;
 }
 
 struct Git::Worker {
@@ -2103,6 +2142,9 @@ struct Git::Worker {
         u8 encoding = 0;  // kHunks, kBlame, kStage: the encoding the document's file is in (encoding.hpp; its text is UTF-8)
         GitSteps steps;   // kSteps (stage: they change the repository)
         u32 how = 0;      // kStatus, kIndex: what else is read (Git::kRefreshIgnored, kRefreshAll)
+        // The repository a command was asked of: the one the last status said
+        // (`root`), or before there is one, that of the folder opened (`dir`).
+        std::string root, dir;
     };
     // (kStage: staging lines of a document is an action, but its own job.
     // kIndex: the index's record of the files' sizes and times brought up
@@ -2159,6 +2201,7 @@ struct Git::Worker {
     std::string log_text;  // and what they are searched for (empty: none)
     u32 log_most = kLogFirst;  // how many (more as History is scrolled to its end)
     std::string found_program, found_root, found_gitdir;  // the repository the reading thread found
+    std::string told_root;  // the one the last status given out is of ("": none yet), which is what the user sees
     std::shared_ptr<const Jujutsu> found_jj;
     // Held while an action changes a Jujutsu repository, and while a status
     // has jj take the files into the change: of two at once each would
@@ -2568,7 +2611,7 @@ struct Git::Worker {
                 const std::string rev = of.empty() ? std::string("HEAD") : of;
                 std::vector<std::vector<std::string>> asks = {{"log", "-n", most_s, "-i", "--fixed-strings", "--grep=" + find, kLogFormat, rev, "--"},
                                                               {"log", "-n", most_s, "-i", "--fixed-strings", "--author=" + find, kLogFormat, rev, "--"}};
-                if (exists(L.root + "/" + find)) asks.push_back({"log", "-n", most_s, kLogFormat, rev, "--", find});
+                if (exists(L.root + "/" + find)) asks.push_back({"log", "-n", most_s, kLogFormat, rev, "--", git_pathspec(find)});
                 std::vector<GitCommit> every;
                 log.code = 1;
                 for (const std::vector<std::string>& a : asks) {
@@ -2755,7 +2798,7 @@ struct Git::Worker {
         if (!reading(L, job.doc)) return;
         const std::string now = joined(job.pieces);
         done_reading(L);
-        const Ran ls = git(L, {"ls-files", "-s", "--", rel}, {}, false, top);
+        const Ran ls = git(L, {"ls-files", "-s", "--", git_pathspec(rel)}, {}, false, top);
         std::string mode = "100644";
         if (ls.code == 0 && !ls.out.empty()) {
             mode = ls.out.substr(0, ls.out.find(' '));
@@ -2964,6 +3007,9 @@ struct Git::Worker {
                 if (in_jj(L, top)) {
                     if (!jj_conflict(jj_for(L, 0), rel, L.jj->repo.crlf, &base, &yours, &theirs, &res.text)) break;
                     if (let_go(L)) return false;
+                    std::string file;
+                    if (!merge_file_read(job.path, &file, &res.text)) break;
+                    res.base = std::make_shared<const std::string>(std::move(file));
                     res.merge = std::make_shared<GitMerge>(merge3(base, yours, theirs));
                     res.ok = true;
                     break;
@@ -2972,7 +3018,7 @@ struct Git::Worker {
                 // (The file as it is: edited since git wrote its markers, what was
                 // done there is kept; and markers git has no conflict for are read alone.)
                 std::string file;
-                fs_read(job.path, &file, 64u << 20);
+                if (!merge_file_read(job.path, &file, &res.text)) break;
                 if (!has_yours && !has_theirs) {
                     auto alone = std::make_shared<GitMerge>(read_conflicts(file));
                     if (!alone->open()) {
@@ -2980,6 +3026,7 @@ struct Git::Worker {
                         break;
                     }
                     res.merge = std::move(alone);
+                    res.base = std::make_shared<const std::string>(std::move(file));
                     res.text = "markers";
                     res.ok = true;
                     break;
@@ -2987,6 +3034,8 @@ struct Git::Worker {
                 blob(L, 0, ":1:" + rel, &base, top);  // (none where both sides added it)
                 if (let_go(L)) return false;
                 res.merge = std::make_shared<GitMerge>(merge_with_file(base, yours, theirs, file));
+                if (merge_leaves_out(*res.merge, yours, theirs, file)) res.text = "afresh";
+                res.base = std::make_shared<const std::string>(std::move(file));
                 res.ok = true;
                 break;
             }
@@ -3042,10 +3091,27 @@ struct Git::Worker {
         return false;
     }
 
+    // Whether a job is a command whose words say nothing of the repository
+    // they are for: one asked of the repository that was, and done in the one
+    // that is, would act on what has the same names there.
+    static bool names_no_file(const Job& job) { return job.kind == kAction || job.kind == kStage || job.kind == kSteps || job.kind == kText; }
+
+    // What is said of a job the repository was changed under.
+    static Result not_there(const Job& job) {
+        Result res;
+        res.kind = job.kind == kAction || job.kind == kStage ? kAction : kText;
+        res.doc = job.doc;
+        res.label = job.label;
+        res.elsewhere = true;
+        res.text = "not run: another repository was opened before its turn came";
+        return res;
+    }
+
     // The first of a lane's jobs, done. (Posted, not superseding, for each
     // job pushed, and again after a while for an action that waits.)
     void pump(Lane& L) {
         const bool reader = &L == &reads;
+        bool elsewhere = false;  // (the folder worked in changed since the job was asked for, to another repository)
         Job job;
         {
             std::unique_lock lock(mu);
@@ -3088,6 +3154,7 @@ struct Git::Worker {
             L.root = found_root;
             L.gitdir = found_gitdir;
             L.jj = found_jj;
+            elsewhere = !L.root.empty() && names_no_file(job) && (job.root.empty() ? job.dir != dir : job.root != L.root);
         }
         if (reader && stale.exchange(false)) {  // (an action changed what is committed or staged, or the submodules)
             bases.clear();
@@ -3095,7 +3162,8 @@ struct Git::Worker {
             subs_kept = Kept{};
         }
         std::vector<Result> results;
-        const bool then_status = work(L, job, results);
+        const bool then_status = !elsewhere && work(L, job, results);
+        if (elsewhere) results.push_back(not_there(job));
         {
             std::lock_guard lock(mu);
             for (Result& r : results) done.push_back(std::move(r));
@@ -3153,6 +3221,8 @@ struct Git::Worker {
         Lane& L = act ? acts : reads;
         {
             std::lock_guard lock(mu);
+            job.root = told_root;
+            job.dir = dir;
             // One status is as good as two (it reads what both asked for),
             // and only the latest look at a document matters.
             for (Job& queued : L.jobs) {
@@ -3388,6 +3458,8 @@ bool Git::idle() const {
 
 std::vector<Git::Result> Git::poll() {
     std::lock_guard lock(w_->mu);
+    for (const Result& r : w_->done)
+        if (r.kind == kStatus && r.ok) w_->told_root = r.status.root;
     return std::exchange(w_->done, {});
 }
 

@@ -10,7 +10,6 @@
 #include <SDL3/SDL.h>
 
 #include <algorithm>
-#include <climits>
 #include <cstdlib>
 
 #include "appgitmore.hpp"
@@ -28,16 +27,10 @@ namespace blit {
 
 namespace {
 
-const std::vector<std::string> kReflogArgs = {"reflog", "-n", "300", "--date=relative", "--format=%H%x1f%h%x1f%gd%x1f%gs", "--"};
+// The largest patch or mailbox read, and the largest file of a patch kept for its undo.
+constexpr u64 kPatchMost = 256u << 20;
 
-// A file's path from the top of a repository ("": not in it). (Git names
-// the top by its real path: so is the file here.)
-std::string rel_in_repo(const std::string& root, std::string full) {
-    char real[PATH_MAX];
-    if (!is_remote(full) && realpath(full.c_str(), real)) full = real;
-    if (root.empty() || !full.starts_with(root + "/")) return {};
-    return full.substr(root.size() + 1);
-}
+const std::vector<std::string> kReflogArgs = {"reflog", "-n", "300", "--date=relative", "--format=%H%x1f%h%x1f%gd%x1f%gs", "--"};
 
 // In a Jujutsu repository, a command that is Git's own: how jj does it is
 // said in its place, and it is not run.
@@ -226,7 +219,9 @@ void GitMoreFeature::fixup_pick() {
 }
 
 void GitMoreFeature::fixup(const std::string& commit, bool squash) {
-    repo_.git_act({"commit", squash ? "--squash=" + commit : "--fixup=" + commit, "--no-edit"}, squash ? "Squash commit" : "Fixup commit", {});
+    repo_.git_checked(true, "Not committed", [this, commit, squash] {
+        repo_.git_act({"commit", squash ? "--squash=" + commit : "--fixup=" + commit, "--no-edit"}, squash ? "Squash commit" : "Fixup commit", {});
+    });
 }
 
 // "Git: Squash the fixups (autosquash)": an interactive rebase whose to-do
@@ -287,7 +282,7 @@ void GitMoreFeature::discard_front() {
     const GitStatus* st = repo_.git_status_known();
     if (!st) return status_.notify("Not in a git repository");
     const Doc& d = *docs_.front_doc();
-    const std::string rel = d.ed.path.empty() || d.gitview ? std::string() : rel_in_repo(st->root, full_path(d.ed.path));
+    const std::string rel = d.ed.path.empty() || d.gitview ? std::string() : path_in_repo(st->root, full_path(d.ed.path));
     if (rel.empty()) return status_.notify("The tab in front is not a file in the repository");
     const auto e = std::ranges::find_if(st->entries, [&](const GitEntry& x) { return x.path == rel; });
     if (e == st->entries.end() || !e->unstaged()) return status_.notify(rel + " " + (st->kind == VcsKind::kJj ? "has no changes" : "has no changes that are not staged"));
@@ -423,9 +418,11 @@ void GitMoreFeature::patches_in() {
     const std::string root = st->root;
     status_.ask("Apply the patch or mailbox", is_remote(root) ? std::string() : root + "/", [this, root](const std::string& typed) {
         if (typed.empty()) return;
-        std::string text;
+        std::string text, why;
         if (is_remote(typed)) return status_.notify("Copy the patch to this machine first, or apply it in a terminal there", 1);
-        if (!fs_read(typed, &text) || text.empty()) return status_.notify("Cannot read " + typed, 1);
+        // (All of it, or none: git takes a mailbox cut short for a whole one.)
+        if (!fs_read_whole(typed, &text, &why, kPatchMost, {})) return status_.notify("Cannot read " + typed + (why.empty() ? "" : ": " + why), 1);
+        if (text.empty()) return status_.notify(typed + " is empty", 1);
         const bool mbox = text.starts_with("From ") || (text.find("\nFrom ") != std::string::npos && text.find("\nSubject: ") != std::string::npos);
         if (mbox) {
             repo_.git_act({"am", "--3way"}, "Apply patches", std::move(text));
@@ -439,17 +436,19 @@ void GitMoreFeature::patches_in() {
             std::string text;
         };
         std::vector<Before> before;
+        bool kept = true;  // (a file not read whole is not put back from what was read of it)
         for (PatchFile& f : patch_files(text)) {
             Before b{std::move(f), {}};
-            if (!b.f.from.empty()) (void)fs_read(root + "/" + b.f.from, &b.text, 256u << 20);
+            if (!b.f.from.empty()) kept &= fs_read_whole(root + "/" + b.f.from, &b.text, &why, kPatchMost, {});
             before.push_back(std::move(b));
         }
-        repo_.git_ask({"apply", full_path(typed)}, "Apply patch", [this, root, before = std::move(before)](bool ok, std::string said) {
+        repo_.git_ask({"apply", full_path(typed)}, "Apply patch", [this, root, kept, before = std::move(before)](bool ok, std::string said) {
             if (!ok) return status_.notify("The patch was not applied: " + said.substr(0, said.find('\n')), 2);
+            bool whole = kept;
             FileTx tx{"the patch", 0, {}};
             for (const Before& b : before) {
-                std::string after;
-                if (!b.f.to.empty()) (void)fs_read(root + "/" + b.f.to, &after, 256u << 20);
+                std::string after, unread;
+                if (!b.f.to.empty()) whole &= fs_read_whole(root + "/" + b.f.to, &after, &unread, kPatchMost, {});
                 const std::string from = root + "/" + b.f.from, to = root + "/" + b.f.to;
                 if (b.f.from.empty()) tx.steps.push_back({FileStep::kMake, to, {}, {}, after});
                 else if (b.f.to.empty()) tx.steps.push_back({FileStep::kDelete, from, {}, b.text, {}});
@@ -458,9 +457,9 @@ void GitMoreFeature::patches_in() {
                     if (b.text != after) tx.steps.push_back({FileStep::kText, to, {}, b.text, after});
                 }
             }
-            session_.files_undo_keep(FilesUndo{std::move(tx), {}, {}});
+            if (whole) session_.files_undo_keep(FilesUndo{std::move(tx), {}, {}});
             session_.reload_changed();
-            status_.notify("Applied the patch: " + std::to_string(before.size()) + (before.size() == 1 ? " file" : " files"));
+            status_.notify("Applied the patch: " + std::to_string(before.size()) + (before.size() == 1 ? " file" : " files") + (whole ? "" : " (one is too large for blit to undo it)"));
         });
     });
 }

@@ -156,33 +156,56 @@ std::vector<CiLogLine> ci_log_read(std::string_view log) {
     return out;
 }
 
-std::string ci_path_map(std::string_view line, const std::string& root) {
-    std::string out;
-    size_t at = 0;
-    while (at < line.size()) {
-        size_t best = std::string::npos, len = 0;
-        for (const std::string_view head : {std::string_view("/home/runner/work/"), std::string_view("/Users/runner/work/"), std::string_view("D:\\a\\"), std::string_view("D:/a/")}) {
-            const size_t p = line.find(head, at);
-            if (p == std::string::npos || p >= best) continue;
+std::string ci_path_map(std::string_view text, const std::string& root) {
+    // (Each way a runner names its checkout's folder, and the next place in the
+    // text that has it: looked for again only once it is passed, for a text may
+    // be a whole report, with a path on every line.)
+    struct Head {
+        std::string_view text;
+        size_t at = 0, len = 0;
+    } heads[] = {{"/home/runner/work/"}, {"/Users/runner/work/"}, {"D:\\a\\"}, {"D:/a/"}};
+    auto look = [&](Head& h, size_t from) {
+        const char sep = h.text.back();
+        for (h.at = text.find(h.text, from); h.at != std::string_view::npos; h.at = text.find(h.text, h.at + h.text.size())) {
             // (its repository's name, twice: R/R/)
-            const char sep = head.back();
-            const size_t a = p + head.size(), b = line.find(sep, a);
-            if (b == std::string::npos || b == a) continue;
-            const std::string_view repo = line.substr(a, b - a);
-            const std::string twice = std::string(repo) + sep;
-            if (line.substr(b + 1, twice.size()) != twice) continue;
-            best = p, len = head.size() + 2 * twice.size();
+            const size_t a = h.at + h.text.size(), n = text.substr(a, 256).find(sep);
+            if (n == std::string_view::npos || n == 0) continue;
+            const std::string_view name = text.substr(a, n + 1);
+            if (text.substr(a + name.size(), name.size()) != name) continue;
+            h.len = h.text.size() + 2 * name.size();
+            return;
         }
-        if (best == std::string::npos) {
-            out += line.substr(at);
+    };
+    for (Head& h : heads) look(h, 0);
+    std::string out;
+    out.reserve(text.size());
+    for (size_t at = 0;;) {
+        Head& h = *std::ranges::min_element(heads, {}, &Head::at);
+        if (h.at == std::string_view::npos) {
+            out += text.substr(at);
             break;
         }
-        out += line.substr(at, best - at);
+        out += text.substr(at, h.at - at);
         out += root + "/";
-        at = best + len;
+        at = h.at + h.len;
+        for (Head& o : heads)
+            if (o.at < at) look(o, at);
     }
     // (Windows's separators on what was mapped stay as the tools wrote them)
     return out;
+}
+
+std::string gitlab_path_map(std::string_view text, const std::string& project, const std::string& root) {
+    if (project.empty() || root.empty()) return std::string(text);
+    const std::string from = "/builds/" + project + "/";
+    std::string out;
+    out.reserve(text.size());
+    size_t at = 0;
+    for (size_t p; (p = text.find(from, at)) != std::string_view::npos; at = p + from.size()) {
+        out += text.substr(at, p - at);
+        out += root + "/";
+    }
+    return out += text.substr(at);
 }
 
 std::vector<IssueRow> issues_read(std::string_view text) {

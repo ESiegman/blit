@@ -115,9 +115,9 @@ def test_pull_requests(t):
         t.check("merged (squashed), asked first", last(t, TAB + ";command:Git: Merge the pull request\u2026;frame;key:Down;key:Return;settle;asked", poem), "Merge #12 on %s (squashed)?" % f.host)
         t.check("(told)", f.posts(), ['POST /pulls/12/merge {"Do":"squash"}'])
         f.asked.clear()
-        got = last(t, TAB + ";open:%s;key:Down;command:Git: Add a line comment to the pending review\u2026;text:Too loud;key:Return;settle;frame;command:Git: Send the pending review\u2026;frame;key:Down;key:Down;key:Return;text:Please;key:Return;settle;asked" % poem, poem)
+        got = last(t, TAB + ";open:%s;key:Down;key:Down;command:Git: Add a line comment to the pending review\u2026;text:Too loud;key:Return;settle;frame;command:Git: Send the pending review\u2026;frame;key:Down;key:Down;key:Return;text:Please;key:Return;settle;asked" % poem, poem)
         t.check("a pending review, sent as one", got, "Send a review of #12 with 1 line comment on %s?" % f.host)
-        t.check("(told)", f.posts(), ['POST /pulls/12/reviews {"event":"REQUEST_CHANGES","body":"Please","comments":[{"path":"poem.txt","body":"Too loud","new_position":2,"old_position":0}]}'])
+        t.check("(told)", f.posts(), ['POST /pulls/12/reviews {"event":"REQUEST_CHANGES","body":"Please","comments":[{"path":"poem.txt","body":"Too loud","new_position":3,"old_position":0}]}'])
         make = "frame;gitwait;command:Git: Make a pull request of this branch\u2026;settle;frame;key:Return;frame;text:Why;key:Return;settle;asked"
         f.asked.clear()
         out = lines(t, make, poem)

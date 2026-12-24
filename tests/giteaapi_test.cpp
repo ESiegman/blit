@@ -153,6 +153,7 @@ static void logs() {
     check("in a container", gitea_path_map("/workspace/ada/poem/a.c:3: and /workspace/ada/other/b.c", s, "/r"), "/r/a.c:3: and /workspace/ada/other/b.c");
     check("on the machine", gitea_path_map("In file /home/act/.cache/act/0f9a/hostexecutor/src/a.c:3, from /home/act/.cache/act/0f9a/act/x", s, "/r"), "In file /r/src/a.c:3, from /home/act/.cache/act/0f9a/act/x");
     check("neither", gitea_path_map("plain", s, "/r"), "plain");
+    check("each of a text's", gitea_path_map("/workspace/ada/poem/a.c /home/act/.cache/act/0f9a/hostexecutor/b.c /workspace/ada/poem/c.c", s, "/r"), "/r/a.c /r/b.c /r/c.c");
 }
 
 int main() {

@@ -396,8 +396,12 @@ std::string gitea_path_map(std::string_view in, const GiteaSite& site, const std
     const std::string box = "/workspace/" + site.owner + "/" + site.repo + "/";
     static constexpr std::string_view kCache = "/.cache/act/", kHost = "/hostexecutor/";
     std::string out;
+    out.reserve(in.size());
+    // (The next of each, looked for again only once it is passed: the text may be a whole report.)
+    size_t a = in.find(box), b = in.find(kCache);
     for (size_t at = 0; at < in.size();) {
-        const size_t a = in.find(box, at), b = in.find(kCache, at);
+        if (a < at) a = in.find(box, at);
+        if (b < at) b = in.find(kCache, at);
         if (a == std::string_view::npos && b == std::string_view::npos) {
             out += in.substr(at);
             break;

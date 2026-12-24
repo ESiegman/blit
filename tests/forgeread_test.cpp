@@ -2,6 +2,7 @@
 // their line comments, runs, jobs and artefacts, issues; glab's merge
 // requests, pipelines and jobs; a runner's paths, a GitLab project's path
 // and a job's log tidied.
+#include <chrono>
 #include <cstdio>
 #include <string>
 
@@ -45,6 +46,20 @@ int main() {
     check("artefacts", got, "logs 2048 expired");
     check("a runner's path", ci_path_map("/home/runner/work/blit/blit/src/a.c:3: error", "/me/blit"), "/me/blit/src/a.c:3: error");
     check("not twice its name", ci_path_map("/home/runner/work/blit/other/a.c", "/me"), "/home/runner/work/blit/other/a.c");
+    check("each of a text's, whatever runner's, after one that is not", ci_path_map("/home/runner/work/a/b/x /home/runner/work/blit/blit/a.c /Users/runner/work/r/r/b.c\nD:/a/r/r/c.c /home/runner/work/blit/blit/d.c", "/me"),
+          "/home/runner/work/a/b/x /me/a.c /me/b.c\n/me/c.c /me/d.c");
+    check("a GitLab runner's", gitlab_path_map("/builds/g/p/a.c:1 /builds/g/other/b.c /builds/g/p/c.c", "g/p", "/me"), "/me/a.c:1 /builds/g/other/b.c /me/c.c");
+    {
+        // A report of many paths is read once, not once for each path (which
+        // would be 100,000 times 6 MB here).
+        std::string report, want;
+        for (int i = 0; i < 100'000; ++i) report += "SF:/home/runner/work/r/r/src/file.c\nDA:1,1\nDA:2,0\n", want += "SF:/me/src/file.c\nDA:1,1\nDA:2,0\n";
+        const auto from = std::chrono::steady_clock::now();
+        const bool same = ci_path_map(report, "/me") == want;
+        const auto ms = std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - from).count();
+        check("a report of many", same ? "as wanted" : "not", "as wanted");
+        check("in one pass", ms < 2000 ? "soon" : std::to_string(ms) + " ms", "soon");
+    }
     got.clear();
     for (const IssueRow& i : issues_read(R"([{"number":3,"title":"Crash","author":{"login":"bo"},"labels":[{"name":"bug"},{"name":"ui"}],"comments":[{},{}]}])"))
         got += std::to_string(i.number) + " " + i.title + " " + i.author + " " + i.labels + " " + std::to_string(i.comments);
