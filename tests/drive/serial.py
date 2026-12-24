@@ -201,6 +201,22 @@ def test_what_comes_and_goes(t):
         dev.stop()
 
 
+def test_broadcast_from_a_script(t):
+    # What a script types in a shell whose typing goes to the port's tab too
+    # reaches the board only once hardware is armed for scripts.
+    dev = setup(t)
+    on = "command:Broadcast typing to this terminal (on or off)"
+    both = opened(dev) + ";" + on + ";term;frame;" + on
+    try:
+        out = run(t, dev, both + ";lua:blit.feed('q');text:x", lines=9)
+        t.check("not armed: only what the user types there", dev.heard("x"), "x")
+        t.check("said", "A script tried to type into a serial port: hardware is not armed for scripts" in out, True)
+        run(t, dev, both + ";command:Arm hardware for scripts;lua:blit.feed('q');text:x")
+        t.check("armed: that too", dev.heard("q x"), "q x")
+    finally:
+        dev.stop()
+
+
 # ---------------------------------------------------------------- times and hex
 
 

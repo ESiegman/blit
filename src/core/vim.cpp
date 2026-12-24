@@ -1597,7 +1597,8 @@ void Vim::suspend(Editor& ed) {
     confirm_end(ed);
     if (mode_ == kInsert || mode_ == kReplace || insert_once_) leave_insert(ed);
     if (visual()) leave_visual(ed);
-    shelved_[buffer_id] = Places{std::move(jumps_), jump_at_, prev_jump_, last_change_, last_insert_at_, last_vstart_, last_vend_, last_vmode_, std::move(changes_), change_at_};
+    shelved_[buffer_id] = Places{std::move(jumps_), jump_at_, prev_jump_, last_change_, last_insert_at_, last_vstart_, last_vend_, last_vmode_, std::move(changes_), change_at_,
+                                 exchange_, placed_, std::move(saved_carets_), ed.revision()};
     forget();
 }
 
@@ -1618,6 +1619,9 @@ void Vim::forget() {
     uline_text_.clear();
     last_change_ = last_insert_at_ = last_vstart_ = last_vend_ = kNone;
     last_vmode_ = kVisual;
+    exchange_ = {};
+    placed_ = kNone;
+    saved_carets_.clear();
     lines_buf_ = nullptr;
     lines_rev_ = lines_size_ = kNone;
 }
@@ -1685,6 +1689,7 @@ void Vim::resume(Editor& ed) {
         changes_ = std::move(p.changes);
         for (u64& j : changes_) j = std::min(j, size);
         change_at_ = std::min(p.change_at, changes_.size());
+        if (p.revision == ed.revision()) exchange_ = p.exchange, placed_ = p.placed, saved_carets_ = std::move(p.saved_carets);
         shelved_.erase(it);
     }
     if (ed.has_selection()) ed.move_to(ed.cursor(), false);
@@ -6969,7 +6974,7 @@ void Vim::run_one(Editor& ed, std::string line) {
     } else if (is({"w", "write"})) {  // (:w!: over a file changed on disk, or a read-only one, without asking)
         requests_.push_back({VimRequest::kSave, arg, 0, bang});
     } else if (is({"sav", "save", "savea", "saveas"})) {  // :saveas NAME: written there, and the tab is that file (no NAME: asked for)
-        requests_.push_back({VimRequest::kSave, arg, arg.empty() ? 2 : 0});
+        requests_.push_back({VimRequest::kSave, arg, arg.empty() ? 2 : 0, bang});
     } else if (is({"q", "quit", "close", "clo", "bd", "bdelete", "bw", "bwipeout", "tabc", "tabclose"})) {
         requests_.push_back({VimRequest::kClose, {}, 0, bang});
     } else if (is({"wq", "x", "xit", "exit"})) {
@@ -7400,16 +7405,14 @@ void Vim::ex_sort(Editor& ed, u64 line0, u64 line1, std::string_view arg, bool r
         return a.text < b.text;
     });
     if (reverse) std::reverse(keys.begin(), keys.end());
+    // (u: one of each run of lines that are the same all through, as in Vim;
+    // two that only sort alike, by a number or a part of the line, both stay.)
+    auto same = [&](const std::string& a, const std::string& b) {
+        return std::ranges::equal(a, b, [&](char x, char y) { return x == y || (icase && lower(x) == lower(y)); });
+    };
     std::vector<std::string> out;
-    const Key* prev = nullptr;
-    for (const Key& k : keys) {
-        if (unique && prev) {
-            const bool same = numeric ? (k.has_number == prev->has_number && k.number == prev->number) : k.text == prev->text;
-            if (same) continue;
-        }
-        out.push_back(lines[k.index]);
-        prev = &k;
-    }
+    for (const Key& k : keys)
+        if (!unique || out.empty() || !same(lines[k.index], out.back())) out.push_back(lines[k.index]);
     if (out == lines) return;
     const u64 removed = lines.size() - out.size();
     set_lines(ed, line0, last, out);

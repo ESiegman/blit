@@ -2262,7 +2262,7 @@ bool App::find_current(int wait_ms) {
 }
 
 // The file a save was waiting for a name for gets it, and is saved.
-void App::save_named(const std::string& path, u64 doc) {
+void App::save_named(const std::string& path, u64 doc, bool fresh) {
     const bool quitting = quit_after_save_, closing = close_after_save_;
     quit_after_save_ = close_after_save_ = false;
     size_t at = 0;
@@ -2271,6 +2271,7 @@ void App::save_named(const std::string& path, u64 doc) {
     focus_pane(where);
     tab_show(at);
     if (path.find("lua://") != std::string::npos) return notify("What is saved under a name of its own is a file: lua://... is a script's to provide", 1);
+    if (fresh && !is_remote(path) && fs_kind(path)) return notify("Not saved: " + path + " is there already", 1);
     lsp().stop_lsp();  // it knows the file by its name
     const std::string was = pane_->doc->ed.path;
     // (A document a script provides is that file from here on.)
@@ -2279,9 +2280,11 @@ void App::save_named(const std::string& path, u64 doc) {
     pane_->doc->ed.path = path;
     pane_->doc->renamed_from = was;  // (to another machine: the saver puts it back if the write fails)
     const bool moved = std::exchange(pane_->doc->disk_moved, pane_->doc->disk_moved && path == was);  // (another file: what became of the old one is not asked about)
+    pane_->doc->save_fresh = fresh;  // (on another machine: looked for there, before it is written)
     const bool saved = save();
     Doc* const d = find_doc(doc, &where, &at);
     if (!d) return;
+    d->save_fresh = false;
     d->renamed_from.reset();
     if (!saved && d->ed.path == path) {  // (not written: the tab keeps the name it had, and its file)
         d->ed.path = was;
@@ -2507,7 +2510,7 @@ void App::find_accept() {
         const std::string from = f.copy_from;
         find_close(true);
         if (!from.empty()) return remote().copy_file(from, path);
-        save_named(path, doc);
+        save_named(path, doc, e.kind == Find::Entry::kNew);  // (one made there since the folder was listed is not written over)
     }
 }
 

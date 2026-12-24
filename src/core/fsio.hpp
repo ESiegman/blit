@@ -40,6 +40,13 @@ struct FsEntry {
 // whole (from the current directory; another machine's as it is).
 std::string parent_of(const std::string& path);
 std::string full_path(const std::string& path);
+// A path with no "./", "../" or "//" in it, so that one file has one name,
+// however it was typed. (Where a link to a folder makes "link/.." another
+// folder than the text says, that folder's own path.)
+std::string plain_path(const std::string& path);
+// Whether two paths name one file: the same path, or (here) one file on
+// disk under two names (a link, letters of another case where that is one).
+bool is_same_file(const std::string& a, const std::string& b);
 // The folder's entries, sorted by name (none if it cannot be read).
 std::vector<FsEntry> fs_list(const std::string& dir);
 // 0: nothing there, 1: a file, 2: a folder.

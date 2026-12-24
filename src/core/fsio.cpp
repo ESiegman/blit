@@ -16,6 +16,7 @@
 #include <filesystem>
 #include <memory>
 
+#include "buildscan.hpp"
 #include "process.hpp"
 #include "remote.hpp"
 #include "treehost.hpp"
@@ -48,6 +49,49 @@ std::string full_path(const std::string& path) {
         return out;
     }();
     return cwd + path;
+}
+
+std::string plain_path(const std::string& path) {
+    const std::string slashed = "/" + path + "/";
+    const bool up = slashed.find("/../") != std::string::npos;
+    if (tree_address(path)) return path;
+    if (std::string host, there; is_remote(path)) {
+        if (!split_remote(path, &host, &there) || !path.ends_with(there)) return path;
+        if (up && (host.ends_with('~') || there.starts_with("/~"))) {  // (above the home folder: only that machine knows)
+            int depth = host.ends_with('~') ? 0 : -1;
+            for (size_t at = 1, end = 0; at <= there.size(); at = end + 1) {
+                end = std::min(there.find('/', at), there.size());
+                const std::string_view name = std::string_view(there).substr(at, end - at);
+                if (name == "..") --depth;
+                else if (!name.empty() && name != ".") ++depth;
+                if (depth < 0) return path;
+            }
+        }
+        return path.substr(0, path.size() - there.size()) + tidy_path(there);
+    }
+    if (path.empty() || (!up && slashed.find("/./") == std::string::npos && slashed.find("//", 1) >= slashed.size() - 2)) return path;
+    std::string tidy = tidy_path(path);
+    if (!up) return tidy;
+    tidy = tidy_path(full_path(path));
+    // (The folder a name after ".." is in, as the disk has it.)
+    const size_t leaf = path.find_last_of('/') + 1;
+    const std::string name = path.substr(leaf);
+    if (name.empty() || name == "." || name == "..") {
+        std::error_code e, e2;
+        const std::filesystem::path real = std::filesystem::canonical(path, e), said = std::filesystem::canonical(tidy, e2);
+        return !e && (e2 || real != said) ? real.string() : tidy;
+    }
+    std::error_code e, e2;
+    const std::filesystem::path real = std::filesystem::canonical(path.substr(0, leaf), e), said = std::filesystem::canonical(dir_of(tidy), e2);
+    return !e && (e2 || real != said) ? (real / name).string() : tidy;
+}
+
+bool is_same_file(const std::string& a, const std::string& b) {
+    const std::string x = full_path(a), y = full_path(b);
+    if (x == y) return true;
+    if (is_remote(x) || is_remote(y)) return false;
+    struct stat s, t;
+    return ::stat(x.c_str(), &s) == 0 && ::stat(y.c_str(), &t) == 0 && s.st_dev == t.st_dev && s.st_ino == t.st_ino;
 }
 
 std::vector<FsEntry> fs_list(const std::string& dir) {

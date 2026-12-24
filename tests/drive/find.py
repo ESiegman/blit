@@ -423,7 +423,7 @@ def test_search_everywhere(t):
     t.check("until what is typed changes", tops[3], 0)
 
 
-OPEN_HITS = "command:Open Search in files' hits as a tab"
+OPEN_HITS = "command:Open Search in files' hits as a tab;settle"
 
 
 def test_results_as_a_tab(t):
@@ -461,7 +461,7 @@ def test_results_as_a_tab(t):
     # The problems as a tab: the message under its line.
     fresh(t)
     t.write("work/errs.txt", "%s/src/main.cpp:2:5: error: no needles here\n" % w)
-    got = last(t.once("workdir:%s;frame;problemsread:%s/errs.txt;buildwait;command:Open the problems as a tab;resultsdump" % (w, w), size="1400x800"))
+    got = last(t.once("workdir:%s;frame;problemsread:%s/errs.txt;buildwait;command:Open the problems as a tab;settle;resultsdump" % (w, w), size="1400x800"))
     t.check("the problems as a tab", got, "Problems: src/main.cpp  (1 hit)|  1  alpha line|>  2: the needle is here|     ↳ error: no needles here|  3  omega")
 
 
@@ -489,6 +489,47 @@ def test_results_edited_in_place(t):
     out = t.once("workdir:%s;frame;%svim:/needle<CR>0x<Esc>;save;frame" % (fresh(t), edit), w + "/README.md", size="1400x800")
     t.check("a line's number changed: not written, said", any("leave the numbers as they are" in l for l in out), True)
     t.check("read only again: its keys back", run(t, edit + "command:Edit the results in place;key:d;key:d;resultsdump").startswith("Search: needle: src/helper.hpp"), True)
+
+
+def test_results_that_are_no_longer_so(t):
+    # The hits as a tab, and then a file changed: its lines are other ones by
+    # now, so nothing is replaced, in any file, and why is said.
+    t.init(INIT)
+    w = t.path("work")
+    pin = "key:cmd+shift+F;text:needle;findwait;key:cmd+shift+H;text:pin;findwait;" + OPEN_HITS
+    refused = "Nothing replaced, as 1 file cannot be changed: main.cpp (changed since these results were listed: search again)"
+
+    def texts():
+        return line(w + "/src/main.cpp", 3), line(w + "/src/main.cpp", 2), line(w + "/src/deep/inner.txt", 2), line(w + "/src/helper.hpp", 2)
+
+    left = ("the needle is here", "a needle more", "    indented needle line", "// another Needle, with a capital")
+    fresh(t)
+    b = t.blit(w + "/README.md", size="1400x800")
+    b("workdir:%s;frame;%s" % (w, pin))
+    t.write("work/src/main.cpp", "alpha line\na needle more\nthe needle is here\nomega\n")
+    out = b("command:Replace in the hits left;settle;frame")
+    t.check("a line put in on disk: nothing replaced, said", (any(refused in l for l in out), texts()), (True, left))
+    out = b("open:%s/src/main.cpp;vim:2Gdd;command:Go to the previous tab;command:Replace in the hits left;settle;frame" % w)
+    t.check("open in a tab, and changed there back to what was listed: replaced there, and in the others", (any("Replaced 3 hits in 3 files" in l for l in out), line(w + "/src/deep/inner.txt", 2)), (True, "    indented pin line"))
+    fresh(t)
+    b = t.blit(w + "/README.md", size="1400x800")
+    out = b("workdir:%s;frame;open:%s/src/main.cpp;%s;open:%s/src/main.cpp;vim:Oa needle more<Esc>;command:Go to the next tab;command:Replace in the hits left;settle;frame" % (w, w, pin, w))
+    t.check("changed in its tab, not saved: the same", (any(refused in l for l in out), line(w + "/src/deep/inner.txt", 2)), (True, "    indented needle line"))
+
+
+def test_results_in_a_large_file(t):
+    # A hit past a file's first 4 MB: its lines shown, and replaced, the rest as it was.
+    t.init(INIT)
+    fresh(t)
+    w = t.path("work")
+    text = "x" * 99 + "\n"
+    t.write("work/src/big.txt", text * 50000 + "before\nthe needle far down\nafter\n")
+    b = t.blit(w + "/README.md", size="1400x800")
+    got = b.last("workdir:%s/src;frame;key:cmd+shift+F;text:needle far;findwait;key:cmd+shift+H;text:pin far;findwait;%s;resultsdump" % (w, OPEN_HITS))
+    t.check("shown with the lines beside it", got, "Search: needle far: big.txt  (1 hit)|  50001  before|>  50002: the needle far down|  50003  after")
+    b("command:Replace in the hits left;settle;frame")
+    with open(w + "/src/big.txt") as f:
+        t.check("replaced, nothing cut off", f.read() == text * 50000 + "before\nthe pin far down\nafter\n", True)
 
 
 def test_todos(t):

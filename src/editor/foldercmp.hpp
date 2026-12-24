@@ -22,6 +22,11 @@ struct FolderDiffRow {
 // file"): what is under each.
 // In the order of their paths.
 std::vector<FolderDiffRow> folder_diff_read(std::string_view out, const std::string& a, const std::string& b);
+// How `diff -rq` ended (its exit status, below 0: it never ran), what it
+// wrote and its errors, read: why it cannot be taken for a whole answer
+// ("": it can), so that a diff that failed, or whose lines are not known
+// here, is never two folders that are the same.
+std::string folder_diff_why(int status, std::string_view out, std::string_view err, const std::vector<FolderDiffRow>& rows);
 
 // The files of a folder that a repository has or would take (none that it
 // ignores), by their paths from it: false where it is in no repository.

@@ -196,6 +196,17 @@ void App::vim_after(u32 result) {
         for (const std::string& e : vim_->take_errors()) keep_message(e, kError);
     };
     keep_errors();
+    // A file named on the command line, as a whole path: ~ is the home
+    // folder, and a relative one is from the folder worked in.
+    auto typed = [this](std::string path) {
+        if (path.starts_with('~') && SDL_getenv("HOME")) path = std::string(SDL_getenv("HOME")) + path.substr(1);
+        if (path.empty() || script_address(path)) return path;
+        if (path[0] != '/' && !is_remote(path)) {
+            const std::string* root = panel_root();
+            path = (root ? *root : default_workdir()) + "/" + path;
+        }
+        return plain_path(path);
+    };
     for (const VimRequest& q : vim_->take()) {
         switch (q.kind) {
             case VimRequest::kSave: {
@@ -214,14 +225,20 @@ void App::vim_after(u32 result) {
                         if (Doc* d = a.find_doc(id)) d->save_over = d->save_read_only = false;
                     }
                 } unforce{*this, id};
-                if (!q.arg.empty()) {  // :w NAME, from the project folder when it is not a whole path
-                    std::string path = q.arg;
-                    if (path[0] == '~' && SDL_getenv("HOME")) path = std::string(SDL_getenv("HOME")) + path.substr(1);
-                    if (path[0] != '/' && !is_remote(path)) {
-                        const std::string* root = panel_root();
-                        path = (root ? *root : default_workdir()) + "/" + path;
+                // (:w NAME; the file's own name, however it is typed, is a
+                // plain :w. Another file that is there is written over only
+                // with a "!", as in Vim; one on another machine is looked
+                // for there, by its saver.)
+                if (const std::string path = typed(q.arg); !path.empty() && !(has_file(*pane_->doc) && is_same_file(path, file_of(*pane_->doc)))) {
+                    if (pane_->doc->hex) {
+                        vim_->say("A hex view is saved to its own file: :w, with no name");
+                        break;
                     }
-                    save_named(path, pane_->doc->id);
+                    if (!q.force && !is_remote(path) && fs_kind(path)) {
+                        vim_->say(fs_kind(path) == 2 ? "E17: \"" + q.arg + "\" is a directory" : "E13: File exists (add ! to override)");
+                        break;
+                    }
+                    save_named(path, id, !q.force);
                     break;
                 }
                 if (pane_->doc->rebase) {  // (:w in the rebase tab: the rebase, as Cmd+S starts it)
@@ -254,15 +271,10 @@ void App::vim_after(u32 result) {
                     break;
                 }
                 // A name that is not a whole path is taken from the working directory.
-                std::string path = q.arg;
-                if (!path.empty() && path[0] == '~' && SDL_getenv("HOME")) path = std::string(SDL_getenv("HOME")) + path.substr(1);
+                const std::string path = typed(q.arg);
                 if (script_address(path)) {  // (a document a script provides)
                     (void)open_path(path.c_str());
                     break;
-                }
-                if (!path.empty() && path[0] != '/') {
-                    const std::string* root = panel_root();
-                    path = (root ? *root : default_workdir()) + "/" + path;
                 }
                 // A new file is made when it is saved (its folders too, as
                 // :w ++p would), but not over a folder.
@@ -317,7 +329,7 @@ void App::vim_after(u32 result) {
             case VimRequest::kSplit: {
                 // (As Vim's: Ctrl-W v and :vsplit show the same file in the
                 // new split, :vnew an empty one.)
-                const std::string here = q.n < 2 && q.arg.empty() ? pane_->doc->ed.path : q.arg;
+                const std::string here = q.n < 2 && q.arg.empty() ? pane_->doc->ed.path : typed(q.arg);
                 if (Pane* fresh = split_pane(pane_, q.n % 2 == 0 ? kEdgeRight : kEdgeBottom)) {
                     focus_pane(fresh);
                     add_doc(0);
@@ -530,6 +542,7 @@ bool App::vim_list(const VimRequest& q) {
         else if (to.starts_with("~/") && home) to = home + to.substr(1);
         else if (to == "-") to = before;
         else if (to[0] != '/' && !is_remote(to)) to = now + (now.ends_with("/") ? "" : "/") + to;
+        if (!to.empty()) to = plain_path(to);
         while (to.size() > 1 && to.ends_with("/")) to.pop_back();
         SDL_PathInfo info;
         if (to.empty()) return notify(q.arg == "-" ? "E186: No previous directory" : "E472: Command failed", 1), true;

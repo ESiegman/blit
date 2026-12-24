@@ -640,6 +640,18 @@ def test_scratch_kept(t):
     t.check("kept", sorted(os.listdir(t.path("scratch"))) if os.path.isdir(t.path("scratch")) else [], ["scratch-001.txt"])
     out = not_told(t.once("frame;lsptext", size="1000x600", env=env))
     t.check("back at the next start", out[-1] if out else "", "notes to self")
+    # Two blits at once: whichever quits last leaves the other's where they are.
+    a = t.blit(env=env)
+    a("frame;lsptext")
+    b = t.blit(env=env)
+    a("command:New scratch tab;text:of the first;frame")
+    b("command:New scratch tab;text:of the second;frame")
+    a("quit")
+    b("quit")
+    a.close()
+    b.close()
+    kept = sorted(open(os.path.join(t.path("scratch"), n)).read() for n in os.listdir(t.path("scratch")))
+    t.check("two blits' scratch tabs: both kept", [k for k in kept if k.startswith("of the")], ["of the first", "of the second"])
 
 
 def test_large_file_notice(t):

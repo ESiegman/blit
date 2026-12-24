@@ -1363,7 +1363,9 @@ bool App::open_path(const char* p, bool must_exist) {
     std::string why;
     const bool scripted = script_address(p);
     if (scripted && !script_address_read(p, &given, &why)) return notify(why, 1), false;
-    const std::string full = scripted ? given.text() : full_path(p);
+    const std::string plain = scripted ? std::string() : plain_path(p);  // (one name for one file: "./x" is "x")
+    if (!scripted) p = plain.c_str();
+    const std::string full = scripted ? given.text() : full_path(plain);
     remote().unreached_drop(full);
     // (The keyboard in the reference slot: what is pinned there stays, the file opens where the keyboard came from.)
     if (Pane* r = ref_pane(); r && pane_ == r && !ref_filling_)

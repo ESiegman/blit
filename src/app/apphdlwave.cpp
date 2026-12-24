@@ -14,6 +14,7 @@
 #include <SDL3/SDL.h>
 
 #include "apphdl.hpp"
+#include "cxxtext.hpp"
 #include "doc.hpp"
 #include "filelist.hpp"
 #include "frame.hpp"
@@ -296,15 +297,7 @@ void HdlFeature::hdl_drivers_text(const std::string& module, const std::string& 
             as_written = line;
             line = lower(line);
         }
-        // (block comments blanked)
-        for (size_t i = 0; i < line.size(); ++i) {
-            if (in_block_comment) {
-                if (line.compare(i, 2, "*/") == 0) in_block_comment = false, line[i] = line[i + 1] = ' ', ++i;
-                else line[i] = ' ';
-            } else if (line.compare(i, 2, "/*") == 0) {
-                in_block_comment = true, line[i] = line[i + 1] = ' ', ++i;
-            }
-        }
+        blank_block_comments(&line, &in_block_comment, m.vhdl);
         for (const auto& [col, word] : names_in(line)) {
             if (word != name) continue;
             if (decl != m.signals.end() && decl->second.line == ln && decl->second.col == col + 1) continue;  // (its declaration)

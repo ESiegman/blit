@@ -6839,6 +6839,10 @@ void vim_test() {
         {"|a b a b", ":s/a/X/<CR>:s/b/~~/g<CR>", "|X XX a XX"},
         {"|one two", ":s/\\w\\+/\\u&/g<CR>", "|One Two"},
         {"|one two", ":s/one/\\U&x\\Ey/<CR>", "|ONEXy two"},
+        {"|one two", ":s/one/\\Ucaf\xC3\xA9/<CR>", "|CAF\xC3\x89 two"},  // (letters outside ASCII, whole)
+        {"|one two", ":s/one/\\u\xC3\xA9t\xC3\xA9 \\l\xC3\x89T/<CR>", "|\xC3\x89t\xC3\xA9 \xC3\xA9T two"},
+        {"|one two", ":s/one/\\L\\\xC3\x89\xE2\x82\xAC/<CR>", "|\xC3\xA9\xE2\x82\xAC two"},
+        {"|a\xE9z b", ":s/a.z/\\U&/<CR>", "|A\xE9Z b"},  // (a byte that is no UTF-8 stays)
         {"|a,b", ":s/,/\\r/<CR>", "|a\nb"},
         {"|a\nb\nc", ":%s/\\n\\(b\\)/+\\1/<CR>", "|a+b\nc"},
         {"|A a", ":s/a/x/gi<CR>", "|x x"},
@@ -7129,6 +7133,10 @@ void vim_test() {
         {"|b\nB\na\nA", ":sort i<CR>", "|a\nA\nb\nB"},
         {"|x10\nx9\nx-2\nnone", ":sort n<CR>", "|none\nx-2\nx9\nx10"},
         {"|b\na\nb\na", ":sort u<CR>", "|a\nb"},
+        {"|x 2\nnone\ny 1\nother\nz 1\ny 1", ":sort nu<CR>", "|none\nother\ny 1\nz 1\ny 1\nx 2"},  // (u: lines the same all through)
+        {"|a 1\na 1\nb 1", ":sort nu<CR>", "|a 1\nb 1"},
+        {"|a 3\nb 3\nb 3\nc 2", R"(:sort u /\a /<CR>)", "|c 2\na 3\nb 3"},
+        {"|b\nB\na\nA", ":sort iu<CR>", "|a\nb"},
         {"|0x1f\n0xa\n3", ":sort x<CR>", "|3\n0xa\n0x1f"},
         {"|a 3\nb 1\nc 2", R"(:sort /\a /<CR>)", "|b 1\nc 2\na 3"},
         {"|a3 x\nb1 y\nc2 z", R"(:sort /\d/ r<CR>)", "|b1 y\nc2 z\na3 x"},
@@ -8089,6 +8097,55 @@ void vim_test() {
     auto check = [](bool ok, const char* what) {
         if (!ok) fail(what, 0, 0);
     };
+    // Another document comes to the front: text marked to be exchanged and
+    // carets placed stay with their own, while its text is as it was.
+    {
+        Editor a, b;
+        a.insert("one two\nthree\n");
+        b.insert("left right\n");
+        Vim vim;
+        auto front = [&](Editor& ed, u64 id) {
+            vim.buffer_id = id;
+            vim.resume(ed);
+            ed.watch = &vim;
+        };
+        auto away = [&](Editor& ed) {
+            vim.suspend(ed);
+            ed.watch = nullptr;
+        };
+        auto text = [](const Editor& ed) { return ed.buf.text(0, ed.buf.size()); };
+        auto keys = [&](Editor& ed, const char* k) {  // (each key's carets put in after it, as the application does)
+            vim.keys(ed, k);
+            vim.apply_carets(ed, vim.take_caret_ops());
+        };
+        a.move_to(0, false);
+        b.move_to(0, false);
+        front(a, 1);
+        keys(a, "cxiwQ");
+        away(a);
+        front(b, 2);
+        keys(b, "w");
+        check(!b.multi(), "a caret placed in another document (Q) is not this one's");
+        keys(b, "cxiw");
+        check(text(b) == "left right\n", "text marked in another document (cx) is not exchanged with this one's");
+        away(b);
+        front(a, 1);
+        keys(a, "w");
+        check(a.multi(), "the caret placed is there still, back in its document");
+        keys(a, "<Esc>cxiw");
+        check(text(a) == "two one\nthree\n", "and so is the text marked");
+        away(a);
+        front(b, 2);
+        keys(b, "0cxiw");
+        check(text(b) == "right left\n", "each document's own");
+        keys(b, "0cxiw");
+        away(b);
+        b.replace(0, 5, "");
+        front(b, 2);
+        keys(b, "wcxiw");
+        check(text(b) == " left\n", "text changed meanwhile: nothing marked any more");
+        away(b);
+    }
     // Modes, messages, and what is asked of the application.
     {
         Editor ed;

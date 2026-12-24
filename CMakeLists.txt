@@ -1132,6 +1132,10 @@ if(BLIT_DEV)
   add_executable(blit_foldercmp_test tests/foldercmp_test.cpp src/editor/foldercmp.cpp)
   target_link_libraries(blit_foldercmp_test PRIVATE blit_core)
   add_test(NAME foldercmp COMMAND blit_foldercmp_test)
+  # One name for one file, however it is typed (tests/fsio_test.cpp).
+  add_executable(blit_fsio_test tests/fsio_test.cpp)
+  target_link_libraries(blit_fsio_test PRIVATE blit_core)
+  add_test(NAME fsio COMMAND blit_fsio_test)
   # Two ELF files compared (blit --diff a.elf b.elf): small ELFs made in the
   # test (tests/elfdiff_test.cpp).
   add_executable(blit_elfdiff_test tests/elfdiff_test.cpp)

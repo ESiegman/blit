@@ -9,6 +9,7 @@
 #include <algorithm>
 #include <cctype>
 #include <functional>
+#include <optional>
 
 #include "appterm.hpp"
 #include "build.hpp"
@@ -84,9 +85,7 @@ struct TermsFeature::Host final : TermTabs::Host {
     bool command_times() override { return f.workspace_.config().term_command_times; }
     u64 fold_over() override { return static_cast<u64>(std::max(0, f.workspace_.config().term_fold_over)); }
     void broadcast_key(const TermView& from, const TermKey& k) override {
-        for (Doc* d : f.all())
-            if (d->term.get() != &from && TermTabs::broadcasting(*d->term) && !TermTabs::ended(*d->term)) TermTabs::send_key(*d->term, k);
-        f.status_.redraw();
+        f.each_broadcast(from, [&](TermView& to) { TermTabs::send_key(to, k); });
     }
     size_t scrollback() override { return static_cast<size_t>(f.workspace_.config().term_scrollback); }
     int predict() override { return f.workspace_.config().term_predict == "off" ? 0 : f.workspace_.config().term_predict == "on" ? 2 : 1; }
@@ -532,8 +531,22 @@ void TermsFeature::broadcast(int how) {
 }
 
 void TermsFeature::broadcast_to(const TermView& from, std::string_view bytes) {
-    for (Doc* d : all())
-        if (d->term.get() != &from && TermTabs::broadcasting(*d->term) && !TermTabs::ended(*d->term)) tabs().send(*d->term, bytes);
+    each_broadcast(from, [&](TermView& to) { tabs().send(to, bytes); });
+}
+
+// The terminals that what is typed in `from` goes to as well: one that is
+// hardware's only where typing there itself would (hardware_tab).
+void TermsFeature::each_broadcast(const TermView& from, const std::function<void(TermView&)>& to) {
+    std::optional<bool> armed;
+    for (Doc* d : all()) {
+        TermView& v = *d->term;
+        if (&v == &from || !TermTabs::broadcasting(v) || TermTabs::ended(v)) continue;
+        if (hardware_tab(v)) {
+            if (!armed) armed = status_.hardware_armed("type into a serial port");
+            if (!*armed) continue;
+        }
+        to(v);
+    }
     status_.redraw();
 }
 
