@@ -519,7 +519,7 @@ std::vector<Leaf> leader_tree() {
     cmd("cqd", "check docs' references", "Check the docs' code references");
     cmd("cqg", "go to decision", "Go to the decision record named here");
     cmd("cqC", "code citing decision", "Show the code that cites this decision");
-    cmd("cqr", "requirements", "Show the requirements and their tests");
+    cmd("cqs", "requirements", "Show the requirements and their tests");
     cmd("cqR", "go to requirement", "Go to the requirement named here");
     cmd("cqt", "code citing requirement", "Show the code that cites this requirement");
 
@@ -664,7 +664,7 @@ std::vector<Leaf> leader_tree() {
     cmd("Nc", "capture a note\xE2\x80\xA6", "Capture a note\xE2\x80\xA6");
     cmd("Ng", "follow the link", "Follow the link to a note");
     cmd("Np", "peek at the linked note", "Peek at the linked note");
-    cmd("Nk", "copy a link to the block", "Copy a link to this block");
+    cmd("NL", "copy a link to the block", "Copy a link to this block");
     cmd("Nb", "links to this note", "Show the links to this note");
     cmd("Nt", "the notes' tags", "Show the notes' tags");
     cmd("Ni", "cite\xE2\x80\xA6", "Insert a citation\xE2\x80\xA6");

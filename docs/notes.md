@@ -74,7 +74,7 @@ The notes' commands are in the command menu (`\`) of every window, under
 | | `\NT` | New note from a template… |
 | | `\Ng` | Follow the link to a note |
 | | `\Np` | Peek at the linked note |
-| | `\Nk` | Copy a link to this block |
+| | `\NL` | Copy a link to this block |
 | | `\Nb` | Show the links to this note |
 | | `\Nt` | Show the notes' tags |
 | | `\Nr` | Rename or move this note… |
@@ -309,7 +309,7 @@ The receiver samples 16 times a bit. ^sampling
 Why 16: [[Receiver#^sampling]].
 ```
 
-**Copy a link to this block** (`\Nk`) puts the link to the block the cursor
+**Copy a link to this block** (`\NL`) puts the link to the block the cursor
 is in on the clipboard, and first gives the block a name, from its first
 words, if it has none. You can write one yourself too: a letter, then
 letters, digits, `-`, `_` and `.`, after a space.
@@ -354,7 +354,7 @@ any language whose comments blit knows:
 // REQ-2: shorter than half a bit is noise
 ```
 
-**Show the requirements and their tests** (`\cqr`) looks through the
+**Show the requirements and their tests** (`\cqs`) looks through the
 project and shows them as a table: those **without a test** first, each with
 the lines of code that cite it, then those with one, and with its tests. Each name
 and place is a link. Below are the names found in the code that no note

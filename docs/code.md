@@ -1954,7 +1954,7 @@ Each is a warning in Problems. "Go to the decision record named here"
 
 ### Requirements and their tests
 
-"Show the requirements and their tests" (`\cqr`) lists the requirements
+"Show the requirements and their tests" (`\cqs`) lists the requirements
 written in the project's notes and Markdown files, those that no test
 cites first, with the code and tests that name each in a comment:
 [Requirements, and the code that meets them](notes.md#requirements-and-the-code-that-meets-them).
