@@ -105,7 +105,7 @@ public:
     u32 count();
     std::vector<NoteInfo> notes();                   // by path
     std::vector<NoteTagUse> tags();                  // by name
-    std::vector<NoteTaskIn> tasks(bool open_only);   // by due day (none: last), then path and line
+    std::vector<NoteTaskIn> tasks(bool open_only);   // by due day (none: last), then path and line (open_only: and those done that have an id, which others may wait for)
     std::vector<NoteLink> links(const std::string& path);  // a note's, in order (without what a rename needs: read the note for that)
 
     // For notelinks.hpp. Every link of every note, told with the note's path

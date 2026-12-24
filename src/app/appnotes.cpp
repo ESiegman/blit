@@ -293,8 +293,10 @@ void NotesFeature::link() {
 void NotesFeature::tasks() {
     if (!index()) return;
     ask_read([this](NotesDb* db) -> std::function<void()> {
-        std::vector<NoteTaskIn> open = db ? db->tasks(true) : std::vector<NoteTaskIn>();
-        std::erase_if(open, [](const NoteTaskIn& t) { return t.task.text.empty() || note_is_template(t.path); });
+        std::vector<NoteTaskIn> found = db ? db->tasks(true) : std::vector<NoteTaskIn>();
+        std::erase_if(found, [](const NoteTaskIn& t) { return t.task.text.empty() || note_is_template(t.path); });
+        std::vector<NoteTodo> open = note_todos(std::move(found), note_today());
+        std::erase_if(open, [](const NoteTodo& t) { return t.task.done || t.wait == NoteTodo::kWaits; });
         return [this, open = std::move(open)] {
             if (open.empty()) return status_.notify("There are no open tasks in the notes: a line \"- [ ] what to do\" is one");
             std::vector<std::string> rows, in;
