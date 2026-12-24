@@ -19,6 +19,7 @@
 namespace blit {
 
 class SqlDb;
+struct GpuTraffic;
 
 struct TraceAbout {
     std::string program, host, gpu, kind;  // kind: "Chrome JSON", "rocpd 3.0.4", ...
@@ -35,6 +36,10 @@ struct TraceAbout {
     std::string no_source;  // (why a span has no source place, in words)
     std::string waits;   // (where a GPU's waves waited, as Markdown: an AMD RGP profile's)
     std::string unit;    // (what its times count, where that is no ns: "instructions")
+    std::shared_ptr<GpuTraffic> traffic;  // (what the GPUs sent each other: gpulinks.hpp; null: nothing)
+    // How a reader asks for a machine's links between its GPUs, where the
+    // trace has none (its tools' text, and where it is from); read_trace_file's.
+    std::function<std::string(const std::string& host, std::string* from)> links_of;
     bool wall_clock = false;  // (its times were the wall clock's, Unix ns: the index's start() is when its time 0 was; strace's, fs_usage's)
 };
 

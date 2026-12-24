@@ -84,7 +84,7 @@ DOMAINS = {
     # trusted, the programs driven, what scripts add to the window.
     "ui": """doc githunk frame look render uipaint textbox tabbar keymods a11y atspi folds wrap textscan tree
         notify wake trust hwgate loginpath engine watch pathwatch pathmap shell raster scriptitems editorconfig perfhud framepace
-        viridis seqtrace timebus refslot diagrampage flowpage keyshow splittree layouthistory""",
+        viridis seqtrace timebus refslot diagrampage graphfold flowpage keyshow splittree layouthistory""",
     "iface": " ".join(IFACE),
     # Data read and drawn: SQLite, XML, .mat, .npy and pictures read as data,
     # a remote file too large to fetch, charts and diagrams, Markdown and
@@ -94,7 +94,7 @@ DOMAINS = {
         markdown mdparse mathdraw htmldoc matfile datafile arraystore arraytable chunkadvice chunkcodec hdfstore netcdf zarrstore texdata gfxcapture gfxxml gfxframe gfxpicture gfxpage fft audiofile audioview picturestore arraycmp arrayformats regextest regexengines regexpcre2 inspect noteresultdraw remotetable viewtext selpipe pipechain pipereads pipepage aligntext colourvalue symbolnames numbercol numformat valuedecode datagen filterquant filterread filterwrite mdtable matrixedit tableedit numbuf numplot msgtree msgcbor msgpack msgproto protofile ksyexpr ksyfile ksyread appmessages
         protowire calcpage calcparts calcsyntax units""",
     # Traces read and indexed: Perfetto's, rocprof's, SystemView's, CSV.
-    "traces": "gpuuse gpuplace gpucopies tracecalls traceindex rgpfile sqtt tracereaders traceperfetto tracecsv tracerocpd tracensys nsysexport traceotf2 ranklinks traceview traceprofile traceuftrace tracefxt tracecpu tracecpufiles sysview systrace itrace itraceetm itraceinsn itracelist itracemtb itraceriscv itraceunit itracewalk",
+    "traces": "gpuuse gpuplace gpucopies tracecalls gpulinks traceindex rgpfile sqtt tracereaders traceperfetto tracecsv tracerocpd tracensys nsysexport traceotf2 ranklinks traceview traceprofile traceuftrace tracefxt tracecpu tracecpufiles sysview systrace itrace itraceetm itraceinsn itracelist itracemtb itraceriscv itraceunit itracewalk",
     # The build: what the folder builds and runs (run.json, tasks.json,
     # other tools' files, the SDKs, a project's environment), the simulator
     # a task runs.
@@ -151,7 +151,7 @@ DOMAINS = {
     "ir": """ir lineplaces ircompilers irllvm irmlir irgimple irrtl irclangast irgcctree syntaxtree irgraph loopreport appir appirgraph
         irpasses irpassesllvm irpassesmlir irpassesgcc apppasses
         cxxexpand cxxexpandclang cxxexpandgcc cxxshape conceptfail appexpand appconcept""",
-    "gpu": """shaderlang shaderinputs shadermake shaderbox shaderrun appshader gpucheck gpudebug gpucode gpuamd gpumetal gpunvidia gpuspirv gpukit bankpattern gpusample gpuwaves hipify isa asm asmtab compute ncureport ncusource memchart triton slurm appgpu appgpucheck
+    "gpu": """shaderlang shaderinputs shadermake shaderbox shaderrun appshader gpucheck gpudebug gpucode gpugraph gpugraphdot gfxcommands gpuamd gpumetal gpunvidia gpuspirv gpukit bankpattern gpusample gpuwaves hipify isa asm asmtab compute ncureport ncusource memchart triton slurm appgpu appgpucheck
         appgpukit appisa apptriton appasm appmca appmachine appslurm appvalidusage""",
     "perf": """profnames countergroups cpuroof cpuroofbench memplace importtime coz pgo profread proton pyrun topdown tfevents rapl omniprobe gpurace gpuracerun gpuracescab benchres slowbuild cmdbench cmdbenchrun appcmdbench appcoz apppgo
         appprofile apptrace appsystrace appomniprobe appgpurace appbenchres appslowbuild""",

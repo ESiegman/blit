@@ -18,7 +18,7 @@
 namespace blit {
 
 // Lines of an open tab (from 1, to the last of them); or in a trace's
-// tab, a span of it.
+// tab, a span of it, or in a graphics capture's, an event (`span` too).
 struct DiagramPlace {
     u64 tab = 0;
     u32 from = 0, to = 0;

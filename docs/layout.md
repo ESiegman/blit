@@ -472,6 +472,7 @@ the editor (blit), but App: the engines, models and views its features use, the 
 - `gdbpacket.cpp, gdbpacket.hpp`: The packets of gdb's remote protocol, written and read
 - `gencode.cpp, gencode.hpp`: Generated C and HDL linked to what it was generated from
 - `gfxcapture.cpp, gfxcapture.hpp`: A graphics capture's calls (gfxcapture.cpp)
+- `gfxcommands.cpp, gfxcommands.hpp`: A captured frame's command buffers as a graph (gpugraph.hpp)
 - `gfxframe.cpp, gfxframe.hpp`: What a captured frame did (gfxframe.cpp), from its calls (gfxcapture.hpp)
 - `gfxpage.cpp, gfxpage.hpp`: Lines in each other shown as a tab's text, opened and shut (gfxpage.cpp)
 - `gfxpicture.cpp, gfxpicture.hpp`: A captured picture's bytes as values (gfxpicture.cpp)
@@ -490,7 +491,10 @@ the editor (blit), but App: the engines, models and views its features use, the 
 - `gpucode.cpp, gpucode.hpp`: A GPU's code beside its source, whoever made the GPU
 - `gpucopies.cpp, gpucopies.hpp`: The copies between a GPU and its host that ran with the GPU's kernels waiting, and could have run beside them
 - `gpudebug.cpp, gpudebug.hpp`: The GPU debuggers blit drives, one row each (rocgdb for AMD's, cuda-gdb for NVIDIA's), as the debugger (debugger.cpp) asks for things
+- `gpugraph.cpp, gpugraph.hpp`: The work a program gives a GPU as a graph, whatever API it was built with
+- `gpugraphdot.cpp`: The graphs GPU libraries print of themselves as DOT
 - `gpukit.cpp, gpukit.hpp`: What the GPU's smaller tools work out, without drawing anything (appgpukit.cpp draws them; tests/isa_test.cpp checks them)
+- `gpulinks.cpp, gpulinks.hpp`: What GPUs sent each other in a trace, and over which link
 - `gpumemory.cpp, gpumemory.hpp`: A GPU's memory over a trace, from what any reader kept of it (gpuuse.hpp)
 - `gpumetal.cpp`: Metal's GPU code (gpucode.hpp's adapter)
 - `gpunvidia.cpp`: NVIDIA's GPU code (gpucode.hpp's adapter)
@@ -502,6 +506,7 @@ the editor (blit), but App: the engines, models and views its features use, the 
 - `gpuspirv.cpp`: SPIR-V (gpucode.hpp's adapter)
 - `gpuuse.hpp`: What a trace says of a GPU's memory, one record whoever wrote the trace
 - `gpuwaves.cpp, gpuwaves.hpp`: The GPU's waves as rocgdb lists them (`info threads`; cuda-gdb's warps are gpudebug.cpp's), for the Waves view (debugger.cpp)
+- `graphfold.cpp, graphfold.hpp`: A graph of any size as a page of flowcharts that can each be read
 - `handoff.cpp, handoff.hpp`: A hardware handoff: the file an FPGA tool exports a design with, for the software side.
 - `handofflitex.cpp`: LiteX's hardware handoff (handoff.hpp)
 - `handoffxsa.cpp`: AMD's hardware handoff (handoff.hpp)

@@ -27,6 +27,7 @@
 #include <set>
 #include <unordered_map>
 
+#include "gpulinks.hpp"
 #include "ranklinks.hpp"
 #include "sql.hpp"
 #include "tracereaders.hpp"
@@ -129,6 +130,7 @@ struct Run {
     bool many_hosts = false;
     std::map<std::pair<i64, i64>, i64> ranks_of{};       // a communicator's (its uid) rank: the rank in all
     std::set<std::pair<u64, u64>> collectives{};
+    GpuTraffic traffic{};
 };
 
 class File {
@@ -149,7 +151,9 @@ public:
         each("MPI_COMMUNICATORS", "SELECT " + col("MPI_COMMUNICATORS", "commUid") + ", localRank, rank FROM MPI_COMMUNICATORS", [&](const auto& c) {
             if (!c[0].empty() && !c[1].empty() && !c[2].empty()) run_.ranks_of[{whole(c[0]), whole(c[1])}] = whole(c[2]);
         });
-        each("TARGET_INFO_GPU", "SELECT id, name FROM TARGET_INFO_GPU ORDER BY id", [&](const auto& c) { gpu_names_[whole(c[0])] = c[1]; });
+        const std::string gpu = "TARGET_INFO_GPU", device = "TARGET_INFO_CUDA_DEVICE";
+        each(gpu, "SELECT id, name, " + col(gpu, "busLocation") + " FROM TARGET_INFO_GPU ORDER BY id", [&](const auto& c) { gpu_names_[whole(c[0])] = c[1], buses_[whole(c[0])] = gpu_bus(c[2]); });
+        each(device, "SELECT pid, cudaId, gpuId FROM TARGET_INFO_CUDA_DEVICE WHERE gpuId IS NOT NULL", [&](const auto& c) { gpu_of_[{whole(c[0]), whole(c[1])}] = whole(c[2]); });
         return !stop_.stop_requested();
     }
     const std::string& host() const { return host_; }
@@ -487,10 +491,22 @@ private:
             ++about_.dispatches;
         });
     }
+    // A process's CUDA device as the machine's GPU.
+    u32 card(const Process& p, i64 cuda) {
+        const auto g = gpu_of_.find({p.pid, cuda});
+        const i64 id = g == gpu_of_.end() ? cuda : g->second;
+        const u32 at = run_.traffic.gpu(host_, static_cast<u32>(id));
+        run_.traffic.gpus[at].name = find(gpu_names_, id), run_.traffic.gpus[at].bus = find(buses_, id);
+        return at;
+    }
+    static std::string find(const std::map<i64, std::string>& in, i64 id) {
+        const auto it = in.find(id);
+        return it == in.end() ? std::string() : it->second;
+    }
     void copies() {
         const auto kinds = labels("ENUM_CUDA_MEMCPY_OPER"), memory = labels("ENUM_CUDA_MEM_KIND");
         const std::string t = "CUPTI_ACTIVITY_KIND_MEMCPY";
-        each(t, "SELECT start, \"end\", globalPid, deviceId, streamId, correlationId, bytes, copyKind, " + col(t, "srcKind") + ", " + col(t, "dstKind") + " FROM CUPTI_ACTIVITY_KIND_MEMCPY ORDER BY start", [&](const auto& c) {
+        each(t, "SELECT start, \"end\", globalPid, deviceId, streamId, correlationId, bytes, copyKind, " + col(t, "srcKind") + ", " + col(t, "dstKind") + ", " + col(t, "srcDeviceId") + ", " + col(t, "dstDeviceId") + " FROM CUPTI_ACTIVITY_KIND_MEMCPY ORDER BY start", [&](const auto& c) {
             Process& p = process(pid_of(whole(c[2])));
             const std::string kind = sentence(find(kinds, whole(c[7]), "Copy of kind " + c[7]));
             const std::string size = bytes_text(whole(c[6])), from = find(memory, whole(c[8])), to = find(memory, whole(c[9]));
@@ -506,6 +522,9 @@ private:
             if (GpuUse::Way way; GpuUse::way_of(kind, &way)) about_.use->copies.push_back({at(c[0]), std::max(at(c[0]), at(c[1])), static_cast<u64>(std::max<i64>(0, whole(c[6]))), corr(p, whole(c[5])), used(p, whole(c[3])), on, way, (way == GpuUse::Way::kIn ? from : to) == "Pageable", whole(c[4])});
             out_.span(on, at(c[0]), std::max(at(c[0]), at(c[1])), kind + " " + size, corr(p, whole(c[5])), std::move(words));
             ++about_.copies;
+            // (Between two GPUs: CUDA's DtoD, PtoP and unified memory's own.)
+            if (const i64 k = whole(c[7]); (k == 8 || k == 10 || k == 13) && !c[10].empty() && !c[11].empty() && c[10] != c[11])
+                run_.traffic.copies.push_back({at(c[0]), std::max(at(c[0]), at(c[1])), static_cast<u64>(std::max<i64>(0, whole(c[6]))), corr(p, whole(c[5])), card(p, whole(c[10])), card(p, whole(c[11])), k == 13 ? "Page migration" : ""});
         });
         each("CUPTI_ACTIVITY_KIND_MEMSET", "SELECT start, \"end\", globalPid, deviceId, streamId, correlationId, bytes, value FROM CUPTI_ACTIVITY_KIND_MEMSET ORDER BY start", [&](const auto& c) {
             Process& p = process(pid_of(whole(c[2])));
@@ -583,6 +602,7 @@ private:
                     }
                     const auto n = called.find(key);
                     it->second = out_.track(n == called.end() ? "Metric " + c[1] : n->second, under, TraceKind::kCounter, static_cast<u32>(key.second & 0xFFFF));
+                    if (of[0] == 'G' && n != called.end() && has_word(n->second, "nvlink")) run_.traffic.counters.push_back({run_.traffic.gpu(host_, static_cast<u32>(id)), n->second, it->second});
                 }
                 out_.counter(it->second, at(c[2]), std::strtod(c[3].c_str(), nullptr));
             });
@@ -633,7 +653,8 @@ private:
     std::map<std::string, std::set<std::string>> tables_;  // each table's columns
     std::string host_;
     std::map<i64, Process> processes_;  // by pid
-    std::map<i64, std::string> gpu_names_, thread_names_;
+    std::map<i64, std::string> gpu_names_, buses_, thread_names_;
+    std::map<std::pair<i64, i64>, i64> gpu_of_;  // (process, CUDA's number of a GPU): the machine's
     std::map<std::tuple<i64, i64, i64>, std::string> stream_names_;  // (process, context, stream)
     std::map<std::pair<i64, u32>, u32> threads_;
     std::map<std::pair<i64, i64>, u32> gpus_;
@@ -689,6 +710,10 @@ bool read_nsys_trace(const std::vector<std::pair<std::string, SqlDb*>>& files, s
     about->collectives = run.collectives.size();
     about->use->settle(out);
     out->join(run.links.joined(), kLinks);
+    if (!run.traffic.copies.empty() || !run.traffic.counters.empty()) {
+        gpu_traffic_tracks(&run.traffic, about->links_of, out);
+        about->traffic = std::make_shared<GpuTraffic>(std::move(run.traffic));
+    }
     out->finish();
     if (stop.stop_requested()) return false;
     if (out->spans().empty() && !about->markers) return *why = "no calls, kernels, copies or ranges in it" + (about->broken.empty() ? std::string() : " (" + about->broken + ")"), false;

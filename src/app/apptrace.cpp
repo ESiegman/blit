@@ -23,6 +23,7 @@
 #include "appprofile.hpp"
 #include "doc.hpp"
 #include "fsio.hpp"
+#include "gpulinks.hpp"
 #include "look.hpp"
 #include "mainqueue.hpp"
 #include "strutil.hpp"
@@ -164,6 +165,25 @@ void ProfileFeature::trace_waits() {
         });
     if (!t || t->v.about.waits.empty()) return status_.notify("No AMD GPU profile is open: open an .rgp file, or a RenderDoc capture that has one", 1);
     panels_.open_page("GPU waits: " + leaf(t->v.path), t->v.about.waits);
+}
+
+// "Show what the trace's GPUs sent each other": who sent whom how much, over
+// which link (gpulinks.hpp), of the trace in front, else the last opened.
+void ProfileFeature::trace_traffic() {
+    const Doc* on = docs_.front_doc() && docs_.front_doc()->trace ? docs_.front_doc() : nullptr;
+    if (!on)
+        layout_.each_tab([&](Doc& d, bool) {
+            if (d.trace && d.trace->v.about.traffic) on = &d;
+        });
+    if (!on) return status_.notify("No trace open: open one of a program on several GPUs (Nsight Systems, rocprofv3, rocprof-sys)", 1);
+    const TraceView& v = on->trace->v;
+    if (!v.ix) return status_.notify(on->trace->loading ? "The trace is still being read" : "Cannot read " + leaf(v.path) + ": " + on->trace->why, 1);
+    if (!v.about.traffic) return status_.notify("This trace has no copy from one GPU to another", 1);
+    double a = 0, b = static_cast<double>(v.ix->length());
+    v.range(&a, &b);
+    tasks_.job([this, ix = v.ix, traffic = v.about.traffic, tab = on->id, name = leaf(v.path), a, b](std::stop_token) -> std::function<void()> {
+        return [this, page = gpu_traffic_page(*ix, *traffic, tab, name, a, b)]() mutable { panels_.open_diagram(std::move(page)); };
+    });
 }
 
 void ProfileFeature::trace_pick() {

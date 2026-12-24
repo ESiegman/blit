@@ -49,6 +49,7 @@ BLIT_COMMANDS(Gpu, 2600) {
     cmds.own("Stop the sweep", {}, [this] { assembly().sweep_stop(); });
     cmds.own("Capture a frame", {}, [this] { frame_capture().frame(); });
     cmds.own("Open a graphics capture\xE2\x80\xA6", {}, [this] { graphics().choose(); });
+    cmds.own("Show a GPU graph or a frame's commands as a diagram\xE2\x80\xA6", {}, [this] { graphics().graph(); });
     cmds.own("Open a GPU dump\xE2\x80\xA6", {}, [this] { gpu_dumps().dump_pick(); }).needs |= kNeedGpu;
     cmds.own("Dump the GPU's waves", {}, [this] { gpu_dumps().dump_waves(); }).needs |= kNeedGpu;
     cmds.own("Dump a batch job's GPU waves", {}, [this] { slurm().job_dump_waves(); }).needs |= kNeedGpu;

@@ -19,6 +19,7 @@
 #include <map>
 #include <set>
 
+#include "gpulinks.hpp"
 #include "tracereaders.hpp"
 #include "strutil.hpp"
 #include "csv.hpp"
@@ -159,6 +160,7 @@ bool read_rocprof_csv(const std::vector<std::pair<std::string, std::string>>& fi
             }
         }
     }
+    GpuTraffic traffic;
     for (const File& f : tables) {
         Proc& p = procs[f.proc];
         if (f.kind == "kernel_trace") {
@@ -190,6 +192,8 @@ bool read_rocprof_csv(const std::vector<std::pair<std::string, std::string>>& fi
                 if (name.starts_with("MEMORY_COPY_")) name = name.substr(12);
                 out->span(p.copies, t0, t1, name, corr, f.t.at(r, "Source_Agent_Id") + " to " + f.t.at(r, "Destination_Agent_Id"));
                 ++about->copies;
+                if (name == "DEVICE_TO_DEVICE" && f.t.at(r, "Source_Agent_Id") != f.t.at(r, "Destination_Agent_Id"))  // (no size: rocprofv3's CSV has none)
+                    traffic.copies.push_back({t0, t1, 0, pkey(f.proc, num(f.t.at(r, "Correlation_Id"))), traffic.gpu("", static_cast<u32>(agent_of(f.t.at(r, "Source_Agent_Id")))), traffic.gpu("", static_cast<u32>(agent_of(f.t.at(r, "Destination_Agent_Id")))), ""});
             }
         }
     }
@@ -215,6 +219,10 @@ bool read_rocprof_csv(const std::vector<std::pair<std::string, std::string>>& fi
     about->no_source = "rocprofv3 keeps an API call's place only with its call stacks";
     about->kind = "rocprofv3 CSV";
     if (procs.size() > 1) about->program = std::to_string(procs.size()) + " processes";
+    if (!traffic.copies.empty()) {
+        gpu_traffic_tracks(&traffic, about->links_of, out);
+        about->traffic = std::make_shared<GpuTraffic>(std::move(traffic));
+    }
     out->finish();
     if (!about->api && !about->dispatches && !about->copies && !about->markers && use.events.empty()) return *why = "nothing in the CSV files (traced without --kernel-trace, --hip-trace or --memory-allocation-trace?)", false;
     return true;

@@ -922,6 +922,7 @@ std::vector<Leaf> leader_tree() {
     cmd("dgG", "run shader live", "Run the shader live");
     cmd("dgx", "stop sweep", "Stop the sweep");
     cmd("dgf", "capture a frame", "Capture a frame");
+    cmd("dgj", "graph or commands\xE2\x80\xA6", "Show a GPU graph or a frame's commands as a diagram\xE2\x80\xA6");
     cmd("dgF", "open a graphics capture\xE2\x80\xA6", "Open a graphics capture\xE2\x80\xA6");
     cmd("dgu", "open GPU dump\xE2\x80\xA6", "Open a GPU dump\xE2\x80\xA6");
     cmd("dgb", "batch job's waves", "Dump a batch job's GPU waves");
@@ -1499,6 +1500,7 @@ std::vector<Leaf> leader_tree() {
     cmd("pM", "trace's GPU memory", "Show the trace's GPU memory");
     cmd("pG", "GPU memory map", "Show the GPU's memory at the trace's cursor as a map");
     cmd("pV", "copies to overlap", "Show the trace's copies that could overlap with work");
+    cmd("pD", "between GPUs", "Show what the trace's GPUs sent each other");
     cmd("pS", "system calls\xE2\x80\xA6", "Trace a command's system calls\xE2\x80\xA6");
     cmd("pA", "attach: system calls\xE2\x80\xA6", "Trace a running program's system calls\xE2\x80\xA6");
     cmd("pB", "bpftrace plot\xE2\x80\xA6", "Plot a bpftrace program's numbers\xE2\x80\xA6");

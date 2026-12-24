@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cctype>
+#include <cstddef>
 #include <map>
 #include <vector>
 
@@ -12,6 +13,7 @@ namespace {
 struct Lexer {
     std::string_view s;
     size_t at = 0;
+    size_t from = 0;  // where the last token starts
 
     void space() {
         for (;;) {
@@ -31,6 +33,7 @@ struct Lexer {
     char next(std::string* text) {
         space();
         text->clear();
+        const size_t start = from = at;
         if (at >= s.size()) return 0;
         const char c = s[at];
         if (s.substr(at).starts_with("->") || s.substr(at).starts_with("--")) {
@@ -59,14 +62,16 @@ struct Lexer {
                 }
                 *text += s[at++];
             }
-            ++at;
+            at = std::min(at + 1, s.size());  // (a string left open ends with the text)
             // "a" + "b": one string
             const size_t keep = at;
             space();
             if (at < s.size() && s[at] == '+') {
                 ++at;
                 std::string more;
-                if (next(&more) == 'i') {
+                const bool id = next(&more) == 'i';
+                from = start;
+                if (id) {
                     *text += more;
                     return 'i';
                 }
@@ -103,141 +108,128 @@ struct Lexer {
     }
 };
 
-struct Node {
-    std::string id, label, shape;
-    size_t at = 0;  // (where it is first named)
-};
-
 }  // namespace
 
-std::string dot_to_mermaid(std::string_view dot, std::string* why, std::vector<DotNode>* listed) {
+const std::string& DotGraph::Node::attr(const std::string& key) const {
+    static const std::string none;
+    const auto it = attrs.find(key);
+    return it == attrs.end() ? none : it->second;
+}
+
+bool dot_read(std::string_view dot, DotGraph* out, std::string* why) {
+    using Attrs = std::map<std::string, std::string>;
+    DotGraph& g = *out;
+    g = {};
     Lexer lx{dot};
     std::string tok;
     char k = lx.next(&tok);
     if (k == 'i' && (tok == "strict" || tok == "STRICT")) k = lx.next(&tok);
-    if (k != 'i' || (tok != "digraph" && tok != "graph" && tok != "DIGRAPH" && tok != "GRAPH")) return *why = "not a DOT graph (no graph or digraph)", std::string();
+    if (k != 'i' || (tok != "digraph" && tok != "graph" && tok != "DIGRAPH" && tok != "GRAPH")) return *why = "not a DOT graph (no graph or digraph)", false;
     k = lx.next(&tok);
-    if (k == 'i') k = lx.next(&tok);  // (its name)
-    if (k != '{') return *why = "not a DOT graph (no {)", std::string();
+    if (k == 'i') g.name = tok, k = lx.next(&tok);
+    if (k != '{') return *why = "not a DOT graph (no {)", false;
 
-    std::vector<Node> nodes;
+    size_t lines_to = 0;
+    unsigned lines = 1;
+    auto line = [&] {  // (where the last token starts: asked in order)
+        const size_t to = std::min(lx.from, dot.size());
+        lines += static_cast<unsigned>(std::count(dot.begin() + static_cast<std::ptrdiff_t>(lines_to), dot.begin() + static_cast<std::ptrdiff_t>(std::max(lines_to, to)), '\n'));
+        lines_to = std::max(lines_to, to);
+        return lines;
+    };
     std::map<std::string, size_t> by_id;
-    std::vector<std::string> body;  // the flowchart's lines after its first
-    std::string direction = "TD";
-    std::vector<std::map<std::string, std::string>> node_defaults{{}};
-    std::vector<std::map<std::string, std::string>> edge_defaults{{}};
-    int subgraphs = 0;
-    auto node = [&](const std::string& id) -> size_t {
-        auto [it, fresh] = by_id.try_emplace(id, nodes.size());
-        if (fresh) {
-            Node n{id, {}, node_defaults.back().contains("shape") ? node_defaults.back()["shape"] : std::string(), lx.at};
-            if (node_defaults.back().contains("label")) n.label = node_defaults.back()["label"];
-            nodes.push_back(std::move(n));
-        }
+    std::vector<Attrs> node_defaults{{}}, edge_defaults{{}};
+    std::vector<int> open;
+    auto node = [&](const std::string& id, unsigned at) -> size_t {
+        const auto [it, fresh] = by_id.try_emplace(id, g.nodes.size());
+        if (fresh) g.nodes.push_back({id, node_defaults.back(), at, open.empty() ? -1 : open.back()});
         return it->second;
     };
-    auto name = [](size_t i) { return "n" + std::to_string(i); };
     // [a=b, c=d]
-    auto attrs = [&](std::map<std::string, std::string>* out) {
+    auto attrs = [&](Attrs* to) {
         for (;;) {
             std::string key, value;
             char t = lx.next(&key);
             if (t == ']' || t == 0) return;
-            if (t == ',' || t == ';') continue;
             if (t != 'i') continue;
             const size_t keep = lx.at;
             t = lx.next(&value);
             if (t == '=') {
                 lx.next(&value);
-                (*out)[key] = value;
+                (*to)[key] = value;
             } else {
                 lx.at = keep;
-                (*out)[key] = "true";
+                (*to)[key] = "true";
             }
         }
     };
-    auto quote = [](std::string t) {
-        std::string out;
-        for (const char c : t) out += c == '"' ? std::string("#quot;") : std::string(1, c);
-        return out;
+    // (An attribute of the graph, or of the subgraph being read.)
+    auto of_graph = [&](const std::string& key, const std::string& v) {
+        if (key == "rankdir") g.direction = v == "LR" || v == "RL" || v == "BT" ? v : "TD";
+        else if (key == "label") (open.empty() ? g.label : g.clusters[static_cast<size_t>(open.back())].label) = v;
+    };
+    // (A port after a node's name: passed over.)
+    auto port = [&](char& t, std::string* text, size_t* keep) {
+        for (int i = 0; i < 2 && t == ':'; ++i) {
+            lx.next(text);
+            *keep = lx.at;
+            t = lx.next(text);
+        }
     };
 
-    std::vector<std::string> pending;  // an edge statement's nodes so far
-    std::string edge_op;
     for (;;) {
         k = lx.next(&tok);
         if (k == 0) break;
         if (k == '}') {
-            if (subgraphs == 0) break;
-            --subgraphs;
+            if (open.empty()) break;
+            open.pop_back();
             node_defaults.pop_back();
             edge_defaults.pop_back();
-            body.push_back("end");
+            g.items.push_back({DotGraph::Item::kClose, 0});
             continue;
         }
-        if (k == ';' || k == ',') continue;
         if (k != 'i') continue;
+        const unsigned at = line();
         if (tok == "subgraph" || tok == "SUBGRAPH") {
-            std::string id, label;
+            std::string id;
             char t = lx.next(&id);
             if (t == '{') id.clear();
             else t = lx.next(&tok);
             if (t != '{') continue;
-            ++subgraphs;
             node_defaults.push_back(node_defaults.back());
             edge_defaults.push_back(edge_defaults.back());
-            // (Its label, said before its nodes: looked for at its top level.)
-            const size_t from = lx.at;
-            int depth = 0;
-            size_t end = from;
-            for (; end < dot.size(); ++end) {
-                if (dot[end] == '{') ++depth;
-                else if (dot[end] == '}' && depth-- == 0) break;
-            }
-            const std::string_view inner = dot.substr(from, end - from);
-            if (const size_t l = inner.find("label"); l != std::string_view::npos) {
-                Lexer sub{inner.substr(l + 5)};
-                std::string v;
-                if (sub.next(&v) == '=' && sub.next(&v) == 'i') label = v;
-            }
-            const std::string sid = "s" + std::to_string(subgraphs) + "_" + std::to_string(body.size());
-            body.push_back("subgraph " + sid + "[\"" + quote(label.empty() ? (id.starts_with("cluster_") ? id.substr(8) : id) : label) + "\"]");
+            g.items.push_back({DotGraph::Item::kOpen, g.clusters.size()});
+            const int parent = open.empty() ? -1 : open.back();
+            open.push_back(static_cast<int>(g.clusters.size()));
+            g.clusters.push_back({id, {}, parent, at});
             continue;
         }
         if (tok == "graph" || tok == "node" || tok == "edge") {
             const size_t keep = lx.at;
             std::string t2;
             if (lx.next(&t2) == '[') {
-                std::map<std::string, std::string> a;
+                Attrs a;
                 attrs(&a);
-                if (tok == "node") for (auto& [key, v] : a) node_defaults.back()[key] = v;
-                else if (tok == "edge") for (auto& [key, v] : a) edge_defaults.back()[key] = v;
-                else if (a.contains("rankdir")) direction = a["rankdir"] == "LR" ? "LR" : a["rankdir"] == "RL" ? "RL" : a["rankdir"] == "BT" ? "BT" : "TD";
+                if (tok == "graph")
+                    for (auto& [key, v] : a) of_graph(key, v);
+                if (tok != "graph")
+                    for (auto& [key, v] : a) (tok == "node" ? node_defaults : edge_defaults).back()[key] = v;
                 continue;
             }
             lx.at = keep;
         }
         // ID = ID (a graph attribute), a node, or an edge.
-        std::string first = tok;
+        const std::string first = tok;
         size_t keep = lx.at;
         std::string t2;
         char n2 = lx.next(&t2);
         if (n2 == '=') {
             std::string v;
             lx.next(&v);
-            if (first == "rankdir") direction = v == "LR" ? "LR" : v == "RL" ? "RL" : v == "BT" ? "BT" : "TD";
+            of_graph(first, v);
             continue;
         }
-        if (n2 == ':') {  // a port: passed over
-            lx.next(&t2);
-            keep = lx.at;
-            n2 = lx.next(&t2);
-            if (n2 == ':') {
-                lx.next(&t2);
-                keep = lx.at;
-                n2 = lx.next(&t2);
-            }
-        }
+        port(n2, &t2, &keep);
         std::vector<std::string> chain{first};
         std::string op;
         while (n2 == '-') {
@@ -247,38 +239,47 @@ std::string dot_to_mermaid(std::string_view dot, std::string* why, std::vector<D
             chain.push_back(to);
             keep = lx.at;
             n2 = lx.next(&t2);
-            if (n2 == ':') {
-                lx.next(&t2);
-                keep = lx.at;
-                n2 = lx.next(&t2);
-            }
+            port(n2, &t2, &keep);
         }
-        std::map<std::string, std::string> a;
+        Attrs a;
         if (n2 == '[') attrs(&a);
         else lx.at = keep;
-        if (subgraphs > 0)  // (each node it names in it: one of its, as a flowchart's subgraph has those it names)
-            for (const std::string& id : chain) body.push_back(name(node(id)));
+        std::vector<size_t> named;
+        for (const std::string& id : chain) {
+            named.push_back(node(id, at));
+            g.items.push_back({DotGraph::Item::kNode, named.back()});
+        }
         if (chain.size() == 1) {  // a node, its attributes
-            Node& n = nodes[node(first)];
-            if (a.contains("label")) n.label = a["label"];
-            if (a.contains("shape")) n.shape = a["shape"];
+            for (auto& [key, v] : a) g.nodes[named[0]].attrs[key] = v;
             continue;
         }
-        std::map<std::string, std::string> e = edge_defaults.back();
+        Attrs e = edge_defaults.back();
         for (auto& [key, v] : a) e[key] = v;
-        const std::string arrow = op == "--" ? (e.contains("label") ? "---|" : "---") : (e.contains("label") ? "-->|" : "-->");
-        for (size_t i = 0; i + 1 < chain.size(); ++i) {
-            const size_t x = node(chain[i]), y = node(chain[i + 1]);
-            body.push_back(name(x) + " " + arrow + (e.contains("label") ? quote(e["label"]) + "| " : " ") + name(y));
+        for (size_t i = 0; i + 1 < named.size(); ++i) {
+            g.items.push_back({DotGraph::Item::kEdge, g.edges.size()});
+            g.edges.push_back({named[i], named[i + 1], e, op != "--", at});
         }
     }
-    if (nodes.empty()) return *why = "a graph with no nodes", std::string();
+    if (g.nodes.empty()) return *why = "a graph with no nodes", false;
+    return true;
+}
+
+std::string dot_to_mermaid(std::string_view dot, std::string* why, std::vector<DotNode>* listed) {
+    DotGraph g;
+    if (!dot_read(dot, &g, why)) return {};
+    auto name = [](size_t i) { return "n" + std::to_string(i); };
+    auto quote = [](const std::string& t) {
+        std::string out;
+        for (const char c : t) out += c == '"' ? std::string("#quot;") : c == '\n' ? std::string("\\n") : std::string(1, c);
+        return out;
+    };
     // The nodes first, each with its label and shape.
-    std::string out = "flowchart " + direction + "\n";
-    for (size_t i = 0; i < nodes.size(); ++i) {
-        const Node& n = nodes[i];
-        std::string label = n.label.empty() || n.label == "\\N" ? n.id : n.label;
-        if (n.shape == "record" || n.shape == "Mrecord") {  // ("{a|b}": its fields, a line each)
+    std::string out = "flowchart " + g.direction + "\n";
+    for (size_t i = 0; i < g.nodes.size(); ++i) {
+        const DotGraph::Node& n = g.nodes[i];
+        const std::string &s = n.attr("shape"), &said_label = n.attr("label");
+        std::string label = said_label.empty() || said_label == "\\N" ? n.id : said_label;
+        if (s == "record" || s == "Mrecord") {  // ("{a|b}": its fields, a line each)
             std::string flat;
             for (const char c : label) flat += c == '|' ? std::string("\\n") : c == '{' || c == '}' ? std::string() : std::string(1, c);
             label = flat;
@@ -288,23 +289,46 @@ std::string dot_to_mermaid(std::string_view dot, std::string* why, std::vector<D
             for (size_t at; (at = label.find(j)) != std::string::npos;) label.replace(at, 2, "\\n");
         while (label.ends_with("\\n")) label.resize(label.size() - 2);
         const std::string q = "\"" + quote(label) + "\"";
-        const std::string& s = n.shape;
-        std::string shaped = s == "box" || s == "rect" || s == "rectangle" || s == "square" || s == "record" || s == "Mrecord" || s == "plaintext" || s == "plain" || s == "note" || s == "tab" || s == "folder" || s == "component"
-                                 ? "[" + q + "]"
-                             : s == "diamond" ? "{" + q + "}"
-                             : s == "circle" || s == "doublecircle" || s == "point" ? "((" + q + "))"
-                             : s == "hexagon" ? "{{" + q + "}}"
-                             : s == "cylinder" ? "[(" + q + ")]"
-                             : s == "parallelogram" ? "[/" + q + "/]"
-                                                     : "(" + q + ")";  // (ellipse, DOT's own: rounded)
+        const std::string shaped = s == "box" || s == "rect" || s == "rectangle" || s == "square" || s == "record" || s == "Mrecord" || s == "plaintext" || s == "plain" || s == "note" || s == "tab" || s == "folder" || s == "component"
+                                       ? "[" + q + "]"
+                                   : s == "diamond" ? "{" + q + "}"
+                                   : s == "circle" || s == "doublecircle" || s == "point" ? "((" + q + "))"
+                                   : s == "hexagon" ? "{{" + q + "}}"
+                                   : s == "cylinder" ? "[(" + q + ")]"
+                                   : s == "parallelogram" ? "[/" + q + "/]"
+                                                          : "(" + q + ")";  // (ellipse, DOT's own: rounded)
         out += "    " + name(i) + shaped + "\n";
         if (listed) {
             std::string said = label;
             for (size_t at; (at = said.find("\\n")) != std::string::npos;) said.replace(at, 2, " ");
-            listed->push_back({n.id, said == n.id ? std::string() : said, static_cast<unsigned>(1 + std::count(dot.begin(), dot.begin() + static_cast<std::ptrdiff_t>(std::min(n.at, dot.size())), '\n'))});
+            listed->push_back({n.id, said == n.id ? std::string() : said, n.line});
         }
     }
-    for (const std::string& l : body) out += "    " + l + "\n";
+    // Then its subgraphs, those they name, and the edges.
+    size_t depth = 0;
+    for (const DotGraph::Item& it : g.items) {
+        std::string l;
+        switch (it.kind) {
+            case DotGraph::Item::kOpen: {
+                const DotGraph::Cluster& c = g.clusters[it.index];
+                ++depth;
+                l = "subgraph s" + std::to_string(it.index + 1) + "[\"" + quote(c.label.empty() ? (c.id.starts_with("cluster_") ? c.id.substr(8) : c.id) : c.label) + "\"]";
+                break;
+            }
+            case DotGraph::Item::kClose: --depth, l = "end"; break;
+            case DotGraph::Item::kNode:
+                if (!depth) continue;
+                l = name(it.index);
+                break;
+            case DotGraph::Item::kEdge: {
+                const DotGraph::Edge& e = g.edges[it.index];
+                const auto said = e.attrs.find("label");
+                l = name(e.from) + (e.arrow ? " -->" : " ---") + (said == e.attrs.end() ? " " : "|" + quote(said->second) + "| ") + name(e.to);
+                break;
+            }
+        }
+        out += "    " + l + "\n";
+    }
     return out;
 }
 
