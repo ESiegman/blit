@@ -30,7 +30,15 @@ extern "C" int LLVMFuzzerTestOneInput(const uint8_t* data, size_t size) {
         last = l.from;
     }
     for (const blit::NoteTag& t : n.tags) must(t.from < t.to && t.to <= size && t.line < lines && text.substr(t.to - t.name.size(), t.name.size()) == t.name);
-    for (const blit::NoteTask& t : n.tasks) must(t.mark > 0 && t.mark + 1 < size && text[t.mark - 1] == '[' && text[t.mark + 1] == ']' && t.line < lines);
+    for (const blit::NoteTask& t : n.tasks) {
+        must(t.mark > 0 && t.mark + 1 < size && text[t.mark - 1] == '[' && text[t.mark + 1] == ']' && t.line < lines);
+        uint32_t end = t.mark + 2;
+        for (const blit::NoteTaskWord& w : t.words) {
+            must(w.from >= end && w.from < w.to && w.to <= t.end);
+            end = w.to;
+        }
+        must(t.end >= end && t.end <= size && text.substr(t.mark, t.end - t.mark).find('\n') == std::string_view::npos);
+    }
     for (const blit::NoteMath& m : n.math) must(m.from < m.to && m.to <= size && m.line < lines);
     for (const blit::NoteHeading& h : n.headings) must(h.line < lines && h.level >= 1 && h.level <= 6);
     for (const blit::NoteCallout& c : n.callouts) must(c.line < c.end && c.end <= lines);

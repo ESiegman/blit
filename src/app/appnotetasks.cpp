@@ -1,7 +1,7 @@
 // The Notes window's Tasks tab (NotesFeature, appnotes.hpp): the notes'
-// tasks from their index, under when they are due (notetasks.hpp), those of
-// a note with changes not saved as its tab has them; one ticked there is
-// ticked in its note.
+// tasks from their index, under when they are due or by note (notetasks.hpp),
+// those of a note with changes not saved as its tab has them; one ticked
+// there is ticked in its note, or moved on to its next day.
 #include <SDL3/SDL.h>
 
 #include <algorithm>
@@ -14,6 +14,7 @@
 #include "look.hpp"
 #include "mainqueue.hpp"
 #include "notefiles.hpp"
+#include "noterepeat.hpp"
 #include "notesindex.hpp"
 #include "notetemplate.hpp"
 
@@ -22,15 +23,8 @@ namespace blit {
 namespace {
 
 // A task by what it says, wherever its line has moved to.
-std::string task_key(const NoteTaskIn& t) { return t.path + "\n" + t.task.due + "\n" + t.task.text; }
-
-// (No year where it is this one: "Dec 1", "Jan 20 2027".)
-std::string day_text(const std::string& day, const std::string& today) {
-    static constexpr const char* kMonths[] = {"Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"};
-    if (!note_date(day)) return {};
-    const std::string year = day.substr(0, 4);
-    return std::string(kMonths[(day[5] - '0') * 10 + day[6] - '0' - 1]) + " " + day.substr(day[8] == '0' ? 9 : 8) + (today.starts_with(year) ? "" : " " + year);
-}
+std::string task_key(const std::string& path, const NoteTask& t) { return path + "\n" + t.due + "\n" + t.text; }
+std::string task_key(const NoteTodo& t) { return task_key(t.path, t.task); }
 
 }  // namespace
 
@@ -39,6 +33,7 @@ u64 NotesFeature::tasks_gen() const { return tab_.gen; }
 void NotesFeature::tasks_shown() {
     tab_.on = true;
     tab_.ticked.clear();
+    tab_.moved.clear();
     tasks_read();
 }
 
@@ -60,13 +55,18 @@ void NotesFeature::tasks_read() {
     const std::string in = full_path(index_->folder()) + "/";
     for (Doc* d : docs_.open_docs())
         if (const std::string at = full_path(d->ed.path); d->title.empty() && d->ed.modified() && note_file(at) && at.starts_with(in)) open[at.substr(in.size())] = d->ed.buf.text(0, d->ed.buf.size());
-    auto ask = [this, n = ++tab_.asked, all = tab_.all, ticked = tab_.ticked, open = std::move(open), main = tasks_.main_queue().handle()](NotesDb* db) {
-        std::vector<NoteTaskIn> tasks = db ? db->tasks(!all && ticked.empty()) : std::vector<NoteTaskIn>();
-        std::erase_if(tasks, [&](const NoteTaskIn& t) { return open.contains(t.path); });
+    auto ask = [this, n = ++tab_.asked, all = tab_.all, by = tab_.by, day = tab_.day, ticked = tab_.ticked, moved = tab_.moved, open = std::move(open), main = tasks_.main_queue().handle()](NotesDb* db) {
+        std::vector<NoteTaskIn> found = db ? db->tasks(!all && ticked.empty()) : std::vector<NoteTaskIn>();
+        std::erase_if(found, [&](const NoteTaskIn& t) { return open.contains(t.path); });
         for (const auto& [path, text] : open)
-            for (NoteTask& t : note_read(text).tasks) tasks.push_back({path, std::move(t)});
-        std::erase_if(tasks, [&](const NoteTaskIn& t) { return t.task.text.empty() || note_is_template(t.path) || (t.task.done && !all && !ticked.contains(task_key(t))); });
-        note_tasks_sort(&tasks);
+            for (NoteTask& t : note_read(text).tasks) found.push_back({path, std::move(t)});
+        std::erase_if(found, [&](const NoteTaskIn& t) { return t.task.text.empty() || note_is_template(t.path); });
+        std::vector<NoteTodo> tasks = note_todos(std::move(found), day);
+        // (One that was moved on by a tick here stays where it was, ticked.)
+        for (const auto& [key, m] : moved)
+            if (const auto it = std::ranges::find_if(tasks, [&](const NoteTodo& t) { return task_key(t) == m.now_key; }); it != tasks.end()) *it = moved_row(m, it->path, it->task.line);
+        std::erase_if(tasks, [&](const NoteTodo& t) { return t.task.done && !all && !ticked.contains(task_key(t)); });
+        note_todos_sort(&tasks, by);
         main.post([this, n, tasks = std::move(tasks)]() mutable {
             if (tab_.asked != n) return;  // (asked again since)
             tab_.told = n;
@@ -86,7 +86,7 @@ void NotesFeature::tasks_read() {
 void NotesFeature::tasks_lines() {
     TaskTab& t = tab_;
     const std::string was = t.chosen;
-    t.lines = note_task_lines(t.tasks, t.day);
+    t.lines = note_task_lines(t.tasks, t.day, t.by, t.waiting);
     for (size_t i = 0; i < t.lines.size(); ++i)
         if (!t.lines[i].heading && task_key(t.tasks[t.lines[i].task]) == was) {
             // (Two may say the same: the row it was on, if that is one.)
@@ -113,7 +113,7 @@ void NotesFeature::tasks_choose(i64 to, int way) {
 
 void NotesFeature::tasks_open(size_t row) {
     if (row >= tab_.lines.size() || tab_.lines[row].heading || !index_) return;
-    const NoteTaskIn& t = tab_.tasks[tab_.lines[row].task];
+    const NoteTodo& t = tab_.tasks[tab_.lines[row].task];
     const std::string path = index_->folder() + "/" + t.path;
     const u32 line = t.task.line;
     panels_.panel_focus(false);
@@ -122,40 +122,92 @@ void NotesFeature::tasks_open(size_t row) {
 
 // A task ticked, or its tick taken away, in its note: in its tab, if it has
 // changes there that are not saved (to be saved with them), else in the
-// file, which is read again here as any other is.
+// file, which is read again here as any other is. One that repeats is moved
+// on to its next day, and stays here as it was, ticked, to be put back by
+// the same key.
 void NotesFeature::tasks_tick(size_t row) {
     if (row >= tab_.lines.size() || tab_.lines[row].heading || !index_) return;
-    NoteTaskIn& t = tab_.tasks[tab_.lines[row].task];
-    const std::string path = index_->folder() + "/" + t.path;
+    NoteTodo& t = tab_.tasks[tab_.lines[row].task];
+    const std::string path = index_->folder() + "/" + t.path, key = task_key(t);
     Doc* const d = open_changed(path);
     std::string text, why;
     if (d) text = d->ed.buf.text(0, d->ed.buf.size());
     else if (!fs_read_whole(path, &text, &why, 64u << 20, {})) return status_.notify(t.path + " could not be read: " + why, 2);
-    const std::optional<NoteTick> tick = note_task_tick(text, t.task);
+    const std::string today = note_today();
+    const auto moved = tab_.moved.find(key);
+    const bool back = moved != tab_.moved.end();
+    const std::optional<NoteTick> tick = back ? note_task_back(text, moved->second.now, moved->second.tick) : note_task_tick(text, t.task, today);
     if (!tick) {
         status_.notify("That task has changed in " + t.path + ": the tasks are read again", 1);
+        tab_.moved.erase(key);
         index_->saved(path);
         return tasks_read();
     }
-    if (d) {
-        d->ed.apply_remote(tick->at, 1, std::string_view(&tick->to, 1));
-    } else {
-        text[tick->at] = tick->to;
+    if (d) d->ed.apply_remote(tick->from, tick->to - tick->from, tick->put);
+    text.replace(tick->from, tick->to - tick->from, tick->put);
+    if (!d)
         if (why = write(path, text); !why.empty()) return status_.notify(why, 2);
+    if (back) {
+        t = {t.path, moved->second.was, NoteTodo::kReady, {}, {}};
+        tab_.moved.erase(moved);
+    } else if (std::optional<NoteTask> now = tick->again.empty() ? std::nullopt : note_task_on(text, tick->line)) {
+        TaskMoved m{std::move(*now), t.task, *tick, {}};
+        m.now_key = task_key(t.path, m.now);
+        t = moved_row(m, t.path, t.task.line);
+        status_.notify(ticked_text(*tick, today));
+        tab_.moved.insert_or_assign(key, std::move(m));
+    } else {
+        t.task.done = !t.task.done;
     }
-    t.task.done = !t.task.done;
-    tab_.ticked.insert(task_key(t));
+    tab_.ticked.insert(key);
     tasks_lines();
     tasks_read();  // (an answer still on its way is of before: dropped)
+}
+
+NoteTodo NotesFeature::moved_row(const TaskMoved& m, const std::string& path, u32 line) {
+    NoteTodo t{path, m.was, NoteTodo::kReady, {}, m.tick.again};
+    t.task.done = true;
+    t.task.line = line;
+    t.task.streak = m.tick.streak;
+    return t;
+}
+
+// "Done: again on Jan 21, 12 in a row"
+std::string NotesFeature::ticked_text(const NoteTick& tick, const std::string& today) {
+    return "Done: again on " + note_day_text(tick.again, today) + (tick.streak > 0 ? ", " + std::to_string(tick.streak) + " in a row" : "");
+}
+
+void NotesFeature::tick_here() {
+    const std::optional<NoteTask> t = note_task_on(docs_.front_text(), static_cast<u32>(docs_.front_cursor_line()));
+    Doc* const d = docs_.front_doc();
+    if (!t || !d || (!note_file(docs_.front_path()) && docs_.front_language() != "markdown")) return status_.notify("There is no task on this line: \"- [ ] what to do\" is one", 1);
+    const std::string today = note_today();
+    const std::optional<NoteTick> tick = note_task_tick(docs_.front_text(), *t, today);
+    if (!tick) return;
+    // (The cursor where it was, or at the end of a line now shorter.)
+    const u64 at = d->ed.cursor(), end = tick->from + tick->put.size();
+    const bool after = at >= tick->to;
+    if (!docs_.front_changes({{tick->from, tick->to, tick->put}}, {after ? at - tick->to + end : std::min<u64>(at, end)})) return;
+    if (!tick->again.empty()) status_.notify(ticked_text(*tick, today));
 }
 
 void NotesFeature::tasks_draw(TextBox& box, Font& font, bool focused, const std::function<void(u32, u32, const std::string&, u32, Ink)>& name_at) {
     TaskTab& t = tab_;
     const u32 cols = box.cols, rows = box.rows;
-    const size_t open = static_cast<size_t>(std::ranges::count_if(t.tasks, [](const NoteTaskIn& i) { return !i.task.done; }));
-    if (!t.lines.empty()) put(box, font, 1, 0, fit_text(std::to_string(open) + " open" + (t.all ? ", with those done" : ""), cols), ink::kMuted);
+    if (!t.lines.empty() || std::ranges::any_of(t.tasks, [](const NoteTodo& i) { return i.wait == NoteTodo::kWaits; })) put(box, font, 1, 0, fit_text(tasks_sum(), cols), ink::kMuted);
     t.first = 3;
-    t.body = rows > t.first + 2 ? rows - t.first - 2 : 0;
+    // (Above the keys: what the task chosen waits for and how it repeats, in up to three lines.)
+    constexpr size_t kSaid = 3;
+    const NoteTodo* const chosen = t.sel < t.lines.size() && !t.lines[t.sel].heading ? &t.tasks[t.lines[t.sel].task] : nullptr;
+    const bool wrong_chosen = chosen && chosen->wait != NoteTodo::kWaits && !chosen->why.empty();
+    std::vector<std::string> said;
+    if (const std::string all = chosen ? task_said(*chosen) : std::string(); !all.empty() && rows >= t.first + 8) said = wrap_words(all, cols);
+    if (said.size() > kSaid) {
+        for (size_t k = kSaid; k < said.size(); ++k) said[kSaid - 1] += " " + said[k];
+        said.resize(kSaid);
+    }
+    const u32 under = 1 + std::max(static_cast<u32>(said.size()), 1u);
+    t.body = rows > t.first + under ? rows - t.first - under : 0;
     if (t.lines.empty()) {
         u32 y = t.first;
         const bool reading = t.told != t.asked || (index_ && index_->busy());
@@ -170,32 +222,68 @@ void NotesFeature::tasks_draw(TextBox& box, Font& font, bool focused, const std:
     for (u32 r = 0; r < t.body && t.top + r < t.lines.size(); ++r) {
         const NoteTaskLine& l = t.lines[t.top + r];
         const u32 y = t.first + r;
-        const bool late = l.due == NoteDue::kOverdue;
         if (l.heading) {
-            const u32 c = put(box, font, y, 0, note_due_name(l.due), late && l.open ? ink::kError : ink::kHeading);
-            if (c + 5 < cols) put(box, font, y, c + 1, std::to_string(l.open), ink::kMuted);
+            const std::string effort = l.effort ? note_effort_text(l.effort) : std::string(), open = std::to_string(l.open);
+            // (How many stays, however long the note's name; then the effort, on the right.)
+            const u32 c = put(box, font, y, 0, fit_text(l.name, cols > open.size() + 2 ? cols - static_cast<u32>(open.size()) - 1 : cols), l.wrong || (l.late && l.open) ? ink::kError : ink::kHeading);
+            const u32 e = c + 1 + static_cast<u32>(open.size());
+            if (e <= cols) put(box, font, y, c + 1, open, ink::kMuted);
+            if (const u32 w = width_of(effort); w && e + 2 + w <= cols) put(box, font, y, cols - w, effort, ink::kMuted);
             continue;
         }
-        const NoteTaskIn& i = t.tasks[l.task];
-        put(box, font, y, 1, i.task.done ? "\xE2\x9C\x93" : "\xE2\x97\x8B", i.task.done ? ink::kAdded : late ? ink::kError : ink::kMuted);
-        // (On the right, as much as leaves the task 12 columns: its note, and
-        // the day where the heading does not say it.)
+        const NoteTodo& i = t.tasks[l.task];
+        const bool late = l.late, done = i.task.done, waits = i.wait == NoteTodo::kWaits, wrong = i.wait == NoteTodo::kLoop || (!waits && !i.why.empty());
+        put(box, font, y, 1, done ? "\xE2\x9C\x93" : "\xE2\x97\x8B", done ? ink::kAdded : late || wrong ? ink::kError : ink::kMuted);
+        // (On the right, as much as leaves the task 12 columns: its note, its
+        // effort, and the day where the heading does not say it, or how often
+        // in a row a habit was done; left out in that order, the note
+        // already where the task would not be whole, or have 24.)
         constexpr u32 x = 4;
-        const std::string note(note_title(i.path)), day = l.due == NoteDue::kToday ? std::string() : day_text(i.task.due, t.day);
-        std::string right = note + (day.empty() || note.empty() ? "" : " \xC2\xB7 ") + day;
-        if (cols < x + 12 + width_of(right) + 2) right = day.empty() ? note : day;
-        if (cols < x + 12 + width_of(right) + 2) right.clear();
+        // (The day one comes back: its year only if that is far off.)
+        const bool headed = t.by == NoteGroup::kDay ? !late && !waits : i.task.due == t.day;
+        const u32 streak = note_streak(i.task, done ? std::string_view() : t.day);
+        std::string parts[] = {t.by == NoteGroup::kNote && i.wait != NoteTodo::kLoop ? std::string() : std::string(note_title(i.path)), i.task.effort ? note_effort_text(i.task.effort) : std::string(),
+                               !i.again.empty() ? "again " + note_day_text(i.again, i.again < note_day_plus(t.day, 300) ? i.again : t.day) : headed ? std::string() : note_day_text(i.task.due, t.day), streak ? std::to_string(streak) + " in a row" : std::string()};
+        std::string right;
+        const u32 whole = std::clamp(width_of(i.task.text), 12u, 24u);
+        for (std::string& drop : parts) {
+            right.clear();
+            for (const std::string& p : parts)
+                if (!p.empty()) right += (right.empty() ? "" : " \xC2\xB7 ") + p;
+            if (cols >= x + (&drop == parts ? whole : 12) + width_of(right) + 2) break;
+            drop.clear();
+            right.clear();
+        }
         const u32 rw = width_of(right), taken = x + rw + (rw ? 2 : 0);
-        name_at(y, x, i.task.text, cols > taken ? cols - taken : 1, i.task.done ? ink::kMuted : ink::kText);
-        if (rw) put(box, font, y, cols - rw, right, late && !i.task.done ? ink::kError : ink::kMuted);
+        name_at(y, x, i.task.text, cols > taken ? cols - taken : 1, done || waits ? ink::kMuted : ink::kText);
+        if (rw) put(box, font, y, cols - rw, right, late && !done ? ink::kError : ink::kMuted);
         if (t.top + r == t.sel) {
             if (focused) box.select_row(y);
             else
                 for (u32 k = 0; k < cols; ++k) box.cells[static_cast<size_t>(y) * cols + k] |= kCellHover;
         }
     }
-    const Hint keys[] = {{"Space", "tick"}, {"Enter", "open"}, {"d", t.all ? "hide done" : "done too"}};
+    for (size_t k = 0; k < said.size(); ++k) put(box, font, rows - 1 - static_cast<u32>(said.size() - k), 0, k + 1 == kSaid ? fit_text(said[k], cols) : said[k], wrong_chosen ? ink::kError : ink::kMuted);
+    const Hint keys[] = {{"Space", "tick"}, {"Enter", "open"}, {"h", t.by == NoteGroup::kDue ? "by day" : t.by == NoteGroup::kDay ? "by note" : "by due date"}, {"w", t.waiting ? "hide waiting" : "waiting too"}, {"d", t.all ? "hide done" : "done too"}};
     if (rows > 3) put_hints(box, font, rows - 1, 0, fit_hints(keys, cols, font));
+}
+
+// "5 open, 2 waiting, 3h 30m": the tasks listed, and those that are not yet.
+std::string NotesFeature::tasks_sum() const {
+    u32 open = 0, waiting = 0, effort = 0;
+    for (const NoteTodo& i : tab_.tasks)
+        if (i.task.done) continue;
+        else if (i.wait == NoteTodo::kWaits) ++waiting;
+        else ++open, effort += i.task.effort;
+    return std::to_string(open) + " open" + (waiting ? ", " + std::to_string(waiting) + " waiting" : "") + (effort ? ", " + note_effort_text(effort) : "") + (tab_.all ? ", with those done" : "");
+}
+
+// What a task's row has no room for: what it waits for, how it repeats.
+std::string NotesFeature::task_said(const NoteTodo& t) {
+    const std::optional<NoteRepeat> rule = note_repeat(t.task.repeat);
+    std::string out = t.why;
+    if (rule) out += (out.empty() ? "Repeats " : ". Repeats ") + note_repeat_text(*rule);
+    return out;
 }
 
 bool NotesFeature::tasks_key(const SDL_KeyboardEvent& k) {
@@ -215,7 +303,18 @@ bool NotesFeature::tasks_key(const SDL_KeyboardEvent& k) {
         case SDLK_D:
             tab_.all = !tab_.all;
             tab_.ticked.clear();
+            tab_.moved.clear();
             tasks_read();
+            break;
+        case SDLK_H:
+            tab_.by = tab_.by == NoteGroup::kDue ? NoteGroup::kDay : tab_.by == NoteGroup::kDay ? NoteGroup::kNote : NoteGroup::kDue;
+            note_todos_sort(&tab_.tasks, tab_.by);
+            tasks_lines();
+            tasks_read();  // (one asked before is in the order of before)
+            break;
+        case SDLK_W:
+            tab_.waiting = !tab_.waiting;
+            tasks_lines();
             break;
         default: return false;
     }
@@ -239,12 +338,14 @@ std::string NotesFeature::tasks_dump() const {
         const NoteTaskLine& l = tab_.lines[i];
         out += out.empty() ? "" : " | ";
         if (l.heading) {
-            out += std::string(note_due_name(l.due)) + " " + std::to_string(l.open);
+            out += l.name + " " + std::to_string(l.open) + (l.effort ? " " + note_effort_text(l.effort) : "");
             continue;
         }
-        const NoteTaskIn& t = tab_.tasks[l.task];
-        out += std::string(i == tab_.sel ? ">" : "") + (t.task.done ? "[x] " : "[ ] ") + t.task.text + " @" + t.path + ":" + std::to_string(t.task.line + 1);
+        const NoteTodo& t = tab_.tasks[l.task];
+        out += std::string(i == tab_.sel ? ">" : "") + (t.task.done ? "[x] " : "[ ] ") + t.task.text + " @" + t.path + ":" + std::to_string(t.task.line + 1) + (t.again.empty() ? "" : " again " + t.again);
     }
+    if (tab_.sel < tab_.lines.size() && !tab_.lines[tab_.sel].heading)
+        if (const std::string said = task_said(tab_.tasks[tab_.lines[tab_.sel].task]); !said.empty()) out += " | (" + said + ")";
     return out.empty() ? "no tasks" : out;
 }
 
