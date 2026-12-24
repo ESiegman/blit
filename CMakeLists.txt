@@ -1583,7 +1583,8 @@ if(BLIT_DEV)
     # Frames at the rate of displays of 60 and 120 Hz, none when idle
     # (tests/framerate.py: the same servers).
     add_test(NAME framerate COMMAND ${blit_test_home} ${BLIT_PYTHON} ${CMAKE_SOURCE_DIR}/tests/framerate.py $<TARGET_FILE:blit>)
-    set_tests_properties(framerate PROPERTIES SKIP_RETURN_CODE 77 LABELS drive)
+    # Alone, as beside others a machine that draws with its CPU is late for the refreshes.
+    set_tests_properties(framerate PROPERTIES SKIP_RETURN_CODE 77 LABELS drive RUN_SERIAL TRUE)
     blit_drive_test(zoom)
     # Git, end to end, in scratch repositories with a server that is a
     # folder beside them (skipped where there is no git).
