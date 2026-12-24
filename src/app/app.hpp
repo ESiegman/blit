@@ -234,6 +234,7 @@ class FoldersFeature;
 class LfsFeature;
 class EspFeature;
 class ContainerFeature;
+class MatlabCheckupFeature;
 class MatlabJobsFeature;
 class MatlabToolsFeature;
 class SyntaxDiffFeature;
@@ -2295,6 +2296,7 @@ private:
     MatlabToolsFeature& matlab_tools();
     MatlabCheckFeature& matlab_checks();
     MatlabJobsFeature& matlab_jobs();  // the parallel pool and batch jobs (appmatlabjobs.cpp)
+    MatlabCheckupFeature& matlab_checkup();
     SyntaxDiffFeature& syntax_diff();
     LibFuzzFeature& libfuzz();
     CozFeature& coz();

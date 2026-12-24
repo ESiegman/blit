@@ -1,12 +1,12 @@
 # MATLAB
 
-MATLAB's tasks in the Build tab, a MATLAB kept warm in the background, its checker's fixes, hints from arguments blocks, checks of arrays and loops, the command window, figures, MEX files, coverage and Simulink models.
+MATLAB's tasks in the Build tab, a MATLAB kept warm in the background, its checker's fixes, hints from arguments blocks, checks of arrays and loops, the command window, figures, live scripts, MEX files, coverage and Simulink models; GNU Octave where there is no MATLAB.
 
 **Out of the box**, with MATLAB installed: its files open with colours,
 the Build tab has Run the file, `runtests` and `buildtool`, and a MATLAB
 is kept running in the background for them. MathWorks' language server
 (it needs MATLAB R2021b or later) gives problems, completions and
-navigation.
+navigation. With no MATLAB, [GNU Octave](#octave) runs the files instead.
 
 ![a MATLAB file with its Build tab tasks, and the figure it left in the Plots tab](https://raw.githubusercontent.com/ESiegman/blit/gh-pages/media/matlab.png)
 
@@ -120,6 +120,48 @@ as they are drawn (their pan and zoom, which MATLAB draws again, only for
 this machine's MATLAB); Ctrl+C interrupts it there. Runs of `matlab -batch`
 there have a MATLAB of their own.
 
+## Octave
+
+[GNU Octave](https://octave.org) runs MATLAB's language too, and is free.
+Where no MATLAB is installed, blit uses the Octave it finds (`octave`, else
+`octave-cli`, on the `PATH`, else where Homebrew, its Mac app, snap and
+Linux's packages put it) in MATLAB's place: for the Build tab's tasks and a
+run configuration's `matlab`, the command window, a script's sections, the
+workspace, the path, stopping at errors, figures and the debugger. To use
+Octave though there is a MATLAB, choose it with "Choose the project's
+MATLAB…" (`\ m r`), or:
+
+```lua
+blit.opt.matlab.release = "octave"
+```
+
+Each run starts an Octave of its own (it takes a fraction of a second).
+Before a script runs, blit makes what MATLAB would: the functions written
+after a script's code, which Octave wants before it, and the installed
+Octave packages its functions are in (`pkg load signal`), named in the
+output. Errors and warnings are problems at their lines, as MATLAB's are.
+The code of a live script runs too.
+
+The first run says what the file uses that Octave lacks. "Run
+the MATLAB file in Octave too (what it lacks)" (`\ m o`) runs the file in
+front in MATLAB, then in Octave, each started anew, and opens a page with:
+
+- how each ended, and how long it took;
+- each function Octave lacks, its lines, and what to do: the Octave package
+  that has it (`pkg install -forge datatypes`), or what to write instead;
+- ways of writing that Octave lacks, or reads otherwise: `"a" + "b"` adds the
+  letters' codes there, an `enumeration` block is a syntax error;
+- the lines the two printed differently (white space, and digits that one
+  shows more of, are not counted).
+
+The Octave here is asked about each name, so the page is right for its
+version and packages. With only one of the two installed, that one runs. With
+no Octave, the page is from blit's own list, made with Octave 11.
+
+Not in Octave: `dbstop if naninf`, exporting a live script by the Live Editor,
+MATLAB Coder, toolbox packaging, MATLAB's `matlab.unittest` and `buildtool`,
+and Simulink. blit names what is missing when one is asked for.
+
 ## Which MATLAB
 
 blit finds the MATLABs installed: the `PATH`'s, and
@@ -132,9 +174,11 @@ pins the one chosen in the project's `.blit/init.lua`:
 blit.opt.matlab.release = "R2024b"   -- a release's name, or the folder it is in
 ```
 
+[Octave](#octave) is in the list too, where it is installed.
+
 Runs, tasks, the language server's and blit's own MATLAB then use it, and
 the MATLAB kept running is started again with it. "Unpin" there takes it
-away: the `PATH`'s again, else the newest.
+away: the `PATH`'s again, else the newest, else Octave.
 
 ## Checks of arrays and loops
 
@@ -205,7 +249,8 @@ runs it and goes to the next. The first run opens the script's view
 beside it, as a notebook's is: what each section printed is shown under
 it there, a figure as its picture and an error as its report, and the
 last line of it after the section's code in the script, until the section
-is changed. "Run the MATLAB
+is changed. A figure is shown there from the first time it is drawn, and
+drawn again in its place while the section runs. "Run the MATLAB
 section" (`\ m s`) and "Run all the MATLAB sections" (`\ m S`) do the
 same from the command menu.
 
@@ -312,6 +357,14 @@ file at one of a few sizes: PNG at 800 × 600 for the screen (96 dpi),
 of one column (6 × 4.5 inches) or half of one. A figure from a run (no
 MATLAB keeps it) is saved as its picture.
 
+**While a program runs**, its figures are shown as they are drawn: in the
+command window, a section or a run from the Build tab, a loop that adds to
+a plot and calls `drawnow` or `pause` is seen going on in the Plots tab, up
+to four times a second. MATLAB draws them for blit whenever the program lets it
+(at `drawnow`, `pause`, `figure`, `input` and the like), and at its end once
+more; nothing need be changed in the program. In Octave it is at each
+`drawnow` and `pause`.
+
 ## Data tips and brushing
 
 MATLAB writes what each figure's axes draw
@@ -357,6 +410,30 @@ sections (`freqz`), or a vector (`pspectrum`, at the workspace's `fs` or
 `Fs` if it has one). They need the Control System and Signal Processing
 Toolboxes.
 
+## Live scripts
+
+A live script (`.mlx`) opens as text to edit, in the words of MATLAB's own
+plain-text live scripts: its code as written, `%%` between sections,
+`%[text] # Title`, `%[text] ` lines with Markdown's `**bold**`, `*italic*`,
+`` `code` ``, `[links](https://…)`, lists and `$equations$`. Its sections run
+as any script's do, and saving writes the `.mlx` again. What the text has no
+words for (a picture, a slider or a drop-down on a line of code, a table) is a
+mark that stands for it, `![image](blit:3)`: move it, or delete it with what
+it stands for.
+
+Saving changes only what was edited. A paragraph left alone keeps the bytes
+it had, with all of its formatting; everything else in the file (its styles,
+its pictures, what other MATLAB releases put there) stays as it was, and a
+script saved unchanged is the same document. Saved outputs stay where the
+code is the same, and go where it changed, as they are of code that is no
+longer there: MATLAB makes them again when it runs it.
+
+"Save the script as a live script (.mlx)…" (`\ m X`) makes one of the `.m`
+in front: `%%` sections become headings, the comments under them text, the
+rest code. A `NAMELive.m` (below) goes back to `NAME.mlx`, into the file
+that is there after asking, so that a colleague can work in the Live Editor
+and git can diff the text.
+
 ## Publishing
 
 "Publish the MATLAB script as HTML" (`\ m H`) or "as PDF"
@@ -376,7 +453,7 @@ so blit edits and saves it as text, git diffs it line by line, and it
 runs in MATLAB section by section as any script does here; MATLAB opens
 it in the Live Editor. Its name is asked for, `NAMELive.m` first: a
 `.m` of the same name as the `.mlx` would shadow it on MATLAB's path.
-Equations, pictures, controls and the saved outputs are left out (MATLAB
+Pictures, controls and the saved outputs are left out (MATLAB
 makes the outputs again when it runs it).
 
 ## Toolboxes
@@ -463,6 +540,31 @@ said in a message. In the tab:
 | `x`, `d` | Cancels the job; deletes it, with its results |
 | `b`, `s` | Sends a file; starts or stops the pool |
 | `p`, `r` | Another cluster profile; everything asked again |
+
+## What a project needs, and what slows the start
+
+"Show the toolboxes and licences the project needs" (`\ m N`) reads all of
+the project's `.m` and `.mlx` files and opens a page with each MathWorks
+product they call: whether it is installed here, whether there is a licence
+for it (`license('test', …)`, which takes none), and which functions need it,
+in which file. The kept MATLAB is asked too
+(`matlab.codetools.requiredFilesAndProducts`). With no MATLAB, the products
+are those of the functions blit knows (some 1,500), so that you can tell what
+to buy or ask for before installing one. Below is what the project lacks in
+Octave, with the packages installed there.
+
+"Show what slows MATLAB's startup" (`\ m u`) starts another MATLAB, timed,
+and says what to look at first:
+
+- MATLAB's own steps, from `-timing`, the longest first;
+- your `startup.m`, timed line by line by the profiler (errors in it too);
+- the folders added to the path: those that take long to list (a network
+  drive's), and those that are gone;
+- a licence asked of a server over the network, the settings' folder, and
+  the toolboxes whose licences the start takes.
+
+For Octave it starts it with your `.octaverc` files and without, and says
+what they take.
 
 ## Simulink
 
@@ -563,11 +665,6 @@ function, not a file: `solve>helper` is in `solve.m`, `pkg.solve` in
 the folder the run is in, then as the project's one file of that name. An
 error none of whose frames is the project's is listed under `matlab`, with
 nowhere to go.
-
-A live script (`.mlx`) opens read only, as the script it holds: its code
-as written, a title or a heading as a `%%` section line, its text as `%`
-comment lines (equations, pictures and the outputs saved with it are left
-out; "Import the live script as a .m", above, keeps those outputs' text).
 
 **App Designer apps** (`.mlapp`) open as their classdef, to edit and save
 where App Designer's own Code View lets you:

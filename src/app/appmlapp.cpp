@@ -11,6 +11,7 @@
 #include "fsio.hpp"
 #include "mlapp.hpp"
 #include "mlx.hpp"
+#include "mlxedit.hpp"
 #include "remote.hpp"
 
 namespace blit {
@@ -198,14 +199,16 @@ std::string MatlabFeature::app_dump(const Doc& d) {
     return out;
 }
 
-// The code in a file's bytes, for what compares the text with the disk's.
+// A file's bytes as its tab's text, for what compares it with the disk's or
+// keeps its history (a live script saved as a .m: the text it is).
 std::string MatlabFeature::code_of(std::string_view bytes, const std::string& path) {
     std::string out, why;
     if (is_mlapp_path(path)) {
         MlappCode code;
         return mlapp_read(std::string(bytes), &code, &why) ? code.text : std::string();
     }
-    return mlx_script(std::string(bytes), &out, &why) ? out : std::string();
+    if (!is_mlx_path(path)) return std::string(bytes);
+    return mlx_edit_open(std::string(bytes), &out, &why) ? out : std::string();
 }
 
 }  // namespace blit

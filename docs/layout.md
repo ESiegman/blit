@@ -547,6 +547,8 @@ the editor (blit), but App: the engines, models and views its features use, the 
 - `matfile.cpp, matfile.hpp`: MATLAB's MAT-files (.mat) read for the table view (milestone 25)
 - `mathdraw.cpp, mathdraw.hpp`: TeX's math drawn: a formula laid out as TeX lays it out (fractions, roots, matrices, integrals with their limits, aligned equations) and painted by raster.hp...
 - `matlabdap.cpp`: blit --matlab-dap: MATLAB's debugger as a debug adapter (the Debug Adapter Protocol, on its standard input and output), for the Debug tab.
+- `matlabneeds.cpp, matlabneeds.hpp`: What a MATLAB program needs, read from its text
+- `matlabreport.cpp, matlabreport.hpp`: The pages blit makes about a MATLAB project (appmatlabcheck.cpp), from what MATLAB or Octave said, as Markdown
 - `matlabsession.cpp, matlabsession.hpp`: What a MATLAB kept at its prompt says back (appmatlab.cpp's session, and the debug adapter's own MATLAB, matlabdap.cpp)
 - `matlive.cpp, matlive.hpp`: Live values in MATLAB and Octave code
 - `matlivehelper.cpp`: blit_live.m: what a copy of a file with its calls put in (matlive.hpp) says what its lines set to, and what runs that copy, in a MATLAB or an Octave of its o...
@@ -565,7 +567,8 @@ the editor (blit), but App: the engines, models and views its features use, the 
 - `misra.cpp, misra.hpp`: MISRA C checked with cppcheck's misra addon
 - `mlapp.cpp, mlapp.hpp`: MATLAB's App Designer apps (.mlapp) opened, their code changed, and written back.
 - `mltbx.cpp, mltbx.hpp`: A MATLAB toolbox packaged (an .mltbx, by MATLAB's own matlab.addons.toolbox.packageToolbox) and what a function needs (the Dependency Analyzer's files and pr...
-- `mlx.cpp, mlx.hpp`: MATLAB's live scripts (.mlx), shown read-only as a script
+- `mlx.cpp, mlx.hpp`: MATLAB's live scripts (.mlx) read as a script (mlxedit.hpp edits one)
+- `mlxedit.cpp, mlxedit.hpp`: A MATLAB live script (.mlx) edited as text and written back
 - `moduleuse.cpp, moduleuse.hpp`: What each module of an FPGA design uses
 - `moduleusetext.cpp`: The modules' tree as a tab's text (moduleuse.hpp).
 - `moduleuseyosys.cpp`: Yosys's side of moduleuse.hpp
@@ -597,6 +600,7 @@ the editor (blit), but App: the engines, models and views its features use, the 
 - `numformat.cpp, numformat.hpp`: The formats a number is kept in, in a chip or a program
 - `numplot.cpp, numplot.hpp`: A plot of numbers kept in buffers (numbuf.hpp), as a script gives one to blit.plot or to a panel's row
 - `objcode.cpp, objcode.hpp`: An object file's code as instructions that can be followed
+- `octavesession.cpp, octavesession.hpp`: GNU Octave in MATLAB's place, where no MATLAB is installed (or a project asks for Octave)
 - `omniprobe.cpp, omniprobe.hpp`: Omniprobe's memory analysis (AMD Research's omniprobe, -a MemoryAnalysis -t json)
 - `packet.cpp, packet.hpp`: Packets built from named fields (apppackets.cpp)
 - `packetlink.cpp, packetlink.hpp`: How packets reach a link of .blit/packets.json (packet.hpp)
@@ -1035,6 +1039,7 @@ the editor (blit): App and its features (app*.cpp, one file per feature), and ma
 - `appmacros.cpp, appmacros.hpp`: Vim's macros edited as text (appmacros.cpp)
 - `appmarkdown.cpp, appmarkdown.hpp`: The Markdown preview (appmarkdown.cpp, markdown.cpp, diagram.cpp)
 - `appmatlab.cpp, appmatlab.hpp`: The MATLAB kept running, for runs and at its prompt for blit's own MATLAB features (matlab.hpp, matlabsession.hpp)
+- `appmatlabcheck.cpp, appmatlabcheck.hpp`: "Run the MATLAB file in Octave too (what it lacks)", "Show what slows MATLAB's startup" and "Show the toolboxes and licences the project needs" (appmatlabche...
 - `appmatlabui.cpp`: What blit shows of the MATLAB it keeps running (appmatlab.cpp), its workspace kept between them
 - `appmca.cpp, appmca.hpp`: "Analyze the throughput of the selected instructions (llvm-mca)" (appmca.cpp)
 - `appmcuboot.cpp`: MCUboot (mcuboot.hpp).

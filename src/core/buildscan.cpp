@@ -240,6 +240,7 @@ void BuildScan::finish() {
     tested_.clear();
     progress_end();
     matlab_end();
+    octave_end();
     mat_warned_ = false;
     py_ = false;
 }

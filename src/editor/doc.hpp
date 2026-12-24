@@ -199,7 +199,8 @@ struct Doc {
     i64 issue = 0;  // an issue's tab: its number (appissues.cpp)
     std::shared_ptr<AsmTab> asmv;    // a file's assembly's tab (appasm.cpp)
     std::shared_ptr<NotebookTab> nb;  // a notebook's: what it was, its outputs (appnotebook.cpp)
-    bool mlx = false;  // a MATLAB live script's or app's: the code in its file, not its bytes (mlx.hpp, mlapp.hpp); read-only, but an app with `app`
+    bool mlx = false;  // a MATLAB live script's or app's: the text of what its file holds, not its bytes (mlxedit.hpp, mlapp.hpp)
+    std::shared_ptr<std::string> mlx_file;  // a live script's: its bytes, as read or last saved, which its text is written back into ({}: read-only)
     std::shared_ptr<struct MlappTab> app;  // an App Designer app that can be edited (appmlapp.cpp)
     std::shared_ptr<SettingsView> settings;  // the settings screen's: its settings, a line each (appsettings.cpp)
     std::shared_ptr<struct Minimap> minimap;  // its minimap's tiles (appminimap.cpp)

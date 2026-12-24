@@ -463,7 +463,7 @@ void ShareFeature::stop() {
 namespace {
 
 bool session_file(const Doc& d) {
-    return !d.ed.path.empty() && d.title.empty() && d.has_own_text() && !d.hex && !d.nb && !d.app && !d.sch &&
+    return !d.ed.path.empty() && d.title.empty() && d.has_own_text() && !d.hex && !d.nb && !d.mlx && !d.sch &&
            !d.asmv && !d.dired && !d.merge && !d.for_git() && !d.gitview && !d.loading && !d.settings;
 }
 

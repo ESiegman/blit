@@ -394,6 +394,45 @@ std::string archive_pack(const std::vector<std::pair<std::string, std::string>>&
     return out;
 }
 
+std::string archive_zip(const std::vector<std::pair<std::string, std::string>>& files, std::string* why) {
+    std::string out, listed;
+    auto le = [](std::string* s, u64 v, int bytes) {
+        for (int i = 0; i < bytes; ++i) *s += static_cast<char>((v >> (8 * i)) & 0xff);
+    };
+    for (const auto& [name, bytes] : files) {
+        if (bytes.size() >= 0xffffffffu || out.size() >= 0xffffffffu || name.size() > 0xffff) return *why = "it is too large for a zip", std::string();
+        uLongf room = compressBound(static_cast<uLong>(bytes.size()));
+        std::string packed(room, '\0');
+        z_stream z{};
+        if (deflateInit2(&z, 6, Z_DEFLATED, -MAX_WBITS, 8, Z_DEFAULT_STRATEGY) != Z_OK) return *why = "zlib could not start", std::string();
+        std::string in = bytes;  // (zlib's next_in is not const)
+        z.next_in = reinterpret_cast<Bytef*>(in.data()), z.avail_in = static_cast<uInt>(in.size());
+        z.next_out = reinterpret_cast<Bytef*>(packed.data()), z.avail_out = static_cast<uInt>(packed.size());
+        const int r = deflate(&z, Z_FINISH);
+        packed.resize(z.total_out);
+        deflateEnd(&z);
+        const bool stored = r != Z_STREAM_END || packed.size() >= bytes.size();
+        const std::string& data = stored ? bytes : packed;
+        // (What the entry's own header and the list at the end both say: the
+        // version that reads it, UTF-8 names, how, 1980's first day, its sum and sizes.)
+        std::string same;
+        le(&same, 20, 2), le(&same, 0x0800, 2), le(&same, stored ? 0 : 8, 2), le(&same, 0, 2), le(&same, 0x21, 2);
+        le(&same, crc32(0, reinterpret_cast<const Bytef*>(bytes.data()), static_cast<uInt>(bytes.size())), 4);
+        le(&same, data.size(), 4), le(&same, bytes.size(), 4), le(&same, name.size(), 2), le(&same, 0, 2);
+        listed += "PK\x01\x02";
+        le(&listed, 20, 2);
+        listed += same;
+        le(&listed, 0, 2), le(&listed, 0, 2), le(&listed, 0, 2), le(&listed, 0, 4), le(&listed, out.size(), 4);
+        listed += name;
+        out += "PK\x03\x04" + same + name + data;
+    }
+    if (out.size() + listed.size() >= 0xffffffffu || files.size() > 0xffff) return *why = "it is too large for a zip", std::string();
+    const u64 at = out.size();
+    out += listed + "PK\x05\x06";
+    le(&out, 0, 4), le(&out, files.size(), 2), le(&out, files.size(), 2), le(&out, listed.size(), 4), le(&out, at, 4), le(&out, 0, 2);
+    return out;
+}
+
 // Whether a part of `rel` under `dir` that is already there is a link (on
 // this machine): what is written through one could land outside the folder
 // ("lib" a link to ~, then "lib/.bashrc"), so nothing is. (Another

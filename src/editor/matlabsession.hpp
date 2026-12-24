@@ -8,6 +8,7 @@
 //   \1B ID            the request ID has started
 //   \1X ID            the lines after it, to the next mark, are its error's report
 //   \1F ID PATH       a figure it drew (or changed), as a picture at PATH
+//   \1L ID PATH       the same while it still runs (a drawnow or pause of its loop)
 //   \1E ID STATUS     it has ended: 0 ran, 1 an error, 130 interrupted
 //
 // What comes between B and E is what the request printed; anything else is
@@ -26,15 +27,17 @@
 namespace blit {
 
 struct MatlabSaid {
-    enum Kind : u8 { kText, kBegin, kError, kFigure, kEnd, kPrompt } kind = kText;
-    std::string id;     // kBegin, kError, kFigure, kEnd: the request's; kText: the request it is of ("" between requests)
-    std::string text;   // kText: what was printed (lines, with their newlines); kError: the report; kFigure: the picture's path
+    enum Kind : u8 { kText, kBegin, kError, kFigure, kLive, kEnd, kPrompt } kind = kText;
+    std::string id;     // kBegin, kError, kFigure, kLive, kEnd: the request's; kText: the request it is of ("" between requests)
+    std::string text;   // kText: what was printed (lines, with their newlines); kError: the report; kFigure and kLive: the picture's path
     int status = 0;     // kEnd: 0 ran, 1 an error, 130 interrupted
     bool stopped = false;  // kPrompt: K>> (in the debugger), else >>
 };
 
 class MatlabStream {
 public:
+    // `octave`: Octave's, whose debugger's prompt is "debug> ".
+    explicit MatlabStream(bool octave = false) : octave_(octave) {}
     // What MATLAB wrote, as it came; the events it makes, appended to `out`.
     void feed(std::string_view bytes, std::vector<MatlabSaid>* out);
     // The request being answered ("" none).
@@ -42,7 +45,9 @@ public:
 
 private:
     void line(std::string_view l, std::vector<MatlabSaid>* out);
+    bool octave_ = false;
     std::string part_;   // a line not ended yet
+    std::string held_;   // the start of a line a mark came in the middle of
     std::string id_;     // between B and E
     bool error_ = false;  // after X
     std::string report_;
@@ -56,6 +61,11 @@ std::string matlab_quote(std::string_view s);
 // debugger is in), framed: under try, so that an error is its report
 // (unless `stop_on_error`: then MATLAB's own debugger stops at it).
 std::string matlab_eval_line(std::string_view id, bool stop_on_error);
+// A script's section as it is sent: with the script's own functions, which
+// come after all of its code, as comments of blit's at the lines they are
+// at in the script. Octave makes them before it runs the section
+// (octavesession.cpp), MATLAB passes over them.
+std::string matlab_section(std::string_view code, std::string_view script);
 // The line for one of blit_session's own questions: blit_session('ask', ID, WHAT, ARGS...).
 std::string matlab_ask_line(std::string_view id, std::string_view what, const std::vector<std::string>& args = {});
 
