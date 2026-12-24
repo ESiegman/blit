@@ -232,8 +232,9 @@
 -- blit.opt.fpga.warm_build = "auto"  -- a Vivado build run in the Tcl console's warm session: "auto" (when one is running), "always" (one started), "never"
 
 ---------------------------------------------------------------- GPUs
--- blit.opt.gpu.arch = ""       -- the architecture the ISA tab compiles for ("gfx942"); "": the compile command's first, else this machine's GPU
--- blit.opt.gpu.status = false  -- the GPU's use in the status bar while something of this session runs on it
+-- blit.opt.gpu.arch = ""           -- the architecture the ISA tab compiles for ("gfx942", "sm_90", or one of each: "gfx942;sm_90"); "": the compile command's first, else this machine's GPU
+-- blit.opt.gpu.status = false      -- the GPU's use in the status bar while something of this session runs on it
+-- blit.opt.gpu.scabbard_path = ""  -- the folder of LLNL's Scabbard, the one with libinstr.so in it (a checker for CPU and GPU races); "": $SCABBARD_PATH, else ROCm's scabbard folder
 
 ---------------------------------------------------------------- the commands
 -- Each kind's commands (in the command search, the command menu and the
@@ -461,6 +462,7 @@
 -- blit.opt.keys.timeout_ms = 1000            -- how long the first keys of a mapping wait for the rest
 -- blit.opt.script.timeout_ms = 3000          -- a script that runs longer than this in one go is stopped
 -- blit.opt.script.input_timeout_ms = 200     -- and a handler on the way of typing (CursorMoved, TextChanged, completion, hover), sooner
+-- blit.opt.shader.timeout_ms = 4000          -- a shader run live ("Run the shader live") that has drawn no frame in this long is stopped
 -- blit.opt.script.memory_mb = 256            -- the most memory the scripts' Lua may hold: a script that needs more is stopped
 -- blit.opt.script.storage_mb = 64            -- the most each plugin may keep on disk (blit.store and blit.db)
 -- blit.opt.script.hardware_arm_minutes = 10  -- how long "Arm hardware for scripts" lets scripts flash, reset or write to boards
