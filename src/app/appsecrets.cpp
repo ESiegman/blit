@@ -35,11 +35,13 @@ void SecretsFeature::scan() {
     const std::vector<std::string> guard = git_guard("git", root);
     for (const std::string& w : guard) git += " " + sh_word(w);
     const std::string env = git_guard_sh(root);
-    const std::string cmd = env + "if " + git + " diff --cached --quiet; then " + git + " diff HEAD -U0 --no-color --no-ext-diff --no-textconv; else " + git +
+    // (gitleaks looks at the same changes: what is staged, or with nothing
+    // staged, what is not.)
+    const std::string cmd = env + "if " + git + " diff --cached --quiet; then staged=; " + git + " diff HEAD -U0 --no-color --no-ext-diff --no-textconv; else staged=--staged; " + git +
                             " diff --cached -U0 --no-color --no-ext-diff --no-textconv; fi; "
                             "if command -v gitleaks >/dev/null 2>&1; then "
-                            "{ gitleaks git --pre-commit --staged --no-banner --exit-code 0 -f json -r " + sh_word(report) + " . || "
-                            "gitleaks protect --staged --no-banner --exit-code 0 -f json -r " + sh_word(report) + "; } >/dev/null 2>&1; echo '@@blit-gitleaks' >&2; fi";
+                            "{ gitleaks git --pre-commit $staged --no-banner --exit-code 0 -f json -r " + sh_word(report) + " . || "
+                            "gitleaks protect $staged --no-banner --exit-code 0 -f json -r " + sh_word(report) + "; } >/dev/null 2>&1; echo '@@blit-gitleaks' >&2; fi";
     tasks_.host_run({}, {"sh", "-c", cmd}, root, [this, root, report](int, const std::string& diff, const std::string& errs) {
         // (The diff looked at, and gitleaks' report read, on a worker: a
         // lockfile or a minified bundle is megabytes of added lines.)

@@ -456,7 +456,7 @@ void PrFeature::tab_fill(i64 n, const PrView& v) {
     // (the base and the pull request's head fetched, for its files' diffs: refs/blit/pr/N)
     const std::string root = workspace_.git_root();
     if (!root.empty() && is_remote(root))  // (there: by blit's git, which runs where the repository is)
-        repo_.git_text(0, {"fetch", "--quiet", "origin", tab->base, "+pull/" + std::to_string(n) + "/head:refs/blit/pr/" + std::to_string(n)}, {});
+        repo_.git_text(0, {"fetch", "--quiet", "origin", tab->base, "+pull/" + std::to_string(n) + "/head:refs/blit/pr/" + std::to_string(n)}, "Fetch #" + std::to_string(n));
     else if (!root.empty())
         scripts_.script_run({"git", "fetch", "--quiet", "origin", tab->base, "+pull/" + std::to_string(n) + "/head:refs/blit/pr/" + std::to_string(n)}, root, [](int, const std::string&, const std::string&) {});
     status_.redraw();
@@ -559,7 +559,7 @@ void PrFeature::pending_add() {
     std::vector<Piece> pieces;
     d.ed.buf.snapshot(&pieces);
     const std::string head = "refs/blit/pr/" + std::to_string(n);
-    repo_.git_ask({"fetch", "--quiet", "origin", "+refs/pull/" + std::to_string(n) + "/head:" + head}, {},
+    repo_.git_ask({"fetch", "--quiet", "origin", "+refs/pull/" + std::to_string(n) + "/head:" + head}, "Fetch #" + std::to_string(n),
                   [this, n, rel, head, line, add, lines = line_hashes(pieces), encoding = d.encoding](bool, const std::string&) {
         // (Not fetched: as it was when its tab was opened, if it was then.)
         repo_.git_ask({"cat-file", "--filters", head + ":" + rel}, {}, [n, rel, line, add, lines, encoding](bool ok, std::string text) {
@@ -669,12 +669,7 @@ std::string PrFeature::branch_state(const std::string& root, const std::string& 
         if (p.key != key) return;
         p.state.clear();
         if (!n) return;
-        size_t pass = 0, fail = 0, wait = 0;
-        for (const PrCheck& c : checks) (c.state == CheckState::kPassed ? pass : c.state == CheckState::kFailed ? fail : wait) += 1;
-        p.state = "#" + std::to_string(n);
-        if (pass) p.state += " \xE2\x9C\x93" + std::to_string(pass);
-        if (fail) p.state += " \xE2\x9C\x97" + std::to_string(fail);
-        if (wait) p.state += " \xE2\x97\x8F" + std::to_string(wait);
+        p.state = "#" + std::to_string(n) + checks_said(checks);
         status_.redraw();
     });
     return b.state;

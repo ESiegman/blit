@@ -148,7 +148,9 @@ from outside that repository gets no marks and no blame. From the top:
 - **Branches**: the one checked out is starred. Pick another for **Switch**,
   **Merge** (into the one checked out), **Rebase onto** (`r`: the branch
   checked out is rebased onto it, after asking) and **Delete**; a double
-  click switches. Switching to a branch on the server makes a local one that
+  click switches. Where changes not committed are in the way of a merge or
+  a rebase, it offers to stash them, do it, and put them back; a branch git
+  will not delete, as its commits are not merged, it offers to delete anyway. Switching to a branch on the server makes a local one that
   follows it. `h` on a branch shows its commits under History instead
   (History then says whose they are), and `h` again goes back.
 - **Tags**, when there are any, folded to start with (click the heading):
@@ -427,6 +429,11 @@ between markers) and, once none is, stages it. A file that was settled by
 hand before the tab was opened (no marker left in it), or that changed since,
 is not written over without asking. Then commit; or **Abort merge**.
 
+In a rebase git has the two sides the other way around: yours is the branch
+you rebase onto, and theirs is your own commit, being made again on top of
+it. The columns' titles say so, with the branch and the commit ("Yours:
+main, which you rebase onto", "Theirs: your commit 1a2b3c4 Fix the parser").
+
 `c` ("Git: Show or hide the merge's common ancestor", `\ g |`) shows a
 fourth column before the others: the common ancestor, the lines as they
 were before either side changed them. A wide tab (132 columns of text or
@@ -645,7 +652,8 @@ approval, changes asked for) and its own words. Each pull request has a
 pending review of its own, kept until it is sent or blit quits. **Git: Make a pull request of this branch…** asks for its title (the
 last commit's, to change) and its description, and makes it. The Git tab's
 branch line names the branch's pull request and its checks (`#12 ✓3 ✗1
-●1`), asked of `gh` in the background (again a minute later, or when the
+●1`: passed, failed and not over yet, skipped and cancelled ones left out),
+asked of `gh` in the background (again a minute later, or when the
 branch changes), for a repository whose remote is on GitHub, or of the
 server itself on a Gitea or a Forgejo.
 
@@ -945,7 +953,7 @@ the changes could not be read to be looked at (git failed, or took more than
 for secrets" (`\ g !`) looks at what is staged (else every change) and
 puts each one found in the Problems tab at its line, cut short to its
 first four characters; with `gitleaks` installed, gitleaks' rules are used
-too. (blit's own rules are tested; gitleaks only with a report of the
+on the same changes too. (blit's own rules are tested; gitleaks only with a report of the
 shape it writes.)
 
 **Files that change on disk** under an open tab (git switched branches,

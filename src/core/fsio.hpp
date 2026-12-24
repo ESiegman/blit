@@ -56,6 +56,10 @@ bool is_same_file(const std::string& a, const std::string& b);
 std::vector<FsEntry> fs_list(const std::string& dir);
 // 0: nothing there, 1: a file, 2: a folder.
 int fs_kind(const std::string& path);
+// Whether two names in one folder that differ in case are one file there (a
+// disk that does not tell them apart): `from` is what the folder lists, and
+// `to` is not in its list, though something answers to it.
+bool fs_same_but_case(const std::string& from, const std::string& to);
 // The files under a folder here whose names end with one of `ends`, as far
 // as `depth` folders in (hidden ones and node_modules left out), at most
 // `most` of them, in order of their paths. On another machine they are

@@ -64,6 +64,15 @@ bool pr_view_read(std::string_view json, PrView* out);
 // `gh pr list --json number,title,author,headRefName,baseRefName,isDraft,reviewDecision`.
 std::vector<PrInfo> pr_list_read(std::string_view json);
 
+// Checks counted, as the Git tab's branch line and the status bar say them:
+// " ✓3 ✗1 ●1", passed, failed and not over yet. One skipped, cancelled or
+// neutral is over, and left out.
+std::string checks_said(const std::vector<PrCheck>& checks);
+
+// The pages `gh api --paginate` and `glab api --paginate` print, one array
+// after another ("[1,2][3]"), as one array. What is anything else is as it was.
+std::string json_pages(std::string_view text);
+
 // `gh api repos/{owner}/{repo}/pulls/N/comments`.
 std::vector<PrComment> pr_comments_read(std::string_view json);
 
@@ -154,6 +163,18 @@ struct GitLabJob {
 };
 bool gitlab_jobs_read(std::string_view json, std::vector<GitLabJob>* out);
 
+// A merge request's comments, as projects/:id/merge_requests/N/discussions
+// has them, every page of it (json_pages): GitLab's own notes ("added 1
+// commit") left out. first: it starts a thread; path, line: what it is on
+// (the new side's line, else the old side's; "" and 0: on no line). False
+// where the answer is not JSON.
+struct GitLabNote {
+    std::string author, body, path;
+    i64 line = 0;
+    bool first = false;
+};
+bool gitlab_notes_read(std::string_view json, std::vector<GitLabNote>* out);
+
 // The project's path on its GitLab (group/sub/project) from origin's URL,
 // whatever form it takes ("": none).
 std::string gitlab_project_path(std::string_view url);
@@ -163,7 +184,8 @@ std::string gitlab_project_path(std::string_view url);
 std::string gitlab_path_map(std::string_view text, const std::string& project, const std::string& root);
 
 // A job's log as it is shown: GitLab's section markers
-// ("section_start:1700000000:build_script\r\e[0K") and colours out.
+// ("section_start:1700000000:build_script\r\e[0K") and colours out. (A log's
+// alone: a diff is shown as it is.)
 std::string gitlab_log_tidy(std::string_view raw);
 
 }  // namespace blit
