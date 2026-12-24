@@ -98,6 +98,24 @@ struct BinFix {
     u64 at = 0, value = 0;
 };
 
+// What an object file's code or data says of another place, for its linker to
+// write in: a call's function, a table's entry.
+struct BinRef {
+    enum How : u8 {
+        kSet, kAdd, kSub,  // a number worked out from places: as BinFix
+        kAddress,          // the address of it
+        kNear,             // how far it is from here
+        kCode,             // as an instruction has it
+    } how = kCode;
+    u8 bytes = 4;       // (0: a LEB128)
+    bool inside = false;  // the instruction has more to add to `value`
+    u32 section = 0;    // whose bytes
+    u32 target = ~0u;   // the section it refers to (~0u: none of this file)
+    u64 at = 0;         // where, as that section's addresses are
+    u64 value = 0;      // the address there
+    std::string_view name;  // the symbol's ("": a section's)
+};
+
 struct BinFile {
     std::string format;   // "ELF", "Mach-O", "archive", "Intel HEX", "GNU ld map"
     std::string machine;  // "x86-64" ("" not known)
@@ -119,6 +137,7 @@ struct BinFile {
     std::vector<BinExtent> extents;       // ({}: its sections are not where its offsets say, as in an Intel HEX)
     std::string id;                       // what a build of it alone has: a build id, a uuid ("": none)
     std::function<std::vector<BinFix>()> fixes;  // an object file's, for its debug information (null: none)
+    std::function<std::vector<BinRef>()> refs;   // an object file's, of its code and data (null: none)
     char prefix = 0;                      // what C's names have before them in it (0: nothing)
     CodeKind code;                      // its processor, to disassemble it (not known(): asked for)
     std::vector<std::string> objdumps;  // the programs that read this format, in order ({}: none does, its bytes are given to one)

@@ -78,6 +78,7 @@ class AsmFeature;
 class MutationFeature;
 class KicadFeature;
 class KicadProbeFeature;
+class CxxLayoutFeature;
 class DevicetreeFeature;
 class CxxToolsFeature;
 class CppDepthFeature;
@@ -2026,6 +2027,7 @@ private:
     MutationFeature& mutation();
     KicadFeature& kicad();
     KicadProbeFeature& kicad_probe();
+    CxxLayoutFeature& cxx_layouts();
     DevicetreeFeature& devicetree();
     CxxToolsFeature& cxx_tools();
     CppDepthFeature& cpp_depth();
