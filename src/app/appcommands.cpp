@@ -377,7 +377,8 @@ u32 App::front_have() const {
     if (front.wave) have |= kNeedWaves;
     if (front.term) have |= kNeedTerm;
     const std::string lang = front.term ? std::string() : file_language();
-    if (front.nb || lang == "python" || lang == "julia" || lang == "r" || lang == "matlab") have |= kNeedCells;
+    if (front.nb || lang == "python" || lang == "julia" || lang == "r" || lang == "matlab") have |= kNeedCells | kNeedRunCells;
+    if (lang == "markdown") have |= kNeedRunCells;
     if (front.pdf) have |= kNeedPdf;
     const std::string& path = front.ed.path;
     if (front.jtree || (front.has_own_text() && (path.ends_with(".json") || path.ends_with(".geojson") || path.ends_with(".ipynb") || lang == "json"))) have |= kNeedJson;

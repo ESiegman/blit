@@ -59,7 +59,7 @@ public:
                           std::shared_ptr<const std::map<std::string, std::string>>* widgets = nullptr) = 0;
     virtual bool nb_run_cell() = 0;
     virtual bool nb_cell(CellOp op) = 0;
-    virtual void nb_trace_go(u64 source, const std::string& link) = 0;
+    virtual void nb_trace_go(u64 source, const std::string& link, u32 line = 0) = 0;  // (line: of the source, that the link is on)
 
     // A notebook's kernel asked and up.
     virtual void notebook_complete_ask(u64 start) = 0;

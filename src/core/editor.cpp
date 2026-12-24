@@ -1122,6 +1122,19 @@ bool Editor::replace(u64 start, u64 end, std::string_view text) {
     return apply(start, end - start, text, end > start ? kOther : kTyping);
 }
 
+bool Editor::remote_cuts(u64 off, u64 remove_len) const {
+    u64 o = off;
+    for (size_t i = undo_.size(); i-- > 0;) {
+        const Edit& e = undo_[i];
+        if (o + remove_len <= e.off) continue;
+        if (o < e.off + e.cur_len) return true;
+        u64 stash = 0;
+        for (const Piece& p : e.stash) stash += p.len;
+        o = o - e.cur_len + stash;
+    }
+    return !redo_.empty();
+}
+
 void Editor::apply_remote(u64 off, u64 remove_len, std::string_view text) {
     off = std::min(off, buf.size());
     remove_len = std::min(remove_len, buf.size() - off);

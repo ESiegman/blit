@@ -994,7 +994,7 @@ are show.
 | Look for build systems again | `\rr` |  |  | Looks for the project's build files again. |
 | Slurm: Submit the file as a job | `\rj` |  |  | Submits the file in front to Slurm. |
 | Run the cell (# %%) | `\rn` |  |  | Runs the cell the cursor is in and goes to the next one. |
-| Run all the cells | `\rN` |  |  | Runs every cell of the notebook, in order. |
+| Run all the cells | `\rN` |  |  | Runs every cell of the notebook or note, in order. |
 | Read test results from a JUnit report… | `\rJ` |  |  | Shows the results in a JUnit XML file in the Tests tab. |
 | Test on each save | `\rS` |  |  | Runs the tests each time a file is saved, or stops doing so. |
 | Load coverage from a file… | `\rC` |  |  | Shows the coverage in a file made elsewhere, such as an lcov or Cobertura report. |
@@ -1118,15 +1118,15 @@ are show.
 | Interrupt the kernel | `\ni` |  |  | Stops the cell that is running. |
 | Restart the kernel | `\nR` |  |  | Ends the kernel and starts it again with nothing defined. |
 | Show the value at the cursor | `\nv` |  |  | Shows the value at the cursor in the Inspector: an array, table, picture or object. |
-| Show the notebook's variables | `\nV` |  |  | Lists the variables the notebook's kernel holds. |
-| Run the stale cells | `\nx` |  |  | Runs the cells whose inputs changed since they last ran. |
+| Show the notebook's variables | `\nV` |  |  | Lists the variables the kernel of the notebook, or of the note's cell, holds. |
+| Run the stale cells | `\nx` |  |  | Runs the cells whose code or inputs changed since they last ran. |
 | Gather the code for this output | `\ng` |  |  | Collects the statements that a result came from into one script. |
 | Show the values beside the function (projection boxes) | `\np` |  |  | Shows the values each line of the Python function sets, for an example call. |
 | Wrap the lines in variants | `\nu` |  |  | Makes a second, commented-out version of the selected lines, to switch between. |
 | Switch the variant… | `\nU` |  |  | Chooses which of a block's alternative versions runs; the others are commented out. |
 | Where did this file come from? | `\nW` |  |  | Says which run wrote the file, what that run read, and what has changed since. |
 | Plot the array at the cursor | `\nP` |  |  | Plots the array at the cursor. |
-| Choose the notebook's kernel… | `\nE` |  |  | Chooses the kernel that runs the notebook's cells. |
+| Choose the notebook's kernel… | `\nE` |  |  | Chooses the kernel that runs the notebook's cells, or the note's of the language at the cursor. |
 | Open a folder of arrays (Zarr)… | `\nz` |  |  | Shows the arrays in a Zarr folder. |
 | Show the array's chunks and compression | `\nZ` |  |  | Shows how an array is stored in its file: its chunks, compression and size. |
 | Open TensorBoard's logs… | `\nt` |  |  | Plots the training runs in a folder of TensorBoard logs. |

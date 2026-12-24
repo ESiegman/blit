@@ -42,7 +42,8 @@ struct LiveBlock {
     u32 first = 0, end = 0;
     u32 indent = 0;
     bool table = false;
-    std::string text;
+    bool said = false;  // what a cell printed, saved under it (noteoutput.hpp): drawn at once, no picture or formula is in it
+    std::string text;   // (an output's that is out of date says so)
 };
 struct LiveLook {
     u32 width = 80, tab = 4;
@@ -79,6 +80,7 @@ public:
 private:
     bool property(std::string_view s, const LiveLook& look, std::vector<LiveRow>* rows) const;
     void find_blocks();
+    void mark_outputs();
     void read_refs();
     void stamp(const LiveNote& was);
     // A paragraph's text, or a heading's or a title's, as spans whose places are of the whole text.
@@ -92,6 +94,7 @@ private:
     std::vector<u8> inks_;        // each line's callout's
     std::vector<u32> of_block_;   // each line's block, from 1 (0: none)
     std::vector<LiveBlock> blocks_;
+    std::vector<std::pair<u32, std::string>> marked_;  // the lines of outputs that are out of date, marked (note_outputs_marked)
     mutable MdRefs refs_;  // (what a text is read for, too: refs_with)
     std::vector<u64> stamps_;
     bool results_ = false;
