@@ -413,6 +413,7 @@ const Plain kPlain[] = {
     {"window.height", &Config::window_height, 100, 16000},
     {"keys.timeout_ms", &Config::key_timeout_ms, 0, 60000},
     {"script.timeout_ms", &Config::script_timeout_ms, 100, 600000},
+    {"shader.timeout_ms", &Config::shader_timeout_ms, 100, 600000},
     {"script.input_timeout_ms", &Config::script_input_timeout_ms, 10, 600000},
     {"script.memory_mb", &Config::script_memory_mb, 16, 16384},
     {"script.storage_mb", &Config::script_storage_mb, 1, 16384},

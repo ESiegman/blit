@@ -132,6 +132,7 @@ class JsonTreeFeature;
 class MessagesFeature;
 class IlaFeature;
 class AudioFeature;
+class ShaderFeature;
 class BinaryFeature;
 class BusRegsFeature;
 class TrigFeature;
@@ -760,6 +761,7 @@ private:
     // into a submodule and Backspace back out, gd to a cell's source.
     // The binary inspector (appbinary.cpp): programs, libraries, object files, archives, firmware images; where their bytes are; two compared.
     // Sound files as signals: their waveform and spectrogram (appaudio.cpp).
+    // A shader run live, its inputs changed as it runs (appshader.cpp).
     // The flash read back, MCUboot's images, a heap trace's call sites (appfwimage.cpp).
     // Device actions without a debug session (appactions.cpp).
     // Static stack depth from GCC's call graphs and stack usage files (appstack.cpp).
@@ -2180,6 +2182,7 @@ private:
     NetlistFeature& netlist();
     BinaryFeature& binary();
     AudioFeature& audio();
+    ShaderFeature& shaders();
     FpgaUseFeature& fpga_use();
     ContainersFeature& container_tabs();
     ThrowawayFeature& throwaways();
