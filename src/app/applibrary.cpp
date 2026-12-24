@@ -67,6 +67,7 @@ bool LibraryFeature::busy() const { return library_ && library_->busy(); }
 bool LibraryFeature::any() const { return library_ && !library_->folders().empty(); }
 std::vector<std::string> LibraryFeature::named(const std::string& file) const { return library_ ? library_->named(file) : std::vector<std::string>(); }
 std::vector<std::pair<std::string, int>> LibraryFeature::having(const std::string& words) const { return library_ ? library_->having(words) : std::vector<std::pair<std::string, int>>(); }
+std::string LibraryFeature::database() const { return library_ && !library_->folders().empty() ? cache_dir() + "/docs/library.db" : std::string(); }
 
 // "Search the document library…": its pages with every word typed (the
 // best first, each with its words in their place); with nothing typed, its

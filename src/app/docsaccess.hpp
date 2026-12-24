@@ -42,18 +42,14 @@ public:
     // bar gives one, in its own split, its view there back at its top if it is
     // in front (a new page in it); a link of the document library's opened
     // (DOCID#page=N; false: it is not one); a DevDocs set's page opened, a
-    // name looked up in the sets named (false: none has it), their entries
-    // listed (each one's set and path in *where); the same of Dash's and
-    // Zeal's docsets; a name's value in a notebook's kernel shown as its help
+    // name looked up in the sets named (false: none has it), and in Dash's
+    // and Zeal's docsets; a name's value in a notebook's kernel shown as its help
     // (false: none there).
     virtual void page_language(Doc& d, const std::string& lang) = 0;
     virtual bool library_link(const std::string& url) = 0;
     virtual bool devdocs_open(const std::string& slug, const std::string& path) = 0;
     virtual bool devdocs_lookup(const std::vector<std::string>& slugs, const std::string& name) = 0;
-    virtual void devdocs_entries(std::vector<std::string>* items, std::vector<std::pair<std::string, std::string>>* where) = 0;
-    virtual bool docset_open(size_t set, const std::string& path) = 0;
     virtual bool docset_lookup(const std::string& name) = 0;
-    virtual void docset_entries(std::vector<std::string>* items, std::vector<std::pair<size_t, std::string>>* where) = 0;
     virtual bool nb_help_value(Doc& d, const std::string& expr) = 0;
 
     // The Docs tab's lookups, a hover in it, a link opened there, the Markdown

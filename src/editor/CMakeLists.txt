@@ -180,6 +180,8 @@ target_sources(blit PRIVATE
   diskuse.cpp
   doclib.cpp
   docpdf.cpp
+  docsearch.cpp
+  docsources.cpp
   docstub.cpp
   dwarfwords.cpp
   editorconfig.cpp

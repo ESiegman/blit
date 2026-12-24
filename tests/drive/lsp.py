@@ -935,7 +935,8 @@ def test_k_and_the_documentation(t):
     t.write("proj/a.c", 'int main(void) { printf("x"); }\n')
     t.write("proj/s.sh", "ls -l\n")
     t.write("proj/p.py", "import json\njson.dumps({})\n")
-    t.write("nolsp.lua", BASE + "blit.opt.editor.modal = true\nblit.opt.lsp.enabled = false\n")
+    # (The project's own documents, the files other tests here write among them: tests/drive/alldocs.py.)
+    t.write("nolsp.lua", BASE + 'blit.opt.editor.modal = true\nblit.opt.lsp.enabled = false\nblit.opt.docs.search_without = { "project" }\n')
     env = {"PATH": t.path("bin") + ":/usr/bin:/bin", "BLIT_INIT": t.path("nolsp.lua")}
 
     def k(file, script):
@@ -944,16 +945,21 @@ def test_k_and_the_documentation(t):
     t.check("C: section 3's page", k("a.c", "vim:fp;vim:K"), "Docs: printf(3)")
     t.check("a shell script: section 1's", k("s.sh", "vim:K"), "Docs: ls(1)")
     t.check("Python: pydoc's, of the dotted name", k("p.py", "vim:2G;vim:K"), "Docs: json.dumps")
-    out = [l for l in t.once("workdir:%s;frame;command:Search the documentation…;settle;frame;finddump;key:Return;settle;frame;tabsdump" % P, P + "/s.sh", size="1400x800", env=env) if not l.startswith("blit: ")]
+    out = [no_footer(l) for l in t.once("workdir:%s;frame;command:Search the documentation…;settle;frame;finddump;key:Return;settle;frame;tabsdump" % P, P + "/s.sh", size="1400x800", env=env) if not l.startswith("blit: ")]
     t.check("Search the documentation: each page there, one chosen opened", out[-2:], ["pick [] 3 : >ls(1) printf(1) printf(3)", "Docs: ls(1)"])
     t.write("mp/man1/4ccconv.1", "")
-    out = [l for l in t.once("workdir:%s;frame;command:Search the documentation…;settle;frame;finddump" % P, P + "/a.c", size="1400x800", env=env) if l.startswith("pick")]
+    out = [no_footer(l) for l in t.once("workdir:%s;frame;command:Search the documentation…;settle;frame;finddump" % P, P + "/a.c", size="1400x800", env=env) if l.startswith("pick")]
     t.check("from C: section 3 first, a name that is no word's last", out[-1:], ["pick [] 4 : >printf(3) ls(1) printf(1) 4ccconv(1)"])
     # The list is open at once, saying the pages are being read: keys typed
     # before they come are the search's, not Vim's in the file behind it.
     t.write("bin/manpath", "#!/bin/sh\nsleep 1\necho %s/mp\n" % t.dir, 0o755)
-    out = [l for l in t.once("workdir:%s;frame;command:Search the documentation…;text:ls;frame;finddump;settle;frame;finddump;key:Return;settle;frame;tabsdump" % P, P + "/a.c", size="1400x800", env=env) if not l.startswith("blit: ")]
+    out = [no_footer(l) for l in t.once("workdir:%s;frame;command:Search the documentation…;text:ls;frame;finddump;settle;frame;finddump;key:Return;settle;frame;tabsdump" % P, P + "/a.c", size="1400x800", env=env) if not l.startswith("blit: ")]
     t.check("typed while the pages are read: the search's", out[-3:], ["pick [ls] 0 :", "pick [ls] 1 : >ls(1)", "Docs: ls(1)"])
+
+
+def no_footer(line):
+    """The documentation's box without its footer (what each source has: tests/drive/alldocs.py)."""
+    return re.sub(r" \((Alt|Option)\+.*?\) (?=\d+ :)", " ", line)
 
 
 def test_the_html_reader(t):
@@ -1045,8 +1051,8 @@ def test_devdocs(t):
         server.shutdown()
     out = [l for l in t.once("workdir:%s;frame;vim:ff;vim:K;settle;frame;tabsdump;vim:ggVG;frame;seldump;key:Escape;vim:/printf;key:Return;key:Return;settle;frame;tabsdump" % P, P + "/v.cpp", size="1400x900", env=env) if not l.startswith("blit: ")]
     t.check("then, offline: K on std::vector, its page from the set; a link in it followed there", out[-3:], ["Docs: std::vector", "[# std::vector /  / A sequence. See [printf](devdocs://cpp/io/c/fprintf).]", "Docs: printf"])
-    out = [l for l in t.once("workdir:%s;frame;command:Search the documentation…;settle;frame;text:vector;frame;finddump" % P, P + "/v.cpp", size="1400x900", env=dict(env, PATH="/nonexistent")) if l.startswith("pick")]
-    t.check("its entries searched with the man pages", out[-1:], ["pick [vector] 1 : >std::vector  · C++"])
+    out = [no_footer(l) for l in t.once("workdir:%s;frame;command:Search the documentation…;settle;frame;text:vector;findwait;settle;frame;finddump" % P, P + "/v.cpp", size="1400x900", env=dict(env, PATH="/nonexistent")) if l.startswith("pick")]
+    t.check("its entries searched with the man pages", out[-1:], ["pick [vector] 1 : >std::vector  · Containers"])
 
 
 def test_a_tall_hover(t):

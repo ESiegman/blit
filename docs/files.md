@@ -902,6 +902,8 @@ the last). Folders on another machine are not read.
   best first, each with its document, its page and its words in their
   place; with nothing typed, the documents. One chosen opens at its page,
   with its longest word found there.
+  ([Search the documentation…](code.md#documentation-searched-all-at-once)
+  looks in them along with everything else.)
 - **`K` on a register's name** (capitals, digits and `_`, as datasheets
   write them: `RCC_AHB1ENR`, `MODER`, `CR1`) opens the page that is its
   section: of the pages that have it, those where it is in brackets or
@@ -1777,7 +1779,7 @@ other unsaved tab.
 
 The docsets Dash or Zeal has downloaded (Dash's `DocSets` folder on a
 Mac, Zeal's `docsets` folder) are read where they are: their entries are
-among "Search the documentation"'s, "Search the docsets…" lists them
+among [Search the documentation](code.md#documentation-searched-all-at-once)'s, "Search the docsets…" lists them
 alone, and K looks a name up in them after DevDocs' sets. A page is read
 as the Docs tab reads HTML, its links to the docset's other pages
 followed in it. blit downloads none: Dash or Zeal does.
