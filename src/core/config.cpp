@@ -346,6 +346,7 @@ const Plain kPlain[] = {
     {"python.plots", &Config::python_plots},
     {"python.activate", &Config::python_activate},
     {"matlab.checks", &Config::matlab_checks},
+    {"matlab.checkcode", &Config::matlab_checkcode},
     {"matlab.session", &Config::matlab_session},
     {"notebook.reactive", &Config::notebook_reactive},
     {"python.autoreload", &Config::python_autoreload},

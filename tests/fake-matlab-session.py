@@ -28,6 +28,7 @@ blit_session exports as a PNG of the Plots tab's size, with its axes
 written down in $FAKE_MATLAB_LINES, if set, after "line "; a pause begun, as "pausing".
 """
 
+import importlib.util
 import json
 import math
 import os
@@ -1291,6 +1292,14 @@ class Matlab:
         os.replace(run + ".part", run + ".done")
 
     # -- blit's requests
+    @staticmethod
+    def checkcode(text):
+        spec = importlib.util.spec_from_file_location("fake_mlint", os.path.join(os.path.dirname(os.path.abspath(__file__)), "fake-mlint.py"))
+        sys.dont_write_bytecode = True
+        mlint = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(mlint)
+        return mlint.check(text)
+
     def do_eval(self, ask, caught):
         file = os.path.join(self.folder, ask + ".m")
         before = self.sigs()
@@ -1302,7 +1311,11 @@ class Matlab:
             except OSError:
                 raise MatlabError("Error using fileread\nCould not open file %s." % file)
             os.remove(file)
-            self.run_code(code)
+            if code.startswith("disp(checkcode('-text', ["):  # (blit's: a text's lines written out, its messages as fake-mlint.py says them)
+                text = "".join(l[1:-8].replace("''", "'") + "\n" for l in code.split("\n")[1:-1])
+                out(self.checkcode(text))
+            else:
+                self.run_code(code)
         except MatlabError as e:
             if not caught:
                 where = "Error using %s (line %d)\n" % e.where if e.where and e.where[0] != "base" else ""

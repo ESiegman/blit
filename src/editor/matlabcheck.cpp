@@ -24,4 +24,9 @@ std::vector<MatlabCheck> matlab_checks(std::string_view text) {
     return found;
 }
 
+std::vector<MatlabCheck> matlab_unsaid(std::vector<MatlabCheck> found, const MatlabSays& said) {
+    std::erase_if(found, [&](const MatlabCheck& c) { return std::ranges::any_of(said, [&](const auto& s) { return s.first == c.line && s.second == c.id; }); });
+    return found;
+}
+
 }  // namespace blit

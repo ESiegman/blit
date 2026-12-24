@@ -744,6 +744,15 @@ if(BLIT_DEV)
   target_link_libraries(blit_statemachine_test PRIVATE blit_core blit_view blit_syntax)
   add_test(NAME statemachine COMMAND blit_statemachine_test)
 
+  # MATLAB's functions read by their arguments blocks, a call's names and values (tests/mlargs_test.cpp);
+  # what its checker prints, and its fixes (tests/mlcheck_test.cpp).
+  add_executable(blit_mlargs_test tests/mlargs_test.cpp src/editor/mlargs.cpp)
+  target_link_libraries(blit_mlargs_test PRIVATE blit_base)
+  add_test(NAME mlargs COMMAND blit_mlargs_test)
+  add_executable(blit_mlcheck_test tests/mlcheck_test.cpp src/editor/mlcheck.cpp src/editor/mlargs.cpp)
+  target_link_libraries(blit_mlcheck_test PRIVATE blit_core)
+  add_test(NAME mlcheck COMMAND blit_mlcheck_test)
+
   # SQL read: its statements, what writes, what may be typed next, an error's place (tests/sqltext_test.cpp).
   add_executable(blit_sqltext_test tests/sqltext_test.cpp src/editor/sqltext.cpp)
   target_link_libraries(blit_sqltext_test PRIVATE blit_base)
@@ -1901,6 +1910,8 @@ if(BLIT_DEV)
     blit_drive_test(pyenv)
     # MATLAB: .m told from Objective-C's, its server told the MATLAB found, its tasks, a run's problems and figures, MAT-files as tables, live scripts (a stand-in for matlab, tests/fake-matlab.sh).
     blit_drive_test(matlab)
+    # MATLAB files as they are written: its checker's messages and fixes (tests/fake-mlint.py), calls hinted and completed from arguments blocks.
+    blit_drive_test(matlabcode)
     # Characters of more than one code point (marks, emoji sequences, flags) and of other widths.
     blit_drive_test(unicode)
     # Waveforms: the timeline model and the VCD reader, on dumps from Icarus, Verilator, Yosys and pyvcd.

@@ -380,7 +380,6 @@ the editor (blit), but App: the engines, models and views its features use, the 
 - `fft.cpp, fft.hpp`: The Fourier transform a spectrum is made with (a wave's, a tone's, an audio file's)
 - `filelist.cpp, filelist.hpp`: A Verilog/SystemVerilog file list (`.f`), as simulators and synthesis tools read one
 - `findbox.hpp`: The box that finds things (appfind.cpp draws it)
-- `fixcompare.cpp, fixcompare.hpp`: A run in fixed point compared with the same run in floating point, signal by signal
 - `flash.cpp, flash.hpp`: Flashing a board, and programming an FPGA
 - `flashfind.cpp, flashfind.hpp`: The flash layouts a project has (flashlayout.hpp), found where its build tools say them
 - `flashlayout.cpp, flashlayout.hpp`: What one flash will hold, as a plan of it
@@ -411,7 +410,6 @@ the editor (blit), but App: the engines, models and views its features use, the 
 - `fwlibs.cpp, fwlibs.hpp`: Firmware libraries and components (appfwlibs.cpp's "Add a library to the project…")
 - `fwpins.cpp, fwpins.hpp`: The pins a firmware's sources name
 - `gantt.cpp`: Gantt charts and timelines, laid out along time (a Gantt chart's tasks as bars against a date axis) or along a row of periods (a timeline's, each with its ev...
-- `gencode.cpp, gencode.hpp`: Generated C and HDL linked to what it was generated from
 - `ghactions.cpp, ghactions.hpp`: GitHub Actions workflows written here
 - `git.cpp, git.hpp`: Git, by running the `git` program.
 - `gitabsorb.cpp, gitabsorb.hpp`: Staged fixes put into the commits they belong to ("Git: Absorb staged fixes into their commits").
@@ -545,9 +543,13 @@ the editor (blit), but App: the engines, models and views its features use, the 
 - `markdown.cpp, markdown.hpp`: Markdown, drawn as cells
 - `matfile.cpp, matfile.hpp`: MATLAB's MAT-files (.mat) read for the table view (milestone 25)
 - `mathdraw.cpp, mathdraw.hpp`: TeX's math drawn: a formula laid out as TeX lays it out (fractions, roots, matrices, integrals with their limits, aligned equations) and painted by raster.hp...
+- `matlabcheck.cpp, matlabcheck.hpp`: blit's own checks of MATLAB and Octave code, made from its text alone (matlabcode.hpp's tree), with no MATLAB
+- `matlabcode.cpp, matlabcode.hpp`: MATLAB's and Octave's code read into a tree
 - `matlabdap.cpp`: blit --matlab-dap: MATLAB's debugger as a debug adapter (the Debug Adapter Protocol, on its standard input and output), for the Debug tab.
-- `matlabparallel.cpp, matlabparallel.hpp`: MATLAB's parallel pool and batch jobs (Parallel Computing Toolbox), as the MATLAB blit keeps running tells of them (blit_session's 'parallel', matlabsession....
+- `matlabflow.cpp`: A MATLAB function walked statement by statement, its variables' sizes kept (matlabshape.hpp), for the checks that need them (matlabcheck.hpp)
+- `matlabparfor.cpp`: parfor loops that MATLAB will not run in parallel (matlabcheck.hpp)
 - `matlabsession.cpp, matlabsession.hpp`: What a MATLAB kept at its prompt says back (appmatlab.cpp's session, and the debug adapter's own MATLAB, matlabdap.cpp)
+- `matlabshape.cpp, matlabshape.hpp`: The sizes of MATLAB's variables, as far as the code itself tells them
 - `matrixedit.cpp`: The matrix literal at the cursor, edited by rows and columns (tableedit.hpp).
 - `mcuboot.cpp, mcuboot.hpp`: MCUboot's images and slots (appmcuboot.cpp)
 - `mdparse.hpp`: Markdown taken apart, before it is laid out (markdown.cpp)
@@ -560,6 +562,8 @@ the editor (blit), but App: the engines, models and views its features use, the 
 - `memtext.cpp, memtext.hpp`: A memory's contents as text, the files an HDL design's block RAM starts with
 - `mindmap.cpp`: Mindmaps, laid out as a balanced tree from the root, for the Markdown preview's pictures (diagram.hpp).
 - `misra.cpp, misra.hpp`: MISRA C checked with cppcheck's misra addon
+- `mlargs.cpp, mlargs.hpp`: MATLAB functions read by their signature and `arguments` blocks, and what a call may be given next.
+- `mlcheck.cpp, mlcheck.hpp`: What MATLAB's own checker (checkcode, the Code Analyzer) says of a file, with the fixes it wrote.
 - `mltbx.cpp, mltbx.hpp`: A MATLAB toolbox packaged (an .mltbx, by MATLAB's own matlab.addons.toolbox.packageToolbox) and what a function needs (the Dependency Analyzer's files and pr...
 - `mlx.cpp, mlx.hpp`: MATLAB's live scripts (.mlx), shown read-only as a script
 - `moduleuse.cpp, moduleuse.hpp`: What each module of an FPGA design uses
@@ -712,8 +716,6 @@ the editor (blit), but App: the engines, models and views its features use, the 
 - `slowbuild.cpp, slowbuild.hpp`: Why a build is slow, from what is known of it
 - `slurm.cpp, slurm.hpp`: Batch jobs: a scheduler's four calls (submit a script, list the jobs, cancel one, where its output goes), so that another scheduler (Flux) is one more class.
 - `slx.cpp, slx.hpp`: A Simulink model (.slx) read without Simulink
-- `slxflow.cpp, slxflow.hpp`: How the values of a Simulink model (slx.hpp) flow, worked out from the file as it is, without Simulink
-- `slxpage.cpp, slxpage.hpp`: A Simulink model's page (a diagram tab's: diagrampage.hpp).
 - `smp.cpp, smp.hpp`: SMP, the Simple Management Protocol (MCUmgr's) that updates a device which boots with MCUboot
 - `smpsession.cpp, smpsession.hpp`: A device updated over SMP (smp.hpp), one step after another
 - `snippet.cpp, snippet.hpp`: Snippets, as language servers write them (and as one's own are written in Lua)
@@ -1028,7 +1030,8 @@ the editor (blit): App and its features (app*.cpp, one file per feature), and ma
 - `appmacros.cpp, appmacros.hpp`: Vim's macros edited as text (appmacros.cpp)
 - `appmarkdown.cpp, appmarkdown.hpp`: The Markdown preview (appmarkdown.cpp, markdown.cpp, diagram.cpp)
 - `appmatlab.cpp, appmatlab.hpp`: The MATLAB kept running, for runs and at its prompt for blit's own MATLAB features (matlab.hpp, matlabsession.hpp)
-- `appmatlabjobs.cpp, appmatlabjobs.hpp`: The "MATLAB jobs" tab ("Show MATLAB's parallel pool and batch jobs")
+- `appmatlabcheck.cpp, appmatlabcheck.hpp`: blit's own checks of a MATLAB file (matlabcheck.hpp), made as it is opened and saved, with no MATLAB
+- `appmatlabcode.cpp, appmatlabcode.hpp`: What MATLAB's checker (checkcode) says of a MATLAB file, with its fixes
 - `appmatlabui.cpp`: What blit shows of the MATLAB it keeps running (appmatlab.cpp), its workspace kept between them
 - `appmca.cpp, appmca.hpp`: "Analyze the throughput of the selected instructions (llvm-mca)" (appmca.cpp)
 - `appmcuboot.cpp`: MCUboot (mcuboot.hpp).
@@ -1115,7 +1118,7 @@ the editor (blit): App and its features (app*.cpp, one file per feature), and ma
 - `appsimdebug.cpp, appsimdebug.hpp`: RTL and its testbench debugged line by line (appsimdebug.cpp, simdap.cpp)
 - `appslowbuild.cpp, appslowbuild.hpp`: "Find what makes the build slow" (appslowbuild.cpp)
 - `appslurm.cpp, appslurm.hpp`: Batch jobs: "Slurm: Submit the file as a job", the jobs submitted watched and listed in the Build tab, "Dump a batch job's GPU waves" (appslurm.cpp)
-- `appslx.cpp, appslx.hpp`: Simulink models, and generated code (appslx.cpp)
+- `appslx.cpp, appslx.hpp`: "Show the Simulink model" and "Run the Simulink model (sim)" (appslx.cpp)
 - `appsnippet.cpp, appsnippet.hpp`: Snippets (appsnippet.cpp)
 - `appsource.cpp`: What App keeps of a source file's tools outside the language servers (theirs are LspFeature's, applsp.cpp)
 - `appspeed.cpp, appspeed.hpp`: What holds a file's code back, marked at its lines (appspeed.cpp)

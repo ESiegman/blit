@@ -134,6 +134,9 @@ static void accepted() {
     check("%#ok: all of a line's", one("%#ok"), "");
     check("by its name", one("%#ok<AGROW>") + one("%#ok<NASGU,AGROW>"), "");
     check("another's", one("%#ok<NASGU>"), "2:1 AGROW");
+    std::string left;
+    for (const MatlabCheck& c : matlab_unsaid(matlab_checks("for k = 1:n\nx(k) = 1;\ny(k) = x(find(x > k));\nend\n"), {{2, "AGROW"}, {3, "FNDSB"}, {4, "AGROW"}})) left += std::to_string(c.line) + " " + c.id + ";";
+    check("what MATLAB's checker says, left to it", left, "3 AGROW;");
     check("the whole file's", found("%#ok<*AGROW>\nfor k = 1:n\nx(k) = 1;\nend\n"), "");
 }
 
