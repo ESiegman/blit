@@ -30,8 +30,9 @@ NoteInfo note(const char* path, std::vector<std::string> aliases = {}) {
     return n;
 }
 
-NoteTaskIn task(const char* path, const char* text, const char* due) {
-    NoteTaskIn t;
+NoteTodo task(const char* path, const char* text, const char* due, const char* why = "") {
+    NoteTodo t;
+    t.why = why;
     t.path = path;
     t.task.text = text;
     t.task.due = due;
@@ -82,8 +83,8 @@ int main() {
           "2027-01-02           Soon enough @a\n"
           "                     Some day @a\n");
     rows.clear();
-    for (const NoteTaskRow& r : note_task_rows({task("a.md", "Some day", "")}, "2026-12-22")) rows += r.row;
-    check("none due: no column for it", rows, "Some day");
+    for (const NoteTaskRow& r : note_task_rows({task("a.md", "Some day", "", "In a loop: a needs a")}, "2026-12-22")) rows += r.row;
+    check("none due: no column for it; and why it cannot be done", rows, "Some day   (In a loop: a needs a)");
 
     if (failures) return std::printf("%d failed\n", failures), 1;
     std::printf("notefiles: all passed\n");

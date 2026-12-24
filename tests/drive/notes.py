@@ -5,7 +5,8 @@ opens there; a note saved in blit, or written by another program while the
 box is open, is found at once. The Notes window (`blit --notes`): the one
 window from wherever it is opened, its session, what it leaves out, and the
 notes made (from templates, a day's), linked and captured, and their tasks
-listed and ticked. Links between notes: names completed
+listed and ticked, those that repeat moved on to their next day, those that
+need another left out until it is done. Links between notes: names completed
 after [[, a link followed (its note made, if there is none), peeked at and
 its uses listed, the Links and Tags tabs, and a note renamed with every link
 to it. (The reading, the searching and the links' edits themselves:
@@ -219,11 +220,12 @@ def test_tasks_from_code(t):
     # A code window's: a list to choose from.
     d = setup(t)
     with open(os.path.join(d, "Todo.md"), "w") as f:
-        f.write("- [x] Done\n- [ ] Old one due:2001-02-03\n- [ ] Far one due:2999-01-01\n")
+        f.write("- [x] Done\n- [ ] Old one due:2001-02-03\n- [ ] Far one due:2999-01-01 id:far\n- [ ] Not yet needs:far\n- [ ] Round id:r needs:r\n")
     b = t.blit()
     out = b("command:Show the open tasks in notes…;noteswait;settle:5000;frame;finddump")[-1]
     t.check("by due day, those of none last", [out.find(s) >= 0 for s in ("overdue 2001-02-03   Old one", "2999-01-01", "Return the parser book")] + [out.index("Old one") < out.index("Far one") < out.index("Return the parser")], [True] * 4)
-    t.check("not those done", "Done" in out, False)
+    t.check("not those done, nor one that waits", ("Done" in out, "Not yet" in out), (False, False))
+    t.check("a loop is said", "Round   (In a loop: r needs r)" in out, True)
     b("key:Down;key:Return;settle:5000;frame")
     t.check("one chosen: its line", b("statusdump")[-1].startswith("Todo.md | Ln 3"), True)
 
@@ -277,6 +279,62 @@ def test_tasks_not_saved(t):
     t.check("ticked: the file not written under it", read(inbox), NOTES["Inbox.md"])
     b("key:Escape;save;settle")
     t.check("saved with the rest", read(inbox), "- [ ] Typed due:2001-01-01\n- [x] Return the parser book\n")
+
+
+def test_tasks_repeat(t):
+    # One that repeats, ticked: moved on in its note, and shown ticked where
+    # it was until the tab is shown again; the same key puts it back.
+    d = setup(t)
+    todo, inbox = os.path.join(d, "Todo.md"), os.path.join(d, "Inbox.md")
+    today = datetime.date.today()
+    day = lambda n: (today + datetime.timedelta(days=n)).isoformat()
+    text = "- [ ] Scales every:day due:%s streak:4\n- [ ] Water after:3days due:%s\n" % (day(0), day(-9))
+    with open(todo, "w") as f:
+        f.write(text)
+    b = window(t, d)
+    rows = lambda script="": said(b(script + "noteswait;frame;notesdump:tasks"))[-1]
+    book = "No due date 1 | [ ] Return the parser book @Inbox.md:1"
+    t.check("under their days, how the one chosen repeats", rows("command:Show the open tasks in notes…;"), "Overdue 1 | >[ ] Water @Todo.md:2 | Today 1 | [ ] Scales @Todo.md:1 | %s | (Repeats 3 days after it is done)" % book)
+    ticked = rows("key:Space;")
+    now = read(todo)
+    if day(0) != datetime.date.today().isoformat():  # (not over midnight)
+        return
+    t.check("ticked where it was, with the day it comes back", ticked.split(" | ")[:2], ["Overdue 0", ">[x] Water @Todo.md:2 again " + day(3)])
+    t.check("moved on in its note, from today", now, text.replace("due:" + day(-9), "due:%s done:%s" % (day(3), day(0))))
+    t.check("the same key: as it was", (rows("key:Space;").split(" | ")[1], read(todo)), (">[ ] Water @Todo.md:2", text))
+    out = b("key:Down;key:Space;noteswait;frame;toastdump")
+    t.check("a habit: counted", read(todo).splitlines()[0], "- [ ] Scales every:day due:%s streak:5 done:%s" % (day(1), day(0)))
+    t.check("and said", any("5 in a row" in l for l in out), True)
+    t.check("shown again: on its next day", "Next 7 days 1 | [ ] Scales @Todo.md:1 |" in rows("command:Show Files;command:Show the open tasks in notes…;").replace(">", ""), True)
+
+    # From the note itself, as one change; and in a tab not saved.
+    b("open:%s;settle:5000;frame;lua:blit.set_cursor(1, 8);command:Tick the task on this line;frame" % inbox)
+    t.check("an ordinary one ticked in its text", b("save;settle") is not None and read(inbox), "- [x] Return the parser book\n")
+    b("open:%s;settle:5000;frame;lua:blit.set_cursor(2, 1);command:Tick the task on this line;frame;save;settle" % todo)
+    t.check("one that repeats, moved on", read(todo).splitlines()[1], "- [ ] Water after:3days due:%s done:%s" % (day(3), day(0)))
+    b("command:Undo;save;settle")
+    t.check("undone in one step", read(todo).splitlines()[1], text.splitlines()[1])
+
+
+def test_tasks_wait(t):
+    # One that needs another is not listed until that one is done; a loop is
+    # said; efforts are added up by when tasks are due, by day and by note.
+    d = setup(t)
+    with open(os.path.join(d, "Compilers.md"), "w") as f:
+        f.write("- [ ] Write the lexer id:lexer effort:2h due:2999-01-01\n- [ ] Write the parser needs:lexer effort:1h30m\n")
+    with open(os.path.join(d, "Lab.md"), "w") as f:
+        f.write("- [ ] Wire it id:wire needs:test\n- [ ] Test it id:test needs:wire\n- [ ] Report needs:reprot effort:45m due:2999-01-01\n")
+    b = window(t, d)
+    rows = lambda script="": said(b(script + "noteswait;frame;notesdump:tasks"))[-1]
+    lexer, parser, book, report = "[ ] Write the lexer @Compilers.md:1", "[ ] Write the parser @Compilers.md:2", "[ ] Return the parser book @Inbox.md:1", "[ ] Report @Lab.md:3"
+    loop = "In a loop 2 | >[ ] Wire it @Lab.md:1 | [ ] Test it @Lab.md:2"
+    said_loop = "(In a loop: wire needs test needs wire)"
+    t.check("a loop first, and said; what waits not there", rows("command:Show the open tasks in notes…;"), " | ".join([loop, "Later 2 2h 45m", lexer, report, "No due date 1", book, said_loop]))
+    t.check("an id no task has: said", rows("key:Down;key:Down;key:Down;").endswith("(No task has id:reprot)"), True)
+    t.check("w: those that wait too", rows("key:Home;key:w;"), " | ".join([loop, "Later 2 2h 45m", lexer, report, "No due date 1", book, "Waiting 1 1h 30m", parser, said_loop]))
+    t.check("h: a heading a day", "Tue Jan 1 2999 2 2h 45m | " + lexer in rows("key:h;"), True)
+    t.check("h: a heading a note", rows("key:h;"), " | ".join([loop, "Compilers 2 3h 30m", lexer, parser, "Inbox 1", book, "Lab 1 45m", report, said_loop]))
+    t.check("done: what waited for it is there", rows("key:w;key:h;key:Down;key:Down;key:Space;"), " | ".join([loop.replace(">", ""), "Later 1 45m", ">" + lexer.replace("[ ]", "[x]"), report, "No due date 2 1h 30m", parser, book]))
 
 
 def test_daily(t):

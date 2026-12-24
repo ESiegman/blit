@@ -321,6 +321,7 @@ target_sources(blit PRIVATE
   notemd.cpp
   notesdb.cpp
   notesindex.cpp
+  noterepeat.cpp
   notetasks.cpp
   notetemplate.cpp
   notify.cpp

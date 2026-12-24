@@ -148,15 +148,96 @@ its note and its day.
 |---|---|
 | `Space` or `x` | Tick the task, or take its tick away (a click on its circle does too) |
 | `Enter` | Open its note at the task (a double click does too) |
+| `h` | Change the headings: by when tasks are due, one for each day, one for each note |
+| `w` | List the tasks that wait for others too, or hide them again |
 | `d` | List those done too, or hide them again |
 
 Ticking a task changes its `[ ]` to `[x]` in its note and nothing else
-there. It stays in the tab, ticked, until the tab is shown again. If the
+there ([one that repeats](#tasks-that-repeat-and-habits) moves on instead). It stays in the tab, ticked, until the tab is shown again. If the
 note is open with changes not saved, the tick is put in its tab, to be saved
 with them, and the Tasks tab shows its tasks as they are there.
 
+In a note, **Tick the task on this line** (`\Nx`) does the same to the task
+the cursor is on, as one change to undo.
+
+These words in a task's line say more of it, in any order. The lists leave
+them out of its text.
+
+| Written | It says |
+|---|---|
+| `due:2026-01-20` | The day it is due |
+| `every:week`, `after:week` | [It repeats](#tasks-that-repeat-and-habits), from the day it was due or the day it was done |
+| `streak:0` | It is a [habit](#tasks-that-repeat-and-habits): count how many times in a row it is done |
+| `id:lexer`, `needs:lexer` | What other tasks call it, and [what has to be done first](#tasks-that-wait-for-others) |
+| `effort:1h30m` | [How long it will take](#effort): `45m`, `2h`, `1.5h` |
+
 In a code window the command lists the open tasks to choose from, those due
-first at the top, with what is overdue marked. Enter goes to the task.
+first at the top, with what is overdue marked, and without those that wait
+for others. Enter goes to the task.
+
+### Tasks that repeat, and habits
+
+```markdown
+- [ ] Pay the rent every:month due:2026-01-31
+- [ ] Water the plants after:10days
+- [ ] Practise scales every:day streak:0
+```
+
+`every:` counts from the day the task was due, `after:` from the day it is
+done. Either takes `day`, `week`, `month` or `year`, or a number of them
+(`every:2weeks`). `every:` also takes days of the week (`every:mon,thu`) and
+`every:weekday`, Monday to Friday.
+
+Ticking one does not finish it: its line gets the next day it is due and the
+day it was done, and its box stays empty.
+
+```markdown
+- [ ] Pay the rent every:month@31 due:2026-02-28 done:2026-01-31
+```
+
+In the Tasks tab it stays where it was, ticked, with the day it comes back.
+`Space` again puts its line back as it was.
+
+- **A short month** takes its last day. `@31`, which blit adds then, keeps the
+  day that was meant, so the rent is due on March 31 after February 28. A
+  yearly task on February 29 is on the 28th until the next leap year.
+- **Done late**, an `every:` task goes on to its first day after today: the
+  ones missed are passed over. **Done early**, it goes on to the one after.
+- **With no** `due:`, it gets one the first time it is ticked.
+- **To end one**, type the `x` in its box yourself, or take its `every:` out.
+
+A task with `streak:` is a habit. Each tick on or before its day adds one,
+and the tab shows it (`12 in a row`). Once its day has passed with it not done, the
+next tick starts again from 1.
+
+### Tasks that wait for others
+
+```markdown
+- [ ] Write the lexer id:lexer
+- [ ] Write the parser id:parser needs:lexer
+- [ ] Hand it in needs:lexer,parser
+```
+
+A task with `needs:` is not listed until every task it names is done. The
+tab's first line says how many are waiting, and `w` lists them. What the
+chosen one waits for is said above the keys.
+
+An id is looked for in the same note first, then in all of them; if several
+tasks elsewhere have it, all of them have to be done. Capitals make no
+difference. A repeating task counts as done from the day it is done until it
+is due again.
+
+Tasks that need each other in a loop could never be listed. They are at the
+top instead, under **In a loop**, with the loop written out for the chosen one
+(`lexer needs parser needs lexer`). An id that no task has holds nothing
+back: the task is listed, and marked, with the id that was not found.
+
+### Effort
+
+Each heading in the tab adds up the `effort:` of the open tasks under it, so
+`h` gives the total for each day or for each note. The tab's first line has
+the total of them all, without those that wait: they are in the totals of the
+headings only while `w` lists them.
 
 ## Links between notes
 
@@ -236,7 +317,7 @@ Markdown, and in it:
 | `[text](classes/Compilers.md)` | Markdown's own link does the same |
 | `![[parse-tree.png]]`, `![[parse-tree.png\|480]]` | A picture, and one 480 wide |
 | `#algebra`, `#math/algebra` | A tag, and one nested in `math` |
-| `- [ ] Read chapter 4 due:2026-01-20` | A task, and the day it is due; `- [x]` is done |
+| `- [ ] Read chapter 4 due:2026-01-20` | A task, and the day it is due; `- [x]` is done ([more a task can say](#tasks)) |
 | `$x^2$`, `$$ ... $$` | [Math](files.md#markdown-preview) in a line, and on lines of its own: drawn in the preview, and in a box when the mouse rests on it (or `K`) |
 | `> [!definition] Group` | A callout, up to where the quote ends; `[!definition]-` starts shut |
 | ```` ```python ```` ... ```` ``` ```` | A cell: code, with its language after the fence |
