@@ -93,15 +93,15 @@ namespace {
 // The module a Python import the server could not resolve names
 // (pyright's and basedpyright's reportMissingImports and
 // reportMissingModuleSource, pylint's import-error through pylsp, mypy's
-// import-not-found), its top package ("yaml" of "yaml.loader"); "" for any
+// and ty's import-not-found), its top package ("yaml" of "yaml.loader"); "" for any
 // other problem. Its package is offered as a fix: "Add the import's package
 // to the project" (apppytools.cpp).
 std::string missing_import(const Diagnostic& x) {
-    static constexpr std::string_view kCodes[] = {"reportMissingImports", "reportMissingModuleSource", "import-error", "E0401", "import-not-found", "import-untyped"};
-    static constexpr std::string_view kSaid[] = {"could not be resolved", "Unable to import", "No module named", "Cannot find implementation or library stub"};
+    static constexpr std::string_view kCodes[] = {"reportMissingImports", "reportMissingModuleSource", "import-error", "E0401", "import-not-found", "import-untyped", "unresolved-import"};
+    static constexpr std::string_view kSaid[] = {"could not be resolved", "Unable to import", "No module named", "Cannot find implementation or library stub", "Cannot resolve imported module"};
     const bool code = std::ranges::find(kCodes, std::string_view(x.code)) != std::end(kCodes);
     if (!code && std::ranges::none_of(kSaid, [&](std::string_view s) { return x.message.find(s) != std::string::npos; })) return {};
-    const size_t q = x.message.find_first_of("\"'");
+    const size_t q = x.message.find_first_of("\"'`");
     if (q == std::string::npos) return {};
     const size_t e = x.message.find(x.message[q], q + 1);
     std::string m = x.message.substr(q + 1, e == std::string::npos ? std::string::npos : e - q - 1);
@@ -1005,6 +1005,7 @@ void LspFeature::sync_lsp() {
     if (a.refs_picker && !status_.find_open()) a.refs_picker = false;  // (chosen from, or shut)
     if (status_.find_open() && !a.refs_picker) a.refs_live = false;     // another list in the box: F4 is its
     const u32 news = lsp_->poll();
+    for (const auto& [shown, root] : lsp_->take_outdated()) lsp_restart_server(shown, root, false);
     if (!news) return;
     if (news & Lsp::kState) {
         const bool was = status_.answering(false);  // (what the servers say by themselves; what was asked of them, below)
@@ -4941,7 +4942,7 @@ std::string LspFeature::hier_dump() {
 // lsp.reference_counts is set on.
 static bool references_unindexed(const std::string& server) {
     const std::string name = server.substr(0, server.find('@'));
-    return name == "pyright" || name == "basedpyright" || name == "pylsp" || name == "jedi" || name == "jedi-language-server";
+    return name == "pyright" || name == "basedpyright" || name == "ty" || name == "pylsp" || name == "jedi" || name == "jedi-language-server";
 }
 
 // After each definition on show in the split in front (a function, a
@@ -5480,13 +5481,13 @@ void LspFeature::lsp_restart_one() {
     status_.notify(name.empty() ? "No language server for this file" : name + " started again", name.empty() ? 1 : 0);
 }
 
-void LspFeature::lsp_restart_server(const std::string& shown, const std::string& root) {
+void LspFeature::lsp_restart_server(const std::string& shown, const std::string& root, bool say) {
     stop_lsp(true);
     const bool any = lsp_->restart_server(shown, root);
     assist_->tried.clear();
     lsp_->forgive_cells();
     start_lsp();
-    if (any) status_.notify(shown + " started again");
+    if (any && say) status_.notify(shown + " started again");
 }
 
 // A click on the status bar's "clangd (stopped)": start it again, its log,

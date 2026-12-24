@@ -16,6 +16,7 @@
 #include <vector>
 
 #include "fsio.hpp"
+#include "importtime.hpp"
 #include "json.hpp"
 #include "ninjalog.hpp"
 #include "profile.hpp"
@@ -1298,6 +1299,12 @@ bool read_profile_file(const std::string& path, std::stop_token stop, Profile* o
         return true;
     }
     const std::string_view t = trim(text);
+    // Python's -X importtime, kept in a file: each module's import.
+    if (is_importtime(t)) {
+        const bool ok = parse_importtime(t, out, nullptr, why);
+        if (ok && out->program.empty()) out->program = std::string(base_of(path));
+        return ok;
+    }
     // Valgrind's: massif's heap snapshots, callgrind's call graph.
     if (t.starts_with("desc:") && t.find("\nsnapshot=") != std::string_view::npos) {
         const bool ok = parse_massif(t, out, why);

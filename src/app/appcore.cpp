@@ -120,6 +120,7 @@
 #include "appcrash.hpp"
 #include "appblitcrash.hpp"
 #include "appdevdocs.hpp"
+#include "apppyenv.hpp"
 #include "apppyimports.hpp"
 #include "appregexengines.hpp"
 #include "appeditorconfig.hpp"
@@ -2351,6 +2352,7 @@ struct App::Features {
     ConceptFeature concept_failures{core, core, core, core, core, core};
     SigSyncFeature signatures{core, core, core, core, core, core, core, core};
     EditorConfigFeature editorconfig{core, core};
+    PyEnvFeature py_env{core, core, core, core, core, core, core};
     PyImportsFeature py_imports{core, core, core, core, core, core};
     RegexEnginesFeature regex_engines{core, core, core, core, core, core, core};
     DevDocsFeature dev_docs{core, core, core};
@@ -2580,6 +2582,7 @@ SqlFeature& App::sql() { return features().sql; }
 SigSyncFeature& App::signatures() { return features().signatures; }
 SpeedFeature& App::speed() { return features().speed; }
 EditorConfigFeature& App::editorconfig() { return features().editorconfig; }
+PyEnvFeature& App::py_env() { return features().py_env; }
 PyImportsFeature& App::py_imports() { return features().py_imports; }
 RegexEnginesFeature& App::regex_engines() { return features().regex_engines; }
 DevDocsFeature& App::dev_docs() { return features().dev_docs; }

@@ -380,11 +380,12 @@ int App::run(const Options& opt) {
                                               ? ("no grammar installed for " + lang + "; `blit --install-grammar " + lang + "` gets it").c_str()
                                               : ("no grammar installed for " + lang).c_str());
         std::string program;
-        const std::vector<LspServer> servers = lsp_server_list(cfg_.lsp_servers);
+        std::vector<LspServer> servers = lsp_server_list(cfg_.lsp_servers);
         // (A JavaScript project's own programs before the PATH's, as the editor looks for them: applsp.cpp.)
         const std::string& file = pane_->doc->ed.path;
         std::string path = file.empty() || is_remote(file) ? std::string() : js_bin_path(file.substr(0, file.rfind('/') == std::string::npos ? 0 : file.rfind('/')));
         if (const char* rest = std::getenv("PATH"); !path.empty() && rest) path += std::string(":") + rest;
+        if (!file.empty() && !is_remote(file)) Lsp::configured_first(&servers, lsp_language(lang), parent_of(full_path(file)));
         const LspServer* server = cfg_.lsp && !file.empty() ? Lsp::pick(servers, lsp_language(lang), &program, path) : nullptr;
         std::printf("lsp         %s\n", server             ? (server->name + "  (" + program + ")").c_str()
                                         : !cfg_.lsp          ? "off"

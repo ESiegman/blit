@@ -4,14 +4,14 @@ One Python per project (uv, `.venv`, conda, or one you choose) runs everything: 
 
 **Out of the box**, with Python (or uv) installed: the project's Python
 is found, and the console, Plots tab and notebooks use it. pyright or
-basedpyright, Ruff, pytest and debugpy, where the project's Python has
+basedpyright, ty, Ruff, pytest and debugpy, where the project's Python has
 them, give the language server, lint, the Tests tab and F5. A missing one
 is named, with an Install button.
 
 On this page:
 
 - [The project's Python](#the-projects-python)
-- [The project's packages](#the-projects-packages)
+- [The project's packages](#the-projects-packages): [Checking the environment](#checking-the-environment) · [What an import costs](#what-an-import-costs) · [Type checking](#type-checking)
 - [The Python console](#the-python-console)
 - [The Plots tab](#the-plots-tab): [Data tips](#data-tips)
 - [Debugging and profiling](#debugging-and-profiling)
@@ -22,8 +22,10 @@ On this page:
 Each project has one Python, which everything that runs Python takes: the
 Python console, the debugger's debugpy, a notebook's kernel, pytest and
 coverage.py in the Tests tab, and the language server (pyright's and
-basedpyright's `python.pythonPath`, pylsp's jedi environment; a setting of
-your own for the server that names one wins). A folder in the project
+basedpyright's `python.pythonPath`, pylsp's jedi environment, ty's
+`environment.python`; a setting of
+your own for the server that names one wins; ty reads it only as it
+starts, so another Python starts it again). A folder in the project
 with its own `pyproject.toml`, `.venv`, `venv` or `uv.lock` is a
 subproject with a Python of its own: a file takes the nearest one at or
 above its folder. The Python is, first to last:
@@ -101,7 +103,7 @@ These are in the `\` leader's **y** (python) group and the command palette:
   and the project's Python is looked for again after it. It is offered as
   a fix too: on a line whose import the language server could not resolve
   (pyright's and basedpyright's `reportMissingImports`, pylint's
-  `import-error` through pylsp, mypy's `import-not-found`), the line has
+  `import-error` through pylsp, mypy's and ty's `import-not-found`), the line has
   the fix mark in the gutter and Option+Enter's actions start with "Add
   the import's package to the project (yaml)".
 - **Build the Python package** (`\` y b) runs `uv build` for a uv project,
@@ -143,6 +145,68 @@ These are in the `\` leader's **y** (python) group and the command palette:
   (a link to it) and each group, named groups by name. A pattern that does
   not compile says why, with a caret at the place. PCRE2, RE2, JavaScript's
   and Rust's engines can be [tried beside it](files.md#a-regular-expression-in-each-engine).
+
+### Checking the environment
+
+**Check the Python environment** (`\` y e) looks over what the project's
+Python has installed and names what cannot work, on a page, each with the
+file that shows it and the command that puts it right (uv's in an
+environment uv made, else pip's). The faults are in Problems too. It looks
+for:
+
+- **Packages built for another Python or system**: a wheel whose tags this
+  Python does not take (CPython 3.11's under 3.12, an x86-64 one on an ARM
+  machine, one that needs a later glibc or macOS, one with the GIL under a
+  free-threaded Python), compiled modules it cannot load, a library for
+  another processor, a package whose `Requires-Python` leaves this version
+  out, and packages left behind in `lib/python3.11` when the environment's
+  Python became 3.12.
+- **Modules that hide others**: a `random.py` or `yaml.py` of the project's
+  that an import finds before Python's own or an installed package's. The
+  folders looked in are those a program or a test is run from (the
+  project's, `src`, one with a script, a `test_*.py` or a `conftest.py` and
+  no `__init__.py`) and `PYTHONPATH`'s. Also two packages that each write
+  the same file (`opencv-python` and `opencv-python-headless`), and, on the
+  page only, installed modules Python's own come before.
+- **Editable installs that point at the wrong place**: the source moved or
+  deleted, another copy of the project than the one open (a second
+  worktree), a folder that is now another project, or a `.pth` file or
+  setuptools finder that leads elsewhere than the install says.
+- **A virtual environment whose Python is gone**: `.venv` or `venv` made
+  from an interpreter since removed, for which another Python is used.
+
+Nothing is changed or fetched, and nothing of the project's is run. For a
+project on another machine it is that machine's environment that is
+checked.
+
+### What an import costs
+
+**Time a Python import…** (`\` y t) asks for a module or a `.py` file (the
+one the cursor's line imports is offered, else the file in front), imports
+it in a new process with `python -X importtime`, and opens the times as a
+profile: a flame graph of each module under the one that imported it first,
+with bottom-up, callers and Compare as for any
+[profile](debug-and-profile.md#profiling). What Python imports to start
+itself is under a frame of its own. The module's code runs, as in any
+import; a file runs without being `__main__`. An import that fails part way
+says why, and shows what it had imported. Output of `python -X importtime`
+kept in a file opens with "Open a profile…".
+
+### Type checking
+
+[ty](https://docs.astral.sh/ty/), pyright, basedpyright and pylsp each serve
+as a Python file's language server, with its type errors as you type: the
+first installed, or the one the project is set up for (a `ty.toml` or
+`[tool.ty]`; a `pyrightconfig.json`, `[tool.pyright]` or
+`[tool.basedpyright]`). See [Language servers](code.md#language-servers).
+
+**Check the project's types** (`\` y T) runs a checker over the whole
+project as a task in the Build tab, its errors in Problems: ty, mypy,
+basedpyright or pyright, the one the project is set up for (for mypy a
+`mypy.ini`, `[tool.mypy]`, or `[mypy]` in `setup.cfg`), else the first of
+those installed beside the project's Python or on the PATH. It is given the
+project's Python. mypy checks the files its settings name, else the whole
+folder.
 
 ## The Python console
 

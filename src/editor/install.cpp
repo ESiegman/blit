@@ -103,6 +103,8 @@ const std::vector<Recipe>& recipes() {
         {"basedpyright-langserver", {{"uv", "basedpyright"}, {"brew", "basedpyright"}}},
         {"pyright", {{"uv", "pyright"}, {"pacman", "pyright"}, {"brew", "pyright"}, {"port", "pyright"}}},
         {"pyright-langserver", {{"uv", "pyright"}, {"pacman", "pyright"}, {"brew", "pyright"}, {"port", "pyright"}}},
+        {"ty", {{"uv", "ty"}, {"pacman", "ty"}, {"brew", "ty"}}},
+        {"mypy", {{"uv", "mypy"}, {"pacman", "mypy"}, {"apt", "mypy"}, {"dnf", "python3-mypy"}, {"brew", "mypy"}}},
         {"ruff", {{"uv", "ruff"}, {"pacman", "ruff"}, {"dnf", "ruff"}, {"apk", "ruff"}, {"brew", "ruff"}}},
         {"esptool", {{"uv", "esptool"}, {"pacman", "esptool"}, {"apt", "esptool"}, {"dnf", "esptool"}, {"apk", "esptool"}, {"brew", "esptool"}, {"port", "esptool"}}},
         {"esptool.py", {{"uv", "esptool"}, {"pacman", "esptool"}, {"apt", "esptool"}, {"dnf", "esptool"}, {"apk", "esptool"}, {"brew", "esptool"}, {"port", "esptool"}}},

@@ -164,6 +164,14 @@ struct LspServer {
     // one is passed over, as if it were not installed.)
     std::string package = {};
     int package_major = 0;
+    // (Blit's own, not a setting: what in a folder says that its project uses
+    // this server's checker, a file ("ty.toml") or a table of one
+    // ("pyproject.toml:[tool.ty]"): of those installed, it is then the first.)
+    std::vector<std::string> configured_by = {};
+    // (Blit's own, not a setting: it asks for its settings as it starts and
+    // never again. The project's Python, found later or changed, starts it
+    // again.)
+    bool settings_once = false;
     bool operator==(const LspServer&) const = default;
 };
 

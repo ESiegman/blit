@@ -452,6 +452,7 @@ the editor (blit), but App: the engines, models and views its features use, the 
 - `hwtests.cpp, hwtests.hpp`: Hardware tests: Lua files named *.hw.lua whose tests (blit.hardware.test) flash a board, stimulate it, measure it and check what came.
 - `ila.cpp, ila.hpp`: An ILA (Vivado's Integrated Logic Analyzer) as the ILA tab shows it
 - `imagetabs.cpp, imagetabs.hpp`: The image tabs: each a picture in a tab of its own (imagetabs.cpp), its picture the store's (picturestore.hpp).
+- `importtime.cpp, importtime.hpp`: How long a Python program's imports take ("Time a Python import…", apppyenv.cpp)
 - `insnheader.cpp`: The header a program includes to use the project's custom instructions (custominsn.hpp's insn_header)
 - `insnuse.cpp, insnuse.hpp`: Where a built program uses the project's custom instructions (custominsn.hpp)
 - `inspect.cpp, inspect.hpp`: The inspector (milestone 9)
@@ -640,6 +641,7 @@ the editor (blit), but App: the engines, models and views its features use, the 
 - `psinit.cpp, psinit.hpp`: A Zynq-7000's processor system set up by gdb
 - `pyasync.cpp, pyasync.hpp`: A running Python program's asyncio tasks, as Python 3.14's `python -m asyncio pstree PID` prints them (read from the process without running anything in it)
 - `pydeps.cpp, pydeps.hpp`: What a Python project depends on, read from its files (apppytools.cpp shows it)
+- `pyenvcheck.cpp, pyenvcheck.hpp`: What is wrong with a Python environment ("Check the Python environment", apppyenv.cpp)
 - `pyimportgraph.cpp, pyimportgraph.hpp`: A Python project's import graph (pydeps' picture, import-linter's contracts)
 - `pyimports.cpp, pyimports.hpp`: A Python module renamed (or moved)
 - `pyvalue.hpp`: Python that writes a value as a table's CSV, for blit's own questions of a Python that is not its notebook kernel
@@ -798,6 +800,7 @@ the editor (blit), but App: the engines, models and views its features use, the 
 - `triton.cpp, triton.hpp`: Triton's compiled kernels, as its cache keeps them ($TRITON_CACHE_DIR, else ~/.triton/cache)
 - `trust.cpp, trust.hpp`: Folders trusted to run their own files
 - `trustzone.cpp, trustzone.hpp`: Armv8-M TrustZone's two images (STM32L5, U5, H5; RP2350's Arm cores), checked against each other
+- `typecheck.cpp, typecheck.hpp`: Python's type checkers ("Check the project's types", apppyenv.cpp)
 - `uipaint.cpp, uipaint.hpp`: The chrome's own painter
 - `ulp.cpp, ulp.hpp`: An ESP-IDF project's ULP programs (the ESP32's FSM coprocessor, the S2's and S3's ULP RISC-V, the C6's, C5's and P4's LP core), as its build left them
 - `usbdesc.cpp, usbdesc.hpp`: A USB device's descriptors (appusbdesc.cpp)
@@ -1071,6 +1074,7 @@ the editor (blit): App and its features (app*.cpp, one file per feature), and ma
 - `appprov.cpp`: Where a file came from (after noWorkflow: Murta et al., IPAW 2014)
 - `apppyasync.cpp, apppyasync.hpp`: "Show a Python program's asyncio tasks…" (apppyasync.cpp)
 - `apppyconsole.cpp, apppyconsole.hpp`: "Show the Python console's variables" (apppyconsole.cpp)
+- `apppyenv.cpp, apppyenv.hpp`: "Check the Python environment" (pyenvcheck.hpp), "Time a Python import…" (importtime.hpp) and "Check the project's types" (typecheck.hpp) (apppyenv.cpp)
 - `apppyimports.cpp, apppyimports.hpp`: "Show the Python import graph" and "Try a regular expression (Python's re)…" (apppyimports.cpp)
 - `apppython.cpp, apppython.hpp`: The project's Python (apppython.cpp)
 - `apppytools.cpp, apppytools.hpp`: The Python project's tools (its packages, its builds and wheels, a notebook's outputs kept out of commits), Valgrind's memcheck, and a commit its pre-commit...

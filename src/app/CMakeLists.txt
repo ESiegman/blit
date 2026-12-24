@@ -227,6 +227,7 @@ add_executable(blit
   appruns.cpp
   apppyasync.cpp
   apppyconsole.cpp
+  apppyenv.cpp
   apppyimports.cpp
   appregexengines.cpp
   apppython.cpp

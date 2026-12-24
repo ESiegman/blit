@@ -178,6 +178,7 @@ class SigSyncFeature;
 class SpeedFeature;
 class SqlFeature;
 class EditorConfigFeature;
+class PyEnvFeature;
 class PyImportsFeature;
 class RegexEnginesFeature;
 class DevDocsFeature;
@@ -2145,6 +2146,7 @@ private:
     SpeedFeature& speed();  // slow loops and shared cache lines, marked (appspeed.cpp)
     SqlFeature& sql();            // (appsql.hpp: .sql files run on their databases, checked and completed)
     EditorConfigFeature& editorconfig();
+    PyEnvFeature& py_env();
     PyImportsFeature& py_imports();
     RegexEnginesFeature& regex_engines();  // (not regexengines.hpp's: the command that tries them)
     DevDocsFeature& dev_docs();
