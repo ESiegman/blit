@@ -45,6 +45,8 @@ BLIT_COMMANDS(Matlab, 2300) {
     cmds.own("Install a MATLAB toolbox\xE2\x80\xA6", {}, [this] { matlab_tools().toolbox_install(); }).needs |= kNeedMatlab;
     cmds.own("Show the Simulink model", {}, [this] { slx().show(); }).needs |= kNeedMatlab;
     cmds.own("Run the Simulink model (sim)", {}, [this] { slx().run(); }).needs |= kNeedMatlab;
+    cmds.own("Compare fixed point with floating point\xE2\x80\xA6", {}, [this] { slx().compare(); }).needs |= kNeedMatlab;
+    cmds.own("Go to the generated code, or back to its source", {}, [this] { slx().go(); });
     cmds.own("Plot a system's step, Bode and pole-zero\xE2\x80\xA6", {}, [this] { matlab().viewer(0); }).needs |= kNeedMatlab;
     cmds.own("Plot a filter's response or a signal's spectrum\xE2\x80\xA6", {}, [this] { matlab().viewer(1); }).needs |= kNeedMatlab;
 }

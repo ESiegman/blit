@@ -1,7 +1,8 @@
 #pragma once
 // A small XML tree: elements, their text and attributes, as an SVD file and
 // a CMSIS-Pack's index and description need (svd.cpp, packs.cpp). No DTDs,
-// no entities but the five XML has; a namespace's prefix left off a name.
+// no entities but the five XML has and characters by number (&#10;); a
+// namespace's prefix left off a name.
 #include <memory>
 #include <string>
 #include <string_view>

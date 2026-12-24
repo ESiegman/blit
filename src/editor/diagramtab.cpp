@@ -4,6 +4,7 @@
 #include <cmath>
 #include <cstdio>
 
+#include "chart.hpp"
 #include "diagramlang.hpp"
 #include "sysblocks.hpp"
 
@@ -30,6 +31,47 @@ bool styled(std::string_view source) {
         return first.starts_with("graph") || first.starts_with("flowchart") || first.starts_with("statediagram") || first.starts_with("classdiagram");
     }
     return false;
+}
+
+// A part's plots, one under the other, each a chart in the size of its words.
+bool plots_draw(const std::vector<DiagramPlot>& plots, const DiagramStyle& st, Drawing* out, std::string* err) {
+    const float w = st.size * 64, h = st.size * 24, gap = st.size * 1.5f;
+    for (const DiagramPlot& p : plots) {
+        Chart c;
+        c.title = p.title, c.x.title = p.x, c.y.title = p.y;
+        for (const DiagramPlot::Line& l : p.lines) c.series.push_back({l.name, l.step ? ChartSeries::kStep : ChartSeries::kLine, l.x, l.y});
+        double x0 = 0, x1 = 0, y0 = 0, y1 = 0;
+        bool any = false;
+        for (const DiagramPlot::Line& l : p.lines)
+            for (size_t i = 0; i < std::min(l.x.size(), l.y.size()); ++i) {
+                if (!std::isfinite(l.x[i]) || !std::isfinite(l.y[i])) continue;
+                x0 = any ? std::min(x0, l.x[i]) : l.x[i], x1 = any ? std::max(x1, l.x[i]) : l.x[i];
+                y0 = any ? std::min(y0, l.y[i]) : l.y[i], y1 = any ? std::max(y1, l.y[i]) : l.y[i];
+                any = true;
+            }
+        for (const DiagramPlot::Rule& r : p.rules)
+            if (!r.upright) y0 = std::min(y0, r.at), y1 = std::max(y1, r.at);
+        if (y1 <= y0) y0 -= 1, y1 += 1;
+        if (x1 > x0) c.x.lo = x0, c.x.hi = x1;
+        const double room = (y1 - y0) * 0.06;
+        c.y.lo = y0 - room, c.y.hi = y1 + room;
+        for (const DiagramPlot::Rule& r : p.rules)
+            if (!r.upright && !r.name.empty() && r.at >= y1) c.y.hi = y1 + 3 * room;  // (its name is written over it)
+        for (const DiagramPlot::Rule& r : p.rules)
+            c.rules.push_back(r.upright ? ChartRule{r.at, c.y.lo, r.at, c.y.hi, r.name, kMdError, true, 0.9f} : ChartRule{x0, r.at, x1, r.at, r.name, kMdMuted, true, 1});
+        Drawing one;
+        ChartFrame frame;
+        std::string why;
+        if (!chart_layout(c, st, w, h, &one, &frame, &why)) {
+            *err = p.title + ": " + why;
+            continue;
+        }
+        const float y = out->h > 0 ? out->h + gap : 0;
+        shift(&one, 0, y);
+        for (DiagramItem& it : one.items) out->items.push_back(std::move(it));
+        out->w = std::max(out->w, w), out->h = y + h;
+    }
+    return out->h > 0;
 }
 
 }  // namespace
@@ -75,6 +117,9 @@ bool diagram_tab_draw(const DiagramPage& page, size_t part, int chosen, const Di
     bool drawn = false;
     if (!p) {
         why = "No diagram";
+    } else if (p->plots) {
+        drawn = plots_draw(*p->plots, st, &chart, &why);
+        if (!drawn && why.empty()) why = "Nothing to draw";
     } else if (p->source.empty()) {
         why = p->why.empty() ? std::string("Nothing to draw") : p->why;
     } else {

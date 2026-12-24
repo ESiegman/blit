@@ -380,6 +380,7 @@ the editor (blit), but App: the engines, models and views its features use, the 
 - `fft.cpp, fft.hpp`: The Fourier transform a spectrum is made with (a wave's, a tone's, an audio file's)
 - `filelist.cpp, filelist.hpp`: A Verilog/SystemVerilog file list (`.f`), as simulators and synthesis tools read one
 - `findbox.hpp`: The box that finds things (appfind.cpp draws it)
+- `fixcompare.cpp, fixcompare.hpp`: A run in fixed point compared with the same run in floating point, signal by signal
 - `flash.cpp, flash.hpp`: Flashing a board, and programming an FPGA
 - `flashfind.cpp, flashfind.hpp`: The flash layouts a project has (flashlayout.hpp), found where its build tools say them
 - `flashlayout.cpp, flashlayout.hpp`: What one flash will hold, as a plan of it
@@ -410,6 +411,7 @@ the editor (blit), but App: the engines, models and views its features use, the 
 - `fwlibs.cpp, fwlibs.hpp`: Firmware libraries and components (appfwlibs.cpp's "Add a library to the project…")
 - `fwpins.cpp, fwpins.hpp`: The pins a firmware's sources name
 - `gantt.cpp`: Gantt charts and timelines, laid out along time (a Gantt chart's tasks as bars against a date axis) or along a row of periods (a timeline's, each with its ev...
+- `gencode.cpp, gencode.hpp`: Generated C and HDL linked to what it was generated from
 - `ghactions.cpp, ghactions.hpp`: GitHub Actions workflows written here
 - `git.cpp, git.hpp`: Git, by running the `git` program.
 - `gitabsorb.cpp, gitabsorb.hpp`: Staged fixes put into the commits they belong to ("Git: Absorb staged fixes into their commits").
@@ -709,6 +711,8 @@ the editor (blit), but App: the engines, models and views its features use, the 
 - `slowbuild.cpp, slowbuild.hpp`: Why a build is slow, from what is known of it
 - `slurm.cpp, slurm.hpp`: Batch jobs: a scheduler's four calls (submit a script, list the jobs, cancel one, where its output goes), so that another scheduler (Flux) is one more class.
 - `slx.cpp, slx.hpp`: A Simulink model (.slx) read without Simulink
+- `slxflow.cpp, slxflow.hpp`: How the values of a Simulink model (slx.hpp) flow, worked out from the file as it is, without Simulink
+- `slxpage.cpp, slxpage.hpp`: A Simulink model's page (a diagram tab's: diagrampage.hpp).
 - `smp.cpp, smp.hpp`: SMP, the Simple Management Protocol (MCUmgr's) that updates a device which boots with MCUboot
 - `smpsession.cpp, smpsession.hpp`: A device updated over SMP (smp.hpp), one step after another
 - `snippet.cpp, snippet.hpp`: Snippets, as language servers write them (and as one's own are written in Lua)
@@ -1109,7 +1113,7 @@ the editor (blit): App and its features (app*.cpp, one file per feature), and ma
 - `appsimdebug.cpp, appsimdebug.hpp`: RTL and its testbench debugged line by line (appsimdebug.cpp, simdap.cpp)
 - `appslowbuild.cpp, appslowbuild.hpp`: "Find what makes the build slow" (appslowbuild.cpp)
 - `appslurm.cpp, appslurm.hpp`: Batch jobs: "Slurm: Submit the file as a job", the jobs submitted watched and listed in the Build tab, "Dump a batch job's GPU waves" (appslurm.cpp)
-- `appslx.cpp, appslx.hpp`: "Show the Simulink model" and "Run the Simulink model (sim)" (appslx.cpp)
+- `appslx.cpp, appslx.hpp`: Simulink models, and generated code (appslx.cpp)
 - `appsnippet.cpp, appsnippet.hpp`: Snippets (appsnippet.cpp)
 - `appsource.cpp`: What App keeps of a source file's tools outside the language servers (theirs are LspFeature's, applsp.cpp)
 - `appspeed.cpp, appspeed.hpp`: What holds a file's code back, marked at its lines (appspeed.cpp)

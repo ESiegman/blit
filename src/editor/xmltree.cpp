@@ -2,8 +2,29 @@
 #include "xmltree.hpp"
 
 #include <cctype>
+#include <charconv>
+#include <cstdint>
 
 namespace blit {
+
+// The character a "&#10;" or "&#xA;" at the start of `s` names, put after
+// `o` as UTF-8; how long it is, or 0 for none.
+static size_t numbered(std::string_view s, std::string& o) {
+    if (!s.starts_with("&#")) return 0;
+    const bool hex = s.size() > 2 && (s[2] == 'x' || s[2] == 'X');
+    const char *b = s.data() + (hex ? 3 : 2), *e = s.data() + s.size();
+    uint32_t c = 0;
+    const auto [p, ec] = std::from_chars(b, e, c, hex ? 16 : 10);
+    if (ec != std::errc() || p == e || *p != ';' || !c || c > 0x10FFFF || (c >= 0xD800 && c < 0xE000)) return 0;
+    if (c < 0x80) {
+        o += char(c);
+    } else {
+        const int more = c < 0x800 ? 1 : c < 0x10000 ? 2 : 3;
+        o += char(((0xFF80 >> more) & 0xFF) | (c >> (6 * more)));
+        for (int k = more - 1; k >= 0; --k) o += char(0x80 | ((c >> (6 * k)) & 0x3F));
+    }
+    return size_t(p + 1 - s.data());
+}
 
 std::string xml_unescape(std::string_view s) {
     std::string o;
@@ -13,6 +34,10 @@ std::string xml_unescape(std::string_view s) {
             continue;
         }
         static const std::pair<std::string_view, char> kE[] = {{"&lt;", '<'}, {"&gt;", '>'}, {"&amp;", '&'}, {"&quot;", '"'}, {"&apos;", '\''}};
+        if (const size_t n = numbered(s.substr(i), o)) {
+            i += n - 1;
+            continue;
+        }
         bool took = false;
         for (const auto& [e, c] : kE)
             if (s.substr(i).starts_with(e)) {

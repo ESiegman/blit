@@ -855,6 +855,8 @@ std::vector<Leaf> leader_tree() {
     cmd("mI", "install toolbox\xE2\x80\xA6", "Install a MATLAB toolbox\xE2\x80\xA6");
     cmd("mk", "simulink model", "Show the Simulink model");
     cmd("mK", "simulink run (sim)", "Run the Simulink model (sim)");
+    cmd("mq", "fixed against floating\xE2\x80\xA6", "Compare fixed point with floating point\xE2\x80\xA6");
+    cmd("mG", "generated code / back", "Go to the generated code, or back to its source");
     cmd("mt", "system plots\xE2\x80\xA6", "Plot a system's step, Bode and pole-zero\xE2\x80\xA6");
     cmd("mf", "filter / spectrum\xE2\x80\xA6", "Plot a filter's response or a signal's spectrum\xE2\x80\xA6");
     cmd("mM", "debug MEX", "Debug the MEX file in MATLAB");
