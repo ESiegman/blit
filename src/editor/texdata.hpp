@@ -32,6 +32,7 @@ bool texture_read_hdr(std::string_view bytes, TextureData* out, std::string* why
 bool texture_read_npy(std::string_view bytes, TextureData* out, std::string* why);
 bool texture_read_exr(std::string_view bytes, TextureData* out, std::string* why);  // (OpenEXR, third_party/openexr)
 bool texture_read_png(std::string_view bytes, TextureData* out, std::string* why);  // any PNG, 16-bit kept
+std::string texture_write_npy(const TextureData& t);  // its values as a NumPy array (h, w, channels), float32
 // By the file's name (.pfm, .hdr, .npy, .exr, .png).
 bool texture_read(const std::string& name, std::string_view bytes, TextureData* out, std::string* why);
 bool texture_path(std::string_view path);    // a file these read, and only these (not .png: the picture tab's, unless deep)

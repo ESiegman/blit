@@ -703,6 +703,7 @@ bool gfx_read_file(const std::string& path, GfxCapture* out, std::string* why, s
     std::string bytes;
     if (!fs_read_whole(path, &bytes, why, kGfxMost, stop)) return false;
     if (gfx_is_rdc(bytes)) return gfx_read_rdc(bytes, out, why, stop);
+    if (const size_t from = bytes.find_first_not_of(" \t\r\n\xEF\xBB\xBF"); from == std::string::npos || bytes[from] != '<') return *why = "it is not a RenderDoc capture", false;
     std::string zip;
     if (path.ends_with(".zip.xml")) {
         std::string none;

@@ -4,7 +4,7 @@
 A capture (.rdc) holds each call's parameters one after another with no names,
 kinds or sizes. RenderDoc's own source says what they are, in the functions
 that write them, so this reads those (and the APIs' headers) and writes them
-down as data, which gfxcalls.cpp reads captures by:
+down as data, which gfxcapture.cpp reads captures by:
 
     generate.py RENDERDOC_SOURCE [--learn CAPTURE.zip.xml ...]
 

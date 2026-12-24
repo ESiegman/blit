@@ -492,6 +492,7 @@ bool gl_given(const GfxFrame& f, const GfxResource& r, GfxPictureAt* at, Texture
     if (bad_place(at, why)) return false;
     static constexpr std::string_view kFaces[] = {"POSITIVE_X", "NEGATIVE_X", "POSITIVE_Y", "NEGATIVE_Y", "POSITIVE_Z", "NEGATIVE_Z"};
     const int lw = at_level(w, at->level), lh = at_level(h, at->level);
+    if (static_cast<u64>(lw) * static_cast<u64>(lh) > 1u << 28) return *why = "no picture is " + std::to_string(lw) + " by " + std::to_string(lh), false;
     TextureData all;
     bool some = false;
     *why = "the program gave it nothing before the frame";

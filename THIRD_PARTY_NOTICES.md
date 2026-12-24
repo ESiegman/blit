@@ -41,6 +41,8 @@ the system has them, and are not carried either.
 | [slh-dsa.h](https://github.com/jedisct1/slh-dsa.h) | as in minisign 2.0 (jedisct1/minisign 3bbc582) | macOS and Linux (compiled in) |  | ISC License |
 | [bcdec](https://github.com/iOrange/bcdec) | 0.985 (commit 80859ed) | macOS and Linux (compiled in) |  | MIT License or the Unlicense (used here under the MIT License) |
 | [RenderDoc](https://renderdoc.org)'s call parameters | 1.47 | macOS and Linux (compiled in) |  | MIT License |
+| [tinygrad](https://github.com/tinygrad/tinygrad)'s AMD thread trace tokens | December 2026 | macOS and Linux (compiled in) |  | MIT License |
+| [Mesa](https://mesa3d.org)'s RGP file layouts | December 2026 | macOS and Linux (compiled in) |  | MIT License |
 | [Unicode](https://www.unicode.org)'s character names | 18.0.0 | macOS and Linux (compiled in) |  | Unicode License V3 |
 | [Nerd Fonts](https://www.nerdfonts.com)' icon names | 3.4.0 | macOS and Linux (compiled in) |  | MIT License |
 | [zlib](https://zlib.net) | 1.3.1 | the Linux agents (linked in, from Debian's in Docker's gcc:16) |  | zlib License |
@@ -1572,6 +1574,64 @@ Copyright (c) 2015-2026 Baldur Karlsson
 Copyright (c) 2014 Crytek
 
 Copyright (c) 1998-2018 [Third party code and tools](docs/credits_acknowledgements.rst)
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in
+all copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
+THE SOFTWARE.
+```
+
+## tinygrad
+
+https://github.com/tinygrad/tinygrad, the MIT License. src/editor/sqtt.cpp's
+tables of an AMD GPU's thread trace tokens are after its
+tinygrad/renderer/amd/sqtt.py, and the traces in tests/graphics/kernel-*.rgp
+are from its extra/sqtt/examples.
+
+```
+Copyright (c) 2024, the tiny corp
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in
+all copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
+THE SOFTWARE.
+```
+
+## Mesa
+
+https://gitlab.freedesktop.org/mesa/mesa, src/amd/common/ac_rgp.c and
+ac_sqtt.h, the MIT License. src/editor/rgpfile.cpp's layout of an RGP file
+and of the markers in it are after them.
+
+```
+Copyright 2020 Advanced Micro Devices, Inc.
+Copyright 2020 Valve Corporation
 
 Permission is hereby granted, free of charge, to any person obtaining a copy
 of this software and associated documentation files (the "Software"), to deal

@@ -23,5 +23,7 @@ bool picture_clear(const u8* rgba, int w, int h);  // some of it is see-through
 // A picture's file, from pixels as picture.h reads them (no alpha in it if
 // all are opaque; "" if it could not be packed).
 std::string png_write(const u8* rgba, int w, int h);
+// The same of pixels with their colours as they are, `channels` 3 or 4 bytes each.
+std::string png_write_plain(const u8* px, int w, int h, int channels);
 
 }  // namespace blit

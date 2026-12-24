@@ -102,6 +102,7 @@
 #include "appvalidusage.hpp"
 #include "appencoding.hpp"
 #include "appaudio.hpp"
+#include "appgraphics.hpp"
 #include "appbinary.hpp"
 #include "appscratch.hpp"
 #include "appdoccomment.hpp"
@@ -479,9 +480,9 @@ bool App::init(std::string* err) {
     testing().create();
     commands_create();
     jumps_create();
-    // (A file on another machine, a picture, a PDF, a dump's waves, a table, an instruction trace, a sound or a binary is opened once the window is up.)
+    // (A file on another machine, a picture, a PDF, a dump's waves, a table, an instruction trace, a sound, a graphics capture or a binary is opened once the window is up.)
     const bool later_file = opt_.file && (is_remote(opt_.file) || ImageTabs::is_picture_path(opt_.file) || ImageTabs::is_data_path(opt_.file) || PdfTabs::is_pdf_path(opt_.file) || WaveTabs::is_wave_path(opt_.file) || TableTabs::is_table_path(opt_.file) || TableTabs::is_db_path(opt_.file) || TableTabs::is_data_path(opt_.file) || TableTabs::is_mat_path(opt_.file) ||
-                                         std::string_view(opt_.file).substr(std::string_view(opt_.file).find_last_of('/') + 1).starts_with("events.out.tfevents.") || std::string_view(opt_.file).ends_with(".itrace") || std::string_view(opt_.file).ends_with(".blitbundle") || PcapFeature::opens(opt_.file) || AudioFeature::opens(opt_.file) || is_array_folder(opt_.file) || binary().opens(opt_.file));
+                                         std::string_view(opt_.file).substr(std::string_view(opt_.file).find_last_of('/') + 1).starts_with("events.out.tfevents.") || std::string_view(opt_.file).ends_with(".itrace") || std::string_view(opt_.file).ends_with(".blitbundle") || PcapFeature::opens(opt_.file) || AudioFeature::opens(opt_.file) || GraphicsFeature::opens(opt_.file) || std::string_view(opt_.file).ends_with(".rgp") || is_array_folder(opt_.file) || binary().opens(opt_.file));
     bool folder = false;  // blit DIR: a folder to work in, and its session (see appsession.cpp)
     if (opt_.file && !later_file)
         loader = std::jthread([&] {
@@ -1325,6 +1326,8 @@ bool App::open_path(const char* p, bool must_exist) {
     if (TableTabs::is_db_path(full)) return tables().open(full);  // a SQLite database: its tables (here or there)
     if (TableTabs::is_mat_path(full)) return tables().open(full);  // a MAT-file: its variables (here or there)
     if (!text_open_ && PcapFeature::opens(full)) return captures().open(full);  // a packet capture: its packets (apppcap.cpp; here or there)
+    if (!text_open_ && full.ends_with(".rgp")) return profiling().trace_open(full), true;  // an AMD GPU profile: its waves on a timeline (rgpfile.hpp)
+    if (!text_open_ && GraphicsFeature::opens(full)) return graphics().open(full);  // a graphics capture: its draws and their state (appgraphics.cpp)
     if (!text_open_ && AudioFeature::opens(full)) return audio().open(full);  // a sound file: its waveform and spectrogram (appaudio.cpp)
     if (!text_open_ && !is_remote(full) && binary().opens(full)) return binary().open(full);  // a program, a library, an object file, a firmware image: the inspector (appbinary.cpp)
     if (!text_open_ && !is_remote(full) && full.ends_with(".itrace")) return itrace().open(full);  // an instruction trace: the lines that ran (appitrace.cpp)
@@ -2465,6 +2468,7 @@ void App::layout(int w, int h, FrameDesc& fd) {
     if (ui_ && ui_->ok()) machine().marks(fd, *ui_, theme_, *font_, scale_);  // (and a Machine tab's meters)
     if (ui_ && ui_->ok()) disk_use().marks(fd, *ui_, theme_, *font_, scale_);  // (and the disk use's treemap)
     if (ui_ && ui_->ok()) binary().marks(fd, *ui_, theme_, *font_, scale_);    // (the binary inspector's sections and treemap)
+    if (ui_ && ui_->ok()) graphics().marks(fd, *ui_, theme_, *font_);          // (a graphics capture's pictures)
     if (ui_ && ui_->ok()) audio().marks(fd, *ui_, theme_, *font_, scale_);     // (a sound's waveform and spectrogram)
     glyph_marks(fd);    // (and the block-character bars in blit's own reports)
     if (first) workbench_layout();  // (the live tabs on show: containers, machines)
@@ -3568,6 +3572,7 @@ void App::on_key(const SDL_KeyboardEvent& k) {
         if (ci().key(k)) return;     // a CI run's tab: Enter, a job's log (appci.cpp)
         if (sql().key(k)) return;    // Cmd+Enter in a .sql file: its statement run on its database (appsql.cpp)
         if (json_trees().key(k)) return;   // a JSON tree's: Enter, za zo zc zR zM, yp, f, F, t (appjson.cpp)
+        if (graphics().key(k)) return;     // a graphics capture's tabs: Enter, za zo zc zR zM, ] [, Backspace, p, m, f, s, a, yy (appgraphics.cpp)
         if (messages().key(k)) return;     // a message's tree: Enter, za zo zc zR zM, t, x, d, e, r, yp, yy (appmessages.cpp)
         if (system_log().key(k)) return;    // the system log's: v, f, F, Space, Enter (applog.cpp)
         if (sv().key(k)) return;     // a SystemVerilog view's: a regression, a log, assertions, coverage, registers (appsv.cpp)
@@ -4107,6 +4112,7 @@ bool App::loop_once(int block_ms) {
     kicad_probe().sync();  // (a board's drawing, for a new theme, or KiCad's files saved)
     floorplan().sync(); // (the floorplan, for a new theme, or a build that wrote its design anew)
     bram().tick();      // (a memory file's rows, as its text changes: appbram.cpp)
+    graphics().tick();  // (a graphics capture: the state of the draw the cursor is on, beside it: appgraphics.cpp)
     messages().tick();  // (a message's tree and its bytes: the value chosen lit, bytes edited read again: appmessages.cpp)
     rtos().tick();      // (the Kernel tab, read live while the board runs: apprtos.cpp)
     stream_health().tick();  // (the Stream health tab, as the streams go on: appstreamhealth.cpp)
@@ -4240,6 +4246,7 @@ std::vector<std::string> App::busy_now() const {
     add(!formatting_.empty(), "formatting");
     add(feature_busy("binary"), "binaries");
     add(feature_busy("audio"), "audio");
+    add(feature_busy("graphics"), "graphics");
     add(feature_busy("floorplan"), "floorplan");
     add(feature_busy("netlist"), "netlist");
     add(feature_busy("fwimage"), "images");

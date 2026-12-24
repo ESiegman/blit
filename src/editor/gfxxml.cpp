@@ -64,6 +64,7 @@ struct Maker {
             v->kind = K::kEnum;
             v->u = x.text.starts_with('-') ? static_cast<u64>(number<i64>(x.text)) : number<u64>(x.text);
             v->text = x.attr("string");
+            if (x.text == "0" && v->text.ends_with("(0)")) v->text = {};  // (no name: "VkImageCreateFlagBits(0)")
         } else if (tag == "uint" || tag == "char") {
             v->kind = K::kUint;
             v->u = tag == "char" && !x.text.empty() ? static_cast<u8>(x.text[0]) : number<u64>(x.text);

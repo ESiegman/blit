@@ -144,6 +144,7 @@
 #include "appcapture.hpp"
 #include "appvalidusage.hpp"
 #include "appaudio.hpp"
+#include "appgraphics.hpp"
 #include "appbinary.hpp"
 #include "appeditorconfig.hpp"
 #include "appcrash.hpp"
@@ -2539,6 +2540,14 @@ void App::run_script_items(std::string_view& rest, bool inside) {
             std::fprintf(stderr, "%s\n", binary().dump(arg).c_str());
         } else if (verb == "binwait") {  // binwait:TEXT, nothing is being read and the binary inspector in front has TEXT in it (30 s at most)
             if (!settle_until([&] { return !binary().busy() && binary().dump({}).find(arg) != std::string::npos; }, 30'000)) std::fprintf(stderr, "binwait: %s\n", binary().dump({}).c_str());
+        } else if (verb == "graphicsdump") {  // the graphics capture's tab in front: its cursor's line, its lines joined by |, each picture as [picture]; what was copied last. With :TEXT, its cursor on the first line with TEXT instead (appgraphics.cpp)
+            if (!arg.empty()) {
+                graphics().to(arg);
+                continue;
+            }
+            std::fprintf(stderr, "%s\n", graphics().dump().c_str());
+        } else if (verb == "graphicswait") {  // the graphics captures are read, and the state of the draw the cursor is on (30 s at most)
+            if (!settle_until([&] { return graphics().tick(), !graphics().busy(); }, 30'000)) std::fprintf(stderr, "graphicswait: %s\n", graphics().dump().c_str());
         } else if (verb == "audiodump") {  // the sound in front's lines, joined by |; audiodump:picture, what its spectrogram has; :click:PART, a press so far across it (appaudio.cpp)
             std::fprintf(stderr, "%s\n", audio().dump(arg).c_str());
         } else if (verb == "audiowait") {  // the sound in front is read and drawn (30 s at most)

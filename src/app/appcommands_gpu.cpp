@@ -11,6 +11,7 @@
 #include "appasm.hpp"
 #include "appcapture.hpp"
 #include "appgpu.hpp"
+#include "appgraphics.hpp"
 #include "appomniprobe.hpp"
 #include "appslurm.hpp"
 #include "appvalidusage.hpp"
@@ -36,6 +37,7 @@ BLIT_COMMANDS(Gpu, 2600) {
     cmds.own("Sweep a GPU kernel over parameters\xE2\x80\xA6", {}, [this] { assembly().sweep_ask(true); }).needs |= kNeedGpu;
     cmds.own("Stop the sweep", {}, [this] { assembly().sweep_stop(); });
     cmds.own("Capture a frame", {}, [this] { frame_capture().frame(); });
+    cmds.own("Open a graphics capture\xE2\x80\xA6", {}, [this] { graphics().choose(); });
     cmds.own("Open a GPU dump\xE2\x80\xA6", {}, [this] { gpu_dumps().dump_pick(); }).needs |= kNeedGpu;
     cmds.own("Dump the GPU's waves", {}, [this] { gpu_dumps().dump_waves(); }).needs |= kNeedGpu;
     cmds.own("Dump a batch job's GPU waves", {}, [this] { slurm().job_dump_waves(); }).needs |= kNeedGpu;

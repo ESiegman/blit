@@ -13,6 +13,7 @@ add_executable(blit
   apparraycmp.cpp
   appasm.cpp
   appaudio.cpp
+  appgraphics.cpp
   appbinary.cpp
   appbinabi.cpp
   appbinsize.cpp
@@ -369,7 +370,7 @@ add_custom_target(blit_embed_lists DEPENDS ${BLIT_EMBED_LISTS})
 add_dependencies(blit blit_embed_lists)
 target_include_directories(blit PRIVATE ${CMAKE_BINARY_DIR})
 target_include_directories(blit SYSTEM PRIVATE ${CMAKE_SOURCE_DIR}/third_party/openexr/external/zstd/lib)  # (chunkcodec.cpp: the zstd blit_openexr carries)
-target_link_libraries(blit PRIVATE blit_view blit_syntax blit_lsp blit_gpu blit_sign blit_sqlite blit_lexbor blit_microtex blit_openexr blit_archive blit_lua SDL3::SDL3)
+target_link_libraries(blit PRIVATE blit_view blit_syntax blit_lsp blit_gpu blit_sign blit_sqlite blit_lexbor blit_microtex blit_openexr blit_archive blit_bcdec blit_lua SDL3::SDL3)
 # Spelling on Linux: Hunspell (blit_hunspell) and its en_US dictionary.
 if(NOT APPLE)
   target_link_libraries(blit PRIVATE blit_hunspell)

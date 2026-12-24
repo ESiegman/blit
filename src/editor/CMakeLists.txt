@@ -217,6 +217,9 @@ target_sources(blit PRIVATE
   vcs.cpp
   gfxcapture.cpp
   gfxframe.cpp
+  gfxpage.cpp
+  rgpfile.cpp
+  sqtt.cpp
   gfxpicture.cpp
   gfxxml.cpp
   gpukit.cpp

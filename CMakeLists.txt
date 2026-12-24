@@ -273,6 +273,14 @@ if(BLIT_DEV)
   add_executable(blit_gfxcapture_test tests/gfxcapture_test.cpp src/editor/gfxcapture.cpp src/editor/gfxxml.cpp src/editor/xmltree.cpp)
   target_link_libraries(blit_gfxcapture_test PRIVATE blit_archive blit_lsp blit_core ZLIB::ZLIB)
   add_test(NAME gfxcapture COMMAND blit_gfxcapture_test ${CMAKE_SOURCE_DIR}/tests/graphics)
+  # What a captured frame did, its state, its pictures and its page (tests/gfxframe_test.cpp).
+  add_executable(blit_gfxframe_test tests/gfxframe_test.cpp src/editor/gfxcapture.cpp src/editor/gfxframe.cpp src/editor/gfxpage.cpp src/editor/gfxpicture.cpp src/editor/gfxxml.cpp src/editor/texdata.cpp src/editor/xmltree.cpp)
+  target_link_libraries(blit_gfxframe_test PRIVATE blit_archive blit_bcdec blit_lsp blit_core blit_openexr ZLIB::ZLIB)
+  add_test(NAME gfxframe COMMAND blit_gfxframe_test ${CMAKE_SOURCE_DIR}/tests/graphics)
+  # AMD's RGP profiles as traces, real ones of three generations among them (tests/rgpfile_test.cpp).
+  add_executable(blit_rgpfile_test tests/rgpfile_test.cpp src/editor/rgpfile.cpp src/editor/sqtt.cpp src/editor/traceindex.cpp)
+  target_link_libraries(blit_rgpfile_test PRIVATE blit_core)
+  add_test(NAME rgpfile COMMAND blit_rgpfile_test ${CMAKE_SOURCE_DIR}/tests/graphics)
   # The wave tab's rows made by scripts and models, and timing violations out of simulators' logs.
   add_executable(blit_timinglog_test tests/timinglog_test.cpp src/editor/timinglog.cpp)
   target_link_libraries(blit_timinglog_test PRIVATE blit_archive blit_lsp blit_core)
@@ -1677,6 +1685,8 @@ if(BLIT_DEV)
     blit_drive_test(binaries)
     # Sound files as signals (appaudio.cpp): WAVs and raw samples, zoomed, a tone at its frequency.
     blit_drive_test(audio)
+    # Graphics captures and AMD GPU profiles (appgraphics.cpp, rgpfile.cpp): draws, state, pictures and shaders, waves on a timeline.
+    blit_drive_test(graphics)
     # A library against an older build of it, by stand-ins for two ABI checkers (appbinabi.cpp).
     blit_drive_test(abi)
     # What is inside a firmware image down to its files, taken out; checksums; the parts list exported (appbinary.cpp).

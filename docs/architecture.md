@@ -312,6 +312,8 @@ Quick lookup for the most common targets:
 | Coverage: a simulator's database or report, several runs merged, who reached a bin | src/editor/covdb.* (`kKinds`: a row a database only its vendor's tool opens), svcov.* (the bins, merging; the readers are there and in svcovreport.cpp), covlines.* (the lines that ran); src/app/appsvcov.cpp |
 | A regression's assertions against its seeds, never-triggered ones marked | src/editor/svchecks.* (`kReaders`: a row a way results are written: a simulator's report, OSVVM's, UVVM's), svtrigger.* (covers put beside the assertions, for a simulator that counts none itself), svmatrix.* (the grid; a folder of results as jobs), svconfig.* (`sim_count_options` and the run lines ask for the counts); src/app/appsvmatrix.cpp |
 | HDL, FPGA | src/app/apphdl*.cpp, appfpga*.cpp, appila.cpp, apptiming.cpp; parsing: src/editor/hdl*.* |
+| Graphics captures (RenderDoc) | src/editor/gfxcapture.* and gfxxml.cpp (a file's calls and their parameters; src/editor/gfx/calls.z says what each call of an API has, written by gfx/generate.py), gfxframe.* (draws, passes, resources, the state at an event: a call's part in it is a row of `kRules`), gfxpicture.* (formats by name, contents as pixels), gfxpage.* (lines opened and shut); src/app/appgraphics.cpp (the Capture and State tabs) |
+| AMD GPU profiles | src/editor/sqtt.* (a thread trace's tokens: a generation is a table), rgpfile.* (the file, its markers, waves and waits as a trace) |
 | GPU tools (ISA, traces) | src/editor/isa.*, gpukit.*; src/app/appisa.cpp, appgpukit.cpp, apptrace.cpp |
 | Python, notebooks, MATLAB | src/app/apppython.cpp, appnotebook.cpp, appmatlab.cpp |
 | blit's own state and diagnostics | src/app/appdiag.cpp |

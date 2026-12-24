@@ -289,6 +289,7 @@ std::string as_words(std::string_view call) {
 
 // What a resource is, by its type's name ("VkImage", "ID3D11Texture2D *") or, OpenGL's, by its parameter's.
 std::string kind_of(std::string_view type, std::string_view name) {
+    if (name == "FBO") return "Framebuffer";
     if (type.empty() || type == "id" || type == "ResourceId") return "Resource";
     if (type == "GLResource") {
         std::string k(name);
@@ -304,7 +305,10 @@ std::string kind_of(std::string_view type, std::string_view name) {
             break;
         }
     while (!type.empty() && (type.back() == '*' || type.back() == ' ')) type.remove_suffix(1);
-    return as_words(type);
+    if (type == "DeviceChild") return "Resource";  // (what all of Direct3D's are)
+    std::string k = as_words(type);
+    if (k.size() > 3 && k.ends_with(" d") && k[k.size() - 3] >= '1' && k[k.size() - 3] <= '3') k.replace(k.size() - 2, 2, "D");  // ("Texture2D")
+    return k;
 }
 
 void each_resource(const GfxValue& v, const auto& f) {
@@ -312,6 +316,8 @@ void each_resource(const GfxValue& v, const auto& f) {
     for (const GfxValue& k : v.kids) each_resource(k, f);
 }
 
+// The parameter that says what a call is recorded on: the same for all of them.
+bool is_on(std::string_view name) { return name == "commandBuffer" || name == "pCommandList" || name == "pContext"; }
 bool is_list(std::string_view type) { return type == "VkCommandBuffer" || type.starts_with("ID3D12GraphicsCommandList") || type.starts_with("ID3D12CommandList"); }
 
 // The command list a call is written into, 0 if it is done at once.
@@ -803,11 +809,10 @@ struct Stater {
         GfxValue v;
         if (r == f.resources.end() || !read(f, r->second.made, &v)) return;
         const auto stage = [&](const GfxValue& s) {
-            GfxNode& n = under->add(as_words(short_word(s.word("stage"))), titled(f, s.num("module")) + ", " + s.word("pName"));
-            std::string& name = n.name;
+            std::string name = short_word(s.word("stage"));
             if (const size_t bit = name.find("_BIT"); bit != std::string::npos) name.resize(bit);
             for (size_t i = 1; i < name.size(); ++i) name[i] = name[i] == '_' ? ' ' : static_cast<char>(std::tolower(static_cast<unsigned char>(name[i])));
-            name += " shader";
+            GfxNode& n = under->add(name + " shader", titled(f, s.num("module")) + ", " + s.word("pName"));
             n.resource = s.num("module");
             if (const GfxValue* k = s.kid("pSpecializationInfo"); k && !k->kids.empty()) n.kids.push_back(node_of(f, *k, 1));
         };
@@ -913,7 +918,7 @@ struct Stater {
             return n;
         }
         GfxNode whole = node_of(f, v);
-        std::erase_if(whole.kids, [&](const GfxNode& k) { return k.name == "commandBuffer" || k.name == "pCommandList"; });
+        std::erase_if(whole.kids, [&](const GfxNode& k) { return is_on(k.name); });
         if (whole.kids.size() == 1 && n.value.empty() && whole.kids[0].kids.empty()) {
             n.value = whole.kids[0].value;
             n.resource = whole.kids[0].resource;
@@ -1067,7 +1072,6 @@ bool gfx_frame(std::shared_ptr<const GfxCapture> of, GfxFrame* out, std::string*
         if (of->calls[i].id == 4) from = i + 1;
     // The resources first (a name can come after its use), and what each command list holds as each submit is reached.
     std::vector<u32> now;
-    std::vector<std::pair<u32, std::unordered_map<u64, std::vector<u32>>>> unused;
     std::vector<std::pair<u32, u64>> into(of->calls.size() - from);  // (a frame's call: whether it is a list's, and which)
     for (u32 i = 0; i < of->calls.size(); ++i) {
         if (i % 4096 == 0 && stop.stop_requested()) return *why = "stopped", false;
@@ -1107,7 +1111,7 @@ GfxNode gfx_state(const GfxFrame& f, u32 event) {
 
     GfxNode call = call_node(f, f.order[e.at]);
     call.heading = true;
-    std::erase_if(call.kids, [](const GfxNode& k) { return k.name == "commandBuffer"; });
+    std::erase_if(call.kids, [](const GfxNode& k) { return is_on(k.name); });
     root.kids.push_back(std::move(call));
 
     // The last of each thing set before it. What a pass set ends with the pass.
@@ -1237,6 +1241,34 @@ GfxNode gfx_resource(const GfxFrame& f, u64 id) {
     return root;
 }
 
+namespace {
+
+// The source a SPIR-V module carries, where it was compiled with it (glslang -g, dxc -Zi): OpSource's text.
+std::string spirv_source(std::string_view b) {
+    const auto word = [&](size_t i) {
+        u32 v = 0;
+        std::memcpy(&v, b.data() + i * 4, 4);
+        return v;
+    };
+    const size_t words = b.size() / 4;
+    std::string out;
+    if (words < 5 || word(0) != 0x07230203) return out;
+    const auto text = [&](size_t from, size_t to) {
+        std::string_view s = b.substr(from * 4, (to - from) * 4);
+        out += s.substr(0, std::min(s.find('\0'), s.size()));
+    };
+    for (size_t i = 5; i < words;) {
+        const size_t n = word(i) >> 16, op = word(i) & 0xffff;
+        if (!n || n > words - i || op == 54) break;  // (OpFunction: the sources come before)
+        if (op == 3 && n > 4) text(i + 4, i + n);
+        if (op == 2 && !out.empty()) text(i + 1, i + n);
+        i += n;
+    }
+    return out;
+}
+
+}  // namespace
+
 bool gfx_shader(const GfxFrame& f, u64 id, std::string* text, std::string* bytes) {
     const auto it = f.resources.find(id);
     if (it == f.resources.end()) return false;
@@ -1249,7 +1281,7 @@ bool gfx_shader(const GfxFrame& f, u64 id, std::string* text, std::string* bytes
             return !text->empty();
         }
         for (const std::string_view p : {"CreateInfo.pCode", "pShaderBytecode"})
-            if (const GfxValue* b = v.at(p); b && !b->bytes.empty()) return *bytes = b->bytes, true;
+            if (const GfxValue* b = v.at(p); b && !b->bytes.empty()) return *bytes = b->bytes, *text = spirv_source(*bytes), true;
         return false;
     };
     if (look(it->second.made)) return true;

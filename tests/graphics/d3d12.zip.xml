@@ -1,0 +1,91 @@
+<?xml version="1.0"?>
+<rdc>
+	<header>
+		<driver id="9">D3D12</driver>
+		<machineIdent>1</machineIdent>
+		<thumbnail width="0" height="0" />
+	</header>
+	<chunks version="1">
+		<chunk id="1001" chunkIndex="0" name="ID3D12Device::CreateCommittedResource" length="64" threadID="1" timestamp="0" duration="0">
+<struct name="desc" typename="D3D12_RESOURCE_DESC">
+<enum name="Dimension" typename="D3D12_RESOURCE_DIMENSION" width="4" string="D3D12_RESOURCE_DIMENSION_TEXTURE2D">3</enum>
+<uint name="Width" typename="uint32_t" width="4">8</uint>
+<uint name="Height" typename="uint32_t" width="4">8</uint>
+<uint name="DepthOrArraySize" typename="uint32_t" width="4">2</uint>
+<uint name="MipLevels" typename="uint32_t" width="4">1</uint>
+<enum name="Format" typename="DXGI_FORMAT" width="4" string="DXGI_FORMAT_R8G8B8A8_UNORM">28</enum>
+</struct>
+<ResourceId name="pResource" typename="ID3D12Resource *" width="8">30</ResourceId>
+		</chunk>
+		<chunk id="1002" chunkIndex="1" name="ID3D12Resource::SetName" length="64" threadID="1" timestamp="1" duration="0">
+<ResourceId name="pResource" typename="ID3D12DeviceChild *" width="8">30</ResourceId>
+<string name="Name" typename="string">Tiles</string>
+		</chunk>
+		<chunk id="1003" chunkIndex="2" name="ID3D12Device::CreateGraphicsPipeline" length="64" threadID="1" timestamp="2" duration="0">
+<struct name="Descriptor" typename="D3D12_GRAPHICS_PIPELINE_STATE_DESC">
+<uint name="SampleMask" typename="uint32_t" width="4">1</uint>
+</struct>
+<ResourceId name="pPipelineState" typename="ID3D12PipelineState *" width="8">31</ResourceId>
+		</chunk>
+		<chunk id="3" chunkIndex="3" name="Internal::Initial Contents" length="64" threadID="1" timestamp="3" duration="0">
+<ResourceId name="id" typename="ID3D12DeviceChild *" width="8">30</ResourceId>
+<enum name="type" typename="D3D12ResourceType" width="4" string="Resource_Resource">8</enum>
+<buffer name="ResourceContents" typename="Byte Buffer" byteLength="4096">0</buffer>
+<uint name="ContentsLength" typename="uint32_t" width="4">4096</uint>
+		</chunk>
+		<chunk id="4" chunkIndex="4" name="Internal::Beginning of Capture" length="64" threadID="1" timestamp="4" duration="0">
+		</chunk>
+		<chunk id="1010" chunkIndex="5" name="ID3D12GraphicsCommandList::Reset" length="64" threadID="1" timestamp="5" duration="0">
+<ResourceId name="BakedCommandList" typename="ID3D12GraphicsCommandList *" width="8">50</ResourceId>
+<ResourceId name="pCommandList" typename="ID3D12GraphicsCommandList *" width="8">40</ResourceId>
+<ResourceId name="pAllocator" typename="ID3D12CommandAllocator *" width="8">42</ResourceId>
+<ResourceId name="pInitialState" typename="ID3D12PipelineState *" width="8">0</ResourceId>
+		</chunk>
+		<chunk id="1011" chunkIndex="6" name="ID3D12GraphicsCommandList::SetPipelineState" length="64" threadID="1" timestamp="6" duration="0">
+<ResourceId name="pCommandList" typename="ID3D12GraphicsCommandList *" width="8">40</ResourceId>
+<ResourceId name="pPipelineState" typename="ID3D12PipelineState *" width="8">31</ResourceId>
+		</chunk>
+		<chunk id="1012" chunkIndex="7" name="ID3D12GraphicsCommandList::DrawInstanced" length="64" threadID="1" timestamp="7" duration="0">
+<ResourceId name="pCommandList" typename="ID3D12GraphicsCommandList *" width="8">40</ResourceId>
+<uint name="VertexCountPerInstance" typename="uint32_t" width="4">3</uint>
+<uint name="InstanceCount" typename="uint32_t" width="4">2</uint>
+<uint name="StartVertexLocation" typename="uint32_t" width="4">0</uint>
+<uint name="StartInstanceLocation" typename="uint32_t" width="4">0</uint>
+		</chunk>
+		<chunk id="1013" chunkIndex="8" name="ID3D12GraphicsCommandList::Close" length="64" threadID="1" timestamp="8" duration="0">
+<ResourceId name="pCommandList" typename="ID3D12GraphicsCommandList *" width="8">40</ResourceId>
+		</chunk>
+		<chunk id="1010" chunkIndex="9" name="ID3D12GraphicsCommandList::Reset" length="64" threadID="1" timestamp="9" duration="0">
+<ResourceId name="BakedCommandList" typename="ID3D12GraphicsCommandList *" width="8">51</ResourceId>
+<ResourceId name="pCommandList" typename="ID3D12GraphicsCommandList *" width="8">41</ResourceId>
+<ResourceId name="pAllocator" typename="ID3D12CommandAllocator *" width="8">42</ResourceId>
+<ResourceId name="pInitialState" typename="ID3D12PipelineState *" width="8">0</ResourceId>
+		</chunk>
+		<chunk id="1011" chunkIndex="10" name="ID3D12GraphicsCommandList::SetPipelineState" length="64" threadID="1" timestamp="10" duration="0">
+<ResourceId name="pCommandList" typename="ID3D12GraphicsCommandList *" width="8">41</ResourceId>
+<ResourceId name="pPipelineState" typename="ID3D12PipelineState *" width="8">31</ResourceId>
+		</chunk>
+		<chunk id="1012" chunkIndex="11" name="ID3D12GraphicsCommandList::DrawInstanced" length="64" threadID="1" timestamp="11" duration="0">
+<ResourceId name="pCommandList" typename="ID3D12GraphicsCommandList *" width="8">41</ResourceId>
+<uint name="VertexCountPerInstance" typename="uint32_t" width="4">6</uint>
+<uint name="InstanceCount" typename="uint32_t" width="4">2</uint>
+<uint name="StartVertexLocation" typename="uint32_t" width="4">0</uint>
+<uint name="StartInstanceLocation" typename="uint32_t" width="4">0</uint>
+		</chunk>
+		<chunk id="1013" chunkIndex="12" name="ID3D12GraphicsCommandList::Close" length="64" threadID="1" timestamp="12" duration="0">
+<ResourceId name="pCommandList" typename="ID3D12GraphicsCommandList *" width="8">41</ResourceId>
+		</chunk>
+		<chunk id="1020" chunkIndex="13" name="ID3D12CommandQueue::ExecuteCommandLists" length="64" threadID="1" timestamp="13" duration="0">
+<ResourceId name="pQueue" typename="ID3D12CommandQueue *" width="8">6</ResourceId>
+<uint name="NumCommandLists" typename="uint32_t" width="4">2</uint>
+<array name="ppCommandLists">
+<ResourceId typename="ID3D12GraphicsCommandList *" width="8">41</ResourceId>
+<ResourceId typename="ID3D12GraphicsCommandList *" width="8">40</ResourceId>
+</array>
+		</chunk>
+		<chunk id="1021" chunkIndex="14" name="IDXGISwapChain::Present" length="64" threadID="1" timestamp="14" duration="0">
+<uint name="SyncInterval" typename="uint32_t" width="4">1</uint>
+<uint name="Flags" typename="uint32_t" width="4">0</uint>
+		</chunk>
+	</chunks>
+</rdc>

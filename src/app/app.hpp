@@ -114,6 +114,7 @@ class JsonTreeFeature;
 class MessagesFeature;
 class IlaFeature;
 class AudioFeature;
+class GraphicsFeature;
 class BinaryFeature;
 class BusRegsFeature;
 class TrigFeature;
@@ -2073,6 +2074,7 @@ private:
     NetlistFeature& netlist();
     BinaryFeature& binary();
     AudioFeature& audio();
+    GraphicsFeature& graphics();
     FpgaUseFeature& fpga_use();
     ContainersFeature& container_tabs();
     SlurmFeature& slurm();

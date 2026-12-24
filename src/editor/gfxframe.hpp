@@ -45,6 +45,8 @@ struct GfxNode {
     u32 event = ~0u;    // an event it leads to
     bool open = true;
     bool heading = false;
+    bool bad = false;   // (something that could not be read)
+    u32 number = 0;     // shown before its name
     u64 picture = 0;    // the resource whose picture goes here
     std::vector<GfxNode> kids;
     GfxNode& add(std::string n, std::string v = {}) {
