@@ -57,6 +57,7 @@
 #include "appmarkdown.hpp"
 #include "appremote.hpp"
 #include "apppython.hpp"
+#include "apprecovery.hpp"
 #include "appscratch.hpp"
 #include "builds.hpp"
 #include "debugger.hpp"
@@ -380,6 +381,7 @@ struct App::SessionUi {
         Kept kept;  // (its file as this run's, once written)
     };
     std::vector<Waiting> waiting;
+    std::map<u64, Kept> held;  // (those of the review of recovered text: RecoveryFeature::held)
     u64 snap_seq = 0;
     // Files from another machine still on their way: the view to give each when it is here.
     std::map<u64, std::pair<double, double>> views;
@@ -494,6 +496,8 @@ void App::session_create() {
     session_ = std::make_shared<SessionUi>();
     SessionUi& u = *session_;
     u.dir = sessions_dir(opt_);
+    if (!u.dir.empty()) recovery().folder = u.dir + "/discarded";
+    recovery().changed = [this] { snap_soon(); };
     if (!u.dir.empty()) u.loose = u.dir + (opt_.notes ? "/notes.unsaved" : "/loose.unsaved");
     u.recent = recent_path(opt_);
     // The start screen will show Recent: its folders' tab counts are read
@@ -867,6 +871,23 @@ void App::snap_save(SaveWhy why, bool scratch_kept) {
         }
     if (later && !snap_due_ns_) snap_due_ns_ = now + 60'000'000'000ull;
     u.snaps = std::move(snaps);
+    // (Those to be looked over: until they have been, however blit ends.)
+    std::map<u64, SessionUi::Kept> held;
+    for (const RecoveryFeature::Held& h : recovery().held()) {
+        SessionUi::Kept k;
+        if (const auto was = u.held.find(h.id); was != u.held.end()) k = was->second;
+        placed(k, project.empty() ? u.loose : project);
+        if (k.rev) {
+            auto t = std::make_shared<Taken>();
+            t->name = k.name;
+            t->own = *h.text;
+            all[k.dir].texts.push_back(std::move(t));
+            k.rev = 0;
+        }
+        listed(k, *h.was);
+        held[h.id] = std::move(k);
+    }
+    u.held = std::move(held);
     // The folder's, then the windows' with none, then those left behind.
     std::vector<std::string> dirs;
     if (!project.empty()) dirs.push_back(project);
@@ -916,6 +937,8 @@ void App::snap_written(const std::string& dir, const std::set<std::string>& fail
         if (failed.contains(k.name)) k.rev = ~0ull, k.at_ns = 0;
     for (SessionUi::Waiting& w : u.waiting)
         if (failed.contains(w.kept.name)) w.kept.rev = ~0ull;
+    for (auto& [item, k] : u.held)
+        if (failed.contains(k.name)) k.rev = ~0ull;
     SessionUi::SnapFolder& f = u.snap_folders[dir];
     f.written = false;
     f.taken.insert(taken.begin(), taken.end());
@@ -949,8 +972,9 @@ void App::snap_tick() {
 // The snapshots runs that ended left in a folder of them, after the
 // project folder's tabs have come back: a file's text put back in its tab
 // (one edit: undo goes back to what is on disk), unless the file has
-// changed since, or its tab has changes of its own, when the text goes in a
-// new tab and that is said; a new file's in a new tab. `named`: those a
+// changed since, or its tab has changes of its own, when the text waits in
+// the review of recovered text (apprecovery.hpp), which then comes up; a
+// new file's in a new tab. `named`: those a
 // session of an older blit's names. What they left goes once this run has
 // kept the texts itself (snap_save).
 void App::snap_restore(const std::string& folder, const std::vector<UnsavedText>& named) {
@@ -983,37 +1007,42 @@ void App::snap_restore(const std::string& folder, const std::vector<UnsavedText>
             continue;
         }
         const bool same = !s.path.empty() && path_stamp(s.path) == s.stamp;
-        if (same) {
+        if (!s.path.empty()) d = recovery().tab_of(s.path, true);
+        if (d) {
             Pane* where = nullptr;
             size_t index = 0;
-            if (find_open(s.path, &where, &index)) {
-                focus_pane(where);
-                tab_show(index);
-            } else {
-                open_path(s.path.c_str());
-            }
-            if (pane_->doc && full_path(pane_->doc->ed.path) == s.path && !pane_->doc->loading && !pane_->doc->ed.modified()) d = pane_->doc;
-        }
-        if (d) {
-            Editor& ed = d->ed;
-            ed.begin_group();
-            ed.replace(0, ed.buf.size(), text);
-            ed.end_group();
+            if (find_doc(d->id, &where, &index)) focus_pane(where), tab_show(index);
+            if (!snap_put_back(*d, s, text, same, d->ed.modified() ? "its tab has other changes: not in it yet" : "changed on disk since: not in its tab yet")) continue;
         } else {
             // (The empty tab blit starts with takes the first.)
             const Doc& front = *pane_->doc;
             if (!front.ed.path.empty() || !front.title.empty() || front.ed.buf.size() || front.ed.modified() || front.term || front.read_only || front.hex) tab_new();
             d = pane_->doc;
             d->ed.insert(text);
-            if (!s.path.empty())
-                notify(std::string(base_name(s.path)) + (same ? " has other changes here: those blit kept for it are in a new tab" : " changed on disk after blit kept its unsaved changes: they are in a new tab"), 1);
+            if (!s.path.empty()) notify(std::string(base_name(s.path)) + " cannot be changed here: the changes blit kept for it are in a new tab", 1);
         }
         Editor& ed = d->ed;
         const u64 last = ed.buf.line_count() ? ed.buf.line_count() - 1 : 0, line = std::min(s.line, last), start = ed.buf.line_start(line);
         ed.move_to(std::min(start + s.col, ed.line_end(line)), false);
     }
     scroll_to_cursor(true);
+    recovery().appear(true);  // (what of it is not as on disk, to look over)
     dirty_ = true;
+}
+
+// A kept text put back in its file's tab as one edit, where the file is as
+// it was (`same`) and the tab has no changes of its own; else kept by the
+// review of recovered text, which has it differ from the tab (`why`). One
+// that is what the tab has already is no news. True: it is in the tab.
+bool App::snap_put_back(Doc& d, const UnsavedText& was, const std::string& text, bool same, const char* why) {
+    std::string now = d.ed.buf.text(0, d.ed.buf.size());
+    if (now == text) return false;
+    if (!same || d.ed.modified()) return recovery().hold(d, was, text, why), false;
+    d.ed.begin_group();
+    d.ed.replace(0, d.ed.buf.size(), text);
+    d.ed.end_group();
+    recovery().put_back(d, was, std::move(now));
+    return true;
 }
 
 // As blit starts: what a crash left of windows with no folder, and of the
@@ -1032,7 +1061,7 @@ void App::snap_restore_loose() {
 
 // A file from another machine in its tab: the snapshot of its unsaved
 // changes put back, if one waits for it and the file there is as it was;
-// else in a new tab, and said.
+// else kept for the review of recovered text. Either way that is said.
 void App::snap_remote_opened(Doc& d) {
     if (!session_ || session_->waiting.empty()) return;
     SessionUi& u = *session_;
@@ -1040,20 +1069,17 @@ void App::snap_remote_opened(Doc& d) {
     if (it == u.waiting.end()) return;
     const SessionUi::Waiting w = std::move(*it);
     u.waiting.erase(it);
-    Doc* into = &d;
-    if (d.disk_stamp == w.was.stamp && !d.read_only && !d.ed.modified()) {
-        d.ed.begin_group();
-        d.ed.replace(0, d.ed.buf.size(), w.text);
-        d.ed.end_group();
-    } else {
+    const bool same = d.disk_stamp == w.was.stamp;
+    if (d.read_only) {
         tab_new();
-        into = pane_->doc;
-        into->ed.insert(w.text);
-        notify((d.given.empty() ? std::string(base_name(w.was.path)) : d.title) + (d.given.empty() ? " changed on its machine" : " changed") + " after blit kept its unsaved changes: they are in a new tab", 1);
+        pane_->doc->ed.insert(w.text);
+        notify(std::string(base_name(w.was.path)) + " cannot be changed here: the changes blit kept for it are in a new tab", 1);
+    } else if (snap_put_back(d, w.was, w.text, same, d.ed.modified() ? "its tab has other changes: not in it yet" : d.given.empty() ? "changed on its machine since: not in its tab yet" : "changed since: not in its tab yet")) {
+        Editor& ed = d.ed;
+        const u64 last = ed.buf.line_count() ? ed.buf.line_count() - 1 : 0, line = std::min(w.was.line, last), start = ed.buf.line_start(line);
+        ed.move_to(std::min(start + w.was.col, ed.line_end(line)), false);
     }
-    Editor& ed = into->ed;
-    const u64 last = ed.buf.line_count() ? ed.buf.line_count() - 1 : 0, line = std::min(w.was.line, last), start = ed.buf.line_start(line);
-    ed.move_to(std::min(start + w.was.col, ed.line_end(line)), false);
+    recovery().appear(false);
     snap_note();  // (written again as this window's)
     dirty_ = true;
 }

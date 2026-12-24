@@ -168,6 +168,7 @@ class DoctorFeature;
 class FwImageFeature;
 class VariantFeature;
 class CmdBenchFeature;
+class RecoveryFeature;
 class ScratchFeature;
 class BookmarksFeature;
 class MacrosFeature;
@@ -1726,6 +1727,7 @@ private:
     bool snap_settled() const;  // (tests: no snapshot due, and the session writer idle)
     void snap_soon();           // (one due in a while from now, whatever was)
     void snap_restore(const std::string& folder, const std::vector<UnsavedText>& named);
+    bool snap_put_back(Doc& d, const UnsavedText& was, const std::string& text, bool same, const char* why);
     void snap_restore_loose();  // (as blit starts: those of no project folder)
     void snap_remote_opened(Doc& d);  // (another machine's file come: its snapshot put back, if one waits for it)
     static bool state_file_write(const std::string& path, std::string_view text);  // (beside it, then in its place)
@@ -2193,6 +2195,7 @@ private:
     FwImageFeature& fwimage();
     VariantFeature& variants();
     CmdBenchFeature& cmd_bench();
+    RecoveryFeature& recovery();
     ScratchFeature& scratch();
     BookmarksFeature& bookmarks();
     MacrosFeature& macros();

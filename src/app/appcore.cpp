@@ -143,6 +143,7 @@
 #include "appsigsync.hpp"
 #include "appspeed.hpp"
 #include "appsql.hpp"
+#include "apprecovery.hpp"
 #include "appscratch.hpp"
 #include "appbookmarks.hpp"
 #include "appmacros.hpp"
@@ -2390,6 +2391,7 @@ struct App::Features {
     FwImageFeature fwimage{binary, core, core, core, core, core, core, core, core};
     VariantFeature variants{core, core, core, core, core};
     CmdBenchFeature cmd_bench{core, core, core, core, core};
+    RecoveryFeature recovery{core, core, core, core, core, core, core, core, core};
     ScratchFeature scratch{core, core, core};
     BookmarksFeature bookmarks{core, core, core, core, core, core};
     MacrosFeature macros{core, core, core, core};
@@ -2633,6 +2635,7 @@ DoctorFeature& App::doctor_tools() { return features().doctor_tools; }
 FwImageFeature& App::fwimage() { return features().fwimage; }
 VariantFeature& App::variants() { return features().variants; }
 CmdBenchFeature& App::cmd_bench() { return features().cmd_bench; }
+RecoveryFeature& App::recovery() { return features().recovery; }
 ScratchFeature& App::scratch() { return features().scratch; }
 BookmarksFeature& App::bookmarks() { return features().bookmarks; }
 MacrosFeature& App::macros() { return features().macros; }

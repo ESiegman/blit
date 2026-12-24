@@ -82,6 +82,7 @@ blit_core: editing, settings, files here and on other machines, and the engines 
 - `crashscan.cpp, crashscan.hpp`: Crash dumps in a program's output, decoded in place (the embedded design's E7)
 - `cxxtext.cpp, cxxtext.hpp`: C and C++ text read and written for the build and the code insight (appclang.cpp, apppanel.cpp, buildscan.cpp)
 - `dirchanges.hpp`: What changed in a folder watched (DirWatch::take, watch.hpp; and RemoteWatch's, remotewatch.hpp, which is in a library below the editor's watcher and needs o...
+- `discarded.cpp, discarded.hpp`: Text brought back after a crash that was then discarded (apprecovery.hpp's review), kept for a while in case that was wrong
 - `dot.cpp, dot.hpp`: Graphviz's DOT (a CMake --graphviz dependency graph, LLVM's -dot-cfg, a project's own .dot or .gv)
 - `dumpesp.cpp, dumpesp.hpp`: ESP-IDF's core dump (components/espcoredump), as it is in the flash's "coredump" partition and as a log has it (base64 between "CORE DUMP START" and "CORE DU...
 - `dumpflash.cpp, dumpflash.hpp`: A crash dump a board's firmware saved in its flash
@@ -136,6 +137,7 @@ blit_core: editing, settings, files here and on other machines, and the engines 
 - `threads.cpp, threads.hpp`: Work spread over several threads at once, for code that would rather not take in <thread> (a costly header) for it.
 - `topology.cpp, topology.hpp`: A machine's CPUs as lstopo draws them
 - `undo.cpp`: The undo tree (editor.hpp)
+- `unsaved.cpp, unsaved.hpp`: The text of tabs with changes not saved, kept on disk while blit runs so that a crash, a kill or a power cut loses none of it (App::session_save writes them,...
 - `vcpkgstate.cpp, vcpkgstate.hpp`: vcpkg in a project (milestone 23)
 - `vim.cpp, vim.hpp`: Modal editing, the way Vim and Neovim do it
 - `vimpattern.hpp`: A pattern Vim looks for (/, ?, *, :s, and Find with Vim's patterns)
@@ -149,7 +151,6 @@ blit_view: what is drawn, as cells and pictures, without a window.
 - `emoji_mac.h, emoji_mac.m`: Colour emoji on a Mac (emoji_mac.m)
 - `font.cpp, font.hpp`: Monospace glyph atlas.
 - `grid.cpp, grid.hpp`: Turns the visible part of the document into a grid of cells for the GPU.
-- `gridshown.cpp`: Rows of the view that show something else than their part of their line's text (GridSpec::shown), laid over the cells of it, with what is selected and marked...
 - `shape.cpp, shape.hpp`: Text shaping through HarfBuzz, for ligatures and OpenType font features.
 
 ## src/syntax
@@ -174,6 +175,7 @@ blit_lsp: language servers and what is read from them.
 blit_archive: archives opened as folders.
 
 - `archive.cpp, archive.hpp`: Archives read as folders (the Files tab, a CI run's artefacts)
+- `clashes.cpp`: Before an archive is taken out to a folder (archive.hpp)
 - `elfunpack.cpp, elfunpack.hpp`: An ELF's packed debug sections unpacked in place (elfunpack.cpp).
 - `nest.cpp, nest.hpp`: What is inside a file
 - `nestarchives.cpp`: Archives found inside other files (nest.hpp)
@@ -289,6 +291,7 @@ the editor (blit), but App: the engines, models and views its features use, the 
 - `cdcsource.cpp, cdcsource.hpp`: Clock-domain and reset crossings read from a design's sources alone, in any language rtlmodel.hpp has a reader for
 - `cdcwaive.cpp, cdcwaive.hpp`: The clock-domain problems a project accepts, each with its reason (.blit/cdc-waivers.txt, a line each, so they are read and reviewed as the sources are)
 - `certrules.cpp, certrules.hpp`: The SEI CERT C and C++ coding standards
+- `changepick.cpp, changepick.hpp`: Changes to files looked over one by one
 - `chart.cpp, chart.hpp`: Charts, drawn as the Markdown preview's diagrams are (diagram.hpp: a drawing in points, painted by blit's own rasterizer, text in the editor's font)
 - `checkfail.cpp, checkfail.hpp`: A compiler's test suite in the Tests tab (lit with FileCheck, DejaGnu with GCC's directives)
 - `checkpointdesign.cpp, checkpointdesign.hpp`: What a simulation's checkpoint is of
@@ -579,13 +582,8 @@ the editor (blit), but App: the engines, models and views its features use, the 
 - `noteembed.cpp, noteembed.hpp`: A note as it is shown
 - `notefiles.cpp, notefiles.hpp`: The notes blit makes and writes in for the user, and the rows its pickers show of them
 - `notelinks.cpp, notelinks.hpp`: Links between notes: which note a link names (by its name, its path or another name it goes by), the names offered after "[[" as one is typed, the heading a...
-- `notelists.cpp, notelists.hpp`: A note's lists by the keys
-- `notelive.cpp, notelive.hpp`: A note shown finished where it is edited
 - `notemd.cpp, notemd.hpp`: blit's notes, read: a note is a Markdown file (.md) anywhere in the notes folder, and this finds in its text what makes it a note rather than a page
 - `noterepeat.cpp, noterepeat.hpp`: The day a task that repeats is due again
-- `noteresult.cpp, noteresult.hpp`: A live result in a note
-- `noteresultdraw.cpp, noteresultdraw.hpp`: The pictures of a note's live results (noteresult.hpp), kept as text so that they are drawn in the colours and at the width they are looked at in
-- `noteresultread.cpp, noteresultread.hpp`: A note's live results read (noteresult.hpp)
 - `notesdb.cpp, notesdb.hpp`: Every note of the notes folder in one SQLite index (over statedb.hpp and notemd.hpp)
 - `notesindex.cpp, notesindex.hpp`: The notes' index (notesdb.hpp) kept as the files are, off the main thread
 - `notetasks.cpp, notetasks.hpp`: The notes' tasks as a list to work from
@@ -776,7 +774,6 @@ the editor (blit), but App: the engines, models and views its features use, the 
 - `termtabs.cpp, termtabs.hpp`: The terminal tabs: each a program under a pseudo-terminal (or on another machine through blit's agent, or a serial port's device, or a board's stream), its s...
 - `testpick.cpp, testpick.hpp`: The tests a change touches (pytest-testmon's idea, by the files that depend on each other rather than by the lines a run executed)
 - `tests.cpp, tests.hpp`: A project's tests, as its runners list them, and what a run of them reported
-- `testtally.cpp, testtally.hpp`: How many tests a run's output says passed, and which failed
 - `tex.cpp, tex.hpp`: LaTeX and Typst documents (apptex.cpp)
 - `texdata.cpp, texdata.hpp`: Pictures as data (milestone 9)
 - `textbox.hpp`: Text as cells: what popups and the side panel are made of.
@@ -1044,8 +1041,6 @@ the editor (blit): App and its features (app*.cpp, one file per feature), and ma
 - `appnetlist.cpp, appnetlist.hpp`: The vendor's schematic (appnetlist.cpp)
 - `appnotebook.cpp, appnotebook.hpp`: Jupyter notebooks: an .ipynb opened as the script of its cells, saved back as the notebook, its outputs shown
 - `appnotelinks.cpp, appnotelinks.hpp`: Links between notes in the app (appnotelinks.cpp, over notelinks.hpp and the index appnotes.hpp keeps)
-- `appnotelive.cpp, appnotelive.hpp`: A note shown finished as it is edited (notelive.hpp)
-- `appnoteresults.cpp, appnoteresults.hpp`: A note's live results in the app (appnoteresults.cpp, over noteresult.hpp and noteresultread.hpp)
 - `appnotes.cpp, appnotes.hpp`: Notes (appnotes.cpp, over notesindex.hpp)
 - `appnotetasks.cpp`: The Notes window's Tasks tab (NotesFeature, appnotes.hpp)
 - `appnumber.cpp, appnumber.hpp`: Values in the text: a number, a Base64 text or a JWT decoded for the hover and changed in any of its forms, a number's base cycled, and the calculator (appnu...
@@ -1086,6 +1081,7 @@ the editor (blit): App and its features (app*.cpp, one file per feature), and ma
 - `appqemu.cpp, appqemu.hpp`: "Debug the firmware under QEMU…", "Record the firmware under QEMU" and "Replay a QEMU recording…" (appqemu.cpp)
 - `apprails.cpp, apprails.hpp`: "Show the supply rails" (apprails.cpp)
 - `apprangediff.cpp, apprangediff.hpp`: "Git: Compare two versions of the branch, commit by commit" (apprangediff.cpp)
+- `apprecovery.cpp, apprecovery.hpp`: "Review the recovered text"
 - `apprefactor.cpp, apprefactor.hpp`: The preview of a change to many files (apprefactor.cpp, over refactorplan.hpp)
 - `appreference.cpp`: Tool tabs and the reference slot.
 - `appregagree.cpp`: Whether a project's register maps, its RTL and its firmware say the same of its registers (docs/hdl.md, "Maps, RTL and firmware that disagree"; regagree.hpp...

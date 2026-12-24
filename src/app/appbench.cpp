@@ -45,6 +45,7 @@
 #include "appbundle.hpp"
 #include "appfarm.hpp"
 #include "appprecision.hpp"
+#include "apprecovery.hpp"
 #include "appregs.hpp"
 #include "apprtt.hpp"
 #include "apprails.hpp"
@@ -997,6 +998,7 @@ int App::run_bench() {
 //   breakclick:N           a click in the gutter's first cell beside line N (where a breakpoint's dot goes)
 //   bugclick:N             a click in its second cell beside line N (a test's debug button)
 //   testbuttons            print the lines of the file in front that have a test's buttons beside them, and which
+//   recoverdump            print the tab of the recovered text to look over
 //   goldendump             print the tab of the changed expected files, once their tests have run
 //   gutterdump             print the rows of the line numbers in front: each one's number (none on a wrapped line's
 //                          later rows) and change mark (+ added, ~ changed, - lines taken out, . neither)
@@ -2104,6 +2106,8 @@ void App::run_script_items(std::string_view& rest, bool inside) {
             for (u64 l = 0; l < d.ed.buf.line_count(); ++l)
                 if (testing().gutter(d, l)) said += (said.empty() ? "" : ", ") + std::to_string(l + 1) + " run" + (testing().gutter_debug(d, l) ? " debug" : "");
             std::fprintf(stderr, "%s\n", said.empty() ? "no test buttons" : said.c_str());
+        } else if (verb == "recoverdump") {  // the recovered text's tab, its lines with " | " between them
+            std::fprintf(stderr, "%s\n", recovery().dump().c_str());
         } else if (verb == "goldendump") {  // the changed expected files' tab, its lines with " | " between them (waited for)
             testing().dump();
             std::fprintf(stderr, "%s\n", testing().golden().dump().c_str());

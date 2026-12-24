@@ -134,13 +134,49 @@ So when blit ends without being asked (killed, a crash, the machine going
 down), opening the folder again brings those changes back: a file's in its
 tab, not saved, as one edit (one undo goes back to the text on disk), and
 a new file's in a new tab. A file changed on disk since keeps the text it
-has, and its changes come in a new tab, which is said. What a window with
-no folder had comes back the next time blit starts. Two blits on one
+has, and its changes wait to be [looked over](#recovered-text-looked-over).
+What a window with no folder had comes back the next time blit starts. Two blits on one
 folder keep theirs apart: one that starts brings back only what a blit
 that has ended left. Quitting and choosing "Don't Save" keeps none. One
 over 64 MB is written once a minute at most, and one over 1 GB is not
 kept. When they cannot be written (a full disk), blit
 says so once, with why, and goes on trying.
+
+### Recovered text looked over
+
+When what a crash left differs from the files on disk, blit opens a
+**Recovered text** tab: one diff of every such file, `+` for the text blit
+kept and `-` for the file without it, with a button to accept or discard
+each change, each file, or all of them. When nothing differs, it does not
+appear. (A new file's text is in its tab, with no disk to differ from. A
+file on another machine is added once it has come from there, and a
+message with a **Review** button says so.)
+
+| Key | What it does |
+|---|---|
+| y, n | accept or discard the change at the cursor (on a file's name: all of its changes) |
+| Y, N | accept or discard every change left |
+| u | undo the last of these |
+| ] and [ | the next change, the one before |
+| Enter | go to that line in the file's tab |
+| c | the whole file, side by side |
+
+Nothing here writes to a file: what you accept is in the file's tab, not
+saved, and what you discard is taken out of it. A file that changed on disk
+since (or whose tab has other changes) has its recovered text only in the
+review, which says so beside its name: accepting a change puts it in the
+file's tab.
+
+Closing the review loses nothing. What is in the tabs stays there, and
+the rest is kept until you have looked it over, through quitting
+("Don't Save" too) and another crash. "Review the recovered text"
+(`\` f ' r) opens it again, and the menu's other keys there do what the
+tab's do.
+
+When you discard any of a file's changes, the whole text as it was
+recovered is kept for 30 days (at most 512 MB of them, the oldest going
+first). "Bring back discarded text…" (`\` f ' b) lists them, and the one
+you choose is looked over again, against the file as it is now.
 
 ### Programs it runs
 

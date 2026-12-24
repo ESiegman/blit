@@ -135,7 +135,7 @@ void TestGolden::show(std::vector<GoldenFile> files) {
     d->style_bits[1] = kInkAdded << kCellInkShift;
     d->style_bits[2] = kInkDiagnostic << kCellInkShift;
     lay(0);
-    lay(next_asked(0));
+    lay(pick_next(files_, rows_, 0));
     size_t asked = 0;
     for (const GoldenFile& f : files_) asked += f.changes.size();
     status_.notify(std::to_string(asked) + (asked == 1 ? " change" : " changes") + " to look over in " + std::to_string(files_.size()) + (files_.size() == 1 ? " expected file" : " expected files"));
@@ -143,24 +143,10 @@ void TestGolden::show(std::vector<GoldenFile> files) {
     status_.redraw();
 }
 
-// The first row at or after `row` of a change still asked about, else the
-// first one of all (-1: none is).
-i64 TestGolden::next_asked(size_t row) const {
-    i64 first = -1;
-    for (size_t r = 0; r < rows_.size(); ++r) {
-        const GoldenRow& x = rows_[r];
-        if (x.change < 0 || files_[static_cast<size_t>(x.file)].changes[static_cast<size_t>(x.change)].state != GoldenChange::kAsked) continue;
-        if (r && rows_[r - 1].file == x.file && rows_[r - 1].change == x.change) continue;  // (its first row)
-        if (first < 0) first = static_cast<i64>(r);
-        if (r >= row) return static_cast<i64>(r);
-    }
-    return first;
-}
-
 // The tab's text made again, the cursor on `line` (-1: where it is).
 void TestGolden::lay(i64 line) {
     const std::string* root = workspace_.open_folder();
-    GoldenPage p = golden_page(files_, kKeys, [root](const std::string& path) { return shown_name(path, root); });
+    PickPage p = golden_page(files_, kKeys, [root](const std::string& path) { return shown_name(path, root); });
     rows_ = std::move(p.rows);
     buttons_ = std::move(p.buttons);
     panels_.view_fill(page_, std::move(p.text), std::move(p.off), std::move(p.style), line, 0);
@@ -192,10 +178,10 @@ void TestGolden::decide(i32 file, i32 change, bool accept) {
         if (!any) continue;
         Step s;
         s.file = i, s.path = f.path, s.received = f.received;
-        s.was = golden_text(f, &s.was_there);
-        s.now = golden_text(next, &s.there);
+        s.was = pick_text(f, &s.was_there);
+        s.now = pick_text(next, &s.there);
         s.changes = std::move(next.changes);
-        s.take = !f.received.empty() && golden_asked(f) && std::ranges::none_of(s.changes, [](const GoldenChange& c) { return c.state == GoldenChange::kAsked; });
+        s.take = !f.received.empty() && pick_asked(f) && std::ranges::none_of(s.changes, [](const GoldenChange& c) { return c.state == GoldenChange::kAsked; });
         steps.push_back(std::move(s));
     }
     if (steps.empty()) return status_.notify(file < 0 ? "Every change is looked over" : "That is so already");
@@ -211,8 +197,8 @@ void TestGolden::undo() {
         next.changes = w.changes;
         Step s;
         s.file = w.file, s.path = next.path, s.received = next.received;
-        s.was = golden_text(files_[w.file], &s.was_there);
-        s.now = golden_text(next, &s.there);
+        s.was = pick_text(files_[w.file], &s.was_there);
+        s.now = pick_text(next, &s.there);
         s.changes = w.changes;
         s.give = w.gone, s.received_text = w.received;
         steps.push_back(std::move(s));
@@ -260,7 +246,7 @@ void TestGolden::make(std::vector<Step> steps, bool undoing) {
             if (undoing && (!was.empty() || cannot.empty())) done_.pop_back();
             else if (!undoing && !was.empty()) done_.push_back(std::move(was));
             const size_t row = static_cast<size_t>(std::max<i64>(0, panels_.tab_cursor_line(page_)));
-            const GoldenRow at = row < rows_.size() ? rows_[row] : GoldenRow{};
+            const PickRow at = row < rows_.size() ? rows_[row] : PickRow{};
             lay(-1);
             // (To the next change to look over: from the one decided.)
             size_t from = 0;
@@ -269,7 +255,7 @@ void TestGolden::make(std::vector<Step> steps, bool undoing) {
                     from = r;
                     break;
                 }
-            const i64 next = next_asked(from);
+            const i64 next = pick_next(files_, rows_, from);
             lay(next < 0 ? 0 : next);
             session_.reload_changed();
             panels_.panel_refresh();
@@ -307,7 +293,7 @@ bool TestGolden::click(u64 off) {
     if (!here(false)) return false;
     Doc* d = docs_.front_doc();
     const u64 row = d->ed.buf.line_of(std::min(off, d->ed.buf.size())), col = off - d->ed.buf.line_start(row);
-    for (const GoldenButton& b : buttons_)
+    for (const PickButton& b : buttons_)
         if (b.row == row && col >= b.from && col < b.to) {
             d->ed.move_to(off, false);
             decide(b.file, b.change, b.accept);
@@ -320,7 +306,7 @@ bool TestGolden::key(const SDL_KeyboardEvent& k) {
     if (!here(false) || !panels_.view_keys() || (k.mod & (SDL_KMOD_CTRL | SDL_KMOD_GUI | SDL_KMOD_ALT))) return false;
     const bool shift = k.mod & SDL_KMOD_SHIFT;
     const i64 line = std::max<i64>(0, panels_.tab_cursor_line(page_));
-    const GoldenRow at = static_cast<size_t>(line) < rows_.size() ? rows_[static_cast<size_t>(line)] : GoldenRow{};
+    const PickRow at = static_cast<size_t>(line) < rows_.size() ? rows_[static_cast<size_t>(line)] : PickRow{};
     if (k.key == SDLK_Y || k.key == SDLK_N) {
         if (shift) decide(-1, -1, k.key == SDLK_Y);
         else decide_here(k.key == SDLK_Y);
@@ -333,13 +319,8 @@ bool TestGolden::key(const SDL_KeyboardEvent& k) {
     } else if (k.key == SDLK_RIGHTBRACKET || k.key == SDLK_LEFTBRACKET) {
         // (A change's first row: the next, or the one before.)
         const bool on = k.key == SDLK_RIGHTBRACKET;
-        auto starts = [&](i64 r) {
-            const GoldenRow& x = rows_[static_cast<size_t>(r)];
-            return x.change >= 0 && (rows_[static_cast<size_t>(r - 1)].file != x.file || rows_[static_cast<size_t>(r - 1)].change != x.change);
-        };
-        i64 to = line + (on ? 1 : -1);
-        while (to > 0 && to < static_cast<i64>(rows_.size()) && !starts(to)) to += on ? 1 : -1;
-        if (to <= 0 || to >= static_cast<i64>(rows_.size())) {
+        const i64 to = pick_step(rows_, line, on);
+        if (to < 0) {
             status_.notify(on ? "The last change" : "The first change");
         } else {
             Doc* d = docs_.front_doc();
@@ -350,10 +331,10 @@ bool TestGolden::key(const SDL_KeyboardEvent& k) {
         if (at.file < 0) return false;
         const GoldenFile& f = files_[static_cast<size_t>(at.file)];
         bool there = false;
-        (void)golden_text(f, &there);
+        (void)pick_text(f, &there);
         const u32 to = at.line != ~0u ? at.line : f.changes.front().line;
         if (there) docs_.go_to(f.path, to + 1, 1);
-        else if (!f.received.empty() && golden_asked(f)) docs_.go_to(f.received, to + 1, 1);
+        else if (!f.received.empty() && pick_asked(f)) docs_.go_to(f.received, to + 1, 1);
         else status_.notify("The file is not there yet");
     } else {
         return false;

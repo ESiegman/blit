@@ -80,6 +80,7 @@ target_link_libraries(blit_core PUBLIC blit_agentcore blit_base Threads::Threads
 # the agent's, in its folder.
 if(NOT WIN32)
   target_sources(blit_core PRIVATE
+    discarded.cpp
     filetx.cpp
     fsio.cpp
     history.cpp

@@ -181,6 +181,7 @@ Quick lookup for the most common targets:
 | Settings' layers, the settings screen's overrides.conf, theme and font profiles | `App::all_settings` (src/app/applua.cpp); src/core/overrides.* (the file), profilematch.* (which apply); src/app/appsettings.cpp, appprofiles.cpp |
 | Workspaces and perspectives (layouts by name) | src/core/workspacefile.*; src/app/appworkspaces.cpp |
 | Unsaved text kept for a crash, sessions | src/core/unsaved.* (the files, and which run they are of); `App::snap_save`, `App::snap_restore` (src/app/appsession.cpp) |
+| Text a crash left, looked over against the disk; what of it was discarded | src/app/apprecovery.*; src/core/discarded.* |
 | Which folders and which of their scripts are trusted | src/editor/trust.*; the box and the message: `App::trust_ask` (src/app/appsession.cpp) |
 | Command menu (the leader key) | src/app/appleader.cpp |
 | Command search: every command | `BLIT_COMMANDS` blocks; the list in src/app/appcommands.cpp; per area in src/app/appcommands_*.cpp |
@@ -240,7 +241,7 @@ Quick lookup for the most common targets:
 | What a task needs first, services waited for, tasks run again as files change, clean runs | src/editor/taskplan.* (the order), servicewait.* (whether one answers), taskwatch.* (globs, bursts), cleanenv.* (the copy, its shell script, why it failed); all run by src/editor/builds.cpp (`needs_first`, `chain_step`, `watch_look`, `run_clean`) |
 | What makes a build slow (critical path, headers timed, files grown, precompiled headers and unity builds) | src/editor/ninjalog.* (Ninja's log and its tools' output), slowbuild.* (the costs and the page; each compiler's precompiled headers and each build system's lines are rows of tables), buildkeep.* and src/core/compiletimes.* (each file's time at each commit), src/app/appslowbuild.cpp (runs Ninja's tools and the compiler) |
 | Tests: what a runner lists and how a run went; a compiler's suites and their failed checks | src/editor/tests.* (the table of runners, a `TestAdapter` for each kind), cargotests.*, jstests.*; littests.*, dejagnutests.* (a `SuiteKind` too: checkfail.*); src/app/apptest.cpp, apptestchecks.cpp |
-| Tests' expected files that changed: found, diffed, accepted or not | src/editor/goldenfiles.*; src/app/apptestgolden.cpp |
+| Tests' expected files that changed: found, diffed, accepted or not | src/editor/goldenfiles.*, changepick.* (a page of changes accepted or not one by one, for any files); src/app/apptestgolden.cpp |
 | One test run many times at once: the scripts that run it, its seeds, what each failure said | src/editor/stressrun.*; src/app/appteststress.* |
 | Problems from build output | src/core/buildmatch.*, buildscan.hpp and the build*.cpp readers; how far it has got by its own count: src/editor/ninjaprogress.* |
 | Remote machines, ssh | src/core/remote.*, src/core/hops.* (containers, pods and jobs' nodes: a row each), src/app/appremote.cpp, appremotemore.cpp; the agent: src/agent/ |
