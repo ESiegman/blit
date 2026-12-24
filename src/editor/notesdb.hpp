@@ -21,6 +21,7 @@
 namespace blit {
 
 class NoteNames;
+struct CodeNotePlace;
 class StateDb;
 struct NoteTagAt;
 
@@ -115,6 +116,8 @@ public:
     // (what it names, not its heading nor its place); each place a tag is written, by tag, then note.
     void each_link(const std::function<void(const std::string& path, const NoteLink& link)>& each);
     std::vector<NoteTagAt> tags_at();
+    // And those to a comment's place in code (codenotes.hpp), by note, each with its line.
+    void code_links(const std::function<void(const std::string& path, u32 line, const CodeNotePlace& to)>& each);
     // The lines of other notes with a link to this one, by note; and those
     // that say its name, or another it goes by, with no link there (`most`
     // at most, *more: there are others). A line once, its first marked.

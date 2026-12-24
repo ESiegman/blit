@@ -220,6 +220,7 @@
 #include "applibrary.hpp"
 #include "appcite.hpp"
 #include "appexport.hpp"
+#include "appcodenotes.hpp"
 #include "appnotelinks.hpp"
 #include "appnoteresults.hpp"
 #include "apppicturelink.hpp"
@@ -2089,8 +2090,8 @@ struct App::Lent final : AppCore {
     void cdb_check(const std::string& path) override { app.cdb_check(path); }
     bool bindings_definition(const LspLocation* server) override { return app.bindings_definition(server); }
     bool compiler_definition(u64 at) override { return app.compiler_defs().definition(at); }
-    bool note_follow(u64 at) override { return app.note_links().follow(at) || app.cites().follow(at); }
-    bool note_peek(u64 at) override { return app.note_links().peek(at); }
+    bool note_follow(u64 at) override { return app.note_links().follow(at) || app.code_notes().follow(at, false) || app.cites().follow(at); }
+    bool note_peek(u64 at) override { return app.note_links().peek(at) || app.code_notes().follow(at, true); }
     bool note_uses(u64 at) override { return app.note_links().uses(at); }
     std::string notes_folder_of(const std::string& path) override { return app.notes().inside(path).empty() ? std::string() : app.notes().folder(); }
     bool note_names(bool begin, u64* from, u32* tail, std::vector<CompletionItem>* out) override { return app.note_links().complete(begin, from, tail, out) || app.cites().complete(begin, from, tail, out); }
@@ -2331,6 +2332,7 @@ struct App::Features {
     PictureLinkFeature picture_linking{notes, core, core, core, core};
     NoteLinksFeature note_links{notes, core, core, core, core, core, core, core, core, core, core};
     NoteResultsFeature note_results{notes, core, core, core, core, core};
+    CodeNotesFeature code_notes{notes, note_links, core, core, core, core, core};
     HexDiffFeature hexdiffs{core, core, core, core, core};
     ForwardFeature forwards{core, core, core, core};
     KeptTermsFeature kept_terms{core, core, core, core, core, core};
@@ -2577,6 +2579,7 @@ PictureLinkFeature& App::picture_links() { return features().picture_linking; }
 ExportFeature& App::exports() { return features().exporting; }
 NoteLinksFeature& App::note_links() { return features().note_links; }
 NoteResultsFeature& App::note_results() { return features().note_results; }
+CodeNotesFeature& App::code_notes() { return features().code_notes; }
 HexDiffFeature& App::hexdiffs() { return features().hexdiffs; }
 ForwardFeature& App::forwards() { return features().forwards; }
 KeptTermsFeature& App::kept_terms() { return features().kept_terms; }

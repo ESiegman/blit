@@ -97,6 +97,7 @@ class LibraryFeature;
 class CiteFeature;
 class ExportFeature;
 class HighlightFeature;
+class CodeNotesFeature;
 class NoteLinksFeature;
 class NoteResultsFeature;
 class PictureLinkFeature;
@@ -2129,6 +2130,7 @@ private:
     NoteLiveFeature& note_live();
     const NoteLiveFeature& note_live() const;
     NoteResultsFeature& note_results();
+    CodeNotesFeature& code_notes();
     CiteFeature& cites();
     PictureLinkFeature& picture_links();
     ExportFeature& exports();
