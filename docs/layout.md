@@ -298,11 +298,14 @@ the editor (blit), but App: the engines, models and views its features use, the 
 - `containers.cpp, containers.hpp`: What docker and podman say of their containers, read (appcontainers.cpp asks and shows it)
 - `coredumps.cpp, coredumps.hpp`: The cores systemd keeps, as coredumpctl lists them (appcpp.cpp offers to debug one).
 - `corereg.cpp, corereg.hpp`: A board's core, decoded (milestone 18)
+- `coretrace.cpp, coretrace.hpp`: A processor's instructions as a simulation's dump shows them (docs/hdl.md, "Custom instructions" and "Interrupt latency")
 - `cosim.cpp, cosim.hpp`: Firmware run against the RTL before there is a bitstream
 - `covdb.cpp, covdb.hpp`: Simulators' coverage databases that only their vendor's own tool opens, each a row of `cov_db_kinds`
 - `covlines.cpp, covlines.hpp`: Which lines of an HDL design ran, as the simulators' coverage says it
 - `coz.cpp, coz.hpp`: Causal profiles (Coz, Curtsinger and Berger, SOSP 2015)
 - `crash.cpp, crash.hpp`: blit's own crashes, kept where only this machine has them (crash.reports, off unless turned on)
+- `custominsn.cpp, custominsn.hpp`: Custom instructions, described once (docs/hdl.md, "Custom instructions")
+- `custominsnsets.cpp`: The instruction sets custom instructions are described in (custominsn.hpp)
 - `cython.cpp, cython.hpp`: Cython's annotation (cython -a)
 - `d2.cpp, d2.hpp`: D2's text as a tree of maps (d2parse.cpp), which d2.cpp makes the diagram of
 - `d2parse.cpp`: D2's text read into its maps (d2.hpp).
@@ -413,6 +416,8 @@ the editor (blit), but App: the engines, models and views its features use, the 
 - `hwtests.cpp, hwtests.hpp`: Hardware tests: Lua files named *.hw.lua whose tests (blit.hardware.test) flash a board, stimulate it, measure it and check what came.
 - `ila.cpp, ila.hpp`: An ILA (Vivado's Integrated Logic Analyzer) as the ILA tab shows it
 - `imagetabs.cpp, imagetabs.hpp`: The image tabs: each a picture in a tab of its own (imagetabs.cpp), its picture the store's (picturestore.hpp).
+- `insnheader.cpp`: The header a program includes to use the project's custom instructions (custominsn.hpp's insn_header)
+- `insnuse.cpp, insnuse.hpp`: Where a built program uses the project's custom instructions (custominsn.hpp)
 - `inspect.cpp, inspect.hpp`: The inspector (milestone 9)
 - `install.cpp, install.hpp`: Installing what a feature needs, on the machine it runs on.
 - `instance.cpp, instance.hpp`: One blit takes the files
@@ -430,6 +435,7 @@ the editor (blit), but App: the engines, models and views its features use, the 
 - `irpassesgcc.cpp`: The IR after every pass, as GCC dumps it (irpasses.hpp's recorder)
 - `irpassesllvm.cpp`: The IR after every pass, as LLVM prints it (irpasses.hpp's recorder)
 - `irpassesmlir.cpp`: The IR after every pass, as MLIR's pass manager prints it (irpasses.hpp's recorder)
+- `irqlatency.cpp, irqlatency.hpp`: Interrupt latency (docs/hdl.md, "Interrupt latency")
 - `irqshare.cpp, irqshare.hpp`: Which interrupts and tasks share which globals (the research notes' A7, after SDRacer, Wang et al., 2023)
 - `irrtl.cpp`: GCC's RTL (ir.hpp's adapter)
 - `isa.cpp, isa.hpp`: A GPU kernel's instructions (AMDGPU's ISA) beside its HIP source
@@ -734,6 +740,7 @@ the editor (blit), but App: the engines, models and views its features use, the 
 - `wavecompare.cpp, wavecompare.hpp`: Two runs of a design compared (the wave tab's "keep this run to compare")
 - `wavedecode.cpp, wavedecode.hpp`: Protocol decoders: a dump's signals read as the transactions they carry, each decoded into a row of its own (a string lane: a box a byte, a beat, a transfer,...
 - `wavedrom.cpp`: WaveDrom timing diagrams (a ```wavedrom fence, or a diagram source that is WaveJSON: an object with a "signal" list), drawn as the other diagrams are.
+- `wavedump.cpp, wavedump.hpp`: A simulation's dump read whole, on a worker
 - `waveflow.cpp, waveflow.hpp`: Questions asked of a dump's cycles (wavetabs.cpp asks them, appsv.cpp shows the answers)
 - `waveline.cpp, waveline.hpp`: A line of a wave tab that a script, a model or a log answers (wavescript.hpp), kept up with the dump
 - `wavemodel.cpp, wavemodel.hpp`: A golden model against a design ("Waves: compare with a model…")
@@ -810,6 +817,7 @@ the editor (blit): App and its features (app*.cpp, one file per feature), and ma
 - `appcoz.cpp, appcoz.hpp`: "Profile with Coz: which lines would speed the program up (causal profiling)…" and "Open a Coz profile…" (appcoz.cpp)
 - `appcpp.cpp, appcpp.hpp`: C and C++ depth (appcpp.cpp)
 - `appcrash.cpp, appcrash.hpp`: What crash dumps in a task's or a run's output are decoded with (appcrash.cpp, over crashscan.hpp)
+- `appcustominsn.cpp, appcustominsn.hpp`: Custom instructions and the time interrupts take, a feature of its own through the parts of AppCore it takes, in two tabs
 - `appcxxmodules.cpp, appcxxmodules.hpp`: "Show the C++ module graph" and "Go to the imported module" (appcxxmodules.cpp)
 - `appcxxtools.cpp, appcxxtools.hpp`: C and C++ projects' tools around the build (appcxxtools.cpp)
 - `appcython.cpp, appcython.hpp`: "Annotate the Cython file (cython -a)" (appcython.cpp)
@@ -887,11 +895,13 @@ the editor (blit): App and its features (app*.cpp, one file per feature), and ma
 - `apphwscripts.cpp, apphwscripts.hpp`: Hardware for scripts (blit.hardware in Lua, luaapi_hardware.cpp)
 - `appila.cpp, appila.hpp`: "Show the ILA" and "Show the VIO probes" (appila.cpp)
 - `appimage.cpp, appimage.hpp`: Pictures (appimage.cpp)
+- `appinsnparts.hpp`: What InsnFeature's two tabs share (appcustominsn.cpp, appirqlatency.cpp)
 - `appinstall.cpp, appinstall.hpp`: Installing what a feature found missing, on the machine it was missing from (install.hpp)
 - `appinstance.cpp, appinstance.hpp`: One blit takes the files (appinstance.cpp, over instance.hpp)
 - `appioc.cpp, appioc.hpp`: A CubeMX project (.ioc) shown as its pins and clocks, its package drawn, and CubeMX's code generated (appioc.cpp)
 - `appir.cpp, appir.hpp`: The names in a compiler's IR (appir.cpp), whichever it is (ir.hpp)
 - `appirgraph.cpp, appirgraph.hpp`: A compiler's IR drawn (appirgraph.cpp)
+- `appirqlatency.cpp`: "Show the interrupt latency" (docs/hdl.md, "Interrupt latency")
 - `appirqshare.cpp, appirqshare.hpp`: "Show which interrupts and tasks share which globals" (appirqshare.cpp)
 - `appisa.cpp`: The ISA tab's own (isa.hpp)
 - `appissues.cpp, appissues.hpp`: The repository's GitHub issues, listed, opened, commented on, closed and opened again through gh (appissues.cpp)
