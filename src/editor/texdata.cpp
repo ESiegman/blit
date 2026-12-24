@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <array>
+#include <bit>
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
@@ -438,6 +439,19 @@ bool texture_read_png(std::string_view b, TextureData* out, std::string* why) {
 }
 
 bool texture_png_deep(std::string_view b) { return b.size() >= 26 && std::memcmp(b.data(), "\x89PNG\r\n\x1a\n", 8) == 0 && b.substr(12, 4) == "IHDR" && static_cast<u8>(b[24]) == 16; }
+
+std::string texture_write_npy(const TextureData& t) {
+    static_assert(std::endian::native == std::endian::little);
+    std::string head = "{'descr': '<f4', 'fortran_order': False, 'shape': (" + std::to_string(t.h) + ", " + std::to_string(t.w) + (t.channels > 1 ? ", " + std::to_string(t.channels) : "") + "), }";
+    head.append(63 - (10 + head.size()) % 64, ' ');
+    head += '\n';
+    std::string out("\x93NUMPY\x01\x00", 8);
+    out += static_cast<char>(head.size() & 255);
+    out += static_cast<char>(head.size() >> 8);
+    out += head;
+    out.append(reinterpret_cast<const char*>(t.px.data()), t.px.size() * sizeof(float));
+    return out;
+}
 
 bool texture_path(std::string_view path) {
     std::string ext(path.substr(std::min(path.size(), path.find_last_of('.') + 1)));

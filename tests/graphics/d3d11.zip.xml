@@ -1,0 +1,91 @@
+<?xml version="1.0"?>
+<rdc>
+	<header>
+		<driver id="1">D3D11</driver>
+		<machineIdent>1</machineIdent>
+		<thumbnail width="0" height="0" />
+	</header>
+	<chunks version="1">
+		<chunk id="1001" chunkIndex="0" name="ID3D11Device::CreateTexture2D" length="64" threadID="1" timestamp="0" duration="0">
+<struct name="Descriptor" typename="D3D11_TEXTURE2D_DESC">
+<uint name="Width" typename="uint32_t" width="4">8</uint>
+<uint name="Height" typename="uint32_t" width="4">8</uint>
+<uint name="MipLevels" typename="uint32_t" width="4">2</uint>
+<uint name="ArraySize" typename="uint32_t" width="4">1</uint>
+<enum name="Format" typename="DXGI_FORMAT" width="4" string="DXGI_FORMAT_R8G8B8A8_UNORM">28</enum>
+<struct name="SampleDesc" typename="DXGI_SAMPLE_DESC">
+<uint name="Count" typename="uint32_t" width="4">1</uint>
+<uint name="Quality" typename="uint32_t" width="4">0</uint>
+</struct>
+</struct>
+<array name="pInitialData">
+</array>
+<ResourceId name="pTexture" typename="ID3D11Texture2D *" width="8">20</ResourceId>
+		</chunk>
+		<chunk id="1002" chunkIndex="1" name="ID3D11Resource::SetDebugName" length="64" threadID="1" timestamp="1" duration="0">
+<ResourceId name="pResource" typename="ID3D11DeviceChild *" width="8">20</ResourceId>
+<string name="Name" typename="string">Bricks</string>
+		</chunk>
+		<chunk id="1003" chunkIndex="2" name="ID3D11Device::CreateShaderResourceView" length="64" threadID="1" timestamp="2" duration="0">
+<ResourceId name="pResource" typename="ID3D11Resource *" width="8">20</ResourceId>
+<ResourceId name="pView" typename="ID3D11ShaderResourceView *" width="8">21</ResourceId>
+		</chunk>
+		<chunk id="1004" chunkIndex="3" name="ID3D11Device::CreatePixelShader" length="64" threadID="1" timestamp="3" duration="0">
+<buffer name="pShaderBytecode" typename="Byte Buffer" byteLength="32">0</buffer>
+<uint name="BytecodeLength" typename="uint32_t" width="4">32</uint>
+<ResourceId name="pClassLinkage" typename="ID3D11ClassLinkage *" width="8">0</ResourceId>
+<ResourceId name="pShader" typename="ID3D11PixelShader *" width="8">22</ResourceId>
+		</chunk>
+		<chunk id="3" chunkIndex="4" name="Internal::Initial Contents" length="64" threadID="1" timestamp="4" duration="0">
+<enum name="type" typename="D3D11ResourceType" width="4" string="Resource_Texture2D">4</enum>
+<ResourceId name="id" typename="ID3D11DeviceChild *" width="8">20</ResourceId>
+<uint name="NumSubresources" typename="uint32_t" width="4">2</uint>
+<uint name="RowPitch" typename="uint32_t" width="4">48</uint>
+<buffer name="SubresourceContents" typename="Byte Buffer" byteLength="384">1</buffer>
+<uint name="RowPitch" typename="uint32_t" width="4">32</uint>
+<buffer name="SubresourceContents" typename="Byte Buffer" byteLength="128">2</buffer>
+		</chunk>
+		<chunk id="4" chunkIndex="5" name="Internal::Beginning of Capture" length="64" threadID="1" timestamp="5" duration="0">
+		</chunk>
+		<chunk id="1010" chunkIndex="6" name="ID3DUserDefinedAnnotation::BeginEvent" length="64" threadID="1" timestamp="6" duration="0">
+<ResourceId name="pContext" typename="ID3D11DeviceContext *" width="8">5</ResourceId>
+<uint name="Color" typename="uint32_t" width="4">0</uint>
+<string name="MarkerText" typename="string">Walls</string>
+		</chunk>
+		<chunk id="1011" chunkIndex="7" name="ID3D11DeviceContext::PSSetShader" length="64" threadID="1" timestamp="7" duration="0">
+<ResourceId name="pContext" typename="ID3D11DeviceContext *" width="8">5</ResourceId>
+<ResourceId name="pShader" typename="ID3D11PixelShader *" width="8">22</ResourceId>
+<array name="ppClassInstances">
+</array>
+<uint name="NumClassInstances" typename="uint32_t" width="4">0</uint>
+		</chunk>
+		<chunk id="1012" chunkIndex="8" name="ID3D11DeviceContext::PSSetShaderResources" length="64" threadID="1" timestamp="8" duration="0">
+<ResourceId name="pContext" typename="ID3D11DeviceContext *" width="8">5</ResourceId>
+<uint name="StartSlot" typename="uint32_t" width="4">0</uint>
+<uint name="NumViews" typename="uint32_t" width="4">1</uint>
+<array name="ppShaderResourceViews">
+<ResourceId typename="ID3D11ShaderResourceView *" width="8">21</ResourceId>
+</array>
+		</chunk>
+		<chunk id="1013" chunkIndex="9" name="ID3D11DeviceContext::DrawIndexed" length="64" threadID="1" timestamp="9" duration="0">
+<ResourceId name="pContext" typename="ID3D11DeviceContext *" width="8">5</ResourceId>
+<uint name="IndexCount" typename="uint32_t" width="4">36</uint>
+<uint name="StartIndexLocation" typename="uint32_t" width="4">0</uint>
+<int name="BaseVertexLocation" typename="int32_t" width="4">-4</int>
+		</chunk>
+		<chunk id="1014" chunkIndex="10" name="ID3DUserDefinedAnnotation::EndEvent" length="64" threadID="1" timestamp="10" duration="0">
+<ResourceId name="pContext" typename="ID3D11DeviceContext *" width="8">5</ResourceId>
+		</chunk>
+		<chunk id="1015" chunkIndex="11" name="ID3D11DeviceContext::Dispatch" length="64" threadID="1" timestamp="11" duration="0">
+<ResourceId name="pContext" typename="ID3D11DeviceContext *" width="8">5</ResourceId>
+<uint name="ThreadGroupCountX" typename="uint32_t" width="4">4</uint>
+<uint name="ThreadGroupCountY" typename="uint32_t" width="4">2</uint>
+<uint name="ThreadGroupCountZ" typename="uint32_t" width="4">1</uint>
+		</chunk>
+		<chunk id="1016" chunkIndex="12" name="IDXGISwapChain::Present" length="64" threadID="1" timestamp="12" duration="0">
+<ResourceId name="pContext" typename="ID3D11DeviceContext *" width="8">5</ResourceId>
+<uint name="SyncInterval" typename="uint32_t" width="4">1</uint>
+<uint name="Flags" typename="uint32_t" width="4">0</uint>
+		</chunk>
+	</chunks>
+</rdc>

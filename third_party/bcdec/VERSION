@@ -1,0 +1,6 @@
+bcdec 0.985, commit 80859ed3b7afb1c527a2a99d70c61457bea72d0c, MIT or the Unlicense (at the end of bcdec.h)
+from https://github.com/iOrange/bcdec (commit 80859ed3b7afb1c527a2a99d70c61457bea72d0c)
+kept, as it is (sha256, to check against a new copy):
+134520764d96f70a27db814173616c89ad85db95fbd3328417c7a8c77e7ca189  bcdec.h
+blit's own: bcdec.c (compiles the header)
+used for: the block-compressed textures (BC1 to BC7) of graphics captures (src/editor/gfxpicture.cpp)

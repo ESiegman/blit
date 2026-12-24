@@ -135,6 +135,7 @@ class MessagesFeature;
 class IlaFeature;
 class AudioFeature;
 class ShaderFeature;
+class GraphicsFeature;
 class BinaryFeature;
 class BusRegsFeature;
 class TrigFeature;
@@ -872,7 +873,7 @@ private:
     void zoom_refont(const std::vector<std::tuple<Pane*, int, int>>& was);
     std::string zoom_dump() const;
     bool open_path(const char* p, bool must_exist = false);
-    enum class OpensAs : u8 { kText, kLfsPointer, kTable, kInspector, kPicture, kPdf, kWave, kRecording, kTensorBoard, kBinary, kInstructions, kCubeMx, kCapture, kSound, kBundle };
+    enum class OpensAs : u8 { kText, kLfsPointer, kTable, kInspector, kPicture, kPdf, kWave, kRecording, kTensorBoard, kBinary, kInstructions, kCubeMx, kCapture, kGraphics, kSound, kBundle };
     OpensAs opens_as(const std::string& full);  // (which view a file of that name gets)
     bool open_place(const OpenAsk& f);  // a file (at a line), or a folder to work in (app.cpp; a later `blit`'s, dropped on the window)
     void open_named(std::string name);
@@ -2187,6 +2188,7 @@ private:
     BinaryFeature& binary();
     AudioFeature& audio();
     ShaderFeature& shaders();
+    GraphicsFeature& graphics();
     FpgaUseFeature& fpga_use();
     ContainersFeature& container_tabs();
     ThrowawayFeature& throwaways();
