@@ -158,6 +158,7 @@ add_executable(blit
   appreference.cpp
   appsource.cpp
   applua.cpp
+  appluaask.cpp
   appheadless.cpp
   appmachine.cpp
   appmarkdown.cpp

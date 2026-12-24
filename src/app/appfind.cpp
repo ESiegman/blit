@@ -147,12 +147,15 @@ struct FindPreviewGot {
     std::vector<std::string> names;
     std::string note;                   // in place of lines: why there are none
     bool coloured = false;
+    bool given = false;                 // (text of no file: no line numbers)
 };
 
 struct FindPreview {
     struct Ask {
         u64 serial = 0;
         std::string path;   // a file here, or on another machine (ssh://host/...)
+        bool given = false; // or this text, in this language, `path` what it is called
+        std::string text, lang;
         i64 line = -1;      // the line found (from 0); -1: the file's top
         u32 rows = 14;      // how many lines are shown
         SyntaxOptions syntax;
@@ -209,13 +212,15 @@ struct FindPreview {
         g->serial = a.serial;
         g->path = a.path;
         g->line = a.line;
-        std::string text;
+        g->given = a.given;
+        std::string text = a.text;
         // Read on until the lines wanted are in (and, for colours, from the
         // start of the file: a fragment begun inside a comment colours badly).
         const u64 want_lines = static_cast<u64>(a.line < 0 ? 0 : a.line) + a.rows + kPreviewLines;
         u64 lines = 0;
         std::string there;
-        if (is_remote(a.path)) {  // (another machine's: asked of its agent a part at a time, as far as the lines wanted)
+        if (a.given) {  // (its text is here)
+        } else if (is_remote(a.path)) {  // (another machine's: asked of its agent a part at a time, as far as the lines wanted)
             const std::shared_ptr<Remote> r = remote_for(a.path, &there, 5'000);
             RemoteStat st;
             if (!r || !r->stat(there, &st) || st.kind != 1) {
@@ -278,7 +283,7 @@ struct FindPreview {
         // used, waiting for its query: the plain lines are on show meanwhile).
         if (!a.colour || text.empty() || t.cancelled()) return;
         const size_t nl = text.find('\n');
-        const std::string lang = Syntax::language_for(a.path, std::string_view(text).substr(0, std::min(nl, size_t{200})), a.grammars);
+        const std::string lang = a.given || !a.lang.empty() ? a.lang : Syntax::language_for(a.path, std::string_view(text).substr(0, std::min(nl, size_t{200})), a.grammars);
         if (lang.empty()) return;
         const size_t upto = spans.empty() ? 0 : spans.back().second;
         size_t start = 0;  // (a line far into a big file: coloured from a little above what is shown)
@@ -512,6 +517,7 @@ void lit_matches(std::string_view line, const Vim::Pattern& p, std::vector<u32>*
 struct App::Find : FindBox {
     // (Find is the App's, and can reach what the App keeps to itself.)
     static void preview_ask(App& a);
+    static void preview_read(App& a, FindPreview::Ask ask);
     static void list_near(App& a);
     static void build_all(App& a);
     static void load_commands(App& a);
@@ -670,6 +676,17 @@ void App::Find::list_near(App& a) {
 // machine: read there by its agent, as far as the lines shown).
 void App::Find::preview_ask(App& a) {
     Find& f = *a.find_;
+    if (f.pv_own) {  // (what find_preview_given was given, read once the box says how many rows of it show)
+        if (!f.pv_given || f.pv_path.empty() || !f.pv_note.empty() || f.pv_rows <= f.pv_given_rows) return;
+        f.pv_given_rows = f.pv_rows;
+        FindPreview::Ask ask;
+        ask.path = f.pv_path;
+        ask.line = f.pv_line;
+        ask.given = f.pv_given->given;
+        ask.text = f.pv_given->text;
+        ask.lang = f.pv_given->lang;
+        return preview_read(a, std::move(ask));
+    }
     std::string path;
     i64 line = -1;
     if (f.sigil) {
@@ -687,11 +704,16 @@ void App::Find::preview_ask(App& a) {
     f.pv_note.clear();
     f.touch();
     if (path.empty()) return;
-    if (!f.preview) f.preview = std::make_shared<FindPreview>();
     FindPreview::Ask ask;
-    ask.serial = ++f.pv_serial;
     ask.path = path;
     ask.line = line;
+    preview_read(a, std::move(ask));
+}
+
+void App::Find::preview_read(App& a, FindPreview::Ask ask) {
+    Find& f = *a.find_;
+    if (!f.preview) f.preview = std::make_shared<FindPreview>();
+    ask.serial = ++f.pv_serial;
     ask.rows = std::max<u32>(f.pv_rows, 1);
     ask.colour = a.cfg_.syntax;
     ask.syntax.parser_dirs = a.cfg_.parser_dirs;
@@ -700,6 +722,35 @@ void App::Find::preview_ask(App& a) {
     ask.syntax.max_bytes = kPreviewColourMost * 2;
     ask.grammars = a.cfg_.grammars;
     f.preview->ask(std::move(ask));
+}
+
+// A list whose rows are shown as they are chosen (a script's: blit.ui.select
+// with a preview): the box as wide and as tall as Go to file's, and what it
+// is given for the row chosen shown beside the rows: a file from a line, or
+// text in a language; `note` when there is nothing to show, and why.
+void App::find_preview_own() {
+    if (!find_open_ || find_->mode != kFindPick) return;
+    find_->pv_own = true;
+    find_->touch();
+}
+
+void App::find_preview_given(ListPreview p) {
+    Find& f = *find_;
+    if (!find_open_ || !f.pv_own) return;
+    f.pv_note = p.note;
+    f.pv_path = p.given && p.path.empty() ? "(text)" : p.path;
+    f.pv_line = p.line;
+    ++f.pv_serial;  // (what is being read for the row before it is not this one's)
+    f.pv_given = std::make_shared<ListPreview>(std::move(p));
+    f.touch();
+    f.pv_given_rows = 0;
+    dirty_ = true;
+}
+
+// The item chosen in the list on show (its place in what was given), or -1.
+i64 App::find_pick_at() const {
+    const Find& f = *find_;
+    return find_open_ && f.mode == kFindPick && f.sel < f.entries.size() ? static_cast<i64>(f.entries[f.sel].index) : -1;
 }
 
 // ---------------------------------------------------------------- frecency, pins, recent commands
@@ -994,6 +1045,8 @@ void App::find_open(int mode, const std::string& typed) {
     f.in_globs = f.globs_all = false;
     f.cur_ok = false;
     f.seen_cols = 0;  // (as wide as this purpose needs)
+    f.pv_own = false;
+    f.pv_given = nullptr;
     f.pv_path.clear();  // (the preview read afresh)
     f.pv_line = -2;
     f.pv_note.clear();
@@ -2871,7 +2924,7 @@ void App::find_layout(int w, int h, FrameDesc& fd) {
     // (Search everywhere with only commands and settings found: no file to
     // show, so no room kept for one, and the rows have it.)
     const bool files_found = f.mode != kFindAll || std::ranges::any_of(f.near, [](const Find::Near& e) { return e.heading.empty() && (e.kind == Find::Near::kFile || e.kind == Find::Near::kSymbol); });
-    const bool previews = cfg_.search_preview && files_found && ((f.mode == kFindNames && !f.line_only()) || f.mode == kFindText || f.mode == kFindAll);
+    const bool previews = cfg_.search_preview && files_found && ((f.mode == kFindNames && !f.line_only()) || f.mode == kFindText || f.mode == kFindAll || (f.mode == kFindPick && f.pv_own));
     f.pv_beside = previews && cap >= kPreviewBeside;
     const bool under = previews && !f.pv_beside && room >= 3 + kPreviewUnder + 1;
     if (f.mode == kFindInput || f.mode == kFindAsk || f.mode == kFindFile) f.list_rows = 0;
@@ -3158,7 +3211,8 @@ void App::find_layout(int w, int h, FrameDesc& fd) {
         need = std::max(need, (where.empty() ? 0 : width_of(where) + 3) + hints_width(hints, font));
         need = std::max({need, need_rows, width_of(empty)});
         f.seen_cols = std::max(f.seen_cols, need);
-        const u32 cols = f.pv_beside ? cap : std::min(f.seen_cols, cap);
+        // (A script's rows can be a word each: its preview has the width all the same.)
+        const u32 cols = f.pv_beside || (f.pv_own && f.pv_rows) ? cap : std::min(f.seen_cols, cap);
         box.resize(cols, rows);
         // With the preview beside them, the rows take the left of the box
         // (Search in files' half, for its lines; the others' two fifths), a
@@ -3441,18 +3495,18 @@ void App::find_layout(int w, int h, FrameDesc& fd) {
             else
                 for (u32 k = 0; k < cols; ++k) put(box, font, r0 - 1, k, rule, ink::kMuted);
             const std::shared_ptr<const FindPreviewGot>& g = f.pv;
-            const bool current = g && !f.pv_path.empty() && g->path == f.pv_path && g->line == f.pv_line;
+            const bool current = g && !f.pv_path.empty() && g->serial == f.pv_serial;
             if (!f.pv_note.empty() || (current && !g->note.empty())) {
                 put(box, font, r0, c0, fit_text(f.pv_note.empty() ? g->note : f.pv_note, width), ink::kMuted);
             } else if (current && width > 4) {
                 const u64 last = g->first + std::min<u64>(g->lines.size(), f.pv_rows);
                 const u32 digits = static_cast<u32>(std::to_string(std::max<u64>(last, 1)).size());
-                const u32 code = std::min(width, digits + 1);
+                const u32 code = g->given ? 0 : std::min(width, digits + 1);
                 for (u32 r = 0; r < f.pv_rows && r < g->lines.size(); ++r) {
                     const u64 no = g->first + r;
                     const u32 row = r0 + r;
                     const std::string num = std::to_string(no + 1);
-                    put(box, font, row, c0 + digits - static_cast<u32>(num.size()), num, ink::kMuted);
+                    if (!g->given) put(box, font, row, c0 + digits - static_cast<u32>(num.size()), num, ink::kMuted);
                     const std::string_view shown = g->lines[r];
                     const std::vector<u8>* styles = g->coloured && r < g->styles.size() ? &g->styles[r] : nullptr;
                     const u8* p = reinterpret_cast<const u8*>(shown.data());
@@ -3551,12 +3605,12 @@ std::string App::find_preview_dump() {
     if (!find_open_) return "closed";
     if (!f.pv_rows) return "no preview";
     std::string out = std::string(f.pv_beside ? "beside" : "under") + (f.pv_beside ? " " + std::to_string(f.list_cols) + "/" + std::to_string(f.box.cols) : std::string());
-    if (f.pv_path.empty()) return out + " nothing";
+    if (f.pv_path.empty()) return out + (f.pv_note.empty() ? " nothing" : " (" + f.pv_note + ")");
     const std::string& root = f.root;
     out += " " + (f.pv_path.starts_with(root + "/") ? f.pv_path.substr(root.size() + 1) : f.pv_path) + (f.pv_line >= 0 ? ":" + std::to_string(f.pv_line + 1) : std::string());
     if (!f.pv_note.empty()) return out + " (" + f.pv_note + ")";
     const std::shared_ptr<const FindPreviewGot>& g = f.pv;
-    if (!g || g->path != f.pv_path || g->line != f.pv_line) return out + " (not read yet)";
+    if (!g || g->serial != f.pv_serial) return out + " (not read yet)";
     if (!g->note.empty()) return out + " (" + g->note + ")";
     out += g->coloured ? " coloured" : " plain";
     for (size_t r = 0; r < g->lines.size() && r < 4; ++r) out += std::string(r ? " | " : ": ") + (g->line >= 0 && g->first + r == static_cast<u64>(g->line) ? ">" : "") + std::to_string(g->first + r + 1) + " " + g->lines[r];

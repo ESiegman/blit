@@ -3125,6 +3125,10 @@ void App::handle_event(const SDL_Event& e) {
                 diagram_tabs().done();
                 break;
             }
+            if (e.user.code == static_cast<Sint32>(Wake::kPanelPlots)) {  // a plot in a plugin's panel made
+                plugins().script_plots_done();
+                break;
+            }
             if (e.user.code == static_cast<Sint32>(Wake::kSchematic)) {  // a netlist made, or a schematic painted
                 hdl().schematic_done();
                 hdl().hdl_net_done();

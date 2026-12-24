@@ -6,6 +6,10 @@
 // or Tab with the cursor gone from the snippet, ends it. A snippet put in at
 // a stop of another (a call's arguments filled in with another call) is
 // filled in first; at its last stop the outer one goes on from that stop.
+// A script's snippet may have its body, and what goes in at a stop, worked
+// out by a function as they are needed (ScriptAccess::script_snippet): what
+// it gives for a stop is a snippet too, put in at the stop as one accepted
+// there is.
 #include <ctime>
 
 #include <SDL3/SDL.h>
@@ -40,6 +44,18 @@ struct SnippetsFeature::Run {
     size_t spans = 0;  // how many spans there are with its own (fewer: an undo dropped them, and it is over)
     size_t base = 0;   // where its own start in Editor::spans (those before are the outer snippet's)
     std::shared_ptr<Run> outer;  // the snippet it was put in at a stop of, to go back to
+    // A script's: its number, what was selected, each stop's number, and
+    // what its function gave there last (filled: it has been; whole: with
+    // stops of its own, gone through since).
+    u64 own = 0;
+    std::string selected;
+    bool through = false;  // (put in at a stop by its function, with no $0 of its own: past its last stop is the outer one's next)
+    std::vector<u32> index;
+    struct Given {
+        bool filled = false, whole = false;
+        std::string body;
+    };
+    std::vector<Given> given;
 };
 
 namespace {
@@ -86,19 +102,11 @@ void SnippetsFeature::pop() {
     status_.redraw();
 }
 
-// A snippet in place of [from, to): its variables filled in (`selected`:
-// what TM_SELECTED_TEXT is), indented as the line is, then the cursor to its
-// first stop.
-void SnippetsFeature::expand(std::string_view body, u64 from, u64 to, const std::string& selected) {
+// A snippet's body to go in place of [from, to): its variables filled in
+// (`selected`: what TM_SELECTED_TEXT is), indented as the line is.
+Snippet SnippetsFeature::read(std::string_view body, u64 from, u64 to, const std::string& selected) {
     Doc& d = front();
     Editor& ed = d.ed;
-    // Inside the stop of a snippet under way (not its last): that one is
-    // kept, to go on with once this one is done.
-    std::shared_ptr<Run> outer;
-    if (live() && run_->at + 1 < run_->stops.size())
-        for (const size_t i : run_->stops[run_->at])
-            if (from >= ed.spans[i].a && to <= ed.spans[i].b) outer = run_;
-    if (!outer) end();
     const u64 line = ed.buf.line_of(from), start = ed.buf.line_start(line);
     const std::string line_text = ed.buf.text(start, ed.line_end(line) - start);
     std::string lead;
@@ -140,9 +148,46 @@ void SnippetsFeature::expand(std::string_view body, u64 from, u64 to, const std:
     };
     Snippet s = parse_snippet(body, vars);
     indent_snippet(s, lead, input_.indent_unit());
+    return s;
+}
+
+// What a script's function is told: where the snippet is.
+ScriptSnippetAsk SnippetsFeature::asking(u64 at, const std::string& selected) {
+    const Doc& d = front();
+    ScriptSnippetAsk ask;
+    ask.doc = d.id;
+    ask.file = d.ed.path.empty() ? std::string() : full_path(d.ed.path);
+    ask.lang = docs_.front_language();
+    ask.selection = selected;
+    ask.line = d.ed.buf.line_of(at);
+    ask.col = at - d.ed.buf.line_start(ask.line);
+    return ask;
+}
+
+// A snippet in place of [from, to), then the cursor to its first stop.
+void SnippetsFeature::expand(std::string_view given, u64 from, u64 to, const std::string& selected, u64 own) {
+    std::string body(given);
+    const u64 doc = front().id, rev = front().ed.revision();
+    if (own) {
+        const ScriptUi* s = scripts_.script_ui();
+        const auto it = s ? std::ranges::find(s->snippets, own, &ScriptUi::OwnSnippet::id) : decltype(s->snippets.begin()){};
+        if (s && it != s->snippets.end() && it->body_fn != kNoRef && !scripts_.script_snippet(own, -1, asking(from, selected), &body)) return;
+        if (front().id != doc || front().ed.revision() != rev) return status_.notify("The snippet was not put in: its function changed the file");
+    }
+    Doc& d = front();
+    Editor& ed = d.ed;
+    // Inside the stop of a snippet under way (not its last): that one is
+    // kept, to go on with once this one is done.
+    std::shared_ptr<Run> outer;
+    if (live() && run_->at + 1 < run_->stops.size())
+        for (const size_t i : run_->stops[run_->at])
+            if (from >= ed.spans[i].a && to <= ed.spans[i].b) outer = run_;
+    if (!outer) end();
+    const Snippet s = read(body, from, to, selected);
     ed.clear_carets();
     ed.replace(from, to, s.text);
-    if (s.stops.size() == 1 && s.stops[0].spans.size() == 1) {  // (nothing to fill in: the cursor where it ends)
+    const bool only_end = s.stops.size() == 1 && s.stops[0].spans.size() == 1;
+    if (only_end && !own) {  // (nothing to fill in: the cursor where it ends)
         ed.move_to(from + s.stops[0].spans[0].start, false);
         docs_.cursor_shown();
         return;
@@ -151,6 +196,8 @@ void SnippetsFeature::expand(std::string_view body, u64 from, u64 to, const std:
     Run& r = *run_;
     r.doc = d.id;
     r.outer = outer;
+    r.own = own;
+    r.selected = selected;
     if (!outer) ed.spans.clear();
     r.base = ed.spans.size();
     for (const Snippet::Stop& st : s.stops) {
@@ -161,9 +208,65 @@ void SnippetsFeature::expand(std::string_view body, u64 from, u64 to, const std:
         }
         r.stops.push_back(std::move(places));
         r.choices.push_back(st.choices);
+        r.index.push_back(st.index);
     }
+    r.given.resize(r.stops.size());
     r.spans = ed.spans.size();
     go(0);
+}
+
+// The stop the cursor has come to, given what its function makes of the
+// rest of the snippet, where it has one: in each of its places, in place of
+// what is there. What gives the same as when it was last here is left as it
+// was filled in then. True: the cursor is where it belongs already (in the
+// stops of what was put in, or there is no snippet any more).
+bool SnippetsFeature::fill_in(size_t k) {
+    const std::shared_ptr<Run> r = run_;
+    if (!r->own) return false;
+    const auto at = [&](size_t stop) { return front().ed.spans[r->stops[stop][0]]; };
+    const auto text = [&](size_t stop) { return front().ed.buf.text(at(stop).a, at(stop).b - at(stop).a); };
+    ScriptSnippetAsk ask = asking(at(k).a, r->selected);
+    for (size_t j = 0; j < r->stops.size(); ++j) ask.stops.emplace_back(r->index[j], text(j));
+    ask.text = text(k);
+    std::string body;
+    const u64 rev = front().ed.revision();
+    const bool gave = scripts_.script_snippet(r->own, r->index[k], ask, &body);
+    if (run_ != r || !live()) return true;
+    if (!gave) return false;
+    if (front().ed.revision() != rev) return end(), status_.notify("The snippet ended: its function changed the file"), true;
+    Run::Given& was = r->given[k];
+    if (was.filled && was.body == body) {
+        if (!was.whole) return false;
+        front().ed.clear_carets();  // (gone through already: past it, not all of it chosen)
+        front().ed.move_to(at(k).b, false);
+        docs_.cursor_shown();
+        status_.redraw();
+        return true;
+    }
+    was = {true, false, body};
+    const Editor::Span first = at(k);
+    if (k + 1 == r->stops.size()) {  // (the last: the snippet is over, and what goes there is one of its own)
+        pop();
+        expand(body, first.a, first.b, r->selected);
+        return true;
+    }
+    const Snippet s = read(body, first.a, first.b, r->selected);
+    if (r->stops[k].size() == 1 && s.stops.size() > 1) {
+        was.whole = true;
+        expand(body, first.a, first.b, r->selected);
+        if (run_ && run_->outer == r) run_->through = !s.ends;
+        return true;
+    }
+    for (const size_t i : r->stops[k]) front().ed.replace(front().ed.spans[i].a, front().ed.spans[i].b, s.text);
+    return false;
+}
+
+bool SnippetsFeature::step(const std::string* typed) {
+    if (!live()) return false;
+    Editor& ed = front().ed;
+    if (typed) ed.each_caret([&] { ed.insert(*typed); });
+    if (live()) go(run_->at + 1);
+    return live();
 }
 
 // The cursor to a stop: its placeholder selected (with Vim, in Insert mode,
@@ -174,6 +277,7 @@ void SnippetsFeature::go(size_t k) {
     Run& r = *run_;
     Editor& ed = front().ed;
     k = std::min(k, r.stops.size() - 1);
+    const size_t was = r.at;
     r.at = k;
     for (size_t i = r.base; i < ed.spans.size(); ++i) ed.spans[i].sticky = false;  // (an outer snippet's stop keeps growing with what is typed in this one)
     for (const size_t i : r.stops[k]) ed.spans[i].sticky = true;
@@ -183,6 +287,14 @@ void SnippetsFeature::go(size_t k) {
         if (input_.vim_engine().mode() != Vim::kInsert) input_.vim_engine().keys(ed, "i");
         input_.vim_after(Vim::kHandled);
     }
+    const bool back = k < was;
+    if (r.through && r.outer && k + 1 == r.stops.size()) {
+        pop();
+        return go(run_ ? run_->at + 1 : 0);
+    }
+    if (fill_in(k)) return;
+    // (One its function leaves empty is passed over.)
+    if (r.given[k].filled && r.given[k].body.empty() && k + 1 < r.stops.size() && !(back && k == 0)) return go(back ? k - 1 : k + 1);
     ed.clear_carets();
     const Editor::Span first = ed.spans[r.stops[k][0]];
     ed.set_caret({first.b, first.a, ~0u});
@@ -218,6 +330,10 @@ bool SnippetsFeature::key(const SDL_KeyboardEvent& k) {
         if (ed.cursor() >= lo && ed.cursor() <= hi) {
             if (!shift) go(run_->at + 1);
             else if (run_->at > 0) go(run_->at - 1);
+            else if (run_->outer) {  // (its first: on back in the one it was put in at a stop of)
+                pop();
+                if (run_ && run_->at > 0) go(run_->at - 1);
+            }
             return true;
         }
         end();  // (the cursor has left it)
@@ -241,7 +357,8 @@ bool SnippetsFeature::key(const SDL_KeyboardEvent& k) {
     }
     if (!best) return false;
     code_.lsp_pop(LspFeature::kPopAll);
-    expand(best->body, cur - best->trigger.size(), cur, {});
+    const std::string body = best->body;  // (a function it calls may change the list)
+    expand(body, cur - best->trigger.size(), cur, {}, best->id);
     return true;
 }
 
@@ -252,7 +369,8 @@ void SnippetsFeature::items(const std::string& lang, std::vector<CompletionItem>
         if (sn.trigger.empty() || (!sn.langs.empty() && std::ranges::find(sn.langs, lang) == sn.langs.end())) continue;
         CompletionItem it;
         it.label = it.filter = sn.trigger;
-        it.insert = sn.body;
+        it.insert = sn.body;  // ("": a function gives it as it goes in)
+        it.own = sn.id;
         it.snippet = true;
         it.kind = 15;  // (Snippet)
         it.detail = sn.desc.empty() ? "snippet" : sn.desc;
@@ -309,10 +427,10 @@ void SnippetsFeature::pick() {
         if (s.langs.empty() || std::ranges::find(s.langs, lang) != s.langs.end()) mine.push_back(&s);
     if (mine.empty()) return status_.notify("No snippets for this file (blit.snippet makes them)");
     std::vector<std::string> items;
-    std::vector<std::pair<std::string, std::string>> bodies;  // (copies: the list may change before one is chosen)
+    std::vector<std::pair<u64, std::string>> bodies;  // (copies: the list may change before one is chosen)
     for (const ScriptUi::OwnSnippet* s : mine) {
         items.push_back(s->trigger + (s->desc.empty() ? std::string() : "  " + s->desc));
-        bodies.emplace_back(s->trigger, s->body);
+        bodies.emplace_back(s->id, s->body);
     }
     status_.choose("Snippet", std::move(items), [this, bodies](int i) {
         if (i < 0 || static_cast<size_t>(i) >= bodies.size()) return;
@@ -326,7 +444,7 @@ void SnippetsFeature::pick() {
                 ed.move_to(hi, true);
             }
         }
-        expand(bodies[static_cast<size_t>(i)].second, ed.sel_min(), ed.sel_max(), ed.selection_text());
+        expand(bodies[static_cast<size_t>(i)].second, ed.sel_min(), ed.sel_max(), ed.selection_text(), bodies[static_cast<size_t>(i)].first);
     });
 }
 

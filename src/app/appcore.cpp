@@ -348,14 +348,16 @@ struct App::Lent final : AppCore {
         if (p != app.pane_) app.focus_pane(p);
         app.tab_show(i);
     }
-    void cursor_shown() override { app.scroll_to_cursor(); }
+    void cursor_shown() override {
+        if (app.font_) app.scroll_to_cursor();  // (a script's test has no window: blit --lua-test)
+    }
     Doc* new_tab() override {
         app.tab_new();
         return app.pane_->doc;
     }
     std::string front_language() override { return app.file_language(); }
     bool inserting() override { return !app.cfg_.modal || app.vim_->mode() == Vim::kInsert; }
-    void snippet(std::string_view body, u64 from, u64 to, const std::string& selected) override { app.snippets().expand(body, from, to, selected); }
+    void snippet(std::string_view body, u64 from, u64 to, const std::string& selected, u64 own) override { app.snippets().expand(body, from, to, selected, own); }
     std::string front_path() override {
         const Doc* d = app.pane_ ? app.pane_->doc : nullptr;
         return d && !d->file().empty() ? full_path(d->file()) : std::string();
@@ -1778,6 +1780,7 @@ struct App::Lent final : AppCore {
     ScriptUi* script_ui() override { return app.script_.get(); }
     bool script_call(int nargs, int nres, const char* what, float budget_ms) override { return app.script_call(nargs, nres, what, budget_ms); }
     bool script_debug_view(int fn, const std::string& type, const DebugValue& v, ScriptDebugView* out) override { return app.debug_view_run(fn, type, v, out); }
+    bool script_snippet(u64 id, i64 stop, const ScriptSnippetAsk& ask, std::string* body) override { return app.script_snippet(id, stop, ask, body); }
     bool script_lib(const char* table, const char* name) override { return app.script_lib(table, name); }
     bool script_call_text(const char* table, const char* name, const std::string& text) override { return app.script_call_text(table, name, text); }
     bool script_ensure() override { return app.script_ensure(); }
@@ -2659,6 +2662,7 @@ std::vector<const char*> App::features_busy() const {
     if (features_->kicad.busy() || features_->kicad_probe.busy()) out.push_back("kicad");
     if (features_->compiler_defs.busy()) out.push_back("compiler definitions");
     if (features_->mutation.busy()) out.push_back("mutation results");
+    if (plugins().script_plots_busy()) out.push_back("plots in panels");
     return out;
 }
 

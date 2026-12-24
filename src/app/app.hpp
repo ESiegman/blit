@@ -56,6 +56,8 @@
 #include "vimpattern.hpp"
 #include "wrap.hpp"
 
+struct lua_State;
+
 namespace blit {
 
 
@@ -261,6 +263,7 @@ class FindFeature;
 class SnippetsFeature;
 class VimFeature;
 struct FindBox;
+struct ListPreview;  // (findbox.hpp)
 class PluginsFeature;
 class StudioFeature;
 struct ScriptUi;
@@ -928,6 +931,12 @@ private:
     // The box as a picker for a script (input: a line to type, no list).
     void find_pick(std::vector<std::string> items, const std::string& prompt, bool input, const std::string& typed);
     void find_drop_script();
+    void find_preview_own();  // a script's picker with a preview of the row chosen
+    void find_preview_given(ListPreview p);
+    i64 find_pick_at() const;
+    void script_preview(bool from_script = false);  // the row chosen in a script's picker, its preview asked for (appluaask.cpp)
+    void script_preview_done(u64 asking, lua_State* L, int i);
+    bool script_snippet(u64 id, i64 stop, const ScriptSnippetAsk& ask, std::string* body);
     void find_resume();  // "Reopen the last finder": as it was shut, what was typed and the row it was on  // a script's picker that is open shuts
     // A question ssh asks while connecting (remote.hpp), in the box: hidden as
     // it is typed if it is secret. The box open before it comes back after.

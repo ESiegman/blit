@@ -837,6 +837,11 @@ if(BLIT_DEV)
   target_link_libraries(blit_numbuf_test PRIVATE blit_core)
   target_include_directories(blit_numbuf_test PRIVATE src/editor)
   add_test(NAME numbuf COMMAND blit_numbuf_test)
+  # Those numbers as a chart, a tab's or a panel's (tests/numplot_test.cpp).
+  add_executable(blit_numplot_test tests/numplot_test.cpp src/editor/numplot.cpp src/editor/numbuf.cpp)
+  target_link_libraries(blit_numplot_test PRIVATE blit_core blit_view)
+  target_include_directories(blit_numplot_test PRIVATE src/editor)
+  add_test(NAME numplot COMMAND blit_numplot_test)
   # What a script keeps (tests/scriptstore_test.cpp), and Lua values as bytes (tests/luapack_test.cpp).
   add_executable(blit_scriptstore_test tests/scriptstore_test.cpp src/editor/scriptstore.cpp)
   target_link_libraries(blit_scriptstore_test PRIVATE blit_core)
@@ -1198,6 +1203,8 @@ if(BLIT_DEV)
     add_test(NAME headless COMMAND ${blit_test_home} ${BLIT_PYTHON} ${CMAKE_SOURCE_DIR}/tests/headless_test.py $<TARGET_FILE:blit>)
     # The Lua tests, tests/lua/*_test.lua, run by blit --lua-test.
     add_test(NAME luatest COMMAND ${blit_test_home} $<TARGET_FILE:blit> --clean --lua-test ${CMAKE_SOURCE_DIR}/tests/lua)
+    # The sample plugins' own tests, run as the manual says to run a plugin's.
+    add_test(NAME luaplugins COMMAND ${blit_test_home} $<TARGET_FILE:blit> --clean --lua-test ${CMAKE_SOURCE_DIR}/examples/plugins)
   endif()
   function(blit_drive_test name)
     cmake_parse_arguments(arg "" "PARTS" "" ${ARGN})
@@ -1307,6 +1314,8 @@ if(BLIT_DEV)
     blit_drive_test(luaasync)
     # What scripts keep, their numbers and plots, and pipes.
     blit_drive_test(luadata)
+    # A script's picker with a preview, plots in its panel, snippets its functions fill in, and the sample plugin with all three.
+    blit_drive_test(luaviews)
     blit_drive_test(start)
     blit_drive_test(targets)
     blit_drive_test(toolwindows)

@@ -104,6 +104,12 @@ public:
     // gave read: false if the call failed (and the error was said).
     virtual bool script_debug_view(int fn, const std::string& type, const DebugValue& v, ScriptDebugView* out) = 0;
 
+    // A snippet of a script's, by its number (ScriptUi::OwnSnippet::id): its
+    // body as its function gives it (stop -1), or what goes in at a stop, a
+    // snippet's body too. False when it has no such function, or it gave
+    // nothing (or failed, and the error was said).
+    virtual bool script_snippet(u64 id, i64 stop, const ScriptSnippetAsk& ask, std::string* body) = 0;
+
     // init.lua's path.
     virtual std::string init_path() = 0;
 

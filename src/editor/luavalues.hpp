@@ -195,6 +195,10 @@ const struct {
 // where, the source's id). (src/editor/luaapi_lsp.cpp)
 int complete_done(lua_State* L);
 int hover_done(lua_State* L);
+// A picker's preview's `done` (its upvalue: which asking), and a snippet's
+// c.plain (src/editor/luaapi.cpp).
+int preview_done(lua_State* L);
+int snippet_plain(lua_State* L);
 }  // namespace script
 using namespace script;
 

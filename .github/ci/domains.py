@@ -44,7 +44,7 @@ viewaccess refactoraccess deviceaccess""".split()
 APP = """app appbench appbigfile appbuild appchrome appclip appcmduse appcommands appcommands_code appcommands_debug
 appcommands_docs appcommands_embedded appcommands_git appcommands_gpu appcommands_hdl
 appcommands_matlab appcommands_python appcommands_remote appcommands_tests appcore appdrive appedit
-appfiletx appfind.cpp appheadless applua.cpp appfocus appfx apphex applayout applua.hpp appminimap appnav apppanel apppeek appdrawer apppreview
+appfiletx appfind.cpp appheadless applua.cpp appluaask appfocus appfx apphex applayout applua.hpp appminimap appnav apppanel apppeek appdrawer apppreview
 appperfhud appprofiles appreference appresults appright appsession appsettings appworkspaces appshape appsource appsplit appstart appstatus apptabs
 apppipe apptargets appterm.cpp apptermdock apptimebus appundo appvim.cpp appwave appwindows appworkbench appwrap appzoom
 appdesktop.cpp main""".split()
@@ -54,7 +54,7 @@ appdesktop.cpp main""".split()
 APP_IN_EDITOR = {
     # The Lua API (ScriptApi, App's friend): each area's tables reach App
     # and its features as App's own code does (luaapi.hpp).
-    "luaapi": "ScriptApi is App's friend", "luaapi_async": "ScriptApi's", "luaapi_buffer": "ScriptApi's", "luaapi_build": "ScriptApi's", "luaapi_debug": "ScriptApi's",
+    "luaapi": "ScriptApi is App's friend", "luaapi_async": "ScriptApi's", "luaapi_buffer": "ScriptApi's", "luaapi_test": "ScriptApi's", "luaapi_build": "ScriptApi's", "luaapi_debug": "ScriptApi's",
     "luaapi_embedded": "ScriptApi's", "luaapi_hardware": "ScriptApi's", "luaapi_fs": "ScriptApi's", "luaapi_git": "ScriptApi's",
     "luaapi_layout": "ScriptApi's", "luaapi_lsp": "ScriptApi's", "luaapi_panel": "ScriptApi's", "luaapi_pipe": "ScriptApi's",
     "luaapi_plugin": "ScriptApi's", "luaapi_share": "ScriptApi's", "luaapi_store": "ScriptApi's", "luaapi_waves": "ScriptApi's",
@@ -91,7 +91,7 @@ DOMAINS = {
     "data": """sql sqltext sqldb sqldb_sqlite sqldb_postgres xmltree chart diagram diagramtab diagramsave pngwrite sysblocks sysblocksdraw treemapdraw statemachine flowchart sequence gantt pie mindmap classdiagram
         diagramlang diagramsay c4 d2 d2parse plantuml plantumlsequence plantumlgraph plantumlactivity plantumlplan
         markdown mdparse mathdraw htmldoc matfile datafile texdata picturestore arraycmp regextest inspect remotetable selpipe
-        aligntext numbercol numformat datagen mdtable matrixedit tableedit numbuf""",
+        aligntext numbercol numformat datagen mdtable matrixedit tableedit numbuf numplot""",
     # Traces read and indexed: Perfetto's, rocprof's, SystemView's, CSV.
     "traces": "traceindex tracereaders traceperfetto tracecsv tracerocpd traceview sysview systrace itrace itraceetm itraceinsn itracelist itracemtb itraceriscv itraceunit itracewalk",
     # The build: what the folder builds and runs (run.json, tasks.json,
@@ -180,7 +180,7 @@ DOMAINS = {
     # The Build tab and the runs of tasks (builds.cpp), and C and C++'s,
     # CMake's and the compilers' features.
     "runs": "builds appcmake appcxxtools appcxxmodules appclang appcpp appruns",
-    "scripts": "luavalues luabuffer luapack scripthooks scriptstore folderopts httpask pathwatch tcpclient appplugin appplugins",
+    "scripts": "luavalues luabuffer luapack scripthooks scriptstore folderopts httpask pathwatch tcpclient panelplots appplugin appplugins",
     "lsp": "refactorplan headermove signatures signatureedit apprefactor appsigsync applsp appsnippet snippet postfix appspell spell appnumber appdoccomment docstub appencoding appexits symbolfilter usekind",
     # The editor's own tools, beside App's core: the studio frame, Vim's
     # and the find box's sides, the command menu, the folder as text,

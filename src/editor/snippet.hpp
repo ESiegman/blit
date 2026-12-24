@@ -25,6 +25,7 @@ struct Snippet {
         std::vector<std::string> choices;  // ${1|a,b|}'s
     };
     std::vector<Stop> stops;  // in the order Tab goes through them: 1, 2 ... and $0 (or the end) last
+    bool ends = false;        // the body says where it ends ($0)
 };
 
 // A variable's value (false: it has none, and its default, or nothing, goes

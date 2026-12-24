@@ -46,7 +46,8 @@ public:
     // bytes `from` to `to` there, its tab stops stepped through.
     virtual std::string front_language() = 0;
     virtual bool inserting() = 0;
-    virtual void snippet(std::string_view body, u64 from, u64 to, const std::string& selected) = 0;
+    // (own: a script's, by its number, whose functions fill it in; 0: none)
+    virtual void snippet(std::string_view body, u64 from, u64 to, const std::string& selected, u64 own = 0) = 0;
 
     // The file in front: its full path ("" for none, or a tab that is no
     // file); saved if it has changes (false: it was not, and the user was

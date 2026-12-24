@@ -892,13 +892,18 @@ void Editor::shift_carets(u64 off, u64 remove_len, u64 insert_len) {
 }
 
 void Editor::shift_spans(u64 off, u64 remove_len, u64 insert_len) {
-    for (Span& s : spans) {
+    size_t taker = spans.size();  // the one that takes what is typed at its edges
+    for (size_t i = 0; i < spans.size() && !remove_len && taker == spans.size(); ++i)
+        if (spans[i].sticky && spans[i].a <= off && off <= spans[i].b) taker = i;
+    for (size_t i = 0; i < spans.size(); ++i) {
+        Span& s = spans[i];
         if (remove_len) {
             s.a = s.a <= off ? s.a : s.a >= off + remove_len ? s.a - remove_len + insert_len : off;
             s.b = s.b <= off ? s.b : s.b >= off + remove_len ? s.b - remove_len + insert_len : off + insert_len;
         } else {
+            if (!s.sticky && s.a == off && s.b == off && taker < spans.size() && i < taker) continue;
             if (s.a > off || (s.a == off && !s.sticky)) s.a += insert_len;
-            if (s.b >= off) s.b += insert_len;
+            if (s.b > off || (s.b == off && s.sticky)) s.b += insert_len;
         }
         if (s.b < s.a) s.b = s.a;
     }

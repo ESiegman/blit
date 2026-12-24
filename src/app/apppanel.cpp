@@ -2255,6 +2255,10 @@ void App::panel_layout(int w, int h, FrameDesc& fd) {
         }
         ui.unclip();
     }
+    if (s.tab == s.plugin_tab()) {  // (its plots, over their cells)
+        const int clip[4] = {ox, oy, ox + width - line, oy + h};
+        plugins().script_panel_pictures(panel_script_id_, fd, ox + pad_x, oy + pad_y, cw, ch, clip);
+    }
     if (PanelTab* t = s.shown(); t && t->paint) t->paint(ox, oy + pad_y + ch, width - line, h - pad_y - ch, s.focus);
 }
 

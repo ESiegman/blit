@@ -588,7 +588,8 @@ struct ScriptApi::Area<CoreLua> : ScriptApi {
         return timer(L);
     }
 
-    // blit.ui.select(items, opts, fn), or (items, fn): opts are prompt and format.
+    // blit.ui.select(items, opts, fn), or (items, fn): opts are prompt, format
+    // and preview (a function that gives what to show of the item chosen).
     static int ui_select(lua_State* L) {
         lua_settop(L, 3);
         if (lua_isfunction(L, 2)) {
@@ -622,8 +623,9 @@ struct ScriptApi::Area<CoreLua> : ScriptApi {
         else lua_pushcfunction(L, noop);
         lua_pushvalue(L, 1);
         lua_insert(L, -4);  // (..., items, shown, prompt, fn)
-        lua_rotate(L, 1, 4);
-        lua_settop(L, 4);
+        if (field(L, 2, "preview") != LUA_TNIL && !lua_isfunction(L, -1)) return fail("blit.ui.select: preview is a function");
+        lua_rotate(L, 1, 5);
+        lua_settop(L, 5);
         return select(L);
     }
 
@@ -988,15 +990,44 @@ struct ScriptApi::Area<CoreLua> : ScriptApi {
         return 0;
     }
 
-    // blit.snippet(trigger, body, {lang = "cpp" or {"c", "cpp"}, desc = "..."})
+    // A picker's preview given later: done(what), as its function would have
+    // given it (dropped when another row has been chosen since).
+    static int preview_done(lua_State* L) {
+        app(L).script_preview_done(static_cast<u64>(lua_tointeger(L, lua_upvalueindex(1))), L, 1);
+        return 0;
+    }
+
+    // c.plain(text): text as a snippet's body, with nothing in it a stop or a variable.
+    static int snippet_plain(lua_State* L) {
+        if (!is_str(L, 1) && lua_type(L, 1) != LUA_TNUMBER) return fail("plain: text is wanted");
+        std::string out;
+        for (const char c : str_at(L, 1)) {
+            if (c == '$' || c == '}' || c == '\\') out += '\\';
+            out += c;
+        }
+        lua_pushlstring(L, out.data(), out.size());
+        return 1;
+    }
+
+    // blit.snippet(trigger, body, {lang = "cpp" or {"c", "cpp"}, desc = "...", fill = {[n] = function(c) ... end}}),
+    // where body is text, or a function that gives it.
     static int snippet(lua_State* L) {
         if (!is_str(L, 1) || str_at(L, 1).empty()) return fail("blit.snippet: a trigger is wanted (the word Tab puts it in after)");
-        if (!is_str(L, 2)) return fail("blit.snippet: its body is wanted, as a string ($1, ${2:default}, $0 ...)");
+        if (!is_str(L, 2) && !lua_isfunction(L, 2)) return fail("blit.snippet: its body is wanted, as a string ($1, ${2:default}, $0 ...) or a function that gives one");
+        if (const int t = field(L, 3, "fill"); t != LUA_TNIL) {
+            if (t != LUA_TTABLE) return fail("blit.snippet: fill is a table of functions, by the number of the stop each fills in");
+            for (lua_pushnil(L); lua_next(L, -2); lua_pop(L, 1)) {
+                i64 stop = -1;
+                if (lua_type(L, -2) != LUA_TNUMBER || !int_at(L, -2, &stop) || stop < 0 || stop > 0xffff || !lua_isfunction(L, -1))
+                    return fail("blit.snippet: fill is a table of functions, by the number of the stop each fills in");
+            }
+        }
+        lua_pop(L, 1);
         ScriptUi::OwnSnippet s;
         s.trigger = std::string(str_at(L, 1));
         for (const char c : s.trigger)
             if (c == ' ' || c == '\t' || c == '\n') return fail("blit.snippet: a trigger has no blanks in it");
-        s.body = std::string(str_at(L, 2));
+        if (is_str(L, 2)) s.body = std::string(str_at(L, 2));
         s.desc = field_str(L, 3, "desc");
         s.owner = owner(L);
         if (field(L, 3, "lang") == LUA_TSTRING) {
@@ -1010,8 +1041,20 @@ struct ScriptApi::Area<CoreLua> : ScriptApi {
         }
         lua_pop(L, 1);
         App::ScriptUi& u = ui(L);
+        s.id = ++u.snippet_ids;
+        if (lua_isfunction(L, 2)) {
+            lua_pushvalue(L, 2);
+            s.body_fn = luaL_ref(L, LUA_REGISTRYINDEX);
+        }
+        if (field(L, 3, "fill") == LUA_TTABLE)
+            for (lua_pushnil(L); lua_next(L, -2);) {
+                const u32 stop = static_cast<u32>(lua_tointeger(L, -2));
+                s.fills.emplace_back(stop, luaL_ref(L, LUA_REGISTRYINDEX));  // (the value taken: the key is left for lua_next)
+            }
+        lua_pop(L, 1);
         for (ScriptUi::OwnSnippet& have : u.snippets)
             if (have.trigger == s.trigger && have.langs == s.langs) {
+                u.snippet_unref(have);
                 have = std::move(s);
                 return 0;
             }
@@ -1829,7 +1872,7 @@ struct ScriptApi::Area<CoreLua> : ScriptApi {
         return 1;
     }
 
-    // blit._select(items, shown, prompt, fn)
+    // blit._select(items, shown, prompt, fn, preview)
     static int select(lua_State* L) {
         if (!lua_istable(L, 1) || !lua_istable(L, 2) || !lua_isfunction(L, 4)) return fail("blit.ui.select: a list of items and a function are wanted");
         App& a = app(L);
@@ -1837,8 +1880,12 @@ struct ScriptApi::Area<CoreLua> : ScriptApi {
         std::vector<std::string> shown = strings_at(L, 2);
         const std::string prompt = is_str(L, 3) ? std::string(str_at(L, 3)) : std::string("Pick");
         a.find_pick(std::move(shown), prompt, false, {});  // (a pick that was open is answered "nothing" first)
-        s.unref(s.pick_fn);
-        s.unref(s.pick_items);
+        s.pick_unref();
+        if (lua_isfunction(L, 5)) {
+            lua_pushvalue(L, 5);
+            s.pick_preview = luaL_ref(L, LUA_REGISTRYINDEX);
+            a.find_preview_own();
+        }
         lua_pushvalue(L, 4);
         s.pick_fn = luaL_ref(L, LUA_REGISTRYINDEX);
         s.pick_owner = owner(L);
@@ -1855,8 +1902,7 @@ struct ScriptApi::Area<CoreLua> : ScriptApi {
         const std::string prompt = is_str(L, 1) ? std::string(str_at(L, 1)) : std::string("Input");
         const std::string typed = is_str(L, 2) ? std::string(str_at(L, 2)) : std::string();
         a.find_pick({}, prompt, true, typed);
-        s.unref(s.pick_fn);
-        s.unref(s.pick_items);
+        s.pick_unref();
         lua_pushvalue(L, 3);
         s.pick_fn = luaL_ref(L, LUA_REGISTRYINDEX);
         s.pick_owner = owner(L);
@@ -1930,6 +1976,8 @@ using Api = ScriptApi::Area<CoreLua>;
 
 // (What other areas' functions call of this file's: luaapi.hpp.)
 int ScriptApi::on_events(lua_State* L) { return Api::on_events(L); }
+int script::preview_done(lua_State* L) { return api<Api::preview_done>(L); }
+int script::snippet_plain(lua_State* L) { return api<Api::snippet_plain>(L); }
 int ScriptApi::opt_put(lua_State* L, const std::string& key, int value, const std::string& where, int depth) { return Api::opt_put(L, key, value, where, depth); }
 
 namespace script {
@@ -2225,6 +2273,8 @@ std::string lua_meta_text() {
         {"status.set", "fun(id: string, item: string|{ text?: string, ink?: string, side?: \"left\"|\"right\", priority?: integer, run?: fun() })"},
         {"status.remove", "fun(id: string)"},
         {"ui.status", "fun(text: string)"},
+        {"ui.select", "fun(items: any[], opts: blit.SelectOptions|fun(item: any, i?: integer), fn?: fun(item: any, i?: integer))"},
+        {"snippet", "fun(trigger: string, body: string|fun(c: blit.SnippetPlace): string?, opts?: { lang?: string|string[], desc?: string, fill?: table<integer, fun(c: blit.SnippetPlace): string?> })"},
         // (Those written in Lua, luaapi_async.cpp: listed from here.)
         {"async.current", "fun(): blit.Task?"},
         {"async.sleep", "fun(ms: integer)"},
@@ -2289,6 +2339,12 @@ std::string lua_meta_text() {
     out +=
         "---@class blit.Task\n---@field cancel fun(self): boolean\n---@field state fun(self): \"running\"|\"done\"|\"failed\"|\"cancelled\"\n"
         "---@field wait fun(self, opts?: { timeout?: integer }): any\n\n"
+        "---@class blit.Preview\n---@field text string?\n---@field lines string[]?\n---@field file string?\n---@field line integer?\n---@field filetype string?\n\n"
+        "---@class blit.SelectOptions\n---@field prompt string?\n---@field format (fun(item: any): string)?\n"
+        "---@field preview (fun(item: any, i: integer, done: fun(what?: string|string[]|blit.Preview)): string|string[]|blit.Preview|nil)?\n\n"
+        "---@class blit.SnippetPlace\n---@field buf integer\n---@field file string\n---@field filetype string\n---@field line integer\n---@field col integer\n"
+        "---@field selection string\n---@field trigger string\n---@field stop integer?\n---@field text string?\n---@field stops table<integer, string>?\n"
+        "---@field plain fun(text: string|number): string\n\n"
         "---@class blit.Change\n---@field path string\n---@field type \"created\"|\"changed\"|\"deleted\"\n---@field dir boolean?\n\n"
         "---@class blit.Watch\n---@field next fun(self, opts?: { timeout?: integer }): blit.Change[]?, string?\n---@field stop fun(self)\n\n"
         "---@class blit.HttpOptions\n---@field headers table<string, string>?\n---@field body string?\n---@field json any\n---@field timeout integer?\n"

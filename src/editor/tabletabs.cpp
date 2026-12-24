@@ -26,6 +26,7 @@
 #include "fsio.hpp"
 #include "matfile.hpp"
 #include "numbuf.hpp"
+#include "numplot.hpp"
 #include "raster.hpp"
 #include "remote.hpp"
 #include "remotetable.hpp"
@@ -127,7 +128,7 @@ std::string md_cell(const std::string& s) {
 }  // namespace
 
 // What a plot is made from, taken on the main thread.
-struct PlotJob {
+struct PlotJob : ChartLooks {
     std::shared_ptr<TableSource> src;
     const NumTable* nums = nullptr;  // (src, when it is numbers in buffers: read where they are)
     bool all = true;
@@ -140,65 +141,17 @@ struct PlotJob {
     bool markers = false;  // (a scatter: points, never joined, x in order or not)
     std::vector<TableColumn> cols;
     int w = 0, h = 0;  // pixels
-    float density = 1, size = 13;
-    std::string font_path;
-    int font_index = 0;
-    DiagramPalette pal;
 };
 
 namespace {
 
-// A chart laid out at the job's size and painted, in its font and inks.
-bool chart_picture(const Chart& c, const PlotJob& j, std::stop_token stop, ChartFrame* frame, std::vector<u8>* rgba, std::string* why) {
-    DiagramFont font;
-    font.open(j.font_path, j.font_index, font_fallbacks());
-    DiagramStyle st;
-    st.font = &font;
-    st.size = j.size;
-    st.palette = j.pal;
-    st.stop = stop;
-    Drawing d;
-    if (!chart_layout(c, st, static_cast<float>(j.w) / j.density, static_cast<float>(j.h) / j.density, &d, frame, why)) return false;
-    if (stop.stop_requested()) return false;
-    RasterImage img(j.w, j.h);
-    diagram_paint(d, j.density, font, &img);
-    *rgba = std::move(img.pixels());
-    return true;
-}
-
-// How a plot over an axis of numbers is drawn: a line where x never goes back.
-ChartSeries::Kind plot_kind(const PlotJob& j, const ChartValues& xs) {
-    if (j.markers) return ChartSeries::kMarkers;
-    if (j.x < 0) return ChartSeries::kLine;
-    double last = -INFINITY;
-    for (size_t i = 0; i < xs.size(); ++i) {
-        const double x = xs[i];
-        if (!std::isfinite(x)) continue;
-        if (x < last) return ChartSeries::kMarkers;
-        last = x;
-    }
-    return ChartSeries::kLine;
-}
-
 // The plot of numbers in buffers, each series the buffer itself (a million
 // samples are plotted from where they were put, not read into anything).
 void plot_buffers(const PlotJob& j, Chart& c) {
-    const size_t from = static_cast<size_t>(j.r0), n = static_cast<size_t>(j.r1 - j.r0 + 1);
-    ChartValues xs = ChartValues::even(static_cast<double>(j.first_place), 1, n);
-    if (j.x >= 0) {
-        const NumColumn& x = j.nums->column(static_cast<size_t>(j.x));
-        xs = x.even ? ChartValues::even(x.start + x.step * static_cast<double>(from), x.step, n) : ChartValues(x.span.part(from, n));
-    }
-    const ChartSeries::Kind kind = plot_kind(j, xs);
-    for (const u32 k : j.ys) {
-        const NumColumn& y = j.nums->column(k);
-        ChartSeries se;
-        se.kind = kind;
-        se.x = xs;
-        se.y = y.even ? ChartValues::even(y.start + y.step * static_cast<double>(from), y.step, n) : ChartValues(y.span.part(from, n));
-        se.name = y.name;
-        c.series.push_back(std::move(se));
-    }
+    std::vector<const NumColumn*> ys;
+    for (const u32 k : j.ys) ys.push_back(&j.nums->column(k));
+    num_series(j.x >= 0 ? &j.nums->column(static_cast<size_t>(j.x)) : nullptr, ys, j.markers, j.first_place, static_cast<size_t>(j.r0),
+               static_cast<size_t>(j.r1 - j.r0 + 1), &c);
 }
 
 // The plot's numbers from the rows, laid out and painted.
@@ -255,7 +208,7 @@ void plot_make(PlotJob& j, std::stop_token stop, Chart& c, std::vector<u32>& row
             for (size_t k = 0; k < j.ys.size(); ++k) c.series[k].y.push_back(j.ys[k] < cells.size() && cell_number(cells[j.ys[k]], &v) ? v : NAN);
         }
         const ChartValues along(std::move(xs));
-        const ChartSeries::Kind kind = names ? ChartSeries::kBars : plot_kind(j, along);
+        const ChartSeries::Kind kind = names ? ChartSeries::kBars : num_plot_kind(j.markers, j.x >= 0, along);
         for (size_t k = 0; k < j.ys.size(); ++k) {
             c.series[k].kind = kind;
             c.series[k].x = along;
@@ -266,7 +219,7 @@ void plot_make(PlotJob& j, std::stop_token stop, Chart& c, std::vector<u32>& row
         c.x.title = j.x < 0 ? "row" : j.cols[static_cast<size_t>(j.x)].name;
         if (j.ys.size() == 1) c.y.title = ycol.name, c.series[0].name.clear();
     }
-    chart_picture(c, j, stop, frame, rgba, why);
+    chart_picture(c, j, j.w, j.h, stop, frame, rgba, why);
 }
 
 }  // namespace
@@ -676,7 +629,7 @@ struct TableTabs::Impl {
             d.kind = TableDone::kRoof;
             d.key = key;
             d.w = j->w, d.h = j->h, d.density = j->density;
-            if (chart_picture(*c, *j, stop, &d.frame, &d.rgba, &d.why)) d.chart = std::move(*c);
+            if (chart_picture(*c, *j, j->w, j->h, stop, &d.frame, &d.rgba, &d.why)) d.chart = std::move(*c);
             {
                 std::lock_guard lock(sh->mu);
                 sh->plotting = false;

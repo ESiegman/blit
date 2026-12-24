@@ -3117,7 +3117,7 @@ void LspFeature::accept_completion() {
             at = at + x.text.size() - (x.end - x.start);
             end = end + x.text.size() - (x.end - x.start);
         }
-        docs_.snippet(item.insert, at, end, {});
+        docs_.snippet(item.insert, at, end, {}, item.own);
         return;
     }
     docs_.front_doc()->ed.replace(from, to, item.insert);
