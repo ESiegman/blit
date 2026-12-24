@@ -96,7 +96,7 @@ void CxxLayoutFeature::compiled(CxxAsk ask, const std::string& host, const std::
     tasks_.host_run(host, std::move(command), dir, [this, ask = std::move(ask), host, line, compiler = words[0], id = asked_](int code, const std::string& out, const std::string& err) {
         if (id != asked_) return;
         const CxxObject object = cxx_object_read(out);
-        if (object.bytes.empty() && (code < 0 || object.errors.find("not found") != std::string::npos)) {
+        if (object.bytes.empty() && (code < 0 || !shell_not_found(object.errors).empty())) {
             busy_ = false;
             last_ = code < 0 ? "The compiler could not be run" : not_installed(compiler, host);
             return status_.notify(last_, 1, code < 0 ? err : object.errors);

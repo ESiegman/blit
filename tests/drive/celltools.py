@@ -55,7 +55,7 @@ def setup(t, extra="", modal=False, cpp=(), py=()):
     t.init(
         one("c", "cpp", cpp)
         + one("py", "python", ("--utf8",) + tuple(py))
-        + "blit.opt.git.enabled = false\nblit.opt.editor.restore = false\nblit.opt.lsp.servers.ruff = { enabled = false }\n"
+        + "blit.opt.git.enabled = false\nblit.opt.editor.restore = false\nblit.opt.lsp.servers.ruff = { enabled = false }\nblit.opt.lsp.servers.marksman = { enabled = false }\n"
         + "blit.opt.editor.modal = %s\n" % ("true" if modal else "false")
         + 'blit.opt.notes.folder = "%s"\n' % folder
         + extra
