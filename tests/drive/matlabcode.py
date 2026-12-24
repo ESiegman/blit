@@ -110,6 +110,40 @@ def test_problems_tab(t):
     t.check("one that fails is not a clean file", ("messagewait: no" in "".join(got)), False)
 
 
+def test_said_once(t):
+    """What blit's own checks (appmatlabcheck.cpp) and MATLAB's checker both
+    find on a line: MATLAB's message alone, with its fix."""
+    setup(t)
+    f = t.write("p/both.m", """function y = both(x)
+  y = [];
+  for k = 1:numel(x)
+    y(end+1) = x(k);
+  end
+  y = y + sum(x(find(x > 3)));
+  parfor k = 1:2:9
+    disp(k);
+  end
+end
+""")
+    ids = lambda said: re.findall(r":(\d+):\d+ \[(\w+)\]", said)
+    both, own = [("4", "AGROW"), ("6", "FNDSB")], [("7", "parfor")]
+    got = run(t, "frame;checkcodedump;frame;buildproblemsdump;command:Check the MATLAB file (checkcode);checkcodedump;frame;buildproblemsdump", f)
+    t.check("marked by MATLAB's", got[0], "checkcode: 4 AGROW; 6 FNDSB (fix);")
+    t.check("so blit's own not in the Problems tab, the rest of them there", ids(got[1]), own)
+    t.check("each once there, MATLAB's asked for", sorted(ids(got[-1])), both + own)
+    got = run(t, "frame;checkcodedump;%s;%s;frame;key:Return;frame;key:cmd+s;frame;checkcodedump;frame;buildproblemsdump" % (down(5), ACTIONS), f)
+    t.check("one fixed, and saved: said by neither", (got[-2], ids(got[-1]), "sum(x(x > 3))" in open(f).read()), ("checkcode: 4 AGROW;", own, True))
+    t.write("p/both.m", open(f).read().replace("sum(x(x > 3))", "sum(x(find(x > 3)))"))
+    off = t.write("off.lua", INIT + "blit.opt.matlab.checkcode = false\n")
+    t.check("MATLAB's not asked: blit's own", ids(run(t, "frame;buildproblemsdump", f, env={"BLIT_INIT": off})[-1]), both + own)
+    # (Its language server's message counts as MATLAB's too.)
+    fake = os.path.join(os.path.dirname(t.binary), "blit_fakelsp")
+    t.write("bin/matlab-language-server", '#!/bin/sh\nexec "%s" --name m\n' % fake, 0o755)
+    on = t.write("on.lua", INIT.replace("lsp.enabled = false", "lsp.enabled = true"))
+    got = run(t, "workdir:%s;frame;lspsettle;diagwait;frame;frame;buildproblemsdump" % t.path("p"), f, env={"BLIT_INIT": on})
+    t.check("a language server's: the growing left to it", ids(got[-1]), both[1:] + own)
+
+
 def test_through_matlab(t):
     # A MATLAB with no checker's program: asked at its prompt, only when the user asks.
     setup(t, checker=False)

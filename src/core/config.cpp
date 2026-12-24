@@ -343,6 +343,7 @@ const Plain kPlain[] = {
     {"git.blame_ignore_revs", &Config::git_blame_ignore_revs},
     {"python.plots", &Config::python_plots},
     {"python.activate", &Config::python_activate},
+    {"matlab.checks", &Config::matlab_checks},
     {"matlab.checkcode", &Config::matlab_checkcode},
     {"matlab.session", &Config::matlab_session},
     {"notebook.reactive", &Config::notebook_reactive},

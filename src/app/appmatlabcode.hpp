@@ -26,10 +26,12 @@ namespace blit {
 
 struct FrameDesc;
 
+class MatlabCheckFeature;
+
 class MatlabCodeFeature {
 public:
-    MatlabCodeFeature(BufferAccess& docs, FrameAccess& frame, LspAccess& code, MatlabAccess& matlab, PanelHost& panels, Status& status, TaskRunner& tasks, Workspace& workspace)
-        : docs_(docs), frame_(frame), code_(code), matlab_(matlab), panels_(panels), status_(status), tasks_(tasks), workspace_(workspace) {}
+    MatlabCodeFeature(BufferAccess& docs, FrameAccess& frame, LspAccess& code, MatlabAccess& matlab, PanelHost& panels, Status& status, TaskRunner& tasks, Workspace& workspace, MatlabCheckFeature& checks)
+        : checks_(checks), docs_(docs), frame_(frame), code_(code), matlab_(matlab), panels_(panels), status_(status), tasks_(tasks), workspace_(workspace) {}
 
     // The file in front checked, its messages in the Problems tab; every
     // fix the checker has for it made, as one change.
@@ -77,6 +79,7 @@ private:
     void read_project(const std::string& path);
     const MlProject& project();
 
+    MatlabCheckFeature& checks_;  // (blit's own checks: told what MATLAB's checker says, so nothing is said twice)
     BufferAccess& docs_;
     FrameAccess& frame_;
     LspAccess& code_;
@@ -86,6 +89,7 @@ private:
     TaskRunner& tasks_;
     Workspace& workspace_;
 
+    u64 server_said_ = 0, server_doc_ = 0, server_revision_ = 0;  // (a language server's messages, as last passed on)
     std::map<u64, Look> looks_;  // by document
     u64 seen_doc_ = 0, seen_revision_ = ~0ull, due_ns_ = 0;
     After asked_ = After::kMarks;  // (asked for while a check ran: done once it has ended)

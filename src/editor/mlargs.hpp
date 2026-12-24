@@ -56,7 +56,7 @@ struct MlFile {
     std::vector<MlFunction> functions;
     std::vector<std::string> imports;  // "pkg.*", "pkg.fn"
 };
-MlFile matlab_read(std::string_view text);
+MlFile matlab_outline(std::string_view text);
 
 // A project's files by the names a call has for them.
 struct MlEntry {

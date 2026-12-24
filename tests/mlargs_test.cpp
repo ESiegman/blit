@@ -84,7 +84,7 @@ static MlProject project() {
     MlProject p;
     auto add = [&](const char* path, std::string_view text) {
         MlEntry e = matlab_entry(path);
-        e.file = std::make_shared<const MlFile>(matlab_read(text));
+        e.file = std::make_shared<const MlFile>(matlab_outline(text));
         p.add(std::move(e));
     };
     add("/w/resize.m", kResize);
@@ -120,7 +120,7 @@ static std::string found(std::string text, const std::string& path = "/w/main.m"
     const MlProject all = project();
     const std::optional<MlCall> c = matlab_call(text, at);
     if (!c) return "no call";
-    const auto front = std::make_shared<const MlFile>(matlab_read(text));
+    const auto front = std::make_shared<const MlFile>(matlab_outline(text));
     const MlFound f = matlab_find(all, path, front, text, *c);
     if (!f) return c->name + ": none";
     return f.path + ":" + f.fn->name + (f.bound ? " on an object" : "");
@@ -130,7 +130,7 @@ static std::string hint(std::string text, const std::string& path = "/w/main.m")
     const MlProject all = project();
     const std::optional<MlCall> c = matlab_call(text, at);
     if (!c) return "no call";
-    const auto front = std::make_shared<const MlFile>(matlab_read(text));
+    const auto front = std::make_shared<const MlFile>(matlab_outline(text));
     const MlFound f = matlab_find(all, path, front, text, *c);
     if (!f) return "none";
     const MlHint h = matlab_hint(matlab_whole(all, f), f.bound, *c);
@@ -144,7 +144,7 @@ static std::string offers(std::string text, bool asked = false, const std::strin
     const MlProject all = project();
     const std::optional<MlCall> c = matlab_call(text, at);
     if (!c) return "no call";
-    const auto front = std::make_shared<const MlFile>(matlab_read(text));
+    const auto front = std::make_shared<const MlFile>(matlab_outline(text));
     const MlFound f = matlab_find(all, path, front, text, *c);
     if (!f) return "none";
     u64 from = 0;
@@ -169,7 +169,7 @@ int main() {
     check("no text end", code("s = 'abc % d"), "s = 'abc % d");
 
     // A function's file.
-    const MlFile r = matlab_read(kResize);
+    const MlFile r = matlab_outline(kResize);
     check("functions", std::to_string(r.functions.size()), "2");
     check("name and help", r.functions[0].name + ": " + r.functions[0].help, "resize: Scale a picture.");
     check("arguments", params(r.functions[0]),
@@ -179,17 +179,17 @@ int main() {
     check("no block", params(r.functions[1]) + (r.functions[1].block ? " block" : ""), "a ; varargin+ ");
 
     // A class.
-    const MlFile s = matlab_read(kShape);
+    const MlFile s = matlab_outline(kShape);
     std::string all = s.cls + " <";
     for (const std::string& x : s.supers) all += " " + x;
     for (const MlFunction& f : s.functions) all += ", " + f.name + (f.method ? "" : " no method") + (f.fixed ? " static" : "");
     for (const MlParam& p : s.props) all += ", ." + p.name;
     check("class", all, "Shape < handle Base, Shape, area, make static, .Width, .Unit");
-    const MlFile lv = matlab_read("classdef Level\n enumeration\n  Low, High\n  Mid (3)\n end\nend\n");
+    const MlFile lv = matlab_outline("classdef Level\n enumeration\n  Low, High\n  Mid (3)\n end\nend\n");
     check("enumeration", std::to_string(lv.enums.size()) + lv.enums[2], "3Mid");
-    check("a block comment", params(matlab_read("function f(x)\n%{\narguments\n y double\nend\n%}\narguments\n x single\nend\n").functions[0]), "x single");
-    check("a variable called arguments", params(matlab_read("function f(x)\narguments = 3;\nend\n").functions[0]), "x ");
-    check("a call half typed before it", std::to_string(matlab_read("q(\n\nfunction q(n)\nx = f([1\nend\nfunction r(n)\nend\n").functions.size()), "2");
+    check("a block comment", params(matlab_outline("function f(x)\n%{\narguments\n y double\nend\n%}\narguments\n x single\nend\n").functions[0]), "x single");
+    check("a variable called arguments", params(matlab_outline("function f(x)\narguments = 3;\nend\n").functions[0]), "x ");
+    check("a call half typed before it", std::to_string(matlab_outline("q(\n\nfunction q(n)\nx = f([1\nend\nfunction r(n)\nend\n").functions.size()), "2");
     check("repeating", hint("function g(a, b, c)\narguments\n a double\nend\narguments (Repeating)\n b double\n c string {mustBeMember(c,[\"u\",\"v\"])}\nend\nend\nfunction h()\ng(1, 2, \"u\", 3, |)"),
           "g(a, b..., <c...>) / c string {mustBeMember(c,[\"u\",\"v\"])}");
 
@@ -267,8 +267,8 @@ int main() {
     // Whatever it is given, cut anywhere.
     for (const std::string_view t : {std::string_view(kResize), std::string_view(kShape), std::string_view("f(a, [1 2; ...\n 'x], \"y\", {b(1).c, @(x) g(x)}, N=)")})
         for (size_t n = 0; n <= t.size(); ++n) {
-            matlab_read(t.substr(0, n));
-            matlab_read(t.substr(n));
+            matlab_outline(t.substr(0, n));
+            matlab_outline(t.substr(n));
             matlab_call(t, n);
             matlab_call(t.substr(0, n), n);
             matlab_name_at(t, n);

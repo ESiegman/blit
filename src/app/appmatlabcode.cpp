@@ -20,6 +20,7 @@
 #include <system_error>
 #include <utility>
 
+#include "appmatlabcheck.hpp"
 #include "buildscan.hpp"
 #include "config.hpp"
 #include "doc.hpp"
@@ -171,6 +172,11 @@ void MatlabCodeFeature::said(u64 doc, u64 revision, const std::string& path, con
     Look& l = looks_[doc];
     l.found = matlab_check_read(output, text);
     l.revision = revision, l.looked = true;
+    if (const Doc* d = docs_.find_doc(doc); d->ed.revision() == revision) {
+        MatlabSays says;
+        for (const MlFinding& f : l.found) says.emplace_back(static_cast<u32>(f.line) + 1, f.id);
+        checks_.said(*d, std::move(says));
+    }
     if (then == After::kProblems || l.problems) tell(l, path, text);
     if (then == After::kProblems) {
         const size_t n = l.found.size(), fixes = static_cast<size_t>(std::ranges::count_if(l.found, [](const MlFinding& f) { return !f.changes.empty(); }));
@@ -297,6 +303,12 @@ void MatlabCodeFeature::marks(FrameDesc& fd) {
         }
         if (due_ns_ && now >= due_ns_ && !checking_) look(*front, After::kMarks);
     }
+    if (const Lsp& lsp = code_.language_servers(); matlab_doc(front) && served(*front) && (server_said_ != lsp.diagnostics_generation() || server_doc_ != front->id || server_revision_ != front->ed.revision()) && lsp.diagnosed()) {
+        server_said_ = lsp.diagnostics_generation(), server_doc_ = front->id, server_revision_ = front->ed.revision();
+        MatlabSays says;
+        for (const Diagnostic& s : lsp.diagnostics()) says.emplace_back(static_cast<u32>(front->ed.buf.line_of(s.start)) + 1, s.code);
+        checks_.said(*front, std::move(says));
+    }
     if (looks_.empty()) return;
     std::erase_if(looks_, [&](auto& l) {
         if (docs_.find_doc(l.first)) return false;
@@ -370,7 +382,7 @@ const MatlabCodeFeature::Front* MatlabCodeFeature::front() {
     if (front_.doc != d->id || front_.revision != d->ed.revision() || !front_.file) {
         front_.text = d->ed.buf.text(0, d->ed.buf.size());
         front_.path = d->ed.path.empty() || is_remote(d->ed.path) ? d->ed.path : full_path(d->ed.path);
-        front_.file = std::make_shared<const MlFile>(matlab_read(front_.text));
+        front_.file = std::make_shared<const MlFile>(matlab_outline(front_.text));
         front_.doc = d->id, front_.revision = d->ed.revision();
     }
     read_project(front_.path);
@@ -398,7 +410,7 @@ void MatlabCodeFeature::read_project(const std::string& path) {
             if (!fs_read(f, &text, kTextMost)) continue;
             if (!m_file_is_matlab(std::string_view(text).substr(0, text.find('\n')))) continue;
             MlEntry e = matlab_entry(f);
-            e.file = std::make_shared<const MlFile>(matlab_read(text));
+            e.file = std::make_shared<const MlFile>(matlab_outline(text));
             files->push_back(std::move(e));
         }
         return [this, root, files] {
@@ -420,7 +432,7 @@ const MlProject& MatlabCodeFeature::project() {
         if (!fresh && it->second == d->ed.revision()) continue;
         it->second = d->ed.revision();
         MlEntry e = matlab_entry(is_remote(d->ed.path) ? d->ed.path : full_path(d->ed.path));
-        e.file = d->id == front_.doc && front_.revision == d->ed.revision() && front_.file ? front_.file : std::make_shared<const MlFile>(matlab_read(d->ed.buf.text(0, d->ed.buf.size())));
+        e.file = d->id == front_.doc && front_.revision == d->ed.revision() && front_.file ? front_.file : std::make_shared<const MlFile>(matlab_outline(d->ed.buf.text(0, d->ed.buf.size())));
         all_.add(std::move(e));
     }
     return all_;

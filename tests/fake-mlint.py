@@ -52,6 +52,13 @@ def check(text):
         m = re.match(r"\s*(unused\w*) =", code)
         if m and not held(line, whole, "NASGU"):
             says.append((n, "L %d (C %d-%d): NASGU: ML1: Value assigned to variable might be unused." % (n, m.start(1) + 1, m.end(1)), []))
+        m = re.match(r"\s*(\w+)\(end\+1\) =", code)
+        if m and not held(line, whole, "AGROW"):
+            says.append((n, "L %d (C %d-%d): AGROW: ML1: Variable appears to change size on every loop iteration. Consider preallocating for speed." % (n, m.start(1) + 1, m.end(1)), []))
+        m = re.search(r"\((find\((.*?)\))\)", code)
+        if m and not held(line, whole, "FNDSB"):
+            says.append((n, "L %d (C %d-%d): FNDSB: ML1: To improve performance, use logical indexing instead of FIND. (CAN FIX)" % (n, m.start(1) + 1, m.start(1) + 4),
+                         ["----FIX MESSAGE<FNDSB>  <Use logical indexing>", "----CHANGE MESSAGE L %d (C %d);  L %d (C %d):  <%s>" % (n, m.start(1) + 1, n, m.end(1), m.group(2))]))
     return "".join("\n".join([said] + fix) + "\n" for _, said, fix in says)
 
 

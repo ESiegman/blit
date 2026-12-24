@@ -543,8 +543,13 @@ the editor (blit), but App: the engines, models and views its features use, the 
 - `markdown.cpp, markdown.hpp`: Markdown, drawn as cells
 - `matfile.cpp, matfile.hpp`: MATLAB's MAT-files (.mat) read for the table view (milestone 25)
 - `mathdraw.cpp, mathdraw.hpp`: TeX's math drawn: a formula laid out as TeX lays it out (fractions, roots, matrices, integrals with their limits, aligned equations) and painted by raster.hp...
+- `matlabcheck.cpp, matlabcheck.hpp`: blit's own checks of MATLAB and Octave code, made from its text alone (matlabcode.hpp's tree), with no MATLAB
+- `matlabcode.cpp, matlabcode.hpp`: MATLAB's and Octave's code read into a tree
 - `matlabdap.cpp`: blit --matlab-dap: MATLAB's debugger as a debug adapter (the Debug Adapter Protocol, on its standard input and output), for the Debug tab.
+- `matlabflow.cpp`: A MATLAB function walked statement by statement, its variables' sizes kept (matlabshape.hpp), for the checks that need them (matlabcheck.hpp)
+- `matlabparfor.cpp`: parfor loops that MATLAB will not run in parallel (matlabcheck.hpp)
 - `matlabsession.cpp, matlabsession.hpp`: What a MATLAB kept at its prompt says back (appmatlab.cpp's session, and the debug adapter's own MATLAB, matlabdap.cpp)
+- `matlabshape.cpp, matlabshape.hpp`: The sizes of MATLAB's variables, as far as the code itself tells them
 - `matrixedit.cpp`: The matrix literal at the cursor, edited by rows and columns (tableedit.hpp).
 - `mcuboot.cpp, mcuboot.hpp`: MCUboot's images and slots (appmcuboot.cpp)
 - `mdparse.hpp`: Markdown taken apart, before it is laid out (markdown.cpp)
@@ -1025,6 +1030,7 @@ the editor (blit): App and its features (app*.cpp, one file per feature), and ma
 - `appmacros.cpp, appmacros.hpp`: Vim's macros edited as text (appmacros.cpp)
 - `appmarkdown.cpp, appmarkdown.hpp`: The Markdown preview (appmarkdown.cpp, markdown.cpp, diagram.cpp)
 - `appmatlab.cpp, appmatlab.hpp`: The MATLAB kept running, for runs and at its prompt for blit's own MATLAB features (matlab.hpp, matlabsession.hpp)
+- `appmatlabcheck.cpp, appmatlabcheck.hpp`: blit's own checks of a MATLAB file (matlabcheck.hpp), made as it is opened and saved, with no MATLAB
 - `appmatlabcode.cpp, appmatlabcode.hpp`: What MATLAB's checker (checkcode) says of a MATLAB file, with its fixes
 - `appmatlabui.cpp`: What blit shows of the MATLAB it keeps running (appmatlab.cpp), its workspace kept between them
 - `appmca.cpp, appmca.hpp`: "Analyze the throughput of the selected instructions (llvm-mca)" (appmca.cpp)

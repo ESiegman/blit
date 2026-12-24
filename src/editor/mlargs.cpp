@@ -529,7 +529,7 @@ size_t matlab_code_end(std::string_view line) {
     return line.size();
 }
 
-MlFile matlab_read(std::string_view text) {
+MlFile matlab_outline(std::string_view text) {
     MlFile out;
     const std::vector<Statement> all = statements(text);
     std::vector<std::string_view> open;  // the blocks a statement is in
