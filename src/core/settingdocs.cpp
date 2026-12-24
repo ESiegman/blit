@@ -214,6 +214,10 @@ blit.postfix("twice", "2 * $OPERAND", {lang = "cpp", desc = "doubled"}))lua"},
     {kSet, "where the Valgrinds with a precision checker are, if not on PATH: \"/opt/verrou:/opt/herbgrind\"", "debug.precision_path"},
     {kSet, "gdb fetches a library's missing debug info and sources from the servers DEBUGINFOD_URLS names", "debug.debuginfod"},
 
+    {kHead, "formal specifications"},
+    {kSet, "where Quint, TLC, Apalache and Alloy (or their .jar files) are, if not on PATH: \"~/tla:/opt/alloy\"", "spec.path"},
+    {kSet, "a specification read for errors as it is opened and saved", "spec.errors"},
+
     {kHead, "Python"},
     {kText, R"lua(Each project's Python is its .venv's (or venv's), uv's, the active conda
 environment's, else python3; one chosen from the status bar is kept for

@@ -122,6 +122,11 @@ const std::vector<GrammarSource>& builtin_grammars() {
         // Network requests as text (nettext.hpp): blit's own, as it reads
         // WebSocket, TCP and UDP ones too.
         {.name = "http", .comment = "#", .display = "HTTP requests"},
+        // Formal specifications, blit's own as well: their words, so that a
+        // half-typed one keeps its colours.
+        {.name = "quint", .comment = "//", .display = "Quint"},
+        {.name = "tlaplus", .comment = "\\*", .display = "TLA+"},
+        {.name = "alloy", .comment = "//", .display = "Alloy"},
         // MATLAB (.m, told from Objective-C's by its first line). Its own
         // queries are in folders for each editor, with Neovim's old capture
         // names: nvim-treesitter's, which pins this same commit.

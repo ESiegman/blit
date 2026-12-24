@@ -1,0 +1,4 @@
+
+=== blit spec said
+0 . Check TakenOnce for 3 but 5 steps, exactly 2 Clerk
+1 . Run run$2 for 3

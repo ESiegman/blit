@@ -1,0 +1,7 @@
+
+=== blit spec said
+0 . Run run$1 for 2
+Warning
+  0. line 3, column 14 (3,14), filename=/p/wrong/doubtful.als & is irrelevant because the two subexpressions are always disjoint.
+Left type = {this/A}
+Right type = {this/B}
