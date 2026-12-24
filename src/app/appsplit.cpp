@@ -185,7 +185,7 @@ void App::focus_pane(Pane* p) {
     if (pane_->doc) vim_attach();
 }
 
-void App::forget_doc(const Doc* d) {
+void App::forget_doc(Doc* d) {
     layout_doc_gone(*d);  // (where it was, for a split brought back with it)
     undo_keep(*d);  // (its undo history kept for its file, if it is saved)
     remote().forget(d->id);  // (a save of it to another machine under way: it takes its own copy of the text)

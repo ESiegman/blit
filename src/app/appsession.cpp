@@ -64,6 +64,7 @@
 #include "grammars.hpp"
 #include "projenv.hpp"
 #include "remote.hpp"
+#include "scriptdoc.hpp"
 #include "scripthooks.hpp"
 #include "trust.hpp"
 #include "termtabs.hpp"
@@ -353,7 +354,7 @@ struct App::Session {
         std::set<std::string> here;
         std::erase_if(n->files, [&](const File& f) {
             if (here.contains(f.path)) return true;
-            if (!is_remote(f.path)) {  // (another machine's: found out when it is read)
+            if (!is_remote(f.path) && !script_address(f.path)) {  // (another machine's, a script's: found out when it is read)
                 struct stat st;
                 if (::stat(f.path.c_str(), &st) != 0 || S_ISDIR(st.st_mode)) return true;
             }
@@ -582,7 +583,9 @@ bool App::project_open(const std::string& path) {
 std::string App::session_text(const std::string& extra) {
     SessionUi& u = *session_;
     size_t count = 0;
-    auto kept = [](const Doc& d) { return !d.ed.path.empty() && d.title.empty() && d.ed.path.find('\n') == std::string::npos; };
+    // (A document a script provides: by its address, asked for again.)
+    auto kept = [](const Doc& d) { return !d.given.empty() || (!d.ed.path.empty() && d.title.empty() && d.ed.path.find('\n') == std::string::npos); };
+    auto file_of = [](const Doc& d) { return d.given.empty() ? full_path(d.ed.path) : d.given; };
     auto emit = [&](auto&& self, const SplitNode* n) -> std::string {
         if (!n) return {};
         if (!n->pane) {
@@ -618,7 +621,7 @@ std::string App::session_text(const std::string& extra) {
             char nums[96];
             std::snprintf(nums, sizeof nums, "file\t%llu\t%llu\t%.2f\t%.2f\t", static_cast<unsigned long long>(line), static_cast<unsigned long long>(col),
                           std::max(0.0, top), std::max(0.0, left));
-            files += nums + full_path(d.ed.path) + "\n";
+            files += nums + file_of(d) + "\n";
             ++shown;
         }
         if (!shown) return {};
@@ -655,12 +658,12 @@ std::string App::session_text(const std::string& extra) {
     std::set<std::string> folded;
     for (const std::unique_ptr<Pane>& p : panes_)
         for (const std::shared_ptr<Doc>& d : p->docs) {
-            if (!kept(*d) || d->folds.empty() || d->loading || !folded.insert(full_path(d->ed.path)).second) continue;
+            if (!kept(*d) || d->folds.empty() || d->loading || !folded.insert(file_of(*d)).second) continue;
             d->folds.sync(d->ed.buf, d->ed.revision());
             std::string list;
             for (const Folds::Fold& f : d->folds.all())
                 list += (list.empty() ? "" : ",") + std::to_string(d->ed.buf.line_of(f.head)) + "-" + std::to_string(d->ed.buf.line_of(f.end));
-            if (!list.empty()) out += "fold\t" + list + "\t" + full_path(d->ed.path) + "\n";
+            if (!list.empty()) out += "fold\t" + list + "\t" + file_of(*d) + "\n";
         }
     // The terminals' shells (not a task's, a monitor's, a followed file's or
     // the Python console), by the folder each is in now: opened there again.
@@ -679,8 +682,8 @@ std::string App::session_text(const std::string& extra) {
     std::set<std::string> said;
     for (const std::unique_ptr<Pane>& p : panes_)
         for (const std::shared_ptr<Doc>& d : p->docs)
-            if (kept(*d) && !d->lang.empty() && d->lang.find_first_of("\t\n") == std::string::npos && said.insert(full_path(d->ed.path)).second)
-                out += "lang\t" + d->lang + "\t" + full_path(d->ed.path) + "\n";
+            if (kept(*d) && !d->lang.empty() && d->lang.find_first_of("\t\n") == std::string::npos && said.insert(file_of(*d)).second)
+                out += "lang\t" + d->lang + "\t" + file_of(*d) + "\n";
     return out + extra + splits;
 }
 
@@ -759,7 +762,7 @@ void App::session_save(SaveWhy why) {
     bool later = false;  // (a large one's text not taken this time: the timer set again for it)
     if (why != kSaveAway && !(why == kSaveQuit && quit_discard_))
         for (Doc* d : open_docs()) {
-            if (!d->ed.modified() || d->drawn_over() || d->nb || d->loading || !d->title.empty()) continue;
+            if (!d->ed.modified() || d->drawn_over() || d->nb || d->loading || (!d->title.empty() && d->given.empty())) continue;
             if (scratch().kept(*d)) continue;  // (kept as a scratch tab: appscratch.cpp)
             if (d->ed.buf.size() > (1ull << 30) || d->ed.path.find('\n') != std::string::npos) continue;
             SessionUi::Kept k;
@@ -778,10 +781,11 @@ void App::session_save(SaveWhy why) {
             }
             keep.insert(k.name);
             const u64 cur = std::min(d->ed.cursor(), d->ed.buf.size()), line = d->ed.buf.line_of(cur);
-            const std::string path = d->ed.path.empty() ? std::string() : full_path(d->ed.path);
+            const std::string path = !d->given.empty() ? d->given : d->ed.path.empty() ? std::string() : full_path(d->ed.path);
             // (Its file's time of change as it was: another machine's as
-            // its agent last said it, asked again when it is opened.)
-            const i64 stamp = path.empty() ? 0 : is_remote(path) ? d->disk_stamp : path_stamp(path);
+            // its agent last said it, asked again when it is opened; a
+            // script's document: its saved text's hash.)
+            const i64 stamp = path.empty() ? 0 : is_remote(path) || !d->given.empty() ? d->disk_stamp : path_stamp(path);
             lines += "snap\t" + k.name + "\t" + std::to_string(line) + "\t" + std::to_string(cur - d->ed.buf.line_start(line)) + "\t" + std::to_string(stamp) + "\t" +
                      path + "\n";
             snaps[d->id] = std::move(k);
@@ -873,8 +877,8 @@ void App::snap_restore(const Session& st) {
         const std::string text = read_file(file);
         Doc* d = nullptr;
         bool kept = false;
-        if (is_remote(s.path) && s.stamp != 0) {
-            // (Its file comes from its machine on a thread: the text put
+        if ((is_remote(s.path) || script_address(s.path)) && s.stamp != 0) {
+            // (Its file comes from its machine on a thread, or a script gives it: the text put
             // back once it has, if it has not changed there since.)
             u.waiting.push_back({s.name, s.path, text, s.line, s.col, s.stamp});
             Pane* where = nullptr;
@@ -926,7 +930,7 @@ void App::snap_restore(const Session& st) {
 void App::snap_remote_opened(Doc& d) {
     if (!session_ || session_->waiting.empty()) return;
     SessionUi& u = *session_;
-    const auto it = std::ranges::find_if(u.waiting, [&](const SessionUi::Waiting& w) { return w.path == full_path(d.ed.path); });
+    const auto it = std::ranges::find_if(u.waiting, [&](const SessionUi::Waiting& w) { return w.path == (d.given.empty() ? full_path(d.ed.path) : d.given); });
     if (it == u.waiting.end()) return;
     const SessionUi::Waiting w = std::move(*it);
     u.waiting.erase(it);
@@ -941,7 +945,7 @@ void App::snap_remote_opened(Doc& d) {
         into = pane_->doc;
         into->ed.insert(w.text);
         const size_t slash = w.path.find_last_of('/');
-        notify(w.path.substr(slash == std::string::npos ? 0 : slash + 1) + " changed on its machine after blit kept its unsaved changes: they are in a new tab", 1);
+        notify(w.path.substr(slash == std::string::npos ? 0 : slash + 1) + (d.given.empty() ? " changed on its machine" : " changed") + " after blit kept its unsaved changes: they are in a new tab", 1);
     }
     Editor& ed = into->ed;
     const u64 last = ed.buf.line_count() ? ed.buf.line_count() - 1 : 0, line = std::min(w.line, last), start = ed.buf.line_start(line);
@@ -1021,7 +1025,7 @@ void App::session_apply(Session& st) {
         for (const std::unique_ptr<Pane>& p : panes_) {
             if (p->doc) p->doc->scroll_x = p->target_x, p->doc->scroll_y = p->target_y;  // (its view goes with it)
             for (std::shared_ptr<Doc>& d : p->docs) {
-                const std::string full = d->ed.path.empty() || !d->title.empty() ? std::string() : full_path(d->ed.path);
+                const std::string full = !d->given.empty() ? d->given : d->ed.path.empty() || !d->title.empty() ? std::string() : full_path(d->ed.path);
                 if (!full.empty() && seen.contains(full) && !have.contains(full)) have[full] = std::move(d);
                 else if (const auto same = have.find(full); !full.empty() && same != have.end() && same->second.get() == d.get()) d.reset();  // (shown in two splits: one document)
                 else if (std::ranges::any_of(stay, [&](const std::shared_ptr<Doc>& x) { return x.get() == d.get(); })) d.reset();
@@ -1067,7 +1071,7 @@ void App::session_apply(Session& st) {
                     tab_show(p->docs.size() - 1);
                 } else {
                     tab_show(p->docs.size() - 1);  // (a file opened goes after the one in front: the last)
-                    if (!open_path(f.path.c_str()) || p->doc->ed.path.empty()) continue;
+                    if (!open_path(f.path.c_str()) || p->doc->address().empty()) continue;
                     Doc& d = *p->doc;
                     if (d.loading) {  // another machine's: where it goes, once it is here
                         d.goto_line = f.line;
@@ -1149,7 +1153,7 @@ void App::session_apply(Session& st) {
         // (one on its way from another machine starts with it when it is here).
         for (const std::unique_ptr<Pane>& p : panes_)
             for (const std::shared_ptr<Doc>& d : p->docs) {
-                const auto it = d->ed.path.empty() ? st.langs.end() : st.langs.find(full_path(d->ed.path));
+                const auto it = d->address().empty() ? st.langs.end() : st.langs.find(d->given.empty() ? full_path(d->ed.path) : d->given);
                 if (it == st.langs.end() || d->lang == it->second) continue;
                 if (d->loading) d->lang = it->second;
                 else set_language(*d, it->second);

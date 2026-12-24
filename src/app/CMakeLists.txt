@@ -194,6 +194,8 @@ add_executable(blit
   appregs.cpp
   appplots.cpp
   appplugin.cpp
+  appscriptdocs.cpp
+  appscriptmarks.cpp
   appppk2.cpp
   apppr.cpp
   appprobe.cpp

@@ -6,7 +6,9 @@
 #include "luaapi.hpp"
 
 #include "appplugins.hpp"
+#include "appscriptdocs.hpp"
 #include "overrides.hpp"
+#include "scriptdoc.hpp"
 #include "workspacefile.hpp"
 
 namespace blit {
@@ -137,6 +139,64 @@ struct ScriptApi::Area<LayoutLua> : ScriptApi {
     static int doc_is_open(lua_State* L) {
         i64 id = 0;
         lua_pushboolean(L, int_at(L, 1, &id) && id > 0 && app(L).find_doc(static_cast<u64>(id)) != nullptr);
+        return 1;
+    }
+
+    // blit.doc.provide(name, {load = fn(c), save = fn(c), refresh = fn(c), filetype =}): the documents of lua://NAME/...
+    static int doc_provide(lua_State* L) {
+        if (!is_str(L, 1) || !script_address_name(str_at(L, 1))) return fail("blit.doc.provide: a name is wanted: letters, digits, - _ and .");
+        App::ScriptUi& s = ui(L);
+        ScriptUi::DocSource d;
+        d.name = std::string(str_at(L, 1));
+        if (lua_isfunction(L, 2)) {
+            lua_pushvalue(L, 2);
+            d.load = luaL_ref(L, LUA_REGISTRYINDEX);
+        } else if (lua_istable(L, 2)) {
+            take_fn(L, 2, "load", s, &d.load);
+            take_fn(L, 2, "save", s, &d.save);
+            take_fn(L, 2, "refresh", s, &d.refresh);
+            d.filetype = field_str(L, 2, "filetype");
+        }
+        if (d.load == LUA_NOREF) {
+            s.unref(d.save), s.unref(d.refresh);
+            return fail("blit.doc.provide: {load = function(c) ... end} is wanted");
+        }
+        d.owner = owner(L);
+        d.serial = s.next_source++;
+        doc_unprovided(s, d.name);
+        s.doc_sources.push_back(std::move(d));
+        post_wake(Wake::kScript);  // (its documents already open are asked for)
+        return 0;
+    }
+    static bool doc_unprovided(App::ScriptUi& s, std::string_view name) {
+        return std::erase_if(s.doc_sources, [&](ScriptUi::DocSource& d) {
+            if (d.name != name) return false;
+            s.unref(d.load), s.unref(d.save), s.unref(d.refresh);
+            return true;
+        }) > 0;
+    }
+
+    // blit.doc.unprovide(name) -> whether there was one
+    static int doc_unprovide(lua_State* L) {
+        if (!is_str(L, 1)) return fail("blit.doc.unprovide: a name is wanted");
+        lua_pushboolean(L, doc_unprovided(ui(L), str_at(L, 1)));
+        return 1;
+    }
+
+    // blit.doc.refresh(buffer) -> whether it is one of a provider's, and is asked for again
+    static int doc_refresh(lua_State* L) {
+        Doc* d = doc_at(L, 1);
+        if (!d) return fail("blit.doc.refresh: no such buffer");
+        lua_pushboolean(L, app(L).script_docs().refresh(d->id, false));
+        return 1;
+    }
+
+    // blit.doc.address(buffer) -> "lua://NAME/...", or nil: not one of a provider's
+    static int doc_address(lua_State* L) {
+        Doc* d = doc_at(L, 1);
+        if (!d) return fail("blit.doc.address: no such buffer");
+        if (d->given.empty()) lua_pushnil(L);
+        else lua_pushlstring(L, d->given.data(), d->given.size());
         return 1;
     }
 
@@ -641,7 +701,8 @@ const luaL_Reg kTheme[] = {{"name", api<Api::theme_name>}, {"dark", api<Api::the
                            {nullptr, nullptr}};
 const luaL_Reg kTree[] = {{"decorate", api<Api::tree_decorate>}, {"clear", api<Api::tree_clear>},     {"root", api<Api::tree_root>},
                           {"selected", api<Api::tree_selected>}, {"refresh", api<Api::tree_refresh>}, {nullptr, nullptr}};
-const luaL_Reg kDoc[] = {{"_new", api<Api::doc_new>}, {"show", api<Api::doc_show>}, {"is_open", api<Api::doc_is_open>}, {nullptr, nullptr}};
+const luaL_Reg kDoc[] = {{"_new", api<Api::doc_new>}, {"show", api<Api::doc_show>}, {"is_open", api<Api::doc_is_open>}, {"provide", api<Api::doc_provide>}, {"unprovide", api<Api::doc_unprovide>},
+                         {"refresh", api<Api::doc_refresh>}, {"address", api<Api::doc_address>}, {nullptr, nullptr}};
 const luaL_Reg kLayout[] = {{"get", api<Api::layout_get>}, {"set", api<Api::layout_set>}, {"equalize", api<Api::layout_equalize>}, {"undo", api<Api::layout_undo>}, {"redo", api<Api::layout_redo>}, {"save", api<Api::layout_save>}, {"restore", api<Api::layout_restore>}, {"names", api<Api::layout_names>}, {"delete", api<Api::layout_delete>}, {nullptr, nullptr}};
 const luaL_Reg kPane[] = {{"zoom", api<Api::pane_zoom>}, {"get", api<Api::pane_get>}, {"maximize", api<Api::pane_maximize>}, {"lock", api<Api::pane_lock>}, {nullptr, nullptr}};
 const luaL_Reg kPerspective[] = {{"list", api<Api::layout_names>}, {"save", api<Api::layout_save>}, {"switch", api<Api::layout_restore>}, {"delete", api<Api::layout_delete>}, {"current", api<Api::perspective_current>}, {nullptr, nullptr}};

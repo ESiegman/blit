@@ -135,6 +135,10 @@ struct Doc {
     // (compared, its history, shown in its folder) is done with it.
     std::string page_of;
     const std::string& file() const { return ed.path.empty() ? page_of : ed.path; }
+    // A document a script provides (blit.doc.provide): its address,
+    // lua://NAME/..., which it has in place of a file (appscriptdocs.cpp).
+    std::string given;
+    const std::string& address() const { return given.empty() ? ed.path : given; }
     // The command-line window's (q: q/ q?, appvim.cpp): which history it
     // shows (':' or '/'; 0: it is not one), and the split it was opened from.
     char cmdwin = 0;

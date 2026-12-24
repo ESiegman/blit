@@ -35,6 +35,8 @@
 #include "builds.hpp"
 #include "debugtext.hpp"
 #include "appdiag.hpp"
+#include "appscriptdocs.hpp"
+#include "appscriptmarks.hpp"
 #include "embcheck.hpp"
 #include "streamtab.hpp"
 #include "apptest.hpp"
@@ -60,6 +62,7 @@
 #include "missing.hpp"
 #include "look.hpp"
 #include "remote.hpp"
+#include "scriptdoc.hpp"
 #include "scriptstore.hpp"
 #include "textbox.hpp"
 #include "uipaint.hpp"
@@ -890,7 +893,7 @@ void App::script_started(bool fresh) {
                 vim_->keys(pane_->doc->ed, arg);
                 vim_after(Vim::kHandled);
                 break;
-            case 'o': open_path(full_path(arg).c_str()); break;
+            case 'o': open_path(script_address(arg) ? arg.c_str() : full_path(arg).c_str()); break;
             case 'b': (void)builds().build_run_named(arg, true); break;
             default:
                 if (!script_feed(arg, what == 'F', &err)) notify("blit.feed: " + err, kError);
@@ -1022,6 +1025,37 @@ void App::script_tasks_cancel(const std::string* owner) {
     script_call(owner ? 1 : 0, 0, "blit.async");
 }
 
+// A script's function asked for something, as a task that runs a slice at a
+// time (ScriptAccess::script_ask; ScriptUi::Slice).
+void App::script_ask(int fn, const std::function<void(lua_State*)>& push, u64* run, std::function<void(const ScriptAnswer&)> done) {
+    *run = 0;
+    if (!script_ || !script_->L || script_->depth > 0) return;
+    ScriptUi& s = *script_;
+    lua_State* L = s.L;
+    const u64 id = s.next_ask++;
+    s.asks[id] = std::move(done);
+    *run = id;
+    if (!script_lib("async", "_ask")) return;
+    lua_pushinteger(L, static_cast<lua_Integer>(id));
+    lua_rawgeti(L, LUA_REGISTRYINDEX, fn);
+    push(L);
+    if (script_call(3, 0, "blit.async") || !script_ || script_->L != L) return;
+    // (It could not be begun, no memory left: that was said, and that is its answer.)
+    if (const auto it = s.asks.find(id); it != s.asks.end()) {
+        const auto told = std::move(it->second);
+        s.asks.erase(it);
+        ScriptAnswer a;
+        a.id = id, a.how = ScriptAnswer::kFailed, a.why = "it could not be run";
+        told(a);
+    }
+}
+
+void App::script_ask_stop(u64 run) {
+    if (!script_ || !script_->L || script_->depth > 0 || !script_->asks.contains(run) || !script_lib("async", "_ask_stop")) return;
+    lua_pushinteger(script_->L, static_cast<lua_Integer>(run));
+    script_call(1, 0, "blit.async");
+}
+
 // Everything scripts set up goes (keys, commands, handlers, timers, jobs,
 // boxes), and the Lua state with it. Messages stay.
 void App::script_shutdown() {
@@ -1030,6 +1064,14 @@ void App::script_shutdown() {
     s.pick_fn = s.pick_items = LUA_NOREF;  // (a picker of a script's that is open shuts, without calling anything)
     find_drop_script();
     script_tasks_cancel(nullptr);
+    for (const auto& [id, done] : std::exchange(s.asks, {})) {  // (any left: called off too)
+        ScriptAnswer a;
+        a.id = id;
+        done(a);
+    }
+    s.sliced.clear();
+    s.mark_sources.clear();
+    s.doc_sources.clear();
     hw_scripts().scripts_gone();
     if (s.jobs) s.jobs->stop_all();
     s.jobs.reset();
@@ -1063,7 +1105,7 @@ void App::script_shutdown() {
     s.lsp_asks.clear();
     s.floats.clear();
     s.marks.clear();
-    ++s.marks_gen;
+    ++s.marks_gen, ++s.puts_gen;
     s.marks_unsorted.clear();
     s.namespaces.clear();
     s.pick_fn = s.pick_items = LUA_NOREF;
@@ -1697,7 +1739,7 @@ std::string App::doc_language(const Doc& d) const {
 void App::script_event(u32 event, u64 doc, std::string file, std::string match) {
     if (!script_ || !(script_->mask & bit(event))) return;
     if (file.empty() && doc)
-        if (Doc* d = find_doc(doc)) file = d->ed.path;
+        if (Doc* d = find_doc(doc)) file = d->address();
     script_->queue.push_back({event, doc, std::move(file), std::move(match), {}});
 }
 
@@ -1791,7 +1833,7 @@ bool App::script_write(bool after, u64 doc) {
     if ((!(script_->mask & bit(ev)) && !piped) || script_->writing == doc) return true;
     Doc* d = find_doc(doc);
     if (!d) return false;
-    const std::string path = d->ed.path;
+    const std::string path = d->address();
     const u64 was = script_->writing;
     script_->writing = doc;
     script_fire(ev, doc, path, path);
@@ -1810,21 +1852,23 @@ void App::script_opened(u64 doc, bool fresh) {
     if (!script_) return;
     Doc* d = find_doc(doc);
     if (!d) return;
-    script_event(fresh ? kEvBufNewFile : kEvBufReadPost, doc, d->ed.path, d->ed.path);
-    script_event(kEvFileType, doc, d->ed.path, doc_language(*d));
+    script_event(fresh ? kEvBufNewFile : kEvBufReadPost, doc, d->address(), d->address());
+    script_event(kEvFileType, doc, d->address(), doc_language(*d));
 }
 
 void App::script_filetype(u64 doc) {
-    if (const Doc* d = script_ ? find_doc(doc) : nullptr) script_event(kEvFileType, doc, d->ed.path, doc_language(*d));
+    if (const Doc* d = script_ ? find_doc(doc) : nullptr) script_event(kEvFileType, doc, d->address(), doc_language(*d));
 }
 
-void App::script_closed(const Doc& d) {
+void App::script_closed(Doc& d) {
     if (!script_) return;
+    script_marks().closed(d);
+    script_docs().closed(d.id);
     script_->marks.erase(d.id);
     ++script_->marks_gen;
     for (int gone : script_->maps.clear_buf(d.id)) script_->unref(gone);
     std::erase_if(script_->docs, [&](const auto& x) { return x.first == d.id; });
-    script_event(kEvBufDelete, d.id, d.ed.path, d.ed.path);
+    script_event(kEvBufDelete, d.id, d.address(), d.address());
 }
 
 // A task of the Build tab's started, or ended (appbuild.cpp): BuildStart and
@@ -2510,6 +2554,7 @@ void App::script_tick() {
     }
     if (!s.L) {
         // (Only messages: their boxes go when their time is up.)
+        script_docs().tick();  // (a session's documents of scripts there are none of: they say so)
         script_expire();
         return;
     }
@@ -2523,6 +2568,9 @@ void App::script_tick() {
     script_lives();
     if (!script_ || !script_->L) return;
     script_timers();
+    if (!script_ || !script_->L) return;
+    script_marks().tick();  // (the marks of the lines on show: asked for, and put in place)
+    script_docs().tick();   // (the scripts' documents: loaded, saved)
     if (!script_ || !script_->L) return;
     script_tick_queue();
     if (!script_ || !script_->L) return;
@@ -2952,56 +3000,6 @@ void App::script_layout(int w, int h, FrameDesc& fd) {
     const int cw = font.cell_w(), ch = font.cell_h(), pad_x = lk.edge, pad_y = lk.pad_y, gap = lk.gap;
     const float border = static_cast<float>(lk.hair);
 
-    // Marks in each view of a document that has them.
-    if (!s.marks.empty())
-        for (u32 v = 0; v < fd.view_count && v < kMaxViews; ++v) {
-            GridSpec& g = fd.views[v].grid;
-            auto it = s.marks.find(g.doc);
-            if (it == s.marks.end() || it->second.empty()) continue;
-            Doc* d = find_doc(g.doc);
-            if (!d) continue;
-            const Editor& ed = d->ed;
-            std::vector<GridDeco>& decos = s.view_decos[v];
-            std::vector<GridNote>& notes = s.view_notes[v];
-            decos.assign(g.decos.begin(), g.decos.end());
-            notes.assign(g.notes.begin(), g.notes.end());
-            const size_t had_notes = notes.size();
-            const u64 lines = ed.buf.line_count();
-            std::vector<ScriptUi::Mark>& all = it->second;
-            if (s.marks_unsorted.erase(g.doc))
-                std::stable_sort(all.begin(), all.end(), [](const ScriptUi::Mark& x, const ScriptUi::Mark& y) { return x.line < y.line; });
-            // Only those on the lines in view are looked at.
-            auto first = std::lower_bound(all.begin(), all.end(), g.top_line, [](const ScriptUi::Mark& x, u64 l) { return x.line < l; });
-            for (auto mi = first; mi != all.end() && mi->line < g.bottom(); ++mi) {
-                ScriptUi::Mark& m = *mi;
-                if (m.line >= lines) break;
-                const u64 start = ed.buf.line_start(m.line), end = ed.line_end(m.line);
-                if (m.kind) {
-                    const u64 a = std::min<u64>(start + m.col0, end), b = std::min<u64>(start + std::max(m.col1, m.col0 + 1), end);
-                    const u32 c0 = ed.col_between(start, a), c1 = std::max(ed.col_between(start, b), c0 + 1);
-                    decos.push_back({m.line, c0, c1, m.kind});
-                }
-                if (!m.note.empty()) {
-                    // One note to a line: the first there, a language server's before a script's.
-                    bool taken = notes.size() > had_notes && notes.back().line == m.line;  // (the marks come by line)
-                    for (size_t k = 0; k < had_notes && !taken; ++k) taken = notes[k].line == m.line;
-                    if (taken) continue;
-                    if (m.font != font.generation()) {
-                        m.font = font.generation();
-                        // (Upright: an italic face may be a script hand.)
-                        const std::string text = fit_text(m.note, 200);
-                        TextBox box;
-                        box.resize(std::max<u32>(width_of(text), 1), 1);
-                        box.put(font, 0, 0, text, m.note_ink);
-                        m.cells = std::move(box.cells);
-                    }
-                    notes.push_back({m.line, ed.col_between(start, end) + 3, m.cells.data(), static_cast<u32>(m.cells.size())});
-                }
-            }
-            g.decos = decos;
-            g.notes = notes;
-        }
-
     // Floating boxes.
     for (ScriptUi::Float& f : s.floats) {
         if (fd.popup_count >= kMaxPopups) break;
@@ -3252,10 +3250,11 @@ void App::script_layout(int w, int h, FrameDesc& fd) {
 
 bool App::programs_busy() const { return !host_runs_.empty() || (script_ && !script_->native_jobs.empty()); }
 
-bool App::script_busy() const {
+bool App::script_busy() {
     if (!script_ || !script_->L) return false;
     const ScriptUi& s = *script_;
     if (!s.pending.empty() || !s.queue.empty() || !s.backlog.empty() || (s.jobs && (s.jobs->running() > 0 || s.jobs->waiting())) || !s.job_calls.empty() || !s.native_jobs.empty() || !s.there_runs.empty() || s.there_said || !s.tasks.empty()) return true;
+    if (script_marks().wait_ms() == 0 || script_docs().wait_ms() == 0) return true;
     for (const ScriptUi::Timer& t : s.timers)
         if (!t.every) return true;
     return false;
@@ -3273,27 +3272,13 @@ std::string App::script_dump() {
     return out;
 }
 
-// A plugin's sign in the gutter (the last one put on the line wins).
-u32 App::script_gutter(const Doc& d, u64 line) {
-    if (!script_) return 0;
-    ScriptUi& s = *script_;
-    if (s.signs_doc != d.id || s.signs_gen != s.marks_gen) {
-        s.signs_doc = d.id;
-        s.signs_gen = s.marks_gen;
-        s.signs.clear();
-        if (auto it = s.marks.find(d.id); it != s.marks.end())
-            for (const ScriptUi::Mark& m : it->second)
-                if (m.sign) s.signs.emplace_back(m.line, (font_->glyph(m.sign) & (Font::kWide - 1)) | (m.sign_ink << kCellInkShift));
-        std::stable_sort(s.signs.begin(), s.signs.end(), [](const auto& x, const auto& y) { return x.first < y.first; });
-    }
-    auto it = std::upper_bound(s.signs.begin(), s.signs.end(), line, [](u64 l, const auto& x) { return l < x.first; });
-    return it != s.signs.begin() && (it - 1)->first == line ? (it - 1)->second : 0;
-}
+// A script's sign in the gutter.
+u32 App::script_gutter(const Doc& d, u64 line) { return script_ ? script_marks().sign(d, line) : 0; }
+u64 App::script_gutter_gen() { return script_ ? script_marks().signs_gen() : 0; }
 
-u64 App::script_gutter_gen() const { return script_ ? script_->marks_gen : 0; }
-
-// A click on a plugin's sign: SignClick, its match the sign's namespace,
-// its data {line = (from 1), ns = (the namespace's number)}.
+// A click on a plugin's sign: SignClick, its match the sign's namespace (or
+// its provider's id, blit.marks.add), its data {line = (from 1), ns = (the
+// namespace's number, 0 for a provider's)}.
 bool App::script_sign_click(const SDL_MouseButtonEvent& b) {
     if (!script_ || !script_->L || !(script_->mask & bit(kEvSignClick)) || b.button != SDL_BUTTON_LEFT || !cfg_.line_numbers) return false;
     const int px = static_cast<int>(b.x * density_), py = static_cast<int>(b.y * density_), cw = text_cw(), ch = text_ch();
@@ -3304,13 +3289,9 @@ bool App::script_sign_click(const SDL_MouseButtonEvent& b) {
     Doc& d = *pane_->doc;
     if (!script_gutter(d, line) || debug().gutter(d, line) || testing().gutter(d, line)) return false;  // (what is drawn there is the click's)
     ScriptUi& s = *script_;
-    auto it = s.marks.find(d.id);
-    if (it == s.marks.end()) return false;
-    u32 ns = 0;
-    for (const ScriptUi::Mark& m : it->second)
-        if (m.sign && m.line == line) ns = m.ns;  // (the last one's, as drawn)
-    if (!ns) return false;
-    const std::string name = ns <= s.namespaces.size() ? s.namespaces[ns - 1] : std::string();
+    std::string name;
+    i64 ns = 0;
+    if (!script_marks().sign_of(d, line, &name, &ns)) return false;
     lua_State* L = s.L;
     lua_createtable(L, 0, 2);
     lua_pushinteger(L, static_cast<lua_Integer>(line + 1));
@@ -3318,7 +3299,7 @@ bool App::script_sign_click(const SDL_MouseButtonEvent& b) {
     lua_pushinteger(L, static_cast<lua_Integer>(ns));
     lua_setfield(L, -2, "ns");
     const u64 id = d.id;
-    script_fire(kEvSignClick, id, d.ed.path, name, -1);
+    script_fire(kEvSignClick, id, d.address(), name, -1);
     if (script_ && script_->L == L) lua_pop(L, 1);
     dirty_ = true;
     return true;

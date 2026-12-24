@@ -149,6 +149,8 @@ class CmdBenchFeature;
 class ScratchFeature;
 class DocCommentFeature;
 class ExitsFeature;
+class ScriptMarksFeature;
+class ScriptDocsFeature;
 class IrFeature;
 class IrGraphFeature;
 class MemmapFeature;
@@ -845,7 +847,7 @@ private:
     // signs in the gutter, the servers' problems in the Problems tab.
     void open_url(const std::string& url);  // with the system's opener (a test run says it instead)
     u32 script_gutter(const Doc& d, u64 line);  // a plugin's sign beside the line (blit.mark's sign), 0: none
-    u64 script_gutter_gen() const;              // counts up whenever a sign may have come or gone
+    u64 script_gutter_gen();              // counts up whenever a sign may have come or gone
     bool script_sign_click(const SDL_MouseButtonEvent& b);  // SignClick, for the line whose sign was clicked
     void lsp_go_problem(size_t i);  // (apppanel.cpp) the language servers' problem i, counted across files
 
@@ -2057,6 +2059,8 @@ private:
     ScratchFeature& scratch();
     DocCommentFeature& doc_comments();
     ExitsFeature& exits();
+    ScriptMarksFeature& script_marks();
+    ScriptDocsFeature& script_docs();
     IrFeature& ir();
     IrGraphFeature& ir_graphs();
     MemmapFeature& memory_maps();
@@ -2475,7 +2479,7 @@ private:
     void drag_drop();
     void drag_cancel();  // every drag ends where it is, nothing dropped
     void wheel_pane(const SDL_MouseWheelEvent& w);
-    void forget_doc(const Doc* d);  // a document is about to go: nothing may still point at it
+    void forget_doc(Doc* d);  // a document is about to go: nothing may still point at it
     void layout_pane(FrameDesc& fd, bool focused);
 
     // Line numbers (apptabs.cpp).
@@ -2850,7 +2854,7 @@ private:
     bool script_write(bool after, u64 doc);  // false: the document went meanwhile
     void script_opened(u64 doc, bool fresh);
     void script_filetype(u64 doc);  // its language was chosen: FileType again
-    void script_closed(const Doc& d);
+    void script_closed(Doc& d);
     void script_focus(bool gained);
     void script_saved(const std::string& path);
     void script_dir(const std::string& dir);
@@ -2865,6 +2869,8 @@ private:
     void script_timers();  // those due
     void script_lives();   // what is watched and connected to (ScriptUi::Live) has news
     void script_tasks_cancel(const std::string* owner);
+    void script_ask(int fn, const std::function<void(lua_State*)>& push, u64* run, std::function<void(const ScriptAnswer&)> done);  // (ScriptAccess's)
+    void script_ask_stop(u64 run);
     void script_finish();  // (no window: until every task of blit.async's has ended)
     void script_system_done(const std::string& owner, const std::string& program, bool show, int code, std::string_view out, std::string_view err);
     void script_close_floats();
@@ -2872,7 +2878,7 @@ private:
     void script_group(Doc& d);
     void script_layout(int w, int h, FrameDesc& fd);
     std::string script_dump();
-    bool script_busy() const;  // programs running, timers waiting (not ones that repeat), keys held
+    bool script_busy();  // programs running, timers waiting (not ones that repeat), keys held
     bool programs_busy() const;  // host_run's programs (blit's own, not the scripts'), which end, still running
     void apply_config(Config next);
     std::shared_ptr<ScriptUi> script_;  // null until there is a script (or a message)

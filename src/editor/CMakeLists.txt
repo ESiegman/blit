@@ -273,6 +273,7 @@ target_sources(blit PRIVATE
   luaapi_git.cpp
   luaapi_layout.cpp
   luaapi_lsp.cpp
+  luaapi_marks.cpp
   luaapi_panel.cpp
   luaapi_pipe.cpp
   luaapi_plugin.cpp
@@ -385,6 +386,7 @@ target_sources(blit PRIVATE
   instrument.cpp
   scopetrace.cpp
   supplyrails.cpp
+  scriptdoc.cpp
   scriptstore.cpp
   secboot.cpp
   secret.cpp

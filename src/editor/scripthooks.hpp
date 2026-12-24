@@ -224,6 +224,17 @@ struct ScriptLive {
     virtual bool news() = 0;  // something new since this last said so (said once)
 };
 
+// What came of something a script's function was asked for (App::script_ask):
+// what it gave back (values at `at` and on, of L's stack), why it failed, or
+// that it was called off (its plugin went: L is null).
+struct ScriptAnswer {
+    enum How : u8 { kDone, kFailed, kCancelled } how = kCancelled;
+    u64 id = 0;  // the ask's number
+    lua_State* L = nullptr;
+    int at = 0, n = 0;
+    std::string why, trace;
+};
+
 // A key held back while it may be the start of a mapping.
 struct ScriptKey {
     MapKey key;
@@ -403,6 +414,18 @@ struct ScriptUi {
     std::string called;
     lua_State* task = nullptr;
     lua_State* acting = nullptr;
+    // What scripts were asked for on blit's own behalf (a provider's marks,
+    // its document's text) and has not been answered: App::script_ask.
+    std::unordered_map<u64, std::function<void(const ScriptAnswer&)>> asks;
+    u64 next_ask = 1;
+    // Those tasks, and the ones they start, run a slice at a time: when the
+    // slice is used up the count hook has them yield, and they go on at the
+    // next turn of the loop, so that a slow one never holds up a frame.
+    struct Slice {
+        u64 from = 0, until = 0;  // when it was last resumed, when it is to yield
+        u64 used = 0;             // how long it has run in all, before that (script.timeout_ms is its most)
+    };
+    std::unordered_map<lua_State*, Slice> sliced;
     u64 calls = 0;  // calls into Lua so far, the outermost ones
     // The task of the Build tab's that began last, and how many have (blit.async.build).
     std::string build_begun;
@@ -499,16 +522,42 @@ struct ScriptUi {
         u32 font = ~0u;
         char32_t sign = 0;  // a character in the gutter beside the line (0: none)
         u32 sign_ink = 0;
+        std::string put;    // text drawn between the line's characters, before col0
+        u32 put_ink = kInkMuted;
+        std::vector<u32> put_cells;
+        u32 put_font = ~0u;
+        // (For linecache.hpp: where it is in its line, and whether it is the line's.)
+        bool whole() const { return !kind && put.empty(); }
     };
+    // What gives the marks of the lines on show (blit.marks.add; drawn and
+    // asked by src/app/appscriptmarks.cpp).
+    struct MarkSource {
+        std::string id, owner;
+        int fn = kNoRef;
+        std::vector<std::string> filetypes;  // (none: every one)
+        int settle_ms = 0;   // how long typing pauses before a changed line is asked about
+        bool whole = false;  // a change anywhere asks about every line on show again
+        u64 serial = 0;      // (each one's own, one given again too)
+        u32 fails = 0;
+    };
+    std::vector<MarkSource> mark_sources;
+    // What gives the documents of an address, lua://NAME/... (blit.doc.provide;
+    // src/app/appscriptdocs.cpp).
+    struct DocSource {
+        std::string name, owner, filetype;
+        int load = kNoRef, save = kNoRef, refresh = kNoRef;
+        u64 serial = 0;
+    };
+    std::vector<DocSource> doc_sources;
+    u64 next_source = 1;
+    u64 puts_gen = 0;  // counts up whenever a text between characters may have come or gone
     std::unordered_map<u64, std::vector<Mark>> marks;  // by line, once drawn (see marks_unsorted)
     u64 marks_gen = 0;                                  // counts up whenever a sign may have come or gone
-    u64 signs_doc = 0, signs_gen = ~0ull;               // (what signs was made from)
-    std::vector<std::pair<u64, u32>> signs;             // the signs of that document: line, gutter cell, by line
     std::unordered_set<u64> marks_unsorted;             // documents whose marks were added out of order since
     std::vector<std::string> namespaces;
     std::vector<std::string> ns_owners;  // (each namespace's maker: its marks go with it)
     std::vector<GridDeco> view_decos[kMaxViews];
-    std::vector<GridNote> view_notes[kMaxViews];
+    std::vector<GridNote> view_notes[kMaxViews], view_inserts[kMaxViews];
 
     // Tab on a ":set" line (set_complete): the line it made, what it chose
     // among, which of them, and what came before the word completed.

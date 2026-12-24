@@ -56,7 +56,7 @@ APP_IN_EDITOR = {
     # and its features as App's own code does (luaapi.hpp).
     "luaapi": "ScriptApi is App's friend", "luaapi_async": "ScriptApi's", "luaapi_buffer": "ScriptApi's", "luaapi_build": "ScriptApi's", "luaapi_debug": "ScriptApi's",
     "luaapi_embedded": "ScriptApi's", "luaapi_hardware": "ScriptApi's", "luaapi_fs": "ScriptApi's", "luaapi_git": "ScriptApi's",
-    "luaapi_layout": "ScriptApi's", "luaapi_lsp": "ScriptApi's", "luaapi_panel": "ScriptApi's", "luaapi_pipe": "ScriptApi's",
+    "luaapi_layout": "ScriptApi's", "luaapi_lsp": "ScriptApi's", "luaapi_marks": "ScriptApi's", "luaapi_panel": "ScriptApi's", "luaapi_pipe": "ScriptApi's",
     "luaapi_plugin": "ScriptApi's", "luaapi_share": "ScriptApi's", "luaapi_store": "ScriptApi's", "luaapi_waves": "ScriptApi's",
 }
 
@@ -180,7 +180,7 @@ DOMAINS = {
     # The Build tab and the runs of tasks (builds.cpp), and C and C++'s,
     # CMake's and the compilers' features.
     "runs": "builds appcmake appcxxtools appcxxmodules appclang appcpp appruns",
-    "scripts": "luavalues luabuffer luapack scripthooks scriptstore folderopts httpask pathwatch tcpclient appplugin appplugins",
+    "scripts": "luavalues luabuffer luapack scripthooks scriptstore folderopts httpask pathwatch tcpclient appplugin appplugins linecache luamarks scriptdoc appscriptdocs appscriptmarks",
     "lsp": "refactorplan headermove signatures signatureedit apprefactor appsigsync applsp appsnippet snippet postfix appspell spell appnumber appdoccomment docstub appencoding appexits symbolfilter usekind",
     # The editor's own tools, beside App's core: the studio frame, Vim's
     # and the find box's sides, the command menu, the folder as text,

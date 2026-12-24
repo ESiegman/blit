@@ -53,6 +53,8 @@
 #include "appinstance.hpp"
 #include "appdiag.hpp"
 #include "appexits.hpp"
+#include "appscriptdocs.hpp"
+#include "appscriptmarks.hpp"
 #include "appir.hpp"
 #include "appirgraph.hpp"
 #include "apppasses.hpp"
@@ -338,6 +340,7 @@ struct Bench {
         frames(name, a.opt_.frames > 0 ? a.opt_.frames : 3000, [&](int i) {
             a.pane_->target_y = max > 0 ? std::fmod(i * 3.37 * ch, max) : 0;
             snap();
+            if (a.script_) a.script_tick();  // (as the loop does before each frame: a script's marks for the lines come into view)
         });
         return 0;
     }
@@ -3204,6 +3207,10 @@ void App::run_script(const char* script) {
             for (u64 l = 0; l < d.ed.buf.line_count(); ++l)
                 if (const u32 sg = script_gutter(d, l)) out += " " + std::to_string(l + 1) + ":" + std::to_string((sg >> kCellInkShift) & 0x1F);
             std::fprintf(stderr, "%s\n", out.c_str());
+        } else if (verb == "marksdump") {  // the scripts' marks of the text in front, the lines last on show, how many lines the providers were asked about
+            std::fprintf(stderr, "%s\n", script_marks().dump().c_str());
+        } else if (verb == "scriptdocs") {  // the documents of lua:// open: each one's address, title and how it is
+            std::fprintf(stderr, "%s\n", script_docs().dump().c_str());
         } else if (verb == "uidump") {  // the plugins' panels, toolbar buttons, status items, menu keys and plugins, one line
             std::fprintf(stderr, "%s\n", plugins().script_ui_dump().c_str());
         } else if (verb == "paneldump") {  // paneldump:ID, a plugin's panel: where, whether on show, its title, subtitle and rows (">" the chosen one)

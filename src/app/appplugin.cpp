@@ -238,8 +238,20 @@ void PluginsFeature::plugin_teardown(const std::string& owner) {
         if (s.ns_owners[i] == owner) nss.push_back(static_cast<u32>(i + 1));
     if (!nss.empty()) {
         for (auto& [doc, list] : s.marks) std::erase_if(list, [&](const ScriptUi::Mark& m) { return std::ranges::find(nss, m.ns) != nss.end(); });
-        ++s.marks_gen;
+        ++s.marks_gen, ++s.puts_gen;
     }
+    // What gives marks for the lines on show, and the documents of an
+    // address (those stay open, as they are: appscriptdocs.cpp).
+    std::erase_if(s.mark_sources, [&](ScriptUi::MarkSource& m) {
+        if (m.owner != owner) return false;
+        gone(m.fn);
+        return true;
+    });
+    std::erase_if(s.doc_sources, [&](ScriptUi::DocSource& d) {
+        if (d.owner != owner) return false;
+        gone(d.load), gone(d.save), gone(d.refresh);
+        return true;
+    });
     // The Build tab's systems and patterns, the Tests tab's runners, the New project tab's kinds.
     bool builds = false;
     std::erase_if(s.build_hooks, [&](ScriptUi::BuildHook& h) {

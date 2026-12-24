@@ -109,6 +109,9 @@ public:
     // An open document's text put in place as if its file were read again
     // (false: it is not open).
     virtual bool reread_text(u64 id, const std::string& text) = 0;
+    // The text of a tab that was `loading` is in it: what opening a file
+    // starts (its colours, the place it was opened to go to, the scripts told).
+    virtual void doc_arrived(u64 id) = 0;
     // The document in front changed or its cursor moved by a feature: modal
     // editing told so; text put in at its cursor as a paste puts it (after it
     // in Vim's Normal mode).

@@ -846,6 +846,16 @@ if(BLIT_DEV)
   target_link_libraries(blit_luapack_test PRIVATE blit_view blit_lsp blit_lua SDL3::SDL3)
   target_include_directories(blit_luapack_test PRIVATE src/editor src/app)
   add_test(NAME luapack COMMAND blit_luapack_test)
+  # What a script says of the lines on screen, kept by line (tests/linecache_test.cpp),
+  # and the addresses of the documents scripts provide (tests/scriptdoc_test.cpp).
+  add_executable(blit_linecache_test tests/linecache_test.cpp)
+  target_link_libraries(blit_linecache_test PRIVATE blit_core)
+  target_include_directories(blit_linecache_test PRIVATE src/editor)
+  add_test(NAME linecache COMMAND blit_linecache_test)
+  add_executable(blit_scriptdoc_test tests/scriptdoc_test.cpp src/editor/scriptdoc.cpp)
+  target_link_libraries(blit_scriptdoc_test PRIVATE blit_core)
+  target_include_directories(blit_scriptdoc_test PRIVATE src/editor)
+  add_test(NAME scriptdoc COMMAND blit_scriptdoc_test)
   # Lines aligned, number sequences and columns, tables and matrices edited (tests/columns_test.cpp).
   add_executable(blit_columns_test tests/columns_test.cpp src/editor/aligntext.cpp src/editor/matrixedit.cpp src/editor/mdtable.cpp src/editor/numbercol.cpp)
   target_link_libraries(blit_columns_test PRIVATE blit_core)
@@ -1307,6 +1317,8 @@ if(BLIT_DEV)
     blit_drive_test(luaasync)
     # What scripts keep, their numbers and plots, and pipes.
     blit_drive_test(luadata)
+    # Documents scripts provide (lua://NAME/...), and marks worked out for the lines on screen.
+    blit_drive_test(luadocs)
     blit_drive_test(start)
     blit_drive_test(targets)
     blit_drive_test(toolwindows)
