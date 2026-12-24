@@ -1304,6 +1304,7 @@ std::vector<Leaf> leader_tree() {
     cmd("tl", "lines as text", "Open the terminal's lines as text");
     cmd("tP", "report as problems", "Read the terminal's report as problems");
     cmd("tf", "follow file", "Follow the file as it grows");
+    cmd("ta", "all kept running", "Show the kept terminals");
     cmd("tT", "Tcl console\xE2\x80\xA6", "Open the Tcl console\xE2\x80\xA6");
     cmd("tk", "previous prompt", "Go to the previous prompt");
     cmd("tj", "next prompt", "Go to the next prompt");

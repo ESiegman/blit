@@ -433,7 +433,11 @@ std::string this_program() {
 #else
     char buf[4096];
     const ssize_t n = ::readlink("/proc/self/exe", buf, sizeof buf - 1);
-    return n > 0 ? std::string(buf, static_cast<size_t>(n)) : std::string();
+    std::string at = n > 0 ? std::string(buf, static_cast<size_t>(n)) : std::string();
+    // (Replaced by an update while it runs: the new one, at the same place.)
+    constexpr std::string_view kGone = " (deleted)";
+    if (at.ends_with(kGone) && ::access(at.substr(0, at.size() - kGone.size()).c_str(), X_OK) == 0) at.resize(at.size() - kGone.size());
+    return at;
 #endif
 }
 

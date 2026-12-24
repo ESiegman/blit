@@ -104,6 +104,7 @@ blit_core: editing, settings, files here and on other machines, and the engines 
 - `isasamples.hpp`: A GPU's PC samples per instruction (isa.hpp reads them; a profile keeps them, profile.hpp)
 - `itm.cpp, itm.hpp`: A Cortex-M's SWO trace (M18)
 - `job.cpp, job.hpp`: Programs run in the background for scripts (applua.cpp)
+- `keptoutput.cpp, keptoutput.hpp`: What a kept terminal's program wrote (termkeep.hpp), as its keeper holds it for the blit that comes back
 - `keymap.cpp, keymap.hpp`: Key mappings: a run of keys that stands for other keys, or for a function of a script's (applua.cpp).
 - `matlab.cpp, matlab.hpp`: MATLAB (milestone 25), what more than one part of blit needs of it
 - `mca.cpp, mca.hpp`: llvm-mca on an assembly tab's instructions ("Analyze the throughput of the selected instructions")
@@ -129,6 +130,7 @@ blit_core: editing, settings, files here and on other machines, and the engines 
 - `streamplot.cpp, streamplot.hpp`: The numbers in a device's lines, plotted (M18)
 - `structedit.cpp, structedit.hpp`: Edits by the structure of the code
 - `term.cpp, term.hpp`: A terminal: the screen a program running under a pseudo-terminal draws on, as an xterm draws it.
+- `termkeep.cpp, termkeep.hpp`: Terminals that outlive blit
 - `textchange.hpp`: Changes to a text as plain data
 - `threads.cpp, threads.hpp`: Work spread over several threads at once, for code that would rather not take in <thread> (a costly header) for it.
 - `topology.cpp, topology.hpp`: A machine's CPUs as lstopo draws them
@@ -922,6 +924,7 @@ the editor (blit): App and its features (app*.cpp, one file per feature), and ma
 - `appitrace.cpp, appitrace.hpp`: What a board's chip ran, recorded by its own trace unit (appitrace.cpp)
 - `appjson.cpp, appjson.hpp`: JSON as a tree: "Show as a tree" opens a tab of a JSON file's tree, to fold, filter, copy from and see as a table (appjson.cpp)
 - `appkconfig.cpp, appkconfig.hpp`: "Configure the project (Kconfig)" (appkconfig.cpp)
+- `appkept.cpp, appkept.hpp`: The terminals kept running (appkept.cpp, over termkeep.hpp)
 - `appkicad.cpp, appkicad.hpp`: "Show the schematic (KiCad)" and "Check the schematic against the CubeMX pins (KiCad)" (appkicad.cpp, over kicad.hpp)
 - `appkicadprobe.cpp, appkicadprobe.hpp`: The board and the sources, probed across (appkicadprobe.cpp)
 - `applayout.cpp`: The arrangement of a window's splits as a whole
