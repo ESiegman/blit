@@ -1240,7 +1240,7 @@ void App::script_ask_stop(u64 run) {
 void App::script_shutdown() {
     if (!script_) return;
     ScriptUi& s = *script_;
-    s.pick_fn = s.pick_items = LUA_NOREF;  // (a picker of a script's that is open shuts, without calling anything)
+    s.pick_fn = s.pick_items = s.pick_preview = LUA_NOREF;  // (a picker of a script's that is open shuts, without calling anything)
     find_drop_script();
     script_tasks_cancel(nullptr);
     for (const auto& [id, done] : std::exchange(s.asks, {})) {  // (any left: called off too)
@@ -2649,6 +2649,7 @@ void App::script_chose(bool chosen, int index, const std::string& typed) {
     lua_State* L = s.L;
     const int fn = s.pick_fn, items = s.pick_items;
     s.pick_fn = s.pick_items = LUA_NOREF;
+    s.pick_unref();
     lua_rawgeti(L, LUA_REGISTRYINDEX, fn);
     luaL_unref(L, LUA_REGISTRYINDEX, fn);
     if (!chosen) {
@@ -2786,6 +2787,8 @@ void App::script_tick() {
     script_tick_queue();
     if (!script_ || !script_->L) return;
     if (!script_->panels.empty() && script_->depth == 0) plugins().script_panels_seen();  // (a panel shown or hidden by a click, a tab, a key)
+    if (!script_ || !script_->L) return;
+    script_preview();
     if (!script_ || !script_->L) return;
     script_watch();
     script_expire();

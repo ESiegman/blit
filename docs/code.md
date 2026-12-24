@@ -1278,6 +1278,10 @@ blit.snippet("todo", "// TODO($TM_FILENAME_BASE): $0")
 blit.snippet("wrap", "(${TM_SELECTED_TEXT})$0")
 ```
 
+What goes in at a stop can be worked out by a function, such as the ports
+of the module named at the stop before it: see
+[Snippets that Lua fills in](plugins.md#snippets-that-lua-fills-in).
+
 The body is in the servers' form: `$1`, `${1:default}` (with stops inside
 it), `${1|one,two|}`, `$0`; variables (`$TM_FILENAME`, `$TM_SELECTED_TEXT`,
 `$TM_CURRENT_LINE`, `$CLIPBOARD`, `$CURRENT_YEAR` and the rest of the

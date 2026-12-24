@@ -15,6 +15,8 @@
 #include "layoutaccess.hpp"
 #include "lspaccess.hpp"
 #include "scriptaccess.hpp"
+#include "scriptitems.hpp"
+#include "snippet.hpp"
 #include "status.hpp"
 #include "workspace.hpp"
 
@@ -35,9 +37,11 @@ public:
     SnippetsFeature& operator=(const SnippetsFeature&) = delete;
 
     // A snippet in place of [from, to) in the file in front (`selected`: what
-    // TM_SELECTED_TEXT is), the cursor to its first stop; whether one is
-    // being filled in (anywhere), and in the file in front; it ended (Esc).
-    void expand(std::string_view body, u64 from, u64 to, const std::string& selected);
+    // TM_SELECTED_TEXT is), the cursor to its first stop (`own`: a script's,
+    // by its number, whose functions give its body and fill in its stops; 0:
+    // none); whether one is being filled in (anywhere), and in the file in
+    // front; it ended (Esc).
+    void expand(std::string_view body, u64 from, u64 to, const std::string& selected, u64 own = 0);
     bool active() const { return run_ != nullptr; }
     bool live();
     void end();
@@ -54,6 +58,10 @@ public:
     // `members` have the name of a member the file has.
     void postfix(u64 at, std::vector<CompletionItem>* out, size_t* members);
 
+    // (Tests.) Text typed at the stop the cursor is at (null: what is there
+    // kept), then the next; false when that was the last.
+    bool step(const std::string* typed);
+
     // The stops still to come marked in the split with the keyboard; the
     // snippet under way, for the tests.
     void marks(FrameDesc& fd);
@@ -61,6 +69,9 @@ public:
 
 private:
     struct Run;
+    Snippet read(std::string_view body, u64 from, u64 to, const std::string& selected);
+    ScriptSnippetAsk asking(u64 at, const std::string& selected);
+    bool fill_in(size_t k);
     void pop();
     void go(size_t k);
     Doc& front();

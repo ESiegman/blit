@@ -113,4 +113,16 @@ std::string chart_number(double v);
 // nothing to draw (no series with a number in it).
 bool chart_layout(const Chart& c, const DiagramStyle& style, float w, float h, Drawing* out, ChartFrame* frame, std::string* err);
 
+// What a chart is painted in: its font, inks, and pixels to a point.
+struct ChartLooks {
+    float density = 1, size = 13;
+    std::string font_path;
+    int font_index = 0;
+    DiagramPalette pal;
+};
+// The chart laid out and painted, w by h pixels (rgba). False with *err when
+// there is nothing to draw, or with none when it was told to stop. For any
+// thread.
+bool chart_picture(const Chart& c, const ChartLooks& looks, int w, int h, std::stop_token stop, ChartFrame* frame, std::vector<u8>* rgba, std::string* err);
+
 }  // namespace blit
