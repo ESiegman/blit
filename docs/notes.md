@@ -72,8 +72,8 @@ The notes' commands are in the command menu (`\`) of every window, under
 | `\f` | `\Nf`, `\sI` | Find in notes… |
 | `\a` | `\Na` | Show the open tasks in notes… |
 | | `\NG` | Show the tasks on a time grid |
-| | `\Nm` | Move the task or section to another note… |
-| | `\NA` | Archive the task or section |
+| | `\Ns` | Move the task or section to another note… |
+| | `\Nz` | Archive the task or section |
 | | `\NT` | New note from a template… |
 | | `\Ng` | Follow the link to a note |
 | | `\Np` | Peek at the linked note |
@@ -295,13 +295,13 @@ If the note is open with changes not saved, the change is made in its tab.
 
 ## Moving and archiving
 
-**Move the task or section to another note…** (`\Nm`) moves what the cursor is
+**Move the task or section to another note…** (`\Ns`) moves what the cursor is
 in: on a task's line, the task with everything indented under it; anywhere
 else, the section, from its heading to the next one as large. It asks for the
 note, then for the heading to put it under, if the note has any. A name no
 note has makes a new one.
 
-**Archive the task or section** (`\NA`) moves it to the note's archive without
+**Archive the task or section** (`\Nz`) moves it to the note's archive without
 asking: `archive/classes/Compilers archive.md` for `classes/Compilers.md`, made
 the first time.
 
