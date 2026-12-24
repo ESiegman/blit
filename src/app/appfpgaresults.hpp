@@ -22,6 +22,7 @@
 namespace blit {
 
 struct TimingPath;  // (timingpaths.hpp)
+struct FlowRun;     // (asicflow.hpp)
 
 class FpgaResultsFeature {
 public:
@@ -44,6 +45,10 @@ public:
     // the Timing tab shows, else that build's (floorplan's: appfloorplan.cpp).
     std::string design(std::string* dir, u64* builds = nullptr) const;
     std::vector<TimingPath> timing_now() const;
+    // The Timing tab's cursor on the worst path of setup's (else hold's), its hops open.
+    void timing_worst(bool setup);
+    // The last chip flow blit ran, as it ended (null: none); how many there were, and its terminal.
+    std::shared_ptr<const FlowRun> flow(u64* flows, u64* term) const;
 
 private:
     struct FpgaUi;

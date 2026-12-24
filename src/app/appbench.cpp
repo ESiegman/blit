@@ -119,6 +119,7 @@
 #include "appkept.hpp"
 #include "appflashdump.hpp"
 #include "appflashwear.hpp"
+#include "appasicflow.hpp"
 #include "appfloorplan.hpp"
 #include "appkicadprobe.hpp"
 #include "appdevicetree.hpp"
@@ -2715,6 +2716,11 @@ void App::run_script_items(std::string_view& rest, bool inside) {
             if (!settle_until([&] { return !fpga_runs().busy() && !fpga_use().busy(); }, 30'000)) std::fprintf(stderr, "usewait: still at it\n");
         } else if (verb == "floorplandump") {  // the Floorplan tab: the chip, what it shows, what is chosen, the path
             std::fprintf(stderr, "%s\n", floorplan().dump().c_str());
+        } else if (verb == "asicflowdump") {  // the ASIC flow tab's lines, joined by |
+            std::fprintf(stderr, "%s\n", asic_flow().dump().c_str());
+        } else if (verb == "asicflowwait") {  // a run read, the builds that ended with it; asicflowwait:TEXT, and TEXT in the tab (30 s at most)
+            if (!settle_until([&] { return !fpga_runs().busy() && !asic_flow().busy() && (arg.empty() || asic_flow().dump().find(arg) != std::string::npos); }, 30'000))
+                std::fprintf(stderr, "asicflowwait: still at it: %s\n", asic_flow().dump().c_str());
         } else if (verb == "floorplanwait") {  // the floorplan read (or written by Vivado) and painted (60 s at most)
             if (!settle_until([&] { return !floorplan().busy(); }, 60'000)) std::fprintf(stderr, "floorplanwait: still at it\n");
         } else if (verb == "kicaddump") {  // the board's tab: its drawing, the sources' chips, what is chosen, the link with KiCad

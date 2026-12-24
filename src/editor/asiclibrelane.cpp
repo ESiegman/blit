@@ -14,6 +14,7 @@
 #include "engine.hpp"
 #include "fsio.hpp"
 #include "json.hpp"
+#include "missing.hpp"
 #include "remote.hpp"
 #include "shell.hpp"
 #include "strutil.hpp"
@@ -277,12 +278,15 @@ constexpr Until kUntil[] = {
     {"Timing after routing", "OpenROAD.STAPostPNR"},
 };
 
+constexpr std::string_view kConfigs[] = {"config.json", "config.yaml", "config.yml", "config.tcl"};
+bool settings(std::string_view text) { return text.find("DESIGN_NAME") != std::string_view::npos && text.find("VERILOG_FILES") != std::string_view::npos; }
+
 void tasks(const std::string& root, const std::vector<FsEntry>& files, std::vector<BuildTask>* out) {
     std::string config;
     for (const FsEntry& e : files) {
-        if (e.dir || !config.empty() || !(e.name == "config.json" || e.name == "config.yaml" || e.name == "config.yml" || e.name == "config.tcl")) continue;
+        if (e.dir || !config.empty() || std::ranges::find(kConfigs, e.name) == std::end(kConfigs)) continue;
         std::string text;
-        if (fs_read(root + "/" + e.name, &text, 1u << 20) && text.find("DESIGN_NAME") != std::string::npos && text.find("VERILOG_FILES") != std::string::npos) config = e.name;
+        if (fs_read(root + "/" + e.name, &text, 1u << 20) && settings(text)) config = e.name;
     }
     if (config.empty()) return;
     std::string host, there;
@@ -299,7 +303,7 @@ void tasks(const std::string& root, const std::vector<FsEntry>& files, std::vect
 }  // namespace
 
 const AsicFlow& librelane_flow() {
-    static const AsicFlow f = {"LibreLane", {"flow.log"}, run_of, first, read, runs, tasks};
+    static const AsicFlow f = {"LibreLane", {"flow.log"}, run_of, "flow.log", first, read, runs, {std::begin(kConfigs), std::end(kConfigs)}, settings, tasks};
     return f;
 }
 

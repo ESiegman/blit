@@ -22,6 +22,7 @@
 namespace blit {
 
 struct BuildTask;
+struct Floorplan;
 struct FloorplanBeside;
 struct FpgaResults;
 struct FsEntry;
@@ -129,18 +130,20 @@ struct AsicFlow {
     std::vector<std::string_view> marks;  // the files a run always has, as find's -name patterns
     // The run a file is of, by its path alone. False: none of this program's.
     bool (*run_of)(std::string_view path, std::string* dir, std::string* id);
+    std::string_view proof;  // what every run's folder has in it ("flow.log")
     bool (*first)(std::string_view path);  // the files its reader reads of every stage
     void (*read)(const FlowFiles& files, FlowRun* out);  // (out: flow, id and dir are given)
     bool (*runs)(const std::vector<std::string>& words);  // whether a command's words run it
+    // The files its settings may be in, and whether one is a design's by its text.
+    std::vector<std::string_view> config;
+    bool (*settings)(std::string_view text);
     // A design's tasks, from the settings in its folder (a worker's call: the
     // program is looked for on the folder's machine).
     void (*tasks)(const std::string& root, const std::vector<FsEntry>& files, std::vector<BuildTask>* out);
 };
 const std::vector<AsicFlow>& asic_flows();
 
-// Every program's tasks in a folder.
-void find_asic(const std::string& root, const std::vector<FsEntry>& files, std::vector<BuildTask>* out);
-// One of them, for the readers: a long run, its results read as it ends.
+// One of a folder's tasks (find_asic of build.hpp), for the readers: a long run, its results read as it ends.
 BuildTask& flow_task(std::string_view system, std::string name, std::string cmd, const std::string& missing, std::vector<BuildTask>* out);
 
 // The program a command line runs (its name; "": none).
@@ -148,6 +151,8 @@ std::string_view asic_flow_tool(std::string_view cmd);
 
 // The runs under a folder, the newest first.
 std::vector<FlowPlace> asic_runs(const std::string& root);
+// Those of the files a listing of the folder found.
+std::vector<FlowPlace> asic_runs_in(const std::string& root, const std::vector<SimDump>& found);
 // The run a file is of (its flow -1: of none).
 FlowPlace asic_run_of(const std::string& file);
 // One, read. `root`: the project's folder, where the names a flow gives its
@@ -165,6 +170,10 @@ std::string flow_run_words(const FlowRun& r);                     // "failed at 
 // from the last stage that has a timing report, in ns; `stage`: that one's only.
 std::string flow_design(const FlowRun& r);
 std::vector<TimingPath> flow_paths(const FlowRun& r, int stage = -1);
+// Names a tool numbered (_1310_/D) given the signal of the sources they are
+// of (TimingPath::from_signal and the like): what a register's own name says
+// ("u_acc.sum[3]$_SDFFE_PP0P_"), else what the layout has it drive.
+void flow_signals(const Floorplan* plan, std::vector<TimingPath>* paths);
 // Its numbers, as any other build's are kept, compared and shown.
 void flow_results(const FlowRun& r, FpgaResults* out);
 

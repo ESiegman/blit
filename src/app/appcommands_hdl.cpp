@@ -14,6 +14,7 @@
 #include "appflash.hpp"
 #include "appfpgagen.hpp"
 #include "appfpgamsg.hpp"
+#include "appasicflow.hpp"
 #include "appfloorplan.hpp"
 #include "appnetlist.hpp"
 #include "appfpgaresults.hpp"
@@ -115,10 +116,12 @@ BLIT_COMMANDS(Hdl, 2400) {
     cmds.own("Write a UVM testbench for a module\xE2\x80\xA6", {}, [this] { testbenches().uvm(); }).needs |= kNeedHdl;
     cmds.own("Write a testbench that replays the waves\xE2\x80\xA6", {}, [this] { testbenches().replay(); }).needs |= kNeedHdl;
     cmds.own("Show the report's tables", {}, [this] { fpga_reports().tables(); }).needs |= kNeedHdl;
-    cmds.own("Show the run's results", {}, [this] { fpga_runs().show_results(); }).needs |= kNeedFpga;
-    cmds.own("Show the timing paths", {}, [this] { fpga_runs().timing_show(); }).needs |= kNeedFpga;
-    cmds.own("Show the floorplan", {}, [this] { floorplan().show(false); }).needs |= kNeedFpga;
-    cmds.own("Show the routing congestion", {}, [this] { floorplan().show(true); }).needs |= kNeedFpga;
+    cmds.own("Show the run's results", {}, [this] { fpga_runs().show_results(); }).needs |= kNeedChip;
+    cmds.own("Show the timing paths", {}, [this] { fpga_runs().timing_show(); }).needs |= kNeedChip;
+    cmds.own("Show the floorplan", {}, [this] { floorplan().show(false); }).needs |= kNeedChip;
+    cmds.own("Show the routing congestion", {}, [this] { floorplan().show(true); }).needs |= kNeedChip;
+    cmds.own("Show the ASIC flow", {}, [this] { asic_flow().show(); }).needs |= kNeedChip;
+    cmds.own("Go to why the ASIC flow failed", {}, [this] { asic_flow().show_cause(); }).needs |= kNeedChip;
     cmds.own("Read the floorplan from Vivado", {}, [this] { floorplan().from_vivado(); }).needs |= kNeedFpga;
     cmds.own("Show the vendor's schematic", {}, [this] { netlist().show(); }).needs |= kNeedFpga;
     cmds.own("Read the schematic from Vivado", {}, [this] { netlist().from_vivado(); }).needs |= kNeedFpga;

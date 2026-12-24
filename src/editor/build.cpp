@@ -543,8 +543,7 @@ void pixi(Look& c) { find_pixi(c.root, c.files, c.out); }
 // Rust's (cargo.cpp).
 void cargo(Look& c) { find_cargo(c.root, c.files, c.out); }
 
-// The chip flows' (asicflow.hpp).
-void asic(Look& c) { find_asic(c.root, c.files, &c.out); }
+void asic(Look& c) { find_asic(c.root, c.files, c.out); }
 
 struct System {
     const char* name;

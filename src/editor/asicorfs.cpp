@@ -12,6 +12,7 @@
 #include "asicflow.hpp"
 #include "build.hpp"
 #include "fsio.hpp"
+#include "missing.hpp"
 #include "sdkfind.hpp"
 #include "shell.hpp"
 #include "strutil.hpp"
@@ -229,10 +230,11 @@ Home home_look(const std::string& root, const sdk::Machine& m) {
     return h;
 }
 
+bool settings(std::string_view text) { return text.find("DESIGN_NAME") != std::string_view::npos && text.find("PLATFORM") != std::string_view::npos; }
+
 void tasks(const std::string& root, const std::vector<FsEntry>& files, std::vector<BuildTask>* out) {
     std::string text;
-    if (!std::ranges::any_of(files, [](const FsEntry& e) { return !e.dir && e.name == "config.mk"; }) || !fs_read(root + "/config.mk", &text, 1u << 20) ||
-        text.find("DESIGN_NAME") == std::string::npos || text.find("PLATFORM") == std::string::npos)
+    if (!std::ranges::any_of(files, [](const FsEntry& e) { return !e.dir && e.name == "config.mk"; }) || !fs_read(root + "/config.mk", &text, 1u << 20) || !settings(text))
         return;
     static sdk::Kept<Home> kept;
     const sdk::Machine m = sdk::machine_of(root);
@@ -258,7 +260,7 @@ void tasks(const std::string& root, const std::vector<FsEntry>& files, std::vect
 }  // namespace
 
 const AsicFlow& orfs_flow() {
-    static const AsicFlow f = {"OpenROAD-flow-scripts", {"?_*.log"}, run_of, first, read, runs, tasks};
+    static const AsicFlow f = {"OpenROAD-flow-scripts", {"?_*.log"}, run_of, "logs", first, read, runs, {"config.mk"}, settings, tasks};
     return f;
 }
 

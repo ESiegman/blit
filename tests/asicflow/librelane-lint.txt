@@ -1,0 +1,55 @@
+==> flow.log
+Starting…
+Running 'Verilator.Lint' at 'runs/try/01-verilator-lint'…
+Running 'Checker.LintTimingConstructs' at 'runs/try/02-checker-linttimingconstructs'…
+Check for Lint Timing Errors clear.
+Running 'Checker.LintErrors' at 'runs/try/03-checker-linterrors'…
+1 Lint errors found.
+==> error.log
+1 Lint errors found.
+==> resolved.json
+{
+  "DESIGN_NAME": "mac",
+  "PDK": "sky130A",
+  "STD_CELL_LIBRARY": "sky130_fd_sc_hd",
+  "DEFAULT_CORNER": "nom_tt_025C_1v80",
+  "VERILOG_FILES": [
+    "/w/lint/src/mac.v"
+  ],
+  "TECH_LEFS": {
+    "nom_*": "/foss/pdks/sky130A/libs.ref/sky130_fd_sc_hd/techlef/sky130_fd_sc_hd__nom.tlef",
+    "min_*": "/foss/pdks/sky130A/libs.ref/sky130_fd_sc_hd/techlef/sky130_fd_sc_hd__min.tlef",
+    "max_*": "/foss/pdks/sky130A/libs.ref/sky130_fd_sc_hd/techlef/sky130_fd_sc_hd__max.tlef"
+  },
+  "CELL_LEFS": [
+    "/foss/pdks/sky130A/libs.ref/sky130_fd_sc_hd/lef/sky130_ef_sc_hd.lef",
+    "/foss/pdks/sky130A/libs.ref/sky130_fd_sc_hd/lef/sky130_fd_sc_hd.lef"
+  ]
+}
+==> 01-verilator-lint/state_out.json
+{
+  "metrics": {
+    "design__lint_error__count": 1,
+    "design__lint_warning__count": 0
+  }
+}
+==> 01-verilator-lint/runtime.txt
+00:00:06.412
+==> 01-verilator-lint/verilator-lint.log
+%Error: /w/lint/src/mac.v:3:36: Can't find definition of variable: 'bb'
+                              : ... Suggested alternative: 'b'
+    3 |     always @(posedge clk) p <= a * bb;
+      |                                    ^~
+        ... See the manual at https://verilator.org/verilator_doc.html?v=5.054 for more assistance.
+%Error: Exiting due to 1 error(s)
+==> 02-checker-linttimingconstructs/state_out.json
+{
+  "metrics": {
+    "design__lint_error__count": 1,
+    "design__lint_warning__count": 0
+  }
+}
+==> 02-checker-linttimingconstructs/runtime.txt
+00:00:00.000
+==> 03-checker-linterrors/config.json
+{}

@@ -209,6 +209,7 @@
 #include "appitrace.hpp"
 #include "appflashdump.hpp"
 #include "appflashwear.hpp"
+#include "appasicflow.hpp"
 #include "appfloorplan.hpp"
 #include "appnetlist.hpp"
 #include "appfpgaresults.hpp"
@@ -2339,6 +2340,7 @@ struct App::Features {
     FpgaResultsFeature fpga_runs{core, core, core, core, core, core, core, core};
     IocFeature cubemx{core, core, core, core, core};
     FloorplanFeature floorplan{fpga_runs, core, core, core, core, core, core};
+    AsicFlowFeature asic_flow{fpga_runs, floorplan, core, core, core, core};
     NetlistFeature netlist{fpga_runs, core, core, core, core, core, core};
     BinaryFeature binary{core, core, core, core, core, core, core, core};
     AudioFeature audio{core, core, core, core, core, core};
@@ -2589,6 +2591,7 @@ FpgaResultsFeature& App::fpga_runs() { return features().fpga_runs; }
 IocFeature& App::cubemx() { return features().cubemx; }
 FpgaUseFeature& App::fpga_use() { return features().fpga_use; }
 FloorplanFeature& App::floorplan() { return features().floorplan; }
+AsicFlowFeature& App::asic_flow() { return features().asic_flow; }
 NetlistFeature& App::netlist() { return features().netlist; }
 BinaryFeature& App::binary() { return features().binary; }
 AudioFeature& App::audio() { return features().audio; }
@@ -2865,6 +2868,7 @@ bool App::feature_busy(std::string_view which) const {
     if (which == "audio") return features_->audio.busy();
     if (which == "fpga use") return features_->fpga_use.busy();
     if (which == "floorplan") return features_->floorplan.busy();
+    if (which == "ASIC flow") return features_->asic_flow.busy();
     if (which == "netlist") return features_->netlist.busy();
     if (which == "fpga") return features_->fpga_runs.busy();
     if (which == "hexdiff") return features_->hexdiffs.busy();

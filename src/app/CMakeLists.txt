@@ -113,6 +113,7 @@ add_executable(blit
   appforward.cpp
   appkept.cpp
   appfloorplan.cpp
+  appasicflow.cpp
   appnetlist.cpp
   appnetpad.cpp
   appfpgagen.cpp

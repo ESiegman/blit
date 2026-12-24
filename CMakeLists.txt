@@ -1225,6 +1225,10 @@ if(BLIT_DEV)
   add_executable(blit_floorplans_test tests/floorplans_test.cpp src/editor/floorplan.cpp src/editor/floorplannextpnr.cpp src/editor/floorplandef.cpp src/editor/floorplandraw.cpp src/editor/timingpaths.cpp src/editor/raster.cpp src/editor/diagram.cpp src/editor/flowchart.cpp src/editor/classdiagram.cpp src/editor/sequence.cpp src/editor/pie.cpp src/editor/gantt.cpp src/editor/mindmap.cpp src/editor/wavedrom.cpp src/editor/timingcheck.cpp ${BLIT_DIAGRAM_LANGUAGES} src/editor/markdown.cpp src/editor/look.cpp)
   target_link_libraries(blit_floorplans_test PRIVATE blit_core blit_view blit_syntax)
   add_test(NAME floorplans COMMAND blit_floorplans_test ${CMAKE_SOURCE_DIR}/tests/floorplan)
+  # Chip flows' runs, LibreLane's and OpenROAD-flow-scripts', read: their stages, a failure's cause, their paths and layouts (tests/asicflows_test.cpp).
+  add_executable(blit_asicflows_test tests/asicflows_test.cpp src/editor/asicflow.cpp src/editor/asiclibrelane.cpp src/editor/asicorfs.cpp src/editor/floorplan.cpp src/editor/floorplannextpnr.cpp src/editor/floorplandef.cpp src/editor/timingpaths.cpp src/editor/fpgaresults.cpp src/editor/simrun.cpp src/editor/engine.cpp)
+  target_link_libraries(blit_asicflows_test PRIVATE blit_core)
+  add_test(NAME asicflows COMMAND blit_asicflows_test ${CMAKE_SOURCE_DIR}/tests/asicflow)
   # A vendor's netlist read into one form: EDIF, a checkpoint, structural Verilog (tests/vendornet_test.cpp).
   add_executable(blit_vendornet_test tests/vendornet_test.cpp src/editor/vendornet.cpp src/editor/vendornetedif.cpp src/editor/vendornetverilog.cpp src/editor/netlist.cpp)
   target_link_libraries(blit_vendornet_test PRIVATE blit_core blit_archive)
@@ -1848,6 +1852,8 @@ if(BLIT_DEV)
     blit_drive_test(flashdump)
     # A placed design as a floorplan: its modules, congestion and timing paths, from nextpnr and (a stand-in) Vivado.
     blit_drive_test(floorplan)
+    # A chip flow run as a task, its stages, a failed one's cause, layout and paths (stand-ins for LibreLane, OpenROAD-flow-scripts and OpenROAD).
+    blit_drive_test(asicflow)
     # A KiCad board beside its sources: a signal followed to its connector, nets and parts lit, linked with a (stand-in) KiCad.
     blit_drive_test(kicadboard)
     # The vendor's schematic: a checkpoint's and Lattice's netlists by module, path and cell, and (a stand-in) Vivado asked for one.

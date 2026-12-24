@@ -8,6 +8,7 @@
 #include <cctype>
 #include <cmath>
 
+#include "appasicflow.hpp"
 #include "app.hpp"
 #include "appcommands.hpp"
 #include "apppanel.hpp"
@@ -146,6 +147,7 @@ struct App::BuildUi final : Builds::Host {
     void sim_ended(u64 doc, const std::string& dir, const std::string& cmd, i64 started_at) override { app.sim_runs().ended(doc, dir, cmd, started_at); }
     void fpga_began(u64 doc, const std::string& key, const std::string& kind, const std::string& cmd, const std::string& dir, i64 started_at) override {
         app.fpga_runs().began(doc, key, kind, cmd, dir, started_at);
+        app.asic_flow().began(cmd, dir, started_at);
     }
     void fpga_ended(u64 doc, const std::string& key, const std::string& name, const std::string& dir, i64 started_at, u32 errors, u32 warnings) override {
         app.fpga_runs().ended(doc, key, name, dir, started_at, errors, warnings);

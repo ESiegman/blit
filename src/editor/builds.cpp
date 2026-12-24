@@ -44,6 +44,7 @@
 #include "flash.hpp"
 #include "font.hpp"
 #include "fsio.hpp"
+#include "asicflow.hpp"
 #include "fpgaresults.hpp"
 #include "grid.hpp"
 #include "keymods.hpp"
@@ -2261,7 +2262,7 @@ void Builds::build_ended(u64 doc, int status, const std::string& missing) {
             host_.run_over(o);
         }
         // (An FPGA build, said or seen: its reports read, appfpgaresults.cpp.)
-        if (!r->key.empty() && !r->stopped && (r->kind == "synthesis" || (r->kind.empty() && (!fpga_tool(r->cmd).empty() || r->timing))))
+        if (!r->key.empty() && !r->stopped && (r->kind == "synthesis" || (r->kind.empty() && (!fpga_tool(r->cmd).empty() || !asic_flow_tool(r->cmd).empty() || r->timing))))
             host_.fpga_ended(doc, r->key, r->name, r->dir, r->started_at, r->errors, r->warnings);
         host_.gpu_run_ended(doc, r->dir, r->cmd, status, r->stopped, r->started_at);
         if (!r->stopped && ended_words(status).starts_with("crashed")) host_.run_crashed(r->cmd, r->dir, ended_words(status).substr(9), r->started_at);

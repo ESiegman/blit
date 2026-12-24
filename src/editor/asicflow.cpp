@@ -33,15 +33,17 @@ size_t find_word(std::string_view text, std::string_view word, size_t at = 0) {
     return at;
 }
 
-std::string number(double v, const char* format) {
+// "1.25 W": so many places, then the unit.
+std::string number(double v, int places, std::string_view unit = {}, bool plus = false) {
     char b[48];
-    std::snprintf(b, sizeof b, format, v);
-    return b;
+    if (plus) std::snprintf(b, sizeof b, "%+.*f", places, v);
+    else std::snprintf(b, sizeof b, "%.*f", places, v);
+    return b + std::string(unit);
 }
 
 // 1234567 as "1,234,567".
 std::string count(double v) {
-    std::string s = number(std::round(v), "%.0f");
+    std::string s = number(std::round(v), 0);
     for (size_t at = s.size(); at > 3 && s[at - 4] != '-';) s.insert(at -= 3, ",");
     return s;
 }
@@ -104,13 +106,11 @@ std::string_view asic_flow_tool(std::string_view cmd) {
     return {};
 }
 
-void find_asic(const std::string& root, const std::vector<FsEntry>& files, std::vector<BuildTask>* out) {
-    const bool first = out->empty();  // (nothing else builds the folder: the Run button's is the whole flow)
-    for (const AsicFlow& f : asic_flows()) {
-        const size_t had = out->size();
-        f.tasks(root, files, out);
-        if (first && had == 0 && !out->empty()) out->front().def = true;
-    }
+bool find_asic(const std::string& root, const std::vector<FsEntry>& files, std::vector<BuildTask>& out) {
+    const size_t had = out.size();
+    for (const AsicFlow& f : asic_flows()) f.tasks(root, files, &out);
+    if (had == 0 && !out.empty()) out.front().def = true;  // (nothing else builds the folder: the Run button's is the whole flow)
+    return out.size() > had;
 }
 
 BuildTask& flow_task(std::string_view system, std::string name, std::string cmd, const std::string& missing, std::vector<BuildTask>* out) {
@@ -149,8 +149,13 @@ std::vector<FlowPlace> asic_runs(const std::string& root) {
     } else {
         found = files_written_here(root, 0, is_mark);
     }
+    return asic_runs_in(root, found);
+}
+
+std::vector<FlowPlace> asic_runs_in(const std::string& root, const std::vector<SimDump>& found) {
     std::vector<FlowPlace> out;
     for (const SimDump& f : found) {  // (the newest first: each run's first is its newest)
+        if (!is_mark(path_base(f.path))) continue;
         FlowPlace p = asic_run_of(root + "/" + f.path);
         p.when = f.when;
         if (p.flow >= 0 && std::ranges::find(out, p) == out.end()) out.push_back(std::move(p));
@@ -169,6 +174,7 @@ FlowRun asic_run_read(const FlowPlace& place, const std::string& root) {
     FlowRun r;
     if (place.flow < 0 || static_cast<size_t>(place.flow) >= asic_flows().size()) return r;
     const AsicFlow& f = asic_flows()[static_cast<size_t>(place.flow)];
+    if (fs_kind(place.dir + "/" + std::string(f.proof)) == 0) return r;  // (a folder named as a run's are, and none)
     r.flow = f.name, r.id = place.id, r.dir = place.dir, r.root = root, r.when = place.when;
     f.read(FlowFiles(place.dir, f.first), &r);
     for (const FlowStage& s : r.stages) {
@@ -248,12 +254,21 @@ constexpr size_t kMostWords = 4;
 
 }  // namespace
 
+static bool measures_bad(const FlowStage& s, const Measure& m) {
+    const auto it = s.metrics.find(m.metric);
+    return it != s.metrics.end() && (m.unit == Unit::kSlack ? it->second < 0 : m.wrong && it->second > 0);
+}
+
 std::string flow_stage_words(const FlowStage& s, double to_ns) {
     std::string out;
     size_t n = 0;
+    size_t bad = static_cast<size_t>(std::ranges::count_if(kMeasures, [&](const Measure& m) { return measures_bad(s, m); }));
     for (const Measure& m : kMeasures) {
         const auto it = s.metrics.find(m.metric);
-        if (it == s.metrics.end() || n == kMostWords) continue;
+        if (it == s.metrics.end()) continue;
+        // (Room is kept for what is wrong.)
+        if (measures_bad(s, m)) --bad;
+        else if (n + bad >= kMostWords) continue;
         const double v = it->second;
         std::string one;
         if (m.unit == Unit::kCount) {
@@ -263,13 +278,13 @@ std::string flow_stage_words(const FlowStage& s, double to_ns) {
             if (v == 1 && what.ends_with('s')) what.remove_suffix(1);
             one += what;
         } else if (m.unit == Unit::kShare) {
-            one = number(v * 100, "%.0f%% ") + std::string(m.words);
+            one = number(v * 100, 0, "% ") + std::string(m.words);
         } else if (m.unit == Unit::kSlack) {
-            one = std::string(m.words) + " " + number(v * to_ns, "%+.3f ns");
+            one = std::string(m.words) + " " + number(v * to_ns, 3, " ns", true);
         } else if (m.unit == Unit::kLength) {
-            one = (v >= 1000 ? number(v / 1000, "%.1f mm ") : number(v, "%.0f \xC2\xB5m ")) + std::string(m.words);
+            one = (v >= 1000 ? number(v / 1000, 1, " mm ") : number(v, 0, " \xC2\xB5m ")) + std::string(m.words);
         } else {
-            one = v >= 1 ? number(v, "%.2f W") : v >= 1e-3 ? number(v * 1e3, "%.2f mW") : number(v * 1e6, "%.1f \xC2\xB5W");
+            one = v >= 1 ? number(v, 2, " W") : v >= 1e-3 ? number(v * 1e3, 2, " mW") : number(v * 1e6, 1, " \xC2\xB5W");
         }
         out += (n++ ? " \xC2\xB7 " : "") + one;
     }
@@ -277,15 +292,12 @@ std::string flow_stage_words(const FlowStage& s, double to_ns) {
 }
 
 bool flow_stage_bad(const FlowStage& s) {
-    return std::ranges::any_of(kMeasures, [&](const Measure& m) {
-        const auto it = s.metrics.find(m.metric);
-        return it != s.metrics.end() && (m.unit == Unit::kSlack ? it->second < 0 : m.wrong && it->second > 0);
-    });
+    return std::ranges::any_of(kMeasures, [&](const Measure& m) { return measures_bad(s, m); });
 }
 
 std::string flow_seconds(double s) {
     if (s < 0) return {};
-    if (s < 60) return number(s, s < 9.95 ? "%.1f s" : "%.0f s");
+    if (s < 60) return number(s, s < 9.95 ? 1 : 0, " s");
     const i64 all = std::llround(s);
     if (all < 3600) return std::to_string(all / 60) + " min " + std::to_string(all % 60) + " s";
     return std::to_string(all / 3600) + " h " + std::to_string(all / 60 % 60) + " min";
@@ -335,10 +347,34 @@ std::vector<TimingPath> flow_paths(const FlowRun& r, int stage) {
                 out.push_back(std::move(p));
             }
         }
+        if (out.empty()) continue;
         std::ranges::stable_sort(out, [](const TimingPath& a, const TimingPath& b) { return a.setup != b.setup ? a.setup : a.slack < b.slack; });
-        if (!out.empty()) return out;
+        // (Which signals its cells are of, by the layout that was timed: the stage's, or the last before it.)
+        std::string design, text, why;
+        for (size_t s = i + 1; s-- > 0 && design.empty();)
+            if (r.stages[s].design.ends_with(".def")) design = r.stages[s].design;
+        Floorplan plan;
+        const bool there = !design.empty() && fs_read(design, &text, u64{256} << 20) && floorplan_read(text, &plan, &why);
+        flow_signals(there ? &plan : nullptr, &out);
+        return out;
     }
     return {};
+}
+
+void flow_signals(const Floorplan* plan, std::vector<TimingPath>* paths) {
+    const auto signal = [&](const std::string& pin) -> std::string {
+        const std::string cell = timing_cell(pin);
+        // (yosys's name for a register: the signal, $_, and the kind of flip-flop)
+        if (const size_t at = cell.find("$_"); at != std::string::npos && at > 0) return cell.substr(0, at);
+        if (!plan) return {};
+        const auto it = plan->by_name.find(cell);
+        return it == plan->by_name.end() ? std::string() : floorplan_signal(*plan, it->second);
+    };
+    for (TimingPath& p : *paths) {
+        p.from_signal = signal(p.from), p.to_signal = signal(p.to);
+        for (TimingHop& h : p.hops)
+            if (!h.net) h.signal = signal(h.name);
+    }
 }
 
 void flow_results(const FlowRun& r, FpgaResults* out) {
