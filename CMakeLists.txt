@@ -1302,6 +1302,14 @@ if(BLIT_DEV)
   add_executable(blit_stressrun_test tests/stressrun_test.cpp src/editor/stressrun.cpp)
   target_link_libraries(blit_stressrun_test PRIVATE blit_core)
   add_test(NAME stressrun COMMAND blit_stressrun_test)
+  # A property-based test's failing case read, replayed and written as an example (tests/propcase_test.cpp).
+  add_executable(blit_propcase_test tests/propcase_test.cpp src/editor/propcase.cpp)
+  target_link_libraries(blit_propcase_test PRIVATE blit_core)
+  add_test(NAME propcase COMMAND blit_propcase_test)
+  # Tests' fixtures as a graph with their costs (tests/fixturegraph_test.cpp).
+  add_executable(blit_fixturegraph_test tests/fixturegraph_test.cpp src/editor/fixturegraph.cpp)
+  target_link_libraries(blit_fixturegraph_test PRIVATE blit_core)
+  add_test(NAME fixturegraph COMMAND blit_fixturegraph_test)
   add_executable(blit_hwlink_test tests/hwlink_test.cpp src/editor/hwlink.cpp src/editor/ppk2.cpp src/editor/scpi.cpp)
   target_link_libraries(blit_hwlink_test PRIVATE blit_core)
   add_test(NAME hwlink COMMAND blit_hwlink_test)
@@ -1724,6 +1732,8 @@ if(BLIT_DEV)
     blit_drive_test(recovery)
     # Tests' expected files that changed, looked over in a tab and accepted or not (apptestgolden.cpp).
     blit_drive_test(golden)
+    # A property-based test's failing case replayed and kept as an example; the tests' fixtures drawn with their costs.
+    blit_drive_test(props)
     # The run and debug buttons beside GoogleTest's and Catch2's tests, by stand-ins for both and for the debugger.
     blit_drive_test(testbuttons)
     # One test run many times at once: seeds, folders of their own, stopping, one seed run again and debugged.

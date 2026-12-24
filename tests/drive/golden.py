@@ -26,7 +26,7 @@ if "--help" in a:
 elif "--collect-only" in a:
     print("".join("tests/test_shapes.py::%s\n" % n for n in now) + "\n%d tests collected in 0.01s" % len(now))
 else:
-    open("asked.txt", "a").write(" ".join(x for x in a if "=" not in x and x not in ("-p", "blit_pytest")) + "\n")
+    open("asked.txt", "a").write(" ".join(x for x in a if "=" not in x and x not in ("-p", "blit_pytest", "blit_fixtures", "blit_replay")) + "\n")
     was, name = {}, None
     for l in open(FILE) if os.path.exists(FILE) else []:
         if l.startswith("# name: "):

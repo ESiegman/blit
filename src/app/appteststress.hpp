@@ -29,7 +29,12 @@ class Workspace;
 struct TestSeed {
     std::vector<std::string> args, env;
     std::string plugin;
+    std::string module = "blit_seed";  // (the plugin's name)
+    std::vector<std::string> pytest = {};  // (more words for pytest)
 };
+
+// The folder for temporary files on the machine the tests in `root` run on, as blit names it.
+std::string test_tmp(const std::string& root);
 
 // The test (or a parametrised one's cases, run together each time).
 struct StressOf {
