@@ -204,6 +204,11 @@ void DesktopFeature::save_sudo() {
     if (fd < 0) return status_.notify(std::string("Save with sudo: ") + std::strerror(errno));
     ::fchmod(fd, 0600);
     const std::string text = session_.text_to_save(d);
+    if (d.app && text.empty()) {
+        ::close(fd);
+        ::unlink(tmp.c_str());
+        return status_.notify("Save with sudo: the app could not be put together. Save it to see why", 1);
+    }
     bool ok = true;
     for (size_t at = 0; ok && at < text.size();) {
         const ssize_t k = ::write(fd, text.data() + at, text.size() - at);

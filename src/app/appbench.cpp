@@ -963,6 +963,7 @@ int App::run_bench() {
 //   matlabwait             wait for the MATLAB kept running for runs to be ready (a minute at most)
 //   matlabdump             print the MATLAB kept running for runs: matlab: none (wanted), starting or ready ((blit's) once
 //                          blit's own features use it; K>> and where, stopped in its debugger; running)
+//   mlappdump              print the parts of the App Designer app in front that can be edited: each one's function (own: the app's own) and lines
 //   matlabcmd:LINE         run LINE in MATLAB's command window, as typed there
 //   matlabanswered         wait for what was asked of MATLAB to be answered (or MATLAB stopped in its debugger; 30 s at most)
 //   matlabconsole          print MATLAB's command window: its prompt, then each line (! an error, ~ MATLAB's own), > the line typed
@@ -2208,6 +2209,8 @@ void App::run_script_items(std::string_view& rest, bool inside) {
             dirty_ = true;
         } else if (verb == "matlabdump") {  // the MATLAB kept running for runs: none, starting or ready
             std::fprintf(stderr, "%s\n", matlab().dump().c_str());
+        } else if (verb == "mlappdump") {  // the parts of the App Designer app in front that can be edited
+            std::fprintf(stderr, "%s\n", MatlabFeature::app_dump(*pane_->doc).c_str());
         } else if (verb == "matlabcmd") {  // a line run in MATLAB's command window
             matlab().console_enter(arg);
             dirty_ = true;

@@ -505,6 +505,8 @@ void App::disk_compare_show(u64 doc, std::string_view disk) {
     std::vector<u32> off;
     std::vector<u8> style;
     i64 first = 0;
+    const std::string code = src->mlx ? MatlabFeature::code_of(disk, src->ed.path) : std::string();
+    if (src->mlx) disk = code;  // (an app: its code there)
     diff_text(disk, src->nb && !NotebookFeature::script(*src) ? notebooks().json_of(*src) : src->ed.buf.text(0, src->ed.buf.size()), &text, &off, &style, &first);  // (a notebook: as it would be saved)
     std::string host, there;
     const std::string title = base_name(src->ed.path) + (split_remote(src->ed.path, &host, &there) ? " (against disk, " + host + ")" : " (against disk)");  // (another machine's names it)

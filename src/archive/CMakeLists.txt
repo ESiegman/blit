@@ -16,6 +16,7 @@ add_library(blit_archive STATIC
   nesttables.cpp
   unpack.cpp
   unpacklzma.cpp
+  zipedit.cpp
 )
 target_include_directories(blit_archive PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
 target_include_directories(blit_archive SYSTEM PRIVATE ${CMAKE_SOURCE_DIR}/third_party/openexr/external/zstd/lib)

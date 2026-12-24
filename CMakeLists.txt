@@ -860,6 +860,10 @@ if(BLIT_DEV)
   add_executable(blit_mltbx_test tests/mltbx_test.cpp src/editor/mltbx.cpp)
   target_link_libraries(blit_mltbx_test PRIVATE blit_core)
   add_test(NAME mltbx COMMAND blit_mltbx_test)
+  # An App Designer app's code changed and written back (tests/mlapp_test.cpp).
+  add_executable(blit_mlapp_test tests/mlapp_test.cpp src/editor/mlapp.cpp src/editor/matedit.cpp)
+  target_link_libraries(blit_mlapp_test PRIVATE blit_archive blit_core ZLIB::ZLIB)
+  add_test(NAME mlapp COMMAND blit_mlapp_test)
   # A Simulink model read without Simulink (tests/slx_test.cpp).
   add_executable(blit_slx_test tests/slx_test.cpp src/editor/slx.cpp src/editor/xmltree.cpp)
   target_link_libraries(blit_slx_test PRIVATE blit_archive blit_lsp blit_core)
@@ -1625,6 +1629,8 @@ if(BLIT_DEV)
     blit_drive_test(python)
     # MATLAB: .m told from Objective-C's, its server told the MATLAB found, its tasks, a run's problems and figures, MAT-files as tables, live scripts (a stand-in for matlab, tests/fake-matlab.sh).
     blit_drive_test(matlab)
+    # App Designer apps: their code edited and saved, what App Designer writes kept (apps made by the suite).
+    blit_drive_test(appdesigner)
     # Characters of more than one code point (marks, emoji sequences, flags) and of other widths.
     blit_drive_test(unicode)
     # Waveforms: the timeline model and the VCD reader, on dumps from Icarus, Verilator, Yosys and pyvcd.

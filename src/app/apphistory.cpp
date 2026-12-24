@@ -134,7 +134,7 @@ void HistoryFeature::keep_doc(Doc& d, bool saved, std::string text) {
 void HistoryFeature::before_save(Doc& d) {
     if (!wanted(d) || d.hist_disk) return;
     d.hist_disk = true;  // (not by hist_ns: typing, or a version kept while typing, comes before the first save)
-    if (is_remote(d.ed.path)) {
+    if (is_remote(d.ed.path) || d.mlx) {  // (mlx: the code in its file, not the file's bytes)
         if (d.disk_stamp && !d.renamed_from) keep_doc(d, true, std::string(d.ed.buf.loaded()));
         return;
     }

@@ -187,6 +187,7 @@ add_executable(blit
   appmemmap.cpp
   appmisra.cpp
   apprulecheck.cpp
+  appmlapp.cpp
   appmltbx.cpp
   appmutation.cpp
   appnav.cpp

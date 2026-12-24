@@ -376,6 +376,8 @@ target_sources(blit PRIVATE
   rulewaive.cpp
   certrules.cpp
   mltbx.cpp
+  matedit.cpp
+  mlapp.cpp
   mlx.cpp
   mutation.cpp
   nbview.cpp

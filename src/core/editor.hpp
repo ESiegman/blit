@@ -61,6 +61,16 @@ protected:
     ~EditWatch() = default;
 };
 
+// Asked before each edit (undo and redo aside, which only bring back a text
+// that was let be): whether it may be made. For a text with parts that are
+// not to be changed here. It may make what is taken out shorter.
+struct EditGuard {
+    virtual bool allow(u64 off, u64* remove_len, std::string_view text) = 0;
+
+protected:
+    ~EditGuard() = default;
+};
+
 class Editor {
 public:
     Buffer buf;
@@ -93,6 +103,7 @@ public:
     // A second one, for the other splits that show this text: each keeps its
     // own cursor while one of them has the editor (see App::place_view()).
     EditWatch* views = nullptr;
+    EditGuard* keeper = nullptr;  // (what may be changed, for a text with parts that are not to be)
     const LineSkip* skip = nullptr;  // (what is folded: up and down go by rows)
 
     // Listeners hear about edits (syntax highlighting, the language
@@ -314,8 +325,9 @@ public:
     // Edits. All of them replace the selection when there is one.
     void insert(std::string_view text);
     // Replaces [start, end) with text, as one undo step. (Undone, the
-    // cursor goes back to where it was before, not to the range.)
-    void replace(u64 start, u64 end, std::string_view text);
+    // cursor goes back to where it was before, not to the range.) False:
+    // the text's guard refused it, and the text is as it was.
+    bool replace(u64 start, u64 end, std::string_view text);
     // An edit someone else made (a shared session's, appshare.cpp): the
     // text changes and every listener hears of it as of any edit, the
     // cursors and marks move with it, but it is no step of this editor's
@@ -449,7 +461,7 @@ private:
     // The ids and groups of the edits along a branch's path from the start, in order.
     void branch_path(i64 b, std::vector<std::pair<u64, u64>>* out, std::vector<i64>* when = nullptr, std::vector<u64>* bytes = nullptr) const;
 
-    void apply(u64 off, u64 remove_len, std::string_view text, Kind kind);
+    bool apply(u64 off, u64 remove_len, std::string_view text, Kind kind);
     void swap_edit(Edit& e);
     TextEdit begin_edit(u64 off, u64 remove_len) const;
     void end_edit(TextEdit& e, u64 insert_len);

@@ -1815,7 +1815,10 @@ struct App::Lent final : AppCore {
         return out;
     }
 
-    std::string text_to_save(Doc& d) override { return d.nb && !NotebookFeature::script(d) ? app.notebooks().json_of(d) : d.ed.buf.text(0, d.ed.buf.size()); }
+    std::string text_to_save(Doc& d) override {
+        if (std::string bytes, why; MatlabFeature::app_file(d)) return app.matlab().app_bytes(d, &bytes, &why) ? bytes : std::string();
+        return d.nb && !NotebookFeature::script(d) ? app.notebooks().json_of(d) : d.ed.buf.text(0, d.ed.buf.size());
+    }
     void history_before_save(Doc& d) override { app.history().before_save(d); }
     void saved_as_root(Doc& d) override {
         app.history().saved(d);

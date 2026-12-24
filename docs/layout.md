@@ -186,6 +186,7 @@ blit_archive: archives opened as folders.
 - `nesttables.cpp`: Partition tables (nest.hpp)
 - `unpack.cpp, unpack.hpp`: Packed bytes unpacked, whatever packed them
 - `unpacklzma.cpp`: LZMA and LZMA2 unpacked (unpack.hpp)
+- `zipedit.cpp, zipedit.hpp`: Files inside a zip replaced, and all else in it kept byte for byte
 
 ## src/sign
 
@@ -541,6 +542,7 @@ the editor (blit), but App: the engines, models and views its features use, the 
 - `luapack.cpp, luapack.hpp`: A Lua value as bytes, to be kept (blit.store), and back exactly as it was
 - `luavalues.hpp`: Lua's headers, and small helpers over its stack shared by the scripting's code (src/app/applua.cpp runs the scripts, src/editor/luaapi*.cpp is what they can...
 - `markdown.cpp, markdown.hpp`: Markdown, drawn as cells
+- `matedit.cpp, matedit.hpp`: One variable of a MAT-file (matfile.hpp reads them all) taken apart so that text inside it can be replaced, and the file written with every other byte as it...
 - `matfile.cpp, matfile.hpp`: MATLAB's MAT-files (.mat) read for the table view (milestone 25)
 - `mathdraw.cpp, mathdraw.hpp`: TeX's math drawn: a formula laid out as TeX lays it out (fractions, roots, matrices, integrals with their limits, aligned equations) and painted by raster.hp...
 - `matlabdap.cpp`: blit --matlab-dap: MATLAB's debugger as a debug adapter (the Debug Adapter Protocol, on its standard input and output), for the Debug tab.
@@ -557,6 +559,7 @@ the editor (blit), but App: the engines, models and views its features use, the 
 - `memtext.cpp, memtext.hpp`: A memory's contents as text, the files an HDL design's block RAM starts with
 - `mindmap.cpp`: Mindmaps, laid out as a balanced tree from the root, for the Markdown preview's pictures (diagram.hpp).
 - `misra.cpp, misra.hpp`: MISRA C checked with cppcheck's misra addon
+- `mlapp.cpp, mlapp.hpp`: MATLAB's App Designer apps (.mlapp) opened, their code changed, and written back.
 - `mltbx.cpp, mltbx.hpp`: A MATLAB toolbox packaged (an .mltbx, by MATLAB's own matlab.addons.toolbox.packageToolbox) and what a function needs (the Dependency Analyzer's files and pr...
 - `mlx.cpp, mlx.hpp`: MATLAB's live scripts (.mlx), shown read-only as a script
 - `moduleuse.cpp, moduleuse.hpp`: What each module of an FPGA design uses
@@ -1031,6 +1034,7 @@ the editor (blit): App and its features (app*.cpp, one file per feature), and ma
 - `appmex.cpp, appmex.hpp`: "Debug the MEX file in MATLAB" (appmex.cpp)
 - `appminimap.cpp`: The minimap: down the right of a split wide enough for it, the file's lines at a couple of pixels each, each character a pixel in its colour (its syntax colo...
 - `appmisra.cpp, appmisra.hpp`: "Check the code against MISRA C (cppcheck)" (appmisra.cpp)
+- `appmlapp.cpp`: An App Designer app (.mlapp) in the editor (mlapp.hpp)
 - `appmltbx.cpp, appmltbx.hpp`: "Package the MATLAB toolbox (.mltbx)", "Show what the MATLAB function needs (files and toolboxes)" and "Generate C from the MATLAB function (MATLAB Coder)…"...
 - `appmutation.cpp, appmutation.hpp`: "Run mutation testing (mutmut, mull)" and "Show a mutation report" (appmutation.cpp, over mutation.hpp)
 - `appnav.cpp`: Getting about the project
