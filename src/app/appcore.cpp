@@ -132,6 +132,7 @@
 #include "appflashlayout.hpp"
 #include "appchip.hpp"
 #include "appregs.hpp"
+#include "appheapmap.hpp"
 #include "apprtos.hpp"
 #include "appstreamhealth.hpp"
 #include "appcrash.hpp"
@@ -2264,6 +2265,7 @@ struct App::Lent final : AppCore {
     std::string py_debugpy_why(const std::string& remote) override { return app.python().debugpy_why(remote); }
     void board_stopped_tell(bool stopped) override {
         app.rtos().stopped(stopped);
+        app.heap_map().stopped(stopped);
         app.embedded().stopped(stopped);
         app.pio().stopped(stopped);
         app.regs().stopped(stopped);
@@ -2401,6 +2403,7 @@ struct App::Features {
     AudioFeature audio{core, core, core, core, core, core};
     ShaderFeature shaders{core, core, core, core, core, core, core};
     GraphicsFeature graphics{core, core, core, core, core, core, core, core};
+    HeapMapFeature heap_map{core, core, core, core, core, core, core, core};
     FpgaUseFeature fpga_use{core, core, core, core, core, core, core};
     PowerActivityFeature power_activity{fpga_runs, core, core, core, core, core, core};
     ContainersFeature container_tabs{core, core, core, core, core, core, core};
@@ -2672,6 +2675,7 @@ BinaryFeature& App::binary() { return features().binary; }
 AudioFeature& App::audio() { return features().audio; }
 ShaderFeature& App::shaders() { return features().shaders; }
 GraphicsFeature& App::graphics() { return features().graphics; }
+HeapMapFeature& App::heap_map() { return features().heap_map; }
 ContainersFeature& App::container_tabs() { return features().container_tabs; }
 ThrowawayFeature& App::throwaways() { return features().throwaways; }
 SlurmFeature& App::slurm() { return features().slurm; }
@@ -2955,6 +2959,7 @@ bool App::feature_busy(std::string_view which) const {
     if (which == "audio") return features_->audio.busy();
     if (which == "shaders") return features_->shaders.busy();
     if (which == "graphics") return features_->graphics.busy();
+    if (which == "heap") return features_->heap_map.busy();
     if (which == "fpga use") return features_->fpga_use.busy();
     if (which == "power activity") return features_->power_activity.busy();
     if (which == "floorplan") return features_->floorplan.busy();

@@ -12,6 +12,7 @@ blit_base, below everything: JSON, regular expressions, shell words, strings, CS
 
 - `common.hpp`: What every file of blit uses
 - `csv.cpp, csv.hpp`: CSV as RFC 4180 has it (the tools blit reads write it: rocprofv3, rocprof-compute, a trace's tables)
+- `heapshare.h`: The live heap map's file, as a program run with blit's allocator writes it
 - `json.cpp, json.hpp`: A small JSON reader and writer, for talking to language servers.
 - `mainqueue.cpp, mainqueue.hpp`: Work for the main thread, posted from any thread
 - `match.cpp, match.hpp`: Two small pattern matchers, used to evaluate predicates in tree-sitter highlight queries (#lua-match? and #match?), and the Lua one for init.lua's patterns f...
@@ -439,6 +440,10 @@ the editor (blit), but App: the engines, models and views its features use, the 
 - `hdltokens.cpp, hdltokens.hpp`: The words and marks of a Verilog or VHDL source, each with its place
 - `hdlyosys.cpp, hdlyosys.hpp`: How yosys reads a design's sources, for the schematic, the state machines and the drivers and loads through the design
 - `headermove.cpp, headermove.hpp`: Files moved or renamed
+- `heapdraw.cpp, heapdraw.hpp`: A heap's map laid out and drawn (heapdraw.cpp)
+- `heapfile.cpp, heapfile.hpp`: The live heap map's file read (heapfile.cpp)
+- `heapmap.cpp, heapmap.hpp`: A heap as a map (heapmap.cpp)
+- `heaptarget.cpp, heaptarget.hpp`: A board's heap read through the debugger (heaptarget.cpp), as a HeapView (heapmap.hpp)
 - `heaptrace.cpp, heaptrace.hpp`: ESP-IDF's heap tracing, read (appheaptrace.cpp)
 - `hexdiff.cpp, hexdiff.hpp`: Two files' bytes compared (milestone 24's hex diff)
 - `hipify.cpp, hipify.hpp`: HIPIFY's statistics: what `hipify-clang --print-stats` prints after it ports CUDA to HIP ("[HIPIFY] info: file 'x.cu' statistics:", its counts, then its refe...
@@ -996,6 +1001,7 @@ the editor (blit): App and its features (app*.cpp, one file per feature), and ma
 - `apphdlvhdl.cpp, apphdlvhdl.hpp`: "Run this testbench" for a VHDL testbench, an entity with no ports (apphdlvhdl.cpp)
 - `apphdlwave.cpp`: The HDL path map between a design's sources and its waves (hdlindex.hpp maps a dump's names to the places that declare them)
 - `appheadless.cpp`: blit with no window (blit --headless, --lua, --lua-test)
+- `appheapmap.cpp, appheapmap.hpp`: A heap as a live map (appheapmap.cpp)
 - `appheaptrace.cpp`: "Show the heap trace (ESP-IDF)" (heaptrace.hpp)
 - `apphex.cpp`: The hex editor: "Open the file as hex" shows a file's bytes in a tab of their own, sixteen to a row (offset, the bytes in hex, the same as text), and the byt...
 - `apphexdiff.cpp, apphexdiff.hpp`: Two files compared byte by byte (or as notebooks, PDFs, lines) in a tab of their own (apphexdiff.cpp)
@@ -1227,3 +1233,4 @@ blit-agent, the program blit runs on another machine: its own source, and what b
 blit_alloc, the allocation sampler a profile of allocations puts into the program.
 
 - `blit_alloc.c`: blit's allocation sampler, put into a program it profiles (DYLD_INSERT_LIBRARIES on a Mac, LD_PRELOAD on Linux).
+- `blit_heapmap.c, blit_heapmap.h`: The live heap map's side in the program (blit_heapmap.c), called by the allocator's hooks (blit_alloc.c).
