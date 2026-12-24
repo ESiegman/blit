@@ -56,6 +56,7 @@
 #include "uipaint.hpp"
 #include "utf8.hpp"
 #include "wake.hpp"
+#include "windowshost.hpp"
 
 namespace blit {
 
@@ -413,8 +414,8 @@ void MachineFeature::fill(Doc& d) {
         panels_.view_fill(d.id, std::move(text), std::move(off), std::move(style), 0, 0);
         return;
     }
-    char load[64];
-    std::snprintf(load, sizeof load, "load %.2f %.2f %.2f", s.load[0], s.load[1], s.load[2]);
+    char load[64] = "no load figure on Windows";
+    if (s.load[0] >= 0) std::snprintf(load, sizeof load, "load %.2f %.2f %.2f", s.load[0], s.load[1], s.load[2]);
     put(t.title + "  \xC2\xB7 " + std::to_string(s.cores.size()) + (s.cores.size() == 1 ? " core" : " cores") + "  \xC2\xB7 " + load + "  \xC2\xB7 " + std::to_string(s.procs) + " processes" +
             (t.why.empty() ? std::string() : "  \xC2\xB7 " + t.why),
         4);
@@ -620,7 +621,8 @@ void MachineFeature::look_holders(Doc& d) {
         std::stop_source never;
         MachineUi::Came c;
         c.doc = doc, c.hold = true;
-        if (!engine_capture(host, {"sh", "-c", holders_script(q)}, {}, 30'000, never.get_token(), &out, &err, &code, &why)) c.why = why;
+        if (windows_system(remote_system(remote_path(host, "/")))) c.why = "blit does not see who holds a file or a port of a Windows machine";
+        else if (!engine_capture(host, {"sh", "-c", holders_script(q)}, {}, 30'000, never.get_token(), &out, &err, &code, &why)) c.why = why;
         else c.holders = holders_read(out, q, &c.hold_from);
         ui->post(std::move(c));
     }).detach();

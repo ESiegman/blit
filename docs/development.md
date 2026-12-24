@@ -113,9 +113,9 @@ src/sign/     blit_sign: release signatures
 src/gpu/      blit_gpu: the GPU (Vulkan; Metal on a Mac) and pictures read into pixels; on a Mac, the editor's other Objective-C
 src/editor/   the editor (blit) but App: the engines, models and views its features use, the renderer, the tabs' views
 src/app/      the editor (blit): App, its features (app*.cpp) and main.cpp
-src/agent/    blit-agent, which runs on another machine: its source, its protocol, its builds for Linux (build.sh, check.sh)
+src/agent/    blit-agent, which runs on another machine: its source, its protocol, its builds for Linux and Windows (build.sh, check.sh; windows/ has what Windows does otherwise)
 src/alloc/    blit_alloc, the allocation sampler a profile puts into the program
-agents/bin/   the Linux agents src/agent/build.sh builds here (not in git: a configure fetches a release's, cmake/agents.cmake)
+agents/bin/   the agents src/agent/build.sh builds here (not in git: a configure fetches a release's, cmake/agents.cmake)
 ```
 
 The editor's files are split by one rule: App and its features, the files
@@ -266,7 +266,7 @@ src/app/appimage.cpp        pictures: read on threads of their own and put on th
 src/gpu/picture.h           image files and PDF pages read into pixels (C); src/gpu/picture_mac.m does it with macOS's ImageIO and CoreGraphics,
                             src/gpu/picture_linux.cpp with libpng, libjpeg-turbo, giflib, libwebp, librsvg loaded when first wanted, and poppler's programs run apart
 src/app/apppdf.cpp          a PDF's tab: pages drawn on a thread of their own as they come into view, zoomed, scrolled
-src/agent/                  the agent: what it and blit say to one another, the program, its build for Linux (Docker), its check, its release (publish.sh) and the release it names (agents.cmake)
+src/agent/                  the agent: what it and blit say to one another, the program, its build for Linux and Windows (Docker), its check, its release (publish.sh) and the release it names (agents.cmake)
 src/core/keymap.*           key mappings: Vim's key notation, the table of mappings, what keys typed so far add up to
 src/core/job.*              programs run in the background for scripts, on threads of their own
 src/editor/engine.*         engines run with no terminal tab, here or on another machine: pipes or a pseudo-terminal, lines and JSON lines on the run's thread, a time limit, a cancel, `which` kept per machine
@@ -627,6 +627,7 @@ python3 tests/drive/run.py lua build-debug/blit  # scripts: settings, mappings, 
 python3 tests/drive/run.py start build-debug/blit  # the start screen and the list of what was opened lately (a scratch one)
 python3 tests/drive/run.py session build-debug/blit  # sessions: kept on quit and when the folder changes, brought back by each way of opening a folder, with each file's chosen language
 python3 tests/drive/run.py remote build-debug/blit  # another machine's files, git and language server, through tests/fake-ssh.sh (BLIT_FAKE_SLOW=SECONDS makes it a slow host; BLIT_AGENT_LEVEL=1 acts as an old agent)
+python3 tests/drive/run.py windowsmachine build-debug/blit  # a Windows machine (tests/fake-windows.py behind tests/fake-ssh.sh, a folder its C:), its PowerShell terminal, MSVC's errors, and its WSL distributions
 python3 tests/drive/run.py slurm build-debug/blit  # batch jobs against stand-ins for sbatch, squeue, scontrol and scancel: submitted, watched while queued, done, followed, cancelled, an array, #SBATCH too late, a refusal
 python3 tests/drive/run.py agent build-debug/blit  # the agent outlives the connection: what it keeps running taken back, connecting again by itself (and its limits), when the agent ends
 python3 tests/drive/run.py profile build-debug/blit  # profiling tests/profile/spin.c here and through tests/fake-ssh.sh (skipped with no profiler)
@@ -664,6 +665,17 @@ host" on this machine, in a scratch home, so the agent is copied and
 started as it would be there. The 32-bit ARM and RISC-V agents are run
 where they would be, in containers of those kinds Docker emulates, when
 Docker has a `debian:stable-slim` image for each.
+
+A Windows machine is stood in for the same way: with `$BLIT_FAKE_WINDOWS`
+naming a folder, `tests/fake-ssh.sh` has `tests/fake-windows.py` answer as
+PowerShell would, the folder as its `C:`, and a build with tests offers its
+own agent as the Windows one (`BLIT_AGENT_STANDIN`). The Windows agent
+itself is asked everything blit asks of it by `tests/windows_agent.py
+blit-agent-windows-x86_64.exe`, on Windows or under Wine (`--all`: nothing
+may be skipped); `--ssh HOST` has it copied and started through sshd as blit does
+it, and `--wsl NAME` runs the Linux agent in a distribution, which builds and
+debugs a CMake project there. The **agents** workflow runs all three on
+GitHub's Windows.
 
 A run with no window of its own (scripted, offscreen, or a benchmark)
 neither reads nor writes the list of files and folders opened lately;
@@ -848,9 +860,10 @@ The workflows in `.github/workflows/` run on GitHub Actions:
   (labelled `flaky`). It also writes each test's seconds per OS
   (`test-seconds-linux.txt`, `test-seconds-macos.txt`), which the next
   runs split the parts by.
-- **agents** (a change to the Linux agents' sources): the agents built for
-  x86_64, aarch64, armv7 and riscv64 (QEMU for the last three) and each
-  started. They are not kept in git: `src/agent/agents.cmake` names a
+- **agents** (a change to the agents' sources): the agents built for
+  Linux on x86_64, aarch64, armv7 and riscv64 (QEMU for the last three) and
+  for Windows on x86_64 (MinGW-w64), and each started, Windows's on a Windows machine
+  (`tests/windows_agent.py`). They are not kept in git: `src/agent/agents.cmake` names a
   GitHub release, `agents-HASH` (the hash of the sources they were built
   from, `src/agent/check.sh --hash`), with each one's SHA-256, and a
   configure fetches them into the build folder's `agents/`
