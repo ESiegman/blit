@@ -235,6 +235,7 @@ add_executable(blit
   appscratch.cpp
   appbookmarks.cpp
   appmacros.cpp
+  appscriptdebug.cpp
   appsecboot.cpp
   appsecrets.cpp
   appserial.cpp

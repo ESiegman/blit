@@ -13,6 +13,7 @@
 #include "appbookmarks.hpp"
 #include "appmacros.hpp"
 #include "appdebug.hpp"
+#include "appscriptdebug.hpp"
 #include "appdebugdata.hpp"
 #include "appprecision.hpp"
 #include "applsp.hpp"
@@ -2734,6 +2735,7 @@ void App::device_tick() {
 }
 
 Renderer::Result App::frame(FrameStats* st) {
+    const ScriptThrough through(*this);  // (a script asked what to draw cannot be stopped at: the next frame would be drawn in the middle of this one)
     const u64 began = now_ns();
     if (perf::on() != cfg_.perf_hud) perf::set_on(cfg_.perf_hud);  // (the subsystems timed while the HUD is on: perf.hud)
     workset().note();  // (the file and place in front: a visit, for the branch's working set)
@@ -2856,7 +2858,14 @@ void App::handle(const SDL_Event& e) {
     }
     if (!window_event(e)) {  // (another window's own, closed or focused: appwindows.cpp)
         WindowScope scope(*this, event_window(e));  // (an event in a window: with its splits alone)
-        handle_event(e);
+        if (e.type == SDL_EVENT_TEXT_INPUT && e.text.text) {  // (SDL keeps the text only until the next event is taken, as one is while a script it calls is stopped by the debugger)
+            const std::string typed = e.text.text;
+            SDL_Event own = e;
+            own.text.text = typed.c_str();
+            handle_event(own);
+        } else {
+            handle_event(e);
+        }
     }
     command_replay();  // (a command being repeated: its next question answered)
     open_event_over();  // (what this event opened, and why: appcmduse.cpp)
@@ -3527,6 +3536,7 @@ void App::on_key(const SDL_KeyboardEvent& k) {
         if (bram().key(k)) return;           // a memory file's rows (appbram.cpp)
         if (chip().key(k)) return;           // a chip's interrupts and DMA rings (appchip.cpp)
         if (precision().key(k)) return;      // a line of the precision report (appprecision.cpp)
+        if (script_debug().key(k)) return;   // the scripts' events: a function's line, a pause (appscriptdebug.cpp)
         if (debug_data().key(k)) return;     // the vector registers' lanes, a log point's line (appdebugdata.cpp)
         if (regs().key(k)) return;           // two memory snapshots compared (appregs.cpp)
         if (itrace().key(k)) return;         // an instruction trace (appitrace.cpp)
@@ -3935,7 +3945,7 @@ bool App::loop_once(int block_ms) {
         // until the mouse has rested long enough for a hover popup, or a
         // scroll thumb has been left alone long enough to fade.
         int wait = -1;
-        for (const int ms : {device_wait_ms(), lsp().lsp_wait_ms(), git().wait_ms(), fx_wait_ms(), minimap_wait_ms(), spelling().wait_ms(), watch_wait_ms(), notebooks().wait_ms(), proj_boxes().wait_ms(), profiles_wait_ms(), build_wait_ms(), tcl().wait_ms(), snap_wait_ms(), terms().guess_wait_ms(), ila().wait_ms(), lab_wait_ms(), leader().wait_ms(), right_wait_ms(), exits().wait_ms(), signatures().wait_ms(), sql().wait_ms(), matlab().wait_ms(), embedded().wait_ms(), device_list().wait_ms(), farm().wait_ms(), perf_wait_ms(), hardware_wait_ms(), keys_wait_ms(), script_ ? script_wait_ms() : -1, hdl().cdc_wait_ms(), debug_data().wait_ms()})
+        for (const int ms : {device_wait_ms(), lsp().lsp_wait_ms(), git().wait_ms(), fx_wait_ms(), minimap_wait_ms(), spelling().wait_ms(), watch_wait_ms(), notebooks().wait_ms(), proj_boxes().wait_ms(), profiles_wait_ms(), build_wait_ms(), tcl().wait_ms(), snap_wait_ms(), terms().guess_wait_ms(), ila().wait_ms(), lab_wait_ms(), leader().wait_ms(), right_wait_ms(), exits().wait_ms(), signatures().wait_ms(), sql().wait_ms(), matlab().wait_ms(), embedded().wait_ms(), device_list().wait_ms(), farm().wait_ms(), perf_wait_ms(), hardware_wait_ms(), keys_wait_ms(), script_ ? script_wait_ms() : -1, hdl().cdc_wait_ms(), debug_data().wait_ms(), script_debug().wait_ms()})
             if (ms >= 0 && (wait < 0 || ms < wait)) wait = ms;
         if (block_ms >= 0 && (wait < 0 || block_ms < wait)) wait = block_ms;
         bool got = false;
@@ -3999,6 +4009,7 @@ bool App::loop_once(int block_ms) {
     rtos().tick();      // (the Kernel tab, read live while the board runs: apprtos.cpp)
     stream_health().tick();  // (the Stream health tab, as the streams go on: appstreamhealth.cpp)
     chip().tick();      // (a chip's units' tabs, as what they show is read: appchip.cpp)
+    script_debug().tick();  // (the scripts' events, as they come)
     debug_data().tick();  // (the vector registers at each stop, what the log points say, the locks' order)
     regs().tick();      // (the reset cause's tab, as its registers are read anew: appregs.cpp)
     device_desk().look();   // (a probe or port free again: given back to those waiting for it)
@@ -4007,10 +4018,10 @@ bool App::loop_once(int block_ms) {
     keys_tick();      // (presenting: the keys on show fade)
     hardware_tick();  // (hardware armed for scripts: its minutes left drawn, said once it lapses)
     if (script_) {
-        const u64 t0 = now_ns();
+        const u64 t0 = now_ns(), held = script_held_ns_;
         const perf::Scope lua_time(perf::kLua);
         script_tick();  // timers, events, keys of a mapping that waited long enough
-        diag().slow_note("plugins' timers and events", now_ns() - t0);
+        diag().slow_note("plugins' timers and events", now_ns() - t0 - (script_held_ns_ - held));
     }
     command_replay();
     open_see();
@@ -4371,17 +4382,18 @@ void App::jobs_cancel_choose() {
 // An event taken in, timed: one that held the main thread past diag.slow_ms
 // goes in the log, by what it was.
 void App::handle_timed(const SDL_Event& e) {
-    const u64 t0 = now_ns();
+    const u64 t0 = now_ns(), held = script_held_ns_;
+    const std::string typed = e.type == SDL_EVENT_TEXT_INPUT && e.text.text ? e.text.text : "";
     {
         const perf::Scope input_time(e.type == SDL_EVENT_USER && e.user.code == static_cast<Sint32>(Wake::kTerm) ? perf::kTerminals : perf::kInput);
         handle(e);
     }
-    const u64 took = now_ns() - t0;
+    const u64 took = now_ns() - t0 - (script_held_ns_ - held);  // (but while a script was stopped by the debugger)
     if (static_cast<double>(took) * 1e-6 < static_cast<double>(cfg_.slow_ms)) return;
     std::string what;
     switch (e.type) {
         case SDL_EVENT_KEY_DOWN: what = "the key " + chord_text(e.key.key, e.key.mod); break;
-        case SDL_EVENT_TEXT_INPUT: what = "typing \"" + std::string(e.text.text ? e.text.text : "") + "\""; break;
+        case SDL_EVENT_TEXT_INPUT: what = "typing \"" + typed + "\""; break;
         case SDL_EVENT_MOUSE_BUTTON_DOWN: what = "a click"; break;
         case SDL_EVENT_MOUSE_WHEEL: what = "scrolling"; break;
         case SDL_EVENT_MOUSE_MOTION: what = "the mouse moving"; break;

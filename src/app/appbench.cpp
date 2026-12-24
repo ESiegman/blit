@@ -123,6 +123,7 @@
 #include "appdesigngraph.hpp"
 #include "appcheckpoint.hpp"
 #include "appcosim.hpp"
+#include "appscriptdebug.hpp"
 #include "appsimdebug.hpp"
 #include "appila.hpp"
 #include "appcompare.hpp"
@@ -1025,6 +1026,19 @@ bool App::script_at(const std::string& arg, float* x, float* y) const {
 }
 
 void App::run_script(const char* script) {
+    std::string_view rest = script;
+    run_script_items(rest, false);
+}
+
+// The items of a script, each taken off `rest` as it is done. inside: one of
+// blit's own Lua scripts is stopped by the debugger inside the item before,
+// and those after it are done until it goes on (App::script_hold).
+void App::run_script_items(std::string_view& rest, bool inside) {
+    struct Under {
+        App& a;
+        std::string_view* was;
+        ~Under() { a.run_rest_ = was; }
+    } const under{*this, std::exchange(run_rest_, &rest)};
     // An embedded tab's or view's text, by whose it is.
     const auto emb_dump = [this](const std::string& what) {
         if (what == "pio") return pio().dump();
@@ -1034,6 +1048,7 @@ void App::run_script(const char* script) {
         if (what == "regs" || what == "reset" || what == "snap") return regs().dump(what);
         if (what == "vectors" || what == "logs" || what == "logplot" || what == "locks") return debug_data().dump(what);
         if (what == "precision" || what == "precisionnotes") return precision().dump(what);
+        if (what == "scriptevents") return script_debug().dump();
         if (what == "irqs" || what == "protection" || what == "rings") return chip().dump(what);
         if (what == "memory") return bram().dump();
         if (what == "devicetree" || what == "dtpins" || what == "dtcursor") return devicetree().dump(what);
@@ -1041,10 +1056,9 @@ void App::run_script(const char* script) {
         if (what == "flashdump") return flash_dump().dump();
         return embedded().dump(what);
     };
-    std::string_view rest = script;
     if (!script_clock_ns_) script_clock_ns_ = now_ns();
     u64& clock_ns = script_clock_ns_;
-    while (!rest.empty()) {
+    while (!rest.empty() && (!inside || !script_->going)) {
         const size_t semi = rest.find(';');
         std::string_view item = rest.substr(0, semi);
         rest = semi == std::string_view::npos ? std::string_view{} : rest.substr(semi + 1);
@@ -2472,7 +2486,7 @@ void App::run_script(const char* script) {
             std::fprintf(stderr, "%s\n", stack_depth().dump().c_str());
         } else if (verb == "stackwait") {  // the stack usage files read (30 s at most)
             if (!settle_until([&] { return !stack_depth().busy(); }, 30'000)) std::fprintf(stderr, "stackwait: still reading\n");
-        } else if (verb == "embdump") {  // embdump:WHAT, appdevicetree.cpp's: devicetree, dtpins, dtcursor; appemb.cpp's: dma, cycles, gpio, clock, perms, frames, blocks, hover; appregs.cpp's: regs, reset, snap; appchip.cpp's: irqs, protection, rings; appbram.cpp's: memory; apppio.cpp's: pio; appitrace.cpp's: itrace; appdebugdata.cpp's: vectors, logs, logplot, locks; appfarm.cpp's: farm; appbundle.cpp's: bundle
+        } else if (verb == "embdump") {  // embdump:WHAT, appdevicetree.cpp's: devicetree, dtpins, dtcursor; appemb.cpp's: dma, cycles, gpio, clock, perms, frames, blocks, hover; appregs.cpp's: regs, reset, snap; appchip.cpp's: irqs, protection, rings; appbram.cpp's: memory; apppio.cpp's: pio; appitrace.cpp's: itrace; appdebugdata.cpp's: vectors, logs, logplot, locks; appfarm.cpp's: farm; appbundle.cpp's: bundle; appscriptdebug.cpp's: scriptevents
             std::fprintf(stderr, "emb: %s\n", emb_dump(arg).c_str());
         } else if (verb == "embwait") {  // embwait:WHAT=TEXT, embdump:WHAT has TEXT in it (10 s at most)
             const size_t eq = arg.find('=');
