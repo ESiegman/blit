@@ -160,15 +160,18 @@ machine (which runs as your account there). What waits:
 blit says what is held back once a run, in a message with a **Trust…**
 button. The button opens a box that shows what would run, with **Trust**
 and **Not now**. Letting the message go is "not now", and nothing is run.
-"Trust this folder" (`\ fT`) trusts it too.
+"Trust this folder" (`\ fT`) opens the same box.
 
 A folder trusted is remembered, with every folder in it: in blit's cache,
-by the work tree's top folder (on another machine, by its `ssh://` path).
+by the work tree's top folder (on another machine, by its `ssh://` path);
+opened in a folder further in, the box shows the top folder's files too.
 A project made with New project is trusted as it is made.
 
-A trusted folder's `.blit/init.lua` and `.blit/env` are trusted as they
-were: changed since (a pull, a checkout), they wait and blit asks again.
-Saving one in blit is your own change and keeps it trusted.
+A trusted folder's `.blit/init.lua`, `.blit/local.lua` and `.blit/env` are
+each trusted as the box showed it: one that is new or changed since (a
+pull, a checkout) waits, and blit asks again. So does one no box showed
+(the folder trusted to run a task). Saving one in blit is your own change
+and keeps it trusted.
 `blit.opt.trust.projects = false` (in your init.lua: a project's own
 file cannot set it) trusts every folder, as before.
 

@@ -458,6 +458,7 @@ std::string_view init_template();
 std::string lua_meta_text();  // blit's Lua API as lua-language-server's library (luaapi.cpp)
 
 struct TabBar;  // a pane's tab bar and line numbers, as cells (apptabs.cpp)
+struct UnsavedText;  // a text kept for a crash (unsaved.hpp)
 struct Crumbs;  // a pane's breadcrumbs under its tabs, as cells (appshape.cpp)
 struct Sticky;  // the scope lines pinned at the top of a pane's view (appshape.cpp)
 struct Ruler;   // the marks along a pane's scroll bar (appshape.cpp)
@@ -641,7 +642,7 @@ private:
     void carets_to_visual();
     void carets_from_visual();
     void caret_click(float x, float y, bool drag);
-    std::string carets_text() const;
+    bool carets_text(std::string* out) const;
     void carets_paste(const std::string& text, bool fit = false);
     std::vector<std::pair<u64, u64>> carets_chosen();  // what each caret has selected (BufferAccess::front_chosen)
     bool text_changes(const std::vector<TextChange>& changes, const std::vector<u64>& carets);  // (BufferAccess::front_changes)
@@ -828,11 +829,18 @@ private:
     void zoom_refont(const std::vector<std::tuple<Pane*, int, int>>& was);
     std::string zoom_dump() const;
     bool open_path(const char* p, bool must_exist = false);
+    enum class OpensAs : u8 { kText, kLfsPointer, kTable, kInspector, kPicture, kPdf, kWave, kRecording, kTensorBoard, kBinary, kInstructions, kCubeMx, kCapture, kSound, kBundle };
+    OpensAs opens_as(const std::string& full);  // (which view a file of that name gets)
     bool open_place(const OpenAsk& f);  // a file (at a line), or a folder to work in (app.cpp; a later `blit`'s, dropped on the window)
     void open_named(std::string name);
     bool save();  // false: not written (nor on its way to another machine)
     void disk_changed_under(Doc& d);  // its file changed on disk under its own changes: a notice, and the next save asks
-    void save_ask(u64 doc, bool wait = false);  // whether to save over what is on disk now, asked in the box (wait: once it is free)
+    enum class DiskLook : u8 { kGo, kRead, kAsked };  // (written; read again instead; asked about)
+    DiskLook disk_look(Doc& d, bool over, bool sudo = false);  // its file as it is about to be written (app.cpp)
+    static const std::string& file_of(const Doc& d);  // the file saving it writes, a hex view's too ("": it needs a name; a script's document: its address)
+    static bool has_file(const Doc& d) { return !file_of(d).empty(); }
+    static std::string asked_name(const Doc& d);  // what the questions about saving call it (a script's document: its title)
+    void save_ask(u64 doc, bool wait = false, bool sudo = false);  // whether to save over what is on disk now, asked in the box (wait: once it is free; sudo: then as root)
     void save_ask_next();             // the next of those waiting for the box, asked when it is free
     void save_ask_read_only(u64 doc);  // its file is read-only: whether to write it anyway, asked in the box
     bool save_asks_waiting();          // (one of those still to be asked about)
@@ -1357,6 +1365,8 @@ private:
     // The hex editor (apphex.cpp).
     void hex_open(const std::string& path, i64 offset = -1);  // (at a byte of it: the hex editor, though the file has an inspector)
     bool hex_save(Doc& d, std::string* err);
+    void hex_reread(Doc& d);
+    static i64 hex_stamp(const std::string& path);  // its file's change time, here or there (0: not there)
     void hex_goto();
     void hex_to(u64 byte);  // the cursor put on it
     Doc* hex_doc(const std::string& path);  // the hex view open on a file (null: none)
@@ -1675,18 +1685,24 @@ private:
     bool project_open(const std::string& dir);  // a folder opened to work in: the last one's session kept, this one's back (true: it came back)
     void worktree_open(const std::string& dir, const std::string& from);  // another working tree, so: with no session, from's tabs at their places in it
     // The project folder's, as things are now: when the folder changes
-    // (kSaveAway), on quit (kSaveQuit: the unsaved snapshots of what is left with
-    // changes, none after "Don't Save"), and on the snapshots' timer (kSaveTimer).
+    // (kSaveAway: the unsaved snapshots go with the tabs), on quit (kSaveQuit: the
+    // snapshots of what is left with changes, none after "Don't Save"), and on the
+    // snapshots' timer (kSaveTimer).
     enum SaveWhy : u8 { kSaveAway, kSaveQuit, kSaveTimer };
     void session_save(SaveWhy why = kSaveAway);
     // Unsaved snapshots: the text of each tab with changes not saved (a new
     // file's too), written on the session's writer a while after typing,
-    // brought back with the folder after blit was ended without asking.
+    // brought back with the folder (a window's with none, and the scratch
+    // tabs: as blit starts) after blit was ended without asking.
+    void snap_save(SaveWhy why, bool scratch_kept);
+    void snap_written(const std::string& dir, const std::set<std::string>& failed, bool ok, const std::set<std::string>& taken, const std::string& err);
     void snap_note();          // a frame drawn: a snapshot due in a while, if none is
     void snap_tick();          // (the main loop's: one due, taken)
     int snap_wait_ms() const;
     bool snap_settled() const;  // (tests: no snapshot due, and the session writer idle)
-    void snap_restore(const Session& st);
+    void snap_soon();           // (one due in a while from now, whatever was)
+    void snap_restore(const std::string& folder, const std::vector<UnsavedText>& named);
+    void snap_restore_loose();  // (as blit starts: those of no project folder)
     void snap_remote_opened(Doc& d);  // (another machine's file come: its snapshot put back, if one waits for it)
     static bool state_file_write(const std::string& path, std::string_view text);  // (beside it, then in its place)
     void state_run(std::function<void()> f);           // (on the session's writer thread, in turn)
@@ -1700,7 +1716,7 @@ private:
     bool session_arrived(Pane& p, Doc& d);      // a file from another machine is in its tab (true: one a session opened)
     bool session_dropped(u64 doc, const std::string& why);  // one that could not be read (why: "" not there): a session's goes quietly
     std::string session_dump();
-    std::string session_text(const std::string& extra = {});  // (extra: lines before the splits')
+    std::string session_text();
     void session_apply(Session& st);
     void session_leave(const std::string& was, const std::string& now);  // the last folder's tabs closed (another folder with no session of its own)
     void panel_session(bool* open, std::string* tab, int* cols) const;  // (apppanel.cpp)
@@ -1976,9 +1992,12 @@ private:
     // A folder's own files wait for trust (trust.hpp, appsession.cpp): offered once a run,
     // without stopping anything, in a message whose button opens a box with
     // Trust and Not now; trusted, they are read again.
-    void trust_check(const std::string& dir);  // (the folder worked in, as it becomes that)
-    void trust_offer(const std::string& dir, const std::vector<std::string>& found, bool looked = false);
-    void trust_ask(const std::string& dir, const std::vector<std::string>& files);
+    void trust_check(const std::string& dir, bool again = false);  // (the folder worked in, as it becomes that)
+    struct TrustAsk;  // what waits, as it was looked at
+    static TrustAsk trust_look(const std::string& dir);
+    void trust_offer(const TrustAsk& a);
+    void trust_show(const std::string& dir);
+    void trust_ask(const TrustAsk& a);
     void trust_folder(const std::string& dir);
     void trust_here();
     void local_ignored_check(const std::string& dir);  // .blit/local.lua kept out of git, or offered to be
@@ -2543,6 +2562,7 @@ private:
     void split_close();                         // Cmd+Shift+W: the split with the keyboard goes, its tabs to the one beside it
     void split_only();                          // Ctrl-W o, :only: every other split goes, its tabs to this one
     bool last_split(const Pane* p) const { return !p->win && split_ && split_->pane == p; }  // the first window's only one: it stays
+    void keys_back(Pane* was);                  // the keyboard back to a split, unless that has gone meanwhile (its last tab closed)
     void remove_pane(Pane* p);                  // takes it out of the arrangement and lets it go
     std::unique_ptr<Pane> take_pane(Pane* p, float* room);  // takes it out and keeps it whole (room: the share it had)
     bool put_pane(std::unique_ptr<Pane>& p, Pane* target, Edge edge, float room);  // puts it back beside target

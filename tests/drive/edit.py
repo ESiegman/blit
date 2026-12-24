@@ -159,6 +159,13 @@ def test_more_carets_than_one(t):
         carets(t, "%s;%s;key:End;key:shift+word+Left;key:cmd+c;key:Escape;key:%s;%s;%s;key:cmd+v" % (BELOW, BELOW, text_start, BELOW, BELOW)),
         "onefoo one / twofoo two / foobar foo / end /  @ *1:4 2:4 3:4",
     )
+    # Copied with nothing selected at some of the carets (each line back to
+    # its own), or at any.
+    each = "%s;%s;key:shift+End;key:cmd+c;key:End;text:-;key:cmd+v" % (BELOW, BELOW)
+    t.check("nothing selected at the first caret", carets(t, each, t.write("e1.txt", "\nab\ncd\n")).split("  @")[0], "- / ab-ab / cd-cd /")
+    t.check("nor at the last", carets(t, each, t.write("e2.txt", "ab\ncd\n")).split(" @")[0], "ab-ab / cd-cd / -")
+    t.check("nothing selected at any: the clipboard stays as it was",
+            carets(t, "key:shift+End;key:cmd+c;key:Down;%s;key:cmd+c;key:cmd+x;key:Escape;key:cmd+v" % BELOW, t.path("l.txt")).split(" @")[0], "one / twoone / three / four")
     t.check("Vim: a command at each", carets(t, "%s;%s;text:A!;key:Escape" % (BELOW, BELOW), t.path("l.txt"), vim), "one! / two! / three! / four @ *1:4 2:4 3:6")
     t.check("Vim: the matches as Visual mode's, changed at each", carets(t, "%s;%s;%s;text:cX;key:Escape" % (NEXT, NEXT, NEXT), t.path("m.txt"), vim), "X one / X two / bar X / end /  @ 1:1 2:1 *3:5")
     t.check("Vim: undone once, for all", carets(t, "%s;%s;text:dw;text:u" % (BELOW, BELOW), t.path("m.txt"), vim), "foo one / foo two / bar foo / end /  @ *1:1")
@@ -215,6 +222,22 @@ def test_local_history(t):
     t.check("local history: the text before the first save, and each save", out[-1] if out else "", "sss")
     out = not_told(t.once("frame;command:Show the file's local history;frame;key:Down;frame;lsptext;key:Down;frame;key:Return;frame;lsptext;dump:tabs", h, size="1000x600", env=hist))
     t.check("tried out: the diff against now; chosen: put back, the tab of diffs gone", "".join(l + "#" for l in out[-3:]), "@@ -1 +1 @@ / -Xone / +XYone /  two#one / two / #tabs: >[hist.txt*]#")
+    # Written over what another program wrote since: that is kept too. A file
+    # in another encoding: its versions as text.
+    o = t.write("over.txt", "one\n")
+    b = t.blit(o, size="1000x600", env=hist)
+    b("frame;text:X;save;frame")
+    t.write("over.txt", "another program's\n")
+    os.utime(o, (1, 1))
+    b("text:Y;save;frame;key:Return;frame")
+    t.check("saved over another program's text: kept first", (open(o).read(), b.last("historydump")), ("XYone\n", "ssss"))
+    out = b("command:Show the file's local history;frame;key:Down;frame;lsptext;key:Escape")
+    t.check("and there to go back to", "-another program's" in out[-1], True)
+    b.close()
+    with open(t.path("wide.txt"), "wb") as f:
+        f.write("caf\u00e9\n".encode("utf-16"))
+    out = not_told(t.once("frame;text:X;save;frame;command:Show the file's local history;frame;key:Down;frame;lsptext", t.path("wide.txt"), size="1000x600", env=hist))
+    t.check("a UTF-16 file: the version on disk as text", out[-1], "@@ -1 +1 @@ / -caf\u00e9 / +Xcaf\u00e9")
     # Where the history cannot be kept (a file in the way of its folder): the
     # file is saved all the same, and blit goes on.
     t.write("nohist", "in the way\n")
@@ -571,6 +594,40 @@ def test_hex_view(t):
     t.check("the fields over the bytes, beside the rows, as typed over, and taken off", " / ".join(out[-3:]),
             "1: 1@10-12* 2@13-18 1@19-55* 2@56-58 1@61-62* 2@62-64 1@64-76* 2@76-77 :: tag=0xff  n=0x4c45  pad={0x46, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, \u2026}  tail=0x41000000 | 2: 2@10-18 2@61-64 / "
             "1: 1@10-12* 2@13-18 1@19-55* 2@56-58 1@61-62* 2@62-64 1@64-76* 2@76-77 :: tag=0x0f  n=0x4c45  pad={0x46, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, \u2026}  tail=0x41000000 | 2: 2@10-18 2@61-64 / no struct laid over it")
+
+
+def test_hex_view_changed_on_disk(t):
+    """Its file written by another program: saving the hex view asks before
+    it writes over it, as saving text does; and quitting saves it by its
+    own name."""
+    setup(t)
+    path = t.path("h.bin")
+
+    def put(b):
+        with open(path, "wb") as f:
+            f.write(b)
+
+    def get():
+        with open(path, "rb") as f:
+            return f.read()
+
+    put(b"\x01\x02\x03")
+    b = t.blit(path, size="1000x600", env={"BLIT_INIT": t.path("vim.lua")})
+    b("frame;command:Open the file as hex;frame;vim:12|rf;frame")
+    put(b"\x01\x02\x03\x04")
+    os.utime(path, (1, 1))
+    out = b("save;frame;finddump")
+    t.check("asked, nothing written", ([l for l in out if l.startswith("pick")], get()),
+            (["pick [] (h.bin changed on disk since it was read here) 2 : >Save over it Compare with disk"], b"\x01\x02\x03\x04"))
+    t.check("compared: the rows of both", "04" in b.last("key:Down;key:Return;frame;lsptext"), True)
+    b("command:Close the tab;frame;save;frame;key:Return;frame")
+    t.check("Save over it: written", get(), b"\x0f\x02\x03")
+    put(b"\x05")
+    os.utime(path, (2, 2))
+    b("save;frame")
+    t.check("no changes here: read again, not written", ("05 " in b.last("lsptext"), get()), (True, b"\x05"))
+    out = b("vim:12|r7;frame;answer:save;quit;asked")
+    t.check("quit: asked by its name, and saved", (out[-1:], get()), (["Save the changes to h.bin before quitting?"], b"\x07"))
 
 
 def test_scratch_kept(t):

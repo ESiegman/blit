@@ -130,6 +130,16 @@ bool encoding_decode(std::string_view bytes, Encoding e, std::string* out) {
     return false;
 }
 
+std::string encoding_text(std::string_view bytes, Encoding like) {
+    constexpr size_t kHead = 64u << 10;
+    const std::string_view head = bytes.substr(0, kHead);
+    const bool whole = bytes.size() <= kHead;
+    Encoding e = encoding_guess(head, whole);
+    if (e == Encoding::kUtf8 && like == Encoding::kLatin1 && utf8_stray_bytes(head, whole)) e = like;
+    std::string text;
+    return e != Encoding::kUtf8 && encoding_decode(bytes, e, &text) ? text : std::string(bytes);
+}
+
 std::string encoding_encode(std::string_view s, Encoding e, size_t* lost) {
     if (lost) *lost = 0;
     if (e == Encoding::kUtf8) return std::string(s);

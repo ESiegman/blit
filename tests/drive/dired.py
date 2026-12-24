@@ -95,6 +95,18 @@ def test_all_or_nothing(t):
     t.check("said: nothing done", [l for l in out if l.startswith("blit: Nothing")], ["blit: Nothing done, as 1 cannot be: a.txt (Permission denied)"])
     t.check("the folder as it was", tree(t, "work"), [".hidden", "a.txt", "b.txt", "locked/", "sub/inner.txt"])
     t.check("nothing in the Trash", os.listdir(t.path("trash")), [])
+    # And what was typed stays, to be put right and saved again.
+    b = t.blit(w + "/a.txt")
+    b("command:Edit the folder as text;remotewait;vim:Gonew.txt<Esc>;frame")
+    typed = b.last("lsptext")
+    os.chmod(w, 0o555)
+    try:
+        b("key:cmd+s;remotewait;frame")
+        t.check("not done: the names typed kept", (b.last("lsptext"), "new.txt" in typed), (typed, True))
+    finally:
+        os.chmod(w, 0o755)
+    b("key:cmd+s;remotewait;frame")
+    t.check("saved again once it can be", "new.txt" in tree(t, "work"), True)
 
 
 def test_what_is_not_done(t):

@@ -31,7 +31,12 @@ public:
           input_(input) {}
     std::string folder(const Doc& d) const;  // where a file's versions are kept
     u64 written() const;                     // versions written to the local history so far, this session
-    void before_save(Doc& d);                // (the first save this session: the text on disk kept first)
+    // (The first save this session, or one over what another program wrote
+    // (over): the text on disk kept first.)
+    void before_save(Doc& d, bool over = false);
+    // (Another machine's file written over a text there that was not read
+    // here: that text, then what was written.)
+    void saved_over(Doc& d, std::string was, std::string now);
     void saved(Doc& d);                      // (a version kept)
     void tick();                             // (each frame: typed in for a while, a version kept)
     void show();                             // "Show the file's local history"

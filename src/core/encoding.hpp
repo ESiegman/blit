@@ -25,6 +25,10 @@ size_t utf8_stray_bytes(std::string_view s, bool whole);
 // The bytes as UTF-8 (a BOM left out). False if they are not that
 // encoding's (an odd number of bytes in UTF-16, a lone surrogate).
 bool encoding_decode(std::string_view bytes, Encoding e, std::string* utf8);
+// A file's bytes as UTF-8 text, in whatever encoding they are found to be
+// (like: the one the file was read in before, for what the bytes alone do
+// not say). Bytes that are none of them come as they are.
+std::string encoding_text(std::string_view bytes, Encoding like = Encoding::kUtf8);
 // UTF-8 text in the encoding (its BOM first, for those that have one).
 // *lost: how many characters it has no way to write (Latin-1's past U+00FF,
 // written as "?").

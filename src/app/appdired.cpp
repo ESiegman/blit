@@ -57,10 +57,11 @@ void DiredFeature::open(const std::string& path) {
     read(*d);
 }
 
-// The folder read again (on the worker): its text takes the tab's place, as saved.
+// The folder read again (on the worker): its text takes the tab's place, as
+// saved. (Not typed in meanwhile: what was typed would go with it.)
 void DiredFeature::read(Doc& d) {
     std::shared_ptr<DirEdit> e = d.dired;
-    e->busy = true;
+    e->busy = d.read_only = true;
     ++busy_;
     const u64 id = d.id;
     session_.copy_thread([this, e, id](std::stop_token stop) {
@@ -71,6 +72,7 @@ void DiredFeature::read(Doc& d) {
             e->busy = false;
             Doc* t = docs_.find_doc(id);
             if (!t) return;
+            t->read_only = false;
             Editor& ed = t->ed;
             const u64 line = ed.buf.line_of(std::min(ed.cursor(), ed.buf.size()));
             ed.open_bytes({}, text);
@@ -106,7 +108,7 @@ bool DiredFeature::apply(Doc& d) {
     if (ops.size() > kNamed) what += "and " + std::to_string(ops.size() - kNamed) + " more\n";
     if (!status_.confirm(what + "\nin " + e.dir + "?", ops.size() == 1 ? "Do it" : "Do them")) return false;
     std::shared_ptr<DirEdit> held = d.dired;
-    held->busy = true;
+    held->busy = d.read_only = true;  // (not typed in until it is done)
     ++busy_;
     const u64 id = d.id;
     // (All of it or none, as one change to files: the renames and what is
@@ -130,7 +132,10 @@ bool DiredFeature::apply(Doc& d) {
             if (!ok) status_.notify("Nothing done, as " + std::to_string(failed.size()) + (failed.size() == 1 ? " cannot be: " : " of them cannot be: ") + session_.files_said(failed), 2);
             else status_.notify(total == 1 ? std::string("Done") : "All " + std::to_string(total) + " done");
             if (ok) session_.files_undo_keep(FilesUndo{std::move(tx), {}, {}});
-            if (Doc* t = docs_.find_doc(id)) read(*t);  // (as it is now: what was done, and the rest of the edit gone)
+            if (Doc* t = docs_.find_doc(id)) {
+                if (ok) read(*t);  // (as it is now)
+                else t->read_only = false, status_.redraw();  // (nothing was done: what was typed stays, to be put right and saved again)
+            }
             if (!moved.empty()) refactors_.files_moved(std::move(moved));  // (the #includes and imports that named them follow, once asked)
         });
     });

@@ -1573,7 +1573,8 @@ the [binary inspector](binaries.md#hex), where `e` opens them here), a row of 16
 and the same bytes as text (a `.` for one that is not printable). The hex
 digits can be typed over, with every key of the editor and Vim (`r`, `R`,
 `.`); Cmd+S writes the bytes back, the file's text tab, if open, reading
-them again. The text column is only to be read: a row's bytes are its hex.
+them again. When another program has changed the file since, saving asks first,
+as it does for a text tab. The text column is only to be read: a row's bytes are its hex.
 "Go to an offset in the hex view…" takes an offset as an expression
 (`0x1f40`, `512+16`). "Lay a C struct over the bytes…" takes a struct's
 name, looked for in the open files and then in the project's sources
@@ -1724,7 +1725,8 @@ An untitled tab (Cmd+N, "New scratch tab", `\f.`, `:Scratch`) with text in
 it is kept when blit quits, without asking whether to save it, and is back
 at the next start, as it was. Closing the tab, and saying not to save it,
 is what lets it go. They are kept in blit's data folder
-(`~/.local/share/blit/scratch`), up to 16 MB each;
+(`~/.local/share/blit/scratch`), up to 16 MB each, and while blit runs
+as any [unsaved text](editing.md#unsaved-snapshots) is, for a crash;
 `blit.opt.editor.keep_scratch = false` asks about them at quit as about any
 other unsaved tab.
 
