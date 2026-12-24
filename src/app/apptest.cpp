@@ -6,9 +6,9 @@
 // again, or all. A mark beside each test where it is defined, in its
 // last result's colour, runs it when clicked; a CTest test can be debugged,
 // and a pytest test (debugpy running pytest on it, with the project's Python).
-// HDL tests too: an .sby file's tasks (formal runs, formal.hpp), whose
-// failed properties are problems and whose counterexample opens in a wave
-// tab; and those of the runners run as shell commands (tests.hpp: VUnit's,
+// HDL tests too: an .sby file's tasks and an .eqy file's equivalence check
+// (formal runs, formal.hpp), whose failed properties are problems and whose
+// counterexample opens in a wave tab; and those of the runners run as shell commands (tests.hpp: VUnit's,
 // SVUnit's, init.lua's), whose waves are the dumps their run wrote. Hardware
 // tests (*.hw.lua), once for each board: apptesthw.cpp runs those. And a
 // compiler's suites (lit with FileCheck, DejaGnu: a TestAdapter with a
@@ -76,6 +76,7 @@
 #include "textbox.hpp"
 #include "wake.hpp"
 #include "wavetabs.hpp"
+#include "waveview.hpp"
 
 namespace blit {
 
@@ -408,11 +409,15 @@ struct TestsFeature::TestUi {
     u64 term = 0;
     std::vector<std::pair<std::string, std::string>> reports;  // (each with the build folder it is CTest's for; pytest's: none; a runner's: hdl_of)
     std::vector<std::string> keep;  // (of those, the reports a runner writes itself, in its folder: not taken away)
-    // The formal runs it runs: each task's test and the folder sby writes it in.
+    // The formal runs it runs: each task's test, the folder its tool writes it in, and the tool.
     struct FormalRun {
         std::string id, workdir;
+        const FormalTool* tool = nullptr;
     };
     std::vector<FormalRun> formal;
+    // The traces of the tests that have several (an equivalence check's
+    // partitions that differ), by the test's id: what each is of, and its path.
+    std::unordered_map<std::string, std::vector<std::pair<std::string, std::string>>> traces;
     u64 suite_problems = 0;  // (and its group for where Vitest's and Jest's tests failed)
     u64 check_problems = 0;   // (and for compilers' test suites' failed checks)
     u64 formal_problems = 0;  // (the Problems tab's group for their failed properties)
@@ -484,6 +489,7 @@ struct TestsFeature::TestUi {
         std::vector<std::vector<TestOutcome>> junit;
         std::vector<std::vector<JsOutcome>> suites;  // (beside junit: a report of a language's own runner)
         std::vector<std::vector<std::pair<std::string, FileCoverage>>> coverage;
+        std::vector<SbyOutcome> formal;  // (each formal run's)
     };
     std::shared_ptr<Parsed> parsed;
     // On another machine: the build folders' CMakeCache.txt, read there
@@ -789,7 +795,7 @@ void TestsFeature::find(bool built) {
             said = out.substr(out.find_last_of('\n') + 1);  // (npos + 1: all of it)
         }
         // HDL tests: in the folder and the folders in it (not a build's, nor
-        // a formal run's own folder, which has a copy of its .sby).
+        // a formal run's own folder, which has a copy of its file).
         std::vector<std::string> folders{root};
         for (const FsEntry& e : fs_list(root))
             if (e.dir && !e.name.starts_with('.') && e.name != "node_modules" && !e.name.starts_with("build") && !e.name.starts_with("cmake-build")) folders.push_back(root + "/" + e.name);
@@ -797,19 +803,20 @@ void TestsFeature::find(bool built) {
         std::string runner_said;  // (a runner found whose list said nothing: its last line)
         for (const std::string& d : folders) {
             const std::vector<FsEntry> here = fs_list(d);
-            const bool sby_own = std::ranges::any_of(here, [](const FsEntry& e) { return !e.dir && e.name == "logfile.txt"; });
+            const bool formal_own = std::ranges::any_of(here, [](const FsEntry& e) { return !e.dir && e.name == "logfile.txt"; });
             const std::string rel = d == root ? std::string() : d.substr(root.size() + 1);
             for (const FsEntry& e : here) {
-                if (e.dir || !e.name.ends_with(".sby") || (sby_own && e.name == "config.sby")) continue;
+                const FormalTool* const tool = e.dir ? nullptr : formal_tool(e.name);
+                if (!tool || (formal_own && e.name == "config" + std::string(tool->ends))) continue;
                 std::string text;
                 if (!fs_read(d + "/" + e.name, &text, 1u << 20)) continue;
-                const SbyFile sf = sby_read(text);
+                const SbyFile sf = tool->read(text);
                 const std::string file = rel.empty() ? e.name : rel + "/" + e.name;
                 for (const std::string& task : sf.tasks.empty() ? std::vector<std::string>{std::string()} : sf.tasks) {
                     TestCase t;
                     t.runner = TestCase::kFormal;
                     t.id = file + (task.empty() ? "" : ":" + task);
-                    t.name = task.empty() ? e.name.substr(0, e.name.size() - 4) : task;
+                    t.name = task.empty() ? e.name.substr(0, e.name.size() - tool->ends.size()) : task;
                     t.group = file;
                     t.dir = d;
                     t.cwd = e.name;
@@ -979,11 +986,13 @@ void TestsFeature::find(bool built) {
         if (no_ctest) said = not_installed("ctest", host) + (said.empty() ? "" : "; " + said);
         if (no_ctest) f.missing = not_installed("ctest", host) + ", so CTest's tests are not listed";
         if (!js_missing.empty()) f.missing += (f.missing.empty() ? "" : "; ") + js_missing, said += (said.empty() ? "" : "; ") + js_missing;
-        // (Formal runs listed without sby to run them: said above them, before a run fails them all.)
-        if (std::ranges::any_of(f.tests, [](const TestCase& t) { return t.runner == TestCase::kFormal; })) {
+        // (Formal runs listed without the tool to run them: said above them, before a run fails them all.)
+        for (const FormalTool& tool : formal_tools()) {
+            if (std::ranges::none_of(f.tests, [&](const TestCase& t) { return t.runner == TestCase::kFormal && formal_tool(t.cwd) == &tool; })) continue;
             std::string out;
-            if (!fs_run(root, exports + "command -v sby >/dev/null 2>&1 || echo blit-no-sby", &out, 10000) || out.starts_with("blit-no-sby"))
-                f.missing += (f.missing.empty() ? "" : "; ") + not_installed("sby", host) + ": the formal runs cannot run (YosysHQ's OSS CAD Suite has it)";
+            const std::string program(tool.program);
+            if (!fs_run(root, exports + "command -v " + program + " >/dev/null 2>&1 || echo blit-no-" + program, &out, 10000) || out.starts_with("blit-no-"))
+                f.missing += (f.missing.empty() ? "" : "; ") + not_installed(program, host) + ": " + std::string(tool.what) + " cannot run (YosysHQ's OSS CAD Suite has it)";
         }
         // (A folder of HDL: its runners named, not C's and Python's.)
         const bool hdl = std::ranges::any_of(folders, [](const std::string& d) {
@@ -1534,20 +1543,25 @@ void TestsFeature::run(const std::vector<size_t>& which, bool coverage, const st
         else if (!whole.empty()) add(whole, {});
         if (!part.empty()) add(part, js_names_pattern(names));
     }
-    // Formal runs: each .sby file's tasks chosen, in one sby run in its folder.
-    std::vector<std::pair<std::string, std::string>> sby;  // (folder, file)
+    // Formal runs: each file's tasks chosen, in one run of its tool in its folder.
+    std::vector<std::pair<std::string, std::string>> formal;  // (folder, file)
     for (const size_t i : pick)
-        if (const TestCase& t = u.tests[i]; t.runner == TestCase::kFormal && std::ranges::find(sby, std::pair{t.dir, t.cwd}) == sby.end()) sby.emplace_back(t.dir, t.cwd);
-    for (const auto& [d, file] : sby) {
-        std::string tasks;
+        if (const TestCase& t = u.tests[i]; t.runner == TestCase::kFormal && std::ranges::find(formal, std::pair{t.dir, t.cwd}) == formal.end()) formal.emplace_back(t.dir, t.cwd);
+    for (const auto& [d, file] : formal) {
+        const FormalTool* const tool = formal_tool(file);
+        if (!tool) continue;
+        std::string tasks, last;  // (last: what says how the last run went)
         for (const size_t i : pick)
             if (TestCase& t = u.tests[i]; t.runner == TestCase::kFormal && t.dir == d && t.cwd == file) {
                 const std::string task = t.id.find(':') == std::string::npos ? std::string() : t.id.substr(t.id.rfind(':') + 1);
                 if (!task.empty()) tasks += " " + sh_word(task);
-                u.formal.push_back({t.id, d + "/" + sby_workdir(file, task)});
+                const std::string work = tool->workdir(file, task);
+                for (const std::string& r : tool->results) last += " " + sh_word(work + "/" + r);
+                u.formal.push_back({t.id, d + "/" + work, tool});
                 t.waves.clear();
+                u.traces.erase(t.id);
             }
-        parts.push_back("(cd " + here(d) + " && " + env + "sby -f " + sh_word(file) + tasks + ")");
+        parts.push_back("(cd " + here(d) + " && rm -f" + last + " && " + env + std::string(tool->program) + " -f " + sh_word(file) + tasks + ")");
     }
     if (!u.formal.empty()) build_.forget_problems(u.formal_problems);
     u.started = now_seconds();
@@ -1773,15 +1787,11 @@ void TestsFeature::ended(u64 doc) {
         u64 most = 0;
         bool remove = true;  // (blit's own, written for the run: taken away once read)
     };
-    std::vector<Read> paths;  // (the reports', then the coverage reports', then the formal runs' status and log, with how large each may be)
+    std::vector<Read> paths;  // (the reports', then the coverage reports', with how large each may be)
     for (const auto& [r, of] : u.reports) paths.push_back({r, 512u << 20, std::ranges::find(u.keep, r) == u.keep.end()});
     for (const TestUi::CovReport& r : u.cov_reports) paths.push_back({r.path, 256u << 20});
     for (const TestUi::CovReport& r : u.cov_reports)  // (beside gcov's: which gcov it was, if LLVM's, which cannot be read)
         if (r.kind == 'j') paths.push_back({r.path + ".llvm", 4096});
-    for (const TestUi::FormalRun& f : u.formal) {
-        paths.push_back({f.workdir + "/status", 4096, false});
-        paths.push_back({f.workdir + "/logfile.txt", 8u << 20, false});
-    }
     if (!u.fixture_file.empty()) paths.push_back({u.fixture_file, 64u << 20});
     if (!u.hypo_file.empty()) paths.push_back({u.hypo_file, 256u << 20, false});  // (last: Hypothesis's, kept)
     // (A program that says how to replay its failing cases once, as it ends:
@@ -1804,7 +1814,8 @@ void TestsFeature::ended(u64 doc) {
         const auto t = std::ranges::find_if(u.tests, [&](const TestCase& c) { return c.adapter && report_is(c, of); });
         readers.push_back(t == u.tests.end() ? nullptr : t->adapter);
     }
-    auto parse = [covs, nreports, own, readers](const std::vector<std::string>& texts) {
+    // (A formal run's files are read there too: which, its tool's reader knows once it has read the first.)
+    auto parse = [covs, nreports, own, readers, formal = u.formal](const std::vector<std::string>& texts) {
         auto parsed = std::make_shared<TestUi::Parsed>();
         for (size_t i = 0; i < nreports && i < texts.size(); ++i) {
             parsed->suites.emplace_back();
@@ -1820,6 +1831,12 @@ void TestsFeature::ended(u64 doc) {
                                        : kind == 't' ? parse_gcov_text(text, dir)
                                                      : parse_gcov_json(text, dir));
         }
+        for (const TestUi::FormalRun& f : formal)
+            parsed->formal.push_back(f.tool->outcome(f.workdir, [](const std::string& path, u64 most) {
+                std::string text;
+                if (!fs_read(path, &text, most)) text.clear();
+                return text;
+            }));
         return parsed;
     };
     ++u.reading;
@@ -1890,7 +1907,7 @@ void TestsFeature::take_run(std::vector<std::string> texts) {
     std::string uncollected;  // (the first module pytest could not collect, and why: the run stopped there)
     u32 more = 0;
     size_t k = 0;
-    texts.resize(u.reports.size() + u.cov_reports.size() + std::ranges::count(u.cov_reports, 'j', &TestUi::CovReport::kind) + 2 * u.formal.size());
+    texts.resize(u.reports.size() + u.cov_reports.size() + std::ranges::count(u.cov_reports, 'j', &TestUi::CovReport::kind));
     const std::shared_ptr<TestUi::Parsed> parsed = std::exchange(u.parsed, nullptr);
     // (The tests by the name a report gives each, once: an outcome is
     // looked up, not matched against every test. pytest's, whose report
@@ -2021,28 +2038,29 @@ void TestsFeature::take_run(std::vector<std::string> texts) {
     if (more) uncollected += " (and " + std::to_string(more) + " more)";
     // Formal runs: how each task went, its failed properties problems, its counterexample kept for its waves.
     if (!u.formal.empty()) {
-        const size_t at = texts.size() - 2 * u.formal.size();
         std::vector<BuildProblem> problems;
         for (size_t i = 0; i < u.formal.size(); ++i) {
-            const SbyOutcome o = sby_outcome(texts[at + 2 * i], texts[at + 2 * i + 1]);
+            const SbyOutcome o = parsed && i < parsed->formal.size() ? parsed->formal[i] : SbyOutcome{};
+            const std::string program(u.formal[i].tool->program);
             const auto t = std::ranges::find_if(u.tests, [&](const TestCase& c) { return c.runner == TestCase::kFormal && c.id == u.formal[i].id; });
             if (t == u.tests.end()) continue;
             t->result = o.status.empty() ? TestCase::kFailed : o.result;
-            t->message = o.status.empty() ? "sby wrote no status (installed? its output says)" : o.message;
+            t->message = o.status.empty() ? program + " wrote no status (installed? its output says)" : o.message;
             t->seconds = 0;
             passed += t->result == TestCase::kPassed;
             failed += t->result == TestCase::kFailed;
             const std::string& work = u.formal[i].workdir;
             const std::string leaf = work.substr(work.rfind('/') + 1);
-            if (!o.traces.empty()) {
-                const std::string& tr = o.traces.front();  // (the log's: from where sby ran, or from the task's folder)
-                t->waves = tr.starts_with('/') ? tr : tr.starts_with(leaf + "/") ? t->dir + "/" + tr : work + "/" + tr;
-            }
+            // (The log's: from where the tool ran, or from the task's folder.)
+            auto trace = [&](const std::string& tr) { return tr.starts_with('/') ? tr : tr.starts_with(leaf + "/") ? t->dir + "/" + tr : work + "/" + tr; };
+            if (!o.traces.empty()) t->waves = trace(o.traces.front());
+            if (o.trace_names.size() > 1)
+                for (size_t n = 0; n < o.traces.size() && n < o.trace_names.size(); ++n) u.traces[t->id].emplace_back(o.trace_names[n], trace(o.traces[n]));
             bool named = false;
             for (const SbyProperty& p : o.failed) {
                 if (p.cover) continue;
                 BuildProblem b;
-                // (Where the file is: as [files] names it, else beside the .sby.)
+                // (Where the file is: as [files] names it, else beside the tool's file.)
                 b.path = p.file.starts_with('/') ? p.file : t->dir + "/" + p.file;
                 for (const std::string& f : t->command)
                     if (f == p.file || f.ends_with("/" + p.file)) b.path = f.starts_with('/') ? f : t->dir + "/" + f;
@@ -2054,9 +2072,9 @@ void TestsFeature::take_run(std::vector<std::string> texts) {
                 }
                 b.line = std::max(1u, p.line);
                 b.col = p.col;
-                if (!named && !t->waves.empty()) hdl_tools_.counterexample(t->waves, b.path, b.line), named = true;  // (the counterexample's property: "Explain the failed assertion")
-                b.message = "Assertion failed" + (p.name.empty() || p.name.starts_with('$') ? std::string() : ": " + p.name) + (p.step >= 0 ? " in step " + std::to_string(p.step) : "") + " (" + t->group + " " + t->name + ")";
-                b.code = "sby";
+                if (!named && p.said.empty() && !t->waves.empty()) hdl_tools_.counterexample(t->waves, b.path, b.line), named = true;  // (the counterexample's property: "Explain the failed assertion")
+                b.message = !p.said.empty() ? p.said + " (" + t->group + ")" : "Assertion failed" + (p.name.empty() || p.name.starts_with('$') ? std::string() : ": " + p.name) + (p.step >= 0 ? " in step " + std::to_string(p.step) : "") + " (" + t->group + " " + t->name + ")";
+                b.code = program;
                 problems.push_back(std::move(b));
             }
         }
@@ -2663,7 +2681,7 @@ void TestsFeature::saved(const std::string& path) {
     hardware_->saved();
     // (A file that makes tests saved here: they are found again.)
     if (const std::string name = path.substr(path.rfind('/') + 1);
-        !u.root.empty() && path.starts_with(u.root + "/") && (name.ends_with(".sby") || name.ends_with("_unit_test.sv") || name.ends_with(kHwTestEnds) || (u.tests.empty() && name.starts_with("test_") && name.ends_with(".py")))) {
+        !u.root.empty() && path.starts_with(u.root + "/") && (formal_tool(name) || name.ends_with("_unit_test.sv") || name.ends_with(kHwTestEnds) || (u.tests.empty() && name.starts_with("test_") && name.ends_with(".py")))) {
         if (!u.running) find();
         return;
     }
@@ -3299,7 +3317,7 @@ void TestsFeature::panel_draw(TextBox& box, bool focused) {
     for (size_t i = 0; i < u.tests.size(); ++i) {
         const TestCase& t = u.tests[i];
         if (u.rows.empty() || u.tests[i - 1].group != t.group || u.tests[i - 1].runner != t.runner) {
-            u.rows.push_back({-1, t.group + (t.runner == TestCase::kCTest ? " (CTest)" : t.runner == TestCase::kPytest ? " (pytest)" : t.runner == TestCase::kFormal ? " (sby)" : t.runner == TestCase::kFramework || t.runner == TestCase::kSuite ? " (" + t.framework + ")" : ""), 0});
+            u.rows.push_back({-1, t.group + (t.runner == TestCase::kCTest ? " (CTest)" : t.runner == TestCase::kPytest ? " (pytest)" : t.runner == TestCase::kFormal && formal_tool(t.cwd) ? " (" + std::string(formal_tool(t.cwd)->program) + ")" : t.runner == TestCase::kFramework || t.runner == TestCase::kSuite ? " (" + t.framework + ")" : ""), 0});
             open.clear();
             heads.assign(1, u.rows.size() - 1);
             closed = t.adapter && t.adapter->suite && u.shut.contains(u.rows.back().group);
@@ -3613,7 +3631,8 @@ void TestsFeature::tests_changed() {
 }
 
 // A test's waves: its counterexample (a formal run's), the cursor at its
-// end, the step that failed; else the dump its last run wrote, under the
+// end, the step that failed, or what its tool says a trace shows first (one
+// chosen, where the run left several); else the dump its last run wrote, under the
 // folder it ran in (one whose path names the test first: VUnit's own
 // folder for each test).
 void TestsFeature::waves(size_t i) {
@@ -3621,8 +3640,22 @@ void TestsFeature::waves(size_t i) {
     if (i >= u.tests.size()) return;
     const TestCase& t = u.tests[i];
     if (!t.waves.empty()) {
-        panels_.show_waves(t.waves, true, true);
-        if (docs_.front_doc() && docs_.front_doc()->wave) WaveTabs::cursor_to_end(*docs_.front_doc()->wave);
+        auto show = [this, tool = formal_tool(t.cwd)](const std::string& path) {
+            panels_.show_waves(path, true, true);
+            Doc* const d = docs_.front_doc();
+            if (!d || !d->wave) return;
+            if (tool && tool->first) hdl_tools_.wave_first_rows(*d->wave, tool->first);
+            else WaveTabs::cursor_to_end(*d->wave);
+        };
+        if (const auto many = u.traces.find(t.id); many != u.traces.end()) {
+            std::vector<std::string> items;
+            for (const auto& [name, path] : many->second) items.push_back(name);
+            status_.choose("Which difference of " + t.name + "?", std::move(items), [show, traces = many->second](int k) {
+                if (k >= 0 && static_cast<size_t>(k) < traces.size()) show(traces[static_cast<size_t>(k)].second);
+            });
+            return;
+        }
+        show(t.waves);
         return;
     }
     if (t.runner == TestCase::kFormal) return status_.notify(t.result == TestCase::kPassed ? "Passed: no counterexample" : "No counterexample: " + t.name + (t.result == TestCase::kNotRun ? " has not run" : " wrote no trace"));
@@ -3713,6 +3746,7 @@ std::string TestsFeature::dump(const std::string& how) {
         if (t.group != group) out += (out.empty() ? "" : " | ") + (group = t.group) + ":";
         const char* mark = t.result == TestCase::kPassed ? "+" : t.result == TestCase::kFailed ? "x" : t.result == TestCase::kSkipped ? "-" : ".";
         out += std::string(" ") + mark + t.name;
+        if (how == "said" && !t.message.empty()) out += " (" + t.message + ")";
     }
     if (!u.missing.empty()) out = u.missing + " | " + out;
     return here.empty() ? out : out + " | here:" + here;

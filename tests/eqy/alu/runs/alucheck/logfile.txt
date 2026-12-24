@@ -1,0 +1,25 @@
+EQY 12:50:52 [alucheck] read_gold: starting process "yosys -ql alucheck/gold.log alucheck/gold.ys"
+EQY 12:50:52 [alucheck] read_gold: finished (returncode=0)
+EQY 12:50:52 [alucheck] read_gate: starting process "yosys -ql alucheck/gate.log alucheck/gate.ys"
+EQY 12:50:52 [alucheck] read_gate: finished (returncode=0)
+EQY 12:50:52 [alucheck] combine: starting process "yosys -ql alucheck/combine.log alucheck/combine.ys"
+EQY 12:50:52 [alucheck] combine: finished (returncode=0)
+EQY 12:50:52 [alucheck] partition: starting process "cd alucheck; yosys -ql partition.log partition.ys"
+EQY 12:50:52 [alucheck] partition: finished (returncode=0)
+EQY 12:50:52 [alucheck] run: starting process "make -C alucheck -f strategies.mk"
+EQY 12:50:52 [alucheck] run: make: Entering directory '/proj/alucheck'
+EQY 12:50:52 [alucheck] run: Running strategy 'sat' on 'alu.y'..
+EQY 12:50:52 [alucheck] run: Could not prove equivalence of partition 'alu.y' using strategy 'sat'
+EQY 12:50:52 [alucheck] run: Running strategy 'sat' on 'alu.zero'..
+EQY 12:50:52 [alucheck] run: Proved equivalence of partition 'alu.zero' using strategy 'sat'
+EQY 12:50:52 [alucheck] run: make -f strategies.mk summary
+EQY 12:50:52 [alucheck] run: make[1]: Entering directory '/proj/alucheck'
+EQY 12:50:52 [alucheck] run: make[1]: Leaving directory '/proj/alucheck'
+EQY 12:50:52 [alucheck] run: make: Leaving directory '/proj/alucheck'
+EQY 12:50:52 [alucheck] run: finished (returncode=0)
+EQY 12:50:52 [alucheck] Successfully proved equivalence of partition alu.zero
+EQY 12:50:52 [alucheck] Warning: Failed to prove equivalence for 1/2 partitions:
+EQY 12:50:52 [alucheck] Failed to prove equivalence of partition alu.y
+EQY 12:50:52 [alucheck] summary: Elapsed clock time [H:MM:SS (secs)]: 0:00:00 (0)
+EQY 12:50:52 [alucheck] summary: Elapsed process time [H:MM:SS (secs)]: 0:00:00 (0)
+EQY 12:50:52 [alucheck] DONE (FAIL, rc=2)

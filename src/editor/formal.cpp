@@ -1,5 +1,7 @@
 #include "formal.hpp"
+#include "eqycheck.hpp"
 #include "strutil.hpp"
+#include "waveview.hpp"
 
 #include <algorithm>
 #include <cctype>
@@ -178,6 +180,21 @@ SbyOutcome sby_outcome(std::string_view status, std::string_view log) {
     }
     // (A cover task passes with every cover reached; the steps are said all the same.)
     return o;
+}
+
+std::span<const FormalTool> formal_tools() {
+    static const std::vector<FormalTool> kTools{
+        {".sby", "sby", "the formal runs", sby_read, sby_workdir, {"status", "logfile.txt"},
+         [](const std::string& work, const FormalRead& read) { return sby_outcome(read(work + "/status", 4096), read(work + "/logfile.txt", 8u << 20)); }, nullptr},
+        {".eqy", "eqy", "the equivalence checks", [](std::string_view) { return SbyFile{}; }, eqy_workdir, {"logfile.txt"}, eqy_outcome, eqy_difference},
+    };
+    return kTools;
+}
+
+const FormalTool* formal_tool(std::string_view file) {
+    for (const FormalTool& t : formal_tools())
+        if (file.ends_with(t.ends)) return &t;
+    return nullptr;
 }
 
 }  // namespace blit

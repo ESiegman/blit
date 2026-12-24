@@ -38,6 +38,9 @@ std::string number(double v, int places) {
     return b;
 }
 
+// (An FPGA's power is told to the milliwatt; a small design's cells take less in all.)
+int places_of(const TrendMetric& m, double v) { return m.unit == "W" && std::fabs(v) < 0.01 ? 6 : 3; }
+
 // With its sign, always.
 std::string signed_number(double v, int places) {
     char b[48];
@@ -308,12 +311,12 @@ std::string trend_value(const TrendMetric& m, double v) {
     if (m.resource) return use_words(v);
     if (m.unit == "ns") return signed_number(v, 3) + " ns";
     if (m.unit == "MHz") return number(v, 1) + " MHz";
-    return number(v, 3) + " " + m.unit;
+    return number(v, places_of(m, v)) + " " + m.unit;
 }
 
 std::string trend_change(const TrendMetric& m, double before, double now) {
     const double by = now - before;
-    std::string s = m.resource ? use_change(by) : signed_number(by, m.unit == "MHz" ? 1 : 3);
+    std::string s = m.resource ? use_change(by) : signed_number(by, m.unit == "MHz" ? 1 : places_of(m, std::max(std::fabs(before), std::fabs(now))));
     if (before != 0 && m.unit != "ns") s += " (" + signed_number(100 * by / std::fabs(before), 1) + "%)";
     return s;
 }

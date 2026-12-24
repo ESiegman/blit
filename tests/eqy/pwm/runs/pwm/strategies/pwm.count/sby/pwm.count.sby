@@ -1,0 +1,21 @@
+[options]
+mode prove
+depth 5
+expect pass,fail,unknown,timeout
+
+
+[engines]
+smtbmc z3
+
+[script]
+verilog_defaults -add -D CHECK_OUTPUTS
+read_verilog -sv ../../../../../partitions/pwm.count.sv
+read_rtlil ../../../../../partitions/pwm.count.il
+hierarchy -top miter; proc
+
+async2sync
+formalff -clk2ff -ff2anyinit gate.pwm.count
+setundef -anyseq gate.pwm.count
+flatten -wb; dffunmap; opt_expr -keepdc -undriven; opt_clean
+xprop -formal -split-ports -assume-def-inputs miter
+

@@ -21,6 +21,8 @@ struct Doc;
 struct TclEvent;
 struct HdlIndex;
 struct FileList;
+struct Wave;
+struct WaveFirst;
 struct WaveView;
 struct SimConfig;
 struct SimConfigs;
@@ -140,6 +142,8 @@ public:
     virtual void wave_names_again() = 0;
     // A decoder's line given to a dump that has none and no view kept.
     virtual void wave_first_decoder(WaveView& v, const std::string& line) = 0;
+    // What is found in the dump shown first, once it is read (WaveTabs::first_rows).
+    virtual void wave_first_rows(WaveView& v, std::function<WaveFirst(const Wave&)> first) = 0;
     // What the run that wrote `dump` said: its setup and hold violations, if
     // it has any, marked on it where it is open.
     virtual void wave_timing_log(const std::string& dump, const std::string& text) = 0;

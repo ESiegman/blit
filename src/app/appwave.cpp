@@ -244,6 +244,10 @@ void App::wave_first_decoder(WaveView& v, const std::string& line) {
     if (waves_) waves_->tabs.first_decoder(v, line);
 }
 
+void App::wave_first_rows(WaveView& v, std::function<WaveFirst(const Wave&)> first) {
+    if (waves_) waves_->tabs.first_rows(v, std::move(first));
+}
+
 // (A run with none leaves a dump that has no such row as it is; one that has, its row emptied.)
 void App::wave_timing_log(const std::string& dump, const std::string& text) {
     bool any = false;

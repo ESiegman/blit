@@ -1,6 +1,7 @@
 #include "fpgaresults.hpp"
 
 #include <algorithm>
+#include <array>
 #include <cctype>
 #include <charconv>
 #include <cmath>
@@ -29,6 +30,37 @@ bool number(std::string_view s, double* out) {
     if (s.empty()) return false;
     const auto [p, ec] = std::from_chars(s.data(), s.data() + s.size(), *out);
     return ec == std::errc() && p == s.data() + s.size();
+}
+
+std::string fmt(const char* f, double v) {
+    char buf[64];
+#pragma GCC diagnostic push
+#pragma GCC diagnostic ignored "-Wformat-nonliteral"  // (f is one of this file's own, each with one double)
+    std::snprintf(buf, sizeof buf, f, v);
+#pragma GCC diagnostic pop
+    return buf;
+}
+
+std::string count(double v) { return fmt("%.0f", v); }
+
+std::string pct(double p) {
+    if (p == 0) return "0%";
+    return fmt(p < 1 ? "%.2f%%" : p < 10 ? "%.1f%%" : "%.0f%%", p);
+}
+
+// The unit a power is said in, and how many of it a watt is: W down to 10
+// mW, as an FPGA's is said, then the one it is a tenth of or more.
+std::pair<const char*, double> power_unit(double watts) {
+    const double w = std::fabs(watts);
+    if (w == 0 || w >= 0.01) return {"W", 1};
+    if (w >= 1e-4) return {"mW", 1e3};
+    if (w >= 1e-7) return {"\xC2\xB5W", 1e6};
+    return {"nW", 1e9};
+}
+
+std::string power_text(double watts) {
+    const auto [unit, times] = power_unit(watts);
+    return fmt("%.3f", watts * times) + " " + unit;
 }
 
 std::vector<std::string_view> lines_of(std::string_view text) {
@@ -264,11 +296,41 @@ std::string vivado_command(const std::vector<std::string_view>& lines) {
     return c.substr(0, c.find(' '));
 }
 
-// report_power's summary: "| Total On-Chip Power (W)  | 0.123 |", and the rest of its key | value rows.
+// "0.071", "<0.001": a table's watts.
+bool watts_cell(std::string_view cell, FpgaPower* p) {
+    p->less = cell.starts_with('<');
+    if (p->less) cell.remove_prefix(1);
+    return number(cell, &p->watts);
+}
+
+// report_power's summary: "| Total On-Chip Power (W)  | 0.123 |", and the
+// rest of its key | value rows; then what each kind of component and each
+// instance has of it ("| On-Chip | Power (W) | Used | ...", "| Name | Power (W) |").
 bool vivado_power(const std::vector<std::string_view>& lines, FpgaResults* r) {
     bool any = false;
+    std::string activity, matched;
+    std::vector<FpgaPower> kinds, instances;
+    std::vector<FpgaPower>* table = nullptr;
     for (const std::string_view l : lines) {
         const std::vector<std::string_view> c = box_cells(l);
+        if (c.size() >= 2 && c[1] == "Power (W)" && (c[0] == "On-Chip" || c[0] == "Name")) {
+            table = c[0] == "Name" ? &instances : &kinds;
+            table->clear();
+            continue;
+        }
+        if (table && !trim(l).starts_with('+')) {
+            FpgaPower p;
+            if (c.size() < 2) {
+                table = nullptr;
+            } else {
+                // (A kind's own kinds are set in under it: they are in its number. The first instance is the whole.)
+                const std::string_view raw = trim(l);
+                const bool under = raw.size() > 2 && raw[1] == ' ' && raw[2] == ' ';
+                if (table == &kinds && (under || c[0] == "Total")) continue;
+                if (watts_cell(c[1], &p)) p.name = std::string(c[0]), table->push_back(std::move(p));
+                continue;
+            }
+        }
         if (c.size() != 2) continue;
         double v = 0;
         const bool n = number(c[1].substr(0, c[1].find_first_of(" *")), &v);
@@ -277,11 +339,79 @@ bool vivado_power(const std::vector<std::string_view>& lines, FpgaResults* r) {
         else if (c[0] == "Device Static (W)" && n) r->device_static = v;
         else if (c[0] == "Junction Temperature (C)" && n) r->junction = v;
         else if (c[0] == "Confidence Level") r->confidence = std::string(c[1]);
+        else if (c[0] == "Simulation Activity File" && c[1] != "---") activity = std::string(c[1]);
+        else if (c[0] == "Design Nets Matched" && c[1] != "NA") {  // ("97%  (34/35)")
+            const size_t open = c[1].find('(');
+            matched = std::string(trim(c[1].substr(0, open))) + (open < c[1].size() ? " " + std::string(c[1].substr(open)) : std::string()) + " of the nets";
+        }
     }
     if (!any) return false;
+    if (!instances.empty()) instances.erase(instances.begin());
+    r->activity = std::move(activity), r->annotated = std::move(matched);
+    r->power_kinds = std::move(kinds), r->power_instances = std::move(instances);
     r->power = true;
     r->tool = "Vivado";
     if (const std::string d = heading_value(lines, "Device"); !d.empty() && r->device.empty()) r->device = d;
+    return true;
+}
+
+// What blit's own script says of the activity a report is worked out with
+// (poweractivity.cpp): "blit: activity of tb/dut in tb.vcd, 0 ps to 125 ns".
+void activity_said(const std::vector<std::string_view>& lines, FpgaResults* r) {
+    constexpr std::string_view kSaid = "blit: activity of ";
+    if (!r->power) return;
+    for (const std::string_view l : lines)
+        if (l.starts_with(kSaid)) r->activity = std::string(trim(l.substr(kSaid.size())));
+}
+
+// OpenSTA's report_power: "Sequential  2.99e-04  3.58e-05  2.96e-10  3.35e-04
+// 46.9%" for each group and the total (internal, switching, leakage,
+// total), then with -highest_power_instances the same four before an
+// instance's name; and report_activity_annotation's "saif  937",
+// "unannotated  0" (pins). Of several reports, the last.
+bool sta_power(const std::vector<std::string_view>& lines, FpgaResults* r) {
+    bool any = false, table = false, instances = false;
+    double had = 0, pins = 0;
+    std::vector<FpgaPower> groups, top;
+    for (const std::string_view l : lines) {
+        const std::vector<std::string_view> w = words_of(l);
+        if (w.size() == 5 && w[0] == "Group" && w[1] == "Internal" && w[4] == "Total") {
+            table = true, instances = false;
+            groups.clear();
+            continue;
+        }
+        if (w.size() == 4 && w[0] == "Internal" && w[1] == "Switching" && w[2] == "Leakage" && w[3] == "Total") {
+            instances = true, table = false;
+            top.clear();
+            continue;
+        }
+        double v[4];
+        auto four = [&](size_t from) {
+            for (size_t i = 0; i < 4; ++i)
+                if (from + i >= w.size() || !number(w[from + i], &v[i])) return false;
+            return true;
+        };
+        if (table && w.size() == 6 && four(1)) {
+            if (w[0] != "Total") {
+                groups.push_back({std::string(w[0]), v[3], false});
+                continue;
+            }
+            r->watts = v[3], r->dynamic = v[0] + v[1], r->device_static = v[2], r->junction = 0;
+            r->confidence.clear();
+            table = false, any = true;
+        } else if (instances && w.size() == 5 && four(0)) {
+            top.push_back({std::string(w[4]), v[3], false});
+        } else if (double n = 0; w.size() == 2 && !table && !instances && number(w[1], &n)) {
+            const bool from = w[0] == "saif" || w[0] == "vcd";
+            if (from) had += n;
+            if (from || w[0] == "unannotated" || w[0] == "input" || w[0] == "user") pins += n;
+        }
+    }
+    if (!any) return false;
+    r->power = true;
+    r->tool = "OpenSTA";
+    r->annotated = had > 0 ? pct(100 * had / pins) + " (" + count(had) + "/" + count(pins) + ") of the pins" : std::string();
+    r->power_kinds = std::move(groups), r->power_instances = std::move(top);
     return true;
 }
 
@@ -585,23 +715,10 @@ bool lattice_timing(const std::vector<std::string_view>& lines, FpgaResults* r) 
 
 // ---------------------------------------------------------------- words
 
-std::string fmt(const char* f, double v) {
-    char buf[64];
-#pragma GCC diagnostic push
-#pragma GCC diagnostic ignored "-Wformat-nonliteral"  // (f is one of this file's own, each with one double)
-    std::snprintf(buf, sizeof buf, f, v);
-#pragma GCC diagnostic pop
-    return buf;
-}
-
 std::string pct_of(const FpgaUse& u) {
     if (u.available <= 0) return {};
-    const double p = 100.0 * u.used / u.available;
-    if (p == 0) return "0%";
-    return fmt(p < 1 ? "%.2f%%" : p < 10 ? "%.1f%%" : "%.0f%%", p);
+    return pct(100.0 * u.used / u.available);
 }
-
-std::string count(double v) { return fmt("%.0f", v); }
 
 // A change, as "+2" or "-0.512" ("" when there is none).
 std::string change(double now, double was, const char* f) {
@@ -676,6 +793,7 @@ std::string_view fpga_tool(std::string_view cmd) {
         if (p == "vivado") return "Vivado";
         if (p == "yosys") return "yosys";
         if (p.starts_with("nextpnr-") || p == "nextpnr") return "nextpnr";
+        if (p == "sta" || p == "opensta") return "OpenSTA";
         if (p == "radiantc") return "Radiant";
         if (p == "diamondc" || p == "pnmainc") return "Diamond";
     }
@@ -708,6 +826,8 @@ bool fpga_results_take(std::string_view name, std::string_view text, FpgaResults
         }
         if (cmd == "report_cdc" || (cmd.empty() && text.find("CDC Report") != std::string_view::npos)) took = vivado_cdc(lines, r) || took;
     }
+    took = sta_power(lines, r) || took;
+    activity_said(lines, r);
     took = nextpnr_log(lines, r) || took;
     took = yosys_stat(lines, r) || took;
     took = lattice_map(lines, r) || took;
@@ -753,9 +873,10 @@ std::string fpga_results_words(const FpgaResults& now, const FpgaResults* before
     }
     if (!use.empty()) parts.push_back(std::move(use));
     if (now.power) {
-        std::string w = fmt("%.3f", now.watts) + " W";
+        const auto [unit, times] = power_unit(now.watts);
+        std::string w = fmt("%.3f", now.watts * times) + " " + unit;
         if (before && before->power)
-            if (const std::string d = change(now.watts, before->power ? before->watts : 0, "%.3f"); !d.empty()) w += " (" + d + ")";
+            if (const std::string d = change(now.watts * times, before->watts * times, "%.3f"); !d.empty()) w += " (" + d + ")";
         parts.push_back(std::move(w));
     }
     // (The checks: their rules broken of the worst severities, counted.)
@@ -849,13 +970,49 @@ std::string fpga_results_markdown(const FpgaResults& now, const FpgaResults* bef
     }
     if (now.power) {
         md += "## Power\n\n";
-        std::vector<std::vector<std::string>> rows{{"", "On-chip (W)", "Dynamic (W)", "Static (W)", "Junction (C)"}};
-        rows.push_back({"Now", fmt("%.3f", now.watts), fmt("%.3f", now.dynamic), fmt("%.3f", now.device_static), fmt("%.1f", now.junction)});
+        if (!now.activity.empty()) {  // ("tb/dut in tb.vcd, 0 ps to 125 ns", or the file alone; the names as code: _ in them is no emphasis)
+            const size_t in = now.activity.find(" in "), file = in == std::string::npos ? 0 : in + 4;
+            const size_t end = std::min(now.activity.find(", ", file), now.activity.size());
+            md += "With the activity of " + (file ? "`" + now.activity.substr(0, in) + "` in " : std::string()) + "`" + now.activity.substr(file, end - file) + "`" + now.activity.substr(end);
+            md += (now.annotated.empty() ? std::string() : ", which had " + now.annotated) + ".\n\n";
+        }
+        const auto [unit, times] = power_unit(now.watts);
+        // (A leakage far under the rest: each said in its own unit.)
+        const bool own = times != 1 && std::ranges::any_of(std::array{now.dynamic, now.device_static}, [&](double w) { return w > 0 && w * times < 0.001; });
+        const std::string in = own ? std::string() : std::string(" (") + unit + ")";
+        auto row = [&](const char* what, auto&& cell) {
+            std::vector<std::string> cells{what, cell(&FpgaResults::watts), cell(&FpgaResults::dynamic), cell(&FpgaResults::device_static)};
+            if (now.junction != 0) cells.push_back(cell(&FpgaResults::junction));
+            return cells;
+        };
+        std::vector<std::vector<std::string>> rows{{"", (now.tool == "Vivado" ? "On-chip" : "Total") + in, "Dynamic" + in, "Static" + in}};
+        if (now.junction != 0) rows[0].push_back("Junction (C)");
+        rows.push_back(row("Now", [&](double FpgaResults::* v) {
+            if (v == &FpgaResults::junction) return fmt("%.1f", now.*v);
+            return own ? power_text(now.*v) : fmt("%.3f", now.*v * times);
+        }));
         if (before && before->power)
-            rows.push_back({"Change", change(now.watts, before->watts, "%.3f"), change(now.dynamic, before->dynamic, "%.3f"), change(now.device_static, before->device_static, "%.3f"),
-                            change(now.junction, before->junction, "%.1f")});
+            rows.push_back(row("Change", [&](double FpgaResults::* v) {
+                if (v == &FpgaResults::junction) return change(now.*v, before->*v, "%.1f");
+                const std::string d = change(now.*v * times, before->*v * times, "%.3f");
+                return own && !d.empty() ? d + " " + unit : d;
+            }));
         md += table(rows) + "\n";
-        if (!now.confidence.empty()) md += "Vivado's confidence in it: " + now.confidence + (now.confidence == "Low" ? " (no switching activity given: a simulation's SAIF makes it better)" : "") + ".\n\n";
+        auto parts = [&](const char* what, const std::vector<FpgaPower>& of, const std::vector<FpgaPower>* was) {
+            std::vector<std::vector<std::string>> t{{what, "Power", "%", "Change"}};
+            for (const FpgaPower& p : of) {
+                if (p.watts == 0) continue;
+                std::string d;
+                if (was)
+                    if (const auto it = std::ranges::find(*was, p.name, &FpgaPower::name); it != was->end() && !p.less && !it->less) d = change(p.watts * times, it->watts * times, "%.3f");
+                t.push_back({std::string_view(what) == "Instance" ? "`" + p.name + "`" : p.name, (p.less ? "<" : "") + power_text(p.watts), p.less || now.watts <= 0 ? std::string() : pct(100 * p.watts / now.watts), d});
+            }
+            if (t.size() > 1) md += table(t) + "\n";
+        };
+        parts("Part", now.power_kinds, before && before->power ? &before->power_kinds : nullptr);
+        parts("Instance", now.power_instances, before && before->power ? &before->power_instances : nullptr);
+        if (!now.confidence.empty())
+            md += "Vivado's confidence in it: " + now.confidence + (now.confidence == "Low" && now.activity.empty() ? " (no switching activity given: \"Estimate power from activity\" gives it a simulation's)" : "") + ".\n\n";
     }
     auto checks = [&](const char* heading, const std::vector<FpgaCheck>& v, bool has, const std::vector<FpgaCheck>* was, const char* none) {
         if (!has) return;
@@ -911,7 +1068,14 @@ std::string fpga_results_json(const FpgaResults& r) {
     w.end_array();
     if (r.power)
         w.key("power").begin_object().key("watts").value(r.watts).key("dynamic").value(r.dynamic).key("static").value(r.device_static).key("junction").value(r.junction)
-            .key("confidence").value(r.confidence).end_object();
+            .key("confidence").value(r.confidence).key("activity").value(r.activity).key("annotated").value(r.annotated);
+    if (r.power)
+        for (const auto& [key, v] : {std::pair{"kinds", &r.power_kinds}, std::pair{"instances", &r.power_instances}}) {
+            w.key(key).begin_array();
+            for (const FpgaPower& p : *v) w.begin_object().key("name").value(p.name).key("watts").value(p.watts).key("less").value(p.less).end_object();
+            w.end_array();
+        }
+    if (r.power) w.end_object();
     for (const auto& [key, v, has] : {std::tuple{"methodology", &r.methodology, r.has_methodology}, std::tuple{"drc", &r.drc, r.has_drc}, std::tuple{"cdc", &r.cdc, r.has_cdc}}) {
         if (!has) continue;
         w.key(key).begin_array();
@@ -951,7 +1115,9 @@ bool fpga_results_parse(std::string_view text, FpgaResults* r) {
     if (const json::Value p = v["power"]; p.is_object()) {
         r->power = true;
         r->watts = p["watts"].number(), r->dynamic = p["dynamic"].number(), r->device_static = p["static"].number(), r->junction = p["junction"].number();
-        r->confidence = std::string(p["confidence"].str());
+        r->confidence = std::string(p["confidence"].str()), r->activity = std::string(p["activity"].str()), r->annotated = std::string(p["annotated"].str());
+        for (const auto& [key, into] : {std::pair{"kinds", &r->power_kinds}, std::pair{"instances", &r->power_instances}})
+            for (const json::Value k : p[key]) into->push_back({std::string(k["name"].str()), k["watts"].number(), k["less"].boolean()});
     }
     for (const auto& [key, out, has] : {std::tuple{"methodology", &r->methodology, &r->has_methodology}, std::tuple{"drc", &r->drc, &r->has_drc}, std::tuple{"cdc", &r->cdc, &r->has_cdc}}) {
         const json::Value a = v[key];

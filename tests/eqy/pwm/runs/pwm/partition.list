@@ -1,0 +1,2 @@
+pwm pwm.out xbits : out[0]
+pwm pwm.count xbits : count[3:0]

@@ -1,0 +1,25 @@
+EQY 12:47:48 [pwmsat] read_gold: starting process "yosys -ql pwmsat/gold.log pwmsat/gold.ys"
+EQY 12:47:48 [pwmsat] read_gold: finished (returncode=0)
+EQY 12:47:48 [pwmsat] read_gate: starting process "yosys -ql pwmsat/gate.log pwmsat/gate.ys"
+EQY 12:47:48 [pwmsat] read_gate: finished (returncode=0)
+EQY 12:47:48 [pwmsat] combine: starting process "yosys -ql pwmsat/combine.log pwmsat/combine.ys"
+EQY 12:47:48 [pwmsat] combine: finished (returncode=0)
+EQY 12:47:48 [pwmsat] partition: starting process "cd pwmsat; yosys -ql partition.log partition.ys"
+EQY 12:47:48 [pwmsat] partition: finished (returncode=0)
+EQY 12:47:48 [pwmsat] run: starting process "make -C pwmsat -f strategies.mk"
+EQY 12:47:48 [pwmsat] run: make: Entering directory '/proj/pwmsat'
+EQY 12:47:48 [pwmsat] run: Running strategy 'sat' on 'pwm.count'..
+EQY 12:47:48 [pwmsat] run: Proved equivalence of partition 'pwm.count' using strategy 'sat'
+EQY 12:47:48 [pwmsat] run: Running strategy 'sat' on 'pwm.out'..
+EQY 12:47:48 [pwmsat] run: Proved equivalence of partition 'pwm.out' using strategy 'sat'
+EQY 12:47:48 [pwmsat] run: make -f strategies.mk summary
+EQY 12:47:48 [pwmsat] run: make[1]: Entering directory '/proj/pwmsat'
+EQY 12:47:48 [pwmsat] run: make[1]: Leaving directory '/proj/pwmsat'
+EQY 12:47:48 [pwmsat] run: make: Leaving directory '/proj/pwmsat'
+EQY 12:47:48 [pwmsat] run: finished (returncode=0)
+EQY 12:47:48 [pwmsat] Successfully proved equivalence of partition pwm.out
+EQY 12:47:48 [pwmsat] Successfully proved equivalence of partition pwm.count
+EQY 12:47:48 [pwmsat] Successfully proved designs equivalent
+EQY 12:47:48 [pwmsat] summary: Elapsed clock time [H:MM:SS (secs)]: 0:00:00 (0)
+EQY 12:47:48 [pwmsat] summary: Elapsed process time [H:MM:SS (secs)]: 0:00:00 (0)
+EQY 12:47:48 [pwmsat] DONE (PASS, rc=0)

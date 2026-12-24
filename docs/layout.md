@@ -373,6 +373,7 @@ the editor (blit), but App: the engines, models and views its features use, the 
 - `embcheck.cpp, embcheck.hpp`: Embedded helpers that know no window (appemb.cpp draws them)
 - `energy.cpp, energy.hpp`: Energy per region (the research notes' B2, after Quanto, Fonseca et al., OSDI 2008)
 - `engine.cpp, engine.hpp`: Engines: programs blit drives for what it shows natively, run with no terminal tab (a probe picker's listing, the Boards view's, `openFPGALoader --scan-usb`,...
+- `eqycheck.cpp, eqycheck.hpp`: Equivalence checks: two versions of a design proved to do the same by EQY (YosysHQ's eqy, an .eqy file: its [gold] design, the one known to be good, its [gat...
 - `espparts.cpp, espparts.hpp`: An ESP32's partition table and NVS (appesp.cpp)
 - `excost.cpp, excost.hpp`: What C++ exceptions add to each function of an object file
 - `farm.cpp, farm.hpp`: A board farm: boards on other machines that several people share, each reserved for a while, its power switched and its console reached through the farm's ow...
@@ -398,7 +399,7 @@ the editor (blit), but App: the engines, models and views its features use, the 
 - `folderopts.cpp, folderopts.hpp`: A folder's own language server settings, read from its .blit/init.lua or .blit/local.lua without running them as blit's scripts are
 - `folds.cpp, folds.hpp`: What is folded in a document
 - `forgeread.cpp, forgeread.hpp`: What the forges answer, read (apppr.cpp, appci.cpp, appissues.cpp and appgitlab.cpp show it)
-- `formal.cpp, formal.hpp`: Formal runs (SymbiYosys's .sby files)
+- `formal.cpp, formal.hpp`: Formal runs (SymbiYosys's .sby files, EQY's .eqy equivalence checks)
 - `forward.cpp, forward.hpp`: A TCP port on another machine reached as one on this machine, as ssh -L reaches one, but over blit's own connection to that machine
 - `forwardspec.cpp, forwardspec.hpp`: What a forward's ports are, read (forward.cpp makes the forwards, appforward.cpp offers them)
 - `fpgahistory.cpp, fpgahistory.hpp`: An FPGA project's builds by commit
@@ -629,6 +630,7 @@ the editor (blit), but App: the engines, models and views its features use, the 
 - `pngwrite.cpp, pngwrite.hpp`: Pixels written as a PNG (a pasted picture that came as a TIFF or a BMP, a diagram saved), and packed the way a PNG packs them, which a PDF's pictures are too...
 - `portrows.cpp, portrows.hpp`: The serial ports of the USB devices plugged in, as a picker lists them ("Open a serial port…", "Device images and updates…").
 - `postfix.cpp, postfix.hpp`: Postfix completion: `expr.if`, `expr.for`, `expr.ret` and the like, typed after an expression and rewritten around it.
+- `poweractivity.cpp, poweractivity.hpp`: Power from a simulation's activity
 - `ppk2.cpp, ppk2.hpp`: A Nordic PPK2 through blit's own helper, blit_ppk2.py (its text is in ppk2.cpp)
 - `precision.cpp, precision.hpp`: Which lines of a program lose precision, and which of its results they spoil, as a checker of floating-point accuracy finds them.
 - `precisionherbgrind.cpp`: Herbgrind's findings read (precision.hpp)
@@ -680,6 +682,7 @@ the editor (blit), but App: the engines, models and views its features use, the 
 - `rtt.cpp, rtt.hpp`: A board's RTT channels, semihosting output and defmt logs (the embedded design's E6)
 - `rulecheck.cpp, rulecheck.hpp`: Code checked against sets of rules
 - `rulewaive.cpp, rulewaive.hpp`: Findings of the rule checks (rulecheck.hpp) that a project accepts, each with its reason
+- `saif.cpp, saif.hpp`: SAIF (Switching Activity Interchange Format, IEEE 1801's annex)
 - `schematic.cpp, schematic.hpp`: A module of a yosys netlist (netlist.hpp) as a schematic
 - `scopetrace.cpp, scopetrace.hpp`: An oscilloscope's traces read over SCPI, by its make's description (instrument.hpp), and written as a wave's dump
 - `scpi.cpp, scpi.hpp`: Bench instruments over SCPI (appscpi.cpp)
@@ -1065,6 +1068,7 @@ the editor (blit): App and its features (app*.cpp, one file per feature), and ma
 - `appplots.cpp, appplots.hpp`: The Plots tab: what Python processes and MATLAB runs blit starts draw, a figure at a time, with data tips and brushing
 - `appplugin.cpp`: What plugins add to the window, and plugins taken out and run again while blit runs.
 - `appplugins.hpp`: What plugins add to the window, and plugins taken out and run again while blit runs (appplugin.cpp)
+- `apppoweract.cpp, apppoweract.hpp`: "Estimate power from activity" (apppoweract.cpp)
 - `appppk2.cpp, appppk2.hpp`: "Record the board's current with a PPK2…", "Stop recording the PPK2" and "Show the energy per region (the PPK2's logic inputs)" (appppk2.cpp)
 - `apppr.cpp, apppr.hpp`: Pull requests, of the server origin is on (forgeserver.hpp)
 - `appprecision.cpp, appprecision.hpp`: "Find the lines that lose precision" (appprecision.cpp, over precision.hpp)

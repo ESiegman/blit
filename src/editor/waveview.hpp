@@ -88,6 +88,14 @@ struct WaveItem {
     std::vector<WaveSignal> members;
 };
 
+// What a dump is first shown with, where what opens it knows (the two
+// designs' signals an equivalence check found to differ): its variables as
+// rows, in order, and the cursor's time.
+struct WaveFirst {
+    std::vector<u32> vars;
+    u64 at = 0;
+};
+
 // A row as the tab shows it: a signal (a group's member, or not), one bit of
 // a bus opened, or a group's heading; or one of the rows under a signal
 // drawn as a plot more than a row tall, which its plot goes on into.
