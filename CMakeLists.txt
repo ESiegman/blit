@@ -1444,6 +1444,13 @@ if(BLIT_DEV)
     src/editor/precisionverrou.cpp src/editor/precisionview.cpp)
   target_link_libraries(blit_precision_test PRIVATE blit_core)
   add_test(NAME precision COMMAND blit_precision_test WORKING_DIRECTORY ${CMAKE_SOURCE_DIR})
+  # Races between the CPU and the GPU: what kernels do read from their code, the
+  # recorder's report and Scabbard's, the wait each pair is missing, a run's files.
+  add_executable(blit_gpurace_test tests/gpurace_test.cpp src/editor/gpurace.cpp src/editor/gpuracerun.cpp src/editor/gpuracescab.cpp src/editor/pgo.cpp)
+  target_link_libraries(blit_gpurace_test PRIVATE blit_core)
+  target_include_directories(blit_gpurace_test PRIVATE ${CMAKE_BINARY_DIR})
+  add_dependencies(blit_gpurace_test blit_embed_lists)
+  add_test(NAME gpuraceparse COMMAND blit_gpurace_test WORKING_DIRECTORY ${CMAKE_SOURCE_DIR})
   # Valgrind's XML read as problems (tests/valgrind_test.cpp).
   add_executable(blit_valgrind_test tests/valgrind_test.cpp src/editor/valgrind.cpp)
   target_link_libraries(blit_valgrind_test PRIVATE blit_core)
@@ -1818,6 +1825,8 @@ if(BLIT_DEV)
     blit_drive_test(hlsschedule)
     # Lines that lose precision: Herbgrind's report and Verrou's runs by a stand-in Valgrind, a bad result followed back, a machine with neither (appprecision.cpp).
     blit_drive_test(precisionlines)
+    # Races between the CPU and the GPU, found in HIP and CUDA programs built by stand-in compilers over the machine's own, and Scabbard's report (appgpurace.cpp).
+    blit_drive_test(gpurace)
     # A memory map made, drawn, changed from its picture, written and linked for Arm and RISC-V; linker scripts read back in and linked the same (appmemmap.cpp).
     blit_drive_test(memmap)
     # JavaScript and TypeScript: a sample project's type error, failing test and breakpoint, by stand-ins and by the real tools.
