@@ -13,6 +13,7 @@
 #include <vector>
 
 #include "ir.hpp"
+#include "irclangast.hpp"
 #include "ircompilers.hpp"
 #include "syntaxtree.hpp"
 
@@ -70,13 +71,6 @@ private:
     u32 line_ = 0;
 };
 
-struct Read {
-    u32 depth = 0;
-    std::string_view kind, before, rest;  // (its line's words before its places, "prev 0x55", and after them)
-    std::string_view id;             // its own address, where it is a node with a place
-    u32 begin = kNone, end = kNone, name = kNone;
-};
-
 // A string or a type in a line, from its quote: past it. (Not looked in for addresses.)
 size_t past_quoted(std::string_view l, size_t i) {
     const char q = l[i++];
@@ -113,10 +107,11 @@ bool in_directive(std::string_view text, u32 at) {
     return first < at && text[first] == '#';
 }
 
-IrShown clang_tree(std::string_view output, std::string_view source, std::string_view text, bool debug) {
-    const SourceCode code(text);
+}  // namespace
+
+std::vector<ClangNode> clang_ast_read(std::string_view output, std::string_view source, const SourceCode& code) {
     Places places(source, code);
-    std::vector<Read> all;
+    std::vector<ClangNode> all;
     size_t top = 0;  // (where the declaration being read starts in `all`, and whether it is of this file)
     bool here = false;
     auto top_done = [&] {
@@ -132,7 +127,7 @@ IrShown clang_tree(std::string_view output, std::string_view source, std::string
         size_t i = 0;
         for (std::string_view two; two = l.substr(std::min(i, l.size()), 2), two == "| " || two == "|-" || two == "`-" || two == "  ";) i += 2;
         if (!i) continue;  // (the file's own node, which every other is under)
-        Read r;
+        ClangNode r;
         r.depth = static_cast<u32>(i / 2 - 1);
         if (!r.depth) top_done();
         size_t to = std::min(l.find(' ', i), l.size());
@@ -146,9 +141,14 @@ IrShown clang_tree(std::string_view output, std::string_view source, std::string
         if (n && l.compare(more, 2, " <") == 0) {
             const std::string_view id = l.substr(i, n);
             size_t p = more + 2;
-            if (places.read(l, &p, &r.begin)) {
+            const auto place = [&](u32* where) {
+                const bool nowhere = l.compare(p, 9, "<invalid ") == 0, there = places.read(l, &p, where);
+                r.away |= there && !nowhere && *where == kNone;
+                return there;
+            };
+            if (place(&r.begin)) {
                 r.end = r.begin;
-                if (l.compare(p, 2, ", ") == 0) places.read(l, &(p += 2), &r.end);
+                if (l.compare(p, 2, ", ") == 0) p += 2, place(&r.end);
                 if (p < l.size() && l[p] == '>') ++p;
                 // (A declaration's name is a place of its own, after the two.)
                 if (size_t q = p + 1; p < l.size() && l[p] == ' ' && places.read(l, &q, &r.name)) p = q;
@@ -163,23 +163,31 @@ IrShown clang_tree(std::string_view output, std::string_view source, std::string
         all.push_back(r);
     }
     top_done();
+    return all;
+}
+
+namespace {
+
+IrShown clang_tree(std::string_view output, std::string_view source, std::string_view text, bool debug) {
+    const SourceCode code(text);
+    const std::vector<ClangNode> all = clang_ast_read(output, source, code);
 
     // The nodes that others name, numbered in the order they come in.
     std::unordered_map<std::string_view, u32> ids;
-    for (const Read& r : all)
+    for (const ClangNode& r : all)
         if (!r.id.empty()) ids.emplace(r.id, 0);
-    for (const Read& r : all)
+    for (const ClangNode& r : all)
         for (const std::string_view part : {r.before, r.rest})
             each_address(part, [](std::string_view) {}, [&](std::string_view a) {
                 if (const auto it = ids.find(a); it != ids.end()) it->second = 1;
             });
     u32 numbered = 0;
-    for (const Read& r : all)
+    for (const ClangNode& r : all)
         if (const auto it = ids.find(r.id); it != ids.end() && it->second) it->second = ++numbered;
 
     std::vector<SyntaxNode> nodes;
     std::vector<std::pair<u32, u32>> above;  // (the piece of the source each depth above is within)
-    for (const Read& r : all) {
+    for (const ClangNode& r : all) {
         SyntaxNode n;
         n.depth = r.depth;
         n.text = std::string(r.kind);

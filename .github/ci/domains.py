@@ -145,9 +145,11 @@ DOMAINS = {
     # Compilers' IRs and syntax trees: what every one's view is made of, an
     # adapter for each (irllvm, irmlir, irgimple, irrtl, irclangast,
     # irgcctree), the names in them gone to, their functions drawn, and the IR
-    # after each of a compiler's passes.
+    # after each of a compiler's passes; C++ written out from those trees, and
+    # why a constraint failed.
     "ir": """ir lineplaces ircompilers irllvm irmlir irgimple irrtl irclangast irgcctree syntaxtree irgraph loopreport appir appirgraph
-        irpasses irpassesllvm irpassesmlir irpassesgcc apppasses""",
+        irpasses irpassesllvm irpassesmlir irpassesgcc apppasses
+        cxxexpand cxxexpandclang cxxexpandgcc cxxshape conceptfail appexpand appconcept""",
     "gpu": """gpukit gpusample gpuwaves hipify isa asm asmtab compute memchart triton slurm appgpu
         appgpukit appisa appasm appmca appmachine appslurm appvalidusage""",
     "perf": """profnames coz pgo profread topdown tfevents rapl omniprobe benchres slowbuild cmdbench cmdbenchrun appcmdbench appcoz apppgo

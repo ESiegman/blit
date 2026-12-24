@@ -402,6 +402,7 @@ bool can_make(const IrAdapter& ir, const std::string& program, std::string_view 
 }  // namespace
 
 std::vector<std::string> ir_look_command(const IrAdapter& ir, const std::vector<std::string>& command) { return look_for({&ir}, command); }
+std::vector<std::string> ir_look_command(const std::vector<const IrAdapter*>& irs, const std::vector<std::string>& command) { return look_for(irs, command); }
 
 std::vector<std::string> ir_look_command(const std::vector<std::string>& command) {
     std::vector<const IrAdapter*> irs;
