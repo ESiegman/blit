@@ -1127,6 +1127,7 @@ struct App::Lent final : AppCore {
     void python_again(bool full) override { app.python().again(full); }
     std::string python_named(const std::string& python, const std::string& root) override { return App::python_named(python, root); }
     void git_commit() override { app.git().command("commit", {}); }
+    void git_checked(bool staged, const std::string& not_done, std::function<void()> go) override { app.git().checked(staged, not_done, std::move(go)); }
     void git_busy(bool more) override { app.git().busy(more); }
     u64 git_gen() override { return app.git().gen(); }
     void results_show(const std::string& title, std::vector<ResultHit> hits) override { app.results_show(title, std::move(hits), nullptr); }

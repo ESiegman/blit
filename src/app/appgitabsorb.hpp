@@ -24,6 +24,7 @@ private:
     struct Ui;
     void fill(int hunk);
     void apply();
+    void apply_checked();  // (once what is staged has been looked at for secrets)
     BufferAccess& docs_;
     PanelHost& panels_;
     Status& status_;

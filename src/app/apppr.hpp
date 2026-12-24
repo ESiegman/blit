@@ -56,6 +56,7 @@ private:
     void comment_menu(size_t i);
     void review(i64 n, const std::string& kind);
     void tab_fill(i64 n, const PrView& v);
+    void pending_send(i64 n);
     i64 here();
     BufferAccess& docs_;
     PanelHost& panels_;

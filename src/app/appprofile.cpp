@@ -2825,15 +2825,7 @@ ProfileFeature::ProfNotes* ProfileFeature::prof_notes(const Doc& d) {
         // (Where each line the profile names is now: none, for one changed.)
         std::vector<GitHunk> changes;
         if (edited) changes = diff_lines(nt.base, line_hashes(text));
-        auto now_at = [&](u64 l) -> i64 {
-            i64 shift = 0;
-            for (const GitHunk& h : changes) {
-                if (l < h.old_line) break;
-                if (l < static_cast<u64>(h.old_line) + h.removed || (h.kind == GitHunk::kModified && l < static_cast<u64>(h.old_line) + std::max(h.removed, 1u))) return -1;
-                shift += static_cast<i64>(h.count) - static_cast<i64>(h.removed);
-            }
-            return static_cast<i64>(l) + shift;
-        };
+        auto now_at = [&](u64 l) { return line_now(changes, l); };
         std::map<u64, std::pair<std::string, u32>> by_line;  // line -> text, ink
         std::map<u64, u64> hits;
         const u64 min_func = p.weight / 500, min_line = p.weight / 200;  // (0.2% and 0.5%)

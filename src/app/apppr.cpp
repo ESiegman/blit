@@ -8,14 +8,18 @@
 #include <cstdlib>
 
 #include <SDL3/SDL.h>
+#include <map>
 #include <memory>
+#include <utility>
 
 #include "apppr.hpp"
 #include "doc.hpp"
 #include "docsaccess.hpp"
+#include "encoding.hpp"
 #include "frame.hpp"
 #include "forgeserver.hpp"
 #include "fsio.hpp"
+#include "git.hpp"
 #include "gitpanel.hpp"
 #include "look.hpp"
 #include "remote.hpp"
@@ -26,9 +30,11 @@ namespace blit {
 struct PrUi {
     std::vector<PrInfo> open;
     i64 number = 0;                  // the one the comments are of
-    // The pending review's line comments, kept until it is sent (of pending_number).
-    std::vector<PrComment> pending;
-    i64 pending_number = 0;
+    std::string root;                // (and its repository)
+    // The pending reviews' line comments, each kept until it is sent: by the
+    // repository and the pull request.
+    std::map<std::pair<std::string, i64>, std::vector<PrComment>> pending;
+    std::string unsaid;  // (what was typed for a line that turned out not to be the pull request's: offered at the next)
     std::vector<PrComment> comments;
     // The notes after the commented lines on show, for each view.
     struct Notes {
@@ -150,6 +156,7 @@ void PrFeature::comments(i64 n, bool show) {
         if (failed(f)) return;
         PrUi& u = *pr_;
         u.number = n;
+        u.root = workspace_.git_root();
         u.comments = all;
         for (PrUi::Notes& v : u.views) v.key[0] = ~0ull;
         status_.redraw();
@@ -296,6 +303,7 @@ namespace blit {
 // pending review's line comments sent as one review) is asked first.
 struct PrTab {
     i64 number = 0;
+    std::string root;  // (its repository)
     std::string base, head;
     struct Row {
         enum : u8 { kNone, kFile, kCheck, kComment } kind = kNone;
@@ -331,6 +339,7 @@ void PrFeature::tab(i64 n) {
             // (its lines' comments kept, as comments() keeps them: threads, and the notes after the lines)
             PrUi& u = *pr_;
             u.number = n;
+            u.root = workspace_.git_root();
             u.comments = g.ok() ? all : std::vector<PrComment>{};
             for (PrUi::Notes& v : u.views) v.key[0] = ~0ull;
             tab_fill(n, view);
@@ -341,6 +350,7 @@ void PrFeature::tab(i64 n) {
 void PrFeature::tab_fill(i64 n, const PrView& v) {
     auto tab = std::make_shared<PrTab>();
     tab->number = n;
+    tab->root = workspace_.git_root();
     tab->base = v.base;
     tab->head = v.head;
     std::string text;
@@ -423,11 +433,11 @@ void PrFeature::tab_fill(i64 n, const PrView& v) {
             if (u.comments[j].reply_to == c.id) one(u.comments[j], j);
     }
     if (!any) put(""), put("(none)");
-    if (!u.pending.empty() && u.pending_number == n) {
+    if (const auto mine = u.pending.find({tab->root, n}); mine != u.pending.end()) {
         put("");
         put("## Pending review");
         put("");
-        for (const PrComment& p : u.pending) {
+        for (const PrComment& p : mine->second) {
             PrTab::Row row;
             row.kind = PrTab::Row::kFile;
             row.path = p.path;
@@ -465,7 +475,7 @@ bool PrFeature::tab_key(const SDL_KeyboardEvent& k) {
         case PrTab::Row::kCheck: forge_.ci_show_run(r.run, "run " + std::to_string(r.run)); break;
         case PrTab::Row::kFile: {
             const std::string pr = "refs/blit/pr/" + std::to_string(t.number);
-            repo_.git_open_view({"diff", "--no-ext-diff", "--src-prefix=a/", "--dst-prefix=b/", "origin/" + t.base + "..." + pr, "--", r.path}, std::string(gitui::name_of(r.path)) + " (#" + std::to_string(t.number) + ")", gitui::kViewOther, r.path);
+            repo_.git_open_view({"diff", "--no-ext-diff", "--src-prefix=a/", "--dst-prefix=b/", "origin/" + t.base + "..." + pr, "--", git_pathspec(r.path)}, std::string(gitui::name_of(r.path)) + " (#" + std::to_string(t.number) + ")", gitui::kViewOther, r.path);
             break;
         }
         case PrTab::Row::kComment:
@@ -476,10 +486,12 @@ bool PrFeature::tab_key(const SDL_KeyboardEvent& k) {
     return true;
 }
 
-// The pull request whose tab is in front (else the last one opened): 0 if none.
+// The pull request whose tab is in front (else the last one opened): 0 if
+// none, or it is of another repository than the one worked in.
 i64 PrFeature::here() {
-    if (docs_.front_doc() && docs_.front_doc()->prtab) return docs_.front_doc()->prtab->number;
-    return pr_ ? pr_->number : 0;
+    const std::string root = workspace_.git_root();
+    if (docs_.front_doc() && docs_.front_doc()->prtab) return docs_.front_doc()->prtab->root == root ? docs_.front_doc()->prtab->number : 0;
+    return pr_ && pr_->root == root ? pr_->number : 0;
 }
 
 // What is told to it from its tab: a comment, a review, a merge (asked first).
@@ -506,43 +518,109 @@ void PrFeature::tell(const std::string& what) {
     }
 }
 
-// A comment on the line the cursor is on, kept for the pull request's pending review.
+// A comment on the line the cursor is on, kept for the pull request's pending
+// review. The server counts lines as the pull request's own files have them,
+// and the file here may be another branch's, or changed since: the line is
+// looked for in the pull request's text (its head, fetched), and one that is
+// not there as it is here is not commented on.
 void PrFeature::pending_add() {
     const i64 n = here();
     if (!n) return status_.notify("No pull request open in a tab", 1);
     Doc& d = *docs_.front_doc();
     const std::string root = workspace_.git_root();
-    const std::string full = full_path(d.ed.path);
-    const std::string rel = root.empty() || d.ed.path.empty() || !full.starts_with(root + "/") ? std::string() : full.substr(root.size() + 1);
+    const std::string rel = d.ed.path.empty() ? std::string() : path_in_repo(root, full_path(d.ed.path));
     if (rel.empty()) return status_.notify("Not a file of the repository", 1);
-    const i64 line = static_cast<i64>(d.ed.buf.line_of(d.ed.cursor())) + 1;
-    status_.ask("Comment on " + rel + ":" + std::to_string(line), {}, [this, n, rel, line](const std::string& text) {
-        if (text.empty()) return;
+    // Asked for while the comment is typed: whichever is last goes on.
+    struct Line {
+        u64 here = 0;
+        i64 there = -1;     // (from 0, in the pull request's file; -1: not there)
+        std::string why;    // (it could not be looked for)
+        std::string text;   // the comment
+        bool looked = false;
+    };
+    auto line = std::make_shared<Line>();
+    line->here = d.ed.buf.line_of(d.ed.cursor());
+    auto add = [this, n, root, rel, line] {
+        if (!line->looked || line->text.empty()) return;
         PrUi& u = *pr_;
-        if (u.pending_number != n) u.pending.clear(), u.pending_number = n;
+        const std::string tag = "#" + std::to_string(n), at = rel + ":" + std::to_string(line->here + 1);
+        if (line->there < 0) {
+            u.unsaid = std::move(line->text);
+            return status_.notify("Not added: " + (line->why.empty() ? at + " is not a line of " + tag + " as it is here (check out " + tag + " to comment on its lines)" : line->why), 1);
+        }
         PrComment c;
-        c.path = rel, c.line = line, c.body = text;
-        u.pending.push_back(std::move(c));
-        status_.notify(std::to_string(u.pending.size()) + (u.pending.size() == 1 ? " comment" : " comments") + " in the pending review of #" + std::to_string(n));
-        if (tabs_.contains(n)) tab(n);
+        c.path = rel, c.line = line->there + 1, c.body = std::move(line->text);
+        std::vector<PrComment>& pending = u.pending[{root, n}];
+        pending.push_back(std::move(c));
+        status_.notify(std::to_string(pending.size()) + (pending.size() == 1 ? " comment" : " comments") + " in the pending review of " + tag +
+                       (static_cast<u64>(line->there) == line->here ? "" : " (its line " + std::to_string(line->there + 1) + ")"));
+        if (tabs_.contains(n) && workspace_.git_root() == root) tab(n);
+    };
+    std::vector<Piece> pieces;
+    d.ed.buf.snapshot(&pieces);
+    const std::string head = "refs/blit/pr/" + std::to_string(n);
+    repo_.git_ask({"fetch", "--quiet", "origin", "+refs/pull/" + std::to_string(n) + "/head:" + head}, {},
+                  [this, n, rel, head, line, add, lines = line_hashes(pieces), encoding = d.encoding](bool, const std::string&) {
+        // (Not fetched: as it was when its tab was opened, if it was then.)
+        repo_.git_ask({"cat-file", "--filters", head + ":" + rel}, {}, [n, rel, line, add, lines, encoding](bool ok, std::string text) {
+            line->looked = true;
+            if (!ok) line->why = rel + " could not be read as it is in #" + std::to_string(n);
+            else {
+                std::string utf8;
+                if (encoding && encoding_decode(text, static_cast<Encoding>(encoding), &utf8)) text = std::move(utf8);
+                line->there = line->here < lines.size() ? line_now(diff_lines(lines, line_hashes(text)), line->here) : -1;
+            }
+            add();
+        });
+    });
+    status_.ask("Comment on " + rel + ":" + std::to_string(line->here + 1), std::exchange(pr_->unsaid, {}), [line, add](const std::string& text) {
+        line->text = text;
+        add();
     });
 }
 
-// The pending review sent, as one review: its line comments, with a verdict and a word.
+// A pending review sent, as one review: its line comments, with a verdict and
+// a word. The pull request's in front, else the one there is, else asked which.
 void PrFeature::pending_submit() {
-    if (!pr_ || pr_->pending.empty()) return status_.notify("No pending review", 1);
-    const i64 n = pr_->pending_number;
+    const std::string root = workspace_.git_root();
+    std::vector<i64> of;
+    if (pr_)
+        for (const auto& [key, comments] : pr_->pending)
+            if (key.first == root) of.push_back(key.second);
+    if (of.empty()) return status_.notify("No pending review", 1);
+    if (const i64 n = here(); std::ranges::contains(of, n)) return pending_send(n);
+    if (of.size() == 1) return pending_send(of[0]);
+    std::vector<std::string> rows;
+    for (const i64 n : of) {
+        const size_t count = pr_->pending[{root, n}].size();
+        rows.push_back("#" + std::to_string(n) + "  \xC2\xB7 " + std::to_string(count) + (count == 1 ? " line comment" : " line comments"));
+    }
+    status_.choose("Send the pending review of", std::move(rows), [this, of](int k) {
+        if (k >= 0 && static_cast<size_t>(k) < of.size()) pending_send(of[static_cast<size_t>(k)]);
+    });
+}
+
+void PrFeature::pending_send(i64 n) {
     const std::string tag = "#" + std::to_string(n);
-    status_.choose("Send the review of " + tag, {"Comment", "Approve", "Ask for changes"}, [this, n, tag](int k) {
+    const std::pair<std::string, i64> key{workspace_.git_root(), n};
+    status_.choose("Send the review of " + tag, {"Comment", "Approve", "Ask for changes"}, [this, n, tag, key](int k) {
         if (k < 0 || k > 2) return;
-        status_.ask("The review's own words", {}, [this, n, tag, k](const std::string& body) {
-            const PrUi& u = *pr_;
-            if (!status_.confirm("Send a review of " + tag + " with " + std::to_string(u.pending.size()) + (u.pending.size() == 1 ? " line comment" : " line comments") + " on " + server().name() + "?", "Send")) return;
-            server().pr_review(n, k == 0 ? PrVerdict::kComment : k == 1 ? PrVerdict::kApprove : PrVerdict::kRequestChanges, body, u.pending, [this, n](const ForgeFault& f) {
-                if (failed(f)) return;
-                pr_->pending.clear();
+        status_.ask("The review's own words", {}, [this, n, tag, key, k](const std::string& body) {
+            const auto it = pr_->pending.find(key);
+            if (it == pr_->pending.end() || workspace_.git_root() != key.first) return status_.notify("No pending review of " + tag, 1);
+            const size_t count = it->second.size();
+            if (!status_.confirm("Send a review of " + tag + " with " + std::to_string(count) + (count == 1 ? " line comment" : " line comments") + " on " + server().name() + "?", "Send")) return;
+            // (Taken out while it is sent, so that it is not sent twice, and back if it was not.)
+            std::vector<PrComment> sent = std::move(it->second);
+            pr_->pending.erase(it);
+            server().pr_review(n, k == 0 ? PrVerdict::kComment : k == 1 ? PrVerdict::kApprove : PrVerdict::kRequestChanges, body, sent, [this, n, key, sent](const ForgeFault& f) {
+                if (failed(f)) {
+                    std::vector<PrComment>& back = pr_->pending[key];
+                    back.insert(back.begin(), sent.begin(), sent.end());
+                    return;
+                }
                 status_.notify("Review sent");
-                tab(n);
+                if (workspace_.git_root() == key.first) tab(n);
             });
         });
     });

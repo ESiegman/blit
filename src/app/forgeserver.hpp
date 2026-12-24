@@ -71,4 +71,11 @@ public:
     virtual std::string ci_here(std::string_view text, const std::string& root) = 0;
 };
 
+class GitAccess;
+
+// Pull request `n` checked out by git alone, here and on another machine:
+// its head fetched (refs/blit/pr/N), and the branch pr-N made of it, or
+// brought up to it where it has nothing of its own.
+void pr_checkout_by_git(GitAccess& repo, i64 n, ForgeServer::Done done);
+
 }  // namespace blit

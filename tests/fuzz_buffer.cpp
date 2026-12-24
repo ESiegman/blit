@@ -9087,18 +9087,56 @@ void git_test(int seeds) {
         const std::vector<Git::Result> got = git_wait(git, Git::kStatus);
         check(!got.empty() && got.back().ok && !got.back().status.repo, "git: a folder that is in no repository");
     }
+    // An action waiting its turn as another repository is opened belongs to
+    // the first: it is not run in the second.
+    {
+        const std::string one = dir + "-one", two = dir + "-two";
+        for (const std::string& r : {one, two})
+            check(std::system(("rm -rf '" + r + "' && mkdir -p '" + r + "' && cd '" + r + "' && git init -q -b main . && git config user.name T && git config user.email t@example.invalid && "
+                               "git config commit.gpgsign false && echo x > a.txt && git add a.txt && git commit -q -m First").c_str()) == 0,
+                  "two repositories for the git test");
+        Git git;
+        git.open(one + "/");
+        git_wait(git, Git::kStatus);
+        git.run({"commit", "-q", "--allow-empty", "-m", "Second"}, "Commit");
+        git_wait(git, Git::kStatus);
+        git.open(two + "/");
+        git.run({"tag", "meant-for-one"}, "Tag");
+        const std::vector<Git::Result> got = git_wait(git, Git::kAction);
+        const auto tag = std::ranges::find(got, Git::kAction, &Git::Result::kind);  // (a status may have come with it)
+        check(tag != got.end() && !tag->ok && tag->elsewhere, "git: an action asked of a repository no longer open is not run, and says so");
+        auto tags = [&](const std::string& r) { return git_ran(r, {"tag"}, {}).out; };
+        check(tags(two).empty(), "git: nor in the one opened since");
+        git_wait(git, Git::kStatus);
+        git.run({"tag", "meant-for-two"}, "Tag");
+        git_wait(git, Git::kAction);
+        check(tags(two) == "meant-for-two\n" && tags(one).empty(), "git: once that one is known, its own are");
+        std::system(("rm -rf '" + one + "' '" + two + "'").c_str());
+    }
+    check(git_pathspec("src/a.c") == "src/a.c" && git_pathspec("a[1].txt") == ":(literal)a[1].txt" && git_pathspec(":x") == ":(literal):x", "git: a path that git would read as a pattern, as itself");
+    {
+        const std::string was = "a\nb\nc\nd\n", now = "new\na\nB\nc\nd\n";
+        const std::vector<GitHunk> c = diff_lines(line_hashes(was), line_hashes(now));
+        check(line_now(c, 0) == 1 && line_now(c, 1) == -1 && line_now(c, 2) == 3 && line_now(c, 3) == 4, "git: where a line is now, and a changed one is not");
+    }
     // A folder not trusted (trust.hpp) whose own .git/config and hooks name
     // programs, as a tarball's .git can: none of them runs (git.hpp's guard),
     // and the user's own settings stay. Trusted, they do.
     {
         using namespace std::string_literals;
-        const std::vector<std::string> w = git_guard_words(
+        const std::vector<std::string> w = git_guard_words(git_guard_settings(
             "global\0credential.helper\nstore\0local\0credential.helper\n!evil\0local\0core.sshcommand\nevil\0local\0diff.x.textconv\nevil\0"
-            "global\0core.pager\nless\0local\0core.pager\nevil\0local\0user.name\nTester\0worktree\0filter.x.process\nevil\0command\0core.editor\nmine\0"s);
+            "global\0core.pager\nless\0local\0core.pager\nevil\0local\0user.name\nTester\0worktree\0filter.x.process\nevil\0command\0core.editor\nmine\0"s));
         const std::vector<std::string> want = {"-c", "core.fsmonitor=false", "-c", "core.hooksPath=/dev/null", "-c", "protocol.ext.allow=never",
                                                "-c", "credential.helper=", "-c", "credential.helper=store", "-c", "core.sshcommand=ssh",
                                                "-c", "diff.x.textconv=", "-c", "core.pager=less", "-c", "filter.x.process="};
         check(w == want, "git guard: the folder's own settings that run programs set back, the user's own kept");
+        // (A key with a '=' in it, as a URL's may have, whole.)
+        std::vector<std::string> env;
+        const std::vector<std::string> eq = git_guard_words(git_guard_settings("local\0credential.https://x.example/?a=b.helper\n!evil\0"s), &env);
+        bool whole = false, cut = false;
+        for (const std::string& a : eq) whole |= a.starts_with("--config-env=credential.https://x.example/?a=b.helper="), cut |= a.starts_with("credential.https://x.example/?a=");
+        check(whole && !cut && env.size() == 1 && env[0].ends_with("="), "git guard: a setting whose name has a '=' set back too");
         const std::string tdir = dir + "-untrusted", marker = tdir + "-ran";
         std::system(("rm -rf '" + tdir + "' '" + marker + "' '" + marker + ".hook' && mkdir -p '" + tdir + "'").c_str());
         auto tsh = [&](const std::string& cmd) { return std::system(("cd '" + tdir + "' && " + cmd + " >/dev/null 2>&1").c_str()) == 0; };
@@ -9132,21 +9170,32 @@ void git_test(int seeds) {
             // (A script's: git itself, by the folder its -C names; another program, by its environment.)
             check(git_folder({"git", "-c", "a.b=c", "-C", "x", "-C", "y", "status"}, "/p") == "/p/x/y" && git_folder({"git", "-C", "/q", "status"}, "/p") == "/q" && git_folder({"git", "status", "-C", "x"}, "/p") == "/p",
                   "git: the folder a command works in");
-            std::vector<std::string> argv = {"git", "-C", tdir, "status"}, env;
-            git_guard_program(&argv, &env, "/");
-            check(argv.size() > 4 && argv[1] == "-c" && argv.back() == "status" && env.empty(), "git: a script's git guarded by its words");
-            argv = {"sh", "-c", "git status"}, env = {"GIT_CONFIG_COUNT=1", "GIT_CONFIG_KEY_0=user.name", "GIT_CONFIG_VALUE_0=Me"};
-            git_guard_program(&argv, &env, tdir);
-            check(argv.size() == 3 && std::ranges::find(env, std::string("GIT_CONFIG_VALUE_0=Me")) != env.end() && std::ranges::find(env, std::string("GIT_CONFIG_KEY_1=core.fsmonitor")) != env.end() &&
-                      std::ranges::count_if(env, [](const std::string& v) { return v.starts_with("GIT_CONFIG_COUNT="); }) == 1,
+            std::vector<std::string> argv = {"git", "-C", tdir, "status"}, vars;
+            git_guard_program(&argv, &vars, "/");
+            check(argv.size() > 4 && argv[1] == "-c" && argv.back() == "status" && vars.empty(), "git: a script's git guarded by its words");
+            argv = {"sh", "-c", "git status"}, vars = {"GIT_CONFIG_COUNT=1", "GIT_CONFIG_KEY_0=user.name", "GIT_CONFIG_VALUE_0=Me"};
+            git_guard_program(&argv, &vars, tdir);
+            check(argv.size() == 3 && std::ranges::find(vars, std::string("GIT_CONFIG_VALUE_0=Me")) != vars.end() && std::ranges::find(vars, std::string("GIT_CONFIG_KEY_1=core.fsmonitor")) != vars.end() &&
+                      std::ranges::count_if(vars, [](const std::string& v) { return v.starts_with("GIT_CONFIG_COUNT="); }) == 1,
                   "git: a script's program guarded by its environment, its own settings kept");
             held = false;
-            argv = {"git", "-C", tdir, "status"}, env.clear();
-            git_guard_program(&argv, &env, "/");
-            check(argv.size() == 4 && env.empty(), "git: trusted, a script's git as it was given");
+            argv = {"git", "-C", tdir, "status"}, vars.clear();
+            git_guard_program(&argv, &vars, "/");
+            check(argv.size() == 4 && vars.empty(), "git: trusted, a script's git as it was given");
             git.refresh();
             git_wait(git, Git::kStatus);
             check(ran(marker), "git: trusted, its fsmonitor runs");
+        }
+        {
+            // (And git itself takes it so: the folder's helper is not asked.)
+            held = true;
+            const std::string own = tdir + "-helper";
+            tsh("git config 'credential.https://x.example/?a=b.helper' \"!touch '" + own + "'; true\"");
+            git_ran(tdir, {"credential", "fill"}, "url=https://x.example/?a=b\n\n");
+            check(!ran(own), "git: an untrusted repository's helper for an address with a '=' not run");
+            const GitRan set = git_ran(tdir, {"config", "--get-all", "credential.https://x.example/?a=b.helper"}, {});
+            check(set.code == 0 && set.out.ends_with("\n\n"), "git: its setting is set back, last");
+            std::system(("rm -f '" + own + "'").c_str());
         }
         git_trust_check(nullptr);
         std::system(("rm -rf '" + tdir + "' '" + marker + "' '" + marker + ".hook'").c_str());

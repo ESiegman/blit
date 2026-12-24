@@ -559,7 +559,7 @@ void PyToolsFeature::git_hook_again() {
     PyTools& t = pytools();
     if (t.hook_root.empty()) return status_.notify("No commit has been stopped by its pre-commit hook");
     std::string cmd = git_guard_sh(t.hook_root) + "git add -A --";
-    for (const std::string& f : t.hook_files) cmd += " " + sh_word(f);
+    for (const std::string& f : t.hook_files) cmd += " " + sh_word(git_pathspec(f));
     const std::string root = std::exchange(t.hook_root, {});
     if (t.hook_files.empty()) return repo_.git_commit();
     // (git add on a worker, through a login shell; the commit when it is done.)
