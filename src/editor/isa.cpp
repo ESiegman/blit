@@ -234,6 +234,7 @@ IsaView read_objdump(std::string_view text) {
             mark(3);
             v.text += t.substr(lt + 2, gt == std::string_view::npos || gt < lt ? std::string_view::npos : gt - lt - 2);
             v.text += ":\n";
+            v.places.line_done();
             v.line.push_back(0);
             iv.file.push_back(-1);
             iv.addr.push_back(0);
@@ -271,6 +272,8 @@ IsaView read_objdump(std::string_view text) {
             v.text += note;
         }
         v.text += '\n';
+        if (file >= 0) v.places.add(v.places.file(iv.files[static_cast<size_t>(file)]), line);
+        v.places.line_done();
         v.line.push_back(file >= 0 ? line : 0);
         iv.file.push_back(file);
         iv.addr.push_back(addr);
@@ -442,6 +445,8 @@ std::string isa_from_binary_script() {
                     "  (cd \"$d\" && llvm-objdump --offloading \"$p\" >/dev/null 2>&1); "
                     "  for f in \"$d\"/*; do case \"$f\" in *\"$a\"*) co=\"$f\";; esac; done; "
                     "  [ -n \"$co\" ] || { echo \"blit-gpu-why: no code object for $a in $p\" >&2; ls \"$d\" | sed -n 's/.*amdgcn.*--\\(..*\\)$/blit-gpu-arch: \\1/p' >&2; exit 4; }; "
+                    // (A code object by itself, ELF for AMD's GPUs, of the one architecture it says: Triton's .hsaco, ROCm's .co.)
+                    "elif [ \"$(od -An -tx1 -j18 -N1 \"$p\" 2>/dev/null | tr -d ' \\n')\" = e0 ]; then co=\"$p\"; a=; "
                     "else in=\"$p\"; fi; "
                     "if [ -z \"$co\" ]; then "
                     "  t=$(clang-offload-bundler --list --type=o --input=\"$in\" 2>&1) || { echo \"blit-gpu-why: $t\" >&2; exit 5; }; "
@@ -451,7 +456,7 @@ std::string isa_from_binary_script() {
                     "  co=\"$d/co\"; clang-offload-bundler --unbundle --type=o --targets=\"$tg\" --input=\"$in\" --output=\"$co\" || exit 5; "
                     "fi; "
                     "mcpu=${a%%:*}; "
-                    "llvm-objdump -d -l --no-show-raw-insn --mcpu=\"$mcpu\" \"$co\" || exit 6; "
+                    "llvm-objdump -d -l --no-show-raw-insn ${mcpu:+\"--mcpu=$mcpu\"} \"$co\" || exit 6; "
                     "echo '--- notes'; llvm-readelf --notes \"$co\" 2>/dev/null; exit 0";
     return s;
 }

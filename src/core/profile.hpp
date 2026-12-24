@@ -73,6 +73,7 @@ struct Profile {
     std::string unit;    // what a sample's weight counts ("ns", "bytes")
     std::string kind = "time";  // what was recorded: "time" on the CPU, "memory" first touched, "waiting"
     std::vector<ProfileFunc> funcs;
+    bool own_said = false;  // which functions are the program's own is known (finish() leaves it; else those of the program's module are)
     std::vector<ProfileNode> nodes;  // [0]: the root, every sample
     std::vector<ProfileThread> by_thread;  // the heaviest first
     // Weight by source line: file -> line (from 1) -> weight.

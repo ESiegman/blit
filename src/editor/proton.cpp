@@ -106,15 +106,16 @@ private:
 struct Frame {
     std::string_view name, file;
     u32 line = 0;
+    bool kernel = false;  // (one with no place is looked for in Triton's cache)
 };
 
 // "/x/add.py:28@add" apart; any other name is a scope's or a kernel's.
 Frame frame_of(std::string_view name) {
     const size_t at = name.rfind('@'), colon = at == std::string_view::npos ? at : name.rfind(':', at);
-    if (colon == std::string_view::npos || colon == 0 || colon + 1 == at) return {name, {}, 0};
+    if (colon == std::string_view::npos || colon == 0 || colon + 1 == at) return {name, {}};
     u32 line = 0;
     for (const char c : name.substr(colon + 1, at - colon - 1)) {
-        if (!std::isdigit(static_cast<unsigned char>(c)) || line > 100'000'000) return {name, {}, 0};
+        if (!std::isdigit(static_cast<unsigned char>(c)) || line > 100'000'000) return {name, {}};
         line = line * 10 + static_cast<u32>(c - '0');
     }
     const std::string_view fn = name.substr(at + 1);
@@ -168,6 +169,7 @@ public:
             const auto lane = lanes.find(tid);
             const double ts = e["ts"].number() * 1e-6, dur = e["dur"].number();
             t0 = std::min(t0, ts), t1 = std::max(t1, ts + dur * 1e-6);
+            stack_.back().kernel = true;
             add(static_cast<u64>(std::llround(std::max(0.0, dur) * 1e3)), 1, lane == lanes.end() ? "GPU" : lane->second, ts);
         }
         if (t1 > t0) seconds_ = t1 - t0;
@@ -199,10 +201,10 @@ private:
         std::string lane = above;
         if (const std::string_view type = of["device_type"].str(); !type.empty())
             lane = (std::ranges::all_of(type, [](char c) { return c >= '0' && c <= '9'; }) ? std::string("GPU") : std::string(type)) + " " + std::string(of["device_id"].str());
-        const bool kernel = of[kTime.metric].exists() || of["cycles"].exists();
-        if (kernel) kernel_ns_ += of[kTime.metric].number();
+        kernel_ns_ += of[kTime.metric].number();
         // (A kernel's own lines are under its name, each with that name again: they stand in its place.)
-        const Frame f = frame_of(name);
+        Frame f = frame_of(name);
+        f.kernel = of[kTime.metric].exists() || of["num_samples"].exists();
         const bool again = !f.file.empty() && !stack_.empty() && stack_.back().file.empty() && stack_.back().name == f.name;
         const Frame was = again ? stack_.back() : Frame{};
         if (again) stack_.back() = f;
@@ -236,7 +238,7 @@ private:
         for (size_t i = stack_.size(); i-- > 0;) {
             const Frame& f = stack_[i];
             Profile::Frame to{f.name, f.file, f.file, f.line};
-            if (i + 1 == stack_.size() && f.file.empty()) {
+            if (f.kernel && f.file.empty()) {
                 const auto k = kernels_.find(std::string(f.name.ends_with(".kd") ? f.name.substr(0, f.name.size() - 3) : f.name));
                 if (k != kernels_.end()) to.module = to.file = k->second.first, to.line = k->second.second;
             }
@@ -259,6 +261,7 @@ private:
         p_.seconds = seconds_ > 0 ? seconds_ : m_->unit == "ns" ? static_cast<double>(p_.weight) * 1e-9 : kernel_ns_ * 1e-9;
         if (!isa_->empty()) p_.isa = std::move(isa_);
         bool placed = false;
+        p_.own_said = true;
         for (size_t i = 1; i < p_.funcs.size(); ++i) {
             // (A scope and a kernel are the program's own, wherever they are from.)
             ProfileFunc& f = p_.funcs[i];

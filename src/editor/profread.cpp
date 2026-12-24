@@ -72,6 +72,7 @@ i64 column_of(const TableSource& t, std::string_view name) {
 }
 
 void mark_own_python(Profile* p) {
+    p->own_said = true;
     for (size_t i = 1; i < p->funcs.size(); ++i) p->funcs[i].own = !python_library(p->funcs[i].file);
 }
 

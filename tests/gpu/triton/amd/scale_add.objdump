@@ -1,0 +1,110 @@
+
+scale_add.hsaco:	file format elf64-amdgpu
+
+Disassembly of section .text:
+
+0000000000001700 <scale_add>:
+; scale_add():
+; /work/scale.py:6
+	s_load_dwordx2 s[2:3], s[0:1], 0x0                         // 000000001700: C0060080 00000000
+	s_load_dwordx8 s[4:11], s[0:1], 0x8                        // 000000001708: C00E0100 00000008
+	s_load_dwordx2 s[12:13], s[0:1], 0x28                      // 000000001710: C0060300 00000028
+	s_waitcnt lgkmcnt(0)                                       // 000000001718: BF8CC07F
+	s_branch 56                                                // 00000000171C: BF820038 <scale_add+0x100>
+; /work/scale.py:8
+	v_readfirstlane_b32 s0, v0                                 // 000000001800: 7E000500
+; /work/scale.py:13
+	s_and_b32 s0, s0, 0xc0                                     // 000000001804: 8600FF00 000000C0
+; /work/scale.py:8
+	v_and_or_b32 v0, v0, 63, s0                                // 000000001810: D2010000 00017F00
+	v_lshl_or_b32 v0, s14, 8, v0                               // 000000001818: D2000000 0401100E
+; /work/scale.py:9
+	v_cmp_gt_i32_e32 vcc, s8, v0                               // 000000001820: 7D880008
+; /work/scale.py:10
+	s_and_saveexec_b64 s[0:1], vcc                             // 000000001824: BE80206A
+	s_cbranch_execz 33                                         // 000000001828: BF880021 <scale_add+0x1b0>
+	v_ashrrev_i32_e32 v1, 31, v0                               // 00000000182C: 2202009F
+	v_lshlrev_b64 v[0:1], 2, v[0:1]                            // 000000001830: D28F0000 00020082
+; /work/scale.py:11
+	v_lshl_add_u64 v[2:3], s[4:5], 0, v[0:1]                   // 000000001838: D2080002 04010004
+	global_load_dword v4, v[2:3], off                          // 000000001840: DC508000 047F0002
+; /work/scale.py:10
+	v_lshl_add_u64 v[2:3], s[2:3], 0, v[0:1]                   // 000000001848: D2080002 04010002
+	global_load_dword v2, v[2:3], off                          // 000000001850: DC508000 027F0002
+	s_mov_b32 s0, 0xc2fc0000                                   // 000000001858: BE8000FF C2FC0000
+; /work/scale.py:12
+	v_mov_b32_e32 v3, 0x42800000                               // 000000001860: 7E0602FF 42800000
+; /work/scale.py:13
+	v_lshl_add_u64 v[0:1], s[6:7], 0, v[0:1]                   // 000000001868: D2080000 04010006
+; /work/scale.py:12
+	s_waitcnt vmcnt(1)                                         // 000000001870: BF8C0F71
+	v_mul_f32_e32 v4, 0x3fb8aa3b, v4                           // 000000001874: 0A0808FF 3FB8AA3B
+	v_cmp_gt_f32_e32 vcc, s0, v4                               // 00000000187C: 7C880800
+	s_nop 1                                                    // 000000001880: BF800001
+	v_cndmask_b32_e32 v3, 0, v3, vcc                           // 000000001884: 00060680
+	v_add_f32_e32 v3, v4, v3                                   // 000000001888: 02060704
+	v_exp_f32_e32 v3, v3                                       // 00000000188C: 7E064103
+	v_not_b32_e32 v4, 63                                       // 000000001890: 7E0856BF
+	v_cndmask_b32_e32 v4, 0, v4, vcc                           // 000000001894: 00080880
+	v_ldexp_f32 v3, v3, v4                                     // 000000001898: D2880003 00020903
+	s_waitcnt vmcnt(0)                                         // 0000000018A0: BF8C0F70
+	v_fmac_f32_e32 v3, s9, v2                                  // 0000000018A4: 76060409
+; /work/scale.py:13
+	global_store_dword v[0:1], v3, off                         // 0000000018A8: DC708000 007F0300
+; /work/scale.py:6
+	s_endpgm                                                   // 0000000018B0: BF810000
+--- notes
+Displaying notes found in: .note
+  Owner                Data size 	Description
+  AMDGPU               0x00000327	NT_AMDGPU_METADATA (AMDGPU Metadata)
+    AMDGPU Metadata:
+        ---
+amdhsa.kernels:
+  - .agpr_count:     0
+    .args:
+      - .address_space:  global
+        .offset:         0
+        .size:           8
+        .value_kind:     global_buffer
+      - .address_space:  global
+        .offset:         8
+        .size:           8
+        .value_kind:     global_buffer
+      - .address_space:  global
+        .offset:         16
+        .size:           8
+        .value_kind:     global_buffer
+      - .offset:         24
+        .size:           4
+        .value_kind:     by_value
+      - .offset:         28
+        .size:           4
+        .value_kind:     by_value
+      - .address_space:  global
+        .offset:         32
+        .size:           8
+        .value_kind:     global_buffer
+      - .address_space:  global
+        .offset:         40
+        .size:           8
+        .value_kind:     global_buffer
+    .group_segment_fixed_size: 0
+    .kernarg_segment_align: 8
+    .kernarg_segment_size: 48
+    .max_flat_workgroup_size: 256
+    .name:           scale_add
+    .private_segment_fixed_size: 0
+    .sgpr_count:     21
+    .sgpr_spill_count: 0
+    .symbol:         scale_add.kd
+    .uniform_work_group_size: 1
+    .uses_dynamic_stack: false
+    .vgpr_count:     5
+    .vgpr_spill_count: 0
+    .wavefront_size: 64
+amdhsa.target:   amdgpu9.42-amd-amdhsa-unknown-gfx942
+amdhsa.version:
+  - 1
+  - 2
+...
+
