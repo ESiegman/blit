@@ -376,6 +376,38 @@ Doc* NotesFeature::open_changed(const std::string& path) const {
     return nullptr;
 }
 
+u64 NotesFeature::unsaved_gen() const {
+    u64 out = 0;
+    for (const Doc* d : docs_.open_docs())
+        if (d->title.empty() && note_file(d->ed.path) && d->ed.modified()) out = (out ^ d->id) * 0x100000001B3ull + d->ed.buf.generation() + 1;
+    return out;
+}
+
+std::map<std::string, std::string> NotesFeature::unsaved() const {
+    std::map<std::string, std::string> out;
+    const std::string in = full_path(folder()) + "/";
+    for (Doc* d : docs_.open_docs())
+        if (const std::string at = full_path(d->ed.path); d->title.empty() && d->ed.modified() && note_file(at) && at.starts_with(in)) out[at.substr(in.size())] = d->ed.buf.text(0, d->ed.buf.size());
+    return out;
+}
+
+std::string NotesFeature::text_now(const std::string& note, std::string* text) const {
+    const std::string path = folder() + "/" + note;
+    std::string why;
+    if (Doc* const d = open_changed(path)) *text = d->ed.buf.text(0, d->ed.buf.size());
+    else if (!fs_read_whole(path, text, &why, 64u << 20, {})) return note + " could not be read: " + why;
+    return {};
+}
+
+std::string NotesFeature::change(const std::string& note, u64 from, u64 to, const std::string& put) {
+    const std::string path = folder() + "/" + note;
+    if (Doc* const d = open_changed(path)) return d->ed.apply_remote(from, to - from, put), std::string();
+    std::string text;
+    if (std::string why = text_now(note, &text); !why.empty()) return why;
+    text.replace(from, to - from, put);
+    return write(path, text);
+}
+
 std::string NotesFeature::captured(const std::string& line, const std::string& file) {
     std::string why;
     const std::string at = made_folder(&why);
@@ -403,7 +435,7 @@ std::string NotesFeature::captured(const std::string& line, const std::string& f
 // The index says something else now: asked again, if the box is open.
 void NotesFeature::changed() {
     ++changes_;
-    status_.redraw();  // (what is drawn of it asks again: a note in the preview, the signs beside code)
+    status_.redraw();  // (what is drawn of it asks again: a note in the preview, the signs beside code, a card)
     if (tab_.on) tasks_read();
     if (index_ && on_changed) on_changed();
     const std::shared_ptr<Box> box = box_.lock();
