@@ -895,6 +895,10 @@ if(BLIT_DEV)
   add_executable(blit_forgeread_test tests/forgeread_test.cpp src/editor/forgeread.cpp)
   target_link_libraries(blit_forgeread_test PRIVATE blit_core)
   add_test(NAME forgeread COMMAND blit_forgeread_test)
+  # Gitea's and Forgejo's API: requests, answers, addresses, runners' paths (tests/giteaapi_test.cpp).
+  add_executable(blit_giteaapi_test tests/giteaapi_test.cpp src/editor/giteaapi.cpp src/editor/forgeread.cpp src/editor/httpask.cpp)
+  target_link_libraries(blit_giteaapi_test PRIVATE blit_core)
+  add_test(NAME giteaapi COMMAND blit_giteaapi_test)
   # A forward's ports read: ss's and lsof's, a terminal's, -L and -R as typed (tests/forwardspec_test.cpp).
   add_executable(blit_forwardspec_test tests/forwardspec_test.cpp src/editor/forwardspec.cpp)
   target_link_libraries(blit_forwardspec_test PRIVATE blit_core)
@@ -1232,6 +1236,9 @@ if(BLIT_DEV)
     # Git, end to end, in scratch repositories with a server that is a
     # folder beside them (skipped where there is no git).
     blit_drive_test(git)
+    # Pull requests and Actions runs of a Gitea and of a Forgejo, their API's
+    # recorded answers given by a server on this machine (tests/drive/fakegitea.py).
+    blit_drive_test(gitea)
     # Modal editing through the real event handlers.
     blit_drive_test(modal)
     # Language servers through the editor, against the test server beside it.

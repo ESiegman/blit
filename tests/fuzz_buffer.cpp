@@ -4919,7 +4919,7 @@ void script_test() {
         for (const std::string& k : named) {
             // (tables of several: a server's, a grammar's, a theme's, a forge's; "theme" sets both)
             const bool table = k == "theme" || k.starts_with("lsp.servers.") || k.starts_with("syntax.grammars.") || k.starts_with("themes.") || k == "syntax.styles" ||
-                               k == "git.forges" || k == "lsp.servers";
+                               k == "git.forges" || k == "git.forge_urls" || k == "lsp.servers";
             const bool known = table || std::ranges::find(config_keys(), std::string_view(k)) != config_keys().end();
             if (!known) std::fprintf(stderr, "init.example.lua names %s, which is not a setting\n", k.c_str());
             check(known, "init.example.lua names only settings");

@@ -1124,7 +1124,7 @@ def test_tokens_kept_in_the_keychain(t):
     out = t.once("frame;command:Keep a token in the keychain\u2026;findwait;finddump;key:Return;text:%s;finddump;key:Return;frame;finddump" % token, poem)
     out = [l for l in out if l.startswith("pick") or l.startswith("input") or l.startswith("closed") or l.startswith("blit: ")]
     check(t, "which, then the token hidden as typed, kept", " ;; ".join(out),
-          "pick [] 3 : >GitHub (gh: pull requests, issues, CI runs)  (GH_TOKEN) GitLab (glab: merge requests, pipelines)  (GITLAB_TOKEN) Wokwi (wokwi-cli: simulations)  (WOKWI_CLI_TOKEN)"
+          "pick [] 4 : >GitHub (gh: pull requests, issues, CI runs)  (GH_TOKEN) GitLab (glab: merge requests, pipelines)  (GITLAB_TOKEN) Wokwi (wokwi-cli: simulations)  (WOKWI_CLI_TOKEN) Gitea or Forgejo (pull requests, Actions runs)  (one for each server)"
           " ;; input [%s] 0 : ;; blit: GH_TOKEN kept in the keychain: gh is given it from now on ;; closed" % ("*" * len(token)))
     t.check("(in the keychain)", read(t.path("secrets/token_github")), token)
     run(t, poem, "frame;gitwait;command:Git: Pull requests;luawait;frame")
@@ -1193,7 +1193,7 @@ def test_ci_runs(t):
     got = lines(t, runs + ";key:Return;luawait;frame;caretdump;lsptext", poem)
     check(t, "one's jobs and steps", got[-1] if got else "", "\u2717 tests #12  Louder poem / main, push, 0123456789 /  / \u2717 build /     \u2713 Set up job /     \u2717 Build / \u2713 lint /     \u2713 Lint /  / Artefacts /     \U0001f4e6 reports  2 KB /     \U0001f4e6 old-logs  4.8 MB  (expired)")
     t.check("the cursor on the failed job", got[-2] if len(got) > 1 else "", "*4:1")
-    got = " ;; ".join(lines(t, runs + ";key:Return;luawait;frame;key:Return;luawait;frame;tabsdump;problemsdump", poem))
+    got = " ;; ".join(lines(t, runs + ";key:Return;luawait;frame;key:Return;luawait;frame;tabsdump;problemsdump;caretdump;lsptext", poem))
     t.check("Enter: the job's log, its error a problem in the file here", "CI log: tests #12 build" in got and "poem.txt | >E 2:1 the poem is too loud" in got, True)
     check(t, "(gh asked for the job's log)", "\n".join(l for l in read(log).split("\n") if "--log" in l).split("\n")[-1], "run view 7001 --job 8001 --log")
     t.write("gh.log", "")

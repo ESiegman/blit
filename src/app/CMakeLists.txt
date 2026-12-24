@@ -114,6 +114,8 @@ add_executable(blit
   appfx.cpp
   appghactions.cpp
   appgit.cpp
+  appgitea.cpp
+  appgithub.cpp
   appgitlab.cpp
   appgitmore.cpp
   appgpu.cpp

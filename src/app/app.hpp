@@ -100,6 +100,8 @@ class IocFeature;
 class FpgaUseFeature;
 class ContainersFeature;
 class SlurmFeature;
+class GiteaServer;
+class GitHubServer;
 class GitLabFeature;
 class GpuDumpFeature;
 class JsonTreeFeature;
@@ -943,6 +945,7 @@ private:
     // A line asked for that is hidden as it is typed (a token): never shown, dumped or kept once answered.
     void find_ask_hidden(const std::string& prompt, std::function<void(const std::string&)> chose);
     void tokens_keep_pick();    // "Keep a token in the keychain…" (appcommands_remote.cpp)
+    void server_token_ask(const std::string& prompt, std::function<void(const std::string& address)> then);  // (which Gitea or Forgejo it is of)
     void tokens_forget_pick();  // "Forget a token kept in the keychain…"
     void find_choose_item(const std::string& prompt, std::vector<std::string> items, std::function<void(int)> chose, const std::string& typed = {});
     void find_ask_footer(const std::string& question, bool warning = false);  // (warning: what went wrong, not a question)
@@ -2010,6 +2013,8 @@ private:
     FpgaUseFeature& fpga_use();
     ContainersFeature& container_tabs();
     SlurmFeature& slurm();
+    GiteaServer& gitea();
+    GitHubServer& github();
     GitLabFeature& gitlab();
     GpuDumpFeature& gpu_dumps();
     JsonTreeFeature& json_trees();

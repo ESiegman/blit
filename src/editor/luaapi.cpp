@@ -86,7 +86,7 @@ struct ScriptApi::Area<CoreLua> : ScriptApi {
             const std::string_view name(k);
             if (name.size() > key.size() && name.starts_with(key) && name[key.size()] == '.') return true;
         }
-        for (const std::string_view open : {"themes", "lsp.servers", "syntax.grammars", "syntax.styles", "format.programs", "remote.hosts", "remote.ports", "paths.map", "git.forges"})
+        for (const std::string_view open : {"themes", "lsp.servers", "syntax.grammars", "syntax.styles", "format.programs", "remote.hosts", "remote.ports", "paths.map", "git.forges", "git.forge_urls"})
             if (key == open || (key.size() > open.size() && key.starts_with(open) && key[open.size()] == '.')) return true;
         return false;
     }

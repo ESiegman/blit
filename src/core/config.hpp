@@ -417,6 +417,10 @@ struct Config {
     // and per host (git.forges["git.example.edu"] = "gitlab"), over it.
     std::string git_forge = "auto";
     std::map<std::string, std::string> git_forges;
+    // Where a host's pages are, for a Gitea or a Forgejo whose origin does
+    // not say (an ssh one, its pages on another port or under a folder):
+    // git.forge_urls["git.example.edu"] = "https://git.example.edu:3000".
+    std::map<std::string, std::string> git_forge_urls;
 
     // [panel]
     bool panel_open = false;  // show the side panel when blit starts

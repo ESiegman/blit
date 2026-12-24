@@ -407,8 +407,8 @@ when one cannot be read. In the window, the
 On a Mac the menu bar has every command of the command menu, by what they
 are for: File, Edit, View, Search, Go, Code, Git, Run, Debug, Terminal,
 Hardware and Help, each with its keys beside it. The command menu's groups
-inside them are submenus (Code ▸ C and C++, Git ▸ GitHub, Hardware ▸ FPGA
-and Vivado), and what cannot be used where the keyboard is, or in this
+inside them are submenus (Code ▸ C and C++, Git ▸ Pull requests
+and CI, Hardware ▸ FPGA and Vivado), and what cannot be used where the keyboard is, or in this
 project, is hidden, as it is in the command menu. A click
 runs the command as the command search would; the keys themselves stay
 the window's, so Cmd+C in a terminal or a box still does what it does

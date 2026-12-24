@@ -96,6 +96,7 @@ std::string http_ask_wrong(const HttpAsk& ask) {
         if (!token(name)) return "\"" + name + "\" is not a header's name";
         if (!one_line(value)) return "the header " + name + " has a line break in it";
     }
+    if (!one_line(ask.body)) return "the body has a line break in it";
     return {};
 }
 
@@ -108,13 +109,17 @@ HttpCurl http_curl(const HttpAsk& ask, const std::string& body_file, const std::
     option(c, "url", ask.url);
     if (ask.method == "HEAD") c += "head\n";
     else {
-        c += "include\n";
+        if (ask.out_file.empty()) c += "include\n";
+        else option(c, "dump-header", "-"), option(c, "output", ask.out_file);
         // (A POST with a body is what curl makes of one unasked; asked by
         // name, it would stay a POST where a redirect turns it into a GET.)
         if (ask.method != "GET" && !(ask.method == "POST" && ask.has_body)) option(c, "request", ask.method);
         else if (ask.method == "GET" && ask.has_body) option(c, "request", "GET");
     }
-    if (ask.has_body && ask.method != "HEAD") option(c, "data-binary", "@" + body_file);
+    if (ask.has_body && ask.method != "HEAD") {
+        if (body_file.empty()) option(c, "data-raw", ask.body);
+        else option(c, "data-binary", "@" + body_file);
+    }
     if (ask.follow) {
         c += "location\n";
         option(c, "max-redirs", "20");

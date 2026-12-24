@@ -1,5 +1,5 @@
-// CI runs, through GitHub's own command, gh (as pull requests are,
-// apppr.cpp): "CI: Show the runs" lists the repository's latest; one chosen
+// CI runs, asked of the server origin is on (as pull requests are,
+// apppr.cpp; forgeserver.hpp): "CI: Show the runs" lists the repository's latest; one chosen
 // opens a tab of its jobs and their steps; Enter on a job (or a step of
 // it) opens its log in a tab of its own, read as a build's output is
 // (BuildScan), its paths on the runner (/home/runner/work/REPO/REPO/...)
@@ -23,8 +23,6 @@
 #include "doc.hpp"
 #include "forgeread.hpp"
 #include "fsio.hpp"
-#include "gitpanel.hpp"
-#include "json.hpp"
 #include "tests.hpp"
 
 namespace blit {
@@ -37,12 +35,21 @@ struct CiTab {
         bool failed = false;
         std::string name;
         std::string artefact;  // (an artefact's line: its name)
+        i64 artefact_id = 0;
         u64 size = 0;
         bool expired = false;
         std::string file;      // (an artefact's tab: a file's line, its path here)
     };
     std::vector<Row> rows;  // by line
 };
+
+ForgeServer& CiFeature::server() { return forge_.forge_server(); }
+
+// What went wrong, said: whether anything did.
+bool CiFeature::failed(const ForgeFault& f) {
+    if (!f.ok()) status_.notify(f.why, f.level);
+    return !f.ok();
+}
 
 namespace {
 
@@ -90,11 +97,13 @@ std::string bytes_said(u64 n) {
 }
 
 // Where a run's artefact is downloaded to.
-std::string artefact_dir(i64 run, const std::string& name) {
-    std::string safe = name;
-    for (char& c : safe)
-        if (c == '/' || c == '\\' || c == ':') c = '_';
-    return cache_dir() + "/ci/" + std::to_string(run) + "/" + safe;
+std::string artefact_dir(const std::string& server, i64 run, const std::string& name) {
+    const auto safe = [](std::string s) {
+        for (char& c : s)
+            if (c == '/' || c == '\\' || c == ':') c = '_';
+        return s == "." || s == ".." ? "_" : s;
+    };
+    return cache_dir() + "/ci/" + (server == "GitHub" ? std::string() : safe(server) + "/") + std::to_string(run) + "/" + safe(name);  // (each server counts its runs from 1)
 }
 
 }  // namespace
@@ -102,14 +111,12 @@ std::string artefact_dir(i64 run, const std::string& name) {
 // "CI: Show the runs": the latest, the newest first.
 void CiFeature::runs() {
     if (forge_.gitlab_origin()) return forge_.gitlab_pipelines();  // (GitLab's: through glab, appgitlab.cpp)
-    if (const std::string f = forge_.git_forge(); !f.empty() && f != "github")  // (Gitea's, Bitbucket's, sourcehut's: neither gh nor glab)
-        return status_.notify("CI runs in blit are GitHub's (through gh) and GitLab's (through glab): origin is on a " + f + " server", 1);
-    forge_.pr_run({"run", "list", "--limit", "30", "--json", "databaseId,number,status,conclusion,workflowName,displayTitle,headBranch,event,createdAt"},
-           [this](int code, const std::string& out, const std::string& err) {
-               if (code != 0) return status_.notify(gh_failed(code, out, err), code < 0 ? 1 : 0);
+    if (!forge_.forge_served("CI runs")) return;
+    server().ci_runs({}, 30, [this](const ForgeFault& f, const std::vector<CiRun>& latest) {
+               if (failed(f)) return;
                std::vector<std::string> rows;
                std::vector<std::pair<i64, std::string>> runs;
-               for (const CiRun& r : ci_runs_read(out)) {
+               for (const CiRun& r : latest) {
                    const std::string title = r.workflow + " #" + std::to_string(r.number);
                    runs.push_back({r.id, title});
                    const std::string when = ago(r.created);
@@ -125,11 +132,8 @@ void CiFeature::runs() {
 // A run's tab: its jobs and their steps, each marked; asked again each
 // time it is opened.
 void CiFeature::show_run(i64 run, const std::string& title) {
-    forge_.pr_run({"run", "view", std::to_string(run), "--json", "jobs,displayTitle,status,conclusion,headBranch,headSha,event"},
-           [this, run, title](int code, const std::string& out, const std::string& err) {
-               if (code != 0) return status_.notify(gh_failed(code, out, err), code < 0 ? 1 : 0);
-               CiRunView v;
-               if (!ci_run_read(out, &v)) return status_.notify("gh's answer could not be read", 1);
+    server().ci_run(run, [this, run, title](const ForgeFault& f, const CiRunView& v) {
+               if (failed(f)) return;
                auto tab = std::make_shared<CiTab>();
                tab->run = run, tab->title = title;
                std::string text;
@@ -152,10 +156,8 @@ void CiFeature::show_run(i64 run, const std::string& title) {
                        put("    " + mark(s.status, s.conclusion) + " " + s.name, sf ? 3 : 4, job_row(j.id, sf, j.name));
                    }
                }
-               // Then its artefacts, under its jobs (none, if gh cannot say).
-               forge_.pr_run({"api", "repos/{owner}/{repo}/actions/runs/" + std::to_string(run) + "/artifacts"},
-                      [this, run, title, tab, text = std::move(text), off = std::move(off), style = std::move(style)](int code2, const std::string& out2, const std::string&) mutable {
-                          const std::vector<CiArtefact> arts = code2 == 0 ? ci_artefacts_read(out2) : std::vector<CiArtefact>{};
+               // Then its artefacts, under its jobs (none, if the server cannot say).
+               server().ci_artefacts(run, [this, run, title, tab, text = std::move(text), off = std::move(off), style = std::move(style)](const ForgeFault&, const std::vector<CiArtefact>& arts) mutable {
                           if (!arts.empty()) {
                               auto put2 = [&](const std::string& line, u8 st, CiTab::Row row) {
                                   off.push_back(static_cast<u32>(text.size()));
@@ -168,6 +170,7 @@ void CiFeature::show_run(i64 run, const std::string& title) {
                               for (const CiArtefact& a : arts) {
                                   CiTab::Row row;
                                   row.artefact = a.name;
+                                  row.artefact_id = a.id;
                                   row.size = a.size;
                                   row.expired = a.expired;
                                   put2("    \xF0\x9F\x93\xA6 " + row.artefact + "  " + bytes_said(row.size) + (row.expired ? "  (expired)" : ""), row.expired ? 4 : 0, row);
@@ -196,7 +199,7 @@ bool CiFeature::key(const SDL_KeyboardEvent& k) {
     if (line < t.rows.size()) {
         const CiTab::Row& r = t.rows[line];
         if (r.job) log(t.run, r.job, t.title + " " + r.name);
-        else if (!r.artefact.empty()) artefact(t.run, t.title, r.artefact, r.size, r.expired);
+        else if (!r.artefact.empty()) artefact(t.run, t.title, {r.artefact_id, r.artefact, r.size, r.expired});
         else if (!r.file.empty()) docs_.open_file(r.file.c_str());
     }
     panels_.key_taken();
@@ -205,21 +208,21 @@ bool CiFeature::key(const SDL_KeyboardEvent& k) {
 
 // Enter on an artefact: downloaded into the cache (asked first; once there,
 // not again), then read.
-void CiFeature::artefact(i64 run, const std::string& title, const std::string& name, u64 size, bool expired) {
-    if (expired) return status_.notify("The artefact " + name + " has expired on GitHub", 1);
-    const std::string dir = artefact_dir(run, name);
+void CiFeature::artefact(i64 run, const std::string& title, const CiArtefact& a) {
+    const std::string name = a.name;
+    if (a.expired) return status_.notify("The artefact " + name + " has expired on " + server().name(), 1);
+    const std::string dir = artefact_dir(server().name(), run, name);
     std::error_code ec;
     if (std::filesystem::is_directory(dir, ec) && !std::filesystem::is_empty(dir, ec)) return artefact_read(run, title, name, dir);
-    if (!status_.confirm("Download the artefact " + name + " (" + bytes_said(size) + ") of " + title + " from GitHub?", "Download")) return;
+    if (!status_.confirm("Download the artefact " + name + " (" + bytes_said(a.size) + ") of " + title + " from " + server().name() + "?", "Download")) return;
     std::filesystem::remove_all(dir, ec);
     status_.notify("Downloading " + name + "\xE2\x80\xA6");
-    // (gh takes the zip apart: what comes is the folder)
-    forge_.pr_run({"run", "download", std::to_string(run), "-n", name, "-D", dir}, [this, run, title, name, dir](int code, const std::string& out, const std::string& err) {
+    server().ci_artefact(run, a, dir, [this, run, title, name, dir](const ForgeFault& f) {
         status_.unnotify("Downloading " + name + "\xE2\x80\xA6");
-        if (code != 0) {
+        if (failed(f)) {
             std::error_code e;
             std::filesystem::remove_all(dir, e);  // (not half of it, taken for all of it next time)
-            return status_.notify(gh_failed(code, out, err), code < 0 ? 1 : 0);
+            return;
         }
         artefact_read(run, title, name, dir);
     });
@@ -268,7 +271,7 @@ void CiFeature::artefact_read(i64 run, const std::string& title, const std::stri
             if (sarif) {
                 std::string kind;
                 std::vector<BuildProblem> found;
-                if (read_problems(ci_path_map(body, root), root + "/" + base, [](const std::string& p) { return fs_kind(p) == 1; }, &found, &kind)) {
+                if (read_problems(server().ci_here(body, root), root + "/" + base, [](const std::string& p) { return fs_kind(p) == 1; }, &found, &kind)) {
                     as = std::to_string(found.size()) + (found.size() == 1 ? " problem" : " problems");
                     for (BuildProblem& p : found) problems.push_back(std::move(p));
                 }
@@ -278,7 +281,7 @@ void CiFeature::artefact_read(i64 run, const std::string& title, const std::stri
                 as = std::to_string(got.size()) + (got.size() == 1 ? " test" : " tests") + (bad ? ", " + std::to_string(bad) + " failed" : std::string());
                 for (TestOutcome& o : got) outcomes.push_back(std::move(o));
             } else if (lcov && body.find("SF:") != std::string::npos) {
-                std::vector<std::pair<std::string, FileCoverage>> got = parse_lcov(ci_path_map(body, root), root);
+                std::vector<std::pair<std::string, FileCoverage>> got = parse_lcov(server().ci_here(body, root), root);
                 as = "coverage of " + std::to_string(got.size()) + (got.size() == 1 ? " file" : " files");
                 for (auto& c : got) coverage.push_back(std::move(c));
             }
@@ -325,36 +328,23 @@ void CiFeature::artefact_read(i64 run, const std::string& title, const std::stri
     status_.notify(name + ": " + (summary.empty() ? std::to_string(files.size()) + " files, none that blit reads" : summary));
 }
 
-// A job's log, in a tab of its own: gh's lines ("JOB\tSTEP\tTIME text") as
-// the text, a step's name before its lines, the runner's paths as here;
+// A job's log, in a tab of its own: its lines as the text, a step's name before its lines, the runner's paths as here;
 // read as a build's output is, its problems in the Problems tab.
 void CiFeature::log(i64 run, i64 job, const std::string& title) {
     status_.notify("Reading the log of " + title + "\xE2\x80\xA6");
-    forge_.pr_run({"run", "view", std::to_string(run), "--job", std::to_string(job), "--log"}, [this, title](int code, const std::string& out, const std::string& err) {
+    server().ci_job_log(run, job, [this, title](const ForgeFault& f, const std::vector<CiLogLine>& log) {
         status_.unnotify("Reading the log of " + title + "\xE2\x80\xA6");
-        if (code != 0) return status_.notify(gh_failed(code, out, err), code < 0 ? 1 : 0);
+        if (failed(f)) return;
         const std::string root = workspace_.git_root();
         std::string text, step;
         std::vector<u32> off;
         std::vector<u8> style;
         BuildScan scan(root, [](const std::string& p) { return fs_kind(p) == 1; });
-        i64 first_problem = -1;
+        std::vector<u64> shown_at;  // each line the scan was given: its line in the tab
         u64 lines = 0;
-        for (size_t at = 0; at < out.size();) {
-            size_t nl = out.find('\n', at);
-            if (nl == std::string::npos) nl = out.size();
-            std::string_view l(out.data() + at, nl - at);
-            at = nl + 1;
-            // (JOB \t STEP \t TIME TEXT)
-            const size_t t1 = l.find('\t'), t2 = t1 == std::string_view::npos ? t1 : l.find('\t', t1 + 1);
-            std::string_view s = t1 == std::string_view::npos || t2 == std::string_view::npos ? std::string_view() : l.substr(t1 + 1, t2 - t1 - 1);
-            if (t2 != std::string_view::npos) {
-                l = l.substr(t2 + 1);
-                if (l.size() > 28 && l[4] == '-' && l[10] == 'T') l = l.substr(std::min(l.find(' ') + 1, l.size()));  // (the time)
-            }
-            if (!l.empty() && l.back() == '\r') l.remove_suffix(1);
-            if (!s.empty() && s != step && s != "UNKNOWN STEP") {  // (gh names no step for some logs' lines)
-                step = std::string(s);
+        for (const CiLogLine& l : log) {
+            if (!l.step.empty() && l.step != step) {
+                step = l.step;
                 off.push_back(static_cast<u32>(text.size()));
                 style.push_back(3);
                 text += (text.empty() ? "" : "\n") + std::string("\xE2\x96\xB8 ") + step + "\n";
@@ -362,11 +352,10 @@ void CiFeature::log(i64 run, i64 job, const std::string& title) {
                 off.push_back(static_cast<u32>(text.size()));
                 style.push_back(0);
             }
-            const std::string mapped = ci_path_map(l, root);
-            const size_t had = scan.found().size();
+            const std::string mapped = server().ci_here(l.text, root);
             scan.feed(mapped + "\n");
-            if (first_problem < 0 && scan.found().size() > had) first_problem = static_cast<i64>(lines);
-            // (escape sequences out of what is shown: colours GitHub's page would draw)
+            shown_at.push_back(lines);
+            // (escape sequences out of what is shown: colours the server's page would draw)
             std::string shown;
             for (size_t i = 0; i < mapped.size(); ++i) {
                 if (mapped[i] == '\x1b') {
@@ -382,6 +371,9 @@ void CiFeature::log(i64 run, i64 job, const std::string& title) {
             ++lines;
         }
         scan.finish();
+        i64 first_problem = -1;
+        if (!scan.found().empty())
+            if (const u64 said = scan.found().front().out_line; said && said <= shown_at.size()) first_problem = static_cast<i64>(shown_at[said - 1]);
         u64& id = logs_[title];
         Doc* d = panels_.view_open(&id, ("CI log: " + title).c_str());
         panels_.view_fill(d->id, std::move(text), std::move(off), std::move(style), first_problem, 0);
@@ -401,11 +393,12 @@ void CiFeature::rerun(bool cancel) {
     const std::string title = d->ci->title;
     const std::string q = cancel ? "Cancel " + title + "?" : "Run the failed jobs of " + title + " again?";
     if (!status_.confirm(q, cancel ? "Cancel it" : "Run again")) return;
-    std::vector<std::string> args = cancel ? std::vector<std::string>{"run", "cancel", std::to_string(run)} : std::vector<std::string>{"run", "rerun", std::to_string(run), "--failed"};
-    forge_.pr_run(std::move(args), [this, title, cancel](int code, const std::string& out, const std::string& err) {
-        if (code != 0) return status_.notify(gh_failed(code, out, err), code < 0 ? 1 : 0);
+    const auto done = [this, title, cancel](const ForgeFault& f) {
+        if (failed(f)) return;
         status_.notify(cancel ? title + " cancelled" : "The failed jobs of " + title + " run again");
-    });
+    };
+    if (cancel) server().ci_cancel(run, done);
+    else server().ci_rerun(run, done);
 }
 
 }  // namespace blit

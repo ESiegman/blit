@@ -154,6 +154,7 @@ target_sources(blit PRIVATE
   folderopts.cpp
   folds.cpp
   forgeread.cpp
+  giteaapi.cpp
   formal.cpp
   forward.cpp
   forwardspec.cpp
