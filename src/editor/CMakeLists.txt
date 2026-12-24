@@ -116,8 +116,9 @@ target_sources(blit PRIVATE
   compdefsask.cpp
   compiledb.cpp
   compute.cpp
-  configsync.cpp
+    configsync.cpp
   containers.cpp
+  conflictread.cpp
   conread.cpp
   constraints.cpp
   cosim.cpp
@@ -392,6 +393,7 @@ target_sources(blit PRIVATE
   notify.cpp
   omniprobe.cpp
   packs.cpp
+  patchedit.cpp
   patchfiles.cpp
   pathmap.cpp
   packet.cpp

@@ -227,6 +227,10 @@ void App::vim_after(u32 result) {
                     git().rebase_start();
                     break;
                 }
+                if (pane_->doc->hunk_tab) {  // (and in a hunk being edited: staged)
+                    git().hunk_save();
+                    break;
+                }
                 if (q.then_close) save();  // (:wq: written before the tab goes, formatted or not)
                 else save_key();           // (:w: formatted first without waiting, with format.on_save)
                 if (q.then_close && (!pane_->doc->ed.modified() || remote().saving(pane_->doc->id) || script_docs().saving(pane_->doc->id))) tab_close(pane_->tab);  // (another machine's: once written)

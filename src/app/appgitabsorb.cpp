@@ -28,6 +28,7 @@ struct GitAbsorbFeature::Ui {
 void GitAbsorbFeature::show() {
     const GitStatus* st = repo_.git_status_known();
     if (!st) return status_.notify("Not in a git repository");
+    if (st->kind == VcsKind::kJj) return status_.notify("Jujutsu stages nothing: jj absorb moves what is changed into the changes it belongs to");
     if (st->rebasing || st->merging || st->picking) return status_.notify("A rebase, merge or cherry-pick is under way: finish or abort it first");
     if (!ui_) ui_ = std::make_shared<Ui>();
     if (ui_->busy) return status_.notify("The commits are being written");

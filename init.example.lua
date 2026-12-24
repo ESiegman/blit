@@ -181,6 +181,7 @@
 -- blit.opt.git.forge_urls["git.example.edu"] = "https://git.example.edu:3000"  -- where a Gitea's or a Forgejo's pages are, when origin is over ssh and they are not at https://HOST
 -- blit.opt.git.working_set = true      -- the files and places visited on each branch kept, and brought back on switching to it
 -- blit.opt.git.change_coupling = true  -- the status bar says which files the one in front usually changes with, by git's history
+-- blit.opt.git.recount_patches = true  -- a patch file (.patch, .diff, .rej) saved has its hunks' headings made to count their lines as they are now
 -- blit.opt.git.secret_scan = true      -- a commit from the Git tab looks for keys and tokens in what it takes, and asks before committing one
 -- blit.opt.git.config_status = true    -- the status bar says whether blit's own configuration, where it is in a git repository, is committed and pushed
 
