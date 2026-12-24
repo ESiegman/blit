@@ -22,6 +22,12 @@ name: nightly
 #   miscompiles have shown before.
 # - speed: bench/compare's "ci" scenarios, tonight's main against the last
 #   night's, turn about; red past the noise and 5% (--fail-worse).
+# - soak: one blit at work for four and a half hours (tests/drive/soaking.py),
+#   red if its memory, open files, threads or a frame's time grew steadily;
+#   every round's figures are kept with the run. On one of GitHub's
+#   machines, or the Arch box's own runner once the repository variable
+#   SOAK_ON is "arch" (it has one runner, which tests no pull request
+#   meanwhile: they go to GitHub's). Never the Mac's.
 # - coverage (Sundays, or asked for): every test against a gcov build, the
 #   lines each file ran, as a report kept with the run and a table in its
 #   summary (debugger.cpp and vim.cpp first among the files it lists).
@@ -299,6 +305,49 @@ jobs:
         if: ${{ !cancelled() && !steps.last.outputs.same }}
         run: cat round.md >> "$GITHUB_STEP_SUMMARY" 2>/dev/null || true
 
+  soak:
+    if: github.event.schedule != '41 9 * * 0'
+    runs-on: ${{ vars.SOAK_ON == 'arch' && fromJSON('["self-hosted","arch"]') || 'ubuntu-latest' }}
+    timeout-minutes: 355
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - name: The image
+        uses: ./.github/actions/linux-image
+      # (On the Arch box the ccache stays in its home: tests.yml's linux-build.)
+      - if: runner.environment == 'github-hosted'
+        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        with:
+          path: .ccache
+          key: ccache-linux-debugopt-${{ github.sha }}
+          restore-keys: ccache-linux-debugopt-
+      - name: Build
+        timeout-minutes: 75
+        run: |
+          set -- -v "$PWD:/src"
+          if [ "$RUNNER_ENVIRONMENT" = self-hosted ]; then
+            mkdir -p "$HOME/.ccache-linux"
+            set -- "$@" -v "$HOME/.ccache-linux:/src/.ccache" -e CCACHE_MAXSIZE=5G
+          fi
+          docker run --rm -u "$(id -u):$(id -g)" "$@" -w /src blit-ci .github/ci/linux.sh build
+      # (What it writes goes beside the sources, where a file that appears
+      # fails a test: tests/testhome.py.)
+      - name: Four and a half hours of work
+        run: |
+          mkdir -p "$RUNNER_TEMP/soak"
+          docker run --rm -u "$(id -u):$(id -g)" -v "$PWD:/src" -v "$RUNNER_TEMP/soak:/out" -w /src -e HOME=/src/.ci-home --shm-size 1g \
+            blit-ci python3 tests/drive/soaking.py build-debug/blit --hours 4.5 --out /out
+      - name: Summary
+        if: ${{ !cancelled() }}
+        run: cat "$RUNNER_TEMP/soak/soak.md" >> "$GITHUB_STEP_SUMMARY" 2>/dev/null || true
+      - name: Keep every round's figures
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: soak
+          path: ${{ runner.temp }}/soak
+          retention-days: 30
+          if-no-files-found: ignore
+
   coverage:
     if: github.event.schedule == '41 9 * * 0' || github.event.inputs.coverage == 'true'
     runs-on: ubuntu-latest
@@ -343,7 +392,7 @@ jobs:
   # A scheduled night that ended red: an issue that says so (one stays open,
   # labelled nightly, and each red night after adds to it), so it is seen.
   report:
-    needs: [sanitize-build, sanitize, threads, fuzz, speed, release-linux, lto]
+    needs: [sanitize-build, sanitize, threads, fuzz, speed, release-linux, lto, soak]
     if: ${{ always() && github.event_name == 'schedule' && contains(needs.*.result, 'failure') }}
     runs-on: ubuntu-latest
     permissions:

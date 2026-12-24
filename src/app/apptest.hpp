@@ -64,6 +64,7 @@ public:
     void hypothesis_show();
     std::string located_dump();
     void reduce();  // "Reduce this failure…": the file in front made smaller while a command still fails the same way
+    void doc_closed(u64 doc);  // (where its tests are defined, let go)
     void tests_changed();  // looked for again (init.lua's runners changed)
     void waves_chosen();   // (the Tests tab's chosen test's; none chosen, the first that failed)
     void output(const std::string& task, const std::string& key, const std::vector<BuildScan::TestResult>& results);  // (a task's output's, as it gives them)

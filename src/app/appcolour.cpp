@@ -226,7 +226,9 @@ void ColourFeature::marks(FrameDesc& fd) {
     UiPaint* const ui = frame_.painter();
     if (!workspace_.config().colour_swatches || !ui || !ui->ok()) return;
     const UiChrome chrome = frame_.chrome();
-    for (const auto& [split, front] : layout_.front_splits()) {
+    const std::vector<std::pair<Pane*, Doc*>> fronts = layout_.front_splits();
+    std::erase_if(seen_, [&](const auto& s) { return std::ranges::none_of(fronts, [&](const auto& f) { return f.first == s.first; }); });  // (closed splits)
+    for (const auto& [split, front] : fronts) {
         const u32 view = frame_.split_view(split);
         if (view >= fd.view_count) continue;
         const Doc& d = *front;

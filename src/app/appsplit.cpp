@@ -10,6 +10,8 @@
 #include <SDL3/SDL.h>
 
 #include "app.hpp"
+#include "appemb.hpp"
+#include "apptest.hpp"
 #include "appcommands.hpp"
 #include "appvim.hpp"
 #include "applsp.hpp"
@@ -201,6 +203,9 @@ void App::forget_doc(Doc* d) {
     modal().doc_closed(*d);   // (its marks kept by its file)
     dired().forget(*d);     // (a folder's tab: its lines no longer kept)
     refactors().forget(*d); // (a preview put aside: whoever waits for it told)
+    testing().doc_closed(d->id);   // (its tests' lines)
+    embedded().doc_closed(d->id);  // (its CubeMX blocks)
+    for (const std::unique_ptr<Pane>& p : panes_) p->places.erase(d->id);
 }
 
 Pane* App::split_pane(Pane* target, Edge edge) {

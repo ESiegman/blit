@@ -351,6 +351,7 @@ Quick lookup for the most common targets:
 | Sleep, wakes and battery life | src/editor/powertrace.* (a current from any meter's VCD or CSV, by its names and units: no meter is named), powerlife.* (the level between asleep and awake, a log's lines and the inputs put to their wakes, the battery's sum, the page and the waves; `.blit/power.json`); src/app/apppower.cpp runs it on a worker |
 | System calls on a timeline (strace, fs_usage, bpftrace) | src/editor/systrace.* (strace's and fs_usage's output read into a trace, bpftrace's JSON lines as numbers, the command lines), src/app/appsystrace.cpp (runs in a terminal, the trace opened at the end, bpftrace's file read as it grows into a plot) |
 | Test driver (`--drive`) | src/app/appdrive.cpp; script verbs (`--script`): src/app/appbench.cpp |
+| Soak test: what is measured, leaks planted | src/app/appsoak.cpp; the work and the judge: tests/drive/soaking.py |
 
 A file's first comment says what it is, and often names the files it works
 with. Read the first 20 lines before reading further.
