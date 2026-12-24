@@ -4,7 +4,7 @@ Files blit shows as more than text: Markdown, pictures, sound, PDFs, LaTeX and T
 
 On this page:
 
-- [Markdown preview](#markdown-preview): [Diagram tabs](#diagram-tabs) · [A canvas for systems of blocks](#a-canvas-for-systems-of-blocks)
+- [Markdown preview](#markdown-preview): [Diagram tabs](#diagram-tabs) · [A canvas for systems of blocks](#a-canvas-for-systems-of-blocks) · [Queues: throughput and latency](#queues-throughput-and-latency)
 - [Pictures](#pictures): [Pictures as data: the inspector](#pictures-as-data-the-inspector)
 - [Sound](#sound)
 - [PDFs](#pdfs): [The document library](#the-document-library) · [LaTeX and Typst](#latex-and-typst)
@@ -33,7 +33,7 @@ cursor, its undo and its unsaved text as they were. A Markdown preview
 begins at the lines the file showed; read on in it, and the file comes back
 at the lines you got to. It is there for all that has a preview beside its
 file: Markdown, notebooks, SVG pictures, diagrams (`.dot`, `.gv`, `.puml`,
-`.d2`, `.mmd`, `.c4`, `.bd`, `.memmap`, `.ld`), [systems of blocks](#a-canvas-for-systems-of-blocks) (`.blocks`),
+`.d2`, `.mmd`, `.c4`, `.bd`, `.memmap`, `.ld`), [systems of blocks](#a-canvas-for-systems-of-blocks) (`.blocks`), [queues](#queues-throughput-and-latency) (`.queues`),
 JSON as a tree, the other markups and the tables of an FPGA tool's report.
 
 ![the preview of a note: a sequence diagram, a table, coloured code and a pie](https://raw.githubusercontent.com/ESiegman/blit/gh-pages/media/markdown.png)
@@ -497,6 +497,86 @@ over the drawing, with its number, and the rest is drawn.
 | Its line in the text | `s` |
 
 A ` ```blocks ` block in a Markdown file is drawn in its preview.
+
+### Queues: throughput and latency
+
+A `.queues` file is a system of queues: what comes in, the stages it goes
+through, each with a rate and a buffer. blit works out how much gets
+through, how long that takes, which stage limits it and which queue is
+full, and draws it. It suits a server's threads, a packet pipeline and a
+chain of hardware blocks alike.
+
+**Open the queue model** (command menu `u` `Q`) asks for a file, a new one
+or one that is there, and opens its picture beside the text; with a
+`.queues` file in front it opens that one's (so does Cmd+Shift+V). A new
+one begins with a small example. The numbers are worked out again as the
+text is edited.
+
+```queues
+queues "Packet pipeline"
+source nic rate 900k/s                 # poisson: at random, unless said
+stage parse "Parser" time 400ns servers 2 buffer 16
+stage crypto time 1us fixed buffer 8 full drop
+stage reply time 200ns delay 2us
+
+nic -> parse -> crypto -> reply
+parse -> reply 10%
+```
+
+A statement a line; `#` begins a comment.
+
+- `source NAME "label"`: `rate 900k/s`, or `every 800ns`, or `rate max`
+  (always one more, as fast as they are taken). `burst 8`: they come eight
+  at once.
+- `stage NAME "label"`: `time T`, what one takes (or `rate R`, how many one
+  server does a second). `servers N`: how many at once (1). `buffer N`: how
+  many can wait besides those (without it, any number). `full wait`: when
+  it is full, what comes is held back where it is, which holds up the stage
+  before; `full drop`: it is lost. `delay T`: time after it in which many
+  are under way, as in a pipeline or on a wire.
+- How times vary: `exp` (a stage's, unless said), `poisson` (a source's),
+  `fixed`, or `cv 0.5` (the standard deviation over the mean).
+- `a -> b -> c` says where they go. `a -> b 10%` sends a part; the rest goes
+  the other ways, in equal parts. `-> out`, or a stage that goes nowhere:
+  they leave. A way back (`check -> work 5%`) is a retry.
+- `clock 100MHz`: times may be in `cycles`, and rates are shown by the
+  cycle (`rate 0.5/cycle`).
+
+The stage that limits the whole is outlined in amber, a queue that is full
+most of the time or grows without end in red. What gets through and the
+latency are said in words over the picture. `t` lists it all: the mean
+time and the 50th, 95th and 99th percentiles, and for each stage how busy it is, how long it is held
+back by the next, how many wait and for how long, how often its buffer is
+full and what is lost. `s` goes to a stage's line.
+
+**Where a formula gives the answer, it is the formula's** (M/M/c with or
+without a limited buffer, M/G/1, Erlang's loss formula, networks of queues
+by Jackson's theorem), and the list names it. The rest is simulated: the
+same text always gives the same numbers, and the mean time says how far
+off it may be. Queues that hold each other up in a circle and lock up are
+said to.
+
+**Beside a measured run**: `m` in the picture, or **Set a measured run
+beside the queue model…** (`u` `M`), takes a run that is open in a tab,
+the stretch chosen in it with `v` or else the whole:
+
+- **Waves** (`.vcd`, `.fst`): a stage's ends are the two valid/ready
+  handshakes in the scope of its name (as [the throughput
+  list](hdl.md#validready-throughput) finds them), what comes in and what
+  goes out. How many it holds, how long each stays and how often it is held up
+  are counted from them.
+- **A trace** (Chrome's JSON, or any other that opens in [a tab of
+  spans](gpu.md#gpu-traces-across-processes-and-gpu-memory)): a stage's
+  spans are those of its name (`parse`, `Parse #12`, `parse(int)`). How
+  many, how long and how many at once come from them.
+
+`measured NAME` on a stage or a source says what the run calls it, where
+that is another name; `measured IN OUT` names two handshakes. Each number
+is then shown beside the model's, with how far apart they are, and the
+picture says what is furthest off. **None** in the same list takes the run
+away.
+
+A ` ```queues ` block in a Markdown file is drawn in its preview, without a run.
 
 ### Running a state machine
 

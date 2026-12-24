@@ -113,7 +113,7 @@ std::vector<WaveHandshake> wave_handshakes(const Wave& w) {
     return out;
 }
 
-WaveFlow wave_flow(const Wave& w, const WaveHandshake& h, const std::vector<u64>& edges, u64 t0, u64 t1) {
+WaveFlow wave_flow(const Wave& w, const WaveHandshake& h, const std::vector<u64>& edges, u64 t0, u64 t1, std::vector<u64>* moved) {
     WaveFlow f;
     const Lane& vl = lane_of(w, h.valid);
     const Lane& rl = lane_of(w, h.ready);
@@ -127,8 +127,10 @@ WaveFlow wave_flow(const Wave& w, const WaveHandshake& h, const std::vector<u64>
             run = 0;
             continue;
         }
-        if (v && r) ++f.transfers;
-        else if (v) ++f.stalls;
+        if (v && r) {
+            ++f.transfers;
+            if (moved) moved->push_back(e);
+        } else if (v) ++f.stalls;
         else if (r) ++f.starves;
         else ++f.idles;
         if (v && !r) {

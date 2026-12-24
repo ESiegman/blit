@@ -18,6 +18,14 @@ namespace blit {
 struct Doc;
 struct Profile;
 struct Remark;
+class TraceIndex;
+
+// A trace a tab shows, read: its spans, and the stretch chosen in it (else all), in ns from its start.
+struct TraceOpen {
+    std::string path;
+    std::shared_ptr<const TraceIndex> ix;
+    double t0 = 0, t1 = 0;
+};
 
 class PerfAccess {
 public:
@@ -84,6 +92,9 @@ public:
     virtual std::string gpu_devices_chosen() = 0;
 
     virtual void gpu_devices_set(const std::string& root, std::string ids) = 0;
+
+    // The traces open in tabs, those of times (not of instructions counted).
+    virtual std::vector<TraceOpen> traces_open() = 0;
 
     // An architecture report's link.
     virtual void arch_link(const std::string& link) = 0;

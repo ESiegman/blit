@@ -177,7 +177,7 @@ if(BLIT_DEV)
   endif()
 
   # The diagram languages the preview reads (src/editor/diagramlang.hpp).
-  set(BLIT_DIAGRAM_LANGUAGES src/editor/colourvalue.cpp src/editor/memmap.cpp src/editor/memmapdraw.cpp src/editor/memmapld.cpp src/editor/diagramlang.cpp src/editor/c4.cpp src/editor/plantuml.cpp src/editor/plantumlsequence.cpp src/editor/plantumlgraph.cpp src/editor/plantumlactivity.cpp src/editor/plantumlplan.cpp src/editor/d2.cpp src/editor/d2parse.cpp src/editor/sysblocks.cpp src/editor/sysblocksdraw.cpp src/editor/hlsscheddraw.cpp)
+  set(BLIT_DIAGRAM_LANGUAGES src/editor/colourvalue.cpp src/editor/memmap.cpp src/editor/memmapdraw.cpp src/editor/memmapld.cpp src/editor/diagramlang.cpp src/editor/c4.cpp src/editor/plantuml.cpp src/editor/plantumlsequence.cpp src/editor/plantumlgraph.cpp src/editor/plantumlactivity.cpp src/editor/plantumlplan.cpp src/editor/d2.cpp src/editor/d2parse.cpp src/editor/sysblocks.cpp src/editor/sysblocksdraw.cpp src/editor/hlsscheddraw.cpp src/editor/queuemodel.cpp src/editor/queuesim.cpp src/editor/queuepage.cpp)
   # Random edits checked against a plain std::string model, and unit tests.
   add_executable(blit_fuzz tests/fuzz_buffer.cpp src/editor/tree.cpp src/editor/git.cpp src/editor/conflictread.cpp src/editor/jj.cpp src/editor/instance.cpp src/editor/folds.cpp src/editor/tests.cpp src/editor/cargotests.cpp src/editor/checkfail.cpp src/editor/dejagnutests.cpp src/editor/littests.cpp src/editor/snippet.cpp src/editor/asm.cpp src/editor/notebook.cpp src/editor/nbview.cpp src/editor/markdown.cpp src/editor/wrap.cpp src/editor/dap.cpp src/editor/look.cpp src/editor/raster.cpp src/editor/diagram.cpp src/editor/flowchart.cpp src/editor/classdiagram.cpp src/editor/sequence.cpp src/editor/pie.cpp src/editor/gantt.cpp src/editor/mindmap.cpp src/editor/wavedrom.cpp src/editor/timingcheck.cpp ${BLIT_DIAGRAM_LANGUAGES})
   target_link_libraries(blit_fuzz PRIVATE blit_core blit_view blit_syntax blit_lsp blit_archive SDL3::SDL3 ZLIB::ZLIB)
@@ -673,6 +673,10 @@ if(BLIT_DEV)
   target_compile_definitions(blit_diagramlang_test PRIVATE BLIT_DIAGRAMS="${CMAKE_SOURCE_DIR}/tests/diagrams")
   add_test(NAME diagramlang COMMAND blit_diagramlang_test)
 
+  # Systems of queues: their text, textbook queues' known answers by formula and by simulation, runs read beside them (tests/queuemodel_test.cpp).
+  add_executable(blit_queuemodel_test tests/queuemodel_test.cpp src/editor/diagramtab.cpp src/editor/raster.cpp src/editor/diagram.cpp src/editor/flowchart.cpp src/editor/classdiagram.cpp src/editor/sequence.cpp src/editor/pie.cpp src/editor/gantt.cpp src/editor/mindmap.cpp src/editor/wavedrom.cpp src/editor/timingcheck.cpp ${BLIT_DIAGRAM_LANGUAGES} src/editor/markdown.cpp src/editor/look.cpp src/editor/queuemeasure.cpp src/editor/queuetrace.cpp src/editor/queuewaves.cpp src/editor/traceindex.cpp src/editor/waveflow.cpp src/editor/hdlexpr.cpp src/editor/wavevirtual.cpp src/editor/wavedump.cpp)
+  target_link_libraries(blit_queuemodel_test PRIVATE blit_core blit_view blit_syntax)
+  add_test(NAME queuemodel COMMAND blit_queuemodel_test)
   # Systems of blocks: their text, checks, edits, layout, wires and drawing (tests/sysblocks_test.cpp).
   add_executable(blit_sysblocks_test tests/sysblocks_test.cpp src/editor/diagramtab.cpp src/editor/raster.cpp src/editor/diagram.cpp src/editor/flowchart.cpp src/editor/classdiagram.cpp src/editor/sequence.cpp src/editor/pie.cpp src/editor/gantt.cpp src/editor/mindmap.cpp src/editor/wavedrom.cpp src/editor/timingcheck.cpp ${BLIT_DIAGRAM_LANGUAGES} src/editor/markdown.cpp src/editor/look.cpp)
   target_link_libraries(blit_sysblocks_test PRIVATE blit_core blit_view blit_syntax)
@@ -1409,6 +1413,7 @@ if(BLIT_DEV)
     blit_drive_test(drawer)
     blit_drive_test(preview)
     blit_drive_test(canvas)
+    blit_drive_test(queues)
     blit_drive_test(picking)
     blit_drive_test(colours)
     # More windows as real windows of an X server (Xvfb), not --offscreen:

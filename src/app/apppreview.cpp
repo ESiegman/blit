@@ -16,6 +16,7 @@
 #include "appcommands.hpp"
 #include "appdiagramrun.hpp"
 #include "appsyscanvas.hpp"
+#include "appqueues.hpp"
 #include "appdiagramview.hpp"
 #include "appdocsets.hpp"
 #include "appimage.hpp"
@@ -137,6 +138,8 @@ BLIT_COMMANDS(Preview, 1545) {
     cmds.own("Run the state machine", {}, [this] { diagram_runs().run(); });
     cmds.own("Check the timing diagram", {}, [this] { diagram_runs().check(); });
     cmds.own("Open the block canvas", {}, [this] { sys_canvas().open(); });
+    cmds.own("Open the queue model", {}, [this] { queue_models().open(); });
+    cmds.own("Set a measured run beside the queue model\xE2\x80\xA6", {}, [this] { queue_models().measure(); });
     cmds.own("Save the diagram as a picture\xE2\x80\xA6", {}, [this] { diagram_tabs().save(); });
     cmds.own("Preview in place of the file (on or off)", {key(SDLK_V, kCtrlShared ? kP | kA | kS : kP | kA)}, [this] { preview_in_place(); }).state = [this] { return pane_->doc && pane_->doc->over ? 1 : 0; };
 }

@@ -95,6 +95,7 @@
 #include "appdiagramrun.hpp"
 #include "appdiagramview.hpp"
 #include "appsyscanvas.hpp"
+#include "appqueues.hpp"
 #include "diagrampage.hpp"
 #include "appimage.hpp"
 #include "appmarkdown.hpp"
@@ -1216,6 +1217,13 @@ struct App::Lent final : AppCore {
             }
             app.pane_ = keep;
         }
+    }
+    std::vector<TraceOpen> traces_open() override {
+        std::vector<TraceOpen> out;
+        TraceOpen t;
+        for (const Doc* d : open_docs())
+            if (ProfileFeature::trace_opened(*d, &t)) out.push_back(t);
+        return out;
     }
     const Profile* profile_shown() override { return app.profiling().prof_shown(); }
     bool vim_at_rest() override {const Vim::Mode m = app.vim_->mode();
@@ -2450,6 +2458,7 @@ struct App::Features {
     ImagesFeature pictures{core, core, core, core, core, core, core, core, core, core};
     DiagramViewFeature diagram_tabs{core, core, core, core, core, core, core, core, core};
     SysCanvasFeature sys_canvas{diagram_tabs, core, core, core, core, core};
+    QueuesFeature queue_models{diagram_tabs, core, core, core, core, core, core, core, core};
     DiagramRunFeature diagram_runs{core, core, core, core};
     MarkdownFeature md_preview{citing, note_links, core, core, core, core, core, core, core, core, core, core, core};
     ExportFeature exporting{citing, notes, note_links, md_preview, pdfs, core, core, core, core, core};
@@ -2676,6 +2685,7 @@ HwScriptsFeature& App::hw_scripts() { return features().hw_scripts; }
 RttFeature& App::rtt() { return features().rtt; }
 EmbFeature& App::embedded() { return features().embedded; }
 ImagesFeature& App::images() { return features().pictures; }
+QueuesFeature& App::queue_models() { return features().queue_models; }
 DiagramRunFeature& App::diagram_runs() { return features().diagram_runs; }
 SysCanvasFeature& App::sys_canvas() { return features().sys_canvas; }
 DiagramViewFeature& App::diagram_tabs() { return features().diagram_tabs; }
