@@ -185,13 +185,12 @@ void RtosFeature::read() {
 // One pass of the walk; what it wanted read, and another pass once it is.
 void RtosFeature::round() {
     RtosUi& ui = *ui_;
-    rtos_walk(ui.layout, ui.memory, &ui.view);
-    ui.live_shown = false;
+    RtosView v;  // (in the tab once it is whole: its lines are of the one before until then)
+    rtos_walk(ui.layout, ui.memory, &v);
     const std::vector<std::pair<u64, u64>> want = ui.memory.wanted();
     if (want.empty() || ++ui.rounds > 64 || !debug_.board_stopped()) {
-        if (want.empty() && debug_.board_stopped()) return where();
-        ui.reading = false, ui.read_once = true;
-        return fill(-1);
+        if (want.empty() && debug_.board_stopped()) return where(std::make_shared<RtosView>(std::move(v)));
+        return show(v);
     }
     ui.memory.clear_wanted();
     const u64 gen = ui.gen;
@@ -214,36 +213,32 @@ void RtosFeature::round() {
 // gdb unwinds from them (the core's registers set to them, then put back),
 // so that a blocked task shows the code path that got it there, through
 // probe-rs's gdb server too, which has no RTOS threads of its own.
-void RtosFeature::where() {
+void RtosFeature::where(const std::shared_ptr<RtosView>& v) {
     RtosUi& ui = *ui_;
     const u64 gen = ui.gen;
-    ui.shares.take(&ui.view, now_ns());  // (since the last stop)
-    auto done = [this] {
-        RtosUi& u = *ui_;
-        u.reading = false, u.read_once = true;
-        fill(-1);
-    };
+    ui.shares.take(v.get(), now_ns());  // (since the last stop)
+    auto done = [this, v] { show(*v); };
     std::vector<size_t> tasks;
-    if (ui.view.kernel == "FreeRTOS")
-        for (size_t i = 0; i < ui.view.tasks.size(); ++i)
-            if (ui.view.tasks[i].state != "running" && ui.view.tasks[i].state != "deleted" && ui.view.tasks[i].top) tasks.push_back(i);
+    if (v->kernel == "FreeRTOS")
+        for (size_t i = 0; i < v->tasks.size(); ++i)
+            if (v->tasks[i].state != "running" && v->tasks[i].state != "deleted" && v->tasks[i].top) tasks.push_back(i);
     if (tasks.empty()) return done();
     auto saved = std::make_shared<std::vector<std::pair<u64, std::vector<std::pair<std::string, u64>>>>>();
     auto pending = std::make_shared<size_t>(tasks.size() + 1);
-    auto one = [this, gen, saved, pending, done] {
+    auto one = [this, gen, saved, pending, done, v] {
         if (!ui_ || ui_->gen != gen || --*pending) return;
         if (saved->empty() || !debug_.board_stopped()) return done();
-        debug_.debugger_line(rtos_where_command(*saved), [this, gen, done](bool ok, std::string out) {
+        debug_.debugger_line(rtos_where_command(*saved), [this, gen, done, v](bool ok, std::string out) {
             if (!ui_ || ui_->gen != gen) return;
             if (ok)
                 for (const auto& [tcb, at] : rtos_where_read(out))
-                    for (RtosTask& t : ui_->view.tasks)
+                    for (RtosTask& t : v->tasks)
                         if (t.tcb == tcb) t.at = at;
             done();
         });
     };
     for (const size_t i : tasks) {
-        const RtosTask& t = ui.view.tasks[i];
+        const RtosTask& t = v->tasks[i];
         debug_.read_memory(t.top, 160, [this, gen, saved, one, tcb = t.tcb, top = t.top](std::string bytes, u64) {
             if (!ui_ || ui_->gen != gen) return;
             std::vector<std::pair<std::string, u64>> regs;
@@ -252,6 +247,14 @@ void RtosFeature::where() {
         });
     }
     one();
+}
+
+// What was read at this stop, in the tab.
+void RtosFeature::show(const RtosView& v) {
+    RtosUi& ui = *ui_;
+    ui.view = v;
+    ui.live_shown = ui.reading = false, ui.read_once = true;
+    fill(-1);
 }
 
 void RtosFeature::fill(i64 at) {
@@ -384,6 +387,7 @@ bool RtosFeature::key(const SDL_KeyboardEvent& k) {
             if (ui.lines[l].kind == kind && ui.lines[l].i == i) return fill(static_cast<i64>(l)), true;
         return false;
     };
+    if (ln.kind && ln.i >= (ln.kind == 1 ? v.tasks.size() : v.queues.size())) return true;  // (read again since, and not yet in the tab)
     if (ln.kind == 1) {
         const RtosTask& t = v.tasks[ln.i];
         for (size_t q = 0; q < v.queues.size(); ++q)

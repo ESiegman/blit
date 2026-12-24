@@ -558,6 +558,14 @@ void cache_use(std::string_view s, CacheUse* out) {
     out->invalidated |= called("SCB_InvalidateDCache_by_Addr") || called("SCB_CleanInvalidateDCache_by_Addr");
 }
 
+bool dma_own_source(std::string_view below) {
+    for (size_t slash; (slash = below.find('/')) != std::string_view::npos; below.remove_prefix(slash + 1)) {
+        const std::string_view dir = below.substr(0, slash);
+        if (dir == "Drivers" || dir == "Middlewares" || dir == "build" || dir.starts_with("build-") || dir.starts_with("build_") || dir.starts_with("cmake-build") || dir.starts_with('.')) return false;
+    }
+    return true;
+}
+
 std::vector<DmaProblem> dma_check(const std::string& file, const std::vector<DmaUse>& uses, const std::map<std::string, DmaSymbol, std::less<>>& symbols,
                                   const std::vector<MpuRegion>& mpu, const CacheUse& cache, const std::map<std::string, std::string, std::less<>>& handles) {
     std::vector<DmaProblem> out;

@@ -380,7 +380,7 @@ bool fw_read(std::string bytes, const std::string& kind, FwImage* out, std::stri
         // (What it loads: its PT_LOAD segments' bytes in the file, at their physical addresses, as a flasher writes them.)
         Filler f;
         for (const ElfSegment& s : e->segments())
-            if (s.type == 1 && s.filesz && s.offset + s.filesz <= e->bytes().size()) f.put(s.paddr, e->bytes().substr(s.offset, s.filesz));
+            if (s.type == 1 && s.filesz && s.offset <= e->bytes().size() && s.filesz <= e->bytes().size() - s.offset) f.put(s.paddr, e->bytes().substr(s.offset, s.filesz));
         out->ranges = f.ranges();
         out->elf = std::move(e);
         return true;

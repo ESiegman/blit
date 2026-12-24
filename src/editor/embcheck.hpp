@@ -151,6 +151,11 @@ struct DmaSymbol {
 };
 std::vector<DmaProblem> dma_check(const std::string& file, const std::vector<DmaUse>& uses, const std::map<std::string, DmaSymbol, std::less<>>& symbols,
                                   const std::vector<MpuRegion>& mpu, const CacheUse& cache, const std::map<std::string, std::string, std::less<>>& handles);
+// Whether a source of the project (its path below the project's folder) is
+// its own, to look for DMA transfers in: not in ST's drivers or middleware,
+// in what a build made (build, build-debug, cmake-build-debug), or in a
+// hidden folder.
+bool dma_own_source(std::string_view below);
 // Which RAM of an H7 an address is in ("DTCM", "AXI SRAM", "SRAM1".. "SRAM4", "ITCM", "backup SRAM", "" other).
 std::string h7_ram(u64 addr);
 

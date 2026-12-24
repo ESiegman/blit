@@ -1338,8 +1338,10 @@ hardware for scripts. That covers what a script reaches through
 runs with `blit.system`, `os.execute` or `io.popen` that are flashers or
 probes (openocd, esptool, probe-rs, JLinkExe, picotool, dfu-util and the
 like) or a build's hardware step (`idf.py flash`, `pio run -t upload`,
-`west flash`, `make flash`). Writing a device file (`/dev/ttyUSB0`) with
-`blit.fs.write`, `io.open` or `io.output` needs it too, and so does a
+`west flash`, `make flash`), also through a program that runs another
+(`sudo`, `ssh`, `flock`, `xargs`, `sh -c`). Writing a device file (`/dev/ttyUSB0`) with
+`blit.fs.write`, `io.open`, `io.output` or in a command (`> /dev/ttyUSB0`,
+`tee`, `cp`, `dd of=`) needs it too, and so does a
 `blit.tcp` connection to a port where debug servers and instruments listen
 (OpenOCD's 3333, 4444 and 6666, J-Link's 2331, SCPI's 5025 and the like). Refused, blit says
 "A script tried to flash the board: hardware is not armed for scripts",

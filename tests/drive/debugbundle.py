@@ -8,6 +8,7 @@ folders and names of its own.
 import os
 import re
 import shutil
+import subprocess
 import sys
 import tarfile
 
@@ -120,6 +121,14 @@ def test_nothing_stopped_and_what_is_no_bundle(t):
     f = files_of(dest)
     t.check("no stop in it, and it says so", ("stop.json" in f, "A stop: the program was not paused" in f["README.txt"].decode()), (False, True))
     t.check("nothing private", [(n, p) for n, b in f.items() for p in PRIVATE if p.encode() in b], [])
+    # Its commit, from a folder not trusted: git asked without the programs its .git/config names.
+    t.tool("git")
+    marker = t.path("fsmonitor-ran")
+    for args in (["init", "-q"], ["add", "src/main.c"], ["-c", "user.name=casey", "-c", "user.email=c@x.invalid", "commit", "-qm", "one"], ["config", "core.fsmonitor", "touch '%s'; true" % marker]):
+        subprocess.run(["git"] + args, cwd=t.path("pump"), check=True)
+    save(t, t.path("commit.tar.gz"), before="", env={"BLIT_TRUST_PROJECTS": None})
+    readme = files_of(t.path("commit.tar.gz"))["README.txt"].decode()
+    t.check("the commit it is from, and nothing of its git's run", (re.search(r"commit:? +[0-9a-f]{12}", readme) is not None, os.path.exists(marker)), (True, False))
     # (By the command: a bundle under any name.)
     got = there(t, "command:Open a debug bundle…;key:cmd+a;text:%s;key:Return;settle;embdump:bundle;debugdump" % dest)
     t.check("opened by the command", ("Not in it" in page(got), any(l.startswith("idle") for l in got)), (True, True))

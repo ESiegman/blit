@@ -19,6 +19,7 @@ struct BundleSource {
     Bundle about;  // its name, when, the steps, the versions known already, what is not in it
     std::optional<StopRecord> stop;
     std::string root;     // the project's folder ("": none)
+    std::string git_env;  // what git is run with there (git.hpp's git_guard_sh)
     std::string program;  // what was debugged: a program, a board's ELF, a script ("": nothing)
     struct Text {
         std::string path, what, text;  // (its path in the bundle)

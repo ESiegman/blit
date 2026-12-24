@@ -112,7 +112,8 @@ InsnUses insn_uses(const InsnBook& book, const Elf& elf, const AddrSource* sourc
 
 std::string_view insn_code_at(const Elf& elf, u64 addr) {
     for (const ElfSegment& s : elf.segments())
-        if (s.type == 1 && addr >= s.vaddr && addr - s.vaddr < s.filesz && s.offset <= elf.bytes().size()) return elf.bytes().substr(s.offset, s.filesz).substr(addr - s.vaddr);
+        if (s.type == 1 && addr >= s.vaddr && addr - s.vaddr < s.filesz && s.offset <= elf.bytes().size() && addr - s.vaddr <= elf.bytes().size() - s.offset)
+            return elf.bytes().substr(s.offset, s.filesz).substr(addr - s.vaddr);  // (cut short in a file that ends in it)
     return {};
 }
 

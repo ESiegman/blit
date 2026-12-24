@@ -31,6 +31,7 @@ public:
     // tool starts (hardware may have been disarmed since), `done` told once
     // the board is given back: "" it went well (or was not needed), or why not.
     void script(const BuildTask& config, bool force, std::function<bool()> may, std::function<void(std::string why)> done);
+    bool running() const;  // an image being found, its device asked for, or a flash running
     bool busy() const;  // an image being found, or a flash running
     void sync();
     void ended(u64 doc, bool well, const std::string& kind);  // a run has ended (well: it exited 0, was not stopped, and said no failure; kind: its task's)

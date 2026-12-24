@@ -201,6 +201,13 @@ int main() {
     const bool plain = ld_number("0x100 + 1K", &num);
     check("ld numbers", std::to_string(plain) + " " + std::to_string(num) + " " + std::to_string(ld_number("ORIGIN(RAM)", &num)), "1 1280 0");
 
+    // ---- the sources whose DMA is the project's own
+    std::string own;
+    for (const char* f : {"main.c", "Core/Src/dma.c", "builder/a.c", "Core/buildings/a.c", "MyDrivers/uart.c", "Drivers/STM32H7xx_HAL_Driver/Src/hal.c", "Middlewares/a.c", "build/gen.c", "a/build-debug/gen.c",
+                          "cmake-build-release/gen.c", ".cache/a.c", "Core/Drivers.c"})
+        if (dma_own_source(f)) own += std::string(f) + " ";
+    check("a project's own sources", own, "main.c Core/Src/dma.c builder/a.c Core/buildings/a.c MyDrivers/uart.c Core/Drivers.c ");
+
     // ---- CubeMX's USER CODE blocks
     std::string blocks;
     for (const auto& [first, last] : user_code_blocks("int x;\n/* USER CODE BEGIN 1 */\nfoo();\nbar();\n/* USER CODE END 1 */\n/* USER CODE BEGIN 2 */\n/* USER CODE END 2 */\n"))

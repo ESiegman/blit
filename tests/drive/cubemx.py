@@ -10,6 +10,7 @@ a script that says what it was given.
 
 import os
 import shutil
+import subprocess
 
 INIT = "blit.opt.lsp.enabled = false\nblit.opt.git.enabled = false\n"
 
@@ -171,6 +172,29 @@ def test_user_code_blocks_and_preview(t):
             "CubeMX generated blinky.ioc|-int generated_here;|+int generated_now;|Generated into ~/cache/cubemx/preview-N/blinky: what differs is above")
     with open(main) as f:
         t.check("(the project's file as it was)", f.read(), MAIN_C)
+    # A folder whose name has a space and an apostrophe in it, as a sync tool
+    # or a second copy gives one: the same.
+    q = t.path("Bob's board")
+    shutil.copytree(p, q)
+    got = last(t, q, "open:%s;command:Preview CubeMX's generation;buildwait;builddump:text" % (q + "/Core/Src/main.c"))
+    got = re.sub(r"\t[^|]*", "", re.sub(r"preview-\d+", "preview-N", got.replace(t.path("").rstrip("/"), "~")))
+    t.check("the preview of \"Bob's board\"", "|".join(l for l in got.split("|") if l.startswith(("-int", "+int", "CubeMX", "Generated"))),
+            "CubeMX generated blinky.ioc|-int generated_here;|+int generated_now;|Generated into ~/cache/cubemx/preview-N/blinky: what differs is above")
+
+
+def test_git_in_an_untrusted_folder(t):
+    # g asks git what is not committed: in a folder not trusted, with git
+    # kept from the programs its .git/config names, as everywhere else.
+    t.tool("git")
+    p = setup(t)
+    t.write("bin/cubemx", "#!/bin/sh\n", 0o755)
+    t.env["BLIT_CUBEMX"] = t.path("bin/cubemx")
+    marker = t.path("fsmonitor-ran")
+    for args in (["init", "-q"], ["config", "core.fsmonitor", "touch '%s'; true" % marker]):
+        subprocess.run(["git"] + args, cwd=p, env=t.env, check=True)
+    t.env.pop("BLIT_TRUST_PROJECTS", None)
+    got = last(t, p, OPEN + ";key:g;finddump")
+    t.check("asked, with what git says", (got.startswith("pick") and "Generate it" in got, os.path.exists(marker)), (True, False))
 
 
 LD = """/* STM32H743's, cut down */

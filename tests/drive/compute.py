@@ -269,6 +269,14 @@ def test_memory_chart(t):
     got = run(t, "tablewait;tabledump:blocks;tabledump:chart", q)
     t.check("no layout in it: block 3 as a table", got,
             "2 System Speed-of-Light / Speed-of-Light 3 | 3 Memory Chart 10 | 4 Roofline | 7 Wavefront / Wavefront Launch Stats 1 | 10 Compute Units - Instruction Mix / Overall Instruction Mix 2 ;; no memory chart")
+    # (A layout that is no chart: a block whose parents go round without it, one whose parent's parent is not there.)
+    for why, parents in (("its layout's blocks hold each other", {"cu": "vl1d", "vl1d": "lds", "lds": "vl1d"}), ("a block's parent is not in its layout", {"cu": "vl1d", "vl1d": "gone"})):
+        blocks = [dict(b, parent=parents[b["id"]]) if b["id"] in parents else b for b in LAYOUT["blocks"]]
+        db = sqlite3.connect(q)
+        db.execute("UPDATE compute_workload SET memory_chart_layout_extdata = ?", (json.dumps(dict(LAYOUT, blocks=blocks)),))
+        db.commit()
+        db.close()
+        t.check(why + ": block 3 as a table", run(t, "tablewait;tabledump:chart", q), "no memory chart: Block 3 as a table: " + why)
 
 
 def test_schema_2_2(t):
