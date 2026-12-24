@@ -126,6 +126,7 @@
 #include "appconcept.hpp"
 #include "appsigsync.hpp"
 #include "appspeed.hpp"
+#include "appnetpad.hpp"
 #include "appsql.hpp"
 #include "appeditorconfig.hpp"
 #include "appdevdocs.hpp"
@@ -2587,6 +2588,7 @@ void App::layout(int w, int h, FrameDesc& fd) {
     notebooks().marks(fd, *font_);       // a notebook's saved outputs
     proj_boxes().marks(fd);     // a Python function's values as its example ran
     lsp().lens_marks(fd);     // how many references each definition on show has
+    requests().marks(fd);    // what a .http file's requests got, and what is wrong with them
     sql().marks(fd);         // the mistakes its database finds in a .sql file
     signatures().marks(fd);   // the declarations and definitions that no longer match
     speed().marks(fd);        // what became of the loops, the fields that share a cache line
@@ -3662,6 +3664,7 @@ void App::on_key(const SDL_KeyboardEvent& k) {
         if (netlist().key(k)) return;  // a vendor's schematic: h j k l, Enter, a, < >, m, n, t, / (appnetlist.cpp)
         if (fpga_reports().key(k)) return; // a report: Enter, a table, or the word's place in the design (appreport.cpp)
         if (ci().key(k)) return;     // a CI run's tab: Enter, a job's log (appci.cpp)
+        if (requests().key(k)) return;  // Cmd+Enter in a .http file: its request sent (appnetpad.cpp)
         if (sql().key(k)) return;    // Cmd+Enter in a .sql file: its statement run on its database (appsql.cpp)
         if (json_trees().key(k)) return;   // a JSON tree's: Enter, za zo zc zR zM, yp, f, F, t (appjson.cpp)
         if (messages().key(k)) return;     // a message's tree: Enter, za zo zc zR zM, t, x, d, e, r, yp, yy (appmessages.cpp)
@@ -4159,7 +4162,7 @@ bool App::loop_once(int block_ms) {
         // until the mouse has rested long enough for a hover popup, or a
         // scroll thumb has been left alone long enough to fade.
         int wait = -1;
-        for (const int ms : {device_wait_ms(), lsp().lsp_wait_ms(), git().wait_ms(), fx_wait_ms(), minimap_wait_ms(), spelling().wait_ms(), watch_wait_ms(), notebooks().wait_ms(), proj_boxes().wait_ms(), profiles_wait_ms(), build_wait_ms(), tcl().wait_ms(), snap_wait_ms(), terms().guess_wait_ms(), ila().wait_ms(), lab_wait_ms(), leader().wait_ms(), right_wait_ms(), exits().wait_ms(), signatures().wait_ms(), sql().wait_ms(), scratchpad().wait_ms(), matlab().wait_ms(), embedded().wait_ms(), device_list().wait_ms(), farm().wait_ms(), perf_wait_ms(), hardware_wait_ms(), keys_wait_ms(), script_ ? script_wait_ms() : -1, script_ ? script_marks().wait_ms() : -1, script_docs().wait_ms(), hdl().cdc_wait_ms(), arch().wait_ms(), debug_data().wait_ms(), script_debug().wait_ms(), messages().wait_ms()})
+        for (const int ms : {device_wait_ms(), lsp().lsp_wait_ms(), git().wait_ms(), fx_wait_ms(), minimap_wait_ms(), spelling().wait_ms(), watch_wait_ms(), notebooks().wait_ms(), proj_boxes().wait_ms(), profiles_wait_ms(), build_wait_ms(), tcl().wait_ms(), snap_wait_ms(), terms().guess_wait_ms(), ila().wait_ms(), lab_wait_ms(), leader().wait_ms(), right_wait_ms(), exits().wait_ms(), signatures().wait_ms(), sql().wait_ms(), requests().wait_ms(), scratchpad().wait_ms(), matlab().wait_ms(), embedded().wait_ms(), device_list().wait_ms(), farm().wait_ms(), perf_wait_ms(), hardware_wait_ms(), keys_wait_ms(), script_ ? script_wait_ms() : -1, script_ ? script_marks().wait_ms() : -1, script_docs().wait_ms(), hdl().cdc_wait_ms(), arch().wait_ms(), debug_data().wait_ms(), script_debug().wait_ms(), messages().wait_ms()})
             if (ms >= 0 && (wait < 0 || ms < wait)) wait = ms;
         if (block_ms >= 0 && (wait < 0 || block_ms < wait)) wait = block_ms;
         bool got = false;
@@ -4202,6 +4205,7 @@ bool App::loop_once(int block_ms) {
         right_tick();  // (the docked Outline asked again after an edit; History read again)
         matlab().tick();  // (the MATLAB kept running: ready, or not wanted for a while)
         scratchpad().tick();  // (typing paused in the scratchpad: saved)
+        requests().tick();  // (a conversation's silence, its tab written again)
         if (sql().wait_ms() == 0) dirty_ = true;  // (and the .sql file typed in)
         if (hdl().cdc_wait_ms() == 0) dirty_ = true;  // (and the HDL source typed in: its signals' domains)
         if (signatures().wait_ms() == 0) dirty_ = true;  // (and the declarations that go with this file's definitions)

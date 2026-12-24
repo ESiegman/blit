@@ -574,6 +574,8 @@ the editor (blit), but App: the engines, models and views its features use, the 
 - `nbview.cpp, nbview.hpp`: A notebook drawn as Jupyter shows one, in the rows the Markdown preview draws (markdown.hpp)
 - `netcdf.cpp, netcdf.hpp`: The classic netCDF format (its three versions: 32-bit offsets, 64-bit offsets, 64-bit data), read here.
 - `netlist.cpp, netlist.hpp`: A yosys netlist (`write_json -compat-int`), as the schematic draws it
+- `nettalk.cpp, nettalk.hpp`: A conversation with a server (a WebSocket, TCP, UDP) as nettext.hpp's request asks for it
+- `nettext.cpp, nettext.hpp`: Network requests written as text (.http and .rest files)
 - `netview.cpp, netview.hpp`: A part of a large netlist, taken out to be drawn
 - `ninjalog.cpp, ninjalog.hpp`: Ninja's log of a build (.ninja_log) and its graph as its own tools print it (ninja -t query, -t deps), read
 - `ninjaprogress.cpp, ninjaprogress.hpp`: How far a build has got, read from its output
@@ -769,7 +771,7 @@ the editor (blit), but App: the engines, models and views its features use, the 
 - `tbreplay.cpp, tbreplay.hpp`: A stretch of a waveform as a testbench (tbreplay.cpp)
 - `tclread.cpp, tclread.hpp`: Tcl as FPGA projects write it, in constraint files (XDC, SDC, PDC) and build scripts
 - `tclsession.cpp, tclsession.hpp`: A Tcl engine session (native-fpga.md 8.1)
-- `tcpclient.cpp, tcpclient.hpp`: A TCP connection to any host, for the scripts (blit.tcp, luaapi_async.cpp)
+- `tcpclient.cpp, tcpclient.hpp`: A connection to any host (TCP, TLS over it, UDP), for the scripts (blit.tcp, luaapi_async.cpp) and the requests written as text (appnetpad.cpp)
 - `termblocks.cpp, termblocks.hpp`: A terminal's commands as blocks (the marks of its shell, OSC 133: term.hpp's TermCommand)
 - `termtabs.cpp, termtabs.hpp`: The terminal tabs: each a program under a pseudo-terminal (or on another machine through blit's agent, or a serial port's device, or a board's stream), its s...
 - `testpick.cpp, testpick.hpp`: The tests a change touches (pytest-testmon's idea, by the files that depend on each other rather than by the lines a run executed)
@@ -784,6 +786,7 @@ the editor (blit), but App: the engines, models and views its features use, the 
 - `timingcheck.cpp, timingcheck.hpp`: A WaveDrom timing diagram read as data (WaveJSON: wavedrom.cpp draws it), and its named constraints checked against the waves.
 - `timinglog.cpp, timinglog.hpp`: Setup and hold violations out of a timing simulation's log, and where in a dump each one is (the wave tab marks them: wavetabs.cpp).
 - `timingpaths.cpp, timingpaths.hpp`: An FPGA design's worst timing paths (native-fpga.md 6.3), read from what the tools write
+- `tlsline.cpp, tlsline.hpp`: A TLS connection, its server's certificate checked against the system's
 - `todos.cpp, todos.hpp`: The project's TODO, FIXME, XXX, HACK and BUG comments, from `git grep` (or grep -r) output ("path:line:text")
 - `tokens.cpp, tokens.hpp`: The tokens of the services blit's tools sign in to (GitHub's for gh, GitLab's for glab, Wokwi's for wokwi-cli), kept in the system's keychain (secret.hpp) un...
 - `toolchains.cpp, toolchains.hpp`: The toolchains this machine has, as blit --doctor and "Show the toolchains and PATH" (appdoctor.cpp) report them
@@ -843,6 +846,7 @@ the editor (blit), but App: the engines, models and views its features use, the 
 - `wokwi.cpp, wokwi.hpp`: Wokwi's simulator through wokwi-cli (its "CLI usage" page)
 - `workset.cpp, workset.hpp`: A working set per branch (after Mylyn's task context: Kersten and Murphy, FSE 2006)
 - `wrap.cpp, wrap.hpp`: Soft wrap: a view's map between its rows and the document's lines when lines longer than the view's width go on in the rows under them, broken after the last...
+- `wsframe.cpp, wsframe.hpp`: A WebSocket's client (RFC 6455) as bytes
 - `xmltree.cpp, xmltree.hpp`: A small XML tree: elements, their text and attributes, as an SVD file and a CMSIS-Pack's index and description need (svd.cpp, packs.cpp).
 - `zarrstore.cpp, zarrstore.hpp`: Zarr, versions 2 and 3, read here
 - `zephyrproj.cpp, zephyrproj.hpp`: A Zephyr project as its files say it (all of it pure: text in, facts out; buildzephyr.cpp reads the files and makes the tasks)
@@ -1040,6 +1044,7 @@ the editor (blit): App and its features (app*.cpp, one file per feature), and ma
 - `appmutation.cpp, appmutation.hpp`: "Run mutation testing (mutmut, mull)" and "Show a mutation report" (appmutation.cpp, over mutation.hpp)
 - `appnav.cpp`: Getting about the project
 - `appnetlist.cpp, appnetlist.hpp`: The vendor's schematic (appnetlist.cpp)
+- `appnetpad.cpp, appnetpad.hpp`: Network requests written as text (appnetpad.cpp)
 - `appnotebook.cpp, appnotebook.hpp`: Jupyter notebooks: an .ipynb opened as the script of its cells, saved back as the notebook, its outputs shown
 - `appnotelinks.cpp, appnotelinks.hpp`: Links between notes in the app (appnotelinks.cpp, over notelinks.hpp and the index appnotes.hpp keeps)
 - `appnotes.cpp, appnotes.hpp`: Notes (appnotes.cpp, over notesindex.hpp)

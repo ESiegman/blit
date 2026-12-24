@@ -1512,6 +1512,12 @@ std::vector<Leaf> leader_tree() {
     cmd("Rt", "keep a token\xE2\x80\xA6", "Keep a token in the keychain\xE2\x80\xA6");
     cmd("RT", "forget a token\xE2\x80\xA6", "Forget a token kept in the keychain\xE2\x80\xA6");
     cmd("Rv", "secrets shown / hidden", "Show or hide the secrets on screen");
+    group("Rq", "requests (.http)");
+    cmd("Rqo", "scratchpad", "Open the request scratchpad");
+    cmd("Rqs", "send", "Send the request");
+    cmd("Rqx", "stop", "Stop the request");
+    cmd("Rqk", "keep a secret\xE2\x80\xA6", "Keep a secret for requests\xE2\x80\xA6");
+    cmd("Rqf", "forget a secret\xE2\x80\xA6", "Forget a secret for requests\xE2\x80\xA6");
     group("RS", "share / pair");
     cmd("RSs", "share\xE2\x80\xA6", "Share this session\xE2\x80\xA6");
     cmd("RSj", "join\xE2\x80\xA6", "Join a shared session\xE2\x80\xA6");

@@ -35,6 +35,7 @@
 #include "appgit.hpp"
 #include "appleader.hpp"
 #include "applsp.hpp"
+#include "appnetpad.hpp"
 #include "appsql.hpp"
 #include "apptable.hpp"
 #include "appserial.hpp"
@@ -384,6 +385,7 @@ u32 App::front_have() const {
     if (front.table && TableTabs::is_db_path(path)) have |= kNeedDb;
     if (front.table && const_cast<App&>(*this).tables().arrays_front()) have |= kNeedArrays;
     if (SqlFeature::sql_doc(&front)) have |= kNeedSql;
+    if (NetPadFeature::net_doc(&front)) have |= kNeedHttp;
     if (!path.empty() && TableTabs::is_table_path(path)) have |= kNeedCsv;
     if (front.image || (!path.empty() && (ImageTabs::is_picture_path(path) || ImageTabs::is_data_path(path)))) have |= kNeedPicture;
     App& self = const_cast<App&>(*this);  // (asking changes nothing)
