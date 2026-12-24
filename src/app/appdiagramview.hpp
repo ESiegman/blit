@@ -9,7 +9,7 @@
 // painted again as it is edited, and any of them saved as a PNG or an SVG
 // (diagramsave.hpp) or as its text. Keys:
 // j k (Tab) choose a node, Enter goes into the diagram it holds or else to
-// its lines or its source (s: its source), Backspace back out, ] [ the
+// its lines, the code generated from it or its source (s: those last two), Backspace back out, ] [ the
 // page's other diagrams, t its tables. The lines a chosen node has in tabs
 // on show are lit there, and brought into view.
 // A feature of its own, through the parts of AppCore it takes.
@@ -103,6 +103,7 @@ private:
     void footer(Doc& d);
     void save_text(const std::string& path, std::string source);
     bool to_lines(const DiagramNode& n);
+    bool to_code(const DiagramNode& n);
     void to_part(Doc& d, size_t part, int chosen);
     void tables(Doc& d);
     void tables_again(DiagramView& v);

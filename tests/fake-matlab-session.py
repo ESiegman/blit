@@ -10,7 +10,8 @@ its prompt (">> ", "K>> " when stopped in its debugger) as MATLAB would:
   how it ended to JOB.done (blit_session('interrupted') after a Ctrl+C);
 - blit's requests, framed by blit_session's marks: 'eval' (FOLDER/ID.m's
   code) and 'ask' (vars, value, children, stack, path, breaks, shadows,
-  figures, export, publish), answered from its own small workspace;
+  figures, export, publish, fixfloat), answered from its own small
+  workspace (fixfloat: from MODEL.fixfloat.json, the signals of its two runs);
 - dbstop/dbclear lines (a condition's blit_session('hit', ...) and
   blit_session('log', ...) as blit_session.m has them), and at K>> dbstep,
   dbcont, dbquit, dbup, dbdown.
@@ -1360,6 +1361,20 @@ class Matlab:
         if what == "stack":
             frames = [{"name": f.name, "file": f.file, "line": f.line} for f in reversed(self.stack) if f.file]
             return {"frames": frames, "current": self.cur + 1}
+        if what == "fixfloat":  # (each signal's times and values, fixed then floating, one double after another in FILE)
+            try:
+                with open(os.path.splitext(args[0])[0] + ".fixfloat.json") as f:
+                    signals = json.load(f)
+            except OSError:
+                raise MatlabError("Unable to load block diagram '%s'" % os.path.splitext(os.path.basename(args[0]))[0])
+            rows, numbers = [], []
+            for s in signals:
+                runs = [s.pop(k) for k in ("t", "fixed", "ft", "float")]
+                rows.append(dict(s, at=len(numbers), n=len(runs[0]), fn=len(runs[2])))
+                numbers += [x for r in runs for x in r]
+            with open(args[1], "wb") as f:
+                f.write(struct.pack("=%dd" % len(numbers), *numbers))
+            return {"signals": rows}
         if what == "path":
             return {"path": self.path, "initial": self.start_path, "pwd": os.getcwd()}
         if what == "breaks":  # (the lines with a breakpoint in a file, as dbstatus has them)

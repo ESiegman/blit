@@ -207,6 +207,7 @@ target_sources(blit PRIVATE
   engine.cpp
   espparts.cpp
   filelist.cpp
+  fixcompare.cpp
   flowpage.cpp
   flash.cpp
   flashfind.cpp
@@ -236,6 +237,7 @@ target_sources(blit PRIVATE
   fsm.cpp
   fwlibs.cpp
   gantt.cpp
+  gencode.cpp
   ghactions.cpp
   git.cpp
   gitabsorb.cpp
@@ -571,6 +573,8 @@ target_sources(blit PRIVATE
   slowbuild.cpp
   slurm.cpp
   slx.cpp
+  slxflow.cpp
+  slxpage.cpp
   snippet.cpp
   spell.cpp
   sphinxinv.cpp

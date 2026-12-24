@@ -313,18 +313,88 @@ product typed by name. Your license must include the product.
 
 ## Simulink
 
-"Show the Simulink model" (`\ m k`) reads the `.slx` in
-front, or the project's (one picked when it has several), without
-Simulink: each system, the top one first and then each subsystem under
-it, drawn as its blocks and the lines between their ports in a [diagram
-tab](files.md#diagram-tabs). A block chosen says its type and the
-parameters set on it (where it is drawn left out), `Enter` on a
-subsystem goes into its system (`Backspace` back out), `]` and `[` go
-through the systems, and its tables (`t`) list every block's. "Run the Simulink model (sim)" (`\ m K`) has the MATLAB kept at its
-prompt run `sim` on it, its folder on the path: each signal it logs
-(`logsout`) and each output (`yout`) is plotted, a figure each, in the
-Plots tab, and the run's output is left in `blit_out`. Running it needs
-Simulink; reading it does not.
+"Show the Simulink model" (`\ m k`) reads the `.slx` in front, or the
+project's (one picked when it has several), without Simulink: each system,
+the top one first and then each subsystem under it, drawn as its blocks and
+the lines between their ports in a [diagram tab](files.md#diagram-tabs). A
+block chosen says its type, the parameters set on it (where it is drawn left
+out) and its sample time, `Enter` on a subsystem goes into its system
+(`Backspace` back out), `]` and `[` go through the systems, and its tables
+(`t`) list every block's. "Run the Simulink model (sim)" (`\ m K`) has the
+MATLAB kept at its prompt run `sim` on it, its folder on the path: each
+signal it logs (`logsout`) and each output (`yout`) is plotted, a figure
+each, in the Plots tab, and the run's output is left in `blit_out`. Running
+it needs Simulink; reading it does not. Models are not edited.
+
+### Sample times and algebraic loops
+
+Each block says its sample time under its name, the one set on it or the
+one it takes from what feeds it, and in a model with more than one each has
+an outline colour of its own. A time that is a variable's (`Ts`) is shown by
+that name, and a block whose time the file does not settle says none. Under
+the diagram's name are the times in it.
+
+An algebraic loop, a circle of lines with no delay or integrator in it, has
+its blocks and lines in red, and its blocks are listed in their order under
+the diagram's name and in the tables. A loop goes through a subsystem's
+ports to the blocks inside. One that passes through a block whose way from
+input to output cannot be told from the file (an S-function, a model
+reference) is said to be possible, not certain; a loop through an atomic
+subsystem that has no such way inside is one Simulink makes by running the
+subsystem as one block, and is said to be that.
+
+### Generated code
+
+What Simulink Coder, Embedded Coder and HDL Coder generate names the block
+each part is from in its comments. blit reads those in the C, C++, Verilog
+and VHDL files of the project, and links them to the model's blocks:
+
+- In the model's tab, `Enter` on a block (`s` on a subsystem) goes to the
+  code generated from it, picked from a list when it is in several places
+  (its C and its VHDL, its declaration). A file of them already open beside
+  the model has those lines lit as you go from block to block.
+- "Go to the generated code, or back to its source" (`\ m G`) goes both
+  ways. In a generated file it opens the model with the block that the
+  cursor's line is from chosen; there, it goes to that block's code. On a
+  line inside no block's code it goes to the one named last above it, and
+  says so.
+
+It works on functions too. In a `.m` file it goes to the C or the HDL
+generated from the cursor's line, and in the generated file back to the
+line. So it does for other generators that write where a line is from: the
+Verilog of Chisel and CIRCT (`// @[src/Fir.scala:12:3]`), of Amaranth and
+Yosys (`(* src = "fir.py:12" *)`), and Cython's C.
+
+The comments have to be there: in Embedded Coder's settings, "Include
+comments" (on unless turned off); in HDL Coder's, "Traceability style" as
+"Comment Based"; MATLAB Coder's come with "MATLAB source code as comments",
+which "Generate C from the MATLAB function…" turns on.
+
+### Fixed point against floating point
+
+"Compare fixed point with floating point…" (`\ m q`) says which signals of
+a fixed-point design come out different from the same design in floating
+point, from what time, and where it starts. It takes one of two things:
+
+- **A Simulink model**, run twice by the MATLAB kept at its prompt: as
+  designed, and with every type overridden by `double`. A copy of the model
+  is run, with the output of each block logged; your model is not changed.
+  It needs Simulink, and Fixed-Point Designer for fixed-point types.
+- **Two tables** (CSV) of signals over time, one a run, with a row of names
+  and then a row of numbers a time: a testbench's or a script's, from any
+  tool. A `time` column is used when there is one, else rows are paired.
+  Columns named after a model's blocks (`Kp`, `Controller/Kp`) are shown on
+  that model, others on a page of their own.
+
+You are asked how far apart the two may be: steps of the signal's type
+(`2 steps`), a share of its largest value (`0.1%`) or a number (`0.01`). On the
+model, a signal within that is green, one beyond it amber, and the first to
+go wrong, with nothing before it that did, red. Each says how: it drifts
+(the difference grows with time), it is at the end of its range
+(saturated), it goes round its range (overflowed), or it is just too far
+apart, with the time, the largest difference and how many steps that is.
+`Enter` on the block shows its two runs drawn over each other and the
+difference under them.
 
 The command menu's `\ m` group has all of these. Each is a command, so a
 script runs it by its name (`blit.run("Open the MATLAB command window")`).

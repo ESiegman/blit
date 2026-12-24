@@ -65,26 +65,14 @@ const XmlNode* find(const XmlNode& n, std::string_view name) {
     return nullptr;
 }
 
-std::string mid(const std::string& s) {
-    std::string id = "b";
-    for (char c : s) id += std::isalnum(static_cast<unsigned char>(c)) ? c : '_';
-    return id;
-}
-
-std::string label(const std::string& s) {
-    std::string t;
-    for (char c : s) t += c == '"' ? '\'' : c == '\n' ? ' ' : c;
-    return t;
-}
-
-std::string cell(const std::string& s) {
-    std::string t;
-    for (char c : s) {
-        if (c == '|') t += "\\|";
-        else if (c == '\n') t += ' ';
-        else t += c;
-    }
-    return t.size() > 80 ? t.substr(0, 80) + "\xE2\x80\xA6" : t;
+// The values a type of block has where a block of it says none.
+void defaults_of(const XmlNode& n, SlxModel* m) {
+    const XmlNode* const all = find(n, "BlockParameterDefaults");
+    if (!all) return;
+    for (const auto& b : all->kids)
+        if (b->name == "Block")
+            for (const auto& p : b->kids)
+                if (p->name == "P") m->defaults[b->attr("BlockType")][p->attr("Name")] = p->text;
 }
 
 }  // namespace
@@ -104,12 +92,14 @@ SlxModel slx_from_parts(const std::map<std::string, std::string>& parts, const s
         auto t = xml_parse(bd->second);
         if (const XmlNode* model = find(*t, "Model")) {
             if (!model->attr("Name").empty()) m.name = model->attr("Name");
+            defaults_of(*model, &m);
             if (!systems.contains("system_root"))
                 for (const auto& k : model->kids)
                     if (k->name == "System" && k->attr("Ref").empty()) systems["system_root"] = k.get();
         }
         trees["simulink/blockdiagram.xml"] = std::move(t);
     }
+    if (const auto d = parts.find("simulink/bddefaults.xml"); d != parts.end()) defaults_of(*xml_parse(d->second), &m);
     // From the root down, each subsystem's after its parent's.
     std::vector<std::pair<std::string, std::string>> todo = {{"system_root", m.name}};
     std::set<std::string> seen;
@@ -150,65 +140,6 @@ bool slx_read(std::string bytes, const std::string& name, SlxModel* out, std::st
     }
     *out = slx_from_parts(parts, name);
     return true;
-}
-
-DiagramPage slx_page(const SlxModel& m, const std::string& path) {
-    size_t nb = 0;
-    for (const SlxSystem& s : m.systems) nb += s.blocks.size();
-    DiagramPage page;
-    page.title = "Simulink: " + m.name;
-    page.heading = "Simulink model " + m.name;
-    const std::string about = std::to_string(m.systems.size()) + (m.systems.size() == 1 ? " system, " : " systems, ") + std::to_string(nb) + " blocks, read from " +
-                 path.substr(path.rfind('/') + 1) + " (Simulink not needed to read it; to run it, \"Run the Simulink model (sim)\").";
-    std::map<std::string, int> part_of;  // a system's id -> its diagram
-    for (size_t k = 0; k < m.systems.size(); ++k) part_of[m.systems[k].id] = static_cast<int>(k);
-    std::string& md = page.details;
-    md = "# Simulink model " + m.name + "\n\n" + about + "\n\n";
-    for (size_t si = 0; si < m.systems.size(); ++si) {
-        const SlxSystem& s = m.systems[si];
-        DiagramPart part;
-        part.name = s.path;
-        md += "## " + s.path + "\n\n";
-        if (s.blocks.empty()) {
-            part.why = "No blocks.";
-            page.diagrams.push_back(std::move(part));
-            md += "No blocks.\n\n";
-            continue;
-        }
-        std::map<std::string, const SlxBlock*> by_sid;
-        for (const SlxBlock& b : s.blocks) by_sid[b.sid] = &b;
-        if (s.blocks.size() <= 60) {
-            part.source = "graph LR\n";
-            for (const SlxBlock& b : s.blocks) {
-                const std::string text = label(b.name) + "<br/><i>" + label(b.type) + "</i>";
-                part.source += "  " + mid(b.sid) + (b.system.empty() ? "[\"" + text + "\"]" : "[[\"" + text + "\"]]") + "\n";
-            }
-            for (const SlxLine& l : s.lines) {
-                const std::string a = l.src.substr(0, l.src.find('#')), b = l.dst.substr(0, l.dst.find('#'));
-                if (!by_sid.contains(a) || !by_sid.contains(b)) continue;
-                const size_t pa = l.src.find(':'), pb = l.dst.find(':');
-                const std::string ports = (pa == std::string::npos ? "" : l.src.substr(pa + 1)) + "\xE2\x86\x92" + (pb == std::string::npos ? "" : l.dst.substr(pb + 1));
-                part.source += "  " + mid(a) + " -->|" + ports + "| " + mid(b) + "\n";
-            }
-        } else {
-            part.why = "Too many blocks to draw (" + std::to_string(s.blocks.size()) + "): its blocks are in its tables (t).";
-        }
-        for (const SlxBlock& b : s.blocks) {
-            std::string ps;
-            for (const auto& [k, v] : b.params) ps += (ps.empty() ? "" : "; ") + k + " = " + v;
-            const auto into = b.system.empty() ? part_of.end() : part_of.find(b.system);
-            page.nodes.push_back({si, mid(b.sid), b.name + ": " + b.type + (ps.empty() ? std::string() : " \xC2\xB7 " + ps), {}, 0, into == part_of.end() ? -1 : into->second});
-        }
-        page.diagrams.push_back(std::move(part));
-        md += "| Block | Type | Parameters |\n|---|---|---|\n";
-        for (const SlxBlock& b : s.blocks) {
-            std::string ps;
-            for (const auto& [k, v] : b.params) ps += (ps.empty() ? "" : "; ") + cell(k) + " = " + cell(v);
-            md += "| " + cell(b.name) + " | " + cell(b.type) + (b.system.empty() ? "" : " (below)") + " | " + ps + " |\n";
-        }
-        md += "\n";
-    }
-    return page;
 }
 
 }  // namespace blit
