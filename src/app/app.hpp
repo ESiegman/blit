@@ -2402,6 +2402,7 @@ private:
     std::vector<std::string> panel_extras() const;
     bool panel_has_extras() const;
     void panel_extras_set(const std::vector<std::string>& paths);
+    void browse_tree(const std::string& address);  // a commit or an image as one of them (treehost.hpp)
     std::string panel_extras_top(const std::string& path) const;  // the top folder a path is in (the first's, or another's), or ""
     // The session folder the file in front is in, with folders added beside
     // (else the one it was last: a tab of no file's keeps it); without them

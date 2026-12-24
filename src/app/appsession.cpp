@@ -65,6 +65,7 @@
 #include "grammars.hpp"
 #include "projenv.hpp"
 #include "remote.hpp"
+#include "treehost.hpp"
 #include "scriptdoc.hpp"
 #include "scripthooks.hpp"
 #include "trust.hpp"
@@ -538,6 +539,7 @@ bool App::project_open(const std::string& path) {
     SessionUi& u = *session_;
     const std::string dir = folder_key(path);
     if (dir.empty()) return false;
+    if (tree_address(dir)) return browse_tree(dir), false;  // (a commit or an image: beside the project, which stays)
     remote().unreached_drop(dir);
     const bool same = dir == u.folder;
     if (!same) session_save();

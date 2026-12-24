@@ -63,6 +63,7 @@ add_library(blit_core STATIC
   streamplot.cpp
   structedit.cpp
   threads.cpp
+  treehost.cpp
   undo.cpp
   vcpkgstate.cpp
   vim.cpp

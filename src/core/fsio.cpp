@@ -18,6 +18,7 @@
 
 #include "process.hpp"
 #include "remote.hpp"
+#include "treehost.hpp"
 #include "safewrite.hpp"
 #include "vfs.hpp"
 
@@ -27,12 +28,13 @@ namespace blit {
 
 std::string parent_of(const std::string& path) {
     std::string host, there;
-    if (split_remote(path, &host, &there)) return remote_path(host, parent_of(there));  // (another machine's: its parent there)
+    if (split_remote(path, &host, &there)) return there.size() > 1 ? remote_path(host, parent_of(there)) : std::string();  // (another machine's: its parent there)
     return dir_of(path);
 }
 
 std::string full_path(const std::string& path) {
     if (path.empty()) return {};
+    if (tree_address(path)) return tree_address_whole(path);
     if (path[0] == '/' || is_remote(path)) return path;
     // The working directory, asked for once: blit never changes its own
     // (only the programs it starts get others), and asking is a few system

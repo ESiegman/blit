@@ -87,6 +87,7 @@ enum : u32 {
     kActStashAll,     // a stash of the changes and the files git does not know yet (stash -u)
     kActStashKeep,    // a stash of the changes that leaves what is staged staged (stash --keep-index)
     kActUnstageAll,   // nothing staged any more (the changes kept in the files)
+    kActBrowse,       // the files of the picked commit, branch, tag or stash browsed in the Files tab, not checked out
     // Jujutsu's own (vcs.hpp says what each runs).
     kActDescribe,      // the message field's words, the change's description
     kActNewChange,     // a new change, on the picked one or the one being worked on
@@ -216,6 +217,7 @@ public:
         virtual void worktree_open(const std::string& tree, const std::string& root) = 0;
         virtual void open_view(std::vector<std::string> args, const std::string& title, u8 kind, const std::string& path, u32 goto_line = 0) = 0;
         virtual void rebase_open(const std::string& base) = 0;
+        virtual void browse(const std::string& rev) = 0;  // a revision's files, in the Files tab
         virtual void view_toggle() = 0;  // (the diff tab in front in two columns, or back in one)
         virtual void merge_open(const std::string& full) = 0;
         virtual void stage_here(bool stage) = 0;

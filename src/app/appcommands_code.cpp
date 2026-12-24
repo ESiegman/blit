@@ -110,6 +110,7 @@ BLIT_COMMANDS(Cpp, 710) {
     cmds.own("Inspect a binary\xE2\x80\xA6", {}, [this] { binary().inspect(); });
     cmds.own("Work out checksums\xE2\x80\xA6", {}, [this] { binary().checksums(); });
     cmds.own("Look inside the file\xE2\x80\xA6", {}, [this] { binary().contents(); });
+    cmds.own("Browse the files inside an image\xE2\x80\xA6", {}, [this] { binary().browse(); });
     cmds.own("List the parts (SBOM)\xE2\x80\xA6", {}, [this] { binary().parts(); });
     cmds.renamed("Inspect an ELF file", "Inspect a binary\xE2\x80\xA6");
     cmds.own("Compare two builds' sizes\xE2\x80\xA6", {}, [this] { binary().compare_builds(); });

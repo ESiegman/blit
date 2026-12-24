@@ -191,6 +191,7 @@
 #include "picture.h"
 #include "qos.hpp"
 #include "remote.hpp"
+#include "treehost.hpp"
 #include "remotewatch.hpp"
 #include "safewrite.hpp"
 #include "trust.hpp"
@@ -1234,7 +1235,8 @@ bool App::open_place(const OpenAsk& f) {
 // A file from another machine, or a script's document, is in its tab: what
 // opening a file starts.
 void App::remote_opened(Pane& p, Doc& d, bool fresh) {
-    d.loading = d.read_only = false;
+    d.loading = false;
+    d.read_only = tree_address(d.ed.path);  // (a commit's, or an image's)
     text_note(d);  // (a large file, invisible characters, mixed line ends: said)
     Pane* const focused = pane_;
     Doc* const front = p.doc;
@@ -1266,7 +1268,7 @@ void App::remote_opened(Pane& p, Doc& d, bool fresh) {
         grammars_pending_ = true;
     }
     if (!session_arrived(p, d)) {  // (one a session opened: its view as it was left, and not opened by hand)
-        if (!fresh) recent_add(d.ed.path, false);
+        if (!fresh && !tree_address(d.ed.path)) recent_add(d.ed.path, false);
         if (jumped && &d == pane_->doc) jump_landed();
     }
     if (script_) script_opened(d.id, fresh);
@@ -1326,7 +1328,7 @@ bool App::open_path(const char* p, bool must_exist) {
     if (TableTabs::is_mat_path(full)) return tables().open(full);  // a MAT-file: its variables (here or there)
     if (!text_open_ && PcapFeature::opens(full)) return captures().open(full);  // a packet capture: its packets (apppcap.cpp; here or there)
     if (!text_open_ && AudioFeature::opens(full)) return audio().open(full);  // a sound file: its waveform and spectrogram (appaudio.cpp)
-    if (!text_open_ && !is_remote(full) && binary().opens(full)) return binary().open(full);  // a program, a library, an object file, a firmware image: the inspector (appbinary.cpp)
+    if (!text_open_ && (!is_remote(full) || tree_here(full)) && binary().opens(full)) return binary().open(full);  // a program, a library, an object file, a firmware image: the inspector (appbinary.cpp)
     if (!text_open_ && !is_remote(full) && full.ends_with(".itrace")) return itrace().open(full);  // an instruction trace: the lines that ran (appitrace.cpp)
     if (!text_open_ && full.ends_with(".blitbundle")) return bundles().open(full);  // a debug bundle: its page, and its stop to look around in (appbundle.cpp)
     if (!text_open_ && !is_remote(full) && full.ends_with(".ioc") && cubemx().open(full)) return true;  // a CubeMX project: its pins and clocks (appioc.cpp; one it cannot read, as text)
@@ -1344,7 +1346,7 @@ bool App::open_path(const char* p, bool must_exist) {
     } else if (remote) {  // another machine's: its tab now, and the file when it comes (appremote.cpp)
         fresh->ed.path = full;
         fresh->loading = fresh->read_only = true;
-        fresh->must_exist = must_exist;
+        fresh->must_exist = must_exist || tree_address(full);  // (nothing is made in a commit or an image)
         fresh->as_text = text_open_;  // (a CSV or TSV: its text, not its table, when it comes)
     } else if (fresh->ed.open(p, &err)) {
         if (is_notebook_path(full)) notebooks().load(*fresh);  // (a notebook: the script of its cells)

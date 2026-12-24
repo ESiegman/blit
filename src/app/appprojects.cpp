@@ -19,6 +19,7 @@
 #include "appprojects.hpp"
 #include "git.hpp"
 #include "remote.hpp"
+#include "treehost.hpp"
 #include "scripthooks.hpp"
 #include "fsio.hpp"
 #include "process.hpp"
@@ -29,6 +30,7 @@ namespace {
 
 // A path as it is shown: "~" for the home folder.
 std::string tilde(const std::string& path) {
+    if (tree_address(path)) return tree_shown(path);
     const char* h = std::getenv("HOME");
     std::string home = h ? h : "";
     while (home.size() > 1 && home.back() == '/') home.pop_back();
@@ -64,6 +66,7 @@ void FoldersFeature::add() {
         while (path.size() > 1 && path.back() == '/') path.pop_back();
         const std::string* first = workspace_.open_folder();
         if (!first) return;
+        if (tree_address(path)) return panels_.browse_tree(path);
         if (path == *first || path.starts_with(*first + "/")) return status_.notify(tilde(path) + " is in the session's folder already", 1);
         if (fs_kind(path) != 2 && !is_remote(path)) return status_.notify(tilde(path) + " is not a folder", 1);
         std::vector<std::string> extras = workspace_.extra_folders();
@@ -79,7 +82,7 @@ void FoldersFeature::remove() {
     std::vector<std::string> extras = workspace_.extra_folders();
     if (extras.empty()) return status_.notify("The session has one folder: Add a folder beside the project… puts another beside it", 1);
     std::vector<std::string> items;
-    for (const std::string& e : extras) items.push_back(base_name(e) + " \xC2\xB7 " + tilde(e));
+    for (const std::string& e : extras) items.push_back(tree_address(e) ? tree_shown(e) : base_name(e) + " \xC2\xB7 " + tilde(e));
     status_.choose("Folder to take out of the session", std::move(items), [this, extras](int i) {
         if (i < 0 || static_cast<size_t>(i) >= extras.size()) return;
         std::vector<std::string> left = extras;

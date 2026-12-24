@@ -1559,6 +1559,10 @@ folders are, another machine too, leaving `.git` out) the files that differ,
 those only in A, those only in B, and any name that is a file on one side
 and a folder on the other. Enter on a file that differs compares the two as
 above; on one that is only on one side, opens it. r compares them again.
+Either may be [a commit's files](git.md#a-commits-files-as-a-folder)
+(`git://v1.2/src`) or [what is inside an image](binaries.md#its-files-in-the-file-tree)
+(`fw://build/firmware.bin`): blit compares those itself, what the files hold
+and where their links lead, and against a commit leaves out what git ignores.
 
 #### blit as git's difftool and mergetool
 

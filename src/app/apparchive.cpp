@@ -14,6 +14,7 @@
 #include "fsio.hpp"
 #include "remote.hpp"
 #include "tree.hpp"
+#include "treehost.hpp"
 
 namespace blit {
 
@@ -89,7 +90,8 @@ void ArchiveFeature::extract_to(const std::string& path) {
     const bool in = archive_split(path, &file, &inner) && !inner.empty();  // (the archive itself: all of it)
     if (!in && !is_archive_name(path)) return status_.notify("Not an archive: " + path, 2);
     if (!in) file = path;
-    const std::string base = parent_of(file);
+    std::string base = parent_of(file);
+    for (TreeAddress a; tree_address_read(base, &a);) base = a.scheme == "fw" ? parent_of(a.of) : a.of;  // (one in a commit or an image, only to read: beside that)
     const std::string name = file.substr(file.find_last_of('/') + 1);
     // (All of one: a folder by its name beside it. Part of one: beside the archive.)
     const std::string typed = in ? base + "/" : base + "/" + archive_stem(name);

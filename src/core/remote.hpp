@@ -6,6 +6,8 @@
 // folder, the finder, git, a language server) it asks remote.hpp when the
 // path is such a one. blit's agent (agent/blit-agent.cpp) does the work on
 // that machine: it is started over ssh, copied there the first time.
+// A commit's files ("git://") and what is inside a firmware image ("fw://")
+// are asked for the same way, though no machine is: treehost.hpp.
 //
 // A connection is made the first time a host is asked for, on a thread of
 // its own; until it is ready, what is asked of it from the main thread
@@ -32,6 +34,7 @@ namespace blit {
 struct FinderOptions;
 struct FileIndex;
 struct FindHit;
+class TreeHost;
 
 // "ssh://host/path": the host and the path on it ("/" at least).
 // (BLIT_NO_REMOTE: a build for measuring what the checks cost, in which no path is one.)
@@ -183,7 +186,10 @@ public:
     // Told (on the connection's own thread) when a connection is ready or has failed.
     static void set_notify(std::function<void()> fn);
     // Every connection there is, for the status bar and the tests.
+    // (Not the trees of commits and images, which are no machines: treehost.hpp.)
     static std::vector<std::shared_ptr<Remote>> all();
+    // A commit's or an image's tree itself (null: another machine, or not read yet).
+    std::shared_ptr<TreeHost> tree();
     static void reconnect(const std::string& host);  // one that failed, made again now (even one refused, or whose agent was stopped)
     // One that went and is being made again by itself, tried now; one that
     // is up, pinged at once and waited for less (the window has come to the

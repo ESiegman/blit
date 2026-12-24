@@ -1033,6 +1033,7 @@ void App::menu_create() {
         {"Open a file as audio\xE2\x80\xA6", "View the file as"},
         {"Work out checksums\xE2\x80\xA6", "View the file as"},
         {"Look inside the file\xE2\x80\xA6", "View the file as"},
+        {"Browse the files inside an image\xE2\x80\xA6", "View the file as"},
         {"List the parts (SBOM)\xE2\x80\xA6", "View the file as"},
         {"Go to an offset in the hex view\xE2\x80\xA6", "View the file as"},
         {"Show as a tree", "View the file as"},

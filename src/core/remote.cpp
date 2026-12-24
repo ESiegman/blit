@@ -1,4 +1,5 @@
 #include "remote.hpp"
+#include "treehost.hpp"
 #include "netlog.hpp"
 
 #include <fcntl.h>
@@ -504,11 +505,12 @@ u32 remote_cksum(std::string_view bytes) {
 }
 
 #if !defined(BLIT_NO_REMOTE)
-bool is_remote(std::string_view path) { return path.starts_with("ssh://") || path.starts_with("docker://") || path.starts_with("podman://") || path.starts_with("k8s://"); }
+bool is_remote(std::string_view path) { return path.starts_with("ssh://") || path.starts_with("docker://") || path.starts_with("podman://") || path.starts_with("k8s://") || tree_address(path); }
 
 // (A container's "host" is "docker:NAME", "podman:NAME" or "k8s:POD": a name ssh never has.)
 bool split_remote(std::string_view path, std::string* host, std::string* there) {
     if (!is_remote(path)) return false;
+    const bool tree = tree_address(path);
     const size_t colon = path.find("://");
     const std::string scheme(path.substr(0, colon));
     path.remove_prefix(colon + 3);
@@ -516,7 +518,8 @@ bool split_remote(std::string_view path, std::string* host, std::string* there) 
     *host = std::string(path.substr(0, slash));
     *there = slash == std::string_view::npos ? std::string("/") : std::string(path.substr(slash));
     if (host->empty() || host->front() == '-' || host->front() == '+') return false;  // (never one ssh, docker or kubectl would take for an option)
-    if (scheme != "ssh") *host = scheme + ":" + *host;
+    if (tree) *host = scheme + "://" + *host;  // (as its address: no machine's name has a slash)
+    else if (scheme != "ssh") *host = scheme + ":" + *host;
     return true;
 }
 #endif
@@ -539,6 +542,7 @@ void host_port(const std::string& written, std::string* host, std::string* port)
 }
 
 std::string remote_prefix(std::string_view host) {
+    if (tree_address(host)) return std::string(host);
     if (container_host(host)) {
         const size_t colon = host.find(':');
         return std::format("{}://{}", host.substr(0, colon), host.substr(colon + 1));
@@ -637,6 +641,11 @@ std::string remote_error(std::string_view path) {
         std::lock_guard lock(registry_mu);
         if (auto it = registry.find(host); it != registry.end()) r = it->second;
     }
+    if (tree_address(host)) {
+        const std::string name = tree_label(host);
+        if (!r || r->state() == Remote::kConnecting) return std::format("still reading {}", name);
+        return r->state() == Remote::kFailed ? r->error() : std::format("{} could not be read", name);
+    }
     if (!r) return std::format("not connected to {}", host);
     switch (r->state()) {
         case Remote::kConnecting: return std::format("still connecting to {}", host);
@@ -678,6 +687,9 @@ i64 latency_shown(i64 ms) { return ms < 0 ? -1 : ms < 20 ? ms : ms < 200 ? ms / 
 constexpr u64 kSoonNs = 2'000'000'000ull;
 
 u64 wall_ns() { return static_cast<u64>(std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::system_clock::now().time_since_epoch()).count()); }
+
+// A tree of a commit or an image that nothing is open on is kept this long after it was last asked for.
+constexpr u64 kTreeKeptNs = 60'000'000'000ull;
 
 // What ssh says when it was refused, rather than not reaching the host:
 // such a one is not tried again by itself (a login node that asks for a
@@ -850,6 +862,75 @@ struct Remote::Impl {
             if (a->agent && a->ask.host == self->host_) return true;
         return false;
     }
+
+    // ---- A tree that is on no machine (treehost.hpp), in place of a connection.
+    const bool is_tree;
+    std::shared_ptr<TreeHost> tree;  // (null until it has been read)
+    std::stop_source tree_stop;
+    std::atomic<u64> used_ns{0};     // when it was last asked for
+    // The last walks of it, by the number each was given (what grep is asked of).
+    struct TreeWalk {
+        u32 id = 0;
+        std::shared_ptr<TreeHost> tree;
+        std::vector<u32> files;
+    };
+    std::deque<TreeWalk> walks;
+
+    explicit Impl(bool a_tree) : is_tree(a_tree) {}
+
+    std::shared_ptr<TreeHost> read_tree(std::string* why) {
+        std::shared_ptr<TreeHost> t = make_tree(self->host_);
+        if (!t) return *why = std::format("nothing reads {}", self->host_), nullptr;
+        return t->open(tree_stop.get_token(), why) ? t : nullptr;
+    }
+
+    // In live()'s place: it is read, and read again when it is asked for after that failed.
+    void live_tree() {
+        for (;;) {
+            {
+                std::lock_guard lock(mu);
+                if (closing) return;
+                state = kConnecting;
+                asked = false;
+            }
+            std::string why;
+            std::shared_ptr<TreeHost> t = read_tree(&why);
+            {
+                std::lock_guard lock(mu);
+                if (closing) return;
+                state = t ? kReady : kFailed;
+                up = t != nullptr;
+                error = why;
+                failed_ns = now_ns();
+                if (t) ++ups;
+                tree = std::move(t);
+            }
+            cv.notify_all();
+            if (notify_fn) notify_fn();
+            std::unique_lock lock(mu);
+            cv.wait(lock, [&] { return closing || asked; });
+        }
+    }
+
+    // It, to ask something of (null: not read). `now`: read again first, if
+    // what it is of has changed since (an image built again).
+    std::shared_ptr<TreeHost> held(bool now = false) {
+        std::shared_ptr<TreeHost> t;
+        {
+            std::lock_guard lock(mu);
+            t = tree;
+        }
+        used_ns = now_ns();
+        if (!t || !now || !t->stale()) return t;
+        std::string why;
+        std::shared_ptr<TreeHost> again = read_tree(&why);
+        if (!again) return t;  // (half written, say: as it was, until it can be read)
+        std::lock_guard lock(mu);
+        return tree = std::move(again);
+    }
+
+    // Why nothing is changed, or run, in it.
+    std::string refused_there() const { return tree_label(self->host_) + " is only to read"; }
 
     // Made again now (mu is held): connecting from here on, as far as anyone
     // asking can tell (the connection's thread is woken to do it).
@@ -1611,6 +1692,7 @@ struct Remote::Impl {
     // waited for, and an agent of level 13 is told to stop it: kCancel.)
     bool call(u8 op, const std::string& payload, std::string* answer, int ms = 60'000, std::string tail = {}, bool bulk = false,
               const std::function<bool()>& unwanted = {}) {
+        if (is_tree) return false;  // (nobody is at the other end: what a tree answers is asked of it before this)
         Slot slot;
         u32 id;
         {
@@ -1650,6 +1732,7 @@ struct Remote::Impl {
     // their way at once): its number, 0 if it could not go. The slot is in
     // `pending` until let go of (drop), whether it was answered or not.
     u32 ask(u8 op, const std::string& payload, Slot* slot) {
+        if (is_tree) return 0;
         u32 id;
         {
             std::lock_guard lock(mu);
@@ -1668,6 +1751,7 @@ struct Remote::Impl {
 
     // A message that has no answer. may_wait, bulk: as enqueue's.
     void send(u8 op, const std::string& payload, bool may_wait = false, bool bulk = false) {
+        if (is_tree) return;
         {
             std::lock_guard lock(mu);
             if (state != kReady || !up) return;
@@ -1695,6 +1779,7 @@ struct Remote::Impl {
             if (!up && ssh > 0) ::kill(ssh, SIGTERM);  // (still connecting: a password may be waited for)
             if (!up && carrier && carried) carrier->kill(carried, SIGTERM);
         }
+        if (is_tree) return tree_stop.request_stop(), cv.notify_all();
         if (stop[1] >= 0) (void)!::write(stop[1], "x", 1);
         if (goodbye) {
             Writer w;
@@ -1710,9 +1795,9 @@ struct Remote::Impl {
     }
 };
 
-Remote::Remote(std::string host) : host_(std::move(host)), impl_(std::make_unique<Impl>()) {
+Remote::Remote(std::string host) : host_(std::move(host)), impl_(std::make_unique<Impl>(tree_address(host_))) {
     impl_->self = this;
-    if (!pipe_cloexec(impl_->stop)) impl_->stop[0] = impl_->stop[1] = -1;
+    if (!impl_->is_tree && !pipe_cloexec(impl_->stop)) impl_->stop[0] = impl_->stop[1] = -1;
 }
 
 Remote::~Remote() {
@@ -1785,10 +1870,12 @@ std::shared_ptr<Remote> Remote::get(const std::string& host) {
         m.error = std::format("blit is quitting: no connection to {}", host);
         return r;
     }
+    r->impl_->used_ns = now_ns();
     registry[host] = r;
     Remote* raw = r.get();
     raw->impl_->live_thread = std::jthread([raw] {
-        raw->impl_->live();
+        if (raw->impl_->is_tree) raw->impl_->live_tree();
+        else raw->impl_->live();
         raw->impl_->live_done = true;
     });
     return r;
@@ -1808,8 +1895,16 @@ void Remote::set_agent_times(u32 idle_s, u32 keep_s) {
 }
 
 void Remote::set_wanted(const std::vector<std::string>& hosts) {
+    std::vector<std::shared_ptr<Remote>> let_go;  // (their threads joined once the lock is let go of)
     std::lock_guard lock(registry_mu);
-    for (auto& [host, r] : registry) r->impl_->wanted = std::ranges::find(hosts, host) != hosts.end();
+    for (auto it = registry.begin(); it != registry.end();) {
+        Impl& m = *it->second->impl_;
+        m.wanted = std::ranges::find(hosts, it->first) != hosts.end();
+        // (A tree nothing is open on, and not asked for lately: what it holds, an image's bytes, let go of.)
+        const bool done = m.is_tree && !m.wanted && now_ns() - m.used_ns > kTreeKeptNs;
+        if (done) let_go.push_back(std::move(it->second));
+        it = done ? registry.erase(it) : std::next(it);
+    }
 }
 
 std::vector<RemoteAsk> Remote::asks() {
@@ -1932,7 +2027,8 @@ void Remote::nudge() {
 std::vector<std::shared_ptr<Remote>> Remote::all() {
     std::lock_guard lock(registry_mu);
     std::vector<std::shared_ptr<Remote>> out;
-    for (auto& [host, r] : registry) out.push_back(r);
+    for (auto& [host, r] : registry)
+        if (!r->impl_->is_tree) out.push_back(r);
     return out;
 }
 
@@ -2041,7 +2137,13 @@ bool Remote::wait_ready(int ms) {
 
 // ---------------------------------------------------------------- calls
 
+std::shared_ptr<TreeHost> Remote::tree() { return impl_->is_tree ? impl_->held(true) : nullptr; }
+
 bool Remote::stat(const std::string& path, RemoteStat* out) {
+    if (impl_->is_tree) {
+        const std::shared_ptr<TreeHost> t = impl_->held(true);
+        return t && t->stat(path, out);
+    }
     Writer w;
     w.str(path);
     std::string a;
@@ -2054,6 +2156,7 @@ bool Remote::stat(const std::string& path, RemoteStat* out) {
 }
 
 int Remote::read(const std::string& path, u64 most, std::string* out, i64* modified_ns) {
+    if (impl_->is_tree) return fetch(path, 0, ~0ull, most, out, {}, {}, modified_ns);
     bool parts;
     {
         std::lock_guard lock(impl_->mu);
@@ -2075,6 +2178,14 @@ int Remote::read(const std::string& path, u64 most, std::string* out, i64* modif
 int Remote::fetch(const std::string& path, u64 offset, u64 length, u64 most, std::string* out, std::stop_token stop,
                   const std::function<void(u64 done, u64 total)>& progress, i64* modified_ns) {
     Impl& m = *impl_;
+    if (m.is_tree) {
+        const std::shared_ptr<TreeHost> t = m.held(true);
+        if (!t) return 5;
+        const int got = t->read(path, offset, length, most, out, stop);
+        if (RemoteStat st; got == 0 && modified_ns && t->stat(path, &st)) *modified_ns = st.modified_ns;
+        if (got == 0 && progress) progress(out->size(), out->size());
+        return got;
+    }
     out->clear();
     u32 level;
     {
@@ -2252,6 +2363,10 @@ std::vector<RemoteFrame> Remote::frames() const {
 
 bool Remote::write(const std::string& path, std::string data, std::string* err, i64* modified_ns) {
     Impl& m = *impl_;
+    if (m.is_tree) {
+        if (err) *err = m.refused_there();
+        return false;
+    }
     std::string a;
     bool answered;
     u32 level;
@@ -2359,6 +2474,10 @@ bool Remote::write_parts(const std::string& path, const std::function<bool(std::
 }
 
 bool Remote::list(const std::string& path, std::vector<RemoteEntry>* out) {
+    if (impl_->is_tree) {
+        const std::shared_ptr<TreeHost> t = impl_->held(true);
+        return t && t->list(path, out);
+    }
     Writer w;
     w.str(path);
     std::string a;
@@ -2376,6 +2495,10 @@ bool Remote::list(const std::string& path, std::vector<RemoteEntry>* out) {
 namespace {
 bool ok_or(Remote::Impl& m, u8 op, const std::string& payload, std::string* err, const std::string& host) {
     std::string a;
+    if (m.is_tree) {
+        if (err) *err = m.refused_there();
+        return false;
+    }
     if (!m.call(op, payload, &a)) {
         if (err) *err = std::format("no connection to {}", host);
         return false;
@@ -2407,7 +2530,7 @@ bool Remote::trash(const std::string& path, std::string* err, std::string* into)
     w.str(path);
     std::string a;
     if (!impl_->call(kTrash, w.b, &a)) {
-        if (err) *err = std::format("no connection to {}", host_);
+        if (err) *err = impl_->is_tree ? impl_->refused_there() : std::format("no connection to {}", host_);
         return false;
     }
     Reader r(a.data(), a.size());
@@ -2424,7 +2547,7 @@ bool Remote::trash(const std::string& path, std::string* err, std::string* into)
 }
 bool Remote::untrash(const std::string& into, const std::string& path, std::string* err) {
     if (agent_level() < 14) {
-        if (err) *err = std::format("blit's agent on {} is an older one, which cannot take things back out of its trash", host_);
+        if (err) *err = impl_->is_tree ? impl_->refused_there() : std::format("blit's agent on {} is an older one, which cannot take things back out of its trash", host_);
         return false;
     }
     Writer w;
@@ -2433,6 +2556,10 @@ bool Remote::untrash(const std::string& into, const std::string& path, std::stri
 }
 
 std::string Remote::realpath(const std::string& path) {
+    if (impl_->is_tree) {
+        const std::shared_ptr<TreeHost> t = impl_->held();
+        return t ? t->realpath(path) : path;
+    }
     Writer w;
     w.str(path);
     std::string a;
@@ -2481,6 +2608,18 @@ std::string Remote::which(const std::string& program, bool* answered) {
 }
 
 bool Remote::walk(const std::string& root, const FinderOptions& o, FileIndex* out, u32* walk_id) {
+    if (impl_->is_tree) {
+        Impl::TreeWalk w;
+        w.tree = impl_->held(true);
+        if (!w.tree || !w.tree->walk(root, o, out, &w.files)) return false;
+        out->root = remote_path(host_, root == "/" ? "" : root);
+        while (out->root.ends_with('/')) out->root.pop_back();
+        std::lock_guard lock(impl_->mu);
+        *walk_id = w.id = impl_->next_id++;
+        impl_->walks.push_back(std::move(w));
+        if (impl_->walks.size() > 4) impl_->walks.pop_front();  // (Go to file's, Search in files' and a script's: the last few)
+        return true;
+    }
     Writer w;
     w.str(root).u8(o.gitignore).u8(o.hidden).u32(o.max_files).u32(static_cast<u32>(o.ignore.size()));
     for (const std::string& rule : o.ignore) w.str(rule);
@@ -2528,6 +2667,18 @@ bool Remote::snapshot(const std::string& path, bool deep, u32 most, const std::v
 
 bool Remote::grep(u32 walk_id, const std::vector<u32>* only, const std::string& typed, u64 most_bytes, u32 most_lines, std::vector<FindHit>* hits,
                   std::vector<u32>* hit_files, bool* capped, const std::function<bool()>& stopped) {
+    if (impl_->is_tree) {
+        Impl::TreeWalk w;
+        {
+            std::lock_guard lock(impl_->mu);
+            const auto it = std::ranges::find(impl_->walks, walk_id, &Impl::TreeWalk::id);
+            if (it == impl_->walks.end()) return false;
+            w = *it;
+        }
+        impl_->used_ns = now_ns();
+        w.tree->grep(w.files, only, typed, most_bytes, most_lines, hits, hit_files, capped, stopped);
+        return !(stopped && stopped());
+    }
     Writer w;
     w.u32(walk_id).u32(only ? static_cast<u32>(only->size()) : 0);
     if (only)
@@ -2554,6 +2705,7 @@ bool Remote::grep(u32 walk_id, const std::vector<u32>* only, const std::string& 
 bool Remote::spawn(const std::vector<std::string>& argv, const std::string& cwd, const std::vector<std::string>& env, RemoteProc* out, std::string* err,
                    unsigned rows, unsigned cols) {
     Impl& m = *impl_;
+    if (m.is_tree) return *err = std::format("{} is only to read: no program runs in it", tree_label(host_)), false;
     std::vector<std::string> given;  // (blit's own for every program there: asked first, as it may make what they name there)
     {
         std::function<std::vector<std::string>(Remote&)> fn;

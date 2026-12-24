@@ -20,7 +20,11 @@
 #include "appremote.hpp"
 #include "doc.hpp"
 #include "fsio.hpp"
+#include "fwtree.hpp"
+#include "git.hpp"
+#include "gittree.hpp"
 #include "remote.hpp"
+#include "treehost.hpp"
 #include "remotefiles.hpp"
 #include "scripthooks.hpp"
 #include "secret.hpp"
@@ -76,6 +80,11 @@ void RemoteFeature::start() {
 #if defined(BLIT_NO_REMOTE)
     return;
 #endif
+    set_tree_maker([](const TreeAddress& a) -> std::shared_ptr<TreeHost> {
+        if (a.scheme == "fw") return fw_tree(a.of);
+        if (a.scheme != "git") return nullptr;
+        return git_tree(a.of, a.rev, [repo = a.of](const std::vector<std::string>& args, std::string_view input, std::stop_token stop) { return git_ran(repo, args, input, stop); });
+    });
     Remote::set_notify(wake);  // a connection is up, or has failed (or ssh has a question)
     Remote::set_askpass(program_path());  // (ssh's questions come here: see remote_asks)
     remote_ = std::make_shared<Ui>();
@@ -253,6 +262,33 @@ void RemoteFeature::saved() {
 // that is on its way, after which the box is told (find_listed) and asks again.
 bool RemoteFeature::listing(const std::string& dir, std::vector<RemoteEntry>* out) { return remote_ && remote_->files.listing(dir, out); }
 
+void RemoteFeature::browse(const std::string& address) {
+    std::string top = address;
+    while (top.ends_with('/')) top.pop_back();
+    status_.notify("Reading " + tree_shown(top) + "\xE2\x80\xA6");
+    const bool taken = errand([this, top](std::stop_token stop) -> std::function<void()> {
+        std::string there;
+        std::shared_ptr<Remote> r;
+        for (int waited = 0; !r && waited < kRemoteWaitMs && !stop.stop_requested(); waited += 200) {
+            r = remote_for(top, &there, 200);
+            std::string host;
+            split_remote(top, &host, &there);
+            if (!r && Remote::get(host)->state() == Remote::kFailed) break;
+        }
+        RemoteStat st;
+        const std::string why = !r ? remote_error(top) : !r->stat(there, &st) || st.kind != 2 ? "There is no folder " + tree_shown(top) : std::string();
+        return [this, top, why] {
+            if (!why.empty()) return status_.notify(why, 1);
+            std::vector<std::string> extras = workspace_.extra_folders();
+            if (std::ranges::find(extras, top) == extras.end()) extras.push_back(top);
+            workspace_.set_extra_folders(extras, true);
+            panels_.tree_reveal(top);
+            status_.notify("Browsing " + tree_shown(top) + ", only to read");
+        };
+    });
+    if (!taken) status_.notify("Commits and images are not browsed here", 1);
+}
+
 std::string RemoteFeature::unreached() const {
     std::string host, there;
     return remote_ && split_remote(remote_->unreached, &host, &there) ? host : std::string();
@@ -429,6 +465,8 @@ void RemoteFeature::sync() {
             if (split_remote(path, &host, &there) && std::ranges::find(hosts, host) == hosts.end()) hosts.push_back(std::move(host));
         };
         if (const std::string* root = workspace_.open_folder()) add(*root);
+        for (const std::string& top : workspace_.extra_folders())
+            if (tree_address(top)) add(top);  // (a commit or an image being browsed: kept read)
         layout_.each_tab([&](Doc& d, bool) { add(d.term ? TermTabs::folder(*d.term) : d.ed.path); });
         for (const std::string& h : board_.serial_hosts())  // (a serial tab on a port there: its pump runs on the connection)
             if (!h.empty()) add(remote_prefix(h) + "/");
@@ -524,9 +562,14 @@ void RemoteFeature::sync() {
             layout_.tab_close_in(where, at);  // (a session's: it goes quietly if it is no longer there)
             continue;
         }
+        if (x.status == 6 && tree_address(x.path)) {  // (a folder in a commit or an image)
+            layout_.tab_close_in(where, at);
+            panels_.browse_tree(x.path);
+            continue;
+        }
         if (d->must_exist && (x.status == 1 || x.status == 6)) {  // (asked for as a file that is there, by gf or a click: none is)
             layout_.tab_close_in(where, at);
-            status_.notify("No file " + x.path, 1);
+            status_.notify("No file " + tree_shown(x.path), 1);
             continue;
         }
         switch (x.status) {
@@ -549,11 +592,11 @@ void RemoteFeature::sync() {
                     session_.folder_shown(x.path);  // (the folder, shown; its session, if it has one)
                     break;
                 }
-                if (x.status == 5) remote_->unreached = x.path;  // (the status bar names its machine, to connect again)
+                if (x.status == 5 && !tree_address(x.path)) remote_->unreached = x.path;  // (the status bar names its machine, to connect again)
                 const std::string why = x.status == 5 ? x.error
-                                        : x.status == 2 ? "not a file: " + x.path
-                                        : x.status == 3 ? "too big to open from another machine: " + x.path
-                                                        : "cannot read " + x.path;
+                                        : x.status == 2 ? "not a file: " + tree_shown(x.path)
+                                        : x.status == 3 ? (tree_address(x.path) ? "too big to open: " : "too big to open from another machine: ") + tree_shown(x.path)
+                                                        : "cannot read " + tree_shown(x.path);
                 session_.tell(2, why);
                 break;
             }

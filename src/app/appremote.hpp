@@ -95,6 +95,9 @@ public:
     // asked: `work` returns what the main thread then does (false: there
     // are no other machines, and it was not taken).
     bool errand(RemoteErrand work);
+    // A commit's or an image's files (treehost.hpp) as a top folder of the
+    // Files tab beside the project, once they are read (or why they are not).
+    void browse(const std::string& address);
     std::string unreached() const;  // the machine of what was opened while it could not be reached ("": none)
     void unreached_drop(const std::string& opened);  // something else opened: that one is not opened when it can be
     // (appremotemore.cpp) The room left on a machine's disk (df, quota)
