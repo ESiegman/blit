@@ -85,6 +85,7 @@
 #include "appsyntaxdiff.hpp"
 #include "apphandoff.hpp"
 #include "appmemmap.hpp"
+#include "appmatlabcheck.hpp"
 #include "appmltbx.hpp"
 #include "appcontainer.hpp"
 #include "appesp.hpp"
@@ -1815,7 +1816,10 @@ struct App::Lent final : AppCore {
         return out;
     }
 
-    std::string text_to_save(Doc& d) override { return d.nb && !NotebookFeature::script(d) ? app.notebooks().json_of(d) : d.ed.buf.text(0, d.ed.buf.size()); }
+    std::string text_to_save(Doc& d) override {
+        if (MatlabFeature::live(d)) return app.matlab().mlx_bytes(d);
+        return d.nb && !NotebookFeature::script(d) ? app.notebooks().json_of(d) : d.ed.buf.text(0, d.ed.buf.size());
+    }
     void history_before_save(Doc& d) override { app.history().before_save(d); }
     void saved_as_root(Doc& d) override {
         app.history().saved(d);
@@ -2384,6 +2388,7 @@ struct App::Features {
     FlashDumpFeature flash_dump{esp, core, core, core, core, core, core, core};
     ContainerFeature dev_container{core, core, core, core};
     MatlabToolsFeature matlab_tools{core, core, core, core, core};
+    MatlabCheckFeature matlab_check{core, core, core, core, core, core};
     SyntaxDiffFeature syntax_diff{core, core, core, core, core};
     LibFuzzFeature libfuzz{core, core, core, core, core};
     CozFeature coz{core, core, core, core};
@@ -2617,6 +2622,7 @@ LfsFeature& App::lfs() { return features().lfs; }
 EspFeature& App::esp() { return features().esp; }
 ContainerFeature& App::dev_container() { return features().dev_container; }
 MatlabToolsFeature& App::matlab_tools() { return features().matlab_tools; }
+MatlabCheckFeature& App::matlab_check() { return features().matlab_check; }
 SyntaxDiffFeature& App::syntax_diff() { return features().syntax_diff; }
 LibFuzzFeature& App::libfuzz() { return features().libfuzz; }
 CozFeature& App::coz() { return features().coz; }

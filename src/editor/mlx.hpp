@@ -1,5 +1,5 @@
 #pragma once
-// MATLAB's live scripts (.mlx), shown read-only as a script: a zip (Open
+// MATLAB's live scripts (.mlx) read as a script (mlxedit.hpp edits one): a zip (Open
 // Packaging Conventions) whose matlab/document.xml holds the paragraphs,
 // each code or text by its style. Code is as written; a title and a
 // heading are "%% " section lines, text is "% " comment lines; equations
@@ -31,10 +31,9 @@ std::vector<std::string> mlx_outputs(std::string_view xml);
 std::string mlx_document_script(std::string_view xml);
 
 // A live script as MATLAB's plain-text live script (R2025a's Live Code
-// file format, a .m): code as written, a title "%[text] # ", a heading
-// "%[text] ## ", text "%[text] " with Markdown's marks escaped, and the
-// appendix's version and view. Equations, pictures, controls and the
-// saved outputs are left out (MATLAB makes the outputs again when it runs).
+// file format, a .m): mlxedit.hpp's text, and the appendix's version and
+// view. Pictures, controls and the saved outputs are left out (MATLAB makes
+// the outputs again when it runs).
 bool mlx_live_m(std::string bytes, std::string* out, std::string* why);
 std::string mlx_document_live(std::string_view xml);
 

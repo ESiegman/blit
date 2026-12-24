@@ -130,6 +130,8 @@ private:
     bool python_line(std::string_view text);
     bool matlab_line(std::string_view text);      // buildmatlab.cpp: MATLAB's errors and warnings
     void matlab_end();
+    bool octave_line(std::string_view text);      // (and Octave's)
+    void octave_end();
     void matlab_using();
     bool matlab_file();
     std::string matlab_place(std::string_view name);  // (a name in its stack: the project's file, "" if none)
@@ -215,6 +217,10 @@ private:
     bool mat_placed_ = false, mat_source_ = false, mat_warned_ = false;
     std::string mat_message_, mat_using_, mat_prev_, mat_warning_;
     u32 mat_using_line_ = 0;
+    // Octave's: 1 a message whose stack may come, 2 in its stack.
+    u8 oct_ = 0;
+    int oct_level_ = 1, oct_lines_ = 0;
+    std::string oct_message_;
     BuildProblem mat_file_;
 
     // (Each kind's own state, below its name.)

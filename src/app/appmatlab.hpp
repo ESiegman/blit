@@ -7,12 +7,14 @@
 
 #include <functional>
 #include <memory>
+#include <set>
 #include <string>
 #include <vector>
 
 #include "bufferaccess.hpp"
 #include "inputaccess.hpp"
 #include "layoutaccess.hpp"
+#include "matlab.hpp"
 #include "matlabaccess.hpp"
 #include "panelhost.hpp"
 #include "status.hpp"
@@ -33,7 +35,13 @@ public:
         : docs_(docs), panels_(panels), tasks_(tasks), status_(status), workspace_(workspace), matlab_(matlab), layout_(layout), input_(input),
           views_(views) {}
     long pid() const;  // (the MATLAB kept running's process, 0 none)
+    // A live script's tab (.mlx): its text (mlxedit.hpp) in place of the
+    // bytes just read into it; the file its text makes, and written to it.
     void mlx_load(Doc& d);
+    static bool live(const Doc& d);
+    std::string mlx_bytes(Doc& d);
+    bool mlx_save(Doc& d, std::string* err, unsigned flags);
+    void mlx_make();  // the script (.m) in front as a live script
     MatlabUi& ui();
     void tick();
     int wait_ms() const;
@@ -75,6 +83,10 @@ private:
     void stop();
     void start_far(const std::string& host, const std::string& root);  // (the project's MATLAB on another machine, over SSH)
     std::string far_figure(const std::string& there);
+    const Doc* octave_doc(const std::string& cmd) const;  // the tab of the script a `matlab -batch` command runs, null if none
+    void octave_ran(const Doc* d) const;  // (a run is Octave's, for want of a MATLAB: said, with what it lacks for the file in front)
+    std::string octave_live(const Doc* d) const;  // a live script (.mlx) as a .m, which Octave reads: its folder
+    MatlabRunner runner() const;  // what blit's own features use: what runs, else what would
     std::string there(const std::string& path) const;  // a path as blit's MATLAB names it (another machine's: without ssh://host)
     std::string here(const std::string& path) const;   // and back, as blit names it
     void take();
@@ -100,6 +112,7 @@ private:
     InputAccess& input_;
     ViewAccess& views_;
     std::shared_ptr<MatlabUi> matlabui_;  // (made on the first frame)
+    mutable std::set<std::string> octave_said_;  // the files whose runs in Octave have been told of
 };
 
 }  // namespace blit

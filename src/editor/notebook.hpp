@@ -59,8 +59,10 @@ bool notebook_set_outputs(NotebookCell* cell, std::string_view outputs, i64 coun
 // not what came before it.
 class NotebookOutputs {
 public:
-    // False: that is not an output (nothing changes).
-    bool add(std::string_view output);
+    // False: that is not an output (nothing changes). `drawn`: the name of a
+    // picture drawn while the code runs, which takes the place of the one
+    // added by that name before.
+    bool add(std::string_view output, std::string_view drawn = {});
     void clear() { outs_.clear(); }
     bool empty() const { return outs_.empty(); }
     // Jupyter's JSON list of them. A stream's text longer than `most`
@@ -71,6 +73,7 @@ public:
 private:
     struct Out {
         std::string json;          // an output that is not a stream's
+        std::string drawn;         // and its name, one drawn again
         std::string stream, text;  // a stream's name and its text, as a terminal leaves it
         size_t line = 0;           // where its last line starts
         u64 lines = 0;             // and its newlines

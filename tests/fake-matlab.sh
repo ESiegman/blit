@@ -19,9 +19,16 @@
 # src/app/appmatlab.cpp starts it): $FAKE_MATLAB_PY (tests/fake-matlab-session.py)
 # stands in for MATLAB at its prompt; each run of `matlab -batch` asked of
 # it is run as above, written down with "kept " before its folder.
+#
+# "blit_figures start; " before the statement: NAME.live.png, if there is
+# one, is drawn into the Plots tab while the program runs, which then waits
+# for a file NAME.go. A start timed (-timing, blit_start('report')): start.json
+# and start.timing of $FAKE_MATLAB_START_DIR are what it found and printed.
 statement=
+timing=
 while [ $# -gt 0 ]; do
     case "$1" in
+        -timing) timing=1; shift ;;
         -batch|-r) statement="$2"; shift 2 ;;  # (-r: started at its prompt, as blit's debugging does)
         *) shift ;;
     esac
@@ -32,11 +39,31 @@ case "$statement" in
         exec python3 "${FAKE_MATLAB_PY:?}" "$statement" "$0"
         ;;
 esac
+if [ "$statement" = "blit_start('report')" ]; then
+    # (Its first folder's startup.m is the one MATLAB runs: blit's.)
+    grep -q "blit_start('startup')" startup.m || exit 1
+    [ -n "$timing" ] && cat "$FAKE_MATLAB_START_DIR/start.timing"
+    cp "$FAKE_MATLAB_START_DIR/start.json" "$BLIT_START_OUT"
+    exit 0
+fi
+live=
+drawn=
+case "$statement" in
+    "blit_figures start; "*) live=1; statement=${statement#blit_figures start; } ;;
+esac
 [ -n "$FAKE_MATLAB_LOG" ] && printf '%s%s|%s|%s\n' "${FAKE_MATLAB_KEPT:+kept }" "$(pwd -P)" "$statement" "$MATLABPATH" >>"$FAKE_MATLAB_LOG"
 name=$(printf '%s' "$statement" | sed 's/^profile on; //; s/[^A-Za-z0-9_.>].*//')
 status=0
 [ -f "$name.status" ] && status=$(cat "$name.status")
 [ -f "$name.out" ] && cat "$name.out"
+if [ -n "$live" ] && [ -f "$name.live.png" ] && [ -d "$BLIT_PLOTS" ]; then
+    drawn=$(date +%s)000-$$-0
+    stamp=$drawn
+    printf 'Figure 1: %s so far' "$name" >"$BLIT_PLOTS/$stamp.title"
+    cp "$name.live.png" "$BLIT_PLOTS/$stamp.part"
+    mv "$BLIT_PLOTS/$stamp.part" "$BLIT_PLOTS/$stamp.png"
+    while [ ! -f "$name.go" ]; do sleep 0.02; done
+fi
 case "$statement" in
     *blit_figures*)
         found=
@@ -47,7 +74,7 @@ case "$statement" in
         done
         IFS=$old_ifs
         if [ "$status" = 0 ] && [ -n "$found" ] && [ -f "$name.png" ] && [ -d "$BLIT_PLOTS" ]; then
-            stamp=$(date +%s)000-$$-0
+            stamp=${drawn:-$(date +%s)000-$$-0}
             printf 'Figure 1: %s' "$name" >"$BLIT_PLOTS/$stamp.title"
             cp "$name.png" "$BLIT_PLOTS/$stamp.part"
             mv "$BLIT_PLOTS/$stamp.part" "$BLIT_PLOTS/$stamp.png"

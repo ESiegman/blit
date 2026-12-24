@@ -505,6 +505,24 @@ folder = getenv('BLIT_PLOTS');
 if isempty(folder) || exist(folder, 'dir') ~= 7
     return
 end
+% blit_figures('start'), before the run's code: that timer (none where the
+% MATLAB blit keeps running has one going for the run).
+if strcmp(mode, 'start')
+    try
+        if isempty(timerfindall('Name', 'blit_live'))
+            start(timer('Name', 'blit_live', 'ExecutionMode', 'fixedSpacing', 'Period', 0.25, 'StartDelay', 0.25, 'BusyMode', 'drop', ...
+                'TimerFcn', @(~, ~) blit_figures('live')));
+        end
+    catch
+    end
+    return
+end
+if ~live
+    try
+        delete(timerfindall('Name', 'blit_live'));
+    catch
+    end
+end
 w = 800; h = 600; scale = 1;
 try
     said = strsplit(strtrim(fileread(fullfile(folder, 'size'))));
@@ -926,17 +944,20 @@ void PlotsFeature::take() {
     }
     size();
     // Each figure here: one drawn again at a new size read again.
-    bool redrawn = false;
+    bool redrawn = false, retitled = false;
     for (Plots::Fig& f : p.figs)
         if (const i64 st = PictureStore::file_stamp(f.path); st != f.stamp) {
             redrawn |= f.stamp != 0 && st != 0;
             if (f.stamp != 0 && st != 0 && !f.name.empty()) {  // (drawn again: at a new size, or a live one's new limits)
                 ++f.version;
                 if (!f.axes.empty()) f.axes = read_axes(p.dir + "/" + f.name + ".axes");
+                std::string title;  // ("Step 40 of 60")
+                if (fs_read(p.dir + "/" + f.name + ".title", &title)) retitled |= title != f.title, f.title = std::move(title);
             }
             f.stamp = st;
         }
     if (redrawn) views_.pictures_recheck(), status_.redraw();
+    if (retitled) show(false);
     std::vector<std::string> fresh;
     for (const FsEntry& e : fs_list(p.dir))
         if (!e.dir && e.name.ends_with(".png")) {

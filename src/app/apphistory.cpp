@@ -113,7 +113,7 @@ bool HistoryFeature::wanted(const Doc& d) const {
     const char* own = own_dir();
     if (!workspace_.windowed() && !(own && *own)) return false;
     // (Not a file of secrets, .env or a private key: blit keeps no copy of its own of those.)
-    return workspace_.config().local_history && !d.ed.path.empty() && !d.read_only && (!d.nb || python_.nb_script(d)) && d.ed.buf.size() <= kLargest && !secret_file(d.ed.path);
+    return workspace_.config().local_history && !d.ed.path.empty() && !d.read_only && !d.mlx && (!d.nb || python_.nb_script(d)) && d.ed.buf.size() <= kLargest && !secret_file(d.ed.path);
 }
 
 u64 HistoryFeature::written() const { return work_ ? work_->written.load(std::memory_order_acquire) : 0; }

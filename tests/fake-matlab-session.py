@@ -699,6 +699,16 @@ class Matlab:
     def sigs(self):
         return {id(f): (f.version, tuple(f.lim)) for f in self.figs}
 
+    def draw_live(self):
+        """What blit's timer shows of the figures a program is drawing."""
+        if not getattr(self, "live", None):
+            return
+        ask, seen = self.live
+        for f in list(self.figs):
+            if seen.get(id(f)) != self.sigs()[id(f)]:
+                out("\x01L%s %s\n" % (ask, self.export(f)))
+        self.live[1] = self.sigs()
+
     def export(self, f):
         folder = os.environ.get("BLIT_PLOTS", "")
         if not folder or not os.path.isdir(folder):
@@ -840,6 +850,7 @@ class Matlab:
         if name == "pause":
             log("pausing")
             end = time.time() + (n(0) if a else 0)
+            self.draw_live()
             while time.time() < end:
                 time.sleep(0.02)
             return None
@@ -862,7 +873,10 @@ class Matlab:
         if name == "title":
             self.drawn(to_str(a[0]))
             return None
-        if name in ("xlabel", "ylabel", "hold", "grid", "legend", "axis", "format", "clc", "drawnow", "rng"):
+        if name == "drawnow":
+            self.draw_live()
+            return None
+        if name in ("xlabel", "ylabel", "hold", "grid", "legend", "axis", "format", "clc", "rng"):
             if name == "axis" and a and isinstance(a[0], Mat) and a[0].numel() == 4:
                 self.fig().lim = list(a[0].data)
                 self.drawn()
@@ -1134,14 +1148,15 @@ class Matlab:
             stop = stop or mode == "in" or (mode == "over" and depth <= at_depth) or (mode == "out" and depth < at_depth)
         if stop:
             self.step = None
-            out("%d   %s\n" % (ln, open(frame.file).read().split("\n")[ln - 1].strip()))
+            code = open(frame.file).read().split("\n")[ln - 1].strip()
+            out("stopped in %s at line %d [%s]\n%d: %s\n" % (frame.name, ln, frame.file, ln, code) if OCTAVE else "%d   %s\n" % (ln, code))
             self.stopped()
 
     def stopped(self):
         """K>>: lines read until one goes on (dbstep, dbcont) or quits."""
         self.cur = 0
         while True:
-            out("K>> ")
+            out("debug> " if OCTAVE else "K>> ")
             line = sys.stdin.readline()
             if not line:
                 sys.exit(0)
@@ -1255,6 +1270,15 @@ class Matlab:
         m = re.match(r"^blit_session\('ask', (.*)\);?$", s)
         if m:
             return self.do_ask(quoted_args(m.group(1)))
+        m = re.match(r"^blit_session\('(dbstop|dbclear)', (.*)\);?$", s)
+        if m:  # (Octave's: a file is named by its function)
+            a = quoted_args(m.group(2))
+            f = os.path.realpath(a[0])
+            if m.group(1) == "dbclear":
+                self.breaks = {k: v for k, v in self.breaks.items() if k[0] != f}
+            else:
+                self.breaks[(f, int(a[1]))] = a[2] if len(a) > 2 else ""
+            return
         if s in ("exit", "quit"):
             sys.exit(0)
         try:
@@ -1293,6 +1317,7 @@ class Matlab:
         before = self.sigs()
         out("\x01B%s\n" % ask)
         status = 0
+        self.live = [ask, dict(before)]
         try:
             try:
                 code = open(file).read()
@@ -1308,6 +1333,7 @@ class Matlab:
             status = 1
             where = "Error using %s (line %d)\n" % e.where if e.where and e.where[0] != "base" else ""
             out("\x01X%s\n%s%s\n" % (ask, where, e.message))
+        self.live = None
         now = self.sigs()
         for f in list(self.figs):
             if before.get(id(f)) != now.get(id(f)):
@@ -1434,6 +1460,14 @@ class Matlab:
                         seen.append(g)
                         todo.append(g)
             return {"files": seen, "products": prods}
+        if what == "needs":
+            # (each toolbox of $FAKE_MATLAB_HAS installed, "!" after one without a licence)
+            has = [h for h in os.environ.get("FAKE_MATLAB_HAS", "").split(",") if h]
+            pairs = dict(p.split("=") for p in args[1].split("|"))
+            text = "".join(open(os.path.join(d, f)).read() for d, _, fs in os.walk(args[0]) for f in fs if f.endswith(".m"))
+            prods = [{"name": "MATLAB", "version": "26.2", "certain": True}] + ([{"name": "Signal Processing Toolbox", "version": "", "certain": True}] if "butter(" in text else [])
+            return {"products": prods, "installed": [{"name": "MATLAB", "version": "26.2"}] + [{"name": h.strip("!"), "version": "26.2"} for h in has],
+                    "licensed": [{"name": n, "there": int(n == "MATLAB" or n in has)} for n in pairs], "inuse": ["matlab"], "error": ""}
         if what == "package":
             folder, name, version, ident, out, prj = args
             files = []
@@ -1503,6 +1537,7 @@ def quoted_args(text):
 
 
 SH = None
+OCTAVE = bool(os.environ.get("FAKE_OCTAVE"))  # (tests/fake-octave.py)
 
 
 def main():

@@ -377,6 +377,10 @@ target_sources(blit PRIVATE
   certrules.cpp
   mltbx.cpp
   mlx.cpp
+  mlxedit.cpp
+  matlabneeds.cpp
+  matlabreport.cpp
+  octavesession.cpp
   mutation.cpp
   nbview.cpp
   netlist.cpp

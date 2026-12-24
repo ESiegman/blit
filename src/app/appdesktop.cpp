@@ -53,6 +53,7 @@
 #include "process.hpp"
 #include "gitpanel.hpp"
 #include "lsp.hpp"
+#include "mlxedit.hpp"
 #if defined(__APPLE__)
 #include "macapp.h"
 #endif
@@ -501,10 +502,11 @@ void App::disk_compare_show(u64 doc, std::string_view disk) {
     size_t at = 0;
     Doc* src = find_doc(doc, &where, &at);
     if (!src) return;
-    std::string text;
+    std::string text, live;
     std::vector<u32> off;
     std::vector<u8> style;
     i64 first = 0;
+    if (std::string text_of, why; src->mlx_file && mlx_edit_open(std::string(disk), &text_of, &why)) live = std::move(text_of), disk = live;  // (a live script: its text, as it is shown)
     diff_text(disk, src->nb && !NotebookFeature::script(*src) ? notebooks().json_of(*src) : src->ed.buf.text(0, src->ed.buf.size()), &text, &off, &style, &first);  // (a notebook: as it would be saved)
     std::string host, there;
     const std::string title = base_name(src->ed.path) + (split_remote(src->ed.path, &host, &there) ? " (against disk, " + host + ")" : " (against disk)");  // (another machine's names it)
@@ -792,7 +794,7 @@ void App::reread(Pane& p, Doc& d, const std::string* bytes) {
     else read = d.ed.open(d.ed.path.c_str(), &err);
     if (read && !bytes && !d.nb && !d.mlx) d.encoding = 0, encodings().detect(d);  // (its encoding, as its bytes are now)
     if (read && d.nb && !NotebookFeature::script(d)) notebooks().load(d);  // (a notebook: the script of its cells again)
-    if (read && d.mlx) matlab().mlx_load(d);  // (a live script: its script again)
+    if (read && d.mlx) matlab().mlx_load(d);  // (a live script: its text again)
     if (read) text_note(d);  // (large or not, as it is now)
     if (read) {
         const u64 last = d.ed.buf.line_count() - 1;

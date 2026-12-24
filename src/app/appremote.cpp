@@ -20,6 +20,7 @@
 #include "appremote.hpp"
 #include "doc.hpp"
 #include "fsio.hpp"
+#include "mlx.hpp"
 #include "remote.hpp"
 #include "remotefiles.hpp"
 #include "scripthooks.hpp"
@@ -115,13 +116,16 @@ bool RemoteFeature::busy() const { return (remote_ && remote_->files.busy()) || 
 void RemoteFeature::save(Doc& d, bool over) {
     if (!remote_) return;
     RemoteFiles::Save s;
+    const bool live = d.mlx_file || (!d.mlx && !d.nb && is_mlx_path(d.ed.path));  // (a live script: its text back into it, which may change the tab's)
+    if (live) s.text = session_.text_to_save(d);
+    if (live && s.text.empty()) return;  // (it could not be, and that was said)
     s.doc = d.id;
     s.path = d.ed.path;
     s.point = d.ed.save_point();
     s.was = std::exchange(d.renamed_from, std::nullopt);
     s.known = over || s.was ? 0 : d.disk_stamp;  // (a Save as writes over what is there: it has been asked about)
     if (d.nb && !python_.nb_script(d)) s.text = notebooks_.nb_json(d);  // (a notebook: written as one)
-    else d.ed.buf.snapshot(&s.pieces);
+    else if (!live) d.ed.buf.snapshot(&s.pieces);
     s.revision = d.ed.revision();
     remote_->files.save(std::move(s));
     session_.remote_news();  // (the status bar says "saving…")

@@ -9,7 +9,7 @@ in for `matlab -batch`, replaying what MATLAB really printed and wrote:
 tests/matlab/real); run.json's
 "matlab" statement; a MAT-file's variables as a table (tests/matlab,
 made by its make.py), opened into with Enter and left with Backspace; a
-live script (.mlx) as its code, read only.
+live script (.mlx) as its text, to edit (tests/drive/octave.py saves one).
 """
 
 import json
@@ -825,13 +825,12 @@ def test_mat_file(t):
 
 
 def test_live_script(t):
-    # A live script: its code and text as a script (text as comments,
-    # headings as sections), read only.
+    # A live script: its code and text as MATLAB's plain-text live code.
     t.init(INIT)
     shutil.copy(os.path.join(FIX, "waves.mlx"), t.path("waves.mlx"))
     got = run(t, "frame;lua:print(table.concat(blit.lines(0, 1, 8), ' / '));lua:print(blit.info(0).language);text:zz;lua:print(blit.lines(0, 1, 1)[1])", t.path("waves.mlx"), n=3)
-    t.check("its code, its text as comments; MATLAB; typing changes nothing", got,
-            "%% Waves / % A sine, plotted & saved. / x = linspace(0, 2*pi, 100); / if x(1) < 1 && true /     plot(x, sin(x)); / end / %% Next / disp(\"done\") ;; matlab ;; %% Waves")
+    t.check("its code and its text; MATLAB; typed into", got,
+            "%[text] # Waves / %[text] A sine, plotted & saved. / x = linspace(0, 2*pi, 100); / if x(1) < 1 && true /     plot(x, sin(x)); / end / %% / %[text] ## Next ;; matlab ;; zz%[text] # Waves")
     # Saved as MATLAB's plain-text live script (a .m), to edit as text.
     got = run(t, "frame;command:Save the live script as plain text (.m)…;key:Return;frame;lua:print(table.concat(blit.lines(0, 1, 14), ' / '))", t.path("waves.mlx"))
     t.check("as a plain-text live script", got.split(" ;; ")[-1],

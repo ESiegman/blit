@@ -1740,6 +1740,7 @@ void NotebookFeature::matlab_said(u64 doc, u64 key, const MatlabSaid& e) {
             nb.put_due = true;
             break;
         }
+        case MatlabSaid::kLive:  // (being drawn: shown now, and in its place what it is next)
         case MatlabSaid::kFigure: {
             std::string png, title;
             if (!fs_read(e.text, &png, 64u << 20)) break;
@@ -1749,7 +1750,7 @@ void NotebookFeature::matlab_said(u64 doc, u64 key, const MatlabSaid& e) {
             out += ", \"text/plain\": ";
             json::quote(out, title.empty() ? std::string("<Figure>") : "<Figure: " + title + ">");
             out += "}, \"metadata\": {}}";
-            nb.outs.add(out);
+            nb.outs.add(out, e.text);
             nb.put_due = true;
             break;
         }

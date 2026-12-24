@@ -76,8 +76,8 @@ have the details.
   profiles. An SVG shows as saved, not as it is typed.
 - PDFs are for reading. On Linux a link on a turned page may point a
   little off. Find ignores case for A to Z only.
-- MATLAB: a live script (`.mlx`) opens read only ("Import the live script
-  as a .m" makes one to edit). A Simulink model (`.slx`) is read, drawn
+- MATLAB: an App Designer app (`.mlapp`) opens read only. In a live script
+  (`.mlx`), pictures, controls and tables show as marks. A Simulink model (`.slx`) is read, drawn
   and run with `sim` ([Simulink](matlab.md#simulink)), but not edited; an
   `.mdl` model is not read.
 

@@ -856,6 +856,22 @@ if(BLIT_DEV)
   add_executable(blit_texttransform_test tests/texttransform_test.cpp src/editor/texttransform.cpp)
   target_link_libraries(blit_texttransform_test PRIVATE blit_core)
   add_test(NAME texttransform COMMAND blit_texttransform_test)
+  # A live script edited as text and written back (tests/mlxedit_test.cpp).
+  add_executable(blit_mlxedit_test tests/mlxedit_test.cpp src/editor/mlx.cpp src/editor/mlxedit.cpp)
+  target_link_libraries(blit_mlxedit_test PRIVATE blit_archive blit_core)
+  add_test(NAME mlxedit COMMAND blit_mlxedit_test ${CMAKE_SOURCE_DIR}/tests/matlab)
+  # What a MATLAB program needs, and lacks in Octave (tests/matlabneeds_test.cpp).
+  add_executable(blit_matlabneeds_test tests/matlabneeds_test.cpp src/editor/matlabneeds.cpp)
+  target_link_libraries(blit_matlabneeds_test PRIVATE blit_core)
+  add_test(NAME matlabneeds COMMAND blit_matlabneeds_test)
+  # The pages on it, and on a start's time (tests/matlabreport_test.cpp).
+  add_executable(blit_matlabreport_test tests/matlabreport_test.cpp src/editor/matlabreport.cpp src/editor/matlabneeds.cpp)
+  target_link_libraries(blit_matlabreport_test PRIVATE blit_core)
+  add_test(NAME matlabreport COMMAND blit_matlabreport_test)
+  # Octave in MATLAB's place: its commands, its session, its problems (tests/matlaboctave_test.cpp).
+  add_executable(blit_matlaboctave_test tests/matlaboctave_test.cpp src/editor/octavesession.cpp src/editor/matlabsession.cpp)
+  target_link_libraries(blit_matlaboctave_test PRIVATE blit_core)
+  add_test(NAME matlaboctave COMMAND blit_matlaboctave_test)
   # A MATLAB toolbox's identifier, version and pages (tests/mltbx_test.cpp).
   add_executable(blit_mltbx_test tests/mltbx_test.cpp src/editor/mltbx.cpp)
   target_link_libraries(blit_mltbx_test PRIVATE blit_core)
@@ -1625,6 +1641,8 @@ if(BLIT_DEV)
     blit_drive_test(python)
     # MATLAB: .m told from Objective-C's, its server told the MATLAB found, its tasks, a run's problems and figures, MAT-files as tables, live scripts (a stand-in for matlab, tests/fake-matlab.sh).
     blit_drive_test(matlab)
+    # Octave in MATLAB's place, what a project needs, a start timed, live scripts written back (stand-ins, tests/fake-octave.py; a real Octave where there is one).
+    blit_drive_test(octave)
     # Characters of more than one code point (marks, emoji sequences, flags) and of other widths.
     blit_drive_test(unicode)
     # Waveforms: the timeline model and the VCD reader, on dumps from Icarus, Verilator, Yosys and pyvcd.

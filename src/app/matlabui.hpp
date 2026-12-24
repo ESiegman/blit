@@ -52,6 +52,8 @@ struct MatlabFeature::MatlabUi {
     std::shared_ptr<Shared> shared = std::make_shared<Shared>();
     std::string dir;  // its folder (cache/matlab/session-PID)
     std::string program;
+    bool octave = false;  // it is GNU Octave (octavesession.hpp), not MATLAB
+    const char* name() const { return octave ? "Octave" : "MATLAB"; }
     std::string pinned;  // (blit.opt.matlab.release, as last pinned)
     bool ready = false;
     u64 started_ns = 0, unwanted_ns = 0, looked_ns = 0, ready_ns = 0;
@@ -82,6 +84,7 @@ struct MatlabFeature::MatlabUi {
     bool interrupting = false;
     u64 interrupted_ns = 0;
     bool stop_error = false, stop_warning = false, stop_naninf = false;  // dbstop if error / warning / naninf, as set
+    size_t frame = 0;   // the frame its debugger is in, from the innermost (Octave's, which does not say: dbup and dbdown counted)
     std::string where;  // stopped in the debugger: where ("solve (line 3)")
 
     // The command window: what was sent and what came back, and the line typed on.

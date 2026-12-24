@@ -4,6 +4,7 @@
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
+#include <utility>
 
 namespace blit {
 
@@ -11,9 +12,11 @@ namespace {
 
 std::string_view trim(std::string_view s) { return str_trim(s, " \t\r"); }
 
-// A prompt, as MATLAB writes it before it reads a line: ">> " or "K>> " (with
+// A prompt, as MATLAB writes it before it reads a line: ">> " or "K>> "
+// (Octave's debugger's: "debug> "; with
 // no newline: what is left of the last line when the bytes stop).
-bool prompt_of(std::string_view s, bool* stopped) {
+bool prompt_of(std::string_view s, bool octave, bool* stopped) {
+    if (octave && (s == "debug> " || s == "debug>")) return *stopped = true, true;
     if (s == ">> " || s == ">>") return *stopped = false, true;
     if (s == "K>> " || s == "K>>") return *stopped = true, true;
     return false;
@@ -46,8 +49,9 @@ void MatlabStream::line(std::string_view l, std::vector<MatlabSaid>* out) {
                 error_ = true;
                 return;
             case 'F':
+            case 'L':
                 flush_report();
-                out->push_back({MatlabSaid::kFigure, id, std::string(more), 0, false});
+                out->push_back({k == 'L' ? MatlabSaid::kLive : MatlabSaid::kFigure, id, std::string(more), 0, false});
                 return;
             case 'E':
                 flush_report();
@@ -80,18 +84,30 @@ void MatlabStream::feed(std::string_view bytes, std::vector<MatlabSaid>* out) {
         // MATLAB wrote ">> " and then, the line read, its output.)
         for (;;) {
             bool stopped = false;
-            if (l.starts_with("K>> ")) stopped = true;
+            const bool octave = octave_ && l.starts_with("debug> ");
+            if (octave || l.starts_with("K>> ")) stopped = true;
             else if (!l.starts_with(">> ")) break;
             out->push_back({MatlabSaid::kPrompt, {}, {}, 0, stopped});
-            l.remove_prefix(stopped ? 4 : 3);
+            l.remove_prefix(octave ? 7 : stopped ? 4 : 3);
         }
-        line(l, out);
+        // (A mark written in the middle of a line, a figure's drawn from a
+        // timer while the program had written part of one: the line goes on
+        // after it.)
+        if (const size_t mark = l.find('\x01'); mark != std::string_view::npos && mark > 0) {
+            held_ += l.substr(0, mark);
+            line(l.substr(mark), out);
+        } else if (!held_.empty() && !l.starts_with('\x01')) {
+            line(std::exchange(held_, {}) + std::string(l), out);
+        } else {
+            if (!held_.empty() && l.size() > 1 && l[1] != 'L') line(std::exchange(held_, {}), out);
+            line(l, out);
+        }
         at = nl + 1;
     }
     part_.erase(0, at);
     // What is left: a prompt (MATLAB is waiting), or a line not ended yet.
     bool stopped = false;
-    if (prompt_of(part_, &stopped)) {
+    if (prompt_of(part_, octave_, &stopped)) {
         out->push_back({MatlabSaid::kPrompt, {}, {}, 0, stopped});
         part_.clear();
     }
@@ -386,13 +402,28 @@ switch varargin{1}
         file = fullfile(s.folder, [s.id '.m']);
         out = fileread(file);
         delete(file);
+        % (Its figures drawn into the Plots tab as it goes, as a run's are;
+        % not where MATLAB stops at errors that are caught, as the timer's are.)
+        try
+            delete(timerfindall('Name', 'blit_live'));
+            stops = dbstatus('-completenames');
+            if ~any(strcmp({stops.cond}, 'caught error'))
+                start(timer('Name', 'blit_live', 'ExecutionMode', 'fixedSpacing', 'Period', 0.25, 'StartDelay', 0.25, 'BusyMode', 'drop', ...
+                    'TimerFcn', @(~, ~) live_eval()));
+            end
+        catch
+        end
     case 'done'
         status = 0;
         if isa(varargin{2}, 'MException')
             status = 1;
             fprintf('\001X%s\n%s\n', s.id, getReport(varargin{2}, 'extended', 'hyperlinks', 'off'));
         end
-        export_figures(s, s.id, s.marks);
+        try
+            delete(timerfindall('Name', 'blit_live'));
+        catch
+        end
+        export_figures(s, s.id, s.marks, 'F');
         fprintf('\001E%s %d\n', s.id, status);
     case 'ask'
         id = varargin{2};
@@ -687,6 +718,35 @@ switch what
         % (FILE) the files and products it needs, the Dependency Analyzer's
         [files, prods] = matlab.codetools.requiredFilesAndProducts(args{1});
         write_text(answer, jsonencode(struct('files', {cellstr(files)}, 'products', {products_of(prods)})));
+    case 'needs'
+        % (ROOT, 'PRODUCT=LICENCE|...') the products all of a project's code
+        % needs, those installed, and which have a licence here
+        code = [dir(fullfile(args{1}, '**', '*.m')); dir(fullfile(args{1}, '**', '*.mlx'))];
+        code = fullfile({code.folder}, {code.name});
+        rest = extractAfter(code, strlength(args{1}));
+        code = code(~contains(rest, [filesep '.']));
+        prods = [];
+        failed = '';
+        try
+            if ~isempty(code)
+                [~, prods] = matlab.codetools.requiredFilesAndProducts(code(1:min(end, 2000)));
+            end
+        catch err
+            failed = err.message;
+        end
+        v = ver;
+        here = cell(1, numel(v));
+        for k = 1:numel(v)
+            here{k} = struct('name', v(k).Name, 'version', v(k).Version);
+        end
+        pairs = strsplit(args{2}, '|');
+        there = cell(1, numel(pairs));
+        for k = 1:numel(pairs)
+            p = strsplit(pairs{k}, '=');
+            there{k} = struct('name', p{1}, 'there', double(license('test', p{2})));  % (asked, not taken)
+        end
+        used = license('inuse');
+        write_text(answer, jsonencode(struct('products', {products_of(prods)}, 'installed', {here}, 'licensed', {there}, 'inuse', {{used.feature}}, 'error', failed)));
     case 'package'
         % (FOLDER, NAME, VERSION, IDENTIFIER, OUTPUT, a toolbox .prj or '')
         if ~isempty(args{6})
@@ -852,8 +912,23 @@ catch
 end
 end
 
+% The same for what blit's console or a section runs: each picture named
+% with a mark of its own, for a MATLAB on another machine.
+function live_eval()
+try
+    s = getappdata(groot, 'blit_session');
+    seen = getappdata(groot, 'blit_live_marks');
+    if isempty(seen) || ~strcmp(seen{1}, s.id)
+        seen = {s.id, s.marks};
+    end
+    export_figures(s, s.id, seen{2}, 'L');
+    setappdata(groot, 'blit_live_marks', {s.id, figure_marks()});
+catch
+end
+end
+
 % Each figure drawn on or made since `marks`, exported (in place of what it was).
-function export_figures(s, id, marks)
+function export_figures(s, id, marks, kind)
 figs = findall(groot, 'Type', 'figure');
 for k = 1:numel(figs)
     f = figs(k);
@@ -868,7 +943,7 @@ for k = 1:numel(figs)
     end
     png = export_one(s, f);
     if ~isempty(png)
-        fprintf('\001F%s %s\n', id, png);
+        fprintf('\001%s%s %s\n', kind, id, png);
     end
 end
 end
