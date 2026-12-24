@@ -95,15 +95,17 @@ std::vector<std::string_view> words(std::string_view l) {
 
 }  // namespace
 
-std::string rtos_layout_command() {
+std::string gdb_python_command(std::string_view script) {
     std::string s = "python exec(\"";
-    for (const char c : kScript) {
+    for (const char c : script) {
         if (c == '\n') s += "\\n";
         else if (c == '"' || c == '\\') s += '\\', s += c;
         else s += c;
     }
     return s + "\")";
 }
+
+std::string rtos_layout_command() { return gdb_python_command(kScript); }
 
 bool RtosLayout::read(std::string_view text) {
     bool any = false;
@@ -170,6 +172,12 @@ bool RtosMemory::read(u64 addr, u64 len, std::string* out) {
     }
     if (!ok) out->clear();
     return ok;
+}
+
+bool RtosMemory::held(u64 addr, u64 len) const {
+    for (u64 b = addr / kBlock * kBlock; b < addr + len; b += kBlock)
+        if (!blocks_.contains(b)) return false;
+    return true;
 }
 
 std::vector<std::pair<u64, u64>> RtosMemory::wanted() const {
@@ -800,31 +808,36 @@ void RtosShares::take(RtosView* view, u64 ns) {
     v.share_from = "sampled " + std::to_string(seen_.size()) + " times";
 }
 
-bool RtosLive::pass(const Read& read, u64 ns, RtosView* view, std::string* why) {
-    memory_.again(passes_++ % 8 == 0);  // (the stacks' fill looked through again every so often: it only ever shrinks)
+bool rtos_memory_pass(RtosMemory& memory, const RtosRead& read, int rounds, const std::function<void()>& walk, std::string* why) {
     bool any = false;
     int failed = 0;
     std::string first_why;
-    for (int round = 0; round < 64; ++round) {
-        const std::vector<std::pair<u64, u64>> want = memory_.wanted();
-        memory_.clear_wanted();
+    for (int round = 0; round < rounds; ++round) {
+        const std::vector<std::pair<u64, u64>> want = memory.wanted();
+        memory.clear_wanted();
         for (const auto& [addr, len] : want) {
             std::string bytes, w;
             if (read(addr, static_cast<u32>(len), &bytes, &w)) {
-                memory_.take(addr, bytes, len), any = true;
+                memory.take(addr, bytes, len), any = true;
                 continue;
             }
             if (first_why.empty()) first_why = w;
             if (!any && ++failed == 3) return *why = first_why, false;  // (nothing can be read, each try as long as the link waits)
             for (u64 b = addr; b < addr + len; b += RtosMemory::kBlock) {  // (a block of it may be past the memory's end)
-                if (len > RtosMemory::kBlock && any && read(b, RtosMemory::kBlock, &bytes, &w)) memory_.take(b, bytes, RtosMemory::kBlock);
-                else memory_.take(b, {}, RtosMemory::kBlock);
+                if (len > RtosMemory::kBlock && any && read(b, RtosMemory::kBlock, &bytes, &w)) memory.take(b, bytes, RtosMemory::kBlock);
+                else memory.take(b, {}, RtosMemory::kBlock);
             }
         }
-        rtos_walk(layout_, memory_, view, {known_, true});
-        if (memory_.wanted().empty()) break;
+        walk();
+        if (memory.wanted().empty()) break;
     }
-    if (!any) return *why = first_why, false;
+    if (!any) *why = first_why;
+    return any;
+}
+
+bool RtosLive::pass(const Read& read, u64 ns, RtosView* view, std::string* why) {
+    memory_.again(passes_++ % 8 == 0);  // (the stacks' fill looked through again every so often: it only ever shrinks)
+    if (!rtos_memory_pass(memory_, read, 64, [&] { rtos_walk(layout_, memory_, view, {known_, true}); }, why)) return false;
     known_.clear();
     for (const RtosTask& t : view->tasks) known_.push_back(t.tcb);
     shares_.take(view, ns);

@@ -205,10 +205,21 @@ std::unordered_map<u64, AllocPlace> alloc_places(std::string_view text);
 // it named); the system's own images left out. (missing: that the one to
 // name them with is not installed.)
 std::unordered_map<u64, AllocName> addresses_named(std::string_view text, std::string* missing);
-// Whether a frame is the allocator's own (malloc, operator new, a standard library's allocator).
+// The same, each with the calls inlined at it too, innermost first.
+std::unordered_map<u64, std::vector<AllocName>> addresses_named_inlined(std::string_view text, std::string* missing);
+// Whether a function is the allocator's own (malloc and its kin, operator
+// new, the standard library's allocators), not what asked for the memory.
 bool allocator_frame(std::string_view name);
-// The sampler itself, written out where a program can be given it (LD_PRELOAD): its path, or "" and why.
+// The library blit carries that is put in front of a program's allocator
+// (src/alloc), written out where it can be loaded from, and the variable
+// that loads it ("" with err: this blit has none, or it could not be).
 std::string alloc_library(std::string* err);
+inline constexpr const char* kAllocPreload =
+#if defined(__APPLE__)
+    "DYLD_INSERT_LIBRARIES";
+#else
+    "LD_PRELOAD";
+#endif
 
 // The two profilers' output read into a profile (prefix: put before every
 // source path, "ssh://host" for one recorded on another machine).
