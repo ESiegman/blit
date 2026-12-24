@@ -2192,7 +2192,7 @@ struct App::Features {
     LibraryFeature doc_library{core, core, core, core};
     NotesFeature notes{core, core, core, core, core};
     CiteFeature citing{core, core, core, core, core, core};
-    PictureLinkFeature picture_linking{core, core, core, core};
+    PictureLinkFeature picture_linking{notes, core, core, core, core};
     NoteLinksFeature note_links{notes, core, core, core, core, core, core, core, core, core, core};
     HexDiffFeature hexdiffs{core, core, core, core, core};
     ForwardFeature forwards{core, core, core, core};
@@ -2354,8 +2354,8 @@ struct App::Features {
     DiagramViewFeature diagram_tabs{core, core, core, core, core, core, core, core, core};
     SysCanvasFeature sys_canvas{diagram_tabs, core, core, core, core, core};
     DiagramRunFeature diagram_runs{core, core, core, core};
-    MarkdownFeature md_preview{citing, core, core, core, core, core, core, core, core, core, core, core};
-    ExportFeature exporting{citing, notes, md_preview, pdfs, core, core, core, core, core};
+    MarkdownFeature md_preview{citing, note_links, core, core, core, core, core, core, core, core, core, core, core};
+    ExportFeature exporting{citing, notes, note_links, md_preview, pdfs, core, core, core, core, core};
     LeaderFeature command_menu{core, core, core, core, core, core, core, core};
     DesktopFeature desktop{core, core, core, core, core, core, core};
     LspFeature language{core, core, core, core, core, core, core, core, core, core, core, core, core, core, core, core, core, core, core};

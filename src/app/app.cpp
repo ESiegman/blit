@@ -3071,7 +3071,7 @@ void App::handle_event(const SDL_Event& e) {
         case SDL_EVENT_DROP_FILE:  // (and a file opened from the Finder, or with "Open With")
             open_event(-1);
             if (e.drop.data && remote().drop(e.drop.data, e.drop.x, e.drop.y)) break;  // (onto another machine's folder in the tree: copied there)
-            if (e.drop.data && picture_dropped(e.drop.data, e.drop.x, e.drop.y)) break;       // (a picture onto a Markdown file's text: linked there)
+            if (e.drop.data && picture_dropped(e.drop.data, e.drop.x, e.drop.y)) break;       // (a picture onto a Markdown file's text, any file onto a note's: linked there)
             if (e.drop.data) open_place({e.drop.data, 0, 0});
             break;
         case SDL_EVENT_USER: {
