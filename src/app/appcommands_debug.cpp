@@ -14,6 +14,7 @@
 #include "appbundle.hpp"
 #include "appdebug.hpp"
 #include "appdebugdata.hpp"
+#include "appprecision.hpp"
 #include "appnotebook.hpp"
 #include "apppytools.hpp"
 
@@ -30,6 +31,11 @@ BLIT_COMMANDS(Debug, 2000) {
     cmds.own("Show the threads by stack and their locks", {}, [this] { debug().threads_show(); });
     cmds.own("Record the order threads take locks (on or off)", {}, [this] { debug_data().locks_record(); });
     cmds.own("Show the order threads take locks", {}, [this] { debug_data().locks_show(); });
+    cmds.own("Find the lines that lose precision", {}, [this] { precision().find(false); });
+    cmds.own("Find the lines that lose precision with\xE2\x80\xA6", {}, [this] { precision().find(true); });
+    cmds.own("Stop the precision check", {}, [this] { precision().stop(); });
+    cmds.own("Show the lines that lose precision", {}, [this] { precision().show(); });
+    cmds.own("Follow a bad result to its cause", {}, [this] { precision().follow(); });
     cmds.own("Show the vector registers", {}, [this] { debug_data().vectors_show(); });
     cmds.own("Show what the log points say", {}, [this] { debug_data().logs_show(); });
     cmds.own("Plot the log points' numbers", {}, [this] { debug_data().logs_plot(); });

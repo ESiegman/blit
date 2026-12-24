@@ -43,6 +43,7 @@
 #include "appdebugdata.hpp"
 #include "appbundle.hpp"
 #include "appfarm.hpp"
+#include "appprecision.hpp"
 #include "appregs.hpp"
 #include "apprtt.hpp"
 #include "apprails.hpp"
@@ -1032,6 +1033,7 @@ void App::run_script(const char* script) {
         if (what == "bundle") return bundles().dump();
         if (what == "regs" || what == "reset" || what == "snap") return regs().dump(what);
         if (what == "vectors" || what == "logs" || what == "logplot" || what == "locks") return debug_data().dump(what);
+        if (what == "precision" || what == "precisionnotes") return precision().dump(what);
         if (what == "irqs" || what == "protection" || what == "rings") return chip().dump(what);
         if (what == "memory") return bram().dump();
         if (what == "devicetree" || what == "dtpins" || what == "dtcursor") return devicetree().dump(what);
