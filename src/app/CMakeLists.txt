@@ -15,6 +15,7 @@ add_executable(blit
   appartifacts.cpp
   appasm.cpp
   appaudio.cpp
+  appbenchres.cpp
   appbinary.cpp
   appbinabi.cpp
   appbinsize.cpp
@@ -339,12 +340,10 @@ add_executable(blit
   appzoom.cpp
   main.cpp
 )
-# The editor's benchmark and screenshot modes, and benchmark results kept
-# and compared (appbenchres.cpp).
+# The editor's benchmark and screenshot modes.
 if(BLIT_DEV)
   target_sources(blit PRIVATE
     appbench.cpp
-    appbenchres.cpp
     appdrive.cpp
   )
 endif()

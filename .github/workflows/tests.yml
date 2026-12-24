@@ -620,7 +620,7 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
       - name: ShellCheck
         if: matrix.lint
-        run: shellcheck -s sh packaging/install.sh tests/installer/test.sh
+        run: shellcheck -s sh packaging/install.sh tests/installer/test.sh packaging/linux/*.sh tests/packages/test.sh
       - name: Install, update, uninstall
         run: for s in ${{ matrix.shells }}; do tests/installer/test.sh "$s"; done
 

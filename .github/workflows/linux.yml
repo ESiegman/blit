@@ -1,0 +1,225 @@
+name: linux release
+
+# blit's Linux files, all of them, for x86-64 and ARM64, built and tried:
+# the release workflow's Linux half (release.yml), and the night's check
+# that it would still work (nightly.yml). Nothing is published from here.
+#
+# - build: an AppImage and a tarball of the same files, on a machine of each
+#   processor (GitHub's own ARM64 runners, free for a public repository).
+# - packages: a .deb, an .rpm and the AUR's PKGBUILD, of those tarballs.
+# - flatpak: one .flatpak file for each processor.
+# - portable: on each system the release names, its package installed,
+#   started and removed, then the tarball and the AppImage started, and the
+#   installer tried.
+# - arch-arm, flatpak-installed: the same of the two that need more than a
+#   container from Docker Hub: Arch Linux ARM (its own root filesystem) and
+#   Flatpak, on a machine it was not built on.
+#
+# The files are the run's artifacts linux-*: every one is a release's file,
+# but for linux-glibc.txt.
+on:
+  workflow_call:
+    inputs:
+      version:
+        description: blit's version, without the v
+        type: string
+        required: true
+      retention-days:
+        description: How long the run's files are kept
+        type: number
+        default: 30
+
+permissions:
+  contents: read
+
+jobs:
+  # AlmaLinux 9 is only where the build happens (Red Hat's GCC 16, and a
+  # glibc old enough for most systems in use); what comes out is for any
+  # Linux with glibc 2.35 or later, and RHEL 9: an AppImage, and a tarball
+  # of the same files. Both carry the libraries few systems have yet (SDL3,
+  # beside the program, found through its RPATH; Lua, tree-sitter,
+  # HarfBuzz and Hunspell compiled in from third_party) and take glibc, the
+  # Vulkan loader, fontconfig and FreeType from the system.
+  # packaging/linux/build.sh does it all, here and by hand.
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {cpu: x86_64, runner: ubuntu-latest}
+          - {cpu: aarch64, runner: ubuntu-24.04-arm}
+    name: build (${{ matrix.cpu }})
+    runs-on: ${{ matrix.runner }}
+    container: almalinux:9
+    timeout-minutes: 90
+    steps:
+      - name: Git, for the checkout
+        run: dnf -q -y install git
+
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+
+      - name: Build and package
+        env:
+          APPIMAGE_EXTRACT_AND_RUN: '1'
+          VERSION: ${{ inputs.version }}
+        run: packaging/linux/build.sh "$VERSION"
+
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: linux-${{ matrix.cpu }}
+          path: out/
+          retention-days: ${{ inputs.retention-days }}
+
+  packages:
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          pattern: linux-*
+          merge-multiple: true
+          path: tarballs
+
+      - name: deb, rpm, PKGBUILD
+        env:
+          VERSION: ${{ inputs.version }}
+        run: |
+          command -v rpmbuild >/dev/null || { sudo apt-get update -q && sudo apt-get install -y -q rpm; }
+          packaging/linux/package.sh "$VERSION" tarballs
+          mkdir out && mv tarballs/*.deb* tarballs/*.rpm* tarballs/*-aur.tar.gz* out/
+
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: linux-packages
+          path: out/
+          retention-days: ${{ inputs.retention-days }}
+
+  flatpak:
+    needs: build
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {cpu: x86_64, runner: ubuntu-latest}
+          - {cpu: aarch64, runner: ubuntu-24.04-arm}
+    name: flatpak (${{ matrix.cpu }})
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: linux-${{ matrix.cpu }}
+          path: tarballs
+
+      # (Ubuntu keeps programs without a profile of its own from the user
+      # namespaces Flatpak's sandbox is made of.)
+      - name: Flatpak
+        run: |
+          sudo apt-get update -q && sudo apt-get install -y -q flatpak flatpak-builder
+          sudo sysctl -q -w kernel.apparmor_restrict_unprivileged_userns=0 || true
+
+      - name: The Flatpak
+        env:
+          VERSION: ${{ inputs.version }}
+        run: |
+          packaging/linux/flatpak.sh "$VERSION" tarballs
+          mkdir out && mv tarballs/*.flatpak* out/
+
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: linux-flatpak-${{ matrix.cpu }}
+          path: out/
+          retention-days: ${{ inputs.retention-days }}
+
+  # The files on systems that are not where they were built, drawing with
+  # Mesa's software Vulkan. (Arch has an image for x86-64 alone.)
+  portable:
+    needs: packages
+    strategy:
+      fail-fast: false
+      matrix:
+        image: ['ubuntu:22.04', 'ubuntu:24.04', 'debian:12', 'fedora:latest', 'rockylinux:9', 'archlinux:latest']
+        cpu: [x86_64, aarch64]
+        exclude:
+          - {image: 'archlinux:latest', cpu: aarch64}
+    name: ${{ matrix.image }} (${{ matrix.cpu }})
+    runs-on: ${{ matrix.cpu == 'aarch64' && 'ubuntu-24.04-arm' || 'ubuntu-latest' }}
+    container: ${{ matrix.image }}
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          pattern: linux-*
+          merge-multiple: true
+          path: files
+
+      # (First, while the system is as clean as its image.)
+      - name: Its package, installed, started and removed
+        run: tests/packages/test.sh files
+
+      - uses: ./.github/actions/portable
+        with:
+          files: files
+
+  arch-arm:
+    needs: packages
+    name: Arch Linux ARM (aarch64)
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          pattern: linux-*
+          merge-multiple: true
+          path: files
+
+      # (The project's own root filesystem, checked against its signing key:
+      # the build system's, archlinuxarm.org/about/package-signing.)
+      - name: Arch Linux ARM
+        run: |
+          curl -fsSL --retry 5 --retry-all-errors -O http://os.archlinuxarm.org/os/ArchLinuxARM-aarch64-latest.tar.gz
+          curl -fsSL --retry 5 --retry-all-errors -O http://os.archlinuxarm.org/os/ArchLinuxARM-aarch64-latest.tar.gz.sig
+          gpg --batch --keyserver hkps://keyserver.ubuntu.com --recv-keys 68B3537F39A313B3E574D06777193F152BDBE6A6
+          gpg --batch --verify ArchLinuxARM-aarch64-latest.tar.gz.sig ArchLinuxARM-aarch64-latest.tar.gz
+          docker import ArchLinuxARM-aarch64-latest.tar.gz archlinuxarm
+
+      - name: Its package, installed, started and removed
+        run: |
+          docker run --rm -v "$PWD:/src:ro" -w /src archlinuxarm sh -c '
+            pacman-key --init && pacman-key --populate archlinuxarm && tests/packages/test.sh files'
+
+  flatpak-installed:
+    needs: flatpak
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {cpu: x86_64, runner: ubuntu-latest}
+          - {cpu: aarch64, runner: ubuntu-24.04-arm}
+    name: flatpak installed (${{ matrix.cpu }})
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: linux-flatpak-${{ matrix.cpu }}
+          path: files
+
+      - name: Flatpak
+        run: |
+          sudo apt-get update -q && sudo apt-get install -y -q flatpak
+          sudo sysctl -q -w kernel.apparmor_restrict_unprivileged_userns=0 || true
+
+      - name: Installed, started and removed
+        run: dbus-run-session -- tests/packages/test.sh files flatpak
