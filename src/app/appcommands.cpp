@@ -1030,6 +1030,7 @@ void App::menu_create() {
         {"Compare the firmware image with another build\xE2\x80\xA6", "Compare"},
         {"Open the file as hex", "View the file as"},
         {"Inspect a binary\xE2\x80\xA6", "View the file as"},
+        {"Open a file as audio\xE2\x80\xA6", "View the file as"},
         {"Work out checksums\xE2\x80\xA6", "View the file as"},
         {"Look inside the file\xE2\x80\xA6", "View the file as"},
         {"List the parts (SBOM)\xE2\x80\xA6", "View the file as"},

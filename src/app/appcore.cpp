@@ -140,6 +140,7 @@
 #include "appmacros.hpp"
 #include "appvariant.hpp"
 #include "appfwimage.hpp"
+#include "appaudio.hpp"
 #include "appbinary.hpp"
 #include "appdoctor.hpp"
 #include "appsysview.hpp"
@@ -2251,6 +2252,7 @@ struct App::Features {
     FloorplanFeature floorplan{fpga_runs, core, core, core, core, core, core};
     NetlistFeature netlist{fpga_runs, core, core, core, core, core, core};
     BinaryFeature binary{core, core, core, core, core, core, core, core};
+    AudioFeature audio{core, core, core, core, core, core};
     FpgaUseFeature fpga_use{core, core, core, core, core, core, core};
     ContainersFeature container_tabs{core, core, core, core, core, core, core};
     SlurmFeature slurm{core, core, core, core, core, core};
@@ -2475,6 +2477,7 @@ FpgaUseFeature& App::fpga_use() { return features().fpga_use; }
 FloorplanFeature& App::floorplan() { return features().floorplan; }
 NetlistFeature& App::netlist() { return features().netlist; }
 BinaryFeature& App::binary() { return features().binary; }
+AudioFeature& App::audio() { return features().audio; }
 ContainersFeature& App::container_tabs() { return features().container_tabs; }
 SlurmFeature& App::slurm() { return features().slurm; }
 GitLabFeature& App::gitlab() { return features().gitlab; }
@@ -2730,6 +2733,7 @@ bool App::feature_busy(std::string_view which) const {
     if (which == "json") return features_->json_trees.busy();
     if (which == "containers") return features_->container_tabs.busy();
     if (which == "binary") return features_->binary.busy();
+    if (which == "audio") return features_->audio.busy();
     if (which == "fpga use") return features_->fpga_use.busy();
     if (which == "floorplan") return features_->floorplan.busy();
     if (which == "netlist") return features_->netlist.busy();

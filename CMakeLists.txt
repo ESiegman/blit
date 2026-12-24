@@ -257,7 +257,7 @@ if(BLIT_DEV)
   target_link_libraries(blit_sign_test PRIVATE blit_sign)
   add_test(NAME sign COMMAND blit_sign_test)
   # The wave tab's protocol decoders, spectrum and logic analysers' captures (tests/wavedecode_test.cpp).
-  add_executable(blit_wavedecode_test tests/wavedecode_test.cpp src/editor/wavedecode.cpp src/editor/regspace.cpp src/editor/svd.cpp src/editor/svreg.cpp src/editor/xmltree.cpp src/editor/wavecapture.cpp)
+  add_executable(blit_wavedecode_test tests/wavedecode_test.cpp src/editor/wavedecode.cpp src/editor/fft.cpp src/editor/regspace.cpp src/editor/svd.cpp src/editor/svreg.cpp src/editor/xmltree.cpp src/editor/wavecapture.cpp)
   target_link_libraries(blit_wavedecode_test PRIVATE blit_archive blit_lsp blit_core)
   add_test(NAME wavedecode COMMAND blit_wavedecode_test ${CMAKE_SOURCE_DIR}/tests/busregs)
   # Files of arrays (netCDF, Zarr): their readers, what chunks are packed with, the advice, the tree and the table (tests/arraystore_test.cpp).
@@ -265,6 +265,10 @@ if(BLIT_DEV)
   target_include_directories(blit_arraystore_test SYSTEM PRIVATE third_party/openexr/external/zstd/lib)
   target_link_libraries(blit_arraystore_test PRIVATE blit_archive blit_lsp blit_core)
   add_test(NAME arraystore COMMAND blit_arraystore_test ${CMAKE_SOURCE_DIR}/tests/arrays)
+  # Sound files of every kind of sample, and their waveform, spectrogram and tones (tests/audio_test.cpp).
+  add_executable(blit_audio_test tests/audio_test.cpp src/editor/audiofile.cpp src/editor/audioview.cpp src/editor/fft.cpp)
+  target_link_libraries(blit_audio_test PRIVATE blit_core)
+  add_test(NAME audiofile COMMAND blit_audio_test)
   # The wave tab's rows made by scripts and models, and timing violations out of simulators' logs.
   add_executable(blit_timinglog_test tests/timinglog_test.cpp src/editor/timinglog.cpp)
   target_link_libraries(blit_timinglog_test PRIVATE blit_archive blit_lsp blit_core)
@@ -1633,6 +1637,8 @@ if(BLIT_DEV)
     blit_drive_test(cxxlayout)
     # The binary inspector (appbinary.cpp): its tabs, and the commands that lead to them.
     blit_drive_test(binaries)
+    # Sound files as signals (appaudio.cpp): WAVs and raw samples, zoomed, a tone at its frequency.
+    blit_drive_test(audio)
     # A library against an older build of it, by stand-ins for two ABI checkers (appbinabi.cpp).
     blit_drive_test(abi)
     # What is inside a firmware image down to its files, taken out; checksums; the parts list exported (appbinary.cpp).
