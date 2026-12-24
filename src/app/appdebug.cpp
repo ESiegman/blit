@@ -10,8 +10,6 @@
 #include <cctype>
 #include <cmath>
 #include <cstdlib>
-#include <ctime>
-#include <filesystem>
 #include <optional>
 
 #include <unistd.h>
@@ -183,10 +181,10 @@ struct DebugFeature::Host final : Debugger::Host {
 
 DebugFeature::DebugFeature(BufferAccess& docs, PanelHost& panels, TaskRunner& tasks, Status& status, Workspace& workspace, BuildAccess& build,
                            DebugAccess& debug, BoardAccess& board, PythonAccess& python, NotebookAccess& notebooks, ScriptAccess& scripts,
-                           DocsAccess& pages, TestAccess& tests, PerfAccess& perf, TermAccess& terms, FrameAccess& frame, LayoutAccess& layout,
+                           DocsAccess& pages, TestAccess& tests, TermAccess& terms, FrameAccess& frame, LayoutAccess& layout,
                            InputAccess& input, SessionAccess& session, DeviceAccess& devices)
     : docs_(docs), panels_(panels), tasks_(tasks), status_(status), workspace_(workspace), build_(build), debug_(debug), board_(board),
-      python_(python), notebooks_(notebooks), scripts_(scripts), pages_(pages), tests_(tests), perf_(perf), terms_(terms), frame_(frame),
+      python_(python), notebooks_(notebooks), scripts_(scripts), pages_(pages), tests_(tests), terms_(terms), frame_(frame),
       layout_(layout), input_(input), session_(session), devices_(devices) {}
 DebugFeature::~DebugFeature() = default;
 
@@ -433,104 +431,7 @@ void DebugFeature::value_at_cursor() {
 
 Debugger& DebugFeature::dbg() const { return ui_->dbg; }
 
-// ---------------------------------------------------------------- a bundle to share
-
-// "Save the debug state as a bundle to share…": a .tar.gz of what someone
-// else needs to see where a debugging session is: the breakpoints and
-// watches, the Debug tab as it is (threads, the stack, the variables, the
-// watches' values), the session's state, the task and run configuration
-// built and debugged (and the project's run configurations and presets),
-// and the last lines of the debug console, the last run's output and
-// blit's messages. Written beside the project unless another name is typed.
-void DebugFeature::bundle() {
-    const std::string root = workspace_.build_root();
-    char stamp[32];
-    const std::time_t now = std::time(nullptr);
-    std::tm tm{};
-    localtime_r(&now, &tm);
-    std::strftime(stamp, sizeof stamp, "%Y%m%d-%H%M%S", &tm);
-    const std::string name = std::string("blit-debug-") + stamp;
-    const std::string where = is_remote(root) || root.empty() ? std::string(SDL_getenv("HOME") ? SDL_getenv("HOME") : "/tmp") : root;
-    status_.ask("Save the debug state as", where + "/" + name + ".tar.gz", [this, root, name](const std::string& typed) {
-        if (typed.empty()) return;
-        std::string dest = typed;
-        if (dest.starts_with("~/") && SDL_getenv("HOME")) dest = std::string(SDL_getenv("HOME")) + dest.substr(1);
-        if (is_remote(dest)) return status_.notify("The bundle is written on this machine: name a file here", 1);
-        auto tail = [](const std::string& text, size_t lines) {
-            size_t at = text.size(), n = 0;
-            while (at > 0 && n <= lines)
-                if (text[--at] == '\n') ++n;
-            return n > lines ? text.substr(at + 1) : text;
-        };
-        std::vector<std::pair<std::string, std::string>> files;
-        std::string readme = "A debugging session's state, saved by blit to be shared.\n\nProject: " + root + "\nTask: " + build_.build_chosen() + "\n";
-        if (ui_) {
-            readme += "Session: " + dbg().debug_dump() + "\n";
-            files.push_back({"debug-tab.txt", ui_->dbg.debug_rows_text()});
-        }
-        // (blit's own record of them, with each breakpoint written as a
-        // person reads it: the file and its line counted from 1.)
-        std::string marks;
-        const std::string kept = dbg().debug_session_text();
-        for (std::string_view rest = kept; !rest.empty();) {
-            const size_t nl = rest.find('\n');
-            const std::string_view line = rest.substr(0, nl);
-            rest = nl == std::string_view::npos ? std::string_view() : rest.substr(nl + 1);
-            std::vector<std::string_view> f;
-            for (size_t at = 0;;) {
-                const size_t tab = line.find('\t', at);
-                f.push_back(line.substr(at, tab == std::string_view::npos ? std::string_view::npos : tab - at));
-                if (tab == std::string_view::npos) break;
-                at = tab + 1;
-            }
-            if ((f[0] == "break" || f[0] == "breakoff") && f.size() >= 6) {
-                marks += "breakpoint " + std::string(f[5]) + ":" + std::to_string(std::atoll(std::string(f[1]).c_str()) + 1) + (f[0] == "breakoff" ? " (off)" : "");
-                if (!f[2].empty()) marks += " if " + std::string(f[2]);
-                if (!f[3].empty()) marks += " hits " + std::string(f[3]);
-                if (!f[4].empty()) marks += " logs " + std::string(f[4]);
-                marks += "\n";
-            } else {
-                marks += std::string(line) + "\n";
-            }
-        }
-        files.push_back({"breakpoints-and-watches.txt", marks});
-        // The task and run configuration (this machine's files only: one on
-        // another machine is not read from the main thread).
-        std::string build = "Task: " + build_.build_chosen() + "\n";
-        if (!is_remote(root))
-            for (const char* f : {kRunConfigs, "CMakePresets.json", "CMakeUserPresets.json", ".vscode/launch.json"}) {
-                std::string text;
-                if (fs_read(root + "/" + f, &text)) files.push_back({std::string("project/") + f, text});
-            }
-        files.push_back({"build.txt", build});
-        files.push_back({"last-run-output.txt", tail(perf_.build_dump_text(), 400)});
-        layout_.each_tab([&](Doc& d, bool) {
-            if (console_doc(d)) files.push_back({"debug-console.txt", tail(d.ed.buf.text(0, d.ed.buf.size()), 400)});
-        });
-        if (const std::vector<std::string>* all = session_.messages_kept()) {
-            std::string m;
-            for (size_t i = all->size() > 200 ? all->size() - 200 : 0; i < all->size(); ++i) m += (*all)[i] + "\n";
-            files.push_back({"messages.txt", m});
-        }
-        files.insert(files.begin(), {"README.txt", readme});
-        // Written into a folder of the cache, packed by tar, the folder then removed.
-        const std::string tmp = cache_dir() + "/bundle-" + std::to_string(::getpid()) + "-" + std::to_string(SDL_GetTicks());
-        std::string err;
-        for (const auto& [file, text] : files)
-            if (!fs_mkdirs(parent_of(tmp + "/" + name + "/" + file), &err) || !fs_write(tmp + "/" + name + "/" + file, text, &err)) {
-                std::error_code ec;
-                std::filesystem::remove_all(tmp, ec);
-                return status_.notify("Cannot write the bundle: " + err, 1);
-            }
-        const size_t count = files.size();
-        scripts_.script_run({"tar", "-czf", dest, "-C", tmp, name}, {}, [this, tmp, dest, count](int code, const std::string&, const std::string& e) {
-            std::error_code ec;
-            std::filesystem::remove_all(tmp, ec);
-            if (code != 0) return status_.notify("tar could not write " + dest + (e.empty() ? "" : ": " + e.substr(0, e.find('\n'))), 1);
-            status_.notify("Saved the debug state in " + dest + " (" + std::to_string(count) + " files)");
-        });
-    });
-}
+// ---------------------------------------------------------------- threads by stack
 
 // "Show the threads by stack and their locks" (hungstacks.hpp): the paused
 // program's threads grouped by the stacks they share, each one waiting for

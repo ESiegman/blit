@@ -4,8 +4,8 @@
 // blit (its Host), the gutter's breakpoints clicked, the line it stopped on
 // and the values drawn in the views, the debug console's tab, F5 asked about
 // first where it must be, the board's peripherals and live watch keys, a
-// paused Python program's values as tables, pictures and views of their own, a
-// bundle of the session to share, the threads by stack. A feature of its own,
+// paused Python program's values as tables, pictures and views of their own,
+// the threads by stack. A feature of its own,
 // through the parts of AppCore it takes.
 #include <functional>
 #include <memory>
@@ -26,7 +26,6 @@
 #include "layoutaccess.hpp"
 #include "notebookaccess.hpp"
 #include "panelhost.hpp"
-#include "perfaccess.hpp"
 #include "pythonaccess.hpp"
 #include "scriptaccess.hpp"
 #include "sessionaccess.hpp"
@@ -50,7 +49,7 @@ class DebugFeature {
 public:
     DebugFeature(BufferAccess& docs, PanelHost& panels, TaskRunner& tasks, Status& status, Workspace& workspace, BuildAccess& build,
                  DebugAccess& debug, BoardAccess& board, PythonAccess& python, NotebookAccess& notebooks, ScriptAccess& scripts, DocsAccess& pages,
-                 TestAccess& tests, PerfAccess& perf, TermAccess& terms, FrameAccess& frame, LayoutAccess& layout, InputAccess& input,
+                 TestAccess& tests, TermAccess& terms, FrameAccess& frame, LayoutAccess& layout, InputAccess& input,
                  SessionAccess& session, DeviceAccess& devices);
     ~DebugFeature();
     DebugFeature(const DebugFeature&) = delete;
@@ -106,10 +105,9 @@ public:
     void probe_here();
     std::vector<DebugProbeNote> probe_notes(u32 vi) const;
 
-    // "Debug the CMake configure"; a bundle of the session to share; the
-    // paused program's threads by stack, their locks and holders.
+    // "Debug the CMake configure"; the paused program's threads by stack,
+    // their locks and holders.
     void cmake_configure();
-    void bundle();
     void threads_show();
 
     // A paused Python program's value: as a table (plot: its first column
@@ -138,7 +136,6 @@ private:
     ScriptAccess& scripts_;
     DocsAccess& pages_;
     TestAccess& tests_;
-    PerfAccess& perf_;
     TermAccess& terms_;
     FrameAccess& frame_;
     LayoutAccess& layout_;

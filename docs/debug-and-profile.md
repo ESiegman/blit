@@ -4,7 +4,7 @@ The debugger (lldb-dap, gdb, rocgdb or debugpy), recordings you can run backward
 
 On this page:
 
-- [Debugging](#debugging): [Breakpoints, F5 and stepping](#breakpoints-f5-and-stepping) · [Breakpoints of every kind](#breakpoints-of-every-kind) · [Values](#values) · [Running to a place, attaching, Python](#running-to-a-place-attaching-python) · [Threads, signals and crashes](#threads-signals-and-crashes) · [Disassembly, memory and registers](#disassembly-memory-and-registers) · [Sessions, the console and exceptions](#sessions-the-console-and-exceptions) · [Which debugger](#which-debugger) · [A value in each lane](#a-value-in-each-lane) · [The project's own debugger commands](#the-projects-own-debugger-commands) · [Watches opened](#watches-opened) · [A value in its own view](#a-value-in-its-own-view) · [Linked structures as a graph](#linked-structures-as-a-graph) · [Memory as values](#memory-as-values) · [Recording and replay (rr)](#recording-and-replay-rr) · [Crashes](#crashes)
+- [Debugging](#debugging): [Breakpoints, F5 and stepping](#breakpoints-f5-and-stepping) · [Breakpoints of every kind](#breakpoints-of-every-kind) · [Values](#values) · [Running to a place, attaching, Python](#running-to-a-place-attaching-python) · [Threads, signals and crashes](#threads-signals-and-crashes) · [Disassembly, memory and registers](#disassembly-memory-and-registers) · [Sessions, the console and exceptions](#sessions-the-console-and-exceptions) · [Which debugger](#which-debugger) · [A value in each lane](#a-value-in-each-lane) · [The project's own debugger commands](#the-projects-own-debugger-commands) · [Watches opened](#watches-opened) · [A value in its own view](#a-value-in-its-own-view) · [Linked structures as a graph](#linked-structures-as-a-graph) · [Memory as values](#memory-as-values) · [Recording and replay (rr)](#recording-and-replay-rr) · [Crashes](#crashes) · [Debug bundles](#debug-bundles)
 - [Profiling](#profiling): [Attaching](#attaching) · [Causal profiling (Coz)](#causal-profiling-coz) · [Events, energy and the CPU](#events-energy-and-the-cpu) · [Benchmarking commands](#benchmarking-commands) · [Build times and parameter sweeps](#build-times-and-parameter-sweeps) · [Tracy](#tracy) · [Limits of profiling](#limits-of-profiling)
 
 ## Debugging
@@ -184,15 +184,9 @@ it, Delete takes it away), and what the program printed.
   a board's firmware made (Zephyr's) opens the same way: [core dumps from a
   board](embedded.md#core-dumps-from-a-board).
 - **Sharing what the debugger shows.** *Save the debug state as a bundle
-  to share…* (`\ d X`) asks where (`blit-debug-WHEN.tar.gz` in the project,
-  or in home for one on another machine, to start with) and writes one file to attach to a bug report or send to a
-  colleague: the Debug tab as text (threads, the stack, the variables as
-  they are open), the breakpoints and watches, the project's
-  `.blit/run.json`, `CMakePresets.json` and `.vscode/launch.json`, the
-  build folder and its last output, the run's output and the debug
-  console, and blit's messages, with a README that says what each is
-  and blit's version. Nothing is sent anywhere: look at it before you
-  share it, since a program's output can hold anything.
+  to share…* (`\ d X`) writes one file to send to a colleague or attach to
+  a bug report, which opens in their blit as the stop was: see
+  [Debug bundles](#debug-bundles).
 - **Python, attached to.** *Attach to debugpy listening…* asks for
   `host:port` (nothing: `localhost:5678`) and connects to a program
   started with `python -m debugpy --listen 5678` (here, or on the
@@ -735,6 +729,61 @@ A run configuration with a [board](embedded.md#the-board-probe-and-port) is
 debugged on the board, through its preset: F5 builds it, flashes it,
 resets it and runs to `main`, and *Attach to the running board* looks at
 it as it is ([Debugging the board](embedded.md#debugging-the-board)).
+
+### Debug bundles
+
+*Save the debug state as a bundle to share…* (`\ d X`) writes a stop, with
+all that is needed to look around it, as one file. blit on another machine
+opens it, with neither the project, the debugger, the program running nor
+the board. It asks for the steps that lead to it (`;` between them, Enter
+for none), then where to write it (`blit-debug-WHEN.blitbundle` in the
+project, or in home for one on another machine, to start with), and shows
+the page the other person will see. In it are:
+
+- the stop: up to 64 threads, their stacks, and the variables and
+  registers of the frames near the top (16 of the stopped thread's, 3 of
+  each other's), some levels deep, with the exception or
+  [the fault report](embedded.md#the-fault-report)
+- the program, and the project's sources on the stacks
+- the logs (the last 2,000 lines of each): the last run's output, the debug
+  console, what a board's serial and RTT tabs said, blit's messages
+- the breakpoints and watches, a board's peripheral registers as read last
+- the versions of blit, the system, the debugger and the compilers, the
+  board, the project's commit, and the steps
+- the project's `.blit/run.json`, `CMakePresets.json` and
+  `.vscode/launch.json`
+
+**Opening one.** *Open a debug bundle…* (`\ d <`), `blit FILE.blitbundle`,
+or the file in the side panel. The Debug tab shows the stop as it did
+there: threads, frames, variables that open, registers, and watches on
+what was written down. It is to read only: stepping, writing and
+expressions that would need the program say so. Beside it a page lists the
+steps, the stack, the files and the versions; **Enter** opens a frame's
+source or a file, **d** goes back to the Debug tab. The file is a
+`.tar.gz`, so any tar opens it too: `stop.txt` has the stop as text, and
+`README.txt` says what each file is.
+
+**What is left out.** Before anything is written, these are put as
+`[left out]`, or written over with `x` in the program, whose length and
+addresses stay as they are:
+
+- values of what is named a secret (`WIFI_PASS`, `api_token`, `aes_key`) in
+  sources, settings, logs and variables, and every environment variable's
+  value in the run configurations
+- keys and tokens by their shape, and private keys
+- those same values (of 6 characters or more) wherever else they are: a
+  password in `secrets.h` is taken out of the program, the log and the
+  memory a variable showed too
+- home folders (`~`), the project's folder (`<project>`), and the names of
+  the user and the machines
+- the words of `blit.opt.debug.bundle_leave_out` (`{ "projectname" }`)
+
+The page counts what was taken out, and says what is not in the bundle at
+all: shells' tabs, which may hold anything, and the program when it can't
+be looked through. Memory is not in it beyond what the variables show. A
+secret under an ordinary name with no known shape is not found, so look
+the page and its files over before you share one. Nothing is sent
+anywhere by blit.
 
 ## Profiling
 

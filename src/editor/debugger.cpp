@@ -2749,6 +2749,37 @@ void Debugger::debug_core_open(const std::string& program, const std::string& co
     debug_begin("attach", "{\"program\":" + json::quoted(u.there(u.program)) + ",\"coreFile\":" + json::quoted(u.there(full_path(core))) + ",\"core\":" + json::quoted(u.there(full_path(core))) + "}");
 }
 
+void Debugger::debug_bundle(const std::string& folder, const std::string& name) {
+    State& u = *s_;
+    if (u.state != State::kIdle) debug_park();
+    // (Started in blit's cache: nothing in the bundle's own folder is read as
+    // a project's would be, its environment's files say.)
+    if (!debug_open({}, cache_dir(), false, sh_word(program_path()) + " --bundle-dap " + sh_word(folder))) return;
+    u.again = [this, folder, name] { debug_bundle(folder, name); };
+    u.core = true;
+    u.name = "bundle of " + name;
+    debug_begin("attach", "{\"coreFile\":" + json::quoted(folder) + "}");
+}
+
+Debugger::StopNow Debugger::debug_stop_now() const {
+    const State& u = *s_;
+    StopNow s;
+    s.name = u.name.empty() ? base_name(u.program) : u.name, s.debugger = u.used, s.program = u.board && !u.elf.empty() ? u.elf : u.program;
+    s.reason = u.reason, s.exception = u.exception, s.details = u.exception_lines, s.thread = u.stopped_thread ? u.stopped_thread : u.thread;
+    if (u.fault) {
+        s.exception = u.fault->title, s.details.clear();
+        for (const FaultReport::Line& l : u.fault->lines) s.details.push_back(l.text);
+    }
+    s.bundle = u.adapter.find(" --bundle-dap ") != std::string::npos;
+    return s;
+}
+
+void Debugger::debug_request(const std::string& command, const std::string& args, std::function<void(bool, const json::Value&)> then) {
+    State& u = *s_;
+    if (!u.dap) return then(false, json::Value());
+    u.dap->request(command, args, [then = std::move(then)](const Dap::Message& m) { then(m.success, m.body()); });
+}
+
 // "Show what this process is doing": a Python process (on the folder's
 // machine) chosen, and py-spy's dump of it (`py-spy dump --json --locals`)
 // shown as a stop is: its threads, each one's stack, each frame's locals.
@@ -6931,7 +6962,7 @@ void Debugger::debug_sync_session(bool* stopped) {
             u.state = State::kRunning;
             u.gdb = u.dap->errors().find(kGdbSays) != std::string::npos;  // (said before it started: here by now)
             u.rocm = u.dap->errors().find("blit-debugger: gdb (rocgdb)") != std::string::npos;
-            u.used = !u.python.empty() ? "debugpy" : u.script ? u.script->name : u.rocm ? "rocgdb" : u.board ? "gdb" : u.adapter.ends_with("--matlab-dap") ? "MATLAB's" : debug_simulation() ? "the simulator's" : !u.adapter.empty() && u.adapter != "lldb-dap" && u.adapter != "gdb" ? adapter_name(u.adapter) : u.gdb ? "gdb" : "lldb-dap";
+            u.used = !u.python.empty() ? "debugpy" : u.script ? u.script->name : u.rocm ? "rocgdb" : u.board ? "gdb" : u.adapter.ends_with("--matlab-dap") ? "MATLAB's" : debug_simulation() ? "the simulator's" : u.adapter.find(" --bundle-dap ") != std::string::npos ? "the debug bundle" : !u.adapter.empty() && u.adapter != "lldb-dap" && u.adapter != "gdb" ? adapter_name(u.adapter) : u.gdb ? "gdb" : "lldb-dap";
             // A run configuration's commands for the debugger, before the
             // breakpoints and the program's start (an attach's, once it is
             // attached: debug_begin).
@@ -10147,6 +10178,28 @@ void Debugger::debug_periph_fill(i64 at) {
         }
     }
     host_.tab_fill(u.periph_doc, std::move(out.text), std::move(out.off), std::move(out.style), at, 0, true);
+}
+
+std::string Debugger::debug_periph_text() const {
+    const State& u = *s_;
+    std::string out;
+    if (!u.svd) return out;
+    for (const SvdPeripheral& p : u.svd->peripherals) {
+        bool said = false;
+        for (const SvdRegister& r : p.registers) {
+            const auto it = u.periph_values.find(r.address);
+            if (it == u.periph_values.end() || it->second < 0) continue;
+            if (!std::exchange(said, true)) out += p.name + "  " + periph_number(p.base, 32, 16) + (p.description.empty() ? "" : "  " + p.description) + "\n";
+            const u64 v = static_cast<u64>(it->second);
+            out += "    " + r.name + "  " + periph_number(r.address, 32, 16) + "  = " + periph_number(v, r.size, 16) + "\n";
+            for (const SvdField& f : r.fields) {
+                const u64 at = svd_field_value(f, v);
+                const std::string named = svd_value_name(f, at);
+                out += "        " + f.name + " = " + periph_number(at, f.width, 16) + (named.empty() ? "" : "  " + named) + "\n";
+            }
+        }
+    }
+    return out;
 }
 
 // The tab filled again, its cursor where it was.
