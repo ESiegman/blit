@@ -8,6 +8,7 @@
 // own: App::notes_begin): a feature of its own, through the parts of
 // AppCore it takes. A note is known by its place in the folders
 // (notefolders.hpp).
+#include <atomic>
 #include <functional>
 #include <map>
 #include <memory>
@@ -229,6 +230,7 @@ private:
     NoteFolders used_;       // (as folders_check last put them to use)
     u64 checked_ = 0;
     u64 asked_ = 0, changes_ = 0;
+    std::atomic<u32> news_ = 0;  // (what the index's threads have said and changed() has not taken yet)
     u64 waiting_ = 0, waits_ = 0;  // (ask_read's last question, still to be answered; how many there have been)
 };
 

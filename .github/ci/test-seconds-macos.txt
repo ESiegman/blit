@@ -40,8 +40,10 @@ headless 2
 images 117
 install 14
 isa 36
-keys:1/2 404
-keys:2/2 394
+keys:1/4 202
+keys:2/4 202
+keys:3/4 197
+keys:4/4 197
 langs 79
 library 48
 locate 11

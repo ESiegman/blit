@@ -425,8 +425,8 @@ def test_tensorboard_logs(t):
         for step, loss in [(0, 3.0), (2, 1.0)]:
             f.write(tfrecord(tf_event(step, "loss", tensor=loss)))
     w = t.path("w")
-    got = run(t, "workdir:%s;command:Open TensorBoard's logs\u2026;key:Return;remotewait;tablewait;frame;tabledump" % w, w + "/x.txt")
+    got = run(t, "workdir:%s;command:Open TensorBoard's logs\u2026;key:Return;cppwait;tablewait;frame;tabledump" % w, w + "/x.txt")
     t.check("the runs' scalars by step, a column each run's tag", got.split(" ;; ")[-1],
             "runs.csv 3 rows 4 cols ',' | cursor 1,1 | cols step# a/loss. a/lr. b/loss# | rows 1:0,2.5,,3 2:1,1.5,, 3:2,0.75,0.125,1")
-    got = run(t, "remotewait;tablewait;frame;tabledump", w + "/runs/b/events.out.tfevents.2.host")
+    got = run(t, "cppwait;tablewait;frame;tabledump", w + "/runs/b/events.out.tfevents.2.host")
     t.check("an events file opened: its run's", got.split(" ;; ")[-1], "b.csv 2 rows 2 cols ',' | cursor 1,1 | cols step# loss# | rows 1:0,3 2:2,1")

@@ -236,6 +236,9 @@ std::string debugger_missing(std::string_view errors, const std::string& remote)
 // What native() says on the error stream when the debugger it starts is gdb
 // (which counts a breakpoint's hits from 0, where the others count from 1).
 constexpr std::string_view kGdbSays = "blit-debugger: gdb";
+// Said by gdb itself where its program's output goes, once the program has
+// ended: what the program printed is all before it (State::draining).
+constexpr std::string_view kOutputEnds = "blit-debugger: the output ends";
 
 // What the GPU's views say without a GPU's debugger, and at a thread that is no wave.
 std::string not_gpu() { return "Not debugging a GPU program with " + gpu_debugger_names(); }
@@ -766,6 +769,14 @@ struct DebugSession {
     u8 print_style = 0;
     int exit_code = -1;
     bool end_soon = false;  // (the session ends once the debugger's answers have been run: not inside one)
+    // gdb reads its program's output from a pipe on a thread of its own, so
+    // its word that the program has ended can come before the program's last
+    // lines. The session then ends only once it has given all of them
+    // (kOutputEnds, written to that pipe), and how the program ended is said
+    // after them (exit_said).
+    bool draining = false;
+    std::string exit_said;
+    bool drains() const { return gdb && how == "launch" && !board && !terminal && tty.empty(); }
     // What it began with, to restart it as it was: the request and its
     // arguments as sent (DAP's restart, where the debugger has it:
     // can_restart), else how to start it again; and whether F5 started it
@@ -887,7 +898,7 @@ struct Debugger::State : DebugSession {
         std::string program, expression;
         std::function<void(const std::string&)> then;
     } stop_call;
-    std::function<void(u64, const std::string&)> sim_stopped;  // (debug_sim's)
+    std::function<void(u64, const std::string&, bool)> sim_stopped;  // (debug_sim's)
     std::function<void(const json::Value&)> serve;  // (debug_scripts': the adapter that is part of blit, for debug_open, and what it is told of the session)
     std::function<void(std::function<void(std::string)>)> served;
     bool board_waiting = false;    // F5 on a board: its build and flash under way, the session after them
@@ -2349,6 +2360,7 @@ bool Debugger::debug_open(const std::string& near, const std::string& dir, bool 
     u.exception.clear();
     u.exception_lines.clear();
     u.exit_code = -1;
+    u.draining = false, u.exit_said.clear();
     u.asking = 0;
     u.again = {};  // (what started it says how to start it again, and the rest of what F5 gives)
     u.can_restart = u.by_f5 = u.configured = u.terminal = u.on_its_way = u.pause_due = false;
@@ -4294,7 +4306,7 @@ void Debugger::debug_matlab(const BuildTask& rc) {
 // A simulation debugged line by line: blit's own adapter (blit --sim-dap,
 // simdap.cpp) builds it to be stopped and drives its simulator; at each stop
 // it says the design's time first, and the waves as far as there.
-void Debugger::debug_sim(const std::string& root, const std::string& arguments, std::function<void(u64, const std::string&)> stopped) {
+void Debugger::debug_sim(const std::string& root, const std::string& arguments, std::function<void(u64, const std::string&, bool)> stopped) {
     State& u = *s_;
     if (u.state != State::kIdle) return host_.notify("The debugger is running a program: \"Stop debugging\" first", 1);
     u.sim_stopped = std::move(stopped);
@@ -6544,6 +6556,7 @@ void Debugger::debug_restart() {
             v.reason.clear();
             v.error.clear();
             v.exit_code = -1;
+            v.draining = false, v.exit_said.clear();
             ++v.vars_gen;
             ++v.watch_gen;
             v.data.clear();  // (the program's addresses, and the debugger's ids for its variables, were the last run's)
@@ -7222,6 +7235,7 @@ void Debugger::debug_sync_session(bool* stopped) {
             if (u.origin_watch) debug_origin_stopped(b);  // (back where a value was written: kept, once its stack is in)
             u.py_snap.clear(), u.py_snap_why.clear(), u.tid_of.clear(), u.py_job.reset(), u.py_tid = 0;
             if (u.mixed && u.python.empty() && debug_mix_stopped(b)) continue;  // (the native side's stop of its own: its attach, a look at a thread)
+            debug_live_forget();
             ++u.stops;
             u.state = State::kStopped;
             u.dap->deadlines_from_now();  // (what was asked while it ran is answered now: waited for from here)
@@ -7289,7 +7303,7 @@ void Debugger::debug_sync_session(bool* stopped) {
             if (m.doc) json::dump(args, m.doc->root()["body"]);
             if (!args.empty()) static_cast<State&>(u).children.push_back(std::move(args));
         } else if (m.name == "blitSimStopped") {  // (a simulation's time, and its waves: before its stop, or as they are ready)
-            if (u.sim_stopped) u.sim_stopped(static_cast<u64>(std::max<i64>(0, b["ps"].integer())), std::string(b["waves"].str()));
+            if (u.sim_stopped) u.sim_stopped(static_cast<u64>(std::max<i64>(0, b["ps"].integer())), std::string(b["waves"].str()), b["making"].boolean());
         } else if (m.name == "blitChild" && u.script) {
             std::string args;
             if (m.doc) json::dump(args, m.doc->root()["body"]);
@@ -7301,6 +7315,11 @@ void Debugger::debug_sync_session(bool* stopped) {
             // (Blit's own among it: lldb's word of a lock taken, left out; the
             // marks on what the logpoints say, each kept for their tab.)
             std::string words(b["output"].str());
+            if (const size_t ends = u.draining ? words.find(kOutputEnds) : std::string::npos; ends != std::string::npos) {
+                words.erase(ends);  // (after a last line the program did not end, on that line)
+                u.end_soon = true;
+                if (words.empty()) continue;
+            }
             if (u.locks && !u.gdb && cat == "console" && !words.empty()) {
                 for (const LockEvent& e : u.lock_feed.take_console(&words)) u.locks->add(e);
                 if (words.empty()) continue;
@@ -7349,10 +7368,22 @@ void Debugger::debug_sync_session(bool* stopped) {
             else if (u.locks_why.empty()) u.locks_why = why;
         } else if (m.name == "exited") {
             u.exit_code = static_cast<int>(b["exitCode"].integer(-1));
-            u.print("[exited with code " + std::to_string(u.exit_code) + "]\n");
+            u.exit_said = "[exited with code " + std::to_string(u.exit_code) + "]\n";
+            if (!u.drains()) u.print(std::exchange(u.exit_said, {}));
         } else if (m.name == "terminated") {
-            u.end_soon = true;
+            if (!u.drains()) {
+                u.end_soon = true;
+            } else if (!std::exchange(u.draining, true)) {
+                const std::string say = "python import os; os.write(1, b'" + std::string(kOutputEnds) + "\\n')";
+                u.dap->request("evaluate", "{\"expression\":" + json::quoted(say) + ",\"context\":\"repl\"}", [this](const Dap::Message& r) {
+                    if (!r.success) s_->end_soon = true;
+                });
+            }
         }
+    }
+    if (!u.exit_said.empty() && (u.end_soon || u.dap->ended())) {
+        if (!u.partial.empty()) u.print("\n");
+        u.print(std::exchange(u.exit_said, {}));
     }
     if (u.locks && (u.state == State::kStopped || u.end_soon))  // (the last lock before it stopped)
         if (const auto e = u.lock_feed.last()) u.locks->add(*e);
@@ -10261,10 +10292,13 @@ bool Debugger::debug_board_waiting() const { return s_->board_waiting; }
 bool Debugger::debug_settled(const std::string& state) const {
     const State& u = *s_;
     const bool frames = !u.frames.empty() && !u.vars.empty() && u.asking == 0 && !u.fault_busy;  // (the stack, the first scope's variables, a board's fault looked for)
-    return state == "answers" ? !u.dap || u.dap->answered() : state == "stopped" ? u.state == State::kStopped && frames && u.chain_back.empty() : u.state == State::kIdle && !debug_board_ending();
+    return state == "answers" ? debug_answered() : state == "stopped" ? u.state == State::kStopped && frames && u.chain_back.empty() : u.state == State::kIdle && !debug_board_ending();
 }
 
-bool Debugger::debug_answered() const { return !s_->dap || s_->dap->answered(); }
+bool Debugger::debug_answered() const {
+    // (Every session's: Python and native together are two.)
+    return (!s_->dap || s_->dap->answered()) && std::ranges::all_of(s_->others, [](const DebugSession& o) { return !o.dap || o.dap->answered(); });
+}
 
 // ---------------------------------------------------------------- peripherals (SVD)
 
@@ -11248,6 +11282,18 @@ std::shared_ptr<const Svd> Debugger::debug_board_svd(std::string* why) {
     debug_svd();
     if (why) *why = !u.svd ? u.svd_why : u.svd->device.starts_with("Cortex-M core (") ? "Only the core's own are known: board.svd in the run configuration names the chip's SVD" : "";
     return u.svd;
+}
+
+// Why the registers could not be read, forgotten at each stop: the reader
+// starts with the session, before the board's server listens, and what
+// failed then is no word on the board as it runs on. (Failing still, the
+// next read says so again.)
+void Debugger::debug_live_forget() {
+    State& u = *s_;
+    if (!u.live_poller) return;
+    const std::lock_guard lock(u.live_poller->mu);
+    u.live_poller->regs_why.clear();
+    u.regs.why.clear();
 }
 
 // What the reader has read since, taken in; the tab filled again when a

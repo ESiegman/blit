@@ -734,11 +734,13 @@ std::string perf_waits_as_samples(std::string_view text) {
             if (rest.find("OUT") != std::string_view::npos) {
                 if (rest.find("preempt") != std::string_view::npos) {
                     preempted[tid] = t;
-                    if (w.on && t - w.at < 1e-4) w.on = false;  // (the sample just taken was of a preemption)
+                    w.on = false;  // (the sample just taken, if there was one, was of this preemption)
                 } else if (w.on) {
                     w.at = t;  // (the switch itself: when it stopped)
                 }
-            } else if (rest.find("IN") != std::string_view::npos && w.on) {
+            } else if (rest.find("IN") != std::string_view::npos) {
+                preempted.erase(tid);  // (it runs again: where it stops next is a stop of its own, however soon)
+                if (!w.on) continue;
                 const u64 ns = static_cast<u64>(std::llround(std::max(0.0, (t - w.at) * 1e9)));
                 if (ns > 0) out += w.head + " " + std::to_string(ns) + "\n" + w.frames + "\n";
                 w.on = false;

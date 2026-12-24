@@ -1468,7 +1468,10 @@ void App::run_script_items(std::string_view& rest, bool inside) {
                 int quiet = 0;
                 settle_until(
                     [&] {
-                        if (!Remote::asks().empty()) return true;  // (git asks, through the askpass: the script answers it, askwait)
+                        if (!Remote::asks().empty()) {  // (git asks, through the askpass: the script answers it, askwait, unless the keychain does)
+                            remote().sync();
+                            return find_ask_id() != 0;
+                        }
                         if (!git_->idle() || git().due() || git().scanning()) return quiet = 0, false;
                         frame();
                         git().sync();
@@ -1716,7 +1719,10 @@ void App::run_script_items(std::string_view& rest, bool inside) {
         } else if (verb == "remotewait") {  // files on their way from other machines are here (or have failed)
             settle_until(
                 [&] {
-                    if (!Remote::asks().empty()) return true;  // (ssh has a question: the script answers it)
+                    if (!Remote::asks().empty()) {  // (ssh has a question: in the box for the script to answer, or answered here from the keychain, and the wait goes on)
+                        remote().sync();
+                        return find_ask_id() != 0;
+                    }
                     bool loading = false;
                     for (const std::unique_ptr<Pane>& p : panes_)
                         for (const std::shared_ptr<Doc>& d : p->docs) loading |= d->loading;
@@ -2940,6 +2946,7 @@ void App::run_script_items(std::string_view& rest, bool inside) {
                     return s && s->dump().starts_with(arg + " ");
                 },
                 10'000);
+            term_sync();  // (and once more: the port may have opened between the title made and the state asked for)
             if (!there) std::fprintf(stderr, "serialstate: not %s: %s\n", arg.c_str(), serial_mon().dump().c_str());
         } else if (verb == "serialrelease") {  // serialrelease:SERIAL-OR-PORT, as a flash of a board with that probe or port lets go of it
             Board b;

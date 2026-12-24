@@ -248,8 +248,8 @@ def test_timers_and_programs(t):
         'local n = 0\nblit.defer(30, function() print("deferred") end)\nblit.schedule(function() print("scheduled") end)\nlocal t\n'
         't = blit.every(10, function() n = n + 1 if n == 3 then blit.stop(t) print("every, 3 times") end end)\n',
     )
-    # (luawait:150: 150 ms of the timers, which is what is tested.)
-    t.check("defer, schedule, every and stop", run(t, "luawait:150"), "scheduled ; deferred ; every, 3 times")
+    # (The message waited for: luawait ends with the last timer that does not repeat.)
+    t.check("defer, schedule, every and stop", run(t, "messagewait:every, 3 times"), "scheduled ; deferred ; every, 3 times")
     fresh(t)
     init(
         t,

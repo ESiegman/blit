@@ -98,8 +98,9 @@ public:
     // A simulation debugged line by line, by blit's adapter (simdap.cpp)
     // started in the project's folder and given `arguments`; before each of
     // its stops `stopped` is given the design's time (ps) and the waves
-    // written as far as there ("": none). Whether one is being debugged.
-    virtual void debug_sim(const std::string& root, const std::string& arguments, std::function<void(u64 ps, const std::string& waves)> stopped) = 0;
+    // written as far as there ("": none; `making`: they are being made, and
+    // it is told again once they are there). Whether one is being debugged.
+    virtual void debug_sim(const std::string& root, const std::string& arguments, std::function<void(u64 ps, const std::string& waves, bool making)> stopped) = 0;
     virtual bool debug_simulation() = 0;
     // F5 with an HDL file in front: its project's simulation (false: it says none).
     virtual bool debug_sim_here() = 0;

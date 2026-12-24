@@ -360,7 +360,7 @@ def test_the_real_ones(t):
     t.check("the values beside the code: its variables, not its functions", "sum = " in got[-1] or "a = 1, b = 2" in got[-1] and "\u0192" not in got[-1], True)
     got.pop()
     t.check("a TypeScript program: a function's variables", (re.findall(r"stack: (\S+) (\S+);", got[-1]), set("a=1 b=2 sum=3".split()) & set(scopes(got[-1]).split())), ([("add@2", "<anonymous>@2")], {"a=1", "b=2"}))
-    got = run(t, ts, "lspsettle;problemsdump;key:cmd+End;text:wro;key:ctrl+space;lspwait;frame;compdump", ts + "/src/math.ts", env={"BLIT_INIT": t.write("lsp.lua", INIT)})
+    got = run(t, ts, "problemswait:>E 5;problemsdump;key:cmd+End;text:wro;key:ctrl+space;lspwait;frame;compdump", ts + "/src/math.ts", env={"BLIT_INIT": t.write("lsp.lua", INIT)})
     t.check("the type error, with nothing set up", got[0].split(" | ")[2:], ["file src/math.ts", ">E 5 Type 'string' is not assignable to type 'number'."])
     t.check("and completion", got[1].split(" | ")[0], "wrong")
 

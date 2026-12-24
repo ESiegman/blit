@@ -1998,7 +1998,7 @@ if(BLIT_DEV)
     # notebook's 20 MB of output go by time: run alone, they are not slowed
     # by another suite on a busy machine.)
     set_tests_properties(profile term notebook PROPERTIES RUN_SERIAL TRUE)
-    blit_drive_test(keys PARTS 2)
+    blit_drive_test(keys PARTS 4)
     # Commands looked back on: counted, repeated, their answers kept, what
     # opened what, and init.lua's wrong names and keys.
     blit_drive_test(commanduse)

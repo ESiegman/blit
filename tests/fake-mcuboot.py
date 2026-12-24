@@ -17,12 +17,12 @@ import base64
 import hashlib
 import json
 import os
-import pty
 import select
 import struct
 import sys
 import time
-import tty
+
+import fakeport
 
 HERE, KIND = sys.argv[1:3]
 STARTING = 1.0  # seconds a reset takes
@@ -208,9 +208,7 @@ def lines_of(p):
 def serial(link):
     d = Device()
     while True:
-        master, slave = pty.openpty()
-        tty.setraw(slave)
-        os.symlink(os.ttyname(slave), link)
+        master, _ = fakeport.plug(link)
         os.write(master, b"*** Booting Zephyr OS build v4.0.0 ***\r\n[00:00:00.010,000] <inf> main: up\r\n")
         text, got, resets = b"", b"", False
         while not resets:
@@ -229,9 +227,7 @@ def serial(link):
                 answer, resets = d.packet(p[:-2])
                 os.write(master, b"[00:00:01.000,000] <dbg> smp: answered\r\n" + lines_of(answer))
         time.sleep(0.2)
-        os.unlink(link)
-        os.close(master)
-        os.close(slave)
+        fakeport.unplug(link)
         time.sleep(STARTING)
         d.boot()
 

@@ -955,7 +955,7 @@ struct App::Lent final : AppCore {
     void debug_call_at_stops(const std::string& program, const std::string& expression, std::function<void(const std::string&)> then) override {
         app.dbg().debug_call_at_stops(program, expression, std::move(then));
     }
-    void debug_sim(const std::string& root, const std::string& arguments, std::function<void(u64, const std::string&)> stopped) override { app.dbg().debug_sim(root, arguments, std::move(stopped)); }
+    void debug_sim(const std::string& root, const std::string& arguments, std::function<void(u64, const std::string&, bool)> stopped) override { app.dbg().debug_sim(root, arguments, std::move(stopped)); }
     bool debug_simulation() override { return app.dbg().debug_simulation(); }
     bool debug_sim_here() override { return app.sim_debug().start_here(); }
     void debug_scripts(std::function<void(const json::Value&)> serve, const std::function<void(std::function<void(std::string)>)>& begun) override { app.dbg().debug_scripts(std::move(serve), begun); }

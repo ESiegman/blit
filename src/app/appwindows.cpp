@@ -28,6 +28,7 @@
 #include "appcommands.hpp"
 #include "appdesktop.hpp"
 #include "render.hpp"
+#include "windowmake.hpp"
 
 namespace blit {
 
@@ -260,17 +261,12 @@ void App::window_tear(u64 pane, u64 doc, bool group, bool placed, int x, int y) 
     auto w = std::make_unique<AppWindow>();
     w->id = next_window_++;
     if (win_) {
-#if defined(__APPLE__)
-        const SDL_WindowFlags gpu_flag = SDL_WINDOW_METAL;
-#else
-        const SDL_WindowFlags gpu_flag = SDL_WINDOW_VULKAN;
-#endif
         int ww = cfg_.window_width, wh = cfg_.window_height;
         SDL_Window* const like = from->win ? window_of(from->win)->sdl : win_;
         SDL_GetWindowSize(like ? like : win_, &ww, &wh);
         if (placed) ww = std::max(ww * 2 / 3, 480), wh = std::max(wh * 2 / 3, 360);  // (torn off: a smaller window than the one it came from)
         const Doc& d = group ? *from->doc : *from->docs[index];
-        w->sdl = SDL_CreateWindow(d.title.empty() ? "blit" : d.title.c_str(), ww, wh, SDL_WINDOW_RESIZABLE | SDL_WINDOW_HIGH_PIXEL_DENSITY | gpu_flag);
+        w->sdl = window_make(d.title.empty() ? "blit" : d.title.c_str(), ww, wh);
         if (!w->sdl) return notify(std::string("Cannot make a window: ") + SDL_GetError(), 2);
         int wx = 0, wy = 0;
         if (placed) SDL_SetWindowPosition(w->sdl, x - pt(60), y - pt(12));  // (its tab bar under the pointer, about)

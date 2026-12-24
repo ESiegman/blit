@@ -1476,7 +1476,7 @@ class Matlab:
                 if not gone:
                     f.version += 1
                     self.export(f)
-            return None
+            return []
         if what == "export":
             f = next((x for x in self.figs if x.blit == args[0]), None) or (self.current if args[0] == "gcf" else None)
             if not f:

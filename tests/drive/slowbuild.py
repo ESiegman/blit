@@ -7,6 +7,7 @@ that include it take longer.
 
 import os
 import re
+import shutil
 import subprocess
 import time
 
@@ -86,6 +87,12 @@ FIND = ";command:Find what makes the build slow;slowbuildwait;frame;wrapdump;" +
 def names_the_header(t, compiler, flags, how):
     project(t, compiler, flags)
     first = commit(t, "one")
+    # (Built once before blit builds it: the compiler read from the disk for the
+    # first time takes seconds, more than the slow header, and the commit it is
+    # timed at would then be no faster than the next.)
+    subprocess.run(["ninja", "-C", t.path("p/out")], env=t.env, stdout=subprocess.DEVNULL, check=True)
+    shutil.rmtree(t.path("p/out/obj"))
+    os.remove(t.path("p/out/.ninja_log"))
     built(t)
     t.write("p/src/slow.hpp", SLOW.replace("ROUNDS", "60000"))
     second = commit(t, "two")
