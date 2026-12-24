@@ -35,12 +35,23 @@ else
 fi
 BLIT_FAKE_STEP=$job.$$ SLURM_JOB_ID=$job SLURMD_NODENAME=$node
 export BLIT_FAKE_STEP SLURM_JOB_ID SLURMD_NODENAME
+# (What an agent a step started starts in its turn is that step's, whatever
+# variables it was given: the outermost process of a step's says whose.)
+step() { tr '\0' '\n' 2>/dev/null <"/proc/$1/environ" | sed -n 's/^BLIT_FAKE_STEP=//p'; }
 over() {
     [ -d /proc/self ] || return 0
+    all=
     for e in $(grep -lzx "BLIT_FAKE_STEP=$BLIT_FAKE_STEP" /proc/[0-9]*/environ 2>/dev/null); do
-        p=${e#/proc/}
-        kill -9 "${p%/environ}" 2>/dev/null
+        p=${e#/proc/} p=${p%/environ}
+        q=$p whose=
+        while [ -n "$q" ] && [ "$q" -gt 1 ]; do
+            s=$(step "$q")
+            whose=${s:-$whose}
+            q=$(sed -n 's/^PPid:[^0-9]*//p' "/proc/$q/status" 2>/dev/null)
+        done
+        [ "$whose" = "$BLIT_FAKE_STEP" ] && all="$all $p"
     done
+    [ -z "$all" ] || kill -9 $all 2>/dev/null
 }
 exec 3<&0
 if [ -n "$unbuffered" ]; then "$@" <&3 & else "$@" <&3 | sed '' & fi

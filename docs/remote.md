@@ -1,10 +1,10 @@
 # Another machine, a container
 
-A folder on another machine (`ssh://`) or in a container (`docker://`, `podman://`, `k8s://`) opens as a project, with everything running there through a small agent blit copies over.
+A folder on another machine (`ssh://`) in a container (`docker://`, `podman://`, `k8s://`) or on the node of a batch job (`slurm://`, `condor://`) opens as a project, with everything running there through a small agent blit copies over.
 
 On this page:
 
-- [Working on another machine](#working-on-another-machine): [Saved while the machine is away](#saved-while-the-machine-is-away) · [How far away it is](#how-far-away-it-is) · [Each machine's colour](#each-machines-colour) · [Room on its disk](#room-on-its-disk) · [The agent outlives the connection](#the-agent-outlives-the-connection) · [Ports on that machine](#ports-on-that-machine) · [The Ports tab](#the-ports-tab) · [A host's own settings](#a-hosts-own-settings) · [Passwords asked there](#passwords-asked-there) · [On a cluster's compute node](#on-a-clusters-compute-node) · [Batch jobs](#batch-jobs) · [An interactive allocation](#an-interactive-allocation) · [Dev containers](#dev-containers) · [Sharing a session](#sharing-a-session) · [Limits there](#limits-there)
+- [Working on another machine](#working-on-another-machine): [Saved while the machine is away](#saved-while-the-machine-is-away) · [How far away it is](#how-far-away-it-is) · [Each machine's colour](#each-machines-colour) · [Room on its disk](#room-on-its-disk) · [The agent outlives the connection](#the-agent-outlives-the-connection) · [Through another machine](#through-another-machine) · [Ports on that machine](#ports-on-that-machine) · [The Ports tab](#the-ports-tab) · [A host's own settings](#a-hosts-own-settings) · [Passwords asked there](#passwords-asked-there) · [On a cluster's compute node](#on-a-clusters-compute-node) · [Batch jobs](#batch-jobs) · [An interactive allocation](#an-interactive-allocation) · [Dev containers](#dev-containers) · [Sharing a session](#sharing-a-session) · [Limits there](#limits-there)
 - [The network](#the-network): [Sharing a session is the one thing that listens](#sharing-a-session-is-the-one-thing-that-listens)
 
 ## Working on another machine
@@ -223,6 +223,33 @@ and is started again when needed. Each program's environment is the
 connection's, so a `PATH` changed in a login file there is seen by what is
 started once connected again.
 
+### Through another machine
+
+A container, a pod or a job's node can be on another machine: its address
+then ends with that machine, as `NAME@HOST`:
+
+```bash
+./build/blit docker://dev@devbox/work             # a container on devbox
+./build/blit slurm://48211@login/home/me/train    # the node job 48211 runs on, by the login node
+./build/blit docker://dev@slurm:48211@login/work  # a container on that node
+```
+
+HOST is anything blit reaches, with a user and a port as ssh has them
+(`docker://dev@me@devbox:2222/work`), or another of these written
+`KIND:NAME` as in the last line. That machine's agent, over the connection
+blit has to it, runs `docker exec` (or `srun`, or the like) there, so nothing
+is asked twice (a second ssh login, a second code) and nothing need be open
+between this computer and the last machine. The remote log says *docker exec
+on devbox, by its agent*. Everything works there as it does one machine away:
+terminals, language servers, the debugger, builds, the tree.
+
+When a machine on the way drops, the ones past it go with it, and blit
+connects to each again by itself: the last one as soon as the one before it
+is back. The agent on each machine outlives its connection (above), so a
+terminal two machines away goes on where it was. A machine that refuses
+the connection (a key it does not take) is not tried again, nor is what lies
+past it, until you connect again by hand; that connects each on the way.
+
 ### Ports on that machine
 
 A board plugged into it is reached as one
@@ -423,20 +450,54 @@ the system asks at most once whether blit may read it.
 
 ### On a cluster's compute node
 
-`via` starts blit's agent itself under
-other words there, so that everything blit does on that host happens on a
-node of a job you hold (an `salloc`, or a job that sleeps):
+`slurm://JOB/path` is a file or a folder on the node a running job of yours
+is on (an `salloc`, an `sbatch`), and `slurm://JOB@LOGIN/path` the same
+through the cluster's login node, which is the usual way: the compute nodes
+then need no ssh of their own.
+
+```bash
+./build/blit slurm://48211@login.cluster.org/home/me/train
+```
+
+"Open a job's node…" (`\ R n`) lists your running jobs on the machine of
+the file in front (or of the open folder), each with its node, queue and
+time, and opens the one chosen at the same folder there. A job on several
+nodes has a row for each: `slurm://48211+n2@login/path` is its node `n2`
+(without one, Slurm chooses the first). An array's task is its own number or
+`48211_3`.
+
+blit's agent is a step of the job, beside what it already runs (`srun
+--jobid=48211 --overlap`): what you start there has the job's GPUs, its
+memory limit and its `$SLURM_*` variables, and ends when the job does. Each
+job has an agent of its own, two on one node too. A second step holds the agent, as
+Slurm ends all that a step started once the step is over: so a terminal
+there outlives a lost connection, as on any machine. The node is given the
+login node's [settings](#a-hosts-own-settings) (`env`, `wrap`, `agent_dir`,
+`color`), or its own under `blit.opt.remote.hosts["slurm:48211@login"]`. When the
+job has ended, blit says so in srun's words and doesn't ask again.
+
+HTCondor's jobs are `condor://JOB/path` and `condor://JOB@SUBMIT/path`
+(`condor://7.0@submit/home/me/fit`), reached with `condor_ssh_to_job` from the
+machine they were submitted on; "Open a job's node…" lists them beside
+Slurm's. `$BLIT_SRUN` and `$BLIT_CONDOR_SSH` name another program in place of
+either.
+
+For another batch system, or an address of your own, `via` starts blit's
+agent under other words there, so that everything blit does on that host
+happens where they put it:
 
 ```lua
-blit.opt.remote.hosts["gpu-node"] = { via = { "srun", "--jobid=48211", "--overlap" } }
+blit.opt.remote.hosts["gpu-node"] = { via = { "srun", "--jobid=48211", "--overlap", "--unbuffered" } }
 ```
 
 `ssh://gpu-node/...` then connects to the login node as `gpu-node` is
 reached (a `Host gpu-node` in `~/.ssh/config` naming the login node), and
-the agent runs where srun puts it, with the job's GPUs and its
-`$SLURM_*` variables; the remote log says *the agent started under srun
---jobid=48211 --overlap*. A notebook's kernel can go there alone with
-`blit.opt.python.kernel_wrap` (see [Notebooks](python.md#notebooks)).
+the agent runs where those words put it; the remote log says *the agent
+started under srun --jobid=48211 --overlap --unbuffered*. What they start
+has to pass bytes on as they come: srun without `--unbuffered` holds them
+until a line ends, and blit would wait for them in vain. A notebook's kernel can go
+there alone with `blit.opt.python.kernel_wrap` (see
+[Notebooks](python.md#notebooks)).
 
 ### Batch jobs
 
@@ -506,10 +567,7 @@ A running container is another machine too: `docker://NAME/path` is a
 file or a folder in it, reached through `docker exec` instead of ssh, with
 blit's agent copied in the same way (into the container's `$HOME`, so the
 first open in a new container takes a moment). A container on another
-machine is `docker://NAME@HOST/path` (`docker://dev@me@box:2222/work`):
-that machine's agent, over the connection blit has to it, runs `docker
-exec` there, so nothing is asked twice (a second ssh login, a second
-code); the remote log says *docker exec on box, by its agent*.
+machine is `docker://NAME@HOST/path` ([Through another machine](#through-another-machine)).
 
 ![a folder opened inside the dev container its devcontainer.json makes](https://raw.githubusercontent.com/ESiegman/blit/gh-pages/media/container.png)
 
