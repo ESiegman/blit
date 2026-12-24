@@ -116,6 +116,7 @@ blit_core: editing, settings, files here and on other machines, and the engines 
 - `openmp.cpp, openmp.hpp`: OpenMP in a CPU profile
 - `openwhy.cpp, openwhy.hpp`: Why something opened
 - `overrides.cpp, overrides.hpp`: overrides.conf, beside init.lua
+- `package.cpp, package.hpp`: The package this blit came in, if a package manager (apt, dnf, pacman, Flatpak) put it in place rather than the installer or a person
 - `paste.cpp, paste.hpp`: What is done to text as it is pasted (Vim's ]p, p and P, and Cmd+V): its lines moved in or out to an indentation, and prompts copied from a terminal or a REP...
 - `pio.cpp, pio.hpp`: The RP2040's and RP2350's PIO
 - `profile.cpp, profile.hpp`: Profiling a program: where its time goes, from the system's sampling profiler (perf on Linux, Instruments' Time Profiler through xctrace on macOS), run here...

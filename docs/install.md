@@ -4,7 +4,7 @@ How to install blit on a Mac or on Linux, how it keeps itself up to date with si
 
 ## The installer
 
-On an Apple silicon Mac or x86-64 Linux:
+On an Apple silicon Mac, or Linux on x86-64 or ARM64:
 
 ```bash
 curl -fsSL https://github.com/ESiegman/blit/releases/latest/download/install.sh | sh
@@ -61,6 +61,7 @@ release over what is there. Its options (`sh -s -- OPTION`):
 Each version tag (`v0.2.0`) builds blit on
 GitHub (`.github/workflows/release.yml`) and attaches, with their SHA-256:
 
+- the [Linux packages](#linux-packages), made of the same files;
 - `blit-VERSION-macos-arm64.zip`: blit.app for macOS 14 and later, with
   SDL3 and FreeType (built from their sources for macOS 14) copied inside
   it, so it runs on a Mac without them. It is signed ad hoc (not
@@ -68,16 +69,16 @@ GitHub (`.github/workflows/release.yml`) and attaches, with their SHA-256:
   right-click it and choose Open, or
   `xattr -dr com.apple.quarantine /Applications/blit.app`. install.sh
   does this for you.
-- `blit-VERSION-x86_64.AppImage` and `blit-VERSION-linux-x86_64.tar.gz`:
-  the same files for any Linux with glibc 2.35 or later (Ubuntu 22.04,
+- `blit-VERSION-CPU.AppImage` and `blit-VERSION-linux-CPU.tar.gz`
+  (CPU is `x86_64` or `aarch64`, which is ARM64): the same files for any Linux with glibc 2.35 or later (Ubuntu 22.04,
   Debian 12, Fedora 36 and newer) and for RHEL 9 and its rebuilds (Rocky,
   Alma). They carry SDL3 and the picture readers beside the program, and
   take glibc, the Vulkan loader, fontconfig and FreeType from the system;
   the workflow starts both on Ubuntu 22.04 and 24.04, Debian 12, Fedora,
-  Rocky Linux 9 and Arch before it releases them. Unpack the tarball
+  Rocky Linux 9 and Arch before it releases them, on both processors. Unpack the tarball
   anywhere and run `bin/blit` (`bin/`, `lib/` and `share/` stay together).
 
-Both carry the grammars for syntax colours, built at the revisions blit
+All of them carry the grammars for syntax colours, built at the revisions blit
 pins (`share/blit/parsers`, `blit.app/Contents/Resources/parsers`), so a
 fresh install has colours without a C compiler; `blit --grammars` lists
 them. A grammar installed with `blit --install-grammar` is used before
@@ -86,8 +87,49 @@ the one the release carries.
 A release can also be made by hand, `gh workflow run release.yml -f
 tag=v0.3.0`, and with `-f publish=false` everything is built and kept with
 the run, and nothing is released (run from a branch, it builds that
-branch). Each release carries `install.sh` too, which is what the
+branch; `-f mac=false` as well leaves the Mac out). Each release carries `install.sh` too, which is what the
 installer's address (`releases/latest/download/install.sh`) fetches.
+
+## Linux packages
+
+Each release has blit as a package too, for x86-64 and ARM64 (`aarch64` in
+the names in place of `x86_64`). Download the one for your system, then:
+
+| System | Install | Remove |
+|---|---|---|
+| Debian 12, Ubuntu 22.04 and newer | `sudo apt install ./blit-VERSION-linux-x86_64.deb` | `sudo apt remove blit` |
+| Fedora 36, RHEL 9 and newer, and RHEL's rebuilds | `sudo dnf install ./blit-VERSION-linux-x86_64.rpm` | `sudo dnf remove blit` |
+| Arch, Arch Linux ARM | `tar xf blit-VERSION-aur.tar.gz && cd blit-bin && makepkg -si` | `sudo pacman -R blit-bin` |
+| Any, with Flatpak | `flatpak install ./blit-VERSION-linux-x86_64.flatpak` | `flatpak uninstall io.github.esiegman.blit` |
+
+The packages bring what blit needs of the system (the Vulkan loader,
+fontconfig, FreeType). blit is in `/usr/lib/blit`, with the libraries it
+carries, and the `blit` command in `/usr/bin`. The packages are not in any
+distribution's repositories, the AUR or Flathub
+([what that takes](development.md#publishing-the-linux-packages)), so a new
+version is the next release's file, installed the same way.
+
+**Updates are the package manager's.** A blit from a package never looks for
+a new release by itself and never replaces its own files. "Check for
+updates" says whether there is a newer one, `blit --uninstall` says which
+command removes it, and `blit --version` and `blit --info` name the package
+(`deb package`). `blit --uninstall --purge` takes out your settings and
+data, which removing the package leaves.
+
+**The Flatpak runs in a sandbox.** It is started with
+`flatpak run io.github.esiegman.blit` (or from the menu), and:
+
+- it sees your files, the network, the GPU and USB devices, but the
+  programs it runs are those of Flatpak's Sdk runtime (GCC, gdb, git,
+  Python and CMake among them), not the ones installed on your system;
+- in its terminal, `flatpak-spawn --host COMMAND` runs one of your
+  system's (`flatpak-spawn --host bash` for a shell there);
+- its settings and data are in `~/.var/app/io.github.esiegman.blit`
+  (`config/blit`, `data/blit`), not in the folders
+  [below](#where-blit-keeps-things).
+
+If your compilers, debuggers or vendor tools are installed on the system,
+one of the other packages, or the installer, suits better.
 
 ## From its sources
 
@@ -168,6 +210,8 @@ it. The new version starts next time.
   `blit.opt.updates.auto = false` asks first, at the start, with an
   Install button.
 - Any other blit.app (one built here) is asked about first.
+- A blit from a [package](#linux-packages) is left to its package manager,
+  and does not look by itself.
 - A blit installed some other way (the tarball unpacked by hand, a
   build of your own) is only told that a new release is out. A build of
   your own never looks by itself.
@@ -204,7 +248,8 @@ to that blit), and the menu entry and its icons. Your settings
 history, plugins) stay unless `--purge` is given too, which takes them and
 blit's cache out as well. Without a blit to run it, the installer does the
 same: `curl -fsSL https://github.com/ESiegman/blit/releases/latest/download/install.sh | sh -s -- --uninstall`.
-An AppImage is deleted as it is.
+An AppImage is deleted as it is, and a [package](#linux-packages) is removed
+by its package manager.
 
 ## Where blit keeps things
 

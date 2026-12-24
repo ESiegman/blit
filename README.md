@@ -30,7 +30,7 @@ https://github.com/user-attachments/assets/dd4e35dd-b817-4fee-9f48-7951fa0520fe
 
 ## Install
 
-On an Apple silicon Mac or x86-64 Linux (Arch included):
+On an Apple silicon Mac, or Linux on x86-64 or ARM64 (Arch included):
 
 ```bash
 curl -fsSL https://github.com/ESiegman/blit/releases/latest/download/install.sh | sh
@@ -43,8 +43,8 @@ against its signature by the release key (minisign key ID
 with the `blit` command on the PATH. blit then updates itself in the
 background, and installs only releases signed with its release key.
 `blit --uninstall` takes it out again. [Installing blit](docs/install.md)
-has the options, the Releases page's AppImage and tarball, and building
-from source.
+has the options, the Linux packages (deb, rpm, AUR, Flatpak), the AppImage
+and the tarball, and building from source.
 
 The release carries the grammars for syntax colours. A blit built from
 its sources has none until `blit --install-grammar all` (which needs a C

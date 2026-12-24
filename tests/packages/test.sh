@@ -99,7 +99,7 @@ if [ $kind = Flatpak ]; then
     prog=/app/bin/blit
     parsers=/app/share/blit/parsers
     # shellcheck disable=SC2016 # (expanded inside the sandbox)
-    check "inside: a compiler, a debugger and git" "$(flatpak run --command=sh "$id" -c 'for p in cc gdb git; do command -v $p; done' | wc -l | tr -d ' ')" 3
+    check "inside: a compiler, CMake, a debugger, Python and git" "$(flatpak run --command=sh "$id" -c 'for p in cc cmake gdb python3 git; do command -v $p; done' | wc -l | tr -d ' ')" 5
 else
     inside() { "$1" "$2"; }
     check "installed: the command" "$(command -v blit)" /usr/bin/blit

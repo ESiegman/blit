@@ -793,8 +793,8 @@ The workflows in `.github/workflows/` run on GitHub Actions:
   tests under ThreadSanitizer, each libFuzzer target in `fuzz/` for a few
   minutes (an input that crashed one before is kept in `fuzz/corpus`, and
   every build's ctest replays those too: `fuzzreplay-NAME`), the
-  release's own build (Release with LTO, in AlmaLinux 9) started on the
-  systems it names, an LTO build driven through the pixel suites, a speed
+  release's own Linux build (Release with LTO, in AlmaLinux 9) and packages,
+  for x86-64 and ARM64, started on the systems it names, an LTO build driven through the pixel suites, a speed
   comparison with the night before, and on Sundays a coverage report.
   Nothing here gates a merge, but a red night opens an issue (labelled
   `nightly`) or adds to the open one.
@@ -817,7 +817,12 @@ The workflows in `.github/workflows/` run on GitHub Actions:
   names them in agents.cmake is opened. A fetch that fails leaves blit
   without that agent (a warning); a sum that differs stops the configure.
 - **release** (a version tag such as `v1.2.3`, or by hand): `blit.app`, the
-  AppImage and the tarball, with the installer, on the Releases page.
+  AppImage, the tarball and the Linux packages, with the installer, on the
+  Releases page. Its Linux half is `.github/workflows/linux.yml`, which the
+  nightly runs too: built for x86-64 and ARM64 on GitHub's own machines of
+  each (`packaging/linux/build.sh`), packaged (`package.sh`: deb, rpm, the
+  AUR's PKGBUILD; `flatpak.sh`), and each file installed, started and
+  removed on the systems it is for (`tests/packages/test.sh`).
 - **vendored** (Mondays): what `third_party/` keeps, asked of OSV for
   advisories at the version kept, and checked for newer releases
   (`.github/ci/vendored.py`); an advisory opens an issue.
@@ -914,6 +919,28 @@ the tag names) as well as its SHA-256, and it refuses a release whose
 existing signatures are not good for its files (a release workflow run
 again over it) unless told `--resign`. The release workflow will not
 upload over a published release unless run by hand with `force`.
+
+### Publishing the Linux packages
+
+The release attaches the packages and publishes them nowhere else. What each
+place would need, all of it an account or a key of the owner's:
+
+- **AUR**: an account on aur.archlinux.org with an SSH key, and the name
+  `blit-bin` free there. `blit-VERSION-aur.tar.gz` has the two files of its
+  git repository (`PKGBUILD`, `.SRCINFO`): clone
+  `ssh://aur@aur.archlinux.org/blit-bin.git`, copy them in, commit, push.
+  Do it once the release is published, since they fetch its tarballs.
+- **Flathub**: a pull request to `flathub/flathub` with a manifest. Flathub
+  builds free software from its sources with no network, so
+  `packaging/linux/flatpak/` (which takes the release's tarball) would need
+  GCC 16, the grammars and the agents as listed sources; its reviewers
+  ask for a reason for each wide permission (`--filesystem=host`,
+  `--talk-name=org.freedesktop.Flatpak`), and `res/blit.metainfo.xml.in`
+  for screenshots.
+- **An apt or dnf repository**, so that `apt upgrade` and `dnf upgrade` find
+  new versions: a GPG key that signs its index (and each rpm), and a place
+  that serves the files, such as GitHub Pages; or a hosted one (COPR, the
+  openSUSE Build Service), which builds from the sources.
 
 ### Mac signing
 
