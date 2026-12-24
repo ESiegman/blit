@@ -221,9 +221,20 @@ struct Change {
     bool small = true;
 };
 
+// The baseline's words, for a metric whose value is text (null: none).
+const std::string* said_before(const ComputeView& v, const ComputeMetric& mt) {
+    if (!v.m || !v.m->base) return nullptr;
+    const auto it = v.m->base->by_id.find(mt.id);
+    return it == v.m->base->by_id.end() ? nullptr : said_of(v.base_vals.get(), v.m->base->metrics[it->second].uuid);
+}
+
 Change change_of(const ComputeView& v, const ComputeMetric& mt, const std::string& col) {
     Change c;
     if (!v.m || !v.m->base || col.empty()) return c;
+    if (const std::string *is = said_of(v.vals.get(), mt.uuid), *was = said_before(v, mt); is || was) {
+        c.small = is && was && *is == *was;
+        return c;
+    }
     const auto* now = values_of(v.vals.get(), mt.uuid);
     std::string of = col;
     if (!v.m->each.empty() && !std::isfinite(value_in(now, of))) of = kPercentOfPeak;  // (a report's metric has the one or the other)
@@ -256,6 +267,13 @@ std::string pct_text(double pct) {
     return b;
 }
 
+// The note at the cursor (null: something else is).
+const ComputeNote* note_at(const ComputeView& v) {
+    if (!v.vals || v.cur >= v.lines.size() || v.lines[v.cur].kind != ComputeView::Line::kNoteTitle) return nullptr;
+    const u32 i = v.lines[v.cur].metric;
+    return i < v.vals->notes.size() ? &v.vals->notes[i] : nullptr;
+}
+
 // A note whole, as text.
 std::string note_text(const ComputeView& v, u32 i) {
     if (!v.vals || i >= v.vals->notes.size()) return {};
@@ -285,7 +303,8 @@ std::string row_text(const ComputeView& v, u32 line) {
     if (v.m->base) {
         const std::string col = main_col(columns_of(*v.m, t, v.vals.get()));
         const Change c = change_of(v, mt, col);
-        out += " | baseline " + (std::isfinite(c.before) ? cell_text(col, c.before) : std::string("none"));
+        const std::string* was = said_before(v, mt);
+        out += " | baseline " + (was ? *was : std::isfinite(c.before) ? cell_text(col, c.before) : std::string("none"));
         if (!std::isnan(c.pct)) out += " " + pct_text(c.pct);
         if (!c.small) out += " (changed)";
     }
@@ -1053,8 +1072,11 @@ void compute_layout(ComputeView& v, TextBox& box, Font& font, u32 cols, u32 rows
                     }
                     x += wd.w[c] + 2;
                 }
-                if (const std::string* w = said_of(v.vals.get(), mt.uuid)) put(r, 3 + wd.name + 2, fit_text(*w, cols > wd.name + 6 ? cols - wd.name - 6 : 1), 0);
-                if (m.base) {  // the baseline's, and the change (a small one muted)
+                const std::string *w = said_of(v.vals.get(), mt.uuid), *was = said_before(v, mt);
+                if (w || was) {  // (words go over the columns, the baseline's after them where they are others)
+                    x = put(r, 3 + wd.name + 2, fit_text(w ? *w : std::string("none"), cols > wd.name + 6 ? cols - wd.name - 6 : 1), w ? 0 : kInkMuted) + 2;
+                    if (m.base && (!w || !was || *w != *was) && x + 12 < cols) x = put(r, x, fit_text("baseline " + (was ? *was : std::string("none")), cols - x - 1), kInkMuted) + 2;
+                } else if (m.base) {  // the baseline's, and the change (a small one muted)
                     const Change ch = change_of(v, mt, wd.main);
                     const std::string b = std::isfinite(ch.before) ? cell_text(wd.main, ch.before) : std::string("none");
                     put(r, x + wd.wb - width_of(b), b, std::isfinite(ch.before) ? ink_number : kInkMuted), x += wd.wb + 2;
@@ -1214,7 +1236,13 @@ ComputeAct compute_key(ComputeView& v, const SDL_KeyboardEvent& k) {
             return a;
         case SDLK_RIGHTBRACKET: next_block(v, 1); v.blocks = true; return a;
         case SDLK_LEFTBRACKET: next_block(v, -1); v.blocks = true; return a;
-        case SDLK_RETURN: case SDLK_KP_ENTER: v.blocks = !v.blocks; return a;
+        case SDLK_RETURN: case SDLK_KP_ENTER:
+            if (const ComputeNote* n = note_at(v); n && v.blocks && !n->file.empty()) {
+                a.kind = ComputeAct::kSource, a.text = n->file, a.line = n->line;
+                return a;
+            }
+            v.blocks = !v.blocks;
+            return a;
         case SDLK_Y:
             a.kind = ComputeAct::kCopy;
             if (v.blocks && v.cur < v.lines.size() && v.lines[v.cur].kind == ComputeView::Line::kRow) a.text = row_text(v, v.cur);

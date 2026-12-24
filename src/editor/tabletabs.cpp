@@ -680,7 +680,10 @@ struct TableTabs::Impl {
             std::string bytes;
             if (path.empty()) d.compute = compute_against(*m, nullptr);
             else if (fs_read_whole(path, &bytes, &d.why, kReportMost, stop))
-                if (std::shared_ptr<const ComputeModel> base = ncu_load(bytes, path.substr(path.find_last_of('/') + 1), stop, &d.why)) d.compute = compute_against(*m, std::move(base));
+                if (std::unique_ptr<ComputeModel> base = ncu_load(bytes, {}, stop, &d.why)) {
+                    base->workload = path.substr(path.find_last_of('/') + 1);  // (its file: both are of the same program, as a rule)
+                    d.compute = compute_against(*m, std::move(base));
+                }
             {
                 std::lock_guard lock(sh->mu);
                 sh->computing = false;
@@ -2256,6 +2259,7 @@ TableTabs::Key TableTabs::key(TableView& v, const SDL_KeyboardEvent& k) {
                 return Key::kNotMine;
             case ComputeAct::kChoose: m.compute_values_ask(v); break;
             case ComputeAct::kTables: v.compute_on = false; break;
+            case ComputeAct::kSource: m.host.go_to_recorded(v.path, a.text, a.line); break;
             case ComputeAct::kCompare: m.host.compute_compare(v.doc, v.path, v.compute->m); break;
             case ComputeAct::kCopy:
                 v.clip = a.text;

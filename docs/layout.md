@@ -310,7 +310,7 @@ the editor (blit), but App: the engines, models and views its features use, the 
 - `compdefs_tablegen.cpp`: TableGen's definition files (.td: LLVM's, Clang's, MLIR's and those of projects built on them) as compdefs.hpp has them
 - `compdefsask.cpp, compdefsask.hpp`: What is asked of compiler definition files (compdefs.hpp) from a place in one, or in the code generated from it
 - `compiledb.cpp, compiledb.hpp`: A compile database made as clangd takes it (appcmake.cpp gives clangd the copy)
-- `compute.cpp, compute.hpp`: The Compute tab: a rocprof-compute analysis database (`rocprof-compute analyze --output-format db`, its tables prefixed compute_) shown as rocprof-compute's...
+- `compute.cpp, compute.hpp`: The Compute tab: a GPU's kernels and their metrics.
 - `conceptfail.cpp, conceptfail.hpp`: Why a constraint failed, as a tree of its parts.
 - `configsync.cpp, configsync.hpp`: Whether blit's own configuration is committed and pushed, where it is kept in a git repository (dotfiles)
 - `conflictread.cpp, conflictread.hpp`: Conflicts read from a file's own text
@@ -568,6 +568,8 @@ the editor (blit), but App: the engines, models and views its features use, the 
 - `msgtree.cpp, msgtree.hpp`: Binary message formats read as a tree
 - `mutation.cpp, mutation.hpp`: Mutation testing: the code changed on purpose, one small change at a time, the tests run on each, and the changes no test noticed (the survivors) shown where...
 - `nbview.cpp, nbview.hpp`: A notebook drawn as Jupyter shows one, in the rows the Markdown preview draws (markdown.hpp)
+- `ncureport.cpp, ncureport.hpp`: An Nsight Compute report (.ncu-rep, or .ncu-repz: the same packed with zstd) read into the Compute tab's model (compute.hpp), with nothing of NVIDIA's needed
+- `ncusource.cpp, ncusource.hpp`: Where in the source an Nsight Compute report's kernel spent its time.
 - `netcdf.cpp, netcdf.hpp`: The classic netCDF format (its three versions: 32-bit offsets, 64-bit offsets, 64-bit data), read here.
 - `netlist.cpp, netlist.hpp`: A yosys netlist (`write_json -compat-int`), as the schematic draws it
 - `netview.cpp, netview.hpp`: A part of a large netlist, taken out to be drawn
@@ -585,6 +587,7 @@ the editor (blit), but App: the engines, models and views its features use, the 
 - `notetasks.cpp, notetasks.hpp`: The notes' tasks as a list to work from
 - `notetemplate.cpp, notetemplate.hpp`: What a new note starts with, from a template
 - `notify.cpp, notify.hpp`: A notification of the system's own, for what ends while blit is behind another window (a task, for now).
+- `nsysexport.cpp, nsysexport.hpp`: Nsight Systems' files opened (tracensys.cpp reads what is in them)
 - `numbercol.cpp, numbercol.hpp`: Numbers in a column ("Fill the carets with a sequence…", "Add to the numbers selected…", "Multiply the numbers selected…", "Sum the numbers selected", appcol...
 - `numbuf.cpp, numbuf.hpp`: Numbers of one type kept as their bytes, one after another, for a script and for blit at once (blit.buffer)
 - `numformat.cpp, numformat.hpp`: The formats a number is kept in, in a chip or a program
@@ -636,6 +639,7 @@ the editor (blit), but App: the engines, models and views its features use, the 
 - `project.cpp, project.hpp`: New projects: a kind (a CMake project, a Python package ...), the choices it offers (the language standard, what is built, the libraries it uses, tests, pres...
 - `projenv.cpp, projenv.hpp`: A project's environment
 - `protofile.cpp, protofile.hpp`: A .proto file read (Protocol Buffers' own language: proto2, proto3 and the editions), and those it imports
+- `protowire.hpp`: Protocol Buffers' wire format, read a field at a time where the bytes are (no libprotobuf, no .proto file)
 - `provlog.cpp, provlog.hpp`: The provenance log (appprov.cpp keeps it, the runs table of the project's state.db, blitstate.hpp)
 - `psinit.cpp, psinit.hpp`: A Zynq-7000's processor system set up by gdb
 - `pyasync.cpp, pyasync.hpp`: A running Python program's asyncio tasks, as Python 3.14's `python -m asyncio pstree PID` prints them (read from the process without running anything in it)
@@ -644,6 +648,7 @@ the editor (blit), but App: the engines, models and views its features use, the 
 - `pyimports.cpp, pyimports.hpp`: A Python module renamed (or moved)
 - `pyvalue.hpp`: Python that writes a value as a table's CSV, for blit's own questions of a Python that is not its notebook kernel
 - `rangediff.cpp, rangediff.hpp`: Two versions of a branch compared commit by commit ("Git: Compare two versions of the branch")
+- `ranklinks.hpp`: What ranks said to each other, found once every rank's events are read (traceotf2.cpp, tracensys.cpp)
 - `rapl.cpp, rapl.hpp`: CPU energy (RAPL): a program run a few times under `perf stat -a` with the power PMU's energy counters (energy-pkg, -cores, -ram, -gpu, -psys: whichever this...
 - `raster.cpp, raster.hpp`: A small anti-aliased rasterizer
 - `rawdisasm.cpp, rawdisasm.hpp`: Instructions with no program file around them
@@ -786,6 +791,8 @@ the editor (blit), but App: the engines, models and views its features use, the 
 - `topdown.cpp, topdown.hpp`: Where a program's pipeline slots went, from `perf stat -j -M ...`
 - `tracecsv.cpp`: rocprofv3's CSV output (--output-format csv) as a trace
 - `traceindex.cpp, traceindex.hpp`: A trace as the Trace tab shows it (docs/research/blit/native-gpu.md 2.2)
+- `tracensys.cpp`: Nsight Systems into a TraceIndex (tracereaders.hpp)
+- `traceotf2.cpp`: An OTF2 archive into a TraceIndex (tracereaders.hpp)
 - `traceperfetto.cpp`: A Perfetto trace into a TraceIndex (tracereaders.hpp)
 - `tracereaders.cpp, tracereaders.hpp`: Readers into a TraceIndex (traceindex.hpp)
 - `tracerocpd.cpp`: rocpd into a TraceIndex (tracereaders.hpp)

@@ -53,6 +53,7 @@ public:
         virtual void retitle(u64 doc, const std::string& title) = 0;  // the tab's name ("Compute: name")
         // "Compare with a workload…" (b in the Compute tab): the database at
         // `path` (as opened: another machine's with its prefix), as read.
+        virtual void go_to_recorded(const std::string& from, const std::string& file, u32 line) = 0;  // a place another machine's build named, wherever that file is now (`from`: the report)
         virtual void compute_compare(u64 doc, const std::string& path, std::shared_ptr<const ComputeModel> m) = 0;
         // A data file's engine (datafile.hpp): the Python to ask for the
         // file at `full` (the project's, else python3), as what finds it on

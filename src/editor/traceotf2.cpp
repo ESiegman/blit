@@ -43,7 +43,8 @@ constexpr u64 kMostSpans = 20'000'000;  // (the rest are counted as not shown)
 // A buffer's records, a chunk after another.
 class Records {
 public:
-    Records(std::string_view b, u64 chunk) : b_(b), chunk_(chunk) {}
+    // (`events`: a file of events, where 5 is the time of those after it and 6 their attributes; definitions have records of their own by those numbers.)
+    Records(std::string_view b, u64 chunk, bool events) : b_(b), chunk_(chunk), events_(events) {}
 
     // The next record's type and fields; false at the end (or where it is broken: bad()).
     bool next(u8* type) {
@@ -56,16 +57,19 @@ public:
                 continue;
             }
             if (t == 1 || t == 2) return false;  // (the buffer's or the file's end)
-            if (t == 5) {
+            if (t == 5 && events_) {
                 time_ = full64();
                 if (bad_) return false;
                 continue;
             }
+            const size_t at = at_;
+            const bool one = events_ && singleton(t);
             u64 n = byte();
-            if (n == 255) n = full64();
+            if (n == 255) n = one ? 0 : full64();
             if (bad_ || n > end_ - at_) return bad_ = true, false;
             record_end_ = at_ + n;
-            if (t == 6) continue;  // (attributes of the event after it)
+            if (one) at_ = at;
+            if (t == 6 && events_) continue;  // (attributes of the event after it)
             *type = t;
             return true;
         }
@@ -108,6 +112,11 @@ public:
     bool more() const { return at_ < limit(); }
 
 private:
+    // The events whose record is one packed number and no length before it:
+    // Enter, Leave, MpiIsendComplete, MpiIrecvRequest, MpiRequestTest,
+    // MpiRequestCancelled, OmpFork, OmpTaskCreate, ...Switch, ...Complete
+    // (there will be no others, its authors say).
+    static bool singleton(u8 t) { return t == 12 || t == 13 || t == 16 || t == 17 || t == 20 || t == 21 || t == 24 || (t >= 28 && t <= 30); }
     size_t limit() const { return record_end_ ? record_end_ : end_; }
     void fault() {
         if (!record_end_) bad_ = true;  // (in a record: a field it does not have)
@@ -136,7 +145,7 @@ private:
     u64 chunk_ = 0;
     size_t at_ = 0, end_ = 0, next_ = 0, record_end_ = 0;
     u64 time_ = 0;
-    bool big_ = false, bad_ = false;
+    bool events_ = false, big_ = false, bad_ = false;
 };
 
 struct Anchor {
@@ -233,7 +242,7 @@ struct Defs {
 };
 
 bool read_defs(std::string_view b, u64 chunk, Defs* d, std::string* why) {
-    Records r(b, chunk);
+    Records r(b, chunk, false);
     u8 type = 0;
     while (r.next(&type)) {
         switch (type) {
@@ -391,7 +400,7 @@ struct Local {
 enum Mapped : u8 { kString = 0, kRegion = 3, kMetric = 5, kComm = 6, kParameter = 7, kWindow = 8, kContext = 10, kHandle = 13 };
 
 bool read_local(std::string_view b, u64 chunk, Local* l) {
-    Records r(b, chunk);
+    Records r(b, chunk, false);
     u8 type = 0;
     while (r.next(&type)) {
         if (type == 5) {  // MappingTable: what it maps, then how many, dense (0: the numbers in turn) or in pairs
@@ -668,7 +677,7 @@ bool Reader::location(const Location& l, const Local& local, std::string_view ev
                  (sent ? ", " + bytes_text(sent) + " sent" : "") + (received ? ", " + bytes_text(received) + " received" : "");
     };
 
-    Records r(events, chunk);
+    Records r(events, chunk, true);
     u8 type = 0;
     u64 count = 0;
     while (r.next(&type)) {
@@ -868,7 +877,10 @@ bool read_otf2_trace(std::string_view anchor, const std::string& stem, const Tra
     Defs d;
     {
         std::string bytes, said;
-        if (!read(stem + ".def", &bytes, &said)) return stop.stop_requested() || (*why = "its definitions, " + stem + ".def beside it, could not be read" + (said.empty() ? "" : ": " + said)).empty();
+        if (!read(stem + ".def", &bytes, &said)) {
+            if (!stop.stop_requested()) *why = "its definitions, " + stem + ".def beside it, could not be read" + (said.empty() ? "" : ": " + said);
+            return false;
+        }
         if (!read_defs(bytes, a.def_chunk, &d, why)) return false;
     }
     if (d.locations.empty()) return *why = "it has no location (a rank, a thread) in its definitions", false;
@@ -890,7 +902,7 @@ bool read_otf2_trace(std::string_view anchor, const std::string& stem, const Tra
         }
         Local local;
         if (std::string defs; read(base + ".def", &defs, &said) && !read_local(defs, a.def_chunk, &local)) about->broken += (about->broken.empty() ? "" : "; ") + base + ".def is damaged";
-        if (local.offsets.size() > 0) ++about->clocks;
+        if (!local.offsets.empty()) ++about->clocks;
         if (!rd.location(l, local, bytes, a.event_chunk, stop)) return why->clear(), false;
     }
     if (missing == d.locations.size()) return *why = "none of its events' files could be read (" + first + ", " + (missing == 1 ? "the only one" : "and " + std::to_string(missing - 1) + " more") + "): the folder " + stem + " belongs beside it", false;

@@ -12,6 +12,7 @@
 
 #include "chunkcodec.hpp"
 #include "match.hpp"
+#include "ncusource.hpp"
 #include "protowire.hpp"
 #include "strutil.hpp"
 #include "textbox.hpp"
@@ -90,10 +91,13 @@ struct Result {
     Values values;
     std::vector<Section> sections;
     std::vector<Advice> advice;
+    std::string mangled;  // (a kernel's name in its program)
+    NcuCounts by_pc;      // what was counted at each instruction
 };
 
 struct Report {
     std::string program, provider, version, gpu;
+    std::vector<std::string_view> programs;  // (the kernels' own: cubins)
     std::vector<Result> results;
 };
 
@@ -361,6 +365,8 @@ void read_rule_table(std::string_view b, std::vector<std::string>* lines) {
 void read_rule(std::string_view b, std::vector<Advice>* out) {
     std::string name, section;
     std::vector<std::string> places;
+    std::string at_file;  // (the first of them whole)
+    u32 at_line = 0;
     each(b, [&](const WireField& f) {
         if (f.num == 2) name = text(f);
         if (f.num == 4) section = text(f);
@@ -374,6 +380,7 @@ void read_rule(std::string_view b, std::vector<Advice>* out) {
                 if (g.num == 6) file = text(g);
             });
             if (kind != 1 || file.empty() || !line) return;
+            if (at_file.empty()) at_file = file, at_line = static_cast<u32>(line);
             std::string l = file.substr(file.find_last_of("/\\") + 1) + ":" + std::to_string(line) + (tip.empty() ? "" : " " + tip);
             if (std::ranges::find(places, l) == places.end() && places.size() < 8) places.push_back(std::move(l));
         }
@@ -417,6 +424,7 @@ void read_rule(std::string_view b, std::vector<Advice>* out) {
             out->push_back(std::move(a));
         });
     });
+    for (size_t i = first; i < out->size(); ++i) (*out)[i].note.file = at_file, (*out)[i].note.line = at_line;
     if (out->size() > first)
         for (std::string& p : places) (*out)[first].note.text.push_back(std::move(p));
 }
@@ -432,9 +440,9 @@ std::string dims(std::string_view b) {
 // The four kinds of result, whose fields are numbered each in its own way.
 struct Shape {
     const char* what;
-    u32 metrics, sections, rules, name, full, grid, block;
+    u32 metrics, sections, rules, name, full, grid, block, mangled;
 };
-constexpr Shape kKernel{"Kernel", 13, 17, 19, 6, 7, 10, 11}, kRange{"Range", 4, 7, 20, 0, 0, 0, 0}, kCmdlist{"Command list", 4, 7, 21, 18, 0, 0, 0}, kGraph{"Graph", 4, 7, 22, 0, 0, 0, 0};
+constexpr Shape kKernel{"Kernel", 13, 17, 19, 6, 7, 10, 11, 5}, kRange{"Range", 4, 7, 20, 0, 0, 0, 0, 0}, kCmdlist{"Command list", 4, 7, 21, 18, 0, 0, 0, 0}, kGraph{"Graph", 4, 7, 22, 0, 0, 0, 0, 0};
 
 Result read_result(std::string_view b, const Shape& sh, const std::vector<std::string>& strings, size_t nth) {
     Result r;
@@ -442,27 +450,28 @@ Result read_result(std::string_view b, const Shape& sh, const std::vector<std::s
     each(b, [&](const WireField& f) {
         if (sh.name && f.num == sh.name) r.name = text(f);
         if (sh.full && f.num == sh.full) r.full = text(f);
+        if (sh.mangled && f.num == sh.mangled) r.mangled = text(f);
         if (sh.grid && f.num == sh.grid) grid = dims(f.bytes);
         if (sh.block && f.num == sh.block) block = dims(f.bytes);
-        // ProfileMetricResult: NameId 1, MetricValue 2, MetricValueList 3 (each
-        // value 1: CorrelationId 1, ElementValue 2, each a value).
+        // ProfileMetricResult: NameId 1, MetricValue 2, MetricValueList 3 (each:
+        // CorrelationId 1 and ElementValue 2, both such values).
         if (f.num != sh.metrics) return;
         std::string name;
         Value v;
+        std::vector<std::pair<u64, double>> at;  // (its instances' addresses, where they are numbers)
         each(f.bytes, [&](const WireField& g) {
             if (g.num == 1 && g.v < strings.size()) name = strings[g.v];
             if (g.num == 2) read_value(g.bytes, &v);
-            if (g.num == 3)
-                each(g.bytes, [&](const WireField& e) {
-                    if (e.num != 1) return;
-                    Value of, is;
-                    each(e.bytes, [&](const WireField& x) {
-                        if (x.num == 1) read_value(x.bytes, &of);
-                        if (x.num == 2) read_value(x.bytes, &is);
-                    });
-                    v.instances.emplace_back(!of.words.empty() ? of.words : std::isfinite(of.number) ? number_text(of.number) : std::to_string(v.instances.size()), is.number);
-                });
+            if (g.num != 3) return;
+            Value of, is;
+            each(g.bytes, [&](const WireField& x) {
+                if (x.num == 1) read_value(x.bytes, &of);
+                if (x.num == 2) read_value(x.bytes, &is);
+            });
+            if (of.number >= 0 && of.number < 9e15) at.emplace_back(static_cast<u64>(of.number), is.number);
+            v.instances.emplace_back(!of.words.empty() ? of.words : std::isfinite(of.number) ? number_text(of.number) : std::to_string(v.instances.size()), is.number);
         });
+        if (!at.empty() && ncu_by_line(name)) r.by_pc[name] = std::move(at);
         if (!name.empty()) r.values[name] = std::move(v);
     });
     if (r.full.empty()) r.full = r.name;
@@ -545,7 +554,10 @@ bool read_report(std::string_view b, std::stop_token stop, Report* out, std::str
         });
         if (cut || size > b.size() - at) return *why = "the report is cut short", false;
         const size_t end = at + size;
-        for (u64 i = 0; i < count[0] && !cut; ++i) piece(end);
+        for (u64 i = 0; i < count[0] && !cut; ++i)
+            each(piece(end), [&](const WireField& f) {  // SourceData: Binary 4
+                if (f.num == 4) out->programs.push_back(f.bytes);
+            });
         const Shape* const shapes[] = {&kKernel, &kRange, &kCmdlist, &kGraph};
         for (int k = 0; k < 4; ++k)
             for (u64 i = 0; i < count[k + 1] && !cut; ++i) {
@@ -692,6 +704,7 @@ public:
         return blocks_[id] = static_cast<u32>(names_.size() - 1);
     }
     bool has(u32 block, const std::string& name) const { return seen_.contains(std::to_string(block) + "\n" + name); }
+    const std::string& number_of(u32 block) const { return numbers_[block]; }
     const std::string* block_of(const std::string& id) const {
         const auto it = blocks_.find(id);
         return it == blocks_.end() ? nullptr : &numbers_[it->second];
@@ -887,6 +900,7 @@ std::string ncu_plain(std::string_view s) {
 std::string ncu_unit(std::string_view m) {
     auto has = [&](std::string_view w) { return m.find(w) != std::string_view::npos; };
     if (has("pct_of_peak") || has(".pct") || m.ends_with("_pct") || has("hit_rate")) return "%";
+    if (m.ends_with(".ratio")) return "";
     if (has("time_duration")) return "ns";
     const bool second = has(".per_second");
     if (has("cycles_elapsed") || has("cycles_active")) return second ? "Hz" : has(".per_") ? "" : "cycles";
@@ -911,7 +925,7 @@ std::unique_ptr<ComputeModel> ncu_load(std::string_view bytes, const std::string
 
     auto m = std::make_unique<ComputeModel>();
     m->tool_name = rep.provider.empty() ? "Nsight Compute" : rep.provider;
-    m->tool = rep.version, m->runtime.clear();
+    m->tool = rep.version.substr(0, rep.version.find(" (")), m->runtime.clear();
     m->workload = rep.program.empty() ? name : rep.program.substr(rep.program.find_last_of("/\\") + 1);
     m->gpu = rep.gpu;
 
@@ -988,12 +1002,14 @@ std::unique_ptr<ComputeModel> ncu_load(std::string_view bytes, const std::string
         }
         for (const Advice& a : r.advice) mk.block(a.section.empty() ? "advice" : a.section, a.section.empty() ? "Advice" : a.section);
     }
+    const u32 by_line = mk.block("\nlines", "Source lines");  // (a kernel's own, as notes of theirs, below)
     // Every metric by its own name, those of no section among them.
     const u32 raw = mk.block("\nraw", "Every metric");
     for (size_t i = 0; i < rep.results.size(); ++i) {
         std::vector<const std::string*> names;
         for (const auto& [n, v] : rep.results[i].values)
-            if (!n.starts_with("breakdown:")) names.push_back(&n);
+            if (!n.starts_with("breakdown:") && !n.starts_with("group:")) names  // (lists of others)
+               .push_back(&n);
         std::ranges::sort(names, {}, [](const std::string* s) -> const std::string& { return *s; });
         for (const std::string* n : names) {
             const Value& v = rep.results[i].values.at(*n);
@@ -1002,6 +1018,22 @@ std::unique_ptr<ComputeModel> ncu_load(std::string_view bytes, const std::string
         }
     }
     mk.finish(order);
+
+    // The lines of the source the kernel spent its time at.
+    for (size_t i = 0; i < order.size(); ++i) {
+        const Result& r = rep.results[order[i]];
+        const auto code = r.values.find("launch__function_pcs");
+        if (r.mangled.empty() || r.by_pc.empty() || code == r.values.end() || !(code->second.number > 0)) continue;
+        for (const std::string_view program : rep.programs) {
+            const NcuLines lines = ncu_lines(program, r.mangled);
+            if (lines.rows.empty()) continue;
+            for (ComputeNote& n : ncu_source_notes(r.by_pc, static_cast<u64>(code->second.number), lines)) {
+                n.block_no = mk.number_of(by_line);
+                mk.made[i]->notes.push_back(std::move(n));
+            }
+            break;
+        }
+    }
 
     // The advice, with its kernel's values.
     for (size_t i = 0; i < order.size(); ++i)

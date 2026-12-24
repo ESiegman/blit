@@ -51,6 +51,7 @@ struct TableFeature::Tables final : TableTabs::Host {
         });
     }
     void go_to(const std::string& path, u32 line, u32 col) override { feature.docs_.go_to(path, line, col); }
+    void go_to_recorded(const std::string& from, const std::string& file, u32 line) override { feature.go_to_recorded(from, file, line); }
     bool source_of(u64 doc, const std::string& cell) override { return feature.views_.report_cell_source(doc, cell); }
     void compute_compare(u64 doc, const std::string& path, std::shared_ptr<const ComputeModel> m) override { feature.compute_compare(doc, path, std::move(m)); }
     std::function<std::string()> python_for(const std::string& full) override { return feature.views_.python_for_reader(parent_of(full)); }
@@ -387,7 +388,7 @@ bool TableFeature::mouse_motion(const SDL_MouseMotionEvent& m) {
     return false;  // (the pointer's shape and the rest still follow it)
 }
 
-bool TableFeature::busy() const { return tables_ && tables_->tabs.busy(views(false)); }
+bool TableFeature::busy() const { return going_ || (tables_ && tables_->tabs.busy(views(false))); }
 
 // (The tests: the first table tab in front, else the first behind.)
 std::string TableFeature::dump(std::string_view what) {
@@ -455,6 +456,29 @@ std::string workload_name(const std::string& folder) {
 }
 
 }  // namespace
+
+void TableFeature::go_to_recorded(const std::string& from, const std::string& file, u32 line) {
+    std::string host, path = from;
+    if (is_remote(from)) split_remote(from, &host, &path);
+    const std::string prefix = host.empty() ? std::string() : remote_prefix(host);
+    std::vector<std::string> tries;
+    if (file.starts_with('/')) tries.push_back(prefix + file);
+    std::string slashes = file;
+    std::ranges::replace(slashes, '\\', '/');
+    for (const std::string& dir : {prefix + path.substr(0, path.rfind('/')), workspace_.build_root()})
+        for (size_t at = slashes.starts_with('/') ? 1 : 0; !dir.empty(); ++at) {  // (each shorter end of its path)
+            tries.push_back(dir + "/" + slashes.substr(at));
+            if (at = slashes.find('/', at); at == std::string::npos) break;
+        }
+    going_ = true;
+    tasks_.job([this, tries, file, line](std::stop_token stop) -> std::function<void()> {
+        for (const std::string& t : tries) {
+            if (stop.stop_requested()) return {};
+            if (fs_kind(t) == 1) return [this, t, line] { going_ = false, docs_.go_to(t, line, 1); };
+        }
+        return [this, file] { going_ = false, status_.notify("The source is not here: " + file, 1); };
+    });
+}
 
 void TableFeature::compute_compare(u64 doc, const std::string& full, std::shared_ptr<const ComputeModel> m) {
     if (!m) return;

@@ -42,7 +42,8 @@ constexpr const char* kDot = " \xC2\xB7 ";
 constexpr const char* kTimes = "\xC3\x97";
 
 std::unique_ptr<SqlTable> ask(SqlDb& db, std::string_view sql, std::stop_token stop, bool* cut, std::string* why) {
-    return db.query(sql, kMost, stop, "trace", cut, why);
+    bool more = false;
+    return db.query(sql, kMost, stop, "trace", cut ? cut : &more, why);
 }
 
 i64 whole(const std::string& s) {

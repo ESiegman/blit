@@ -279,7 +279,10 @@ bool TraceView::follow() {
     if (f < 0) return false;
     const std::vector<u32> other = ix->flow(static_cast<u32>(f));
     if (other.empty()) return false;
-    select(other[0]);
+    // (The next of them in time, then round to the first: every rank's part of a collective is come by.)
+    const auto when = [&](u32 s) { return std::pair(ix->spans()[s].t0, s); };
+    const auto next = std::ranges::upper_bound(other, when(static_cast<u32>(f)), {}, when);
+    select(next == other.end() ? other[0] : *next);
     return true;
 }
 

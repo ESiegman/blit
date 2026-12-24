@@ -217,7 +217,7 @@ std::vector<u32> TraceIndex::flow(u32 span) const {
     const auto [a, b] = by_corr_.equal_range(spans_[span].corr);
     for (auto it = a; it != b; ++it)
         if (it->second != span) out.push_back(it->second);
-    std::ranges::sort(out, [&](u32 x, u32 y) { return spans_[x].t0 < spans_[y].t0; });
+    std::ranges::sort(out, [&](u32 x, u32 y) { return std::pair(spans_[x].t0, x) < std::pair(spans_[y].t0, y); });
     return out;
 }
 

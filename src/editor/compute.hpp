@@ -100,6 +100,8 @@ struct ComputeNote {
     enum Kind : u8 { kPlain, kGood, kWarning, kWrong, kAdvice } kind = kPlain;
     std::string block_no, title;
     std::vector<std::string> text;  // (its paragraphs; one that begins with spaces is laid out already)
+    std::string file;               // the place in the source it is about, where Enter goes ("" none)
+    u32 line = 0;
 };
 
 // Each metric's values, as named, in the order the database has them.
@@ -215,8 +217,9 @@ void compute_layout(ComputeView& v, TextBox& box, Font& font, u32 cols, u32 rows
 std::vector<std::string> compute_desc(const ComputeView& v, u32 width);
 
 struct ComputeAct {
-    enum Kind : u8 { kNotMine, kTook, kChoose, kTables, kCopy, kCompare } kind = kNotMine;  // (kCompare: "Compare with a workload…")
-    std::string text;  // kCopy's
+    enum Kind : u8 { kNotMine, kTook, kChoose, kTables, kCopy, kCompare, kSource } kind = kNotMine;  // (kCompare: "Compare with a workload…")
+    std::string text;  // kCopy's; kSource's file
+    u32 line = 0;      // (and its line)
 };
 ComputeAct compute_key(ComputeView& v, const SDL_KeyboardEvent& k);
 ComputeAct compute_click(ComputeView& v, u32 row, u32 clicks);

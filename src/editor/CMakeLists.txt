@@ -381,6 +381,7 @@ target_sources(blit PRIVATE
   mutation.cpp
   nbview.cpp
   ncureport.cpp
+  ncusource.cpp
   netlist.cpp
   ninjalog.cpp
   ninjaprogress.cpp
