@@ -145,6 +145,8 @@ may differ from it in a way the stand-in does not show.
 | Lines that lose precision | Herbgrind (Valgrind 3.15) and Verrou 2.7.0, on Linux x86-64 | Dec 2026 | The smaller root of a quadratic: the subtraction that cancels found by both, and the results it spoils led back to it and to the `sqrt` before it (`tests/precision` is these runs) |
 | Mutation testing | mutmut 3.10, a StrykerJS 9 report | Dec 2026 | Surviving mutants shown at their lines |
 | Every call on a timeline | uftrace 0.19's recordings, on Linux x86-64; a Fuchsia trace of Fuchsia's own (Perfetto's test data) | Dec 2026 | Every call, depth and time as `uftrace replay` gives them, C++ and C, PIE and not; a 1 GB recording read in 4 seconds. magic-trace's own files not yet: it needs a CPU with Intel PT, so its format is met as its writer's source writes it |
+| CPU counters, contended cache lines | LIKWID and perf 7.3 in a virtual machine without counters; perf's c2c reports of an x86-64 and an Arm program, made from written samples (`tests/c2c`) | Dec 2026 | Their lists, refusals and reports read, and the contended fields named. Never counted on a real CPU |
+| Memory nodes | Linux with one node | Dec 2026 | Each allocation's pages found on it, and what was never touched. A machine with several nodes was not tried |
 | CPU energy | perf 7.0, with and without permission | Dec 2026 | perf's output read (the machine's RAPL counter read 0, so no real figure yet) |
 
 Not yet tried with the real tool: Vivado and xsim, Questa and its WLF

@@ -682,31 +682,53 @@ void ProfileFeature::prof_insns() {
     });
 }
 
-void ProfileFeature::prof_stat() {
-    ProfUi& u = *profui_;
-    const std::string program = prof_program();
-    if (program.empty()) return status_.notify("Choose what the Profile tab runs first");
-    std::string host, there = program;
-    const bool remote = split_remote(program, &host, &there);
-#if defined(__APPLE__)
-    if (!remote) return status_.notify("perf stat is Linux's: a Mac has no perf (Instruments' counters are its own)");
-#endif
-    std::string cmd = "f=$(mktemp) && perf stat -j -o \"$f\" -- " + sh_word(there);
-    // (The arguments as the Record row gives them: a shell's words.)
-    if (!u.args.empty()) cmd += " " + u.args;
-    cmd += " >/dev/null 2>&1; cat \"$f\"; rm -f \"$f\"";
-    std::string dir = u.cwd.empty() ? (remote ? std::string() : parent_of(program)) : u.cwd;
-    if (remote && !dir.starts_with("ssh://")) dir = "ssh://" + host + (dir.empty() ? parent_of(there) : dir);
-    const std::string name = there.substr(there.find_last_of('/') + 1);
-    status_.notify("Counting " + name + "'s events (perf stat)\xE2\x80\xA6");
+std::string MeasureRun::command() const {
+    std::string s = env.empty() ? std::string() : "env ";
+    for (const std::string& e : env) s += sh_word(e) + " ";
+    return s + sh_word(there);
+}
+
+bool ProfileFeature::measure_run(MeasureRun* r) {
+    const ProfUi& u = *profui_;
+    r->program = prof_program();
+    if (r->program.empty()) return status_.notify("Choose what the Profile tab runs first"), false;
+    r->there = r->program;
+    const bool remote = split_remote(r->program, &r->host, &r->there);
+    r->name = r->there.substr(r->there.find_last_of('/') + 1);
+    r->args = u.args;
+    r->env = u.env;
+    r->dir = u.cwd.empty() ? (remote ? std::string() : parent_of(r->program)) : u.cwd;
+    if (remote && !r->dir.starts_with("ssh://")) r->dir = "ssh://" + r->host + (r->dir.empty() ? parent_of(r->there) : r->dir);
+    return true;
+}
+
+void ProfileFeature::measure(const std::string& doing, const std::string& what, std::function<std::function<void()>(std::stop_token)> work) {
+    status_.notify(doing);
     auto measuring = std::make_shared<std::stop_source>();
     profui_->measuring = measuring;
     perf_.profile_changed();
-    tasks_.job([this, cmd, dir, name, host, measuring](std::stop_token quit) -> std::function<void()> {
+    tasks_.job([this, what, measuring, work = std::move(work)](std::stop_token quit) -> std::function<void()> {
         std::stop_callback ends(quit, [measuring] { measuring->request_stop(); });  // (blit quitting: stopped too)
+        std::function<void()> then = work(measuring->get_token());
+        if (measure_ended(*measuring)) return [this, what] { status_.notify("Stopped " + what); };
+        return then;
+    });
+}
+
+void ProfileFeature::prof_stat() {
+    MeasureRun r;
+    if (!measure_run(&r)) return;
+#if defined(__APPLE__)
+    if (r.host.empty()) return status_.notify("perf stat is Linux's: a Mac has no perf (Instruments' counters are its own)");
+#endif
+    std::string cmd = "f=$(mktemp) && perf stat -j -o \"$f\" -- " + sh_word(r.there);
+    // (The arguments as the Record row gives them: a shell's words.)
+    if (!r.args.empty()) cmd += " " + r.args;
+    cmd += " >/dev/null 2>&1; cat \"$f\"; rm -f \"$f\"";
+    measure("Counting " + r.name + "'s events (perf stat)\xE2\x80\xA6", "counting " + r.name + "'s events", [this, cmd, dir = r.dir, name = r.name, host = r.host](std::stop_token stop) -> std::function<void()> {
         std::string out;
-        fs_run(dir, cmd, &out, 600'000, measuring->get_token());
-        if (measure_ended(*measuring)) return [this, name] { status_.notify("Stopped counting " + name + "'s events"); };
+        fs_run(dir, cmd, &out, 600'000, stop);
+        if (stop.stop_requested()) return {};
         const std::string tsv = perf_stat_tsv(out);
         if (tsv.empty()) {
             const std::string why = out.find("not found") != std::string::npos || out.empty() ? "perf is not installed" + (host.empty() ? std::string() : " on " + hop_label(host)) + ", or it counted nothing" : out.substr(0, out.find('\n'));
@@ -726,31 +748,20 @@ void ProfileFeature::prof_stat() {
 // groups (AMD's PipelineL1 and PipelineL2 on Zen 4 and 5; Intel's
 // TopdownL1 and TopdownL2), its shares a tree in a tab (topdown.hpp).
 void ProfileFeature::prof_topdown() {
-    ProfUi& u = *profui_;
-    const std::string program = prof_program();
-    if (program.empty()) return status_.notify("Choose what the Profile tab runs first");
-    std::string host, there = program;
-    const bool remote = split_remote(program, &host, &there);
+    MeasureRun r;
+    if (!measure_run(&r)) return;
 #if defined(__APPLE__)
-    if (!remote) return status_.notify("The top-down breakdown is perf's, Linux's: a Mac has no perf (Instruments' CPU Counters template is its own)");
+    if (r.host.empty()) return status_.notify("The top-down breakdown is perf's, Linux's: a Mac has no perf (Instruments' CPU Counters template is its own)");
 #endif
     // (The groups this CPU's perf knows, AMD's first; none: said.)
     std::string cmd = "g=; l=$(perf list metricgroups 2>/dev/null); case \"$l\" in *PipelineL1*) g=PipelineL1,PipelineL2 ;; *TopdownL1*) g=TopdownL1,TopdownL2 ;; esac; "
-                      "if [ -z \"$g\" ]; then echo 'blit: no top-down metrics'; exit 0; fi; f=$(mktemp) && perf stat -j -M \"$g\" -o \"$f\" -- " + sh_word(there);
-    if (!u.args.empty()) cmd += " " + u.args;
+                      "if [ -z \"$g\" ]; then echo 'blit: no top-down metrics'; exit 0; fi; f=$(mktemp) && perf stat -j -M \"$g\" -o \"$f\" -- " + sh_word(r.there);
+    if (!r.args.empty()) cmd += " " + r.args;
     cmd += " >/dev/null 2>&1; echo \"blit: groups $g\"; cat \"$f\"; rm -f \"$f\"";
-    std::string dir = u.cwd.empty() ? (remote ? std::string() : parent_of(program)) : u.cwd;
-    if (remote && !dir.starts_with("ssh://")) dir = "ssh://" + host + (dir.empty() ? parent_of(there) : dir);
-    const std::string name = there.substr(there.find_last_of('/') + 1);
-    status_.notify("Running " + name + " under perf stat for its top-down breakdown\xE2\x80\xA6");
-    auto measuring = std::make_shared<std::stop_source>();
-    profui_->measuring = measuring;
-    perf_.profile_changed();
-    tasks_.job([this, cmd, dir, name, host, measuring](std::stop_token quit) -> std::function<void()> {
-        std::stop_callback ends(quit, [measuring] { measuring->request_stop(); });  // (blit quitting: stopped too)
+    measure("Running " + r.name + " under perf stat for its top-down breakdown\xE2\x80\xA6", "the top-down breakdown of " + r.name, [this, cmd, dir = r.dir, name = r.name, host = r.host](std::stop_token stop) -> std::function<void()> {
         std::string out;
-        fs_run(dir, cmd, &out, 600'000, measuring->get_token());
-        if (measure_ended(*measuring)) return [this, name] { status_.notify("Stopped the top-down breakdown of " + name); };
+        fs_run(dir, cmd, &out, 600'000, stop);
+        if (stop.stop_requested()) return {};
         const std::string where = host.empty() ? std::string("this machine") : host;
         if (out.find("blit: no top-down metrics") != std::string::npos)
             return [this, where] { status_.notify("perf on " + where + " has no top-down metrics for its CPU (PipelineL1 on AMD Zen 4 and later, TopdownL1 on Intel)", 1); };
@@ -3115,29 +3126,19 @@ std::string ProfileFeature::prof_note(bool sum) {
 // counters, the machine idle for as long after, a page of joules, and the
 // change from the last measurement of the same program.
 void ProfileFeature::prof_energy() {
-    ProfUi& u = *profui_;
-    const std::string program = prof_program();
-    if (program.empty()) return status_.notify("Choose what the Profile tab runs first");
-    std::string host, there = program;
-    const bool remote = split_remote(program, &host, &there);
+    MeasureRun r;
+    if (!measure_run(&r)) return;
 #if defined(__APPLE__)
-    if (!remote) return status_.notify("RAPL's energy counters are read by Linux's perf: a Mac's are powermetrics', as root", 1);
+    if (r.host.empty()) return status_.notify("RAPL's energy counters are read by Linux's perf: a Mac's are powermetrics', as root", 1);
 #endif
     constexpr int kRuns = 5;
-    const std::string cmd = rapl_script(sh_word(there), u.args, kRuns);
-    std::string dir = u.cwd.empty() ? (remote ? std::string() : parent_of(program)) : u.cwd;
-    if (remote && !dir.starts_with("ssh://")) dir = "ssh://" + host + (dir.empty() ? parent_of(there) : dir);
-    const std::string name = there.substr(there.find_last_of('/') + 1);
-    const std::string last = cache_dir() + "/energy/" + std::to_string(std::hash<std::string>{}(program)) + ".json";
-    status_.notify("Measuring " + name + "'s energy (" + std::to_string(kRuns) + " runs, then idle as long)\xE2\x80\xA6");
-    auto measuring = std::make_shared<std::stop_source>();
-    profui_->measuring = measuring;
-    perf_.profile_changed();
-    tasks_.job([this, cmd, dir, name, last, measuring](std::stop_token quit) -> std::function<void()> {
-        std::stop_callback ends(quit, [measuring] { measuring->request_stop(); });  // (blit quitting: stopped too)
+    const std::string cmd = rapl_script(sh_word(r.there), r.args, kRuns);
+    const std::string last = cache_dir() + "/energy/" + std::to_string(std::hash<std::string>{}(r.program)) + ".json";
+    const std::string doing = "Measuring " + r.name + "'s energy (" + std::to_string(kRuns) + " runs, then idle as long)\xE2\x80\xA6";
+    measure(doing, "measuring " + r.name + "'s energy", [this, cmd, dir = r.dir, name = r.name, last, doing](std::stop_token stop) -> std::function<void()> {
         std::string out, before_text, err;
-        fs_run(dir, cmd, &out, 1'800'000, measuring->get_token());
-        if (measure_ended(*measuring)) return [this, name] { status_.notify("Stopped measuring " + name + "'s energy"); };
+        fs_run(dir, cmd, &out, 1'800'000, stop);
+        if (stop.stop_requested()) return {};
         const RaplMeasure m = rapl_output(out);
         fs_read(last, &before_text, 1u << 20);
         const RaplRun before = rapl_perf_json(before_text);
@@ -3149,8 +3150,8 @@ void ProfileFeature::prof_energy() {
             if (a != std::string::npos) (void)fs_write(last, out.substr(a + 10, b == std::string::npos ? std::string::npos : b - a - 10), &err);
         }
         const std::string why = rapl_why(m);
-        return [this, md, name, why] {
-            status_.unnotify("Measuring " + name + "'s energy (" + std::to_string(kRuns) + " runs, then idle as long)\xE2\x80\xA6");
+        return [this, md, name, why, doing] {
+            status_.unnotify(doing);
             panels_.open_page("Energy: " + name, md);
             if (!why.empty()) status_.notify("Energy: " + why, 1);
         };

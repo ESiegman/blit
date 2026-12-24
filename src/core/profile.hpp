@@ -204,6 +204,10 @@ std::unordered_map<u64, AllocPlace> alloc_places(std::string_view text);
 // it named); the system's own images left out. (missing: that the one to
 // name them with is not installed.)
 std::unordered_map<u64, AllocName> addresses_named(std::string_view text, std::string* missing);
+// Whether a frame is the allocator's own (malloc, operator new, a standard library's allocator).
+bool allocator_frame(std::string_view name);
+// The sampler itself, written out where a program can be given it (LD_PRELOAD): its path, or "" and why.
+std::string alloc_library(std::string* err);
 
 // The two profilers' output read into a profile (prefix: put before every
 // source path, "ssh://host" for one recorded on another machine).

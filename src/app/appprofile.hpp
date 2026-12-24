@@ -20,9 +20,23 @@
 #include "viewaccess.hpp"
 #include "workspace.hpp"
 
+#include <functional>
+#include <stop_token>
+#include <string>
+#include <vector>
+
 namespace blit {
 
 struct ProfileFunc;  // (profile.hpp)
+
+// What the Profile tab runs, for a measurement (another feature's too: appcounters.cpp).
+struct MeasureRun {
+    std::string program, there;    // as the tab has it; its path on its machine
+    std::string host, name, args;  // (host "": this machine; args: a shell's words)
+    std::string dir;               // where it runs, for fs_run
+    std::vector<std::string> env;  // "NAME=value"
+    std::string command() const;   // the shell's words that start it, its environment set
+};
 
 class ProfileFeature {
 public:
@@ -48,6 +62,12 @@ public:
     void prof_attach(i64 pid, const std::string& name);
     void prof_python(const std::string& kind);  // a Python program's lines timed ("lines"), its calls traced ("calls"), the objects it keeps ("objects")
     void prof_stat();  // "Count the Profile tab's program's events (perf stat)"
+    // What the Profile tab runs; false, and said, where nothing is chosen.
+    bool measure_run(MeasureRun* r);
+    // `work` done on a worker as the tab's measurement, which its Stop ends
+    // (the token given); `doing` said while it is. What it gives back runs
+    // on the main thread, unless it was stopped ("Stopped " + `what`).
+    void measure(const std::string& doing, const std::string& what, std::function<std::function<void()>(std::stop_token)> work);
     void prof_energy();  // "Measure the Profile tab's program's energy (RAPL)"
     void prof_insns();  // "Show the profiled function's instructions by cost" (I)
     void prof_compare_pick();

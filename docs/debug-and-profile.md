@@ -1210,6 +1210,83 @@ table, each with its share and a bar, the second level under the first,
 and says which first-level one is largest. A CPU perf has neither for is
 said to have none.
 
+#### Counters by the group
+
+"Count the Profile tab's program by a group of CPU counters (LIKWID,
+perf)…" (`\pg`, Linux) lists the groups of counters that LIKWID and perf
+have for the machine's CPU, each with what it is about: memory bandwidth,
+floating point, branches, TLBs and so on. Type to narrow the list, and
+Enter runs the program under the one chosen. The page has the group's
+metrics, then its events. LIKWID counts every CPU, so a rate, a volume or
+an energy is added up over them, with the least and the most that one CPU
+had; a ratio is their mean. Which groups there are is the tools' own
+knowledge of the CPU (Intel's, AMD's, Arm's and others'). An event the CPU
+does not count, or that the kernel did not allow, is named at the page's
+end, and a tool that is not installed is named under the list.
+
+#### The CPU's roofline
+
+"Place the Profile tab's program on the CPU's roofline" (`\pR`, Linux)
+draws the program among the limits of its machine: how many operations it
+does a second against how many it does for each byte it moves. The flat
+lines are the most the CPU can compute, with vectors and without; the
+slanted ones are the bandwidths of L1, L2, L3 and memory. The program has a
+point for each level its data was counted at. A point near a slanted line
+waits for that memory; one near the flat line is as fast as the arithmetic
+allows.
+
+- **The limits are measured.** blit builds a small C program there with the
+  machine's own compiler (`$CC`, else `cc`, `gcc` or `clang`) and runs it
+  with as many threads as the program kept busy. They are kept for the next
+  time; "Measure the CPU's roofline ceilings again" (`\pH`) measures them
+  anew. With no compiler there the program's numbers are still shown, with
+  no limits to compare them with.
+- **The program is counted by perf**, with the events that this CPU has:
+  Intel's, AMD's Zen 3 to 5 and Arm's each count operations and bytes under
+  names of their own. LIKWID's groups count what perf cannot. The tab
+  "Roofline numbers" has every number, the events it came from, what each
+  is known to leave out, and what this CPU does not count at all.
+- **Memory** is counted at the memory controllers where perf may count the
+  whole machine (`kernel.perf_event_paranoid` at 0 or lower), and then
+  includes what other programs moved. Otherwise it is what the cores
+  fetched, without what was written back.
+
+#### Cache lines that threads take from each other
+
+"Show the cache lines the Profile tab's program's threads contend for
+(perf c2c)" (`\pF`, Linux) runs the program under `perf c2c`, which
+samples loads that found their line changed in another core's cache. The
+page lists those lines, the most waited for first. For each it shows the
+struct's fields that lie on it, who reads and writes each one, and at which
+source lines. The fields are marked in their struct too: `waited for 310
+times in this run: on one cache line with tail, which consume() writes`.
+"Hide the contended cache lines' marks" (`\pj`) takes the marks away.
+
+Which field an address is comes from the program's debug information, so
+build it with `-g`. A global variable is known by its address. For an
+allocated struct blit takes the type whose fields best fit the offsets and
+sizes that were read and written, then the types that the code there
+names. Where two types still fit alike, the page names both.
+
+The CPU must be able to sample memory accesses: Intel's can, AMD's with
+IBS, Arm's with SPE. Virtual machines often cannot; the page then says so.
+To find such fields without running anything, see
+[Fields threads share a cache line on](c-cpp.md#fields-threads-share-a-cache-line-on).
+
+#### Which memory each allocation landed on
+
+On a machine with several memory nodes, a page lands on the node of the
+thread that first writes to it, not of the one that allocated it. "Show
+which memory node each allocation of the Profile tab's program lands on"
+(`\pP`, Linux, programs on this machine) runs the program with blit's
+allocation sampler in it and asks the kernel, while it runs, where the
+pages of each sampled block are. The page has the machine's nodes with
+their CPUs and distances, then a row for each line that allocated: how
+much, which nodes it landed on, how much landed away from the thread that
+allocated it, and how much was never touched. Below are the moves: when
+pages went from one node to another, and whether the kernel's own balancing
+was on. On a machine with one node it still shows what was never touched.
+
 #### OpenMP
 
 "Show the profile's OpenMP regions" (`\pO`) reads the CPU

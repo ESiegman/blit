@@ -109,7 +109,7 @@ DOMAINS = {
     # A program, library, object file, archive, firmware image or linker map
     # read into one model (an adapter for each format: binelf, binmacho,
     # binarchive, binimage) and looked into, a tab for each question.
-    "binary": """binfile binelf binmacho binarchive binimage bininspect bintabs binhex binsymbols binsizes bincode
+    "binary": """linecontend binfile binelf binmacho binarchive binimage bininspect bintabs binhex binsymbols binsizes bincode
         binbreak bindebug debuginfo debugshare debugsplit dwarfwords
         objcode coroframe vtables excost cxxobject appcxxlayout
         bincompare binabi binabigail binabicc binabicommit binabitab bincontents binchecks binparts fwtree
@@ -152,7 +152,7 @@ DOMAINS = {
         cxxexpand cxxexpandclang cxxexpandgcc cxxshape conceptfail appexpand appconcept""",
     "gpu": """gpucode gpuamd gpumetal gpunvidia gpuspirv gpukit gpusample gpuwaves hipify isa asm asmtab compute ncureport ncusource memchart triton slurm appgpu
         appgpukit appisa appasm appmca appmachine appslurm appvalidusage""",
-    "perf": """profnames importtime coz pgo profread pyrun topdown tfevents rapl omniprobe benchres slowbuild cmdbench cmdbenchrun appcmdbench appcoz apppgo
+    "perf": """profnames countergroups cpuroof cpuroofbench memplace importtime coz pgo profread pyrun topdown tfevents rapl omniprobe benchres slowbuild cmdbench cmdbenchrun appcmdbench appcoz apppgo
         appprofile apptrace appsystrace appomniprobe appbenchres appslowbuild""",
     "python": """pydeps pyasync pyenvcheck typecheck pyimportgraph pyimports pyvalue cython variants apppyasync
         apppyconsole apppyenv apppyimports apppython apppytools appcython appvariant""",
@@ -189,7 +189,7 @@ DOMAINS = {
     "compilers": "compdefs compdefs_tablegen compdefs_gccmd compdefsask appcompdefs",
     # The Build tab and the runs of tasks (builds.cpp), and C and C++'s,
     # CMake's and the compilers' features.
-    "runs": "builds appartifacts appcmake appcxxtools appcxxmodules appclang appcpp appruns appspeed",
+    "runs": "builds appartifacts appcmake appcxxtools appcxxmodules appclang appcpp appruns appspeed appcounters",
     "scripts": "luavalues luabuffer luapack scripthooks scriptstore folderopts panelplots luadebug scripttrace appplugin appplugins linecache luamarks scriptdoc appscriptdocs appscriptmarks appscriptdebug",
     "lsp": "refactorplan headermove signatures signatureedit cacheshare apprefactor appsigsync applsp appsnippet snippet postfix appspell spell appnumber appdoccomment docstub appencoding appexits symbolfilter usekind",
     # The editor's own tools, beside App's core: the studio frame, Vim's
@@ -219,7 +219,7 @@ FEATURE_USES = {
     "data": "", "ir": "", "traces": "", "build": "", "devices": "", "terminal": "", "python": "", "binary": "",
     "requests": "", "embedded": "python binary", "views": "python", "fpga": "embedded", "debug": "python embedded views", "perf": "python", "matlab": "",
     "notebook": "python matlab", "tests": "python fpga matlab", "forge": "", "git": "forge",
-    "notes": "", "docs": "python notebook git notes", "pages": "docs notes", "remote": "views", "setup": "python", "runs": "tests",
+    "notes": "", "docs": "python notebook git notes", "pages": "docs notes", "remote": "views", "setup": "python", "runs": "tests perf",
     "compilers": "", "rules": "", "gpu": "runs", "lsp": "python embedded fpga notebook docs remote runs gpu", "editor": "python lsp",
     "scripts": "debug tests docs remote editor",
 }

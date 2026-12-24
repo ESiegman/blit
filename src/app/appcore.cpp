@@ -86,6 +86,7 @@
 #include "appcallorder.hpp"
 #include "appomniprobe.hpp"
 #include "appcmdbench.hpp"
+#include "appcounters.hpp"
 #include "appcoz.hpp"
 #include "applibfuzz.hpp"
 #include "appsyntaxdiff.hpp"
@@ -2503,6 +2504,7 @@ struct App::Features {
     SyntaxDiffFeature syntax_diff{core, core, core, core, core};
     LibFuzzFeature libfuzz{core, core, core, core, core};
     CozFeature coz{core, core, core, core};
+    CountersFeature counters{core, core, core, core, core, core, profiling, speed};
     OmniprobeFeature omniprobe{core, core, core, core};
     CallOrderFeature call_order{core, core, core, core, core};
     PyConsoleFeature py_vars{core, core, core, core, core, core, core};
@@ -2770,6 +2772,7 @@ MatlabCheckupFeature& App::matlab_checkup() { return features().matlab_checkup; 
 SyntaxDiffFeature& App::syntax_diff() { return features().syntax_diff; }
 LibFuzzFeature& App::libfuzz() { return features().libfuzz; }
 CozFeature& App::coz() { return features().coz; }
+CountersFeature& App::counters() { return features().counters; }
 OmniprobeFeature& App::omniprobe() { return features().omniprobe; }
 CallOrderFeature& App::call_order() { return features().call_order; }
 PyConsoleFeature& App::py_vars() { return features().py_vars; }
