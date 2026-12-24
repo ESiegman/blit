@@ -44,6 +44,7 @@ public:
     void saved(const std::string& path);
     // The folder's index (null, and why said, if it has none).
     NotesIndex* index();
+    NotesIndex* index_there();  // (the same, nothing said)
 
     // "Open the notes": the Notes window brought to the front, or started;
     // `path` (a note's; "" none) opened in it. In the Notes window itself,

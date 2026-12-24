@@ -87,6 +87,7 @@ add_executable(blit
   apppicturelink.cpp
   appsigsync.cpp
   appdocs.cpp
+  appdocsearch.cpp
   appdocsets.cpp
   appedit.cpp
   appeditorconfig.cpp

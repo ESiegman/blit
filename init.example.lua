@@ -325,6 +325,7 @@
 -- blit.opt.search.vendor_read_only = true  -- vendored and generated files open read only (Allow editing this file lets you change one)
 -- blit.opt.compiler.builds = {}    -- builds of LLVM or GCC kept away from their source, for their definition files' generated code and their test suites (lit, DejaGnu): { "~/build/llvm" }
 -- blit.opt.docs.pdfs = {}          -- folders of PDFs (datasheets, manuals) for the document library: { "~/Documents/Datasheets", "docs/vendor" }
+-- blit.opt.docs.search_without = {} -- what Search the documentation starts without: { "docsets", "man pages", "pdfs", "project", "notes" }
 -- blit.opt.docs.packs = ""          -- the CMSIS-Pack index's address, for a mirror; "": Arm's (www.keil.com/pack/index.pidx)
 
 ---------------------------------------------------------------- notes

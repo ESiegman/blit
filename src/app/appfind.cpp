@@ -3481,7 +3481,11 @@ void App::find_layout(int w, int h, FrameDesc& fd) {
 
         // The footer: where, on the left; as many of the keys as fit, on the right.
         const u32 foot = rows - 1;
-        const std::vector<Hint> shown = fit_hints(hints, cols, font);
+        // (A question needs its room more than the keys do: the last of them make way where that shows it whole.)
+        std::vector<Hint> shown = fit_hints(hints, cols, font);
+        if (where_ink.ink == ink::kAccentStrong.ink || where_ink.ink == ink::kWarning.ink)
+            if (const u32 whole = width_of(where); whole <= cols)
+                while (!shown.empty() && whole + hints_width(shown, font) + 3 > cols) shown.pop_back();
         const u32 hw = hints_width(shown, font);
         const u32 left = hw == 0 ? cols : cols > hw + 3 ? cols - hw - 3 : 0;
         if (!where.empty() && left >= 8) put(box, font, foot, 0, fit_text(where, left, (names || text) && narrowed.empty() && where_ink.ink == ink::kMuted.ink), where_ink);

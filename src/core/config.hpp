@@ -394,6 +394,7 @@ struct Config {
     std::vector<std::string> docs_hosts;  // more hosts whose pages open in the Docs tab (appdocs.cpp has the built-in ones)
     std::string docs_packs;  // the index of CMSIS-Packs (apppacks.cpp): empty, Arm's (www.keil.com/pack/index.pidx)
     std::vector<std::string> docs_pdfs;  // the document library's folders (doclib.hpp): each setting's added (a relative one the working folder's)
+    std::vector<std::string> docs_search_without;  // the sources "Search the documentation" starts without, as it names them (docsearch.hpp)
     std::vector<std::string> docs_sphinx;  // "package=base address" of Sphinx documentation with an objects.inv (more than the built-in ones)
     std::string notes_folder = "~/Notes";  // where the notes are (notesindex.hpp): "~/" the home folder's
     std::string docs_devdocs;  // where DevDocs is (its docs.json and its sets' files under it); empty: DevDocs' own

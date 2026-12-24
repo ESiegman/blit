@@ -64,6 +64,8 @@ void LibraryFeature::sync(bool again) {
 
 bool LibraryFeature::busy() const { return library_ && library_->busy(); }
 
+std::string LibraryFeature::database() const { return library_ && !library_->folders().empty() ? cache_dir() + "/docs/library.db" : std::string(); }
+
 // "Search the document library…": its pages with every word typed (the
 // best first, each with its words in their place); with nothing typed, its
 // documents. One chosen opens at its page, the words found there.

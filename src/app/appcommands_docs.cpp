@@ -13,6 +13,7 @@
 #include "apparraycmp.hpp"
 #include "appdevdocs.hpp"
 #include "appdocs.hpp"
+#include "appdocsearch.hpp"
 #include "appdocsets.hpp"
 #include "appimage.hpp"
 #include "appjson.hpp"
@@ -34,7 +35,7 @@ namespace blit {
 
 BLIT_COMMANDS(Docs, 1500) {
     cmds.own("Go to page\xE2\x80\xA6", {}, [this] { pdfs().page_ask(); }).needs |= kNeedPdf;
-    cmds.own("Search the documentation\xE2\x80\xA6", {}, [this] { docs().search(); });
+    cmds.own("Search the documentation\xE2\x80\xA6", {}, [this] { doc_search().search(); });
     cmds.own("Search the document library\xE2\x80\xA6", {}, [this] { doc_library().search(); });
     cmds.own("Find in notes\xE2\x80\xA6", {}, [this] { notes().find(); });
     cmds.own("Open the notes", {}, [this] { notes().open(); });

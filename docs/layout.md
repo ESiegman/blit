@@ -333,6 +333,8 @@ the editor (blit), but App: the engines, models and views its features use, the 
 - `doc.hpp`: A document: what a tab holds (its text and editor, syntax, folds, git's view of it, and the view of its own a tab may draw over the text area).
 - `doclib.cpp, doclib.hpp`: The document library (milestone 12)
 - `docpdf.cpp, docpdf.hpp`: A Markdown document set on pages, as a PDF (docpdf.cpp)
+- `docsearch.cpp, docsearch.hpp`: "Search the documentation" as text in and rows out
+- `docsources.cpp, docsources.hpp`: Where "Search the documentation" looks (docsearch.hpp says how what is found is told apart and listed)
 - `docstub.cpp, docstub.hpp`: Documentation comments written from a function's signature
 - `dtfind.cpp, dtfind.hpp`: The devicetrees of a folder, and one read
 - `dtpinrules.cpp`: How each pin controller writes a pin in a devicetree (dtpins.hpp), as data, and the reading of its JSON, a project's .blit/pins.json too.
@@ -839,6 +841,7 @@ the editor (blit): App and its features (app*.cpp, one file per feature), and ma
 - `appdiskuse.cpp, appdiskuse.hpp`: "Show the disk use" (appdiskuse.cpp)
 - `appdoccomment.cpp, appdoccomment.hpp`: "Document the function (Doxygen, docstring or help block)" (appdoccomment.cpp)
 - `appdocs.cpp, appdocs.hpp`: The Docs tab (appdocs.cpp)
+- `appdocsearch.cpp, appdocsearch.hpp`: "Search the documentation…" (appdocsearch.cpp, over docsearch.hpp and docsources.hpp)
 - `appdocsets.cpp, appdocsets.hpp`: Dash docsets and Zeal's, searched and opened in the Docs tab
 - `appdoctor.cpp, appdoctor.hpp`: "Show the toolchains and PATH" (appdoctor.cpp)
 - `appdrawer.cpp`: The drawer: a tool (the terminal, Problems, Runs, any of the side panel's tabs that a split's tab can show) called up in a box over the text, and sent away a...

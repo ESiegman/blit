@@ -25,6 +25,7 @@
 #include "apprefactor.hpp"
 #include "apphistory.hpp"
 #include "appdocs.hpp"
+#include "appdocsearch.hpp"
 #include "appdiag.hpp"
 #include "apppdf.hpp"
 #include "appmachine.hpp"
@@ -1494,10 +1495,7 @@ struct App::Lent final : AppCore {
     bool library_link(const std::string& url) override { return app.doc_library().link(url); }
     bool devdocs_open(const std::string& slug, const std::string& path) override { return app.dev_docs().open(slug, path); }
     bool devdocs_lookup(const std::vector<std::string>& slugs, const std::string& name) override { return app.dev_docs().lookup(slugs, name); }
-    void devdocs_entries(std::vector<std::string>* items, std::vector<std::pair<std::string, std::string>>* where) override { app.dev_docs().entries(items, where); }
-    bool docset_open(size_t set, const std::string& path) override { return app.docset_pages().open(set, path); }
     bool docset_lookup(const std::string& name) override { return app.docset_pages().lookup(name); }
-    void docset_entries(std::vector<std::string>* items, std::vector<std::pair<size_t, std::string>>* where) override { app.docset_pages().entries(items, where); }
     bool nb_help_value(Doc& d, const std::string& expr) override { return app.notebooks().help_value(d, expr); }
     void find_live_items(const std::string& prompt, std::function<void(const std::string&)> typed, std::function<void(int)> chose) override {
         app.find_live_items(prompt, std::move(typed), std::move(chose));
@@ -2340,6 +2338,7 @@ struct App::Features {
     RefactorFeature refactors{core, core, core, core, core, core, core, core, core, core};
     HistoryFeature local_history{core, core, core, core, core, core, core, core, core};
     DocsFeature docs_tab{core, core, core, core, core, core, core, core, core, core};
+    DocSearchFeature doc_searches{docs_tab, dev_docs, docset_pages, doc_library, notes, core, core, core, core, core};
     DiagFeature self_diag{core, core, core, core, core, core, core};
     SerialFeature serial_mon{core, core, core, core, core, core, core, core, core, core, core};
     FirmwareFeature firmware{core, core, core, core, core, core, core};
@@ -2604,6 +2603,7 @@ App::DebugGone::~DebugGone() {
 }
 HistoryFeature& App::history() { return features().local_history; }
 DocsFeature& App::docs() { return features().docs_tab; }
+DocSearchFeature& App::doc_search() { return features().doc_searches; }
 DiagFeature& App::diag() { return features().self_diag; }
 
 App::ViewsGone::~ViewsGone() {
@@ -2660,6 +2660,7 @@ bool App::feature_busy(std::string_view which) const {
     if (which == "dired") return features_->dired.busy();
     if (which == "refactor") return features_->refactors.busy();
     if (which == "signatures") return features_->signatures.busy();
+    if (which == "documentation") return features_->doc_searches.busy();
     if (which == "man page") return features_->docs_tab.busy();
     if (which == "devdocs") return features_->dev_docs.busy();
     if (which == "dialogs") return features_->desktop.dialogs_busy();

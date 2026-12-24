@@ -167,8 +167,8 @@ DOMAINS = {
     # The notes folder: a note's Markdown read, the index over every note.
     "notes": "notefiles noteembed notelinks notemd notesdb notesindex notetasks notetemplate appnotes appnotelinks appnotetasks",
     # A document (Markdown, a note) written: its citations, pictures put into
-    # it, its pages as a PDF.
-    "pages": """bibtex citations picturelink docpdf pdfwrite appexport
+    # it, its pages as a PDF; every kind of documentation searched at once.
+    "pages": """bibtex citations picturelink docpdf docsearch docsources pdfwrite appdocsearch appexport
         apppicturelink""",
     # The tabs that show data of every kind (a table of any source, a
     # picture, a PDF, a folder's disk use) and the features that open them.
@@ -204,7 +204,7 @@ LOGIC_USES = {
     "compilers": "", "gpu": "data build ir", "perf": "data build gpu", "python": "", "debug": "build devices gpu python",
     "notebook": "data build", "matlab": "data", "tests": "git build", "fpga": "data build tests devices git",
     "remote": "devices fpga", "terminal": "traces build devices matlab remote git", "forge": "", "docs": "", "notes": "data",
-    "pages": "data notes", "views": "data gpu", "setup": "matlab fpga", "runs": "build devices fpga terminal",
+    "pages": "data docs notes", "views": "data gpu", "setup": "matlab fpga", "runs": "build devices fpga terminal",
     "lsp": "", "scripts": "data build tests setup lsp", "editor": "terminal",
 }
 FEATURE_USES = {

@@ -81,6 +81,15 @@ NotesIndex* NotesFeature::index() {
         status_.notify("There is no notes folder " + named + " yet: a first note makes it (New note\xE2\x80\xA6), or name another with notes.folder in Settings", 1);
         return nullptr;
     }
+    return index_there();
+}
+
+NotesIndex* NotesFeature::index_there() {
+    const std::string at = folder();
+    if (at.empty() || wrong_folder(at) || fs_kind(at) != 2) {
+        index_.reset();
+        return nullptr;
+    }
     if (!index_ || index_->folder() != at) {
         index_.reset();
         waiting_ = 0;

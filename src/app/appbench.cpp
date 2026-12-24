@@ -124,6 +124,7 @@
 #include "appcompare.hpp"
 #include "appactions.hpp"
 #include "appsim.hpp"
+#include "appdocsearch.hpp"
 #include "appdocsets.hpp"
 #include "applog.hpp"
 #include "appprobe.hpp"
@@ -2398,6 +2399,8 @@ void App::run_script(const char* script) {
             std::fprintf(stderr, "%s\n", picture_frames(std::atoi(arg.c_str())).c_str());
         } else if (verb == "pdfwait") {  // the PDFs read, and their pages on show drawn (20 s at most)
             pdfs().wait();
+        } else if (verb == "docsearchdump") {  // "Search the documentation": how long its first answers to what was typed took to be found, and listed
+            std::fprintf(stderr, "%s\n", doc_search().dump().c_str());
         } else if (verb == "librarywait") {  // the document library's folders read into its index (60 s at most)
             if (!settle_until([&] { return !doc_library().busy(); }, 60'000)) std::fprintf(stderr, "librarywait: %s\n", doc_library().dump("status").c_str());
         } else if (verb == "packwait") {  // a CMSIS-Pack's fetch done, and the library read again (120 s at most)

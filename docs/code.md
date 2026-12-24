@@ -191,11 +191,8 @@ made); on a Mac, every folder under it.
   With no server to answer (or nothing from it), `K` looks the word up by
   the file's language: C's and C++'s in the man pages' sections 3 then 2,
   a shell script's or a Makefile's in 1 then 8, Python's (its dotted name)
-  with `pydoc` and the project's Python. **Search the documentation…**
-  lists every man page there (the files in the folders man looks in) to
-  choose from, after the DevDocs sets' and docsets' entries (below): with
-  a C or C++ file in front, sections 3, 2 and 1 first; otherwise 1 and 8;
-  names that do not start with a letter (`4ccconv(1)`) last.
+  with `pydoc` and the project's Python. ([Search the documentation…](#documentation-searched-all-at-once)
+  finds a page among them all.)
 - **Web pages in the Docs tab**: a documentation page's HTML is read into
   it (blit's HTML reader, on lexbor): the page's main part (its sidebar,
   navigation, header, footer and scripts left out), its headings, code
@@ -218,7 +215,8 @@ made); on a Mac, every folder under it.
 - **DevDocs**: **Download a DevDocs set…** lists DevDocs' sets (its
   `docs.json`) and downloads the one chosen into blit's cache (only then:
   nothing is fetched otherwise). From then on, with no network, its
-  entries are in "Search the documentation", `K` in C and C++ finds a
+  entries are among
+  [Search the documentation](#documentation-searched-all-at-once)'s, `K` in C and C++ finds a
   name (`std::vector`, `printf`) in its C and C++ sets before the man
   pages, and its pages, links and all, are read from it. `blit.opt.docs.devdocs`
   names another place to fetch from (a mirror).
@@ -226,6 +224,54 @@ made); on a Mac, every folder under it.
   typed, through an inner call's `)` and onto the next line of an argument
   list; it closes when the server says the cursor has left the call.
   Option+Up and Option+Down (Alt on Linux) go through the overloads.
+
+### Documentation searched all at once
+
+**Search the documentation…** (`\sh`) looks in every kind of documentation
+there is here, as you type, and lists what it finds as one list, the best
+first. The right of each row says where it is from:
+
+| | Source | What is searched |
+|---|---|---|
+| 1 | docsets | the names in the DevDocs sets downloaded ("Download a DevDocs set…") and in Dash's and Zeal's [docsets](files.md#docsets) |
+| 2 | man pages | the names of those on the machine the file in front is on |
+| 3 | PDFs | every page of [the document library](files.md#the-document-library), and its documents' names |
+| 4 | project | the open folder's own documents (and those of the folders added beside it), by section: Markdown, reStructuredText, AsciiDoc, Org, Textile and wiki files, text files, a README or INSTALL with no ending |
+| 5 | notes | every line of [your notes](notes.md), with their `tag:` and `path:` |
+
+- **Every word typed must be there**, in any order and in either case. A
+  name may be found anywhere in it (`print` finds `fprintf(3)`), and a
+  word of its set or its kind counts too (`vector c++`). In a text, each word is the start of a
+  word (in the PDFs and the notes, the last one is, and those before it are whole).
+- **The best first**: a name that is what was typed (`printf(3)`), then one
+  whose last part is (`std::vector` for `vector`), a heading that is, a
+  document's or a heading's name with the words in it, then the texts with
+  all of them. Later answers of one source count for less, so that a
+  hundred names that start with the word do not hide the page about it.
+  Of equals, the front file's language decides: C and C++ have man
+  sections 3, 2 and 1 first, anything else 1 and 8, and a docset of the
+  file's own language comes before the others. Documents in vendored
+  folders (`blit.opt.search.vendor`) come after the project's own.
+- **A source left out**: Option and its number (Alt on Linux) leaves one
+  out, and brings it back; the bottom of the box says which are in and how
+  many answers each has. It stays so until blit quits.
+  `blit.opt.docs.search_without` in Settings names those to start without:
+
+  ```lua
+  blit.opt.docs.search_without = { "notes", "man pages" }
+  ```
+- **One chosen opens** in the Docs tab (a docset's page, a man page), at
+  the PDF's page with the longest word found there, or at the line of the
+  document or the note.
+
+Each source is read in the background and kept, and answers by itself: the
+first answers do not wait for the rest ("…" beside a source means it is
+still being read). What has changed is read again each time the box is
+opened. On another machine, the man pages and the project's documents are
+that machine's; the docsets, PDFs and notes are this one's. Of a project,
+at most 5,000 documents and 64 MB of them are searched, none larger than
+1 MB; blit says when there are more. With nothing typed, the list has the
+first few things of each source.
 
 ### Going to definitions and references
 

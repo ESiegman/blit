@@ -148,7 +148,6 @@ DocLibrary::~DocLibrary() {
         cv_.notify_all();
         thread_.join();
     }
-    sqlite3_close(reader_);
 }
 
 void DocLibrary::set_folders(std::vector<std::string> folders) {
@@ -269,10 +268,20 @@ void DocLibrary::index(std::stop_token stop, const std::vector<std::string>& fol
     doing_.clear();
 }
 
-sqlite3* DocLibrary::reader() const {
-    if (!reader_ && !db_path_.empty() && fs_kind(db_path_) == 1) reader_ = open_db(db_path_, false);
-    return reader_;
+DocLibraryReader::~DocLibraryReader() { sqlite3_close(db_); }
+
+sqlite3* DocLibraryReader::db() const {
+    if (!db_ && !db_path_.empty() && fs_kind(db_path_) == 1) db_ = open_db(db_path_, false);
+    return db_;
 }
+
+const DocLibraryReader& DocLibrary::reader() const {
+    if (!reader_) reader_ = std::make_unique<DocLibraryReader>(db_path_);
+    return *reader_;
+}
+
+std::vector<DocLibrary::Doc> DocLibrary::docs() const { return reader().docs(); }
+std::vector<DocLibrary::Hit> DocLibrary::search(const std::string& words, size_t most) const { return reader().search(words, most); }
 
 std::string DocLibrary::status() const {
     std::string out;
@@ -282,7 +291,7 @@ std::string DocLibrary::status() const {
     }
     if (out.empty()) {
         i64 docs = 0, pages = 0;
-        Stmt q(reader(), "SELECT count(*), coalesce(sum(npages), 0) FROM docs");
+        Stmt q(reader().db(), "SELECT count(*), coalesce(sum(npages), 0) FROM docs");
         if (q.row()) docs = q.coln(0), pages = q.coln(1);
         out = std::to_string(docs) + (docs == 1 ? " document, " : " documents, ") + std::to_string(pages) + (pages == 1 ? " page" : " pages");
     }
@@ -291,9 +300,9 @@ std::string DocLibrary::status() const {
     return out;
 }
 
-std::vector<DocLibrary::Doc> DocLibrary::docs() const {
-    std::vector<Doc> out;
-    Stmt q(reader(), "SELECT path, name, npages FROM docs WHERE npages > 0 ORDER BY name COLLATE NOCASE");
+std::vector<DocLibrary::Doc> DocLibraryReader::docs() const {
+    std::vector<DocLibrary::Doc> out;
+    Stmt q(db(), "SELECT path, name, npages FROM docs WHERE npages > 0 ORDER BY name COLLATE NOCASE");
     while (q.row()) out.push_back({q.col(0), q.col(1), static_cast<int>(q.coln(2))});
     return out;
 }
@@ -310,16 +319,16 @@ std::string DocLibrary::path_of(const std::string& id) const {
     return best;
 }
 
-std::vector<DocLibrary::Hit> DocLibrary::search(const std::string& words, size_t most) const {
-    std::vector<Hit> out;
+std::vector<DocLibrary::Hit> DocLibraryReader::search(const std::string& words, size_t most) const {
+    std::vector<DocLibrary::Hit> out;
     const std::string q = query_of(words, true);
     if (q.empty()) return out;
-    Stmt s(reader(), "SELECT d.path, d.name, p.page, snippet(pages, 0, '\x02', '\x03', '\xE2\x80\xA6', 12) FROM pages p JOIN docs d ON d.id = p.doc "
+    Stmt s(db(), "SELECT d.path, d.name, p.page, snippet(pages, 0, '\x02', '\x03', '\xE2\x80\xA6', 12) FROM pages p JOIN docs d ON d.id = p.doc "
                      "WHERE pages MATCH ? ORDER BY rank LIMIT ?");
     if (!s) return out;
     s.text(1, q).num(2, static_cast<i64>(most));
     while (s.row()) {
-        Hit h{s.col(0), s.col(1), static_cast<int>(s.coln(2)), s.col(3)};
+        DocLibrary::Hit h{s.col(0), s.col(1), static_cast<int>(s.coln(2)), s.col(3)};
         for (char& c : h.snippet)
             if (c == '\n' || c == '\r' || c == '\t') c = ' ';
         // (The match near the start, a few words before it: a row cut at its
@@ -341,7 +350,7 @@ std::vector<DocLibrary::Hit> DocLibrary::search(const std::string& words, size_t
 std::vector<DocLibrary::Hit> DocLibrary::name(const std::string& word, size_t most) const {
     std::vector<Hit> out;
     if (word.empty() || word.find('"') != std::string::npos) return out;
-    Stmt s(reader(), "SELECT d.path, d.name, p.page, p.text, rank FROM pages p JOIN docs d ON d.id = p.doc WHERE pages MATCH ? ORDER BY rank LIMIT 200");
+    Stmt s(reader().db(), "SELECT d.path, d.name, p.page, p.text, rank FROM pages p JOIN docs d ON d.id = p.doc WHERE pages MATCH ? ORDER BY rank LIMIT 200");
     if (!s) return out;
     s.text(1, "\"" + word + "\"");
     struct Scored {

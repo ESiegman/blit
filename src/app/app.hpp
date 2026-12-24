@@ -243,6 +243,7 @@ class DiredFeature;
 class RefactorFeature;
 class HistoryFeature;
 class DocsFeature;
+class DocSearchFeature;
 class DiagFeature;
 class SerialFeature;
 class FirmwareFeature;
@@ -2159,6 +2160,7 @@ private:
     RefactorFeature& refactors();
     HistoryFeature& history();
     DocsFeature& docs();
+    DocSearchFeature& doc_search();
     DiagFeature& diag();
     SerialFeature& serial_mon();
     FirmwareFeature& firmware();

@@ -27,6 +27,8 @@ struct sqlite3;
 
 namespace blit {
 
+class DocLibraryReader;
+
 class DocLibrary {
 public:
     explicit DocLibrary(std::string db_path);  // (empty: none, nothing kept)
@@ -68,7 +70,7 @@ public:
 private:
     void run(std::stop_token stop);
     void index(std::stop_token stop, const std::vector<std::string>& folders);
-    sqlite3* reader() const;
+    const DocLibraryReader& reader() const;
 
     std::string db_path_;
     std::vector<std::string> folders_;
@@ -79,8 +81,26 @@ private:
     std::atomic<bool> busy_{false};
     mutable std::mutex status_mu_;
     std::string doing_, failed_;
-    mutable sqlite3* reader_ = nullptr;
+    mutable std::unique_ptr<DocLibraryReader> reader_;
     std::jthread thread_;
+};
+
+// The library's index read, by one thread at a time (the main one's is
+// DocLibrary's; "Search the documentation" has one on a worker). There is
+// nothing in it until its file is there.
+class DocLibraryReader {
+public:
+    explicit DocLibraryReader(std::string db_path) : db_path_(std::move(db_path)) {}
+    ~DocLibraryReader();
+    DocLibraryReader(const DocLibraryReader&) = delete;
+    DocLibraryReader& operator=(const DocLibraryReader&) = delete;
+    std::vector<DocLibrary::Doc> docs() const;
+    std::vector<DocLibrary::Hit> search(const std::string& words, size_t most) const;
+    sqlite3* db() const;  // (null: it is not there yet)
+
+private:
+    std::string db_path_;
+    mutable sqlite3* db_ = nullptr;
 };
 
 }  // namespace blit

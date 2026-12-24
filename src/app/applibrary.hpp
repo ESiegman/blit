@@ -26,8 +26,12 @@ public:
     bool busy() const;
     std::string dump(const std::string& what);
 
-private:
+    // A document at a page (from 0), `find` ("" nothing) looked for there.
     void open(const std::string& path, int page, const std::string& find);
+    // Its index's file ("": no folders are named, there is no library).
+    std::string database() const;
+
+private:
     BufferAccess& docs_;
     PanelHost& panels_;
     Status& status_;

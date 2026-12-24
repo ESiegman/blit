@@ -330,7 +330,7 @@ std::shared_ptr<const DocText> doc_text(std::string path, std::string text, int 
                         if (levels.find(c) == std::string::npos) levels += c;
                         heading(static_cast<int>(levels.find(c)) + 1, title, n - 1, before_at);
                     }
-                } else if ((c == '=' || (c == '-' && title.find('|') == std::string_view::npos && !title.starts_with("- "))) && line[0] != ' ' && d->sections.back().line + 1 != n) {
+                } else if ((c == '=' || (c == '-' && title.find('|') == std::string_view::npos && !title.starts_with("- "))) && line[0] != ' ' && (d->sections.size() == 1 || d->sections.back().line + 1 != n)) {
                     heading(c == '=' ? 1 : 2, title, n - 1, before_at);
                 }
             }
@@ -442,7 +442,10 @@ void doc_text_find(const DocText& d, const DocWords& w, std::vector<DocHit>* out
     if (found.size() > 3) found.resize(3);
     for (const auto& [score, s] : found) {
         DocHit h = hit(score);
-        const size_t at = best_line(s->from, s->to, &h);
+        // (Its text's line rather than its heading's, which the row says anyway.)
+        const size_t body = s->heading.empty() ? s->from : std::min(d.lower.find('\n', s->from), s->to);
+        const bool in_body = std::ranges::any_of(w.words, [&](const std::string& x) { return word_at(std::string_view(d.lower).substr(0, s->to), x, body) != std::string_view::npos; });
+        const size_t at = best_line(in_body ? body : s->from, s->to, &h);
         const u32 line = s->line + static_cast<u32>(std::count(d.text.begin() + static_cast<std::ptrdiff_t>(s->from), d.text.begin() + static_cast<std::ptrdiff_t>(at), '\n'));
         if (score > kDocNamed - 100) h.about = s->heading, h.col = 0;
         else if (!s->heading.empty() && line != s->line) h.about = s->heading.substr(s->own) + kUnder + h.about;
