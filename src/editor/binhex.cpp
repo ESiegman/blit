@@ -40,7 +40,8 @@ public:
         const u32 was = section_;
         whole_ = false, run_ = {}, run_bytes_ = {};
         switch (g.what) {
-            case BinGoal::kNothing: break;
+            case BinGoal::kNothing:
+            case BinGoal::kPiece: break;
             case BinGoal::kWhole:
                 if (!f.bytes) break;
                 whole_ = true, at(g.addr, g.len);
