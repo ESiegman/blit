@@ -22,6 +22,7 @@
 #include "appjson.hpp"
 #include "appmarkdown.hpp"
 #include "appreport.hpp"
+#include "apppcap.hpp"
 #include "apptable.hpp"
 #include "diagramlang.hpp"
 #include "imagetabs.hpp"
@@ -123,6 +124,7 @@ void App::preview_back() {
 bool App::preview_key(const SDL_KeyboardEvent& k) {
     if (k.key != SDLK_ESCAPE || !pane_->doc || !pane_->doc->over || (k.mod & (SDL_KMOD_CTRL | SDL_KMOD_ALT | SDL_KMOD_GUI | SDL_KMOD_SHIFT))) return false;
     if (cfg_.modal && (vim_->mode() != Vim::kNormal || vim_->pending() || !vim_->showcmd().empty())) return false;
+    if (pane_->doc->pcap && captures().key(k)) return true;  // (its fields or bytes: back to its packets)
     if (pane_->doc->table && tables().key(k)) return true;  // (a cell being edited, a filter typed)
     if (pane_->doc->diagram && sys_canvas().key(k)) return true;  // (a block chosen: let go of first)
     preview_back();

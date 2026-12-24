@@ -1300,6 +1300,15 @@ std::vector<Leaf> leader_tree() {
     cmd("xc", "dismiss messages", "Dismiss the messages");
     cmd("xo", "press message's button", "Press the message's button");
     cmd("xw", "work under way", "Show the work under way");
+    group("xk", "packet capture");
+    cmd("xko", "open\xE2\x80\xA6", "Open a packet capture\xE2\x80\xA6");
+    cmd("xkf", "filter\xE2\x80\xA6", "Filter the packets\xE2\x80\xA6");
+    cmd("xka", "every packet", "Show every packet");
+    cmd("xks", "follow conversation", "Follow the packet's conversation");
+    cmd("xkS", "follow as bytes", "Follow the packet's conversation as bytes");
+    cmd("xkg", "go to packet\xE2\x80\xA6", "Go to a packet\xE2\x80\xA6");
+    cmd("xkt", "times another way", "Show the packets' times another way");
+    cmd("xkr", "read again", "Read the capture again");
 
     group("p", "profile");
     cmd("pr", "record", "Record a profile of the Profile tab's program");

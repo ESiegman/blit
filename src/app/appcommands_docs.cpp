@@ -26,6 +26,7 @@
 #include "appregexengines.hpp"
 #include "apppanel.hpp"
 #include "appmarkdown.hpp"
+#include "apppcap.hpp"
 #include "apppdf.hpp"
 #include "appreport.hpp"
 #include "appscriptdocs.hpp"
@@ -88,6 +89,18 @@ BLIT_COMMANDS(Data, 1550) {
     cmds.own("Show the array's chunks and compression", {}, [this] { tables().array_details(); }).needs |= kNeedArrays;
     cmds.own("Compare the picture with another\xE2\x80\xA6", {}, [this] { images().compare_pick(); }).needs |= kNeedPicture;
     cmds.own("Compare two arrays\xE2\x80\xA6", {}, [this] { array_cmp().compare_ask(); });
+}
+
+// A packet capture, and its packets (apppcap.cpp).
+BLIT_COMMANDS(Captures, 1560) {
+    cmds.own("Open a packet capture\xE2\x80\xA6", {}, [this] { captures().open_ask(); });
+    cmds.own("Filter the packets\xE2\x80\xA6", {}, [this] { captures().filter(); }).needs |= kNeedCapture;
+    cmds.own("Show every packet", {}, [this] { captures().every_packet(); }).needs |= kNeedCapture;
+    cmds.own("Follow the packet's conversation", {}, [this] { captures().follow(false); }).needs |= kNeedCapture;
+    cmds.own("Follow the packet's conversation as bytes", {}, [this] { captures().follow(true); }).needs |= kNeedCapture;
+    cmds.own("Go to a packet\xE2\x80\xA6", {}, [this] { captures().go_ask(); }).needs |= kNeedCapture;
+    cmds.own("Show the packets' times another way", {}, [this] { captures().times(); }).needs |= kNeedCapture;
+    cmds.own("Read the capture again", {}, [this] { captures().again(); }).needs |= kNeedCapture;
 }
 
 // The Notes window's Tasks tab: the notes' tasks, what is overdue first (appnotetasks.cpp).
