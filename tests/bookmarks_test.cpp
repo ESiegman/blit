@@ -2,6 +2,9 @@
 // changed (moved, changed in its place, one of several that say the same,
 // gone), a place followed through edits (its line taken out and put back),
 // the rows they are listed in, and their table in blit's own state.db.
+#include <unistd.h>
+
+#include <algorithm>
 #include <cstdio>
 #include <cstdlib>
 #include <filesystem>
@@ -62,10 +65,10 @@ struct Edited {
         at.at = static_cast<u64>(l[line - 1].data() - text.data()) + std::min(l[line - 1].find_first_not_of(" \t"), l[line - 1].size());
     }
     u64 start_of(u64 p) const { return p ? text.rfind('\n', p - 1) + 1 : 0; }  // (npos + 1: 0)
-    u64 end_of(u64 p) const { return std::min(text.find('\n', p), text.size()); }
+    u64 end_of(u64 p) const { return static_cast<u64>(std::min(text.find('\n', p), text.size())); }
     Edited& edit(const std::string& take, const std::string& with, size_t after = 0) {
         const u64 from = text.find(take, after), to = from + take.size(), ls = start_of(at.at), le = end_of(at.at);
-        bookmark_before(&at, from, take.size(), ls, le, std::min(text.find_first_not_of(" \t", ls), le));
+        bookmark_before(&at, from, take.size(), ls, le, std::min(static_cast<u64>(text.find_first_not_of(" \t", ls)), le));
         text.replace(from, take.size(), with);
         const u64 end = from + with.size(), put_at = start_of(from);
         bookmark_after(&at, from, to, end, std::string_view(text).substr(put_at, end_of(end) - put_at), put_at, says);
