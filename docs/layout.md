@@ -317,6 +317,11 @@ the editor (blit), but App: the engines, models and views its features use, the 
 - `conread.cpp`: Constraint files read into what constraints.hpp keeps
 - `constraints.cpp, constraints.hpp`: An FPGA design's constraints, linked to what they are of
 - `containers.cpp, containers.hpp`: What docker and podman say of their containers, read (appcontainers.cpp asks and shows it)
+- `contractcheck.cpp`: The files of a project put together (contracts.hpp)
+- `contractexpr.cpp, contractexpr.hpp`: A condition of a function's contract, worked out for the constants a call gives it
+- `contractparts.hpp`: What contractread.cpp and contractcheck.cpp share (contracts.hpp)
+- `contractread.cpp`: A file's functions, variables and what is said of them, for contracts.hpp
+- `contracts.cpp, contracts.hpp`: What the functions of a C or C++ project ask of whoever calls them, and the calls that don't keep to it
 - `coredumps.cpp, coredumps.hpp`: The cores systemd keeps, as coredumpctl lists them (appcpp.cpp offers to debug one).
 - `corereg.cpp, corereg.hpp`: A board's core, decoded (milestone 18)
 - `coretrace.cpp, coretrace.hpp`: A processor's instructions as a simulation's dump shows them (docs/hdl.md, "Custom instructions" and "Interrupt latency")
@@ -776,6 +781,7 @@ the editor (blit), but App: the engines, models and views its features use, the 
 - `textscan.cpp, textscan.hpp`: What a file's text is like as it opens, found in one pass over its bytes (fed in pieces, as a piece tree gives them)
 - `texttransform.cpp, texttransform.hpp`: Text made into other text
 - `tfevents.cpp, tfevents.hpp`: TensorBoard's logs read without TensorFlow
+- `threadcalls.cpp, threadcalls.hpp`: The calls that begin threads, tasks and interrupt handlers, and those that take and let go of locks, in C and C++ code of any library
 - `timebus.cpp, timebus.hpp`: The time-axis bus (G1)
 - `timingcheck.cpp, timingcheck.hpp`: A WaveDrom timing diagram read as data (WaveJSON: wavedrom.cpp draws it), and its named constraints checked against the waves.
 - `timinglog.cpp, timinglog.hpp`: Setup and hold violations out of a timing simulation's log, and where in a dump each one is (the wave tab marks them: wavetabs.cpp).
@@ -904,6 +910,7 @@ the editor (blit): App and its features (app*.cpp, one file per feature), and ma
 - `appconfigsync.cpp, appconfigsync.hpp`: Whether blit's configuration is committed and pushed, in the status bar (appconfigsync.cpp; git.config_status)
 - `appcontainer.cpp, appcontainer.hpp`: "Open in the dev container" and "Rebuild the dev container" (appcontainer.cpp)
 - `appcontainers.cpp, appcontainers.hpp`: "Show the containers" (appcontainers.cpp)
+- `appcontracts.cpp, appcontracts.hpp`: What the project's functions ask of their callers, and the calls that break it (appcontracts.cpp)
 - `appcore.cpp, appcore.hpp`: AppCore: the part of the App a feature talks to, made of interfaces, each in a header of its own and each of one domain
 - `appcosim.cpp, appcosim.hpp`: Firmware against the simulated design (appcosim.cpp, cosim.hpp)
 - `appcoz.cpp, appcoz.hpp`: "Profile with Coz: which lines would speed the program up (causal profiling)…" and "Open a Coz profile…" (appcoz.cpp)

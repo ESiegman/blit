@@ -19,6 +19,7 @@
 #include "apppasses.hpp"
 #include "appexpand.hpp"
 #include "appconcept.hpp"
+#include "appcontracts.hpp"
 #include "appclang.hpp"
 #include "appcmake.hpp"
 #include "appcompdefs.hpp"
@@ -182,6 +183,8 @@ BLIT_COMMANDS(Cpp, 710) {
     cmds.own("Check the code against its rules (semgrep, ast-grep)", {}, [this] { rule_checks().check_rules(); });
     cmds.own("Check the code against CERT C and C++", {}, [this] { rule_checks().check_cert(true); });
     cmds.own("Check this file against CERT C and C++", {}, [this] { rule_checks().check_cert(false); });
+    cmds.own("Show the contracts and thread rules", {}, [this] { contracts().show(false); });
+    cmds.own("Show this file's contracts and thread rules", {}, [this] { contracts().show(true); });
     cmds.own("Waive the rule's finding\xE2\x80\xA6", {}, [this] { rule_checks().waive(); });
     cmds.own("Read the build's times\xE2\x80\xA6", {}, [this] { cpp_depth().build_times_pick(); });
     cmds.own("Find what makes the build slow", {}, [this] { slow_builds().show(); });

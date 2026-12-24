@@ -6,6 +6,8 @@
 #include <set>
 #include <tuple>
 
+#include "threadcalls.hpp"
+
 namespace blit {
 
 namespace {
@@ -93,52 +95,6 @@ size_t match_close(const std::vector<Tok>& v, size_t open) {  // (the bracket th
     }
     return v.size();
 }
-
-const std::set<std::string, std::less<>> kIrqOff = {"__disable_irq", "taskENTER_CRITICAL", "taskENTER_CRITICAL_FROM_ISR", "taskENTER_CRITICAL_ISR", "portENTER_CRITICAL",
-                                                    "portENTER_CRITICAL_ISR", "portENTER_CRITICAL_SAFE", "taskDISABLE_INTERRUPTS", "portDISABLE_INTERRUPTS", "vPortEnterCritical",
-                                                    "save_and_disable_interrupts", "critical_section_enter_blocking", "spin_lock_blocking", "noInterrupts", "__disable_interrupt",
-                                                    "irq_lock", "portSET_INTERRUPT_MASK_FROM_ISR", "taskDISABLE_INTERRUPTS_FROM_ISR", "chSysLock", "osKernelLock"};
-const std::set<std::string, std::less<>> kIrqOn = {"__enable_irq", "taskEXIT_CRITICAL", "taskEXIT_CRITICAL_FROM_ISR", "taskEXIT_CRITICAL_ISR", "portEXIT_CRITICAL",
-                                                   "portEXIT_CRITICAL_ISR", "portEXIT_CRITICAL_SAFE", "taskENABLE_INTERRUPTS", "portENABLE_INTERRUPTS", "vPortExitCritical",
-                                                   "restore_interrupts", "restore_interrupts_from_disabled", "critical_section_exit", "spin_unlock", "interrupts", "__enable_interrupt",
-                                                   "irq_unlock", "portCLEAR_INTERRUPT_MASK_FROM_ISR", "chSysUnlock", "osKernelUnlock"};
-const std::set<std::string, std::less<>> kLock = {"xSemaphoreTake", "xSemaphoreTakeRecursive", "osMutexAcquire", "osMutexWait", "pthread_mutex_lock", "k_mutex_lock", "mutex_enter_blocking",
-                                                  "vTaskSuspendAll", "osSemaphoreAcquire", "recursive_mutex_enter_blocking", "chMtxLock"};
-const std::set<std::string, std::less<>> kUnlock = {"xSemaphoreGive", "xSemaphoreGiveRecursive", "osMutexRelease", "pthread_mutex_unlock", "k_mutex_unlock", "mutex_exit",
-                                                    "xTaskResumeAll", "osSemaphoreRelease", "recursive_mutex_exit", "chMtxUnlock"};
-// Calls that make a function an entry point: which argument (from 0) it is, and as what.
-struct Registrar {
-    const char* call;
-    int arg;
-    IrqEntry::Kind kind;
-};
-constexpr Registrar kRegistrars[] = {
-    {"xTaskCreate", 0, IrqEntry::kTask},
-    {"xTaskCreateStatic", 0, IrqEntry::kTask},
-    {"xTaskCreatePinnedToCore", 0, IrqEntry::kTask},
-    {"xTaskCreateStaticPinnedToCore", 0, IrqEntry::kTask},
-    {"xTaskCreateRestricted", 0, IrqEntry::kTask},
-    {"osThreadNew", 0, IrqEntry::kTask},
-    {"osThreadCreate", 0, IrqEntry::kTask},
-    {"k_thread_create", 3, IrqEntry::kTask},
-    {"pthread_create", 2, IrqEntry::kTask},
-    {"multicore_launch_core1", 0, IrqEntry::kTask},
-    {"xTimerCreate", 4, IrqEntry::kTask},  // (the timer service task runs it)
-    {"irq_set_exclusive_handler", 1, IrqEntry::kIsr},
-    {"irq_add_shared_handler", 1, IrqEntry::kIsr},
-    {"gpio_set_irq_enabled_with_callback", 3, IrqEntry::kIsr},
-    {"gpio_set_irq_callback", 0, IrqEntry::kIsr},
-    {"gpio_add_raw_irq_handler", 1, IrqEntry::kIsr},
-    {"add_repeating_timer_ms", 1, IrqEntry::kIsr},
-    {"add_repeating_timer_us", 1, IrqEntry::kIsr},
-    {"add_alarm_in_ms", 1, IrqEntry::kIsr},
-    {"add_alarm_in_us", 1, IrqEntry::kIsr},
-    {"gpio_isr_handler_add", 1, IrqEntry::kIsr},
-    {"esp_intr_alloc", 2, IrqEntry::kIsr},
-    {"attachInterrupt", 1, IrqEntry::kIsr},
-    {"NVIC_SetVector", 1, IrqEntry::kIsr},
-    {"IRQ_CONNECT", 3, IrqEntry::kIsr},
-};
 
 struct Access {
     std::string global;
@@ -289,23 +245,23 @@ void read_body(Function* fn, const std::vector<Tok>& b, const std::set<std::stri
         const bool member = i > 0 && (b[i - 1].s == "." || b[i - 1].s == "->" || b[i - 1].s == "::");
         if (member) continue;
         if (called) {
-            if (kIrqOff.contains(t.s)) ++off;
-            else if (kIrqOn.contains(t.s)) off = std::max(0, off - 1);
-            else if (kLock.contains(t.s)) ++locked;
-            else if (kUnlock.contains(t.s)) locked = std::max(0, locked - 1);
+            const LockCall* const l = lock_call(t.s);
+            if (l && l->kind == LockCall::kIrqOff) ++off;
+            else if (l && l->kind == LockCall::kIrqOn) off = std::max(0, off - 1);
+            else if (l && (l->kind == LockCall::kTake || l->kind == LockCall::kTakeShared)) ++locked;
+            else if (l && l->kind == LockCall::kRelease) locked = std::max(0, locked - 1);
             else if (!kNotNames.contains(t.s)) fn->calls.push_back({t.s, off > 0, locked > 0, t.line});
             // A registration: the function named in its argument.
-            for (const Registrar& r : kRegistrars) {
-                if (t.s != r.call) continue;
+            if (const ThreadStart* const r = thread_start(t.s); r && !r->declares) {
                 const size_t close = match_close(b, i + 1);
                 int arg = 0, depth = 0;
                 for (size_t k = i + 2; k < close && k < b.size(); ++k) {
                     if (b[k].s == "(" || b[k].s == "[" || b[k].s == "{") ++depth;
                     else if (b[k].s == ")" || b[k].s == "]" || b[k].s == "}") --depth;
                     else if (depth == 0 && b[k].s == ",") ++arg;
-                    else if (depth == 0 && arg == r.arg && b[k].ident && b[k].s != "void") {  // ((the first name: a cast's type is before it, rarely))
-                        registered->push_back({b[k].s, {static_cast<int>(t.line), r.kind}});
-                        registered_at->push_back({b[k].s, std::string(r.call) + " at " + fn->path + ":" + std::to_string(t.line)});
+                    else if (depth == 0 && arg == static_cast<int>(r->argument) && b[k].ident && b[k].s != "void") {  // ((the first name: a cast's type is before it, rarely))
+                        registered->push_back({b[k].s, {static_cast<int>(t.line), r->kind == ThreadStart::kInterrupt ? IrqEntry::kIsr : IrqEntry::kTask}});
+                        registered_at->push_back({b[k].s, std::string(r->name) + " at " + fn->path + ":" + std::to_string(t.line)});
                         break;
                     }
                 }
@@ -379,10 +335,10 @@ IrqReport irq_share(const std::vector<IrqFile>& files) {
         add_entry(name, it->second.second, why);
     }
     for (const Function& fn : fns) {
-        if (fn.name.ends_with("_IRQHandler") || (fn.name.ends_with("_Handler") && fn.name != "Default_Handler") || fn.name.ends_with("_ISR") || fn.name.ends_with("_isr") || fn.name.starts_with("isr_"))
-            add_entry(fn.name, IrqEntry::kIsr, "an interrupt handler's name");
+        const bool hal = fn.name.starts_with("HAL_");
+        if (interrupt_name(fn.name) && !hal) add_entry(fn.name, IrqEntry::kIsr, "an interrupt handler's name");
         else if (fn.interrupt_attr) add_entry(fn.name, IrqEntry::kIsr, "marked as an interrupt");
-        else if (fn.name.starts_with("HAL_") && fn.name.ends_with("Callback")) add_entry(fn.name, IrqEntry::kIsr, "a HAL callback, called from an interrupt");
+        else if (interrupt_name(fn.name)) add_entry(fn.name, IrqEntry::kIsr, "a HAL callback, called from an interrupt");
     }
     std::ranges::stable_sort(r.entries, [](const IrqEntry& a, const IrqEntry& b) { return a.kind > b.kind; });  // (main, tasks, then interrupts)
     // Each entry point's reach: its functions, whether interrupts were off or a mutex held on the way in.

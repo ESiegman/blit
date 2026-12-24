@@ -1308,6 +1308,8 @@ std::vector<Leaf> leader_tree() {
     cmd("xR", "the project's rules", "Check the code against its rules (semgrep, ast-grep)");
     cmd("xE", "CERT C and C++", "Check the code against CERT C and C++");
     cmd("xe", "CERT, this file", "Check this file against CERT C and C++");
+    cmd("xK", "contracts, thread rules", "Show the contracts and thread rules");
+    cmd("xi", "contracts, this file", "Show this file's contracts and thread rules");
     cmd("xW", "waive finding\xE2\x80\xA6", "Waive the rule's finding\xE2\x80\xA6");
     cmd("xv", "vulnerable packages", "Check the packages for known vulnerabilities");
     cmd("xq", "as quickfix list", "Quickfix: the build's problems");

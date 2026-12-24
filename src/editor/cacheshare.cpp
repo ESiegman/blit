@@ -11,6 +11,7 @@
 #include "debuginfo.hpp"
 #include "signatures.hpp"
 #include "strutil.hpp"
+#include "threadcalls.hpp"
 
 namespace blit {
 
@@ -48,28 +49,12 @@ std::string_view last_word(std::string_view name) {
 
 // ---------------------------------------------------------------- the code
 
-// What starts a thread, and which of its arguments the thread runs. A new
-// way of starting one is a row.
-struct Starter {
-    std::string_view name;
-    u32 argument = 0;     // (counted from 0)
-    bool declares = false;  // a type: `std::thread t(work, x)` too, and a list of them's emplace_back(work, x)
-    bool many = false;    // starts several at once
-};
-constexpr Starter kStarts[] = {
-    {"thread", 0, true, false},  {"jthread", 0, true, false}, {"async", 0, false, false},
-    {"pthread_create", 2, false, false}, {"thrd_create", 1, false, false}, {"CreateThread", 2, false, false}, {"_beginthreadex", 2, false, false}, {"_beginthread", 0, false, false},
-    {"kthread_run", 0, false, false}, {"kthread_create", 0, false, false}, {"SDL_CreateThread", 0, false, false}, {"g_thread_new", 1, false, false},
-    {"xTaskCreate", 0, false, false}, {"xTaskCreateStatic", 0, false, false}, {"xTaskCreatePinnedToCore", 0, false, false},
-    {"k_thread_create", 3, false, false}, {"K_THREAD_DEFINE", 2, false, false}, {"osThreadNew", 0, false, false}, {"tx_thread_create", 2, false, false},
-    {"parallel_for", 1, false, true}, {"parallel_for_each", 1, false, true},
-};
 constexpr std::string_view kJoins[] = {"join", "pthread_join", "thrd_join", "WaitForMultipleObjects", "kthread_stop", "g_thread_join", "SDL_WaitThread", "k_thread_join"};
 
-const Starter* starter(std::string_view w) {
-    for (const Starter& s : kStarts)
-        if (s.name == w) return &s;
-    return nullptr;
+// (What an interrupt calls is no thread: its lines are the processor's own.)
+const ThreadStart* starter(std::string_view w) {
+    const ThreadStart* const s = thread_start(w);
+    return s && s->kind != ThreadStart::kInterrupt ? s : nullptr;
 }
 
 // Words of a type that say nothing of which one it is.
@@ -365,7 +350,7 @@ private:
                     size_t open = at + 1;
                     // `std::thread t(work, &ring);`, `std::lock_guard g(m_);`
                     if (w(open) == "(" || w(open) == "{") {
-                        const auto thread = std::ranges::find_if(types, [](const std::string& t) { const Starter* s = starter(t); return s && s->declares; });
+                        const auto thread = std::ranges::find_if(types, [](const std::string& t) { const ThreadStart* s = starter(t); return s && s->declares; });
                         if (thread != types.end() && types.front() == *thread) {
                             locals_[called] = {types, false};
                             for (; i < at && w(i) != *thread;) ++i;
@@ -409,7 +394,7 @@ private:
                 if (open == from || !name(open - 1) || one_of(w(open - 1), kNotTypes)) words_of(open + 1, i - 2, &base);
                 else if (open >= from + 3 && (w(open - 2) == "." || w(open - 2) == "->") && name(open - 3)) words_of(open - 3, open - 2, &base);
             }
-            if (const Starter* s = starter(x); s && i > from && !member) {
+            if (const ThreadStart* s = starter(x); s && i > from && !member) {
                 size_t open = i + 1;
                 if (w(open) == "<") open = angles(open, to);
                 if (w(open) == "(" || (s->declares && w(open) == "{")) {
@@ -500,7 +485,7 @@ private:
 
     // A thread's start at i, its arguments' bracket at `open`: what it runs. Past it.
     size_t started(size_t i, size_t open, size_t to, ShareUnit* u, bool in_loop) {
-        const Starter* const s = starter(w(i));
+        const ThreadStart* const s = starter(w(i));
         const size_t end = closed(open, to);
         std::vector<std::pair<size_t, size_t>> args;
         size_t from = open + 1;

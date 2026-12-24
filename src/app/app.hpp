@@ -229,6 +229,7 @@ class TodosFeature;
 class PyAsyncFeature;
 class MisraFeature;
 class RuleCheckFeature;
+class ContractsFeature;
 class HdlPkgFeature;
 class UsbDescFeature;
 class SecretsFeature;
@@ -2202,6 +2203,7 @@ private:
     PyAsyncFeature& pyasync();
     MisraFeature& misra();
     RuleCheckFeature& rule_checks();
+    ContractsFeature& contracts();
     HdlPkgFeature& hdl_pkg();
     UsbDescFeature& usb_desc();
     SecretsFeature& secrets();
