@@ -248,6 +248,7 @@ src/editor/memmap.*,        memmapld.cpp, memmapdraw.cpp, src/app/appmemmap.cpp 
 src/editor/notemd.*         a note's Markdown read: links, tags, front matter, tasks, math, callouts, cells, each with its place in the text
 src/editor/notefiles.*      the notes blit makes and writes in: a new note's file by the name typed, today's, a captured line, links and tasks as rows
 src/editor/notetemplate.*   a new note from a template, filled in; the daily notes' days, before and after
+src/editor/kanban.*         the project board's cards and columns, and a move as an edit of the card's own line; todos.* reads the comments, decisions.* the records (docs/adr)
 src/editor/notetasks.*      the Tasks tab's rows, by when tasks are due, by day or by note; what waits for what, and loops of it; a task ticked in its note
 src/editor/noterepeat.*     the day a task that repeats is due again
 src/editor/notelinks.*      links between notes: the note one names, names completed after [[, mentions without one, the edits a move asks for, the Links and Tags tabs' rows
@@ -258,6 +259,7 @@ src/editor/notesdb.*        every note in one SQLite full-text index: the folder
 src/editor/notesindex.*     that index kept current off the main thread (the folder watched, blit's own saves), and asked
 src/app/appnotes.cpp        "Find in notes…" and the notes' other commands, the notes folder's index started when first asked for, the Notes window opened or handed to
 src/app/appnotelinks.cpp    links between notes: completed, followed (the note made), peeked at, rewritten when a note moves; the Links and Tags tabs
+src/app/appkanban.*         the project board: TODO comments and tasks as cards in columns, decision records beside them
 src/app/appnotelive.cpp     a note shown finished as it is edited: which lines are drawn, their rows, the clicks on them, the keys of lists and tables
 src/app/appnoteresults.cpp  a note's live results: read again as their project or file changes, put into a note, frozen at a run
 src/app/appnotetasks.cpp    the Notes window's Tasks tab: every note's tasks, drawn, ticked in their notes

@@ -681,6 +681,7 @@ std::vector<Leaf> leader_tree() {
     cmd("N[", "daily note before", "Open the daily note before");
     cmd("N]", "daily note after", "Open the daily note after");
     cmd("Na", "open tasks\xE2\x80\xA6", "Show the open tasks in notes\xE2\x80\xA6");
+    cmd("NB", "project board", "Show the project board");
     cmd("Nx", "tick the task", "Tick the task on this line");
     cmd("Nw", "live note editing", "Live note editing (on or off)");
     cmd("N>", "indent the list item", "Indent the list item");

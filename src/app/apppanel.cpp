@@ -25,6 +25,7 @@
 #include "appfind.hpp"
 #include "appplugins.hpp"
 #include "applsp.hpp"
+#include "appkanban.hpp"
 #include "appimage.hpp"
 #include "appgit.hpp"
 #include "appremote.hpp"
@@ -1185,7 +1186,7 @@ void App::watch_tick() {
     }
     if (!watch_due_ns_ || now_ns() < watch_due_ns_) return;
     watch_due_ns_ = 0;
-    if (std::exchange(watch_files_, false)) reload_changed();  // (an open file another program wrote)
+    if (std::exchange(watch_files_, false)) reload_changed(), kanban().changed();  // (an open file another program wrote; what the project board shows)
     if (const u8 g = std::exchange(watch_git_, 0); cfg_.git && g) git_->refresh(g == 2 ? static_cast<u32>(Git::kRefreshIgnored) : 0u);
     if (std::exchange(project_heard_, false)) project_files_check();
 }

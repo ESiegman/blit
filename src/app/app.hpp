@@ -245,6 +245,7 @@ class TrustZoneFeature;
 class CxxModulesFeature;
 class CompDefsFeature;
 class TodosFeature;
+class KanbanFeature;
 class PyAsyncFeature;
 class MisraFeature;
 class RuleCheckFeature;
@@ -744,6 +745,7 @@ private:
     // into a submodule and Backspace back out, gd to a cell's source.
     // The binary inspector (appbinary.cpp): programs, libraries, object files, archives, firmware images; where their bytes are; two compared.
     // Sound files as signals: their waveform and spectrogram (appaudio.cpp).
+    // The project board: TODO comments and notes' tasks in columns, decision records beside them (appkanban.cpp).
     // The flash read back, MCUboot's images, a heap trace's call sites (appfwimage.cpp).
     // Device actions without a debug session (appactions.cpp).
     // Static stack depth from GCC's call graphs and stack usage files (appstack.cpp).
@@ -2285,6 +2287,7 @@ private:
     CxxModulesFeature& cxx_modules();
     CompDefsFeature& compiler_defs();
     TodosFeature& todos();
+    KanbanFeature& kanban();
     PyAsyncFeature& pyasync();
     MisraFeature& misra();
     RuleCheckFeature& rule_checks();

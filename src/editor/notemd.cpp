@@ -447,6 +447,10 @@ private:
             if (t->effort || !note_effort(says)) return 0;
             t->effort = note_effort(says);
             kind = NoteTaskWord::kEffort;
+        } else if (name == "state") {
+            if (!t->state.empty() || !std::ranges::all_of(says, [](char c) { return alpha(c) || digit(c) || static_cast<unsigned char>(c) >= 0x80 || c == '-'; })) return 0;
+            t->state = says;
+            kind = NoteTaskWord::kState;
         } else {
             return 0;
         }

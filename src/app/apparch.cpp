@@ -24,6 +24,7 @@
 #include "git.hpp"
 #include "archmodel.hpp"
 #include "archpages.hpp"
+#include "decisions.hpp"
 #include "buildscan.hpp"
 #include "diagram.hpp"
 #include "fsio.hpp"
@@ -501,31 +502,12 @@ void ArchFeature::docs_check() {
 
 namespace {
 
-// "ADR-7", "ADR 0007", "adr-7" at or around a column of a line: its number (-1: none).
-int adr_at(std::string_view line, size_t col) {
-    for (size_t i = 0; i + 3 < line.size(); ++i) {
-        if ((i > 0 && std::isalnum(static_cast<unsigned char>(line[i - 1]))) || std::tolower(static_cast<unsigned char>(line[i])) != 'a' || std::tolower(static_cast<unsigned char>(line[i + 1])) != 'd' || std::tolower(static_cast<unsigned char>(line[i + 2])) != 'r')
-            continue;
-        size_t j = i + 3;
-        if (j < line.size() && (line[j] == '-' || line[j] == ' ' || line[j] == '_')) ++j;
-        size_t k = j;
-        while (k < line.size() && std::isdigit(static_cast<unsigned char>(line[k]))) ++k;
-        if (k == j) continue;
-        if (col == std::string_view::npos || (col >= i && col <= k)) return std::atoi(std::string(line.substr(j, k - j)).c_str());
-    }
-    return -1;
-}
-
 // The decision records: docs/adr (or doc/adr, adr, docs/decisions), each file's number from its name (0007-use-dma.md, adr-7.md).
 std::map<int, std::string> adr_files(const std::string& root) {
     std::map<int, std::string> out;
-    for (const char* d : {"docs/adr", "doc/adr", "adr", "docs/decisions", "docs/architecture/decisions"})
-        for (const FsEntry& e : fs_list(root + "/" + d)) {
-            if (e.dir || !e.name.ends_with(".md")) continue;
-            size_t i = 0;
-            while (i < e.name.size() && !std::isdigit(static_cast<unsigned char>(e.name[i]))) ++i;
-            if (i < e.name.size()) out.emplace(std::atoi(e.name.c_str() + i), root + "/" + d + "/" + e.name);
-        }
+    for (const char* d : kDecisionFolders)
+        for (const FsEntry& e : fs_list(root + "/" + d))
+            if (const int n = e.dir ? -1 : decision_number(e.name); n >= 0) out.emplace(n, root + "/" + d + "/" + e.name);
     return out;
 }
 
@@ -539,8 +521,8 @@ void ArchFeature::adr_go() {
     const u64 start = ed.buf.line_start(line);
     const u64 end = line + 1 < ed.buf.line_count() ? ed.buf.line_start(line + 1) : ed.buf.size();
     const std::string text = ed.buf.text(start, end - start);
-    int n = adr_at(text, ed.cursor() - start);
-    if (n < 0) n = adr_at(text, std::string_view::npos);
+    int n = decision_named(text, ed.cursor() - start);
+    if (n < 0) n = decision_named(text, std::string_view::npos);
     if (n < 0) return status_.notify("No decision named here (ADR-7)", 1);
     const std::map<int, std::string> adrs = adr_files(*root);
     const auto it = adrs.find(n);
@@ -563,7 +545,7 @@ void ArchFeature::adr_cited() {
             size_t e = f.text.find('\n', at);
             if (e == std::string::npos) e = f.text.size();
             const std::string_view l = std::string_view(f.text).substr(at, e - at);
-            if (adr_at(l, std::string_view::npos) == n) {
+            if (decision_named(l, std::string_view::npos) == n) {
                 ResultHit h;
                 h.path = *root + "/" + f.path, h.line = line;
                 h.label = "cites ADR-" + std::to_string(n);
