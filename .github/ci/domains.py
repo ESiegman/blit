@@ -91,7 +91,7 @@ DOMAINS = {
     # HTML as they are drawn, numbers compared, a regular expression tried.
     "data": """httpask tcpclient tlsline sql sqltext sqldb sqldb_sqlite sqldb_postgres xmltree chart diagram diagramtab diagramsave pngwrite sysblocks sysblocksdraw treemapdraw pdfpassage statemachine flowchart sequence gantt pie mindmap classdiagram
         diagramlang diagramsay c4 d2 d2parse plantuml plantumlsequence plantumlgraph plantumlactivity plantumlplan
-        markdown mdparse mathdraw htmldoc matfile datafile arraystore arraytable chunkadvice chunkcodec hdfstore netcdf zarrstore texdata viridis fft audiofile audioview picturestore arraycmp regextest regexengines regexpcre2 inspect noteresultdraw remotetable selpipe aligntext colourvalue symbolnames numbercol numformat valuedecode datagen mdtable matrixedit tableedit numbuf numplot msgtree msgcbor msgpack msgproto protofile ksyexpr ksyfile ksyread appmessages
+        markdown mdparse mathdraw htmldoc matfile datafile arraystore arraytable chunkadvice chunkcodec hdfstore netcdf zarrstore texdata viridis fft audiofile audioview picturestore arraycmp regextest regexengines regexpcre2 inspect noteresultdraw remotetable viewtext selpipe pipechain pipereads pipepage aligntext colourvalue symbolnames numbercol numformat valuedecode datagen mdtable matrixedit tableedit numbuf numplot msgtree msgcbor msgpack msgproto protofile ksyexpr ksyfile ksyread appmessages
         calcpage calcparts calcsyntax units""",
     # Traces read and indexed: Perfetto's, rocprof's, SystemView's, CSV.
     "traces": "tracecalls traceindex tracereaders traceperfetto tracecsv tracerocpd traceview sysview systrace itrace itraceetm itraceinsn itracelist itracemtb itraceriscv itraceunit itracewalk",
@@ -139,7 +139,7 @@ DOMAINS = {
         devicetree dtpins dtpinrules dtfind dtschematic dtview appdevicetree applfs appmcuboot appmemmap apppacks apppins apppio appppk2 appprobe appbram appchip appregs apprtos apprtt appscpi apposcilloscope apprails appsecboot appserial appspice appsysview apptrustzone appulp appusbdesc appdevices appfarm apphwscripts appwokwi appcapture simboard simmodels simscript boardrun boardsim simlink simrenode simqemu appboardsim
         hwlayer hostlogic boardcalls calllink gdbpacket probemem probeserver apphostlogic
         appprov appstreamhealth""",
-    "debug": """valgrind precision precisionherbgrind precisionverrou precisionview langdebug debugtext coredumps debugformat debugger viewtext vecregs logpoints lockorder dap crash hungstacks heaptrace bitfields bundle bundleclean bundledap bundlemake stoprecord stopjson
+    "debug": """valgrind precision precisionherbgrind precisionverrou precisionview langdebug debugtext coredumps debugformat debugger vecregs logpoints lockorder dap crash hungstacks heaptrace bitfields bundle bundleclean bundledap bundlemake stoprecord stopjson
         appbundle appdebug appdebugdata appprecision appdebugview appcrash appblitcrash appheaptrace appstack appqemu applibfuzz libfuzz
         appbitfields""",
     # Compilers' IRs and syntax trees: what every one's view is made of, an
@@ -196,7 +196,7 @@ DOMAINS = {
     # and the find box's sides, the command menu, the folder as text,
     # what blit says of itself, the editorconfig, text transformed.
     "editor": """logread logtable appregexengines appstudio appvimfeature appvim.hpp appfindfile appfind.hpp findbox
-        appleader dired appdired appdiag applog appscratch apprecovery appscratchpad apparchive appeditorconfig
+        appleader dired appdired appdiag applog appscratch apppipeline apprecovery appscratchpad apparchive appeditorconfig
         toolchains appdoctor appcolumns appdatagen texttransform apptransform appcolour appsymbols
         bookmarks appbookmarks appmacros""",
 }
@@ -209,7 +209,7 @@ DOMAINS = {
 # rests on; "ui" and "iface" are under them all.
 LOGIC_USES = {
     "data": "", "git": "", "ir": "git", "traces": "data", "build": "", "devices": "data build", "binary": "data devices ir", "embedded": "data build devices",
-    "compilers": "", "rules": "", "gpu": "data build ir", "perf": "data build gpu", "python": "", "debug": "git build devices gpu python",
+    "compilers": "", "rules": "", "gpu": "data build ir", "perf": "data build gpu", "python": "", "debug": "data git build devices gpu python",
     "requests": "data binary debug", "notebook": "data build", "matlab": "data", "tests": "git build", "fpga": "data build tests devices git",
     "remote": "devices fpga", "terminal": "traces build devices matlab remote git", "forge": "data", "docs": "", "notes": "data embedded tests fpga",
     "pages": "data docs notes", "views": "data gpu", "setup": "matlab embedded fpga", "runs": "build devices fpga terminal",

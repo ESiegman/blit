@@ -864,6 +864,60 @@ under `\E>` in the command menu:
   programs whose answer goes in place of the selection, in a tab or in a
   plot (see [Pipes](plugins.md#pipes)).
 
+### Building a pipeline step by step
+
+**Build a pipeline step by step** (`\E>|`) shows the shell pipeline at the
+cursor in a page beside it, with what each of its steps gives:
+
+```
+  1  cat access.log   48,210 lines, 5.1 MB, 6 ms
+     10.0.0.4 - - "GET /" 200
+     … 48,209 more lines
+
+▸ 2  grep " 500"   37 lines, 3.9 KB, 9 ms
+     10.0.0.9 - - "GET /login" 500
+     …
+```
+
+It follows you as you type. When a step changes, only that step and the ones
+after it run again, each on the kept output of the step before. So a slow
+first step runs once while you work on the rest. The step the cursor is in
+shows the most lines.
+
+It works in a shell script, in a shell cell of a Markdown file, and anywhere
+else in a new shell tab. The pipeline may go over several lines, and in a
+script the page changes to whichever pipeline you move to. Steps run in the
+project's folder on the machine the project is on, after any `cd DIR &&`
+before them on the line. A file outside the project uses its own folder. Each
+pipeline runs in a shell of its own (the one the script's first line names,
+else bash), so variables the script sets above it are not set.
+
+**What runs by itself.** Only steps that blit knows only read: `cat`, `grep`,
+`sort`, `jq`, `find`, `git log` and the like, looking into their options and
+into `awk` and `sed` programs. A step that writes a file, or any command blit
+does not know, waits and says why. **Run the pipeline's next step** (`\E>r`,
+or Enter on the page) runs it, and it waits again each time it or a step
+before it changes. Name commands of your own that only read, and they run by
+themselves too:
+
+```lua
+blit.opt.pipeline.reads = { "kubectl", "mytool" }
+```
+
+| On the page | Anywhere | |
+|---|---|---|
+| Enter | `\E>r` | run the step that waits; on the page, a step that has run is run again |
+| `r` | `\E>a` | run it all again from the start, as after its files changed |
+| `s` | `\E>x` | stop the step that is running |
+| `o` | `\E>o` | open the step's whole output in a tab |
+
+A step that runs by itself is stopped after 10 seconds, and the steps after
+it get what it gave until then. Run with Enter, it has no limit. At most
+64 MB of a step's output goes on to the next. The outputs are kept in blit's
+cache folder on the machine they were made on, readable only by you, and
+removed with the page. Those left on another machine when blit quits are
+removed the next time you build a pipeline there, once they are two days old.
+
 ## The window
 
 The window is framed by a toolbar along its top, a strip of tool buttons

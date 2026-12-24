@@ -14,6 +14,7 @@
 #include "app.hpp"
 #include "appcommands.hpp"
 #include "applua.hpp"
+#include "apppipeline.hpp"
 #include "fsio.hpp"
 #include "hexrows.hpp"
 #include "selpipe.hpp"
@@ -251,6 +252,11 @@ void App::pipe_against_mark() {
 
 BLIT_COMMANDS(Pipe, 435) {
     cmds.own("Pipe the selection to\xE2\x80\xA6", {}, [this] { pipe_pick(); });
+    cmds.own("Build a pipeline step by step", {}, [this] { pipelines().open(); });
+    cmds.own("Run the pipeline's next step", {}, [this] { pipelines().run_step(); });
+    cmds.own("Run the pipeline again from its start", {}, [this] { pipelines().run_all(); });
+    cmds.own("Show the pipeline step's whole output", {}, [this] { pipelines().show_output(); });
+    cmds.own("Stop the pipeline's step", {}, [this] { pipelines().stop(); });
     cmds.own("Plot the selected numbers", {}, [this] {
         if (std::string t; pipe_take(&t, true)) pipe_plot(t);
     });

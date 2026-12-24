@@ -146,6 +146,7 @@
 #include "appsql.hpp"
 #include "apprecovery.hpp"
 #include "appscratch.hpp"
+#include "apppipeline.hpp"
 #include "appbookmarks.hpp"
 #include "appmacros.hpp"
 #include "appscratchpad.hpp"
@@ -2351,6 +2352,7 @@ struct App::Features {
     BusRegsFeature bus_regs{core, core, core, core, core, core, core, core, core};
     TrigFeature triggers{core, core, core, core, core, core};
     InsnFeature custom_insns{core, core, core, core, core, core, core};
+    PipelineFeature pipelines{core, core, core, core, core, core, core};
     WaveScriptFeature wave_scripts{core, core, core, core, core, core};
     DesignGraphFeature design_graphs{core, core, core, core, core, core, core};
     CheckpointFeature checkpoints{core, core, core, core, core};
@@ -2598,6 +2600,7 @@ IlaFeature& App::ila() { return features().ila; }
 BusRegsFeature& App::bus_regs() { return features().bus_regs; }
 TrigFeature& App::triggers() { return features().triggers; }
 InsnFeature& App::custom_insns() { return features().custom_insns; }
+PipelineFeature& App::pipelines() { return features().pipelines; }
 WaveScriptFeature& App::wave_scripts() { return features().wave_scripts; }
 DesignGraphFeature& App::design_graphs() { return features().design_graphs; }
 CheckpointFeature& App::checkpoints() { return features().checkpoints; }
@@ -2891,6 +2894,7 @@ std::vector<const char*> App::features_busy() const {
     if (features_->kicad.busy() || features_->kicad_probe.busy()) out.push_back("kicad");
     if (features_->cxx_layouts.busy()) out.push_back("C++ layouts");
     if (features_->devicetree.busy()) out.push_back("devicetree");
+    if (features_->pipelines.busy()) out.push_back("a pipeline");
     if (features_->rule_checks.busy()) out.push_back("rule checks");
     if (features_->host_logic.busy()) out.push_back("logic run here");
     if (features_->compiler_defs.busy()) out.push_back("compiler definitions");
