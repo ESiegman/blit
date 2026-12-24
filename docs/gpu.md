@@ -1,6 +1,6 @@
 # GPUs: HIP, ROCm and Triton
 
-HIP and ROCm: each kernel's GPU code beside the source with its registers and occupancy, the project's GPUs, traces across processes and ranks, rocprof-compute's analysis, and memory access checks with Omniprobe.
+HIP and ROCm: each kernel's GPU code beside the source with its registers and occupancy, the project's GPUs, traces across processes and ranks, rocprof-compute's analysis, and memory access checks with Omniprobe. NVIDIA's Nsight Systems and Nsight Compute reports and a cluster's OTF2 traces open too.
 
 **Out of the box**, with ROCm installed: clangd reads host and device
 code, a HIP project builds from the Build tab, F5 debugs with rocgdb, and
@@ -328,6 +328,69 @@ tab's time with the shared cursor** or **Link this tab's time cursor (on
 or off)**, as [One time cursor across
 tabs](embedded.md#one-time-cursor-across-tabs) says.
 
+## Nsight Systems traces
+
+"Open a trace…" reads an Nsight Systems recording: the SQLite file that
+`nsys export --type sqlite` writes, or the `.nsys-rep` itself (or a
+`.qdrep`). NVIDIA's viewer is not needed. The Trace tab shows, by process:
+
+- **Each thread's calls**: CUDA, MPI, OpenMP, OpenACC, the operating
+  system's and any other library's nsys traced, each kind named in the
+  span at the cursor. A CUDA call is joined to the kernel or copy it
+  started: `f` goes from one to the other.
+- **NVTX ranges and marks**, nested as they were pushed, with their
+  domains and categories.
+- **The GPUs**: each stream's kernels (with their grid, work-group and
+  memory), copies with their sizes and directions, fills, and page
+  faults, and the memory in use over time.
+- **CPU samples**, each thread's, and the GPU, SoC and network card
+  metrics nsys sampled, as counters.
+
+A `.nsys-rep` is in a format that only nsys reads. If an export of it with
+the same name is beside it and is no older, blit opens that. Otherwise
+blit runs `nsys export` on the machine that has the file (nsys from the
+PATH, from CUDA's folder or from Nsight Systems' own) and keeps what it
+makes in blit's cache there, so it is made once; exports not opened for two weeks
+are deleted. Where nsys is missing, blit says so, and gives the command that
+makes the export on a machine that has it.
+
+A report and its export hold the recorded process's whole environment,
+passwords and tokens in it included: look before you share one.
+
+### Many ranks
+
+`mpirun -np 8 nsys profile -o run_%q{OMPI_COMM_WORLD_RANK} ./train` writes
+a file for each rank. Open any one, and those beside it whose names differ
+only in their numbers are read with it, when they were recorded at the
+same time, and put on one clock by the time of day each began. So
+they line up as well as the machines' own clocks agree (NTP: about a
+millisecond; PTP: microseconds). At most 512 are read, those nearest the
+one opened first. MPI messages and collectives are joined as in an OTF2
+trace, below.
+
+## OTF2 and Score-P traces
+
+"Open a trace…" (or opening the file) reads an OTF2 archive, which Score-P
+and other tools write for a cluster's jobs: `traces.otf2`, with
+`traces.def` and the folder `traces` beside it. Nothing of OTF2's has to
+be installed.
+
+- **Each rank** is a group, with its node's name, and under it its
+  threads and GPU streams with their nested calls, and its metrics (PAPI's
+  counters, say) as counters. A call's source file and line are the ones
+  Score-P recorded, and Enter goes there.
+- **One clock.** Each rank's clock runs on its own. Score-P measured how
+  far each was from the first rank's at the start and the end of the run (or more
+  often), and blit corrects every event by it, as OTF2's own reader does.
+- **Messages and collectives.** A send and the receive that got it are
+  joined, and so is every rank's part of one `MPI_Allreduce`: `f` follows
+  them from rank to rank, and `K` gives the other rank, the size and the
+  communicator. The heading counts them.
+
+A rank whose file is missing or damaged is named, and the rest is shown:
+a file cut off by a job's time limit is read as far as it goes. Score-P's
+profiles (`profile.cubex`) are not traces, and are not read.
+
 ## The Compute tab
 
 A rocprof-compute analysis database (`rocprof-compute analyze
@@ -408,3 +471,30 @@ there; the database it makes, `THIS-vs-THAT.db` beside the others, opens
 in a tab of its own. rocprof-compute compares workload folders, so a
 database whose own folder isn't beside it can be compared with its own
 workloads only, and blit says so.
+
+### Nsight Compute reports
+
+A `.ncu-rep` opens as a Compute tab too (and a `.ncu-repz`, the same
+compressed), without Nsight Compute. Its kernel list has each kernel
+profiled with its time, and the blocks are the report's own sections, in
+their order, from "GPU Speed Of Light Throughput" on: each metric with its
+unit and, where it has one, its description under `K`. A section NVIDIA
+or you add shows up as it is. After them:
+
+- **Advice**: what the report's rules said about the kernel, each with the
+  speedup it expects. Enter goes to the source line it names, if any.
+- **The rooflines** the report holds (each precision's, and the memory
+  hierarchy's), drawn as above; `t` shows the next.
+- **Source lines**: where the kernel spent its time. The samples Nsight
+  Compute took at each instruction are added up by source line, the most
+  sampled first, with what its threads waited for there and how often the
+  line ran. Enter opens the file at that line: where the report says it
+  was, else the file of that name beside the report or in the project. It
+  needs the kernel compiled with `-lineinfo` and the report's source
+  counters (`--set full`, or `--section SourceCounters`).
+- **Every metric**, by its counter's name, those that no section shows
+  included.
+
+`b` compares with another report beside it, kernels matched by name, and
+`t` leaves only what changed, as above. A report of up to 1 GB opens.
+

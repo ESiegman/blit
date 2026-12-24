@@ -52,6 +52,7 @@ struct TableFeature::Tables final : TableTabs::Host {
         });
     }
     void go_to(const std::string& path, u32 line, u32 col) override { feature.docs_.go_to(path, line, col); }
+    void go_to_recorded(const std::string& from, const std::string& file, u32 line) override { feature.go_to_recorded(from, file, line); }
     bool source_of(u64 doc, const std::string& cell) override { return feature.views_.report_cell_source(doc, cell); }
     void compute_compare(u64 doc, const std::string& path, std::shared_ptr<const ComputeModel> m) override { feature.compute_compare(doc, path, std::move(m)); }
     std::function<std::string()> python_for(const std::string& full) override { return feature.views_.python_for_reader(parent_of(full)); }
@@ -388,7 +389,7 @@ bool TableFeature::mouse_motion(const SDL_MouseMotionEvent& m) {
     return false;  // (the pointer's shape and the rest still follow it)
 }
 
-bool TableFeature::busy() const { return tables_ && tables_->tabs.busy(views(false)); }
+bool TableFeature::busy() const { return going_ || (tables_ && tables_->tabs.busy(views(false))); }
 
 // (The tests: the first table tab in front, else the first behind.)
 std::string TableFeature::dump(std::string_view what) {
@@ -412,6 +413,7 @@ struct TableFeature::CompareUi {
         std::string host, prefix, dir, self;     // where the database is, and its own workload's folder
         std::shared_ptr<const ComputeModel> m;
         bool listed = false;                      // (else compared)
+        bool reports = false;                     // (its choices are report files, not workload folders)
         std::vector<std::pair<std::string, std::string>> folders;  // each workload folder beside it, its GPU's arch
         std::string db, why;                      // (compared) the database it made, or why not
     };
@@ -456,6 +458,29 @@ std::string workload_name(const std::string& folder) {
 
 }  // namespace
 
+void TableFeature::go_to_recorded(const std::string& from, const std::string& file, u32 line) {
+    std::string host, path = from;
+    if (is_remote(from)) split_remote(from, &host, &path);
+    const std::string prefix = host.empty() ? std::string() : remote_prefix(host);
+    std::vector<std::string> tries;
+    if (file.starts_with('/')) tries.push_back(prefix + file);
+    std::string slashes = file;
+    std::ranges::replace(slashes, '\\', '/');
+    for (const std::string& dir : {prefix + path.substr(0, path.rfind('/')), workspace_.build_root()})
+        for (size_t at = slashes.starts_with('/') ? 1 : 0; !dir.empty(); ++at) {  // (each shorter end of its path)
+            tries.push_back(dir + "/" + slashes.substr(at));
+            if (at = slashes.find('/', at); at == std::string::npos) break;
+        }
+    going_ = true;
+    tasks_.job([this, tries, file, line](std::stop_token stop) -> std::function<void()> {
+        for (const std::string& t : tries) {
+            if (stop.stop_requested()) return {};
+            if (fs_kind(t) == 1) return [this, t, line] { going_ = false, docs_.go_to(t, line, 1); };
+        }
+        return [this, file] { going_ = false, status_.notify("The source is not here: " + file, 1); };
+    });
+}
+
 void TableFeature::compute_compare(u64 doc, const std::string& full, std::shared_ptr<const ComputeModel> m) {
     if (!m) return;
     if (!compare_) compare_ = std::make_shared<CompareUi>();
@@ -466,12 +491,16 @@ void TableFeature::compute_compare(u64 doc, const std::string& full, std::shared
     d.dir = path.substr(0, path.rfind('/'));
     d.self = d.dir + "/" + m->workload + "/workload";
     // The workload folders beside it (as the GPU counters kind keeps them), each with its GPU's arch.
+    // (A report holds all of its own, so another is compared with it here: the reports beside it.)
+    d.reports = !m->each.empty();
+    if (d.reports) d.self = path;
     EngineSpec spec;
     spec.host = host;
     spec.argv = {"/bin/sh", "-c",
-                 "for d in \"$1\"/*/workload; do [ -f \"$d/sysinfo.csv\" ] || continue; "
-                 "a=$(awk -F, 'NR==1 {for (i = 1; i <= NF; i++) {f = $i; gsub(/\"/, \"\", f); if (f == \"gpu_arch\") c = i}} NR==2 && c {v = $c; gsub(/\"/, \"\", v); print v}' \"$d/sysinfo.csv\" 2>/dev/null); "
-                 "echo \"$d|$a\"; done; true",
+                 d.reports ? "for f in \"$1\"/*.ncu-rep \"$1\"/*.ncu-repz; do [ -f \"$f\" ] && echo \"$f|\"; done; true"
+                           : "for d in \"$1\"/*/workload; do [ -f \"$d/sysinfo.csv\" ] || continue; "
+                             "a=$(awk -F, 'NR==1 {for (i = 1; i <= NF; i++) {f = $i; gsub(/\"/, \"\", f); if (f == \"gpu_arch\") c = i}} NR==2 && c {v = $c; gsub(/\"/, \"\", v); print v}' \"$d/sysinfo.csv\" 2>/dev/null); "
+                             "echo \"$d|$a\"; done; true",
                  "sh", d.dir};
     spec.timeout_ms = 30'000;
     auto lines = std::make_shared<std::vector<std::string>>();
@@ -524,6 +553,21 @@ void TableFeature::compute_compare_done() {
             continue;
         }
         const ComputeModel& m = *d.m;
+        if (d.reports) {
+            std::vector<std::string> items, files;
+            if (m.base) items.push_back("No baseline"), files.push_back({});
+            for (const auto& [file, none] : d.folders)
+                if (file != d.self) items.push_back(base_of(file)), files.push_back(d.prefix + file);
+            if (items.empty()) {
+                status_.notify("No report to compare " + m.workload + " with: no other one beside it in " + d.dir + (d.host.empty() ? "" : " on " + d.host), 1);
+                continue;
+            }
+            status_.choose("Compare " + m.workload + " with", std::move(items), [this, files, id = d.doc](int i) {
+                Doc* doc = docs_.find_doc(id);
+                if (i >= 0 && static_cast<size_t>(i) < files.size() && doc && doc->table && tables_) tables_->tabs.compute_baseline(*doc->table, files[static_cast<size_t>(i)]);
+            });
+            continue;
+        }
         // What to compare with: the database's other workloads, none, and the folders beside it.
         struct Choice {
             i64 row = -2;          // (a workload in the database; -1: none)

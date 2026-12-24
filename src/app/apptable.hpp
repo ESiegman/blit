@@ -33,6 +33,10 @@ public:
                  LayoutAccess& layout, InputAccess& input, ViewAccess& views)
         : docs_(docs), panels_(panels), tasks_(tasks), status_(status), workspace_(workspace), perf_(perf), frame_(frame), layout_(layout),
           input_(input), views_(views) {}
+    // A place in the source as the build that made a report names it, on
+    // whatever machine that was: that file, else the one its path ends in
+    // beside the report or in the project.
+    void go_to_recorded(const std::string& from, const std::string& file, u32 line);
     void compute_compare(u64 doc, const std::string& full, std::shared_ptr<const ComputeModel> m);
     void compute_compare_done();  // (Wake::kCompare)
     bool compare_idle() const;    // (tests) no listing or comparing running, nothing left to take
@@ -75,6 +79,7 @@ public:
     std::string dump(std::string_view what = {});
 
 private:
+    bool going_ = false;  // (a report's place in the source being looked for)
     struct Tables;  // (tabletabs.hpp: what the tabs show and are asked; Tables lends them the app's services)
     struct CompareUi;
     Tables& made();

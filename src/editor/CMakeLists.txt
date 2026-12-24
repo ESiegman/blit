@@ -330,6 +330,7 @@ target_sources(blit PRIVATE
   memsnap.cpp
   memtext.cpp
   numbercol.cpp
+  nsysexport.cpp
   numbuf.cpp
   numplot.cpp
   panelplots.cpp
@@ -434,6 +435,8 @@ target_sources(blit PRIVATE
   octavesession.cpp
   mutation.cpp
   nbview.cpp
+  ncureport.cpp
+  ncusource.cpp
   netlist.cpp
   nettalk.cpp
   nettext.cpp
@@ -651,6 +654,8 @@ target_sources(blit PRIVATE
   tracecalls.cpp
   tracefxt.cpp
   traceindex.cpp
+  tracensys.cpp
+  traceotf2.cpp
   traceperfetto.cpp
   traceprofile.cpp
   tracereaders.cpp
