@@ -403,8 +403,8 @@ switch varargin{1}
         try
             % (What is where the prompt is, the caller's: read here, not in a function below.)
             here = struct('names', {{}}, 'values', {{}});
-            if any(strcmp(what, {'vars', 'value', 'children'}))
-                if strcmp(what, 'vars')
+            if any(strcmp(what, {'vars', 'value', 'children', 'filters'}))
+                if any(strcmp(what, {'vars', 'filters'}))
                     here.names = evalin('caller', 'who');
                 else
                     here.names = args(1);
@@ -475,6 +475,28 @@ switch what
                 r.mean = num2str(mean(d, 'omitnan'), 6);
             end
             rows{k} = r;
+        end
+        write_text(answer, jsonencode(rows));
+    case 'filters'
+        rows = {};
+        for k = 1:numel(here.names)
+            try
+                r = filter_of(here.values{k});
+            catch
+                r = []; % (a class that will not say)
+            end
+            if ~isempty(r)
+                r.name = here.names{k};
+                rows{end + 1} = r; %#ok<AGROW>
+            end
+        end
+        if all(ismember({'z', 'p', 'k'}, here.names))
+            pick = @(n) here.values{strcmp(here.names, n)};
+            r = zpk_of(pick('z'), pick('p'), pick('k'));
+            if ~isempty(r)
+                r.name = 'zpk';
+                rows{end + 1} = r;
+            end
         end
         write_text(answer, jsonencode(rows));
     case 'value'
@@ -1001,6 +1023,91 @@ try
 catch err
     failed = err.message;
 end
+end
+
+% A variable that is a filter, or numbers that could be part of one, as
+% blit reads it (filterread.hpp): its numbers as text, every digit kept.
+function r = filter_of(v)
+r = [];
+say = @(x) strtrim(sprintf('%.17g ', double(full(x))));
+if isnumeric(v)
+    if ~isreal(v) || isempty(v) || numel(v) > 6 * 4096 || ndims(v) > 2
+        return
+    elseif size(v, 2) == 6 && all(v(:, 4) == 1)
+        r = struct('kind', 'sos', 'sos', say(v'));
+    elseif isvector(v) && numel(v) <= 4096
+        r = struct('kind', 'row', 'row', say(v));
+    end
+    return
+end
+if ~(isstruct(v) || isobject(v)) || ~isscalar(v)
+    return
+end
+has = @(n) (isstruct(v) && isfield(v, n)) || (isobject(v) && isprop(v, n));
+fs = '';
+if has('SampleRate') && isnumeric(v.SampleRate) && isscalar(v.SampleRate) && ~(isa(v, 'digitalFilter') && v.SampleRate == 2)
+    fs = say(v.SampleRate); % (a digitalFilter of no rate says 2)
+end
+if isa(v, 'digitalFilter')
+    if ~isfir(v) && size(v.Coefficients, 2) == 6
+        r = struct('kind', 'sos', 'sos', say(v.Coefficients'));
+    else
+        [b, a] = tf(v);
+        r = struct('kind', 'tf', 'b', say(b), 'a', say(a));
+    end
+elseif isa(v, 'tf') || isa(v, 'zpk') || isa(v, 'ss')
+    if v.Ts == 0 || ~issiso(v)
+        return
+    end
+    [b, a] = tfdata(v, 'v');
+    r = struct('kind', 'tf', 'b', say(b), 'a', say(a));
+    if v.Ts > 0
+        fs = say(1 / v.Ts);
+    end
+elseif has('sosMatrix') || has('SOSMatrix') || has('sos')
+    if has('sosMatrix')
+        sos = v.sosMatrix;
+    elseif has('SOSMatrix')
+        sos = v.SOSMatrix;
+    else
+        sos = v.sos;
+    end
+    r = struct('kind', 'sos', 'sos', say(sos'));
+    if has('ScaleValues')
+        r.g = say(v.ScaleValues);
+    elseif has('g')
+        r.g = say(v.g);
+    end
+elseif has('b') && has('a')
+    r = struct('kind', 'tf', 'b', say(v.b), 'a', say(v.a));
+elseif has('Numerator') && has('Denominator')
+    if size(v.Denominator, 1) > 1 || size(v.Numerator, 1) > 1 % (a section a row)
+        b = v.Numerator;
+        a = v.Denominator;
+        b(:, end + 1:3) = 0;
+        a(:, end + 1:3) = 0;
+        r = struct('kind', 'sos', 'sos', say([b a]'));
+        if has('ScaleValues') && (~has('HasScaleValues') || v.HasScaleValues)
+            r.g = say(v.ScaleValues);
+        end
+    else
+        r = struct('kind', 'tf', 'b', say(v.Numerator), 'a', say(v.Denominator));
+    end
+elseif has('Numerator')
+    r = struct('kind', 'tf', 'b', say(v.Numerator), 'a', '1');
+end
+if ~isempty(r) && ~isempty(fs)
+    r.fs = fs;
+end
+end
+
+function r = zpk_of(z, p, k)
+r = [];
+if ~isnumeric(z) || ~isnumeric(p) || ~isnumeric(k) || ~isscalar(k) || ~isreal(k) || isempty(p) || max(numel(z), numel(p)) > 64
+    return
+end
+say = @(x) strtrim(sprintf('%.17g ', reshape([real(x(:)) imag(x(:))].', 1, [])));
+r = struct('kind', 'zpk', 'z', say(z), 'p', say(p), 'k', sprintf('%.17g', k));
 end
 
 function write_text(file, text)

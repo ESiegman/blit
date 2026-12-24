@@ -7,6 +7,7 @@
 
 #include "app.hpp"
 #include "appcommands.hpp"
+#include "appfilter.hpp"
 #include "appmatlab.hpp"
 #include "appmex.hpp"
 #include "appmltbx.hpp"
@@ -47,6 +48,7 @@ BLIT_COMMANDS(Matlab, 2300) {
     cmds.own("Run the Simulink model (sim)", {}, [this] { slx().run(); }).needs |= kNeedMatlab;
     cmds.own("Plot a system's step, Bode and pole-zero\xE2\x80\xA6", {}, [this] { matlab().viewer(0); }).needs |= kNeedMatlab;
     cmds.own("Plot a filter's response or a signal's spectrum\xE2\x80\xA6", {}, [this] { matlab().viewer(1); }).needs |= kNeedMatlab;
+    cmds.own("Quantize a filter from MATLAB\xE2\x80\xA6", {}, [this] { filters().from_matlab(); }).needs |= kNeedMatlab;
 }
 
 }  // namespace blit

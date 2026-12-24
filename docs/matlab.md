@@ -208,6 +208,55 @@ sections (`freqz`), or a vector (`pspectrum`, at the workspace's `fs` or
 `Fs` if it has one). They need the Control System and Signal Processing
 Toolboxes.
 
+### Filters rounded for hardware
+
+"Quantize a filter from MATLAB…" (`\ m q`) lists the filters in the
+workspace, and "Quantize a filter from SciPy…" (`\ y q`) those that the
+Python script in front makes. The one chosen is rounded to a number format,
+its response before and after opens as a table with its plot, and its
+coefficients are written as C, Verilog or VHDL in a new tab before it, to save.
+
+**From MATLAB** it takes a `digitalFilter`, a `dfilt` or `dsp` filter
+object, a discrete `tf`, `zpk` or `ss`, a struct with `b` and `a`, and the
+plain variables: `b` and `a` (`b1` and `a1`, `low_b` and `low_a`, `num` and
+`den`), a matrix of second-order sections with its `g` if there is one, `z`,
+`p` and `k`, and a vector, as an FIR filter's taps. `fs` or `Fs` is the
+sample rate.
+
+**From SciPy** the script is run, as it stands in the tab, by the project's
+Python, with no windows and what it prints let go, and stopped after two
+minutes. What it leaves in its variables is listed: `b, a`, the sections of
+`output='sos'`, `z, p, k`, a `dlti`, or taps. With no Python file in front it
+asks for an expression instead: `signal.butter(4, 0.2, output='sos')`, with
+`signal` and `np` there.
+
+The options are one line, asked for with those of the last time in it:
+
+| | |
+|---|---|
+| `format` | `Q1.15`, `i18`, any [number format](code.md#generated-tables-and-test-data) with a sign, or `f16`, `bf16`, `f32`, `f64` |
+| `as` | `c` (a header of arrays), `verilog` (a header of packed `localparam`s, to include in a module) or `vhdl` (a package) |
+| `form` | `auto`: the filter's own sections, and one of a higher order split into second-order ones; `sections`; `direct`: all in one |
+| `scale` | `peak`: each section but the last scaled so that its output peaks at 1, the last given the gain that is left; `none`: the gains as they were designed |
+| `shift` | `auto`: each section's `b`, and its `a`, share a power of two, the one with which they fill the format; `none`: a coefficient that does not fit is held at the limit |
+| `round` | `nearest`, `floor` or `zero` |
+| `name` | what the arrays, parameters or package are called |
+
+A coefficient is its number over 2 to the format's fraction bits, times 2 to
+its section's shift. The comments at the top of the source give the sum it
+goes in, and each number has its value beside it. `a` is subtracted, as in
+MATLAB and SciPy, and its first 1 is left out.
+
+blit says how far the response has moved where the filter passes (within
+3 dB of its peak), and **warns when rounding makes the filter unstable**: a
+pole that was inside the unit circle is on it or outside. The warning is in
+the source too. More bits help, and so do sections in place of `form=direct`:
+an elliptic low-pass of order 6 at a twentieth of the band is unstable in one
+section of `Q1.15` and less than 0.1 dB off in three. The response is worked
+out from the numbers as they are written. It is that of the coefficients
+alone: what the sums round and where they overflow is the design's to
+choose.
+
 ## Publishing
 
 "Publish the MATLAB script as HTML" (`\ m H`) or "as PDF"

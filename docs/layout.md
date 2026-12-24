@@ -379,6 +379,9 @@ the editor (blit), but App: the engines, models and views its features use, the 
 - `farmlabgrid.cpp`: Labgrid's boards ("places"), through labgrid-client
 - `fft.cpp, fft.hpp`: The Fourier transform a spectrum is made with (a wave's, a tone's, an audio file's)
 - `filelist.cpp, filelist.hpp`: A Verilog/SystemVerilog file list (`.f`), as simulators and synthesis tools read one
+- `filterquant.cpp, filterquant.hpp`: A digital filter's coefficients rounded to a number format (numformat.hpp), for a chip or a program
+- `filterread.cpp, filterread.hpp`: The filters among a program's variables, as MATLAB (blit_session's 'filters' question, matlabsession.cpp) and Python (the helper here) tell of them, in the s...
+- `filterwrite.cpp, filterwrite.hpp`: A rounded filter (filterquant.hpp) as source
 - `findbox.hpp`: The box that finds things (appfind.cpp draws it)
 - `flash.cpp, flash.hpp`: Flashing a board, and programming an FPGA
 - `flashfind.cpp, flashfind.hpp`: The flash layouts a project has (flashlayout.hpp), found where its build tools say them
@@ -946,6 +949,7 @@ the editor (blit): App and its features (app*.cpp, one file per feature), and ma
 - `appexport.cpp, appexport.hpp`: "Export to PDF…" (appexport.cpp, over docpdf.hpp)
 - `appfarm.cpp, appfarm.hpp`: The Board farm tab ("Show the board farm", appfarm.cpp)
 - `appfiletx.cpp`: Changes to many files at once, as transactions (FilesUndo, filetx.hpp)
+- `appfilter.cpp, appfilter.hpp`: "Quantize a filter from MATLAB…" and "Quantize a filter from SciPy…" (appfilter.cpp)
 - `appfind.cpp, appfind.hpp`: Finding in the file in front and Search in files (appfindfile.cpp)
 - `appfindfile.cpp`: Finding in the file in front (the box's kFindFile: its matches chosen, counted and lit, a terminal's lines searched in place of a file's text) and replacing...
 - `appfirmware.cpp, appfirmware.hpp`: ESP-IDF's and PlatformIO's tasks that are blit's own (appfirmware.cpp)

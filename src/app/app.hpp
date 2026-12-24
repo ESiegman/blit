@@ -70,6 +70,7 @@ struct FileList;
 struct HdlIndex;
 struct StructLayout;  // hexrows.hpp
 struct HexLit;
+class FilterFeature;
 class UlpFeature;
 class SpiceFeature;
 class WokwiFeature;
@@ -2113,6 +2114,7 @@ private:
     SymbolsFeature& symbols();
     ColumnsFeature& column_tools();
     DatagenFeature& datagen();
+    FilterFeature& filters();
     TransformFeature& transforms();
     PacksFeature& packs();
     CaptureFeature& frame_capture();

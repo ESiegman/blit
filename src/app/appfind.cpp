@@ -1227,6 +1227,8 @@ void App::Find::load_commands(App& a) {
             {"Transform the text\xE2\x80\xA6", " sort lines unique duplicates reverse trim blanks uppercase lowercase title escape unescape encode decode base64 url hex"},
             {"Change the name's case (snake, camel, Pascal, kebab, upper)", " snake_case camelCase PascalCase kebab-case UPPER_CASE transform"},
             {"Generate a table or test data\xE2\x80\xA6", " lookup lut formula sine fixed point random prbs lfsr uuid guid seed readmemh mem array pattern"},
+            {"Quantize a filter from MATLAB\xE2\x80\xA6", " fixed point coefficients fir iir biquad sos round export hdl verilog vhdl digitalfilter"},
+            {"Quantize a filter from SciPy\xE2\x80\xA6", " fixed point coefficients fir iir biquad sos round export hdl verilog vhdl python"},
             {"Go to line\xE2\x80\xA6", " goto line number"},
             {"Make the text bigger", " zoom in font size increase"},
             {"Make the text smaller", " zoom out font size decrease"},

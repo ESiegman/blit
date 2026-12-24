@@ -42,6 +42,7 @@ add_executable(blit
   appcmduse.cpp
   appcolumns.cpp
   appdatagen.cpp
+  appfilter.cpp
   appcommands.cpp
   appcommands_code.cpp
   appcommands_debug.cpp
