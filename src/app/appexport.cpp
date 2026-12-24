@@ -18,6 +18,7 @@
 #include "fsio.hpp"
 #include "grammars.hpp"
 #include "noteembed.hpp"
+#include "noteoutput.hpp"
 #include "noteresult.hpp"
 #include "noteresultread.hpp"
 #include "picturelink.hpp"
@@ -147,6 +148,8 @@ void ExportFeature::write(const std::shared_ptr<Work>& w) {
             at.result = [&](const std::string& block, i64) { return note_result_markdown(note_result_get(block, note_result_home_of(w->notes.folders, w->note), true, stop), -1); };
             NoteShown shown = note_shown(w->text, w->note, at);
             text = std::move(shown.text), made.wrong = std::move(shown.wrong);
+        } else {
+            text = note_outputs_marked(text);
         }
         std::string stamp;
         if (text.contains('@'))

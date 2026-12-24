@@ -31,6 +31,7 @@
 #include "appimage.hpp"
 #include "appmarkdown.hpp"
 #include "appnotelive.hpp"
+#include "appnoterun.hpp"
 #include "appgit.hpp"
 #include "json.hpp"
 #include "notecells.hpp"
@@ -711,6 +712,7 @@ bool App::init(std::string* err) {
     scratch().restore();  // (the scratch tabs kept at the last quit)
     snap_restore_loose();  // (and what a crash left of them, and of windows with no folder)
     instances().remote_edits();  // (and those of EDITOR in a terminal on another machine)
+    note_live().on_place = [this](u64 doc, const std::string& link, u64 line) { note_run().go(doc, link, line); };
     notes().on_folders = [this](bool stops) {  // (what may run is another now: servers for what they may read)
         if (stops) lsp().lsp_restart();  // (those of the folder that may not run now go with the others, which start again)
         lsp_pending_ = true;
@@ -2635,6 +2637,7 @@ void App::layout(int w, int h, FrameDesc& fd) {
     hex_marks(fd);      // a struct's fields over a hex view's bytes
     embedded().cycles_marks(fd);   // the cycles a measurement between two lines came to, after the second
     notebooks().marks(fd, *font_);       // a notebook's saved outputs
+    note_run().marks(fd, *font_);        // what a note's cells do, those out of date
     proj_boxes().marks(fd);     // a Python function's values as its example ran
     lsp().lens_marks(fd);     // how many references each definition on show has
     requests().marks(fd);    // what a .http file's requests got, and what is wrong with them
@@ -3617,6 +3620,7 @@ void App::handle_event(const SDL_Event& e) {
             }
             if (e.user.code == static_cast<Sint32>(Wake::kNotebook)) {  // a notebook's kernel has said something
                 notebooks().sync();
+                note_run().sync();
                 break;
             }
             if (e.user.code == static_cast<Sint32>(Wake::kPython)) {  // a project's Python has been found, or debugpy fetched
@@ -3918,6 +3922,7 @@ void App::on_key(const SDL_KeyboardEvent& k) {
     if (snippets().key(k)) return;  // Tab: a snippet's next stop, or one's own put in (appsnippet.cpp)
     if (note_live().key(k)) return;  // Tab and Return in a note's list or table (appnotelive.cpp)
     if (notebooks().key(k)) return;       // Shift+Return in a notebook: its cell run (appnotebook.cpp)
+    if (note_run().key(k)) return;        // and in a note's cell (appnoterun.cpp)
     if (cmd && (k.mod & SDL_KMOD_ALT) && k.key == SDLK_B) return git().command("blame", {});
     if (cfg_.modal) {
         // Tab on a ":set" line completes the setting's name, then its value (applua.cpp).
@@ -4283,7 +4288,7 @@ bool App::loop_once(int block_ms) {
         // until the mouse has rested long enough for a hover popup, or a
         // scroll thumb has been left alone long enough to fade.
         int wait = -1;
-        for (const int ms : {device_wait_ms(), lsp().lsp_wait_ms(), git().wait_ms(), fx_wait_ms(), minimap_wait_ms(), spelling().wait_ms(), watch_wait_ms(), notebooks().wait_ms(), proj_boxes().wait_ms(), profiles_wait_ms(), build_wait_ms(), tcl().wait_ms(), snap_wait_ms(), terms().guess_wait_ms(), ila().wait_ms(), lab_wait_ms(), leader().wait_ms(), right_wait_ms(), exits().wait_ms(), signatures().wait_ms(), notes_here().wait_ms(), sql().wait_ms(), requests().wait_ms(), pipelines().wait_ms(), scratchpad().wait_ms(), matlab().wait_ms(), matlab_code().wait_ms(), embedded().wait_ms(), device_list().wait_ms(), farm().wait_ms(), matlab_jobs().wait_ms(), perf_wait_ms(), hardware_wait_ms(), keys_wait_ms(), script_ ? script_wait_ms() : -1, script_ ? script_marks().wait_ms() : -1, script_docs().wait_ms(), hdl().cdc_wait_ms(), arch().wait_ms(), debug_data().wait_ms(), mpi().wait_ms(), mpi_values().wait_ms(), script_debug().wait_ms(), messages().wait_ms()})
+        for (const int ms : {device_wait_ms(), lsp().lsp_wait_ms(), git().wait_ms(), fx_wait_ms(), minimap_wait_ms(), spelling().wait_ms(), watch_wait_ms(), notebooks().wait_ms(), note_run().wait_ms(), proj_boxes().wait_ms(), profiles_wait_ms(), build_wait_ms(), tcl().wait_ms(), snap_wait_ms(), terms().guess_wait_ms(), ila().wait_ms(), lab_wait_ms(), leader().wait_ms(), right_wait_ms(), exits().wait_ms(), signatures().wait_ms(), notes_here().wait_ms(), sql().wait_ms(), requests().wait_ms(), pipelines().wait_ms(), scratchpad().wait_ms(), matlab().wait_ms(), matlab_code().wait_ms(), embedded().wait_ms(), device_list().wait_ms(), farm().wait_ms(), matlab_jobs().wait_ms(), perf_wait_ms(), hardware_wait_ms(), keys_wait_ms(), script_ ? script_wait_ms() : -1, script_ ? script_marks().wait_ms() : -1, script_docs().wait_ms(), hdl().cdc_wait_ms(), arch().wait_ms(), debug_data().wait_ms(), mpi().wait_ms(), mpi_values().wait_ms(), script_debug().wait_ms(), messages().wait_ms()})
             if (ms >= 0 && (wait < 0 || ms < wait)) wait = ms;
         if (block_ms >= 0 && (wait < 0 || block_ms < wait)) wait = block_ms;
         bool got = false;
@@ -4316,6 +4321,7 @@ bool App::loop_once(int block_ms) {
             snap_tick();   // (typed into a while ago: the unsaved text kept)
         }
         notebooks().tick();     // (a running cell's outputs since the model was last given them)
+        note_run().tick();      // (and a note's)
         proj_boxes().tick();   // (typing paused in a function with projection boxes: its example run again)
         profiles_tick();       // (a profile's time begun or ended)
         if (build_wait_ms() == 0) dirty_ = true;  // (a long task's time on show: drawn with its next second)

@@ -109,6 +109,7 @@ class NoteResultsFeature;
 class NotesHereFeature;
 class PictureLinkFeature;
 class NoteLiveFeature;
+class NoteRunFeature;
 class NoteCardsFeature;
 class NoteMoveFeature;
 class NotePlanFeature;
@@ -2179,6 +2180,7 @@ private:
     NoteLinksFeature& note_links();
     NoteLiveFeature& note_live();
     const NoteLiveFeature& note_live() const;
+    NoteRunFeature& note_run();
     NoteResultsFeature& note_results();
     CodeNotesFeature& code_notes();
     NotesHereFeature& notes_here();
@@ -2944,6 +2946,7 @@ public:
         kNeedWaves = 1u << 8,    // waves in front
         kNeedTerm = 1u << 9,     // a terminal in front
         kNeedCells = 1u << 10,   // a notebook, or a language with "# %%" cells, in front
+        kNeedRunCells = 1u << 27,  // that, or a Markdown file, whose code blocks run too
         kNeedPdf = 1u << 11,     // a PDF in front
         kNeedHex = 1u << 12,     // a hex view in front
         kNeedJson = 1u << 13,    // a JSON file in front

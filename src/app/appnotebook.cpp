@@ -907,16 +907,7 @@ void NotebookFeature::variables() {
 }
 
 void NotebookFeature::variables_shown(Doc& d, const std::string& json_line) {
-    json::Doc doc;
-    if (!doc.parse(json_line)) return;
-    const json::Value v = doc.root();
-    std::string csv(v["csv"].str());
-    const i64 n = v["count"].integer();
-    const std::string name = "Variables: " + (d.ed.path.empty() ? d.title : d.ed.path.substr(d.ed.path.find_last_of("/\\") + 1)) + " (" + std::to_string(n) + ")";
     const u64 of = d.id;
-    auto make = [csv = std::move(csv)](std::stop_token stop, std::function<void()>, std::string* why) -> std::unique_ptr<TableSource> {
-        return CsvSource::from_bytes(csv, "variables.csv", stop, {}, why);
-    };
     auto enter = [this, of](const std::string& var) {  // (its value)
         Doc* nd = docs_.find_doc(of);
         if (!nd || !nd->nb || !nd->nb->kernel || nd->nb->kernel->ended()) return status_.notify("The kernel has stopped", 1);
@@ -925,11 +916,21 @@ void NotebookFeature::variables_shown(Doc& d, const std::string& json_line) {
         ++nb.values_due;
         status_.notify("Working out " + var + "\xE2\x80\xA6");
     };
-    Doc* there = d.nb->vars_doc ? docs_.find_doc(d.nb->vars_doc) : nullptr;
-    if (there && there->table) return views_.open_table_in(there->id, name, std::move(make), std::move(enter));
     NotebookTab* nb = d.nb.get();
+    nb->vars_doc = variables_shown(d.ed.path.empty() ? d.title : d.ed.path.substr(d.ed.path.find_last_of("/\\") + 1), json_line, nb->vars_doc, std::move(enter));
+}
+
+u64 NotebookFeature::variables_shown(const std::string& of, const std::string& json_line, u64 tab, std::function<void(const std::string&)> enter) {
+    json::Doc doc;
+    if (!doc.parse(json_line)) return tab;
+    const json::Value v = doc.root();
+    const std::string name = "Variables: " + of + " (" + std::to_string(v["count"].integer()) + ")";
+    auto make = [csv = std::string(v["csv"].str())](std::stop_token stop, std::function<void()>, std::string* why) -> std::unique_ptr<TableSource> {
+        return CsvSource::from_bytes(csv, "variables.csv", stop, {}, why);
+    };
+    if (const Doc* there = tab ? docs_.find_doc(tab) : nullptr; there && there->table) return views_.open_table_in(there->id, name, std::move(make), std::move(enter)), there->id;
     views_.open_table(name, std::move(make), std::move(enter));
-    nb->vars_doc = docs_.front_doc()->id;
+    return docs_.front_doc()->id;
 }
 
 // K in a notebook whose kernel is running: the documentation of the value
@@ -946,17 +947,33 @@ bool NotebookFeature::help_value(Doc& d, const std::string& expr) {
 // Its answer: the table's file opened in the table view (on the kernel's
 // machine), named by the expression; else what went wrong, said.
 void NotebookFeature::value_shown(Doc& d, const std::string& json_line) {
+    KernelValues from;
+    from.path = d.ed.path;
+    if (d.nb->kernel) from.ask = d.nb->kernel->asker();
+    from.parts = &d.nb->parts;
+    from.fetch = [this, doc_id = d.id](u64 of, int y0, int y1, int x0, int x1, int step, InspectRemote::Done done) {
+        Doc* nd = docs_.find_doc(doc_id);
+        if (!nd || !nd->nb || !nd->nb->kernel || nd->nb->kernel->ended()) return done({}, "the kernel has stopped");
+        NotebookTab& nb = *nd->nb;
+        nb.kernel->picture_part(++nb.values, of, y0, y1, x0, x1, step);
+        nb.parts[nb.values] = std::move(done);
+        ++nb.values_due;
+    };
+    value_shown(from, json_line);
+}
+
+void NotebookFeature::value_shown(const KernelValues& from, const std::string& json_line) {
     json::Doc doc;
     if (!doc.parse(json_line)) return;
     const json::Value v = doc.root();
     const std::string expr(v["expr"].str());
     if (v["part"].boolean()) {  // (a part of a remote kernel's array: to the inspector that asked)
-        const auto it = d.nb->parts.find(static_cast<u64>(v["id"].integer()));
-        if (it == d.nb->parts.end()) return;
+        const auto it = from.parts->find(static_cast<u64>(v["id"].integer()));
+        if (it == from.parts->end()) return;
         const InspectRemote::Done done = std::move(it->second);
-        d.nb->parts.erase(it);
+        from.parts->erase(it);
         std::string path(v["path"].str());
-        if (std::string host, there; split_remote(d.ed.path, &host, &there)) path = remote_prefix(host) + path;
+        if (std::string host, there; split_remote(from.path, &host, &there)) path = remote_prefix(host) + path;
         done(v["ok"].boolean() ? path : std::string(), std::string(v["error"].str()));
         status_.redraw();
         return;
@@ -964,7 +981,7 @@ void NotebookFeature::value_shown(Doc& d, const std::string& json_line) {
     status_.unnotify("Working out " + expr + "\xE2\x80\xA6");
     if (!v["ok"].boolean()) return status_.notify(expr + ": " + std::string(v["error"].str()), 1);
     if (v["doc"].boolean()) return panels_.open_page(expr, docs_man_text(v["text"].str()));  // (K: its documentation, from the kernel)
-    if (v["grid"].exists() && d.nb->kernel) {  // (a DataFrame: kept in the kernel, its rows asked for as they come on show)
+    if (v["grid"].exists() && from.ask) {  // (a DataFrame: kept in the kernel, its rows asked for as they come on show)
         std::vector<TableColumn> cols;
         for (const json::Value c : v["columns"]) {
             TableColumn tc;
@@ -974,7 +991,7 @@ void NotebookFeature::value_shown(Doc& d, const std::string& json_line) {
         }
         const u64 rows = static_cast<u64>(v["rows"].integer());
         const u64 grid = static_cast<u64>(v["grid"].integer());
-        Kernel::Ask ask = d.nb->kernel->asker();
+        const Kernel::Ask ask = from.ask;
         views_.open_table("Value: " + expr + " (" + std::to_string(rows) + (rows == 1 ? " row)" : " rows)"),
                           [ask, grid, cols, rows](std::stop_token, std::function<void()> told, std::string*) -> std::unique_ptr<TableSource> {
                               return std::make_unique<KernelTable>(ask, grid, cols, rows, std::move(told));
@@ -983,7 +1000,7 @@ void NotebookFeature::value_shown(Doc& d, const std::string& json_line) {
         return;
     }
     std::string path(v["path"].str());
-    if (std::string host, there; split_remote(d.ed.path, &host, &there)) path = remote_prefix(host) + path;
+    if (std::string host, there; split_remote(from.path, &host, &there)) path = remote_prefix(host) + path;
     if (v["picture"].boolean() && v["step"].integer() > 1) {  // (a remote kernel's, larger than kPictureFit: its overview, and its parts as they come on show)
         InspectRemote r;
         const json::Value shape = v["shape"];
@@ -992,15 +1009,7 @@ void NotebookFeature::value_shown(Doc& d, const std::string& json_line) {
         r.lo = static_cast<float>(v["lo"].number()), r.hi = static_cast<float>(v["hi"].number());
         r.step = static_cast<int>(v["step"].integer());
         const u64 of = static_cast<u64>(v["id"].integer());
-        const u64 doc_id = d.id;
-        r.fetch = [this, of, doc_id](int y0, int y1, int x0, int x1, int step, InspectRemote::Done done) {
-            Doc* nd = docs_.find_doc(doc_id);
-            if (!nd || !nd->nb || !nd->nb->kernel || nd->nb->kernel->ended()) return done({}, "the kernel has stopped");
-            NotebookTab& nb = *nd->nb;
-            nb.kernel->picture_part(++nb.values, of, y0, y1, x0, x1, step);
-            nb.parts[nb.values] = std::move(done);
-            ++nb.values_due;
-        };
+        r.fetch = [of, fetch = from.fetch](int y0, int y1, int x0, int x1, int step, InspectRemote::Done done) { fetch(of, y0, y1, x0, x1, step, std::move(done)); };
         if (!views_.picture_open_remote(path, std::move(r))) return;
     } else if (!docs_.open_file(path.c_str())) {
         return;

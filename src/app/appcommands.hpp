@@ -147,6 +147,12 @@ struct App::CommandReg {
         cmd.cells = true;
         return cmd;
     }
+    // One that a note's cells have too (appnoterun.hpp).
+    Command& in_run_cells(std::string title, std::vector<Chord> keys, std::function<void()> run) {
+        Command& cmd = own(std::move(title), std::move(keys), std::move(run));
+        cmd.needs |= App::kNeedRunCells;
+        return cmd;
+    }
     // A terminal's. (Their keys are the terminal's own, there: not the editor's anywhere else.)
     Command& in_term(std::string title, std::vector<Chord> keys, std::function<void()> run) {
         Command& cmd = push({std::move(title), std::move(keys), false, std::move(run)});

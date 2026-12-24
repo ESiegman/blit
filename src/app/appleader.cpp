@@ -99,8 +99,9 @@ bool g_notes = false;  // (LeaderFeature::for_notes)
 
 // The Notes window's: what is done most with notes a key each at the top,
 // the groups and the item that had those keys on their capitals (none is
-// taken there).
+// taken there), and without the groups it has nothing of.
 void tree_for_notes(std::vector<Leaf>& t) {
+    std::erase_if(t, [](const Leaf& l) { return LeaderFeature::kNotInNotes.contains(l.keys[0]); });
     static constexpr std::pair<char, char> moved[] = {{'f', 'F'}, {'l', 'L'}, {'d', 'D'}, {'n', 'J'}};
     for (Leaf& l : t)
         for (const auto& [from, to] : moved)

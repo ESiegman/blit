@@ -72,6 +72,9 @@ public:
     // A click on a task's box ticks it, or takes the tick away; one on a
     // live result's Freeze does that.
     bool click(u64 split, const Wrap& w, u64 row, double x);
+    // Told of a click on a place an error names, in what a cell gave
+    // ("cell:2:3", "trace:PATH:N"), `line` a line of that output.
+    std::function<void(u64 doc, const std::string& link, u64 line)> on_place;
 
     // The keys as text is typed: Tab, Shift+Tab and Enter in a list or a
     // table; and before the commands' own keys, Option+Up and Option+Down

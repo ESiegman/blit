@@ -749,9 +749,9 @@ as a bridge: it starts the kernelspec through `jupyter_client`, or a
 kernel on the server through its REST API and talks to it over its
 websocket (Python's own library alone: nothing to install for a server),
 and the notebook runs as it does in blit's kernel: outputs, pictures,
-errors, interrupting, restarting. Completion and `K` ask that kernel; the
-value at the cursor and the notebook's variables are asked of a Python
-kernel only. The choice is kept in blit's cache by the notebook's path,
+errors, interrupting, restarting. Completion and `K` ask that kernel; its
+variables are asked of a Python, R or Julia one, and the value at the cursor
+of a Python kernel only. The choice is kept in blit's cache by the notebook's path,
 not in the notebook (a server's token stays out of the file), and the
 status bar reads `Jupyter NAME (LANGUAGE)`, with `on the server` for a
 server's. A kernel on a server is shut down when the notebook's tab

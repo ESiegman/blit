@@ -12,6 +12,7 @@
 #include <memory>
 #include <set>
 
+#include "celloutput.hpp"
 #include "citations.hpp"
 #include "diagram.hpp"
 #include "diagramlang.hpp"
@@ -79,6 +80,7 @@ struct Piece {
     PdfInk ink;
     u8 tone = kMdNoTone;
     bool strike = false, underline = false, space = false;
+    bool faint = false;  // a picture out of date (kStalePicture)
     std::string link;
     std::shared_ptr<const MathShape> math;
     std::string said;
@@ -340,7 +342,10 @@ private:
             const float base = baseline - p.up;
             if (p.tone == kMdCodeTone || p.tone == kMdMarkTone) pdf.rect(x - 1.2f, baseline - p.size * 0.92f, p.width + 2.4f, p.size * 1.24f, p.tone == kMdMarkTone ? kMark : kTone, p.tone == kMdMarkTone ? 0 : 2);
             if (p.math) pdf.formula(*p.math, p.said, x, base, p.size, p.ink);
-            else if (p.picture != kNever) pdf.image(p.picture, x, baseline - p.ascent, p.width, p.ascent);
+            else if (p.picture != kNever) {
+                pdf.image(p.picture, x, baseline - p.ascent, p.width, p.ascent);
+                if (p.faint) pdf.rect(x, baseline - p.ascent, p.width, p.ascent, {1, 1, 1, 0.6f});  // (out of date)
+            }
             else pdf.text(p.face, p.text, x, base, p.size, p.ink);
             if (p.strike) pdf.rect(x, base - p.size * 0.3f, p.width, 0.6f, p.ink);
             if (p.underline) pdf.rect(x, base + p.size * 0.12f, p.width, 0.6f, p.ink);
@@ -580,6 +585,18 @@ private:
     }
 
     void quote(const MdBlock& b) {
+        if (CellOutput of; b.level == kMdOutput && cell_output(b.info, &of)) {  // (a note's cell gave it: a line beside it, quiet if it is out of date)
+            if (gap_ > 0 && !boxes_.empty()) add(Box());
+            bands_.push_back({left_, 1.4f, kLine, true});
+            left_ += 13;
+            const PdfInk was = ink_;
+            if (of.stale) ink_ = ink_of(kMdMuted);
+            blocks(b.kids, false);
+            ink_ = was;
+            left_ -= 13;
+            bands_.pop_back();
+            return;
+        }
         if (b.level == kMdEmbedded) {  // (a note in this one: a line beside it, its text as anywhere)
             if (gap_ > 0 && !boxes_.empty()) add(Box());
             bands_.push_back({left_, 1.4f, kLine, true});
@@ -634,7 +651,9 @@ private:
         std::vector<size_t> starts;
         for (const std::string& l : b.text) starts.push_back(all.size()), all += l + "\n";
         std::vector<u8> inks;
-        if (kind == "diff" || kind == "patch") {
+        if (CellOutput of; cell_output(b.info, &of)) {  // (what a note's cell printed; its error; either, out of date)
+            inks.assign(all.size(), of.stale ? kMdMuted : of.error ? kMdError : kMdCodePlain);
+        } else if (kind == "diff" || kind == "patch") {
             for (const std::string& l : b.text) inks.insert(inks.end(), l.size() + 1, l.starts_with("@@") ? kMdAccent : l.starts_with('+') ? kMdAdded : l.starts_with('-') ? kMdError : kMdCodePlain);
         } else if (look_.colour && !info.empty() && (!look_.colour(info, all, &inks) || inks.size() != all.size())) {
             inks.clear();
@@ -937,6 +956,7 @@ private:
         else if (s.image_h) w *= static_cast<float>(s.image_h) * 0.75f / h, h = static_cast<float>(s.image_h) * 0.75f;
         const float k = std::min({1.0f, room / w, (look_.page_h - 2 * kMargin) * 0.9f / h});
         p->picture = pic.id, p->width = w * k, p->ascent = h * k;
+        p->faint = s.text.ends_with(kStalePicture);
         if (p->link == s.image) p->link.clear();  // (the preview's: a click opens it)
         return true;
     }

@@ -21,6 +21,7 @@
 #include "appdired.hpp"
 #include "apprefactor.hpp"
 #include "appnotebook.hpp"
+#include "appnoterun.hpp"
 #include "fsio.hpp"
 #include "look.hpp"
 #include "tabbar.hpp"
@@ -198,6 +199,7 @@ void App::forget_doc(Doc* d) {
     minimap_forget(*d);  // (its minimap's pictures let go of)
     wrap_forget(*d);     // (and the soft wrap maps made for it)
     if (d->nb) notebooks().forget(*d);  // (a notebook's kernel ends)
+    note_run().forget(d->id);           // (a note's end)
     build_forget(d->id);  // (a run of a task's: no longer the Build tab's)
     bookmarks().doc_closed(*d);  // (its bookmarks as its file has them)
     modal().doc_closed(*d);   // (its marks kept by its file)

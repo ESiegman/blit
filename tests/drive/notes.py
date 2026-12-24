@@ -470,6 +470,7 @@ def test_time_grid(t):
 def test_time_grid_mouse(t):
     # The same by the mouse, in a note open with changes not saved: dragged
     # to another time, longer by its lower edge, off the grid and onto it.
+    # (Hours of the afternoon: on show whatever the time it runs at.)
     d = setup(t)
     todo = os.path.join(d, "Todo.md")
     today = datetime.date.today()
@@ -497,7 +498,7 @@ def test_time_grid_mouse(t):
     start = int(moved.split("T")[1][:2]) * 60 + int(moved.split("T")[1][3:5])
     long = 17 * 60 - start
     t.check("its lower edge: longer", line(0).split("effort:")[1], ("%dh" % (long // 60) if long // 60 else "") + ("%dm" % (long % 60) if long % 60 else ""))
-    drag("task:Write", "at:4,10:00")
+    drag("task:Write", "at:4,14:00")
     t.check("from the list onto a day", line(1).startswith("- [ ] Write effort:45m at:%sT" % day(11)), True)
     drag("task:Write", "list")
     t.check("and back: no day", line(1), "- [ ] Write effort:45m")
@@ -505,14 +506,14 @@ def test_time_grid_mouse(t):
     t.check("over the hours: a day and no time", " at:%s " % day(8) in line(0), True)
     b("click:%s;release;%s" % (at("tick:Read"), wait))
     t.check("its circle ticks it", line(0).startswith("- [x] Read"), True)
-    b("click:%s;drag:%s;frame;key:Escape;release;%s" % (at("task:Write"), at("at:3,12:00"), wait))
+    b("click:%s;drag:%s;frame;key:Escape;release;%s" % (at("task:Write"), at("at:3,14:00"), wait))
     t.check("Escape: left where it was", line(1), "- [ ] Write effort:45m")
     b("key:u;" + wait)
     t.check("one undo", line(0).startswith("- [ ] Read"), True)
     b("open:%s;settle:5000;frame;key:cmd+End;text:mine;frame" % todo)
     b("command:Show the tasks on a time grid;settle;noteswait;frame;key:t;key:];%s" % wait)
     was = read(todo)
-    drag("task:Write", "at:0,10:00")
+    drag("task:Write", "at:0,14:00")
     t.check("a note not saved: changed in its tab", read(todo), was)
     b("open:%s;settle:5000;frame;save;settle" % todo)
     t.check("and saved with the rest", (" at:%sT" % day(7) in line(1), read(todo).splitlines()[-1] == "mine"), (True, True))

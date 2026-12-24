@@ -115,6 +115,7 @@
 #include "appimage.hpp"
 #include "appmarkdown.hpp"
 #include "appnotelive.hpp"
+#include "appnoterun.hpp"
 #include "appble.hpp"
 #include "appcan.hpp"
 #include "apppackets.hpp"
@@ -1854,7 +1855,11 @@ struct App::Lent final : AppCore {
     }
     bool nb_run_cell() override { return app.notebooks().run_cell(); }
     bool nb_cell(CellOp op) override { return app.notebooks().cell(op); }
-    void nb_trace_go(u64 source, const std::string& link) override { app.notebooks().trace_go(source, link); }
+    void nb_trace_go(u64 source, const std::string& link, u32 line) override {
+        const Doc* const d = find_doc(source);
+        if (d && !d->nb) app.note_run().go(source, link, line);
+        else app.notebooks().trace_go(source, link);
+    }
     void arch_link(const std::string& link) override { app.arch().link(link); }
 
     bool keys_free() override { return !app.find_open_ && !app.panel_has_keyboard() && !app.start_shown(); }
@@ -2603,6 +2608,7 @@ struct App::Features {
     MarkdownFeature md_preview{citing, note_links, note_results, core, core, core, core, core, core, core, core, core, core, core};
     HighlightFeature highlighting{notes, doc_library, pdfs, core, core, core, core};
     NoteLiveFeature note_live{md_preview, notes, core, core, core, core};
+    NoteRunFeature note_run{core, core, core, core, core, core, core, core, notes, notebooks};
     NoteCardsFeature note_cards{notes, md_preview, core, core, core, core};
     ExportFeature exporting{citing, notes, note_links, md_preview, pdfs, core, core, core, core, core};
     LeaderFeature command_menu{core, core, core, core, core, core, core, core};
@@ -2656,6 +2662,7 @@ ProjFeature& App::proj_boxes() { return features().proj_boxes; }
 SpellFeature& App::spelling() { return features().spelling; }
 LibraryFeature& App::doc_library() { return features().doc_library; }
 NoteLiveFeature& App::note_live() { return features().note_live; }
+NoteRunFeature& App::note_run() { return features().note_run; }
 const NoteLiveFeature& App::note_live() const { return const_cast<App*>(this)->features().note_live; }
 NotesFeature& App::notes() { return features().notes; }
 CiteFeature& App::cites() { return features().citing; }

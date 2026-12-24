@@ -28,6 +28,7 @@ On this page:
 - [Comments put into notes](#comments-put-into-notes)
 - [What is written in a note](#what-is-written-in-a-note)
 - [Code in cells](#code-in-cells)
+- [Running cells](#running-cells)
 - [Finding in notes](#finding-in-notes)
 - [The index](#the-index)
 
@@ -918,7 +919,8 @@ Markdown, and in it:
 | `Q: ...`, then `A: ...` | [A card](#cards): a question and its answer |
 | `$x^2$`, `$$ ... $$` | [Math](files.md#markdown-preview) in a line, and on lines of its own: drawn in the preview, and in a box when the mouse rests on it (or `K`) |
 | `> [!definition] Group` | A callout, up to where the quote ends; `[!definition]-` starts shut |
-| ```` ```python ```` ... ```` ``` ```` | A cell: code, with its language after the fence |
+| ```` ```python ```` ... ```` ``` ```` | A cell: code, with its language after the fence. It [can be run](#running-cells) |
+| ```` ```output ```` under a cell | [What the cell gave](#running-cells) when it ran |
 
 At the very top a note can have front matter: its tags, the other names it
 goes by, its date, and the project its
@@ -944,7 +946,7 @@ PDF](files.md#export-to-pdf).
 The code in a note's cells has the tools a file of code has. All the cells
 of one language in a note are one file to its language server, in the order
 they are written, so a name from an earlier cell completes in a later one.
-Nothing is run for it, and no cell has to have been run.
+Nothing is run for it, and no cell has to [have been run](#running-cells).
 
 | In a cell | It is |
 |---|---|
@@ -970,6 +972,86 @@ nearest the note that has its project file (a `pyproject.toml`, say).
 Some limits: saving a note does not format its cells or organize their
 imports, the outline is the note's headings, and a note over 2 MB has none
 of this but the colours.
+
+## Running cells
+
+A note's cells run where they are, and what each gives is saved in the note
+under it. Every language in a note has a kernel of its own, which keeps what
+its cells defined for as long as the note is open: Python, a shell and R can
+go on side by side, each cell continuing from those of its language that ran
+before it.
+
+| Keys, in a cell | Command | |
+|---|---|---|
+| `Shift+Return` | **Run the cell (# %%)** | Runs it and goes to the next |
+| `Ctrl+Return` (`Cmd+Return` on a Mac) | **Run the cell and stay** | Runs it, and the cursor stays |
+| `\nN` | **Run all the cells** | In the order they are written, whatever their languages |
+| `\na`, `\nb` | **Run the cells above**, **Run the cell and those below** | |
+| `\nx` | **Run the stale cells** | Those whose output is out of date |
+| `\ni` | **Interrupt the kernel** | Ctrl+C in the kernel of the cursor's cell; in no cell, in every one that runs |
+| `\nR` | **Restart the kernel** | Likewise: ended and started again, with nothing defined |
+| `\nV` | **Show the notebook's variables** | What that kernel holds, in a table that follows its runs |
+| `\nE` | **Choose the notebook's kernel…** | Another for that language |
+| `\nc`, `\nC` | **Clear the cell's outputs**, **Clear all the outputs** | |
+
+The two keys are for the notes of [the folders open](#several-folders-of-notes);
+the commands work in any Markdown file.
+
+**Nothing runs by itself.** Opening a note, searching it, or showing it in
+the preview starts no kernel and runs no code, whoever wrote it: only the
+commands above do. In a folder of notes that [may not
+run](#several-folders-of-notes) they say so and do nothing.
+
+| Language after the fence | Its kernel |
+|---|---|
+| `python`, `py` | The Python of the note's folder (its `.venv`, else yours), as [a notebook's](python.md#running-cells) |
+| `sh`, `bash`, `shell`, `zsh` | bash (`sh` where there is none), or zsh for `zsh`, in the note's folder with your environment. A `cd`, a variable or a function is there for the next cell |
+| any other | [Jupyter's](python.md#a-jupyter-kernel) for that language, if it has one: R's IRkernel, Julia's IJulia. Of several versions, the latest |
+| data, markup and diagrams (`json`, `yaml`, `html`, `mermaid`) | None: not code to run |
+
+If there is no kernel for a language, the cell's first line says so and what
+would give it one, and the others run.
+
+### What a cell gives
+
+After a cell's first line stands how it goes: `● running 4 s`, `○ waiting`,
+then `✓ 0.3 s`, or `✗` with the time or the reason it did not run. Its
+outputs come under it as they are printed:
+
+```` text
+```python
+totals.plot(); print(totals.sum())
+```
+```output run:9f3a01c2
+1204
+```
+![[cell-9f3a01c2-51d0e7aa.png]]
+````
+
+Text is an `output` block. An error is one too, in red, and the places it
+names are links: a click on one goes to that line of the note, or of the
+file. A table or a formula is drawn as one. A picture
+is a file in the note's `attachments` folder (beside the file, for one
+outside the notes folders). So the note reads the same in any other program
+that knows Markdown, and what is saved is there with no kernel running. More
+than 30 lines show as their first and last; more than 1,000 are saved
+without their middle.
+
+A cell that runs again puts its new outputs in the place of the old ones,
+and pictures nothing shows any more are deleted when the note is closed.
+Undo passes over what a run writes: it takes back what you typed. An
+`output` block without `run:` is
+your own and stays as it is.
+
+An error ends the run: the cells asked for with it do not run.
+
+### Out of date
+
+What is under a cell came from its code as it was, and from what the cells
+of its language above it had defined. Once one of them has changed, it is
+dimmed and the cell says `⟳ out of date`. That goes by the code alone, so a
+note opened a year later says it too, and it is right again if the code is
+put back. **Run the stale cells** runs them all.
 
 ## Finding in notes
 
