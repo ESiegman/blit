@@ -210,7 +210,7 @@ def test_other_tools(t):
     t.check("collapsed stacks, a line each (a frame's file and line as py-spy writes them)", whole(t, "profopen:%s;frame;profdump;key:b;frame;profdump" % co),
             "1 profiles; stacks.collapsed by collapsed stacks, 1 thread, over 10%: leaf_a leaf_b@w.py; tab: zoom all ;; 1 profiles; stacks.collapsed by collapsed stacks, 1 thread, over 10%: leaf_a leaf_b@w.py; tab: zoom all, bottom-up: leaf_b=70% leaf_a=30%")
     t.check("a file that is none of them", whole(t, "profopen:%s;frame;profdump" % t.write("notes.txt", "just some words\n")),
-            "profopen: not a profile this reader knows (rocpd, speedscope, collapsed stacks, perf script, cProfile, line_profiler, Scalene, blit's own)")
+            "profopen: not a profile this reader knows (rocpd, speedscope, collapsed stacks, perf script, cProfile, line_profiler, Scalene, Proton, blit's own)")
 
 
 

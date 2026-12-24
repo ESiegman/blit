@@ -1980,8 +1980,12 @@ void ProfileFeature::prof_layout(FrameDesc& fd) {
                 std::snprintf(sum, sizeof sum, "%s dispatch%s and copies \xC2\xB7 %.2f ms on the GPU \xC2\xB7 %u lane%s", with_commas(p.samples).c_str(), p.samples == 1 ? "" : "es", static_cast<double>(p.weight) * 1e-6, p.threads, p.threads == 1 ? "" : "s");
             else if (p.kind == "trace")  // (a range of a trace: each span's own time in it)
                 std::snprintf(sum, sizeof sum, "%s spans \xC2\xB7 %.2f ms of them in %.2f ms \xC2\xB7 %u track%s", with_commas(p.samples).c_str(), static_cast<double>(p.weight) * 1e-6, p.seconds * 1e3, p.threads, p.threads == 1 ? "" : "s");
+            else if (p.kind == "gpucycles" && !p.isa)  // (Proton's instrumented kernels: each core's cycles in a scope of theirs)
+                std::snprintf(sum, sizeof sum, "%s cycles \xC2\xB7 %u GPU%s", with_commas(p.weight).c_str(), p.threads, p.threads == 1 ? "" : "s");
             else if (p.kind == "gpucycles")  // (a thread trace's stats: each instruction's cycles)
                 std::snprintf(sum, sizeof sum, "%s cycles over %s instructions \xC2\xB7 thread trace", with_commas(p.weight).c_str(), with_commas(p.samples).c_str());
+            else if (p.kind == "gpusamples" && p.seconds <= 0)  // (not said when they were taken)
+                std::snprintf(sum, sizeof sum, "%s PC samples \xC2\xB7 %u GPU%s", with_commas(p.samples).c_str(), p.threads, p.threads == 1 ? "" : "s");
             else if (p.kind == "gpusamples")  // (rocprofv3's PC samples: each where a kernel was)
                 std::snprintf(sum, sizeof sum, "%s PC samples \xC2\xB7 %.2f s \xC2\xB7 %u GPU%s", with_commas(p.samples).c_str(), p.seconds, p.threads, p.threads == 1 ? "" : "s");
             else if (p.kind == "waiting")

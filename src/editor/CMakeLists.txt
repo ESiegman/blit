@@ -431,6 +431,7 @@ target_sources(blit PRIVATE
   probes.cpp
   profnames.cpp
   profread.cpp
+  proton.cpp
   project.cpp
   projenv.cpp
   provlog.cpp
