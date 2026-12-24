@@ -6,6 +6,7 @@
 #include <string>
 #include <vector>
 
+#include "custominsn.hpp"
 #include "debugtext.hpp"
 
 using namespace blit;
@@ -73,6 +74,22 @@ int main() {
     for (const DisasmIns& i : disasm_read(doc.root()["instructions"]))
         ins += std::to_string(i.addr) + " " + i.symbol + " " + i.text + " " + i.path + ":" + std::to_string(i.line) + "|";
     check("disassembly", ins, "16 main push rbp /p/a.c:3|17  mov rbp, rsp /p/a.c:-1|");
+    // The project's own instructions in it, by their bytes: gdb's and lldb's ways of giving them, one gone through in halves.
+    InsnBook book;
+    (void)book.read(R"j({"instructions": [{"set": "riscv", "syntax": "fir.step {rd}, {rs1}, {rs2}", "encoding": "0000001 rs2 rs1 000 rd 0101011"},
+        {"set": "thumb", "syntax": "fir.step {rd}, {rn}, {rm}", "encoding": "11101110 0100 rn rd 0000 0000 rm"}]})j");
+    const auto named = [&](u16 machine, const char* text) {
+        json::Doc d;
+        d.parse(text);
+        std::vector<DisasmIns> all_of = disasm_read(d.root());
+        std::string out = disasm_custom(&all_of, book, machine, true) ? "" : "none ";
+        for (const DisasmIns& i : all_of) out += std::to_string(i.addr) + " " + i.text + (i.custom ? "*|" : "|");
+        return out;
+    };
+    check("gdb's bytes", named(243, R"([{"address":"0x10","instruction":".insn\t4, 0x02d5052b","instructionBytes":"2b05d502"},{"address":"0x14","instruction":"ret","instructionBytes":"67800000"}])"), "16 fir.step a0, a0, a3*|20 ret|");
+    check("lldb's", named(243, R"([{"address":"0x10","instruction":"<unknown>","instructionBytes":" 2b 05 d5 02"}])"), "16 fir.step a0, a0, a3*|");
+    check("in halves", named(40, R"([{"address":"0x10","instruction":"??","instructionBytes":"40ee"},{"address":"0x12","instruction":"movs r2, r0","instructionBytes":"0200"},{"address":"0x14","instruction":"bx lr","instructionBytes":"7047"}])"), "16 fir.step r0, r0, r2*|20 bx lr|");
+    check("no bytes given", named(243, R"([{"address":"0x10","instruction":".insn"}])"), "none 16 .insn|");
     if (failed) std::printf("%d failed\n", failed);
     else std::printf("debugtext: all passed\n");
     return failed ? 1 : 0;

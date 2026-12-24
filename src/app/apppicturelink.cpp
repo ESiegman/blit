@@ -1,15 +1,18 @@
 // Pictures pasted and dropped into Markdown (apppicturelink.hpp).
 #include "apppicturelink.hpp"
 
+#include <algorithm>
 #include <functional>
 #include <utility>
 
 #include <SDL3/SDL.h>
 
 #include "../gpu/picture.h"
+#include "appnotes.hpp"
 #include "doc.hpp"
 #include "fsio.hpp"
 #include "imagetabs.hpp"
+#include "notelinks.hpp"
 #include "picturelink.hpp"
 #include "pngwrite.hpp"
 #include "remote.hpp"
@@ -60,14 +63,21 @@ bool as_file(std::string* bytes, std::string* ending, std::string* why) {
 
 bool PictureLinkFeature::markdown(const Doc& d) const { return !d.drawn_over() && !d.loading && docs_.doc_language(d) == "markdown"; }
 
-bool PictureLinkFeature::takes(const Doc& d, const std::string& file) const { return markdown(d) && !d.read_only && !is_remote(file) && picture_file(file); }
+std::string PictureLinkFeature::note_of(const Doc& d) const {
+    const std::string path = d.ed.path.empty() ? std::string() : full_path(d.ed.path);
+    return note_file(path) ? notes_.inside(path) : std::string();
+}
+
+bool PictureLinkFeature::takes(const Doc& d, const std::string& file) const {
+    return markdown(d) && !d.read_only && !is_remote(file) && (picture_file(file) || (!note_of(d).empty() && fs_kind(file) == 1));
+}
 
 bool PictureLinkFeature::paste() {
     const Doc* const d = docs_.front_doc();
     if (!d || !markdown(*d) || d->read_only) return false;
     const u64 from = d->ed.has_selection() ? d->ed.sel_min() : d->ed.cursor(), to = d->ed.has_selection() ? d->ed.sel_max() : from;
     // (A file copied in a file manager has its path as text too: the picture is what was meant.)
-    if (const std::string file = input_.clip_file(); !file.empty() && picture_file(file)) {
+    if (const std::string file = input_.clip_file(); !file.empty() && takes(*d, file)) {
         put({}, file, from, to);
         return true;
     }
@@ -90,6 +100,7 @@ void PictureLinkFeature::drop(const std::string& file, u64 at) { put({}, file, a
 void PictureLinkFeature::put(std::string bytes, const std::string& file, u64 at, u64 to) {
     const Doc& d = *docs_.front_doc();
     if (d.ed.path.empty()) return status_.notify("Save the document first: a picture goes in a file beside it", 1);
+    if (const std::string note = note_of(d); !note.empty()) return put_in_note(std::move(bytes), file, note, at, to);
     const std::string path = full_path(d.ed.path), folder = parent_of(path);
     ++under_way_;
     auto work = [this, bytes = std::move(bytes), file, at, to, path, folder, doc = d.id, rev = d.ed.revision()](std::stop_token stop) mutable -> std::function<void()> {
@@ -107,25 +118,56 @@ void PictureLinkFeature::put(std::string bytes, const std::string& file, u64 at,
             name = picture_new_name(path, ending, taken);
             if (!fs_write(folder + "/" + name, bytes, &why)) name.clear();
         }
-        return [this, doc, rev, at, to, name, why] { link(doc, rev, at, to, name, why); };
+        return [this, doc, rev, at, to, name, why] { link(doc, rev, at, to, name, picture_link(name), why); };
     };
     if (!is_remote(path)) return tasks_.job(std::move(work));
     if (!tasks_.remote_errand(std::move(work))) --under_way_;
 }
 
+// In a note: a picture into the folder's attachments (one in the notes
+// already stays where it is), embedded by its name; any other file linked
+// where it is.
+void PictureLinkFeature::put_in_note(std::string bytes, const std::string& file, const std::string& note, u64 at, u64 to) {
+    const Doc& d = *docs_.front_doc();
+    const std::string folder = notes_.folder(), inside = file.empty() ? std::string() : notes_.inside(file);
+    const bool picture = file.empty() || picture_file(file);
+    ++under_way_;
+    tasks_.job([this, bytes = std::move(bytes), file, note, inside, folder, picture, at, to, doc = d.id, rev = d.ed.revision()](std::stop_token stop) mutable -> std::function<void()> {
+        const auto there = [&](const std::string& p) { return fs_kind(folder + "/" + p) != 0; };
+        // (A name no other file has where a link's name is looked for.)
+        const auto taken = [&](const std::string& n) {
+            NoteLink l;
+            l.wiki = true, l.target = n;
+            return std::ranges::any_of(note_file_places(l, note, folder), there);
+        };
+        const std::string into = folder + "/" + kNoteAttachments;
+        std::string name = inside, why, ending;
+        if (name.empty() && !picture) {
+            name = file;
+        } else if (name.empty()) {
+            if (!file.empty()) name = picture_copy_name(file, taken);
+            else if (bytes.size() > kMostPicture) why = "it is too large";
+            else if (as_file(&bytes, &ending, &why)) name = picture_new_name(note, ending, taken);
+            if (!name.empty() && (!fs_mkdirs(into, &why) || !(file.empty() ? fs_write(into + "/" + name, bytes, &why) : fs_copy(file, into + "/" + name, &why, stop)))) name.clear();
+            if (!name.empty()) name = std::string(kNoteAttachments) + "/" + name;
+        }
+        const std::string said = name.empty() ? std::string() : note_file_link(name, note, picture, folder, there);
+        return [this, doc, rev, at, to, name = std::string(path_base(name)), said, why] { link(doc, rev, at, to, name, said, why); };
+    });
+}
+
 // The picture's file is there: its link put in the text (where it was asked
 // for, or, with the text changed meanwhile, where the cursor is).
-void PictureLinkFeature::link(u64 doc, u64 rev, u64 at, u64 to, const std::string& name, const std::string& why) {
+void PictureLinkFeature::link(u64 doc, u64 rev, u64 at, u64 to, const std::string& name, const std::string& said, const std::string& why) {
     --under_way_;
     if (name.empty()) return status_.notify("The picture was not saved: " + why, 2);
     const Doc* const d = docs_.find_doc(doc);
     if (!d) return status_.notify("Saved the picture as " + name + "; the document it was for is closed", 1);
     docs_.show_doc(doc);
     if (d->ed.revision() != rev) at = to = d->ed.cursor();
-    const std::string said = picture_link(name);
     if (!docs_.front_changes({{at, to, said}}, {at + said.size()})) return;
     docs_.cursor_shown();
-    status_.notify("Linked the picture " + name);
+    status_.notify("Linked " + name);
     status_.redraw();
 }
 

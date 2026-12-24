@@ -8,15 +8,19 @@ notes made (from templates, a day's), linked and captured, and their tasks
 listed and ticked. Links between notes: names completed
 after [[, a link followed (its note made, if there is none), peeked at and
 its uses listed, the Links and Tags tabs, and a note renamed with every link
-to it. (The reading, the searching and the links' edits themselves:
-tests/notemd_test.cpp, tests/notesdb_test.cpp and tests/notelinks_test.cpp.)
+to it. Notes and sections embedded in others and pictures, drawn in the
+preview, and what is pasted and dropped into a note. (The reading, the
+searching, the links' edits and the embeds themselves: tests/notemd_test.cpp,
+tests/notesdb_test.cpp, tests/notelinks_test.cpp and tests/noteembed_test.cpp.)
 """
 
 import datetime
 import os
 import re
+import struct
 import subprocess
 import threading
+import zlib
 
 import drive
 
@@ -487,3 +491,84 @@ def test_moved_folder(t):
     b("key:cmd+shift+E;panel;text:math;key:F2;key:cmd+A;text:algebra;key:Return;treewait;settle;noteswait;settle:5000;noteswait;frame")
     t.check("links into it", read(d, "By path.md"), "[[algebra/Groups]] [r](algebra/Rings.md)\n")
     t.check("and out of it, as they were right", read(d, "algebra/Groups.md"), LINKED["math/Groups.md"])
+
+
+# ---------------------------------------------------------------- pictures and embeds
+
+SHOW = "frame;mdpreview;frame;mdwait;mddump"
+GIF = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "images", "anim.gif")
+
+
+def pictured(out):
+    """The pictures of a preview's dump: each one's name and its columns."""
+    return [(m.group(1).split("/")[-1], int(m.group(2))) for l in out for m in re.finditer(r"picture: (\S+) (\d+)x\d+", l)]
+
+
+def test_embeds(t):
+    # Another note, a section, a note that embeds this one: drawn in the
+    # preview; as the other is typed in, before it is saved; its links gone to.
+    d = linked(t)
+    note = os.path.join(d, "Inbox.md")
+    write = lambda name, text: open(os.path.join(d, name), "w").write(text)
+    write("Inbox.md", "Mine\n\n![[Rings]] ends\n\n![[Compilers#Parsing]]\n\n![[Loop]]\n\n![[Nobody]]\n")
+    write("Loop.md", "round ![[Inbox]]\n")
+    b = window(t, d, note, size="1600x1000")
+    out = b(SHOW)
+    text = " / ".join(l.strip() for l in out if l.strip()).replace("▏ itself", "itself").replace(" / itself", " itself").replace(" / note)", " note)")
+    t.check("a note, in its frame", "▏ Rings / ▏ / ▏ #math/algebra" in text and "ends" in text, True)
+    t.check("a section", "▏ Compilers › Parsing / ▏ / ▏ See Groups." in text, True)
+    t.check("one that embeds this one ends", "round Inbox (it embeds itself)" in text, True)
+    t.check("one there is not", "Nobody (there is no such note)" in text, True)
+    b("open:%s;frame;key:cmd+A;text:typed only;frame;open:%s;frame" % (os.path.join(d, "math/Rings.md"), note))
+    t.check("what is typed there, not saved", any("▏ typed only" in l for l in b("mdwait;mddump")), True)
+    out = b("mdclick:note:Compilers.md#Parsing;noteswait;settle:5000;frame;statusdump")[-1]
+    t.check("its name clicked: gone to", "Compilers.md" in out and "Ln 7" in out, True)
+    write("math/Groups.md", "Written by another program.\n")
+    b("open:%s;frame;key:cmd+A;text:![[Groups]];" % note + SHOW)
+    write("math/Groups.md", "Written again.\n")
+    came = drive.wait_for(lambda: any("Written again." in l for l in b("noteswait;frame;mdwait;mddump")))
+    t.check("changed by another program: followed", came, True)
+    b.close()
+
+
+def test_pictures_put(t):
+    # A picture pasted and one dropped are kept in attachments, and drawn
+    # where they were put, a GIF's frames too; a PDF is a link; the note
+    # moved, they are all still there.
+    d = linked(t)
+    note = os.path.join(d, "math/Rings.md")
+    with open(note, "w") as f:
+        f.write("One two\n\nLast\n")
+    b = window(t, d, note, size="1600x1000")
+    b("dropfile:%s|1|4;docwait;frame;" % GIF + "key:Down;" * 5 + "clippicture:%s;key:cmd+V;docwait;frame;save;settle" % PNG(t))
+    t.check("where they were put", read(note), "One![[anim.gif]] two\n\nLast\n![[Rings-1.png]]\n")
+    t.check("kept in attachments", sorted(os.listdir(os.path.join(d, "attachments"))), ["Rings-1.png", "anim.gif"])
+    out = b(SHOW)
+    t.check("both drawn", [n for n, _ in pictured(out)], ["anim.gif", "Rings-1.png"])
+    t.check("the sentence round one", [l.strip() for l in out if l.strip() in ("One", "two")], ["One", "two"])
+    drew = re.search(r"(\d+) frames drawn", " ".join(b("imageframes:1200")))
+    t.check("the GIF moves (about 9 frames in 1.2 s)", int(drew.group(1)) >= 3 if drew else "none", True)
+    paper = t.write("from/a paper.pdf", "%PDF-1.4\n")
+    b("open:%s;frame;dropfile:%s|3|5;docwait;dropfile:%s|3|1;docwait;frame;save;settle" % (note, paper, os.path.join(d, "Compilers.md")))
+    t.check("a PDF and a note: links", read(note).split("\n")[2], "[[Compilers]]Last[a paper.pdf](%s)" % paper.replace(" ", "%20"))
+    with open(os.path.join(d, "math/here.png"), "wb") as f, open(PNG(t), "rb") as g:
+        f.write(g.read())
+    b("frame;key:cmd+A;text:![[here.png|40]] ![[Rings-1.png|400]];save;settle;frame")
+    wide = pictured(b("mdwait;mddump"))
+    t.check("as wide as they say", (len(wide), wide[1][1] > 3 * wide[0][1]) if len(wide) == 2 else wide, (2, True))
+    b("noteswait;command:Rename or move this note…;key:cmd+A;text:classes/deep/Rings;key:Return;noteswait;settle:20000;frame")
+    moved = os.path.join(d, "classes/deep/Rings.md")
+    t.check("moved: the one that was beside it by its path", read(moved), "![[math/here.png|40]] ![[Rings-1.png|400]]\n")
+    t.check("and both drawn", [n for n, _ in pictured(b("open:%s;frame;" % moved + SHOW))], ["here.png", "Rings-1.png"])
+    b.close()
+
+
+def PNG(t):
+    """A picture of one colour, 500 by 20."""
+    path = t.path("from/one.png")
+    if not os.path.exists(path):
+        part = lambda k, data: struct.pack(">I", len(data)) + k + data + struct.pack(">I", zlib.crc32(k + data))
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        with open(path, "wb") as f:
+            f.write(b"\x89PNG\r\n\x1a\n" + part(b"IHDR", struct.pack(">IIBBBBB", 500, 20, 8, 2, 0, 0, 0)) + part(b"IDAT", zlib.compress((b"\0" + b"\x28\x5a\xc8" * 500) * 20)) + part(b"IEND", b""))
+    return path

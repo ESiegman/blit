@@ -1080,6 +1080,8 @@ std::vector<Leaf> leader_tree() {
     cmd("huw", "why this value", "Why does the signal have this value at the waves' cursor?");
     cmd("huy", "valid/ready throughput", "Show the valid/ready throughput of the handshakes in the waves");
     cmd("hui", "pipeline diagram", "Show the pipeline diagram from the waves");
+    cmd("huI", "custom instructions", "Show the custom instructions");
+    cmd("huq", "interrupt latency", "Show the interrupt latency");
     cmd("hue", "explain failed assertion", "Explain the failed assertion in the waves");
     cmd("hus", "rerun on save", "Rerun the simulation on each save (on or off)");
     group("huK", "checkpoints");

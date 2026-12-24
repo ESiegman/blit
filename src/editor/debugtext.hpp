@@ -15,6 +15,8 @@
 
 namespace blit {
 
+class InsnBook;
+
 // A value read whole (Debugger::debug_value_tree): its name, type, value
 // and members, each in turn (a pointer's target a member of it, or
 // left closed: `points` says which).
@@ -31,6 +33,8 @@ struct DisasmIns {
     u64 addr = 0;
     std::string symbol, path, text;
     i64 line = -1;
+    std::string bytes{};  // (as they are in memory; "": the debugger does not say)
+    bool custom = false;  // one of the project's own (disasm_custom)
 };
 
 // A signal, as the debugger handles it (the signals tab).
@@ -108,4 +112,8 @@ std::vector<std::string> completions_of(const std::string& typed, const json::Va
 // The debugger's instructions, as kept (each named by the file and line
 // gdb gives only where they change, filled in).
 std::vector<DisasmIns> disasm_read(const json::Value& all);
+// Those of the project's custom instructions said as it describes them
+// (custominsn.hpp), in place of what a debugger that does not know them
+// made of them (false: there are none).
+bool disasm_custom(std::vector<DisasmIns>* ins, const InsnBook& book, u16 machine, bool little);
 }  // namespace blit

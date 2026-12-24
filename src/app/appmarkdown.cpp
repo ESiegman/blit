@@ -46,6 +46,8 @@
 #include "appmarkdown.hpp"
 #include "doc.hpp"
 #include "lspaccess.hpp"
+#include "appnotelinks.hpp"
+#include "noteembed.hpp"
 #include "notemd.hpp"
 #include "fsio.hpp"
 #include "keymods.hpp"
@@ -97,6 +99,11 @@ struct MdView {
     bool asked_web = false;
     bool cites = false;    // its text may have citations; and the entries' generation it was last drawn with
     u64 asked_cites = 0;
+    // A note's: the notes it embeds, as last drawn; what those and the
+    // folder were then (NoteLinksFeature::showing_gen); and when it was, if
+    // a file it names was not there: looked for again a while after.
+    std::vector<std::string> embeds;
+    u64 asked_notes = 0, missing_ns = 0;
     u64 renders = 0;
     bool fresh = false;
     // The raised and lowered characters its font can draw (markdown.hpp),
@@ -131,6 +138,7 @@ struct MdView {
 namespace {
 
 constexpr u32 kMargin = 2;  // columns kept clear at either side
+constexpr u64 kLookAgain = 2'000'000'000;  // how long after a note's picture was not found it is looked for again
 constexpr u32 kTop = 1;     // rows kept clear above the text (it does not start against the tab bar)
 
 // The theme's colour for the first of these captures it gives one to (else `otherwise`).
@@ -327,6 +335,8 @@ struct MarkdownFeature::Worker {
         u32 width = 0, tall = 0;
         std::string text, base;
         bool web = false;  // pictures on the web fetched (markdown.web_pictures)
+        std::shared_ptr<NoteSources> notes;  // a note of the notes folder: what it embeds is found with these (null: it is none)
+        std::string note;                    // (and which it is)
         CiteLook cites;    // the entries its citations name (citations.hpp; no book: there are none yet)
         double density = 1;
         int cw = 1, ch = 1, baseline = 0;
@@ -357,6 +367,8 @@ struct MarkdownFeature::Worker {
         std::vector<MdRow> rows;
         std::vector<u32> heads;  // a notebook's: each cell's first line
         std::vector<std::string> wanted;  // pictures it names that were not known yet
+        std::vector<std::string> embeds;  // the notes shown in it
+        bool missing = false;             // a file it names was not found
         std::map<std::string, std::shared_ptr<const MdDiagramPicture>> diagrams;
     };
     std::mutex mu;
@@ -597,14 +609,27 @@ struct MarkdownFeature::Worker {
             finish();
             return d;
         }
+        // A note: what it embeds, its pictures and its links as Markdown.
+        // (Drawn in the frame, the first time: a file is not looked for in
+        // the whole folder yet.)
+        NoteShown shown;
+        if (j.notes) {
+            NoteSources of = *j.notes;
+            if (!self) of.named = nullptr;
+            shown = note_shown(j.text, j.note, note_lookup(std::move(of)));
+            j.text = std::move(shown.text);
+            d.embeds = std::move(shown.embeds);
+            d.missing = shown.missing;
+        }
         // Its citations written out first, and each row's line then the file's own again.
         if (CitedText cited; j.cites.book && citations_write(j.text, *j.cites.book, j.cites.style, &cited)) {
             d.rows = md_render(cited.text, j.width, size, j.colour && coloured ? colour : MdCodeFn{}, diagram, j.glyphs, math);
-            for (MdRow& r : d.rows) r.line = cited.line_of(r.line);
+            for (MdRow& r : d.rows) r.line = shown.line_of(cited.line_of(r.line));
             finish();
             return d;
         }
         d.rows = md_render(j.text, j.width, size, j.colour && coloured ? colour : MdCodeFn{}, diagram, j.glyphs, math);
+        for (MdRow& r : d.rows) r.line = shown.line_of(r.line);
         finish();
         return d;
     }
@@ -647,6 +672,9 @@ void MarkdownFeature::sync() {
         v.rows = std::move(d.rows);
         v.heads = std::move(d.heads);
         v.diagrams = std::move(d.diagrams);
+        if (d.embeds != v.embeds) v.asked_notes = 0;  // (drawn again with what those of them open say, not saved yet)
+        v.embeds = std::move(d.embeds);
+        v.missing_ns = d.missing ? now_ns() : 0;
         for (const auto& [name, pic] : v.diagrams)  // (a formula's when it is on show: there may be thousands)
             if (name.starts_with("diagram:")) panels_.picture_made(name, pic->rgba.data(), pic->w, pic->h);
         ++v.renders;
@@ -732,14 +760,14 @@ void MarkdownFeature::wait() {
     // (A preview drawn asks for its next rows, and for the pictures in
     // them, as it is drawn: until the worker has drawn all it was asked
     // for, the pictures asked for have come, and a frame asks for no more.)
-    tasks_.settle_until([&] { return !busy() && !cites_.busy() && !views_.pictures_busy() && !frame_.redraw_due(); }, 20'000);
+    tasks_.settle_until([&] { return !busy() && !cites_.busy() && !notes_.showing_busy() && !views_.pictures_busy() && !frame_.redraw_due(); }, 20'000);
     frame_.frame_now();  // (the rows that came, put in the cells: what a click lands on)
 }
 
-MarkdownFeature::MarkdownFeature(CiteFeature& cites, BufferAccess& docs, PanelHost& panels, TaskRunner& tasks, Status& status, Workspace& workspace,
+MarkdownFeature::MarkdownFeature(CiteFeature& cites, NoteLinksFeature& notes, BufferAccess& docs, PanelHost& panels, TaskRunner& tasks, Status& status, Workspace& workspace,
                                  NotebookAccess& notebooks, PerfAccess& perf, FrameAccess& frame, LayoutAccess& layout, InputAccess& input,
                                  ViewAccess& views)
-    : cites_(cites), docs_(docs), panels_(panels), tasks_(tasks), status_(status), workspace_(workspace), notebooks_(notebooks), perf_(perf), frame_(frame),
+    : cites_(cites), notes_(notes), docs_(docs), panels_(panels), tasks_(tasks), status_(status), workspace_(workspace), notebooks_(notebooks), perf_(perf), frame_(frame),
       layout_(layout), input_(input), views_(views) {}
 MarkdownFeature::~MarkdownFeature() = default;
 
@@ -902,7 +930,10 @@ void MarkdownFeature::layout(FrameDesc& fd) {
         // Its text handed to the worker when it, the width or the height change, a picture comes, a notebook's outputs change, or the diagrams' look changes.
         CiteLook cites;
         if (src && v.cites) cites = cites_.look(*src);  // (its .bib files read again, when they change)
-        if (src && (src->ed.revision() != v.asked_rev || cites.gen != v.asked_cites || width != v.asked_width || rows != v.asked_tall || views_.pictures_gen() != v.asked_pictures || workspace_.config().markdown_web_pictures != v.asked_web ||
+        const std::string note_path = src && !v.notebook && !src->ed.path.empty() ? full_path(src->ed.path) : std::string();
+        const u64 notes_gen = note_path.empty() ? 0 : notes_.showing_gen(note_path, v.embeds);
+        if (v.missing_ns && now_ns() - v.missing_ns > kLookAgain) v.missing_ns = 0, v.asked_notes = 0;
+        if (src && (src->ed.revision() != v.asked_rev || notes_gen != v.asked_notes || cites.gen != v.asked_cites || width != v.asked_width || rows != v.asked_tall || views_.pictures_gen() != v.asked_pictures || workspace_.config().markdown_web_pictures != v.asked_web ||
                     nb_gen != v.asked_nb || look != v.asked_look)) {
             worker();
             v.base = !src->ed.path.empty() ? parent_of(full_path(src->ed.path)) : std::string();
@@ -911,10 +942,15 @@ void MarkdownFeature::layout(FrameDesc& fd) {
             j.rev = src->ed.revision(), j.pictures = views_.pictures_gen(), j.width = width, j.tall = rows;
             j.text = src->ed.buf.text(0, src->ed.buf.size());
             const bool cited = v.cites;
-            v.cites = !v.notebook && !src->ed.path.empty() && j.text.contains('@');
+            v.cites = !v.notebook && !src->ed.path.empty() && (j.text.contains('@') || !v.embeds.empty());
             if (v.cites != cited) cites = v.cites ? cites_.look(*src) : CiteLook{};
             j.cites = cites, v.asked_cites = cites.gen;
             j.base = v.base;
+            v.asked_notes = notes_gen;
+            if (notes_gen) {
+                j.notes = std::make_shared<NoteSources>();
+                if (!notes_.showing(note_path, &v.embeds, j.text.contains("[[") || j.text.contains(".md"), j.notes.get(), &j.note)) j.notes = nullptr;
+            }
             j.web = workspace_.config().markdown_web_pictures;
             j.density = frame_.density(), j.cw = cw, j.ch = ch, j.baseline = font.baseline();
             for (const std::string& path : v.pics) {
@@ -951,7 +987,7 @@ void MarkdownFeature::layout(FrameDesc& fd) {
             }
             const bool fences = j.text.find("```") != std::string::npos || j.text.find("~~~") != std::string::npos;
             const bool math = j.text.find('$') != std::string::npos || j.text.find("\\(") != std::string::npos || j.text.find("\\[") != std::string::npos;
-            if (!first || v.notebook || math || (fences && (j.colour || diagram_fences_in(j.text)))) {
+            if (!first || v.notebook || math || j.notes || (fences && (j.colour || diagram_fences_in(j.text)))) {
                 std::lock_guard l(worker_->mu);
                 worker_->todo[j.view] = std::move(j);
                 ++worker_->posted;
@@ -1408,8 +1444,11 @@ bool MarkdownFeature::mouse_down(const SDL_MouseButtonEvent& b) {
         } else if (link.starts_with("blit-arch:")) {
             perf_.arch_link(link);  // (an architecture report's: what is behind a cell or an edge)
         } else if (Doc* src = docs_.find_doc(v.source); src && !src->ed.path.empty()) {
+            const std::string of = full_path(src->ed.path);
+            if (notes_.follow_shown(link, of)) break;
             std::string path = link.substr(0, link.find('#'));
-            if (!path.starts_with('/') && !is_remote(path)) path = std::string(parent_of(full_path(src->ed.path))) + "/" + path;
+            if (!is_remote(path)) path = picture_source(std::string(parent_of(of)), path, false);  // (its %20s read)
+            if (path.empty()) break;
             // (file#L12: at its line 12)
             const size_t hash = link.find("#L");
             if (hash != std::string::npos && hash + 2 < link.size() && std::isdigit(static_cast<unsigned char>(link[hash + 2]))) docs_.go_to(path, static_cast<u32>(std::atoi(link.c_str() + hash + 2)), 0);

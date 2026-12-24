@@ -116,6 +116,7 @@
 #include "apphandoff.hpp"
 #include "apphls.hpp"
 #include "apptrig.hpp"
+#include "appcustominsn.hpp"
 #include "appdesigngraph.hpp"
 #include "appcheckpoint.hpp"
 #include "appcosim.hpp"
@@ -2562,6 +2563,10 @@ void App::run_script(const char* script) {
             std::fprintf(stderr, "%s\n", triggers().dump().c_str());
         } else if (verb == "trigwait") {  // a sequence tried, or its analyser's capture come (60 s at most)
             settle_until([&] { return !triggers().busy(); }, 60'000);
+        } else if (verb == "insndump") {  // the custom instructions' tab, or (insndump:latency) the interrupt latency's: its lines
+            std::fprintf(stderr, "%s\n", custom_insns().dump(arg == "latency").c_str());
+        } else if (verb == "insnwait") {  // the program and the simulations looked through (60 s at most)
+            settle_until([&] { return !custom_insns().busy(); }, 60'000);
         } else if (verb == "busregsdump") {  // the registers over the bus: the tab's lines
             std::fprintf(stderr, "%s\n", bus_regs().dump().c_str());
         } else if (verb == "cosimdump") {  // the co-simulation: which is chosen, and where the design stopped
