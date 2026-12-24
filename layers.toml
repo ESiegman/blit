@@ -1,0 +1,88 @@
+# blit's layers, checked as you type when blit is open on itself
+# (docs/code.md, "Rules checked as you type"). The libraries' `uses` are
+# also what CI holds the build to (.github/ci/layers.py reads them here).
+# The domains inside src/editor and src/app are .github/ci/domains.py's.
+no_cycles = ["layers", "files"]
+exclude = ["third_party/**", "tests/**", "fuzz/**", "bench/**", "docs/**", "examples/**", "packaging/**", "res/**", "shaders/**", "cmake/**", ".github/**"]
+
+[[layer]]
+name = "app"
+files = ["src/app/**"]
+uses = ["editor", "protocol", "archive", "lsp", "syntax", "view", "gpu", "sign", "core", "agentcore", "base"]
+
+[[layer]]
+name = "editor"
+files = ["src/editor/**"]
+uses = ["protocol", "archive", "lsp", "syntax", "view", "gpu", "sign", "core", "agentcore", "base"]
+
+# What blit and its agent say to each other: a header of numbers and bytes.
+[[layer]]
+name = "protocol"
+files = ["src/agent/protocol.hpp"]
+uses = ["base"]
+
+[[layer]]
+name = "agent"
+files = ["src/agent/**"]
+uses = ["protocol", "agentcore", "base"]
+
+[[layer]]
+name = "archive"
+files = ["src/archive/**"]
+uses = ["core", "agentcore", "base"]
+
+[[layer]]
+name = "lsp"
+files = ["src/lsp/**"]
+uses = ["core", "agentcore", "base"]
+
+[[layer]]
+name = "syntax"
+files = ["src/syntax/**"]
+uses = ["core", "agentcore", "base"]
+
+[[layer]]
+name = "view"
+files = ["src/view/**"]
+uses = ["core", "agentcore", "base"]
+
+[[layer]]
+name = "gpu"
+files = ["src/gpu/**"]
+uses = ["base"]
+
+[[layer]]
+name = "sign"
+files = ["src/sign/**"]
+uses = []
+
+[[layer]]
+name = "core"
+files = ["src/core/**"]
+uses = ["protocol", "agentcore", "base"]
+
+[[layer]]
+name = "alloc"
+files = ["src/alloc/**"]
+uses = []
+
+[[layer]]
+name = "agentcore"
+files = ["src/agentcore/**"]
+uses = ["protocol", "base"]
+
+[[layer]]
+name = "base"
+files = ["src/base/**"]
+uses = []
+
+[[allow]]
+from = "src/editor/luaapi*"
+to = "app"
+why = "The Lua API is App's friend: its tables reach App and its features as App's own code does"
+
+[[forbid]]
+from = "src/app/*.hpp"
+to = ["src/app/app.hpp", "src/app/appcore.hpp"]
+except = ["src/app/app.hpp", "src/app/applua.hpp", "src/app/appcommands.hpp", "src/app/apppanel.hpp", "src/app/apptermdock.hpp"]  # App's own
+why = "a feature's header includes only AppCore's interfaces, so a change to App rebuilds none of them"

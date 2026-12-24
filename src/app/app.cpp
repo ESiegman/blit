@@ -43,6 +43,7 @@
 #include "appdired.hpp"
 #include "apprefactor.hpp"
 #include "appprofile.hpp"
+#include "apparch.hpp"
 #include "appasm.hpp"
 #include "apppcap.hpp"
 #include "apptable.hpp"
@@ -1624,6 +1625,7 @@ bool App::save() {
         bus_regs().agree_file(path, true);  // (a source, a header, a register map: the registers held against each other again)
         custom_insns().saved(path);  // (the custom instructions' description: its faults said, its header written again)
         kicad_probe().saved(path);    // (a board's drawing, a signal's way across it: read again)
+        arch().saved(path);           // (a source, the architecture's rules: checked again)
         devicetree().saved(path);     // (the devicetree it is a part of: read again)
         design_graphs().saved(path);  // (what the build reads, what the constraints cover: drawn again)
         lsp().lens_saved();        // (and what refers to what counted again)
@@ -4046,7 +4048,7 @@ bool App::loop_once(int block_ms) {
         // until the mouse has rested long enough for a hover popup, or a
         // scroll thumb has been left alone long enough to fade.
         int wait = -1;
-        for (const int ms : {device_wait_ms(), lsp().lsp_wait_ms(), git().wait_ms(), fx_wait_ms(), minimap_wait_ms(), spelling().wait_ms(), watch_wait_ms(), notebooks().wait_ms(), proj_boxes().wait_ms(), profiles_wait_ms(), build_wait_ms(), tcl().wait_ms(), snap_wait_ms(), terms().guess_wait_ms(), ila().wait_ms(), lab_wait_ms(), leader().wait_ms(), right_wait_ms(), exits().wait_ms(), signatures().wait_ms(), sql().wait_ms(), matlab().wait_ms(), embedded().wait_ms(), device_list().wait_ms(), farm().wait_ms(), perf_wait_ms(), hardware_wait_ms(), keys_wait_ms(), script_ ? script_wait_ms() : -1, script_ ? script_marks().wait_ms() : -1, script_docs().wait_ms(), hdl().cdc_wait_ms(), debug_data().wait_ms(), script_debug().wait_ms(), messages().wait_ms()})
+        for (const int ms : {device_wait_ms(), lsp().lsp_wait_ms(), git().wait_ms(), fx_wait_ms(), minimap_wait_ms(), spelling().wait_ms(), watch_wait_ms(), notebooks().wait_ms(), proj_boxes().wait_ms(), profiles_wait_ms(), build_wait_ms(), tcl().wait_ms(), snap_wait_ms(), terms().guess_wait_ms(), ila().wait_ms(), lab_wait_ms(), leader().wait_ms(), right_wait_ms(), exits().wait_ms(), signatures().wait_ms(), sql().wait_ms(), matlab().wait_ms(), embedded().wait_ms(), device_list().wait_ms(), farm().wait_ms(), perf_wait_ms(), hardware_wait_ms(), keys_wait_ms(), script_ ? script_wait_ms() : -1, script_ ? script_marks().wait_ms() : -1, script_docs().wait_ms(), hdl().cdc_wait_ms(), arch().wait_ms(), debug_data().wait_ms(), script_debug().wait_ms(), messages().wait_ms()})
             if (ms >= 0 && (wait < 0 || ms < wait)) wait = ms;
         if (block_ms >= 0 && (wait < 0 || block_ms < wait)) wait = block_ms;
         bool got = false;
@@ -4113,6 +4115,7 @@ bool App::loop_once(int block_ms) {
     chip().tick();      // (a chip's units' tabs, as what they show is read: appchip.cpp)
     script_debug().tick();  // (the scripts' events, as they come)
     debug_data().tick();  // (the vector registers at each stop, what the log points say, the locks' order)
+    arch().tick();      // (the architecture's rules, for what was typed or written since: apparchrules.cpp)
     regs().tick();      // (the reset cause's tab, as its registers are read anew: appregs.cpp)
     device_desk().look();   // (a probe or port free again: given back to those waiting for it)
     farm().tick();          // (the Board farm tab on show: its farms asked again)
@@ -4249,6 +4252,7 @@ std::vector<std::string> App::busy_now() const {
     add(feature_busy("can"), "can bus");
     add(feature_busy("packets"), "packets");
     add(feature_busy("captures"), "packet captures");
+    add(feature_busy("architecture"), "architecture");
     add(feature_busy("scpi"), "instruments");
     add(feature_busy("devices"), "devices");
     add(feature_busy("hardware for scripts"), "hardware for scripts");

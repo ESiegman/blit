@@ -2747,6 +2747,7 @@ bool App::feature_busy(std::string_view which) const {
     if (which == "markdown") return features_->md_preview.busy();
     if (which == "saving as root") return features_->desktop.sudo_busy();
     if (which == "captures") return features_->captures.busy();
+    if (which == "architecture") return features_->arch.busy();
     if (which == "packets") return features_->packets.busy();
     if (which == "can") return features_->can_bus.busy();
     if (which == "scpi") return features_->scpi.busy() || features_->oscilloscope.busy() || features_->rails.busy();

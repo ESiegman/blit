@@ -8,7 +8,7 @@ On this page:
 - [Syntax highlighting](#syntax-highlighting): [Brackets and quotes close themselves](#brackets-and-quotes-close-themselves) · [More carets than one](#more-carets-than-one) · [A name's case, and text transformed](#a-names-case-and-text-transformed) · [Columns: aligning, sequences, sums](#columns-aligning-sequences-sums) · [Tables and matrices](#tables-and-matrices) · [Generated tables and test data](#generated-tables-and-test-data) · [Snippets](#snippets) · [Postfix templates](#postfix-templates) · [Documentation comments](#documentation-comments) · [Folding and the scroll bar's marks](#folding-and-the-scroll-bars-marks)
 - [Finding files and text](#finding-files-and-text): [Pinned files](#pinned-files) · [Which files](#which-files) · [Vendored and generated code](#vendored-and-generated-code) · [The quickfix list](#the-quickfix-list) · [Structural search](#structural-search) · [Results as a tab](#results-as-a-tab) · [No system file dialogs](#no-system-file-dialogs) · [TODOs](#todos) · [Patterns and their limits](#patterns-and-their-limits)
 - [Side panel](#side-panel)
-- [The project's shape](#the-projects-shape): [What a file changes with](#what-a-file-changes-with) · [The dependency structure matrix](#the-dependency-structure-matrix) · [The architecture against its sketch](#the-architecture-against-its-sketch) · [The hotspot map](#the-hotspot-map) · [Docs that stay true](#docs-that-stay-true)
+- [The project's shape](#the-projects-shape): [What a file changes with](#what-a-file-changes-with) · [The dependency structure matrix](#the-dependency-structure-matrix) · [The architecture against its sketch](#the-architecture-against-its-sketch) · [Rules checked as you type](#rules-checked-as-you-type) · [What to cut to break a cycle](#what-to-cut-to-break-a-cycle) · [What each module shows to the others](#what-each-module-shows-to-the-others) · [The hotspot map](#the-hotspot-map) · [Docs that stay true](#docs-that-stay-true)
 
 ## Language servers
 
@@ -1933,6 +1933,94 @@ uses. It opens in a [diagram tab](files.md#diagram-tabs): a part chosen
 says what it may depend on and what it does that it may not, and its
 tables (`t`) list the lines of each dependency not in the sketch. With
 no sketch it writes one to start from, a part for each top folder.
+
+### Rules checked as you type
+
+A `layers.toml` in the project's folder (or in its `.blit` folder) says
+which part of the project may use which, and blit holds the code to it as
+you type: an `#include`, an import, a MATLAB call or a Verilog instance
+that breaks a rule is underlined a moment later, saved or not, says why at
+the end of its line while the cursor is there, and is in Problems with a link
+to the rule, under "Architecture rules". What another program writes is
+checked too.
+
+```toml
+no_cycles = "layers"             # or "files", or both: ["layers", "files"]
+exclude = ["third_party/**"]     # not looked at
+
+[[layer]]
+name = "app"
+files = ["src/app/**"]           # no `uses`: any layer after it in the file
+
+[[layer]]
+name = "drivers"
+files = ["src/drivers/**"]
+uses = ["hal"]                   # only these
+public = ["src/drivers/*_api.h"] # the only files of it the others may use
+
+[[layer]]
+name = "hal"
+files = ["src/hal/**"]
+uses = []
+
+[[forbid]]
+from = "**/*.h"
+to = "src/hal/vendor/**"
+except = "src/hal/*.h"
+why = "vendor headers stay out of ours"
+
+[[allow]]
+from = "src/drivers/log.c"
+to = "app"
+why = "until the log has a callback"
+```
+
+- **Layers** are written highest first, and the first whose `files` match a
+  file has it (`**` is any folders, `*` any name). With no `uses` a layer may
+  use every layer after it; with one, only those it names (`"*"`: any).
+  A file in no layer is held only to `[[forbid]]`.
+- **`[[forbid]]`** and **`[[allow]]`** take layers' names or globs in `from`
+  and `to`, one or a list. An `[[allow]]` is a break that is meant, and it
+  closes no cycle either; the report lists those nothing needs any more.
+- **`no_cycles`** makes a cycle a break as well, at the lines to cut
+  ([below](#what-to-cut-to-break-a-cycle)).
+- **`severity = "warning"`** at the top makes every break a warning, not an
+  error.
+
+A mistake in the file is a problem at its line, while you type it too.
+"Show the architecture's rules" (`\cqr`) is the report: what breaks them,
+each layer with what it may use and what it does use, and the files in no
+layer. With no `layers.toml` it writes one from what the code does now, a
+layer for each folder, but for the dependencies that make a cycle. blit's
+own [layers.toml](../layers.toml) is an example.
+
+An older project breaks its new rules in many places. "Save the
+architecture's baseline" (`\cqb`) writes those there are to
+`layers-baseline.txt` beside the rules, to commit with them, and from then
+on only new ones are said. It knows a break by its two files, so lines may
+move; the report lists what is in the baseline, and what of it is mended.
+
+What a file depends on is read from its text, without the build's include
+paths: an `#include` is the file beside it, else the project's file whose
+path ends so, and of several the nearest. `#if` is not worked out.
+
+### What to cut to break a cycle
+
+"Show what to cut to break the cycles" (`\cqx`) finds each ring of layers
+(of folders, with no `layers.toml`) and of files that depend on each other,
+and lists the fewest lines without which no cycle is left in it, each with
+the names it is there for, so you see what would have to move. A line that
+the rules forbid anyway is cut before one they allow. In a ring of more
+than 16 the lines are few, though perhaps not the fewest, and it says so.
+
+### What each module shows to the others
+
+"Show what each module shows to the others" (`\cqp`) lists, for each layer
+or folder, the files of it that others use and by how many, the names in
+them the others use, and those that only the module itself does, which could
+move to a header of its own. It reads the names of C, C++ and Python files
+and Verilog's modules. A name counts as used where a file that reaches it
+has the word.
 
 ### The hotspot map
 

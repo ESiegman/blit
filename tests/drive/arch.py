@@ -5,7 +5,10 @@ cycle above its diagonal), the code checked against a sketch of its
 architecture (a dependency the sketch does not allow in red and in
 Problems, one it allows and the code never uses dotted), the hotspot map,
 docs' code references that no longer resolve, and decision records with
-the code that cites them. Each from a small git repository made here.
+the code that cites them. The architecture's rules, layers.toml, checked as
+one types (src/app/apparchrules.cpp): a break at its #include or import
+before it is saved, a baseline, what to cut to break the cycles and what
+each module shows to the others. Each from a small project made here.
 """
 
 import glob
@@ -126,6 +129,118 @@ def test_architecture_sketch_started(t):
     got = run(t, "command:Check the architecture against its sketch;frame;statusdump", p + "/app/main.c")
     text = open(t.path("p/docs/architecture.md")).read()
     t.check("no sketch: one written from the top folders, to draw the arrows in", "app/** -> app" in text and "```mermaid" in text, True)
+
+
+LAYERS = """no_cycles = "layers"
+
+[[layer]]
+name = "app"
+files = ["app/**"]
+
+[[layer]]
+name = "drivers"
+files = ["drivers/**"]
+uses = ["hal"]
+
+[[layer]]
+name = "hal"
+files = ["hal/**"]
+
+[[layer]]
+name = "model"
+files = ["fw/**"]
+"""
+
+
+def problems(lines):
+    """scandump's lines, from its count on."""
+    at = max(i for i, l in enumerate(lines) if l.startswith("problems: "))
+    return lines[at:]
+
+
+def test_rules_as_one_types(t):
+    p = project(t)
+    t.init(INIT + "blit.opt.editor.modal = false\n")
+    t.write("p/layers.toml", LAYERS)
+    spi = "E drivers/spi.c:3 [architecture] drivers may not use app: it uses only hal"
+    b = t.blit(p + "/hal/gpio.c", cwd=p)
+    t.check("what is broken already, with its rule", problems(b("workdir:%s;settle;scandump" % p)), ["problems: 1", spi, "  note layers.toml:7 the rule"])
+    t.check("typed, not saved: the break at its line", problems(b('text:#include "app/ui.h"\n;settle;scandump')),
+            ["problems: 2", spi, "  note layers.toml:7 the rule", "E hal/gpio.c:1 [architecture] hal may not use app, which is above it", "  note layers.toml:12 the rule"])
+    t.check("half a name is no dependency", problems(b("key:Up;key:End;key:Backspace;key:Backspace;settle;scandump"))[0], "problems: 1")
+    t.check("undone: a break again", problems(b('text:h";settle;scandump'))[0], "problems: 2")
+    # The rules written by another program: drivers may use app now, but not both ways.
+    t.write("p/layers.toml", LAYERS.replace('uses = ["hal"]', 'uses = ["hal", "app"]'))
+    t.check("the rules changed on the disk", problems(b("problemswait:Closes a cycle;settle;scandump"))[:3],
+            ["problems: 2", "E drivers/spi.c:3 [architecture] Closes a cycle, drivers → app → drivers: this is what to cut", "E hal/gpio.c:1 [architecture] hal may not use app, which is above it"])
+
+
+def test_rules_for_python(t):
+    p = project(t)
+    t.init(INIT + "blit.opt.editor.modal = false\n")
+    t.write("p/layers.toml", LAYERS)
+    t.write("p/app/report.py", "LIMIT = 3\n")
+    b = t.blit(p + "/fw/util.py", cwd=p)
+    b("workdir:%s;settle" % p)
+    t.check("an import, typed", problems(b("text:from app import report\n;settle;scandump"))[-2:],
+            ["E fw/util.py:1 [architecture] model may not use app, which is above it", "  note layers.toml:16 the rule"])
+
+
+def test_rules_that_are_wrong(t):
+    p = project(t)
+    t.init(INIT + "blit.opt.editor.modal = false\n")
+    t.write("p/layers.toml", LAYERS.replace('uses = ["hal"]', 'uses = ["hall"]'))
+    got = problems(t.blit(p + "/hal/gpio.c", cwd=p)("workdir:%s;settle;scandump" % p))
+    t.check("a layer there is not, at its line", "E layers.toml:10 [layers.toml] uses names no layer: hall" in got, True)
+    t.write("p/layers.toml", LAYERS)
+    b = t.blit(p + "/layers.toml", cwd=p)
+    t.check("one typed, not saved, at its line", problems(b("workdir:%s;settle;text:sevrity = 1\n;settle;scandump" % p))[:2], ["problems: 2", "E layers.toml:1 [layers.toml] No such setting: sevrity (exclude, severity, no_cycles, [[layer]], [[forbid]], [[allow]])"])
+    t.write("p/layers.toml", "[stack]\nname = 1\n")
+    t.check("another tool's file of the name: nothing said", problems(t.blit(p + "/hal/gpio.c", cwd=p)("workdir:%s;settle;scandump" % p)), ["problems: 0"])
+
+
+def test_rules_baseline(t):
+    p = project(t)
+    t.init(INIT + "blit.opt.editor.modal = false\n")
+    t.write("p/layers.toml", LAYERS)
+    b = t.blit(p + "/hal/gpio.c", cwd=p)
+    got = b("workdir:%s;settle;command:Save the architecture's baseline;settle;scandump" % p)
+    t.check("said", any("1 break kept in layers-baseline.txt: only new ones are said from now on" in l for l in got), True)
+    t.check("the baseline", [l for l in open(t.path("p/layers-baseline.txt")).read().split("\n") if l and l[0] != "#"], ["layer drivers/spi.c -> app/ui.h"])
+    t.check("what it has is said no more", problems(got), ["problems: 0"])
+    t.check("a new one is", problems(b('text:#include "app/ui.h"\n;settle;scandump'))[:2], ["problems: 1", "E hal/gpio.c:1 [architecture] hal may not use app, which is above it"])
+    got = b("command:Show the architecture's rules;settle;frame;mdwait;mddump")
+    flat = re.sub(r"\s+", " ", " ".join(got))
+    t.check("the report: new, and in the baseline", "1 break new" in flat and "1 the baseline already has" in flat and "In the baseline" in flat, True)
+    t.check("said so", "1 dependency breaks the architecture's rules (and 1 in the baseline)" in flat, True)
+
+
+def test_rules_to_start_from(t):
+    p = project(t)
+    got = run(t, "settle;command:Show the architecture's rules;settle;scandump", p + "/app/main.c")
+    text = open(t.path("p/layers.toml")).read()
+    t.check("said", any("Wrote layers.toml from what the code does now" in l for l in got), True)
+    t.check("a layer for each folder, what it uses now", 'name = "drivers"\nfiles = ["drivers/**"]\nuses = ["hal"]' in text or 'name = "app"\nfiles = ["app/**"]\nuses = ["hal", "top"]' in text, True)
+    t.check("but for one line of the cycle", problems(got)[0], "problems: 1")
+
+
+def test_what_to_cut(t):
+    p = project(t)
+    got = run(t, "settle;command:Show what to cut to break the cycles;settle;frame;mdwait;mddump", p + "/app/main.c")
+    flat = re.sub(r"\s+", " ", " ".join(got))
+    t.check("the ring of folders, one line to cut", "A way round: drivers → app → drivers. Cut 1 line:" in flat and "drivers/spi.c:3" in flat, True)
+    t.check("what it is there for", "though none of its names is used here" in flat, True)
+    t.check("no files' cycle", "Between files" in flat and "1 cycle, and what to cut in each" in flat, True)
+
+
+def test_what_modules_show(t):
+    p = project(t)
+    t.write("p/app/main.c", '#include "hal/gpio.h"\nint main(void) { gpio(); return 0; }\n')
+    t.write("p/hal/gpio.h", "void gpio(void);\nvoid gpio_reset(void);\n")
+    got = run(t, "settle;command:Show what each module shows to the others;settle;frame;mdwait;mddump", p + "/app/main.c")
+    flat = re.sub(r"\s+", " ", " ".join(got))
+    t.check("a file others use, by how many", "hal/gpio.h, used by 2 files of app, drivers" in flat, True)
+    t.check("the names they use, and those they do not", re.search(r"used: gpio\b.*only its own: gpio_reset", flat) is not None, True)
 
 
 def test_hotspots(t):
