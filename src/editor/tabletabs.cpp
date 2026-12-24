@@ -52,7 +52,7 @@ constexpr u64 kSqlRowsMost = 5'000'000;   // (a table's or query's rows held, at
 constexpr u64 kMatMost = 2ull << 30;       // (a MAT-file's bytes read, at most)
 constexpr u64 kDataMost = 2ull << 30;      // (an .npy or .npz read whole, at most)
 constexpr u64 kEngineRowsMost = 1'000'000;  // (rows an engine hands over, at most: Parquet, a sheet, a dataset)
-constexpr u32 kWidthMost = 32, kWidthLeast = 3;
+constexpr u32 kWidthMost = 32, kWidthLeast = 3, kFullMost = 160;
 constexpr u32 kGap = 2;                   // (cells between columns)
 constexpr u32 kInfoCols = 38;             // (the column's figures, at the right)
 constexpr u32 kInkNumber = 1;             // (the palette's: the theme's colour for numbers)
@@ -368,6 +368,8 @@ struct TableView {
     std::string error;
     std::vector<TableColumn> cols;
     std::vector<bool> hidden;
+    std::string foot;       // what the bottom row said last, at its right
+    std::vector<u32> full;  // the width each column's name and first rows ask for: given where there is room
     std::vector<u32> order;  // the source's rows shown, in order (all: every row, in the file's)
     bool all = true;
     std::vector<TableFilter> filters;
@@ -1234,7 +1236,8 @@ struct TableTabs::Impl {
             v.src->row(r, cells);
             for (u32 c = 0; c < v.cols.size() && c < cells.size(); ++c) v.cols[c].width = std::max(v.cols[c].width, width_of(cells[c]));
         }
-        for (TableColumn& c : v.cols) c.width = std::clamp(c.width, kWidthLeast, kWidthMost);
+        v.full.clear();
+        for (TableColumn& c : v.cols) v.full.push_back(std::min(c.width, kFullMost)), c.width = std::clamp(c.width, kWidthLeast, kWidthMost);
         if (v.plot_wanted.size() >= 2) {
             v.plot_x = v.plot_wanted[0] < static_cast<i64>(v.cols.size()) ? v.plot_wanted[0] : -1;
             v.plot_ys.clear();
@@ -1834,6 +1837,15 @@ void TableTabs::layout(std::span<const Placed> on_show, FrameDesc& fd) {
                     if (!v.hidden[c] && v.cols[c].type == ColType::kText && want[c] > 12)
                         want[c] -= static_cast<u32>((static_cast<u64>(want[c] - 12) * over + text - 1) / text);
             }
+            // (Room to spare: to the columns that are cut.)
+            if (need < v.info_at) {
+                const auto lacks = [&](u32 c) { return !v.hidden[c] && c < v.full.size() && v.full[c] > want[c] ? v.full[c] - want[c] : 0; };
+                u32 lack = 0;
+                for (u32 c = v.left; c < v.cols.size(); ++c) lack += lacks(c);
+                const u32 spare = std::min(lack, v.info_at - need);
+                for (u32 c = v.left; c < v.cols.size(); ++c)
+                    if (const u32 l = lacks(c)) want[c] += static_cast<u32>(static_cast<u64>(l) * spare / lack);
+            }
             u32 at = v.gutter;
             for (u32 c = v.left; c < v.cols.size() && at < v.info_at; ++c) {
                 if (v.hidden[c]) continue;
@@ -1953,8 +1965,14 @@ void TableTabs::layout(std::span<const Placed> on_show, FrameDesc& fd) {
             std::string right = working && !v.job_what.empty() ? v.job_what + "\xE2\x80\xA6" : v.message;
             if (v.plot && v.pointer >= 0 && right.empty()) right = m.reading(v, v.pointer);
             if (v.visual) right = "block: y copies, gy as Markdown";
+            // (Nothing to say: the cursor's own cell, where its column cuts it.)
+            u32 ink = (working || v.visual) ? kInkAccent : v.message_bad ? kInkDiagnostic : kInkMuted;
+            if (right.empty() && rows_n && e + 16 < cols)
+                if (const auto k = std::ranges::find(v.col_of, v.col); k != v.col_of.end())
+                    if (const std::string s = std::string(trimmed(m.cell(v, v.row, v.col))); width_of(s) > v.col_at[static_cast<size_t>(k - v.col_of.begin())].second) right = fit(s, cols - e - 4), ink = 0;
+            v.foot = right;
             if (!right.empty() && e + 3 + width_of(right) < cols)
-                put(rows - 1, cols - 1 - width_of(right), right, (working || v.visual) ? kInkAccent : v.message_bad ? kInkDiagnostic : kInkMuted);
+                put(rows - 1, cols - 1 - width_of(right), right, ink);
         }
         Popup& q = fd.popups[fd.popup_count++];
         q = Popup{};
@@ -2208,7 +2226,13 @@ TableTabs::Key TableTabs::key(TableView& v, const SDL_KeyboardEvent& k) {
             return done();
         case SDLK_COMMA: case SDLK_PERIOD:
             if (!shift) return done();
-            v.cols[v.col].width = std::clamp<u32>(k.key == SDLK_PERIOD ? v.cols[v.col].width + 2 : v.cols[v.col].width - std::min<u32>(2, v.cols[v.col].width), kWidthLeast, 200);
+            {
+                // (From what it has on show, where room to spare made that more.)
+                u32& w = v.cols[v.col].width;
+                if (const auto at = std::ranges::find(v.col_of, v.col); at != v.col_of.end()) w = std::max(w, v.col_at[static_cast<size_t>(at - v.col_of.begin())].second);
+                w = std::clamp<u32>(k.key == SDLK_PERIOD ? w + 2 : w - std::min<u32>(2, w), kWidthLeast, 200);
+            }
+            if (v.col < v.full.size()) v.full[v.col] = v.cols[v.col].width;
             ++v.gen;
             return done();
         case SDLK_MINUS:
@@ -2429,6 +2453,11 @@ std::string TableTabs::dump_more(const TableView* v, std::string_view what) cons
     }
     if (v->compute && v->compute_on && (what == "desc" || what == "blocks" || what == "block" || what == "kernels" || what == "chart" || what == "chart items")) return compute_dump(*v->compute, what);
     if (what == "clip") return "copied: " + one_line(v->clip);
+    if (what == "widths") {  // (each column on show, and what the bottom row says at its right)
+        std::string out;
+        for (size_t k = 0; k < v->col_of.size(); ++k) out += v->cols[v->col_of[k]].name + " " + std::to_string(v->col_at[k].second) + ", ";
+        return out + "| " + v->foot;
+    }
     if (what == "opened") return "opened: " + (v->opened.empty() ? std::string("nothing") : v->opened);
     if (what == "inks") {  // each cell with an ink of its own: row,column (the source's, from 1) and the ink's role
         std::vector<std::pair<u64, u32>> keys;

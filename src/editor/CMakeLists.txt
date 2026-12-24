@@ -12,6 +12,8 @@ target_sources(blit PRIVATE
   bibtex.cpp
   boardcmd.cpp
   boardsketch.cpp
+  coroframe.cpp
+  cxxobject.cpp
   dumpplace.cpp
   cmdbench.cpp
   cmdbenchrun.cpp
@@ -50,6 +52,9 @@ target_sources(blit PRIVATE
   boardfind.cpp
   buildsdk.cpp
   buildzephyr.cpp
+  excost.cpp
+  objcode.cpp
+  vtables.cpp
   zephyrproj.cpp
   busbridge.cpp
   bustiming.cpp

@@ -132,6 +132,40 @@ under it, and a row for each hole of padding; the notice says the size,
 alignment and the padding in all. It needs `clang` (or `clang++`) on the
 PATH, or a database whose compiler is Clang.
 
+Three commands show what else the compiler lays out. Each compiles the
+file as it is saved, with its own command and its own compiler, to an
+object blit reads and throws away, on the machine the file is on. GCC
+and Clang both work, for any processor blit reads objects of (x86, Arm,
+AArch64 and RISC-V for the code; the rest have no code sizes), as ELF or
+Mach-O. A header is compiled through a source that includes it. Each
+opens a table, whose Enter goes to a row's line in the source:
+
+- "Show the coroutine's frame" (`\Cyc`) lists what the coroutine at the
+  cursor keeps in its frame, byte by byte: its parameters, variables and
+  temporaries, what it waits on, its promise, the runtime's own fields
+  and the padding, each with why it is there. For a variable that is
+  where it is used after a `co_await` or `co_yield` it lives across; one
+  never named after a suspension is said to be so, as are parameters
+  kept by reference. Outside a coroutine it lists the file's, with their
+  frames' sizes, and Enter shows one. The size is the one the compiled
+  program asks for, optimized or not. Where the optimizer keeps a value
+  without its name, the row says so.
+- "Show the class's virtual tables" (`\Cyv`) lists every word of the
+  virtual tables of the class at the cursor: which function fills each
+  slot, whether it overrides, is inherited or is new, the class that
+  first declared it, and what is added to `this` on the way. The class
+  needs no table of its own in the file. Outside a class it lists the
+  file's classes that have one.
+- "Show what exceptions add to each function" (`\Cye`) lists the file's
+  functions, the most first: the bytes of code run only once something
+  is thrown (`Handling`), of code that throws, of the tables that say
+  what to do, and of the unwinder's entries. `Added` leaves the last out
+  where the compiler makes them without exceptions too, and the notice
+  says so. `Why` names what is caught, what is destroyed on the way and
+  what is thrown. It needs an `objdump` that reads the object, the
+  compiler's own or LLVM's, to tell the code apart; without one the
+  tables are still counted.
+
 "Show who includes this file" (`\Cw`) reads the project's `#include`
 lines (from the files of the compile database, with each one's include
 folders, on a background thread) and lists in a results tab the files that

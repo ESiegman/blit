@@ -192,6 +192,7 @@
 #include "apptest.hpp"
 #include "appcpp.hpp"
 #include "appslowbuild.hpp"
+#include "appcxxlayout.hpp"
 #include "appcxxtools.hpp"
 #include "appasm.hpp"
 #include "appprofile.hpp"
@@ -2167,6 +2168,7 @@ struct App::Features {
     MutationFeature mutation{core, core, core, core, core, core};
     KicadFeature kicad{core, core, core, core, core};
     KicadProbeFeature kicad_probe{kicad, core, core, core, core, core, core, core};
+    CxxLayoutFeature cxx_layouts{core, core, core, core};
     CxxToolsFeature cxx_tools{core, core, core, core, core, core, core, core, core, core};
     CppDepthFeature cpp_depth{core, core, core, core, core, core, core, core, core};
     SlowBuildFeature slow_builds{core, core, core, core, core};
@@ -2369,6 +2371,7 @@ AsmFeature& App::assembly() { return features().assembly; }
 MutationFeature& App::mutation() { return features().mutation; }
 KicadFeature& App::kicad() { return features().kicad; }
 KicadProbeFeature& App::kicad_probe() { return features().kicad_probe; }
+CxxLayoutFeature& App::cxx_layouts() { return features().cxx_layouts; }
 CxxToolsFeature& App::cxx_tools() { return features().cxx_tools; }
 CppDepthFeature& App::cpp_depth() { return features().cpp_depth; }
 SlowBuildFeature& App::slow_builds() { return features().slow_builds; }

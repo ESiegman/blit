@@ -29,7 +29,7 @@ enum : u32 {
 enum : u32 {
     aSibling = 0x01, aBitOffset = 0x0c, aBitSize = 0x0d, aConstValue = 0x1c, aContaining = 0x1d, aUpperBound = 0x2f, aCount = 0x37, aMemberAt = 0x38, aDeclFile = 0x3a, aDeclLine = 0x3b,
     aArtificial = 0x34, aDeclaration = 0x3c, aExternal = 0x3f, aFrameBase = 0x40, aMacroInfo = 0x43, aType = 0x49, aSignature = 0x69, aDataBitOffset = 0x6b, aMacros = 0x79, aGnuMacros = 0x2119, aStringLength = 0x19, aReturnAddr = 0x2a,
-    aStaticLink = 0x48, aUseLocation = 0x4a, aVtableElem = 0x4d, aStartScope = 0x2c, aCallValue = 0x7e, aGnuLocviews = 0x2137, aSegment = 0x46,
+    aStaticLink = 0x48, aUseLocation = 0x4a, aVtableElem = 0x4d, aStartScope = 0x2c, aCallValue = 0x7e, aGnuLocviews = 0x2137, aSegment = 0x46, aVirtuality = 0x4c,
 };
 
 DebugPart part_of(std::string_view n) {
@@ -785,7 +785,7 @@ std::vector<DebugMember> DebugInfo::members(const DebugType& t, u32 deep) const 
         Entry k;
         for (u64 at = in.next; in.children && read_entry(at, &k) && k.tag;) {
             DebugMember m;
-            m.name = front + string(k, kAtName);
+            m.name = front + string(k, kAtName), m.line = small(attribute(k, aDeclLine).u);
             const Val type = attribute(k, aType), place = attribute(k, aMemberAt);
             m.of = type.kind == Val::kRef ? type.u : 0;
             if (place.constant()) m.at = place.u;
@@ -802,6 +802,12 @@ std::vector<DebugMember> DebugInfo::members(const DebugType& t, u32 deep) const 
                 out.push_back(m);
             } else if (k.tag == tInheritance) {
                 m.kind = DebugMember::kBase, typed();
+                if (attribute(k, aVirtuality).u) {
+                    // (Where to read how far it is: what the object starts with, so many bytes back.)
+                    m.shared = true;
+                    Cursor c{place.kind == Val::kBlock ? place.str : std::string_view(), 0, r_.little};
+                    for (u64 op = c.u(1); c.ok && !m.back; op = c.u(1)) m.back = op == 0x10 ? c.uleb() : op == 0x08 ? c.u(1) : op >= 0x30 && op < 0x50 ? op - 0x30 : 0;
+                }
                 out.push_back(m);
             } else if (k.tag == tVariable || (k.tag == tMember && (attribute(k, aExternal).u || attribute(k, aDeclaration).u))) {
                 m.kind = DebugMember::kStatic, typed();
@@ -874,6 +880,56 @@ std::vector<DebugMember> DebugInfo::members(const DebugType& t, u32 deep) const 
     return out;
 }
 
+std::vector<DebugMethod> DebugInfo::methods(const DebugType& t) const {
+    std::vector<DebugMethod> out;
+    Entry e;
+    if (!read_entry(t.entry, &e) || !e.children) return out;
+    Entry k;
+    for (u64 at = e.next; read_entry(at, &k) && k.tag;) {
+        if (k.tag == kTagSubprogram) {
+            DebugMethod m;
+            m.name = string(k, kAtName), m.linkage = string(k, kAtLinkageName);
+            u32 unit = k.unit;
+            m.file = small(attribute(k, aDeclFile, &unit).u), m.line = small(attribute(k, aDeclLine).u);
+            const u64 how = attribute(k, aVirtuality).u;
+            m.overrides = how, m.pure = how == 2;
+            if (const Val slot = attribute(k, aVtableElem); slot.constant()) m.slot = slot.u;
+            else if (slot.kind == Val::kBlock) {
+                Cursor c{slot.str, 0, r_.little};
+                if (const u64 op = c.u(1); op == 0x10) m.slot = c.uleb();
+                else if (op >= 0x30 && op < 0x50) m.slot = op - 0x30;
+                else if (op == 0x08) m.slot = c.u(1);
+            }
+            out.push_back(std::move(m));
+        }
+        at = k.next;
+        if (!k.children) continue;
+        if (const Val next = attribute(k, aSibling); next.kind == Val::kRef && next.u > k.at) {
+            at = next.u;
+            continue;
+        }
+        Entry in_it;
+        for (u32 depth = 1; depth && read_entry(at, &in_it); at = in_it.next) depth += !in_it.tag ? ~0u : in_it.children ? 1u : 0u;
+    }
+    return out;
+}
+
+namespace {
+// Where a place's first operation says a register and a distance, and what
+// is there is the variable or what it is worked out from.
+void from_register(DebugLocal::Place* p, std::string_view expr, bool little) {
+    Cursor c{expr, 0, little};
+    const u64 op = c.u(1);
+    const bool any = op == 0x92;
+    if (!any && (op < 0x70 || op >= 0x90)) return;
+    const u64 reg = any ? c.uleb() : op - 0x70;
+    const i64 from = c.sleb();
+    if (!c.ok || (c.left() && c.u(1) != 0x06)) return;
+    // (Read from there, and that is its value: the same as being there.)
+    p->base = static_cast<u32>(reg), p->from = from, p->itself = !c.left() || (c.left() == 1 && c.u(1) == 0x9f);
+}
+}  // namespace
+
 std::vector<DebugLocal::Place> DebugInfo::places(const Entry& e, u32 name) const {
     std::vector<DebugLocal::Place> out;
     u32 unit = e.unit;
@@ -882,10 +938,14 @@ std::vector<DebugLocal::Place> DebugInfo::places(const Entry& e, u32 name) const
     const u16 machine = file_->code.machine;
     if (v.kind == Val::kBlock) {
         out.push_back({0, 0, true, dwarf_where(r_, h, v.str, machine, [this](u64 at) { return place(at); })});
+        from_register(&out.back(), v.str, r_.little);
     } else if (v.kind != Val::kNothing) {
         std::vector<LocEntry> list;
         r_.loc_list(h, v, &list);
-        for (const LocEntry& l : list) out.push_back({l.lo, l.hi, l.always, dwarf_where(r_, h, l.expr, machine, [this](u64 at) { return place(at); })});
+        for (const LocEntry& l : list) {
+            out.push_back({l.lo, l.hi, l.always, dwarf_where(r_, h, l.expr, machine, [this](u64 at) { return place(at); })});
+            from_register(&out.back(), l.expr, r_.little);
+        }
     }
     return out;
 }

@@ -281,11 +281,13 @@ the editor (blit), but App: the engines, models and views its features use, the 
 - `containers.cpp, containers.hpp`: What docker and podman say of their containers, read (appcontainers.cpp asks and shows it)
 - `coredumps.cpp, coredumps.hpp`: The cores systemd keeps, as coredumpctl lists them (appcpp.cpp offers to debug one).
 - `corereg.cpp, corereg.hpp`: A board's core, decoded (milestone 18)
+- `coroframe.cpp, coroframe.hpp`: What a C++ coroutine keeps in its frame, and why
 - `cosim.cpp, cosim.hpp`: Firmware run against the RTL before there is a bitstream
 - `covdb.cpp, covdb.hpp`: Simulators' coverage databases that only their vendor's own tool opens, each a row of `cov_db_kinds`
 - `covlines.cpp, covlines.hpp`: Which lines of an HDL design ran, as the simulators' coverage says it
 - `coz.cpp, coz.hpp`: Causal profiles (Coz, Curtsinger and Berger, SOSP 2015)
 - `crash.cpp, crash.hpp`: blit's own crashes, kept where only this machine has them (crash.reports, off unless turned on)
+- `cxxobject.cpp, cxxobject.hpp`: What a compiler made of a C++ file, asked for three things the source does not show
 - `cython.cpp, cython.hpp`: Cython's annotation (cython -a)
 - `d2.cpp, d2.hpp`: D2's text as a tree of maps (d2parse.cpp), which d2.cpp makes the diagram of
 - `d2parse.cpp`: D2's text read into its maps (d2.hpp).
@@ -320,6 +322,7 @@ the editor (blit), but App: the engines, models and views its features use, the 
 - `energy.cpp, energy.hpp`: Energy per region (the research notes' B2, after Quanto, Fonseca et al., OSDI 2008)
 - `engine.cpp, engine.hpp`: Engines: programs blit drives for what it shows natively, run with no terminal tab (a probe picker's listing, the Boards view's, `openFPGALoader --scan-usb`,...
 - `espparts.cpp, espparts.hpp`: An ESP32's partition table and NVS (appesp.cpp)
+- `excost.cpp, excost.hpp`: What C++ exceptions add to each function of an object file
 - `filelist.cpp, filelist.hpp`: A Verilog/SystemVerilog file list (`.f`), as simulators and synthesis tools read one
 - `findbox.hpp`: The box that finds things (appfind.cpp draws it)
 - `flash.cpp, flash.hpp`: Flashing a board, and programming an FPGA
@@ -504,6 +507,7 @@ the editor (blit), but App: the engines, models and views its features use, the 
 - `numbercol.cpp, numbercol.hpp`: Numbers in a column ("Fill the carets with a sequence…", "Add to the numbers selected…", "Multiply the numbers selected…", "Sum the numbers selected", appcol...
 - `numbuf.cpp, numbuf.hpp`: Numbers of one type kept as their bytes, one after another, for a script and for blit at once (blit.buffer)
 - `numformat.cpp, numformat.hpp`: The formats a number is kept in, in a chip or a program
+- `objcode.cpp, objcode.hpp`: An object file's code as instructions that can be followed
 - `omniprobe.cpp, omniprobe.hpp`: Omniprobe's memory analysis (AMD Research's omniprobe, -a MemoryAnalysis -t json)
 - `packet.cpp, packet.hpp`: Packets built from named fields (apppackets.cpp)
 - `packetlink.cpp, packetlink.hpp`: How packets reach a link of .blit/packets.json (packet.hpp)
@@ -698,6 +702,7 @@ the editor (blit), but App: the engines, models and views its features use, the 
 - `vivadomsgs.cpp, vivadomsgs.hpp`: Vivado's messages explained (a table of the common ones, by their IDs: [Synth 8-327], [DRC NSTD-1], [Place 30-574], [Timing 38-282]) and a project's rules fo...
 - `vivadoproj.cpp, vivadoproj.hpp`: A Vivado project read (appfpgagen.cpp imports it)
 - `vscode.cpp, vscode.hpp`: Another editor's project files, as STM32CubeIDE's VS Code extension, ESP-IDF's and PlatformIO's write them
+- `vtables.cpp, vtables.hpp`: A C++ class's virtual tables, as its compiler laid them out
 - `vulnscan.cpp, vulnscan.hpp`: Known-vulnerable packages
 - `wake.cpp, wake.hpp`: What wakes the main loop from another thread
 - `watch.cpp, watch.hpp`: Folders watched for what changes in them on disk (another program, git, a build)
@@ -780,6 +785,7 @@ the editor (blit): App and its features (app*.cpp, one file per feature), and ma
 - `appcoz.cpp, appcoz.hpp`: "Profile with Coz: which lines would speed the program up (causal profiling)…" and "Open a Coz profile…" (appcoz.cpp)
 - `appcpp.cpp, appcpp.hpp`: C and C++ depth (appcpp.cpp)
 - `appcrash.cpp, appcrash.hpp`: What crash dumps in a task's or a run's output are decoded with (appcrash.cpp, over crashscan.hpp)
+- `appcxxlayout.cpp, appcxxlayout.hpp`: What a C++ compiler made of the front file (appcxxlayout.cpp)
 - `appcxxmodules.cpp, appcxxmodules.hpp`: "Show the C++ module graph" and "Go to the imported module" (appcxxmodules.cpp)
 - `appcxxtools.cpp, appcxxtools.hpp`: C and C++ projects' tools around the build (appcxxtools.cpp)
 - `appcython.cpp, appcython.hpp`: "Annotate the Cython file (cython -a)" (appcython.cpp)

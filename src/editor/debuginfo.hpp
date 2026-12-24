@@ -96,6 +96,19 @@ struct DebugMember {
     u64 at = 0, size = 0;  // (an enumerator's value: `at`, signed)
     u32 bit = 0, bits = 0;  // a bit field's: from its byte's lowest bit; how many
     u64 of = 0;             // its type's entry (0: none)
+    u32 line = 0;           // where it is declared (0: not said)
+    bool shared = false;    // a virtual base: the whole object has one, whoever else has it as theirs
+    u64 back = 0;           // (how far it is is kept in the virtual table, so many bytes before its functions)
+};
+
+// A type's function, as the type says it.
+struct DebugMethod {
+    static constexpr u64 kNoSlot = ~0ull;
+    std::string name, linkage;  // ("~Shape"; "" where it is not said)
+    u32 file = 0, line = 0;
+    bool overrides = false;     // it is virtual
+    bool pure = false;
+    u64 slot = kNoSlot;         // which of its virtual table's (kNoSlot: not said)
 };
 
 // A variable or parameter of a function, or a function inlined there, whose
@@ -108,6 +121,9 @@ struct DebugLocal {
         u64 lo = 0, hi = 0;
         bool always = true;
         std::string where;
+        u32 base = ~0u;  // it is in memory, `from` bytes on from what this register has (its DWARF number; ~0u: elsewhere)
+        i64 from = 0;
+        bool itself = true;  // (false: it is worked out from what is there)
     };
     std::vector<Place> places;  // where it is, and while the program is in what code
 };
@@ -157,6 +173,7 @@ public:
     u64 size_of(u64 entry) const;                // a variable's, by its type
     std::string where(const DebugVariable& v) const;
     std::vector<DebugMember> members(const DebugType& t, u32 deep = 0) const;
+    std::vector<DebugMethod> methods(const DebugType& t) const;
     std::vector<DebugLocal> locals(const DebugFunction& f) const;
     std::string frame(const DebugFunction& f) const;  // what "frame" is in its places ("" not said)
     std::vector<DebugLine> lines(u32 unit) const;

@@ -62,6 +62,7 @@ add_executable(blit
   appcrash.cpp
   appcompdefs.cpp
   appcxxmodules.cpp
+  appcxxlayout.cpp
   appcxxtools.cpp
   appcython.cpp
   appdebug.cpp

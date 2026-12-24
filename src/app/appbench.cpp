@@ -65,6 +65,7 @@
 #include "ir.hpp"
 #include "apptable.hpp"
 #include "apppdf.hpp"
+#include "appcxxlayout.hpp"
 #include "appcxxtools.hpp"
 #include "appcpp.hpp"
 #include "appslowbuild.hpp"
@@ -2120,6 +2121,10 @@ void App::run_script(const char* script) {
             for (const u64 until = now_ns() + 60'000'000'000ull; passes().busy() && now_ns() < until;) loop_once(5);
             frame();
             if (!arg.starts_with("open:")) std::fprintf(stderr, "%s\n", passes().dump(arg).c_str());
+        } else if (verb == "cxxdump") {  // once a C++ layout asked for is made: its table's title, what was said of it, and its rows
+            for (const u64 until = now_ns() + 60'000'000'000ull; cxx_layouts().busy() && now_ns() < until;) loop_once(5);
+            frame();
+            std::fprintf(stderr, "%s\n", cxx_layouts().dump().c_str());
         } else if (verb == "nbdump") {  // the notebook in front's saved outputs on show, as "line: output"
             frame();
             std::fprintf(stderr, "%s\n", notebooks().dump().c_str());
@@ -2505,7 +2510,7 @@ void App::run_script(const char* script) {
         } else if (verb == "tablewait") {  // the tables read, and their sorts, filters, finds and counts done (20 s at most)
             settle_until([&] { return !sql().busy(); }, 20'000);  // (a query buffer's statement first)
             tables().wait();
-        } else if (verb == "tabledump") {  // tabledump[:clip|:info|:opened], the table tab in front (tabletabs.cpp says what each prints)
+        } else if (verb == "tabledump") {  // tabledump[:clip|:info|:opened|:widths], the table tab in front (tabletabs.cpp says what each prints)
             std::fprintf(stderr, "%s\n", tables().dump(arg).c_str());
         } else if (verb == "wavewait") {  // the dumps read, their views read and their tiles on show painted (20 s at most); wavewait:rows, the tab's rows made
             wave_wait(arg == "rows");
