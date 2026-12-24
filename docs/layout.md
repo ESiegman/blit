@@ -465,6 +465,7 @@ the editor (blit), but App: the engines, models and views its features use, the 
 - `loginpath.cpp, loginpath.hpp`: The PATH a login shell would have, for a blit started from the Finder, the Dock or a desktop file.
 - `logpoints.cpp, logpoints.hpp`: What the program's logpoints said, each line known by the logpoint that said it
 - `logread.cpp, logread.hpp`: A log read (applog.cpp shows it)
+- `logtable.cpp, logtable.hpp`: Structured logs: a line that is a JSON object read as an entry (its time, level and message whatever the logger calls them, and its other fields), the filter...
 - `look.cpp, look.hpp`: How every box looks, in one place
 - `loopback.cpp, loopback.hpp`: The loopback socket module (evaluation 6.9 item 5; the embedded design's F1)
 - `luaapi.cpp, luaapi.hpp`: The functions scripts call, as the files of blit's Lua API share them (src/editor/luaapi*.cpp)
@@ -583,6 +584,8 @@ the editor (blit), but App: the engines, models and views its features use, the 
 - `regagree.cpp, regagree.hpp`: Whether the register maps, the RTL and the firmware of a project say the same of its registers
 - `regagreefw.cpp`: The firmware held against the register maps (regagree.hpp)
 - `regagreertl.cpp`: The RTL held against the register maps (regagree.hpp).
+- `regexengines.cpp, regexengines.hpp`: A pattern tried in several regular expression engines on the same text, and a page of what each found and where two of them differ.
+- `regexpcre2.cpp`: The system's PCRE2 as a program of blit's (regexengines.hpp)
 - `regextest.cpp, regextest.hpp`: A regular expression tried against text with Python's own `re` (what the program will run, not an imitation)
 - `regionuse.cpp, regionuse.hpp`: How full a program's memory regions are after a build
 - `regrtl.cpp, regrtl.hpp`: A register in the hardware that has it
@@ -971,6 +974,7 @@ the editor (blit): App and its features (app*.cpp, one file per feature), and ma
 - `apprefactor.cpp, apprefactor.hpp`: The preview of a change to many files (apprefactor.cpp, over refactorplan.hpp)
 - `appreference.cpp`: Tool tabs and the reference slot.
 - `appregagree.cpp`: Whether a project's register maps, its RTL and its firmware say the same of its registers (docs/hdl.md, "Maps, RTL and firmware that disagree"; regagree.hpp...
+- `appregexengines.cpp, appregexengines.hpp`: "Try a regular expression in each engine…" (appregexengines.cpp)
 - `appregs.cpp, appregs.hpp`: A board's registers in the source, why it last reset, and its memory kept and compared (appregs.cpp)
 - `appremote.cpp, appremote.hpp`: Other machines (appremote.cpp, appremotemore.cpp; remote.hpp has the connections, remotefiles.hpp the threads that read, write and list files there)
 - `appremotemore.cpp`: More for working on other machines (appremote.cpp has the files there, the connections followed, and the saves)

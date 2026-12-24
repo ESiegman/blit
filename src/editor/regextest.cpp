@@ -68,10 +68,8 @@ PyReRun regex_parse(std::string_view out) {
     return r;
 }
 
-namespace {
-
 // The text shown in a cell: newlines and tabs said, long ones cut.
-std::string cell(std::string_view s) {
+std::string regex_cell(std::string_view s) {
     std::string t;
     for (char c : s) {
         if (c == '\n') t += "\\n";
@@ -87,7 +85,7 @@ std::string cell(std::string_view s) {
     return t.empty() ? std::string("*(empty)*") : "`` " + t + " ``";
 }
 
-std::string esc(std::string_view s) {
+std::string regex_escaped(std::string_view s) {
     std::string t;
     for (char c : s) {
         if (std::string_view("\\`*_[]<>|#").find(c) != std::string_view::npos) t += '\\';
@@ -96,22 +94,8 @@ std::string esc(std::string_view s) {
     return t;
 }
 
-}  // namespace
-
-std::string regex_markdown(const PyReRun& r, std::string_view pattern, std::string_view text, const std::string& path, u32 first_line) {
-    std::string md = "# Regular expression\n\n`` " + std::string(pattern) + " `` (Python's re)\n\n";
-    if (!r.error.empty()) {
-        md += "It does not compile: **" + esc(r.error) + "**";
-        if (r.error_at >= 0 && static_cast<size_t>(r.error_at) <= pattern.size())
-            md += ", at " + std::to_string(r.error_at + 1) + ":\n\n```\n" + std::string(pattern) + "\n" + std::string(static_cast<size_t>(r.error_at), ' ') + "^\n```\n";
-        else
-            md += ".\n";
-        return md;
-    }
-    const size_t n = r.matches.size();
-    md += (n == 0 ? std::string("No match") : std::to_string(n) + (r.more ? "+" : "") + (n == 1 ? " match" : " matches")) + " in " + std::to_string(text.size()) + " bytes" +
-          (path.empty() ? std::string() : " of " + path.substr(path.rfind('/') + 1)) + ".\n\n";
-    if (n == 0) return md;
+std::string regex_matches_table(const PyReRun& r, std::string_view text, const std::string& path, u32 first_line) {
+    std::string md;
     size_t ng = 0;
     for (const PyReMatch& m : r.matches) ng = std::max(ng, m.groups.size());
     md += "| line | match |";
@@ -129,14 +113,31 @@ std::string regex_markdown(const PyReRun& r, std::string_view pattern, std::stri
         if (m.start < 0 || static_cast<size_t>(m.end) > text.size()) continue;
         for (; counted < static_cast<size_t>(m.start); ++counted) line += text[counted] == '\n';
         const std::string at = std::to_string(line);
-        md += "| " + (path.empty() ? at : "[" + at + "](" + path + "#L" + at + ")") + " | " + cell(text.substr(static_cast<size_t>(m.start), static_cast<size_t>(m.end - m.start))) + " |";
+        md += "| " + (path.empty() ? at : "[" + at + "](" + path + "#L" + at + ")") + " | " + regex_cell(text.substr(static_cast<size_t>(m.start), static_cast<size_t>(m.end - m.start))) + " |";
         for (size_t g = 0; g < ng; ++g) {
             if (g >= m.groups.size() || m.groups[g].start < 0) md += " \xE2\x80\x94 |";
-            else md += " " + cell(text.substr(static_cast<size_t>(m.groups[g].start), static_cast<size_t>(m.groups[g].end - m.groups[g].start))) + " |";
+            else md += " " + regex_cell(text.substr(static_cast<size_t>(m.groups[g].start), static_cast<size_t>(m.groups[g].end - m.groups[g].start))) + " |";
         }
         md += "\n";
     }
     return md;
+}
+
+std::string regex_markdown(const PyReRun& r, std::string_view pattern, std::string_view text, const std::string& path, u32 first_line) {
+    std::string md = "# Regular expression\n\n`` " + std::string(pattern) + " `` (Python's re)\n\n";
+    if (!r.error.empty()) {
+        md += "It does not compile: **" + regex_escaped(r.error) + "**";
+        if (r.error_at >= 0 && static_cast<size_t>(r.error_at) <= pattern.size())
+            md += ", at " + std::to_string(r.error_at + 1) + ":\n\n```\n" + std::string(pattern) + "\n" + std::string(static_cast<size_t>(r.error_at), ' ') + "^\n```\n";
+        else
+            md += ".\n";
+        return md;
+    }
+    const size_t n = r.matches.size();
+    md += (n == 0 ? std::string("No match") : std::to_string(n) + (r.more ? "+" : "") + (n == 1 ? " match" : " matches")) + " in " + std::to_string(text.size()) + " bytes" +
+          (path.empty() ? std::string() : " of " + path.substr(path.rfind('/') + 1)) + ".\n\n";
+    if (n == 0) return md;
+    return md + regex_matches_table(r, text, path, first_line);
 }
 
 }  // namespace blit
