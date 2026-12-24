@@ -484,6 +484,7 @@ void ProfileFeature::prof_record(bool built) {
     }
     std::string program = u.program;
     if (u.job || u.finding_python || program.empty()) return;
+    if (!built && !build_.run_config_trusted()) return;
     if (!built) return build_.build_first("Record", [this] { prof_record(true); });  // (the folder's build first, where it has one)
     // (A sanitizers' build: its optimized twin where the project has built
     // one, else said, as half of what such a profile shows is theirs.)
@@ -693,6 +694,7 @@ bool ProfileFeature::measure_run(MeasureRun* r) {
     const ProfUi& u = *profui_;
     r->program = prof_program();
     if (r->program.empty()) return status_.notify("Choose what the Profile tab runs first"), false;
+    if (!build_.run_config_trusted()) return false;
     r->there = r->program;
     const bool remote = split_remote(r->program, &r->host, &r->there);
     r->name = r->there.substr(r->there.find_last_of('/') + 1);

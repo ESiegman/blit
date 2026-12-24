@@ -123,7 +123,7 @@ std::string TestHardware::why_none() const {
 
 bool TestHardware::may_run(size_t how_many, std::function<void()> again) {
     if (const std::string root = workspace_.build_root(); folder_held_back(root)) {
-        if (!status_.confirm("Trust " + root + "?\n\nHardware tests are Lua from this folder that runs inside blit and writes to your boards, and you have not trusted the folder yet.\n\nTrusting it lets its tests, tasks and scripts run, now and from now on.",
+        if (!status_.confirm("Trust " + root + "?\n\nHardware tests are Lua from this folder that runs inside blit and writes to your boards, and you have not trusted the folder yet.\n\n" + session_.trust_lets(root),
                              "Trust and run", "Cancel", false))
             return false;
         session_.trust_folder(root);

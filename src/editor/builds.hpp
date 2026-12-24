@@ -145,6 +145,7 @@ public:
         // Any run that ended, stopped too: the Recent Runs feed's (appruns.cpp).
         using RunOver = BuildRunOver;
         virtual void run_over(const RunOver&) {}
+        virtual void run_closed(u64 doc) = 0;  // a run's terminal closed (or given to another run) with its program still going
         virtual void test_ended(u64 doc) = 0;
         virtual void test_output(const std::string& task, const std::string& key, const std::vector<BuildScan::TestResult>& results) = 0;
         virtual bool ran_there(const std::string& dir) = 0;  // (on another machine: what it wrote looked for there, and git with it)

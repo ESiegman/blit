@@ -1602,6 +1602,24 @@ void App::trust_ask(const TrustAsk& a) {
     trust_folder(a.dir);
 }
 
+// For a box that asks so that one thing may run (a task, a debugger's start
+// file): the folder's other files that trusting it lets run too, named, and
+// its scripts, which are shown and asked about by themselves after.
+std::string App::trust_lets(const std::string& dir) {
+    const std::string said = "Trusting the folder lets its tasks and launch configurations run, now and from now on";
+    if (is_remote(dir))  // (not looked at while a box waits: a round trip to its machine for each)
+        return said + ", and with them its .venv's Python and its .gdbinit or .lldbinit, if it has them. Its .blit/env is asked about by itself.";
+    std::vector<std::string> files, scripts;
+    for (const std::string& f : trust_look(dir).files) {
+        if (f.ends_with(".blit/init.lua") || f.ends_with(".blit/local.lua") || f.ends_with(".blit/env")) scripts.push_back(f);
+        else if (!f.ends_with(".blit/run.json") && !f.ends_with(".blit/tasks.json") && !f.ends_with(".vscode's tasks")) files.push_back(f);
+    }
+    std::string out = said + (files.empty() ? "." : ", and with them:\n");
+    for (const std::string& f : files) out += "\n  " + f;
+    if (!scripts.empty()) out += (files.empty() ? " Its " : "\n\nIts ") + listed(scripts) + (scripts.size() == 1 ? " is" : " are") + " shown and asked about after.";
+    return out;
+}
+
 // Trusted: remembered (trust.hpp), and what waited read now. The scripts
 // approved are those a box showed (trust_ask): trusted for something else
 // (to run a task, to debug), the folder's scripts are offered now.

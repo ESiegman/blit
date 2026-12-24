@@ -84,6 +84,27 @@ def test_locate_the_fault(t):
     t.check("asked before the tests are found: they are looked for first", got, "blit: Looking for the tests… (ask again once they are found)")
 
 
+def test_locate_a_crash(t):
+    # The failing test ends in abort(), before the program writes its
+    # coverage: said, with nothing marked (it once took blit with it).
+    setup(t)
+    g = gcc()
+    if not g:
+        t.skip("no GCC on %s" % t.machine)
+    C = t.path("crash")
+    t.write("crash/CMakeLists.txt", "cmake_minimum_required(VERSION 3.21)\nproject(crash CXX)\nenable_testing()\nadd_executable(crash crash.cpp)\n"
+            "add_test(NAME ends COMMAND crash 1)\nadd_test(NAME aborts COMMAND crash 2)\n")
+    t.write("crash/crash.cpp", "#include <cstdlib>\nint main(int, char** argv) {\n    if (std::atoi(argv[1]) == 2) std::abort();\n    return 0;\n}\n")
+    for args in (["-S", C, "-B", C + "/build", "-DCMAKE_CXX_COMPILER=" + g, "-DCMAKE_CXX_FLAGS=--coverage"], ["--build", C + "/build"]):
+        if subprocess.run(["cmake"] + args, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL).returncode != 0:
+            raise AssertionError("locate: cannot build with coverage")
+    f = C + "/crash.cpp"
+    out = t.once("workdir:%s;frame;testdump;command:Locate the fault (each test alone, with coverage);testdump;open:%s;coveragedump" % (C, f), f)
+    t.check("each test's result", unsaid(out)[1:2], ["build: +ends xaborts"])
+    t.check("no line is suspect, as the failing test recorded none", said(out),
+            "blit: The failing test recorded no coverage (ended by a signal, or by _exit?): a fault is located by what each test ran")
+
+
 AREA = """def area(w, h):
     return w * h
 

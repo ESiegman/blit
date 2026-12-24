@@ -194,7 +194,7 @@ void HeapMapFeature::run_ask() {
     if (!args.empty()) start += " " + args;
     if (start.empty() && program_) start = program_->command;
     status_.ask("Run with a live heap map (the program and its arguments)", start, [this, cwd](const std::string& typed) {
-        if (typed.find_first_not_of(" \t") != std::string::npos) run(typed, cwd);
+        if (typed.find_first_not_of(" \t") != std::string::npos && build_.run_config_trusted()) run(typed, cwd);
     });
 }
 

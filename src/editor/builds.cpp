@@ -1073,6 +1073,7 @@ void Builds::build_first_now(const std::string& what, std::function<void()> go, 
     if (!t) return go();
     const BuildTask b = *t;
     if (!b.missing.empty()) return not_begun(b.missing + ": " + what + " did not start", 1);  // (its SDK is not there)
+    if (!host_.trusted_for(u.root, b)) return not_begun("Not trusted to run " + b.name + ": " + what + " did not start");
     // (F5 on a CMake project that names no build type: built as Debug, so
     // that the program has its debug information and its breakpoints are
     // met; a build type the project's cache or the Build tab names is kept.)
@@ -2335,6 +2336,7 @@ void Builds::build_ended(u64 doc, int status, const std::string& missing) {
 void Builds::build_forget(u64 doc) {
     State& u = *s_;
     if (State::Run* r = u.run_of(doc); r && r->running) {
+        host_.run_closed(doc);
         host_.flash_ended(doc, false, r->kind);
         host_.board_run_ended(doc, false);
         r->running = false;

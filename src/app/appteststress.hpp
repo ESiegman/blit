@@ -33,7 +33,8 @@ struct TestSeed {
     std::vector<std::string> pytest = {};  // (more words for pytest)
 };
 
-// The folder for temporary files on the machine the tests in `root` run on, as blit names it.
+// The folder for temporary files on the machine the tests in `root` run on, as
+// blit names it: blit's own, "" for none (not connected).
 std::string test_tmp(const std::string& root);
 
 // The test (or a parametrised one's cases, run together each time).

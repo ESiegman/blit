@@ -839,3 +839,23 @@ def test_a_mutation_report(t):
     t.check("the page", "# Mutation testing: mutation.json (StrykerJS)" in got or "# Mutation testing: mutation.json (" in got, True)
     t.check("its score", "12 changes made; the tests caught 75.0%" in got, True)
     t.check("a survivor on its line", "W 2:7 no test noticed this change: x <= lo (EqualityOperator)" in got, True)
+
+
+def test_a_run_closed(t):
+    # A run's terminal given to another run (or closed) before the tests
+    # ended: that run is over, as if stopped, and the tests can run again
+    # (once what reports it left are read, which testdump waits for).
+    setup(t)
+    t.write("closed/CMakeLists.txt", "cmake_minimum_required(VERSION 3.21)\nproject(closed NONE)\nenable_testing()\nadd_test(NAME first COMMAND true)\nadd_test(NAME second COMMAND sh ${CMAKE_SOURCE_DIR}/slow.sh)\n")
+    t.write("closed/slow.sh", "[ -e fast ] || { touch fast; exec sleep 60; }\n")
+    t.write("closed/a.txt", "a\n")
+    P = t.path("closed")
+    cmake("-S", P, "-B", P + "/build")
+    for what, how in (("its terminal closed", "command:Go to the split below;command:Close the tab;settle"), ("its terminal given to another run", "buildrun:Hello;buildwait")):
+        t.write("closed/.blit/tasks.json", '[{"label": "Hello", "command": "echo hello"}]\n')
+        if os.path.exists(P + "/build/fast"):
+            os.remove(P + "/build/fast")
+        started = time.time()
+        got = out(t, "workdir:%s;frame;testdump;command:Run the tests;wait:1500;%s;testdump;command:Run the tests;testdump" % (P, how), P + "/a.txt")
+        t.check(what + ": the tests run again", last(got, unsaid), "build: +first +second")
+        t.check(what + ": the first run not waited for", time.time() - started < 50, True)

@@ -2098,6 +2098,7 @@ private:
     void trust_show(const std::string& dir);
     void trust_ask(const TrustAsk& a);
     void trust_folder(const std::string& dir);
+    static std::string trust_lets(const std::string& dir);  // (what trusting it lets run, for a box that asks for one thing)
     void trust_here();
     void local_ignored_check(const std::string& dir);  // .blit/local.lua kept out of git, or offered to be
     void local_settings_open();                        // .blit/local.lua opened (made, and ignored, if it is not there)
@@ -2482,6 +2483,8 @@ private:
     // The project's active CMake configuration (appcmake.cpp).
     const RunEnvironment* run_environment() const;  // (the one chosen, if any)
     void build_ended(u64 doc, int status, const std::string& missing = {});  // (missing: the program the shell could not find, said)
+    void run_closed(u64 doc);  // a run's terminal has closed with its program still going
+    void run_told(u64 doc, int status);  // (what run_command was to do as it ended, done)
     bool build_left(u64 doc) const;  // the flash in that tab told the board to run what it wrote, and it went (BuildScan's kLeft): its exit code no failure
     void build_measure();
     int build_reserve(const Pane& p) const;  // the room the Run button takes from p's tab bar
@@ -2828,7 +2831,8 @@ public:  // (the leader's menu and the card painters ask these from outside the 
     void lab_rescan();
     void lab_follow();
     void lab_sync();
-    int lab_wait_ms() const;
+    bool lab_can_ask();
+    int lab_wait_ms();
     void lab_tick();
     void value_palette(float out[32][4]) const;  // the theme's palette, with values' inks (look.hpp)
     void lab_inspected();  // (an answer to the Inspector's questions: Lsp::kInspect)

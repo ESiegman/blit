@@ -33,10 +33,12 @@ void take(const XmlNode& x, PackDevice& d) {
         if (k->name == "book" && !k->attr("name").empty()) {
             PackBook b{k->attr("name"), k->attr("title")};
             std::replace(b.name.begin(), b.name.end(), '\\', '/');
+            if (!b.web() && !pack_path_ok(b.name)) continue;
             if (std::none_of(d.books.begin(), d.books.end(), [&](const PackBook& o) { return o.name == b.name; })) d.books.push_back(std::move(b));
         } else if (k->name == "debug" && !k->attr("svd").empty()) {
-            d.svd = k->attr("svd");
-            std::replace(d.svd.begin(), d.svd.end(), '\\', '/');
+            std::string svd = k->attr("svd");
+            std::replace(svd.begin(), svd.end(), '\\', '/');
+            if (pack_path_ok(svd)) d.svd = std::move(svd);
         }
     }
 }
@@ -78,6 +80,17 @@ u32 le32(const unsigned char* p) { return le16(p) | le16(p + 2) << 16; }
 
 }  // namespace
 
+bool pack_path_ok(std::string_view name) {
+    if (name.empty() || name.find('\0') != std::string_view::npos || name.find('\\') != std::string_view::npos) return false;
+    for (size_t at = 0; at <= name.size();) {
+        const size_t slash = std::min(name.find('/', at), name.size());
+        const std::string_view part = name.substr(at, slash - at);
+        if (part.empty() || part == "." || part == "..") return false;
+        at = slash + 1;
+    }
+    return true;
+}
+
 bool pack_index_read(std::string_view xml, std::vector<PackRef>* out, std::string* why) {
     const std::unique_ptr<XmlNode> root = xml_parse(xml);
     std::vector<const XmlNode*> found;
@@ -85,6 +98,7 @@ bool pack_index_read(std::string_view xml, std::vector<PackRef>* out, std::strin
     for (const XmlNode* p : found) {
         PackRef r{p->attr("vendor"), p->attr("name"), p->attr("version"), p->attr("url")};
         if (r.vendor.empty() || r.name.empty() || r.url.empty()) continue;
+        if (!pack_path_ok(r.vendor) || !pack_path_ok(r.name) || (r.vendor + r.name + r.version).find('/') != std::string::npos || (!r.version.empty() && !pack_path_ok(r.version))) continue;
         if (!r.url.ends_with('/')) r.url += '/';
         out->push_back(std::move(r));
     }
@@ -143,7 +157,7 @@ bool zip_extract(std::string_view zip, const std::vector<std::string>& names, st
         std::string name(zip.substr(at + 46, name_len));
         std::replace(name.begin(), name.end(), '\\', '/');
         at += 46 + name_len + extra + comment;
-        if (std::find(want.begin(), want.end(), name) == want.end()) continue;
+        if (std::find(want.begin(), want.end(), name) == want.end() || !pack_path_ok(name)) continue;
         if (csize == 0xffffffffu || usize == 0xffffffffu || local == 0xffffffffu) return *why = name + " is too large (a ZIP64 file)", false;
         if (local + 30 > n || le32(z + local) != 0x04034b50) return *why = name + ": its header is broken", false;
         const size_t data = local + 30 + le16(z + local + 26) + le16(z + local + 28);

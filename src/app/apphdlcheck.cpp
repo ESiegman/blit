@@ -210,7 +210,8 @@ void HdlFeature::hdl_source_check(const std::string& path) {
                         "); exec ghdl -s --std=08 -frelaxed $others " + sh_word(there);
             } else {  // nvc
                 const std::string fdir = there.substr(0, there.rfind('/'));
-                const std::string lib = private_tmp_on(prefix + "/");
+                const std::string lib = private_tmp_on(prefix + "/", why);
+                if (lib.empty()) return false;
                 std::string in = lib, h;
                 split_remote(lib, &h, &in);
                 in = sh_word(in + "/nvc");

@@ -149,6 +149,7 @@ public:
         virtual std::string term_tty(u64 doc) = 0;
         // The build, the board, Python.
         virtual const BuildTask* run_config() = 0;
+        virtual bool run_config_trusted() = 0;  // (another tool's: only in a trusted folder; asked)
         virtual std::string build_program() { return {}; }  // (the program the folder's build made)
         virtual std::vector<std::string> build_programs() { return {}; }  // (every program the build makes that is there: CMake's executables)
         virtual const BuildTask* board_config() = 0;
