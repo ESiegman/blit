@@ -1,0 +1,46 @@
+0|.module:
+0|    %gl_GlobalInvocationID = OpVariable %_ptr_Input_v3uint Input
+0|    %tile = OpVariable %_ptr_Workgroup__arr_float_uint_256 Workgroup
+0|    %_ = OpVariable %_ptr_Uniform_In Uniform  ; binding 0, set 0
+0|    %__0 = OpVariable %_ptr_Uniform_Out Uniform  ; binding 1, set 0
+0|main:  ; compute
+0|%6:
+0|    %i = OpVariable %_ptr_Function_uint Function
+0|    %param = OpVariable %_ptr_Function_float Function
+13 blur.comp:13|    %28 = OpAccessChain %_ptr_Input_uint %gl_GlobalInvocationID %uint_0
+13 blur.comp:13|    %29 = OpLoad %uint %28
+13 blur.comp:13|    OpStore %i %29
+14 blur.comp:14|    %34 = OpLoad %uint %i
+14 blur.comp:14|    %36 = OpBitwiseAnd %uint %34 %uint_255
+14 blur.comp:14|    %43 = OpLoad %uint %i
+14 blur.comp:14|    %45 = OpAccessChain %_ptr_Uniform_float %_ %int_0 %43
+14 blur.comp:14|    %46 = OpLoad %float %45
+14 blur.comp:14|    %48 = OpAccessChain %_ptr_Workgroup_float %tile %36
+14 blur.comp:14|    OpStore %48 %46
+15 blur.comp:15|    OpControlBarrier %uint_2 %uint_2 %uint_264
+16 blur.comp:16|    %51 = OpLoad %uint %i
+16 blur.comp:16|    %53 = OpUGreaterThan %bool %51 %uint_0
+16 blur.comp:16|    OpSelectionMerge %55 None
+16 blur.comp:16|    OpBranchConditional %53 %54 %55
+0|%54:
+17 blur.comp:17|    %60 = OpLoad %uint %i
+17 blur.comp:17|    %61 = OpLoad %uint %i
+17 blur.comp:17|    %63 = OpIAdd %uint %61 %uint_1
+17 blur.comp:17|    %64 = OpBitwiseAnd %uint %63 %uint_255
+17 blur.comp:17|    %66 = OpAccessChain %_ptr_Workgroup_float %tile %64
+17 blur.comp:17|    %67 = OpLoad %float %66
+17 blur.comp:17|    OpStore %param %67
+17 blur.comp:17|    %68 = OpFunctionCall %float %scaled_f1_ %param
+17 blur.comp:17|    %69 = OpAccessChain %_ptr_Uniform_float %__0 %int_0 %60
+17 blur.comp:17|    OpStore %69 %68
+17 blur.comp:17|    OpBranch %55
+0|%55:
+18 blur.comp:18|    OpReturn
+0|scaled_f1_:
+8 blur.comp:8|    %x = OpFunctionParameter %_ptr_Function_float
+0|%12:
+9 blur.comp:9|    %13 = OpLoad %float %x
+9 blur.comp:9|    %15 = OpFMul %float %13 %float_0_5
+9 blur.comp:9|    %17 = OpFAdd %float %15 %float_1
+9 blur.comp:9|    OpReturnValue %17
+main (line 12): work-group 8×8×1 · shared 1 KB · buffers 2

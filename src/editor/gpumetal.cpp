@@ -234,7 +234,7 @@ std::map<std::string, Stage, std::less<>> stages(std::string_view text) {
 
 GpuListing metal_read(const GpuOutput& o) {
     GpuListing l;
-    GpuText out(o.source);
+    GpuText out(o.source, false);
     const IrAdapter* const ir = ir_adapter("llvm-ir");
     // (Several modules one after another: each its own numbers for its metadata.)
     std::vector<std::string_view> modules;

@@ -230,7 +230,7 @@
 -- blit.opt.fpga.warm_build = "auto"  -- a Vivado build run in the Tcl console's warm session: "auto" (when one is running), "always" (one started), "never"
 
 ---------------------------------------------------------------- GPUs
--- blit.opt.gpu.arch = ""             -- the architecture the ISA tab compiles for ("gfx942"); "": the compile command's first, else this machine's GPU
+-- blit.opt.gpu.arch = ""             -- the architecture the ISA tab compiles for ("gfx942", "sm_90", or one of each: "gfx942;sm_90"); "": the compile command's first, else this machine's GPU
 -- blit.opt.gpu.status = false        -- the GPU's use in the status bar while something of this session runs on it
 
 ---------------------------------------------------------------- the commands

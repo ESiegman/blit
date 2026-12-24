@@ -1,0 +1,76 @@
+-|0|_Z6spreadPfi:  ; kernel
+/w/kernels.cu:22|0|    MOV     R1, c[0x0][0x28]
+/w/kernels.cu:23|10|    S2R     R12, SR_TID.X
+/w/kernels.cu:23|20|    HFMA2.MMA R13, -RZ, RZ, 0, 2.384185791015625e-07
+/w/kernels.cu:23|30|    ULDC.64 UR4, c[0x0][0x118]
+/w/kernels.cu:23|40|    IADD3   R1, R1, -0x20, RZ
+/w/kernels.cu:23|50|    IMAD.WIDE.U32 R12, R12, R13, c[0x0][0x160]
+/w/kernels.cu:23|60|    LDG.E   R9, [R12.64]
+/w/kernels.cu:23|70|    MOV     R2, 0x90
+/w/kernels.cu:23|80|    CALL.REL.NOINC `($_Z6spreadPfi$_Z4pickfi)
+/w/kernels.cu:23|90|    STG.E   [R12.64], R0
+-|0|.L_x_3:
+/w/kernels.cu:24|a0|    EXIT
+-|0|$_Z6spreadPfi$_Z4pickfi:
+/w/kernels.cu:18|b0|    MOV     R0, c[0x0][0x168]
+/w/kernels.cu:18|c0|    FMUL    R11, R9.reuse, 3
+/w/kernels.cu:18|d0|    FADD    R10, R9.reuse, R9
+/w/kernels.cu:18|e0|    SHF.L.U32 R0, R0, 0x2, RZ
+/w/kernels.cu:18|f0|    FMUL    R8, RZ, R9
+/w/kernels.cu:18|100|    FMUL    R7, R9.reuse, 7
+/w/kernels.cu:19|110|    LOP3.LUT R0, R0, 0x1c, RZ, 0xc0, !PT
+/w/kernels.cu:18|120|    FMUL    R6, R9.reuse, 6
+/w/kernels.cu:18|130|    STL.128 [R1], R8
+/w/kernels.cu:18|140|    FMUL    R5, R9, 5
+/w/kernels.cu:19|150|    IADD3   R0, R1, R0, RZ
+/w/kernels.cu:18|160|    FMUL    R4, R9, 4
+/w/kernels.cu:18|170|    STL.128 [R1+0x10], R4
+/w/kernels.cu:19|180|    LDL     R0, [R0]
+/w/kernels.cu:19|190|    HFMA2.MMA R3, -RZ, RZ, 0, 0
+/w/kernels.cu:19|1a0|    RET.REL.NODEC R2 `(_Z6spreadPfi)
+-|0|.L_x_0:
+/w/kernels.cu:19|1b0|    BRA     `(.L_x_0)
+-|0|_Z11rotate_tilePf:  ; kernel
+/w/kernels.cu:9|0|    IMAD.MOV.U32 R1, RZ, RZ, c[0x0][0x28]
+/w/kernels.cu:11|10|    S2R     R7, SR_TID.X
+/w/kernels.cu:11|20|    HFMA2.MMA R2, -RZ, RZ, 0, 2.384185791015625e-07
+/w/kernels.cu:11|30|    ULDC.64 UR4, c[0x0][0x118]
+/w/kernels.cu:11|40|    IMAD.WIDE.U32 R2, R7, R2, c[0x0][0x160]
+/w/kernels.cu:11|50|    LDG.E   R0, [R2.64]
+/w/kernels.cu:11|60|    IMAD.SHL.U32 R4, R7, 0x4, RZ
+/w/kernels.cu:13|70|    IADD3   R4, R4, 0x4, RZ
+/w/kernels.cu:13|80|    LOP3.LUT R4, R4, 0x3fc, RZ, 0xc0, !PT
+/w/kernels.cu:11|90|    STS     [R7.X4], R0
+/w/kernels.cu:12|a0|    BAR.SYNC.DEFER_BLOCKING 0x0
+/w/kernels.cu:13|b0|    LDS     R5, [R4]
+/w/kernels.cu:13|c0|    STG.E   [R2.64], R5
+-|0|.L_x_4:
+/w/kernels.cu:14|d0|    EXIT
+-|0|.L_x_1:
+/w/kernels.cu:14|e0|    BRA     `(.L_x_1)
+-|0|_Z5saxpyifPKfPf:  ; kernel
+/w/kernels.cu:4|0|    MOV     R1, c[0x0][0x28]
+/w/kernels.cu:5|10|    S2R     R4, SR_CTAID.X
+/w/kernels.cu:5|20|    S2R     R3, SR_TID.X
+/w/kernels.cu:5|30|    IMAD    R4, R4, c[0x0][0x0], R3
+/w/kernels.cu:6|40|    ISETP.GE.AND P0, PT, R4, c[0x0][0x160], PT
+-|0|.L_x_5:
+/w/kernels.cu:6|50|    @P0 EXIT
+/w/kernels.cu:6|60|    HFMA2.MMA R5, -RZ, RZ, 0, 2.384185791015625e-07
+/w/kernels.cu:6|70|    ULDC.64 UR4, c[0x0][0x118]
+/w/kernels.cu:6|80|    IMAD.WIDE R2, R4, R5, c[0x0][0x168]
+/w/kernels.cu:6|90|    IMAD.WIDE R4, R4, R5, c[0x0][0x170]
+/w/kernels.cu:6|a0|    LDG.E   R2, [R2.64]
+/w/kernels.cu:6|b0|    LDG.E   R7, [R4.64]
+/w/scale.hpp:3|c0|    MOV     R9, c[0x0][0x164]
+/w/scale.hpp:3|d0|    FFMA    R0, R2, R9, 1
+/w/kernels.cu:6|e0|    FADD    R7, R0, R7
+/w/kernels.cu:6|f0|    STG.E   [R4.64], R7
+-|0|.L_x_6:
+/w/kernels.cu:7|100|    EXIT
+-|0|.L_x_2:
+/w/kernels.cu:7|110|    BRA     `(.L_x_2)
+for sm_80
+_Z6spreadPfi: registers 16 · stack 32 B · constants 364 B
+_Z11rotate_tilePf: registers 10 · shared 1 KB · constants 360 B
+_Z5saxpyifPKfPf: registers 12 · constants 376 B

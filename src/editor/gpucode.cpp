@@ -226,12 +226,12 @@ void GpuText::insn(std::string_view text, std::string_view note, u64 addr) {
     mark(0);
     out += "    ";
     // (Its operands from the ninth column of its name on, but where it says first what it is assigned to.)
-    const std::string_view name = insn_name(text);
-    const size_t at = name.empty() ? 0 : static_cast<size_t>(name.data() - text.data()), end_at = at + name.size();
+    const std::string_view name = columns_ ? insn_name(text) : std::string_view();
+    const size_t end_at = name.empty() ? 0 : static_cast<size_t>(name.data() - text.data()) + name.size();
     std::string rest(trim(text.substr(end_at)));
     std::ranges::replace(rest, '\t', ' ');
     out += text.substr(0, end_at);
-    if (!rest.empty()) out.append(text[0] != '%' && name.size() < 8 ? 8 - name.size() : 1, ' ');
+    if (end_at && !rest.empty()) out.append(text[0] != '%' && name.size() < 8 ? 8 - name.size() : 1, ' ');
     out += rest;
     if (!note.empty()) mark(4), out += "  ; " + std::string(note);
     end(true, addr);
@@ -262,7 +262,10 @@ std::string_view insn_name(std::string_view insn) {
         return w;
     };
     std::string_view w = word();
-    while (w.starts_with('@') && !insn.empty()) w = word();
+    while (w.starts_with('@') && !insn.empty()) {
+        if (insn.starts_with("= ")) return {};  // (LLVM's "@tile = ...": a variable)
+        w = word();
+    }
     if (insn.starts_with("= ")) word(), w = word();
     if (w.empty() || w.back() == ':' || w.front() == '.' || w.front() == ';') return {};
     return w;
@@ -349,7 +352,7 @@ GpuSaid gpu_said(std::string_view err) {
         } else if (const std::string_view a = after("blit-gpu-arch: "); !a.empty()) {
             if (std::ranges::find(s.archs, a) == s.archs.end()) s.archs.emplace_back(a);
         } else if (const std::string_view w = after("blit-gpu-why: "); !w.empty()) {
-            s.why += std::string(w) + "\n";
+            s.why += (s.why.empty() ? "" : "\n") + std::string(w);
         } else if (const std::string_view m = after("blit-gpu-missing: "); !m.empty()) {
             s.missing = std::string(m);
         }
