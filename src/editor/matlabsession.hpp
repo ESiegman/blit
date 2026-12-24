@@ -61,6 +61,11 @@ std::string matlab_quote(std::string_view s);
 // debugger is in), framed: under try, so that an error is its report
 // (unless `stop_on_error`: then MATLAB's own debugger stops at it).
 std::string matlab_eval_line(std::string_view id, bool stop_on_error);
+// A script's section as it is sent: with the script's own functions, which
+// come after all of its code, as comments of blit's at the lines they are
+// at in the script. Octave makes them before it runs the section
+// (octavesession.cpp), MATLAB passes over them.
+std::string matlab_section(std::string_view code, std::string_view script);
 // The line for one of blit_session's own questions: blit_session('ask', ID, WHAT, ARGS...).
 std::string matlab_ask_line(std::string_view id, std::string_view what, const std::vector<std::string>& args = {});
 

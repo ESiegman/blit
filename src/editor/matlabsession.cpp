@@ -1,6 +1,7 @@
 #include "matlabsession.hpp"
 #include "strutil.hpp"
 
+#include <algorithm>
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
@@ -127,6 +128,31 @@ std::string matlab_eval_line(std::string_view id, bool stop_on_error) {
     const std::string q = matlab_quote(id);
     if (stop_on_error) return "eval(blit_session('eval', " + q + ")); blit_session('done', 0);\n";
     return "try, eval(blit_session('eval', " + q + ")); blit_session('done', 0); catch blit_err_, blit_session('done', blit_err_); clear blit_err_, end\n";
+}
+
+std::string matlab_section(std::string_view code, std::string_view script) {
+    // The first line that starts with `function`, in the text and its number.
+    auto functions = [](std::string_view s, size_t* line) {
+        *line = 0;
+        for (size_t at = 0; at < s.size(); ++*line) {
+            const size_t nl = std::min(s.find('\n', at), s.size() - 1), w = std::min(s.find_first_not_of(" \t", at), s.size());
+            if (s.substr(w).starts_with("function") && (w + 8 >= s.size() || s[w + 8] == ' ' || s[w + 8] == '\t')) return at;
+            at = nl + 1;
+        }
+        return s.size();
+    };
+    size_t line = 0, lines = 0;
+    const size_t from = functions(script, &line);
+    std::string out(code);
+    if (from == script.size() || functions(code, &lines) < code.size()) return out;
+    if (!out.empty() && out.back() != '\n') out += '\n';
+    for (lines = static_cast<size_t>(std::ranges::count(out, '\n')); lines < line; ++lines) out += '\n';
+    for (size_t at = from; at < script.size();) {
+        const size_t nl = std::min(script.find('\n', at), script.size());
+        out += "%blit-function " + std::string(script.substr(at, nl - at)) + "\n";
+        at = nl + 1;
+    }
+    return out;
 }
 
 std::string matlab_ask_line(std::string_view id, std::string_view what, const std::vector<std::string>& args) {

@@ -172,7 +172,7 @@ switch varargin{1}
         file = fullfile(s.folder, [s.id '.m']);
         out = fileread(file);
         delete(file);
-        blit_prepare(out);
+        blit_prepare(regexprep(out, '^%blit-function ', '', 'lineanchors'));  % (the script's own functions)
     case 'done'
         status = 0;
         if ~isnumeric(varargin{2})
@@ -225,11 +225,18 @@ switch varargin{1}
         if ~strcmp(folder, pwd()) && ~any(strcmp(folder, strsplit(path(), pathsep())))
             addpath(folder);
         end
+        % (A file read in the second it was written is read again at the next
+        % prompt, as it may have changed since, and its stops are gone.)
+        st = stat(varargin{2});
+        while ~isempty(st) && time() >= st.mtime && time() < floor(st.mtime) + 1.1
+            builtin('pause', 0.05);
+        end
         if strcmp(varargin{1}, 'dbclear')
             try
                 dbclear(name);
             catch
             end
+            clear('-f', name);
         elseif isempty(varargin{4})
             dbstop(name, varargin{3});
         else

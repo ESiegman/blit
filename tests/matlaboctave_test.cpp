@@ -66,6 +66,13 @@ static void stream() {
     check("Octave's prompt is MATLAB's text", said(m, "debug> \n"), "text(q2,debug> \n)");
 }
 
+static void section() {
+    const std::string script = "%% A\nx = f(1);\n%% B\ny = 2;\nfunction r = f(v)\n  r = v;\nend\n";
+    check("a section, with the script's functions at their lines", matlab_section("x = f(1);", script), "x = f(1);\n\n\n\n%blit-function function r = f(v)\n%blit-function   r = v;\n%blit-function end\n");
+    check("one that has them itself", matlab_section("y = 2;\nfunction r = f(v)\n  r = v;\nend", script), "y = 2;\nfunction r = f(v)\n  r = v;\nend");
+    check("a script with none", matlab_section("x = 1", "x = 1\nfunctional = 2\n"), "x = 1");
+}
+
 static void started() {
     const std::vector<std::string> argv = octave_session_argv("/usr/bin/octave", "/c/octave", "/s/it's", 42);
     check("its session's start", argv.front() + "|" + argv[argv.size() - 2], "/usr/bin/octave|blit_session('start', '/s/it''s', 42);");
@@ -101,6 +108,7 @@ static void read_problems() {
 int main() {
     commands();
     stream();
+    section();
     started();
     read_problems();
     if (!failed) std::printf("matlaboctave: all passed\n");
