@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <charconv>
+#include <cmath>
 
 #include "strutil.hpp"
 #include "json.hpp"
@@ -129,6 +130,125 @@ std::vector<TimingPath> vivado(std::string_view text) {
     return out;
 }
 
+// ---------------------------------------------------------------- OpenSTA
+
+// A line a pin: [fanout] [cap] [slew] delay time [^|v] CELL/PIN (TYPE), a
+// net's its name alone, "net16 (net)". The delay of the wire to a pin is on
+// the pin's own line. The clock's way to the start point comes first where
+// it was asked for, and its way to the end point's after the arrival.
+std::vector<TimingPath> opensta(std::string_view text) {
+    std::vector<TimingPath> out;
+    TimingPath* p = nullptr;
+    enum { kHead, kData, kRequired } at = kHead;
+    bool wire = false;    // (the line before was a net's: this pin's delay is its)
+    bool started = false; // (past the start point's own pin)
+    std::string start;
+    double launch = 0, begun = 0;
+    for (std::string_view l : str_split(text, '\n')) {
+        const std::string_view t = trim(l);
+        std::string_view v;
+        if (field(t, "Startpoint:", &v)) {
+            out.emplace_back();
+            p = &out.back();
+            const std::vector<std::string_view> w = words_of(v);
+            start = w.empty() ? std::string() : std::string(w[0]);
+            p->from = start;
+            at = kHead, wire = started = false, launch = begun = 0;
+            continue;
+        }
+        if (!p) continue;
+        if (field(t, "Endpoint:", &v)) {
+            const std::vector<std::string_view> w = words_of(v);
+            if (!w.empty()) p->to = std::string(w[0]);
+        } else if (field(t, "Path Group:", &v)) {
+            p->group = std::string(v);
+        } else if (field(t, "Path Type:", &v)) {
+            p->setup = !v.starts_with("min");
+        } else if (t.starts_with("-----") && at == kHead) {
+            at = kData;
+        } else if (const size_t s = t.find("slack ("); s != std::string_view::npos) {
+            const std::vector<std::string_view> w = words_of(t.substr(0, s));
+            p->has_slack = !w.empty() && number(w.back(), &p->slack);
+            p = nullptr;
+        } else if (at != kHead) {
+            std::vector<std::string_view> w = words_of(t);
+            std::vector<double> nums;
+            size_t i = 0;
+            for (double n = 0; i < w.size() && number(w[i], &n); ++i) nums.push_back(n);
+            if (i < w.size() && (w[i] == "^" || w[i] == "v")) ++i;
+            if (i >= w.size()) continue;
+            const double when = nums.empty() ? 0 : nums.back(), delay = nums.size() < 2 ? 0 : nums[nums.size() - 2];
+            const std::string_view what = t.substr(static_cast<size_t>(w[i].data() - t.data()));
+            if (at == kRequired) {
+                if (what.starts_with("clock ") && what.ends_with("edge)") && p->requirement == 0) p->requirement = when - launch;
+                continue;
+            }
+            const auto ends_at = [&](const std::string& pin) { return pin.starts_with(p->to) && pin.size() > p->to.size() && pin[p->to.size()] == '/'; };
+            if (what.starts_with("data arrival time")) {
+                p->delay = when - begun;
+                at = kRequired;
+                continue;
+            }
+            if (what.starts_with("clock ") && what.ends_with("edge)")) {
+                launch = begun = when;
+                continue;
+            }
+            if (!what.ends_with(')') || what.starts_with("clock ") || what.find(" delay") != std::string_view::npos) {  // (the clock's latency, an input's delay)
+                if (!nums.empty() && !started) begun = when;
+                continue;
+            }
+            const std::string name(w[i]);
+            const std::string_view type = what.size() > name.size() ? trim(what.substr(name.size())) : std::string_view();
+            if (type == "(net)") {
+                if (!started) continue;  // (the clock's)
+                TimingHop h;
+                h.type = "net", h.name = name, h.net = true;
+                h.at = p->hops.empty() ? when : p->hops.back().at;
+                p->hops.push_back(std::move(h));
+                wire = true;
+                continue;
+            }
+            // (The start point: its clock's pin, or the chip's own input; what led there is the clock's.)
+            if (!started) {
+                const bool here = name == start || (name.starts_with(start) && name.size() > start.size() && name[start.size()] == '/');
+                if (!here) continue;
+                started = true;
+                if (name != start) {  // (its clock pin: the path is from there)
+                    p->from = name, begun = when;
+                    continue;
+                }
+            }
+            if (wire && !p->hops.empty()) {
+                p->hops.back().incr = delay, p->hops.back().at = when;
+                p->route += delay;
+                wire = false;
+                if (ends_at(name)) p->to = name;
+                continue;
+            }
+            if (ends_at(name) && !p->hops.empty()) {  // (no nets listed: the end point's pin, with the last wire's delay)
+                p->to = name, p->route += delay;
+                continue;
+            }
+            TimingHop h;
+            h.type = std::string(type.size() > 2 ? type.substr(1, type.size() - 2) : type), h.name = name;
+            h.incr = delay, h.at = when;
+            p->logic += delay;
+            p->hops.push_back(std::move(h));
+        }
+    }
+    // (The same path in two of a report's sections; one with nothing in it.)
+    std::vector<TimingPath> kept;
+    for (TimingPath& q : out) {
+        if (!q.has_slack) continue;
+        for (const TimingHop& h : q.hops)
+            if (!h.net && h.type != "in" && h.type != "out") q.levels += timing_cell(h.name) != timing_cell(q.from) && timing_cell(h.name) != timing_cell(q.to);
+        const auto same = std::ranges::find_if(kept, [&](const TimingPath& k) { return k.setup == q.setup && k.from == q.from && k.to == q.to && std::abs(k.slack - q.slack) < 0.0006; });
+        if (same == kept.end()) kept.push_back(std::move(q));
+        else if (same->hops.size() < q.hops.size()) *same = std::move(q);
+    }
+    return kept;
+}
+
 // ---------------------------------------------------------------- nextpnr
 
 std::string clock_of(std::string_view s) {
@@ -187,6 +307,8 @@ std::vector<TimingPath> timing_paths(std::string_view text) {
         if (t.find("\"critical_paths\"") == std::string_view::npos) return out;
         json::Doc d;
         if (d.parse(std::string(t))) out = nextpnr(d);
+    } else if (t.find("Startpoint:") != std::string_view::npos) {
+        out = opensta(text);
     } else if (t.find("Slack") != std::string_view::npos) {
         out = vivado(text);
     }

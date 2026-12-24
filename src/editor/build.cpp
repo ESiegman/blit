@@ -543,12 +543,15 @@ void pixi(Look& c) { find_pixi(c.root, c.files, c.out); }
 // Rust's (cargo.cpp).
 void cargo(Look& c) { find_cargo(c.root, c.files, c.out); }
 
+// The chip flows' (asicflow.hpp).
+void asic(Look& c) { find_asic(c.root, c.files, &c.out); }
+
 struct System {
     const char* name;
     void (*find)(Look&);
 };
 // (C, C++ and HIP's, firmware's, Rust's, Python's and MATLAB's: others are init.lua's to add, with blit.build.add.)
-const System kSystems[] = {{"ESP-IDF", esp_idf}, {"Zephyr", zephyr}, {"PlatformIO", platformio}, {"Arduino", arduino}, {"MicroPython", micropython}, {"CMake", cmake}, {"Meson", meson}, {"Make", make}, {"Autotools", autotools}, {"Ninja", ninja}, {"Cargo", cargo}, {"Python", python}, {"MATLAB", matlab}, {"just", just}, {"pixi", pixi}};
+const System kSystems[] = {{"ESP-IDF", esp_idf}, {"Zephyr", zephyr}, {"PlatformIO", platformio}, {"Arduino", arduino}, {"MicroPython", micropython}, {"CMake", cmake}, {"Meson", meson}, {"Make", make}, {"Autotools", autotools}, {"Ninja", ninja}, {"Cargo", cargo}, {"Python", python}, {"MATLAB", matlab}, {"just", just}, {"pixi", pixi}, {"ASIC flows", asic}};
 
 // A string member of run.json's, as text ("" when it is not one).
 std::string text_of(json::Value v) { return std::string(v.str()); }

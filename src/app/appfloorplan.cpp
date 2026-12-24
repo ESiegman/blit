@@ -364,7 +364,7 @@ void FloorplanFeature::footer() {
         if (const std::string s = slack_words(t); !s.empty()) info += " \xC2\xB7 " + s;
         if (u.missing) info += " \xC2\xB7 " + std::to_string(u.missing) + " of its cells not in this design";
     } else {
-        info = p.device + " \xC2\xB7 " + std::to_string(p.cells.size()) + " cells";
+        info = p.device + " \xC2\xB7 " + std::to_string(floorplan_cells(p)) + " cells";
     }
     std::vector<std::pair<std::string, std::string>> keys{{"h j k l", "move"}};
     if (u.shown.cell != kFpNone) keys.push_back({"Enter", "its source"});
