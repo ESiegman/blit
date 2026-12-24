@@ -486,7 +486,7 @@ first line says so.
 
 ### C++ written out plainly
 
-"Show the C++ written out plainly beside the file" (`\` C W) shows a C++
+"Show the C++ written out plainly beside the file" (`\` C H w) shows a C++
 file beside it with what it leaves unsaid written out, as the compiler
 reads it:
 
@@ -513,13 +513,13 @@ type the template is used with.
 It is made from a compiler's syntax tree: Clang's, or GCC's from version 16
 on, which says where its nodes are. The file's own compiler is asked if it is
 one of those, else one on the file's machine. "Write the C++ out as
-another compiler reads it" (`\` C j) goes to the next. GCC's tree says less
+another compiler reads it" (`\` C H o) goes to the next. GCC's tree says less
 than Clang's: some types are `auto`, and only what it kept of the
 conversions is there.
 
 ### Why a concept failed
 
-"Show why a concept or requires failed" (`\` C y) compiles the file with its
+"Show why a concept or requires failed" (`\` C H c) compiles the file with its
 own command and shows the failed constraint at the cursor's line as a tree of
 its parts, in a tab beside the file:
 

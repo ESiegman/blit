@@ -502,9 +502,6 @@ std::vector<Leaf> leader_tree() {
     cmd("Ca", "add #include", "Add the missing #include");
     cmd("Cu", "remove unused #includes", "Remove the unused #includes");
     cmd("Co", "overload candidates", "Show the overload's candidates");
-    cmd("CW", "written out plainly", "Show the C++ written out plainly beside the file");
-    cmd("Cj", "\xE2\x80\xA6by another compiler", "Write the C++ out as another compiler reads it");
-    cmd("Cy", "why a concept failed", "Show why a concept or requires failed");
     cmd("Cf", "compiler's fix", "Apply the compiler's fix");
     cmd("Cr", "raw output line", "Show the problem's line in the build output");
     cmd("Cx", "compilers' asm\xE2\x80\xA6", "Compare compilers' assembly\xE2\x80\xA6");
@@ -538,6 +535,10 @@ std::vector<Leaf> leader_tree() {
     cmd("Cp", "optimisation remarks\xE2\x80\xA6", "Read the optimisation remarks\xE2\x80\xA6");
     cmd("CF", "fuzz a target\xE2\x80\xA6", "Fuzz a target\xE2\x80\xA6");
     cmd("CG", "debug a fuzz crash\xE2\x80\xA6", "Debug a fuzzing crash\xE2\x80\xA6");
+    group("CH", "what C++ leaves unsaid");
+    cmd("CHw", "written out plainly", "Show the C++ written out plainly beside the file");
+    cmd("CHo", "by another compiler", "Write the C++ out as another compiler reads it");
+    cmd("CHc", "why a concept failed", "Show why a concept or requires failed");
 
     group("r", "run / build");
     cmd("rb", "build", "Build the project");
