@@ -123,10 +123,12 @@ struct Dap::Link {
     std::string errors;
     std::atomic<bool> ended{false};
     std::atomic<u64> wake_at{0};  // (a steady clock's ns: the client woken then, a request's deadline; 0 none)
+    std::function<void(const json::Value&)> serve;  // (an adapter that is part of blit: no process, no reader, none of the rest)
     std::jthread reader;  // (last: it is stopped and joined by end(), never by the Dap)
 
     bool start_remote(std::stop_token stop);
     void read_loop(std::stop_token stop);
+    void take(std::shared_ptr<json::Doc> doc);
     void send(const std::string& frame);
     void write_pending();
     void kill_now(int sig);
@@ -215,6 +217,35 @@ void Dap::Link::write_pending() {
     }
     if (in_gone) pending.clear();
     else pending.erase(0, at);
+}
+
+// A message of the adapter's, for poll().
+void Dap::Link::take(std::shared_ptr<json::Doc> doc) {
+    const json::Value v = doc->root();
+    Message m;
+    m.type = std::string(v["type"].str());
+    m.name = std::string(m.type == "event" ? v["event"].str() : v["command"].str());
+    m.seq = v["seq"].integer();
+    m.request_seq = v["request_seq"].integer();
+    m.success = v["success"].boolean(true);
+    m.message = m.success ? std::string(v["message"].str()) : failure(v);
+    m.doc = std::move(doc);
+    std::lock_guard lock(mu);
+    queue.push_back(std::move(m));
+}
+
+std::function<void(std::string)> Dap::start_local(std::function<void(const json::Value&)> serve, std::function<void()> notify) {
+    auto l = std::make_shared<Link>();
+    l->notify = std::move(notify);
+    l->serve = std::move(serve);
+    link_ = l;
+    return [to = std::weak_ptr<Link>(l)](std::string message) {
+        const std::shared_ptr<Link> link = to.lock();
+        auto doc = std::make_shared<json::Doc>();
+        if (!link || link->ended || !doc->parse(std::move(message))) return;
+        link->take(std::move(doc));
+        if (link->notify) link->notify();
+    };
 }
 
 // Messages, as they come: a header ("Content-Length: n"), a blank line, n
@@ -345,17 +376,7 @@ void Dap::Link::read_loop(std::stop_token stop) {
                 any = true;
                 continue;
             }
-            const json::Value v = doc->root();
-            Message m;
-            m.type = std::string(v["type"].str());
-            m.name = std::string(m.type == "event" ? v["event"].str() : v["command"].str());
-            m.seq = v["seq"].integer();
-            m.request_seq = v["request_seq"].integer();
-            m.success = v["success"].boolean(true);
-            m.message = m.success ? std::string(v["message"].str()) : failure(v);
-            m.doc = std::move(doc);
-            std::lock_guard lock(mu);
-            queue.push_back(std::move(m));
+            take(std::move(doc));
             any = true;
         }
         if (any && notify) notify();
@@ -441,6 +462,12 @@ i64 Dap::request(std::string_view command, std::string_view arguments, Done done
     open_.push_back({seq, std::string(command), steady_ns()});
     wake_for(open_.back());
     log_line("\xE2\x86\x92 " + json);
+    if (link_->serve) {
+        // (Kept while it is served: what is asked may end the session.)
+        const std::shared_ptr<Link> link = link_;
+        if (json::Doc doc; doc.parse(std::move(json))) link->serve(doc.root());
+        return seq;
+    }
     link_->send("Content-Length: " + std::to_string(json.size()) + "\r\n\r\n" + json);
     return seq;
 }
@@ -470,7 +497,7 @@ size_t Dap::cancel_open() {
 }
 
 void Dap::respond(const Message& to, bool success, std::string_view body) {
-    if (!link_) return;
+    if (!link_ || link_->serve) return;  // (one that is part of blit asks nothing)
     std::string json = "{\"seq\":" + std::to_string(seq_++) + ",\"type\":\"response\",\"request_seq\":" + std::to_string(to.seq) + ",\"success\":" +
                        (success ? "true" : "false") + ",\"command\":";
     json::quote(json, to.name);
@@ -568,6 +595,12 @@ std::shared_ptr<const std::atomic<bool>> Dap::stop(int grace_ms, int ending_ms, 
         return gone;
     }
     std::shared_ptr<Link> l = std::move(link_);
+    if (l->serve) {
+        l->ended = true;
+        if (after) after();
+        *gone = true;
+        return gone;
+    }
     // With no time to end of itself, it is told to at once, from here (a
     // thread just started may not run before blit itself has gone).
     if (grace_ms <= 0 && !l->ended) l->kill_now(SIGTERM);
