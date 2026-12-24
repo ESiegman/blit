@@ -689,6 +689,7 @@ std::vector<Leaf> leader_tree() {
     cmd("Nj", "move the list item down", "Move the list item down");
     cmd("N.", "next table cell", "Go to the next table cell");
     cmd("N,", "table cell before", "Go to the table cell before");
+    cmd("Nq", "review the cards", "Review the cards in notes");
     cmd("Nc", "capture a note\xE2\x80\xA6", "Capture a note\xE2\x80\xA6");
     cmd("Nm", "move comment to note\xE2\x80\xA6", "Move this comment to a note\xE2\x80\xA6");
     cmd("Ny", "copy comment to note\xE2\x80\xA6", "Copy this comment to a note\xE2\x80\xA6");

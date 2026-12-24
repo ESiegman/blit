@@ -1,10 +1,14 @@
 // libFuzzer: a note's Markdown (notemd.hpp), as the notes' index reads any
 // .md file in the notes folder. Every place it gives must be in the text,
-// and in order: what is lit, run and rewritten later goes by them.
+// and in order: what is lit, run and rewritten later goes by them. Its
+// cards (notecards.hpp) too: one given an id is the same card, by that id.
 #include <cstdint>
 #include <cstdlib>
+#include <string>
 #include <string_view>
+#include <vector>
 
+#include "notecards.hpp"
 #include "notemd.hpp"
 
 namespace {
@@ -45,6 +49,16 @@ extern "C" int LLVMFuzzerTestOneInput(const uint8_t* data, size_t size) {
     for (const blit::NoteCell& c : n.cells) {
         must(c.line < c.end && c.end <= lines && c.from <= c.to && c.to <= size);
         (void)blit::note_cell_code(text, c);
+    }
+    const std::vector<blit::NoteCard> cards = blit::note_cards(text, n);
+    for (size_t i = 0; i < cards.size(); ++i) {
+        const blit::NoteCard& c = cards[i];
+        must(c.line < lines && c.id_from <= c.id_to && c.id_to <= size && !c.question.empty() && !c.answer.empty());
+        if (i >= 4) continue;  // (each is a whole text read again)
+        std::string named(text);
+        named.replace(c.id_from, c.id_to - c.id_from, blit::note_card_id_put(text, c, "k3f9ab"));
+        const std::vector<blit::NoteCard> now = blit::note_cards(named);
+        must(now.size() == cards.size() && now[i].id == "k3f9ab" && now[i].line == c.line);
     }
     return 0;
 }

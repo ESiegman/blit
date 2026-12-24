@@ -415,6 +415,8 @@ target_sources(blit PRIVATE
   ninjalog.cpp
   ninjaprogress.cpp
   notebook.cpp
+  cardschedule.cpp
+  notecards.cpp
   notefiles.cpp
   noteembed.cpp
   notelinks.cpp

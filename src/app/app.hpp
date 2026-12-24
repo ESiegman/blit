@@ -103,6 +103,7 @@ class NoteLinksFeature;
 class NoteResultsFeature;
 class PictureLinkFeature;
 class NoteLiveFeature;
+class NoteCardsFeature;
 class NotesFeature;
 class HexDiffFeature;
 class ForwardFeature;
@@ -2139,6 +2140,7 @@ private:
     PictureLinkFeature& picture_links();
     ExportFeature& exports();
     HighlightFeature& highlights();
+    NoteCardsFeature& note_cards();
     HexDiffFeature& hexdiffs();
     ForwardFeature& forwards();
     KeptTermsFeature& kept_terms();
