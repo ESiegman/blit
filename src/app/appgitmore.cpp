@@ -19,9 +19,11 @@
 #include "doc.hpp"
 #include "fsio.hpp"
 #include "git.hpp"
+#include "gitpanel.hpp"
 #include "json.hpp"
 #include "patchfiles.hpp"
 #include "remote.hpp"
+#include "vcs.hpp"
 
 namespace blit {
 
@@ -38,6 +40,15 @@ std::string rel_in_repo(const std::string& root, std::string full) {
     return full.substr(root.size() + 1);
 }
 
+// In a Jujutsu repository, a command that is Git's own: how jj does it is
+// said in its place, and it is not run.
+bool jujutsu_instead(GitAccess& repo, Status& status, const char* instead) {
+    const GitStatus* st = repo.git_status_known();
+    if (!st || st->kind != VcsKind::kJj) return false;
+    status.notify(instead);
+    return true;
+}
+
 bool is_hash(std::string_view s) { return s.size() == 40 && std::ranges::all_of(s, [](char c) { return std::isxdigit(static_cast<unsigned char>(c)) != 0; }); }
 
 }  // namespace
@@ -46,9 +57,12 @@ bool is_hash(std::string_view s) { return s.size() == 40 && std::ranges::all_of(
 
 // "Git: Where HEAD has been (reflog)…": the reflog's entries, the latest
 // first, each with when and what moved HEAD there; one chosen offers what
-// can be done with it.
+// can be done with it. (Jujutsu's is its log of operations, shown: Undo and
+// Redo go through it.)
 void GitMoreFeature::reflog() {
-    if (!repo_.git_status_known()) return status_.notify("Not in a git repository");
+    const GitStatus* st = repo_.git_status_known();
+    if (!st) return status_.notify("Not in a git repository");
+    if (st->kind == VcsKind::kJj) return repo_.git_open_text({"jj", "--ignore-working-copy", "op", "log", "--limit", "300"}, "Operations");
     repo_.git_ask(kReflogArgs, "Reflog", [this](bool ok, std::string text) {
         if (!ok) return status_.notify("git reflog: " + text, 1);
         const std::vector<GitReflog> log = parse_reflog(text);
@@ -125,8 +139,14 @@ void GitMoreFeature::reset_to(const std::string& target, const std::string& mode
 // commits before, the changes staged (reset --soft). Undoing again undoes the
 // undo (it is a reset too). Where what it would go back to is the commit
 // checked out already, it says there is nothing to undo, rather than ask.
+// (Jujutsu's own undo needs no reflog, nor asking: Redo takes it back.)
 void GitMoreFeature::undo() {
-    if (!repo_.git_status_known()) return status_.notify("Not in a git repository");
+    const GitStatus* st = repo_.git_status_known();
+    if (!st) return status_.notify("Not in a git repository");
+    if (st->kind == VcsKind::kJj) {
+        repo_.panel_show_git();
+        return repo_.git_command("undo", {});
+    }
     repo_.git_ask(kReflogArgs, "Undo", [this](bool ok, std::string text) {
         if (!ok) return status_.notify("git reflog: " + text, 1);
         const std::vector<GitReflog> log = parse_reflog(text);
@@ -189,6 +209,7 @@ void GitMoreFeature::undo() {
 // chosen gets a fixup commit of what is staged (git commit --fixup), which
 // "Squash the fixups" folds into it.
 void GitMoreFeature::fixup_pick() {
+    if (jujutsu_instead(repo_, status_, "Jujutsu stages nothing: Edit (e on a change's row in History) works on that change itself, and Squash moves this one into its parent")) return;
     const GitStatus* st = repo_.git_status_known();
     const std::vector<GitCommit>* log = repo_.git_log_known();
     if (!st || !log) return status_.notify("Not in a git repository");
@@ -214,6 +235,7 @@ void GitMoreFeature::fixup(const std::string& commit, bool squash) {
 // names, taken as it is (nothing to edit); from the branch the one checked
 // out follows, else from the first commit. Asked first, naming them.
 void GitMoreFeature::autosquash() {
+    if (jujutsu_instead(repo_, status_, "Jujutsu needs no fixup commits: s on a change's row in History squashes it into its parent, and what is on it follows")) return;
     const GitStatus* st = repo_.git_status_known();
     const std::vector<GitCommit>* log = repo_.git_log_known();
     if (!st || !log) return status_.notify("Not in a git repository");
@@ -237,6 +259,7 @@ void GitMoreFeature::autosquash() {
 void GitMoreFeature::abort() {
     const GitStatus* st = repo_.git_status_known();
     if (!st) return status_.notify("Not in a git repository");
+    if (st->kind == VcsKind::kJj) return status_.notify(repo_.git_vcs().step(gitui::kActAbortMerge, {}, *st).note);
     const char* what = st->rebasing ? "abortrebase" : st->picking ? "abortpick" : st->merging ? "abort" : nullptr;
     if (!what) return status_.notify("No merge, rebase or cherry-pick is under way");
     repo_.panel_show_git();
@@ -250,9 +273,9 @@ void GitMoreFeature::branch_delete_pick() {
     if (!st) return status_.notify("Not in a git repository");
     std::vector<std::string> names;
     for (const GitBranch& b : *repo_.git_branches_known())
-        if (!b.current && !b.remote) names.push_back(b.name);
-    if (names.empty()) return status_.notify("No branch to delete but the one checked out");
-    status_.choose("Delete which branch", names, [this, names](int i) {
+        if ((!b.current || st->kind == VcsKind::kJj) && !b.remote) names.push_back(b.name);  // (no bookmark is checked out)
+    if (names.empty()) return status_.notify(st->kind == VcsKind::kJj ? "No bookmark to delete" : "No branch to delete but the one checked out");
+    status_.choose(std::string("Delete which ") + repo_.git_vcs().branch_said(), names, [this, names](int i) {
         if (i < 0 || static_cast<size_t>(i) >= names.size()) return;
         repo_.panel_show_git();
         repo_.git_command("delete", names[static_cast<size_t>(i)]);
@@ -268,7 +291,7 @@ void GitMoreFeature::discard_front() {
     const std::string rel = d.ed.path.empty() || d.gitview ? std::string() : rel_in_repo(st->root, full_path(d.ed.path));
     if (rel.empty()) return status_.notify("The tab in front is not a file in the repository");
     const auto e = std::ranges::find_if(st->entries, [&](const GitEntry& x) { return x.path == rel; });
-    if (e == st->entries.end() || !e->unstaged()) return status_.notify(rel + " has no changes that are not staged");
+    if (e == st->entries.end() || !e->unstaged()) return status_.notify(rel + " " + (st->kind == VcsKind::kJj ? "has no changes" : "has no changes that are not staged"));
     if (d.ed.modified()) return status_.notify("Save or undo the tab's own changes first: discarding changes the file under it", 1);
     repo_.git_command("discard", rel);
 }
@@ -278,6 +301,7 @@ void GitMoreFeature::discard_front() {
 void GitMoreFeature::stash_pick(const std::string& verb) {
     const GitStatus* st = repo_.git_status_known();
     if (!st) return status_.notify("Not in a git repository");
+    if (st->kind == VcsKind::kJj) return status_.notify(repo_.git_vcs().step(gitui::kActStash, {}, *st).note);
     const std::vector<GitStash>& stashes = *repo_.git_stashes_known();
     if (stashes.empty()) return status_.notify("No stashes");
     std::vector<std::string> rows, names;
@@ -300,6 +324,7 @@ void GitMoreFeature::rebase_onto_pick() {
     const GitStatus* st = repo_.git_status_known();
     const std::vector<GitCommit>* log = repo_.git_log_known();
     if (!st || !log) return status_.notify("Not in a git repository");
+    if (st->kind == VcsKind::kJj) return repo_.git_rebase_open({});  // (it says how jj does it)
     std::vector<std::string> bases, rows;
     if (!st->upstream.empty()) {
         bases.push_back(st->upstream);
@@ -350,11 +375,18 @@ void GitMoreFeature::patches_out() {
     const std::vector<GitCommit>* log = repo_.git_log_known();
     if (!st || !log || log->empty()) return status_.notify("Not in a git repository, or no commits");
     std::vector<std::string> rows, hashes;
-    for (size_t i = 0; i < log->size(); ++i) {
-        const GitCommit& c = (*log)[i];
+    // (HEAD of a Jujutsu repository is what the change worked on is on, and
+    // its History has other lines of work too: only what HEAD is on.)
+    const bool jj = st->kind == VcsKind::kJj;
+    std::vector<std::string> on = st->change.parents;
+    for (const GitCommit& c : *log) {
+        if (jj && std::ranges::none_of(on, [&](const std::string& p) { return c.full.starts_with(p); })) continue;
+        if (jj) on.insert(on.end(), c.parents.begin(), c.parents.end());
+        const size_t i = rows.size();
         hashes.push_back(c.full.empty() ? c.hash : c.full);
         rows.push_back(c.hash + "  " + c.subject + "  \xC2\xB7 " + (i == 0 ? "this one" : "it and the " + std::to_string(i) + " after it"));
     }
+    if (rows.empty()) return status_.notify("No commits to save");
     const std::string root = st->root;
     status_.choose("Patches from which commit to HEAD", std::move(rows), [this, hashes, root](int i) {
         if (i < 0 || static_cast<size_t>(i) >= hashes.size()) return;

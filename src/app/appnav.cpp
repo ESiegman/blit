@@ -26,6 +26,7 @@
 #include "findmore.hpp"
 #include "fsio.hpp"
 #include "gitpanel.hpp"
+#include "vcs.hpp"
 #include "json.hpp"
 #include "lsp.hpp"
 #include "missing.hpp"
@@ -417,7 +418,7 @@ void App::git_pickaxe(bool regex) {
                 if (rows.empty()) return a.notify(std::string("No commit ") + (regex ? "changed a line matching " : "added or removed ") + what);
                 a.find_choose_item(std::to_string(rows.size()) + (rows.size() == 1 ? " commit with " : " commits with ") + what, std::move(rows), [&a, hashes](int i) {
                     if (i < 0 || static_cast<size_t>(i) >= hashes.size()) return;
-                    a.git().open_view({"show", "--stat", "--patch", "--no-ext-diff", hashes[static_cast<size_t>(i)]}, hashes[static_cast<size_t>(i)].substr(0, 10), gitui::kViewOther, {});
+                    a.git().open_view(a.git().vcs().show(hashes[static_cast<size_t>(i)]), hashes[static_cast<size_t>(i)].substr(0, 10), gitui::kViewOther, {});
                 });
             };
         });

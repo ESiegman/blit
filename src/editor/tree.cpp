@@ -135,7 +135,7 @@ bool archive_file(const std::string& path, i64* modified) {
 
 // Names the tree leaves out: version control's own folder and the Finder's
 // droppings.
-bool left_out(std::string_view name) { return name == ".git" || name == ".DS_Store" || name == "." || name == ".."; }
+bool left_out(std::string_view name) { return name == ".git" || name == ".jj" || name == ".DS_Store" || name == "." || name == ".."; }
 
 // Folders first, then by name whatever the case of its letters (and of two
 // that differ only in that, capitals first).

@@ -23,6 +23,7 @@ struct GitCommit;
 struct GitBranch;
 struct GitStash;
 class Git;       // (git.hpp)
+class Vcs;       // (vcs.hpp)
 
 // What the status bar says of the repository (appgit.cpp).
 struct GitSummary {
@@ -41,6 +42,7 @@ public:
     // What git last said of the repository worked in; a git command's
     // output (`label`: what the user is told it is doing), for code.
     virtual GitSummary git_summary() = 0;
+    virtual const Vcs& git_vcs() = 0;  // the words it is asked in, Git's or Jujutsu's (vcs.hpp)
     virtual void git_ask(std::vector<std::string> args, const std::string& label, std::function<void(bool ok, std::string text)> then) = 0;
 
     // Several git commands one after another for a feature (`steps`, on git's
