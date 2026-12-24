@@ -25,6 +25,7 @@
 #include "appsyscanvas.hpp"
 #include "appimage.hpp"
 #include "appmarkdown.hpp"
+#include "appnotelive.hpp"
 #include "appgit.hpp"
 #include "json.hpp"
 #include "notecells.hpp"
@@ -819,7 +820,32 @@ void App::pick_theme() {
             d.style_bits[s] = bits_of(names[s]);
         }
     }
+    live_inks(inks);
     dirty_ = true;
+}
+
+// The palette's entries for what a note shown live is drawn in
+// (markdown.hpp's inks): one of the theme's that is that colour, a new one
+// after the syntax's while there is room, or the nearest there is.
+void App::live_inks(u32 inks) {
+    float md[kMdInkCount][3];
+    md_ink_colours(cfg_.theme(dark()), theme_.bg, md);
+    live_inks_[kMdText] = 0;
+    for (u32 i = 1; i < kMdInkCount; ++i) {
+        const auto far = [&](u32 ink) {
+            float sum = 0;
+            for (int c = 0; c < 3; ++c) sum += (theme_.palette[ink][c] - md[i][c]) * (theme_.palette[ink][c] - md[i][c]);
+            return sum;
+        };
+        u32 best = 0;
+        for (u32 ink = 0; ink < 32; ++ink)
+            if ((ink < inks || ink >= kInkDiagnostic) && far(ink) < far(best)) best = ink;
+        if (far(best) > 1e-4f && inks < kInkSyntaxEnd) {
+            best = inks++;
+            std::copy(md[i], md[i] + 3, theme_.palette[best]), theme_.palette[best][3] = 1;
+        }
+        live_inks_[i] = best;
+    }
 }
 
 // ---------------------------------------------------------------- syntax
@@ -2288,6 +2314,7 @@ bool App::step_scroll(double dt) {
 
 void App::refresh_cursor_cache() {
     Pane& p = *pane_;
+    live_sync(p);  // (a note shown live: the cursor's line as it is written)
     const Editor& ed = p.doc->ed;
     // What is selected: Visual mode's selection if that is on in this
     // document, else the editor's own (a drag of the mouse, Shift and arrows).
@@ -2304,13 +2331,7 @@ void App::refresh_cursor_cache() {
     const Buffer& b = ed.buf;
     p.cur_line = b.line_of(ed.cursor());
     p.cur_col = ed.col_between(b.line_start(p.cur_line), ed.cursor());
-    if (const Wrap* w = wrap_on()) {  // (lines wrapped: the row of its part of the line, along it)
-        p.cur_row = w->row_at(p.cur_line, p.cur_col);
-        p.cur_x = p.cur_col - std::min(p.cur_col, w->start_col(p.cur_row));
-    } else {
-        p.cur_row = row_of_line(p.cur_line);
-        p.cur_x = p.cur_col;
-    }
+    shown_at(p, p.cur_line, p.cur_col, &p.cur_row, &p.cur_x);
     p.has_sel = visual || ed.has_selection();
     if (p.has_sel) {
         p.sel_line0 = b.line_of(lo);
@@ -2385,6 +2406,7 @@ void App::point_line_col(float x, float y, u64* line_out, u32* col_out) const {
     const u64 line = doc_y <= 0 ? 0 : std::min<u64>(last, line_of_row(row));
     const double tx = x * density_ - pane_->text_x + static_cast<double>(std::llround(pane_->scroll_x)) - pad_x_;
     u32 col = tx <= 0 ? 0 : static_cast<u32>(tx / cw + 0.5);
+    if (const Wrap* w = wrap_on(); w && w->look() && doc_y > 0 && note_live().point(pane_->id, *w, row, tx / cw, true, line_out, col_out)) return;
     if (const Wrap* w = wrap_on(); w && row < w->rows()) {  // (a wrapped line's row: from where it starts, and not past its end)
         const u32 start = w->start_col(row), end = w->end_col(row);
         col += start;
@@ -2612,6 +2634,7 @@ void App::layout_pane(FrameDesc& fd, bool focused) {
     g.revision = p.doc->ed.revision();
     g.edits = &p.doc->ed.edit_log();
     g.tab_width = p.doc->ed.tab_width;
+    live_layout(fd, v);  // (a note shown finished as it is edited: its rows, and what is painted over them)
     if (p.doc->syntax.active()) {
         g.highlights = &p.doc->syntax.highlights();
         g.style_bits = p.doc->style_bits;
@@ -3095,7 +3118,7 @@ void App::handle_event(const SDL_Event& e) {
             on_mouse_down(e.button);
             break;
         case SDL_EVENT_MOUSE_BUTTON_UP:
-            if (e.button.button == SDL_BUTTON_LEFT) dragging_ = dragging_thumb_ = column_drag_ = false, minimap_drag_ = 0;
+            if (e.button.button == SDL_BUTTON_LEFT) dirty_ |= std::exchange(dragging_, false), dragging_thumb_ = column_drag_ = false, minimap_drag_ = 0;
             colours().mouse_up();
             splits_mouse_up(e.button);  // lets go of whatever was being carried
             profiling().prof_mouse_up();  // a stretch of a profile's timeline
@@ -3653,6 +3676,7 @@ void App::on_key(const SDL_KeyboardEvent& k) {
         return;
     }
     if (!find_open_ && lsp().lsp_overload_key(k)) return;  // (Option+Up/Down while a signature with overloads shows: before Move the line)
+    if (!find_open_ && note_live().move_key(k)) return;  // Option+Up and Down in a note's list: the item (appnotelive.cpp)
     if (const JumpFrom from = jump_from(); !find_open_ && command_key(k)) {  // the keys of the commands the areas add (BLIT_COMMANDS)
         if (k.key == SDLK_F8) jump_if_moved(from);  // (a problem gone to: Ctrl+- comes back from it)
         return;
@@ -3692,6 +3716,7 @@ void App::on_key(const SDL_KeyboardEvent& k) {
     if (jump_key(k)) return;   // back or forward through the jumps, in any mode
     if (lsp().lsp_key(k)) return;    // a popup, or a language-server command, took it
     if (snippets().key(k)) return;  // Tab: a snippet's next stop, or one's own put in (appsnippet.cpp)
+    if (note_live().key(k)) return;  // Tab and Return in a note's list or table (appnotelive.cpp)
     if (notebooks().key(k)) return;       // Shift+Return in a notebook: its cell run (appnotebook.cpp)
     if (cmd && (k.mod & SDL_KMOD_ALT) && k.key == SDLK_B) return git().command("blame", {});
     if (cfg_.modal) {
@@ -3946,7 +3971,15 @@ void App::on_mouse_down(const SDL_MouseButtonEvent& b) {
         return;
     }
     text_press_ = true;
-    const u64 off = offset_at_point(b.x, b.y);
+    // (A note shown live: a click's second press is where the first was,
+    // though its line is as it is written by then. A task's box is ticked.)
+    const Wrap* const wrap = wrap_on();
+    const bool live = wrap && wrap->look() && b.x * density_ >= pane_->text_x;
+    if (live && b.clicks == 1) {
+        const i64 y = std::llround(pane_->scroll_y) + static_cast<i64>(b.y * density_) - pane_->text_y;
+        if (y >= 0 && note_live().click(pane_->id, *wrap, static_cast<u64>(y / text_ch()), (b.x * density_ - pane_->text_x - pad_x_) / text_cw())) return;
+    }
+    const u64 off = live && b.clicks > 1 ? pane_->doc->ed.cursor() : offset_at_point(b.x, b.y);
     const SDL_Keymod mods = SDL_GetModState();
     if ((mods & SDL_KMOD_ALT) && !(mods & (SDL_KMOD_CTRL | SDL_KMOD_GUI | SDL_KMOD_SHIFT)) && b.clicks == 1 && b.x * density_ >= pane_->text_x) {
         caret_click(b.x, b.y, false);  // a caret more (or one fewer); a drag from here, a column of them

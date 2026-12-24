@@ -96,6 +96,7 @@ class CiteFeature;
 class ExportFeature;
 class NoteLinksFeature;
 class PictureLinkFeature;
+class NoteLiveFeature;
 class NotesFeature;
 class HexDiffFeature;
 class ForwardFeature;
@@ -507,8 +508,10 @@ struct Pane {
     std::vector<GridDeco> masks;  // the secrets drawn masked on the rows on show (GridSpec::masks), and what is known of its text's lines
     RedactLines redact;
     std::unique_ptr<Wrap> wrap;           // this view's soft wrap, while its file wraps (appwrap.cpp)
+    std::unique_ptr<Wrap> as_written;     // of a note shown live (wrap's look): the rows its text would take as it is written, which moves up and down go by
     std::vector<GridNote> fold_notes;  // (fold_notes(): the notes after its folded lines, with the others)
     std::vector<u32> fold_note_cells;
+    void unwrap() { wrap.reset(), as_written.reset(); }
     u32 cur_col = 0;
     u32 cur_x = 0;  // the column along its row, where it is drawn: cur_col less where a wrapped line's row starts
     u64 sel_line0 = 0, sel_line1 = 0;
@@ -1292,6 +1295,14 @@ private:
     const Wrap* wrap_on() const;
     void wrap_toggle();
     void wrap_forget(const Doc& d);
+    // A note shown live (appnotelive.hpp): its lines measured again where
+    // what is drawn of them changed, the cursor's as it is written; the
+    // rows on show put in the view.
+    void live_sync(Pane& p);
+    void live_layout(FrameDesc& fd, TextView& v);
+    void shown_at(const Pane& p, u64 line, u32 col, u64* row, u32* x) const;  // the row a place of the split's text is shown on, and the column along it
+    void live_inks(u32 inks);  // (the colours it is drawn in, in the theme's palette, of which the syntax has the first `inks`)
+    u32 live_inks_[32] = {};
     std::string wrap_dump();
     // The minimap (appminimap.cpp).
     bool minimap_on(const Pane& p) const;
@@ -2062,6 +2073,8 @@ private:
     LibraryFeature& doc_library();
     NotesFeature& notes();
     NoteLinksFeature& note_links();
+    NoteLiveFeature& note_live();
+    const NoteLiveFeature& note_live() const;
     CiteFeature& cites();
     PictureLinkFeature& picture_links();
     ExportFeature& exports();

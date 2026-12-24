@@ -25,6 +25,7 @@ struct MdSpan {
     std::string tex;            // a formula's TeX (the text as above)
     int raise = 0;              // raised (1) or lowered (-1): only with MdRefs::scripts_apart
     std::string id;             // a place links go to (<a id="...">), at this span: no text
+    std::vector<u32> at;        // where each byte of its text is in the source (with MdRefs::source alone; what stands for something else, a formula's text, is all at its start)
 };
 
 struct MdRefs {
@@ -52,6 +53,7 @@ struct MdRefs {
     }
     u8 glyphs = kMdAllGlyphs;  // the raised and lowered characters the font has
     const MdMathFn* math = nullptr;  // draws formulas (null, or none: they are text)
+    const char* source = nullptr;  // the text spans say their places in (md_inline's own, or what holds it): a note shown as it is edited (notelive.hpp), whose [[links]] are links then too
     bool scripts_apart = false;  // raised and lowered text (and a footnote's mark) says so in `raise`, not in Unicode's characters for it
 };
 
@@ -77,6 +79,12 @@ std::vector<MdBlock> md_blocks(std::string_view text, MdRefs& refs);
 // it says of itself.
 std::string md_joined(const std::vector<std::string>& text);
 void md_inline(std::string_view text, const MdSpan& as, const MdRefs& refs, std::vector<MdSpan>& out);
+// What a text shown line by line asks of one line, as md_blocks reads it: a
+// link's definition ("[label]: address"), kept in `refs`; a table's first
+// line, by it and the one under it; one of its rows after those.
+bool md_definition(std::string_view line, MdRefs& refs);
+bool md_table_head(std::string_view line, std::string_view under);
+bool md_table_row(std::string_view line);
 // The footnotes' texts among these blocks and those inside them, in the file's order.
 void md_notes(const std::vector<MdBlock>& blocks, std::vector<const MdBlock*>& out);
 // An alert's title and ink ("Note", for a quote's level 1; null title: none).

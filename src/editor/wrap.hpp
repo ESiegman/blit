@@ -16,6 +16,20 @@ namespace blit {
 
 class Folds;
 
+// What draws some of a text's lines otherwise than as they are written (a
+// note shown finished as it is edited: appnotelive.hpp), which so take
+// other rows than their text would.
+class LineLook {
+public:
+    static constexpr u32 kNoText = ~0u - 1;  // where a row starts that shows none of its line's text
+    virtual ~LineLook() = default;
+    // The rows `line` takes in `width` columns (none: it is drawn with the
+    // lines before it), and where each after its first starts in its text;
+    // and the fewest columns it is known to take one row in, if that is all
+    // it takes (~0u: not known). False: it is drawn as it is written.
+    virtual bool line_look(u64 line, u32 width, u32* rows, std::vector<u32>* starts, u32* fit) = 0;
+};
+
 class Wrap final : public EditListener, public LineSkip {
 public:
     Wrap() = default;
@@ -43,6 +57,15 @@ public:
     // (True if any line's room changed.)
     bool set_hints(std::vector<Hint> hints, u64 key);
     u64 hints_key() const { return hints_key_; }
+    // What draws some lines otherwise (null: nothing does): every line is
+    // measured again. It is asked as lines are measured: at once for those
+    // an edit touches, when it may not know the text as it is now yet, so
+    // `touched` gives them, [first, last], for it to have them measured again.
+    // (again: those lines, in any order; true if any's rows changed.)
+    void set_look(LineLook* look);
+    const LineLook* look() const { return look_; }
+    bool touched(u64* first, u64* last);
+    bool again(std::span<const u64> lines);
     u64 doc() const { return doc_; }
     u32 width() const { return width_; }
 
@@ -95,6 +118,8 @@ private:
 
     Editor* ed_ = nullptr;
     void let_go();
+    LineLook* look_ = nullptr;
+    u64 touched_first_ = ~0ull, touched_last_ = 0;
     const Folds* folds_ = nullptr;
     u64 doc_ = 0, opened_ = 0, folds_gen_ = ~0ull;
     u32 width_ = 0, tab_ = 4;

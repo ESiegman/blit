@@ -27,7 +27,7 @@ takes a first project from install to a breakpoint.
 - [Embedded](embedded.md): ESP-IDF and PlatformIO, probes, flashing, board debugging, RTOS, the serial monitor, RTT and SWO, and more.
 - [Binaries](binaries.md): a program, library, object file, archive or firmware image opened: its sections, bytes, symbols, sizes and instructions, two compared, a library's ABI checked against an older build, what is packed inside, checksums and a parts list (SBOM).
 - [Files that aren't code](files.md): Markdown, pictures, sound, PDFs, LaTeX and Typst, tables and data files, the workbench.
-- [Notes](notes.md): a folder of Markdown notes, what is written in them, and finding in all of them.
+- [Notes](notes.md): a folder of Markdown notes, shown finished as they are edited, what is written in them, and finding in all of them.
 - [Settings and plugins](plugins.md): settings, init.lua and the Lua API.
 - [Architecture guide](architecture.md): a map of the source for agents and new contributors: the hard rules CI enforces, where to find things, how to add a command, setting, feature or test.
 - [Working on blit](development.md): blit's own state, how it is built, its layout, GPU backends, testing.

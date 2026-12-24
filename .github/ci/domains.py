@@ -165,9 +165,9 @@ DOMAINS = {
         appvulns apparch appcallorder appconfigsync""",
     "forge": "forgeread giteaapi ghactions appghactions appci appgitea appgithub appgitlab apppr appissues",
     "docs": """sphinxinv doclib tex appmarkdown appcite appdocs appdevdocs appdocsets applibrary apptex
-        apppdf""",
+        apppdf appnotelive""",
     # The notes folder: a note's Markdown read, the index over every note.
-    "notes": "notecells notefiles noteembed notelinks notemd notesdb notesindex noterepeat notetasks notetemplate appnotes appnotelinks appnotetasks",
+    "notes": "notecells notefiles noteembed notelinks notelists notelive notemd notesdb notesindex noterepeat notetasks notetemplate appnotes appnotelinks appnotetasks",
     # A document (Markdown, a note) written: its citations, pictures put into
     # it, its pages as a PDF.
     "pages": """bibtex citations picturelink docpdf pdfwrite appexport

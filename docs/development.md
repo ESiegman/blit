@@ -138,6 +138,7 @@ src/syntax/syntax.*         tree-sitter worker: loading grammars and queries, pa
 src/core/highlight.hpp      style runs, shared between the worker and the renderer
 src/base/match.*            Lua-pattern and regex matchers for query predicates
 src/view/grid.*             visible text -> cell grid
+src/view/gridshown.cpp      rows of it that show something else than their line's text (a note's lines drawn)
 src/editor/render.*         a frame: the cells of each view and box, the uniforms and the draws
 src/editor/frame.hpp        what a frame shows (views, popups, pictures, theme) as plain data, for the painters: render.hpp is the GPU's, which few files need
 src/base/process.*          starting programs, the one way: argv, environment, folder, pipes close-on-exec, default signals, a time limit and a stop (CI: .github/ci/greps.py)
@@ -212,11 +213,14 @@ src/editor/notetemplate.*   a new note from a template, filled in; the daily not
 src/editor/notetasks.*      the Tasks tab's rows, by when tasks are due, by day or by note; what waits for what, and loops of it; a task ticked in its note
 src/editor/noterepeat.*     the day a task that repeats is due again
 src/editor/notelinks.*      links between notes: the note one names, names completed after [[, mentions without one, the edits a move asks for, the Links and Tags tabs' rows
+src/editor/notelive.*       a note's lines drawn as they mean, for where it is edited, each character with its column in the text; the blocks drawn as one
+src/editor/notelists.*      a note's lists by the keys: an item in or out a level, up or down, a new one, numbers counted again
 src/editor/sqldb.*          the databases SQL runs on, an adapter each: tables listed, statements checked without being run, run; sqltext.* reads the SQL
 src/editor/notesdb.*        every note in one SQLite full-text index: the folder looked through, what changed read again, searched by words, tag: and path:
 src/editor/notesindex.*     that index kept current off the main thread (the folder watched, blit's own saves), and asked
 src/app/appnotes.cpp        "Find in notes…" and the notes' other commands, the notes folder's index started when first asked for, the Notes window opened or handed to
 src/app/appnotelinks.cpp    links between notes: completed, followed (the note made), peeked at, rewritten when a note moves; the Links and Tags tabs
+src/app/appnotelive.cpp     a note shown finished as it is edited: which lines are drawn, their rows, the clicks on them, the keys of lists and tables
 src/app/appnotetasks.cpp    the Notes window's Tasks tab: every note's tasks, drawn, ticked in their notes
 src/app/appmarkdown.cpp     the Markdown preview's tab: drawn again as the file changes, following its cursor, links, pictures
 src/app/appimage.cpp        pictures: read on threads of their own and put on the GPU; an image file's tab (zoom, move)

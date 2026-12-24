@@ -10,9 +10,12 @@ need another left out until it is done. Links between notes: names completed
 after [[, a link followed (its note made, if there is none), peeked at and
 its uses listed, the Links and Tags tabs, and a note renamed with every link
 to it. Notes and sections embedded in others and pictures, drawn in the
-preview, and what is pasted and dropped into a note. (The reading, the
+preview, and what is pasted and dropped into a note. A note shown finished as it is
+edited: what is drawn, the cursor's line as it is written, Vim, the mouse, the
+keys of lists and tables. (The reading, the
 searching, the links' edits and the embeds themselves: tests/notemd_test.cpp,
-tests/notesdb_test.cpp, tests/notelinks_test.cpp and tests/noteembed_test.cpp.)
+tests/notesdb_test.cpp, tests/notelinks_test.cpp, tests/noteembed_test.cpp,
+tests/notelive_test.cpp and tests/notelists_test.cpp.)
 """
 
 import datetime
@@ -618,6 +621,156 @@ def test_pictures_put(t):
     moved = os.path.join(d, "classes/deep/Rings.md")
     t.check("moved: the one that was beside it by its path", read(moved), "![[math/here.png|40]] ![[Rings-1.png|400]]\n")
     t.check("and both drawn", [n for n, _ in pictured(b("open:%s;frame;" % moved + SHOW))], ["here.png", "Rings-1.png"])
+    b.close()
+
+
+LIVE = """# Rings and *fields*
+
+Some **bold** text, a [link](https://example.org) and [[Rings|another]].
+
+> [!note] Mind this
+> It goes on
+
+- [ ] one $x^2$
+- [x] two
+
+| name | n |
+|---|---|
+| a | 1 |
+| b | 2 |
+
+```c
+int x;
+```
+
+$$
+\\frac{a}{b}
+$$
+
+![](one.png)
+
+end
+"""
+
+
+def lived(out):
+    """A notelivedump as (what each line shows, its rows, the last line of it)."""
+    lines, rows = {}, {}
+    at = 0
+    for l in out:
+        if m := re.match(r"(\d+)\+(\d+): (.*)", l):
+            at = int(m.group(1))
+            lines[at], rows[at] = m.group(3), int(m.group(2))
+        elif l.startswith("  | "):
+            lines[at] += "\n" + l[4:]
+    return lines, rows, out[-1]
+
+
+def live_note(t, text=LIVE):
+    d = linked(t)
+    note = os.path.join(d, "Live.md")
+    with open(note, "w") as f:
+        f.write(text)
+    with open(os.path.join(d, "one.png"), "wb") as f, open(PNG(t), "rb") as g:
+        f.write(g.read())
+    return d, note
+
+
+def test_live(t):
+    # A note as it is edited: each line drawn but the cursor's, blocks in
+    # place of their lines; as it is written where the cursor goes, and with
+    # it turned off.
+    d, note = live_note(t)
+    b = window(t, d, note, size="1400x1200")
+    lines, rows, cursor = lived(b("key:Down;notelivedump"))
+    t.check("a heading", lines[1], "Rings and fields")
+    t.check("its line's own", lines[2], "= ")
+    t.check("words and links", lines[3], "Some bold text, a link and another.")
+    t.check("a callout", ("Mind this" in lines[5], "[!" in lines[5], "It goes on" in lines[6], ">" in lines[6]), (True, False, True, False))
+    t.check("tasks", ("[" in lines[8], "one" in lines[8], "{math}" in lines[8], "two" in lines[9]), (False, True, True, True))
+    t.check("a table over its lines", ("name" in lines[11] and "2" in lines[11], [rows[k] for k in (12, 13, 14)]), (True, [0, 0, 0]))
+    t.check("code as it is written, its fence its language", [lines[k] for k in (16, 17, 18)], ["c", "= int x;", ""])
+    t.check("a formula on lines of its own", ("{math}" in lines[20] or "{" in lines[20], [rows[k] for k in (21, 22)]), (True, [0, 0]))
+    t.check("a picture", "one.png" in lines[24], True)
+    t.check("the lines there are", len(lines), 27)
+    lines, rows, _ = lived(b("key:Up;notelivedump"))
+    t.check("the cursor's line as it is written", lines[1], "= # Rings and *fields*")
+    lines, rows, _ = lived(b("key:cmd+End;" + "key:Up;" * 14 + "notelivedump"))
+    t.check("in a table: all of it", [(lines[k][:2], rows[k]) for k in (11, 12, 13, 14)], [("= ", 1)] * 4)
+    t.check("the rest drawn again", lines[1], "Rings and fields")
+    b("command:Live note editing (on or off)")
+    lines, rows, _ = lived(b("notelivedump"))
+    t.check("turned off: as it is written", lines, {})
+    lines, rows, _ = lived(b("command:Live note editing (on or off);notelivedump"))
+    t.check("and on", lines[3], "Some bold text, a link and another.")
+    b.close()
+    out = t.once("frame;notelivedump", t.write("other/a.md", "# One\n\n**two**\n"))
+    t.check("a file that is no note: as it is written", "off" in out, True)
+    out = t.once("frame;key:Down;command:Live note editing (on or off);notelivedump", t.path("other/a.md"))
+    t.check("asked for there", lived(out)[0][1], "One")
+    t.init(INIT + 'blit.opt.notes.folder = "%s"\nblit.opt.notes.live = false\n' % d)
+    t.check("the setting", "off" in t.once("frame;notelivedump", note), True)
+
+
+def test_live_vim(t):
+    # Vim's motions, its selection and undo act on the text as it is written.
+    d, note = live_note(t)
+    t.init(INIT.replace("modal = false", "modal = true") + 'blit.opt.notes.folder = "%s"\n' % d)
+    b = window(t, d, note, size="1400x1200")
+    at = lambda script: re.search(r"Ln (\d+), Col (\d+)", b(script + ";frame;statusdump")[-1]).groups()
+    t.check("j a line at a time, into a table", [at("vim:" + k) for k in ("10j", "j", "j", "4j")], [("11", "1"), ("12", "1"), ("13", "1"), ("17", "1")])
+    t.check("w by the words that are there", [at("vim:" + k) for k in ("3G", "w", "w")], [("3", "1"), ("3", "6"), ("3", "8")])
+    t.check("a search", at("vim:gg/example<CR>"), ("3", "38"))
+    t.check("what is selected: the Markdown", b("vim:3G0wv3e;seldump")[-1], "[**bold**]")
+    b("vim:<Esc>3G0wd2w;vim:jjp;save;settle")
+    text = read(note).split("\n")
+    t.check("cut and put", (text[2][:12], text[4]), ("Some ** text", "> [!no**boldte] Mind this"))
+    b("vim:uu;save;settle")
+    t.check("undone", read(note), LIVE)
+    lines, _, _ = lived(b("vim:Vjj;notelivedump"))
+    t.check("a line selected is shown drawn", lines[1], "Rings and fields")
+    b.close()
+
+
+def test_live_mouse(t):
+    # A click goes to the character under it; two take a word; a box is ticked; a cell gone to.
+    d, note = live_note(t)
+    b = window(t, d, note, size="1400x1200")
+    at = lambda script: re.search(r"Ln (\d+), Col (\d+)", b(script + ";frame;statusdump")[-1]).groups()
+    b("key:Down;notelivedump")
+    t.check("a word drawn without its marks", at("clickat:3,7;release"), ("3", "10"))
+    t.check("which is as it is written now", lived(b("notelivedump"))[0][3][:10], "= Some **b")
+    b("key:Up;notelivedump")
+    t.check("twice: the word", b("clickat:3,20,1;release;frame;clickat:3,20,2;release;seldump")[-1], "[link]")
+    b("key:Up;notelivedump")
+    lines, rows, _ = lived(b("notelivedump"))
+    first = lambda line: sum(rows[k] for k in range(1, line)) + 1
+    b("clickat:%d,%d;release;settle;save;settle" % (first(8), len(lines[8].split("one")[0]) - 1))
+    t.check("a box ticked", read(note).split("\n")[7], "- [x] one $x^2$")
+    lines, rows, _ = lived(b("notelivedump"))
+    k = next(i for i, l in enumerate(lines[11].split("\n")) if "b" in l and "2" in l)
+    t.check("a table's cell", at("clickat:%d,%d;release" % (first(11) + k, lines[11].split("\n")[k].index("2") + 1)), ("14", "7"))
+    b.close()
+
+
+def test_live_keys(t):
+    # Tab, Return and Option with the arrows in a list and a table, and their commands.
+    d, note = live_note(t, "- one\n- two\n  - under\n- three\n\n| a | b |\n|---|---|\n| 1 | 2 |\n")
+    b = window(t, d, note, size="1400x1000")
+    after = lambda script: (b(script + ";save;settle"), read(note))[1]
+    t.check("Tab: under the one before", after("key:Down;key:Tab").split("\n")[:4], ["- one", "  - two", "    - under", "- three"])
+    t.check("Shift+Tab: out", after("key:shift+Tab").split("\n")[:4], ["- one", "- two", "  - under", "- three"])
+    t.check("Option+Down: with what is under it", after("key:alt+Down").split("\n")[:4], ["- one", "- three", "- two", "  - under"])
+    t.check("Option+Up", after("key:alt+Up").split("\n")[:4], ["- one", "- two", "  - under", "- three"])
+    t.check("Return: another", after("key:End;key:Return;text:new").split("\n")[:3], ["- one", "- two", "- new"])
+    t.check("in one with nothing in it: the list ends", after("key:Down;key:Down;key:End;key:Return;key:Return;text:x").split("\n")[3:6], ["  - under", "- three", "x"])
+    t.check("undone", after("key:cmd+Z;" * 12), "- one\n- two\n  - under\n- three\n\n| a | b |\n|---|---|\n| 1 | 2 |\n")
+    d, note = live_note(t, "| a | b |\n|---|---|\n| 1 | 2 |\n")
+    b.close()
+    b = window(t, d, note, size="1400x1000")
+    t.check("Tab from cell to cell, lined up", after("key:End;key:Left;key:Left;key:Tab;text:0").split("\n")[:3], ["| a   | b   |", "| --- | --- |", "| 10   | 2   |"])
+    t.check("past the last: a row", after("key:Tab;key:Tab;text:new").split("\n")[3], "| new    |     |")
+    t.check("by command", after("command:Go to the table cell before;text:!").split("\n")[2], "| 10  | 2!   |")
     b.close()
 
 

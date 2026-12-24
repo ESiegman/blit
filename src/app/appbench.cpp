@@ -103,6 +103,7 @@
 #include "appcite.hpp"
 #include "appexport.hpp"
 #include "appnotelinks.hpp"
+#include "appnotelive.hpp"
 #include "apppicturelink.hpp"
 #include "appmessages.hpp"
 #include "appnotes.hpp"
@@ -2383,6 +2384,13 @@ void App::run_script_items(std::string_view& rest, bool inside) {
             markdown().open();
         } else if (verb == "mdwait") {  // every preview drawn as its text is now (they are drawn on a thread)
             markdown().wait();
+        } else if (verb == "notelivedump") {  // the note in front as it is shown while it is edited, once all of it is drawn: each line "N+ROWS: text" ("= text": as it is written), then the cursor's row and column, and the rows of it all
+            frame();
+            markdown().wait();
+            frame();
+            const Wrap* const w = wrap_on();
+            std::fprintf(stderr, "%s", w ? note_live().dump(pane_->id, *w).c_str() : "off\n");
+            std::fprintf(stderr, "cursor %llu@%u of %llu\n", static_cast<unsigned long long>(pane_->cur_row + 1), pane_->cur_x, static_cast<unsigned long long>(view_line_count()));
         } else if (verb == "mddump") {  // the preview's rows, as text
             std::fputs(markdown().dump().c_str(), stderr);
         } else if (verb == "mdinks") {  // and each of their runs in its colour
