@@ -85,6 +85,7 @@ if(NOT WIN32)
     discarded.cpp
     filetx.cpp
     fsio.cpp
+    package.cpp
     history.cpp
     openmp.cpp
     profile.cpp

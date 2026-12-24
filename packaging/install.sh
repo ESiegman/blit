@@ -1,6 +1,6 @@
 #!/bin/sh
 # blit's installer and uninstaller, for macOS (Apple silicon) and Linux
-# (x86-64): the latest release from GitHub (or the one named), its SHA-256
+# (x86-64 and ARM64): the latest release from GitHub (or the one named), its SHA-256
 # checked against the .sha256 published beside it and, where minisign (2.0
 # or later) is installed, its signature against the release key below (the
 # key every installed blit checks its updates with: key ID 0ACB72C84297816A),
@@ -293,14 +293,24 @@ uninstall() {
         for d in "$config_dir" "$data_dir" "$state_dir" "$cache_dir"; do remove_tree "$d"; done
         purge_secrets
     fi
-    if [ "$found" = 0 ]; then
+    # (A blit from a package, run as `blit --uninstall`: the package's own
+    # file beside this script names what takes it out. packaging/linux/package.sh)
+    package=
+    if [ "$(basename "$0")" = install.sh ] && [ -f "$(dirname "$0")/package" ]; then package=$(dirname "$0")/package; fi
+    if [ "$found" = 0 ] && [ -n "$package" ]; then
+        [ "$purge" = 1 ] || say "Its settings, data and kept secrets stay: --purge takes them out."
+    elif [ "$found" = 0 ]; then
         say "No blit installed by this installer was found."
     else
         say "blit is uninstalled."
         [ "$purge" = 1 ] || say "Its settings ($(shown "$config_dir")), data ($(shown "$data_dir")), state ($(shown "$state_dir")) and kept secrets stay: --purge takes them out too."
     fi
-    if command -v pacman >/dev/null 2>&1 && pacman -Qq blit >/dev/null 2>&1; then
-        say "A blit from pacman is installed too: sudo pacman -R blit takes it out."
+    if [ -n "$package" ]; then
+        say "This blit came in a package ($(sed -n 's/^kind=//p' "$package")): $(sed -n 's/^remove=//p' "$package") takes it out."
+    elif command -v pacman >/dev/null 2>&1; then
+        for p in blit blit-bin; do
+            if pacman -Qq "$p" >/dev/null 2>&1; then say "A blit from pacman is installed too: sudo pacman -R $p takes it out."; fi
+        done
     fi
 }
 
@@ -314,8 +324,9 @@ fi
 case "$os/$arch" in
 Darwin/arm64) kind=mac ;;
 Darwin/*) die "blit's releases are for Apple silicon Macs; on this one, build it from its sources (https://github.com/$repo#get-it)" ;;
-Linux/x86_64 | Linux/amd64) kind=linux ;;
-Linux/*) die "blit's Linux releases are for x86-64; on $arch, build it from its sources (https://github.com/$repo#get-it)" ;;
+Linux/x86_64 | Linux/amd64) kind=linux cpu=x86_64 ;;
+Linux/aarch64 | Linux/arm64) kind=linux cpu=aarch64 ;;
+Linux/*) die "blit's Linux releases are for x86-64 and ARM64; on $arch, build it from its sources (https://github.com/$repo#get-it)" ;;
 *) die "blit's releases are for macOS and Linux, not $os" ;;
 esac
 
@@ -352,7 +363,7 @@ tag=$(sed -n 's/^[[:space:]]*"tag_name"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1
 v=${tag#v}
 case "$kind" in
 mac) asset=blit-$v-macos-arm64.zip ;;
-linux) asset=blit-$v-linux-x86_64.tar.gz ;;
+linux) asset=blit-$v-linux-$cpu.tar.gz ;;
 esac
 url_of() { sed -n 's/^[[:space:]]*"browser_download_url"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' "$work/release.txt" | grep "/$1\$" | head -1; }
 url=$(url_of "$asset")

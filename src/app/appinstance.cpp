@@ -14,6 +14,7 @@
 #include "doc.hpp"
 #include "fsio.hpp"
 #include "notify.hpp"
+#include "package.hpp"
 #include "remote.hpp"
 #include "wake.hpp"
 
@@ -151,6 +152,10 @@ void InstanceFeature::install_command() {
     const char* home = std::getenv("HOME");
     if (self.empty() || !home || !*home) {
         status_.notify("blit cannot tell where it is: no command made", 2);
+        return;
+    }
+    if (const PackageInfo& p = package_info()) {  // (its package made one, and takes it out; a link into Flatpak's sandbox would lead nowhere)
+        status_.notify("This blit came in a package (" + p.kind + "), with its command: " + p.command);
         return;
     }
     std::string dir = "/usr/local/bin";

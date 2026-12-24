@@ -659,7 +659,9 @@ void App::script_hold() {
                 loop_once(-1);
                 continue;
             }
+#if BLIT_DEV
             run_script_items(*run_rest_, true);  // (the tests': what they do next, they do while it is stopped)
+#endif
             if (s.going || !running_) break;
             std::fprintf(stderr, "script: over while a script of blit's is stopped at %s: it goes on\n", s.held_at.c_str());
             if (s.debug) s.debug->go_on();

@@ -24,13 +24,18 @@ if(APPLE AND NOT BLIT_DEV)
   install(DIRECTORY ${BLIT_APP} DESTINATION . USE_SOURCE_PERMISSIONS)
 endif()
 # Elsewhere, what a package puts in place: the program, its entry in the
-# desktop's list of applications (res/blit.desktop), its icon, the
+# desktop's list of applications (res/blit.desktop) and what software
+# centres show (res/blit.metainfo.xml.in), its icon, the
 # license with the libraries' notices (share/doc/blit), and the installer
 # (share/blit/install.sh), which is what `blit --uninstall` runs.
 if(NOT APPLE AND NOT BLIT_DEV)
   include(GNUInstallDirs)
   install(TARGETS blit RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
   install(FILES ${CMAKE_SOURCE_DIR}/res/blit.desktop DESTINATION ${CMAKE_INSTALL_DATADIR}/applications)
+  # (What software centres show: res/blit.metainfo.xml.in, dated the day it is configured, or SOURCE_DATE_EPOCH's.)
+  string(TIMESTAMP BLIT_RELEASE_DATE "%Y-%m-%d" UTC)
+  configure_file(${CMAKE_SOURCE_DIR}/res/blit.metainfo.xml.in ${CMAKE_BINARY_DIR}/io.github.esiegman.blit.metainfo.xml @ONLY)
+  install(FILES ${CMAKE_BINARY_DIR}/io.github.esiegman.blit.metainfo.xml DESTINATION ${CMAKE_INSTALL_DATADIR}/metainfo)
   foreach(size 256 512)
     install(FILES ${CMAKE_SOURCE_DIR}/res/blit-${size}.png DESTINATION ${CMAKE_INSTALL_DATADIR}/icons/hicolor/${size}x${size}/apps RENAME blit.png)
   endforeach()

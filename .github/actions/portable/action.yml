@@ -22,7 +22,9 @@ runs:
         elif command -v pacman >/dev/null; then
           pacman -Syu --noconfirm --needed vulkan-icd-loader vulkan-swrast fontconfig freetype2 zlib curl ttf-dejavu
         else
-          dnf install -y -q vulkan-loader mesa-vulkan-drivers fontconfig freetype zlib  # (curl: curl-minimal, there already)
+          dnf install -y -q vulkan-loader fontconfig freetype zlib  # (curl: curl-minimal, there already)
+          # (RHEL 9 and its rebuilds have none for ARM64.)
+          if dnf -q list mesa-vulkan-drivers >/dev/null 2>&1; then dnf install -y -q mesa-vulkan-drivers; else touch no-driver; fi
         fi
 
     - name: It starts
@@ -30,19 +32,25 @@ runs:
       env:
         FILES: ${{ inputs.files }}
       run: |
-        tar -xzf "$FILES"/blit-*-linux-x86_64.tar.gz
-        bin=$(echo blit-*-linux-x86_64)/bin/blit
+        cpu=$(uname -m)
+        tar -xzf "$FILES"/blit-*-linux-"$cpu".tar.gz
+        bin=$(echo blit-*-linux-"$cpu")/bin/blit
         ldd "$bin"
         if ldd "$bin" | grep -q 'not found'; then echo "a library is missing" >&2; exit 1; fi
         "$bin" --help | head -1
-        "$bin" --info
+        # What it draws with; with no driver to be had, that it says so.
+        info() {
+          if [ -e no-driver ]; then { "$@" --info 2>&1 || true; } | grep "^blit: no Vulkan .*install Mesa's lavapipe"; else "$@" --info; fi
+        }
+        info "$bin"
         # (Syntax colours from the grammars it carries, with no compiler here.)
         "$bin" --grammars
-        chmod +x "$FILES"/blit-*-x86_64.AppImage
-        APPIMAGE_EXTRACT_AND_RUN=1 "$FILES"/blit-*-x86_64.AppImage --info
+        chmod +x "$FILES"/blit-*-"$cpu".AppImage
+        export APPIMAGE_EXTRACT_AND_RUN=1
+        info "$FILES"/blit-*-"$cpu".AppImage
 
     - name: The installer, on it
       shell: sh
       env:
         FILES: ${{ inputs.files }}
-      run: BLIT_ASSET=$(ls "$FILES"/blit-*-linux-x86_64.tar.gz) tests/installer/test.sh
+      run: BLIT_ASSET=$(ls "$FILES"/blit-*-linux-"$(uname -m)".tar.gz) tests/installer/test.sh

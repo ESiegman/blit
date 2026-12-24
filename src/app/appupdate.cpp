@@ -24,7 +24,9 @@
 // with updates.auto on (as it is unless turned off); any other blit.app (one
 // built here) is asked about first, at the start with a toast's button
 // rather than a box in the way. A blit installed some other way (a
-// package, a build of the program alone) is only told of it.
+// build of the program alone) is only told of it. One that came in a package
+// (package.hpp) never looks by itself: updating it is its package manager's,
+// which "Check for updates" says.
 //
 // BLIT_UPDATES_URL names another place to ask (the tests: a file:// one; the
 // preview channel's list is the releases.json beside it),
@@ -44,6 +46,7 @@
 #include "doc.hpp"
 #include "fsio.hpp"
 #include "grammars.hpp"
+#include "package.hpp"
 #include "process.hpp"
 #include "remote.hpp"
 #include "textbox.hpp"
@@ -132,6 +135,7 @@ struct Target {
 };
 
 Target target() {
+    if (package_info()) return {};  // (first: APPIMAGE may be left from another program's AppImage that started this blit)
     if (std::string own = env("BLIT_UPDATE_TARGET"); !own.empty()) return {own, true};
     const char* base = SDL_GetBasePath();
     const std::string b = base ? base : "";
@@ -150,11 +154,18 @@ Target target() {
 #endif
 }
 
+// The processor in the names of a Linux release's files (packaging/linux/build.sh).
+#if defined(__aarch64__) && !defined(__APPLE__)
+constexpr const char* kReleaseCpu = "aarch64";
+#else
+constexpr const char* kReleaseCpu = "x86_64";
+#endif
+
 // The release's file for it.
 std::string asset_for(const std::string& where, const std::string& version) {
     if (where.ends_with(".app")) return "blit-" + version + "-macos-arm64.zip";
-    if (is_dir(where)) return "blit-" + version + "-linux-x86_64.tar.gz";
-    return "blit-" + version + "-x86_64.AppImage";
+    if (is_dir(where)) return "blit-" + version + "-linux-" + kReleaseCpu + ".tar.gz";
+    return "blit-" + version + "-" + kReleaseCpu + ".AppImage";
 }
 
 // What a program said, its first line (for a toast).
@@ -205,6 +216,8 @@ struct Back {
     std::string left;
 };
 bool back_plan(Back* out, std::string* why) {
+    if (const PackageInfo& p = package_info())
+        return *why = "This blit came in a package (" + p.kind + "): an older one is your package manager's to put back", false;
     out->where = target().path;
     if (out->where.empty()) return *why = "This blit was not put in place by its installer, so it keeps no earlier one", false;
     if (!kept_read(small_file(keep_dir() + "/about"), &out->kept) || fs_kind(keep_dir() + "/copy") == 0)
@@ -265,6 +278,7 @@ std::string UpdateFeature::build_line() {
 #elif defined(__GNUC__)
     out += " \xC2\xB7 GCC " + std::to_string(__GNUC__) + "." + std::to_string(__GNUC_MINOR__);
 #endif
+    if (const PackageInfo& p = package_info()) out += " \xC2\xB7 " + p.kind + " package";
     return out;
 }
 
@@ -275,7 +289,7 @@ std::string UpdateFeature::build_line() {
 void UpdateFeature::check(Ask why) {
     const std::string channel = workspace_.config().update_channel;
     if (why == Ask::kItself) {
-        if (!workspace_.config().update_check) return;
+        if (!workspace_.config().update_check || package_info()) return;
 #if BLIT_DEV
         if (env("BLIT_UPDATES_URL").empty()) return;  // (a build of one's own is not replaced by a release)
 #endif
@@ -349,6 +363,10 @@ void UpdateFeature::found(Ask why, const std::string& channel, const std::vector
             return status_.notify("blit " + running() + " is a preview, newer than the latest stable release (" + version + "): it stays until a stable one passes it");
         return status_.notify("blit " + running() + " is the latest");
     }
+    // (A package's versions are its package manager's: nothing skipped or put in place here.)
+    if (const PackageInfo& p = package_info())
+        return status_.notify("blit " + version + " is out (this one is " + running() + "): it came in a package (" + p.kind + "), so your package manager updates it" +
+                              (why == Ask::kSkip ? ", or holds it back" : ""));
     if (why == Ask::kSkip) {
         if (!skip_put(version, true)) return status_.notify("Could not write " + skips_path() + ": blit " + version + " is not skipped", 2);
         return status_.notify("blit " + version + " is skipped: the release after it is offered");
