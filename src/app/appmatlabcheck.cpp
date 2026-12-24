@@ -138,6 +138,14 @@ void MatlabCheckFeature::end() {
     status_.unnotify(said_);
 }
 
+// A page, drawn as a report is, kept in blit's cache till the next of its title.
+void MatlabCheckFeature::show(const std::string& title, const std::string& page) {
+    const std::string dir = cache_dir() + "/matlab/reports", path = dir + "/" + title + ".md";
+    std::string err;
+    if (!fs_mkdirs(dir, &err) || !fs_write(path, page, &err)) return status_.notify("The page could not be written: " + err, 1);
+    panels_.open_report(path, &page);
+}
+
 // "Run the MATLAB file in Octave too (what it lacks)": the saved file, in
 // MATLAB as `matlab -batch` runs it, then in Octave (one after the other:
 // both may write the same files), each in a new program.
@@ -183,7 +191,7 @@ void MatlabCheckFeature::both() {
         const bool good = (!in_matlab.ran || in_matlab.status == 0) && in_octave.ran && in_octave.status == 0;
         return [this, page, name, line, good, ran_both = in_matlab.ran && in_octave.ran, octave_ran = in_octave.ran, status = in_octave.status] {
             end();
-            panels_.open_page("Both: " + name, page);
+            show("Both - " + name, page);
             const std::string said = good ? name + (ran_both ? " ran in both" : " ran in Octave") : !octave_ran ? name + ": there is no Octave here to run it in" : status != 0 ? name + " did not run to its end in Octave" : name + " did not run to its end in MATLAB";
             status_.notify(said + (line.empty() ? std::string() : ". " + line), good ? 0 : 1);
         };
@@ -246,7 +254,7 @@ void MatlabCheckFeature::startup() {
         }
         return [this, s] {
             end();
-            panels_.open_page(s.engine + "'s startup", matlab_start_page(s));
+            show(s.engine + "'s startup", matlab_start_page(s));
             const std::vector<std::string> advice = matlab_start_advice(s);
             char took[32];
             std::snprintf(took, sizeof took, "%.1f s", s.total);
@@ -306,11 +314,11 @@ void MatlabCheckFeature::needs() {
         }
         const std::string by = asked ? "Octave" : "";
         return [this, root, by, uses, lacks, packages, count = codes.size()] {
-            auto show = [this, root, by, uses, lacks, packages, count](const std::string& json, const std::string& matlab, std::string why) {
+            auto told = [this, root, by, uses, lacks, packages, count](const std::string& json, const std::string& matlab, std::string why) {
                 end();
                 const std::vector<MatlabProduct> products = matlab_products(json, uses, &why);
                 const std::string name = root.substr(root.rfind('/') + 1);
-                panels_.open_page("Toolboxes: " + name, matlab_needs_page(name, count, products, matlab, by, packages, lacks));
+                show("Toolboxes - " + name, matlab_needs_page(name, count, products, matlab, by, packages, lacks));
                 size_t others = 0, not_here = 0;
                 for (const MatlabProduct& p : products) {
                     if (p.name == "MATLAB") continue;
@@ -322,8 +330,8 @@ void MatlabCheckFeature::needs() {
                 if (!why.empty()) said += " (by blit's list: MATLAB said " + why.substr(0, why.find('\n')) + ")";
                 status_.notify(said, not_here || !why.empty() ? 1 : 0);
             };
-            if (matlab_program().empty() || matlab_runner().octave) return show("", "", "");
-            matlab_.matlab_question("needs", {root, matlab_license_names()}, [show](const std::string& json, const std::string& why) { show(why.empty() ? json : std::string(), why.empty() ? "MATLAB" : "", why); });
+            if (matlab_program().empty() || matlab_runner().octave) return told("", "", "");
+            matlab_.matlab_question("needs", {root, matlab_license_names()}, [told](const std::string& json, const std::string& why) { told(why.empty() ? json : std::string(), why.empty() ? "MATLAB" : "", why); });
         };
     });
 }

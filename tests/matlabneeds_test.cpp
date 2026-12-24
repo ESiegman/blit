@@ -113,7 +113,7 @@ void lacks() {
     std::map<std::string, std::string, std::less<>> none;
     check(!octave_answer("error: syntax error\n", &none), "no answer");
     const std::string page = octave_lacks_page(by_octave);
-    check(page.find("| `table` | line 1 | MATLAB | its datatypes package: `pkg install -forge datatypes`; or `a struct of columns` |") != std::string::npos, page);
+    check(page.find("| `table` | line 1 | MATLAB | its datatypes package: `pkg install -forge datatypes`; or a struct of columns |") != std::string::npos, page);
     check(octave_lacks_page({}).starts_with("Nothing"), "nothing lacking");
 }
 

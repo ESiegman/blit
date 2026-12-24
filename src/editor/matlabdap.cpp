@@ -116,10 +116,10 @@ std::string value_of(const std::string& text) {
 }
 
 // What Octave says of each stop ("stopped in f at line 3 [/w/f.m]", then
-// "3: the code"), which the Debug tab shows itself, left out.
-std::string without_stops(const std::string& text) {
+// "3: the code"), which the Debug tab shows itself, left out. `code`: the
+// second line is to come (it may be in the next text).
+std::string without_stops(const std::string& text, bool& code) {
     std::string out;
-    bool code = false;
     for (size_t at = 0; at < text.size();) {
         const size_t nl = std::min(text.find('\n', at), text.size() - 1);
         const std::string_view l = std::string_view(text).substr(at, nl + 1 - at);
@@ -173,6 +173,7 @@ private:
     int to_ = -1, from_ = -1;
     std::string dir_;
     bool octave_ = false;
+    bool stop_code_ = false;  // (without_stops')
     const char* name() const { return octave_ ? "Octave" : "MATLAB"; }
     MatlabStream stream_;
     bool at_prompt_ = false, debugging_ = false, ran_ = false, ended_ = false, quitting_ = false;
@@ -314,7 +315,7 @@ void Adapter::heard(std::string_view bytes) {
                 else {
                     since_ += e.text;
                     if (since_.size() > 16384) since_.erase(0, since_.size() - 16384);
-                    output(octave_ ? without_stops(e.text) : e.text, ran_ ? "stdout" : "console");
+                    output(octave_ ? without_stops(e.text, stop_code_) : e.text, ran_ ? "stdout" : "console");
                 }
                 break;
             case MatlabSaid::kError:

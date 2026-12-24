@@ -750,6 +750,12 @@ std::string octave_lacks_page(const std::vector<OctaveLack>& lacks) {
         for (const char ch : s) c += ch == '|' ? std::string("\\|") : std::string(1, ch);
         return c;
     };
+    // (What to write instead: words with code among them, so said as it is.)
+    auto plain = [&](std::string_view s) {
+        std::string c;
+        for (const char ch : cell(s)) c += (std::string_view("*_[]<`").find(ch) != std::string_view::npos ? "\\" : "") + std::string(1, ch);
+        return c;
+    };
     bool files = false;
     for (const OctaveLack& l : lacks) files |= l.file != lacks.front().file;
     auto where = [&](const OctaveLack& l) { return (files ? l.file + ", " : std::string()) + lines_said(l.lines); };
@@ -757,18 +763,18 @@ std::string octave_lacks_page(const std::vector<OctaveLack>& lacks) {
         out += "| Function | Where | Whose | In Octave |\n| --- | --- | --- | --- |\n";
         for (const OctaveLack& l : lacks) {
             if (l.name.empty()) continue;
-            std::string has = !l.package.empty() ? "its " + l.package + " package: `pkg install -forge " + l.package + "`" + (l.instead.empty() ? "" : "; or `" + l.instead + "`")
-                              : !l.what.empty()  ? l.what
+            std::string has = !l.package.empty() ? "its " + l.package + " package: `pkg install -forge " + l.package + "`" + (l.instead.empty() ? "" : "; or " + plain(l.instead))
+                              : !l.what.empty()  ? cell(l.what)
                               : l.instead.empty() ? std::string("not there")
-                                                  : "not there; `" + l.instead + "`";
-            out += "| `" + l.name + "` | " + cell(where(l)) + " | " + (l.product.empty() ? "" : l.product) + " | " + cell(has) + " |\n";
+                                                  : "not there; instead, " + plain(l.instead);
+            out += "| `" + l.name + "` | " + cell(where(l)) + " | " + (l.product.empty() ? "" : l.product) + " | " + has + " |\n";
         }
         out += "\n";
     }
     if (std::ranges::any_of(lacks, [](const OctaveLack& l) { return l.name.empty(); })) {
         out += "| Written | Where | In its place |\n| --- | --- | --- |\n";
         for (const OctaveLack& l : lacks)
-            if (l.name.empty()) out += "| " + cell(l.what) + " | " + cell(where(l)) + " | " + (l.instead.empty() ? "" : "`" + cell(l.instead) + "`") + " |\n";
+            if (l.name.empty()) out += "| " + cell(l.what) + " | " + cell(where(l)) + " | " + plain(l.instead) + " |\n";
         out += "\n";
     }
     return out;

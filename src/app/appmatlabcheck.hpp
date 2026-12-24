@@ -26,6 +26,7 @@ public:
 private:
     bool begin(const std::string& what);  // (false: one is under way)
     void end();
+    void show(const std::string& title, const std::string& page);
     BufferAccess& docs_;
     PanelHost& panels_;
     TaskRunner& tasks_;

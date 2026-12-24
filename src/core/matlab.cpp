@@ -203,14 +203,12 @@ std::string octave_program_fresh(const std::string& path_env) {
     (void)path_env;
     return {};
 #else
-    for (const char* name : {"octave", "octave-cli"}) {
-        std::string_view rest = path_env;
-        while (!rest.empty()) {
-            const size_t colon = rest.find(':');
-            const std::string dir(rest.substr(0, colon));
-            rest = colon == std::string_view::npos ? std::string_view{} : rest.substr(colon + 1);
-            if (!dir.empty() && is_file(dir + "/" + name)) return dir + "/" + name;
-        }
+    for (std::string_view rest = path_env; !rest.empty();) {
+        const size_t colon = rest.find(':');
+        const std::string dir(rest.substr(0, colon));
+        rest = colon == std::string_view::npos ? std::string_view{} : rest.substr(colon + 1);
+        for (const char* name : {"/octave", "/octave-cli"})
+            if (!dir.empty() && is_file(dir + name)) return dir + name;
     }
     if (std::getenv("BLIT_PROGRAM_DIRS")) return {};  // (the tests': as for MATLAB above)
     for (const char* p : {"/opt/homebrew/bin/octave", "/usr/local/bin/octave", "/usr/bin/octave", "/snap/bin/octave"})

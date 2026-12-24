@@ -152,14 +152,14 @@ def test_run_in_both(t):
     t.write("p/main.out", "\nx =\n\n    3.1416\n\ns = \n\n    \"ab\"\n")
     t.write("p/main.octave", "error: 'table' undefined\n")
     t.write("p/main.octave.status", "1\n")
-    got = said(t, "workdir:%s;frame;command:Run the MATLAB file in Octave too;settle;frame;docdump:400" % P, P + "/main.m")
+    got = said(t, "workdir:%s;frame;command:Run the MATLAB file in Octave too;settle;frame;mdwait;docdump:400" % P, P + "/main.m")
     md = " / ".join(got)
     t.check("said", any(l.startswith("main.m did not run to its end in Octave. Octave lacks table (line 1, its datatypes package)") for l in got), True)
     t.check("the page", [w for w in ("MATLAB and Octave", "ran to its end", "an error (status 1)", "`table`", "pkg install -forge datatypes", "What they printed", "`x =`") if w not in md], [])
     # (Octave alone: what it lacks all the same.)
     os.remove(t.path("bin/matlab"))
     os.remove(t.path("p/main.octave.status"))
-    got = said(t, "workdir:%s;frame;command:Run the MATLAB file in Octave too;settle;frame;docdump:400" % P, P + "/main.m")
+    got = said(t, "workdir:%s;frame;command:Run the MATLAB file in Octave too;settle;frame;mdwait;docdump:400" % P, P + "/main.m")
     t.check("no MATLAB: Octave's side alone", (any(l.startswith("main.m ran in Octave. Octave lacks table") for l in got), "not run: it is not on this machine" in " / ".join(got)), (True, True))
 
 
@@ -169,7 +169,7 @@ def test_what_the_project_needs(t):
     P = setup(t, matlab=True)
     t.write("p/main.m", "[b, a] = butter(4, 0.2);\nm = fitlm(1:3, 4:6);\n")
     t.write("p/lib/more.m", "function y = more(x)\ny = filtfilt(1, 2, x);\nend\n")
-    go = "workdir:%s;frame;matlabwait;command:Show the toolboxes and licences the project needs;settle;matlabanswered;settle;frame;docdump:400" % P
+    go = "workdir:%s;frame;matlabwait;command:Show the toolboxes and licences the project needs;settle;matlabanswered;settle;frame;mdwait;docdump:400" % P
     got = said(t, go, P + "/main.m", env=dict(SESSION, FAKE_MATLAB_HAS="Signal Processing Toolbox!"))
     t.check("said", any(l == "p needs 2 toolboxes, 2 of them not installed or not licensed here" for l in got), True)
     md = " / ".join(got)
@@ -190,23 +190,53 @@ def test_a_start_timed(t):
         "license": ["27000@licences"], "inuse": ["matlab"], "products": 3}))
     t.write("start/start.timing", "")
     go = "workdir:%s;frame;command:Show what slows MATLAB's startup;settle;frame;" % P
-    got = said(t, go + "docdump:400", P + "/main.m", env={"FAKE_MATLAB_START_DIR": t.path("start")})
+    got = said(t, go + "mdwait;docdump:400", P + "/main.m", env={"FAKE_MATLAB_START_DIR": t.path("start")})
     t.check("said", any(l.startswith("MATLAB starts in 21.5 s: ") and l.endswith(" things to look at") for l in got), True)
     t.check("the page", [w for w in ("startup.m", "genpath", "/net/tools/big", "/home/me/gone", "27000@licences") if w not in " / ".join(got)], [])
     os.remove(t.path("bin/matlab"))
-    got = said(t, go + "docdump:400", P + "/main.m")
+    got = said(t, go + "mdwait;docdump:400", P + "/main.m")
     t.check("Octave's, with the user's files and without", (any(l.startswith("Octave starts in 2.5 s: ") for l in got), ".octaverc" in " / ".join(got)), (True, True))
 
 
-def test_debugged_in_octave(t):
-    # F5 on a .m with no MATLAB: Octave's debugger, stopped at a breakpoint.
-    P = setup(t)
-    t.write("p/twice.m", "function y = twice(x)\n  y = 2 * x;\n  y = y + 1;\nend\n")
+DEBUG = ("workdir:%s;frame;buildsettle;open:%s/twice.m;break:2;debugpanel;frame;command:Start or continue debugging;debugwait:stopped;frame;debugdump;command:Step over;debugwait:stopped;frame;debugdump;"
+         "command:Start or continue debugging;debugwait:idle;frame;debugdump")
+
+
+def debugged(t, P):
+    """A run configuration's program debugged by the Octave on PATH: stopped at twice.m's line 2, stepped, run to its end."""
+    t.write("p/twice.m", "function y = twice(x)\n  z = 2 * x;\n  y = z + 1;\nend\n")
     t.write("p/main.m", "a = 4;\nb = twice(a);\ndisp(b)\n")
-    got = said(t, "workdir:%s;frame;open:%s/twice.m;break:2;debugpanel;frame;key:F5;debugwait:stopped;frame;debugdump;command:Step over;debugwait:stopped;frame;debugdump;"
-                  "command:Start or continue debugging;debugwait:idle;frame;debugdump" % (P, P), P + "/main.m")
-    t.check("stopped in the function, and a step", (got[-4:-1][0][:44], "output: y" not in got[-1]), ("", True))
-    print(got)
+    t.write("p/.blit/run.json", '{ "configurations": [ { "name": "main", "matlab": "main" } ] }\n')
+    return said(t, DEBUG % (P, P), P + "/main.m")[-4:]
+
+
+def test_debugged_in_octave(t):
+    # Debugging with no MATLAB: Octave's debugger, stopped at a breakpoint
+    # (its own lines on the stop left out of the output), and a step.
+    P = setup(t)
+    t.env["FAKE_MATLAB_LINES"] = t.path("lines.log")
+    got = debugged(t, P)
+    t.check("stopped, stepped, ended", got, [
+        "Octave debugs main, stopping at 1 breakpoint: its stack, variables and stepping in the Debug tab",
+        "stopped (breakpoint); stack: twice@2 main@2; vars: x=4", "stopped (step); stack: twice@3 main@2; vars: x=4 z=8", "idle; output: 9 | [exited with code 0]"])
+    lines = text_of(t.path("lines.log")).replace(os.path.realpath(t.dir), "@")
+    t.check("the breakpoint, by blit_session's own verb", "line blit_session('dbstop', '@/p/twice.m', '2', '');" in lines, True)
+
+
+def test_on_another_machine(t):
+    # A project's folder on a machine with Octave and no MATLAB: the command
+    # window's prompt is Octave's there, with blit's helpers put there; and
+    # a run's `matlab -batch` is Octave's too.
+    setup(t)
+    there = t.path("there")
+    t.write("there/work/main.m", "x = 1;\n")
+    t.write("there/.profile", "PATH=%s:/usr/bin:/bin; export PATH\n" % t.path("bin"))
+    t.env["PATH"] += ":/usr/bin:/bin"
+    t.env.update({"BLIT_SSH": os.path.join(t.here, "fake-ssh.sh"), "BLIT_FAKE_HOME": there, "FAKE_OCTAVE_PY": os.path.join(t.here, "fake-octave.py")})
+    got = said(t, "remotewait;workdir:ssh://box%s/work;frame;remotewait;command:Open the MATLAB command window;matlabwait;matlabcmd:y = 1:3;matlabanswered;matlabconsole;matlabdump" % there,
+               "ssh://box" + there + "/work/main.m", env=SESSION)
+    t.check("Octave's prompt there", ("octave: ready" in got, any(">> y = 1:3 | y = |  |      1     2     3 |" in l for l in got)), (True, True))
+    t.check("named", [l for l in got if "~Octave on box" in l or "~MATLAB on box" in l][-1:] != [], True)
 
 
 def test_a_live_script_written_back(t):
@@ -244,8 +274,9 @@ def test_a_real_octave(t):
     os.symlink(real, t.path("bin/octave"))
     t.env["PATH"] += ":/usr/bin:/bin"
     t.write("p/main.m", "r = area_of(2);\nfprintf('area %.4f\\n', r)\ny = contains(\"a word\", \"word\");\nfunction a = area_of(r)\n  a = pi * r^2;\nend\n")
-    got = said(t, "workdir:%s;frame;command:Run the MATLAB file in Octave too;settle;frame;docdump:400" % P, P + "/main.m")
+    got = said(t, "workdir:%s;frame;command:Run the MATLAB file in Octave too;settle;frame;mdwait;docdump:400" % P, P + "/main.m")
     t.check("run, and what it lacks", [w for w in ("area 12.5664", "an error (status 1)") if w not in " / ".join(got)], [])
     got = said(t, "workdir:%s;frame;command:Open the MATLAB command window;matlabwait;matlabcmd:x = 1:3;matlabanswered;matlabdump;command:Show MATLAB's workspace;matlabanswered;tablewait;tabledump" % P, P + "/main.m", env=SESSION)
     t.check("its workspace", got[-1].split(" | rows ")[-1].split(",")[:3], ["1:x", "1x3", "double"])
-
+    got = debugged(t, P)
+    t.check("debugged", [re.sub(r"output:.*", "", l) for l in got[1:]], ["stopped (breakpoint); stack: twice@2 main@2; vars: x=4", "stopped (step); stack: twice@3 main@2; vars: x=4 z=8", "idle; "])

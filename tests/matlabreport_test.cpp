@@ -29,7 +29,7 @@ void both() {
     MatlabRan m{"MATLAB R2099a", true, {}, 0, 1.5, "one\ntwo\n"}, o{"Octave", true, {}, 1, 0.2, "one\nerror: 'table' undefined\n"};
     const std::string page = matlab_both_page("/p/main.m", m, o, {{"main.m", "table", {3}, "MATLAB", "datatypes", {}, "a struct of columns"}}, false);
     check(has(page, "| MATLAB R2099a | ran to its end | 1.50 s |") && has(page, "| Octave | an error (status 1) | 0.20 s |"), page);
-    check(has(page, "| `table` | line 3 |") && has(page, "| `two` | `error: 'table' undefined` |") && has(page, "1 line differs"), page);
+    check(has(page, "| `table` | line 3 |") && has(page, "| `two` |  |") && has(page, "Up to the error in Octave. 1 line differs"), page);
     m.ran = false, m.why = "not installed here";
     check(has(matlab_both_page("/p/main.m", m, o, {}, true), "not run: not installed here"), "no MATLAB");
 }

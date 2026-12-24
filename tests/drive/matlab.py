@@ -413,10 +413,10 @@ def test_stopped_at_an_error(t):
 
 
 def mine(line):
-    """A picker's line without this machine's own MATLABs (those not in the test's folder)."""
+    """A picker's line without this machine's own MATLABs and Octave (those not in the test's folder)."""
     if not line.startswith("pick [] "):
         return line
-    theirs = re.findall(r" R\d{4}[ab]  /(?:Applications|usr/local/MATLAB|opt/MATLAB)/\S+", line)
+    theirs = re.findall(r" R\d{4}[ab]  /(?:Applications|usr/local/MATLAB|opt/MATLAB)/\S+", line) + re.findall(r" Octave  /\S+  \(in MATLAB's place\)", line)
     for x in theirs:
         line = line.replace(x, "")
     n = int(line.split()[2]) - len(theirs)
@@ -437,7 +437,7 @@ def test_release_pinned(t):
     # which come after the test's: older releases than R2098b)
     got = [mine(l) for l in got]
     t.check("those found, the newest first; the one chosen pinned", got[-3:], [
-        "pick [] 3 : >R2099a  @/MATLAB/R2099a  (the PATH's) R2098b  @/home/MATLAB/R2098b Unpin: the PATH's, else the newest",
+        "pick [] 3 : >R2099a  @/MATLAB/R2099a  (the PATH's) R2098b  @/home/MATLAB/R2098b Unpin: the PATH's MATLAB, else the newest, else Octave",
         "MATLAB R2098b for the project (in .blit/init.lua)",
         "matlab: ready"])
     t.check("in the project's settings", open(t.path("p/.blit/init.lua")).read(), "blit.opt.matlab.release = \"R2098b\"\n")
@@ -830,11 +830,11 @@ def test_live_script(t):
     shutil.copy(os.path.join(FIX, "waves.mlx"), t.path("waves.mlx"))
     got = run(t, "frame;lua:print(table.concat(blit.lines(0, 1, 8), ' / '));lua:print(blit.info(0).language);text:zz;lua:print(blit.lines(0, 1, 1)[1])", t.path("waves.mlx"), n=3)
     t.check("its code and its text; MATLAB; typed into", got,
-            "%[text] # Waves / %[text] A sine, plotted & saved. / x = linspace(0, 2*pi, 100); / if x(1) < 1 && true /     plot(x, sin(x)); / end / %% / %[text] ## Next ;; matlab ;; zz%[text] # Waves")
+            "%[text] # Waves / %[text] A sine, **plotted** & saved. / x = linspace(0, 2*pi, 100); / if x(1) < 1 && true /     plot(x, sin(x)); / end / %[text] ## Next / disp(\"done\") ;; matlab ;; zz%[text] # Waves")
     # Saved as MATLAB's plain-text live script (a .m), to edit as text.
     got = run(t, "frame;command:Save the live script as plain text (.m)…;key:Return;frame;lua:print(table.concat(blit.lines(0, 1, 14), ' / '))", t.path("waves.mlx"))
     t.check("as a plain-text live script", got.split(" ;; ")[-1],
-            "%[text] # Waves / %[text] A sine, plotted & saved. / x = linspace(0, 2*pi, 100); / if x(1) < 1 && true /     plot(x, sin(x)); / end / %[text] ## Next / disp(\"done\") /  / "
+            "%[text] # Waves / %[text] A sine, **plotted** & saved. / x = linspace(0, 2*pi, 100); / if x(1) < 1 && true /     plot(x, sin(x)); / end / %[text] ## Next / disp(\"done\") /  / "
             "%[appendix]{\"version\":\"1.0\"} / %--- / %[metadata:view] / %   data: {\"layout\":\"inline\"} / %---")
     t.check("written as wavesLive.m", os.path.exists(t.path("wavesLive.m")), True)
     # An App Designer app: its classdef, shown read-only the same way.

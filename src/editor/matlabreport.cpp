@@ -127,6 +127,20 @@ std::vector<std::pair<std::string, std::string>> output_differences(std::string_
     return out;
 }
 
+// What a program printed itself: without blit's word on a package it loaded
+// in Octave, and without the error that ended it.
+static std::string printed_by_it(const MatlabRan& r) {
+    std::string out;
+    for (size_t at = 0; at < r.out.size();) {
+        const size_t nl = std::min(r.out.find('\n', at), r.out.size() - 1);
+        const std::string_view l = std::string_view(r.out).substr(at, nl + 1 - at);
+        at = nl + 1;
+        if (r.status != 0 && (l.starts_with("error: ") || l.starts_with("Error "))) break;
+        if (!l.starts_with("(Octave's ") || l.find(" package loaded, for ") == std::string_view::npos) out += l;
+    }
+    return out;
+}
+
 std::string matlab_both_page(const std::string& file, const MatlabRan& matlab, const MatlabRan& octave, const std::vector<OctaveLack>& lacks, bool by_table) {
     std::string md = "# " + base(file) + " in MATLAB and Octave\n\n| | Ended | Took |\n| --- | --- | --- |\n";
     auto ended = [](const MatlabRan& r) {
@@ -141,7 +155,8 @@ std::string matlab_both_page(const std::string& file, const MatlabRan& matlab, c
     md += octave_lacks_page(lacks) + "\n";
     if (matlab.ran && octave.ran) {
         md += "## What they printed\n\n";
-        const std::vector<std::pair<std::string, std::string>> diff = output_differences(matlab.out, octave.out);
+        const std::vector<std::pair<std::string, std::string>> diff = output_differences(printed_by_it(matlab), printed_by_it(octave));
+        if (matlab.status != 0 || octave.status != 0) md += "Up to the error " + std::string(matlab.status == 0 ? "in Octave" : octave.status == 0 ? "in MATLAB" : "in each") + ". ";
         if (diff.empty()) {
             md += "The same, but for white space.\n\n";
         } else {
