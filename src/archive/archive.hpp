@@ -4,6 +4,7 @@
 // tar packed by gzip (.tar.gz, .tgz) or zstd (.tar.zst). What each holds,
 // listed; one file of it, or all of it, taken out. Nothing here knows about
 // windows or other machines: an archive is its bytes.
+#include <functional>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -23,6 +24,7 @@ struct ArchiveEntry {
     // (where it is: a zip's local header, or a tar's data, in the bytes it was read from)
     u64 at = 0, packed = 0;
     u16 method = 0;    // a zip's: 0 stored, 8 deflated
+    std::string link;  // (a filesystem's: what a symbolic link leads to; it is listed, not taken out)
 };
 
 struct Archive {
@@ -32,6 +34,9 @@ struct Archive {
     std::vector<ArchiveEntry> entries;
     // The bytes the entries are in: the zip's own, or the tar's (unpacked).
     std::string bytes;
+    // A filesystem's or an image's (nest.hpp): how a file of it is taken out
+    // ({}: from `bytes`, as above).
+    std::function<bool(const ArchiveEntry& e, std::string* out, std::string* why)> take;
 };
 
 // The archive in `bytes` (the file's), read: false, and why, if it is not

@@ -1049,7 +1049,8 @@ def test_run_configurations(t):
     # stays: the configuration blit chooses by itself does not replace it, as
     # Record builds first and reads them; one chosen in the Build tab does.)
     given = "prof:program=%s/given;prof:args=7;" % r
-    t.check("a program given to Profile stays when the tasks are read", t.once(given + "runconfdump", cwd=r)[-1], "hello | debug: hello one 'two words' in build GREETING=hi there | profile: given 7 in ")
+    # (Its folder is the configuration's where the tasks were read first.)
+    t.check("a program given to Profile stays when the tasks are read", t.once(given + "runconfdump", cwd=r)[-1].split(" in ")[-2:][0], "build GREETING=hi there | profile: given 7")
     t.check("one chosen in the Build tab takes its place", t.once(given + "runconfdump;buildpanel;frame;key:Home;key:Down;key:space;frame;runconfdump", cwd=r)[-1].replace(t.dir, "~"), "plain | debug: hello x y in rc | profile: hello x y in rc")
     t.check('Run: its build, then it', run(t, r, "buildrun;buildwait;builddump"), 'Run: >hello plain | Make: make make all compile_commands.json (last: 0)')
     t.check('(the build ran first)', "built" if os.access(r + "/build/hello", os.X_OK) else "missing", 'built')

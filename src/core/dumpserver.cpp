@@ -112,8 +112,8 @@ std::string DumpServer::answer(std::string_view p, bool* done) {
         u64 n = 0;
         if (!number(p, &n) || n == 0 || n > d_->threads.size()) return "E01";
         const DumpThread& t = d_->threads[static_cast<size_t>(n - 1)];
-        const std::string words = (t.name.empty() ? std::string() : t.name + ", ") + t.state + (t.id ? ", priority " + std::to_string(t.priority) : std::string());
-        return hex_bytes(words);
+        const std::string words = dump_thread_words(t);
+        return hex_bytes(t.name + (t.name.empty() || words.empty() ? "" : ", ") + words);
     }
     switch (p[0]) {
         case '?': return stopped();

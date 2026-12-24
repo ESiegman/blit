@@ -44,6 +44,7 @@
 #include "addrsrc.hpp"
 #include "buildscan.hpp"
 #include "common.hpp"
+#include "dumpflash.hpp"
 
 namespace blit {
 
@@ -93,6 +94,9 @@ public:
     // The core dumps found in it since this was last emptied: each its
     // text, with the lines of the log before it (dump_read reads one).
     std::vector<std::string>& cores() { return cores_; }
+    // What the board said of a dump kept in its flash since this was last
+    // emptied (dumpflash.hpp).
+    std::vector<FlashDumpSaid>& flash_dumps() { return flash_dumps_; }
     // Whether any dump has been seen (for the tests).
     u32 dumps() const { return dumps_; }
     // Whether a command decodes its own dumps (`idf.py monitor`,
@@ -144,6 +148,7 @@ private:
     bool backtrace_ = false;  // (its backtrace has come: a blank line after it ends it)
     u32 dump_lines_ = 0;
     u32 dumps_ = 0;
+    std::vector<FlashDumpSaid> flash_dumps_;
     std::vector<BuildProblem> found_;
     std::vector<std::string> cores_;
     std::string core_;                 // (the core dump being kept)

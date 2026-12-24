@@ -21,6 +21,7 @@
 #include "appemb.hpp"
 #include "appesp.hpp"
 #include "appflash.hpp"
+#include "appflashdump.hpp"
 #include "appflashwear.hpp"
 #include "appflashlayout.hpp"
 #include "appfwimage.hpp"
@@ -31,6 +32,7 @@
 #include "appkconfig.hpp"
 #include "appkicad.hpp"
 #include "appkicadprobe.hpp"
+#include "appdevicetree.hpp"
 #include "apphandoff.hpp"
 #include "appmemmap.hpp"
 #include "apppacks.hpp"
@@ -68,6 +70,9 @@ BLIT_COMMANDS(Embedded, 2500) {
     cmds.own("Follow the signal to the board (KiCad)", {}, [this] { kicad_probe().follow(); });
     cmds.own("Show the board (KiCad)", {}, [this] { kicad_probe().show(); });
     cmds.own("Link with KiCad", {}, [this] { kicad_probe().link(); });
+    cmds.own("Show the devicetree", {}, [this] { devicetree().tree(); });
+    cmds.own("Show the devicetree's pins", {}, [this] { devicetree().pins(); });
+    cmds.own("Check the devicetree against the schematic (KiCad)", {}, [this] { devicetree().against_schematic(); });
     cmds.own("Find the pack for this chip\xE2\x80\xA6", {}, [this] { packs().find(); });
     cmds.own("Add a library to the project\xE2\x80\xA6", {}, [this] { fw_libs().add(); });  // (PlatformIO, Arduino, ESP-IDF: appfwlibs.cpp)
     // Serial monitors: a terminal tab whose program is the device on a port (appserial.cpp).
@@ -163,6 +168,7 @@ BLIT_COMMANDS(Embedded, 2500) {
     cmds.own("Flash the filesystem image", {}, [this] { esp().fs_flash(); }).needs |= kNeedMcu | kNeedReady;
     cmds.own("Show a filesystem image\xE2\x80\xA6", {}, [this] { esp().fs_pick(); }).needs |= kNeedMcu;
     cmds.own("Read the filesystem from the board (ESP-IDF)", {}, [this] { esp().fs_read_board(); }).needs |= kNeedEsp;
+    cmds.own("Read the crash dump from the board", {}, [this] { flash_dump().read_board(); }).needs |= kNeedMcu;
     cmds.own("Show the flash wear from the board", {}, [this] { flash_wear().from_board(); }).needs |= kNeedMcu;
     cmds.own("Show the flash wear of an image\xE2\x80\xA6", {}, [this] { flash_wear().pick(); }).needs |= kNeedMcu;
     cmds.own("Scan for BLE devices\xE2\x80\xA6", {}, [this] { ble().scan(); });

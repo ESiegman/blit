@@ -16,6 +16,7 @@ blit_base, below everything: JSON, regular expressions, shell words, strings, CS
 - `mainqueue.cpp, mainqueue.hpp`: Work for the main thread, posted from any thread
 - `match.cpp, match.hpp`: Two small pattern matchers, used to evaluate predicates in tree-sitter highlight queries (#lua-match? and #match?), and the Lua one for init.lua's patterns f...
 - `process.cpp, process.hpp`: The one way blit starts a program (POSIX)
+- `sha256.cpp, sha256.hpp`: SHA-256 (FIPS 180-4) of bytes in memory, for checksums other programs write (an ESP32's crash dump, the ELF it names)
 - `shell.cpp, shell.hpp`: Words for sh: the one place blit quotes text for a shell, here or on another machine (commands run with sh -c, over ssh, in a terminal).
 - `spawn.hpp`: What every program blit starts is given, as a shell would give it
 - `squarify.cpp, squarify.hpp`: The squarified treemap (Bruls, Huizing and van Wijk)
@@ -80,6 +81,8 @@ blit_core: editing, settings, files here and on other machines, and the engines 
 - `cxxtext.cpp, cxxtext.hpp`: C and C++ text read and written for the build and the code insight (appclang.cpp, apppanel.cpp, buildscan.cpp)
 - `dirchanges.hpp`: What changed in a folder watched (DirWatch::take, watch.hpp; and RemoteWatch's, remotewatch.hpp, which is in a library below the editor's watcher and needs o...
 - `dot.cpp, dot.hpp`: Graphviz's DOT (a CMake --graphviz dependency graph, LLVM's -dot-cfg, a project's own .dot or .gv)
+- `dumpesp.cpp, dumpesp.hpp`: ESP-IDF's core dump (components/espcoredump), as it is in the flash's "coredump" partition and as a log has it (base64 between "CORE DUMP START" and "CORE DU...
+- `dumpflash.cpp, dumpflash.hpp`: A crash dump a board's firmware saved in its flash
 - `dumpimage.cpp, dumpimage.hpp`: A crash dump a board's firmware made of itself, read into one form that knows no kernel and no chip
 - `dumpserver.cpp, dumpserver.hpp`: A crash dump (dumpimage.hpp) served to gdb as a board stopped where the dump was made
 - `dwarf.cpp, dwarf.hpp`: DWARF (versions 2 to 5) read from its sections' bytes
@@ -167,6 +170,18 @@ blit_archive: archives opened as folders.
 
 - `archive.cpp, archive.hpp`: Archives read as folders (the Files tab, a CI run's artefacts)
 - `elfunpack.cpp, elfunpack.hpp`: An ELF's packed debug sections unpacked in place (elfunpack.cpp).
+- `nest.cpp, nest.hpp`: What is inside a file
+- `nestarchives.cpp`: Archives found inside other files (nest.hpp)
+- `nestboot.cpp`: What boot loaders start, and programs, found inside other files (nest.hpp)
+- `nestext.cpp`: ext2, ext3 and ext4 (nest.hpp)
+- `nestfat.cpp`: FAT12, FAT16 and FAT32 (nest.hpp)
+- `nestfdt.cpp`: Flattened device trees (nest.hpp)
+- `nestlittlefs.cpp`: LittleFS 2 (nest.hpp), a microcontroller's flash filesystem
+- `nestspiffs.cpp`: SPIFFS (nest.hpp), an ESP32's older flash filesystem.
+- `nestsquashfs.cpp`: SquashFS 4 (nest.hpp), a router's or an embedded Linux's root filesystem
+- `nesttables.cpp`: Partition tables (nest.hpp)
+- `unpack.cpp, unpack.hpp`: Packed bytes unpacked, whatever packed them
+- `unpacklzma.cpp`: LZMA and LZMA2 unpacked (unpack.hpp)
 
 ## src/sign
 
@@ -209,8 +224,10 @@ the editor (blit), but App: the engines, models and views its features use, the 
 - `binabitab.cpp`: The binary inspector's ABI tab (bininspect.hpp)
 - `binarchive.cpp`: Static libraries (`ar` archives: GNU's, BSD's and LLVM's, thin ones too) as the binary inspector's model (binfile.hpp)
 - `binbreak.cpp, binbreak.hpp`: Every byte of a program, library, object or archive given to what it is (a section, a source file, a symbol, a template it was made from), so that each way t...
+- `binchecks.cpp`: The binary inspector's Checksums tab (bininspect.hpp)
 - `bincode.cpp`: The binary inspector's Instructions tab (bininspect.hpp)
 - `bincompare.cpp`: The binary inspector's Compare tab (bininspect.hpp)
+- `bincontents.cpp`: The binary inspector's Contents tab (bininspect.hpp)
 - `bindebug.cpp`: The binary inspector's Debug info tab (bininspect.hpp)
 - `binelf.cpp`: ELF files as the binary inspector's model (binfile.hpp), over elf.hpp's reader
 - `binfile.cpp, binfile.hpp`: A program, library, object file, archive, firmware image or linker map read into one model, whatever its format
@@ -218,6 +235,7 @@ the editor (blit), but App: the engines, models and views its features use, the 
 - `binimage.cpp`: Firmware images (Intel HEX, S-records, UF2, an ESP32's app image, a raw .bin: fwimage.hpp) and linker maps (sizemap.hpp) as the binary inspector's model (bin...
 - `bininspect.cpp, bininspect.hpp`: The binary inspector
 - `binmacho.cpp`: Mach-O files (a Mac's, an iPhone's, bare Arm and RISC-V ones) as the binary inspector's model (binfile.hpp)
+- `binparts.cpp`: The binary inspector's Parts tab (bininspect.hpp)
 - `binsizes.cpp`: The binary inspector's Size tab (bininspect.hpp)
 - `binsymbols.cpp`: The binary inspector's Symbols tab (bininspect.hpp)
 - `bintabs.cpp`: The binary inspector's Overview and Sections tabs (bininspect.hpp)
@@ -262,6 +280,7 @@ the editor (blit), but App: the engines, models and views its features use, the 
 - `chart.cpp, chart.hpp`: Charts, drawn as the Markdown preview's diagrams are (diagram.hpp: a drawing in points, painted by blit's own rasterizer, text in the editor's font)
 - `checkfail.cpp, checkfail.hpp`: A compiler's test suite in the Tests tab (lit with FileCheck, DejaGnu with GCC's directives)
 - `checkpointdesign.cpp, checkpointdesign.hpp`: What a simulation's checkpoint is of
+- `checksum.cpp, checksum.hpp`: Checksums, CRCs and hashes of a run of bytes
 - `chipdesc.cpp, chipdesc.hpp`: What a chip's interrupt controller, its memory protection and its DMA's descriptor rings are set to, read from the chip as a description of it says.
 - `chipexpr.cpp, chipexpr.hpp`: The arithmetic a chip's description is written in (chipdesc.hpp)
 - `chiprules.cpp`: The chips' descriptions chipdesc.hpp works from
@@ -271,6 +290,7 @@ the editor (blit), but App: the engines, models and views its features use, the 
 - `cmakeproj.cpp, cmakeproj.hpp`: A CMake build folder as CMake's file API describes it
 - `cmdbench.cpp, cmdbench.hpp`: "Benchmark commands"
 - `cmdbenchrun.cpp`: blit --bench-commands
+- `colourvalue.cpp, colourvalue.hpp`: Colours in code: the colours a line has, however a language or a library writes them (#ff8800, #f80, 0xFF8800, rgb(255 136 0 / 50%), hsl(), hwb(), oklab(), o...
 - `compdefs.cpp, compdefs.hpp`: Compiler definition files
 - `compdefs_gccmd.cpp`: GCC's machine descriptions (.md in a GCC tree: gcc/config/riscv/riscv.md) as compdefs.hpp has them
 - `compdefs_tablegen.cpp`: TableGen's definition files (.td: LLVM's, Clang's, MLIR's and those of projects built on them) as compdefs.hpp has them
@@ -303,6 +323,7 @@ the editor (blit), but App: the engines, models and views its features use, the 
 - `dejagnutests.cpp, dejagnutests.hpp`: DejaGnu's tests for the Tests tab, with what GCC's test suites put in them (gcc, g++, gfortran, libstdc++, libgomp ...)
 - `devicedesk.cpp, devicedesk.hpp`: The desk: who is using each piece of hardware, one owner at a time.
 - `devicelist.cpp, devicelist.hpp`: The hardware on the desk as one list (the Devices tab, appdevices.cpp)
+- `devicetree.cpp, devicetree.hpp`: A devicetree as its sources make it
 - `diagram.cpp, diagram.hpp`: Mermaid diagrams drawn as pictures, for the Markdown preview.
 - `diagramlang.cpp, diagramlang.hpp`: Diagrams written in other languages than Mermaid's (PlantUML, D2, C4's macros), said again as Mermaid sources, which blit lays out and draws itself (diagram....
 - `diagrampage.hpp`: A feature's diagrams, as a diagram tab shows them (appdiagramview.cpp)
@@ -315,6 +336,12 @@ the editor (blit), but App: the engines, models and views its features use, the 
 - `doclib.cpp, doclib.hpp`: The document library (milestone 12)
 - `docpdf.cpp, docpdf.hpp`: A Markdown document set on pages, as a PDF (docpdf.cpp)
 - `docstub.cpp, docstub.hpp`: Documentation comments written from a function's signature
+- `dtfind.cpp, dtfind.hpp`: The devicetrees of a folder, and one read
+- `dtpinrules.cpp`: How each pin controller writes a pin in a devicetree (dtpins.hpp), as data, and the reading of its JSON, a project's .blit/pins.json too.
+- `dtpins.cpp, dtpins.hpp`: The chip's pins as a devicetree uses them
+- `dtschematic.cpp, dtschematic.hpp`: A devicetree's pins held against the board's schematic
+- `dtview.cpp, dtview.hpp`: A devicetree as a tab's text (chipviews.hpp's ChipText)
+- `dumpplace.cpp, dumpplace.hpp`: Where in its flash a board's firmware keeps the dump of its last crash (dumpflash.hpp), of what the project says the flash holds (flashlayout.hpp).
 - `dwarfwords.cpp, dwarfwords.hpp`: DWARF's numbers in words
 - `editorconfig.cpp, editorconfig.hpp`: .editorconfig (editorconfig.org's specification, 0.17)
 - `embcheck.cpp, embcheck.hpp`: Embedded helpers that know no window (appemb.cpp draws them)
@@ -513,6 +540,9 @@ the editor (blit), but App: the engines, models and views its features use, the 
 - `packetlink.cpp, packetlink.hpp`: How packets reach a link of .blit/packets.json (packet.hpp)
 - `packetrun.cpp, packetrun.hpp`: A sequence of packets run (packet.hpp)
 - `packs.cpp, packs.hpp`: CMSIS-Pack (milestone 12)
+- `partsexport.cpp`: A parts list (partslist.hpp) as the two documents tools for one read
+- `partslist.cpp, partslist.hpp`: A parts list (SBOM) of a build
+- `partspackages.cpp`: The packages a filesystem says it has installed (partslist.hpp)
 - `patchfiles.cpp, patchfiles.hpp`: The files a patch changes, read from its text (a unified diff, git's or diff -u's)
 - `pathmap.cpp, pathmap.hpp`: Paths printed somewhere else mapped to the project's files
 - `pathwatch.cpp, pathwatch.hpp`: A file or a folder watched for a script (blit.fs.watch and blit.async.file, luaapi_async.cpp)
@@ -624,6 +654,7 @@ the editor (blit), but App: the engines, models and views its features use, the 
 - `statemachine.cpp, statemachine.hpp`: A state diagram run: a Mermaid stateDiagram's text (one written by hand, or one blit makes of a state machine it read, such as an HDL design's: fsm.hpp) read...
 - `stopjson.cpp`: A stop written down (stoprecord.hpp) as JSON, and read.
 - `stoprecord.cpp, stoprecord.hpp`: A stop, written down
+- `storedcheck.cpp`: The checksums a file has stored in it (checksum.hpp), worked out again
 - `streamloss.cpp, streamloss.hpp`: What a board's stream did not deliver (RTT, SWO)
 - `streamtab.cpp, streamtab.hpp`: What a monitor tab keeps and draws of a stream of bytes from a device
 - `stressrun.cpp, stressrun.hpp`: "Stress the test": one test run many times at once, to find a failure that comes once in a while (a race, a deadlock, a test that depends on its neighbours).
@@ -642,6 +673,7 @@ the editor (blit), but App: the engines, models and views its features use, the 
 - `svuvm.cpp, svuvm.hpp`: What a SystemVerilog testbench's sources say of UVM and of randomization, read from their text (no elaboration; appsv.cpp shows it)
 - `svxtrace.cpp, svxtrace.hpp`: Where an X came from (appsv.cpp asks it from a wave tab)
 - `symbolfilter.cpp, symbolfilter.hpp`: The outline filtered by kind and by visibility
+- `symbolnames.cpp, symbolnames.hpp`: Characters by name: Unicode's names and those of the icons of Nerd Fonts, searched by the words typed, a number (U+2192) or a character itself.
 - `syntaxdiff.cpp, syntaxdiff.hpp`: A diff by syntax (after GumTree: Falleri et al., ASE 2014)
 - `syntaxtree.cpp, syntaxtree.hpp`: Compilers' syntax trees, as the tab beside a file shows them
 - `sysblocks.cpp, sysblocks.hpp`: A system of blocks: blocks with typed ports, wired to each other, drawn on a canvas and kept as text in the repository (a .blocks file, or a ```blocks fence...
@@ -764,6 +796,7 @@ the editor (blit): App and its features (app*.cpp, one file per feature), and ma
 - `appcmake.cpp, appcmake.hpp`: CMake (appcmake.cpp)
 - `appcmdbench.cpp, appcmdbench.hpp`: "Benchmark commands…", "Benchmark the same commands again" and "Show the last benchmark of commands" (appcmdbench.cpp)
 - `appcmduse.cpp`: Commands run, looked back on
+- `appcolour.cpp, appcolour.hpp`: Colours in code (appcolour.cpp, over colourvalue.hpp)
 - `appcolumns.cpp, appcolumns.hpp`: Text in columns: lines aligned on a sign or a pattern, the carets filled with a sequence of numbers, a column of numbers added to, multiplied or summed, and...
 - `appcommands.cpp, appcommands.hpp`: The command list (every command and its keys) and how each area adds its own commands to it
 - `appcommands_code.cpp`: The code's commands: the language servers', C and C++'s (clang, CMake, the compilers' assembly) and the architecture's.
@@ -799,6 +832,7 @@ the editor (blit): App and its features (app*.cpp, one file per feature), and ma
 - `appdesktopfeature.cpp`: Living on a desktop (appdesktop.hpp)
 - `appdevdocs.cpp, appdevdocs.hpp`: "Download a DevDocs set…" (appdevdocs.cpp)
 - `appdevices.cpp, appdevices.hpp`: The Devices tab ("Show the devices", appdevices.cpp)
+- `appdevicetree.cpp, appdevicetree.hpp`: "Show the devicetree", "Show the devicetree's pins" and "Check the devicetree against the schematic (KiCad)" (appdevicetree.cpp)
 - `appdeviceupdate.cpp, appdeviceupdate.hpp`: Device updates (appdeviceupdate.cpp)
 - `appdiag.cpp, appdiag.hpp`: What blit says about itself (appdiag.cpp)
 - `appdiagramrun.cpp, appdiagramrun.hpp`: "Run the state machine" and "Check the timing diagram" (appdiagramrun.cpp)
@@ -824,6 +858,7 @@ the editor (blit): App and its features (app*.cpp, one file per feature), and ma
 - `appfindfile.cpp`: Finding in the file in front (the box's kFindFile: its matches chosen, counted and lit, a terminal's lines searched in place of a file's text) and replacing...
 - `appfirmware.cpp, appfirmware.hpp`: ESP-IDF's and PlatformIO's tasks that are blit's own (appfirmware.cpp)
 - `appflash.cpp, appflash.hpp`: Flashing the board, and programming an FPGA (appflash.cpp, flash.hpp)
+- `appflashdump.cpp, appflashdump.hpp`: The crash dump a board's firmware kept in its flash (appflashdump.cpp)
 - `appflashlayout.cpp, appflashlayout.hpp`: What the board's flash will hold, before it is flashed (flashlayout.hpp)
 - `appflashwear.cpp, appflashwear.hpp`: Flash wear (appflashwear.cpp)
 - `appfloorplan.cpp, appfloorplan.hpp`: The floorplan (appfloorplan.cpp)
@@ -981,6 +1016,7 @@ the editor (blit): App and its features (app*.cpp, one file per feature), and ma
 - `appsvcov.cpp`: Coverage loaded into the editor
 - `appsvmatrix.cpp`: Assertions across seeds
 - `appsvtab.hpp`: What appsv.cpp's tabs are made of, for the files SvFeature is in (appsv.cpp, appsvmatrix.cpp: the assertions across seeds, and appsvcov.cpp: coverage)
+- `appsymbols.cpp, appsymbols.hpp`: "Insert a symbol by name…" (appsymbols.cpp, over symbolnames.hpp)
 - `appsyntaxdiff.cpp, appsyntaxdiff.hpp`: "Git: Compare the file by its syntax with a commit…" (appsyntaxdiff.cpp)
 - `appsyscanvas.cpp, appsyscanvas.hpp`: The canvas a system of blocks is drawn on (appsyscanvas.cpp)
 - `appsystrace.cpp`: System calls on a timeline (G7, systrace.hpp)

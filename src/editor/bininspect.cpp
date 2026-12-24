@@ -1,6 +1,7 @@
 #include "bininspect.hpp"
 
 #include <algorithm>
+#include <utility>
 #include <cstdio>
 
 #include "addrsrc.hpp"
@@ -20,6 +21,7 @@ const std::vector<BinTabKind>& bin_tabs() {
     static const auto debug = [](const BinView& v) {
         return DebugInfo::has(*v.file) || std::ranges::any_of(debug_files_of(v.path, *v.file), [](const std::string& p) { return fs_kind(p) == 1; });
     };
+    static const auto bytes = [](const BinView& v) { return !bin_pieces(*v.file).empty() && !v.file->tree; };  // (a linker map is text about another file)
     static const std::vector<BinTabKind> kTabs = {
         {"Overview", any, bin_tab_overview},
         {"Sections", sections, bin_tab_sections},
@@ -30,6 +32,9 @@ const std::vector<BinTabKind>& bin_tabs() {
         {"Compare", sections, bin_tab_compare},
         {"ABI", [](const BinView& v) { return !v.path.empty() && abi_reads(*v.file); }, bin_tab_abi},
         {"Debug info", debug, bin_tab_debug},
+        {"Contents", bytes, bin_tab_contents},
+        {"Checksums", bytes, bin_tab_checksums},
+        {"Parts", bytes, bin_tab_parts},
     };
     return kTabs;
 }
@@ -60,12 +65,19 @@ BinView::BinView(BinHost& h, std::string p, std::string n, std::shared_ptr<const
     lines_.assign(all.size(), -1);
     for (size_t i = 0; i < all.size(); ++i)
         if (all[i].fits(*this)) tabs_.push_back(i);
+    if (file->holds)  // (what is in it is what it is for)
+        for (const size_t i : tabs_)
+            if (all[i].name == std::string_view("Contents")) at_ = i;
 }
 BinView::~BinView() = default;
 
 BinTab& BinView::front_tab() {
     if (!made_[at_]) made_[at_] = bin_tabs()[at_].make(*this);
     return *made_[at_];
+}
+
+void BinTab::again() {
+    if (&v_.front_tab() == this) v_.refresh();
 }
 
 BinTab* BinView::tab(std::string_view want) {
@@ -96,11 +108,15 @@ void BinView::carry(const BinView& was) {
 }
 
 void BinView::refresh(i64 line) {
+    // (Asked for by what the page asked for as it was filled, done at once.)
+    if (filling_) return void(again_ = true);
+    filling_ = true;
     page_ = {};
     words_.clear();
     u32 col = 0;
     for (size_t n = 0; n < tabs_.size(); ++n) {
-        const std::string word = " " + std::to_string(n + 1) + " " + bin_tabs()[tabs_[n]].name + " ";
+        // (Past the tenth there is no digit: Tab, a press or its command.)
+        const std::string word = " " + (n < 10 ? std::to_string((n + 1) % 10) + " " : "") + bin_tabs()[tabs_[n]].name + " ";
         words_.emplace_back(col, col + static_cast<u32>(word.size()));
         page_.add(word, tabs_[n] == at_ ? kBinAccent : kBinMuted);
         col += static_cast<u32>(word.size());
@@ -110,6 +126,8 @@ void BinView::refresh(i64 line) {
     page_.end();
     page_.line = line;
     front_tab().fill(page_);
+    filling_ = false;
+    if (std::exchange(again_, false)) return refresh(page_.line);  // (where the first of them put the cursor)
     if (page_.line >= 0) page_.line = std::min<i64>(page_.line, std::max<i64>(page_.lines(), 1) - 1);
     host.filled();
 }
@@ -120,8 +138,9 @@ bool BinView::key(BinKey k) {
     const auto here = std::ranges::find(tabs_, at_) - tabs_.begin();
     const auto count = static_cast<std::ptrdiff_t>(tabs_.size());
     if (k.key == BinKey::kTab) return show(bin_tabs()[tabs_[static_cast<size_t>((here + (k.shift ? count - 1 : 1)) % count)]].name), true;
-    if (k.key >= '1' && k.key <= '9' && !k.shift) {
-        if (k.key - '1' < count) show(bin_tabs()[tabs_[static_cast<size_t>(k.key - '1')]].name);
+    if (k.key >= '0' && k.key <= '9' && !k.shift) {
+        const int n = k.key == '0' ? 9 : k.key - '1';  // (0: the tenth)
+        if (n < count) show(bin_tabs()[tabs_[static_cast<size_t>(n)]].name);
         return true;
     }
     return front_tab().key(k);

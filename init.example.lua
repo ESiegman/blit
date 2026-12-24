@@ -273,6 +273,7 @@
 -- blit.opt.editor.line_numbers = true   -- a column of line numbers left of the text
 -- blit.opt.editor.relative_numbers = true  -- as Vim's relativenumber: the cursor's line its number, the others how far away they are
 -- blit.opt.editor.indent_guides = true  -- a coloured line down each level of indentation
+-- blit.opt.editor.colour_swatches = true  -- each colour in the text (#ff8800, rgb(), vec3()) underlined in itself
 -- blit.opt.editor.indent_width = 0      -- columns per level for those lines; 0 = worked out from each file
 -- blit.opt.editor.scrolloff = 0         -- lines kept in view above and below the cursor (a jump's place is a third of the way down)
 -- blit.opt.editor.ignore_case = false  -- Vim's / ? :s :g find either case (Vim's ignorecase; \c and \C in a pattern still decide)
@@ -417,6 +418,7 @@
 ---------------------------------------------------------------- serial ports
 -- blit.opt.serial.baud = 115200  -- a serial tab's speed when the board's run configuration gives none
 -- blit.opt.serial.line_end = "cr"  -- what Return sends to the port: "cr", "lf" or "crlf" (each tab can change it)
+-- blit.opt.flash.dump_look = false  -- do not look in a connected board's flash for a crash dump nobody has read (\ h H c reads one)
 -- blit.opt.flash.rated_erases = 100000  -- the erases a sector of the board's flash is rated for, which flash wear is a share of
 -- blit.opt.rtt.line_end = "lf"  -- what Return sends down an RTT channel: "cr", "lf" or "crlf" (each tab can change it)
 

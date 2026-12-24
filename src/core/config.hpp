@@ -236,6 +236,7 @@ struct Config {
     bool quiet_progress = true;  // notes of what is under way said by the status bar's one progress, not in boxes (appstatus.cpp)
     bool quiet_gutter = true;    // the gutter's column of signs (breakpoints, tests, fixes, plugins' marks) only once a file has had one (apptabs.cpp)
     bool breadcrumbs = true;    // under each split's tabs: the file's folders and name, and the definitions the cursor is in
+    bool colour_swatches = true;  // each colour in the text underlined in itself (appcolour.cpp)
     bool sticky_scroll = true;  // the lines that open the scopes the top of the view is in, pinned there
     bool close_pairs = true;    // an opening bracket or quote typed puts in its closer (see App::pair_text)
     bool start_screen = true;   // started with no file: the start screen (what to do first, what was opened lately)
@@ -332,6 +333,7 @@ struct Config {
     int farm_lease_minutes = 120;               // how long a farm's board is reserved for, where that has a length (Jumpstarter)
     std::vector<std::string> debug_bundle_leave_out;  // words left out of a debug bundle besides the secrets blit finds (appbundle.cpp)
     std::vector<std::string> devices_machines;  // more machines whose hardware the Devices tab lists, as ssh names them (appdevices.cpp)
+    bool flash_dump_look = true;      // a connected board's flash looked at for a crash dump nobody has read (appflashdump.cpp)
     int flash_rated_erases = 100000;  // how many erases a sector of flash is rated for: what its wear is measured against (appflashwear.cpp)
     u32 serial_baud = 115200;        // a serial port's speed when its board says none (appserial.cpp)
     std::string serial_line_end = "cr";  // what Return sends to a serial port: "cr", "lf" or "crlf"

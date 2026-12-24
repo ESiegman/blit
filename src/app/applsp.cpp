@@ -3442,9 +3442,9 @@ void LspFeature::hover_quiet() {
 
 // Whether the mouse resting on the text in front may have something said of
 // it: by a server, a plugin or the debugger, or by blit itself (Markdown's
-// math, an HDL source's slices).
+// math, an HDL source's slices, a number or a colour in any text).
 bool LspFeature::hover_answers() {
-    return lsp_->ready() || code_.script_sources(true) || debug_.debug_stopped() || docs_.front_language() == "markdown" || hdl_source_name(docs_.front_doc()->ed.path);
+    return lsp_->ready() || code_.script_sources(true) || debug_.debug_stopped() || docs_.front_doc()->has_own_text();
 }
 
 void LspFeature::lsp_mouse(float x, float y) {
@@ -3747,7 +3747,7 @@ bool LspFeature::lsp_key(const SDL_KeyboardEvent& k) {
         const bool asks = (ctrl && k.key == SDLK_SPACE) || (alt && k.key == SDLK_ESCAPE) || (cmd && k.key == SDLK_I) || (k.key == SDLK_F12 && !cmd && !alt);
         if (cmd && k.key == SDLK_I && !shift && !alt && (kPrimaryMod == SDL_KMOD_CTRL || !ctrl)) {  // (a peripheral's register while a board is stopped needs no server; Ctrl is Cmd off a Mac)
             if (a.hover_open && a.hover_at_cursor) return lsp_close(kPopHover), true;
-            if (periph_hover(docs_.front_doc()->ed.cursor(), false) || code_.script_sources(true) || code_.math_at(docs_.front_doc()->ed.cursor(), 0, 0, nullptr) || !code_.cite_hover(docs_.front_doc()->ed.cursor()).empty() || hdl_tools_.hdl_bits_hover(docs_.front_doc()->ed.cursor(), nullptr)) {  // (or a plugin's words: blit.hover; or math, or a citation)
+            if (!code_.number_hover(docs_.front_doc()->ed.cursor()).empty() || periph_hover(docs_.front_doc()->ed.cursor(), false) || code_.script_sources(true) || code_.math_at(docs_.front_doc()->ed.cursor(), 0, 0, nullptr) || !code_.cite_hover(docs_.front_doc()->ed.cursor()).empty() || hdl_tools_.hdl_bits_hover(docs_.front_doc()->ed.cursor(), nullptr)) {  // (or a plugin's words: blit.hover; or math, or a citation)
                 show_hover(docs_.front_doc()->ed.cursor(), true);
                 return true;
             }

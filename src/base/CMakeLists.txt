@@ -11,6 +11,7 @@ add_library(blit_base STATIC
   mainqueue.cpp
   match.cpp
   process.cpp
+  sha256.cpp
   shell.cpp
   squarify.cpp
   strutil.cpp

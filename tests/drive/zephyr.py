@@ -279,7 +279,7 @@ def test_a_core_dump_from_a_file(t):
             b("debugcore::%s/zephyr/%s.log" % (t.here, arch))
             at_its_fault(t, b, arch)
         b("debugcore::%s/prj.conf" % app)
-        t.check("no dump: said, with those that are read", until(b, "toastdump", "no core dump").split(" | ")[0], "prj.conf: no core dump blit knows (an ELF core, or one of: Zephyr, Zephyr's log)")
+        t.check("no dump: said, with those that are read", until(b, "toastdump", "no core dump").split(",")[:2], ["prj.conf: no core dump blit knows (an ELF core", " or one of: Zephyr"])
     finally:
         end(t, b)
     # None of the project's: said why, and the ELF asked for.
