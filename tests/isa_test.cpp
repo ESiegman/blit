@@ -27,6 +27,11 @@
 #include "gpuwaves.hpp"
 #include "isa.hpp"
 
+namespace blit {
+extern const GpuAdded amd_gpu;
+}
+[[gnu::used]] static const blit::GpuAdded* const vendors[] = {&blit::amd_gpu};  // (else the linker leaves it out of the library: nothing here names it)
+
 using namespace blit;
 
 namespace {
@@ -158,8 +163,7 @@ int main(int argc, char** argv) {
         }
     } else if (what == "isanorm") {
         const std::string text = slurp(argv[2]);
-        if (argc > 3) std::printf("%s", isa_normalized(isa_function_text(text, argv[3])).c_str());
-        else std::printf("%s", isa_normalized(text).c_str());
+        std::printf("%s", isa_normalized(argc > 3 ? isa_function_text(text, argv[3]) : text, gpu_vendor("AMD")->registers).c_str());
     } else if (what == "functions") {
         for (const std::string& f : isa_functions(slurp(argv[2]))) std::printf("%s\n", f.c_str());
     } else if (what == "occupancy") {

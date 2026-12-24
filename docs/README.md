@@ -23,7 +23,7 @@ takes a first project from install to a breakpoint.
 - [MATLAB](matlab.md): MATLAB's tasks, checker's fixes, hints from arguments blocks, command window, figures, MEX files and Simulink.
 - [Verilog, SystemVerilog and VHDL](hdl.md): HDL tests and formal runs, schematics, waves, verification.
 - [FPGAs](fpga.md): build results, utilization by module and by commit, HLS and its schedules, the Tcl console, a new program in a finished bitstream, memory files as rows, the Timing, Pins and ILA tabs, block designs, software for a processor in the design.
-- [GPUs](gpu.md): HIP's ISA, ROCm, GPU traces, a cluster's OTF2 traces, NVIDIA's Nsight reports and the Compute tab.
+- [GPUs](gpu.md): GPU code beside its source from AMD, NVIDIA, Metal and SPIR-V, ROCm, GPU traces, a cluster's OTF2 traces, NVIDIA's Nsight reports and the Compute tab.
 - [Embedded](embedded.md): ESP-IDF and PlatformIO, probes, flashing, board debugging, RTOS, the serial monitor, RTT and SWO, and more.
 - [Binaries](binaries.md): a program, library, object file, archive or firmware image opened: its sections, bytes, symbols, sizes and instructions, two compared, a library's ABI checked against an older build, what is packed inside, checksums and a parts list (SBOM).
 - [Files that aren't code](files.md): Markdown, pictures, sound, PDFs, LaTeX and Typst, tables and data files, the workbench.

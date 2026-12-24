@@ -1328,7 +1328,7 @@ const char* command_family_of(std::string_view title) {
 u32 App::lab_have(bool ready, bool guess) const {
     // (init.lua's commands.*: a kind's commands always, or never, whatever the project has.)
     const std::pair<const std::string*, u32> forced[] = {{&cfg_.cmd_fpga, kNeedFpga | kNeedHls | kNeedHlsRun}, {&cfg_.cmd_hdl, kNeedHdl}, {&cfg_.cmd_mcu, kNeedMcu}, {&cfg_.cmd_esp, kNeedEsp},
-                                                         {&cfg_.cmd_stm, kNeedStm},   {&cfg_.cmd_gpu, kNeedGpu}, {&cfg_.cmd_matlab, kNeedMatlab}};
+                                                         {&cfg_.cmd_stm, kNeedStm},   {&cfg_.cmd_gpu, kNeedGpu | kNeedGpuCode}, {&cfg_.cmd_matlab, kNeedMatlab}};
     auto force = [&](u32 have) {
         for (const auto& [mode, bit] : forced) have = *mode == "on" ? have | bit : *mode == "off" ? have & ~bit : have;
         return have;
@@ -1339,7 +1339,7 @@ u32 App::lab_have(bool ready, bool guess) const {
     // ssh had every HLS command hidden with its fir.cpp in front.)
     if (const std::string* r = panel_root(); r ? is_remote(*r) : pane_ && pane_->doc && is_remote(pane_->doc->ed.path)) return force(guess ? u32{kNeedProject} : 0u);
     bool fpga = lab_has(LabTarget::kFpga), stm = lab_has(LabTarget::kStm32), esp = lab_has(LabTarget::kEsp32), gpu = lab_has(LabTarget::kGpu);
-    bool mcu = lab_->mcu, matlab = lab_->matlab, waves = false;
+    bool mcu = lab_->mcu, matlab = lab_->matlab, waves = false, code = false;
     for (const std::unique_ptr<Pane>& p : panes_)
         for (const auto& d : p->docs) {
             const std::string e = lower(fs::path(d->ed.path).extension().string());
@@ -1347,6 +1347,7 @@ u32 App::lab_have(bool ready, bool guess) const {
             else if (e == ".ioc" || e == ".elf" || e == ".hex") stm = true;
             else if (e == ".hip" || e == ".cu") gpu = true;
             else if (e == ".m" || e == ".mlx" || e == ".slx" || e == ".mdl") matlab = true;
+            if (gpu_vendor_of({}, e)) code = true;
             if (d->wave) waves = true;  // (a dump open: its waves)
         }
     if (ready) {  // (doing something with the target: only once it can be, here)
@@ -1364,6 +1365,7 @@ u32 App::lab_have(bool ready, bool guess) const {
     if (esp) have |= kNeedEsp;
     if (stm) have |= kNeedStm;
     if (gpu) have |= kNeedGpu;
+    if (gpu || code) have |= kNeedGpuCode;
     if (matlab) have |= kNeedMatlab;
     return force(have);
 }
@@ -3621,11 +3623,7 @@ void App::inspector_symbol_more(InspectorFacts& f) {
         if (insns) f.kv("instructions", std::to_string(insns));
         else if (remark_insns >= 0) f.kv("instructions", std::to_string(remark_insns));
         if (kr) {
-            if (kr->vgpr >= 0) f.kv("registers", std::to_string(kr->vgpr) + " VGPR \xC2\xB7 " + std::to_string(std::max(0, kr->sgpr)) + " SGPR" + (kr->agpr > 0 ? " \xC2\xB7 " + std::to_string(kr->agpr) + " AGPR" : ""));
-            if (kr->occupancy >= 0) f.kv("occupancy", std::to_string(kr->occupancy) + " waves a SIMD", kr->occupancy <= 2 ? kTAmber : kTText);
-            if (kr->lds > 0) f.kv("LDS", std::to_string(kr->lds) + " bytes a work-group");
-            if (kr->scratch > 0) f.kv("scratch", std::to_string(kr->scratch) + " bytes a lane", kTAmber);
-            if (kr->vgpr_spill > 0 || kr->sgpr_spill > 0) f.kv("spills", std::to_string(std::max(0, kr->vgpr_spill)) + " VGPR \xC2\xB7 " + std::to_string(std::max(0, kr->sgpr_spill)) + " SGPR", kTRed);
+            for (const ResourceSaid& s : resources_said(*kr)) f.kv(s.name, s.value, s.warn ? kTAmber : kTText);
         }
         if (c_family(f.lang)) f.cmd(made ? "Go to the assembly" : "Open the assembly", "", "asm");
     }

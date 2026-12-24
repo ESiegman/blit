@@ -39,12 +39,20 @@ void each_line(std::string_view text, F f) {
 
 std::string base_of(std::string_view path) { return std::string(path_base(path)); }
 
-std::string kb(int bytes) {  // (one style: bytes under a KB, else KB to a tenth: 4.1 KB, 1 KB)
-    if (bytes < 1024) return std::to_string(bytes) + " B";
-    if (bytes % 1024 == 0) return std::to_string(bytes / 1024) + " KB";
-    char b[32];
-    std::snprintf(b, sizeof b, "%.1f KB", bytes / 1024.0);
-    return b;
+// (In the order they are said; the occupancy the compiler worked out last.)
+const std::vector<CountShown> kAmdCounts{
+    {"VGPR", "{vgpr}"},
+    {"AGPR", "{agpr}", CountShown::kNotZero},
+    {"SGPR", "{sgpr}"},
+    {"LDS", "{lds:b}"},
+    {"scratch", "{scratch}", CountShown::kWarn},
+    {"spills", "{vgpr_spill}v/{sgpr_spill}s", CountShown::kNotZero | CountShown::kWarn},
+    {"dynamic stack", "{dynamic_stack:}", CountShown::kNotZero | CountShown::kWarn},
+    {"occ", "{occ}"},
+};
+
+void said(KernelResources& r, const char* what, int n) {
+    if (n >= 0) r.counts[what] = n;
 }
 
 }  // namespace
@@ -63,6 +71,7 @@ std::vector<KernelResources> read_resource_remarks(std::string_view text) {
         const std::string_view key = trim(head.substr(0, colon)), value = trim(head.substr(colon + 1));
         if (key == "Function Name") {
             KernelResources r;
+            r.shown = &kAmdCounts;
             r.name = std::string(value);
             // Its place: "file:line:col" before the remark.
             const std::string_view place = l.substr(0, at);
@@ -79,15 +88,15 @@ std::vector<KernelResources> read_resource_remarks(std::string_view text) {
         KernelResources& r = out.back();
         // (By the key's first words: "ScratchSize [bytes/lane]", once "[bytes/thread]".)
         const int n = number(value);
-        if (key.starts_with("SGPRs Spill")) r.sgpr_spill = n;
-        else if (key.starts_with("VGPRs Spill")) r.vgpr_spill = n;
-        else if (key == "SGPRs" || key == "TotalSGPRs") r.sgpr = n;
-        else if (key == "VGPRs" || key == "ArchVGPR") r.vgpr = n;
-        else if (key == "AGPRs" || key == "AccumVGPR") r.agpr = n;
-        else if (key.starts_with("ScratchSize")) r.scratch = n;
-        else if (key.starts_with("Occupancy")) r.occupancy = n;
-        else if (key.starts_with("LDS Size")) r.lds = n;
-        else if (key.starts_with("Dynamic Stack")) r.dynamic_stack = value == "True" || value == "true";
+        if (key.starts_with("SGPRs Spill")) said(r, "sgpr_spill", n);
+        else if (key.starts_with("VGPRs Spill")) said(r, "vgpr_spill", n);
+        else if (key == "SGPRs" || key == "TotalSGPRs") said(r, "sgpr", n);
+        else if (key == "VGPRs" || key == "ArchVGPR") said(r, "vgpr", n);
+        else if (key == "AGPRs" || key == "AccumVGPR") said(r, "agpr", n);
+        else if (key.starts_with("ScratchSize")) said(r, "scratch", n);
+        else if (key.starts_with("Occupancy")) said(r, "occ", n);
+        else if (key.starts_with("LDS Size")) said(r, "lds", n);
+        else if (key.starts_with("Dynamic Stack")) r.counts["dynamic_stack"] = value == "True" || value == "true";
     });
     return out;
 }
@@ -107,7 +116,7 @@ std::vector<KernelResources> read_amdgpu_metadata(std::string_view text) {
         if (!in_kernels) return;
         // A kernel's entry: "  - .key: value" opens it, "    .key: value" goes on (deeper: its args).
         if (indent == 2 && t.starts_with("- ")) {
-            out.emplace_back();
+            out.emplace_back().shown = &kAmdCounts;
             t.remove_prefix(2);
             while (!t.empty() && t.front() == ' ') t.remove_prefix(1);
             indent = 4;
@@ -118,53 +127,18 @@ std::vector<KernelResources> read_amdgpu_metadata(std::string_view text) {
         const std::string_view key = t.substr(1, colon - 1), value = trim(t.substr(colon + 1));
         KernelResources& r = out.back();
         if (key == "name") r.name = std::string(value);
-        else if (key == "vgpr_count") r.vgpr = number(value);
-        else if (key == "sgpr_count") r.sgpr = number(value);
-        else if (key == "agpr_count") r.agpr = number(value);
-        else if (key == "group_segment_fixed_size") r.lds = number(value);
-        else if (key == "private_segment_fixed_size") r.scratch = number(value);
-        else if (key == "vgpr_spill_count") r.vgpr_spill = number(value);
-        else if (key == "sgpr_spill_count") r.sgpr_spill = number(value);
-        else if (key == "wavefront_size") r.wave = number(value);
-        else if (key == "uses_dynamic_stack") r.dynamic_stack = value == "true";
+        else if (key == "vgpr_count") said(r, "vgpr", number(value));
+        else if (key == "sgpr_count") said(r, "sgpr", number(value));
+        else if (key == "agpr_count") said(r, "agpr", number(value));
+        else if (key == "group_segment_fixed_size") said(r, "lds", number(value));
+        else if (key == "private_segment_fixed_size") said(r, "scratch", number(value));
+        else if (key == "vgpr_spill_count") said(r, "vgpr_spill", number(value));
+        else if (key == "sgpr_spill_count") said(r, "sgpr_spill", number(value));
+        else if (key == "wavefront_size") said(r, "wave", number(value));
+        else if (key == "uses_dynamic_stack") r.counts["dynamic_stack"] = value == "true";
     });
     std::erase_if(out, [](const KernelResources& r) { return r.name.empty(); });
     return out;
-}
-
-std::string resource_label(const KernelResources& r) {
-    std::string s;
-    auto add = [&](const std::string& part) {
-        if (!s.empty()) s += " \xC2\xB7 ";
-        s += part;
-    };
-    if (r.vgpr >= 0) add("VGPR " + std::to_string(r.vgpr));
-    if (r.agpr > 0) add("AGPR " + std::to_string(r.agpr));
-    if (r.sgpr >= 0) add("SGPR " + std::to_string(r.sgpr));
-    if (r.lds >= 0) add("LDS " + kb(r.lds));
-    if (r.scratch >= 0) add("scratch " + std::to_string(r.scratch));
-    if (r.vgpr_spill > 0 || r.sgpr_spill > 0) add("spills " + std::to_string(std::max(0, r.vgpr_spill)) + "v/" + std::to_string(std::max(0, r.sgpr_spill)) + "s");
-    if (r.dynamic_stack) add("dynamic stack");
-    if (r.occupancy >= 0) add("occ " + std::to_string(r.occupancy));
-    return s;
-}
-
-bool resource_warn(const KernelResources& r) { return r.scratch > 0 || r.vgpr_spill > 0 || r.sgpr_spill > 0 || r.dynamic_stack; }
-
-void merge_resources(std::vector<KernelResources>* into, const std::vector<KernelResources>& more) {
-    for (const KernelResources& m : more) {
-        auto it = std::find_if(into->begin(), into->end(), [&](const KernelResources& r) { return r.name == m.name; });
-        if (it == into->end()) {
-            into->push_back(m);
-            continue;
-        }
-        KernelResources& r = *it;
-        for (auto [a, b] : {std::pair{&r.sgpr, m.sgpr}, {&r.vgpr, m.vgpr}, {&r.agpr, m.agpr}, {&r.scratch, m.scratch}, {&r.lds, m.lds}, {&r.occupancy, m.occupancy},
-                            {&r.sgpr_spill, m.sgpr_spill}, {&r.vgpr_spill, m.vgpr_spill}, {&r.wave, m.wave}})
-            if (*a < 0) *a = b;
-        if (r.file.empty()) r.file = m.file, r.line = m.line;
-        r.dynamic_stack = r.dynamic_stack || m.dynamic_stack;
-    }
 }
 
 bool hip_command(const std::vector<std::string>& argv, std::string_view file) {
@@ -175,7 +149,10 @@ bool hip_command(const std::vector<std::string>& argv, std::string_view file) {
     for (size_t i = 0; i < argv.size(); ++i) {
         const std::string& w = argv[i];
         if (w == "-xhip" || (w == "-x" && i + 1 < argv.size() && argv[i + 1] == "hip")) return true;
-        if (w.starts_with("--offload-arch") || w.starts_with("--cuda-gpu-arch") || w.starts_with("--amdgpu-target")) return true;
+        // (An architecture of NVIDIA's, "sm_90": clang's compile of CUDA.)
+        const bool arch = w.starts_with("--offload-arch") || w.starts_with("--cuda-gpu-arch") || w.starts_with("--amdgpu-target");
+        const std::string_view named = !arch ? std::string_view() : w.find('=') != std::string::npos ? std::string_view(w).substr(w.find('=') + 1) : i + 1 < argv.size() ? std::string_view(argv[i + 1]) : std::string_view();
+        if (arch && !named.starts_with("sm_")) return true;
     }
     return false;
 }
@@ -217,13 +194,9 @@ void hip_device_command(std::vector<std::string>* argv, const std::string& arch,
     *argv = std::move(out);
 }
 
-std::vector<std::string> with_rocm_path(std::vector<std::string> argv) {
-    std::vector<std::string> out{"sh", "-c",
-                                 "PATH=\"${PATH:-/usr/bin:/bin}${ROCM_PATH:+:$ROCM_PATH/bin:$ROCM_PATH/llvm/bin}:/opt/rocm/bin:/opt/rocm/llvm/bin\"; export PATH; exec \"$@\"",
-                                 "sh"};
-    for (std::string& w : argv) out.push_back(std::move(w));
-    return out;
-}
+const char* const kRocmPath = "${ROCM_PATH:+:$ROCM_PATH/bin:$ROCM_PATH/llvm/bin}:/opt/rocm/bin:/opt/rocm/llvm/bin";
+
+std::vector<std::string> with_rocm_path(std::vector<std::string> argv) { return with_tools(kRocmPath, std::move(argv)); }
 
 IsaView read_objdump(std::string_view text) {
     IsaView iv;
@@ -305,20 +278,6 @@ IsaView read_objdump(std::string_view text) {
     if (!v.text.empty()) v.text.pop_back();
     return iv;
 }
-
-std::vector<std::string> bundle_archs(std::string_view list) {
-    std::vector<std::string> out;
-    each_line(list, [&](std::string_view l) {
-        l = trim(l);
-        if (l.find("amdgcn") == std::string_view::npos) return;
-        // "hipv4-amdgcn-amd-amdhsa--gfx90a:xnack+": the arch after the last "--" (with its features).
-        const size_t dd = l.rfind("--");
-        const std::string a(dd == std::string_view::npos ? l : l.substr(dd + 2));
-        if (!a.empty() && std::find(out.begin(), out.end(), a) == out.end()) out.push_back(a);
-    });
-    return out;
-}
-
 
 std::vector<std::string> hip_flags_without_rocm(const std::string& stub) { return {"-nogpuinc", "-nogpulib", "-isystem", stub}; }
 
@@ -466,13 +425,15 @@ KernelLog read_kernel_log(std::string_view out, i64 since) {
     return k;
 }
 
-std::string isa_from_binary_script(const std::string& program, const std::string& arch) {
+std::string isa_from_binary_script() {
     // The code objects are in the program's .hip_fatbin (a clang offload
     // bundle, compressed or not: the bundler reads both), or with the new
     // offloading driver in .llvm.offloading (llvm-objdump --offloading takes
     // them out). An object file (.o) holds a bundle the bundler reads as it is.
-    std::string s = "p=" + sh_quote(program) + "; a=" + sh_quote(arch) +
-                    "; d=$(mktemp -d 2>/dev/null || echo /tmp/blit-isa-$$); mkdir -p \"$d\"; trap 'rm -rf \"$d\"' EXIT; "
+    // (No architecture chosen: that of the bundle listed first, the GPU's first then.)
+    std::string s = "[ -n \"$a\" ] || a=$( (if llvm-readelf -S \"$p\" 2>/dev/null | grep -q '\\.hip_fatbin'; then llvm-objcopy --dump-section=.hip_fatbin=/dev/stdout \"$p\" /dev/null 2>/dev/null; else cat \"$p\"; fi) "
+                    "| strings 2>/dev/null | grep -o 'amdgcn-amd-amdhsa--gfx[0-9a-z:+-]*' | head -n 1 | sed 's/.*--//'); [ -n \"$a\" ] || a=gfx; "
+                    "d=$(mktemp -d 2>/dev/null || echo /tmp/blit-isa-$$); mkdir -p \"$d\"; trap 'rm -rf \"$d\"' EXIT; "
                     "co=; "
                     "if llvm-readelf -S \"$p\" 2>/dev/null | grep -q '\\.hip_fatbin'; then "
                     "  llvm-objcopy --dump-section=.hip_fatbin=\"$d/fat\" \"$p\" \"$d/copy\" 2>/dev/null || objcopy -O binary --only-section=.hip_fatbin \"$p\" \"$d/fat\" || exit 3; "
@@ -480,13 +441,14 @@ std::string isa_from_binary_script(const std::string& program, const std::string
                     "elif llvm-readelf -S \"$p\" 2>/dev/null | grep -q '\\.llvm\\.offloading'; then "
                     "  (cd \"$d\" && llvm-objdump --offloading \"$p\" >/dev/null 2>&1); "
                     "  for f in \"$d\"/*; do case \"$f\" in *\"$a\"*) co=\"$f\";; esac; done; "
-                    "  [ -n \"$co\" ] || { echo \"blit-isa: no code object for $a in $p\" >&2; ls \"$d\" | sed 's/^/blit-isa-arch: /' >&2; exit 4; }; "
+                    "  [ -n \"$co\" ] || { echo \"blit-gpu-why: no code object for $a in $p\" >&2; ls \"$d\" | sed -n 's/.*amdgcn.*--\\(..*\\)$/blit-gpu-arch: \\1/p' >&2; exit 4; }; "
                     "else in=\"$p\"; fi; "
                     "if [ -z \"$co\" ]; then "
-                    "  t=$(clang-offload-bundler --list --type=o --input=\"$in\" 2>&1) || { echo \"blit-isa: $t\" >&2; exit 5; }; "
-                    "  echo \"$t\" | sed 's/^/blit-isa-arch: /' >&2; "
+                    "  command -v clang-offload-bundler > /dev/null || { echo 'blit-gpu-missing: clang-offload-bundler' >&2; exit 127; }; "
+                    "  t=$(clang-offload-bundler --list --type=o --input=\"$in\" 2>&1) || { echo \"blit-gpu-why: $t\" >&2; exit 5; }; "
+                    "  echo \"$t\" | sed -n 's/.*amdgcn.*--\\(..*\\)$/blit-gpu-arch: \\1/p' >&2; "
                     "  tg=$(echo \"$t\" | grep \"amdgcn.*--$a\\$\" | head -n 1); "
-                    "  [ -n \"$tg\" ] || { echo \"blit-isa: no code object for $a in $p\" >&2; exit 4; }; "
+                    "  [ -n \"$tg\" ] || { echo \"blit-gpu-why: no code object for $a in $p\" >&2; exit 4; }; "
                     "  co=\"$d/co\"; clang-offload-bundler --unbundle --type=o --targets=\"$tg\" --input=\"$in\" --output=\"$co\" || exit 5; "
                     "fi; "
                     "mcpu=${a%%:*}; "

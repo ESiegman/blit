@@ -363,7 +363,7 @@ struct Config {
     bool hdl_checks = true;          // blit's own checks of HDL sources (latches, = and <= in the wrong kind of block, sensitivity lists, resets, clocks, clock domain crossings)
     bool hdl_signal_notes = true;    // each signal's width and clock domain after the line that declares it
     std::string hdl_simulator = "auto";  // what runs a testbench from its gutter mark: "auto" (the project's own, from .blit/sim.json or its Makefile, else Icarus, else Verilator, else xsim; a VHDL one GHDL, else nvc, else xsim), "icarus", "verilator", "xsim", "ghdl", "nvc"
-    std::string gpu_arch;            // the GPU architecture the ISA tab compiles for ("gfx942"; "": the compile command's first, else the machine's own)
+    std::string gpu_arch;            // the GPU architecture the ISA tab compiles for ("gfx942", or one a vendor: "gfx942;sm_90"; "": the compile command's first, else the machine's own)
     bool gpu_status = false;         // the GPU's use in the status bar, while something of this session runs on it
     bool wave_source_values = true;  // the values at a wave tab's cursor after the lines of its design's source that name them
     float wave_remote_fetch_mb = 512;  // a dump on another machine up to this is fetched here and read (in parts, its progress on the bottom row); past it, not shown
