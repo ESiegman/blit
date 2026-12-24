@@ -178,6 +178,7 @@ public:
     void lsp_extras(FrameDesc& fd);  // inlay hints and the server's colours, for each view
     static std::string hint_text(const InlayHint& h);  // (an inlay hint as it is drawn)
     std::string lsp_dump();  // (tests) the servers, and each tab's place on one
+    bool hover_row(int row, float* x, float* y) const;  // the middle of a row of the hover box, in the window
     bool hover_waits() const;  // (tests) an HDL slice's bits are still to come
     std::string hover_dump(bool text = false);  // (tests) the hover's rows, and where it is down the window (text: what they say)
     std::string lsp_extras_dump(bool colours = false);  // (tests) the inlay hints and the servers' colours on show (with what each colour is)

@@ -674,6 +674,7 @@ the editor (blit), but App: the engines, models and views its features use, the 
 - `usbpower.cpp, usbpower.hpp`: A USB port's power switched, for a board (or anything) plugged into it
 - `usekind.cpp, usekind.hpp`: What a use of a name does with it, read from its line (writes it, calls it, reads it, only declares it), and the next use of a kind from a place.
 - `valgrind.cpp, valgrind.hpp`: Valgrind's report read (apppytools.cpp runs it, the Problems tab lists it)
+- `valuedecode.cpp, valuedecode.hpp`: A value in a line of text decoded, for the hover over it
 - `variants.cpp, variants.hpp`: Code variants for experiments (Variolite: Kery, Horvath and Myers, CHI 2017)
 - `vcdsplice.cpp, vcdsplice.hpp`: Two dumps of a simulation (VCD) made one
 - `vecregs.cpp, vecregs.hpp`: A CPU's vector registers as lanes of a chosen type.
@@ -883,7 +884,7 @@ the editor (blit): App and its features (app*.cpp, one file per feature), and ma
 - `appnotelinks.cpp, appnotelinks.hpp`: Links between notes in the app (appnotelinks.cpp, over notelinks.hpp and the index appnotes.hpp keeps)
 - `appnotes.cpp, appnotes.hpp`: Notes (appnotes.cpp, over notesindex.hpp)
 - `appnotetasks.cpp`: The Notes window's Tasks tab (NotesFeature, appnotes.hpp)
-- `appnumber.cpp, appnumber.hpp`: Numbers: a literal's value in every base, its base cycled, and the calculator (appnumber.cpp)
+- `appnumber.cpp, appnumber.hpp`: Values in the text: a number, a Base64 text or a JWT decoded for the hover and changed in any of its forms, a number's base cycled, and the calculator (appnu...
 - `appomniprobe.cpp, appomniprobe.hpp`: "Check the GPU kernels' memory accesses (Omniprobe)…" and "Open an Omniprobe report of the GPU's memory accesses…" (appomniprobe.cpp)
 - `apposcilloscope.cpp, apposcilloscope.hpp`: "Capture an oscilloscope's traces…" (apposcilloscope.cpp)
 - `apppackets.cpp, apppackets.hpp`: "Build and send packets", "Send a packet…", "Run a packet sequence…" (apppackets.cpp)

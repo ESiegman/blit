@@ -54,6 +54,11 @@ bool numbers_changed(const std::vector<ColumnNumber>& numbers, bool multiply, st
 // written (hexadecimal if all are): false with why.
 bool numbers_sum(const std::vector<ColumnNumber>& numbers, std::vector<std::string>* rows, std::string* why);
 
+// A number of a style with another value: an integer (false with why: it does
+// not fit), or a floating-point one with the digits it needs.
+bool number_written(const NumberStyle& s, bool negative, u64 value, std::string* out, std::string* why);
+std::string number_written(const NumberStyle& s, double value);
+
 // "START [STEP [BASE [WIDTH]]]", with blanks or commas between: the start
 // as it is to be written (0x00, 8'h00, 1.5, 001), the step 1 unless given,
 // the base 2 to 36 or hex, dec, oct, bin (0x, 0b, 0o: with that prefix; HEX:

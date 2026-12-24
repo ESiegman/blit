@@ -782,6 +782,50 @@ def test_names_case(t):
     t.check("no name there: said", [l for l in out if l.startswith("messagewait:")], [])
 
 
+def test_values_decoded(t):
+    # A value in the hover (K, the mouse, with no language server) decoded; a
+    # row clicked, or a form chosen from the list, typed anew and written
+    # back; a token's text in no message, nor among the answers kept.
+    setup(t)
+    vim = t.path("vim.lua")
+    f = t.path("v.txt")
+    pick = "command:Change the value here in any form\u2026;frame"
+    jwt = "eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiJhbm4iLCJhIjoxfQ.c2ln"
+
+    def got(script, text, env=None):
+        t.write("v.txt", text)
+        return not_told(t.once("frame;" + script, f, size="1200x700", env=dict({"BLIT_INIT": vim}, **(env or {}))))
+
+    hover = got("text:K;frame;hoverdump:text", "0x3C00\n")
+    t.check("K: a half's parts, its bytes swapped", hover[-1].split(" / ")[-2:], ["f16 1: sign 0, exponent 15 (2^0), fraction 0x000 (\u00d71)", "bytes swapped: 0x003c"])
+    t.check("the mouse resting on it", got("mouse:@0,3;wait:900;frame;hoverdump:text", "0x3C00\n")[-1], hover[-1])
+    t.check("and on a word", got("mouse:@0,3;wait:900;frame;hoverdump:text", "plain words\n")[-1], "no hover")
+    row = len(hover[-1].split(" / ")) - 1
+    t.check("its row clicked: the parts typed anew", got("text:K;frame;hoverclick:%d;frame;finddump;text:0 16 0;key:Return;frame;lsptext" % row, "0x3C00\n")[-1], "0x4000 / ")
+    out = got("%s;finddump;text:f32;key:Return;frame;text:2.5;key:Return;frame;lsptext;key:Escape;text:u;frame;lsptext" % pick, "x = 0x3FC00000;\n".replace("x = ", ""))
+    t.check("a form chosen from the list, typed anew", out[-2], "0x40200000; / ")
+    t.check("one undo step", out[-1], "0x3FC00000; / ")
+    said = [l for l in t.once("frame;%s;text:f16;key:Return;frame;text:1e9;key:Return;frame;lsptext" % pick, t.write("v.txt", "0x3C00\n"), size="1200x700", env={"BLIT_INIT": vim}) if l.startswith("blit: ") or " / " in l]
+    t.check("what does not fit: said, not written", said, ["blit: Not changed: that is too large for f16", "0x3C00 / "])
+    t.check("a time, in local time too", [r for r in got("text:K;frame;hoverdump:text", "1700000000\n", {"TZ": "EST5"})[-1].split(" / ") if r.startswith(("time", "local"))],
+            ["time 2023-11-14 22:13:20 UTC (seconds since 1970)", "local 2023-11-14 17:13:20 -05:00"])
+    t.check("Base64", got("text:wlK;frame;hoverdump:text", 's "aGVsbG8gd29ybGQ="\n')[-1], "Base64: 11 bytes of text / hello world")
+
+    t.check("a JWT's claims", got("text:K;frame;hoverdump:text", jwt + "\n")[-1], 'JWT, HS256: its signature is not checked / header {"alg":"HS256"} / sub "ann" / a 1')
+    state = t.path("values-state")
+    out = t.once("frame;%s;text:sub;key:Return;frame;text:\"hunter2\";key:Return;frame;lsptext" % pick, t.write("v.txt", jwt + "\n"), size="1200x700", env={"BLIT_INIT": vim, "BLIT_STATE_DIR": state})
+    t.check("a claim typed anew", [l for l in out if " / " in l], ["eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiJodW50ZXIyIiwiYSI6MX0.c2ln / "])
+    t.check("said: its signature is the old one; not what it holds", [l for l in out if l.startswith("blit: ")], ["blit: Changed. The token's signature no longer matches: it has to be signed again"])
+    kept = [n for d, _, names in os.walk(state) for n in names if b"hunter2" in open(os.path.join(d, n), "rb").read()]
+    t.check("nor kept among the answers", kept, [])
+
+    # (A .env file's secret on a line the cursor is not on is drawn masked.)
+    t.write(".env", "NAME=plain\nTOKEN=%s\n" % jwt)
+    masked = not_told(t.once("frame;mouse:@1,12;wait:900;frame;hoverdump:text;key:Down;frame;mouse:@1,13;wait:900;frame;hoverdump:text", t.path(".env"), size="1200x700", env={"BLIT_INIT": vim}))
+    t.check("hidden on screen: not read out by the mouse", masked[-2], "Hidden on screen: decoded once the cursor is on its line")
+    t.check("the cursor on its line: decoded", masked[-1].startswith("JWT, HS256"), True)
+
+
 def test_transforms(t):
     # "Transform the text": the list, its diff beside the file, Esc leaving all
     # as it was; lines, names, letters and text transformed, of a selection, of
