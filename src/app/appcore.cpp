@@ -187,6 +187,8 @@
 #include "appjson.hpp"
 #include "appmessages.hpp"
 #include "appgpu.hpp"
+#include "appgitea.hpp"
+#include "appgithub.hpp"
 #include "appgitlab.hpp"
 #include "appslurm.hpp"
 #include "appcontainers.hpp"
@@ -672,7 +674,7 @@ struct App::Lent final : AppCore {
     void panel_focus(bool on) override { app.panel_focus(on); }
     void panel_refresh() override { app.panel_refresh(); }
     void tree_reveal(const std::string& path) override { app.panel_reveal_path(path); }
-    void pr_run(std::vector<std::string> args, std::function<void(int, const std::string&, const std::string&)> done) override { app.prs().run(std::move(args), done); }
+    void pr_run(std::vector<std::string> args, std::function<void(int, const std::string&, const std::string&)> done) override { app.github().run(std::move(args), done); }
     const std::vector<std::pair<u32, std::string>>& hdl_benches(const Doc& d) override { return app.fpga_gen().hdl_benches(d); }
     void docs_url(const std::string& url, bool known_host) override { app.docs().url(url, known_host); }
     bool on_show(u64 id) override {
@@ -721,6 +723,16 @@ struct App::Lent final : AppCore {
     bool gitlab_origin() override { return app.gitlab().origin(); }
     void gitlab_pipelines(i64 mr) override { app.gitlab().pipelines(mr); }
     std::string git_forge() override { return app.git().forge(); }
+    ForgeServer& forge_server() override {
+        if (app.git().forge() == "gitea") return app.gitea();
+        return app.github();
+    }
+    bool forge_served(const char* what) override {
+        const std::string f = app.git().forge();
+        if (f.empty() || f == "github" || f == "gitea") return true;
+        app.notify(std::string(what) + " in blit are GitHub's, GitLab's (through glab), Gitea's and Forgejo's: origin is on a " + f + " server", 1);
+        return false;
+    }
     u32 test_take_outcomes(const std::vector<TestOutcome>& outcomes) override { return app.testing().take_outcomes(outcomes); }
     bool tcl_vivado() override { return app.tcl().vivado(); }
     void open_url(const std::string& url) override { app.open_url(url); }
@@ -2283,6 +2295,8 @@ struct App::Features {
     CosimFeature cosim{core, core, core, core, core, core, core, core, core, core};
     SimDebugFeature sim_debug{core, core, core, core, core, core, core};
     ScriptDebugFeature script_debug{core, core, core, core, core, core};
+    GitHubServer github{core, core, core, core};
+    GiteaServer gitea{core, core, core};
     CiFeature ci{core, core, core, core, core, core, core};
     FolderCompareFeature folder_cmp{core, core, core, core, core, core};
     BoardActionsFeature board_tools{core, core, core, core, core, core, core, core};
@@ -2494,6 +2508,8 @@ BinaryFeature& App::binary() { return features().binary; }
 AudioFeature& App::audio() { return features().audio; }
 ContainersFeature& App::container_tabs() { return features().container_tabs; }
 SlurmFeature& App::slurm() { return features().slurm; }
+GiteaServer& App::gitea() { return features().gitea; }
+GitHubServer& App::github() { return features().github; }
 GitLabFeature& App::gitlab() { return features().gitlab; }
 GpuDumpFeature& App::gpu_dumps() { return features().gpu_dumps; }
 JsonTreeFeature& App::json_trees() { return features().json_trees; }

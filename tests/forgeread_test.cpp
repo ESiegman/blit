@@ -64,6 +64,16 @@ int main() {
     check("jobs, oldest first", std::string(jok ? "" : "no ") + got, "1 build/build success 0|2 test/test failed 12 may|");
     check("a project's path", gitlab_project_path("git@gitlab.com:group/sub/p.git") + " " + gitlab_project_path("https://gitlab.example.org/g/p/"), "group/sub/p g/p");
     check("a job's log", gitlab_log_tidy("section_start:1700000000:build_script\r\x1b[0K\x1b[32;1m$ make\x1b[0;m\r\nok\n"), "$ make\nok\n");
+    PrView pr;
+    const bool pok = pr_view_read(R"({"number":7,"title":"Fix","body":"b","author":{"login":"ada"},"state":"OPEN","isDraft":false,"reviewDecision":"CHANGES_REQUESTED","headRefName":"fix","baseRefName":"main","additions":2,"deletions":1,"mergeable":"UNKNOWN",)"
+                                  R"("files":[{"path":"a.c","additions":2,"deletions":1}],"comments":[{"author":{"login":"bo"},"body":"Hi","createdAt":"2026-01-02T03:04:05Z"}],)"
+                                  R"("statusCheckRollup":[{"name":"mac","workflowName":"tests","status":"COMPLETED","conclusion":"FAILURE","detailsUrl":"https://github.com/o/r/actions/runs/99/job/5"},{"name":"l","status":"IN_PROGRESS","conclusion":""},{"context":"ext","state":"SUCCESS","targetUrl":"https://x"},{"name":"s","status":"COMPLETED","conclusion":"SKIPPED"}]})", &pr);
+    got = std::string(pok ? "" : "no ") + pr.state + "/" + pr.decision + "/" + pr.merges + " " + pr.head + ">" + pr.base + " " + pr.files.at(0).path + " " + pr.conversation.at(0).author;
+    for (const PrCheck& c : pr.checks) got += "|" + c.name + " " + std::to_string(static_cast<int>(c.state)) + " " + std::to_string(c.run);
+    check("a pull request's tab", got, "open/changes requested/ fix>main a.c bo|tests / mac 3 99|l 1 0|ext 2 0|s 4 0");
+    got.clear();
+    for (const CiLogLine& l : ci_log_read("build\tMake\t2026-01-02T03:04:05.1234567Z cc a.c\r\nbuild\tUNKNOWN STEP\tplain\nno tabs\n")) got += l.step + ":" + l.text + "|";
+    check("a job's log by its lines", got, "Make:cc a.c|:plain|:no tabs|");
     if (failed) std::printf("%d failed\n", failed);
     else std::printf("forgeread: all passed\n");
     return failed ? 1 : 0;

@@ -71,6 +71,14 @@ int main() {
     check("its type as given", has(config(p), "header = \"Content-Type:\""), "no");
     p.method = "PUT";
     check("a PUT", has(config(p), "request = \"PUT\""), "yes");
+    HttpAsk line = ask("http://a", "POST");
+    line.has_body = true, line.body = "{\"a\":1}";
+    check("a body of one line, in curl's own input", http_curl(line, "", "blit/1").input.find("data-raw = \"{\\\"a\\\":1}\"\n") != std::string::npos ? "yes" : "no", "yes");
+    line.body = "a\nb";
+    check("not of two", http_ask_wrong(line), "the body has a line break in it");
+    HttpAsk down = ask("http://a/x.zip");
+    down.out_file = "/tmp/x.zip";
+    check("an answer into a file, its headers read", has(config(down), "output = \"/tmp/x.zip\"") + has(config(down), "dump-header = \"-\"") + has(config(down), "include"), "yesyesno");
     check("a POST with nothing", has(config(ask("http://a", "POST")), "request = \"POST\""), "yes");
     check("a HEAD", has(config(ask("http://a", "HEAD")), "head"), "yes");
 

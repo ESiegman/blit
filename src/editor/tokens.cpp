@@ -34,14 +34,29 @@ bool has_word(std::string_view s, std::string_view word) {
     return false;
 }
 
-std::optional<std::string> kept(const TokenKind& t) {
+// (id: the keychain's key without its "token:")
+std::optional<std::string> kept(const std::string& id) {
     std::lock_guard lock(mu);
-    if (const auto it = cache.find(t.id); it != cache.end()) return it->second;
+    if (const auto it = cache.find(id); it != cache.end()) return it->second;
     std::string value, why;
     std::optional<std::string> got;
-    if (secret_get(token_key(t), &value, &why) && !value.empty()) got = std::move(value);
-    cache[t.id] = got;
+    if (secret_get("token:" + id, &value, &why) && !value.empty()) got = std::move(value);
+    cache[id] = got;
     return got;
+}
+
+bool keep(const std::string& id, const std::string& value, std::string* why) {
+    if (!secret_set("token:" + id, value, why)) return false;
+    std::lock_guard lock(mu);
+    cache[id] = value;
+    return true;
+}
+
+bool forget(const std::string& id, std::string* why) {
+    if (!secret_delete("token:" + id, why)) return false;
+    std::lock_guard lock(mu);
+    cache[id] = std::nullopt;
+    return true;
 }
 
 bool in_environment(const TokenKind& t) {
@@ -74,26 +89,19 @@ std::vector<std::string> token_env(std::string_view command) {
     std::vector<std::string> out;
     for (const TokenKind* t : tokens_named_in(command)) {
         if (in_environment(*t)) continue;  // (blit's own is the program's already)
-        if (const std::optional<std::string> v = kept(*t)) out.push_back(std::string(t->env) + "=" + *v);
+        if (const std::optional<std::string> v = kept(t->id)) out.push_back(std::string(t->env) + "=" + *v);
     }
     return out;
 }
 
-bool token_available(const TokenKind& t) { return in_environment(t) || kept(t).has_value(); }
+bool token_available(const TokenKind& t) { return in_environment(t) || kept(t.id).has_value(); }
 
-bool token_keep(const TokenKind& t, const std::string& value, std::string* why) {
-    if (!secret_set(token_key(t), value, why)) return false;
-    std::lock_guard lock(mu);
-    cache[t.id] = value;
-    return true;
-}
+bool token_keep(const TokenKind& t, const std::string& value, std::string* why) { return keep(t.id, value, why); }
+bool token_forget(const TokenKind& t, std::string* why) { return forget(t.id, why); }
 
-bool token_forget(const TokenKind& t, std::string* why) {
-    if (!secret_delete(token_key(t), why)) return false;
-    std::lock_guard lock(mu);
-    cache[t.id] = std::nullopt;
-    return true;
-}
+std::string server_token(const std::string& address) { return kept("gitea:" + address).value_or(std::string()); }
+bool server_token_keep(const std::string& address, const std::string& value, std::string* why) { return keep("gitea:" + address, value, why); }
+bool server_token_forget(const std::string& address, std::string* why) { return forget("gitea:" + address, why); }
 
 void token_cache_clear() {
     std::lock_guard lock(mu);
