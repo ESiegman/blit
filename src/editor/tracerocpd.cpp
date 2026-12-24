@@ -176,6 +176,7 @@ bool read_rocpd_trace(SqlDb& db, std::stop_token stop, TraceIndex* out, TraceAbo
             const std::string place = file.empty() ? std::string() : file + ":" + (line.empty() ? std::string("1") : line);
             std::string detail = cat;
             out->span(is_marker ? marker(pid, tid) : thread(pid, tid), t0, t1, rs->cell(r, 1), is_marker ? 0 : whole(rs->cell(r, 6)), std::move(detail), place);
+            out->span_of(cat, {});
             ++(is_marker ? about->markers : about->api);
         }
     }

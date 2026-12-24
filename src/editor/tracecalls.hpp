@@ -11,9 +11,9 @@
 // Folded to fit a page however many calls there are: what repeats is a
 // loop, with how often; and while that is still too much, in this order,
 // calls alike but for what they call are one (what only some do "opt"),
-// calls in an order that varies are each said once, what is deep is left
-// out, the names between the same two modules are one arrow, and last the
-// rarest are left out. Each of these is said over the diagram. Nothing
+// calls in an order that varies are each said once, the few that are deep
+// are left out, the names between the same two modules are one arrow, calls
+// made in others are said beside them, and last the rarest are left out. Each of these is said over the diagram. Nothing
 // here knows of windows or of the app.
 #include <string>
 #include <string_view>

@@ -17,6 +17,7 @@ namespace {
 constexpr u32 kNone = ~0u;
 constexpr size_t kDeepest = 48;       // (calls nested deeper than this are counted, not kept)
 constexpr size_t kPeriod = 32;        // (the longest run of calls looked for repeating)
+constexpr int kRounds = 6;              // (a loop found may make another: looked for again this often)
 constexpr size_t kLeastDepth = 3;     // (cut no shallower than this while calls still have their names)
 constexpr const char* kTimes = "\xC3\x97";
 constexpr const char* kBetween = " \xC2\xB7 ";
@@ -226,15 +227,11 @@ public:
     // two and more (the shortest first), again until nothing does.
     void fold(std::vector<u32>& list) {
         runs(list);
-        u64 work = 0;
-        for (size_t p = 2; p <= kPeriod && 2 * p <= list.size();) {
-            if ((work += list.size()) > 200'000'000) return;
-            if (!repeats(list, p)) {
-                ++p;
-                continue;
-            }
-            runs(list);
-            p = 2;
+        bool more = true;
+        for (int round = 0; more && round < kRounds; ++round) {
+            more = false;
+            for (size_t p = 2; p <= kPeriod && 2 * p <= list.size(); ++p)
+                while (2 * p <= list.size() && repeats(list, p)) runs(list), more = true;
         }
     }
 
@@ -325,8 +322,24 @@ public:
         return d;
     }
 
-    // The last resort: the threads together, the most frequent calls alone.
-    void keep(size_t most) {
+    // How many calls are nested deeper than `depth`.
+    u64 deeper(const std::vector<u32>& list, size_t depth) const {
+        u64 n = 0;
+        for (const u32 c : list) {
+            if (!calls[c].loop && depth <= 1) n += total(calls[c].kids);
+            else n += deeper(calls[c].kids, calls[c].loop ? depth : depth - 1);
+        }
+        return n;
+    }
+    u64 deeper(size_t depth) const {
+        u64 n = 0;
+        for (const Lane& l : lanes) n += deeper(l.calls, depth);
+        return n;
+    }
+
+    // No call inside another any more: each once, how often it was made in
+    // all (and the threads together, where there are many).
+    void lift() {
         if (lanes.size() > 3) {
             Lane all;
             for (Lane& l : lanes) {
@@ -334,8 +347,22 @@ public:
                 all.calls.insert(all.calls.end(), l.calls.begin(), l.calls.end());
             }
             lanes = {std::move(all)};
-            unorder(1);
         }
+        for (Lane& l : lanes) {
+            std::vector<u32> flat;
+            flat_calls(l.calls, &flat);
+            for (const u32 c : flat) calls[c].kids.clear(), calls[c].least = calls[c].most = calls[c].total, shape(c);
+            gather(flat);
+            Call loop;
+            loop.loop = loop.mixed = true;
+            loop.span = calls[flat.front()].span;
+            loop.kids = std::move(flat);
+            l.calls = {add(std::move(loop))};
+        }
+    }
+
+    // The last resort: the most frequent calls alone.
+    void keep(size_t most) {
         std::vector<u32> leaves;
         for (const Lane& l : lanes) flat_calls(l.calls, &leaves);
         const size_t frames = 2 * lanes.size();  // (a lane, and the loop in it)
@@ -490,10 +517,21 @@ private:
                 if (calls[l[a + k]].shape != calls[l[b + k]].shape) return false;
             return true;
         };
+        // (What itself repeats, since a run in it was folded, waits for the
+        // next round, which finds the shorter one: A B, not A B A B.)
+        auto shorter = [&](const std::vector<u32>& l, size_t at) {
+            for (size_t q = 2; 2 * q <= p; ++q) {
+                if (p % q) continue;
+                size_t k = q;
+                while (k < p && calls[l[at + k]].shape == calls[l[at + k - q]].shape) ++k;
+                if (k == p) return true;
+            }
+            return false;
+        };
         std::vector<u32> out;
         std::unordered_multimap<u32, std::vector<u32>> bodies;  // (by their first call's shape)
         for (size_t i = 0; i < list.size();) {
-            if (i + 2 * p > list.size() || !same(list, i, i + p)) {
+            if (i + 2 * p > list.size() || !same(list, i, i + p) || shorter(list, i)) {
                 out.push_back(list[i++]);
                 continue;
             }
@@ -553,10 +591,11 @@ public:
         const bool par = f_.lanes.size() > 1;
         for (size_t k = 0; k < f_.lanes.size(); ++k) {
             const Lane& l = f_.lanes[k];
-            if (par) line(std::string(k ? "and " : "par ") + seq_escape(threads(l))), ++event_;
-            if (par) ++deep_;
+            if (par) {
+                if (k) --deep_;
+                open((k ? "and " : "par ") + seq_escape(threads(l)));
+            }
             list(l.calls);
-            if (par) --deep_;
         }
         if (par) end();
         if (f_.hidden && !who_.empty())
@@ -570,11 +609,7 @@ public:
 private:
     void line(const std::string& s) { body_ += std::string(4 * (1 + deep_), ' ') + s + "\n"; }
     void open(const std::string& what) { line(what), ++event_, ++deep_; }
-    void end() {
-        if (deep_ && !f_.lanes.empty() && !ending_par()) --deep_;
-        line("end"), ++event_;
-    }
-    bool ending_par() const { return f_.lanes.size() > 1 && deep_ == 0; }
+    void end() { --deep_, line("end"), ++event_; }
 
     std::string who(u32 module) {
         size_t k = static_cast<size_t>(std::ranges::find(who_, module) - who_.begin());
@@ -887,14 +922,20 @@ CallsDrawn trace_calls(const TraceIndex& ix, const CallsAsk& ask) {
         f.unorder(8);
         if (!fits()) f.unorder(2);
     }
-    const u64 deep = f.hidden;
-    for (size_t d = std::min<size_t>(f.depth(), 8); !fits() && d-- > kLeastDepth;) f.cut(d), f.unorder(2);
+    // (Few deep ones may be left out; where most are deep, they are not.)
+    if (!fits() && f.deeper(kLeastDepth) <= out.calls / 10) {
+        const u64 deep = f.hidden;
+        for (size_t d = std::min<size_t>(f.depth(), 8); !fits() && d-- > kLeastDepth;) f.cut(d), f.unorder(2);
+        if (f.hidden > deep) did.push_back("the deepest calls are left out");
+    }
     if (!fits()) {
         did.push_back("the calls between two modules are one arrow");
         f.set_alike(Alike::kEnds), f.again(), f.unorder(2);
-        for (size_t d = std::min(f.depth(), kLeastDepth); !fits() && d-- > 1;) f.cut(d), f.unorder(2);
     }
-    if (f.hidden > deep) did.push_back("the deepest calls are left out");
+    if (!fits()) {
+        did.push_back("calls made in others are said beside them");
+        f.lift();
+    }
     if (!fits()) {
         did.push_back("the rarest calls are left out");
         f.keep(most);

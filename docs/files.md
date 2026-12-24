@@ -432,10 +432,18 @@ the diagram.
 Mermaid blocks in Markdown files stay in the Markdown preview, but for a
 state diagram that is run.
 
-**Save the diagram as a picture…** (command menu `u` `P`) writes the diagram
-on show, all of it, to a PNG (two pixels to a point) or an SVG, by the name
-you give it, in the theme's colours. An SVG's words are outlines, so it looks
-the same where the font is not installed.
+**Save the diagram as a picture or text…** (command menu `u` `P`) writes the
+diagram on show, all of it, by the name you give it:
+
+- `.png` (two pixels to a point) or `.svg`, in the theme's colours. An SVG's
+  words are outlines, so it looks the same where the font is not installed.
+- `.mmd`: its text as Mermaid, which you can edit with the picture beside it
+  (**Cmd+Shift+V**).
+- `.md`: the same text in a `mermaid` block at the end of that Markdown file, a
+  design document for one (a new file if there is none by that name).
+
+A canvas, a memory map, a schedule and a timing diagram have no Mermaid text:
+they are saved as pictures.
 
 ### A canvas for systems of blocks
 

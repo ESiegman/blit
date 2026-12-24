@@ -6,6 +6,7 @@ spans at the cursor, keys that move, find, follow a correlation id and go
 to the source.
 """
 
+import json
 import os
 import re
 import shutil
@@ -176,6 +177,73 @@ def test_a_chrome_trace(t):
     got = opened(t, t.path("proj/k.json"), "tracedump")
     print("\n".join(got))
     t.check("its kind", "Chrome trace JSON" in got[1], True)
+
+
+def make_calls(t):
+    """A Chrome trace of a program of four modules: app calls net four times,
+    net json twice each, and a worker writes to disk what net sent it."""
+    src = t.write("proj/net.cpp", "".join("line %d\n" % i for i in range(1, 30)))
+    ev = [{"ph": "M", "pid": 1, "tid": n, "name": "thread_name", "args": {"name": name}} for n, name in ((1, "main"), (2, "worker"))]
+
+    def span(tid, t0, dur, name, **args):
+        ev.append({"ph": "X", "pid": 1, "tid": tid, "ts": t0, "dur": dur, "name": name, "cat": "c", "args": args})
+    span(1, 0, 5000, "app::main")
+    for k in range(4):
+        at = 100 + 1000 * k
+        span(1, at, 500, "net::Http::fetch", src_file=src, src_line=12)
+        span(1, at + 50, 100, "json::parse", file="net.cpp", line=20)
+        span(1, at + 200, 100, "json::parse")
+        span(2, at + 400, 300, "disk::write")
+        ev.append({"ph": "s", "pid": 1, "tid": 1, "ts": at + 10, "id": k, "cat": "job", "name": "job"})
+        ev.append({"ph": "f", "pid": 1, "tid": 2, "ts": at + 400, "id": k, "cat": "job", "name": "job"})
+    t.write("proj/calls.json", json.dumps({"traceEvents": ev}))
+
+
+CALLS = ["sequenceDiagram", "    participant p0 as app", "    participant p1 as net::Http", "    participant p2 as json", "    participant p3 as disk", "    loop 4 times",
+         "        p0->>+p1: fetch", "        p1->>p2: parse \u00d72", "        p1-)p3: write", "        p1-->>-p0: 500 \u00b5s on average", "    end"]
+
+
+def test_calls_between_modules(t):
+    setup(t)
+    make_calls(t)
+    trace = t.path("proj/calls.json")
+    calls = "key:c;settle;frame;"
+    drawn = "key:Return;settle;frame;diagramwait;frame;"
+    got = opened(t, trace, calls + "finddump")
+    t.check("the modules to choose from, the busiest first", [w in got[-1] for w in ("All of them: ", "net::Http")], [True] * 2)
+    got = opened(t, trace, calls + "text:by thread;frame;key:Return;settle;frame;" + drawn + "diagramtab")
+    t.check("modules told apart by thread", [l[2:].strip() for l in got if l.startswith("| ")][1:], ["participant p0 as main", "participant p1 as worker", "p0-)p1: write \u00d74"])
+    got = opened(t, trace, calls + drawn + "diagramtab")
+    t.check("their calls as a sequence diagram", [l[2:] for l in got if l.startswith("| ")], CALLS)
+    t.check("in a tab of its own, every arrow a node", ("tab Calls: calls.json" in got, "nodes 4" in got), (True, True))
+    got = opened(t, trace, calls + drawn + "key:j;frame;diagramwait;diagramtab;key:Return;frame;tracedump:status")
+    t.check("j: the first arrow", [l for l in got if l.startswith("> ")],
+            ["> message:1: app \u2192 net::Http: fetch \u00b7 4 calls, 500 \u00b5s on average \u00b7 the first at 100 \u00b5s on main (net.cpp:12)"])
+    t.check("Enter: its call in the trace", got[-1].split(" \u00b7 ")[:3], ["net::Http::fetch", "500 \u00b5s", "at 100 \u00b5s"])
+    got = opened(t, trace, calls + drawn + "key:j;frame;diagramwait;key:s;frame;docdump:0")
+    t.check("s: its source", got[-1], "> |line 12")
+    got = opened(t, trace, calls + drawn + "key:j;key:j;frame;diagramwait;key:s;frame;docdump:0")
+    t.check("a place from the project's folder", got[-1], "> |line 20")
+    got = opened(t, trace, calls + "key:Down;key:Down;key:Down;" + drawn + "diagramtab")
+    t.check("one module: it and those it talks to", len([l for l in got if "participant" in l]) >= 2, True)
+    # (json and disk marked: nothing goes between them.)
+    got = opened(t, trace, calls + "text:json;frame;key:Tab;key:ctrl+U;text:disk;frame;key:Tab;key:Return;settle;frame;toastdump")
+    t.check("none between those: said", any("No calls between those modules" in l for l in got), True)
+    got = opened(t, trace, "key:j;key:w;key:v;key:w;" + calls + drawn + "diagramtab")
+    t.check("a range: the calls in it", [l.split(". ")[0] for l in got if l.startswith("about ")], ["about 100 \u00b5s \u2013 1.10 ms of the trace"])
+
+
+def test_calls_saved_as_text(t):
+    setup(t)
+    make_calls(t)
+    save = "key:c;settle;frame;key:Return;settle;frame;diagramwait;frame;command:Save the diagram as a picture or text\u2026;frame;key:cmd+a;text:%s;key:Return;settle;frame;"
+    mmd, md = t.path("proj/calls.mmd"), t.write("proj/design.md", "# Design")
+    opened(t, t.path("proj/calls.json"), save % mmd)
+    t.check("a file of its own, to edit", open(mmd).read(), "\n".join(CALLS) + "\n")
+    opened(t, t.path("proj/calls.json"), save % md)
+    t.check("a block at a design document's end", open(md).read(), "# Design\n\n```mermaid\n" + "\n".join(CALLS) + "\n```\n")
+    got = t.once("frame;mdpreview;frame;diagramwait;command:Go to the split on the right;frame;diagramtab", mmd, size="1400x900")
+    t.check("drawn beside its text", "follows its file" in got, True)
 
 
 def test_the_index(t):

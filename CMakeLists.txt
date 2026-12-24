@@ -600,6 +600,11 @@ if(BLIT_DEV)
   add_executable(blit_diagramtab_test tests/diagramtab_test.cpp src/editor/diagramtab.cpp src/editor/raster.cpp src/editor/diagram.cpp src/editor/flowchart.cpp src/editor/classdiagram.cpp src/editor/sequence.cpp src/editor/pie.cpp src/editor/gantt.cpp src/editor/mindmap.cpp src/editor/wavedrom.cpp src/editor/timingcheck.cpp ${BLIT_DIAGRAM_LANGUAGES} src/editor/markdown.cpp src/editor/look.cpp)
   target_link_libraries(blit_diagramtab_test PRIVATE blit_core blit_view blit_syntax)
   add_test(NAME diagramtab COMMAND blit_diagramtab_test)
+
+  # The calls between a trace's modules as a sequence diagram (tests/tracecalls_test.cpp).
+  add_executable(blit_tracecalls_test tests/tracecalls_test.cpp src/editor/tracecalls.cpp src/editor/seqtrace.cpp src/editor/traceindex.cpp src/editor/tracereaders.cpp src/editor/traceperfetto.cpp src/editor/traceview.cpp src/editor/diagramtab.cpp src/editor/raster.cpp src/editor/diagram.cpp src/editor/flowchart.cpp src/editor/classdiagram.cpp src/editor/sequence.cpp src/editor/pie.cpp src/editor/gantt.cpp src/editor/mindmap.cpp src/editor/wavedrom.cpp src/editor/timingcheck.cpp ${BLIT_DIAGRAM_LANGUAGES} src/editor/markdown.cpp src/editor/look.cpp)
+  target_link_libraries(blit_tracecalls_test PRIVATE blit_core blit_view blit_syntax)
+  add_test(NAME tracecalls COMMAND blit_tracecalls_test)
   # PlantUML, D2 and C4 read into blit's own diagrams: every kind drawn, what isn't named at its line (tests/diagramlang_test.cpp).
   add_executable(blit_diagramlang_test tests/diagramlang_test.cpp src/editor/raster.cpp src/editor/diagram.cpp src/editor/flowchart.cpp src/editor/classdiagram.cpp src/editor/sequence.cpp src/editor/pie.cpp src/editor/gantt.cpp src/editor/mindmap.cpp src/editor/wavedrom.cpp src/editor/timingcheck.cpp ${BLIT_DIAGRAM_LANGUAGES})
   target_link_libraries(blit_diagramlang_test PRIVATE blit_core blit_view blit_syntax)

@@ -1273,6 +1273,7 @@ std::vector<Leaf> leader_tree() {
     cmd("pi", "hot instructions", "Show the profiled function's instructions by cost");
     cmd("pl", "inline labels", "Show or hide inline performance labels");
     cmd("pt", "trace\xE2\x80\xA6", "Open a trace\xE2\x80\xA6");
+    cmd("pq", "calls between modules\xE2\x80\xA6", "Show the trace's calls between modules\xE2\x80\xA6");
     cmd("pM", "trace's GPU memory", "Show the trace's GPU memory");
     cmd("pS", "system calls\xE2\x80\xA6", "Trace a command's system calls\xE2\x80\xA6");
     cmd("pA", "attach: system calls\xE2\x80\xA6", "Trace a running program's system calls\xE2\x80\xA6");
@@ -1395,7 +1396,7 @@ std::vector<Leaf> leader_tree() {
     cmd("um", "run state machine", "Run the state machine");
     cmd("uT", "check timing diagram", "Check the timing diagram");
     cmd("uB", "block canvas", "Open the block canvas");
-    cmd("uP", "save diagram\xE2\x80\xA6", "Save the diagram as a picture\xE2\x80\xA6");
+    cmd("uP", "save diagram\xE2\x80\xA6", "Save the diagram as a picture or text\xE2\x80\xA6");
     cmd("u+", "bigger text", "Make the text bigger");
     cmd("u-", "smaller text", "Make the text smaller");
     cmd("u0", "reset text size", "Reset text size");
