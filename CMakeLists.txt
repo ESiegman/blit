@@ -627,6 +627,11 @@ if(BLIT_DEV)
     target_link_libraries(blit_perfhud_test PRIVATE blit_core)
     add_test(NAME perfstats COMMAND blit_perfhud_test)
   endif()
+  # When frames begin, and how far what moves goes in each, on displays played
+  # at 60, 120 and a varying rate (tests/framepace_test.cpp).
+  add_executable(blit_framepace_test tests/framepace_test.cpp src/editor/framepace.cpp)
+  target_link_libraries(blit_framepace_test PRIVATE blit_core)
+  add_test(NAME framepace COMMAND blit_framepace_test)
   # Firmware libraries: the registries' searches read, the commands that add one (tests/fwlibs_test.cpp).
   add_executable(blit_fwlibs_test tests/fwlibs_test.cpp src/editor/fwlibs.cpp)
   target_link_libraries(blit_fwlibs_test PRIVATE blit_core blit_lsp)
@@ -1415,6 +1420,10 @@ if(BLIT_DEV)
     # closing one destroys it (tests/xwindows.py; skipped with no Xvfb).
     add_test(NAME xwindows COMMAND ${blit_test_home} ${BLIT_PYTHON} ${CMAKE_SOURCE_DIR}/tests/xwindows.py $<TARGET_FILE:blit>)
     set_tests_properties(xwindows PROPERTIES SKIP_RETURN_CODE 77 LABELS drive)
+    # Frames at the rate of displays of 60 and 120 Hz, none when idle
+    # (tests/framerate.py: the same servers).
+    add_test(NAME framerate COMMAND ${blit_test_home} ${BLIT_PYTHON} ${CMAKE_SOURCE_DIR}/tests/framerate.py $<TARGET_FILE:blit>)
+    set_tests_properties(framerate PROPERTIES SKIP_RETURN_CODE 77 LABELS drive)
     blit_drive_test(zoom)
     # Git, end to end, in scratch repositories with a server that is a
     # folder beside them (skipped where there is no git).

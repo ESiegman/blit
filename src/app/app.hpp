@@ -36,6 +36,7 @@
 #include "editor.hpp"
 #include "folds.hpp"
 #include "frame.hpp"
+#include "framepace.hpp"
 #include "font.hpp"
 #include "fsio.hpp"
 #include "githunk.hpp"
@@ -599,6 +600,8 @@ private:
 
     FrameResult frame(FrameStats* st = nullptr);
     void pace();  // holds the next frame back to the display's rate, where the window system does not
+    void motion_step();   // what moves, moved on for the frame begun
+    void motion_note();   // and whether anything still does: what the frames after it are paced for
     void choose_images();  // how many images of the window may be under way, for what is drawn now
     // The GPU's device lost (a reset, a driver after suspend, a compositor
     // restarted) or frames failing one after another: the unsaved text kept
@@ -1610,6 +1613,7 @@ private:
     std::shared_ptr<Fx> fx_;
     bool fx_live_ = true;     // things move; false: they are drawn where they end up (scripted runs)
     bool fx_moving_ = false;  // something is on its way: frames follow one another
+    bool fx_fading_ = false;  // and all of it only fades (nothing changes place): fewer will do
 
     // Modal editing: VimFeature (appvim.hpp) has the keys, the bottom line,
     // the matches lit, :!, the command-line window; App keeps the engine
@@ -3189,14 +3193,11 @@ private:
     int pad_x_ = 0;
 
     bool animating_ = false;
-    u64 last_step_ns_ = 0;
     u64 precise_until_ns_ = 0;
 
-    // Frames are never drawn faster than the display shows them: this is
-    // the display's refresh period, when the last frame began, and whether
-    // the window system held that frame back itself (see frame()).
-    u64 frame_period_ns_ = 0, last_frame_ns_ = 0;
-    bool last_frame_paced_ = true;
+    // Frames are never drawn faster than the display shows them, and what
+    // moves goes a refresh's worth in each (framepace.hpp).
+    FramePacer pacer_;
 
     u64 frames_ = 0;
     bool running_ = true;

@@ -411,6 +411,7 @@ target_sources(blit PRIVATE
   pdftabs.cpp
   pdfwrite.cpp
   perfhud.cpp
+  framepace.cpp
   pgo.cpp
   picturelink.cpp
   picturestore.cpp

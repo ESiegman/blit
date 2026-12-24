@@ -339,7 +339,6 @@ void App::vim_after(u32 result) {
             case VimRequest::kScroll: {
                 const double ch = text_ch();
                 pane_->target_y = std::clamp(static_cast<double>(row_of_line(static_cast<u64>(std::max<i64>(q.n, 0)))) * ch, 0.0, std::max(max_scroll_y(), 0.0));
-                if (!animating_) last_step_ns_ = now_ns() - 8'000'000;
                 animating_ = true;
                 scrolled = true;
                 break;

@@ -405,6 +405,7 @@ the editor (blit), but App: the engines, models and views its features use, the 
 - `fpgaresults.cpp, fpgaresults.hpp`: What an FPGA build came to (native-fpga.md 6.2)
 - `fpgatrenddraw.cpp, fpgatrenddraw.hpp`: An FPGA design's trend by commit (fpgahistory.hpp) as a picture
 - `frame.hpp`: What a frame shows, as the painters fill it in
+- `framepace.cpp, framepace.hpp`: When the window's frames begin, and how far what moves goes in each
 - `fsimage.cpp, fsimage.hpp`: Filesystem images for a board's flash (appfsimage.cpp)
 - `fsm.cpp, fsm.hpp`: A state machine yosys found in a module (its fsm_detect and fsm_extract passes: an $fsm cell in the netlist, netlist.hpp), read back
 - `fwlibs.cpp, fwlibs.hpp`: Firmware libraries and components (appfwlibs.cpp's "Add a library to the project…")

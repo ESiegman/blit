@@ -38,6 +38,9 @@ colours, with:
   or for something to happen);
 - a graph of those frames, a bar each, against the display's budget (a
   line: 6.9 ms at 144 Hz), amber over it and red over twice it;
+- the display's rate as measured, and how many of the last 240 frames
+  drawn while something moved missed their refresh (see
+  [frame pacing](#frame-pacing));
 - each subsystem's share of a frame, its last and its average in ms: the
   input (keys, the mouse, a worker's news), the terminals, the language
   servers, Lua (plugins' timers and events), files and git, the layout,
@@ -58,6 +61,39 @@ are kept, whether the HUD is on or not, for a crash report of blit's own
 (`blit.opt.crash.reports`, [When blit crashes](install.md#when-blit-crashes)): its
 handler writes them with the last frame's time and the memory, each with
 how long before the crash it ran.
+
+### Frame pacing
+
+Frames are timed to the display's refreshes (src/editor/framepace.hpp, which
+is played displays of 60 to 144 Hz and one of a varying rate by
+tests/framepace_test.cpp):
+
+- While something moves (a scroll, the cursor's glide), a frame is drawn for
+  each refresh, and what moves goes a whole refresh's worth in each, however
+  unevenly the main loop wakes.
+- When all that moves is a fade (the scroll thumb going, the pulse on a line
+  jumped to), about 60 frames a second are drawn: every second refresh at
+  120 Hz, every fourth at 240 Hz. A key typed meanwhile does not wait for it.
+- When nothing moves, none are.
+- The rate is the one the system gives until the frames' times on the screen
+  say otherwise: 59.94 Hz, a compositor that shows every other frame, or a
+  display that follows the frames (variable refresh), where the motion goes
+  by the clock instead.
+- On a Mac the window's display link says when the refreshes are. It asks a
+  ProMotion display for its full rate while something moves and for about 60
+  during a fade, and rests otherwise, so that the display can slow down.
+
+The times on the screen come from Metal's presented handlers, from
+VK_KHR_present_wait, or, without that, from when the swapchain has an image
+free again.
+
+`blit --bench pace FILE` scrolls a window for four seconds and prints what
+came of it: `display_hz`, the rate measured; `shown`, the frames whose time
+is known; `dropped`, the refreshes that had no new frame. `--bench idle`
+counts the frames an idle window draws. `tests/framerate.py BLIT --strict
+--seconds 5` runs both at 60 and 120 Hz, in windows of display servers of its
+own (Weston, Xvfb), and fails if one frame is dropped. That is for a machine
+with nothing else to do: as a test in ctest it allows a few.
 
 ## Layout
 

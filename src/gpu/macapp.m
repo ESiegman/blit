@@ -1,6 +1,7 @@
 #import <objc/runtime.h>
 #include <unistd.h>
 #import <AppKit/AppKit.h>
+#import <QuartzCore/QuartzCore.h>
 #import <UserNotifications/UserNotifications.h>
 
 #include "macapp.h"
@@ -336,6 +337,65 @@ void blit_mac_window_edited(void* window, int edited, const char* path) {
         NSURL* url = path && *path ? [NSURL fileURLWithPath:[NSString stringWithUTF8String:path]] : nil;
         if ((url == nil) != (w.representedURL == nil) || (url != nil && ![url isEqual:w.representedURL])) w.representedURL = url;
     }
+}
+
+int blit_mac_display_rates(void* window, unsigned long long* fastest_ns, unsigned long long* slowest_ns) {
+    @autoreleasepool {
+        NSScreen* screen = ((__bridge NSWindow*)window).screen;
+        const NSTimeInterval fastest = screen.minimumRefreshInterval, slowest = screen.maximumRefreshInterval;
+        if (screen == nil || !(fastest > 0)) return 0;
+        *fastest_ns = (unsigned long long)(fastest * 1e9);
+        *slowest_ns = (unsigned long long)((slowest > fastest ? slowest : fastest) * 1e9);
+        return 1;
+    }
+}
+
+// What the display link says at each refresh. It runs in the main run loop,
+// so the main thread alone reads and writes it.
+@interface BlitRefresh : NSObject {
+@public
+    CFTimeInterval at, next;  // (seconds of the clock CLOCK_UPTIME_RAW has in nanoseconds)
+}
+- (void)tick:(CADisplayLink*)link;
+@end
+
+@implementation BlitRefresh
+- (void)tick:(CADisplayLink*)link {
+    at = link.timestamp;
+    next = link.targetTimestamp;
+}
+@end
+
+static BlitRefresh* g_refresh = nil;
+static CADisplayLink* g_link = nil;
+static __weak NSWindow* g_link_window = nil;
+
+void blit_mac_display_run(void* window, double hz) {
+    @autoreleasepool {
+        NSWindow* w = (__bridge NSWindow*)window;
+        if (g_refresh != nil) g_refresh->at = 0;
+        if (w == nil || !(hz > 0)) {
+            g_link.paused = YES;
+            return;
+        }
+        if (g_link == nil || g_link_window != w) {
+            [g_link invalidate];
+            if (g_refresh == nil) g_refresh = [BlitRefresh new];
+            g_link = [w displayLinkWithTarget:g_refresh selector:@selector(tick:)];
+            [g_link addToRunLoop:[NSRunLoop mainRunLoop] forMode:NSRunLoopCommonModes];
+            g_link_window = w;
+        }
+        const float rate = (float)hz;
+        g_link.preferredFrameRateRange = CAFrameRateRangeMake(rate * 2 / 3, rate, rate);
+        g_link.paused = NO;
+    }
+}
+
+int blit_mac_display_refresh(unsigned long long* at_ns, unsigned long long* period_ns) {
+    if (g_refresh == nil || !(g_refresh->at > 0) || !(g_refresh->next > g_refresh->at)) return 0;
+    *at_ns = (unsigned long long)(g_refresh->at * 1e9);
+    *period_ns = (unsigned long long)((g_refresh->next - g_refresh->at) * 1e9);
+    return 1;
 }
 
 // Each of a menu's items (its submenus' too) shown or not as `bits` says

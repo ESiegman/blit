@@ -701,7 +701,8 @@ void App::apply_present_mode() {
         if (!(SDL_GetWindowFlags(win_) & SDL_WINDOW_FULLSCREEN)) mode = Renderer::kImmediate;
 #endif
     }
-    if (!gpu_->set_present_mode(mode)) gpu_->set_present_mode(Renderer::kVsync);
+    if (!gpu_->set_present_mode(mode)) gpu_->set_present_mode(mode = Renderer::kVsync);
+    pacer_.queued(mode == Renderer::kVsync);
 }
 
 // The font the settings ask for, at a given display scale. --font and --size
@@ -2257,7 +2258,6 @@ void App::clamp_scroll() {
     pane_->scroll_y = std::clamp(pane_->scroll_y, 0.0, my);
     pane_->scroll_x = std::clamp(pane_->scroll_x, 0.0, mx);
     if ((pane_->scroll_x != pane_->target_x || pane_->scroll_y != pane_->target_y) && !animating_) {
-        last_step_ns_ = now_ns() - 8'000'000;
         animating_ = true;
     }
 }
@@ -2362,7 +2362,6 @@ void App::scroll_to_cursor(bool jump) {
     if (std::fabs(pane_->target_x - pane_->scroll_x) > 2.0 * view_w)
         pane_->scroll_x = std::max(0.0, pane_->target_x + (pane_->scroll_x < pane_->target_x ? -view_w : view_w));
     if (pane_->scroll_x != pane_->target_x || pane_->scroll_y != pane_->target_y) {
-        if (!animating_) last_step_ns_ = now_ns() - 8'000'000;
         animating_ = true;
     }
     dirty_ = true;
@@ -2734,32 +2733,76 @@ void App::layout_pane(FrameDesc& fd, bool focused) {
 
 // The display's refresh rate decides how often a frame may be drawn.
 void App::update_refresh() {
-    float hz = opt_.fps_cap;
-    if (hz <= 0 && win_) {
-        const SDL_DisplayMode* mode = SDL_GetCurrentDisplayMode(SDL_GetDisplayForWindow(win_));
-        hz = mode && mode->refresh_rate > 0 ? mode->refresh_rate : 60.0f;
-    }
+    u64 fastest = opt_.fps_cap > 0 ? static_cast<u64>(1e9 / static_cast<double>(opt_.fps_cap)) : 0, slowest = 0;
     // (Without a window nothing is shown, and the benchmarks that draw
     // into a texture are there to find out how fast drawing can go.)
-    frame_period_ns_ = hz > 0 ? static_cast<u64>(1e9 / static_cast<double>(hz)) : 0;
+    if (!fastest && win_) {
+#if defined(__APPLE__)
+        if (void* w = SDL_GetPointerProperty(SDL_GetWindowProperties(win_), SDL_PROP_WINDOW_COCOA_WINDOW_POINTER, nullptr)) {
+            unsigned long long f = 0, s = 0;
+            if (blit_mac_display_rates(w, &f, &s)) fastest = f, slowest = s;
+        }
+#endif
+        if (!fastest) {
+            const SDL_DisplayMode* mode = SDL_GetCurrentDisplayMode(SDL_GetDisplayForWindow(win_));
+            fastest = static_cast<u64>(1e9 / (mode && mode->refresh_rate > 0 ? static_cast<double>(mode->refresh_rate) : 60.0));
+        }
+    }
+    pacer_.display(fastest, slowest);
 }
 
 // Never more frames than the display can show. Normally the window system
 // sees to that: asking for the next image to draw into waits for the
-// display. Where it does not (some present modes, some systems), the wait
-// happens here instead. A frame the window system did hold back is not held
-// back a second time, which would only make it late.
+// display. Where it does not (some present modes, some systems), or where
+// fewer frames than it shows will do (a fade), the wait happens here.
 void App::pace() {
-    if (frame_period_ns_ && !last_frame_paced_) {
-        const u64 now = now_ns(), earliest = last_frame_ns_ + frame_period_ns_;
-        // (One sleep, to half a millisecond before: the frame is shown at the
-        // display's next refresh anyway. SDL_DelayPrecise sleeps a
-        // millisecond at a time and spins the end: five wakes a frame, and
-        // a busy CPU, at 160 Hz, for nothing that shows.)
-        constexpr u64 kEarly = 500'000;
-        if (now + kEarly < earliest) SDL_DelayNS(earliest - now - kEarly);
+#if defined(__APPLE__)
+    // The refreshes as the window's display link tells of them, which also
+    // keeps a display whose rate varies at the rate asked for.
+    if (win_ && pacer_.moving() != Motion::kNone) {
+        unsigned long long at = 0, period = 0;
+        if (blit_mac_display_refresh(&at, &period)) pacer_.refresh(at, period);
     }
-    last_frame_ns_ = now_ns();
+#endif
+    for (u64 now = now_ns(), due = pacer_.due(now); due > now + 50'000; now = now_ns(), due = pacer_.due(now)) {
+        // One sleep, or for a fade's longer waits one that input ends (a key
+        // typed as something fades shows as soon as it would without it).
+        // (Not SDL_DelayPrecise, which wakes every millisecond and spins the
+        // end: a busy CPU for nothing that shows.)
+        const u64 left = due - now;
+        if (pacer_.moving() != Motion::kFade || left < 2'000'000) {
+            SDL_DelayNS(left);
+            break;
+        }
+        if (SDL_WaitEventTimeout(nullptr, static_cast<Sint32>(left / 1'000'000))) {
+            const u64 at = now_ns(), soon = pacer_.due(at, true);
+            if (soon > at) SDL_DelayNS(soon - at);
+            break;
+        }
+    }
+    pacer_.begin(now_ns());
+}
+
+void App::motion_step() {
+    if (!animating_ && !fx_moving_) return;
+    const double dt = pacer_.advance(now_ns());
+    if (animating_) step_scroll(dt);
+    if (fx_moving_) step_fx(dt);
+}
+
+void App::motion_note() {
+    const Motion was = pacer_.moving(), now = animating_ || (fx_moving_ && !fx_fading_) ? Motion::kMove : fx_moving_ ? Motion::kFade : Motion::kNone;
+    pacer_.motion(now);
+#if defined(__APPLE__)
+    if (win_ && now != was) {
+        const u64 one = pacer_.fastest_ns();
+        const double fastest = one ? 1e9 / static_cast<double>(one) : 60;
+        const double want = now == Motion::kNone ? 0 : now == Motion::kFade ? fastest / FramePacer::fade_refreshes(one) : fastest;
+        blit_mac_display_run(SDL_GetPointerProperty(SDL_GetWindowProperties(win_), SDL_PROP_WINDOW_COCOA_WINDOW_POINTER, nullptr), want);
+    }
+#else
+    (void)was;
+#endif
 }
 
 // Two images of the window under way, or three. With two, a frame drawn
@@ -2891,7 +2934,11 @@ Renderer::Result App::frame(FrameStats* st) {
         // not at once, which would wait as long again.)
         redraw_ns_ = now_ns() + 100'000'000ull;
     }
-    last_frame_paced_ = st->wait_ns > frame_period_ns_ / 4;
+    if (win_) {
+        pacer_.held(st->wait_ns);
+        if (r == Renderer::kDrawn) pacer_.drawn(gpu_->presented());
+        for (const BlitGpuShown& s : gpu_->shown()) pacer_.shown(s.frame, s.at_ns);
+    }
     pane_->doc->syntax.release();  // the window is up: a big file's full parse may start
     if (lsp_pending_) {  // and so may a language server
         lsp_pending_ = false;
@@ -3910,12 +3957,10 @@ void App::wheel_pane(const SDL_MouseWheelEvent& w) {
         move(pane_->scroll_y, pane_->target_y, -w.y * unit, max_scroll_y());
         move(pane_->scroll_x, pane_->target_x, w.x * unit, max_scroll_x());
         animating_ = pane_->scroll_x != pane_->target_x || pane_->scroll_y != pane_->target_y;
-        if (animating_) last_step_ns_ = now;
     } else {
         pane_->target_y -= w.y * cfg_.scroll_lines * text_ch();
         pane_->target_x += w.x * cfg_.scroll_lines * text_cw();
         clamp_scroll();
-        if (!animating_) last_step_ns_ = now - 8'000'000;
         animating_ = true;
     }
     dirty_ = true;
@@ -4128,14 +4173,7 @@ bool App::loop_once(int block_ms) {
     command_replay();
     open_see();
     layout_debug_follow();  // (a debug session begun or ended: its layout in, or the one before back: appsession.cpp)
-    if (animating_ || fx_moving_) {
-        const u64 now = now_ns();
-        const double dt = std::min(static_cast<double>(now - last_step_ns_) * 1e-9, 0.05);
-        if (animating_) step_scroll(dt);
-        if (fx_moving_) step_fx(dt);
-        last_step_ns_ = now;
-    }
-    if (dirty_ && running_ && win_ && on_screen() && !device_retry_ns_) {
+    if ((dirty_ || animating_ || fx_moving_) && running_ && win_ && on_screen() && !device_retry_ns_) {
         // The wait for the display comes first, and then whatever input
         // came in during it is taken in, so that it is in this frame
         // and not the next one (a key typed while the view glides or
@@ -4156,14 +4194,19 @@ bool App::loop_once(int block_ms) {
         else no_image_ = got;  // (frame() says what is done about it)
         if (!running_) gpu_->release();
     }
+    // (After the wait: what moves is where it should be in this frame, and
+    // a wheel turned meanwhile has it moving in this one already.)
+    motion_step();
     if (dirty_ && running_) {
         const u64 t0 = now_ns();
         frame();
         diag().slow_note("drawing a frame", now_ns() - t0);
         happened = true;
     } else {
+        no_image_ = Renderer::kDrawn;  // (nothing to draw after all)
         gpu_->release();
     }
+    motion_note();
     if (instances().waiting()) instances().check_waits();
     return happened;
 }

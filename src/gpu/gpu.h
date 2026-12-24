@@ -72,6 +72,14 @@ typedef struct BlitGpuDraw {
     uint32_t image;            /* BLIT_PIPE_IMAGE(_SOLID): which picture (blit_gpu_image_add()) */
 } BlitGpuDraw;
 
+/* A frame that reached the screen: which of the first window's (its
+ * blit_gpu_presented() then), and when, on now_ns()'s clock (0: it never
+ * did, a later one took its place). */
+typedef struct BlitGpuShown {
+    uint64_t frame;
+    uint64_t at_ns;
+} BlitGpuShown;
+
 typedef struct BlitGpuTimes {
     uint64_t free_ns;    /* waiting for a frame's memory to be free (the GPU is behind) */
     uint64_t target_ns;  /* waiting for an image of the window to draw into */
@@ -161,6 +169,13 @@ uint32_t* blit_gpu_cells(BlitGpu* g, uint32_t count);
 int blit_gpu_end(BlitGpu* g, const void* uniforms, size_t stride, size_t blocks, const BlitGpuDraw* draws, uint32_t count, BlitGpuTimes* t);
 /* A frame begun and not to be drawn after all. */
 void blit_gpu_cancel(BlitGpu* g);
+
+/* How many frames of the first window have been handed to the display. */
+uint64_t blit_gpu_presented(const BlitGpu* g);
+/* Those that have reached the screen since the last call, up to max of
+ * them, oldest first: how many. Not every frame is heard of: only those
+ * whose showing was waited for (Vulkan), so that its time is known. */
+int blit_gpu_shown(BlitGpu* g, BlitGpuShown* out, int max);
 
 void blit_gpu_wait_idle(BlitGpu* g);
 /* The offscreen target as RGBA bytes (w * h * 4 of them). */

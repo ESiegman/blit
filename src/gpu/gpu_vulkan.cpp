@@ -33,6 +33,7 @@
 #include <vulkan/vulkan.h>
 
 #include <algorithm>
+#include <array>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -150,6 +151,7 @@ struct Target {
     std::vector<VkFramebuffer> framebuffers;
     std::vector<VkSemaphore> drawn;  // per image: signalled when it is drawn, waited for by its present
     std::vector<uint8_t> shown;      // per image: drawn and presented before, on this swapchain
+    std::vector<uint64_t> holds;     // per image: the frame last drawn into it (of `presented`; 0: none)
     int sc_w = 0, sc_h = 0;
     // The size it was made for (the window's, in pixels), which the surface
     // may have clamped to sc_w, sc_h: made again only when this changes, or
@@ -161,6 +163,9 @@ struct Target {
     VkPresentModeKHR present = VK_PRESENT_MODE_FIFO_KHR;
     std::vector<VkPresentModeKHR> modes;  // what the surface offers
     uint64_t present_id = 0;          // the last frame presented, on this swapchain
+    uint64_t presented = 0;           // and on all it has had
+    std::array<BlitGpuShown, 16> seen{};  // the last frames known to have reached the screen
+    uint64_t seen_count = 0, seen_taken = 0;
     // An image acquired for a frame that was not drawn after all: the next
     // frame draws into it (Vulkan has no giving one back).
     bool held = false;
@@ -666,6 +671,7 @@ int swapchain_make(BlitGpu* g, int want_w, int want_h) {
             break;
         }
     si.presentMode = std::find(g->t->modes.begin(), g->t->modes.end(), g->present) != g->t->modes.end() ? g->present : VK_PRESENT_MODE_FIFO_KHR;
+    g->t->present = si.presentMode;
     si.clipped = VK_TRUE;
     si.oldSwapchain = g->t->swapchain;
     VkSwapchainKHR made = VK_NULL_HANDLE;
@@ -683,6 +689,7 @@ int swapchain_make(BlitGpu* g, int want_w, int want_h) {
     g->t->images.resize(n);
     vkGetSwapchainImagesKHR(g->dev, made, &n, g->t->images.data());
     g->t->shown.assign(n, 0);
+    g->t->holds.assign(n, 0);
     for (VkImage img : g->t->images) {
         VkImageViewCreateInfo vi{VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO};
         vi.image = img;
@@ -706,6 +713,14 @@ int swapchain_make(BlitGpu* g, int want_w, int want_h) {
     g->t->sc_h = static_cast<int>(extent.height);
     g->t->stale = false;
     return 1;
+}
+
+// A frame of a window's found to be on the screen, waited for since `asked`:
+// up as the wait ended, if there was one (else some time before, which
+// nobody knows, and it is not noted).
+void seen(Target* t, uint64_t frame, uint64_t asked) {
+    const uint64_t now = now_ns();
+    if (now - asked > 100'000) t->seen[t->seen_count++ % t->seen.size()] = {frame, now};
 }
 
 // shown: a window's image that has been presented before, which is drawn
@@ -1779,6 +1794,16 @@ void blit_gpu_atlas_rows(BlitGpu* g, const uint8_t* pixels, int y0, int y1) {
     g->atlas_y1 = y1;
 }
 
+uint64_t blit_gpu_presented(const BlitGpu* g) { return g->targets[0]->presented; }
+
+int blit_gpu_shown(BlitGpu* g, BlitGpuShown* out, int max) {
+    Target& t = *g->targets[0];
+    t.seen_taken = std::max(t.seen_taken, t.seen_count > t.seen.size() ? t.seen_count - t.seen.size() : 0);
+    int n = 0;
+    for (; n < max && t.seen_taken < t.seen_count; ++n) out[n] = t.seen[t.seen_taken++ % t.seen.size()];
+    return n;
+}
+
 int blit_gpu_begin(BlitGpu* g, int want_w, int want_h, int* w, int* h, BlitGpuTimes* t) {
     if (g->begun) blit_gpu_cancel(g);
     if (g->lost) return BLIT_FRAME_LOST;
@@ -1816,8 +1841,10 @@ int blit_gpu_begin(BlitGpu* g, int want_w, int want_h, int* w, int* h, BlitGpuTi
             // before this one has reached the screen (a window left hidden
             // never shows it, hence the limit on the wait).
             const uint64_t ahead = static_cast<uint64_t>(g->max_images - 1);
-            if (g->present_wait && g->t->present_id >= ahead)
-                g->wait_for_present(g->dev, g->t->swapchain, g->t->present_id + 1 - ahead, 100'000'000);
+            if (g->present_wait && g->t->present_id >= ahead &&
+                g->wait_for_present(g->dev, g->t->swapchain, g->t->present_id + 1 - ahead, 100'000'000) == VK_SUCCESS)
+                seen(g->t, g->t->presented + 1 - ahead, t1);
+            const uint64_t asked = now_ns();
             VkSemaphore sem = semaphore(g);
             VkResult r = vkAcquireNextImageKHR(g->dev, g->t->swapchain, kAcquireWaitNs, sem, VK_NULL_HANDLE, &g->index);
             if (r == VK_ERROR_OUT_OF_DATE_KHR && swapchain_make(g, want_w, want_h) > 0)
@@ -1831,6 +1858,9 @@ int blit_gpu_begin(BlitGpu* g, int want_w, int want_h, int* w, int* h, BlitGpuTi
                 return r == VK_TIMEOUT || r == VK_NOT_READY || r == VK_ERROR_OUT_OF_DATE_KHR ? BLIT_FRAME_SKIPPED : BLIT_FRAME_FAILED;
             }
             f.acquired = sem;
+            // (Without present waits: an image had to be waited for, and is
+            // free once the frame after the one it held is up.)
+            if (!g->present_wait && g->t->present == VK_PRESENT_MODE_FIFO_KHR && g->t->holds[g->index]) seen(g->t, g->t->holds[g->index] + 1, asked);
         }
         t2 = now_ns();
         g->acquired = true;
@@ -2009,7 +2039,7 @@ int blit_gpu_end(BlitGpu* g, const void* uniforms, size_t stride, size_t blocks,
         pi.pSwapchains = &g->t->swapchain;
         pi.pImageIndices = &g->index;
         const VkResult shown = vkQueuePresentKHR(g->queue, &pi);
-        if (shown == VK_SUCCESS || shown == VK_SUBOPTIMAL_KHR) g->t->present_id = id, g->t->shown[g->index] = 1;
+        if (shown == VK_SUCCESS || shown == VK_SUBOPTIMAL_KHR) g->t->present_id = id, g->t->shown[g->index] = 1, g->t->holds[g->index] = ++g->t->presented;
         if (shown != VK_SUCCESS) g->t->stale = true;  // (out of date, or no longer the best fit: made again before the next frame)
         gone(g, shown);  // (or the device or the window's surface is gone: the next frame says so)
     }
