@@ -9,6 +9,7 @@
 // (blit.notify among them), to stderr, each as "blit: ...". No
 // script.timeout_ms here: a script runs as long as it needs.
 #include "applua.hpp"
+#include "luaapi.hpp"
 
 #include <cstdlib>
 #include <string>
@@ -23,7 +24,7 @@ namespace {
 // test it named, apart (pcall), with its describe blocks' before_each and
 // after_each. A line per test; a summary; true when none failed.
 constexpr const char* kTestRunner = R"LUA(
-local files = ...
+local files, ui = ...
 local passed, failed, skipped = 0, 0, 0
 local unpack = table.unpack
 
@@ -67,6 +68,7 @@ local function api(env, tests)
     tests[#tests + 1] = {name = full, fn = fn, before = {unpack(befores)}, after = {unpack(afters)}}
   end
   env.test, env.it = add, add
+  env.ui = ui  -- (its picker, panels and snippets tried: luaapi_test.cpp)
   env.describe = function(name, fn)
     local nb, na = #befores, #afters
     names[#names + 1] = name
@@ -272,7 +274,8 @@ int App::run_headless() {
             lua_pushlstring(L, files[i].data(), files[i].size());
             lua_rawseti(L, -2, static_cast<lua_Integer>(i + 1));
         }
-        const bool ran = script_call(1, 1, "blit --lua-test");
+        ScriptApi::push_test_ui(L);
+        const bool ran = script_call(2, 1, "blit --lua-test");
         const bool all = ran && lua_toboolean(L, -1);
         if (ran) lua_pop(L, 1);
         std::fflush(stdout);

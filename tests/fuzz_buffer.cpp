@@ -378,6 +378,21 @@ void snippets_test() {
     Snippet body = parse_snippet("if (${1:x}) {\n\t$0\n}");
     indent_snippet(body, "    ", "  ");
     check(body.text == "if (x) {\n      \n    }" && spans(body, 0) == "4-5" && spans(body, 1) == "15-15", "snippet: indented as the line is, a tab one level");
+    check(body.ends && !vars.ends, "snippet: whether it says where it ends");
+
+    // Its stops in the text, side by side: what is typed at an edge is the
+    // one's being filled in, and an empty one there keeps its side of it.
+    Editor e;
+    e.insert("ab");
+    e.spans = {{0, 1, false}, {1, 1, false}, {1, 2, true}};
+    e.move_to(1, false);
+    e.insert("xy");
+    const auto at = [&](size_t i) { return std::to_string(e.spans[i].a) + "-" + std::to_string(e.spans[i].b); };
+    check(at(0) == "0-1" && at(1) == "1-1" && at(2) == "1-4", "spans: typed at the start of the one being filled in");
+    e.spans = {{0, 1, true}, {1, 1, false}, {1, 4, false}};
+    e.move_to(1, false);
+    e.insert("z");
+    check(at(0) == "0-2" && at(1) == "2-2" && at(2) == "2-5", "spans: typed at the end of the one being filled in");
 }
 
 // A file's assembly read: GCC's for x86 (comments after '#', .loc lines,

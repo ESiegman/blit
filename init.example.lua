@@ -189,6 +189,8 @@
 -- Tab after the trigger puts one in; Tab goes on through its stops.
 -- blit.snippet("fn", "int ${1:name}(${2:void})\n{\n\t$0\n}", {lang = "cpp", desc = "a function"})
 -- blit.snippet("todo", "// TODO($TM_FILENAME_BASE): $0")
+-- fill: a stop worked out by a function from the ones before it (docs/plugins.md, "Snippets that Lua fills in").
+-- blit.snippet("get", "int ${1:x}() const { return ${2:x_}; }", {lang = "cpp", fill = {[2] = function(c) return c.plain(c.stops[1] .. "_") end}})
 -- And after an expression and a dot: `a + b.twice` (docs/code.md, "Postfix templates").
 -- blit.postfix("twice", "2 * $OPERAND", {lang = "cpp", desc = "doubled"})
 

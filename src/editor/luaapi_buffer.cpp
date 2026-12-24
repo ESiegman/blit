@@ -309,72 +309,83 @@ struct ScriptApi::Area<BufferLua> : ScriptApi {
     }
 
     // ------------------------------------------------ plots
-    // The buffer at -1, or {start =, step =}, as a column (popped); false once fail() has said why.
-    static bool column(lua_State* L, const std::string& name, bool even_too, std::vector<NumColumn>* cols) {
-        NumColumn c;
-        c.name = name;
-        if (const LuaBuf* b = buf_at(L, -1)) {
-            c.span = b->span();
-        } else if (even_too && lua_istable(L, -1)) {
-            c.even = true;
-            c.name = field_str(L, -1, "name", name.c_str());
-            for (const auto& [key, to] : {std::pair{"start", &c.start}, {"step", &c.step}}) {
-                const int type = field(L, -1, key);
-                if (type == LUA_TNUMBER) *to = lua_tonumber(L, -1);
-                else if (type != LUA_TNIL) return fail("blit.plot: x's %s is a number", key), false;
-                lua_pop(L, 1);
-            }
-        } else {
-            return fail("blit.plot: %s is a %s, and a buffer is wanted (blit.buffer.new(\"f64\", {numbers}))", name.c_str(), luaL_typename(L, -1)), false;
-        }
-        lua_pop(L, 1);
-        cols->push_back(std::move(c));
-        return true;
-    }
 
     static int plot_it(lua_State* L) {
         App& a = app(L);
         if (!a.font_) return fail("blit.plot: not before the window is there (from VimEnter, a command or a key)");
+        NumPlot p;
         const bool one = buf_at(L, 1) != nullptr;
-        if (!one && !lua_istable(L, 1)) return fail("blit.plot: a buffer, or {{\"name\", buffer}, ..., x =, title =} is wanted");
-        if (one && !lua_isnoneornil(L, 2) && !lua_istable(L, 2)) return fail("blit.plot: the options are a table");
-        const int opts = one ? 2 : 1;
-        std::vector<NumColumn> cols;
-        i64 x = -1;
-        if (lua_istable(L, opts)) {
-            if (field(L, opts, "x") != LUA_TNIL) {
-                if (!column(L, "x", true, &cols)) return -1;
-                x = 0;
-            } else {
-                lua_pop(L, 1);
-            }
-        }
-        if (one) {
-            lua_pushvalue(L, 1);
-            if (!column(L, "value", false, &cols)) return -1;
-        } else {
-            const i64 n = static_cast<i64>(lua_rawlen(L, 1));
-            if (n < 1 || n > kMostSeries) return fail("blit.plot: from 1 to %d series are wanted, and there are %lld", static_cast<int>(kMostSeries), static_cast<long long>(n));
-            for (i64 k = 1; k <= n; ++k) {
-                std::string name = n == 1 ? "value" : "series " + std::to_string(k);
-                lua_rawgeti(L, 1, k);
-                if (lua_istable(L, -1)) {
-                    lua_rawgeti(L, -1, 1);
-                    if (is_str(L, -1)) name = std::string(str_at(L, -1));
-                    lua_pop(L, 1);
-                    lua_rawgeti(L, -1, 2);
-                    lua_remove(L, -2);
-                }
-                if (!column(L, name, false, &cols)) return -1;
-            }
-        }
-        const i64 in_doc = field_int(L, opts, "doc", 0);
-        const u64 id = a.tables().plot_numbers(field_str(L, opts, "title", "plot"), std::make_unique<NumTable>(std::move(cols)), x, field_bool(L, opts, "markers", false), static_cast<u64>(std::max<i64>(0, in_doc)));
+        if (!num_plot_at(L, 1, one ? 2 : 0, "blit.plot", &p)) return -1;
+        const i64 in_doc = field_int(L, one ? 2 : 1, "doc", 0);
+        const u64 id = a.tables().plot_numbers(p.title.empty() ? "plot" : p.title, std::make_unique<NumTable>(std::move(p.cols)), p.x ? 0 : -1, p.markers, static_cast<u64>(std::max<i64>(0, in_doc)));
         if (id != static_cast<u64>(in_doc)) ui(L).docs.emplace_back(id, owner(L));
         lua_pushinteger(L, static_cast<lua_Integer>(id));
         return 1;
     }
 };
+
+// A plot's series as Lua gives them (luabuffer.hpp).
+namespace {
+// The buffer on the stack (taken off it), or evenly spaced numbers ({start =, step =}, `even_too`), a column more.
+bool plot_column(lua_State* L, const char* what, const std::string& name, bool even_too, std::vector<NumColumn>* cols) {
+    NumColumn c;
+    c.name = name;
+    if (const LuaBuf* b = buf_at(L, -1)) {
+        c.span = b->span();
+    } else if (even_too && lua_istable(L, -1)) {
+        c.even = true;
+        c.name = field_str(L, -1, "name", name.c_str());
+        for (const auto& [key, to] : {std::pair{"start", &c.start}, {"step", &c.step}}) {
+            const int type = field(L, -1, key);
+            if (type == LUA_TNUMBER) *to = lua_tonumber(L, -1);
+            else if (type != LUA_TNIL) return fail("%s: x's %s is a number", what, key), false;
+            lua_pop(L, 1);
+        }
+    } else {
+        return fail("%s: %s is a %s, and a buffer is wanted (blit.buffer.new(\"f64\", {numbers}))", what, name.c_str(), luaL_typename(L, -1)), false;
+    }
+    lua_pop(L, 1);
+    cols->push_back(std::move(c));
+    return true;
+}
+}  // namespace
+
+bool script::num_plot_at(lua_State* L, int i, int opts, const char* what, NumPlot* out) {
+    i = lua_absindex(L, i);
+    const bool one = buf_at(L, i) != nullptr;
+    if (!one && !lua_istable(L, i)) return fail("%s: a buffer, or {{\"name\", buffer}, ..., x =, title =} is wanted", what), false;
+    if (one && opts && !lua_isnoneornil(L, opts) && !lua_istable(L, opts)) return fail("%s: the options are a table", what), false;
+    if (!one) opts = i;
+    if (opts && lua_istable(L, opts)) {
+        out->title = field_str(L, opts, "title");
+        out->markers = field_bool(L, opts, "markers", false);
+        if (field(L, opts, "x") != LUA_TNIL) {
+            if (!plot_column(L, what, "x", true, &out->cols)) return false;
+            out->x = true;
+        } else {
+            lua_pop(L, 1);
+        }
+    }
+    if (one) {
+        lua_pushvalue(L, i);
+        return plot_column(L, what, "value", false, &out->cols);
+    }
+    const i64 n = static_cast<i64>(lua_rawlen(L, i));
+    if (n < 1 || n > kMostSeries) return fail("%s: from 1 to %d series are wanted, and there are %lld", what, static_cast<int>(kMostSeries), static_cast<long long>(n)), false;
+    for (i64 k = 1; k <= n; ++k) {
+        std::string name = n == 1 ? "value" : "series " + std::to_string(k);
+        lua_rawgeti(L, i, k);
+        if (lua_istable(L, -1)) {
+            lua_rawgeti(L, -1, 1);
+            if (is_str(L, -1)) name = std::string(str_at(L, -1));
+            lua_pop(L, 1);
+            lua_rawgeti(L, -1, 2);
+            lua_remove(L, -2);
+        }
+        if (!plot_column(L, what, name, false, &out->cols)) return false;
+    }
+    return true;
+}
 
 namespace {
 using Api = ScriptApi::Area<BufferLua>;
