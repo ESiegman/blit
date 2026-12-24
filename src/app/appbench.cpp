@@ -106,6 +106,7 @@
 #include "appcite.hpp"
 #include "appexport.hpp"
 #include "appnotelinks.hpp"
+#include "appnotelive.hpp"
 #include "apppicturelink.hpp"
 #include "appmessages.hpp"
 #include "appnotes.hpp"
@@ -2398,6 +2399,13 @@ void App::run_script_items(std::string_view& rest, bool inside) {
             markdown().open();
         } else if (verb == "mdwait") {  // every preview drawn as its text is now (they are drawn on a thread)
             markdown().wait();
+        } else if (verb == "notelivedump") {  // the note in front as it is shown while it is edited, once all of it is drawn: each line "N+ROWS: text" ("= text": as it is written), then the cursor's row and column, and the rows of it all
+            frame();
+            markdown().wait();
+            frame();
+            const Wrap* const w = wrap_on();
+            std::fprintf(stderr, "%s", w ? note_live().dump(pane_->id, *w).c_str() : "off\n");
+            std::fprintf(stderr, "cursor %llu@%u of %llu\n", static_cast<unsigned long long>(pane_->cur_row + 1), pane_->cur_x, static_cast<unsigned long long>(view_line_count()));
         } else if (verb == "mddump") {  // the preview's rows, as text
             std::fputs(markdown().dump().c_str(), stderr);
         } else if (verb == "mdinks") {  // and each of their runs in its colour
@@ -2434,8 +2442,11 @@ void App::run_script_items(std::string_view& rest, bool inside) {
             const int col = bar2 == std::string::npos ? 0 : std::max(1, std::atoi(arg.c_str() + bar2 + 1)) - 1;
             e.type = SDL_EVENT_DROP_FILE;
             e.drop.data = file.c_str();
-            e.drop.x = static_cast<float>((pane_->text_x + (col + 0.2) * text_cw()) / density_);
-            e.drop.y = static_cast<float>((pane_->text_y + (line + 0.5) * text_ch() - pane_->scroll_y) / density_);
+            u64 row = 0;
+            u32 cell = 0;
+            shown_at(*pane_, static_cast<u64>(line), static_cast<u32>(col), &row, &cell);
+            e.drop.x = static_cast<float>((pane_->text_x + (cell + 0.2) * text_cw()) / density_);
+            e.drop.y = static_cast<float>((pane_->text_y + (static_cast<double>(row) + 0.5) * text_ch() - pane_->scroll_y) / density_);
             handle(e);
         } else if (verb == "viewwait") {  // viewwait:TEXT, the tab in front has TEXT in it (10 s at most)
             if (!settle_until([&] { return pane_->doc->ed.buf.text(0, pane_->doc->ed.buf.size()).find(arg) != std::string::npos; }, 10'000)) std::fprintf(stderr, "viewwait: no \"%s\"\n", arg.c_str());

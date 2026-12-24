@@ -177,8 +177,10 @@ std::string NotesFeature::ticked_text(const NoteTick& tick, const std::string& t
     return "Done: again on " + note_day_text(tick.again, today) + (tick.streak > 0 ? ", " + std::to_string(tick.streak) + " in a row" : "");
 }
 
-void NotesFeature::tick_here() {
-    const std::optional<NoteTask> t = note_task_on(docs_.front_text(), static_cast<u32>(docs_.front_cursor_line()));
+void NotesFeature::tick_here() { tick(static_cast<u32>(docs_.front_cursor_line())); }
+
+void NotesFeature::tick(u32 line) {
+    const std::optional<NoteTask> t = note_task_on(docs_.front_text(), line);
     Doc* const d = docs_.front_doc();
     if (!t || !d || (!note_file(docs_.front_path()) && docs_.front_language() != "markdown")) return status_.notify("There is no task on this line: \"- [ ] what to do\" is one", 1);
     const std::string today = note_today();
