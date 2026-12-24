@@ -154,6 +154,8 @@ class IrGraphFeature;
 class MemmapFeature;
 class HandoffFeature;
 class PassesFeature;
+class ExpandFeature;
+class ConceptFeature;
 class SigSyncFeature;
 class SqlFeature;
 class EditorConfigFeature;
@@ -2062,6 +2064,8 @@ private:
     MemmapFeature& memory_maps();
     HandoffFeature& handoffs();
     PassesFeature& passes();
+    ExpandFeature& expander();
+    ConceptFeature& concept_failures();
     SigSyncFeature& signatures();
     SqlFeature& sql();            // (appsql.hpp: .sql files run on their databases, checked and completed)
     EditorConfigFeature& editorconfig();

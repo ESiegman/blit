@@ -23,12 +23,14 @@ add_executable(blit
   appbuild.cpp
   appbusregs.cpp
   appcheckpoint.cpp
+  appconcept.cpp
   appcosim.cpp
   appcallorder.cpp
   appcan.cpp
   appcanreplay.cpp
   appcapture.cpp
   appbram.cpp
+  appexpand.cpp
   appflashlayout.cpp
   appchip.cpp
   appci.cpp

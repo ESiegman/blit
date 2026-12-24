@@ -1,0 +1,46 @@
+shapes.cpp:62:15: error: static assertion failed
+shapes.cpp:62:15: note: because 'Big' does not satisfy 'Quiet'
+shapes.cpp:46:19: note: because 'a.swap(a)' may throw an exception
+shapes.cpp:63:15: error: static assertion failed
+shapes.cpp:63:15: note: because 'Calm' does not satisfy 'Quiet'
+shapes.cpp:47:33: note: because 'sizeof(Calm) < 8' (16 < 8) evaluated to false
+shapes.cpp:47:50: note: and 'Same<Calm, int>' evaluated to false
+shapes.cpp:8:16: note: because 'same<Calm, int>' evaluated to false
+shapes.cpp:70:5: error: no matching function for call to 'draw'
+shapes.cpp:37:6: note: candidate template ignored: constraints not satisfied [with T = Text]
+shapes.cpp:36:14: note: because 'Text' does not satisfy 'Shape'
+shapes.cpp:24:29: note: because 'Text' does not satisfy 'HasArea'
+shapes.cpp:15:21: note: because 'const char *' does not satisfy 'Number'
+shapes.cpp:11:18: note: because 'Same<const char *, int>' evaluated to false
+shapes.cpp:8:16: note: because 'same<const char *, int>' evaluated to false
+shapes.cpp:11:34: note: and 'Same<const char *, float>' evaluated to false
+shapes.cpp:8:16: note: because 'same<const char *, float>' evaluated to false
+shapes.cpp:11:52: note: and 'Same<const char *, double>' evaluated to false
+shapes.cpp:8:16: note: because 'same<const char *, double>' evaluated to false
+shapes.cpp:71:5: error: no matching function for call to 'draw'
+shapes.cpp:37:6: note: candidate template ignored: constraints not satisfied [with T = Big]
+shapes.cpp:36:14: note: because 'Big' does not satisfy 'Shape'
+shapes.cpp:24:17: note: because 'Big' does not satisfy 'Small'
+shapes.cpp:21:17: note: because 'sizeof(Big) <= 16' (64 <= 16) evaluated to false
+shapes.cpp:72:5: error: constraints not satisfied for class template 'Canvas' [with T = int]
+shapes.cpp:39:11: note: because 'int' does not satisfy 'Shape'
+shapes.cpp:24:29: note: because 'int' does not satisfy 'HasArea'
+shapes.cpp:15:8: note: because 't.area()' would be invalid: member reference base type 'const int' is not a structure or union
+shapes.cpp:73:17: error: invalid reference to function 'twice': constraints not satisfied
+shapes.cpp:55:27: note: because 'Text' does not satisfy 'Quiet'
+shapes.cpp:46:9: note: because 'a.swap(a)' would be invalid: no member named 'swap' in 'Text'
+shapes.cpp:74:17: error: no matching member function for call to 'add'
+shapes.cpp:56:10: note: candidate template ignored: constraints not satisfied [with n:auto = const char *]
+shapes.cpp:56:14: note: because 'const char *' does not satisfy 'Number'
+shapes.cpp:11:18: note: because 'Same<const char *, int>' evaluated to false
+shapes.cpp:8:16: note: because 'same<const char *, int>' evaluated to false
+shapes.cpp:11:34: note: and 'Same<const char *, float>' evaluated to false
+shapes.cpp:8:16: note: because 'same<const char *, float>' evaluated to false
+shapes.cpp:11:52: note: and 'Same<const char *, double>' evaluated to false
+shapes.cpp:8:16: note: because 'same<const char *, double>' evaluated to false
+shapes.cpp:75:5: error: no matching function for call to 'all'
+shapes.cpp:67:6: note: candidate template ignored: constraints not satisfied [with T = <int, long>]
+shapes.cpp:66:14: note: because 'AllSame<int, int, long>' evaluated to false
+shapes.cpp:51:20: note: because 'Same<int, long>' evaluated to false
+shapes.cpp:8:16: note: because 'same<int, long>' evaluated to false
+shapes.cpp:76:9: error: cannot initialize a variable of type 'int' with an lvalue of type 'const char[14]'

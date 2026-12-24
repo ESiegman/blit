@@ -12,6 +12,11 @@ target_sources(blit PRIVATE
   bibtex.cpp
   boardcmd.cpp
   boardsketch.cpp
+  conceptfail.cpp
+  cxxexpand.cpp
+  cxxexpandclang.cpp
+  cxxexpandgcc.cpp
+  cxxshape.cpp
   dumpplace.cpp
   cmdbench.cpp
   cmdbenchrun.cpp

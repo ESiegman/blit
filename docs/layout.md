@@ -275,6 +275,7 @@ the editor (blit), but App: the engines, models and views its features use, the 
 - `compdefsask.cpp, compdefsask.hpp`: What is asked of compiler definition files (compdefs.hpp) from a place in one, or in the code generated from it
 - `compiledb.cpp, compiledb.hpp`: A compile database made as clangd takes it (appcmake.cpp gives clangd the copy)
 - `compute.cpp, compute.hpp`: The Compute tab: a rocprof-compute analysis database (`rocprof-compute analyze --output-format db`, its tables prefixed compute_) shown as rocprof-compute's...
+- `conceptfail.cpp, conceptfail.hpp`: Why a constraint failed, as a tree of its parts.
 - `configsync.cpp, configsync.hpp`: Whether blit's own configuration is committed and pushed, where it is kept in a git repository (dotfiles)
 - `conread.cpp`: Constraint files read into what constraints.hpp keeps
 - `constraints.cpp, constraints.hpp`: An FPGA design's constraints, linked to what they are of
@@ -286,6 +287,10 @@ the editor (blit), but App: the engines, models and views its features use, the 
 - `covlines.cpp, covlines.hpp`: Which lines of an HDL design ran, as the simulators' coverage says it
 - `coz.cpp, coz.hpp`: Causal profiles (Coz, Curtsinger and Berger, SOSP 2015)
 - `crash.cpp, crash.hpp`: blit's own crashes, kept where only this machine has them (crash.reports, off unless turned on)
+- `cxxexpand.cpp, cxxexpand.hpp`: C++ written out plainly
+- `cxxexpandclang.cpp`: What Clang makes of C++ (cxxexpand.hpp's reader)
+- `cxxexpandgcc.cpp`: What GCC makes of C++ (cxxexpand.hpp's reader)
+- `cxxshape.cpp, cxxshape.hpp`: C++ by its words and brackets alone, with no compiler
 - `cython.cpp, cython.hpp`: Cython's annotation (cython -a)
 - `d2.cpp, d2.hpp`: D2's text as a tree of maps (d2parse.cpp), which d2.cpp makes the diagram of
 - `d2parse.cpp`: D2's text read into its maps (d2.hpp).
@@ -396,9 +401,9 @@ the editor (blit), but App: the engines, models and views its features use, the 
 - `instancefront.cpp`: The window of the blit that took what this one handed over, brought to the front (instance.hpp).
 - `instrument.cpp, instrument.hpp`: What blit knows of each make of bench instrument
 - `ir.cpp, ir.hpp`: Compilers' intermediate representations, behind one interface
-- `irclangast.cpp`: Clang's syntax tree (ir.hpp's adapter)
+- `irclangast.cpp, irclangast.hpp`: Clang's syntax tree as it writes it (-Xclang -ast-dump), read into nodes
 - `ircompilers.cpp, ircompilers.hpp`: GCC and Clang as makers of IRs and syntax trees, for the adapters of what each writes (irgimple.cpp, irrtl.cpp and irgcctree.cpp; irllvm.cpp, irmlir.cpp and...
-- `irgcctree.cpp`: GCC's syntax tree (ir.hpp's adapter)
+- `irgcctree.cpp, irgcctree.hpp`: GCC's syntax tree as it writes it (-fdump-tree-original-lineno), read into nodes
 - `irgimple.cpp`: GIMPLE (ir.hpp's adapter)
 - `irgraph.cpp, irgraph.hpp`: A compiler's IR drawn (appirgraph.cpp shows it, in a diagram tab)
 - `irllvm.cpp`: LLVM IR (ir.hpp's adapter)
@@ -772,6 +777,7 @@ the editor (blit): App and its features (app*.cpp, one file per feature), and ma
 - `appcommands_tests.cpp`: The tests' and the profiler's commands, and their side panel tabs.
 - `appcompare.cpp, appcompare.hpp`: "Compare two folders…" and git difftool -d's two folders
 - `appcompdefs.cpp, appcompdefs.hpp`: Compiler definition files (compdefsask.hpp)
+- `appconcept.cpp, appconcept.hpp`: "Show why a concept or requires failed" (appconcept.cpp)
 - `appconfigsync.cpp, appconfigsync.hpp`: Whether blit's configuration is committed and pushed, in the status bar (appconfigsync.cpp; git.config_status)
 - `appcontainer.cpp, appcontainer.hpp`: "Open in the dev container" and "Rebuild the dev container" (appcontainer.cpp)
 - `appcontainers.cpp, appcontainers.hpp`: "Show the containers" (appcontainers.cpp)
@@ -810,6 +816,7 @@ the editor (blit): App and its features (app*.cpp, one file per feature), and ma
 - `appencoding.cpp, appencoding.hpp`: The encoding a file is in
 - `appesp.cpp, appesp.hpp`: ESP-IDF's partition table and NVS (appesp.cpp), filesystem images built, flashed, unpacked and listed (appfsimage.cpp), and secure boot and flash encryption...
 - `appexits.cpp, appexits.hpp`: The exits of the function at the cursor lit (appexits.cpp)
+- `appexpand.cpp, appexpand.hpp`: "Show the C++ written out plainly beside the file" (appexpand.cpp)
 - `appexport.cpp, appexport.hpp`: "Export to PDF…" (appexport.cpp, over docpdf.hpp)
 - `appfiletx.cpp`: Changes to many files at once, as transactions (FilesUndo, filetx.hpp)
 - `appfind.cpp, appfind.hpp`: Finding in the file in front and Search in files (appfindfile.cpp)

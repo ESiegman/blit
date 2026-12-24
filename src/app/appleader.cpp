@@ -502,6 +502,9 @@ std::vector<Leaf> leader_tree() {
     cmd("Ca", "add #include", "Add the missing #include");
     cmd("Cu", "remove unused #includes", "Remove the unused #includes");
     cmd("Co", "overload candidates", "Show the overload's candidates");
+    cmd("CW", "written out plainly", "Show the C++ written out plainly beside the file");
+    cmd("Cj", "\xE2\x80\xA6by another compiler", "Write the C++ out as another compiler reads it");
+    cmd("Cy", "why a concept failed", "Show why a concept or requires failed");
     cmd("Cf", "compiler's fix", "Apply the compiler's fix");
     cmd("Cr", "raw output line", "Show the problem's line in the build output");
     cmd("Cx", "compilers' asm\xE2\x80\xA6", "Compare compilers' assembly\xE2\x80\xA6");

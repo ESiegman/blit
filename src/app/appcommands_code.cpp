@@ -16,6 +16,8 @@
 #include "apparch.hpp"
 #include "appasm.hpp"
 #include "apppasses.hpp"
+#include "appexpand.hpp"
+#include "appconcept.hpp"
 #include "appclang.hpp"
 #include "appcmake.hpp"
 #include "appcompdefs.hpp"
@@ -125,6 +127,13 @@ BLIT_COMMANDS(Cpp, 710) {
     cmds.own("Show the compiler's IR beside the file\xE2\x80\xA6", {}, [this] { assembly().ir_open(); });
     cmds.own("Show the source, its IR and its assembly side by side", {}, [this] { assembly().panes_open(); });
     cmds.own("Show the compiler's syntax tree beside the file\xE2\x80\xA6", {}, [this] { assembly().ir_open(true); });
+    cmds.own("Show the C++ written out plainly beside the file", {}, [this] {
+        expander().open([this](const std::string& path, auto then) { assembly().compile_command(path, std::move(then)); });
+    });
+    cmds.own("Write the C++ out as another compiler reads it", {}, [this] { expander().other(); });
+    cmds.own("Show why a concept or requires failed", {}, [this] {
+        concept_failures().open([this](const std::string& path, auto then) { assembly().compile_command(path, std::move(then)); });
+    });
     cmds.own("Step through the compiler's passes\xE2\x80\xA6", {}, [this] {
         passes().open([this](const std::string& path, auto then) { assembly().compile_command(path, std::move(then)); });
     });
