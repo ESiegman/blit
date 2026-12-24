@@ -52,7 +52,7 @@ def test_a_script(t):
     c = t.write("p/Shape.m", "classdef Shape\nend\n")
     t.check("a class is not run", shown(t, "open:%s;%s;projdump" % (c, SHOW)), ["off"])
     t.init(INIT.replace("modal = false", "modal = true"))
-    t.check("the menu's keys", shown(t, "open:%s;frame;text:\\;frame;text:m;frame;text:v;frame;projdump" % g), ["1: a=2 | 2: x bad"])
+    t.check("the menu's keys", shown(t, "open:%s;frame;text:\\;frame;text:m;frame;text:=;frame;projdump" % g), ["1: a=2 | 2: x bad"])
 
 
 def test_a_function(t):

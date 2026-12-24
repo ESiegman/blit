@@ -115,7 +115,7 @@ same from the command menu.
 
 ## Live values
 
-"Show live values beside the MATLAB code" (`\ m v`) puts beside each line
+"Show live values beside the MATLAB code" (`\ m =`) puts beside each line
 of a script what it set, as you type. The code runs again each time
 typing pauses, on the text as it is then:
 
