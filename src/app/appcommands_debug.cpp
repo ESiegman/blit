@@ -11,6 +11,7 @@
 #include "appcommands.hpp"
 #include "apppanel.hpp"
 #include "debugger.hpp"
+#include "appbundle.hpp"
 #include "appdebug.hpp"
 #include "appdebugdata.hpp"
 #include "appnotebook.hpp"
@@ -19,7 +20,8 @@
 namespace blit {
 
 BLIT_COMMANDS(Debug, 2000) {
-    cmds.own("Save the debug state as a bundle to share\xE2\x80\xA6", {}, [this] { debug().bundle(); });
+    cmds.own("Save the debug state as a bundle to share\xE2\x80\xA6", {}, [this] { bundles().save(); });
+    cmds.own("Open a debug bundle\xE2\x80\xA6", {}, [this] { bundles().choose(); });
     cmds.own("Show the value at the cursor", {}, [this] { debug().value_at_cursor(); });
     cmds.own("Plot the array at the cursor", {}, [this] { debug().value_plot(); });
     cmds.own("Show the array at the cursor as a picture", {}, [this] { debug().array_picture(); });
