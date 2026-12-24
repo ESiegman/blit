@@ -222,6 +222,11 @@ if(BLIT_DEV)
   # A CPU's function traces, uftrace's and magic-trace's (tests/tracecpu_test.cpp), for tests/drive/tracecpu.py.
   add_executable(blit_tracecpu_test tests/tracecpu_test.cpp src/editor/traceuftrace.cpp src/editor/tracefxt.cpp src/editor/tracecpufiles.cpp src/editor/traceprofile.cpp src/editor/traceindex.cpp src/editor/traceview.cpp)
   target_link_libraries(blit_tracecpu_test PRIVATE blit_archive blit_core)
+  # A cluster's ranks on one clock: OTF2 archives and Nsight Systems' exports (tests/ranktrace_test.cpp).
+  add_executable(blit_ranktrace_test tests/ranktrace_test.cpp src/editor/traceindex.cpp src/editor/tracereaders.cpp src/editor/traceperfetto.cpp src/editor/tracecsv.cpp src/editor/tracerocpd.cpp src/editor/tracensys.cpp src/editor/nsysexport.cpp src/editor/traceotf2.cpp src/editor/sysview.cpp src/editor/systrace.cpp src/editor/datafile.cpp src/editor/hdfstore.cpp src/editor/engine.cpp)
+  target_link_libraries(blit_ranktrace_test PRIVATE blit_archive blit_lsp blit_core blit_sqlite)
+  add_test(NAME ranktrace_readers COMMAND blit_ranktrace_test)
+  add_dependencies(blit blit_ranktrace_test)
   # A board's core dump read and served to gdb (tests/dump_test.cpp).
   add_executable(blit_dump_test tests/dump_test.cpp)
   target_link_libraries(blit_dump_test PRIVATE blit_core)
@@ -274,6 +279,12 @@ if(BLIT_DEV)
   target_include_directories(blit_arraystore_test SYSTEM PRIVATE third_party/openexr/external/zstd/lib)
   target_link_libraries(blit_arraystore_test PRIVATE blit_archive blit_lsp blit_core)
   add_test(NAME arraystore COMMAND blit_arraystore_test ${CMAKE_SOURCE_DIR}/tests/arrays)
+  # Nsight Compute's reports read into the Compute tab, and one compared with another (tests/ncureport_test.cpp).
+  add_executable(blit_ncureport_test tests/ncureport_test.cpp src/editor/ncureport.cpp src/editor/ncusource.cpp src/editor/compute.cpp src/editor/chunkcodec.cpp src/editor/chart.cpp src/editor/memchart.cpp src/editor/look.cpp src/editor/sql.cpp src/editor/sqldb.cpp src/editor/sqldb_sqlite.cpp src/editor/sqldb_postgres.cpp src/editor/sqltext.cpp)
+  target_include_directories(blit_ncureport_test SYSTEM PRIVATE third_party/openexr/external/zstd/lib)
+  target_link_libraries(blit_ncureport_test PRIVATE blit_archive blit_lsp blit_core blit_sqlite)
+  add_test(NAME ncureport COMMAND blit_ncureport_test)
+  add_dependencies(blit blit_ncureport_test)
   # Sound files of every kind of sample, and their waveform, spectrogram and tones (tests/audio_test.cpp).
   add_executable(blit_audio_test tests/audio_test.cpp src/editor/audiofile.cpp src/editor/audioview.cpp src/editor/fft.cpp)
   target_link_libraries(blit_audio_test PRIVATE blit_core)
@@ -1879,6 +1890,8 @@ if(BLIT_DEV)
   blit_drive_test(trace)
   # Every call a program made on the CPU: uftrace's recordings, magic-trace's (tracecpu.hpp).
   blit_drive_test(tracecpu)
+  # Traces of many ranks and of NVIDIA GPUs: OTF2, Nsight Systems (a stand-in for nsys).
+  blit_drive_test(ranktrace)
   blit_drive_test(install)
   blit_drive_test(toasts)
   blit_drive_test(surface)

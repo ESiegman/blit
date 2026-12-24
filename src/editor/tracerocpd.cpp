@@ -28,6 +28,7 @@
 #include "fsio.hpp"
 #include "gunzip.hpp"
 #include "itrace.hpp"
+#include "nsysexport.hpp"
 #include "remote.hpp"
 #include "sql.hpp"
 #include "sysview.hpp"
@@ -256,29 +257,33 @@ bool read_rocpd_trace(SqlDb& db, std::stop_token stop, TraceIndex* out, TraceAbo
     return true;
 }
 
+bool is_trace_path(std::string_view path) {
+    return is_nsys_path(path) || path.ends_with(".otf2") || path.ends_with(".SVDat") || path.ends_with(".svdat") || path.ends_with(".SVdat");
+}
+
+std::unique_ptr<SqlDb> open_trace_db(const std::string& path, std::stop_token stop, std::string* why) {
+    if (!is_remote(path)) return SqlDb::open_file(path, why);
+    std::string there;
+    std::shared_ptr<Remote> r;
+    for (int waited = 0; !r && waited < 30000 && !stop.stop_requested(); waited += 200) r = remote_for(path, &there, 200);
+    if (!r) return *why = remote_error(path), nullptr;
+    if (r->agent_level() >= 7) return SqlDb::on(std::move(r), there, why);
+    std::string bytes;
+    if (!fs_read_range(path, 0, ~0ull, kRemoteDbMost, &bytes, why, stop)) return nullptr;
+    return SqlDb::from_bytes(bytes, why);
+}
+
 bool read_trace_file(const std::string& path, std::stop_token stop, TraceIndex* out, TraceAbout* about, std::string* why, const std::function<void(double)>& progress) {
+    if (is_nsys_path(path)) return read_nsys_files(path, stop, out, about, why);  // (exported by nsys first)
     // Every call of a program on the CPU: a uftrace folder, a Fuchsia trace (tracecpu.hpp).
     if (const std::string folder = uftrace_folder_of(path); !folder.empty()) return read_uftrace_folder(folder, {stop, progress}, out, about, why);
     if (read_fxt_file(path, {stop, progress}, out, about, why)) return true;
     if (!why->empty()) return false;
     if (is_db_path(path)) {
-        std::unique_ptr<SqlDb> db;
-        if (is_remote(path)) {
-            std::string there;
-            std::shared_ptr<Remote> r;
-            for (int waited = 0; !r && waited < 30000 && !stop.stop_requested(); waited += 200) r = remote_for(path, &there, 200);
-            if (!r) return *why = remote_error(path), false;
-            if (r->agent_level() >= 7) {
-                db = SqlDb::on(std::move(r), there, why);
-            } else {
-                std::string bytes;
-                if (!fs_read_range(path, 0, ~0ull, kRemoteDbMost, &bytes, why, stop)) return false;
-                db = SqlDb::from_bytes(bytes, why);
-            }
-        } else {
-            db = SqlDb::open_file(path, why);
-        }
-        return db && read_rocpd_trace(*db, stop, out, about, why);
+        const auto db = open_trace_db(path, stop, why);
+        if (!db) return false;
+        if (looks_like_nsys(*db, stop)) return read_nsys_files(path, stop, out, about, why);
+        return !stop.stop_requested() && read_rocpd_trace(*db, stop, out, about, why);
     }
     if (looks_like_rocprof_csv(path) && !is_remote(path)) {
         // rocprofv3's CSV files: all of them beside this one, and those of the
@@ -306,6 +311,12 @@ bool read_trace_file(const std::string& path, std::stop_token stop, TraceIndex* 
         if (!gunzip(text, &plain, kGzipMost, why)) return false;
         text = std::move(plain);
     }
+    if (looks_like_otf2(text)) {  // (an archive's anchor: Score-P's traces.otf2, its other files read beside it)
+        const std::string stem = path.substr(0, path.find_last_of('.'));
+        const size_t folder = stem.find_last_of('/') + 1;
+        const TraceFileReader beside = [&](const std::string& name, std::string* bytes, std::string* bad) { return fs_read_whole(path.substr(0, folder) + name, bytes, bad, kFileMost, stop); };
+        return read_otf2_trace(text, stem.substr(folder), beside, stop, out, about, why);
+    }
     if (looks_like_sysview(std::string_view(text).substr(0, 4096), path)) return read_sysview_trace(text, out, about, why);  // (SEGGER SystemView's)
     if (looks_like_itrace(text)) return read_itrace(text, out, about, why);  // (a chip's instruction trace, blit's own recording)
     if (looks_like_chrome_trace(std::string_view(text).substr(0, 4096))) return read_chrome_trace(std::move(text), out, about, why);  // (parsed where it is)
@@ -323,7 +334,7 @@ bool read_trace_file(const std::string& path, std::stop_token stop, TraceIndex* 
         if (::localtime_r(&when, &tm)) clock.utc_offset_s = static_cast<i32>(tm.tm_gmtoff);
         return looks_like_strace(head) ? read_strace(text, clock, out, about, why) : read_fs_usage(text, clock, out, about, why);
     }
-    return *why = "not a trace blit reads (a rocpd database, a Perfetto trace, Chrome trace JSON, a SystemView recording, a uftrace recording, a Fuchsia trace, strace's or fs_usage's output)", false;
+    return *why = "not a trace blit reads (a rocpd database, an Nsight Systems report, an OTF2 archive, a Perfetto trace, Chrome trace JSON, a SystemView recording, a uftrace recording, a Fuchsia trace, strace's or fs_usage's output)", false;
 }
 
 }  // namespace blit

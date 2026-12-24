@@ -72,6 +72,18 @@ void TraceIndex::span_of(std::string_view cat, std::string_view place) {
     if (!place.empty()) spans_.back().place = name(place);
 }
 
+void TraceIndex::span_of_names(u32 track, u64 t0, u64 t1, u32 nm, u64 corr, u32 det, u32 place) {
+    if (track >= tracks_.size()) return;
+    TraceSpan s;
+    s.t0 = t0, s.t1 = std::max(t0, t1), s.track = track, s.name = nm < names_.size() ? nm : 0, s.corr = corr, s.detail = det < details_.size() ? det : 0, s.place = place < names_.size() ? place : 0;
+    spans_.push_back(s);
+}
+
+void TraceIndex::join(const std::vector<u64>& to, u64 first) {
+    for (TraceSpan& s : spans_)
+        if (s.corr >= first && s.corr - first < to.size()) s.corr = to[s.corr - first];
+}
+
 void TraceIndex::instant(u32 track, u64 t, std::string_view nm) {
     if (track < tracks_.size()) instants_[track].push_back({t, name(nm)});
 }
@@ -248,7 +260,7 @@ std::vector<u32> TraceIndex::flow(u32 span) const {
     const auto [a, b] = by_corr_.equal_range(spans_[span].corr);
     for (auto it = a; it != b; ++it)
         if (it->second != span) out.push_back(it->second);
-    std::ranges::sort(out, [&](u32 x, u32 y) { return spans_[x].t0 < spans_[y].t0; });
+    std::ranges::sort(out, [&](u32 x, u32 y) { return std::pair(spans_[x].t0, x) < std::pair(spans_[y].t0, y); });
     return out;
 }
 

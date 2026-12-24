@@ -191,6 +191,7 @@
 #include "notebook.hpp"
 #include "pdftabs.hpp"
 #include "tabletabs.hpp"
+#include "tracereaders.hpp"
 #include "datafile.hpp"
 #include "tracecpu.hpp"
 #include "uipaint.hpp"
@@ -1349,9 +1350,10 @@ App::OpensAs App::opens_as(const std::string& full) {
     if (ImageTabs::is_picture_path(full)) return OpensAs::kPicture;
     if (PdfTabs::is_pdf_path(full)) return OpensAs::kPdf;
     if (WaveTabs::is_wave_path(full)) return OpensAs::kWave;
-    if (!text_open_ && (full.ends_with(".SVDat") || full.ends_with(".svdat") || full.ends_with(".SVdat"))) return OpensAs::kRecording;
+    if (!text_open_ && is_trace_path(full)) return OpensAs::kRecording;  // a SystemView recording, an OTF2 archive, an Nsight Systems report (tracereaders.hpp)
     if (!text_open_ && is_fxt_path(full)) return OpensAs::kRecording;  // a Fuchsia trace, magic-trace's (tracecpu.hpp; here or there)
     if (!text_open_ && here && full.substr(full.find_last_of('/') + 1).starts_with("events.out.tfevents.")) return OpensAs::kTensorBoard;
+    if (!text_open_ && TableTabs::is_report_path(full)) return OpensAs::kTable;  // an Nsight Compute report: the Compute tab (ncureport.hpp)
     if (TableTabs::is_db_path(full)) return OpensAs::kTable;   // a SQLite database: its tables (here or there)
     if (TableTabs::is_mat_path(full)) return OpensAs::kTable;  // a MAT-file: its variables (here or there)
     if (!text_open_ && PcapFeature::opens(full)) return OpensAs::kCapture;
@@ -1413,7 +1415,7 @@ bool App::open_path(const char* p, bool must_exist) {
         case OpensAs::kPicture: return images().open(full);          // in a tab of its own (appimage.cpp)
         case OpensAs::kPdf: return pdfs().open(full);                // a PDF too (apppdf.cpp)
         case OpensAs::kWave: return wave_open(full);                 // and a dump's waves (appwave.cpp)
-        case OpensAs::kRecording: return profiling().trace_open(full), true;                    // a SystemView recording, or a CPU's calls: on a timeline (sysview.hpp, tracecpu.hpp)
+        case OpensAs::kRecording: return profiling().trace_open(full), true;                    // a SystemView recording, a CPU's calls, a cluster's ranks: on a timeline (tracereaders.hpp)
         case OpensAs::kTensorBoard: return tables().tensorboard_open(parent_of(full)), true;  // its run's scalars, as a table
         case OpensAs::kBinary: return binary().open(full);        // a program, a library, an object file, a firmware image: the inspector (appbinary.cpp)
         case OpensAs::kInstructions: return itrace().open(full);  // an instruction trace: the lines that ran (appitrace.cpp)
