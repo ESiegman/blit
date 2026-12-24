@@ -983,6 +983,7 @@ int App::run_bench() {
 //   locatedump             print the fault last located: its five most suspect lines, each with its score and the failing and passing tests that ran it
 //   coveragedump           print the lines the last run with coverage ran and missed in the file in front, and each file's share
 //   pipelinedump           print the pipeline's page, once its steps have run
+//   fixturewait            wait for the tests' fixtures to be drawn
 //   stressdump             print the stress test's tab, once its runs have ended
 //   testdump               print the project's tests by group (+ passed, x failed, - skipped, . not run), once found and run
 //   matlabwait             wait for the MATLAB kept running for runs to be ready (a minute at most)
@@ -2798,6 +2799,8 @@ void App::run_script_items(std::string_view& rest, bool inside) {
             pipelines().tick();  // (what was just typed seen)
             for (const u64 until = now_ns() + 30'000'000'000ull; pipelines().busy() && now_ns() < until;) loop_once(20);
             std::fprintf(stderr, "%s\n", pipelines().dump().c_str());
+        } else if (verb == "fixturewait") {  // the tests' fixtures, asked for, drawn (pytest lists them where no tests have run)
+            testing().fixtures_settle();
         } else if (verb == "stressdump") {  // the stress test's tab's text, once its runs have ended
             std::fprintf(stderr, "%s\n", testing().stress_dump().c_str());
         } else if (verb == "runconfchoose") {  // runconfchoose:NAME, the Run button set to that run configuration

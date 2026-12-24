@@ -36,6 +36,10 @@ BLIT_COMMANDS(Tests, 2100) {
     cmds.own("Locate the fault (each test alone, with coverage)", {}, [this] { testing().locate_fault(); });
     cmds.own("Show the lines only this test runs\xE2\x80\xA6", {}, [this] { testing().feature_lines(); });
     cmds.own("Show the property-based tests' statistics", {}, [this] { testing().hypothesis_show(); });
+    cmds.own("Replay the property's failing case", {}, [this] { testing().property_replay(false); });
+    cmds.own("Debug the property's failing case", {}, [this] { testing().property_replay(true); });
+    cmds.own("Save the failing case as an example", {}, [this] { testing().property_save(); });
+    cmds.own("Show the tests' fixtures", {}, [this] { testing().fixtures_show(); });
     cmds.own("Reduce this failure\xE2\x80\xA6", {}, [this] { testing().reduce(); });
     cmds.own("Load coverage from a file\xE2\x80\xA6", {}, [this] { cpp_depth().coverage_pick(); });
     cmds.own("Run the test at the cursor", {}, [this] { testing().run_here(); });

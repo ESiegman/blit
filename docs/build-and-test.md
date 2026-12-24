@@ -1029,6 +1029,8 @@ above pytest's tests when it found some.
 Enter runs the test chosen, **a** all of them,
 **f** the failed ones again, **v** shows its failure (below), **u** runs
 it until it fails, **U** (Shift+U) many times at once ([below](#stress-a-test)),
+**r** replays a property-based test's
+[failing case](#replay-a-propertys-failing-case),
 **e** reviews the [expected files](#expected-files) the failed ones no longer agree with, **w** shows its waves (below), **d** debugs a CTest test (its own command,
 as CTest has it), a Rust test (its program built first), a pytest test (under debugpy: see
 [Debugging](debug-and-profile.md#debugging)) or a Vitest or Jest test (under js-debug), **c** runs them all with coverage, **v** shows a
@@ -1317,6 +1319,54 @@ when fewer than nine in ten differ, since a strategy like that tests less
 than it seems to. `blit.opt.test.hypothesis_stats = false` leaves
 observability off. On another machine, the run's time is this machine's
 clock, so a clock far off there can miss cases.
+
+### Replay a property's failing case
+
+When a property-based test fails, its library prints the case it failed
+on. blit reads that case from Hypothesis (Python) and RapidCheck (C++).
+"Show the test's failure" lists it above the output.
+
+"Replay the property's failing case" (`\` r p r), or **r** in the Tests
+tab, runs the test at the cursor on that case alone, which fails the same
+way every time. blit says whether it failed as before, failed in another
+way, or passes now. Since one case says nothing about the others, a test
+whose case passes is shown as not run. With several failing cases, blit
+asks which. "Debug the property's failing case" (`\` r p d), or **Shift+R**,
+runs the same case under the debugger.
+
+Under pytest, blit's plugin turns on Hypothesis's `print_blob`, so each
+failure ends with the exact case (`@reproduce_failure(...)`). Where the
+output has only a seed, the replay uses that seed. A case can be replayed
+only by the version of Hypothesis that found it, and only while the test
+still draws the same data. If not, blit says so. For RapidCheck, blit sets
+`RC_PARAMS` to what the program printed, or to its seed.
+
+"Save the failing case as an example" (`\` r p e) writes a Hypothesis case
+above the test's `@given` as an `@example`, so every later run tries it
+first. It adds the imports it needs, and one undo takes it all back. It
+refuses, with the reason, a case that is not code, such as an object
+printed by its address, data drawn while the test runs, or the steps of a
+state machine. RapidCheck has no way to keep a case beside its property.
+
+### The tests' fixtures
+
+"Show the tests' fixtures" (`\` r y) draws what the tests need set up
+first: a box for each fixture, with an arrow to each fixture that needs
+it. A box shows the fixture's scope, how many tests use it, and what it
+cost in the last run from the Tests tab. A red box took a fifth or more of
+the time spent on fixtures, and an amber one a twentieth. A fixture's cost
+is its own setup and teardown, without the fixtures it needs. Before any
+run, the graph is there without costs.
+
+Choosing a box says which files use the fixture, and Enter goes to where
+it is written. **t** opens a table of all fixtures. Below the table, blit
+names the costly fixtures that were set up many times, and how much a
+wider scope could save. The graph is drawn again after each run.
+
+It covers pytest's fixtures, including those of plugins and `conftest.py`
+files, and CTest's (`FIXTURES_SETUP`, `FIXTURES_CLEANUP` and
+`FIXTURES_REQUIRED`). Under pytest-xdist each worker sets up its own
+fixtures, and their costs are added up.
 
 ### Reduce a failure
 

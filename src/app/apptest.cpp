@@ -43,6 +43,7 @@
 #include "apptestchecks.hpp"
 #include "apptestgolden.hpp"
 #include "apptesthw.hpp"
+#include "apptestprops.hpp"
 #include "appteststress.hpp"
 #include "boardaccess.hpp"
 #include "build.hpp"
@@ -70,6 +71,7 @@
 #include "remote.hpp"
 #include "simrun.hpp"
 #include "tests.hpp"
+#include "termtabs.hpp"
 #include "trust.hpp"
 #include "textbox.hpp"
 #include "wake.hpp"
@@ -520,6 +522,10 @@ struct TestsFeature::TestUi {
     std::vector<Suspect> located;  // (the last fault located, most suspect first)
     // Hypothesis's observations: the file its pytest run writes them to
     // (read once it ends), and each property's, as read.
+    std::string fixture_file;  // (what blit's plugin writes of the fixtures a run used, read once it ends)
+    std::shared_ptr<const PropReplaying> replay;  // (the run going on replays a case)
+    std::optional<TestCase> replay_was;           // (and how its test had gone)
+    std::string run_lines;                        // (what the run's output says of all its failing cases)
     std::string hypo_file;
     double hypo_since = 0;  // (when its run started, in Unix seconds: the observations from then on)
     std::vector<HypoStats> hypo;
@@ -547,6 +553,7 @@ TestsFeature::TestsFeature(BufferAccess& docs, PanelHost& panels, TaskRunner& ta
       checks_(std::make_unique<TestChecks>(docs, panels, tasks, status, layout)),
       hardware_(std::make_unique<TestHardware>(panels, status, workspace, build, board, session, tests)),
       golden_(std::make_unique<TestGolden>(docs, panels, tasks, status, workspace, session)),
+      props_(std::make_unique<TestProps>(docs, panels, tasks, status)),
       stress_(std::make_unique<TestStress>(panels, tasks, status, workspace, build, terms, stress_hooks())) {
     golden_->again = [this] {
         std::vector<size_t> which;
@@ -989,6 +996,7 @@ void TestsFeature::find(bool built) {
 
 void TestsFeature::sync() {
     TestUi& u = *testui_;
+    props_->sync();
     std::optional<TestUi::Found> f;
     {
         std::lock_guard lock(u.mu);
@@ -1130,7 +1138,13 @@ void TestsFeature::hardware_changed() {
 // Runs the tests given (all, if none), each runner's in one command, one
 // after another in the output terminal, each writing its report; the run
 // configuration's environment theirs too.
-void TestsFeature::run(const std::vector<size_t>& which, bool coverage, const std::shared_ptr<const GoldenTrial>& trial) {
+// blit's pytest plugins in a folder there.
+bool TestsFeature::plugins_write(const std::string& dir) {
+    std::string err;
+    return fs_mkdirs(dir, &err) && fs_write(dir + "/blit_pytest.py", kPytestPlugin, &err) && fs_write(dir + "/blit_fixtures.py", kFixturePytest, &err) && fs_write(dir + "/blit_replay.py", kReplayPytest, &err);
+}
+
+void TestsFeature::run(const std::vector<size_t>& which, bool coverage, const std::shared_ptr<const GoldenTrial>& trial, const std::shared_ptr<const PropReplaying>& replay) {
     TestUi& u = *testui_;
     // (One run at a time: two over the same build folder and coverage
     // files would spoil each other's, and the first's reports go unread.)
@@ -1198,6 +1212,13 @@ void TestsFeature::run(const std::vector<size_t>& which, bool coverage, const st
         if (env.empty()) env = "env ";
         for (const std::string& e : trial->env) env += sh_word(e) + " ";
     }
+    if (replay && !replay->given.env.empty()) {
+        if (env.empty()) env = "env ";
+        for (const std::string& e : replay->given.env) env += sh_word(e) + " ";
+    }
+    u.replay = replay;
+    u.replay_was = replay && pick.size() == 1 ? std::optional(u.tests[pick[0]]) : std::nullopt;
+    u.run_lines.clear();
     const bool all = which.empty();
     // CTest: each build folder's in one command; pytest's in one.
     std::vector<std::string> dirs;
@@ -1364,18 +1385,15 @@ void TestsFeature::run(const std::vector<size_t>& which, bool coverage, const st
     std::string live;
     if (!ids.empty()) {
         const std::string dir = tmp + "/blit-pytest-" + std::to_string(::getpid());
-        auto write = [dir] {
-            std::string err;
-            return fs_mkdirs(dir, &err) && fs_write(dir + "/blit_pytest.py", kPytestPlugin, &err);
-        };
+        auto write = [dir] { return plugins_write(dir); };
         if (!u.plugins.contains(dir) && remote) {
             u.preparing = true;
-            tasks_.remote_errand([this, dir, write, which, coverage, trial](std::stop_token) -> std::function<void()> {
+            tasks_.remote_errand([this, dir, write, which, coverage, trial, replay](std::stop_token) -> std::function<void()> {
                 const bool ok = write();
-                return [this, dir, ok, which, coverage, trial] {
+                return [this, dir, ok, which, coverage, trial, replay] {
                     testui_->preparing = false;
                     testui_->plugins[dir] = ok;
-                    run(which, coverage, trial);
+                    run(which, coverage, trial, replay);
                 };
             });
             return;
@@ -1385,12 +1403,18 @@ void TestsFeature::run(const std::vector<size_t>& which, bool coverage, const st
     }
     u.caches.reset();
     // (python.pytest_args: the user's own, after blit's, before the ids.)
-    std::string plugin = (live.empty() ? std::string() : " -p blit_pytest") + (workspace_.config().python_pytest_args.empty() ? std::string() : " " + workspace_.config().python_pytest_args);
+    std::string plugin = (live.empty() ? std::string() : " -p blit_pytest -p blit_fixtures -p blit_replay") + (workspace_.config().python_pytest_args.empty() ? std::string() : " " + workspace_.config().python_pytest_args);
     for (const std::string& a : trial ? trial->pytest : std::vector<std::string>{}) plugin += " " + sh_word(a);
+    for (const std::string& a : replay ? replay->given.pytest : std::vector<std::string>{}) plugin += " " + sh_word(a);
+    u.fixture_file.clear();
+    if (!live.empty() && !trial && !replay) {
+        u.fixture_file = tmp + "/blit-fixtures-" + std::to_string(::getpid()) + "-" + std::to_string(++u.runs) + ".json";
+        live = "BLIT_FIXTURES=" + here(u.fixture_file) + " " + live;
+    }
     // (Hypothesis's observability: each property's cases written, as JSON
     // lines, to .hypothesis/observed in the folder it runs in, by the day.)
     u.hypo_file.clear();
-    if (!ids.empty() && !trial && workspace_.config().test_hypothesis) {
+    if (!ids.empty() && !trial && !replay && workspace_.config().test_hypothesis) {
         const std::time_t now = std::time(nullptr);
         std::tm day{};
         ::localtime_r(&now, &day);
@@ -1749,7 +1773,15 @@ void TestsFeature::ended(u64 doc) {
         paths.push_back({f.workdir + "/status", 4096, false});
         paths.push_back({f.workdir + "/logfile.txt", 8u << 20, false});
     }
+    if (!u.fixture_file.empty()) paths.push_back({u.fixture_file, 64u << 20});
     if (!u.hypo_file.empty()) paths.push_back({u.hypo_file, 256u << 20, false});  // (last: Hypothesis's, kept)
+    // (A program that says how to replay its failing cases once, as it ends:
+    // its output has that, not its report.)
+    if (const Doc* const d = docs_.find_doc(doc); d && d->term && std::ranges::any_of(u.tests, [](const TestCase& t) { return t.runner == TestCase::kFramework; })) {
+        TermLines said;
+        TermTabs::lines(*d->term, &said);
+        u.run_lines = prop_run_lines(said.text);
+    }
     // (Read and parsed on a worker, a coverage report of hundreds of MB
     // with them: the window waits for none of it. What is parsed there is
     // taken in by test_take_run, on the main thread.)
@@ -1826,8 +1858,18 @@ void TestsFeature::take(std::vector<std::string> texts) {
     std::string observed;
     if (!u.hypo_file.empty() && !texts.empty()) observed = std::move(texts.back()), texts.pop_back();
     u.hypo_file.clear();
+    std::string fixtures;
+    const bool fixed = !u.fixture_file.empty() && !texts.empty();
+    if (fixed) fixtures = std::move(texts.back()), texts.pop_back();
+    u.fixture_file.clear();
+    const bool told = std::ranges::any_of(texts, [](const std::string& t) { return !t.empty(); });
+    const auto replay = std::exchange(u.replay, nullptr);
+    const std::optional<TestCase> was = std::exchange(u.replay_was, std::nullopt);
     take_run(std::move(texts));
     if (!observed.empty()) take_hypothesis(observed);
+    if (!replay) props_->took(u.root, u.tests, u.run_lines);
+    else if (const auto t = std::ranges::find(u.tests, replay->id, &TestCase::id); t != u.tests.end() && was) props_->replayed(*replay, *t, *was, told);
+    if (fixed || told) props_->fixtures_took(u.root, fixtures, u.tests);
     each_next();
 }
 
@@ -2394,6 +2436,10 @@ void TestsFeature::failure_show(size_t i, bool next) {
     };
     put(t.group + " \xC2\xB7 " + t.name + " failed" + (t.flaky ? " (flaky)" : "") + "\n", 3);
     if (!t.message.empty()) put(t.message + "\n", 6);
+    if (const std::vector<PropCase>* const cases = props_->cases(t)) {
+        put(cases->size() == 1 ? "\nThe case that fails\n" : "\nThe cases that fail\n", 4);
+        for (const PropCase& c : *cases) put(c.shown + "\n", 0);
+    }
     FailureValues fv;
     if (failure_values(t.failure_output + "\n" + t.message, &fv)) {
         put("\n", 0);
@@ -2951,6 +2997,8 @@ void TestsFeature::debug(size_t i, const TestSeed* seed) {
     if (t.runner == TestCase::kPytest && seed) {
         std::vector<std::string> args = {"-p", "blit_seed"}, env = seed->env;
         const char* const path = is_remote(u.root) ? nullptr : std::getenv("PYTHONPATH");
+        args[1] = seed->module;
+        args.insert(args.end(), seed->pytest.begin(), seed->pytest.end());
         env.push_back("PYTHONPATH=" + on_host(seed->plugin) + (path && *path ? ":" + std::string(path) : std::string()));
         return debug_.debug_pytest(u.root, t.id, args, env);
     }
@@ -3143,7 +3191,7 @@ u32 TestsFeature::take_outcomes(const std::vector<TestOutcome>& outcomes) {
                 ++known;
                 break;
             }
-    if (known) ++gen_, status_.redraw();
+    if (known) props_->took(u.root, u.tests, {}), ++gen_, status_.redraw();
     return known;
 }
 
@@ -3360,6 +3408,7 @@ void TestsFeature::panel_draw(TextBox& box, bool focused) {
     u.list_y = u.missing.empty() || rows < 10 ? 2 : lines(u.missing, 2, 3, ink::kWarning);
     static constexpr Hint kKeys[] = {{"Enter", "run"}, {"a", "all"}, {"f", "failed"}, {"c", "coverage"}, {"d", "debug"}, {"v", "failure"}, {"e", "expected files"}, {"u", "until it fails"}, {"w", "waves"}, {"/", "filter"}};
     static constexpr Hint kBoards[] = {{"Enter", "run"}, {"a", "all"}, {"f", "failed"}, {"v", "failure"}, {"m", "measured"}, {"u", "until it fails"}, {"/", "filter"}};  // (hardware tests)
+    static constexpr Hint kCase[] = {{"Enter", "run"}, {"r", "replay the case"}, {"R", "debug it"}, {"v", "failure"}, {"f", "failed"}, {"/", "filter"}};  // (one with a failing case of a property)
     static constexpr Hint kFewer[] = {{"Enter", "run"}, {"a", "all"}, {"f", "failed"}, {"c", "coverage"}, {"d", "debug"}};
     static constexpr Hint kRunning[] = {{"s", "stop"}, {"Enter", "run"}, {"d", "debug"}, {"v", "failure"}, {"/", "filter"}};
     static constexpr Hint kRunningFewer[] = {{"s", "stop"}, {"v", "failure"}};
@@ -3412,6 +3461,8 @@ void TestsFeature::panel_draw(TextBox& box, bool focused) {
         else if (rows > 3 && hints_width(kRunningFewer, font) <= cols) put_hints(box, font, rows - 1, 0, kRunningFewer);
     } else if (rows > 3 && hints_width(kBoards, font) <= cols && u.sel < u.rows.size() && u.rows[u.sel].from < u.tests.size() && u.tests[u.rows[u.sel].test >= 0 ? static_cast<size_t>(u.rows[u.sel].test) : u.rows[u.sel].from].runner == TestCase::kHardware) {
         put_hints(box, font, rows - 1, 0, kBoards);
+    } else if (rows > 3 && u.sel < u.rows.size() && u.rows[u.sel].test >= 0 && props_->cases(u.tests[static_cast<size_t>(u.rows[u.sel].test)]) && hints_width(kCase, font) <= cols) {
+        put_hints(box, font, rows - 1, 0, kCase);
     } else if (rows > 3 && hints_width(kKeys, font) <= cols) {
         put_hints(box, font, rows - 1, 0, kKeys);
     } else if (rows > 3 && hints_width(kFewer, font) <= cols) {
@@ -3537,6 +3588,7 @@ bool TestsFeature::panel_key(const SDL_KeyboardEvent& k) {
             else until_fails(0, true);
             break;
         case SDLK_M: hardware_show(); break;
+        case SDLK_R: property_replay(k.mod & SDL_KMOD_SHIFT, true); break;  // (a property's failing case; with Shift, in the debugger)
         case SDLK_E: golden_review(row_tests(u.sel)); break;  // (the expected files of those that failed)
         default: return false;
     }
@@ -3922,6 +3974,84 @@ void TestsFeature::hypothesis_show() {
     const std::string path = dir + "/property-tests.md";
     if (!fs_write(path, md, &err)) return status_.notify("Could not write " + path + ": " + err, 1);
     if (!panels_.open_report(path, nullptr)) return;
+}
+
+// The test whose failing case is meant: the one at the cursor (or chosen in
+// the tab), else the only one that has any.
+i64 TestsFeature::property_meant(bool in_tab) {
+    TestUi& u = *testui_;
+    if (u.running || u.preparing || u.reading) return status_.notify("Tests are running: ask again once they have ended", 1), -1;
+    if (tests_unready()) {
+        find();
+        return status_.notify("Looking for the tests\xE2\x80\xA6 (ask again once they are found)"), -1;
+    }
+    const std::vector<size_t> which = meant(in_tab);
+    for (const size_t i : which)
+        if (props_->cases(u.tests[i])) return static_cast<i64>(i);
+    i64 only = -1;
+    for (size_t i = 0; i < u.tests.size() && !in_tab; ++i)
+        if (props_->cases(u.tests[i])) {
+            if (only >= 0) return status_.notify("Several tests have a failing case: put the cursor on one, or choose it in the Tests tab"), -1;
+            only = static_cast<i64>(i);
+        }
+    if (only >= 0) return only;
+    if (!which.empty()) return props_->choose(u.tests[which[0]], {}), -1;  // (which says why)
+    return status_.notify("No property-based test has failed: Hypothesis's and RapidCheck's, run from the Tests tab, name the case they fail on"), -1;
+}
+
+// "Replay the failing case": the test run on that case alone, which its
+// library makes the same each time; or debugged on it.
+void TestsFeature::property_replay(bool debugged, bool in_tab) {
+    const i64 i = property_meant(in_tab);
+    if (i < 0) return;
+    const TestCase& t = testui_->tests[static_cast<size_t>(i)];
+    props_->choose(t, [this, id = t.id, name = t.name, message = props_->cases(t)->size() == 1 ? t.message : std::string(), debugged](PropCase c) {
+        TestUi& u = *testui_;
+        const auto at = std::ranges::find(u.tests, id, &TestCase::id);
+        if (at == u.tests.end()) return status_.notify(name + " is no longer among the tests");
+        if (c.token.empty() && c.seed.empty())
+            return status_.notify(c.written ? "This case is in the test's file: every run of " + name + " tries it first" : name + "'s output does not say how to replay this case: run the test again from the Tests tab", c.written ? 0 : 1);
+        const size_t which = static_cast<size_t>(at - u.tests.begin());
+        PropReplay given = (c.library ? c.library : &prop_libraries()[0])->replay(c);
+        if (!debugged) return run({which}, false, {}, std::make_shared<const PropReplaying>(PropReplaying{id, message, std::move(c), std::move(given)}));
+        TestSeed seed;
+        seed.env = std::move(given.env);
+        seed.module = "blit_replay";
+        seed.pytest = std::move(given.pytest);
+        if (at->runner == TestCase::kPytest) {
+            seed.plugin = test_tmp(u.root) + "/blit-pytest-" + std::to_string(::getpid());
+            if (!u.plugins.contains(seed.plugin) && !is_remote(u.root)) u.plugins[seed.plugin] = plugins_write(seed.plugin);
+            if (!u.plugins[seed.plugin]) return status_.notify("Replay the case once first: that writes the plugin the debugger's run needs", 1);
+        }
+        debug(which, &seed);
+    });
+}
+
+void TestsFeature::property_save() {
+    const i64 i = property_meant(false);
+    if (i < 0) return;
+    const TestCase t = testui_->tests[static_cast<size_t>(i)];
+    props_->choose(t, [this, t](PropCase c) { props_->save(testui_->root, t, c); });
+}
+
+// "Show the tests' fixtures": the last run's, with what each cost; before
+// any run, as pytest lists them.
+void TestsFeature::fixtures_show() {
+    TestUi& u = *testui_;
+    if (tests_unready()) {
+        find();
+        return status_.notify("Looking for the tests\xE2\x80\xA6 (ask again once they are found)");
+    }
+    const std::string dir = test_tmp(u.root) + "/blit-fixtures-" + std::to_string(::getpid());
+    std::string collect;
+    if (std::ranges::any_of(u.tests, [](const TestCase& t) { return t.runner == TestCase::kPytest; }))
+        collect = project_env_exports(project_env(u.root).vars) + "BLIT_FIXTURES=" + sh_word(on_host(dir + "/fixtures.json")) + " PYTHONPATH=" + sh_word(on_host(dir)) + "\"${PYTHONPATH:+:$PYTHONPATH}\" " +
+                  python_module(u.python, "pytest") + " --collect-only -q -p blit_fixtures >/dev/null 2>&1";
+    props_->fixtures_show(u.root, u.tests, collect, dir);
+}
+
+void TestsFeature::fixtures_settle() {
+    tasks_.settle_until([&] { return !props_->busy(); }, 60'000);
 }
 
 // ------------------------------------------------- a failure made smaller
