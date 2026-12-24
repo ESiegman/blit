@@ -25,8 +25,8 @@ macro(blit_fuzz_targets)
   blit_fuzzer(elf src/core/elf.cpp)
   blit_fuzzer(exr src/editor/texdata.cpp OPENEXR)
   blit_fuzzer(json src/base/json.cpp)
-  blit_fuzzer(archive src/archive/archive.cpp OPENEXR)
-  blit_fuzzer(nest src/archive/archive.cpp src/archive/nest.cpp src/archive/nestarchives.cpp src/archive/nestboot.cpp src/archive/nestext.cpp src/archive/nestfat.cpp src/archive/nestfdt.cpp src/archive/nestlittlefs.cpp src/archive/nestspiffs.cpp src/archive/nestsquashfs.cpp
+  blit_fuzzer(archive src/archive/archive.cpp src/core/gunzip.cpp OPENEXR)
+  blit_fuzzer(nest src/archive/archive.cpp src/core/gunzip.cpp src/archive/nest.cpp src/archive/nestarchives.cpp src/archive/nestboot.cpp src/archive/nestext.cpp src/archive/nestfat.cpp src/archive/nestfdt.cpp src/archive/nestlittlefs.cpp src/archive/nestspiffs.cpp src/archive/nestsquashfs.cpp
     src/archive/nesttables.cpp src/archive/unpack.cpp src/archive/unpacklzma.cpp src/editor/checksum.cpp src/editor/storedcheck.cpp src/base/strutil.cpp src/sign/sign.cpp third_party/monocypher/monocypher.c third_party/slh-dsa/slh-dsa.c OPENEXR)
   blit_fuzzer(markdown src/editor/markdown.cpp src/base/strutil.cpp fuzz/nodiagram.cpp)
   blit_fuzzer(math src/editor/mathdraw.cpp src/editor/raster.cpp MATH)
