@@ -341,6 +341,9 @@ target_sources(blit PRIVATE
   farmlabgrid.cpp
   matlabdap.cpp
   matlabsession.cpp
+  matlive.cpp
+  matlivehelper.cpp
+  matliverun.cpp
   mcuboot.cpp
   blehelper.cpp
   cbor.cpp

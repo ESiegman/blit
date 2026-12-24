@@ -23,6 +23,7 @@
 #include "app.hpp"
 #include "benchres.hpp"
 #include "cmdbench.hpp"
+#include "confine.hpp"
 #include "dumpserver.hpp"
 #include "elfdiff.hpp"
 #include "instance.hpp"
@@ -182,6 +183,10 @@ int main(int argc, char** argv) {
         std::perror(argv[2]);
         return 127;
     }
+#endif
+#if !defined(_WIN32)
+    // A program that may write in a few folders only (confine.hpp).
+    if (argc >= 2 && !std::strcmp(argv[1], "--confined")) return blit::confined_main(argc, argv);
 #endif
     // MATLAB's debugger, for the Debug tab (matlabdap.cpp).
     if (argc >= 2 && !std::strcmp(argv[1], "--matlab-dap")) return blit::matlab_dap_main();

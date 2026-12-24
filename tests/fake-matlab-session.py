@@ -9,7 +9,7 @@ its prompt (">> ", "K>> " when stopped in its debugger) as MATLAB would:
   run by fake-matlab.sh -batch in the job's folder, its output to JOB.out,
   how it ended to JOB.done (blit_session('interrupted') after a Ctrl+C);
 - blit's requests, framed by blit_session's marks: 'eval' (FOLDER/ID.m's
-  code) and 'ask' (vars, value, children, stack, path, breaks, shadows,
+  code) and 'ask' (vars, copy, value, children, stack, path, breaks, shadows,
   figures, export, publish), answered from its own small workspace;
 - dbstop/dbclear lines (a condition's blit_session('hit', ...) and
   blit_session('log', ...) as blit_session.m has them), and at K>> dbstep,
@@ -1340,6 +1340,14 @@ class Matlab:
                     r.update({"min": "%g" % min(d), "max": "%g" % max(d), "mean": "%g" % (sum(d) / len(d))})
                 rows.append(r)
             return rows
+        if what == "copy":
+            # (FILE, PATHS, NAMES: those of them there are; as JSON, for fake-matlab-live.py)
+            have = {k: as_mat(ws[k]) for k in args[2:] if k in ws and isinstance(ws[k], (Mat, float, int))}
+            with open(args[0], "w") as f:
+                json.dump({k: {"dims": m.dims, "data": m.data, "cls": m.cls} for k, m in have.items()}, f)
+            with open(args[1], "w") as f:
+                f.write(":".join(self.path))
+            return sorted(have)
         if what == "value":
             v = self.eval_expr(args[0])
             if len(args) > 1 and args[1]:

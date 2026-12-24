@@ -403,9 +403,12 @@ switch varargin{1}
         try
             % (What is where the prompt is, the caller's: read here, not in a function below.)
             here = struct('names', {{}}, 'values', {{}});
-            if any(strcmp(what, {'vars', 'value', 'children'}))
+            if any(strcmp(what, {'vars', 'value', 'children', 'copy'}))
                 if strcmp(what, 'vars')
                     here.names = evalin('caller', 'who');
+                elseif strcmp(what, 'copy')
+                    all_ = evalin('caller', 'whos');  % (FILE, PATHS, NAMES...: those there are, none over 64 MB)
+                    here.names = intersect({all_([all_.bytes] <= 64e6).name}, args(3:end));
                 else
                     here.names = args(1);
                 end
@@ -477,6 +480,15 @@ switch what
             rows{k} = r;
         end
         write_text(answer, jsonencode(rows));
+    case 'copy'
+        S = struct();
+        for k = 1:numel(here.names)
+            S.(here.names{k}) = here.values{k};
+        end
+        if exist(args{1}, 'file'), delete(args{1}); end
+        if ~isempty(here.names), save(args{1}, '-struct', 'S', '-v7'); end
+        write_text(args{2}, path);
+        write_text(answer, jsonencode(here.names));
     case 'value'
         v = here.values{1};
         if numel(args) > 1 && ~isempty(args{2})
