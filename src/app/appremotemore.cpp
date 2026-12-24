@@ -16,6 +16,7 @@
 #include "appremote.hpp"
 #include "doc.hpp"
 #include "fsio.hpp"
+#include "hops.hpp"
 #include "jobnodes.hpp"
 #include "mainqueue.hpp"
 #include "missing.hpp"
@@ -110,7 +111,7 @@ void RemoteFeature::salloc() {
     const std::string root = workspace_.build_root();
     std::string host, there;
     const bool remote = split_remote(root, &host, &there);
-    status_.ask(std::string("salloc options") + (remote ? " on " + host : std::string()), last, [this, root](const std::string& typed) {
+    status_.ask(std::string("salloc options") + (remote ? " on " + hop_label(host) : std::string()), last, [this, root](const std::string& typed) {
         last = typed;
         const std::string cmd = "salloc " + typed + " srun --pty \"${SHELL:-/bin/sh}\" -l";
         terms_.term_open(root, cmd, "salloc");

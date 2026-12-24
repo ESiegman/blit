@@ -4,15 +4,49 @@
 # $BLIT_FAKE_DOCKER_STATE saying whether they run; "run" reads its --mount
 # as docker does (and refuses one it could not); "exec" runs the command
 # here, in a home of its own ($BLIT_FAKE_HOME), so that blit's agent is
-# copied there and run as it would be in a container.
+# copied there and run as it would be in a container. "run -i" stays, as
+# docker's does, until the container's program ends, and takes the container
+# and its folder (-w) away then; "images", "image inspect", "pull" and "rmi" go by
+# the names in $BLIT_FAKE_DOCKER_IMAGES, a line each; "cp -" unpacks in a folder here.
 echo "$*" >>"${BLIT_FAKE_DOCKER_LOG:-/dev/null}"
 # BLIT_FAKE_DOCKER_DOWN: its daemon is not running, and every call says so.
 [ -z "${BLIT_FAKE_DOCKER_DOWN:-}" ] || { echo "Cannot connect to the Docker daemon at unix:///var/run/docker.sock. Is the docker daemon running?" >&2; exit 1; }
 state=${BLIT_FAKE_DOCKER_STATE:?}
 mkdir -p "$state"
+images=${BLIT_FAKE_DOCKER_IMAGES:-/dev/null}
 what=$1
 shift
+case "$what $*" in
+    "run -i"*)
+        shift
+        name= at= rm=
+        while [ $# -gt 0 ]; do
+            case "$1" in
+                --name) name=$2; shift 2 ;;
+                -w) at=$2; shift 2 ;;
+                --rm) rm=1; shift ;;
+                -*) shift 2 ;;
+                *) break ;;
+            esac
+        done
+        grep -qx "$1" "$images" || { echo "docker: no such image: $1" >&2; exit 125; }
+        shift
+        echo true >"$state/$name"
+        mkdir -p "$at"
+        cd "$at" || exit 126
+        /bin/sh "$@"
+        code=$?
+        cd / && [ -n "$rm" ] && rm -rf "$state/$name" "$at"
+        exit $code ;;
+esac
 case "$what" in
+    images) cat "$images" ;;
+    image) grep -qx "$2" "$images" || { echo "Error: No such image: $2" >&2; exit 1; } ;;
+    pull)
+        case "$1" in nope*) printf 'Using default tag: latest\nError response from daemon: pull access denied for %s, repository does not exist\n' "$1" >&2; exit 1 ;; esac
+        echo "$1" >>"$images" ;;
+    rmi) grep -vx "$1" "$images" >"$images.new"; mv "$images.new" "$images" ;;
+    cp) tar -xf - -C "${2#*:}" ;;
     info) echo 27.0.0 ;;
     inspect)
         while [ $# -gt 1 ]; do shift; done

@@ -16,6 +16,7 @@
 #include <cstring>
 #include <utility>
 
+#include "hops.hpp"
 #include "pump.hpp"
 #include "remote.hpp"
 
@@ -81,7 +82,7 @@ void Forward::listen_loop(std::stop_token stop) {
             if (s < 0) continue;
             if (conns_.size() >= kConnsMost) {  // (a port there that is this one, reached through itself, would make them without end)
                 ::close(s);
-                if (!refused_) error(address() + ": more than " + std::to_string(kConnsMost) + " connections at once; " + target_ + " on " + host_ + " may be this port itself");
+                if (!refused_) error(address() + ": more than " + std::to_string(kConnsMost) + " connections at once; " + target_ + " on " + hop_label(host_) + " may be this port itself");
                 refused_ = true;
                 continue;
             }
@@ -207,7 +208,7 @@ LoopbackDial forward_dial(const std::string& host) {
             else if (low == "connection refused") w = "connection refused";
             else if (low == "connection timed out" || low == "operation timed out") w = "no answer";
             else if (low == "no route to host" || low == "network is unreachable") w = "unreachable";
-            *why = w + " on " + host;
+            *why = w + " on " + hop_label(host);
             c->kill(p.id, SIGTERM);
             reap(true);
             return {};
@@ -234,7 +235,7 @@ Reverse::~Reverse() {
 
 std::string Reverse::address() const {
     const u16 b = bound_;
-    return "localhost:" + std::to_string(b ? b : there_) + " on " + host_;
+    return "localhost:" + std::to_string(b ? b : there_) + " on " + hop_label(host_);
 }
 
 std::string Reverse::state() const {

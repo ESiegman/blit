@@ -10,7 +10,7 @@ takes a first project from install to a breakpoint.
 - [Commands and keys](commands.md): the everyday keys, keys on Linux, the command menu, help inside blit, and the command line.
 - [Code](code.md): language servers, syntax highlighting, the side panel, finding files and text, the project's shape.
 - [Git](git.md): the Git tab, diffs, history, merges, rebases and pull requests.
-- [Another machine, a container](remote.md): ssh and container workspaces, dev containers, sharing a session, the network.
+- [Another machine, a container](remote.md): ssh and container workspaces, dev containers, Distrobox, Lima, OrbStack and Nix shells, throwaway containers, sharing a session, the network.
 - [Building, running and testing](build-and-test.md): the Build tab, problems from tool output, tasks and run configurations, tests, new projects.
 - [Debugging and profiling](debug-and-profile.md): the debugger, recordings and replay, the Profile tab.
 - [C and C++](c-cpp.md): clangd, CMake, C++20 modules, PGO and BOLT, the assembly beside the file, MISRA C, CERT and the project's own rules.

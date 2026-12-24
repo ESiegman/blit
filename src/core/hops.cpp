@@ -3,7 +3,9 @@
 #include <algorithm>
 #include <cctype>
 #include <cstdlib>
+#include <format>
 
+#include "common.hpp"
 #include "shell.hpp"
 
 namespace blit {
@@ -51,12 +53,39 @@ Words srun_args(const Words& parts, const std::string&, const Words& command) {
 // (The command as one word: condor_ssh_to_job hands it to a shell there, as ssh does.)
 Words condor_args(const Words& parts, const std::string&, const Words& command) { return {parts[0], sh_join(command)}; }
 
+// (--no-tty: a terminal of its own would echo, and change, what the agent says.)
+Words distrobox_args(const Words& parts, const std::string&, const Words& command) { return with({"enter", "--no-tty", "--name", parts[0], "--"}, command); }
+
+// (--workdir: else the folder blit runs in, which may not be there. The arguments are quoted by limactl.)
+Words lima_args(const Words& parts, const std::string&, const Words& command) { return with({"shell", "--workdir", "/", parts[0]}, command); }
+
+Words orbstack_args(const Words& parts, const std::string& user, const Words& command) {
+    Words w = {"run", "-m", parts[0], "-w", "/"};
+    if (!user.empty()) w.insert(w.end(), {"-u", user});
+    w.push_back("--");
+    return with(std::move(w), command);
+}
+
+// NAME: a flake's folder, with #SHELL for one but its default, or a file
+// (shell.nix, default.nix) a shell is made from.
+Words nix_args(const Words& parts, const std::string&, const Words& command) {
+    const std::string at = hop_name_path(parts[0]);
+    Words w = {"develop", "--extra-experimental-features", "nix-command flakes"};
+    if (at.ends_with(".nix")) w.push_back("--file");
+    w.insert(w.end(), {at, "--command"});
+    return with(std::move(w), command);
+}
+
 constexpr HopKind kKinds[] = {
-    {.scheme = "docker", .program = "docker", .own = "BLIT_DOCKER", .called = "docker exec", .over = {}, .args = container_args},
-    {.scheme = "podman", .program = "podman", .own = "BLIT_PODMAN", .called = "podman exec", .over = {}, .args = container_args},
+    {.scheme = "docker", .program = "docker", .own = "BLIT_DOCKER", .called = "docker exec", .over = {}, .here = true, .args = container_args},
+    {.scheme = "podman", .program = "podman", .own = "BLIT_PODMAN", .called = "podman exec", .over = {}, .here = true, .args = container_args},
     {.scheme = "k8s", .program = "kubectl", .own = "BLIT_KUBECTL", .called = "kubectl exec", .over = {}, .args = pod_args},
     {.scheme = "slurm", .program = "srun", .own = "BLIT_SRUN", .called = "srun", .job = true, .holds = true, .over = "xpired or invalid job", .args = srun_args},
     {.scheme = "condor", .program = "condor_ssh_to_job", .own = "BLIT_CONDOR_SSH", .called = "condor_ssh_to_job", .job = true, .over = "is it still in the queue", .args = condor_args},
+    {.scheme = "distrobox", .program = "distrobox", .own = "BLIT_DISTROBOX", .called = "distrobox enter", .slow = true, .here = true, .same_home = true, .args = distrobox_args},
+    {.scheme = "lima", .program = "limactl", .own = "BLIT_LIMACTL", .called = "limactl shell", .here = true, .args = lima_args},
+    {.scheme = "orbstack", .program = "orbctl", .own = "BLIT_ORBCTL", .called = "orbctl run", .here = true, .args = orbstack_args},
+    {.scheme = "nix", .program = "nix", .own = "BLIT_NIX", .called = "nix develop", .slow = true, .here = true, .same_home = true, .path = true, .keeps_env = true, .args = nix_args},
 };
 
 // NAME of "SCHEME:NAME@MACHINE", at its +.
@@ -71,9 +100,6 @@ Words name_parts(std::string_view host) {
         host.remove_prefix(plus + 1);
     }
 }
-
-// The program as a word of sh's: "${BLIT_DOCKER:-docker}".
-std::string program_word(const HopKind& k) { return std::string("\"${") + k.own + ":-" + k.program + "}\""; }
 
 bool holds_word(std::string_view text, std::string_view word) {  // (whatever its case)
     return !std::ranges::search(text, word, [](char a, char b) { return std::tolower(static_cast<unsigned char>(a)) == b; }).empty();
@@ -94,6 +120,71 @@ const HopKind* hop_scheme(std::string_view path) {
     return k && path.substr(k->scheme.size()).starts_with("://") ? k : nullptr;
 }
 
+std::string hop_name(std::string_view path) {
+    static constexpr char kHex[] = "0123456789ABCDEF";
+    std::string out;
+    for (const char c : path) {
+        const auto u = static_cast<unsigned char>(c);
+        if (std::isalnum(u) || c == '.' || c == '-' || c == '_') out += c;
+        else out += {'%', kHex[u >> 4], kHex[u & 15]};
+    }
+    return out;
+}
+
+std::string hop_name_path(std::string_view name) {
+    auto digit = [](char c) { return c >= '0' && c <= '9' ? c - '0' : c >= 'A' && c <= 'F' ? c - 'A' + 10 : c >= 'a' && c <= 'f' ? c - 'a' + 10 : -1; };
+    std::string out;
+    for (size_t i = 0; i < name.size(); ++i) {
+        if (name[i] == '%' && i + 2 < name.size() && digit(name[i + 1]) >= 0 && digit(name[i + 2]) >= 0) {
+            out += static_cast<char>(digit(name[i + 1]) * 16 + digit(name[i + 2]));
+            i += 2;
+        } else {
+            out += name[i];
+        }
+    }
+    return out;
+}
+
+std::string hop_label(std::string_view host) {
+    const HopKind* k = hop_kind(host);
+    if (!k || !k->path) return std::string(host);
+    const size_t on = host.find('@');
+    std::string at = hop_name_path(host.substr(k->scheme.size() + 1, on == std::string_view::npos ? on : on - k->scheme.size() - 1)), which;
+    if (const size_t hash = at.rfind('#'); hash != std::string::npos) which = at.substr(hash), at.resize(hash);
+    else if (at.ends_with(".nix")) at.resize(at.rfind('/') == std::string::npos ? 0 : at.rfind('/'));  // (a shell.nix: its folder)
+    while (at.size() > 1 && at.back() == '/') at.pop_back();
+    return std::string(k->scheme) + ":" + (at.size() > 1 ? at.substr(at.rfind('/') + 1) : "/") + which + (on == std::string_view::npos ? std::string() : std::string(host.substr(on)));
+}
+
+std::string hop_program(const HopKind& k) { return std::string("\"${") + k.own + ":-" + k.program + "}\""; }
+
+std::string hop_agent_folder(std::string_view host) {
+    const HopKind* k = hop_kind(host);
+    if (!k || !k->same_home) return {};
+    // (Its name to be read, and a hash of all of it, which tells two of one name apart.)
+    const std::string_view whole = host.substr(0, host.find('@'));
+    u64 h = 1469598103934665603ull;
+    for (const char c : whole) h = (h ^ static_cast<u8>(c)) * 1099511628211ull;
+    std::string name = hop_label(whole).substr(0, 60);
+    for (char& c : name)
+        if (!std::isalnum(static_cast<unsigned char>(c)) && c != '.' && c != '-' && c != '_') c = '-';
+    return std::format("~/.cache/blit/{}-{:08x}", name, static_cast<u32>(h ^ (h >> 32)));
+}
+
+// (The account's shell is asked of the machine, as `nix develop` puts its
+// own bash in $SHELL. nix's TMPDIR goes when the connection does, and what
+// was started here may not. The bash integration's BLIT_SHELL_LOGIN reads
+// /etc/profile: shell/bash.bash.)
+const std::string_view kHopShell =
+    "case \"${TMPDIR:-}\" in */nix-shell*) unset TMPDIR TMP TEMP TEMPDIR;; esac; "
+    "s=$( { getent passwd \"$(id -un)\" || grep \"^$(id -un):\" /etc/passwd; } 2>/dev/null | head -n 1 | cut -d: -f7); "
+    "[ -x /usr/bin/dscl ] && s=$(/usr/bin/dscl . -read \"/Users/$(id -un)\" UserShell 2>/dev/null | sed \"s/^UserShell: //\"); "
+    "case \"${s##*/}\" in \"\"|false|nologin) s=${SHELL:-/bin/sh};; esac; [ -x \"$s\" ] || s=${SHELL:-/bin/sh}; "
+    "if mkdir -p \"$d/shell\" 2>/dev/null; then w=\"$d/shell/${s##*/}\"; "
+    "printf \"%s\\n\" \"#!/bin/sh\" \"# (made by blit: the shell in a Nix shell, never a login shell, which would set its PATH anew)\" "
+    "\"unset BLIT_SHELL_LOGIN\" \"case \\\"\\${1:-}\\\" in -l) shift;; -lc) shift; set -- -c \\\"\\$@\\\";; esac\" \"exec \\\"$s\\\" \\\"\\$@\\\"\" >\"$w.$$\" "
+    "&& chmod +x \"$w.$$\" && mv -f \"$w.$$\" \"$w\" && SHELL=$w && export SHELL; fi; ";
+
 std::string hop_machine(std::string_view host) {
     const size_t on = host.find('@');
     return hop_host(host) && on != std::string_view::npos ? std::string(host.substr(on + 1)) : std::string();
@@ -108,10 +199,10 @@ std::vector<std::string> hop_exec(std::string_view host, const std::string& user
         const char* own = std::getenv(k->own);
         return with({own && *own ? own : k->program}, args);
     }
-    std::string text = "exec " + program_word(*k) + " \"$@\"";
+    std::string text = "exec " + hop_program(*k) + " \"$@\"";
     // (Apart: in a session of its own where there is a setsid, and nobody's
     // child, so that what ends the connection's program does not end it.)
-    if (!hold.empty()) text = "( $(command -v setsid) " + program_word(*k) + " " + sh_join(k->args(parts, user, hold)) + " </dev/null >/dev/null 2>&1 & ); " + text;
+    if (!hold.empty()) text = "( $(command -v setsid) " + hop_program(*k) + " " + sh_join(k->args(parts, user, hold)) + " </dev/null >/dev/null 2>&1 & ); " + text;
     return with({"/bin/sh", "-c", text, "sh"}, args);
 }
 

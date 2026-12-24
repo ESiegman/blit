@@ -196,6 +196,7 @@
 #include "appgitlab.hpp"
 #include "appslurm.hpp"
 #include "appcontainers.hpp"
+#include "appthrowaway.hpp"
 #include "appioc.hpp"
 #include "appitrace.hpp"
 #include "appflashdump.hpp"
@@ -2308,6 +2309,7 @@ struct App::Features {
     AudioFeature audio{core, core, core, core, core, core};
     FpgaUseFeature fpga_use{core, core, core, core, core, core, core};
     ContainersFeature container_tabs{core, core, core, core, core, core, core};
+    ThrowawayFeature throwaways{core, core, core, core, core, core};
     SlurmFeature slurm{core, core, core, core, core, core};
     GitLabFeature gitlab{core, core, core, core, core, core, core, core};
     GpuDumpFeature gpu_dumps{core, core, core, core, core, core, core};
@@ -2541,6 +2543,7 @@ NetlistFeature& App::netlist() { return features().netlist; }
 BinaryFeature& App::binary() { return features().binary; }
 AudioFeature& App::audio() { return features().audio; }
 ContainersFeature& App::container_tabs() { return features().container_tabs; }
+ThrowawayFeature& App::throwaways() { return features().throwaways; }
 SlurmFeature& App::slurm() { return features().slurm; }
 GiteaServer& App::gitea() { return features().gitea; }
 GitHubServer& App::github() { return features().github; }

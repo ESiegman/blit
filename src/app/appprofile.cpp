@@ -28,6 +28,7 @@
 #include "builds.hpp"
 #include "debugger.hpp"
 #include "doc.hpp"
+#include "hops.hpp"
 #include "topdown.hpp"
 #include "build.hpp"
 #include "fsio.hpp"
@@ -661,7 +662,7 @@ void ProfileFeature::prof_stat() {
         if (measure_ended(*measuring)) return [this, name] { status_.notify("Stopped counting " + name + "'s events"); };
         const std::string tsv = perf_stat_tsv(out);
         if (tsv.empty()) {
-            const std::string why = out.find("not found") != std::string::npos || out.empty() ? "perf is not installed" + (host.empty() ? std::string() : " on " + host) + ", or it counted nothing" : out.substr(0, out.find('\n'));
+            const std::string why = out.find("not found") != std::string::npos || out.empty() ? "perf is not installed" + (host.empty() ? std::string() : " on " + hop_label(host)) + ", or it counted nothing" : out.substr(0, out.find('\n'));
             return [this, why] { status_.notify("perf stat: " + why); };
         }
         const std::string folder = cache_dir() + "/perf-stat";
@@ -1312,7 +1313,7 @@ void ProfileFeature::prof_panel_draw(TextBox& box, bool focused) {
     // (A GPU's kinds are offered once the program is known to have HIP's
     // code: said, while none is chosen, so that rocprofv3 is not missed.)
     const bool unchosen = u.program.empty() && shown_program.empty();
-    put(box, font, 1, 0, fit_text(by + (remote ? " on " + host : ", local") + (unchosen && !python && !matlab ? " \xC2\xB7 choose the program (a HIP program's kernels: rocprofv3)" : ""), cols), ink::kMuted);
+    put(box, font, 1, 0, fit_text(by + (remote ? " on " + hop_label(host) : ", local") + (unchosen && !python && !matlab ? " \xC2\xB7 choose the program (a HIP program's kernels: rocprofv3)" : ""), cols), ink::kMuted);
     u32 r = 2;
     // A field: its heading, and under it its value, or (quietly) what it is when not set.
     auto field = [&](const char* label, const std::string& value, const char* none, ProfUi::Act act, const std::string& made = {}, const std::string& note = {}) {
@@ -1963,7 +1964,7 @@ void ProfileFeature::prof_layout(FrameDesc& fd) {
             // The heading: what ran, where, and how much was seen.
             u32 c = say(0, 1, short_path(p.program), 0, Font::kBold);
             if (!p.args.empty()) c = say(0, c + 1, clip(p.args, cols > c + 30 ? cols - c - 30 : 1), kInkMuted);
-            const std::string where = p.backend + (p.host.empty() ? "" : " on " + p.host) + " \xC2\xB7 " + p.when;
+            const std::string where = p.backend + (p.host.empty() ? "" : " on " + hop_label(p.host)) + " \xC2\xB7 " + p.when;
             if (c + width_of(where) + 3 < cols) say(0, cols - width_of(where) - 1, where, kInkMuted, 0, true);
             char sum[160];
             if (p.kind == "memory")  // (bytes first touched, from the faults that touched them)
@@ -2875,7 +2876,7 @@ std::string ProfileFeature::prof_dump() {
     out += std::to_string(u.done.size()) + " profiles";
     if (u.shown) {
         const Profile& p = *u.shown;
-        out += "; " + short_path(p.program) + (p.kind == "time" || p.kind.empty() ? "" : " (" + p.kind + ")") + " by " + p.backend + (p.host.empty() ? "" : " on " + p.host) + ", " + std::to_string(p.threads) + " thread";
+        out += "; " + short_path(p.program) + (p.kind == "time" || p.kind.empty() ? "" : " (" + p.kind + ")") + " by " + p.backend + (p.host.empty() ? "" : " on " + hop_label(p.host)) + ", " + std::to_string(p.threads) + " thread";
         std::vector<std::string> hot;
         for (const u32 f : p.by_self())
             if (p.funcs[f].self * 10 >= p.weight && hot.size() < 4) hot.push_back(std::string(prof_short_name(p.funcs[f].name)) + (p.funcs[f].file.empty() ? "" : "@" + short_path(p.funcs[f].file)));

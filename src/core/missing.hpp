@@ -12,6 +12,7 @@
 #include <vector>
 
 #include "common.hpp"
+#include "hops.hpp"
 
 namespace blit {
 
@@ -37,7 +38,7 @@ inline std::string machine_name(std::string_view host) {
 #else
     if (host.empty()) return "this machine";
 #endif
-    return std::string(host);
+    return hop_label(host);
 }
 
 inline std::string not_installed_quiet(std::string_view program, std::string_view host) {

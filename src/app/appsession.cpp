@@ -71,6 +71,7 @@
 #include "trust.hpp"
 #include "termtabs.hpp"
 #include "unsaved.hpp"
+#include "throwaway.hpp"
 #include "wake.hpp"
 
 namespace blit {
@@ -730,7 +731,7 @@ void App::session_save(SaveWhy why) {
     }
     if (u.dir.empty()) return;
     if (why != kSaveAway) snap_save(why, scratch_kept);
-    if (u.folder.empty() || !cfg_.restore) return;
+    if (u.folder.empty() || !cfg_.restore || throwaway_path(u.folder)) return;
     std::string text = session_text();
     std::string vim = cfg_.modal ? modal().state_text() : std::string();  // (with Vim off, the state a run with it kept is left as it is)
     const bool same = u.wrote.contains(u.folder) && u.wrote[u.folder] == text && (!cfg_.modal || (u.vim_wrote.contains(u.folder) && u.vim_wrote[u.folder] == vim));
@@ -786,7 +787,7 @@ struct Taken {
 void App::snap_save(SaveWhy why, bool scratch_kept) {
     SessionUi& u = *session_;
     const std::string runs = u.dir + "/running";
-    const std::string project = !u.folder.empty() && cfg_.restore ? snap_dir(u.dir, u.folder) : std::string();
+    const std::string project = !u.folder.empty() && cfg_.restore && !throwaway_path(u.folder) ? snap_dir(u.dir, u.folder) : std::string();
     struct Now {
         std::string list;
         std::set<std::string> keep;
@@ -808,6 +809,7 @@ void App::snap_save(SaveWhy why, bool scratch_kept) {
     const bool discard = why == kSaveQuit && quit_discard_;
     for (Doc* d : open_docs()) {
         if (!d->ed.modified() || d->drawn_over() || d->nb || d->loading || (!d->title.empty() && d->given.empty())) continue;
+        if (throwaway_path(d->ed.path)) continue;  // (its container goes with the window: nowhere to put it back)
         const bool is_scratch = scratch().kept(*d);
         if (is_scratch ? scratch_kept : discard || !cfg_.restore) continue;
         const std::string& dir = is_scratch || project.empty() ? u.loose : project;
