@@ -43,6 +43,7 @@
 #include <SDL3/SDL.h>
 
 #include "app.hpp"
+#include "datafile.hpp"
 #include "refslot.hpp"
 #include "appcommands.hpp"
 #include "apparchive.hpp"
@@ -355,7 +356,7 @@ struct App::Session {
             if (here.contains(f.path)) return true;
             if (!is_remote(f.path)) {  // (another machine's: found out when it is read)
                 struct stat st;
-                if (::stat(f.path.c_str(), &st) != 0 || S_ISDIR(st.st_mode)) return true;
+                if (::stat(f.path.c_str(), &st) != 0 || (S_ISDIR(st.st_mode) && !is_array_folder(f.path))) return true;
             }
             here.insert(f.path);
             seen.insert(f.path);

@@ -2,15 +2,16 @@
 
 #include <algorithm>
 #include <bit>
-#include <cmath>
-#include <complex>
 #include <cstdio>
 #include <cstring>
 #include <mutex>
 
 #include "archive.hpp"
+#include "arraystore.hpp"
 #include "engine.hpp"
+#include "fsio.hpp"
 #include "missing.hpp"
+#include "remote.hpp"
 #include "sql.hpp"
 
 namespace blit {
@@ -18,6 +19,7 @@ namespace blit {
 namespace {
 
 std::string lower_ext(std::string_view path) {
+    while (path.size() > 1 && path.back() == '/') path.remove_suffix(1);  // (a folder's)
     const size_t slash = path.find_last_of('/');
     const std::string_view base = slash == std::string_view::npos ? path : path.substr(slash + 1);
     const size_t dot = base.find_last_of('.');
@@ -25,35 +27,6 @@ std::string lower_ext(std::string_view path) {
     std::string e(base.substr(dot + 1));
     for (char& c : e) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
     return e;
-}
-
-template <class T>
-T read_as(const char* p, bool swap) {
-    T v;
-    std::memcpy(&v, p, sizeof v);
-    if (swap) {
-        auto* b = reinterpret_cast<unsigned char*>(&v);
-        std::reverse(b, b + sizeof v);
-    }
-    return v;
-}
-
-std::string number_text(double v) {
-    if (std::isnan(v)) return "nan";
-    if (std::isinf(v)) return v > 0 ? "inf" : "-inf";
-    char b[40];
-    std::snprintf(b, sizeof b, "%.9g", v);
-    return b;
-}
-
-// A half-precision float's value.
-float half_value(u16 h) {
-    const u32 sign = (h >> 15) & 1, exp = (h >> 10) & 0x1f, man = h & 0x3ff;
-    float v;
-    if (exp == 0) v = std::ldexp(static_cast<float>(man), -24);
-    else if (exp == 31) v = man ? NAN : INFINITY;
-    else v = std::ldexp(static_cast<float>(man | 0x400), static_cast<int>(exp) - 25);
-    return sign ? -v : v;
 }
 
 std::string sql_text(std::string_view s) {
@@ -211,48 +184,9 @@ std::string NpyTable::kind() const {
 }
 
 std::string NpyTable::value(u64 index) const {
-    const char* p = bytes_->data() + h_.data_at + index * h_.size;
-    const bool sw = h_.swap;
-    switch (h_.kind) {
-        case 'f':
-            if (h_.size == 2) return number_text(half_value(read_as<u16>(p, sw)));
-            if (h_.size == 4) return number_text(read_as<float>(p, sw));
-            return number_text(read_as<double>(p, sw));
-        case 'i':
-            if (h_.size == 1) return std::to_string(static_cast<signed char>(*p));
-            if (h_.size == 2) return std::to_string(read_as<std::int16_t>(p, sw));
-            if (h_.size == 4) return std::to_string(read_as<i32>(p, sw));
-            return std::to_string(read_as<i64>(p, sw));
-        case 'u':
-            if (h_.size == 1) return std::to_string(static_cast<u8>(*p));
-            if (h_.size == 2) return std::to_string(read_as<u16>(p, sw));
-            if (h_.size == 4) return std::to_string(read_as<u32>(p, sw));
-            return std::to_string(read_as<u64>(p, sw));
-        case 'b': return *p ? "True" : "False";
-        case 'c': {
-            const double re = h_.size == 8 ? read_as<float>(p, sw) : read_as<double>(p, sw);
-            const double im = h_.size == 8 ? read_as<float>(p + 4, sw) : read_as<double>(p + 8, sw);
-            return number_text(re) + (im < 0 || std::signbit(im) ? "-" : "+") + number_text(std::fabs(im)) + "j";
-        }
-        case 'S': {
-            std::string s(p, h_.size);
-            s.resize(std::strlen(s.c_str()));
-            return s;
-        }
-        case 'U': {
-            std::string s;
-            for (u32 i = 0; i < h_.size / 4; ++i) {
-                const u32 cp = read_as<u32>(p + 4 * i, sw);
-                if (!cp) break;
-                if (cp < 0x80) s += static_cast<char>(cp);
-                else if (cp < 0x800) s += static_cast<char>(0xC0 | cp >> 6), s += static_cast<char>(0x80 | (cp & 0x3f));
-                else if (cp < 0x10000) s += static_cast<char>(0xE0 | cp >> 12), s += static_cast<char>(0x80 | ((cp >> 6) & 0x3f)), s += static_cast<char>(0x80 | (cp & 0x3f));
-                else s += static_cast<char>(0xF0 | cp >> 18), s += static_cast<char>(0x80 | ((cp >> 12) & 0x3f)), s += static_cast<char>(0x80 | ((cp >> 6) & 0x3f)), s += static_cast<char>(0x80 | (cp & 0x3f));
-            }
-            return s;
-        }
-        default: return {};
-    }
+    ArrayType t;
+    t.kind = h_.kind, t.size = h_.size, t.swap = h_.swap;
+    return array_value_text(t, bytes_->data() + h_.data_at + index * h_.size);
 }
 
 std::string NpyTable::cell(u64 r, u32 c) const {
@@ -304,8 +238,24 @@ DataKind data_kind(std::string_view path) {
     if (e == "npz") return DataKind::kNpz;
     if (e == "parquet" || e == "feather" || e == "arrow" || e == "ipc") return DataKind::kColumnar;
     if (e == "xlsx" || e == "xlsm") return DataKind::kSheet;
-    if (e == "h5" || e == "hdf5" || e == "he5" || e == "nc4") return DataKind::kHdf5;
+    if (e == "h5" || e == "hdf5" || e == "he5" || e == "nc" || e == "nc4" || e == "netcdf" || e == "zarr") return DataKind::kArrays;
+    if (e == "zip" && lower_ext(path.substr(0, path.size() - 4)) == "zarr") return DataKind::kArrays;
     return DataKind::kNone;
+}
+
+bool is_array_folder(const std::string& path) {
+    if (is_remote(path) || fs_kind(path) != 2) return false;
+    if (data_kind(path) == DataKind::kArrays) return true;
+    for (const ArrayFormat& f : array_formats())
+        for (const char* name : f.folder)
+            if (fs_kind(path + "/" + name) == 1) return true;
+    return false;
+}
+
+bool array_name_only(const std::string& path) {
+    std::string head, why;
+    if (is_remote(path) || data_kind(path) != DataKind::kArrays || !fs_read_range(path, 0, kArrayHead, kArrayHead, &head, &why, {})) return false;
+    return !head.empty() && !array_format_of(head, false) && head.find('\0') == std::string::npos;
 }
 
 bool is_data_table_path(std::string_view path) {
@@ -413,7 +363,7 @@ elif op == "sheet":
     for i, row in enumerate(ws.iter_rows(values_only=True)):
         if i > most: break
         w.writerow([text(v) for v in row])
-elif op in ("h5list", "h5read", "h5npy"):
+elif op in ("h5list", "h5read", "h5npy"):  # (a MAT-file of MATLAB 7.3)
     try:
         import h5py, numpy as np
     except ImportError: missing("h5py")
@@ -430,9 +380,6 @@ elif op in ("h5list", "h5read", "h5npy"):
     # MATLAB has them), its class in an attribute, a cell's items and a
     # string's text behind references in #refs#, and its newer objects
     # (string, table, datetime, categorical) in #subsystem#, which is not read.
-    try:
-        with open(path, "rb") as h: mat = h.read(19) == b"MATLAB 7.3 MAT-file"
-    except Exception: mat = False
     def mclass(o):
         c = o.attrs.get("MATLAB_class")
         if c is None: return ""
@@ -693,7 +640,7 @@ elif op in ("h5list", "h5read", "h5npy"):
             re_, im = v[v.dtype.names[0]], v[v.dtype.names[1]]
             return "%s%s%si" % (text(re_.item()), "-" if im < 0 else "+", text(abs(im).item()))
         return text(v.item() if hasattr(v, "item") else v)
-    if op == "h5list" and mat:
+    if op == "h5list":
         print("blit-listing"); w.writerow(["name", "kind", "shape", "type", "attributes"])
         def each(name, o):
             if name.split("/")[0] in ("#refs#", "#subsystem#"): return
@@ -712,18 +659,10 @@ elif op in ("h5list", "h5read", "h5npy"):
             w.writerow(["/" + name, "dataset", size, c or str(o.dtype), attrs(o)])
         f.visititems(each)
         sys.exit(0)
-    if op == "h5list":
-        print("blit-listing"); w.writerow(["name", "kind", "shape", "type", "attributes"])
-        w.writerow(["/", "group", "", "", attrs(f)])
-        def each(name, o):
-            if isinstance(o, h5py.Dataset): w.writerow(["/" + name, "dataset", "(" + ", ".join(str(s) for s in o.shape) + ("," if len(o.shape) == 1 else "") + ")", str(o.dtype), attrs(o)])
-            else: w.writerow(["/" + name, "group", "", "", attrs(o)])
-        f.visititems(each)
-        sys.exit(0)
     ds = f[sys.argv[3]]
     if not isinstance(ds, h5py.Dataset):
         print("blit-why a group: its datasets are listed under it", file=sys.stderr); sys.exit(4)
-    ob = mobject(ds) if mat else None
+    ob = mobject(ds)
     if op == "h5npy":
         if ob is not None:
             print("blit-why a MATLAB object (%s): its values are in the file's MATLAB-only part, which is not read" % ob[0], file=sys.stderr); sys.exit(4)
@@ -733,82 +672,58 @@ elif op in ("h5list", "h5read", "h5npy"):
         if out.startswith("@tmp/"):  # (a folder of its own, not a name in a /tmp of everyone's)
             import os, tempfile
             out = os.path.join(tempfile.mkdtemp(prefix="blit-"), out[5:])
-        np.save(out, np.transpose(ds[()]) if mat else ds[()]); print("blit-out " + out); sys.exit(0)
+        np.save(out, np.transpose(ds[()])); print("blit-out " + out); sys.exit(0)
     page, most = int(sys.argv[4]), int(sys.argv[5])
-    if mat:
-        c = mclass(ds)
-        if ob is not None:
-            d = mdecode(mraw(ds)["objref"])
-            print("blit-pages 1")
-            if d is None:
-                print("blit-total 1"); w.writerow(["MATLAB object", "size", "what is read"])
-                w.writerow([ob[0], ob[1], "its class and size: the file's MATLAB-only part (#subsystem#) could not be read"]); sys.exit(0)
-            if "texts" in d:  # (its elements in its rows and columns; a row vector as a column)
-                rows = d["dims"][0]; per = len(d["texts"]) // rows if rows else 0
-                if rows == 1 and per > 1: rows, per = per, 1; w_ = ["Value"]
-                else: w_ = [str(k + 1) for k in range(min(per, 4096))]
-                print("blit-total %d" % rows); w.writerow(w_)
-                for r in range(min(rows, most)): w.writerow([d["texts"][k * rows + r] for k in range(len(w_))])
-                sys.exit(0)
-            if "vars" in d:  # (a table: its row names, then its variables)
-                print("blit-total %d" % d["dims"][0])
-                w.writerow((["Row"] if d["rows"] else []) + [n for n, _ in d["vars"]])
-                for r in range(min(d["dims"][0], most)): w.writerow(([d["rows"][r] if r < len(d["rows"]) else ""] if d["rows"] else []) + [mcell(v, r) for _, v in d["vars"]])
-                sys.exit(0)
-            print("blit-total %d" % len(d["props"])); w.writerow(["property", "value"])
-            for k, v in d["props"].items(): w.writerow([k, mglance(v)])
+    c = mclass(ds)
+    if ob is not None:
+        d = mdecode(mraw(ds)["objref"])
+        print("blit-pages 1")
+        if d is None:
+            print("blit-total 1"); w.writerow(["MATLAB object", "size", "what is read"])
+            w.writerow([ob[0], ob[1], "its class and size: the file's MATLAB-only part (#subsystem#) could not be read"]); sys.exit(0)
+        if "texts" in d:  # (its elements in its rows and columns; a row vector as a column)
+            rows = d["dims"][0]; per = len(d["texts"]) // rows if rows else 0
+            if rows == 1 and per > 1: rows, per = per, 1; w_ = ["Value"]
+            else: w_ = [str(k + 1) for k in range(min(per, 4096))]
+            print("blit-total %d" % rows); w.writerow(w_)
+            for r in range(min(rows, most)): w.writerow([d["texts"][k * rows + r] for k in range(len(w_))])
             sys.exit(0)
-        if mempty(ds):
-            print("blit-pages 1"); print("blit-total 0"); w.writerow(["value"]); sys.exit(0)
-        shape = ds.shape; nd = len(shape)
-        if nd < 2:
-            print("blit-pages 1"); print("blit-total 1"); w.writerow(["value"]); w.writerow([mvalue(np.asarray(ds[()]).ravel()[0], c)]); sys.exit(0)
-        # (MATLAB's rows are HDF5's last dimension, its columns the one before; its pages the ones before that.)
-        pages = 1
-        for s_ in shape[:-2]: pages *= s_
-        page = min(page, max(pages - 1, 0))
-        print("blit-pages %d" % pages)
-        idx = []
-        rest = page
-        for s_ in reversed(shape[:-2]):
-            idx.insert(0, rest % s_); rest //= s_
-        rows, cols = shape[-1], shape[-2]
-        if c == "char":  # (a row of text each)
-            print("blit-total %d" % rows); w.writerow(["Text"])
-            for r in np.transpose(ds[tuple(idx) + (slice(None), slice(0, most))]): w.writerow([mchars(r)])
+        if "vars" in d:  # (a table: its row names, then its variables)
+            print("blit-total %d" % d["dims"][0])
+            w.writerow((["Row"] if d["rows"] else []) + [n for n, _ in d["vars"]])
+            for r in range(min(d["dims"][0], most)): w.writerow(([d["rows"][r] if r < len(d["rows"]) else ""] if d["rows"] else []) + [mcell(v, r) for _, v in d["vars"]])
             sys.exit(0)
-        if nd == 2 and rows == 1 and cols > 1:  # (a row vector as a column: one row per element is easier to read)
-            print("blit-total %d" % cols); w.writerow(["Value"])
-            for v in ds[0:most, 0]: w.writerow([mvalue(v, c)])
-            sys.exit(0)
-        print("blit-total %d" % rows)
-        shown = min(cols, 4096)
-        w.writerow([str(k + 1) for k in range(shown)])
-        for r in np.transpose(ds[tuple(idx) + (slice(0, shown), slice(0, most))]): w.writerow([mvalue(v, c) for v in r])
+        print("blit-total %d" % len(d["props"])); w.writerow(["property", "value"])
+        for k, v in d["props"].items(): w.writerow([k, mglance(v)])
         sys.exit(0)
+    if mempty(ds):
+        print("blit-pages 1"); print("blit-total 0"); w.writerow(["value"]); sys.exit(0)
     shape = ds.shape; nd = len(shape)
+    if nd < 2:
+        print("blit-pages 1"); print("blit-total 1"); w.writerow(["value"]); w.writerow([mvalue(np.asarray(ds[()]).ravel()[0], c)]); sys.exit(0)
+    # (MATLAB's rows are HDF5's last dimension, its columns the one before; its pages the ones before that.)
     pages = 1
-    for s in shape[:-2]: pages *= s
+    for s_ in shape[:-2]: pages *= s_
     page = min(page, max(pages - 1, 0))
     print("blit-pages %d" % pages)
-    if nd == 0:
-        print("blit-total 1"); w.writerow(["value"]); w.writerow([text(ds[()])]); sys.exit(0)
     idx = []
     rest = page
-    for s in reversed(shape[:-2]):
-        idx.insert(0, rest % s); rest //= s
-    rows = shape[-2] if nd >= 2 else shape[0]
+    for s_ in reversed(shape[:-2]):
+        idx.insert(0, rest % s_); rest //= s_
+    rows, cols = shape[-1], shape[-2]
+    if c == "char":  # (a row of text each)
+        print("blit-total %d" % rows); w.writerow(["Text"])
+        for r in np.transpose(ds[tuple(idx) + (slice(None), slice(0, most))]): w.writerow([mchars(r)])
+        sys.exit(0)
+    if nd == 2 and rows == 1 and cols > 1:  # (a row vector as a column: one row per element is easier to read)
+        print("blit-total %d" % cols); w.writerow(["Value"])
+        for v in ds[0:most, 0]: w.writerow([mvalue(v, c)])
+        sys.exit(0)
     print("blit-total %d" % rows)
-    part = ds[tuple(idx) + (slice(0, most),)] if nd >= 2 else ds[0:most]
-    if ds.dtype.names:
-        w.writerow(list(ds.dtype.names))
-        for r in part: w.writerow([text(r[n].tolist() if hasattr(r[n], "tolist") else r[n]) for n in ds.dtype.names])
-    elif nd == 1:
-        w.writerow(["value"])
-        for v in part.tolist(): w.writerow([text(v)])
-    else:
-        w.writerow([str(c) for c in range(shape[-1])])
-        for r in part.tolist(): w.writerow([text(v) for v in r])
+    shown = min(cols, 4096)
+    w.writerow([str(k + 1) for k in range(shown)])
+    for r in np.transpose(ds[tuple(idx) + (slice(0, shown), slice(0, most))]): w.writerow([mvalue(v, c) for v in r])
+    sys.exit(0)
 )PY";
 }
 
@@ -869,8 +784,10 @@ bool table_from_csv(Said s, std::string_view name, u64 most, std::stop_token sto
     return true;
 }
 
-bool python_run(const std::string& host, const std::string& python, std::vector<std::string> args, std::stop_token stop, std::string* out, std::string* why, const std::string& what) {
-    std::vector<std::string> argv = {python, "-I", "-c", data_helper_py()};
+}  // namespace
+
+bool engine_python(const std::string& host, const std::string& python, const char* script, std::vector<std::string> args, std::stop_token stop, std::string* out, std::string* why, const std::string& what) {
+    std::vector<std::string> argv = {python, "-I", "-c", script};
     for (std::string& a : args) argv.push_back(std::move(a));
     std::string err;
     int code = 0;
@@ -881,6 +798,12 @@ bool python_run(const std::string& host, const std::string& python, std::vector<
     if (code == 127 || (code != 0 && err.find("not found") != std::string::npos && out->empty() && err.find("blit-") == std::string::npos)) return *why = not_installed(python, host), false;
     if (code != 0) return *why = helper_why(err, host, what), false;
     return true;
+}
+
+namespace {
+
+bool python_run(const std::string& host, const std::string& python, std::vector<std::string> args, std::stop_token stop, std::string* out, std::string* why, const std::string& what) {
+    return engine_python(host, python, data_helper_py(), std::move(args), stop, out, why, what);
 }
 
 }  // namespace
@@ -938,8 +861,8 @@ bool engine_read(DataKind kind, const std::string& host, const std::string& ther
         out->engine = "python";
         return table_from_csv(said(std::move(o)), name, most, stop, out, why);
     }
-    if (kind == DataKind::kHdf5) {
-        if (!python_run(host, python, {"h5list", there}, stop, &o, why, "HDF5 files")) return false;
+    if (kind == DataKind::kMat73) {
+        if (!python_run(host, python, {"h5list", there}, stop, &o, why, "MAT-files of MATLAB 7.3")) return false;
         out->engine = "python";
         return table_from_csv(said(std::move(o)), name, most, stop, out, why);
     }
@@ -952,8 +875,8 @@ bool engine_member(DataKind kind, const std::string& host, const std::string& th
     *pages = 1;
     if (kind == DataKind::kSheet) {
         if (!python_run(host, python, {"sheet", there, member, std::to_string(most)}, stop, &o, why, "Spreadsheets")) return false;
-    } else if (kind == DataKind::kHdf5) {
-        if (!python_run(host, python, {"h5read", there, member, std::to_string(page), std::to_string(most)}, stop, &o, why, "HDF5 files")) return false;
+    } else if (kind == DataKind::kMat73) {
+        if (!python_run(host, python, {"h5read", there, member, std::to_string(page), std::to_string(most)}, stop, &o, why, "MAT-files of MATLAB 7.3")) return false;
     } else {
         return *why = "it has no parts", false;
     }
@@ -966,7 +889,7 @@ bool engine_member(DataKind kind, const std::string& host, const std::string& th
 bool engine_member_npy(const std::string& host, const std::string& there, const std::string& python, const std::string& member, const std::string& out_there, std::stop_token stop,
                        std::string* why, std::string* made) {
     std::string o;
-    if (!python_run(host, python, {"h5npy", there, member, out_there}, stop, &o, why, "HDF5 files")) return false;
+    if (!python_run(host, python, {"h5npy", there, member, out_there}, stop, &o, why, "MAT-files of MATLAB 7.3")) return false;
     if (made) {
         const size_t at = o.rfind("blit-out ");
         *made = at == std::string::npos ? out_there : o.substr(at + 9, o.find('\n', at) == std::string::npos ? std::string::npos : o.find('\n', at) - at - 9);

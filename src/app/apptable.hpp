@@ -58,6 +58,10 @@ public:
     // or in the tab `in_doc` in place of what it had, plotted: column x along
     // (-1: the rows' places), every other up. Its tab's number.
     u64 plot_numbers(const std::string& title, std::unique_ptr<NumTable> numbers, i64 x, bool markers, u64 in_doc);
+    void arrays_pick();                            // a folder of arrays (Zarr's) asked for, and opened
+    bool arrays_open(const std::string& folder);   // (it, chosen)
+    void array_details();                          // the array on show, or the tree's row: its chunks, compression and what to do about them
+    bool arrays_front() const;                     // a file of arrays in front
     void toggle();  // the table in front as its text, or the CSV or TSV file in front as a table
     void sync();
     void gone();  // (the tabs let go: before the renderer goes)
