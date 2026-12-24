@@ -364,6 +364,8 @@ target_sources(blit PRIVATE
   regextest.cpp
   selpipe.cpp
   texttransform.cpp
+  colourvalue.cpp
+  symbolnames.cpp
   remotefiles.cpp
   remotetable.cpp
   render.cpp

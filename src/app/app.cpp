@@ -94,6 +94,7 @@
 #include "appbinary.hpp"
 #include "appscratch.hpp"
 #include "appdoccomment.hpp"
+#include "appcolour.hpp"
 #include "appexits.hpp"
 #include "appir.hpp"
 #include "appirgraph.hpp"
@@ -2419,8 +2420,10 @@ void App::layout(int w, int h, FrameDesc& fd) {
     }
     debug().marks(fd);  // and where the program being debugged has stopped
     regs().marks(fd, win_on_);  // and a board's registers, after the lines that name them
+    colours().marks(fd);  // (the colours in the text, underlined in themselves)
     if (keys) {
         plugins().context_layout(w, h, fd);
+        colours().layout(w, h, fd);  // the colour picker
         leader().layout(w, h, fd);  // the leader's menu, or what can follow a prefix of Vim's
         if (find_open_) find_layout(w, h, fd);
     }
@@ -2931,6 +2934,7 @@ void App::handle_event(const SDL_Event& e) {
             mouse_x_ = e.button.x;
             mouse_y_ = e.button.y;
             if (plugins().context_mouse_down(e.button)) break;  // a right click's menu (a click elsewhere shuts it, and goes on)
+            if (!find_open_ && colours().mouse_down(e.button)) break;  // the colour picker (a click elsewhere shuts it)
             if (leader().mouse_down(e.button)) break;  // the command menu (a click elsewhere shuts it) (appleader.cpp)
             if (find_open_ && find_mouse_down(e.button)) break;  // on the box that finds things, or beside it (which shuts it)
             if (chrome_here()) {  // (the first window's own: appwindows.cpp)
@@ -2969,6 +2973,7 @@ void App::handle_event(const SDL_Event& e) {
             break;
         case SDL_EVENT_MOUSE_BUTTON_UP:
             if (e.button.button == SDL_BUTTON_LEFT) dragging_ = dragging_thumb_ = column_drag_ = false, minimap_drag_ = 0;
+            colours().mouse_up();
             splits_mouse_up(e.button);  // lets go of whatever was being carried
             profiling().prof_mouse_up();  // a stretch of a profile's timeline
             panel_mouse_up();
@@ -2994,6 +2999,7 @@ void App::handle_event(const SDL_Event& e) {
             if (chrome_here()) toast_hover(static_cast<int>(e.motion.x * density_), static_cast<int>(e.motion.y * density_));  // (the messages' time stands still under it)
             if (plugins().context_mouse_motion(e.motion)) break;
             if (leader().mouse_motion(e.motion)) break;
+            if (!find_open_ && colours().mouse_motion(e.motion.x, e.motion.y)) break;
             if (find_open_ && find_mouse_motion(e.motion)) break;
             if (term_mouse_motion(e.motion)) break;  // choosing text in a terminal
             if (images().mouse_motion(e.motion) || pdfs().mouse_motion(e.motion)) break;  // a picture or a PDF's pages being dragged
@@ -3388,6 +3394,7 @@ void App::on_key(const SDL_KeyboardEvent& k) {
     plugins().context_text_clear();
     if (plugins().context_key(k)) return;  // a right click's menu is open (appplugin.cpp)
     if (leader().key(k)) return;  // the leader's menu is open (appleader.cpp)
+    if (!find_open_ && colours().key(k)) return;  // the colour picker is open (appcolour.cpp)
     if (right_key(k)) return;   // the Outline, History or Messages has the keyboard (appright.cpp)
     if (studio().studio_key(k)) return;  // the run chooser is open (appstudio.cpp)
     if (start_key(k)) return;  // the start screen is showing (appstart.cpp)
