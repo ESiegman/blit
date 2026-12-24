@@ -149,7 +149,7 @@ struct PresetFiles {
 
 void cmake(Look& c) {
     if (!c.file("CMakeLists.txt")) return;
-    if (std::ranges::any_of(c.out, [](const BuildTask& t) { return t.system == "ESP-IDF"; })) return;  // (idf.py's to configure and build)
+    if (std::ranges::any_of(c.out, [](const BuildTask& t) { return t.system == "ESP-IDF" || t.system == "Zephyr"; })) return;  // (idf.py's or west's to configure and build)
     bool presets = false, built = false;
     std::vector<std::string> preset_dirs;
     // (A binaryDir may be outside the folder: an absolute one is on the
@@ -526,6 +526,8 @@ void matlab(Look& c) {
 // Firmware's (buildsdk.cpp). An ESP-IDF project's CMakeLists.txt is
 // ESP-IDF's to build: not CMake's too.
 void esp_idf(Look& c) { find_esp_idf(c.root, c.files, c.out); }
+// Zephyr's too (buildzephyr.cpp): west's.
+void zephyr(Look& c) { find_zephyr(c.root, c.files, c.out); }
 void platformio(Look& c) { find_platformio(c.root, c.files, c.out); }
 void arduino(Look& c) { find_arduino(c.root, c.files, c.out); }
 void micropython(Look& c) { find_micropython(c.root, c.files, c.out); }
@@ -538,7 +540,7 @@ struct System {
     void (*find)(Look&);
 };
 // (C, C++ and HIP's, firmware's, Rust's, Python's and MATLAB's: others are init.lua's to add, with blit.build.add.)
-const System kSystems[] = {{"ESP-IDF", esp_idf}, {"PlatformIO", platformio}, {"Arduino", arduino}, {"MicroPython", micropython}, {"CMake", cmake}, {"Meson", meson}, {"Make", make}, {"Autotools", autotools}, {"Ninja", ninja}, {"Cargo", cargo}, {"Python", python}, {"MATLAB", matlab}};
+const System kSystems[] = {{"ESP-IDF", esp_idf}, {"Zephyr", zephyr}, {"PlatformIO", platformio}, {"Arduino", arduino}, {"MicroPython", micropython}, {"CMake", cmake}, {"Meson", meson}, {"Make", make}, {"Autotools", autotools}, {"Ninja", ninja}, {"Cargo", cargo}, {"Python", python}, {"MATLAB", matlab}};
 
 // A string member of run.json's, as text ("" when it is not one).
 std::string text_of(json::Value v) { return std::string(v.str()); }
@@ -652,6 +654,13 @@ void board_read(json::Value b, const std::string& config, Board* out, std::strin
         for (size_t k = 0; k < 8; ++k)
             if (const json::Value n = p["D" + std::to_string(k)]; n.is_string()) out->ppk2_inputs[k] = text_of(n);
     if (const json::Value a = b["actions"]; a.is_object()) out->irreversible = a["irreversible"].boolean();  // (boardactions.hpp's)
+    if (const json::Value w = b["west"]; w.is_object()) {  // (zephyrproj.hpp's)
+        out->west.build = text_of(w["build"]);
+        out->west.flash = text_of(w["flash"]);
+        out->west.debug = text_of(w["debug"]);
+    } else if (w.exists()) {
+        *problem = std::string(kRunConfigs) + ": " + config + "'s board.west is an object";
+    }
     if (const json::Value n = b["bench"]; n.is_object()) json::dump(out->bench, n);
     else if (n.exists()) *problem = std::string(kRunConfigs) + ": " + config + "'s board.bench is an object";
     if (!out->debug.empty() && std::ranges::find(kDebugPresets, out->debug) == std::end(kDebugPresets)) {
@@ -838,6 +847,27 @@ std::vector<BuildTask> read_tasks(const std::string& root, std::string* problem)
         t.cmd = std::move(cmd);
         out.push_back(std::move(t));
     }
+    return out;
+}
+
+std::vector<std::string> choices_listed(std::string_view out) {
+    std::vector<std::string> list;
+    for (std::string_view line : str_split(out, '\n')) {
+        line = str_trim(line);
+        if (line.empty() || line.find_first_of(" \t:\"'\\$`;&|<>()*?") != std::string_view::npos) continue;
+        list.emplace_back(line);
+    }
+    std::ranges::sort(list);
+    const auto [first, last] = std::ranges::unique(list);
+    list.erase(first, last);
+    return list;
+}
+
+std::string with_choice(std::string_view cmd, std::string_view choice) {
+    std::string dir(choice), out(cmd);
+    std::ranges::replace(dir, '/', '_');
+    for (const auto& [name, value] : {std::pair<std::string_view, std::string>{"${choice}", sh_word(choice)}, {"${choice_dir}", sh_word(dir)}})
+        for (size_t at = out.find(name); at != std::string::npos; at = out.find(name, at + value.size())) out.replace(at, name.size(), value);
     return out;
 }
 
@@ -1052,7 +1082,8 @@ void run_in_environment(BuildTask& t, const RunEnvironment* e, const std::string
     // .py file is not run as a program, which it need not be, exit 126.)
     const std::string python = t.python.empty() ? std::string("python3") : sh_word(t.python);
     const std::string file = sh_word(split_remote(t.program, &h, &program_there) ? program_there : t.program);
-    const std::string program = t.program.starts_with("-m ") ? python + " -m " + sh_word(t.program.substr(3))
+    const std::string program = !t.launcher.empty() ? t.launcher
+                                : t.program.starts_with("-m ") ? python + " -m " + sh_word(t.program.substr(3))
                                 : t.program.ends_with(".py")  ? python + " " + file
                                                               : file;
     t.cmd = cmd + program + (t.args.empty() ? "" : " " + t.args);

@@ -38,6 +38,16 @@ static std::string nets_text(const KicadDesign& d, bool names) {
     return s;
 }
 
+static std::string all_nets(const KicadDesign& d) {
+    std::string s;
+    for (const KicadNet& n : d.nets) {
+        s += n.name + ":";
+        for (const KicadNode& k : n.nodes) s += " " + k.ref + "." + k.pin;
+        s += "\n";
+    }
+    return s;
+}
+
 int main(int argc, char** argv) {
     const std::string dir = argc > 1 ? argv[1] : "tests/kicad";
     check("an S-expression", sx_parse("(a (b \"c d\" 1.5) (b x))").get("b")->str(1) + "|" + sx_parse("(a (b \"c\\\"d\" 2))").get("b")->str(1) + "|" + std::to_string(sx_parse("(a (b) (b) (c))").all("b").size()),
@@ -53,6 +63,21 @@ int main(int argc, char** argv) {
     check("the same nets as kicad-cli", nets_text(sch, true), nets_text(net, true));
     check("as many unconnected pins", std::to_string(sch.nets.size()), std::to_string(net.nets.size()));
     check("the nets (a few)", nets_text(net, true).find("GND: D1.1 J1.3 J2.3 U1.8 U1.23 U1.35 U1.47\n") != std::string::npos && nets_text(net, true).find("/sensor/SDA: J3.2 U1.43\n") != std::string::npos ? "yes" : nets_text(net, true), "yes");
+
+    // Parts of more than one unit, pins with a / in their names (tests/kicad/led, by kicad-cli too).
+    check("the same nets with units", all_nets(kicad_schematic(slurp(dir + "/led/led.kicad_sch"), [](const std::string&) { return std::string(); })), all_nets(kicad_netlist(slurp(dir + "/led/led.net"))));
+
+    // A pin's name as KiCad 10 writes it, its number after it, and as KiCad 9 does.
+    auto pin_names = [](const std::string& tool) {
+        const KicadDesign d = kicad_netlist("(export (version \"E\") (design (tool \"" + tool + "\")) (nets (net (code \"1\") (name \"A\") "
+                                            "(node (ref \"U1\") (pin \"11\") (pinfunction \"PA4_11\")) (node (ref \"J1\") (pin \"2\") (pinfunction \"Pin_2_2\")) (node (ref \"R1\") (pin \"1\")))))");
+        std::string s;
+        for (const KicadNet& n : d.nets)
+            for (const KicadNode& k : n.nodes) s += k.ref + "=" + k.name + " ";
+        return s;
+    };
+    check("pin names by KiCad 10", pin_names("Eeschema 10.0.6"), std::string("J1=Pin_2 R1= U1=PA4 "));
+    check("pin names by KiCad 9", pin_names("Eeschema 9.0.8"), std::string("J1=Pin_2_2 R1= U1=PA4_11 "));
 
     std::string why;
     Ioc ioc;

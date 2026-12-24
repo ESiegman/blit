@@ -80,6 +80,8 @@ blit_core: editing, settings, files here and on other machines, and the engines 
 - `cxxtext.cpp, cxxtext.hpp`: C and C++ text read and written for the build and the code insight (appclang.cpp, apppanel.cpp, buildscan.cpp)
 - `dirchanges.hpp`: What changed in a folder watched (DirWatch::take, watch.hpp; and RemoteWatch's, remotewatch.hpp, which is in a library below the editor's watcher and needs o...
 - `dot.cpp, dot.hpp`: Graphviz's DOT (a CMake --graphviz dependency graph, LLVM's -dot-cfg, a project's own .dot or .gv)
+- `dumpimage.cpp, dumpimage.hpp`: A crash dump a board's firmware made of itself, read into one form that knows no kernel and no chip
+- `dumpserver.cpp, dumpserver.hpp`: A crash dump (dumpimage.hpp) served to gdb as a board stopped where the dump was made
 - `dwarf.cpp, dwarf.hpp`: DWARF (versions 2 to 5) read from its sections' bytes
 - `editor.cpp, editor.hpp`: Cursor, selection, movement, edits and undo on top of a Buffer.
 - `elf.cpp, elf.hpp`: ELF files, read natively (the embedded design's F5, evaluation 6.22)
@@ -229,7 +231,9 @@ the editor (blit), but App: the engines, models and views its features use, the 
 - `blockdesign.cpp, blockdesign.hpp`: A Vivado block design (IP Integrator's .bd, JSON since Vivado 2017) read as a diagram tab's page (diagrampage.hpp)
 - `boardcmd.cpp, boardcmd.hpp`: The commands that do one thing to a board through the tool it is flashed with (its board object in .blit/run.json, build.hpp), as lines for sh
 - `boarddebug.cpp, boarddebug.hpp`: A board debugged through a preset
+- `boardfind.cpp, boardfind.hpp`: The board a project is for, as the files of its own tools say it, for a folder whose .blit/run.json says none (or not its chip)
 - `boards.cpp, boards.hpp`: The Boards view: the FPGA boards and cables openFPGALoader sees on a machine (--scan-usb, then --detect on each cable it can ask through, run headless throug...
+- `boardsketch.cpp, boardsketch.hpp`: A circuit board as it is drawn, on a sheet of its schematic or as its layout, one model for both
 - `bram.cpp, bram.hpp`: The program in an FPGA's block RAM replaced inside its finished bitstream, with no synthesis, place or route
 - `build.cpp, build.hpp`: What a folder builds with
 - `buildkeep.cpp, buildkeep.hpp`: The compile times of builds that have ended, kept at the commit checked out (compiletimes.hpp)
@@ -240,6 +244,7 @@ the editor (blit), but App: the engines, models and views its features use, the 
 - `bundleclean.cpp, bundleclean.hpp`: What a debug bundle must not carry, taken out of what goes in it (appbundle.cpp)
 - `bundledap.cpp, bundledap.hpp`: blit --bundle-dap FOLDER
 - `bundlemake.cpp, bundlemake.hpp`: A debug bundle made: what blit gathered of a stop (appbundle.cpp), its program, the sources its stacks name and the project's run configurations read, all of...
+- `buildzephyr.cpp`: Zephyr's applications, found natively
 - `busbridge.cpp, busbridge.hpp`: The bridges that read and write a design's registers with no CPU running
 - `bustiming.cpp, bustiming.hpp`: A bus's bit timing worked out from the clock of the peripheral that drives it (appbustiming.cpp)
 - `c4.cpp`: C4 diagrams (people, systems, containers, components, what they are deployed on, and the relations between them), written with C4's macros
@@ -349,6 +354,7 @@ the editor (blit), but App: the engines, models and views its features use, the 
 - `fsimage.cpp, fsimage.hpp`: Filesystem images for a board's flash (appfsimage.cpp)
 - `fsm.cpp, fsm.hpp`: A state machine yosys found in a module (its fsm_detect and fsm_extract passes: an $fsm cell in the netlist, netlist.hpp), read back
 - `fwlibs.cpp, fwlibs.hpp`: Firmware libraries and components (appfwlibs.cpp's "Add a library to the project…")
+- `fwpins.cpp, fwpins.hpp`: The pins a firmware's sources name
 - `gantt.cpp`: Gantt charts and timelines, laid out along time (a Gantt chart's tasks as bars against a date axis) or along a row of periods (a timeline's, each with its ev...
 - `ghactions.cpp, ghactions.hpp`: GitHub Actions workflows written here
 - `git.cpp, git.hpp`: Git, by running the `git` program.
@@ -424,6 +430,8 @@ the editor (blit), but App: the engines, models and views its features use, the 
 - `keymods.hpp`: The keyboard's modifiers as blit uses them on each platform.
 - `keyshow.cpp, keyshow.hpp`: The keys shown while presenting
 - `kicad.cpp, kicad.hpp`: KiCad schematics (.kicad_sch, KiCad 6 and later: S-expressions)
+- `kicadlink.cpp, kicadlink.hpp`: A KiCad that is running, linked
+- `kicadpcb.cpp, kicadpcb.hpp`: KiCad board layouts (.kicad_pcb, KiCad 6 and later)
 - `langdebug.cpp, langdebug.hpp`: The debuggers of languages whose programs are run by another program
 - `layouthistory.cpp, layouthistory.hpp`: Layout undo and redo
 - `lfs.cpp, lfs.hpp`: Git LFS: a pointer file (what a checkout leaves for a file LFS keeps when it was not fetched: "version https://git-lfs.github.com/spec/v1", its oid and size)...
@@ -571,6 +579,7 @@ the editor (blit), but App: the engines, models and views its features use, the 
 - `scripthooks.hpp`: The scripting state as the rest of App sees it
 - `scriptitems.hpp`: What a script adds to the window and is told (scriptaccess.hpp, scripthooks.hpp)
 - `scriptstore.cpp, scriptstore.hpp`: What one script keeps between runs (blit.store, blit.db)
+- `sdkfind.hpp`: What the finders of firmware's build systems share (buildsdk.cpp: ESP-IDF, PlatformIO, Arduino, MicroPython; buildzephyr.cpp: Zephyr)
 - `secboot.cpp, secboot.hpp`: ESP32 secure boot and flash encryption, checked (appsecboot.cpp)
 - `secret.cpp, secret.hpp`: Secrets kept by the system rather than in blit's own files
 - `secretscan.cpp, secretscan.hpp`: Keys and tokens about to be committed
@@ -580,6 +589,7 @@ the editor (blit), but App: the engines, models and views its features use, the 
 - `serialtab.cpp, serialtab.hpp`: A serial monitor's tab
 - `share.cpp, share.hpp`: Two blits editing the same files (appshare.cpp is the app's side)
 - `shellint.cpp, shellint.hpp`: Shell integration: what a terminal tab's login shell is started with so that it marks its prompts, what is typed, each command's output and how it ended (OSC...
+- `signalchain.cpp, signalchain.hpp`: A signal followed from where it is in the sources to where it ends on the board
 - `signatureedit.cpp`: Which declaration goes with which definition, what of the two no longer matches, and the edits that carry one side to the other or write the one that is miss...
 - `signatures.cpp, signatures.hpp`: The signatures of a C or C++ file's functions, declared or defined, read without a compiler or a language server
 - `simbuild.cpp, simbuild.hpp`: A simulation configuration (svconfig.hpp) made one to be debugged
@@ -713,6 +723,7 @@ the editor (blit), but App: the engines, models and views its features use, the 
 - `workset.cpp, workset.hpp`: A working set per branch (after Mylyn's task context: Kersten and Murphy, FSE 2006)
 - `wrap.cpp, wrap.hpp`: Soft wrap: a view's map between its rows and the document's lines when lines longer than the view's width go on in the rows under them, broken after the last...
 - `xmltree.cpp, xmltree.hpp`: A small XML tree: elements, their text and attributes, as an SVD file and a CMSIS-Pack's index and description need (svd.cpp, packs.cpp).
+- `zephyrproj.cpp, zephyrproj.hpp`: A Zephyr project as its files say it (all of it pure: text in, facts out; buildzephyr.cpp reads the files and makes the tasks)
 
 ## src/app
 
@@ -864,6 +875,7 @@ the editor (blit): App and its features (app*.cpp, one file per feature), and ma
 - `appjson.cpp, appjson.hpp`: JSON as a tree: "Show as a tree" opens a tab of a JSON file's tree, to fold, filter, copy from and see as a table (appjson.cpp)
 - `appkconfig.cpp, appkconfig.hpp`: "Configure the project (Kconfig)" (appkconfig.cpp)
 - `appkicad.cpp, appkicad.hpp`: "Show the schematic (KiCad)" and "Check the schematic against the CubeMX pins (KiCad)" (appkicad.cpp, over kicad.hpp)
+- `appkicadprobe.cpp, appkicadprobe.hpp`: The board and the sources, probed across (appkicadprobe.cpp)
 - `applayout.cpp`: The arrangement of a window's splits as a whole
 - `appleader.cpp, appleader.hpp`: The command menu (appleader.cpp)
 - `applfs.cpp, applfs.hpp`: "Fetch the Git LFS file", "Fetch the Git LFS files" and "Lock the file (Git LFS)" (applfs.cpp)

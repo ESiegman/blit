@@ -77,6 +77,7 @@ class ProfileFeature;
 class AsmFeature;
 class MutationFeature;
 class KicadFeature;
+class KicadProbeFeature;
 class CxxToolsFeature;
 class CppDepthFeature;
 class SlowBuildFeature;
@@ -1985,6 +1986,7 @@ private:
     AsmFeature& assembly();
     MutationFeature& mutation();
     KicadFeature& kicad();
+    KicadProbeFeature& kicad_probe();
     CxxToolsFeature& cxx_tools();
     CppDepthFeature& cpp_depth();
     SlowBuildFeature& slow_builds();

@@ -28,7 +28,10 @@ std::string stem_of(const std::string& p) {
 }  // namespace
 
 void KicadFeature::root(std::function<void(const std::string&)> then) {
-    if (const std::string path = docs_.front_path(); path.ends_with(".kicad_sch")) {
+    std::string path = docs_.front_path();
+    // (A layout in front: its schematic.)
+    if (path.ends_with(".kicad_pcb") && fs_kind(path.substr(0, path.size() - 4) + "_sch") == 1) path.replace(path.size() - 4, 4, "_sch");
+    if (path.ends_with(".kicad_sch")) {
         // A sheet in front: its project's root, if the folder has one.
         const std::string dir = parent_of(path);
         for (const FsEntry& e : fs_list(dir))

@@ -887,6 +887,9 @@ std::vector<Leaf> leader_tree() {
     cmd("hh0", "every rail off", "Turn every supply rail off");
     cmd("hhk", "KiCad schematic", "Show the schematic (KiCad)");
     cmd("hhK", "schematic vs CubeMX pins", "Check the schematic against the CubeMX pins (KiCad)");
+    cmd("hhn", "follow signal to the board", "Follow the signal to the board (KiCad)");
+    cmd("hhp", "KiCad board", "Show the board (KiCad)");
+    cmd("hhl", "link with KiCad", "Link with KiCad");
     cmd("hha", "arm hardware for scripts", "Arm hardware for scripts");
     cmd("hhm", "hardware test figures", "Show what the hardware tests measured");
     cmd("hhd", "disarm hardware for scripts", "Disarm hardware for scripts");
