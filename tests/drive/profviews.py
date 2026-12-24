@@ -9,6 +9,7 @@ import os
 import re
 import shutil
 import subprocess
+import time
 
 INIT = "blit.opt.lsp.enabled = false\nblit.opt.git.enabled = false\nblit.opt.editor.modal = false\n"
 
@@ -116,6 +117,19 @@ def test_every_allocation(t):
         " ;; ".join(out),
         "2 profiles; allocs (allocations) by blit, 1 thread, over 10%: make_big@allocs.c; tab: zoom all ;; 2 profiles; allocs (held) by blit, 1 thread, over 10%: make_big@allocs.c; tab: zoom all",
     )
+    # The library it is counted with, blit's own to write: one that something
+    # else left there is replaced, and a program gets it from nowhere else.
+    kept = t.path("cache/alloc")
+    library = [f for f in os.listdir(kept) if f.startswith("blit-alloc")]
+    t.check("one library, in a folder only the user can write", [len(library), oct(os.stat(kept).st_mode & 0o777)], [1, "0o700"])
+    library = os.path.join(kept, library[0])
+    with open(library, "rb") as f:
+        whole_one = f.read()
+    with open(library, "wb") as f:
+        f.write(b"x" * len(whole_one))
+    out = t.once("prof:program=%s;prof:kind=allocations;profrecord;profwait;frame;profdump" % allocs, size="1600x900")
+    with open(library, "rb") as f:
+        t.check("other bytes there: written again, and used", [f.read() == whole_one, "over 10%: make_big@allocs.c" in out[-1]], [True, True])
     # No atos (addr2line elsewhere) to name the stacks with: said in each
     # profile's heading, not left to the missing source lines.
     namer, lost = ("atos", "no source lines") if t.mac else ("addr2line", "no function names or source lines")
@@ -332,6 +346,17 @@ def test_python_profiles(t):
     sc = t.write("old.json", scalene(work, stacks=False))
     t.check("an older Scalene's, without stacks: each line's share, in its function", whole(t, "profopen:%s;frame;profdump;key:b;frame;profdump" % sc),
             "1 profiles; work.py by Scalene, 1 thread, over 10%: load@work.py parse@work.py; tab: zoom all ;; 1 profiles; work.py by Scalene, 1 thread, over 10%: load@work.py parse@work.py; tab: zoom all, bottom-up: parse=80% load=20%")
+    # What a pickle may ask for is a list of plain types and line_profiler's
+    # own; and neither the folder's Python nor its modules read a profile.
+    for asks, name in ((b"cbuiltins\nprint\n(S'ran'\ntR.", "a function"), (b"cline_profiler.elsewhere\nother\n.", "line_profiler's, but not its LineStats"), (b"ccollections.abc\nSized\n.", "a type not on the list")):
+        said = whole(t, "profopen:%s;frame;profdump" % t.write("asks.lprof", b"\x80\x02" + asks))
+        t.check("a pickle that asks for %s: not read" % name, "profopen: not line_profiler's" in said and "profiles;" not in said or said, True)
+    for module in ("json", "pickle", "marshal", "pstats"):
+        t.write("beside/%s.py" % module, "open(%r, 'w').close()\nraise SystemExit(1)\n" % t.path("imported"))
+    t.write("beside/.venv/bin/python", "#!/bin/sh\n: >%s\nexit 1\n" % t.path("imported"), mode=0o755)
+    shutil.copy(t.path("work.prof"), t.path("beside"))
+    got = whole(t, "profopen:%s;frame;profdump" % t.path("beside/work.prof"), cwd=t.path("beside"))
+    t.check("modules and a Python beside the profile: read without them", ["parse@work.py" in got, os.path.exists(t.path("imported"))], [True, False])
     t.check("not cProfile's after all: Python's words for why", whole(t, "profopen:%s;frame;profdump" % t.write("x.prof", "words\n")).split(" (")[0], "profopen: not cProfile's")
 
 def test_rocpd_cpu_samples(t):
@@ -448,6 +473,97 @@ printf '%s\n' '{"counter-value" : "12.500000", "unit" : "msec", "event" : "task-
   '{"counter-value" : "<not supported>", "unit" : "", "event" : "cycles", "event-runtime" : 0, "pcnt-running" : 0.00, "metric-value" : "0.000", "metric-unit" : ""}' \
   '{"counter-value" : "40000.000000", "unit" : "", "event" : "instructions", "event-runtime" : 12000000, "pcnt-running" : 100.00, "metric-value" : "1.20", "metric-unit" : "insn per cycle"}' > "$o"
 """
+
+
+def test_a_large_speedscope(t):
+    # Two hundred thousand samples, each with its weight: read in the time it
+    # takes to go through them once (going back to the start for each, this
+    # takes minutes); samples past the weights count for one each.
+    t.init(INIT)
+    many = 200_000
+    text = '{"$schema":"https://www.speedscope.app/file-format-schema.json","shared":{"frames":[{"name":"main"},{"name":"load"}]},"profiles":[{"type":"sampled","name":"t","unit":"none","startValue":0,"endValue":1,"samples":['
+    p = t.write("many.speedscope.json", text + ",".join(["[0,1]"] * many) + '],"weights":[' + ",".join(["2"] * many) + "]}]}")
+    begun = time.monotonic()
+    got = whole(t, "profopen:%s;frame;profdump" % p, timeout=60)
+    took = time.monotonic() - begun
+    t.check("read", got.startswith("1 profiles; many.speedscope"), True)
+    t.check("in well under a minute", took < 40 or took, True)
+
+
+def test_a_short_pane(t):
+    # Threads' lanes and a heap over a flame graph, in a pane of any height:
+    # the graph keeps some rows, and nothing is drawn past the pane.
+    setup(t)
+    a = t.path("a.perf")
+    drawn = []
+    for high in range(200, 500, 31):  # (a row more each)
+        got = t.once("profopen:%s;frame;proflevels;profdump" % a, size="900x%d" % high)
+        t.check("a window %d high" % high, "zoom all" in got[-1] or got, True)
+        levels = re.search(r"levels 1-(\d+) of 4", "\n".join(got))  # (0 of 0: a pane under eight rows shows none)
+        drawn += [int(levels.group(1))] if levels else []
+    t.check("three levels or more of the graph, once there is one", [len(drawn) >= 4, min(drawn, default=0) >= 3], [True, True])
+
+
+def still_running(pids):
+    """Those of these programs that run on, five seconds after being told to end."""
+    for _ in range(100):
+        left = []
+        for pid in pids:
+            try:
+                os.kill(pid, 0)
+                left.append(pid)
+            except ProcessLookupError:
+                pass
+        if not left:
+            break
+        time.sleep(0.05)
+    return left
+
+
+SLOW_PERF = r"""#!/bin/sh
+# perf record: a file for its samples. perf script, and perf stat: on and on.
+if [ "$1" = record ]; then
+    while [ $# -gt 0 ]; do [ "$1" = "-o" ] && : >"$2"; shift; done
+    exit 0
+fi
+echo $$ >>"$STARTED"
+exec sleep 600
+"""
+
+
+def test_stopping_what_does_not_end(t):
+    # A perf script and a perf stat that go on and on: the window draws
+    # meanwhile, Stop ends the count, and quitting ends what is being read.
+    setup(t)
+    if t.mac:
+        t.skip("perf is Linux's")
+    t.write("fakebin/perf", SLOW_PERF, mode=0o755)
+    started = t.path("started")
+    env = {"PATH": t.path("fakebin") + os.pathsep + os.environ["PATH"], "STARTED": started, "BLIT_PERF_PARANOID": t.write("level", "2\n")}
+
+    def under_way():
+        for _ in range(400):
+            if os.path.exists(started) and open(started).read().endswith("\n"):
+                return [int(p) for p in open(started).read().split()]
+            time.sleep(0.05)
+        return []
+
+    b = t.blit(size="1400x900", env=env)
+    b("profpanel;prof:program=/usr/bin/true;profrecord;frame")
+    pids = under_way()
+    begun = time.monotonic()
+    b.close()
+    t.check("quitting while the samples are read: at once", [len(pids), time.monotonic() - begun < 20], [1, True])
+    t.check("and what was reading them has ended", still_running(pids), [])
+    os.remove(started)
+    b = t.blit(size="1400x900", env=env)
+    b("profpanel;prof:program=/usr/bin/true;command:Count the Profile tab's program's events (perf stat);frame")
+    pids = under_way()
+    b("frame;frame")
+    begun = time.monotonic()
+    said = b("profstop;messagewait:Stopped counting;frame")
+    t.check("counting, the panel drawn: Stop ends it", [len(pids), [l for l in said if l.startswith("messagewait")], time.monotonic() - begun < 20], [1, [], True])
+    t.check("perf with it", still_running(pids), [])
 
 
 def test_perf_stat(t):

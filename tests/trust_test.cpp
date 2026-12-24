@@ -115,6 +115,16 @@ int main() {
     put(tmp + "/cache/trusted-folders", c + "\t" + kOld + "\n");
     check("one that no longer holds: all wait", waiting(c), ".blit/init.lua .blit/local.lua");
 
+    // ---- what a box can show whole
+    std::string rows;
+    for (int i = 0; i < 40; ++i) rows += (i ? "\n" : "") + std::string("break a.c:") + std::to_string(i);
+    check("forty lines", yes(trust_box_shows(rows)), "yes");
+    check("more", yes(trust_box_shows(rows + "\nshell true")), "no");
+    check("blank ones count", yes(trust_box_shows(std::string(60, '\n') + "shell true")), "no");
+    check("so does a long line, as it wraps", yes(trust_box_shows(std::string(3000, ' '))) + yes(trust_box_shows(std::string(5000, ' ') + "shell true")), "yesno");
+    check("a Windows file's lines, tabs, and other alphabets", yes(trust_box_shows("break a\r\n\tprint \"\xC3\xA9\"\r\n")), "yes");
+    check("what hides or turns text round is not shown", yes(trust_box_shows("a\rb")) + yes(trust_box_shows("a\x1b[8mb")) + yes(trust_box_shows("a\xE2\x80\xAE" "b")) + yes(trust_box_shows(std::string("a\0b", 3))) + yes(trust_box_shows("a\xff")), "nonononono");
+
     trust_projects_set(false);
     check("trust.projects off: none waits", waiting(c) + yes(folder_scripts_ok(c)), "yes");
     std::filesystem::remove_all(tmp, ec);

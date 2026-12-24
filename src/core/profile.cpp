@@ -517,7 +517,14 @@ static bool perf_module_offset(std::string_view t, std::string_view module, u64*
     return !hex.empty() && std::from_chars(hex.data(), hex.data() + hex.size(), *off, 16).ec == std::errc() && t.substr(0, open) == base_name(module);
 }
 
-bool parse_perf_script(std::string_view text, const std::string& prefix, Profile* out, std::string* err, u64 scale, const std::unordered_map<std::string, std::string>* found) {
+// (Asked to stop: what was read so far is no profile.)
+static bool reading_stopped(std::string* err) {
+    if (err) *err = "Stopped";
+    return false;
+}
+
+bool parse_perf_script(std::string_view text, const std::string& prefix, Profile* out, std::string* err, u64 scale, const std::unordered_map<std::string, std::string>* found,
+                       std::stop_token stop) {
     struct F {
         std::string_view name, module, file;
         u32 line = 0;
@@ -563,6 +570,7 @@ bool parse_perf_script(std::string_view text, const std::string& prefix, Profile
     };
     size_t at = 0;
     while (at <= text.size()) {
+        if (stop.stop_requested()) return reading_stopped(err);
         const size_t nl = text.find('\n', at);
         const std::string_view line = text.substr(at, nl == std::string_view::npos ? std::string_view::npos : nl - at);
         at = nl == std::string_view::npos ? text.size() + 1 : nl + 1;
@@ -685,7 +693,7 @@ bool parse_perf_script(std::string_view text, const std::string& prefix, Profile
 // or that it was only preempted ("OUT preempt": it did not wait). Each wait
 // comes out as a sample of that stack whose period is the nanoseconds it
 // lasted, for parse_perf_script().
-std::string perf_waits_as_samples(std::string_view text) {
+std::string perf_waits_as_samples(std::string_view text, std::stop_token stop) {
     struct Waiting {
         double at = 0;
         std::string head, frames;  // the sample's line (without its period) and its frames
@@ -712,7 +720,7 @@ std::string perf_waits_as_samples(std::string_view text) {
     };
     size_t at = 0;
     Waiting* building = nullptr;  // the sample whose frames are being read
-    while (at <= text.size()) {
+    while (at <= text.size() && !stop.stop_requested()) {
         const size_t nl = text.find('\n', at);
         const std::string_view line = text.substr(at, nl == std::string_view::npos ? std::string_view::npos : nl - at);
         at = nl == std::string_view::npos ? text.size() + 1 : nl + 1;
@@ -831,7 +839,7 @@ struct Tag {
 // "virtual-memory" table is the same with a fault in each row (its kind,
 // its bytes: only new memory, "Zero Fill", is kept), and "syscall" with a
 // system call in each (how long it took).
-bool parse_xctrace(std::string_view xml, const std::string& prefix, Profile* out, std::string* err, const std::unordered_map<u64, XctraceName>* names) {
+bool parse_xctrace(std::string_view xml, const std::string& prefix, Profile* out, std::string* err, const std::unordered_map<u64, XctraceName>* names, std::stop_token stop) {
     enum Mode { kSamples, kFaults, kCalls } mode = kSamples;
     std::string_view weight_tag = "weight";
     std::unordered_map<std::string, std::string> ops;  // a fault's kind, by id
@@ -867,6 +875,7 @@ bool parse_xctrace(std::string_view xml, const std::string& prefix, Profile* out
 
     size_t at = 0;
     while (at < xml.size()) {
+        if (stop.stop_requested()) return reading_stopped(err);
         const size_t lt = xml.find('<', at);
         if (lt == std::string_view::npos) break;
         if (!text_of.empty()) text.append(xml.substr(at, lt - at));
@@ -1024,13 +1033,13 @@ bool parse_xctrace(std::string_view xml, const std::string& prefix, Profile* out
     return true;
 }
 
-std::vector<XctraceUnnamed> xctrace_unnamed(std::string_view xml) {
+std::vector<XctraceUnnamed> xctrace_unnamed(std::string_view xml, std::stop_token stop) {
     std::vector<XctraceUnnamed> out;
     std::unordered_map<std::string, std::pair<std::string, u64>> binaries;  // by id: path, load address
     std::unordered_map<std::string, std::set<u64>> addrs;                   // by binary's path
     u64 pending = 0;                                                        // an unnamed frame's address, its binary not yet seen
     bool any = false;
-    for (size_t at = 0; (at = xml.find('<', at)) != std::string_view::npos;) {
+    for (size_t at = 0; !stop.stop_requested() && (at = xml.find('<', at)) != std::string_view::npos;) {
         const size_t gt = xml.find('>', at);
         if (gt == std::string_view::npos) break;
         std::string_view body = xml.substr(at + 1, gt - at - 1);
@@ -1138,7 +1147,7 @@ bool allocator_frame(std::string_view n) {
     return false;
 }
 
-bool parse_alloc(std::string_view text, const std::unordered_map<u64, AllocName>& names, Profile* all, Profile* held, std::string* err) {
+bool parse_alloc(std::string_view text, const std::unordered_map<u64, AllocName>& names, Profile* all, Profile* held, std::string* err, std::stop_token stop) {
     if (!text.starts_with("blit-alloc 1")) {
         if (err) *err = "not what blit's allocation sampler writes";
         return false;
@@ -1166,6 +1175,7 @@ bool parse_alloc(std::string_view text, const std::unordered_map<u64, AllocName>
     bool folded = false;
     size_t at = 0;
     while (at < text.size()) {
+        if (stop.stop_requested()) return reading_stopped(err);
         size_t nl = text.find('\n', at);
         if (nl == std::string_view::npos) nl = text.size();
         const std::string_view line = text.substr(at, nl - at);
@@ -1274,9 +1284,27 @@ bool start(const std::shared_ptr<Remote>& remote, const std::vector<std::string>
     return true;
 }
 
+// What ends a program if its reader is asked to stop.
+using Ends = std::optional<std::stop_callback<std::function<void()>>>;
+
+// A program's exit status, waited for: a shell's 128 and more for one a
+// signal ended. (`ends` goes once it has ended and before it is waited
+// for: until then its number is still its own.)
+int exit_status(pid_t pid, Ends* ends) {
+    siginfo_t info{};
+    while (::waitid(P_PID, static_cast<id_t>(pid), &info, WEXITED | WNOWAIT) < 0 && errno == EINTR) {}
+    ends->reset();
+    int status = 0;
+    while (::waitpid(pid, &status, 0) < 0 && errno == EINTR) {}
+    return WIFEXITED(status) ? WEXITSTATUS(status) : 128 + (WIFSIGNALED(status) ? WTERMSIG(status) : 0);
+}
+
 // Reads what it prints until it ends, and its exit status. (`keep`: the
-// most of its output kept, its end.)
-int finish(Run& run, std::string* out, std::string* err, size_t keep = std::string::npos) {
+// most of its output kept, its end. `stop`: asked to stop, it is killed,
+// and what it runs.)
+int finish(Run& run, std::string* out, std::string* err, size_t keep = std::string::npos, std::stop_token stop = {}) {
+    Ends ends;
+    ends.emplace(std::move(stop), [&run] { run.signal(SIGKILL); });
     bool out_open = true, err_open = true;
     char buf[65536];
     while (out_open || err_open) {
@@ -1301,9 +1329,7 @@ int finish(Run& run, std::string* out, std::string* err, size_t keep = std::stri
     if (out && out->size() > keep) out->erase(0, out->size() - keep);
     if (err && err->size() > keep) err->erase(0, err->size() - keep);
     if (run.remote) return run.remote->wait(run.rid);
-    int status = 0;
-    while (::waitpid(run.pid, &status, 0) < 0 && errno == EINTR) {}
-    return WIFEXITED(status) ? WEXITSTATUS(status) : 128 + (WIFSIGNALED(status) ? WTERMSIG(status) : 0);
+    return exit_status(run.pid, &ends);
 }
 
 std::string last_line(std::string s) {
@@ -1321,8 +1347,8 @@ const std::vector<std::string> kXctrace = {
     "xctrace"};
 
 // The allocation sampler blit carries (src/alloc, built with it), and
-// where it is written out to be put into a program: the temporary folder,
-// under a name that changes with it.
+// where it is written out to be put into a program: blit's cache folder
+// (the user's alone), under a name that changes with it.
 #if BLIT_HAS_EMBED && defined(BLIT_ALLOC_HERE)
 #if __has_embed(BLIT_ALLOC_HERE)
 #define BLIT_ALLOC_EMBEDDED 1
@@ -1338,6 +1364,22 @@ constexpr unsigned char kAllocLib[] = {
 #endif
 #endif
 
+// Whether that file is what blit wrote there: a file of the user's own
+// (not a link to one), which no one else may write, with those bytes.
+bool ours_as_written(const std::string& path, std::string_view bytes) {
+    const int fd = ::open(path.c_str(), O_RDONLY | O_NOFOLLOW | O_NONBLOCK | O_CLOEXEC);
+    if (fd < 0) return false;
+    struct stat st{};
+    std::string have;
+    if (::fstat(fd, &st) == 0 && S_ISREG(st.st_mode) && st.st_uid == ::geteuid() && !(st.st_mode & (S_IWGRP | S_IWOTH)) && static_cast<u64>(st.st_size) == bytes.size()) {
+        char buf[65536];
+        for (ssize_t k; have.size() < bytes.size() && ((k = ::read(fd, buf, sizeof buf)) > 0 || (k < 0 && errno == EINTR));)
+            if (k > 0) have.append(buf, static_cast<size_t>(k));
+    }
+    ::close(fd);
+    return have == bytes;
+}
+
 }  // namespace
 
 std::string alloc_library(std::string* err) {
@@ -1345,22 +1387,35 @@ std::string alloc_library(std::string* err) {
     const std::string_view bytes(reinterpret_cast<const char*>(kAllocLib), sizeof kAllocLib);
     u64 h = 1469598103934665603ull;
     for (const char c : bytes) h = (h ^ static_cast<u8>(c)) * 1099511628211ull;
-    const char* tmp = std::getenv("TMPDIR");
-    std::string dir = tmp && *tmp ? tmp : "/tmp";
-    while (dir.size() > 1 && dir.back() == '/') dir.pop_back();
+    // (Read back before it is put into a program: a file there that is not
+    // as blit wrote it is written again, to a new file moved into its place.)
+    const std::string cache = cache_dir();
+    if (cache.empty()) return *err = "no cache folder to write the allocation sampler to", std::string();
+    const std::string dir = cache + "/alloc";
 #if defined(__APPLE__)
     const std::string path = std::format("{}/blit-alloc-{:016x}.dylib", dir, h);
 #else
     const std::string path = std::format("{}/blit-alloc-{:016x}.so", dir, h);
 #endif
     std::error_code ec;
-    if (std::filesystem::file_size(path, ec) == bytes.size() && !ec) return path;
-    const std::string part = path + ".part" + std::to_string(::getpid());
-    const int fd = ::open(part.c_str(), O_WRONLY | O_CREAT | O_TRUNC, 0755);
+    std::filesystem::create_directories(dir, ec);
+    if (ec || ::chmod(dir.c_str(), 0700) != 0) return *err = "cannot write the allocation sampler to " + dir, std::string();
+    if (ours_as_written(path, bytes)) return path;
+    std::string part = path + ".XXXXXX";
+    const int fd = ::mkstemp(part.data());
     if (fd < 0) return *err = "cannot write the allocation sampler to " + dir, std::string();
-    const bool ok = ::write(fd, bytes.data(), bytes.size()) == static_cast<ssize_t>(bytes.size());
+    size_t done = 0;
+    while (done < bytes.size()) {
+        const ssize_t k = ::write(fd, bytes.data() + done, bytes.size() - done);
+        if (k > 0) done += static_cast<size_t>(k);
+        else if (errno != EINTR) break;
+    }
+    const bool ok = done == bytes.size() && ::fchmod(fd, 0700) == 0;
     ::close(fd);
-    if (!ok || ::rename(part.c_str(), path.c_str()) != 0) return *err = "cannot write the allocation sampler to " + dir, std::string();
+    if (!ok || ::rename(part.c_str(), path.c_str()) != 0) {
+        ::unlink(part.c_str());
+        return *err = "cannot write the allocation sampler to " + dir, std::string();
+    }
     return path;
 #else
     *err = "this blit was built without its allocation sampler";
@@ -1394,11 +1449,11 @@ namespace {
 // once, each offset once: "file:line" by perf_line_key(module, offset), for
 // parse_perf_script; those it does not know (no debug information) left
 // out. A perf that finds them itself leaves none such: then nothing is run.
-std::unordered_map<std::string, std::string> perf_lines_found(std::string_view text, const std::shared_ptr<Remote>& remote) {
+std::unordered_map<std::string, std::string> perf_lines_found(std::string_view text, const std::shared_ptr<Remote>& remote, const std::stop_token& stop) {
     std::map<std::string, std::vector<u64>, std::less<>> by_module;
     std::unordered_map<std::string, std::string> found;
     std::string_view module;  // (the last frame's)
-    for (size_t at = 0; at < text.size();) {
+    for (size_t at = 0; at < text.size() && !stop.stop_requested();) {
         size_t nl = text.find('\n', at);
         if (nl == std::string_view::npos) nl = text.size();
         const std::string_view line = text.substr(at, nl - at);
@@ -1419,14 +1474,14 @@ std::unordered_map<std::string, std::string> perf_lines_found(std::string_view t
     for (auto& [mod, offsets] : by_module) {
         std::ranges::sort(offsets);
         offsets.erase(std::unique(offsets.begin(), offsets.end()), offsets.end());
-        for (size_t from = 0; from < offsets.size(); from += 400) {
+        for (size_t from = 0; from < offsets.size() && !stop.stop_requested(); from += 400) {
             const size_t to = std::min(offsets.size(), from + 400);
             std::vector<std::string> argv{"addr2line", "-e", mod};
             for (size_t k = from; k < to; ++k) argv.push_back(std::format("0x{:x}", offsets[k]));
             Run r;
             std::string said, ignore;
             if (!start(remote, argv, "", &r, &ignore)) return found;  // (no addr2line there: as perf gave them)
-            finish(r, &said, &ignore);
+            finish(r, &said, &ignore, std::string::npos, stop);
             size_t k = from;
             for (size_t a = 0; a < said.size() && k < to; ++k) {
                 size_t e = said.find('\n', a);
@@ -1446,7 +1501,9 @@ std::unordered_map<std::string, std::string> perf_lines_found(std::string_view t
 // What a program prints, written to a file as it comes (perf script's
 // text, which may be gigabytes: not held in memory), and its errors' end;
 // its exit status.
-int finish_to(Run& run, int to, std::string* err) {
+int finish_to(Run& run, int to, std::string* err, std::stop_token stop) {
+    Ends ends;
+    ends.emplace(std::move(stop), [&run] { run.signal(SIGKILL); });
     bool out_open = true, err_open = true;
     char buf[1 << 16];
     bool wrote = true;
@@ -1475,9 +1532,7 @@ int finish_to(Run& run, int to, std::string* err) {
         }
     }
     if (run.remote) return run.remote->wait(run.rid);
-    int status = 0;
-    while (::waitpid(run.pid, &status, 0) < 0 && errno == EINTR) {}
-    return WIFEXITED(status) ? WEXITSTATUS(status) : 128 + (WIFSIGNALED(status) ? WTERMSIG(status) : 0);
+    return exit_status(run.pid, &ends);
 }
 
 // A file's text, mapped (the system's pages, read as they are needed),
@@ -1504,10 +1559,9 @@ struct Mapped {
 // perf script run, its text written to a file of the temporary folder's
 // as it comes (unlinked at once: it goes with its descriptor) rather than
 // held, then mapped to be read: `fd` the file (-1: it could not be made).
-// (False: it could not be started, `err` says why. `started` is told of it
-// once it runs, to be stopped.)
+// (False: it could not be started, `err` says why.)
 bool perf_script_to_file(const std::shared_ptr<Remote>& remote, const std::vector<std::string>& argv, const std::string& cwd, std::string* err, int* fd, int* code,
-                         const std::function<void(const Run&)>& started = {}) {
+                         const std::stop_token& stop) {
     const char* tmp = std::getenv("TMPDIR");
     std::string path = std::string(tmp && *tmp ? tmp : "/tmp") + "/blit-perf-script-XXXXXX";
     *fd = ::mkstemp(path.data());
@@ -1519,8 +1573,7 @@ bool perf_script_to_file(const std::shared_ptr<Remote>& remote, const std::vecto
         *fd = -1;
         return false;
     }
-    if (started) started(r);
-    *code = finish_to(r, *fd, err);
+    *code = finish_to(r, *fd, err, stop);
     return true;
 }
 
@@ -1529,7 +1582,7 @@ bool perf_script_to_file(const std::shared_ptr<Remote>& remote, const std::vecto
 // The system's own images are left to the names dladdr gave. (`missing`:
 // that the one to name them with is not installed, when it is not.) Each
 // with the calls inlined at it, innermost first, where addr2line says them.
-std::unordered_map<u64, std::vector<AllocName>> alloc_chains(std::string_view text, std::string* missing) {
+std::unordered_map<u64, std::vector<AllocName>> alloc_chains(std::string_view text, std::string* missing, const std::stop_token& stop) {
     std::unordered_map<u64, std::vector<AllocName>> out;
     std::map<std::pair<std::string, u64>, std::vector<u64>> by_image;
     for (const auto& [addr, pl] : alloc_places(text)) {
@@ -1547,7 +1600,7 @@ std::unordered_map<u64, std::vector<AllocName>> alloc_chains(std::string_view te
             std::fclose(f);
         }
 #endif
-        for (size_t from = 0; from < addrs.size(); from += 400) {
+        for (size_t from = 0; from < addrs.size() && !stop.stop_requested(); from += 400) {
             const size_t to = std::min(addrs.size(), from + 400);
 #if defined(__APPLE__)
             std::vector<std::string> argv{"atos", "-fullPath", "-o", image, "-l", std::format("0x{:x}", base)};
@@ -1566,7 +1619,7 @@ std::unordered_map<u64, std::vector<AllocName>> alloc_chains(std::string_view te
                 *missing = not_installed(argv[0], {});  // (nor will it be for the next image)
                 return out;
             }
-            finish(r, &said, &ignore);
+            finish(r, &said, &ignore, std::string::npos, stop);
             std::vector<std::string_view> lines;
             for (size_t at = 0; at < said.size();) {
                 size_t nl = said.find('\n', at);
@@ -1624,9 +1677,9 @@ std::unordered_map<u64, std::vector<AllocName>> alloc_chains(std::string_view te
 }
 
 // The same, each address's innermost function alone.
-std::unordered_map<u64, AllocName> alloc_names(std::string_view text, std::string* missing) {
+std::unordered_map<u64, AllocName> alloc_names(std::string_view text, std::string* missing, const std::stop_token& stop) {
     std::unordered_map<u64, AllocName> out;
-    for (auto& [at, chain] : alloc_chains(text, missing)) out.emplace(at, std::move(chain.front()));
+    for (auto& [at, chain] : alloc_chains(text, missing, stop)) out.emplace(at, std::move(chain.front()));
     return out;
 }
 
@@ -1634,25 +1687,33 @@ std::unordered_map<u64, AllocName> alloc_names(std::string_view text, std::strin
 // linker folded into one) named by atos from their binaries, 500 at a time,
 // there.
 bool parse_xctrace_named(const std::shared_ptr<Remote>& remote, std::string_view text, const std::string& prefix, Profile* p, std::string* err,
-                         const std::atomic<bool>* quit) {
+                         const std::stop_token& stop) {
     std::unordered_map<u64, XctraceName> names;
-    for (const XctraceUnnamed& b : xctrace_unnamed(text))
-        for (size_t from = 0; from < b.addrs.size() && !(quit && *quit); from += 500) {
+    for (const XctraceUnnamed& b : xctrace_unnamed(text, stop))
+        for (size_t from = 0; from < b.addrs.size() && !stop.stop_requested(); from += 500) {
             const auto first = b.addrs.begin() + static_cast<std::ptrdiff_t>(from);
             const std::vector<u64> some(first, first + static_cast<std::ptrdiff_t>(std::min<size_t>(500, b.addrs.size() - from)));
             std::vector<std::string> atos = {"atos", "-o", b.binary, "-l", std::format("{:#x}", b.load)};
             for (const u64 a : some) atos.push_back(std::format("{:#x}", a));
             Run ar;
             std::string said, ignore;
-            if (start(remote, atos, "", &ar, &ignore) && finish(ar, &said, &ignore) == 0) read_atos(said, some, &names);
+            if (start(remote, atos, "", &ar, &ignore) && finish(ar, &said, &ignore, std::string::npos, stop) == 0) read_atos(said, some, &names);
         }
-    return parse_xctrace(text, prefix, p, err, names.empty() ? nullptr : &names);
+    return parse_xctrace(text, prefix, p, err, names.empty() ? nullptr : &names, stop);
 }
 
 }  // namespace
 
-std::unordered_map<u64, AllocName> addresses_named(std::string_view text, std::string* missing) { return alloc_names(text, missing); }
-std::unordered_map<u64, std::vector<AllocName>> addresses_named_inlined(std::string_view text, std::string* missing) { return alloc_chains(text, missing); }
+std::unordered_map<u64, AllocName> addresses_named(std::string_view text, std::string* missing, std::stop_token stop) { return alloc_names(text, missing, stop); }
+std::unordered_map<u64, std::vector<AllocName>> addresses_named_inlined(std::string_view text, std::string* missing, std::stop_token stop) { return alloc_chains(text, missing, stop); }
+
+// The job is going away: no more waiting on anything. Read as a bool; what
+// it runs and reads is given its token, and stops with it.
+struct Quit {
+    std::stop_source source;
+    explicit operator bool() const { return source.stop_requested(); }
+    std::stop_token token() const { return source.get_token(); }
+};
 
 struct ProfileJob::Impl {
     mutable std::mutex mu;
@@ -1664,10 +1725,9 @@ struct ProfileJob::Impl {
     std::function<void()> notify;
     std::chrono::steady_clock::time_point started{};
     bool recording = false;
-    bool reading = false;  // (the profiler's output is being read: run is that)
-    Run run;  // the recording, or the reading of it, while it is under way (to stop it)
+    Run run;  // the recording, while it is under way (to stop it)
     std::atomic<bool> stop{false};
-    std::atomic<bool> quit{false};  // the job is going away: no more waiting on anything
+    Quit quit;
     std::atomic<bool> ended{false};  // the thread is done with everything
     std::jthread thread;
 
@@ -1742,7 +1802,7 @@ struct ProfileJob::Impl {
         if (!wrote) return fail("the program wrote no allocations (one the system protects, or signed to refuse it, cannot be given the sampler)");
         auto held_p = std::make_shared<Profile>(*p);
         std::string perr, missing;
-        if (!parse_alloc(text, alloc_names(text, &missing), p.get(), held_p.get(), &perr)) return fail(perr);
+        if (!parse_alloc(text, alloc_names(text, &missing, quit.token()), p.get(), held_p.get(), &perr, quit.token())) return fail(perr);
         // (In each one's heading: its stacks named only as far as dladdr could, which on a Mac
         // finds the program's own functions, and elsewhere only those it exports.)
 #if defined(__APPLE__)
@@ -1880,13 +1940,13 @@ struct ProfileJob::Impl {
         std::string tool, ignore;
         {
             Run t;
-            if (start(remote, {"cat", dir + "/profile.tool"}, "", &t, &ignore)) finish(t, &tool, &ignore);
+            if (start(remote, {"cat", dir + "/profile.tool"}, "", &t, &ignore)) finish(t, &tool, &ignore, std::string::npos, quit.token());
             tool = last_line(tool);
         }
         if (traced) {  // (not read here: the Trace tab reads it where it is)
             clean();
             Run t;
-            if (!start(remote, {"test", "-s", trace_at}, "", &t, &ignore) || finish(t, nullptr, nullptr) != 0)
+            if (!start(remote, {"test", "-s", trace_at}, "", &t, &ignore) || finish(t, nullptr, nullptr, std::string::npos, quit.token()) != 0)
                 return fail("VizTracer wrote no trace" + where + (last_line(p->output).empty() ? std::string() : ": " + last_line(p->output)));
             {
                 std::lock_guard lock(mu);
@@ -1899,7 +1959,7 @@ struct ProfileJob::Impl {
         if (helped && req.kind != ProfileRequest::kPyLines) {  // (what the runner wrote, kept as it is for the report)
             Run t;
             std::string said;
-            if (start(remote, {"cat", file}, "", &t, &ignore)) finish(t, &said, &ignore);
+            if (start(remote, {"cat", file}, "", &t, &ignore)) finish(t, &said, &ignore, std::string::npos, quit.token());
             if (said.empty()) {
                 clean();
                 return fail("the program ended before what it did could be written" + where + (last_line(p->output).empty() ? std::string() : ": " + last_line(p->output)));
@@ -1913,11 +1973,11 @@ struct ProfileJob::Impl {
         }
         Profile got;
         std::string why;
-        const bool ok = req.reader && req.reader(prefix + file, {}, &got, &why);
+        const bool ok = req.reader && req.reader(prefix + file, quit.token(), &got, &why);
         if (!ok && memory) {  // (why memray could not transform it)
             Run t;
             std::string said;
-            if (start(remote, {"cat", dir + "/profile.said"}, "", &t, &ignore)) finish(t, &said, &ignore);
+            if (start(remote, {"cat", dir + "/profile.said"}, "", &t, &ignore)) finish(t, &said, &ignore, std::string::npos, quit.token());
             if (!last_line(said).empty()) why = last_line(said);
         }
         clean();
@@ -2013,8 +2073,9 @@ struct ProfileJob::Impl {
         set(kReading, "Reading what MATLAB's profiler timed");
         Profile got;
         std::string why;
-        const bool ok = req.reader && req.reader(file, {}, &got, &why);
+        const bool ok = req.reader && req.reader(file, quit.token(), &got, &why);
         clean();
+        if (quit) return fail("Stopped");
         if (!ok) {
             const std::string said = last_line(p->output);
             return fail("MATLAB's profiler timed nothing that could be read" + (code != 0 ? " (MATLAB ended with " + std::to_string(code) + (said.empty() ? std::string() : ": " + said) + ")" : why.empty() ? std::string() : ": " + why));
@@ -2106,15 +2167,15 @@ struct ProfileJob::Impl {
             {
                 std::lock_guard lock(mu);
                 run = r;
-                (st == kRecording ? recording : reading) = true;
+                recording = st == kRecording;
                 if (started == std::chrono::steady_clock::time_point{}) started = std::chrono::steady_clock::now();
             }
             set(st, what + where);
             if (stop) r.signal(SIGINT);
-            const int code = finish(r, out, err, 64 * 1024);
+            const int code = finish(r, out, err, 64 * 1024, st == kRecording ? std::stop_token() : quit.token());
             {
                 std::lock_guard lock(mu);
-                recording = reading = false;
+                recording = false;
             }
             if (code == 127) {
                 missing = shell_not_found(*err);
@@ -2236,7 +2297,7 @@ struct ProfileJob::Impl {
         Profile q;
         q.program = prefix + there;  // (the kernels' module)
         std::string why;
-        const bool ok = req.reader && req.reader(prefix + file, {}, &q, &why);
+        const bool ok = req.reader && req.reader(prefix + file, quit.token(), &q, &why);
         if (quit) return fail("Stopped");
         if (!ok) return fail("cannot read what rocprofv3 recorded" + where + ": " + why);
         q.program = prefix + there;
@@ -2292,7 +2353,7 @@ struct ProfileJob::Impl {
         std::string system;
         if (split_remote(req.program, &host, &there)) {
             set(kStarting, "Connecting to " + host);
-            remote = remote_for(req.program, &there, kRemoteWaitMs);
+            remote = remote_for(req.program, &there, kRemoteWaitMs, quit.token());
             if (!remote) return fail(remote_error(req.program));
             system = remote->system();
             std::string h2;
@@ -2339,7 +2400,7 @@ struct ProfileJob::Impl {
             if (const char* f = std::getenv("BLIT_PERF_PARANOID"); f && *f) setting = f;  // (the tests: a file standing in for it, as BLIT_USB_ROOT for sysfs)
             Run pr;
             std::string out, ignore;
-            if (start(remote, {"/bin/sh", "-c", "cat \"$1\" 2>/dev/null; id -u", "sh", setting}, "", &pr, &ignore) && finish(pr, &out, &ignore) == 0) {
+            if (start(remote, {"/bin/sh", "-c", "cat \"$1\" 2>/dev/null; id -u", "sh", setting}, "", &pr, &ignore) && finish(pr, &out, &ignore, std::string::npos, quit.token()) == 0) {
                 const size_t nl = out.find('\n');
                 const bool known = nl != std::string::npos && nl > 0;
                 const int level = known ? std::atoi(out.c_str()) : 0, uid = known ? std::atoi(out.c_str() + nl + 1) : 0;
@@ -2493,7 +2554,7 @@ struct ProfileJob::Impl {
                 Run pg;
                 std::string out, ignore;
                 if (start(remote, {"/bin/sh", "-c", "getconf PAGESIZE; cat /sys/kernel/mm/transparent_hugepage/enabled 2>/dev/null"}, "", &pg, &ignore) &&
-                    finish(pg, &out, &ignore) == 0) {
+                    finish(pg, &out, &ignore, std::string::npos, quit.token()) == 0) {
                     if (const u64 n = std::strtoull(out.c_str(), nullptr, 10); n >= 512) page = n;
                     huge = remote && out.find("[always]") != std::string::npos;
                 }
@@ -2509,18 +2570,12 @@ struct ProfileJob::Impl {
             clean();
             return fail("Stopped");
         }
-        auto running = [&](const Run& now) {
-            std::lock_guard lock(mu);
-            run = now;
-            reading = true;
-            if (quit) now.signal(SIGTERM);
-        };
         // (perf's text, which a long recording with stacks makes gigabytes
         // of, is written to a file as it comes and read from there, mapped:
         // not held in memory, nor copied.)
         int fd = -1, code = 0;
         if (tool == "perf") {
-            if (!perf_script_to_file(remote, read, cwd, &err, &fd, &code, running)) {
+            if (!perf_script_to_file(remote, read, cwd, &err, &fd, &code, quit.token())) {
                 clean();
                 return fail(err);
             }
@@ -2529,12 +2584,7 @@ struct ProfileJob::Impl {
                 clean();
                 return fail(err);
             }
-            running(r);
-            code = finish(r, &text, &err);
-        }
-        {
-            std::lock_guard lock(mu);
-            reading = false;
+            code = finish(r, &text, &err, std::string::npos, quit.token());
         }
         clean();
         std::optional<Mapped> mapped;
@@ -2548,17 +2598,17 @@ struct ProfileJob::Impl {
             const std::string why = last_line(rec_err.empty() ? err : rec_err);
             return fail(tool + " could not record it" + (why.empty() ? std::string() : ": " + why));
         }
-        const std::unordered_map<std::string, std::string> lines = tool == "perf" ? perf_lines_found(said, remote) : std::unordered_map<std::string, std::string>{};
+        const std::unordered_map<std::string, std::string> lines = tool == "perf" ? perf_lines_found(said, remote, quit.token()) : std::unordered_map<std::string, std::string>{};
         const std::string prefix = host.empty() ? std::string() : remote_prefix(host);
         std::string perr;
         bool ok;
         if (tool != "perf") {
-            ok = parse_xctrace_named(remote, text, prefix, p.get(), &perr, &quit);
+            ok = parse_xctrace_named(remote, text, prefix, p.get(), &perr, quit.token());
         } else if (req.kind == ProfileRequest::kWaiting) {
-            ok = parse_perf_script(perf_waits_as_samples(said), prefix, p.get(), &perr, 1, &lines);
+            ok = parse_perf_script(perf_waits_as_samples(said, quit.token()), prefix, p.get(), &perr, 1, &lines, quit.token());
             if (!ok) perr = "perf saw no waits: off-CPU stacks need kernel.perf_event_paranoid at 1 or lower";
         } else {
-            ok = parse_perf_script(said, prefix, p.get(), &perr, req.kind == ProfileRequest::kMemory ? page : 1, &lines);
+            ok = parse_perf_script(said, prefix, p.get(), &perr, req.kind == ProfileRequest::kMemory ? page : 1, &lines, quit.token());
             if (ok && req.kind == ProfileRequest::kMemory) p->unit = "bytes";
             if (ok && huge) p->note = "Transparent huge pages are always on there: a fault of a huge page counts as one page.";
             // (Frame pointers walked through code built without them: the
@@ -2567,6 +2617,7 @@ struct ProfileJob::Impl {
                 p->note = "Most stacks are cut short: the program (or its libraries) was built without frame pointers, so the totals are not to be trusted. "
                           "Record again with DWARF stacks (d in the Profile tab, then r), or build with -fno-omit-frame-pointer." + (p->note.empty() ? std::string() : " " + p->note);
         }
+        if (quit) return fail("Stopped");
         p->kind = req.kind == ProfileRequest::kMemory ? "memory" : req.kind == ProfileRequest::kWaiting ? "waiting" : "time";
         if (!ok) {
             const std::string why = last_line(rec_err);
@@ -2621,20 +2672,17 @@ ProfileJob::ProfileJob(ProfileRequest r, std::function<void()> notify) : req_(st
 }
 
 ProfileJob::~ProfileJob() {
-    impl_->quit = true;
+    // (Reading what was recorded can take long: that ends at once, with
+    // the programs it runs. The recording is asked to end.)
+    impl_->quit.source.request_stop();
     stop();
-    {
-        // (Reading what was recorded can take long: it ends too.)
-        std::lock_guard lock(impl_->mu);
-        if (impl_->reading) impl_->run.signal(SIGTERM);
-    }
     // A profiler that does not end when asked (xctrace stuck on a machine
     // that will not let it trace) is killed, it and what it runs, after a
     // few seconds: blit does not wait on it for ever as it quits.
     for (int i = 0; i < 500 && !impl_->ended; ++i) std::this_thread::sleep_for(std::chrono::milliseconds(10));
     if (!impl_->ended) {
         std::lock_guard lock(impl_->mu);
-        if (impl_->recording || impl_->reading) impl_->run.signal(SIGKILL);
+        if (impl_->recording) impl_->run.signal(SIGKILL);
     }
     if (impl_->thread.joinable()) impl_->thread.join();
 }
@@ -2759,7 +2807,7 @@ bool read_recording(const std::string& path, std::stop_token stop, Profile* out,
     std::string host, there = path;
     std::shared_ptr<Remote> remote;
     if (split_remote(path, &host, &there)) {
-        remote = remote_for(path, &there, kRemoteWaitMs);
+        remote = remote_for(path, &there, kRemoteWaitMs, stop);
         if (!remote) return *why = remote_error(path), false;
     }
     while (there.size() > 1 && there.back() == '/') there.pop_back();
@@ -2790,17 +2838,14 @@ bool read_recording(const std::string& path, std::stop_token stop, Profile* out,
         if (trace) {
             Run r;
             if (!start(remote, read, parent_of(there), &r, &err)) return *why = err, false;
-            std::stop_callback ends(stop, [&r] { r.signal(SIGTERM); });
-            code = finish(r, &text, &err);
+            code = finish(r, &text, &err, std::string::npos, stop);
         } else {
             int fd = -1;
-            std::optional<std::stop_callback<std::function<void()>>> ends;
-            if (!perf_script_to_file(remote, read, parent_of(there), &err, &fd, &code, [&](const Run& started) { ends.emplace(stop, [started] { started.signal(SIGTERM); }); }))
-                return *why = err, false;
-            ends.reset();
+            if (!perf_script_to_file(remote, read, parent_of(there), &err, &fd, &code, stop)) return *why = err, false;
             mapped.emplace(fd);
             ::close(fd);
         }
+        if (stop.stop_requested()) return *why = "Stopped", false;
         const std::string_view said = mapped ? mapped->text() : std::string_view(text);
         if (code == 127) return *why = tool + " is not installed" + (host.empty() ? std::string() : " on " + host), false;
         if (code != 0 && said.empty()) {
@@ -2811,13 +2856,14 @@ bool read_recording(const std::string& path, std::stop_token stop, Profile* out,
         std::string perr;
         bool ok;
         if (trace) {
-            ok = parse_xctrace_named(remote, text, prefix, &p, &perr, nullptr);
+            ok = parse_xctrace_named(remote, text, prefix, &p, &perr, stop);
             p.kind = text.find("schema name=\"virtual-memory\"") != std::string::npos ? "memory" : text.find("schema name=\"syscall\"") != std::string::npos ? "waiting" : "time";
         } else {
-            const std::unordered_map<std::string, std::string> lines = perf_lines_found(said, remote);
-            ok = parse_perf_script(said, prefix, &p, &perr, 1, &lines);
+            const std::unordered_map<std::string, std::string> lines = perf_lines_found(said, remote, stop);
+            ok = parse_perf_script(said, prefix, &p, &perr, 1, &lines, stop);
             p.kind = "time";
         }
+        if (stop.stop_requested()) return *why = "Stopped", false;
         if (!ok) {
             last_why = perr;
             continue;

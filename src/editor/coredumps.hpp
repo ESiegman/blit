@@ -1,6 +1,7 @@
 #pragma once
 // The cores systemd keeps, as coredumpctl lists them (appcpp.cpp offers to
-// debug one).
+// debug one), and those blit has it write out for a debugger to read.
+#include <memory>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -21,5 +22,23 @@ struct CoreDump {
 // still there (corefile "present"), in its order. False where the answer
 // is not a JSON array.
 bool coredumps_read(std::string_view json, std::vector<CoreDump>* out);
+
+// The command (sh) that has coredumpctl write a process's core out into
+// `folder` ("": blit's cache folder on the machine it is run on), which
+// only the user can read, as the core: it holds the program's memory. What
+// was left there days ago (blit ended before it could remove it) goes. It
+// prints where the core is; core_written reads that ("": it was not).
+std::string core_write_command(i64 pid, const std::string& folder);
+std::string core_written(std::string_view said);
+
+// A core written out that way, here or on another machine
+// (ssh://host/path): removed once nothing holds it.
+struct WrittenCore {
+    std::string path;
+    explicit WrittenCore(std::string p) : path(std::move(p)) {}
+    ~WrittenCore();
+    WrittenCore(const WrittenCore&) = delete;
+    WrittenCore& operator=(const WrittenCore&) = delete;
+};
 
 }  // namespace blit

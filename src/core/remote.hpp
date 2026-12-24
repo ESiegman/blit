@@ -69,8 +69,9 @@ inline constexpr int kRemoteWaitMs = 30'000;
 // The connection a remote path is on, and the path there. Null if the path
 // is not remote, or if the connection is not ready after waiting no more
 // than wait_ms for it (the main thread waits for nothing: what it asks of a
-// host still connecting fails, and it is told when the host is ready).
-std::shared_ptr<Remote> remote_for(std::string_view path, std::string* there, int wait_ms = 0);
+// host still connecting fails, and it is told when the host is ready);
+// stop ends the wait sooner.
+std::shared_ptr<Remote> remote_for(std::string_view path, std::string* there, int wait_ms = 0, std::stop_token stop = {});
 // What the machine `path` is on runs, as `uname -s -m` has it ("Linux
 // x86_64", "Darwin arm64", "Windows x86_64"): "" for one not connected to
 // (but a Windows machine known from before), and for a path here.
@@ -253,7 +254,7 @@ public:
     std::string cache() const;       // blit's folder there (~/.cache/blit, or the host table's agent_dir): "" until connected
     std::string agent_path() const;  // blit's agent there (blit-agent --usb lists its USB devices; its pumps: pump.hpp); "" until connected
     u32 agent_level() const;         // what it can do (protocol.hpp's kAgentLevel, as it said it: 6 has the pumps); 0 until connected
-    bool wait_ready(int ms);       // for threads that may wait
+    bool wait_ready(int ms, std::stop_token stop = {});  // for threads that may wait
 
     // Calls: false (with *err where there is one) when they fail or the connection does.
     bool stat(const std::string& path, RemoteStat* out);

@@ -135,8 +135,8 @@ def test_a_dump_opened(t):
     dump = open(os.path.join(t.here, "gpu", "rocgdb", "debug-agent-dump.txt")).read().replace("/tmp/blit-m20/", t.path("proj") + "/")
     t.write("proj/dump.txt", dump)
     t.init(INIT)
-    pick = "workdir:%s;frame;command:Open a GPU dump…;key:ctrl+U;text:%s;key:Return;frame" % (t.path("proj"), t.path("proj/dump.txt"))
-    got = t.once(pick + ";docdump:6")
+    pick = "workdir:%s;frame;command:Open a GPU dump…;key:ctrl+U;text:%s;key:Return;settle;frame" % (t.path("proj"), t.path("proj/dump.txt"))
+    got = [l for l in t.once(pick + ";docdump:6") if not l.startswith("blit: ")]
     t.check("the tab named for its file", got[0], "GPU dump: dump.txt")
     t.check("a heading, then the waves grouped by kernel, why and where, then each wave's block", got[1:8], [
         "> |2 waves in dump.txt (rocr-debug-agent) \u00b7 Enter: a group's place, a wave's registers",
@@ -515,7 +515,7 @@ def test_two_arrays_compared(t):
     t.write("proj/cpu.txt", "\n".join(str(v) for v in ref) + "\n")
     t.write("proj/cpu.csv", "\n".join(",".join(str(v) for v in ref[r * 4:r * 4 + 4]) for r in range(3)) + "\n")
     t.init(INIT)
-    ask = "workdir:%s;command:Compare two arrays…;key:ctrl+U;text:%s;key:Return;key:ctrl+U;text:%s;key:Return;key:ctrl+U;key:Return;frame;"
+    ask = "workdir:%s;command:Compare two arrays…;key:ctrl+U;text:%s;key:Return;key:ctrl+U;text:%s;key:Return;key:ctrl+U;key:Return;settle;frame;"
     out = t.once(ask % (p, t.path("proj/gpu.npy"), t.path("proj/cpu.txt")) + "vim:gg;docdump:60")
     text = "\n".join(out)
     t.check("said: one of twelve differs", "1 of 12 values differ" in text, True)

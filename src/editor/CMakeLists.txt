@@ -358,6 +358,7 @@ target_sources(blit PRIVATE
   linecontend.cpp
   lintwaive.cpp
   littests.cpp
+  livelook.cpp
   livewatch.cpp
   lockorder.cpp
   logpoints.cpp
@@ -558,6 +559,7 @@ target_sources(blit PRIVATE
   precisionview.cpp
   stepcheck.cpp
   probes.cpp
+  proflanes.cpp
   profnames.cpp
   profread.cpp
   proton.cpp

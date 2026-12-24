@@ -23,14 +23,16 @@ struct MemShape {
 // type, then width x height x channels. False, with why, where it is not.
 bool mem_shape(std::string_view spec, MemShape* out, std::string* why);
 
-// One value at p, as text ("-3", "0.25", "nan").
-std::string mem_value(const MemShape& s, const u8* p);
+// One value at p, as text ("-3", "0.25", "nan"): a float to six digits, for
+// a view; exact, with as many as it takes to read back the same.
+std::string mem_value(const MemShape& s, const u8* p, bool exact = false);
 
 // The bytes as a NumPy array file (.npy) of the shape: (h, w), or (h, w, c).
 std::string mem_npy(const MemShape& s, std::string_view bytes);
 
 // The bytes as a table (TSV): a row for each of h, its address first, then
-// its w values (of c channels each: c columns for each).
+// its w values (of c channels each: c columns for each), a float with every
+// digit it takes to read back the same.
 std::string mem_tsv(const MemShape& s, std::string_view bytes, u64 addr);
 
 }  // namespace blit
