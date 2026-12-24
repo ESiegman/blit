@@ -1,5 +1,6 @@
 #include "calc.hpp"
 
+#include <algorithm>
 #include <bit>
 #include <cmath>
 #include <cstdio>
@@ -484,6 +485,28 @@ bool calc_eval(std::string_view expr, CalcValue* out, std::string* why, const Ca
     }
     *out = v;
     return true;
+}
+
+bool calc_op(char op, const CalcValue& a, const CalcValue& b, bool exact, CalcValue* out, std::string* why) {
+    const CalcScope scope{{}, exact};
+    Calc c{{}, 0, {}, &scope};
+    const CalcValue v = c.bin(op, a, b);
+    if (!c.why.empty()) return *why = c.why, false;
+    *out = v;
+    return true;
+}
+
+bool calc_call(const std::string& name, const std::vector<CalcValue>& args, CalcValue* out, std::string* why) {
+    Calc c;
+    const CalcValue v = c.call(name, args);
+    if (!c.why.empty()) return *why = c.why, false;
+    *out = v;
+    return true;
+}
+
+bool calc_function(std::string_view name) {
+    static constexpr std::string_view kOthers[] = {"pow", "min", "max", "floor", "ceil", "round", "trunc", "abs", "sign", "popcount", "bitrev"};  // (Calc::call's own)
+    return std::ranges::contains(kFunctions, name, &CalcFunction::name) || std::ranges::contains(kOthers, name);
 }
 
 std::vector<std::string> calc_rows(const CalcValue& v) {

@@ -91,8 +91,8 @@ DOMAINS = {
     # HTML as they are drawn, numbers compared, a regular expression tried.
     "data": """httpask sql sqltext sqldb sqldb_sqlite sqldb_postgres xmltree chart diagram diagramtab diagramsave pngwrite sysblocks sysblocksdraw treemapdraw pdfpassage statemachine flowchart sequence gantt pie mindmap classdiagram
         diagramlang diagramsay c4 d2 d2parse plantuml plantumlsequence plantumlgraph plantumlactivity plantumlplan
-        markdown mdparse mathdraw htmldoc matfile datafile arraystore arraytable chunkadvice chunkcodec hdfstore netcdf zarrstore texdata viridis fft audiofile audioview picturestore arraycmp regextest regexengines regexpcre2 inspect remotetable selpipe aligntext colourvalue symbolnames numbercol numformat valuedecode datagen mdtable matrixedit tableedit numbuf
-        numplot msgtree msgcbor msgpack msgproto protofile ksyexpr ksyfile ksyread appmessages""",
+        markdown mdparse mathdraw htmldoc matfile datafile arraystore arraytable chunkadvice chunkcodec hdfstore netcdf zarrstore texdata viridis fft audiofile audioview picturestore arraycmp regextest regexengines regexpcre2 inspect remotetable selpipe aligntext colourvalue symbolnames numbercol numformat valuedecode datagen mdtable matrixedit tableedit numbuf numplot msgtree msgcbor msgpack msgproto protofile ksyexpr ksyfile ksyread appmessages
+        calcpage calcparts calcsyntax units""",
     # Traces read and indexed: Perfetto's, rocprof's, SystemView's, CSV.
     "traces": "traceindex tracereaders traceperfetto tracecsv tracerocpd traceview sysview systrace itrace itraceetm itraceinsn itracelist itracemtb itraceriscv itraceunit itracewalk",
     # The build: what the folder builds and runs (run.json, tasks.json,
@@ -194,7 +194,7 @@ DOMAINS = {
     # and the find box's sides, the command menu, the folder as text,
     # what blit says of itself, the editorconfig, text transformed.
     "editor": """logread logtable appregexengines appstudio appvimfeature appvim.hpp appfindfile appfind.hpp findbox
-        appleader dired appdired appdiag applog appscratch apparchive appeditorconfig
+        appleader dired appdired appdiag applog appscratch appscratchpad apparchive appeditorconfig
         toolchains appdoctor appcolumns appdatagen texttransform apptransform appcolour appsymbols
         bookmarks appbookmarks appmacros""",
 }

@@ -58,6 +58,7 @@
 #include "appinstance.hpp"
 #include "appdiag.hpp"
 #include "appcolour.hpp"
+#include "appscratchpad.hpp"
 #include "appexits.hpp"
 #include "appscriptdocs.hpp"
 #include "appscriptmarks.hpp"
@@ -1538,6 +1539,8 @@ void App::run_script_items(std::string_view& rest, bool inside) {
             std::fprintf(stderr, "%s\n", sql().dump().c_str());
         } else if (verb == "syncdump") {  // the signatures of the file in front that do not match their other side
             std::fprintf(stderr, "%s\n", signatures().dump().c_str());
+        } else if (verb == "calcdump") {  // the answers of the page of calculations in front, LINE: ANSWER (LINE! what is wrong)
+            std::fprintf(stderr, "%s\n", scratchpad().dump().c_str());
         } else if (verb == "colours") {  // the colours on show as they are underlined; colours:picker, what the picker shows; colours:places, where its parts are
             std::fprintf(stderr, "%s\n", arg == "picker" ? colours().dump().c_str() : arg == "places" ? colours().places().c_str() : colours().swatches().c_str());
         } else if (verb == "exitsdump") {  // the exits of the function at the cursor, as they are lit
