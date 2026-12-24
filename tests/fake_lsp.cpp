@@ -410,6 +410,12 @@ std::string diagnostics_of(const std::string& t, const std::string& u) {
         json::quote(m, source);
         m += R"(,"code":"reportUnusedExpression","message":"Expression value is unused"})";
     }
+    // (An array that grows, as MathWorks' server passes on its checker's message.)
+    for (size_t at = t.find("(end+1)"); at != std::string::npos; at = t.find("(end+1)", at + 7)) {
+        m += ",{\"range\":";
+        range_json(m, at, at + 7, t);
+        m += R"(,"severity":2,"source":"MATLAB","code":"AGROW","message":"Variable appears to change size on every loop iteration."})";
+    }
     // (Code not needed, and a deprecated name, tagged so: a hint with its
     // rule's page, as Ruff says an unused import; a warning, as clangd.)
     for (size_t at = t.find("NOTNEEDED"); at != std::string::npos; at = t.find("NOTNEEDED", at + 9)) {

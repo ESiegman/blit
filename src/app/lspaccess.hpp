@@ -24,6 +24,7 @@ struct Doc;
 struct LspSymbol;
 struct LspLocation;
 struct CompletionItem;  // (lsp.hpp)
+struct SignatureInfo;   // (lsp.hpp)
 struct LspServer;  // (lsp.hpp)
 class Lsp;
 
@@ -185,6 +186,13 @@ public:
     virtual std::vector<std::string> cite_hover(u64 off) = 0;
     // The same of SQL (appsql.hpp), as it is typed or asked for: the tables, columns and words that go there.
     virtual bool sql_names(bool asked, u64* from, u32* tail, std::vector<CompletionItem>* out) = 0;
+    // The same of a MATLAB call's arguments (appmatlabcode.hpp), as its
+    // function's arguments block names them; the call at the cursor's
+    // signature (false: there is none known); a function's name at a byte
+    // described, a line each.
+    virtual bool matlab_names(bool asked, u64* from, u32* tail, std::vector<CompletionItem>* out) = 0;
+    virtual bool matlab_signature(SignatureInfo* out) = 0;
+    virtual std::vector<std::string> matlab_hover(u64 off) = 0;
     // The math at a byte of the file in front, when that is Markdown, drawn
     // at most so many columns and rows large (`out` null: only whether there
     // is any there); and that picture on the GPU (0: gone).

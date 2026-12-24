@@ -530,6 +530,7 @@ struct LspFeature::Assist {
 
     // Signature help.
     bool sig_open = false;
+    SignatureInfo own_sig;  // (one blit read itself, shown before a server's)
     TextBox sig_box;
 
     // Squiggles and the message at the end of the cursor's line, as last
@@ -989,6 +990,7 @@ void LspFeature::lsp_close(u32 what) {
     }
     if ((what & kPopSignature) && a.sig_open) {
         a.sig_open = false;
+        a.own_sig = {};
         status_.redraw();
     }
 }
@@ -1194,7 +1196,7 @@ void LspFeature::sync_lsp() {
         }
     }
     if (news & Lsp::kSignature) {
-        const bool open = !lsp_->signature_info().empty();
+        const bool open = !lsp_->signature_info().empty() || !a.own_sig.empty();
         if (open || a.sig_open) status_.redraw();
         a.sig_open = open;
     }
@@ -2794,7 +2796,7 @@ std::string LspFeature::tags_dump() {
 
 std::string LspFeature::signature_dump() {
     if (!assist_->sig_open) return "no signature";
-    const SignatureInfo& s = lsp_->signature_info();
+    const SignatureInfo& s = assist_->own_sig.empty() ? lsp_->signature_info() : assist_->own_sig;
     std::string out = s.label;
     if (s.param_end > s.param_start && s.param_end <= out.size()) out = out.substr(0, s.param_start) + "[" + out.substr(s.param_start, s.param_end - s.param_start) + "]" + out.substr(s.param_end);
     return out + " " + std::to_string(s.index + 1) + "/" + std::to_string(s.count);
@@ -3030,12 +3032,13 @@ bool LspFeature::note_completion(bool ask) {
     u32 tail = 0;
     const bool note = code_.note_names(!on, &from, &tail, &items);
     const bool server = lsp_->ready() && lsp_->can_complete() && lsp_doc_ == docs_.front_doc();  // (one that completes SQL: its own)
-    if (!note && (server || !code_.sql_names(ask, &from, &tail, &items))) {
+    const bool argument = !note && code_.matlab_names(ask, &from, &tail, &items);  // (a MATLAB call's: its function says which, a server or not)
+    if (!note && !argument && (server || !code_.sql_names(ask, &from, &tail, &items))) {
         if (on) lsp_close(kPopCompletion), status_.redraw();
         return false;
     }
     const bool asked = note || ask || (on && a.asked);
-    lsp_close(kPopAll);
+    lsp_close(kPopCompletion | kPopHover);
     a.kernel_items.clear();
     a.kernel_anchor = ~0ull;
     a.script_by.clear();
@@ -3228,6 +3231,8 @@ void LspFeature::accept_completion() {
         docs_.front_doc()->ed.move_to(end, false);
     }
     docs_.cursor_shown();
+    own_signature(0);
+    if (a.note_names && item.insert.ends_with('=')) note_completion(false);  // (an argument's name: its values next)
 }
 
 // ---------------------------------------------------------------- hover
@@ -3306,7 +3311,8 @@ void LspFeature::show_hover(u64 off, bool at_cursor) {
     // Math in Markdown: it drawn, no taller than the rows a hover has.
     const bool math = code_.math_at(off, std::clamp(static_cast<u32>(frame_.window_w() / frame_.font().cell_w()), 20u, kInfoCols + 4) - 4, kHoverRows - 4, &a.hover_math);
     if (!math) a.hover_math = {};
-    const std::vector<std::string> cited = code_.cite_hover(off);  // (a citation in Markdown: its entry)
+    std::vector<std::string> cited = code_.cite_hover(off);  // (a citation in Markdown: its entry)
+    if (cited.empty() && !at_cursor) cited = code_.matlab_hover(off);  // (a MATLAB function's arguments; K is its help)
     if (at_cursor && !math && decoded.rows.empty() && !lsp_->ready() && server_text(*docs_.front_doc()) && !periph_hover(off, false) && !code_.script_sources(true) && board_.ldscript_hover(off).empty() && cited.empty() && !hdl_tools_.xdc_port_info(off, nullptr, nullptr) && !hdl_tools_.hdl_bits_hover(off, nullptr)) {  // (Vim's K, with nobody to ask; a register while a board is stopped needs none)
         if (pages_.docs_lookup(off)) return;  // (the word's man page or pydoc, by the file's language)
         status_.notify(why_none(*docs_.front_doc()));
@@ -3684,6 +3690,7 @@ void LspFeature::lsp_typed(std::string_view text) {
     Assist& a = *assist_;
     a.typed_ns = now_ns();
     if (text.empty()) return;
+    own_signature(text.back());
     if (note_completion(false)) return;
     if (own_completion()) {  // (no server completes it: its words and snippets, from the third letter of a word typed in code)
         const char c = text.back();
@@ -3747,6 +3754,25 @@ void LspFeature::lsp_typed(std::string_view text) {
     // it closes when the server says the cursor has left the call).
     if (text.size() == 1 && lsp_->signature_trigger(c)) lsp_->signature(docs_.front_doc()->ed.cursor(), c, a.sig_open);
     else if (a.sig_open) lsp_->signature(docs_.front_doc()->ed.cursor(), 0, true);
+}
+
+// The signature of the call at the cursor where blit reads it itself (a
+// MATLAB function's, from its arguments block), as a ( or a , is typed (0:
+// nothing was), and again while it shows.
+void LspFeature::own_signature(char typed) {
+    Assist& a = *assist_;
+    const bool on = a.sig_open && !a.own_sig.empty();
+    if (!on && typed != '(' && typed != ',') return;
+    SignatureInfo s;
+    if (code_.matlab_signature(&s)) {
+        a.own_sig = std::move(s);
+        a.sig_open = true;
+    } else if (on) {
+        lsp_close(kPopSignature);
+    } else {
+        return;
+    }
+    status_.redraw();
 }
 
 bool LspFeature::lsp_completing() const { return assist_->comp_open; }
@@ -3845,6 +3871,13 @@ bool LspFeature::lsp_key(const SDL_KeyboardEvent& k) {
         a.asked = true;
         return true;
     }
+    // (Ctrl-S in Insert mode is Neovim's key for it, where Ctrl-S is not "save".)
+    const bool vim_insert = workspace_.config().modal && kPrimaryMod != SDL_KMOD_CTRL && (input_.vim_mode() == Vim::kInsert || input_.vim_mode() == Vim::kReplace);
+    if ((ctrl && shift && k.key == SDLK_SPACE) || (vim_insert && ctrl && !shift && !alt && k.key == SDLK_S)) {  // (one blit reads itself needs no server)
+        own_signature('(');
+        if (!a.own_sig.empty()) return true;
+        if (lsp_->ready()) return lsp_->signature(docs_.front_doc()->ed.cursor()), true;
+    }
     if (!lsp_->ready()) {
         if (k.key == SDLK_F12 && !cmd && !alt && !shift && !ctrl && code_.bindings_definition(nullptr)) return true;  // (Python: a pybind11 or nanobind binding's C++, appnav.cpp)
         if (k.key == SDLK_F12 && !cmd && !alt && !shift && !ctrl && code_.compiler_definition(~0ull)) return true;  // (TableGen, a GCC machine description: appcompdefs.cpp)
@@ -3865,12 +3898,6 @@ bool LspFeature::lsp_key(const SDL_KeyboardEvent& k) {
     if ((ctrl && k.key == SDLK_SPACE && !shift) || (alt && k.key == SDLK_ESCAPE)) {
         request_completion(0);
         a.asked = true;
-        return true;
-    }
-    // (Ctrl-S in Insert mode is Neovim's key for it, where Ctrl-S is not "save".)
-    const bool vim_insert = workspace_.config().modal && kPrimaryMod != SDL_KMOD_CTRL && (input_.vim_mode() == Vim::kInsert || input_.vim_mode() == Vim::kReplace);
-    if ((ctrl && shift && k.key == SDLK_SPACE) || (vim_insert && ctrl && !shift && !alt && k.key == SDLK_S)) {
-        lsp_->signature(docs_.front_doc()->ed.cursor());
         return true;
     }
     if (cmd && k.key == SDLK_I) {
@@ -3899,6 +3926,7 @@ bool LspFeature::lsp_key(const SDL_KeyboardEvent& k) {
 // After a key that moved the cursor or changed the text (other than typing).
 void LspFeature::lsp_after_key(SDL_Keycode key) {
     Assist& a = *assist_;
+    own_signature(0);
     if (a.comp_open && a.note_names) return void(note_completion(false));
     if (!lsp_->attached()) return;
     lsp_close(kPopHover);
@@ -4129,7 +4157,7 @@ void LspFeature::lsp_layout(int w, int h, FrameDesc& fd) {
     if (status_.find_open() && !a.refs_picker) a.refs_live = false;  // (another list in the box: F4 is its)
     lsp_extras(fd);
     lsp_tags(fd);
-    if (!lsp_->attached() && !lsp_->diagnostics_of(docs_.front_doc()->id) && !a.hover_open && !a.comp_open) return;  // (with no server: a hover of a register while a board is stopped; the file's own words to complete)
+    if (!lsp_->attached() && !lsp_->diagnostics_of(docs_.front_doc()->id) && !a.hover_open && !a.comp_open && !a.sig_open) return;  // (with no server: a hover of a register while a board is stopped; the file's own words to complete)
     // The wave under a problem: about a tenth of a line high.
     const float amp = std::max(1.0f, std::round(1.1f * frame_.text_scale())), thick = std::max(1.0f, 0.75f * frame_.text_scale());
     fd.squiggle[0] = 4 * amp;
@@ -4247,7 +4275,7 @@ void LspFeature::lsp_layout(int w, int h, FrameDesc& fd) {
     }
 
     if (a.sig_open) {
-        const SignatureInfo& sig = lsp_->signature_info();
+        const SignatureInfo& sig = a.own_sig.empty() ? lsp_->signature_info() : a.own_sig;
         std::vector<Line> lines;
         Line l;
         l.text = sig.label;

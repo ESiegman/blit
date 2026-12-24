@@ -66,6 +66,7 @@
 #include "appnotebook.hpp"
 #include "appmatlab.hpp"
 #include "appmatlabcheck.hpp"
+#include "appmatlabcode.hpp"
 #include "appplots.hpp"
 #include "apppython.hpp"
 #include "apphdl.hpp"
@@ -2607,6 +2608,7 @@ void App::layout(int w, int h, FrameDesc& fd) {
     lsp().lens_marks(fd);     // how many references each definition on show has
     requests().marks(fd);    // what a .http file's requests got, and what is wrong with them
     sql().marks(fd);         // the mistakes its database finds in a .sql file
+    matlab_code().marks(fd);  // what MATLAB's checker says of a .m file
     signatures().marks(fd);   // the declarations and definitions that no longer match
     speed().marks(fd);        // what became of the loops, the fields that share a cache line
     prs().marks(fd, *font_);       // a pull request's comments, after their lines
@@ -4235,7 +4237,7 @@ bool App::loop_once(int block_ms) {
         // until the mouse has rested long enough for a hover popup, or a
         // scroll thumb has been left alone long enough to fade.
         int wait = -1;
-        for (const int ms : {device_wait_ms(), lsp().lsp_wait_ms(), git().wait_ms(), fx_wait_ms(), minimap_wait_ms(), spelling().wait_ms(), watch_wait_ms(), notebooks().wait_ms(), proj_boxes().wait_ms(), profiles_wait_ms(), build_wait_ms(), tcl().wait_ms(), snap_wait_ms(), terms().guess_wait_ms(), ila().wait_ms(), lab_wait_ms(), leader().wait_ms(), right_wait_ms(), exits().wait_ms(), signatures().wait_ms(), notes_here().wait_ms(), sql().wait_ms(), requests().wait_ms(), pipelines().wait_ms(), scratchpad().wait_ms(), matlab().wait_ms(), embedded().wait_ms(), device_list().wait_ms(), farm().wait_ms(), matlab_jobs().wait_ms(), perf_wait_ms(), hardware_wait_ms(), keys_wait_ms(), script_ ? script_wait_ms() : -1, script_ ? script_marks().wait_ms() : -1, script_docs().wait_ms(), hdl().cdc_wait_ms(), arch().wait_ms(), debug_data().wait_ms(), script_debug().wait_ms(), messages().wait_ms()})
+        for (const int ms : {device_wait_ms(), lsp().lsp_wait_ms(), git().wait_ms(), fx_wait_ms(), minimap_wait_ms(), spelling().wait_ms(), watch_wait_ms(), notebooks().wait_ms(), proj_boxes().wait_ms(), profiles_wait_ms(), build_wait_ms(), tcl().wait_ms(), snap_wait_ms(), terms().guess_wait_ms(), ila().wait_ms(), lab_wait_ms(), leader().wait_ms(), right_wait_ms(), exits().wait_ms(), signatures().wait_ms(), notes_here().wait_ms(), sql().wait_ms(), requests().wait_ms(), pipelines().wait_ms(), scratchpad().wait_ms(), matlab().wait_ms(), matlab_code().wait_ms(), embedded().wait_ms(), device_list().wait_ms(), farm().wait_ms(), matlab_jobs().wait_ms(), perf_wait_ms(), hardware_wait_ms(), keys_wait_ms(), script_ ? script_wait_ms() : -1, script_ ? script_marks().wait_ms() : -1, script_docs().wait_ms(), hdl().cdc_wait_ms(), arch().wait_ms(), debug_data().wait_ms(), script_debug().wait_ms(), messages().wait_ms()})
             if (ms >= 0 && (wait < 0 || ms < wait)) wait = ms;
         if (block_ms >= 0 && (wait < 0 || block_ms < wait)) wait = block_ms;
         bool got = false;
@@ -4280,6 +4282,7 @@ bool App::loop_once(int block_ms) {
         scratchpad().tick();  // (typing paused in the scratchpad: saved)
         requests().tick();  // (a conversation's silence, its tab written again)
         pipelines().tick();  // (the pipeline followed: typed in, or its page closed)
+        if (matlab_code().wait_ms() == 0) dirty_ = true;  // (a MATLAB file typed in: checked again)
         if (sql().wait_ms() == 0) dirty_ = true;  // (and the .sql file typed in)
         if (hdl().cdc_wait_ms() == 0) dirty_ = true;  // (and the HDL source typed in: its signals' domains)
         if (signatures().wait_ms() == 0) dirty_ = true;  // (and the declarations that go with this file's definitions)
