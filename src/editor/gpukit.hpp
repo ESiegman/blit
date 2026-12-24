@@ -142,8 +142,6 @@ std::vector<std::string> db_offload_archs(std::string_view db);
 // command's first if none): what clangd then reads. Each such command
 // written as "arguments". Empty when the text is not a database.
 std::string hip_db_with_pass(std::string_view db, const std::string& pass, const std::string& arch);
-// A command line's words, as sh would split it (quotes, backslashes).
-std::vector<std::string> command_words(std::string_view cmd);
 
 // ---------------------------------------------------------------- a value in each lane
 

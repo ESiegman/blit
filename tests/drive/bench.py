@@ -245,6 +245,20 @@ def test_mcuboot(t):
     t.check("imgtool sign, guessed", re.sub(r" \S+/proj/", " PROJ/", lines[0]),
             "imgtool sign --key keys/root-ec-p256.pem --header-size 0x200 --pad-header --align 4 --version 1.0.0 --slot-size 0x60000 build/app.bin build/app.signed.bin")
     t.check("then verified with the key", re.sub(r"\S+/proj/", "PROJ/", lines[1]) if len(lines) > 1 else "", "imgtool verify -k PROJ/keys/root-ec-p256.pem PROJ/build/app.signed.bin")
+    # Names sh would split or run: quoted in the line, so that it signs that image, and the signed one is shown.
+    q = t.path("odd")
+    t.write("odd/main.c", "int main(void) { return 0; }\n")
+    t.write("odd/keys/my key.pem", "-----BEGIN EC PRIVATE KEY-----\n-----END EC PRIVATE KEY-----\n")
+    t.write("odd/build/a $(touch ran) b.bin", "x")
+    t.write("odd/.blit/run.json", '{ "configurations": [ { "name": "fw", "program": "build/a $(touch ran) b.elf", "board": { "chip": "stm32f411ceux" } } ] }\n')
+    t.write("odd/build/zephyr/zephyr.dts", "/ {\n\tslot0_partition: partition@10000 {\n\t\tlabel = \"image-0\";\n\t\treg = < 0x10000 0x60000 >;\n\t};\n};\n")
+    os.remove(log)
+    out = t.once("workdir:%s;frame;buildsettle;command:Sign the image (MCUboot)…;key:Return;buildwait;settle;frame;docdump:20" % q, q + "/main.c")
+    with open(log) as f:
+        lines = f.read().strip().split("\n")
+    t.check("names with spaces and $( ): signed as they are", re.sub(r"--header-size.*0x60000", "...", lines[0]), "imgtool sign --key keys/my key.pem ... build/a $(touch ran) b.bin build/a $(touch ran) b.signed.bin")
+    t.check("nothing in a name run", os.path.exists(q + "/ran"), False)
+    t.check("and the signed image shown", "Version 1.2.3, 1000 bytes after a 512-byte header." in " / ".join(out), True)
     # The slots: a header in each, the secondary's trailer with the magic and image_ok unset.
     magic = bytes([0x77, 0xC2, 0x95, 0xF3, 0x60, 0xD2, 0xEF, 0x7F, 0x35, 0x52, 0x50, 0x0F, 0x2C, 0xB6, 0x79, 0x80])
     pieces = {"0x10000": mcuboot_image()[:32], "0x6ffd0": b"\xff" * 48, "0x70000": mcuboot_image((1, 3, 0, 0))[:32], "0xcffd0": b"\xff" * 32 + magic}

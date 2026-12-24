@@ -35,6 +35,7 @@
 #include "asmtab.hpp"
 #include "doc.hpp"
 #include "gpukit.hpp"
+#include "shell.hpp"
 #include "ir.hpp"
 #include "isa.hpp"
 #include "mainqueue.hpp"

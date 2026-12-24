@@ -832,6 +832,13 @@ def test_pins(t):
     got = run(t, clash + "key:Return;frame;pintabdump", p + "/top.sv", cwd=p).split(" ;; ")
     dump = next((l for l in got if l.startswith("Pins: ")), "")
     t.check("a ball another port is on: swapped", re.search(r"\| sw\[1\] +in +A2 .*\| led\[3\] +out +A3 ", dump) is not None, True)
+    # A ball after free ones in its row, each a dot of two bytes: the cursor put on its mark (as a click puts it) is on that ball.
+    t.write("cache/parts/xc7a35tcpg236-1.csv", PINS_CSV.replace("E19,", "A3,15,,,IO_L1N_T0_15\nA4,15,,,IO_L2P_T0_15\nA5,15,,,IO_L2N_T0_15\nE19,"))
+    t.write("pins/top.xdc", PINS_XDC + "set_property PACKAGE_PIN A5 [get_ports {sw[1]}]\n")
+    got = run(t, show + "vim:/ A  ;key:Return;vim:fs;frame;key:Return;frame;statusdump;pintabdump", p + "/top.sv", cwd=p)
+    t.check("the cursor on a mark after free balls: that ball said, and Enter to its line", ("| A5 \u00b7 IO_L2N_T0_15 \u00b7 bank 15 \u00b7 sw[1]" in got, re.search(r"top\.xdc \|.* Ln 12,", got) is not None), (True, True))
+    got = run(t, show + "vim:4G;key:a;frame;vimdump", p + "/top.sv", cwd=p)
+    t.check("a, on a port whose ball is after free ones: the cursor on its mark", re.search(r"\| \d+:17 \|   A  - \u00b7 \u00b7 \u00b7 s", got) is not None, True)
 
 
 

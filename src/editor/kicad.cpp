@@ -503,6 +503,9 @@ struct Reader {
                 const u32 n = point(inst, grid(px), grid(py));
                 nodes.push_back(n);
                 if (L->second.power) {
+                    // (Its power input is what names a net, as KiCad has it. PWR_FLAG's
+                    // pin is an output: it says that the net it is on is powered.)
+                    if (p.type != "power_in") continue;
                     join(n, named("G:" + value));
                     namings.push_back({0, value, n});
                     continue;

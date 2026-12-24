@@ -24,6 +24,7 @@
 #include "missing.hpp"
 #include "probes.hpp"
 #include "remote.hpp"
+#include "shell.hpp"
 
 namespace blit {
 
@@ -93,11 +94,12 @@ McubootLayout mcuboot_build_layout(const std::string& root) {
 // The key a typed imgtool line signs with (--key or -k), if it is one of
 // MCUboot's sample keys: its name, else "".
 std::string mcuboot_typed_sample_key(const std::string& root, const std::string& cmd) {
-    for (const char* opt : {" --key ", " -k "}) {
-        const size_t at = cmd.find(opt);
-        if (at == std::string::npos) continue;
-        const size_t from = at + std::strlen(opt), end = cmd.find(' ', from);
-        std::string path = cmd.substr(from, end == std::string::npos ? std::string::npos : end - from);
+    const std::vector<std::string> words = command_words(cmd);
+    for (size_t i = 0; i < words.size(); ++i) {
+        std::string path;
+        if (words[i].starts_with("--key=")) path = words[i].substr(6);
+        else if ((words[i] == "--key" || words[i] == "-k") && i + 1 < words.size()) path = words[i + 1];
+        else continue;
         if (!path.empty() && path[0] != '/') path = (root.empty() ? std::string(".") : root) + "/" + path;
         std::string pem;
         if (!fs_read(path, &pem, 64u << 10)) return {};
@@ -130,8 +132,8 @@ void FwImageFeature::mcuboot_sign() {
         // MCUboot does not look, so it never swaps the image in. Nothing
         // says: left for the user to type, not guessed.)
         const McubootLayout l = mcuboot_build_layout(root);
-        typed = "imgtool sign --key " + key + " --header-size " + (l.header_size.empty() ? std::string("0x200") : l.header_size) + " --pad-header --align " +
-                (l.align.empty() ? std::string("4") : l.align) + " --version 1.0.0 --slot-size " + (l.slot_size.empty() ? std::string("<slot-size>") : l.slot_size) + " " + image + " " + out;
+        typed = "imgtool sign --key " + sh_word(key) + " --header-size " + (l.header_size.empty() ? std::string("0x200") : sh_word(l.header_size)) + " --pad-header --align " +
+                (l.align.empty() ? std::string("4") : sh_word(l.align)) + " --version 1.0.0 --slot-size " + (l.slot_size.empty() ? std::string("<slot-size>") : sh_word(l.slot_size)) + " " + sh_word(image) + " " + sh_word(out);
     }
     // (MCUboot's sample key, whose private half is in its repository for
     // anyone: said in the question, as an image signed with it is one
@@ -147,14 +149,8 @@ void FwImageFeature::mcuboot_sign() {
             status_.notify("Signing with MCUboot's sample key " + sample + ": its private half is public, so a board that trusts it boots anyone's image", 1);
         mcuboot_sign_cmd_ = cmd;
         std::string out;
-        {
-            // (the last word that is not an option is the signed image)
-            size_t e = cmd.size();
-            while (e > 0 && cmd[e - 1] == ' ') --e;
-            const size_t s = cmd.rfind(' ', e - 1);
-            out = cmd.substr(s == std::string::npos ? 0 : s + 1, e - (s == std::string::npos ? 0 : s + 1));
-            if (!out.empty() && out[0] != '/') out = (root.empty() ? std::string(".") : root) + "/" + out;
-        }
+        if (const std::vector<std::string> words = command_words(cmd); !words.empty()) out = words.back();  // (the signed image is the last)
+        if (!out.empty() && out[0] != '/') out = (root.empty() ? std::string(".") : root) + "/" + out;
         tasks_.run_command(root.empty() ? std::string(".") : root, cmd, "Sign (MCUboot)", [this, out](int status) {
             if (status == 127) return status_.notify(not_installed("imgtool", ""), 1);
             if (status != 0) return status_.notify("imgtool could not sign the image: its output is in its tab", 1);

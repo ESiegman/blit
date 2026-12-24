@@ -1418,6 +1418,10 @@ if(BLIT_DEV)
   add_executable(blit_secboot_test tests/secboot_test.cpp src/editor/secboot.cpp)
   target_link_libraries(blit_secboot_test PRIVATE blit_core)
   add_test(NAME secboot COMMAND blit_secboot_test)
+  # Which interrupts and tasks share which globals (tests/irqshare_test.cpp).
+  add_executable(blit_irqshare_test tests/irqshare_test.cpp src/editor/irqshare.cpp)
+  target_link_libraries(blit_irqshare_test PRIVATE blit_core)
+  add_test(NAME irqshare COMMAND blit_irqshare_test)
   # LaTeX and Typst: roots, builds, SyncTeX read, their problems (tests/tex_test.cpp).
   add_executable(blit_tex_test tests/tex_test.cpp src/editor/tex.cpp)
   target_link_libraries(blit_tex_test PRIVATE blit_syntax blit_core)

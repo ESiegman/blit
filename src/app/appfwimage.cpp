@@ -90,8 +90,9 @@ void FwImageFeature::readback() {
             if (i >= want->ranges.size()) return compare(got, {});
             const FwRange& r = want->ranges[i];
             debug_.read_memory(r.addr, r.bytes.size(), [got, i, r_addr = r.addr, r_len = r.bytes.size(), compare, more = self.lock()](std::string bytes, u64 read) {
+                // (Any range: what was not read is not known to be missing there.)
+                if (read < r_len) return compare(nullptr, "The board's memory at " + bin_hex(r_addr + read) + " could not be read");
                 if (!bytes.empty()) got->ranges.push_back({r_addr, std::move(bytes), {}});
-                if (read < r_len && got->ranges.empty()) return compare(nullptr, "The board's memory at " + bin_hex(r_addr + read) + " could not be read");
                 if (more) (*more)(i + 1);
             });
         };
@@ -123,12 +124,15 @@ void FwImageFeature::readback() {
         if (e.kind != JobEvent::kExit) return;
         auto got = std::make_shared<FwImage>();
         got->format = "read back";
+        bool whole = !files.empty();
         for (size_t i = 0; i < files.size() && i < want->ranges.size(); ++i) {
             std::string bytes;
-            if (fs_read(files[i], &bytes, 64u << 20)) got->ranges.push_back({want->ranges[i].addr, std::move(bytes), {}});
+            const size_t len = want->ranges[i].bytes.size();
+            whole &= fs_read(files[i], &bytes, len) && bytes.size() == len;
+            got->ranges.push_back({want->ranges[i].addr, std::move(bytes), {}});
             ::remove(files[i].c_str());
         }
-        if (e.code != 0 || got->ranges.empty()) {
+        if (e.code != 0 || !whole) {
             std::string said = e.err;
             while (!said.empty() && (said.back() == '\n' || said.back() == '\r')) said.pop_back();
             if (const size_t nl = said.rfind('\n'); nl != std::string::npos) said = said.substr(nl + 1);
