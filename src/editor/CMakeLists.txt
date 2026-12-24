@@ -126,7 +126,10 @@ target_sources(blit PRIVATE
   covlines.cpp
   coredumps.cpp
   corereg.cpp
+  countergroups.cpp
   coz.cpp
+  cpuroof.cpp
+  cpuroofbench.cpp
   crash.cpp
   cython.cpp
   dap.cpp
@@ -280,6 +283,7 @@ target_sources(blit PRIVATE
   libraries.cpp
   linktab.cpp
   streamloss.cpp
+  linecontend.cpp
   lintwaive.cpp
   littests.cpp
   livewatch.cpp
@@ -290,6 +294,7 @@ target_sources(blit PRIVATE
   logtable.cpp
   matrixedit.cpp
   mdtable.cpp
+  memplace.cpp
   memsnap.cpp
   memtext.cpp
   numbercol.cpp

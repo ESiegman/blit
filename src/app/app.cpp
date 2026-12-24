@@ -76,6 +76,7 @@
 #include "appdevicetree.hpp"
 #include "appnetlist.hpp"
 #include "appfpgaresults.hpp"
+#include "appcounters.hpp"
 #include "appfpgause.hpp"
 #include "appioc.hpp"
 #include "appitrace.hpp"
@@ -2416,6 +2417,7 @@ void App::layout(int w, int h, FrameDesc& fd) {
     ir_graphs().sync();  // (an IR asked for its graphs that is there now, or one drawn that changed)
     diagram_runs().sync();  // (a state machine's run or a timing diagram whose text was edited)
     sys_canvas().sync();    // (a block the mouse holds, where it is now)
+    counters().sync();      // (the CPU's roofline, for a new theme)
     fpga_use().sync();      // (the treemap of a design's modules and its trend's graphs, for a new theme)
     diagram_tabs().sync();  // (a diagram tab whose file was edited, or a new look: painted again)
     place_panes(w, h);

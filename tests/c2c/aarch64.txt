@@ -1,0 +1,121 @@
+blit: status 0
+blit: maps
+            ring PERF_RECORD_MMAP2 4242/4242: [0xaaaac5e10000(0x1000) @ 0 00:00 0 0]: r--p /tmp/blit-c2c/ring
+            ring PERF_RECORD_MMAP2 4242/4242: [0xaaaac5e20000(0x1000) @ 0 00:00 0 0]: r-xp /tmp/blit-c2c/ring
+            ring PERF_RECORD_MMAP2 4242/4242: [0xaaaac5e30000(0x1000) @ 0 00:00 0 0]: rw-p /tmp/blit-c2c/ring
+blit: report
+=================================================
+            Trace Event Information              
+=================================================
+  Total records                     :       2780
+  Locked Load/Store Operations      :          0
+  Load Operations                   :        973
+  Loads - uncacheable               :          0
+  Loads - IO                        :          0
+  Loads - Miss                      :          0
+  Loads - no mapping                :          0
+  Load Fill Buffer Hit              :          0
+  Load L1D hit                      :          0
+  Load L2D hit                      :          0
+  Load LLC hit                      :        933
+  Load Local HITM                   :          0
+  Load Remote HITM                  :          0
+  Load Remote HIT                   :         40
+  Load Local DRAM                   :          0
+  Load Remote DRAM                  :          0
+  Load MESI State Exclusive         :          0
+  Load MESI State Shared            :          0
+  Load LLC Misses                   :         40
+  Load access blocked by data       :          0
+  Load access blocked by address    :          0
+  Load HIT Local Peer               :        933
+  Load HIT Remote Peer              :         40
+  LLC Misses to Local DRAM          :        0.0%
+  LLC Misses to Remote DRAM         :        0.0%
+  LLC Misses to Remote cache (HIT)  :      100.0%
+  LLC Misses to Remote cache (HITM) :        0.0%
+  Store Operations                  :       1807
+  Store - uncacheable               :          0
+  Store - no mapping                :          0
+  Store L1D Hit                     :       1246
+  Store L1D Miss                    :        561
+  Store No available memory level   :          0
+  No Page Map Rejects               :       2780
+  Unable to parse data source       :          0
+
+=================================================
+    Global Shared Cache Line Event Information   
+=================================================
+  Total Shared Cache Lines          :          5
+  Load HITs on shared lines         :        973
+  Fill Buffer Hits on shared lines  :          0
+  L1D hits on shared lines          :          0
+  L2D hits on shared lines          :          0
+  LLC hits on shared lines          :        933
+  Load hits on peer cache or nodes  :        973
+  Locked Access on shared lines     :          0
+  Blocked Access on shared lines    :          0
+  Store HITs on shared lines        :       1807
+  Store L1D hits on shared lines    :       1246
+  Store No available memory level   :          0
+  Total Merged records              :       1807
+
+=================================================
+                 c2c details                     
+=================================================
+  Events                            : arm_spe_0/ts_enable=1,pa_enable=1,load_filter=1,min_latency=30/
+                                    : arm_spe_0/ts_enable=1,pa_enable=1,store_filter=1/
+  Cachelines sort on                : Peer Snoop
+  Cacheline data grouping           : offset,iaddr
+
+=================================================
+           Shared Data Cache Line Table          
+=================================================
+#
+#        ----------- Cacheline ----------     Peer  ------- Load Peer -------    Total    Total    Total  --------- Stores --------  ----- Core Load Hit -----  - LLC Load Hit --  - RMT Load Hit --  --- Load Dram ----
+# Index             Address  Node  PA cnt    Snoop    Total    Local   Remote  records    Loads   Stores    L1Hit   L1Miss      N/A       FB       L1       L2    LclHit  LclHitm    RmtHit  RmtHitm       Lcl       Rmt
+# .....  ..................  ....  ......  .......  .......  .......  .......  .......  .......  .......  .......  .......  .......  .......  .......  .......  ........  .......  ........  .......  ........  ........
+#
+      0           0x1c5e2c0   N/A       0   65.26%      635      595       40     1845      635     1210      813      397        0        0        0        0       595        0        40        0         0         0
+      1      0xaaaac5e40400   N/A       0   13.46%      131      131        0      364      131      233      165       68        0        0        0        0       131        0         0        0         0         0
+      2      0xaaaac5e403c0   N/A       0   12.33%      120      120        0      360      120      240      178       62        0        0        0        0       120        0         0        0         0         0
+      3           0x1c5f300   N/A       0    7.71%       75       75        0      190       75      115       82       33        0        0        0        0        75        0         0        0         0         0
+      4           0x1c5f400   N/A       0    1.23%       12       12        0       21       12        9        8        1        0        0        0        0        12        0         0        0         0         0
+
+=================================================
+      Shared Cache Line Distribution Pareto      
+=================================================
+#
+#        -- Peer Snoop --  ------- Store Refs ------  --------- Data address ---------                      ---------- cycles ----------    Total       cpu                                 Shared                   
+#   Num      Rmt      Lcl   L1 Hit  L1 Miss      N/A              Offset  Node  PA cnt        Code address  rmt peer  lcl peer      load  records       cnt                         Symbol  Object  Source:Line  Node
+# .....  .......  .......  .......  .......  .......  ..................  ....  ......  ..................  ........  ........  ........  .......  ........  .............................  ....  ...........  ....
+#
+  ----------------------------------------------------------------------
+      0       40      595      813      397        0           0x1c5e2c0
+  ----------------------------------------------------------------------
+           0.00%   52.10%    0.00%    0.00%    0.00%                 0x0   N/A       0      0xaaaac5e2024c         0       161         0      310         1  [.] produce(net::Ring*, long)  ring  ring.cpp:9    0
+           0.00%    0.00%   51.05%   51.64%    0.00%                 0x0   N/A       0      0xaaaac5e20254         0         0         0      620         1  [.] produce(net::Ring*, long)  ring  ring.cpp:9    0
+         100.00%   47.90%    0.00%    0.00%    0.00%                 0x8   N/A       0      0xaaaac5e20330       322       157         0      325         2  [.] net::Ring::pop()           ring  ring.hpp:11   0  1
+           0.00%    0.00%   48.95%   48.36%    0.00%                 0x8   N/A       0      0xaaaac5e2033c         0         0         0      590         1  [.] net::Ring::pop()           ring  ring.hpp:11   0
+
+  ----------------------------------------------------------------------
+      1        0      131      165       68        0      0xaaaac5e40400
+  ----------------------------------------------------------------------
+           0.00%  100.00%  100.00%  100.00%    0.00%                 0x0   N/A       0      0xaaaac5e202ac         0       163         0      364         1  [.] consume(net::Ring*, long)  ring  atomic_base.h:648   0
+
+  ----------------------------------------------------------------------
+      2        0      120      178       62        0      0xaaaac5e403c0
+  ----------------------------------------------------------------------
+           0.00%  100.00%  100.00%  100.00%    0.00%                0x30   N/A       0      0xaaaac5e20258         0       155         0      360         1  [.] produce(net::Ring*, long)  ring  atomic_base.h:648   0
+
+  ----------------------------------------------------------------------
+      3        0       75       82       33        0           0x1c5f300
+  ----------------------------------------------------------------------
+           0.00%  100.00%    0.00%    0.00%    0.00%                 0x8   N/A       0      0xaaaac5e202d8         0       164         0       75         2  [.] drain(net::Queue*)  ring  ring.cpp:22   0
+           0.00%    0.00%  100.00%  100.00%    0.00%                 0x8   N/A       0      0xaaaac5e202e0         0         0         0      115         2  [.] drain(net::Queue*)  ring  ring.cpp:22   0
+
+  ----------------------------------------------------------------------
+      4        0       12        8        1        0           0x1c5f400
+  ----------------------------------------------------------------------
+           0.00%  100.00%    0.00%    0.00%    0.00%                 0x0   N/A       0      0xaaaac5e202e8         0       165         0       12         1  [.] either(void*, void*)       ring  ring.cpp:26   0
+           0.00%    0.00%  100.00%  100.00%    0.00%                0x20   N/A       0      0xaaaac5e20254         0         0         0        9         1  [.] produce(net::Ring*, long)  ring  ring.cpp:9    0

@@ -1123,8 +1123,6 @@ std::unordered_map<u64, AllocPlace> alloc_places(std::string_view text) {
     return out;
 }
 
-namespace {
-
 // A frame of the allocator itself: malloc and its kin, operator new (by its
 // name or as mangled), and the standard library's allocators around it.
 // Folded into the frame that called them (the program's own), as a time
@@ -1138,8 +1136,6 @@ bool allocator_frame(std::string_view n) {
         if (n.starts_with(start)) return true;
     return false;
 }
-
-}  // namespace
 
 bool parse_alloc(std::string_view text, const std::unordered_map<u64, AllocName>& names, Profile* all, Profile* held, std::string* err) {
     if (!text.starts_with("blit-alloc 1")) {
@@ -1341,6 +1337,8 @@ constexpr unsigned char kAllocLib[] = {
 #endif
 #endif
 
+}  // namespace
+
 std::string alloc_library(std::string* err) {
 #if defined(BLIT_ALLOC_EMBEDDED)
     const std::string_view bytes(reinterpret_cast<const char*>(kAllocLib), sizeof kAllocLib);
@@ -1368,8 +1366,6 @@ std::string alloc_library(std::string* err) {
     return {};
 #endif
 }
-
-}  // namespace
 
 // Whether most samples' stacks are cut short, as perf walks them by frame
 // pointers through code built without them: the outermost frame of most is

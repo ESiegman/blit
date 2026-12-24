@@ -7,7 +7,10 @@
 // information, which says where each struct's fields lie, and reads the
 // project's C and C++ files for what each thread uses (cacheshare.hpp).
 //
-// Both read the file as it is saved, and again each time it is, until they
+// "Show the cache lines the Profile tab's program's threads contend for"
+// (appcounters.cpp) gives the fields it found marks here too.
+//
+// The first two read the file as it is saved, and again each time it is, until they
 // are turned off. Marks past an edit are hidden until then.
 #include "appspeed.hpp"
 
@@ -374,14 +377,34 @@ std::vector<SpeedFeature::Mark> SpeedFeature::loop_marks(const std::vector<Sourc
 }
 
 void SpeedFeature::take_loops(std::map<std::string, std::vector<SourceLoop>> by, i64 made) {
-    std::erase_if(files_, [](const auto& f) { return f.first.first == kLoops && !f.second.ours; });
-    for (auto& [path, loops] : by) {
+    std::map<std::string, std::vector<Mark>> marks;
+    for (const auto& [path, loops] : by) marks[path] = loop_marks(loops);
+    take(kLoops, std::move(marks), made);
+}
+
+void SpeedFeature::take_contention(const std::map<std::string, std::map<u32, std::string>>& by, i64 made) {
+    std::map<std::string, std::vector<Mark>> marks;
+    for (const auto& [path, lines] : by)
+        for (const auto& [line, words] : lines) marks[path].push_back({line, words, true, 0x21C4});
+    take(kContended, std::move(marks), made);
+}
+
+bool SpeedFeature::contention_off() {
+    const bool any = std::ranges::any_of(files_, [](const auto& f) { return f.first.first == kContended; });
+    take(kContended, {}, 0);
+    return any;
+}
+
+// Marks that something else found, in place of those it found before.
+void SpeedFeature::take(Kind k, std::map<std::string, std::vector<Mark>> by, i64 made) {
+    std::erase_if(files_, [&](const auto& f) { return f.first.first == k && !f.second.ours; });
+    for (auto& [path, marks] : by) {
         const i64 stamp = file_stamp(path);
         // (Changed since the build: its lines may be others now.)
-        if (!stamp || stamp > made || files_.contains({kLoops, path})) continue;
-        File& f = files_[{kLoops, path}];
+        if (!stamp || stamp > made || files_.contains({k, path})) continue;
+        File& f = files_[{k, path}];
         f.path = path, f.stamp = stamp;
-        f.marks = loop_marks(loops);
+        f.marks = std::move(marks);
     }
     tabs_ = 0;
     ++gen_;
@@ -477,7 +500,7 @@ std::string SpeedFeature::dump() {
     adopt();
     for (const auto& [key, f] : files_) {
         if (!d || f.doc != d->id) continue;
-        out += std::string(out.empty() ? "" : "\n") + (key.first == kLoops ? "loops:" : "sharing:");
+        out += std::string(out.empty() ? "" : "\n") + (key.first == kLoops ? "loops:" : key.first == kSharing ? "sharing:" : "contended:");
         const u64 good = f.revision == d->ed.revision() ? ~0ull : d->ed.edit_log().changed_since(f.revision, d->ed.revision());
         for (const Mark& m : f.marks)
             if (m.line <= d->ed.buf.line_count() && d->ed.buf.line_start(m.line - 1) < good) out += "\n" + std::to_string(m.line) + (gutter(*d, m.line - 1) ? " * " : "   ") + m.text;

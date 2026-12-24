@@ -135,6 +135,8 @@ may differ from it in a way the stand-in does not show.
 | Rule checks, CERT C and C++ | semgrep 1.190, Opengrep 1.12, ast-grep 0.51, clang-tidy 23.1, cppcheck 2.13, on Linux | Dec 2026 | Findings of all five under their rules, waived by the comment each reads; no network connection opened by any (strace) |
 | Lines that lose precision | Herbgrind (Valgrind 3.15) and Verrou 2.7.0, on Linux x86-64 | Dec 2026 | The smaller root of a quadratic: the subtraction that cancels found by both, and the results it spoils led back to it and to the `sqrt` before it (`tests/precision` is these runs) |
 | Mutation testing | mutmut 3.10, a StrykerJS 9 report | Dec 2026 | Surviving mutants shown at their lines |
+| CPU counters, contended cache lines | LIKWID and perf 7.3 in a virtual machine without counters; perf's c2c reports of an x86-64 and an Arm program, made from written samples (`tests/c2c`) | Dec 2026 | Their lists, refusals and reports read, and the contended fields named. Never counted on a real CPU |
+| Memory nodes | Linux with one node | Dec 2026 | Each allocation's pages found on it, and what was never touched. A machine with several nodes was not tried |
 | CPU energy | perf 7.0, with and without permission | Dec 2026 | perf's output read (the machine's RAPL counter read 0, so no real figure yet) |
 
 Not yet tried with the real tool: Vivado and xsim, Questa and its WLF

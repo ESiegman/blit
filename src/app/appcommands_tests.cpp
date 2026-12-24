@@ -9,6 +9,7 @@
 #include "appcommands.hpp"
 #include "apppanel.hpp"
 #include "appcmdbench.hpp"
+#include "appcounters.hpp"
 #include "appcoz.hpp"
 #include "appcpp.hpp"
 #include "applibfuzz.hpp"
@@ -90,6 +91,12 @@ BLIT_COMMANDS(Profile, 2150) {
     cmds.own("Count the Profile tab's program's events (perf stat)", {}, [this] { profiling().prof_stat(); });
     cmds.own("Measure the Profile tab's program's energy (RAPL)", {}, [this] { profiling().prof_energy(); });
     cmds.own("Show where the Profile tab's program's pipeline slots go (top-down)", {}, [this] { profiling().prof_topdown(); });
+    cmds.own("Count the Profile tab's program by a group of CPU counters (LIKWID, perf)\xE2\x80\xA6", {}, [this] { counters().groups(); });
+    cmds.own("Place the Profile tab's program on the CPU's roofline", {}, [this] { counters().roofline(); });
+    cmds.own("Measure the CPU's roofline ceilings again", {}, [this] { counters().roofline(true); });
+    cmds.own("Show the cache lines the Profile tab's program's threads contend for (perf c2c)", {}, [this] { counters().contention(); });
+    cmds.own("Hide the contended cache lines' marks", {}, [this] { counters().contention_off(); });
+    cmds.own("Show which memory node each allocation of the Profile tab's program lands on", {}, [this] { counters().places(); });
     cmds.own("Show the profile's OpenMP regions", {}, [this] { profiling().prof_openmp(); });
     cmds.own("Show the CPU topology", {}, [this] { profiling().cpu_topology(); });
     cmds.own("Show the profiled function's instructions by cost", {}, [this] { profiling().prof_insns(); });
