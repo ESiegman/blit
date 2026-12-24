@@ -152,10 +152,10 @@ DOMAINS = {
         cxxexpand cxxexpandclang cxxexpandgcc cxxshape conceptfail appexpand appconcept""",
     "gpu": """gpukit gpusample gpuwaves hipify isa asm asmtab compute memchart triton slurm appgpu
         appgpukit appisa appasm appmca appmachine appslurm appvalidusage""",
-    "perf": """profnames coz pgo profread pyrun topdown tfevents rapl omniprobe benchres slowbuild cmdbench cmdbenchrun appcmdbench appcoz apppgo
+    "perf": """profnames importtime coz pgo profread pyrun topdown tfevents rapl omniprobe benchres slowbuild cmdbench cmdbenchrun appcmdbench appcoz apppgo
         appprofile apptrace appsystrace appomniprobe appbenchres appslowbuild""",
-    "python": """pydeps pyasync pyimportgraph pyimports pyvalue cython variants apppyasync
-        apppyconsole apppyimports apppython apppytools appcython appvariant""",
+    "python": """pydeps pyasync pyenvcheck typecheck pyimportgraph pyimports pyvalue cython variants apppyasync
+        apppyconsole apppyenv apppyimports apppython apppytools appcython appvariant""",
     "notebook": "notebook nbview kernel kerneltable appnotebook",
     "matlab": """plotfiles matlabcode matlabshape matlabflow matlabparfor matlabcheck appmatlabcheck webplots matlabdap matlabsession mlx mltbx slx appmatlab appmatlabui matlabui
         appmex appmltbx appslx appplots""",

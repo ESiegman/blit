@@ -199,6 +199,7 @@ class SpeedFeature;
 class SqlFeature;
 class NetPadFeature;
 class EditorConfigFeature;
+class PyEnvFeature;
 class PyImportsFeature;
 class RegexEnginesFeature;
 class DevDocsFeature;
@@ -2248,6 +2249,7 @@ private:
     NetPadFeature& requests();    // (appnetpad.hpp: .http files' requests sent, the answers beside them)
     SqlFeature& sql();            // (appsql.hpp: .sql files run on their databases, checked and completed)
     EditorConfigFeature& editorconfig();
+    PyEnvFeature& py_env();
     PyImportsFeature& py_imports();
     RegexEnginesFeature& regex_engines();  // (not regexengines.hpp's: the command that tries them)
     DevDocsFeature& dev_docs();

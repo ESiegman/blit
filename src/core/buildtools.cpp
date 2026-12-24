@@ -303,7 +303,7 @@ bool BuildScan::tool_line(std::string_view text) {
 }
 
 // A line that starts with a place, or a program's name: ld's, GNU as's,
-// Yosys's, Icarus's, Verible's, Ruff's, tint's, the MSVC form's (DXC's,
+// Yosys's, Icarus's, Verible's, Ruff's, ty's, tint's, the MSVC form's (DXC's,
 // slangc's); and what could head Ruff's or naga's diagram, kept for the
 // line under it.
 bool BuildScan::tool_place(std::string_view text) {
@@ -370,6 +370,10 @@ bool BuildScan::tool_place(std::string_view text) {
                         if (m.starts_with("[*] ")) m.remove_prefix(4);
                     } else if (m.starts_with("invalid-syntax: ")) {
                         code = m.substr(0, 14), m.remove_prefix(16), sev = 1;
+                    } else if (const size_t end = m.find("] "); (m.starts_with("error[") || m.starts_with("warning[")) && end != std::string_view::npos) {  // ty's "a.py:1:8: error[rule] message"
+                        sev = m.starts_with("error[") ? 1 : 2;
+                        const size_t open = m.find('[') + 1;
+                        code = m.substr(open, end - open), m = m.substr(end + 2);
                     } else if (const size_t close = m.find("] "); m.starts_with('[') && close != std::string_view::npos && rule_code(m.substr(1, close - 1)) == close - 1) {
                         code = m.substr(1, close - 1), m = m.substr(close + 2), sev = 2;
                     }

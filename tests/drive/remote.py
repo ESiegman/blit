@@ -1214,6 +1214,13 @@ def test_a_python_file_there(t):
             want = 'python.pythonPath = "~/work/pyr/.venv/bin/python"'
             run(there, ["remotewait;frame;ready;pywait", lambda b: drive.wait_for(lambda: told() == want)], r + "/pyr/a.py", init=pylsp)
             check(t, "a server there for Python files: told the project's Python there", told(), 'python.pythonPath = "~/work/pyr/.venv/bin/python"')
+            # (And ty, which asks for its settings only as it starts: started again
+            # with it, once, not over and over.)
+            os.remove(d + "/configured")
+            ty = t.write("ty.lua", 'blit.opt.git.enabled = false\nblit.opt.lsp.servers.ty = { command = { "%s", "--once", "--section", "ty.configuration.environment.python", "--configured", "%s" }, languages = { "python" }, roots = { "pyproject.toml" } }\n' % (lsp, d + "/configured"))
+            want = 'ty.configuration.environment.python = "~/work/pyr/.venv/bin/python"'
+            run(there, ["remotewait;frame;ready;pywait", lambda b: drive.wait_for(lambda: told() == want), "settle;frame;lspsettle"], r + "/pyr/a.py", init=ty)
+            check(t, "ty there: started with the project's Python there, no more than once again", "%s, %s" % (told(), len(read(d + "/configured").splitlines()) <= 2), want + ", True")
     finally:
         there.end()
 

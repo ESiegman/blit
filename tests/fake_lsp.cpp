@@ -69,6 +69,7 @@
 //               initialized, and again whenever it is told the settings
 //               changed, as pyright does (more than one: each; none given:
 //               "fake.level")
+// --once        never asks again: its settings are those it started with (ty)
 // --configured FILE  add a line to FILE for each answer: "NAME = value"
 // --heard FILE add a line to FILE for each workspace/didChangeConfiguration:
 //               its settings as JSON (clangd's compilationDatabaseChanges)
@@ -204,6 +205,7 @@ std::vector<std::string> sections;  // --section (none given: "fake.level")
 std::string configured_log;        // --configured
 std::string started_log;           // --started
 std::string heard_log;             // --heard
+bool settings_once = false;        // --once
 
 struct Document {
     std::string text;
@@ -1690,6 +1692,7 @@ int main(int argc, char** argv) {
         else if (a == "--opened" && i + 1 < argc) opened_log = argv[++i];
         else if (a == "--watch" && i + 1 < argc) watch_log = argv[++i];
         else if (a == "--section" && i + 1 < argc) sections.push_back(argv[++i]);
+        else if (a == "--once") settings_once = true;
         else if (a == "--configured" && i + 1 < argc) configured_log = argv[++i];
         else if (a == "--started" && i + 1 < argc) started_log = argv[++i];
         else if (a == "--heard" && i + 1 < argc) heard_log = argv[++i];
@@ -1794,7 +1797,7 @@ int main(int argc, char** argv) {
             std::fflush(stderr);
             send(R"({"jsonrpc":"2.0","method":"window/logMessage","params":{"type":3,"message":"fake: ready"}})");
             continue;
-        } else if (method == "initialized" || method == "workspace/didChangeConfiguration") {
+        } else if (method == "initialized" || (method == "workspace/didChangeConfiguration" && !settings_once)) {
             // (Asked again when told the settings changed, as pyright does.)
             if (sections.empty()) sections.push_back("fake.level");
             std::string ask = R"({"jsonrpc":"2.0","id":9000,"method":"workspace/configuration","params":{"items":[)";
