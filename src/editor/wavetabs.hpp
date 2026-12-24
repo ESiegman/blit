@@ -220,6 +220,15 @@ public:
     // Lanes something else reads (a replay), had as those on show are, where
     // they are not here yet (Wave::absent).
     static void want(WaveView& v, std::vector<u32> lanes);
+    // What is on show, for it to be named elsewhere (a note's live result):
+    // each signal by its path and how it is written ("tb.count (unsigned)",
+    // "tb.y (signed, curve)", "tb.bus[3]"), over the view or the stretch
+    // chosen with v. Nothing while the dump is still being read.
+    struct OnShow {
+        std::vector<std::string> signals;
+        u64 from = 0, to = 0;
+    };
+    static OnShow on_show(const WaveView& v);
     // The rows on show over the view (or the stretch chosen with v) as
     // WaveDrom's WaveJSON: a cell a period of the first clock among them
     // (else 32 across), each value as it is in the middle of its cell.

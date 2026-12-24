@@ -15,6 +15,7 @@ On this page:
 - [Tasks](#tasks)
 - [Links between notes](#links-between-notes)
 - [Pictures, files and embeds](#pictures-files-and-embeds)
+- [Live results](#live-results)
 - [Capturing a note from code](#capturing-a-note-from-code)
 - [What is written in a note](#what-is-written-in-a-note)
 - [Code in cells](#code-in-cells)
@@ -76,6 +77,8 @@ The notes' commands are in the command menu (`\`) of every window, under
 | | `\Nb` | Show the links to this note |
 | | `\Nt` | Show the notes' tags |
 | | `\Nr` | Rename or move this note… |
+| | `\NR` | Embed a live result… |
+| | `\NF` | Freeze a live result at a run… |
 | | `\Nc` | Capture a note… |
 | | `\Nh`, `\NH` | Save the PDF passage to its note, or to a note… |
 | | `\NN` | Open the notes |
@@ -102,9 +105,10 @@ is linked to all the same, for a note to come.
 A note is shown finished where you edit it: headings in their colours
 without their `#`s, **bold** and *italic* as such, links as their text,
 quotes and callouts with a bar, boxes for `- [ ]`, math as math, and tables,
-diagrams and pictures drawn in the place of their text. The line the cursor
-is on shows as it is written; so does all of a table, a diagram, a `$$`
-formula or a picture's line while the cursor is anywhere in it. Code blocks
+diagrams, pictures and [live results](#live-results) drawn in the place of
+their text. The line the cursor is on shows as it is written; so does all of
+a table, a diagram, a live result, a `$$` formula or a picture's line while
+the cursor is anywhere in it. Code blocks
 keep their text and their colours, on a ground of their own.
 
 Only the look changes. The text is as it is in the file, and so is all that
@@ -375,6 +379,77 @@ then the one at that path from the top of the notes folder, then the one in
 note is moved in blit, or a picture is moved or renamed there, the links
 change where they have to, so that the note keeps its pictures.
 
+## Live results
+
+A note can show what a project last gave: a build with its program's size, a
+test run, an FPGA build's timing, a plot of a data file, or a stretch of a
+waveform. It is written as a `result` block, and drawn in the note
+[where it is edited](#live-note-editing), in its
+[preview](files.md#markdown-preview) and its [PDF](files.md#export-to-pdf):
+
+````markdown
+```result
+build: ~/lab/cpu
+task: firmware
+```
+
+```result
+waves: ~/lab/cpu/tb.vcd
+signal: tb.count (unsigned)
+signal: tb.clk
+from: 100 ns
+to: 240 ns
+```
+````
+
+Under each is where it came from: when the run ended, its commit and branch,
+and its folder or file. A file also names the task that wrote it, where blit
+[ran that task](build-and-test.md#where-a-file-came-from). When the project is built or
+tested again, or the file is written again, the open note and its preview change too.
+
+**Nothing is run by a note.** A result is what blit kept of a run you made,
+so opening, showing or exporting a note never builds, tests or starts
+anything, and nothing is asked of another machine.
+
+**Embed a live result…** (`\NR`) puts one in at the cursor: it lists the
+builds, tests and timing of the folder open and of the folders opened lately,
+then a data file or picture and a waveform dump to choose. In a code window
+it copies the block, to paste into a note. There the first row is what is in
+front, if that is a dump (the signals on show, each as it is written there,
+over the time on show or the stretch chosen with `v`), a table (its plot, if
+one is on show) or a picture.
+
+What a block can say, a line each, the first being what it shows and of what
+(a whole path, or one from `~/`):
+
+| Line | |
+|---|---|
+| `build: ~/lab/cpu` | The last build in that project: how it ended, how long it took, its program's size, and by how much that differs from the build before |
+| `test: ~/lab/cpu` | The last test run: how many passed, failed and were skipped, and the names of those that failed (CTest, pytest, cargo, GoogleTest, Catch2, doctest, Vitest, Jest, unittest and `go test -v`; of any other runner, how it ended) |
+| `timing: ~/lab/cpu` | The last FPGA build with its timing: the worst slack, or the fastest each clock can run |
+| `task: firmware` | (these three) That task's runs, not whichever ran last |
+| `plot: ~/lab/load.csv` | A CSV or TSV file plotted, or a picture's file as it is |
+| `x: time`, `y: temp` | The columns along and up it, a `y:` for each. Without them, all those with numbers over the first one, if that never goes back; `x: row` counts the rows |
+| `as: points` | Points, not lines |
+| `waves: ~/lab/cpu/tb.vcd` | A dump: a VCD or an FST |
+| `signal: tb.count (unsigned)` | A signal, one line each, and in brackets how it is written: `hex`, `unsigned`, `signed`, `binary`, `octal`, `ascii`, `float`, `Q8.8`; `curve` draws its numbers as a line. Without any, the first eight |
+| `from: 100 ns`, `to: 240 ns` | The time shown; without them, all of it |
+| `run: 2026-12-23 14:05:10 -0500` | Frozen at the run that ended then (a file: as it was written then) |
+
+**Freezing.** The word **Freeze** under a result, clicked, writes the
+`run:` line, and from then on the note shows that run, and says when there is
+a newer one. **Follow the newest** in its place takes the line out again. **Freeze a
+live result at a run…** (`\NF`, with the cursor in the block) lists every run
+there is to choose from. A build or test run can be chosen for as long as blit
+keeps it; once shown frozen, it is saved with the notes for good.
+
+**On another machine.** What a note shows is saved in the notes folder, in
+`attachments/results`, so it goes where the notes go. Where the project or
+the file is not there, or has only an older run, the note shows that last
+result, marked **Saved copy**, with why. A result never shown before
+says what is missing. The saved files can be deleted: they are written again
+the next time the project is there.
+
 ## Capturing a note from code
 
 **Capture a note…** (`\Nc`) puts a line at the end of `Inbox.md`, without
@@ -402,6 +477,7 @@ Markdown, and in it:
 | `[text](classes/Compilers.md)` | Markdown's own link does the same |
 | `![[parse-tree.png]]`, `![[parse-tree.png\|480]]` | [A picture](#pictures-files-and-embeds), and one 480 wide |
 | `![[Compilers]]`, `![[Compilers#Parsing]]` | [That note shown here](#pictures-files-and-embeds), or a part of it |
+| ```` ```result ```` | [A live result](#live-results): a build, a test run, a plot, waves |
 | `#algebra`, `#math/algebra` | A tag, and one nested in `math` |
 | `- [ ] Read chapter 4 due:2026-01-20` | A task, and the day it is due; `- [x]` is done ([more a task can say](#tasks)) |
 | `$x^2$`, `$$ ... $$` | [Math](files.md#markdown-preview) in a line, and on lines of its own: drawn in the preview, and in a box when the mouse rests on it (or `K`) |

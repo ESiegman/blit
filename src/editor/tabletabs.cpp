@@ -1754,6 +1754,16 @@ void TableTabs::plot_when_read(TableView& v, i64 x, std::vector<u32> ys, bool ma
     for (const u32 y : ys) v.plot_wanted.push_back(y);
 }
 
+bool TableTabs::plotted(const TableView& v, std::string* x, std::vector<std::string>* ys, bool* markers) {
+    if (!v.plot || v.plot_counts || v.plot_x >= static_cast<i64>(v.cols.size())) return false;
+    *x = v.plot_x < 0 ? std::string() : v.cols[static_cast<size_t>(v.plot_x)].name;
+    ys->clear();
+    for (const u32 y : v.plot_ys)
+        if (y < v.cols.size()) ys->push_back(v.cols[y].name);
+    *markers = v.plot_markers;
+    return !ys->empty();
+}
+
 void TableTabs::sync(std::span<TableView* const> all) {
     Impl& m = *impl_;
     bool changed = false;

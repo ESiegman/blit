@@ -135,7 +135,7 @@ LineLook* NoteLiveFeature::look(u64 split, Doc& d) {
     v->folds = d.folds.empty() ? nullptr : &d.folds;
     v->tab = d.ed.tab_width;
     if (v->rev != d.ed.revision()) {
-        v->note.set(d.ed.buf.text(0, d.ed.buf.size()));
+        v->note.set(d.ed.buf.text(0, d.ed.buf.size()), !is_remote(d.ed.path) && !notes_.inside(full_path(d.ed.path)).empty());
         v->rev = d.ed.revision();
     }
     return v.get();
@@ -143,6 +143,13 @@ LineLook* NoteLiveFeature::look(u64 split, Doc& d) {
 
 void NoteLiveFeature::drop(u64 split) {
     if (views_.erase(split)) preview_.pieces_drop(split);
+}
+
+void NoteLiveFeature::only(const std::function<bool(u64 split)>& there) {
+    std::vector<u64> gone;
+    for (const auto& [split, v] : views_)
+        if (!there(split)) gone.push_back(split);
+    for (const u64 split : gone) drop(split);
 }
 
 u64 NoteLiveFeature::gen(u64 split) const {
@@ -449,10 +456,22 @@ bool NoteLiveFeature::click(u64 split, const Wrap& w, u64 row, double x) {
     if (it == views_.end() || x < 0 || row >= w.rows()) return false;
     const View& v = *it->second;
     const u64 at = w.line_at(row);
-    if (at >= v.note.lines() || v.note.line(at).box == ~0u || row != w.row_of(at)) return false;
+    if (at >= v.note.lines()) return false;
     std::vector<LiveRow> rows;
     const std::vector<MdRow>* block = nullptr;
     bool later = false;
+    if (const LiveBlock* const b = v.note.block(at)) {  // (a live result's Freeze)
+        const u64 k = row - w.row_of(b->first);
+        if (!v.rows_of(at, &rows, &block, &later) || !block || k >= block->size()) return false;
+        u32 c = b->indent;
+        for (const MdRun& r : (*block)[k].runs) {
+            const u32 wide = width_of(r.text);
+            if (x >= c && x < c + wide && !r.link.empty()) return preview_.piece_follow(split, r.link, b->first);
+            c += wide;
+        }
+        return false;
+    }
+    if (v.note.line(at).box == ~0u || row != w.row_of(at)) return false;
     if (!v.rows_of(at, &rows, &block, &later) || block || rows.empty()) return false;
     const u32 box = live_columns(v.note.text_of(at), v.tab)[v.note.line(at).box];
     u32 c = 0;
