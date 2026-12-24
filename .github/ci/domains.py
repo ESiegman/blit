@@ -190,9 +190,9 @@ DOMAINS = {
     "compilers": "compdefs compdefs_tablegen compdefs_gccmd compdefsask appcompdefs",
     # The Build tab and the runs of tasks (builds.cpp), and C and C++'s,
     # CMake's and the compilers' features.
-    "runs": "builds appartifacts appcmake appbazel appspack appcxxtools appcxxmodules appclang appcpp appruns appspeed appcounters",
+    "runs": "builds appartifacts appcmake appbazel appspack appcxxtools appcxxmodules appclang appcpp appruns appspeed appdatalayout appcounters",
     "scripts": "luavalues luabuffer luapack scripthooks scriptstore folderopts panelplots luadebug scripttrace appplugin appplugins linecache luamarks scriptdoc appscriptdocs appscriptmarks appscriptdebug",
-    "lsp": "refactorplan headermove signatures signatureedit cacheshare apprefactor appsigsync applsp appsnippet snippet postfix appspell spell appnumber appdoccomment docstub appencoding appexits symbolfilter usekind",
+    "lsp": "refactorplan headermove signatures signatureedit cacheshare codetokens layoutplan layoutread layoutedit apprefactor appsigsync applsp appsnippet snippet postfix appspell spell appnumber appdoccomment docstub appencoding appexits symbolfilter usekind",
     # The editor's own tools, beside App's core: the studio frame, Vim's
     # and the find box's sides, the command menu, the folder as text,
     # what blit says of itself, the editorconfig, text transformed.

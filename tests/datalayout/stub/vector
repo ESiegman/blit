@@ -1,0 +1,20 @@
+// As much of <vector> as tests/datalayout's sources need to be compiled with
+// no standard library, for a small object (make.sh).
+#pragma once
+#include "cstddef"
+namespace std {
+template <class T>
+struct vector {
+    T *first, *last;
+    T& operator[](size_t i);
+    const T& operator[](size_t i) const;
+    size_t size() const;
+    void reserve(size_t n);
+    void push_back(const T& x);
+    T& back();
+    T* begin();
+    T* end();
+    const T* begin() const;
+    const T* end() const;
+};
+}  // namespace std

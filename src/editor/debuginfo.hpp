@@ -172,6 +172,7 @@ public:
     std::string type_of(u64 entry) const;        // a variable's type, in words
     u64 size_of(u64 entry) const;                // a variable's, by its type
     u64 align_of(const DebugType& t) const;      // what a type's address is a multiple of (alignas and the like counted)
+    u64 align_at(u64 entry) const { return align_of_type(entry, 0); }  // the same of the type an entry is
     std::string where(const DebugVariable& v) const;
     std::vector<DebugMember> members(const DebugType& t, u32 deep = 0) const;
     std::vector<DebugMethod> methods(const DebugType& t) const;

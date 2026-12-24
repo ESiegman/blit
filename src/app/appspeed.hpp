@@ -7,11 +7,14 @@
 #include <array>
 #include <map>
 #include <memory>
+#include <set>
+#include <stop_token>
 #include <string>
 #include <string_view>
 #include <vector>
 
 #include "bufferaccess.hpp"
+#include "finder.hpp"
 #include "frameaccess.hpp"
 #include "grid.hpp"
 #include "status.hpp"
@@ -21,10 +24,33 @@
 namespace blit {
 
 class ClangFeature;
+class DebugInfo;
+struct Doc;
 struct FrameDesc;
 struct LoopReporter;
 struct SourceLoop;
 struct SpeedStore;  // (the project's files as they were read, kept by the worker)
+
+// What asking a file's own compiler about it takes, for this and for the
+// data layout planner (appdatalayout.cpp).
+inline constexpr u64 kCodeFileMost = 2u << 20;  // a file larger is not read for what its code does
+struct CodeCommand {
+    std::vector<std::string> words;  // its outputs left out; its defines with it
+    std::string dir, source, db;     // (source: the file it compiles, for a header)
+};
+CodeCommand code_command(ClangFeature& compile, const std::string& path);
+std::string code_object(const std::string& path);  // where to have its object written
+std::shared_ptr<const DebugInfo> code_debug_info(const std::string& object, std::stop_token stop, std::string* why);  // what that says; the object is removed
+std::string code_error(const std::string& said);   // the first error a compiler printed, else its last line
+u32 code_line(int set, std::string_view machine);  // a cache line's bytes: as set, else this machine's for what runs on it, else 64
+bool code_doc(const Doc* d);                       // a C or C++ file's own text in a tab, saved on this machine
+struct CodeProject {                               // the project's files, to be read off the main thread
+    std::string root;
+    FinderOptions how;
+    std::map<std::string, std::string> open;       // those being typed in, as they are
+};
+CodeProject code_project(BufferAccess& docs, Workspace& workspace);
+std::set<std::string> code_files(const std::string& root, const std::string& front, const FinderOptions& how, std::stop_token stop);  // its C and C++ files; of a very large one, those of the file's folder
 
 class SpeedFeature {
 public:

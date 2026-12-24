@@ -422,13 +422,17 @@ if(BLIT_DEV)
   target_link_libraries(blit_loopreport_test PRIVATE blit_core blit_view blit_syntax)
   add_test(NAME loopreport COMMAND blit_loopreport_test ${CMAKE_CURRENT_SOURCE_DIR}/tests/speed)
   # Fields that threads share a cache line on, from debug information and the code (tests/cacheshare_test.cpp).
-  add_executable(blit_cacheshare_test tests/cacheshare_test.cpp src/editor/cacheshare.cpp src/editor/signatures.cpp src/editor/signatureedit.cpp src/editor/refactorplan.cpp ${BLIT_BINARY_SOURCES})
+  add_executable(blit_cacheshare_test tests/cacheshare_test.cpp src/editor/cacheshare.cpp src/editor/codetokens.cpp src/editor/signatures.cpp src/editor/signatureedit.cpp src/editor/refactorplan.cpp ${BLIT_BINARY_SOURCES})
   target_link_libraries(blit_cacheshare_test PRIVATE blit_core blit_view blit_lsp)
   add_test(NAME cacheshare COMMAND blit_cacheshare_test ${CMAKE_CURRENT_SOURCE_DIR}/tests/speed)
   # Contended cache lines on the fields of structs, from perf c2c's report for two processors (tests/linecontend_test.cpp).
   add_executable(blit_linecontend_test tests/linecontend_test.cpp src/editor/linecontend.cpp src/editor/markdown.cpp ${BLIT_BINARY_SOURCES})
   target_link_libraries(blit_linecontend_test PRIVATE blit_core blit_view blit_archive blit_sign)
   add_test(NAME linecontend COMMAND blit_linecontend_test ${CMAKE_CURRENT_SOURCE_DIR}/tests/c2c)
+  # A struct laid out in other ways: the lines its loops bring in, and the code changed to fit (tests/datalayout_test.cpp).
+  add_executable(blit_datalayout_test tests/datalayout_test.cpp src/editor/layoutplan.cpp src/editor/layoutread.cpp src/editor/layoutedit.cpp src/editor/codetokens.cpp src/editor/signatures.cpp src/editor/signatureedit.cpp src/editor/refactorplan.cpp ${BLIT_BINARY_SOURCES})
+  target_link_libraries(blit_datalayout_test PRIVATE blit_core blit_view blit_lsp)
+  add_test(NAME datalayout_parse COMMAND blit_datalayout_test ${CMAKE_CURRENT_SOURCE_DIR}/tests/datalayout)
   # Coroutines' frames, virtual tables and what exceptions add, read from the objects of two compilers for four processors (tests/cxxlayout_test.cpp).
   add_executable(blit_cxxlayout_test tests/cxxlayout_test.cpp src/editor/coroframe.cpp src/editor/cxxobject.cpp src/editor/excost.cpp src/editor/ir.cpp src/editor/irclangast.cpp src/editor/ircompilers.cpp src/editor/irgcctree.cpp src/editor/objcode.cpp src/editor/syntaxtree.cpp src/editor/vtables.cpp ${BLIT_BINARY_SOURCES})
   target_link_libraries(blit_cxxlayout_test PRIVATE blit_core blit_view blit_archive blit_sign)
@@ -1906,6 +1910,8 @@ if(BLIT_DEV)
     blit_drive_test(sigsync)
     # Loops not vectorized whole and fields that threads share a cache line on, marked, by stand-ins for GCC and Clang.
     blit_drive_test(speed)
+    # A struct's layouts compared by the cache lines its loops bring in, and the code converted to one, by stand-ins for GCC and Clang.
+    blit_drive_test(datalayout)
     # SQL files: the same join on SQLite, through a stand-in for psql and on a real PostgreSQL, a wrong column marked before it runs, writes asked about, completion.
     blit_drive_test(sql)
     # Requests in a .http file sent to servers of the test's own: HTTP, a WebSocket (over TLS too), TCP, UDP; secrets from a stand-in keychain.
