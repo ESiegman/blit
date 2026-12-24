@@ -179,7 +179,7 @@ if(BLIT_DEV)
   # The diagram languages the preview reads (src/editor/diagramlang.hpp).
   set(BLIT_DIAGRAM_LANGUAGES src/editor/colourvalue.cpp src/editor/memmap.cpp src/editor/memmapdraw.cpp src/editor/memmapld.cpp src/editor/diagramlang.cpp src/editor/c4.cpp src/editor/plantuml.cpp src/editor/plantumlsequence.cpp src/editor/plantumlgraph.cpp src/editor/plantumlactivity.cpp src/editor/plantumlplan.cpp src/editor/d2.cpp src/editor/d2parse.cpp src/editor/sysblocks.cpp src/editor/sysblocksdraw.cpp src/editor/hlsscheddraw.cpp)
   # Random edits checked against a plain std::string model, and unit tests.
-  add_executable(blit_fuzz tests/fuzz_buffer.cpp src/editor/tree.cpp src/editor/git.cpp src/editor/conflictread.cpp src/editor/jj.cpp src/editor/instance.cpp src/editor/folds.cpp src/editor/tests.cpp src/editor/cargotests.cpp src/editor/checkfail.cpp src/editor/dejagnutests.cpp src/editor/littests.cpp src/editor/snippet.cpp src/editor/asm.cpp src/editor/notebook.cpp src/editor/nbview.cpp src/editor/markdown.cpp src/editor/wrap.cpp src/editor/dap.cpp src/editor/look.cpp src/editor/raster.cpp src/editor/diagram.cpp src/editor/flowchart.cpp src/editor/classdiagram.cpp src/editor/sequence.cpp src/editor/pie.cpp src/editor/gantt.cpp src/editor/mindmap.cpp src/editor/wavedrom.cpp src/editor/timingcheck.cpp ${BLIT_DIAGRAM_LANGUAGES})
+  add_executable(blit_fuzz tests/fuzz_buffer.cpp src/editor/tree.cpp src/editor/git.cpp src/editor/conflictread.cpp src/editor/jj.cpp src/editor/instance.cpp src/editor/folds.cpp src/editor/tests.cpp src/editor/cargotests.cpp src/editor/bazeltests.cpp src/editor/bazel.cpp src/editor/checkfail.cpp src/editor/dejagnutests.cpp src/editor/littests.cpp src/editor/snippet.cpp src/editor/asm.cpp src/editor/notebook.cpp src/editor/nbview.cpp src/editor/markdown.cpp src/editor/wrap.cpp src/editor/dap.cpp src/editor/look.cpp src/editor/raster.cpp src/editor/diagram.cpp src/editor/flowchart.cpp src/editor/classdiagram.cpp src/editor/sequence.cpp src/editor/pie.cpp src/editor/gantt.cpp src/editor/mindmap.cpp src/editor/wavedrom.cpp src/editor/timingcheck.cpp ${BLIT_DIAGRAM_LANGUAGES})
   target_link_libraries(blit_fuzz PRIVATE blit_core blit_view blit_syntax blit_lsp blit_archive SDL3::SDL3 ZLIB::ZLIB)
   if(NOT WIN32)
     target_compile_definitions(blit_fuzz PRIVATE BLIT_FAKE_SSH="${CMAKE_SOURCE_DIR}/tests/fake-ssh.sh" BLIT_PROFILE_DATA="${CMAKE_SOURCE_DIR}/tests/profile")
@@ -1197,7 +1197,7 @@ if(BLIT_DEV)
   target_link_libraries(blit_vulnscan_test PRIVATE blit_lsp blit_core)
   add_test(NAME vulnscan COMMAND blit_vulnscan_test ${CMAKE_SOURCE_DIR}/tests/vulnscan)
   # Tests' expected files that changed, and C++ tests where they are defined (tests/goldenfiles_test.cpp).
-  add_executable(blit_goldenfiles_test tests/goldenfiles_test.cpp src/editor/goldenfiles.cpp src/editor/git.cpp src/editor/conflictread.cpp src/editor/jj.cpp src/editor/tests.cpp src/editor/cargotests.cpp src/editor/checkfail.cpp src/editor/dejagnutests.cpp src/editor/littests.cpp src/editor/trust.cpp)
+  add_executable(blit_goldenfiles_test tests/goldenfiles_test.cpp src/editor/goldenfiles.cpp src/editor/git.cpp src/editor/conflictread.cpp src/editor/jj.cpp src/editor/tests.cpp src/editor/cargotests.cpp src/editor/bazeltests.cpp src/editor/bazel.cpp src/editor/checkfail.cpp src/editor/dejagnutests.cpp src/editor/littests.cpp src/editor/trust.cpp)
   target_link_libraries(blit_goldenfiles_test PRIVATE blit_core)
   add_test(NAME goldenfiles COMMAND blit_goldenfiles_test)
   # A Jujutsu repository read from what jj prints, and Git's and Jujutsu's actions side by side (tests/jjread_test.cpp).
@@ -1259,6 +1259,10 @@ if(BLIT_DEV)
   add_executable(blit_cargo_test tests/cargo_test.cpp src/editor/cargo.cpp src/editor/cargotests.cpp src/editor/checkfail.cpp src/editor/dejagnutests.cpp src/editor/littests.cpp src/editor/tests.cpp src/editor/debugformat.cpp)
   target_link_libraries(blit_cargo_test PRIVATE blit_core)
   add_test(NAME cargo COMMAND blit_cargo_test)
+  # Bazel: BUILD files, aquery as a compile database, its tests listed, run and read; Spack's environments (tests/bazel_test.cpp, tests/bazel).
+  add_executable(blit_bazel_test tests/bazel_test.cpp src/editor/bazel.cpp src/editor/bazeltests.cpp src/editor/spack.cpp src/editor/tests.cpp)
+  target_link_libraries(blit_bazel_test PRIVATE blit_core)
+  add_test(NAME bazel COMMAND blit_bazel_test ${CMAKE_SOURCE_DIR}/tests/bazel)
   # Compilers' test suites: lit with FileCheck, DejaGnu with GCC's directives, as the real tools printed them (tests/suites_test.cpp, tests/suites).
   add_executable(blit_suites_test tests/suites_test.cpp src/editor/checkfail.cpp src/editor/dejagnutests.cpp src/editor/littests.cpp)
   target_link_libraries(blit_suites_test PRIVATE blit_core)
@@ -1459,6 +1463,8 @@ if(BLIT_DEV)
     # The file tree and the disk: watched, rows chosen, trashed, dragged into folders.
     # Rust: Cargo, its tests, rust-analyzer and the debugger, with a stand-in for cargo and with the real one.
     blit_drive_test(rust)
+    # Bazel workspaces and Spack environments with nothing set up, by stand-ins for both.
+    blit_drive_test(spackbazel)
     blit_drive_test(tree)
     # A folder as text: edited, and saving it does what the edit asks (here and through an agent).
     blit_drive_test(dired)

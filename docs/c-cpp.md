@@ -281,6 +281,8 @@ build_type=` as the Build menu's type is), also "Install the Conan
 dependencies" (`\Cn`); with Conan's CMake toolchain, the presets it writes
 are offered as the other presets are. A project with `vcpkg.json` has each
 configure given vcpkg's toolchain file when `VCPKG_ROOT` is set.
+[Bazel workspaces](build-and-test.md#bazel) and
+[Spack environments](build-and-test.md#spack-environments) need nothing set up.
 
 ### Debugging the configure
 

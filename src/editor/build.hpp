@@ -279,7 +279,8 @@ struct TaskVars {
 std::string with_vars(std::string_view cmd, const TaskVars& vars);
 
 // The names a BuildTask::choices_from printed (a line each, sorted, each
-// once; a line with a space or a colon in it is something else it said),
+// once; a line with a space or a colon in it is something else it said, but
+// for a label of Bazel's, "//src:app"),
 // and its command for the one chosen.
 std::vector<std::string> choices_listed(std::string_view out);
 std::string with_choice(std::string_view cmd, std::string_view choice);

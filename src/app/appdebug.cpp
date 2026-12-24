@@ -10,6 +10,7 @@
 #include <cctype>
 #include <cmath>
 #include <cstdlib>
+#include <filesystem>
 #include <optional>
 
 #include <unistd.h>
@@ -21,6 +22,7 @@
 #include "build.hpp"
 #include "builds.hpp"
 #include "cmakeproj.hpp"
+#include "bazel.hpp"
 #include "config.hpp"
 #include "debugger.hpp"
 #include "doc.hpp"
@@ -98,6 +100,20 @@ struct DebugFeature::Host final : Debugger::Host {
         const std::string root = folder();
         for (const auto& [from, to] : f.workspace_.config().path_map)
             if (from.starts_with('/')) out.emplace_back(from, to.starts_with('/') ? to : to == "." || to.empty() ? root : root + "/" + to);
+        // (Bazel compiles in a folder of its own and says the sources are in
+        // /proc/self/cwd, on macOS in "."; another repository's and what was
+        // generated are in its execution root, where its bazel-out leads.)
+        if (!is_remote(root) && bazel_workspace(root)) {
+            std::error_code ec;
+            const std::filesystem::path made = std::filesystem::canonical(root + "/bazel-out", ec);
+            for (const char* cwd : {"/proc/self/cwd", "."}) {
+                if (!ec) {
+                    out.emplace_back(std::string(cwd) + "/bazel-out", made.string());
+                    if (const std::string external = made.parent_path().parent_path().parent_path().string() + "/external"; fs_kind(external) == 2) out.emplace_back(std::string(cwd) + "/external", external);
+                }
+                out.emplace_back(cwd, root);
+            }
+        }
         for (const auto& m : f.debug_.paths_learned())
             if (m.first.starts_with('/') && std::ranges::none_of(out, [&](const auto& o) { return o.first == m.first; })) out.push_back(m);
         return out;
@@ -136,7 +152,23 @@ struct DebugFeature::Host final : Debugger::Host {
     std::string build_program() override { return f.build_.build_program(); }
     std::vector<std::string> build_programs() override { return f.build_.build_programs(); }
     const BuildTask* board_config() override { return f.build_.board_config(); }
-    void build_first(const std::string& what, std::function<void()> go, const BuildTask* config) override { f.build_.build_first(what, std::move(go), config); }
+    void build_first(const std::string& what, std::function<void()> go, const BuildTask* config) override {
+        // (With Bazel the build of everything has no debug information, and
+        // turns bazel-bin to itself. So a program there is built by its own
+        // "(debug)" task, and a test's, already built so in a folder of
+        // that build's own, by nothing more.)
+        const std::string root = folder();
+        std::vector<BuildTask> tasks;
+        if (!config && !is_remote(root) && bazel_workspace(root)) {
+            std::string program, args, cwd;
+            f.target(&program, &args, &cwd);
+            if (bazel_built_apart(root, program)) return go();
+            if (!f.build_.run_config()) tasks = f.build_.build_tasks();
+            for (const BuildTask& t : tasks)
+                if (t.system == "Bazel" && t.config && t.program == program) config = &t;
+        }
+        f.build_.build_first(what, std::move(go), config);
+    }
     bool build_first_busy() override { return f.build_.build_first_busy(); }
     void build_first_settle() override { f.build_.build_first_settle(); }
     bool build_ready_for(const std::string& root) override { return f.build_.build_ready_for(root); }

@@ -152,7 +152,10 @@ void match_cpp_defs(const std::vector<TestCase>& tests, const ProgramSources& so
     const std::vector<CppTestDef> defs = find_cpp_tests(text);
     const bool library = !defs.empty() && !cpp_test_library(text).empty();
     for (const CppTestDef& d : defs) {
-        const std::vector<size_t> cases = cpp_cases(tests, sources, full, d);
+        std::vector<size_t> cases = cpp_cases(tests, sources, full, d);
+        if (cases.empty())  // (a test that is a whole program, made from this file: Bazel's)
+            for (size_t i = 0; i < tests.size() && cases.empty(); ++i)
+                if (tests[i].adapter && tests[i].adapter->made_from && tests[i].adapter->made_from(tests[i], full)) cases.push_back(i);
         for (const size_t i : cases) at->emplace_back(d.line, static_cast<int>(i));
         if (cases.empty()) at->emplace_back(d.line, library ? kUnlisted : -1);
     }
@@ -574,7 +577,7 @@ void TestsFeature::after_build(u64 doc, int status) {
     const TestUi& u = *testui_;
     if (!u.looked || u.looking || u.running) return;
     const std::string cmd = build_.task_command(doc);
-    if (cmd.starts_with("cargo ") && std::ranges::any_of(u.tests, [](const TestCase& t) { return t.adapter; })) return find();
+    if ((cmd.starts_with("cargo ") || cmd.starts_with("bazel ")) && std::ranges::any_of(u.tests, [](const TestCase& t) { return t.adapter; })) return find();
     if (cmd.find("ctest") != std::string::npos || cmd.find("pytest") != std::string::npos) return;
     if (cmd.find("cmake --build") == std::string::npos && cmd.find("ninja") == std::string::npos && !cmd.starts_with("make") && cmd.find("&& make") == std::string::npos) return;
     find(true);
@@ -814,6 +817,12 @@ void TestsFeature::find(bool built) {
                 if (r.adapter) {
                     if (std::ranges::none_of(r.detect, [&](const std::string& g) { return fs_kind(d + "/" + g) == 1; })) continue;
                     if (d == root) whole.push_back(r.adapter);
+                    if (r.adapter->trusted && folder_held_back(root)) {
+                        const std::string wait = r.name + "'s tests are listed once this folder is trusted";
+                        f.missing += (f.missing.empty() ? "" : "; ") + wait;
+                        runner_said += (runner_said.empty() ? "" : "; ") + wait;
+                        continue;
+                    }
                     std::string out;
                     std::string check;
                     for (const std::string& p : r.adapter->programs) check += "command -v " + p + " >/dev/null 2>&1 || { echo blit-no-" + p + "; exit 1; }; ";
@@ -2999,7 +3008,7 @@ void TestsFeature::debug_adapted(size_t i, const TestSeed* seed) {
     const TestCase t = testui_->tests[i];
     const std::string build = t.adapter->build(t);
     if (build.empty() && t.adapter->suite) return status_.notify(t.name + " is a file of checks, with no program of its own to debug");
-    if (build.empty()) return status_.notify(t.name + " has no program of its own to debug (a documentation test): Run runs it");
+    if (build.empty()) return status_.notify(t.name + " has no program of its own the debugger can start (a documentation test, a script): Run runs it");
     std::string host, there;
     split_remote(t.dir, &host, &there);
     status_.notify("Building " + t.group + "\xE2\x80\xA6");

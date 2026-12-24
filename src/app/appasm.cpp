@@ -30,6 +30,7 @@
 #include "appasm.hpp"
 #include "builds.hpp"
 #include "cmakeproj.hpp"
+#include "bazel.hpp"
 #include "asm.hpp"
 #include "build.hpp"
 #include "asmtab.hpp"
@@ -84,6 +85,12 @@ bool command_for(const std::string& file, const std::string& root, std::vector<s
             if (db_seen && db_seen->empty()) *db_seen = db;
             if (asm_command(text, named, argv, dir, kind, extra)) { if (from) *from = build; return true; }
         }
+        // (Then the one made of what Bazel said: appbazel.cpp.)
+        if (const std::string made = bazel_db_made(root); build.empty() && !made.empty())
+            if (std::string text; fs_read(made + "/compile_commands.json", &text, 256u << 20)) {
+                if (db_seen && db_seen->empty()) *db_seen = made + "/compile_commands.json";
+                if (asm_command(text, named, argv, dir, kind, extra)) { if (from) *from = made; return true; }
+            }
     }
     for (std::string at = parent_of(file); !at.empty();) {
         std::vector<std::string> dbs{at + "/compile_commands.json"};

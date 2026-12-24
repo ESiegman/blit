@@ -25,6 +25,8 @@
 #include "appcpp.hpp"
 #include "apptest.hpp"
 #include "appcmake.hpp"
+#include "appbazel.hpp"
+#include "appspack.hpp"
 #include "appmatlab.hpp"
 #include "appsv.hpp"
 #include "appfpgaresults.hpp"
@@ -426,6 +428,8 @@ void App::build_ended(u64 doc, int status, const std::string& missing) {
     testing().junit_again();  // (a run that wrote a JUnit report: its results)
     testing().after_build(doc, status);  // (a build that made test programs: their tests listed, as they list them)
     sv().run_ended(doc, status);  // (a simulation configuration's run: its log's assertions)
+    bazel().built(build_run_command(doc), status);  // (its compile database, where it could not be made before)
+    spack().built(build_run_command(doc));  // (what it installed, for what starts next)
     pio().programs_forget();      // (pioasm's headers it may have made: the PIO tab's programs found again)
     // (A command's run that something waits for: told how it ended.)
     if (const auto it = ended_then_.find(doc); it != ended_then_.end()) {

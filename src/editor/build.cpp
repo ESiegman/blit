@@ -8,6 +8,7 @@
 #include <string_view>
 #include <thread>
 
+#include "bazel.hpp"
 #include "cargo.hpp"
 #include "strutil.hpp"
 #include "shell.hpp"
@@ -18,6 +19,7 @@
 #include "projenv.hpp"
 #include "remote.hpp"
 #include "simrun.hpp"
+#include "spack.hpp"
 
 namespace blit {
 
@@ -543,12 +545,18 @@ void pixi(Look& c) { find_pixi(c.root, c.files, c.out); }
 // Rust's (cargo.cpp).
 void cargo(Look& c) { find_cargo(c.root, c.files, c.out); }
 
+// Bazel's (bazel.cpp).
+void bazel(Look& c) { find_bazel(c.root, c.files, c.out); }
+
+// Spack's environment (spack.cpp).
+void spack(Look& c) { find_spack(c.root, c.files, c.out); }
+
 struct System {
     const char* name;
     void (*find)(Look&);
 };
-// (C, C++ and HIP's, firmware's, Rust's, Python's and MATLAB's: others are init.lua's to add, with blit.build.add.)
-const System kSystems[] = {{"ESP-IDF", esp_idf}, {"Zephyr", zephyr}, {"PlatformIO", platformio}, {"Arduino", arduino}, {"MicroPython", micropython}, {"CMake", cmake}, {"Meson", meson}, {"Make", make}, {"Autotools", autotools}, {"Ninja", ninja}, {"Cargo", cargo}, {"Python", python}, {"MATLAB", matlab}, {"just", just}, {"pixi", pixi}};
+// (C, C++ and HIP's, firmware's, Rust's, Bazel's, Spack's, Python's and MATLAB's: others are init.lua's to add, with blit.build.add.)
+const System kSystems[] = {{"ESP-IDF", esp_idf}, {"Zephyr", zephyr}, {"PlatformIO", platformio}, {"Arduino", arduino}, {"MicroPython", micropython}, {"CMake", cmake}, {"Meson", meson}, {"Make", make}, {"Autotools", autotools}, {"Ninja", ninja}, {"Cargo", cargo}, {"Bazel", bazel}, {"Python", python}, {"MATLAB", matlab}, {"just", just}, {"pixi", pixi}, {"Spack", spack}};
 
 // A string member of run.json's, as text ("" when it is not one).
 std::string text_of(json::Value v) { return std::string(v.str()); }
@@ -892,7 +900,8 @@ std::vector<std::string> choices_listed(std::string_view out) {
     std::vector<std::string> list;
     for (std::string_view line : str_split(out, '\n')) {
         line = str_trim(line);
-        if (line.empty() || line.find_first_of(" \t:\"'\\$`;&|<>()*?") != std::string_view::npos) continue;
+        const bool label = line.starts_with("//") || line.starts_with('@');  // (Bazel's: "//src:app")
+        if (line.empty() || line.find_first_of(label ? " \t\"'\\$`;&|<>()*?" : " \t:\"'\\$`;&|<>()*?") != std::string_view::npos) continue;
         list.emplace_back(line);
     }
     std::ranges::sort(list);

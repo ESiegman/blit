@@ -68,6 +68,7 @@
 #include "scriptdoc.hpp"
 #include "scripthooks.hpp"
 #include "trust.hpp"
+#include "bazel.hpp"
 #include "termtabs.hpp"
 #include "wake.hpp"
 
@@ -1322,6 +1323,9 @@ std::vector<std::string> held_files(const std::string& dir) {
         }
     for (const char* f : {".gdbinit", ".lldbinit"})
         if (is_file(f)) out.emplace_back(f);
+    // (What Bazel runs to answer anything of a workspace; what a Spack environment's packages are made by.)
+    for (const char* f : {"MODULE.bazel", "WORKSPACE.bazel", "WORKSPACE", "spack.yaml"})
+        if (is_file(f)) out.emplace_back(f);
     // (Its git's: hooks it would run, and programs its own settings name.)
     if (const std::string top = folder_work_tree(dir); here && !top.empty()) {
         bool hooks = false;
@@ -1426,6 +1430,7 @@ void App::trust_folder(const std::string& dir) {
     folder_trust(top);
     folder_scripts_approve(dir);
     project_env_forget(top);
+    if (cfg_.lsp && (bazel_workspace(dir) || fs_kind(dir + "/spack.yaml") == 1)) lsp().lsp_restart();  // (what these say of the project could not be asked for before)
     if (const std::string* root = panel_root(); root && (*root == top || root->starts_with(top + "/"))) {
         folder_scripts_approve(*root);
         project_env_forget(*root);

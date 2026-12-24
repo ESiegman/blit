@@ -23,6 +23,7 @@
 #include "compat.hpp"  // (BLIT_HAS_EMBED)
 #include "appcmake.hpp"
 #include "build.hpp"
+#include "bazel.hpp"
 #include "cmakeproj.hpp"
 #include "compiledb.hpp"
 #include "doc.hpp"
@@ -31,7 +32,9 @@
 #include "isa.hpp"
 #include "json.hpp"
 #include "libraries.hpp"
+#include "projenv.hpp"
 #include "remote.hpp"
+#include "strutil.hpp"
 #include "trust.hpp"
 
 namespace blit {
@@ -146,7 +149,7 @@ std::string cmake_compile_db_dir_read(const std::string& build, std::vector<std:
 
 std::string cmake_compile_db_dir(const std::string& root, std::vector<std::string>* compilers) {
     const std::string build = cmake_active_build(root);
-    if (build.empty()) return {};
+    if (build.empty()) return bazel_db_made(root);  // (a Bazel workspace's, once blit has made it: appbazel.cpp)
     // (Kept from the last time it was worked out, while CMake's answer and
     // the folder's own database are as they were: each language server
     // started (each file opened) asks again, and reading CMake's answer is
@@ -290,7 +293,17 @@ void CmakeFeature::server_args(LspServer* s, const std::string& folder) {
     // (Where ROCm is not installed, as on a Mac whose HIP is built on another
     // machine: HIP read without its headers, with Blit's stand-in for them.)
     const std::string stub = rocm_root("").empty() ? hip_stub_dir() : std::string();
-    if (!stub.empty()) clangd_fallback_flags(s, hip_flags_without_rocm(stub));
+    std::vector<std::string> fallback;
+    if (!stub.empty()) fallback = hip_flags_without_rocm(stub);
+    // (The headers of what the project's environment has installed, Spack's
+    // packages, for a file no database has a command for: CMake finds them so too.)
+    if (root) {
+        std::string prefixes;
+        project_env_get(project_env(*root, 0).vars, "CMAKE_PREFIX_PATH", &prefixes);
+        for (const std::string_view p : str_split(prefixes, ':'))
+            if (const std::string include = std::string(p) + "/include"; !p.empty() && fs_kind(include) == 2) fallback.push_back("-isystem" + include);
+    }
+    if (!fallback.empty()) clangd_fallback_flags(s, fallback);
     if (!root) return;
     std::vector<std::string> compilers;
     const std::string db = cmake_compile_db_dir(*root, &compilers);

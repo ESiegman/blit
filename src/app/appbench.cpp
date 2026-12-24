@@ -83,6 +83,8 @@
 #include "apptestgolden.hpp"
 #include "appclang.hpp"
 #include "appcmake.hpp"
+#include "appbazel.hpp"
+#include "bazel.hpp"
 #include "appprojbox.hpp"
 #include "appspell.hpp"
 #include "appmachine.hpp"
@@ -1247,6 +1249,10 @@ void App::run_script_items(std::string_view& rest, bool inside) {
             std::fprintf(stderr, "%s\n", editorconfig().dump().c_str());
         } else if (verb == "cmakedump") {  // the active CMake configuration: its folder, build type and targets (kind, an executable's program)
             std::fprintf(stderr, "%s\n", cmake().dump(arg).c_str());
+        } else if (verb == "bazelwait") {  // Bazel, asked how the workspace's files are compiled, waited for: where the database is
+            settle_until([&] { return !bazel().busy(); }, 120'000);
+            const std::string made = panel_root() ? bazel_db_made(*panel_root()) : std::string();
+            std::fprintf(stderr, "%s\n", made.empty() ? "no database" : (made + "/compile_commands.json").c_str());
         } else if (verb == "projenvdump") {  // projenvdump:DIR, what the project DIR is in sets (waited for): NAME=value, " | " between
             std::fprintf(stderr, "%s\n", project_env_dump(arg).c_str());
         } else if (verb == "texdump") {  // texdump:PATH[,X,Y]...: the file read as data (texdata.hpp): format, size, range, NaN and Inf, the finite values' sum, and at each X,Y its values and the display transform's colour
