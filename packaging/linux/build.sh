@@ -7,6 +7,10 @@
 #
 #   docker run --rm --network host -v "$PWD:/src" -w /src almalinux:9 packaging/linux/build.sh 0.2.0
 #
+# For the processor it runs on, x86-64 or ARM64 (CPU below: x86_64 or
+# aarch64, as uname says). package.sh and flatpak.sh make the packages of
+# what it leaves.
+#
 # GCC 16 is Red Hat's toolset (libstdc++ linked in, as on every Linux
 # build). SDL3 is built from its sources, at the version blit is tested
 # with; Lua, tree-sitter, Vulkan's headers, HarfBuzz and Hunspell are in
@@ -16,10 +20,11 @@
 # libjpeg-turbo, giflib, libwebp) are carried beside the program. glibc, the Vulkan loader, fontconfig and FreeType are
 # the system's, and so are librsvg and poppler, which blit loads only when
 # an SVG or a PDF is opened. Leaves
-# out/blit-VERSION-x86_64.AppImage, out/blit-VERSION-linux-x86_64.tar.gz,
+# out/blit-VERSION-CPU.AppImage, out/blit-VERSION-linux-CPU.tar.gz,
 # their SHA-256 and out/linux-glibc.txt (the newest glibc symbol it uses).
 set -eu
 version=${1:?usage: packaging/linux/build.sh VERSION}
+cpu=$(uname -m)
 SDL=release-3.4.20
 deps=/opt/blit-deps
 top=$(pwd)
@@ -44,7 +49,11 @@ for n in cc:gcc c++:g++; do [ -e "$tools/${n%%:*}" ] || ln -sf "$tools/${n#*:}" 
 # its "continuous" build, which changes under the same name): it runs with
 # the release's files in hand.
 LINUXDEPLOY=1-alpha-20250213-2
-LINUXDEPLOY_SHA256=4648f278ab3ef31f819e67c30d50f462640e5365a77637d7e6f2ad9fd0b4522a
+case $cpu in
+x86_64) LINUXDEPLOY_SHA256=4648f278ab3ef31f819e67c30d50f462640e5365a77637d7e6f2ad9fd0b4522a ;;
+aarch64) LINUXDEPLOY_SHA256=06706ac8189797dccd36bd384105892cb5e6e71f784f4df526cc958adc223cd6 ;;
+*) echo "blit's Linux releases are for x86_64 and aarch64, not $cpu" >&2; exit 1 ;;
+esac
 
 # SDL3: the video and events blit uses (no sound, camera or joysticks to bring their libraries along).
 git clone -q --depth 1 -b "$SDL" https://github.com/libsdl-org/SDL.git "$work/SDL"
@@ -70,11 +79,11 @@ rm -rf "$work/AppDir/usr/share/blit/build"
 ls "$work"/AppDir/usr/share/blit/parsers/cpp.so "$work"/AppDir/usr/share/blit/parsers/python.so "$work"/AppDir/usr/share/blit/queries >/dev/null
 
 # The AppImage, SDL3 carried inside it (and beside the program in the tarball).
-curl -sSfL -o "$work/linuxdeploy" "https://github.com/linuxdeploy/linuxdeploy/releases/download/$LINUXDEPLOY/linuxdeploy-x86_64.AppImage"
+curl -sSfL -o "$work/linuxdeploy" "https://github.com/linuxdeploy/linuxdeploy/releases/download/$LINUXDEPLOY/linuxdeploy-$cpu.AppImage"
 echo "$LINUXDEPLOY_SHA256  $work/linuxdeploy" | sha256sum -c - || { echo "linuxdeploy $LINUXDEPLOY is not the file whose SHA-256 is kept here" >&2; exit 1; }
 chmod +x "$work/linuxdeploy"
 cd "$work"
-APPIMAGE_EXTRACT_AND_RUN=1 ARCH=x86_64 LINUXDEPLOY_OUTPUT_VERSION="$version" LD_LIBRARY_PATH="$deps/lib" ./linuxdeploy --appdir AppDir \
+APPIMAGE_EXTRACT_AND_RUN=1 ARCH=$cpu LINUXDEPLOY_OUTPUT_VERSION="$version" LD_LIBRARY_PATH="$deps/lib" ./linuxdeploy --appdir AppDir \
     --executable AppDir/usr/bin/blit \
     --desktop-file AppDir/usr/share/applications/blit.desktop \
     --icon-file AppDir/usr/share/icons/hicolor/256x256/apps/blit.png \
@@ -100,11 +109,11 @@ ls AppDir/usr/share/doc/blit/LICENSE AppDir/usr/share/doc/blit/NOTICE AppDir/usr
 ls AppDir/usr/share/blit/hunspell/en_US.aff AppDir/usr/share/blit/hunspell/en_US.dic AppDir/usr/share/blit/install.sh >/dev/null
 
 mkdir -p "$top/out"
-dir="blit-$version-linux-x86_64"
+dir="blit-$version-linux-$cpu"
 rm -rf "$dir" && mkdir "$dir"
 cp -a AppDir/usr/bin AppDir/usr/lib AppDir/usr/share "$dir/"
 tar -czf "$top/out/$dir.tar.gz" "$dir"
-mv ./blit*.AppImage "$top/out/blit-$version-x86_64.AppImage"
+mv ./blit*.AppImage "$top/out/blit-$version-$cpu.AppImage"
 for f in AppDir/usr/bin/blit AppDir/usr/lib/*.so* AppDir/usr/share/blit/parsers/*.so; do objdump -T "$f" | grep -o 'GLIBC_[0-9.]*'; done | sort -uV | tail -1 > "$top/out/linux-glibc.txt"
 (cd "$top/out" && for f in blit-*; do case "$f" in *.sha256) ;; *) sha256sum "$f" > "$f.sha256" ;; esac; done)
 ls -l "$top/out" AppDir/usr/lib

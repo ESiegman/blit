@@ -422,6 +422,29 @@ def test_installed_some_other_way(t):
     t.check("curl not installed: said", "blit: Could not ask for the latest release: curl is not installed on %s" % t.machine in got, True)
 
 
+def test_in_a_package(t):
+    # A blit from a package (share/blit/package beside it): its package
+    # manager's to update. It never looks by itself, says so when asked, and
+    # replaces nothing, another program's AppImage (APPIMAGE left in the
+    # environment by the terminal it was started from) least of all.
+    setup(t)
+    release(t, "99.0.0")
+    t.write("apps/other.AppImage", "another program\n")
+    t.write("package", "kind=deb\ncommand=blit\nremove=sudo apt remove blit\n")
+    env = {"BLIT_UPDATE_TARGET": "", "APPIMAGE": t.path("apps/other.AppImage"), "BLIT_PACKAGE_FILE": t.path("package")}
+    got = run(t, "frame", env=env)
+    t.check("a package's, at the start: nothing said", "99.0.0" in got, False)
+    t.check("a package's, at the start: not even looked", os.path.exists(t.path("data/blit/update-checked")), False)
+    got = run(t, "command:Check for updates", env=env)
+    t.check("a package's, asked: told whose it is", "): it came in a package (deb), so your package manager updates it" in got, True)
+    t.check("a package's: nothing fetched", os.path.exists(t.path("data/blit/update")), False)
+    t.check("a package's: another program's AppImage kept", cat(t, "apps/other.AppImage"), "another program")
+    # Its command came with it: no link made to it.
+    got = run(t, "command:Put the blit command on the PATH", env=env)
+    t.check("a package's command: already there", "This blit came in a package (deb), with its command: blit" in got, True)
+    t.check("a package's command: no link made", os.path.lexists(os.path.join(t.commands, "blit")), False)
+
+
 def test_pre_releases(t):
     # Pre-releases, in semver's order: a release after its pre-releases, and
     # these by their words in turn (numbers as numbers, and before any other

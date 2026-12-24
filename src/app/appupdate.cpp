@@ -18,7 +18,9 @@
 // with updates.auto on (as it is unless turned off); any other blit.app (one
 // built here) is asked about first, at the start with a toast's button
 // rather than a box in the way. A blit installed some other way (a
-// package, a build of the program alone) is only told of it.
+// build of the program alone) is only told of it. One that came in a package
+// (package.hpp) never looks by itself: updating it is its package manager's,
+// which "Check for updates" says.
 //
 // BLIT_UPDATES_URL names another place to ask (the tests: a file:// one),
 // BLIT_UPDATE_TARGET another blit to replace (and one meant to be), and
@@ -38,6 +40,7 @@
 #include "fsio.hpp"
 #include "grammars.hpp"
 #include "json.hpp"
+#include "package.hpp"
 #include "remote.hpp"
 #include "textbox.hpp"
 #include "sign.hpp"
@@ -169,6 +172,7 @@ struct Target {
 };
 
 Target target() {
+    if (package_info()) return {};  // (first: APPIMAGE may be left from another program's AppImage that started this blit)
     if (std::string own = env("BLIT_UPDATE_TARGET"); !own.empty()) return {own, true};
     const char* base = SDL_GetBasePath();
     const std::string b = base ? base : "";
@@ -187,11 +191,18 @@ Target target() {
 #endif
 }
 
+// The processor in the names of a Linux release's files (packaging/linux/build.sh).
+#if defined(__aarch64__) && !defined(__APPLE__)
+constexpr const char* kReleaseCpu = "aarch64";
+#else
+constexpr const char* kReleaseCpu = "x86_64";
+#endif
+
 // The release's file for it.
 std::string asset_for(const std::string& where, const std::string& version) {
     if (where.ends_with(".app")) return "blit-" + version + "-macos-arm64.zip";
-    if (is_dir(where)) return "blit-" + version + "-linux-x86_64.tar.gz";
-    return "blit-" + version + "-x86_64.AppImage";
+    if (is_dir(where)) return "blit-" + version + "-linux-" + kReleaseCpu + ".tar.gz";
+    return "blit-" + version + "-" + kReleaseCpu + ".AppImage";
 }
 
 // What a program said, its first line (for a toast).
@@ -250,6 +261,7 @@ std::string UpdateFeature::build_line() {
 #elif defined(__GNUC__)
     out += " \xC2\xB7 GCC " + std::to_string(__GNUC__) + "." + std::to_string(__GNUC_MINOR__);
 #endif
+    if (const PackageInfo& p = package_info()) out += " \xC2\xB7 " + p.kind + " package";
     return out;
 }
 
@@ -259,7 +271,7 @@ std::string UpdateFeature::build_line() {
 // curl answers on a job of its own.
 void UpdateFeature::check(bool asked) {
     if (!asked) {
-        if (!workspace_.config().update_check) return;
+        if (!workspace_.config().update_check || package_info()) return;
 #if BLIT_DEV
         if (env("BLIT_UPDATES_URL").empty()) return;  // (a build of one's own is not replaced by a release)
 #endif
@@ -303,6 +315,8 @@ void UpdateFeature::check(bool asked) {
                        if (asked) status_.notify("blit " + version + " is installed: it starts next time");
                        return;
                    }
+                   if (const PackageInfo& p = package_info())
+                       return status_.notify("blit " + version + " is out (this one is " + running() + "): it came in a package (" + p.kind + "), so your package manager updates it");
                    const Target t = target();
                    const std::string& where = t.path;
                    if (where.empty()) return status_.notify("blit " + version + " is out (this one is " + running() + ")");

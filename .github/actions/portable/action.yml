@@ -30,19 +30,20 @@ runs:
       env:
         FILES: ${{ inputs.files }}
       run: |
-        tar -xzf "$FILES"/blit-*-linux-x86_64.tar.gz
-        bin=$(echo blit-*-linux-x86_64)/bin/blit
+        cpu=$(uname -m)
+        tar -xzf "$FILES"/blit-*-linux-"$cpu".tar.gz
+        bin=$(echo blit-*-linux-"$cpu")/bin/blit
         ldd "$bin"
         if ldd "$bin" | grep -q 'not found'; then echo "a library is missing" >&2; exit 1; fi
         "$bin" --help | head -1
         "$bin" --info
         # (Syntax colours from the grammars it carries, with no compiler here.)
         "$bin" --grammars
-        chmod +x "$FILES"/blit-*-x86_64.AppImage
-        APPIMAGE_EXTRACT_AND_RUN=1 "$FILES"/blit-*-x86_64.AppImage --info
+        chmod +x "$FILES"/blit-*-"$cpu".AppImage
+        APPIMAGE_EXTRACT_AND_RUN=1 "$FILES"/blit-*-"$cpu".AppImage --info
 
     - name: The installer, on it
       shell: sh
       env:
         FILES: ${{ inputs.files }}
-      run: BLIT_ASSET=$(ls "$FILES"/blit-*-linux-x86_64.tar.gz) tests/installer/test.sh
+      run: BLIT_ASSET=$(ls "$FILES"/blit-*-linux-"$(uname -m)".tar.gz) tests/installer/test.sh

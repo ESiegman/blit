@@ -1,0 +1,38 @@
+# Maintainer: Eren Siegman <167117035+ESiegman@users.noreply.github.com>
+# Made from packaging/linux/aur/PKGBUILD.in of blit's sources by each release
+# (packaging/linux/package.sh): change it there.
+pkgname=blit-bin
+pkgver=@PKGVER@
+pkgrel=1
+_version=@VERSION@
+pkgdesc="A fast native code editor"
+arch=(x86_64 aarch64)
+url="https://github.com/ESiegman/blit"
+license=(GPL-3.0-or-later)
+depends=(glibc vulkan-icd-loader vulkan-driver fontconfig freetype2 zlib hicolor-icon-theme)
+optdepends=('curl: updates looked for, grammars and web pictures fetched'
+            'libdecor: a title bar on GNOME (Wayland)'
+            'librsvg: SVG pictures'
+            'poppler: PDFs'
+            'git: the Git tab')
+provides=(blit)
+conflicts=(blit)
+options=(!strip !debug)
+source_x86_64=("$url/releases/download/v$_version/blit-$_version-linux-x86_64.tar.gz")
+source_aarch64=("$url/releases/download/v$_version/blit-$_version-linux-aarch64.tar.gz")
+sha256sums_x86_64=(@SHA256_X86_64@)
+sha256sums_aarch64=(@SHA256_AARCH64@)
+
+package() {
+    install -d "$pkgdir"/usr/{bin,lib,share/doc,share/licenses/$pkgname}
+    cp -a --no-preserve=ownership "blit-$_version-linux-$CARCH" "$pkgdir/usr/lib/blit"
+    cd "$pkgdir/usr/lib/blit"
+    find . -type d -empty -delete
+    mv share/{applications,icons,metainfo} "$pkgdir/usr/share/"
+    mv share/doc/blit "$pkgdir/usr/share/doc/blit"
+    rmdir share/doc
+    ln -s ../lib/blit/bin/blit "$pkgdir/usr/bin/blit"
+    ln -s ../../doc/blit/{LICENSE,NOTICE,THIRD_PARTY_NOTICES.md} "$pkgdir/usr/share/licenses/$pkgname/"
+    # (blit leaves its updates and its removal to pacman: src/core/package.hpp.)
+    printf 'kind=AUR\ncommand=blit\nremove=sudo pacman -R %s\n' "$pkgname" >share/blit/package
+}

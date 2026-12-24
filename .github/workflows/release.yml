@@ -18,10 +18,11 @@ name: release
 # them. Signed with a Developer ID and notarized by Apple when the
 # repository has the secrets for it (below); else signed for no one in
 # particular (ad hoc), so macOS asks once before the first start.
-# Linux: an AppImage and a tarball of the same files, built on AlmaLinux 9
-# for any Linux with glibc 2.35 or later, and RHEL 9 (started on Ubuntu,
-# Debian and Fedora before release).
-# Both carry the grammars for syntax colours, built at the revisions
+# Linux, for x86-64 and ARM64: an AppImage and a tarball of the same files,
+# built on AlmaLinux 9 for any Linux with glibc 2.35 or later, and RHEL 9,
+# and packages of them: deb, rpm, the AUR's PKGBUILD and Flatpak (each
+# started on the systems it is for before release: linux.yml).
+# All carry the grammars for syntax colours, built at the revisions
 # src/syntax/grammars.cpp pins (share/blit/parsers, Contents/Resources/parsers), so
 # a fresh install has colours without a C compiler.
 #
@@ -53,6 +54,10 @@ on:
         description: Release it (off, the files are only kept with the run)
         type: boolean
         default: true
+      mac:
+        description: The Mac's build too (off, to try the Linux files alone; nothing is released then)
+        type: boolean
+        default: true
       force:
         description: Upload over a release that is published already (it goes back to a draft, its signatures taken off, until packaging/sign.sh signs it again)
         type: boolean
@@ -69,6 +74,7 @@ env:
 
 jobs:
   mac:
+    if: github.event_name == 'push' || github.event.inputs.mac == 'true'
     runs-on: macos-26
     timeout-minutes: 90
     permissions:
@@ -239,61 +245,27 @@ jobs:
       - name: The installer, on it
         run: BLIT_ASSET=$(ls out/blit-*-macos-arm64.zip) tests/installer/test.sh
 
+  # Linux, for x86-64 and ARM64: the AppImage, the tarball and the packages
+  # (deb, rpm, the AUR's PKGBUILD, Flatpak), each tried on the systems it is
+  # for (.github/workflows/linux.yml, which the nightly runs too).
+  version:
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.v.outputs.version }}
+    steps:
+      - id: v
+        run: echo "version=${TAG#v}" >> "$GITHUB_OUTPUT"
+
   linux:
-    runs-on: ubuntu-latest
+    needs: version
     permissions:
       contents: read
-    # AlmaLinux 9 is only where the build happens (Red Hat's GCC 16, and a
-    # glibc old enough for most systems in use); what comes out is for any
-    # Linux with glibc 2.35 or later, and RHEL 9: an AppImage, and a tarball
-    # of the same files. Both carry the libraries few systems have yet (SDL3,
-    # beside the program, found through its RPATH; Lua, tree-sitter,
-    # HarfBuzz and Hunspell compiled in from third_party) and take glibc, the Vulkan loader, fontconfig and FreeType
-    # from the system. packaging/linux/build.sh does it all, here and by hand.
-    container: almalinux:9
-    timeout-minutes: 75
-    steps:
-      - name: Git, for the checkout
-        run: dnf -q -y install git
-
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
-
-      - name: Build and package
-        env:
-          APPIMAGE_EXTRACT_AND_RUN: '1'
-        run: packaging/linux/build.sh "${TAG#v}"
-
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
-        with:
-          name: linux
-          path: out/
-
-  # The Linux files on systems that are not where they were built: unpacked
-  # and started there, drawing with Mesa's software Vulkan.
-  portable:
-    needs: linux
-    runs-on: ubuntu-latest
-    permissions:
-      contents: read
-    strategy:
-      fail-fast: false
-      matrix:
-        image: ['ubuntu:22.04', 'ubuntu:24.04', 'debian:12', 'fedora:latest', 'rockylinux:9', 'archlinux:latest']
-    container: ${{ matrix.image }}
-    steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
-
-      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
-        with:
-          name: linux
-          path: files
-
-      - uses: ./.github/actions/portable
-        with:
-          files: files
+    uses: ./.github/workflows/linux.yml
+    with:
+      version: ${{ needs.version.outputs.version }}
 
   publish:
-    needs: [mac, linux, portable]
+    needs: [mac, linux]
     if: github.event_name == 'push' || github.event.inputs.publish == 'true'
     runs-on: ubuntu-latest
     # (The only job that writes: the release, the attestations (id-token,
@@ -333,8 +305,9 @@ jobs:
 
       - name: Side files out
         run: |
-          cp files/mac/macos-minimum.txt files/mac/macos-signing.txt files/linux/linux-glibc.txt .
-          rm files/mac/macos-minimum.txt files/mac/macos-signing.txt files/linux/linux-glibc.txt
+          mv files/mac/macos-minimum.txt files/mac/macos-signing.txt .
+          cat files/linux-*/linux-glibc.txt | sort -uV | tail -1 > linux-glibc.txt
+          rm files/linux-*/linux-glibc.txt
 
       # Each file's build provenance (this workflow, this commit), which
       # packaging/sign.sh checks before it signs anything.
@@ -357,7 +330,7 @@ jobs:
           fi
           sums=$(cat files/*/*.sha256 | sed 's/^/    /')
           cat > notes.md <<EOF
-          blit $version for macOS (Apple silicon) and Linux (x86-64).
+          blit $version for macOS (Apple silicon) and Linux (x86-64 and ARM64).
 
           **Install** (or update to this one), on either:
 
@@ -377,22 +350,31 @@ jobs:
           3. For \`blit\` in a terminal, run "Put the blit command on the PATH"
              from the command search (Cmd+Shift+P).
 
-          **Linux** (x86-64, glibc $glibc or later: Ubuntu 22.04, Debian 12,
+          **Linux** (x86-64 or ARM64, glibc $glibc or later: Ubuntu 22.04, Debian 12,
           Fedora 36 and newer, and RHEL 9 and its rebuilds), with a Vulkan
           driver (Mesa's, or NVIDIA's):
 
+          On ARM64 the names have \`aarch64\` for \`x86_64\`:
+
+          - \`blit-$version-linux-x86_64.deb\` (Debian, Ubuntu): \`sudo apt install ./FILE\`.
+          - \`blit-$version-linux-x86_64.rpm\` (Fedora, RHEL): \`sudo dnf install ./FILE\`.
+          - \`blit-$version-aur.tar.gz\` (Arch): unpack it, then \`makepkg -si\` in \`blit-bin\`.
+          - \`blit-$version-linux-x86_64.flatpak\`: \`flatpak install FILE\`.
           - \`blit-$version-x86_64.AppImage\`: make it executable and run it.
           - \`blit-$version-linux-x86_64.tar.gz\`: unpack it anywhere and run
             \`bin/blit\` (keep \`bin/\`, \`lib/\` and \`share/\` together: the
             libraries it carries are found beside it).
 
-          Both carry SDL3, and have Lua, tree-sitter, HarfBuzz and Hunspell
+          A blit from a package is updated and removed by its package manager,
+          and does not update itself.
+
+          All carry SDL3, and have Lua, tree-sitter, HarfBuzz and Hunspell
           (with an en_US dictionary) compiled in; glibc, the Vulkan loader,
           fontconfig and FreeType come from the system.
 
           Keys on Linux: Ctrl where a Mac has Cmd, with Vim's own Ctrl keys
           kept while its modes are on (docs/commands.md, "Keys without Cmd").
-          Syntax colours: both carry the grammars, built at the revisions
+          Syntax colours: all carry the grammars, built at the revisions
           blit pins; \`blit --install-grammar NAME\` builds others (with a C
           compiler).
 

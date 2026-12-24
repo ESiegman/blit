@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- What software centres (GNOME Software, Discover) show of blit. Put in
+     share/metainfo by cmake/packaging.cmake, for the packages of packaging/linux. -->
+<component type="desktop-application">
+  <id>io.github.esiegman.blit</id>
+  <name>blit</name>
+  <summary>A fast native code editor</summary>
+  <metadata_license>CC0-1.0</metadata_license>
+  <project_license>GPL-3.0-or-later</project_license>
+  <developer id="io.github.esiegman">
+    <name>Eren Siegman</name>
+  </developer>
+  <description>
+    <p>blit is a code editor drawn on the GPU, with what a project needs built in: language servers, a debugger, a terminal, git, builds and tests, and tools for embedded, FPGA and compiler work.</p>
+  </description>
+  <launchable type="desktop-id">blit.desktop</launchable>
+  <url type="homepage">https://github.com/ESiegman/blit</url>
+  <url type="bugtracker">https://github.com/ESiegman/blit/issues</url>
+  <url type="vcs-browser">https://github.com/ESiegman/blit</url>
+  <provides>
+    <binary>blit</binary>
+  </provides>
+  <categories>
+    <category>Development</category>
+    <category>TextEditor</category>
+  </categories>
+  <content_rating type="oars-1.1"/>
+  <releases>
+    <release version="@BLIT_VERSION@" date="@BLIT_RELEASE_DATE@"/>
+  </releases>
+</component>

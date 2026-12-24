@@ -1,0 +1,40 @@
+# blit as a Flatpak, of the files of a release's tarball: flatpak.sh unpacks
+# them as tree/ beside a copy of this file and runs flatpak-builder on it.
+id: io.github.esiegman.blit
+# The Sdk, not the Platform, is what it runs on: its compilers, gdb, git and
+# Python are the ones blit finds inside the sandbox.
+runtime: org.freedesktop.Sdk
+runtime-version: '26.08'
+sdk: org.freedesktop.Sdk
+command: blit
+finish-args:
+  # The window: Wayland, or X11 where there is none; the GPU, and the serial
+  # ports, probes and boards on USB.
+  - --socket=wayland
+  - --socket=fallback-x11
+  - --share=ipc
+  - --device=all
+  # Remote machines, updates to grammars, language servers.
+  - --share=network
+  - --socket=ssh-auth
+  # The projects, wherever they are.
+  - --filesystem=host
+  # Debugging and profiling (ptrace, perf).
+  - --allow=devel
+  # The secrets blit keeps, and programs of the system outside the sandbox
+  # when asked for (flatpak-spawn --host).
+  - --talk-name=org.freedesktop.secrets
+  - --talk-name=org.freedesktop.Flatpak
+rename-desktop-file: blit.desktop
+rename-icon: blit
+build-options:
+  strip: false
+  no-debuginfo: true
+modules:
+  - name: blit
+    buildsystem: simple
+    build-commands:
+      - cp -a bin lib share /app/
+    sources:
+      - type: dir
+        path: tree

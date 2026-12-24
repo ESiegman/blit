@@ -15,8 +15,8 @@ name: nightly
 #   the nights before grew (kept as an artifact of the run, not in the
 #   cache the builds churn); an input that crashes one is kept with the run.
 # - release: the configuration that ships, Release with link-time
-#   optimization, built as the release builds it (packaging/linux/build.sh
-#   in AlmaLinux 9) and started on the systems the release names; and a
+#   optimization, built and packaged as the release does it, for x86-64 and
+#   ARM64 (linux.yml), and started on the systems the release names; and a
 #   build with the same optimization and the tests' hooks (BLIT_LTO with
 #   BLIT_OPTIMIZE_DEBUG), the pixel suites run against it, where GCC's LTO
 #   miscompiles have shown before.
@@ -227,46 +227,16 @@ jobs:
             build-fuzz-out/*.log
           if-no-files-found: ignore
 
-  # The release's own build (Release, link-time optimized, AlmaLinux 9's GCC
-  # 16, SDL3 from its sources), as packaging/linux/build.sh makes it for a
-  # tag, then started on the systems the release says it runs on.
+  # The release's own build for Linux (Release, link-time optimized,
+  # AlmaLinux 9's GCC 16, SDL3 from its sources) for x86-64 and ARM64, and
+  # its packages, as linux.yml makes them for a tag, then installed and
+  # started on the systems the release says it runs on.
   release-linux:
     if: github.event.schedule != '41 9 * * 0'
-    runs-on: ubuntu-latest
-    container: almalinux:9
-    timeout-minutes: 90
-    steps:
-      - name: Git, for the checkout
-        run: dnf -q -y install git
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
-      - name: Build and package (as a release)
-        env:
-          APPIMAGE_EXTRACT_AND_RUN: '1'
-        run: packaging/linux/build.sh 0.0.0-nightly
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
-        with:
-          name: nightly-linux
-          path: out/
-          retention-days: 3
-
-  release-portable:
-    needs: release-linux
-    runs-on: ubuntu-latest
-    strategy:
-      fail-fast: false
-      matrix:
-        image: ['ubuntu:22.04', 'ubuntu:24.04', 'debian:12', 'fedora:latest', 'rockylinux:9', 'archlinux:latest']
-    container: ${{ matrix.image }}
-    name: release on ${{ matrix.image }}
-    steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
-      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
-        with:
-          name: nightly-linux
-          path: files
-      - uses: ./.github/actions/portable
-        with:
-          files: files
+    uses: ./.github/workflows/linux.yml
+    with:
+      version: 0.0.0-nightly
+      retention-days: 3
 
   # Release's optimization with the tests' hooks: BLIT_OPTIMIZE_DEBUG (Release's
   # flags) with BLIT_LTO on, so the suites can drive it; the ones that check
@@ -373,7 +343,7 @@ jobs:
   # A scheduled night that ended red: an issue that says so (one stays open,
   # labelled nightly, and each red night after adds to it), so it is seen.
   report:
-    needs: [sanitize-build, sanitize, threads, fuzz, speed, release-linux, release-portable, lto]
+    needs: [sanitize-build, sanitize, threads, fuzz, speed, release-linux, lto]
     if: ${{ always() && github.event_name == 'schedule' && contains(needs.*.result, 'failure') }}
     runs-on: ubuntu-latest
     permissions:

@@ -80,6 +80,7 @@ if(NOT WIN32)
   target_sources(blit_core PRIVATE
     filetx.cpp
     fsio.cpp
+    package.cpp
     history.cpp
     openmp.cpp
     profile.cpp

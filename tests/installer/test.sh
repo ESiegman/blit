@@ -37,6 +37,7 @@ check() {
 yes_no() { if eval "$1"; then echo yes; else echo no; fi; }
 
 os=$(uname -s)
+case "$(uname -m)" in aarch64 | arm64) cpu=aarch64 ;; *) cpu=x86_64 ;; esac
 export HOME="$t/home"
 unset XDG_DATA_HOME XDG_CONFIG_HOME XDG_CACHE_HOME
 mkdir -p "$HOME"
@@ -66,11 +67,11 @@ release() {
             (cd "$rel/stage" && ditto -c -k --keepParent blit.app "$rel/$asset")
         fi
     else
-        asset=blit-$v-linux-x86_64.tar.gz
+        asset=blit-$v-linux-$cpu.tar.gz
         if [ -n "${BLIT_ASSET:-}" ]; then
             cp "$BLIT_ASSET" "$rel/$asset"
         else
-            d=$rel/stage/blit-$v-linux-x86_64
+            d=$rel/stage/blit-$v-linux-$cpu
             mkdir -p "$d/bin" "$d/lib" "$d/share/applications" "$d/share/blit" "$d/share/icons/hicolor/256x256/apps" "$d/share/icons/hicolor/512x512/apps"
             printf '#!/bin/sh\necho "blit %s"\n' "$v" >"$d/bin/blit"
             chmod 755 "$d/bin/blit"
@@ -78,7 +79,7 @@ release() {
             echo png >"$d/share/icons/hicolor/256x256/apps/blit.png"
             echo png >"$d/share/icons/hicolor/512x512/apps/blit.png"
             cp "$script" "$d/share/blit/install.sh"
-            tar -czf "$rel/$asset" -C "$rel/stage" "blit-$v-linux-x86_64"
+            tar -czf "$rel/$asset" -C "$rel/stage" "blit-$v-linux-$cpu"
         fi
     fi
     printf '%s  %s\n' "$(sum "$rel/$asset")" "$asset" >"$rel/$asset.sha256"
@@ -218,6 +219,17 @@ check "purged: blit gone" "$(yes_no "[ -e '$home_of' ]")" no
 check "purged: the settings gone" "$(yes_no "[ -e '$HOME/.config/blit' ]")" no
 check "purged: the data gone" "$(yes_no "[ -e '$HOME/.local/share/blit' ]")" no
 check "purged: the cache gone" "$(yes_no "[ -e '$cache' ]")" no
+
+# The copy inside a package (packaging/linux/package.sh): what the package
+# manager put there is left to it, and its command said.
+if [ "$os" != Darwin ]; then
+    mkdir -p "$t/pkg/share/blit"
+    cp "$script" "$t/pkg/share/blit/install.sh"
+    printf 'kind=deb\ncommand=blit\nremove=sudo apt remove blit\n' >"$t/pkg/share/blit/package"
+    "$shell" "$t/pkg/share/blit/install.sh" --uninstall >"$t/out" 2>&1
+    check "in a package: its own command said" "$(grep -c 'came in a package (deb): sudo apt remove blit takes it out' "$t/out")" 1
+    check "in a package: left there" "$(yes_no "[ -f '$t/pkg/share/blit/install.sh' ]")" yes
+fi
 
 # Installed by hand (no list): found where the installer puts it.
 if [ "$os" != Darwin ]; then

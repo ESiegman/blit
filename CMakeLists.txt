@@ -87,6 +87,12 @@ else()
   set(BLIT_DEV OFF)
 endif()
 
+# char is signed on x86 and on Apple's ARM, where blit is tested, and not on
+# ARM Linux, where a byte compared with -1 or 0 would come out otherwise.
+if(NOT APPLE AND CMAKE_SYSTEM_PROCESSOR MATCHES "arm64|aarch64")
+  add_compile_options(-fsigned-char)
+endif()
+
 # The compiler's warnings (cmake/warnings.cmake) and the self-checking
 # builds: ASan/UBSan, TSan, coverage (cmake/sanitizers.cmake).
 include(cmake/warnings.cmake)
@@ -836,6 +842,10 @@ if(BLIT_DEV)
   add_executable(blit_bookmarks_test tests/bookmarks_test.cpp src/editor/bookmarks.cpp)
   target_link_libraries(blit_bookmarks_test PRIVATE blit_core)
   add_test(NAME bookmarkplaces COMMAND blit_bookmarks_test)
+  # What packaging/linux wrote of the package a blit came in, read (tests/package_test.cpp).
+  add_executable(blit_package_test tests/package_test.cpp)
+  target_link_libraries(blit_package_test PRIVATE blit_core)
+  add_test(NAME package COMMAND blit_package_test)
   # What "Pipe the selection to…" reads from a selection (tests/selpipe_test.cpp).
   add_executable(blit_selpipe_test tests/selpipe_test.cpp src/editor/selpipe.cpp)
   target_link_libraries(blit_selpipe_test PRIVATE blit_core)
