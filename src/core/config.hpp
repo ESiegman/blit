@@ -398,6 +398,7 @@ struct Config {
     std::string python_pytest_args;   // more words for pytest, each run of the Tests tab's (-x, -k EXPR, -p PLUGIN, --maxfail=2...)
     bool python_strip_outputs = false;  // a notebook saved without its cells' outputs and counts (they stay in the view until it is opened again)
     std::vector<std::string> compiler_builds;  // builds of a compiler kept away from its source, for its definition files' generated code (compdefs.hpp) and its test suites in the Tests tab (lit's, DejaGnu's): each setting's added (a relative one the open folder's)
+    std::vector<std::string> check_rules;  // folders (or files) of rules shared between projects, for "Check the code against its rules" (rulecheck.hpp): each setting's added
     std::vector<std::string> docs_hosts;  // more hosts whose pages open in the Docs tab (appdocs.cpp has the built-in ones)
     std::string docs_packs;  // the index of CMSIS-Packs (apppacks.cpp): empty, Arm's (www.keil.com/pack/index.pidx)
     std::vector<std::string> docs_pdfs;  // the document library's folders (doclib.hpp): each setting's added (a relative one the working folder's)
