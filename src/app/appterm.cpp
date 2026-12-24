@@ -27,6 +27,7 @@
 #include "apppython.hpp"
 #include "apptcl.hpp"
 #include "appforward.hpp"
+#include "appkept.hpp"
 #include "builds.hpp"
 #include "buildscan.hpp"
 #include "build.hpp"
@@ -40,6 +41,7 @@
 #include "remote.hpp"
 #include "render.hpp"
 #include "serialtab.hpp"
+#include "termkeep.hpp"
 #include "termtabs.hpp"
 #include "tokens.hpp"
 #include "vim.hpp"
@@ -72,10 +74,13 @@ const std::vector<std::string>& known_tool_dirs() {
     return dirs;
 }
 
+// How long a kept terminal may be idle, in seconds (0: for ever).
+u64 keep_idle_s(const Config& c) { return c.term_keep_idle > 0 ? std::max<u64>(static_cast<u64>(c.term_keep_idle * 3600), 1) : 0; }
+
 }  // namespace
 
 u64 App::term_open(const std::string& dir_given, const std::string& command, const std::string& title, std::string_view hint, bool console,
-                   std::shared_ptr<const BuildMatchers> matchers, const CrashOptions* crash) {
+                   std::shared_ptr<const BuildMatchers> matchers, const CrashOptions* crash, bool outlives) {
     const std::string* root = panel_root();
     TermTabs::Start s;
     s.dir = !dir_given.empty() ? dir_given : root ? *root : default_workdir();
@@ -87,6 +92,9 @@ u64 App::term_open(const std::string& dir_given, const std::string& command, con
     s.crash = crash;
     s.integrate = cfg_.term_integration;
     s.shell_dir = cache_dir() + "/shell";
+    s.outlives = outlives && !console && cfg_.term_keep && terms_keep();  // (the Python console's program is this blit's to talk to)
+    s.root = session_folder();
+    s.idle_s = keep_idle_s(cfg_);
     s.env = command.empty() && !console ? terms().env(s.dir) : project_env(s.dir, 0).vars;  // (as it has come: asked now if it has not been, for the next)
     if (!command.empty() && !is_remote(s.dir)) s.path_after = known_tool_dirs();  // (a task's, a run's: the programs blit finds by itself found by it too)
     if (!command.empty() && !console && !is_remote(s.dir)) s.secret_env = token_env(command);  // (wokwi-cli's, gh's token from the keychain: tokens.hpp)
@@ -240,6 +248,10 @@ void App::term_sync() {
                 if (n.found_new) builds().build_crashes(d.id, d.title, std::move(n.found));
                 serial_mon().plot_news(d);
                 continue;
+            }
+            if (TermTabs::joined(v)) {  // (one left running, joined: a task's run no longer, its problems are its tab's own)
+                if (n.found_new || !n.found.empty()) builds().build_crashes(d.id, d.title, std::move(n.found));
+                n.results.clear(), n.outcome.reset(), n.progress.reset(), n.steps.reset();
             }
             if (!n.found.empty()) build_found(d.id, std::move(n.found));
             if (!n.results.empty() || n.outcome) build_outcome(d.id, std::move(n.results), n.outcome ? &*n.outcome : nullptr);
@@ -960,15 +972,54 @@ void App::term_send_text(const std::string& text) {
     dirty_ = true;
 }
 
-// A session's terminals: a shell in each folder (one gone: the project's),
-// in the split along the bottom, the keyboard left where it is.
-void App::term_restore(const std::vector<std::string>& dirs) {
+// ---------------------------------------------------------------- terminals that outlive blit
+
+bool App::terms_keep() const { return !opt_.clean && !opt_.notes && (win_ || std::getenv("BLIT_TERM_KEEP")); }
+
+u64 App::term_join(const KeptInfo& k, bool focus) {
+    TermTabs::Start s;
+    s.matchers = script_matchers({});
+    const CrashOptions crash = crash_decode().options(nullptr, k.command);
+    s.crash = &crash;
+    return term_put_monitor(terms().tabs().open_kept(k, s), k.command.empty() ? "Terminal" : k.title, focus);
+}
+
+void App::terms_belong() {
+    for (Doc* d : terms().all()) TermTabs::kept_belongs(*d->term, session_folder(), keep_idle_s(cfg_));
+}
+
+// (A shell at its prompt that no folder brings back is not left to idle.)
+void App::terms_stay() {
+    if (!cfg_.term_keep) return;
+    const bool comes_back = cfg_.restore && !session_folder().empty();
+    std::string what;
+    for (Doc* d : terms().all())
+        if (comes_back || TermTabs::busy_with(*d->term, &what)) TermTabs::stay(*d->term);
+}
+
+// A session's terminals: those still running, joined; else a shell in each
+// folder (one gone: the project's); then what else was left running with
+// this folder open (a build). In the split along the bottom, the keyboard
+// left where it is.
+void App::term_restore(const std::vector<std::string>& dirs, const std::vector<std::string>* ids, bool shells) {
+    std::vector<KeptInfo> left;
+    if (ids && terms_keep()) {
+        left = kept_list();
+        std::erase_if(left, [&](const KeptInfo& k) { return k.joined || k.root != session_folder(); });
+    }
+    if (left.empty() && (dirs.empty() || !shells)) return;
     Pane* const from = pane_;
     const std::string* root = panel_root();
-    for (const std::string& dir : dirs) {
-        const std::string at = is_remote(dir) || fs_kind(dir) == 2 ? dir : root ? *root : default_workdir();
-        TermDock::enter(*this, true, at);
+    for (size_t i = 0; i < dirs.size(); ++i) {
+        if (const auto k = std::ranges::find(left, ids && i < ids->size() ? (*ids)[i] : std::string(), &KeptInfo::id); k != left.end()) {
+            term_join(*k, false);
+            left.erase(k);
+        } else if (shells) {
+            const std::string& dir = dirs[i];
+            TermDock::enter(*this, true, is_remote(dir) || fs_kind(dir) == 2 ? dir : root ? *root : default_workdir());
+        }
     }
+    for (const KeptInfo& k : left) term_join(k, false);
     if (std::ranges::any_of(panes_, [&](const std::unique_ptr<Pane>& p) { return p.get() == from; })) focus_pane(from);
     dirty_ = true;
 }
@@ -1015,7 +1066,7 @@ u64 App::term_docked(const std::string& dir, const std::string& command, const s
     Pane* into = dock_show(editing);
     if (!into) into = editing;  // (no room for another split)
     pane_ = into;
-    const u64 id = term_open(dir, command, title);
+    const u64 id = term_open(dir, command, title, {}, false, {}, nullptr, false);  // (what started it, a debugger, goes with blit: so does it)
     bool editing_still = false;
     for (const std::unique_ptr<Pane>& p : panes_) editing_still |= p.get() == editing;
     focus_pane(editing_still ? editing : panes_.front().get());
@@ -1030,6 +1081,7 @@ BLIT_COMMANDS(Terminals, 1000) {
     cmds.own("New terminal on this machine", {}, [this] { term_new_here(); });
     cmds.own("Open the Python console", {}, [this] { py_console(true); });
     cmds.own("Send the lines to the Python console", {}, [this] { py_send_lines(); });
+    cmds.own("Show the kept terminals", {}, [this] { kept_terms().open(); });
     cmds.own("Open the terminal's lines as text", {}, [this] { terms().lines_tab(); });
     cmds.own("Read the terminal's report as problems", {}, [this] { terms().report_problems(); });
     cmds.own("Follow the file as it grows", {}, [this] { term_follow(); });

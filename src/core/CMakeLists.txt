@@ -90,7 +90,9 @@ if(NOT WIN32)
     blitstate.cpp
     runfeed.cpp
     statedb.cpp
+    keptoutput.cpp
     term.cpp
+    termkeep.cpp
     topology.cpp
     unsaved.cpp
   )

@@ -111,6 +111,7 @@
 #include "appnotes.hpp"
 #include "apphexdiff.hpp"
 #include "appforward.hpp"
+#include "appkept.hpp"
 #include "appflashdump.hpp"
 #include "appflashwear.hpp"
 #include "appfloorplan.hpp"
@@ -2923,6 +2924,8 @@ void App::run_script_items(std::string_view& rest, bool inside) {
             std::string said;
             for (const PrintedPort& p : blit::ports_printed(arg)) said += (said.empty() ? "" : " | ") + std::to_string(p.port) + (p.url.empty() ? "" : " " + p.url);
             std::fprintf(stderr, "%s\n", said.empty() ? "none" : said.c_str());
+        } else if (verb == "keptwait") {  // the list of kept terminals as last asked for (10 s at most)
+            settle_until([&] { return kept_terms().settled(); }, 10'000);
         } else if (verb == "forwarddump") {  // each port reached here: its address, what it reaches, and its connections now (what went wrong with one said first)
             forwards().forward_sync();
             std::fprintf(stderr, "%s\n", forwards().forward_dump().c_str());
