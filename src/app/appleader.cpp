@@ -165,6 +165,14 @@ std::vector<Leaf> leader_tree() {
     cmd("f=", "line ends all CRLF", "Make the line ends CRLF");
     cmd("f.", "scratch tab", "New scratch tab");
     cmd("fd", "diff with disk", "Compare with disk");
+    group("f'", "recovered text");
+    cmd("f'r", "review it", "Review the recovered text");
+    cmd("f'y", "accept this change", "Accept this recovered change");
+    cmd("f'n", "discard this change", "Discard this recovered change");
+    cmd("f'a", "accept every change", "Accept every recovered change");
+    cmd("f'd", "discard every change", "Discard every recovered change");
+    cmd("f'u", "undo the last", "Undo the last recovered change");
+    cmd("f'b", "bring back discarded\xE2\x80\xA6", "Bring back discarded text\xE2\x80\xA6");
     cmd("fZ", "refresh script's document", "Refresh the document a script provides");
     cmd("fe", "edit folder (dired)", "Edit the folder as text");
     cmd("fc", "init.lua", "Open init.lua");

@@ -75,7 +75,6 @@ private:
     bool here(bool say);
     void make(std::vector<Step> steps, bool undoing);
     void lay(i64 line);
-    i64 next_asked(size_t row) const;
     BufferAccess& docs_;
     PanelHost& panels_;
     TaskRunner& tasks_;
@@ -83,8 +82,8 @@ private:
     Workspace& workspace_;
     SessionAccess& session_;
     std::vector<GoldenFile> files_;
-    std::vector<GoldenRow> rows_;
-    std::vector<GoldenButton> buttons_;
+    std::vector<PickRow> rows_;
+    std::vector<PickButton> buttons_;
     std::vector<std::vector<Was>> done_;
     u64 page_ = 0;
     u32 reading_ = 0;
