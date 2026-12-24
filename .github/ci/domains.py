@@ -133,11 +133,10 @@ DOMAINS = {
     # stream, the shell's integration.
     "terminal": "termtabs termblocks shellint streamtab serialtab linktab appterm.hpp appterms",
     "embedded": """provlog packet packetlink packetrun bustiming apppackets appbustiming can cankcd canbits canreplay j1939 ble blehelper cbor smp smpsession flashwear flashwearlfs flashwearesp flashweardraw appdeviceupdate appflashwear appflashdump dumpplace usbdesc espparts ulp mcuboot secboot trustzone irqshare
-        energy memmap memmapdraw memmapld flashlayout flashparts flashfind regionuse handoff handoffxsa handofflitex softcore softproj psinit apphandoff lfs fsimage kicad kicadpcb kicadlink boardsketch signalchain fwpins spice wokwi fwlibs misra appactions appble appcan appcanreplay appemb appesp
+        energy memmap memmapdraw memmapld flashlayout flashparts flashfind regionuse handoff handoffxsa handofflitex softcore softproj psinit apphandoff lfs fsimage kicad kicadpcb kicadlink boardsketch signalchain fwpins spice wokwi fwlibs appactions appble appcan appcanreplay appemb appesp
         appfirmware appflash appflashlayout appfsimage appfwimage appfwlibs appioc appirqshare appitrace appkconfig appkicad appkicadprobe
-        devicetree dtpins dtpinrules dtfind dtschematic dtview appdevicetree
-        applfs appmcuboot appmemmap appmisra apppacks apppins apppio appppk2 appprobe appbram appchip appregs apprtos apprtt appscpi apposcilloscope apprails
-        appsecboot appserial appspice appsysview apptrustzone appulp appusbdesc appdevices appfarm apphwscripts appwokwi appcapture
+        devicetree dtpins dtpinrules dtfind dtschematic dtview appdevicetree applfs appmcuboot appmemmap apppacks apppins apppio appppk2 appprobe appbram appchip appregs apprtos apprtt appscpi apposcilloscope apprails appsecboot appserial appspice appsysview apptrustzone appulp appusbdesc appdevices appfarm apphwscripts appwokwi appcapture
+        
         appprov appstreamhealth""",
     "debug": """valgrind langdebug debugtext coredumps debugformat debugger viewtext vecregs logpoints lockorder dap crash hungstacks heaptrace bitfields bundle bundleclean bundledap bundlemake stoprecord stopjson
         appbundle appdebug appdebugdata appdebugview appcrash appblitcrash appheaptrace appstack appqemu applibfuzz libfuzz
@@ -179,6 +178,9 @@ DOMAINS = {
     "setup": "project libraries install appinstall appproj appprojects appprojbox",
     # The files a compiler is generated from (TableGen, GCC's .md): their
     # definitions, the code made of them, and what an entry expands to.
+    # Code checked against rules: MISRA C, CERT C and C++, and rule files of
+    # the project's own (semgrep's, ast-grep's), and what it waives.
+    "rules": "misra appmisra rulecheck rulewaive certrules apprulecheck",
     "compilers": "compdefs compdefs_tablegen compdefs_gccmd compdefsask appcompdefs",
     # The Build tab and the runs of tasks (builds.cpp), and C and C++'s,
     # CMake's and the compilers' features.
@@ -202,7 +204,7 @@ DOMAINS = {
 # rests on; "ui" and "iface" are under them all.
 LOGIC_USES = {
     "data": "", "git": "", "ir": "git", "traces": "data", "build": "", "devices": "data build", "binary": "data devices", "embedded": "data build devices",
-    "compilers": "", "gpu": "data build ir", "perf": "data build gpu", "python": "", "debug": "git build devices gpu python",
+    "compilers": "", "rules": "", "gpu": "data build ir", "perf": "data build gpu", "python": "", "debug": "git build devices gpu python",
     "notebook": "data build", "matlab": "data", "tests": "git build", "fpga": "data build tests devices git",
     "remote": "devices fpga", "terminal": "traces build devices matlab remote git", "forge": "", "docs": "", "notes": "data",
     "pages": "data notes", "views": "data gpu", "setup": "matlab fpga", "runs": "build devices fpga terminal",
@@ -213,7 +215,7 @@ FEATURE_USES = {
     "embedded": "python binary", "views": "python", "fpga": "embedded", "debug": "python embedded views", "perf": "python", "matlab": "",
     "notebook": "python matlab", "tests": "python fpga matlab", "forge": "", "git": "forge",
     "notes": "", "docs": "python notebook git notes", "pages": "docs notes", "remote": "views", "setup": "python", "runs": "tests",
-    "compilers": "", "gpu": "runs", "lsp": "python embedded fpga notebook docs remote runs gpu", "editor": "python lsp",
+    "compilers": "", "rules": "", "gpu": "runs", "lsp": "python embedded fpga notebook docs remote runs gpu", "editor": "python lsp",
     "scripts": "debug tests docs remote editor",
 }
 INC = re.compile(r'^\s*#\s*include\s+"([^"]+)"', re.M)

@@ -1,0 +1,10 @@
+../include/ring.hpp:6:28: warning: field 'head' will be initialized after field 'slots' [clang-diagnostic-reorder-ctor]
+    6 |     explicit Ring(int n) : head(0), slots(n) {}
+      |                            ^~~~~~~  ~~~~~~~~
+      |                            slots(n) head(0)
+../src/ring.cpp:7:14: warning: catch handler catches by value; should catch by reference instead [cert-err09-cpp,cert-err61-cpp]
+    7 |     } catch (std::out_of_range e) {
+      |              ^
+../src/ring.cpp:10:1: warning: non-void function does not return a value in all control paths [clang-diagnostic-return-type]
+   10 | }
+      | ^

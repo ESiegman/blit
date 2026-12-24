@@ -213,6 +213,7 @@ class CompDefsFeature;
 class TodosFeature;
 class PyAsyncFeature;
 class MisraFeature;
+class RuleCheckFeature;
 class HdlPkgFeature;
 class UsbDescFeature;
 class SecretsFeature;
@@ -2151,6 +2152,7 @@ private:
     TodosFeature& todos();
     PyAsyncFeature& pyasync();
     MisraFeature& misra();
+    RuleCheckFeature& rule_checks();
     HdlPkgFeature& hdl_pkg();
     UsbDescFeature& usb_desc();
     SecretsFeature& secrets();

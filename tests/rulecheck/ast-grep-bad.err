@@ -1,0 +1,12 @@
+Error: Cannot parse rule /c/ast-grep/rules/3-x.yml
+Help: The file is not a valid ast-grep rule. Please refer to doc and fix the error.
+See also: https://ast-grep.github.io/guide/rule-config.html
+
+✖ Caused by
+╰▻ Fail to parse yaml as RuleConfig
+╰▻ error: line 1 column 1: expected mapping start
+ --> <input>:1:1
+  |
+1 | bad
+  | ^ expected mapping start
+

@@ -29,6 +29,7 @@
 #include "applsp.hpp"
 #include "appmca.hpp"
 #include "appmisra.hpp"
+#include "apprulecheck.hpp"
 #include "apprefactor.hpp"
 #include "apptodos.hpp"
 
@@ -152,6 +153,10 @@ BLIT_COMMANDS(Cpp, 710) {
     cmds.own("Run the static analyzer on the project", {}, [this] { assembly().analyze(true); });
     cmds.own("Read the optimisation remarks\xE2\x80\xA6", {}, [this] { cpp_depth().remarks_pick(); });
     cmds.own("Check the code against MISRA C (cppcheck)", {}, [this] { misra().check(); });
+    cmds.own("Check the code against its rules (semgrep, ast-grep)", {}, [this] { rule_checks().check_rules(); });
+    cmds.own("Check the code against CERT C and C++", {}, [this] { rule_checks().check_cert(true); });
+    cmds.own("Check this file against CERT C and C++", {}, [this] { rule_checks().check_cert(false); });
+    cmds.own("Waive the rule's finding\xE2\x80\xA6", {}, [this] { rule_checks().waive(); });
     cmds.own("Read the build's times\xE2\x80\xA6", {}, [this] { cpp_depth().build_times_pick(); });
     cmds.own("Find what makes the build slow", {}, [this] { slow_builds().show(); });
     cmds.own("Capture with Tracy\xE2\x80\xA6", {}, [this] { cpp_depth().tracy_capture_ask(); });
