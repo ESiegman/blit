@@ -598,6 +598,14 @@ struct App::Lent final : AppCore {
     void choose(const std::string& prompt, std::vector<std::string> items, std::function<void(int)> chosen, const std::string& typed) override {
         app.find_choose_item(prompt, std::move(items), std::move(chosen), typed);
     }
+    void choose_some(const std::string& prompt, std::vector<std::string> items, std::function<void(const std::vector<int>&)> chosen) override {
+        app.find_choose_item(prompt, std::move(items), [chosen](int i) {
+            if (i >= 0) chosen({i});
+        });
+        app.find_on_mark([chosen](std::vector<int> marked) {
+            if (!marked.empty()) chosen(marked);
+        });
+    }
     void choose_typed(std::function<void(const std::string&)> typed) override { app.find_take_typed(std::move(typed)); }
     void ask(const std::string& prompt, const std::string& typed, std::function<void(const std::string&)> answered, AskKeep keep) override {
         app.find_choose(App::kFindInput, prompt, typed, std::move(answered), false, keep);
@@ -1226,6 +1234,7 @@ struct App::Lent final : AppCore {
         app.pane_ = keep;
         return d;
     }
+    bool trace_span_go(u64 tab, u32 span) override { return app.profiling().trace_span_go(tab, span); }
     void line_shown_beside(u64 id, u64 line) override {
         for (const std::unique_ptr<Pane>& p : app.panes_) {
             if (!p->doc || p->doc->id != id || p.get() == app.pane_) continue;

@@ -705,6 +705,7 @@ the editor (blit), but App: the engines, models and views its features use, the 
 - `tokens.cpp, tokens.hpp`: The tokens of the services blit's tools sign in to (GitHub's for gh, GitLab's for glab, Wokwi's for wokwi-cli), kept in the system's keychain (secret.hpp) un...
 - `toolchains.cpp, toolchains.hpp`: The toolchains this machine has, as blit --doctor and "Show the toolchains and PATH" (appdoctor.cpp) report them
 - `topdown.cpp, topdown.hpp`: Where a program's pipeline slots went, from `perf stat -j -M ...`
+- `tracecalls.cpp, tracecalls.hpp`: The calls between the parts of a program, out of a recorded trace, as a sequence diagram (apptrace.cpp asks for it, from the Trace tab)
 - `tracecsv.cpp`: rocprofv3's CSV output (--output-format csv) as a trace
 - `traceindex.cpp, traceindex.hpp`: A trace as the Trace tab shows it (docs/research/blit/native-gpu.md 2.2)
 - `traceperfetto.cpp`: A Perfetto trace into a TraceIndex (tracereaders.hpp)

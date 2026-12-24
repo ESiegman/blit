@@ -452,7 +452,7 @@ void DiagramViewFeature::footer(Doc& d) {
     std::vector<std::pair<std::string, std::string>> hints = v.page.keys;
     if (!v.placed.empty()) hints.push_back({"j k", "choose"});
     if (n && n->into >= 0) hints.push_back({"Enter", "into"});
-    if (n && n->into < 0 && !n->lines.empty()) hints.push_back({"Enter", "its lines"});
+    if (n && n->into < 0 && !n->lines.empty()) hints.push_back({"Enter", n->lines.front().span >= 0 ? "its call" : "its lines"});
     if (n && !n->file.empty()) hints.push_back({n->into >= 0 || !n->lines.empty() ? "s" : "Enter", "its source"});
     if (!v.back.empty() || (v.part < v.page.diagrams.size() && v.page.diagrams[v.part].up >= 0)) hints.push_back({"Backspace", "back"});
     if (v.page.diagrams.size() > 1) hints.push_back({"] [", "diagrams"});
@@ -473,6 +473,10 @@ void DiagramViewFeature::choose(Doc& d, int node, bool show) {
 // To the first of a node's lines, in their tab (false: it has none in an open one).
 bool DiagramViewFeature::to_lines(const DiagramNode& n) {
     for (const DiagramPlace& l : n.lines) {
+        if (l.span >= 0) {
+            if (perf_.trace_span_go(l.tab, static_cast<u32>(l.span))) return true;
+            continue;
+        }
         const Doc* const d = docs_.find_doc(l.tab);
         if (!d || !l.from || l.from > d->ed.buf.line_count()) continue;
         input_.jump_record();
@@ -587,6 +591,8 @@ bool DiagramViewFeature::key(const SDL_KeyboardEvent& k) {
                 return true;
             } else if (!n.file.empty()) {
                 if (!docs_.open_place(n.file, n.line, 0)) status_.notify("Could not open " + n.file, 1);
+            } else if (!n.lines.empty() && n.lines.front().span >= 0) {
+                status_.notify("The trace it is from is closed", 1);
             } else {
                 status_.notify("No source for " + (n.about.empty() ? n.id : n.about), 1);
             }
@@ -701,9 +707,10 @@ int DiagramViewFeature::line_at(const Doc& d, float px, float py) const {
 
 // ---------------------------------------------------------------- saved as a picture
 
-// "Save the diagram as a picture…": the diagram on show, whole, as a PNG
-// (two pixels to a point) or an SVG, by the name it is given; laid out and
-// written on a worker.
+// "Save the diagram as a picture or text…": the diagram on show, whole, as
+// a PNG (two pixels to a point) or an SVG, laid out and written on a worker;
+// or its Mermaid text, to edit: a file of its own (.mmd), or a fence at the
+// end of a Markdown file (.md); by the name it is given.
 void DiagramViewFeature::save() {
     const Doc* const d = docs_.front_doc();
     if (!d || !d->diagram) return status_.notify("No diagram tab in front (Preview beside the file opens a diagram file's)", 1);
@@ -720,12 +727,13 @@ void DiagramViewFeature::save() {
         start = workspace_.work_root() + "/" + name;
     }
     if (v.page.diagrams.size() > 1) start += "-" + std::to_string(v.part + 1);
-    status_.ask("Save the picture as (.png or .svg)", start + ".png", [this, id = d->id](const std::string& typed) {
+    status_.ask("Save the diagram as (.png, .svg, .mmd: its text, .md: its text at the end)", start + ".png", [this, id = d->id](const std::string& typed) {
         const Doc* const now = docs_.find_doc(id);
         if (typed.empty() || !now || !now->diagram) return;
         const DiagramView& view = *now->diagram;
         std::string path = full_path(typed);
         const bool svg = path.ends_with(".svg");
+        if (path.ends_with(".mmd") || path.ends_with(".md")) return save_text(path, view.page.diagrams[view.part].source);
         if (!svg && !path.ends_with(".png")) path += ".png";
         if (fs_kind(path) == 2) return status_.notify(path + " is a folder", 1);
         if (fs_kind(path) == 1 && !status_.confirm(leaf(path) + " is there: write over it?", "Write over it")) return;
@@ -763,6 +771,32 @@ void DiagramViewFeature::save() {
                 else status_.notify("Not saved: " + why, 1);
             };
         });
+    });
+}
+
+void DiagramViewFeature::save_text(const std::string& path, std::string source) {
+    if (source.empty() || sys_is_source(source) || memmap_source(source) || hls_schedule_source(source) || wavedrom_source(source))
+        return status_.notify("This diagram has no Mermaid text: save it as a picture (.png or .svg)", 1);
+    if (source.back() != '\n') source += '\n';
+    const bool markdown = path.ends_with(".md");
+    const int there = fs_kind(path);
+    if (there == 2) return status_.notify(path + " is a folder", 1);
+    if (there == 1) {
+        for (const Doc* d : docs_.open_docs())
+            if (!d->ed.path.empty() && full_path(d->ed.path) == path && d->ed.modified()) return status_.notify(leaf(path) + " has changes not saved: save it first", 1);
+        if (!status_.confirm(markdown ? "Add the diagram at the end of " + leaf(path) + "?" : leaf(path) + " is there: write over it?", markdown ? "Add it" : "Write over it")) return;
+    }
+    std::string text, why;
+    if (markdown) {
+        if (there == 1 && !fs_read_whole(path, &text, &why, 64u << 20, {})) return status_.notify("Not saved: " + why, 1);
+        if (!text.empty()) text += text.back() == '\n' ? "\n" : "\n\n";
+        text += "```mermaid\n" + source + "```\n";
+    } else {
+        text = std::move(source);
+    }
+    if (!fs_write(path, text, &why)) return status_.notify("Not saved: " + (why.empty() ? path + " could not be written" : why), 1);
+    status_.notify_act((there == 1 && markdown ? "Added to " : "Saved ") + leaf(path), 0, "Open", [this, path] {
+        if (!docs_.open_place(path, 1, 0)) status_.notify("Could not open " + path, 1);
     });
 }
 

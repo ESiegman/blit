@@ -7,7 +7,7 @@
 // block design's, a memory map's (appmemmap.hpp) or a system of blocks'
 // (appsyscanvas.hpp: edited there by its own keys) picture beside it,
 // painted again as it is edited, and any of them saved as a PNG or an SVG
-// (diagramsave.hpp). Keys:
+// (diagramsave.hpp) or as its text. Keys:
 // j k (Tab) choose a node, Enter goes into the diagram it holds or else to
 // its lines or its source (s: its source), Backspace back out, ] [ the
 // page's other diagrams, t its tables. The lines a chosen node has in tabs
@@ -56,7 +56,8 @@ public:
     // Graphviz file, a block design, a memory map), painted again as it is
     // edited; from that diagram tab, back to the file. The diagram's tab (0: none, or back).
     u64 beside();
-    // "Save the diagram as a picture…": the one on show, as a PNG or an SVG.
+    // "Save the diagram as a picture or text…": the one on show, as a PNG or
+    // an SVG, or its Mermaid text to edit (.mmd, or added to a .md).
     void save();
     u64 follows(std::string* node);  // the file's tab the front one follows (0: none), the node chosen in it
 
@@ -100,6 +101,7 @@ private:
     void paint(Doc& d);
     void choose(Doc& d, int node, bool show);
     void footer(Doc& d);
+    void save_text(const std::string& path, std::string source);
     bool to_lines(const DiagramNode& n);
     void to_part(Doc& d, size_t part, int chosen);
     void tables(Doc& d);
