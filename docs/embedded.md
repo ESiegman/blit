@@ -8,7 +8,7 @@ the Build tab, Flash programs it, and F5 debugs it on the chip. ESP-IDF,
 PlatformIO and the rest are used where the project has them. A missing
 tool is named, with an Install button.
 
-On this page: [ESP-IDF and PlatformIO](#esp-idf-and-platformio) · [Zephyr](#zephyr) · [The board: probe and port](#the-board-probe-and-port) · [Devices](#devices) · [Flashing the board](#flashing-the-board) · [Debugging the board](#debugging-the-board) · [The logic here, its hardware on the board](#the-logic-here-its-hardware-on-the-board) · [Where the bytes are](#where-the-bytes-are) · [Linker scripts](#linker-scripts) · [A memory map drawn](#a-memory-map-drawn) · [Board actions](#board-actions) · [An ESP32's partition table and NVS](#an-esp32s-partition-table-and-nvs) · [Bench instruments (SCPI)](#bench-instruments-scpi) · [A USB device's descriptors](#a-usb-devices-descriptors) · [BLE devices](#ble-devices) · [Filesystem images](#filesystem-images) · [Flash wear](#flash-wear) · [Signed images and MCUboot's slots](#signed-images-and-mcuboots-slots) · [Device updates](#device-updates) · [Wokwi](#wokwi) · [Simulated boards](#simulated-boards) · [TrustZone's two images](#trustzones-two-images) · [Packets, timing and pinouts](#packets-timing-and-pinouts) · [A CAN bus](#a-can-bus) · [DMA buffers, caches and the MPU (STM32H7)](#dma-buffers-caches-and-the-mpu-stm32h7) · [Stack depth](#stack-depth) · [A register's number as its fields](#a-registers-number-as-its-fields) · [Which interrupts and tasks share which globals](#which-interrupts-and-tasks-share-which-globals) · [RTOS tasks and queues](#rtos-tasks-and-queues) · [RTOS timeline (SystemView)](#rtos-timeline-systemview) · [Firmware images](#firmware-images) · [Kconfig (ESP-IDF)](#kconfig-esp-idf) · [STM32CubeMX projects (.ioc)](#stm32cubemx-projects-ioc) · [Devicetree](#devicetree) · [Power traces (PPK2)](#power-traces-ppk2) · [One time cursor across tabs](#one-time-cursor-across-tabs) · [Crash dumps decoded](#crash-dumps-decoded) · [Core dumps from a board](#core-dumps-from-a-board) · [Crash dumps kept in flash](#crash-dumps-kept-in-flash) · [The serial monitor](#the-serial-monitor) · [RTT, semihosting and defmt](#rtt-semihosting-and-defmt) · [SWO: ITM text, exception trace, PC sampling](#swo-itm-text-exception-trace-pc-sampling) · [An instruction trace from the chip](#an-instruction-trace-from-the-chip)
+On this page: [ESP-IDF and PlatformIO](#esp-idf-and-platformio) · [Zephyr](#zephyr) · [The board: probe and port](#the-board-probe-and-port) · [Devices](#devices) · [Flashing the board](#flashing-the-board) · [Debugging the board](#debugging-the-board) · [The logic here, its hardware on the board](#the-logic-here-its-hardware-on-the-board) · [Where the bytes are](#where-the-bytes-are) · [Linker scripts](#linker-scripts) · [A memory map drawn](#a-memory-map-drawn) · [Board actions](#board-actions) · [An ESP32's partition table and NVS](#an-esp32s-partition-table-and-nvs) · [Bench instruments (SCPI)](#bench-instruments-scpi) · [A USB device's descriptors](#a-usb-devices-descriptors) · [BLE devices](#ble-devices) · [Filesystem images](#filesystem-images) · [Flash wear](#flash-wear) · [Signed images and MCUboot's slots](#signed-images-and-mcuboots-slots) · [Device updates](#device-updates) · [Wokwi](#wokwi) · [Simulated boards](#simulated-boards) · [TrustZone's two images](#trustzones-two-images) · [Packets, timing and pinouts](#packets-timing-and-pinouts) · [A CAN bus](#a-can-bus) · [DMA buffers, caches and the MPU (STM32H7)](#dma-buffers-caches-and-the-mpu-stm32h7) · [Stack depth](#stack-depth) · [A register's number as its fields](#a-registers-number-as-its-fields) · [Which interrupts and tasks share which globals](#which-interrupts-and-tasks-share-which-globals) · [RTOS tasks and queues](#rtos-tasks-and-queues) · [The heap as a map](#the-heap-as-a-map) · [RTOS timeline (SystemView)](#rtos-timeline-systemview) · [Firmware images](#firmware-images) · [Kconfig (ESP-IDF)](#kconfig-esp-idf) · [STM32CubeMX projects (.ioc)](#stm32cubemx-projects-ioc) · [Devicetree](#devicetree) · [Power traces (PPK2)](#power-traces-ppk2) · [One time cursor across tabs](#one-time-cursor-across-tabs) · [Crash dumps decoded](#crash-dumps-decoded) · [Core dumps from a board](#core-dumps-from-a-board) · [Crash dumps kept in flash](#crash-dumps-kept-in-flash) · [The serial monitor](#the-serial-monitor) · [RTT, semihosting and defmt](#rtt-semihosting-and-defmt) · [SWO: ITM text, exception trace, PC sampling](#swo-itm-text-exception-trace-pc-sampling) · [An instruction trace from the chip](#an-instruction-trace-from-the-chip)
 
 ## ESP-IDF and PlatformIO
 
@@ -3145,6 +3145,55 @@ has written and not yet flushed is seen late.
 
 **r** has nothing to do while the tab is live. At the next stop
 everything is read again.
+
+## The heap as a map
+
+"Show the board's heap as a map" (`\ d , h`) draws the heap of the board
+being debugged: each block its allocator has given out, and the holes
+between them, by address. Nothing is added to the firmware. blit reads the
+headers the allocator keeps in the memory itself, through the debugger at
+each stop, and while the board runs where [the live watch](#live-watch)
+can (OpenOCD 0.12 or newer, or QEMU), the core never halted.
+
+It knows these allocators, and shows each one the firmware has:
+
+| Allocator | |
+|---|---|
+| FreeRTOS | heap_1, heap_2, heap_4 and heap_5, with `configENABLE_HEAP_PROTECTOR` too |
+| newlib | its own malloc, and newlib-nano's |
+| picolibc | |
+| Zephyr | every `k_heap` and `sys_heap`, the system heap among them |
+| ESP-IDF | multi_heap, an arena for each region of memory it has |
+
+The map is read as [a program's](debug-and-profile.md#a-live-heap-map) is.
+**A leak** is red, and the tab says `Keeps growing: blocks of 128 B, +3.0 KB
+in 24 blocks over 12.0 s`. **A fragmented heap** is full of empty gaps, and the
+third line says how much free memory is in how many holes and how large the
+largest is. The keys are the same (`+ - 0`, `c`, `a`), and **r** reads it
+again at a stop.
+
+An allocator on a board does not keep who asked for a block. Blocks are
+grouped by their size, headers included, but for those the kernel's lists
+name: a FreeRTOS task's stack or control block (`blink's stack`), a queue. How
+long a block has been held is counted from when blit first saw it.
+
+A header that makes no sense ends the walk, and the tab says where in red:
+`the header at 0x200010c8 is no block's: written over, by the block before
+it as a rule`. While the board runs, a heap that changes under the read is
+read again, and the last whole one stays on show.
+
+- The firmware needs its symbols. The structures of FreeRTOS, Zephyr and
+  ESP-IDF need `-g` too; the C libraries' do not.
+- newlib-nano does not keep where its heap ends. blit looks for the variable
+  that `_sbrk` keeps it in (`__sbrk_heap_end` as STM32CubeMX writes it,
+  `heap_end`, `curbrk`); without one, the end is taken to be the first word
+  that is no block's, and the tab says so.
+- heap_5's regions are read from the firmware's array of `HeapRegion_t`. If
+  that is a local variable, what is held before a region's first free block
+  is not shown, and the tab says so.
+- ESP-IDF can be built to use the heap code in the chip's ROM
+  (`CONFIG_HEAP_TLSF_USE_ROM_IMPL`), whose structures gdb can't see. The tab
+  says so.
 
 ## RTOS timeline (SystemView)
 

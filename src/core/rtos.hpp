@@ -72,6 +72,8 @@ struct RtosLayout {
 // asked of `has`).
 bool rtos_in(const std::function<bool(std::string_view)>& has);
 
+// A Python script as one line gdb's console takes.
+std::string gdb_python_command(std::string_view script);
 // The gdb command (one line: Python) whose output RtosLayout::read takes.
 std::string rtos_layout_command();
 
@@ -82,6 +84,8 @@ public:
     static constexpr u64 kBlock = 64;
     // The bytes, if all are held (else false: those not asked for yet are wanted).
     bool read(u64 addr, u64 len, std::string* out);
+    // Whether they have all been asked for already (read, or found not to be readable).
+    bool held(u64 addr, u64 len) const;
     // What is wanted, as ranges (address, length) of at most 4 KB.
     std::vector<std::pair<u64, u64>> wanted() const;
     // `bytes` read from `addr` of `asked`: blocks past them could not be read.
@@ -187,10 +191,16 @@ private:
     std::deque<std::pair<u64, std::vector<u64>>> seen_;
 };
 
-// The kernel read while the board runs, `read` giving memory (false: why).
+// Memory read while the board runs (false: why).
+using RtosRead = std::function<bool(u64 addr, u32 len, std::string* bytes, std::string* why)>;
+// A walk over memory run until it wants nothing more, what it wants read
+// each time, `rounds` times at most. False (why) when nothing could be read.
+bool rtos_memory_pass(RtosMemory& memory, const RtosRead& read, int rounds, const std::function<void()>& walk, std::string* why);
+
+// The kernel read while the board runs.
 class RtosLive {
 public:
-    using Read = std::function<bool(u64 addr, u32 len, std::string* bytes, std::string* why)>;
+    using Read = RtosRead;
     explicit RtosLive(RtosLayout layout) : layout_(std::move(layout)) {}
     // Everything read once more; false (why) when nothing could be.
     bool pass(const Read& read, u64 ns, RtosView* view, std::string* why);

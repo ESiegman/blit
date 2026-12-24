@@ -64,8 +64,9 @@ uses = ["protocol", "agentcore", "base"]
 
 [[layer]]
 name = "alloc"
+# (heapshare.h, in C: the file it writes for blit to read)
 files = ["src/alloc/**"]
-uses = []
+uses = ["base"]
 
 [[layer]]
 name = "agentcore"

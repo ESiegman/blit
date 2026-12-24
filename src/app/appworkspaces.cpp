@@ -18,6 +18,7 @@
 #include "appcommands.hpp"
 #include "appdebug.hpp"
 #include "appdebugdata.hpp"
+#include "appheapmap.hpp"
 #include "debugger.hpp"
 #include "fsio.hpp"
 #include "overrides.hpp"
@@ -383,8 +384,9 @@ void App::layout_debug_follow() {
         if (pane_ && pane_ != dock_pane() && pane_->doc && !pane_->doc->ed.path.empty() && !debug().console_doc(*pane_->doc))
             path = pane_->doc->ed.path, at = pane_->doc->ed.cursor();
         // (And what the run left to be read stays on show: a plot of its log
-        // points, the order of its locks.)
+        // points, the order of its locks, the board's heap.)
         std::vector<u64> read = debug_data().on_show();
+        if (const u64 heap = heap_map().board_tab_on_show()) read.push_back(heap);
         const u64 docked = dock_pane() && dock_pane()->doc ? dock_pane()->doc->id : 0;
         layout_apply_text(std::exchange(layout_before_debug_, std::string()));
         if (!path.empty() && open_path(path.c_str()) && pane_->doc && !pane_->doc->loading) {

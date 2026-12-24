@@ -88,6 +88,7 @@
 #include "livewatch.hpp"
 #include "lockorder.hpp"
 #include "logpoints.hpp"
+#include "heaptarget.hpp"
 #include "rtos.hpp"
 #include "streamplot.hpp"
 #include "rtt.hpp"
@@ -4511,14 +4512,16 @@ void Debugger::debug_board_plan_of(bool attach, BuildTask* c, std::string* elf, 
     BoardStreams streams;  // (its RTT and semihosting, here: apprtt.cpp)
     if ((b.rtt || b.semihosting || b.swo) && !remote) streams = host_.rtt_streams(*c, *elf, board_preset(b), false);
     // (Live watch's second connection, where it has expressions, or the
-    // firmware an RTOS whose tasks are read through it: livewatch.hpp.)
-    auto has_rtos = [&] {
+    // firmware an RTOS whose tasks, or a heap that is read through it:
+    // livewatch.hpp.)
+    auto has_rtos_or_heap = [&] {
         std::string unread;
         const auto e = remote ? nullptr : Elf::read_file(*elf, &unread);
-        return e && rtos_in([&](std::string_view name) { return std::ranges::find(e->symbols(), name, &ElfSymbol::name) != e->symbols().end(); });
+        const auto has = [&](std::string_view name) { return std::ranges::find(e->symbols(), name, &ElfSymbol::name) != e->symbols().end(); };
+        return e && (rtos_in(has) || heap_in(has));
     };
     s_->live_why.clear();
-    if (!s_->live.empty() || s_->units_on || s_->regs_on.value_or(host_.registers()) || has_rtos()) {
+    if (!s_->live.empty() || s_->units_on || s_->regs_on.value_or(host_.registers()) || has_rtos_or_heap()) {
         if (remote) s_->live_why = "Live watch on another machine's board is not had yet";
         else board_live(&streams, board_preset(b), loopback_free_port, &s_->live_why);
     } else if (const std::string p = board_preset(b); !remote && p != "openocd" && p != "esp" && p != "qemu") {
