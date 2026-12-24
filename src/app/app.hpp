@@ -254,6 +254,7 @@ class TodosFeature;
 class PyAsyncFeature;
 class MisraFeature;
 class RuleCheckFeature;
+class MatlabCheckFeature;
 class HdlPkgFeature;
 class UsbDescFeature;
 class SecretsFeature;
@@ -2288,6 +2289,7 @@ private:
     EspFeature& esp();
     ContainerFeature& dev_container();
     MatlabToolsFeature& matlab_tools();
+    MatlabCheckFeature& matlab_checks();
     SyntaxDiffFeature& syntax_diff();
     LibFuzzFeature& libfuzz();
     CozFeature& coz();
