@@ -121,6 +121,7 @@
 #include "appioc.hpp"
 #include "appitrace.hpp"
 #include "appcontainers.hpp"
+#include "appthrowaway.hpp"
 #include "appslurm.hpp"
 #include "appgitlab.hpp"
 #include "appjson.hpp"
@@ -2329,6 +2330,10 @@ void App::run_script_items(std::string_view& rest, bool inside) {
             if (!settle_until([&] { return (container_tabs().dump().find(want) != std::string::npos) != gone; }, 10'000)) std::fprintf(stderr, "containerswait: %s %s\n", gone ? "still" : "no", want.c_str());
         } else if (verb == "containersdump") {  // the containers tab in front: each container (name, image, state, CPU and memory once asked), compose project and image
             std::fprintf(stderr, "%s\n", container_tabs().dump().c_str());
+        } else if (verb == "throwawaywait") {  // throwawaywait:TEXT, until throwawaydump would have TEXT in it (30 s at most)
+            if (!settle_until([&] { return throwaways().dump().find(arg) != std::string::npos; }, 30'000)) std::fprintf(stderr, "throwawaywait: %s not seen\n", arg.c_str());
+        } else if (verb == "throwawaydump") {  // the throwaway containers there are: each its name and image
+            std::fprintf(stderr, "%s\n", throwaways().dump().c_str());
         } else if (verb == "machinewait") {  // machinewait:N, until the Machine tab in front has looked N times, or failed (15 s at most); machinewait:+N, N more times than now
             machine().wait(std::strtoull(arg.c_str() + (arg.starts_with('+') ? 1 : 0), nullptr, 10), arg.starts_with('+'));
         } else if (verb == "machinedump") {  // the Machine tab in front, in figures; machinedump:go:PID puts its cursor on that process, machinedump:top on its first line; machinedump:killed, the last K; machinedump:relaunched, the last R; machinedump:holders, who holds what was asked

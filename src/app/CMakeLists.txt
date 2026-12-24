@@ -61,6 +61,7 @@ add_executable(blit
   appconfigsync.cpp
   appcontainer.cpp
   appcontainers.cpp
+  appthrowaway.cpp
   appcore.cpp
   appcmdbench.cpp
   appcoz.cpp

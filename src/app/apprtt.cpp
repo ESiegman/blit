@@ -49,6 +49,7 @@
 #include "flash.hpp"
 #include "forward.hpp"
 #include "fsio.hpp"
+#include "hops.hpp"
 #include "json.hpp"
 #include "linktab.hpp"
 #include "livewatch.hpp"
@@ -579,7 +580,7 @@ void RttFeature::make_ready(const BuildTask& c, const std::string& elf, const st
         std::snprintf(hex, sizeof hex, "%016llx", static_cast<unsigned long long>(h));
         const std::string copy = local_dir + "/far-" + hex + ".elf";
         if (fs_read_whole(elf, &bytes, &why, Elf::kMaxFile, stop) && fs_write(copy, bytes, &why)) f.local = copy;
-        else f.why = "Cannot read " + there + " on " + host + " for the board's RTT: " + why;
+        else f.why = "Cannot read " + there + " on " + hop_label(host) + " for the board's RTT: " + why;
         // Its streams: its files in the agent's cache there.
         const std::shared_ptr<Remote> r = remote_for(elf, &there, kRemoteWaitMs);
         const std::string home = r ? r->cache() : std::string();  // (blit's folder there)
@@ -590,7 +591,7 @@ void RttFeature::make_ready(const BuildTask& c, const std::string& elf, const st
         for (const char ch : name) file_name += (ch >= 'a' && ch <= 'z') || (ch >= 'A' && ch <= 'Z') || (ch >= '0' && ch <= '9') ? ch : '-';
         if (!home.empty()) {
             files = home + "/rtt";
-            if (!fs_mkdirs(remote_path(host, files), &why)) f.streams.notes.push_back("Cannot make " + files + " on " + host + ": " + why);
+            if (!fs_mkdirs(remote_path(host, files), &why)) f.streams.notes.push_back("Cannot make " + files + " on " + hop_label(host) + ": " + why);
             files += "/" + std::to_string(::getpid()) + "-" + file_name;
         }
         // (Its ports: free here, and taken to be free there too; a tool
@@ -599,14 +600,14 @@ void RttFeature::make_ready(const BuildTask& c, const std::string& elf, const st
         std::vector<StreamPlan> kept;
         for (StreamPlan& p : f.streams.tabs) {
             if (!p.file.empty() || p.listen) {
-                f.streams.notes.push_back(p.name + " on " + host + " is not reached from here: " + (p.listen ? "its tool connects out to this machine" : "its tool writes it to a file there"));
+                f.streams.notes.push_back(p.name + " on " + hop_label(host) + " is not reached from here: " + (p.listen ? "its tool connects out to this machine" : "its tool writes it to a file there"));
                 continue;
             }
             kept.push_back(std::move(p));
         }
         f.streams.tabs = std::move(kept);
         if (!f.streams.pyocd_config.empty() && !fs_write(remote_path(host, f.streams.pyocd_path), f.streams.pyocd_config, &why))
-            f.streams.notes.push_back("Cannot write " + f.streams.pyocd_path + " on " + host + " for pyOCD's RTT: " + why);
+            f.streams.notes.push_back("Cannot write " + f.streams.pyocd_path + " on " + hop_label(host) + " for pyOCD's RTT: " + why);
         if (!f.why.empty()) f.streams.notes.insert(f.streams.notes.begin(), f.why);
         {
             std::lock_guard lock(raw->mu);
@@ -760,8 +761,8 @@ void RttFeature::start(const BuildTask& rc, const std::string& elf, const std::s
     std::string why;
     if (far) {  // (there, through the agent: its errors read, its output too, so that it never waits to write)
         srv->conn = remote_for(root, &there, 0);
-        if (!srv->conn) return status_.notify("Cannot start " + tool + " on " + host + ": " + remote_error(root), 1);
-        if (!srv->conn->spawn({"/bin/sh", "-c", sh}, there, {}, &srv->rproc, &why)) return status_.notify("Cannot start " + tool + " on " + host + ": " + why, 1);
+        if (!srv->conn) return status_.notify("Cannot start " + tool + " on " + hop_label(host) + ": " + remote_error(root), 1);
+        if (!srv->conn->spawn({"/bin/sh", "-c", sh}, there, {}, &srv->rproc, &why)) return status_.notify("Cannot start " + tool + " on " + hop_label(host) + ": " + why, 1);
         RttServer* raw = srv.get();
         srv->reader = std::jthread([raw](std::stop_token stop) {
             char buf[4096];
@@ -791,7 +792,7 @@ void RttFeature::start(const BuildTask& rc, const std::string& elf, const std::s
         });
         u.servers.push_back(std::move(srv));
         serve(rc, elf, s);
-        status_.notify("RTT on " + c.name + "'s board through " + preset + " on " + host);
+        status_.notify("RTT on " + c.name + "'s board through " + preset + " on " + hop_label(host));
         return;
     }
     write_files(s);

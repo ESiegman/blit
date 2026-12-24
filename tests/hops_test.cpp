@@ -66,6 +66,22 @@ int main() {
     check("an agent held apart from the connection", words(hop_exec("slurm:7@login", "", {"x"}, true, {"hold", "it's"})),
           "/bin/sh|-c|( $(command -v setsid) \"${BLIT_SRUN:-srun}\" '--jobid=7' --overlap --unbuffered '--nodes=1' '--ntasks=1' '--cpu-bind=none' hold 'it'\\''s' </dev/null >/dev/null 2>&1 & ); "
           "exec \"${BLIT_SRUN:-srun}\" \"$@\"|sh|--jobid=7|--overlap|--unbuffered|--nodes=1|--ntasks=1|--cpu-bind=none|x");
+    check("distrobox enter", words(hop_exec("distrobox:dev", "", cmd, false)), "distrobox|enter|--no-tty|--name|dev|--|sh|-c|a b");
+    check("limactl shell, from its root", words(hop_exec("lima:default", "", cmd, false)), "limactl|shell|--workdir|/|default|sh|-c|a b");
+    check("orbctl run, as a user", words(hop_exec("orbstack:ubuntu", "me", cmd, false)), "orbctl|run|-m|ubuntu|-w|/|-u|me|--|sh|-c|a b");
+    check("nix develop: one of a flake's shells", words(hop_exec("nix:%2Fw%2Fa%20b%23ci", "", cmd, false)),
+          "nix|develop|--extra-experimental-features|nix-command flakes|/w/a b#ci|--command|sh|-c|a b");
+    check("a shell.nix, on another machine", words(hop_exec("nix:%2Fw%2Fshell.nix@box", "", {"x"}, true)),
+          "/bin/sh|-c|exec \"${BLIT_NIX:-nix}\" \"$@\"|sh|develop|--extra-experimental-features|nix-command flakes|--file|/w/shell.nix|--command|x");
+    check("a path as a name", hop_name("/w/a b@c#d%") + " " + hop_name_path(hop_name("/w/a b@c#d%")), "%2Fw%2Fa%20b%40c%23d%25 /w/a b@c#d%");
+    check("a file in a Nix shell", split("nix://%2Fw%2Fa%20b%23ci/w/x.c"), "nix:%2Fw%2Fa%20b%23ci /w/x.c on []");
+    check("as it is read", hop_label("nix:%2Fw%2Fa%20b%23ci") + " " + hop_label("nix:%2Fw%2Fapp%2Fshell.nix@box") + " " + hop_label("nix:%2F") + " " + hop_label("docker:dev@box") + " " + hop_label("box"),
+          "nix:a b#ci nix:app@box nix:/ docker:dev@box box");
+    const std::string one = hop_agent_folder("nix:%2Fa%2Fapp"), two = hop_agent_folder("nix:%2Fb%2Fapp");
+    check("an agent's folder where the home is the machine's", one.substr(0, one.rfind('-')) + (one == two ? " the same" : " another for another"), "~/.cache/blit/nix-app another for another");
+    check("the same one whatever machine reaches it", hop_agent_folder("distrobox:dev@box"), hop_agent_folder("distrobox:dev"));
+    check("and none for one with a home of its own", hop_agent_folder("lima:default") + hop_agent_folder("docker:dev"), "");
+    check("no single quote in what goes there (the shell)", std::string(kHopShell).find('\'') == std::string::npos ? "none" : "one", "none");
     check("a job's own folder for its agent, the same on each of its nodes", hop_job_folder("slurm:48211_3+n2@login"),
           "r=\"${BLIT_AGENT_RUN:-/tmp/blit-$(id -u)}-slurm-48211_3\"; export BLIT_AGENT_RUN=\"$r\"; ");
     check("with nothing of sh's in it", hop_job_folder("slurm:$(x)'\"@login").substr(0, 60), "r=\"${BLIT_AGENT_RUN:-/tmp/blit-$(id -u)}-slurm---x---\"; expo");

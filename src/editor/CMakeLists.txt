@@ -280,6 +280,8 @@ target_sources(blit PRIVATE
   itraceunit.cpp
   j1939.cpp
   jobnodes.cpp
+  localenvs.cpp
+  throwaway.cpp
   kernel.cpp
   kerneltable.cpp
   keyshow.cpp

@@ -1,10 +1,10 @@
 # Another machine, a container
 
-A folder on another machine (`ssh://`) in a container (`docker://`, `podman://`, `k8s://`) or on the node of a batch job (`slurm://`, `condor://`) opens as a project, with everything running there through a small agent blit copies over.
+A folder on another machine (`ssh://`), in a container (`docker://`, `podman://`, `k8s://`), in a local Linux environment (`distrobox://`, `lima://`, `orbstack://`, `nix://`) or on the node of a batch job (`slurm://`, `condor://`) opens as a project, with everything running there through a small agent blit copies over.
 
 On this page:
 
-- [Working on another machine](#working-on-another-machine): [Saved while the machine is away](#saved-while-the-machine-is-away) · [How far away it is](#how-far-away-it-is) · [Each machine's colour](#each-machines-colour) · [Room on its disk](#room-on-its-disk) · [The agent outlives the connection](#the-agent-outlives-the-connection) · [Through another machine](#through-another-machine) · [Ports on that machine](#ports-on-that-machine) · [The Ports tab](#the-ports-tab) · [Files a build sends back](#files-a-build-sends-back) · [A host's own settings](#a-hosts-own-settings) · [Passwords asked there](#passwords-asked-there) · [On a cluster's compute node](#on-a-clusters-compute-node) · [Batch jobs](#batch-jobs) · [An interactive allocation](#an-interactive-allocation) · [Dev containers](#dev-containers) · [Sharing a session](#sharing-a-session) · [Limits there](#limits-there)
+- [Working on another machine](#working-on-another-machine): [Saved while the machine is away](#saved-while-the-machine-is-away) · [How far away it is](#how-far-away-it-is) · [Each machine's colour](#each-machines-colour) · [Room on its disk](#room-on-its-disk) · [The agent outlives the connection](#the-agent-outlives-the-connection) · [Through another machine](#through-another-machine) · [Ports on that machine](#ports-on-that-machine) · [The Ports tab](#the-ports-tab) · [Files a build sends back](#files-a-build-sends-back) · [A host's own settings](#a-hosts-own-settings) · [Passwords asked there](#passwords-asked-there) · [On a cluster's compute node](#on-a-clusters-compute-node) · [Batch jobs](#batch-jobs) · [An interactive allocation](#an-interactive-allocation) · [Dev containers](#dev-containers) · [Local Linux environments](#local-linux-environments) · [A throwaway container](#a-throwaway-container) · [Sharing a session](#sharing-a-session) · [Limits there](#limits-there)
 - [The network](#the-network): [Sharing a session is the one thing that listens](#sharing-a-session-is-the-one-thing-that-listens)
 
 ## Working on another machine
@@ -660,6 +660,68 @@ blit's agent's there, and so every program blit starts in it;
 when it is opened. When docker's daemon is not running, opening says
 *docker is not running* (and docker's own words), not that the image did
 not build. Comments and trailing commas in devcontainer.json are fine.
+
+### Local Linux environments
+
+The Linux environments this machine has beside its containers are listed
+in the same tab as those ("Show the containers", [Containers](files.md#containers)),
+each kind under its name, and open as folders the same way: `o` on one,
+or its path given to blit.
+
+| | Listed by | Its paths |
+|---|---|---|
+| [Distrobox](https://distrobox.it)'s boxes | `distrobox list` | `distrobox://NAME/path` |
+| [Lima](https://lima-vm.io)'s virtual machines | `limactl list` | `lima://NAME/path` |
+| [OrbStack](https://orbstack.dev)'s machines | `orbctl list` | `orbstack://NAME/path` |
+| The folder's [Nix](https://nixos.org) shells | its `flake.nix`, `shell.nix` or `default.nix` | `nix://FOLDER/path` |
+
+`o` opens the folder that is open here where the environment has it at the
+same path (Distrobox shares your home, Lima and OrbStack mount it, a Nix
+shell is this machine), and says so and opens the environment's home folder
+where it has not. The tree, the terminals, the language servers, builds and
+the debugger are then the environment's. Each is listed by its own tool,
+on the machine of the file in front; a tool that is not installed there is
+named on the tab's last line, and the others are listed all the same.
+`NAME@HOST` is one on another machine, as for a container.
+
+- **Nix shells**: the shells the flake of the folder open (or of the
+  nearest folder above it that has one) gives for this system, and its
+  `shell.nix`. Opening one runs `nix develop` with the flake's shell, which
+  builds or fetches what it needs the first time, so it may take minutes; the
+  shell's `PATH`, variables and `shellHook` are what every program blit
+  starts there has. The terminals are your own shell, but never a login
+  shell, whose files would set `PATH` anew. In a path the flake's folder
+  is written with `%2F` for each `/` (`nix://%2Fhome%2Fme%2Fapp%23ci/home/me/app`:
+  the shell `ci` of `/home/me/app`); blit writes it so, and shows it as
+  `nix:app#ci`. Flakes need not be turned on in Nix's own settings.
+  The shell is as the flake was when blit connected: after a change to it,
+  open the folder in it again ("Stop the agent on the server" first).
+- **Distrobox** starts a box that is stopped as it is entered. Its first
+  start installs what it needs, and is waited for (up to ten minutes).
+- **Lima** and **OrbStack**: `s` starts a machine that is stopped.
+
+`$BLIT_DISTROBOX`, `$BLIT_LIMACTL`, `$BLIT_ORBCTL` and `$BLIT_NIX` name
+another program in place of each. (Nix and Distrobox were tried for real.
+Lima and OrbStack were tested with stand-ins that answer as their command
+lines do, not yet with the real ones.)
+
+### A throwaway container
+
+"Open a throwaway container…" (`\ R w`) makes a container to try a problem
+in: choose an image from those docker (or podman) has, or type another's
+name (`debian:12`), and blit starts it with a copy of the folder open
+in `/work`, and opens that. Build there, install what you like, break it:
+the folder on this machine is not mounted, so nothing in it changes. The
+copy has what git tracks as it is on disk now, new files that git does not
+ignore, and `.git`; a folder that is not a repository is copied whole.
+
+"Close the throwaway container" (`\ R W`) asks, opens the folder it was a
+copy of again, and the container goes with everything in it. It goes as well when
+blit quits, and when blit is killed: the container's only program ends when
+blit does. Nothing is left behind: not the container, its volumes, nor the
+image, where it was fetched for this; and blit keeps no session, recent
+folder or typed path of it. To keep a change, copy it out first ("Save a copy on
+this machine…").
 
 ### Sharing a session
 

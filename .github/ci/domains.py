@@ -127,8 +127,8 @@ DOMAINS = {
         tbgen tbreplay apptestbench""",
     # Other machines: their files, a shared session, the files a later blit
     # hands over, ports forwarded, containers, secrets kept by the system.
-    "remote": """forwardspec containers jobnodes remotefiles share instance instancefront forward secret tokens appremote
-        appremotemore appshare appinstance appforward appcontainer appcontainers appdesktop.hpp
+    "remote": """forwardspec containers localenvs throwaway jobnodes remotefiles share instance instancefront forward secret tokens appremote
+        appremotemore appshare appinstance appforward appcontainer appcontainers appthrowaway appdesktop.hpp
         appdesktopfeature appupdate""",
     # The terminals and the tabs of their kind: a serial port's, a board's
     # stream, the shell's integration.

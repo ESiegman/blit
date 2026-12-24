@@ -106,6 +106,7 @@ class NetlistFeature;
 class IocFeature;
 class FpgaUseFeature;
 class ContainersFeature;
+class ThrowawayFeature;
 class SlurmFeature;
 class GiteaServer;
 class GitHubServer;
@@ -2100,6 +2101,7 @@ private:
     AudioFeature& audio();
     FpgaUseFeature& fpga_use();
     ContainersFeature& container_tabs();
+    ThrowawayFeature& throwaways();
     SlurmFeature& slurm();
     GiteaServer& gitea();
     GitHubServer& github();

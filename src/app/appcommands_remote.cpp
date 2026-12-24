@@ -24,6 +24,7 @@
 #include "appslurm.hpp"
 #include "giteaapi.hpp"
 #include "strutil.hpp"
+#include "appthrowaway.hpp"
 #include "tokens.hpp"
 
 namespace blit {
@@ -40,6 +41,8 @@ BLIT_COMMANDS(Remote, 2800) {
     cmds.own("Save a copy on another machine\xE2\x80\xA6", {}, [this] { remote().copy_pick(false); });
     cmds.own("Slurm: Submit the file as a job", {}, [this] { slurm().job_submit(); });
     cmds.renamed("Submit the file as a Slurm job", "Slurm: Submit the file as a job");
+    cmds.own("Open a throwaway container\xE2\x80\xA6", {}, [this] { throwaways().open(); });
+    cmds.own("Close the throwaway container", {}, [this] { throwaways().close(); });
     cmds.own("Show the containers", {}, [this] { container_tabs().open(); });
     cmds.own("Show the machine", {}, [this] { machine().choose(); });
     cmds.own("Who holds a port or device\xE2\x80\xA6", {}, [this] { machine().hold_pick(); });
