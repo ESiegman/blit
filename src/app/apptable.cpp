@@ -13,6 +13,7 @@
 
 #include "apptable.hpp"
 #include "apppython.hpp"
+#include "datafile.hpp"
 #include "doc.hpp"
 #include "docsaccess.hpp"
 #include "strutil.hpp"
@@ -59,6 +60,15 @@ struct TableFeature::Tables final : TableTabs::Host {
         if (Doc* d = feature.docs_.find_doc(doc)) d->title = title;
         feature.status_.redraw();
     }
+    void text_instead(u64 doc, const std::string& path) override {
+        feature.tasks_.job([this, doc, path](std::stop_token) -> std::function<void()> {  // (not while its tab is being drawn)
+            return [this, doc, path] {
+                feature.layout_.doc_close_forced(doc);
+                feature.views_.open_as_text(path);
+            };
+        });
+    }
+    void show_page(const std::string& title, const std::string& markdown) override { feature.panels_.open_page(title, markdown); }
     void chart_inks(float (*ink)[3]) override {
         const TabLooks lk = feature.panels_.tab_looks();
         md_ink_colours(*lk.colours, lk.theme->bg, ink);
@@ -284,6 +294,32 @@ void TableFeature::toggle() {
         return;
     }
     views_.open_as_text(path);  // (this once, the file's text, though its table is open)
+}
+
+// "Open a folder of arrays…": a Zarr store is a folder, asked for as one.
+void TableFeature::arrays_pick() {
+    std::string root = workspace_.build_root();
+    while (root.size() > 1 && root.back() == '/') root.pop_back();
+    status_.ask_folder("Arrays (Zarr) in", root + "/", [this](const std::string& chose) {
+        if (!chose.empty()) arrays_open(chose);
+    });
+}
+
+bool TableFeature::arrays_open(const std::string& folder) {
+    std::string dir = folder;
+    while (dir.size() > 1 && dir.back() == '/') dir.pop_back();
+    if (!is_remote(dir) && !is_array_folder(dir)) return status_.notify("No arrays in " + dir + ": it has no zarr.json, .zgroup or .zarray", 1), false;
+    return open(dir);
+}
+
+void TableFeature::array_details() {
+    Doc& d = *docs_.front_doc();
+    if (!d.table || !tables_ || !tables_->tabs.array_details(*d.table)) status_.notify("Not a file of arrays");
+}
+
+bool TableFeature::arrays_front() const {
+    const Doc& d = *docs_.front_doc();
+    return d.table && TableTabs::has_arrays(*d.table);
 }
 
 void TableFeature::sync() {

@@ -260,6 +260,11 @@ if(BLIT_DEV)
   add_executable(blit_wavedecode_test tests/wavedecode_test.cpp src/editor/wavedecode.cpp src/editor/regspace.cpp src/editor/svd.cpp src/editor/svreg.cpp src/editor/xmltree.cpp src/editor/wavecapture.cpp)
   target_link_libraries(blit_wavedecode_test PRIVATE blit_archive blit_lsp blit_core)
   add_test(NAME wavedecode COMMAND blit_wavedecode_test ${CMAKE_SOURCE_DIR}/tests/busregs)
+  # Files of arrays (netCDF, Zarr): their readers, what chunks are packed with, the advice, the tree and the table (tests/arraystore_test.cpp).
+  add_executable(blit_arraystore_test tests/arraystore_test.cpp src/editor/arraystore.cpp src/editor/arraytable.cpp src/editor/chunkadvice.cpp src/editor/chunkcodec.cpp src/editor/netcdf.cpp src/editor/zarrstore.cpp)
+  target_include_directories(blit_arraystore_test SYSTEM PRIVATE third_party/openexr/external/zstd/lib)
+  target_link_libraries(blit_arraystore_test PRIVATE blit_archive blit_lsp blit_core)
+  add_test(NAME arraystore COMMAND blit_arraystore_test ${CMAKE_SOURCE_DIR}/tests/arrays)
   # The wave tab's rows made by scripts and models, and timing violations out of simulators' logs.
   add_executable(blit_timinglog_test tests/timinglog_test.cpp src/editor/timinglog.cpp)
   target_link_libraries(blit_timinglog_test PRIVATE blit_archive blit_lsp blit_core)

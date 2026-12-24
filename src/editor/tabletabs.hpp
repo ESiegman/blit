@@ -47,6 +47,8 @@ public:
         // false when it does not.
         virtual bool source_of(u64 doc, const std::string& cell) = 0;
         virtual void show_text(const std::string& title, const std::string& text) = 0;  // a long cell, in a tab to read
+        virtual void text_instead(u64 doc, const std::string& path) = 0;  // the tab's file is text after all: opened so, in the tab's place
+        virtual void show_page(const std::string& title, const std::string& markdown) = 0;  // an array's page, in a tab of its own
         virtual void chart_inks(float (*ink)[3]) = 0;  // the Markdown preview's inks (MdInk), for a plot
         virtual void retitle(u64 doc, const std::string& title) = 0;  // the tab's name ("Compute: name")
         // "Compare with a workload…" (b in the Compute tab): the database at
@@ -69,7 +71,7 @@ public:
     static bool is_table_path(std::string_view path);  // a CSV or TSV
     static bool is_db_path(std::string_view path);     // a SQLite database: its tables
     static bool is_mat_path(std::string_view path);    // a MATLAB MAT-file: its variables (matfile.hpp)
-    static bool is_data_path(std::string_view path);   // NumPy's .npz, Parquet, a workbook, HDF5 (datafile.hpp; an .npy may be a picture's)
+    static bool is_data_path(std::string_view path);   // NumPy's .npz, Parquet, a workbook, files of arrays (datafile.hpp; an .npy may be a picture's)
 
     // A view of the table at `full` for tab `doc`, read from now (another
     // machine's fetched first, up to 64 MB, unless its bytes are given); a
@@ -89,6 +91,8 @@ public:
     // Plotted once its columns are read: column x along x (-1: the rows'
     // places), the ys up (a spectrum's levels against its frequencies).
     static void plot_when_read(TableView& v, i64 x, std::vector<u32> ys, bool markers = false);  // (markers: a scatter)
+    static bool has_arrays(const TableView& v);  // (a file of arrays' tab: arraystore.hpp)
+    bool array_details(TableView& v);             // its array's page (c): chunks, compression, what reading costs; false: none here
     // What the workers have done: a file read, rows sorted, filtered, found, counted.
     void sync(std::span<TableView* const> all);
     struct Placed {
