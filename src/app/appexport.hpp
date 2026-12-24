@@ -18,25 +18,28 @@ namespace blit {
 
 class CiteFeature;
 class MarkdownFeature;
+class NoteLinksFeature;
 class NotesFeature;
 class PdfFeature;
 
 class ExportFeature {
 public:
-    ExportFeature(CiteFeature& cites, NotesFeature& notes, MarkdownFeature& previews, PdfFeature& pdfs, BufferAccess& docs, Status& status, TaskRunner& tasks,
+    ExportFeature(CiteFeature& cites, NotesFeature& notes, NoteLinksFeature& links, MarkdownFeature& previews, PdfFeature& pdfs, BufferAccess& docs, Status& status, TaskRunner& tasks,
                   FrameAccess& frame, Workspace& workspace)
-        : cites_(cites), notes_(notes), previews_(previews), pdfs_(pdfs), docs_(docs), status_(status), tasks_(tasks), frame_(frame), workspace_(workspace) {}
+        : cites_(cites), notes_(notes), links_(links), previews_(previews), pdfs_(pdfs), docs_(docs), status_(status), tasks_(tasks), frame_(frame), workspace_(workspace) {}
     void to_pdf();
     bool busy() const { return under_way_; }  // (the tests)
 
 private:
     struct Work;  // what the worker needs of the document and the settings
     struct Made;
+    void ask(const std::shared_ptr<Work>& w);
     void write(const std::shared_ptr<Work>& w);
     void done(const std::string& pdf, const Made& made);
     void on_worker(const std::string& path, std::function<std::function<void()>(std::stop_token)> work);
     CiteFeature& cites_;
     NotesFeature& notes_;
+    NoteLinksFeature& links_;
     MarkdownFeature& previews_;
     PdfFeature& pdfs_;
     BufferAccess& docs_;

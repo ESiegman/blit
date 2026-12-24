@@ -1053,10 +1053,11 @@ bool is_rule(std::string_view s) {
 
 // An alert's kind (GitHub's "[!NOTE]" and its like, alone on a quote's first
 // line, in any case): 1 note, 2 tip, 3 important, 4 warning, 5 caution; 0 for
-// anything else (a quote that starts with a bracket).
+// anything else (a quote that starts with a bracket); and kMdEmbedded.
 int alert_kind(std::string_view s) {
     s = trim(s);
     if (s.size() < 6 || s.size() > 12 || !s.starts_with("[!") || s.back() != ']') return 0;
+    if (s == "[!embed]") return kMdEmbedded;
     static const char* const kKinds[] = {"note", "tip", "important", "warning", "caution"};
     const std::string name = lower(s.substr(2, s.size() - 3));
     for (int k = 0; k < 5; ++k)
@@ -2425,11 +2426,12 @@ struct Layout {
                 // An alert is a callout: a heavier bar and a title in its kind's
                 // colour, and what it says under that, in the text's own.
                 const MdAlert alert = md_alert(b.level);
-                const u8 bar_ink = alert.title ? alert.ink : static_cast<u8>(kMdAccent);
-                const char* bar = alert.title ? "\xE2\x96\x8C " : "\xE2\x96\x8E ";
+                const bool embedded = b.level == kMdEmbedded;  // (a note in this one: a quiet bar, its text as anywhere)
+                const u8 bar_ink = alert.title ? alert.ink : static_cast<u8>(embedded ? kMdMuted : kMdAccent);
+                const char* bar = alert.title ? "\xE2\x96\x8C " : embedded ? "\xE2\x96\x8F " : "\xE2\x96\x8E ";
                 levels.push_back({{{bar, bar_ink}}, {{bar, bar_ink}}, false});
                 if (alert.title) row({{alert.title, bar_ink, kMdBold}}, b.line);
-                blocks(b.kids, false, alert.title ? kMdText : kMdQuote);
+                blocks(b.kids, false, alert.title || embedded ? kMdText : kMdQuote);
                 levels.pop_back();
                 break;
             }

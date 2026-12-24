@@ -164,7 +164,7 @@ DOMAINS = {
     "docs": """sphinxinv doclib tex appmarkdown appcite appdocs appdevdocs appdocsets applibrary apptex
         apppdf""",
     # The notes folder: a note's Markdown read, the index over every note.
-    "notes": "notefiles notelinks notemd notesdb notesindex notetasks notetemplate appnotes appnotelinks appnotetasks",
+    "notes": "notefiles noteembed notelinks notemd notesdb notesindex notetasks notetemplate appnotes appnotelinks appnotetasks",
     # A document (Markdown, a note) written: its citations, pictures put into
     # it, its pages as a PDF.
     "pages": """bibtex citations picturelink docpdf pdfwrite appexport
@@ -202,7 +202,7 @@ LOGIC_USES = {
     "data": "", "git": "", "ir": "git", "traces": "data", "build": "", "devices": "data build", "binary": "data devices", "embedded": "data build devices",
     "compilers": "", "gpu": "data build ir", "perf": "data build gpu", "python": "", "debug": "build devices gpu python",
     "notebook": "data build", "matlab": "data", "tests": "git build", "fpga": "data build tests devices git",
-    "remote": "devices fpga", "terminal": "traces build devices matlab remote git", "forge": "", "docs": "", "notes": "",
+    "remote": "devices fpga", "terminal": "traces build devices matlab remote git", "forge": "", "docs": "", "notes": "data",
     "pages": "data notes", "views": "data gpu", "setup": "matlab fpga", "runs": "build devices fpga terminal",
     "lsp": "", "scripts": "data build tests setup lsp", "editor": "terminal",
 }
@@ -210,7 +210,7 @@ FEATURE_USES = {
     "data": "", "ir": "", "traces": "", "build": "", "devices": "", "terminal": "", "python": "", "binary": "",
     "embedded": "python binary", "views": "python", "fpga": "embedded", "debug": "python embedded views", "perf": "python", "matlab": "",
     "notebook": "python matlab", "tests": "python fpga matlab", "forge": "", "git": "forge",
-    "docs": "python notebook git", "notes": "", "pages": "docs notes", "remote": "views", "setup": "python", "runs": "tests",
+    "notes": "", "docs": "python notebook git notes", "pages": "docs notes", "remote": "views", "setup": "python", "runs": "tests",
     "compilers": "", "gpu": "runs", "lsp": "python embedded fpga notebook docs remote runs gpu", "editor": "python lsp",
     "scripts": "debug tests docs remote editor",
 }

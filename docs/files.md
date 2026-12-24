@@ -149,7 +149,8 @@ across the preview and within its height, in the middle where the HTML
 says `align="center"`. A click opens the picture in its own tab (or
 follows the link it is in). An SVG is drawn at the size it takes there; an
 animation plays while its rows are on show, and waits where it was while
-they are not. A picture in the middle of a sentence shows its alt text, as
+they are not. A picture in the middle of a sentence (but for [a
+note's](notes.md#pictures-files-and-embeds)) shows its alt text, as
 a link, and so does one that cannot be read.
 
 **Pictures on the web** (`![](https://...)`) are not fetched unless
@@ -563,7 +564,7 @@ entry's is a name, and code, math, links and addresses are left alone.
 ### Pictures put into a document
 
 Paste a picture (a screenshot, one copied in a browser) into a Markdown
-file or a note, or drop a picture's file on its text: it is saved beside
+file, or drop a picture's file on its text: it is saved beside
 the document and linked where the cursor or the pointer is. A pasted one
 is called after the document (`Lab 3-1.png`, then `-2`), a dropped or
 copied file keeps its name (numbered if another has it), and one that is
@@ -572,7 +573,9 @@ is saved as a PNG (a TIFF on Linux as it is, which nothing there reads);
 the rest as they are. Text on the clipboard is pasted
 as text. **Paste the picture and link it** (`\Nv`) is the same from the
 menu, and says so if there is no picture. For a document on another
-machine the picture is saved there.
+machine the picture is saved there. In a note, pictures go in one folder and
+other files are linked: [Pictures, files and
+embeds](notes.md#pictures-files-and-embeds).
 
 ### Export to PDF
 
@@ -596,8 +599,9 @@ that name that blit did not write is asked about first.
   a paragraph is left alone, and a long table has its head on each page.
 - `title:`, `author:` and `date:` in the front matter are the title over
   the first page, and the PDF's own.
-- In a note, `[[Rings|the rings]]` is its text, `[[#Heading]]` a link, and
-  `![[plot.png|480]]` the picture, wherever it is in the notes folder.
+- In a note, `[[Rings|the rings]]` is its text, `[[#Heading]]` a link,
+  `![[plot.png|480]]` the picture, wherever it is in the notes folder, and
+  `![[Rings]]` [what is in that note](notes.md#pictures-files-and-embeds).
 
 What could not be done (a picture that is not there, a diagram with a
 mistake, a link to nowhere, a key no file has) is said when it is written, and the
