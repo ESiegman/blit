@@ -202,10 +202,20 @@ switch varargin{1}
         status = 0;
         try
             here = struct('names', {{}}, 'values', {{}});
-            if any(strcmp(what, {'vars', 'value', 'children'}))
-                if strcmp(what, 'vars')
+            if any(strcmp(what, {'vars', 'value', 'children', 'copy', 'filters'}))
+                if any(strcmp(what, {'vars', 'filters'}))
                     names = evalin('caller', 'who');
                     here.names = names(~strncmp(names, 'blit_', 5));
+                elseif strcmp(what, 'copy')
+                    all_ = evalin('caller', 'whos');  % (FILE, PATHS, NAMES...: those there are, none over 64 MB)
+                    small = {};
+                    for k = 1:numel(all_)
+                        if all_(k).bytes <= 64e6
+                            small{end + 1} = all_(k).name;
+                        end
+                    end
+                    wanted = args(3:end);
+                    here.names = wanted(ismember(wanted, small));
                 else
                     here.names = args(1);
                 end
@@ -298,6 +308,41 @@ switch what
                 r.mean = num2str(mean(d(~isnan(d))), 6);
             end
             rows{k} = r;
+        end
+        write_text(answer, list_json(rows));
+    case 'copy'
+        S = struct();
+        for k = 1:numel(here.names)
+            S.(here.names{k}) = here.values{k};
+        end
+        if exist(args{1}, 'file')
+            delete(args{1});
+        end
+        if ~isempty(here.names)
+            save('-v7', args{1}, '-struct', 'S');
+        end
+        write_text(args{2}, '');  % (its own folders are no other program's)
+        write_text(answer, jsonencode(here.names));
+    case 'filters'
+        rows = {};
+        for k = 1:numel(here.names)
+            try
+                r = filter_of(here.values{k});
+            catch
+                r = [];
+            end
+            if ~isempty(r)
+                r.name = here.names{k};
+                rows{end + 1} = r;
+            end
+        end
+        if all(ismember({'z', 'p', 'k'}, here.names))
+            pick = @(n) here.values{strcmp(here.names, n)};
+            r = zpk_of(pick('z'), pick('p'), pick('k'));
+            if ~isempty(r)
+                r.name = 'zpk';
+                rows{end + 1} = r;
+            end
         end
         write_text(answer, list_json(rows));
     case 'value'
@@ -449,6 +494,53 @@ switch what
     otherwise
         error('Octave cannot do this: it needs MATLAB (%s)', what);
 end
+end
+
+% A variable that is a filter, or numbers that could be part of one, as
+% matlabsession.cpp's filter_of says it (filterread.hpp reads it): plain
+% numbers, a struct, or a system of the control package.
+function r = filter_of(v)
+r = [];
+say = @(x) strtrim(sprintf('%.17g ', double(full(x))));
+if isnumeric(v)
+    if ~isreal(v) || isempty(v) || numel(v) > 6 * 4096 || ndims(v) > 2
+        return
+    elseif size(v, 2) == 6 && all(v(:, 4) == 1)
+        r = struct('kind', 'sos', 'sos', say(v'));
+    elseif isvector(v) && numel(v) <= 4096
+        r = struct('kind', 'row', 'row', say(v));
+    end
+elseif isa(v, 'lti')
+    [b, a, ts] = tfdata(v, 'vector');
+    if ts == 0 || iscell(b)
+        return
+    end
+    r = struct('kind', 'tf', 'b', say(b), 'a', say(a));
+    if ts > 0
+        r.fs = say(1 / ts);
+    end
+elseif isstruct(v) && isscalar(v)
+    if isfield(v, 'sos')
+        r = struct('kind', 'sos', 'sos', say(v.sos'));
+        if isfield(v, 'g')
+            r.g = say(v.g);
+        end
+    elseif isfield(v, 'b') && isfield(v, 'a')
+        r = struct('kind', 'tf', 'b', say(v.b), 'a', say(v.a));
+    end
+    if ~isempty(r) && isfield(v, 'SampleRate') && isnumeric(v.SampleRate) && isscalar(v.SampleRate)
+        r.fs = say(v.SampleRate);
+    end
+end
+end
+
+function r = zpk_of(z, p, k)
+r = [];
+if ~isnumeric(z) || ~isnumeric(p) || ~isnumeric(k) || ~isscalar(k) || ~isreal(k) || isempty(p) || max(numel(z), numel(p)) > 64
+    return
+end
+say = @(x) strtrim(sprintf('%.17g ', reshape([real(x(:)) imag(x(:))].', 1, [])));
+r = struct('kind', 'zpk', 'z', say(z), 'p', say(p), 'k', sprintf('%.17g', k));
 end
 
 % The .m files of a folder and those in it (not its hidden ones).

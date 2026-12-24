@@ -8,6 +8,7 @@
 #include "app.hpp"
 #include "appcommands.hpp"
 #include "appcython.hpp"
+#include "appfilter.hpp"
 #include "appnotebook.hpp"
 #include "appplots.hpp"
 #include "apppyasync.hpp"
@@ -65,6 +66,7 @@ BLIT_COMMANDS(Python, 2200) {
     cmds.own("Check the project's types", {}, [this] { py_env().types(); });
     cmds.own("Show the Python import graph", {}, [this] { py_imports().show(); });
     cmds.own("Try a regular expression (Python's re)\xE2\x80\xA6", {}, [this] { py_imports().regex_test(); });
+    cmds.own("Quantize a filter from SciPy\xE2\x80\xA6", {}, [this] { filters().from_python(); });
 }
 
 }  // namespace blit

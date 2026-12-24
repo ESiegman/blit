@@ -148,6 +148,10 @@ These are in the `\` leader's **y** (python) group and the command palette:
   (a link to it) and each group, named groups by name. A pattern that does
   not compile says why, with a caret at the place. PCRE2, RE2, JavaScript's
   and Rust's engines can be [tried beside it](files.md#a-regular-expression-in-each-engine).
+- **Quantize a filter from SciPy…** (`\` y q) runs the script in front,
+  lists the filters it makes, and rounds one to fixed point for C, Verilog
+  or VHDL, with its response before and after
+  ([Filters rounded for hardware](matlab.md#filters-rounded-for-hardware)).
 
 ### Checking the environment
 
