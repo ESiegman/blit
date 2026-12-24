@@ -740,6 +740,10 @@ if(BLIT_DEV)
   add_executable(blit_pyasync_test tests/pyasync_test.cpp src/editor/pyasync.cpp)
   target_link_libraries(blit_pyasync_test PRIVATE blit_core)
   add_test(NAME pyasync COMMAND blit_pyasync_test)
+  # The architecture's rules (layers.toml): read, checked, a baseline, cycles to cut, what modules show; blit's own hold (tests/archrules_test.cpp).
+  add_executable(blit_archrules_test tests/archrules_test.cpp src/editor/archrules.cpp src/editor/archmodel.cpp src/editor/archcycles.cpp src/editor/archnames.cpp src/editor/archlive.cpp)
+  target_link_libraries(blit_archrules_test PRIVATE blit_lsp blit_core)
+  add_test(NAME archrules COMMAND blit_archrules_test ${CMAKE_SOURCE_DIR})
   # A Python project's import graph and import-linter contracts (tests/pyimportgraph_test.cpp).
   add_executable(blit_pyimportgraph_test tests/pyimportgraph_test.cpp src/editor/pyimportgraph.cpp)
   target_link_libraries(blit_pyimportgraph_test PRIVATE blit_core)

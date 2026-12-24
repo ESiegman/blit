@@ -32,6 +32,7 @@
 #include "apppdf.hpp"
 #include "apptest.hpp"
 #include "apppython.hpp"
+#include "apparch.hpp"
 #include "apparchive.hpp"
 #include "appbusregs.hpp"
 #include "apprefactor.hpp"
@@ -1101,6 +1102,7 @@ void App::watch_take() {
             }
             const bool looked = !quiet(dir) || open_in(dir, tree);  // (not a build's output: the files' look)
             if (looked) files = true;
+            if (looked && !in_git_dir(dir, root)) arch().heard(dir);  // (the architecture's rules checked again)
             if (dir == root || dir == root + "/.blit" || dir == root + "/.vscode" || dir == root + "/build" ||
                 (dir.starts_with(root + "/build/") && dir.find('/', root.size() + 7) == std::string::npos))  // (build/<preset>: a database written there)
                 project_heard_ = true;

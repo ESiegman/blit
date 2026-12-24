@@ -491,6 +491,10 @@ std::vector<Leaf> leader_tree() {
     cmd("cqc", "change together", "Show the files that change together");
     cmd("cqm", "dependency matrix", "Show the dependency structure matrix");
     cmd("cqa", "check architecture", "Check the architecture against its sketch");
+    cmd("cqr", "architecture rules", "Show the architecture's rules");
+    cmd("cqb", "save the baseline", "Save the architecture's baseline");
+    cmd("cqx", "cut the cycles", "Show what to cut to break the cycles");
+    cmd("cqp", "what modules show", "Show what each module shows to the others");
     cmd("cqh", "hotspot map", "Show the hotspot map");
     cmd("cqd", "check docs' references", "Check the docs' code references");
     cmd("cqg", "go to decision", "Go to the decision record named here");

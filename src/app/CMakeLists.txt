@@ -9,6 +9,7 @@ add_executable(blit
   app.cpp
   appactions.cpp
   apparch.cpp
+  apparchrules.cpp
   apparchive.cpp
   apparraycmp.cpp
   appasm.cpp

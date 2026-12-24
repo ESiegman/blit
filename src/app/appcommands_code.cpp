@@ -164,6 +164,10 @@ BLIT_COMMANDS(Architecture, 720) {
     cmds.own("Show the files that change together", {}, [this] { arch().coupling_show(); });
     cmds.own("Show the dependency structure matrix", {}, [this] { arch().dsm_show(); });
     cmds.own("Check the architecture against its sketch", {}, [this] { arch().reflexion_show(); });
+    cmds.own("Show the architecture's rules", {}, [this] { arch().rules_show(); });
+    cmds.own("Save the architecture's baseline", {}, [this] { arch().baseline_save(); });
+    cmds.own("Show what to cut to break the cycles", {}, [this] { arch().cuts_show(); });
+    cmds.own("Show what each module shows to the others", {}, [this] { arch().shown_show(); });
     cmds.own("Show the hotspot map", {}, [this] { arch().hotspots_show(); });
     cmds.own("Check the docs' code references", {}, [this] { arch().docs_check(); });
     cmds.own("Go to the decision record named here", {}, [this] { arch().adr_go(); });

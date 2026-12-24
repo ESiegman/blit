@@ -19,35 +19,29 @@ another library's folder, and fails if there is one.
 import os
 import re
 import sys
+import tomllib
 
-# Each library and the ones below it that it may use (its links, as the
-# CMakeLists.txt of its folder makes them). The editor (blit) may use them
-# all. (blit_agentcore: what blit and its agent are both built with, which
-# the agent links alone, src/agent.)
-LAYERS = {
-    "blit_base": [],
-    "blit_agentcore": ["blit_base"],
-    "blit_core": ["blit_agentcore", "blit_base"],
-    "blit_view": ["blit_core", "blit_agentcore", "blit_base"],
-    "blit_syntax": ["blit_core", "blit_agentcore", "blit_base"],
-    "blit_lsp": ["blit_core", "blit_agentcore", "blit_base"],
-    "blit_sign": [],
-    "blit_archive": ["blit_core", "blit_agentcore", "blit_base"],
-    "blit_gpu": ["blit_base"],
-}
-# Each library's folders under src/.
-FOLDERS = {
-    "blit_base": ["base"],
-    "blit_agentcore": ["agentcore"],
-    "blit_core": ["core"],
-    "blit_view": ["view"],
-    "blit_syntax": ["syntax"],
-    "blit_lsp": ["lsp"],
-    "blit_sign": ["sign"],
-    "blit_archive": ["archive"],
-    "blit_gpu": ["gpu"],
-    "blit": ["app", "editor"],
-}
+TOP = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+
+
+def libraries(path):
+    """Each library and the ones below it that it may use (its links, as the
+    CMakeLists.txt of its folder makes them), and its folders under src/:
+    layers.toml's, which blit itself checks as one types. A layer there that
+    is no library (the agent, a header of its own) is left out. The editor
+    (blit: src/app and src/editor) may use them all. (blit_agentcore: what
+    blit and its agent are both built with, which the agent links alone,
+    src/agent.)"""
+    with open(path, "rb") as f:
+        layers = tomllib.load(f)["layer"]
+    names = [l["name"] for l in layers if l["files"] == [f"src/{l['name']}/**"] and l["name"] not in ("app", "editor", "agent", "alloc")]
+    uses = {"blit_" + l["name"]: ["blit_" + u for u in l["uses"] if u in names] for l in layers if l["name"] in names}
+    folders = {"blit_" + n: [n] for n in names}
+    folders["blit"] = ["app", "editor"]
+    return uses, folders
+
+
+LAYERS, FOLDERS = libraries(os.path.join(TOP, "layers.toml"))
 # An object: the folder of the CMakeLists.txt that made its target, the
 # target, and its source from there (CMake writes ".." as "__").
 OBJ = re.compile(r"^build (\S*?)CMakeFiles/([A-Za-z0-9_-]+)\.dir/(\S+?)\.(?:cpp|c|m)\.o:", re.M)
@@ -80,8 +74,7 @@ def owners(build):
 
 def main(argv):
     build = argv[1] if len(argv) > 1 else "build-debug"
-    top = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-    src = os.path.join(top, "src")
+    src = os.path.join(TOP, "src")
     owner = owners(build)
     # (Where each header and source is: their names are blit's alone.)
     where = {}
