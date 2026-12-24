@@ -306,20 +306,20 @@ std::string_view uncommented(std::string_view l) {
     return l;
 }
 
-bool function_label(std::string_view l) { return !l.empty() && l.back() == ':' && l[0] != ' ' && l[0] != '\t' && l[0] != '.'; }
+bool function_label(std::string_view l) { return !l.empty() && l.back() == ':' && std::string_view(" \t.$%").find(l[0]) == std::string_view::npos; }
 
 }  // namespace
 
-std::string isa_normalized(std::string_view text) {
-    std::map<char, std::map<int, int>> regs;
-    std::map<char, int> next;
+std::string isa_normalized(std::string_view text, const GpuRegisters& written) {
+    std::map<std::string_view, std::map<int, int>> regs;
+    std::map<std::string_view, int> next;
     std::map<std::string, int> labels;
     std::string out;
     auto label = [&](std::string_view name) {
         const auto [it, fresh] = labels.emplace(std::string(name), static_cast<int>(labels.size()));
         return ".L" + std::to_string(it->second);
     };
-    auto reg = [&](char cls, int lo, int hi) {
+    auto reg = [&](std::string_view cls, int lo, int hi) {
         auto& m = regs[cls];
         int base;
         if (const auto it = m.find(lo); it != m.end()) {
@@ -331,6 +331,30 @@ std::string isa_normalized(std::string_view text) {
         next[cls] = std::max(next[cls], base + (hi - lo) + 1);
         return std::pair{base, base + (hi - lo)};
     };
+    auto digits = [](std::string_view s, size_t at) {
+        size_t e = at;
+        while (e < s.size() && std::isdigit(static_cast<unsigned char>(s[e]))) ++e;
+        return e;
+    };
+    // The register at the front of `s`: v12, s[4:5], %rd3; as it is written now, and how long it was.
+    auto renamed = [&](std::string_view s) -> std::pair<std::string, size_t> {
+        for (const std::string_view cls : written.classes) {
+            if (!s.starts_with(cls)) continue;
+            const size_t n = cls.size();
+            if (const size_t e = digits(s, n); e > n && (e == s.size() || !word_char(s[e]))) {
+                const int r = to_int(s.substr(n, e - n), 0);
+                return {std::string(cls) + std::to_string(reg(cls, r, r).first), e};
+            }
+            if (!written.ranges || n >= s.size() || s[n] != '[') continue;
+            const size_t colon = s.find(':'), close = s.find(']');
+            if (colon == std::string_view::npos || close == std::string_view::npos || colon > close) continue;
+            const int lo = to_int(s.substr(n + 1, colon - n - 1)), hi = to_int(s.substr(colon + 1, close - colon - 1));
+            if (lo < 0 || hi < lo) continue;
+            const auto [b, x] = reg(cls, lo, hi);
+            return {std::string(cls) + "[" + std::to_string(b) + ":" + std::to_string(x) + "]", close + 1};
+        }
+        return {{}, 0};
+    };
     each_line(text, [&](std::string_view raw) {
         const std::string_view l = uncommented(raw);
         if (trim(l).empty()) return;
@@ -340,50 +364,33 @@ std::string isa_normalized(std::string_view text) {
             return;
         }
         const std::string_view t = trim(l);
-        if (t.starts_with(".") && t.ends_with(":")) {
-            out += label(t.substr(0, t.size() - 1)) + ":\n";
+        if (l[0] != ' ' && l[0] != '\t' && t.ends_with(":")) {
+            const std::string_view name = t.substr(0, t.size() - 1);
+            const std::string as = renamed(name).first;
+            out += (!as.empty() ? as : name.starts_with('%') ? std::string(name) : label(name)) + ":\n";
             return;
         }
         // An instruction: its name, then its operands, the registers renumbered.
-        const size_t gap = t.find_first_of(" \t");
+        const size_t gap = t.starts_with('%') || t.starts_with('@') ? 0 : t.find_first_of(" \t");  // (assigned to, or on a condition: that first)
         const std::string_view name = t.substr(0, gap);
-        std::string ops(gap == std::string_view::npos ? std::string_view() : trim(t.substr(gap)));
+        const std::string_view ops = gap == std::string_view::npos ? std::string_view() : trim(t.substr(gap));
         std::string o;
         const bool branch = name.starts_with("s_branch") || name.starts_with("s_cbranch") || name == "s_call_b64";
         for (size_t i = 0; i < ops.size();) {
             const char c = ops[i];
-            const bool start = i == 0 || (!word_char(ops[i - 1]) && ops[i - 1] != '.');
-            if (start && (c == 'v' || c == 's' || c == 'a') && i + 1 < ops.size()) {
-                // v12, s[4:5], a[0:15]
-                if (std::isdigit(static_cast<unsigned char>(ops[i + 1]))) {
-                    size_t e = i + 1;
-                    while (e < ops.size() && std::isdigit(static_cast<unsigned char>(ops[e]))) ++e;
-                    if (e == ops.size() || !word_char(ops[e])) {
-                        const auto [b, x] = reg(c, to_int(std::string_view(ops).substr(i + 1, e - i - 1), 0), to_int(std::string_view(ops).substr(i + 1, e - i - 1), 0));
-                        (void)x;
-                        o += c + std::to_string(b);
-                        i = e;
-                        continue;
-                    }
-                } else if (ops[i + 1] == '[') {
-                    const size_t colon = ops.find(':', i), close = ops.find(']', i);
-                    if (colon != std::string::npos && close != std::string::npos && colon < close) {
-                        const int lo = to_int(std::string_view(ops).substr(i + 2, colon - i - 2)), hi = to_int(std::string_view(ops).substr(colon + 1, close - colon - 1));
-                        if (lo >= 0 && hi >= lo) {
-                            const auto [b, x] = reg(c, lo, hi);
-                            o += std::string(1, c) + "[" + std::to_string(b) + ":" + std::to_string(x) + "]";
-                            i = close + 1;
-                            continue;
-                        }
-                    }
+            if (i == 0 || (!word_char(ops[i - 1]) && ops[i - 1] != '.')) {
+                if (const auto [as, len] = renamed(ops.substr(i)); len) {
+                    o += as;
+                    i += len;
+                    continue;
                 }
-            }
-            if (start && c == '.' && std::string_view(ops).substr(i).starts_with(".L")) {
-                size_t e = i + 1;
-                while (e < ops.size() && (word_char(ops[e]) || ops[e] == '.')) ++e;
-                o += label(std::string_view(ops).substr(i, e - i));
-                i = e;
-                continue;
+                if (std::ranges::any_of(written.labels, [&](std::string_view w) { return ops.substr(i).starts_with(w); })) {
+                    size_t e = i + 1;
+                    while (e < ops.size() && (word_char(ops[e]) || ops[e] == '.' || ops[e] == '$')) ++e;
+                    o += label(ops.substr(i, e - i));
+                    i = e;
+                    continue;
+                }
             }
             if (c == ' ' || c == '\t') {
                 if (!o.empty() && o.back() != ' ') o += ' ';
@@ -395,7 +402,7 @@ std::string isa_normalized(std::string_view text) {
         }
         // (A branch's offset, a number, moves with every instruction before its target.)
         if (branch && !o.empty() && (std::isdigit(static_cast<unsigned char>(o[0])) || o[0] == '-')) o = "<target>";
-        out += "    " + std::string(name) + (o.empty() ? "" : " " + o) + "\n";
+        out += "    " + std::string(name) + (name.empty() || o.empty() ? "" : " ") + o + "\n";
     });
     return out;
 }

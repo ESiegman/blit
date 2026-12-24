@@ -1,0 +1,60 @@
+// AMD's GPU code (gpucode.hpp's adapter): a HIP file's, made by a
+// device-only compile of its own command, or a program's, out of its code
+// objects. What reads them is isa.cpp, what their instructions do gpukit.cpp.
+#include "gpucode.hpp"
+#include "gpukit.hpp"
+#include "isa.hpp"
+
+namespace blit {
+
+namespace {
+
+GpuMake amd_make(const GpuAsk& ask) {
+    GpuMake m;
+    m.argv = compile_view_command(ask.argv.empty() ? std::vector<std::string>{"hipcc", "-x", "hip", "-O2", ask.file} : ask.argv, AsmKind::kAssembly, ask.extra);
+    hip_device_command(&m.argv, ask.arch, &m.archs, &m.arch);
+    return m;
+}
+
+GpuListing amd_read(const GpuOutput& o) {
+    GpuListing l;
+    l.code.v = read_asm(o.out, o.source, false);  // (its kernels by their own names, as its resources and samples name them)
+    // Each kernel's resources: the remarks (with their places), then the metadata's counts.
+    l.res = read_resource_remarks(o.err);
+    merge_resources(&l.res, read_amdgpu_metadata(o.out));
+    return l;
+}
+
+GpuListing amd_program_read(const GpuOutput& o) {
+    GpuListing l;
+    const size_t split = o.out.find("\n--- notes");
+    l.code = read_objdump(o.out.substr(0, split));
+    if (split != std::string_view::npos) l.res = read_amdgpu_metadata(o.out.substr(split));
+    return l;
+}
+
+}  // namespace
+
+BLIT_GPU(amd, 100, {
+    .name = "AMD",
+    .forms = {"ISA"},
+    .files = {".hip"},
+    .command = [](const std::vector<std::string>& argv) { return hip_command(argv, {}); },
+    .arch = [](std::string_view a) { return a.starts_with("gfx") || a == "native"; },
+    .archs = "gfx942, gfx1100, ...",
+    .path = kRocmPath,
+    .path_said = "nor in /opt/rocm/bin",
+    .maker = "hipcc",
+    .make = amd_make,
+    .read = amd_read,
+    .program_is = "",
+    .program = [](size_t) { return isa_from_binary_script(); },
+    .program_read = amd_program_read,
+    .insn = insn_name,
+    .doc = insn_doc,
+    .kind = [](std::string_view insn) { return insn_kind(insn_name(insn)); },
+    .kinds = "VALU, SMEM, VMEM, LDS, MFMA, branches and waits each its own colour",
+    .registers = {{"v", "s", "a"}, true, {".L"}},
+})
+
+}  // namespace blit
