@@ -625,7 +625,7 @@ std::string remote_error(std::string_view path) {
     }
     if (!r) return std::format("not connected to {}", host);
     switch (r->state()) {
-        case Remote::kConnecting: return std::format("still connecting to {}", host);
+        case Remote::kConnecting: return std::format("still connecting to {}", hop_label(host));
         case Remote::kFailed: return r->error();
         default: return std::format("no answer from {}", host);
     }
@@ -1095,7 +1095,7 @@ struct Remote::Impl {
                 ++backoff;
                 retry_ns = now_ns() + wait * 1'000'000;
             }
-            progress = by_itself ? std::format("reconnecting to {}", self->host_) : std::string();
+            progress = by_itself ? std::format("reconnecting to {}", hop_label(self->host_)) : std::string();
             lock.unlock();
             if (notify_fn) notify_fn();
             lock.lock();
@@ -1381,7 +1381,7 @@ struct Remote::Impl {
         const bool had = l == "BLIT-HAVE";
         if (l == "BLIT-NEED") {
             set_progress(std::format("copying blit's agent to {}", called));
-            net_log(std::format("blit's agent copied there ({} bytes)", agent->bytes.size()), host);
+            if (!hop || !hop->here || !hop_machine(host).empty()) net_log(std::format("blit's agent copied there ({} bytes)", agent->bytes.size()), host);
             const std::string size = std::format("{} {}\n", agent->bytes.size(), remote_cksum(agent->bytes));
             if (!write_all(to, size.data(), size.size()) || !write_all(to, agent->bytes.data(), agent->bytes.size()) || !line(&l, 120'000))
                 return fail(why(std::format("cannot copy blit's agent to {}", called)));

@@ -34,6 +34,8 @@ struct HopKind {
     // Being let into it may take minutes the first time (Distrobox installs
     // what it needs, Nix fetches or builds): its first line is waited for.
     bool slow = false;
+    // It is on the machine its program runs on: reaching it asks nothing of the network.
+    bool here = false;
     // It has the home folder of the machine it is on: its agent is kept in a
     // folder of its own, or a blit on that machine (or in another of these)
     // would be given this one's agent.

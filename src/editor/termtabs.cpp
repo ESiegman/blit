@@ -38,6 +38,7 @@
 #include "finder.hpp"
 #include "findmore.hpp"
 #include "font.hpp"
+#include "hops.hpp"
 #include "json.hpp"
 #include "keymap.hpp"
 #include "keymods.hpp"
@@ -373,7 +374,7 @@ struct TermView {
             std::lock_guard lock(mu);
             term.set_own_host({});  // (whatever name the shell there gives its machine)
         }
-        say("\x1b[2mConnecting to " + host + "\xE2\x80\xA6\x1b[0m\r");
+        say("\x1b[2mConnecting to " + hop_label(host) + "\xE2\x80\xA6\x1b[0m\r");
         if (!told.exchange(true)) wake();
         std::string there;
         std::shared_ptr<Remote> c;

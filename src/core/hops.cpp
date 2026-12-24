@@ -77,15 +77,15 @@ Words nix_args(const Words& parts, const std::string&, const Words& command) {
 }
 
 constexpr HopKind kKinds[] = {
-    {.scheme = "docker", .program = "docker", .own = "BLIT_DOCKER", .called = "docker exec", .over = {}, .args = container_args},
-    {.scheme = "podman", .program = "podman", .own = "BLIT_PODMAN", .called = "podman exec", .over = {}, .args = container_args},
+    {.scheme = "docker", .program = "docker", .own = "BLIT_DOCKER", .called = "docker exec", .over = {}, .here = true, .args = container_args},
+    {.scheme = "podman", .program = "podman", .own = "BLIT_PODMAN", .called = "podman exec", .over = {}, .here = true, .args = container_args},
     {.scheme = "k8s", .program = "kubectl", .own = "BLIT_KUBECTL", .called = "kubectl exec", .over = {}, .args = pod_args},
     {.scheme = "slurm", .program = "srun", .own = "BLIT_SRUN", .called = "srun", .job = true, .holds = true, .over = "xpired or invalid job", .args = srun_args},
     {.scheme = "condor", .program = "condor_ssh_to_job", .own = "BLIT_CONDOR_SSH", .called = "condor_ssh_to_job", .job = true, .over = "is it still in the queue", .args = condor_args},
-    {.scheme = "distrobox", .program = "distrobox", .own = "BLIT_DISTROBOX", .called = "distrobox enter", .slow = true, .same_home = true, .args = distrobox_args},
-    {.scheme = "lima", .program = "limactl", .own = "BLIT_LIMACTL", .called = "limactl shell", .args = lima_args},
-    {.scheme = "orbstack", .program = "orbctl", .own = "BLIT_ORBCTL", .called = "orbctl run", .args = orbstack_args},
-    {.scheme = "nix", .program = "nix", .own = "BLIT_NIX", .called = "nix develop", .slow = true, .same_home = true, .path = true, .keeps_env = true, .args = nix_args},
+    {.scheme = "distrobox", .program = "distrobox", .own = "BLIT_DISTROBOX", .called = "distrobox enter", .slow = true, .here = true, .same_home = true, .args = distrobox_args},
+    {.scheme = "lima", .program = "limactl", .own = "BLIT_LIMACTL", .called = "limactl shell", .here = true, .args = lima_args},
+    {.scheme = "orbstack", .program = "orbctl", .own = "BLIT_ORBCTL", .called = "orbctl run", .here = true, .args = orbstack_args},
+    {.scheme = "nix", .program = "nix", .own = "BLIT_NIX", .called = "nix develop", .slow = true, .here = true, .same_home = true, .path = true, .keeps_env = true, .args = nix_args},
 };
 
 // NAME of "SCHEME:NAME@MACHINE", at its +.

@@ -100,7 +100,8 @@ struct ContainersTab {
     std::vector<Row> lines;  // (each line's, as drawn)
     std::string why;         // (why it could not be listed)
     bool listed = false;
-    bool placed = false;  // (the cursor put on the first container, once they are listed)
+    bool placed = false;  // (the cursor put on the first line there is, once all are listed the first time)
+    std::string placed_on;  // (until then: what it was put on, by line_key; elsewhere: moved by the person)
     bool listing = false;
     std::shared_ptr<Engine> events;
     // The stats' thread: asks while `on_show`, every 2 s.
@@ -124,7 +125,7 @@ struct ContainersFeature::ContainersUi {
     struct Came {
         u64 doc = 0;
         enum Kind : u8 { kList, kStats, kEvent, kDone, kEnvs, kPlace } kind = kList;
-        std::string scheme, place;  // (kEnvs: which; kPlace: the folder to open)
+        std::string scheme, place, over;  // (kEnvs: which; kPlace: the folder to open, and what was said meanwhile)
         LocalEnvs envs;
         std::vector<ContainersTab::Row> containers, images, compose;
         std::vector<std::pair<std::string, std::pair<std::string, std::string>>> stats;  // (name, cpu, mem)
@@ -288,10 +289,11 @@ void ContainersFeature::open_env(Doc& d, const ContainerRow& row) {
     if (root && !split_remote(*root, &from, &folder)) folder = *root;
     if (from != on) folder.clear();
     ++ui_->working;
-    status_.notify("Opening " + row.name + "\xE2\x80\xA6");
-    ui_->workers.emplace_back([ui = ui_, doc = d.id, on, host, folder, name = row.name](std::stop_token stop) {
+    const std::string opening = "Opening " + row.name + "\xE2\x80\xA6";
+    status_.notify(opening);
+    ui_->workers.emplace_back([ui = ui_, doc = d.id, on, host, folder, opening, name = row.name](std::stop_token stop) {
         ContainersUi::Came c;
-        c.doc = doc, c.kind = ContainersUi::Came::kPlace;
+        c.doc = doc, c.kind = ContainersUi::Came::kPlace, c.over = opening;
         std::string out, err, why;
         int code = 0;
         if (!engine_capture(on, hop_exec(host, {}, local_env_place(folder), !on.empty()), {}, 30 * 60'000, stop, &out, &err, &code, &why)) {
@@ -318,6 +320,7 @@ void ContainersFeature::done() {
     std::vector<u64> relist;
     for (ContainersUi::Came& c : came) {
         if (c.kind == ContainersUi::Came::kList || c.kind == ContainersUi::Came::kDone || c.kind == ContainersUi::Came::kEnvs || c.kind == ContainersUi::Came::kPlace) ui.working = ui.working ? ui.working - 1 : 0;
+        if (c.kind == ContainersUi::Came::kPlace) status_.unnotify(c.over);
         if (c.kind == ContainersUi::Came::kPlace && !c.place.empty()) session_.open_project(c.place);
         if (c.kind == ContainersUi::Came::kDone || c.kind == ContainersUi::Came::kPlace) {
             if (!c.why.empty()) status_.notify(c.why, 1);
@@ -416,7 +419,7 @@ void ContainersFeature::fill(Doc& d) {
         put(kind.title, 3, {});
         if (!e->second.why.empty()) put("  " + e->second.why, 4, {});
         size_t nw = 8, iw = 8;
-        for (const ContainersTab::Row& r : e->second.rows) nw = std::max(nw, std::min<size_t>(r.name.size(), 30)), iw = std::max(iw, std::min<size_t>(r.image.size(), 36));
+        for (const ContainersTab::Row& r : e->second.rows) nw = std::max(nw, std::min<size_t>(r.name.size(), 30)), iw = std::max(iw, std::min<size_t>(r.image.size(), 48));
         for (const ContainersTab::Row& r : e->second.rows) {
             const bool up = r.state == "running" || r.state.empty();  // (a Nix shell is always there)
             std::string line = std::string(r.state == "running" ? "\xE2\x97\x8F " : r.state.empty() ? "  " : "\xE2\x97\x8B ") + padded(r.name, nw) + "  " + padded(r.image, iw);
@@ -444,12 +447,13 @@ void ContainersFeature::fill(Doc& d) {
     }
     // (the cursor on the line it was on, by what is on it)
     i64 at = -1;
+    if (t.listed && !t.placed && was_kind != ContainersTab::Row::kNone && was_name != t.placed_on) t.placed = true;
     for (size_t i = 0; i < t.lines.size(); ++i)
         if (t.placed ? (was_kind != ContainersTab::Row::kNone && t.lines[i].kind == was_kind && line_key(t.lines[i]) == was_name) : t.lines[i].kind != ContainersTab::Row::kNone) {
             at = static_cast<i64>(i);
             break;
         }
-    if (t.listed && at >= 0) t.placed = true;
+    if (t.listed && at >= 0 && !t.placed) t.placed_on = line_key(t.lines[static_cast<size_t>(at)]), t.placed = t.envs_asked == 0;
     panels_.view_fill(d.id, std::move(text), std::move(off), std::move(style), at, 0);
 }
 
