@@ -19,12 +19,12 @@
 
 namespace blit {
 
-class NotesDb;
+class NotesAll;
 
-// A file of the notes folder that is no note, and what tells it from any
+// A file of the notes' folders that is no note, and what tells it from any
 // other however its name is written (its inode; 0: not known).
 struct NoteOtherFile {
-    std::string path;  // from the notes folder
+    std::string path;  // its place (notefolders.hpp)
     u64 id = 0;
 };
 
@@ -35,7 +35,7 @@ struct NoteDisk {
     std::function<bool(std::string_view path)> picture;  // whether a file of this name is a picture
     std::function<bool()> stop;                          // (asked now and then: true gives up)
 };
-std::vector<NoteOtherFile> note_other_files(const std::string& folder);
+std::vector<NoteOtherFile> note_other_files(const NoteFolders& folders);
 bool note_file_there(const std::string& path, u64* id);
 
 // A way to put a problem right.
@@ -73,18 +73,19 @@ struct NoteProblem {
 };
 
 struct NoteHealth {
-    std::string folder;
-    NoteNames names;
+    NoteNames names;  // (and the folders)
     std::vector<NoteProblem> problems;  // by kind, then by path
     u32 notes = 0;
     std::vector<std::string> unread;    // notes too large to be read, or that are no text: what they link to is not known
     std::string wrong;                  // why there is no answer ("": there is)
 };
-// The folder checked: what the index has, but for the notes in `open`,
+// The folders checked, as one: what the index has, but for the notes in `open`,
 // which are as their text there (not saved yet) says. (The
 // daily notes, templates, Inbox.md, README.md and index.md are nobody's to
-// link to; templates are not checked.)
-NoteHealth note_health(NotesDb& db, const std::string& folder, const std::map<std::string, std::string>& open, const std::vector<NoteOtherFile>& files, const std::string& today, const NoteDisk& disk);
+// link to; templates are not checked. A link to a folder its own may not link
+// to is told of, with nothing to put it right: allowing it may be what is
+// wanted. No fix offered for a note names one of such a folder.)
+NoteHealth note_health(NotesAll& db, const std::map<std::string, std::string>& open, const std::vector<NoteOtherFile>& files, const std::string& today, const NoteDisk& disk);
 
 // Whether a note says nothing: its front matter (tags, other names and a
 // date), one heading and empty items at the most.

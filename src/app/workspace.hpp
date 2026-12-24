@@ -14,6 +14,7 @@
 namespace blit {
 
 struct Config;
+class NoteFolders;
 
 class Workspace {
 public:
@@ -52,6 +53,13 @@ public:
     // The notes folder this window is the Notes window of (blit --notes),
     // its whole path; "" for a code window.
     virtual const std::string& notes_window() = 0;
+    // The folders of notes open: notes.folder's (or the Notes window's), and
+    // those beside it (notefolders.hpp).
+    virtual const NoteFolders& notes_folders() = 0;
+    // Whether blit may run programs for a file: its cells, a language server
+    // or a formatter that reads it. Not for one in a folder of notes that
+    // has not been let run (`why`: said).
+    virtual bool may_run(const std::string& path, std::string* why = nullptr) = 0;
 };
 
 }  // namespace blit

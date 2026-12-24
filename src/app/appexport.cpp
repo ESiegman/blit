@@ -144,7 +144,7 @@ void ExportFeature::write(const std::shared_ptr<Work>& w) {
         if (!w->note.empty()) {
             NoteLookup at = note_lookup(w->notes);
             at.links = false;  // (nothing on a page opens a note)
-            at.result = [&](const std::string& block, i64) { return note_result_markdown(note_result_get(block, w->notes.folder, true, stop), -1); };
+            at.result = [&](const std::string& block, i64) { return note_result_markdown(note_result_get(block, note_result_home_of(w->notes.folders, w->note), true, stop), -1); };
             NoteShown shown = note_shown(w->text, w->note, at);
             text = std::move(shown.text), made.wrong = std::move(shown.wrong);
         }

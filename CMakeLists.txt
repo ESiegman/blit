@@ -466,19 +466,23 @@ if(BLIT_DEV)
   target_link_libraries(blit_docsearch_test PRIVATE blit_core)
   add_test(NAME docsearch COMMAND blit_docsearch_test)
   # The notes blit makes and writes in, and the rows its pickers show of them (tests/notefiles_test.cpp).
-  add_executable(blit_notefiles_test tests/notefiles_test.cpp src/editor/notefiles.cpp src/editor/notemd.cpp)
+  add_executable(blit_notefiles_test tests/notefiles_test.cpp src/editor/notefiles.cpp src/editor/notefolders.cpp src/editor/notelinks.cpp src/editor/notemd.cpp)
   target_link_libraries(blit_notefiles_test PRIVATE blit_core)
   add_test(NAME notefiles COMMAND blit_notefiles_test)
   # A PDF's passage as a link names it: written, read back, found again, quoted in a note (tests/pdfpassage_test.cpp).
-  add_executable(blit_pdfpassage_test tests/pdfpassage_test.cpp src/editor/pdfpassage.cpp src/editor/notefiles.cpp src/editor/notemd.cpp)
+  add_executable(blit_pdfpassage_test tests/pdfpassage_test.cpp src/editor/pdfpassage.cpp src/editor/notefiles.cpp src/editor/notelinks.cpp src/editor/notefolders.cpp src/editor/notemd.cpp)
   target_link_libraries(blit_pdfpassage_test PRIVATE blit_core)
   add_test(NAME pdfpassage COMMAND blit_pdfpassage_test)
   # A comment in code put into a note, and found again from it (tests/codenotes_test.cpp).
   add_executable(blit_codenotes_test tests/codenotes_test.cpp src/editor/codenotes.cpp src/editor/notemd.cpp)
   target_link_libraries(blit_codenotes_test PRIVATE blit_core)
   add_test(NAME codenotes COMMAND blit_codenotes_test)
+  # Several folders of notes: a note's place, what a link names, which may see which, the list kept (tests/notefolders_test.cpp).
+  add_executable(blit_notefolders_test tests/notefolders_test.cpp src/editor/notefolders.cpp src/editor/notefiles.cpp src/editor/notelinks.cpp src/editor/notemd.cpp)
+  target_link_libraries(blit_notefolders_test PRIVATE blit_core)
+  add_test(NAME notefolders COMMAND blit_notefolders_test)
   # New notes from templates, the daily notes' days, the Tasks tab's rows, a task ticked in its note, the days one repeats on, what waits for what (tests/notetasks_test.cpp).
-  add_executable(blit_notetasks_test tests/notetasks_test.cpp src/editor/notetasks.cpp src/editor/noterepeat.cpp src/editor/notetemplate.cpp src/editor/notemd.cpp)
+  add_executable(blit_notetasks_test tests/notetasks_test.cpp src/editor/notetasks.cpp src/editor/notefolders.cpp src/editor/noterepeat.cpp src/editor/notetemplate.cpp src/editor/notemd.cpp)
   target_link_libraries(blit_notetasks_test PRIVATE blit_core)
   add_test(NAME notetasks COMMAND blit_notetasks_test)
   # When a card is asked again: the published scheduler's own examples (tests/cardschedule_test.cpp).
@@ -486,7 +490,7 @@ if(BLIT_DEV)
   target_link_libraries(blit_cardschedule_test PRIVATE blit_core)
   add_test(NAME cardschedule COMMAND blit_cardschedule_test)
   # Cards read from notes, their ids, their history and which comes next (tests/notecards_test.cpp).
-  add_executable(blit_notecards_test tests/notecards_test.cpp src/editor/notecards.cpp src/editor/cardschedule.cpp src/editor/notetasks.cpp src/editor/noterepeat.cpp src/editor/notetemplate.cpp src/editor/notemd.cpp)
+  add_executable(blit_notecards_test tests/notecards_test.cpp src/editor/notecards.cpp src/editor/cardschedule.cpp src/editor/notetasks.cpp src/editor/notefolders.cpp src/editor/noterepeat.cpp src/editor/notetemplate.cpp src/editor/notemd.cpp)
   target_link_libraries(blit_notecards_test PRIVATE blit_core)
   add_test(NAME notecards COMMAND blit_notecards_test)
   # Requirements in notes, the code and tests that cite them, the report (tests/reqtrace_test.cpp).
@@ -494,19 +498,19 @@ if(BLIT_DEV)
   target_link_libraries(blit_reqtrace_test PRIVATE blit_core)
   add_test(NAME reqtrace COMMAND blit_reqtrace_test)
   # Tasks on a grid of days and hours, and one given another time or length where it is written (tests/noteplan_test.cpp).
-  add_executable(blit_noteplan_test tests/noteplan_test.cpp src/editor/noteplan.cpp src/editor/notetasks.cpp src/editor/noterepeat.cpp src/editor/notetemplate.cpp src/editor/notemd.cpp)
+  add_executable(blit_noteplan_test tests/noteplan_test.cpp src/editor/noteplan.cpp src/editor/notetasks.cpp src/editor/notefolders.cpp src/editor/noterepeat.cpp src/editor/notetemplate.cpp src/editor/notemd.cpp)
   target_link_libraries(blit_noteplan_test PRIVATE blit_core)
   add_test(NAME noteplan COMMAND blit_noteplan_test)
   # A task or a section moved to another note, with every link to it and in it (tests/noterefile_test.cpp).
-  add_executable(blit_noterefile_test tests/noterefile_test.cpp src/editor/noterefile.cpp src/editor/notelinks.cpp src/editor/notemd.cpp)
+  add_executable(blit_noterefile_test tests/noterefile_test.cpp src/editor/noterefile.cpp src/editor/notelinks.cpp src/editor/notefolders.cpp src/editor/notemd.cpp)
   target_link_libraries(blit_noterefile_test PRIVATE blit_core)
   add_test(NAME noterefile COMMAND blit_noterefile_test)
   # Links between notes: which one a link names, names completed, mentions, a move's edits, the tabs' rows (tests/notelinks_test.cpp).
-  add_executable(blit_notelinks_test tests/notelinks_test.cpp src/editor/notelinks.cpp src/editor/notemd.cpp)
+  add_executable(blit_notelinks_test tests/notelinks_test.cpp src/editor/notelinks.cpp src/editor/notefolders.cpp src/editor/notemd.cpp)
   target_link_libraries(blit_notelinks_test PRIVATE blit_core)
   add_test(NAME notelinks COMMAND blit_notelinks_test)
   # A note as it is shown: notes and sections embedded in it, pictures on lines of their own, none that embeds itself without end (tests/noteembed_test.cpp).
-  add_executable(blit_noteembed_test tests/noteembed_test.cpp src/editor/noteembed.cpp src/editor/noteresult.cpp src/editor/notelinks.cpp src/editor/notemd.cpp src/editor/markdown.cpp src/editor/mathdraw.cpp src/editor/raster.cpp ${BLIT_DIAGRAM_LANGUAGES})
+  add_executable(blit_noteembed_test tests/noteembed_test.cpp src/editor/noteembed.cpp src/editor/noteresult.cpp src/editor/notelinks.cpp src/editor/notefolders.cpp src/editor/notemd.cpp src/editor/markdown.cpp src/editor/mathdraw.cpp src/editor/raster.cpp ${BLIT_DIAGRAM_LANGUAGES})
   target_link_libraries(blit_noteembed_test PRIVATE blit_core blit_microtex)
   add_test(NAME noteembed COMMAND blit_noteembed_test)
   # A test run's numbers read from what CTest, pytest, cargo and other runners print (tests/testtally_test.cpp).
@@ -637,15 +641,15 @@ if(BLIT_DEV)
     add_test(NAME statedb COMMAND blit_statedb_test)
     # The notes' index: read, kept as the files change, searched by words,
     # tag: and path:, made again when lost (tests/notesdb_test.cpp).
-    add_executable(blit_notesdb_test tests/notesdb_test.cpp src/editor/notesindex.cpp src/editor/notesdb.cpp src/editor/noteshere.cpp src/editor/codenotes.cpp src/editor/notecards.cpp src/editor/cardschedule.cpp src/editor/notetasks.cpp src/editor/noterepeat.cpp src/editor/notetemplate.cpp src/editor/notelinks.cpp src/editor/notemd.cpp src/editor/watch.cpp)
+    add_executable(blit_notesdb_test tests/notesdb_test.cpp src/editor/notesindex.cpp src/editor/notesall.cpp src/editor/notesdb.cpp src/editor/noteshere.cpp src/editor/codenotes.cpp src/editor/notecards.cpp src/editor/cardschedule.cpp src/editor/notetasks.cpp src/editor/noterepeat.cpp src/editor/notetemplate.cpp src/editor/notelinks.cpp src/editor/notefolders.cpp src/editor/notemd.cpp src/editor/watch.cpp)
     target_link_libraries(blit_notesdb_test PRIVATE blit_core)
     add_test(NAME notesdb COMMAND blit_notesdb_test)
     # The notes about a place: the names at a cursor, which links go there, what names it, the list's rows, the notes hidden (tests/noteshere_test.cpp).
-    add_executable(blit_noteshere_test tests/noteshere_test.cpp src/editor/notesdb.cpp src/editor/noteshere.cpp src/editor/notelinks.cpp src/editor/notemd.cpp)
+    add_executable(blit_noteshere_test tests/noteshere_test.cpp src/editor/notesdb.cpp src/editor/noteshere.cpp src/editor/notelinks.cpp src/editor/notefolders.cpp src/editor/notemd.cpp)
     target_link_libraries(blit_noteshere_test PRIVATE blit_core)
     add_test(NAME noteshere COMMAND blit_noteshere_test)
     # What is wrong in a folder of notes and how it is put right: links, orphans, pictures, tags, empty notes; 10,000 notes in time (tests/notehealth_test.cpp).
-    add_executable(blit_notehealth_test tests/notehealth_test.cpp src/editor/notehealth.cpp src/editor/notefiles.cpp src/editor/notetasks.cpp src/editor/noterepeat.cpp src/editor/notetemplate.cpp src/editor/notesdb.cpp src/editor/notelinks.cpp src/editor/notemd.cpp)
+    add_executable(blit_notehealth_test tests/notehealth_test.cpp src/editor/notehealth.cpp src/editor/notefiles.cpp src/editor/notetasks.cpp src/editor/noterepeat.cpp src/editor/notetemplate.cpp src/editor/notesall.cpp src/editor/noteshere.cpp src/editor/notesdb.cpp src/editor/notelinks.cpp src/editor/notefolders.cpp src/editor/notemd.cpp)
     target_link_libraries(blit_notehealth_test PRIVATE blit_core)
     add_test(NAME notehealth COMMAND blit_notehealth_test)
     add_executable(blit_filetx_test tests/filetx_test.cpp)
@@ -681,7 +685,7 @@ if(BLIT_DEV)
     target_link_libraries(blit_fpgahistory_test PRIVATE blit_core)
     add_test(NAME fpgahistory COMMAND blit_fpgahistory_test)
     # A note's live results: builds, tests, FPGA timing, plots and waveforms read, kept beside the notes and shown from there where the project is not (tests/noteresult_test.cpp).
-    add_executable(blit_noteresult_test tests/noteresult_test.cpp src/editor/noteresult.cpp src/editor/noteresultread.cpp src/editor/noteembed.cpp src/editor/notelinks.cpp src/editor/notemd.cpp src/editor/testtally.cpp src/editor/provlog.cpp src/editor/markdown.cpp src/editor/mathdraw.cpp src/editor/raster.cpp
+    add_executable(blit_noteresult_test tests/noteresult_test.cpp src/editor/noteresult.cpp src/editor/noteresultread.cpp src/editor/noteembed.cpp src/editor/notelinks.cpp src/editor/notefolders.cpp src/editor/notemd.cpp src/editor/testtally.cpp src/editor/provlog.cpp src/editor/markdown.cpp src/editor/mathdraw.cpp src/editor/raster.cpp
       src/editor/fpgahistory.cpp src/editor/sourcestate.cpp src/editor/moduleuse.cpp src/editor/moduleuseyosys.cpp src/editor/fpgaresults.cpp src/editor/waveview.cpp src/editor/wavemodel.cpp src/editor/wavescript.cpp src/editor/wavedump.cpp ${BLIT_DIAGRAM_LANGUAGES})
     target_link_libraries(blit_noteresult_test PRIVATE blit_core blit_microtex)
     add_test(NAME noteresult COMMAND blit_noteresult_test ${CMAKE_SOURCE_DIR}/tests/wave)
@@ -2023,6 +2027,8 @@ if(BLIT_DEV)
     blit_drive_test(alldocs)
     # Notes: "Find in notes…" over the notes folder's index, as it is typed and as notes change.
     blit_drive_test(notes)
+    # Several folders of notes: one added, what it may not see or run until it is let, all found together, a note moved between them.
+    blit_drive_test(manynotes)
     # Live results in notes: a build, tests, a plot and waves shown and followed, frozen, and shown from the saved copy elsewhere.
     blit_drive_test(noteresults)
     blit_drive_test(requirements)
@@ -2087,7 +2093,7 @@ if(BLIT_DEV)
 
   # Benchmark tools (POSIX only). See bench/run.sh.
   if(NOT WIN32)
-    add_executable(blit_bench bench/bench.cpp src/editor/git.cpp src/editor/conflictread.cpp src/editor/jj.cpp src/editor/notesindex.cpp src/editor/notesdb.cpp src/editor/noteshere.cpp src/editor/codenotes.cpp src/editor/notecards.cpp src/editor/cardschedule.cpp src/editor/notetasks.cpp src/editor/noterepeat.cpp src/editor/notetemplate.cpp src/editor/notelinks.cpp src/editor/notemd.cpp src/editor/watch.cpp)
+    add_executable(blit_bench bench/bench.cpp src/editor/git.cpp src/editor/conflictread.cpp src/editor/jj.cpp src/editor/notesindex.cpp src/editor/notesall.cpp src/editor/notesdb.cpp src/editor/noteshere.cpp src/editor/codenotes.cpp src/editor/notecards.cpp src/editor/cardschedule.cpp src/editor/notetasks.cpp src/editor/noterepeat.cpp src/editor/notetemplate.cpp src/editor/notelinks.cpp src/editor/notefolders.cpp src/editor/notemd.cpp src/editor/watch.cpp)
     target_link_libraries(blit_bench PRIVATE blit_view blit_syntax blit_lsp)
     add_dependencies(blit_bench blit_fakelsp)
     target_compile_definitions(blit_bench PRIVATE BLIT_FAKE_LSP="$<TARGET_FILE:blit_fakelsp>")

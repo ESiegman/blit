@@ -207,7 +207,7 @@ int note_link_here(const NoteLink& link, std::string_view in, const NotePlace& p
         // (The project in another folder: a clone, another machine's.)
         same = place.rel.find('/') != std::string::npos && target.ends_with("/" + place.rel);
     } else if (!same) {
-        for (const std::string& p : note_file_places(link, in, names.folder())) same |= !names.folder().empty() && names.folder() + "/" + p == place.path;
+        for (const std::string& p : note_file_places(link, in, names.folders())) same |= names.folders().size() && names.folders().whole(p) == place.path;
         // Named by the end of its path: "src/lexer.cpp".
         std::string_view end = target;
         while (end.starts_with("../") || end.starts_with("./")) end.remove_prefix(end.find('/') + 1);
@@ -230,10 +230,11 @@ std::vector<NoteReason> note_reasons(const Note& note, std::string_view text, st
         taken.emplace_back(how ? l.from : l.name_from, how ? l.to : l.name_to);
         if (how) out.push_back({how == 2 ? NoteWhy::kLinksHere : NoteWhy::kLinksFile, {}, l.line, l.from, l.to});
     }
+    const std::string_view title = note_title(names.folders().inner(path));
     size_t body = 0;
     for (u32 k = 0; k < note.front.lines && body < text.size(); ++k) body = std::min(text.find('\n', body), text.size() - 1) + 1;
     const auto look = [&](NoteWhy why, const std::string& name, const std::string& what, bool any_case, bool in_code) {
-        if (find_word(note_title(path), name, any_case, 0) != kNone && (!in_code || note_title(path) == name)) out.push_back({why, what, 0, 0, 0});
+        if (find_word(title, name, any_case, 0) != kNone && (!in_code || title == name)) out.push_back({why, what, 0, 0, 0});
         else if (std::ranges::any_of(note.front.aliases, [&](const std::string& a) { return any_case ? str_lower(a) == str_lower(name) : a == name; })) out.push_back({why, what, 0, 0, 0});
         u32 line = note.front.lines;  // (after the front matter: its names have been looked at)
         size_t counted = body;
@@ -267,7 +268,7 @@ std::vector<NoteReason> note_reasons(const Note& note, std::string_view text, st
 
 // ---------------------------------------------------------------- the rows
 
-std::vector<NoteHereRow> note_here_rows(const std::vector<NoteHere>& notes, const NotePlace& place, const NoteHidden& hidden, const std::set<std::string>& folded) {
+std::vector<NoteHereRow> note_here_rows(const std::vector<NoteHere>& notes, const NotePlace& place, const NoteHidden& hidden, const std::set<std::string>& folded, const NoteFolders& folders) {
     struct Section {
         std::string key, said;
         std::pair<NoteWhy, size_t> rank;
@@ -275,7 +276,7 @@ std::vector<NoteHereRow> note_here_rows(const std::vector<NoteHere>& notes, cons
     };
     std::vector<Section> sections;
     std::vector<u32> off;
-    const auto name = [](const NoteHere& n) { return std::string(note_title(n.path)); };
+    const auto name = [&](const NoteHere& n) { return folders.titled(n.path); };
     for (u32 i = 0; i < notes.size(); ++i) {
         const NoteHere& n = notes[i];
         if (n.hits.empty()) continue;
@@ -342,30 +343,33 @@ std::vector<NoteHereRow> note_here_rows(const std::vector<NoteHere>& notes, cons
 
 // ---------------------------------------------------------------- hidden
 
-NoteHidden notes_hidden_read(StateDb& db, const std::string& folder) {
+// (Kept by the folder a note is in, by its path from there: another folder
+// opened beside it, or its name changed, changes nothing.)
+NoteHidden notes_hidden_read(StateDb& db, const NoteFolders& folders) {
     NoteHidden out;
-    (void)db.query("SELECT note, file FROM notes_hidden WHERE folder = ?", {folder}, [&](const StateRow& r) {
-        out.emplace(r[0].text(), r[1].text());
-        return true;
-    });
+    for (size_t f = 0; f < folders.size(); ++f)
+        (void)db.query("SELECT note, file FROM notes_hidden WHERE folder = ?", {folders.all()[f].path}, [&](const StateRow& r) {
+            out.emplace(folders.key(f) + std::string(r[0].text()), r[1].text());
+            return true;
+        });
     return out;
 }
 
-bool notes_hidden_set(StateDb& db, const std::string& folder, const std::string& note, const std::string& file, bool hide) {
-    if (hide) return db.exec("INSERT OR IGNORE INTO notes_hidden(folder, note, file) VALUES(?, ?, ?)", {folder, note, file});
-    return db.exec("DELETE FROM notes_hidden WHERE folder = ? AND note = ? AND file = ?", {folder, note, file});
+bool notes_hidden_set(StateDb& db, const NoteFolders& folders, const std::string& note, const std::string& file, bool hide) {
+    if (!folders.size()) return false;
+    const std::string &folder = folders.all()[folders.of(note)].path, in(folders.inner(note));
+    if (hide) return db.exec("INSERT OR IGNORE INTO notes_hidden(folder, note, file) VALUES(?, ?, ?)", {folder, in, file});
+    return db.exec("DELETE FROM notes_hidden WHERE folder = ? AND note = ? AND file = ?", {folder, in, file});
 }
 
-bool notes_hidden_moved(StateDb& db, const std::string& folder, const std::string& from, const std::string& to) {
+bool notes_hidden_moved(StateDb& db, const NoteFolders& folders, const std::string& from, const std::string& to) {
     // (The thing itself, or what is in it, if it is a folder.)
-    const auto move = [&](const std::string& column, const std::string& a, const std::string& b, const std::string& in) {
-        std::string sql = "UPDATE OR REPLACE notes_hidden SET " + column + " = ? || substr(" + column + ", length(?) + 1) WHERE (" + column + " = ? OR substr(" + column + ", 1, length(?) + 1) = ? || '/')";
-        std::vector<StateValue> args{b, a, a, a, a};
-        if (!in.empty()) sql += " AND folder = ?", args.emplace_back(in);
-        return db.exec(sql, args);
-    };
-    bool ok = move("file", from, to, {});
-    if (from.starts_with(folder + "/") && to.starts_with(folder + "/")) ok &= move("note", from.substr(folder.size() + 1), to.substr(folder.size() + 1), folder);
+    bool ok = db.exec("UPDATE OR REPLACE notes_hidden SET file = ? || substr(file, length(?) + 1) WHERE (file = ? OR substr(file, 1, length(?) + 1) = ? || '/')", {to, from, from, from, from});
+    const std::string a = folders.place(from), b = folders.place(to);
+    if (a.empty() || b.empty()) return ok;
+    const std::string was(folders.inner(a)), now(folders.inner(b));
+    ok &= db.exec("UPDATE OR REPLACE notes_hidden SET folder = ?, note = ? || substr(note, length(?) + 1) WHERE folder = ? AND (note = ? OR substr(note, 1, length(?) + 1) = ? || '/')",
+                  {folders.all()[folders.of(b)].path, now, was, folders.all()[folders.of(a)].path, was, was, was});
     return ok;
 }
 

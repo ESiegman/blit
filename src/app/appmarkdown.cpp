@@ -108,6 +108,7 @@ struct MdView {
     // a file it names was not there: looked for again a while after.
     std::vector<std::string> embeds, results;  // (and its live results: their blocks)
     u64 asked_notes = 0, missing_ns = 0;
+    std::string of;  // (the file it is of, whole, as it was drawn last)
     u64 renders = 0;
     bool fresh = false;
     // The raised and lowered characters its font can draw (markdown.hpp),
@@ -760,7 +761,7 @@ void MarkdownFeature::sync() {
         v.diagrams = std::move(d.diagrams);
         if (d.embeds != v.embeds) v.asked_notes = 0;  // (drawn again with what those of them open say, not saved yet)
         v.embeds = std::move(d.embeds);
-        if (!d.results.empty() || !v.results.empty()) results_.want(d.view, d.results);
+        if (!d.results.empty() || !v.results.empty()) results_.want(d.view, d.results, v.of);
         v.results = std::move(d.results);
         v.missing_ns = d.missing ? now_ns() : 0;
         for (const auto& [name, pic] : v.diagrams)  // (a formula's when it is on show: there may be thousands)
@@ -1078,7 +1079,7 @@ void MarkdownFeature::layout(FrameDesc& fd) {
         const std::string of = !src ? std::string() : v.page ? v.page->path : src->ed.path;  // (the file it is of)
         const u64 rev = !src ? 0 : v.page ? v.pages : src->ed.revision();
         const std::string note_path = !v.notebook && !of.empty() ? full_path(of) : std::string();
-        const u64 notes_gen = note_path.empty() ? 0 : notes_.showing_gen(note_path, v.embeds) + results_.gen(v.results);
+        const u64 notes_gen = note_path.empty() ? 0 : notes_.showing_gen(note_path, v.embeds) + results_.gen(v.results, note_path);
         if (v.missing_ns && now_ns() - v.missing_ns > kLookAgain) v.missing_ns = 0, v.asked_notes = 0;
         if (src && (rev != v.asked_rev || notes_gen != v.asked_notes || cites.gen != v.asked_cites || width != v.asked_width || rows != v.asked_tall || views_.pictures_gen() != v.asked_pictures || workspace_.config().markdown_web_pictures != v.asked_web ||
                     nb_gen != v.asked_nb || look != v.asked_look)) {
@@ -1094,10 +1095,11 @@ void MarkdownFeature::layout(FrameDesc& fd) {
             j.cites = cites, v.asked_cites = cites.gen;
             j.base = v.base;
             v.asked_notes = notes_gen;
+            v.of = note_path;
             if (notes_gen) {
                 j.notes = std::make_shared<NoteSources>();
                 if (!notes_.showing(note_path, &v.embeds, j.text.contains("[[") || j.text.contains(".md"), j.notes.get(), &j.note)) j.notes = nullptr;
-                else j.notes->result = results_.shown();
+                else j.notes->result = results_.shown(note_path);
             }
             Worker::fill(*this, j, v, look);
             if (v.notebook && !notebooks_.nb_model(*src, &nb_gen, &j.notebook, &j.lang, &j.widgets)) j.notebook = std::make_shared<const std::vector<NotebookCell>>();
@@ -1277,7 +1279,7 @@ void MarkdownFeature::pieces_look(u64 split, Doc& src, u32 width, u32 tall) {
     v.base = src.ed.path.empty() ? std::string() : parent_of(full_path(src.ed.path));
     p.note = src.ed.path.empty() ? std::string() : full_path(src.ed.path);
     p.notes = p.note.empty() ? 0 : notes_.showing_gen(p.note, v.embeds);
-    if (p.notes) p.notes += results_.gen(v.results);
+    if (p.notes) p.notes += results_.gen(v.results, p.note);
     if (v.missing_ns && now_ns() - v.missing_ns > kLookAgain) v.missing_ns = 0, ++v.asked_nb;  // (a file not found: looked for again)
     p.width = width, p.tall = tall;
     u64 seen = 1469598103934665603ull;
@@ -1342,7 +1344,7 @@ void MarkdownFeature::pieces_ask(u64 split) {
     if (p.notes) {
         j.notes = std::make_shared<NoteSources>();
         if (!notes_.showing(p.note, &p.v.embeds, true, j.notes.get(), &j.note)) j.notes = nullptr;
-        else j.notes->result = results_.shown();
+        else j.notes->result = results_.shown(p.note);
     }
     Worker::fill(*this, j, p.v, p.look);
     while (!p.want.empty() && j.pieces.size() < kAtOnce) j.pieces.push_back(std::move(p.want.back())), p.want.pop_back();
@@ -1393,7 +1395,7 @@ void MarkdownFeature::Worker::pieces_done(MarkdownFeature& f, Done& d) {
     for (const auto& [of, one] : p.all)
         for (const std::string& r : one.results)
             if (std::ranges::find(results, r) == results.end()) results.push_back(r);
-    if (results != p.v.results) f.results_.want(d.view, results), p.v.results = std::move(results);
+    if (!results.empty() || !p.v.results.empty()) f.results_.want(d.view, results, p.note), p.v.results = std::move(results);
     f.status_.redraw();
 }
 

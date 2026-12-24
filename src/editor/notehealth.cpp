@@ -13,7 +13,7 @@
 #include <tuple>
 
 #include "notefiles.hpp"
-#include "notesdb.hpp"
+#include "notesall.hpp"
 #include "notetemplate.hpp"
 #include "strutil.hpp"
 
@@ -31,6 +31,9 @@ bool digit(char c) { return c >= '0' && c <= '9'; }
 bool goes_on(char c) { return (static_cast<u8>(c) & 0xC0) == 0x80; }  // (a character's second byte on)
 
 std::string no_md(const std::string& path) { return note_file(path) ? path.substr(0, path.size() - 3) : path; }
+
+// A place as the list says it: with its folder's name where there are several.
+std::string said_place(const NoteFolders& folders, const std::string& place) { return folders.size() > 1 ? folders.shown(place) : no_md(place); }
 // A file's ending, in small letters: ".png".
 std::string ending(std::string_view path) {
     const std::string_view name = path_base(path);
@@ -193,7 +196,7 @@ std::string written(const NoteLink& l) {
 }
 
 // The notes nobody has to link to: found by their day or their name.
-bool stands_alone(const std::string& path) {
+bool stands_alone(std::string_view path) {
     const std::string name = str_lower(path_base(path));
     return note_is_template(path) || !note_day_of(path).empty() || path == kNotesInbox || name == "readme.md" || name == "index.md";
 }
@@ -329,11 +332,13 @@ bool note_file_there(const std::string& path, u64* id) {
     return true;
 }
 
-std::vector<NoteOtherFile> note_other_files(const std::string& folder) {
-    std::vector<NoteOtherFile> out;
+namespace {
+
+// (key: what the places of the folder's files start with.)
+void files_in(const std::string& folder, const std::string& key, std::vector<NoteOtherFile>* out) {
     std::set<u64> seen;  // (a folder linked to from inside itself is not gone round)
     std::vector<std::pair<std::string, int>> todo{{std::string(), 0}};
-    for (size_t k = 0; k < todo.size() && out.size() < kMostFiles; ++k) {
+    for (size_t k = 0; k < todo.size() && out->size() < kMostFiles; ++k) {
         const auto [dir, depth] = todo[k];
         const std::string at = dir.empty() ? folder : folder + "/" + dir;
         u64 id = 0;
@@ -347,23 +352,31 @@ std::vector<NoteOtherFile> note_other_files(const std::string& folder) {
             if (::fstatat(::dirfd(d), e->d_name, &st, 0) != 0) continue;
             std::string rel = dir.empty() ? std::string(name) : dir + "/" + std::string(name);
             if (S_ISDIR(st.st_mode)) todo.emplace_back(std::move(rel), depth + 1);
-            else if (S_ISREG(st.st_mode)) out.push_back({std::move(rel), static_cast<u64>(st.st_ino) ^ (static_cast<u64>(st.st_dev) << 48)});
+            else if (S_ISREG(st.st_mode)) out->push_back({key + rel, static_cast<u64>(st.st_ino) ^ (static_cast<u64>(st.st_dev) << 48)});
         }
         ::closedir(d);
     }
+}
+
+}  // namespace
+
+std::vector<NoteOtherFile> note_other_files(const NoteFolders& folders) {
+    std::vector<NoteOtherFile> out;
+    for (size_t f = 0; f < folders.size(); ++f) files_in(folders.all()[f].path, folders.key(f), &out);
     std::ranges::sort(out, {}, &NoteOtherFile::path);
     return out;
 }
 
 // ---------------------------------------------------------------- checked
 
-NoteHealth note_health(NotesDb& db, const std::string& folder, const std::map<std::string, std::string>& open, const std::vector<NoteOtherFile>& files, const std::string& today, const NoteDisk& disk) {
+NoteHealth note_health(NotesAll& db, const std::map<std::string, std::string>& open, const std::vector<NoteOtherFile>& files, const std::string& today, const NoteDisk& disk) {
     NoteHealth out;
-    out.folder = folder;
     const std::vector<NoteInfo> infos = db.notes();
-    out.names = NoteNames(infos, folder);
+    out.names = NoteNames(infos, db.folders());
     out.notes = static_cast<u32>(infos.size());
     const NoteNames& names = out.names;
+    const NoteFolders& folders = names.folders();
+    const auto is_template = [&](std::string_view path) { return note_is_template(folders.inner(path)); };
     const auto stopped = [&] { return disk.stop && disk.stop(); };
 
     // What each note says of the others.
@@ -372,10 +385,10 @@ NoteHealth note_health(NotesDb& db, const std::string& folder, const std::map<st
     std::unordered_map<std::string, u32> said;  // (pictures' names, wherever they are said)
     std::set<std::string> empty, unread;
     db.each_link([&](const std::string& path, const NoteLink& l) {
-        if (!l.outside() && !note_is_template(path) && !open.contains(path)) links.emplace_back(path, l);
+        if (!l.outside() && !is_template(path) && !open.contains(path)) links.emplace_back(path, l);
     });
     for (NoteTagAt& t : db.tags_at())
-        if (!note_is_template(t.path) && !open.contains(t.path)) tags.push_back(std::move(t));
+        if (!is_template(t.path) && !open.contains(t.path)) tags.push_back(std::move(t));
     db.each_text([&](const std::string& path, std::string_view text, i64 size) {
         if (open.contains(path)) return true;
         if (text.empty() && size > 0) unread.insert(path);
@@ -386,7 +399,7 @@ NoteHealth note_health(NotesDb& db, const std::string& folder, const std::map<st
     for (const auto& [path, text] : open) {
         const Note note = note_read(text);
         names_said(text, disk.picture, &said);
-        if (note_is_template(path)) continue;
+        if (is_template(path)) continue;
         for (const NoteLink& l : note.links)
             if (!l.outside()) links.emplace_back(path, l);
         for (const NoteTag& t : note.tags) tags.push_back({t.name, path, t.line, 0});
@@ -394,12 +407,23 @@ NoteHealth note_health(NotesDb& db, const std::string& folder, const std::map<st
     }
     out.unread.assign(unread.begin(), unread.end());
 
-    // Where a link goes: a note, a file of the folder, or somewhere else there is.
-    std::unordered_map<std::string, u32> file_at, named;  // (by path; by name, the nearest the top)
+    // The folder a link names, and the note or the file in it.
+    const auto target_of = [&](const NoteLink& l, const std::string& in) -> std::pair<size_t, std::string> {
+        if (l.wiki && !l.target.starts_with('/')) {
+            const NoteFolders::Target t = folders.target(l.target, in);
+            return {t.folder, std::string(t.rest)};
+        }
+        const std::string at = note_target_path(l.target, in, folders);
+        return {at.empty() ? folders.of(in) : folders.of(at), std::string(path_base(note_target_whole(l.target, {}, {})))};
+    };
+    const auto base = [&](const std::string& place) { return std::string(path_base(folders.inner(place))); };
+
+    // Where a link goes: a note, a file of a folder, or somewhere else there is.
+    std::unordered_map<std::string, u32> file_at, named;  // (by place; by name after the folder's key, the nearest the top)
     std::unordered_map<u64, u32> file_id;
     for (u32 i = 0; i < files.size(); ++i) {
         file_at.emplace(files[i].path, i);
-        const auto [it, fresh] = named.emplace(std::string(path_base(files[i].path)), i);
+        const auto [it, fresh] = named.emplace(folders.key(folders.of(files[i].path)) + base(files[i].path), i);
         if (!fresh && std::ranges::count(files[i].path, '/') < std::ranges::count(files[it->second].path, '/')) it->second = i;
         if (files[i].id) file_id.emplace(files[i].id, i);
     }
@@ -419,42 +443,45 @@ NoteHealth note_health(NotesDb& db, const std::string& folder, const std::map<st
     const auto goes = [&](const NoteLink& l, const std::string& in) -> Goes {
         if (const i32 i = names.find(l, in); i >= 0) return {Goes::kNote, static_cast<u32>(i)};
         if (l.target.empty()) return {Goes::kElsewhere, 0};
-        const std::vector<std::string> places = note_file_places(l, in, folder);
+        const std::vector<std::string> places = note_file_places(l, in, folders);
         for (const std::string& p : places)
             if (const auto it = file_at.find(p); it != file_at.end()) return {Goes::kFile, it->second};
-        if (l.wiki)
-            if (const auto it = named.find(std::string(path_base(l.target))); it != named.end()) return {Goes::kFile, it->second};
+        if (const auto [f, name] = target_of(l, in); l.wiki)
+            if (const auto it = named.find(folders.key(f) + std::string(path_base(name))); it != named.end()) return {Goes::kFile, it->second};
         Goes g;
         for (const std::string& p : places)
-            if (on_disk(folder + "/" + p, &g)) return g;
-        if (!l.wiki || l.target[0] == '/') (void)on_disk(note_target_whole(l.target, in, folder), &g);
+            if (on_disk(folders.whole(p), &g)) return g;
+        if (!l.wiki || l.target[0] == '/') (void)on_disk(note_target_whole(l.target, in, folders), &g);
         return g;
     };
 
-    // The nearest of what there is to what a broken link names.
-    Nearest near_note, near_file;
+    // The nearest of what there is to what a broken link names, in the folder it names.
+    std::vector<Nearest> near_note(folders.size()), near_file(folders.size());
     for (u32 i = 0; i < names.names().size(); ++i)
-        if (const NoteNames::Name& n = names.names()[i]; !note_is_template(names.notes()[n.note].path)) near_note.add(n.text, n.note);
+        if (const NoteNames::Name& n = names.names()[i]; !is_template(names.notes()[n.note].path)) near_note[folders.of(names.notes()[n.note].path)].add(n.text, n.note);
     std::unordered_map<std::string, std::vector<u32>> file_low;
     for (u32 i = 0; i < files.size(); ++i) {
-        near_file.add(path_base(files[i].path), i);
-        file_low[str_lower(path_base(files[i].path))].push_back(i);
+        const size_t f = folders.of(files[i].path);
+        near_file[f].add(base(files[i].path), i);
+        file_low[folders.key(f) + str_lower(base(files[i].path))].push_back(i);
     }
     std::vector<bool> used(files.size()), linked(names.notes().size());
     const auto near_of = [&](const NoteLink& l, const std::string& in, bool file) -> std::optional<std::string> {
-        const std::string name(path_base(note_target_whole(l.target, {}, {})));
+        const auto [f, said_as] = target_of(l, in);
+        const std::string name(path_base(said_as));
+        if (f >= folders.size()) return std::nullopt;
         if (file) {
-            const auto it = file_low.find(str_lower(name));
-            const std::optional<u32> i = it != file_low.end() && it->second.size() == 1 ? it->second[0] : near_file.find(name);
+            const auto it = file_low.find(folders.key(f) + str_lower(name));
+            const std::optional<u32> i = it != file_low.end() && it->second.size() == 1 ? it->second[0] : near_file[f].find(name);
             // (Of the same sort: plot.png is not plot.pdf misspelt.)
-            if (!i || ending(name) != ending(files[*i].path) || (l.wiki && !note_sayable(files[*i].path))) return std::nullopt;
+            if (!i || ending(name) != ending(files[*i].path) || (l.wiki && !note_sayable(folders.inner(files[*i].path)))) return std::nullopt;
             return files[*i].path;
         }
         NoteLink leaf;
         leaf.wiki = true;
-        leaf.target = note_title(name);
+        leaf.target = folders.all()[f].name + ":" + std::string(note_title(name));
         const i32 k = names.find(leaf, in);
-        const std::optional<u32> i = k >= 0 && !note_is_template(names.notes()[static_cast<u32>(k)].path) ? static_cast<u32>(k) : near_note.find(note_title(name));
+        const std::optional<u32> i = k >= 0 && !is_template(names.notes()[static_cast<u32>(k)].path) ? static_cast<u32>(k) : near_note[f].find(note_title(name));
         return i ? std::optional(names.notes()[*i].path) : std::nullopt;
     };
     std::unordered_map<u32, std::vector<NoteHeading>> headings;
@@ -489,7 +516,7 @@ NoteHealth note_health(NotesDb& db, const std::string& folder, const std::map<st
             only.headings = have;
             if (note_heading_line(only, l.heading) >= 0) continue;
             const std::string gone = l.heading.substr(l.heading.rfind('#') + 1);
-            p.why = path == in ? "no such heading here" : "no such heading in " + std::string(note_title(path));
+            p.why = path == in ? "no such heading here" : "no such heading in " + folders.titled(path);
             Nearest near;
             for (u32 i = 0; i < have.size(); ++i) near.add(l.wiki ? have[i].text : anchor(have[i].text), i);
             if (const std::optional<u32> i = near.find(gone)) {
@@ -497,6 +524,8 @@ NoteHealth note_health(NotesDb& db, const std::string& folder, const std::map<st
                 if (!l.wiki || note_sayable(to)) p.fixes.push_back({NoteFix::kHeading, to});
             }
             if (!l.target.empty()) p.fixes.push_back({NoteFix::kHeading, {}});
+        } else if (p.why = note_link_shut(l, in, folders); !p.why.empty()) {
+            // (Whether there is such a note is not said either.)
         } else if (g.to == Goes::kNowhere) {
             p.why = file ? "no such file" : "no such note";
             if (const std::optional<std::string> to = near_of(l, in, file)) {
@@ -512,10 +541,13 @@ NoteHealth note_health(NotesDb& db, const std::string& folder, const std::map<st
         p.line = l.line;
         p.what = written(l);
         p.link = l;
-        p.fixes.push_back({NoteFix::kText, {}});
-        if (g.to == Goes::kNowhere && !file) {
-            std::string why;
-            const std::string to = note_new_file(l.wiki ? l.target : note_target_path(l.target, in, folder), &why);
+        const bool shut = !note_link_shut(l, in, folders).empty();
+        if (!shut) p.fixes.push_back({NoteFix::kText, {}});
+        if (g.to == Goes::kNowhere && !file && !shut) {
+            std::string why, as = l.target;
+            if (!l.wiki)
+                if (as = note_target_path(l.target, in, folders); !as.empty()) as = folders.from(as, in);
+            const std::string to = note_new_place(as, in, folders, &why);
             if (!to.empty()) p.fixes.push_back({NoteFix::kMake, to});
         }
         all.push_back(std::move(p));
@@ -528,10 +560,10 @@ NoteHealth note_health(NotesDb& db, const std::string& folder, const std::map<st
         if (stopped()) return out.wrong = "stopped", out;
         NoteProblem p;
         p.path = path;
-        p.what = no_md(path);
+        p.what = said_place(folders, path);
         if (empty.contains(path)) {
             // (Today's is begun, and is to be written in yet.)
-            if (note_is_template(path) || note_day_of(path) == today) continue;
+            if (is_template(path) || note_day_of(folders.inner(path)) == today) continue;
             p.kind = NoteProblem::kEmpty;
             if (const auto it = to_empty.find(i); it != to_empty.end()) {
                 p.in.assign(it->second.begin(), it->second.end());
@@ -540,11 +572,11 @@ NoteHealth note_health(NotesDb& db, const std::string& folder, const std::map<st
             }
             p.fixes.push_back({NoteFix::kDelete, {}});
         } else {
-            if (linked[i] || stands_alone(path)) continue;
+            if (linked[i] || stands_alone(folders.inner(path))) continue;
             p.kind = NoteProblem::kOrphan;
             bool more = false;
             if (now_ns() < until)
-                if (const std::vector<NoteHit> hits = db.mentions(path, names, 1, &more); !hits.empty() && !note_is_template(hits[0].path)) p.fixes.push_back({NoteFix::kMention, hits[0].path});
+                if (const std::vector<NoteHit> hits = db.mentions(path, names, 1, &more); !hits.empty() && !is_template(hits[0].path)) p.fixes.push_back({NoteFix::kMention, hits[0].path});
             p.fixes.push_back({NoteFix::kLinkIn, {}});
             p.fixes.push_back({NoteFix::kDelete, {}});
         }
@@ -554,13 +586,14 @@ NoteHealth note_health(NotesDb& db, const std::string& folder, const std::map<st
     // Pictures no note shows, nor says the name of anywhere else.
     for (u32 i = 0; i < files.size(); ++i) {
         const std::string& path = files[i].path;
-        if (used[i] || !disk.picture(path) || path.starts_with(kResults)) continue;
-        const std::string name = str_lower(path_base(path));
+        if (used[i] || !disk.picture(path) || folders.inner(path).starts_with(kResults)) continue;
+        const std::string name = str_lower(base(path));
         const auto s = said.find(name), k = links_said.find(name);
         if (s != said.end() && s->second > (k == links_said.end() ? 0 : k->second)) continue;
         NoteProblem p;
         p.kind = NoteProblem::kPicture;
-        p.path = p.what = path;
+        p.path = path;
+        p.what = said_place(folders, path);
         p.fixes.push_back({NoteFix::kDelete, {}});
         all.push_back(std::move(p));
     }
@@ -606,6 +639,7 @@ NoteHealth note_health(NotesDb& db, const std::string& folder, const std::map<st
 NoteFixes note_health_fixes(const NoteHealth& health, const std::vector<const NoteProblem*>& of, const std::string& link_in, const std::function<bool(const std::string& path, std::string* text)>& read) {
     NoteFixes out;
     const NoteNames& names = health.names;
+    const NoteFolders& folders = names.folders();
     std::map<std::string, std::vector<const NoteProblem*>> todo;  // (by the note that is changed)
     std::set<std::string> gone, made;
     for (const NoteProblem* p : of) {
@@ -620,7 +654,7 @@ NoteFixes note_health_fixes(const NoteHealth& health, const std::vector<const No
                 break;
             case NoteFix::kMention: todo[f.to].push_back(p); break;
             case NoteFix::kLinkIn:
-                if (!link_in.empty() && link_in != p->path) todo[link_in].push_back(p);
+                if (!link_in.empty() && link_in != p->path && folders.sees(folders.of(link_in), folders.of(p->path))) todo[link_in].push_back(p);
                 break;
             case NoteFix::kUnlink:
                 for (const std::string& n : p->in) todo[n].push_back(p);
@@ -655,7 +689,7 @@ NoteFixes note_health_fixes(const NoteHealth& health, const std::vector<const No
                     for (const NoteLink& l : note.links) {
                         if (!links_alike(l, p->link)) continue;
                         if (me >= 0) edits.push_back(note_link_aimed(text, l, path, names, static_cast<u32>(me)));
-                        else edits.push_back({l.name_from, l.name_to, l.wiki ? f.to : note_target_written(text, l, f.to, path, health.folder)});
+                        else edits.push_back({l.name_from, l.name_to, l.wiki ? folders.from(f.to, path) : note_target_written(text, l, f.to, path, folders)});
                     }
                     break;
                 case NoteFix::kHeading:
@@ -674,7 +708,7 @@ NoteFixes note_health_fixes(const NoteHealth& health, const std::vector<const No
                     break;
                 case NoteFix::kMention: {
                     if (me < 0) break;
-                    std::vector<std::string> as{std::string(note_title(p->path))};
+                    std::vector<std::string> as{std::string(note_title(folders.inner(p->path)))};
                     for (const std::string& a : names.notes()[static_cast<u32>(me)].aliases) as.push_back(a);
                     const std::vector<NoteMention> says = note_mentions(text, as);
                     if (says.empty()) break;
@@ -748,15 +782,15 @@ std::string in_columns(std::string_view s, size_t cols, bool path) {
     return std::string(s.substr(0, at)) + "\xE2\x80\xA6";
 }
 
-std::string fix_said(const NoteProblem& p) {
+std::string fix_said(const NoteProblem& p, const NoteFolders& folders) {
     if (p.fixes.empty()) return "only by hand";
     const NoteFix& f = p.fixes[p.fix];
     switch (f.how) {
-        case NoteFix::kAim: return "link to " + no_md(f.to);
+        case NoteFix::kAim: return "link to " + said_place(folders, f.to);
         case NoteFix::kHeading: return f.to.empty() ? "link to the whole note" : "link to #" + f.to;
         case NoteFix::kText: return p.link.embed ? "take it out" : "keep its text, not the link";
-        case NoteFix::kMake: return "make the note " + no_md(f.to);
-        case NoteFix::kMention: return "link it where " + no_md(f.to) + " names it";
+        case NoteFix::kMake: return "make the note " + said_place(folders, f.to);
+        case NoteFix::kMention: return "link it where " + said_place(folders, f.to) + " names it";
         case NoteFix::kLinkIn: return "link it from a note you choose";
         case NoteFix::kDelete: return "delete it";
         case NoteFix::kUnlink: return "delete it, and the links to it";
@@ -777,6 +811,7 @@ NoteHealthPage note_health_page(const NoteHealth& health) {
     };
     const auto end = [&](NoteHealthRow row) { page.text += '\n', page.rows.push_back(row); };
     const std::vector<NoteProblem>& all = health.problems;
+    const NoteFolders& folders = health.names.folders();
     const size_t on = static_cast<size_t>(std::ranges::count(all, true, &NoteProblem::on));
     put(3, all.empty() ? "Nothing wrong in " + counted(health.notes, "note", "notes") : counted(all.size(), "problem", "problems") + " in " + counted(health.notes, "note", "notes"));
     if (on) put(3, ", " + counted(on, "ticked", "ticked"));
@@ -786,7 +821,7 @@ NoteHealthPage note_health_page(const NoteHealth& health) {
     if (!all.empty()) put(4, "f: show the fixes, then make them   Enter: go there"), end({}), put(4, "] [: next kind, previous   r: check again"), end({});
     if (!health.unread.empty()) {
         std::string which;
-        for (size_t i = 0; i < std::min<size_t>(health.unread.size(), 5); ++i) which += (i ? ", " : "") + no_md(health.unread[i]);
+        for (size_t i = 0; i < std::min<size_t>(health.unread.size(), 5); ++i) which += (i ? ", " : "") + said_place(folders, health.unread[i]);
         put(2, (health.unread.size() == 1 ? "This note is too large to be read, or no text, so what it links to is not known: " : "These notes are too large to be read, or no text, so what they link to is not known: ") + which + (health.unread.size() > 5 ? " and " + std::to_string(health.unread.size() - 5) + " more" : ""));
         end({});
     }
@@ -794,7 +829,7 @@ NoteHealthPage note_health_page(const NoteHealth& health) {
         size_t to = i;
         while (to < all.size() && all[to].kind == all[i].kind) ++to;
         const i32 kind = all[i].kind;
-        const auto place = [](const NoteProblem& p) { return p.kind == NoteProblem::kLink ? no_md(p.path) + ":" + std::to_string(p.line + 1) : p.kind == NoteProblem::kTag ? std::string() : p.what; };
+        const auto place = [&](const NoteProblem& p) { return p.kind == NoteProblem::kLink ? said_place(folders, p.path) + ":" + std::to_string(p.line + 1) : p.kind == NoteProblem::kTag ? std::string() : p.what; };
         const auto what = [](const NoteProblem& p) { return p.kind == NoteProblem::kLink || p.kind == NoteProblem::kTag ? p.what : std::string(); };
         size_t wide_place = 0, wide_what = 0, wide_why = 0;
         for (size_t k = i; k < to; ++k) {
@@ -813,7 +848,7 @@ NoteHealthPage note_health_page(const NoteHealth& health) {
             if (wide_place) put(0, in_columns(place(p), wide_place, true) + "  ");
             if (wide_what) put(0, in_columns(what(p), wide_what, false) + "  ");
             if (wide_why) put(2, in_columns(p.why, wide_why, false) + "  ");
-            put(p.fixes.empty() ? 4 : p.on ? 1 : 4, "\xE2\x86\x92 " + fix_said(p));
+            put(p.fixes.empty() ? 4 : p.on ? 1 : 4, "\xE2\x86\x92 " + fix_said(p, folders));
             if (p.fixes.size() > 1) put(4, "  (" + std::to_string(p.fix + 1) + " of " + std::to_string(p.fixes.size()) + ")");
             end({static_cast<i32>(i), kind});
         }

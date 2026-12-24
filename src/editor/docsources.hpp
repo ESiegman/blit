@@ -100,7 +100,7 @@ public:
         std::string root;     // ("" none)
         FinderOptions files;  // what is left out, the session's other folders
         std::vector<std::string> vendor;  // others' code (search.vendor): its documents come after
-        std::string without;  // a folder left out (the notes', which are listed as notes)
+        std::vector<std::string> without;  // folders left out (the notes', which are listed as notes)
     };
     void set(Where at);  // (for the next look)
     void look(std::stop_token stop, const std::function<void()>& more) override;

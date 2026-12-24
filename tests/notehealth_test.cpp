@@ -16,7 +16,7 @@
 #include <string>
 #include <vector>
 
-#include "notesdb.hpp"
+#include "notesall.hpp"
 #include "scratch.hpp"
 
 using namespace blit;
@@ -52,18 +52,24 @@ void fresh(const char* name) {
     std::filesystem::create_directories(dir);
 }
 
-NoteHealth health(const std::map<std::string, std::string>& open = {}) {
-    std::string why;
-    const std::unique_ptr<NotesDb> db = NotesDb::open(dir, dir + ".db", &why);
-    NotesDb::Look look;
-    if (!db || !db->scan(&look)) {
+// (`several`: these folders, and not `dir` alone.)
+NoteHealth health(const std::map<std::string, std::string>& open = {}, const NoteFolders& several = {}) {
+    const NoteFolders folders = several.size() ? several : NoteFolders(dir);
+    std::vector<std::unique_ptr<NotesDb>> dbs;
+    std::vector<NotesDb*> of;
+    for (const NoteFolder& f : folders.all()) {
+        std::string why;
+        NotesDb::Look look;
+        of.push_back(dbs.emplace_back(NotesDb::open(f.path, f.path + ".db", &why)).get());
+        if (of.back() && of.back()->scan(&look)) continue;
         check("the index", why + look.why, "");
         return {};
     }
+    NotesAll all(folders, of);
     NoteDisk disk;
     disk.there = note_file_there;
     disk.picture = [](std::string_view p) { return p.ends_with(".png") || p.ends_with(".PNG") || p.ends_with(".svg"); };
-    return note_health(*db, dir, open, note_other_files(dir), "2026-12-24", disk);
+    return note_health(all, open, note_other_files(folders), "2026-12-24", disk);
 }
 
 std::string how(const NoteFix& f) {
@@ -258,6 +264,64 @@ void test_page() {
     check("nothing wrong", note_health_page(h).text, "Nothing wrong in 3 notes\nr: check again");
 }
 
+// Two folders, checked as one: each problem named with its folder, and what
+// one may not link to is told of, not offered, and neither fixed nor lost.
+void test_folders() {
+    fresh("two/home");
+    put("Diary.md", "[[Papers:Groups]] [[Papers:Gruops]] [[Papers:Missing note]] ![[Papers:plot.png]] ![](../papers/used.png)\n#compilers\n");
+    put("Rings.md", "Of the rings.\n");
+    put("alone.png", "p");
+    const std::string home = dir, shared = top + "/two/papers";
+    fresh("two/papers");
+    put("Groups.md", "[[Lemma]] [[Dairy]] [[Notes:Diary]] [[Notes:Nowhere]] [d](../home/Diary.md)\n#compiler\n");
+    put("Lemma.md", "A lemma. Rings too.\n");
+    put("Loose.md", "Nobody names it.\n");
+    put("daily/2026-12-01.md", "Written.\n");
+    for (const char* p : {"plot.png", "used.png", "spare.png", "attachments/results/a.png"}) put(p, "p");
+    const auto folders = [&](bool links) { return NoteFolders(std::vector<NoteFolder>{{home, "Notes", true, true, false, {}}, {shared, "Papers", false, links, true, {}}}); };
+    const NoteHealth h = health({}, folders(false));
+    check("each in its folder, one shut out told of", said(h, NoteProblem::kLink),
+          "Diary.md:1 [[Papers:Gruops]] (no such note) aim:Papers:Groups.md, text, make:Papers:Gruops.md; "
+          "Diary.md:1 [[Papers:Missing note]] (no such note) text, make:Papers:Missing note.md; "
+          "Papers:Groups.md:1 [[Dairy]] (no such note) text, make:Papers:Dairy.md; "
+          "Papers:Groups.md:1 [[Notes:Diary]] (Papers may not link to Notes); "
+          "Papers:Groups.md:1 [[Notes:Nowhere]] (Papers may not link to Notes); "
+          "Papers:Groups.md:1 [d](../home/Diary.md) (Papers may not link to Notes)");
+    check("notes nothing may link to", said(h, NoteProblem::kOrphan), "Diary.md:1 Notes:Diary link in, delete; Papers:Loose.md:1 link in, delete; Rings.md:1 Notes:Rings link in, delete");
+    check("pictures", said(h, NoteProblem::kPicture), "Papers:spare.png:1 delete; alone.png:1 Notes:alone.png delete");
+    check("tags of them all", said(h, NoteProblem::kTag).contains("#compiler 1") ? "one set" : "none", "one set");
+    const auto edits = [&](const NoteHealth& of, const NoteFixes& f) {
+        std::string out;
+        for (const auto& [path, e] : f.edits)
+            for (const NoteLinkEdit& x : e) out += of.names.folders().shown(path) + "<" + x.text + ">;";
+        return out;
+    };
+    const auto fix = [&](const NoteHealth& of, const char* what, u32 which, const std::string& in = {}) {
+        const auto it = std::ranges::find(of.problems, what, &NoteProblem::what);
+        if (it == of.problems.end()) return std::string("no such problem");
+        NoteProblem p = *it;
+        p.fix = which;
+        return edits(of, note_health_fixes(of, {&p}, in, [&](const std::string& path, std::string* text) {
+                         std::ifstream f(of.names.folders().whole(path), std::ios::binary);
+                         std::ostringstream s;
+                         s << f.rdbuf();
+                         return *text = s.str(), true;
+                     }));
+    };
+    check("aimed, with its folder", fix(h, "[[Papers:Gruops]]", 0), "Notes:Diary<Papers:Groups>;");
+    check("linked from a note that may", fix(h, "Papers:Loose", 0, "Diary.md"), "Notes:Diary<\n- [[Papers:Loose]]\n>;");
+    check("not from one that may not", fix(h, "Notes:Rings", 0, "Papers:Lemma.md"), "");
+    check("the list says whose", note_health_page(h).text.contains("Papers:Groups:1") && note_health_page(h).text.contains("link to Papers:Groups") ? "yes" : note_health_page(h).text, "yes");
+    const NoteHealth l = health({}, folders(true));
+    check("let: only what is not there", said(l, NoteProblem::kLink),
+          "Diary.md:1 [[Papers:Gruops]] (no such note) aim:Papers:Groups.md, text, make:Papers:Gruops.md; "
+          "Diary.md:1 [[Papers:Missing note]] (no such note) text, make:Papers:Missing note.md; "
+          "Papers:Groups.md:1 [[Dairy]] (no such note) text, make:Papers:Dairy.md; "
+          "Papers:Groups.md:1 [[Notes:Nowhere]] (no such note) text, make:Nowhere.md");
+    check("let: linked where it is named", said(l, NoteProblem::kOrphan), "Papers:Loose.md:1 link in, delete; Rings.md:1 Notes:Rings mention:Papers:Lemma.md, link in, delete");
+    check("with its folder there", fix(l, "Notes:Rings", 0), "Papers:Lemma<[[Notes:Rings|Rings]]>;");
+}
+
 // 10,000 notes, with some of everything: under 5 seconds with the index
 // there, the files looked at and all.
 void test_many() {
@@ -291,6 +355,7 @@ int main() {
     test_pictures();
     test_tags();
     test_page();
+    test_folders();
     test_many();
     std::filesystem::remove_all(top);
     if (failed) return std::printf("%d failed\n", failed), 1;

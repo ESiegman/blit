@@ -17,7 +17,7 @@
 #include "fsio.hpp"
 #include "mainqueue.hpp"
 #include "notemd.hpp"
-#include "notesdb.hpp"
+#include "notesall.hpp"
 #include "notesindex.hpp"
 #include "notetemplate.hpp"
 #include "remote.hpp"
@@ -80,11 +80,11 @@ void ReqTraceFeature::gather(const std::string& root, std::function<void(const R
         main.post([this, root, then, main] {
             NotesIndex* now = fs_kind(notes_.folder()) == 2 ? notes_.index() : nullptr;
             if (!now) return --under_way_, read(root, {}, then);
-            now->look_up([this, root, then, main, folder = now->folder()](NotesDb* db) {
+            now->look_up([this, root, then, main, folders = now->folders()](NotesAll* db) {
                 std::vector<Requirement> written;
                 for (const NoteCoded& n : db ? db->coded() : std::vector<NoteCoded>()) {
-                    if (note_is_template(n.path) || std::ranges::none_of(n.code, [&](const std::string& c) { return req_code_is(c, root, home()); })) continue;
-                    std::ranges::move(req_read(folder + "/" + n.path, n.requirements), std::back_inserter(written));
+                    if (note_is_template(folders.inner(n.path)) || std::ranges::none_of(n.code, [&](const std::string& c) { return req_code_is(c, root, home()); })) continue;
+                    std::ranges::move(req_read(folders.whole(n.path), n.requirements), std::back_inserter(written));
                 }
                 main.post([this, root, then, written = std::move(written)]() mutable {
                     --under_way_;

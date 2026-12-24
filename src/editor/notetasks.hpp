@@ -10,6 +10,7 @@
 #include <vector>
 
 #include "common.hpp"
+#include "notefolders.hpp"
 #include "notesdb.hpp"
 
 namespace blit {
@@ -38,9 +39,10 @@ struct NoteTodo {
     std::string again;  // (one that repeats, ticked in the tab: the day it comes back)
 };
 // Every task with what it needs looked up: an id in its own note first,
-// else in all of them (all that have it are then to be done). One that
-// repeats counts as done from the day it is until it is due again.
-std::vector<NoteTodo> note_todos(std::vector<NoteTaskIn> tasks, std::string_view today);
+// else in all of them (all that have it are then to be done), of the folder
+// it is in where there are several. One that repeats counts as done from the
+// day it is until it is due again.
+std::vector<NoteTodo> note_todos(std::vector<NoteTaskIn> tasks, std::string_view today, const NoteFolders& folders = {});
 
 enum class NoteGroup : u8 { kDue, kDay, kNote };
 // Tasks put in the order the tab has them: a loop's first, those that wait
@@ -59,7 +61,7 @@ struct NoteTaskLine {
     size_t task = 0;
 };
 // The rows of tasks in the tab's order; those that wait only if `waiting`.
-std::vector<NoteTaskLine> note_task_lines(const std::vector<NoteTodo>& tasks, std::string_view today, NoteGroup by, bool waiting);
+std::vector<NoteTaskLine> note_task_lines(const std::vector<NoteTodo>& tasks, std::string_view today, NoteGroup by, bool waiting, const NoteFolders& folders = {});
 
 // A task ticked, or its tick taken away: the bytes to change and what to.
 struct NoteTick {

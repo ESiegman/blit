@@ -175,6 +175,11 @@ and keeps it trusted.
 `blit.opt.trust.projects = false` (in your init.lua: a project's own
 file cannot set it) trusts every folder, as before.
 
+A folder of notes opened beside yours has limits of its own, whether or not
+it is trusted here: whether anything may run for its notes, and whether they
+may link to the others
+([Several folders of notes](notes.md#several-folders-of-notes)).
+
 ### .editorconfig
 
 A file's `.editorconfig` properties (from the

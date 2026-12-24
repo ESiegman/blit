@@ -7,6 +7,7 @@ works with the same folder.
 On this page:
 
 - [The notes folder](#the-notes-folder)
+- [Several folders of notes](#several-folders-of-notes)
 - [The Notes window](#the-notes-window)
 - [Writing notes](#writing-notes)
 - [Live note editing](#live-note-editing)
@@ -45,6 +46,59 @@ blit.opt.notes.folder = "~/Documents/Notes"
 A note opens, is edited and is saved like any other file, and has its
 [preview](files.md#markdown-preview).
 
+## Several folders of notes
+
+Other folders can be open beside the notes folder: a folder of papers you
+share, a course's, the notes of a project. Each is read, searched and
+changed as the notes folder is, has an index of its own, and is allowed only
+what you let it.
+
+**Add a folder of notes…** (`\NA`) asks for the folder, then for its name,
+which is how links to its notes say it. **Notes folders…** (`\NO`) lists
+those open, with what each is allowed at the right. Choosing one lets its
+notes run or link, stops them, or takes the folder out of the list, which
+deletes nothing in it. The list is kept in
+[blit's cache](install.md#where-blit-keeps-things), for every window on this
+machine, never in the folders. A folder that is not there now (a drive that
+is not mounted) stays in the list and comes back with it.
+
+| Allowed | Until then |
+|---|---|
+| **Its notes may run**: language servers, formatters and notebook kernels for its files, and git, which looks for the code a [comment's note](#comments-put-into-notes) is about | None is started for a file in it. What needs one says so |
+| **Its notes may link to the other folders** | They see nothing of the others: no name is offered after `[[`, no link or embed of theirs goes there, and the Links tab does not list what the others say of them. Nor do they show or keep the [results](#live-results) of your projects, only the copies saved in their folder |
+
+A folder added may do neither, whatever its files say. The notes folder may
+do both, until you say otherwise there. A folder opened by itself (`blit
+--notes ~/Documents/Papers`) may run nothing either until it is let. To let
+a folder run is not to trust what is set up in its `.blit` folder: that is
+[asked for by itself](plugins.md#trusting-a-folder), as in any folder.
+
+**A note's place.** Wherever notes of several folders are listed, each is
+named with its folder: `Papers:math/Groups`. A link to one from another
+folder says it the same way, `[[Papers:Groups]]`; `[[Groups]]` is always a
+note of the folder the link is in. A Markdown link goes by the files' paths,
+`[Groups](../Papers/Groups.md)`. Pictures and files follow the same rule
+(`![[Papers:plot.png]]`).
+
+**What is the user's own** covers them all: **Find in notes…**
+([`folder:papers`](#finding-in-notes) for one of them), the Tasks and Tags
+tabs, the time grid, the cards to review, the check for problems, the notes
+about this place, and the Notes window's Files tab, which has every folder. New notes,
+daily notes, captured lines and the list of templates are the notes
+folder's; `Papers:Groups` typed as a new note's name makes it in Papers,
+from that folder's own `templates/note.md` if it has one.
+
+**Moving a note between them.** **Rename or move this note…** takes
+`Papers:Groups` too, and a note can be moved in the Files tab. Its links go
+on to the notes they named, now with their folder's name, and links to it
+name the one it is in. **Move the task or section to another note…** lists the
+notes of every folder, and does the same with the links in what it moves;
+what is archived stays in its own folder. Where a folder may not link to the other, the moved
+note's links are still written, and go nowhere until it may; a note that
+stays in such a folder is not told where the other went. blit says how many
+links wait. The pictures of a moved note stay where they are, and its links
+to them follow.
+
 ## The Notes window
 
 Notes have a window of their own, beside the code windows. It opens from
@@ -56,7 +110,7 @@ open already:
 - **Open the notes** (`\NN`, or the command search) in any code window.
 - `blit --notes` in a terminal. `blit --notes ~/Documents/Papers` opens a
   folder other than the one in the settings, which has a Notes window of its
-  own; `blit --notes note.md` opens a note too.
+  own, with that folder alone; `blit --notes note.md` opens a note too.
 
 It keeps its own session: closed, it opens next time with the tabs, splits
 and side panel it had. What was opened in it is not in the code windows'
@@ -98,6 +152,8 @@ The notes' commands are in the command menu (`\`) of every window, under
 | | `\Nh`, `\NH` | Save the PDF passage to its note, or to a note… |
 | | `\Nm` | Move this comment to a note… |
 | | `\Ny` | Copy this comment to a note… |
+| | `\NO` | Notes folders… |
+| | `\NA` | Add a folder of notes… |
 | | `\NN` | Open the notes |
 
 What those keys are for in a code window is on other keys there: the file
@@ -290,7 +346,8 @@ A task with `needs:` is not listed until every task it names is done. The
 tab's first line says how many are waiting, and `w` lists them. What the
 chosen one waits for is said above the keys.
 
-An id is looked for in the same note first, then in all of them; if several
+An id is looked for in the same note first, then in all of them (of its
+[folder of notes](#several-folders-of-notes)); if several
 tasks elsewhere have it, all of them have to be done. Capitals make no
 difference. A repeating task counts as done from the day it is done until it
 is due again.
@@ -374,7 +431,9 @@ a name of its own when it is graded. If the note is open with changes not
 saved, the name is put in its tab, to be saved with them.
 
 The grades are in `cards.log` at the top of the notes folder, one to a line,
-so git or a sync program takes them along:
+so git or a sync program takes them along. Those of the cards in
+[another folder](#several-folders-of-notes) are there too, and never in a
+folder you share:
 
 ```text
 2026-12-24 09:15:03 k3f9ab good
@@ -474,7 +533,9 @@ A `[[link]]` names a note by its path from the notes folder, the end of its
 path (`[[math/Groups]]`), its name, or another name it goes by, in capitals
 or not. Where several have the name, it is the one beside the note the link
 is in, then the one nearest the top. A Markdown link is from the note's own
-folder, else from the top.
+folder, else from the top. A note in another folder of notes is named with
+that folder, `[[Papers:Groups]]`
+([Several folders of notes](#several-folders-of-notes)).
 
 **The Links tab** of the Notes window's side panel, **Show the links to this
 note** (`\Nb`), is of the note in front, and has three parts, each shut and opened with Enter or a click:
@@ -623,7 +684,7 @@ by its folder.
 ## Checking the notes
 
 **Check the notes for problems** (`\NC`), from any window, reads the whole
-notes folder and lists what is wrong in one tab, with a checkbox for each
+notes folder, and the [others open](#several-folders-of-notes), and lists what is wrong in one tab, with a checkbox for each
 problem and what would be done about it:
 
 | It lists | Which are | It can |
@@ -661,6 +722,8 @@ as their tabs have them. Some things are left out of it:
 - Tags with different numbers in them (`#week1`, `#week2`) are different, and
   so are names a broken link could mean. Capitals alone make no other tag.
 - Overdue tasks are in the [Tasks tab](#tasks).
+- A link into a [folder](#several-folders-of-notes) its own may not link to
+  is listed with why, and nothing is offered for it but letting the folder.
 
 A picture that is used only by something other than a note (a web page kept in
 the folder, say) is listed as unused: the preview says what would go. A note
@@ -899,7 +962,8 @@ in front of its lines, and what is changed in it gets them back.
 
 A language with no server installed is named, with what would install it,
 and the other cells' servers go on. Language servers are for cells of notes in
-[the notes folder](#the-notes-folder); the rest works in any Markdown file.
+[the notes folder](#the-notes-folder), and in the folders beside it that
+[may run](#several-folders-of-notes); the rest works in any Markdown file.
 A server started for a note works from the notes folder, or from the folder
 nearest the note that has its project file (a `pyproject.toml`, say).
 
@@ -923,6 +987,7 @@ documents.
 | `"parse tree"` | The words together, in that order |
 | `tag:math` | Notes with the tag `#math`, or one nested in it (`#math/algebra`) |
 | `path:classes` | Notes with `classes` in their path from the notes folder |
+| `folder:papers` | Notes of [the folders](#several-folders-of-notes) with `papers` in their name |
 
 They go together: `tag:math path:2026 "normal subgroup"`. Capitals and
 accents make no difference. A note's name and its other names count as its
@@ -935,7 +1000,7 @@ it is saved.
 
 The first search in a run of blit, or the first PDF opened (whose passages
 in notes are shown on it), starts the index: every note read into
-one SQLite file in [blit's cache](install.md#where-blit-keeps-things) (its
+one SQLite file, one for each [folder](#several-folders-of-notes), in [blit's cache](install.md#where-blit-keeps-things) (its
 `notes` folder), which the next run goes on from, reading again only the notes that changed. From then on it is
 kept current as notes are saved in blit or changed by anything else (git, a
 sync program, another editor), and the box shows how many notes it has. It
