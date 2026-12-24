@@ -4,11 +4,12 @@
 // page: its front matter (tags, aliases, date), its links ([[Note]],
 // [[Note#Heading|text]], ![[picture.png|480]], and Markdown's own), its
 // tags (#tag, #nested/tag), its tasks (- [ ] Read chapter 4
-// due:2026-01-20), its math ($...$, $$...$$), its callouts (> [!note]) and
+// due:2026-01-20 every:week), its math ($...$, $$...$$), its callouts (> [!note]) and
 // its cells (fenced code). Each with where it is in the text, so that what
 // uses it can follow it, light it, run it or rewrite it. Pure functions:
 // the index over every note is notesdb.hpp's, the drawing markdown.hpp's,
 // which these agree with on what is code and what is math.
+#include <optional>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -39,13 +40,41 @@ struct NoteLink {
     bool outside() const;
 };
 
+// How a task comes back once it is done: every:2weeks counts from the day it
+// was due, after:2weeks from the day it is done.
+struct NoteRepeat {
+    enum Unit : u8 { kDay, kWeek, kMonth, kYear, kNamed };
+    bool after = false;
+    Unit unit = kDay;
+    u32 n = 1;     // every so many of them
+    u8 days = 0;   // kNamed's: bit 0 is Sunday (every:mon,thu; every:weekday)
+    u32 on = 0;    // the day of the month it is meant for, where a short month moved it (every:month@31); 0: the day it is due
+};
+// One read as written, "every:month@31"; none: it is not one.
+std::optional<NoteRepeat> note_repeat(std::string_view word);
+
+// A word of a task's line that says something of it, not what is to be done.
+struct NoteTaskWord {
+    enum Kind : u8 { kDue, kRepeat, kLast, kStreak, kId, kNeeds, kEffort };
+    Kind kind = kDue;
+    u32 from = 0, to = 0;
+};
+
 struct NoteTask {
-    std::string text;  // what is to be done, its due: left out
-    std::string due;   // "2026-01-20", "" none
+    std::string text;    // what is to be done, the words below left out
+    std::string due;     // due:2026-01-20: "2026-01-20", "" none
+    std::string repeat;  // every:week or after:week, as written (note_repeat reads it), "" none
+    std::string last;    // done:2026-01-13: the day one that repeats was last done
+    std::string id;      // id:lexer: what others call it
+    std::vector<std::string> needs;  // needs:lexer,parser: the ids of those to be done first
+    u32 effort = 0;      // effort:1h30m, in minutes; 0: it does not say
+    i32 streak = -1;     // streak:12: a habit, done so many times in a row; -1: it is none
     u32 line = 0;
     u32 mark = 0;      // the byte between its brackets: ' ', or 'x' once done
     u32 indent = 0;    // the columns before its bullet (one under another is further in)
     bool done = false;
+    u32 end = 0;       // the end of what its line says
+    std::vector<NoteTaskWord> words;  // (in order; not in the index)
 };
 
 struct NoteMath {
@@ -115,6 +144,9 @@ std::vector<u32> note_cell_cuts(std::string_view text, const NoteCell& cell);
 // file's name without the .md ("classes/Compilers.md": "Compilers").
 bool note_file(std::string_view path);
 std::string_view note_title(std::string_view path);
+
+// What an effort: says, in minutes ("1h30m", "45m", "1.5h"); 0: it is none.
+u32 note_effort(std::string_view s);
 
 // Whether s is a day that exists, written 2026-01-20.
 bool note_date(std::string_view s);
