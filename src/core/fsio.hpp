@@ -116,6 +116,9 @@ void fs_private_roots(const std::string& more);
 // project.state_in_repo is on (set_state_in_repo), and a folder on another
 // machine, where the programs that write it run.
 std::string project_state(const std::string& root, std::string_view what);
+// The same on this machine, wherever the project is (what blit keeps here of
+// one on another machine: "fetched"); "" if there is no home folder.
+std::string project_state_here(const std::string& root, std::string_view what);
 void set_state_in_repo(bool on);
 // A command run by a login shell in `dir` (another machine's: run there by
 // blit's agent), its output collected; false if it could not run, failed,

@@ -98,7 +98,7 @@ DOMAINS = {
     # The build: what the folder builds and runs (run.json, tasks.json,
     # other tools' files, the SDKs, a project's environment), the simulator
     # a task runs.
-    "build": "jsproject compiledb build taskfiles taskplan taskwatch servicewait cleanenv cargo buildkeep buildlist buildsdk buildzephyr sdkfind zephyrproj boardfind cmakeproj ninjalog ninjaprogress vscode projenv simrun tclread",
+    "build": "artifactsync jsproject compiledb build taskfiles taskplan taskwatch servicewait cleanenv cargo buildkeep buildlist buildsdk buildzephyr sdkfind zephyrproj boardfind cmakeproj ninjalog ninjaprogress vscode projenv simrun tclread",
     # The board as blit reaches it: its probes, flash tools, serial ports,
     # RTT, SVD and core registers, CMSIS packs, the agent's pumps and
     # loopback sockets.
@@ -187,7 +187,7 @@ DOMAINS = {
     "compilers": "compdefs compdefs_tablegen compdefs_gccmd compdefsask appcompdefs",
     # The Build tab and the runs of tasks (builds.cpp), and C and C++'s,
     # CMake's and the compilers' features.
-    "runs": "builds appcmake appcxxtools appcxxmodules appclang appcpp appruns appspeed",
+    "runs": "builds appartifacts appcmake appcxxtools appcxxmodules appclang appcpp appruns appspeed",
     "scripts": "luavalues luabuffer luapack scripthooks scriptstore folderopts tcpclient panelplots luadebug scripttrace appplugin appplugins linecache luamarks scriptdoc appscriptdocs appscriptmarks appscriptdebug",
     "lsp": "refactorplan headermove signatures signatureedit cacheshare apprefactor appsigsync applsp appsnippet snippet postfix appspell spell appnumber appdoccomment docstub appencoding appexits symbolfilter usekind",
     # The editor's own tools, beside App's core: the studio frame, Vim's

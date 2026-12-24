@@ -351,8 +351,15 @@ std::string project_state(const std::string& root, std::string_view what) {
     while (dir.size() > 1 && dir.back() == '/') dir.pop_back();
     const std::string in_repo = dir + "/.blit/" + std::string(what);
     if (g_state_in_repo || is_remote(dir) || fs_kind(in_repo) == 2) return in_repo;
+    const std::string here = project_state_here(dir, what);
+    return here.empty() ? in_repo : here;
+}
+
+std::string project_state_here(const std::string& root, std::string_view what) {
+    std::string dir = root;
+    while (dir.size() > 1 && dir.back() == '/') dir.pop_back();
     const std::string state = blit_state_dir();
-    if (state.empty()) return in_repo;
+    if (state.empty()) return {};
     // (Named for the folder, to be found by eye, and a hash of its whole path, FNV-1a's.)
     u64 h = 0xcbf29ce484222325ull;
     for (const char c : dir) h = (h ^ static_cast<u8>(c)) * 0x100000001b3ull;

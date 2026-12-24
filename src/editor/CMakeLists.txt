@@ -11,6 +11,7 @@ target_sources(blit PRIVATE
   archpages.cpp
   archrules.cpp
   arraycmp.cpp
+  artifactsync.cpp
   asm.cpp
   atspi.cpp
   benchres.cpp

@@ -112,6 +112,7 @@
 #include "appppk2.hpp"
 #include "apppio.hpp"
 #include "appbram.hpp"
+#include "appartifacts.hpp"
 #include "appflashlayout.hpp"
 #include "appchip.hpp"
 #include "appregs.hpp"
@@ -345,6 +346,8 @@ struct App::Lent final : AppCore {
     bool built_for(const std::string& root) override { return app.builds().build_ready_for(root); }
     const BuildTask* run_config() override { return app.run_config(); }
     const BuildTask* board_config() override { return app.builds().board_config(); }
+    const SyncRules& sync_rules() override { return app.builds().sync_rules(); }
+    std::string boards_root() override { return app.builds().boards_root(); }
     std::vector<BuildTask> build_tasks() override { return app.builds().build_tasks(); }
     const BuildTask* debug_board_config() override { return app.dbg().debug_board_config(); }
     void debug_target(std::string* program, std::string* args, std::string* cwd) override { app.debug().target(program, args, cwd); }
@@ -2364,6 +2367,7 @@ struct App::Features {
     ChipFeature chip{core, core, core, core};
     BramFeature bram{core, core, core, core, core, core, core};
     FlashLayoutFeature flash_layout{core, core, core, core, core, core};
+    ArtifactsFeature artifacts{core, core, core, core, core};
     Ppk2Feature ppk2{core, core, core, core, core};
     ScpiFeature scpi{core, core, core, core};
     OscilloscopeFeature oscilloscope{core, core, core, core, core};
@@ -2594,6 +2598,7 @@ ChipFeature& App::chip() { return features().chip; }
 BramFeature& App::bram() { return features().bram; }
 FlashLayoutFeature& App::flash_layout() { return features().flash_layout; }
 PrecisionFeature& App::precision() { return features().precision_checks; }
+ArtifactsFeature& App::artifacts() { return features().artifacts; }
 DebugDataFeature& App::debug_data() { return features().debug_data; }
 BundleFeature& App::bundles() { return features().debug_bundles; }
 Ppk2Feature& App::ppk2() { return features().ppk2; }

@@ -216,7 +216,8 @@ for a project in its state folder, `~/.local/state/blit`
 (`$XDG_STATE_HOME`; `~/Library/Application Support/blit` on a Mac):
 `projects/NAME-HASH/`, named for the project's folder and a hash of its
 whole path, holds its kept profiles, benchmark results, size maps, ILA
-captures, wave views, GPU dumps and captures. Nothing of that is written
+captures, wave views, GPU dumps and captures, and the files [a build on
+another machine sent back](remote.md#files-a-build-sends-back). Nothing of that is written
 into the project, so there is nothing to keep out of git.
 
 Older blits kept these in the project's own `.blit/` folder. Where that
@@ -224,7 +225,7 @@ folder is there already (`.blit/profiles`, `.blit/bench`, ...), blit goes on
 reading and writing it, so nothing kept is lost; `blit.opt.project.state_in_repo
 = true` keeps all of it there for every project, as before. A project on
 another machine keeps it in its `.blit/` there. `.blit/run.json`,
-`.blit/tasks.json`, `.blit/init.lua` and `.blit/env` are the project's own
+`.blit/tasks.json`, `.blit/sync.toml`, `.blit/init.lua` and `.blit/env` are the project's own
 settings, written by you, and stay where they are. `blit --doctor` prints
 the folders and, for the folder it is started in, its state folder.
 

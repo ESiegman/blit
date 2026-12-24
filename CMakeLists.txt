@@ -339,6 +339,10 @@ if(BLIT_DEV)
   add_executable(blit_memmap_test tests/memmap_test.cpp src/editor/diagramtab.cpp src/editor/raster.cpp src/editor/diagram.cpp src/editor/flowchart.cpp src/editor/classdiagram.cpp src/editor/sequence.cpp src/editor/pie.cpp src/editor/gantt.cpp src/editor/mindmap.cpp src/editor/wavedrom.cpp src/editor/timingcheck.cpp ${BLIT_DIAGRAM_LANGUAGES} src/editor/markdown.cpp src/editor/look.cpp)
   target_link_libraries(blit_memmap_test PRIVATE blit_core blit_view blit_syntax)
   add_test(NAME memmapread COMMAND blit_memmap_test ${CMAKE_CURRENT_SOURCE_DIR}/tests/memmap)
+  # What a build on another machine sends back: the rules, the lines for sh, what is copied (tests/artifactsync_test.cpp).
+  add_executable(blit_artifactsync_test tests/artifactsync_test.cpp src/editor/artifactsync.cpp)
+  target_link_libraries(blit_artifactsync_test PRIVATE blit_core blit_sign)
+  add_test(NAME artifactsync COMMAND blit_artifactsync_test)
   # What a flash will hold: checked, drawn, found in a project's files; how full the linker's regions are (tests/flashlayout_test.cpp).
   add_executable(blit_flashlayout_test tests/flashlayout_test.cpp src/editor/flashlayout.cpp src/editor/flashparts.cpp src/editor/devicetree.cpp src/editor/flashfind.cpp src/editor/regionuse.cpp src/editor/tclread.cpp src/editor/espparts.cpp src/editor/embcheck.cpp src/editor/flash.cpp src/editor/zephyrproj.cpp src/editor/engine.cpp src/editor/diagramtab.cpp src/editor/raster.cpp src/editor/diagram.cpp src/editor/flowchart.cpp src/editor/classdiagram.cpp src/editor/sequence.cpp src/editor/pie.cpp src/editor/gantt.cpp src/editor/mindmap.cpp src/editor/wavedrom.cpp src/editor/timingcheck.cpp ${BLIT_DIAGRAM_LANGUAGES} src/editor/markdown.cpp src/editor/look.cpp)
   target_link_libraries(blit_flashlayout_test PRIVATE blit_core blit_view blit_syntax)
@@ -1657,6 +1661,8 @@ if(BLIT_DEV)
     blit_drive_test(chip_units)
     # A program put in a bitstream's block RAM, and a memory's text file as rows.
     blit_drive_test(blockram)
+    # What a build on another machine sends back, and a board here flashed with it (stand-ins for ssh, docker and the flash tools).
+    blit_drive_test(sync)
     # What the flash will hold: a bitstream over the firmware, partitions over each other, memory regions full after a build.
     blit_drive_test(flashlayout)
     # The crash dump a board keeps in its flash: read by (a stand-in) probe-rs, OpenOCD and esptool, opened, refused, said.

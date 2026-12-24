@@ -10,6 +10,7 @@
 #include <vector>
 
 #include "app.hpp"
+#include "appartifacts.hpp"
 #include "appcommands.hpp"
 #include "appcontainer.hpp"
 #include "appcontainers.hpp"
@@ -55,6 +56,9 @@ BLIT_COMMANDS(Remote, 2800) {
     cmds.own("Show the terminal to the session's guests, or stop", {}, [this] { sharing().term(); });
     cmds.own("Copy the join string", {}, [this] { sharing().copy_join(); });
     cmds.own("Download from another machine\xE2\x80\xA6", {}, [this] { remote().download(); });
+    // What a build there made, brought here (.blit/sync.toml: appartifacts.cpp).
+    cmds.own("Fetch the build's files from the project's machine", {}, [this] { artifacts().fetch(); });
+    cmds.own("Choose which files a remote build sends back", {}, [this] { artifacts().rules(); });
     cmds.own("Slurm: An interactive allocation\xE2\x80\xA6", {}, [this] { remote().salloc(); });
     // Secrets.
     cmds.own("Keep a token in the keychain\xE2\x80\xA6", {}, [this] { tokens_keep_pick(); });
