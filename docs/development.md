@@ -261,6 +261,8 @@ src/app/appnotelinks.cpp    links between notes: completed, followed (the note m
 src/app/appnotelive.cpp     a note shown finished as it is edited: which lines are drawn, their rows, the clicks on them, the keys of lists and tables
 src/app/appnoteresults.cpp  a note's live results: read again as their project or file changes, put into a note, frozen at a run
 src/app/appnotetasks.cpp    the Notes window's Tasks tab: every note's tasks, drawn, ticked in their notes
+src/editor/noteshere.*      the notes about where the cursor is: what a note has to say to be listed, the rows, those hidden
+src/app/appnoteshere.cpp    the side panel's Notes tab: the cursor followed, the index asked once it is at rest
 src/app/appmarkdown.cpp     the Markdown preview's tab: drawn again as the file changes, following its cursor, links, pictures
 src/app/appimage.cpp        pictures: read on threads of their own and put on the GPU; an image file's tab (zoom, move)
 src/gpu/picture.h           image files and PDF pages read into pixels (C); src/gpu/picture_mac.m does it with macOS's ImageIO and CoreGraphics,

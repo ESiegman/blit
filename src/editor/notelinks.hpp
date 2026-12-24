@@ -66,6 +66,8 @@ private:
     std::unordered_map<std::string, std::vector<u32>> by_path_, by_title_, by_alias_;  // (in small letters)
 };
 
+// A Markdown link's target with its %20s and backslashes read.
+std::string note_target_text(std::string_view target);
 // A Markdown link's target as the file it names, from the notes folder's
 // top: its %20s and backslashes read, the folder `in` is in put before it.
 // "" for one outside the notes folder.

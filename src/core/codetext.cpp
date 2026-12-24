@@ -40,7 +40,7 @@ constexpr CodeStyle kStyles[] = {
      .controls = " if for while with try async match ", .format_open = "f\"", .format_close = "\""},
     {.langs = " systemverilog verilog ", .line = "//", .open = "/*", .close = "*/", .tick = CodeStyle::kBase, .directive = '`', .events = true, .comma_counts = true,
      .block_open = "begin", .block_close = "end", .controls = kSvControls, .format_open = "$sformatf(\"", .format_close = "\")"},
-    {.langs = " vhdl ", .line = "--", .open = "/*", .close = "*/", .tick = CodeStyle::kChar, .backslash = false, .semis = true},
+    {.langs = " vhdl ", .line = "--", .open = "/*", .close = "*/", .tick = CodeStyle::kChar, .backslash = false, .any_case = true, .semis = true},
     {.langs = " matlab ", .line = "%", .open = "%{", .close = "%}", .own_lines = true, .tick = CodeStyle::kTranspose, .backslash = false, .more = "...", .rows = true,
      .block_close = "end", .headed = true, .controls = " if for parfor while switch try spmd ",
      .nests = " function classdef methods properties events enumeration arguments ", .format_open = "sprintf(\"", .format_close = "\")"},

@@ -1,5 +1,6 @@
 #include "look.hpp"
 
+#include <algorithm>
 #include <cctype>
 #include <cstring>
 #include <vector>
@@ -233,6 +234,26 @@ std::string fit_text(std::string_view s, u32 cols, bool path) {
     // written decomposed, as macOS's are, has marks.)
     while (k < starts.size() && widths[k] == 0) ++k;
     return std::string(dots) + std::string(s.substr(k < starts.size() ? starts[k] : s.size()));
+}
+
+void put_found(TextBox& box, Font& font, u32 row, u32 col, u32 room, std::string_view text, std::pair<u32, u32> at) {
+    const auto inside = [](char c) { return (static_cast<u8>(c) & 0xC0) == 0x80; };  // (a character's second byte on)
+    const auto width = [&](std::string_view s) { return static_cast<u32>(std::ranges::count_if(s, [&](char c) { return !inside(c); })); };
+    const size_t to = std::min<size_t>(at.second, text.size()), from = std::min<size_t>(at.first, to);
+    std::string_view found = text.substr(from, to - from);
+    const u32 before = std::max(room / 4, std::min(room / 2, room > width(found) + 2 ? room - width(found) - 2 : 0));
+    size_t cut = 0;
+    if (const u32 all = width(text.substr(0, from)); all > before) {
+        for (u32 over = all - before; over; --over)
+            do ++cut;
+            while (cut < from && inside(text[cut]));
+        if (const size_t space = text.substr(cut, from - cut).find(' '); space != std::string_view::npos) cut += space + 1;  // (from a whole word on)
+    }
+    const std::string head = (cut ? "\xE2\x80\xA6" : "") + std::string(text.substr(cut, from - cut));
+    put(box, font, row, col, fit_text(head + std::string(text.substr(from)), room), ink::kMuted);
+    while (!found.empty() && width(head) + width(found) + (found.data() + found.size() < text.data() + text.size()) > room) found.remove_suffix(1);
+    while (!found.empty() && static_cast<size_t>(found.data() - text.data()) + found.size() < text.size() && inside(found.data()[found.size()])) found.remove_suffix(1);
+    if (!found.empty()) put(box, font, row, col + width(head), found, ink::kText);
 }
 
 std::vector<std::string> wrap_words(std::string_view text, u32 cols) {

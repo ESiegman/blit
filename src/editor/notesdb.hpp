@@ -23,6 +23,8 @@ namespace blit {
 
 class NoteNames;
 struct CodeNotePlace;
+struct NoteHere;
+struct NotePlace;
 class StateDb;
 struct NoteTagAt;
 
@@ -130,6 +132,15 @@ public:
     // at most, *more: there are others). A line once, its first marked.
     std::vector<NoteHit> links_to(const std::string& path, const NoteNames& names);
     std::vector<NoteHit> mentions(const std::string& path, const NoteNames& names, size_t most, bool* more);
+
+    // The notes about a place (noteshere.hpp), each with why, the strongest
+    // reason first: those that link to its file, name it or what the cursor
+    // is in, or have one of its tags. A file that is no note has the tags of
+    // the notes that link to it too. names: read for a note's place, else
+    // only its folder. False: the index could not be read.
+    static constexpr size_t kMostNaming = 200;  // (the notes looked into for its names: those that say them most)
+    static constexpr size_t kMostTagged = 50;   // (the notes there for a tag alone: those with the most of them)
+    bool here(const NotePlace& place, const NoteNames& names, std::vector<NoteHere>* out);
 
 private:
     struct File {

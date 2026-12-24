@@ -29,6 +29,7 @@ struct CodeStyle {
     bool backtick = false;    // `a string`, over several lines
     bool angles = false;      // <a, b> holds arguments
     const char* more = "";    // what at a line's end carries it on to the next (MATLAB's ...; a backslash does in every language)
+    bool any_case = false;    // capitals in a name make no difference (VHDL's)
     char directive = 0;       // what starts a line for the preprocessor
     // Lists.
     bool rows = false;        // in [] and {}, a ; or a line's end starts a row, and blanks part elements

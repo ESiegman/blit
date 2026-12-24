@@ -1046,7 +1046,7 @@ def test_every_area_s_table_and_tab(t):
     names = ", ".join("'%s'" % n for n in tables)
     got = run(t, "lua:local gone = {} for _, n in ipairs({%s}) do local k = 0 for _, f in pairs(type(blit[n]) == 'table' and blit[n] or {}) do if type(f) == 'function' then k = k + 1 end end if k == 0 then gone[#gone + 1] = n end end print('missing:' .. table.concat(gone, ' '))" % names)
     t.check("every area's table, with its functions", got, "missing:")
-    tabs = ["files", "problems", "git", "profile", "debug", "build", "tests", "targets", "runs", "bookmarks"]
+    tabs = ["files", "problems", "git", "profile", "debug", "build", "tests", "targets", "runs", "bookmarks", "notes"]
     got = run(t, "lua:local out = {} for _, n in ipairs({%s}) do blit.layout.set({panel = n}) out[#out + 1] = blit.layout.get().panel.tab end print(table.concat(out, ' '))" % ", ".join("'%s'" % n for n in tabs))
     t.check("every area's tab, by its name", got, " ".join(tabs))
     step = "key:ctrl+Tab;lua:print(blit.layout.get().panel.tab)"

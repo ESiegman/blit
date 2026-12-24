@@ -131,6 +131,10 @@ std::vector<Hint> fit_hints(std::span<const Hint> hints, u32 cols, Font& font);
 // Text cut to at most `cols` columns, an ellipsis at the end where it was
 // cut ("render.c…"), or at the start for a path ("…/blit/src").
 std::string fit_text(std::string_view s, u32 cols, bool path = false);
+// A line found, put in at most `room` columns: what was found in it (the
+// bytes `at`; none if empty) brighter than the rest, and in view: where it is
+// far along, the line starts nearer to it.
+void put_found(TextBox& box, Font& font, u32 row, u32 col, u32 room, std::string_view text, std::pair<u32, u32> at);
 // Text in lines of at most `cols` columns, broken between words (a word
 // longer than a line cut as fit_text cuts it).
 std::vector<std::string> wrap_words(std::string_view text, u32 cols);

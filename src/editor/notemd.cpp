@@ -106,37 +106,6 @@ size_t find_any_case(std::string_view s, std::string_view what, size_t from) {
     return it == s.end() ? kNone : static_cast<size_t>(it - s.begin());
 }
 
-// How long the tag's name at s's start is (letters of any language, digits,
-// _ and -, parts between single slashes; a letter somewhere: #12 is not one).
-size_t tag_length(std::string_view s) {
-    size_t i = 0;
-    bool letter = false;
-    while (i < s.size()) {
-        const char c = s[i];
-        if (alpha(c)) {
-            letter = true;
-            ++i;
-        } else if (digit(c) || c == '_' || c == '-') {
-            ++i;
-        } else if (c == '/') {
-            if (i == 0 || i + 1 >= s.size() || s[i + 1] == '/') break;
-            ++i;
-        } else if (static_cast<unsigned char>(c) >= 0x80) {
-            const Decoded d = decode_utf8(reinterpret_cast<const u8*>(s.data() + i), s.size() - i);
-            // (not spaces, dashes, quotes and the like, nor what is no character)
-            if (d.cp < 0xC0 || d.cp == 0xD7 || d.cp == 0xF7 || d.cp == 0xFFFD || (d.cp >= 0x2000 && d.cp < 0x2070) || (d.cp >= 0x3000 && d.cp < 0x3004) ||
-                (d.cp >= 0x3008 && d.cp < 0x3021) || (d.cp >= 0xFF00 && d.cp < 0xFF10))
-                break;
-            letter = true;
-            i += d.len;
-        } else {
-            break;
-        }
-    }
-    while (i > 0 && s[i - 1] == '/') --i;
-    return letter ? i : 0;
-}
-
 class Reader {
 public:
     explicit Reader(std::string_view text) : text_(text) {}
@@ -892,7 +861,7 @@ private:
                 case '#':
                     // (After a space, or what can open a word: not "C#", nor an address's #part.)
                     if (i == 0 || std::strchr(" \t\n([{*_~=|,;", s[i - 1]))
-                        if (const size_t n = tag_length(s.substr(i + 1))) {
+                        if (const size_t n = note_tag_length(s.substr(i + 1))) {
                             note_.tags.push_back({std::string(s.substr(i + 1, n)), piece(i).line, off(i), off(i) + 1 + static_cast<u32>(n), false});
                             i += n + 1;
                             continue;
@@ -1094,6 +1063,35 @@ bool note_date(std::string_view s) {
     if (m < 1 || m > 12 || d < 1) return false;
     const bool leap = (y % 4 == 0 && y % 100 != 0) || y % 400 == 0;
     return d <= kDays[m - 1] + (m == 2 && leap ? 1 : 0);
+}
+
+size_t note_tag_length(std::string_view s) {
+    size_t i = 0;
+    bool letter = false;
+    while (i < s.size()) {
+        const char c = s[i];
+        if (alpha(c)) {
+            letter = true;
+            ++i;
+        } else if (digit(c) || c == '_' || c == '-') {
+            ++i;
+        } else if (c == '/') {
+            if (i == 0 || i + 1 >= s.size() || s[i + 1] == '/') break;
+            ++i;
+        } else if (static_cast<unsigned char>(c) >= 0x80) {
+            const Decoded d = decode_utf8(reinterpret_cast<const u8*>(s.data() + i), s.size() - i);
+            // (not spaces, dashes, quotes and the like, nor what is no character)
+            if (d.cp < 0xC0 || d.cp == 0xD7 || d.cp == 0xF7 || d.cp == 0xFFFD || (d.cp >= 0x2000 && d.cp < 0x2070) || (d.cp >= 0x3000 && d.cp < 0x3004) ||
+                (d.cp >= 0x3008 && d.cp < 0x3021) || (d.cp >= 0xFF00 && d.cp < 0xFF10))
+                break;
+            letter = true;
+            i += d.len;
+        } else {
+            break;
+        }
+    }
+    while (i > 0 && s[i - 1] == '/') --i;
+    return letter ? i : 0;
 }
 
 }  // namespace blit

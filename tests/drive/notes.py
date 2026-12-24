@@ -11,10 +11,11 @@ found again wherever they were moved. A comment moved or copied from code to
 a note, each found from the other once both have changed. Links between notes: names completed
 after [[, a link followed (its note made, if there is none), peeked at and
 its uses listed, the Links and Tags tabs, and a note renamed with every link
-to it. Notes and sections embedded in others and pictures, drawn in the
-preview, and what is pasted and dropped into a note. A note shown finished as it is
-edited: what is drawn, the cursor's line as it is written, Vim, the mouse, the
-keys of lists and tables. (The reading, the
+to it. The side panel's Notes tab: the notes about where the cursor is, in
+C++, VHDL and a PDF, and those hidden from it. Notes and sections embedded in
+others and pictures, drawn in the preview, and what is pasted and dropped into
+a note. A note shown finished as it is edited: what is drawn, the cursor's line
+as it is written, Vim, the mouse, the keys of lists and tables. (The reading, the
 searching, the links' edits and the embeds themselves: tests/notemd_test.cpp,
 tests/notesdb_test.cpp, tests/notelinks_test.cpp, tests/noteembed_test.cpp,
 tests/notelive_test.cpp and tests/notelists_test.cpp.)
@@ -30,6 +31,7 @@ import threading
 import zlib
 
 import drive
+import library
 
 DOCEND = "key:cmd+Down" if sys.platform == "darwin" else "key:cmd+End"
 INIT = "blit.opt.lsp.enabled = false\nblit.opt.git.enabled = false\nblit.opt.editor.modal = false\n"
@@ -719,6 +721,106 @@ def test_tags_tab(t):
     t.check("a note chosen: where the tag is", "Rings.md" in out and "Ln 3" in out, True)
     out = t.once("notesdump:start;noteswait;command:Show the notes' tags;noteswait;frame;finddump;key:Return;settle:2000;noteswait;frame;finddump")
     t.check("a code window: chosen from a list, then found", (any("#math" in l for l in out), any("Compilers:3" in l for l in out)), (True, True))
+
+
+ABOUT = {
+    "Lexer design.md": "#compilers\n\nThe loop is slow ([lexer.cpp:5](%(src)s/lexer.cpp#L5)).\n",
+    "Inbox.md": "- [lexer.cpp:9](%(src)s/lexer.cpp#L9) again\n- call `peek_token` twice\n",
+    "COP 4020.md": "# COP 4020\n\n#compilers\n",
+    "UART.md": "The start bit: UART_RX samples it in the middle.\n\nTiming is in [the manual](../docs/RM0090.pdf#page=2).\n",
+    "Timers.md": "RM0090 has them.\n",
+    "Cooking.md": "A token of thanks.\n",
+}
+TOKENS = "// #perf\nint total;\n\nint next_token(int n) {\n    return n + 1;\n}\n\nint peek_token(int n) {\n    return next_token(n);\n}\n"
+
+
+def about(t):
+    d, src = os.path.join(t.dir, "Notes"), os.path.realpath(t.path(".")) + "/lab"
+    for name, text in ABOUT.items():
+        t.write("Notes/" + name, text % {"src": src})
+    t.write("lab/lexer.cpp", TOKENS)
+    t.write("lab/uart_rx.vhd", "entity uart_rx is\nend entity;\n")
+    os.makedirs(t.path("docs"), exist_ok=True)
+    library.pdf(t.path("docs/RM0090.pdf"), [["Contents"], ["Baud rates"], ["Timers"]])
+    t.init(INIT + 'blit.opt.notes.folder = "%s"\n' % d)
+    t.env["BLIT_STATE_DB"] = t.path("state/state.db")
+    return d, src
+
+
+HERE = "command:Show the notes about this place;frame;noteswait;frame;noteswait;frame;"
+
+
+def here(b, script=""):
+    return said(b(script + "frame;noteswait;frame;notesdump:here"))[-1]
+
+
+def test_about_code(t):
+    # The side panel's Notes tab of a code window: it goes with the cursor.
+    t.grammar("cpp")
+    d, src = about(t)
+    b = t.blit(src + "/lexer.cpp", size="1600x1000", cwd=src)
+    b("frame;key:Down;key:Down;key:Down;key:Down;" + HERE + "command:Show the notes about this place;frame")
+    lines = "Link to lexer.cpp (1) |   Inbox |     - [lexer.cpp:9](%s/lexer.cpp#L9) again" % src
+    first = here(b)
+    t.check("in next_token: what links to a line of it, to the file, has a tag of theirs", first,
+            "lexer.cpp: next_token | Link to next_token (1) |   Lexer design |     The loop is slow ([lexer.cpp:5](%s/lexer.cpp#L5)). | %s | Share its tags (1) |   COP 4020 |     #compilers, as in Lexer design" % (src, lines))
+    b("key:Escape;click:@8,6")
+    t.check("the cursor in peek_token: its own", here(b),
+            "lexer.cpp: peek_token | Link to peek_token (1) |   Inbox |     - [lexer.cpp:9](%s/lexer.cpp#L9) again |     also names peek_token | Link to lexer.cpp (1) |   Lexer design |     The loop is slow ([lexer.cpp:5](%s/lexer.cpp#L5)). | Share its tags (1) |   COP 4020 |     #compilers, as in Lexer design" % (src, src))
+    t.write("Notes/New.md", "next_token is new\n")
+    came = drive.wait_for(lambda: "New" in here(b, "click:@4,6;"))
+    t.check("a note written by another program: there", came, True)
+    out = b(HERE + "key:Home;key:Down;key:Return;settle:5000;frame;statusdump")[-1]
+    t.check("Enter: the note, at the line", "Lexer design.md" in out and "Ln 3" in out, True)
+    t.check("and then the notes about that note", here(b), "Lexer design | Share its tags (1) |   COP 4020 |     #compilers")
+
+
+def test_about_hidden(t):
+    t.grammar("cpp")
+    d, src = about(t)
+    first = "frame;key:Down;key:Down;key:Down;key:Down;" + HERE
+    b = t.blit(src + "/lexer.cpp", size="1600x1000", cwd=src)
+    b(first)
+    rows = here(b, "command:Show the notes about this place;frame;key:Home;key:Down;key:x;")
+    t.check("x: off the list, and among those hidden", (rows.startswith("lexer.cpp: next_token | Link to lexer.cpp (1)"), rows.endswith(" | Hidden (1)")), (True, True))
+    rows = here(b, "key:End;key:Up;key:shift+X;")
+    t.check("Shift+X: for every file", rows, "lexer.cpp: next_token | Link to lexer.cpp (1) |   Inbox |     - [lexer.cpp:9](%s/lexer.cpp#L9) again | Hidden (2)" % src)
+    b.close()
+    b = t.blit(src + "/lexer.cpp", size="1600x1000", cwd=src)
+    b(first)
+    rows = here(b, "command:Show the notes about this place;frame;key:End;key:Return;")
+    t.check("still, after a restart; opened, how", rows.split(" | Hidden")[1], " (2) |   Lexer design (for this file) |   COP 4020 (everywhere)")
+    rows = here(b, "key:End;key:x;key:End;key:x;")
+    t.check("x there: on the list again", ("Link to next_token (1) |   Lexer design" in rows, "COP 4020" in rows, "Hidden" in rows), (True, True, False))
+
+
+def test_about_hdl_and_pdf(t):
+    d, src = about(t)
+    b = t.blit(src + "/uart_rx.vhd", size="1600x1000", cwd=src)
+    b("frame;" + "key:Right;" * 8 + HERE)
+    t.check("VHDL: the word at the cursor, in capitals too", here(b), "uart_rx.vhd | Name uart_rx (1) |   UART |     The start bit: UART_RX samples it in the middle.")
+    b("open:%s;frame;pdfwait;frame" % t.path("docs/RM0090.pdf"))
+    t.check("a datasheet: a link to a page of it, and its name", here(b), "RM0090.pdf: page 1 | Link to RM0090.pdf (1) |   UART |     Timing is in [the manual](../docs/RM0090.pdf#page=2). | Name RM0090.pdf (1) |   Timers |     RM0090 has them.")
+    rows = here(b, "key:Escape;key:n;frame;pdfwait;")
+    t.check("its page on show", rows.startswith("RM0090.pdf: page 2 | Link to page 2 (1) |   UART"), True)
+
+
+def test_about_systemverilog(t):
+    t.grammar("systemverilog")
+    d, src = about(t)
+    t.write("lab/uart_tx.sv", "module uart_tx(input logic clk);\n  logic [3:0] bit_count;\n  always_ff @(posedge clk) begin\n    bit_count <= bit_count + 1;\n  end\nendmodule\n")
+    t.write("Notes/Shifter.md", "The shifter in uart_tx counts with bit_count.\n\nSee [it](%s/uart_tx.sv#L4).\n" % src)
+    b = t.blit(src + "/uart_tx.sv", size="1600x1000", cwd=src)
+    b("frame;key:Down;key:Down;key:Down;" + "key:Right;" * 5 + HERE)
+    t.check("in a module's always block: the module, and the signal", here(b),
+            "uart_tx.sv: uart_tx | Link to uart_tx (1) |   Shifter |     See [it](%s/uart_tx.sv#L4). |     also names bit_count; names uart_tx" % src)
+
+
+def test_about_nothing(t):
+    t.init(INIT + 'blit.opt.notes.folder = "%s"\n' % t.path("Notes"))
+    b = t.blit(t.write("a.txt", "x\n"), size="1600x1000")
+    b(HERE)
+    t.check("no notes folder: said, and none is made", (here(b), os.path.exists(t.path("Notes"))), ("a.txt | no folder", False))
 
 
 def test_renamed(t):

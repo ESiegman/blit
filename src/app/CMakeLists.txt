@@ -207,6 +207,7 @@ add_executable(blit
   appnotelinks.cpp
   appnotelive.cpp
   appnoteresults.cpp
+  appnoteshere.cpp
   appnotes.cpp
   appnotetasks.cpp
   appnumber.cpp

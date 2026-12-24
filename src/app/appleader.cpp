@@ -696,6 +696,7 @@ std::vector<Leaf> leader_tree() {
     cmd("Ng", "follow the link", "Follow the link to a note");
     cmd("Np", "peek at the linked note", "Peek at the linked note");
     cmd("Nb", "links to this note", "Show the links to this note");
+    cmd("No", "notes on this place", "Show the notes about this place");
     cmd("Nt", "the notes' tags", "Show the notes' tags");
     cmd("Ni", "cite\xE2\x80\xA6", "Insert a citation\xE2\x80\xA6");
     cmd("Nv", "paste a picture", "Paste the picture and link it");
