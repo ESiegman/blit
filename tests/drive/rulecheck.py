@@ -155,11 +155,12 @@ def test_the_projects_rules(t):
     t.check("what it says at its end", "Rules: 4 findings, in Problems" in said, True)
     t.check("each finding under its rule", problems(b), ["Rules 4", "file src/ask.c", "E 2:12 shared-no-gets: not gets here", "file src/parse.c", "E 6:12 no-atoi: not atoi here", "file src/store.c",
              "W 4:12 no-malloc: take it from the pool", "E 8:12 no-atoi: not atoi here"])
+    home = shared.removeprefix(os.path.expanduser("~"))  # (a runner's temporary folder can be in its home)
     page = "\n".join(b("docdump:60"))
     t.check("the page", has(page, "4 findings of 3 rules in 3 files, by semgrep and ast-grep.", "Left out: ", "vendor",
                             "| no-atoi | .semgrep/safe.yml | 2 | src/parse.c:6 | 2 | not atoi here |",
                             "| no-malloc | .blit/rules/heap.yml | 1 | src/store.c:4 | 1 | take it from the pool |",
-                            "| shared-no-gets | " + shared + "/c/gets.yml | 1 | src/ask.c:2 | 1 | not gets here |",
+                            "| shared-no-gets | " + (shared if home == shared else "~" + home) + "/c/gets.yml | 1 | src/ask.c:2 | 1 | not gets here |",
                             "`not/here`, which check.rules names, is not on this machine"), [])
     runs = log(t)
     t.check("semgrep is told to send nothing, and neither has a proxy to send it by", ("--metrics=off" in runs[0][1], "--disable-version-check" in runs[0][1], {r[2] for r in runs}), (True, True, {"http://127.0.0.1:9"}))
@@ -201,7 +202,7 @@ def test_waived_in_the_source(t):
     p = project(t)
     b = t.blit(p + "/src/parse.c", size="1600x900", cwd=p)
     b("workdir:" + p + ";" + CERT + ";open:" + p + "/src/parse.c;" + at(5) + "frame")
-    b(WAIVE + "key:Return;frame;text:The byte is spare;key:Return;settle;frame;key:ctrl+S;settle;frame")
+    b(WAIVE + "key:Return;frame;text:The byte is spare;key:Return;settle;frame;key:cmd+s;settle;frame")
     with open(p + "/src/parse.c") as f:
         lines = f.read().split("\n")
     t.check("a comment with the reason, then both tools' words", lines[4:7],
