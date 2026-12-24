@@ -10,6 +10,7 @@
 #include "grammars.hpp"
 #include "syntax.hpp"
 #include "syntaxdiff.hpp"
+#include "vcs.hpp"
 
 namespace blit {
 
@@ -31,7 +32,7 @@ void SyntaxDiffFeature::pick() {
     if (full.empty()) return status_.notify("Compare by syntax: open the file to compare");
     const GitSummary g = repo_.git_summary();
     if (!g.repo || !full.starts_with(g.root + "/")) return status_.notify("Compare by syntax: the file is in no git repository");
-    status_.ask("Compare " + full.substr(full.rfind('/') + 1) + " by its syntax with the version of (a commit, a branch, a tag)", "HEAD", [this, full](const std::string& rev) {
+    status_.ask("Compare " + full.substr(full.rfind('/') + 1) + " by its syntax with the version of (a commit, a branch, a tag)", repo_.git_vcs().base(), [this, full](const std::string& rev) {
         if (!rev.empty()) show(full, rev);
     });
 }
@@ -40,7 +41,7 @@ void SyntaxDiffFeature::show(const std::string& full, const std::string& rev) {
     const GitSummary g = repo_.git_summary();
     if (!g.repo || !full.starts_with(g.root + "/")) return;
     const std::string rel = full.substr(g.root.size() + 1);
-    repo_.git_ask({"show", rev + ":" + rel}, "show " + rev + ":" + rel, [this, full, rev, rel, root = g.root](bool ok, std::string was) {
+    repo_.git_ask(repo_.git_vcs().file_at(rev, rel), "show " + rev + ":" + rel, [this, full, rev, rel, root = g.root](bool ok, std::string was) {
         if (!ok) return status_.notify("Compare by syntax: " + rel + " is not in " + rev, 1);
         if (!docs_.is_open(full)) return status_.notify("Compare by syntax: " + rel + " is no longer open");
         std::string lang, text;

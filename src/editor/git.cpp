@@ -19,6 +19,7 @@
 #include <utility>
 
 #include "encoding.hpp"
+#include "jj.hpp"
 #include "jobqueue.hpp"
 #include "lsp.hpp"
 #include "missing.hpp"
@@ -1701,21 +1702,13 @@ std::vector<std::string> git_words(const std::string& program, const std::string
 // by hand refreshes the index, on the thread of actions: Git::refresh).
 std::vector<std::string> git_env() { return {"GIT_TERMINAL_PROMPT=0", "GIT_OPTIONAL_LOCKS=0", "GIT_EDITOR=true", "GIT_PAGER=cat"}; }
 
-// Git on another machine (root is "ssh://host/path"), run there by blit's agent.
-// (guarded: with git_guard's words where the folder is not trusted.)
-Ran run_git_remote(Child& child, const std::string& root, const std::vector<std::string>& args, std::string_view input, bool guarded = true, const std::vector<std::string>& more = {}) {
+// A program run on another machine (root is "ssh://host/path"), by blit's
+// agent there, in that folder.
+Ran run_words_remote(Child& child, const std::shared_ptr<Remote>& conn, const std::string& root, const std::string& there, const std::vector<std::string>& words,
+                     const std::vector<std::string>& ours, std::string_view input) {
     Ran r;
-    std::string there;
-    const std::shared_ptr<Remote> conn = remote_for(root, &there, kRemoteWaitMs);
-    if (!conn) {
-        r.err = remote_error(root);
-        return r;
-    }
-    std::vector<std::string> words = git_words("git", there, args, guarded ? guard_words_for("git", root) : std::vector<std::string>{});
     RemoteProc p;
-    std::vector<std::string> env = git_env();
-    env.insert(env.end(), more.begin(), more.end());
-    if (!conn->spawn(words, there, env, &p, &r.err)) return r;
+    if (!conn->spawn(words, there, ours, &p, &r.err)) return r;
     {
         std::lock_guard lock(child.mu);
         child.conn = conn;
@@ -1735,16 +1728,13 @@ Ran run_git_remote(Child& child, const std::string& root, const std::vector<std:
     return r;
 }
 
-// Runs git and waits for it. Its output and its complaints are collected
-// together as they come (one at a time would let the other's pipe fill up).
-// (more: in its environment besides git_env's.)
-Ran run_git(Child& child, const std::string& program, const std::string& root, const std::vector<std::string>& args,
-            std::string_view input, bool guarded = true, const std::vector<std::string>& more = {}) {
-    if (is_remote(root)) return run_git_remote(child, root, args, input, guarded, more);
+// Runs a program here (its words, and what it has in its environment
+// besides blit's own) and waits for it. Its output and its complaints are
+// collected together as they come (one at a time would let the other's
+// pipe fill up).
+Ran run_words(Child& child, std::vector<std::string> words, const std::string& cwd, const std::vector<std::string>& ours, std::string_view input) {
     Ran r;
-    std::vector<std::string> words = git_words(program, root, args, guarded && !root.empty() ? guard_words_for(program, root) : std::vector<std::string>{});
-    std::vector<std::string> ours = git_env();
-    ours.insert(ours.end(), more.begin(), more.end());
+    const std::string name = words[0].substr(words[0].rfind('/') + 1);
     std::vector<std::string> env;
     for (char** e = environ; e && *e; ++e) {
         const std::string_view var(*e);
@@ -1757,8 +1747,8 @@ Ran run_git(Child& child, const std::string& program, const std::string& root, c
     // blit's box, there being no terminal for it: blit as the askpass
     // (remote.askpass), where none of the user's own is set.
     for (std::string& v : askpass_env()) {
-        const std::string_view name = std::string_view(v).substr(0, v.find('=') + 1);
-        if (name != "BLIT_ASKPASS_SOCKET=" && std::ranges::any_of(env, [&](const std::string& e) { return e.starts_with(name); })) continue;
+        const std::string_view var = std::string_view(v).substr(0, v.find('=') + 1);
+        if (var != "BLIT_ASKPASS_SOCKET=" && std::ranges::any_of(env, [&](const std::string& e) { return e.starts_with(var); })) continue;
         env.push_back(std::move(v));
     }
     // (Nothing else this process has open goes into git: not the pipes of
@@ -1766,11 +1756,12 @@ Ran run_git(Child& child, const std::string& program, const std::string& root, c
     // whose reader would then wait for git to end, and git for it.)
     ProcessSpec spec;
     spec.argv = std::move(words);
+    spec.cwd = cwd;
     spec.env = &env;
     spec.in = spec.out = spec.err = Stdio::kPipe;
     Process p;
     if (std::string why; !process_start(spec, &p, &why)) {
-        r.err = "cannot run git: " + why;
+        r.err = "cannot run " + name + ": " + why;
         return r;
     }
     for (const int fd : {p.in, p.out, p.err}) fcntl(fd, F_SETFL, fcntl(fd, F_GETFL) | O_NONBLOCK);
@@ -1789,6 +1780,61 @@ Ran run_git(Child& child, const std::string& program, const std::string& root, c
     }
     r.code = WIFEXITED(status) ? WEXITSTATUS(status) : 128;
     return r;
+}
+
+// Runs git and waits for it: here, or on the machine the repository is on
+// (guarded: with git_guard's words where the folder is not trusted; more: in
+// its environment besides git_env's).
+Ran run_git(Child& child, const std::string& program, const std::string& root, const std::vector<std::string>& args,
+            std::string_view input, bool guarded = true, const std::vector<std::string>& more = {}) {
+    std::vector<std::string> env = git_env();
+    env.insert(env.end(), more.begin(), more.end());
+    if (is_remote(root)) {
+        std::string there;
+        const std::shared_ptr<Remote> conn = remote_for(root, &there, kRemoteWaitMs);
+        if (!conn) {
+            Ran r;
+            r.err = remote_error(root);
+            return r;
+        }
+        return run_words_remote(child, conn, root, there, git_words("git", there, args, guarded ? guard_words_for("git", root) : std::vector<std::string>{}), env, input);
+    }
+    return run_words(child, git_words(program, root, args, guarded && !root.empty() ? guard_words_for(program, root) : std::vector<std::string>{}), {}, env, input);
+}
+
+// Runs jj (jj.hpp) in the repository `root` and waits for it, likewise. The
+// git it runs itself for a server is kept to the same rules as blit's own:
+// git's environment, and in a folder not trusted git_guard's settings (by
+// GIT_CONFIG_COUNT, there being no words of git's to put them in).
+// (`gitdir`: the git repository jj keeps its commits in.)
+Ran run_jj(Child& child, const std::string& program, const std::string& root, const std::string& gitdir, const std::vector<std::string>& args, std::string_view input = {}) {
+    const bool held_back = git_held_back(root);
+    std::vector<std::string> env = git_env();
+    env.insert(env.end(), {"JJ_EDITOR=true", "PAGER=cat"});
+    if (held_back) {
+        const std::string git = is_remote(root) ? std::string() : Lsp::find_program("git");
+        const std::vector<std::string> guard = git.empty() ? git_guard_words({}) : guard_words_for(git, gitdir.empty() ? root : gitdir);
+        size_t n = 0;
+        for (size_t i = 0; i + 1 < guard.size(); i += 2) {
+            const size_t eq = guard[i + 1].find('=');
+            if (eq == std::string::npos) continue;
+            env.push_back("GIT_CONFIG_KEY_" + std::to_string(n) + "=" + guard[i + 1].substr(0, eq));
+            env.push_back("GIT_CONFIG_VALUE_" + std::to_string(n) + "=" + guard[i + 1].substr(eq + 1));
+            ++n;
+        }
+        env.push_back("GIT_CONFIG_COUNT=" + std::to_string(n));
+    }
+    if (is_remote(root)) {
+        std::string there;
+        const std::shared_ptr<Remote> conn = remote_for(root, &there, kRemoteWaitMs);
+        if (!conn) {
+            Ran r;
+            r.err = remote_error(root);
+            return r;
+        }
+        return run_words_remote(child, conn, root, there, jj_words("jj", args, held_back), env, input);
+    }
+    return run_words(child, jj_words(program, args, held_back), root, env, input);
 }
 
 // The folder's settings as git there gives them, each with its scope:
@@ -1983,6 +2029,14 @@ struct Git::Worker {
     // commands, one after another.)
     static constexpr u32 kStage = 100, kIndex = 101, kSteps = 102;
 
+    // A Jujutsu repository found (jj.hpp): the jj that reads it, and the
+    // git repository it keeps its commits in (whose own folder and commands
+    // work beside it where it is colocated).
+    struct Jujutsu {
+        std::string program, gitdir;
+        JjRepo repo;
+    };
+
     // Two lanes of the job queue (jobqueue.hpp), each with its own queue of
     // git's jobs: one reads (statuses, changed lines, blame, diffs), the
     // other runs what changes the repository and what goes to a server (a
@@ -2007,6 +2061,7 @@ struct Git::Worker {
         std::string busy;  // the action under way's label
         // The repository, as found (by the reading thread), taken as each job starts.
         std::string program, root, gitdir;
+        std::shared_ptr<const Jujutsu> jj;  // (null: git's)
         // The top of the repository each folder's files are in (repo_of): a
         // submodule's or a repository's nested in this one, else this one's.
         std::unordered_map<std::string, std::string> tops;
@@ -2023,6 +2078,11 @@ struct Git::Worker {
     std::string log_text;  // and what they are searched for (empty: none)
     u32 log_most = kLogFirst;  // how many (more as History is scrolled to its end)
     std::string found_program, found_root, found_gitdir;  // the repository the reading thread found
+    std::shared_ptr<const Jujutsu> found_jj;
+    // Held while an action changes a Jujutsu repository, and while a status
+    // has jj take the files into the change: of two at once each would
+    // rewrite that change, and leave two of it.
+    std::mutex jj_mu;
     bool stop = false;
     std::atomic<bool> stale{false};       // an action has changed the repository: the committed and staged texts kept are read again
     std::atomic<bool> ignore_revs{true};  // blame passes over the commits .git-blame-ignore-revs names (git.blame_ignore_revs)
@@ -2032,6 +2092,9 @@ struct Git::Worker {
     std::string origin;     // where origin is (its URL), read as the repository is found
     std::string commondir;  // the repository's own folder (a linked working tree's gitdir is one of its)
     std::string missing;    // (git is not installed where the folder is: said)
+    std::string notice;     // (a Jujutsu repository shown as git sees it: why)
+    JjRead jj_last;         // what a Jujutsu repository was last read as, and what was asked
+    JjAsk jj_asked;
     // The committed text of files compared so far, as line hashes (and the
     // text itself); a null entry is a file with no committed version. And
     // the same of what is staged of them (read again whenever the status is).
@@ -2069,10 +2132,26 @@ struct Git::Worker {
     std::vector<std::string> ignored;
 
 #if !defined(_WIN32)
+    // A command of the repository's: git's words, or jj's (whose first is
+    // "jj"), in a Jujutsu repository. Git's words there work where git's own
+    // folder is beside jj's.
+    // (env: in git's environment besides git_env's.)
+    Ran command(Lane& L, const std::vector<std::string>& args, std::string_view input, const std::string& top, const std::vector<std::string>& env = {}) {
+        if (!args.empty() && args[0] == "jj") {
+            if (L.jj) return run_jj(L.child, L.jj->program, L.root, L.jj->gitdir, std::vector<std::string>(args.begin() + 1, args.end()), input);
+        } else if (!L.jj || L.jj->repo.colocated || (!top.empty() && top != L.root)) {
+            if (L.program.empty() && !is_remote(L.root)) return {127, {}, not_installed("git", {})};
+            return run_git(L.child, L.program, top.empty() ? L.root : top, args, input, true, env);
+        }
+        Ran r;
+        r.code = 128;
+        r.err = L.jj ? "This is git's own, and this Jujutsu repository has no git folder beside it (jj git colocation enable makes one)" : "This is not a Jujutsu repository";
+        return r;
+    }
     Ran git(Lane& L, const std::vector<std::string>& args, std::string_view input = {}, bool action = false, const std::string& top = {}, const std::vector<std::string>& env = {}) {
         L.child.stopping = false;
         L.child_is_action = action;
-        Ran r = run_git(L.child, L.program, top.empty() ? L.root : top, args, input, true, env);
+        Ran r = command(L, args, input, top, env);
         L.child_is_action = false;
         return r;
     }
@@ -2085,11 +2164,30 @@ struct Git::Worker {
             L.git_doc = doc;
             L.child.stopping = false;
         }
-        Ran r = run_git(L.child, L.program, top.empty() ? L.root : top, args, input);
+        Ran r = command(L, args, input, top);
         std::lock_guard lock(mu);
         L.git_doc = 0;
         return r;
     }
+    // What jj.hpp's readers run jj with: for a document's job (doc), an
+    // action (which cancel() stops), or neither (several at once, each a
+    // child of its own).
+    static JjRan jj_ran(Ran r) { return {r.code, std::move(r.out), std::move(r.err)}; }
+    JjRun jj_for(Lane& L, u64 doc, bool action = false) {
+        return [this, &L, doc, action](const std::vector<std::string>& args) {
+            std::vector<std::string> words = {"jj"};
+            words.insert(words.end(), args.begin(), args.end());
+            return jj_ran(doc ? git_for(L, doc, words) : git(L, words, {}, action));
+        };
+    }
+    static JjRun jj_beside(std::shared_ptr<const Jujutsu> jj) {
+        return [jj](const std::vector<std::string>& args) {
+            Child child;
+            return jj_ran(run_jj(child, jj->program, jj->repo.root, jj->gitdir, args));
+        };
+    }
+    // Whether a file's repository is the Jujutsu one, not one of git's nested in it.
+    static bool in_jj(const Lane& L, const std::string& top) { return L.jj && (top.empty() || top == L.root); }
     bool let_go(Lane& L) {
         std::lock_guard lock(mu);
         return L.dropped;
@@ -2134,6 +2232,128 @@ struct Git::Worker {
     }
 
     bool program_ok() const { return !program.empty(); }
+
+    // The top of the Jujutsu repository a folder is in, by its .jj ("": in none).
+    static std::string jj_top(const std::string& where) {
+        char real[PATH_MAX];
+        std::string d = !is_remote(where) && realpath(where.c_str(), real) ? std::string(real) : where;
+        std::string host, there;
+        while (d.size() > 1 && d.back() == '/') d.pop_back();
+        for (; !d.empty() && (!split_remote(d, &host, &there) || there.size() > 1); d = parent_dir(d))
+            if (exists(d + "/.jj/repo")) return d;
+        return {};
+    }
+    // That repository, if there is a jj there new enough to read it (else
+    // null, and why not).
+    std::shared_ptr<const Jujutsu> jujutsu_at(const std::string& root, bool remote, const std::string& host, std::string* why) {
+        auto jj = std::make_shared<Jujutsu>();
+        jj->program = remote ? std::string("jj") : Lsp::find_program("jj");
+        jj->repo.root = root;
+        const JjRun run = [&](const std::vector<std::string>& args) { return jj_ran(run_jj(reads.child, jj->program, root, jj->gitdir, args)); };
+        const JjRan v = jj->program.empty() ? JjRan{127, {}, {}} : run({"--version"});
+        jj->repo.version = parse_jj_version(v.out);
+        if (v.code == 127 || (!remote && v.code < 0)) return *why = not_installed("jj", remote ? host : std::string()), nullptr;
+        if (!jj->repo.version.read) return *why = "jj does not say its version: " + trimmed(v.err.empty() ? v.out : v.err), nullptr;
+        if (!jj->repo.version.enough())
+            return *why = trimmed(v.out) + " is too old for blit, which needs 0." + std::to_string(kJjLeast) + " or newer", nullptr;
+        // Where its commits are: .jj/repo is the repository's folder, or in
+        // a second workspace a file that names it; store/git_target there
+        // names git's, from the store.
+        std::string repo = root + "/.jj/repo", text;
+        const auto from = [&](const std::string& folder, const std::string& path) {
+            return path.starts_with('/') ? (remote ? remote_path(host, path) : path) : folder + "/" + path;
+        };
+        if (!exists(repo + "/store") && read_small(repo, &text) && !text.empty()) repo = from(root + "/.jj", trimmed(text));
+        if (read_small(repo + "/store/git_target", &text) && !text.empty()) jj->gitdir = from(repo + "/store", trimmed(text));
+        jj->repo.colocated = exists(root + "/.git");
+        jj->repo.auto_track = trimmed(run({"config", "get", "snapshot.auto-track"}).out);
+        jj->repo.crlf = trimmed(run({"config", "get", "working-copy.eol-conversion"}).out) == "input-output";
+        return jj;
+    }
+
+    // The status of a Jujutsu repository, and all the tab shows of it.
+    void read_jj(Lane& L, Result& res, u32 how) {
+        JjAsk ask;
+        {
+            std::lock_guard lock(mu);
+            ask.log_of = log_ref;
+            ask.log_find = log_text;
+            ask.log_most = log_most;
+        }
+        ask.find_file = !ask.log_find.empty() && ask.log_find.find("..") == std::string::npos && ask.log_find[0] != '/' && exists(L.root + "/" + ask.log_find);
+        if (how & kRefreshAll) {
+            jj_last = {};
+            L.tops.clear();
+        }
+        JjRead r;
+        {
+            std::unique_lock alone(jj_mu, std::try_to_lock);
+            ask.snapshot = alone.owns_lock();
+            r = jj_read(jj_beside(L.jj), L.jj->repo, ask, &jj_last, &jj_asked);
+        }
+        if (!r.ok) {
+            res.ok = false;
+            res.text = r.error;
+            return;
+        }
+        if (r.log_of != ask.log_of) {  // (the bookmark has gone)
+            std::lock_guard lock(mu);
+            if (log_ref == ask.log_of) log_ref.clear(), log_most = kLogFirst;
+        }
+        if (r.status.change.parents != jj_last.status.change.parents) bases.clear();
+        std::erase_if(bases, [&](const auto& b) { return !b.first.starts_with(L.root + "\x1f"); });
+        staged.clear();
+        list_ignored(L, how);
+        res.status = r.status;
+        res.status.ignored = ignored;
+        res.branches = r.branches;
+        res.log = r.log;
+        res.log_of = r.log_of;
+        res.log_find = ask.log_find;
+        res.log_more = r.log_more;
+        res.tags = r.tags;
+        jj_last = std::move(r);
+        jj_asked = ask;
+    }
+
+    // What .gitignore leaves out of a Jujutsu repository (jj goes by it,
+    // and lists none of it), as git reads it, where there is a git: for the
+    // file tree, as often as git's own status lists it.
+    void list_ignored(Lane& L, u32 how) {
+        if (L.jj->gitdir.empty() || (!is_remote(L.root) && L.program.empty())) return;
+        const std::string key = stamp(L.root + "/.gitignore") + "\x1f" + stamp(L.jj->gitdir + "/info/exclude");
+        const auto now = std::chrono::steady_clock::now();
+        if (ignored_have && key == ignored_key && !(how & kRefreshAll)) {
+            if (!(how & kRefreshIgnored)) return;
+            if (now - ignored_at < kIgnoredEvery) {
+                std::lock_guard lock(mu);
+                ignored_due = true;
+                ignored_due_at = ignored_at + kIgnoredEvery;
+                return;
+            }
+        }
+        ignored_at = now;
+        {
+            std::lock_guard lock(mu);
+            ignored_due = false;
+        }
+        std::string host, tree = L.root, git = L.jj->gitdir;
+        if (is_remote(L.root)) split_remote(L.root, &host, &tree), split_remote(L.jj->gitdir, &host, &git);
+        Child child;
+        const Ran r = run_git(child, L.program, L.root, {"--git-dir=" + git, "--work-tree=" + tree, "ls-files", "-z", "--others", "--ignored", "--exclude-standard", "--directory", "--no-empty-directory"}, {});
+        if (r.code != 0) return;
+        take_ignored(r.out);
+        ignored_key = key;
+    }
+    void take_ignored(std::string_view z) {
+        ignored.clear();
+        while (!z.empty() && ignored.size() < 5000) {  // (as many as the file tree is given; a folder all of it is, once, with its slash)
+            const size_t nul = z.find('\0');
+            if (nul) ignored.emplace_back(z.substr(0, nul));
+            z = nul == std::string_view::npos ? std::string_view{} : z.substr(nul + 1);
+        }
+        ignored_have = true;
+    }
     void find_repository(const std::string& where) {
         std::string root, gitdir;
         head.clear();
@@ -2146,6 +2366,9 @@ struct Git::Worker {
         ignored.clear();
         remotes_key.clear();
         reads.tops.clear();
+        jj_last = {};
+        notice.clear();
+        std::shared_ptr<const Jujutsu> jj;
         std::string host, there;
         const bool remote = split_remote(where, &host, &there);  // (another machine's: its own git, found there)
         missing.clear();
@@ -2154,17 +2377,34 @@ struct Git::Worker {
             found_program = program;
             found_root = root;
             found_gitdir = gitdir;
+            found_jj = jj;
         };
+        if (where.empty()) return found();
         if (!remote && program.empty()) program = Lsp::find_program("git");
-        if (!remote && program.empty() && !where.empty()) missing = not_installed("git", {});
-        if ((!remote && program.empty()) || where.empty()) return found();
-        const Ran r = run_git(reads.child, program, where, {"rev-parse", "--show-toplevel", "--absolute-git-dir"}, {});
-        if (remote && r.code == 127) missing = not_installed("git", host);  // (the shell the agent runs it through could not find it)
+        const std::string jj_root = jj_top(where);
+        Ran r;
+        if (remote || !program.empty()) r = run_git(reads.child, program, where, {"rev-parse", "--show-toplevel", "--absolute-git-dir"}, {});
+        else if (jj_root.empty()) missing = not_installed("git", {});
+        if (remote && r.code == 127 && jj_root.empty()) missing = not_installed("git", host);  // (the shell the agent runs it through could not find it)
         const size_t nl = r.out.find('\n');
-        if (r.code != 0 || nl == std::string::npos) return found();
-        root = r.out.substr(0, nl);
-        gitdir = trimmed(r.out.substr(nl + 1));
-        if (remote) root = remote_path(host, root), gitdir = remote_path(host, gitdir);
+        if (r.code == 0 && nl != std::string::npos) {
+            root = r.out.substr(0, nl);
+            gitdir = trimmed(r.out.substr(nl + 1));
+            if (remote) root = remote_path(host, root), gitdir = remote_path(host, gitdir);
+        }
+        // A Jujutsu repository is read with jj, one git sees too (the usual
+        // kind) as well: unless git's is nested in it, and nearer.
+        if (!jj_root.empty() && jj_root.size() >= root.size()) {
+            std::string why;
+            if ((jj = jujutsu_at(jj_root, remote, host, &why))) {
+                root = jj_root;
+                gitdir = jj_root + "/.jj";
+                return found();
+            }
+            if (root.empty()) missing = why;
+            else notice = why + ": git's view of this Jujutsu repository is shown";
+        }
+        if (root.empty()) return found();
         origin = trimmed(run_git(reads.child, program, root, {"config", "--get", "remote.origin.url"}, {}).out);
         // (A linked working tree's gitdir is .git/worktrees/NAME: its
         // "commondir" names the repository's, where the stash and the
@@ -2182,7 +2422,9 @@ struct Git::Worker {
         res.kind = kStatus;
         res.ok = true;
         res.status.missing = missing;
+        res.status.notice = notice;
         if (L.root.empty()) return;
+        if (L.jj) return read_jj(L, res, how);
         const bool all = how & kRefreshAll;  // (asked for by hand: everything read afresh)
         if (all) {
             log_kept = stash_kept = subs_kept = Kept{};
@@ -2311,16 +2553,10 @@ struct Git::Worker {
         }
         res.status = parse_status(st.out);
         res.status.root = L.root;
+        res.status.notice = notice;
         if (list_ignored && ign.code == 0) {
-            ignored.clear();
-            std::string_view z = ign.out;
-            while (!z.empty() && ignored.size() < 5000) {  // (as many as the file tree is given; a folder all of it is, once, with its slash)
-                const size_t nul = z.find('\0');
-                if (nul) ignored.emplace_back(z.substr(0, nul));
-                z = nul == std::string_view::npos ? std::string_view{} : z.substr(nul + 1);
-            }
+            take_ignored(ign.out);
             ignored_key = ign_key;
-            ignored_have = true;
         }
         res.status.ignored = ignored;
         res.status.merging = exists(L.gitdir + "/MERGE_HEAD");
@@ -2439,6 +2675,10 @@ struct Git::Worker {
             res.text = L.root.empty() ? "not in a git repository" : "not in the repository";
             return;
         }
+        if (in_jj(L, top)) {
+            res.text = "Jujutsu stages nothing: the change being worked on has every edit as it is saved";
+            return;
+        }
         if (!reading(L, job.doc)) return;
         const std::string now = joined(job.pieces);
         done_reading(L);
@@ -2492,12 +2732,28 @@ struct Git::Worker {
         switch (job.kind) {
             case kStatus: read_status(L, res, job.how); break;
             case kIndex:  // (the files' sizes and times the index keeps brought up to date, for the status after it; nothing to say)
-                if (!L.root.empty()) git(L, {"update-index", "-q", "--refresh"});
+                if (!L.root.empty() && !L.jj) git(L, {"update-index", "-q", "--refresh"});
                 return true;
             case kAction: {
                 if (L.root.empty()) {
                     res.text = "not in a git repository";
                     break;
+                }
+                if (L.jj) {
+                    std::lock_guard alone(jj_mu);
+                    // (Undo and Redo are several of jj's commands: jj.hpp.)
+                    if (job.args.size() == 2 && job.args[0] == "jj" && (job.args[1] == "@undo" || job.args[1] == "@redo")) {
+                        res.ok = jj_undo(jj_for(L, 0, true), L.jj->repo.version, job.args[1] == "@redo", &res.text);
+                        stale = true;
+                        out.push_back(std::move(res));
+                        return true;
+                    }
+                    const Ran r = git(L, job.args, job.input, true);
+                    res.ok = r.code == 0;
+                    res.text = trimmed(r.out.empty() ? r.err : r.err.empty() ? r.out : r.out + "\n" + r.err);
+                    stale = true;
+                    out.push_back(std::move(res));
+                    return true;
                 }
                 const Ran r = git(L, job.args, job.input, true);
                 res.ok = r.code == 0;
@@ -2518,7 +2774,7 @@ struct Git::Worker {
                     // contents), in the editor's UTF-8: what the text is
                     // compared with line by line, and what Revert puts back.
                     std::string text;
-                    const bool known = blob(L, job.doc, "HEAD:" + rel, &text, top);
+                    const bool known = in_jj(L, top) ? jj_base(jj_for(L, job.doc), rel, L.jj->repo.crlf, &text) : blob(L, job.doc, "HEAD:" + rel, &text, top);
                     if (let_go(L)) return false;  // (the document went, and its git was stopped: what it gave is not kept)
                     std::shared_ptr<Base> b;
                     if (known) {
@@ -2537,7 +2793,7 @@ struct Git::Worker {
                     auto in = staged.find(key);
                     if (in == staged.end()) {
                         std::string text;
-                        const bool known = blob(L, job.doc, ":" + rel, &text, top);
+                        const bool known = !in_jj(L, top) && blob(L, job.doc, ":" + rel, &text, top);  // (nothing is ever staged with jj)
                         if (let_go(L)) return false;
                         as_editor_has(text, job.encoding);
                         in = staged.emplace(key, known ? std::make_shared<std::vector<u64>>(line_hashes(std::string_view(text))) : nullptr).first;
@@ -2571,6 +2827,13 @@ struct Git::Worker {
                     done_reading(L);
                     // (Given to git as the file's bytes would be: in its encoding.)
                     if (job.encoding) text = encoding_encode(text, static_cast<Encoding>(job.encoding));
+                }
+                if (in_jj(L, top)) {
+                    auto blame = std::make_shared<GitBlame>();
+                    res.ok = jj_blame(jj_for(L, job.doc), at ? jj_rev(job.args[0]) : std::string("@"), rel, at ? nullptr : &text, blame.get(), &res.text);
+                    if (let_go(L)) return false;
+                    if (res.ok) res.blame = std::move(blame);
+                    break;
                 }
                 // The commits the repository's .git-blame-ignore-revs names
                 // (a reformatting, a rename) passed over, the lines blamed on
@@ -2625,6 +2888,13 @@ struct Git::Worker {
                     break;
                 }
                 std::string base, yours, theirs;
+                if (in_jj(L, top)) {
+                    if (!jj_conflict(jj_for(L, 0), rel, L.jj->repo.crlf, &base, &yours, &theirs, &res.text)) break;
+                    if (let_go(L)) return false;
+                    res.merge = std::make_shared<GitMerge>(merge3(base, yours, theirs));
+                    res.ok = true;
+                    break;
+                }
                 const bool has_yours = blob(L, 0, ":2:" + rel, &yours, top), has_theirs = blob(L, 0, ":3:" + rel, &theirs, top);
                 if (!has_yours && !has_theirs) {
                     res.text = rel + " has no conflict";
@@ -2648,6 +2918,7 @@ struct Git::Worker {
                         res.text = trimmed(r.err);
                         break;
                     }
+                    if (r.out.starts_with('\n')) r.out.erase(0, 1);  // (the empty line before each change of jj's log: jj_heading)
                     source = std::make_shared<const std::string>(std::move(r.out));
                 }
                 auto diff = std::make_shared<GitDiff>(parse_diff(*source));
@@ -2713,8 +2984,10 @@ struct Git::Worker {
                 // whose .git has gone: looked for again, as a git init or
                 // rm -rf .git in a terminal makes or takes it away.)
                 if (job.kind == kStatus && !is_remote(dir) &&
-                    (found_root.empty() ? !dir.empty() && program_ok() : !found_gitdir.empty() && ::access(found_gitdir.c_str(), F_OK) != 0))
+                    (found_root.empty() ? !dir.empty() && (program_ok() || exists(dir + "/.jj")) : !found_gitdir.empty() && ::access(found_gitdir.c_str(), F_OK) != 0))
                     look = true;
+                // (And where jj has been started in a git repository, or its .jj taken away.)
+                if (job.kind == kStatus && !is_remote(dir) && !found_root.empty() && !found_jj && (notice.empty() || (job.how & kRefreshAll)) && exists(found_root + "/.jj/repo")) look = true;
                 if (look) {
                     look = false;
                     looking = true;
@@ -2730,6 +3003,7 @@ struct Git::Worker {
             L.program = found_program;
             L.root = found_root;
             L.gitdir = found_gitdir;
+            L.jj = found_jj;
         }
         if (reader && stale.exchange(false)) {  // (an action changed what is committed or staged, or the submodules)
             bases.clear();
@@ -3080,6 +3354,8 @@ std::vector<GitRef> refs_of(std::string_view s) {
         GitRef ref;
         if (r.starts_with("HEAD -> ")) r.remove_prefix(8), ref.head = true;
         else if (r.starts_with("tag: ")) r.remove_prefix(5), ref.tag = true;
+        else if (r.starts_with("bookmark: ")) r.remove_prefix(10);  // (jj.cpp says which are here and which a server's)
+        else if (r.starts_with("remote: ")) r.remove_prefix(8), ref.remote = true;
         else if (r.ends_with("/HEAD")) continue;
         else ref.remote = r.find('/') != std::string_view::npos && r != "HEAD";  // (a branch may have a / in its name: then it shows as the server's, quietly)
         ref.name = r;

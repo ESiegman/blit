@@ -222,6 +222,26 @@ BLIT_COMMANDS(Git, 3000) {
         cmds.own(title, {}, [this, v = std::string(verb)] {
             if (Commands::git_ready(*this)) git_more().stash_pick(v);
         });
+    // (A Jujutsu repository's own; the others above do there what jj has
+    // for it, or say so.)
+    cmds.git_action("Jujutsu: Describe the change", "describe");
+    cmds.git_action("Jujutsu: New change", "new");
+    cmds.git_action("Jujutsu: Squash the change into its parent", "squash");
+    cmds.git_action("Jujutsu: Undo", "undo");
+    cmds.git_action("Jujutsu: Redo", "redo");
+    cmds.git_action("Jujutsu: Move the bookmark here", "movebookmark");
+    cmds.git_action("Jujutsu: Push the change as a new bookmark", "pushchange");
+    cmds.git_action("Jujutsu: Push the bookmarks deleted here", "pushdeleted");
+    struct ByChange {
+        const char *title, *prompt, *action;
+        bool rewrites;
+    };
+    for (const ByChange& c : {ByChange{"Jujutsu: New change on\xE2\x80\xA6", "New change on", "new", false}, ByChange{"Jujutsu: Edit a change\xE2\x80\xA6", "Edit which change", "edit", true},
+                              ByChange{"Jujutsu: Rebase the change onto\xE2\x80\xA6", "Rebase the change onto", "rebase", false},
+                              ByChange{"Jujutsu: Abandon a change\xE2\x80\xA6", "Abandon which change", "abandon", true}})
+        cmds.own(c.title, {}, [this, c] {
+            if (Commands::git_ready(*this)) git().change_pick(c.prompt, c.action, c.rewrites);
+        });
 }
 
 BLIT_COMMANDS(Ci, 3100) {
