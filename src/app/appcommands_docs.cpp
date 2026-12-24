@@ -19,6 +19,7 @@
 #include "appjson.hpp"
 #include "applibrary.hpp"
 #include "appcite.hpp"
+#include "appcodenotes.hpp"
 #include "appexport.hpp"
 #include "appnotelinks.hpp"
 #include "apppicturelink.hpp"
@@ -56,8 +57,14 @@ BLIT_COMMANDS(Docs, 1500) {
     });
     cmds.own("Tick the task on this line", {}, [this] { notes().tick_here(); }).needs |= kNeedText;
     cmds.own("Capture a note\xE2\x80\xA6", {}, [this] { notes().capture(); });
-    cmds.own("Follow the link to a note", {}, [this] { note_links().follow_here(); }).needs |= kNeedText;
-    cmds.own("Peek at the linked note", {}, [this] { note_links().peek_here(); }).needs |= kNeedText;
+    cmds.own("Move this comment to a note\xE2\x80\xA6", {}, [this] { code_notes().put(true); }).needs |= kNeedText;
+    cmds.own("Copy this comment to a note\xE2\x80\xA6", {}, [this] { code_notes().put(false); }).needs |= kNeedText;
+    cmds.own("Follow the link to a note", {}, [this] {
+        if (Doc* d = pane_->doc; !code_notes().follow(d->ed.cursor(), false, true)) note_links().follow_here();
+    }).needs |= kNeedText;
+    cmds.own("Peek at the linked note", {}, [this] {
+        if (Doc* d = pane_->doc; !code_notes().follow(d->ed.cursor(), true, true)) note_links().peek_here();
+    }).needs |= kNeedText;
     cmds.own("Show the links to this note", {}, [this] { note_links().links_show(); });
     cmds.own("Show the notes' tags", {}, [this] { note_links().tags_show(); });
     cmds.own("Rename or move this note\xE2\x80\xA6", {}, [this] { note_links().rename(); }).needs |= kNeedText;

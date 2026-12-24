@@ -15,6 +15,7 @@ On this page:
 - [Links between notes](#links-between-notes)
 - [Pictures, files and embeds](#pictures-files-and-embeds)
 - [Capturing a note from code](#capturing-a-note-from-code)
+- [Comments put into notes](#comments-put-into-notes)
 - [What is written in a note](#what-is-written-in-a-note)
 - [Code in cells](#code-in-cells)
 - [Finding in notes](#finding-in-notes)
@@ -76,6 +77,8 @@ The notes' commands are in the command menu (`\`) of every window, under
 | | `\Nt` | Show the notes' tags |
 | | `\Nr` | Rename or move this note… |
 | | `\Nc` | Capture a note… |
+| | `\Nm` | Move this comment to a note… |
+| | `\Ny` | Copy this comment to a note… |
 | | `\NN` | Open the notes |
 
 What those keys are for in a code window is on other keys there: the file
@@ -345,6 +348,50 @@ it came from:
 
 The link opens that file at that line. With the Notes window open and
 changes in `Inbox.md` not saved yet, the line goes after them, in its tab.
+
+## Comments put into notes
+
+A comment that has grown into an explanation can live in a note, with a link
+in the code to it. With the cursor on the comment, or on the line it is on:
+
+- **Move this comment to a note…** (`\Nm`) puts its text at the end of a note
+  and leaves only the link in the code.
+- **Copy this comment to a note…** (`\Ny`) leaves the comment too, with the
+  link under it (or at its end, where it is beside code).
+
+Both ask which note, the one chosen last first; a name no note has makes a
+new one. In the code, one step undoes it; the note keeps the text.
+
+```cpp
+// [[Lexer#^k3f9a2]]
+void skip_blanks();
+```
+
+```markdown
+[lexer.cpp](/home/me/lab/src/lexer.cpp#L142&note=k3f9a2)
+
+Blanks are skipped here, not in the parser, because…
+```
+
+The link is a comment of the language's own (`//`, `#`, `--`, `%`, `/* */`).
+Lines of comment under each other are one comment. Its text goes to the note
+without its markers, the stars down its side and the lines that only draw.
+
+**From the code to the note.** With the cursor on the link, **Follow the link to a note** (`\Ng`), F12,
+Cmd+click (Ctrl+click on Linux) and Vim's `gd` and `gf` open the note at that
+part, and **Peek at the linked note** (`\Np`, Alt+Shift+F12) shows it in a
+box. A ¶ beside the line's number says that a note has it; a link whose
+note is not here (someone else's, say) has none. A file over 4 MB shows no
+signs.
+
+**From the note to the code**, the same keys go to the line with the link.
+
+Both are found by the letters after `^`, not by a line number or a name: the
+code can be edited, the lines moved, the note renamed or its parts moved to
+other notes. If the link has left its file, it is looked for in the files of
+its git repository (without one, in the file's folder), so it is still found when the file is renamed or the function moves to
+another. If it is nowhere, the file opens at the line it was on, and blit
+says so.
 
 ## What is written in a note
 

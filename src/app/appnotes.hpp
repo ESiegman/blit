@@ -58,9 +58,16 @@ public:
     void tasks();    // "Show the open tasks in notes…": by due day; one chosen opens there
     void tick_here();  // "Tick the task on this line", or take its tick away; one that repeats goes on to its next day
     void capture();  // "Capture a note…": a line for Inbox.md, with a link to where the cursor is
-    // A captured line put at the end of Inbox.md, here (by the Notes window
-    // for a code window's): "" or why it could not be.
-    std::string captured(const std::string& line);
+    // One of the notes chosen from their names (`first`, from the notes
+    // folder, at the top; `footer` said under the list), or a new one's
+    // typed: its file from the notes folder and what a [[link]] calls it.
+    void choose_note(const std::string& prompt, const std::string& footer, const std::string& first, std::function<void(const std::string& file, const std::string& link)> then);
+    // Text put at the end of a note, by the Notes window if one is up: `into`
+    // "": a line, for Inbox.md; else a part of its own for that note (from
+    // the notes folder), made if it is not there. `done`: "", or why not.
+    void keep(const std::string& text, const std::string& into, std::function<void(const std::string& wrong)> done);
+    // The same, here (for a code window's, asked of the Notes window).
+    std::string captured(const std::string& text, const std::string& into = {});
 
     // The notes folder (the Notes window's own, else notes.folder's) as a
     // whole path, "~" the home folder.
@@ -90,6 +97,9 @@ public:
     std::string made_note(const std::string& file, std::string* why, NoteStart* start = nullptr, const std::string& from = {});
     // Told, on the main thread, when the index says something else.
     std::function<void()> on_changed;
+
+    // Goes up as it does.
+    u64 changes() const { return changes_; }
 
     bool busy() const;  // (the tests: something is being read, or asked)
     std::string dump(const std::string& what);
@@ -156,7 +166,7 @@ private:
     std::unique_ptr<NotesIndex> index_;
     std::weak_ptr<Box> box_;
     mutable std::string real_of_, real_;  // (inside: the notes folder, and with every link in it followed)
-    u64 asked_ = 0;
+    u64 asked_ = 0, changes_ = 0;
     u64 waiting_ = 0, waits_ = 0;  // (ask_read's last question, still to be answered; how many there have been)
 };
 

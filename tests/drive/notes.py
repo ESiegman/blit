@@ -6,7 +6,8 @@ box is open, is found at once. The Notes window (`blit --notes`): the one
 window from wherever it is opened, its session, what it leaves out, and the
 notes made (from templates, a day's), linked and captured, and their tasks
 listed and ticked, those that repeat moved on to their next day, those that
-need another left out until it is done. Links between notes: names completed
+need another left out until it is done. A comment moved or copied from code
+to a note, each found from the other once both have changed. Links between notes: names completed
 after [[, a link followed (its note made, if there is none), peeked at and
 its uses listed, the Links and Tags tabs, and a note renamed with every link
 to it. Notes and sections embedded in others and pictures, drawn in the
@@ -413,6 +414,140 @@ def test_capture(t):
     os.remove(inbox)
     code("command:Capture a note…;text:afresh;key:Return;settle:10000")
     t.check("no Inbox.md: made", read(inbox), "# Inbox\n\n" + here % "afresh")
+
+
+# ---------------------------------------------------------------- comments put into notes
+
+LEXER = "int a;\n\n  // Blanks are skipped here,\n  // not in the #parser.\n  int skip();\n"
+MARK = r"\[\[%s#\^([a-z0-9]{6})\]\]"
+
+
+def linked_by(t, what, code, comment, name):
+    """The id in a comment that is only a link to the note `name`."""
+    m = re.search(comment.replace("MARK", MARK % name), code)
+    t.check(what, bool(m), True)
+    return m.group(1) if m else "none"
+
+
+def test_comment_to_note(t):
+    # Moved to a new note, copied to the same one: what the note has, what
+    # the code is left with, and each found from the other after both have
+    # changed.
+    d = setup(t)
+    src = os.path.realpath(t.write("lab (1)/lexer.cpp", LEXER))
+    b = t.blit(src)
+    out = b("lua:blit.set_cursor(4, 6);command:Move this comment to a note…;noteswait;frame;finddump;text:cs/Lexer;key:Return;noteswait;settle:5000;frame;toastdump;save;settle")
+    t.check("the notes to choose from", any("Compilers" in l and "math/Groups" in l for l in out), True)
+    t.check("said", any("Moved to the note cs/Lexer" in l for l in out), True)
+    code = read(src)
+    one = linked_by(t, "the code: a link in its place", code, r"^int a;\n\n  // MARK\n  int skip\(\);\n$", "cs/Lexer")
+    link = "[lexer.cpp](<%s#L%d&note=%s>)\n\n"
+    note = os.path.join(d, "cs/Lexer.md")
+    first = "# Lexer\n\n" + link % (src, 3, one) + "Blanks are skipped here,\nnot in the \\#parser.\n"
+    t.check("the note: a link back, and what it said", read(note), first)
+    b("command:Undo;save;settle")
+    t.check("one step to undo", read(src), LEXER)
+    b("command:Redo;save;settle")
+    # (Copied: the note chosen before is the first offered.)
+    b("lua:blit.set_cursor(1, 1);text:// Why;key:Return;key:Up;command:Copy this comment to a note…;noteswait;frame;key:Return;noteswait;settle:5000;frame;save;settle")
+    code = read(src)
+    two = linked_by(t, "copied: the link under it", code, r"^// Why\n// MARK\nint a;\n", "Lexer")
+    t.check("after what the note had", read(note), first + "\n" + link % (src, 1, two) + "Why\n")
+    t.check("a sign beside each, its note there", b("noteswait;frame;codenotesdump")[-1], "codenotes 2 Lexer cs/Lexer:8 | 5 cs/Lexer cs/Lexer:3")
+    # From the code, by each of its keys; from the note, wherever the line is by then.
+    for how in ("command:Follow the link to a note", "leader:Ng", "key:F12"):
+        out = b("open:%s;frame;lua:blit.set_cursor(5, 10);%s;noteswait;settle:5000;frame;statusdump" % (src, how))[-1]
+        t.check("%s: the note, at its part" % how, "Lexer.md" in out and "Ln 3," in out, True)
+    b("open:%s;frame;lua:blit.set_cursor(1, 1);text:int z;;key:Return;key:Return" % src)  # (not saved)
+    go = "open:%s;frame;lua:blit.set_cursor(3, 2);command:%s;noteswait;settle:5000;frame;%s"
+    out = b(go % (note, "Follow the link to a note", "statusdump"))[-1]
+    t.check("back: where the line is now, not where it was", "lexer.cpp" in out and "Ln 7," in out, True)
+    out = b(go % (note, "Peek at the linked note", "peekdump"))[-1]
+    t.check("peeked at there too", "lexer.cpp:7" in out, True)
+    b("key:Escape;frame")
+    out = b("open:%s;frame;lua:blit.set_cursor(7, 1);command:Peek at the linked note;noteswait;settle:5000;frame;peekdump" % src)[-1]
+    t.check("and from the code", "Lexer.md:3" in out, True)
+    b("key:Escape;frame")
+    out = b("lua:blit.set_cursor(7, 1);command:Move this comment to a note…;frame;toastdump")
+    t.check("one that is only a link: said", any("in a note already" in l for l in out), True)
+    out = b("lua:blit.set_cursor(8, 8);command:Move this comment to a note…;frame;toastdump")
+    t.check("no comment: said", any("There is no comment on this line" in l for l in out), True)
+
+
+def test_comment_styles(t):
+    # Each language's own comment is left, and the code is as it was.
+    d = setup(t)
+    for name, text, left, said in (
+        ("a.py", "def f():\n    # Why\n    #   so\n    return 1\n", r"^def f\(\):\n    # MARK\n    return 1\n$", "Why\n  so\n"),
+        ("a.lua", "local a\n--[[ Why\n  so ]]\nlocal b\n", r"^local a\n-- MARK\nlocal b\n$", "Why\nso\n"),
+        ("a.sv", "module a;\n  // Why\n  wire b;\nendmodule\n", r"^module a;\n  // MARK\n  wire b;\nendmodule\n$", "Why\n"),
+        ("a.vhd", "entity a is\n  -- Why\nend a;\n", r"^entity a is\n  -- MARK\nend a;\n$", "Why\n"),
+    ):
+        src = t.write(name, text)
+        t.once("lua:blit.set_cursor(2, 8);command:Move this comment to a note…;noteswait;frame;text:%s;key:Return;noteswait;settle:5000;frame;save;settle" % name.replace(".", "-"), src)
+        linked_by(t, name, read(src), left, name.replace(".", "-"))
+        t.check(name + ": what it said", read(d, name.replace(".", "-") + ".md").split("\n\n", 2)[2:], [said])
+
+
+def test_comment_elsewhere(t):
+    # The line in another file by now, its file renamed, the link taken out,
+    # the note renamed; and no notes folder at first.
+    notes = t.path("Fresh")
+    t.init(INIT + 'blit.opt.notes.folder = "%s"\n' % notes)
+    src = os.path.realpath(t.write("lab/src/lexer.py", "a = 1\n# Why\nb = 2\n"))
+    lab = os.path.dirname(os.path.dirname(src))
+    subprocess.run(["git", "init", "-q", lab], env=t.env, check=True)
+    t.once("lua:blit.set_cursor(2, 1);command:Move this comment to a note…;noteswait;frame;text:Lexer;key:Return;noteswait;settle:5000;frame;save;settle", src)
+    note = os.path.join(notes, "Lexer.md")
+    t.check("no notes yet: the folder and the note made", os.path.exists(note), True)
+    mark = read(src).split("\n")[1]
+    with open(src, "w") as f:
+        f.write("z = 0\na = 1\n" + mark + "\nb = 2\n")
+    link = read(note).split("](")[1].split(")")[0]
+    out = t.once("mdpreview;mdwait;frame;mdclick:%s;noteswait;settle:5000;frame;statusdump" % link, note)
+    t.check("from the note's preview, moved down since", (link[-13:-6], "lexer.py" in out[-1] and "Ln 3," in out[-1]), ("2&note=", True))
+    follow = "lua:blit.set_cursor(3, 2);command:Follow the link to a note;noteswait;settle:5000;frame;statusdump;toastdump"
+    with open(src, "w") as f:
+        f.write("a = 1\nb = 2\n")
+    out = t.once(follow, note)
+    t.check("taken out: its file, where it was", any("lexer.py" in l and "Ln 2," in l for l in out) and any("not in lexer.py now" in l for l in out), True)
+    os.makedirs(os.path.join(lab, "new"))
+    with open(os.path.join(lab, "new", "scan.py"), "w") as f:
+        f.write("\n\n" + mark + "\n")
+    out = t.once(follow, note)
+    t.check("moved to another file", any("scan.py" in l and "Ln 3," in l for l in out) and any("it is in scan.py now" in l for l in out), True)
+    os.remove(src)
+    os.rmdir(os.path.dirname(src))
+    out = t.once(follow, note)
+    t.check("its own file, and folder, gone", any("scan.py" in l and "Ln 3," in l for l in out), True)
+    os.rename(note, os.path.join(notes, "Tokens.md"))
+    out = t.once("lua:blit.set_cursor(3, 5);command:Follow the link to a note;noteswait;settle:5000;frame;statusdump;codenotesdump", os.path.join(lab, "new", "scan.py"))
+    t.check("the note renamed: found all the same", any("Tokens.md" in l and "Ln 3," in l for l in out), True)
+    os.remove(os.path.join(notes, "Tokens.md"))
+    out = t.once("lua:blit.set_cursor(3, 5);noteswait;frame;codenotesdump;command:Follow the link to a note;noteswait;settle:5000;frame;toastdump", os.path.join(lab, "new", "scan.py"))
+    t.check("no note: no sign", any("codenotes 3 Lexer no note" in l for l in out), True)
+    t.check("and said", any("No note has this comment" in l for l in out), True)
+
+
+def test_comment_to_open_note(t):
+    # The Notes window has the note open with changes not saved: the comment
+    # is put after them there.
+    d = setup(t)
+    note = os.path.join(d, "Compilers.md")
+    src = os.path.realpath(t.write("a.cpp", "// Why\nint a;\n"))
+    b = window(t, d, note)
+    b("text:mine ;frame")
+    code = t.blit(src)
+    code("command:Move this comment to a note…;noteswait;frame;text:Compilers;frame")
+    asked = threading.Thread(target=lambda: code("key:Return;noteswait;settle:20000;frame;save;settle"))
+    asked.start()
+    while asked.is_alive():
+        b("wait:100")
+    t.check("not written under them", read(note), NOTES["Compilers.md"])
+    b("save;settle")
+    id = linked_by(t, "the link", read(src), r"^// MARK\nint a;\n$", "Compilers")
+    t.check("but put after them", read(note), "mine " + NOTES["Compilers.md"] + "\n[a.cpp](%s#L1&note=%s)\n\nWhy\n" % (src, id))
+    b.close()
 
 
 # ---------------------------------------------------------------- links between notes

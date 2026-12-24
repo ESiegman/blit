@@ -99,6 +99,7 @@
 #include "appprobe.hpp"
 #include "apppacks.hpp"
 #include "appcapture.hpp"
+#include "appcodenotes.hpp"
 #include "appvalidusage.hpp"
 #include "appencoding.hpp"
 #include "appaudio.hpp"
@@ -677,7 +678,7 @@ bool App::init(std::string* err) {
     if (!opt_.compare.empty()) compare_open(opt_.compare, opt_.compare_files);  // (blit --diff, --merge with none running to hand them to)
     scratch().restore();  // (the scratch tabs kept at the last quit)
     instances().remote_edits();  // (and those of EDITOR in a terminal on another machine)
-    instances().on_capture = [this](const std::string& line) { return notes().captured(line); };
+    instances().on_capture = [this](const std::string& line, const std::string& into) { return notes().captured(line, into); };
     if (!opt_.notes) instances().start();  // (files from a later `blit` come here; the Notes window has been listening since notes_begin)
     else post_wake(Wake::kInstance);  // (what came while it started)
     updates().check(false);  // (a newer release, once a day: appupdate.cpp)
@@ -2413,6 +2414,7 @@ void App::layout(int w, int h, FrameDesc& fd) {
     // (Before the splits are laid out: what they show of a tab whose text these
     // fill again, a diagram's tables, would be gone by the time it is drawn.)
     bookmarks().sync();  // (a file opened, edited or read again: its bookmarks follow)
+    code_notes().sync();  // (and its links to notes)
     ir_graphs().sync();  // (an IR asked for its graphs that is there now, or one drawn that changed)
     diagram_runs().sync();  // (a state machine's run or a timing diagram whose text was edited)
     sys_canvas().sync();    // (a block the mouse holds, where it is now)

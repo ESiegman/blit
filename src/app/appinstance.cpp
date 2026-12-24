@@ -98,8 +98,8 @@ void InstanceFeature::take() {
             InstanceServer::answer(ask.fd, (session_.script_answer(ask) + "\n").c_str());
             continue;
         }
-        if (!ask.capture.empty()) {  // a code window's note, for Inbox.md: the window left where it is too
-            const std::string why = on_capture ? on_capture(ask.capture) : "it takes no notes";
+        if (!ask.capture.empty()) {  // a code window's note, for Inbox.md or the one it names: the window left where it is too
+            const std::string why = on_capture ? on_capture(ask.capture, ask.into) : "it takes no notes";
             InstanceServer::answer(ask.fd, why.empty() ? "ok\n" : ("failed " + why + "\n").c_str());
             continue;
         }

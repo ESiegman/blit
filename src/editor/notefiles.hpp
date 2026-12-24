@@ -43,7 +43,7 @@ std::string note_line_after(std::string_view have, std::string_view line);
 // its row says, and the link that names it ("Compilers", "Compilers|COP
 // 4020" by another name, "math/Groups" where two notes are called Groups).
 struct NoteChoice {
-    std::string row, link;
+    std::string row, link, path;  // (path: from the notes folder)
 };
 std::vector<NoteChoice> note_choices(const std::vector<NoteInfo>& notes);
 // The link written: [[Compilers]], or with text of its own shown

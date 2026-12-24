@@ -304,6 +304,7 @@ the editor (blit), but App: the engines, models and views its features use, the 
 - `cmakeproj.cpp, cmakeproj.hpp`: A CMake build folder as CMake's file API describes it
 - `cmdbench.cpp, cmdbench.hpp`: "Benchmark commands"
 - `cmdbenchrun.cpp`: blit --bench-commands
+- `codenotes.cpp, codenotes.hpp`: A comment in code put into a note
 - `colourvalue.cpp, colourvalue.hpp`: Colours in code: the colours a line has, however a language or a library writes them (#ff8800, #f80, 0xFF8800, rgb(255 136 0 / 50%), hsl(), hwb(), oklab(), o...
 - `compdefs.cpp, compdefs.hpp`: Compiler definition files
 - `compdefs_gccmd.cpp`: GCC's machine descriptions (.md in a GCC tree: gcc/config/riscv/riscv.md) as compdefs.hpp has them
@@ -883,6 +884,7 @@ the editor (blit): App and its features (app*.cpp, one file per feature), and ma
 - `appcmake.cpp, appcmake.hpp`: CMake (appcmake.cpp)
 - `appcmdbench.cpp, appcmdbench.hpp`: "Benchmark commands…", "Benchmark the same commands again" and "Show the last benchmark of commands" (appcmdbench.cpp)
 - `appcmduse.cpp`: Commands run, looked back on
+- `appcodenotes.cpp, appcodenotes.hpp`: Comments in code put into notes (appcodenotes.cpp, over codenotes.hpp)
 - `appcolour.cpp, appcolour.hpp`: Colours in code (appcolour.cpp, over colourvalue.hpp)
 - `appcolumns.cpp, appcolumns.hpp`: Text in columns: lines aligned on a sign or a pattern, the carets filled with a sequence of numbers, a column of numbers added to, multiplied or summed, and...
 - `appcommands.cpp, appcommands.hpp`: The command list (every command and its keys) and how each area adds its own commands to it

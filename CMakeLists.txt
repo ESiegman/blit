@@ -449,6 +449,10 @@ if(BLIT_DEV)
   add_executable(blit_notefiles_test tests/notefiles_test.cpp src/editor/notefiles.cpp src/editor/notemd.cpp)
   target_link_libraries(blit_notefiles_test PRIVATE blit_core)
   add_test(NAME notefiles COMMAND blit_notefiles_test)
+  # A comment in code put into a note, and found again from it (tests/codenotes_test.cpp).
+  add_executable(blit_codenotes_test tests/codenotes_test.cpp src/editor/codenotes.cpp src/editor/notemd.cpp)
+  target_link_libraries(blit_codenotes_test PRIVATE blit_core)
+  add_test(NAME codenotes COMMAND blit_codenotes_test)
   # New notes from templates, the daily notes' days, the Tasks tab's rows, a task ticked in its note, the days one repeats on, what waits for what (tests/notetasks_test.cpp).
   add_executable(blit_notetasks_test tests/notetasks_test.cpp src/editor/notetasks.cpp src/editor/noterepeat.cpp src/editor/notetemplate.cpp src/editor/notemd.cpp)
   target_link_libraries(blit_notetasks_test PRIVATE blit_core)
@@ -558,7 +562,7 @@ if(BLIT_DEV)
     add_test(NAME statedb COMMAND blit_statedb_test)
     # The notes' index: read, kept as the files change, searched by words,
     # tag: and path:, made again when lost (tests/notesdb_test.cpp).
-    add_executable(blit_notesdb_test tests/notesdb_test.cpp src/editor/notesindex.cpp src/editor/notesdb.cpp src/editor/notelinks.cpp src/editor/notemd.cpp src/editor/watch.cpp)
+    add_executable(blit_notesdb_test tests/notesdb_test.cpp src/editor/notesindex.cpp src/editor/notesdb.cpp src/editor/codenotes.cpp src/editor/notelinks.cpp src/editor/notemd.cpp src/editor/watch.cpp)
     target_link_libraries(blit_notesdb_test PRIVATE blit_core)
     add_test(NAME notesdb COMMAND blit_notesdb_test)
     add_executable(blit_filetx_test tests/filetx_test.cpp)
@@ -1748,7 +1752,7 @@ if(BLIT_DEV)
 
   # Benchmark tools (POSIX only). See bench/run.sh.
   if(NOT WIN32)
-    add_executable(blit_bench bench/bench.cpp src/editor/git.cpp src/editor/conflictread.cpp src/editor/jj.cpp src/editor/notesindex.cpp src/editor/notesdb.cpp src/editor/notelinks.cpp src/editor/notemd.cpp src/editor/watch.cpp)
+    add_executable(blit_bench bench/bench.cpp src/editor/git.cpp src/editor/conflictread.cpp src/editor/jj.cpp src/editor/notesindex.cpp src/editor/notesdb.cpp src/editor/codenotes.cpp src/editor/notelinks.cpp src/editor/notemd.cpp src/editor/watch.cpp)
     target_link_libraries(blit_bench PRIVATE blit_view blit_syntax blit_lsp)
     add_dependencies(blit_bench blit_fakelsp)
     target_compile_definitions(blit_bench PRIVATE BLIT_FAKE_LSP="$<TARGET_FILE:blit_fakelsp>")

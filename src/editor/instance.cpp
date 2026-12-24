@@ -117,6 +117,7 @@ std::string encode(const InstanceAsk& ask) {
     if (!ask.query.empty()) out += "query " + escaped(ask.query) + "\n";
     if (ask.has_text) out += "text " + escaped(ask.text) + "\n";
     if (!ask.capture.empty()) out += "capture " + escaped(ask.capture) + "\n";
+    if (!ask.into.empty()) out += "into " + escaped(ask.into) + "\n";
     if (!ask.compare.empty()) out += "compare " + escaped(ask.compare) + "\n";
     for (const OpenAsk& f : ask.files) {
         if (f.path.empty() || f.path.find('\n') != std::string::npos) continue;
@@ -148,6 +149,8 @@ bool decode(std::string_view text, InstanceAsk* ask) {
             ask->query = unescaped(line.substr(6)), ask->remote = true;
         } else if (line.starts_with("capture ")) {
             ask->capture = unescaped(line.substr(8));
+        } else if (line.starts_with("into ")) {
+            ask->into = unescaped(line.substr(5));
         } else if (line.starts_with("compare ")) {
             ask->compare = unescaped(line.substr(8));
         } else if (line.starts_with("text ") || line == "text") {

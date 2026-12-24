@@ -46,6 +46,7 @@ struct InstanceAsk {
     // A line for the notes' Inbox.md (notefiles.hpp's note_captured), asked
     // of the Notes window: answered on fd "ok", or "failed WHY".
     std::string capture;
+    std::string into;  // a comment's text instead (codenotes.hpp): the note it goes into, from the notes folder
 };
 
 // Where a running blit of this program listens; with `notes`, where its

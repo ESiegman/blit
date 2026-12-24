@@ -88,9 +88,9 @@ std::vector<NoteChoice> note_choices(const std::vector<NoteInfo>& notes) {
     for (const NoteInfo& n : notes) {
         const std::string path(no_md(n.path)), name(note_title(n.path));
         const std::string& link = named[small(name)] > 1 ? path : name;
-        out.push_back({path, link});
+        out.push_back({path, link, n.path});
         for (const std::string& other : n.aliases)
-            if (!other.empty()) out.push_back({other + "   " + path, link + "|" + other});
+            if (!other.empty()) out.push_back({other + "   " + path, link + "|" + other, n.path});
     }
     return out;
 }

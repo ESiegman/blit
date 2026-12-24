@@ -659,6 +659,8 @@ std::vector<Leaf> leader_tree() {
     cmd("Na", "open tasks\xE2\x80\xA6", "Show the open tasks in notes\xE2\x80\xA6");
     cmd("Nx", "tick the task", "Tick the task on this line");
     cmd("Nc", "capture a note\xE2\x80\xA6", "Capture a note\xE2\x80\xA6");
+    cmd("Nm", "move comment to note\xE2\x80\xA6", "Move this comment to a note\xE2\x80\xA6");
+    cmd("Ny", "copy comment to note\xE2\x80\xA6", "Copy this comment to a note\xE2\x80\xA6");
     cmd("Ng", "follow the link", "Follow the link to a note");
     cmd("Np", "peek at the linked note", "Peek at the linked note");
     cmd("Nb", "links to this note", "Show the links to this note");

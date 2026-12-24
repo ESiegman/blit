@@ -9,6 +9,7 @@
 #include <cstdlib>
 #include <utility>
 
+#include "codenotes.hpp"
 #include "config.hpp"
 #include "doc.hpp"
 #include "fsio.hpp"
@@ -261,31 +262,43 @@ void NotesFeature::ask_read(std::function<std::function<void()>(NotesDb*)> ask) 
 void NotesFeature::link() {
     if (!note_file(docs_.front_path()) && docs_.front_language() != "markdown") return status_.notify("A link to a note goes in a note: open one first", 1);
     if (!index()) return;
-    ask_read([this, id = docs_.front_id()](NotesDb* db) -> std::function<void()> {
+    choose_note("Link to which note?", "A name none has: a note to come", {}, [this, id = docs_.front_id()](const std::string&, const std::string& link) {
+        Doc* d = docs_.front_doc();
+        if (!d || d->id != id) return;
+        const std::vector<std::pair<u64, u64>> chosen = docs_.front_chosen();
+        if (chosen.empty() || chosen[0].first == chosen[0].second) return docs_.paste(note_link(link, {}));
+        const auto [from, to] = chosen[0];
+        const std::string text = note_link(link, to - from > 1000 ? std::string() : d->ed.buf.text(from, to - from));
+        (void)docs_.front_changes({{from, to, text}}, {from + text.size()});
+    });
+}
+
+void NotesFeature::choose_note(const std::string& prompt, const std::string& footer, const std::string& first, std::function<void(const std::string& file, const std::string& link)> then) {
+    const auto typed = [this, then](const std::string& name) {
+        std::string why;
+        const std::string file = note_new_file(name, &why);
+        if (!why.empty()) return status_.notify(why, 1);
+        if (!file.empty()) then(file, shown(file));
+    };
+    if (fs_kind(folder()) != 2) {  // (no notes yet: the first one's name)
+        std::string why;
+        if (folder().empty() || wrong_folder(folder())) return (void)made_folder(&why), status_.notify(why, 1);
+        status_.ask(prompt, {}, typed);
+        return status_.find_ask_footer("There are no notes yet: a name makes the first");
+    }
+    if (!index()) return;
+    ask_read([this, id = docs_.front_id(), prompt, footer, first, then, typed](NotesDb* db) -> std::function<void()> {
         std::vector<NoteChoice> notes = db ? note_choices(db->notes()) : std::vector<NoteChoice>();
-        return [this, id, notes = std::move(notes)] {
+        std::ranges::stable_partition(notes, [&](const NoteChoice& n) { return n.path == first; });
+        return [this, id, prompt, footer, then, typed, notes = std::move(notes)] {
             if (docs_.front_id() != id) return;  // (another tab by now)
-            auto put = [this, id](const std::string& link) {
-                Doc* d = docs_.front_doc();
-                if (!d || d->id != id) return;
-                const std::vector<std::pair<u64, u64>> chosen = docs_.front_chosen();
-                if (chosen.empty() || chosen[0].first == chosen[0].second) return docs_.paste(note_link(link, {}));
-                const auto [from, to] = chosen[0];
-                const std::string text = note_link(link, to - from > 1000 ? std::string() : d->ed.buf.text(from, to - from));
-                (void)docs_.front_changes({{from, to, text}}, {from + text.size()});
-            };
             std::vector<std::string> rows;
             for (const NoteChoice& n : notes) rows.push_back(n.row);
-            status_.choose("Link to which note?", rows, [put, notes](int i) {
-                if (i >= 0 && static_cast<size_t>(i) < notes.size()) put(notes[static_cast<size_t>(i)].link);
+            status_.choose(prompt, rows, [then, notes](int i) {
+                if (i >= 0 && static_cast<size_t>(i) < notes.size()) then(notes[static_cast<size_t>(i)].path, notes[static_cast<size_t>(i)].link);
             });
-            status_.choose_typed([this, put](const std::string& typed) {
-                std::string why;
-                const std::string file = note_new_file(typed, &why);
-                if (!why.empty()) return status_.notify(why, 1);
-                if (!file.empty()) put(shown(file));
-            });
-            status_.find_ask_footer("A name none has: a note to come");
+            status_.choose_typed(typed);
+            status_.find_ask_footer(footer);
         };
     });
 }
@@ -326,21 +339,25 @@ void NotesFeature::capture() {
     status_.ask(std::string("Capture a note in ") + kNotesInbox, text, [this, file, line](const std::string& typed) {
         const std::string entry = note_captured(typed, file.empty() || is_remote(file) ? file : full_path(file), line);
         if (entry.empty()) return;
-        std::string why;
-        const std::string at = made_folder(&why);
-        if (at.empty()) return status_.notify(why, 1);
-        auto done = [this](const std::string& wrong) { status_.notify(wrong.empty() ? std::string("Captured in ") + kNotesInbox : wrong, wrong.empty() ? 0 : 2); };
-        if (!workspace_.notes_window().empty() || !other_windows()) return done(captured(entry));
-        // The Notes window's to write, if it is open: Inbox.md may have
-        // changes there that are not saved.
-        tasks_.job([this, entry, at, done](std::stop_token) -> std::function<void()> {
-            InstanceAsk ask;
-            ask.capture = entry;
-            std::string reply;
-            if (!instance_remote(ask, &reply, instance_socket(at), 5000)) return [this, entry, done] { done(captured(entry)); };
-            while (reply.ends_with('\n')) reply.pop_back();
-            return [done, wrong = reply.starts_with("failed ") ? reply.substr(7) : std::string()] { done(wrong); };
-        });
+        keep(entry, {}, [this](const std::string& wrong) { status_.notify(wrong.empty() ? std::string("Captured in ") + kNotesInbox : wrong, wrong.empty() ? 0 : 2); });
+    });
+}
+
+void NotesFeature::keep(const std::string& text, const std::string& into, std::function<void(const std::string& wrong)> done) {
+    std::string why;
+    const std::string at = made_folder(&why);
+    if (at.empty()) return done(why);
+    if (!workspace_.notes_window().empty() || !other_windows()) return done(captured(text, into));
+    // The Notes window's to write, if it is open: the note may have changes
+    // there that are not saved.
+    tasks_.job([this, text, into, at, done](std::stop_token) -> std::function<void()> {
+        InstanceAsk ask;
+        ask.capture = text;
+        ask.into = into;
+        std::string reply;
+        if (!instance_remote(ask, &reply, instance_socket(at), 5000)) return [this, text, into, done] { done(captured(text, into)); };
+        while (reply.ends_with('\n')) reply.pop_back();
+        return [done, wrong = reply.starts_with("failed ") ? reply.substr(7) : std::string()] { done(wrong); };
     });
 }
 
@@ -350,26 +367,33 @@ Doc* NotesFeature::open_changed(const std::string& path) const {
     return nullptr;
 }
 
-std::string NotesFeature::captured(const std::string& line) {
+std::string NotesFeature::captured(const std::string& text, const std::string& into) {
     std::string why;
     const std::string at = made_folder(&why);
     if (at.empty()) return why;
-    const std::string path = at + "/" + kNotesInbox;
+    const std::string file = into.empty() ? std::string(kNotesInbox) : into;
+    if (!note_file(file) || file.starts_with('/') || ("/" + file).find("/../") != std::string::npos) return file + " is no note's name";
+    const auto after = [&](std::string_view have) { return into.empty() ? note_line_after(have, text) : note_part_after(have, text); };
+    const std::string path = at + "/" + file;
     // (Open here with changes: put after them, to be saved with them. As it
     // is on disk, the file is written, and read again here as any other is.)
     if (Doc* d = open_changed(path)) {
-        const u64 size = d->ed.buf.size();
-        d->ed.apply_remote(size, 0, note_line_after(size ? d->ed.buf.text(size - 1, 1) : std::string(), line));
+        const u64 size = d->ed.buf.size(), last = std::min<u64>(size, 3);
+        d->ed.apply_remote(size, 0, after(d->ed.buf.text(size - last, last)));
         status_.redraw();
         return {};
     }
-    std::string text = note_new_text(kNotesInbox), err;
-    if (fs_kind(path) != 0 && !fs_read_whole(path, &text, &err, 64u << 20, {})) return std::string(kNotesInbox) + " could not be read: " + err;
-    return write(path, text + note_line_after(text, line));
+    // (A new one starts as "New note…" has it, but for the inbox.)
+    if (!into.empty() && file != kNotesInbox && fs_kind(path) == 0 && made_note(file, &why).empty()) return why;
+    std::string have = note_new_text(file), err;
+    if (fs_kind(path) != 0 && !fs_read_whole(path, &have, &err, 64u << 20, {})) return file + " could not be read: " + err;
+    return write(path, have + after(have));
 }
 
 // The index says something else now: asked again, if the box is open.
 void NotesFeature::changed() {
+    ++changes_;
+    status_.redraw();  // (what is drawn of it asks again: a note in the preview, the signs beside code)
     if (tab_.on) tasks_read();
     if (index_ && on_changed) on_changed();
     const std::shared_ptr<Box> box = box_.lock();
