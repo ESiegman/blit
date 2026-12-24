@@ -383,14 +383,19 @@ bool memchart_parse(std::string text, MemLayout* out, std::string* why) {
         l.blocks.push_back(std::move(k));
     }
     if (l.blocks.empty()) return *why = "its layout has no blocks", false;
+    constexpr int kMostNested = 64;  // (rocprof's hold two or three: more is a ring of them, or no chart anyone can read)
     for (u32 b = 0; b < l.blocks.size(); ++b) {
         MemBlock& k = l.blocks[b];
         if (k.parent.empty()) continue;
         const auto it = ids.find(k.parent);
         if (it == ids.end() || it->second == b) return *why = "a block's parent is not in its layout", false;
         // (a parent's parent's ... never itself)
-        for (std::string p = k.parent; !p.empty(); p = l.blocks[ids[p]].parent)
-            if (p == k.id) return *why = "its layout's blocks hold each other", false;
+        int up = 0;
+        for (auto p = it; !l.blocks[p->second].parent.empty(); ++up) {
+            p = ids.find(l.blocks[p->second].parent);
+            if (p == ids.end()) return *why = "a block's parent is not in its layout", false;
+            if (p->second == b || up > kMostNested) return *why = "its layout's blocks hold each other", false;
+        }
         k.row = 0, k.column = l.blocks[it->second].column;
         l.blocks[it->second].children.push_back(b);
     }

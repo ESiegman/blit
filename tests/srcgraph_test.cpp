@@ -86,6 +86,10 @@ static void tcl() {
         s += std::to_string(c.line) + " ";
     }
     check("commands", s, "a,b,1 set,x,a  b,2 puts,$x [c d],2 long,led[0],$y,3 ");
+    // (A line that goes on counts wherever it does: in a word in quotes, in a braced one, after a bare word in a CRLF file.)
+    s.clear();
+    for (const TclCmd& c : tcl_commands("puts \"a \\\n b\"\nx {c \\\n d}\ny e\\\r\n f\r\nz\n")) s += c.words[0] + "," + std::to_string(c.words.size()) + "," + std::to_string(c.line) + " ";
+    check("the lines after a continued one", s, "puts,2,1 x,2,3 y,3,5 z,1,7 ");
     auto run = [](const char* text) {
         std::string out;
         TclIo io;

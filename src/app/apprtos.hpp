@@ -30,7 +30,8 @@ private:
     void layout_then(std::function<void()> then);  // (gdb asked for the kernel's layout, once a session)
     void read();
     void round();
-    void where();  // (each task not running: where it is, unwound from its saved registers)
+    void where(const std::shared_ptr<struct RtosView>& v);  // (each task not running: where it is, unwound from its saved registers)
+    void show(const RtosView& v);
     void fill(i64 at);
     BufferAccess& docs_;
     PanelHost& panels_;

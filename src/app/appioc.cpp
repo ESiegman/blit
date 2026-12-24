@@ -25,6 +25,7 @@
 #include "diagram.hpp"
 #include "frame.hpp"
 #include "fsio.hpp"
+#include "git.hpp"
 #include "imagetabs.hpp"
 #include "ioc.hpp"
 #include "look.hpp"
@@ -549,7 +550,7 @@ void IocFeature::generate() {
     std::string changed;
     if (!is_remote(project)) {
         std::string out;
-        if (fs_run(project, "git status --porcelain -- . 2>/dev/null | head -50", &out, 3000)) {
+        if (fs_run(project, git_guard_sh(project) + "git status --porcelain -- . 2>/dev/null | head -50", &out, 3000)) {
             const auto n = static_cast<size_t>(std::ranges::count(out, '\n'));
             if (n) changed = std::to_string(n) + (n >= 50 ? "+" : "") + (n == 1 ? " file" : " files") + " not committed under it";
         }

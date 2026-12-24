@@ -20,6 +20,7 @@ public:
     void connect();                               // (its address asked for)
     void connect_to(const std::string& address);
     void done();
+    void closed(u64 tab);  // a tab has gone: if it is an instrument's, its link ends now
     bool busy() const;
     u64 readings() const;  // the readings the logs have taken so far, those not yet written in too (the tests' scpiwait)
     void send_lines();
@@ -27,7 +28,7 @@ public:
 
 private:
     struct ScpiUi;
-    static void run(std::weak_ptr<ScpiUi> w, struct ScpiAddress addr);
+    static void run(std::weak_ptr<ScpiUi> w, struct ScpiAddress addr, const std::atomic<bool>& quit);
     static void start(const std::shared_ptr<ScpiUi>& u);  // its link's thread
     ScpiUi* front();
     void fill(ScpiUi& u);

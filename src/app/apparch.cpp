@@ -43,6 +43,7 @@ struct ArchFeature::ArchUi {
     u64 read_gen = 0;
     i64 read_at = 0;
     bool reading = false;
+    bool files_reading = false;  // (read_files: one at a time)
     std::vector<std::vector<std::string>> commits;
     std::map<std::string, std::string> notes;  // a file (relative to root) to its status line
     std::vector<std::function<void()>> after;  // (what waits for the reading)
@@ -63,6 +64,8 @@ ArchFeature::ArchUi& ArchFeature::ui() {
 namespace {
 
 std::string leaf_of(const std::string& p) { return std::string(path_base(p)); }
+
+constexpr const char* kReadingFiles = "Reading the project's files\xE2\x80\xA6";
 
 i64 arch_now() { return static_cast<i64>(std::chrono::duration_cast<std::chrono::seconds>(std::chrono::system_clock::now().time_since_epoch()).count()); }
 
@@ -99,6 +102,22 @@ void ArchFeature::history(std::function<void()> then) {
             std::vector<std::function<void()>> after;
             after.swap(a.after);
             for (auto& f : after) f();
+        };
+    });
+}
+
+void ArchFeature::read_files(const std::string& root, std::function<std::function<void()>(std::vector<ArchFile> files)> work) {
+    ArchUi& u = ui();
+    if (u.files_reading) return status_.notify("The project's files are being read already");
+    u.files_reading = true;
+    status_.notify(kReadingFiles);
+    tasks_.job([this, root, work = std::move(work)](std::stop_token stop) -> std::function<void()> {
+        std::vector<ArchFile> files = arch_files(root, 20000, false, [stop](const std::string&) { return stop.stop_requested(); });
+        std::function<void()> show = work(std::move(files));
+        return [this, root, show = std::move(show)] {
+            ui().files_reading = false;
+            status_.unnotify(kReadingFiles);
+            if (const std::string* now = workspace_.open_folder(); now && *now == root) show();
         };
     });
 }
@@ -140,68 +159,70 @@ void ArchFeature::coupling_show() {
         ArchUi& u = ui();
         const std::string top = u.root;
         if (u.commits.empty()) return status_.notify("No history: not a git repository, or no commits", 1);
-        const std::vector<ArchPair> pairs = arch_pairs(u.commits);
-        const std::vector<ArchFile> files = arch_files(top);
-        std::set<std::pair<std::string, std::string>> linked;
-        for (const ArchDep& d : arch_deps(files)) linked.insert({std::min(d.from, d.to), std::max(d.from, d.to)});
-        std::string md = "# Files that change together\n\nFrom the last " + std::to_string(u.commits.size()) +
-                         " commits (`git log`). A pair changed together in at least three commits, and in at least a third of the commits of the one that changes less.\n\n";
-        std::string hidden, seen;
-        u32 nh = 0, ns = 0;
-        for (const ArchPair& p : pairs) {
-            const bool src_a = std::ranges::any_of(files, [&](const ArchFile& f) { return f.path == p.a; });
-            const bool src_b = std::ranges::any_of(files, [&](const ArchFile& f) { return f.path == p.b; });
-            const bool link = linked.contains({p.a, p.b});
-            const std::string row = "| [" + arch_md(p.a) + "](" + top + "/" + p.a + ") | [" + arch_md(p.b) + "](" + top + "/" + p.b + ") | " + std::to_string(p.together) +
-                                    " | " + std::to_string(p.of_a) + " | " + std::to_string(p.of_b) + " |\n";
-            if (link) seen += row, ++ns;
-            else hidden += row, ++nh;
-            (void)src_a, (void)src_b;
-            if (nh + ns >= 400) break;
-        }
-        const std::string head = "| file | file | together | commits of the first | of the second |\n|---|---|---|---|---|\n";
-        md += "## With no link between them\n\nNo #include, import, call or instance joins these: the coupling only the history shows (a header and the RTL behind its registers, a model and its port).\n\n";
-        md += nh ? head + hidden : std::string("None.\n");
-        md += "\n## With a link\n\n";
-        md += ns ? head + seen : std::string("None.\n");
-        report("coupling", md);
-        status_.notify(std::to_string(nh) + (nh == 1 ? " pair changes" : " pairs change") + " together with no link between them");
+        read_files(top, [this, top, commits = u.commits](const std::vector<ArchFile>& files) -> std::function<void()> {
+            const std::vector<ArchPair> pairs = arch_pairs(commits);
+            std::set<std::pair<std::string, std::string>> linked;
+            for (const ArchDep& d : arch_deps(files)) linked.insert({std::min(d.from, d.to), std::max(d.from, d.to)});
+            std::string md = "# Files that change together\n\nFrom the last " + std::to_string(commits.size()) +
+                             " commits (`git log`). A pair changed together in at least three commits, and in at least a third of the commits of the one that changes less.\n\n";
+            std::string hidden, seen;
+            u32 nh = 0, ns = 0;
+            for (const ArchPair& p : pairs) {
+                const bool link = linked.contains({p.a, p.b});
+                const std::string row = "| [" + arch_md(p.a) + "](" + top + "/" + p.a + ") | [" + arch_md(p.b) + "](" + top + "/" + p.b + ") | " + std::to_string(p.together) +
+                                        " | " + std::to_string(p.of_a) + " | " + std::to_string(p.of_b) + " |\n";
+                if (link) seen += row, ++ns;
+                else hidden += row, ++nh;
+                if (nh + ns >= 400) break;
+            }
+            const std::string head = "| file | file | together | commits of the first | of the second |\n|---|---|---|---|---|\n";
+            md += "## With no link between them\n\nNo #include, import, call or instance joins these: the coupling only the history shows (a header and the RTL behind its registers, a model and its port).\n\n";
+            md += nh ? head + hidden : std::string("None.\n");
+            md += "\n## With a link\n\n";
+            md += ns ? head + seen : std::string("None.\n");
+            return [this, md, nh] {
+                report("coupling", md);
+                status_.notify(std::to_string(nh) + (nh == 1 ? " pair changes" : " pairs change") + " together with no link between them");
+            };
+        });
     });
 }
 
 void ArchFeature::dsm_show() {
     const std::string* root = workspace_.open_folder();
     if (!root || is_remote(*root)) return status_.notify("The dependency matrix: a project folder on this machine", 1);
-    const std::vector<ArchFile> files = arch_files(*root);
-    const std::vector<ArchDep> deps = arch_deps(files);
-    if (deps.empty()) return status_.notify("No file of the project depends on another (no #include, import, call or instance between them)", 1);
-    std::vector<std::string> paths;
-    for (const ArchFile& f : files) paths.push_back(f.path);
-    const int depth = arch_depth(paths);
-    const ArchDsm m = arch_dsm(deps, depth);
-    ArchUi& u = ui();
-    u.cells = m.why;
-    const size_t n = m.names.size();
-    std::string md = "# Dependency structure matrix\n\nEach row's dependencies on each column (#includes, imports, calls, instances), by folder. In this order what is depended on comes after what depends on it, "
-                     "so dependencies fall below the diagonal; one above it is part of a cycle (marked \xE2\x86\xBB). Each number links to the dependencies behind it.\n\n|   | module |";
-    for (size_t c = 0; c < n; ++c) md += " " + std::to_string(c + 1) + " |";
-    md += "\n|---|---|";
-    for (size_t c = 0; c < n; ++c) md += "---|";
-    md += "\n";
-    u32 above = 0;
-    for (size_t r = 0; r < n; ++r) {
-        md += "| " + std::to_string(r + 1) + " | " + (m.cycle[r] >= 0 ? "**" + arch_md(m.names[r]) + "** \xE2\x86\xBB" : arch_md(m.names[r])) + " |";
-        for (size_t c = 0; c < n; ++c) {
-            if (r == c) md += " \xE2\x96\xA0 |";
-            else if (m.cells[r][c]) {
-                md += " [" + std::to_string(m.cells[r][c]) + "](blit-arch:dsm:" + std::to_string(r * n + c) + ")" + (c > r ? " \xE2\x86\xBB" : "") + " |";
-                above += c > r;
-            } else md += "   |";
-        }
+    read_files(*root, [this](const std::vector<ArchFile>& files) -> std::function<void()> {
+        const std::vector<ArchDep> deps = arch_deps(files);
+        if (deps.empty()) return [this] { status_.notify("No file of the project depends on another (no #include, import, call or instance between them)", 1); };
+        std::vector<std::string> paths;
+        for (const ArchFile& f : files) paths.push_back(f.path);
+        const int depth = arch_depth(paths);
+        const ArchDsm m = arch_dsm(deps, depth);
+        const size_t n = m.names.size();
+        std::string md = "# Dependency structure matrix\n\nEach row's dependencies on each column (#includes, imports, calls, instances), by folder. In this order what is depended on comes after what depends on it, "
+                         "so dependencies fall below the diagonal; one above it is part of a cycle (marked \xE2\x86\xBB). Each number links to the dependencies behind it.\n\n|   | module |";
+        for (size_t c = 0; c < n; ++c) md += " " + std::to_string(c + 1) + " |";
+        md += "\n|---|---|";
+        for (size_t c = 0; c < n; ++c) md += "---|";
         md += "\n";
-    }
-    md += "\n" + std::to_string(n) + " modules, " + std::to_string(deps.size()) + " dependencies between files" + (above ? ", " + std::to_string(above) + " above the diagonal (in a cycle)" : ", no cycles") + ".\n";
-    report("matrix", md);
+        u32 above = 0;
+        for (size_t r = 0; r < n; ++r) {
+            md += "| " + std::to_string(r + 1) + " | " + (m.cycle[r] >= 0 ? "**" + arch_md(m.names[r]) + "** \xE2\x86\xBB" : arch_md(m.names[r])) + " |";
+            for (size_t c = 0; c < n; ++c) {
+                if (r == c) md += " \xE2\x96\xA0 |";
+                else if (m.cells[r][c]) {
+                    md += " [" + std::to_string(m.cells[r][c]) + "](blit-arch:dsm:" + std::to_string(r * n + c) + ")" + (c > r ? " \xE2\x86\xBB" : "") + " |";
+                    above += c > r;
+                } else md += "   |";
+            }
+            md += "\n";
+        }
+        md += "\n" + std::to_string(n) + " modules, " + std::to_string(deps.size()) + " dependencies between files" + (above ? ", " + std::to_string(above) + " above the diagonal (in a cycle)" : ", no cycles") + ".\n";
+        return [this, md, cells = m.why] {
+            ui().cells = cells;
+            report("matrix", md);
+        };
+    });
 }
 
 void ArchFeature::reflexion_show() {
@@ -215,30 +236,38 @@ void ArchFeature::reflexion_show() {
         }
     if (sketch_path.empty()) {
         // (none: one to start from, its boxes the top folders)
-        const std::vector<ArchFile> files = arch_files(*root);
-        std::set<std::string> mods;
-        for (const ArchFile& f : files) mods.insert(arch_module(f.path, 1));
-        std::string md = "# Architecture\n\nThe parts of the project and the dependencies allowed between them. \"Check the architecture against its sketch\" marks where the code differs.\n\n```mermaid\nflowchart TD\n";
-        std::string map;
-        for (const std::string& m : mods) {
-            std::string id;
-            for (const char ch : m == "." ? std::string("Top") : m)
-                id += std::isalnum(static_cast<unsigned char>(ch)) ? ch : '_';
-            md += "    " + id + "\n";
-            map += (m == "." ? std::string("*") : m + "/**") + " -> " + id + "\n";
-        }
-        md += "```\n\nWhich files are in which part (the first glob that matches wins):\n\n```map\n" + map + "```\n";
-        std::string err;
-        sketch_path = *root + "/docs/architecture.md";
-        if (!fs_mkdirs(*root + "/docs", &err) || !fs_write(sketch_path, md, &err)) return status_.notify("Could not write " + sketch_path + ": " + err, 1);
-        docs_.open_file(sketch_path.c_str());
-        return status_.notify("Draw the arrows allowed between the parts in docs/architecture.md (one written to start from), then check again");
+        return read_files(*root, [this, root = *root](const std::vector<ArchFile>& files) -> std::function<void()> {
+            std::set<std::string> mods;
+            for (const ArchFile& f : files) mods.insert(arch_module(f.path, 1));
+            std::string md = "# Architecture\n\nThe parts of the project and the dependencies allowed between them. \"Check the architecture against its sketch\" marks where the code differs.\n\n```mermaid\nflowchart TD\n";
+            std::string map;
+            for (const std::string& m : mods) {
+                std::string id;
+                for (const char ch : m == "." ? std::string("Top") : m)
+                    id += std::isalnum(static_cast<unsigned char>(ch)) ? ch : '_';
+                md += "    " + id + "\n";
+                map += (m == "." ? std::string("*") : m + "/**") + " -> " + id + "\n";
+            }
+            md += "```\n\nWhich files are in which part (the first glob that matches wins):\n\n```map\n" + map + "```\n";
+            return [this, root, md] {
+                std::string err;
+                const std::string to = root + "/docs/architecture.md";
+                if (fs_kind(to) != 0) return status_.notify("docs/architecture.md has been written since: check again", 1);
+                if (!fs_mkdirs(root + "/docs", &err) || !fs_write(to, md, &err)) return status_.notify("Could not write " + to + ": " + err, 1);
+                docs_.open_file(to.c_str());
+                return status_.notify("Draw the arrows allowed between the parts in docs/architecture.md (one written to start from), then check again");
+            };
+        });
     }
     ArchSketch s;
     std::string why;
     if (!arch_sketch(text, &s, &why)) return status_.notify(leaf_of(sketch_path) + ": " + why, 1);
-    const std::vector<ArchFile> files = arch_files(*root);
-    const ArchReflexion r = arch_reflexion(s, arch_deps(files));
+    read_files(*root, [this, s, root = *root, sketch_path](const std::vector<ArchFile>& files) -> std::function<void()> {
+        return [this, s, root, sketch_path, r = arch_reflexion(s, arch_deps(files))] { reflexion_draw(root, sketch_path, s, r); };
+    });
+}
+
+void ArchFeature::reflexion_draw(const std::string& root, const std::string& sketch_path, const ArchSketch& s, const ArchReflexion& r) {
     ArchUi& u = ui();
     u.edges.clear();
     std::vector<BuildProblem> problems;
@@ -262,11 +291,11 @@ void ArchFeature::reflexion_show() {
             const std::string key = e.first + ">" + e.second;
             u.edges[key] = ds;
             md += "- **" + arch_md(e.first) + " \xE2\x86\x92 " + arch_md(e.second) + "**: [" + std::to_string(ds.size()) + (ds.size() == 1 ? " dependency" : " dependencies") + "](blit-arch:edge:" + key + ")";
-            for (size_t k = 0; k < ds.size() && k < 3; ++k) md += (k ? ", " : " (") + arch_line_link(*root, ds[k].from, ds[k].line);
+            for (size_t k = 0; k < ds.size() && k < 3; ++k) md += (k ? ", " : " (") + arch_line_link(root, ds[k].from, ds[k].line);
             md += ds.size() > 3 ? ", \xE2\x80\xA6)\n" : ")\n";
             for (const ArchDep& d : ds) {
                 BuildProblem b;
-                b.path = *root + "/" + d.from, b.line = d.line, b.severity = 2;
+                b.path = root + "/" + d.from, b.line = d.line, b.severity = 2;
                 b.message = e.first + " depends on " + e.second + ", which the architecture does not allow: " + d.why;
                 b.code = "architecture";
                 problems.push_back(std::move(b));
@@ -463,41 +492,44 @@ void ArchFeature::hotspots_draw(const std::string& root, const std::vector<ArchF
 void ArchFeature::docs_check() {
     const std::string* root = workspace_.open_folder();
     if (!root || is_remote(*root)) return status_.notify("Checking the docs: a project folder on this machine", 1);
-    const std::vector<ArchFile> files = arch_files(*root);
-    std::set<std::string> known = arch_words(files);
-    // (every file's name, anywhere in the project: a bare name in a doc is enough)
-    std::vector<std::string> mds;
-    std::function<void(const std::string&, int)> walk = [&](const std::string& dir, int depth) {
-        if (depth > 8) return;
-        for (const FsEntry& e : fs_list(dir)) {
-            if (e.dir) {
-                if (e.name.starts_with(".") || e.name.starts_with("build") || e.name == "node_modules" || e.name == "third_party" || e.name == "vendor" || e.name == "extern") continue;
-                walk(dir + "/" + e.name, depth + 1);
-                continue;
+    read_files(*root, [this, root = *root](const std::vector<ArchFile>& files) -> std::function<void()> {
+        std::set<std::string> known = arch_words(files);
+        // (every file's name, anywhere in the project: a bare name in a doc is enough)
+        std::vector<std::string> mds;
+        std::function<void(const std::string&, int)> walk = [&](const std::string& dir, int depth) {
+            if (depth > 8) return;
+            for (const FsEntry& e : fs_list(dir)) {
+                if (e.dir) {
+                    if (e.name.starts_with(".") || e.name.starts_with("build") || e.name == "node_modules" || e.name == "third_party" || e.name == "vendor" || e.name == "extern") continue;
+                    walk(dir + "/" + e.name, depth + 1);
+                    continue;
+                }
+                known.insert("\x01" + e.name);
+                if (e.name.ends_with(".md") && mds.size() < 2000) mds.push_back(dir + "/" + e.name);
             }
-            known.insert("\x01" + e.name);
-            if (e.name.ends_with(".md") && mds.size() < 2000) mds.push_back(dir + "/" + e.name);
+        };
+        walk(root, 0);
+        std::vector<BuildProblem> problems;
+        for (const std::string& md : mds) {
+            std::string text;
+            if (!fs_read(md, &text)) continue;
+            for (const ArchStale& s : arch_stale_refs(text, md.substr(0, md.rfind('/')), root, known)) {
+                BuildProblem b;
+                b.path = md, b.line = s.line, b.severity = 2;
+                b.message = "`" + s.ref + "`: " + s.why + " (the code it names moved or went)";
+                b.code = "stale-reference";
+                problems.push_back(std::move(b));
+            }
         }
-    };
-    walk(*root, 0);
-    std::vector<BuildProblem> problems;
-    for (const std::string& md : mds) {
-        std::string text;
-        if (!fs_read(md, &text)) continue;
-        for (const ArchStale& s : arch_stale_refs(text, md.substr(0, md.rfind('/')), *root, known)) {
-            BuildProblem b;
-            b.path = md, b.line = s.line, b.severity = 2;
-            b.message = "`" + s.ref + "`: " + s.why + " (the code it names moved or went)";
-            b.code = "stale-reference";
-            problems.push_back(std::move(b));
-        }
-    }
-    ArchUi& u = ui();
-    if (!u.doc_problems) u.doc_problems = layout_.new_id();
-    const size_t n = problems.size();
-    build_.build_crashes(u.doc_problems, "Docs", std::move(problems));
-    status_.notify(n ? std::to_string(n) + (n == 1 ? " code reference in the docs names" : " code references in the docs name") + " nothing in the project (in Problems)"
-             : "Every code reference in the project's " + std::to_string(mds.size()) + " Markdown files resolves");
+        return [this, problems, of = mds.size()] {
+            ArchUi& u = ui();
+            if (!u.doc_problems) u.doc_problems = layout_.new_id();
+            const size_t n = problems.size();
+            build_.build_crashes(u.doc_problems, "Docs", problems);
+            status_.notify(n ? std::to_string(n) + (n == 1 ? " code reference in the docs names" : " code references in the docs name") + " nothing in the project (in Problems)"
+                     : "Every code reference in the project's " + std::to_string(of) + " Markdown files resolves");
+        };
+    });
 }
 
 namespace {
@@ -538,24 +570,28 @@ void ArchFeature::adr_cited() {
     for (const auto& [k, p] : adr_files(*root))
         if (p == path) n = k;
     if (n < 0) return status_.notify("Not one of the project's decision records (docs/adr)", 1);
-    std::vector<ResultHit> hits;
-    for (const ArchFile& f : arch_files(*root)) {
-        u32 line = 0;
-        for (size_t at = 0; at < f.text.size(); ++line) {
-            size_t e = f.text.find('\n', at);
-            if (e == std::string::npos) e = f.text.size();
-            const std::string_view l = std::string_view(f.text).substr(at, e - at);
-            if (decision_named(l, std::string_view::npos) == n) {
-                ResultHit h;
-                h.path = *root + "/" + f.path, h.line = line;
-                h.label = "cites ADR-" + std::to_string(n);
-                hits.push_back(std::move(h));
+    read_files(*root, [this, n, root = *root](const std::vector<ArchFile>& files) -> std::function<void()> {
+        std::vector<ResultHit> hits;
+        for (const ArchFile& f : files) {
+            u32 line = 0;
+            for (size_t at = 0; at < f.text.size(); ++line) {
+                size_t e = f.text.find('\n', at);
+                if (e == std::string::npos) e = f.text.size();
+                const std::string_view l = std::string_view(f.text).substr(at, e - at);
+                if (decision_named(l, std::string_view::npos) == n) {
+                    ResultHit h;
+                    h.path = root + "/" + f.path, h.line = line;
+                    h.label = "cites ADR-" + std::to_string(n);
+                    hits.push_back(std::move(h));
+                }
+                at = e + 1;
             }
-            at = e + 1;
         }
-    }
-    if (hits.empty()) return status_.notify("No code cites ADR-" + std::to_string(n));
-    views_.results_show("The code that cites ADR-" + std::to_string(n), std::move(hits));
+        return [this, n, hits] {
+            if (hits.empty()) return status_.notify("No code cites ADR-" + std::to_string(n));
+            views_.results_show("The code that cites ADR-" + std::to_string(n), hits);
+        };
+    });
 }
 
 }  // namespace blit

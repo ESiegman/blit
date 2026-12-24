@@ -83,7 +83,7 @@ def test_what_it_changes_with(t):
 
 def test_dependency_matrix(t):
     p = project(t)
-    got = run(t, "command:Show the dependency structure matrix;frame;mdwait;mddump", p + "/app/main.c")
+    got = run(t, "command:Show the dependency structure matrix;frame;settle;mdwait;mddump", p + "/app/main.c")
     flat = re.sub(r"\s+", " ", " | ".join(got))
     t.check("the folders as modules, app and drivers in a cycle", "app ↻" in flat and "drivers ↻" in flat, True)
     t.check("what is depended on (hal) after what depends on it", flat.index("hal") > flat.index("app"), True)
@@ -114,7 +114,7 @@ rtl/** -> RTL
 def test_architecture_against_its_sketch(t):
     p = project(t)
     t.write("p/docs/architecture.md", SKETCH)
-    got = run(t, "command:Check the architecture against its sketch;frame;diagramwait;diagramtab;key:t;settle;frame;docdump:60;problemsdump", p + "/app/main.c")
+    got = run(t, "command:Check the architecture against its sketch;frame;settle;diagramwait;diagramtab;key:t;settle;frame;docdump:60;problemsdump", p + "/app/main.c")
     flat = re.sub(r"\s+", " ", " | ".join(got))
     t.check("said", "1 dependency between parts is not in the sketch" in flat, True)
     t.check("in a diagram tab, the sketch drawn again with what the code does", "tab The architecture, checked" in flat and "diagram painted" in flat and "-->|1 dependency not in the sketch| App" in flat, True)
@@ -126,7 +126,7 @@ def test_architecture_against_its_sketch(t):
 
 def test_architecture_sketch_started(t):
     p = project(t)
-    got = run(t, "command:Check the architecture against its sketch;frame;statusdump", p + "/app/main.c")
+    got = run(t, "command:Check the architecture against its sketch;frame;settle;statusdump", p + "/app/main.c")
     text = open(t.path("p/docs/architecture.md")).read()
     t.check("no sketch: one written from the top folders, to draw the arrows in", "app/** -> app" in text and "```mermaid" in text, True)
 
@@ -253,14 +253,14 @@ def test_hotspots(t):
 
 def test_docs_that_stay_true(t):
     p = project(t)
-    got = run(t, "command:Check the docs' code references;frame;problemsdump", p + "/docs/notes.md")
+    got = run(t, "command:Check the docs' code references;frame;settle;problemsdump", p + "/docs/notes.md")
     flat = re.sub(r"\s+", " ", " | ".join(got))
     t.check("a path that went", "`hal/gone.c`: no such file" in flat, True)
     t.check("a function no source has", "`vanished_function()`: no source file has vanished_function" in flat, True)
     t.check("those that resolve: not said", "app/main.c`:" in flat or "`ui()`:" in flat, False)
     got = run(t, "vim:3G;command:Go to the decision record named here;frame;tabsdump", p + "/app/ui.c")
     t.check("ADR-2 in a comment: its record opened", "0002-poll.md" in got[-1], True)
-    got = run(t, "command:Show the code that cites this decision;frame;resultsdump", p + "/docs/adr/0002-poll.md")
+    got = run(t, "command:Show the code that cites this decision;frame;settle;resultsdump", p + "/docs/adr/0002-poll.md")
     t.check("the code that cites it", "ui.c" in got[-1], True)
 
 

@@ -87,6 +87,11 @@ int main() {
     cut[9 + 8 + 9] = 100;
     d.configs = {cut};
     check("a length past the end", problems(usb_desc_check(d)).substr(0, 82), "E: a descriptor at byte 26 has bLength 100, past the configuration's end | E: inte");
+    // (A count that runs past the last number there is: said, and the check ends.)
+    std::string far = config();
+    far[9 + 2] = 2, far[9 + 3] = static_cast<char>(255);
+    d.configs = {far};
+    check("an association past interface 255", problems(usb_desc_check(d)).substr(0, 79), "E: an interface association names interfaces 2 to 256: their numbers end at 255");
     // (USB 2.01, as an ESP32-S3's USB Serial/JTAG says it is, and release 1.01: two digits after the point.)
     d.configs = {config()}, d.device = device(), d.device[2] = 0x01, d.device[12] = 0x01, d.device[13] = 0x01;
     {

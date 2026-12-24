@@ -8,6 +8,7 @@ import os
 import re
 import struct
 import sys
+import time
 
 INIT = "blit.opt.lsp.enabled = false\nblit.opt.git.enabled = false\n"
 
@@ -265,7 +266,7 @@ def fake_instrument():
     srv = socket.socket()
     srv.bind(("127.0.0.1", 0))
     srv.listen(4)
-    state = {"volt": 0.0, "n": 0, "heard": []}
+    state = {"volt": 0.0, "n": 0, "heard": [], "silent": False, "asked": 0, "ended": 0}
 
     def serve(c):
         buf = b""
@@ -273,16 +274,20 @@ def fake_instrument():
             try:
                 d = c.recv(256)
             except OSError:
-                return
+                d = b""
             if not d:
+                state["ended"] = time.monotonic()
                 return
             buf += d
             while b"\n" in buf:
                 line, buf = buf.split(b"\n", 1)
                 l = line.decode().strip()
                 state["heard"].append(l)
+                state["asked"] = time.monotonic()
                 a = None
-                if l == "*IDN?":
+                if state["silent"]:
+                    pass
+                elif l == "*IDN?":
                     a = "BLIT,FAKE-PSU,0001,1.0"
                 elif l.startswith("VOLT "):
                     state["volt"] = float(l.split()[1])
@@ -325,6 +330,13 @@ def test_scpi_instrument(t):
     t.check("a wave of them", re.search(r"scpi-\d+-\d+\.vcd", got) is not None, True)
     out = t.once(connect + "desk;command:Close the tab;desk;wait:300;settle;desk", p + "/setup.scpi")
     t.check("its tab closed, nobody has the instrument", [out[0], out[-1]], ["whole: the instrument's tab", "nothing held"])
+    # Closed while the instrument owes an answer: blit goes on at once, and the
+    # connection ends then, not when the answer is given up (3 s).
+    state["silent"] = True
+    t.once("workdir:%s;command:Connect to an instrument (SCPI)…;text:127.0.0.1:%d;key:Return;wait:300;command:Close the tab;wait:2500;frame" % (p, port), p + "/setup.scpi")
+    asked, ended = state["asked"], state["ended"]
+    t.check("closed while an answer is due: the connection ended soon after", 0 < ended - asked < 2.5, True)
+    state["silent"] = False
     state["heard"].clear()
     out = t.once(connect + "open:%s/setup.scpi;frame;command:Send the lines to the instrument;command:Send the lines to the instrument;command:Send the lines to the instrument;settle" % p, p + "/setup.scpi")
     t.check("a script's lines sent, its comments left out", state["heard"], ["*IDN?", "VOLT 5.0", "VOLT?"])

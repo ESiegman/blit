@@ -130,7 +130,7 @@ constexpr int kMaxDerived = 8;  // (derivedFrom followed this far: one like anot
 // registers so far, and why the file is not usable.
 struct Reading {
     const std::map<std::string, const X*>* peripherals = nullptr;
-    u64 count = 0;
+    u64 count = 0, clusters = 0;
     std::string why;
 };
 
@@ -183,6 +183,9 @@ void registers_of(const X& regs, u64 base, const std::string& prefix, Defaults d
             const u32 dim = dim_of(r, rdg);
             const u64 inc = num(r.get("dimIncrement"));
             const Defaults cd = defaults_of(r, d);
+            // (Each copy counts, whatever it holds: empty ones in empty ones take as long to go through.)
+            if (rdg->why.empty() && (rdg->clusters += std::max<u32>(dim, 1)) > kMaxRegisters) rdg->why = "it has more than " + std::to_string(kMaxRegisters) + " clusters";
+            if (!rdg->why.empty()) return;
             if (dim > 1) {
                 const std::vector<std::string> names = dim_names(r, r.get("name"), dim);
                 for (u32 k = 0; k < dim && rdg->why.empty(); ++k) registers_of(r, base + off + inc * k, prefix + names[k] + ".", cd, out, rdg);

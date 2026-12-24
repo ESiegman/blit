@@ -131,7 +131,8 @@ constexpr FlashTool kTools[] = {
 // piece at a time (each dd's write flushed: conv=fsync), its bytes said
 // after each, then waited for the volume to go: the boot ROM restarts the
 // board once it has every block (RP2040 boot ROM b2, bootrom/virtual_disk.c
-// line 443 on). Its bytes are those that go into flash (the file's in
+// line 443 on). It may be gone before the last piece's dd has ended, which
+// is well; gone at an earlier one, it was unplugged. Its bytes are those that go into flash (the file's in
 // proportion, as it is copied). Its lines are kShapes' "UF2 " ones
 // (buildprogress.cpp).
 constexpr std::string_view kUf2Script[] = {
@@ -139,7 +140,7 @@ constexpr std::string_view kUf2Script[] = {
     "echo \"UF2 copy of $f to $v: $p bytes into flash\"",
     "b=$(( (n / 40 + 511) / 512 * 512 )); [ $b -lt 4096 ] && b=4096; i=0",
     "while [ $((i * b)) -lt $n ]; do",
-    "  dd if=\"$f\" of=\"$v\"/${name} bs=$b skip=$i seek=$i count=1 conv=notrunc,fsync 2>/dev/null || { [ -e \"$v/INFO_UF2.TXT\" ] || break; echo \"UF2 copy failed: cannot write to $v\"; exit 1; }",
+    "  dd if=\"$f\" of=\"$v\"/${name} bs=$b skip=$i seek=$i count=1 conv=notrunc,fsync 2>/dev/null || { [ ! -e \"$v/INFO_UF2.TXT\" ] && [ $(((i + 1) * b)) -ge $n ] && break; echo \"UF2 copy failed: cannot write to $v\"; exit 1; }",
     "  i=$((i + 1)); c=$((i * b)); [ $c -gt $n ] && c=$n",
     "  echo \"UF2 copied $((c * 100 / n))% $((c * p / n)) B/$p B\"",
     "done",
