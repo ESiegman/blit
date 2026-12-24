@@ -2,10 +2,10 @@
 #include "flashparts.hpp"
 
 #include <algorithm>
-#include <functional>
 #include <map>
 #include <optional>
 
+#include "devicetree.hpp"
 #include "strutil.hpp"
 #include "tclread.hpp"
 
@@ -98,172 +98,44 @@ Bitstream bitstream_of(std::string_view bytes) {
 
 // ---------------------------------------------------------------- a devicetree
 
-namespace {
-
-struct DtNode {
-    std::vector<std::string> labels;
-    std::string name;
-    std::map<std::string, std::string> props;  // (each value as written)
-    std::vector<DtNode> children;
-    u32 line = 0;
-};
-
-class DtReader {
-public:
-    explicit DtReader(std::string_view s) : s_(s) {}
-    DtNode read() {
-        DtNode root;
-        body(&root, 0);
-        return root;
-    }
-
-private:
-    char at(size_t i) const { return i < s_.size() ? s_[i] : '\0'; }
-    void step() {
-        if (at(i_) == '\n') ++line_;
-        ++i_;
-    }
-    void space() {
-        while (i_ < s_.size()) {
-            if (at(i_) == '/' && at(i_ + 1) == '*') {
-                const size_t e = s_.find("*/", i_ + 2);
-                const size_t stop = e == std::string_view::npos ? s_.size() : e + 2;
-                while (i_ < stop) step();
-            } else if (at(i_) == '/' && at(i_ + 1) == '/') {
-                while (i_ < s_.size() && at(i_) != '\n') step();
-            } else if (at(i_) == ' ' || at(i_) == '\t' || at(i_) == '\r' || at(i_) == '\n') {
-                step();
-            } else {
-                return;
-            }
-        }
-    }
-    // What is up to one of `ends` outside quotes, comments left out.
-    std::string until(std::string_view ends) {
-        std::string out;
-        bool in = false;
-        while (i_ < s_.size()) {
-            if (!in && at(i_) == '/' && (at(i_ + 1) == '*' || at(i_ + 1) == '/')) {
-                space();
-                continue;
-            }
-            const char c = at(i_);
-            if (c == '"') in = !in;
-            if (!in && ends.find(c) != std::string_view::npos) break;
-            out += c;
-            step();
-        }
-        return std::string(str_trim(out));
-    }
-    void body(DtNode* n, int depth) {
-        while (true) {
-            space();
-            if (i_ >= s_.size()) return;
-            if (at(i_) == '}') {
-                step();
-                return;
-            }
-            if (at(i_) == ';') {
-                step();
-                continue;
-            }
-            const u32 line = line_;
-            const std::string head = until("{;=}");
-            if (at(i_) == '{') {
-                step();
-                DtNode child;
-                child.line = line;
-                std::string_view h = head;
-                for (size_t c = h.find(':'); c != std::string_view::npos; c = h.find(':')) child.labels.emplace_back(str_trim(h.substr(0, c))), h.remove_prefix(c + 1);
-                child.name = std::string(str_trim(h));
-                if (depth > 64) return;
-                body(&child, depth + 1);
-                n->children.push_back(std::move(child));
-            } else if (at(i_) == '=') {
-                step();
-                n->props[head] = until(";");
-            } else if (!head.empty()) {
-                n->props[head] = "";
-            }
-        }
-    }
-    std::string_view s_;
-    size_t i_ = 0;
-    u32 line_ = 1;
-};
-
-// "< 0x0 0xc000 >" as its numbers.
-std::vector<u64> cells(const std::string& v) {
-    std::vector<u64> out;
-    std::string w;
-    for (const char c : v + " ") {
-        if (c != '<' && c != '>' && c != ' ' && c != '\t' && c != '\n' && c != '\r' && c != ',') {
-            w += c;
-            continue;
-        }
-        if (u64 n = 0; !w.empty() && flash_number(w, &n)) out.push_back(n);
-        w.clear();
-    }
-    return out;
-}
-std::string string_of(const std::string& v) {
-    const size_t a = v.find('"'), b = v.find('"', a + 1);
-    return a == std::string::npos || b == std::string::npos ? std::string() : v.substr(a + 1, b - a - 1);
-}
-const std::string* prop(const DtNode& n, const std::string& name) {
-    const auto it = n.props.find(name);
-    return it == n.props.end() ? nullptr : &it->second;
-}
-
-}  // namespace
-
 std::vector<FlashLayout> flash_from_devicetree(std::string_view dts, const std::string& file) {
     std::vector<FlashLayout> out;
-    const DtNode root = DtReader(dts).read();
-    const std::function<void(const DtNode&)> walk = [&](const DtNode& n) {
-        for (const DtNode& c : n.children) {
-            // (Grouped in a node of their own, or each in the flash's: Zephyr's mapped partitions.)
-            const auto is = [](const DtNode& x, const char* what) {
-                const std::string* const kind = prop(x, "compatible");
-                return kind && kind->find(what) != std::string::npos;
-            };
-            const bool lone = is(c, "mapped-partition");
-            if (lone && &c != &*std::ranges::find_if(n.children, [&](const DtNode& x) { return is(x, "mapped-partition"); })) continue;  // (read with the first)
-            if (!lone && c.name != "partitions" && !is(c, "fixed-partitions")) {
-                walk(c);
-                continue;
-            }
-            const DtNode& holder = lone ? n : c;
-            FlashLayout l;
-            l.name = n.labels.empty() ? n.name.substr(0, n.name.find('@')) : n.labels.front();
-            l.source = std::string(path_base(file));
-            if (const std::string* reg = prop(n, "reg")) {
-                const std::vector<u64> r = cells(*reg);
-                if (r.size() == 2) l.mapped = true, l.base = r[0], l.size = r[1];
-            }
-            // (A chip on a bus: its size in bits, and its address a chip select.)
-            if (const std::string* bits = prop(n, "size"); bits && !l.size)
-                if (const std::vector<u64> v = cells(*bits); !v.empty()) l.size = v[0] / 8;
-            if (const std::string* erase = prop(n, "erase-block-size"))
-                if (const std::vector<u64> v = cells(*erase); !v.empty() && v[0]) l.erase = {{0, v[0], l.size ? l.size / v[0] : ~u64{0}}};
-            for (const DtNode& p : holder.children) {
-                if (lone && !is(p, "mapped-partition")) continue;
-                if (const std::string* on = prop(p, "status"); on && on->find("disabled") != std::string::npos) continue;
-                const std::string* const reg = prop(p, "reg");
-                const std::vector<u64> r = reg ? cells(*reg) : std::vector<u64>();
-                if (r.size() < 2) continue;
-                FlashSlot s;
-                const std::string node = p.labels.empty() ? p.name : p.labels.front();
-                s.name = node, s.at = r[r.size() - 2], s.size = r.back();
-                if (const std::string* label = prop(p, "label")) s.what = string_of(*label);
-                s.program = std::ranges::any_of(p.labels, [](const std::string& x) { return x == "slot0_partition" || x == "slot1_partition"; });
-                s.file = file, s.line = p.line;
-                l.slots.push_back(std::move(s));
-            }
-            if (!l.slots.empty()) out.push_back(std::move(l));
-        }
+    const DtTree t = dt_read(dts, {.name = file, .read = {}});
+    const auto numbers = [&](int n, const char* prop) {
+        std::vector<u64> v;
+        if (const DtProp* const p = t.nodes[static_cast<size_t>(n)].prop(prop))
+            for (const DtCell& c : p->cells()) v.push_back(c.v);
+        return v;
     };
-    walk(root);
+    const auto lone = [&](int n) { return t.is(n, "*mapped-partition"); };
+    for (int n = 0; n < static_cast<int>(t.nodes.size()); ++n) {
+        const DtNode& c = t.nodes[static_cast<size_t>(n)];
+        if (c.gone || c.parent < 0) continue;
+        // (Grouped in a node of their own, or each in the flash's: Zephyr's mapped partitions, read with the first.)
+        const std::vector<int>& beside = t.nodes[static_cast<size_t>(c.parent)].children;
+        const bool mapped = lone(n);
+        if (mapped ? n != *std::ranges::find_if(beside, lone) : c.name != "partitions" && !t.is(n, "*fixed-partitions")) continue;
+        FlashLayout l;
+        l.name = t.title(c.parent).substr(0, t.title(c.parent).find('@'));
+        l.source = std::string(path_base(file));
+        if (const std::vector<u64> r = numbers(c.parent, "reg"); r.size() == 2) l.mapped = true, l.base = r[0], l.size = r[1];
+        // (A chip on a bus: its size in bits, and its address a chip select.)
+        if (const std::vector<u64> bits = numbers(c.parent, "size"); !bits.empty() && !l.size) l.size = bits[0] / 8;
+        if (const std::vector<u64> erase = numbers(c.parent, "erase-block-size"); !erase.empty() && erase[0]) l.erase = {{0, erase[0], l.size ? l.size / erase[0] : ~u64{0}}};
+        for (const int k : mapped ? beside : c.children) {
+            const DtNode& p = t.nodes[static_cast<size_t>(k)];
+            const DtProp* const status = p.prop("status");
+            const std::vector<u64> r = numbers(k, "reg");
+            if (p.gone || (mapped && !lone(k)) || (status && status->string() == "disabled") || r.size() < 2) continue;
+            FlashSlot s;
+            s.name = p.labels.empty() ? p.name : p.labels.front(), s.at = r[r.size() - 2], s.size = r.back();
+            if (const DtProp* const label = p.prop("label")) s.what = label->string();
+            s.program = std::ranges::any_of(p.labels, [](const std::string& x) { return x == "slot0_partition" || x == "slot1_partition"; });
+            s.file = file, s.line = p.at.line;
+            l.slots.push_back(std::move(s));
+        }
+        if (!l.slots.empty()) out.push_back(std::move(l));
+    }
     return out;
 }
 

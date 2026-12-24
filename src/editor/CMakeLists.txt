@@ -64,6 +64,12 @@ target_sources(blit PRIVATE
   objcode.cpp
   vtables.cpp
   zephyrproj.cpp
+  devicetree.cpp
+  dtfind.cpp
+  dtpinrules.cpp
+  dtpins.cpp
+  dtschematic.cpp
+  dtview.cpp
   busbridge.cpp
   bustiming.cpp
   c4.cpp
@@ -378,6 +384,8 @@ target_sources(blit PRIVATE
   regextest.cpp
   selpipe.cpp
   texttransform.cpp
+  colourvalue.cpp
+  symbolnames.cpp
   remotefiles.cpp
   remotetable.cpp
   render.cpp
