@@ -470,6 +470,7 @@ void ProfileFeature::prof_record(bool built) {
     }
     std::string program = u.program;
     if (u.job || program.empty()) return;
+    if (!built && !build_.run_config_trusted()) return;
     if (!built) return build_.build_first("Record", [this] { prof_record(true); });  // (the folder's build first, where it has one)
     // (A sanitizers' build: its optimized twin where the project has built
     // one, else said, as half of what such a profile shows is theirs.)
@@ -640,6 +641,7 @@ void ProfileFeature::prof_stat() {
     ProfUi& u = *profui_;
     const std::string program = prof_program();
     if (program.empty()) return status_.notify("Choose what the Profile tab runs first");
+    if (!build_.run_config_trusted()) return;
     std::string host, there = program;
     const bool remote = split_remote(program, &host, &there);
 #if defined(__APPLE__)
@@ -683,6 +685,7 @@ void ProfileFeature::prof_topdown() {
     ProfUi& u = *profui_;
     const std::string program = prof_program();
     if (program.empty()) return status_.notify("Choose what the Profile tab runs first");
+    if (!build_.run_config_trusted()) return;
     std::string host, there = program;
     const bool remote = split_remote(program, &host, &there);
 #if defined(__APPLE__)
@@ -2953,6 +2956,7 @@ void ProfileFeature::prof_energy() {
     ProfUi& u = *profui_;
     const std::string program = prof_program();
     if (program.empty()) return status_.notify("Choose what the Profile tab runs first");
+    if (!build_.run_config_trusted()) return;
     std::string host, there = program;
     const bool remote = split_remote(program, &host, &there);
 #if defined(__APPLE__)

@@ -39,6 +39,10 @@ struct FsEntry {
 // A path's folder (another machine's: its folder there), and a path made
 // whole (from the current directory; another machine's as it is).
 std::string parent_of(const std::string& path);
+// A path as the folder it is in has it, its slash kept ("/src/a.c" of
+// "/home/me/p/src/a.c" in "/home/me/p"), to look for a folder's name in what
+// a project has and not in where the project is; one not in it, as it is.
+std::string_view path_inside(std::string_view path, std::string_view folder);
 std::string full_path(const std::string& path);
 // The folder's entries, sorted by name (none if it cannot be read).
 std::vector<FsEntry> fs_list(const std::string& dir);
@@ -96,6 +100,15 @@ i64 fs_remote_stamp(const std::string& path);
 // blit's cache folder, here ("" if there is none): the GPU's compiled
 // pipelines, pictures fetched from the web and a notebook's pictures.
 std::string cache_dir();
+// A folder for temporary files, this run of blit's own: made the first time
+// it is asked for, by a name nobody can know before and for this user alone
+// (0700), as other users share the system's; gone as blit quits. What blit
+// runs or reads again from a temporary folder goes in here (a script, a
+// report). "" and why if none could be made. Any thread.
+std::string private_tmp(std::string* why = nullptr);
+// The same, another folder each time, which stays until it is removed: for
+// what must outlive blit ("reduce": /tmp/blit-reduce-Xb3k9Q).
+std::string private_tmp_new(std::string_view name, std::string* why);
 // blit's own data (grammars, fetched helpers, sessions): $XDG_DATA_HOME/blit,
 // else ~/.local/share/blit (a Mac's too, as blit has always kept it there).
 std::string blit_data_dir();

@@ -197,6 +197,8 @@ public:
     // Messages starting so taken away; a folder trusted; blit's messages kept.
     virtual void unnotify_starting(const std::string& start) = 0;
     virtual void trust_folder(const std::string& root) = 0;
+    // What trusting a folder lets run, all of it, for a box that asks.
+    virtual std::string trust_lets(const std::string& root) = 0;
     virtual const std::vector<std::string>* messages_kept() = 0;
 
     // A local address on another machine reached here and opened.

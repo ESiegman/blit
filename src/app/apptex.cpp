@@ -104,7 +104,8 @@ void PdfFeature::tex_build_root(const std::string& file) {
         tasks_.run_command(folder_of(root), cmd, (tex_is_typst(root) ? "Typst: " : "LaTeX: ") + leaf(root), [this, root](int status) {
             const bool again = tex_building_[root];
             tex_building_.erase(root);
-            if (status != 0) status_.notify((tex_is_typst(root) ? "Typst" : "LaTeX") + std::string(" could not build ") + leaf(root) + ": its problems are in the Problems", 1);
+            if (status == TaskRunner::kClosed) status_.redraw();  // (closed, or another run in its place: nothing of its to say)
+            else if (status != 0) status_.notify((tex_is_typst(root) ? "Typst" : "LaTeX") + std::string(" could not build ") + leaf(root) + ": its problems are in the Problems", 1);
             else tex_show_pdf(root, true);
             if (again) tex_build_root(root);
         });

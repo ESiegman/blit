@@ -2821,8 +2821,8 @@ void App::run_script_items(std::string_view& rest, bool inside) {
             handle_event(ev);
         } else if (verb == "notifywait") {  // the system's notifications on their way, handed over (5 s at most)
             system_notify_wait();
-        } else if (verb == "tickdump") {  // how long blit would sleep before it draws again for a long task's time (-1: it would not)
-            std::fprintf(stderr, "%d\n", build_wait_ms());
+        } else if (verb == "tickdump") {  // how long blit would sleep before it draws again for a long task's time (-1: it would not); tickdump:inspector, before the Targets window or the Inspector has something to do
+            std::fprintf(stderr, "%d\n", arg == "inspector" ? lab_wait_ms() : build_wait_ms());
         } else if (verb == "serial") {  // serial:PATH[,BAUD], a serial tab on that port (as "Open a serial port…" with a path typed: ssh://host/dev/... there)
             const size_t comma = arg.find(',');
             const SerialPortId id = serial_mon().port_at(arg.substr(0, comma));

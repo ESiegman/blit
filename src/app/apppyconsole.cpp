@@ -34,17 +34,18 @@ std::string py_lit(std::string_view s) {
 
 }  // namespace
 
-// The console's machine's temporary folder, as blit names it ("ssh://host/tmp"
-// for another's) and as the console does.
+// A folder on the console's machine for what passes between them, as blit
+// names it ("ssh://host/home/me/.cache/blit" for another's) and as the
+// console does: blit's own, not one that others there can write in, as the
+// console runs what it finds in it. "" for none (not connected).
 static void console_tmp(const std::string& root, std::string* here, std::string* there) {
     if (std::string host, path; split_remote(root, &host, &path)) {
-        *there = "/tmp";
-        *here = remote_prefix(host) + "/tmp";
+        const std::shared_ptr<Remote> r = remote_for(root, &path);
+        *there = r ? r->cache() : std::string();
+        *here = there->empty() ? std::string() : remote_prefix(host) + *there;
         return;
     }
-    const char* t = std::getenv("TMPDIR");
-    *here = *there = t && *t ? std::string(t) : std::string("/tmp");
-    while (here->size() > 1 && here->back() == '/') here->pop_back(), there->pop_back();
+    *here = *there = private_tmp();
 }
 
 // The console's Python asked to write a file (the line `code`, which writes
@@ -55,6 +56,7 @@ void PyConsoleFeature::ask(const std::string& code, const std::string& here, std
     const std::string dir = root ? *root : workspace_.default_workdir();
     std::string tmp_here, tmp_there;
     console_tmp(dir, &tmp_here, &tmp_there);
+    if (tmp_here.empty()) return status_.notify("The console cannot be asked: no folder to pass its answer in", 1);
     // (blit's helper there: the functions the line calls.)
     std::string err;
     const std::string helper = "/blit-console-" + std::to_string(::getpid()) + ".py";

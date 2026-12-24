@@ -17,10 +17,9 @@ void PgoFeature::run() {
     const std::string program = rc->program;
     if (is_remote(program) || is_remote(workspace_.build_root())) return status_.notify("PGO: a project on this machine, for now", 1);
     // The CMake build folder that makes it: the nearest above it with a CMakeCache.txt.
-    std::string dir = program.substr(0, program.rfind('/'));
     std::string cache;
-    while (!dir.empty() && dir != "/" && !fs_read(dir + "/CMakeCache.txt", &cache, 4u << 20)) dir = dir.substr(0, dir.rfind('/'));
-    if (cache.empty()) return status_.notify(program + " is not made by a CMake build (no CMakeCache.txt above it): PGO here builds CMake projects", 1);
+    const std::string dir = cmake_folder_of(program, &cache);
+    if (dir.empty()) return status_.notify(program + " is not made by a CMake build (no CMakeCache.txt above it): PGO here builds CMake projects", 1);
     PgoPlan p;
     p.source = cmake_cache_get(cache, "CMAKE_HOME_DIRECTORY");
     if (p.source.empty()) return status_.notify(dir + "/CMakeCache.txt names no source folder", 1);
@@ -33,11 +32,13 @@ void PgoFeature::run() {
     p.generator = cmake_cache_get(cache, "CMAKE_GENERATOR");
     p.target = program.substr(program.rfind('/') + 1);
     p.bolt = true;
+    if (!build_.run_config_trusted()) return;
     const std::string script = cache_dir() + "/pgo.sh";
     std::string why;
     (void)fs_mkdirs(cache_dir(), &why);  // (what is made in it says if this failed)
     if (!fs_write(script, pgo_script(p), &why)) return status_.notify("Cannot write " + script + ": " + why, 1);
     tasks_.run_command(p.source, "sh " + sh_word(script), "PGO: " + p.target, [this, p](int status) {
+        if (status == TaskRunner::kClosed) return status_.notify("PGO stopped: its terminal was closed", 1);
         std::string times, about;
         fs_read(p.out + "/times.txt", &times, 1u << 20);
         fs_read(p.out + "/about.txt", &about, 4096);

@@ -171,6 +171,7 @@ struct App::BuildUi final : Builds::Host {
         if (o.kind == "synthesis" || (o.kind.empty() && !fpga_tool(o.cmd).empty())) app.flashing().synthesis_over(o.name, o.status == 0 && !o.stopped);
         if (o.status == 0 && !o.stopped) app.artifacts().built(o.name, o.kind, o.dir);
     }
+    void run_closed(u64 doc) override { app.run_closed(doc); }
     void test_ended(u64 doc) override { app.testing().ended(doc); }
     void test_output(const std::string& task, const std::string& key, const std::vector<BuildScan::TestResult>& results) override { app.testing().output(task, key, results); }
     bool ran_there(const std::string& dir) override { return app.ran_there(dir); }
@@ -432,11 +433,23 @@ void App::build_ended(u64 doc, int status, const std::string& missing) {
     sv().run_ended(doc, status);  // (a simulation configuration's run: its log's assertions)
     pio().programs_forget();      // (pioasm's headers it may have made: the PIO tab's programs found again)
     // (A command's run that something waits for: told how it ended.)
+    run_told(doc, status);
+}
+void App::run_told(u64 doc, int status) {
     if (const auto it = ended_then_.find(doc); it != ended_then_.end()) {
         const std::function<void(int)> then = std::move(it->second);
         ended_then_.erase(it);
         then(status);
     }
+}
+// Whoever waits for its end is told on the loop's next turn, its tab gone by
+// then (they open tabs, and run what comes next).
+void App::run_closed(u64 doc) {
+    main_.post([this, doc] {
+        testing().closed(doc);
+        sv().run_ended(doc, TaskRunner::kClosed);
+        run_told(doc, TaskRunner::kClosed);
+    });
 }
 std::string App::build_run_command(u64 doc) const { return buildui_ ? buildui_->builds.run_command(doc) : std::string(); }
 void App::build_forget(u64 doc) {
@@ -468,8 +481,8 @@ bool App::trusted_for(const std::string& root, const BuildTask& t) {
     const std::string from = t.kind == "script" ? " is a script of this folder's, and you have not trusted the folder yet. It runs:\n\n"
                              : vscode           ? " is from .vscode, another editor's files in this folder, not yours. It runs:\n\n"
                                                 : " is from this folder's .blit, and you have not trusted the folder yet. It runs:\n\n";
-    const std::string asked = "Trust " + root + "?\n\n" + t.name + from + what +
-                              "\n\nTrusting the folder lets its tasks and launch configurations run, now and from now on.";
+    const std::string top = trust_top(root);  // (what is trusted: the whole of its work tree)
+    const std::string asked = "Trust " + (top == trust_key(root) ? root : top) + "?\n\n" + t.name + from + what + "\n\n" + trust_lets(root);
     if (!confirm(asked, "Trust and run", "Cancel", false)) return false;
     trust_folder(root);
     return true;

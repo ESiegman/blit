@@ -7,6 +7,7 @@
 
 #include <functional>
 #include <memory>
+#include <set>
 #include <string>
 #include <tuple>
 #include <utility>
@@ -59,6 +60,7 @@ public:
     void run_here();
     void debug_here();
     void ended(u64 doc);
+    void closed(u64 doc);  // (a run's terminal closed before its end)
     void locate_fault();
     void feature_lines();
     void hypothesis_show();
@@ -108,6 +110,9 @@ public:
 
 private:
     struct TestUi;
+    struct Touched;
+    static Touched touched_by(const std::string& root, const std::string& out, const std::set<std::string>& suites);
+    void run_touching(const std::string& root, const Touched& t);
     bool tests_stale();  // never looked for, or looked for in another folder than the one worked in
     bool tests_unready();  // being looked for, never looked for, or looked for in another folder: a run waits for them (looked for again)
     void debug(size_t i, const TestSeed* seed = nullptr);  // (seed: what gives it one)

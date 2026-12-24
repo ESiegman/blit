@@ -721,7 +721,7 @@ WaveSource remote_source(const std::string& path, u64 most, u64 fetch_most, std:
 
 std::string scratch_dir() {
     const std::string base = cache_dir();
-    const std::string dir = (base.empty() ? std::string("/tmp") : base) + "/waves";
+    const std::string dir = (base.empty() ? private_tmp() : base) + "/waves";
     std::string made;
     (void)fs_mkdirs(dir, &made);  // (what is made in it says if this failed)
     return dir;

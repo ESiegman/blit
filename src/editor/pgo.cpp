@@ -1,5 +1,6 @@
 // (pgo.hpp)
 #include "pgo.hpp"
+#include "fsio.hpp"
 #include "shell.hpp"
 
 #include <algorithm>
@@ -37,6 +38,14 @@ std::string cmake_cache_get(std::string_view cache, std::string_view key) {
         while (!l.empty() && l.back() == '\r') l.remove_suffix(1);
         return std::string(l);
     }
+    return {};
+}
+
+std::string cmake_folder_of(const std::string& program, std::string* cache) {
+    cache->clear();
+    for (size_t slash = program.rfind('/'); slash != std::string::npos && slash != 0; slash = program.rfind('/', slash - 1))
+        if (const std::string dir = program.substr(0, slash); fs_read(dir + "/CMakeCache.txt", cache, 4u << 20) && !cache->empty()) return dir;
+    cache->clear();
     return {};
 }
 

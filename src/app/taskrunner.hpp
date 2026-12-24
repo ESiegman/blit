@@ -23,7 +23,10 @@ public:
     virtual ~TaskRunner() = default;
 
     // A command run in a terminal tab of the build panel, in `dir`, titled
-    // `title`; `ended` given its exit status on the main thread.
+    // `title`; `ended` given its exit status on the main thread, however it
+    // ends: kClosed if its tab was closed first (or another run took its
+    // place there), when what it wrote is not whole.
+    static constexpr int kClosed = 129;  // (128 + SIGHUP, as a shell says it: its program was hung up on)
     virtual void run_command(const std::string& dir, const std::string& cmd, const std::string& title, std::function<void(int status)> ended = {}) = 0;
 
     // A program run on a machine (host "": this one), what it said given to

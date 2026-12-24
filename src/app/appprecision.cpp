@@ -101,6 +101,7 @@ void PrecisionFeature::find(bool choose) {
     build_.debug_target(&program, &a.args, &cwd);
     if (program.empty()) program = build_.build_program();
     if (program.empty() || program.ends_with(".py") || program.starts_with("-m ")) return status_.notify("No native program to check: choose one in the Debug tab (F5's), or build one");
+    if (!build_.run_config_trusted()) return;
     const std::string dir = cwd.empty() ? parent_of(program) : cwd;
     const std::string* open = workspace_.open_folder();
     a.root = open ? *open : dir;

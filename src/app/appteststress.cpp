@@ -73,18 +73,16 @@ std::string TestStress::name() const {
     return n.substr(0, n.find('[')) + " (" + std::to_string(of_.tests.size()) + " tests)";
 }
 
-// The folder for temporary files where the tests run, as blit names it.
+// The folder for temporary files where the tests run, as blit names it:
+// blit's own, never one every account there writes in; "" for none.
 std::string TestStress::tmp() const {
     std::string host, there;
     if (split_remote(of_.root, &host, &there)) {
         std::string in;
         const std::shared_ptr<Remote> r = remote_for(of_.root, &in);
-        return remote_path(host, r && !r->cache().empty() ? r->cache() : std::string("/tmp"));
+        return r && !r->cache().empty() ? remote_path(host, r->cache()) : std::string();
     }
-    std::error_code ec;
-    std::string t = std::filesystem::temp_directory_path(ec).string();
-    while (t.size() > 1 && t.ends_with('/')) t.pop_back();
-    return t.empty() ? "/tmp" : t;
+    return private_tmp();
 }
 
 // The folder of the pytest plugin that takes the seed: in blit's cache there,
@@ -148,7 +146,9 @@ void TestStress::begin(StressAsk ask, u32 seed, bool same, int again) {
     g.plan.show = again >= 0;
     g.plan.before = of_.before, g.plan.after = of_.after;
     g.plan.mark = "blit-" + std::to_string(::getpid()) + "-" + std::to_string(++made_);
-    g.dir = tmp() + "/blit-stress-" + std::to_string(::getpid()) + "-" + std::to_string(made_);
+    const std::string in = tmp();
+    if (in.empty()) return status_.notify("The runs were not started: no folder for what they write (not connected?)", 1);
+    g.dir = in + "/blit-stress-" + std::to_string(::getpid()) + "-" + std::to_string(made_);
     g.plan.dir = on_host(g.dir);
     g.again = again;
     const TestCase& t = of_.tests[0];

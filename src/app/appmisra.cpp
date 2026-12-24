@@ -48,6 +48,7 @@ void MisraFeature::check() {
         return status_.notify("MISRA C: cannot write in " + dir + ": " + err, 1);
     in->jobs = static_cast<int>(std::clamp(std::thread::hardware_concurrency(), 1u, 16u));
     tasks_.run_command(root, misra_command(*in), "MISRA C (cppcheck)", [this, in](int status) {
+        if (status == TaskRunner::kClosed) return status_.notify("MISRA C: stopped, its terminal was closed", 1);
         std::string text;
         fs_read(in->out, &text, 64u << 20);
         if (status == 127) return status_.notify("cppcheck is not installed: install it from your package manager (its misra addon comes with it)", 1);

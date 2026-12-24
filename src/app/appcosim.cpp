@@ -348,7 +348,7 @@ void CosimFeature::set_up_module(const std::string& module) {
         for (const std::string& f : files_under(s->root, {".c", ".cpp", ".cc", ".cxx"}, 10, kMostSources)) {
             if (stop.stop_requested()) break;
             std::string text;
-            if (f.find("/obj_dir/") == std::string::npos && fs_read(f, &text, kMostText) && cosim_has_main(text)) mains.push_back(f);
+            if (path_inside(f, s->root).find("/obj_dir/") == std::string_view::npos && fs_read(f, &text, kMostText) && cosim_has_main(text)) mains.push_back(f);
         }
         return [this, s, mains] {
             --ui_->working;

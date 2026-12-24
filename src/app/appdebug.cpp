@@ -133,6 +133,7 @@ struct DebugFeature::Host final : Debugger::Host {
     i64 term_pid(u64 doc) override { return f.terms_.term_pid(doc); }
     std::string term_tty(u64 doc) override { return f.terms_.term_tty(doc); }
     const BuildTask* run_config() override { return f.build_.run_config(); }
+    bool run_config_trusted() override { return f.build_.run_config_trusted(); }
     std::string build_program() override { return f.build_.build_program(); }
     std::vector<std::string> build_programs() override { return f.build_.build_programs(); }
     const BuildTask* board_config() override { return f.build_.board_config(); }
@@ -294,7 +295,7 @@ void DebugFeature::start() {
             std::string text;
             if (!fs_read(root + "/" + f, &text, 2048)) continue;
             const std::string asked = "Trust " + root + "?\n\nIts " + f + " gives the debugger these commands, which can run any program as you:\n\n" + text +
-                                      "\n\nTrusting the folder lets them, and its other files, run, now and from now on. Not now debugs without them.";
+                                      "\n\n" + session_.trust_lets(root) + "\n\nNot now debugs without them.";
             if (status_.confirm(asked, "Trust and debug", "Not now", false)) session_.trust_folder(root);
             break;
         }

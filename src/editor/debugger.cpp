@@ -4264,6 +4264,8 @@ void Debugger::debug_start() {
     // here at once; on another machine, waited for only when nothing says
     // what to debug yet, else F5 goes on as it was.)
     if (const std::string root = host_.build_root(); !root.empty() && !host_.build_ready_for(root) && u.program.empty()) return host_.build_when_ready([this] { debug_start(); });
+    // (However it is started: F5, the Debug tab's buttons, the next of a chain.)
+    if (const BuildTask* rc = host_.run_config(); rc && rc->foreign && (rc->board.set || u.from.starts_with(rc->name)) && !host_.run_config_trusted()) return;
     if (const BuildTask* rc = host_.run_config(); rc && !rc->debug.chain.empty() && u.chain_back.empty()) {
         u.chain = rc->debug.chain;
         u.chain_back = rc->name;

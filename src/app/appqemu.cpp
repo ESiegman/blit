@@ -53,8 +53,10 @@ void QemuFeature::record() {
                             " -drive " + sh_word("file=" + dir + "/snap.qcow2,if=none,id=rr") + " -net none";
     // (An ELF linked for another chip's memory: said, as QEMU would only hang on it.)
     if (const std::string w = qemu_map_check(machine, elf); !w.empty()) return status_.notify(w, 1);
+    if (!build_.run_config_trusted()) return;
     build_.build_first("the firmware", [this, root, cmd, dir] {
-        tasks_.run_command(root, cmd, "Record under QEMU", [this, dir](int) {
+        tasks_.run_command(root, cmd, "Record under QEMU", [this, dir](int status) {
+            if (status == TaskRunner::kClosed) return status_.notify("The recording was stopped: its terminal was closed", 1);
             std::error_code ec;
             if (std::filesystem::file_size(dir + "/rec.bin", ec) == 0 || ec)
                 return status_.notify("Nothing was recorded (qemu-img and QEMU installed? its terminal says)", 1);

@@ -473,7 +473,7 @@ std::vector<LabTarget> lab_scan(const std::string& root_s, LabSeen* seen, const 
     for (const fs::path& f : files) {
         const std::string e = ext(f);
         if (e != ".c" && e != ".h" && e != ".ioc" && e != ".cpp") continue;
-        if (f.string().find("/esp") != std::string::npos) continue;
+        if (path_inside(f.string(), root_s).find("/esp") != std::string_view::npos) continue;  // (a folder of the project's, not one it is in)
         const std::string head = read_head(f, 8192);
         std::smatch m;
         std::string family;
@@ -826,6 +826,7 @@ struct BinSym {
 struct BinTable {
     std::string path, machine, why;
     std::vector<BinSym> syms;
+    std::unordered_map<std::string, std::vector<u32>> by_last;  // the last part of each one's name (last_name): which they are
 };
 
 }  // namespace
@@ -1136,11 +1137,20 @@ bool App::lab_watch_usb() const {
     return false;
 }
 
-int App::lab_wait_ms() const {
+// Whether the servers can be asked about the symbol the cursor rests on:
+// its document in front, and followed by one that answers such questions.
+// lab_wait_ms waits only for what lab_tick would then do.
+bool App::lab_can_ask() {
+    const LabUi& u = *lab_;
+    return u.inspector && u.asked_off == ~0ull && u.word_ns && u.word_off != ~0ull && pane_->doc->id == u.word_doc && lsp_ && lsp().followed() == pane_->doc &&
+           (lsp_->can_hover() || lsp_->can_define() || lsp_->can_references());
+}
+
+int App::lab_wait_ms() {
     if (!lab_) return -1;
     const LabUi& u = *lab_;
     int ms = -1;
-    if (u.inspector && u.asked_off == ~0ull && u.word_ns && u.word_off != ~0ull) {
+    if (lab_can_ask()) {
         const u64 due = u.word_ns + 350'000'000ull, now = now_ns();
         ms = now >= due ? 0 : static_cast<int>((due - now) / 1'000'000) + 1;
     }
@@ -1173,8 +1183,7 @@ void App::lab_tick() {
     // The symbol at the cursor: the language servers asked about it once it
     // has rested there (on a channel of their own: the mouse's hover and F12
     // do not cancel it, nor it them). Their answers: lab_inspected().
-    if (u.inspector && u.asked_off == ~0ull && u.word_ns && u.word_off != ~0ull && now >= u.word_ns + 350'000'000ull && pane_->doc->id == u.word_doc &&
-        lsp().followed() == pane_->doc && (lsp_->can_hover() || lsp_->can_define() || lsp_->can_references())) {
+    if (lab_can_ask() && now >= u.word_ns + 350'000'000ull) {
         u.asked_off = u.word_off;
         lsp_->inspect(u.word_off);
         ++u.hover_gen;  // ("asking…")
@@ -1754,8 +1763,10 @@ std::string qualified_name(std::string_view q) {
 // (GCC's clones) are each "step".
 std::string last_name(std::string_view q) {
     std::string s = qualified_name(q);
-    static const std::regex clone(R"((\.(cold|part|constprop|isra|lto_priv|clone|localalias)(\.\d+)*)+$)");
-    s = std::regex_replace(s, clone, "");
+    if (s.find('.') != std::string::npos) {  // (seldom: a regular expression for each of a program's 100,000 symbols takes a second)
+        static const std::regex clone(R"((\.(cold|part|constprop|isra|lto_priv|clone|localalias)(\.\d+)*)+$)");
+        s = std::regex_replace(s, clone, "");
+    }
     if (const size_t h = s.rfind("::h"); h != std::string::npos && s.size() - h == 19 && s.find_first_not_of("0123456789abcdef", h + 3) == std::string::npos) s.resize(h);
     if (const size_t m = s.find("_MOD_"); m != std::string::npos) s = s.substr(m + 5);
     size_t after = 0;
@@ -1765,6 +1776,8 @@ std::string last_name(std::string_view q) {
     while (!s.empty() && (s.back() == ')' || s.back() == '*')) s.pop_back();  // ("main.(*Body)": the receiver's)
     return s;
 }
+// Whether it is `word` (looked for first: of thousands of names, few have it).
+bool last_is(std::string_view q, const std::string& word) { return q.find(word) != std::string_view::npos && last_name(q) == word; }
 // A server's kind for a declaration that its hover gives only as code:
 // pyright's "(function) def step", TypeScript's "(method) Body.step" or
 // "function step", gopls's "func step", rust-analyzer's "pub fn step".
@@ -3333,6 +3346,7 @@ void App::inspector_bin_ask(const std::string& image) {
                 b.value = s.value, b.size = s.size, b.type = s.type, b.bind = s.bind;
                 if (s.shndx < elf->sections().size()) b.section = std::string(elf->sections()[s.shndx].name);
                 b.file = std::string(s.file);
+                tab->by_last[last_name(b.nice)].push_back(static_cast<u32>(tab->syms.size()));
                 tab->syms.push_back(std::move(b));
             }
         } else {
@@ -3416,7 +3430,7 @@ void App::inspector_symbol_more(InspectorFacts& f) {
     u64 def_line = def_here ? in.def.line : f.line;
     if (!def_here)
         for (const SyntaxScope& sc : f.d.syntax.structure().scopes)
-            if (sc.name_at <= f.d.ed.buf.size() && f.d.ed.buf.line_of(sc.name_at) == f.line && last_name(sc.name) == f.word) def_here = true, def_line = f.line;
+            if (sc.name_at <= f.d.ed.buf.size() && f.d.ed.buf.line_of(sc.name_at) == f.line && last_is(sc.name, f.word)) def_here = true, def_line = f.line;
     const std::pair<u32, u32> ext = def_here ? body_lines(f.d, def_line, f.lang) : std::pair<u32, u32>{0, 0};
     const bool body = ext.first && ext.second > ext.first;  // (a function's, or a type's, of more than its line)
     const std::string scope_last = [&] {
@@ -3442,7 +3456,7 @@ void App::inspector_symbol_more(InspectorFacts& f) {
     i64 remark_insns = -1, remark_frame = -1;
     if (remarks_kept_ && f.callable)
         for (const auto& [tgt, r] : *remarks_kept_) {
-            if (r.function.empty() || last_name(r.function) != f.word || (!r.file.empty() && leaf_of(r.file) != leaf_of(f.path))) continue;
+            if (r.function.empty() || !last_is(r.function, f.word) || (!r.file.empty() && leaf_of(r.file) != leaf_of(f.path))) continue;
             const char* digits = r.message.c_str();
             if (!std::isdigit(static_cast<unsigned char>(*digits))) continue;
             const i64 n = std::strtoll(digits, nullptr, 10);
@@ -3568,7 +3582,7 @@ void App::inspector_symbol_more(InspectorFacts& f) {
         u32 best = ~0u;
         int best_fit = 0;
         for (u32 k = 0; k < fns.size(); ++k) {
-            const int s = fns[k].name == f.word || last_name(fns[k].name) == f.word ? 1 + (leaf_of(fns[k].file) == leaf_of(f.path) ? 4 : 0) : -1;
+            const int s = last_is(fns[k].name, f.word) || fns[k].name == f.word ? 1 + (leaf_of(fns[k].file) == leaf_of(f.path) ? 4 : 0) : -1;
             if (s > best_fit) best = k, best_fit = s;
         }
         if (best != ~0u) {
@@ -3639,10 +3653,13 @@ void App::inspector_symbol_more(InspectorFacts& f) {
         const BinSym* hit = nullptr;
         int hit_fit = 0;
         if (u.bin && u.bin->path == image)
-            for (const BinSym& b : u.bin->syms) {
-                const int s = fit(b.nice, b.file);
-                if (s > hit_fit) hit = &b, hit_fit = s;
-            }
+            for (const std::string& name : {f.word, f.word + "_"})
+                if (const auto at = u.bin->by_last.find(name); at != u.bin->by_last.end())
+                    for (const u32 k : at->second) {
+                        const BinSym& b = u.bin->syms[k];
+                        const int s = fit(b.nice, b.file);
+                        if (s > hit_fit || (s == hit_fit && hit && &b < hit)) hit = &b, hit_fit = s;  // (the first in the table, of those that fit as well)
+                    }
         if (u.bin && u.bin->path == image && (hit || f.callable)) {
             f.head("In the program", leaf_of(image));
             if (hit) {

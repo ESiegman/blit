@@ -454,6 +454,7 @@ struct TestsFeature::TestUi {
     std::optional<std::vector<std::string>> pending;
     bool pending_here = false;  // (or the one at the cursor)
     bool pending_touched = false;  // (or those the change touches)
+    bool looking_touched = false;  // (which those are, being worked out)
     bool pending_debug = false;  // (or the one at the cursor, debugged)
     struct Press {  // (or one in no list, pressed in its file: its program built first)
         std::string path;
@@ -1230,12 +1231,13 @@ void TestsFeature::run(const std::vector<size_t>& which, bool coverage, const st
         }
         std::string in;
         const std::shared_ptr<Remote> r = remote_for(u.root, &in);
-        tmp = remote_path(host, r && !r->cache().empty() ? r->cache() : std::string("/tmp"));
+        if (!r || r->cache().empty()) return status_.notify("Not connected to " + host + ": the tests were not run", 1);
+        tmp = remote_path(host, r->cache());
         darwin = r && r->system().starts_with("Darwin");
     } else {
-        std::error_code ec;
-        tmp = std::filesystem::temp_directory_path(ec).string();
-        if (tmp.empty()) tmp = "/tmp";
+        std::string why;
+        tmp = private_tmp(&why);
+        if (tmp.empty()) return status_.notify("The tests were not run: no folder for their reports: " + why, 1);
     }
     std::vector<std::string> parts;
     std::set<size_t> helpers;  // (parts that read coverage or clear the way: not a test, so their status is not the run's)
@@ -1562,6 +1564,7 @@ void TestsFeature::run(const std::vector<size_t>& which, bool coverage, const st
     auto go = [this, root = u.root, cmd, trial, title = trial ? std::string("Expected files") : pick.size() == 1 ? u.tests[pick[0]].name : std::string("Tests")] {
         TestUi& v = *testui_;
         v.term = terms_.term_run(root, cmd, title);
+        if (!v.term) return v.each.reset(), status_.notify("The tests were not run: no terminal could be opened", 1);
         v.running = true;
         v.trial = trial;
         v.stopping = false;
@@ -1582,68 +1585,100 @@ void TestsFeature::run(const std::vector<size_t>& which, bool coverage, const st
     build_.build_first("the tests", std::move(go));
 }
 
+// What a change touches, worked out on a worker: git's list `out` of what
+// changed (a new file's after "?") in `root`; `suites`, the files that are
+// tests themselves (a compiler's).
+struct TestsFeature::Touched {
+    std::vector<std::string> changed;
+    std::vector<ArchFile> files;  // (the project's: those changed, and those that include or import them)
+};
+TestsFeature::Touched TestsFeature::touched_by(const std::string& root, const std::string& out, const std::set<std::string>& suites) {
+    Touched t;
+    // (A new file counts when it is a source file of the project's, not a
+    // cache a run left: __pycache__, .pytest_cache.)
+    std::vector<ArchFile> files = arch_files(root);
+    for (size_t at = 0; at < out.size();) {
+        size_t nl = out.find('\n', at);
+        if (nl == std::string::npos) nl = out.size();
+        std::string f = out.substr(at, nl - at);
+        at = nl + 1;
+        const bool fresh = f.starts_with('?');
+        if (fresh) f.erase(0, 1);
+        if (f.empty() || std::ranges::find(t.changed, f) != t.changed.end()) continue;
+        if (fresh && !suites.contains(root + "/" + f) && !test_adapter_for(f) && std::ranges::none_of(files, [&](const ArchFile& a) { return a.path == f; })) continue;
+        t.changed.push_back(std::move(f));
+    }
+    if (t.changed.empty()) return t;
+    const std::vector<std::string> touched = files_touched(t.changed, arch_deps(files));
+    std::erase_if(files, [&](const ArchFile& f) { return !std::ranges::binary_search(touched, f.path); });
+    t.files = std::move(files);
+    return t;
+}
+
 // The tests the change touches (testpick.hpp): what git says changed (staged,
 // not, and new files), the files that include or import it, and the tests
 // defined in those.
 void TestsFeature::run_touched() {
     const std::string root = workspace_.git_root();
     if (root.empty() || is_remote(root)) return status_.notify("The tests a change touches: a git repository on this machine", 1);
+    if (testui_->looking_touched) return;  // (asked again while they are worked out)
     if (tests_unready()) {  // (found first; then they run)
         testui_->pending_touched = true;
         find();
         return status_.notify("Looking for the tests\xE2\x80\xA6");
     }
     tasks_.host_run({}, {"sh", "-c", git_guard_sh(root) + "git diff HEAD --name-only --no-renames 2>/dev/null || git diff --name-only; git ls-files -o --exclude-standard | sed 's/^/?/'"}, root, [this, root](int, const std::string& out, const std::string&) {
-        // (A new file counts when it is a source file of the project's, not a
-        // cache a run left: __pycache__, .pytest_cache.)
-        const std::vector<ArchFile> files = arch_files(root);
-        std::vector<std::string> changed;
-        for (size_t at = 0; at < out.size();) {
-            size_t nl = out.find('\n', at);
-            if (nl == std::string::npos) nl = out.size();
-            std::string f = out.substr(at, nl - at);
-            at = nl + 1;
-            const bool fresh = f.starts_with('?');
-            if (fresh) f.erase(0, 1);
-            if (f.empty() || std::ranges::find(changed, f) != changed.end()) continue;
-            if (std::ranges::any_of(testui_->tests, [&](const TestCase& t) { return t.adapter && t.adapter->suite && t.source == root + "/" + f; })) {  // (a test itself, a compiler's)
-                changed.push_back(std::move(f));
-                continue;
-            }
-            if (fresh && !test_adapter_for(f) && std::ranges::none_of(files, [&](const ArchFile& a) { return a.path == f; })) continue;
-            changed.push_back(std::move(f));
-        }
-        if (changed.empty()) return status_.notify("Nothing has changed since the last commit");
-        const std::vector<std::string> touched = files_touched(changed, arch_deps(files));
-        TestUi& u = *testui_;
-        std::vector<size_t> which;
-        // (An adapter's: those of the package a changed file is in, the innermost.)
-        for (const std::string& f : changed) {
-            const std::string full = root + "/" + f;
-            for (size_t i = 0; i < u.tests.size(); ++i)
-                if (u.tests[i].adapter && u.tests[i].adapter->suite && u.tests[i].source == full) which.push_back(i);
-            size_t deepest = 0;
-            for (const TestCase& t : u.tests)
-                if (t.adapter && !t.home.empty() && full.starts_with(t.home + "/")) deepest = std::max(deepest, t.home.size());
-            for (size_t i = 0; deepest && i < u.tests.size(); ++i)
-                if (const TestCase& t = u.tests[i]; t.adapter && t.home.size() == deepest && full.starts_with(t.home + "/") && std::ranges::find(which, i) == which.end()) which.push_back(i);
-        }
-        for (const ArchFile& f : files) {
-            if (!std::ranges::binary_search(touched, f.path)) continue;
-            const bool py = python_path(f.path);
-            std::vector<std::pair<u32, int>> at;
-            if (js_file(f.path)) match_js_defs(u.tests, root + "/" + f.path, find_js_tests(f.text), &at);
-            else if (py) match_defs(u.tests, root + "/" + f.path, find_test_defs(f.text, true), &at);
-            else if (cpp_path(f.path)) match_cpp_defs(u.tests, u.sources, root + "/" + f.path, f.text, &at);
-            for (const auto& [line, i] : at)
-                if (i >= 0 && std::ranges::find(which, static_cast<size_t>(i)) == which.end()) which.push_back(static_cast<size_t>(i));
-        }
-        const std::string n = std::to_string(changed.size()) + (changed.size() == 1 ? " file" : " files") + " changed";
-        if (which.empty()) return status_.notify("No test reaches what changed (" + n + ")");
-        std::ranges::sort(which);
-        status_.notify("Running the " + std::to_string(which.size()) + (which.size() == 1 ? " test" : " tests") + " the change touches (" + n + ")");
-        run(which);
+        // (The project's files read and what each includes worked out on a
+        // worker: in a large one that takes seconds.)
+        std::set<std::string> suites;  // (the tests that are files themselves: a compiler's)
+        for (const TestCase& t : testui_->tests)
+            if (t.adapter && t.adapter->suite) suites.insert(t.source);
+        testui_->looking_touched = true;
+        tasks_.job([this, root, out, suites = std::move(suites)](std::stop_token) -> std::function<void()> {
+            auto t = std::make_shared<Touched>(touched_by(root, out, suites));
+            return [this, root, t] {
+                testui_->looking_touched = false;
+                if (workspace_.git_root() != root) return;  // (another project's in front by now)
+                if (tests_unready()) {  // (being found again: then, asked anew)
+                    testui_->pending_touched = true;
+                    return find();
+                }
+                run_touching(root, *t);
+            };
+        });
     });
+}
+
+void TestsFeature::run_touching(const std::string& root, const Touched& t) {
+    const std::vector<std::string>& changed = t.changed;
+    if (changed.empty()) return status_.notify("Nothing has changed since the last commit");
+    TestUi& u = *testui_;
+    std::vector<size_t> which;
+    // (An adapter's: those of the package a changed file is in, the innermost.)
+    for (const std::string& f : changed) {
+        const std::string full = root + "/" + f;
+        for (size_t i = 0; i < u.tests.size(); ++i)
+            if (u.tests[i].adapter && u.tests[i].adapter->suite && u.tests[i].source == full) which.push_back(i);
+        size_t deepest = 0;
+        for (const TestCase& c : u.tests)
+            if (c.adapter && !c.home.empty() && full.starts_with(c.home + "/")) deepest = std::max(deepest, c.home.size());
+        for (size_t i = 0; deepest && i < u.tests.size(); ++i)
+            if (const TestCase& c = u.tests[i]; c.adapter && c.home.size() == deepest && full.starts_with(c.home + "/") && std::ranges::find(which, i) == which.end()) which.push_back(i);
+    }
+    for (const ArchFile& f : t.files) {
+        const bool py = python_path(f.path);
+        std::vector<std::pair<u32, int>> at;
+        if (js_file(f.path)) match_js_defs(u.tests, root + "/" + f.path, find_js_tests(f.text), &at);
+        else if (py) match_defs(u.tests, root + "/" + f.path, find_test_defs(f.text, true), &at);
+        else if (cpp_path(f.path)) match_cpp_defs(u.tests, u.sources, root + "/" + f.path, f.text, &at);
+        for (const auto& [line, i] : at)
+            if (i >= 0 && std::ranges::find(which, static_cast<size_t>(i)) == which.end()) which.push_back(static_cast<size_t>(i));
+    }
+    const std::string n = std::to_string(changed.size()) + (changed.size() == 1 ? " file" : " files") + " changed";
+    if (which.empty()) return status_.notify("No test reaches what changed (" + n + ")");
+    std::ranges::sort(which);
+    status_.notify("Running the " + std::to_string(which.size()) + (which.size() == 1 ? " test" : " tests") + " the change touches (" + n + ")");
+    run(which);
 }
 
 void TestsFeature::run_failed() {
@@ -1709,13 +1744,25 @@ void TestsFeature::golden_review(const std::vector<size_t>& which) {
         std::string tmp;
         if (split_remote(v.root, &host, &there)) {
             const std::shared_ptr<Remote> r = remote_for(v.root, &in);
-            tmp = remote_path(host, r && !r->cache().empty() ? r->cache() : std::string("/tmp"));
-        } else {
-            tmp = cache_dir().empty() ? "/tmp" : cache_dir();
+            if (!r || r->cache().empty()) return status_.notify("Not connected to " + host + ": the tests were not run", 1);
+            tmp = remote_path(host, r->cache());
+        } else if (std::string why; (tmp = cache_dir().empty() ? private_tmp(&why) : cache_dir()).empty()) {
+            return status_.notify("The tests were not run: no folder for what they write: " + why, 1);
         }
         t.work = tmp + "/golden-" + std::to_string(::getpid()) + "-" + std::to_string(++v.runs);
         run(pick, false, std::make_shared<const GoldenTrial>(std::move(t)));
     });
+}
+
+// The run's terminal was closed, or given to another run, before its end:
+// the run is over, as if stopped, and what reports it wrote are read. The
+// tests that were to follow it, each alone, are not run.
+void TestsFeature::closed(u64 doc) {
+    TestUi& u = *testui_;
+    if (!u.running || hardware_->running() || doc != u.term) return;
+    u.stopping = true;
+    u.each.reset();
+    ended(doc);
 }
 
 // The run's terminal has ended: its reports say how each test went. Here
@@ -2040,7 +2087,7 @@ void TestsFeature::take_run(std::vector<std::string> texts) {
                         const std::string base = path.substr(path.rfind('/') + 1);
                         if (base.starts_with("test") || base.ends_with("Test.m") || base.ends_with("_test.m")) continue;
                     }
-                    if (!path.starts_with(u.root + "/") || path.find("/_deps/") != std::string::npos || path.find("/CMakeFiles/") != std::string::npos) continue;  // (the project's own)
+                    if (!path.starts_with(u.root + "/") || path_inside(path, u.root).find("/_deps/") != std::string_view::npos || path_inside(path, u.root).find("/CMakeFiles/") != std::string_view::npos) continue;  // (the project's own)
                     hit += c.hit.size();
                     all += c.hit.size() + c.missed.size();
                     u.cov_files.push_back(path);
@@ -3743,9 +3790,13 @@ void TestsFeature::locate_fault() {
         if (std::ranges::all_of(ran, [](const SpectrumRun& r) { return r.cov.empty(); }))
             return status_.notify("No coverage was recorded (built with --coverage, or coverage.py installed?): a fault is located by what each test ran");
         v.located = ochiai(ran);
-        const double top = v.located.empty() ? 0 : v.located[0].score;
         v.coverage.clear();
         v.cov_files.clear();
+        if (v.located.empty()) {  // (only what passed wrote its coverage: a crash, or _exit, ends a program before it does)
+            v.cov_shown = false;
+            return status_.notify("The failing " + std::string(failing == 1 ? "test" : "tests") + " recorded no coverage (ended by a signal, or by _exit?): a fault is located by what each test ran", 1);
+        }
+        const double top = v.located[0].score;
         for (const Suspect& s : v.located) {
             const u8 level = s.score >= top * 0.95 ? 3 : s.score >= top * 0.7 ? 2 : s.score >= top * 0.4 ? 1 : 0;
             if (!level) continue;
@@ -4030,10 +4081,11 @@ void TestsFeature::reduce() {
     status_.ask("The command that fails (run in " + leaf_of(root) + ")", cmd, [this, path, root, text](const std::string& command) {
         if (command.empty()) return;
         status_.ask("Text its output has when it fails the same way (none: any failure)", text, [this, path, root, command](const std::string& keep) {
-            std::error_code ec;
-            const std::string dir = std::filesystem::temp_directory_path(ec).string() + "/blit-reduce-" + std::to_string(::getpid());
+            // (One of its own, not blit's for this run: the file as it was is
+            // in it, for the script to put back, also once blit has quit.)
             std::string err;
-            if (!fs_mkdirs(dir, &err)) return status_.notify("Could not make " + dir + ": " + err, 1);
+            const std::string dir = private_tmp_new("reduce", &err);
+            if (dir.empty()) return status_.notify("Could not make a folder for the reduction: " + err, 1);
             // Interesting: the command fails, and says the text.
             std::string check = "#!/bin/sh\ncd " + sh_word(root) + " || exit 1\nout=$( (" + command + ") 2>&1 ) && exit 1\n";
             check += keep.empty() ? "exit 0\n" : "case $out in *" + sh_word(keep) + "*) exit 0 ;; esac\nexit 1\n";
@@ -4063,7 +4115,10 @@ void TestsFeature::reduce() {
                        sh_word(leaf_of(path)) + " " + out + ") || echo 'blit: the file as it is does not fail that way: nothing to reduce'; else " + py + "; fi";
             else
                 run += py;
-            tasks_.run_command(root, run, "Reduce " + leaf_of(path), [this, path](int) {
+            tasks_.run_command(root, run, "Reduce " + leaf_of(path), [this, path, dir](int status) {
+                if (status == TaskRunner::kClosed) return status_.notify("The reduction was stopped: its terminal was closed", 1);  // (its script may be putting the file back still, from its folder)
+                std::error_code ec;
+                std::filesystem::remove_all(dir, ec);
                 std::string was, now;
                 if (!fs_read(path + ".reduced", &now) || !fs_read(path, &was)) return status_.notify("Nothing was reduced: its terminal says why", 1);
                 auto count = [](const std::string& s) { return std::ranges::count(s, '\n') + (!s.empty() && s.back() != '\n'); };

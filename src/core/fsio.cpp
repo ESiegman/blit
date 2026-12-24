@@ -15,6 +15,7 @@
 #include <cstring>
 #include <filesystem>
 #include <memory>
+#include <mutex>
 
 #include "process.hpp"
 #include "remote.hpp"
@@ -30,6 +31,11 @@ std::string parent_of(const std::string& path) {
     std::string host, there;
     if (split_remote(path, &host, &there)) return there.size() > 1 ? remote_path(host, parent_of(there)) : std::string();  // (another machine's: its parent there)
     return dir_of(path);
+}
+
+std::string_view path_inside(std::string_view path, std::string_view folder) {
+    while (folder.ends_with('/')) folder.remove_suffix(1);
+    return path.size() > folder.size() && path.starts_with(folder) && path[folder.size()] == '/' ? path.substr(folder.size()) : path;
 }
 
 std::string full_path(const std::string& path) {
@@ -310,6 +316,42 @@ std::string cache_dir() {
     if (const char* home = std::getenv("HOME"); home && *home) return std::string(home) + "/.cache/blit";
 #endif
     return {};
+}
+
+std::string private_tmp_new(std::string_view name, std::string* why) {
+    std::error_code ec;
+    std::string at = std::filesystem::temp_directory_path(ec).string(), err;
+    while (at.size() > 1 && at.ends_with('/')) at.pop_back();
+    // (No folder for temporary files, or none that can be written: blit's cache.)
+    for (const std::string& in : {at, cache_dir().empty() ? std::string() : cache_dir() + "/tmp"}) {
+        if (in.empty() || (in != at && !fs_mkdirs(in, &err))) continue;
+        std::string made = in + "/blit-" + std::string(name) + (name.empty() ? "" : "-") + "XXXXXX";
+        if (::mkdtemp(made.data())) return made;
+        err = "cannot make a folder in " + in + ": " + errno_text(errno);
+    }
+    if (why) *why = err.empty() ? "there is no folder for temporary files" : err;
+    return {};
+}
+
+std::string private_tmp(std::string* why) {
+    struct Own {
+        std::mutex mu;
+        std::string path;
+        pid_t pid = 0;
+    };
+    static Own& own = *new Own;  // (never freed: a worker may still ask as blit quits)
+    std::lock_guard l(own.mu);
+    if (!own.path.empty() && fs_kind(own.path) == 2) return own.path;  // (else made again: a cleaner of old temporary files took it)
+    const bool first = own.path.empty();
+    own.path = private_tmp_new({}, why);
+    own.pid = ::getpid();
+    if (first && !own.path.empty())
+        std::atexit([] {
+            std::lock_guard g(own.mu);
+            std::error_code ec;
+            if (!own.path.empty() && own.pid == ::getpid()) std::filesystem::remove_all(own.path, ec);
+        });
+    return own.path;
 }
 
 std::string blit_data_dir() {

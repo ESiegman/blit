@@ -523,7 +523,10 @@ struct App::Lent final : AppCore {
     }
     void run_command(const std::string& dir, const std::string& cmd, const std::string& title, std::function<void(int)> ended) override {
         const u64 term = app.builds().build_command(dir, cmd, title);
-        if (ended && term) app.ended_then_[term] = app.carry_asked(std::move(ended));
+        if (!ended) return;
+        ended = app.carry_asked(std::move(ended));
+        if (term) app.ended_then_[term] = std::move(ended);
+        else app.main_.post([ended = std::move(ended)] { ended(kClosed); });  // (no terminal could be opened: told as one that closed)
     }
     void python_send(std::string code) override { app.py_send(std::move(code)); }
     std::string python_for(const std::string& dir) override {
@@ -666,6 +669,10 @@ struct App::Lent final : AppCore {
     bool confirm(const std::string& what, const char* yes, const char* no, bool enter_yes) override { return app.confirm(what, yes, no, enter_yes); }
     void build_changed() override { app.build_changed(); }
     bool trusted_for(const std::string& root, const BuildTask& t) override { return app.trusted_for(root, t); }
+    bool run_config_trusted() override {
+        const BuildTask* c = app.run_config();
+        return !c || app.trusted_for(app.build_root(), *c);
+    }
     const RunEnvironment* run_environment() override { return app.run_environment(); }
     i64 run_config_pid() override { return app.builds().run_config_pid(); }
     std::shared_ptr<const HdlIndex> hdl_index_now() override { return app.hdl().hdl_index_now(); }
@@ -2230,6 +2237,7 @@ struct App::Lent final : AppCore {
     }
     void unnotify_starting(const std::string& start) override { app.unnotify_starting(start); }
     void trust_folder(const std::string& root) override { app.trust_folder(root); }
+    std::string trust_lets(const std::string& root) override { return app.trust_lets(root); }
     void packs_find() override { app.packs().find(); }
     bool test_gutter(const Doc& d, u64 line) override { return app.testing().gutter(d, line); }
     bool fold_header(u64 line) override {

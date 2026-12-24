@@ -263,12 +263,11 @@ void ProjFeature::run() {
     const std::string dir = p.path.substr(0, p.path.rfind('/'));
     std::string python = python_.python_for(dir);
     if (python.empty()) python = "python3";
-    std::error_code ec;
-    const std::string tmp = std::filesystem::temp_directory_path(ec).string() + "/blit-proj-" + std::to_string(::getpid());
-    tasks_.job([this, text, dir, python, tmp, path = p.path, func = p.func, example = p.example](std::stop_token) -> std::function<void()> {
-        std::string err, out;
-        if (!fs_mkdirs(tmp, &err) || !fs_write(tmp + "/tracer.py", kTracer, &err) || !fs_write(tmp + "/source.py", text, &err))
-            out = "{\"error\": " + json::quoted("cannot write in " + tmp + ": " + err) + "}";
+    tasks_.job([this, text, dir, python, path = p.path, func = p.func, example = p.example](std::stop_token) -> std::function<void()> {
+        std::string err, out, tmp = private_tmp(&err);
+        if (!tmp.empty()) tmp += "/proj";
+        if (tmp.empty() || !fs_mkdirs(tmp, &err) || !fs_write(tmp + "/tracer.py", kTracer, &err) || !fs_write(tmp + "/source.py", text, &err))
+            out = "{\"error\": " + json::quoted("cannot write the example's files: " + err) + "}";
         else fs_run(dir, python + " " + sh_word(tmp + "/tracer.py") + " " + sh_word(path) + " " + sh_word(tmp + "/source.py") + " " + sh_word(func) + " " + sh_word(example), &out, 8000);
         return [this, out, path, func] {
             if (!proj_ || proj_->path != path || proj_->func != func) return;
