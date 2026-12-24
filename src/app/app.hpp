@@ -69,6 +69,7 @@ struct HdlIndex;
 struct StructLayout;  // hexrows.hpp
 class UlpFeature;
 class SpiceFeature;
+class BoardSimFeature;
 class WokwiFeature;
 class DevicesFeature;
 class DeviceDesk;
@@ -1992,6 +1993,7 @@ private:
     KicadFeature& kicad();
     KicadProbeFeature& kicad_probe();
     DevicetreeFeature& devicetree();
+    BoardSimFeature& board_sim();
     CxxToolsFeature& cxx_tools();
     CppDepthFeature& cpp_depth();
     SlowBuildFeature& slow_builds();

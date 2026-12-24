@@ -8,7 +8,7 @@ the Build tab, Flash programs it, and F5 debugs it on the chip. ESP-IDF,
 PlatformIO and the rest are used where the project has them. A missing
 tool is named, with an Install button.
 
-On this page: [ESP-IDF and PlatformIO](#esp-idf-and-platformio) · [Zephyr](#zephyr) · [The board: probe and port](#the-board-probe-and-port) · [Devices](#devices) · [Flashing the board](#flashing-the-board) · [Debugging the board](#debugging-the-board) · [Where the bytes are](#where-the-bytes-are) · [Linker scripts](#linker-scripts) · [A memory map drawn](#a-memory-map-drawn) · [Board actions](#board-actions) · [An ESP32's partition table and NVS](#an-esp32s-partition-table-and-nvs) · [Bench instruments (SCPI)](#bench-instruments-scpi) · [A USB device's descriptors](#a-usb-devices-descriptors) · [BLE devices](#ble-devices) · [Filesystem images](#filesystem-images) · [Flash wear](#flash-wear) · [Signed images and MCUboot's slots](#signed-images-and-mcuboots-slots) · [Device updates](#device-updates) · [Wokwi](#wokwi) · [TrustZone's two images](#trustzones-two-images) · [Packets and bus timing](#packets-and-bus-timing) · [A CAN bus](#a-can-bus) · [DMA buffers, caches and the MPU (STM32H7)](#dma-buffers-caches-and-the-mpu-stm32h7) · [Stack depth](#stack-depth) · [A register's number as its fields](#a-registers-number-as-its-fields) · [Which interrupts and tasks share which globals](#which-interrupts-and-tasks-share-which-globals) · [RTOS tasks and queues](#rtos-tasks-and-queues) · [RTOS timeline (SystemView)](#rtos-timeline-systemview) · [Firmware images](#firmware-images) · [Kconfig (ESP-IDF)](#kconfig-esp-idf) · [STM32CubeMX projects (.ioc)](#stm32cubemx-projects-ioc) · [Devicetree](#devicetree) · [Power traces (PPK2)](#power-traces-ppk2) · [One time cursor across tabs](#one-time-cursor-across-tabs) · [Crash dumps decoded](#crash-dumps-decoded) · [Core dumps from a board](#core-dumps-from-a-board) · [Crash dumps kept in flash](#crash-dumps-kept-in-flash) · [The serial monitor](#the-serial-monitor) · [RTT, semihosting and defmt](#rtt-semihosting-and-defmt) · [SWO: ITM text, exception trace, PC sampling](#swo-itm-text-exception-trace-pc-sampling) · [An instruction trace from the chip](#an-instruction-trace-from-the-chip)
+On this page: [ESP-IDF and PlatformIO](#esp-idf-and-platformio) · [Zephyr](#zephyr) · [The board: probe and port](#the-board-probe-and-port) · [Devices](#devices) · [Flashing the board](#flashing-the-board) · [Debugging the board](#debugging-the-board) · [Where the bytes are](#where-the-bytes-are) · [Linker scripts](#linker-scripts) · [A memory map drawn](#a-memory-map-drawn) · [Board actions](#board-actions) · [An ESP32's partition table and NVS](#an-esp32s-partition-table-and-nvs) · [Bench instruments (SCPI)](#bench-instruments-scpi) · [A USB device's descriptors](#a-usb-devices-descriptors) · [BLE devices](#ble-devices) · [Filesystem images](#filesystem-images) · [Flash wear](#flash-wear) · [Signed images and MCUboot's slots](#signed-images-and-mcuboots-slots) · [Device updates](#device-updates) · [Wokwi](#wokwi) · [Simulated boards](#simulated-boards) · [TrustZone's two images](#trustzones-two-images) · [Packets and bus timing](#packets-and-bus-timing) · [A CAN bus](#a-can-bus) · [DMA buffers, caches and the MPU (STM32H7)](#dma-buffers-caches-and-the-mpu-stm32h7) · [Stack depth](#stack-depth) · [A register's number as its fields](#a-registers-number-as-its-fields) · [Which interrupts and tasks share which globals](#which-interrupts-and-tasks-share-which-globals) · [RTOS tasks and queues](#rtos-tasks-and-queues) · [RTOS timeline (SystemView)](#rtos-timeline-systemview) · [Firmware images](#firmware-images) · [Kconfig (ESP-IDF)](#kconfig-esp-idf) · [STM32CubeMX projects (.ioc)](#stm32cubemx-projects-ioc) · [Devicetree](#devicetree) · [Power traces (PPK2)](#power-traces-ppk2) · [One time cursor across tabs](#one-time-cursor-across-tabs) · [Crash dumps decoded](#crash-dumps-decoded) · [Core dumps from a board](#core-dumps-from-a-board) · [Crash dumps kept in flash](#crash-dumps-kept-in-flash) · [The serial monitor](#the-serial-monitor) · [RTT, semihosting and defmt](#rtt-semihosting-and-defmt) · [SWO: ITM text, exception trace, PC sampling](#swo-itm-text-exception-trace-pc-sampling) · [An instruction trace from the chip](#an-instruction-trace-from-the-chip)
 
 ## ESP-IDF and PlatformIO
 
@@ -2098,6 +2098,177 @@ missing.
   diagram's logic analyser captured (`build/wokwi.vcd`) as waves.
 - **F5** on a board whose `debug` is `"wokwi"` debugs the simulation,
   as any board is (see the presets above).
+
+## Simulated boards
+
+A **board script** says what happens to a board while its firmware runs: a
+button pressed, a sensor's values, a modem that stops answering, a supply
+that fails. blit runs it on a simulated board, in
+[Renode](https://renode.io) or [QEMU](https://www.qemu.org), and says at
+which line the firmware did not do what was expected. The script names what
+the [devicetree](#devicetree) names, so the same one runs on another board
+or in the other simulator.
+
+```
+# modem.simscript
+board boards/plank.dts
+program build/app.elf
+
+device modem on uart4
+    "AT\r" -> "OK\r\n" after 20ms
+
+expect "modem ready" within 2s
+press sw0
+expect "button pressed"
+
+drop 4 replies from modem
+expect "modem lost"
+stick bit 3 of mode high
+expect "memory fault"
+brownout 50ms
+expect "boot"
+```
+
+**Run a board script…** (`\hhx`) lists the folder's `.simscript` files, the
+one in front first, each with the simulators it can be run in. The run is a
+task: its tab shows what the firmware printed and what was done to the
+board, with the board's own time, and a step that failed is in the Problems
+list at its line. A script is also read each time it is saved.
+
+A build pipeline runs the same thing. The exit status is 0 when the script
+passed, 1 when it did not, and 2 when it could not be run:
+
+```sh
+blit --board-sim modem.simscript
+blit --board-sim modem.simscript --with renode --with qemu --elf build/app.elf --board boards/plank.dts
+```
+
+`--elf`, `--board` (a board's `.dts`, then its overlays) and `--machine` go
+before what the script says. `--root` is the project's folder.
+`--write-board FILE.repl` writes the [Renode board](#the-renode-board) and
+runs nothing.
+
+Renode comes from
+[its releases](https://github.com/renode/renode/releases) (1.16 or later,
+its folder on the `PATH`), QEMU from its packages (`qemu-system-arm`,
+`qemu-system-riscv`; `brew install qemu`). With neither simulator named,
+blit takes the first that is installed and can do all the script asks,
+Renode before QEMU. One that is missing is named, and the other still runs.
+
+### What a script can say
+
+First, what it runs. All of these can be left out where the project says
+them:
+
+| Line | |
+|---|---|
+| `board FILE.dts OVERLAY…` | The devicetree, from the script's folder: a board's source and its overlays, a compiled `.dtb`, or a build's folder. Without it, the project's own |
+| `program FILE` | The ELF. Without it, the run configuration's, or a Zephyr build's |
+| `console UART` | The serial port `expect` listens to. Without it, the devicetree's console |
+| `machine NAME` | QEMU's machine, for a board blit does not know one for (`qemu-system-arm -M help`) |
+| `run on renode qemu` | The simulators to run it in, one after the other |
+| `device NAME on UART` | Another device on a serial port, with a rule on each line under it: `"what it hears" -> "what it answers" after 20ms` |
+
+Then what happens, one line after another:
+
+| Line | |
+|---|---|
+| `press sw0 for 80ms`, `release sw0` | A button, by its label or alias. Active low or high as its `gpios` say |
+| `set gpioc.13 high`, `set hts221.drdy-gpios low` | A level at a pin. `on` and `off` mean what the pin's flags say |
+| `set tmp108 temperature 21.5` | What a sensor measures, by the name of its model's channel. A name that is wrong is answered with those there are |
+| `set hts221 0x0f = bc 01` | Bytes in a device's registers, for one that has no model |
+| `set usart2+0x1c = 0xc0` | A word at an address, in a device's registers or in a variable |
+| `feed tmp108 temperature from warm.csv column celsius every 100ms` | A column of a file, a value at a time. For a pin, 0 is low; for a serial port, each line of a text file is sent |
+| `send uart4 "RING\r\n"` | Bytes to a serial port |
+| `wait 200ms`, `at 2s` | Time passes; the next line comes at this time |
+| `expect "ready" on uart4 within 2s` | Waits for a text, 5 seconds where no time is said. Each `expect` looks after the one before |
+| `never "HardFault"` | From here on, this text fails the script |
+| `monitor "info registers"` | A command for the simulator's own monitor, its answer shown |
+
+And the faults:
+
+| Line | |
+|---|---|
+| `drop 3 replies from modem` | The next answers of a device are lost: one of the script's own, or one on an I2C bus, which then does not acknowledge its address |
+| `unplug modem for 2s`, `plug modem` | The device is not there |
+| `stick gpioc.4 low for 1s` | A pin that stays as it is, whatever is done to it |
+| `stick bit 14 of rcc+0x04 high` | A bit that reads the same whatever is written: of a device's register, an address or a variable |
+| `free gpioc.4`, `free bit 14 of rcc+0x04`, `free all` | No longer stuck |
+| `brownout 50ms` | The supply fails for a time. RAM comes back with anything in it, flash as it was, and the chip starts again with a brown-out as its reason, where blit knows that register |
+
+A press, an unplug or a stuck pin with `for TIME` goes on beside the lines
+after it. Times are written `20us`, `250ms`, `1.5s`, `2min`. A line that
+starts with `renode:` or `qemu:` is for that simulator alone.
+
+What each simulator can do:
+
+| | Renode | QEMU |
+|---|---|---|
+| The board | Made from the devicetree | One of QEMU's own machines, the one that is this board |
+| Pins, serial ports, stuck pins, brown-outs | ✓ | ✓ |
+| Sensors | Those Renode has a model of, and registers for any other | Those QEMU has (TMP105 and LM75, TMP421, LSM303DLHC) |
+| Dropped replies on an I2C bus | ✓ | |
+| Stuck bits | Registers and memory | Memory |
+| Time | The board's own: the same each run, slower or faster than a clock | As it passes, so a run is not quite the same twice |
+
+Something the simulator cannot do is said before the run starts, at its
+line.
+
+### The Renode board
+
+**Make a Renode board from the devicetree** (`\hhR`) writes the board as
+a Renode platform, `.blit/sim/BOARD.repl`, and opens it. A board script
+does the same by itself for each run; the file is for debugging on the
+board, or to go on from: under another name, as the command writes over
+it. F5 debugs on it with this in the run configuration's `board`:
+
+```json
+"debug": { "preset": "renode", "machine": ".blit/sim/plank.repl" }
+```
+
+The processor (Cortex-M, RISC-V), its memories, interrupt controllers and
+every device that is on are placed and wired as the tree says. Clock
+controllers, power controllers and flash controllers that only have to say
+"ready" are registers that say it. A device blit has no model for is a
+stretch of registers that read as zero, and is listed. A model that an older
+Renode lacks is left out in the same way, with a note.
+
+### Describing a simulated part
+
+What stands for a device is data. A project adds its own in
+`.blit/simboard.json`, looked at before blit's:
+
+```json
+{
+  "parts": [
+    { "device": ["acme,uart"], "kind": "uart", "renode": "UART.NS16550",
+      "with": { "wideRegisters": true }, "irq": "IRQ" },
+    { "device": ["acme,clock"], "stub": {
+        "ready": ["0x00[17] = 0x00[16]"],
+        "start": { "0x00": "0x1" }, "brownout": { "0x74": "0x8" } } },
+    { "device": ["acme,thermometer"], "kind": "sensor", "renode": "Sensors.TMP108",
+      "qemu": "tmp105", "channels": { "Temperature": ["temperature", 1000] } }
+  ],
+  "machines": [ { "board": ["acme,plank"], "qemu": "mps2-an385" } ]
+}
+```
+
+- **`device`**: its `compatible`; `*` stands for anything. `chip` limits a row to boards with one of these `compatible`, `when` to a property's value.
+- **`kind`**: `processor`, `cpu lines` (an interrupt controller whose lines are the processor's own), `controller`, `uart`, `gpio`, `i2c`, `spi` or `sensor`. None for any other device.
+- **`renode`**: Renode's model, and `with` its parameters. `"clock"` is what the processor runs at, `"$PROP"` a property's value, `"&COMPATIBLE"` the name of that part of the board.
+- **`irq`**: the output that is its interrupt: `"IRQ"`, a list by the names of its interrupts, or `"numbered"` for one output each.
+- **`stub`**: registers in place of a model. They keep what is written. `ready` makes bits follow others, `start` is what they hold at power-on, and `brownout` what they hold after one.
+- **`qemu`**, **`channels`**: QEMU's device for a sensor, and for each channel its property and what a value is multiplied by.
+- **`machines`**: the QEMU machine a `board` is.
+
+blit's own, in src/editor/simmodels.cpp, are examples.
+
+### Limits
+
+- A simulated board is as good as its models. A driver that waits for something a model leaves out does not get past it: `monitor` shows where.
+- Processors other than Cortex-M and RISC-V have no Renode board. QEMU runs any it has a machine for, with `machine`.
+- Dropped replies are for I2C devices and a script's own. On SPI nothing tells an answer from none.
+- In QEMU a stuck bit stops the program for a moment at each write to its byte, so timing changes.
 
 ## TrustZone's two images
 

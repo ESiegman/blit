@@ -22,6 +22,7 @@
 
 #include "app.hpp"
 #include "benchres.hpp"
+#include "boardsim.hpp"
 #include "cmdbench.hpp"
 #include "dumpserver.hpp"
 #include "elfdiff.hpp"
@@ -191,6 +192,8 @@ int main(int argc, char** argv) {
     if (argc >= 2 && !std::strcmp(argv[1], "--bench-commands")) return blit::cmdbench_main(argc, argv);
     // A crash dump served to gdb, which starts this itself (dumpserver.hpp).
     if (argc >= 3 && !std::strcmp(argv[1], "--dump-server")) return blit::dump_server_main(argv[2], argc >= 4 ? argv[3] : "");
+    // A board script run on a simulated board, in its terminal or in CI (boardsim.hpp).
+    if (argc >= 2 && !std::strcmp(argv[1], "--board-sim")) return blit::board_sim_main(argc, argv);
     // A fetched release checked against its signature, apart from the window (appupdate.cpp).
     if (argc == 4 && !std::strcmp(argv[1], "--verify-release")) return blit::sign_verify_release(argv[2], argv[3]);
 #if !defined(_WIN32)

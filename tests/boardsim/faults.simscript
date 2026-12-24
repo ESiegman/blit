@@ -1,0 +1,39 @@
+# The faults of the board script tests: the same script for the Arm and the
+# RISC-V board, in Renode and in QEMU.
+
+device modem on modem
+    "AT\r" -> "OK\r\n" after 1ms
+
+expect "boot, memory lost"
+expect "modem ready" within 5s
+
+# The button, and its pin stuck while nobody presses it.
+press sw0
+expect "button pressed"
+release sw0
+expect "button released"
+stick sw0 low
+expect "button pressed"
+free sw0
+expect "button released"
+
+# A modem that misses three answers is lost. (One may be on its way still.)
+drop 4 replies from modem
+expect "modem lost" within 5s
+expect "modem ready" within 5s
+unplug modem
+expect "modem lost" within 5s
+plug modem
+expect "modem ready" within 5s
+
+# A bit of a variable that reads 1 whatever is written. Then the supply goes
+# for a moment, and what was in RAM with it; the bit is as broken after it.
+stick bit 3 of mode high
+expect "memory fault"
+brownout 50ms
+expect "boot, memory lost"
+expect "memory fault" within 5s
+free bit 3 of mode
+expect "memory good"
+never "memory kept"
+wait 20ms
