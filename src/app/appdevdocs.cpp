@@ -33,7 +33,10 @@ struct DevDocs {
     struct Set {
         std::string slug, name;
         std::vector<Entry> entries;  // (from its index.json, read when first asked)
-        std::shared_ptr<std::map<std::string, std::string>> pages;  // path -> HTML (db.json, read when first opened)
+        std::map<std::string, std::pair<u64, u64>> pages;  // each page's place in db.json (looked through when one is first opened)
+        std::string stamp;    // (the db.json they are places in: doc_file_stamp)
+        bool looking = false;  // (it is being looked through, for the page wanted:)
+        std::string want, want_title;
         bool read = false;
     };
     std::map<std::string, Set> sets;  // (by slug: those downloaded)
@@ -158,7 +161,9 @@ DevDocsFeature::~DevDocsFeature() {
         if (f->th.joinable()) f->th.join();
 }
 
-bool DevDocsFeature::busy() const { return sets_ && !sets_->fetches.empty(); }
+bool DevDocsFeature::busy() const {
+    return sets_ && (!sets_->fetches.empty() || std::ranges::any_of(sets_->sets, [](const auto& s) { return s.second.looking; }));
+}
 
 // "Download a DevDocs set…": DevDocs' list of sets, one chosen fetched.
 void DevDocsFeature::choose() {
@@ -235,26 +240,54 @@ void DevDocsFeature::done() {
     }
 }
 
-// A set's page by its path ("container/vector#x"): its HTML from the set's db.json, read.
+// A set's page by its path ("container/vector#x"): its HTML from the set's
+// db.json, which may be hundreds of MB: only where each page is in it is
+// kept, found on a worker, and the page's own bytes read.
 bool DevDocsFeature::open(const std::string& slug, const std::string& path, const std::string& title) {
     DevDocs& dd = sets();
     const auto it = dd.sets.find(slug);
     if (it == dd.sets.end()) return false;
     DevDocs::Set& s = it->second;
-    if (!s.pages) {
-        std::string text;
-        json::Doc doc;
-        if (!fs_read(devdocs_dir() + "/" + slug + "/db.json", &text, 512u << 20) || !doc.parse(text)) return status_.notify("DevDocs' " + s.name + " cannot be read", 1), true;
-        auto pages = std::make_shared<std::map<std::string, std::string>>();
-        for (const json::Value p : doc.root()) pages->emplace(std::string(p.key()), std::string(p.str()));
-        s.pages = std::move(pages);
-    }
-    const std::string page = path.substr(0, path.find('#'));
-    const auto p = s.pages->find(page);
-    if (p == s.pages->end()) return status_.notify("No page " + page + " in DevDocs' " + s.name, 1), true;
-    const HtmlDoc h = html_read(p->second, "devdocs://" + slug + "/" + path);
-    panels_.open_page(title.empty() ? (h.title.empty() ? page : h.title) : title, h.markdown, "devdocs://" + slug + "/" + path);
+    const std::string file = devdocs_dir() + "/" + slug + "/db.json";
+    if (!s.looking && !s.stamp.empty() && s.stamp == doc_file_stamp(file)) return show(slug, path, title), true;
+    s.want = path, s.want_title = title;
+    if (s.looking) return true;  // (this page then, in place of the one asked for before)
+    s.looking = true;
+    const std::string said = "Reading DevDocs' " + s.name + "\xE2\x80\xA6";
+    status_.notify(said);
+    tasks_.job([this, slug, file, said](std::stop_token) -> std::function<void()> {
+        auto pages = std::make_shared<std::map<std::string, std::pair<u64, u64>>>();
+        std::string text, stamp = doc_file_stamp(file);
+        std::vector<DevDocsPage> found;
+        if (!fs_read(file, &text, 512u << 20) || !devdocs_pages(text, &found)) stamp.clear();
+        for (DevDocsPage& p : found) pages->emplace(std::move(p.path), std::pair{p.at, p.len});
+        return [this, slug, said, pages, stamp] {
+            status_.unnotify(said);
+            const auto at = sets().sets.find(slug);
+            if (at == sets().sets.end() || !at->second.looking) return;  // (downloaded again meanwhile)
+            DevDocs::Set& now = at->second;
+            now.looking = false;
+            now.stamp = stamp;
+            if (stamp.empty()) return status_.notify("DevDocs' " + now.name + " cannot be read", 1);
+            now.pages = std::move(*pages);
+            show(slug, now.want, now.want_title);
+        };
+    });
     return true;
+}
+
+// A page of a set whose pages' places are known.
+void DevDocsFeature::show(const std::string& slug, const std::string& path, const std::string& title) {
+    const DevDocs::Set& s = sets().sets.at(slug);
+    const std::string page = path.substr(0, path.find('#'));
+    const auto p = s.pages.find(page);
+    if (p == s.pages.end()) return status_.notify("No page " + page + " in DevDocs' " + s.name, 1);
+    std::string html, why;
+    json::Doc doc;
+    if (!fs_read_range(devdocs_dir() + "/" + slug + "/db.json", p->second.first, p->second.second, 512u << 20, &html, &why, {}) || !doc.parse("[" + html + "]"))
+        return status_.notify("DevDocs' " + s.name + " cannot be read" + (why.empty() ? "" : ": " + why), 1);
+    const HtmlDoc h = html_read(std::string(doc.root().at(0).str()), "devdocs://" + slug + "/" + path);
+    panels_.open_page(title.empty() ? (h.title.empty() ? page : h.title) : title, h.markdown, "devdocs://" + slug + "/" + path);
 }
 
 // K's lookup in the sets of a language ("cpp", "c"): the name (with its

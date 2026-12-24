@@ -976,8 +976,8 @@ void NotebookFeature::value_shown(Doc& d, const std::string& json_line) {
         const u64 grid = static_cast<u64>(v["grid"].integer());
         Kernel::Ask ask = d.nb->kernel->asker();
         views_.open_table("Value: " + expr + " (" + std::to_string(rows) + (rows == 1 ? " row)" : " rows)"),
-                          [ask, grid, cols, rows](std::stop_token, std::function<void()> told, std::string*) -> std::unique_ptr<TableSource> {
-                              return std::make_unique<KernelTable>(ask, grid, cols, rows, std::move(told));
+                          [ask, grid, cols, rows](std::stop_token stop, std::function<void()> told, std::string*) -> std::unique_ptr<TableSource> {
+                              return std::make_unique<KernelTable>(ask, grid, cols, rows, std::move(told), stop);
                           },
                           {});
         return;
@@ -1176,12 +1176,13 @@ bool NotebookFeature::start(Doc& d) {
     std::string err;
     jupyter_read(d);
     std::string exports = project_env_exports(project_env(folder, 0).vars);
-    if (!nb.jupyter.empty())  // (a Jupyter kernel's: the helper a bridge to it)
-        exports += "export BLIT_JUPYTER=" + sh_word(nb.jupyter) + "; " + (nb.jupyter_kernel.empty() ? std::string() : "export BLIT_JUPYTER_KERNEL=" + sh_word(nb.jupyter_kernel) + "; ");
+    if (!nb.jupyter.empty())  // (a Jupyter kernel's: the helper a bridge to it; to which is told it, not put in the command line, as a server's URL holds its token)
+        exports += "export BLIT_JUPYTER=-; " + (nb.jupyter_kernel.empty() ? std::string() : "export BLIT_JUPYTER_KERNEL=" + sh_word(nb.jupyter_kernel) + "; ");
     if (!k->start(py ? py->command : std::string("python3"), dir, folder, kernel_wake, &err, exports, workspace_.config().python_kernel_wrap)) {
         status_.notify("The kernel could not start: " + err, 2);
         return false;
     }
+    if (!nb.jupyter.empty()) k->jupyter(nb.jupyter);
     nb.kernel = std::move(k);
     nb.lost.clear();
     nb.ipython = false;

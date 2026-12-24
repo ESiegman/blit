@@ -520,6 +520,20 @@ def test_pictures_as_data(t):
     t.check(".npy, uint16 grey (one channel: viridis)", got[:1] + [re.sub(r"  rgba .*", "", got[1]) if len(got) > 1 else ""],
             [tex_want("npy <u2 (%d, %d)" % (TH, TW), 1, grey, [])[0], "tex at 36,22   36022"])
 
+    # Sizes no file of theirs could hold: said, at once, and no memory taken for them.
+    for name, shape in (("huge", "(4611686018427387904, 4, 4)"), ("big", "(60000, 60000, 4)")):
+        npy(os.path.join(d, name + ".npy"), "<f4", shape, bytes(64))
+    with open(os.path.join(d, "big.hdr"), "wb") as f:
+        f.write(b"#?RADIANCE\nFORMAT=32-bit_rle_rgbe\n\n-Y 60000 +X 60000\n" + bytes(64))
+    with open(os.path.join(d, "big.pfm"), "wb") as f:
+        f.write(b"PF\n60000 60000\n-1.0\n" + bytes(64))
+    big_png = lambda k, b: struct.pack(">I", len(b)) + k + b + struct.pack(">I", zlib.crc32(k + b))
+    with open(os.path.join(d, "big.png"), "wb") as f:
+        f.write(b"\x89PNG\r\n\x1a\n" + big_png(b"IHDR", struct.pack(">IIBBBBB", 60000, 60000, 16, 6, 0, 0, 0)) + big_png(b"IDAT", zlib.compress(bytes(64))) + big_png(b"IEND", b""))
+    for name in ("huge.npy", "big.npy", "big.hdr", "big.pfm", "big.png"):
+        got = texdump(t, os.path.join(d, name), [])
+        t.check(name + " with 64 bytes: not opened as a picture", any("60000" in l and "ready" in l for l in got), False)
+
     # Radiance HDR: RGBE, flat lines and run-length ones (the reader's two kinds).
     def rgbe(r, g, b):
         v = max(r, g, b)

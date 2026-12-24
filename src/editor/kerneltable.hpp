@@ -9,10 +9,11 @@
 //
 // As RemoteTable does (remotetable.hpp): drawing asks for a row and is
 // never held up (a row not here yet is empty until its block comes, and
-// `told` is called for the tab to be drawn again); cell() waits for its
-// row; reorder, find_there and stats_there wait for the kernel (on the
-// table's worker). A cell running in the kernel holds them up until it
-// is done; the kernel ending, they fail, said.
+// `told` is called for the tab to be drawn again); row_waited, reorder,
+// find_there and stats_there wait for the kernel (on the table's worker).
+// A cell running in the kernel holds them up until it is done, or until
+// they are stopped; the kernel ending, they fail, said. Letting go of the
+// table waits for nothing.
 #include <condition_variable>
 #include <deque>
 #include <functional>
@@ -31,7 +32,7 @@ class KernelTable final : public TableSource {
 public:
     // The frame the kernel keeps as `grid`, with its columns (name, and
     // "int", "float" or "text") and rows, as its answer said.
-    KernelTable(Kernel::Ask ask, u64 grid, std::vector<TableColumn> cols, u64 rows, std::function<void()> told);
+    KernelTable(Kernel::Ask ask, u64 grid, std::vector<TableColumn> cols, u64 rows, std::function<void()> told, const std::stop_token& stop);
     ~KernelTable() override;  // let go of there
 
     const std::vector<TableColumn>& columns() const override { return cols_; }
@@ -41,11 +42,13 @@ public:
     std::string kind() const override { return "kernel"; }
 
     bool orders_itself() const override { return true; }
-    bool reorder(const std::vector<TableFilter>& filters, i64 col, bool asc, i64 keep, i64* kept, std::string* why) override;
+    bool here(u64 r) const override;
+    bool row_waited(u64 r, std::vector<std::string>& out, const std::stop_token& stop) const override;
+    bool reorder(const std::vector<TableFilter>& filters, i64 col, bool asc, i64 keep, i64* kept, std::string* why, const std::stop_token& stop) override;
     u64 number(u64 r) const override;
     u64 total() const override { return total_; }
-    i64 find_there(u64 from, std::string_view needle, i64 col, bool forward) const override;
-    TableStats stats_there(u32 col) const override;
+    i64 find_there(u64 from, std::string_view needle, i64 col, bool forward, const std::stop_token& stop) const override;
+    TableStats stats_there(u32 col, const std::stop_token& stop) const override;
     bool fetching() const override;
 
 private:
@@ -57,7 +60,7 @@ private:
         std::vector<u64> numbers;
         u64 used = 0;
     };
-    bool fetch(u64 block, u64 gen, Block* out) const;
+    bool fetch(u64 block, u64 gen, Block* out, const std::stop_token& stop) const;
     const Block* have(u64 block) const;   // (mu_ held)
     void keep(u64 block, Block b) const;  // (mu_ held)
     void fetch_loop(std::stop_token stop);
@@ -74,6 +77,7 @@ private:
     mutable u64 used_ = 0;
     mutable bool busy_ = false;
     u64 rows_ = 0;
+    std::mutex order_mu_;  // (one reorder at a time, each sent after the one before was answered or let go of)
     u64 gen_ = 0;
     std::jthread fetcher_;
 };

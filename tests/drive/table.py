@@ -68,6 +68,37 @@ def test_sorting(t):
     t.check("s: up (numbers as numbers, the empty one last), down, then the file's order; the cursor kept on its row", got, want)
 
 
+def test_quotes_within_a_field(t):
+    """A quote that does not start its field is one of its characters (an inch mark): the rows after it are their own."""
+    want = "3 rows 2 cols %s | cursor 1,1 | cols size%s partT | rows 1:3.5\",disk 2:19\" rack,bolt 3:4,nut"
+    for name, sep in (("inch.csv", ","), ("inch.tsv", "\t")):
+        p = setup(t, "size%spart\n3.5\"%sdisk\n19\" rack%sbolt\n4%snut\n" % ((sep,) * 4), name)
+        t.check(name, run(t, "tablewait;frame;tabledump", p), name + " " + want % ("','" if sep == "," else "tab", "T"))
+
+
+def test_no_columns(t):
+    """An empty file: every key is safe, and those that need a column say so."""
+    p = setup(t, "", "none.csv")
+    keys = ("h", "l", "j", "k", "Home", "End", "f", "p", "s", "i", "y", "shift+y", "shift+i", "Return", "ctrl+v", "-", "/", "Escape", "shift+g", "0", "shift+4", "n")
+    got = run(t, "tablewait;frame;" + ";".join("key:%s;frame" % k for k in keys) + ";tabledump", p)
+    t.check("no columns: still running", got.split(" ;; ")[-1].split(" | ")[0].startswith("none.csv 0 rows 0 cols"), True)
+    got = run(t, "tablewait;frame;key:p;frame;tabledump", p)
+    t.check("and said", got.split(" | ")[-1], "The table has no columns")
+
+
+def test_truncated_while_open(t):
+    """A file cut short by another program while its table is on show: its rows read empty, or the table is read again; blit goes on."""
+    p = setup(t, "n,word\n" + "".join("%d,%s\n" % (i, "w" * 40) for i in range(60_000)), "cut.csv")
+    b = t.blit(p, size="1400x700")
+    try:
+        b._send({"script": "tablewait;frame"})
+        os.truncate(p, 0)
+        a = b._send({"script": "key:shift+g;frame;key:g;key:g;frame;key:s;tablewait;frame;key:/;text:9;key:Return;tablewait;frame;tabledump"})
+        t.check("still there", "error" not in a and any(l.startswith("cut.csv ") for l in a.get("log", []) + a.get("out", [])), True)
+    finally:
+        b.close()
+
+
 def test_filtering(t):
     p = setup(t)
     rows = lambda got: " ;; ".join(l.split(" | rows ")[1] if " | rows " in l else l for l in got.split(" ;; "))
@@ -240,6 +271,20 @@ def test_plot(t):
     t.check("p again, or Escape: no plot", got, "no plot ;; no plot")
 
 
+def test_plot_changes(t):
+    """What is plotted changes while a plot is on show: columns fewer than before, none that can be plotted, no row left."""
+    p = setup(t, NUMBERS, "n.csv")
+    got = run(t, "tablewait;key:ctrl+v;key:l;key:l;key:shift+G;key:p;frame;tablewait;frame;key:Escape;key:g;key:g;key:0;key:l;key:p;frame;tablewait;frame;key:j;frame;tabledump:plot", p)
+    t.check("two series, then one: the cursor's is the one there is", plot(got).split(" ;; ")[-1], "plot line | x row 0.5..5.5 | y ms 5..45 | points 5 marks 5 | cursor row 2 · ms 30")
+    people = t.write("people.csv", PEOPLE)
+    got = run(t, "tablewait;key:l;key:p;frame;tablewait;frame;key:l;key:ctrl+v;key:l;key:p;frame;tabledump:plot;tabledump;frame;key:h;key:j;frame", people)
+    t.check("text columns: the plot before is gone, and why is said", [got.split(" ;; ")[0], got.split(" | ")[-1].split(" ;; ")[-1]], ["no plot", "Nothing to plot: no column of numbers after the first"])
+    got = run(t, "tablewait;key:l;key:p;frame;tablewait;frame;key:f;text:> 1000;key:Return;tablewait;frame;tablewait;frame;key:j;key:k;frame;tabledump", p)
+    t.check("no row left: nothing at the cursor", " (0 shown) " in got, True)
+    got = run(t, "tablewait;key:shift+4;key:p;frame;tablewait;frame;key:f;text:== none;key:Return;tablewait;frame;tablewait;frame;key:j;key:k;frame;tabledump", p)
+    t.check("nor of a text column's count", " (0 shown) " in got, True)
+
+
 def test_plot_more(t):
     p = setup(t, SCATTER, "s.csv")
     got = run(t, "tablewait;key:ctrl+v;key:l;key:shift+G;key:p;frame;tablewait;tabledump:plot", p)
@@ -373,6 +418,13 @@ def test_read_there(t):
     t.check("a row far down: its block fetched as it is shown (each row's cells there); a cell copied",
             [first.split(" | ")[0], first.split(" | ")[1], all(re.fullmatch(r"(\d+):\1,\d+", x) and int(x.split(",")[1]) == 2 * int(x.split(":")[0]) for x in shown), got.split(" ;; ")[-1]],
             ["big.csv 100000 rows 2 cols ','", "cursor 100000,1", True, "copied: 100000"])
+    # What needs rows that are not here yet waits for them (they are never copied or plotted as empty ones).
+    got = run(t, w + "key:ctrl+v;key:l;key:shift+G;key:y;tablewait;tabledump:clip", there + "big.csv")
+    copied = got.split("copied: ")[-1]
+    rows = re.findall(r"(\d+)\\t(\d+)", copied)
+    t.check("rows not here, copied: each read first", [len(rows), rows[:1], rows[-1:], all(int(y) == 2 * int(x) for x, y in rows)], [100_000, [("1", "2")], [("100000", "200000")], True])
+    got = run(t, w + "key:l;key:p;frame;tablewait;frame;tablewait;tabledump:plot", there + "big.csv")
+    t.check("plotted: each row read first", re.search(r"y b (\S+)\.\.(\S+) \| points (\d+)", got).group(3) if " y b " in got else got, "100000")
 
 
 def tfrecord(data):

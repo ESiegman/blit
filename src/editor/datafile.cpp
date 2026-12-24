@@ -112,6 +112,11 @@ bool npy_header(std::string_view b, NpyHeader* out, std::string* why, bool whole
         default: return *why = "an array of " + h.descr + " (Python objects, dates or another type that is not read)", false;
     }
     h.data_at = at + hlen;
+    // (A size of 0 aside, which makes the array empty whatever the others
+    // are: its strides are still products of them.)
+    u64 most = h.size;
+    for (const u64 d : h.shape)
+        if (d && __builtin_mul_overflow(most, d, &most)) return *why = "an array of shape " + h.shape_text() + ": more than a file can hold", false;
     const u64 n = h.count();
     if (whole && n && (b.size() - h.data_at) / h.size < n) return *why = "the .npy is cut short", false;
     *out = std::move(h);
@@ -143,8 +148,9 @@ std::unique_ptr<NpyTable> NpyTable::open(std::shared_ptr<const std::string> byte
         // (its leading axes' index, from the slice's place among them, last axis fastest)
         const u64 pages = t->pages();
         t->page_ = std::min(page, pages ? pages - 1 : 0);
+        if (!pages) t->rows_ = 0;  // (a leading axis of 0: no slice, so no rows)
         u64 rest = t->page_;
-        for (size_t k = nd - 2; k-- > 0;) {
+        for (size_t k = nd - 2; pages && k-- > 0;) {
             t->base_ += (rest % s[k]) * t->strides_[k];
             rest /= s[k];
         }
@@ -167,6 +173,7 @@ u64 NpyTable::pages() const {
 
 std::string NpyTable::page_name() const {
     if (h_.shape.size() <= 2) return {};
+    if (!pages()) return "no slice of " + h_.shape_text();
     std::vector<u64> idx(h_.shape.size() - 2);
     u64 rest = page_;
     for (size_t k = idx.size(); k-- > 0;) {
@@ -702,6 +709,7 @@ elif op in ("h5list", "h5read", "h5npy"):  # (a MAT-file of MATLAB 7.3)
     if nd < 2:
         print("blit-pages 1"); print("blit-total 1"); w.writerow(["value"]); w.writerow([mvalue(np.asarray(ds[()]).ravel()[0], c)]); sys.exit(0)
     # (MATLAB's rows are HDF5's last dimension, its columns the one before; its pages the ones before that.)
+    if 0 in shape[:-2]: print("blit-pages 1"); print("blit-total 0"); w.writerow(["value"]); sys.exit(0)  # (no page of it)
     pages = 1
     for s_ in shape[:-2]: pages *= s_
     page = min(page, max(pages - 1, 0))

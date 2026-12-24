@@ -18,6 +18,7 @@
 // killed leaves none behind.
 #include <functional>
 #include <memory>
+#include <stop_token>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -52,6 +53,10 @@ public:
     // `wrap`: words the Python is run under, blit.opt.python.kernel_wrap: srun, apptainer exec IMG.)
     bool start(const std::string& python, const std::string& dir, const std::string& notebook_dir, std::function<void()> notify, std::string* err,
                const std::string& exports = {}, const std::vector<std::string>& wrap = {});
+    // What a bridge to a Jupyter kernel is to (a kernelspec's name, a
+    // server's URL with its token): said first, to a helper started with
+    // BLIT_JUPYTER=- in `exports`.
+    void jupyter(std::string_view what);
     // A cell's code run, once those before it have (blit's name for it: `cell`).
     void run(u64 cell, std::string_view code, u32 columns = 0, bool reload = false);  // (reload: its folder's modules changed since, imported again first)
     // An expression's value, once the cells before it have run, written as a
@@ -88,11 +93,13 @@ public:
 
     // A question whose answer goes to whoever asked, not to poll(): from
     // any thread, waiting for it (`ms` at most; false then, or when the
-    // kernel has ended or ends meanwhile). `fields` are the request's JSON
+    // kernel has ended or ends meanwhile, or once a stop is asked for: a
+    // cell running holds the answer up; 0: sent, its answer no one's).
+    // `fields` are the request's JSON
     // members without its id ("\"op\":\"table_rows\",\"of\":3"); the
     // answer is the helper's line. Held by what asks (a kernel's table,
     // kerneltable.hpp), it outlives the Kernel.
-    using Ask = std::function<bool(const std::string& fields, std::string* answer, int ms)>;
+    using Ask = std::function<bool(const std::string& fields, std::string* answer, int ms, const std::stop_token& stop)>;
     Ask asker() const;
 
     struct Link;  // (kernel.cpp: its process and pipes, and the thread reading it)

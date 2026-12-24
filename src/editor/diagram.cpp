@@ -1081,6 +1081,24 @@ std::vector<RasterPoint> diagram_sample(const RasterPath& p, int n) {
 
 // ---------------------------------------------------------------- the kinds
 
+std::shared_ptr<const void> DiagramKept::find(const std::string& key) const {
+    std::lock_guard lock(mu_);
+    for (const auto& [k, laid] : laid_)
+        if (k == key) return ++found_, laid;
+    return nullptr;
+}
+
+void DiagramKept::keep(std::string key, std::shared_ptr<const void> laid) {
+    std::lock_guard lock(mu_);
+    if (laid_.size() >= kMost) laid_.erase(laid_.begin());
+    laid_.emplace_back(std::move(key), std::move(laid));
+}
+
+u32 DiagramKept::found() const {
+    std::lock_guard lock(mu_);
+    return found_;
+}
+
 u8 diagram_make(std::string_view source, const DiagramStyle& style, Drawing* out, std::string* err, DiagramGeometry* geo) {
     *out = Drawing{};
     if (wavedrom_source(source)) return wavedrom_layout(source, style, out, err, geo) ? kDiagramDrawn : kDiagramError;

@@ -1218,3 +1218,82 @@ def test_a_jupyter_kernel(t):
     finally:
         os.killpg(server.pid, signal.SIGTERM)
         server.wait()
+
+
+def test_a_jupyter_servers_token(t):
+    # A Jupyter server's token stays out of every command line (which other
+    # users' programs can read): it is sent to the server alone, also as the
+    # kernel is shut down there. (A stand-in for the server: it starts a
+    # kernel and closes the websocket.)
+    import http.server
+    import threading
+    setup(t)
+    p = plain(t)
+    nbpath = p + "/r.ipynb"
+    token, asked, lines = "sesame-of-the-test", [], []
+
+    class Server(http.server.BaseHTTPRequestHandler):
+        def log_message(self, *a):
+            pass
+
+        def answer(self, code, obj=None):
+            asked.append((self.command, self.path.split("?")[0], self.headers.get("Authorization")))
+            body = b"" if obj is None else json.dumps(obj).encode()
+            self.send_response(code)
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+
+        def do_GET(self):
+            if self.path.startswith("/api/kernelspecs"):
+                return self.answer(200, {"default": "python3", "kernelspecs": {}})
+            # (Both helpers run by now: this one's, and the one that shuts the kernel down after it.)
+            lines.append(subprocess.run(["ps", "-axww", "-o", "args="], capture_output=True, text=True).stdout)
+            self.answer(503)
+
+        def do_POST(self):
+            self.rfile.read(int(self.headers.get("Content-Length") or 0))
+            self.answer(201, {"id": "k1"})
+
+        def do_DELETE(self):
+            self.answer(204)
+
+    server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Server)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    try:
+        os.makedirs(t.path("cache"), exist_ok=True)
+        with open(t.path("cache", "notebook-kernels.json"), "w") as f:
+            json.dump({os.path.realpath(nbpath): {"jupyter": "http://127.0.0.1:%d/?token=%s" % (server.server_address[1], token), "kernel": ""}}, f)
+        once(t, "open:%s;mdwait;command:Run all the cells;nbwait;frame" % nbpath)
+        for _ in range(100):
+            if any(a[0] == "DELETE" for a in asked):
+                break
+            time.sleep(0.1)
+    finally:
+        server.shutdown()
+    want = "token " + token
+    t.check("what the server was asked, each time with its token", asked,
+            [("GET", "/api/kernelspecs", want), ("POST", "/api/kernels", want), ("GET", "/api/kernels/k1/channels", want), ("DELETE", "/api/kernels/k1", want)])
+    t.check("no command line had it", [len(lines), "127.0.0.1" in lines[0] if lines else False, token in "".join(lines)], [1, True, False])
+
+
+def test_values_files_are_ones_own(t):
+    # A value shown as a table goes through a file of blit's own folder, which
+    # nobody else can enter.
+    import stat
+    setup(t)
+    plain(t)
+    path = t.path("plain", "cols.ipynb")
+    write_json(path, {"cells": [{"cell_type": "code", "execution_count": None, "metadata": {}, "outputs": [],
+                                 "source": src("cols = [[1, 'x'], [2, 'y']]\nend = 1")}],
+                      "metadata": {"language_info": {"name": "python"}}, "nbformat": 4, "nbformat_minor": 5})
+    b = t.blit(path, size=SIZE)
+    try:
+        a = b._send({"script": "open:%s;mdwait;vim:2G;key:shift+Return;nbwait;vim:2G0;command:Show the value at the cursor;nbwait;tablewait;frame;tabledump" % path})
+        out = [re.sub(r"blit-value-[0-9]+-", "blit-value-PID-", l) for l in rs(a.get("log", []) + a.get("out", [])) if l.startswith("blit-value-")]
+        t.check("the value", "blit-value-PID-1.csv 2 rows 2 cols" in (out[-1] if out else ""), True)
+        tmp = t.env.get("TMPDIR") or os.environ.get("TMPDIR") or "/tmp"
+        found = [os.path.join(d, f) for d, _, fs in os.walk(tmp) for f in fs if re.match(r"blit-value-\d+-1\.csv$", f)]
+        t.check("its folder: this user's alone", sorted({(oct(stat.S_IMODE(os.stat(os.path.dirname(f)).st_mode)), os.path.realpath(os.path.dirname(f)) != os.path.realpath(tmp)) for f in found}), [("0o700", True)])
+    finally:
+        b.close()

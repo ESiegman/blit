@@ -832,6 +832,11 @@ if(BLIT_DEV)
   target_link_libraries(blit_timingcheck_test PRIVATE blit_core blit_view blit_syntax)
   add_test(NAME timingcheck COMMAND blit_timingcheck_test)
 
+  # A kernel's table while the kernel is busy: nothing drawn or let go of waits for it (tests/kerneltable_test.cpp).
+  add_executable(blit_kerneltable_test tests/kerneltable_test.cpp src/editor/kerneltable.cpp)
+  target_link_libraries(blit_kerneltable_test PRIVATE blit_core)
+  add_test(NAME kerneltable COMMAND blit_kerneltable_test)
+
   # A diagram tab's picture: a page's diagram with its words, its nodes placed and lit (tests/diagramtab_test.cpp).
   add_executable(blit_diagramtab_test tests/diagramtab_test.cpp src/editor/diagramtab.cpp src/editor/chart.cpp src/editor/numbuf.cpp src/editor/raster.cpp src/editor/diagram.cpp src/editor/flowchart.cpp src/editor/classdiagram.cpp src/editor/sequence.cpp src/editor/pie.cpp src/editor/gantt.cpp src/editor/mindmap.cpp src/editor/wavedrom.cpp src/editor/timingcheck.cpp ${BLIT_DIAGRAM_LANGUAGES} src/editor/markdown.cpp src/editor/look.cpp)
   target_link_libraries(blit_diagramtab_test PRIVATE blit_core blit_view blit_syntax)

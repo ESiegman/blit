@@ -8,14 +8,21 @@
 #include "tabletabs.hpp"
 
 #include <algorithm>
+#include <atomic>
+#include <chrono>
 #include <cmath>
+#include <condition_variable>
 #include <cstdint>
 #include <cstdlib>
 #include <cstring>
+#include <functional>
+#include <map>
 #include <mutex>
 #include <optional>
+#include <stop_token>
 #include <thread>
 #include <unordered_map>
+#include <utility>
 
 #include "arraytable.hpp"
 #include "chunkadvice.hpp"
@@ -60,6 +67,7 @@ constexpr u64 kEngineRowsMost = 1'000'000;  // (rows an engine hands over, at mo
 constexpr u64 kPartOrderMost = 100'000'000;  // (rows read a part at a time that are sorted or filtered, at most)
 constexpr u64 kPartPlotMost = 2'000'000;     // (and plotted)
 constexpr u64 kPartCopyMost = 5'000'000;     // (and cells copied)
+constexpr const char* kRowsNotHere = "The rows could not be read: what has them did not answer";
 constexpr u32 kWidthMost = 32, kWidthLeast = 3, kFullMost = 160;
 constexpr u32 kGap = 2;                   // (cells between columns)
 constexpr u32 kInfoCols = 38;             // (the column's figures, at the right)
@@ -186,12 +194,14 @@ void plot_make(PlotJob& j, std::stop_token stop, Chart& c, std::vector<u32>& row
         for (u64 r = j.r0; r <= j.r1; ++r) rows.push_back(static_cast<u32>(r));
     else rows = std::move(j.rows);
     std::vector<std::string> cells;
+    const bool there = j.src->orders_itself();
     const TableColumn& ycol = j.cols[j.ys[0]];
     if (j.counts) {  // a text column: how many rows hold each of its commonest values
         std::unordered_map<std::string, u64> n;
         for (size_t i = 0; i < rows.size(); ++i) {
             if ((i & 0xffff) == 0 && stop.stop_requested()) return;
-            std::string v(trimmed(j.src->cell(rows[i], j.ys[0])));
+            if (there && !j.src->row_waited(rows[i], cells, stop)) return void(*why = kRowsNotHere);
+            std::string v(trimmed(!there ? j.src->cell(rows[i], j.ys[0]) : j.ys[0] < cells.size() ? cells[j.ys[0]] : std::string()));
             ++n[v.empty() ? std::string("(empty)") : std::move(v)];
         }
         std::vector<std::pair<std::string, u64>> top(n.begin(), n.end());
@@ -221,7 +231,7 @@ void plot_make(PlotJob& j, std::stop_token stop, Chart& c, std::vector<u32>& row
         double v = 0;
         for (size_t i = 0; i < rows.size(); ++i) {
             if ((i & 0xffff) == 0 && stop.stop_requested()) return;
-            j.src->row(rows[i], cells);
+            if (!j.src->row_waited(rows[i], cells, stop)) return void(*why = kRowsNotHere);
             if (j.x < 0) xs.push_back(static_cast<double>(j.first_place + i));
             else if (names) {
                 xs.push_back(static_cast<double>(i));
@@ -252,6 +262,7 @@ void plot_make(PlotJob& j, std::stop_token stop, Chart& c, std::vector<u32>& row
 struct TableDone {
     enum Kind : u8 { kNone, kRead, kOrder, kFound, kStats, kPlot, kCompute, kRoof, kMem, kCopied, kTrouble } kind = kNone;
     u64 gen = 0;  // (the job's: an older one's result is dropped)
+    u64 run = 0;  // (its thread's)
     std::shared_ptr<TableSource> src;
     std::string why;
     std::vector<u32> order;
@@ -299,20 +310,80 @@ struct TableShared {
     std::vector<TableDone> done;
     double progress = 0;   // (reading: how far)
     u64 fetched = 0;       // (another machine's: bytes come)
-    bool working = false;  // (a job under way)
-    bool plotting = false;  // (a plot being drawn)
-    bool computing = false;  // (a kernel's values being read)
-    bool away = false;       // (a picture or a page being made)
     std::string python;      // (a data file's engine's Python, once found: data_open)
+};
+
+// Every view's threads that still run, those let go of too: blit's end stops
+// them and waits a moment, for what they started (a Python, say) to be
+// stopped as well.
+struct LetGo {
+    std::mutex mu;
+    std::condition_variable cv;
+    u64 last = 0;
+    std::map<u64, std::stop_source> running;
+};
+std::shared_ptr<LetGo> let_go() {
+    static const std::shared_ptr<LetGo> all = std::make_shared<LetGo>();
+    return all;
+}
+
+// One of a view's threads. It is never waited for: stopped (or another
+// started in its place), it is asked to stop and let go of, as what it
+// waits for, a kernel running a cell or a query on another machine, may
+// take minutes, and the window waits with whoever joins it. So what it
+// runs has everything it uses by share or by value, nothing of the view's.
+class TableThread {
+public:
+    ~TableThread() { stop(); }
+    bool running() const { return on_ && on_->load(std::memory_order_acquire); }
+    // Which of its runs is the latest: what an older one made is dropped (0: none since the last was stopped).
+    u64 run() const { return on_ ? run_ : 0; }
+    void stop() {
+        thread_.request_stop();
+        if (thread_.joinable()) thread_.detach();
+        on_.reset();
+    }
+    // What fn makes, handed to the view through `sh`, unless it was stopped.
+    void start(const std::shared_ptr<TableShared>& sh, std::function<void(std::stop_token, TableDone&)> fn) {
+        stop();
+        on_ = std::make_shared<std::atomic<bool>>(true);
+        const std::shared_ptr<LetGo> all = let_go();
+        std::lock_guard started(all->mu);
+        const u64 id = ++all->last;
+        thread_ = std::jthread([sh = std::shared_ptr<TableShared>(sh), on = on_, run = ++run_, all, id, fn = std::move(fn)](std::stop_token stop) mutable {
+            TableDone d;
+            d.run = run;
+            fn(stop, d);
+            fn = {};
+            {
+                std::lock_guard lock(sh->mu);
+                if (!stop.stop_requested()) sh->done.push_back(std::move(d));
+                on->store(false, std::memory_order_release);
+            }
+            post_wake(Wake::kTable);
+            sh.reset();
+            std::lock_guard lock(all->mu);
+            all->running.erase(id);
+            all->cv.notify_all();
+        });
+        all->running.emplace(id, thread_.get_stop_source());
+    }
+
+private:
+    std::jthread thread_;
+    std::shared_ptr<std::atomic<bool>> on_;
+    u64 run_ = 0;
 };
 
 struct TableView {
     u64 doc = 0;
     std::string path, name;
     std::shared_ptr<TableShared> sh = std::make_shared<TableShared>();
-    std::jthread reader, worker;
+    TableThread reader, worker;
     u64 job_gen = 0;
     std::string job_what;  // ("sorting", "filtering", "finding", "counting": said on the bottom row)
+    bool ordering = false;        // (the worker is putting the rows in order, or filtering them:
+    std::function<void()> after;  // what was asked of them meanwhile is done once it has)
 
     std::shared_ptr<TableSource> src;  // (shared with the worker)
     bool reading = true;
@@ -348,7 +419,7 @@ struct TableView {
     // array's slice is read a part at a time (ArrayTable).
     std::shared_ptr<ArrayStore> store;
     bool stored = false;    // r: its numbers as they are kept, not scaled
-    std::jthread pictured;  // (a dataset being written out to be shown as a picture, or an array measured)
+    TableThread pictured;  // (a dataset being written out to be shown as a picture, or an array measured)
     std::string pending_sql;  // (a query buffer's statement and its answer, come before the database was read)
     std::shared_ptr<TableSource> pending_rows;
     bool pending_cut = false;
@@ -389,11 +460,11 @@ struct TableView {
     // (compute.hpp) in place of its list of tables (Backspace: that list).
     std::unique_ptr<ComputeView> compute;
     bool compute_on = false;
-    std::jthread values;  // (a kernel's values being read)
+    TableThread values;  // (a kernel's values being read)
     TextBox desc_box;
     // Its roofline's picture (block 4), drawn on its own thread for a key
     // (its size, the theme, the data type and level), as a plot is.
-    std::jthread roofer;
+    TableThread roofer;
     u32 roof_image = 0;
     u64 roof_asked = 0, roof_have = 0;
     int roof_iw = 0, roof_ih = 0, rx = 0, ry = 0;  // (its size, and where it is: pixels)
@@ -402,7 +473,7 @@ struct TableView {
     Chart roof_chart;
     i64 roof_pointer = -1;  // the mark under the pointer
     // Its memory chart's picture (block 3), drawn as the roofline's is.
-    std::jthread memer;
+    TableThread memer;
     u32 mem_image = 0;
     u64 mem_asked = 0, mem_have = 0;
     int mem_iw = 0, mem_ih = 0, mx = 0, my = 0;
@@ -419,7 +490,7 @@ struct TableView {
     bool plot_markers = false;  // (asked for as a scatter: TableTabs::plot_when_read)
     u64 plot_r0 = 0, plot_r1 = ~0ull;  // (the rows on show plotted, from and to)
     u64 plot_asked = 0, plot_have = 0;
-    std::jthread plotter;
+    TableThread plotter;
     Renderer* gpu = nullptr;
     u32 device_gen = 0;  // (the renderer's device its pictures are on)
     u32 plot_image = 0;
@@ -450,12 +521,6 @@ struct TableView {
         return plot ? r / 2 : r;
     }
     ~TableView() {
-        reader.request_stop();
-        worker.request_stop();
-        plotter.request_stop();
-        values.request_stop();
-        roofer.request_stop();
-        memer.request_stop();
         if (gpu && mem_image) gpu->image_drop(mem_image);
         if (gpu && plot_image) gpu->image_drop(plot_image);
         if (gpu && roof_image) gpu->image_drop(roof_image);
@@ -531,6 +596,14 @@ struct TableTabs::Impl {
     int ring_px = 0;
     Impl(Host& h, Renderer& g) : host(h), gpu(g) {}
     ~Impl() {
+        const std::shared_ptr<LetGo> all = let_go();
+        std::unique_lock lock(all->mu);
+        std::vector<std::stop_source> stops;
+        for (const auto& [id, s] : all->running) stops.push_back(s);
+        lock.unlock();  // (what a stop wakes may take the lock)
+        for (std::stop_source& s : stops) s.request_stop();
+        lock.lock();
+        all->cv.wait_for(lock, std::chrono::milliseconds(500), [&] { return all->running.empty(); });
         if (ring) gpu.image_drop(ring);
     }
 
@@ -550,6 +623,7 @@ struct TableTabs::Impl {
             cs.push_back(v.col);
         }
         v.plot_x = -1, v.plot_ys.clear(), v.plot_counts = false, v.plot_markers = false;
+        if (cs.empty() || v.cols.empty()) return plot_off(v), say(v, "Nothing to plot: no column", true);
         if (cs.size() == 1) {
             v.plot_ys.push_back(cs[0]);
             v.plot_counts = v.cols[cs[0]].type == ColType::kText;
@@ -557,7 +631,7 @@ struct TableTabs::Impl {
             v.plot_x = cs[0];
             for (size_t k = 1; k < cs.size(); ++k)
                 if (v.cols[cs[k]].type != ColType::kText) v.plot_ys.push_back(cs[k]);
-            if (v.plot_ys.empty()) return say(v, "Nothing to plot: no column of numbers after the first", true);
+            if (v.plot_ys.empty()) return plot_off(v), say(v, "Nothing to plot: no column of numbers after the first", true);
         }
         v.plot_r0 = r0, v.plot_r1 = r1;
         v.plot = true;
@@ -568,12 +642,7 @@ struct TableTabs::Impl {
 
     void plot_off(TableView& v) {
         v.plot = false;
-        v.plotter.request_stop();
-        v.plotter = {};
-        {
-            std::lock_guard lock(v.sh->mu);
-            v.sh->plotting = false;
-        }
+        v.plotter.stop();
         if (v.plot_image) gpu.image_drop(v.plot_image);
         v.plot_image = 0;
         v.plot_asked = v.plot_have = 0;
@@ -608,8 +677,7 @@ struct TableTabs::Impl {
     // The chosen kernel's values read, on their own thread (all kernels': the model's).
     void compute_values_ask(TableView& v) {
         ComputeView& c = *v.compute;
-        v.values.request_stop();
-        v.values = {};
+        v.values.stop();
         if (!c.m->each.empty()) {  // (a report's: all of them read with it)
             const i64 b = compute_base_kernel(*c.m, c.kernel);
             const bool there = c.m->base && b >= 0 && static_cast<size_t>(b) < c.m->base->each.size();
@@ -620,61 +688,29 @@ struct TableTabs::Impl {
             compute_set_values(c, 0, c.m->all, c.m->base ? c.m->base->all : nullptr);
             return;
         }
-        std::shared_ptr<TableShared> sh = v.sh;
-        {
-            std::lock_guard lock(sh->mu);
-            sh->computing = true;
-        }
-        v.values = std::jthread([sh, db = v.db, m = c.m, k = c.kernel](std::stop_token stop) {
-            TableDone d;
+        v.values.start(v.sh, [db = v.db, m = c.m, k = c.kernel](std::stop_token stop, TableDone& d) {
             d.kind = TableDone::kCompute;
             d.kernel = k;
             d.values = compute_values(*db, *m, m->kernels[k].uuid, stop, &d.why);
             if (const i64 b = compute_base_kernel(*m, k); d.values && b != -2) d.base_values = compute_values(*db, *m->base, b, stop, &d.why);
-            {
-                std::lock_guard lock(sh->mu);
-                sh->computing = false;
-                if (!stop.stop_requested()) sh->done.push_back(std::move(d));
-            }
-            post_wake(Wake::kTable);
         });
     }
 
     // The database's workloads read again: `shown` compared with `base` (rows; -1 the last, and none).
     void compute_reload(TableView& v, i64 shown, i64 base) {
         if (!v.compute || !v.db) return;
-        v.values.request_stop();
-        std::shared_ptr<TableShared> sh = v.sh;
-        {
-            std::lock_guard lock(sh->mu);
-            sh->computing = true;
-        }
         v.compute->message = "Reading the workloads\xE2\x80\xA6";
-        v.values = std::jthread([sh, db = v.db, shown, base](std::stop_token stop) {
-            TableDone d;
+        v.values.start(v.sh, [db = v.db, shown, base](std::stop_token stop, TableDone& d) {
             d.kind = TableDone::kCompute;
             d.compute = compute_load(*db, stop, &d.why, shown, base);
-            {
-                std::lock_guard lock(sh->mu);
-                sh->computing = false;
-                if (!stop.stop_requested()) sh->done.push_back(std::move(d));
-            }
-            post_wake(Wake::kTable);
         });
     }
 
     // A report read as the baseline of the one shown ("": none).
     void compute_baseline(TableView& v, const std::string& path) {
         if (!v.compute || v.compute->m->each.empty()) return;
-        v.values.request_stop();
-        std::shared_ptr<TableShared> sh = v.sh;
-        {
-            std::lock_guard lock(sh->mu);
-            sh->computing = true;
-        }
         v.compute->message = path.empty() ? "" : "Reading " + path.substr(path.find_last_of('/') + 1) + "\xE2\x80\xA6";
-        v.values = std::jthread([sh, m = v.compute->m, kernel = v.compute->kernel, path](std::stop_token stop) {
-            TableDone d;
+        v.values.start(v.sh, [m = v.compute->m, kernel = v.compute->kernel, path](std::stop_token stop, TableDone& d) {
             d.kind = TableDone::kCompute;
             d.kernel = kernel;
             std::string bytes;
@@ -684,12 +720,6 @@ struct TableTabs::Impl {
                     base->workload = path.substr(path.find_last_of('/') + 1);  // (its file: both are of the same program, as a rule)
                     d.compute = compute_against(*m, std::move(base));
                 }
-            {
-                std::lock_guard lock(sh->mu);
-                sh->computing = false;
-                if (!stop.stop_requested()) sh->done.push_back(std::move(d));
-            }
-            post_wake(Wake::kTable);
         });
     }
 
@@ -705,30 +735,16 @@ struct TableTabs::Impl {
     // The roofline drawn again, for `key`, w by h pixels, on its thread.
     void roof_ask(TableView& v, const TabLooks& lk, u64 key, int w, int h) {
         v.roof_asked = key;
-        v.roofer.request_stop();
-        v.roofer = {};
         auto j = std::make_shared<PlotJob>();
         j->w = w, j->h = h;
         job_looks(*j, lk);
         auto c = std::make_shared<Chart>();
         compute_roof_chart(*v.compute->m, v.compute->roof_type, v.compute->roof_level, c.get());
-        std::shared_ptr<TableShared> sh = v.sh;
-        {
-            std::lock_guard lock(sh->mu);
-            sh->plotting = true;
-        }
-        v.roofer = std::jthread([sh, j, c, key](std::stop_token stop) {
-            TableDone d;
+        v.roofer.start(v.sh, [j, c, key](std::stop_token stop, TableDone& d) {
             d.kind = TableDone::kRoof;
             d.key = key;
             d.w = j->w, d.h = j->h, d.density = j->density;
             if (chart_picture(*c, *j, j->w, j->h, stop, &d.frame, &d.rgba, &d.why)) d.chart = std::move(*c);
-            {
-                std::lock_guard lock(sh->mu);
-                sh->plotting = false;
-                if (!stop.stop_requested()) sh->done.push_back(std::move(d));
-            }
-            post_wake(Wake::kTable);
         });
     }
 
@@ -750,19 +766,11 @@ struct TableTabs::Impl {
         k |= 1;
         if (k == v.mem_asked) return;
         v.mem_asked = k;
-        v.memer.request_stop();
-        v.memer = {};
         auto j = std::make_shared<PlotJob>();
         j->w = w;
         job_looks(*j, lk);
         auto vals = std::make_shared<std::unordered_map<std::string, MemValue>>(compute_mem_values(c));
-        std::shared_ptr<TableShared> sh = v.sh;
-        {
-            std::lock_guard lock(sh->mu);
-            sh->plotting = true;
-        }
-        v.memer = std::jthread([sh, j, vals, layout = c.m->mem, chosen = c.mem_item, key = k](std::stop_token stop) {
-            TableDone d;
+        v.memer.start(v.sh, [j, vals, layout = c.m->mem, chosen = c.mem_item, key = k](std::stop_token stop, TableDone& d) {
             d.kind = TableDone::kMem;
             d.key = key;
             d.density = j->density;
@@ -780,12 +788,6 @@ struct TableTabs::Impl {
                 diagram_paint(dr, j->density, font, &img);
                 d.rgba = std::move(img.pixels());
             }
-            {
-                std::lock_guard lock(sh->mu);
-                sh->plotting = false;
-                if (!stop.stop_requested()) sh->done.push_back(std::move(d));
-            }
-            post_wake(Wake::kTable);
         });
     }
 
@@ -862,8 +864,6 @@ struct TableTabs::Impl {
     // The plot drawn again, for `key`, on its thread.
     void plot_ask(TableView& v, const TabLooks& lk, u64 key) {
         v.plot_asked = key;
-        v.plotter.request_stop();
-        v.plotter = {};
         auto j = std::make_shared<PlotJob>();
         j->src = v.src;
         if (v.src->kind() == NumTable::kKind) j->nums = static_cast<const NumTable*>(v.src.get());
@@ -881,18 +881,12 @@ struct TableTabs::Impl {
         j->x = v.plot_x, j->ys = v.plot_ys, j->counts = v.plot_counts, j->markers = v.plot_markers, j->cols = v.cols;
         j->w = v.cw, j->h = v.ch;
         job_looks(*j, lk);
-        std::shared_ptr<TableShared> sh = v.sh;
-        {
-            std::lock_guard lock(sh->mu);
-            sh->plotting = true;
-        }
-        v.plotter = std::jthread([sh, j, key](std::stop_token stop) {
-            TableDone d;
+        v.plotter.start(v.sh, [j, key](std::stop_token stop, TableDone& d) {
             d.kind = TableDone::kPlot;
             d.key = key;
             d.w = j->w, d.h = j->h, d.density = j->density;
-            if (part_source(j->src.get()) && (j->all ? j->r1 - j->r0 + 1 : j->rows.size()) > kPartPlotMost) {
-                d.why = "Too many rows to plot: at most " + commas(kPartPlotMost) + " of an array this large";
+            if ((part_source(j->src.get()) || j->src->orders_itself()) && (j->all ? j->r1 - j->r0 + 1 : j->rows.size()) > kPartPlotMost) {
+                d.why = "Too many rows to plot: at most " + commas(kPartPlotMost) + " of a table this large";
             } else if (j->all || !j->rows.empty()) {
                 j->src = every_cell(j->src, stop);
                 plot_make(*j, stop, d.chart, d.rows, &d.frame, &d.rgba, &d.why);
@@ -900,12 +894,6 @@ struct TableTabs::Impl {
             } else {
                 d.why = "No rows to plot";
             }
-            {
-                std::lock_guard lock(sh->mu);
-                sh->plotting = false;
-                if (!stop.stop_requested()) sh->done.push_back(std::move(d));
-            }
-            post_wake(Wake::kTable);
         });
     }
 
@@ -965,7 +953,7 @@ struct TableTabs::Impl {
     // place): its value's bar, or its point of the cursor's column (else the
     // first plotted). False when it is not plotted, or not a number.
     bool cursor_point(const TableView& v, float* x, float* y) const {
-        if (!v.plot_image || v.chart.series.empty() || !v.src) return false;
+        if (!v.plot_image || v.chart.series.empty() || !v.src || v.plot_ys.empty() || v.row >= v.shown()) return false;
         if (v.plot_counts) {
             std::string val(trimmed(v.src->cell(v.source_row(v.row), v.plot_ys[0])));
             if (val.empty()) val = "(empty)";
@@ -980,6 +968,7 @@ struct TableTabs::Impl {
         size_t k = 0;
         for (size_t i = 0; i < v.plot_ys.size(); ++i)
             if (v.plot_ys[i] == v.col) k = i;
+        if (k >= v.chart.series.size()) return false;  // (another plot asked for since this one was drawn)
         const ChartSeries& se = v.chart.series[k];
         if (p >= se.x.size() || p >= se.y.size() || !std::isfinite(se.y[p]) || !std::isfinite(se.x[p])) return false;
         if (se.kind == ChartSeries::kBars) {
@@ -999,7 +988,7 @@ struct TableTabs::Impl {
         if (v.plot_counts) return (k.point < v.chart.x.names.size() ? v.chart.x.names[k.point] : std::string()) + ": " + commas(static_cast<u64>(se.y[k.point])) + " rows";
         std::string out = "row " + commas(v.plot_row(k.point) + 1);
         if (v.plot_x >= 0) out += " \xC2\xB7 " + v.chart.x.title + " " + (k.point < v.chart.x.names.size() ? v.chart.x.names[k.point] : figure(se.x[k.point]));
-        out += " \xC2\xB7 " + v.cols[v.plot_ys[k.series]].name + " " + figure(se.y[k.point]);
+        out += " \xC2\xB7 " + (se.name.empty() ? v.chart.y.title : se.name) + " " + figure(se.y[k.point]);  // (the chart's own: another plot may be asked for since)
         return out;
     }
 
@@ -1011,62 +1000,54 @@ struct TableTabs::Impl {
     // A job on the view's worker (a newer one stops the one before): what
     // it makes goes back through the shared state.
     void job(TableView& v, const char* what, std::function<void(std::stop_token, TableDone&)> fn) {
-        v.worker.request_stop();
-        v.worker = {};  // (waits for it: it looks for the stop often)
         const u64 gen = ++v.job_gen;
         v.job_what = what;
-        std::shared_ptr<TableShared> sh = v.sh;
-        {
-            std::lock_guard lock(sh->mu);
-            sh->working = true;
-        }
-        v.worker = std::jthread([sh, gen, fn = std::move(fn)](std::stop_token stop) {
-            TableDone d;
+        v.ordering = false;
+        v.after = {};
+        v.worker.start(v.sh, [gen, fn = std::move(fn)](std::stop_token stop, TableDone& d) {
             d.gen = gen;
             fn(stop, d);
-            {
-                std::lock_guard lock(sh->mu);
-                sh->working = false;
-                if (!stop.stop_requested()) sh->done.push_back(std::move(d));
-            }
-            post_wake(Wake::kTable);
         });
         ++v.gen;
+    }
+
+    // The view's job, if there is one, stopped, and nothing after it.
+    static void job_off(TableView& v) {
+        v.worker.stop();
+        ++v.job_gen;
+        v.job_what.clear();
+        v.ordering = false;
+        v.after = {};
+    }
+
+    // Something else asked of the rows on the worker: now, or once they are
+    // in the order asked for before it (which it would have taken the place of).
+    static void once_ordered(TableView& v, std::function<void()> then) {
+        if (v.ordering) v.after = std::move(then);
+        else then();
     }
 
     // A read on the view's reader (one at a time; a newer stops the one
     // before): a file, a database's table or a query's answer.
     void read(TableView& v, std::function<void(std::stop_token, TableDone&)> fn) {
-        v.reader.request_stop();
-        v.reader = {};
-        std::shared_ptr<TableShared> sh = v.sh;
+        v.reader.stop();
         {
-            std::lock_guard lock(sh->mu);
-            sh->working = true;
-            sh->progress = 0;
+            std::lock_guard lock(v.sh->mu);
+            v.sh->progress = 0;
         }
         v.reading = true;
         v.error.clear();
-        v.reader = std::jthread([sh, fn = std::move(fn)](std::stop_token stop) {
-            TableDone d;
+        v.reader.start(v.sh, [fn = std::move(fn)](std::stop_token stop, TableDone& d) mutable {
             d.kind = TableDone::kRead;
             fn(stop, d);
             if (!d.src && d.why.empty() && d.text.empty() && !stop.stop_requested()) d.why = "could not be read";
-            {
-                std::lock_guard lock(sh->mu);
-                sh->working = false;
-                if (!stop.stop_requested()) sh->done.push_back(std::move(d));
-            }
-            post_wake(Wake::kTable);
         });
         ++v.gen;
     }
 
     // A source on show from its first row (or `row`), as read: no order, filter or figures.
     void show(TableView& v, std::shared_ptr<TableSource> src, u64 row) {
-        v.worker.request_stop();
-        ++v.job_gen;
-        v.job_what.clear();
+        job_off(v);
         v.src = std::move(src);
         ++v.rows_gen;
         if (v.plot) plot_off(v);
@@ -1214,23 +1195,7 @@ struct TableTabs::Impl {
     // Something made on a thread of its own for the app to open ("picture:",
     // "page:", or "picture-failed:" and why), handed back as the reads are.
     void away(TableView& v, std::function<std::string(std::stop_token)> make) {
-        v.pictured.request_stop();
-        v.pictured = {};
-        std::shared_ptr<TableShared> sh = v.sh;
-        {
-            std::lock_guard lock(sh->mu);
-            sh->away = true;
-        }
-        v.pictured = std::jthread([sh, make = std::move(make)](std::stop_token stop) {
-            TableDone d;
-            d.why = make(stop);
-            {
-                std::lock_guard lock(sh->mu);
-                sh->away = false;
-                if (!stop.stop_requested()) sh->done.push_back(std::move(d));
-            }
-            post_wake(Wake::kTable);
-        });
+        v.pictured.start(v.sh, [make = std::move(make)](std::stop_token stop, TableDone& d) { d.why = make(stop); });
     }
 
     // P: the array on show as a picture, in the inspector (an .npy, an
@@ -1296,20 +1261,19 @@ struct TableTabs::Impl {
             const i64 col = v.sort_col;
             const bool asc = v.sort_asc;
             const i64 keep = v.shown() ? static_cast<i64>(src->number(std::min(v.row, v.shown() - 1))) : -1;
-            job(v, filters.empty() ? "sorting" : "filtering", [src, filters, col, asc, keep](std::stop_token, TableDone& d) {
+            job(v, filters.empty() ? "sorting" : "filtering", [src, filters, col, asc, keep](std::stop_token stop, TableDone& d) {
                 d.kind = TableDone::kOrder;
                 d.all = true;
-                if (!src->reorder(filters, col, asc, keep, &d.keep, &d.why)) d.keep = -1;
+                if (!src->reorder(filters, col, asc, keep, &d.keep, &d.why, stop)) d.keep = -1;
             });
+            v.ordering = true;
             return;
         }
         if (v.filters.empty() && v.sort_col < 0) {
             if (!v.all && v.row < v.order.size()) v.row = v.order[v.row];
             v.all = true;
             v.order.clear();
-            v.worker.request_stop();
-            v.job_what.clear();
-            ++v.job_gen;
+            job_off(v);
             ++v.gen;
             return;
         }
@@ -1342,6 +1306,7 @@ struct TableTabs::Impl {
             troubled(src, d);
             d.reset = d.kind == TableDone::kTrouble;
         });
+        v.ordering = true;
     }
 
     // A job whose rows could not all be read has no answer, but why.
@@ -1354,6 +1319,7 @@ struct TableTabs::Impl {
 
     void find(TableView& v, bool forward) {
         if (!v.src || v.search.empty()) return;
+        if (v.ordering) return once_ordered(v, [this, &v, forward] { find(v, forward); });
         std::shared_ptr<TableSource> src = v.src;
         std::vector<u32> order = v.all ? std::vector<u32>() : v.order;
         const u64 count = v.shown(), from = v.row;
@@ -1362,13 +1328,14 @@ struct TableTabs::Impl {
         job(v, "finding", [=](std::stop_token stop, TableDone& d) {
             d.kind = TableDone::kFound;
             const std::shared_ptr<TableSource> all_of = every_cell(src, stop);
-            d.found = src->orders_itself() ? src->find_there(from, needle, col, forward) : table_find(*all_of, order, count, from, needle, col, forward, stop);
+            d.found = src->orders_itself() ? src->find_there(from, needle, col, forward, stop) : table_find(*all_of, order, count, from, needle, col, forward, stop);
             if (d.found < 0) troubled(all_of, d);
         });
     }
 
     void count(TableView& v) {
         if (!v.src || v.col >= v.cols.size()) return;
+        if (v.ordering) return once_ordered(v, [this, &v] { count(v); });
         std::shared_ptr<TableSource> src = v.src;
         std::vector<u32> order = v.order;
         const bool all = v.all;
@@ -1376,7 +1343,7 @@ struct TableTabs::Impl {
         job(v, "counting", [=](std::stop_token stop, TableDone& d) {
             d.kind = TableDone::kStats;
             const std::shared_ptr<TableSource> all_of = every_cell(src, stop);
-            d.stats = src->orders_itself() ? src->stats_there(col) : table_stats(*all_of, order, all, col, stop);
+            d.stats = src->orders_itself() ? src->stats_there(col, stop) : table_stats(*all_of, order, all, col, stop);
             troubled(all_of, d);
         });
     }
@@ -1440,6 +1407,7 @@ struct TableTabs::Impl {
 
     // The next column on show from c, by `by` (negative: to the left).
     u32 step_col(const TableView& v, u32 c, i64 by) {
+        if (v.cols.empty()) return 0;
         while (by != 0) {
             u32 n = c;
             do {
@@ -1468,9 +1436,12 @@ struct TableTabs::Impl {
     static std::string block(const TableView& v, u64 r0, u32 c0, u64 r1, u32 c1, bool md) {
         std::vector<u64> rows;
         for (u64 r = std::min(r0, r1); r <= std::max(r0, r1) && r < v.shown(); ++r) rows.push_back(v.source_row(r));
-        return block_of(*v.src, v.cols, v.hidden, rows, std::min(c0, c1), std::max(c0, c1), md);
+        bool all = true;
+        return block_of(*v.src, v.cols, v.hidden, rows, std::min(c0, c1), std::max(c0, c1), md, {}, &all);
     }
-    static std::string block_of(const TableSource& src, const std::vector<TableColumn>& cols, const std::vector<bool>& hidden, const std::vector<u64>& rows, u32 c0, u32 c1, bool md) {
+    // (*all: false, and what there is so far, once a row could not be had or it was stopped.)
+    static std::string block_of(const TableSource& src, const std::vector<TableColumn>& cols, const std::vector<bool>& hidden, const std::vector<u64>& rows, u32 c0, u32 c1, bool md,
+                                const std::stop_token& stop, bool* all_there) {
         std::string out;
         auto line = [&](const std::vector<std::string>& cells) {
             if (md) {
@@ -1493,7 +1464,7 @@ struct TableTabs::Impl {
         }
         std::vector<std::string> all, cells;
         for (const u64 r : rows) {
-            src.row(r, all);
+            if (stop.stop_requested() || !src.row_waited(r, all, stop)) return *all_there = false, out;
             cells.clear();
             for (u32 c = c0; c <= c1; ++c)
                 if (!hidden[c]) cells.push_back(c < all.size() ? all[c] : std::string());
@@ -1512,7 +1483,12 @@ struct TableTabs::Impl {
     // A block copied (as `md`, a Markdown table), its cells waited for on
     // the worker where they are not all here.
     void copy_block(TableView& v, u64 r0, u32 c0, u64 r1, u32 c1, bool md, const std::string& what) {
-        if (!part_source(v.src.get())) return copy(v, block(v, r0, c0, r1, c1, md), what);
+        if (v.cols.empty()) return say(v, "Nothing to copy: the table has no columns");
+        const bool there = v.src->orders_itself();  // (its rows come as they are asked for)
+        bool here = !part_source(v.src.get());
+        for (u64 r = std::min(r0, r1); there && here && r <= std::max(r0, r1) && r < v.shown(); ++r) here = v.src->here(r);
+        if (here) return copy(v, block(v, r0, c0, r1, c1, md), what);
+        if (there && v.ordering) return say(v, "The rows are being put in order: they can be copied once they are");  // (they change places there)
         if (r0 > r1) std::swap(r0, r1);
         if (c0 > c1) std::swap(c0, c1);
         if (r0 >= v.shown()) return;
@@ -1520,19 +1496,24 @@ struct TableTabs::Impl {
         if ((r1 - r0 + 1) > kPartCopyMost / (c1 - c0 + 1)) return say(v, "Too much to copy: at most " + commas(kPartCopyMost) + " cells", true);
         std::vector<u64> rows;
         for (u64 r = r0; r <= r1; ++r) rows.push_back(v.source_row(r));
-        job(v, "copying", [held = v.src, cols = v.cols, hidden = v.hidden, rows = std::move(rows), c0, c1, md, what](std::stop_token stop, TableDone& d) {
+        std::function<void(std::stop_token, TableDone&)> made = [held = v.src, cols = v.cols, hidden = v.hidden, rows = std::move(rows), c0, c1, md, what, there](std::stop_token stop, TableDone& d) {
             const std::shared_ptr<TableSource> src = every_cell(held, stop);
             d.kind = TableDone::kCopied;
             // (One cell on its own: only its column is read.)
-            d.text = rows.size() == 1 && c0 == c1 && !md ? src->cell(rows[0], c0) + "\n" : block_of(*src, cols, hidden, rows, c0, c1, md);
+            bool all = true;
+            d.text = rows.size() == 1 && c0 == c1 && !md && !there ? src->cell(rows[0], c0) + "\n" : block_of(*src, cols, hidden, rows, c0, c1, md, stop, &all);
             d.table = what;
+            if (!all) d.kind = TableDone::kTrouble, d.why = kRowsNotHere;
             troubled(src, d);
-        });
+        };
+        once_ordered(v, [this, &v, made = std::move(made)] { job(v, "copying", made); });
     }
 
     // Enter: a database's table opens; a cell naming a place in a file goes
     // there; a long one opens to be read.
     void enter(TableView& v) {
+        if (v.col >= v.cols.size()) return say(v, "The table has no columns");
+        if (v.src && v.src->orders_itself() && v.row < v.shown() && !v.src->here(v.source_row(v.row))) return say(v, "The row is still being read");
         if (v.on_enter) {
             const std::string name = cell(v, v.row, 0);
             v.opened = "row " + name;
@@ -1728,7 +1709,7 @@ std::shared_ptr<TableView> TableTabs::open(const std::string& full, u64 doc, std
                             sh->done.emplace_back();  // (a block of rows has come: drawn again)
                         }
                         post_wake(Wake::kTable);
-                    }, &why);
+                    }, &why, stop);
                     if (!d.src) d.why = why;
                     return;
                 }
@@ -1838,6 +1819,7 @@ void TableTabs::sync(std::span<TableView* const> all) {
                 continue;
             }
             if (d.kind == TableDone::kRead) {
+                if (d.run != v.reader.run()) continue;  // (one since asked for in its place, or gone back from)
                 v.reading = false;
                 if (!d.text.empty()) {
                     m.host.text_instead(v.doc, d.text);
@@ -1965,6 +1947,8 @@ void TableTabs::sync(std::span<TableView* const> all) {
             }
             if (d.gen != v.job_gen) continue;  // (a job since asked for in its place)
             v.job_what.clear();
+            v.ordering = false;
+            const std::function<void()> after = std::exchange(v.after, {});
             if (d.kind == TableDone::kOrder) {
                 ++v.rows_gen;
                 v.order = std::move(d.order);
@@ -1989,6 +1973,7 @@ void TableTabs::sync(std::span<TableView* const> all) {
                 if (d.reset) v.all = true, v.order.clear(), v.sort_col = -1, v.filters.clear(), ++v.rows_gen;
                 m.say(v, d.why, true);
             }
+            if (after) after();
         }
     }
     if (changed) m.host.redraw();
@@ -2023,7 +2008,7 @@ void TableTabs::layout(std::span<const Placed> on_show, FrameDesc& fd) {
         bool working = false;
         {
             std::lock_guard lock(v.sh->mu);
-            progress = v.sh->progress, fetched = v.sh->fetched, working = v.sh->working;
+            progress = v.sh->progress, fetched = v.sh->fetched, working = v.reader.running() || v.worker.running();
         }
         const u64 rows_n = v.shown();
         v.gutter = static_cast<u32>(commas(v.src ? std::max<u64>(1, v.src->total()) : 1).size()) + 2;  // (a cell either side of the numbers)
@@ -2171,7 +2156,7 @@ void TableTabs::layout(std::span<const Placed> on_show, FrameDesc& fd) {
                 }
             }
             // The column's figures, at the right.
-            if (v.info && v.info_at < cols) {
+            if (v.info && v.info_at < cols && v.col < v.cols.size()) {
                 const u32 ix = v.info_at + 1, iw = cols - ix - 1;
                 for (u32 r = 0; r + 1 < rows; ++r) put(r, v.info_at, "\xE2\x94\x82", kInkMuted);
                 u32 r = 0;
@@ -2310,8 +2295,7 @@ TableTabs::Key TableTabs::key(TableView& v, const SDL_KeyboardEvent& k) {
             }
             return Key::kTook;
         }
-        v.reader.request_stop();
-        v.reader = {};
+        v.reader.stop();
         v.reading = false;
         v.table.clear();
         v.member.clear();
@@ -2408,6 +2392,12 @@ TableTabs::Key TableTabs::key(TableView& v, const SDL_KeyboardEvent& k) {
         return done();
     }
     v.message.clear();
+    // A table without columns (an empty file, an array of shape (3, 0)): only its rows are moved through.
+    if (v.cols.empty() && (k.key != SDLK_0 || v.count.empty())) {
+        static constexpr SDL_Keycode kOfColumns[] = {SDLK_H, SDLK_L, SDLK_B, SDLK_W, SDLK_LEFT, SDLK_RIGHT, SDLK_0, SDLK_HOME, SDLK_END, SDLK_SLASH, SDLK_N, SDLK_S, SDLK_F,
+                                                     SDLK_I, SDLK_D, SDLK_COMMA, SDLK_PERIOD, SDLK_MINUS, SDLK_EQUALS, SDLK_Y, SDLK_P, SDLK_RETURN, SDLK_KP_ENTER};
+        if (std::ranges::find(kOfColumns, k.key) != std::end(kOfColumns) || (shift && (k.key == SDLK_4 || k.key == SDLK_6))) return m.say(v, "The table has no columns"), done();
+    }
     // The second key of g's: gg, g/, gy, gd.
     if (v.g) {
         v.g = false;
@@ -2535,7 +2525,7 @@ TableTabs::Key TableTabs::key(TableView& v, const SDL_KeyboardEvent& k) {
         case SDLK_Y:
             if (v.visual) m.copy_block(v, v.vrow, v.vcol, v.row, v.col, false, "the block");
             else if (shift) m.copy_block(v, v.row, 0, v.row, static_cast<u32>(v.cols.size() - 1), false, "the row");
-            else if (part_source(v.src.get())) m.copy_block(v, v.row, v.col, v.row, v.col, false, "the cell");
+            else if (part_source(v.src.get()) || v.src->orders_itself()) m.copy_block(v, v.row, v.col, v.row, v.col, false, "the cell");
             else {
                 v.clip = m.cell(v, v.row, v.col);
                 m.host.copy(v.clip);
@@ -2686,7 +2676,9 @@ void TableTabs::compute_baseline(TableView& v, const std::string& path) { impl_-
 bool TableTabs::busy(std::span<TableView* const> all) const {
     for (TableView* const v : all) {
         std::lock_guard lock(v->sh->mu);
-        if (v->sh->working || v->sh->plotting || v->sh->computing || v->sh->away || !v->sh->done.empty()) return true;
+        for (const TableThread* t : {&v->reader, &v->worker, &v->plotter, &v->values, &v->roofer, &v->memer, &v->pictured})
+            if (t->running()) return true;
+        if (!v->sh->done.empty()) return true;
         if (v->src && v->src->fetching()) return true;  // (rows of another machine's table on their way)
     }
     return false;

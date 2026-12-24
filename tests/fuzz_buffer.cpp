@@ -531,6 +531,67 @@ void notebook_test() {
     std::string fresh_script;
     check(notebook_read(notebook_write("", "# %%\n1 + 1\n"), &fresh, &fresh_script) && fresh_script == "# %%\n1 + 1\n", "notebook: a new one");
     check(!notebook_read("{\"x\": 1}", &fresh, &fresh_script), "notebook: JSON that is not one");
+    // A cell's own lines that read as a cell's start, and numbers as they were written.
+    const std::string marks = R"NB({
+ "cells": [
+  {
+   "cell_type": "code",
+   "execution_count": 1,
+   "id": "a1",
+   "metadata": {
+    "scale": 1.0
+   },
+   "outputs": [
+    {
+     "data": {
+      "application/json": [
+       1.0,
+       12345678901234567890,
+       1E5,
+       -0.10,
+       2
+      ]
+     },
+     "metadata": {},
+     "output_type": "display_data"
+    }
+   ],
+   "source": [
+    "s = \"\"\"\n",
+    "# %% not a cell\n",
+    "#%%\n",
+    "# \\%% nor this\n",
+    "# \\ %%\n",
+    "\"\"\""
+   ]
+  },
+  {
+   "cell_type": "markdown",
+   "id": "b2",
+   "metadata": {},
+   "source": [
+    "%% a comment\n",
+    "\\%% another\n",
+    "%%"
+   ]
+  }
+ ],
+ "metadata": {},
+ "nbformat": 4,
+ "nbformat_minor": 5
+}
+)NB";
+    std::vector<NotebookCell> marked;
+    std::string marked_script;
+    check(notebook_read(marks, &marked, &marked_script) && marked_script == "# %%\ns = \"\"\"\n# \\%% not a cell\n#\\%%\n# \\\\%% nor this\n# \\ %%\n\"\"\"\n\n"
+                                                                             "# %% [markdown]\n# \\%% a comment\n# \\\\%% another\n# \\%%\n",
+          "notebook: a cell's own line that reads as a cell's start, marked in the script");
+    const std::vector<NotebookCell> unmarked = notebook_cells(marked_script);
+    check(unmarked.size() == 2 && unmarked[0].source == marked[0].source && unmarked[1].source == marked[1].source, "notebook: such lines come back as they were");
+    check(notebook_write(marks, marked_script) == marks, "notebook: saved as it was, its numbers (1.0, a long integer) as they were written");
+    const std::string changed = notebook_write(marks, "# %%\nx\n\n" + marked_script);
+    check(changed.find("\"scale\": 1.0") != std::string::npos && changed.find("12345678901234567890") != std::string::npos && changed.find("\"# %% not a cell\\n\"") != std::string::npos,
+          "notebook: and so with a cell put in before it");
 
     // The model: each code cell's outputs as the file has them, and its count.
     check(cells[1].count == 3 && cells[2].count == 4 && cells[0].count == -1 && !cells[0].outputs && cells[1].outputs &&

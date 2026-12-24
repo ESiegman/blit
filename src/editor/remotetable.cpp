@@ -11,7 +11,7 @@ namespace blit {
 using blit_wire::Reader;
 using blit_wire::Writer;
 
-std::unique_ptr<RemoteTable> RemoteTable::open(std::shared_ptr<Remote> r, const std::string& there, std::function<void()> told, std::string* why) {
+std::unique_ptr<RemoteTable> RemoteTable::open(std::shared_ptr<Remote> r, const std::string& there, std::function<void()> told, std::string* why, const std::stop_token& stop) {
     if (r->agent_level() < 9) return *why = "blit's agent on " + r->host() + " is too old to read a table there", nullptr;
     std::unique_ptr<RemoteTable> t(new RemoteTable());
     t->remote_ = std::move(r);
@@ -19,7 +19,7 @@ std::unique_ptr<RemoteTable> RemoteTable::open(std::shared_ptr<Remote> r, const 
     Writer w;
     w.str(there);
     std::string a;
-    if (!t->call(blit_wire::kTableOpen, w.b, &a)) return *why = "no connection to " + t->remote_->host(), nullptr;
+    if (!t->call(blit_wire::kTableOpen, w.b, &a, stop)) return *why = "no connection to " + t->remote_->host(), nullptr;
     Reader rd(a.data(), a.size());
     if (!rd.u8()) {
         *why = rd.str();
@@ -39,12 +39,12 @@ std::unique_ptr<RemoteTable> RemoteTable::open(std::shared_ptr<Remote> r, const 
     if (!rd.ok) return *why = "blit's agent on " + t->remote_->host() + " answered what cannot be read", nullptr;
     // (Its first rows now: the tab works out its columns' widths from them.)
     Block b;
-    if (t->fetch(0, 0, &b)) {
+    if (t->fetch(0, 0, &b, stop)) {
         std::lock_guard lock(t->mu_);
         t->keep(0, std::move(b));
     }
     RemoteTable* raw = t.get();
-    t->fetcher_ = std::jthread([raw](std::stop_token stop) { raw->fetch_loop(stop); });
+    t->fetcher_ = std::jthread([raw](std::stop_token closing) { raw->fetch_loop(closing); });
     return t;
 }
 
@@ -54,19 +54,18 @@ RemoteTable::~RemoteTable() {
     if (fetcher_.joinable()) fetcher_.join();
     Writer w;
     w.u32(id_);
-    std::string a;
-    call(blit_wire::kTableClose, w.b, &a);
+    remote_->table_close(w.b);
 }
 
-bool RemoteTable::call(u8 what, const std::string& body, std::string* answer) const {
-    return remote_->table(what, body, answer);
+bool RemoteTable::call(u8 what, const std::string& body, std::string* answer, const std::stop_token& stop) const {
+    return remote_->table(what, body, answer, stop);
 }
 
-bool RemoteTable::fetch(u64 block, u64 gen, Block* out) const {
+bool RemoteTable::fetch(u64 block, u64 gen, Block* out, const std::stop_token& stop) const {
     Writer w;
     w.u32(id_).u64(block * kBlock).u32(static_cast<u32>(kBlock));
     std::string a;
-    if (!call(blit_wire::kTableRows, w.b, &a)) return false;
+    if (!call(blit_wire::kTableRows, w.b, &a, stop)) return false;
     {
         std::lock_guard lock(mu_);
         if (gen != gen_) return false;  // (ordered again meanwhile)
@@ -112,7 +111,7 @@ void RemoteTable::fetch_loop(std::stop_token stop) {
             busy_ = true;
         }
         Block b;
-        const bool ok = fetch(block, gen, &b);
+        const bool ok = fetch(block, gen, &b, stop);
         {
             std::lock_guard lock(mu_);
             busy_ = false;
@@ -143,19 +142,36 @@ void RemoteTable::row(u64 r, std::vector<std::string>& out) const {
 }
 
 std::string RemoteTable::cell(u64 r, u32 c) const {
-    const u64 block = r / kBlock;
+    std::vector<std::string> cells;
+    row(r, cells);
+    return c < cells.size() ? std::move(cells[c]) : std::string();
+}
+
+bool RemoteTable::here(u64 r) const {
+    std::lock_guard lock(mu_);
+    const auto it = blocks_.find(r / kBlock);
+    return it != blocks_.end() && r % kBlock < it->second.rows.size();
+}
+
+bool RemoteTable::row_waited(u64 r, std::vector<std::string>& out, const std::stop_token& stop) const {
+    const u64 block = r / kBlock, at = r % kBlock;
     u64 gen;
     {
         std::lock_guard lock(mu_);
-        if (const Block* b = have(block); b && r % kBlock < b->rows.size()) return c < b->rows[r % kBlock].size() ? b->rows[r % kBlock][c] : std::string();
+        if (const Block* b = have(block); b && at < b->rows.size()) {
+            out = b->rows[at];
+            out.resize(cols_.size());
+            return true;
+        }
         gen = gen_;
     }
     Block b;
-    if (!fetch(block, gen, &b)) return {};
-    std::string out = r % kBlock < b.rows.size() && c < b.rows[r % kBlock].size() ? b.rows[r % kBlock][c] : std::string();
+    if (!fetch(block, gen, &b, stop) || at >= b.rows.size()) return false;
+    out = b.rows[at];
+    out.resize(cols_.size());
     std::lock_guard lock(mu_);
     if (gen == gen_) keep(block, std::move(b));
-    return out;
+    return true;
 }
 
 u64 RemoteTable::number(u64 r) const {
@@ -164,13 +180,15 @@ u64 RemoteTable::number(u64 r) const {
     return r;
 }
 
-bool RemoteTable::reorder(const std::vector<TableFilter>& filters, i64 col, bool asc, i64 keep_row, i64* kept, std::string* why) {
+bool RemoteTable::reorder(const std::vector<TableFilter>& filters, i64 col, bool asc, i64 keep_row, i64* kept, std::string* why, const std::stop_token& stop) {
+    std::lock_guard one(order_mu_);  // (this one is then the last to be done there)
+    if (stop.stop_requested()) return *why = "stopped", false;
     Writer w;
     w.u32(id_).u32(static_cast<u32>(filters.size()));
     for (const TableFilter& f : filters) w.u32(f.col).str(f.text);
     w.i64(col).u8(asc).i64(keep_row);
     std::string a;
-    if (!call(blit_wire::kTableOrder, w.b, &a)) return *why = "no connection to " + remote_->host(), false;
+    if (!call(blit_wire::kTableOrder, w.b, &a, stop)) return *why = "no connection to " + remote_->host(), false;
     Reader r(a.data(), a.size());
     const bool ok = r.u8() != 0;
     *why = r.str();
@@ -185,23 +203,23 @@ bool RemoteTable::reorder(const std::vector<TableFilter>& filters, i64 col, bool
     return true;
 }
 
-i64 RemoteTable::find_there(u64 from, std::string_view needle, i64 col, bool forward) const {
+i64 RemoteTable::find_there(u64 from, std::string_view needle, i64 col, bool forward, const std::stop_token& stop) const {
     Writer w;
     w.u32(id_).u64(from).str(std::string(needle)).i64(col).u8(forward);
     std::string a;
-    if (!call(blit_wire::kTableFind, w.b, &a)) return -1;
+    if (!call(blit_wire::kTableFind, w.b, &a, stop)) return -1;
     Reader r(a.data(), a.size());
     const i64 found = r.i64();
     return r.ok ? found : -1;
 }
 
-TableStats RemoteTable::stats_there(u32 col) const {
+TableStats RemoteTable::stats_there(u32 col, const std::stop_token& stop) const {
     Writer w;
     w.u32(id_).u32(col);
     std::string a;
     TableStats s;
     s.col = col;
-    if (!call(blit_wire::kTableStats, w.b, &a)) return s;
+    if (!call(blit_wire::kTableStats, w.b, &a, stop)) return s;
     Reader r(a.data(), a.size());
     table_stats_decode(r.str(), &s);
     return s;

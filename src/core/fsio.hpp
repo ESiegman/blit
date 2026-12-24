@@ -100,6 +100,14 @@ i64 fs_remote_stamp(const std::string& path);
 [[nodiscard]] bool fs_copy(const std::string& from, const std::string& to, std::string* why, std::stop_token stop);
 // The folder and those above it that are not there yet.
 [[nodiscard]] bool fs_mkdirs(const std::string& path, std::string* err);
+// A folder that only this user may enter, for the files blit makes for a
+// while: in $TMPDIR (else /tmp, else blit's cache), made when it is first
+// asked for, by a name nobody can have made before. Gone with blit if
+// nothing is left in it. "" when none can be made.
+std::string private_tmp();
+// The same on the machine `root` is on (a path, another machine's with its
+// prefix), as blit names it: there, the folder of blit's agent.
+std::string private_tmp_on(const std::string& root);
 // blit's cache folder, here ("" if there is none): the GPU's compiled
 // pipelines, pictures fetched from the web and a notebook's pictures.
 std::string cache_dir();

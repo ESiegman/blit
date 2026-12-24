@@ -60,5 +60,5 @@ macro(blit_fuzz_targets)
   blit_fuzzer(fst)
   blit_fuzzer(agent AGENT src/agent/blit-agent.cpp)
   blit_fuzzer(lsp src/lsp/lsp.cpp src/lsp/cxxmodules.cpp src/base/json.cpp src/base/process.cpp src/base/shell.cpp src/agentcore/buffer.cpp src/core/editor.cpp src/agentcore/finder.cpp src/core/remote.cpp src/core/matlab.cpp
-    src/base/strutil.cpp src/agentcore/safewrite.cpp src/core/vim.cpp src/agentcore/regex.cpp src/agentcore/fuzzy.cpp src/agentcore/jobqueue.cpp src/core/netlog.cpp src/agentcore/sample.cpp src/core/undo.cpp src/core/calc.cpp src/core/paste.cpp src/core/threads.cpp)
+    src/base/strutil.cpp src/agentcore/safewrite.cpp src/core/vim.cpp src/agentcore/regex.cpp src/agentcore/fuzzy.cpp src/agentcore/jobqueue.cpp src/agentcore/mapguard.cpp src/core/netlog.cpp src/agentcore/sample.cpp src/core/undo.cpp src/core/calc.cpp src/core/paste.cpp src/core/threads.cpp)
 endmacro()
