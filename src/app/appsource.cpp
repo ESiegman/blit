@@ -197,8 +197,9 @@ bool App::format_soon(bool then_save, bool changed_only) {
     auto self = std::make_shared<std::shared_ptr<Engine>>();
     *self = Engine::run(
         std::move(spec), [out, err](std::string_view line, Engine::Stream st) { (st == Engine::kErr ? *err : *out).append(line).push_back('\n'); },
-        [this, out, err, self, id, rev, changed_only, program, host, cell](const EngineExit& x) {
-            main_.post([this, out, err, self, id, rev, changed_only, program, host, cell, x] {
+        // (Through the handle: it holds itself, and may end once the App has gone.)
+        [this, handle = main_.handle(), out, err, self, id, rev, changed_only, program, host, cell](const EngineExit& x) {
+            handle.post([this, out, err, self, id, rev, changed_only, program, host, cell, x] {
                 std::erase(host_runs_, *self);
                 self->reset();  // (it held itself, through this)
                 const bool save_after = formatting_[id];
