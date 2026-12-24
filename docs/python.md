@@ -112,7 +112,9 @@ These are in the `\` leader's **y** (python) group and the command palette:
 - **Go to the pytest fixture** (`\` y f) goes to where the fixture named
   at the cursor (a test's argument, say) is defined: in the file, then in
   each `conftest.py` from the file's folder up to the project's. pytest's
-  own (`tmp_path`, `monkeypatch`, `capsys`...) are said to be its.
+  own (`tmp_path`, `monkeypatch`, `capsys`...) are said to be its. **Show
+  the tests' fixtures** (`\` r y) draws them all, with
+  [what each costs](build-and-test.md#the-tests-fixtures).
 - **Strip notebook outputs in commits** (`\` y s): see
   [Notebooks](#notebooks).
 - **Annotate the Cython file (cython -a)** (`\` y C) runs `cython -a` (the

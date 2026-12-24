@@ -158,6 +158,8 @@ target_sources(blit PRIVATE
   hwtests.cpp
   signalchain.cpp
   stressrun.cpp
+  propcase.cpp
+  fixturegraph.cpp
   luaapi_hardware.cpp
   moduleuse.cpp
   moduleusetext.cpp

@@ -236,6 +236,8 @@ Quick lookup for the most common targets:
 | Tests: what a runner lists and how a run went; a compiler's suites and their failed checks | src/editor/tests.* (the table of runners, a `TestAdapter` for each kind), cargotests.*, jstests.*; littests.*, dejagnutests.* (a `SuiteKind` too: checkfail.*); src/app/apptest.cpp, apptestchecks.cpp |
 | Tests' expected files that changed: found, diffed, accepted or not | src/editor/goldenfiles.*; src/app/apptestgolden.cpp |
 | One test run many times at once: the scripts that run it, its seeds, what each failure said | src/editor/stressrun.*; src/app/appteststress.* |
+| A property-based test's failing case: replayed, debugged, written as an example | src/editor/propcase.* (`prop_libraries()`: a row a library, with how its failures are read, replayed and kept; the pytest plugin that has Hypothesis say a case in full); src/app/apptestprops.*, `TestsFeature::property_replay` |
+| Tests' fixtures as a graph with their costs | src/editor/fixturegraph.* (a reader for each runner, the diagram tab's page, the pytest plugin that times them); src/app/apptestprops.* |
 | Problems from build output | src/core/buildmatch.*, buildscan.hpp and the build*.cpp readers; how far it has got by its own count: src/editor/ninjaprogress.* |
 | Remote machines, ssh | src/core/remote.*, src/app/appremote.cpp, appremotemore.cpp; the agent: src/agent/ |
 | Profiling | src/core/profile.*, src/app/appprofile.cpp |

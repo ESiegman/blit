@@ -624,6 +624,11 @@ std::vector<Leaf> leader_tree() {
     cmd("rL", "locate the fault", "Locate the fault (each test alone, with coverage)");
     cmd("ro", "lines only this test runs\xE2\x80\xA6", "Show the lines only this test runs\xE2\x80\xA6");
     cmd("rh", "property test stats", "Show the property-based tests' statistics");
+    group("rp", "property's failing case");
+    cmd("rpr", "replay", "Replay the property's failing case");
+    cmd("rpd", "debug", "Debug the property's failing case");
+    cmd("rpe", "save as an example", "Save the failing case as an example");
+    cmd("ry", "tests' fixtures", "Show the tests' fixtures");
     cmd("rz", "reduce failure\xE2\x80\xA6", "Reduce this failure\xE2\x80\xA6");
     cmd("rd", "build document (LaTeX, Typst)", "Build the document (LaTeX or Typst)");
     cmd("rP", "place in the PDF (SyncTeX)", "Show the place in the PDF (SyncTeX)");

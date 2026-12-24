@@ -380,6 +380,7 @@ the editor (blit), but App: the engines, models and views its features use, the 
 - `fft.cpp, fft.hpp`: The Fourier transform a spectrum is made with (a wave's, a tone's, an audio file's)
 - `filelist.cpp, filelist.hpp`: A Verilog/SystemVerilog file list (`.f`), as simulators and synthesis tools read one
 - `findbox.hpp`: The box that finds things (appfind.cpp draws it)
+- `fixturegraph.cpp, fixturegraph.hpp`: What tests need set up before them, as a graph
 - `flash.cpp, flash.hpp`: Flashing a board, and programming an FPGA
 - `flashfind.cpp, flashfind.hpp`: The flash layouts a project has (flashlayout.hpp), found where its build tools say them
 - `flashlayout.cpp, flashlayout.hpp`: What one flash will hold, as a plan of it
@@ -635,6 +636,7 @@ the editor (blit), but App: the engines, models and views its features use, the 
 - `profread.cpp, profread.hpp`: Profiles made elsewhere, read into blit's (profile.hpp), so that the Profile tab's flame graph, bottom-up, callers and callees, timeline and Compare work on...
 - `project.cpp, project.hpp`: New projects: a kind (a CMake project, a Python package ...), the choices it offers (the language standard, what is built, the libraries it uses, tests, pres...
 - `projenv.cpp, projenv.hpp`: A project's environment
+- `propcase.cpp, propcase.hpp`: A property-based test's failing case
 - `protofile.cpp, protofile.hpp`: A .proto file read (Protocol Buffers' own language: proto2, proto3 and the editions), and those it imports
 - `provlog.cpp, provlog.hpp`: The provenance log (appprov.cpp keeps it, the runs table of the project's state.db, blitstate.hpp)
 - `psinit.cpp, psinit.hpp`: A Zynq-7000's processor system set up by gdb
@@ -1143,6 +1145,7 @@ the editor (blit): App and its features (app*.cpp, one file per feature), and ma
 - `apptestchecks.cpp, apptestchecks.hpp`: The checks of a compiler's test suite (lit with FileCheck, DejaGnu) that failed, for the Tests tab (apptest.cpp)
 - `apptestgolden.cpp, apptestgolden.hpp`: Tests' expected files that changed (golden files, snapshots: goldenfiles.hpp), for the Tests tab (apptest.cpp)
 - `apptesthw.cpp, apptesthw.hpp`: Hardware tests in the Tests tab (apptest.cpp)
+- `apptestprops.cpp, apptestprops.hpp`: For the Tests tab (apptest.cpp)
 - `appteststress.cpp, appteststress.hpp`: "Stress the test" for the Tests tab (apptest.cpp)
 - `apptex.cpp`: LaTeX and Typst (tex.hpp)
 - `apptimebus.cpp`: The time bus in the app (timebus.hpp)
