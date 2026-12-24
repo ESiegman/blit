@@ -69,6 +69,7 @@
 #include "applibrary.hpp"
 #include "apphexdiff.hpp"
 #include "appforward.hpp"
+#include "appkept.hpp"
 #include "appflashdump.hpp"
 #include "appflashwear.hpp"
 #include "appfloorplan.hpp"
@@ -682,6 +683,7 @@ bool App::init(std::string* err) {
     else post_wake(Wake::kInstance);  // (what came while it started)
     updates().check(false);  // (a newer release, once a day: appupdate.cpp)
     own_crashes().offer();  // (and a crash of the last run's, said)
+    if (terms_keep()) kept_terms().started(cfg_.restore);  // (and programs left running)
     return true;
 }
 
@@ -3574,6 +3576,7 @@ void App::on_key(const SDL_KeyboardEvent& k) {
         if (sv().key(k)) return;     // a SystemVerilog view's: a regression, a log, assertions, coverage, registers (appsv.cpp)
         if (container_tabs().key(k)) return;  // the containers tab's: Enter, x, o, s, r, D, i, R (appcontainers.cpp)
         if (forwards().ports_key(k)) return;       // the Ports tab's: Enter, Delete, a (appforward.cpp)
+        if (kept_terms().key(k)) return;  // the kept terminals': Enter, Delete, r (appkept.cpp)
         if (machine().key(k)) return;     // the Machine tab's: K, 9K, H, R (appmachine.cpp)
         if (disk_use().key(k)) return;    // the disk use's: Enter, Backspace, r, g, Escape (appdiskuse.cpp)
         if (concept_failures().key(k)) return;  // why a constraint failed: Enter (appconcept.cpp)

@@ -236,6 +236,7 @@ struct App::Session {
     std::map<std::string, FileUse> uses;  // the files used lately (Go to file's ranking), by path
     std::map<std::string, std::vector<std::pair<u64, u64>>> folds;  // each file's folds closed: their header lines and last lines (from 0), by path
     std::vector<std::string> terms;  // the folders the terminals' shells were in, in their order
+    std::vector<std::string> term_ids;  // (as long) and each one's number, if it was left running ("": it was not): termkeep.hpp
     std::vector<std::string> roots;  // the session's other folders, beside the first (appprojects.cpp)
     std::map<std::string, std::vector<std::string>> run_args;  // the arguments each run configuration was run with ("Run with arguments…"), newest first
     std::vector<std::pair<std::string, std::string>> paths;  // the paths printed mapped to the project's (the debugger's sources chosen)
@@ -251,6 +252,7 @@ struct App::Session {
 
     // Reads one; false if it is not a session of this folder.
     bool parse(std::string_view text, const std::string& want) {
+        std::string term_kept;  // (the number of the terminal the next line is of)
         std::vector<std::string_view> lines;
         while (!text.empty()) {
             const size_t nl = text.find('\n');
@@ -288,7 +290,9 @@ struct App::Session {
                         list.emplace_back(static_cast<u64>(std::max(0.0, number(one.substr(0, dash)))), static_cast<u64>(std::max(0.0, number(one.substr(dash + 1)))));
                 }
             }
-            if (f[0] == "term" && f.size() >= 2 && terms.size() < 16) terms.emplace_back(fields(l, 2)[1]);  // term, the folder (it may have tabs)
+            if (f[0] == "termkept" && f.size() >= 2) term_kept = f[1];  // termkept, the number of the next line's terminal
+            if (f[0] == "term" && f.size() >= 2 && terms.size() < 16)  // term, the folder (it may have tabs)
+                terms.emplace_back(fields(l, 2)[1]), term_ids.emplace_back(std::exchange(term_kept, {}));
             if (f[0] == "root" && f.size() >= 2 && roots.size() < 32) roots.emplace_back(fields(l, 2)[1]);  // root, another folder of the session (it may have tabs)
             if (f[0] == "runargs" && f.size() >= 2) {  // runargs, the configuration, its arguments (last: they may have tabs), newest first
                 const std::vector<std::string_view> x = fields(l, 3);
@@ -531,6 +535,8 @@ int App::session_tabs(const std::string& dir, bool wait) {
     return it == u.tabs.end() ? -1 : it->second;
 }
 
+const std::string& App::session_folder() const { return session_->folder; }
+
 // A folder opened to work in. The folder the window had keeps its session;
 // this one's comes back, if it has one and this one is not already the
 // window's. True if it came back.
@@ -569,6 +575,8 @@ bool App::project_open(const std::string& path) {
         // (None for it: the last folder's files go, kept in its session, as
         // another folder's session would have them go; what must stay stays.)
         if (!was.empty() && !restoring_) session_leave(was, dir);
+        const std::vector<std::string> none;
+        term_restore(none, &none, false);  // (what was left running with it open is its own all the same)
         return false;
     }
     const OpenScope why(*this, OpenBy::kSession, {}, "blit.opt.editor.restore = false");
@@ -670,7 +678,10 @@ std::string App::session_text(const std::string& extra) {
     // the Python console), by the folder each is in now: opened there again.
     for (Doc* d : terms().all())
         if (!TermTabs::keep(*d->term) && !TermTabs::follow(*d->term) && !TermTabs::stream(*d->term) && !TermTabs::python(*d->term) && !TermTabs::ended(*d->term))
-            if (const std::string dir = TermTabs::cwd_now(*d->term); !dir.empty() && dir.find('\n') == std::string::npos) out += "term\t" + dir + "\n";
+            if (const std::string dir = TermTabs::cwd_now(*d->term); !dir.empty() && dir.find('\n') == std::string::npos) {
+                if (const std::string id = TermTabs::kept_id(*d->term); !id.empty()) out += "termkept\t" + id + "\n";
+                out += "term\t" + dir + "\n";
+            }
     // The arguments each run configuration was run with.
     for (const auto& [config, list] : run_args_)
         if (config.find_first_of("\t\n") == std::string::npos)
@@ -740,7 +751,9 @@ void App::session_save(SaveWhy why) {
     if (why == kSaveQuit) {
         scratch().keep();  // (the scratch tabs, kept whatever the session does)
         for (Doc* d : open_docs()) undo_keep(*d);  // (and each saved file's undo history)
+        terms_stay();
     }
+    terms_belong();
     if (u.folder.empty() || u.dir.empty() || !cfg_.restore) return;
     // The unsaved snapshots: each tab with changes not saved (a new file's
     // too, one here or nowhere yet, or on another machine: kept here), its
@@ -1185,10 +1198,10 @@ void App::session_apply(Session& st) {
     // The terminals, each in the folder its shell was in, in the split along
     // the bottom (the keyboard staying where it is); not when the window has
     // shells running already (brought from the folder before).
-    if (!st.terms.empty()) {
+    if (!layout_applying_ || !st.terms.empty()) {
         bool shells = false;
         for (Doc* d : terms().all()) shells |= !TermTabs::keep(*d->term) && !TermTabs::stream(*d->term) && !TermTabs::follow(*d->term) && !TermTabs::ended(*d->term);
-        if (!shells) term_restore(st.terms);
+        term_restore(st.terms, layout_applying_ ? nullptr : &st.term_ids, !shells);
     }
     if (st.panel) panel_session_set(st.panel_open, st.panel_tab, st.panel_cols);
     if (!layout_applying_ && !st.roots.empty()) panel_extras_set(st.roots);  // (the folder's others, beside it)

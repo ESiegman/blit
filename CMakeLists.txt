@@ -512,6 +512,11 @@ if(BLIT_DEV)
   target_link_libraries(blit_rangediff_test PRIVATE blit_core)
   add_test(NAME rangediff COMMAND blit_rangediff_test)
 
+  # Terminals that outlive blit: what one wrote, kept, and its keeper (tests/termkeep_test.cpp).
+  add_executable(blit_termkeep_test tests/termkeep_test.cpp)
+  target_link_libraries(blit_termkeep_test PRIVATE blit_core)
+  add_test(NAME termkeep COMMAND blit_termkeep_test)
+
   # The files a patch changes (tests/patchfiles_test.cpp).
   add_executable(blit_patchfiles_test tests/patchfiles_test.cpp src/editor/patchfiles.cpp)
   add_test(NAME patchfiles COMMAND blit_patchfiles_test)
@@ -1522,6 +1527,8 @@ if(BLIT_DEV)
     blit_drive_test(targets)
     blit_drive_test(toolwindows)
     blit_drive_test(session)
+    # Terminals that outlive blit: through a quit, a crash and an update, and the list of them.
+    blit_drive_test(kept)
     blit_drive_test(build)
     # A folder's own tasks (.blit/tasks.json): variables, long tasks, Stop, the Lua events, notifications.
     blit_drive_test(tasks)

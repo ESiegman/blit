@@ -172,6 +172,7 @@ public:
     // keyboard protocol's flags (keyreport.hpp's kKeys*; its stack, the
     // screen's own), and xterm's modifyOtherKeys (0, 1, 2).
     u32 kitty_keys() const { return kitty_keys_[alt_ ? 1 : 0].empty() ? 0 : kitty_keys_[alt_ ? 1 : 0].back(); }
+    const std::vector<u32>& kitty_keys_stack(bool alt) const { return kitty_keys_[alt ? 1 : 0]; }  // (as it was pushed, to be pushed again: keptoutput.cpp)
     u32 modify_other_keys() const { return modify_other_keys_; }
     // How often a program has asked for either; and all of it forgotten,
     // the arrows' application keys too: whoever asked has gone without

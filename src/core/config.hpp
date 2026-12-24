@@ -320,6 +320,8 @@ struct Config {
     // than this folded as its command ends, if it did well (0: none is).
     bool term_command_times = true;
     int term_fold_over = 0;
+    bool term_keep = true;        // a terminal's program runs on when blit quits, crashes or is updated, and is joined again (termkeep.hpp, appkept.cpp)
+    double term_keep_idle = 24;   // the hours one with no blit may be idle before it ends (0: it does not)
     int term_scrollback = 10000;  // lines a terminal keeps above its screen (terminal.scrollback)
     // commands.fpga, .hdl, .mcu, .esp32, .stm32, .gpu, .matlab: each kind's
     // commands offered when the project has that kind ("auto"), always

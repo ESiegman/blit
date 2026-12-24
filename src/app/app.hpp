@@ -99,6 +99,8 @@ class PictureLinkFeature;
 class NotesFeature;
 class HexDiffFeature;
 class ForwardFeature;
+class KeptTermsFeature;
+struct KeptInfo;
 class FpgaResultsFeature;
 class FloorplanFeature;
 class NetlistFeature;
@@ -1701,6 +1703,7 @@ private:
     std::string session_dump();
     std::string session_text(const std::string& extra = {});  // (extra: lines before the splits')
     void session_apply(Session& st);
+    const std::string& session_folder() const;  // the folder the window's session is of ("": none is open)
     void session_leave(const std::string& was, const std::string& now);  // the last folder's tabs closed (another folder with no session of its own)
     void panel_session(bool* open, std::string* tab, int* cols) const;  // (apppanel.cpp)
     void panel_session_set(bool open, const std::string& tab, int cols);
@@ -1845,7 +1848,16 @@ private:
     // (A command's output is read for problems, with init.lua's `matchers`,
     // and for crash dumps, decoded as `crash` says.)
     u64 term_open(const std::string& dir = {}, const std::string& command = {}, const std::string& title = {}, std::string_view hint = {}, bool console = false,
-                  std::shared_ptr<const BuildMatchers> matchers = {}, const CrashOptions* crash = nullptr);
+                  std::shared_ptr<const BuildMatchers> matchers = {}, const CrashOptions* crash = nullptr, bool outlives = true);
+    // Terminals whose programs outlive blit (termkeep.hpp; terminal.keep):
+    // whether this run has any to do with them (not a scripted run, but for
+    // the tests' own; not --clean, nor the Notes window); one joined, in the
+    // terminals' split (0, and said: it could not be); all of them told the
+    // folder worked in, which brings them back, and, as blit goes, left running.
+    bool terms_keep() const;
+    u64 term_join(const KeptInfo& k, bool focus);
+    void terms_belong();
+    void terms_stay();
     // What a task's or a run's crash dumps are decoded with: the ELF of its
     // run configuration's board (else the newest the build made), and its
     // panic formats (appcrash.cpp).
@@ -1932,7 +1944,11 @@ private:
     void term_send_text(const std::string& text);
     u64 term_last_ = 0;  // the terminal that last had the keyboard
     Doc* term_front_or_last();
-    void term_restore(const std::vector<std::string>& dirs);  // (a session's) shells opened again in these folders, in the split along the bottom
+    // (A session's) the folder's terminals back, in the split along the
+    // bottom: those still running joined (ids: each shell's in the session,
+    // "" for one not kept), and, if `shells`, new shells for the rest in the
+    // folders theirs were in. (ids null: a layout's, new shells alone.)
+    void term_restore(const std::vector<std::string>& dirs, const std::vector<std::string>* ids, bool shells);
     void fold_restore(Doc& d, const std::vector<std::pair<u64, u64>>& folds);  // (a session's) folds closed again: header and last lines
     // A follow-file tab: the file in front (or `path`), followed as it grows
     // (tail -F, there for a file on another machine), beside it.
@@ -2067,6 +2083,7 @@ private:
     ExportFeature& exports();
     HexDiffFeature& hexdiffs();
     ForwardFeature& forwards();
+    KeptTermsFeature& kept_terms();
     FpgaResultsFeature& fpga_runs();
     IocFeature& cubemx();
     FloorplanFeature& floorplan();

@@ -36,6 +36,7 @@ class StreamTab;
 enum class SerialReturn : u8;
 struct BuildMatchers;
 struct FrameDesc;
+struct KeptInfo;
 struct LinkSpec;
 struct SerialConfig;
 struct SerialPortId;
@@ -150,10 +151,19 @@ public:
         std::shared_ptr<const BuildMatchers> matchers;  // (a command's output read for problems with these,)
         const CrashOptions* crash = nullptr;            // (and for crash dumps, decoded so)
         u32 cols = 80, rows = 24;
+        // (On this machine) its program outlives blit (termkeep.hpp), to be
+        // joined again by a window with the folder `root` open, and ends
+        // once idle for idle_s seconds with no blit (0: it does not).
+        bool outlives = false;
+        std::string root;
+        u64 idle_s = 0;
     };
     // Started: here, a pty and its program now; there, on the reader's
     // thread. Null, and why, if it could not start.
     std::shared_ptr<TermView> open(const Start& s, std::string* why);
+    // One kept running since another blit, joined (`s`: its matchers, crash
+    // options and size).
+    std::shared_ptr<TermView> open_kept(const KeptInfo& k, const Start& s);
     // A serial monitor's (serialtab.hpp), and a board's stream's (linktab.hpp),
     // started from `dir` (where Cmd+click on a place it prints looks).
     std::shared_ptr<TermView> open_serial(const std::string& dir, const SerialPortId& id, const SerialConfig& cfg, SerialReturn ret, const CrashOptions& crash, bool lent = false);
@@ -172,7 +182,15 @@ public:
     static bool python(const TermView& v);   // the Python console's
     static bool ended(const TermView& v);
     static u64 memory_bytes(TermView& v);  // its screen and the lines it keeps above it, about (the performance HUD)
-    static bool lasting(const TermView& v);  // run by an agent that keeps it running when blit goes
+    static bool lasting(const TermView& v);  // it runs on when blit goes: run by an agent there, or kept here
+    static bool joined(const TermView& v);   // it was running before this blit, which joined it (open_kept)
+    // One kept here (termkeep.hpp): its number ("": it is not); the folder
+    // it is joined again with, and how long it may be idle, as they are now;
+    // its tab about to go with blit, and its program not (any other way its
+    // tab goes, its program ends).
+    static std::string kept_id(const TermView& v);
+    static void kept_belongs(TermView& v, const std::string& root, u64 idle_s);
+    static void stay(TermView& v);
     static bool follow(const TermView& v);   // a follow-file tab's
     // Whether Esc is nothing to what is in it: its program has ended, a
     // file followed, or its shell waits at an empty prompt (its marks say
@@ -186,6 +204,8 @@ public:
     // The folder its shell is in now: as the shell said (OSC 7), else as the
     // system has its process (/proc's cwd, proc_pidinfo), else where it started.
     static std::string cwd_now(TermView& v);
+    static std::string process_folder(i64 pid);  // the folder a process here is in, and what it runs, in words ("": not known)
+    static std::string process_words(i64 pid);
     static i64 pid(const TermView& v);  // its program's process here, while it runs (0: there, ended)
     static std::string tty(const TermView& v);
 
