@@ -157,8 +157,8 @@ DOMAINS = {
     "python": """pydeps pyasync pyenvcheck typecheck pyimportgraph pyimports pyvalue cython variants apppyasync
         apppyconsole apppyenv apppyimports apppython apppytools appcython appvariant""",
     "notebook": "notebook nbview kernel kerneltable appnotebook",
-    "matlab": """plotfiles matlabcode matlabshape matlabflow matlabparfor matlabcheck appmatlabcheck webplots matlabdap matlabsession matlive matlivehelper matliverun mlargs mlcheck matlabparallel mlx mltbx slx slxflow slxpage gencode fixcompare appmatlab appmatlabcode appmatlabui matlabui
-        appmatlabjobs appmex appmltbx appslx appplots""",
+    "matlab": """plotfiles matlabcode matlabshape matlabflow matlabparfor matlabcheck appmatlabcheck webplots matlabdap matlabsession matedit mlapp matlive matlivehelper matliverun mlargs mlcheck matlabparallel mlx mltbx slx slxflow slxpage gencode fixcompare appmatlab appmatlabcode appmatlabui matlabui
+        appmatlabjobs appmex appmlapp appmltbx appslx appplots""",
     "tests": "tests testtally cargotests jstests checkfail littests dejagnutests testpick mutation hwtests goldenfiles stressrun propcase fixturegraph apptest apptestchecks apptestgolden apptesthw apptestprops appteststress appmutation",
     "git": """git changepick conflictread patchedit jj vcs gitrun gitabsorb rangediff sourcestate gitpanel patchfiles syntaxdiff hexdiff gittree workset todos secretscan redact vulnscan archmodel archcycles archrules archnames archlive archpages callorder configsync
         appgit appgithunk appgitmore appgitabsorb apprangediff apphexdiff appsyntaxdiff appworkset apphistory apptodos appsecrets

@@ -509,7 +509,7 @@ void App::disk_compare_show(u64 doc, std::string_view disk) {
     std::vector<u32> off;
     std::vector<u8> style;
     i64 first = 0;
-    const std::string was = src->hex ? hex_rows(disk) : encoding_text(disk, static_cast<Encoding>(src->encoding));  // (as this tab shows it)
+    const std::string was = src->hex ? hex_rows(disk) : src->mlx ? MatlabFeature::code_of(disk, src->ed.path) : encoding_text(disk, static_cast<Encoding>(src->encoding));  // (as this tab shows it; an app: its code)
     diff_text(was, src->nb && !NotebookFeature::script(*src) ? notebooks().json_of(*src) : src->ed.buf.text(0, src->ed.buf.size()), &text, &off, &style, &first);  // (a notebook: as it would be saved)
     std::string host, there;
     const std::string title = (src->hex ? "Hex: " : "") + base_name(file_of(*src)) + (split_remote(src->ed.path, &host, &there) ? " (against disk, " + host + ")" : " (against disk)");  // (another machine's names it)

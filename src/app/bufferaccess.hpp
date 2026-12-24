@@ -33,6 +33,9 @@ public:
     virtual Doc* find_doc(u64 id) = 0;
     virtual std::vector<Doc*> open_docs() = 0;
     virtual std::string doc_language(const Doc& d) = 0;
+    // A file's bytes as the text a document of it shows (in its encoding;
+    // an App Designer app's: the code in it).
+    virtual std::string text_of_file(const Doc& d, const std::string& bytes) = 0;
     // The code in a Markdown file's cells (its fenced blocks), as its text
     // is now, each by blit's name for its language (notecells.hpp); none in
     // any other file. The one the front document's cursor is in (null: none).

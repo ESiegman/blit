@@ -8,6 +8,7 @@
 #include <functional>
 #include <memory>
 #include <string>
+#include <string_view>
 #include <vector>
 
 #include "bufferaccess.hpp"
@@ -23,6 +24,9 @@
 namespace blit {
 
 struct Doc;
+struct FrameDesc;
+struct TextView;
+struct Theme;
 struct MatlabSaid;
 
 class MatlabFeature {
@@ -34,6 +38,18 @@ public:
           views_(views) {}
     long pid() const;  // (the MATLAB kept running's process, 0 none)
     void mlx_load(Doc& d);
+    // App Designer's apps (appmlapp.cpp).
+    void app_load(Doc& d);
+    void app_drop(Doc& d);  // (its tab a plain text's from here on)
+    bool app_bytes(Doc& d, std::string* bytes, std::string* why);
+    bool app_save(Doc& d, std::string* err, unsigned flags);
+    static bool app_file(const Doc& d);
+    static bool app_fixed(const Doc& d);
+    void app_refused();
+    void app_tick();
+    static void app_layout(const Doc& d, const Theme& theme, int cell_h, FrameDesc& fd, const TextView& v);
+    static std::string app_dump(const Doc& d);
+    static std::string code_of(std::string_view bytes, const std::string& path);
     MatlabUi& ui();
     void tick();
     int wait_ms() const;
@@ -103,6 +119,8 @@ private:
     LayoutAccess& layout_;
     InputAccess& input_;
     ViewAccess& views_;
+    std::string app_said_;  // (why an app just opened is read only: said on the next frame)
+    u64 app_refused_ns_ = 0;
     std::shared_ptr<MatlabUi> matlabui_;  // (made on the first frame)
 };
 

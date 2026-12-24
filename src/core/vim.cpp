@@ -759,7 +759,7 @@ void rewrite_lines(Editor& ed, u64 line0, u64 line1, const std::function<void(st
             out += '\n';
             from = nl + 1;
         }
-        if (out != was) ed.replace(a, b, out);
+        if (out != was && !ed.replace(a, b, out)) out = was;  // (refused: as it was)
         end = end + out.size() - (b - a);
         a += out.size() + 1;  // (past the newline it stopped at)
     }
@@ -5712,7 +5712,7 @@ u32 Vim::normal_key(Editor& ed, const VimKey& k) {
                         out += next;
                         from = stop;
                     }
-                    ed.replace(e, b, out);
+                    if (!ed.replace(e, b, out)) out = was;  // (refused: as it was)
                     end = end + out.size() - (b - e);
                     e += out.size();
                 }
@@ -6529,7 +6529,7 @@ u32 Vim::confirm_key(Editor& ed, const VimKey& k) {
     auto take = [&] {
         std::string out;
         replacement(c.m, c.with, true, [&](u64 a, u64 b) { return ed.buf.text(a, b > a ? b - a : 0); }, &out, line_break(ed));
-        ed.replace(c.m.start, c.m.end, out);
+        if (!ed.replace(c.m.start, c.m.end, out)) out.resize(c.m.end - c.m.start);  // (refused: on past it)
         const u64 e = c.m.start + out.size();
         c.end = c.end + out.size() - (c.m.end - c.m.start);
         const u64 line = ed.buf.line_of(c.m.start);

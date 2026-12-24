@@ -685,8 +685,9 @@ void Editor::end_edit(TextEdit& t, u64 insert_len) {
     for (EditListener* l : listeners_) l->on_edit(t);
 }
 
-void Editor::apply(u64 off, u64 remove_len, std::string_view text, Kind kind) {
-    if (remove_len == 0 && text.empty()) return;
+bool Editor::apply(u64 off, u64 remove_len, std::string_view text, Kind kind) {
+    if (remove_len == 0 && text.empty()) return true;
+    if (keeper && !keeper->allow(off, &remove_len, text)) return false;
     TextEdit note = begin_edit(off, remove_len);
     Edit e;
     e.off = off;
@@ -729,7 +730,7 @@ void Editor::apply(u64 off, u64 remove_len, std::string_view text, Kind kind) {
             p.cur_len += text.size();
             p.cursor1 = e.cursor1;
             p.when_ms = e.when_ms;
-            return;
+            return true;
         }
         if (kind == kBackspace && p.cur_len == 0 && off + remove_len == p.off) {
             // Each backspace removes text just before the previous one, so
@@ -754,7 +755,7 @@ void Editor::apply(u64 off, u64 remove_len, std::string_view text, Kind kind) {
             p.off = off;
             p.cursor1 = e.cursor1;
             p.when_ms = e.when_ms;
-            return;
+            return true;
         }
         if (kind == kDelete && p.cur_len == 0 && off == p.off) {
             for (const Piece& n : e.stash) {
@@ -767,12 +768,13 @@ void Editor::apply(u64 off, u64 remove_len, std::string_view text, Kind kind) {
                 }
             }
             p.when_ms = e.when_ms;
-            return;
+            return true;
         }
     }
     e.id = next_id_++;
     undo_.push_back(std::move(e));
     if (group_depth_ == 0) undo_trim();
+    return true;
 }
 
 // Typing at several carets: the step a key's edits made (from `from` on)
@@ -1110,14 +1112,14 @@ void Editor::insert(std::string_view text) {
     apply(sel_min(), sel_max() - sel_min(), text, sel ? kOther : kTyping);
 }
 
-void Editor::replace(u64 start, u64 end, std::string_view text) {
+bool Editor::replace(u64 start, u64 end, std::string_view text) {
     // As if the range were selected and typed over, but with the cursor
     // from before kept for undo (selecting the range first kept its end:
     // "o" undone left the cursor at the end of the line above).
     start = std::min(start, buf.size()), end = std::min(end, buf.size());
     if (end < start) std::swap(start, end);
-    if (start == end && text.empty()) return move_to(start, false);
-    apply(start, end - start, text, end > start ? kOther : kTyping);
+    if (start == end && text.empty()) return move_to(start, false), true;
+    return apply(start, end - start, text, end > start ? kOther : kTyping);
 }
 
 void Editor::apply_remote(u64 off, u64 remove_len, std::string_view text) {
@@ -1179,7 +1181,7 @@ void Editor::apply_remote(u64 off, u64 remove_len, std::string_view text) {
 void Editor::newline() { insert(crlf_ ? "\r\n" : "\n"); }
 
 void Editor::backspace() {
-    if (has_selection()) return apply(sel_min(), sel_max() - sel_min(), {}, kOther);
+    if (has_selection()) return static_cast<void>(apply(sel_min(), sel_max() - sel_min(), {}, kOther));
     u64 p = prev_char(cursor_);
     apply(p, cursor_ - p, {}, kBackspace);
 }
@@ -1195,7 +1197,7 @@ void Editor::backspace_indent(u32 width) {
 }
 
 void Editor::del() {
-    if (has_selection()) return apply(sel_min(), sel_max() - sel_min(), {}, kOther);
+    if (has_selection()) return static_cast<void>(apply(sel_min(), sel_max() - sel_min(), {}, kOther));
     u64 n = next_char(cursor_);
     apply(cursor_, n - cursor_, {}, kDelete);
 }

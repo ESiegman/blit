@@ -49,7 +49,7 @@ std::string text_hash(const Buffer& b) {
 }  // namespace
 
 bool App::undo_wanted(const Doc& d) const {
-    return cfg_.persistent_undo && !d.ed.path.empty() && d.title.empty() && !d.read_only && !d.loading && !d.term && !d.nb && !is_remote(d.ed.path) &&
+    return cfg_.persistent_undo && !d.ed.path.empty() && d.title.empty() && !d.read_only && !d.loading && !d.term && !d.nb && !d.mlx && !is_remote(d.ed.path) &&
            d.ed.buf.size() <= kUndoLargest;
 }
 

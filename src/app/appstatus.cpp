@@ -36,6 +36,7 @@
 #include "appcommands.hpp"
 #include "appconfigsync.hpp"
 #include "appdebug.hpp"
+#include "appmatlab.hpp"
 #include "appplugins.hpp"
 #include "applsp.hpp"
 #include "appgit.hpp"
@@ -264,6 +265,7 @@ void App::status_layout(int w, int h, FrameDesc& fd) {
     mix(ed.modified() ? 1 : 0);
     mix(d.read_only ? 1 : 0);
     mix(d.vendor_locked() ? 1 : 0);
+    mix(MatlabFeature::app_fixed(d) ? 1 : 0);
     mix(d.loading ? 1 : 0);
     mix(script_docs().saving(d.id) ? 1 : 0);
     mix(remote_gen_);
@@ -568,6 +570,7 @@ void App::status_layout(int w, int h, FrameDesc& fd) {
                 else if (d.merge) u.left.push_back({"t theirs  y yours  b both  e each  x undo  a all simple  c ancestor  ] [ conflicts  " + key_symbols("Cmd+S", font) + " save", ink::kMuted, kNone, 2});  // (a merge's keys: read only, but for these)
                 else if (d.read_only && (d.has_own_text() || d.md) && !d.settings) u.left.push_back({"read only", ink::kMuted, kNone, 2});  // (the settings' page: changed with Enter, not typed into)
                 else if (d.vendor_locked()) u.left.push_back({d.vendored == "generated" ? "generated, read only" : d.vendored == "binary" ? "binary, read only" : "vendored, read only", ink::kMuted, kNone, 2});
+                else if (MatlabFeature::app_fixed(d)) u.left.push_back({"App Designer's, read only", ink::kMuted, kNone, 2});  // (and the callbacks and the app's own functions not)
                 else if (ed.modified()) u.left.push_back({font.has(0x25CF) ? "\xE2\x97\x8F" : "*", ink::kAccent, kNone, 1});
                 if (coming && !mine) u.left.push_back({"fetching " + coming->path.substr(coming->path.find_last_of('/') + 1) + " " + how, ink::kMuted, kStopFetch, 2});
                 // (what it usually changes with, by the history: quiet)
