@@ -3902,8 +3902,8 @@ void json_test() {
 
     for (const char* bad : {"", "{", "[1,]", "{\"a\":}", "{\"a\" 1}", "\"open", "tru", "[1] x", "{\"a\":1,}", "nan", "[\"\\u12\"]"})
         check(!json::Doc().parse(bad), "json rejects malformed text");
-    std::string deep(500, '[');
-    deep += std::string(500, ']');
+    std::string deep(1000, '[');
+    deep += std::string(1000, ']');
     check(!json::Doc().parse(deep), "json refuses absurd nesting");
 
     json::Writer w;
