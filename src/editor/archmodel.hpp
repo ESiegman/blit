@@ -43,6 +43,10 @@ std::vector<std::pair<std::string, u64>> arch_paths(const std::string& root, siz
 // Whether arch_paths would list a file of this name (not the folder it is in).
 bool arch_source(std::string_view path);
 
+// Whether a folder of this name is passed over: what a build or a tool made,
+// packages, and those whose names start with a dot.
+bool arch_skips(const std::string& name);
+
 struct ArchDep {
     std::string from, to;  // files, relative
     u32 line = 0;          // (from 1) where `from` says it

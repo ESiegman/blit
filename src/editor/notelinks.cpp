@@ -352,7 +352,37 @@ const NoteLink* note_link_at(const Note& note, size_t at) {
     return out;
 }
 
+const NoteBlock* note_block(const Note& note, std::string_view heading) {
+    if (const size_t hash = heading.rfind('#'); hash != kNone) heading = heading.substr(hash + 1);
+    const std::string want = str_lower(note_target_text(str_trim(heading)));
+    if (!want.starts_with('^')) return nullptr;
+    const auto it = std::ranges::find_if(note.blocks, [&](const NoteBlock& b) { return str_lower(b.id) == want.substr(1); });
+    return it == note.blocks.end() ? nullptr : &*it;
+}
+
+std::string note_block_name(const Note& note, std::string_view text) {
+    constexpr size_t kLong = 24;
+    std::string name;
+    for (size_t i = 0; i < text.size() && name.size() < kLong;) {
+        if (!std::isalnum(static_cast<unsigned char>(text[i]))) {
+            ++i;
+            continue;
+        }
+        size_t end = i;
+        while (end < text.size() && std::isalnum(static_cast<unsigned char>(text[end]))) ++end;
+        // (A letter starts it; a word that would make it long ends it.)
+        if (!name.empty() && name.size() + 1 + end - i > kLong) break;
+        if (!name.empty() || std::isalpha(static_cast<unsigned char>(text[i]))) (name += name.empty() ? "" : "-") += str_lower(text.substr(i, std::min(end - i, kLong)));
+        i = end;
+    }
+    if (name.empty()) name = "block";
+    std::string id = name;
+    for (int n = 2; note_block(note, "^" + id); ++n) id = name + "-" + std::to_string(n);
+    return id;
+}
+
 i64 note_heading_line(const Note& note, std::string_view heading) {
+    if (const NoteBlock* b = note_block(note, heading)) return b->line;
     if (const size_t hash = heading.rfind('#'); hash != kNone) heading = heading.substr(hash + 1);
     const std::string want = str_lower(str_trim(heading));
     // As a page's anchor: small letters and digits, - for each space.

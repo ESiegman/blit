@@ -167,7 +167,7 @@ DOMAINS = {
     "docs": """sphinxinv doclib tex appmarkdown appcite appdocs appdevdocs appdocsets applibrary apptex
         apppdf appnotelive""",
     # The notes folder: a note's Markdown read, the index over every note.
-    "notes": "cardschedule notecards codenotes notecells notefiles noteembed noteresult noteresultread notelinks notelists notelive notemd notesdb noteshere notesindex noterepeat notetasks notetemplate appnotes appcodenotes appnotelinks appnoteshere appnoteresults appnotetasks",
+    "notes": "cardschedule notecards codenotes notecells notefiles noteembed noteresult noteresultread notelinks notelists notelive notemd notesdb noteshere notesindex noterepeat notetasks notetemplate reqtrace appnotes appcodenotes appnotelinks appnoteshere appnoteresults appnotetasks appreqtrace",
     # A document (Markdown, a note) written: its citations, pictures put into
     # it, its pages as a PDF; every kind of documentation searched at once.
     "pages": """bibtex citations picturelink docpdf docsearch docsources pdfwrite appdocsearch appexport appnotecards apphighlight
@@ -211,7 +211,7 @@ LOGIC_USES = {
     "data": "", "git": "", "ir": "git", "traces": "data", "build": "", "devices": "data build", "binary": "data devices ir", "embedded": "data build devices",
     "compilers": "", "rules": "", "gpu": "data build ir", "perf": "data build gpu", "python": "", "debug": "data git build devices gpu python",
     "requests": "data binary debug", "notebook": "data build", "matlab": "data", "tests": "git build", "fpga": "data build tests devices git",
-    "remote": "devices fpga", "terminal": "traces build devices matlab remote git", "forge": "data", "docs": "", "notes": "data embedded tests fpga",
+    "remote": "devices fpga", "terminal": "traces build devices matlab remote git", "forge": "data", "docs": "", "notes": "data git embedded tests fpga",
     "pages": "data docs notes", "views": "data gpu", "setup": "matlab embedded fpga", "runs": "build devices fpga terminal",
     "lsp": "binary", "scripts": "data build tests setup lsp debug", "editor": "terminal",
 }

@@ -72,6 +72,13 @@ struct NoteCardIn {
     std::string path;
     NoteCard card;
 };
+// A note whose front matter says code:, the projects its requirements are
+// for, and its blocks that are one (each with its line, id and text).
+struct NoteCoded {
+    std::string path;
+    std::vector<std::string> code;
+    std::vector<NoteBlock> requirements;
+};
 
 class NotesDb {
 public:
@@ -116,6 +123,7 @@ public:
     std::vector<NoteTagUse> tags();                  // by name
     std::vector<NoteTaskIn> tasks(bool open_only);   // by due day (none: last), then path and line (open_only: and those done that have an id, which others may wait for)
     std::vector<NoteCardIn> cards();                 // by path and line
+    std::vector<NoteCoded> coded();                  // by path
     std::vector<NoteLink> links(const std::string& path);  // a note's, in order (without what a rename needs: read the note for that)
 
     // Every link to a page of a PDF ("ds/RM0090.pdf#page=47..."), with its note and when that changed.

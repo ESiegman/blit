@@ -214,13 +214,13 @@ std::string line_text(std::string_view s, size_t off) {
     return trim(s.substr(from, e == std::string_view::npos ? std::string_view::npos : e - from));
 }
 
-bool skipped_dir(const std::string& n) {
+}  // namespace
+
+bool arch_skips(const std::string& n) {
     static const std::set<std::string> k = {".git", ".blit", ".cache", "node_modules", "__pycache__", ".venv", "venv", ".tox", "dist", "out", "obj_dir", ".pytest_cache",
                                             ".mypy_cache", ".idea", ".vscode", "target"};
     return k.contains(n) || n.starts_with("build") || n.starts_with("cmake-build") || n.starts_with(".") || n.ends_with(".app");
 }
-
-}  // namespace
 
 namespace {
 
@@ -233,7 +233,7 @@ void walk_files(const std::string& root, const std::function<bool(const std::str
         for (const FsEntry& e : es) {
             if (!more) return;
             const std::string p = rel.empty() ? e.name : rel + "/" + e.name;
-            if (e.dir ? skipped_dir(e.name) : !wanted(p)) continue;
+            if (e.dir ? arch_skips(e.name) : !wanted(p)) continue;
             if (skip && skip(p)) continue;
             if (e.dir) walk(p);
             else more = take(p);
