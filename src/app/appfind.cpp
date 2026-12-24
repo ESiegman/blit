@@ -3972,8 +3972,8 @@ BLIT_COMMANDS(Finding, 300) {
             if (!path.empty()) finding().scope(kScopeFolder, path);
         });
     });
-    cmds.own("Find the next match", {kMac ? key(SDLK_G, kP) : key(SDLK_F3)}, [this] { Commands::find_next(*this, true); });
-    cmds.own("Find the previous match", {kMac ? key(SDLK_G, kP | kS) : key(SDLK_F3, kS)}, [this] { Commands::find_next(*this, false); });
+    cmds.own("Find the next match", {mac_keys() ? key(SDLK_G, kP) : key(SDLK_F3)}, [this] { Commands::find_next(*this, true); });
+    cmds.own("Find the previous match", {mac_keys() ? key(SDLK_G, kP | kS) : key(SDLK_F3, kS)}, [this] { Commands::find_next(*this, false); });
     // (Or of the references found, while their list is the last one made.)
     cmds.own("Go to the next hit of Search in files", {key(SDLK_F4)}, [this] { if (!ir().step(1) && !lsp().lsp_step(1)) finding().step(1); });
     cmds.own("Go to the previous hit of Search in files", {key(SDLK_F4, kS)}, [this] { if (!ir().step(-1) && !lsp().lsp_step(-1)) finding().step(-1); });

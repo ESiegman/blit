@@ -13,7 +13,8 @@
 // is written as App's own code is: [this] { save_as(); }, cfg_, notify. The
 // command list (App::commands_create, appcommands.cpp) runs every area's
 // block, in the order of their numbers (then their names): the command
-// search lists them so when nothing is typed. A block is only in a file of
+// search lists them so when nothing is typed. What each command does is a
+// line of commanddocs.txt, which docs/commands.md's list is made from. A block is only in a file of
 // App's own, one that includes app.hpp (a feature of its own, through
 // AppCore, does not: its commands are in appcommands_*.cpp).
 #pragma once
@@ -48,12 +49,17 @@ struct Chord {
 // elsewhere Ctrl is the editor's (a chord written with Ctrl is that key),
 // and the keys of a Mac's Cmd+G go to F3.
 inline constexpr bool kMac = kPrimaryMod == SDL_KMOD_GUI;
-inline constexpr u8 kCtl = kMac ? kC : kP;
-inline Chord key(SDL_Keycode k, u8 m = 0) { return Chord{k, kMac || !(m & kC) ? m : static_cast<u8>((m & ~kC) | kP)}; }
+// Whose keys the blocks below give: this system's, but while the manual's
+// list is made, which has a Mac's and the others' both (appreference.cpp).
+// A block whose keys differ asks mac_keys(), not kMac or #if.
+inline bool g_mac_keys = kMac;
+inline bool mac_keys() { return g_mac_keys; }
+inline u8 ctl() { return mac_keys() ? kC : kP; }
+inline Chord key(SDL_Keycode k, u8 m = 0) { return Chord{k, mac_keys() || !(m & kC) ? m : static_cast<u8>((m & ~kC) | kP)}; }
 // Where Vim's modes may have a command's Ctrl key (kCtrlShared, and
 // docs/commands.md's "Keys without Cmd"), the keys it has there too.
 inline std::vector<Chord> also(std::vector<Chord> keys, std::initializer_list<Chord> more) {
-    if (kCtrlShared) keys.insert(keys.end(), more);
+    if (!mac_keys()) keys.insert(keys.end(), more);
     return keys;
 }
 
@@ -78,6 +84,7 @@ struct App::Commands {
         bool main = false;              // what the kind of project or tab it needs is opened for (flashing a board): early in the command search's order there
         std::function<int()> state{};    // one that turns something on or off: whether it is on (the command search says)
         std::vector<Chord> builtin{};    // the keys blit gives it (`keys` are init.lua's blit.keys where it set them)
+        bool dev = false;               // a Debug build's alone (left out of the manual)
         bool user = false;              // its keys are init.lua's: command_key runs it by them, whoever handled them before
     };
     std::vector<Command> all;

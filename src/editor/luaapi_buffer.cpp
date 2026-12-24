@@ -394,6 +394,30 @@ const luaL_Reg kMethods[] = {{"__gc", api<Api::gc>},       {"__len", api<Api::le
                              {"__newindex", api<Api::newindex>}, {"type", api<Api::type>},   {"push", api<Api::push>},       {"fill", api<Api::fill>},
                              {"slice", api<Api::slice>},   {"copy", api<Api::copy>},   {"bytes", api<Api::bytes>},     {"table", api<Api::table>},
                              {"stats", api<Api::stats>},   {"scale", api<Api::scale>}, {nullptr, nullptr}};
+
+const LuaDocs kBufferDocs{
+    "Many numbers in little memory ([Buffers of numbers and plots](plugins.md#buffers-of-numbers-and-plots)).",
+    {
+        {"new", "fun(type: blit.NumType, of: integer|number[]|string|blit.Buffer): blit.Buffer",
+         "Makes a buffer: so many zeros, a list's numbers, a text's bytes, or another buffer's numbers."},
+        {"read", "fun(path: string, type: blit.NumType, opts?: { offset?: integer, count?: integer }): blit.Buffer?, string?",
+         "Reads a file's numbers, from `offset` bytes in, `count` of them, or gives nil and why."},
+    },
+    R"lua(---@alias blit.NumType "f64"|"f32"|"i8"|"i16"|"i32"|"i64"|"u8"|"u16"|"u32"|"u64"
+
+---@class blit.Buffer
+---@field [integer] number
+---@operator len: integer
+---@field type fun(self): blit.NumType Gives its numbers' type.
+---@field push fun(self, ...: number|number[]|blit.Buffer): blit.Buffer Puts numbers at the end.
+---@field fill fun(self, value: number, from?: integer, to?: integer): blit.Buffer Sets every number, or those from one place to another.
+---@field slice fun(self, from?: integer, to?: integer): blit.Buffer Gives some of its places, not a copy: what is written to one is in the other.
+---@field copy fun(self, type?: blit.NumType): blit.Buffer Gives one of its own, in another type if one is given.
+---@field bytes fun(self): string Gives its numbers as bytes.
+---@field table fun(self, from?: integer, to?: integer): number[] Gives its numbers as a list.
+---@field scale fun(self, by: number, add?: number): blit.Buffer Multiplies every number, and adds to it.
+---@field stats fun(self): { count: integer, min: number, max: number, mean: number, sd: number, sum: number } Works out its figures, what is not a number left out.
+)lua"};
 }  // namespace
 
 // blit.plot(buffer [, {title =, x =, markers =, doc =}]), or
@@ -406,6 +430,6 @@ void script::open_buffers(lua_State* L) {
     lua_pop(L, 1);
 }
 
-BLIT_LUA(buffer, 3300, kBuffer)
+BLIT_LUA(buffer, 3300, kBuffer, kBufferDocs)
 
 }  // namespace blit

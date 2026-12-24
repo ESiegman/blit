@@ -172,9 +172,47 @@ using Api = ScriptApi::Area<FsLua>;
 const luaL_Reg kFs[] = {{"list", api<Api::fs_list>},   {"exists", api<Api::fs_exists>}, {"read", api<Api::fs_read>},
                         {"write", api<Api::fs_write>}, {"mkdir", api<Api::fs_mkdir>},   {"edit", api<Api::fs_edit>}, {nullptr, nullptr}};
 const luaL_Reg kSecret[] = {{"get", api<Api::secret_get>}, {"set", api<Api::secret_set>}, {"delete", api<Api::secret_delete>}, {nullptr, nullptr}};
+
+const LuaDocs kFsDocs{
+    "Files and folders, on this machine or another (`ssh://HOST/path`).",
+    {
+        {"list", R"lua(fun(dir: string): { name: string, type: "file"|"dir" }[])lua",
+         "What is in a folder."},
+        {"exists", R"lua(fun(path: string): "file"|"dir"|nil)lua",
+         "Whether a path is a file or a folder; nil when there is nothing there."},
+        {"read", "fun(path: string, most?: integer): string?, string?",
+         "A file's text, `most` bytes of it at most, or nil and why."},
+        {"write", "fun(path: string, text: string): boolean?, string?",
+         "Writes a file, or gives nil and why."},
+        {"mkdir", "fun(path: string): boolean?, string?",
+         "Makes a folder and those above it, or gives nil and why."},
+        {"edit", "fun(files: table<string, string>|{ path: string, text: string }[], what?: string): boolean?, string?",
+         R"lua(Sets several files' texts at once, all or none, or gives nil and why. A file that is not there is made, and an open one changes in its tab, in one undo step. "Undo the last change to files" takes it all back; `what` is how it names it.)lua"},
+        {"watch", "fun(path: string, opts?: { recursive?: boolean, settle?: integer }, fn?: fun(changes: blit.Change[])): blit.Watch",
+         "Watches a file or a folder for changes. See [Watching files and folders](plugins.md#watching-files-and-folders)."},
+    },
+    R"lua(---@class blit.Change
+---@field path string
+---@field type "created"|"changed"|"deleted"
+---@field dir boolean?
+
+---@class blit.Watch
+---@field next fun(self, opts?: { timeout?: integer }): blit.Change[]?, string? In a task, waits for the next changes.
+---@field stop fun(self) Watches no more.
+)lua"};
+const LuaDocs kSecretDocs{
+    "Tokens and passwords, kept by the system: the login keychain on a Mac, the Secret Service (`secret-tool`) elsewhere. Each plugin has keys of its own, and a project's `.blit/init.lua` its folder's, so none reads another's or blit's. Keys starting `ssh `, `askpass `, `plugin:` or `project:` are refused.",
+    {
+        {"get", "fun(key: string): string?, string?",
+         "A secret, or nil; nil and why when the keychain cannot be asked."},
+        {"set", "fun(key: string, value: string): boolean?, string?",
+         "Keeps a secret, or gives nil and why."},
+        {"delete", "fun(key: string): boolean?, string?",
+         "Forgets a secret, or gives nil and why."},
+    }};
 }  // namespace
 
-BLIT_LUA(fs, 200, kFs)
-BLIT_LUA(secret, 1800, kSecret)
+BLIT_LUA(fs, 200, kFs, kFsDocs)
+BLIT_LUA(secret, 1800, kSecret, kSecretDocs)
 
 }  // namespace blit

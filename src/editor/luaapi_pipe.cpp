@@ -127,9 +127,28 @@ namespace {
 using Api = ScriptApi::Area<PipeLua>;
 const luaL_Reg kPipe[] = {{"_add", api<Api::add>},     {"remove", api<Api::remove>}, {"list", api<Api::list>}, {"_steps", api<Api::steps>},
                           {"_at", api<Api::at>},       {"_offer", api<Api::offer>},  {"_give", api<Api::give>}, {nullptr, nullptr}};
+
+const LuaDocs kPipeDocs{
+    "Text or data through a chain of functions and programs, what is saved and pasted too ([Pipes](plugins.md#pipes)).",
+    {
+        {"", "fun(value: any, ...: blit.PipeStep|string): any",
+         "Puts a value through the steps, one after another, and gives what comes out."},
+        {"add", "fun(pipe: string, step: blit.PipeStep, opts?: { name?: string, order?: number }): integer",
+         "Adds a step to a pipe: `save` and `paste` are blit's own. Its number is for `blit.pipe.remove`."},
+        {"remove", "fun(id: integer): boolean",
+         "Takes a step away. False when it was not there."},
+        {"run", "fun(pipe: string, value: any, ctx?: table): any",
+         "Puts a value through a pipe's steps."},
+        {"list", "fun(pipe?: string): { id: integer, pipe: string, name: string, order: number, plugin: string }[]",
+         "The steps of a pipe, or of every one."},
+        {"offer", R"lua(fun(pipe: string, title: string|false, opts?: { to?: "replace"|"tab"|"plot" }))lua",
+         R"lua(Offers a pipe in "Pipe the selection to…"; `to` says where what comes out goes.)lua"},
+    },
+    R"lua(---@alias blit.PipeStep string[]|fun(value: any, ctx: table): any
+)lua"};
 }  // namespace
 
-BLIT_LUA(pipe, 3400, kPipe)
+BLIT_LUA(pipe, 3400, kPipe, kPipeDocs)
 
 namespace script {
 

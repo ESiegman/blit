@@ -359,6 +359,53 @@ const luaL_Reg kHover[] = {{"add", api<Api::hover_add>}, {"remove", api<Api::hov
 const luaL_Reg kQuickfix[] = {{"get", api<Api::quickfix_get>}, {"set", api<Api::quickfix_set>}, {"go", api<Api::quickfix_go>}, {nullptr, nullptr}};
 const luaL_Reg kLsp[] = {{"request", api<Api::lsp_request>}, {"uri", api<Api::lsp_uri>}, {nullptr, nullptr}};
 const luaL_Reg kDiagnostics[] = {{"get", api<Api::diagnostics_get>}, {"set", api<Api::diagnostics_set>}, {"clear", api<Api::diagnostics_clear>}, {nullptr, nullptr}};
+
+const LuaDocs kCompleteDocs{
+    "Words offered while typing, beside the language server's ([Documents, completion and hover](plugins.md#documents-completion-and-hover)).",
+    {
+        {"add", "fun(id: string, source: blit.Source|{ filetypes?: string[], provide: blit.Source })",
+         "Adds a source of completions: a function that gives items back, or later to `done`. An item is a word or a table (`label`, `detail`, `doc`, `insert`, `snippet`, `filter`, `kind`)."},
+        {"remove", "fun(id: string): boolean",
+         "Takes a source away. False when it was not there."},
+    },
+    R"lua(---@alias blit.Source fun(c: table, done: fun(items?: string|(string|table)[])): string|(string|table)[]|nil
+)lua"};
+const LuaDocs kHoverDocs{
+    "Lines for the hover box ([Documents, completion and hover](plugins.md#documents-completion-and-hover)).",
+    {
+        {"add", "fun(id: string, source: blit.Source|{ filetypes?: string[], provide: blit.Source })",
+         "Adds a source of lines for the box: a function given where the cursor or the mouse is, that gives lines back, or later to `done`. A line is text or `{ text =, ink = }`, and `---` is a rule."},
+        {"remove", "fun(id: string): boolean",
+         "Takes a source away. False when it was not there."},
+    }};
+const LuaDocs kQuickfixDocs{
+    "The quickfix list, which `]q` and `:cnext` go through.",
+    {
+        {"get", "fun(): { title: string, index: integer, items: { path: string, line: integer, col: integer, text: string }[] }",
+         "The list, and the entry gone to last (`index`, 0 for none)."},
+        {"set", "fun(items: { path: string, line: integer, col?: integer, text?: string }[], title?: string)",
+         "Makes the list from a script's own entries."},
+        {"go", "fun(n: integer): boolean",
+         "Goes to entry `n`. False when there is none."},
+    }};
+const LuaDocs kLspDocs{
+    "The language servers.",
+    {
+        {"request", "fun(buf: integer?, method: string, params: table?, fn: fun(result: any, err?: string)): boolean",
+         "Asks a document's language server, and calls the function with its answer as Lua tables, or with why it failed. A `textDocument/` method's `textDocument` is put in. False when no server runs for the document."},
+        {"uri", "fun(buf?: integer): string?",
+         "A document's URI as its language server knows it."},
+    }};
+const LuaDocs kDiagnosticsDocs{
+    "The language servers' problems, and a script's own.",
+    {
+        {"get", "fun(buf?: integer): { line: integer, col: integer, end_line: integer, end_col: integer, severity: integer, message: string, source: string, code: string }[]",
+         "The language servers' problems in a document. `severity` is 1 (an error) to 4 (a hint)."},
+        {"set", "fun(ns: integer, items: { path?: string, buf?: integer, line: integer, col?: integer, severity?: integer, message: string, code?: string }[], title?: string)",
+         "Puts a script's problems in the Problems tab, where F8 goes to them, in place of what its namespace (`blit.ns`) set before. They go with the plugin."},
+        {"clear", "fun(ns: integer)",
+         "Takes a namespace's problems away."},
+    }};
 }  // namespace
 
 namespace script {
@@ -369,10 +416,10 @@ int hover_done(lua_State* L) { return api<Api::hover_done_impl>(L); }
 
 }  // namespace script
 
-BLIT_LUA(complete, 1400, kComplete)
-BLIT_LUA(hover, 1500, kHover)
-BLIT_LUA(quickfix, 1700, kQuickfix)
-BLIT_LUA(lsp, 2500, kLsp)
-BLIT_LUA(diagnostics, 2600, kDiagnostics)
+BLIT_LUA(complete, 1400, kComplete, kCompleteDocs)
+BLIT_LUA(hover, 1500, kHover, kHoverDocs)
+BLIT_LUA(quickfix, 1700, kQuickfix, kQuickfixDocs)
+BLIT_LUA(lsp, 2500, kLsp, kLspDocs)
+BLIT_LUA(diagnostics, 2600, kDiagnostics, kDiagnosticsDocs)
 
 }  // namespace blit

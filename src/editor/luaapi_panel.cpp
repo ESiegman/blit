@@ -574,11 +574,74 @@ const luaL_Reg kStatus[] = {{"add", api<Api::status_add>}, {"set", api<Api::stat
 const luaL_Reg kMenu[] = {{"add", api<Api::menu_add>},         {"group", api<Api::menu_group>},
                           {"remove", api<Api::menu_remove>},   {"context", api<Api::menu_context>},
                           {"context_remove", api<Api::menu_context_remove>}, {nullptr, nullptr}};
+
+const LuaDocs kPanelDocs{
+    "A plugin's own view: a tab of the side panel, or a tool window on the right ([Panels, buttons and the menu](plugins.md#panels-buttons-and-the-menu) has every option, and what a row can have).",
+    {
+        {"add", R"lua(fun(id: string, spec: { title?: string, icon?: string, side?: "left"|"right", order?: number, subtitle?: string, empty?: string, badge?: string, badge_ink?: string, rows?: (string|table)[], render?: fun(): (string|table)[], open?: fun(row: any, i: integer), select?: fun(row: any, i: integer), menu?: fun(row: any, i: integer): table[], keys?: table, actions?: table[], hints?: table[], on_show?: fun(), on_hide?: fun() }): string)lua",
+         "Adds a panel, or makes the one of that id again (the row chosen stays). `render` gives its rows when it is shown and when it is refreshed."},
+        {"set", "fun(id: string, fields: table)",
+         "Changes what is given of a panel: `rows`, `title`, `subtitle`, `badge`, `keys` and the rest."},
+        {"refresh", "fun(id: string)",
+         "Has the panel's `render` give its rows again, now if it is on show."},
+        {"show", "fun(id: string, opts?: { focus?: boolean }): boolean",
+         "Shows a panel, with the keyboard in it when `focus` is true."},
+        {"hide", "fun(id: string): boolean",
+         "Hides a panel."},
+        {"toggle", "fun(id: string): boolean",
+         "Shows a panel or hides it, and says whether it is on show now."},
+        {"visible", "fun(id: string): boolean",
+         "Whether a panel is on show."},
+        {"select", "fun(id: string, n: integer)",
+         "Chooses row `n`."},
+        {"selected", "fun(id: string): any, integer?",
+         "The row chosen, as it was given, and its number; nil when there is none."},
+        {"badge", "fun(id: string, text?: string, ink?: string)",
+         R"lua(Shows a few characters on the panel's button; `""` or nil takes them away.)lua"},
+        {"remove", "fun(id: string): boolean",
+         "Takes a panel away. False when it was not there."},
+        {"list", "fun(): { id: string, title: string, side: string, shown: boolean, plugin: string }[]",
+         "Every panel of the plugins'."},
+    }};
+const LuaDocs kToolbarDocs{
+    "Buttons on the toolbar.",
+    {
+        {"add", "fun(id: string, spec: { icon?: string, text?: string, tip?: string, ink?: string, run: fun(), lit?: boolean, enabled?: boolean })",
+         "Adds a button that calls `run`."},
+        {"set", "fun(id: string, fields: { icon?: string, text?: string, tip?: string, ink?: string, run?: fun(), lit?: boolean, enabled?: boolean })",
+         "Changes what is given of a button."},
+        {"remove", "fun(id: string): boolean",
+         "Takes a button away. False when it was not there."},
+    }};
+const LuaDocs kStatusDocs{
+    "Items of the status bar.",
+    {
+        {"add", R"lua(fun(id: string, item: string|{ text: string, ink?: string, side?: "left"|"right", priority?: integer, run?: fun() }))lua",
+         "Adds an item. It is on the right unless `side` says otherwise; `priority` is 0 to 9 (on the right the lowest goes first when there is no room), and a click calls `run`."},
+        {"set", R"lua(fun(id: string, item: string|{ text?: string, ink?: string, side?: "left"|"right", priority?: integer, run?: fun() }))lua",
+         "Changes what is given of an item."},
+        {"remove", "fun(id: string): boolean",
+         "Takes an item away. False when it was not there."},
+    }};
+const LuaDocs kMenuDocs{
+    "Keys of the command menu, and items of the right-click menus ([Menus, the gutter and the tree](plugins.md#menus-the-gutter-and-the-tree)).",
+    {
+        {"add", "fun(keys: string, label: string|{ label: string, run?: fun(), command?: string, vim?: string }, what?: string|fun())",
+         "Adds a key to the command menu (the keys after the menu's own): it calls a function, or runs a command by its title. A table can give Vim keys instead (`vim`)."},
+        {"group", "fun(keys: string, label: string)",
+         "Adds a key that leads to more keys."},
+        {"remove", "fun(keys: string): boolean",
+         "Takes a script's key away. False when it was not there."},
+        {"context", R"lua(fun(where: "editor"|"tree", id: string, spec: { label: string, run?: fun(c: table), command?: string, when?: fun(c: table): boolean?, keys?: string }))lua",
+         "Adds an item to the right-click menu of the text or of the file tree. It is offered while `when` gives true or nil, and `keys` is shown on its right."},
+        {"context_remove", R"lua(fun(where: "editor"|"tree", id: string): boolean)lua",
+         "Takes an item of a right-click menu away. False when it was not there."},
+    }};
 }  // namespace
 
-BLIT_LUA(panel, 600, kPanel)
-BLIT_LUA(toolbar, 700, kToolbar)
-BLIT_LUA(status, 800, kStatus)
-BLIT_LUA(menu, 900, kMenu)
+BLIT_LUA(panel, 600, kPanel, kPanelDocs)
+BLIT_LUA(toolbar, 700, kToolbar, kToolbarDocs)
+BLIT_LUA(status, 800, kStatus, kStatusDocs)
+BLIT_LUA(menu, 900, kMenu, kMenuDocs)
 
 }  // namespace blit
