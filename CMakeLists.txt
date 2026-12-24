@@ -338,11 +338,11 @@ if(BLIT_DEV)
   target_link_libraries(blit_ir_test PRIVATE blit_syntax)
   add_test(NAME irread COMMAND blit_ir_test ${CMAKE_CURRENT_SOURCE_DIR}/tests/ir)
   # Functions' blocks, dominators and calls out of each IR, and their graphs, laid out (tests/irgraph_test.cpp).
-  add_executable(blit_irgraph_test tests/irgraph_test.cpp src/editor/ir.cpp src/editor/ircompilers.cpp src/editor/irgimple.cpp src/editor/irgraph.cpp src/editor/irllvm.cpp src/editor/irmlir.cpp src/editor/irrtl.cpp src/editor/diagramtab.cpp src/editor/raster.cpp src/editor/diagram.cpp src/editor/flowchart.cpp src/editor/classdiagram.cpp src/editor/sequence.cpp src/editor/pie.cpp src/editor/gantt.cpp src/editor/mindmap.cpp src/editor/wavedrom.cpp src/editor/timingcheck.cpp ${BLIT_DIAGRAM_LANGUAGES} src/editor/markdown.cpp src/editor/look.cpp)
+  add_executable(blit_irgraph_test tests/irgraph_test.cpp src/editor/ir.cpp src/editor/ircompilers.cpp src/editor/irgimple.cpp src/editor/irgraph.cpp src/editor/irllvm.cpp src/editor/irmlir.cpp src/editor/irrtl.cpp src/editor/diagramtab.cpp src/editor/chart.cpp src/editor/numbuf.cpp src/editor/raster.cpp src/editor/diagram.cpp src/editor/flowchart.cpp src/editor/classdiagram.cpp src/editor/sequence.cpp src/editor/pie.cpp src/editor/gantt.cpp src/editor/mindmap.cpp src/editor/wavedrom.cpp src/editor/timingcheck.cpp ${BLIT_DIAGRAM_LANGUAGES} src/editor/markdown.cpp src/editor/look.cpp)
   target_link_libraries(blit_irgraph_test PRIVATE blit_core blit_view blit_syntax)
   add_test(NAME irgraph COMMAND blit_irgraph_test ${CMAKE_CURRENT_SOURCE_DIR}/tests/ir)
   # A chip's memory map: laid out, its linker script and header written, scripts read back in (tests/memmap_test.cpp).
-  add_executable(blit_memmap_test tests/memmap_test.cpp src/editor/diagramtab.cpp src/editor/raster.cpp src/editor/diagram.cpp src/editor/flowchart.cpp src/editor/classdiagram.cpp src/editor/sequence.cpp src/editor/pie.cpp src/editor/gantt.cpp src/editor/mindmap.cpp src/editor/wavedrom.cpp src/editor/timingcheck.cpp ${BLIT_DIAGRAM_LANGUAGES} src/editor/markdown.cpp src/editor/look.cpp)
+  add_executable(blit_memmap_test tests/memmap_test.cpp src/editor/diagramtab.cpp src/editor/chart.cpp src/editor/numbuf.cpp src/editor/raster.cpp src/editor/diagram.cpp src/editor/flowchart.cpp src/editor/classdiagram.cpp src/editor/sequence.cpp src/editor/pie.cpp src/editor/gantt.cpp src/editor/mindmap.cpp src/editor/wavedrom.cpp src/editor/timingcheck.cpp ${BLIT_DIAGRAM_LANGUAGES} src/editor/markdown.cpp src/editor/look.cpp)
   target_link_libraries(blit_memmap_test PRIVATE blit_core blit_view blit_syntax)
   add_test(NAME memmapread COMMAND blit_memmap_test ${CMAKE_CURRENT_SOURCE_DIR}/tests/memmap)
   # What a build on another machine sends back: the rules, the lines for sh, what is copied (tests/artifactsync_test.cpp).
@@ -350,7 +350,7 @@ if(BLIT_DEV)
   target_link_libraries(blit_artifactsync_test PRIVATE blit_core blit_sign)
   add_test(NAME artifactsync COMMAND blit_artifactsync_test)
   # What a flash will hold: checked, drawn, found in a project's files; how full the linker's regions are (tests/flashlayout_test.cpp).
-  add_executable(blit_flashlayout_test tests/flashlayout_test.cpp src/editor/flashlayout.cpp src/editor/flashparts.cpp src/editor/devicetree.cpp src/editor/flashfind.cpp src/editor/regionuse.cpp src/editor/tclread.cpp src/editor/espparts.cpp src/editor/embcheck.cpp src/editor/flash.cpp src/editor/zephyrproj.cpp src/editor/engine.cpp src/editor/diagramtab.cpp src/editor/raster.cpp src/editor/diagram.cpp src/editor/flowchart.cpp src/editor/classdiagram.cpp src/editor/sequence.cpp src/editor/pie.cpp src/editor/gantt.cpp src/editor/mindmap.cpp src/editor/wavedrom.cpp src/editor/timingcheck.cpp ${BLIT_DIAGRAM_LANGUAGES} src/editor/markdown.cpp src/editor/look.cpp)
+  add_executable(blit_flashlayout_test tests/flashlayout_test.cpp src/editor/flashlayout.cpp src/editor/flashparts.cpp src/editor/devicetree.cpp src/editor/flashfind.cpp src/editor/regionuse.cpp src/editor/tclread.cpp src/editor/espparts.cpp src/editor/embcheck.cpp src/editor/flash.cpp src/editor/zephyrproj.cpp src/editor/engine.cpp src/editor/diagramtab.cpp src/editor/chart.cpp src/editor/numbuf.cpp src/editor/raster.cpp src/editor/diagram.cpp src/editor/flowchart.cpp src/editor/classdiagram.cpp src/editor/sequence.cpp src/editor/pie.cpp src/editor/gantt.cpp src/editor/mindmap.cpp src/editor/wavedrom.cpp src/editor/timingcheck.cpp ${BLIT_DIAGRAM_LANGUAGES} src/editor/markdown.cpp src/editor/look.cpp)
   target_link_libraries(blit_flashlayout_test PRIVATE blit_core blit_view blit_syntax)
   add_test(NAME flashlayoutread COMMAND blit_flashlayout_test ${CMAKE_CURRENT_SOURCE_DIR}/tests/flashlayout)
   # Packed streams unpacked, and the filesystems, archives and images inside other files found and opened, made by the tools that make them (tests/nest_test.cpp).
@@ -740,7 +740,7 @@ if(BLIT_DEV)
   target_link_libraries(blit_canreplay_test PRIVATE blit_core)
   add_test(NAME canreplay COMMAND blit_canreplay_test ${CMAKE_SOURCE_DIR}/tests)
   # A state diagram run and checked: steps, regions, unreachable states, missing transitions (tests/statemachine_test.cpp).
-  add_executable(blit_statemachine_test tests/statemachine_test.cpp src/editor/statemachine.cpp src/editor/diagramtab.cpp src/editor/raster.cpp src/editor/diagram.cpp src/editor/flowchart.cpp src/editor/classdiagram.cpp src/editor/sequence.cpp src/editor/pie.cpp src/editor/gantt.cpp src/editor/mindmap.cpp src/editor/wavedrom.cpp src/editor/timingcheck.cpp ${BLIT_DIAGRAM_LANGUAGES} src/editor/markdown.cpp src/editor/look.cpp)
+  add_executable(blit_statemachine_test tests/statemachine_test.cpp src/editor/statemachine.cpp src/editor/diagramtab.cpp src/editor/chart.cpp src/editor/numbuf.cpp src/editor/raster.cpp src/editor/diagram.cpp src/editor/flowchart.cpp src/editor/classdiagram.cpp src/editor/sequence.cpp src/editor/pie.cpp src/editor/gantt.cpp src/editor/mindmap.cpp src/editor/wavedrom.cpp src/editor/timingcheck.cpp ${BLIT_DIAGRAM_LANGUAGES} src/editor/markdown.cpp src/editor/look.cpp)
   target_link_libraries(blit_statemachine_test PRIVATE blit_core blit_view blit_syntax)
   add_test(NAME statemachine COMMAND blit_statemachine_test)
 
@@ -755,12 +755,12 @@ if(BLIT_DEV)
   add_test(NAME sqldb COMMAND blit_sqldb_test)
 
   # A timing diagram's constraints read and checked, and drawn (tests/timingcheck_test.cpp).
-  add_executable(blit_timingcheck_test tests/timingcheck_test.cpp src/editor/diagramtab.cpp src/editor/raster.cpp src/editor/diagram.cpp src/editor/flowchart.cpp src/editor/classdiagram.cpp src/editor/sequence.cpp src/editor/pie.cpp src/editor/gantt.cpp src/editor/mindmap.cpp src/editor/wavedrom.cpp src/editor/timingcheck.cpp ${BLIT_DIAGRAM_LANGUAGES} src/editor/markdown.cpp src/editor/look.cpp)
+  add_executable(blit_timingcheck_test tests/timingcheck_test.cpp src/editor/diagramtab.cpp src/editor/chart.cpp src/editor/numbuf.cpp src/editor/raster.cpp src/editor/diagram.cpp src/editor/flowchart.cpp src/editor/classdiagram.cpp src/editor/sequence.cpp src/editor/pie.cpp src/editor/gantt.cpp src/editor/mindmap.cpp src/editor/wavedrom.cpp src/editor/timingcheck.cpp ${BLIT_DIAGRAM_LANGUAGES} src/editor/markdown.cpp src/editor/look.cpp)
   target_link_libraries(blit_timingcheck_test PRIVATE blit_core blit_view blit_syntax)
   add_test(NAME timingcheck COMMAND blit_timingcheck_test)
 
   # A diagram tab's picture: a page's diagram with its words, its nodes placed and lit (tests/diagramtab_test.cpp).
-  add_executable(blit_diagramtab_test tests/diagramtab_test.cpp src/editor/diagramtab.cpp src/editor/raster.cpp src/editor/diagram.cpp src/editor/flowchart.cpp src/editor/classdiagram.cpp src/editor/sequence.cpp src/editor/pie.cpp src/editor/gantt.cpp src/editor/mindmap.cpp src/editor/wavedrom.cpp src/editor/timingcheck.cpp ${BLIT_DIAGRAM_LANGUAGES} src/editor/markdown.cpp src/editor/look.cpp)
+  add_executable(blit_diagramtab_test tests/diagramtab_test.cpp src/editor/diagramtab.cpp src/editor/chart.cpp src/editor/numbuf.cpp src/editor/raster.cpp src/editor/diagram.cpp src/editor/flowchart.cpp src/editor/classdiagram.cpp src/editor/sequence.cpp src/editor/pie.cpp src/editor/gantt.cpp src/editor/mindmap.cpp src/editor/wavedrom.cpp src/editor/timingcheck.cpp ${BLIT_DIAGRAM_LANGUAGES} src/editor/markdown.cpp src/editor/look.cpp)
   target_link_libraries(blit_diagramtab_test PRIVATE blit_core blit_view blit_syntax)
   add_test(NAME diagramtab COMMAND blit_diagramtab_test)
 
@@ -775,7 +775,7 @@ if(BLIT_DEV)
   add_test(NAME diagramlang COMMAND blit_diagramlang_test)
 
   # Systems of blocks: their text, checks, edits, layout, wires and drawing (tests/sysblocks_test.cpp).
-  add_executable(blit_sysblocks_test tests/sysblocks_test.cpp src/editor/diagramtab.cpp src/editor/raster.cpp src/editor/diagram.cpp src/editor/flowchart.cpp src/editor/classdiagram.cpp src/editor/sequence.cpp src/editor/pie.cpp src/editor/gantt.cpp src/editor/mindmap.cpp src/editor/wavedrom.cpp src/editor/timingcheck.cpp ${BLIT_DIAGRAM_LANGUAGES} src/editor/markdown.cpp src/editor/look.cpp)
+  add_executable(blit_sysblocks_test tests/sysblocks_test.cpp src/editor/diagramtab.cpp src/editor/chart.cpp src/editor/numbuf.cpp src/editor/raster.cpp src/editor/diagram.cpp src/editor/flowchart.cpp src/editor/classdiagram.cpp src/editor/sequence.cpp src/editor/pie.cpp src/editor/gantt.cpp src/editor/mindmap.cpp src/editor/wavedrom.cpp src/editor/timingcheck.cpp ${BLIT_DIAGRAM_LANGUAGES} src/editor/markdown.cpp src/editor/look.cpp)
   target_link_libraries(blit_sysblocks_test PRIVATE blit_core blit_view blit_syntax)
   target_compile_definitions(blit_sysblocks_test PRIVATE BLIT_SYSTEMS="${CMAKE_SOURCE_DIR}/tests/systems")
   add_test(NAME sysblocks COMMAND blit_sysblocks_test)
@@ -1021,9 +1021,21 @@ if(BLIT_DEV)
   target_link_libraries(blit_mltbx_test PRIVATE blit_core)
   add_test(NAME mltbx COMMAND blit_mltbx_test)
   # A Simulink model read without Simulink (tests/slx_test.cpp).
-  add_executable(blit_slx_test tests/slx_test.cpp src/editor/slx.cpp src/editor/xmltree.cpp)
+  add_executable(blit_slx_test tests/slx_test.cpp src/editor/slx.cpp src/editor/slxflow.cpp src/editor/slxpage.cpp src/editor/gencode.cpp src/editor/fixcompare.cpp src/editor/xmltree.cpp)
   target_link_libraries(blit_slx_test PRIVATE blit_archive blit_lsp blit_core)
   add_test(NAME slx COMMAND blit_slx_test)
+  # How a Simulink model's values flow: its algebraic loops and sample times (tests/slxflow_test.cpp).
+  add_executable(blit_slxflow_test tests/slxflow_test.cpp src/editor/slx.cpp src/editor/slxflow.cpp src/editor/xmltree.cpp)
+  target_link_libraries(blit_slxflow_test PRIVATE blit_archive blit_lsp blit_core)
+  add_test(NAME slxflow COMMAND blit_slxflow_test)
+  # Generated C and HDL linked to the block or line it is from (tests/gencode_test.cpp).
+  add_executable(blit_gencode_test tests/gencode_test.cpp src/editor/slx.cpp src/editor/slxflow.cpp src/editor/gencode.cpp src/editor/xmltree.cpp)
+  target_link_libraries(blit_gencode_test PRIVATE blit_archive blit_lsp blit_core)
+  add_test(NAME gencode COMMAND blit_gencode_test)
+  # A fixed-point run compared with a floating-point one (tests/fixcompare_test.cpp).
+  add_executable(blit_fixcompare_test tests/fixcompare_test.cpp src/editor/fixcompare.cpp)
+  target_link_libraries(blit_fixcompare_test PRIVATE blit_core)
+  add_test(NAME fixcompare COMMAND blit_fixcompare_test)
   # Readers of files from anywhere given files made to hurt them: HTML, XML and SVD nested or sized past reason (tests/untrusted_test.cpp).
   add_executable(blit_untrusted_test tests/untrusted_test.cpp src/editor/htmldoc.cpp src/editor/xmltree.cpp src/editor/svd.cpp)
   target_link_libraries(blit_untrusted_test PRIVATE blit_lexbor blit_core)
@@ -1493,7 +1505,7 @@ if(BLIT_DEV)
   target_link_libraries(blit_hls_test PRIVATE blit_core)
   add_test(NAME hls COMMAND blit_hls_test ${CMAKE_SOURCE_DIR}/tests/hls)
   # HLS schedules, Vitis HLS's and Bambu's: read, their loops, what holds each operation, drawn (tests/hlsschedule_test.cpp).
-  add_executable(blit_hlsschedule_test tests/hlsschedule_test.cpp src/editor/hlsschedule.cpp src/editor/hlsschedvitis.cpp src/editor/hlsschedbambu.cpp src/editor/hlsschedguess.cpp src/editor/diagramtab.cpp src/editor/raster.cpp src/editor/diagram.cpp src/editor/flowchart.cpp src/editor/classdiagram.cpp src/editor/sequence.cpp src/editor/pie.cpp src/editor/gantt.cpp src/editor/mindmap.cpp src/editor/wavedrom.cpp src/editor/timingcheck.cpp ${BLIT_DIAGRAM_LANGUAGES} src/editor/markdown.cpp src/editor/look.cpp)
+  add_executable(blit_hlsschedule_test tests/hlsschedule_test.cpp src/editor/hlsschedule.cpp src/editor/hlsschedvitis.cpp src/editor/hlsschedbambu.cpp src/editor/hlsschedguess.cpp src/editor/diagramtab.cpp src/editor/chart.cpp src/editor/numbuf.cpp src/editor/raster.cpp src/editor/diagram.cpp src/editor/flowchart.cpp src/editor/classdiagram.cpp src/editor/sequence.cpp src/editor/pie.cpp src/editor/gantt.cpp src/editor/mindmap.cpp src/editor/wavedrom.cpp src/editor/timingcheck.cpp ${BLIT_DIAGRAM_LANGUAGES} src/editor/markdown.cpp src/editor/look.cpp)
   target_link_libraries(blit_hlsschedule_test PRIVATE blit_core blit_view blit_syntax)
   add_test(NAME hlsscheduleread COMMAND blit_hlsschedule_test ${CMAKE_SOURCE_DIR}/tests/hls/schedule)
   # Arrays compared, Triton's kernels, kernel tuning sweeps, rocprofv3's CSV across ranks (tests/gpumore_test.cpp).

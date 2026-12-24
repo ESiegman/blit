@@ -428,7 +428,9 @@ the box chosen is lit, and the tab's bottom row says what it is (a
 block's IP, a module's imports, an instance's clock). `Enter` goes into
 the diagram a box holds (a subsystem's, a submodule's) and `Backspace`
 back out, else to the box's place in the source (`s` goes to its source
-when it holds a diagram too). `]` and `[` go through a page's other
+when it holds a diagram too). In a model whose [code was
+generated](matlab.md#generated-code) that place is the block's C or HDL.
+`]` and `[` go through a page's other
 diagrams. Where there is more than a diagram (a block design's address
 map, the import cycles' lines), `t` opens it in a tab beside it, its
 tables' columns lined up as text (made again as a followed file changes).

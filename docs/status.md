@@ -84,7 +84,9 @@ have the details.
 - MATLAB: a live script (`.mlx`) opens read only ("Import the live script
   as a .m" makes one to edit). A Simulink model (`.slx`) is read, drawn
   and run with `sim` ([Simulink](matlab.md#simulink)), but not edited; an
-  `.mdl` model is not read.
+  `.mdl` model is not read. Its sample times and algebraic loops are worked
+  out from the file: what only Simulink knows (a library's or an
+  S-function's inside) is said to be possible or left out.
 
 ### Scripts
 

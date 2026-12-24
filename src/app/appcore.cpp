@@ -2476,7 +2476,7 @@ struct App::Features {
     OmniprobeFeature omniprobe{core, core, core, core};
     CallOrderFeature call_order{core, core, core, core, core};
     PyConsoleFeature py_vars{core, core, core, core, core, core, core};
-    SlxFeature slx{core, core, core, core, core};
+    SlxFeature slx{core, core, core, core, core, core};
     CythonFeature cython{core, core, core, core};
     VulnsFeature vulns{core, core, core, core};
     ArrayCmpFeature array_cmp{core, core, core, core};
