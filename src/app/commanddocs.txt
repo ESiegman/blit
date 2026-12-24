@@ -167,6 +167,7 @@ Connect to a server… -- Opens a folder on another machine over SSH, in a conta
 Connect to an instrument (SCPI)… -- Opens a console to a bench instrument on the network, USB or a serial port.
 Continue backwards (rr) -- Runs backwards to the last breakpoint before this point.
 Continue every MPI rank -- Lets every MPI rank being debugged go on.
+Convert the struct to another layout… -- Changes the code to lay the struct at the cursor out in another way, after showing every change: its fields in another order, or in several arrays.
 Copy -- Copies the selection to the clipboard, or the cursor's line with nothing selected.
 Copy a link to this block -- Copies a link to the note's paragraph, list item or table at the cursor.
 Copy as WaveDrom -- Copies the waves on show as WaveDrom text.
@@ -677,6 +678,7 @@ Pin this file (or unpin it) -- Pins the file to the short list that has keys of 
 Pin to the reference slot -- Keeps the tab on show in a split of its own that opened files leave alone.
 Pipe the selection to… -- Sends the selection, or the file, to another tool of blit's: a comparison, a plot, the terminal and more.
 Place the Profile tab's program on the CPU's roofline -- Draws how near the program comes to the most the CPU and its memory can do.
+Plan the struct's data layout -- Compares ways to lay out the struct at the cursor by how many cache lines the loops that use it bring in.
 Plot a bpftrace program's numbers… -- Runs a `bpftrace` program and plots the numbers it prints.
 Plot a filter's response or a signal's spectrum… -- Plots a filter's frequency response, or a vector's spectrum, from MATLAB's workspace.
 Plot a system's step, Bode and pole-zero… -- Plots a control system's step response, Bode plot and poles.

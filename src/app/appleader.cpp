@@ -557,6 +557,8 @@ std::vector<Leaf> leader_tree() {
     cmd("Cyc", "coroutine's frame", "Show the coroutine's frame");
     cmd("Cyv", "virtual tables", "Show the class's virtual tables");
     cmd("Cye", "what exceptions add", "Show what exceptions add to each function");
+    cmd("Cyd", "data layouts compared", "Plan the struct's data layout");
+    cmd("Cya", "another layout\xE2\x80\xA6", "Convert the struct to another layout\xE2\x80\xA6");
     cmd("Cw", "who includes this", "Show who includes this file");
     cmd("Ct", "include tree", "Show the file's include tree");
     cmd("Ca", "add #include", "Add the missing #include");

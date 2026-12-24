@@ -34,7 +34,6 @@
 #include "config.hpp"
 #include "debuginfo.hpp"
 #include "doc.hpp"
-#include "finder.hpp"
 #include "findmore.hpp"
 #include "fsio.hpp"
 #include "headermove.hpp"
@@ -48,7 +47,6 @@ namespace blit {
 
 namespace {
 
-constexpr u64 kFileMost = 2u << 20;  // a file larger is not read for what its threads use
 constexpr size_t kFilesMost = 4000;  // nor all of a project with more C and C++ files
 
 std::string leaf(const std::string& path) { return path.substr(path.rfind('/') + 1); }
@@ -70,18 +68,22 @@ u32 host_line() {
     }();
     return bytes;
 }
-std::string_view host_machine() {
+std::string counted(size_t n, const char* one, const char* more) { return std::to_string(n) + " " + (n == 1 ? one : more); }
+
+}  // namespace
+
+u32 code_line(int set, std::string_view machine) {
 #if defined(__x86_64__)
-    return "x86-64";
+    constexpr std::string_view kHost = "x86-64";
 #elif defined(__aarch64__)
-    return "AArch64";
+    constexpr std::string_view kHost = "AArch64";
 #else
-    return "";
+    constexpr std::string_view kHost = "";
 #endif
+    return set > 0 ? static_cast<u32>(set) : machine == kHost ? host_line() : 64;
 }
 
-// The first error a compiler printed, else its last line.
-std::string first_error(const std::string& said) {
+std::string code_error(const std::string& said) {
     std::string last;
     for (size_t at = 0; at < said.size();) {
         const size_t nl = std::min(said.find('\n', at), said.size());
@@ -93,25 +95,44 @@ std::string first_error(const std::string& said) {
     return last;
 }
 
-std::string counted(size_t n, const char* one, const char* more) { return std::to_string(n) + " " + (n == 1 ? one : more); }
+CodeCommand code_command(ClangFeature& compile, const std::string& path) {
+    ClangFeature::CppCommand c;
+    std::string why;
+    if (!compile.cpp_command(path, &c, &why, false)) {  // (no database: the plain compiler's)
+        c = {};
+        c.words = {path.ends_with(".c") ? "cc" : "c++"};
+        if (sig_header(path)) c.words.insert(c.words.end(), {"-x", "c++"});
+        c.words.push_back(path);
+        c.dir = up(path);
+        c.source = path;
+    }
+    for (const std::string& w : compile.define_flags()) c.words.push_back(w);
+    CodeCommand out{compile_view_command(std::move(c.words), AsmKind::kIr), std::move(c.dir), std::move(c.source), std::move(c.db)};
+    std::erase(out.words, "--");  // (what is added comes after its file)
+    return out;
+}
 
-}  // namespace
+std::string code_object(const std::string& path) {
+    static u32 made = 0;  // (two may be asked for at once)
+    const std::string object = cache_dir() + "/speed/" + std::to_string(::getpid()) + "-" + std::to_string(++made) + "-" + leaf(path) + ".o";
+    std::string err;
+    (void)fs_mkdirs(up(object), &err);  // (the compiler says if this failed)
+    return object;
+}
 
-// What was read of the project's files, for the next time (one worker at a time uses it).
-struct SpeedStore {
-    std::mutex lock;
-    struct Read {
-        i64 stamp = 0;
-        ShareFile file;
-    };
-    std::map<std::string, Read> files;
-};
+std::shared_ptr<const DebugInfo> code_debug_info(const std::string& object, std::stop_token stop, std::string* why) {
+    BinInput in;
+    std::string bytes;
+    in.path = object;
+    const bool got = fs_read_whole(object, &bytes, why, u64{1} << 30, stop);
+    ::unlink(object.c_str());
+    if (!got) return nullptr;
+    in.bytes = std::make_shared<const std::string>(std::move(bytes));
+    const std::shared_ptr<const BinFile> file = bin_read(std::move(in), why);
+    return file ? DebugInfo::read(file, stop, why) : nullptr;
+}
 
-namespace {
-
-// What the threads of these files use: the project's, and those of them that are open as they are typed.
-std::vector<const ShareFile*> read_files(SpeedStore& store, const std::string& root, const std::string& front, const FinderOptions& how, const std::map<std::string, std::string>& open, std::map<std::string, ShareFile>* typed,
-                                         std::stop_token stop) {
+std::set<std::string> code_files(const std::string& root, const std::string& front, const FinderOptions& how, std::stop_token stop) {
     std::set<std::string> paths;
     if (!root.empty() && front.starts_with(root + "/")) {
         Finder finder(&finder_hooks());
@@ -129,10 +150,40 @@ std::vector<const ShareFile*> read_files(SpeedStore& store, const std::string& r
             if (!e.dir && sig_file(e.name)) paths.insert(up(front) + "/" + e.name);
     }
     paths.insert(front);
+    return paths;
+}
+
+bool code_doc(const Doc* d) { return d && !d->ed.path.empty() && d->title.empty() && !d->loading && d->has_own_text() && !is_remote(d->ed.path) && sig_file(d->ed.path); }
+
+CodeProject code_project(BufferAccess& docs, Workspace& workspace) {
+    CodeProject p;
+    if (const std::string* folder = workspace.open_folder(); folder && !is_remote(*folder)) p.root = full_path(*folder);
+    for (const Doc* o : docs.open_docs())
+        if (code_doc(o) && o->ed.buf.size() <= kCodeFileMost && o->ed.modified()) p.open[full_path(o->ed.path)] = o->ed.buf.text(0, o->ed.buf.size());
+    p.how.ignore = workspace.config().search_ignore;
+    p.how.gitignore = workspace.config().search_gitignore;
+    return p;
+}
+
+// What was read of the project's files, for the next time (one worker at a time uses it).
+struct SpeedStore {
+    std::mutex lock;
+    struct Read {
+        i64 stamp = 0;
+        ShareFile file;
+    };
+    std::map<std::string, Read> files;
+};
+
+namespace {
+
+// What the threads of these files use: the project's, and those of them that are open as they are typed.
+std::vector<const ShareFile*> read_files(SpeedStore& store, const std::string& front, const CodeProject& project, std::map<std::string, ShareFile>* typed, std::stop_token stop) {
+    const std::set<std::string> paths = code_files(project.root, front, project.how, stop);
     std::vector<const ShareFile*> out;
     for (const std::string& path : paths) {
         if (stop.stop_requested()) return {};
-        if (const auto it = open.find(path); it != open.end()) {
+        if (const auto it = project.open.find(path); it != project.open.end()) {
             out.push_back(&((*typed)[path] = share_read(it->second)));
             continue;
         }
@@ -141,16 +192,13 @@ std::vector<const ShareFile*> read_files(SpeedStore& store, const std::string& r
         if (!stamp || r.stamp != stamp) {
             std::string text;
             r.stamp = stamp;
-            r.file = fs_read(path, &text, kFileMost) ? share_read(text) : ShareFile();
+            r.file = fs_read(path, &text, kCodeFileMost) ? share_read(text) : ShareFile();
         }
         out.push_back(&r.file);
     }
     std::erase_if(store.files, [&](const auto& f) { return !paths.contains(f.first); });
     return out;
 }
-
-// A C or C++ file's own text in a tab, saved on this machine.
-bool speed_doc(const Doc* d) { return d && !d->ed.path.empty() && d->title.empty() && !d->loading && d->has_own_text() && !is_remote(d->ed.path) && sig_file(d->ed.path); }
 
 }  // namespace
 
@@ -188,7 +236,7 @@ void SpeedFeature::off(const Key& key) {
 
 void SpeedFeature::toggle(Kind k) {
     const Doc* const d = docs_.front_doc();
-    if (!speed_doc(d)) return status_.notify(std::string(k == kLoops ? "Loops are explained" : "Shared cache lines are marked") + " in a C or C++ file saved on this machine: open one");
+    if (!code_doc(d)) return status_.notify(std::string(k == kLoops ? "Loops are explained" : "Shared cache lines are marked") + " in a C or C++ file saved on this machine: open one");
     const Key key{k, full_path(d->ed.path)};
     if (shown(k)) {
         off(key);
@@ -211,20 +259,8 @@ void SpeedFeature::ask(File& f, Kind k) {
     if (d->ed.modified()) return status_.notify(leaf(f.path) + " is marked once it is saved: its compiler reads it from the disk");
     f.revision = d->ed.revision();
     if (f.command.empty() || (!f.db.empty() && file_stamp(f.db) != f.database)) {
-        ClangFeature::CppCommand c;
-        std::string why;
-        if (!compile_.cpp_command(f.path, &c, &why, false)) {  // (no database: the plain compiler's)
-            const std::string ext = f.path.substr(f.path.rfind('.') + 1);
-            c = {};
-            c.words = {ext == "c" ? "cc" : "c++"};
-            if (sig_header(f.path)) c.words.insert(c.words.end(), {"-x", "c++"});
-            c.words.push_back(f.path);
-            c.dir = up(f.path);
-            c.source = f.path;
-        }
-        for (const std::string& w : compile_.define_flags()) c.words.push_back(w);
-        f.command = compile_view_command(std::move(c.words), AsmKind::kIr);
-        std::erase(f.command, "--");  // (what is added comes after its file)
+        CodeCommand c = code_command(compile_, f.path);
+        f.command = std::move(c.words);
         f.dir = c.dir, f.source = c.source, f.db = c.db;
         f.database = c.db.empty() ? 0 : file_stamp(c.db);
     }
@@ -259,7 +295,7 @@ void SpeedFeature::run_loops(File& f, const LoopReporter& by) {
     tasks_.host_run(
         "", by.command(std::move(words)), f.dir,
         [this, key, by = &by, level, dir = f.dir](int code, const std::string& out, const std::string& err) {
-            if (code != 0) return failed(key, first_error(err));
+            if (code != 0) return failed(key, code_error(err));
             tasks_.job([this, key, by, level, dir, out](std::stop_token) -> std::function<void()> {
                 std::vector<SourceLoop> loops = by->read(out);
                 std::erase_if(loops, [&](const SourceLoop& l) { return path_plain(l.file.starts_with('/') ? l.file : dir + "/" + l.file) != key.second; });
@@ -282,40 +318,21 @@ void SpeedFeature::run_loops(File& f, const LoopReporter& by) {
 
 void SpeedFeature::run_sharing(File& f, const std::string& version) {
     const Key key{kSharing, f.path};
-    const std::string object = cache_dir() + "/speed/" + std::to_string(::getpid()) + "-" + leaf(f.path) + ".o";
-    std::string err;
-    (void)fs_mkdirs(up(object), &err);  // (the compiler says if this failed)
-    // The project's files, those open as they are typed.
-    std::string root;
-    if (const std::string* folder = workspace_.open_folder(); folder && !is_remote(*folder)) root = full_path(*folder);
-    std::map<std::string, std::string> open;
-    for (const Doc* o : docs_.open_docs())
-        if (speed_doc(o) && o->ed.buf.size() <= kFileMost && o->ed.modified()) open[full_path(o->ed.path)] = o->ed.buf.text(0, o->ed.buf.size());
-    FinderOptions how;
-    how.ignore = workspace_.config().search_ignore;
-    how.gitignore = workspace_.config().search_gitignore;
-    const u32 set = static_cast<u32>(std::max(0, workspace_.config().perf_cache_line));
-    tasks_.host_run("", share_command(f.command, version, object), f.dir, [this, key, object, root, how, set, open = std::move(open)](int code, const std::string&, const std::string& said) mutable {
-        if (code != 0) return failed(key, first_error(said));
-        tasks_.job([this, key, object, root, how, set, open = std::move(open), store = store_](std::stop_token stop) -> std::function<void()> {
-            BinInput in;
-            std::string bytes, why;
-            in.path = object;
-            const bool got = fs_read_whole(object, &bytes, &why, u64{1} << 30, stop);
-            ::unlink(object.c_str());
-            if (!got) return [this, key, why] { failed(key, why); };
-            in.bytes = std::make_shared<const std::string>(std::move(bytes));
-            const std::shared_ptr<const BinFile> file = bin_read(std::move(in), &why);
-            const std::shared_ptr<const DebugInfo> info = file ? DebugInfo::read(file, stop, &why) : nullptr;
+    const std::string object = code_object(f.path);
+    const int set = workspace_.config().perf_cache_line;
+    tasks_.host_run("", share_command(f.command, version, object), f.dir, [this, key, object, set, project = code_project(docs_, workspace_)](int code, const std::string&, const std::string& said) mutable {
+        if (code != 0) return failed(key, code_error(said));
+        tasks_.job([this, key, object, set, project = std::move(project), store = store_](std::stop_token stop) -> std::function<void()> {
+            std::string why;
+            const std::shared_ptr<const DebugInfo> info = code_debug_info(object, stop, &why);
             if (!info) return [this, key, why] { failed(key, why); };
-            // (Another machine's lines are not this one's: 64 is what most have.)
-            const u32 line = set ? set : file->machine == host_machine() ? host_line() : 64;
+            const u32 line = code_line(set, info->file().machine);  // (another machine's lines are not this one's)
             const std::vector<ShareRecord> records = share_records(*info, key.second);
             std::map<std::string, ShareFile> typed;
             std::vector<FieldShare> shares;
             {
                 const std::lock_guard<std::mutex> held(store->lock);
-                shares = cache_shares(records, read_files(*store, root, key.second, how, open, &typed, stop), line);
+                shares = cache_shares(records, read_files(*store, key.second, project, &typed, stop), line);
             }
             if (stop.stop_requested()) return {};
             std::map<u32, Mark> marks;  // (a template's fields, in each of what it is made for: once)
@@ -418,7 +435,7 @@ void SpeedFeature::adopt() {
     tabs_ = tabs;
     std::map<std::string, const Doc*> open;
     for (const Doc* d : docs_.open_docs())
-        if (speed_doc(d)) open.emplace(full_path(d->ed.path), d);
+        if (code_doc(d)) open.emplace(full_path(d->ed.path), d);
         else if (d->loading) tabs_ = 0;  // (looked at again once it is read)
     std::erase_if(files_, [&](const auto& f) { return f.second.ours && !open.contains(f.second.path); });
     for (auto& [key, f] : files_) {

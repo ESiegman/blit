@@ -28,6 +28,7 @@
 #include "appcpp.hpp"
 #include "appslowbuild.hpp"
 #include "appcxxlayout.hpp"
+#include "appdatalayout.hpp"
 #include "appcxxmodules.hpp"
 #include "appcxxtools.hpp"
 #include "appdebug.hpp"
@@ -129,6 +130,8 @@ BLIT_COMMANDS(Cpp, 710) {
     cmds.own("Choose the header's context\xE2\x80\xA6", {}, [this] { clang_tools().header_context_pick(); });
     cmds.own("Choose the preprocessor defines\xE2\x80\xA6", {}, [this] { clang_tools().define_set_pick(); });
     cmds.own("Expand the macro here", {}, [this] { clang_tools().macro_expand_here(); });
+    cmds.own("Plan the struct's data layout", {}, [this] { data_layouts().show(); });
+    cmds.own("Convert the struct to another layout\xE2\x80\xA6", {}, [this] { data_layouts().convert(); });
     cmds.own("Show the struct's layout", {}, [this] { clang_tools().struct_layout_show(); });
     // (A header is compiled through a source that includes it: its context.)
     const auto cxx_layout = [this](CxxLayout what) {
