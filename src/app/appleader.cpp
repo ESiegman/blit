@@ -509,6 +509,9 @@ std::vector<Leaf> leader_tree() {
     cmd("CR", "remove the compiler", "Remove the compiler from the comparison");
     cmd("Cs", "undefined symbol's library", "Find the library that defines the undefined symbol");
     cmd("Ci", "inspect a binary\xE2\x80\xA6", "Inspect a binary\xE2\x80\xA6");
+    cmd("CK", "checksums\xE2\x80\xA6", "Work out checksums\xE2\x80\xA6");
+    cmd("CN", "look inside\xE2\x80\xA6", "Look inside the file\xE2\x80\xA6");
+    cmd("CW", "parts list (SBOM)\xE2\x80\xA6", "List the parts (SBOM)\xE2\x80\xA6");
     cmd("CI", "compare sizes\xE2\x80\xA6", "Compare two builds' sizes\xE2\x80\xA6");
     cmd("CE", "ABI vs a commit\xE2\x80\xA6", "Check the ABI against an earlier commit\xE2\x80\xA6");
     cmd("CY", "ABI vs a build\xE2\x80\xA6", "Check the ABI against another build\xE2\x80\xA6");
@@ -891,11 +894,12 @@ std::vector<Leaf> leader_tree() {
     cmd("hha", "arm hardware for scripts", "Arm hardware for scripts");
     cmd("hhm", "hardware test figures", "Show what the hardware tests measured");
     cmd("hhd", "disarm hardware for scripts", "Disarm hardware for scripts");
-    group("hH", "filesystem image / flash wear");
+    group("hH", "files / wear / crash dump");
     cmd("hHb", "build\xE2\x80\xA6", "Build the filesystem image\xE2\x80\xA6");
     cmd("hHf", "flash", "Flash the filesystem image");
     cmd("hHs", "show an image\xE2\x80\xA6", "Show a filesystem image\xE2\x80\xA6");
     cmd("hHr", "read from the board", "Read the filesystem from the board (ESP-IDF)");
+    cmd("hHc", "crash dump, from the board", "Read the crash dump from the board");
     cmd("hHw", "flash wear, from the board", "Show the flash wear from the board");
     cmd("hHi", "flash wear of an image\xE2\x80\xA6", "Show the flash wear of an image\xE2\x80\xA6");
     group("hV", "device update / mcuboot / trustzone");

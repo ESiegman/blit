@@ -176,6 +176,7 @@ class OscilloscopeFeature;
 class RailsFeature;
 class CanFeature;
 class DeviceUpdateFeature;
+class FlashDumpFeature;
 class PacketsFeature;
 class BusTimingFeature;
 class FlashWearFeature;
@@ -2090,6 +2091,7 @@ private:
     PacketsFeature& packets();
     BusTimingFeature& bus_timing();
     FlashWearFeature& flash_wear();
+    FlashDumpFeature& flash_dump();
     BleFeature& ble();
     KconfigFeature& kconfig();
     StackFeature& stack_depth();

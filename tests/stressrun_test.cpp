@@ -292,15 +292,33 @@ static void test_nothing_left() {
         check(std::string(name) + ": started", process_start(spec, &r));
         for (int i = 0; i < 100 && alive("sleep " + tag) < 8; ++i) ::usleep(100'000);
         check(std::string(name) + ": runs going on", alive("sleep " + tag) >= 8);
+        check(std::string(name) + ": and its busy process", alive("blit-busy") >= 1);
         process_kill(r, sig);
         check(std::string(name) + ": it ended", process_wait(r.pid, 20'000) != kProcessRunning);
-        check(std::string(name) + ": nothing is left", gone("sleep " + tag, 15) && gone("while :; do :; done", 5));
+        check(std::string(name) + ": nothing is left", gone("sleep " + tag, 15) && gone(q.dir, 5));
         return q;
     };
     check("stopped by the user", sum(stopped("stop", SIGINT)).starts_with("s 0 0"));
     check("its terminal closed: its folder goes too", !fs::exists(stopped("closed", SIGHUP).dir));
     const StressPlan k = stopped("killed", SIGKILL);
     check("killed: what was left is ended by its watch", fs::exists(k.dir + "/sweep.sh"));
+
+    // Killed together with its watch (a CI job cancelled): no busy process is left spinning.
+    StressPlan q = plan("cancelled", "sleep 1");
+    q.ask.runs = 100, q.ask.busy = 2;
+    write(q);
+    ProcessSpec spec;
+    spec.argv = {shell, q.dir + "/run.sh"};
+    spec.out = Stdio::kNull;
+    spec.session = true;
+    Process r;
+    check("cancelled: started", process_start(spec, &r));
+    for (int i = 0; i < 100 && (alive("blit-busy") < 2 || read(q.dir + "/tick.pid").empty()); ++i) ::usleep(100'000);
+    check("cancelled: busy processes", alive("blit-busy") >= 2);
+    ::kill(std::atoi(read(q.dir + "/tick.pid").c_str()), SIGKILL);
+    process_kill(r, SIGKILL);
+    process_wait(r.pid, 20'000);
+    check("cancelled: they end by themselves", gone(q.dir, 10));
 }
 
 int main() {

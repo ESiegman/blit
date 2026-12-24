@@ -376,6 +376,7 @@ bool CrashScan::zephyr(std::string_view text, std::vector<std::string>* add) {
 
 void CrashScan::line(std::string_view text, std::vector<std::string>* add) {
     if (core(text)) return;
+    if (const FlashDumpSaid s = flash_dump_said(text); s.what != FlashDumpSaid::kNothing && flash_dumps_.size() < 8) flash_dumps_.push_back(s);
     if (dump_ != kNone && ++dump_lines_ > kMaxDumpLines) end();
     const bool hex = text.find("0x") != std::string_view::npos;
 

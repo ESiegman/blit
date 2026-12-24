@@ -349,6 +349,7 @@ const Plain kPlain[] = {
     {"wave.source_values", &Config::wave_source_values},
     {"debug.inline_values", &Config::debug_inline_values},
     {"debug.registers", &Config::debug_registers},
+    {"flash.dump_look", &Config::flash_dump_look},
     {"debug.debuginfod", &Config::debug_debuginfod},
     {"test.hypothesis_stats", &Config::test_hypothesis},
     {"python.strip_outputs", &Config::python_strip_outputs},
