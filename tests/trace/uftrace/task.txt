@@ -1,0 +1,3 @@
+SESS timestamp=936.340790449 pid=24620 sid=fdf64db5f2f776ae exename="/work/shop"
+TASK timestamp=936.340850607 tid=24620 pid=24620
+TASK timestamp=936.344161708 tid=24622 pid=24620

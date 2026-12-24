@@ -3,11 +3,13 @@
 //   trace_test chrome FILE COLUMNS   its tracks, rows and a window of each row
 //   trace_test sysview FILE COLUMNS  a SystemView recording's tracks, as chrome's
 //   trace_test brute N SEED          N random spans on rows: each window's
-//                                    cells against a count made span by span
+//                                    cells against a count made span by span;
+//                                    the next and the last found, as well
 //   trace_test flows N               a Chrome trace of N nested spans each with
 //                                    a flow: each flow on the deepest span that
 //                                    holds it (against a search span by span),
 //                                    and async spans (b/e) on a track of theirs
+#include <algorithm>
 #include <cstdio>
 #include <cstdlib>
 #include <fstream>
@@ -156,8 +158,11 @@ int main(int argc, char** argv) {
         const u32 tr = x.track("t", -1, TraceKind::kThread);
         for (int i = 0; i < n; ++i) {
             const u64 t0 = rng() % 1000000, len = 1 + rng() % (rng() % 4 == 0 ? 50000 : 500);
-            x.span(tr, t0, t0 + len, i % 2 ? "a" : "b");
+            x.span(tr, t0, t0 + len, i % 2 ? "a" : i % 3 ? "b" : "ab");
         }
+        // (On a second track, spans of the same names: a find's steps go over both.)
+        const u32 other = x.track("u", -1, TraceKind::kThread);
+        for (int i = 0; i < n / 4; ++i) x.span(other, rng() % 1000000, rng() % 1000000, i % 2 ? "b" : "c");
         x.finish();
         // Each row's busy time per column, made span by span, against the index's.
         int bad = 0;
@@ -185,6 +190,22 @@ int main(int argc, char** argv) {
                 if (x.spans()[s].t0 < last) ++bad;
                 last = x.spans()[s].t1;
             }
+        }
+        // The next and the last found, from every kind of place, against a look at each span.
+        std::vector<i64> found;
+        const std::vector<u32> names = x.find("A");
+        for (size_t i = 0; i < x.spans().size(); ++i)
+            if (x.name_of(x.spans()[i].name).find('a') != std::string::npos) found.push_back(static_cast<i64>(i));
+        const auto place = [&](i64 s) { return std::pair(static_cast<i64>(x.spans()[static_cast<size_t>(s)].t0), s); };
+        std::ranges::sort(found, {}, place);
+        size_t listed = 0;
+        for (const u32 name : names) listed += x.named(name).size();
+        if (names.size() != 2 || listed != found.size()) ++bad;
+        for (int i = 0; i < 2000; ++i) {
+            const i64 span = found[rng() % found.size()], t = i % 2 ? static_cast<i64>(rng() % 1000000) : place(span).first, at = i % 2 ? -1 : span;
+            const auto next = std::ranges::upper_bound(found, std::pair(t, at), {}, place), here = std::ranges::lower_bound(found, std::pair(t, at), {}, place);
+            if (x.next_named(names, t, at) != (next == found.end() ? -1 : *next)) ++bad;
+            if (x.prev_named(names, t, at) != (here == found.begin() ? -1 : *(here - 1))) ++bad;
         }
         std::printf("rows %u, wrong %d\n", x.tracks()[tr].rows, bad);
         return bad ? 1 : 0;

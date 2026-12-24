@@ -15,3 +15,9 @@ Traces for the Trace tab's readers (src/editor/tracereaders.hpp):
   2026-12-21 (the home folder renamed): sh forks ls, which fails, then
   python3, which starts a thread (clone3 with CLONE_THREAD), then sleep;
   calls cut by another thread's and resumed, SIGCHLD, exits.
+- uftrace/: uftrace 0.19's `record -a --srcline` of shop.c (beside it;
+  `gcc -O0 -g -pg -pthread`) on Ubuntu 26.10, x86-64, 2026-12-24: two
+  threads, arguments and return values, a wait (perf-cpu*.dat). The
+  libraries' symbols, the machine's name and the argument rules of
+  functions shop.c doesn't call are taken out; `uftrace replay -d` still
+  reads it.

@@ -10,6 +10,7 @@
 // app: apptrace.cpp puts the cells on the screen and sends the keys.
 #include <memory>
 #include <set>
+#include <stop_token>
 #include <string>
 #include <vector>
 
@@ -18,6 +19,8 @@
 #include "tracereaders.hpp"
 
 namespace blit {
+
+struct Profile;
 
 // One cell of the tab: its character, its ink, and its tone behind it.
 struct TraceGridCell {
@@ -51,7 +54,8 @@ struct TraceView {
     u32 line = 0, top = 0;  // the line chosen, and the first shown
     std::set<u32> folded, hidden;  // tracks
     std::string find;
-    std::vector<u32> hits;  // the spans found, by start
+    std::vector<u32> found;  // the names found (TraceIndex::name_of's), and how many spans have one
+    u64 hits = 0;
     double mark = -1;       // the ruler's mark (m), -1 none
     double range0 = -1;     // a range's other end (v; the cursor the end that moves), -1 none
     bool details = false;   // K: the span's fields under the tracks
@@ -104,9 +108,17 @@ struct TraceView {
 private:
     void keep_in_view();
     void clamp_window();
+    std::vector<u32> whole_rows_;  // (the minimap's columns: how many rows are busy,
+    std::vector<float> whole_;     // and how busy the busiest is; made for whole_of_)
+    const TraceIndex* whole_of_ = nullptr;
 };
 
 std::string trace_time(double ns, std::string_view unit = {});  // "850 ns", "12.3 µs", "4.56 ms", "1.234 s"; of another unit (TraceAbout's), "1,234 instructions"
 std::string trace_short_name(std::string_view n);  // a kernel's or a function's name without its return type and arguments
+
+// The range [a, b) of a trace as a profile, the Profile tab's: each span's
+// own time in it, under the spans that hold it, under its track (without a
+// sample, nothing ran in it; null: stopped). (traceprofile.cpp)
+std::shared_ptr<Profile> trace_profile(const TraceIndex& ix, const TraceAbout& about, double a, double b, const std::stop_token& stop);
 
 }  // namespace blit
