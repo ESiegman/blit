@@ -254,6 +254,7 @@ the editor (blit), but App: the engines, models and views its features use, the 
 - `audiofile.cpp, audiofile.hpp`: A sound file's samples (audiofile.cpp)
 - `audioview.cpp, audioview.hpp`: A sound file as a signal (audioview.cpp)
 - `axicompose.cpp, axicompose.hpp`: A system of blocks (sysblocks.hpp) made into hardware
+- `bankpattern.cpp, bankpattern.hpp`: A GPU memory access worked out from its index, with nothing run
 - `bazel.cpp, bazel.hpp`: A Bazel workspace: the targets its BUILD files write out, read as text (no Bazel run), the Build tab's tasks for them, each native program a run that F5 debu...
 - `bazeltests.cpp, bazeltests.hpp`: Bazel's tests for the Tests tab
 - `benchres.cpp, benchres.hpp`: Benchmark results, read from what the tools write
@@ -487,15 +488,19 @@ the editor (blit), but App: the engines, models and views its features use, the 
 - `gpuamd.cpp`: AMD's GPU code (gpucode.hpp's adapter)
 - `gpucheck.cpp, gpucheck.hpp`: The checkers that run a program and watch its GPU kernels' memory and threads (compute-sanitizer for CUDA's, AddressSanitizer for HIP's), one row each
 - `gpucode.cpp, gpucode.hpp`: A GPU's code beside its source, whoever made the GPU
+- `gpucopies.cpp, gpucopies.hpp`: The copies between a GPU and its host that ran with the GPU's kernels waiting, and could have run beside them
 - `gpudebug.cpp, gpudebug.hpp`: The GPU debuggers blit drives, one row each (rocgdb for AMD's, cuda-gdb for NVIDIA's), as the debugger (debugger.cpp) asks for things
 - `gpukit.cpp, gpukit.hpp`: What the GPU's smaller tools work out, without drawing anything (appgpukit.cpp draws them; tests/isa_test.cpp checks them)
+- `gpumemory.cpp, gpumemory.hpp`: A GPU's memory over a trace, from what any reader kept of it (gpuuse.hpp)
 - `gpumetal.cpp`: Metal's GPU code (gpucode.hpp's adapter)
 - `gpunvidia.cpp`: NVIDIA's GPU code (gpucode.hpp's adapter)
+- `gpuplace.cpp, gpuplace.hpp`: Where in the program something a trace says of a GPU's memory came from (gpuuse.hpp)
 - `gpurace.cpp, gpurace.hpp`: Races between the CPU and the GPU ("Find races between the CPU and the GPU")
 - `gpuracerun.cpp`: A run for races between the CPU and the GPU (gpurace.hpp)
 - `gpuracescab.cpp`: The report LLNL's Scabbard writes as a program ends (gpurace.hpp), its rtl/src/ReportWriter.cpp's
 - `gpusample.cpp, gpusample.hpp`: The GPU's figures as amd-smi gives them (`amd-smi metric --json`, and `amd-smi process --json`; 27.x's shapes: {"gpu_data": [...]} once, a banner then an arr...
 - `gpuspirv.cpp`: SPIR-V (gpucode.hpp's adapter)
+- `gpuuse.hpp`: What a trace says of a GPU's memory, one record whoever wrote the trace
 - `gpuwaves.cpp, gpuwaves.hpp`: The GPU's waves as rocgdb lists them (`info threads`; cuda-gdb's warps are gpudebug.cpp's), for the Waves view (debugger.cpp)
 - `handoff.cpp, handoff.hpp`: A hardware handoff: the file an FPGA tool exports a design with, for the software side.
 - `handofflitex.cpp`: LiteX's hardware handoff (handoff.hpp)

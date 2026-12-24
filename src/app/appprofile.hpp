@@ -97,6 +97,10 @@ public:
     void trace_pick();
     void trace_open(const std::string& path);
     void trace_memory();
+    void trace_copies();  // "Show the trace's copies that could overlap with work"
+    u64 copies_doc_ = 0;  // (its page)
+    PerfAccess::TraceSeen trace_seen(u64 tab);
+    void trace_cursor_to(u64 tab, double ns);
     // "Show the trace's calls between modules…" (tracecalls.hpp): of the
     // range chosen in the trace in front, or the window it shows, the
     // modules asked for, then a diagram tab. And an arrow of it followed:

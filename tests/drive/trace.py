@@ -416,7 +416,8 @@ def test_rocprof_csv_ranks(t):
     # side by side at the top, then each process's threads, its GPU's
     # queue (a kernel's registers and sizes in its fields), and its GPU
     # memory in use over time; "Show the trace's GPU memory": each one's
-    # peak, and what one rank never freed, with the call that made it.
+    # plotted, and beside it (t) its peak and what one rank never freed,
+    # with the call that made it.
     setup(t)
     rocprof_csv(t, 4100, 2, False)
     rocprof_csv(t, 4101, 3, True)
@@ -427,11 +428,173 @@ def test_rocprof_csv_ranks(t):
     for want in ("▾ RCCL collectives", "Process 4100", "Process 4101", "Thread 4100", "GPU 2 queue 1", "GPU 3 queue 1"):
         t.check("a track: " + want, any(l.startswith(want[:16]) for l in labels), True)
     t.check("the collectives first", labels[0].startswith("▾ RCCL collectiv"), True)
-    got = opened(t, t.path("proj/run/node1/4101/4101_hip_api_trace.csv"), "command:Show the trace's GPU memory;frame;docdump:60")
-    text = " ".join(got)
-    t.check("memory: each process's peak and what was left", "| 3 | 5.0 MiB | 1.0 MiB |" in text and "| 2 | 5.0 MiB | 0 B |" in text, True)
-    t.check("memory: what one never freed, and the call that made it", "| `0x7f0000400000` | 1.0 MiB | 3 | `hipMalloc` | 2 |" in text, True)
+    got = opened(t, t.path("proj/run/node1/4101/4101_hip_api_trace.csv"), "command:Show the trace's GPU memory;settle;frame;diagramwait;diagramtab")
+    t.check("memory: a plot for each rank's GPU, what takes the most first", [w in " ".join(got) for w in ("diagram 1 of 2 GPU 3 \u00b7 Process 4101", "about 5.0 MiB at most, at 41.0 \u00b5s \u00b7 1.0 MiB never freed")], [True, True])
+    got = opened(t, t.path("proj/run/node1/4101/4101_hip_api_trace.csv"), "command:Show the trace's GPU memory;settle;frame;diagramwait;key:t;frame;docdump:60")
+    text = " ".join(" ".join(got).split())
+    t.check("memory: each process's peak and what was left", "GPU 3 \u00b7 Process 4101 5.0 MiB 41.0 \u00b5s 1.0 MiB 2 1" in text and "GPU 2 \u00b7 Process 4100 5.0 MiB 40.0 \u00b5s 0 B 2 2" in text or text, True)
+    t.check("memory: what one never freed, and the call that made it", "0x7f0000400000 1.0 MiB hipMalloc 41.0 \u00b5s" in text or text, True)
     t.check("memory: the other freed everything", "Everything allocated was freed." in text, True)
+
+
+# One training run as AMD's rocprofv3 (CSV) and NVIDIA's Nsight Systems
+# (SQLite) trace it: 24 steps of 10 ms. Each allocates its activations and
+# frees them, but for a loss it keeps (the leak); copies a batch in with a
+# call that waits, runs two kernels, and copies the loss out.
+
+STEPS, MB = 24, 1 << 20
+
+
+def training():
+    """(what, start, end, id, address, bytes, the GPU's start and end), in us."""
+    out, base = [], 0x7f1000000000
+    ids = iter(range(1, 10_000))
+    add = lambda *a: out.append((a[0], a[1], a[2], next(ids)) + tuple(a[3:]) + (0,) * (7 - len(a)))
+    add("alloc", 20, 60, base, 256 * MB)
+    add("alloc", 70, 90, base + 256 * MB, 64 * MB)
+    at = base + 320 * MB
+    for i in range(STEPS):
+        t, held = 1_000 + i * 10_000, []
+        for k, mb in enumerate((48, 96, 24)):
+            add("alloc", t + 50 + 30 * k, t + 70 + 30 * k, at, mb * MB)
+            held.append(at)
+            at += mb * MB
+        add("alloc", t + 200, t + 215, at, 12 * MB)
+        at += 12 * MB
+        add("in", t + 300, t + 2_450, 0, 32 * MB, t + 400, t + 2_400)
+        add("launch", t + 2_500, t + 2_520, 0, 0, t + 2_600, t + 6_000)
+        add("launch", t + 2_530, t + 2_550, 0, 0, t + 6_050, t + 8_300)
+        add("out", t + 2_560, t + 2_570, 0, 4 * MB, t + 8_300, t + 8_650)
+        for k, a in enumerate(held):
+            add("free", t + 8_800 + 30 * k, t + 8_815 + 30 * k, a)
+    return out
+
+
+def training_csv(t):
+    """As rocprofv3 7 writes it, with --kernel-trace --hip-runtime-trace --marker-trace --memory-copy-trace --memory-allocation-trace."""
+    ns = lambda us: 7_000_000_000 + us * 1000
+    row = lambda *c: ",".join('"%s"' % x for x in c) + "\n"
+    names = {"alloc": "hipMalloc", "free": "hipFree", "in": "hipMemcpy", "out": "hipMemcpyAsync", "launch": "hipLaunchKernel"}
+    api = marks = row("Domain", "Function", "Process_Id", "Thread_Id", "Correlation_Id", "Start_Timestamp", "End_Timestamp")
+    kernels = row("Kind", "Agent_Id", "Queue_Id", "Kernel_Name", "Correlation_Id", "Start_Timestamp", "End_Timestamp")
+    copies = row("Kind", "Direction", "Source_Agent_Id", "Destination_Agent_Id", "Correlation_Id", "Start_Timestamp", "End_Timestamp")
+    memory = row("Kind", "Operation", "Agent_Id", "Allocation_Size", "Address", "Correlation_Id", "Start_Timestamp", "End_Timestamp")
+    for i in range(STEPS):
+        marks += row("MARKER_CORE_RANGE_API", "step %d" % i, 5000, 5000, 0, ns(1_000 + i * 10_000), ns(1_000 + i * 10_000 + 9_500))
+    launched = 0
+    for what, t0, t1, corr, address, size, w0, w1 in training():
+        api += row("HIP_RUNTIME_API", names[what], 5000, 5000, corr, ns(t0), ns(t1))
+        if what in ("alloc", "free"):
+            memory += row("MEMORY_ALLOCATION", "MEMORY_ALLOCATION_" + ("ALLOCATE" if size else "FREE"), "Agent 1" if size else "Agent 0", size, hex(address), corr, ns(t0 + 2), ns(t1 - 2))
+        elif what == "launch":
+            kernels += row("KERNEL_DISPATCH", "Agent 1", 1, ("forward(float*)", "backward(float*)")[launched % 2], corr, ns(w0), ns(w1))
+            launched += 1
+        else:
+            copies += row("MEMORY_COPY", "MEMORY_COPY_" + ("HOST_TO_DEVICE" if what == "in" else "DEVICE_TO_HOST"), *(("Agent 0", "Agent 1") if what == "in" else ("Agent 1", "Agent 0")), corr, ns(w0), ns(w1))
+    d = "proj/amd/"
+    for name, text in (("hip_api", api), ("marker_api", marks), ("kernel", kernels), ("memory_copy", copies), ("memory_allocation", memory)):
+        t.write(d + "5000_%s_trace.csv" % name, text)
+    return t.path(d + "5000_hip_api_trace.csv")
+
+
+def training_nsys(t):
+    """As `nsys export --type sqlite` writes it, with --trace=cuda,nvtx --cuda-memory-usage=true."""
+    path = t.path("proj/train.sqlite")
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    db = sqlite3.connect(path)
+    names = ["cudaMalloc_v3020", "cudaFree_v3020", "cudaMemcpy_v3020", "cudaMemcpyAsync_v3020", "cudaLaunchKernel_v7000", "forward(float*)", "backward(float*)"]
+    for q in ("CREATE TABLE StringIds (id INTEGER PRIMARY KEY, value TEXT NOT NULL)",
+              "CREATE TABLE TARGET_INFO_SYSTEM_ENV (name TEXT, value TEXT)",
+              "CREATE TABLE PROCESSES (globalPid INTEGER, pid INTEGER, name TEXT)",
+              "CREATE TABLE NVTX_EVENTS (start INTEGER, \"end\" INTEGER, eventType INTEGER, category INTEGER, text TEXT, globalTid INTEGER, textId INTEGER, domainId INTEGER)",
+              "CREATE TABLE CUPTI_ACTIVITY_KIND_RUNTIME (start INTEGER, \"end\" INTEGER, globalTid INTEGER, correlationId INTEGER, nameId INTEGER, returnValue INTEGER)",
+              "CREATE TABLE CUPTI_ACTIVITY_KIND_KERNEL (start INTEGER, \"end\" INTEGER, deviceId INTEGER, contextId INTEGER, streamId INTEGER, correlationId INTEGER, globalPid INTEGER, demangledName INTEGER, shortName INTEGER,"
+              " gridX INTEGER, gridY INTEGER, gridZ INTEGER, blockX INTEGER, blockY INTEGER, blockZ INTEGER)",
+              "CREATE TABLE CUPTI_ACTIVITY_KIND_MEMCPY (start INTEGER, \"end\" INTEGER, deviceId INTEGER, contextId INTEGER, streamId INTEGER, correlationId INTEGER, globalPid INTEGER, bytes INTEGER, copyKind INTEGER, srcKind INTEGER, dstKind INTEGER)",
+              "CREATE TABLE ENUM_CUDA_MEMCPY_OPER (id INTEGER, name TEXT, label TEXT)",
+              "INSERT INTO ENUM_CUDA_MEMCPY_OPER VALUES (1, 'HTOD', 'Host-to-Device'), (2, 'DTOH', 'Device-to-Host')",
+              "CREATE TABLE ENUM_CUDA_MEM_KIND (id INTEGER, name TEXT, label TEXT)",
+              "INSERT INTO ENUM_CUDA_MEM_KIND VALUES (0, 'G', 'Pageable'), (1, 'P', 'Pinned'), (2, 'D', 'Device')",
+              "CREATE TABLE ENUM_CUDA_DEV_MEM_EVENT_OPER (id INTEGER, name TEXT, label TEXT)",
+              "INSERT INTO ENUM_CUDA_DEV_MEM_EVENT_OPER VALUES (0, 'A', 'Allocation'), (1, 'D', 'Deallocation')",
+              "CREATE TABLE CUDA_GPU_MEMORY_USAGE_EVENTS (start INTEGER, globalPid INTEGER, deviceId INTEGER, contextId INTEGER, address INTEGER, bytes INTEGER, memKind INTEGER, memoryOperationType INTEGER, name TEXT, correlationId INTEGER)"):
+        db.execute(q)
+    db.executemany("INSERT INTO StringIds VALUES (?, ?)", enumerate(names, 1))
+    process = (1 << 48) | (5000 << 24)
+    thread = process | 5000
+    db.execute("INSERT INTO PROCESSES VALUES (?, 5000, '/work/train')", (process,))
+    for i in range(STEPS):
+        db.execute("INSERT INTO NVTX_EVENTS VALUES (?, ?, 59, NULL, ?, ?, NULL, 0)", ((1_000 + i * 10_000) * 1000, (1_000 + i * 10_000 + 9_500) * 1000, "step %d" % i, thread))
+    call = {"alloc": 1, "free": 2, "in": 3, "out": 4, "launch": 5}
+    sizes, launched = {}, 0
+    for what, t0, t1, corr, address, size, w0, w1 in training():
+        db.execute("INSERT INTO CUPTI_ACTIVITY_KIND_RUNTIME VALUES (?, ?, ?, ?, ?, 0)", (t0 * 1000, t1 * 1000, thread, corr, call[what]))
+        if what in ("alloc", "free"):
+            if size:
+                sizes[address] = size
+            db.execute("INSERT INTO CUDA_GPU_MEMORY_USAGE_EVENTS VALUES (?, ?, 0, 1, ?, ?, 2, ?, NULL, ?)", ((t0 + 2) * 1000, process, address, sizes[address], 0 if size else 1, corr))
+        elif what == "launch":
+            db.execute("INSERT INTO CUPTI_ACTIVITY_KIND_KERNEL VALUES (?, ?, 0, 1, 7, ?, ?, ?, ?, 64, 1, 1, 128, 1, 1)", (w0 * 1000, w1 * 1000, corr, process, 6 + launched % 2, 6 + launched % 2))
+            launched += 1
+        else:
+            db.execute("INSERT INTO CUPTI_ACTIVITY_KIND_MEMCPY VALUES (?, ?, 0, 1, 7, ?, ?, ?, ?, ?, ?)", (w0 * 1000, w1 * 1000, corr, process, size) + ((1, 1, 2) if what == "in" else (2, 2, 1)))
+    db.commit()
+    db.close()
+    return path
+
+
+def test_gpu_memory_whoever_traced_it(t):
+    # The same run traced by each vendor's tool: the same page of its memory
+    # (but for the calls' names, and the GPU's number in its machine), and
+    # the same copies said to run alone.
+    t.init(INIT)
+    pages, copies = [], []
+    for path in (training_csv(t), training_nsys(t)):
+        got = opened(t, path, "command:Show the trace's GPU memory;settle;frame;diagramwait;key:t;frame;docdump:60")
+        pages.append([" ".join(l.replace("cudaMalloc", "hipMalloc").replace("GPU 1", "GPU 0").strip("\u2500 ").split()) for l in got if l.strip("\u2500 ")][1:])
+        got = opened(t, path, "command:Show the trace's copies that could overlap with work;settle;frame;finddump")
+        copies.append(got[-1].replace("cudaMemcpy", "hipMemcpy"))
+    text = "\n".join(pages[0])
+    t.check("the same page of its memory", pages[1] == pages[0] or "\n".join(pages[1]), True)
+    t.check("the peak, when, and what was left", "GPU 0 776.0 MiB 231.18 ms 608.0 MiB 98 72" in text or text, True)
+    t.check("the leak: a loss kept by every step", re.findall(r"^hipMalloc in step # ([\d.]+ MiB) (\d+) ", text, re.M), [("288.0 MiB", "24")])
+    t.check("the holes each step's activations leave", re.findall(r"in holes, at 239.84 ms: ([\d.]+ GiB) in (\d+) holes, the largest ([\d.]+ MiB)", text), [("3.94 GiB", "24", "168.0 MiB")])
+    t.check("the same copies", copies[1], copies[0])
+    t.check("both directions, each with its reason", [w in copies[0] for w in ("Host to GPU: hipMemcpy, 23 copies, up to 46.00 ms  \u00b7  the call waits for it", "GPU to host: hipMemcpyAsync, 23 copies, up to 8.05 ms  \u00b7  nothing was launched until it was over")] + ([] if "46.00" in copies[0] else [copies[0]]), [True, True])
+
+
+def test_gpu_copies_gone_to(t):
+    # The list's first row is all of them as a page; any other goes to the
+    # longest of its copies in the trace.
+    t.init(INIT)
+    path = training_nsys(t)
+    got = opened(t, path, "command:Show the trace's copies that could overlap with work;settle;frame;key:Return;settle;frame;docdump:40")
+    text = "\n".join(got)
+    t.check("the page: what could be saved, and of what", "could save up to 54.05 ms of the 238.25 ms its work took (22%)." in " ".join(text.split()) or text, True)
+    t.check("each reason, with its copies", ["The call waits for it" in text, "Host to GPU cudaMemcpy in step # 23 736.0 MiB 46.00 ms 46.00 ms" in " ".join(text.split())], [True, True])
+    got = opened(t, path, "command:Show the trace's copies that could overlap with work;settle;frame;key:Down;key:Return;frame;tracedump:status")
+    t.check("a row: the trace, at the copy", got[-1].startswith("Host to device 32 MB \u00b7 2.00 ms \u00b7 at 11.4 ms") or got[-1], True)
+
+
+def test_gpu_memory_as_a_map(t):
+    # The GPU's memory at the trace's cursor, as a heap's map: m goes to
+    # where the most was in use, . and , to the next change and the last.
+    t.init(INIT)
+    path = training_csv(t)
+    b = t.blit(size="1500x1000", cwd=t.path("proj"))
+    b("workdir:%s;frame;command:Open a trace\u2026;key:ctrl+U;text:%s;key:Return;tracewait;frame" % (t.path("proj"), path))
+    b("command:Show the GPU's memory at the trace's cursor as a map;heapwait:GPU 1 at;key:m;heapwait:776.0 MB held")
+    lines = b.one("heapdump").split("|")
+    t.check("where the most is in use", lines[0].startswith("GPU 1 at 231.") and "from the trace" in lines[0] or lines[0], True)
+    t.check("its holes", any(re.match(r"(Fragmented|Free room): 3\.8 GB free is in 23 holes, the largest 168\.0 MB", l) for l in lines) or lines, True)
+    t.check("who keeps growing", any(l.startswith("Keeps growing: hipMalloc in step #, +288.0 MB in 24 blocks") for l in lines) or lines, True)
+    said = b.one("heapdump:click:hipMalloc in step #")
+    t.check("a block pressed on: its address, size, age and who has it", bool(re.match(r"0x7f1\w+ \u00b7 12\.0 MB \u00b7 held for \d+ ms \u00b7 hipMalloc in step #$", said)) or said, True)
+    b("key:.;heapwait:728.0 MB held")
+    lines = b.one("heapdump").split("|")
+    t.check(". to the next change: the first of the step's activations freed", "728.0 MB held" in "|".join(lines) or lines, True)
+    b("key:,;heapwait:776.0 MB held")
+    t.check(", back", "776.0 MB held" in b.one("heapdump"), True)
 
 
 # System calls on a timeline (src/editor/systrace.hpp, src/app/appsystrace.cpp).

@@ -1361,7 +1361,8 @@ held is what was never freed.
   65,000 different call stacks are kept; past that the tab says how many
   are not on the map.
 - A board's heap is shown in the same way:
-  [the board's heap as a map](embedded.md#the-heap-as-a-map).
+  [the board's heap as a map](embedded.md#the-heap-as-a-map), and so is
+  [a GPU's memory](gpu.md#gpu-memory-over-a-trace), at any moment of a trace.
 
 ### Events, energy and the CPU
 

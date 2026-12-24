@@ -46,6 +46,7 @@
 #include "datafile.hpp"
 #include "fsio.hpp"
 #include "gpukit.hpp"
+#include "bankpattern.hpp"
 #include "isa.hpp"
 #include "config.hpp"
 #include "match.hpp"
@@ -69,6 +70,8 @@ struct GpuKitUi {
     u64 port_source = 0;
     std::string port_path, port_text;
     std::string occ_line;  // (the calculator's last line)
+    u64 access_doc = 0;    // a memory access worked out: its tab, the last line typed and its GPU
+    std::string access_line, access_gpu;
     std::string sweep_line, sweep_pattern;  // (the last sweep's, offered again)
     // A sweep running (or the last one).
     struct SweepRun {
@@ -322,6 +325,38 @@ std::string AsmFeature::gpu_devices_chosen() const {
 }
 
 // ---------------------------------------------------------------- occupancy, specs
+
+// "Work out a GPU memory access…": the array access at the cursor, for the
+// project's GPU, with what the code does not say left to fill in; else the
+// last one asked for (bankpattern.hpp).
+void AsmFeature::gpu_access() {
+    GpuKitUi& u = kit(gpukit_);
+    std::string gpu = u.access_gpu;
+    const std::string arch = gpu_project_arch().empty() ? workspace_.config().gpu_arch : gpu_project_arch();
+    if (gpu.empty()) gpu = gpu_banks_of(arch) ? arch : "nvidia";
+    std::string line;
+    if (const Doc* d = docs_.front_doc(); d && !d->ed.path.empty()) line = access_at(docs_.front_text(), d->ed.cursor(), gpu);
+    if (line.empty()) line = u.access_line.empty() ? gpu + " shared float[x * 32] block=256 read" : u.access_line;
+    status_.ask("Memory access of (GPU, shared or global, type[index in x y z] block= read|write|atomic NAME=)", line, [this](const std::string& typed) { gpu_access_show(typed); });
+}
+void AsmFeature::gpu_access_show(const std::string& line) {
+    GpuKitUi& u = kit(gpukit_);
+    AccessAsk q;
+    std::string why;
+    if (!read_access_ask(line, &q, &why)) {
+        // (What is missing can be filled in: asked again.)
+        if (!line.empty()) status_.ask(why, line, [this](const std::string& typed) { gpu_access_show(typed); });
+        return;
+    }
+    u.access_line = access_ask_text(q), u.access_gpu = q.gpu;
+    std::string text = access_text(q);
+    text += "\n" + u.access_line + "\n(\"Work out a GPU memory access\xE2\x80\xA6\" again to change it)";
+    std::vector<u32> off = {0};
+    std::vector<u8> style = {3};
+    if (const size_t nl = text.find('\n'); nl != std::string::npos) off.push_back(static_cast<u32>(nl + 1)), style.push_back(0);
+    Doc* d = panels_.view_open(&u.access_doc, "Memory access");
+    panels_.view_fill(d->id, std::move(text), std::move(off), std::move(style), 0, 0);
+}
 
 // "Work out a kernel's occupancy…": the kernel at the cursor of an ISA tab
 // (its registers and LDS, its architecture) or of a HIP file with its

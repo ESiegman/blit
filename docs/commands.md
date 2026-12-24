@@ -1250,6 +1250,7 @@ are show.
 | Dump the GPU's waves | `\dgD` |  |  | Has a running GPU program write all its waves to a dump, and opens it. |
 | Show a value in each GPU lane… | `\dgl` |  |  | Shows the value of expressions in every active lane of the GPU wave. |
 | Work out a kernel's occupancy… | `\dgo` |  |  | Works out how many waves of a kernel fit on the GPU, and what limits them. |
+| Work out a GPU memory access… | `\dgB` |  |  | Works out the stride, the bank conflicts and the cache lines of the array access at the cursor, with nothing run. |
 | Show the GPU architectures' figures | `\dgs` |  |  | Lists the sizes and limits of each GPU architecture blit knows. |
 | Compare the ISA with its build before | `\dgc` |  |  | Shows how a GPU kernel's machine code changed since it was last built. |
 | Compare two kernels of the ISA… | `\dgk` |  |  | Compares the machine code of two GPU kernels. |
@@ -1827,7 +1828,9 @@ are show.
 | Open a trace… | `\pt` |  |  | Opens a trace of events over time, such as Chrome's or Perfetto's. |
 | Show the trace's calls between modules… | `\pq` |  |  | Draws the calls between a recorded program's parts as a sequence diagram. |
 | Show where the GPU's waves waited | `\pW` |  |  | Opens a page of the clocks a capture's shaders spent waiting, by kind of instruction and by draw. |
-| Show the trace's GPU memory | `\pM` |  |  | Shows how much GPU memory the traced program used over time. |
+| Show the trace's GPU memory | `\pM` |  |  | Plots the GPU memory in use over a trace, the holes left as blocks were freed, what keeps growing and what was never freed. |
+| Show the GPU's memory at the trace's cursor as a map | `\pG` |  |  | Draws the blocks and holes in a GPU's memory at the trace's cursor, by who allocated them, and follows the cursor. |
+| Show the trace's copies that could overlap with work | `\pV` |  |  | Lists the copies between the GPU and the host that ran with no kernel beside them, why, and what overlapping them could save. |
 | Trace a command's system calls… | `\pS` |  |  | Runs a command and shows its system calls over time. |
 | Trace a running program's system calls… | `\pA` |  |  | Records the system calls of a process that is already running. |
 | Plot a bpftrace program's numbers… | `\pB` |  |  | Runs a `bpftrace` program and plots the numbers it prints. |

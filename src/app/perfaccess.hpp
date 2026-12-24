@@ -18,9 +18,19 @@ namespace blit {
 struct Doc;
 struct Profile;
 struct Remark;
+struct GpuUse;
+class TraceIndex;
 
 class PerfAccess {
 public:
+    // A trace open in a tab, and where its time cursor is (tab 0: there is none).
+    struct TraceSeen {
+        u64 tab = 0;
+        std::string name;
+        std::shared_ptr<const TraceIndex> ix;
+        std::shared_ptr<const GpuUse> use;  // (gpuuse.hpp)
+        double cursor = 0;                  // ns from its start
+    };
     virtual ~PerfAccess() = default;
 
     // The assembly tab beside a file's (the file's own if it is one; null:
@@ -42,6 +52,10 @@ public:
     // A trace's tab brought to the front with a span of it chosen (false:
     // the tab is closed, or shows no trace).
     virtual bool trace_span_go(u64 tab, u32 span) = 0;
+    // The trace in a tab; tab 0: that of the tab in front, else of the last
+    // opened that says something of a GPU's memory. And its cursor moved.
+    virtual TraceSeen trace_seen(u64 tab) = 0;
+    virtual void trace_cursor_to(u64 tab, double ns) = 0;
 
     // Each split but the keyboard's that shows a tab in front scrolled (smoothly)
     // to have a line of it a third of the way down.

@@ -13,6 +13,7 @@
 #include <utility>
 #include <vector>
 
+#include "gpuuse.hpp"
 #include "traceindex.hpp"
 
 namespace blit {
@@ -29,7 +30,7 @@ struct TraceAbout {
     u32 ranks = 0;            // MPI's
     u32 clocks = 0;           // the tracks whose times were moved onto one clock (0: none needed to be)
     std::string broken;       // what of it was damaged or not there: said
-    std::string memory;  // (GPU memory's peaks and what was never freed, as Markdown: rocprofv3's memory allocation trace)
+    std::shared_ptr<GpuUse> use = std::make_shared<GpuUse>();  // (the GPU memory allocated and freed, the copies: gpuuse.hpp)
     std::string said;    // (what of the recording is not shown, in words, for the heading)
     std::string no_source;  // (why a span has no source place, in words)
     std::string waits;   // (where a GPU's waves waited, as Markdown: an AMD RGP profile's)

@@ -1,5 +1,6 @@
 // A heap as a live map (appheapmap.hpp). A tab for a program run with
-// blit's allocator, another for the board being debugged: a few lines of
+// blit's allocator, another for the board being debugged, a third for a
+// GPU's memory at the cursor of a trace (gpumemory.hpp): a few lines of
 // text at the top (what heap it is, how much is held, how broken up its free
 // room is, who keeps growing), the map under them, and under that everyone
 // who holds memory, in the map's colours.
@@ -27,6 +28,7 @@
 #include "doc.hpp"
 #include "frame.hpp"
 #include "fsio.hpp"
+#include "gpumemory.hpp"
 #include "grid.hpp"
 #include "heapdraw.hpp"
 #include "heapfile.hpp"
@@ -157,28 +159,50 @@ struct HeapMapFeature::Board {
     size_t pending = 0;
 };
 
-HeapMapFeature::HeapMapFeature(BufferAccess& docs, PanelHost& panels, TaskRunner& tasks, Status& status, Workspace& workspace, FrameAccess& frame, BuildAccess& build, DebugAccess& debug)
-    : docs_(docs), panels_(panels), tasks_(tasks), status_(status), workspace_(workspace), frame_(frame), build_(build), debug_(debug) {}
+// A trace's memory as it was at the trace tab's cursor, which it follows.
+struct HeapMapFeature::Trace {
+    std::shared_ptr<Tab> tab = std::make_shared<Tab>();
+    u64 of = 0;  // the trace's tab
+    std::shared_ptr<const TraceIndex> ix;
+    std::shared_ptr<const GpuUse> use;
+    std::shared_ptr<const GpuMemory> memory;  // (worked out by the first read)
+    std::vector<u32> pools;                   // those with something in them, what takes the most first
+    size_t pool = 0;
+    double at = -1;  // the cursor it was last read at
+    bool reading = false;
+    u64 turn = 0;
+};
+
+HeapMapFeature::HeapMapFeature(BufferAccess& docs, PanelHost& panels, TaskRunner& tasks, Status& status, Workspace& workspace, FrameAccess& frame, BuildAccess& build, DebugAccess& debug, PerfAccess& perf)
+    : docs_(docs), panels_(panels), tasks_(tasks), status_(status), workspace_(workspace), frame_(frame), build_(build), debug_(debug), perf_(perf) {}
 
 HeapMapFeature::~HeapMapFeature() {
     if (program_) program_forget();
 }
 
+std::vector<std::shared_ptr<HeapMapFeature::Tab>> HeapMapFeature::tabs() const {
+    std::vector<std::shared_ptr<Tab>> out;
+    if (program_) out.push_back(program_->tab);
+    if (board_) out.push_back(board_->tab);
+    if (trace_) out.push_back(trace_->tab);
+    return out;
+}
+
 HeapMapFeature::Tab* HeapMapFeature::front() {
-    for (Tab* const t : {program_ ? program_->tab.get() : nullptr, board_ ? board_->tab.get() : nullptr})
-        if (t && t->doc && panels_.tab_in_front(t->doc)) return t;
+    for (const std::shared_ptr<Tab>& t : tabs())
+        if (t->doc && panels_.tab_in_front(t->doc)) return t.get();
     return nullptr;
 }
 
 std::shared_ptr<HeapMapFeature::Tab> HeapMapFeature::on_show_at(float x, float y) {
-    for (const std::shared_ptr<Tab>& t : {program_ ? program_->tab : nullptr, board_ ? board_->tab : nullptr})
-        if (t && t->in(x, y) && panels_.on_show(t->doc)) return t;
+    for (const std::shared_ptr<Tab>& t : tabs())
+        if (t->in(x, y) && panels_.on_show(t->doc)) return t;
     return nullptr;
 }
 
 bool HeapMapFeature::busy() const {
     const auto drawing = [](const Tab& t) { return t.drawing || t.refill || (t.w > 0 && t.drawn_turn != t.want.turn); };
-    return busy_ > 0 || (program_ && drawing(*program_->tab)) || (board_ && (board_->reading || drawing(*board_->tab)));
+    return busy_ > 0 || (program_ && drawing(*program_->tab)) || (board_ && (board_->reading || drawing(*board_->tab))) || (trace_ && (trace_->reading || drawing(*trace_->tab)));
 }
 
 // ---------------------------------------------------------------- a program
@@ -486,6 +510,72 @@ void HeapMapFeature::board_live() {
     if (shown && std::exchange(b.seen, state) != state) fill(*b.tab);
 }
 
+// ---------------------------------------------------------------- a trace
+
+void HeapMapFeature::trace() {
+    const PerfAccess::TraceSeen from = perf_.trace_seen(0);
+    if (!from.tab || from.use->events.empty()) return status_.notify("No trace open that has GPU memory allocations: rocprofv3 --memory-allocation-trace, nsys profile --cuda-memory-usage=true and PyTorch's profiler with profile_memory=True record them", 1);
+    if (!trace_) trace_ = std::make_shared<Trace>();
+    Trace& t = *trace_;
+    if (t.of != from.tab || t.ix != from.ix) {
+        const std::shared_ptr<Tab> tab = t.tab;
+        const u64 turn = t.turn;
+        t = {};
+        t.tab = tab, t.turn = turn + 1, t.of = from.tab, t.ix = from.ix, t.use = from.use;
+        tab->view.reset(), tab->picked.clear(), tab->spot.clear(), tab->block = tab->hole = 0, tab->zoom = 0, tab->want.top = 0, tab->inks = {};
+    }
+    t.at = -1;
+    t.tab->title = "GPU memory map";
+    panels_.view_open(&t.tab->doc, t.tab->title);
+    t.tab->text.clear();
+    fill(*t.tab);
+}
+
+// Read at the trace's cursor, on a worker; again, once done, where the cursor went on.
+void HeapMapFeature::trace_read() {
+    Trace& t = *trace_;
+    if (t.reading) return;
+    const PerfAccess::TraceSeen from = perf_.trace_seen(t.of);
+    if (from.ix != t.ix || from.cursor == t.at) return;
+    t.reading = true, t.at = from.cursor;
+    tasks_.job([this, turn = t.turn, ix = t.ix, use = t.use, memory = t.memory, pools = t.pools, pool = t.pool, at = static_cast<u64>(std::max(0.0, t.at))](std::stop_token) mutable -> std::function<void()> {
+        if (!memory) {
+            memory = std::make_shared<const GpuMemory>(gpu_memory(*ix, *use));
+            for (u32 k = 0; k < memory->pools.size(); ++k)
+                if (memory->pools[k].allocations) pools.push_back(k);
+            std::ranges::stable_sort(pools, [&](u32 a, u32 b) { return memory->pools[a].peak > memory->pools[b].peak; });
+        }
+        auto v = std::make_shared<HeapView>(pools.empty() ? HeapView{} : gpu_heap_at(*ix, *use, *memory, pools[std::min(pool, pools.size() - 1)], at));
+        return [this, turn, memory = std::move(memory), pools = std::move(pools), v = std::move(v)]() mutable {
+            if (!trace_ || trace_->turn != turn) return;
+            trace_->reading = false, trace_->memory = std::move(memory), trace_->pools = std::move(pools);
+            show(*trace_->tab, std::move(v));
+        };
+    });
+}
+
+// The trace's cursor to the next allocation or free of this memory (1), the
+// one before (-1), or where the most was in use (0).
+void HeapMapFeature::trace_step(int by) {
+    Trace& t = *trace_;
+    const PerfAccess::TraceSeen from = perf_.trace_seen(t.of);
+    if (from.ix != t.ix) return status_.notify("The trace's tab is closed: open it and ask for the map again", 1);
+    if (t.pools.empty()) return;
+    const u32 pool = t.pools[std::min(t.pool, t.pools.size() - 1)];
+    const u64 now = static_cast<u64>(std::max(0.0, from.cursor));
+    const auto when = [&](const GpuUse::Event& e) { return e.t > t.ix->start() ? e.t - t.ix->start() : 0; };
+    i64 to = by ? -1 : static_cast<i64>(t.memory->pools[pool].peak_t);
+    if (by > 0) {
+        for (auto e = std::ranges::upper_bound(t.use->events, now, {}, when); e != t.use->events.end() && to < 0; ++e)
+            if (e->pool == pool) to = static_cast<i64>(when(*e));
+    } else if (by < 0) {
+        for (auto e = std::ranges::lower_bound(t.use->events, now, {}, when); e != t.use->events.begin() && to < 0;)
+            if ((--e)->pool == pool) to = static_cast<i64>(when(*e));
+    }
+    if (to < 0) return status_.notify(by > 0 ? "Nothing more is allocated or freed" : "Nothing was allocated or freed before");
+    perf_.trace_cursor_to(t.of, static_cast<double>(to));
+}
+
 // ---------------------------------------------------------------- the page
 
 void HeapMapFeature::tick() {
@@ -498,8 +588,9 @@ void HeapMapFeature::tick() {
         if (shown && !p.done && !p.reading && now >= p.next + (panels_.on_show(p.tab->doc) ? 0 : 3 * kSecond / 4)) program_read();
     }
     if (board_ && board_->tab->doc) board_live();
-    for (Tab* const t : {program_ ? program_->tab.get() : nullptr, board_ ? board_->tab.get() : nullptr}) {
-        if (!t || !t->doc || !panels_.tab_open(t->doc)) continue;
+    if (trace_ && trace_->tab->doc && panels_.on_show(trace_->tab->doc)) trace_read();
+    for (const std::shared_ptr<Tab>& t : tabs()) {
+        if (!t->doc || !panels_.tab_open(t->doc)) continue;
         // (The cursor on a holder's line lights what it holds.)
         const i64 at = panels_.tab_cursor_line(t->doc);
         if (at != t->cursor) {
@@ -547,11 +638,13 @@ void HeapMapFeature::fill(Tab& t) {
         text += s;
         rows.push_back(group);
     };
-    const bool of_board = board_ && &t == board_->tab.get();
+    const bool of_board = board_ && &t == board_->tab.get(), of_trace = trace_ && &t == trace_->tab.get(), of_program = !of_board && !of_trace;
     const LiveRegs* const regs = of_board ? &debug_.board_regs() : nullptr;
     if (!t.view) {
         line(t.title, kAccentStyle);
-        if (!of_board) {
+        if (of_trace) {
+            line("Reading the trace\xE2\x80\xA6");
+        } else if (!of_board) {
             for (const std::string& s : t.empty) line(s);
         } else if (board_->reading || (regs->running && !regs->how.empty() && board_->layout_is == Board::kHave)) {
             line("Reading the heap\xE2\x80\xA6");
@@ -573,11 +666,12 @@ void HeapMapFeature::fill(Tab& t) {
         if (!v.note.empty()) line(v.note, v.broken ? kFaultStyle : kMutedStyle);
         if (of_board && !board_->why.empty()) line(board_->why, kFaultStyle);
         if (of_board && regs->running && regs->how.empty()) line("Not live: " + regs->why_not, kMutedStyle);
-        if (!of_board && !program_->missing.empty()) line("No source lines: " + not_installed(program_->missing, ""), kMutedStyle);
-        line("+ - zoom" + std::string(kDot) + "0 all of it" + kDot + (t.ages ? "c colours by holder" : "c colours by age") + (of_board ? "" : std::string(kDot) + "Enter the holder's line" + kDot + "s its call stack") +
-                 (of_board && !regs->running ? std::string(kDot) + "r reads again" : "") + (!of_board && program_->processes.size() > 1 ? std::string(kDot) + "p process" : ""),
+        if (of_program && !program_->missing.empty()) line("No source lines: " + not_installed(program_->missing, ""), kMutedStyle);
+        line("+ - zoom" + std::string(kDot) + "0 all of it" + kDot + (t.ages ? "c colours by holder" : "c colours by age") + (of_board || (of_trace && std::ranges::none_of(v.groups, [](const HeapGroup& g) { return !g.place.file.empty(); })) ? "" : std::string(kDot) + "Enter the holder's line") + (of_program ? std::string(kDot) + "s its call stack" : "") +
+                 (of_trace ? std::string(kDot) + ", . change before, after" + kDot + "m the peak" + (trace_->pools.size() > 1 ? std::string(kDot) + "p other memory" : "") : "") +
+                 (of_board && !regs->running ? std::string(kDot) + "r reads again" : "") + (of_program && program_->processes.size() > 1 ? std::string(kDot) + "p process" : ""),
              kMutedStyle);
-        line(t.ages ? "Colours: from bright, just handed out, through " + heap_time(heap_age_ms(v, 0.5f)) + " old, to dark, as old as the heap" : "Colours: who holds it, as listed below; red keeps growing, grey is the rest; a hole is faint", kMutedStyle);
+        line(t.ages ? "Colours: from bright, just handed out, through " + heap_time(heap_age_ms(v, 0.5f), v.per_ms) + " old, to dark, as old as the heap" : "Colours: who holds it, as listed below; red keeps growing, grey is the rest; a hole is faint", kMutedStyle);
         line(t.spot.empty() ? "Click a block for what it is" : t.spot, t.spot.empty() ? kMutedStyle : 0);
         t.map_at = static_cast<int>(rows.size());
         for (int i = 0; i < t.map_lines; ++i) line("");
@@ -637,7 +731,7 @@ void HeapMapFeature::stack(const Tab& t) {
 bool HeapMapFeature::key(const SDL_KeyboardEvent& k) {
     Tab* const t = front();
     if (!t || k.mod & (SDL_KMOD_CTRL | SDL_KMOD_ALT | SDL_KMOD_GUI) || !panels_.view_keys()) return false;
-    const bool shift = k.mod & SDL_KMOD_SHIFT, of_board = board_ && t == board_->tab.get();
+    const bool shift = k.mod & SDL_KMOD_SHIFT, of_board = board_ && t == board_->tab.get(), of_trace = trace_ && t == trace_->tab.get();
     if (of_board && k.key == SDLK_R && !shift) {
         panels_.key_taken();
         if (board_->live) return true;  // (read all the time)
@@ -666,10 +760,20 @@ bool HeapMapFeature::key(const SDL_KeyboardEvent& k) {
             return fill(*t), true;
         }
         case SDLK_S:
-            if (shift || of_board) return false;
+            if (shift || of_board || of_trace) return false;
             return panels_.key_taken(), stack(*t), true;
+        case SDLK_COMMA: case SDLK_PERIOD: case SDLK_M:
+            if (shift || !of_trace) return false;
+            return panels_.key_taken(), trace_step(k.key == SDLK_M ? 0 : k.key == SDLK_COMMA ? -1 : 1), true;
         case SDLK_P: {
-            if (shift || of_board || program_->processes.size() < 2) return false;
+            if (of_trace && !shift && trace_->pools.size() > 1) {
+                panels_.key_taken();
+                trace_->pool = (std::min(trace_->pool, trace_->pools.size() - 1) + 1) % trace_->pools.size();
+                trace_->at = -1;  // (read again)
+                t->picked.clear(), t->spot.clear(), t->block = t->hole = 0, t->zoom = 0, t->want.top = 0;
+                return true;
+            }
+            if (of_trace || shift || of_board || program_->processes.size() < 2) return false;
             panels_.key_taken();
             Program& p = *program_;
             const size_t at = static_cast<size_t>(std::ranges::find(p.processes, p.pid, &std::pair<long, std::string>::first) - p.processes.begin());
@@ -685,7 +789,7 @@ bool HeapMapFeature::key(const SDL_KeyboardEvent& k) {
             const i64 g = t->picked_group(*t->view);
             if (g < 0) return true;
             const HeapPlace& p = t->view->groups[static_cast<size_t>(g)].place;
-            if (p.file.empty()) return status_.notify(of_board ? "Who allocated a board's block is not kept: only what it is to the kernel, or its size" : p.name + ": its source line is not known"), true;
+            if (p.file.empty()) return status_.notify(of_board ? "Who allocated a board's block is not kept: only what it is to the kernel, or its size" : (of_trace ? std::string("The trace") : p.name) + (of_trace ? " does not say which line allocated it" : ": its source line is not known")), true;
             if (!docs_.open_place(p.file, p.line, 0)) status_.notify("Not here: " + p.file, 1);
             return true;
         }
@@ -737,8 +841,7 @@ bool HeapMapFeature::mouse_down(const SDL_MouseButtonEvent& b) {
 
 void HeapMapFeature::mouse_motion(const SDL_MouseMotionEvent& m) {
     const float x = m.x * frame_.density(), y = m.y * frame_.density();
-    for (Tab* const t : {program_ ? program_->tab.get() : nullptr, board_ ? board_->tab.get() : nullptr}) {
-        if (!t) continue;
+    for (const std::shared_ptr<Tab>& t : tabs()) {
         const bool in = t->in(x, y) && panels_.on_show(t->doc);
         if (!in && t->mx < 0) continue;
         t->mx = in ? x : -1, t->my = in ? y : -1;
@@ -771,8 +874,7 @@ void HeapMapFeature::draw(const std::shared_ptr<Tab>& t) {
 
 void HeapMapFeature::marks(FrameDesc& fd, UiPaint& ui, const Theme& theme, const Font& font, float scale) {
     Renderer& gpu = frame_.renderer();
-    for (const std::shared_ptr<Tab>& t : {program_ ? program_->tab : nullptr, board_ ? board_->tab : nullptr}) {
-        if (!t) continue;
+    for (const std::shared_ptr<Tab>& t : tabs()) {
         t->w = 0;
         if (!t->view || !t->doc) continue;
         for (u32 vi = 0; vi < fd.view_count && vi < kMaxViews; ++vi) {
@@ -882,7 +984,7 @@ std::string HeapMapFeature::dump(const std::string& arg) {
     Tab* const t = front();
     if (!t) return "no heap map";
     if (arg == "picture" || arg.starts_with("click:")) {
-        const bool reading = board_ && t == board_->tab.get() && board_->reading;
+        const bool reading = (board_ && t == board_->tab.get() && board_->reading) || (trace_ && t == trace_->tab.get() && trace_->reading);
         if (!t->view && !reading) return "nothing to draw";
         if (!t->drawn || t->drawing || t->refill || t->drawn_turn != t->want.turn || reading) return "not drawn";
         const Drawn& d = *t->drawn;

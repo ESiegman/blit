@@ -898,6 +898,7 @@ std::vector<Leaf> leader_tree() {
     cmd("dgD", "dump waves", "Dump the GPU's waves");
     cmd("dgl", "lane values\xE2\x80\xA6", "Show a value in each GPU lane\xE2\x80\xA6");
     cmd("dgo", "occupancy\xE2\x80\xA6", "Work out a kernel's occupancy\xE2\x80\xA6");
+    cmd("dgB", "memory access\xE2\x80\xA6", "Work out a GPU memory access\xE2\x80\xA6");
     cmd("dgs", "architectures", "Show the GPU architectures' figures");
     cmd("dgc", "ISA before / now", "Compare the ISA with its build before");
     cmd("dgk", "two kernels\xE2\x80\xA6", "Compare two kernels of the ISA\xE2\x80\xA6");
@@ -1496,6 +1497,8 @@ std::vector<Leaf> leader_tree() {
     cmd("pq", "calls between modules\xE2\x80\xA6", "Show the trace's calls between modules\xE2\x80\xA6");
     cmd("pW", "where GPU waves waited", "Show where the GPU's waves waited");
     cmd("pM", "trace's GPU memory", "Show the trace's GPU memory");
+    cmd("pG", "GPU memory map", "Show the GPU's memory at the trace's cursor as a map");
+    cmd("pV", "copies to overlap", "Show the trace's copies that could overlap with work");
     cmd("pS", "system calls\xE2\x80\xA6", "Trace a command's system calls\xE2\x80\xA6");
     cmd("pA", "attach: system calls\xE2\x80\xA6", "Trace a running program's system calls\xE2\x80\xA6");
     cmd("pB", "bpftrace plot\xE2\x80\xA6", "Plot a bpftrace program's numbers\xE2\x80\xA6");
