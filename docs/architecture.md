@@ -506,7 +506,7 @@ Run these locally before pushing when your change touches what they check:
 |---|---|---|
 | `.github/ci/layers.py build-debug` | includes respect the library layers; files in the right folder | you add an include or move a file |
 | `.github/ci/domains.py` | domain includes; every editor file in exactly one domain | you add a file to src/app or src/editor, or an include |
-| `.github/ci/greps.py` | the one-place rules (programs, pipes, sh quoting, tab kinds) | always cheap, just run it |
+| `.github/ci/greps.py` | the one-place rules (programs, pipes, sh quoting, tab kinds), no two flags of an enum with one bit | always cheap, just run it |
 | `.github/ci/layout.py build-debug --check` | docs/layout.md is current | you add a file or change a first comment (drop `--check` to rewrite it) |
 | `tests/docs_check.py` | docs links, settings, flags, command keys | you touch README.md, docs/, settings, flags or leader keys |
 | `.github/ci/suites.py` | every driven suite is registered in ctest | you add a suite |

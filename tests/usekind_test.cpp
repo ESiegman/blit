@@ -16,10 +16,10 @@ static void check(const char* what, bool ok) {
 }
 
 // The use between [ and ] of a line.
-static void kind(const std::string& marked, UseKind want) {
+static void kind(const std::string& marked, NameUseKind want) {
     const size_t a = marked.find('['), b = marked.find(']', a);
     const std::string line = marked.substr(0, a) + marked.substr(a + 1, b - a - 1) + marked.substr(b + 1);
-    const UseKind got = use_kind(line, a, b - 1);
+    const NameUseKind got = use_kind(line, a, b - 1);
     if (got == want) return;
     std::printf("FAILED: %s: %d, not %d\n", marked.c_str(), static_cast<int>(got), static_cast<int>(want));
     ++failed;
@@ -30,27 +30,27 @@ int main() {
     for (const char* s : {"int {x} = 1;", "    {x} += 2;", "{x}++;", "--{x};", "x = {y} = 3;", "{x} <<= 1;", "{x}: int = 3", "let {x}: T = y;", "for (int {i} = 0; i < n; ++i)", "{x} := f()"}) {
         std::string t = s;
         t[t.find('{')] = '[', t[t.find('}')] = ']';
-        kind(t, UseKind::kWrite);
+        kind(t, NameUseKind::kWrite);
     }
     // Reads: compared, passed, returned, multiplied, the right side.
     for (const char* s : {"if ({x} == 1)", "y = {x};", "return {x};", "f({x}, 1);", "a * {x};", "a > {x};", "a & {x};", "{x}.push_back(1);", "co_return {x};", "case {x}:", "print({x})", "for a in {x}:",
                           "p->{x};", "{x} => 1", "g(&{x});", "assert {x}", "a = *{x};"}) {
         std::string t = s;
         t[t.find('{')] = '[', t[t.find('}')] = ']';
-        kind(t, UseKind::kRead);
+        kind(t, NameUseKind::kRead);
     }
     for (const char* s : {"{f}(1);", "{f}<int>(1);", "return {f} (x);"}) {
         std::string t = s;
         t[t.find('{')] = '[', t[t.find('}')] = ']';
-        kind(t, UseKind::kCall);
+        kind(t, NameUseKind::kCall);
     }
     // Declared, with no value.
     for (const char* s : {"int {x};", "void f(int {x}, int y);", "Foo* {p};", "Foo *{p};", "const Foo& {p})", "std::vector<int> {v};", "unsigned {a}[4];", "Widget {w}{1};"}) {
         std::string t = s;
         t[t.find('{')] = '[', t[t.find('}')] = ']';
-        kind(t, UseKind::kDeclare);
+        kind(t, NameUseKind::kDeclare);
     }
-    check("past the line's end: a read", use_kind("ab", 1, 9) == UseKind::kRead);
+    check("past the line's end: a read", use_kind("ab", 1, 9) == NameUseKind::kRead);
 
     // int n; n = 1; f(n); n = 2; g(n);  (declared, W, R, W, R)
     const std::vector<NameUse> uses = {{4, 5, false, false}, {10, 11, true, false}, {20, 21, false, true}, {30, 31, true, false}, {40, 41, false, true}};

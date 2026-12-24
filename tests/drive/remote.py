@@ -1512,9 +1512,12 @@ def test_quitting_while_connecting(t):
     try:
         t.write("down", "hang\n")
         start = time.time()
-        lines_of(there, "frame;frame", there.r + "/notes.txt", size="800x600", env={"BLIT_FAKE_DEAF": "1"}, keep_down=True)
-        took = time.time() - start
-        check(t, 'quitting while an ssh that does not hear SIGTERM connects: blit ends all the same', "ended at once" if took <= 10 else "ended after %d s" % took, 'ended at once')
+        b = t.blit(there.r + "/notes.txt", size="800x600", env={"BLIT_INIT": there.init, "BLIT_FAKE_DEAF": "1"})
+        b("frame;frame")
+        told = time.time()  # (what a loaded machine takes to start blit is not what is tested)
+        b.close()
+        took = time.time() - told
+        check(t, 'quitting while an ssh that does not hear SIGTERM connects: blit ends all the same', "ended at once" if took <= 10 else "ended after %.1f s (told to %.1f s after its start)" % (took, told - start), 'ended at once')
     finally:
         if os.path.exists(t.path("down")):
             os.remove(t.path("down"))  # (the fake ssh, waiting while it is there, ends)
