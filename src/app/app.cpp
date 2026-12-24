@@ -190,6 +190,7 @@
 #include "doclib.hpp"
 #include "appcite.hpp"
 #include "appnoteplan.hpp"
+#include "appnotetable.hpp"
 #include "appnotequeries.hpp"
 #include "appnotes.hpp"
 #include "appreqtrace.hpp"
@@ -2598,6 +2599,7 @@ void App::layout(int w, int h, FrameDesc& fd) {
     if (ui_ && ui_->ok()) disk_use().marks(fd, *ui_, theme_, *font_, scale_);  // (and the disk use's treemap)
     if (ui_ && ui_->ok()) binary().marks(fd, *ui_, theme_, *font_, scale_);    // (the binary inspector's sections and treemap)
     if (ui_ && ui_->ok()) note_plan().marks(fd, *ui_, theme_, *font_, scale_);  // (the notes' tasks on their time grid)
+    if (ui_ && ui_->ok()) note_tables().marks(fd, *ui_, theme_, *font_, scale_);  // (the notes as a table)
     if (ui_ && ui_->ok()) graphics().marks(fd, *ui_, theme_, *font_);          // (a graphics capture's pictures)
     if (ui_ && ui_->ok()) audio().marks(fd, *ui_, theme_, *font_, scale_);     // (a sound's waveform and spectrogram)
     if (ui_ && ui_->ok()) shaders().marks(fd, *ui_, theme_, *font_, scale_);   // (a shader run live: its picture and sliders)
@@ -3269,6 +3271,7 @@ void App::handle_event(const SDL_Event& e) {
             if (disk_use().mouse_down(e.button)) break;  // the disk use's treemap
             if (binary().mouse_down(e.button)) break;    // the binary inspector's sections and treemap
             if (note_plan().mouse_down(e.button)) break;  // the notes' time grid
+            if (note_tables().mouse_down(e.button)) break;  // the notes' table
             if (audio().mouse_down(e.button)) break;     // a sound's waveform and spectrogram
             if (shaders().mouse_down(e.button)) break;   // a live shader's picture and sliders
             if (heap_map().mouse_down(e.button)) break;  // a heap's map
@@ -3729,6 +3732,7 @@ void App::on_key(const SDL_KeyboardEvent& k) {
     if (plugins().context_key(k)) return;  // a right click's menu is open (appplugin.cpp)
     if (leader().key(k)) return;  // the leader's menu is open (appleader.cpp)
     if (!find_open_ && colours().key(k)) return;  // the colour picker is open (appcolour.cpp)
+    if (!find_open_ && note_tables().typing_key(k)) return;  // a cell of the notes' table is typed in (appnotetable.cpp)
     if (right_key(k)) return;   // the Outline, History or Messages has the keyboard (appright.cpp)
     if (studio().studio_key(k)) return;  // the run chooser is open (appstudio.cpp)
     if (start_key(k)) return;  // the start screen is showing (appstart.cpp)
@@ -3860,6 +3864,7 @@ void App::on_key(const SDL_KeyboardEvent& k) {
         if (board_tools().table_key(k)) return;    // a board's option bytes or eFuses (appactions.cpp)
         if (binary().key(k)) return;         // the binary inspector's (appbinary.cpp)
         if (note_plan().key(k)) return;      // the notes' time grid's (appnoteplan.cpp)
+        if (note_tables().key(k)) return;    // the notes' table's (appnotetable.cpp)
         if (audio().key(k)) return;          // a sound's (appaudio.cpp)
         if (shaders().key(k)) return;        // a live shader's (appshader.cpp)
         if (heap_map().key(k)) return;       // a heap's map (appheapmap.cpp)
@@ -4109,6 +4114,7 @@ void App::on_wheel(const SDL_MouseWheelEvent& w) {
     if (tables().wheel(w)) return;  // or a table's
     if (captures().wheel(w)) return;  // or a packet capture's
     if (note_plan().wheel(w)) return;  // or the notes' time grid
+    if (note_tables().wheel(w)) return;  // or their table
     if (audio().wheel(w)) return;   // or a sound's
     if (heap_map().wheel(w)) return;  // or a heap's map
     if (wave_wheel(w)) return;   // or a dump's waves'
@@ -4363,6 +4369,7 @@ bool App::loop_once(int block_ms) {
     mpi_values().tick();  // (a variable across them, at each stop)
     debug_data().tick();  // (the vector registers at each stop, what the log points say, the locks' order)
     note_queries().tick();  // (the queries in notes on show, and what is wrong in an open note: appnotequeries.cpp)
+    note_tables().tick();   // (the notes' tables on show, read again as the notes change: appnotetable.cpp)
     arch().tick();      // (the architecture's rules, for what was typed or written since: apparchrules.cpp)
     regs().tick();      // (the reset cause's tab, as its registers are read anew: appregs.cpp)
     device_desk().look();   // (a probe or port free again: given back to those waiting for it)

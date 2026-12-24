@@ -696,9 +696,10 @@ the editor (blit), but App: the engines, models and views its features use, the 
 - `notelists.cpp, notelists.hpp`: A note's lists by the keys
 - `notelive.cpp, notelive.hpp`: A note shown finished where it is edited
 - `notemd.cpp, notemd.hpp`: blit's notes, read: a note is a Markdown file (.md) anywhere in the notes folder, and this finds in its text what makes it a note rather than a page
+- `noteoutline.cpp, noteoutline.hpp`: A note's headings with properties of their own
 - `noteplan.cpp, noteplan.hpp`: The notes' tasks on a grid of days and hours
 - `noteprops.cpp, noteprops.hpp`: A note's properties: what its front matter says of it, a key and a value a line ("status: reading", "rating: 4", "paper: [[Groups]]"), read by notemd.hpp.
-- `notequery.cpp, notequery.hpp`: A query in a note: a ```query block that lists the notes, or the tasks, that match, and lists them again as they change.
+- `notequery.cpp, notequery.hpp`: A query in a note: a ```query block that lists the notes, the tasks, or a note's headings, that match, and lists them again as they change.
 - `notequeryrun.cpp, notequeryrun.hpp`: A note's query asked of the notes' index (notequery.hpp, notesall.hpp), on a worker
 - `noterefile.cpp, noterefile.hpp`: A task or a section of a note moved to another note (or elsewhere in its own)
 - `noterepeat.cpp, noterepeat.hpp`: The day a task that repeats is due again
@@ -711,6 +712,7 @@ the editor (blit), but App: the engines, models and views its features use, the 
 - `notesindex.cpp, notesindex.hpp`: The notes' indexes (notesdb.hpp), one for each folder open, kept as the files are, off the main thread
 - `notetasks.cpp, notetasks.hpp`: The notes' tasks as a list to work from
 - `notetemplate.cpp, notetemplate.hpp`: What a new note starts with, from a template
+- `noteview.cpp, noteview.hpp`: A query (notequery.hpp) as a table to work in
 - `notify.cpp, notify.hpp`: A notification of the system's own, for what ends while blit is behind another window (a task, for now).
 - `nsysexport.cpp, nsysexport.hpp`: Nsight Systems' files opened (tracensys.cpp reads what is in them)
 - `numbercol.cpp, numbercol.hpp`: Numbers in a column ("Fill the carets with a sequence…", "Add to the numbers selected…", "Multiply the numbers selected…", "Sum the numbers selected", appcol...
@@ -1257,6 +1259,8 @@ the editor (blit): App and its features (app*.cpp, one file per feature), and ma
 - `appnoteresults.cpp, appnoteresults.hpp`: A note's live results in the app (appnoteresults.cpp, over noteresult.hpp and noteresultread.hpp)
 - `appnotes.cpp, appnotes.hpp`: Notes (appnotes.cpp, over notesindex.hpp)
 - `appnoteshere.cpp, appnoteshere.hpp`: The side panel's Notes tab
+- `appnotetable.cpp, appnotetable.hpp`: The notes as a table, each in a tab of its own (appnotetable.cpp, over noteview.hpp)
+- `appnotetableview.cpp`: The notes' table painted (appnotetable.hpp), under its lines of text
 - `appnotetasks.cpp`: The Notes window's Tasks tab (NotesFeature, appnotes.hpp)
 - `appnumber.cpp, appnumber.hpp`: Values in the text: a number, a Base64 text or a JWT decoded for the hover and changed in any of its forms, and a number's base cycled (appnumber.cpp)
 - `appomniprobe.cpp, appomniprobe.hpp`: "Check the GPU kernels' memory accesses (Omniprobe)…" and "Open an Omniprobe report of the GPU's memory accesses…" (appomniprobe.cpp)

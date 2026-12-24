@@ -249,6 +249,7 @@
 #include "appreqtrace.hpp"
 #include "appnotemove.hpp"
 #include "appnoteplan.hpp"
+#include "appnotetable.hpp"
 #include "apppicturelink.hpp"
 #include "appnotecards.hpp"
 #include "appnotes.hpp"
@@ -2401,6 +2402,7 @@ struct App::Features {
     NoteHealthFeature note_health{notes, core, core, core, core, core, core, core};
     NoteMoveFeature note_moves{notes, core, core, core, core, core};
     NotePlanFeature note_plan{notes, note_moves, core, core, core, core, core};
+    NoteTableFeature note_tables{notes, note_moves, core, core, core, core, core, core};
     HexDiffFeature hexdiffs{core, core, core, core, core};
     ForwardFeature forwards{core, core, core, core};
     KeptTermsFeature kept_terms{core, core, core, core, core, core};
@@ -2677,6 +2679,7 @@ NotesHereFeature& App::notes_here() { return features().notes_here; }
 ReqTraceFeature& App::requirements() { return features().requirements; }
 NoteMoveFeature& App::note_moves() { return features().note_moves; }
 NotePlanFeature& App::note_plan() { return features().note_plan; }
+NoteTableFeature& App::note_tables() { return features().note_tables; }
 HexDiffFeature& App::hexdiffs() { return features().hexdiffs; }
 ForwardFeature& App::forwards() { return features().forwards; }
 KeptTermsFeature& App::kept_terms() { return features().kept_terms; }

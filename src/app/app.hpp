@@ -114,6 +114,7 @@ class NoteLiveFeature;
 class NoteCardsFeature;
 class NoteMoveFeature;
 class NotePlanFeature;
+class NoteTableFeature;
 class NotesFeature;
 class ReqTraceFeature;
 class HexDiffFeature;
@@ -2189,6 +2190,7 @@ private:
     ReqTraceFeature& requirements();
     NoteMoveFeature& note_moves();
     NotePlanFeature& note_plan();
+    NoteTableFeature& note_tables();
     CiteFeature& cites();
     PictureLinkFeature& picture_links();
     ExportFeature& exports();

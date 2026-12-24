@@ -260,6 +260,8 @@ src/editor/notelive.*       a note's lines drawn as they mean, for where it is e
 src/editor/noteprops.*      a note's properties: their types (Properties.md, or guessed), a value read and checked, dates by words, the change that puts one in or takes it out
 src/editor/notequery.*      ```query blocks: read, a mistake said with its columns, answered from what the index has, written as Markdown with its links
 src/editor/notequeryrun.*   one asked of the notes' index, with the text of open notes not saved yet; the mistakes in a note's blocks and front matter
+src/editor/noteoutline.*    a note's headings with the properties in the list right under each: read, one put in or taken out
+src/editor/noteview.*       a query as a table to work in: its lines changed by its keys, those kept in Views.md, its rows, a cell changed where its note says it
 src/editor/notelists.*      a note's lists by the keys: an item in or out a level, up or down, a new one, numbers counted again
 src/editor/notefolders.*    several folders of notes: a note's place in them, which may link to which, what a link names, the list as it is kept
 src/editor/sqldb.*          the databases SQL runs on, an adapter each: tables listed, statements checked without being run, run; sqltext.* reads the SQL
@@ -274,6 +276,8 @@ src/app/appnotelive.cpp     a note shown finished as it is edited: which lines a
 src/app/appnoteresults.cpp  a note's live results: read again as their project or file changes, put into a note, frozen at a run
 src/app/appnotequeries.cpp  a note's queries: answered again when a note or the day changes, a row followed, a task ticked, their mistakes in Problems
 src/app/appnoteprops.cpp    "Edit this note's properties…": the fields, each changed by its type
+src/app/appnotetable.cpp    "Show notes as a table…": a tab for each, asked again as notes change, its keys, its cells changed in their notes
+src/app/appnotetableview.cpp  that table painted, and the mouse on it
 src/app/appnotehealth.cpp   "Check the notes for problems": its tab, and the fixes handed to the preview of changes
 src/app/appnotetasks.cpp    the Notes window's Tasks tab: every note's tasks, drawn, ticked in their notes
 src/editor/noteshere.*      the notes about where the cursor is: what a note has to say to be listed, the rows, those hidden

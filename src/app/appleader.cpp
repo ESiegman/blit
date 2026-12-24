@@ -702,6 +702,8 @@ std::vector<Leaf> leader_tree() {
     cmd("N[", "daily note before", "Open the daily note before");
     cmd("N]", "daily note after", "Open the daily note after");
     cmd("Na", "open tasks\xE2\x80\xA6", "Show the open tasks in notes\xE2\x80\xA6");
+    cmd("NV", "notes as a table\xE2\x80\xA6", "Show notes as a table\xE2\x80\xA6");
+    cmd("NU", "outline as a table", "Show this note's outline as a table");
     cmd("NG", "tasks on a time grid", "Show the tasks on a time grid");
     cmd("Ns", "move task or section\xE2\x80\xA6", "Move the task or section to another note\xE2\x80\xA6");
     cmd("Nz", "archive task or section", "Archive the task or section");

@@ -956,6 +956,7 @@ Show memory as a picture… -- Shows the memory an expression points at as a pic
 Show memory as a table… -- Shows the memory an expression points at as a table of rows and columns.
 Show memory as bytes or words… -- Shows memory as bytes, or as words of 2, 4 or 8 bytes.
 Show memory at… -- Shows the memory at an address, or where an expression points.
+Show notes as a table… -- Lists notes, tasks or headings with their properties in columns, to sort, filter, group and change there.
 Show or hide coverage -- Marks the lines the tests ran, or takes the marks away.
 Show or hide inline performance labels -- Shows beside each line how much time it took in the profile, or hides it.
 Show or hide the Inspector -- Shows the Inspector, for values, pictures and arrays, or hides it.
@@ -1167,6 +1168,7 @@ Show the vector registers -- Shows the processor's vector registers by lane whil
 Show the vendor's schematic -- Draws the design as the vendor's tool built it, from its netlist.
 Show the work under way -- Lists what is under way now, and how far it is, over the messages.
 Show this file's compile command -- Shows the command that compiles the file in front.
+Show this note's outline as a table -- Lists the note's headings with their properties in columns, to change there.
 Show two PDF pages side by side -- Shows the PDF's pages in pairs, or one under another again.
 Show utilization and timing by commit -- Plots the design's size and timing over the project's commits.
 Show utilization by module -- Shows what each module of the design uses: LUTs, registers, block RAM and DSPs.
