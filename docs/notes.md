@@ -14,6 +14,8 @@ On this page:
 - [Templates](#templates)
 - [Tasks](#tasks)
 - [Cards](#cards)
+- [The time grid](#the-time-grid)
+- [Moving and archiving](#moving-and-archiving)
 - [Links between notes](#links-between-notes)
 - [The notes about where you are](#the-notes-about-where-you-are)
 - [Links to one block](#links-to-one-block)
@@ -77,6 +79,9 @@ The notes' commands are in the command menu (`\`) of every window, under
 | `\]` | `\N]` | Open the daily note after |
 | `\f` | `\Nf`, `\sI` | Find in notes… |
 | `\a` | `\Na` | Show the open tasks in notes… |
+| | `\NG` | Show the tasks on a time grid |
+| | `\Ns` | Move the task or section to another note… |
+| | `\Nz` | Archive the task or section |
 | | `\NT` | New note from a template… |
 | | `\Ng` | Follow the link to a note |
 | | `\Np` | Peek at the linked note |
@@ -211,7 +216,8 @@ its note and its day.
 | `Enter` | Open its note at the task (a double click does too) |
 | `h` | Change the headings: by when tasks are due, one for each day, one for each note |
 | `w` | List the tasks that wait for others too, or hide them again |
-| `d` | List those done too, or hide them again |
+| `d` | List those done too, and those archived, or hide them again |
+| `m`, `a` | [Move](#moving-and-archiving) the task to another note, or archive it |
 
 Ticking a task changes its `[ ]` to `[x]` in its note and nothing else
 there ([one that repeats](#tasks-that-repeat-and-habits) moves on instead). It stays in the tab, ticked, until the tab is shown again. If the
@@ -231,6 +237,7 @@ them out of its text.
 | `streak:0` | It is a [habit](#tasks-that-repeat-and-habits): count how many times in a row it is done |
 | `id:lexer`, `needs:lexer` | What other tasks call it, and [what has to be done first](#tasks-that-wait-for-others) |
 | `effort:1h30m` | [How long it will take](#effort): `45m`, `2h`, `1.5h` |
+| `at:2026-01-18T14:00` | [When you plan to work on it](#the-time-grid), which can be before it is due |
 
 In a code window the command lists the open tasks to choose from, those due
 first at the top, with what is overdue marked, and without those that wait
@@ -375,6 +382,73 @@ so git or a sync program takes them along:
 
 Lines are only added to it. If two machines each added some, keep both: their
 order makes no difference, nor does a line that is there twice.
+## The time grid
+
+**Show the tasks on a time grid** (`\NG`) opens a tab with the days of a
+week side by side and their hours down it. A task is at the time it is
+planned for, as tall as its `effort:` (half an hour, if it does not say). One
+with a day but no time is above the hours. Open tasks with no day, and those
+whose day has passed, are in the list **To plan** on the right.
+
+| Key | |
+|---|---|
+| Arrows, or `h` `j` `k` `l` | Choose a task, up and down its day or in the day beside it |
+| `Home`, `End` | The first day shown, or the last |
+| Shift+arrows, or `H` `J` `K` `L` | Move it a quarter of an hour, or a day |
+| `+`, `-` | Make it a quarter of an hour longer or shorter |
+| `Tab` | Go to the list **To plan**, and back. There, Shift+arrows put the task on the day chosen, at its first free time from 9:00 (today: from now) |
+| `Backspace` | Take its time away; again, its day |
+| `Space` | Tick it |
+| `Enter` | Open its note at the task |
+| `[`, `]` | The week (or day) before and after |
+| `t` | Today |
+| `v` | One day, or the week |
+| `d` | Hide those done, or show them again |
+| `m`, `a` | [Move](#moving-and-archiving) it to another note, or archive it |
+| `u` | Undo what was done here last |
+
+With the mouse, drag a task to move it, its lower edge to make it longer, and
+one of the list onto a day (or back, to take its day away). A click on its circle ticks
+it, and a double click opens its note. Escape while dragging leaves it where it
+was.
+
+Each of these changes the task's line in its note, and nothing else:
+
+```markdown
+- [ ] Read chapter 4 due:2026-01-20 at:2026-01-18T14:00 effort:1h30m
+```
+
+`at:` is when you plan to work on it, and `due:` stays as it is. `at:14:00` is
+at that time on the day it is due, and `at:2026-01-18` that day at no time in
+particular. A task with only a `due:` is on the day it is due. One that
+[repeats](#tasks-that-repeat-and-habits) keeps its time of day when it is
+ticked, and moves on by as many days as its `due:`.
+
+If the note is open with changes not saved, the change is made in its tab.
+**Undo the last change to files** takes one back from anywhere, as `u` does.
+
+## Moving and archiving
+
+**Move the task or section to another note…** (`\Ns`) moves what the cursor is
+in: on a task's line, the task with everything indented under it; anywhere
+else, the section, from its heading to the next one as large. It asks for the
+note, then for the heading to put it under, if the note has any. A name no
+note has makes a new one.
+
+**Archive the task or section** (`\Nz`) moves it to the note's archive without
+asking: `archive/classes/Compilers archive.md` for `classes/Compilers.md`, made
+the first time.
+
+Links keep going where they went. Those to a heading that moved
+(`[[Compilers#Parsing]]`) name its new note, in every note there is, and those
+in the text that moved are written so that they still lead to the same place.
+
+Either is one change, however many notes it is in: **Undo the last change to
+files** puts them all back.
+
+Archived tasks are not in the lists, nor on the time grid. `d` in the Tasks
+tab lists them with those done, and **Find in notes…** finds them as it
+does any line (`path:archive` finds only those).
 
 ## Links between notes
 

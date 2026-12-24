@@ -6,9 +6,11 @@ box is open, is found at once. The Notes window (`blit --notes`): the one
 window from wherever it is opened, its session, what it leaves out, and the
 notes made (from templates, a day's), linked and captured, and their tasks
 listed and ticked, those that repeat moved on to their next day, those that
-need another left out until it is done. The cards in notes asked, graded and
-found again wherever they were moved. A comment moved or copied from code to
-a note, each found from the other once both have changed. Links between notes: names completed
+need another left out until it is done; tasks placed on the time grid by keys
+and the mouse, tasks and sections moved to other notes and to the archive.
+The cards in notes asked, graded and found again wherever they were moved. A
+comment moved or copied from code to a note, each found from the other once
+both have changed. Links between notes: names completed
 after [[, a link followed (its note made, if there is none), peeked at and
 its uses listed, the Links and Tags tabs, and a note renamed with every link
 to it. The side panel's Notes tab: the notes about where the cursor is, in
@@ -20,7 +22,8 @@ as it is written, Vim, the mouse, the keys of lists and tables. (The reading, th
 searching, the links' edits and the embeds themselves: tests/notemd_test.cpp,
 tests/notesdb_test.cpp, tests/notelinks_test.cpp, tests/noteembed_test.cpp,
 tests/notelive_test.cpp, tests/notelists_test.cpp and, for the check,
-tests/notehealth_test.cpp.)
+tests/notehealth_test.cpp. The grid and what is moved:
+tests/noteplan_test.cpp and tests/noterefile_test.cpp.)
 """
 
 import datetime
@@ -414,6 +417,179 @@ def test_cards(t):
     t.check("the file not written under it", read(inbox), NOTES["Inbox.md"])
     b("open:%s;settle:5000;frame;save;settle" % inbox)
     t.check("named, and saved with the rest", re.fullmatch(r"Q: typed\? id:\w{6}\nA: yes", read(inbox).strip()) is not None, True)
+def test_time_grid(t):
+    # The tasks on a grid of days and hours: placed, moved, made longer and
+    # ticked by keys, each a change to the note that one undo takes back.
+    d = setup(t)
+    todo = os.path.join(d, "Todo.md")
+    today = datetime.date.today()
+    monday = today - datetime.timedelta(days=today.weekday())
+    day = lambda n: (monday + datetime.timedelta(days=n)).isoformat()
+    text = "- [ ] Read at:%sT14:00 effort:1h30m due:%s\n- [ ] Call at:%sT14:30\n- [ ] Pack due:%s\n- [ ] Write effort:45m\n" % (day(7), day(9), day(7), day(8))
+    with open(todo, "w") as f:
+        f.write(text)
+    b = window(t, d, size="1700x1000")
+    plan = lambda script="": [l[len("plan "):] for l in b(script + "settle;remotewait;noteswait;frame;plandump") if l.startswith("plan ")][-1]
+    b("command:Show the tasks on a time grid;settle;frame;noteswait;frame")
+    if today != datetime.date.today():  # (not over midnight)
+        return
+    t.check("this week: nothing in it, what has no day beside it", plan(), "%s 7 | to plan: Return the parser book @Inbox; Write @Todo;" % day(0))
+    week = plan("key:];key:Home;")
+    t.check("the week after: two at once side by side, one of no time", sorted(week.replace(">", "").split(" | ")[1:4]), ["Mon 14:00 to 15:30 1/2 Read @Todo", "Mon 14:30 to 15:00 2/2 Call @Todo", "Tue Pack @Todo"])
+    line = lambda n: read(todo).splitlines()[n]
+    b("key:v;key:v;")  # (a day and back: the same week)
+    t.check("and back to it from a day", plan().startswith(day(7) + " 7"), True)
+    now = plan("key:End;key:Home;" + "key:Up;" * 4)
+    t.check("the first of the day is chosen", ">Read" in now, True)
+    plan("key:shift+Down;")
+    t.check("a quarter of an hour later", line(0), "- [ ] Read at:%sT14:15 effort:1h30m due:%s" % (day(7), day(9)))
+    plan("key:shift+Right;key:shift+Right;")
+    t.check("two days on, the day it is due: only the time is written", line(0), "- [ ] Read at:14:15 effort:1h30m due:%s" % day(9))
+    plan("key:+;")
+    t.check("longer", line(0), "- [ ] Read at:14:15 effort:1h45m due:%s" % day(9))
+    plan("key:u;key:u;key:u;")
+    t.check("one undo each", line(0), "- [ ] Read at:%sT14:15 effort:1h30m due:%s" % (day(7), day(9)))
+    plan("key:u;")
+    t.check("as it was", read(todo), text)
+    out = b("key:u;frame;toastdump")
+    t.check("no further back than what was done here", (read(todo), any("left to undo" in l for l in out)), (text, True))
+    now = plan("key:Tab;key:Down;")
+    t.check("the list has the keys", ">Write" in now, True)
+    now = plan("key:shift+Left;")
+    t.check("placed on the day chosen, in its first free time", ("Mon 09:00 to 09:45 >Write" in now, line(3)), (True, "- [ ] Write effort:45m at:%sT09:00" % day(7)))
+    now = plan("key:Space;")
+    t.check("ticked", (line(3), "[x] Write" in now), ("- [x] Write effort:45m at:%sT09:00" % day(7), True))
+    t.check("d: those done hidden", "Write" in plan("key:d;"), False)
+    plan("key:d;key:u;")
+    t.check("the tick undone", line(3).startswith("- [ ] Write"), True)
+    b("key:Return;settle:5000;frame")
+    t.check("Enter: its note", "Todo.md" in b("statusdump")[-1], True)
+    b.close()
+
+
+def test_time_grid_mouse(t):
+    # The same by the mouse, in a note open with changes not saved: dragged
+    # to another time, longer by its lower edge, off the grid and onto it.
+    d = setup(t)
+    todo = os.path.join(d, "Todo.md")
+    today = datetime.date.today()
+    monday = today - datetime.timedelta(days=today.weekday())
+    day = lambda n: (monday + datetime.timedelta(days=n)).isoformat()
+    text = "- [ ] Read at:%sT14:00 effort:1h\n- [ ] Write effort:45m\n" % day(7)
+    with open(todo, "w") as f:
+        f.write(text)
+    b = window(t, d, todo, size="2800x1400")
+    at = lambda what: [l[len("plan "):] for l in b("frame;plandump:" + what) if l.startswith("plan ")][-1]
+    b("command:Show the tasks on a time grid;settle;frame;noteswait;frame;key:];settle;noteswait;frame")
+    if today != datetime.date.today():
+        return
+    line = lambda n: read(todo).splitlines()[n]
+    wait = "settle;remotewait;noteswait;frame"
+
+    def morning():
+        # The hours from 8 on, whatever the time is now (they start a while before it).
+        b("mouse:%s;wheel:-48;wheel:6;frame" % at("at:2,"))
+
+
+    def drag(what, to):
+        b("click:%s;drag:%s;drag:%s;frame" % (at(what), at(to), at(to)))
+        b("release;" + wait)
+
+    morning()
+    drag("task:Read", "at:2,14:00")
+    moved = line(0)
+    t.check("dragged two days on, held where it was taken", re.fullmatch(r"- \[ \] Read at:%sT1[34]:\d\d effort:1h" % day(9), moved) is not None or moved, True)
+    drag("end:Read", "at:2,17:00")
+    start = int(moved.split("T")[1][:2]) * 60 + int(moved.split("T")[1][3:5])
+    long = 17 * 60 - start
+    t.check("its lower edge: longer", line(0).split("effort:")[1], ("%dh" % (long // 60) if long // 60 else "") + ("%dm" % (long % 60) if long % 60 else ""))
+    drag("task:Write", "at:4,10:00")
+    t.check("from the list onto a day", line(1).startswith("- [ ] Write effort:45m at:%sT" % day(11)), True)
+    drag("task:Write", "list")
+    t.check("and back: no day", line(1), "- [ ] Write effort:45m")
+    drag("task:Read", "at:1,-")
+    t.check("over the hours: a day and no time", " at:%s " % day(8) in line(0), True)
+    b("click:%s;release;%s" % (at("tick:Read"), wait))
+    t.check("its circle ticks it", line(0).startswith("- [x] Read"), True)
+    b("click:%s;drag:%s;frame;key:Escape;release;%s" % (at("task:Write"), at("at:3,12:00"), wait))
+    t.check("Escape: left where it was", line(1), "- [ ] Write effort:45m")
+    b("key:u;" + wait)
+    t.check("one undo", line(0).startswith("- [ ] Read"), True)
+    b("open:%s;settle:5000;frame;%s;text:mine;frame" % (todo, DOCEND))
+    b("command:Show the tasks on a time grid;settle;noteswait;frame;key:t;key:];%s" % wait)
+    was = read(todo)
+    morning()
+    drag("task:Write", "at:0,10:00")
+    t.check("a note not saved: changed in its tab", read(todo), was)
+    b("open:%s;settle:5000;frame;save;settle" % todo)
+    t.check("and saved with the rest", (" at:%sT" % day(7) in line(1), read(todo).splitlines()[-1] == "mine"), (True, True))
+    b.close()
+
+
+REFILE = {
+    "Inbox.md": "# Inbox\n\n- [ ] Read [[Groups]] id:read effort:1h\n  - see [the rings](math/Rings.md)\n- [ ] Other\n",
+    "Compilers.md": "# Compilers\n\nTop.\n\n## Parsing\n\nTokens, see [r](math/Rings.md).\n\n### LR\n\nTables.\n\n## Codegen\n\n- [ ] Emit\n",
+    "math/Groups.md": "# Groups\n\n[[Compilers#Parsing]] and [[Compilers#LR|LR]], [[Compilers]]\n",
+    "math/Rings.md": "# Rings\n\n## Ideals\n",
+}
+
+
+def test_refile(t):
+    # A task and a section moved to another note and to the archive, with
+    # what they link to and the links to them; each undone as one, and what
+    # is archived still found.
+    d = t.path("My Notes")
+    for name, text in REFILE.items():
+        os.makedirs(os.path.dirname(os.path.join(d, name)), exist_ok=True)
+        with open(os.path.join(d, name), "w") as f:
+            f.write(text)
+    t.init(INIT + 'blit.opt.notes.folder = "%s"\n' % d)
+    inbox, comp, rings, archive = (os.path.join(d, n) for n in ("Inbox.md", "Compilers.md", "math/Rings.md", "archive/Compilers archive.md"))
+    whole = lambda: {n: read(d, n) for n in REFILE}
+    wait = "noteswait;settle:20000;noteswait;frame"
+    undo = "command:Undo the last change to files;remotewait;settle;noteswait;frame"
+    b = window(t, d, inbox, size="1600x1000")
+    b("notesdump:start;noteswait;frame")
+
+    # The task at the cursor, under a heading of another note.
+    b("lua:blit.set_cursor(3, 3);command:Move the task or section to another note…;noteswait;frame;text:Rings;frame;key:Return;settle;frame;text:Ideals;frame;key:Return;" + wait)
+    t.check("gone from its note, with the lines under it", read(inbox), "# Inbox\n\n- [ ] Other\n")
+    now = read(rings)
+    t.check("under the heading, its links as they were meant", ("## Ideals\n\n- [ ] Read [[Groups]] id:read effort:1h\n  - see " in now, "(math/Rings.md)" in now or "(Rings.md)" in now), (True, True))
+    b(undo)
+    t.check("one undo: both notes", whole(), REFILE)
+
+    # A section, to a note made for it.
+    b("open:%s;settle:5000;frame;lua:blit.set_cursor(7, 1);command:Move the task or section to another note…;noteswait;frame;text:classes/Parsers;frame;key:Return;" % comp + wait)
+    made = os.path.join(d, "classes/Parsers.md")
+    t.check("a new note, with it", (read(made).startswith("# Parsers\n"), "Tables.\n" in read(made)), (True, True))
+    t.check("the links to it and to what is in it follow", read(d, "math/Groups.md"), "# Groups\n\n[[Parsers#Parsing]] and [[Parsers#LR|LR]], [[Compilers]]\n")
+    t.check("the rest stays", read(comp), "# Compilers\n\nTop.\n\n## Codegen\n\n- [ ] Emit\n")
+    b(undo)
+    t.check("one undo: the note made is gone, the rest as it was", (os.path.exists(made), whole()), (False, REFILE))
+
+    # Archived: out of the lists, and still found.
+    b("open:%s;settle:5000;frame;lua:blit.set_cursor(15, 1);command:Archive the task or section;" % comp + wait)
+    t.check("in the archive's note", ("- [ ] Emit" in read(archive), "Emit" in read(comp)), (True, False))
+    rows = lambda script="": said(b(script + "noteswait;frame;notesdump:tasks"))[-1]
+    t.check("not among the tasks", "Emit" in rows("command:Show the open tasks in notes…;"), False)
+    t.check("d: there with those done", "[ ] Emit @archive/Compilers archive.md" in rows("key:d;"), True)
+    rows("key:d;")
+    out = b("command:Find in notes…;noteswait;frame;text:Emit path:archive;noteswait;frame;finddump;key:Escape;frame")
+    t.check("found", any("Compilers archive" in l and "Emit" in l for l in out), True)
+    b("command:Show the open tasks in notes…;noteswait;frame")
+    b(undo)
+    t.check("one undo", (os.path.exists(archive), whole()), (False, REFILE))
+
+    # From the Tasks tab, by its keys.
+    rows("command:Show the open tasks in notes…;key:Home;")
+    chosen = re.search(r">\[ \] (\w+)", rows()).group(1)
+    b("key:a;" + wait)
+    t.check("a: the one chosen is archived", any(chosen in read(d, "archive", n) for n in os.listdir(os.path.join(d, "archive"))), True)
+    t.check("and out of the list", chosen in rows(), False)
+    b(undo)
+    t.check("and back", whole(), REFILE)
+    b.close()
 
 
 def test_daily(t):

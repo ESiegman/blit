@@ -75,6 +75,8 @@ struct NoteTick {
 // in it, today as the day it was done, and its streak counted. None: it is
 // not there any more, or is already so.
 std::optional<NoteTick> note_task_tick(std::string_view text, const NoteTask& was, std::string_view today);
+// A task of a text as it says now: the same one, the nearest to where `was` was.
+std::optional<NoteTask> note_task_find(std::string_view text, const NoteTask& was);
 // The task on a line of a text (from 0), if there is one.
 std::optional<NoteTask> note_task_on(std::string_view text, u32 line);
 // One that was moved on put back as it was: `now` is the task as it says
