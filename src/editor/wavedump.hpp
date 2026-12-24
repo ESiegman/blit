@@ -13,6 +13,6 @@ namespace blit {
 struct Wave;
 
 // Null, and why.
-std::shared_ptr<const Wave> dump_read(const std::string& path, std::stop_token stop, std::string* why);
+std::shared_ptr<const Wave> wave_dump_read(const std::string& path, std::stop_token stop, std::string* why);
 
 }  // namespace blit

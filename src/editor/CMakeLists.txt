@@ -502,13 +502,13 @@ target_sources(blit PRIVATE
   wavecapture.cpp
   wavecompare.cpp
   wavedecode.cpp
+  wavedump.cpp
   wavedrom.cpp
   timingcheck.cpp
   timinglog.cpp
   waveflow.cpp
   coretrace.cpp
   irqlatency.cpp
-  dumpread.cpp
   waveline.cpp
   wavemodel.cpp
   wavescript.cpp

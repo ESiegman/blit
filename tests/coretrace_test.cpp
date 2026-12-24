@@ -15,10 +15,10 @@
 #include <sstream>
 
 #include "coretrace.hpp"
-#include "dumpread.hpp"
 #include "elf.hpp"
 #include "insnuse.hpp"
 #include "irqlatency.hpp"
+#include "wavedump.hpp"
 #include "waveflow.hpp"
 
 using namespace blit;
@@ -41,7 +41,7 @@ static std::string slurp(const std::string& path) {
 
 static std::shared_ptr<const Wave> opened(const std::string& path) {
     std::string why;
-    std::shared_ptr<const Wave> w = dump_read(path, {}, &why);
+    std::shared_ptr<const Wave> w = wave_dump_read(path, {}, &why);
     if (!w) std::printf("FAIL: %s: %s\n", path.c_str(), why.c_str()), std::exit(1);
     return w;
 }

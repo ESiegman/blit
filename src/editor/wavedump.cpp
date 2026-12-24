@@ -1,4 +1,4 @@
-#include "dumpread.hpp"
+#include "wavedump.hpp"
 
 #include "fsio.hpp"
 #include "remote.hpp"
@@ -13,7 +13,7 @@ constexpr u64 kMostFetch = 512ull << 20;  // of a dump on another machine
 
 }  // namespace
 
-std::shared_ptr<const Wave> dump_read(const std::string& path, std::stop_token stop, std::string* why) {
+std::shared_ptr<const Wave> wave_dump_read(const std::string& path, std::stop_token stop, std::string* why) {
     auto w = std::make_shared<Wave>();
     if (is_remote(path)) {
         const auto fetch = [&](std::stop_token s, std::string* bytes, std::string* no) { return fs_read_whole(path, bytes, no, kMostFetch, s); };

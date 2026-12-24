@@ -333,7 +333,6 @@ the editor (blit), but App: the engines, models and views its features use, the 
 - `doclib.cpp, doclib.hpp`: The document library (milestone 12)
 - `docpdf.cpp, docpdf.hpp`: A Markdown document set on pages, as a PDF (docpdf.cpp)
 - `docstub.cpp, docstub.hpp`: Documentation comments written from a function's signature
-- `dumpread.cpp, dumpread.hpp`: A simulation's dump read whole, on a worker
 - `dumpplace.cpp, dumpplace.hpp`: Where in its flash a board's firmware keeps the dump of its last crash (dumpflash.hpp), of what the project says the flash holds (flashlayout.hpp).
 - `dwarfwords.cpp, dwarfwords.hpp`: DWARF's numbers in words
 - `editorconfig.cpp, editorconfig.hpp`: .editorconfig (editorconfig.org's specification, 0.17)
@@ -734,6 +733,7 @@ the editor (blit), but App: the engines, models and views its features use, the 
 - `wavecompare.cpp, wavecompare.hpp`: Two runs of a design compared (the wave tab's "keep this run to compare")
 - `wavedecode.cpp, wavedecode.hpp`: Protocol decoders: a dump's signals read as the transactions they carry, each decoded into a row of its own (a string lane: a box a byte, a beat, a transfer,...
 - `wavedrom.cpp`: WaveDrom timing diagrams (a ```wavedrom fence, or a diagram source that is WaveJSON: an object with a "signal" list), drawn as the other diagrams are.
+- `wavedump.cpp, wavedump.hpp`: A simulation's dump read whole, on a worker
 - `waveflow.cpp, waveflow.hpp`: Questions asked of a dump's cycles (wavetabs.cpp asks them, appsv.cpp shows the answers)
 - `waveline.cpp, waveline.hpp`: A line of a wave tab that a script, a model or a log answers (wavescript.hpp), kept up with the dump
 - `wavemodel.cpp, wavemodel.hpp`: A golden model against a design ("Waves: compare with a model…")

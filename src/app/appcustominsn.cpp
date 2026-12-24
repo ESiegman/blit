@@ -16,11 +16,11 @@
 #include "coretrace.hpp"
 #include "custominsn.hpp"
 #include "doc.hpp"
-#include "dumpread.hpp"
 #include "fsio.hpp"
 #include "insnuse.hpp"
 #include "irqlatency.hpp"
 #include "simrun.hpp"
+#include "wavedump.hpp"
 #include "waveflow.hpp"
 #include "wavetabs.hpp"
 
@@ -197,7 +197,7 @@ void InsnFeature::load() {
         n.dump = on;
         std::shared_ptr<const Wave> w = held;
         if (on.empty()) n.dump_why = "no simulation's waves are in the project: t chooses some";
-        else if (!w) w = dump_read(on, stop, &n.dump_why);
+        else if (!w) w = wave_dump_read(on, stop, &n.dump_why);
         if (w) {
             const std::shared_lock lock(w->mu);
             const CodeAt code = elf ? CodeAt([&](u64 at) { return insn_code_at(*elf, at); }) : CodeAt();

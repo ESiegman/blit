@@ -14,7 +14,6 @@
 #include "apptrig.hpp"
 #include "busbridge.hpp"
 #include "doc.hpp"
-#include "dumpread.hpp"
 #include "fsio.hpp"
 #include "grid.hpp"
 #include "regspace.hpp"
@@ -28,6 +27,7 @@
 #include "trigwrite.hpp"
 #include "vim.hpp"
 #include "wave.hpp"
+#include "wavedump.hpp"
 #include "wavetabs.hpp"
 
 namespace blit {
@@ -348,7 +348,7 @@ void TrigFeature::try_on() {
         Tried t;
         TrigTaken taken;
         if (on.empty()) t.error = "nothing yet: t chooses a capture or a simulation's waves";
-        else if (!w && !(w = dump_read(on, stop, &t.error))) t.error = "cannot be read: " + t.error;
+        else if (!w && !(w = wave_dump_read(on, stop, &t.error))) t.error = "cannot be read: " + t.error;
         std::vector<TrigSignal> probes;
         if (w) {
             const std::shared_lock lock(w->mu);

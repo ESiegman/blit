@@ -657,7 +657,7 @@ if(BLIT_DEV)
   target_link_libraries(blit_custominsn_test PRIVATE blit_core)
   add_test(NAME custominsn COMMAND blit_custominsn_test ${CMAKE_SOURCE_DIR}/tests/custominsn)
   # A core's instructions and its interrupts' latency in a simulation's dump (tests/coretrace_test.cpp).
-  add_executable(blit_coretrace_test tests/coretrace_test.cpp src/editor/coretrace.cpp src/editor/irqlatency.cpp src/editor/custominsn.cpp src/editor/custominsnsets.cpp src/editor/insnuse.cpp src/editor/dumpread.cpp src/editor/waveflow.cpp src/editor/hdlexpr.cpp src/editor/wavevirtual.cpp)
+  add_executable(blit_coretrace_test tests/coretrace_test.cpp src/editor/coretrace.cpp src/editor/irqlatency.cpp src/editor/custominsn.cpp src/editor/custominsnsets.cpp src/editor/insnuse.cpp src/editor/wavedump.cpp src/editor/waveflow.cpp src/editor/hdlexpr.cpp src/editor/wavevirtual.cpp)
   target_link_libraries(blit_coretrace_test PRIVATE blit_core)
   add_test(NAME coretrace COMMAND blit_coretrace_test ${CMAKE_SOURCE_DIR}/tests/custominsn)
   add_executable(blit_resetcause_test tests/resetcause_test.cpp src/editor/resetcause.cpp src/editor/regsource.cpp src/editor/svd.cpp src/editor/xmltree.cpp)

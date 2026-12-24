@@ -11,11 +11,11 @@
 #include "appinsnparts.hpp"
 #include "buildscan.hpp"
 #include "doc.hpp"
-#include "dumpread.hpp"
 #include "fsio.hpp"
 #include "irqlatency.hpp"
 #include "simrun.hpp"
 #include "svregress.hpp"
+#include "wavedump.hpp"
 #include "wavetabs.hpp"
 
 namespace blit {
@@ -158,7 +158,7 @@ void InsnFeature::irq_next(u64 turn) {
     }
     tasks_.job([this, turn, at, path, work = u.work, w = std::move(held)](std::stop_token stop) mutable -> std::function<void()> {
         IrqRun run;
-        if (!w) w = dump_read(path, stop, &run.why);
+        if (!w) w = wave_dump_read(path, stop, &run.why);
         if (w) {
             const std::shared_lock lock(w->mu);
             run = irq_measure(*w, work->spec, program_of(work->elf), [&] { return stop.stop_requested(); });
