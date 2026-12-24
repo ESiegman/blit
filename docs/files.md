@@ -1,11 +1,12 @@
 # Files that aren't code
 
-Files blit shows as more than text: Markdown, pictures, sound, PDFs, LaTeX and Typst, tables and data files (CSV, SQLite, Parquet, NetCDF, HDF5, Zarr, MAT-files), packet captures, and the workbench's other tools.
+Files blit shows as more than text: Markdown, pictures, shaders run live, sound, PDFs, LaTeX and Typst, tables and data files (CSV, SQLite, Parquet, NetCDF, HDF5, Zarr, MAT-files), packet captures, and the workbench's other tools.
 
 On this page:
 
 - [Markdown preview](#markdown-preview): [Diagram tabs](#diagram-tabs) · [A canvas for systems of blocks](#a-canvas-for-systems-of-blocks)
 - [Pictures](#pictures): [Pictures as data: the inspector](#pictures-as-data-the-inspector)
+- [Shaders, run live](#shaders-run-live): [A shader's inputs](#a-shaders-inputs) · [A shader that hangs](#a-shader-that-hangs)
 - [Sound](#sound)
 - [PDFs](#pdfs): [The document library](#the-document-library) · [LaTeX and Typst](#latex-and-typst)
 - [Tables](#tables): [Plots](#plots) · [TensorBoard's logs](#tensorboards-logs) · [Benchmark results](#benchmark-results) · [Databases](#databases) · [Arrays and data files](#arrays-and-data-files) · [Files of arrays: NetCDF, HDF5, Zarr](#files-of-arrays-netcdf-hdf5-zarr) · [MAT-files](#mat-files)
@@ -736,6 +737,76 @@ difference (MSE), the PSNR (over A's range of values, or 1 for a PNG's or
 a JPEG's), the largest difference, and how many pixels differ in any
 channel; "the same" where none does. Two of different sizes are not
 compared (A is shown, and the row says why).
+
+## Shaders, run live
+
+**Run the shader live** (`\dge`) draws the shader in front in a tab beside
+it: its picture, and a line for each thing it wants given to it. It runs on
+this machine's GPU, with Metal on a Mac and Vulkan on Linux.
+
+Save the file, or one it includes or imports, in blit or with anything
+else, and it is compiled again. While the text has a mistake the last
+version that worked stays on show, still running and still taking its
+inputs. The mistakes are listed in the tab (Enter goes to one) and in the
+Problems tab.
+
+| Language | Files | Compiled by (the first that is on the PATH) |
+|---|---|---|
+| GLSL | `.frag`, `.comp`, `.glsl`, `.fsh` | glslang, glslc |
+| HLSL | `.hlsl`, `.fx` | DXC, slangc, glslang |
+| Slang | `.slang` | slangc |
+| Metal | `.metal`, on a Mac only | the system |
+
+On a Mac, what glslang, glslc and DXC make goes through SPIRV-Cross to
+Metal; slangc writes Metal itself. A compiler that is missing is named, and
+offered to be installed where a package manager has it.
+
+It draws a fragment shader over the whole picture, what it takes from a
+vertex shader running from 0, 0 at the top left to 1, 1; or a compute shader
+once for each pixel of the picture it writes. A vertex shader alone is not
+run. `e` goes on to the next shader in the file. GLSL can also be a Shadertoy
+shader (`mainImage`, with those of `iTime`, `iResolution`, `iMouse`,
+`iChannel0` and the rest it uses), or one written for OpenGL ES 2 or with no
+`#version`.
+
+### A shader's inputs
+
+Each number, colour, on or off and picture the shader declares is a line of
+the tab, changed while it runs. The time, the time between frames, the frame's number,
+the picture's size, the mouse and the date are given by themselves, by their
+names (`time`, `u_time`, `iTime`, `resolution`, `mouse`...), and are marked
+`automatic`. What the text says of the others is where they start:
+
+```glsl
+float speed;  // [0, 10] = 2     from 0 to 10, starting at 2
+float gain;   // 0..4            the same without a start
+vec3  tint;   // = 1, 0.5, 0     a colour, by its name (or "colour" in the comment)
+bool  flip;   // on or off
+```
+
+| | |
+|---|---|
+| Change the value on the cursor's line | drag its slider; `←` / `→`, ten times as far with Shift |
+| Type a value, or choose a picture file | Enter (`0.5`; `1, 0.5, 0`; `#ff8000`) |
+| Back to its start | `x` |
+| Given by blit again | `a` |
+| Pause, and go on | Space |
+| From its start | `r`: the time is 0 again. It also runs one that was stopped |
+| Fewer pixels, for a slow shader | `z`: all of them, half or a quarter each way |
+
+Values changed are kept as the shader is compiled again, by their names.
+Above the picture are the time, the frame, how many are drawn a second and
+how long one takes. Nothing is drawn while the tab is not on show.
+
+### A shader that hangs
+
+The shader is drawn by a program of its own, not by blit's window. When a
+frame takes longer than `blit.opt.shader.timeout_ms` (4 seconds; five times
+that for a shader's first), or the driver fails on the shader, that program
+is ended, the tab says so, and blit goes on. If an earlier version worked,
+it is shown again. Otherwise nothing is drawn until the file is saved or `r`
+is pressed. The GPU itself may still need a moment to give up on a loop that
+never ends; what the driver does then is the driver's.
 
 ## Sound
 

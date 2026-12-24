@@ -489,6 +489,11 @@ target_sources(blit PRIVATE
   servicewait.cpp
   stopjson.cpp
   stoprecord.cpp
+  shaderbox.cpp
+  shaderinputs.cpp
+  shaderlang.cpp
+  shadermake.cpp
+  shaderrun.cpp
   share.cpp
   shellint.cpp
   signatureedit.cpp

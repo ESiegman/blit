@@ -823,6 +823,7 @@ std::vector<Leaf> leader_tree() {
     cmd("dgK", "kernel sweep\xE2\x80\xA6", "Sweep a GPU kernel over parameters\xE2\x80\xA6");
     cmd("dgA", "compare arrays\xE2\x80\xA6", "Compare two arrays\xE2\x80\xA6");
     cmd("dgv", "VUID statement", "Show the Vulkan spec's statement of the picked problem's VUID");
+    cmd("dge", "run shader live", "Run the shader live");
     cmd("dgx", "stop sweep", "Stop the sweep");
     cmd("dgf", "capture a frame", "Capture a frame");
     cmd("dgu", "open GPU dump\xE2\x80\xA6", "Open a GPU dump\xE2\x80\xA6");

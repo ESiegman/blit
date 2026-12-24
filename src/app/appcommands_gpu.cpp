@@ -12,12 +12,14 @@
 #include "appcapture.hpp"
 #include "appgpu.hpp"
 #include "appomniprobe.hpp"
+#include "appshader.hpp"
 #include "appslurm.hpp"
 #include "appvalidusage.hpp"
 
 namespace blit {
 
 BLIT_COMMANDS(Gpu, 2600) {
+    cmds.own("Run the shader live", {}, [this] { shaders().run(); });
     cmds.own("Show the Vulkan spec's statement of the picked problem's VUID", {}, [this] { valid_usage().picked(); });
     cmds.own("Show a program's GPU code (ISA)\xE2\x80\xA6", {}, [this] { assembly().isa_binary_pick(); }).needs |= kNeedGpu | kNeedReady;
     cmds.own("Compare the ISA with its build before", {}, [this] { assembly().isa_compare_before(); });
