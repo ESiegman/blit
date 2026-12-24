@@ -205,13 +205,13 @@ for m in z.namelist():
 // A program run here in `dir` (found on the PATH), what it printed
 // collected (its errors too, with `errors`: one not on the PATH, that it is
 // not installed); its exit status, or -1 if it could not be run or took
-// longer than `ms`.
-int run_here(const std::vector<std::string>& argv, const std::string& dir, std::string* out, int ms, bool errors = false) {
+// longer than `ms`, or was stopped.
+int run_here(const std::vector<std::string>& argv, const std::string& dir, std::string* out, int ms, const std::stop_token& stop, bool errors = false) {
     ProcessSpec spec;
     spec.argv = argv;
     spec.cwd = dir;
     if (errors) spec.err = Stdio::kOut;
-    const int code = process_run(spec, out, ms);
+    const int code = process_run(spec, out, ms, stop);
     if (code == kProcessFailed && errors && errno == ENOENT && argv[0].find('/') == std::string::npos)
         *out = not_installed(argv[0], {});  // (why, said as its errors would be)
     return code < 0 ? -1 : code;
@@ -219,15 +219,15 @@ int run_here(const std::vector<std::string>& argv, const std::string& dir, std::
 
 // A script run by sh in a folder (one on another machine, there), with
 // these as its $1, $2...; what it printed.
-bool run_in(const std::string& dir, const char* script, const std::vector<std::string>& args, std::string* out, int ms) {
+bool run_in(const std::string& dir, const char* script, const std::vector<std::string>& args, std::string* out, int ms, const std::stop_token& stop) {
     if (is_remote(dir)) {  // (by sh there, not the login shell that runs it, which may be zsh: its own words and globs)
         std::string command = "exec /bin/sh -c " + sh_word(std::string(script)) + " sh";
         for (const std::string& a : args) command += a.empty() ? std::string(" ''") : " " + sh_word(a);
-        return fs_run(dir, command, out, ms);
+        return fs_run(dir, command, out, ms, stop);
     }
     std::vector<std::string> argv = {"/bin/sh", "-c", script, "sh"};
     argv.insert(argv.end(), args.begin(), args.end());
-    return run_here(argv, {}, out, ms) == 0;
+    return run_here(argv, {}, out, ms, stop) == 0;
 }
 
 // The value of a "name=value" line of what a script said ("" if none).
@@ -297,6 +297,7 @@ struct PythonFeature::PyUi {
     std::map<std::string, u64> debugpy_why_ns;
     std::set<std::string> fetching;
     std::vector<std::string> fetched;  // (machines whose copy has come, or failed to, since the main thread last looked)
+    bool over = false;  // (blit is closing: nothing more is looked for)
     std::vector<std::string> messages; // (what the workers would have said, for the main thread to say)
     // The main thread's: what waits for a folder's Python, or a machine's debugpy.
     std::vector<std::pair<std::string, std::function<void()>>> waiting, debug_waiting;
@@ -310,9 +311,9 @@ struct PythonFeature::PyUi {
         return !asked.empty() || listing || !fetching.empty() || !news.empty() || !fetched.empty() || !messages.empty() || listed.has_value();
     }
     void work(std::deque<Job>& q, std::stop_token stop);
-    void find(const Job& j);
-    void list(const Job& j);
-    void fetch(const Job& j);
+    void find(const Job& j, const std::stop_token& stop);
+    void list(const Job& j, const std::stop_token& stop);
+    void fetch(const Job& j, const std::stop_token& stop);
 };
 
 void PythonFeature::PyUi::work(std::deque<Job>& q, std::stop_token stop) {
@@ -320,19 +321,24 @@ void PythonFeature::PyUi::work(std::deque<Job>& q, std::stop_token stop) {
         Job j;
         {
             std::unique_lock lock(mu);
-            if (!cv.wait(lock, stop, [&] { return !q.empty(); })) return;
+            cv.wait(lock, stop, [&] { return !q.empty(); });
+            if (stop.stop_requested()) {  // (blit is closing: what is still in the queue is not looked for, and nobody waits for it)
+                over = true;
+                cv.notify_all();
+                return;
+            }
             j = std::move(q.front());
             q.pop_front();
         }
-        if (j.kind == Job::kFind) find(j);
-        else if (j.kind == Job::kList) list(j);
-        else fetch(j);
+        if (j.kind == Job::kFind) find(j, stop);
+        else if (j.kind == Job::kList) list(j, stop);
+        else fetch(j, stop);
         cv.notify_all();
         wake();
     }
 }
 
-void PythonFeature::PyUi::find(const Job& j) {
+void PythonFeature::PyUi::find(const Job& j, const std::stop_token& stop) {
     std::vector<std::string> args = {there_of(j.dir), there_of(j.top), {}, {}, kProbe, folder_held_back(j.dir) ? "0" : "1"};
     {
         std::lock_guard lock(mu);
@@ -344,7 +350,8 @@ void PythonFeature::PyUi::find(const Job& j) {
             if (under(root, j.top) && prefix_of(root) == prefix_of(j.dir)) args.push_back(there_of(root)), args.push_back(command);
     }
     std::string out;
-    const bool ran = run_in(j.dir, kFind, args, &out, 30000);
+    const bool ran = run_in(j.dir, kFind, args, &out, 30000, stop);
+    if (stop.stop_requested()) return;  // (not found because it was not looked for)
     const std::string root = said(out, "root");
     std::lock_guard lock(mu);
     asked.erase(j.dir);
@@ -381,9 +388,9 @@ void PythonFeature::PyUi::find(const Job& j) {
     news.push_back(j.dir);
 }
 
-void PythonFeature::PyUi::list(const Job& j) {
+void PythonFeature::PyUi::list(const Job& j, const std::stop_token& stop) {
     std::string out;
-    run_in(j.dir, kList, {there_of(j.dir), kProbe, folder_held_back(j.dir) ? "0" : "1"}, &out, 60000);
+    run_in(j.dir, kList, {there_of(j.dir), kProbe, folder_held_back(j.dir) ? "0" : "1"}, &out, 60000, stop);
     std::vector<Candidate> all;
     std::set<std::string> paths, files;  // (each once; two that are one file, once, but each venv is its own)
     for (size_t at = 0; at < out.size();) {
@@ -408,7 +415,7 @@ void PythonFeature::PyUi::list(const Job& j) {
 // blit's copy of debugpy for the folder's machine: here, fetched (once) and
 // unpacked in blit's data folder; there, that wheel copied there and
 // unpacked in blit's cache there.
-void PythonFeature::PyUi::fetch(const Job& j) {
+void PythonFeature::PyUi::fetch(const Job& j, const std::stop_token& stop) {
     std::string host, there;
     const bool remote = split_remote(j.dir, &host, &there);
     const std::string python = j.top.empty() ? std::string("python3") : j.top;
@@ -436,7 +443,7 @@ void PythonFeature::PyUi::fetch(const Job& j) {
         if (!fs_mkdirs(base, &why)) return why = "cannot make " + base + ": " + why, false;
         const std::string part = wheel + tag;
         net_log("debugpy", url);
-        if (run_here({"curl", "-fsSL", "--retry", "2", "--connect-timeout", "20", "--max-time", "300", "-o", part, url}, {}, &out, 330000, true) != 0) {
+        if (run_here({"curl", "-fsSL", "--retry", "2", "--connect-timeout", "20", "--max-time", "300", "-o", part, url}, {}, &out, 330000, stop, true) != 0) {
             ::unlink(part.c_str());
             return why = "could not fetch " + url + (out.empty() ? std::string() : ": " + last_line(out)), false;
         }
@@ -447,15 +454,15 @@ void PythonFeature::PyUi::fetch(const Job& j) {
         at = base + "/" + kDebugpyVersion;
         if (fs_kind(at + "/debugpy/__init__.py") != 1 && have_wheel()) {
             const std::string part = at + tag;
-            if (run_here({python, "-I", "-c", kUnpack, wheel, part, hash}, {}, &out, 120000, true) != 0) {
+            if (run_here({python, "-I", "-c", kUnpack, wheel, part, hash}, {}, &out, 120000, stop, true) != 0) {
                 why = "could not unpack it: " + last_line(out);
-                ::unlink(wheel.c_str());  // (fetched again next time)
+                if (!stop.stop_requested()) ::unlink(wheel.c_str());  // (fetched again next time)
             } else if (std::rename(part.c_str(), at.c_str()) != 0 && fs_kind(at + "/debugpy/__init__.py") != 1) {
                 why = "cannot write " + at;
             }
-            run_here({"rm", "-rf", part}, {}, &out, 30000);
+            run_here({"rm", "-rf", part}, {}, &out, 30000, {});  // (what was unpacked of it, stopped or not)
         }
-    } else if (const std::shared_ptr<Remote> r = remote_for(j.dir, &there, kRemoteWaitMs); !r || r->home().empty()) {
+    } else if (const std::shared_ptr<Remote> r = remote_for(j.dir, &there, kRemoteWaitMs, stop); !r || r->home().empty()) {
         why = remote_error(j.dir);
     } else {
         const std::string cache = r->cache() + "/debugpy";
@@ -472,7 +479,7 @@ void PythonFeature::PyUi::fetch(const Job& j) {
             const std::string command = sh_word(python) + " -I -c " + sh_word(kUnpack) + " " + sh_word(sent) + " " + sh_word(part) + " " + (hash.empty() ? std::string("''") : hash) +
                                         " 2>&1 && { [ -e " + sh_word(at) + " ] || mv " + sh_word(part) + " " + sh_word(at) + "; }; s=$?; rm -rf " + sh_word(sent) + " " +
                                         sh_word(part) + "; exit $s";
-            if (!fs_run(j.dir, command, &out, 120000)) why = "could not unpack it there" + (out.empty() ? std::string() : ": " + last_line(out));
+            if (!fs_run(j.dir, command, &out, 120000, stop)) why = "could not unpack it there" + (out.empty() ? std::string() : ": " + last_line(out));
         }
     }
     std::lock_guard lock(mu);
@@ -485,6 +492,13 @@ void PythonFeature::PyUi::fetch(const Job& j) {
         debugpy_why[host] = why;
         debugpy_why_ns[host] = now_ns();
     }
+}
+
+// (Asked to stop here, not only when the last share of it goes: a reader's thread may have one.)
+PythonFeature::~PythonFeature() {
+    if (!pyui_) return;
+    pyui_->here_worker.request_stop();
+    pyui_->there_worker.request_stop();
 }
 
 std::shared_ptr<PythonFeature::PyUi>& PythonFeature::ui() {
@@ -550,10 +564,10 @@ std::string PythonFeature::wait_for(const std::shared_ptr<PyUi>& py, const std::
     // the PATH's python3 only because another top's look ended first.)
     const bool trace = std::getenv("BLIT_TRACE_TESTS") != nullptr;
     const auto until = std::chrono::steady_clock::now() + std::chrono::seconds(90);
-    for (int round = 0; !known() && !failed() && std::chrono::steady_clock::now() < until; ++round) {
+    for (int round = 0; !known() && !failed() && !u.over && std::chrono::steady_clock::now() < until; ++round) {
         if (u.asked.insert(dir).second) u.queue({PyUi::Job::kFind, dir, top, false});
         else if (trace) std::fprintf(stderr, "trace: python for %s (top %s) asked already, round %d\n", dir.c_str(), top.c_str(), round);
-        u.cv.wait_until(lock, until, [&] { return known() || failed() || !u.asked.contains(dir); });
+        u.cv.wait_until(lock, until, [&] { return known() || failed() || u.over || !u.asked.contains(dir); });
         if (const auto t = u.tops.find(dir); trace && !known() && !failed() && t != u.tops.end())
             std::fprintf(stderr, "trace: python for %s (top %s): a look for top %s ended, round %d\n", dir.c_str(), top.c_str(), t->second.c_str(), round);
     }

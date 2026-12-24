@@ -45,6 +45,9 @@ goes red or gets rejected.
      `process_start_apart` (src/base/process.hpp). No `fork`, `popen`,
      `posix_spawn` or `system` elsewhere.
    - Make pipes only with `pipe_cloexec` (process.hpp).
+   - Put a file of blit's own for a moment in `private_tmp()`
+     (src/core/fsio.hpp), never in `/tmp` itself; on another machine, in
+     `private_tmp_on(root)`.
    - Quote for sh only with `sh_quote`, `sh_word` or `sh_join`
      (src/base/shell.hpp).
    - Ask a tab what it is through `Doc::kind`, `drawn_over` or

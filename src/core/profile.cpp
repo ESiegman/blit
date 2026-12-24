@@ -1391,7 +1391,8 @@ std::string alloc_library(std::string* err) {
     // as blit wrote it is written again, to a new file moved into its place.)
     const std::string cache = cache_dir();
     if (cache.empty()) return *err = "no cache folder to write the allocation sampler to", std::string();
-    const std::string dir = cache + "/alloc";
+    // (Nor under a name LD_PRELOAD cannot take.)
+    const std::string dir = cache.find_first_of(" :") == std::string::npos ? cache + "/alloc" : private_tmp();
 #if defined(__APPLE__)
     const std::string path = std::format("{}/blit-alloc-{:016x}.dylib", dir, h);
 #else

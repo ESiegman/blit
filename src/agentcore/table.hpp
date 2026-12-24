@@ -45,12 +45,19 @@ public:
     // remotetable.hpp) orders, filters, finds and counts them there. Its
     // rows are then those shown, in their order (rows() how many), and
     // number(r) the file's row r of them is; total() the file's rows.
+    // Drawing asks for rows with row() and cell(), which never wait: one
+    // not here yet is empty until it comes. What needs it (a copy, a plot)
+    // asks with row_waited, on a thread of its own, and until it is stopped.
     virtual bool orders_itself() const { return false; }
-    virtual bool reorder(const std::vector<TableFilter>&, i64 /*col*/, bool /*asc*/, i64 /*keep*/, i64* /*kept*/, std::string* why) { return *why = "not here", false; }
+    virtual bool here(u64 /*r*/) const { return true; }
+    virtual bool row_waited(u64 r, std::vector<std::string>& out, const std::stop_token& /*stop*/) const { return row(r, out), true; }
+    virtual bool reorder(const std::vector<TableFilter>&, i64 /*col*/, bool /*asc*/, i64 /*keep*/, i64* /*kept*/, std::string* why, const std::stop_token& /*stop*/) {
+        return *why = "not here", false;
+    }
     virtual u64 number(u64 r) const { return r; }
     virtual u64 total() const { return rows(); }
-    virtual i64 find_there(u64 /*from*/, std::string_view /*needle*/, i64 /*col*/, bool /*forward*/) const { return -1; }
-    virtual TableStats stats_there(u32 col) const;
+    virtual i64 find_there(u64 /*from*/, std::string_view /*needle*/, i64 /*col*/, bool /*forward*/, const std::stop_token& /*stop*/) const { return -1; }
+    virtual TableStats stats_there(u32 col, const std::stop_token& stop) const;
     virtual bool fetching() const { return false; }  // rows asked for that have not come yet (the tests wait for them)
     // A row that opens into a table of its own (a MAT-file's variable, a
     // struct's field: matfile.hpp), and what to call where it went ("s"),

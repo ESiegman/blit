@@ -34,17 +34,12 @@ std::string py_lit(std::string_view s) {
 
 }  // namespace
 
-// The console's machine's temporary folder, as blit names it ("ssh://host/tmp"
-// for another's) and as the console does.
+// blit's own folder for temporary files on the console's machine, as blit
+// names it ("ssh://host/..." for another's) and as the console does.
 static void console_tmp(const std::string& root, std::string* here, std::string* there) {
-    if (std::string host, path; split_remote(root, &host, &path)) {
-        *there = "/tmp";
-        *here = remote_prefix(host) + "/tmp";
-        return;
-    }
-    const char* t = std::getenv("TMPDIR");
-    *here = *there = t && *t ? std::string(t) : std::string("/tmp");
-    while (here->size() > 1 && here->back() == '/') here->pop_back(), there->pop_back();
+    *here = *there = private_tmp_on(root);
+    std::string host;
+    split_remote(*here, &host, there);
 }
 
 // The console's Python asked to write a file (the line `code`, which writes

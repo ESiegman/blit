@@ -36,6 +36,7 @@ blit_agentcore: what blit and its agent are both built with, the same objects fo
 - `finder.cpp, finder.hpp`: Finding files by name and lines by what is in them, under one folder.
 - `fuzzy.cpp, fuzzy.hpp`: Fuzzy matching of the kind fzf does
 - `jobqueue.cpp, jobqueue.hpp`: One pool of threads for the editor's background work, in place of a thread (or two) of each feature's own
+- `mapguard.cpp, mapguard.hpp`: A file mapped into memory, guarded
 - `pty.cpp, pty.hpp`: Programs run under a pseudo-terminal
 - `pump.cpp, pump.hpp`: blit's agent run as a pump
 - `qos.hpp`: How soon a thread's work is wanted, told to the system's scheduler

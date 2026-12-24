@@ -7,6 +7,8 @@
 #include <iterator>
 #include <utility>
 
+#include "json.hpp"
+
 namespace blit {
 
 namespace {
@@ -480,5 +482,46 @@ std::vector<DocHit> doc_merged(const std::array<std::vector<DocHit>, kDocSources
 }
 
 std::string doc_row(const DocHit& h) { return h.title + (h.about.empty() ? "" : (h.from == DocSource::kSets ? "  \xC2\xB7 " : "   ") + h.about); }
+
+bool devdocs_pages(std::string_view db, std::vector<DevDocsPage>* out) {
+    out->clear();
+    size_t i = 0;
+    auto space = [&] {
+        while (i < db.size() && (db[i] == ' ' || db[i] == '\n' || db[i] == '\r' || db[i] == '\t')) ++i;
+        return i < db.size();
+    };
+    auto next = [&](char c) { return space() && db[i] == c && ++i; };
+    // A string, from its quote to its quote (false: it has no end).
+    auto string = [&](size_t* from) {
+        *from = i;
+        if (!space() || db[i] != '"') return false;
+        *from = i++;
+        for (; i < db.size(); ++i) {
+            if (db[i] == '\\') ++i;
+            else if (db[i] == '"') return ++i, true;
+        }
+        return false;
+    };
+    if (!next('{')) return false;
+    if (next('}')) return !space();
+    for (;;) {
+        size_t key = 0, value = 0;
+        if (!string(&key)) return false;
+        const std::string_view name = db.substr(key, i - key);
+        if (!next(':') || !string(&value)) return false;
+        DevDocsPage p;
+        if (name.find('\\') == std::string_view::npos) {
+            p.path = name.substr(1, name.size() - 2);
+        } else {
+            json::Doc doc;
+            if (!doc.parse("[" + std::string(name) + "]")) return false;
+            p.path = doc.root().at(0).str();
+        }
+        p.at = value, p.len = i - value;
+        out->push_back(std::move(p));
+        if (next('}')) return !space();
+        if (!next(',')) return false;
+    }
+}
 
 }  // namespace blit

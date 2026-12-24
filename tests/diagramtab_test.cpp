@@ -107,6 +107,42 @@ int main() {
     for (const DotNode& n : dn) listed += n.id + "=" + n.label + "@" + std::to_string(n.line) + " ";
     check("a DOT graph's nodes, their labels and lines", listed, "a=App@2 b=@3 c=@4 ");
 
+    // A quoted name the text ends in the middle of (as it is typed).
+    for (const char* half : {"digraph g { a -> \"b", "digraph g { \"", "digraph g { a [label=\"b\\", "digraph g { a [label=\"b\\\""}) {
+        dn.clear();
+        dot_to_mermaid(half, &dwhy, &dn);
+        for (const DotNode& n : dn) check("a name with no closing quote stays within the text", std::to_string(n.id.size() + n.label.size() < 8), "1");
+    }
+
+    // Another node chosen: its colours alone change, so the layout before is
+    // drawn again; a longer label is laid out anew.
+    st.kept = std::make_shared<DiagramKept>();
+    std::vector<DiagramPlaced> before, after;
+    std::string geos[3];
+    for (int k = 0; k < 3; ++k) {
+        DiagramGeometry geo;
+        if (k == 2) page.diagrams[0].source += "  A --> C[\"a third\"]\n";
+        diagram_tab_draw(page, 0, k == 1 ? 0 : -1, st, &d, k == 1 ? &after : &before, &err, &geo);
+        geos[k] = geo.dump();
+        check("the layout kept, for a change of colours", std::to_string(st.kept->found()), k ? "1" : "0");
+    }
+    check("everything in its place", geos[1], geos[0]);
+    check("not where the graph is another", std::to_string(geos[2] != geos[0]), "1");
+    DiagramStyle fresh = st;
+    fresh.kept = nullptr;
+    page.diagrams[0].source.resize(page.diagrams[0].source.rfind("  A -->"));
+    Drawing anew, again;
+    st.kept = std::make_shared<DiagramKept>();
+    diagram_tab_draw(page, 0, -1, st, &again, nullptr, &err);
+    diagram_tab_draw(page, 0, 0, st, &again, nullptr, &err);
+    diagram_tab_draw(page, 0, 0, fresh, &anew, nullptr, &err);
+    auto looks = [](const Drawing& x) {
+        std::string out;
+        for (const DiagramItem& it : x.items) out += std::to_string(it.fill.r) + "," + std::to_string(it.fill.g) + "," + std::to_string(it.stroke.r) + "," + std::to_string(it.stroke.g) + "," + std::to_string(it.width) + "," + it.text + ";";
+        return out;
+    };
+    check("lit as it is when laid out anew", looks(again), looks(anew));
+
     if (failed) std::printf("%d failed\n", failed);
     else std::printf("diagramtab: all passed\n");
     return failed ? 1 : 0;

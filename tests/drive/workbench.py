@@ -472,13 +472,13 @@ def test_docsets(t):
            [("vec.html", "<html><head><title>The vec page</title></head><body><h1 id=vecfunc>vecfunc</h1><p>Makes a vector.</p></body></html>")])
     env = dict(t.env, BLIT_DOCSETS=t.path("docsets"))
     c = t.write("a.c", "int main(void) { vecfunc(1); }\n")
-    got = [l for l in t.once("command:Search the docsets\u2026;frame;finddump;text:Vec;frame;key:Return;settle;frame;tabsdump", c, env=env) if not l.startswith("[")]
+    got = [l for l in t.once("command:Search the docsets\u2026;settle;frame;finddump;text:Vec;frame;key:Return;settle;frame;tabsdump", c, env=env) if not l.startswith("[")]
     t.check("Search the docsets: their entries (name, type, docset)", [l for l in got if l.startswith("pick")][:1], ["pick [] 2 : >vecfunc  \u00b7 Function  \u00b7 Vectors Vec  \u00b7 Type  \u00b7 Vectors"])
     t.check("one chosen: its page in the Docs tab", got[-1:], ["Docs: The vec page"])
     got = [l for l in t.once("frame;vim:/vecfunc<CR>;vim:K;settle;frame;tabsdump", c, env=env) if not l.startswith(("[", "blit: "))]
     t.check("K in C: the name's entry, after DevDocs' sets (none here)", got[-1:], ["Docs: vecfunc"])
-    got = [l for l in t.once("command:Search the docsets\u2026;frame", c) if l.startswith("blit: ")]
-    t.check("none: said, where they were looked for and what to use meanwhile", [l.startswith("blit: No docsets in ") and "Search the documentation" in l for l in got], [True])
+    got = [l for l in t.once("command:Search the docsets\u2026;settle;frame", c) if l.startswith("blit: ")]
+    t.check("none: said, where they were looked for and what to use meanwhile", [l.startswith("blit: No docsets in ") and "Search the documentation" in l for l in got if "Reading the docsets" not in l], [True])
 
 
 def test_markups(t):

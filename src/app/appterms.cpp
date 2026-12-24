@@ -470,19 +470,7 @@ void TermsFeature::open_uri(const std::string& uri, const std::string& dir) {
     if (std::string host, there; split_remote(dir, &host, &there) && (uri.starts_with("http://") || uri.starts_with("https://")))
         if (const std::vector<PrintedPort> ports = blit::ports_printed(uri); ports.size() == 1 && uri.find(ports[0].url) == 0 && !ports[0].url.empty())
             return session_.forward_browse(host, ports[0].port, uri);
-    // Any other scheme is asked about first, the whole address shown: a link
-    // in untrusted output (another machine's, a file cat'ed) can hide one
-    // that starts an app (smb:, vscode:, x-apple.systempreferences:) behind
-    // harmless text.
-    std::string scheme = uri.substr(0, uri.find(':'));
-    for (char& c : scheme) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
-    if (scheme == "http" || scheme == "https" || scheme == "mailto") return panels_.open_url(uri);
-    std::string shown = uri.substr(0, 300);
-    for (char& c : shown)
-        if (static_cast<unsigned char>(c) < 0x20 || c == 0x7F) c = ' ';
-    status_.choose("The link is not a web page's: open " + shown + (uri.size() > 300 ? "\xE2\x80\xA6" : "") + "?", {"Open it", "Cancel"}, [this, uri](int i) {
-        if (i == 0) panels_.open_url(uri);
-    });
+    panels_.open_link_outside(uri);
 }
 
 // ---------------------------------------------------------------- pasting, broadcasting

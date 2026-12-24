@@ -440,6 +440,13 @@ void dump(std::string& out, Value v) {
         case Type::Null: out += "null"; break;
         case Type::Bool: out += v.boolean() ? "true" : "false"; break;
         case Type::Number: {
+            // (As it was written, every digit of it, 1.0 too: another
+            // program may tell it from 1. What strtod takes and JSON does
+            // not, -Infinity, is written as a number is, or null.)
+            if (const std::string_view as = v.number_text(); as.find_first_not_of("0123456789+-.eE") == std::string_view::npos) {
+                out += as;
+                break;
+            }
             const double n = v.number();
             char buf[32];
             if (n == std::floor(n) && std::fabs(n) < 9e15) {

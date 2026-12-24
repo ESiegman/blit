@@ -59,7 +59,7 @@ struct Lexer {
                 }
                 *text += s[at++];
             }
-            ++at;
+            if (at < s.size()) ++at;  // (its closing quote; none in a file being written)
             // "a" + "b": one string
             const size_t keep = at;
             space();

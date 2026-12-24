@@ -133,4 +133,14 @@ void doc_best(std::vector<DocHit>* hits, size_t most);
 std::vector<DocHit> doc_merged(const std::array<std::vector<DocHit>, kDocSources>& from, size_t most);
 std::string doc_row(const DocHit& h);
 
+// A page of a DevDocs set: where the JSON of its HTML (a string, with its
+// quotes) is in the set's db.json.
+struct DevDocsPage {
+    std::string path;
+    u64 at = 0, len = 0;
+};
+// The pages of a db.json (an object, a page's path to its HTML), none of
+// them copied: hundreds of MB in a large set. False if it is not one.
+bool devdocs_pages(std::string_view db, std::vector<DevDocsPage>* out);
+
 }  // namespace blit

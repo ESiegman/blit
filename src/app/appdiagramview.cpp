@@ -56,6 +56,7 @@ struct DiagramView {
     u64 look = 0;              // what it was painted in (the theme, the font, the density)
     bool painting = false;
     std::string picture;  // the picture shown
+    std::shared_ptr<DiagramKept> kept = std::make_shared<DiagramKept>();  // (its last layouts: another node lit is drawn in the same places)
     std::vector<DiagramPlaced> placed;
     float scale = 1;  // its picture's pixels to a point
     int w = 0, h = 0;  // its picture's size
@@ -78,6 +79,7 @@ struct DiagramViewFeature::Ui {
         DiagramGeometry geo;
     };
     struct Job {
+        u64 doc = 0;
         std::jthread thread;
         std::shared_ptr<std::atomic<bool>> over;
     };
@@ -341,8 +343,11 @@ void DiagramViewFeature::paint(Doc& d) {
     ++u.busy;
     // (the threads that are over let go of: joined, as they are done)
     std::erase_if(u.jobs, [](const Ui::Job& j) { return j.over->load(); });
+    // (An earlier painting of this tab, whose picture would be dropped, gives up.)
+    for (Ui::Job& j : u.jobs)
+        if (j.doc == d.id) j.thread.request_stop();
     std::weak_ptr<Ui> weak = ui_;
-    u.jobs.push_back({std::jthread([weak, over, id = d.id, gen, page = v.page, part = v.part, chosen = v.chosen, look = std::move(look)](std::stop_token stop) {
+    u.jobs.push_back({d.id, std::jthread([weak, over, id = d.id, gen, page = v.page, part = v.part, chosen = v.chosen, kept = v.kept, look = std::move(look)](std::stop_token stop) {
                           Ui::Done r;
                           r.doc = id, r.gen = gen;
                           DiagramFont font;
@@ -355,15 +360,18 @@ void DiagramViewFeature::paint(Doc& d) {
                           st.stop = stop;
                           st.today = diagram_today();
                           st.canvas = true;
+                          st.kept = kept;
                           Drawing dr;
                           (void)diagram_tab_draw(page, part, chosen, st, &dr, &r.placed, &r.why, &r.geo);
-                          // (at the display's density, no side more than a picture may have)
-                          const float scale = std::min({look.density, kDiagramSide / std::max(1.0f, dr.w), kDiagramSide / std::max(1.0f, dr.h)});
-                          RasterImage img(std::max(1, static_cast<int>(std::ceil(dr.w * scale))), std::max(1, static_cast<int>(std::ceil(dr.h * scale))));
-                          diagram_paint(dr, scale, font, &img);
-                          diagram_opaque(img, look.palette);
-                          r.w = img.w(), r.h = img.h(), r.scale = scale;
-                          r.rgba = std::move(img.pixels());
+                          if (!stop.stop_requested()) {  // (stopped: only said to be over, as its number is not the last)
+                              // (at the display's density, no side more than a picture may have)
+                              const float scale = std::min({look.density, kDiagramSide / std::max(1.0f, dr.w), kDiagramSide / std::max(1.0f, dr.h)});
+                              RasterImage img(std::max(1, static_cast<int>(std::ceil(dr.w * scale))), std::max(1, static_cast<int>(std::ceil(dr.h * scale))));
+                              diagram_paint(dr, scale, font, &img);
+                              diagram_opaque(img, look.palette);
+                              r.w = img.w(), r.h = img.h(), r.scale = scale;
+                              r.rgba = std::move(img.pixels());
+                          }
                           if (const std::shared_ptr<Ui> owner = weak.lock()) {
                               std::lock_guard held(owner->mu);
                               owner->done.push_back(std::move(r));
