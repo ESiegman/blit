@@ -35,6 +35,7 @@ struct SettingsView;
 struct ImageView;
 struct SchView;
 struct PdfView;
+struct PcapView;
 struct TableView;
 struct WaveView;
 struct Doc;
@@ -49,7 +50,7 @@ struct OtherViews final : EditWatch {
 };
 
 // What a tab is (Doc::kind): text, or a view of its own drawn over the text area.
-enum class DocKind : u8 { kText, kTerminal, kProfile, kTrace, kMarkdown, kImage, kPdf, kTable, kWave, kTool };
+enum class DocKind : u8 { kText, kTerminal, kProfile, kTrace, kMarkdown, kImage, kPdf, kTable, kPcap, kWave, kTool };
 
 struct Doc {
     Editor ed;
@@ -205,6 +206,7 @@ struct Doc {
     std::shared_ptr<SchView> sch;      // a schematic's tab (appschematic.cpp): its picture is `image`'s
     std::shared_ptr<struct DiagramView> diagram;  // a diagram tab (appdiagramview.cpp): its picture is `image`'s
     std::shared_ptr<PdfView> pdf;      // a PDF's tab: drawn over it too (pdftabs.hpp)
+    std::shared_ptr<PcapView> pcap;    // a packet capture: drawn over it too (pcaptabs.hpp)
     std::shared_ptr<TableView> table;  // a CSV or TSV file's table: drawn over it too (tabletabs.hpp)
     bool as_text = false;              // (a CSV or TSV file on another machine asked for as its text: not made a table when it comes)
     std::shared_ptr<WaveView> wave;    // a dump's waves' tab: drawn over it too (wavetabs.hpp)
@@ -222,6 +224,7 @@ struct Doc {
         if (image) return DocKind::kImage;  // (a schematic's and a diagram tab's too: their pictures are image's)
         if (pdf) return DocKind::kPdf;
         if (table) return DocKind::kTable;
+        if (pcap) return DocKind::kPcap;
         if (wave) return DocKind::kWave;
         if (tool) return DocKind::kTool;
         return DocKind::kText;

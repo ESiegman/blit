@@ -1,6 +1,6 @@
 # Files that aren't code
 
-Files blit shows as more than text: Markdown, pictures, PDFs, LaTeX and Typst, tables and data files (CSV, SQLite, Parquet, NetCDF, HDF5, Zarr, MAT-files), and the workbench's other tools.
+Files blit shows as more than text: Markdown, pictures, PDFs, LaTeX and Typst, tables and data files (CSV, SQLite, Parquet, NetCDF, HDF5, Zarr, MAT-files), packet captures, and the workbench's other tools.
 
 On this page:
 
@@ -8,6 +8,7 @@ On this page:
 - [Pictures](#pictures): [Pictures as data: the inspector](#pictures-as-data-the-inspector)
 - [PDFs](#pdfs): [The document library](#the-document-library) · [LaTeX and Typst](#latex-and-typst)
 - [Tables](#tables): [Plots](#plots) · [TensorBoard's logs](#tensorboards-logs) · [Benchmark results](#benchmark-results) · [Databases](#databases) · [Arrays and data files](#arrays-and-data-files) · [Files of arrays: NetCDF, HDF5, Zarr](#files-of-arrays-netcdf-hdf5-zarr) · [MAT-files](#mat-files)
+- [Packet captures](#packet-captures): [Filtering packets](#filtering-packets) · [Following a conversation](#following-a-conversation) · [The project's own packets](#the-projects-own-packets) · [Large captures, and times](#large-captures-and-times)
 - [The workbench](#the-workbench): [JSON as a tree](#json-as-a-tree) · [The system log](#the-system-log) · [Log files](#log-files) · [A regular expression in each engine](#a-regular-expression-in-each-engine) · [Containers](#containers) · [The machine](#the-machine) · [Who holds a port or device](#who-holds-a-port-or-device) · [Disk use](#disk-use) · [Comparing files](#comparing-files) · [The hex view](#the-hex-view) · [Numbers and the calculator](#numbers-and-the-calculator) · [Scratch tabs](#scratch-tabs) · [Docsets](#docsets) · [Other markups](#other-markups)
 
 ## Markdown preview
@@ -1189,6 +1190,98 @@ each value as MATLAB writes it in one (`{'p'}` a cell's). A scalar's value
 is on its row; Enter on an array or a table opens it; inside a struct or a
 cell they read the same. An object of another class opens as its
 properties. Another machine's file is fetched whole first, up to 64 MB.
+
+## Packet captures
+
+A `.pcap` or `.pcapng` file, as Wireshark, tshark, tcpdump and dumpcap
+write them, opens as a table of its packets: each one's number, time, two
+ends, protocol and length, and what it says. Under the table are the
+chosen packet's headers as a tree of fields, and its bytes. The chosen
+field's bytes are lit, and a byte chosen finds its field. A `.cap` file
+opens so too when it holds a capture, and **Open a packet capture…**
+(`\ x k o`) opens one of any name.
+
+| | |
+|---|---|
+| Move | `j` `k` and the arrows, with a count; `gg` / `G`, `12G` packet 12; Ctrl+D / Ctrl+U half a screen, Ctrl+F / Ctrl+B and Page Down / Up a screen; the wheel |
+| Packets, fields, bytes | Tab and Shift+Tab, or a click; Esc goes back to the packets |
+| Fields | `l` / `h` or Enter open and shut a header; what is open stays open from packet to packet |
+| Filter | `f` or `/`; among the fields, the chosen one is offered as the filter; `F` shows every packet again |
+| Follow a conversation | `s` as text, `S` as bytes, or two clicks on a packet |
+| Times | `t`: since the first packet, since the one shown before, the clock's |
+| Copy | `y`: the packet's row, the field, or the field's bytes in hex |
+| Read again | `r`, for a capture that has grown |
+
+The commands' keys begin with `\ x k`.
+
+Ethernet (with VLANs and 802.3's LLC and SNAP), Linux's "any" interface,
+BSD's loopback, bare IP and SocketCAN are read, and in them ARP, IPv4 and
+IPv6 with their options, extension headers and fragments, ICMP and ICMPv6,
+TCP with its options, and UDP. Checksums are worked out for the chosen
+packet, and a wrong one is said. What the capture cut off is said too. Any
+other protocol is shown as its data.
+
+### Filtering packets
+
+A filter tests fields by the names Wireshark's filters have for them. The
+name of the chosen field is the one `f` offers.
+
+| Filter | Packets it shows |
+|---|---|
+| `tcp`, `arp`, `ipv6` | those with that header |
+| `tcp.port == 443`, `port == 53` | either end's port; `tcp.srcport`, `udp.dstport` for one end's |
+| `ip.addr == 10.0.0.0/8`, `192.0.2.10` | either end's address, or in that network |
+| `tcp.flags.syn && !tcp.flags.ack` | a flag set, another not; `and`, `or`, `not` and brackets do as well |
+| `frame.len > 1000`, `ip.ttl < 5` | also `>=`, `<=`, `!=` |
+| `data contains "HTTP"`, `data contains 0d:0a`, `"login"` | text or bytes in the data; quoted text alone, anywhere in the packet |
+| `stream == 12` | the conversation packet 12 is of |
+| `frame.number >= 100`, `frame.time_relative > 1.5` | by number, by seconds since the first |
+| `checksum.wrong` | a checksum that is not right |
+
+`!=` shows packets that have the field where none of them is that value: with
+`tcp.port != 80`, neither port is 80.
+
+### Following a conversation
+
+`s` on a TCP or UDP packet opens what its two ends said to each other in a
+tab of its own, the one that began it in the text's colour and the other in
+the accent's. TCP's bytes are put in order by their sequence numbers: a
+packet that came late is in its place, one sent again is there once, and
+bytes that are not in the capture are said to be missing. The same ports used
+again later are another conversation. `x` shows it as bytes or as text, and
+Enter goes to the packet the line came in. The first 16 MB are shown.
+
+### The project's own packets
+
+A packet the project describes in `.blit/packets.json` ([Packets and bus
+timing](embedded.md#packets-and-bus-timing)) is shown by its name and its
+fields' values. It is known by its start bytes, a field that is always the
+same, or its CRC. With `"port": 5005` it is looked for only on that UDP or
+TCP port, and then it needs none of those, nor a `link`:
+
+```json
+{"packets": {
+  "reading": {"port": 5005, "fields": [
+    {"name": "kind", "type": "u8", "values": {"TEMP": 0, "VOLTS": 1}},
+    {"name": "value", "type": "i16le", "scale": 0.1}]}
+}}
+```
+
+A CAN frame in a capture is read by the packet with its `id`, else by the
+`.dbc` or `.kcd` files in the open folder.
+
+### Large captures, and times
+
+The packets are found on a thread of their own and shown while they are.
+Only those on show are read further, so a capture of a gigabyte moves as a
+small one does, and the file is never held in memory. A filter runs on
+another thread and shows what passes as it is found. Another machine's
+capture is fetched whole first, up to 256 MB.
+
+The chosen packet is on the [time cursor shared across
+tabs](embedded.md#one-time-cursor-across-tabs): choosing one moves waves,
+traces and monitors to its moment, and the capture goes to the last packet
+that came by theirs.
 
 ## The workbench
 

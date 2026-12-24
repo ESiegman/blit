@@ -395,7 +395,29 @@ static void test_links() {
     check("an error's", c.why, "no such device");
 }
 
+// A packet that is only read, in captures: known by its port, with no link;
+// and where in a packet each field's bytes are.
+static void test_read_only() {
+    const PacketBook b = book(R"({"packets": {"reading": {"port": 5005, "start": "AA 55", "fields": [
+        {"name": "kind", "type": "u8"}, {"name": "x", "type": "skip", "size": 2}, {"name": "value", "type": "i16le", "scale": 0.1}]}}})");
+    const PacketSpec* const p = b.packet("reading");
+    yes("read without a link", p && p->link.empty() && p->port == 5005);
+    if (!p) return;
+    PacketRead r;
+    std::string why, places;
+    yes("its bytes read", packet_read(*p, bytes({0xAA, 0x55, 1, 0, 0, 0xE1, 0}), &r, &why));
+    for (const PacketRead::Field& f : r.fields) places += f.name + "=" + f.text + " " + std::to_string(f.at) + "+" + std::to_string(f.size) + " ";
+    check("each field's place", places, "kind=1 2+1 value=22.5 5+2 ");
+    std::vector<std::string> errors;
+    (void)packet_book_read(R"({"packets": {"a": {"port": 1, "fields": [{"name": "n", "type": "u8"}]}}, "sequences": {"s": [{"send": "a"}]}})", &errors);
+    has("it cannot be sent", errors.empty() ? "" : errors.front(), "only read in packet captures");
+    errors.clear();
+    (void)packet_book_read(R"({"packets": {"a": {"port": 70000, "fields": [{"name": "n", "type": "u8"}]}}})", &errors);
+    has("no such port", errors.empty() ? "" : errors.front(), "70000");
+}
+
 int main() {
+    test_read_only();
     std::setvbuf(stdout, nullptr, _IONBF, 0);
     test_crcs();
     test_build();

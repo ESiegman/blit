@@ -1658,6 +1658,7 @@ std::string App::key_context() const {
     if (d.image) return "image";
     if (d.pdf) return "pdf";
     if (d.table) return "table";
+    if (d.pcap) return "capture";
     if (d.prof) return "profile";
     return {};
 }
