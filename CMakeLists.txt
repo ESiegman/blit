@@ -215,8 +215,12 @@ if(BLIT_DEV)
   target_include_directories(blit_exr_fixture SYSTEM PRIVATE third_party/openexr/external/OpenJPH/src/core/openjph)
   add_dependencies(blit blit_exr_fixture)
   # The ISA tab's readers (src/editor/isa.hpp), against llvm-objdump's, clang's and rocprofv3's outputs (tests/drive/isa.py).
-  add_executable(blit_isa_test tests/isa_test.cpp src/editor/isa.cpp src/editor/asm.cpp src/editor/gpuwaves.cpp src/editor/gpusample.cpp src/editor/gpukit.cpp)
+  add_executable(blit_isa_test tests/isa_test.cpp src/editor/isa.cpp src/editor/asm.cpp src/editor/gpuwaves.cpp src/editor/gpusample.cpp src/editor/gpukit.cpp src/editor/gpucode.cpp src/editor/gpuamd.cpp)
   target_link_libraries(blit_isa_test PRIVATE blit_syntax blit_lsp)
+  # GPU code from every vendor (src/editor/gpucode.hpp): its commands made, its compilers' and disassemblers' text read (tests/gpucode_test.cpp).
+  add_executable(blit_gpucode_test tests/gpucode_test.cpp src/editor/gpucode.cpp src/editor/gpuamd.cpp src/editor/gpumetal.cpp src/editor/gpunvidia.cpp src/editor/gpuspirv.cpp src/editor/gpukit.cpp src/editor/isa.cpp src/editor/asm.cpp src/editor/ir.cpp src/editor/ircompilers.cpp src/editor/irllvm.cpp)
+  target_link_libraries(blit_gpucode_test PRIVATE blit_syntax blit_lsp)
+  add_test(NAME gpucode COMMAND blit_gpucode_test ${CMAKE_SOURCE_DIR}/tests/gpu/code)
   add_executable(blit_trace_test tests/trace_test.cpp src/editor/traceindex.cpp src/editor/tracereaders.cpp src/editor/traceperfetto.cpp src/editor/traceview.cpp src/editor/sysview.cpp)
   target_link_libraries(blit_trace_test PRIVATE blit_lsp blit_core)
   # A CPU's function traces, uftrace's and magic-trace's (tests/tracecpu_test.cpp), for tests/drive/tracecpu.py.
@@ -1568,7 +1572,7 @@ if(BLIT_DEV)
   target_link_libraries(blit_hlsschedule_test PRIVATE blit_core blit_view blit_syntax)
   add_test(NAME hlsscheduleread COMMAND blit_hlsschedule_test ${CMAKE_SOURCE_DIR}/tests/hls/schedule)
   # Arrays compared, Triton's kernels, kernel tuning sweeps, rocprofv3's CSV across ranks (tests/gpumore_test.cpp).
-  add_executable(blit_gpumore_test tests/gpumore_test.cpp src/editor/arraycmp.cpp src/editor/triton.cpp src/editor/gpukit.cpp src/editor/isa.cpp src/editor/asm.cpp src/editor/tracecsv.cpp src/editor/traceindex.cpp)
+  add_executable(blit_gpumore_test tests/gpumore_test.cpp src/editor/arraycmp.cpp src/editor/triton.cpp src/editor/gpukit.cpp src/editor/gpucode.cpp src/editor/gpuamd.cpp src/editor/isa.cpp src/editor/asm.cpp src/editor/tracecsv.cpp src/editor/traceindex.cpp)
   target_link_libraries(blit_gpumore_test PRIVATE blit_syntax blit_core blit_lsp SDL3::SDL3)
   add_test(NAME gpumore COMMAND blit_gpumore_test)
   # A machine's CPUs, caches and NUMA nodes, and where a profile's threads ran (tests/topology_test.cpp).
@@ -1886,6 +1890,8 @@ if(BLIT_DEV)
     blit_drive_test(compute)
   blit_drive_test(gpurecord)
   blit_drive_test(isa)
+  # The same tab with NVIDIA's, SPIR-V's and Metal's code (gpunvidia.cpp, gpuspirv.cpp, gpumetal.cpp).
+  blit_drive_test(gpucode_tab)
   blit_drive_test(gpu)
   blit_drive_test(trace)
   # Every call a program made on the CPU: uftrace's recordings, magic-trace's (tracecpu.hpp).

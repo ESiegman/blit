@@ -868,6 +868,7 @@ std::vector<Leaf> leader_tree() {
     cmd("dgd", "dispatches", "Show the GPU's dispatches");
     cmd("dgh", "stop on HIP error", "Stop when a HIP call fails (on or off)");
     cmd("dgi", "kernel ISA\xE2\x80\xA6", "Show a program's GPU code (ISA)\xE2\x80\xA6");
+    cmd("dgn", "next form of the ISA", "Show another form of the GPU code");
     cmd("dgT", "Triton kernel\xE2\x80\xA6", "Show a Triton kernel's GPU code\xE2\x80\xA6");
     cmd("dgm", "machine report", "Show the GPU machine's report");
     cmd("dgD", "dump waves", "Dump the GPU's waves");

@@ -1,0 +1,154 @@
+; SPIR-V
+; Version: 1.0
+; Generator: Google Shaderc over Glslang; 11
+; Bound: 72
+; Schema: 0
+               OpCapability Shader
+          %2 = OpExtInstImport "GLSL.std.450"
+               OpMemoryModel Logical GLSL450
+               OpEntryPoint GLCompute %main "main" %gl_GlobalInvocationID
+               OpExecutionMode %main LocalSize 8 8 1
+          %1 = OpString "blur.comp"
+               OpSource GLSL 450 %1 "// OpModuleProcessed entry-point main
+// OpModuleProcessed client vulkan100
+// OpModuleProcessed target-env vulkan1.0
+// OpModuleProcessed entry-point main
+#line 1
+#version 450
+// A compute shader compiled for blit's tests (tests/gpucode_test.cpp, tests/drive/gpucode_tab.py).
+layout(local_size_x = 8, local_size_y = 8) in;
+layout(std430, binding = 0) readonly buffer In { float a[]; };
+layout(std430, binding = 1) writeonly buffer Out { float b[]; };
+shared float tile[256];
+
+float scaled(float x) {
+    return x * 0.5 + 1.0;
+}
+
+void main() {
+    uint i = gl_GlobalInvocationID.x;
+    tile[i & 255u] = a[i];
+    barrier();
+    if (i > 0u)
+        b[i] = scaled(tile[(i + 1u) & 255u]);
+}
+"
+               OpSourceExtension "GL_GOOGLE_cpp_style_line_directive"
+               OpSourceExtension "GL_GOOGLE_include_directive"
+               OpName %main "main"
+               OpName %scaled_f1_ "scaled(f1;"
+               OpName %x "x"
+               OpName %i "i"
+               OpName %gl_GlobalInvocationID "gl_GlobalInvocationID"
+               OpName %tile "tile"
+               OpName %In "In"
+               OpMemberName %In 0 "a"
+               OpName %_ ""
+               OpName %Out "Out"
+               OpMemberName %Out 0 "b"
+               OpName %__0 ""
+               OpName %param "param"
+               OpDecorate %gl_GlobalInvocationID BuiltIn GlobalInvocationId
+               OpDecorate %_runtimearr_float ArrayStride 4
+               OpDecorate %In BufferBlock
+               OpMemberDecorate %In 0 NonWritable
+               OpMemberDecorate %In 0 Offset 0
+               OpDecorate %_ NonWritable
+               OpDecorate %_ Binding 0
+               OpDecorate %_ DescriptorSet 0
+               OpDecorate %_runtimearr_float_0 ArrayStride 4
+               OpDecorate %Out BufferBlock
+               OpMemberDecorate %Out 0 NonReadable
+               OpMemberDecorate %Out 0 Offset 0
+               OpDecorate %__0 NonReadable
+               OpDecorate %__0 Binding 1
+               OpDecorate %__0 DescriptorSet 0
+               OpDecorate %gl_WorkGroupSize BuiltIn WorkgroupSize
+       %void = OpTypeVoid
+          %4 = OpTypeFunction %void
+      %float = OpTypeFloat 32
+%_ptr_Function_float = OpTypePointer Function %float
+          %9 = OpTypeFunction %float %_ptr_Function_float
+  %float_0_5 = OpConstant %float 0.5
+    %float_1 = OpConstant %float 1
+       %uint = OpTypeInt 32 0
+%_ptr_Function_uint = OpTypePointer Function %uint
+     %v3uint = OpTypeVector %uint 3
+%_ptr_Input_v3uint = OpTypePointer Input %v3uint
+%gl_GlobalInvocationID = OpVariable %_ptr_Input_v3uint Input
+     %uint_0 = OpConstant %uint 0
+%_ptr_Input_uint = OpTypePointer Input %uint
+   %uint_256 = OpConstant %uint 256
+%_arr_float_uint_256 = OpTypeArray %float %uint_256
+%_ptr_Workgroup__arr_float_uint_256 = OpTypePointer Workgroup %_arr_float_uint_256
+       %tile = OpVariable %_ptr_Workgroup__arr_float_uint_256 Workgroup
+   %uint_255 = OpConstant %uint 255
+%_runtimearr_float = OpTypeRuntimeArray %float
+         %In = OpTypeStruct %_runtimearr_float
+%_ptr_Uniform_In = OpTypePointer Uniform %In
+          %_ = OpVariable %_ptr_Uniform_In Uniform
+        %int = OpTypeInt 32 1
+      %int_0 = OpConstant %int 0
+%_ptr_Uniform_float = OpTypePointer Uniform %float
+%_ptr_Workgroup_float = OpTypePointer Workgroup %float
+     %uint_2 = OpConstant %uint 2
+   %uint_264 = OpConstant %uint 264
+       %bool = OpTypeBool
+%_runtimearr_float_0 = OpTypeRuntimeArray %float
+        %Out = OpTypeStruct %_runtimearr_float_0
+%_ptr_Uniform_Out = OpTypePointer Uniform %Out
+        %__0 = OpVariable %_ptr_Uniform_Out Uniform
+     %uint_1 = OpConstant %uint 1
+     %uint_8 = OpConstant %uint 8
+%gl_WorkGroupSize = OpConstantComposite %v3uint %uint_8 %uint_8 %uint_1
+               OpLine %1 12 11
+       %main = OpFunction %void None %4
+          %6 = OpLabel
+          %i = OpVariable %_ptr_Function_uint Function
+      %param = OpVariable %_ptr_Function_float Function
+               OpLine %1 13 0
+         %28 = OpAccessChain %_ptr_Input_uint %gl_GlobalInvocationID %uint_0
+         %29 = OpLoad %uint %28
+               OpStore %i %29
+               OpLine %1 14 0
+         %34 = OpLoad %uint %i
+         %36 = OpBitwiseAnd %uint %34 %uint_255
+         %43 = OpLoad %uint %i
+         %45 = OpAccessChain %_ptr_Uniform_float %_ %int_0 %43
+         %46 = OpLoad %float %45
+         %48 = OpAccessChain %_ptr_Workgroup_float %tile %36
+               OpStore %48 %46
+               OpLine %1 15 0
+               OpControlBarrier %uint_2 %uint_2 %uint_264
+               OpLine %1 16 0
+         %51 = OpLoad %uint %i
+         %53 = OpUGreaterThan %bool %51 %uint_0
+               OpSelectionMerge %55 None
+               OpBranchConditional %53 %54 %55
+         %54 = OpLabel
+               OpLine %1 17 0
+         %60 = OpLoad %uint %i
+         %61 = OpLoad %uint %i
+         %63 = OpIAdd %uint %61 %uint_1
+         %64 = OpBitwiseAnd %uint %63 %uint_255
+         %66 = OpAccessChain %_ptr_Workgroup_float %tile %64
+         %67 = OpLoad %float %66
+               OpStore %param %67
+         %68 = OpFunctionCall %float %scaled_f1_ %param
+         %69 = OpAccessChain %_ptr_Uniform_float %__0 %int_0 %60
+               OpStore %69 %68
+               OpBranch %55
+         %55 = OpLabel
+               OpLine %1 18 0
+               OpReturn
+               OpFunctionEnd
+               OpLine %1 8 21
+ %scaled_f1_ = OpFunction %float None %9
+          %x = OpFunctionParameter %_ptr_Function_float
+         %12 = OpLabel
+               OpLine %1 9 0
+         %13 = OpLoad %float %x
+         %15 = OpFMul %float %13 %float_0_5
+         %17 = OpFAdd %float %15 %float_1
+               OpReturnValue %17
+               OpFunctionEnd

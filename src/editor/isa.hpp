@@ -1,6 +1,6 @@
 #pragma once
-// A GPU kernel's instructions (AMDGPU's ISA) beside its HIP source: what the
-// ISA tab is read from, without drawing anything.
+// AMD's GPU code (AMDGPU's ISA) beside its HIP source: what its adapter
+// (gpuamd.cpp, one of gpucode.hpp's) is made of, without drawing anything.
 //
 // - The compiler's, without running anything: a HIP file's command from
 //   compile_commands.json made into a device-only one for one architecture
@@ -22,41 +22,22 @@
 
 #include "asm.hpp"
 #include "common.hpp"
+#include "gpucode.hpp"
 #include "isasamples.hpp"
 
 namespace blit {
 
-// A kernel's registers and memory, as the compiler counted them. -1: not said.
-struct KernelResources {
-    std::string name;  // the function, as the compiler names it (mangled)
-    std::string file;  // where it is defined (the remark's), "" if not known
-    u32 line = 0;      // (from 1; 0: not known)
-    int sgpr = -1, vgpr = -1, agpr = -1;
-    int scratch = -1;    // bytes a lane (a work-item)
-    int lds = -1;        // bytes a work-group
-    int occupancy = -1;  // waves a SIMD
-    int sgpr_spill = -1, vgpr_spill = -1;
-    int wave = -1;  // the wavefront's size (32 or 64), from the metadata
-    bool dynamic_stack = false;
-    bool operator==(const KernelResources&) const = default;
-};
-
 // clang's kernel-resource-usage remarks, in a compiler's output (a build's,
 // with whatever else it printed): each kernel's, in the order given. The
 // remarks' names have changed between LLVM versions ("bytes/thread" against
-// "bytes/lane"), so they are read by their first words.
+// "bytes/lane"), so they are read by their first words. The counts are
+// "vgpr", "sgpr", "agpr", "scratch" (bytes a lane), "lds" (bytes a
+// work-group), "occ" (waves a SIMD), "vgpr_spill", "sgpr_spill",
+// "dynamic_stack", and from the metadata "wave" (the wavefront's size).
 std::vector<KernelResources> read_resource_remarks(std::string_view text);
 // The AMDGPU metadata (amdhsa.kernels) as `llvm-readelf --notes` prints it,
 // or as an assembly's .amdgpu_metadata block holds it: each kernel's counts.
 std::vector<KernelResources> read_amdgpu_metadata(std::string_view text);
-// The label shown after a kernel's definition: "VGPR 96 · SGPR 40 · LDS 16 KB
-// · scratch 0 · occ 5" (what is known of it). Warn: it spills, or uses scratch.
-std::string resource_label(const KernelResources& r);
-bool resource_warn(const KernelResources& r);
-// The two put together by kernel name: the remarks' (with their places and
-// occupancy) first, filled in from the metadata.
-void merge_resources(std::vector<KernelResources>* into, const std::vector<KernelResources>& more);
-
 // Whether a compile command compiles HIP: `-x hip`, a .hip file, an
 // --offload-arch, or hipcc/amdclang++ as its compiler.
 bool hip_command(const std::vector<std::string>& argv, std::string_view file);
@@ -98,24 +79,16 @@ KernelLog read_kernel_log(std::string_view out, i64 since);
 
 // `llvm-objdump -d -l` of an AMDGPU code object: as read_asm's view (each
 // function a label, then its instructions), each line's source line and
-// file (an index into *files; -1 none), and its address (0 for a label).
-struct IsaView {
-    AsmView v;                       // (v.line: the line in files[file[k]], 0 none)
-    std::vector<std::string> files;  // the source files named
-    std::vector<i32> file;           // for each line
-    std::vector<u64> addr;           // for each line
-};
+// file, and its address.
 IsaView read_objdump(std::string_view text);
-// What a program's code objects are: clang-offload-bundler --list's lines
-// ("hipv4-amdgcn-amd-amdhsa--gfx1100"), the GPU's among them, their arch.
-std::vector<std::string> bundle_archs(std::string_view list);
 // The shell script run on the program's machine that takes the code object
-// for `arch` out of `program` and disassembles it: its listing, then a line
-// "--- notes", then llvm-readelf's notes of it. Run with with_rocm_path.
-std::string isa_from_binary_script(const std::string& program, const std::string& arch);
+// for "$a" ("": the first there is) out of the program "$p" and disassembles
+// it: its listing, then a line "--- notes", then llvm-readelf's notes of it.
+// (ROCm's programs on the PATH: kRocmPath.)
+std::string isa_from_binary_script();
+extern const char* const kRocmPath;  // as GpuVendor::path
 
-// The kinds of instruction the ISA tab can tone ('t'): from its name.
-enum class InsnKind : u8 { kOther, kSalu, kValu, kSmem, kVmem, kLds, kMfma, kBranch, kWait };
+// The kind of an AMDGPU instruction, from its name.
 InsnKind insn_kind(std::string_view mnemonic);
 const char* insn_kind_name(InsnKind k);
 

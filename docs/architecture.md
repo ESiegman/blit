@@ -342,6 +342,7 @@ Quick lookup for the most common targets:
 | Coverage: a simulator's database or report, several runs merged, who reached a bin | src/editor/covdb.* (`kKinds`: a row a database only its vendor's tool opens), svcov.* (the bins, merging; the readers are there and in svcovreport.cpp), covlines.* (the lines that ran); src/app/appsvcov.cpp |
 | A regression's assertions against its seeds, never-triggered ones marked | src/editor/svchecks.* (`kReaders`: a row a way results are written: a simulator's report, OSVVM's, UVVM's), svtrigger.* (covers put beside the assertions, for a simulator that counts none itself), svmatrix.* (the grid; a folder of results as jobs), svconfig.* (`sim_count_options` and the run lines ask for the counts); src/app/appsvmatrix.cpp |
 | HDL, FPGA | src/app/apphdl*.cpp, appfpga*.cpp, appila.cpp, apptiming.cpp; parsing: src/editor/hdl*.* |
+| GPU code beside its source, any vendor | src/editor/gpucode.hpp (`GpuVendor`: its first comment says how to add one), an adapter each in gpuamd.cpp, gpunvidia.cpp, gpumetal.cpp and gpuspirv.cpp; made by src/app/appasm.cpp, shown by appisa.cpp |
 | GPU tools (ISA, traces) | src/editor/isa.*, gpukit.*; src/app/appisa.cpp, appgpukit.cpp, apptrace.cpp |
 | Python, notebooks, MATLAB | src/app/apppython.cpp, appnotebook.cpp, appmatlab.cpp |
 | What a Python process shows: the Plots tab; Plotly's, Bokeh's and Altair's pictures and live pages | src/app/appplots.cpp (blit_mpl, the hooks, the tab), src/editor/webplots.* (blit_web, the Python module: a class a library, one more in `HOOKS` for another; also run on a notebook's outputs by `NotebookFeature::outputs_page`); tests/drive/pyplots.py with the stand-ins in tests/webplots |
@@ -461,6 +462,16 @@ uses and graphs work from what it says. Give `tests/ir_test.cpp` a real dump of
 in place of `show`: it reads the compiler's dump into `SyntaxNode`s
 (src/editor/syntaxtree.hpp), each with its piece of the source, and is
 tested in `tests/syntaxtree_test.cpp`.
+
+**A vendor's GPU code.** One file in src/editor ending in
+`BLIT_GPU(name, order, {...})` (gpucode.hpp says each field): which
+commands and files are its, the command that makes its code, that code read
+into the one text every vendor's has, a program's code taken out, and what
+its instructions do. A shading language more is a row of `languages()` in
+gpuspirv.cpp. Put a real tool's output for a small source into
+`tests/gpu/code`, add it to `kListings` in `tests/gpucode_test.cpp` and look
+at what `blit_gpucode_test write` makes of it; the tab's own test is
+`tests/drive/gpucode_tab.py`.
 
 **Something that uses a probe, a cable, a port or a meter.** Never stop
 another feature by name: take `DeviceAccess` and go through the desk

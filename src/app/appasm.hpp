@@ -26,6 +26,7 @@
 
 namespace blit {
 
+struct GpuVendor;     // (gpucode.hpp)
 struct TritonKernel;  // (triton.hpp)
 
 class AsmFeature {
@@ -77,9 +78,10 @@ public:
     std::string gpu_devices_chosen() const;
     void isa_occupancy();
     void gpu_specs();
+    void isa_next_form();  // (the vendor's next kind of code: SASS, then PTX)
     void isa_compare_before();
     void isa_compare_kernels();
-    std::string isa_insn_note(const std::string& line);
+    std::string isa_insn_note(const Doc& d, const std::string& line);
     void hipify_preview();
     bool gpukit_key(const SDL_KeyboardEvent& k);
     void port_lint();
@@ -97,7 +99,7 @@ private:
     std::vector<std::string> compilers_found();
     Doc* compilers_column(Doc& src, const std::string& cc, const std::vector<std::string>& extra, Pane* left);
     void asm_ask(Doc& d);
-    void asm_run(Doc& d, bool found, std::vector<std::string> argv, std::string dir);
+    void asm_run(Doc& d, bool found, std::vector<std::string> argv, std::string dir, std::string text = {});
     void asm_said(Doc& d, const std::string& why);  // (in place of its text)
     void asm_compile(Doc& d, std::vector<std::string> argv, std::string dir);
     void ir_known(u64 ir, bool another);
@@ -107,15 +109,17 @@ private:
     void isa_fill(Doc& d);
     void isa_resources_seen(const std::vector<struct KernelResources>& res);
     void isa_binary_ask(Doc& d);
+    static std::string gpu_failed(const GpuVendor& v, int code, const std::string& err, const std::string& why, const std::string& host);
     void isa_build_output(u64 term, const std::string& dir);
-    std::string gpu_project_arch() const;
+    std::string gpu_project_archs() const;  // (those chosen for the project, ";" between them)
+    std::string gpu_project_arch() const;   // (the first of them)
     std::vector<std::string> gpu_sh(const std::string& script, std::vector<std::string> args = {});
     void gpu_choice_set(const std::string& root, const std::string& what, const std::string& value);
     void isa_occupancy_show(const std::string& line);
     void gpu_specs_fill();
     void isa_made(u64 doc, const std::string& text);
     void isa_diff_show(u64 from, const std::string& title, const std::string& was, const std::string& now);
-    std::string isa_insn_doc(const std::string& line, std::string* mnemonic);
+    std::string isa_insn_doc(const Doc& d, const std::string& line, std::string* mnemonic);
     void port_lint_text(const std::string& path, const std::string& text, bool say_none = false);
     void sweep_start(const struct Sweep& sw, const std::string& pattern);
     void sweep_fill();

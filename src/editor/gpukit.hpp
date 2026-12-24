@@ -25,6 +25,8 @@
 
 namespace blit {
 
+struct GpuRegisters;  // (gpucode.hpp)
+
 // ---------------------------------------------------------------- instructions
 
 // What an instruction does, for its family (s_waitcnt, v_mfma_*, ds_read*,
@@ -37,13 +39,13 @@ std::string insn_doc_table();
 // ---------------------------------------------------------------- ISA compared
 
 // An ISA's text (the ISA tab's, as made) with each function's registers
-// numbered in the order they first appear in it (v12 -> v0, s[4:5] ->
-// s[0:1], a7 -> a0), its local labels likewise (.LBB0_3 -> .L0), a
+// (as its vendor writes them) numbered in the order they first appear in it
+// (v12 -> v0, s[4:5] -> s[0:1]), its local labels likewise (.LBB0_3 -> .L0), a
 // branch's offset and every comment left out: two builds of a kernel
 // differ only where their instructions do.
-std::string isa_normalized(std::string_view text);
+std::string isa_normalized(std::string_view text, const GpuRegisters& written);
 // The functions (kernels) of an ISA text: its labels at the start of a
-// line that are not local (.L...), in order.
+// line that are not local (.L..., $L..., %5), in order.
 std::vector<std::string> isa_functions(std::string_view text);
 // One function's lines (from its label to the next function's), "" if none.
 std::string isa_function_text(std::string_view text, std::string_view name);
