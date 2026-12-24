@@ -397,6 +397,14 @@ if(BLIT_DEV)
   add_executable(blit_systrace_test tests/systrace_test.cpp src/editor/systrace.cpp src/editor/traceindex.cpp)
   target_link_libraries(blit_systrace_test PRIVATE blit_core)
   add_test(NAME systrace COMMAND blit_systrace_test)
+  # A note's cells as the files their language servers see, and those servers' places and edits in the note (tests/lspcells_test.cpp).
+  add_executable(blit_lspcells_test tests/lspcells_test.cpp)
+  target_link_libraries(blit_lspcells_test PRIVATE blit_lsp)
+  add_test(NAME lspcells COMMAND blit_lspcells_test)
+  # The code in a note's cells: whose language each is, its lines without what is in front of them (tests/notecells_test.cpp).
+  add_executable(blit_notecells_test tests/notecells_test.cpp src/editor/notecells.cpp src/editor/notemd.cpp)
+  target_link_libraries(blit_notecells_test PRIVATE blit_core blit_lsp)
+  add_test(NAME notecells COMMAND blit_notecells_test)
   # A note's Markdown: links, tags, front matter, tasks, math, callouts, cells (tests/notemd_test.cpp).
   add_executable(blit_notemd_test tests/notemd_test.cpp src/editor/notemd.cpp)
   target_link_libraries(blit_notemd_test PRIVATE blit_core)
@@ -1602,6 +1610,8 @@ if(BLIT_DEV)
     blit_drive_test(library)
     # Notes: "Find in notes…" over the notes folder's index, as it is typed and as notes change.
     blit_drive_test(notes)
+    # Code tools in a note's cells: two languages' servers, each with its cells as one file, and snippets, text objects and formatting.
+    blit_drive_test(celltools)
     # Documents: citations drawn, completed and gone to, pictures pasted and dropped, "Export to PDF".
     blit_drive_test(documents)
     # blit's own crashes (crash.reports): written down, offered at the next start, opened with their frames named; off, nothing.

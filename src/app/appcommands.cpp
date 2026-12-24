@@ -423,7 +423,7 @@ void App::comment_lines() {
     if (panel_has_keyboard()) panel_focus(false);
     vim_attach();
     vim_language();  // (the file's comment syntax)
-    if (vim_->comment_left.empty()) return notify("No comment syntax is known for " + (file_language().empty() ? std::string("this file") : file_language()));
+    if (vim_->comment_left.empty()) return notify("No comment syntax is known for " + (code_language().empty() ? std::string("this file") : code_language()));
     Editor& ed = d.ed;
     if (cfg_.modal && vim_->mode() != Vim::kInsert && vim_->mode() != Vim::kReplace) {  // (as gc and gcc are, Visual mode left)
         const bool visual = vim_->mode() == Vim::kVisual || vim_->mode() == Vim::kVisualLine || vim_->mode() == Vim::kVisualBlock;

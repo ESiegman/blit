@@ -46,6 +46,7 @@
 //               where it is declared (as a declaration answers)
 // --postfix     offer templates of its own after a dot, as rust-analyzer does
 //               (snippets if and return), and a method not()
+// --words       complete the names in the document too, each "from NAME"
 // --comments    send each // comment as a comment token too (as some servers do)
 // --name NAME   what diagnostics give as their source (default "fake")
 // --signed      its NAME after each code action's title ("Make it capitals
@@ -163,6 +164,7 @@
 #include <cstring>
 #include <tuple>
 #include <map>
+#include <set>
 #include <string>
 #include <utility>
 #include <vector>
@@ -188,6 +190,7 @@ bool many = false;
 bool quiet = false, pull = false, workspace = false, prepare = true, by_changes = false, noise = false, default_rename = false, hints_once = false, log_lines = false;
 bool comment_tokens = false;
 bool postfix_items = false;
+bool own_words = false;  // (--words: the names in its own document completed too)
 bool signed_answers = false, no_format = false, no_navigation = false;
 bool no_types = false, use_kinds = false;
 std::string commands_log;
@@ -463,7 +466,7 @@ std::vector<std::pair<std::string, std::string>> closed_files() {
     DIR* dir = opendir(root_path.c_str());
     if (!dir) return out;
     while (dirent* e = readdir(dir)) {
-        if (e->d_name[0] == '.') continue;
+        if (e->d_name[0] == '.' || std::string_view(e->d_name).ends_with(".md")) continue;  // (a note's code comes in documents of its own)
         const std::string path = root_path + "/" + e->d_name;
         struct stat st;
         if (stat(path.c_str(), &st) != 0 || !S_ISREG(st.st_mode) || st.st_size > (1 << 20)) continue;
@@ -568,6 +571,16 @@ void completion(Value id, Value params) {
         item("if", 15, "server's if", order++);
         item("return", 15, "server's return", order++);
         item("not", 2, "bool not()", order++);
+    }
+    if (own_words) {
+        std::set<std::string> seen;
+        for (size_t i = 0; i < text.size(); ++i) {
+            if (!word_char(text[i])) continue;
+            size_t was = i;
+            const std::string w = word_at(i, &was);
+            i = was + w.size();
+            if (!(was <= off && off <= i) && !std::isdigit(static_cast<unsigned char>(w[0])) && seen.insert(w).second) item(w, 6, "from " + source, order++);
+        }
     }
     for (long i = 0; i + static_cast<long>(std::size(words)) < pad_items; ++i)
         item("item_" + std::to_string(i) + (i % 3 ? "_value" : "Name"), 6, "int", order++);
@@ -1665,6 +1678,7 @@ int main(int argc, char** argv) {
         else if (a == "--defs" && i + 1 < argc) defs = argv[++i];
         else if (a == "--comments") comment_tokens = true;
         else if (a == "--postfix") postfix_items = true;
+        else if (a == "--words") own_words = true;
         else if (a == "--name" && i + 1 < argc) source = argv[++i];
         else if (a == "--signed") signed_answers = true;
         else if (a == "--no-format") no_format = true;
