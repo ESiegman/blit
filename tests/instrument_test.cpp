@@ -36,6 +36,7 @@ static std::string number(const char* text) {
 // A link whose instrument is a function: what it answers ("" nothing).
 class Told : public ScpiLink {
 public:
+    bool in_step(std::string*) override { return true; }
     std::function<std::string(const std::string&)> answer;
     std::string heard;
     bool send(const std::string& cmd, std::string* got, std::string* why) override {

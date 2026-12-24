@@ -531,7 +531,9 @@ the Build tab's Build or `make`; when there is none, nothing), and if
 that went well, the board's tool, in the output terminal, as a task of
 kind `flash`: the Run button and the configuration's row show its stage
 and percent as it goes, then what it came to (`Flashed 40.2 KB in 1.8 s,
-verified`), and a failure is a problem in the tool's own words.
+verified`), and a failure is a problem in the tool's own words. One flash
+runs at a time: asked again while the board is being written, blit says "A
+flash is under way" and that one goes on.
 
 The tool is the board's `flash`, else the one its probe's kind says:
 esptool for Espressif's USB-Serial/JTAG (and for a board with no probe
@@ -617,7 +619,8 @@ Linux. It is copied a piece at a time, each flushed, the Run button
 showing the bytes that go into the flash (`Program 52% 16.0/30.8 KB`,
 half the file's: a UF2 block carries 256 bytes of flash), and is done
 when the volume goes, the boot ROM restarting the board once it has every
-block (`Flashed 30.8 KB in 3.0 s`); still there 10 s after, it failed. A
+block (`Flashed 30.8 KB in 3.0 s`); still there 10 s after, or gone before
+its last piece, it failed. A
 `.uf2` that is not a UF2, or that has no block of the RP2040's family
 for an RP2040, is said before anything is copied. With no picotool and no
 volume, blit says so (`picotool is not installed on this Mac, and no
@@ -1949,7 +1952,8 @@ bench supply, multimeter, scope or load that speaks SCPI. Type its address:
 
 The tab asks `*IDN?` first, and keeps a transcript. `i` (or Enter) sends a
 command; a query (one whose header ends with `?`) has its answer shown under
-it, with a 3-second timeout. **Send the lines to the instrument**
+it, with a 3-second timeout (an answer that comes later is thrown away,
+never shown as the next query's). **Send the lines to the instrument**
 (`\ h h s`) sends the editor's selection, or the line the cursor is on
 (the cursor then moves down a line), to the instrument connected last.
 That way a file of SCPI lines is a script you step through; `#` starts a
@@ -2946,7 +2950,7 @@ The buffers' addresses and sizes come from the board's ELF (else the
 newest `.elf` under the folder); the calls (`HAL_xxx_..._DMA(&h, buf,
 n)`, `HAL_DMA_Start`'s source and destination), MPU regions and cache
 calls from the project's own `.c` and `.cpp` files (ST's `Drivers/` and
-`Middlewares/` left out), read off the main thread. The check knows an
+`Middlewares/`, build folders and hidden ones left out), read off the main thread. The check knows an
 H7's memory map; another chip is read as one, which blit says.
 
 ## Stack depth

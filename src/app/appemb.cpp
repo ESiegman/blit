@@ -747,8 +747,7 @@ void EmbFeature::dma_check() {
             // (The project's own sources: ST's drivers and middleware left out.)
             std::vector<std::pair<std::string, std::string>> sources;
             for (const std::string& f : files_under(root, {".c", ".cpp", ".cc"}, 8, 4000)) {
-                if (f.find("/Drivers/") != std::string::npos || f.find("/Middlewares/") != std::string::npos || f.find("/build") != std::string::npos || f.find("/.") != std::string::npos)
-                    continue;
+                if (!f.starts_with(root + "/") || !dma_own_source(std::string_view(f).substr(root.size() + 1))) continue;
                 std::string text;
                 if (fs_read(f, &text, 4u << 20) && (text.find("_DMA") != std::string::npos || text.find("HAL_MPU_ConfigRegion") != std::string::npos ||
                                                     text.find("SCB_") != std::string::npos || text.find(".Instance") != std::string::npos))
@@ -1132,6 +1131,7 @@ void EmbFeature::cubemx_preview() {
     const std::string proj = parent_of(ioc);
     std::string name = base_name(ioc);
     name = name.substr(0, name.size() - 4);
+    if (name.find_first_of("\n\"") != std::string::npos || dir.find_first_of("\n\"") != std::string::npos) return status_.notify("CubeMX's scripts cannot name " + ioc + ": it has a quote mark or a line's end in it", 1);
     std::string why;
     (void)fs_mkdirs(dir, &why);  // (what is made in it says if this failed)
     const std::string copy = dir + "/" + name + "/" + name + ".ioc";
@@ -1139,12 +1139,13 @@ void EmbFeature::cubemx_preview() {
     std::string text;
     if (!fs_read(ioc, &text, 16u << 20) || !fs_write(copy, text, &why)) return status_.notify("Cannot copy " + ioc + " to " + copy, 1);
     const std::string script = dir + "/generate.txt";
-    if (!fs_write(script, "config load " + copy + "\nproject generate\nexit\n", &why)) return status_.notify("Cannot write CubeMX's script: " + why, 1);
+    if (!fs_write(script, "config load " + (copy.find(' ') != std::string::npos ? "\"" + copy + "\"" : copy) + "\nproject generate\nexit\n", &why)) return status_.notify("Cannot write CubeMX's script: " + why, 1);
     // (The generated files the project has: their USER CODE kept by CubeMX
     // only in its own copy, so the project's are copied in first, as CubeMX would find them.)
     const std::string cmd = "for d in Core Inc Src; do [ -d " + sh_word(proj) + "/$d ] && cp -R " + sh_word(proj) + "/$d " + sh_word(dir + "/" + name) + "/; done; " + sh_word(program) +
                             " -q " + sh_word(script) + " && diff -ru -x Drivers -x Middlewares -x '*.ioc' -x '.*' -x build -x Debug -x Release " + sh_word(proj) + " " +
-                            sh_word(dir + "/" + name) + " | grep -v '^Only in " + proj + "'; echo 'Generated into " + dir + "/" + name + ": what differs is above'";
+                            sh_word(dir + "/" + name) + " | grep -vF -e " + sh_word("Only in " + proj + ":") + " -e " + sh_word("Only in " + proj + "/") + "; printf '%s\\n' " +
+                            sh_word("Generated into " + dir + "/" + name + ": what differs is above");
     tasks_.run_command(proj, cmd, "CubeMX: preview the generation");
 }
 

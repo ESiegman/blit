@@ -369,9 +369,9 @@ NvsImage nvs_read(std::string_view b) {
             case 0x48: {  // (a blob's index: its chunks, those of the same namespace and key)
                 n.type = "blob";
                 n.size = le32(r.data, 0);
-                const u8 count = static_cast<u8>(r.data[4]), start = static_cast<u8>(r.data[5]);
+                const int count = static_cast<u8>(r.data[4]), start = static_cast<u8>(r.data[5]);  // (their sum may be past 255, in one overwritten)
                 std::string joined;
-                for (u8 c = start; c < start + count; ++c)
+                for (int c = start; c < start + count; ++c)
                     for (const Raw& d : raws)
                         if (d.type == 0x42 && d.ns == r.ns && d.key == r.key && d.chunk == c) joined += std::string(d.payload.substr(0, std::min<size_t>(le16(d.data, 0), d.payload.size())));
                 n.value = hexbytes(joined, 32);

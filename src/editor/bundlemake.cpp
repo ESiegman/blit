@@ -256,11 +256,11 @@ std::string bundle_make(BundleSource s, std::string* why) {
     // The commit, and how far from it.
     if (!s.root.empty()) {
         std::string head, changed, name, mail;
-        if (fs_run(s.root, "git rev-parse --short=12 HEAD 2>/dev/null", &head) && !head.empty()) {
-            (void)fs_run(s.root, "git status --porcelain 2>/dev/null", &changed);
+        if (fs_run(s.root, s.git_env + "git rev-parse --short=12 HEAD 2>/dev/null", &head) && !head.empty()) {
+            (void)fs_run(s.root, s.git_env + "git status --porcelain 2>/dev/null", &changed);
             const auto n = std::ranges::count(changed, '\n');
             b.versions.emplace_back("commit", head.substr(0, head.find('\n')) + (n ? ", and " + std::to_string(n) + (n == 1 ? " file" : " files") + " changed since" : std::string()));
-            (void)fs_run(s.root, "git config user.name; git config user.email", &name);
+            (void)fs_run(s.root, s.git_env + "git config user.name; " + s.git_env + "git config user.email", &name);
             for (size_t at = 0; at < name.size();) {
                 const size_t nl = std::min(name.find('\n', at), name.size());
                 if (nl > at) clean.users.push_back(name.substr(at, nl - at));

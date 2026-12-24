@@ -295,8 +295,9 @@ UsbDescReport usb_desc_check(const UsbDescriptors& u) {
             p += len;
             if (type == 0x0B && len >= 8) {  // interface association
                 ++iads;
-                const u8 first = byte(x, 2), count = byte(x, 3);
-                for (u8 i = first; i < first + count; ++i) in_iad.insert(i);
+                const int first = byte(x, 2), count = byte(x, 3);
+                if (first + count > 256) err("an interface association names interfaces " + std::to_string(first) + " to " + std::to_string(first + count - 1) + ": their numbers end at 255");
+                for (int i = first; i < std::min(first + count, 256); ++i) in_iad.insert(static_cast<u8>(i));
                 line(1, "Interface association: interfaces " + std::to_string(first) + " to " + std::to_string(first + count - 1) + ", " +
                             usb_class_name(byte(x, 4), byte(x, 5), byte(x, 6)) + str(byte(x, 7)));
             } else if (type == 0x04 && len >= 9) {  // interface
@@ -363,8 +364,8 @@ UsbDescReport usb_desc_check(const UsbDescriptors& u) {
         }
         end_interface();
         if (numbers.size() != nif) err("bNumInterfaces says " + std::to_string(nif) + ", " + std::to_string(numbers.size()) + " are there");
-        for (u8 i = 0; i < numbers.size(); ++i)
-            if (!numbers.contains(i)) {
+        for (int i = 0; i < static_cast<int>(numbers.size()); ++i)
+            if (!numbers.contains(static_cast<u8>(i))) {
                 err("interface numbers skip " + std::to_string(i) + " (they must run 0, 1, 2...)");
                 break;
             }

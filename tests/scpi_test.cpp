@@ -3,11 +3,23 @@
 // answers *IDN? and MEAS:VOLT?, and takes a command without answering).
 #include <netinet/in.h>
 #include <sys/socket.h>
+#include <termios.h>
 #include <unistd.h>
 
+#ifdef __APPLE__
+#include <util.h>
+#else
+#include <pty.h>
+#endif
+
+#include <atomic>
+#include <chrono>
+#include <csignal>
 #include <cstdio>
+#include <functional>
 #include <string>
 #include <thread>
+#include <vector>
 
 #include "scpi.hpp"
 
@@ -41,7 +53,125 @@ static std::string number(const char* answer) {
     return b;
 }
 
+// A server here for as many connections as come, each with a thread of its own.
+struct Server {
+    int fd = -1;
+    std::string address;
+    std::thread th;
+    std::vector<std::thread> each;
+    explicit Server(std::function<void(int)> serve) {
+        fd = ::socket(AF_INET, SOCK_STREAM, 0);
+        sockaddr_in sa{};
+        sa.sin_family = AF_INET, sa.sin_addr.s_addr = htonl(INADDR_LOOPBACK), sa.sin_port = 0;
+        ::bind(fd, reinterpret_cast<sockaddr*>(&sa), sizeof sa);
+        ::listen(fd, 4);
+        socklen_t len = sizeof sa;
+        ::getsockname(fd, reinterpret_cast<sockaddr*>(&sa), &len);
+        address = "127.0.0.1:" + std::to_string(ntohs(sa.sin_port));
+        th = std::thread([this, serve = std::move(serve)] {
+            for (int c; (c = ::accept(fd, nullptr, nullptr)) >= 0;) {
+                char stop = 0;
+                if (::recv(c, &stop, 1, MSG_PEEK) == 1 && stop == '!') return void(::close(c));  // (the destructor's)
+                each.emplace_back([serve, c] {
+                    serve(c);
+                    ::close(c);
+                });
+            }
+        });
+    }
+    ~Server() {
+        std::string why;
+        if (auto bye = scpi_open(scpi_address(address, &why), 2000, &why)) bye->send("!", nullptr, &why);
+        th.join();
+        for (std::thread& t : each) t.join();
+        ::close(fd);
+    }
+    Server(const Server&) = delete;
+    Server& operator=(const Server&) = delete;
+};
+
+// An instrument that answers SLOW? after `late` ms, and anything else with its own words.
+static void answers(int fd, int late) {
+    std::string got;
+    char buf[256];
+    for (;;) {
+        const ssize_t n = ::read(fd, buf, sizeof buf);
+        if (n <= 0) return;
+        got.append(buf, static_cast<size_t>(n));
+        for (size_t nl; (nl = got.find('\n')) != std::string::npos; got.erase(0, nl + 1)) {
+            const std::string l = got.substr(0, nl);
+            if (l == "BYE") return;
+            if (l == "SLOW?") std::this_thread::sleep_for(std::chrono::milliseconds(late));
+            const std::string a = l == "TWO?" ? "one\ntwo\n" : "to " + l + "\n";
+            if (l.ends_with('?')) (void)!::write(fd, a.data(), a.size());
+        }
+    }
+}
+
+// An answer that comes after its time is up belongs to nothing sent since.
+static void late_answers() {
+    std::string why, got;
+    {
+        Server srv([](int c) { answers(c, 600); });
+        auto link = scpi_open(scpi_address(srv.address, &why), 400, &why);
+        check("late: opened", link ? "yes" : why, "yes");
+        if (!link) return;
+        check("late: given up", link->send("SLOW?", &got, &why) ? got : why, "no answer in 400 ms");
+        std::this_thread::sleep_for(std::chrono::milliseconds(400));  // (its answer comes meanwhile)
+        check("late: the next one's answer is its own", link->send("VOLT?", &got, &why) ? got : why, "to VOLT?");
+        check("an answer of two lines", link->send("TWO?", &got, &why) ? got : why, "one");
+        std::this_thread::sleep_for(std::chrono::milliseconds(100));
+        check("its second line is not the next one's", link->send("CURR?", &got, &why) ? got : why, "to CURR?");
+    }
+    // A device file cannot be opened anew to be rid of it: waited for once more. (A pseudo-terminal's.)
+    int master = -1, slave = -1;
+    char name[128];
+    if (::openpty(&master, &slave, name, nullptr, nullptr) != 0) return check("a pseudo-terminal", "no", "yes");
+    termios raw{};
+    ::tcgetattr(slave, &raw);
+    ::cfmakeraw(&raw);
+    ::tcsetattr(slave, TCSANOW, &raw);
+    std::thread dev([master] { answers(master, 600); });
+    ScpiAddress a;
+    a.kind = ScpiAddress::kDevice, a.path = name;
+    if (auto link = scpi_open(a, 400, &why)) {
+        check("late on a device: given up", link->send("SLOW?", &got, &why) ? got : why, "no answer in 400 ms");
+        check("late on a device: the next one's answer is its own", link->send("VOLT?", &got, &why) ? got : why, "to VOLT?");
+        check("late on a device: said", link->send("BYE", nullptr, &why) ? "sent" : why, "sent");
+    } else {
+        check("a device opened", why, "");
+        (void)!::write(slave, "BYE\n", 4);
+    }
+    dev.join();
+    ::close(slave), ::close(master);
+}
+
+// One that takes nothing: a send ends too, by the timeout or as blit closes.
+static void stuck() {
+    std::string why;
+    std::atomic<bool> over = false, quit = false;
+    Server srv([&over](int) {
+        while (!over) std::this_thread::sleep_for(std::chrono::milliseconds(10));
+    });
+    const std::string much(size_t{64} << 20, 'x');
+    const auto ms = [](auto since) { return std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - since).count(); };
+    if (auto link = scpi_open(scpi_address(srv.address, &why), 300, &why)) check("nothing taken: said", link->send(much, nullptr, &why) ? "sent" : why, "it took nothing sent to it for 300 ms");
+    else check("stuck: opened", why, "");
+    if (auto link = scpi_open(scpi_address(srv.address, &why), 60'000, &why, &quit)) {
+        const auto t = std::chrono::steady_clock::now();
+        std::thread closing([&quit] {
+            std::this_thread::sleep_for(std::chrono::milliseconds(200));
+            quit = true;
+        });
+        const bool sent = link->send(much, nullptr, &why);
+        check("blit closing: the send given up", !sent && ms(t) < 10'000 ? "yes" : "no", "yes");
+        closing.join();
+    }
+    over = true;
+}
+
 int main() {
+    std::signal(SIGPIPE, SIG_IGN);  // (an answer to one who has gone)
     check("a host", addr("192.168.1.50"), "socket 192.168.1.50 5025");
     check("a host and port", addr(" scope.lab:5555 "), "socket scope.lab 5555");
     check("VISA's socket", addr("TCPIP0::10.0.0.7::5025::SOCKET"), "socket 10.0.0.7 5025");
@@ -55,6 +185,9 @@ int main() {
     check("queries", std::string(scpi_is_query("*IDN?") ? "q" : "c") + (scpi_is_query("MEAS:VOLT? CH1") ? "q" : "c") + (scpi_is_query("VOLT 3.3") ? "q" : "c") +
                          (scpi_is_query("SYST:ERR? ") ? "q" : "c"),
           "qqcq");
+    std::string several;
+    for (const char* c : {"VOLT 3.3;VOLT?", "*CLS;*IDN? ;OUTP ON", "DISP:TEXT \"on?;off?\"", "VOLT 3.3;OUTP ON", "DISP:TEXT 'a;b'; MEAS:CURR? CH1", ""}) several += scpi_is_query(c) ? "q" : "c";
+    check("queries, in lines of several commands", several, "qqccqc");
     check("a number", number("+1.23456E+00"), "1.23456");
     check("the first of several", number("1.5,2.5"), "1.5");
     check("after a word", number("VOLT -3.3"), "-3.3");
@@ -124,6 +257,8 @@ int main() {
     std::string refused;
     const std::string want = "could not connect to 127.0.0.1:" + std::to_string(ntohs(sa.sin_port)) + ":";
     check("nobody there", scpi_open(a, 500, &refused) ? "opened" : refused.substr(0, want.size()), want);
+    late_answers();
+    stuck();
     if (!failed) std::printf("scpi: all passed\n");
     return failed ? 1 : 0;
 }

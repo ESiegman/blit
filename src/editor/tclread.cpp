@@ -70,7 +70,7 @@ std::vector<TclCmd> tcl_commands(std::string_view s) {
             size_t j = i + 1;
             for (; j < s.size() && s[j] != '"'; ++j) {
                 if (s[j] == '\n') ++line;
-                if (s[j] == '\\') ++j;
+                if (s[j] == '\\' && ++j < s.size() && s[j] == '\n') ++line;
             }
             w = std::string(s.substr(i + 1, std::min(j, s.size()) - i - 1));
             i = std::min(j + 1, s.size());
@@ -80,7 +80,7 @@ std::vector<TclCmd> tcl_commands(std::string_view s) {
             for (; j < s.size(); ++j) {
                 const char d = s[j];
                 if (d == '\\' && j + 1 < s.size()) {
-                    if (depth == 0 && s[j + 1] == '\n') break;
+                    if (depth == 0 && (s[j + 1] == '\n' || s.substr(j + 1, 2) == "\r\n")) break;
                     if (s[++j] == '\n') ++line;
                     continue;
                 }

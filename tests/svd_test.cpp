@@ -70,7 +70,13 @@ int main() {
                                    "<register><name>R</name><addressOffset>0</addressOffset></register></cluster></cluster></registers></peripheral>" +
                                    kTail;
         Svd n;
-        check("clusters' dims multiplied: refused", svd_read(nested, &n, &why) ? "read" : why, "not a usable SVD: it has more than 131072 registers");
+        check("clusters' dims multiplied: refused", svd_read(nested, &n, &why) ? "read" : why, "not a usable SVD: it has more than 131072 clusters");
+        const std::string empty = std::string(kHead) +
+                                  "<peripheral><name>P</name><baseAddress>0</baseAddress><registers><cluster><name>C%s</name><dim>4096</dim><dimIncrement>0x1000</dimIncrement><addressOffset>0</addressOffset>"
+                                  "<cluster><name>D%s</name><dim>4096</dim><dimIncrement>0x10</dimIncrement><addressOffset>0</addressOffset></cluster></cluster></registers></peripheral>" +
+                                  kTail;
+        Svd e;
+        check("and with no register in them", svd_read(empty, &e, &why) ? "read" : why, "not a usable SVD: it has more than 131072 clusters");
     }
     {
         // (NXP's and Microchip's files chain derivedFrom.)

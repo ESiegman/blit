@@ -334,6 +334,12 @@ def test_rtos(t):
             "|    0xADDR  504 B"])
         t.check("the cursor: at the top, on uart, Enter: on rx", [p.split("  ")[1] if p.startswith("  ") else p[:8] for p in parts[2:5]], ["FreeRTOS", "uart", "rx"])
         t.check("after the session: as read", parts[-1].split("|")[0], "FreeRTOS at the last stop \u00b7 tick 1234 \u00b7 4 tasks \u00b7 2 queues")
+        # Read again, with keys pressed before it is: they go by the lines that
+        # are still shown, and what is read then takes their place whole.
+        out = t.once("workdir:%s;break:%d;command:Show the RTOS's tasks and queues;key:F5;debugwait:stopped;key:F5;debugwait:stopped;rtoswait:lock;"
+                     "command:Show the RTOS's tasks and queues;key:Down;key:Down;key:Down;key:r;key:Return;rtosdump:cursor;key:r;key:Return;key:r;key:Down;rtoswait:lock;rtosdump;key:shift+F5;debugwait:idle" % (P, at), P + "/rtos.c", cwd=P)
+        t.check("read again: Enter meanwhile goes where it went", [l.split("  ")[1] for l in out if l.startswith("  rx")][:1], ["rx"])
+        t.check("and it is read whole", ["|".join(l.split("|")[:1]) + (" with lock" if "|  lock " in l else "") for l in out if l.startswith("FreeRTOS at")][-1:], ["FreeRTOS at the last stop \u00b7 tick 1234 \u00b7 4 tasks \u00b7 2 queues with lock"])
         t.check("QEMU ended with it", left(t), "nothing left")
     finally:
         end_qemus(t)

@@ -11,6 +11,7 @@
 #include <memory>
 #include <unistd.h>
 
+#include <atomic>
 #include <chrono>
 #include <condition_variable>
 #include <cstdio>
@@ -52,12 +53,19 @@ struct ScpiFeature::ScpiUi {
     bool lent = false;
     std::vector<std::function<void(std::string)>> gone;
     std::thread th;
-    ~ScpiUi() {
+    // What its link waits for given up at once (the thread has it too: it may be the last to end).
+    std::shared_ptr<std::atomic<bool>> quit = std::make_shared<std::atomic<bool>>(false);
+    // The link told to end; `over` says when it has.
+    void end() {
         {
             std::lock_guard l(mu);
             stop = true;
         }
+        *quit = true;
         cv.notify_all();
+    }
+    ~ScpiUi() {
+        end();
         if (th.joinable()) th.get_id() == std::this_thread::get_id() ? th.detach() : th.join();  // (its own thread may hold it last, for a moment)
     }
 };
@@ -81,12 +89,9 @@ ScpiFeature::ScpiFeature(BufferAccess& docs, PanelHost& panels, Status& status, 
             [this] {
                 std::vector<DeviceClaim> out;
                 for (const auto& [id, u] : tabs_) {
+                    if (!panels_.tab_open(id)) u->end();  // (its tab closed: the link ends too)
                     std::lock_guard l(u->mu);
                     if (u->over) continue;
-                    if (!panels_.tab_open(id) && !u->stop) {  // (its tab closed: the link ends too)
-                        u->stop = true;
-                        u->cv.notify_all();
-                    }
                     DeviceClaim& c = out.emplace_back();
                     c.device = u->device;
                     c.part = u->addr.kind == ScpiAddress::kSerial ? DevicePart::kPort : DevicePart::kWhole;
@@ -104,9 +109,9 @@ ScpiFeature::ScpiFeature(BufferAccess& docs, PanelHost& panels, Status& status, 
                 u.gone.push_back(std::move(gone));
                 {
                     std::lock_guard l(u.mu);
-                    u.stop = u.lent = true;
+                    u.lent = true;
                 }
-                u.cv.notify_all();
+                u.end();
             },
         .take_back =
             [this](const DeviceClaim& c, const DeviceLeft&) {
@@ -122,8 +127,9 @@ ScpiFeature::ScpiFeature(BufferAccess& docs, PanelHost& panels, Status& status, 
 void ScpiFeature::start(const std::shared_ptr<ScpiUi>& u) {
     if (u->th.joinable()) u->th.join();
     u->stop = u->over = u->lent = u->ended = false;
-    u->th = std::thread([w = std::weak_ptr<ScpiUi>(u), a = u->addr] {
-        run(w, a);
+    u->quit = std::make_shared<std::atomic<bool>>(false);
+    u->th = std::thread([w = std::weak_ptr<ScpiUi>(u), a = u->addr, quit = u->quit] {
+        run(w, a, *quit);
         if (const std::shared_ptr<ScpiUi> x = w.lock()) {
             std::lock_guard l(x->mu);
             x->over = x->posted = true;
@@ -132,7 +138,7 @@ void ScpiFeature::start(const std::shared_ptr<ScpiUi>& u) {
     });
 }
 
-void ScpiFeature::run(std::weak_ptr<ScpiUi> w, ScpiAddress addr) {
+void ScpiFeature::run(std::weak_ptr<ScpiUi> w, ScpiAddress addr, const std::atomic<bool>& quit) {
     auto say = [&w](std::string text, u8 style) {
         const std::shared_ptr<ScpiFeature::ScpiUi> u = w.lock();
         if (!u) return;
@@ -146,7 +152,7 @@ void ScpiFeature::run(std::weak_ptr<ScpiUi> w, ScpiAddress addr) {
         if (post) post_wake(Wake::kScpi);
     };
     std::string why;
-    std::unique_ptr<ScpiLink> link = scpi_open(addr, 3000, &why);
+    std::unique_ptr<ScpiLink> link = scpi_open(addr, 3000, &why, &quit);
     if (!link) {
         say("Could not open it: " + why, 4);
         if (const auto u = w.lock()) {
@@ -272,6 +278,10 @@ void ScpiFeature::fill(ScpiUi& u) {
     panels_.view_fill(u.tab, std::move(text), std::move(off), std::move(style), last, 0);
 }
 
+void ScpiFeature::closed(u64 tab) {
+    if (const auto it = tabs_.find(tab); it != tabs_.end()) it->second->end();  // (forgotten in done, once its thread is over)
+}
+
 void ScpiFeature::done() {
     for (auto it = tabs_.begin(); it != tabs_.end();) {
         ScpiUi& u = *it->second;
@@ -294,8 +304,10 @@ void ScpiFeature::done() {
             ended = true;
             for (const auto& gone : std::exchange(u.gone, {})) gone({});
         }
-        if (!panels_.tab_open(u.tab)) {  // (its tab closed: the link too)
-            it = tabs_.erase(it);
+        if (!panels_.tab_open(u.tab)) {  // (its tab closed: the link too, forgotten once its thread is over: the window never waits for it)
+            u.end();
+            if (over) it = tabs_.erase(it);
+            else ++it;
             continue;
         }
         for (auto& s : said) u.lines.push_back(std::move(s));
@@ -411,9 +423,10 @@ void ScpiFeature::stop_log(ScpiUi& u) {
 // The editor's lines (the selection, or the line the cursor is on, which
 // then moves down one) to the instrument in front last.
 void ScpiFeature::send_lines() {
-    if (tabs_.empty()) return status_.notify("No instrument is connected (Connect to an instrument (SCPI)…)", 1);
     ScpiUi* to = nullptr;
-    for (auto& [id, u] : tabs_) to = u.get();  // (the one connected last: the largest tab id)
+    for (auto& [id, u] : tabs_)
+        if (panels_.tab_open(id)) to = u.get();  // (the one connected last: the largest tab id)
+    if (!to) return status_.notify("No instrument is connected (Connect to an instrument (SCPI)…)", 1);
     const std::string code = docs_.front_selection(true);
     std::vector<std::string> cmds;
     for (size_t at = 0; at < code.size();) {
