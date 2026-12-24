@@ -1,6 +1,6 @@
 # Embedded: boards, probes and firmware
 
-Boards and probes found over USB, flashing, debugging on the chip, fault reports, RTOS tasks and timelines, the serial monitor, RTT and SWO. Also ESP-IDF, PlatformIO, Arduino and MicroPython, STM32CubeMX and KiCad, power traces, firmware images, MCUboot, CAN, BLE, USB and bench instruments.
+Boards and probes found over USB, flashing, debugging on the chip, fault reports, RTOS tasks and timelines, the serial monitor, RTT and SWO. Also ESP-IDF, PlatformIO, Arduino and MicroPython, STM32CubeMX and KiCad, devicetrees and their pins, power traces, firmware images, MCUboot, CAN, BLE, USB and bench instruments.
 
 **Out of the box**, with Arm's GCC and a probe tool (probe-rs or OpenOCD)
 installed: a board plugged in over USB is found, the firmware builds from
@@ -8,7 +8,7 @@ the Build tab, Flash programs it, and F5 debugs it on the chip. ESP-IDF,
 PlatformIO and the rest are used where the project has them. A missing
 tool is named, with an Install button.
 
-On this page: [ESP-IDF and PlatformIO](#esp-idf-and-platformio) · [Zephyr](#zephyr) · [The board: probe and port](#the-board-probe-and-port) · [Devices](#devices) · [Flashing the board](#flashing-the-board) · [Debugging the board](#debugging-the-board) · [Where the bytes are](#where-the-bytes-are) · [Linker scripts](#linker-scripts) · [A memory map drawn](#a-memory-map-drawn) · [Board actions](#board-actions) · [An ESP32's partition table and NVS](#an-esp32s-partition-table-and-nvs) · [Bench instruments (SCPI)](#bench-instruments-scpi) · [A USB device's descriptors](#a-usb-devices-descriptors) · [BLE devices](#ble-devices) · [Filesystem images](#filesystem-images) · [Flash wear](#flash-wear) · [Signed images and MCUboot's slots](#signed-images-and-mcuboots-slots) · [Device updates](#device-updates) · [Wokwi](#wokwi) · [TrustZone's two images](#trustzones-two-images) · [Packets and bus timing](#packets-and-bus-timing) · [A CAN bus](#a-can-bus) · [DMA buffers, caches and the MPU (STM32H7)](#dma-buffers-caches-and-the-mpu-stm32h7) · [Stack depth](#stack-depth) · [A register's number as its fields](#a-registers-number-as-its-fields) · [Which interrupts and tasks share which globals](#which-interrupts-and-tasks-share-which-globals) · [RTOS tasks and queues](#rtos-tasks-and-queues) · [RTOS timeline (SystemView)](#rtos-timeline-systemview) · [Firmware images](#firmware-images) · [Kconfig (ESP-IDF)](#kconfig-esp-idf) · [STM32CubeMX projects (.ioc)](#stm32cubemx-projects-ioc) · [Power traces (PPK2)](#power-traces-ppk2) · [One time cursor across tabs](#one-time-cursor-across-tabs) · [Crash dumps decoded](#crash-dumps-decoded) · [Core dumps from a board](#core-dumps-from-a-board) · [Crash dumps kept in flash](#crash-dumps-kept-in-flash) · [The serial monitor](#the-serial-monitor) · [RTT, semihosting and defmt](#rtt-semihosting-and-defmt) · [SWO: ITM text, exception trace, PC sampling](#swo-itm-text-exception-trace-pc-sampling) · [An instruction trace from the chip](#an-instruction-trace-from-the-chip)
+On this page: [ESP-IDF and PlatformIO](#esp-idf-and-platformio) · [Zephyr](#zephyr) · [The board: probe and port](#the-board-probe-and-port) · [Devices](#devices) · [Flashing the board](#flashing-the-board) · [Debugging the board](#debugging-the-board) · [Where the bytes are](#where-the-bytes-are) · [Linker scripts](#linker-scripts) · [A memory map drawn](#a-memory-map-drawn) · [Board actions](#board-actions) · [An ESP32's partition table and NVS](#an-esp32s-partition-table-and-nvs) · [Bench instruments (SCPI)](#bench-instruments-scpi) · [A USB device's descriptors](#a-usb-devices-descriptors) · [BLE devices](#ble-devices) · [Filesystem images](#filesystem-images) · [Flash wear](#flash-wear) · [Signed images and MCUboot's slots](#signed-images-and-mcuboots-slots) · [Device updates](#device-updates) · [Wokwi](#wokwi) · [TrustZone's two images](#trustzones-two-images) · [Packets and bus timing](#packets-and-bus-timing) · [A CAN bus](#a-can-bus) · [DMA buffers, caches and the MPU (STM32H7)](#dma-buffers-caches-and-the-mpu-stm32h7) · [Stack depth](#stack-depth) · [A register's number as its fields](#a-registers-number-as-its-fields) · [Which interrupts and tasks share which globals](#which-interrupts-and-tasks-share-which-globals) · [RTOS tasks and queues](#rtos-tasks-and-queues) · [RTOS timeline (SystemView)](#rtos-timeline-systemview) · [Firmware images](#firmware-images) · [Kconfig (ESP-IDF)](#kconfig-esp-idf) · [STM32CubeMX projects (.ioc)](#stm32cubemx-projects-ioc) · [Devicetree](#devicetree) · [Power traces (PPK2)](#power-traces-ppk2) · [One time cursor across tabs](#one-time-cursor-across-tabs) · [Crash dumps decoded](#crash-dumps-decoded) · [Core dumps from a board](#core-dumps-from-a-board) · [Crash dumps kept in flash](#crash-dumps-kept-in-flash) · [The serial monitor](#the-serial-monitor) · [RTT, semihosting and defmt](#rtt-semihosting-and-defmt) · [SWO: ITM text, exception trace, PC sampling](#swo-itm-text-exception-trace-pc-sampling) · [An instruction trace from the chip](#an-instruction-trace-from-the-chip)
 
 ## ESP-IDF and PlatformIO
 
@@ -252,7 +252,8 @@ A run configuration can say it all instead:
 runners, and are left out to have blit choose. Twister's test reports are
 read in the Tests tab ([test reports](build-and-test.md)), Zephyr's
 threads in the [Kernel tab](#rtos-tasks-and-queues), and its core dumps
-[at their fault](#core-dumps-from-a-board).
+[at their fault](#core-dumps-from-a-board), and its
+[devicetree](#devicetree) with the line that set each property.
 
 ## The board: probe and port
 
@@ -2922,6 +2923,94 @@ when it is started on its own. Its cross-probing settings (Preferences,
 Schematic Editor, Display Options) apply. blit matches what is selected in
 the PCB editor by the saved file, so save the board after changing it.
 Nothing is sent before you link, and nothing leaves this machine.
+
+## Devicetree
+
+For Zephyr applications, and for boards in a Linux kernel or U-Boot tree.
+blit reads the tree from its sources each time, so an overlay's effect
+shows as you save it, before any build.
+
+**Show the devicetree** (`\hht`) shows the final tree, each property with
+the file and line that set it. What an overlay set is coloured, and what
+was there before is said beside it, with its own line
+(`app.overlay:4  was <115200> (plank.dts:25)`). The cursor starts on the
+line of the file you came from.
+
+| Key | |
+|---|---|
+| `Enter` | Go to the line that set it |
+| `b` | Go to the line that had set it before |
+| `o` | Only what the overlays set, or all of it |
+| `e` | Only the devices that are on, or all of them |
+| `a` | Lay another overlay over it, or take one off |
+| `p` | The pins of the device at the cursor |
+
+**Show the devicetree's pins** (`\hhT`) lists the pins of each device that
+is on: those of its `pinctrl` states, its GPIOs and its interrupts on a
+pin, also through a connector's `gpio-map`. A signal an overlay moved says
+where it was (`USART1_TX, was PA9`), and the pins it left are listed as
+free. A pin that two devices use is listed first, and is a problem at the
+line that made it one, in the text and in the Problems list. It is a hint
+only where both devices take the pin by the same property (a shared reset,
+maybe meant), or where the line is in a file that isn't yours, as in
+Zephyr's own boards. A device's sleep state may use the pins of its
+default state, and a pin set up as a GPIO by `pinctrl` may be the same
+device's GPIO; neither counts.
+
+| Key | |
+|---|---|
+| `Enter` | Go to where the pin is written |
+| `b` | Go to where the device takes it |
+| `t` | The device in the tree |
+| `a` | Lay another overlay over it, or take one off |
+| `s` | Hold the pins against the schematic, or leave it out |
+
+**Check the devicetree against the schematic (KiCad)** (`\hhv`) adds the
+net each pin is on in the project's [KiCad schematic](#kicad-schematics),
+and what is at its other end. A pin connected to nothing or to a supply,
+one whose net is named for another signal, and SDA and SCL or MOSI and
+MISO crossed are warnings; TX and RX named from the other end are a note.
+Pins wired in the schematic that no device uses are listed too.
+
+Where the tree comes from:
+
+- **A Zephyr build's folder**: the board, shields and overlays its last configuration used (`build_info.yml`, Zephyr 4.0 and later), and the overlay in front if the build hasn't taken it in yet. Each image of a sysbuild is one to choose.
+- **A board's `.dts`** in front, or one that includes the `.dtsi` in front, with the include folders of the kernel, U-Boot or Zephyr tree it is in.
+- **An overlay** (`.dtso`, `.overlay`) in front with no build: blit lays it over the board it is named for, or asks which.
+- **A compiled tree** (`.dtb`), which says no files and lines.
+
+The sources go through a C compiler's preprocessor (the build's own, else
+`cc`, `gcc` or `clang`). Where there is none, the tree of the last build
+is shown, and that is said. What the preprocessor or the reader finds
+wrong is a problem at its line. Files on another machine are not read.
+Bindings are not checked: Zephyr's build and `dt-validate` do that.
+
+### Describing a pin controller
+
+Each pin controller writes a pin in its own way. blit knows those of STM32,
+nRF, ESP32, RP2040 and RP2350, Renesas RA, Silicon Labs, i.MX, i.MX RT,
+TI's CC13xx, CC26xx, AM335x and K3, SiFive, Rockchip, Raspberry Pi,
+MediaTek, Microchip SAM, Allwinner and Qualcomm. Others are read by the
+pins the sources name (`UART0_TX_PA1`), and what cannot be read is listed
+under the table. A project adds its own in `.blit/pins.json`, looked at
+before blit's:
+
+```json
+{ "pins": [ {
+    "name": "My SoC", "controller": ["acme,soc-pinctrl"],
+    "read": [ { "property": "pinmux", "pin": "c0[15:8]", "gpio": "c0[3:0] == 0" } ],
+    "named": "P{letter n / 16}{n % 16}",
+    "gpio": [ { "controller": ["acme,soc-gpio"], "pin": "bank * 16 + c0" } ] } ] }
+```
+
+- **`controller`**: the pin controller's `compatible`; `*` stands for anything.
+- **`read`**: the `property` that lists pins, how many `cells` each takes (1), and from these (`c0`, `c1`...) the `pin`'s number, when it is `none`, and when it is set as a plain `gpio`. With `refs`, each cell names a node that has the cells.
+- **`named`**: the pin's name from its number `n`; `letter` makes 0 an A. Without it, the name is what follows one of `said` in the sources' macros (`_IOMUXC_`).
+- **`gpio`**: for a GPIO controller, the pin's number from a GPIO's cells. `bank` is what the controller's label ends in (`gpio2`: 2, `gpiob`: 1). `through` names a property that lists the pins' nodes instead.
+- **`with`**: names for properties of the pins' node or of the controller, for use in the expressions.
+
+The expressions are those of [a chip's description](#describing-a-chip).
+blit's own, in src/editor/dtpinrules.cpp, are examples.
 
 ## Power traces (PPK2)
 

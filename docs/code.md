@@ -1059,6 +1059,58 @@ each (or with part of a line selected at each), the ones on lines work on
 those lines or parts among themselves: three selected arguments sort in
 place. Files over 4 MB have no diff.
 
+### Colours in code
+
+A colour in the text has a bar under it in that colour: `#ff8800` and
+`#f80`, `rgb()`, `hsl()`, `hwb()`, `oklab()` and `oklch()`, a style sheet's
+`tomato`, `vec3(1.0, 0.53, 0.0)`, `{255, 136, 0}` and `0xFF8800`. A number
+that could be something else (a mask, an issue's `#123`) has one only where
+its line says that it is a colour. The hover over one (Vim's `K`, or the
+mouse) gives it as hex, `rgb()`, `hsl()` and `oklch()`, and its contrast
+with white, black and the colour it is paired with.
+
+**Pick a colour…** (`\ E s c`) opens the picker on the colour at the cursor, or
+the only one of its line. With none, Enter puts in a new one. The first row
+is the colour in the way it is written now, and Enter writes that: hex keeps
+its digits and capitals, `rgb()` its commas or spaces, floats their decimals
+and suffix, and numbers that stay the same are left as they are. The other
+rows are the same colour in other forms.
+
+| Key | In the picker |
+|---|---|
+| arrows, `h` `j` `k` `l` | move in the part marked (with Shift, ten times as far) |
+| Tab, Shift+Tab | the next part: the square, the hue, the opacity, the forms |
+| `f`, `F` | the next form, the one before |
+| `t` | type a colour, in any form |
+| `c` | the contrast against a colour you type |
+| `o` | eight hex digits read in another order (RGBA, ARGB, ABGR, BGRA) |
+| Enter, Esc | write it, leave the text as it was |
+
+The mouse drags in the square and the strips, and a double click on a form
+writes it. Contrast is WCAG 2's ratio, with what it passes (AA, AAA, or AA
+for large text): with the `background` in the same braces of a style sheet,
+else with the colour beside it on the line, and always with white and black.
+
+```lua
+blit.opt.editor.colour_swatches = false  -- no bars under the colours (on)
+```
+
+### Symbols by name
+
+**Insert a symbol by name…** (`\ E s s`) lists the characters of Unicode 18
+and the icons of Nerd Fonts 3.4 as you type their names. A number (`U+2192`)
+and TeX's name (`\rightarrow`) find one too. Enter puts it in at each caret;
+in a tab that is not text to edit it is copied. With nothing typed, the ones
+you put in last come first.
+
+A symbol the font lacks is marked: "not in the font" where blit draws it from
+another font on the machine, "no font has it" where it can only draw a box.
+
+**Insert a math symbol by name…** (`\ E s m`) and **Insert a Nerd Font icon by
+name…** (`\ E s i`) list only those, and Option+S (Alt+S) in the list goes on
+to the next set. Chinese characters, Hangul syllables and others whose name
+is only their number are not listed.
+
 ### Columns: aligning, sequences, sums
 
 "Align the lines on…" (`\E:`) puts blanks before a sign until it is in one
