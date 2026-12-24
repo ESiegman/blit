@@ -888,6 +888,10 @@ std::vector<Leaf> leader_tree() {
     cmd("dge", "memory errors, races\xE2\x80\xA6", "Check a GPU program for memory errors and races\xE2\x80\xA6");
     cmd("dgM", "memory accesses\xE2\x80\xA6", "Check the GPU kernels' memory accesses (Omniprobe)\xE2\x80\xA6");
     cmd("dgO", "open Omniprobe report\xE2\x80\xA6", "Open an Omniprobe report of the GPU's memory accesses\xE2\x80\xA6");
+    cmd("dgC", "CPU / GPU races", "Find races between the CPU and the GPU");
+    cmd("dgW", "races, with\xE2\x80\xA6", "Find races between the CPU and the GPU with\xE2\x80\xA6");
+    cmd("dgV", "races found", "Show the races between the CPU and the GPU");
+    cmd("dgE", "open race report\xE2\x80\xA6", "Open a report of races between the CPU and the GPU\xE2\x80\xA6");
     cmd("dgS", "sweep\xE2\x80\xA6", "Sweep a command over parameters\xE2\x80\xA6");
     cmd("dgK", "kernel sweep\xE2\x80\xA6", "Sweep a GPU kernel over parameters\xE2\x80\xA6");
     cmd("dgA", "compare arrays\xE2\x80\xA6", "Compare two arrays\xE2\x80\xA6");
