@@ -111,7 +111,8 @@ DOMAINS = {
     # binarchive, binimage) and looked into, a tab for each question.
     "binary": """binfile binelf binmacho binarchive binimage bininspect bintabs binhex binsymbols binsizes bincode
         binbreak bindebug debuginfo debugshare debugsplit dwarfwords
-        bincompare binabi binabigail binabicc binabicommit binabitab appbinary appbinabi appbinsize""",
+        bincompare binabi binabigail binabicc binabicommit binabitab bincontents binchecks binparts
+        checksum storedcheck partslist partspackages partsexport appbinary appbinabi appbinsize""",
     "fpga": """hdllint vivadoproj hdlblocks hdlexpr hdlindex hdlnet hdlpkg hdltokens hdlyosys vhdlindex
         checkpointdesign simcheckpoint vcdsplice appcheckpoint
         rtlcheck rtlmodel rtlverilog rtlvhdl vendornet vendornetedif vendornetverilog netview appnetlist
