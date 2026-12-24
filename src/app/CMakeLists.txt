@@ -148,6 +148,7 @@ add_executable(blit
   appkicad.cpp
   appkicadprobe.cpp
   appdevicetree.cpp
+  apphostlogic.cpp
   appleader.cpp
   applfs.cpp
   applibfuzz.cpp
@@ -325,6 +326,7 @@ set(BLIT_EMBEDDED init.example.lua src/app/hipstub/hip/hip_runtime.h src/editor/
     src/editor/softproj/drivers/riscv_cycles.h src/editor/softproj/main.c src/editor/softproj/openocd.cfg src/editor/softproj/program.tcl
     src/editor/softproj/start/armv7a.S src/editor/softproj/start/armv8a.S src/editor/softproj/start/microblaze.S src/editor/softproj/start/riscv.S
     src/editor/cosim/blit_cosim.h src/editor/cosim/blit_cosim.c src/editor/cosim/blit_cosim_arm64.h src/editor/cosim/blit_cosim_sim.c src/editor/cosim/blit_cosim.sv src/editor/simdbg/blit_simdbg.c
+    src/editor/hostlogic/blit_wire.h src/editor/hostlogic/blit_host.h src/editor/hostlogic/blit_host.c src/editor/hostlogic/blit_board.h src/editor/hostlogic/blit_board.c
     src/editor/checkpoint/blit_checkpoint.sv src/editor/checkpoint/blit_checkpoint.h src/editor/checkpoint/blit_checkpoint_vpi.c src/editor/checkpoint/blit_checkpoint_main.cpp
     shaders/gen/grid.vert.spv shaders/gen/grid.frag.spv shaders/gen/grid_fx.frag.spv shaders/gen/grid_dim.frag.spv
     shaders/gen/popup.frag.spv shaders/gen/popup_fx.frag.spv shaders/gen/image.frag.spv)

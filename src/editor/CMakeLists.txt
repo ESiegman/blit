@@ -126,6 +126,12 @@ target_sources(blit PRIVATE
   diagramsave.cpp
   fwpins.cpp
   hwlink.cpp
+  hwlayer.cpp
+  hostlogic.cpp
+  boardcalls.cpp
+  calllink.cpp
+  probemem.cpp
+  probeserver.cpp
   hwtests.cpp
   signalchain.cpp
   stressrun.cpp

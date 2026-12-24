@@ -1082,7 +1082,8 @@ struct ValueReader {
         std::string out;
         char x[8];
         for (const char c : s) {
-            if (c == '\n') out += "\\n";
+            if (c == '"' || c == '\\') out += '\\', out += c;
+            else if (c == '\n') out += "\\n";
             else if (c == '\r') out += "\\r";
             else if (c == '\t') out += "\\t";
             else if (static_cast<u8>(c) < 32 || c == 127) std::snprintf(x, sizeof x, "\\x%02x", static_cast<u8>(c)), out += x;
@@ -1190,11 +1191,21 @@ bool hw_get_u(std::string_view in, size_t* at, u64* v) {
     return false;
 }
 
-bool hw_header_name(std::string_view path) {
-    const std::string n = lower(path_base(path));
-    for (const std::string_view w : {"hal", "bsp", "board", "driver", "hardware", "hw", "platform", "periph", "port"})
-        if (n.find(w) != std::string::npos) return true;
-    return false;
+size_t hw_header_rank(std::string_view path) {
+    static constexpr std::string_view kWords[] = {"hal", "bsp", "hardware", "hw", "driver", "peripheral", "platform", "port", "board"};
+    const std::string n = lower(path);
+    size_t best = std::size(kWords);
+    for (size_t at = 0; at < n.size();) {
+        size_t end = at;
+        while (end < n.size() && std::isalpha(static_cast<unsigned char>(n[end]))) ++end;
+        const std::string_view word = std::string_view(n).substr(at, end - at);
+        at = end + 1;
+        for (size_t k = 0; k < best; ++k) {
+            const std::string_view w = kWords[k];
+            if (word == w || (word.size() == w.size() + 1 && word.starts_with(w) && word.back() == 's') || (k < 2 && word.ends_with(w))) best = k;
+        }
+    }
+    return best;
 }
 
 }  // namespace blit

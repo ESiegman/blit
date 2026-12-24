@@ -40,15 +40,20 @@ public:
 
 // Over a serial port (kSerial's spec, its notify the link's own).
 std::unique_ptr<CallLink> call_link_serial(HwLinkSpec spec);
-// Over a probe: `server` (kProgram's spec: none where argv is empty) kept
-// running, its memory at `end`, the mailbox at `box` in the board's memory.
+// Over a probe: `server` (kProgram's spec, its gate asked before each write;
+// where argv is empty none is started) kept running, its memory at `end`.
+// Where the mailbox is, is asked each time the board may have been given
+// another program, on the asking thread (false, and why: not known).
 struct CallProbe {
     HwLinkSpec server;
     std::string kind;
     LoopbackEnd end;
     LoopbackDial dial;
-    u64 box = 0;
-    bool big = false;
+    struct Box {
+        u64 at = 0;
+        bool big = false;  // the board's words have their high byte first
+    };
+    std::function<bool(Box*, std::string* why)> box;
 };
 std::unique_ptr<CallLink> call_link_probe(CallProbe probe);
 

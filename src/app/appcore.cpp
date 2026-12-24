@@ -49,6 +49,7 @@
 #include "appkicad.hpp"
 #include "appkicadprobe.hpp"
 #include "appdevicetree.hpp"
+#include "apphostlogic.hpp"
 #include "appmutation.hpp"
 #include "appspice.hpp"
 #include "appulp.hpp"
@@ -2177,6 +2178,7 @@ struct App::Features {
     KicadFeature kicad{core, core, core, core, core};
     KicadProbeFeature kicad_probe{kicad, core, core, core, core, core, core, core};
     DevicetreeFeature devicetree{kicad, core, core, core, core, core, core};
+    HostLogicFeature host_logic{core, core, core, core, core, core, core, core};
     CxxToolsFeature cxx_tools{core, core, core, core, core, core, core, core, core, core};
     CppDepthFeature cpp_depth{core, core, core, core, core, core, core, core, core};
     SlowBuildFeature slow_builds{core, core, core, core, core};
@@ -2383,6 +2385,7 @@ MutationFeature& App::mutation() { return features().mutation; }
 KicadFeature& App::kicad() { return features().kicad; }
 KicadProbeFeature& App::kicad_probe() { return features().kicad_probe; }
 DevicetreeFeature& App::devicetree() { return features().devicetree; }
+HostLogicFeature& App::host_logic() { return features().host_logic; }
 CxxToolsFeature& App::cxx_tools() { return features().cxx_tools; }
 CppDepthFeature& App::cpp_depth() { return features().cpp_depth; }
 SlowBuildFeature& App::slow_builds() { return features().slow_builds; }
@@ -2675,6 +2678,7 @@ std::vector<const char*> App::features_busy() const {
     if (!features_) return out;
     if (features_->kicad.busy() || features_->kicad_probe.busy()) out.push_back("kicad");
     if (features_->devicetree.busy()) out.push_back("devicetree");
+    if (features_->host_logic.busy()) out.push_back("logic run here");
     if (features_->compiler_defs.busy()) out.push_back("compiler definitions");
     if (features_->mutation.busy()) out.push_back("mutation results");
     return out;

@@ -95,9 +95,9 @@ std::string hw_told_text(const HwFunction& f, std::string_view asked, std::strin
 void hw_put_u(std::string* out, u64 v);
 bool hw_get_u(std::string_view in, size_t* at, u64* v);
 
-// Whether a header looks like a hardware layer's by its name (hal, bsp,
-// board, drivers...), and how many functions a header's text declares, for
-// a list to choose from.
-bool hw_header_name(std::string_view path);
+// How much a header looks like a hardware layer's by its name, for a list to
+// choose from: 0 for the likeliest (hal), more for the others (bsp, driver,
+// ..., board), the most for one with no such word.
+size_t hw_header_rank(std::string_view path);
 
 }  // namespace blit

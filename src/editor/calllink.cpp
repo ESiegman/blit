@@ -123,7 +123,10 @@ public:
             rest();
             if (server_ && server_->closed()) return *why = server_->take().why, false;
             const bool here = memory_ != nullptr;
-            if (here) {
+            if (!lost_.empty()) {
+                left -= std::min(left, passed);
+                no = lost_;
+            } else if (here) {
                 left -= std::min(left, passed);
                 if (!found_) asked = false;
                 const int r = !found_ ? find(&no) : asked ? look(told, &no) : put(body, &asked, &no);
@@ -136,7 +139,8 @@ public:
             else if (asked) bell_->wait(std::min(pause, left));
             if (asked) pause = std::min<u64>(pause * 3 / 2, 5 * kMs);
         }
-        found_ = false;
+        // (Another program may be there by now, its mailbox elsewhere.)
+        found_ = false, memory_.reset(), looked_ = 0;
         return *why = no, false;
     }
     bool opened_again() override { return std::exchange(again_, false); }
@@ -149,8 +153,11 @@ public:
             lent = lent_;
         }
         const bool there = !lent && (!server_ || server_->take().state == HwLink::kOpen);
-        if (!there) memory_.reset(), found_ = false;
-        else if (!memory_) memory_ = probe_memory(p_.kind, p_.end, p_.big, p_.dial);
+        if (!there) memory_.reset(), found_ = false, looked_ = 0, lost_.clear();
+        else if (!memory_ && now_ns() > looked_ + 500 * kMs) {
+            looked_ = now_ns(), lost_.clear();
+            if (p_.box(&box_, &lost_)) memory_ = probe_memory(p_.kind, p_.end, box_.big, p_.dial), again_ = true;
+        }
         if (!gone) return;
         if (server_) return server_->let_go(std::move(gone));
         held_ = false;
@@ -183,42 +190,43 @@ private:
     static constexpr u32 kHead = 24, kWith = 56;  // the box's bytes before `ask`; the answer's read with its number
     u32 word(std::string_view b) const {
         u32 v = 0;
-        for (size_t i = 0; i < 4; ++i) v |= static_cast<u32>(static_cast<u8>(b[p_.big ? 3 - i : i])) << (8 * i);
+        for (size_t i = 0; i < 4; ++i) v |= static_cast<u32>(static_cast<u8>(b[box_.big ? 3 - i : i])) << (8 * i);
         return v;
     }
     std::string bytes(u32 v) const {
         std::string b;
-        for (size_t i = 0; i < 4; ++i) b += static_cast<char>(v >> (8 * (p_.big ? 3 - i : i)));
+        for (size_t i = 0; i < 4; ++i) b += static_cast<char>(v >> (8 * (box_.big ? 3 - i : i)));
         return b;
     }
     // Each gives 1 done, 0 not yet, -1 it cannot be (and why).
     int find(std::string* why) {
         std::string b;
-        if (!memory_->read(p_.box, kHead, &b, why)) return 0;  // (a server that is still starting refuses)
+        if (!memory_->read(box_.at, kHead, &b, why)) return 0;  // (a server that is still starting refuses)
         if (!b.starts_with("blit board 1")) return *why = "the board's program has no mailbox of blit's where its ELF says: is this ELF what runs there?", 0;
         room_ = word(std::string_view(b).substr(16));
         if (room_ < 16 || room_ > 65535 || room_ % 4) return *why = "the board's mailbox is not one blit wrote", -1;
-        if (!memory_->read(p_.box + kHead + room_, 4, &b, why)) return 0;
+        if (!memory_->read(box_.at + kHead + room_, 4, &b, why)) return 0;
         const u16 there = static_cast<u16>(word(b) >> 16);
         number_ = there;
-        found_ = again_ = true;
+        found_ = true;
         return 0;
     }
     int put(std::string_view body, bool* asked, std::string* why) {
+        if (!p_.server.gate || !p_.server.gate->open()) return *why = "hardware is not armed for scripts", -1;
         std::string b = std::string(1, '\0') + std::string(body);
         if (b.size() > room_) return *why = "the board's program has room for " + std::to_string(room_) + " bytes (BLIT_BOARD_ROOM), and this takes " + std::to_string(b.size()), -1;
         number_ = static_cast<u16>(number_ % 65535 + 1);
         const u32 n = static_cast<u32>(number_) << 16 | static_cast<u32>(b.size());
         b.resize((b.size() + 3) & ~size_t{3});
         if (!memory_->hold(why)) return 0;
-        *asked = memory_->write(p_.box + kHead, b, why) && memory_->write(p_.box + 20, bytes(n), why);
+        *asked = memory_->write(box_.at + kHead, b, why) && memory_->write(box_.at + 20, bytes(n), why);
         memory_->go();
         if (*asked) *why = "the board does not answer";
         return 0;
     }
     int look(std::string* told, std::string* why) {
         std::string b, no;
-        const u64 at = p_.box + kHead + room_;
+        const u64 at = box_.at + kHead + room_;
         const u32 with = std::min(kWith, room_);
         if (!memory_->hold(&no)) return *why = no, 0;
         bool ok = memory_->read(at, 4 + with, &b, &no);
@@ -246,6 +254,9 @@ private:
     std::atomic<bool> held_{false};
     // The asking thread's:
     std::unique_ptr<ProbeMemory> memory_;
+    CallProbe::Box box_;
+    std::string lost_;  // why it is not known where that is
+    u64 looked_ = 0;
     bool found_ = false, again_ = false;
     u32 room_ = 0;
     u16 number_ = 0;

@@ -102,6 +102,7 @@
 #include "appfloorplan.hpp"
 #include "appkicadprobe.hpp"
 #include "appdevicetree.hpp"
+#include "apphostlogic.hpp"
 #include "appnetlist.hpp"
 #include "appfpgaresults.hpp"
 #include "appfpgause.hpp"
@@ -2570,6 +2571,10 @@ void App::run_script(const char* script) {
             std::fprintf(stderr, "%s\n", bus_regs().dump().c_str());
         } else if (verb == "cosimdump") {  // the co-simulation: which is chosen, and where the design stopped
             std::fprintf(stderr, "%s\n", cosim().dump().c_str());
+        } else if (verb == "hostlogicdump") {  // the logic run here: the tab of its hardware calls
+            std::fprintf(stderr, "%s\n", host_logic().dump().c_str());
+        } else if (verb == "hostlogicwait") {  // what was asked of it done: a setup, a build, the program started (60 s at most); hostlogicwait:over, the program ended too
+            settle_until([&] { return !host_logic().busy() && (arg != "over" || !host_logic().running()); }, 60'000);
         } else if (verb == "simdebugdump") {  // a simulation debugged line by line: its waves, and the time their cursor was put at
             settle_until([&] { return !sim_debug().busy(); }, 30'000);
             std::fprintf(stderr, "%s\n", sim_debug().dump().c_str());

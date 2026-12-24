@@ -61,6 +61,7 @@ enum class Wake : std::int32_t {
     kShell = 131,       // a command run from Vim's command line (:!, the ! operator) has ended
     kBle = 148,         // the BLE helper said something, or ended (appble.cpp)
     kDeviceUpdate = 186, // a device's images: its link brought something, or time has passed (appdeviceupdate.cpp)
+    kHostLogic = 263,   // the logic run here made a hardware call, or its link to the board changed (apphostlogic.cpp)
     kPackets = 187,     // a packet's link brought something, or time has passed (apppackets.cpp)
     kScpi = 147,        // an instrument has answered, logged a reading, or its link ended (appscpi.cpp)
     kCan = 146,         // a CAN bus watched has written more, or the watch ended (appcan.cpp)

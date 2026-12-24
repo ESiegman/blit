@@ -11,7 +11,7 @@
 //     runs, so it is stopped for each and let run again at once.
 //
 // Which tool serves a board, and how it is started without resetting what
-// runs, is a row of probe_server's table. One thread's: nothing here is
+// runs, is probeserver.hpp's. One thread's: nothing here is
 // locked, and each access waits for its answer.
 #include <memory>
 #include <string>
@@ -21,8 +21,6 @@
 #include "loopback.hpp"
 
 namespace blit {
-
-struct Board;
 
 class ProbeMemory {
 public:
@@ -39,15 +37,6 @@ public:
 // first. Connected at its first access, and again after one that failed.
 std::unique_ptr<ProbeMemory> probe_memory(std::string_view kind, LoopbackEnd end, bool big, LoopbackDial dial = {});
 
-// The server for a board's probe, by its debug preset (boarddebug.hpp).
-struct ProbeServer {
-    std::string kind;     // ProbeMemory's
-    std::string command;  // for sh ("": it runs already, at `port`)
-    std::string tool;     // the program it needs
-    u16 port = 0;
-    std::string why;      // it cannot be reached so
-};
-ProbeServer probe_server(const Board& b, const std::string& preset, u16 free_port);
 // "gdb:127.0.0.1:3333", "openocd:6666": a server the user started (false: it is none).
 bool probe_server_named(std::string_view text, std::string* kind, LoopbackEnd* end);
 

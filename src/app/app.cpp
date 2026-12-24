@@ -125,6 +125,7 @@
 #include "appbustiming.hpp"
 #include "appble.hpp"
 #include "appdeviceupdate.hpp"
+#include "apphostlogic.hpp"
 #include "appkconfig.hpp"
 #include "appstack.hpp"
 #include "debugger.hpp"
@@ -1536,6 +1537,7 @@ bool App::save() {
         custom_insns().saved(path);  // (the custom instructions' description: its faults said, its header written again)
         kicad_probe().saved(path);    // (a board's drawing, a signal's way across it: read again)
         devicetree().saved(path);     // (the devicetree it is a part of: read again)
+        host_logic().saved(path);     // (the logic that runs here with its hardware on a board: built, and started again)
         design_graphs().saved(path);  // (what the build reads, what the constraints cover: drawn again)
         lsp().lens_saved();        // (and what refers to what counted again)
         testing().saved(path);    // (the tests run again, when that is on)
@@ -2321,6 +2323,7 @@ void App::layout(int w, int h, FrameDesc& fd) {
     ir_graphs().sync();  // (an IR asked for its graphs that is there now, or one drawn that changed)
     diagram_runs().sync();  // (a state machine's run or a timing diagram whose text was edited)
     sys_canvas().sync();    // (a block the mouse holds, where it is now)
+    host_logic().sync();    // (the board let go of, once the calls' tab is closed)
     fpga_use().sync();      // (the treemap of a design's modules and its trend's graphs, for a new theme)
     diagram_tabs().sync();  // (a diagram tab whose file was edited, or a new look: painted again)
     place_panes(w, h);
@@ -3115,6 +3118,10 @@ void App::handle_event(const SDL_Event& e) {
                 device_updates().done();
                 break;
             }
+            if (e.user.code == static_cast<Sint32>(Wake::kHostLogic)) {  // the logic run here made a hardware call, or its link changed
+                host_logic().done();
+                break;
+            }
             if (e.user.code == static_cast<Sint32>(Wake::kPackets)) {  // a packet's link brought something, or time has passed
                 packets().done();
                 break;
@@ -3434,6 +3441,7 @@ void App::on_key(const SDL_KeyboardEvent& k) {
         if (fpga_runs().timing_key(k)) return;  // the Timing tab: Enter, gd, g w, g s (apptiming.cpp)
         if (flash_wear().key(k)) return; // a flash's wear: h j k l, w, c, t, r (appflashwear.cpp)
         if (kicad_probe().key(k)) return;  // a board's drawing: Tab, /, Enter, t, z, L (appkicadprobe.cpp)
+        if (host_logic().key(k)) return;   // the hardware calls' tab: Enter, f, r, k, p, s (apphostlogic.cpp)
         if (devicetree().key(k)) return;   // the devicetree's tabs: Enter, b, a, o, e, p, t, s (appdevicetree.cpp)
         if (floorplan().key(k)) return;  // the floorplan: h j k l, Enter, c, [ ], m, n, b, / (appfloorplan.cpp)
         if (netlist().key(k)) return;  // a vendor's schematic: h j k l, Enter, a, < >, m, n, t, / (appnetlist.cpp)
