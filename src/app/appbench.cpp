@@ -178,6 +178,7 @@
 #include "appaudio.hpp"
 #include "appshader.hpp"
 #include "appgraphics.hpp"
+#include "appkanban.hpp"
 #include "appbinary.hpp"
 #include "appeditorconfig.hpp"
 #include "appcrash.hpp"
@@ -2644,6 +2645,10 @@ void App::run_script_items(std::string_view& rest, bool inside) {
             std::fprintf(stderr, "%s\n", d.c_str());
         } else if (verb == "heapwait") {  // heapwait:TEXT, the heap map in front read and drawn, with TEXT in its lines (30 s at most)
             if (!settle_until([&] { return heap_map().dump({}).find(arg) != std::string::npos && heap_map().dump("picture") != "not drawn"; }, 30'000)) std::fprintf(stderr, "heapwait: %s\n", heap_map().dump({}).c_str());
+        } else if (verb == "kanbandump") {  // the project board's columns; kanbandump:text, the lines at its top; :at:COLUMN,CARD, where a card is; :drawn, how much was painted (appkanban.cpp)
+            std::fprintf(stderr, "kanban %s\n", kanban().dump(arg).c_str());
+        } else if (verb == "kanbanwait") {  // the project board is read (30 s at most)
+            if (!settle_until([&] { return !kanban().busy(); }, 30'000)) std::fprintf(stderr, "kanbanwait: %s\n", kanban().dump({}).c_str());
         } else if (verb == "audiodump") {  // the sound in front's lines, joined by |; audiodump:picture, what its spectrogram has; :click:PART, a press so far across it (appaudio.cpp)
             std::fprintf(stderr, "%s\n", audio().dump(arg).c_str());
         } else if (verb == "shaderdump") {  // the live shader's lines, joined by |; shaderdump:at:X,Y, the colour there; :state, :clock, :cursor, :device, :pid, :slide:N,PART (appshader.cpp)

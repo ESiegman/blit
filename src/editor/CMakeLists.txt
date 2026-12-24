@@ -511,6 +511,7 @@ target_sources(blit PRIVATE
   noterefile.cpp
   noterepeat.cpp
   notetasks.cpp
+  kanban.cpp
   notetemplate.cpp
   notify.cpp
   omniprobe.cpp
@@ -723,6 +724,7 @@ target_sources(blit PRIVATE
   tlsline.cpp
   timebus.cpp
   todos.cpp
+  decisions.cpp
   topdown.cpp
   tracecpufiles.cpp
   tracecsv.cpp

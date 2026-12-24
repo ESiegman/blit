@@ -164,14 +164,14 @@ DOMAINS = {
     "matlab": """plotfiles matlabcode matlabshape matlabflow matlabparfor matlabcheck appmatlabcheck webplots matlabdap matlabsession matlabneeds matlabreport octavesession matedit mlapp matlive matlivehelper matliverun mlargs mlcheck matlabparallel mlx mlxedit mltbx slx slxflow slxpage gencode fixcompare appmatlab appmatlabcode appmatlabui matlabui
         appmatlabcheckup appmatlabjobs appmex appmlapp appmltbx appslx appplots appfilter""",
     "tests": "tests testtally cargotests bazeltests jstests checkfail littests dejagnutests testpick mutation hwtests goldenfiles stressrun propcase fixturegraph apptest apptestchecks apptestgolden apptesthw apptestprops appteststress appmutation",
-    "git": """git changepick conflictread patchedit jj vcs gitrun gitabsorb rangediff sourcestate gitpanel patchfiles syntaxdiff hexdiff gittree workset todos secretscan redact vulnscan archmodel archcycles archrules archnames archlive archpages callorder configsync refactorsteps refactorcount
+    "git": """git changepick conflictread patchedit jj vcs gitrun gitabsorb rangediff sourcestate gitpanel patchfiles syntaxdiff hexdiff gittree workset todos decisions secretscan redact vulnscan archmodel archcycles archrules archnames archlive archpages callorder configsync refactorsteps refactorcount
         appgit appgithunk appgitmore appgitabsorb apprangediff apphexdiff appsyntaxdiff appworkset apphistory apptodos appsecrets
         appvulns apparch apparchrules appcallorder appconfigsync apprefactorsteps""",
     "forge": "forgeread giteaapi ghactions appghactions appci appgitea appgithub appgitlab apppr appissues",
     "docs": """sphinxinv doclib tex appmarkdown appcite appdocs appdevdocs appdocsets applibrary apptex
         apppdf appnotelive""",
     # The notes folder: a note's Markdown read, the index over every note.
-    "notes": "cardschedule notecards codenotes notecells notefiles notefolders noteembed notehealth noteresult noteresultread notelinks notelists notelive notemd noteplan noterefile notesall notesdb noteshere notesindex noterepeat notetasks notetemplate reqtrace appnotes appnotefolders appnotehealth appcodenotes appnotelinks appnotemove appnoteplan appnoteshere appnoteresults appnotetasks appreqtrace",
+    "notes": "kanban cardschedule notecards codenotes notecells notefiles notefolders noteembed notehealth noteresult noteresultread notelinks notelists notelive notemd noteplan noterefile notesall notesdb noteshere notesindex noterepeat notetasks notetemplate reqtrace appnotes appnotefolders appnotehealth appcodenotes appnotelinks appnotemove appnoteplan appnoteshere appnoteresults appnotetasks appkanban appreqtrace",
     # A document (Markdown, a note) written: its citations, pictures put into
     # it, its pages as a PDF; every kind of documentation searched at once.
     "pages": """bibtex citations picturelink docpdf docsearch docsources pdfwrite appdocsearch appexport appnotecards apphighlight

@@ -467,6 +467,10 @@ private:
             if (!t->at.empty() || !note_at(says)) return 0;
             t->at = says;
             kind = NoteTaskWord::kAt;
+        } else if (name == "state") {
+            if (!t->state.empty() || !std::ranges::all_of(says, [](char c) { return alpha(c) || digit(c) || static_cast<unsigned char>(c) >= 0x80 || c == '-'; })) return 0;
+            t->state = says;
+            kind = NoteTaskWord::kState;
         } else {
             return 0;
         }

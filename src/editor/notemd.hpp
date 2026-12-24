@@ -66,7 +66,7 @@ std::string note_at_text(const NoteAt& at);
 
 // A word of a task's line that says something of it, not what is to be done.
 struct NoteTaskWord {
-    enum Kind : u8 { kDue, kRepeat, kLast, kStreak, kId, kNeeds, kEffort, kAt };
+    enum Kind : u8 { kDue, kRepeat, kLast, kStreak, kId, kNeeds, kEffort, kAt, kState };
     Kind kind = kDue;
     u32 from = 0, to = 0;
 };
@@ -80,6 +80,7 @@ struct NoteTask {
     std::vector<std::string> needs;  // needs:lexer,parser: the ids of those to be done first
     u32 effort = 0;      // effort:1h30m, in minutes; 0: it does not say
     std::string at;      // at:2026-01-18T14:00: "2026-01-18T14:00", as written (note_at reads it), "" none
+    std::string state;   // state:doing: the project board's column it is in (kanban.hpp; not in the index)
     i32 streak = -1;     // streak:12: a habit, done so many times in a row; -1: it is none
     u32 line = 0;
     u32 mark = 0;      // the byte between its brackets: ' ', or 'x' once done

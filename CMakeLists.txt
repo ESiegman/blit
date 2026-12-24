@@ -535,6 +535,10 @@ if(BLIT_DEV)
   add_executable(blit_notetasks_test tests/notetasks_test.cpp src/editor/notetasks.cpp src/editor/notefolders.cpp src/editor/noterepeat.cpp src/editor/notetemplate.cpp src/editor/notemd.cpp)
   target_link_libraries(blit_notetasks_test PRIVATE blit_core)
   add_test(NAME notetasks COMMAND blit_notetasks_test)
+  # The project board's cards, columns and moves, the TODO comments and the decision records they are made of (tests/kanban_test.cpp).
+  add_executable(blit_kanban_test tests/kanban_test.cpp src/editor/kanban.cpp src/editor/todos.cpp src/editor/decisions.cpp src/editor/notetasks.cpp src/editor/noterepeat.cpp src/editor/notetemplate.cpp src/editor/notemd.cpp)
+  target_link_libraries(blit_kanban_test PRIVATE blit_core)
+  add_test(NAME kanbancards COMMAND blit_kanban_test)
   # When a card is asked again: the published scheduler's own examples (tests/cardschedule_test.cpp).
   add_executable(blit_cardschedule_test tests/cardschedule_test.cpp src/editor/cardschedule.cpp)
   target_link_libraries(blit_cardschedule_test PRIVATE blit_core)
@@ -2213,6 +2217,8 @@ if(BLIT_DEV)
     blit_drive_test(cxxlayout)
     # The binary inspector (appbinary.cpp): its tabs, and the commands that lead to them.
     blit_drive_test(binaries)
+    # The project board (appkanban.cpp): TODO comments and notes' tasks as cards, moved by keys in the text they came from, merged by git.
+    blit_drive_test(kanban)
     # Sound files as signals (appaudio.cpp): WAVs and raw samples, zoomed, a tone at its frequency.
     blit_drive_test(audio)
     # A shader run live (appshader.cpp): saved, broken, hung, its inputs changed, through stand-ins for the compilers and the ones there are.
