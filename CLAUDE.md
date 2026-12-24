@@ -42,7 +42,7 @@ tests/isolated.py ctest -R find      # one suite; "all": every test; "run build-
 tests/isolated.py --on eren@archlinux all   # the same on the Arch box, from here
 ```
 
-Pipe it through tail. The Mac leaves out the debugger suites (build, debug, cosimdebug, rust): CI and Arch run them.
+Pipe it through tail. The Mac leaves out the debugger suites (build, debug, cosimdebug, rust, spackbazel): CI and Arch run them.
 More: docs/development.md, "Tests run as an account of their own".
 
 ## Screenshots in a PR

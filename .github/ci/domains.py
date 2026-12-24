@@ -98,7 +98,7 @@ DOMAINS = {
     # The build: what the folder builds and runs (run.json, tasks.json,
     # other tools' files, the SDKs, a project's environment), the simulator
     # a task runs.
-    "build": "artifactsync jsproject compiledb build taskfiles taskplan taskwatch servicewait cleanenv cargo buildkeep buildlist buildsdk buildzephyr sdkfind zephyrproj boardfind cmakeproj ninjalog ninjaprogress vscode projenv simrun tclread",
+    "build": "artifactsync jsproject compiledb build taskfiles taskplan taskwatch servicewait cleanenv cargo bazel spack buildkeep buildlist buildsdk buildzephyr sdkfind zephyrproj boardfind cmakeproj ninjalog ninjaprogress vscode projenv simrun tclread",
     # The board as blit reaches it: its probes, flash tools, serial ports,
     # RTT, SVD and core registers, CMSIS packs, the agent's pumps and
     # loopback sockets.
@@ -159,7 +159,7 @@ DOMAINS = {
     "notebook": "notebook nbview kernel kerneltable appnotebook",
     "matlab": """plotfiles matlabcode matlabshape matlabflow matlabparfor matlabcheck appmatlabcheck webplots matlabdap matlabsession matlabneeds matlabreport octavesession matedit mlapp matlive matlivehelper matliverun mlargs mlcheck matlabparallel mlx mlxedit mltbx slx slxflow slxpage gencode fixcompare appmatlab appmatlabcode appmatlabui matlabui
         appmatlabcheckup appmatlabjobs appmex appmlapp appmltbx appslx appplots appfilter""",
-    "tests": "tests testtally cargotests jstests checkfail littests dejagnutests testpick mutation hwtests goldenfiles stressrun propcase fixturegraph apptest apptestchecks apptestgolden apptesthw apptestprops appteststress appmutation",
+    "tests": "tests testtally cargotests bazeltests jstests checkfail littests dejagnutests testpick mutation hwtests goldenfiles stressrun propcase fixturegraph apptest apptestchecks apptestgolden apptesthw apptestprops appteststress appmutation",
     "git": """git changepick conflictread patchedit jj vcs gitrun gitabsorb rangediff sourcestate gitpanel patchfiles syntaxdiff hexdiff gittree workset todos secretscan redact vulnscan archmodel archcycles archrules archnames archlive archpages callorder configsync
         appgit appgithunk appgitmore appgitabsorb apprangediff apphexdiff appsyntaxdiff appworkset apphistory apptodos appsecrets
         appvulns apparch apparchrules appcallorder appconfigsync""",
@@ -189,7 +189,7 @@ DOMAINS = {
     "compilers": "compdefs compdefs_tablegen compdefs_gccmd compdefsask appcompdefs",
     # The Build tab and the runs of tasks (builds.cpp), and C and C++'s,
     # CMake's and the compilers' features.
-    "runs": "builds appartifacts appcmake appcxxtools appcxxmodules appclang appcpp appruns appspeed appcounters",
+    "runs": "builds appartifacts appcmake appbazel appspack appcxxtools appcxxmodules appclang appcpp appruns appspeed appcounters",
     "scripts": "luavalues luabuffer luapack scripthooks scriptstore folderopts panelplots luadebug scripttrace appplugin appplugins linecache luamarks scriptdoc appscriptdocs appscriptmarks appscriptdebug",
     "lsp": "refactorplan headermove signatures signatureedit cacheshare apprefactor appsigsync applsp appsnippet snippet postfix appspell spell appnumber appdoccomment docstub appencoding appexits symbolfilter usekind",
     # The editor's own tools, beside App's core: the studio frame, Vim's

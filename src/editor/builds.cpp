@@ -1548,8 +1548,8 @@ bool Builds::ask_first(const BuildTask& t, std::function<void(const std::string&
         std::thread([wp = std::weak_ptr<State>(s_), root = u.root, key = task_key(t), name = t.name, sh = with_setup(t, t.choices_from)] {
             State::Choices c{root, key, {}, {}};
             std::string out;
-            constexpr int kListMs = 60'000;
-            const bool ok = fs_run(root, sh, &out, kListMs);
+            constexpr int kListMs = 300'000;  // (Bazel's first answer fetches its rules)
+            const bool ok = fs_run(root, project_env_exports(project_env(root, 0).vars) + sh, &out, kListMs);
             c.list = choices_listed(out);
             if (!ok || c.list.empty()) {
                 // (Its last words: what a tool that fails says of it.)

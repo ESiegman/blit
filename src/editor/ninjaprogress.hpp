@@ -1,7 +1,7 @@
 #pragma once
 // How far a build has got, read from its output: Ninja's "[412/1290]" at
 // the start of a line (its NINJA_STATUS as it ships, "[%f/%t] ", which
-// cmake --build and meson compile print through), or CMake's Makefiles'
+// cmake --build and meson compile print through), Bazel's "[1,204 / 5,310]", or CMake's Makefiles'
 // "[ 42%]". A pure reader (tests/ninjaprogress_test.cpp): the terminal's
 // reader thread hands it what came (termtabs.cpp), the Run's state keeps
 // the last (builds.cpp), and the status bar's progress says it

@@ -229,6 +229,8 @@ the editor (blit), but App: the engines, models and views its features use, the 
 - `atspi.cpp`: Screen readers (macOS: VoiceOver, at the end).
 - `audiofile.cpp, audiofile.hpp`: A sound file's samples (audiofile.cpp)
 - `audioview.cpp, audioview.hpp`: A sound file as a signal (audioview.cpp)
+- `bazel.cpp, bazel.hpp`: A Bazel workspace: the targets its BUILD files write out, read as text (no Bazel run), the Build tab's tasks for them, each native program a run that F5 debu...
+- `bazeltests.cpp, bazeltests.hpp`: Bazel's tests for the Tests tab
 - `benchres.cpp, benchres.hpp`: Benchmark results, read from what the tools write
 - `bibtex.cpp, bibtex.hpp`: BibTeX's .bib files, read (bibtex.cpp)
 - `binabi.cpp, binabi.hpp`: Two builds of a library compared as the programs built against it see them (its ABI)
@@ -728,6 +730,7 @@ the editor (blit), but App: the engines, models and views its features use, the 
 - `softcore.cpp, softcore.hpp`: The processors and the peripherals blit has bare-metal code for, a row each (softcore.cpp)
 - `softproj.cpp, softproj.hpp`: A bare-metal project for a processor in an FPGA design, made from its hardware handoff (handoff.hpp) with the code softcore.hpp has for it
 - `sourcestate.cpp, sourcestate.hpp`: Which commit a run's sources were.
+- `spack.cpp, spack.hpp`: A project's Spack environment
 - `spell.cpp, spell.hpp`: Spelling, in English
 - `sphinxinv.cpp, sphinxinv.hpp`: A Sphinx inventory read (objects.inv: appdocs.cpp fetches it and opens the page a Python name is on).
 - `spice.cpp, spice.hpp`: SPICE: a netlist run by ngspice in batch (its raw file written as text, SPICE_ASCIIRAWFILE=1), the raw file's plots read (each analysis: its variables and po...
@@ -866,6 +869,7 @@ the editor (blit): App and its features (app*.cpp, one file per feature), and ma
 - `apparraycmp.cpp, apparraycmp.hpp`: "Compare two arrays…" (apparraycmp.cpp)
 - `appasm.cpp, appasm.hpp`: "Compile to assembly", the ISA tabs and the GPU kit (appasm.cpp, appisa.cpp, appgpukit.cpp)
 - `appaudio.cpp, appaudio.hpp`: A sound file in a tab of its own, as a signal (appaudio.cpp)
+- `appbazel.cpp, appbazel.hpp`: Bazel's part of the editor (appbazel.cpp)
 - `appbench.cpp`: Benchmarks and screenshots that run inside the real app, on the real GPU path.
 - `appbenchres.cpp`: Benchmark results in the table view (benchres.hpp)
 - `appbigfile.cpp`: A file's text as it opens (textscan.hpp finds it)
@@ -1127,6 +1131,7 @@ the editor (blit): App and its features (app*.cpp, one file per feature), and ma
 - `appslx.cpp, appslx.hpp`: "Show the Simulink model" and "Run the Simulink model (sim)" (appslx.cpp)
 - `appsnippet.cpp, appsnippet.hpp`: Snippets (appsnippet.cpp)
 - `appsource.cpp`: What App keeps of a source file's tools outside the language servers (theirs are LspFeature's, applsp.cpp)
+- `appspack.cpp, appspack.hpp`: The project's Spack environment (appspack.cpp)
 - `appspeed.cpp, appspeed.hpp`: What holds a file's code back, marked at its lines (appspeed.cpp)
 - `appspell.cpp, appspell.hpp`: Spelling (appspell.cpp, spell.hpp)
 - `appspice.cpp, appspice.hpp`: "Run the SPICE netlist (ngspice)" (appspice.cpp, over spice.hpp)

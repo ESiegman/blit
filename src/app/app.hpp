@@ -94,6 +94,8 @@ class SlowBuildFeature;
 class TestsFeature;
 class ClangFeature;
 class CmakeFeature;
+class BazelFeature;
+class SpackFeature;
 class ProjFeature;
 class SpellFeature;
 class LibraryFeature;
@@ -2154,6 +2156,8 @@ private:
     TestsFeature& testing();
     ClangFeature& clang_tools();
     CmakeFeature& cmake();
+    BazelFeature& bazel();
+    SpackFeature& spack();
     ProjFeature& proj_boxes();
     SpellFeature& spelling();
     LibraryFeature& doc_library();

@@ -25,6 +25,7 @@ struct Entry {
     ProjectEnv env;
     std::chrono::steady_clock::time_point asked;
     unsigned gen = 0;
+    bool slow = false;  // (its setup's: waited for longer)
     std::string stamp;  // (its files as they were when it was asked: stamp())
 };
 
@@ -96,13 +97,14 @@ std::vector<std::string> beyond(const std::vector<std::string>& base, const std:
 // shell's in the folder (the account's own shell where it takes sh's words,
 // else sh), each as hex after its tag. `own_env`: the folder's .blit/env as
 // it was checked to be trusted (trust.hpp), run as that text (not the file
-// read again, which may have changed since); "" for none.
-std::string asking(const std::string& folder, const std::string& own_env) {
+// read again, which may have changed since); "" for none. `setup`: what a
+// feature has run there (project_env_setup).
+std::string asking(const std::string& folder, const std::string& own_env, const std::string& setup) {
     const std::string hex = "env -0 2>/dev/null | od -An -v -tx1 | tr -d ' \\n'";
     const std::string inner =
         "printf '\\nblit-env-login:'; " + hex + "; printf '\\n'; "
         "cd \"$1\" || exit 1; "
-        + std::string(own_env.empty() ? "" : "blit_env=$2; set --; eval \"$blit_env\"; unset blit_env; ") +
+        + std::string(own_env.empty() ? "" : "blit_env=$2; set --; eval \"$blit_env\"; unset blit_env; ") + setup +
         "if command -v direnv >/dev/null 2>&1; then eval \"$(direnv export bash 2>/dev/null)\"; fi; "
         "if command -v mise >/dev/null 2>&1; then eval \"$(mise env -s bash 2>/dev/null)\"; fi; "
         "printf '\\nblit-env:'; " + hex + "; printf '\\n'";
@@ -111,7 +113,7 @@ std::string asking(const std::string& folder, const std::string& own_env) {
            "exec \"$s\" -lc " + sh_word(inner) + " sh " + sh_word(folder) + (own_env.empty() ? "" : " " + sh_word(own_env));
 }
 
-void ask(const std::string& root, unsigned gen, unsigned wait_ms) {
+void ask(const std::string& root, unsigned gen, unsigned wait_ms, const std::string& setup, bool slow) {
     // (Told again once what waits for it may go on without it.)
     std::thread([wait_ms] {
         std::this_thread::sleep_for(std::chrono::milliseconds(wait_ms + 50));
@@ -122,7 +124,7 @@ void ask(const std::string& root, unsigned gen, unsigned wait_ms) {
         }
         if (tell) tell();
     }).detach();
-    std::thread([root, gen] {
+    std::thread([root, gen, setup, slow] {
         std::string host, folder = root;
         split_remote(root, &host, &folder);
         EngineSpec es;
@@ -131,9 +133,10 @@ void ask(const std::string& root, unsigned gen, unsigned wait_ms) {
         // again once it has changed since: trust.hpp. Here or there.)
         std::string own;
         folder_scripts_ok(root, &own);
-        es.argv = {"/bin/sh", "-c", asking(folder, own)};
-        es.timeout_ms = 20'000;
+        es.argv = {"/bin/sh", "-c", asking(folder, own, setup)};
+        es.timeout_ms = slow ? 60'000 : 20'000;
         std::string base, login, proj, said;
+        std::vector<std::string> told;
         std::mutex m;
         EngineExit ex;
         auto e = Engine::run(
@@ -146,6 +149,8 @@ void ask(const std::string& root, unsigned gen, unsigned wait_ms) {
                     base = line.substr(14);
                 } else if (line.starts_with("blit-env-login:")) {
                     login = line.substr(15);
+                } else if (line.starts_with("blit-env-said:")) {
+                    told.emplace_back(str_trim(line.substr(14)));
                 } else if (line.starts_with("blit-env:")) {
                     proj = line.substr(9);
                 }
@@ -159,6 +164,7 @@ void ask(const std::string& root, unsigned gen, unsigned wait_ms) {
         got.ready = true;
         {
             std::lock_guard l(m);
+            got.said = std::move(told);
             if (proj.empty()) {
                 while (!said.empty() && said.back() == '\n') said.pop_back();
                 got.error = !ex.started ? (ex.error.empty() ? std::string("its shell could not be started") : ex.error)
@@ -187,7 +193,7 @@ void ask(const std::string& root, unsigned gen, unsigned wait_ms) {
 }
 
 // The files a project's environment comes from, as they are now: each one's
-// time and size (.envrc, .blit/env, mise's, .env), and direnv's folder of
+// time and size (.envrc, .blit/env, mise's, .env, Spack's), and direnv's folder of
 // what is allowed (`direnv allow` after an edit changes it, the .envrc not).
 // A folder here only: one there is asked again when told to.
 std::string stamp(const std::string& root) {
@@ -205,7 +211,7 @@ std::string stamp(const std::string& root) {
 #endif
         out += std::to_string(ns) + ":" + std::to_string(static_cast<long long>(st.st_size)) + ";";
     };
-    for (const char* f : {"/.envrc", "/.blit/env", "/mise.toml", "/.mise.toml", "/.tool-versions", "/.env"}) add(root + f);
+    for (const char* f : {"/.envrc", "/.blit/env", "/mise.toml", "/.mise.toml", "/.tool-versions", "/.env", "/spack.yaml", "/spack.lock", "/.spack-env/view"}) add(root + f);
     std::string data;
     if (const char* x = std::getenv("XDG_DATA_HOME"); x && *x) data = x;
     else if (const char* home = std::getenv("HOME"); home && *home) data = std::string(home) + "/.local/share";
@@ -222,6 +228,11 @@ std::function<std::vector<std::string>(const std::string&)>& overlay_fn() {
     static std::function<std::vector<std::string>(const std::string&)> f;
     return f;
 }
+std::function<std::string(const std::string&, bool*)>& setup_fn() {
+    static std::function<std::string(const std::string&, bool*)> f;
+    return f;
+}
+constexpr unsigned kSlowMs = 30'000;  // (what a slow setup is waited for)
 
 }  // namespace
 
@@ -231,7 +242,7 @@ std::string project_env_root(const std::string& dir) {
     std::string d = dir;
     while (d.size() > 1 && d.back() == '/') d.pop_back();
     for (std::string at = d; !at.empty();) {
-        for (const char* mark : {"/.blit", "/.envrc", "/mise.toml", "/.mise.toml", "/.tool-versions", "/.git", "/.jj"})
+        for (const char* mark : {"/.blit", "/.envrc", "/mise.toml", "/.mise.toml", "/.tool-versions", "/spack.yaml", "/.git", "/.jj"})
             if (there(at + mark)) return at;
         const size_t slash = at.rfind('/');
         if (slash == std::string::npos || slash == 0) break;
@@ -241,10 +252,15 @@ std::string project_env_root(const std::string& dir) {
 }
 
 ProjectEnv project_env(const std::string& dir, unsigned wait_ms) {
-    if (dir.empty()) return {true, {}, {}, {}, {}};
+    if (dir.empty()) return {.ready = true, .vars = {}, .all = {}, .path = {}, .said = {}, .error = {}};
     const std::string root = project_env_root(dir);
     std::string host, there;
     const std::string now = split_remote(root, &host, &there) ? std::string() : stamp(root);
+    std::function<std::string(const std::string&, bool*)> setup_of;
+    {
+        std::lock_guard ol(overlay_mu());
+        setup_of = setup_fn();
+    }
     std::unique_lock l(g_mu);
     auto it = g_envs.find(root);
     // Its files changed since it was asked (an .envrc edited, or allowed):
@@ -263,9 +279,11 @@ ProjectEnv project_env(const std::string& dir, unsigned wait_ms) {
         e.gen = ++g_gen;
         e.stamp = now;
         if (again) e.env = was, e.env.ready = false;
+        const std::string setup = setup_of ? setup_of(root, &e.slow) : std::string();
         it = g_envs.emplace(root, std::move(e)).first;
-        ask(root, it->second.gen, wait_ms);
+        ask(root, it->second.gen, it->second.slow ? std::max(wait_ms, kSlowMs) : wait_ms, setup, it->second.slow);
     }
+    if (it->second.slow && wait_ms) wait_ms = std::max(wait_ms, kSlowMs);
     ProjectEnv out = it->second.env;
     if (!out.ready && std::chrono::steady_clock::now() - it->second.asked > std::chrono::milliseconds(wait_ms)) {
         out.ready = true;
@@ -309,6 +327,11 @@ ProjectEnv project_env(const std::string& dir, unsigned wait_ms) {
 void project_env_overlay(std::function<std::vector<std::string>(const std::string& root)> fn) {
     std::lock_guard ol(overlay_mu());
     overlay_fn() = std::move(fn);
+}
+
+void project_env_setup(std::function<std::string(const std::string& root, bool* slow)> fn) {
+    std::lock_guard ol(overlay_mu());
+    setup_fn() = std::move(fn);
 }
 
 void project_env_forget(const std::string& dir) {
