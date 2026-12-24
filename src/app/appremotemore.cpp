@@ -23,6 +23,7 @@
 #include "scripthooks.hpp"
 #include "termtabs.hpp"
 #include "wake.hpp"
+#include "windowshost.hpp"
 
 namespace blit {
 
@@ -121,12 +122,17 @@ void RemoteFeature::salloc() {
 // "Open a job's node…": the user's running batch jobs on the machine of the
 // tab in front (or the folder's), a row a node (jobnodes.hpp), and the folder
 // opened on the one chosen, reached through that machine: slurm://48211@login/...
-void RemoteFeature::job_node() {
-    std::string at, there, host;
+std::string RemoteFeature::machine_in_front(std::string* there) const {
+    std::string at, host;
     if (const Doc* d = docs_.front_doc()) at = d->term ? TermTabs::folder(*d->term) : d->ed.path.empty() ? std::string() : parent_of(d->ed.path);
     const std::string* root = workspace_.open_folder();
     if (root && (!is_remote(at) || at.starts_with(*root))) at = *root;
-    if (!split_remote(at, &host, &there)) host.clear(), there = at;
+    if (!split_remote(at, &host, there)) host.clear(), *there = at;
+    return host;
+}
+
+void RemoteFeature::job_node() {
+    std::string there, host = machine_in_front(&there);
     // (On a job's node already: the machine it was reached from.)
     for (const HopKind* k = hop_kind(host); k && k->job; k = hop_kind(host)) host = hop_machine(host);
     status_.notify("Looking for the jobs running\xE2\x80\xA6");
@@ -146,6 +152,69 @@ void RemoteFeature::job_node() {
         }
         status_.choose("Open the node of a job on " + where, std::move(rows), [this, paths](int i) {
             if (i >= 0 && static_cast<size_t>(i) < paths.size()) session_.open_project(paths[static_cast<size_t>(i)]);
+        });
+        status_.find_notes(std::move(notes));
+    });
+}
+
+// ---------------------------------------------------------------- a distribution in WSL
+
+// "Open a WSL distribution…": those of the Windows machine of the tab in
+// front (or the folder's; else of a Windows machine blit has been on), a row
+// each, opened at its user's home, and a second row for the folder in front,
+// which it has under /mnt: wsl://Ubuntu@box/home/me, reached through box.
+void RemoteFeature::wsl_open() {
+    std::string there, host = machine_in_front(&there);
+    // (In a distribution already: the machine it is on.)
+    if (const HopKind* k = hop_kind(host); k && k->windows) host = hop_machine(host), there.clear();
+    if (!host.empty()) return wsl_list(host, there);
+    const std::vector<std::string> hosts = windows_hosts();
+    if (hosts.empty()) return status_.notify("A WSL distribution is opened through its Windows machine: open a folder there first (ssh://BOX/C:/Users/me)", kWarn);
+    if (hosts.size() == 1) return wsl_list(hosts[0], {});
+    status_.choose("The Windows machine whose WSL distribution to open", hosts, [this, hosts](int i) {
+        if (i >= 0 && static_cast<size_t>(i) < hosts.size()) wsl_list(hosts[static_cast<size_t>(i)], {});
+    });
+}
+
+void RemoteFeature::wsl_list(const std::string& host, const std::string& there) {
+    status_.notify("Looking for the WSL distributions on " + machine_name(host) + "\xE2\x80\xA6");
+    tasks_.host_run(host, {"wsl.exe", "--list", "--verbose"}, {}, [this, host, there](int, const std::string& out, const std::string& err) {
+        const std::string where = machine_name(host);
+        const std::vector<WslDistro> all = wsl_list_parse(out);
+        if (all.empty()) {
+            if (!windows_system(remote_system(remote_path(host, "/")))) {
+                const bool up = !remote_system(remote_path(host, "/")).empty();
+                return status_.notify(up ? where + " is not a Windows machine: WSL is Windows's" : "The WSL distributions on " + where + " could not be listed: " + err.substr(0, err.find('\n')), kWarn);
+            }
+            if (err.contains("cannot find")) return status_.notify("WSL is not installed on " + where + " (wsl --install, in a terminal there)", kWarn);
+            return status_.notify("No WSL distribution is installed on " + where + " (wsl --install -d Ubuntu, in a terminal there)", kWarn);
+        }
+        // (The folder in front, but not a home or a drive whole: the distribution's own home is the row above it.)
+        const std::string mounted = std::ranges::count(there, '/') > 2 && there != "/~" ? wsl_mounted(there) : std::string();
+        std::vector<std::string> rows, notes;
+        std::vector<std::pair<std::string, std::string>> to;  // (the machine it is to blit, and the folder: "", its home)
+        for (const WslDistro& d : all) {
+            const std::string at = "wsl:" + d.name + "@" + host;
+            rows.push_back(d.name);
+            notes.push_back(d.state + ", WSL " + std::to_string(d.version) + (d.usual ? ", the default" : ""));
+            to.emplace_back(at, "");
+            if (mounted.empty()) continue;
+            rows.push_back(d.name + "  " + mounted);
+            notes.push_back("the folder in front");
+            to.emplace_back(at, mounted);
+        }
+        status_.choose("Open a WSL distribution on " + where, std::move(rows), [this, to](int i) {
+            if (i < 0 || static_cast<size_t>(i) >= to.size()) return;
+            const auto& [at, folder] = to[static_cast<size_t>(i)];
+            if (!folder.empty()) {
+                session_.open_project(remote_path(at, folder));
+                return;
+            }
+            status_.notify("Connecting to " + machine_name(at) + "\xE2\x80\xA6");
+            tasks_.host_run(at, {"/bin/sh", "-c", "cd && pwd"}, {}, [this, at](int home_code, const std::string& home, const std::string& why) {
+                if (home_code != 0 || !home.starts_with('/')) return status_.notify("Could not open " + machine_name(at) + ": " + why.substr(0, why.find('\n')), kError);
+                session_.open_project(remote_path(at, home.substr(0, home.find('\n'))));
+            });
         });
         status_.find_notes(std::move(notes));
     });

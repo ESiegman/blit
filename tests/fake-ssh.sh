@@ -26,6 +26,14 @@ case "${SHELL:-}" in */login-sh) SHELL=/bin/sh && export SHELL ;; esac
 # BLIT_FAKE_LOG=FILE: each connection begun is a line there (when, in
 # seconds), so that a test can count them.
 [ -n "${BLIT_FAKE_LOG:-}" ] && date +%s >>"$BLIT_FAKE_LOG"
+# BLIT_FAKE_WINDOWS=DIR: a Windows machine, DIR its C: (fake-windows.py). Its
+# shell is cmd.exe, to which what blit asks a sh first is a label: nothing.
+if [ -n "${BLIT_FAKE_WINDOWS:-}" ]; then
+    case "$*" in
+        :\;*) exit 0 ;;
+        powershell\ *) exec "${BLIT_TEST_PYTHON:-python3}" "$(dirname "$0")/fake-windows.py" "$*" ;;
+    esac
+fi
 [ -n "${BLIT_FAKE_FAIL:-}" ] && { echo "ssh: connect to host: $BLIT_FAKE_FAIL" >&2; exit 255; }
 # BLIT_FAKE_DOWN=FILE: the host cannot be reached while that file is there
 # (it says why), so that a test can bring it back. One that says "hang" is a

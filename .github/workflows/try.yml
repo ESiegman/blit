@@ -35,6 +35,7 @@ jobs:
       # itself alone: the agent copied and started as blit does it, whatever
       # shell sshd gives a command to.
       - name: Through ssh
+        timeout-minutes: 5
         if: always()
         shell: powershell
         run: |
@@ -54,6 +55,7 @@ jobs:
             Remove-Item -Recurse -Force "$env:LOCALAPPDATA\blit test"
           }
       - name: In a WSL distribution
+        timeout-minutes: 8
         if: always()
         shell: powershell
         run: |

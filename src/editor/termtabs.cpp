@@ -51,6 +51,7 @@
 #include "redact.hpp"
 #include "pump.hpp"
 #include "remote.hpp"
+#include "windowshost.hpp"
 #include "render.hpp"
 #include "serialtab.hpp"
 #include "shellint.hpp"
@@ -364,6 +365,7 @@ struct TermView {
     // and the program started there, before anything can be read.
     std::string remote_dir, remote_err;
     std::vector<std::string> remote_argv, remote_env;
+    bool remote_login = false;  // (the user's own shell: PowerShell on a Windows machine)
     bool start_remote(std::stop_token& stop) {
         auto say = [&](const std::string& what) {
             std::lock_guard lock(mu);
@@ -400,12 +402,17 @@ struct TermView {
         RemoteProc p;
         p.keep = true;  // (it outlives a dropped connection, and is taken back with what it wrote meanwhile)
         p.work = keep && !follow;  // (a task's counts as working while it runs: a shell's only while a program is in front of it)
+        // (A Windows machine's shell is PowerShell, the newer where it is
+        // there. A file is followed with no terminal: Windows's writes what
+        // it is given again in its own way, and the file's bytes are wanted.)
+        if (c->windows() && remote_login) remote_argv = {c->which("pwsh").empty() ? "powershell" : "pwsh", "-NoLogo"};
+        if (c->windows() && follow) h = w = 0, p.errors = false;
         p.shell = !keep;  // (a shell's is given the askpass only with remote.askpass_terminals; a command's always)
         if (!c->spawn(remote_argv, there, remote_env, &p, &err, h, w)) {
             say("\x1b[K\x1b[31mCannot start a shell on " + host + ": " + err + "\x1b[0m\r\n");
             return false;
         }
-        ::close(p.err);  // (a terminal's errors come with its output)
+        if (p.err >= 0) ::close(p.err);  // (a terminal's errors come with its output)
         ::fcntl(p.in, F_SETFL, ::fcntl(p.in, F_GETFL) | O_NONBLOCK);
         conn = c;
         proc = p;
@@ -1131,6 +1138,7 @@ std::shared_ptr<TermView> TermTabs::open(const Start& s, std::string* why) {
         v->host = host;
         v->remote_dir = dir;
         v->remote_argv = argv;
+        v->remote_login = command.empty() && !console && s.follow.empty() && std::getenv("BLIT_TERM_SHELL") == nullptr;
         v->remote_env = env;
     } else {
         if (!pty_spawn(argv, dir, env, rows, cols, &v->pty, why)) return nullptr;
@@ -3125,14 +3133,16 @@ bool TermTabs::go_place(TermView& v, u64 line, u32 col) {
             }
         }
     }
-    TextPlace place;
-    if (at == std::string::npos || !place_in_text(text, at, &place, host_.waves_open())) return false;
-    if (place.time) return host_.go_to_time(place);
-
     // The machine it is on: here, or "ssh://host" for one there.
     std::string prefix, there;
     std::string host;
     if (split_remote(v.dir, &host, &there)) prefix = v.dir.substr(0, v.dir.size() - there.size());
+    const bool windows = windows_system(remote_system(v.dir));
+    if (windows && at != std::string::npos) text = windows_line(text, &at);
+    TextPlace place;
+    if (at == std::string::npos || !place_in_text(text, at, &place, host_.waves_open())) return false;
+    if (place.time) return host_.go_to_time(place);
+    if (windows) std::ranges::replace(place.path, '\\', '/');
     if (!cwd.empty()) dirs.push_back(prefix + cwd);
     {
         std::lock_guard lock(v.scan_mu);

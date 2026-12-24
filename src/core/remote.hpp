@@ -68,6 +68,10 @@ inline constexpr int kRemoteWaitMs = 30'000;
 // than wait_ms for it (the main thread waits for nothing: what it asks of a
 // host still connecting fails, and it is told when the host is ready).
 std::shared_ptr<Remote> remote_for(std::string_view path, std::string* there, int wait_ms = 0);
+// What the machine `path` is on runs, as `uname -s -m` has it ("Linux
+// x86_64", "Darwin arm64", "Windows x86_64"): "" for one not connected to
+// (but a Windows machine known from before), and for a path here.
+std::string remote_system(std::string_view path);
 // Why there is no connection for that path ("connecting to host", or what failed).
 std::string remote_error(std::string_view path);
 
@@ -238,8 +242,8 @@ public:
     bool lasting() const;    // its agent outlives the connection (what was started kept is kept running)
     const std::string& host() const { return host_; }
     std::string home() const;
-    std::string system() const;
-    bool windows() const;  // a Windows machine (windowshost.hpp)   // "Linux x86_64"
+    std::string system() const;  // "Linux x86_64"
+    bool windows() const;        // a Windows machine (windowshost.hpp)
     std::string cache() const;       // blit's folder there (~/.cache/blit, or the host table's agent_dir): "" until connected
     std::string agent_path() const;  // blit's agent there (blit-agent --usb lists its USB devices; its pumps: pump.hpp); "" until connected
     u32 agent_level() const;         // what it can do (protocol.hpp's kAgentLevel, as it said it: 6 has the pumps); 0 until connected

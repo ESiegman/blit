@@ -48,6 +48,7 @@
 #include "missing.hpp"
 #include "notify.hpp"
 #include "remote.hpp"
+#include "windowshost.hpp"
 #include "render.hpp"
 #include "serial.hpp"
 #include "serialtab.hpp"
@@ -524,7 +525,9 @@ std::string with_gpu_archs(const std::string& root, const std::string& options) 
     return options + (options.empty() ? "" : " ") + "-DCMAKE_HIP_ARCHITECTURES=" + q + " -DGPU_TARGETS=" + q;
 }
 
-std::string with_cmake(std::string cmd, const std::string& type, const std::string& target, const std::string& options = {}) {
+// (visual_studio: CMake may write a solution there, whose build type is the
+// build's to choose, not the configure's: said to both.)
+std::string with_cmake(std::string cmd, const std::string& type, const std::string& target, const std::string& options = {}, bool visual_studio = false) {
     auto word_end = [&](size_t from) {  // (a word sh_quote quoted ends at a space outside its quotes)
         bool quoted = false;
         size_t e = from;
@@ -544,6 +547,8 @@ std::string with_cmake(std::string cmd, const std::string& type, const std::stri
             cmd = "cmake -S . -B " + dir + " -DCMAKE_BUILD_TYPE=" + type + " && " + cmd;
         }
     }
+    if (visual_studio && !type.empty() && cmd.find("--config ") == std::string::npos && cmd.find("cmake --build --preset") == std::string::npos)
+        if (const size_t build = cmd.find("cmake --build "); build != std::string::npos) cmd.insert(word_end(build + 14), " --config " + type);
     if (!options.empty()) {  // (each configure given them, a build configured first with them)
         if (cmd.find("cmake -S . -B ") == std::string::npos && cmd.find("cmake --preset ") == std::string::npos)
             if (const size_t build = cmd.find("cmake --build "); build != std::string::npos && !std::string_view(cmd).substr(build + 14).starts_with("--preset") && cmd.find("--target clean") == std::string::npos) {
@@ -985,7 +990,7 @@ void Builds::build_first(const std::string& what, std::function<void()> go, cons
                 host_.notify("Built as Debug, with its debug information, for the debugger: the project names no build type (the Build tab's Build type row chooses one)");
             }
         }
-    const std::string cmd = b.system == "CMake" ? cmake_asked(b.cwd.empty() ? u.root : std::string(), with_cmake(b.cmd, type, u.cmake_target, with_gpu_archs(u.root, u.cmake_options))) : b.cmd;
+    const std::string cmd = b.system == "CMake" ? cmake_asked(b.cwd.empty() ? u.root : std::string(), with_cmake(b.cmd, type, u.cmake_target, with_gpu_archs(u.root, u.cmake_options), windows_system(remote_system(u.root)))) : b.cmd;
     const u64 doc = build_command(b.cwd.empty() ? u.root : u.root + "/" + b.cwd, with_setup(b, with_vars(cmd, host_.vars())), b.name, b.problems, &b);
     if (!doc) return not_begun("Cannot run " + b.name + " before " + what);
     u.last_key = task_key(b);  // (how it goes shows on its row)
@@ -1447,14 +1452,14 @@ void Builds::build_run(int index, const std::string& chosen) {
                                   });
         }
     }
-    std::string cmd = !chosen.empty() ? chosen : t.system == "CMake" ? (t.config ? with_cmake(t.cmd, u.cmake_type, u.cmake_target, with_gpu_archs(u.root, u.cmake_options)) : cmake_asked(t.cwd.empty() ? u.root : std::string(), with_cmake(t.cmd, u.cmake_type, u.cmake_target, with_gpu_archs(u.root, u.cmake_options)))) : t.cmd;
+    std::string cmd = !chosen.empty() ? chosen : t.system == "CMake" ? (t.config ? with_cmake(t.cmd, u.cmake_type, u.cmake_target, with_gpu_archs(u.root, u.cmake_options), windows_system(remote_system(u.root))) : cmake_asked(t.cwd.empty() ? u.root : std::string(), with_cmake(t.cmd, u.cmake_type, u.cmake_target, with_gpu_archs(u.root, u.cmake_options), windows_system(remote_system(u.root))))) : t.cmd;
     if (!t.before.empty()) {  // a run configuration's build first: then, if it went well, the program
         const auto it = std::ranges::find_if(u.tasks, [&](const BuildTask& b) { return !b.config && (b.name == t.before || b.system + ": " + b.name == t.before); });
         if (it == u.tasks.end()) return host_.notify("No task called " + t.before + " to run before " + t.name);
         std::string host, there;  // (on another machine the command runs there: its folders without ssh://host)
         const std::string root = split_remote(u.root, &host, &there) ? there : u.root;
         const std::string first = it->cwd.empty() ? root : root + "/" + it->cwd, then = t.cwd.empty() ? root : root + "/" + t.cwd;
-        const std::string build = it->system == "CMake" ? cmake_asked(it->cwd.empty() ? u.root : std::string(), with_cmake(it->cmd, u.cmake_type, u.cmake_target)) : it->cmd;
+        const std::string build = it->system == "CMake" ? cmake_asked(it->cwd.empty() ? u.root : std::string(), with_cmake(it->cmd, u.cmake_type, u.cmake_target, {}, windows_system(remote_system(u.root)))) : it->cmd;
         cmd = "cd " + sh_word(first) + " && " + with_setup(*it, build) + " && cd " + sh_word(then) + " && " + t.cmd;
     }
     // (A finder's task that writes or reads the board through a tool of its
@@ -2333,7 +2338,7 @@ void Builds::build_panel_draw(TextBox& box, bool focused) {
         const bool cur = task_key(t) == u.current;
         if (cur) put(box, font, y, 0, "\xE2\x96\xB6", ink::kAccent);
         const u32 c = put(box, font, y, 2, fit_text(t.name, cols > 2 ? cols - 2 : 1), cur ? ink::kStrong : ink::kText);
-        std::string after = t.system == "CMake" ? with_cmake(t.cmd, u.cmake_type, u.cmake_target, with_gpu_archs(u.root, u.cmake_options)) : t.cmd;
+        std::string after = t.system == "CMake" ? with_cmake(t.cmd, u.cmake_type, u.cmake_target, with_gpu_archs(u.root, u.cmake_options), windows_system(remote_system(u.root))) : t.cmd;
         Ink in = ink::kMuted;
 
         // (A long task's run whose tab is open says how it goes here too

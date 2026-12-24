@@ -52,6 +52,7 @@ BLIT_COMMANDS(Remote, 2800) {
     cmds.own("Download from another machine\xE2\x80\xA6", {}, [this] { remote().download(); });
     cmds.own("Slurm: An interactive allocation\xE2\x80\xA6", {}, [this] { remote().salloc(); });
     cmds.own("Open a job's node\xE2\x80\xA6", {}, [this] { remote().job_node(); });
+    cmds.own("Open a WSL distribution\xE2\x80\xA6", {}, [this] { remote().wsl_open(); });
     // Secrets.
     cmds.own("Keep a token in the keychain\xE2\x80\xA6", {}, [this] { tokens_keep_pick(); });
     cmds.own("Forget a token kept in the keychain\xE2\x80\xA6", {}, [this] { tokens_forget_pick(); });

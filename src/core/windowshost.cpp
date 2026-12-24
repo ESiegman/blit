@@ -106,6 +106,11 @@ bool windows_host(const std::string& host) {
     return known().contains(host);
 }
 
+std::vector<std::string> windows_hosts() {
+    std::lock_guard lock(known_mu);
+    return {known().begin(), known().end()};
+}
+
 void windows_host_note(const std::string& host, bool is) {
     std::lock_guard lock(known_mu);
     if (is ? !known().insert(host).second : known().erase(host) == 0) return;
@@ -115,6 +120,7 @@ void windows_host_note(const std::string& host, bool is) {
 }
 
 std::string windows_path(std::string_view path) {
+    if (windows_folder(path)) path.remove_prefix(1);  // (its drive's letter a capital, as blit has it: a server may say /c:/x)
     const bool drive = path.size() >= 2 && letter(path[0]) && path[1] == ':' && (path.size() == 2 || path[2] == '\\' || path[2] == '/');
     if (!drive && !path.starts_with("\\\\")) return std::string(path);
     std::string p(path);
@@ -122,6 +128,49 @@ std::string windows_path(std::string_view path) {
     if (!drive) return p;
     p[0] = static_cast<char>(std::toupper(static_cast<unsigned char>(p[0])));
     return "/" + p;
+}
+
+std::string wsl_mounted(std::string_view path) {
+    if (!windows_folder(path)) return {};
+    return std::string("/mnt/") + static_cast<char>(std::tolower(static_cast<unsigned char>(path[1]))) + std::string(path.substr(3));
+}
+
+bool windows_folder(std::string_view dir) { return dir.size() >= 3 && dir[0] == '/' && letter(dir[1]) && dir[2] == ':' && (dir.size() == 3 || dir[3] == '/'); }
+
+std::string windows_line(std::string_view line, size_t* at) {
+    // A drive's letter that begins a word ("C:", or "/C:" as blit gave it),
+    // then a slash. The path goes on to a character no file's name has, a
+    // compiler's "(12" after it, or another drive's: its spaces ("C:\Program
+    // Files (x86)\x.h") cannot be told from the words after it, in which a
+    // backslash is as rare as it does no harm to turn.
+    std::string out;
+    out.reserve(line.size() + 8);
+    const size_t was = at ? *at : 0;
+    auto drive = [&](size_t d) {
+        return d + 2 < line.size() && letter(line[d]) && line[d + 1] == ':' && (line[d + 2] == '\\' || line[d + 2] == '/') &&
+               (d == 0 || std::string_view(" \t\"'`([<=,;/").find(line[d - 1]) != std::string_view::npos);
+    };
+    for (size_t i = 0; i < line.size();) {
+        const bool slash = line[i] == '/' && drive(i + 1) && (i == 0 || line[i - 1] != '/');
+        const size_t d = i + (slash ? 1 : 0);
+        if (!drive(d) || (d && line[d - 1] == '/' && !slash)) {
+            out += line[i++];
+            continue;
+        }
+        size_t e = d + 2;
+        int open = 0;
+        for (; e < line.size() && !drive(e); ++e) {
+            const char c = line[e];
+            if (c == '(' && e + 1 < line.size() && line[e + 1] >= '0' && line[e + 1] <= '9') break;
+            if (c == '(') ++open;
+            else if (c == ')' && --open < 0) break;
+            else if (std::string_view("\t\"'`<>|*?:[]").find(c) != std::string_view::npos) break;
+        }
+        if (!slash && at && was >= i) ++*at;
+        out += windows_path(line.substr(d, e - d));
+        i = e;
+    }
+    return out;
 }
 
 std::string windows_native(std::string_view path) {

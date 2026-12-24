@@ -161,6 +161,9 @@ std::vector<AgentBinary> agent_binaries() {
     out.push_back({"Linux riscv64", here});
 #endif
 #endif
+#if defined(BLIT_AGENT_STANDIN)
+    if (std::getenv("BLIT_FAKE_WINDOWS")) out.push_back({"Windows x86_64", {reinterpret_cast<const char*>(kHere), sizeof kHere}});
+#endif
 #endif
     return out;
 }
@@ -2127,6 +2130,14 @@ std::string Remote::system() const {
     return impl_->system;
 }
 bool Remote::windows() const { return windows_system(system()); }
+std::string remote_system(std::string_view path) {
+    std::string host, there;
+    if (!split_remote(path, &host, &there)) return {};
+    for (const std::shared_ptr<Remote>& r : Remote::all())
+        if (r->host() == host)
+            if (std::string s = r->system(); !s.empty()) return s;
+    return windows_host(host) ? "Windows x86_64" : "";
+}
 std::string Remote::agent_path() const {
     std::lock_guard lock(impl_->mu);
     return impl_->dir.empty() || impl_->agent_file.empty() ? std::string() : impl_->dir + "/" + impl_->agent_file;

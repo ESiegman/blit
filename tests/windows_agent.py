@@ -499,7 +499,17 @@ def bootstrap(host):
         command = re.search(r'return "(powershell [^"]*-EncodedCommand )"', text).group(1)
         p = subprocess.Popen(["ssh", "-T", "-o", "BatchMode=yes", "-o", "StrictHostKeyChecking=accept-new", host,
                               command + base64.b64encode(script.encode("utf-16-le")).decode()], stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=t.log, bufsize=0)
-        line = lambda: b"".join(iter(lambda: p.stdout.read(1), b"\n")).decode()
+
+        def line():
+            got = b""
+            while not got.endswith(b"\n"):
+                c = p.stdout.read(1)
+                if not c:
+                    t.log.seek(0)
+                    raise Failed("ssh ended (%s): %r, %r" % (p.wait(), got, t.log.read()))
+                got += c
+            return got[:-1].decode()
+
         said = [line(), line()]
         body = open(t.agent, "rb").read()
         p.stdin.write(b"blit-agent-windows-x86_64-%s.exe\n" % hashlib.sha256(body).hexdigest()[:16].encode())

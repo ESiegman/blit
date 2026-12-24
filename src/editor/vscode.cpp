@@ -6,23 +6,23 @@
 #include "json.hpp"
 #include "projenv.hpp"
 #include "remote.hpp"
+#include "windowshost.hpp"
 
 namespace blit {
 
 namespace {
 
+// The name VS Code has for what the machine the project is on runs: the
+// part of a task or a configuration that is that system's own.
+const char* os_of(const std::string& root) {
 #if defined(__APPLE__)
-constexpr const char* kOs = "osx";
-#elif defined(_WIN32)
-constexpr const char* kOs = "windows";
+    constexpr const char* here = "osx";
 #else
-constexpr const char* kOs = "linux";
+    constexpr const char* here = "linux";
 #endif
-
-// A field of the object, the platform's own part's over the object's.
-json::Value field(const json::Value& o, std::string_view key) {
-    if (const json::Value mine = o[kOs][key]; mine.exists()) return mine;
-    return o[key];
+    if (!is_remote(root)) return here;
+    const std::string s = remote_system(root);
+    return windows_system(s) ? "windows" : s.starts_with("Darwin") ? "osx" : "linux";
 }
 
 struct Vars {
@@ -145,6 +145,11 @@ std::vector<BuildTask> read_vscode(const std::string& root, std::string* problem
     std::vector<BuildTask> out;
     std::string host, there;
     const bool remote = split_remote(root, &host, &there);
+    // (A field of the object, the system's own part's over the object's.)
+    const auto field = [os = os_of(root)](const json::Value& o, std::string_view key) {
+        if (const json::Value mine = o[os][key]; mine.exists()) return mine;
+        return o[key];
+    };
     Vars v;
     v.root = remote ? there : root;
     v.base = v.root.substr(v.root.rfind('/') + 1);

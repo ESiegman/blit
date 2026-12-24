@@ -96,6 +96,7 @@ jobs:
       # itself alone: the agent copied and started as blit does it, whatever
       # shell sshd gives a command to.
       - name: Through ssh
+        timeout-minutes: 5
         shell: powershell
         run: |
           if (-not (Get-Service sshd -ErrorAction SilentlyContinue)) { Add-WindowsCapability -Online -Name OpenSSH.Server~~~~0.0.1.0 | Out-Null }
@@ -114,6 +115,7 @@ jobs:
             Remove-Item -Recurse -Force "$env:LOCALAPPDATA\blit test"
           }
       - name: In a WSL distribution
+        timeout-minutes: 8
         shell: powershell
         run: |
           wsl --install -d Ubuntu-24.04 --no-launch

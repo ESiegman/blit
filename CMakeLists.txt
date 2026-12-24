@@ -906,6 +906,10 @@ if(BLIT_DEV)
   add_executable(blit_hops_test tests/hops_test.cpp src/editor/jobnodes.cpp)
   target_link_libraries(blit_hops_test PRIVATE blit_core)
   add_test(NAME hops COMMAND blit_hops_test)
+  # A Windows machine worked on from here: its paths, its compiler's errors, wsl.exe's list, the agent's start (tests/windowshost_test.cpp).
+  add_executable(blit_windowshost_test tests/windowshost_test.cpp)
+  target_link_libraries(blit_windowshost_test PRIVATE blit_core)
+  add_test(NAME windowshost COMMAND blit_windowshost_test)
   # A log read: a line's level and time, log stream's and journalctl's JSON (tests/logread_test.cpp).
   add_executable(blit_logread_test tests/logread_test.cpp src/editor/logread.cpp)
   target_link_libraries(blit_logread_test PRIVATE blit_core)
@@ -1307,6 +1311,8 @@ if(BLIT_DEV)
     blit_drive_test(container)
     # Two hops away: a container and a batch job's node reached through an ssh machine, their terminals, language server and debugger, the middle machine lost and back.
     blit_drive_test(chained)
+    # A Windows machine over ssh, a stand-in for one: its files, PowerShell, a build's errors, and a distribution in its WSL.
+    blit_drive_test(windows)
     # The status bar's parts and clicks, a language with no colours, the window's title.
     blit_drive_test(status)
     # Which language a file is, what init.lua says of languages, and the ones built in.

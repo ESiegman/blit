@@ -76,6 +76,7 @@
 #include "config.hpp"
 #include "packs.hpp"
 #include "remote.hpp"
+#include "windowshost.hpp"
 #include "trust.hpp"
 #include "render.hpp"
 #include "elf.hpp"
@@ -2271,6 +2272,10 @@ bool Debugger::debug_open(const std::string& near, const std::string& dir, bool 
     std::string host, there;
     // (Attaching names no program: the machine is the folder's.)
     const bool remote = split_remote(near.empty() ? dir : near, &host, &there);
+    if (remote && windows_system(remote_system(near.empty() ? dir : near))) {
+        host_.notify("blit does not debug on a Windows machine: " + host + " builds and runs the program, and a WSL distribution of its (Open a WSL distribution) debugs one", 3);
+        return false;
+    }
     u.remote = remote ? remote_prefix(host) : std::string();
     u.dap = std::make_unique<Dap>();
     u.dap->set_deadline(pause_wait_ns());  // (a request not answered after that long, while stopped: debug_request_overdue)

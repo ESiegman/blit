@@ -413,8 +413,8 @@ void MachineFeature::fill(Doc& d) {
         panels_.view_fill(d.id, std::move(text), std::move(off), std::move(style), 0, 0);
         return;
     }
-    char load[64];
-    std::snprintf(load, sizeof load, "load %.2f %.2f %.2f", s.load[0], s.load[1], s.load[2]);
+    char load[64] = "no load figure on Windows";
+    if (s.load[0] >= 0) std::snprintf(load, sizeof load, "load %.2f %.2f %.2f", s.load[0], s.load[1], s.load[2]);
     put(t.title + "  \xC2\xB7 " + std::to_string(s.cores.size()) + (s.cores.size() == 1 ? " core" : " cores") + "  \xC2\xB7 " + load + "  \xC2\xB7 " + std::to_string(s.procs) + " processes" +
             (t.why.empty() ? std::string() : "  \xC2\xB7 " + t.why),
         4);
