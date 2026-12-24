@@ -589,6 +589,89 @@ def slx(t, name, parts):
     with zipfile.ZipFile(t.path(name), "w") as z:
         for part, text in parts.items():
             z.writestr(part, text)
+# The MATLAB jobs tab's rows (its keys' two lines left off), without the times, which are now's.
+def jobs_tab(line):
+    line = re.sub(r"\|MATLAB is running [^|]*", "", line)
+    line = re.sub(r"(\w{3} [ \d]\d, |\d{4}-\d\d-\d\d|)\d\d:\d\d  +|\d{4}-\d\d-\d\d  +", "", line)
+    return re.sub(r"  +(-|[\d:]+\d)(?=\|)", "", line).split("||")[1:]
+
+
+def jobs_project(t):
+    P = project(t)
+    t.write("p/solve.m", "function y = solve(x)\n  y = inner(x);\n  function v = inner(k), v = k(4); end\nend\n")
+    t.write("p/+pkg/helper.m", "function y = helper(x)\n  y = cost(x);\nend\n")
+    t.write("p/old/helper.m", "function y = helper(x)\n  y = 1;\nend\n")
+    env = {"FAKE_MATLAB_PARALLEL": os.path.join(FIX, "parallel"), "FAKE_MATLAB_LINES": t.path("jobs.log"), "FAKE_MATLAB_JOBS_END": t.path("jobs-end")}
+    return P, env
+
+
+def test_batch_jobs(t):
+    # "Show MATLAB's parallel pool and batch jobs": this machine's profile's
+    # jobs, a failed task opened at its line, a job's log and its results;
+    # one that ends while the tab is open said, with the toolbox it wanted.
+    setup(t)
+    P, env = jobs_project(t)
+    open_tab = "workdir:%s;frame;matlabwait;command:Show MATLAB's parallel pool and batch jobs;matlabanswered;frame;" % P
+    got = session(t, open_tab + "embdump:matlabjobs;key:Down;key:Down;key:Return;settle;frame;docdump:0", P + "/main.m", env=env)
+    t.check("no pool; the jobs, the newest first", jobs_tab(got[0] + "|"), [
+        "Pool   none running", "Batch jobs   Processes, MATLAB's default profile, on MATLAB's own machine (they end with MATLAB)|"
+        "  3  stats  running|  2  solve  failed|      task 1  solve.m:3  Index exceeds the number of array elements. Index must not exceed 3.|  1  sweep  finished|"])
+    t.check("the failed task's line", got[-2:], ["", "> |  function v = inner(k), v = k(4); end"])
+    got = session(t, open_tab + "key:Down;key:c;matlabanswered;frame;docdump:30;key:cmd+w;frame;key:o;matlabanswered;tablewait;tabledump", P + "/main.m", env=env)
+    t.check("what it printed, and its error", "\n".join(got).count("Error using inner (line 3)") > 0, True)
+    t.check("its results, as MATLAB's file of them", "out1" in got[-1], True)
+    got = session(t, open_tab + "lua:io.open('%s', 'w'):close();key:r;matlabanswered;frame;toastdump;embdump:matlabjobs" % t.path("jobs-end"), P + "/main.m", env=env)
+    t.check("one ended: said, with what it needed", any("Batch job 3 (stats) failed: 'fitlm' requires Statistics and Machine Learning Toolbox." in l for l in got), True)
+    t.check("and in the tab", "stats.m:2  'fitlm' requires" in got[-1], True)
+
+
+def test_batch_job_sent(t):
+    # The file in front sent: a script, then a function with its inputs and
+    # a pool of its own, to the profile chosen; cancelled, run again, deleted.
+    setup(t)
+    P, env = jobs_project(t)
+    send = "command:Send the MATLAB file as a batch job;matlabanswered;frame;"
+    got = session(t, "workdir:%s;frame;matlabwait;%skey:Return;frame;key:Return;matlabanswered;frame;embdump:matlabjobs;key:x;matlabanswered;frame;embdump:matlabjobs;"
+                  "key:Return;frame;finddump;text:Run it;key:Return;matlabanswered;frame;embdump:matlabjobs;key:d;matlabanswered;frame;embdump:matlabjobs" % (P, send), P + "/main.m", env=env)
+    tabs = [l for l in got if l.startswith("emb: Enter: a failed")]
+    t.check("sent, and in the tab", "|  4  main   running" in tabs[0], True)
+    t.check("cancelled", "|  4  main   failed" in tabs[1] and "The job was cancelled by user" in tabs[1], True)
+    t.check("which is said once", [l for l in got if "Batch job 4" in l], ["Batch job 4 is cancelled", "Batch job 4 runs again as job 5"])
+    t.check("run again as another", "|  5  main   running" in tabs[2], True)
+    t.check("that one deleted", "|  5  " in tabs[3], False)
+    t.write("jobs.log", "")
+    session(t, "workdir:%s;frame;matlabwait;%skey:Down;key:Return;frame;key:BackSpace;text:4;key:Return;frame;key:Return;matlabanswered;frame" % (P, send), P + "/+pkg/helper.m", env=env)
+    with open(t.path("jobs.log")) as f:
+        lines = [l for l in f.read().split("\n") if l.startswith("batch")]
+    t.check("a package's function, its inputs and its pool", lines, ["batch pkg.helper | Lab cluster | 4 | 1 | {0}"])
+
+
+def test_parallel_pool(t):
+    # A pool started with the workers asked for and stopped; each worker's
+    # load read from the machine; a cluster's profile, whose failed task's
+    # file is found in the project though it ran elsewhere.
+    setup(t)
+    P, env = jobs_project(t)
+    got = session(t, "workdir:%s;frame;matlabwait;command:Show MATLAB's parallel pool and batch jobs;matlabanswered;frame;key:s;matlabanswered;frame;key:Return;frame;text:3;key:Return;"
+                  "matlabanswered;embwait:matlabjobs=MB;embdump:matlabjobs;key:s;matlabanswered;embwait:matlabjobs=none running;embdump:matlabjobs" % P, P + "/main.m", env=env)
+    tabs = [l for l in got if l.startswith("emb: Enter: a failed")]
+    t.check("three workers, each with its load", len(re.findall(r"\|  \d   bench  \d+ +\d+% +\d+ MB  \w+", tabs[0])), 3)
+    t.check("the pool said", "Pool   Processes, 3 workers, idle, stops after 30 minutes without work" in tabs[0], True)
+    t.check("stopped", "Pool   none running" in tabs[-1], True)
+    got = session(t, "workdir:%s;frame;matlabwait;command:Show MATLAB's parallel pool and batch jobs;matlabanswered;frame;key:p;frame;finddump;key:Down;key:Return;matlabanswered;frame;"
+                  "embdump:matlabjobs;key:Down;key:Down;key:Down;key:Down;key:Down;key:Return;settle;frame;docdump:0" % P, P + "/main.m", env=env)
+    tab = [l for l in got if l.startswith("emb: Enter: a failed")][-1]
+    t.check("a cluster's jobs", "Batch jobs   Lab cluster|" in tab and "40 of 40 tasks done, 22 failed" in tab, True)
+    t.check("its failed task's line, in the project's package", got[-1], "> |  y = cost(x);")
+
+
+def test_no_parallel_toolbox(t):
+    # A MATLAB without Parallel Computing Toolbox: named, and offered.
+    setup(t)
+    P = project(t)
+    got = session(t, "workdir:%s;frame;matlabwait;command:Show MATLAB's parallel pool and batch jobs;matlabanswered;frame;embdump:matlabjobs;command:Start or stop MATLAB's parallel pool;matlabanswered;frame;toastdump" % P, P + "/main.m")
+    t.check("the toolbox named", "Pools and batch jobs take Parallel Computing Toolbox, which this MATLAB does not have" in got[0], True)
+    t.check("and on the command", any("Parallel Computing Toolbox is not installed in this MATLAB" in l for l in got[1:]), True)
 
 
 def test_simulink_model(t):

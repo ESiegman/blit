@@ -915,6 +915,9 @@ std::vector<Leaf> leader_tree() {
     cmd("md", "what it needs", "Show what the MATLAB function needs (files and toolboxes)");
     cmd("mg", "generate C (Coder)\xE2\x80\xA6", "Generate C from the MATLAB function (MATLAB Coder)\xE2\x80\xA6");
     cmd("mI", "install toolbox\xE2\x80\xA6", "Install a MATLAB toolbox\xE2\x80\xA6");
+    cmd("mj", "pool and batch jobs", "Show MATLAB's parallel pool and batch jobs");
+    cmd("mJ", "start / stop pool\xE2\x80\xA6", "Start or stop MATLAB's parallel pool\xE2\x80\xA6");
+    cmd("mb", "send batch job\xE2\x80\xA6", "Send the MATLAB file as a batch job\xE2\x80\xA6");
     cmd("mk", "simulink model", "Show the Simulink model");
     cmd("mK", "simulink run (sim)", "Run the Simulink model (sim)");
     cmd("mq", "fixed against floating\xE2\x80\xA6", "Compare fixed point with floating point\xE2\x80\xA6");

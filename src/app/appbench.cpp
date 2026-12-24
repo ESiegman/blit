@@ -44,6 +44,7 @@
 #include "appdebugdata.hpp"
 #include "appbundle.hpp"
 #include "appfarm.hpp"
+#include "appmatlabjobs.hpp"
 #include "appprecision.hpp"
 #include "apprecovery.hpp"
 #include "appregs.hpp"
@@ -1081,6 +1082,7 @@ void App::run_script_items(std::string_view& rest, bool inside) {
         if (what == "pio") return pio().dump();
         if (what == "itrace") return itrace().dump();
         if (what == "farm") return farm().dump();
+        if (what == "matlabjobs") return matlab_jobs().dump();
         if (what == "bundle") return bundles().dump();
         if (what == "regs" || what == "reset" || what == "snap") return regs().dump(what);
         if (what == "vectors" || what == "logs" || what == "logplot" || what == "locks") return debug_data().dump(what);
@@ -2567,7 +2569,7 @@ void App::run_script_items(std::string_view& rest, bool inside) {
             std::fprintf(stderr, "%s\n", stack_depth().dump().c_str());
         } else if (verb == "stackwait") {  // the stack usage files read (30 s at most)
             if (!settle_until([&] { return !stack_depth().busy(); }, 30'000)) std::fprintf(stderr, "stackwait: still reading\n");
-        } else if (verb == "embdump") {  // embdump:WHAT, appdevicetree.cpp's: devicetree, dtpins, dtcursor; appemb.cpp's: dma, cycles, gpio, clock, perms, frames, blocks, hover; appregs.cpp's: regs, reset, snap; appchip.cpp's: irqs, protection, rings; appbram.cpp's: memory; apppio.cpp's: pio; appitrace.cpp's: itrace; appdebugdata.cpp's: vectors, logs, logplot, locks; appfarm.cpp's: farm; appbundle.cpp's: bundle; appscriptdebug.cpp's: scriptevents
+        } else if (verb == "embdump") {  // embdump:WHAT, appdevicetree.cpp's: devicetree, dtpins, dtcursor; appemb.cpp's: dma, cycles, gpio, clock, perms, frames, blocks, hover; appregs.cpp's: regs, reset, snap; appchip.cpp's: irqs, protection, rings; appbram.cpp's: memory; apppio.cpp's: pio; appitrace.cpp's: itrace; appdebugdata.cpp's: vectors, logs, logplot, locks; appfarm.cpp's: farm; appbundle.cpp's: bundle; appmatlabjobs.cpp's: matlabjobs; appscriptdebug.cpp's: scriptevents
             std::fprintf(stderr, "emb: %s\n", emb_dump(arg).c_str());
         } else if (verb == "embwait") {  // embwait:WHAT=TEXT, embdump:WHAT has TEXT in it (10 s at most)
             const size_t eq = arg.find('=');

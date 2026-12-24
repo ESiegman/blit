@@ -1020,6 +1020,10 @@ if(BLIT_DEV)
   add_executable(blit_mltbx_test tests/mltbx_test.cpp src/editor/mltbx.cpp)
   target_link_libraries(blit_mltbx_test PRIVATE blit_core)
   add_test(NAME mltbx COMMAND blit_mltbx_test)
+  # MATLAB's parallel pool and batch jobs, from its answers (tests/matlabparallel_test.cpp).
+  add_executable(blit_matlabparallel_test tests/matlabparallel_test.cpp src/editor/matlabparallel.cpp)
+  target_link_libraries(blit_matlabparallel_test PRIVATE blit_core)
+  add_test(NAME matlabparallel COMMAND blit_matlabparallel_test ${CMAKE_SOURCE_DIR}/tests/matlab/parallel)
   # A Simulink model read without Simulink (tests/slx_test.cpp).
   add_executable(blit_slx_test tests/slx_test.cpp src/editor/slx.cpp src/editor/slxflow.cpp src/editor/slxpage.cpp src/editor/gencode.cpp src/editor/fixcompare.cpp src/editor/xmltree.cpp)
   target_link_libraries(blit_slx_test PRIVATE blit_archive blit_lsp blit_core)

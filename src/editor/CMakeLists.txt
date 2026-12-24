@@ -378,6 +378,7 @@ target_sources(blit PRIVATE
   matlabcode.cpp
   matlabdap.cpp
   matlabflow.cpp
+  matlabparallel.cpp
   matlabparfor.cpp
   matlabsession.cpp
   matlabshape.cpp
