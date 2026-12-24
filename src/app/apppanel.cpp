@@ -34,6 +34,8 @@
 #include "apptest.hpp"
 #include "apppython.hpp"
 #include "apparchive.hpp"
+#include "appbinary.hpp"
+#include "archive.hpp"
 #include "appbusregs.hpp"
 #include "apprefactor.hpp"
 #include "appvalidusage.hpp"
@@ -2363,7 +2365,7 @@ void App::panel_menu_open(const std::string& target, int x, int y) {
     const bool read = tree_address(target);  // (in a commit or an image: only what looks at it)
     for (u32 i = 0; i < kMenuCount; ++i) {
         if (read && (i == kMenuNewFile || i == kMenuNewFolder || i == kMenuRename || i == kMenuTrash || i == kMenuSetRoot || i == kMenuReveal)) continue;
-        if (i == kMenuInside && (!node || node->dir)) continue;
+        if (i == kMenuInside && !(node && !node->dir && (is_archive_name(target) || (is_remote(target) && !tree_here(target)) || binary().opens(target)))) continue;  // (elsewhere it is not read to know)
         items.push_back({i == kMenuTrash && !FileTree::has_trash() ? "Delete" : kMenu[i], font_ ? key_symbols(kMenuKeys[i], *font_) : std::string(), [this, i] { panel_menu_do(i); }});
     }
     if (node && node->dir && (is_remote(target) ? data_kind(target) == DataKind::kArrays : is_array_folder(target)))  // (a Zarr store)

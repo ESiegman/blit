@@ -327,6 +327,7 @@ bool FindFeature::files_ready(u64* hits) {
     FindBox& f = box();
     if (f.pattern.empty() || f.pattern.bad() || !input_.find_current(400) || !f.shown) return false;
     const FindResults& r = *f.shown;
+    if (tree_address(f.root)) return say(tree_label(f.root) + " is only to read: nothing is replaced"), false;
     if (!f.marks.empty()) return say("Replacing changes every hit: open the marked ones as a tab (" + std::string("Open Search in files' hits as a tab") + ") to replace in those alone"), false;
     if (r.searching) return say("Still searching: replace when it has finished"), false;
     if (r.capped) return say("More than " + std::to_string(Finder::kMaxLines) + " lines have it: narrow the search to replace"), false;

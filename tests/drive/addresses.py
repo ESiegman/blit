@@ -112,6 +112,9 @@ def test_a_commit(t):
         t.check("its file opened", b.one("key:ctrl+U;text:app;findwait;key:Return;remotewait;settle;tabsdump"), "README.md | old.c | app.c")
         t.check("Search in files", b.one("key:cmd+shift+F;text:needle;settle;findwait;finddump"), "text [needle] 2 of 2 : >src/app.c:1:34 src/old.c:1:8")
         t.check("Return: the line", b.one("key:Down;key:Return;remotewait;settle;vimdump").split(" | ")[2:], ["1:8", "/* the needle that went */"])
+        said = b("open:" + top + "/src/old.c;remotewait;settle;key:cmd+shift+F;settle;text:needle;findwait;key:cmd+shift+H;text:pin;findwait;key:cmd+Return;frame")
+        t.check("replaced in none of them", (said, b.one("findwait;finddump").split(" : ")[0]), (["blit: work at %s is only to read: nothing is replaced" % v1[:10]], "text [needle] with> [pin] 2 of 2"))
+        b("key:Escape")
         b("open:" + work + "/README.md;settle")
         t.check("the project's own search", b.one("key:cmd+shift+F;text:needle;settle;findwait;finddump"), "text [needle] 0 of 0 :")
         b("key:Escape")
@@ -203,13 +206,9 @@ def test_started_with(t):
     t.check("a file", t.once("remotewait;settle;tabsdump;docdump", "git://v1/src/old.c", cwd=work)[0::2], ["old.c", "> |/* the needle that went */"])
     t.init(INIT.replace("blit.opt.editor.restore = false\n", ""))
     top = address("git", work, v1)
-    b = t.blit("git://%s/src" % v1, size="1600x900", cwd=work)
-    try:
-        b("remotewait;settle;settle")
-        t.check("a folder: beside the one worked in", [n for n in rows(b, top) if n in ("src/", "1/src/")], ["src/", "1/src/"])
-        opened(b, top + "/src/old.c")
-    finally:
-        b.close()
+    got = t.once("remotewait;settle;settle;frame;treedump", "git://%s/src" % v1, cwd=work)
+    t.check("a folder: beside the one worked in", [n in got[-1] for n in (" src/@", " " + top + "/src/@", "/src/old.c@")], [True, True, True])
+    t.once("open:%s/src;remotewait;settle;settle;open:%s/src/old.c;remotewait;settle;frame;quit" % (top, top), work, size="1600x900", cwd=work)
     b = t.blit(work, size="1600x900", cwd=work)
     try:
         b("remotewait;settle;settle")

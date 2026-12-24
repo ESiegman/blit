@@ -135,6 +135,7 @@ blit_core: editing, settings, files here and on other machines, and the engines 
 - `textchange.hpp`: Changes to a text as plain data
 - `threads.cpp, threads.hpp`: Work spread over several threads at once, for code that would rather not take in <thread> (a costly header) for it.
 - `topology.cpp, topology.hpp`: A machine's CPUs as lstopo draws them
+- `treehost.cpp, treehost.hpp`: Trees that are no folder on any disk, browsed as another machine's are
 - `undo.cpp`: The undo tree (editor.hpp)
 - `vcpkgstate.cpp, vcpkgstate.hpp`: vcpkg in a project (milestone 23)
 - `vim.cpp, vim.hpp`: Modal editing, the way Vim and Neovim do it
@@ -409,6 +410,7 @@ the editor (blit), but App: the engines, models and views its features use, the 
 - `fsm.cpp, fsm.hpp`: A state machine yosys found in a module (its fsm_detect and fsm_extract passes: an $fsm cell in the netlist, netlist.hpp), read back
 - `fwlibs.cpp, fwlibs.hpp`: Firmware libraries and components (appfwlibs.cpp's "Add a library to the project…")
 - `fwpins.cpp, fwpins.hpp`: The pins a firmware's sources name
+- `fwtree.cpp, fwtree.hpp`: What is inside a firmware image as a tree to browse (treehost.hpp's "fw://IMAGE/" addresses)
 - `gantt.cpp`: Gantt charts and timelines, laid out along time (a Gantt chart's tasks as bars against a date axis) or along a row of periods (a timeline's, each with its ev...
 - `ghactions.cpp, ghactions.hpp`: GitHub Actions workflows written here
 - `git.cpp, git.hpp`: Git, by running the `git` program.
@@ -417,6 +419,7 @@ the editor (blit), but App: the engines, models and views its features use, the 
 - `githunk.hpp`: A file's changes against git, as each document keeps them for its gutter (Doc::hunks)
 - `gitpanel.cpp, gitpanel.hpp`: The side panel's Git tab (gitpanel.cpp; git.hpp runs git)
 - `gitrun.hpp`: Git run for a feature that needs several commands one after another (each asked with what the last one said)
+- `gittree.cpp, gittree.hpp`: A commit's files as a tree to browse (treehost.hpp's "git://REV@REPOSITORY/" addresses) without checking it out
 - `goldenfiles.cpp, goldenfiles.hpp`: Tests' expected files (golden files, snapshots) that no longer match what the tests make, to be looked over and accepted or not (apptestgolden.cpp).
 - `gpukit.cpp, gpukit.hpp`: What the GPU's smaller tools work out, without drawing anything (appgpukit.cpp draws them; tests/isa_test.cpp checks them)
 - `gpusample.cpp, gpusample.hpp`: The GPU's figures as amd-smi gives them (`amd-smi metric --json`, and `amd-smi process --json`; 27.x's shapes: {"gpu_data": [...]} once, a banner then an arr...
