@@ -23,6 +23,7 @@
 #include "apppicturelink.hpp"
 #include "appnotes.hpp"
 #include "applog.hpp"
+#include "appmessages.hpp"
 #include "apppanel.hpp"
 #include "appmarkdown.hpp"
 #include "apppdf.hpp"
@@ -76,6 +77,7 @@ BLIT_COMMANDS(Data, 1550) {
     cmds.own("Run the SQL file", {}, [this] { sql().run_file(); }).needs |= kNeedSql;
     cmds.own("Stop the SQL that runs", {}, [this] { sql().stop(); }).needs |= kNeedSql;
     cmds.own("Show as a tree", {}, [this] { json_trees().tree_open(); }).needs |= kNeedJson;
+    cmds.own("Read the bytes as messages\xE2\x80\xA6", {}, [this] { messages().open(); });
     cmds.own("Show the system log", {}, [this] { system_log().open(); });
     cmds.own("Read the file as a log", {}, [this] { system_log().file_open(); });
     cmds.own("Show the CSV or TSV file as a table, or as text", {}, [this] { tables().toggle(); }).needs |= kNeedCsv;

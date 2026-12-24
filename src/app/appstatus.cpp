@@ -50,6 +50,7 @@
 #include "appslurm.hpp"
 #include "appgpu.hpp"
 #include "appjson.hpp"
+#include "appmessages.hpp"
 #include "appencoding.hpp"
 #include "builds.hpp"
 #include "debugger.hpp"
@@ -334,7 +335,6 @@ void App::status_layout(int w, int h, FrameDesc& fd) {
     const bool visual = vim_selection(&vlo, &vhi);
     mix_at(visual ? vlo * 31 + vhi : 0);
     auto at_text = [&] {
-        if (d.jtree) return json_trees().at(d);  // (a JSON tree's line: its path)
         std::string at = "Ln " + count_text(pane_->cur_line + 1) + ", Col " + count_text(static_cast<u64>(pane_->cur_col) + 1);
         u64 lo = visual ? vlo : std::min(ed.anchor(), ed.cursor()), hi = visual ? vhi : std::max(ed.anchor(), ed.cursor());
         if (ed.multi()) {  // (more carets than one: how many, for what one has selected says little)
@@ -634,9 +634,11 @@ void App::status_layout(int w, int h, FrameDesc& fd) {
                 // (Room kept for the file's longest line number and a column of
                 // two figures: what is beside it does not come and go as it moves.)
                 Seg at{at_text(), ink::kMuted, kGoLine, 2, 5};
-                if (!d.jtree) at.least = width_of("Ln " + count_text(ed.buf.line_count()) + ", Col " + count_text(10));
+                at.least = width_of("Ln " + count_text(ed.buf.line_count()) + ", Col " + count_text(10));
                 u.right.push_back(std::move(at));
             }
+            // (A tree's: the path of the value its cursor is on, a message's bytes with it.)
+            if (std::string value = d.jtree ? json_trees().at(d) : view ? messages().at(d.id) : std::string(); !value.empty()) u.right.push_back({std::move(value), ink::kMuted, kNone, 2, 5});
             const u32 step = text ? indent_step() : 0;
             if (text && !generated) u.right.push_back({d.indent_tabs ? std::string("Tabs") : "Spaces: " + count_text(step), ink::kMuted, kIndent, 2, 2});
             if (text && !generated && d.encoding) u.right.push_back({encoding_name(static_cast<Encoding>(d.encoding)), ink::kMuted, kEncoding, 2, 2});  // (UTF-8, the usual, goes unsaid)

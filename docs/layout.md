@@ -22,6 +22,7 @@ blit_base, below everything: JSON, regular expressions, shell words, strings, CS
 - `squarify.cpp, squarify.hpp`: The squarified treemap (Bruls, Huizing and van Wijk)
 - `strutil.cpp, strutil.hpp`: Small string and path helpers that many files need alike
 - `utf8.hpp`: UTF-8 decoded, and Unicode as the layout needs it
+- `yaml.cpp, yaml.hpp`: The plain part of YAML, as files that people write by hand use it (a regression's list, a FuseSoC core, a Kaitai Struct description), made JSON text for json...
 
 ## src/agentcore
 
@@ -428,6 +429,9 @@ the editor (blit), but App: the engines, models and views its features use, the 
 - `kicad.cpp, kicad.hpp`: KiCad schematics (.kicad_sch, KiCad 6 and later: S-expressions)
 - `kicadlink.cpp, kicadlink.hpp`: A KiCad that is running, linked
 - `kicadpcb.cpp, kicadpcb.hpp`: KiCad board layouts (.kicad_pcb, KiCad 6 and later)
+- `ksyexpr.cpp`: Kaitai Struct's expressions parsed (ksyfile.hpp).
+- `ksyfile.cpp, ksyfile.hpp`: A Kaitai Struct description (.ksy: https://doc.kaitai.io) read into the types it lays over a file, its expressions parsed.
+- `ksyread.cpp`: A file read by a Kaitai Struct description (ksyfile.hpp) into a tree (msgtree.hpp).
 - `langdebug.cpp, langdebug.hpp`: The debuggers of languages whose programs are run by another program
 - `layouthistory.cpp, layouthistory.hpp`: Layout undo and redo
 - `lfs.cpp, lfs.hpp`: Git LFS: a pointer file (what a checkout leaves for a file LFS keeps when it was not fetched: "version https://git-lfs.github.com/spec/v1", its oid and size)...
@@ -486,6 +490,10 @@ the editor (blit), but App: the engines, models and views its features use, the 
 - `moduleuse.cpp, moduleuse.hpp`: What each module of an FPGA design uses
 - `moduleusetext.cpp`: The modules' tree as a tab's text (moduleuse.hpp).
 - `moduleuseyosys.cpp`: Yosys's side of moduleuse.hpp
+- `msgcbor.cpp`: CBOR (RFC 8949) as a tree (msgtree.hpp)
+- `msgpack.cpp`: MessagePack as a tree (msgtree.hpp)
+- `msgproto.cpp`: Protocol Buffers as a tree (msgtree.hpp)
+- `msgtree.cpp, msgtree.hpp`: Binary message formats read as a tree
 - `mutation.cpp, mutation.hpp`: Mutation testing: the code changed on purpose, one small change at a time, the tests run on each, and the changes no test noticed (the survivors) shown where...
 - `nbview.cpp, nbview.hpp`: A notebook drawn as Jupyter shows one, in the rows the Markdown preview draws (markdown.hpp)
 - `netlist.cpp, netlist.hpp`: A yosys netlist (`write_json -compat-int`), as the schematic draws it
@@ -535,6 +543,7 @@ the editor (blit), but App: the engines, models and views its features use, the 
 - `profread.cpp, profread.hpp`: Profiles made elsewhere, read into blit's (profile.hpp), so that the Profile tab's flame graph, bottom-up, callers and callees, timeline and Compare work on...
 - `project.cpp, project.hpp`: New projects: a kind (a CMake project, a Python package ...), the choices it offers (the language standard, what is built, the libraries it uses, tests, pres...
 - `projenv.cpp, projenv.hpp`: A project's environment
+- `protofile.cpp, protofile.hpp`: A .proto file read (Protocol Buffers' own language: proto2, proto3 and the editions), and those it imports
 - `provlog.cpp, provlog.hpp`: The provenance log (appprov.cpp keeps it, the runs table of the project's state.db, blitstate.hpp)
 - `psinit.cpp, psinit.hpp`: A Zynq-7000's processor system set up by gdb
 - `pyasync.cpp, pyasync.hpp`: A running Python program's asyncio tasks, as Python 3.14's `python -m asyncio pstree PID` prints them (read from the process without running anything in it)
@@ -885,6 +894,7 @@ the editor (blit): App and its features (app*.cpp, one file per feature), and ma
 - `appmca.cpp, appmca.hpp`: "Analyze the throughput of the selected instructions (llvm-mca)" (appmca.cpp)
 - `appmcuboot.cpp`: MCUboot (mcuboot.hpp).
 - `appmemmap.cpp, appmemmap.hpp`: The memory-map designer (memmap.hpp has the map)
+- `appmessages.cpp, appmessages.hpp`: Binary messages read as a tree beside their bytes (appmessages.cpp)
 - `appmex.cpp, appmex.hpp`: "Debug the MEX file in MATLAB" (appmex.cpp)
 - `appminimap.cpp`: The minimap: down the right of a split wide enough for it, the file's lines at a couple of pixels each, each character a pixel in its colour (its syntax colo...
 - `appmisra.cpp, appmisra.hpp`: "Check the code against MISRA C (cppcheck)" (appmisra.cpp)

@@ -189,6 +189,7 @@ std::vector<Leaf> leader_tree() {
     cmd("fQf", "run file", "Run the SQL file");
     cmd("fQx", "stop", "Stop the SQL that runs");
     cmd("fj", "JSON as a tree", "Show as a tree");
+    cmd("fJ", "bytes as messages\xE2\x80\xA6", "Read the bytes as messages\xE2\x80\xA6");
     cmd("fC", "compare with file\xE2\x80\xA6", "Compare with another file\xE2\x80\xA6");
     cmd("fH", "hex: go to offset\xE2\x80\xA6", "Go to an offset in the hex view\xE2\x80\xA6");
     cmd("fV", "CSV as table / text", "Show the CSV or TSV file as a table, or as text");

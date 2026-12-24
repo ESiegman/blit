@@ -93,6 +93,7 @@
 #include "appexport.hpp"
 #include "appnotelinks.hpp"
 #include "apppicturelink.hpp"
+#include "appmessages.hpp"
 #include "appnotes.hpp"
 #include "apphexdiff.hpp"
 #include "appforward.hpp"
@@ -2296,6 +2297,10 @@ void App::run_script(const char* script) {
             std::fprintf(stderr, "markup: %s\n", docset_pages().markup_engine().c_str());
         } else if (verb == "jsondump") {  // a JSON tree's: what yp or yy copied last, and the path of the line in front's cursor (appjson.cpp)
             std::fprintf(stderr, "copied: %s | at: %s\n", json_trees().clip().c_str(), pane_->doc && pane_->doc->jtree ? json_trees().at(*pane_->doc).c_str() : "(no JSON tree)");
+        } else if (verb == "messagesdump") {  // a message's tree: the value its cursor is on, the one lit, what was copied last (appmessages.cpp)
+            settle_until([&] { return !messages().busy() && messages().wait_ms() < 0; }, 60'000);
+            frame();
+            std::fprintf(stderr, "%s\n", messages().dump().c_str());
         } else if (verb == "resultsdump") {  // the tab in front's title, then its lines joined by "|" (the cursor's marked >), and "editing" if it is edited in place
             const Editor& ed = pane_->doc->ed;
             const u64 at = ed.buf.line_of(ed.cursor());

@@ -1032,6 +1032,14 @@ if(BLIT_DEV)
   add_executable(blit_goldenfiles_test tests/goldenfiles_test.cpp src/editor/goldenfiles.cpp src/editor/git.cpp src/editor/tests.cpp src/editor/cargotests.cpp src/editor/checkfail.cpp src/editor/dejagnutests.cpp src/editor/littests.cpp src/editor/trust.cpp)
   target_link_libraries(blit_goldenfiles_test PRIVATE blit_core)
   add_test(NAME goldenfiles COMMAND blit_goldenfiles_test)
+  # Binary messages as trees: CBOR, MessagePack, Protocol Buffers, Kaitai's descriptions (tests/msgtree_test.cpp), YAML (tests/yaml_test.cpp).
+  add_executable(blit_msgtree_test tests/msgtree_test.cpp src/editor/msgtree.cpp src/editor/msgcbor.cpp src/editor/msgpack.cpp src/editor/msgproto.cpp src/editor/protofile.cpp
+    src/editor/ksyexpr.cpp src/editor/ksyfile.cpp src/editor/ksyread.cpp)
+  target_link_libraries(blit_msgtree_test PRIVATE blit_core ZLIB::ZLIB)
+  add_test(NAME msgtree COMMAND blit_msgtree_test ${CMAKE_SOURCE_DIR}/tests/messages)
+  add_executable(blit_yaml_test tests/yaml_test.cpp)
+  target_link_libraries(blit_yaml_test PRIVATE blit_base)
+  add_test(NAME yaml COMMAND blit_yaml_test)
   # The files a change reaches, for the tests it touches (tests/testpick_test.cpp).
   add_executable(blit_testpick_test tests/testpick_test.cpp src/editor/testpick.cpp)
   target_link_libraries(blit_testpick_test PRIVATE blit_core)
@@ -1044,7 +1052,7 @@ if(BLIT_DEV)
   # Documentation comments from signatures (tests/docstub_test.cpp).
   add_executable(blit_docstub_test tests/docstub_test.cpp src/editor/docstub.cpp)
   add_test(NAME docstub COMMAND blit_docstub_test)
-  add_executable(blit_hdlpkg_test tests/hdlpkg_test.cpp src/editor/hdlpkg.cpp src/editor/svregress.cpp)
+  add_executable(blit_hdlpkg_test tests/hdlpkg_test.cpp src/editor/hdlpkg.cpp)
   target_link_libraries(blit_hdlpkg_test PRIVATE blit_lsp blit_core)
   add_test(NAME hdlpkg COMMAND blit_hdlpkg_test ${CMAKE_SOURCE_DIR}/tests/hdlpkg)
   # C++20 module units read, the module graph (tests/cxxmodules_test.cpp).
@@ -1343,6 +1351,8 @@ if(BLIT_DEV)
     blit_drive_test(commanduse)
     blit_drive_test(table)
     blit_drive_test(data)
+    # Binary messages as a tree beside their bytes, each lighting the other (appmessages.cpp).
+    blit_drive_test(messages)
     blit_drive_test(workbench)
     blit_drive_test(compute)
   blit_drive_test(gpurecord)

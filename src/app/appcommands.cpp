@@ -1029,6 +1029,7 @@ void App::menu_create() {
         {"Inspect a binary\xE2\x80\xA6", "View the file as"},
         {"Go to an offset in the hex view\xE2\x80\xA6", "View the file as"},
         {"Show as a tree", "View the file as"},
+        {"Read the bytes as messages\xE2\x80\xA6", "View the file as"},
         {"Show the CSV or TSV file as a table, or as text", "View the file as"},
         {"Query this database in a buffer", "View the file as"},
         {"Go to page\xE2\x80\xA6", "View the file as"},
