@@ -12,7 +12,7 @@ using blit_wire::Reader;
 using blit_wire::Writer;
 
 std::unique_ptr<RemoteTable> RemoteTable::open(std::shared_ptr<Remote> r, const std::string& there, std::function<void()> told, std::string* why, const std::stop_token& stop) {
-    if (r->agent_level() < 9) return *why = "blit's agent on " + r->host() + " is too old to read a table there", nullptr;
+    if (!r->reads_tables()) return *why = "blit's agent on " + r->host() + " is too old to read a table there", nullptr;
     std::unique_ptr<RemoteTable> t(new RemoteTable());
     t->remote_ = std::move(r);
     t->told_ = std::move(told);

@@ -1425,7 +1425,7 @@ void GitFeature::offer_take() {
         const bool stage = a == kActStageHere;
         g.m().busy = stage ? "Stage" : "Unstage";
         g.m().note.clear();
-        git_.stage(d->id, full_path(d->ed.path), std::move(pieces), h.line, h.line + h.count, stage, g.m().busy, d->encoding);
+        git_.stage(d->id, full_path(d->ed.path), pieces, h.line, h.line + h.count, stage, g.m().busy, d->encoding);
         ++gen_;
     }
 }
