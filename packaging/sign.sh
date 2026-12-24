@@ -160,5 +160,7 @@ set --
 for s in ./*.minisig2 ./*.minisig; do [ -f "$s" ] && set -- "$@" "$s"; done
 [ "$#" -eq "$signed" ] || { echo "$signed files, but $# signatures made" >&2; exit 1; }
 gh release upload "$tag" --repo "$repo" --clobber "$@"
-gh release edit "$tag" --repo "$repo" --draft=false
+# (A pre-release's tag, v1.2.0-rc.1: for the preview channel alone, never GitHub's latest.)
+case "$tag" in *-*) preview=true ;; *) preview=false ;; esac
+gh release edit "$tag" --repo "$repo" --draft=false --prerelease="$preview"
 echo "$tag: $signed files signed and the release published"

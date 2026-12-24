@@ -13,6 +13,9 @@ name: release
 # here) and publish; a blit built with that key updates only to files
 # signed by it (src/sign/sign.hpp).
 #
+# A tag with a pre-release in it (v1.2.0-rc.1) is released as one: blits on
+# the preview channel update to it (updates.channel), the others never.
+#
 # macOS: blit.app for macOS 14 and later, with SDL3 and FreeType built from
 # their sources for that macOS and copied inside, so it runs on a Mac without
 # them. Signed with a Developer ID and notarized by Apple when the
@@ -355,13 +358,18 @@ jobs:
           else
             mac_open="It is signed ad hoc, not by a developer Apple knows, so macOS stops the first start of a downloaded copy: right-click it, choose Open and confirm, or run xattr -dr com.apple.quarantine /Applications/blit.app."
           fi
+          # (A pre-release: never GitHub's latest, so the installer is told which.)
+          case "$TAG" in
+          *-*) preview=true; sh="sh -s -- --version $version" ;;
+          *) preview=false; sh=sh ;;
+          esac
           sums=$(cat files/*/*.sha256 | sed 's/^/    /')
           cat > notes.md <<EOF
           blit $version for macOS (Apple silicon) and Linux (x86-64).
 
           **Install** (or update to this one), on either:
 
-              curl -fsSL https://github.com/$GH_REPO/releases/latest/download/install.sh | sh
+              curl -fsSL https://github.com/$GH_REPO/releases/latest/download/install.sh | $sh
 
           blit.app in Applications, or ~/.local/opt/blit with its menu entry on
           Linux, and the \`blit\` command on the PATH; blit then updates itself
@@ -415,7 +423,7 @@ jobs:
             printf '\nSigned with minisign 2.0 (SLH-DSA, post-quantum): each file has its .minisig2 beside it, by the key in packaging/release-key.pub (minisign -V -p release-key.pub -m FILE checks one).\n' >> notes.md
           fi
           if gh release view "$TAG" >/dev/null 2>&1; then
-            [ -n "$draft" ] && gh release edit "$TAG" --draft=true
+            [ -n "$draft" ] && gh release edit "$TAG" --draft=true --prerelease="$preview"
             # (The signatures of the files there before go with them: new
             # files are signed again by packaging/sign.sh, never left beside
             # signatures of others.)
@@ -424,6 +432,6 @@ jobs:
             done
             gh release upload "$TAG" files/*/* --clobber
           else
-            gh release create "$TAG" files/*/* $draft --target "$GITHUB_SHA" --title "blit $version" --notes-file notes.md
+            gh release create "$TAG" files/*/* $draft --prerelease="$preview" --target "$GITHUB_SHA" --title "blit $version" --notes-file notes.md
           fi
           [ -z "$draft" ] || echo "::notice title=Sign it::blit $version is a draft until packaging/sign.sh $TAG signs and publishes it" 
