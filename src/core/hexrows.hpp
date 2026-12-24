@@ -22,6 +22,15 @@ bool hex_parse(std::string_view rows, std::string* bytes, std::string* why);
 bool hex_parse_row(std::string_view row, std::string* bytes);
 size_t hex_column(size_t i);
 
+// Bytes lit in a hex view for something beside it that is of them: the
+// first `head` a tint alone (a value's key, its length), the rest inked,
+// and a note after the row they start on.
+struct HexLit {
+    u64 from = 0, len = 0;
+    u32 head = 0;
+    std::string note;
+};
+
 // A C struct: its fields, each at its offset.
 struct StructField {
     std::string name, type;

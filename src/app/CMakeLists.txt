@@ -172,6 +172,7 @@ add_executable(blit
   appheadless.cpp
   appmachine.cpp
   appmarkdown.cpp
+  appmessages.cpp
   appmatlab.cpp
   appmatlabui.cpp
   appmca.cpp

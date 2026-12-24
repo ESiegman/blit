@@ -1169,7 +1169,7 @@ it may wait, and it never holds up blit. It gets `buf`, `address`, `name`
   asked); nothing means nothing new. Only the lines that changed are put
   in, as one step to undo, so the cursor, the marks and the undo history
   stay. It is asked for by **Refresh the document a script provides**
-  (`\ f G`) and `blit.doc.refresh(buf)`, which never replace changes that are
+  (`\ f Z`) and `blit.doc.refresh(buf)`, which never replace changes that are
   not saved, and by `:e!`, which does.
 
 A document stays open when its provider goes (`blit.doc.unprovide(name)`,

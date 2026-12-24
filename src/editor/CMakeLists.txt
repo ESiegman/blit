@@ -339,6 +339,14 @@ target_sources(blit PRIVATE
   mcuboot.cpp
   blehelper.cpp
   cbor.cpp
+  msgcbor.cpp
+  msgpack.cpp
+  msgproto.cpp
+  msgtree.cpp
+  protofile.cpp
+  ksyexpr.cpp
+  ksyfile.cpp
+  ksyread.cpp
   flashwear.cpp
   flashweardraw.cpp
   flashwearesp.cpp
