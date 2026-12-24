@@ -75,7 +75,18 @@ void RunsFeature::over(const BuildRunOver& o) {
     r.ended = static_cast<i64>(std::time(nullptr));
     r.started = o.started_at > 0 ? o.started_at : r.ended - static_cast<i64>(o.seconds);
     // (A build that went well: the program it made, its size kept with its numbers.)
-    const std::string program = r.kind == "build" && o.status == 0 && !o.stopped ? build_.build_program() : std::string();
+    std::string program;
+    if (r.kind == "build" && o.status == 0 && !o.stopped) {
+        program = build_.build_program();
+        // (Firmware is none of this machine's programs: the one the run configuration names, the chosen one's or the only one's.)
+        if (program.empty()) {
+            const auto names_one = [](const BuildTask& t) { return t.config && t.matlab.empty() && t.python.empty() && !t.program.empty(); };
+            const std::vector<BuildTask> tasks = build_.build_tasks();
+            const BuildTask* c = build_.run_config();
+            if (!c && std::ranges::count_if(tasks, names_one) == 1) c = &*std::ranges::find_if(tasks, names_one);
+            if (c && names_one(*c)) program = c->program;
+        }
+    }
     const u64 doc = o.doc;
     ++pending_;
     tasks_.job([this, r = std::move(r), proj, program, doc](std::stop_token) mutable -> std::function<void()> {
@@ -84,7 +95,7 @@ void RunsFeature::over(const BuildRunOver& o) {
         const std::shared_ptr<StateDb> db = project_state_db(proj);
         if (!db || !feed_add(*db, r)) return [this] { --pending_; };
         struct stat st{};
-        if (!program.empty() && !is_remote(program) && !r.commit.empty() && ::stat(program.c_str(), &st) == 0 && S_ISREG(st.st_mode))
+        if (!program.empty() && !is_remote(program) && ::stat(program.c_str(), &st) == 0 && S_ISREG(st.st_mode))
             (void)feed_metrics_add(*db, r.commit, r.branch, r.id, r.ended, {{"program size: " + program.substr(program.rfind('/') + 1), static_cast<double>(st.st_size), "B"}});
         db->trim();
         // (A build Ninja ran: how long each file took to compile, for "Find what makes the build slow".)

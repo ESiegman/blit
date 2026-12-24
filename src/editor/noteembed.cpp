@@ -348,6 +348,23 @@ struct Writer {
         }
     }
 
+    // The result block that starts on a line, shown in a frame: the line
+    // after it (0: none does). `under`: right under other text.
+    size_t result(std::string_view text, const Note& note, size_t line, bool mine, std::string_view whole, const Inside& in, bool under, Body* body) {
+        if (!at.result) return 0;
+        const auto c = std::ranges::find_if(note.cells, [&](const NoteCell& k) { return k.line == line && k.lang == "result"; });
+        if (c == note.cells.end()) return 0;
+        const std::string block = note_cell_code(text, *c);
+        const std::string md = at.result(block, mine ? static_cast<i64>(line) : -1);
+        if (md.empty()) return 0;
+        if (std::ranges::find(out.results, block) == out.results.end()) out.results.push_back(block);
+        const u32 no = static_cast<u32>(line);
+        if (under && !in.mark) body->add(std::string(str_trim_right(in.next)), no);
+        body->add(std::string(whole.substr(0, in.text)) + "> " + std::string(kFrame), no);
+        for (const std::string_view l : str_split(md, '\n')) body->add(in.next + (l.empty() ? ">" : "> " + std::string(l)), no);
+        return c->end;
+    }
+
     // The lines [first, end) of a note's text, as they are shown (`mark`:
     // an embedded note's; "" the note shown itself).
     Body write(std::string_view text, const Note& note, const std::string& path, size_t first, size_t end, const std::string& mark) {
@@ -420,6 +437,11 @@ struct Writer {
             const auto [a, b] = lines[first + k];
             const u32 no = static_cast<u32>(first + k);
             const Line& l = of[k];
+            if (const size_t past = result(text, note, first + k, mark.empty(), text.substr(a, b - a), l.in, k > 0 && !of[k - 1].empty, &body)) {
+                k = std::min(past, end) - first - 1;
+                if (k + 1 < of.size() && !of[k + 1].empty) body.add(std::string(str_trim_right(l.in.next)), static_cast<u32>(first + k));
+                continue;
+            }
             const std::string_view whole = text.substr(a, b - a), said = whole.substr(std::min(l.in.text, whole.size()));
             // (Not in a heading, nor in a table's row: there it is what stands for it.)
             const bool heading = said.starts_with('#') && said.find_first_not_of('#') != kNone && said[said.find_first_not_of('#')] == ' ';
@@ -519,6 +541,8 @@ NoteShown note_shown(std::string_view text, const std::string& in, const NoteLoo
     return out;
 }
 
+std::string note_file_address(std::string_view path) { return address(path); }
+
 bool note_shown_link(std::string_view url, NoteLink* out) {
     if (!url.starts_with("note:")) return false;
     url.remove_prefix(5);
@@ -535,6 +559,7 @@ NoteLookup note_lookup(NoteSources of) {
     NoteLookup at;
     at.sure = s->sure;
     at.picture = s->picture;
+    at.result = s->result;
     at.note = [s](const NoteLink& l, const std::string& in) -> std::string {
         if (l.target.empty()) return in;
         if (s->names) {

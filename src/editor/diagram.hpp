@@ -386,5 +386,8 @@ bool memmap_layout(std::string_view src, const DiagramStyle& style, Drawing* out
 // An HLS schedule (hlsscheddraw.cpp has its text): a source whose first line is "hlsschedule", and its layout; "lit ID" as a memory map's.
 bool hls_schedule_source(std::string_view src);
 bool hls_schedule_layout(std::string_view src, const DiagramStyle& style, Drawing* out, std::string* err, DiagramGeometry* geo);
+// A note's live result: waves or a plot (noteresultdraw.hpp has its text).
+bool note_result_source(std::string_view src);
+bool note_result_layout(std::string_view src, const DiagramStyle& style, Drawing* out, std::string* err, DiagramGeometry* geo);
 
 }  // namespace blit

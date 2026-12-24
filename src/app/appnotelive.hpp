@@ -7,6 +7,7 @@
 // only how many rows each line takes (LineLook, which the split's wrap map
 // asks) and what is on them. A feature of its own, through the parts of
 // AppCore it takes.
+#include <functional>
 #include <map>
 #include <memory>
 #include <span>
@@ -45,6 +46,7 @@ public:
     // the text as it is now; drop: it shows no note any more.
     LineLook* look(u64 split, Doc& d);
     void drop(u64 split);
+    void only(const std::function<bool(u64 split)>& there);  // the splits there are: any other closed
     // Before the split is laid out, and as the cursor moves: the lines whose
     // look is another now measured again in its map (`cursor`: d's cursor is
     // this split's, so its line is the one shown as it is written). `tall`:
@@ -67,7 +69,8 @@ public:
     // And back: a row of the split, a cell along it (between: the nearer
     // side of a character is meant). False: likewise.
     bool point(u64 split, const Wrap& w, u64 row, double x, bool between, u64* line, u32* col) const;
-    // A click on a task's box ticks it, or takes the tick away.
+    // A click on a task's box ticks it, or takes the tick away; one on a
+    // live result's Freeze does that.
     bool click(u64 split, const Wrap& w, u64 row, double x);
 
     // The keys as text is typed: Tab, Shift+Tab and Enter in a list or a

@@ -93,8 +93,9 @@ std::string_view LiveNote::text_of(u64 line) const {
 
 const LiveBlock* LiveNote::block(u64 line) const { return line < of_block_.size() && of_block_[line] ? &blocks_[of_block_[line] - 1] : nullptr; }
 
-void LiveNote::set(std::string text) {
-    if (gen_ && text == text_) return;
+void LiveNote::set(std::string text, bool results) {
+    if (gen_ && text == text_ && results == results_) return;
+    results_ = results;
     LiveNote was;
     was.text_ = std::move(text_), was.starts_ = std::move(starts_), was.lines_ = std::move(lines_), was.inks_ = std::move(inks_);
     was.of_block_ = std::move(of_block_), was.blocks_ = std::move(blocks_), was.refs_ = std::move(refs_), was.stamps_ = std::move(stamps_);
@@ -203,7 +204,8 @@ void LiveNote::find_blocks() {
             end += closed ? 1 : 0;
             const std::string_view s = text_of(k);
             const std::string_view info = str_trim(s.substr(std::min(s.find_first_not_of("`~", std::min<size_t>(s.find_first_of("`~"), s.size())), s.size())));
-            if (closed && end > k + 2 && diagram_fence(str_lower(info.substr(0, info.find_first_of(" \t,{"))))) make(k, end, false);
+            const std::string lang = str_lower(info.substr(0, info.find_first_of(" \t,{")));
+            if (closed && end > k + 2 && (diagram_fence(lang) || (results_ && lang == "result"))) make(k, end, false);
         } else if (l.kind == NoteLine::kText || l.kind == NoteLine::kHeading) {
             const std::string_view s = text_of(k);
             if (l.kind == NoteLine::kText && !l.item && k + 1 < lines_.size() && s.find('|') != kNone) {

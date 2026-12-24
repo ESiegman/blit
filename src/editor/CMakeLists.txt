@@ -414,6 +414,9 @@ target_sources(blit PRIVATE
   notefiles.cpp
   noteembed.cpp
   notelinks.cpp
+  noteresult.cpp
+  noteresultdraw.cpp
+  noteresultread.cpp
   notecells.cpp
   notemd.cpp
   notelists.cpp
@@ -585,6 +588,7 @@ target_sources(blit PRIVATE
   goldenfiles.cpp
   langdebug.cpp
   testpick.cpp
+  testtally.cpp
   tests.cpp
   tex.cpp
   texdata.cpp

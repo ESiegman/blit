@@ -3706,6 +3706,37 @@ void WaveTabs::want(WaveView& v, std::vector<u32> lanes) {
     if (v.load) v.load->want(v.asked);
 }
 
+WaveTabs::OnShow WaveTabs::on_show(const WaveView& v) {
+    OnShow out;
+    if (!v.wave) return out;
+    std::shared_lock lock(v.wave->mu, std::try_to_lock);
+    if (!lock.owns_lock()) return out;
+    const Wave& w = *v.wave;
+    double t0 = v.left, t1 = v.left + v.tpp * std::max(1, v.tx1 - v.tx0);
+    if (v.vrow < 0 && v.ranging && v.range_from != v.cursor) t0 = static_cast<double>(std::min(v.range_from, v.cursor)), t1 = static_cast<double>(std::max(v.range_from, v.cursor));
+    t0 = std::max(t0, static_cast<double>(w.start)), t1 = std::min(t1, static_cast<double>(w.end));
+    if (t1 <= t0) return out;
+    out.from = static_cast<u64>(t0), out.to = static_cast<u64>(std::ceil(t1));
+    for (const WaveRow& r : v.rows) {
+        const WaveSignal* s = wave_row_signal(v.items, r);
+        if (!s || (r.kind != WaveRow::kSignal && r.kind != WaveRow::kBit) || s->var >= w.vars.size()) continue;
+        const WaveVar& var = w.vars[s->var];
+        const Lane& lane = w.lanes[var.lane];
+        if (lane.kind() == LaneKind::kEvent) continue;
+        std::string name = w.path(s->var), how;
+        const WaveFormat f = wave_row_format(v.items, r);
+        if (r.kind == WaveRow::kBit) {
+            name += "[" + std::to_string((var.ranged ? std::min(var.msb, var.lsb) : 0) + static_cast<i32>(r.bit)) + "]";
+        } else if (lane.kind() == LaneKind::kBits && lane.width() > 1) {
+            if (f.radix == WaveRadix::kFixed) how = f.q_text(lane.width());
+            else if (f.radix != WaveRadix::kEnum && f.radix != wave_radix_default(var)) how = wave_radix_name(f.radix);
+            if (f.analog) how += how.empty() ? "curve" : ", curve";
+        }
+        out.signals.push_back(how.empty() ? name : name + " (" + how + ")");
+    }
+    return out;
+}
+
 std::string WaveTabs::wavedrom(const WaveView& v, size_t* signals) {
     *signals = 0;
     std::shared_lock lock(v.wave->mu, std::try_to_lock);

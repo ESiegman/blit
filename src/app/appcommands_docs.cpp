@@ -23,6 +23,7 @@
 #include "appexport.hpp"
 #include "appnotelinks.hpp"
 #include "appnotelive.hpp"
+#include "appnoteresults.hpp"
 #include "apppicturelink.hpp"
 #include "appnotes.hpp"
 #include "applog.hpp"
@@ -82,6 +83,8 @@ BLIT_COMMANDS(Docs, 1500) {
     });
     cmds.own("Insert a citation\xE2\x80\xA6", {}, [this] { cites().insert(); }).needs |= kNeedText;
     cmds.own("Paste the picture and link it", {}, [this] { picture_links().paste_here(); }).needs |= kNeedText;
+    cmds.own("Embed a live result\xE2\x80\xA6", {}, [this] { note_results().embed(); });
+    cmds.own("Freeze a live result at a run\xE2\x80\xA6", {}, [this] { note_results().freeze_here(); }).needs |= kNeedText;
     cmds.own("Export to PDF", {}, [this] { exports().to_pdf(); });
     cmds.own("Build the document (LaTeX or Typst)", {}, [this] { pdfs().tex_build(); });
     cmds.own("Show the place in the PDF (SyncTeX)", {}, [this] { pdfs().tex_forward(); });
