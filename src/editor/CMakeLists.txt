@@ -216,6 +216,8 @@ target_sources(blit PRIVATE
   rangediff.cpp
   vcs.cpp
   gfxcapture.cpp
+  gfxframe.cpp
+  gfxpicture.cpp
   gfxxml.cpp
   gpukit.cpp
   gpusample.cpp

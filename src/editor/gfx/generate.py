@@ -718,6 +718,20 @@ def main():
         for f in w.structs[s] or []:
             if f != "next":
                 w.kind(f.split()[1])
+    # (Both arms of an if by what is no parameter write the same.)
+    for i, line in enumerate(out):
+        parts = line.split("|")
+        names, kept = set(), []
+        for f in parts[1:]:
+            m = re.search(r" (if|ifnot)=(\w+)\S*", f)
+            if m and m[2] not in names:
+                f = f.replace(m[0], "")
+                if kept and kept[-1] == f:
+                    continue
+                src.notes.append(parts[0] + ": by " + m[2])
+            names.add(f.split()[0])
+            kept.append(f)
+        out[i] = "|".join(parts[:1] + kept)
     head = []
     for n, (flags, size, values) in sorted(w.enums.items()):
         prefix = "e" if n == "RDCGLenum" or n.startswith("GL") else ""

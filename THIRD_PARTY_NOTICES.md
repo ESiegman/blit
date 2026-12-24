@@ -39,6 +39,8 @@ the system has them, and are not carried either.
 | [SCOWL](https://wordlist.aspell.net)'s en_US Hunspell dictionary | 2026.02.25 | Linux | `en_US.aff`, `en_US.dic` | SCOWL's license (permissive, below) |
 | [Monocypher](https://monocypher.org) | 4.0.3 | macOS and Linux (compiled in) |  | BSD 2-Clause License or CC0 1.0 (used here under the BSD 2-Clause License) |
 | [slh-dsa.h](https://github.com/jedisct1/slh-dsa.h) | as in minisign 2.0 (jedisct1/minisign 3bbc582) | macOS and Linux (compiled in) |  | ISC License |
+| [bcdec](https://github.com/iOrange/bcdec) | 0.985 (commit 80859ed) | macOS and Linux (compiled in) |  | MIT License or the Unlicense (used here under the MIT License) |
+| [RenderDoc](https://renderdoc.org)'s call parameters | 1.47 | macOS and Linux (compiled in) |  | MIT License |
 | [Unicode](https://www.unicode.org)'s character names | 18.0.0 | macOS and Linux (compiled in) |  | Unicode License V3 |
 | [Nerd Fonts](https://www.nerdfonts.com)' icon names | 3.4.0 | macOS and Linux (compiled in) |  | MIT License |
 | [zlib](https://zlib.net) | 1.3.1 | the Linux agents (linked in, from Debian's in Docker's gcc:16) |  | zlib License |
@@ -1530,4 +1532,62 @@ AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
 LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
+```
+
+## bcdec
+
+https://github.com/iOrange/bcdec, the MIT License (third_party/bcdec/bcdec.h, at its end), which it offers beside the Unlicense. It decodes the
+block-compressed textures (BC1 to BC7) of graphics captures.
+
+```
+Copyright (c) 2022 Sergii Kudlai
+
+Permission is hereby granted, free of charge, to any person obtaining a copy of
+this software and associated documentation files (the "Software"), to deal in
+the Software without restriction, including without limitation the rights to
+use, copy, modify, merge, publish, distribute, sublicense, and/or sell copies
+of the Software, and to permit persons to whom the Software is furnished to do
+so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+```
+
+## RenderDoc
+
+https://github.com/baldurk/renderdoc 1.47, the MIT License. src/editor/gfx/calls.z, the parameters of every Vulkan and OpenGL call as a RenderDoc
+capture has them, is written from its source by src/editor/gfx/generate.py.
+
+```
+Copyright (c) 2015-2026 Baldur Karlsson
+
+Copyright (c) 2014 Crytek
+
+Copyright (c) 1998-2018 [Third party code and tools](docs/credits_acknowledgements.rst)
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in
+all copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
+THE SOFTWARE.
 ```

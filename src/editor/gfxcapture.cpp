@@ -568,7 +568,7 @@ std::string GfxValue::line(size_t most) const {
         case Kind::kInt: return std::to_string(static_cast<i64>(u));
         case Kind::kBool: return u ? "true" : "false";
         case Kind::kText: return text;
-        case Kind::kResource: return u ? std::string(type.empty() ? "Resource" : type) + " " + std::to_string(u) : "none";
+        case Kind::kResource: return u ? std::string(type.empty() || type == "id" ? "Resource" : type) + " " + std::to_string(u) : "none";
         case Kind::kEnum: return text.empty() ? std::to_string(u) : text;
         case Kind::kBytes: return size_words(bytes.size());
         case Kind::kFloat: {
