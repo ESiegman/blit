@@ -784,6 +784,12 @@ the editor (blit), but App: the engines, models and views its features use, the 
 - `pyimports.cpp, pyimports.hpp`: A Python module renamed (or moved)
 - `pyrun.cpp, pyrun.hpp`: A Python program watched from inside as it runs, by a runner of blit's own (pyrun/blit_pyrun.py, run by the project's Python in the program's place)
 - `pyvalue.hpp`: Python that writes a value as a table's CSV, for blit's own questions of a Python that is not its notebook kernel
+- `queuemeasure.cpp, queuemeasure.hpp`: A run set beside a model of queues (queuemodel.hpp)
+- `queuemodel.cpp, queuemodel.hpp`: A system of queues: sources, and stages with a rate and a buffer, as text (a .queues file, or a ```queues fence in Markdown).
+- `queuepage.cpp`: A model of queues shown (queuemodel.hpp)
+- `queuesim.cpp`: The simulation of a system of queues (queuemodel.hpp), an event at a time
+- `queuetrace.cpp`: A trace's spans as a run of a model of queues (queuemeasure.hpp)
+- `queuewaves.cpp`: A dump's valid/ready handshakes as a run of a model of queues (queuemeasure.hpp)
 - `rangediff.cpp, rangediff.hpp`: Two versions of a branch compared commit by commit ("Git: Compare two versions of the branch")
 - `ranklinks.hpp`: What ranks said to each other, found once every rank's events are read (traceotf2.cpp, tracensys.cpp)
 - `rapl.cpp, rapl.hpp`: CPU energy (RAPL): a program run a few times under `perf stat -a` with the power PMU's energy counters (energy-pkg, -cores, -ram, -gpu, -psys: whichever this...
@@ -1296,6 +1302,7 @@ the editor (blit): App and its features (app*.cpp, one file per feature), and ma
 - `apppython.cpp, apppython.hpp`: The project's Python (apppython.cpp)
 - `apppytools.cpp, apppytools.hpp`: The Python project's tools (its packages, its builds and wheels, a notebook's outputs kept out of commits), Valgrind's memcheck, and a commit its pre-commit...
 - `appqemu.cpp, appqemu.hpp`: "Debug the firmware under QEMU…", "Record the firmware under QEMU" and "Replay a QEMU recording…" (appqemu.cpp)
+- `appqueues.cpp, appqueues.hpp`: Models of queues (appqueues.cpp)
 - `apprails.cpp, apprails.hpp`: "Show the supply rails" (apprails.cpp)
 - `apprangediff.cpp, apprangediff.hpp`: "Git: Compare two versions of the branch, commit by commit" (apprangediff.cpp)
 - `apprecovery.cpp, apprecovery.hpp`: "Review the recovered text"

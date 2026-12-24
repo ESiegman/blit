@@ -90,6 +90,7 @@ struct DiagramPage {
     std::string said;
     std::vector<std::pair<std::string, std::string>> keys;
     bool own_keys = false;  // (those are all of them: a canvas's, appsyscanvas.cpp)
+    bool waiting = false;  // (being worked out: what comes in its place is shown from its top left, as one just opened)
     int chosen = -1;      // the node chosen as it opens, on its diagram
     std::string details;  // Markdown: what is not a diagram, opened beside it on "t" (none: no key)
 };

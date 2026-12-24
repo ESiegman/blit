@@ -318,6 +318,7 @@ class DiagramRunFeature;
 class DiagramViewFeature;
 class SysCanvasFeature;
 class AxiComposeFeature;
+class QueuesFeature;
 class MarkdownFeature;
 class LeaderFeature;
 class DesktopFeature;
@@ -2402,6 +2403,7 @@ private:
     DiagramRunFeature& diagram_runs();   // (appdiagramrun.hpp: state machines stepped, timing diagrams checked)
     AxiComposeFeature& axi_compose();    // (appaxicompose.hpp: a system of blocks made into HDL)
     SysCanvasFeature& sys_canvas();      // (appsyscanvas.hpp: a system of blocks edited in its diagram tab)
+    QueuesFeature& queue_models();       // (appqueues.hpp: a model of queues worked out, a run beside it)
     DiagramViewFeature& diagram_tabs();  // (appdiagramview.hpp: a feature's diagrams in tabs of their own)
     MarkdownFeature& markdown();  // (appmarkdown.hpp: the Markdown preview, a notebook's view)
     LeaderFeature& leader();      // (appleader.hpp: the command menu, what follows a prefix of Vim's)

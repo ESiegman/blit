@@ -96,6 +96,7 @@ add_executable(blit
   appdiagramrun.cpp
   appdiagramview.cpp
   appsyscanvas.cpp
+  appqueues.cpp
   appdiskuse.cpp
   appdoccomment.cpp
   appexits.cpp

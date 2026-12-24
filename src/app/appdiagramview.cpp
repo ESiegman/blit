@@ -33,6 +33,7 @@
 #include "uipaint.hpp"
 #include "look.hpp"
 #include "memmap.hpp"
+#include "queuemodel.hpp"
 #include "frame.hpp"
 #include "wake.hpp"
 
@@ -46,6 +47,7 @@ struct DiagramView {
     size_t part = 0;           // the diagram shown
     std::vector<size_t> back;  // those gone into from (Backspace)
     int chosen = -1;           // a node of the page, or -1
+    bool from_top = false;     // (the first after a page that said to wait)
     bool centre = false;       // (chosen as it opened: brought into view once it is drawn)
     bool turned = false;       // (another diagram of the page, no node chosen: from its top left once it is drawn)
     u64 follows = 0;           // the file's tab it is the picture of (0: none)
@@ -136,6 +138,7 @@ DiagramPage file_page(const std::string& path, const std::string& text) {
         return p;
     }
     if (sys_file(path)) return sys_page(name, text, path);  // (its ports and wires as nodes too, with a canvas's keys)
+    if (queue_file(path)) return queue_page_wait(name);  // (worked out on a worker: appqueues.cpp)
     p.heading = name;
     if (language) {
         for (DiagramSaid& d : language->read(text)) {
@@ -202,6 +205,7 @@ void take_page(DiagramView& v, DiagramPage page) {
 void page_again(DiagramView& v, DiagramPage page) {
     std::string id = v.chosen >= 0 && static_cast<size_t>(v.chosen) < v.page.nodes.size() ? v.page.nodes[static_cast<size_t>(v.chosen)].id : std::string();
     if (v.next_set) id = std::exchange(v.next, {}), v.next_set = false, v.centre = !id.empty();
+    v.from_top = v.page.waiting && !page.waiting;
     v.page = std::move(page);
     v.chosen = -1;
     const size_t n = v.page.diagrams.size();
@@ -266,7 +270,7 @@ u64 DiagramViewFeature::beside() {
         if (layout_.tab_find(front->diagram->follows, &p, &at)) layout_.tab_focus_at(p, at);
         return 0;
     }
-    if (!diagram_file(front->ed.path)) return status_.notify("Not a file drawn as a diagram (.dot, .puml, .d2, .mmd, .c4, .blocks, .wavedrom, .bd, .memmap, .ld)", 1), 0;
+    if (!diagram_file(front->ed.path)) return status_.notify("Not a file drawn as a diagram (.dot, .puml, .d2, .mmd, .c4, .blocks, .queues, .wavedrom, .bd, .memmap, .ld)", 1), 0;
     const u64 id = front->id;
     for (Doc* dp : docs_.open_docs())
         if (!layout_.preview_here() && dp->diagram && dp->diagram->follows == id) {
@@ -400,6 +404,7 @@ void DiagramViewFeature::done() {
         ImageTabs::drawn(*d->image, v.scale, v.part < v.page.diagrams.size() && v.page.diagrams[v.part].plots ? 0.4 : 0.7);
         if (std::exchange(v.turned, false)) ImageTabs::resized(*d->image, 0, 0, r.w, r.h, 0, 0);
         footer(*d);
+        if (std::exchange(v.from_top, false)) ImageTabs::reveal(*d->image, 0, 0);
         if (std::exchange(v.centre, false)) to_view(*d, v);
         views_.pictures_unmade([&](const std::string& n) { return !n.starts_with("diagram:" + std::to_string(d->id) + ":") || n == v.picture; });
     }
@@ -414,7 +419,7 @@ void DiagramViewFeature::sync() {
         DiagramView& v = *dp->diagram;
         bool again = v.look != look;
         if (v.follows)
-            if (const Doc* src = docs_.find_doc(v.follows); src && !src->loading && src->ed.revision() != v.follows_rev) {
+            if (const Doc* src = docs_.find_doc(v.follows); src && !src->loading && src->ed.revision() != v.follows_rev && !queue_file(src->ed.path)) {
                 v.follows_rev = src->ed.revision();
                 page_again(v, file_page(src->ed.path, src->ed.buf.text(0, src->ed.buf.size())));
                 tables_again(v);

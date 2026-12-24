@@ -556,6 +556,12 @@ target_sources(blit PRIVATE
   pyenvcheck.cpp
   pyimportgraph.cpp
   pyimports.cpp
+  queuemeasure.cpp
+  queuemodel.cpp
+  queuepage.cpp
+  queuesim.cpp
+  queuetrace.cpp
+  queuewaves.cpp
   refactorplan.cpp
   rapl.cpp
   raster.cpp
