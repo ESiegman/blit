@@ -274,6 +274,7 @@ int main(int argc, char** argv) {
         else if (!std::strcmp(a, "--select-all")) opt.select_all = true;
         else if (!std::strcmp(a, "--frames-in-flight")) opt.frames_in_flight = std::atoi(value());
         else if (!std::strcmp(a, "--present")) opt.present = value();
+        else if (!std::strcmp(a, "--reference")) opt.reference = opt.headless = true;  // (docs/generate.py's)
         else if (!std::strcmp(a, "--launch-wall")) opt.launch_wall = std::atof(value());
         else if (!std::strcmp(a, "--fps-cap")) opt.fps_cap = static_cast<float>(std::atof(value()));
 #endif

@@ -403,11 +403,76 @@ const luaL_Reg kAsync[] = {{"_begun", api<Api::task_begun>},   {"_ended", api<Ap
                            {nullptr, nullptr}};
 const luaL_Reg kHttp[] = {{"_ask", api<Api::http>}, {"_json", api<Api::json_text>}, {nullptr, nullptr}};
 const luaL_Reg kTcp[] = {{"_connect", api<Api::tcp>}, {"_take", api<Api::tcp_take>}, {"_send", api<Api::tcp_send>}, {nullptr, nullptr}};
+
+const LuaDocs kAsyncDocs{
+    R"lua(Functions that wait in straight-line code ([Waiting without callbacks](plugins.md#waiting-without-callbacks)). What waits works only in a task, and with `timeout` gives nil and `"timed out"` when that passes first.)lua",
+    {
+        {"", "fun(fn: function, ...): blit.Task",
+         "Runs a function as a task: one that can wait while blit carries on."},
+        {"current", "fun(): blit.Task?",
+         "The task running now."},
+        {"sleep", "fun(ms: integer)",
+         "Waits for a time to pass."},
+        {"system", "fun(argv: string[], opts?: { cwd?: string, stdin?: string, env?: table<string, string>, host?: string, timeout?: integer }): { code: integer, stdout: string, stderr: string }?, string?",
+         "Waits for a program to end, and gives what `blit.system` does."},
+        {"file", "fun(path: string, opts?: { timeout?: integer, settle?: integer, change?: boolean }): string?, string?",
+         "Waits for a file to be there and to have stopped changing for `settle` milliseconds (100), and gives its path. With `change` it waits for the next change to it."},
+        {"event", "fun(names: string|string[], opts?: { pattern?: string, timeout?: integer }): table?, string?",
+         "Waits for one of blit's events, and gives what its handler would be given."},
+        {"build", "fun(name: string, opts?: { timeout?: integer }): { name: string, ok: boolean, status: integer }?, string?",
+         "Runs a task of the Build tab and waits for it to end. nil and why when it did not start."},
+        {"all", "fun(list: (blit.Task|fun(): any)[], opts?: { timeout?: integer }): any[]?, string?",
+         "Waits for several tasks or functions at once, and gives what each gave, in the list's order. One that fails ends the functions' others."},
+        {"wait", "fun(start: fun(done: fun(...)): fun()?, opts?: { timeout?: integer }): any",
+         "Waits for anything that takes a function to call: `start(done)` sets it going, and what `done` is called with is given back. A function that `start` returns calls it off."},
+    },
+    R"lua(---@class blit.Task
+---@field cancel fun(self): boolean Ends the task where it waits, and calls off what it waited for.
+---@field state fun(self): "running"|"done"|"failed"|"cancelled" Says how the task stands.
+---@field wait fun(self, opts?: { timeout?: integer }): any Waits for the task to end, and gives what it gave.
+)lua"};
+const LuaDocs kHttpDocs{
+    "Requests to web servers, through `curl` ([Web pages](plugins.md#web-pages)). In a task they wait for the answer; with a function last they call it instead, and give a number that `blit.kill` stops.",
+    {
+        {"get", "fun(url: string, opts?: blit.HttpOptions, fn?: fun(r?: blit.HttpAnswer, why?: string)): blit.HttpAnswer?, string?",
+         "Asks for a page: the answer, or nil and why there is none."},
+        {"post", "fun(url: string, opts?: blit.HttpOptions, fn?: fun(r?: blit.HttpAnswer, why?: string)): blit.HttpAnswer?, string?",
+         "Sends a `body`, or a value as `json`, and gives the answer."},
+        {"request", "fun(method: string, url: string, opts?: blit.HttpOptions, fn?: fun(r?: blit.HttpAnswer, why?: string)): blit.HttpAnswer?, string?",
+         "Makes a request with any method."},
+    },
+    R"lua(---@class blit.HttpOptions
+---@field headers table<string, string>?
+---@field body string?
+---@field json any
+---@field timeout integer?
+---@field follow boolean?
+---@field max_bytes integer?
+
+---@class blit.HttpAnswer
+---@field status integer
+---@field ok boolean
+---@field url string
+---@field headers table<string, string>
+---@field body string
+---@field json fun(self): any The body read as JSON; nil and why when it is not.
+)lua"};
+const LuaDocs kTcpDocs{
+    "TCP connections ([TCP connections](plugins.md#tcp-connections)).",
+    {
+        {"connect", "fun(host: string, port: integer, opts?: { timeout?: integer }, fn?: fun(conn?: blit.TcpConnection, why?: string)): blit.TcpConnection?, string?",
+         "Connects, or gives nil and why. In a task it waits; with a function last, that is called with the connection."},
+    },
+    R"lua(---@class blit.TcpConnection
+---@field read fun(self, what?: integer|"line"|"all", opts?: { timeout?: integer }): string?, string? Gives what has come, so many bytes, a line, or everything until the other end closes.
+---@field write fun(self, bytes: string): boolean?, string? Sends bytes, and in a task waits until they have gone.
+---@field close fun(self) Closes the connection.
+)lua"};
 }  // namespace
 
-BLIT_LUA(async, 2800, kAsync)
-BLIT_LUA(http, 2900, kHttp)
-BLIT_LUA(tcp, 3000, kTcp)
+BLIT_LUA(async, 2800, kAsync, kAsyncDocs)
+BLIT_LUA(http, 2900, kHttp, kHttpDocs)
+BLIT_LUA(tcp, 3000, kTcp, kTcpDocs)
 
 namespace script {
 

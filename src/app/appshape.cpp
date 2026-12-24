@@ -1175,7 +1175,7 @@ std::string App::ruler_dump() {
 BLIT_COMMANDS(Selection, 410) {
     // (Where there is no fourth key to hold with the arrows, Alt+Shift with
     // + and -: every Alt+Shift, Ctrl and Ctrl+Alt arrow is taken there.)
-    cmds.own("Expand the selection", {kMac ? key(SDLK_RIGHT, kP | kS | kC) : key(SDLK_EQUALS, kA | kS)}, [this] { select_grow(true); });
+    cmds.own("Expand the selection", {mac_keys() ? key(SDLK_RIGHT, kP | kS | kC) : key(SDLK_EQUALS, kA | kS)}, [this] { select_grow(true); });
     cmds.own("Fold the block at the cursor", {key(SDLK_LEFTBRACKET, kP | kA)}, [this] { fold_close(); });
     cmds.own("Unfold the block at the cursor", {key(SDLK_RIGHTBRACKET, kP | kA)}, [this] { fold_open(); });
     cmds.own("Fold or unfold the block at the cursor", {}, [this] { fold_toggle(); });
@@ -1191,7 +1191,7 @@ BLIT_COMMANDS(Selection, 410) {
     cmds.own("Fold or unfold every #ifdef branch", {}, [this] { fold_kind(FoldKind::kBranches); });
     cmds.own("Fold or unfold every comment", {}, [this] { fold_kind(FoldKind::kComments); });
     cmds.own("Fold or unfold every function body", {}, [this] { fold_kind(FoldKind::kFunctions); });
-    cmds.own("Shrink the selection", {kMac ? key(SDLK_LEFT, kP | kS | kC) : key(SDLK_MINUS, kA | kS)}, [this] { select_grow(false); });
+    cmds.own("Shrink the selection", {mac_keys() ? key(SDLK_LEFT, kP | kS | kC) : key(SDLK_MINUS, kA | kS)}, [this] { select_grow(false); });
 }
 
 }  // namespace blit

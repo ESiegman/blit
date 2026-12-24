@@ -1076,8 +1076,8 @@ u64 App::term_docked(const std::string& dir, const std::string& command, const s
 bool App::serial_lines_busy() const { return const_cast<App*>(this)->terms().lines_busy(); }
 
 BLIT_COMMANDS(Terminals, 1000) {
-    cmds.own("Show or hide the terminal", {key(SDLK_GRAVE, kCtl)}, [this] { term_toggle(); }).state = [this] { return dock_pane() ? 1 : 0; };
-    cmds.own("New terminal", {key(SDLK_GRAVE, kCtl | kS)}, [this] { term_new(); });
+    cmds.own("Show or hide the terminal", {key(SDLK_GRAVE, ctl())}, [this] { term_toggle(); }).state = [this] { return dock_pane() ? 1 : 0; };
+    cmds.own("New terminal", {key(SDLK_GRAVE, ctl() | kS)}, [this] { term_new(); });
     cmds.own("New terminal on this machine", {}, [this] { term_new_here(); });
     cmds.own("Open the Python console", {}, [this] { py_console(true); });
     cmds.own("Send the lines to the Python console", {}, [this] { py_send_lines(); });
@@ -1087,7 +1087,7 @@ BLIT_COMMANDS(Terminals, 1000) {
     cmds.own("Follow the file as it grows", {}, [this] { term_follow(); });
     cmds.in_term("Go to the previous prompt", also({key(SDLK_UP, kP)}, {key(SDLK_UP, kP | kS)}), [this] { terms().prompt(-1); });
     cmds.in_term("Go to the next prompt", also({key(SDLK_DOWN, kP)}, {key(SDLK_DOWN, kP | kS)}), [this] { terms().prompt(1); });
-    cmds.in_term("Select the command's output", kMac ? std::vector<Chord>{key(SDLK_A, kP | kS)} : std::vector<Chord>{}, [this] { terms().select_output(); });
+    cmds.in_term("Select the command's output", mac_keys() ? std::vector<Chord>{key(SDLK_A, kP | kS)} : std::vector<Chord>{}, [this] { terms().select_output(); });
     cmds.own("Fold the command's output (or show it again)", {}, [this] { terms().fold(); });
     cmds.own("Fold the terminal's long outputs", {}, [this] { terms().fold_long(); });
     cmds.own("Show the terminal's folded outputs", {}, [this] { terms().unfold_all(); });

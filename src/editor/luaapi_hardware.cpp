@@ -584,9 +584,147 @@ const luaL_Reg kHardware[] = {{"armed", api<Api::armed>},         {"_must", api<
                               {"_rails", api<Api::rails>},        {"_rails_wave", api<Api::rails_wave>},
                               {"_trusted", api<Api::trusted>},    {"_missing", api<Api::missing>},   {"_report", api<Api::report>},
                               {nullptr, nullptr}};
+
+const LuaDocs kHardwareDocs{
+    "Boards and instruments, in a task and while hardware is armed for scripts ([Hardware from Lua](hardware-tests.md)).",
+    {
+        {"armed", "fun(): boolean, integer",
+         "Whether scripts may write to boards and instruments now, and the seconds left. Only you arm it ([Limits and hardware](plugins.md#limits-and-hardware))."},
+        {"devices", "fun(): { kind: string, name: string, usb: string?, serial: string?, address: string?, ports: string[], boards: string[], there: boolean, used: string? }[]",
+         "What is plugged in, as the Devices tab lists it."},
+        {"boards", "fun(): blit.Board[]",
+         "Every run configuration's board."},
+        {"board", "fun(name?: string): blit.Board",
+         "A run configuration's board by its name, or the Run button's."},
+        {"serial", "fun(port: string, opts?: { baud?: integer }): blit.SerialPort",
+         "Opens a serial port ([Serial ports](hardware-tests.md#serial-ports))."},
+        {"instrument", "fun(address: string): blit.Instrument",
+         "Opens an instrument that speaks SCPI ([Instruments](hardware-tests.md#instruments))."},
+        {"supply", "fun(address: string): blit.Supply",
+         "Opens a power supply of any make blit has a description of ([Supplies and rails](hardware-tests.md#supplies-and-rails))."},
+        {"rails", "fun(): blit.Rails",
+         "The project's supply rails by their names, from `.blit/rails.csv`."},
+        {"meter", R"lua(fun(meter: string|{ meter: "ppk2"|"scpi", mode?: "ampere"|"source", mv?: integer, port?: string, rate?: integer, address?: string, query?: string, scale?: number, every?: integer }): blit.Meter)lua",
+         "Opens a power meter ([Power](hardware-tests.md#power))."},
+        {"can", "fun(bus: string, opts?: { dbc?: string, network?: string }): blit.CanBus",
+         "Opens a CAN bus, its frames decoded by a DBC or KCD file ([CAN](hardware-tests.md#can))."},
+        {"usb_power", "fun(port: string|{ on: string[], off: string[] }, on: boolean)",
+         "Switches a port of a USB hub that can ([USB power](hardware-tests.md#usb-power))."},
+        {"test", "fun(name: string, opts: { timeout?: integer, boards?: string[] }|fun(t: blit.HardwareTest), fn?: fun(t: blit.HardwareTest))",
+         "Adds a hardware test, in a file named `*.hw.lua` ([Writing a test](hardware-tests.md#writing-a-test))."},
+    },
+    R"lua(---@class blit.Board
+---@field name string
+---@field chip string?
+---@field port string?
+---@field baud integer
+---@field elf string?
+---@field tool string?
+---@field values table<string, any>
+---@field bench table
+---@field flash fun(self, opts?: { force?: boolean, timeout?: integer }) Flashes its program, unless the board has it already; `force` does so anyway.
+---@field serial fun(self, opts?: { baud?: integer }): blit.SerialPort Opens its serial port.
+---@field reset fun(self) Resets it.
+---@field halt fun(self) Stops its processor.
+---@field resume fun(self) Lets its processor go on.
+---@field read fun(self, at: integer|string, count?: integer, opts?: { bits?: 8|16|32 }): integer|integer[] Reads its memory, at an address or a symbol.
+---@field write fun(self, at: integer|string, values: integer|integer[], opts?: { bits?: 8|16|32 }) Writes its memory.
+---@field power fun(self): blit.Meter Opens the power meter its bench names.
+---@field can fun(self): blit.CanBus Opens the CAN bus its bench names.
+---@field instrument fun(self, name: string): blit.Instrument Opens an instrument of its bench.
+---@field supply fun(self, name: string): blit.Supply Opens a power supply of its bench.
+---@field usb_power fun(self, on: boolean) Switches the USB port it is on.
+---@field power_cycle fun(self, ms?: integer) Turns its USB port off for so long, and on again.
+
+---@class blit.HardwareTest: blit.Board
+---@field board blit.Board
+---@field test string
+---@field check fun(self, ok: any, why?: string): any Fails the test unless `ok` is true, and gives it back.
+---@field equal fun(self, got: any, want: any, what?: string) Fails the test unless the two are the same.
+---@field limit fun(self, name: string, value: number, limits?: { min?: number, max?: number, unit?: string }): boolean Notes a figure, and fails the test when it is outside its limits.
+---@field skip fun(self, why?: string) Ends the test as skipped.
+---@field log fun(self, ...: any) Writes to the test's log.
+
+---@class blit.SerialPort
+---@field read fun(self, n?: integer, opts?: { timeout?: integer }): string?, string? Gives `n` bytes, or whatever has come.
+---@field line fun(self, opts?: { timeout?: integer }): string?, string? Gives the next line.
+---@field expect fun(self, pattern: string, opts?: { timeout?: integer, plain?: boolean }): string, ... Reads on until a Lua pattern comes, and gives what it captured or matched.
+---@field clear fun(self) Forgets what came and was not read.
+---@field write fun(self, bytes: string|number) Sends bytes.
+---@field lines fun(self, to: { dtr?: boolean, rts?: boolean }) Sets its control lines.
+---@field send_break fun(self) Sends a break.
+---@field close fun(self) Lets go of the port.
+
+---@class blit.Supply
+---@field model string
+---@field channels string[]
+---@field set fun(self, channel: integer|string|nil, to: number|{ volts?: number, amps?: number }) Sets a channel's volts, and the most amps.
+---@field on fun(self, channel?: integer|string) Turns a channel on.
+---@field off fun(self, channel?: integer|string) Turns a channel off.
+---@field is_on fun(self, channel?: integer|string): boolean? Says whether a channel is on.
+---@field measure fun(self, channel?: integer|string): { volts: number, amps: number, watts: number } Gives what the supply measures.
+---@field close fun(self) Lets go of the supply.
+
+---@class blit.Rail
+---@field name string
+---@field supply blit.Supply
+---@field channel string
+---@field volts number
+---@field amps number?
+---@field set fun(self, to: number|{ volts?: number, amps?: number }) Sets its volts, and the most amps.
+---@field on fun(self, to?: number|{ volts?: number, amps?: number }) Sets it, to the table's first volts and amps unless told, and turns it on.
+---@field off fun(self) Turns it off.
+---@field measure fun(self): { volts: number, amps: number, watts: number } Gives what its supply measures.
+
+---@class blit.Rails
+---@field [string] blit.Rail
+---@field [integer] blit.Rail
+---@field off fun(self) Turns every rail off, the last of the table first.
+---@field close fun(self) Lets go of the supplies.
+---@field log fun(self, ms: integer, opts?: { every?: number, wave?: boolean }): table<string, { time: blit.Buffer, volts: blit.Buffer, amps: blit.Buffer }> Measures every rail for so long; `wave` opens a wave tab of it too.
+
+---@class blit.Instrument
+---@field write fun(self, command: string, opts?: { timeout?: integer }) Sends a command.
+---@field query fun(self, command: string, opts?: { timeout?: integer }): string Sends a command and gives its answer.
+---@field number fun(self, command: string, opts?: { timeout?: integer }): number Sends a command and gives the first number in its answer.
+---@field close fun(self) Lets go of the instrument.
+
+---@class blit.Measured
+---@field mean number
+---@field min number
+---@field max number
+---@field charge number
+---@field energy number
+---@field seconds number
+---@field samples integer
+---@field volts number
+---@field time blit.Buffer
+---@field current blit.Buffer
+
+---@class blit.Meter
+---@field start fun(self) Starts to measure.
+---@field stop fun(self): blit.Measured Stops, and gives what was measured since.
+---@field measure fun(self, ms: integer): blit.Measured Measures for so long.
+---@field close fun(self) Lets go of the meter.
+
+---@class blit.CanFrame
+---@field id integer
+---@field extended boolean
+---@field data string
+---@field time number
+---@field name string?
+---@field values table<string, number>?
+
+---@class blit.CanBus
+---@field send fun(self, id: integer|string, data?: string|integer[], opts?: { extended?: boolean }) Sends a frame: `bus:send(0x123, { 1, 2 })`, or `bus:send("123#0102")`.
+---@field read fun(self, opts?: { timeout?: integer }): blit.CanFrame?, string? Gives the next frame.
+---@field expect fun(self, want: integer|string|table|(fun(f: blit.CanFrame): any), opts?: { timeout?: integer }): blit.CanFrame Waits for a frame: by its id, its message's name, some of its values, or a function.
+---@field clear fun(self) Forgets the frames that came.
+---@field close fun(self) Lets go of the bus.
+)lua"};
 }  // namespace
 
-BLIT_LUA(hardware, 2700, kHardware)
+BLIT_LUA(hardware, 2700, kHardware, kHardwareDocs)
 
 namespace script {
 

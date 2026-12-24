@@ -223,6 +223,13 @@ int App::run_headless() {
     cfg_ = make_config();
     init_path_ = default_init_path();
     script_start();  // (init.lua and the plugins; none with --clean)
+#if BLIT_DEV
+    if (opt_.reference) {
+        const std::string all = reference();
+        std::fwrite(all.data(), 1, all.size(), stdout);
+        return std::fflush(stdout) == 0 ? 0 : 1;
+    }
+#endif
     const u32 start_errors = script_ ? script_->errors : 0;
     cfg_.script_timeout_ms = 1e9f;  // (no time limit: nothing waits on a frame here)
 

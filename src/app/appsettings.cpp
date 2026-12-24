@@ -1,7 +1,7 @@
 // The settings screen: a tab of every setting, under the headings
-// init.example.lua groups them by, each with its value, where it was set
+// settingdocs.cpp groups them by, each with its value, where it was set
 // (init.lua's line, overrides.conf's, the workspace's, a profile's, the
-// project's) and what the template says of it. Enter changes one (a switch
+// project's) and what it does. Enter changes one (a switch
 // is flipped, a theme picked, anything else typed); Delete takes its line
 // out of overrides.conf; O opens overrides.conf at its line, else init.lua
 // at its. A change is written into overrides.conf beside init.lua
@@ -27,6 +27,7 @@
 #include "scripthooks.hpp"
 #include "fsio.hpp"
 #include "overrides.hpp"
+#include "settingdocs.hpp"
 #include "vim.hpp"
 
 namespace blit {
@@ -35,7 +36,7 @@ struct SettingsView {
     struct Item {
         std::string key;    // empty: a heading
         std::string title;  // a heading's
-        std::string about;  // what the template says of it
+        std::string about;  // what it does
     };
     std::vector<Item> items;     // in the order shown
     std::vector<u32> line_item;  // each line's item (~0u: a blank line)
@@ -46,121 +47,23 @@ namespace {
 
 std::string_view trim(std::string_view s) { return str_trim(s, " \t\r"); }
 
-// Where a line's comment starts (outside quotes), else npos.
-size_t comment_at(std::string_view s) {
-    char quote = 0;
-    for (size_t i = 0; i + 1 < s.size(); ++i) {
-        if (quote) {
-            if (s[i] == '\\') ++i;
-            else if (s[i] == quote) quote = 0;
-        } else if (s[i] == '"' || s[i] == '\'') {
-            quote = s[i];
-        } else if (s[i] == '-' && s[i + 1] == '-') {
-            return i;
-        }
-    }
-    return std::string_view::npos;
-}
-
-// "blit.opt.KEY = ..." (after any "--"): KEY, and where the value starts.
-bool setting_line(std::string_view t, std::string* key, size_t* value) {
-    std::string_view s = t.substr(std::min(t.size(), t.find_first_not_of(" \t")));
-    if (s.starts_with("--")) {
-        s.remove_prefix(2);
-        s = s.substr(std::min(s.size(), s.find_first_not_of(' ')));
-    }
-    if (!s.starts_with("blit.opt.")) return false;
-    s.remove_prefix(9);
-    size_t n = 0;
-    while (n < s.size() && (std::isalnum(static_cast<unsigned char>(s[n])) || s[n] == '_' || s[n] == '.')) ++n;
-    if (!n) return false;
-    std::string_view rest = s.substr(n);
-    const size_t eq = rest.find_first_not_of(' ');
-    if (eq == std::string_view::npos || rest[eq] != '=' || (eq + 1 < rest.size() && rest[eq + 1] == '=')) return false;
-    *key = std::string(s.substr(0, n));
-    *value = static_cast<size_t>(rest.data() + eq + 1 - t.data());
-    return true;
-}
-
-bool is_key(std::string_view k) {
-    for (const char* c : config_keys())
-        if (k == c) return true;
-    return false;
-}
-
 // Every setting at its default.
 const Config& defaults() {
     static const Config c = make_config();
     return c;
 }
 
-// The first sentence of a paragraph.
-std::string first_sentence(const std::string& p) {
-    const size_t dot = p.find(". ");
-    return dot == std::string::npos ? p : p.substr(0, dot + 1);
-}
-
-// What the template says: its headings, and under each its settings with
-// what it says of them (the comment on the line, else the paragraph above).
+// The settings under their headings, with what each does (settingdocs.cpp).
 std::vector<SettingsView::Item> items_of_template() {
     std::vector<SettingsView::Item> out;
-    std::vector<std::string> seen;
-    std::string para;
-    const std::string_view text = init_template();
-    SettingsView::Item* last = nullptr;
-    for (size_t at = 0; at < text.size();) {
-        size_t end = text.find('\n', at);
-        if (end == std::string_view::npos) end = text.size();
-        const std::string_view line = text.substr(at, end - at);
-        at = end + 1;
-        const std::string_view t = trim(line);
-        if (t.empty()) {
-            para.clear();
-            last = nullptr;
-            continue;
-        }
-        if (t.starts_with("------")) {  // a heading
-            const std::string_view name = trim(t.substr(t.find_first_not_of('-') == std::string_view::npos ? t.size() : t.find_first_not_of('-')));
-            if (!name.empty()) out.push_back({{}, std::string(name), {}});
-            para.clear();
-            last = nullptr;
-            continue;
-        }
-        std::string key;
-        size_t value = 0;
-        if (setting_line(line, &key, &value)) {
-            last = nullptr;
-            if (!is_key(key) || std::ranges::find(seen, key) != seen.end()) continue;
-            seen.push_back(key);
-            const std::string_view rest = line.substr(value);
-            const size_t c = comment_at(rest);
-            std::string about = c == std::string_view::npos ? first_sentence(para) : std::string(trim(rest.substr(c + 2)));
-            out.push_back({key, {}, std::move(about)});
-            last = &out.back();
-            continue;
-        }
-        if (!t.starts_with("--")) {
-            last = nullptr;
-            continue;
-        }
-        std::string_view words = trim(t.substr(2));
-        if (last && words.starts_with("--")) {  // (more of the comment on the setting above)
-            last->about += " " + std::string(trim(words.substr(2)));
-            continue;
-        }
-        last = nullptr;
-        if (!words.empty()) para += (para.empty() ? "" : " ") + std::string(words);
+    for (const SettingPart& p : setting_parts()) {
+        if (p.kind == SettingPart::kText) continue;
+        // (A heading with no settings under it, as the template has for what is not a setting: left out.)
+        if (p.kind == SettingPart::kHead && !out.empty() && out.back().key.empty()) out.pop_back();
+        if (p.kind == SettingPart::kHead) out.push_back({{}, p.text, {}});
+        else out.push_back({p.key, {}, keys_as_here(p.text)});
     }
-    // (A heading with no settings under it, as the template has for what is not a setting: left out.)
-    for (size_t i = out.size(); i-- > 0;)
-        if (out[i].key.empty() && (i + 1 == out.size() || out[i + 1].key.empty())) out.erase(out.begin() + static_cast<std::ptrdiff_t>(i));
-    // Whatever the template leaves out, at the end.
-    bool others = false;
-    for (const char* k : config_keys()) {
-        if (std::ranges::find(seen, std::string(k)) != seen.end()) continue;
-        if (!others) out.push_back({{}, "others", {}}), others = true;
-        out.push_back({k, {}, {}});
-    }
+    if (!out.empty() && out.back().key.empty()) out.pop_back();
     return out;
 }
 
@@ -280,7 +183,7 @@ void App::settings_lay(Doc& d) {
         if (it.key.empty()) {
             if (!text.empty()) text += '\n', sv.line_item.push_back(~0u);
             mark(3);
-            std::string title = it.title;  // (init.example.lua's "the font": a heading's capital)
+            std::string title = it.title;  // (settingdocs.cpp's "the font": a heading's capital)
             if (!title.empty() && title[0] >= 'a' && title[0] <= 'z') title[0] = static_cast<char>(title[0] - 'a' + 'A');
             text += title + '\n';
             sv.line_item.push_back(i);

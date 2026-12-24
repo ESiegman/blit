@@ -90,8 +90,19 @@ struct ScriptApi::Area<GitLua> : ScriptApi {
 namespace {
 using Api = ScriptApi::Area<GitLua>;
 const luaL_Reg kGit[] = {{"status", api<Api::git_status>}, {"branches", api<Api::git_branches>}, {"on", api<Api::git_on>}, {nullptr, nullptr}};
+
+const LuaDocs kGitDocs{
+    "What the Git tab knows.",
+    {
+        {"status", "fun(): { root: string, branch: string, head: string, upstream: string, ahead: integer, behind: integer, origin: string, merging: boolean, rebasing: boolean, files: { path: string, index: string, work: string, staged: boolean, conflict: boolean }[] }?",
+         "The repository as git's status last said, or nil outside one. `index` and `work` are git's letters: `M`, `A`, `D`, `?`, `.`."},
+        {"branches", "fun(): { name: string, current: boolean, remote: boolean }[]?",
+         "The repository's branches, or nil outside one."},
+        {"on", "fun(fn: fun(e: blit.Event)): integer",
+         "Calls a function whenever git's status is read again. Its number is for `blit.off`."},
+    }};
 }  // namespace
 
-BLIT_LUA(git, 2400, kGit)
+BLIT_LUA(git, 2400, kGit, kGitDocs)
 
 }  // namespace blit

@@ -42,6 +42,8 @@ DRIVE = os.path.join(SRC, "tests", "drive")
 DRIVE_COMMON = {os.path.join(DRIVE, n) for n in ("drive.py", "run.py", "fakechip.py")} | {os.path.join(SRC, "tests", "testhome.py")}
 # (suites whose name is not the name of the files that make what they test)
 ALIASES = {"vim": "modal", "vimfeature": "modal", "snippet": "modal", "chrome": "splits", "tabs": "splits"}
+# (what a test reads that its command line does not name)
+READS = {"docs": ("README.md", "docs", "init.example.lua"), "generate": ("docs/generate.py",), "manualpages": ("docs", "init.example.lua", "src/app/commanddocs.txt")}
 
 
 def run(cmd, **kw):
@@ -189,6 +191,8 @@ def main(argv):
                 full = os.path.join(SRC, "tests", d)
                 if d != "drive" and os.path.isdir(full) and re.search(r"[\"'/]%s[\"'/]" % re.escape(d), text):
                     files.add(full)
+        # (what these read is not on their command lines)
+        files |= {os.path.join(SRC, f) for f in READS.get(name, ())}
         needs[name], data[name] = progs, files
 
     inputs = inputs_of(build, set().union(*needs.values()))

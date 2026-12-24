@@ -2433,7 +2433,7 @@ BLIT_COMMANDS(SidePanel, 500) {
     cmds.sent("Show or hide the side panel", also({key(SDLK_B, kP)}, {key(SDLK_B, kA)})).state = [this] { return panel_px() > 0 ? 1 : 0; };
     cmds.sent("Show Files", {key(SDLK_E, kP | kS)});
     cmds.tab("Show Problems", {key(SDLK_M, kP | kS)}, Commands::kProblems);
-    cmds.tab("Show Git", {key(SDLK_G, kCtl | kS)}, Commands::kGit);
+    cmds.tab("Show Git", {key(SDLK_G, ctl() | kS)}, Commands::kGit);
     cmds.tab("Show Profile", {key(SDLK_R, kP | kS)}, Commands::kProfile);
     cmds.own("Go to the next problem", {key(SDLK_F8)}, [this] { problem_step(1); });
     cmds.own("Go to the previous problem", {key(SDLK_F8, kS)}, [this] { problem_step(-1); });

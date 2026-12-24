@@ -8,7 +8,7 @@ import re
 
 BASE = "blit.opt.lsp.enabled = false\nblit.opt.editor.modal = false\nblit.opt.git.enabled = false"
 LIGATURES = "font.ligatures true draw -> != => <= and friends joined, if the font can"
-FAMILY = 'font.family "" A family name ("JetBrains Mono") or the path of a font file.'
+FAMILY = "font.family \"\" a monospace family's name, or a font file's path; empty: the system's own"
 FEATURES = 'blit.opt.font.features = {\n    "ss01",  -- stylistic set 1\n}'
 
 
@@ -61,17 +61,17 @@ def test_changed_in_place(t):
     case(t, "Enter flips a switch, written into overrides.conf", BASE, "settingsopen:font.ligatures;key:Return", LIGATURES, "font.ligatures = true|")
     case(t, "flipped back over init.lua's: overrides.conf wins", BASE + "\nblit.opt.font.ligatures = true", "settingsopen:font.ligatures;key:Return", "font.ligatures false draw -> != => <= and friends joined, if the font can", "font.ligatures = false|")
     case(t, "flipped again: its line changed, not another added", BASE, "settingsopen:font.ligatures;key:Return", LIGATURES, "font.ligatures = true|", overrides="font.ligatures = false\n")
-    case(t, "Space only moves", BASE + "\nblit.opt.font.size = 16", "settingsopen:font.size;key:Space", "font.size 16 points", "")
-    case(t, "d: its line taken out, asked first", BASE, "settingsopen:font.size;key:d", "font.size 13 points", "", overrides="font.size = 16\n")
-    case(t, "Delete: the same", BASE, "settingsopen:font.size;key:Delete", "font.size 13 points", "", overrides="font.size = 16\n")
-    case(t, "Delete with init.lua's under it: init.lua's again", BASE + "\nblit.opt.font.size = 15", "settingsopen:font.size;key:Delete", "font.size 15 points", "", overrides="font.size = 16\n")
-    case(t, "Delete with no line of its own: nothing changed", BASE + "\nblit.opt.font.size = 15", "settingsopen:font.size;key:Delete", "font.size 15 points", "")
+    case(t, "Space only moves", BASE + "\nblit.opt.font.size = 16", "settingsopen:font.size;key:Space", "font.size 16 the text's size, in points", "")
+    case(t, "d: its line taken out, asked first", BASE, "settingsopen:font.size;key:d", "font.size 13 the text's size, in points", "", overrides="font.size = 16\n")
+    case(t, "Delete: the same", BASE, "settingsopen:font.size;key:Delete", "font.size 13 the text's size, in points", "", overrides="font.size = 16\n")
+    case(t, "Delete with init.lua's under it: init.lua's again", BASE + "\nblit.opt.font.size = 15", "settingsopen:font.size;key:Delete", "font.size 15 the text's size, in points", "", overrides="font.size = 16\n")
+    case(t, "Delete with no line of its own: nothing changed", BASE + "\nblit.opt.font.size = 15", "settingsopen:font.size;key:Delete", "font.size 15 the text's size, in points", "")
     case(t, "a setting of a few words: picked from them", BASE, "settingsopen:look.reduce_motion;key:Return;text:off;key:Return",
          'look.reduce_motion "off" "on": nothing moves (no fades, glides or eased scrolling); "system": as the desktop\'s setting is', 'look.reduce_motion = "off"|')
-    case(t, "a number typed", BASE, "settingsopen:font.size;key:Return;key:Backspace;key:Backspace;text:16;key:Return", "font.size 16 points", "font.size = 16|")
-    case(t, "not a number: nothing written", BASE, "settingsopen:font.size;key:Return;text:x;key:Return", "font.size 13 points", "")
+    case(t, "a number typed", BASE, "settingsopen:font.size;key:Return;key:Backspace;key:Backspace;text:16;key:Return", "font.size 16 the text's size, in points", "font.size = 16|")
+    case(t, "not a number: nothing written", BASE, "settingsopen:font.size;key:Return;text:x;key:Return", "font.size 13 the text's size, in points", "")
     case(t, "a list typed, with commas", BASE, "settingsopen:font.features;key:Return;text:ss01, zero;key:Return", 'font.features { "ss01", "zero" } OpenType features, for example { "ss01", "zero" }', 'font.features = { "ss01", "zero" }|')
-    case(t, "kept in order of their keys, a comment of the user's kept", BASE, "settingsopen:font.size;key:Return;key:Backspace;key:Backspace;text:16;key:Return", "font.size 16 points",
+    case(t, "kept in order of their keys, a comment of the user's kept", BASE, "settingsopen:font.size;key:Return;key:Backspace;key:Backspace;text:16;key:Return", "font.size 16 the text's size, in points",
          "editor.tab_width = 3|font.size = 16|look.rounding = 2|", overrides="# mine\neditor.tab_width = 3\nlook.rounding = 2\n")
     if not t.printing:
         with open(t.path("overrides.conf")) as f:
@@ -87,8 +87,8 @@ def test_init_lua_left_alone(t):
          "settingsopen:font.features;key:Return;key:Backspace;key:Backspace;key:Backspace;key:Backspace;text:zero;key:Return",
          'font.features { "zero" } OpenType features, for example { "ss01", "zero" }', 'font.features = { "zero" }|')
     case(t, "two settings on a line, one changed", BASE + "\nblit.opt.font.size = 16; blit.opt.font.ligatures = true",
-         "settingsopen:font.size;key:Return;key:Backspace;key:Backspace;text:18;key:Return;settingsopen:font.size", "font.size 18 points", "font.size = 18|")
-    case(t, "a setting inside a long comment: nothing", BASE + "\n--[[\nblit.opt.font.size = 20\n]]", "settingsopen:font.size", "font.size 13 points", "")
+         "settingsopen:font.size;key:Return;key:Backspace;key:Backspace;text:18;key:Return;settingsopen:font.size", "font.size 18 the text's size, in points", "font.size = 18|")
+    case(t, "a setting inside a long comment: nothing", BASE + "\n--[[\nblit.opt.font.size = 20\n]]", "settingsopen:font.size", "font.size 13 the text's size, in points", "")
 
 
 def test_where_it_comes_from(t):
@@ -99,8 +99,8 @@ def test_where_it_comes_from(t):
     t.write("overrides.conf", "# mine\nfont.size = 17\n")
     out = t.once("frame;settingsopen:font.size;frame;settingsdump;key:Delete;frame;settingsdump", t.path("a.txt"), size="1200x800")
     lines = [re.sub(" +", " ", l).split("line: ")[1] for l in out if l.startswith("settings:")]
-    t.check("overrides.conf's line, after the value", lines[0] if lines else "", "font.size 17 overrides.conf:2 \u00b7 points")
-    t.check("taken out: init.lua's again", lines[-1] if lines else "", "font.size 15 init.lua:4 \u00b7 points")
+    t.check("overrides.conf's line, after the value", lines[0] if lines else "", "font.size 17 overrides.conf:2 \u00b7 the text's size, in points")
+    t.check("taken out: init.lua's again", lines[-1] if lines else "", "font.size 15 init.lua:4 \u00b7 the text's size, in points")
     t.check("and said", any("font.size is still set in init.lua:4 (15)" in l for l in out), True)
 
 
@@ -166,7 +166,7 @@ def test_where_each_was_set(t):
     t.write("other/x.txt", "x\n")
     got = t.once("frame;settingsopen:font.size;frame;settingsdump", t.path("a.txt"), size="1200x800")
     line = re.sub(" +", " ", [l for l in got if l.startswith("settings:")][-1])
-    t.check("init.lua's line, after the value", line.split("line: ")[1], "font.size 15 init.lua:4 \u00b7 points")
+    t.check("init.lua's line, after the value", line.split("line: ")[1], "font.size 15 init.lua:4 \u00b7 the text's size, in points")
     got = [l for l in t.once("workdir:%s;frame;settle;lua:print(blit.opt.editor.tab_width);settingsopen:editor.tab_width;frame;settingsdump" % t.path("proj"), t.path("a.txt"), size="1200x800")]
     t.check("the project's .blit/init.lua: run, its setting over init.lua's", got[-2] if len(got) > 1 else "", "blit: 3")
     t.check("and said to be its", re.sub(" +", " ", got[-1]).split("line: ")[1].startswith("editor.tab_width 3 .blit/init.lua:2"), True)
@@ -187,7 +187,7 @@ def test_the_layers(t):
     # under it: a Mac's temporary folder is a long one.)
     got = t.once("frame;settingsopen:font.size;frame;settingsdump", t.path("a.txt"), size="3200x800", env=env)
     line = re.sub(" +", " ", [l for l in got if l.startswith("settings:")][-1])
-    t.check("the system's, where the user's sets nothing", line.split("line: ")[1].replace(t.dir, "~"), "font.size 17 system ~/system/init.lua:1 · points")
+    t.check("the system's, where the user's sets nothing", line.split("line: ")[1].replace(t.dir, "~"), "font.size 17 system ~/system/init.lua:1 · the text's size, in points")
     t.write("init.lua", "blit.opt.lsp.enabled = false\nblit.opt.git.enabled = false\nblit.opt.editor.tab_width = 6\n")  # (Vim's modes, for :set)
     got = t.once("frame;lua:print(blit.opt.editor.tab_width);text::set editor.tab_width?;key:Return;vimdump", t.path("a.txt"), size="1200x800", env=env)
     t.check("the user's over the system's, and :set says so", [l.replace(t.dir, "~") for l in got[-2:]], ["blit: 6", "NORMAL | editor.tab_width=6 (set in init.lua:3) | 1:1 | hello"])

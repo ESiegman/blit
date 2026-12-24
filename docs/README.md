@@ -7,7 +7,7 @@ takes a first project from install to a breakpoint.
 - [Getting started](getting-started.md): install, the welcome page, a new C++ project built, run and debugged, finding your way, what each kind of work needs.
 - [Installing blit](install.md): the installer, the Releases page, building from source, updates and signed releases, uninstalling, where blit keeps its files and its environment variables, Linux desktops.
 - [Editing and the window](editing.md): the start screen and sessions, Vim's modes, the window, tabs, splits, local history and undo, scrolling, looks, terminals.
-- [Commands and keys](commands.md): the everyday keys, keys on Linux, the command menu, help inside blit, and the command line.
+- [Commands and keys](commands.md): the everyday keys, keys on Linux, the command menu, help inside blit, the command line, and every command with what it does.
 - [Code](code.md): language servers, syntax highlighting, the side panel, finding files and text, the project's shape.
 - [Git](git.md): the Git tab, diffs, history, merges, rebases and pull requests.
 - [Another machine, a container](remote.md): ssh and container workspaces, dev containers, Distrobox, Lima, OrbStack and Nix shells, throwaway containers, sharing a session, the network.
@@ -28,7 +28,8 @@ takes a first project from install to a breakpoint.
 - [Binaries](binaries.md): a program, library, object file, archive or firmware image opened: its sections, bytes, symbols, sizes and instructions, two compared, a library's ABI checked against an older build, what is packed inside, checksums and a parts list (SBOM).
 - [Files that aren't code](files.md): Markdown, pictures, sound, PDFs, LaTeX and Typst, tables and data files, the workbench.
 - [Notes](notes.md): a folder of Markdown notes, shown finished as they are edited, what is written in them, and finding in all of them.
-- [Settings and plugins](plugins.md): settings, init.lua and the Lua API.
+- [Settings and plugins](plugins.md): settings, init.lua, and what scripts and plugins can do.
+- [The Lua API](lua.md): every function and value scripts have, with what each takes, gives and does.
 - [Architecture guide](architecture.md): a map of the source for agents and new contributors: the hard rules CI enforces, where to find things, how to add a command, setting, feature or test.
 - [Working on blit](development.md): blit's own state, how it is built, its layout, GPU backends, testing.
 - [Limits, and what was tried for real](status.md): what blit doesn't do yet, and which tools it has been run against.

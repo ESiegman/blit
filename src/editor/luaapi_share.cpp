@@ -83,8 +83,23 @@ namespace {
 using Api = ScriptApi::Area<ShareLua>;
 const luaL_Reg kShare[] = {{"start", api<Api::share_start>}, {"join", api<Api::share_join>}, {"stop", api<Api::share_stop>},
                            {"follow", api<Api::share_follow>}, {"state", api<Api::share_state>}, {nullptr, nullptr}};
+
+const LuaDocs kShareDocs{
+    "A session shared with others ([Sharing a session](remote.md#sharing-a-session)).",
+    {
+        {"start", "fun(opts?: { port?: integer, lan?: boolean, unix?: string|boolean, ssh?: string }): string?",
+         R"lua(Shares this session and gives the text to join it with: `""` while an ssh host is still to listen, nil when it could not.)lua"},
+        {"join", "fun(join: string): boolean",
+         "Joins a shared session."},
+        {"stop", "fun()",
+         "Ends the sharing, or leaves the session."},
+        {"follow", "fun(name?: string)",
+         "Follows someone's cursor; no name follows nobody."},
+        {"state", R"lua(fun(): { role: "host"|"guest"|"none", join: string, host: string, peers: string[], files: string[] })lua",
+         "Whether a session is shared, by whom, who is in it, and the files it has."},
+    }};
 }  // namespace
 
-BLIT_LUA(share, 2300, kShare)
+BLIT_LUA(share, 2300, kShare, kShareDocs)
 
 }  // namespace blit
