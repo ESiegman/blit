@@ -193,7 +193,7 @@ void AsmFeature::triton_stage_pick() {
     const auto k = d->asmv->kernel;
     std::vector<std::string> items;
     for (size_t i = 0; i < k->kept.size(); ++i) items.push_back(stage_name(*k, i) + " (" + std::string(path_base(k->kept[i].path)) + ")");
-    status_.find_preview_item("The compile of " + k->name + ", stage by stage", std::move(items), d->asmv->stage, nullptr, [this, id = d->id, k](int i) {
+    status_.find_preview_item("Stages of " + k->name, std::move(items), d->asmv->stage, nullptr, [this, id = d->id, k](int i) {
         Doc* const tab = docs_.find_doc(id);
         if (tab && tab->asmv && tab->asmv->kernel == k && i >= 0 && static_cast<size_t>(i) < k->kept.size()) triton_stage_set(*tab, static_cast<size_t>(i));
     }, nullptr);
