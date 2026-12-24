@@ -76,6 +76,7 @@ class ProfileFeature;
 class AsmFeature;
 class MutationFeature;
 class KicadFeature;
+class KicadProbeFeature;
 class CxxToolsFeature;
 class CppDepthFeature;
 class SlowBuildFeature;
@@ -129,6 +130,8 @@ class ArchiveFeature;
 class FwLibsFeature;
 class BitFieldsFeature;
 class NumberFeature;
+class ColourFeature;
+class SymbolsFeature;
 class ColumnsFeature;
 class DatagenFeature;
 struct TextChange;
@@ -171,8 +174,11 @@ class ItraceFeature;
 class ChipFeature;
 class Ppk2Feature;
 class ScpiFeature;
+class OscilloscopeFeature;
+class RailsFeature;
 class CanFeature;
 class DeviceUpdateFeature;
+class FlashDumpFeature;
 class PacketsFeature;
 class BusTimingFeature;
 class FlashWearFeature;
@@ -967,6 +973,7 @@ private:
     char find_sigil() const;
     bool find_none(const std::string& why);
     std::string find_foot();  // (tests: what the footer says)
+    std::string find_row_notes();  // (tests: what a list of blit's own says after its first rows)
     // A list of blit's own: which of its items are headings (not chosen,
     // left out once something is typed); Option and a key, for the list
     // (true: it was its); and what of the typed its rows are matched with
@@ -1758,7 +1765,8 @@ private:
     void wave_show(const std::string& full, bool front, bool again);
     void wave_changed(const std::string& full);
     // A PPK2's power trace (appppk2.cpp).
-    // Bench instruments over SCPI (appscpi.cpp): a tab on each, its link on a thread.
+    // Bench instruments over SCPI (appscpi.cpp): a tab on each, its link on a thread; a scope's
+    // traces (apposcilloscope.cpp) and the supply rails (apprails.cpp).
     // A BLE explorer (appble.cpp): a scan, one device's GATT in a tab.
     // A USB device's descriptors (appusbdesc.cpp).
     // MCUboot (appmcuboot.cpp): an image signed, one shown, the slots read.
@@ -1981,6 +1989,7 @@ private:
     AsmFeature& assembly();
     MutationFeature& mutation();
     KicadFeature& kicad();
+    KicadProbeFeature& kicad_probe();
     CxxToolsFeature& cxx_tools();
     CppDepthFeature& cpp_depth();
     SlowBuildFeature& slow_builds();
@@ -2034,6 +2043,8 @@ private:
     FwLibsFeature& fw_libs();
     BitFieldsFeature& bit_fields();
     NumberFeature& number_tools();
+    ColourFeature& colours();
+    SymbolsFeature& symbols();
     ColumnsFeature& column_tools();
     DatagenFeature& datagen();
     TransformFeature& transforms();
@@ -2076,6 +2087,8 @@ private:
     DebugDataFeature& debug_data();
     Ppk2Feature& ppk2();
     ScpiFeature& scpi();
+    OscilloscopeFeature& oscilloscope();
+    RailsFeature& rails();
     DevicesFeature& device_list();  // the Devices tab (appdevices.cpp)
     DeviceDesk& device_desk();      // who has each device (devicedesk.hpp)
     CanFeature& can_bus();
@@ -2083,6 +2096,7 @@ private:
     PacketsFeature& packets();
     BusTimingFeature& bus_timing();
     FlashWearFeature& flash_wear();
+    FlashDumpFeature& flash_dump();
     BleFeature& ble();
     KconfigFeature& kconfig();
     StackFeature& stack_depth();

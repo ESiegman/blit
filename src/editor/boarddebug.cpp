@@ -9,6 +9,7 @@
 #include "flash.hpp"
 #include "json.hpp"
 #include "missing.hpp"
+#include "zephyrproj.hpp"
 
 namespace blit {
 
@@ -31,6 +32,7 @@ bool xtensa_esp(std::string_view key) { return key == "esp32" || key.starts_with
 // failure reads (board_missing).
 constexpr std::string_view kHelpers =
     "pick() { for p; do n=${p%%:*}; a=${p#\"$n\"}; a=${a#:}; command -v \"$n\" >/dev/null 2>&1 || continue; "
+    "[ \"$a\" != py ] || { \"$n\" -nx -batch -ex 'python print(1)' 2>/dev/null | grep -q 1 || continue; a=; }; "
     "[ -z \"$a\" ] || \"$n\" -nx -batch -ex \"set architecture $a\" >/dev/null 2>&1 || continue; printf '%s' \"$n\"; return 0; done; return 1; }; "
     "missing() { echo \"blit-no-debugger: $1\" >&2; exit 127; }; ";
 
@@ -107,6 +109,7 @@ std::string qemu_machine(const Board& b, std::string* why) {
 }
 
 std::string board_preset(const Board& b) {
+    if (b.debug == "west" && zephyr_runner_for(b, true) == "qemu") return "west-qemu";
     if (!b.debug.empty()) return b.debug;
     // (An ST-LINK board whose RTT, semihosting or SWO is on: OpenOCD, which serves
     // them while gdb debugs; probe-rs's gdb server has neither: rtt.hpp.)
@@ -141,7 +144,7 @@ std::string board_missing(std::string_view names, std::string_view host) {
     return not_installed(list.substr(0, bar), host) + " (nor " + others + ")";
 }
 
-bool board_simulated(std::string_view preset) { return preset == "qemu" || preset == "renode" || preset == "wokwi"; }
+bool board_simulated(std::string_view preset) { return preset == "qemu" || preset == "renode" || preset == "wokwi" || preset == "west-qemu" || preset == "dump"; }
 
 BoardDebug board_debug(const Board& b, const std::string& elf, bool attach, bool load, const BoardStreams* streams) {
     BoardDebug d;
@@ -158,8 +161,8 @@ BoardDebug board_debug(const Board& b, const std::string& elf, bool attach, bool
                              : p == "probe-rs"                                         ? "1337"   // (probe-rs 0.32.0 cmd/gdb_server/mod.rs line 61)
                              : p == "jlink"                                            ? "2331"   // (SEGGER's UM08001, the GDB Server's -port)
                              : p == "hw_server"                                        ? "3000"   // (an Arm's: 3001 AArch64, 3002 MicroBlaze, 3003 of 64 bits, 3004 RISC-V, 3005 of 64 bits)
-                             : p == "qemu"                                             ? "1234"   // (QEMU's -s)
-                             : p == "pyocd" || p == "renode" || p == "openocd" || p == "esp" || p == "wokwi" ? "3333"
+                             : p == "qemu" || p == "west-qemu"                         ? "1234"   // (QEMU's -s)
+                             : p == "pyocd" || p == "renode" || p == "openocd" || p == "esp" || p == "wokwi" || p == "west" ? "3333"
                                                                                        : std::string();
     const std::string here = "127.0.0.1:" + port;
 
@@ -171,9 +174,13 @@ BoardDebug board_debug(const Board& b, const std::string& elf, bool attach, bool
     if (!b.debug_gdb.empty()) {
         sh += "G=" + sh_word(b.debug_gdb) + "; ";
     } else {
+        // (The project's SDK's first: a path with a space in it is none of the list's.)
+        std::string own;
+        for (const std::string& g : b.sdk_gdbs)
+            if (g.find_first_of(" '\"") == std::string::npos) own += g + " ";
         sh += "case $(od -An -tu2 -j18 -N2 " + sh_word(elf) + " 2>/dev/null | tr -d ' \\n') in ";
-        for (const ElfMachine& m : kMachines) sh += std::to_string(m.number) + ") G='" + gdbs_for(m.number, key) + "' ;; ";
-        sh += "*) G='" + gdbs_for(guess, key) + "' ;; esac; ";
+        for (const ElfMachine& m : kMachines) sh += std::to_string(m.number) + ") G='" + own + gdbs_for(m.number, key) + "' ;; ";
+        sh += "*) G='" + own + gdbs_for(guess, key) + "' ;; esac; ";
     }
     sh += "g=$(pick $G) || missing \"$(echo $G | tr ' ' '|')\"; "
           "v=$(\"$g\" --version 2>/dev/null | sed -n '1s/.* \\([0-9][0-9]*\\)\\..*/\\1/p'); "
@@ -381,6 +388,42 @@ BoardDebug board_debug(const Board& b, const std::string& elf, bool attach, bool
         target = here;
         extra = words({"-iex", "set tcp connect-timeout 60"});
         reset.clear();
+    } else if (p == "west" || p == "west-qemu") {
+        // Zephyr's west (v4.4): `west debugserver`, the gdb server of one of
+        // the runners the board has, told the port and the probe (jlink,
+        // openocd, pyocd, probe-rs and more: zephyrproj.cpp's table); for a
+        // QEMU board, the build's own target debugserver_qemu (cmake/emu/
+        // qemu.cmake: the build's QEMU with -s -S, port 1234).
+        if (attach && p == "west-qemu") {
+            target = here;
+        } else {
+            if (b.west.build.empty()) return d.why = "west needs the build to debug: the board's west.build, its build folder", d;
+            const std::string runner = zephyr_runner_for(b, true);
+            if (runner.empty()) {
+                std::string list;
+                for (const std::string& r : b.west.runners) list += (list.empty() ? "" : ", ") + r;
+                return d.why = "None of the board's runners in Zephyr serves gdb" + (list.empty() ? std::string() : " (" + list + ")") + ": name a debug.preset of blit's, or a runner in west.debug", d;
+            }
+            for (const std::string& dir : b.tool_dirs) sh += "PATH=" + sh_word(dir) + ":\"$PATH\"; ";
+            if (!b.west.base.empty()) sh += "export ZEPHYR_BASE=" + sh_word(b.west.base) + "; ";
+            server_named("west");
+            if (p == "west-qemu") {
+                server = "\"$BLIT_SERVER\" build" + words({"-d", b.west.build, "-t", "debugserver_qemu"});
+            } else {
+                const std::string probe = zephyr_probe_words(runner, b);
+                server = "\"$BLIT_SERVER\" debugserver" + words({"-d", b.west.build, "--skip-rebuild", "-r", runner, "--gdb-port", port}) + (probe.empty() ? std::string() : " " + probe);
+            }
+            target = here;
+            // (west reads the build and starts the tool, which starts QEMU or opens the probe.)
+            extra = words({"-iex", "set tcp connect-timeout 60"});
+            const ZephyrRunner* r = zephyr_runner(runner);
+            reset = r ? std::string(r->reset) : std::string();
+        }
+        if (p == "west-qemu") reset.clear();
+    } else if (p == "dump") {
+        // (A crash dump, served by blit itself: dump_debug.)
+        target = "| " + b.debug_script;
+        reset.clear();
     } else {
         return d.why = "No debug preset called " + p, d;
     }
@@ -434,7 +477,10 @@ BoardDebug board_debug(const Board& b, const std::string& elf, bool attach, bool
     // (The server waited for once it is told to end, a signal to this shell
     // then not cutting that short: the session is over only once it is gone,
     // and with it its hold on the probe, or the port.)
-    sh += "trap 'trap \"\" TERM HUP INT; pkill -TERM -P \"$gp\" 2>/dev/null; kill $gp $sp 2>/dev/null; [ -n \"$sp\" ] && wait $sp" +
+    // (west's server is a program it started, and one that program did.)
+    const bool nested = p == "west" || p == "west-qemu";
+    if (nested) sh += "tree() { for c in $(pgrep -P \"$1\"); do tree \"$c\"; done; kill \"$1\" 2>/dev/null; }; ";
+    sh += "trap 'trap \"\" TERM HUP INT; " + std::string(nested ? "[ -n \"$sp\" ] && tree \"$sp\"; " : "") + "pkill -TERM -P \"$gp\" 2>/dev/null; kill $gp $sp 2>/dev/null; [ -n \"$sp\" ] && wait $sp" +
           (socket.empty() ? std::string() : "; rm -f " + socket) + "' EXIT; trap 'exit 143' TERM HUP INT; ";
     // (gdb's DAP takes a thread it is told of as the program running again
     // (GNU gdb 18.1 and esp-gdb 17.1, gdb/dap/events.py lines 93-96), which
@@ -453,6 +499,23 @@ BoardDebug board_debug(const Board& b, const std::string& elf, bool attach, bool
               (p == "blackmagic" ? std::string() : " | target: " + named(target)) + (extra.empty() ? std::string() : " | gdb:" + extra);
     d.arguments = "{\"program\":" + json_of(elf) + (p == "blackmagic" ? std::string(",\"pid\":1") : ",\"target\":" + json_of(target)) + "}";
     return d;
+}
+
+bool board_wants_probe(const Board& b) {
+    if (!b.set || !b.probe.empty() || !b.probe_kind.empty() || !b.probe_usb.empty() || !b.probe_gdb.empty()) return false;
+    if (board_simulated(board_preset(b))) return false;
+    // (These find the board by themselves, or by its port.)
+    const std::string tool = flash_tool_for(b);
+    for (const std::string_view own : {"esptool", "picotool", "uf2", "dfu-util"})
+        if (tool == own) return false;
+    if (const FlashTool* t = flash_tool(tool); t && t->kind == "program") return false;  // (an FPGA's cable)
+    return !b.chip.empty() || tool == "west";
+}
+BoardDebug dump_debug(const Board& b, const std::string& elf, const std::string& server) {
+    Board d = b;
+    d.debug = "dump";
+    d.debug_script = server;
+    return board_debug(d, elf, true, false);
 }
 
 void board_add_symbols(const Board& b, const std::string& root, BoardDebug* d) {

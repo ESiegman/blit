@@ -63,8 +63,10 @@
 #include "applibrary.hpp"
 #include "apphexdiff.hpp"
 #include "appforward.hpp"
+#include "appflashdump.hpp"
 #include "appflashwear.hpp"
 #include "appfloorplan.hpp"
+#include "appkicadprobe.hpp"
 #include "appnetlist.hpp"
 #include "appfpgaresults.hpp"
 #include "appfpgause.hpp"
@@ -94,6 +96,7 @@
 #include "appbinary.hpp"
 #include "appscratch.hpp"
 #include "appdoccomment.hpp"
+#include "appcolour.hpp"
 #include "appexits.hpp"
 #include "appir.hpp"
 #include "appirgraph.hpp"
@@ -112,6 +115,7 @@
 #include "appchip.hpp"
 #include "appregs.hpp"
 #include "appppk2.hpp"
+#include "apprails.hpp"
 #include "appscpi.hpp"
 #include "appdevices.hpp"
 #include "devicedesk.hpp"
@@ -1529,6 +1533,7 @@ bool App::save() {
         hdl().hdl_list_check(path);  // (a Verilog file list: checked again)
         bus_regs().agree_file(path, true);  // (a source, a header, a register map: the registers held against each other again)
         custom_insns().saved(path);  // (the custom instructions' description: its faults said, its header written again)
+        kicad_probe().saved(path);    // (a board's drawing, a signal's way across it: read again)
         design_graphs().saved(path);  // (what the build reads, what the constraints cover: drawn again)
         lsp().lens_saved();        // (and what refers to what counted again)
         testing().saved(path);    // (the tests run again, when that is on)
@@ -2418,8 +2423,10 @@ void App::layout(int w, int h, FrameDesc& fd) {
     }
     debug().marks(fd);  // and where the program being debugged has stopped
     regs().marks(fd, win_on_);  // and a board's registers, after the lines that name them
+    colours().marks(fd);  // (the colours in the text, underlined in themselves)
     if (keys) {
         plugins().context_layout(w, h, fd);
+        colours().layout(w, h, fd);  // the colour picker
         leader().layout(w, h, fd);  // the leader's menu, or what can follow a prefix of Vim's
         if (find_open_) find_layout(w, h, fd);
     }
@@ -2893,6 +2900,7 @@ void App::handle_event(const SDL_Event& e) {
             if (cfg_.git) git_->refresh();
             config_sync().look();  // (a commit or a push made elsewhere)
             script_focus(true);  // and init.lua, if it was changed in another program
+            flash_dump().look_again();  // (a board plugged in meanwhile: a crash dump in its flash)
             profiles_check();    // (and the profiles for the display it is on)
             dirty_ = true;       // (a terminal's cursor, and its program told: focus events)
             break;
@@ -2930,6 +2938,7 @@ void App::handle_event(const SDL_Event& e) {
             mouse_x_ = e.button.x;
             mouse_y_ = e.button.y;
             if (plugins().context_mouse_down(e.button)) break;  // a right click's menu (a click elsewhere shuts it, and goes on)
+            if (!find_open_ && colours().mouse_down(e.button)) break;  // the colour picker (a click elsewhere shuts it)
             if (leader().mouse_down(e.button)) break;  // the command menu (a click elsewhere shuts it) (appleader.cpp)
             if (find_open_ && find_mouse_down(e.button)) break;  // on the box that finds things, or beside it (which shuts it)
             if (chrome_here()) {  // (the first window's own: appwindows.cpp)
@@ -2968,6 +2977,7 @@ void App::handle_event(const SDL_Event& e) {
             break;
         case SDL_EVENT_MOUSE_BUTTON_UP:
             if (e.button.button == SDL_BUTTON_LEFT) dragging_ = dragging_thumb_ = column_drag_ = false, minimap_drag_ = 0;
+            colours().mouse_up();
             splits_mouse_up(e.button);  // lets go of whatever was being carried
             profiling().prof_mouse_up();  // a stretch of a profile's timeline
             panel_mouse_up();
@@ -2993,6 +3003,7 @@ void App::handle_event(const SDL_Event& e) {
             if (chrome_here()) toast_hover(static_cast<int>(e.motion.x * density_), static_cast<int>(e.motion.y * density_));  // (the messages' time stands still under it)
             if (plugins().context_mouse_motion(e.motion)) break;
             if (leader().mouse_motion(e.motion)) break;
+            if (!find_open_ && colours().mouse_motion(e.motion.x, e.motion.y)) break;
             if (find_open_ && find_mouse_motion(e.motion)) break;
             if (term_mouse_motion(e.motion)) break;  // choosing text in a terminal
             if (images().mouse_motion(e.motion) || pdfs().mouse_motion(e.motion)) break;  // a picture or a PDF's pages being dragged
@@ -3387,6 +3398,7 @@ void App::on_key(const SDL_KeyboardEvent& k) {
     plugins().context_text_clear();
     if (plugins().context_key(k)) return;  // a right click's menu is open (appplugin.cpp)
     if (leader().key(k)) return;  // the leader's menu is open (appleader.cpp)
+    if (!find_open_ && colours().key(k)) return;  // the colour picker is open (appcolour.cpp)
     if (right_key(k)) return;   // the Outline, History or Messages has the keyboard (appright.cpp)
     if (studio().studio_key(k)) return;  // the run chooser is open (appstudio.cpp)
     if (start_key(k)) return;  // the start screen is showing (appstart.cpp)
@@ -3406,6 +3418,7 @@ void App::on_key(const SDL_KeyboardEvent& k) {
         if (device_updates().key(k)) return;  // a device's images: u, l, t, c, b, x, e, r, o (appdeviceupdate.cpp)
         if (ble().key(k)) return;    // a BLE device's tab: Enter, r, w, n (appble.cpp)
         if (device_list().key(k)) return;  // the Devices tab's: Enter, x, r, a (appdevices.cpp)
+        if (rails().key(k)) return;  // the supply rails: o, v, a, t, 0, l, x, m, e (apprails.cpp)
         if (scpi().key(k)) return;   // an instrument's tab: i, l, x (appscpi.cpp)
         if (packets().key(k)) return;    // the packets' tab: Enter, s, r, x, d, e (apppackets.cpp)
         if (bus_timing().key(k)) return; // the bus timing's: Enter, r, o (appbustiming.cpp)
@@ -3418,6 +3431,7 @@ void App::on_key(const SDL_KeyboardEvent& k) {
         if (fpga_use().key(k)) return;  // the Utilization and Trend tabs: Enter, o, r, c, t (appfpgause.cpp)
         if (fpga_runs().timing_key(k)) return;  // the Timing tab: Enter, gd, g w, g s (apptiming.cpp)
         if (flash_wear().key(k)) return; // a flash's wear: h j k l, w, c, t, r (appflashwear.cpp)
+        if (kicad_probe().key(k)) return;  // a board's drawing: Tab, /, Enter, t, z, L (appkicadprobe.cpp)
         if (floorplan().key(k)) return;  // the floorplan: h j k l, Enter, c, [ ], m, n, b, / (appfloorplan.cpp)
         if (netlist().key(k)) return;  // a vendor's schematic: h j k l, Enter, a, < >, m, n, t, / (appnetlist.cpp)
         if (fpga_reports().key(k)) return; // a report: Enter, a table, or the word's place in the design (appreport.cpp)
@@ -3956,7 +3970,9 @@ bool App::loop_once(int block_ms) {
     packets().sync(); // (the packets' file read again, their devices let go of with their tab)
     device_updates().sync(); // (a device let go of, its tab closed)
     flash_wear().sync(); // (and a flash's wear)
+    flash_dump().tick(); // (a connected board looked at for a crash dump in its flash)
     netlist().sync();   // (a vendor's schematic, for a new theme or font)
+    kicad_probe().sync();  // (a board's drawing, for a new theme, or KiCad's files saved)
     floorplan().sync(); // (the floorplan, for a new theme, or a build that wrote its design anew)
     bram().tick();      // (a memory file's rows, as its text changes: appbram.cpp)
     rtos().tick();      // (the Kernel tab, read live while the board runs: apprtos.cpp)
@@ -4102,6 +4118,7 @@ std::vector<std::string> App::busy_now() const {
     add(feature_busy("ble"), "ble");
     add(feature_busy("device updates"), "device updates");
     add(feature_busy("flash wear"), "flash wear");
+    add(feature_busy("crash dumps in flash"), "crash dumps in flash");
     add(debug().board_ending(), "board debugger");
     add(const_cast<App*>(this)->modal().shell_busy(), "shell");
     add(workbench_busy(), "workbench");

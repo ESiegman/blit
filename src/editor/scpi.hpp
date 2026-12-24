@@ -5,6 +5,7 @@
 // PyVISA opens), and a link to it that sends a command and reads its
 // answer, with a timeout. A link blocks: it is used on a thread of its own.
 
+#include <atomic>
 #include <memory>
 #include <string>
 #include <string_view>
@@ -32,6 +33,13 @@ bool scpi_is_query(std::string_view cmd);
 // false if there is none.
 bool scpi_number(std::string_view answer, double* out);
 
+// A block of bytes in an answer, as IEEE 488.2 has it ("#800001000" and 1000
+// bytes): where its bytes begin in what has come so far, and how many there
+// are. kMore: its head is not all there yet; kNone: the answer is a line of
+// text instead (words in front of the #, as Siglent's scopes put, are passed over).
+enum class ScpiBlock : u8 { kMore, kFound, kNone };
+ScpiBlock scpi_block(std::string_view got, size_t* begin, size_t* size);
+
 class ScpiLink {
 public:
     virtual ~ScpiLink() = default;
@@ -39,8 +47,13 @@ public:
     // False, and why, if it could not (and the link is no good after a
     // write that failed).
     virtual bool send(const std::string& cmd, std::string* answer, std::string* why) = 0;
+    // Sends a query whose answer is a block of bytes (a scope's samples), and
+    // reads them, however long that takes while they keep coming.
+    virtual bool read_block(const std::string& cmd, std::string* bytes, std::string* why) = 0;
 };
-// The link opened (a connect, an open, PyVISA's helper started), or null and why.
-std::unique_ptr<ScpiLink> scpi_open(const ScpiAddress& a, int timeout_ms, std::string* why);
+// The link opened (a connect, an open, PyVISA's helper started), or null and
+// why. `quit`, if given: once it is set, what the link waits for is given up
+// within a tenth of a second (blit is closing).
+std::unique_ptr<ScpiLink> scpi_open(const ScpiAddress& a, int timeout_ms, std::string* why, const std::atomic<bool>* quit = nullptr);
 
 }  // namespace blit

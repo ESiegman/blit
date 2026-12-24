@@ -18,10 +18,14 @@
 #include <mutex>
 #include <optional>
 #include <thread>
+#include <unordered_map>
+#include <utility>
 
 #include "appprobe.hpp"
+#include "boarddebug.hpp"
 #include "boards.hpp"
 #include "build.hpp"
+#include "flash.hpp"
 #include "fsio.hpp"
 #include "probes.hpp"
 #include "project.hpp"
@@ -42,6 +46,14 @@ struct Found {
     bool fpga = true;     // (the board may be an FPGA's: else the FPGA cables listed last)
 };
 
+// What match looked for: the board, and the rows that go with it.
+struct Matched {
+    std::string root;
+    Board board;
+    std::vector<ProbeRow> rows;
+    std::function<void(const Board*)> go;
+};
+
 struct Wrote {
     std::string said;  // what was written, or why it could not be
     bool ok = false;
@@ -53,7 +65,12 @@ struct ProbesFeature::ProbeUi {
     std::mutex mu;
     std::optional<Found> found;  // (mu)
     std::optional<Wrote> wrote;  // (mu)
+    std::optional<Matched> matched;  // (mu)
+    std::unordered_map<std::string, std::pair<std::string, std::string>> picked;  // by folder: the probe chosen of several (its ids and serial number)
     bool busy = false;           // listing, or writing
+    bool matching = false;       // that listing is match's
+    bool choosing_next = false;  // the picker was asked for meanwhile, with what it is for
+    std::function<void()> choose_next;
     std::function<void()> after; // what the board was chosen for (Flash with none): done once it is written
     std::vector<ProbeRow> rows;  // the last listing's, for the tests
     // Last, so that it is joined first, while all it uses is still there.
@@ -184,7 +201,10 @@ void ProbesFeature::choose(std::function<void()> after) {
     if (root.empty()) return status_.notify("Open a folder first");
     if (!probeui_) probeui_ = std::make_shared<ProbeUi>();
     ProbeUi& u = *probeui_;
-    if (u.busy) return;
+    if (u.busy) {
+        if (u.matching) u.choose_next = std::move(after), u.choosing_next = true;  // (the picker's place, once the probes are listed)
+        return;
+    }
     u.after = std::move(after);
     if (u.worker.joinable()) u.worker.join();
     u.busy = true;
@@ -206,6 +226,27 @@ void ProbesFeature::choose(std::function<void()> after) {
     });
 }
 
+void ProbesFeature::match(const Board& board, std::function<void(const Board*)> go) {
+    if (!board_wants_probe(board)) return go(&board);
+    if (!probeui_) probeui_ = std::make_shared<ProbeUi>();
+    ProbeUi& u = *probeui_;
+    if (u.busy) return go(nullptr);
+    if (u.worker.joinable()) u.worker.join();
+    u.busy = u.matching = true;
+    u.worker = std::jthread([&u, root = workspace_.build_root(), board, go = std::move(go)]() mutable {
+        Matched m{root, std::move(board), {}, std::move(go)};
+        std::vector<UsbDevice> devices;
+        std::string why, there, host;
+        split_remote(root, &host, &there);
+        if (usb_list_at(root, &devices, &why)) m.rows = probes_for(m.board, probe_rows(devices, host));
+        {
+            std::lock_guard lock(u.mu);
+            u.matched = std::move(m);
+        }
+        wake();
+    });
+}
+
 void ProbesFeature::use(const ProbeRow& row) {
     const std::string root = workspace_.build_root();
     if (root.empty()) return status_.notify("Open a folder first");
@@ -219,10 +260,47 @@ void ProbesFeature::sync() {
     ProbeUi& u = *probeui_;
     std::optional<Found> f;
     std::optional<Wrote> w;
+    std::optional<Matched> m;
     {
         std::lock_guard lock(u.mu);
+        m.swap(u.matched);
         f.swap(u.found);
         w.swap(u.wrote);
+    }
+    if (m) {
+        u.busy = u.matching = false;
+        if (std::exchange(u.choosing_next, false)) {  // (the user would rather choose)
+            m->go(nullptr);
+            return choose(std::exchange(u.choose_next, {}));
+        }
+        if (m->root != workspace_.build_root()) return m->go(nullptr);
+        auto with = [m = *m](const ProbeRow& r) {
+            Board b = m.board;
+            board_on(&b, r);
+            m.go(&b);
+        };
+        const auto was = u.picked.find(m->root);
+        for (const ProbeRow& r : m->rows)
+            if (m->rows.size() > 1 && was != u.picked.end() && was->second == std::pair(r.usb, r.serial)) return with(r);
+        if (m->rows.empty()) {
+            // (west's runner looks for itself, and says what it does not find.)
+            if (!flash_tool_for(m->board).empty()) return m->go(&m->board);
+            status_.notify("No debug probe for " + m->board.chip + " is plugged in" + (is_remote(m->root) ? " there" : ""), 1);
+            return m->go(nullptr);
+        }
+        if (m->rows.size() == 1) {
+            const ProbeRow r = m->rows.front();
+            status_.notify("Using the " + r.name + (r.serial.empty() ? "" : " " + r.serial) + (m->board.chip.empty() ? "" : " for " + m->board.chip));
+            return with(r);
+        }
+        std::vector<std::string> items;
+        for (const ProbeRow& r : m->rows) items.push_back(r.text);
+        return status_.choose("Which probe is the board's?", std::move(items), [this, rows = m->rows, root = m->root, with, go = m->go](int i) {
+            if (i < 0 || static_cast<size_t>(i) >= rows.size()) return go(nullptr);
+            const ProbeRow& r = rows[static_cast<size_t>(i)];
+            probeui_->picked[root] = {r.usb, r.serial};
+            with(r);
+        });
     }
     if (w) {
         u.busy = false;

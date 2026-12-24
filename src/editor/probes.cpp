@@ -2,9 +2,11 @@
 
 #include "json.hpp"
 #include "build.hpp"
+#include "flash.hpp"
 #include "fsio.hpp"
 #include "remote.hpp"
 #include "strutil.hpp"
+#include "zephyrproj.hpp"
 
 #include <algorithm>
 #include <cstdio>
@@ -500,7 +502,66 @@ bool board_set_text(std::string& text, std::string_view config, std::string_view
     return true;
 }
 
+namespace {
+
+// What the boards of a chip's makers carry, by how the chip's name starts.
+constexpr std::pair<std::string_view, std::string_view> kCarried[] = {
+    {"stm32", "stlink"}, {"nrf", "jlink"}, {"rp2", "cmsis-dap rp-boot pico-serial"}, {"esp32", "esp-usb-jtag esp-usb-bridge"}, {"efr32", "jlink"}, {"efm32", "jlink"},
+    {"lpc", "cmsis-dap"}, {"mimx", "cmsis-dap"}, {"mk", "cmsis-dap"}, {"mcx", "cmsis-dap"}, {"atsam", "cmsis-dap"}, {"sam", "cmsis-dap"}, {"max32", "cmsis-dap"},
+};
+// Those that drive a core of any maker's.
+constexpr std::string_view kAnyCore = "jlink cmsis-dap stlink blackmagic";
+
+bool has_kind(std::string_view list, std::string_view kind) {
+    for (const std::string_view w : str_split(list, ' '))
+        if (!w.empty() && w == kind) return true;
+    return false;
+}
+
+}  // namespace
+
+std::vector<ProbeRow> probes_for(const Board& b, const std::vector<ProbeRow>& rows) {
+    const std::string key = str_lower(b.chip);
+    const bool west = b.flash == "west";
+    if (key.empty() && !west) return {};
+    std::string_view carried;
+    for (const auto& [chip, kinds] : kCarried)
+        if (key.starts_with(chip)) {
+            carried = kinds;
+            break;
+        }
+    std::vector<ProbeRow> best;
+    int most = 0;
+    for (const ProbeRow& r : rows) {
+        if (r.role != ProbeRole::kProbe && r.role != ProbeRole::kBoot && r.kind != "pico-serial") continue;
+        int score = has_kind(carried, r.kind) ? 2 : r.role == ProbeRole::kProbe && has_kind(kAnyCore, r.kind) && !key.starts_with("esp32") ? 1 : 0;
+        if (west) {
+            const bool driven = std::ranges::any_of(b.west.runners, [&](const std::string& n) {
+                const ZephyrRunner* k = zephyr_runner(n);
+                return k && has_kind(k->probes, r.kind);
+            });
+            score = !driven ? 0 : std::max(score, 1);
+        }
+        if (score == 0 || score < most) continue;
+        if (score > most) best.clear(), most = score;
+        best.push_back(r);
+    }
+    return best;
+}
+
+void board_on(Board* b, const ProbeRow& row) {
+    if (row.role != ProbeRole::kSerial) {
+        b->probe = row.serial;
+        b->probe_kind = row.kind;
+        b->probe_usb = row.usb;
+        b->probe_gdb = row.gdb;
+    }
+    if (b->port.empty()) b->port = row.port;
+}
+
+
 bool board_mcu(const Board& b) {
+    if (!b.flash_board.empty() || !b.flash_cable.empty()) return false;  // (openFPGALoader's words, whatever the tool)
     return b.flash != "openfpgaloader" && b.flash != "vivado" && b.flash != "pgrcmd" && b.flash != "xsdb" && (!b.chip.empty() || (!b.probe_kind.empty() && b.probe_kind != "ftdi") || !b.flash.empty());
 }
 

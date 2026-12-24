@@ -179,8 +179,10 @@ it, Delete takes it away), and what the program printed.
 - **Attaching and core files.** *Attach the debugger to a process…* lists
   your processes, narrowed by name as you type; it stops at the
   breakpoints as one started with F5 would, and Shift+F5 lets the process
-  go on. *Debug a core file…* asks for the program, then the core: it shows
-  where it stopped, the stack and the variables, as a stop would.
+  go on. *Debug a core file…* asks for the core, then the program it is of: it shows
+  where it stopped, the stack and the variables, as a stop would. A dump
+  a board's firmware made (Zephyr's) opens the same way: [core dumps from a
+  board](embedded.md#core-dumps-from-a-board).
 - **Sharing what the debugger shows.** *Save the debug state as a bundle
   to share…* (`\ d X`) asks where (`blit-debug-WHEN.tar.gz` in the project,
   or in home for one on another machine, to start with) and writes one file to attach to a bug report or send to a

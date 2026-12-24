@@ -52,6 +52,13 @@ BoardMemory board_flash_save(const Board& b, u64 at, u64 size, const std::string
 // 00000001 00000002", "20000000 = 01 02", a line of values alone). False
 // when not all of them are there.
 bool board_memory_values(std::string_view out, u64 at, u32 count, int bits, std::vector<u32>* values);
+// The same bytes read as memory is, from a chip that runs on, by any tool
+// that reads memory: a command that leaves what each piece printed in
+// `file`.0, .1 and so on, and those texts put together again as bytes.
+// (`at` and `size` in fours.) False when some are missing.
+BoardMemory board_flash_read(const Board& b, u64 at, u64 size, const std::string& file);
+size_t board_flash_pieces(u64 size);
+bool board_flash_bytes(const std::vector<std::string>& texts, u64 at, u64 size, std::string* bytes);
 // How many values one command may write (its line's length).
 inline constexpr size_t kBoardWriteMost = 256;
 // And how many bytes one may read.

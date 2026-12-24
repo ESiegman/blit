@@ -11,7 +11,11 @@
 // (Each area's table: luaapi.hpp, BLIT_LUA.)
 #include "luaapi.hpp"
 
+#include <unistd.h>
+
 #include <algorithm>
+#include <chrono>
+#include <cmath>
 #include <cstdio>
 #include <memory>
 
@@ -21,10 +25,13 @@
 #include "devicelist.hpp"
 #include "fsio.hpp"
 #include "hwlink.hpp"
+#include "instrument.hpp"
 #include "j1939.hpp"
 #include "luabuffer.hpp"
 #include "missing.hpp"
 #include "ppk2.hpp"
+#include "remote.hpp"
+#include "supplyrails.hpp"
 #include "trust.hpp"
 #include "usbpower.hpp"
 #include "wake.hpp"
@@ -434,6 +441,118 @@ struct ScriptApi::Area<HardwareLua> : ScriptApi {
         push_list(L, s.off);
         return 2;
     }
+    // ------------------------------------------------ supplies (supplyrails.hpp)
+    // The descriptions as the last _supply read them.
+    static std::vector<InstrumentDesc>& described() {
+        static std::vector<InstrumentDesc> all;
+        return all;
+    }
+    static const InstrumentDesc* supply_named(std::string_view name) {
+        for (auto d = described().rbegin(); d != described().rend(); ++d)
+            if (d->kind == InstrumentDesc::kSupply && d->name == name) return &*d;
+        return nullptr;
+    }
+    // _supply(what it answered *IDN?) -> its description's name, its
+    // channels, what is left between two commands (ms) and the query for its
+    // errors (or nil); nil and why if there is none
+    static int supply(lua_State* L) {
+        const std::string idn(str_at(L, 1)), root = app(L).build_root();
+        std::string why;
+        described() = instruments_of(root.empty() || is_remote(root) || folder_held_back(root) ? std::string() : root, &why);
+        const InstrumentDesc* d = instrument_match(described(), InstrumentDesc::kSupply, idn);
+        if (!d) {
+            why = "blit has no description of this supply (\"" + idn + "\"): one goes in .blit/instruments" + (why.empty() ? "" : ". " + why);
+            lua_pushnil(L);
+            lua_pushlstring(L, why.data(), why.size());
+            return 2;
+        }
+        lua_pushlstring(L, d->name.data(), d->name.size());
+        push_list(L, d->channels);
+        lua_pushinteger(L, d->pause_ms);
+        const std::string* e = d->query("error?");
+        if (e) lua_pushlstring(L, e->data(), e->size());
+        else lua_pushnil(L);
+        return 4;
+    }
+    // _supply_do(name, "volts", channel, 3.3) -> the commands that do it
+    static int supply_do(lua_State* L) {
+        const InstrumentDesc* d = supply_named(str_at(L, 1));
+        push_list(L, d ? supply_commands(*d, str_at(L, 2), std::string(str_at(L, 3)), lua_tonumber(L, 4)) : std::vector<std::string>());
+        return 1;
+    }
+    // _supply_read(name, "on?", channel, answer) -> the number it is, or nil and why
+    static int supply_read(lua_State* L) {
+        const InstrumentDesc* d = supply_named(str_at(L, 1));
+        std::string why = "it has no description";
+        double v = 0;
+        if (d && supply_answer(*d, str_at(L, 2), std::string(str_at(L, 3)), str_at(L, 4), &v, &why)) return lua_pushnumber(L, v), 1;
+        lua_pushnil(L);
+        lua_pushlstring(L, why.data(), why.size());
+        return 2;
+    }
+    // _rails() -> the rails of the project's .blit/rails.csv, {{name =, address =, channel =, volts =, amps =}, ...}; or nil and why
+    static int rails(lua_State* L) {
+        const std::string root = app(L).build_root();
+        std::string csv, why;
+        RailTable t;
+        if (root.empty() || is_remote(root) || !fs_read(root + "/.blit/rails.csv", &csv)) why = "the project has no .blit/rails.csv on this machine";
+        else if (!rails_read(csv, &t, &why)) why = ".blit/rails.csv: " + why;
+        if (!why.empty()) {
+            lua_pushnil(L);
+            lua_pushlstring(L, why.data(), why.size());
+            return 2;
+        }
+        lua_createtable(L, static_cast<int>(t.rails.size()), 0);
+        for (size_t i = 0; i < t.rails.size(); ++i) {
+            const Rail& r = t.rails[i];
+            lua_createtable(L, 0, 5);
+            for (const auto& [name, v] : {std::pair{"name", &r.name}, {"address", &r.address}, {"channel", &r.channel}}) {
+                lua_pushlstring(L, v->data(), v->size());
+                lua_setfield(L, -2, name);
+            }
+            lua_pushnumber(L, r.volts);
+            lua_setfield(L, -2, "volts");
+            if (r.amps) {
+                lua_pushnumber(L, *r.amps);
+                lua_setfield(L, -2, "amps");
+            }
+            lua_rawseti(L, -2, static_cast<lua_Integer>(i + 1));
+        }
+        return 1;
+    }
+    // _rails_wave({names}, {rail, seconds, volts, amps, rail, ...}, how long ago it began, seconds)
+    // -> true, their log open in a wave tab; or nil and why
+    static int rails_wave(lua_State* L) {
+        std::vector<std::string> names;
+        for (lua_Integer i = 1, n = static_cast<lua_Integer>(lua_rawlen(L, 1)); i <= n; ++i) {
+            lua_rawgeti(L, 1, i);
+            names.emplace_back(str_at(L, -1));
+            lua_pop(L, 1);
+        }
+        const i64 now = std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::system_clock::now().time_since_epoch()).count();
+        std::string vcd = rails_vcd_head(names, now - std::llround(lua_tonumber(L, 3) * 1e9));
+        for (lua_Integer i = 1, n = static_cast<lua_Integer>(lua_rawlen(L, 2)); i + 3 <= n; i += 4) {
+            double v[4];
+            for (int k = 0; k < 4; ++k) {
+                lua_rawgeti(L, 2, i + k);
+                v[k] = lua_tonumber(L, -1);
+                lua_pop(L, 1);
+            }
+            vcd += rails_vcd_reading(static_cast<size_t>(v[0]) - 1, static_cast<u64>(std::max(0.0, v[1]) * 1e6), v[2], v[3]);
+        }
+        static u32 made = 0;
+        std::string why;
+        const std::string dir = cache_dir() + "/numbers", path = dir + "/rails-script-" + std::to_string(::getpid()) + "-" + std::to_string(++made) + ".vcd";
+        if (cache_dir().empty() || !fs_mkdirs(dir, &why) || !fs_write(path, vcd, &why)) {
+            lua_pushnil(L);
+            lua_pushlstring(L, why.data(), why.size());
+            return 2;
+        }
+        app(L).wave_show(path, false, false);
+        lua_pushboolean(L, true);
+        return 1;
+    }
+
     // _trusted() -> whether the project's own files may say commands to run
     static int trusted(lua_State* L) {
         lua_pushboolean(L, folder_trusted(app(L).build_root()));
@@ -461,6 +580,8 @@ const luaL_Reg kHardware[] = {{"armed", api<Api::armed>},         {"_must", api<
                               {"_break", api<Api::send_break>},   {"_scpi", api<Api::scpi>},         {"_scpi_answers", api<Api::scpi_answers>},
                               {"_number", api<Api::number>},      {"_frames", api<Api::frames>},     {"_can_send", api<Api::can_send>},
                               {"_window", api<Api::window>},      {"_measured", api<Api::measured>}, {"_usb", api<Api::usb>},
+                              {"_supply", api<Api::supply>},      {"_supply_do", api<Api::supply_do>}, {"_supply_read", api<Api::supply_read>},
+                              {"_rails", api<Api::rails>},        {"_rails_wave", api<Api::rails_wave>},
                               {"_trusted", api<Api::trusted>},    {"_missing", api<Api::missing>},   {"_report", api<Api::report>},
                               {nullptr, nullptr}};
 }  // namespace
@@ -479,6 +600,7 @@ local armed, may, start, answer, open, take, close, settled = HW.armed, HW._must
 local send, lines, send_break, scpi, scpi_answers, number = HW._send, HW._lines, HW._break, HW._scpi, HW._scpi_answers, HW._number
 local frames_of, can_send, window, measured, usb, trusted, missing, tell =
   HW._frames, HW._can_send, HW._window, HW._measured, HW._usb, HW._trusted, HW._missing, HW._report
+local supply, supply_do, supply_read, rail_rows, rails_wave = HW._supply, HW._supply_do, HW._supply_read, HW._rails, HW._rails_wave
 local pack, unpack, type, error, xpcall = table.pack, table.unpack, type, error, xpcall
 local getinfo, traceback = debug.getinfo, debug.traceback
 for name in pairs(HW) do if name:sub(1, 1) == "_" then HW[name] = nil end end
@@ -761,6 +883,168 @@ end
 function HW.instrument(address)
   if type(address) ~= "string" or address == "" then wrong("blit.hardware.instrument", "an address is wanted (192.168.1.50, /dev/usbtmc0)", 2) end
   return hold("blit.hardware.instrument", Instrument, { asked = {} }, { kind = "instrument", name = address, address = address }, 2)
+end
+
+-- ---------------------------------------------------------------- supplies
+-- A supply by its make's description (instrument.hpp), over an instrument's link.
+
+local Supply = { __name = "blit.Supply" }
+Supply.__index = Supply
+
+local function supply_on(what, i, level)
+  local name, channels, pause, errors = supply(command(what, i, "*IDN?", nil, level + 1))
+  if not name then wrong(what, i.name .. ": " .. channels, level + 1) end
+  local s = setmetatable({ name = i.name, model = name, link = i, channels = channels, pause = pause, errors = errors }, Supply)
+  s:_errors(what, level + 1, true)
+  return s
+end
+local function channel_of(what, s, ch, level)
+  if ch == nil then return s.channels[1] end
+  if math.type(ch) == "float" and whole(ch) then ch = math.tointeger(ch) end
+  for _, c in ipairs(s.channels) do if c == tostring(ch) then return c end end
+  wrong(what, ("%s (%s) has no channel %s"):format(s.name, s.model, tostring(ch)), level + 1)
+end
+local function supply_say(what, s, cmd, level)
+  local text = command(what, s.link, cmd, nil, level + 1)
+  if s.pause > 0 then A.sleep(s.pause) end
+  return text
+end
+-- What it says went wrong with what it was sent: an error (or forgotten).
+function Supply:_errors(what, level, forget)
+  local all = {}
+  for _ = 1, self.errors and 20 or 0 do
+    local text = supply_say(what, self, self.errors, level + 1)
+    if (number(text) or 0) == 0 then break end
+    all[#all + 1] = text
+  end
+  if #all > 0 and not forget then wrong(what, self.name .. " says " .. table.concat(all, "; "), level + 1) end
+end
+local function supply_does(what, s, ch, does, level)
+  for _, d in ipairs(does) do
+    for _, cmd in ipairs(supply_do(s.model, d[1], ch, d[2] or 0)) do supply_say(what, s, cmd, level + 1) end
+  end
+  s:_errors(what, level + 1)
+end
+local function supply_asks(what, s, ch, query, level)
+  local cmd = supply_do(s.model, query, ch, 0)[1]
+  if not cmd then return end
+  local v, why = supply_read(s.model, query, ch, supply_say(what, s, cmd, level + 1))
+  if not v then wrong(what, s.name .. ": " .. why, level + 1) end
+  return v
+end
+local function setting(what, to, level)
+  if type(to) == "number" then to = { volts = to } end
+  if type(to) ~= "table" or (to.volts == nil and to.amps == nil) or (to.volts ~= nil and type(to.volts) ~= "number") or (to.amps ~= nil and (type(to.amps) ~= "number" or to.amps < 0)) then
+    wrong(what, "{ volts = , amps = } is wanted", level + 1)
+  end
+  local does = {}
+  if to.amps then does[#does + 1] = { "amps", to.amps } end  -- (the limit first)
+  if to.volts then does[#does + 1] = { "volts", to.volts } end
+  return does
+end
+local function supply_set(what, s, ch, to, level) supply_does(what, s, channel_of(what, s, ch, level + 1), setting(what, to, level + 1), level + 1) end
+local function supply_switch(what, s, ch, on, level) supply_does(what, s, channel_of(what, s, ch, level + 1), { { on and "on" or "off" } }, level + 1) end
+local function supply_measure(what, s, ch, level)
+  ch = channel_of(what, s, ch, level + 1)
+  local v, a = supply_asks(what, s, ch, "measured volts?", level + 1), supply_asks(what, s, ch, "measured amps?", level + 1)
+  return { volts = v, amps = a, watts = v * a }
+end
+-- A channel set: volts, or { volts =, amps = (the most) }.
+function Supply:set(ch, to) supply_set("supply:set", self, ch, to, 2) end
+function Supply:on(ch) supply_switch("supply:on", self, ch, true, 2) end
+function Supply:off(ch) supply_switch("supply:off", self, ch, false, 2) end
+function Supply:is_on(ch)
+  local v = supply_asks("supply:is_on", self, channel_of("supply:is_on", self, ch, 2), "on?", 2)
+  if v ~= nil then return v ~= 0 end
+end
+-- { volts =, amps =, watts = } as it measures them.
+function Supply:measure(ch) return (supply_measure("supply:measure", self, ch, 2)) end
+function Supply:close() self.link:close() end
+Supply.__close = Supply.close
+
+-- Rails read again and again for `ms`: each one's { time =, volts =, amps = },
+-- buffers, by its name.
+local function rails_log(what, list, ms, opts, level)
+  opts = options(what, opts, level + 1)
+  if not whole(ms) or ms < 1 then wrong(what, "a time in milliseconds is wanted", level + 1) end
+  local every = opts.every or 100
+  if type(every) ~= "number" or every < 1 then wrong(what, "every is a time in milliseconds", level + 1) end
+  local began, got, rows, names = clock(), {}, {}, {}
+  for i, r in ipairs(list) do got[i], names[i] = { t = {}, v = {}, a = {} }, r.name end
+  local due = began
+  while true do
+    for i, r in ipairs(list) do
+      local from = clock()
+      local m = supply_measure(what, r.supply, r.channel, level + 1)
+      local at, g = ((from + clock()) / 2 - began) / 1000, got[i]
+      local n = #g.t + 1
+      g.t[n], g.v[n], g.a[n] = at, m.volts, m.amps
+      if opts.wave then
+        local k = #rows
+        rows[k + 1], rows[k + 2], rows[k + 3], rows[k + 4] = i, at, m.volts, m.amps
+      end
+    end
+    due = math.max(due + every, clock())
+    if due - began > ms then break end
+    A.sleep(math.max(1, math.floor(due - clock())))
+  end
+  if opts.wave then
+    local ok, why = rails_wave(names, rows, (clock() - began) / 1000)
+    if not ok then wrong(what, "its wave could not be written: " .. why, level + 1) end
+  end
+  local out = {}
+  for i, g in ipairs(got) do out[names[i]] = { time = blit.buffer.new("f64", g.t), volts = blit.buffer.new("f32", g.v), amps = blit.buffer.new("f32", g.a) } end
+  return out
+end
+
+function HW.supply(address)
+  if type(address) ~= "string" or address == "" then wrong("blit.hardware.supply", "an address is wanted (192.168.1.50, /dev/usbtmc0)", 2) end
+  return supply_on("blit.hardware.supply", hold("blit.hardware.supply", Instrument, { asked = {} }, { kind = "instrument", name = address, address = address }, 2), 2)
+end
+
+-- The project's rails, by their names in .blit/rails.csv.
+local Rail = { __name = "blit.Rail" }
+Rail.__index = Rail
+function Rail:set(to) supply_set("rail:set", self.supply, self.channel, to, 2) end
+-- On, at the table's volts and amps, or those given.
+function Rail:on(to)
+  supply_set("rail:on", self.supply, self.channel, to or { volts = self.volts, amps = self.amps }, 2)
+  supply_switch("rail:on", self.supply, self.channel, true, 2)
+end
+function Rail:off() supply_switch("rail:off", self.supply, self.channel, false, 2) end
+function Rail:measure() return (supply_measure("rail:measure", self.supply, self.channel, 2)) end
+
+local Rails = { __name = "blit.Rails" }
+Rails.__index = Rails
+function Rails:log(ms, opts)
+  task_here("rails:log", 2)
+  return (rails_log("rails:log", self, ms, opts, 2))
+end
+-- Every one of them, the last of the table first; one that fails keeps none of the others on.
+function Rails:off()
+  local bad
+  for i = #self, 1, -1 do
+    local ok, why = pcall(supply_switch, "rails:off", self[i].supply, self[i].channel, false, 0)
+    if not ok then bad = bad or why end
+  end
+  if bad then error(bad, 0) end
+end
+function Rails:close() for _, r in ipairs(self) do r.supply:close() end end
+Rails.__close = Rails.close
+function HW.rails()
+  local what = "blit.hardware.rails"
+  task_here(what, 2)
+  local rows, why = rail_rows()
+  if not rows then wrong(what, why, 2) end
+  local at, all = {}, {}
+  for i, r in ipairs(rows) do
+    at[r.address] = at[r.address] or supply_on(what, hold(what, Instrument, { asked = {} }, { kind = "instrument", name = r.address, address = r.address }, 2), 2)
+    r.supply = at[r.address]
+    r.channel = channel_of(what, r.supply, r.channel, 2)
+    all[i] = setmetatable(r, Rail)
+  end
+  for _, r in ipairs(rows) do if Rails[r.name] == nil then all[r.name] = r end end
+  return setmetatable(all, Rails)
 end
 
 -- ---------------------------------------------------------------- meters
@@ -1156,6 +1440,12 @@ function Board:instrument(name)
     b._instruments[name] = open_one
   end
   return open_one
+end
+-- One of them as a supply.
+function Board:supply(name)
+  local i = Board.instrument(self, name)
+  i.supply = i.supply or supply_on("board:supply", i, 2)
+  return i.supply
 end
 function Board:usb_power(on)
   local b = own(self)

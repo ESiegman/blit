@@ -75,6 +75,7 @@ add_executable(blit
   appdired.cpp
   appdevices.cpp
   appdeviceupdate.cpp
+  appflashdump.cpp
   appflashwear.cpp
   appdiagramrun.cpp
   appdiagramview.cpp
@@ -145,6 +146,7 @@ add_executable(blit
   appjson.cpp
   appkconfig.cpp
   appkicad.cpp
+  appkicadprobe.cpp
   appleader.cpp
   applfs.cpp
   applibfuzz.cpp
@@ -177,6 +179,8 @@ add_executable(blit
   appnotetasks.cpp
   appnumber.cpp
   apptransform.cpp
+  appcolour.cpp
+  appsymbols.cpp
   appomniprobe.cpp
   apppacks.cpp
   apppanel.cpp
@@ -217,6 +221,8 @@ add_executable(blit
   apprtt.cpp
   appschematic.cpp
   appscpi.cpp
+  apposcilloscope.cpp
+  apprails.cpp
   appscratch.cpp
   appsecboot.cpp
   appsecrets.cpp

@@ -32,6 +32,8 @@
 #include <cstdlib>
 #include <cstring>
 #include <ctime>
+#include <fstream>
+#include <functional>
 #include <map>
 #include <optional>
 #include <random>
@@ -51,6 +53,7 @@
 #include "crashscan.hpp"
 #include "dap.hpp"
 #include "devicedesk.hpp"
+#include "dumpimage.hpp"
 #include "editor.hpp"
 #include "fault.hpp"
 #include "flash.hpp"
@@ -746,6 +749,7 @@ struct DebugSession {
     // is read (none while the stop is not at a fault).
     std::string elf;
     u64 fault_gen = 0;
+    std::shared_ptr<const DumpImage> dump;  // (a board's dump the session is of: what its fault report is from)
     bool fault_looked = false, fault_busy = false, at_break = false, fault_task_asked = false;
     FaultFacts fault_facts;
     struct FaultNames {
@@ -848,6 +852,7 @@ struct Debugger::State : DebugSession {
     } stop_call;
     std::function<void(u64, const std::string&)> sim_stopped;  // (debug_sim's)
     bool board_waiting = false;    // F5 on a board: its build and flash under way, the session after them
+    std::optional<Board> matched;  // (debug_board's: its board, with the probe found for it)
     bool under_reset_next = false; // ("Debug the board, connecting under reset": the next session's board so)
     DeviceId waiting_device;       // (the probe that one is to have)
     std::vector<std::shared_ptr<const std::atomic<bool>>> board_gone;  // the last board sessions' debuggers (and their gdb servers) let go of
@@ -2300,6 +2305,7 @@ bool Debugger::debug_open(const std::string& near, const std::string& dir, bool 
     u.can_restart = u.by_f5 = u.configured = u.terminal = false;
     u.board = u.simulator = false;
     u.hold.reset();
+    u.dump.reset();
     u.run_to.clear();
     u.elf.clear();
     u.fault_clear();
@@ -2542,6 +2548,28 @@ std::string core_program(const std::string& core) {
 // them (coredumpctl, here or on the folder's machine, read on a worker),
 // the newest first, each of the program it says; else any file, the core
 // first, its program then as the core says (asked, to confirm).
+namespace {
+
+// Whether a file is not a core of the system's (an ELF, a Mach-O), so
+// that it is read as a dump a board's firmware made (dumpimage.hpp).
+bool board_dump(const std::string& file) {
+    std::string head, why;
+    if (is_remote(file)) return fs_read_range(file, 0, 4, 4, &head, &why, {}) && !head.starts_with("\x7f" "ELF");
+    std::ifstream f(file, std::ios::binary);
+    char b[4] = {};
+    if (!f.read(b, 4)) return false;
+    const std::string_view h(b, 4);
+    return h != "\x7f" "ELF" && h != "\xCF\xFA\xED\xFE" && h != "\xCE\xFA\xED\xFE";
+}
+
+}  // namespace
+
+// Whether a core is a board's dump, said to `then`: at once for one here;
+// on another machine, once a worker has read its start.
+void Debugger::debug_core_look(const std::string& file, std::function<void(bool dump)> then) {
+    if (!is_remote(file)) return then(board_dump(file));
+    host_.job([file, then = std::move(then)](std::stop_token) -> std::function<void()> { return [then, dump = board_dump(file)] { then(dump); }; });
+}
 void Debugger::debug_core_pick() {
     const std::string dir = host_.default_workdir();
     host_.job([this, dir](std::stop_token) -> std::function<void()> {
@@ -2572,9 +2600,12 @@ void Debugger::debug_core_pick() {
                 const std::string root = host_.folder();
                 const std::string start = u.program.empty() ? (!root.empty() ? root : host_.default_workdir()) + "/" : parent_of(u.program) + "/";
                 host_.ask(Host::kFile, "Core file", start, [this](const std::string& core) {
-                    const std::string said = core_program(full_path(core));
-                    const std::string guess = !said.empty() ? said : !s_->program.empty() ? s_->program : parent_of(full_path(core)) + "/";
-                    host_.ask(Host::kFile, said.empty() ? "Program the core is of" : "Program the core is of (as the core says)", guess, [this, core](const std::string& program) { debug_core(program, core); });
+                    debug_core_look(full_path(core), [this, core](bool dump) {
+                        if (dump) return debug_dump({}, full_path(core));
+                        const std::string said = core_program(full_path(core));
+                        const std::string guess = !said.empty() ? said : !s_->program.empty() ? s_->program : parent_of(full_path(core)) + "/";
+                        host_.ask(Host::kFile, said.empty() ? "Program the core is of" : "Program the core is of (as the core says)", guess, [this, core](const std::string& program) { debug_core(program, core); });
+                    });
                 });
             };
             if (cores.empty()) return any_file();
@@ -2607,7 +2638,106 @@ void Debugger::debug_core_pick() {
     });
 }
 
+// A dump a board's firmware made of itself (dumpimage.hpp: Zephyr's, as
+// bytes or in a log): its ELF found (the one named, else the first of the
+// project's it can be of, else asked for), both copied here from another
+// machine, and gdb started with blit serving the dump to it as a board
+// that has stopped there.
+void Debugger::debug_dump(const std::string& program, const std::string& file) {
+    host_.notify("Reading " + base_name(file) + "\xE2\x80\xA6");
+    host_.job([this, program, file, elfs = host_.dump_elfs()](std::stop_token stop) -> std::function<void()> {
+        constexpr u64 kMost = 1ull << 30;
+        std::string bytes, why;
+        auto said = [this, file](const std::string& w) -> std::function<void()> {
+            return [this, file, w] {
+                host_.unnotify_starting("Reading " + base_name(file));
+                host_.notify(base_name(file) + ": " + w, 2);
+            };
+        };
+        if (!fs_read_whole(file, &bytes, &why, kMost, stop)) return said(why);
+        if (!dump_format_of(bytes)) {
+            if (!program.empty())  // (of the program named: a core of a kind the debugger may know)
+                return [this, program, file] {
+                    host_.unnotify_starting("Reading " + base_name(file));
+                    debug_core_open(program, file);
+                };
+            std::string kinds;
+            for (const DumpFormat& f : dump_formats()) kinds += (kinds.empty() ? "" : ", ") + std::string(f.name);
+            return said("no core dump blit knows (an ELF core, or one of: " + kinds + ")");
+        }
+        // Each tried, from the copy here of one on another machine.
+        const std::string folder = cache_dir() + "/dumps";
+        std::string mismatch;
+        auto open = [&](const std::string& elf, std::string* here) -> std::shared_ptr<const DumpImage> {
+            *here = elf;
+            if (is_remote(elf)) {
+                std::string image, err;
+                *here = folder + "/" + std::to_string(std::hash<std::string>{}(elf)) + ".elf";
+                if (!fs_read_whole(elf, &image, &why, kMost, stop) || !fs_mkdirs(folder, &why) || !fs_write(*here, image, &why)) return nullptr;
+            }
+            const std::shared_ptr<const Elf> e = Elf::read_file(*here, &why);
+            if (!e) return nullptr;
+            std::shared_ptr<const DumpImage> d = dump_read(bytes, e.get(), &why);
+            if (d && !(why = dump_mismatch(*d, *e)).empty()) return mismatch = why, nullptr;
+            return d;
+        };
+        std::string local = file;
+        if (is_remote(file)) {
+            local = folder + "/" + std::to_string(std::hash<std::string>{}(file)) + ".dump";
+            if (!fs_mkdirs(folder, &why) || !fs_write(local, bytes, &why)) return said(why);
+        }
+        std::string here;
+        if (!program.empty()) {
+            std::shared_ptr<const DumpImage> d = open(program, &here);
+            if (!d) return said(base_name(program) + ": " + why);
+            return [this, program, here, file, local, d] { debug_dump_open(program, here, file, local, d); };
+        }
+        if (!dump_read(bytes, nullptr, &why)) return said(why);  // (nothing in it, or cut short before its registers)
+        for (const std::string& e : elfs())
+            if (std::shared_ptr<const DumpImage> d = open(e, &here)) return [this, e, here, file, local, d] { debug_dump_open(e, here, file, local, d); };
+        return [this, file, mismatch] {
+            host_.unnotify_starting("Reading " + base_name(file));
+            if (!mismatch.empty()) host_.notify("No ELF of the project's made this dump: " + mismatch, 1);
+            const std::string root = host_.folder();
+            host_.ask(Host::kFile, "The ELF the dump is of", (root.empty() ? host_.default_workdir() : root) + "/", [this, file](const std::string& p) { debug_dump(full_path(p), file); });
+        };
+    });
+}
+void Debugger::debug_dump_open(const std::string& program, const std::string& elf, const std::string& file, const std::string& here, std::shared_ptr<const DumpImage> dump) {
+    host_.unnotify_starting("Reading " + base_name(file));
+    State& u = *s_;
+    Board board;  // (for its gdb: the project's own, for a program of the project's here)
+    BuildTask task;
+    if (const BuildTask* c = host_.board_config(); c && !is_remote(program)) task = *c, board = c->board;
+    if (board.chip.empty()) board.chip = dump->chip;
+    const BoardDebug plan = dump_debug(board, elf, "exec " + sh_word(program_path()) + " --dump-server " + sh_word(here) + " " + sh_word(elf));
+    if (!plan.why.empty()) return host_.notify(plan.why, 2);
+    if (u.state != State::kIdle) debug_park();
+    u.board_gone.clear();
+    if (!debug_open(elf, parent_of(elf), false, plan.adapter)) return;
+    std::string host, there;
+    if (split_remote(program, &host, &there)) u.remote = remote_prefix(host);  // (its sources are there)
+    task.board = board;
+    u.program = program;
+    u.name = "dump " + base_name(file);
+    u.core = u.board = u.simulator = true;
+    u.hold = std::make_shared<BoardHold>(BoardHold{.key = u.next_hold++, .task = task, .elf = elf, .attach = true, .go_on = false, .again = false, .device = {}});
+    u.board_chip = board.chip;
+    u.svd_path.clear(), u.svd.reset(), u.svd_why.clear(), u.periph_values.clear(), u.periph_before.clear();
+    u.elf = elf;
+    u.dump = std::move(dump);
+    u.again = [this, program, file] { debug_dump(program, file); };
+    u.after = plan.after;
+    if (u.dump->cut) host_.notify("The dump is cut short: what it does not hold is said to be missing", 1);
+    debug_begin("attach", plan.arguments);
+}
 void Debugger::debug_core(const std::string& program, const std::string& core) {
+    debug_core_look(full_path(core), [this, program, core](bool dump) {
+        if (dump) debug_dump(program.empty() ? program : full_path(program), full_path(core));
+        else debug_core_open(program, core);
+    });
+}
+void Debugger::debug_core_open(const std::string& program, const std::string& core) {
     State& u = *s_;
     if (u.state != State::kIdle) debug_park();
     u.program = full_path(program);
@@ -4227,7 +4357,14 @@ constexpr const char* kDebugHolder = "debugger";  // (its name at the desk)
 // or its probe's) and its debug names no debugger of its own.
 const BuildTask* Debugger::debug_board_config() {
     const BuildTask* c = host_.run_config();
-    if (!c || !c->board.set || !c->debug.adapter.empty() || board_preset(c->board).empty()) return nullptr;
+    if (!c) {
+        // (None: the board the project's own files name, a Zephyr build's or
+        // a CMSIS solution's, its Flash task's; unless another program was
+        // chosen to debug.)
+        c = host_.board_config();
+        if (!c || c->config || !(s_->program.empty() || s_->program == c->program)) return nullptr;
+    }
+    if (!c->board.set || !c->debug.adapter.empty() || (board_preset(c->board).empty() && !board_wants_probe(c->board))) return nullptr;
     return c;
 }
 
@@ -4238,6 +4375,7 @@ bool Debugger::debug_board_plan(bool attach, BuildTask* c, std::string* elf, Boa
     const BuildTask* found = attach ? host_.board_config() : debug_board_config();
     if (!found) return false;
     *c = *found;
+    if (s_->matched) c->board = *s_->matched;
     debug_board_plan_of(attach, c, elf, plan);
     return true;
 }
@@ -4252,7 +4390,7 @@ void Debugger::debug_board_plan_of(bool attach, BuildTask* c, std::string* elf, 
     // board, which gdb would then reach. Its RTT and semihosting ports
     // follow it: rtt.cpp.)
     if (const std::string preset = board_preset(c->board);
-        c->board.debug_port.empty() && !is_remote(root) && (preset == "probe-rs" || preset == "pyocd" || preset == "jlink" || ((preset == "renode" || preset == "wokwi") && !attach)))
+        c->board.debug_port.empty() && !is_remote(root) && (preset == "probe-rs" || preset == "pyocd" || preset == "jlink" || preset == "west" || ((preset == "renode" || preset == "wokwi") && !attach)))
         if (const u16 p = free_ports(preset == "jlink" ? 3 : preset == "pyocd" ? 2 : 1)) c->board.debug_port = std::to_string(p);
     const Board& b = c->board;
     *elf = b.elf.empty() ? c->program : b.elf[0] == '/' ? b.elf : root + "/" + b.elf;
@@ -4344,6 +4482,14 @@ void Debugger::debug_board(bool attach) {
     // Restart, or F5 just after Shift+F5. Its flash and session wait for
     // that, on a wake.)
     if (debug_board_ending()) return debug_board_free([this, attach] { debug_board(attach); });
+    // (A board that names no probe: the one plugged in that goes with it, looked for first.)
+    if (const BuildTask* found = attach ? host_.board_config() : debug_board_config(); found && !u.matched && board_wants_probe(found->board))
+        return host_.probe_match(found->board, [this, attach](const Board* b) {
+            if (!b) return;
+            s_->matched = *b;
+            debug_board(attach);
+            s_->matched.reset();
+        });
     BuildTask c;
     std::string elf;
     BoardDebug plan;
@@ -4897,6 +5043,7 @@ void Debugger::debug_fault_look() {
     const u64 gen = u.fault_gen;
     u.fault_looked = true;
     if (!u.dap || u.frames.empty()) return;
+    if (u.dump) return debug_fault_names(dump_addresses(*u.dump));
     FaultFacts& f = u.fault_facts;
     std::vector<i64> ids;
     for (const State::Frame& fr : u.frames) f.frames.push_back(fr.name), f.ips.push_back(fr.ip), ids.push_back(fr.id);
@@ -5007,8 +5154,6 @@ void Debugger::debug_fault_done(u64 gen) {
     State& u = *s_;
     if (gen != u.fault_gen) return;
     const FaultFacts& f = u.fault_facts;
-    auto job = std::make_shared<DebugSession::FaultNames>();
-    u.fault_names = job;
     const std::vector<u64> addrs = fault_addresses(f);
     // (RISC-V's needs the names to say whether it is in the trap handler at all; the others' do not.)
     const bool maybe = f.arch == FaultFacts::kRiscV || fault_report(f, {}).fault;
@@ -5017,7 +5162,15 @@ void Debugger::debug_fault_done(u64 gen) {
         u.fault_task_asked = true;
         return debug_fault_task(gen, 0);
     }
-    if (!maybe || addrs.empty() || u.elf.empty()) {
+    debug_fault_names(maybe ? addrs : std::vector<u64>{});
+}
+// The report's addresses named from the ELF, on a thread; then the report.
+void Debugger::debug_fault_names(const std::vector<u64>& addrs) {
+    State& u = *s_;
+    u.fault_busy = true;
+    auto job = std::make_shared<DebugSession::FaultNames>();
+    u.fault_names = job;
+    if (addrs.empty() || u.elf.empty()) {
         job->done = true;
         return debug_fault_take();
     }
@@ -5067,13 +5220,13 @@ void Debugger::debug_fault_take() {
     if (!u.fault_names || !u.fault_names->done) return;
     u.fault_where = std::move(u.fault_names->where);
     u.fault_names.reset();
-    FaultReport r = fault_report(u.fault_facts, u.fault_where);
+    FaultReport r = u.dump ? dump_report(*u.dump, u.fault_where) : fault_report(u.fault_facts, u.fault_where);
     u.fault = r.fault ? std::make_shared<const FaultReport>(std::move(r)) : nullptr;
     u.fault_busy = false;
     if (!u.background) debug_fault_fill(true);
     // (The editor at the line that faulted, not in the handler's spin loop
     // where the core stopped: gdb's unwind through a trap may not reach it.)
-    if (u.fault && u.fault->pc && !u.background)
+    if (u.fault && u.fault->pc && !u.background && !u.dump)  // (a dump's innermost frame is where it faulted)
         if (const auto it = u.fault_where.find(u.fault->pc & 0xFFFFFFFFu); it != u.fault_where.end() && !it->second.path.empty())
             host_.open_at(u.remote.empty() ? it->second.path : u.here(it->second.path), it->second.line ? it->second.line - 1 : 0, false, true);
     ++gen_;
@@ -6815,7 +6968,7 @@ void Debugger::debug_sync_session(bool* stopped) {
             }
             const i64 stepped = std::exchange(u.stepped, 0);
             u.thread = u.stopped_thread = b["threadId"].integer(u.thread);
-            u.reason = std::string(b["reason"].str());
+            u.reason = u.dump ? std::string("crash") : std::string(b["reason"].str());
             u.wave_switch = u.rocm && stepped && u.thread != stepped && u.reason != "step" ? stepped : 0;  // (another wave's stop while one was stepped: said, debug_name_waves)
             if (!u.reason_next.empty()) u.reason = std::exchange(u.reason_next, {});
             // (What more there is to say: an exception's name, say. A breakpoint's

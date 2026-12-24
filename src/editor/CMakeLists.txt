@@ -11,6 +11,8 @@ target_sources(blit PRIVATE
   benchres.cpp
   bibtex.cpp
   boardcmd.cpp
+  boardsketch.cpp
+  dumpplace.cpp
   cmdbench.cpp
   cmdbenchrun.cpp
   bitfields.cpp
@@ -21,8 +23,10 @@ target_sources(blit PRIVATE
   binabitab.cpp
   binarchive.cpp
   binbreak.cpp
+  binchecks.cpp
   bincode.cpp
   bincompare.cpp
+  bincontents.cpp
   bindebug.cpp
   binelf.cpp
   binfile.cpp
@@ -30,11 +34,17 @@ target_sources(blit PRIVATE
   binimage.cpp
   bininspect.cpp
   binmacho.cpp
+  binparts.cpp
   binsizes.cpp
   binsymbols.cpp
   bintabs.cpp
   bitlogic.cpp
   bitslice.cpp
+  checksum.cpp
+  partsexport.cpp
+  partslist.cpp
+  partspackages.cpp
+  storedcheck.cpp
   bitsliceverilog.cpp
   bitslicevhdl.cpp
   ble.cpp
@@ -45,7 +55,10 @@ target_sources(blit PRIVATE
   builds.cpp
   buildkeep.cpp
   buildlist.cpp
+  boardfind.cpp
   buildsdk.cpp
+  buildzephyr.cpp
+  zephyrproj.cpp
   busbridge.cpp
   bustiming.cpp
   c4.cpp
@@ -105,8 +118,10 @@ target_sources(blit PRIVATE
   diagram.cpp
   diagramlang.cpp
   diagramsave.cpp
+  fwpins.cpp
   hwlink.cpp
   hwtests.cpp
+  signalchain.cpp
   stressrun.cpp
   luaapi_hardware.cpp
   moduleuse.cpp
@@ -219,6 +234,8 @@ target_sources(blit PRIVATE
   kerneltable.cpp
   keyshow.cpp
   kicad.cpp
+  kicadlink.cpp
+  kicadpcb.cpp
   lfs.cpp
   libfuzz.cpp
   libraries.cpp
@@ -360,6 +377,8 @@ target_sources(blit PRIVATE
   regextest.cpp
   selpipe.cpp
   texttransform.cpp
+  colourvalue.cpp
+  symbolnames.cpp
   remotefiles.cpp
   remotetable.cpp
   render.cpp
@@ -377,6 +396,9 @@ target_sources(blit PRIVATE
   rtt.cpp
   schematic.cpp
   scpi.cpp
+  instrument.cpp
+  scopetrace.cpp
+  supplyrails.cpp
   scriptstore.cpp
   secboot.cpp
   secret.cpp
@@ -510,7 +532,7 @@ set_source_files_properties(wavetile.cpp DIRECTORY ${CMAKE_SOURCE_DIR} TARGET_DI
 # x86 (GCC 16) fuses them again across the files (Nov 2026: half the
 # diagrams' pixels differed from a Mac's with BLIT_LTO on, none with it
 # off). They are drawn on the preview's thread, never on a frame's path.
-set_source_files_properties(raster.cpp diagram.cpp chart.cpp memchart.cpp flowchart.cpp classdiagram.cpp sequence.cpp pie.cpp gantt.cpp mindmap.cpp wavedrom.cpp sysblocks.cpp sysblocksdraw.cpp memmapdraw.cpp treemapdraw.cpp fpgatrenddraw.cpp
+set_source_files_properties(raster.cpp diagram.cpp boardsketch.cpp chart.cpp memchart.cpp flowchart.cpp classdiagram.cpp sequence.cpp pie.cpp gantt.cpp mindmap.cpp wavedrom.cpp sysblocks.cpp sysblocksdraw.cpp memmapdraw.cpp treemapdraw.cpp fpgatrenddraw.cpp
   DIRECTORY ${CMAKE_SOURCE_DIR} TARGET_DIRECTORY blit PROPERTIES COMPILE_OPTIONS "-ffp-contract=off;-fno-lto")
 # (Formulas too; and MicroTeX, which this file alone uses, reports mistakes
 # with exceptions, caught there.)

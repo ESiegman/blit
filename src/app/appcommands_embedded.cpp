@@ -20,6 +20,7 @@
 #include "appemb.hpp"
 #include "appesp.hpp"
 #include "appflash.hpp"
+#include "appflashdump.hpp"
 #include "appflashwear.hpp"
 #include "appflashlayout.hpp"
 #include "appfwimage.hpp"
@@ -29,6 +30,7 @@
 #include "appirqshare.hpp"
 #include "appkconfig.hpp"
 #include "appkicad.hpp"
+#include "appkicadprobe.hpp"
 #include "apphandoff.hpp"
 #include "appmemmap.hpp"
 #include "apppacks.hpp"
@@ -41,6 +43,8 @@
 #include "apprtos.hpp"
 #include "appstreamhealth.hpp"
 #include "apprtt.hpp"
+#include "apposcilloscope.hpp"
+#include "apprails.hpp"
 #include "appscpi.hpp"
 #include "appserial.hpp"
 #include "appbinary.hpp"
@@ -61,6 +65,9 @@ BLIT_COMMANDS(Embedded, 2500) {
     cmds.own("Run the SPICE netlist (ngspice)", {}, [this] { spice().run(); });
     cmds.own("Show the schematic (KiCad)", {}, [this] { kicad().show(); });
     cmds.own("Check the schematic against the CubeMX pins (KiCad)", {}, [this] { kicad().check(); });
+    cmds.own("Follow the signal to the board (KiCad)", {}, [this] { kicad_probe().follow(); });
+    cmds.own("Show the board (KiCad)", {}, [this] { kicad_probe().show(); });
+    cmds.own("Link with KiCad", {}, [this] { kicad_probe().link(); });
     cmds.own("Find the pack for this chip\xE2\x80\xA6", {}, [this] { packs().find(); });
     cmds.own("Add a library to the project\xE2\x80\xA6", {}, [this] { fw_libs().add(); });  // (PlatformIO, Arduino, ESP-IDF: appfwlibs.cpp)
     // Serial monitors: a terminal tab whose program is the device on a port (appserial.cpp).
@@ -145,10 +152,15 @@ BLIT_COMMANDS(Embedded, 2500) {
     cmds.own("Make a secure boot signing key (espsecure)", {}, [this] { esp().secboot_make_key(); }).needs |= kNeedEsp;
     cmds.own("Connect to an instrument (SCPI)\xE2\x80\xA6", {}, [this] { scpi().connect(); });
     cmds.own("Send the lines to the instrument", {}, [this] { scpi().send_lines(); });
+    cmds.own("Capture an oscilloscope's traces\xE2\x80\xA6", {}, [this] { oscilloscope().capture(); });
+    cmds.own("Stop the oscilloscope's capture", {}, [this] { oscilloscope().stop(); });
+    cmds.own("Show the supply rails", {}, [this] { rails().show(); });
+    cmds.own("Turn every supply rail off", {}, [this] { rails().all_off(); });
     cmds.own("Build the filesystem image\xE2\x80\xA6", {}, [this] { esp().fs_build(); }).needs |= kNeedMcu;
     cmds.own("Flash the filesystem image", {}, [this] { esp().fs_flash(); }).needs |= kNeedMcu | kNeedReady;
     cmds.own("Show a filesystem image\xE2\x80\xA6", {}, [this] { esp().fs_pick(); }).needs |= kNeedMcu;
     cmds.own("Read the filesystem from the board (ESP-IDF)", {}, [this] { esp().fs_read_board(); }).needs |= kNeedEsp;
+    cmds.own("Read the crash dump from the board", {}, [this] { flash_dump().read_board(); }).needs |= kNeedMcu;
     cmds.own("Show the flash wear from the board", {}, [this] { flash_wear().from_board(); }).needs |= kNeedMcu;
     cmds.own("Show the flash wear of an image\xE2\x80\xA6", {}, [this] { flash_wear().pick(); }).needs |= kNeedMcu;
     cmds.own("Scan for BLE devices\xE2\x80\xA6", {}, [this] { ble().scan(); });
