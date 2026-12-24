@@ -100,9 +100,12 @@ void WorksetFeature::status() {
             w.last_path = under(g.root, full_path(d.ed.path));
             w.last_line = static_cast<u32>(d.ed.buf.line_of(d.ed.cursor())) + 1;
         }
-        if (w.narrowed) repo_.panel_narrow({}, true);
+        // (Narrowed to nothing, the tree would be empty: every file, until a
+        // branch with a working set is back.)
+        const bool wide = w.narrowed && repo_.panel_narrowed();
+        if (wide) repo_.panel_narrow({}, false);
         repo_.git_switched_here();  // (taken: it was this one)
-        return status_.notify("On " + g.branch + " (from " + was + "): nothing visited on it yet");
+        return status_.notify("On " + g.branch + " (from " + was + "): nothing visited on it yet" + (wide ? ", so the tree shows every file" : ""));
     }
     if (!repo_.git_switched_here()) {  // (not changed from blit: offered)
         // (Until it is taken, what is in front is not a visit on the new
@@ -148,7 +151,7 @@ void WorksetFeature::bring(const std::string& was) {
     if (SDL_GetPathInfo(full.c_str(), nullptr)) docs_.go_to(full, latest.lines.empty() ? 1 : latest.lines.front(), 0);
     w.last_path = latest.path;
     w.last_line = latest.lines.empty() ? 1 : latest.lines.front();
-    if (w.narrowed) repo_.panel_narrow(fulls, true);
+    if (w.narrowed) repo_.panel_narrow(fulls, !fulls.empty());  // (none of them on this branch: every file)
     status_.notify("On " + g.branch + " (from " + was + "): its working set back, " + std::to_string(there) + (there == 1 ? " file" : " files") +
            (opened ? " (" + std::to_string(opened) + " opened)" : std::string()));
     status_.redraw();
@@ -188,7 +191,7 @@ void WorksetFeature::go() {
 void WorksetFeature::narrow() {
     if (!workset_) workset_ = std::make_shared<WorkSetUi>();
     WorkSetUi& w = *workset_;
-    if (w.narrowed || repo_.panel_narrowed()) {
+    if (repo_.panel_narrowed()) {
         w.narrowed = false;
         repo_.panel_narrow({}, false);
         return status_.notify("The tree shows every file again");
@@ -223,7 +226,7 @@ std::string WorksetFeature::dump() {
             out += " " + f.path;
             for (size_t i = 0; i < f.lines.size(); ++i) out += (i ? "," : "@") + std::to_string(f.lines[i]);
         }
-    return out + (w.narrowed ? " (narrowed)" : "");
+    return out + (repo_.panel_narrowed() ? " (narrowed)" : "");
 }
 
 }  // namespace blit

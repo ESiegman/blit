@@ -349,6 +349,9 @@ public:
     // servers started for its files: false while it is being asked (the
     // file waits, as for a server finding its project), else its variables.
     void set_env_source(std::function<bool(const std::string& dir, std::vector<std::string>* vars)> source);
+    // That folder's, come after its servers were started without it (it was
+    // slow): those it is another environment for are take_outdated()'s.
+    void env_came(const std::string& dir, const std::vector<std::string>& vars);
     // The folder worked in that holds a folder (the file tree's, or one
     // added beside it in the session), where a server whose files nothing
     // else marks a project of is started (MATLAB's: root_for).

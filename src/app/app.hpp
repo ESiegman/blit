@@ -902,6 +902,7 @@ private:
     void disk_compare();              // "Compare with disk": the file in front against what is on disk (appdesktop.cpp)
     void disk_compare_show(u64 doc, std::string_view disk);
     void request_quit();
+    bool save_unnamed(std::function<void()> then);
     int view_h() const { return std::max(1, pane_->y1 - pane_->text_y); }  // height of the focused pane's text area
     int view_w() const { return std::max(1, pane_->x1 - pane_->text_x); }
     int visible_rows() const { return view_h() / text_ch(); }
@@ -966,6 +967,7 @@ private:
     friend struct OtherViews;
     void tab_show(size_t i);
     void tab_new();
+    void tab_close_doc(u64 doc);  // (the tab it is in now, if it still has one)
     bool tab_close(size_t i, bool force = false, bool quit_if_last = false);  // false: the user said no (force: without asking)
     void tab_move(size_t from, size_t to);
     void tab_step(int by);
@@ -986,6 +988,7 @@ private:
     enum : int { kFindNames, kFindText, kFindOpen, kFindSave, kFindFolder, kFindPick, kFindInput, kFindAsk, kFindCommand, kFindFile, kFindAll };
     void find_create();
     bool find_is_open() const;
+    bool naming_file() const;  // (for a name to save a file under)
     void find_stale();  // the files may have changed: the finder reads the folder again when it opens
     void find_open(int mode, const std::string& typed = {});
     void find_close(bool chosen);
@@ -1520,6 +1523,7 @@ private:
     void find_wait(const std::string& what);
     bool find_waiting(const std::string& prompt) const;
     void find_on_tab(std::function<void(const std::string&)> fn);
+    void find_on_drop(std::function<void()> dropped);  // (the list just opened gone with nothing chosen)
     void find_take_typed(std::function<void(const std::string&)> fn);  // (Enter with no row that matches: what is typed, to fn)
     void find_set_typed(const std::string& typed);
     std::string find_typed() const;
@@ -2851,6 +2855,7 @@ public:  // (the leader's menu and the card painters ask these from outside the 
     bool right_wheel(const SDL_MouseWheelEvent& w);
     bool right_key(const SDL_KeyboardEvent& k);
     bool right_text(std::string_view t);
+    std::vector<int> messages_shown(int level) const;
     std::string right_dump();
     void dock_terminal();
     int dock_tool();

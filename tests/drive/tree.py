@@ -152,6 +152,37 @@ def test_what_another_program_changes(t):
         t.check("the Trash on Linux", got, "./files/a%%41b 2.txt ./info/a%%41b 2.txt.trashinfo ./info/a%%41b.txt.trashinfo Path=%s/a%%2541b.txt" % T)
 
 
+def test_the_name_box_keys(t):
+    # A file's name being typed: Cmd+V pastes the clipboard's first line into
+    # it, Cmd+C and Cmd+X take what is selected there; none of them, nor
+    # Cmd+Z, is the open file's.
+    T = setup(t)
+    fresh(t)
+    cmd = "cmd" if t.mac else "ctrl"
+    b = t.blit(t.path("work/x.txt"), size="1600x900")
+    b("frame;text:was ;key:Home;key:shift+End;key:{c}+C;key:cmd+shift+E;panel;key:cmd+N;frame;key:{c}+V;text:.txt;key:{c}+Z;key:Return;treewait;frame".format(c=cmd))
+    t.check("pasted into the name, and typed after it", os.path.exists(T + "/was x.txt"), True)
+    b("open:{T}/x.txt;key:cmd+shift+E;panel;key:cmd+N;frame;text:one.txt;key:{c}+A;key:{c}+X;text:two-;key:{c}+V;key:Return;treewait;frame;open:{T}/x.txt;frame".format(c=cmd, T=T))
+    t.check("cut from it and pasted", os.path.exists(T + "/two-one.txt"), True)
+    t.check("the open file's text left alone", "was x" in b.last("docdump:0").replace("|", ""), True)
+
+
+def test_what_the_tree_did_undone(t):
+    # A file sent to the Trash from the tree, or made there, is a change to
+    # files: "Undo the last change to files" takes it back. The next row is
+    # selected once one has gone.
+    T = setup(t)
+    undo = "command:Undo the last change to files;remotewait;treewait;frame"
+    names(t, "to the Trash: the next row selected", "key:cmd+shift+E;panel;text:x;key:Delete;panel;frame", "tree: sub/ >y.txt z.txt")
+    names(t, "again, and again: the one before, with none after", "key:cmd+shift+E;panel;text:x;key:Delete;panel;frame;key:Delete;panel;frame;key:Delete;panel;frame", "tree: >sub/")
+    out = tree_lines(t, "key:cmd+shift+E;panel;text:y;key:Delete;panel;frame;%s" % undo)
+    t.check("undone: out of the Trash again", (files(T), os.listdir(t.path("bin"))), ("./sub/q.txt ./x.txt ./y.txt ./z.txt ", []))
+    tree_lines(t, "key:cmd+shift+E;panel;key:cmd+N;frame;text:deep/er/n.txt;key:Return;treewait;frame")
+    t.check("a new file, its folders made on the way", files(T), "./deep/er/n.txt ./sub/q.txt ./x.txt ./y.txt ./z.txt ")
+    tree_lines(t, "key:cmd+shift+E;panel;key:cmd+N;frame;text:deep/er/n.txt;key:Return;treewait;frame;" + undo)
+    t.check("undone: none of them there", (files(T), os.path.exists(T + "/deep")), ("./sub/q.txt ./x.txt ./y.txt ./z.txt ", False))
+
+
 def test_an_open_file_another_program_writes(t):
     T = setup(t)
     fresh(t)

@@ -101,6 +101,15 @@ def test_where_from(t):
             "from the packages of rocprof-compute's requirements.txt from PyPI, into a venv (~/.local/share/blit/venvs/rocprof-compute) | a venv of rocprof-compute's requirements.txt")
 
 
+def test_escape_then_asked_again(t):
+    # The question put away with Escape is no answer: Install asks it again.
+    setup(t)
+    got = run(t, "missing:hunspell;toastclick;installwait;finddump;key:Escape;frame;finddump;installdump;install:hunspell;installwait;finddump").split(" ;; ")
+    asked = [i for i, l in enumerate(got) if ">Install Not now" in l]
+    t.check("asked, put away, and asked again", (len(asked), "hunspell on %s" % t.machine in got), (2, True))
+    t.check("nothing run", log(t), "")
+
+
 def test_not_now_and_wrong_password(t):
     setup(t)
     run(t, "missing:hunspell;toastclick;installwait;key:Down;key:Return;installwait")

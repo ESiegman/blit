@@ -78,6 +78,7 @@ public:
     // The popups' kinds as floats are drawn (App's kFx: FrameAccess::float_popup).
     enum : int { kFxCompletion = 0, kFxDoc = 1, kFxHover = 2, kFxSignature = 3 };
     void start_lsp();
+    void env_came();  // a project's environment: the servers started without it start again
     void stop_lsp(bool keep_server = false);  // keep_server: the next file may be one for it too
     void sync_lsp();
     void lsp_close(u32 what);
@@ -281,6 +282,7 @@ public:
     struct FilesUi;
 
 private:
+    bool project_vars(const std::string& dir, std::vector<std::string>* vars);
     void uses_ask(u64 at);
     void uses_take();
     void use_step_to();

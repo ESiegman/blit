@@ -61,6 +61,7 @@ blit_core: editing, settings, files here and on other machines, and the engines 
 
 - `actionrank.cpp, actionrank.hpp`: The likeliest action first
 - `addrsrc.cpp, addrsrc.hpp`: Address to source (the embedded design's F7, evaluation 6.22)
+- `amdtools.cpp, amdtools.hpp`: Where AMD's installer puts its FPGA tools (Vivado, Vitis, Vitis HLS), and the newest version there of one
 - `askhistory.cpp, askhistory.hpp`: The answers given to blit's questions (Status::ask's line to type), kept per question and per command, in blit's state.db (ask_history, blitstate.cpp)
 - `base64.hpp`: Base64: kitty's pictures come in it (term.cpp), and the debugger's memory (appdebug.cpp).
 - `blitstate.cpp, blitstate.hpp`: blit's own databases (statedb.hpp).

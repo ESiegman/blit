@@ -394,6 +394,7 @@ struct App::Side {
     FileTree tree;
     bool rooted = false;   // a working directory has been chosen
     std::string selected;  // path of the selected row; paths, not nodes: nodes come and go
+    std::string next_selected;  // the row selected once what is on its way to another machine's Trash is in it
     std::vector<std::string> open_down;  // files whose folders are opened as they are read (the working set narrowed to)
     std::vector<std::string> chosen;  // more than one chosen (Cmd+click, Shift+click): their paths, the selected one among them
     u32 top = 0;           // first row shown
@@ -401,6 +402,7 @@ struct App::Side {
 
     // Typing a name, for a new file or folder or a rename.
     enum Input : u8 { kNoInput, kNewFile, kNewFolder, kRename } input = kNoInput;
+    static constexpr size_t kNameMost = 255;
     std::string input_text;
     std::string input_at;  // the folder the new thing goes in, or the path being renamed
     // Where typing goes in it (bytes), and what of it is selected: [from,
@@ -478,7 +480,7 @@ struct App::Side {
 };
 
 bool App::Side::name_typed(std::string_view text) {
-    if (input == kNoInput || input_text.size() >= 255) return false;
+    if (input == kNoInput || input_text.size() >= kNameMost) return false;
     input_put(text);
     touch();
     return true;
@@ -922,6 +924,7 @@ void App::sync_panel() {
         watch_follow();  // (a folder read: watched too)
     }
     std::vector<std::pair<std::string, std::string>> moved;  // (another machine's, done there now)
+    FileTx trashed{"the move to the Trash in the file tree", 0, {}}, made{"what the file tree made", 0, {}};
     for (FileTree::Change& c : s.tree.take_changes()) {
         if (!c.error.empty() && c.kind == FileTree::Change::kTrashed && !c.forever) {
             // (Another machine's that its Trash would not take: deleted for good, if wanted.)
@@ -935,13 +938,18 @@ void App::sync_panel() {
             renamed_on_disk(c.path, c.to);
             if (s.selected == c.path) s.selected = c.to;
             moved.emplace_back(c.path, c.to);
-        } else if (c.kind == FileTree::Change::kTrashed && s.selected == c.path) {
-            s.selected.clear();
+        } else if (c.kind == FileTree::Change::kTrashed) {
+            if (s.selected == c.path) s.selected = s.tree.find(s.next_selected) ? s.next_selected : std::string();
+            if (!c.forever) trashed.steps.push_back({FileStep::kTrash, c.path, c.to, {}, {}});
+        } else {
+            made.steps.push_back({c.folder ? FileStep::kMakeDir : FileStep::kMake, c.path, {}, {}, {}});
         }
         s.touch();
         dirty_ = true;
     }
     if (!moved.empty()) panel_moved(std::move(moved), "the move in the file tree");
+    files_keep(FilesUndo{std::move(made), {}, {}});
+    files_keep(FilesUndo{std::move(trashed), {}, {}});
 }
 
 // Files or folders renamed or moved in the tree: a change to files that
@@ -1619,8 +1627,19 @@ void App::panel_commit_input() {
             else refactors().files_moved({{s.input_at, to}});
         }
     } else if (kind != Side::kNoInput) {
+        // (What it makes, the folders on the way too, is a change to files
+        // that "Undo the last change to files" takes back; another machine's
+        // once it is made there, sync_panel.)
+        const std::string to = s.input_at + "/" + s.input_text;
+        FileTx tx{kind == Side::kNewFolder ? "the new folder in the file tree" : "the new file in the file tree", 0, {}};
+        for (size_t at = s.input_at.size() + 1; !is_remote(to) && (at = to.find('/', at)) != std::string::npos; ++at)
+            if (fs_kind(to.substr(0, at)) == 0) tx.steps.push_back({FileStep::kMakeDir, to.substr(0, at), {}, {}, {}});
         ok = s.tree.create(s.tree.find(s.input_at), s.input_text, kind == Side::kNewFolder, &err);
-        if (ok) s.selected = s.input_at + "/" + s.input_text;
+        if (ok) s.selected = to;
+        if (ok && !is_remote(to)) {
+            tx.steps.push_back({kind == Side::kNewFolder ? FileStep::kMakeDir : FileStep::kMake, to, {}, {}, {}});
+            files_keep(FilesUndo{std::move(tx), {}, {}});
+        }
         if (ok && kind == Side::kNewFile) {  // (a new file opened, the keyboard the editor's: what is typed next is its)
             open_path(s.selected.c_str());
             panel_focus(false);
@@ -1657,12 +1676,28 @@ void App::panel_trash(const std::string& path) {
 #endif
     SDL_ShowMessageBox(&box, &hit);
     if (hit != 1) return;
+    // (The row to select once they are gone: the one after the selected, else
+    // the one before it, that stays.)
+    std::string next;
+    {
+        const std::vector<FileTree::Row>& rows = s.tree.rows();
+        auto goes = [&](const std::string& p) { return std::ranges::any_of(all, [&](const std::string& a) { return p == a || p.starts_with(a + "/"); }); };
+        const int at = row_of(rows, s.tree, s.tree.find(s.selected) ? s.selected : path), n = static_cast<int>(rows.size());
+        for (const int step : {1, -1})
+            for (int i = at; at >= 0 && next.empty() && i >= 0 && i < n; i += step)
+                if (rows[static_cast<size_t>(i)].node)
+                    if (const std::string p = s.tree.path_of(rows[static_cast<size_t>(i)].node); !goes(p)) next = p;
+    }
+    FileTx tx{"the move to the Trash in the file tree", 0, {}};  // (what "Undo the last change to files" takes back)
     std::string err;
     for (const std::string& p : all) {
         // (One in a folder chosen with it goes with that folder, where it is in it.)
         if (std::ranges::any_of(all, [&](const std::string& other) { return p.starts_with(other + "/"); })) continue;
         FileTree::Node* n = s.tree.find(p);
-        if (n && p != s.tree.root() && !s.tree.trash(n, &err)) {
+        if (!n || p == s.tree.root()) continue;
+        if (std::string into; s.tree.trash(n, &err, false, &into)) {
+            if (bin && !is_remote(p) && !into.empty()) tx.steps.push_back({FileStep::kTrash, p, into, {}, {}});
+        } else {
             // (The Trash would not take it, on another file system than any
             // Trash's, say: deleted for good, if that is what is wanted.)
             if (bin && !err.empty() && confirm(err + ".\n\nDelete \"" + n->name + "\" for good? This cannot be undone.", "Delete")) {
@@ -1673,8 +1708,10 @@ void App::panel_trash(const std::string& path) {
             break;
         }
     }
+    files_keep(FilesUndo{std::move(tx), {}, {}});
     s.chosen.clear();
-    if (!is_remote(path)) s.selected.clear();  // (another machine's: once it is in the Trash there, see sync_panel)
+    s.next_selected = next;
+    if (!is_remote(path) && !s.tree.find(s.selected)) s.selected = next;  // (another machine's: once it is in the Trash there, see sync_panel)
     s.touch();
     dirty_ = true;
 }
@@ -1785,6 +1822,30 @@ bool App::panel_key(const SDL_KeyboardEvent& k) {
                 if (!cmd) return true;  // (typed: a letter)
                 s.input_from = 0, s.input_caret = s.input_text.size();
                 break;
+            case SDLK_C:
+            case SDLK_X:
+                if (!cmd || shift || (k.mod & SDL_KMOD_ALT)) return !cmd;
+                if (const size_t a = std::min(s.input_caret, s.input_from), b = std::max(s.input_caret, s.input_from); a != b) {
+                    clip_set(s.input_text.substr(a, b - a));
+                    if (k.key == SDLK_X) s.input_put({});
+                }
+                break;
+            case SDLK_V: {  // (a name is one line)
+                if (!cmd || shift || (k.mod & SDL_KMOD_ALT)) return !cmd;
+                std::string put = clip_get();
+                put.resize(std::min(put.find_first_of("\r\n"), put.size()));
+                std::erase_if(put, [](char c) { return static_cast<unsigned char>(c) < 0x20 || c == 0x7F; });
+                const size_t room = Side::kNameMost - std::min(Side::kNameMost, s.input_text.size() - (std::max(s.input_caret, s.input_from) - std::min(s.input_caret, s.input_from)));
+                if (put.size() > room) {
+                    size_t cut = room;
+                    while (cut > 0 && is_cont(static_cast<u8>(put[cut]))) --cut;
+                    put.resize(cut);
+                }
+                if (!put.empty()) s.input_put(put);
+                break;
+            }
+            case SDLK_Z:
+            case SDLK_Y: return true;  // (the name's keys: not an undo in the file behind it)
             default: return !cmd;  // typing goes to the name; shortcuts still work
         }
         s.touch();

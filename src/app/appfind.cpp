@@ -991,6 +991,9 @@ void App::find_copy_for(const std::string& from, bool here) {
 
 bool App::find_is_open() const { return find_open_; }
 
+// The box is open for a name to save a file under.
+bool App::naming_file() const { return find_open_ && find_->mode == kFindSave; }
+
 // Opens the box (or, open already, turns it to another purpose).
 // (Typed answers to ssh are not left in memory.)
 static void wipe(std::string& s) {
@@ -1812,6 +1815,9 @@ void App::find_preview_item(const std::string& prompt, std::vector<std::string> 
     if (begun) Find::tried(*this);
     f.touch();
 }
+
+// The list just opened: `dropped` once it goes with nothing chosen.
+void App::find_on_drop(std::function<void()> dropped) { find_->cancelled = std::move(dropped); }
 
 // The choice has moved in a list whose rows are tried out: this one is.
 void App::Find::tried(App& a) {

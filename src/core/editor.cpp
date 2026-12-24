@@ -103,8 +103,12 @@ void Editor::opened(const std::string& file) {
     saves_.clear();
     ++revision_, ++openings_;
     edits_.note(revision_, 0);  // (all of it)
-    // The first line break decides what Enter inserts, however long the
-    // first line is (minified JSON, a CSV's header).
+    crlf_from_text();
+}
+
+// The first line break decides what Enter inserts, however long the first
+// line is (minified JSON, a CSV's header).
+void Editor::crlf_from_text() {
     crlf_ = false;
     if (buf.line_count() > 1) {
         const u64 nl = buf.line_start(1) - 1;

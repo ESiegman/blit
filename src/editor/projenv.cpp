@@ -27,6 +27,12 @@ struct Entry {
     unsigned gen = 0;
     bool slow = false;  // (its setup's: waited for longer)
     std::string stamp;  // (its files as they were when it was asked: stamp())
+    // One that failed (its shell timed out, its machine was not reached) is
+    // asked again by the first to want it once a while has passed, what
+    // there is given meanwhile.
+    unsigned failed = 0;  // how often, one after another
+    bool asking = true;
+    std::chrono::steady_clock::time_point ended;
 };
 
 std::mutex g_mu;
@@ -113,9 +119,17 @@ std::string asking(const std::string& folder, const std::string& own_env, const 
            "exec \"$s\" -lc " + sh_word(inner) + " sh " + sh_word(folder) + (own_env.empty() ? "" : " " + sh_word(own_env));
 }
 
-void ask(const std::string& root, unsigned gen, unsigned wait_ms, const std::string& setup, bool slow) {
+// How long after its failure number `failed` an environment may be asked for
+// again: half a minute, then twice as long each time, half an hour at most.
+std::chrono::milliseconds retry_after(unsigned failed) {
+    u64 first = 30'000;
+    if (const char* e = std::getenv("BLIT_ENV_RETRY_MS"); e && *e) first = std::strtoull(e, nullptr, 10);  // (the tests')
+    return std::chrono::milliseconds(std::min<u64>(first << std::min(failed - 1, 10u), 1'800'000));
+}
+
+void ask(const std::string& root, unsigned gen, unsigned wait_ms, const std::string& setup, bool slow, unsigned failed = 0) {
     // (Told again once what waits for it may go on without it.)
-    std::thread([wait_ms] {
+    if (!failed) std::thread([wait_ms] {
         std::this_thread::sleep_for(std::chrono::milliseconds(wait_ms + 50));
         std::function<void()> tell;
         {
@@ -124,7 +138,7 @@ void ask(const std::string& root, unsigned gen, unsigned wait_ms, const std::str
         }
         if (tell) tell();
     }).detach();
-    std::thread([root, gen, setup, slow] {
+    std::thread([root, gen, setup, slow, failed] {
         std::string host, folder = root;
         split_remote(root, &host, &folder);
         EngineSpec es;
@@ -134,7 +148,7 @@ void ask(const std::string& root, unsigned gen, unsigned wait_ms, const std::str
         std::string own;
         folder_scripts_ok(root, &own);
         es.argv = {"/bin/sh", "-c", asking(folder, own, setup)};
-        es.timeout_ms = slow ? 60'000 : 20'000;
+        es.timeout_ms = std::min((slow ? 60'000 : 20'000) << std::min(failed, 4u), 300'000);  // (longer each time: a cold Nix store may take minutes)
         std::string base, login, proj, said;
         std::vector<std::string> told;
         std::mutex m;
@@ -181,11 +195,26 @@ void ask(const std::string& root, unsigned gen, unsigned wait_ms, const std::str
             }
         }
         std::function<void()> tell;
+        unsigned times = 0;
         {
             std::lock_guard l(g_mu);
             const auto it = g_envs.find(root);
             if (it == g_envs.end() || it->second.gen != gen) return;  // (forgotten meanwhile)
-            it->second.env = std::move(got);
+            Entry& e = it->second;
+            times = e.failed = got.error.empty() ? 0 : e.failed + 1;
+            e.asking = false;
+            e.ended = std::chrono::steady_clock::now();
+            e.env = std::move(got);
+            tell = g_notify;
+        }
+        if (tell && times <= 1) tell();
+        if (!times) return;
+        // (And told once it may be asked again: what runs without it asks.)
+        std::this_thread::sleep_for(retry_after(times) + std::chrono::milliseconds(20));
+        {
+            std::lock_guard l(g_mu);
+            const auto it = g_envs.find(root);
+            if (it == g_envs.end() || it->second.gen != gen || it->second.asking || it->second.failed != times) return;
             tell = g_notify;
         }
         if (tell) tell();
@@ -282,6 +311,11 @@ ProjectEnv project_env(const std::string& dir, unsigned wait_ms) {
         const std::string setup = setup_of ? setup_of(root, &e.slow) : std::string();
         it = g_envs.emplace(root, std::move(e)).first;
         ask(root, it->second.gen, it->second.slow ? std::max(wait_ms, kSlowMs) : wait_ms, setup, it->second.slow);
+    }
+    if (Entry& e = it->second; e.failed && !e.asking && std::chrono::steady_clock::now() - e.ended >= retry_after(e.failed)) {
+        e.asking = true;
+        const std::string setup = setup_of ? setup_of(root, &e.slow) : std::string();
+        ask(root, e.gen, 0, setup, e.slow, e.failed);
     }
     if (it->second.slow && wait_ms) wait_ms = std::max(wait_ms, kSlowMs);
     ProjectEnv out = it->second.env;

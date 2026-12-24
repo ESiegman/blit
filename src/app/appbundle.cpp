@@ -118,7 +118,7 @@ Taken take_out(const std::string& path, std::stop_token stop) {
     }
     std::filesystem::remove_all(to, ec);  // (one opened again: as it was made)
     u32 n = 0;
-    if (!fs_mkdirs(to, &t.why) || !archive_extract(a, "", to, &n, &t.why)) return t;
+    if (!fs_mkdirs(to, &t.why) || !archive_extract(a, "", to, &n, &t.why, {}, stop)) return t;
     for (const auto& e : std::filesystem::recursive_directory_iterator(to, ec))
         if (e.is_regular_file(ec)) ::chmod(e.path().c_str(), 0444);
     if (StopRecord r; fs_read(to + "/" + kBundleStop, &text, 256u << 20) && stop_parse(text, &r)) t.stop = std::make_shared<StopRecord>(std::move(r));

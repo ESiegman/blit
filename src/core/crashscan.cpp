@@ -215,6 +215,10 @@ void CrashScan::begin(u8 kind, std::string reason) {
     dump_ = kind;
     reason_ = std::move(reason);
     ++dumps_;
+    // (The ELF asked for again: the board may have been flashed with a newer
+    // one since the last dump.)
+    asked_ = false;
+    why_.clear();
 }
 
 // A dump done: its problem, at the innermost frame of the program's own code

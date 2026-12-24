@@ -345,7 +345,7 @@ shell's profile:
 | `BLIT_SUDO` | another program than sudo for saving files that are not yours (see [Saving files that are not yours](#saving-files-that-are-not-yours)) |
 | `BLIT_SOFTWARE=1` | draw with the CPU, as `--software` |
 | `BLIT_GPU_PREFER=discrete` | on a machine with two GPUs, the faster one (`integrated`: the one built in), as `blit.opt.window.gpu`, which it wins over |
-| `BLIT_VIVADO_HOMES` | the folders Vivado is installed under, `:` between them, in place of the usual ones (`/tools/Xilinx` and `/opt/Xilinx`) |
+| `BLIT_VIVADO_HOMES` | the folders Vivado is installed under, `:` between them, in place of the usual ones (`/tools/Xilinx`, `/opt/Xilinx` and `~/Xilinx`) |
 | `BLIT_DOCSETS` | the folders of docsets, `:` between them, in place of Dash's and Zeal's |
 | `BLIT_HUNSPELL_DIRS` | the folders of Hunspell's dictionaries, `:` between them, in place of the usual ones |
 | `BLIT_SHARE_NAME` | the name others see you by in a shared session (`blit.opt.share.name` comes first) |

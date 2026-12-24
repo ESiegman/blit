@@ -290,6 +290,17 @@ def test_disk_use(t):
             "Disk use of %s · N in 5 files | proj › build › obj N, 1 file · Backspace goes up | N a.o" % t.path("proj") + help)
     t.check("Backspace twice: up to the top", disk[4] if len(disk) > 4 else got, disk[0] if disk else "")
     t.check("r: shown in the file tree", [re.sub(r"@\d+", "", l) for l in got if l.startswith("tree:")], ["tree: build/ src/ src/main.c link README.md"])
+    # Another folder's: nothing of the first while it is walked; done, the tab
+    # says so by itself. A tab in front of it takes the clicks.
+    t.write("two/only.txt", "x" * 9000)
+    b = t.blit(t.path("proj/README.md"))
+    b("workdir:%s;command:Show the disk use;diskwait;frame" % t.path("proj"))
+    now = b.last("workdir:%s;command:Show the disk use;diskdump" % t.path("two"))
+    t.check("another folder: the first one's not shown as its own", ("two" in now, "build/" in now), (True, False))
+    b("diskwait;frame")
+    now = b.last("diskdump")
+    t.check("done: its own, in the tab", ("only.txt" in now, "build/" in now), (True, False))
+    b.close()
     t.check("clicking a file's box: the file opened", [l for l in got if "main.c" in l and "|" in l and not l.startswith(("Disk", "tree"))], ["README.md | Disk use | main.c"])
 
 

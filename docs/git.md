@@ -870,7 +870,8 @@ its **Bring Back** button opens it.
 Go to file lists them under **This branch**. "Git: Go to a place in this
 branch's working set…" (`\bWg`) lists each place, "Git: Narrow the tree
 to this branch's working set (on or off)" (`\bWn`) shows only those files
-and the folders that hold them, and "Git: Forget this branch's working
+and the folders that hold them (every file, on a branch nothing was
+visited on yet), and "Git: Forget this branch's working
 set" (`\bWf`) starts it again. `blit.opt.git.working_set = false` keeps
 none.
 

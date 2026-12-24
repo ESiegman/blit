@@ -1175,6 +1175,8 @@ struct Lsp::Server {
     std::string name;   // the server's, as the settings name it
     std::string shown;  // as the user is told it (another machine's: name@host)
     std::string program, root, remote;
+    std::string env_dir;                   // whose project's environment it was started with (set_env_source)
+    std::vector<std::string> project_env;  // and what that was
     std::vector<std::string> candidates;  // (another machine's: the names it may turn out to be)
     std::string language;                 // (and the language they were looked for for)
     // The protocol's names for languages, by each of the servers it may be
@@ -3664,6 +3666,8 @@ bool Lsp::open(u64 key, Editor& ed, const std::string& path, const std::string& 
         Server* s = start_server(candidates[0], candidates[0].command[0], path.substr(0, path.rfind('/')), remote, candidates, env);
         if (!s) return false;
         s->language = language;
+        s->env_dir = path.substr(0, path.rfind('/'));
+        s->project_env = env;
         add_document(s, key, &ed, &ed.buf, path, path, language);
         return true;
     }
@@ -3730,7 +3734,9 @@ Lsp::Document* Lsp::open_here(u64 key, Editor& ed, const std::string& as_given, 
                 }
                 return have.get();
             }
-        return start_server(want, prog, top, {}, {}, env);
+        Server* const made = start_server(want, prog, top, {}, {}, env);
+        if (made) made->env_dir = dir, made->project_env = env;
+        return made;
     };
     Server* s = server_here(*server, program, root);
     if (!s) return nullptr;
@@ -4409,6 +4415,10 @@ void Lsp::set_env_source(std::function<bool(const std::string& dir, std::vector<
 void Lsp::set_folder_source(std::function<std::string(const std::string& dir)> source) { impl_->folder_source_ = std::move(source); }
 u64 Lsp::state_generation() const { return impl_->state_gen_; }
 const std::vector<Lsp::Down>& Lsp::downs() const { return impl_->down_; }
+void Lsp::env_came(const std::string& dir, const std::vector<std::string>& vars) {
+    for (const std::unique_ptr<Server>& s : impl_->servers_)
+        if (s->env_dir == dir && s->project_env != vars) impl_->outdated_.emplace_back(s->shown, s->root);
+}
 std::vector<std::pair<std::string, std::string>> Lsp::take_outdated() { return std::exchange(impl_->outdated_, {}); }
 std::vector<Lsp::Down> Lsp::take_crashes() { return std::exchange(impl_->crashed_, {}); }
 void Lsp::set_idle_stop_ms(u64 ms) { impl_->idle_stop_ms_ = ms; }

@@ -3239,6 +3239,8 @@ void App::run_script_items(std::string_view& rest, bool inside) {
         } else if (verb == "right") {  // right:outline|history|messages, the right strip's tool window shown or hidden; right:? what it shows, to stderr
             if (arg == "?") std::fprintf(stderr, "%s\n", right_dump().c_str());
             else if (arg.starts_with("fold:")) right_fold_named(arg.substr(5));  // right:fold:NAME, that symbol of the outline folded or opened
+            else if (arg.starts_with("level:")) right_act(2, std::atoi(arg.c_str() + 6), 1);  // right:level:N, only the messages of that level (-1: every one)
+            else if (arg == "focus") right_act(7, 0, 1);  // as a click in it does
             else right_toggle(arg == "outline" ? kRightOutline : arg == "history" ? kRightHistory : kRightMessages);
         } else if (verb == "commands") {  // every command, a line each: its name, a tab, its keys
             for (const PaletteItem& it : palette_items()) std::fprintf(stderr, "%s\t%s\n", it.title.c_str(), it.keys.c_str());

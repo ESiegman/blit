@@ -648,6 +648,7 @@ bool App::init(std::string* err) {
             return false;
         }
         pane_->doc->ed.path = opt_.file;  // new file: created on first save
+        start_syntax(0);
     }
     t_file_ = now_ns();
     if (!pane_->doc->ed.path.empty()) pane_->doc->disk_stamp = file_stamp(pane_->doc->ed.path);
@@ -1937,6 +1938,20 @@ void App::host_run(const std::string& host, std::vector<std::string> argv, std::
     host_runs_.push_back(*self);
 }
 
+// The tab in front, which has no file of its own, saved on the way to
+// closing it or quitting. True: it is saved (the pinned files, a macro's
+// keys, a folder nothing changed in). Else it is being named (naming_file),
+// its folder is being changed (`then` runs once that is done), or it would
+// not save.
+bool App::save_unnamed(std::function<void()> then) {
+    const u64 id = pane_->doc->id;
+    if (!dired().applying(*pane_->doc)) save();
+    const Doc* d = find_doc(id);
+    if (!d || !d->ed.modified()) return true;
+    if (dired().applying(*d)) dired().when_applied(*d, std::move(then));
+    return false;
+}
+
 // (Files being saved to another machine, and changed by nothing else, are
 // not asked about: quitting waits for them, in a box that says so.)
 void App::request_quit() {
@@ -1963,7 +1978,7 @@ void App::request_quit() {
     }
     for (Doc* d : open_docs()) {
             if (!unsaved_doc(*d)) continue;
-            if (!has_file(*d)) {
+            if (!has_file(*d) && d->title.empty()) {
                 ++unnamed;
                 continue;
             }
@@ -2031,11 +2046,12 @@ void App::request_quit() {
         if (quit_after_ask_) return;
         for (size_t k = 0; k < panes_.size(); ++k)
             for (size_t i = 0; i < panes_[k]->docs.size(); ++i) {
-                if (!panes_[k]->docs[i]->ed.modified() || remote().saving(panes_[k]->docs[i]->id) || script_docs().saving(panes_[k]->docs[i]->id) || panes_[k]->docs[i]->for_git()) continue;
+                const u64 id = panes_[k]->docs[i]->id;
+                if (!unsaved_doc(*panes_[k]->docs[i]) || remote().saving(id) || script_docs().saving(id)) continue;
                 focus_pane(panes_[k].get());
                 tab_show(i);
-                quit_after_save_ = true;
-                save();
+                if (save_unnamed([this] { request_quit(); })) continue;
+                quit_after_save_ = naming_file();
                 return;
             }
         if (remote().hold_quit(true) || script_docs().hold_quit(true)) return;  // (once they are written, what is still not saved is asked about again)
@@ -3378,6 +3394,7 @@ void App::handle_event(const SDL_Event& e) {
                 break;
             }
             if (e.user.code == static_cast<Sint32>(Wake::kProjectEnv)) {  // a project's environment: the files waiting for it go on to their servers
+                lsp().env_came();  // (and the servers started without it start again)
                 lsp_pending_ = true;
                 dirty_ = true;
                 spack().env_came();  // (what its Spack had to say)
@@ -3945,6 +3962,14 @@ void App::on_key(const SDL_KeyboardEvent& k) {
                 return vim_after(Vim::kHandled);
             }
         }
+        // On the : or / line they are that line's: the clipboard's first line
+        // is put on it (as Ctrl-R + does), and no other of them changes the
+        // file behind it.
+        const bool on_line = vim_->mode() == Vim::kCommand && !(k.mod & SDL_KMOD_ALT);
+        if (cmd && !shift && on_line && k.key == SDLK_V) {
+            vim_->keys(pane_->doc->ed, "<C-r>+");
+            return vim_after(Vim::kHandled);
+        }
         // Outside Insert mode the text is Vim's to change: the application's
         // chord on a key that edits (Cmd+Return, Cmd+Backspace, Cmd+Delete;
         // Ctrl's off a Mac) changes nothing, the same on every system.
@@ -3952,6 +3977,7 @@ void App::on_key(const SDL_KeyboardEvent& k) {
             (k.key == SDLK_BACKSPACE || k.key == SDLK_DELETE || k.key == SDLK_RETURN || k.key == SDLK_KP_ENTER))
             return;
         if (modal().key(k)) return;
+        if (cmd && on_line && (k.key == SDLK_X || k.key == SDLK_Z || k.key == SDLK_Y || k.key == SDLK_A)) return;
         if (!typing && (k.mod & (SDL_KMOD_GUI | SDL_KMOD_CTRL | SDL_KMOD_ALT)) &&
             (k.key == SDLK_BACKSPACE || k.key == SDLK_DELETE || k.key == SDLK_RETURN || k.key == SDLK_KP_ENTER || k.key == SDLK_TAB))
             return;  // (a chord Vim did not take: not the plain editor's either)

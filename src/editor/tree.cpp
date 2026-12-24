@@ -291,7 +291,10 @@ void carry_out(FileTree::Change& c, bool as_folder, bool same_but_for_case) {
         }
         case FileTree::Change::kTrashed:
             if (!c.forever) {
-                if (!r->trash(there, &err)) c.error = err;  // (into the Trash there, of the user blit's agent runs as)
+                std::string host, at, where;
+                split_remote(c.path, &host, &at);
+                if (!r->trash(there, &err, &where)) c.error = err;  // (into the Trash there, of the user blit's agent runs as)
+                else if (!where.empty()) c.to = remote_path(host, where);
                 break;
             }
             {  // (deleted for good, as asked where the Trash would not take it: rm there)
@@ -737,7 +740,7 @@ bool FileTree::create(Node* folder, const std::string& name, bool as_folder, std
     }
     if (is_remote(path)) {  // (another machine's: its agent makes it, on the reader's thread)
         Op op;
-        op.change = {Change::kCreated, path, {}, {}};
+        op.change = {Change::kCreated, path, {}, {}, false, as_folder};
         op.folder = path_of(folder);
         op.as_folder = as_folder;
         queue(std::move(op));
@@ -910,30 +913,10 @@ bool FileTree::has_trash() {
 #endif
 }
 
-namespace {
-
-// The name trash_into (vfs.cpp) will give `path` in a trash: the first not
-// taken in `files` (nor its note in `info`), "notes.txt", "notes 2.txt"...
-// Read before it is moved, and checked to be there after: where it went.
-std::string trash_name(const TrashBin& bin, const std::string& path, bool plain) {
-    const std::string leaf = path.substr(path.find_last_of('/') + 1);
-    const size_t dot = plain ? std::string::npos : leaf.rfind('.');
-    const std::string stem = dot == std::string::npos || dot == 0 ? leaf : leaf.substr(0, dot);
-    const std::string ext = dot == std::string::npos || dot == 0 ? "" : leaf.substr(dot);
-    struct stat st;
-    std::string name = leaf;
-    for (int n = 2; n < 10000; ++n) {
-        if (::lstat((bin.files + "/" + name).c_str(), &st) != 0 && (bin.info.empty() || ::lstat((bin.info + "/" + name + ".trashinfo").c_str(), &st) != 0)) return bin.files + "/" + name;
-        name = stem + " " + std::to_string(n) + ext;
-    }
-    return {};
-}
-
-}  // namespace
-
 // A thing here moved to the system's Trash (where there is one; else
 // deleted: a file, or an empty folder). `plain`: its name has no extension
 // to keep at its end when another of that name is in the Trash already (a folder's).
+// *into: where in a Trash it went, the home folder's or another file system's own.
 bool trash_here(const std::string& from, bool plain, std::string* err, std::string* into) {
     // (BLIT_TRASH_DIR names another folder to use as the Trash: the tests
     // must not put things in the real one. It takes the things straight, as
@@ -952,44 +935,32 @@ bool trash_here(const std::string& from, bool plain, std::string* err, std::stri
         if (!SDL_RemovePath(from.c_str())) return *err = std::string("cannot delete (a folder has to be empty): ") + SDL_GetError(), false;
         return true;
     }
-    std::string guess;  // (where it will go: kept in *into once it is there)
     if (other && *other) {
-        guess = trash_name({other, ""}, from, plain);
-        why = trash_into({other, ""}, from, from, plain);
+        why = trash_into({other, ""}, from, from, plain, into);
     } else {
 #if defined(__APPLE__)
-        guess = trash_name({std::string(home) + "/.Trash", ""}, from, plain);
-        why = trash_into({std::string(home) + "/.Trash", ""}, from, from, plain);
+        why = trash_into({std::string(home) + "/.Trash", ""}, from, from, plain, into);
 #elif defined(__linux__)
         // The desktop's Trash: the thing itself in files/, where it came
         // from in info/ (and on another file system than the home folder's,
         // /tmp's tmpfs, a USB stick's, that one's own: vfs.hpp).
-        // (The home folder's Trash; one on another file system's is not
-        // known here, and what goes there is not taken back.)
-        const char* data = std::getenv("XDG_DATA_HOME");
-        const std::string base = (data && *data ? std::string(data) : std::string(home) + "/.local/share") + "/Trash";
-        guess = trash_name({base + "/files", base + "/info"}, from, plain);
-        why = trash_freedesktop(from, plain, &vol, &vwhy);
+        why = trash_freedesktop(from, plain, &vol, &vwhy, into);
 #endif
     }
-    if (why == 0) {
-        struct stat st;
-        if (into && !guess.empty() && ::lstat(guess.c_str(), &st) == 0) *into = guess;
-        return true;
-    }
+    if (why == 0) return true;
     *err = "cannot move it to the Trash: " + errno_text(why);
     if (!vol.empty()) *err += " (nor to " + vol + ")";
     return false;
 }
 
-bool FileTree::trash(Node* node, std::string* err, bool forever) {
+bool FileTree::trash(Node* node, std::string* err, bool forever, std::string* into) {
     if (!node || node == root_.get() || !node->parent) return false;
     if (node->archive == 2) return *err = "what an archive holds is only to read", false;
     const std::string from = path_of(node);
     if (only_to_read(from, err)) return false;
     if (is_remote(from)) {  // (on the reader's thread; the node goes when it is done)
         Op op;
-        op.change = {Change::kTrashed, from, {}, {}, forever};
+        op.change = {Change::kTrashed, from, {}, {}, forever, node->dir && !node->archive};
         op.folder = path_of(node->parent);
         queue(std::move(op));
         return true;
@@ -998,7 +969,7 @@ bool FileTree::trash(Node* node, std::string* err, bool forever) {
         std::error_code ec;
         std::filesystem::remove_all(from, ec);
         if (ec) return *err = "cannot delete " + node->name + ": " + ec.message(), false;
-    } else if (!trash_here(from, node->dir && !node->archive, err)) {
+    } else if (!trash_here(from, node->dir && !node->archive, err, into)) {
         return false;
     }
     Node* parent = node->parent;

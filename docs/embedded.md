@@ -630,7 +630,7 @@ Vivado, when it is not on the PATH (its `settings64.sh` not sourced),
 is looked for where AMD installs it, the newest version there:
 `/tools/Xilinx/VERSION/Vivado/bin/vivado` (2025.1 on) or
 `/tools/Xilinx/Vivado/VERSION/bin/vivado` (before), and the same under
-`/opt/Xilinx`. A `hw_server` it starts (none was running) is ended with
+`/opt/Xilinx` and your home folder's `Xilinx`. A `hw_server` it starts (none was running) is ended with
 it, so that openFPGALoader can use the cable at once; one that was
 running already is left as it was, and one left by a run that failed or was
 stopped keeps the cable for about a minute. Choosing
@@ -2497,9 +2497,9 @@ A page says:
   INVEP. blit marks such a call stale and says to build the non-secure
   image again.
 - **Where they load**: each image's code, data and RAM. Overlap is a
-  problem; STM32's secure alias (address bit 28 set: flash at
-  `0x0C000000`, SRAM at `0x30000000`) counts as the same memory as its
-  non-secure address.
+  problem; STM32's secure alias (flash at `0x0C000000` for
+  `0x08000000`, SRAM at `0x30000000` for `0x20000000`) counts as the
+  same memory as its non-secure address.
 - **The SAU**, as the project's CMSIS partition header sets it up
   (`partition_<device>.h`'s `SAU_INIT_*`, as STM32CubeMX writes it; one
   under a `Secure` folder first): each veneer must be in a non-secure

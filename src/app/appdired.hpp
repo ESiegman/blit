@@ -6,6 +6,8 @@
 #include <SDL3/SDL_events.h>
 
 #include <atomic>
+#include <functional>
+#include <map>
 #include <memory>
 #include <string>
 
@@ -34,6 +36,8 @@ public:
     bool key(const SDL_KeyboardEvent& k);      // Enter on a line: the file or folder opened
     void forget(const Doc& d);                 // (the tab going)
     bool busy() const { return busy_.load() > 0; }  // folders being read or changed
+    bool applying(const Doc& d) const;         // its tab saved, and what that asked still being done
+    void when_applied(const Doc& d, std::function<void()> then);  // once that is done, and only if it is (closing its tab, quitting)
 
 private:
     BufferAccess& docs_;
@@ -54,6 +58,7 @@ private:
 
     SessionAccess& session_;
     std::atomic<int> busy_{0};
+    std::map<u64, std::function<void()>> then_;  // (by the tab's document)
 };
 
 }  // namespace blit

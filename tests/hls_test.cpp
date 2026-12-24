@@ -7,8 +7,11 @@
 #include <fstream>
 #include <map>
 #include <sstream>
+#include <cstdlib>
+#include <filesystem>
 #include <string>
 
+#include "amdtools.hpp"
 #include "hls.hpp"
 
 using namespace blit;
@@ -78,6 +81,45 @@ int main(int argc, char** argv) {
     check("classic: its reports", hls_report_dir(c), "fir_prj/opt");
     HlsProject none;
     if (hls_find({"board.cfg", "src/main.c"}, read, &none)) std::printf("FAIL: a .cfg that isn't HLS's taken for one\n"), ++failed;
+
+    // The newest of AMD's tools, by its version as numbers, wherever an
+    // installer put it (amdtools.hpp); run by a real sh, with a home of its own.
+    const char* tmp = std::getenv("TMPDIR");
+    const std::string home = std::string(tmp && *tmp ? tmp : "/tmp") + "/blit-hls-test home";
+    std::filesystem::remove_all(home);
+    const auto tool = [&](const std::string& rel) {
+        std::filesystem::create_directories(std::filesystem::path(home + "/Xilinx/" + rel).parent_path());
+        std::ofstream(home + "/Xilinx/" + rel) << "x";
+    };
+    const auto newest = [&](const std::string& script) {
+        std::ofstream(home + "/find.sh") << script << "\n";
+        std::string out;
+        if (FILE* p = ::popen(("HOME='" + home + "' /bin/sh '" + home + "/find.sh'").c_str(), "r")) {
+            char b[512];
+            while (std::fgets(b, sizeof b, p)) out += b;
+            ::pclose(p);
+        }
+        while (!out.empty() && out.back() == '\n') out.pop_back();
+        return out.starts_with(home) ? out.substr(home.size() + 8) : out;
+    };
+    std::filesystem::create_directories(home);
+    if (newest(amd_newest({"Vivado"}, "bin/vivado")).empty()) {  // (a machine with a real one: not looked at)
+        tool("Vivado/2024.2/bin/vivado"), tool("Vivado/2023.1/bin/vivado");
+        check("the layout before 2025.1", newest(amd_newest({"Vivado"}, "bin/vivado")), "Vivado/2024.2/bin/vivado");
+        tool("2025.1/Vivado/bin/vivado");
+        check("a later version, in the other layout", newest(amd_newest({"Vivado"}, "bin/vivado")), "2025.1/Vivado/bin/vivado");
+        tool("2025.1.1/Vivado/bin/vivado"), tool("2025.10/Vivado/bin/vivado");
+        check("as numbers, not letters", newest(amd_newest({"Vivado"}, "bin/vivado")), "2025.10/Vivado/bin/vivado");
+        tool("Vitis_HLS/2023.2/include/ap_int.h"), tool("2025.1/Vitis/include/ap_int.h");
+        check("either tool", newest(amd_newest({"Vitis", "Vitis_HLS"}, "include/ap_int.h")), "2025.1/Vitis/include/ap_int.h");
+        check("found by a step that runs on without it on the PATH", newest("PATH=/usr/bin:/bin; " + std::string("x=$(") + amd_newest({"Vivado"}, "bin/vivado") + "); echo \"$x\""), "2025.10/Vivado/bin/vivado");
+    }
+    std::filesystem::remove_all(home);
+    std::string make = amd_newest_make({"Vivado"}, "bin/vivado"), back;
+    for (size_t i = 0; i < make.size(); ++i) back += make[i], i += make.substr(i, 2) == "$$";
+    check("in a Makefile, each $ twice", back, amd_newest({"Vivado"}, "bin/vivado"));
+    check("versions as numbers", std::to_string(amd_version_compare("2024.2", "2025.1")) + std::to_string(amd_version_compare("2025.10", "2025.2")) + std::to_string(amd_version_compare("2025.1", "2025.1")) + std::to_string(amd_version_compare("2025.1", "2025.1.1")), "-110-1");
+    check("what is one", std::string(amd_version("2025.1") ? "y" : "n") + (amd_version("Vivado") ? "y" : "n") + (amd_version(".") ? "y" : "n") + (amd_version("") ? "y" : "n"), "ynnn");
 
     if (failed) std::printf("%d failed\n", failed);
     else std::printf("all passed\n");

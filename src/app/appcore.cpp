@@ -547,8 +547,9 @@ struct App::Lent final : AppCore {
         *first_line = 0, *selected = false;
         if (!app.pane_ || !app.pane_->doc) return {};
         const Editor& ed = app.pane_->doc->ed;
-        *selected = ed.has_selection();
-        const u64 from = *selected ? ed.sel_min() : 0, n = std::min<u64>(*selected ? ed.sel_max() - ed.sel_min() : ed.buf.size(), most);
+        u64 lo = ed.sel_min(), hi = ed.sel_max();
+        *selected = app.cfg_.modal ? app.vim_selection(&lo, &hi) : ed.has_selection();  // (Visual mode's, not the editor's own)
+        const u64 from = *selected ? lo : 0, n = std::min<u64>(*selected ? hi - lo : ed.buf.size(), most);
         *first_line = ed.buf.line_of(from);
         return ed.buf.text(from, n);
     }
@@ -648,6 +649,7 @@ struct App::Lent final : AppCore {
             if (!marked.empty()) chosen(marked);
         });
     }
+    void choose_dropped(std::function<void()> dropped) override { app.find_on_drop(std::move(dropped)); }
     void choose_typed(std::function<void(const std::string&)> typed) override { app.find_take_typed(std::move(typed)); }
     void ask(const std::string& prompt, const std::string& typed, std::function<void(const std::string&)> answered, AskKeep keep) override {
         app.find_choose(App::kFindInput, prompt, typed, std::move(answered), false, keep);

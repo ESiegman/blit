@@ -560,6 +560,11 @@ def test_a_pattern_in_each_engine(t):
     t.check("Rust's", "regex 1.99" in str(row("Rust")) and "1 match" in str(row("Rust")), True)
     t.check("Python's own", "1 match" in str(row("Python")), True)
     t.check("said in a message, and where they differ", any("The engines differ: 3 answers" in l for l in page) and any("Where they differ" in l for l in page), True)
+    # The lines selected in Visual mode: those are tried, not the whole file.
+    t.write("vim.lua", INIT.replace("blit.opt.editor.modal = false", "blit.opt.editor.modal = true"))
+    env = {"PATH": t.path("bin") + ":" + t.env.get("PATH", os.environ["PATH"]), "BLIT_INIT": t.path("vim.lua")}
+    page = [" ".join(l.strip("> |").split()) for l in t.once("vim:jV;" + ask, t.write("rx/b.txt", "one end\ntwo end\nthree end\n"), env=env)]
+    t.check("Visual mode's lines alone", "1 match" in str(row("Python")) and "3 matches" not in str(row("Python")), True)
     bare = t.path("bare")
     os.system('. "%s/without.sh" && without "%s" node bun deno cargo c++ g++ clang++' % (t.here, bare))
     page = " ".join(t.once(ask, f, env={"PATH": bare, "BLIT_CACHE_DIR": t.path("cache2")}))

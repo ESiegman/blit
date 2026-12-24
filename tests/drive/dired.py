@@ -77,6 +77,23 @@ def test_the_edit_undone_and_redone(t):
     t.check("in the Trash again", os.listdir(t.path("trash")), ["b.txt"])
 
 
+def test_quitting_and_closing_with_an_edit(t):
+    # Quitting, or closing its tab, with an edit not saved: Save does what the
+    # edit asks, and then quits, or closes it.
+    setup(t, "work")
+    w = t.path("work")
+    b = t.blit(w + "/a.txt")
+    said = b("command:Edit the folder as text;remotewait;vim:Gonew.txt<Esc>;frame;answer:save;quit;remotewait;frame;settle;alive")
+    t.check("quit: done first, then quit", ("new.txt" in tree(t, "work"), said[-1]), (True, "quitting"))
+    b.close()
+    b = t.blit(w + "/a.txt")
+    b("command:Edit the folder as text;remotewait;vim:Gotwo.txt<Esc>;frame;answer:save;command:Close the tab;remotewait;frame;settle")
+    t.check("closed: done first, then its tab closed", ("two.txt" in tree(t, "work"), b.last("dump")), (True, ">[a.txt*]"))
+    b("vim:ix<Esc>;save;frame")
+    t.check("and a later save closes nothing", b.last("dump"), ">[a.txt*]")
+    b.close()
+
+
 def test_all_or_nothing(t):
     # One that cannot be done (a folder that cannot be written in): none is,
     # and nothing goes to the Trash.

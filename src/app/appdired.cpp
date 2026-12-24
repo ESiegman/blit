@@ -82,11 +82,17 @@ void DiredFeature::read(Doc& d) {
             ed.move_to(ed.buf.line_start(std::min(line, last)), false);
             if (t == docs_.front_doc()) docs_.vim_attach();
             status_.redraw();
+            if (const auto n = then_.extract(id)) n.mapped()();  // (closing its tab, quitting: `t` may be gone after it)
         });
     });
 }
 
+bool DiredFeature::applying(const Doc& d) const { return d.dired && d.dired->busy && d.ed.modified(); }
+
+void DiredFeature::when_applied(const Doc& d, std::function<void()> then) { then_[d.id] = std::move(then); }
+
 void DiredFeature::forget(const Doc& d) {
+    then_.erase(d.id);
     if (d.dired) d.dired->marks.let_go();
 }
 
@@ -132,6 +138,7 @@ bool DiredFeature::apply(Doc& d) {
             if (!ok) status_.notify("Nothing done, as " + std::to_string(failed.size()) + (failed.size() == 1 ? " cannot be: " : " of them cannot be: ") + session_.files_said(failed), 2);
             else status_.notify(total == 1 ? std::string("Done") : "All " + std::to_string(total) + " done");
             if (ok) session_.files_undo_keep(FilesUndo{std::move(tx), {}, {}});
+            if (!ok) then_.erase(id);  // (what waited for it is called off)
             if (Doc* t = docs_.find_doc(id)) {
                 if (ok) read(*t);  // (as it is now)
                 else t->read_only = false, status_.redraw();  // (nothing was done: what was typed stays, to be put right and saved again)

@@ -1826,6 +1826,14 @@ def test_a_working_set_per_branch(t):
     t.check("c.txt closed, Go to file: it, in a section of the branch's files", re.sub(r"^.*?: ", "", found[-1]) if found else "", "Open: >poem.txt other.txt This branch: src/deep/c.txt")
     tree = [l for l in out if l.startswith("tree:")]
     t.check("the tree narrowed: their folders and them", re.sub(r"@\d+", "", tree[-1]) if tree else "", "tree: src/ src/deep/ src/deep/c.txt other.txt")
+    # Narrowed, and to a branch nothing was visited on: every file, not none;
+    # narrowed again back on the one that has a working set.
+    git(t, "bo", "branch", "-f", "fresh", "feature")
+    narrow = "command:Git: Narrow the tree to this branch's working set (on or off);treewait;frame"
+    out = lines(t, "frame;gitwait;key:cmd+B;panel;%s;git:switch:fresh;gitwait;treewait;frame;treedump;git:switch:feature;gitwait;treewait;frame;treedump" % narrow, poem)
+    tree = [re.sub(r"@\d+", "", l) for l in out if l.startswith("tree:")]
+    t.check("a branch with none: every file, and said", (" notes/" in tree[0] if tree else out, any("nothing visited on it yet, so the tree shows every file" in l for l in out)), (True, True))
+    t.check("back: narrowed again", " notes/" in tree[-1] if tree else out, False)
 
 
 SYN_OLD = """#include <stdio.h>

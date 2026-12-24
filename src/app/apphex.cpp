@@ -381,7 +381,7 @@ void App::hex_open(const std::string& want, i64 offset) {
 
 // (A hex view writes the file it was opened from.)
 const std::string& App::file_of(const Doc& d) { return d.hex ? d.hex->path : d.address(); }
-std::string App::asked_name(const Doc& d) { return d.given.empty() ? std::string(base_name(file_of(d))) : d.title; }
+std::string App::asked_name(const Doc& d) { return d.given.empty() && has_file(d) ? std::string(base_name(file_of(d))) : d.title; }
 
 i64 App::hex_stamp(const std::string& path) {
     if (is_remote(path)) {
