@@ -885,6 +885,9 @@ std::vector<Leaf> leader_tree() {
     cmd("hhn", "follow signal to the board", "Follow the signal to the board (KiCad)");
     cmd("hhp", "KiCad board", "Show the board (KiCad)");
     cmd("hhl", "link with KiCad", "Link with KiCad");
+    cmd("hht", "devicetree", "Show the devicetree");
+    cmd("hhT", "devicetree's pins", "Show the devicetree's pins");
+    cmd("hhv", "devicetree vs schematic", "Check the devicetree against the schematic (KiCad)");
     cmd("hha", "arm hardware for scripts", "Arm hardware for scripts");
     cmd("hhm", "hardware test figures", "Show what the hardware tests measured");
     cmd("hhd", "disarm hardware for scripts", "Disarm hardware for scripts");

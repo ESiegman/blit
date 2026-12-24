@@ -50,6 +50,12 @@ target_sources(blit PRIVATE
   buildsdk.cpp
   buildzephyr.cpp
   zephyrproj.cpp
+  devicetree.cpp
+  dtfind.cpp
+  dtpinrules.cpp
+  dtpins.cpp
+  dtschematic.cpp
+  dtview.cpp
   busbridge.cpp
   bustiming.cpp
   c4.cpp
