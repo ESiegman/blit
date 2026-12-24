@@ -46,6 +46,7 @@ private:
     struct Plots;
     void show(bool make);
     const std::vector<PlotSeries>& series(size_t fig);
+    void ask_figure(size_t fig, const std::string& line);
     size_t brushed(std::vector<double>* xs, std::vector<double>* ys);
     BufferAccess& docs_;
     PanelHost& panels_;

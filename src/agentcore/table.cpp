@@ -32,7 +32,11 @@ std::string_view trim(std::string_view s) {
 
 bool is_null(std::string_view s) {
     s = trim(s);
-    return s.empty() || s == "NULL" || s == "null" || s == "NaN" || s == "nan";
+    if (s.empty() || s == "NULL" || s == "null") return true;
+    // (NaN, however a program writes it: nan, -nan, NAN, nan(0x1))
+    if (s.front() == '-' || s.front() == '+') s.remove_prefix(1);
+    double v = 0;
+    return !s.empty() && (s.front() == 'n' || s.front() == 'N') && cell_number(s, &v) && std::isnan(v);
 }
 
 bool cell_int(std::string_view s) {
@@ -133,6 +137,25 @@ bool cell_number(std::string_view s, double* out) {
     const auto [end, ec] = std::from_chars(s.data(), s.data() + s.size(), v);
     if (ec != std::errc{} || end != s.data() + s.size()) return false;
     if (out) *out = v;
+    return true;
+}
+
+bool CellNumber::read(std::string_view s, CellNumber* out) {
+    CellNumber n;
+    if (!cell_number(s, &n.v) || std::isnan(n.v)) return false;
+    if (std::fabs(n.v) >= 0x1p53) {  // (below it, a double is every whole number itself)
+        s = trim(s);
+        const bool minus = s.front() == '-';
+        if (minus || s.front() == '+') s.remove_prefix(1);
+        u64 whole = 0;
+        if (const auto [end, ec] = std::from_chars(s.data(), s.data() + s.size(), whole); ec == std::errc{} && end == s.data() + s.size()) {
+            const double d = std::fabs(n.v);
+            // (rounded up to 2^64, which a u64 does not hold: 0, as the subtraction wraps)
+            n.rest = static_cast<i64>(whole - (d >= 0x1p64 ? 0 : static_cast<u64>(d)));
+            if (minus) n.rest = -n.rest;
+        }
+    }
+    *out = n;
     return true;
 }
 
@@ -322,7 +345,11 @@ bool TableFilter::parse(u32 col, std::string_view typed, TableFilter* out, std::
         f.re = VimRegex::compile(f.value, o, &err);
         if (!f.re) return *why = err, false;
     } else {
-        f.numeric = cell_number(f.value, &f.num);
+        f.numeric = CellNumber::read(f.value, &f.num);
+        if (!f.numeric && is_null(f.value)) {  // (NaN, or null after an operator: an empty cell's, equal to no number)
+            if (f.op != kEq && f.op != kNe) return *why = f.value + " is neither more nor less than a number", false;
+            f.op = f.op == kEq ? kNull : kNotNull;
+        }
     }
     *out = std::move(f);
     return true;
@@ -334,11 +361,10 @@ bool TableFilter::pass(std::string_view cell) const {
     if (op == kNotNull) return !null;
     if (null) return op == kNe;
     if (op == kMatch) {
-        RegexMatch m;
-        return re && re->search(cell, 0, cell.size(), &m);
+        return re && re->found_in(cell);
     }
     int cmp;
-    if (double v = 0; numeric && cell_number(cell, &v)) cmp = v < num ? -1 : v > num ? 1 : 0;
+    if (CellNumber n; numeric && CellNumber::read(cell, &n)) cmp = n.compare(num);
     else if (numeric && op != kEq && op != kNe) return false;  // (a number asked for: text is neither more nor less)
     else {
         const std::string_view t = trim(cell);
@@ -382,15 +408,15 @@ void table_sort(const TableSource& src, std::vector<u32>& rows, u32 col, bool as
     std::vector<u32> pos(rows.size());
     for (u32 i = 0; i < pos.size(); ++i) pos[i] = i;
     if (numeric) {
-        std::vector<double> keys(rows.size());
+        std::vector<CellNumber> keys(rows.size());
         for (size_t i = 0; i < rows.size(); ++i) {
             if ((i & 0xFFFF) == 0 && stop.stop_requested()) return;
-            if (!cell_number(src.cell(rows[i], col), &keys[i])) keys[i] = std::nan("");
+            if (!CellNumber::read(src.cell(rows[i], col), &keys[i])) keys[i].v = std::nan("");
         }
         std::ranges::stable_sort(pos, [&](u32 a, u32 b) {
-            const double x = keys[a], y = keys[b];
-            if (std::isnan(x) || std::isnan(y)) return !std::isnan(x) && std::isnan(y);  // (empty ones last, either way)
-            return ascending ? x < y : x > y;
+            const CellNumber &x = keys[a], &y = keys[b];
+            if (std::isnan(x.v) || std::isnan(y.v)) return !std::isnan(x.v) && std::isnan(y.v);  // (empty ones last, either way)
+            return ascending ? x.compare(y) < 0 : x.compare(y) > 0;
         });
     } else {
         std::vector<std::string> keys(rows.size());
@@ -457,6 +483,10 @@ TableStats table_stats(const TableSource& src, const std::vector<u32>& rows, boo
         if (s.numeric) {
             double v = 0;
             if (!cell_number(c, &v)) continue;
+            if (!std::isfinite(v)) {  // (NaN is empty, above: an infinity, which would make the mean and the bins none)
+                ++s.infinite;
+                continue;
+            }
             if (nums.empty()) s.min = s.max = v;
             s.min = std::min(s.min, v), s.max = std::max(s.max, v);
             nums.push_back(v);
@@ -488,6 +518,7 @@ std::string table_stats_encode(const TableStats& s) {
     for (const double d : {s.min, s.max, s.mean, s.sd}) w.u64(std::bit_cast<uint64_t>(d));
     w.str(s.shortest).str(s.longest).u32(static_cast<uint32_t>(s.bins.size()));
     for (const u64 b : s.bins) w.u64(b);
+    w.u64(s.infinite);
     return w.b;
 }
 
@@ -500,6 +531,7 @@ bool table_stats_decode(std::string_view bytes, TableStats* out) {
     s.shortest = r.str(), s.longest = r.str();
     for (uint32_t n = r.u32(); n > 0 && r.ok && s.bins.size() < 4096; --n) s.bins.push_back(r.u64());
     if (!r.ok) return false;
+    if (r.n > 0) s.infinite = r.u64();  // (an agent from before it says nothing of them)
     *out = std::move(s);
     return true;
 }

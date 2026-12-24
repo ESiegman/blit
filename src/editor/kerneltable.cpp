@@ -3,6 +3,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstdio>
 
 #include "json.hpp"
 
@@ -156,7 +157,9 @@ bool KernelTable::reorder(const std::vector<TableFilter>& filters, i64 col, bool
     for (size_t i = 0; i < filters.size(); ++i) {
         const TableFilter& f = filters[i];
         q += (i ? ",{" : "{") + std::string("\"col\":") + std::to_string(f.col) + ",\"op\":\"" + ops[f.op] + "\",\"numeric\":" + (f.numeric ? "true" : "false") + ",\"num\":";
-        q += std::isfinite(f.num) ? std::to_string(f.num) : std::string("0");
+        char num[40];
+        std::snprintf(num, sizeof num, "%.17g", f.num.v);
+        q += std::isfinite(f.num.v) ? num : f.num.v > 0 ? "1e999" : "-1e999";  // (Python reads those as the infinities; a whole number's last digits are in value)
         q += ",\"value\":";
         json::quote(q, f.value);
         q += "}";

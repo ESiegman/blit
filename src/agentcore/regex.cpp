@@ -2579,6 +2579,25 @@ bool VimRegex::search(std::string_view text, u64 from, u64 to, RegexMatch* m) co
     return s.next(text, from, to, m);
 }
 
+bool VimRegex::found_in(std::string_view text) const {
+    if (!plain_) {
+        RegexMatch m;
+        return search(text, 0, text.size(), &m);
+    }
+    // (Its letters past ASCII have no other case: one with them is not plain when the case is ignored.)
+    auto low = [](char c) { return c >= 'A' && c <= 'Z' ? static_cast<char>(c + 32) : c; };
+    auto same = [&](char a, char b) { return a == b || (icase_ && low(a) == low(b)); };
+    auto word = [&](size_t i) { return i < text.size() && word_char(static_cast<u8>(text[i])); };  // (every byte past ASCII is a word's, as its character is)
+    const std::string_view want = plain_text_;
+    for (auto from = text.begin();; ++from) {
+        from = std::search(from, text.end(), want.begin(), want.end(), same);
+        const size_t a = static_cast<size_t>(from - text.begin()), b = a + want.size();
+        if (b > text.size()) return false;
+        if (!plain_word_ || (!word(a - 1) && word(a) && word(b - 1) && !word(b))) return true;
+        if (from == text.end()) return false;
+    }
+}
+
 // ---------------------------------------------------------------- replacing
 
 void regex_expand(std::string_view r, const RegexMatch& m, const std::function<std::string(u64, u64)>& text, std::string* out, std::string_view nl) {

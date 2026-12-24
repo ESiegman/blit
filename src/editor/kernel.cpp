@@ -1543,6 +1543,7 @@ class Grid:
         return [list(r) for r in zip(*cells)] if cells else [[] for _ in pos], [int(p) for p in pos]
 
     def order(self, filters, col, asc, keep):
+        import re
         np, pd = self.np, self.pd
         mask = np.ones(len(self.df), dtype=bool)
         for f in filters:
@@ -1563,6 +1564,10 @@ class Grid:
                     t = self.texts(s).str.strip().to_numpy(dtype=object)
                     tcmp = np.array([(a > f["value"]) - (a < f["value"]) for a in t], dtype=float) if op in ("eq", "ne") else np.zeros(len(t))
                     cmp = np.where(num, cmp, tcmp)
+                    if s.dtype.kind in "iu" and re.fullmatch(r"[+-]?\d+", f["value"]):  # (to the last digit: as floats, 64-bit IDs one apart are equal)
+                        whole, n = s.to_numpy(), int(f["value"])
+                        if np.iinfo(whole.dtype).min <= n <= np.iinfo(whole.dtype).max:
+                            cmp = (whole > n).astype(float) - (whole < n)
                     valid = num if op not in ("eq", "ne") else np.ones(len(t), dtype=bool)
                 else:
                     t = self.texts(s).str.strip().to_numpy(dtype=object)

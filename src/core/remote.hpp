@@ -225,7 +225,9 @@ public:
     // What blit gives every program it starts on another machine (the Plots
     // tab's blit_mpl there: appplots.cpp): asked on the thread starting it,
     // just before, so it may make what its variables name there first (and
-    // wait for that). Variables under the host table's and the program's own.
+    // wait for that). Variables under the host table's and the program's own;
+    // "NAME+=folder" is one put first in NAME's list of folders, whichever of
+    // them says it.
     static void set_spawn_env(std::function<std::vector<std::string>(Remote&)> fn);
     // Questions waiting for an answer, oldest first; and an answer to one
     // (null: the person would not answer, and connecting fails).
