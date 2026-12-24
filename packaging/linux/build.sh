@@ -56,16 +56,23 @@ aarch64) LINUXDEPLOY_SHA256=06706ac8189797dccd36bd384105892cb5e6e71f784f4df526cc
 esac
 
 # SDL3: the video and events blit uses (no sound, camera or joysticks to bring their libraries along).
+# (SDL3 and blit each made with the RPATH linuxdeploy would give them, so
+# that its patchelf has nothing to move: to make room for a longer one it
+# moves sections about, and on x86-64 it left SDL3's .init where the loader
+# no longer finds it, a blit that crashed before main.)
 git clone -q --depth 1 -b "$SDL" https://github.com/libsdl-org/SDL.git "$work/SDL"
+# shellcheck disable=SC2016 # ($ORIGIN is the loader's)
 cmake -S "$work/SDL" -B "$work/SDL/build" -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX="$deps" -DCMAKE_INSTALL_LIBDIR=lib \
-    -DSDL_SHARED=ON -DSDL_STATIC=OFF -DSDL_TESTS=OFF -DSDL_EXAMPLES=OFF \
+    -DCMAKE_INSTALL_RPATH='$ORIGIN' -DSDL_SHARED=ON -DSDL_STATIC=OFF -DSDL_TESTS=OFF -DSDL_EXAMPLES=OFF \
     -DSDL_AUDIO=OFF -DSDL_CAMERA=OFF -DSDL_JOYSTICK=OFF -DSDL_HAPTIC=OFF -DSDL_HIDAPI=OFF -DSDL_SENSOR=OFF -DSDL_POWER=OFF
 cmake --build "$work/SDL/build"
 cmake --install "$work/SDL/build"
 
 # blit.
+# shellcheck disable=SC2016
 cmake -S "$top" -B "$work/blit" -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX=/usr -DBLIT_NATIVE=OFF \
-    -DCMAKE_PREFIX_PATH="$deps" -DBLIT_VERSION="$version" -DBLIT_REQUIRE_AGENTS=ON
+    -DCMAKE_PREFIX_PATH="$deps" -DBLIT_VERSION="$version" -DBLIT_REQUIRE_AGENTS=ON \
+    -DCMAKE_INSTALL_RPATH='$ORIGIN/../lib'
 cmake --build "$work/blit"
 rm -rf "$work/AppDir"
 DESTDIR="$work/AppDir" cmake --install "$work/blit"
@@ -107,6 +114,10 @@ for f in AppDir/usr/lib/*; do
 done
 ls AppDir/usr/share/doc/blit/LICENSE AppDir/usr/share/doc/blit/NOTICE AppDir/usr/share/doc/blit/THIRD_PARTY_NOTICES.md >/dev/null
 ls AppDir/usr/share/blit/hunspell/en_US.aff AppDir/usr/share/blit/hunspell/en_US.dic AppDir/usr/share/blit/install.sh >/dev/null
+
+# Started as it is packed, not as it was compiled: linuxdeploy has been over
+# every file since.
+AppDir/usr/bin/blit --version || { echo "the packed blit does not start" >&2; exit 1; }
 
 mkdir -p "$top/out"
 dir="blit-$version-linux-$cpu"

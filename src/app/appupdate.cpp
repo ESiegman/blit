@@ -1,4 +1,4 @@
-// Updates: the latest release on GitHub looked for (at the start and then
+// Updates: the newest release of updates.channel on GitHub looked for (at the start and then
 // hourly, once a day at most, with updates.check; or with "Check for
 // updates"), and, if it is newer than this blit, fetched, its SHA-256
 // checked against the .sha256 published beside it, its minisign signature
@@ -13,6 +13,12 @@
 // one that starts next time. Nothing of it waits on the main thread: curl,
 // the sum and the swap are programs run apart (script_run).
 //
+// The blit replaced is kept in blit's data folder (previous/), and "Go back
+// to the blit before" (or blit --go-back, for one that no longer opens its
+// window) swaps the two, with no network. The version gone back from is
+// skipped, as one is by "Skip this update": not offered again (the file
+// updates-skipped). Every channel's files are checked the same way.
+//
 // A blit put where it was meant to be updated (by the installer, an
 // AppImage, blit.app in an Applications folder) is updated without asking,
 // with updates.auto on (as it is unless turned off); any other blit.app (one
@@ -22,7 +28,8 @@
 // (package.hpp) never looks by itself: updating it is its package manager's,
 // which "Check for updates" says.
 //
-// BLIT_UPDATES_URL names another place to ask (the tests: a file:// one),
+// BLIT_UPDATES_URL names another place to ask (the tests: a file:// one; the
+// preview channel's list is the releases.json beside it),
 // BLIT_UPDATE_TARGET another blit to replace (and one meant to be), and
 // BLIT_UPDATE_VERSION another version for this one.
 #include <SDL3/SDL.h>
@@ -39,11 +46,12 @@
 #include "doc.hpp"
 #include "fsio.hpp"
 #include "grammars.hpp"
-#include "json.hpp"
 #include "package.hpp"
+#include "process.hpp"
 #include "remote.hpp"
 #include "textbox.hpp"
 #include "sign.hpp"
+#include "updatekeep.hpp"
 #include "wake.hpp"
 
 #ifndef BLIT_VERSION
@@ -63,7 +71,7 @@ constexpr Uint32 kHourMs = 60 * 60 * 1000;
 
 // The version this run has already put in place (it starts next time): not
 // fetched again by the next day's look.
-std::string g_installed;
+std::string g_next;
 
 std::string env(const char* name) {
     const char* v = std::getenv(name);
@@ -75,55 +83,10 @@ std::string latest_url() {
     return own.empty() ? "https://api.github.com/repos/ESiegman/blit/releases/latest" : own;
 }
 
-// Whether version a comes after `than`, as semver orders them: "1.2.3"
-// (a "v" in front, and a "+build" after, left out) by its numbers; then a
-// pre-release ("-rc.1") before the release, and two of them by their
-// dot-separated words in turn (numbers as numbers and before any other
-// word, which go in ASCII order; fewer words first, the rest the same).
-bool newer(std::string_view a, std::string_view than) {
-    struct Version {
-        std::vector<long> core;
-        std::vector<std::string_view> pre;
-    };
-    auto parse = [](std::string_view v) {
-        if (!v.empty() && (v.front() == 'v' || v.front() == 'V')) v.remove_prefix(1);
-        v = v.substr(0, v.find('+'));
-        Version out;
-        const size_t dash = v.find('-');
-        const std::string_view core = v.substr(0, dash);
-        for (size_t at = 0; at <= core.size();) {
-            size_t dot = core.find('.', at);
-            if (dot == std::string_view::npos) dot = core.size();
-            out.core.push_back(std::strtol(std::string(core.substr(at, dot - at)).c_str(), nullptr, 10));
-            at = dot + 1;
-        }
-        while (out.core.size() < 3) out.core.push_back(0);
-        if (dash != std::string_view::npos)
-            for (size_t at = dash + 1; at <= v.size();) {
-                size_t dot = v.find('.', at);
-                if (dot == std::string_view::npos) dot = v.size();
-                out.pre.push_back(v.substr(at, dot - at));
-                at = dot + 1;
-            }
-        return out;
-    };
-    auto numeric = [](std::string_view w) { return !w.empty() && std::ranges::all_of(w, [](char c) { return c >= '0' && c <= '9'; }); };
-    const Version x = parse(a), y = parse(than);
-    if (x.core != y.core) return x.core > y.core;
-    if (x.pre.empty() || y.pre.empty()) return x.pre.empty() && !y.pre.empty();  // (the release after its pre-releases)
-    for (size_t i = 0; i < x.pre.size() && i < y.pre.size(); ++i) {
-        const std::string_view p = x.pre[i], q = y.pre[i];
-        if (p == q) continue;
-        const bool pn = numeric(p), qn = numeric(q);
-        if (pn && qn) {  // (as numbers, of any length)
-            const std::string_view m = p.substr(std::min(p.find_first_not_of('0'), p.size())), n = q.substr(std::min(q.find_first_not_of('0'), q.size()));
-            if (m == n) continue;
-            return m.size() != n.size() ? m.size() > n.size() : m > n;
-        }
-        if (pn != qn) return qn;
-        return p > q;
-    }
-    return x.pre.size() > y.pre.size();
+// Every release, pre-releases too (the newest hundred, the agents' among them).
+std::string list_url() {
+    const std::string own = env("BLIT_UPDATES_URL");
+    return own.empty() ? "https://api.github.com/repos/ESiegman/blit/releases?per_page=100" : own.substr(0, own.find_last_of('/') + 1) + "releases.json";
 }
 
 // This blit's version, as the updates see it.
@@ -223,7 +186,61 @@ std::string sum_of(std::string_view s) {
     return out;
 }
 
+// When a release was last looked for, and on which channel (one just
+// chosen is looked at without waiting for the next day).
 std::string stamp_path() { return grammar_dir() + "/update-checked"; }
+
+std::string small_file(const std::string& path) {
+    std::string text, why;
+    if (!fs_read_whole(path, &text, &why, 1 << 16, {})) return {};
+    return text;
+}
+
+std::string skips_path() { return grammar_dir() + "/updates-skipped"; }
+bool skipped(const std::string& version) { return skips_have(small_file(skips_path()), version); }
+bool skip_put(const std::string& version, bool skip) {
+    const std::string have = small_file(skips_path());
+    const std::string text = skip ? skips_with(have, version) : skips_without(have, version);
+    std::string err;
+    return text == have || (fs_mkdirs(grammar_dir(), &err) && fs_write(skips_path(), text, &err));
+}
+
+// The blit kept from before the last update.
+std::string keep_dir() { return grammar_dir() + "/previous"; }
+
+// What going back would do: the blit kept put at `where`, and `left` (the
+// one there now) kept in its place. False, and why, if there is none.
+struct Back {
+    std::string where;
+    KeptBlit kept;
+    std::string left;
+};
+bool back_plan(Back* out, std::string* why) {
+    if (const PackageInfo& p = package_info())
+        return *why = "This blit came in a package (" + p.kind + "): an older one is your package manager's to put back", false;
+    out->where = target().path;
+    if (out->where.empty()) return *why = "This blit was not put in place by its installer, so it keeps no earlier one", false;
+    if (!kept_read(small_file(keep_dir() + "/about"), &out->kept) || fs_kind(keep_dir() + "/copy") == 0)
+        return *why = "No earlier blit is kept: one is each time blit updates itself", false;
+    if (real(out->kept.of) != real(out->where)) return *why = "The earlier blit kept is " + out->kept.of + "'s, not " + out->where + "'s", false;
+    const std::string folder = folder_of(out->where);
+    if (::access(folder.c_str(), W_OK) != 0) return *why = folder + " cannot be written to", false;
+    // (An update put in place since this blit started: that is what is there.)
+    out->left = running() == out->kept.version && !out->kept.now.empty() ? out->kept.now : running();
+    return true;
+}
+std::vector<std::string> back_argv(const Back& b) { return update_back_argv(b.where, keep_dir(), {b.left, b.where, b.kept.version}); }
+// Gone back: the one left is not offered again (where it is the newer: going
+// back a second time is how to have it again).
+std::string back_done(const Back& b) {
+    g_next = b.kept.version;
+    const bool skip = version_newer(b.left, b.kept.version);
+    bool ok = skip_put(b.kept.version, false);
+    if (skip) ok = skip_put(b.left, true) && ok;
+    std::string text = "blit " + b.kept.version + " is back: it starts next time";
+    if (skip) text += ok ? ", and " + b.left + " is not offered again" : ". " + skips_path() + " could not be written, so " + b.left + " will be offered again";
+    return text;
+}
 
 }  // namespace
 
@@ -265,12 +282,13 @@ std::string UpdateFeature::build_line() {
     return out;
 }
 
-// The latest release asked about: by the user (asked: told either way), or
-// at the start and each hour after (at most once a day, the day counted
-// from the last answer, and only with updates.check on). Returns at once:
-// curl answers on a job of its own.
-void UpdateFeature::check(bool asked) {
-    if (!asked) {
+// The newest release of the channel asked about: by the user (told either
+// way), to be skipped, or at the start and each hour after (at most once a
+// day, the day counted from the last answer, and only with updates.check
+// on). Returns at once: curl answers on a job of its own.
+void UpdateFeature::check(Ask why) {
+    const std::string channel = workspace_.config().update_channel;
+    if (why == Ask::kItself) {
         if (!workspace_.config().update_check || package_info()) return;
 #if BLIT_DEV
         if (env("BLIT_UPDATES_URL").empty()) return;  // (a build of one's own is not replaced by a release)
@@ -284,75 +302,120 @@ void UpdateFeature::check(bool asked) {
                     return interval;
                 },
                 nullptr);
-        std::string last;
-        std::string why;
-        if (fs_read_whole(stamp_path(), &last, &why, 64, {}) && std::time(nullptr) - std::atoll(last.c_str()) < kDaySeconds) return;
+        const std::string last = small_file(stamp_path());
+        const size_t space = last.find(' ');
+        const std::string on = space == std::string::npos ? "stable" : last.substr(space + 1);
+        if (!last.empty() && on == channel && std::time(nullptr) - std::atoll(last.c_str()) < kDaySeconds) return;
     }
     if (busy_) {
-        if (asked) status_.notify("Already looking for an update");
+        if (why != Ask::kItself) status_.notify("Already looking for an update");
         return;
     }
     busy_ = true;
     SDL_CreateDirectory(grammar_dir().c_str());
-    scripts_.script_run({"curl", "-fsSL", "--proto", update_protocols(), "--max-time", "30", "-H", "Accept: application/vnd.github+json", latest_url()}, grammar_dir(),
-               [this, asked](int code, const std::string& out, const std::string& err) {
-                   busy_ = false;
-                   if (code != 0) {
+    // (The list, then the latest too: the list's first hundred may have only
+    // the agents' releases in it.)
+    std::vector<std::string> urls;
+    if (channel == "preview") urls.push_back(list_url());
+    urls.push_back(latest_url());
+    look(why, channel, std::move(urls), {});
+}
+
+// Each address asked in turn, its releases added to `got`; then found().
+void UpdateFeature::look(Ask why, const std::string& channel, std::vector<std::string> urls, std::vector<Release> got) {
+    const std::string url = urls.front();
+    urls.erase(urls.begin());
+    scripts_.script_run({"curl", "-fsSL", "--proto", update_protocols(), "--max-time", "30", "-H", "Accept: application/vnd.github+json", url}, grammar_dir(),
+               [this, why, channel, urls = std::move(urls), got = std::move(got)](int code, const std::string& out, const std::string& err) mutable {
+                   const bool asked = why != Ask::kItself;
+                   // (No full release yet, which GitHub answers with a 404: the previews alone.)
+                   const bool none = code == 22 && !got.empty();
+                   if (code != 0 && !none) {
+                       busy_ = false;
                        if (asked) status_.notify("Could not ask for the latest release: " + said(err, out), 2);
                        return;  // (no stamp: asked again within the hour, the network back by then)
                    }
-                   json::Doc doc;
-                   if (!doc.parse(out)) return asked ? status_.notify("The answer about the latest release was not JSON", 2) : void();
-                   const std::string now = std::to_string(static_cast<long long>(std::time(nullptr)));
+                   if (!none && !releases_read(out, &got)) {
+                       busy_ = false;
+                       return asked ? status_.notify("The answer about the latest release was not JSON", 2) : void();
+                   }
+                   if (!urls.empty()) return look(why, channel, std::move(urls), std::move(got));
+                   busy_ = false;
+                   const std::string now = std::to_string(static_cast<long long>(std::time(nullptr))) + " " + channel;
                    SDL_SaveFile(stamp_path().c_str(), now.data(), now.size());
-                   const std::string tag(doc.root()["tag_name"].str());
-                   const std::string version = tag.starts_with('v') ? tag.substr(1) : tag;
-                   if (version.empty() || !newer(version, running())) {
-                       if (asked) status_.notify("blit " + running() + " is the latest");
-                       return;
-                   }
-                   if (version == g_installed) {
-                       if (asked) status_.notify("blit " + version + " is installed: it starts next time");
-                       return;
-                   }
-                   if (const PackageInfo& p = package_info())
-                       return status_.notify("blit " + version + " is out (this one is " + running() + "): it came in a package (" + p.kind + "), so your package manager updates it");
-                   const Target t = target();
-                   const std::string& where = t.path;
-                   if (where.empty()) return status_.notify("blit " + version + " is out (this one is " + running() + ")");
-                   const std::string want = asset_for(where, version);
-                   std::string url, sum, sig, sig_other;
-                   // (The signature of the built-in key's kind, .minisig2 or .minisig; the other name if that is all there is.)
-                   SignKey key;
-                   std::string why;
-                   const std::string suffix = sign_key_read(release_key(), &key, &why) ? sign_suffix(key) : ".minisig2";
-                   for (const json::Value a : doc.root()["assets"]) {
-                       const std::string name(a["name"].str());
-                       if (name == want) url = std::string(a["browser_download_url"].str());
-                       if (name == want + ".sha256") sum = std::string(a["browser_download_url"].str());
-                       if (name == want + suffix) sig = std::string(a["browser_download_url"].str());
-                       else if (name == want + ".minisig" || name == want + ".minisig2") sig_other = std::string(a["browser_download_url"].str());
-                   }
-                   if (sig.empty()) sig = sig_other;
-                   if (url.empty() || sum.empty()) return status_.notify("blit " + version + " is out, with no " + want + " (and its .sha256) to install", 1);
-                   // (A blit with the release key takes only a signed release: one
-                   // without a signature is not even fetched.)
-                   if (!release_key().empty() && sig.empty()) return status_.notify("blit " + version + " is out, but " + want + " is not signed: not installed", 2);
-                   if (t.meant && workspace_.config().update_auto) return fetch(version, where, url, sum, sig);
-                   const std::string question = "blit " + version + " is out (this one is " + running() + ")";
-                   if (asked) {
-                       if (status_.confirm(question + ". Install it? It starts next time.", "Install")) fetch(version, where, url, sum, sig);
-                       return;
-                   }
-                   // (At the start, nothing in the way: a toast whose button installs it.)
-                   status_.notify_act(question, 0, "Install", [this, version, where, url, sum, sig] {
-                       if (!busy_) fetch(version, where, url, sum, sig);
-                   });
+                   found(why, channel, got);
                });
 }
 
+// The channel's releases known: its newest installed, offered, told of or
+// skipped, if it is newer than the blit that starts next time.
+void UpdateFeature::found(Ask why, const std::string& channel, const std::vector<Release>& got) {
+    const bool asked = why != Ask::kItself;
+    const Release* newest = release_newest(got, channel);
+    const std::string version = newest ? newest->version : "";
+    if (!version.empty() && version == g_next) {
+        if (asked) status_.notify("blit " + version + " is installed: it starts next time" + (why == Ask::kSkip ? " (\"Go back to the blit before\" takes it out again)" : ""));
+        return;
+    }
+    if (version.empty() || !version_newer(version, g_next.empty() ? running() : g_next)) {
+        if (!asked) return;
+        if (channel == "stable" && version_preview(running()) && !version.empty() && version != running())
+            return status_.notify("blit " + running() + " is a preview, newer than the latest stable release (" + version + "): it stays until a stable one passes it");
+        return status_.notify("blit " + running() + " is the latest");
+    }
+    // (A package's versions are its package manager's: nothing skipped or put in place here.)
+    if (const PackageInfo& p = package_info())
+        return status_.notify("blit " + version + " is out (this one is " + running() + "): it came in a package (" + p.kind + "), so your package manager updates it" +
+                              (why == Ask::kSkip ? ", or holds it back" : ""));
+    if (why == Ask::kSkip) {
+        if (!skip_put(version, true)) return status_.notify("Could not write " + skips_path() + ": blit " + version + " is not skipped", 2);
+        return status_.notify("blit " + version + " is skipped: the release after it is offered");
+    }
+    if (skipped(version)) {
+        if (asked)
+            status_.notify_act("blit " + version + " is the latest, and skipped (this one is " + running() + ")", 0, "Stop skipping it", [this, version] {
+                if (!skip_put(version, false)) return status_.notify("Could not write " + skips_path(), 2);
+                check(Ask::kUser);
+            });
+        return;
+    }
+    const Target t = target();
+    const std::string& where = t.path;
+    if (where.empty()) return status_.notify("blit " + version + " is out (this one is " + running() + ")");
+    const std::string want = asset_for(where, version);
+    std::string url, sum, sig, sig_other;
+    // (The signature of the built-in key's kind, .minisig2 or .minisig; the other name if that is all there is.)
+    SignKey key;
+    std::string bad;
+    const std::string suffix = sign_key_read(release_key(), &key, &bad) ? sign_suffix(key) : ".minisig2";
+    for (const ReleaseFile& f : newest->files) {
+        if (f.name == want) url = f.url;
+        if (f.name == want + ".sha256") sum = f.url;
+        if (f.name == want + suffix) sig = f.url;
+        else if (f.name == want + ".minisig" || f.name == want + ".minisig2") sig_other = f.url;
+    }
+    if (sig.empty()) sig = sig_other;
+    if (url.empty() || sum.empty()) return status_.notify("blit " + version + " is out, with no " + want + " (and its .sha256) to install", 1);
+    // (A blit with the release key takes only a signed release, on every
+    // channel: one without a signature is not even fetched.)
+    if (!release_key().empty() && sig.empty()) return status_.notify("blit " + version + " is out, but " + want + " is not signed: not installed", 2);
+    if (t.meant && workspace_.config().update_auto) return fetch(version, where, url, sum, sig);
+    const std::string question = "blit " + version + " is out (this one is " + running() + ")";
+    if (asked) {
+        if (status_.confirm(question + ". Install it? It starts next time.", "Install")) return fetch(version, where, url, sum, sig);
+        return status_.notify_act("blit " + version + " is not installed", 0, "Skip this version", [this, version] {
+            if (!skip_put(version, true)) return status_.notify("Could not write " + skips_path(), 2);
+            status_.notify("blit " + version + " is skipped: the release after it is offered");
+        });
+    }
+    // (At the start, nothing in the way: a toast whose button installs it.)
+    status_.notify_act(question, 0, "Install", [this, version, where, url, sum, sig] {
+        if (!busy_ && !skipped(version)) fetch(version, where, url, sum, sig);
+    });
+}
+
 void UpdateFeature::tick() {
-    if (workspace_.config().update_check) check(false);
+    if (workspace_.config().update_check) check(Ask::kItself);
 }
 
 // The release's file, its sum and its signature fetched (into blit's data
@@ -411,54 +474,61 @@ void UpdateFeature::verified(const std::string& version, const std::string& wher
     });
 }
 
-// The checked file put in place of the blit there, by a few lines of sh
-// (rm -rf and mv, which follow no links): blit.app unpacked beside it and
-// the two swapped, the old one put back if the new one cannot go in; the
-// installer's folder the same, from the tarball; an AppImage copied beside
-// it, made a program, and renamed over it.
+// The checked file put in place of the blit there (updatekeep.hpp), which
+// is kept to go back to: unless that is an update put in place since this
+// blit started, and never started itself (the one running is kept already).
 void UpdateFeature::install(const std::string& version, const std::string& where, const std::string& file) {
     const std::string folder = folder_of(where);
     if (::access(folder.c_str(), W_OK) != 0) {
         busy_ = false;
         return status_.notify("blit " + version + " is fetched, but " + folder + " cannot be written to: it is in " + file, 2);
     }
-    const char* app_swap =
-        "fresh=\"$(dirname \"$1\")/.blit-update\"; old=\"$(dirname \"$1\")/.blit-old.app\"; "
-        "rm -rf \"$fresh\" \"$old\" && mkdir \"$fresh\" && ditto -x -k \"$2\" \"$fresh\" || exit 1; "
-        "new=$(ls -d \"$fresh\"/*.app | head -1); [ -d \"$new\" ] || { rm -rf \"$fresh\"; echo 'no app in it' >&2; exit 1; }; "
-        "mv \"$1\" \"$old\" || exit 1; "
-        "mv \"$new\" \"$1\" || { mv \"$old\" \"$1\"; exit 1; }; "
-        "rm -rf \"$old\" \"$fresh\"";
-    // (The folder is replaced whole, so only one of blit's own: with the
-    // marker the installer writes, or named blit and laid out as a release
-    // is, from before the marker. Never ~/.local or /usr/local, which an
-    // older installer's --dir could have listed. The same test as the
-    // installer's ours().)
-    const char* dir_swap =
-        "m=share/blit/installed-by-blit; "
-        "if [ ! -f \"$1/$m\" ] && ! { [ \"$(basename \"$1\")\" = blit ] && [ -x \"$1/bin/blit\" ] && [ -f \"$1/share/blit/install.sh\" ]; }; then "
-        "echo \"$1 is not a folder of blit's own (it may hold other files), so it is not replaced; install blit again into a folder of its own\" >&2; exit 1; fi; "
-        "fresh=\"$1.blit-update\"; old=\"$1.blit-old\"; "
-        "rm -rf \"$fresh\" \"$old\" && mkdir \"$fresh\" && tar -xzf \"$2\" -C \"$fresh\" || exit 1; "
-        "new=''; for d in \"$fresh\"/blit-*; do [ -x \"$d/bin/blit\" ] && new=$d; done; "
-        "[ -n \"$new\" ] || { rm -rf \"$fresh\"; echo 'no blit in it' >&2; exit 1; }; "
-        "mkdir -p \"$new/share/blit\" && echo \"This folder is blit's own: its installer and its updates replace it whole, and blit --uninstall takes it out. Keep nothing else in it.\" >\"$new/$m\" || exit 1; "
-        "mv \"$1\" \"$old\" || exit 1; "
-        "mv \"$new\" \"$1\" || { mv \"$old\" \"$1\"; exit 1; }; "
-        "rm -rf \"$old\" \"$fresh\"";
-    const char* file_swap =
-        "fresh=\"$(dirname \"$1\")/.blit-update.AppImage\"; "
-        "cp \"$2\" \"$fresh\" && chmod 755 \"$fresh\" && mv -f \"$fresh\" \"$1\" || { rm -f \"$fresh\"; exit 1; }";
-    const char* swap = where.ends_with(".app") ? app_swap : is_dir(where) ? dir_swap : file_swap;
-    scripts_.script_run({"/bin/sh", "-c", swap, "sh", where, file}, folder,
-               [this, version, file](int code, const std::string& out, const std::string& err) {
+    KeptBlit had;
+    const bool there = kept_read(small_file(keep_dir() + "/about"), &had) && had.of == where && had.version == running() && version_newer(had.now, had.version) && fs_kind(keep_dir() + "/copy") != 0;
+    const std::string left = there || g_next.empty() ? running() : g_next;
+    scripts_.script_run(update_install_argv(where, file, there ? "" : keep_dir(), {left, where, version}), folder,
+               [this, version, file, there, had](int code, const std::string& out, const std::string& err) {
                    busy_ = false;
                    if (code != 0) return status_.notify("blit " + version + " could not be put in place: " + said(err, out), 2);
-                   g_installed = version;
+                   g_next = version;
+                   if (there) {  // (what is there now, for going back from it)
+                       std::string bad;
+                       (void)fs_write(keep_dir() + "/about", kept_text({had.version, had.of, version}), &bad);
+                   }
                    SDL_RemovePath(file.c_str());
                    SDL_RemovePath((file + ".sha256").c_str());
-                   status_.notify("blit " + version + " is installed: it starts next time");
+                   status_.notify("blit " + version + " is installed: it starts next time" + (out.starts_with("not kept") ? ". The one before could not be kept to go back to" : ""));
                });
+}
+
+// The blit kept from before the last update put back, the one there kept
+// in its place. The settings and blit's state are not touched, and nothing
+// is fetched.
+void UpdateFeature::go_back() {
+    if (busy_) return status_.notify("An update is under way: go back once it is done");
+    Back b;
+    std::string why;
+    if (!back_plan(&b, &why)) return status_.notify(why, 1);
+    if (!status_.confirm("Go back to blit " + b.kept.version + " (from " + b.left + ")? It starts next time; your settings stay as they are.", "Go back")) return;
+    busy_ = true;
+    scripts_.script_run(back_argv(b), folder_of(b.where), [this, b](int code, const std::string& out, const std::string& err) {
+        busy_ = false;
+        if (code != 0) return status_.notify("Could not go back to blit " + b.kept.version + ": " + said(err, out), 2);
+        status_.notify(back_done(b));
+    });
+}
+
+// blit --go-back: the same with no window, for a blit that does not open one.
+int UpdateFeature::go_back_here() {
+    Back b;
+    std::string why, out, err;
+    if (!back_plan(&b, &why)) return std::fprintf(stderr, "blit: %s\n", why.c_str()), 1;
+    ProcessSpec spec;
+    spec.argv = back_argv(b);
+    spec.err = Stdio::kPipe;
+    if (process_run(std::move(spec), &out, 0, {}, {}, &err) != 0) return std::fprintf(stderr, "blit: could not go back to blit %s: %s\n", b.kept.version.c_str(), said(err, out).c_str()), 1;
+    std::printf("%s\n", back_done(b).c_str());
+    return 0;
 }
 
 }  // namespace blit

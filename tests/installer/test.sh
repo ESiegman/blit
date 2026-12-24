@@ -187,7 +187,9 @@ install $extra
 # Uninstalled: all of it, the settings kept; a link not to blit kept.
 mkdir -p "$HOME/.config/blit"
 echo "-- mine" >"$HOME/.config/blit/init.lua"
+mkdir -p "$HOME/.local/share/blit/previous/copy"
 "$shell" "$script" --uninstall >"$t/out" 2>&1
+check "uninstalled: the kept one from before gone" "$(yes_no "[ -e '$HOME/.local/share/blit/previous' ]")" no
 check "uninstalled: blit gone" "$(yes_no "[ -e '$home_of' ]")" no
 check "uninstalled: the command gone" "$(yes_no "[ -e '$HOME/.local/bin/blit' ] || [ -L '$HOME/.local/bin/blit' ]")" no
 check "uninstalled: the list gone" "$(yes_no "[ -e '$HOME/.local/share/blit/installed' ]")" no

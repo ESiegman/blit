@@ -801,6 +801,7 @@ the editor (blit), but App: the engines, models and views its features use, the 
 - `trustzone.cpp, trustzone.hpp`: Armv8-M TrustZone's two images (STM32L5, U5, H5; RP2350's Arm cores), checked against each other
 - `uipaint.cpp, uipaint.hpp`: The chrome's own painter
 - `ulp.cpp, ulp.hpp`: An ESP-IDF project's ULP programs (the ESP32's FSM coprocessor, the S2's and S3's ULP RISC-V, the C6's, C5's and P4's LP core), as its build left them
+- `updatekeep.cpp, updatekeep.hpp`: What the updater (src/app/appupdate.cpp) knows without a window
 - `usbdesc.cpp, usbdesc.hpp`: A USB device's descriptors (appusbdesc.cpp)
 - `usbpower.cpp, usbpower.hpp`: A USB port's power switched, for a board (or anything) plugged into it
 - `usekind.cpp, usekind.hpp`: What a use of a name does with it, read from its line (writes it, calls it, reads it, only declares it), and the next use of a kind from a place.
@@ -1155,7 +1156,7 @@ the editor (blit): App and its features (app*.cpp, one file per feature), and ma
 - `apptrustzone.cpp, apptrustzone.hpp`: "Check the TrustZone images (secure and non-secure)…" (apptrustzone.cpp)
 - `appulp.cpp, appulp.hpp`: "Show the ULP programs (ESP-IDF)" and "Watch the ULP's variables live" (appulp.cpp, over ulp.hpp)
 - `appundo.cpp`: Persistent undo and the undo tree's list (editor.hpp's undo tree).
-- `appupdate.cpp, appupdate.hpp`: Updates (blit's releases: checked for, fetched, verified and installed), the About box and the manual
+- `appupdate.cpp, appupdate.hpp`: Updates (blit's releases: checked for, fetched, verified and installed, skipped, gone back from), the About box and the manual
 - `appusbdesc.cpp, appusbdesc.hpp`: "Show a USB device's descriptors…" (appusbdesc.cpp)
 - `appvalidusage.cpp, appvalidusage.hpp`: "Show the Vulkan spec's statement of the picked problem's VUID" (appvalidusage.cpp)
 - `appvariant.cpp, appvariant.hpp`: "Wrap the lines in variants", "Switch the variant", where a build came from and benchmark results kept and compared (appvariant.cpp, appprov.cpp, appbenchres...

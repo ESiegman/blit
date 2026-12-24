@@ -21,6 +21,7 @@
 #include <SDL3/SDL.h>
 
 #include "app.hpp"
+#include "appupdate.hpp"
 #include "benchres.hpp"
 #include "cmdbench.hpp"
 #include "dumpserver.hpp"
@@ -77,6 +78,7 @@ void usage() {
         "  --grammars         list the tree-sitter grammars blit can install\n"
         "  --install-grammar NAME[,NAME...]   fetch and build grammars (\"all\" for every one)\n"
         "  --verify-release FILE NAME   check FILE against FILE.minisig2 (or .minisig) with the release key built in, signed as NAME\n"
+        "  --go-back          put back the blit kept from before the last update (no network, no window)\n"
         "  --uninstall [--purge]   take out the blit the installer put in (--purge: its settings and data too)"
 #if BLIT_DEV
         "\n"
@@ -201,6 +203,7 @@ int main(int argc, char** argv) {
     if (argc == 4 && !std::strcmp(argv[1], "--verify-release")) return blit::sign_verify_release(argv[2], argv[3]);
 #if !defined(_WIN32)
     if (argc >= 2 && !std::strcmp(argv[1], "--uninstall")) return uninstall(argc, argv);
+    if (argc == 2 && !std::strcmp(argv[1], "--go-back")) return blit::UpdateFeature::go_back_here();
 #endif
 #if !defined(_WIN32)
     // A write to a pipe whose reader has gone (a language server, git, ssh

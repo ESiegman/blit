@@ -437,6 +437,7 @@
 
 ---------------------------------------------------------------- updates
 -- blit.opt.updates.check = true   -- at the start, and once a day while open: a newer release looked for on GitHub
+-- blit.opt.updates.channel = "stable"   -- which releases: "stable", or "preview" for the pre-releases too (signed and checked the same way)
 -- blit.opt.updates.auto = true    -- and installed without asking (it starts next time) where the installer, an AppImage or Applications put blit; false: asked first
 
 ---------------------------------------------------------------- crashes

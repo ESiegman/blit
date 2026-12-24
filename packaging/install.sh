@@ -280,6 +280,8 @@ uninstall() {
             done
         fi
     fi
+    # (The blit kept from before the last update, to go back to: it goes with it.)
+    if [ "$found" = 1 ]; then remove_tree "$data_dir/previous"; fi
     if [ "$os" != Darwin ]; then
         for share in "${XDG_DATA_HOME:-$HOME/.local/share}" /usr/local/share; do
             if [ -w "$share/applications" ] && command -v update-desktop-database >/dev/null 2>&1; then

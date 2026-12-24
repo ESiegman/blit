@@ -310,7 +310,7 @@ follow them; the keys still go to Vim as they always did.
 | `--grammars`, `--install-grammar NAME,...` | list the grammars for syntax colours, and fetch and build them (`all` for every one) |
 | `--remote-command`, `--remote-eval`, `--remote-query` | ask a running blit (below) |
 | `--headless`, `--lua FILE [ARG...]`, `--lua-test [PATH...]` | blit with no window: run init.lua, a Lua script or Lua tests from a terminal or CI ([below](#no-window-scripts-and-tests)) |
-| `--verify-release FILE NAME`, `--uninstall [--purge]` | check a download's signature; take blit out ([Installing blit](install.md)) |
+| `--verify-release FILE NAME`, `--go-back`, `--uninstall [--purge]` | check a download's signature; put back the blit kept from before the last update; take blit out ([Installing blit](install.md)) |
 
 ### Opening files
 

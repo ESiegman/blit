@@ -62,7 +62,9 @@ deb)
     ;;
 rpm)
     file=$(the "blit-*-linux-$cpu.rpm")
-    dnf install -y -q "$file"
+    # (With what it recommends, a driver to draw with among it, as on a desktop:
+    # a container image may have that turned off.)
+    dnf install -y -q --setopt=install_weak_deps=True "$file"
     remove="sudo dnf remove blit"
     ;;
 AUR)
@@ -71,12 +73,13 @@ AUR)
     grep -q '^DisableSandbox' /etc/pacman.conf || sed -i 's/^\[options\]/[options]\nDisableSandbox/' /etc/pacman.conf
     pacman -Syu --noconfirm --needed base-devel vulkan-swrast ttf-dejavu >"$work/log" 2>&1 || { tail -40 "$work/log"; exit 1; }
     tar -xzf "$file" -C "$work"
-    # (The release's tarball beside the PKGBUILD: not published yet, and
+    # (--nodeps: what it depends on is pacman -U's to bring, below. The
+    # release's tarball beside the PKGBUILD: not published yet, and
     # makepkg takes it for fetched, checking its SHA-256.)
     cp "$files"/blit-*-linux-"$cpu".tar.gz "$work/blit-bin/"
     useradd -m builder
     chmod 755 "$work" && chown -R builder "$work/blit-bin"
-    (cd "$work/blit-bin" && runuser -u builder -- makepkg --printsrcinfo >"$work/srcinfo" && runuser -u builder -- env PKGEXT=.pkg.tar makepkg)
+    (cd "$work/blit-bin" && runuser -u builder -- makepkg --printsrcinfo >"$work/srcinfo" && runuser -u builder -- env PKGEXT=.pkg.tar makepkg --nodeps)
     check "the .SRCINFO: makepkg's own" "$(diff "$work/srcinfo" "$work/blit-bin/.SRCINFO" | head -5)" ""
     pacman -U --noconfirm "$work"/blit-bin/blit-bin-*.pkg.tar
     remove="sudo pacman -R blit-bin"
@@ -102,7 +105,8 @@ if [ $kind = Flatpak ]; then
     check "inside: a compiler, CMake, a debugger, Python and git" "$(flatpak run --command=sh "$id" -c 'for p in cc cmake gdb python3 git; do command -v $p; done' | wc -l | tr -d ' ')" 5
 else
     inside() { "$1" "$2"; }
-    check "installed: the command" "$(command -v blit)" /usr/bin/blit
+    # (Fedora's /usr/sbin is a link to /usr/bin, and may come first on the PATH.)
+    check "installed: the command" "$(command -v blit | sed s/sbin/bin/)" /usr/bin/blit
     check "installed: in the menu" "$([ -f /usr/share/applications/blit.desktop ] && echo yes)" yes
     check "installed: its icon" "$([ -f /usr/share/icons/hicolor/256x256/apps/blit.png ] && echo yes)" yes
     prog=/usr/lib/blit/bin/blit
@@ -125,8 +129,8 @@ blit --grammars | head -3
 # `blit --uninstall`: the package manager's to do, and said how.
 blit --uninstall >"$work/out" 2>&1 || true
 check "--uninstall: says how" "$(grep -c "$remove takes it out" "$work/out")" 1
-blit --version >/dev/null
-check "--uninstall: still there" "$?" 0
+check "--uninstall: still there" "$(blit --version | head -1)" "$version"
+check "--go-back: the package manager's" "$(blit --go-back 2>&1 | grep -c "your package manager's to put back" || true)" 1
 
 # Taken out: nothing of it left.
 case $kind in

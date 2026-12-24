@@ -822,7 +822,8 @@ The workflows in `.github/workflows/` run on GitHub Actions:
   nightly runs too: built for x86-64 and ARM64 on GitHub's own machines of
   each (`packaging/linux/build.sh`), packaged (`package.sh`: deb, rpm, the
   AUR's PKGBUILD; `flatpak.sh`), and each file installed, started and
-  removed on the systems it is for (`tests/packages/test.sh`).
+  removed on the systems it is for (`tests/packages/test.sh`). A tag
+  such as `v1.3.0-rc.1` makes a pre-release, for the preview channel.
 - **vendored** (Mondays): what `third_party/` keeps, asked of OSV for
   advisories at the version kept, and checked for newer releases
   (`.github/ci/vendored.py`); an advisory opens an issue.

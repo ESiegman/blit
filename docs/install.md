@@ -44,7 +44,7 @@ on the PATH). What it put in place is listed in
 `~/.local/share/blit/installed`. Running it again installs the latest
 release over what is there. Its options (`sh -s -- OPTION`):
 
-- `--version v0.2.0` installs that release.
+- `--version v0.2.0` installs that release (a preview too: `--version v1.2.0-rc.1`).
 - `--dir` and `--bin` choose other folders. On Linux `--dir` names a
   folder of blit's own (`--dir ~/opt/blit`, not `--dir ~/opt`): each
   update replaces it whole, so the installer refuses a folder that holds
@@ -111,7 +111,10 @@ version is the next release's file, installed the same way.
 
 **Updates are the package manager's.** A blit from a package never looks for
 a new release by itself and never replaces its own files. "Check for
-updates" says whether there is a newer one, `blit --uninstall` says which
+updates" says whether there is a newer one (on either [channel](#stable-and-preview)),
+"Skip this update" and "Go back to the blit before" (`blit --go-back`) leave
+it to the package manager (`apt-mark hold blit`, or an older package
+installed over this one), `blit --uninstall` says which
 command removes it, and `blit --version` and `blit --info` name the package
 (`deb package`). `blit --uninstall --purge` takes out your settings and
 data, which removing the package leaves.
@@ -193,7 +196,7 @@ started, `=0` never.
 
 A blit from the Releases page looks for a newer release on GitHub when
 it starts, and again each day it is left open
-(`blit.opt.updates.check = false` stops that). "Check for updates" looks
+(`blit.opt.updates.check = false` stops that). "Check for updates" (`\ f U u`) looks
 at any time. None of it holds up the start or the typing: curl, the
 checksum and the swap are programs run apart.
 
@@ -203,7 +206,8 @@ it), against the release key built into this blit. Then it puts it in
 place. blit.app is unpacked beside the one there, and the two are
 swapped; the installer's `~/.local/opt/blit` is done the same way from
 the tarball; an AppImage is written beside the old one and renamed over
-it. The new version starts next time.
+it. The new version starts next time, and
+the one it replaced is kept ([Going back](#going-back)).
 
 - A blit the installer put in place, an AppImage, or blit.app in an
   Applications folder is updated without asking.
@@ -216,6 +220,56 @@ it. The new version starts next time.
   build of your own) is only told that a new release is out. A build of
   your own never looks by itself.
 
+### Stable and preview
+
+`blit.opt.updates.channel` says which releases a blit updates to:
+
+- `"stable"` (as it is unless changed): full releases alone.
+- `"preview"`: pre-releases (`v1.2.0-rc.1`) too, and a full release as soon
+  as it is newer than the last of them.
+
+```lua
+blit.opt.updates.channel = "preview"
+```
+
+Both are signed with the same key and checked the same way
+([below](#signatures)). A channel just chosen is looked at when blit next
+starts, or within the hour. Back on `"stable"`, a preview stays until a stable release is newer
+than it; to leave it sooner, go back.
+
+### Skipping a version
+
+"Skip this update" (`\ f U s`) looks for the newest release and has blit
+pass over it: it is not installed, and nothing is said of it at the start.
+The release after it is offered as usual. "Check for updates" says that a
+version is skipped, with a button that stops skipping it. Where blit is
+installed already and only waits to start, go back instead.
+
+### Going back
+
+Each update keeps the blit it replaced, one at a time, in
+`~/.local/share/blit/previous`. "Go back to the blit before" (`\ f U b`)
+swaps the two, and the older one starts next time. It needs no network.
+The version you leave is skipped, so it does not come back by itself; run
+the command again to return to it.
+
+When the new blit does not open its window, do the same from a shell:
+
+```bash
+blit --go-back
+```
+
+(For an AppImage, `./blit.AppImage --go-back`.)
+
+Your settings are not touched. What blit keeps for itself (bookmarks,
+undo history, commands used) is a database that a newer blit may have
+changed the shape of. blit makes a copy before it does, and the older one
+goes on with that copy, so what was added in between is seen again only in
+the newer blit. The kept blit is the program that ran here before, checked
+when it was installed; it is not checked again.
+
+### Signatures
+
 The signature is what makes an update safe. The `.sha256` comes from the
 same release as the file, so anyone who could publish a release could
 match it; the release key's secret half is kept off GitHub. The key is
@@ -227,14 +281,15 @@ A blit built with the key (`packaging/release-key.pub`, built in when it
 is in the sources) installs only a file signed by it, and signed as that
 very file. The file's name, with its version, is in the signature's
 trusted comment, so an older release's file cannot pass for a newer one.
-A release without a signature is not even fetched, and one whose
+On either channel a release without a signature is not even fetched, and one whose
 signature is not good is deleted; blit says which. `blit --verify-release FILE NAME` makes the same
 check by hand. `packaging/release-key.pub` may hold backup keys after
 the first, kept offline: a release signed by any key built in is taken,
 so losing one key does not strand an installed blit. Updates are fetched
 over https only (`file:` too only where `BLIT_UPDATES_URL` names where to
 look, as the tests do). A build without the key (`packaging/release-key.pub`
-taken out) goes by the SHA-256 alone. How a release is signed: `packaging/sign.sh` (the release
+taken out) goes by the SHA-256 alone. A tag with a pre-release in it (`v1.2.0-rc.1`) is released as one, which
+only the preview channel sees. How a release is signed: `packaging/sign.sh` (the release
 workflow leaves the release a draft until it is). The release builds take their version from the tag
 (`-DBLIT_VERSION`); other builds say they are `project()`'s version in
 CMakeLists.txt.
@@ -243,7 +298,8 @@ CMakeLists.txt.
 
 `blit --uninstall` takes out what the installer put in:
 blit.app or `~/.local/opt/blit`, the `blit` command (only if it is a link
-to that blit), and the menu entry and its icons. Your settings
+to that blit), the menu entry and its icons, and the earlier blit kept to
+go back to. Your settings
 (`~/.config/blit`) and blit's data (`~/.local/share/blit`: grammars, local
 history, plugins) stay unless `--purge` is given too, which takes them and
 blit's cache out as well. Without a blit to run it, the installer does the

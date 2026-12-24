@@ -980,6 +980,12 @@ struct Parser {
             if (!as_bool(v, key == "project.state_in_repo" ? &c.state_in_repo : &c.native_dialogs)) warn(std::string(key) + " should be true or false");
             return;
         }
+        if (key == "updates.channel") {
+            std::string w;
+            if (!as_string(v, &w) || (w != "stable" && w != "preview")) return warn("updates.channel should be \"stable\" or \"preview\"");
+            c.update_channel = w;
+            return;
+        }
         if (key == "window.gpu") {
             std::string w;
             if (!as_string(v, &w) || (w != "auto" && w != "integrated" && w != "discrete")) return warn(std::string(key) + " should be \"auto\", \"integrated\" or \"discrete\"");
@@ -1437,6 +1443,7 @@ const Getter kGetters[] = {
     BLIT_GET("files.native_dialogs", flag(c.native_dialogs)),
     BLIT_GET("updates.check", flag(c.update_check)),
     BLIT_GET("updates.auto", flag(c.update_auto)),
+    BLIT_GET("updates.channel", str(c.update_channel)),
     BLIT_GET("look.presentation_size", num(c.presentation_size)),
     BLIT_GET("look.ui_scale", num(c.ui_scale)),
     BLIT_GET("editor.soft_wrap_languages", list(c.soft_wrap_languages)),
@@ -1565,6 +1572,7 @@ std::span<const char* const> config_choices(std::string_view key) {
     static constexpr const char* kEnds[] = {"cr", "lf", "crlf"};
     static constexpr const char* kMotion[] = {"system", "on", "off"};
     static constexpr const char* kPoll[] = {"network", "always", "never"};
+    static constexpr const char* kChannels[] = {"stable", "preview"};
     static constexpr const char* kStyles[] = {"numbers", "author-year"};
     static constexpr const char* kPaper[] = {"letter", "a4"};
     if (key == "markdown.citation_style") return kStyles;
@@ -1573,6 +1581,7 @@ std::span<const char* const> config_choices(std::string_view key) {
     if (key == "serial.line_end" || key == "rtt.line_end") return kEnds;
     if (key == "look.reduce_motion") return kMotion;
     if (key == "panel.watch_poll") return kPoll;
+    if (key == "updates.channel") return kChannels;
     return {};
 }
 
