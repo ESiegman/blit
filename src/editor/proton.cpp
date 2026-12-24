@@ -54,7 +54,7 @@ private:
         return true;
     }
     bool items(std::string* out, u64 n, bool map, int deep) {
-        if (deep > 500 || n > b_.size()) return false;
+        if (deep > 600 || n > b_.size()) return false;
         *out += map ? '{' : '[';
         for (u64 i = 0; i < n; ++i) {
             if (i) *out += ',';
@@ -145,7 +145,7 @@ public:
             if (!m_ && any(top, m.metric)) m_ = &m;
         if (!m_) return *why = "nothing measured in it (Proton found no GPU to profile, or no kernel ran while it did)", false;
         if (const std::string_view name = top["frame"]["name"].str(); !name.empty() && name != "ROOT") stack_.push_back(frame_of(name));
-        for (const json::Value c : top["children"]) node(c, "GPU");
+        for (const json::Value c : top["children"]) node(c, std::string_view(m_->kind) == "time" ? "CPU" : "GPU");
         return finish(why);
     }
 

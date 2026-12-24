@@ -2778,7 +2778,7 @@ public:
         kNeedMcu = 1u << 2,     // a microcontroller's sources: STM32, ESP32, RP2040, nRF or another Cortex-M
         kNeedEsp = 1u << 3,     // an ESP-IDF project
         kNeedStm = 1u << 4,     // an STM32 project (its device header, a CubeMX .ioc)
-        kNeedGpu = 1u << 5,     // GPU kernels (HIP, CUDA)
+        kNeedGpu = 1u << 5,     // GPU kernels (HIP, CUDA, Triton)
         kNeedReady = 1u << 6,   // (with those: the target's tools here, to act on it: flash, program)
         kNeedMatlab = 1u << 7,  // MATLAB code (.m, .mlx, .slx) in the project or in front
         kNeedHls = 1u << 20,    // a Vitis HLS project (hls_config.cfg, hls.app), or an FPGA project

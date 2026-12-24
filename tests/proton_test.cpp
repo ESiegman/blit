@@ -120,8 +120,8 @@ int main() {
 
     // ---- its instrumentation's cycles, by the kernel's own scopes; and scopes timed on the CPU, each without those in it
     check("cycles", read(tree(kernel("scale_add", "HIP", 0, 10, 1, node("load", R"("cycles":700,"normalized_cycles":7.5,"device_id":"0","device_type":"1")") + "," + node("exp", R"("cycles":300,"normalized_cycles":3.0,"device_id":"0","device_type":"1")")))),
-          "gpucycles 1000 cycles of 2; GPU 0 1000 | load 700 | exp 300");
-    check("the CPU's time", read(tree(node("outer", R"~("cpu_time (ns)":1000)~", node("/w/a.py:3@f", "", node("inner", R"~("cpu_time (ns)":400)~"))))), "time 1000 ns of 2; GPU 1000 | a.py:3 0/400 | outer 600 | inner 400");
+          "gpucycles 1000 cycles of 2; GPU 0 1000 | scale.py:6 0/1000 | load 700 | exp 300");
+    check("the CPU's time", read(tree(node("outer", R"~("cpu_time (ns)":1000)~", node("/w/a.py:3@f", "", node("inner", R"~("cpu_time (ns)":400)~"))))), "time 1000 ns of 2; CPU 1000 | a.py:3 0/400 | outer 600 | inner 400");
 
     // ---- the Chrome trace: each launch where it was in time, on its stream
     auto event = [](const char* cat, const char* name, double ts, double dur, int tid, const char* stack) {

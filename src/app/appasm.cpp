@@ -44,6 +44,7 @@
 #include "fsio.hpp"
 #include "remote.hpp"
 #include "strutil.hpp"
+#include "triton.hpp"
 #include "wake.hpp"
 
 namespace blit {
@@ -385,7 +386,9 @@ u64 AsmFeature::ir_tab() {
 void AsmFeature::panes_open() {
     Doc* const front = docs_.front_doc();
     Doc* const src = front->asmv ? docs_.find_doc(front->asmv->source) : front;
+    if (front->asmv && front->asmv->kernel) return triton_pick(true);
     if (!src || src->read_only || src->term) return status_.notify("Not a file the compiler can be run on");
+    if (triton_source(*src)) return triton_pick(true);
     if (src->ed.path.empty()) return status_.notify("The IR and the assembly are made from the file on disk: save it first");
     Pane* const home = layout_.tab_split(src->id);
     if (!home) return;
@@ -457,6 +460,8 @@ void AsmFeature::ir_known(u64 ir, bool another) {
 // shows instead.
 void AsmFeature::ir_open(bool trees) {
     const Doc& front = *docs_.front_doc();
+    if (front.asmv && front.asmv->kernel) return triton_stage_pick();
+    if (!trees && triton_source(front)) return triton_pick(true);
     const AsmTab* const now = front.asmv && front.asmv->ir ? front.asmv.get() : nullptr;
     const std::vector<IrChoice> choices = ir_choices(trees);
     std::vector<std::string> items;
@@ -533,7 +538,7 @@ void AsmFeature::asm_ask(Doc& d) {
     if (!t.program.empty()) return isa_binary_ask(d);  // (a program's code objects)
     if (!t.listing.empty()) {  // (a listing kept by another compiler, Triton's: read as it is)
         t.asking = true;
-        return asm_compile(d, {"cat", t.listing}, t.listing.substr(0, t.listing.find_last_of('/')));
+        return asm_compile(d, t.kernel ? triton_stage_command(*t.kernel, t.stage) : std::vector<std::string>{"cat", t.listing}, t.listing.substr(0, t.listing.find_last_of('/')));
     }
     t.asking = true;
     const u64 id = d.id;
@@ -730,7 +735,7 @@ void AsmFeature::asm_compile(Doc& d, std::vector<std::string> argv, std::string 
         ++asm_work_->reading;
         std::string host2, there2;
         const bool far2 = split_remote(a.path, &host2, &there2);
-        asm_work_->threads.emplace_back([w = asm_work_.get(), id, out, err, vendor = a.vendor, form = a.form, kind = a.kind, demangle = !a.mangled, path = far2 ? there2 : a.path, file = a.path, prefix = far2 ? remote_prefix(host2) : std::string(), dir, ir = a.ir, debug = a.debug_info] {
+        asm_work_->threads.emplace_back([w = asm_work_.get(), id, out, err, vendor = a.vendor, form = a.form, kind = a.kind, demangle = !a.mangled, path = far2 ? there2 : a.path, file = a.path, prefix = far2 ? remote_prefix(host2) : std::string(), dir, ir = a.ir, debug = a.debug_info, kernel = a.kernel, stage = a.stage] {
             AsmMade m;
             m.id = id;
             if (ir) {
@@ -740,8 +745,14 @@ void AsmFeature::asm_compile(Doc& d, std::vector<std::string> argv, std::string 
                 IrShown shown = ir->tree ? ir->tree(out, path, text, debug) : ir->show(out, path, debug);
                 m.v.text = std::move(shown.text), m.v.line = std::move(shown.line), m.span = std::move(shown.span), m.places = std::move(shown.places);
             } else if (vendor) {
-                GpuListing l = vendor->read({out, err, path, form});
+                const bool binary = kernel && triton_stages()[kernel->kept[stage].stage].binary;
+                GpuListing l = binary ? vendor->program_read({out, err, path, form}) : vendor->read({out, err, path, form});
+                // (A program's lines are of any file: the tab's are the Python's.)
+                for (size_t k = 0; k < l.code.v.line.size() && !l.code.files.empty(); ++k)
+                    if (l.code.file[k] < 0 || !same_source(l.code.files[static_cast<size_t>(l.code.file[k])], path)) l.code.v.line[k] = 0;
                 m.v = std::move(l.code.v), m.res = std::move(l.res), m.arch = std::move(l.arch);
+                for (KernelResources& r : m.res)
+                    if (kernel && !r.line && r.name == kernel->name) r.file = path, r.line = kernel->line;
                 if (std::string text; std::ranges::any_of(m.res, [](const KernelResources& r) { return !r.line; }) && fs_read(file, &text, 16u << 20)) place_kernels(&m.res, m.v, text, path);
                 for (KernelResources& r : m.res)
                     if (!r.file.empty()) r.file = prefix + (r.file.starts_with('/') ? r.file : dir + "/" + r.file);
@@ -778,21 +789,26 @@ void AsmFeature::asm_take() {
         a.places = std::move(m.places);
         const bool plain = a.kind != AsmKind::kAssembly && !v.text.empty();
         if (v.text.empty()) v.text = "(no code)", v.line = {0}, v.off = {0}, v.style = {4};
+        i64 row = -1;
+        if (const auto [file, line] = std::exchange(a.go, {}); line) {
+            each_line_of(a, {file, line}, [&](size_t k) { row = row < 0 ? static_cast<i64>(k) : row; });
+            if (row < 0) status_.notify("Nothing here is of " + (file.empty() ? a.path : file).substr((file.empty() ? a.path : file).find_last_of('/') + 1) + ":" + std::to_string(line));
+        }
         if (a.vendor) {
             a.res = std::move(m.res);
-            if (a.arch.empty() && !m.arch.empty()) {  // (none was named: the compiler's own choice)
+            if ((a.arch.empty() || a.kernel) && !m.arch.empty()) {  // (none was named: the compiler's own choice)
                 a.arch = std::move(m.arch);
-                tab->title = gpu_title(a);
+                if (!a.kernel) tab->title = gpu_title(a);
                 status_.redraw();
             }
             isa_resources_seen(a.res);
             a.made = std::move(v);
             a.samples = nullptr;
-            isa_fill(*tab);
+            isa_fill(*tab, row);
         } else {
             a.line = std::move(v.line);
             a.span = std::move(m.span);
-            panels_.view_fill(tab->id, std::move(v.text), std::move(v.off), std::move(v.style), -1, 0);
+            panels_.view_fill(tab->id, std::move(v.text), std::move(v.off), std::move(v.style), row, 0);
             if (plain) {  // (coloured as its language, not by marks of its own)
                 tab->marks.reset();
                 code_.set_language(*tab, a.ir ? a.ir->lang : tab->lang);
@@ -811,7 +827,7 @@ void AsmFeature::asm_saved(const std::string& path) {
     if (path.empty()) return;
     const std::string full = full_path(path);
     layout_.each_tab([&](Doc& d, bool) {
-        if (d.asmv && (d.asmv->path == full || d.asmv->of == full)) asm_ask(d);
+        if (d.asmv && !d.asmv->kernel && (d.asmv->path == full || d.asmv->of == full)) asm_ask(d);  // (a kernel in Triton's cache is what it was: running the program makes another)
     });
 }
 

@@ -805,6 +805,10 @@ std::vector<Leaf> leader_tree() {
     cmd("dgi", "kernel ISA\xE2\x80\xA6", "Show a program's GPU code (ISA)\xE2\x80\xA6");
     cmd("dgn", "next form of the ISA", "Show another form of the GPU code");
     cmd("dgT", "Triton kernel\xE2\x80\xA6", "Show a Triton kernel's GPU code\xE2\x80\xA6");
+    cmd("dgF", "follow Triton kernel\xE2\x80\xA6", "Follow a Triton kernel through its compile\xE2\x80\xA6");
+    cmd("dgt", "Triton stage\xE2\x80\xA6", "Show another stage of the Triton kernel's compile\xE2\x80\xA6");
+    cmd("dg]", "Triton stage after", "Show the next stage of the Triton kernel's compile");
+    cmd("dg[", "Triton stage before", "Show the stage before of the Triton kernel's compile");
     cmd("dgm", "machine report", "Show the GPU machine's report");
     cmd("dgD", "dump waves", "Dump the GPU's waves");
     cmd("dgl", "lane values\xE2\x80\xA6", "Show a value in each GPU lane\xE2\x80\xA6");

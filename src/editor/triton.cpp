@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <cstdlib>
 
+#include "gpucode.hpp"
 #include "json.hpp"
 #include "strutil.hpp"
 
@@ -155,6 +156,11 @@ bool triton_read_kernel(std::string_view json_text, std::string_view places, Tri
         k.arch = !arch.str().empty() ? std::string(arch.str()) : arch.exists() ? std::to_string(static_cast<long long>(arch.number())) : std::string();
         k.warp_size = num_or(target["warp_size"]);
     }
+    // (The libraries it was linked with are Triton's own: ".../triton/backends/nvidia/lib/libdevice.10.bc", its tools in the bin beside them.)
+    for (const json::Value lib : r["extern_libs"]) {
+        const std::string_view path = lib.at(1).str();
+        if (const size_t at = path.rfind("/lib/"); k.tools.empty() && at != std::string_view::npos && path.substr(0, at).find("/backends/") != std::string_view::npos) k.tools = std::string(path.substr(0, at)) + "/bin";
+    }
     Place p = mlir_kernel(places, k.name);
     if (!p.line) p = assembly_kernel(places);
     k.source = std::move(p.file);
@@ -252,14 +258,18 @@ std::map<std::string, std::pair<std::string, u32>> triton_places(const TritonCac
     return out;
 }
 
-std::string triton_tools_script() {
-    return R"sh(py=$1; shift
-t=$("$py" -c 'import importlib.util as u
-s = u.find_spec("triton")
-print(list(s.submodule_search_locations)[0])' 2> /dev/null) && for b in "$t"/backends/*/bin; do [ -d "$b" ] && PATH="$PATH:$b"; done
-export PATH
-exec "$@"
-)sh";
+std::vector<std::string> triton_stage_command(const TritonKernel& k, size_t stage) {
+    const TritonKernel::Kept& f = k.kept[stage];
+    const TritonStage& s = kStages[f.stage];
+    if (!s.binary) return {"cat", f.path};
+    std::vector<std::string> argv{"sh", "-c", "PATH=\"${PATH:-/usr/bin:/bin}${1:+:$1}\"; export PATH; shift; exec \"$@\"", "sh", k.tools};
+    for (std::string& w : gpu_program_command(f.path, k.arch, s.form)) argv.push_back(std::move(w));
+    return argv;
+}
+
+std::string triton_stage_title(const TritonKernel& k, size_t stage) {
+    const std::string target = triton_target(k);
+    return std::string(kStages[k.kept[stage].stage].name) + ": " + k.name + " (" + (target.empty() ? "" : target + ", ") + std::to_string(stage + 1) + " of " + std::to_string(k.kept.size()) + ")";
 }
 
 std::string triton_target(const TritonKernel& k) {

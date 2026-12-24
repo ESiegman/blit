@@ -41,6 +41,7 @@ struct TritonKernel {
     };
     std::vector<Kept> kept;
     std::string json;    // its metadata's path
+    std::string tools;   // the folder of the tools that Triton has of its own for that GPU (nvdisasm, say), "" if not said
     // Of `kept`, the GPU's code to show first: a text where there is one, for it needs no other program (-1: none).
     int code() const;
     int first_ir() const;  // (-1: none)
@@ -65,10 +66,12 @@ TritonCache triton_list_read(std::string_view text);
 // defined in several places is left out.
 std::map<std::string, std::pair<std::string, u32>> triton_places(const TritonCache& cache);
 
-// A command of sh's with the tools that Triton brings along for its GPUs
-// (nvdisasm, say) found after the PATH's: "$1" the project's Python, which is
-// asked where Triton is, the words after it the command.
-std::string triton_tools_script();
+// The command that writes a stage (of `kept`) to its standard output: its
+// text, or what its maker's disassembler makes of it (gpucode.hpp's
+// gpu_program_command, which says so).
+std::vector<std::string> triton_stage_command(const TritonKernel& k, size_t stage);
+// A stage's name, and which it is of how many: "TritonGPU IR: add_kernel (gfx942, 3 of 6)".
+std::string triton_stage_title(const TritonKernel& k, size_t stage);
 
 // "gfx942", "cuda 90": what it was compiled for.
 std::string triton_target(const TritonKernel& k);

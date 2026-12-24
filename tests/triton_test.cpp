@@ -102,7 +102,7 @@ int main(int argc, char** argv) {
         for (const TritonStage& s : triton_stages()) {
             if (s.lines == TritonStage::kNone || s.ending == "glir" || (s.ending == "ptx") != (at[1] == 'n' && s.lines == TritonStage::kAssembly)) continue;
             if (!triton_read_kernel(slurp(dir + at + ".json"), slurp(dir + at + "." + std::string(s.ending)), &k)) std::printf("FAIL: %s not read\n", at), ++failed;
-            check(std::string(at) + "'s place, from its " + std::string(s.name), k.source + ":" + std::to_string(k.line), s.lines == TritonStage::kMlir || s.ending == "amdgcn" ? "/work/scale.py:6" : "/work/scale.py:8");
+            check(std::string(at) + "'s place, from its " + std::string(s.name), k.source + ":" + std::to_string(k.line), "/work/scale.py:6");
         }
 
     // ---- the cache, listed
@@ -128,11 +128,26 @@ int main(int argc, char** argv) {
     for (const auto& [name, at] : triton_places(same)) places += name + " " + at.first + ":" + std::to_string(at.second) + ";";
     check("where each is defined: the newest's, and none of a name two files have", places, "a /w/a.py:3;");
 
+    // ---- what writes a stage out, and its tab's title
+    if (!triton_read_kernel(slurp(dir + "/nvidia/scale_add.json"), "", &k)) std::printf("FAIL: the NVIDIA kernel not read\n"), ++failed;
+    k.kept.clear();
+    for (size_t i = 0; i < triton_stages().size(); ++i)
+        if (triton_stages()[i].ending == "ptx" || triton_stages()[i].ending == "cubin") k.kept.push_back({i, "/c/it's." + std::string(triton_stages()[i].ending)});
+    std::string said;
+    for (size_t i = 0; i < k.kept.size(); ++i) {
+        said += triton_stage_title(k, i) + " | ";
+        for (const std::string& w : triton_stage_command(k, i)) said += w.size() > 200 ? "SCRIPT " : w + " ";
+    }
+    check("the stages' commands, a binary's with Triton's own tools", said,
+          "PTX: scale_add (cuda 80, 1 of 2) | cat /c/it's.ptx SASS: scale_add (cuda 80, 2 of 2) | sh -c PATH=\"${PATH:-/usr/bin:/bin}${1:+:$1}\"; export PATH; shift; exec \"$@\" sh /opt/venv/triton/backends/nvidia/bin sh -c SCRIPT sh sh -c SCRIPT ");
+
     // ---- a line of the Python, stage by stage: "out = x * factor + tl.exp(y)", then the store under it
-    follow(dir + "/amd", 12, {{"source", ""}, {"ttir", ""}, {"ttgir", ""}, {"llir", ""}, {"amdgcn", ""}, {"hsaco", ""}});
-    follow(dir + "/amd", 13, {{"ttgir", ""}, {"amdgcn", ""}, {"hsaco", ""}});
-    follow(dir + "/nvidia", 12, {{"source", ""}, {"ttir", ""}, {"ttgir", ""}, {"llir", ""}, {"ptx", ""}, {"cubin", ""}});
-    follow(dir + "/nvidia", 13, {{"ttgir", ""}, {"ptx", ""}, {"cubin", ""}});
+    const std::string sum = "tt.splat arith.mulf math.exp arith.addf", store = "tt.splat tt.addptr tt.store";
+    const std::string sum_isa = "v_mov_b32_e32 s_waitcnt v_mul_f32_e32 v_cmp_gt_f32_e32 s_nop v_cndmask_b32_e32 v_add_f32_e32 v_exp_f32_e32 v_not_b32_e32 v_cndmask_b32_e32 v_ldexp_f32 s_waitcnt v_fmac_f32_e32";
+    follow(dir + "/amd", 12, {{"source", sum}, {"ttir", sum}, {"ttgir", sum}, {"llir", "declare fmul fmul tail fadd"}, {"amdgcn", sum_isa}, {"hsaco", sum_isa}});
+    follow(dir + "/amd", 13, {{"ttgir", store}, {"amdgcn", "s_and_b32 v_lshl_add_u64 global_store_dword"}, {"hsaco", "s_and_b32 v_lshl_add_u64 global_store_dword"}});
+    follow(dir + "/nvidia", 12, {{"source", sum}, {"ttir", sum}, {"ttgir", sum}, {"llir", "fmul fmul fmul tail fmul tail fadd fadd"}, {"ptx", "mul.f32 ex2.approx.f32 mul.f32 ex2.approx.f32 fma.rn.f32 fma.rn.f32"}, {"cubin", "FMUL FSETP.GEU.AND FMUL FSETP.GEU.AND @!P0 MUFU.EX2 @!P1 MUFU.EX2 @!P0 FFMA @!P1 FFMA"}});
+    follow(dir + "/nvidia", 13, {{"ttgir", store}, {"ptx", "add.s64 add.s64 @%p1 @%p2"}, {"cubin", "IMAD.WIDE @!P2 @P3 STG.E"}});
 
     if (failed) return std::printf("%d failed\n", failed), 1;
     std::printf("Triton: ok\n");

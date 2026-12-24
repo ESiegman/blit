@@ -1,7 +1,9 @@
 #pragma once
 // A file's assembly's tab, or a GPU kernel's ISA tab (appasm.cpp, appisa.cpp).
 #include <functional>
+#include <memory>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include "asm.hpp"
@@ -67,6 +69,12 @@ struct AsmTab {
     // A listing kept by a compiler of its own (a Triton kernel's .amdgcn in
     // Triton's cache): read as it is, not made; `path` the source it names.
     std::string listing;
+    // A stage of a Triton kernel's compile (triton.hpp): which of those
+    // kept, its file the listing. Its cursor goes to the lines that are of
+    // `go` (a file as `places` has it, and a line; 0: none asked for) once it is read.
+    std::shared_ptr<const struct TritonKernel> kernel;
+    size_t stage = 0;
+    std::pair<std::string, u32> go;
 };
 
 }  // namespace blit

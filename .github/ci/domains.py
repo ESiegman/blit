@@ -151,7 +151,7 @@ DOMAINS = {
         irpasses irpassesllvm irpassesmlir irpassesgcc apppasses
         cxxexpand cxxexpandclang cxxexpandgcc cxxshape conceptfail appexpand appconcept""",
     "gpu": """gpucode gpuamd gpumetal gpunvidia gpuspirv gpukit gpusample gpuwaves hipify isa asm asmtab compute memchart triton slurm appgpu
-        appgpukit appisa appasm appmca appmachine appslurm appvalidusage""",
+        appgpukit appisa apptriton appasm appmca appmachine appslurm appvalidusage""",
     "perf": """profnames coz pgo profread proton topdown tfevents rapl omniprobe benchres slowbuild cmdbench cmdbenchrun appcmdbench appcoz apppgo
         appprofile apptrace appsystrace appomniprobe appbenchres appslowbuild""",
     "python": """pydeps pyasync pyimportgraph pyimports pyvalue cython variants apppyasync

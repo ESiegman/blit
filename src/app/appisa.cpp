@@ -28,7 +28,6 @@
 #include "buildscan.hpp"
 #include "fsio.hpp"
 #include "isa.hpp"
-#include "triton.hpp"
 #include "missing.hpp"
 #include "profile.hpp"
 #include "remote.hpp"
@@ -130,7 +129,7 @@ void AsmFeature::isa_resources_seen(const std::vector<KernelResources>& res) {
 // The tab's text from what was made: each kernel's heading with its
 // resources, and (with a GPU PC-sample profile shown) each instruction's
 // samples before it; toned by kind when asked.
-void AsmFeature::isa_fill(Doc& d) {
+void AsmFeature::isa_fill(Doc& d, i64 to) {
     AsmTab& t = *d.asmv;
     const AsmView& v = t.made;
     const Profile* p = perf_.profile_shown();
@@ -237,22 +236,22 @@ void AsmFeature::isa_fill(Doc& d) {
     // (The first time: at the file's own first function, a kernel say, not
     // at the libraries' code linked in before it: its name's line above
     // the first instruction from one of the file's lines.)
-    i64 at = -1;
+    if (to >= 0) t.placed = true;
     if (!t.placed && t.program.empty())
         for (size_t k = 0; k < lines && k < v.line.size(); ++k) {
             if (!v.line[k]) continue;
             t.placed = true;
-            at = static_cast<i64>(k);
+            to = static_cast<i64>(k);
             for (size_t j = k; j-- > 0 && k - j < 400;) {
                 const std::string_view l = std::string_view(v.text).substr(starts[j], (j + 1 < lines ? starts[j + 1] - 1 : v.text.size()) - starts[j]);
                 if (!gpu_function(l).empty()) {
-                    at = static_cast<i64>(j);
+                    to = static_cast<i64>(j);
                     break;
                 }
             }
             break;
         }
-    panels_.view_fill(d.id, std::move(text), std::move(off), std::move(style), at, 0);
+    panels_.view_fill(d.id, std::move(text), std::move(off), std::move(style), to, 0);
     d.style_bits[6] = (kInkDiagnostic + 1) << kCellInkShift;  // (a hot instruction's share)
     d.style_bits[7] = (kInkDiagnostic + 1) << kCellInkShift;  // (a kernel that spills or uses scratch)
     // The tones: memory in the warning's ink, waits in the error's, the matrix cores in the accent, ...
@@ -443,6 +442,7 @@ bool AsmFeature::isa_key(const SDL_KeyboardEvent& k) {
     }
     if (k.key == SDLK_F) return isa_next_form(), panels_.key_taken(), true;
     if (k.key == SDLK_A || k.key == SDLK_D) {
+        if (t.kernel) return status_.notify("Triton compiled this kernel for " + t.arch + "; another GPU's is a kernel of its own in its cache"), panels_.key_taken(), true;
         if (!t.vendor->arch) return status_.notify(t.vendor->name + "'s code is the same for every GPU"), panels_.key_taken(), true;
         if (!t.program.empty() && k.key == SDLK_A) {
             if (t.archs.size() < 2) return status_.notify("The program has code for " + (t.archs.empty() ? std::string("no other GPU") : t.archs.front() + " only")), true;
@@ -669,50 +669,6 @@ std::string AsmFeature::isa_dump() {
         return out;
     }
     return pending ? "asking" : "no ISA";
-}
-
-}  // namespace blit
-
-namespace blit {
-
-// "Show a Triton kernel's GPU code…": the kernels in Triton's cache,
-// newest first; the one chosen in an ISA tab beside the Python it was
-// written in (its .amdgcn's lines tied to the Python's by their .loc).
-void AsmFeature::triton_pick() {
-    const std::string cache = triton_cache_dir();
-    std::vector<TritonKernel> ks = triton_kernels(cache);
-    if (ks.empty()) return status_.notify("No Triton kernels in " + cache + ": Triton compiles a kernel on its first call, so run the program once", 1);
-    std::vector<std::string> items;
-    for (const TritonKernel& k : ks) items.push_back(triton_label(k));
-    status_.choose("Triton kernels (" + cache + ")", items, [this, ks = std::move(ks)](int i) {
-        if (i >= 0 && static_cast<size_t>(i) < ks.size()) triton_open(ks[static_cast<size_t>(i)]);
-    });
-}
-
-void AsmFeature::triton_open(const TritonKernel& k) {
-    if (k.assembly.empty()) return status_.notify("Triton kept no assembly for " + k.name, 1);
-    if (!k.assembly.ends_with(".amdgcn")) return status_.notify(k.name + " is for an NVIDIA GPU (its PTX): blit's ISA tab reads AMD's", 1);
-    u64 source = 0;
-    if (!k.source.empty() && fs_kind(k.source) == 1 && docs_.open_file(k.source.c_str())) {
-        source = docs_.front_doc() ? docs_.front_doc()->id : 0;
-        if (k.line) perf_.place_shown(k.line - 1, 0);
-    }
-    Pane* const editing = input_.keys_split();
-    Pane* into = source ? layout_.split_beside(editing) : nullptr;
-    if (!into) into = editing;
-    layout_.split_lend(into);
-    Doc* d = docs_.new_doc();
-    d->title = "ISA: " + k.name + (k.arch.empty() ? std::string() : " (" + k.arch + ")");
-    d->read_only = true;
-    d->asmv = std::make_shared<AsmTab>();
-    d->asmv->source = source;
-    d->asmv->path = k.source.empty() ? k.assembly : k.source;
-    d->asmv->listing = k.assembly;
-    d->asmv->vendor = gpu_vendor("AMD");
-    d->asmv->arch = k.arch;
-    docs_.show_doc(d->id);
-    input_.keys_back(editing);
-    asm_ask(*d);
 }
 
 }  // namespace blit

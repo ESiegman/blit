@@ -42,6 +42,10 @@ BLIT_COMMANDS(Gpu, 2600) {
     cmds.own("Dump a batch job's GPU waves", {}, [this] { slurm().job_dump_waves(); }).needs |= kNeedGpu;
     cmds.own("Show the GPU machine's report", {}, [this] { gpu_dumps().report(); }).needs |= kNeedGpu;
     cmds.own("Show a Triton kernel's GPU code\xE2\x80\xA6", {}, [this] { assembly().triton_pick(); }).needs |= kNeedGpu;
+    cmds.own("Follow a Triton kernel through its compile\xE2\x80\xA6", {}, [this] { assembly().triton_pick(true); }).needs |= kNeedGpu;
+    cmds.own("Show another stage of the Triton kernel's compile\xE2\x80\xA6", {}, [this] { assembly().triton_stage_pick(); }).needs |= kNeedGpu;
+    cmds.own("Show the next stage of the Triton kernel's compile", {}, [this] { assembly().triton_stage_step(1); }).needs |= kNeedGpu;
+    cmds.own("Show the stage before of the Triton kernel's compile", {}, [this] { assembly().triton_stage_step(-1); }).needs |= kNeedGpu;
 }
 
 }  // namespace blit
