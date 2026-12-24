@@ -316,6 +316,12 @@ bool numbers_sum(const std::vector<ColumnNumber>& numbers, std::vector<std::stri
     return true;
 }
 
+bool number_written(const NumberStyle& s, bool negative, u64 value, std::string* out, std::string* why) {
+    return write_int(negative ? -static_cast<Wide>(value) : static_cast<Wide>(value), s, out, why);
+}
+
+std::string number_written(const NumberStyle& s, double value) { return write_real(value, s, decimals_of(value)); }
+
 bool number_sequence(std::string_view typed, size_t count, std::vector<std::string>* out, std::string* why) {
     out->clear();
     std::vector<std::string> words;
