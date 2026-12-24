@@ -10,6 +10,7 @@
 // architecture (Murphy, Notkin and Sullivan, FSE 1995), and Markdown's
 // code references that no longer resolve (Tan, Wagner and Treude, EMSE
 // 2023). Plain counting and reading; knows no window.
+#include <functional>
 #include <map>
 #include <set>
 #include <string>
@@ -17,6 +18,7 @@
 #include <vector>
 
 #include "common.hpp"
+#include "cxxmodules.hpp"
 
 namespace blit {
 
@@ -33,7 +35,13 @@ struct ArchFile {
 // every_language: also the languages arch_deps reads only the imports of
 // (Rust, Go, JavaScript and TypeScript, Java, Kotlin, Scala, Ruby, Lua,
 // Zig, Haskell, Julia, Dart, PHP), not drawn as the architecture.
-std::vector<ArchFile> arch_files(const std::string& root, size_t most = 20000, bool every_language = false);
+// skip: a file or folder (relative) left out, a folder with all under it.
+std::vector<ArchFile> arch_files(const std::string& root, size_t most = 20000, bool every_language = false, const std::function<bool(const std::string&)>& skip = {});
+// The same files' paths alone, each with what tells whether it was written
+// since (its time and size).
+std::vector<std::pair<std::string, u64>> arch_paths(const std::string& root, size_t most = 20000, const std::function<bool(const std::string&)>& skip = {});
+// Whether arch_paths would list a file of this name (not the folder it is in).
+bool arch_source(std::string_view path);
 
 struct ArchDep {
     std::string from, to;  // files, relative
@@ -45,6 +53,39 @@ struct ArchDep {
 // import of a module of the project, a MATLAB call of a function whose .m
 // is the project's, a Verilog instance of a module another file defines.
 std::vector<ArchDep> arch_deps(const std::vector<ArchFile>& files);
+
+// What a file defines that another can name other than by its path.
+struct ArchFacts {
+    std::vector<std::string> modules;  // Verilog's
+    std::string unit;                  // the C++ module it is a unit of
+    bool exported = false;             // (its interface)
+    bool operator==(const ArchFacts&) const = default;
+};
+ArchFacts arch_facts(const std::string& path, const std::string& text);
+
+// One file's dependencies at a time, the project's files known (each added
+// once, in the order of their paths): what arch_deps asks for each.
+class ArchResolver {
+public:
+    void add(const std::string& path, const ArchFacts& facts);
+    std::vector<ArchDep> deps(const std::string& path, const std::string& text) const;
+
+private:
+    struct PyPlace {
+        std::string under, path;  // the folder the name starts in ("": the root)
+    };
+    std::string include(const std::string& from, const std::string& said, bool angled) const;
+    std::string py_module(const std::string& from, const std::string& name, bool relative) const;
+    std::string ends_in(const std::string& tail) const;
+    std::string other(const std::string& from, const std::string& said) const;
+    std::set<std::string> all_;
+    std::map<std::string, std::vector<std::string>> by_name_, by_dir_;
+    std::map<std::string, std::vector<PyPlace>> modules_;
+    std::map<std::string, std::string> m_funcs_, hdl_mods_;  // a MATLAB function's, a Verilog module's file
+    std::vector<CxxUnit> units_;
+};
+// A file's text with its comments blanked, its lines and columns as they were.
+std::string arch_uncommented(const std::string& path, std::string_view text);
 
 // ---- history
 

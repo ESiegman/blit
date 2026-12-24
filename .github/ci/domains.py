@@ -160,9 +160,9 @@ DOMAINS = {
     "matlab": """plotfiles matlabdap matlabsession mlx mltbx slx appmatlab appmatlabui matlabui
         appmex appmltbx appslx appplots""",
     "tests": "tests cargotests jstests checkfail littests dejagnutests testpick mutation hwtests goldenfiles stressrun apptest apptestchecks apptestgolden apptesthw appteststress appmutation",
-    "git": """git conflictread patchedit jj vcs gitrun gitabsorb rangediff sourcestate gitpanel patchfiles syntaxdiff hexdiff workset todos secretscan redact vulnscan archmodel callorder configsync
+    "git": """git conflictread patchedit jj vcs gitrun gitabsorb rangediff sourcestate gitpanel patchfiles syntaxdiff hexdiff workset todos secretscan redact vulnscan archmodel archcycles archrules archnames archlive archpages callorder configsync
         appgit appgithunk appgitmore appgitabsorb apprangediff apphexdiff appsyntaxdiff appworkset apphistory apptodos appsecrets
-        appvulns apparch appcallorder appconfigsync""",
+        appvulns apparch apparchrules appcallorder appconfigsync""",
     "forge": "forgeread giteaapi ghactions appghactions appci appgitea appgithub appgitlab apppr appissues",
     "docs": """sphinxinv doclib tex appmarkdown appcite appdocs appdevdocs appdocsets applibrary apptex
         apppdf""",

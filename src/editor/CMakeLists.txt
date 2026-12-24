@@ -4,7 +4,12 @@
 # src/app makes; both folders are its include directories.
 target_sources(blit PRIVATE
   aligntext.cpp
+  archcycles.cpp
+  archlive.cpp
   archmodel.cpp
+  archnames.cpp
+  archpages.cpp
+  archrules.cpp
   arraycmp.cpp
   asm.cpp
   atspi.cpp

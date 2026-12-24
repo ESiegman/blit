@@ -29,6 +29,7 @@ goes red or gets rejected.
    add one without the owner's explicit approval.
 2. **Layers.** A library may include only its own headers and those of
    libraries below it ([the libraries](#the-libraries-bottom-up)).
+   They are written in `layers.toml`, which blit checks as you type;
    `.github/ci/layers.py` checks includes against links, and that every
    source sits in its library's folder.
 3. **Domains.** Inside the editor (src/app and src/editor), every file
@@ -220,6 +221,7 @@ Quick lookup for the most common targets:
 | The outline's filter (kinds, visibility by language: a table of rules) | src/editor/symbolfilter.*; drawn by src/app/appright.cpp and appminimap.cpp |
 | What a use of a name does (read, written, called), the next of a kind | src/editor/usekind.*; `LspFeature::use_go` in src/app/applsp.cpp |
 | A function's exits, lit | `Syntax::ask_exits` (src/syntax/syntax.cpp: the node types, as tables), src/app/appexits.cpp |
+| The project's shape (dependencies, matrix, sketch, hotspots), the architecture's rules as one types (`layers.toml`) | src/editor/archmodel.* (what each file depends on: a language is a `Lang` there), archrules.* (the rules, the baseline), archcycles.* (what to cut), archnames.* (what modules show), archlive.* (kept while one types), archpages.* (the reports); src/app/apparch.cpp, apparchrules.cpp; TOML with its lines: src/base/tomllines.* |
 | Git | src/editor/git.* (runs git, parses output), src/app/appgit.cpp, appgitmore.cpp, appcommands_git.cpp |
 | Staged changes put into the commits they belong to; two versions of a branch compared | src/editor/gitabsorb.* (each change followed back line by line, the commits written again through `git fast-import`: pure but for the git it is given, gitrun.hpp), src/app/appgitabsorb.cpp; src/editor/rangediff.*, src/app/apprangediff.cpp. Several git commands one after another, on git's thread: `GitAccess::git_steps` |
 | Jujutsu, in the same tab | src/editor/jj.* (reads what `jj` prints; its undo), run by git.cpp's worker; src/editor/vcs.* (`Vcs`: the words, rows and keys that differ, one class for each version control: what the Git tab and its views ask through) |
