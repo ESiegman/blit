@@ -173,6 +173,7 @@ class FlashLayoutFeature;
 class ItraceFeature;
 class ChipFeature;
 class Ppk2Feature;
+class PowerFeature;
 class ScpiFeature;
 class OscilloscopeFeature;
 class RailsFeature;
@@ -2086,6 +2087,7 @@ private:
     FlashLayoutFeature& flash_layout();
     DebugDataFeature& debug_data();
     Ppk2Feature& ppk2();
+    PowerFeature& power();
     ScpiFeature& scpi();
     OscilloscopeFeature& oscilloscope();
     RailsFeature& rails();

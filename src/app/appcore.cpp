@@ -102,6 +102,7 @@
 #include "apprails.hpp"
 #include "appdevices.hpp"
 #include "appdeviceupdate.hpp"
+#include "apppower.hpp"
 #include "appppk2.hpp"
 #include "apppio.hpp"
 #include "appbram.hpp"
@@ -221,7 +222,9 @@
 #include "matlabui.hpp"
 #include "missing.hpp"
 #include "scripthooks.hpp"
+#include "streamtab.hpp"
 #include "table.hpp"
+#include "termtabs.hpp"
 #include "tests.hpp"
 #include "timingpaths.hpp"
 #include "vim.hpp"
@@ -582,6 +585,12 @@ struct App::Lent final : AppCore {
     void table_cell_inks(u64 doc, const std::vector<std::array<u64, 3>>& inks) override { app.tables().cell_inks(doc, inks); }
     bool open_place(const std::string& path, u64 line, u64 col) override { return app.open_place(OpenAsk{path, line, col}); }
     std::vector<std::pair<Doc*, std::shared_ptr<LinkTab>>> term_links() override { return app.terms().links(); }
+    std::vector<std::pair<u64, std::string>> monitor_lines() override {
+        std::vector<std::pair<u64, std::string>> out;
+        for (const Doc* const d : app.terms().all())
+            if (const std::shared_ptr<StreamTab> st = TermTabs::stream(*d->term)) std::ranges::move(st->timed_lines(), std::back_inserter(out));
+        return out;
+    }
     const std::vector<BuildProblem>& build_problems() override { return app.builds().build_problems(); }
     size_t panel_problem() override { return app.panel_problem(); }
     void reload_changed() override { app.reload_changed(); }
@@ -2268,6 +2277,7 @@ struct App::Features {
     BramFeature bram{core, core, core, core, core, core, core};
     FlashLayoutFeature flash_layout{core, core, core, core, core, core};
     Ppk2Feature ppk2{core, core, core, core, core};
+    PowerFeature power{core, core, core, core, core, core, core, core};
     ScpiFeature scpi{core, core, core, core};
     OscilloscopeFeature oscilloscope{core, core, core, core, core};
     RailsFeature rails{core, core, core, core, core, core};
@@ -2476,6 +2486,7 @@ BramFeature& App::bram() { return features().bram; }
 FlashLayoutFeature& App::flash_layout() { return features().flash_layout; }
 DebugDataFeature& App::debug_data() { return features().debug_data; }
 Ppk2Feature& App::ppk2() { return features().ppk2; }
+PowerFeature& App::power() { return features().power; }
 ScpiFeature& App::scpi() { return features().scpi; }
 OscilloscopeFeature& App::oscilloscope() { return features().oscilloscope; }
 RailsFeature& App::rails() { return features().rails; }

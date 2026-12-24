@@ -3,13 +3,18 @@ with a PPK2..." runs blit's helper with a Python that has ppk2-api, and
 follows the VCD it writes in a wave tab, the current a plot. Here the
 helper's Python is this one, and ppk2-api a stand-in (tests/fake-ppk2/: no PPK2
 is needed, and ppk2-api is not installed); with neither, the helper's
-packages are offered for installing.
+packages are offered for installing. And what is made of a recording, a
+PPK2's or another meter's (apppower.cpp): sleeps, what woke the chip, and a
+battery's life.
 """
 
 import os
 import re
 import sys
 import time
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import serial  # noqa: E402
 
 INIT = "blit.opt.lsp.enabled = false\nblit.opt.git.enabled = false\n"
 
@@ -86,6 +91,110 @@ def test_energy_per_region(t):
             ["| radio send | D0 | N | 165.0 \u00b5J | T | E | S | 5000.0 \u00b5A |", "| (in no region) | | | | T | E | S | 1000.0 \u00b5A |"],
         )
         t.check("at 3.3 V, the recording's", "At 3.30 V, over" in text and "(assumed" not in text, True)
+    finally:
+        b.close()
+
+
+# The stand-in's current is known: 5 mA for 10 ms of every 100 ms and 1 mA
+# else, so 1.4 mA on average, and a 230 mAh battery lasts 230 / 1.4 = 164.3 hours.
+BATTERY = '{ "battery": { "mAh": 230 }, "states": { "Stop": "1.5 mA" }, "wakes": { "radio send": "Radio" }, "log": { "names": { "4": "RTC alarm" } } }\n'
+
+
+def lasts(lines):
+    """The hours the page says the battery lasts (0: it does not)."""
+    m = re.search(r"A 230 mAh battery lasts ([0-9.]+) (hours|days)", "\n".join(lines))
+    return float(m.group(1)) * (24 if m.group(2) == "days" else 1) if m else 0
+
+
+def test_battery_life(t):
+    # From a PPK2: the sleeps named by what they draw, the wakings by the input that rose.
+    setup(t)
+    t.write("proj/.blit/run.json", '{ "configurations": [ { "name": "fw", "program": "fw.elf", "board": { "chip": "STM32F411CEUx", "ppk2": { "D0": "radio send" } } } ] }\n')
+    t.write("proj/.blit/power.json", BATTERY)
+    b = t.blit(size="1600x1000")
+    try:
+        b("workdir:" + t.path("proj") + ";frame;command:Record the board's current with a PPK2\u2026;findwait;key:Return")
+        time.sleep(2.1)  # (deliberate: about twenty of its wakings recorded)
+        b("command:Stop recording the PPK2;settle")
+        got = b("frame;settle;command:Show sleep, wakes and battery life;settle;docdump:60")
+        # (The recording ends anywhere in a tenth of a second: a waking more or less of twenty.)
+        t.check("the battery's life, as worked out by hand (within a waking's worth)", abs(lasts(got) - 164.3) < 8 or got[:12], True)
+        text = "\n".join(got)
+        t.check("the sleeps by the state's name, at 1 mA", bool(re.search(r"\| Stop \| \d+ \| .* \| 1\.00 mA \|", text)) or got, True)
+        t.check("what woke it, by the input the board names: 10 ms and 50 uC each time", bool(re.search(r"\| Radio \| \d+ \| 10\.0 ms \| 10\.0 ms \| 50\.0 \u00b5C \| 5\.00 mA \|", text)) or got, True)
+        rows = [re.sub(r" = .*", "", l).strip(">").strip() for l in b("command:Focus the next split;frame;wavewait;frame;wavedump")[1:]]
+        t.check("its waves: the state and what woke it over the current, then the inputs", rows[:3], ["power.state", "power.woken_by", "power.current_uA, a plot 4 rows tall from 1000 to 5000"])
+        # From its waves, the same recording again (not the waves blit made of it).
+        t.check("asked again from the waves", abs(lasts(b("command:Show sleep, wakes and battery life;settle;docdump:60")) - 164.3) < 8, True)
+        t.check("one page and one dump made", sorted(re.sub(r"[0-9]+", "N", f) for f in os.listdir(numbers(t)) if f.startswith("power-")), ["power-ppkN-N-N.md", "power-ppkN-N-N.vcd"])
+    finally:
+        b.close()
+
+
+def numbers(t):
+    for d, _, files in os.walk(t.dir):
+        if os.path.basename(d) == "numbers" and any(f.startswith("power-") for f in files):
+            return d
+    return t.dir
+
+
+def test_another_meter(t):
+    # A meter's own CSV, in amps, opened; the log its board wrote, read beside it.
+    setup(t)
+    t.write("proj/.blit/power.json", BATTERY.replace('"log": {', '"log": { "file": "board.log",'))
+    rows = ["time,current (A),voltage (V)"]
+    log = []
+    for i in range(20000):
+        k = i % 1000
+        rows.append("2026-12-23T14:02:%02d.%04dZ,%s,3.0" % (3 + i // 10000, i % 10000, "0.005" if 500 <= k < 600 else "0.001"))
+        if k == 510:
+            log.append("2026-12-23T14:02:%02d.%03dZ Wakeup cause: %s" % (3 + i // 10000, i % 10000 // 10, "4" if i > 1000 else "the button"))
+        if k == 590:
+            log.append("2026-12-23T14:02:%02d.%03dZ Entering stop" % (3 + i // 10000, i % 10000 // 10))
+    t.write("proj/run 7.csv", "\n".join(rows) + "\n")
+    t.write("proj/board.log", "\n".join(log) + "\n")
+    b = t.blit(size="1600x1000")
+    try:
+        got = b("workdir:%s;frame;command:Open a current recording\u2026;findwait;key:ctrl+u;text:%s;key:Return;settle;docdump:60" % (t.path("proj"), t.path("proj/run 7.csv")))
+        t.check("the same life from another meter", abs(lasts(got) - 230 / 1.4) < 1.65 or got[:12], True)
+        causes = [re.sub(r"\| [0-9.]+% \|", "| S |", l.strip(">").strip()) for l in got if re.search(r"\| (RTC alarm|button) \|", l)]
+        t.check("what woke it, from the log's lines", [" | ".join(l.split(" | ")[:3]) for l in causes if " ms |" in l and " s |" not in l.split("| ")[1]], ["| RTC alarm | 19 | 10.0 ms", "| button | 1 | 10.0 ms"])
+        t.write("proj/.blit/power.json", '{ "battery": { "mah": 230 } }\n')
+        t.check("a mistake in .blit/power.json is said", b("command:Open a current recording\u2026;findwait;key:ctrl+u;text:%s;key:Return;settle" % t.path("proj/run 7.csv"))[-1:], ['blit: .blit/power.json: "battery" has no "mah" (mAh, usable, self_discharge, volts, efficiency)'])
+    finally:
+        b.close()
+
+
+def test_what_the_monitor_heard(t):
+    # The board's serial monitor open beside the recording: its lines say what woke it.
+    setup(t)
+    dev = serial.Device(t)
+    t.env.update({"BLIT_USB_ROOT": t.path("usb"), "BLIT_USB_DEV": t.path("dev")})
+    t.write("proj/.blit/power.json", BATTERY)
+    dev.start()
+    b = t.blit(size="1600x1000")
+    try:
+        b("workdir:%s;frame;serial:%s;frame;serialstate:open;command:Record the board's current with a PPK2\u2026;findwait;key:Return" % (t.path("proj"), dev.port))
+        time.sleep(0.6)  # (deliberate: recording as the board speaks)
+        dev.tell("say Wakeup cause: 4\\n")
+        b("termwait:cause")
+        time.sleep(0.6)
+        got = b("command:Stop recording the PPK2;settle;command:Show sleep, wakes and battery life;settle;docdump:60")
+        t.check("one waking by the RTC", bool([l for l in got if re.search(r"\| RTC alarm \| 1 \| ", l)]) or got, True)
+    finally:
+        b.close()
+        dev.stop()
+
+
+def test_the_states_and_the_battery(t):
+    setup(t)
+    t.write("proj/platformio.ini", "[env:pico]\nplatform = raspberrypi\nboard = pico\nframework = arduino\n")
+    b = t.blit(size="1200x800")
+    try:
+        got = b("workdir:%s;frame;settle;command:Show sleep, wakes and battery life;settle" % t.path("proj"))
+        t.check("nothing recorded: how to", "No recording of a current yet" in "\n".join(got), True)
+        b("command:Edit the sleep states and the battery;settle")
+        t.check(".blit/power.json made, with an example in it", '"mAh": 230' in open(t.path("proj/.blit/power.json")).read(), True)
     finally:
         b.close()
 
