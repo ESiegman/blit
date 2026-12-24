@@ -19,6 +19,7 @@
 #include <mutex>
 #include <string>
 #include <thread>
+#include <utility>
 #include <vector>
 
 #include "common.hpp"
@@ -48,6 +49,10 @@ public:
         int pages = 0;
     };
     std::vector<Doc> docs() const;
+    // The files of this name, in any folder of it (any case; those that could not be read too).
+    std::vector<std::string> named(const std::string& file) const;
+    // The pages with these words side by side, in their order: each its document's path and page (from 0).
+    std::vector<std::pair<std::string, int>> having(const std::string& words) const;
     // A document by its id (any case): its path, or "".
     std::string path_of(const std::string& id) const;
 

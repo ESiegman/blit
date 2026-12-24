@@ -94,6 +94,7 @@ class SpellFeature;
 class LibraryFeature;
 class CiteFeature;
 class ExportFeature;
+class HighlightFeature;
 class NoteLinksFeature;
 class PictureLinkFeature;
 class NotesFeature;
@@ -2086,6 +2087,7 @@ private:
     CiteFeature& cites();
     PictureLinkFeature& picture_links();
     ExportFeature& exports();
+    HighlightFeature& highlights();
     HexDiffFeature& hexdiffs();
     ForwardFeature& forwards();
     FpgaResultsFeature& fpga_runs();

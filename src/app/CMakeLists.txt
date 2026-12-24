@@ -144,6 +144,7 @@ add_executable(blit
   appheaptrace.cpp
   apphex.cpp
   apphexdiff.cpp
+  apphighlight.cpp
   apphistory.cpp
   apphls.cpp
   apphwscripts.cpp
