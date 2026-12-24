@@ -817,7 +817,8 @@ The workflows in `.github/workflows/` run on GitHub Actions:
   names them in agents.cmake is opened. A fetch that fails leaves blit
   without that agent (a warning); a sum that differs stops the configure.
 - **release** (a version tag such as `v1.2.3`, or by hand): `blit.app`, the
-  AppImage and the tarball, with the installer, on the Releases page.
+  AppImage and the tarball, with the installer, on the Releases page. A tag
+  such as `v1.3.0-rc.1` makes a pre-release, for the preview channel.
 - **vendored** (Mondays): what `third_party/` keeps, asked of OSV for
   advisories at the version kept, and checked for newer releases
   (`.github/ci/vendored.py`); an advisory opens an issue.

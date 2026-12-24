@@ -179,7 +179,10 @@ std::vector<Leaf> leader_tree() {
     cmd("fL", "private settings", "Open the project's private settings (.blit/local.lua)");
     cmd("fT", "trust folder", "Trust this folder");
     cmd("fa", "extract archive to\xE2\x80\xA6", "Extract the archive chosen in Files to\xE2\x80\xA6");
-    cmd("fU", "check for updates", "Check for updates");
+    group("fU", "updates of blit");
+    cmd("fUu", "check for updates", "Check for updates");
+    cmd("fUs", "skip this update", "Skip this update");
+    cmd("fUb", "go back to the one before", "Go back to the blit before");
     cmd("fv", "allow editing vendored", "Allow editing this vendored file");
     cmd("fg", "install grammar", "Install the grammar for this file's language");
     cmd("fi", "install a program\xE2\x80\xA6", "Install a missing program\xE2\x80\xA6");

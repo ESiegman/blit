@@ -583,6 +583,7 @@ target_sources(blit PRIVATE
   vscode.cpp
   vulnscan.cpp
   wake.cpp
+  updatekeep.cpp
   watch.cpp
   wavecapture.cpp
   wavecompare.cpp

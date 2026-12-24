@@ -1055,6 +1055,8 @@ void App::menu_create() {
         {"Install a missing program\xE2\x80\xA6", "Setup"},
         {"Put the blit command on the PATH", "Setup"},
         {"Check for updates", "Setup"},
+        {"Skip this update", "Setup"},
+        {"Go back to the blit before", "Setup"},
     };
     auto file_sub = [&](const std::string& title) -> const char* {
         for (const auto& [t, sub] : kFileSubs)

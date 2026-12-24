@@ -129,7 +129,7 @@ DOMAINS = {
     # hands over, ports forwarded, containers, secrets kept by the system.
     "remote": """forwardspec containers remotefiles share instance instancefront forward secret tokens appremote
         appremotemore appshare appinstance appforward appcontainer appcontainers appdesktop.hpp
-        appdesktopfeature appupdate""",
+        appdesktopfeature appupdate updatekeep""",
     # The terminals and the tabs of their kind: a serial port's, a board's
     # stream, the shell's integration.
     "terminal": "termtabs termblocks shellint streamtab serialtab linktab appterm.hpp appterms",
