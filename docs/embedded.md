@@ -2729,6 +2729,10 @@ as text.
 
 ![a firmware image in the binary inspector: its flash and RAM, its sections and their bytes](https://raw.githubusercontent.com/ESiegman/blit/gh-pages/media/fwimage.png)
 
+The [Contents](binaries.md#contents), [Checksums](binaries.md#checksums) and
+[Parts](binaries.md#parts) tabs open the filesystems and images inside it,
+check the CRCs and hashes stored in it, and list the libraries it is made of.
+
 **Compare the firmware image with another build…** compares the image in front (else the
 board's firmware) with one chosen, in the inspector's
 [Compare tab](binaries.md#compare): it says they are the same, or lists

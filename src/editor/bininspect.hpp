@@ -2,9 +2,9 @@
 // The binary inspector: one tab of the window for a program, library,
 // object file, archive, firmware image or linker map (binfile.hpp reads
 // it), with tabs of its own: Overview, Sections, Hex, Symbols, Size,
-// Instructions, Compare, ABI, Debug info. This is what each shows and does
-// with a key, as text and what is painted over it; appbinary.cpp puts it in
-// the window.
+// Instructions, Compare, ABI, Debug info, Contents, Checksums, Parts. This
+// is what each shows and does with a key, as text and what is painted over
+// it; appbinary.cpp puts it in the window.
 //
 // To add a tab: a class of BinTab in a file of its own, and a row in
 // bin_tabs() (bininspect.cpp). It is given its BinView (the file, the other
@@ -25,6 +25,7 @@
 namespace blit {
 
 class AddrSource;
+struct Archive;
 struct BuildProblem;
 class DebugInfo;
 struct StructLayout;
@@ -103,13 +104,19 @@ public:
     // a copy of the repository, then given to the ABI tab (BinAbiTab::put_file).
     virtual void earlier() = 0;
     virtual void problems(const std::string& title, std::vector<BuildProblem> found) = 0;  // in the Problems list, in place of its last
+    // Bytes that are no file here: in an inspector of their own, on the tab
+    // named; with none named, what blit does not inspect is opened as a file, read only.
+    virtual void open_bytes(const std::string& name, std::shared_ptr<const std::string> bytes, const std::string& tab) = 0;
+    virtual void extract(const std::string& name, std::shared_ptr<const Archive> files, const std::string& under) = 0;  // files taken out to a folder that is asked for
+    virtual void save(const std::string& prompt, const std::string& name, std::string contents) = 0;                    // written to a file that is asked for
+    virtual std::string version() = 0;                                                                                  // blit's own
 };
 
 // What one tab asks another to show.
 struct BinGoal {
-    enum What : u8 { kNothing, kWhole, kSection, kSymbol, kRange } what = kNothing;
-    u32 index = 0;          // of the section or the symbol
-    u64 addr = 0, len = 0;  // the range
+    enum What : u8 { kNothing, kWhole, kSection, kSymbol, kRange, kPiece } what = kNothing;
+    u32 index = 0;          // of the section or the symbol; kPiece: of bin_pieces()
+    u64 addr = 0, len = 0;  // the range (kPiece: from the piece's start)
 };
 
 class BinView;
@@ -129,6 +136,7 @@ public:
     virtual void carry(const BinTab& was) { (void)was; }
 
 protected:
+    void again();  // its page made again, if it is the one shown (work it asked for is done)
     BinView& v_;
 };
 
@@ -189,6 +197,7 @@ private:
     std::vector<std::unique_ptr<BinTab>> made_;  // (by bin_tabs()'s number)
     std::vector<i64> lines_;                     // where the cursor was in each
     size_t at_ = 0;
+    bool filling_ = false, again_ = false;
     BinPage page_;
     std::shared_ptr<AddrSource> debug_;
     bool debug_asked_ = false;
@@ -283,5 +292,8 @@ std::unique_ptr<BinTab> bin_tab_code(BinView& v);
 std::unique_ptr<BinTab> bin_tab_compare(BinView& v);
 std::unique_ptr<BinTab> bin_tab_abi(BinView& v);
 std::unique_ptr<BinTab> bin_tab_debug(BinView& v);
+std::unique_ptr<BinTab> bin_tab_contents(BinView& v);
+std::unique_ptr<BinTab> bin_tab_checksums(BinView& v);
+std::unique_ptr<BinTab> bin_tab_parts(BinView& v);
 
 }  // namespace blit
