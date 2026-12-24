@@ -878,6 +878,12 @@ are show.
 | Go between a compiler definition and its generated code | `\cQg` |  |  | Goes from a compiler definition to the code generated from it, or back. |
 | Show what the compiler definition expands to | `\cQe` |  |  | Shows what a TableGen or GCC machine definition expands to. |
 | Go to a compiler definition… | `\cQf` |  |  | Finds an entry of the compiler's definition files by a part of its name. |
+| Check the specification | `\c!c` |  |  | Saves the Quint, TLA+ or Alloy file in front and checks it, as it was checked last. |
+| Check the specification with… | `\c!w` |  |  | Asks which checker is to check the specification, and what it is to do, then runs it. |
+| Show what the specification's check found | `\c!s` |  |  | Shows how each property went, and the steps that break it. |
+| Draw the specification's counterexample | `\c!d` |  |  | Draws the steps that break the specification as a diagram, the state where it breaks in red. |
+| Write a TLC configuration for this module | `\c!t` |  |  | Writes a first .cfg for a TLA+ module: its Spec, its constants and what look like its invariants. |
+| Stop the specification's check | `\c!x` |  |  | Stops the checker that is running. |
 | Show the files that change together | `\cqc` |  |  | Lists the files that are often committed together, those with no dependency between them first. |
 | Show the dependency structure matrix | `\cqm` |  |  | Shows how many dependencies each folder has on each other one, as a table. |
 | Check the architecture against its sketch | `\cqa` |  |  | Checks that the project's dependencies follow the diagram in its architecture document. |
@@ -885,6 +891,8 @@ are show.
 | Save the architecture's baseline | `\cqb` |  |  | Saves the breaks of the rules there are now, so that only new ones are reported. |
 | Show what to cut to break the cycles | `\cqx` |  |  | Lists the fewest lines to change so that no layers or files depend on each other in a ring. |
 | Show what each module shows to the others | `\cqp` |  |  | Lists the files and names of each module that others use, and those only it uses. |
+| Show the refactors | `\cqf` |  |  | Shows each refactor's plan with what is left of its steps, counted as the code changes. |
+| Plan a refactor… | `\cqn` |  |  | Writes a plan for a long refactor from where a name is used, a step for each part of the project. |
 | Show the hotspot map | `\cqh` |  |  | Shows which files are both large and often changed. |
 | Check the docs' code references | `\cqd` |  |  | Finds the paths and names in the project's Markdown that no longer exist in the code. |
 | Go to the decision record named here | `\cqg` |  |  | Opens the architecture decision record named at the cursor. |
@@ -906,6 +914,8 @@ are show.
 | Show the coroutine's frame | `\Cyc` |  |  | Shows what the coroutine at the cursor keeps in its frame, byte by byte. |
 | Show the class's virtual tables | `\Cyv` |  |  | Shows each slot of the virtual tables of the class at the cursor, and which function fills it. |
 | Show what exceptions add to each function | `\Cye` |  |  | Lists the code and tables that exceptions add to each function of the file. |
+| Plan the struct's data layout | `\Cyd` |  |  | Compares ways to lay out the struct at the cursor by how many cache lines the loops that use it bring in. |
+| Convert the struct to another layout… | `\Cya` |  |  | Changes the code to lay the struct at the cursor out in another way, after showing every change: its fields in another order, or in several arrays. |
 | Show who includes this file | `\Cw` |  |  | Lists the files that include the one in front, directly or through others. |
 | Show the file's include tree | `\Ct` |  |  | Shows the headers the file in front includes, as a tree. |
 | Add the missing #include | `\Ca` |  |  | Adds the `#include` that the name at the cursor needs, from clangd's fixes. |
@@ -1513,6 +1523,7 @@ are show.
 | Show the block design… | `\hvu` |  |  | Draws a Vivado block design's blocks and connections. |
 | Add the signal at the cursor to the waves | `\hva` |  |  | Adds the signal at the cursor to the wave tab. |
 | Show the drivers and loads of the signal at the cursor | `\hvd` |  |  | Lists what drives and what reads the signal at the cursor. |
+| Show the Verilog made from this line, or its source | `\hv=` |  |  | Goes from a line of Veryl, Amaranth or SpinalHDL to the Verilog made from it, and back. |
 | Insert an instance of a module… | `\hvI` |  |  | Puts an instance of a module at the cursor, with its ports connected. |
 | Connect the instance's ports to same-named signals | `\hvC` |  |  | Connects the ports the instance leaves out to signals of the same name. |
 | Add the instance's missing ports | `\hvM` |  |  | Adds the ports the instance leaves out, connected where a signal has the same name and open elsewhere. |
@@ -1770,6 +1781,8 @@ are show.
 | Check the code against its rules (semgrep, ast-grep) | `\xR` |  |  | Checks the project with the rules it keeps for `semgrep` or `ast-grep`. |
 | Check the code against CERT C and C++ | `\xE` |  |  | Checks the project against the CERT C and C++ rules. |
 | Check this file against CERT C and C++ | `\xe` |  |  | Checks the file in front against the CERT C and C++ rules. |
+| Show the contracts and thread rules | `\xK` |  |  | Gathers what the project's C and C++ functions ask of their callers into one table, and lists the calls that break it in Problems. |
+| Show this file's contracts and thread rules | `\xi` |  |  | Gathers what the functions of the file in front ask of their callers, and lists its calls that break it in Problems. |
 | Waive the rule's finding… | `\xW` |  |  | Accepts a rule's finding, with the reason written in the project. |
 | Check the packages for known vulnerabilities | `\xv` |  |  | Looks the project's packages up in the list of known security problems. |
 | Quickfix: the build's problems | `\xq` |  |  | Fills the quickfix list with the build's problems. |
@@ -1970,6 +1983,8 @@ are show.
 | Run the state machine | `\um` |  |  | Steps through a Mermaid state diagram, event by event. |
 | Check the timing diagram | `\uT` |  |  | Checks a WaveDrom timing diagram against the constraints written in it. |
 | Open the block canvas | `\uB` |  |  | Draws a system as blocks with ports and wires, kept in a `.blocks` file. |
+| Open the queue model | `\uQ` |  |  | Opens the picture of a .queues file beside its text, or starts a new one: throughput, latency and the full queue. |
+| Set a measured run beside the queue model… | `\uM` |  |  | Puts the numbers of the waves or the trace open in a tab next to the model's. |
 | Save the diagram as a picture or text… | `\uP` |  |  | Saves the diagram on show as a picture (PNG, SVG) or as text. |
 | Make the text bigger | `\u+` | `Cmd+=` | `Ctrl+=` | Makes the text one step larger. |
 | Make the text smaller | `\u-` | `Cmd+-` | `Ctrl+-` | Makes the text one step smaller. |
