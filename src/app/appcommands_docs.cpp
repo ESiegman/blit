@@ -58,6 +58,8 @@ BLIT_COMMANDS(Docs, 1500) {
     cmds.own("Search the document library\xE2\x80\xA6", {}, [this] { doc_library().search(); });
     cmds.own("Find in notes\xE2\x80\xA6", {}, [this] { notes().find(); });
     cmds.own("Open the notes", {}, [this] { notes().open(); });
+    cmds.own("Notes folders\xE2\x80\xA6", {}, [this] { notes().folders_choose(); });
+    cmds.own("Add a folder of notes\xE2\x80\xA6", {}, [this] { notes().folder_add(); });
     cmds.own("New note\xE2\x80\xA6", {}, [this] { notes().make(); });
     cmds.own("Open today's note", {}, [this] { notes().today(); });
     cmds.own("Open the daily note before", {}, [this] { notes().day_step(false); });

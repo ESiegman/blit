@@ -286,6 +286,23 @@ void test_runs(const Place& p) {
         s = note_result_get(build, away + "/notes", true, {});
         check("a newer one there: it", how(s) + " " + std::to_string(s.result.at - kDay), "live 90");
     }
+    // Of a folder that may not show what is outside it: what is saved there, and nothing kept there of any other.
+    NoteResultHome shut(away + "/notes");
+    shut.shut = "Papers may not show what is outside it";
+    s = note_result_get(build, shut, true, {});
+    check("not let out: the copy", how(s) + " " + std::to_string(s.result.at - kDay) + ", " + s.why, "saved 90, " + shut.shut);
+    std::filesystem::remove_all(note_results_folder(away + "/notes"));
+    s = note_result_get(build, shut, true, {});
+    check("no copy: nothing of it", how(s) + ", " + s.why, "none, no copy of it is saved with these notes, and " + shut.shut);
+    check("nor its runs, nor is it watched", std::to_string(note_result_runs(build, shut).size()) + std::to_string(note_result_watched(build, shut).size()), "01");
+    check("and nothing kept", std::to_string(fs_kind(note_results_folder(away + "/notes"))), "0");
+    write(away + "/notes/data.csv", "a,b\n1,2\n2,3\n");
+    write(away + "/secret.csv", "a,b\n1,2\n2,3\n");
+    std::filesystem::create_symlink(away + "/secret.csv", away + "/notes/link.csv");
+    check("a file of the folder itself", how(note_result_get("plot: ~/notes/data.csv\nx: a\ny: b\n", shut, true, {})), "live");
+    check("not one it only links to", how(note_result_get("plot: ~/notes/link.csv\nx: a\ny: b\n", shut, true, {})), "none");
+    check("whose", note_result_home_of(NoteFolders(std::vector<NoteFolder>{{"/n", "Notes", true, true, false, {}}, {"/p", "Papers", true, false, true, {}}}), "Papers:a.md").shut, shut.shut);
+    check("a folder that may", note_result_home_of(NoteFolders("/n"), "a.md").shut, "");
     (void)::setenv("HOME", p.home.c_str(), 1);
 }
 

@@ -14,6 +14,7 @@
 #include "lsp.hpp"
 #include "mainqueue.hpp"
 #include "notefiles.hpp"
+#include "notesall.hpp"
 #include "notesindex.hpp"
 #include "notetasks.hpp"
 #include "notetemplate.hpp"
@@ -24,8 +25,6 @@ namespace blit {
 namespace {
 
 constexpr u64 kLargest = 64u << 20;
-
-std::string shown(const std::string& path) { return note_file(path) ? path.substr(0, path.size() - 3) : path; }
 
 // "the task “Read chapter 4”", a long one cut.
 std::string called(const NotePiece& p) {
@@ -42,7 +41,8 @@ std::string called(const NotePiece& p) {
 
 // What is moved and where to, as it is asked.
 struct NoteMoveFeature::Ask {
-    std::string from, to;  // from the notes folder
+    std::string from, to;  // their places
+    NoteFolders folders;   // (as they were when it was asked)
     NotePiece piece;
     std::string was;       // its text, by which it is found again
     std::optional<NoteUnder> under;
@@ -54,7 +54,7 @@ struct NoteMoveFeature::Ask {
         NotePiece out;
         size_t at = text.find(was);
         while (at != std::string_view::npos && at && text[at - 1] != '\n') at = text.find(was, at + 1);
-        if (at == std::string_view::npos) return out.why = "It has changed in " + shown(from) + " since: nothing was moved", out;
+        if (at == std::string_view::npos) return out.why = "It has changed in " + folders.shown(from) + " since: nothing was moved", out;
         return note_piece(text, static_cast<u32>(std::ranges::count(text.substr(0, at), '\n')), piece.section);
     }
 };
@@ -66,7 +66,8 @@ NoteMoveFeature::NoteMoveFeature(NotesFeature& notes, BufferAccess& docs, Status
 NoteMoveFeature::~NoteMoveFeature() { notes_.on_refile = {}; }
 
 bool NoteMoveFeature::text(const std::string& path, std::string* out, std::string* why) {
-    const std::string full = notes_.folder() + "/" + path;
+    const std::string full = notes_.whole(path);
+    const auto shown = [&](const std::string& place) { return notes_.folders().shown(place); };
     if (const Doc* const d = session_.edit_doc(full)) {
         if (d->loading) return *why = shown(path) + " is still being read", false;
         return *out = d->ed.buf.text(0, d->ed.buf.size()), true;
@@ -82,13 +83,13 @@ bool NoteMoveFeature::change(const std::vector<NoteTextEdits>& notes, const std:
     std::string why;
     for (const NoteTextEdits& n : notes) {
         LspFileEdit f;
-        f.path = notes_.folder() + "/" + n.path;
+        f.path = notes_.whole(n.path);
         if (n.path == made) {  // (its text as it starts, with the edits made: put in as one)
             LspFileOp op;
             op.path = f.path;
             op.at = e.files.size();
             e.ops.push_back(std::move(op));
-            f.edits.push_back({0, 0, 0, 0, note_edited(note_new_text(n.path), n.edits)});
+            f.edits.push_back({0, 0, 0, 0, note_edited(note_new_text(notes_.folders().inner(n.path)), n.edits)});
         } else {
             std::string now;
             if (!text(n.path, &now, &why)) return status_.notify(why, 2), false;
@@ -112,6 +113,7 @@ void NoteMoveFeature::here(bool archive) {
     const auto ask = std::make_shared<Ask>();
     const std::string text = docs_.front_text();
     ask->from = in;
+    ask->folders = notes_.folders();
     ask->archive = archive;
     ask->piece = note_piece(text, static_cast<u32>(docs_.front_cursor_line()));
     if (!ask->piece.why.empty()) return status_.notify(ask->piece.why, 1);
@@ -124,8 +126,9 @@ void NoteMoveFeature::task(const std::string& path, const NoteTask& task, bool a
     std::string now, why;
     if (!text(path, &now, &why)) return status_.notify(why, 2);
     const std::optional<NoteTask> t = note_task_find(now, task);
-    if (!t) return status_.notify("That task has changed in " + shown(path) + " since", 1);
+    if (!t) return status_.notify("That task has changed in " + notes_.folders().shown(path) + " since", 1);
     ask->from = path;
+    ask->folders = notes_.folders();
     ask->archive = archive;
     ask->piece = note_piece(now, t->line);
     if (!ask->piece.why.empty()) return status_.notify(ask->piece.why, 1);
@@ -136,22 +139,22 @@ void NoteMoveFeature::task(const std::string& path, const NoteTask& task, bool a
 // The notes to move it to, those changed last first; for the archive, none to choose.
 void NoteMoveFeature::choose(const std::shared_ptr<Ask>& ask) {
     if (ask->archive) {
-        if (note_is_archived(ask->from)) return status_.notify(shown(ask->from) + " is in the archive already", 1);
-        ask->to = note_archive_file(ask->from);
+        if (note_is_archived(ask->from, ask->folders)) return status_.notify(ask->folders.shown(ask->from) + " is in the archive already", 1);
+        ask->to = note_archive_file(ask->from, ask->folders);
         return go(ask);
     }
     NotesIndex* const index = notes_.index();
     if (!index) return;
     ++under_way_;
-    index->look_up([this, ask, main = tasks_.main_queue().handle()](NotesDb* db) {
+    index->look_up([this, ask, main = tasks_.main_queue().handle()](NotesAll* db) {
         std::vector<NoteInfo> notes = db ? db->notes() : std::vector<NoteInfo>();
-        std::erase_if(notes, [](const NoteInfo& n) { return note_is_template(n.path); });
+        std::erase_if(notes, [&](const NoteInfo& n) { return note_is_template(ask->folders.inner(n.path)); });
         std::ranges::stable_sort(notes, std::ranges::greater{}, &NoteInfo::modified);
         main.post([this, ask, notes = std::move(notes)] {
             --under_way_;
             std::vector<std::string> rows, also;
             for (const NoteInfo& n : notes) {
-                rows.push_back(shown(n.path));
+                rows.push_back(ask->folders.shown(n.path));
                 also.emplace_back(n.path == ask->from ? "this note" : "");
                 for (const std::string& a : n.aliases) also.back() += (also.back().empty() ? "" : ", ") + a;
             }
@@ -163,7 +166,7 @@ void NoteMoveFeature::choose(const std::shared_ptr<Ask>& ask) {
             });
             status_.choose_typed([this, ask](const std::string& typed) {
                 std::string why;
-                ask->to = note_new_file(typed, &why);
+                ask->to = note_new_place(typed, ask->from, ask->folders, &why);
                 if (!why.empty()) return status_.notify(why, 1);
                 if (!ask->to.empty()) go(ask);
             });
@@ -183,7 +186,7 @@ void NoteMoveFeature::choose_under(const std::shared_ptr<Ask>& ask) {
     std::vector<std::string> rows{ask->piece.section ? "At its end" : "At its top, before the headings"};
     const u32 out = std::ranges::min(under, {}, &NoteUnder::depth).depth;
     for (const NoteUnder& u : under) rows.push_back(std::string(static_cast<size_t>(u.depth - out) * 2, ' ') + (u.name.empty() ? "(no name)" : u.name));
-    status_.choose("Under which heading of " + shown(ask->to), std::move(rows), [this, ask, under](int i) {
+    status_.choose("Under which heading of " + ask->folders.shown(ask->to), std::move(rows), [this, ask, under](int i) {
         if (i < 0 || static_cast<size_t>(i) > under.size()) return;
         if (i > 0) ask->under = under[static_cast<size_t>(i) - 1];
         go(ask);
@@ -199,11 +202,11 @@ void NoteMoveFeature::go(const std::shared_ptr<Ask>& ask) {
         main.post([this, ask, main] {
             NotesIndex* const now = notes_.index();
             if (!now) return void(--under_way_);
-            now->look_up([this, ask, main, folder = now->folder()](NotesDb* db) {
+            now->look_up([this, ask, main, folders = now->folders()](NotesAll* db) {
                 std::vector<NoteInfo> notes = db ? db->notes() : std::vector<NoteInfo>();
                 for (const std::string& path : {ask->from, ask->to})
                     if (!std::ranges::contains(notes, path, &NoteInfo::path)) notes.emplace_back().path = path;
-                auto names = std::make_shared<const NoteNames>(notes, folder);
+                auto names = std::make_shared<const NoteNames>(notes, folders);
                 std::set<std::string> with;
                 if (db)
                     db->each_link([&](const std::string& path, const NoteLink& l) {
@@ -222,12 +225,13 @@ void NoteMoveFeature::go(const std::shared_ptr<Ask>& ask) {
 }
 
 void NoteMoveFeature::made(const std::shared_ptr<Ask>& ask, const NoteNames& names, std::vector<std::string> with) {
-    const std::string folder = notes_.folder();
+    const NoteFolders& folders = names.folders();
+    const auto shown = [&](const std::string& place) { return folders.shown(place); };
     std::map<std::string, std::string> texts;
     std::string why;
-    const bool fresh = !session_.edit_doc(folder + "/" + ask->to) && fs_kind(folder + "/" + ask->to) == 0;
+    const bool fresh = !session_.edit_doc(folders.whole(ask->to)) && fs_kind(folders.whole(ask->to)) == 0;
     if (!text(ask->from, &texts[ask->from], &why)) return status_.notify("Nothing was moved: " + why, 2);
-    if (fresh) texts[ask->to] = note_new_text(ask->to);
+    if (fresh) texts[ask->to] = note_new_text(folders.inner(ask->to));
     else if (!text(ask->to, &texts[ask->to], &why)) return status_.notify("Nothing was moved: " + why, 2);
     // (Those with changes not saved may have links the index does not know of.)
     for (const Doc* d : docs_.open_docs())
@@ -247,12 +251,13 @@ void NoteMoveFeature::made(const std::shared_ptr<Ask>& ask, const NoteNames& nam
             if (u.name == ask->under->name && (under < 0 || std::abs(i64{u.line} - i64{ask->under->line}) < std::abs(under - i64{ask->under->line}))) under = u.line;
         if (under < 0) return status_.notify("Nothing was moved: the heading " + ask->under->name + " is not in " + shown(ask->to) + " any more", 1);
     }
-    const NoteRefiled done = note_refile(piece, ask->from, ask->to, under, texts, names, [&](const std::string& p) { return fs_kind(folder + "/" + p) != 0; });
+    const NoteRefiled done = note_refile(piece, ask->from, ask->to, under, texts, names, {[&](const std::string& p) { return fs_kind(p.starts_with('/') ? p : folders.whole(p)) != 0; }, [&](std::string_view name, size_t f) { return folders.place(notes_file_named(folders.all()[f].path, name)); }});
     if (!done.why.empty()) return status_.notify(done.why, 1);
     if (!change(done.notes, ask->archive ? "the archiving of " + called(piece) : "the move of " + called(piece), fresh ? ask->to : std::string())) return;
     std::string said = (ask->archive ? "Archived " : "Moved ") + called(piece) + (ask->archive ? " in " : " to ") + shown(ask->to) + (ask->under ? ", under " + ask->under->name : "");
     if (done.links) said += done.links == 1 ? ": 1 link follows" : ": " + std::to_string(done.links) + " links follow";
     status_.notify(said);
+    if (done.shut) status_.notify(std::to_string(done.shut) + (done.shut == 1 ? " link goes" : " links go") + " nowhere until its folder may link to the others (Notes folders\xE2\x80\xA6)", 1);
     if (done.lost) status_.notify((done.lost == 1 ? "1 link goes" : std::to_string(done.lost) + " links go") + " to another heading of the same name in " + shown(ask->to) + " now", 1);
     if (unread) status_.notify(std::to_string(unread) + (unread == 1 ? " note" : " notes") + " could not be read: links in them may name what was moved", 1);
 }

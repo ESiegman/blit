@@ -443,6 +443,8 @@ target_sources(blit PRIVATE
   cardschedule.cpp
   notecards.cpp
   notefiles.cpp
+  notefolders.cpp
+  notesall.cpp
   noteembed.cpp
   notehealth.cpp
   notelinks.cpp

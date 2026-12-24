@@ -4,6 +4,7 @@
 #include <sys/stat.h>
 
 #include <algorithm>
+#include <climits>
 #include <charconv>
 #include <cmath>
 #include <cstdio>
@@ -553,7 +554,23 @@ std::optional<NoteResult> read_now(const NoteResultAsk& a, const NoteResult* kep
     return r;
 }
 
+// Whether what is asked for is not to be read, for the folder the note is in.
+// (Links in the folder followed: one of them out of it is no way round.)
+bool shut_out(const NoteResultAsk& a, const NoteResultHome& notes) {
+    if (notes.shut.empty()) return false;
+    char at[PATH_MAX], top[PATH_MAX];
+    return !::realpath(note_result_path(a.target).c_str(), at) || !::realpath(notes.folder.c_str(), top) || !(std::string(at) + "/").starts_with(std::string(top) + "/");
+}
+
 }  // namespace
+
+NoteResultHome note_result_home_of(const NoteFolders& folders, std::string_view place) {
+    if (!folders.size()) return {};
+    const NoteFolder& f = folders.all()[folders.of(place)];
+    NoteResultHome out(f.path);
+    if (!f.links) out.shut = f.name + " may not show what is outside it";
+    return out;
+}
 
 std::string note_results_folder(const std::string& notes) { return notes + "/attachments/results"; }
 
@@ -573,10 +590,10 @@ bool note_result_picture(std::string_view path) {
     return std::ranges::any_of(std::initializer_list<std::string_view>{".png", ".jpg", ".jpeg", ".gif", ".svg", ".webp"}, [&](std::string_view e) { return s.ends_with(e); });
 }
 
-NoteResultShown note_result_get(const std::string& block, const std::string& notes, bool keep, std::stop_token stop) {
+NoteResultShown note_result_get(const std::string& block, const NoteResultHome& notes, bool keep, std::stop_token stop) {
     NoteResultShown s;
     if (!note_result_ask(block, &s.ask, &s.why)) return s.how = NoteResultShown::kWrong, s;
-    const std::string path = kept_path(s.ask, notes), folder = note_results_folder(notes);
+    const std::string path = kept_path(s.ask, notes.folder), folder = note_results_folder(notes.folder);
     const auto shown = [&](NoteResultShown::How how, NoteResult r) {
         if (!r.file.empty()) s.picture = folder + "/" + r.file;
         s.how = how, s.result = std::move(r);
@@ -586,6 +603,10 @@ NoteResultShown note_result_get(const std::string& block, const std::string& not
     NoteResult kept, now;
     const bool has = kept_read(path, &kept);
     if (!kept.file.empty() && fs_kind(folder + "/" + kept.file) != 1) kept.stamp.clear();  // (its picture has not come with it: read again)
+    if (shut_out(s.ask, notes)) {
+        if (has && (!s.ask.run || kept.at == s.ask.run)) return s.why = notes.shut, shown(s.ask.run ? NoteResultShown::kFrozen : NoteResultShown::kSaved, std::move(kept));
+        return s.why = "no copy of it is saved with these notes, and " + notes.shut, s.how = NoteResultShown::kNone, s;
+    }
     std::string picture;
     i64 newest = 0;
     if (s.ask.run && has && kept.at == s.ask.run) {
@@ -604,7 +625,7 @@ NoteResultShown note_result_get(const std::string& block, const std::string& not
     NoteResult followed;
     NoteResultAsk following = s.ask;
     following.run = 0;
-    const bool had = s.ask.run && kept_read(kept_path(following, notes), &followed);
+    const bool had = s.ask.run && kept_read(kept_path(following, notes.folder), &followed);
     std::optional<NoteResult> r = read_now(s.ask, s.ask.run ? had ? &followed : nullptr : has ? &kept : nullptr, &picture, &newest, &s.why, stop);
     if (stop.stop_requested()) return s.how = NoteResultShown::kReading, s;
     if (!r && had && followed.at == s.ask.run) r = followed;
@@ -624,30 +645,31 @@ NoteResultShown note_result_get(const std::string& block, const std::string& not
     return shown(s.ask.run ? NoteResultShown::kFrozen : NoteResultShown::kLive, std::move(*r));
 }
 
-std::vector<NoteResultRun> note_result_runs(const std::string& block, const std::string& notes) {
+std::vector<NoteResultRun> note_result_runs(const std::string& block, const NoteResultHome& notes) {
     NoteResultAsk a;
     std::string why;
     std::vector<NoteResultRun> out;
     if (!note_result_ask(block, &a, &why)) return out;
     const std::string at = note_result_path(a.target);
-    if (const RunKind* const kind = run_kind(a.kind)) {
+    if (shut_out(a, notes)) {
+    } else if (const RunKind* const kind = run_kind(a.kind)) {
         if (const std::shared_ptr<StateDb> db = state_of(at)) out = kind->runs(*db, a.task);
     } else if (const std::optional<Written> file = written(at)) {
         out.push_back({file->at, day(file->at) + ", as the file is now"});
     }
     // (And what is kept, where that is none of those.)
     a.run = 0;
-    if (NoteResult kept; kept_read(kept_path(a, notes), &kept) && std::ranges::find(out, kept.at, &NoteResultRun::at) == out.end()) out.push_back({kept.at, day(kept.at) + ": " + kept.said + " (the copy saved with the notes)"});
+    if (NoteResult kept; kept_read(kept_path(a, notes.folder), &kept) && std::ranges::find(out, kept.at, &NoteResultRun::at) == out.end()) out.push_back({kept.at, day(kept.at) + ": " + kept.said + " (the copy saved with the notes)"});
     return out;
 }
 
-std::vector<std::string> note_result_watched(const std::string& block, const std::string& notes) {
+std::vector<std::string> note_result_watched(const std::string& block, const NoteResultHome& notes) {
     NoteResultAsk a;
     std::string why;
     if (!note_result_ask(block, &a, &why)) return {};
-    std::vector<std::string> out{note_results_folder(notes)};
+    std::vector<std::string> out{note_results_folder(notes.folder)};
     const std::string at = note_result_path(a.target);
-    if (is_remote(at) || !at.starts_with('/')) return out;
+    if (shut_out(a, notes) || is_remote(at) || !at.starts_with('/')) return out;
     // (The folder: a database's changes are first in a file beside it.)
     const auto state = [&](const std::string& project) { out.emplace_back(path_dir(project_state(project, "state.db"))); };
     if (run_kind(a.kind)) {

@@ -147,7 +147,7 @@ void NotePlanFeature::fill() {
     text += '\n';
     if (const NoteTodo* const t = chosen()) {
         say(t->task.text, 0);
-        std::string more = kDot + std::string(note_title(t->path));
+        std::string more = kDot + notes_.folders().titled(t->path);
         if (const std::string when = note_when_text(t->task, today_); !when.empty()) more += kDot + when;
         if (t->task.effort) more += kDot + note_effort_text(t->task.effort);
         if (!t->task.due.empty()) more += std::string(kDot) + "due " + note_day_text(t->task.due, today_);
@@ -222,7 +222,7 @@ bool NotePlanFeature::put(size_t task, const std::optional<NoteAt>& at, std::opt
     std::string text, why;
     if (!moves_.text(t.path, &text, &why)) return status_.notify(why, 2), false;
     if (!note_task_find(text, t.task)) {
-        status_.notify("That task has changed in " + t.path + ": the tasks are read again", 1);
+        status_.notify("That task has changed in " + notes_.folders().shown(t.path) + ": the tasks are read again", 1);
         return read(), false;
     }
     const std::optional<NotePut> p = note_plan_put(text, t.task, at, effort);
@@ -281,7 +281,7 @@ void NotePlanFeature::tick(size_t task) {
     const std::string today = note_today();
     const std::optional<NoteTick> k = note_task_tick(text, t.task, today);
     if (!k) {
-        status_.notify("That task has changed in " + t.path + ": the tasks are read again", 1);
+        status_.notify("That task has changed in " + notes_.folders().shown(t.path) + ": the tasks are read again", 1);
         return read();
     }
     const std::vector<NoteLinkEdit> edits{{k->from, k->to, k->put}};
@@ -295,7 +295,7 @@ void NotePlanFeature::tick(size_t task) {
 
 void NotePlanFeature::open_task(size_t task) {
     if (task >= tasks_.size()) return;
-    docs_.open_at(notes_.folder() + "/" + tasks_[task].path, tasks_[task].task.line, 0);
+    docs_.open_at(notes_.whole(tasks_[task].path), tasks_[task].task.line, 0);
 }
 
 void NotePlanFeature::undo() {
@@ -566,7 +566,7 @@ void NotePlanFeature::marks(FrameDesc& fd, UiPaint& ui, const Theme& theme, cons
                 if (static_cast<int>(ui.text_w(hours, pt * 0.9f)) > most_w) hours = note_time_text(from);  // (no room for both: when it starts)
                 const bool more = timed && most_w > 2 * row;
                 if (more && h >= 2 * row - pad) ui.text(at, y + row, row, hours, pt * 0.9f, muted, false, most_w);
-                if (more && h >= 3 * row - pad) ui.text(at, y + 2 * row, row, note_title(t.path), pt * 0.9f, muted, false, most_w);
+                if (more && h >= 3 * row - pad) ui.text(at, y + 2 * row, row, notes_.folders().titled(t.path), pt * 0.9f, muted, false, most_w);
             }
             if (faint < 1) return;
             spots_.push_back({task, x, y, w, h, timed, false, false});
@@ -633,7 +633,7 @@ void NotePlanFeature::marks(FrameDesc& fd, UiPaint& ui, const Theme& theme, cons
                 box(task, rest_x_, y, rest_w_, 2 * row - 3 * px, false, -1, -1, 1);
                 const NoteTodo& t = tasks_[task];
                 const NoteAt when = note_when(t.task);
-                std::string under(note_title(t.path));
+                std::string under = notes_.folders().titled(t.path);
                 if (t.task.effort) under += kDot + note_effort_text(t.task.effort);
                 if (!when.day.empty()) under = (when.day == t.task.due ? "was due " : "was planned ") + note_day_text(when.day, today_) + kDot + under;
                 const int dot = row * 6 / 10, tx = rest_x_ + 3 * px + 2 * pad + dot;
@@ -665,7 +665,7 @@ std::string NotePlanFeature::dump(const std::string& arg) {
         return "not on show";
     }
     std::string out = first_ + " " + std::to_string(days_) + " |";
-    const auto name = [&](size_t i) { return std::string(i == sel_ ? ">" : "") + (tasks_[i].task.done ? "[x] " : "") + tasks_[i].task.text + " @" + std::string(note_title(tasks_[i].path)); };
+    const auto name = [&](size_t i) { return std::string(i == sel_ ? ">" : "") + (tasks_[i].task.done ? "[x] " : "") + tasks_[i].task.text + " @" + notes_.folders().titled(tasks_[i].path); };
     for (const NotePlanBlock& b : plan_.blocks) out += " " + note_weekday(day_at(b.day)).substr(0, 3) + (b.from < 0 ? "" : " " + note_time_text(b.from, b.to)) + (b.lanes > 1 ? " " + std::to_string(b.lane + 1) + "/" + std::to_string(b.lanes) : "") + " " + name(b.task) + " |";
     out += " to plan:";
     for (const size_t i : plan_.rest) out += " " + name(i) + ";";

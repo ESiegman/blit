@@ -255,11 +255,14 @@ src/editor/noterefile.*     a task or section moved to another note: what goes w
 src/editor/notelinks.*      links between notes: the note one names, names completed after [[, mentions without one, the edits a move asks for, the Links and Tags tabs' rows
 src/editor/notelive.*       a note's lines drawn as they mean, for where it is edited, each character with its column in the text; the blocks drawn as one
 src/editor/notelists.*      a note's lists by the keys: an item in or out a level, up or down, a new one, numbers counted again
+src/editor/notefolders.*    several folders of notes: a note's place in them, which may link to which, what a link names, the list as it is kept
 src/editor/sqldb.*          the databases SQL runs on, an adapter each: tables listed, statements checked without being run, run; sqltext.* reads the SQL
 src/editor/notehealth.*     the notes checked: broken links, notes nothing links to, unused pictures, near tags, empty notes; the fixes as edits, the list as text
 src/editor/notesdb.*        every note in one SQLite full-text index: the folder looked through, what changed read again, searched by words, tag: and path:
+src/editor/notesall.*       the indexes of every folder of notes asked as one, with what each may see of the others
 src/editor/notesindex.*     that index kept current off the main thread (the folder watched, blit's own saves), and asked
 src/app/appnotes.cpp        "Find in notes…" and the notes' other commands, the notes folder's index started when first asked for, the Notes window opened or handed to
+src/app/appnotefolders.cpp  the folders of notes open, the list of them kept, what each is allowed ("Notes folders…")
 src/app/appnotelinks.cpp    links between notes: completed, followed (the note made), peeked at, rewritten when a note moves; the Links and Tags tabs
 src/app/appnotelive.cpp     a note shown finished as it is edited: which lines are drawn, their rows, the clicks on them, the keys of lists and tables
 src/app/appnoteresults.cpp  a note's live results: read again as their project or file changes, put into a note, frozen at a run

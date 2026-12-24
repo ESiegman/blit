@@ -204,6 +204,18 @@ void test_hidden(const fs::path& top) {
     check("a folder of files and one of notes renamed", all("/n") + " " + all("/m"), "b/x.md>/w/lib/two.c;b/x.md>/w/one.c;y.md>; a/x.md>/w/one.c;");
     (void)notes_hidden_set(*db, "/n", "y.md", "", false);
     check("shown again", all("/n"), "b/x.md>/w/lib/two.c;b/x.md>/w/one.c;");
+    // Of several folders: each kept by its own, a note moved to another going with it.
+    const NoteFolders two(std::vector<NoteFolder>{{"/n", "Notes", true, true, false, {}}, {"/m", "Papers", false, false, true, {}}});
+    const auto both = [&] {
+        std::string out;
+        for (const auto& [note, file] : notes_hidden_read(*db, two)) out += note + ">" + file + ";";
+        return out;
+    };
+    check("of two folders", both(), "Papers:a/x.md>/w/one.c;b/x.md>/w/lib/two.c;b/x.md>/w/one.c;");
+    (void)notes_hidden_moved(*db, two, "/n/b/x.md", "/m/c/x.md");
+    (void)notes_hidden_set(*db, two, "Papers:a/x.md", "/w/one.c", false);
+    check("moved to the other, and one shown again", both(), "Papers:c/x.md>/w/lib/two.c;Papers:c/x.md>/w/one.c;");
+    check("alone, as it is from there", all("/n") + " " + all("/m"), " c/x.md>/w/lib/two.c;c/x.md>/w/one.c;");
 }
 
 }  // namespace

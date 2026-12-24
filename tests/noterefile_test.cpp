@@ -24,7 +24,7 @@ using Notes = std::map<std::string, std::string>;
 
 // The notes once what is on a line of `from` has gone to `to`, under a
 // heading ("" none): those changed, "== path\n" before each; `lost` and all.
-std::string moved(const Notes& notes, const std::string& from, u32 line, const std::string& to, const std::string& under = {}, bool section = false, std::string* where = nullptr) {
+std::string moved(const Notes& notes, const std::string& from, u32 line, const std::string& to, const std::string& under = {}, bool section = false, std::string* where = nullptr, const NoteFolders& folders = "/n") {
     std::vector<NoteInfo> all;
     for (const auto& [path, text] : notes) {
         NoteInfo n;
@@ -39,7 +39,7 @@ std::string moved(const Notes& notes, const std::string& from, u32 line, const s
     if (!under.empty())
         for (const NoteUnder& u : note_unders(notes.at(to)))
             if (u.name == under) at = u.line;
-    const NoteRefiled r = note_refile(piece, from, to, at, notes, NoteNames(all, "/n"), [](const std::string& p) { return p == "math/pic.png" || p == "attachments/a.png" || p == "math/x.pdf"; });
+    const NoteRefiled r = note_refile(piece, from, to, at, notes, NoteNames(all, folders), {[](const std::string& p) { return p == "math/pic.png" || p == "attachments/a.png" || p == "math/x.pdf"; }});
     if (!r.why.empty()) return "cannot: " + r.why;
     std::string out;
     for (const NoteTextEdits& n : r.notes) {
@@ -50,7 +50,7 @@ std::string moved(const Notes& notes, const std::string& from, u32 line, const s
         for (u32 k = 0; k < r.line; ++k) s = text.find('\n', s) + 1;
         *where = text.substr(s, text.find('\n', s) - s);
     }
-    return out + (r.links ? "links " + std::to_string(r.links) : "") + (r.lost ? " lost " + std::to_string(r.lost) : "");
+    return out + (r.links ? "links " + std::to_string(r.links) : "") + (r.lost ? " lost " + std::to_string(r.lost) : "") + (r.shut ? " shut " + std::to_string(r.shut) : "");
 }
 
 void test_piece() {
@@ -110,6 +110,26 @@ void test_links() {
     check("a task's own", moved({{"a.md", "# A\n\n- [ ] Read [[#A]] and [x](math/x.pdf)\n"}, {"math/g.md", ""}}, "a.md", 2, "math/g.md"), "== a.md\n# A\n== math/g.md\n- [ ] Read [[a#A]] and [x](x.pdf)\nlinks 2");
 }
 
+// To a note of another folder: what it links to is named with its folder, and
+// what linked to it finds it there, but from a folder that may not link out.
+void test_folders() {
+    const auto two = [](bool links) { return NoteFolders(std::vector<NoteFolder>{{"/n", "Notes", true, true, false, {}}, {"/p", "Papers", true, links, true, {}}}); };
+    const Notes notes = {
+        {"a.md", "# A\n\n## S\n\n[[o]], [[Papers:G]], [[#S]] ![](math/pic.png)\n"},
+        {"o.md", "[[a#S|the part]]\n"},
+        {"Papers:G.md", "# G\n\n[[Notes:a#S]]\n"},
+    };
+    const std::string kept = "== a.md\n# A\n== o.md\n[[Papers:G#S|the part]]\n";
+    const std::string gone = "== Papers:G.md\n# G\n\n[[G#S]]\n\n## S\n\n[[Notes:o]], [[Papers:G]], [[#S]] ![](../n/math/pic.png)\n";
+    std::string got = moved(notes, "a.md", 2, "Papers:G.md", {}, false, nullptr, two(true));
+    check("to another folder", got.substr(0, got.rfind('\n') + 1), kept.substr(0, kept.find("== o.md")) + gone + kept.substr(kept.find("== o.md")));
+    got = moved(notes, "a.md", 2, "Papers:G.md", {}, false, nullptr, two(false));
+    check("one that may not link: said how many go nowhere", got.substr(got.rfind('\n') + 1).contains("shut") ? "said" : got, "said");
+    const Notes back = {{"a.md", "# A\n"}, {"Papers:G.md", "# G\n\n- [ ] Do [[L]] and [[Notes:a]]\n"}, {"Papers:L.md", "[[G]]\n"}};
+    got = moved(back, "Papers:G.md", 2, "a.md", {}, false, nullptr, two(false));
+    check("and home", got.substr(0, got.rfind('\n') + 1), "== Papers:G.md\n# G\n== a.md\n# A\n\n- [ ] Do [[Papers:L]] and [[Notes:a]]\n");
+}
+
 void test_defs() {
     check("a footnote and a reference go with it, those others use stay too",
           moved({{"a.md", "x [^1] [R]\n\n- [ ] Read [^1] [the book][r]\n\n[^1]: Note\n    more\n[r]: math/g.md\n"}, {"math/g.md", "# G\n"}}, "a.md", 2, "math/g.md"),
@@ -126,6 +146,7 @@ int main() {
     test_put();
     test_links();
     test_defs();
+    test_folders();
     if (failures) return std::printf("%d failed\n", failures), 1;
     std::puts("noterefile: all passed");
     return 0;

@@ -12,7 +12,7 @@
 #include "fsio.hpp"
 #include "mainqueue.hpp"
 #include "notefiles.hpp"
-#include "notesdb.hpp"
+#include "notesall.hpp"
 #include "notesindex.hpp"
 #include "notetemplate.hpp"
 #include "remote.hpp"
@@ -24,8 +24,6 @@ namespace {
 
 std::string leaf(const std::string& path) { return std::string(path_base(path)); }
 
-std::string shown(const std::string& note) { return note_file(note) ? note.substr(0, note.size() - 3) : note; }
-
 // The notes' links into PDFs: which note, which file (its name alone: it
 // may have moved since), and where in it.
 struct Kept {
@@ -33,7 +31,7 @@ struct Kept {
     i64 modified = 0;
     PdfPassage passage;
 };
-std::vector<Kept> kept_in(NotesDb* db) {
+std::vector<Kept> kept_in(NotesAll* db) {
     std::vector<Kept> out;
     if (db)
         db->each_pdf_link([&](const std::string& note, i64 modified, const NoteLink& l) {
@@ -63,12 +61,12 @@ HighlightFeature::~HighlightFeature() {
 
 // The notes' index asked on a worker, what it gives back run here; false
 // (and nothing asked, nor said) where there is no notes folder.
-bool HighlightFeature::ask_notes(std::function<std::function<void()>(NotesDb*)> ask) {
+bool HighlightFeature::ask_notes(std::function<std::function<void()>(NotesAll*)> ask) {
     const std::string at = notes_.folder();
     if (!at.starts_with('/') || fs_kind(at) != 2) return false;
     NotesIndex* const ix = notes_.index();
     if (!ix) return false;
-    ix->look_up([ask = std::move(ask), main = tasks_.main_queue().handle()](NotesDb* db) { main.post(ask(db)); });
+    ix->look_up([ask = std::move(ask), main = tasks_.main_queue().handle()](NotesAll* db) { main.post(ask(db)); });
     return true;
 }
 
@@ -79,7 +77,7 @@ void HighlightFeature::refresh() {
         again_ = true;
         return;
     }
-    asked_ = ask_notes([this](NotesDb* db) -> std::function<void()> {
+    asked_ = ask_notes([this](NotesAll* db) -> std::function<void()> {
         return [this, kept = kept_in(db)] {
             asked_ = false;
             for (Doc* d : docs_.open_docs()) {
@@ -103,18 +101,18 @@ void HighlightFeature::save(const std::string& path, const PdfPassage& passage, 
     if (entry.empty()) return;
     if (const auto it = note_.find(file); it != note_.end() && !ask) return put(path, entry, it->second);
     ++saving_;
-    auto with = [this, path, entry, file, ask](const std::vector<Kept>& kept, const std::vector<NoteChoice>& notes, const std::vector<std::string>& files) {
+    auto with = [this, path, entry, file, ask](const std::vector<Kept>& kept, const std::vector<NoteChoice>& notes) {
         --saving_;
         std::string to = pdf_passage_note(path);
         i64 last = 0;
         for (const Kept& k : kept)
-            if (k.file == file && !note_is_template(k.note) && k.modified > last) to = k.note, last = k.modified;
+            if (k.file == file && !note_is_template(notes_.folders().inner(k.note)) && k.modified > last) to = k.note, last = k.modified;
         if (const auto it = note_.find(file); it != note_.end()) to = it->second;
         if (!ask) return put(path, entry, to);
         // (The one it would go to first, there or not.)
-        std::vector<std::string> rows{shown(to)}, at{to};
-        for (size_t k = 0; k < files.size(); ++k)
-            if (files[k] != to) rows.push_back(notes[k].row), at.push_back(files[k]);
+        std::vector<std::string> rows{notes_.folders().size() > 1 ? notes_.folders().shown(to) : note_file(to) ? to.substr(0, to.size() - 3) : to}, at{to};
+        for (size_t k = 0; k < notes.size(); ++k)
+            if (notes[k].path != to) rows.push_back(notes[k].row), at.push_back(notes[k].path);
         status_.choose("Save the passage to which note?", rows, [this, path, entry, at, file](int i) {
             if (i < 0 || static_cast<size_t>(i) >= at.size()) return;
             note_[file] = at[static_cast<size_t>(i)];
@@ -122,7 +120,7 @@ void HighlightFeature::save(const std::string& path, const PdfPassage& passage, 
         });
         status_.choose_typed([this, path, entry, file](const std::string& typed) {
             std::string why;
-            const std::string name = note_new_file(typed, &why);
+            const std::string name = note_new_place(typed, {}, notes_.folders(), &why);
             if (!why.empty()) return status_.notify(why, 1);
             if (name.empty()) return;
             note_[file] = name;
@@ -130,15 +128,14 @@ void HighlightFeature::save(const std::string& path, const PdfPassage& passage, 
         });
         status_.find_ask_footer("A name none has: a new note");
     };
-    const bool asked = ask_notes([with, ask](NotesDb* db) -> std::function<void()> {
+    const bool asked = ask_notes([with, ask](NotesAll* db) -> std::function<void()> {
         std::vector<NoteInfo> notes = db && ask ? db->notes() : std::vector<NoteInfo>();
         for (NoteInfo& n : notes) n.aliases.clear();  // (a row a note)
-        std::erase_if(notes, [](const NoteInfo& n) { return note_is_template(n.path); });
-        std::vector<std::string> files;
-        for (const NoteInfo& n : notes) files.push_back(n.path);
-        return [with, kept = kept_in(db), rows = note_choices(notes), files] { with(kept, rows, files); };
+        const NoteFolders folders = db ? db->folders().all_linked() : NoteFolders();
+        std::erase_if(notes, [&](const NoteInfo& n) { return note_is_template(folders.inner(n.path)); });
+        return [with, kept = kept_in(db), rows = note_choices(NoteNames(notes, folders), {})] { with(kept, rows); };
     });
-    if (!asked) with({}, {}, {});  // (no folder yet: the note makes it)
+    if (!asked) with({}, {});  // (no folder yet: the note makes it)
 }
 
 void HighlightFeature::put(const std::string& path, const std::string& entry, const std::string& note) {
@@ -146,7 +143,7 @@ void HighlightFeature::put(const std::string& path, const std::string& entry, co
     notes_.add_entry(entry, note, [this, note, file = leaf(path)](const std::string& wrong) {
         --saving_;
         if (!wrong.empty()) return status_.notify(wrong, 2);
-        status_.notify("Saved to the note " + shown(note));
+        status_.notify("Saved to the note " + notes_.folders().shown(note));
         refresh();  // (the index started, if there was no folder before)
     });
 }

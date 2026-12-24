@@ -61,6 +61,9 @@ std::optional<NoteResultAsk> asked_of(const Doc& d) {
     return std::nullopt;
 }
 
+// What a block is known by: the same one in the notes of two folders is two.
+std::string key_of(const NoteResultHome& home, const std::string& block) { return home.folder + "\n" + home.shut + "\n" + block; }
+
 std::string row_of(const NoteResultAsk& a) {
     if (a.kind == NoteResultAsk::kWaves)
         return "The waves on show: " + std::to_string(a.signals.size()) + (a.signals.size() == 1 ? " signal, " : " signals, ") + a.from + " to " + a.to;
@@ -73,56 +76,65 @@ NoteResultsFeature::NoteResultsFeature(NotesFeature& notes, BufferAccess& docs, 
     : notes_(notes), docs_(docs), status_(status), tasks_(tasks), workspace_(workspace), input_(input), known_(std::make_shared<const Known>()) {}
 NoteResultsFeature::~NoteResultsFeature() = default;
 
-std::string NoteResultsFeature::folder() const { return notes_.folder(); }
+// (`note` is a path, or a cell's or an unsaved note's: the first folder's.)
+NoteResultHome NoteResultsFeature::home_of(const std::string& note) const { return note_result_home_of(notes_.folders(), notes_.inside(note)); }
 
 // ---------------------------------------------------------------- shown
 
-std::function<std::string(const std::string& block, i64 line)> NoteResultsFeature::shown() const {
-    return [known = known_](const std::string& block, i64 line) {
-        if (const auto it = known->find(block); it != known->end()) return note_result_markdown(*it->second, line);
+std::function<std::string(const std::string& block, i64 line)> NoteResultsFeature::shown(const std::string& note) const {
+    return [known = known_, home = home_of(note)](const std::string& block, i64 line) {
+        if (const auto it = known->find(key_of(home, block)); it != known->end()) return note_result_markdown(*it->second, line);
         NoteResultShown s;
         if (!note_result_ask(block, &s.ask, &s.why)) s.how = NoteResultShown::kWrong;
         return note_result_markdown(s, line);
     };
 }
 
-u64 NoteResultsFeature::gen(const std::vector<std::string>& blocks) const {
+u64 NoteResultsFeature::gen(const std::vector<std::string>& blocks, const std::string& note) const {
+    if (blocks.empty()) return 0;
+    const NoteResultHome home = home_of(note);
     u64 h = 0;
     for (const std::string& b : blocks)
-        if (const auto it = entries_.find(b); it != entries_.end()) h = h * 1099511628211ull + it->second.gen;
+        if (const auto it = entries_.find(key_of(home, b)); it != entries_.end()) h = h * 1099511628211ull + it->second.gen;
     return h;
 }
 
-void NoteResultsFeature::want(u64 view, const std::vector<std::string>& blocks) {
+void NoteResultsFeature::want(u64 view, const std::vector<std::string>& blocks, const std::string& note) {
+    const NoteResultHome home = blocks.empty() ? NoteResultHome() : home_of(note);
+    std::set<std::string> keys;
+    for (const std::string& b : blocks) keys.insert(key_of(home, b));
     std::vector<std::string> gone;
-    for (auto& [block, e] : entries_) {
-        if (std::ranges::find(blocks, block) == blocks.end()) e.views.erase(view);
-        if (e.views.empty()) gone.push_back(block);
+    for (auto& [key, e] : entries_) {
+        if (!keys.contains(key)) e.views.erase(view);
+        if (e.views.empty()) gone.push_back(key);
     }
-    for (const std::string& b : gone) forget(b);
+    for (const std::string& k : gone) forget(k);
     for (const std::string& b : blocks) {
-        const auto [it, fresh] = entries_.try_emplace(b);
+        const std::string key = key_of(home, b);
+        const auto [it, fresh] = entries_.try_emplace(key);
         it->second.views.insert(view);
-        if (fresh) read(b);
+        if (!fresh) continue;
+        it->second.block = b, it->second.home = home;
+        read(key);
     }
 }
 
-void NoteResultsFeature::forget(const std::string& block) {
-    watch(block, {});
-    entries_.erase(block);
+void NoteResultsFeature::forget(const std::string& key) {
+    watch(key, {});
+    entries_.erase(key);
 }
 
-void NoteResultsFeature::watch(const std::string& block, const std::vector<std::string>& paths) {
-    Entry& e = entries_[block];
+void NoteResultsFeature::watch(const std::string& key, const std::vector<std::string>& paths) {
+    Entry& e = entries_[key];
     for (const std::string& p : e.watched) {
         if (std::ranges::find(paths, p) != paths.end()) continue;
         Watch& w = watches_[p];
-        w.blocks.erase(block);
-        if (w.blocks.empty()) watches_.erase(p);
+        w.keys.erase(key);
+        if (w.keys.empty()) watches_.erase(p);
     }
     for (const std::string& p : paths) {
         Watch& w = watches_[p];
-        w.blocks.insert(block);
+        w.keys.insert(key);
         if (w.on) continue;
         PathWatchSpec spec;
         spec.path = p, spec.quiet_ms = kQuietMs;
@@ -136,39 +148,39 @@ void NoteResultsFeature::changed(const std::string& path) {
     const auto it = watches_.find(path);
     if (it == watches_.end()) return;
     (void)it->second.on->take();
-    const std::vector<std::string> blocks(it->second.blocks.begin(), it->second.blocks.end());
-    for (const std::string& b : blocks) {
-        Entry& e = entries_[b];
+    const std::vector<std::string> keys(it->second.keys.begin(), it->second.keys.end());
+    for (const std::string& k : keys) {
+        Entry& e = entries_[k];
         std::erase_if(e.views, [&](u64 v) { return !(v & kSplit) && !docs_.find_doc(v); });  // (previews closed since)
-        if (e.views.empty()) forget(b);
-        else read(b);
+        if (e.views.empty()) forget(k);
+        else read(k);
     }
 }
 
-void NoteResultsFeature::read(const std::string& block) {
-    Entry& e = entries_[block];
+void NoteResultsFeature::read(const std::string& key) {
+    Entry& e = entries_[key];
     if (e.reading) return void(e.again = true);
     e.reading = true, e.again = false;
     ++under_way_;
-    tasks_.job([this, block, notes = folder()](std::stop_token stop) -> std::function<void()> {
+    tasks_.job([this, key, block = e.block, notes = e.home](std::stop_token stop) -> std::function<void()> {
         auto now = std::make_shared<const NoteResultShown>(note_result_get(block, notes, true, stop));
-        return [this, block, now, paths = note_result_watched(block, notes)] {
+        return [this, key, now, paths = note_result_watched(block, notes)] {
             --under_way_;
-            const auto it = entries_.find(block);
+            const auto it = entries_.find(key);
             if (it == entries_.end()) return;
             Entry& got = it->second;
             got.reading = false;
             const bool first = got.watched.empty();
-            watch(block, paths);
+            watch(key, paths);
             if (std::string said = note_result_markdown(*now, 0) + now->picture; !got.now || said != got.said) {
                 got.now = now, got.said = std::move(said), got.gen = ++gens_;
                 Known all;
-                for (const auto& [b, x] : entries_)
-                    if (x.now) all.emplace(b, x.now);
+                for (const auto& [k, x] : entries_)
+                    if (x.now) all.emplace(k, x.now);
                 known_ = std::make_shared<const Known>(std::move(all));
                 status_.redraw();
             }
-            if (got.again || first) read(block);  // (first: it may have changed before it was watched)
+            if (got.again || first) read(key);  // (first: it may have changed before it was watched)
         };
     });
 }
@@ -277,7 +289,7 @@ void NoteResultsFeature::freeze_here() {
     const std::optional<std::string> block = d && in_note() ? note_result_at(d->ed.buf.text(0, d->ed.buf.size()), line) : std::nullopt;
     if (!block) return status_.notify("Put the cursor in a note's ```result block first", 1);
     ++under_way_;
-    tasks_.job([this, block = *block, line, doc = d->id, notes = folder()](std::stop_token) -> std::function<void()> {
+    tasks_.job([this, block = *block, line, doc = d->id, notes = home_of(full_path(d->ed.path))](std::stop_token) -> std::function<void()> {
         return [this, block, line, doc, runs = note_result_runs(block, notes)] {
             --under_way_;
             if (runs.empty()) return status_.notify("There is no run of it here to freeze it at", 1);

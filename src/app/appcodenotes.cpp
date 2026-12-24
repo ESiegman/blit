@@ -17,6 +17,7 @@
 #include "mainqueue.hpp"
 #include "notelinks.hpp"
 #include "notesdb.hpp"
+#include "notesall.hpp"
 #include "notesindex.hpp"
 #include "remote.hpp"
 #include "strutil.hpp"
@@ -27,7 +28,6 @@ namespace {
 
 constexpr u64 kTextMost = 4u << 20;  // (a larger file has no signs: it is read again at each edit)
 
-std::string shown(const std::string& path) { return note_file(path) ? path.substr(0, path.size() - 3) : path; }
 std::string whole(const std::string& path) { return is_remote(path) ? path : full_path(path); }
 
 bool code_text(const Doc& d) { return d.title.empty() && !d.ed.path.empty() && !d.loading && d.has_own_text() && !d.hex && !note_file(d.ed.path); }
@@ -36,7 +36,7 @@ bool code_text(const Doc& d) { return d.title.empty() && !d.ed.path.empty() && !
 
 CodeNotesFeature::CodeNotesFeature(NotesFeature& notes, NoteLinksFeature& links, BufferAccess& docs, Status& status, TaskRunner& tasks, InputAccess& input, LspAccess& code)
     : notes_(notes), links_(links), docs_(docs), status_(status), tasks_(tasks), input_(input), code_(code) {
-    links_.on_code = [this](const CodeNotePlace& to, bool peek) { go_code(to, peek); };
+    links_.on_code = [this](const CodeNotePlace& to, bool peek, const std::string& from) { go_code(to, peek, from); };
 }
 CodeNotesFeature::~CodeNotesFeature() { links_.on_code = {}; }
 
@@ -85,8 +85,8 @@ void CodeNotesFeature::leave_link(const Going& g, const std::string& file, const
         // (The cursor on the link, or where it was.)
         left = docs_.front_changes({*e}, {g.move ? e->at + e->with.find(mark) : d->ed.cursor()});
     }
-    if (!left) return status_.notify("The comment is in the note " + shown(file) + ", but the code has changed since: " + mark + " in a comment there links to it", 1);
-    status_.notify((g.move ? "Moved to the note " : "Copied to the note ") + shown(file));
+    if (!left) return status_.notify("The comment is in the note " + notes_.folders().shown(file) + ", but the code has changed since: " + mark + " in a comment there links to it", 1);
+    status_.notify((g.move ? "Moved to the note " : "Copied to the note ") + notes_.folders().shown(file));
 }
 
 // ---------------------------------------------------------------- followed
@@ -124,7 +124,7 @@ void CodeNotesFeature::go_note(const CodeNoteMark& mark, bool peek) {
         main.post([this, mark, peek, main] {
             NotesIndex* now = notes_.index();
             if (!now) return void(under_way_ -= under_way_ ? 1 : 0);
-            now->look_up([this, mark, peek, main, folder = now->folder()](NotesDb* db) {
+            now->look_up([this, mark, peek, main, folders = now->folders()](NotesAll* db) {
                 At at;
                 std::string named;  // (the note of the name in the link, where no note has the id)
                 if (db) {
@@ -133,15 +133,15 @@ void CodeNotesFeature::go_note(const CodeNoteMark& mark, bool peek) {
                     });
                     NoteLink l;
                     l.target = mark.name, l.wiki = true;
-                    const NoteNames names(db->notes(), folder);
+                    const NoteNames names(db->notes(), folders.all_linked());  // (code is in none of them: it may name any)
                     if (const i32 i = mark.name.empty() ? -1 : names.find(l, {}); i >= 0) named = names.notes()[static_cast<u32>(i)].path;
                 }
-                main.post([this, mark, peek, folder, at, named] {
+                main.post([this, mark, peek, folders, at, named] {
                     if (under_way_) --under_way_;
-                    if (!at.note.empty()) return show(folder + "/" + at.note, at.line, peek);
+                    if (!at.note.empty()) return show(folders.whole(at.note), at.line, peek);
                     if (named.empty()) return status_.notify("No note has this comment" + (mark.name.empty() ? std::string() : ", and there is no note \"" + mark.name + "\""), 1);
-                    show(folder + "/" + named, 0, peek);
-                    status_.notify("The note " + shown(named) + " has no link to this comment now", 1);
+                    show(folders.whole(named), 0, peek);
+                    status_.notify("The note " + folders.shown(named) + " has no link to this comment now", 1);
                 });
             });
         });
@@ -149,12 +149,19 @@ void CodeNotesFeature::go_note(const CodeNoteMark& mark, bool peek) {
 }
 
 // From a note: the line that has the id, wherever it is now.
-void CodeNotesFeature::go_code(const CodeNotePlace& to, bool peek) {
+// (`from`: that note's file. One of a folder that may not run anything has
+// nothing looked for: that runs git there, on another machine it may be.)
+void CodeNotesFeature::go_code(const CodeNotePlace& to, bool peek, const std::string& from) {
     const std::string path = whole(to.path);
     for (Doc* d : docs_.open_docs())  // (as it is here, saved or not)
         if (code_text(*d) && whole(d->ed.path) == path)
             for (const CodeNoteMark& m : code_note_marks(d->ed.buf.text(0, d->ed.buf.size())))
                 if (m.id == to.id) return show(path, m.line, peek);
+    if (std::string why; !notes_.may_run(from, &why)) {
+        if (!is_remote(path) && fs_kind(path) != 1) return status_.notify("There is no file " + path + " now", 1);
+        show(path, to.line, peek);
+        return status_.notify("This is the line the comment was on: it was not looked for. " + why, 1);
+    }
     std::string host, there = path;
     if (is_remote(path)) (void)split_remote(path, &host, &there);
     ++under_way_;
@@ -183,7 +190,7 @@ void CodeNotesFeature::ask_known() {
     asked_ = true;
     known_at_ = notes_.changes();
     ++under_way_;
-    ix->look_up([this, main = tasks_.main_queue().handle()](NotesDb* db) {
+    ix->look_up([this, main = tasks_.main_queue().handle()](NotesAll* db) {
         std::map<std::string, At> found;
         if (db) db->code_links([&](const std::string& note, u32 line, const CodeNotePlace& p) { found.try_emplace(p.id, At{note, line}); });
         main.post([this, found = std::move(found)]() mutable {
@@ -233,7 +240,7 @@ std::string CodeNotesFeature::dump() {
     if (it != seen_.end())
         for (const CodeNoteMark& m : it->second.marks) {
             const auto k = known_.find(m.id);
-            out += (out.empty() ? "" : " | ") + std::to_string(m.line + 1) + " " + m.name + " " + (k == known_.end() ? std::string("no note") : shown(k->second.note) + ":" + std::to_string(k->second.line + 1));
+            out += (out.empty() ? "" : " | ") + std::to_string(m.line + 1) + " " + m.name + " " + (k == known_.end() ? std::string("no note") : notes_.folders().shown(k->second.note) + ":" + std::to_string(k->second.line + 1));
         }
     return out.empty() ? "none" : out;
 }

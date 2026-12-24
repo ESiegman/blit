@@ -19,7 +19,7 @@
 #include "findbox.hpp"
 #include "keymods.hpp"
 #include "mainqueue.hpp"
-#include "notesdb.hpp"
+#include "notesall.hpp"
 #include "notesindex.hpp"
 #include "remote.hpp"
 
@@ -31,18 +31,18 @@ constexpr size_t kMostOfEach = 200, kMostRows = 500;
 constexpr const char* kPrompt = "Documentation";
 
 // A note's lines found, as answers.
-std::vector<DocHit> note_hits(const std::vector<NoteHit>& hits, const std::string& folder, const DocWords& words) {
+std::vector<DocHit> note_hits(const std::vector<NoteHit>& hits, const NoteFolders& folders, const DocWords& words) {
     std::vector<DocHit> out;
     for (const NoteHit& n : hits) {
         DocHit h;
         h.from = DocSource::kNotes;
         const bool heading = n.text.starts_with('#');
         h.score = words.empty() ? 0 : n.text.empty() ? kDocNamed : heading ? kDocHeading : kDocText;
-        h.title = n.path.ends_with(".md") ? n.path.substr(0, n.path.size() - 3) : n.path;
+        h.title = folders.size() > 1 ? folders.shown(n.path) : n.path.ends_with(".md") ? n.path.substr(0, n.path.size() - 3) : n.path;
         if (!n.text.empty()) h.title += ":" + std::to_string(n.line + 1);
         h.about = heading ? n.text.substr(std::min(n.text.find_first_not_of("# "), n.text.size())) : n.text;
         h.where = "note";
-        h.path = folder + "/" + n.path;
+        h.path = folders.whole(n.path);
         h.line = n.line;
         h.col = n.col;
         out.push_back(std::move(h));
@@ -71,7 +71,7 @@ void DocSearchFeature::search() {
     const auto box = std::make_shared<Box>();
     if (const Doc* d = docs_.front_doc()) box->lang = docs_.doc_language(*d);
     said_.clear();
-    sources(box);
+    sources();
     status_.find_live_rows(
         kPrompt,
         [this, box](const std::string& typed) {
@@ -107,7 +107,7 @@ void DocSearchFeature::search() {
         if (!without_[i]) look(box, static_cast<DocSource>(i));
 }
 
-void DocSearchFeature::sources(const std::shared_ptr<Box>& box) {
+void DocSearchFeature::sources() {
     const auto give = [&](DocSource s, std::shared_ptr<DocFinder> f) {
         Source& x = sources_[at(s)];
         x.finder = std::move(f);
@@ -134,7 +134,6 @@ void DocSearchFeature::sources(const std::shared_ptr<Box>& box) {
     }
     if (!project_) give(DocSource::kProject, project_ = std::make_shared<DocProjectFinder>());
     NotesIndex* const notes = without(DocSource::kNotes) ? nullptr : notes_.index_there();
-    box->notes_folder = notes ? notes->folder() : std::string();
     const Config& c = workspace_.config();
     DocProjectFinder::Where at;
     at.root = root ? *root : std::string();
@@ -143,8 +142,9 @@ void DocSearchFeature::sources(const std::shared_ptr<Box>& box) {
     at.files.hidden = false;
     if (!is_remote(at.root)) at.files.also = workspace_.extra_folders();
     at.vendor = c.vendor_globs;
-    at.without = box->notes_folder;
-    if (!at.without.empty() && at.root == at.without) at.root.clear();  // (the Notes window's folder: its files are the notes)
+    if (notes)
+        for (const NoteFolder& f : notes->folders().all()) at.without.push_back(f.path);
+    if (std::ranges::find(at.without, at.root) != at.without.end()) at.root.clear();  // (the Notes window's folder: its files are the notes)
     project_->set(std::move(at));
 }
 
@@ -154,7 +154,6 @@ void DocSearchFeature::look(const std::shared_ptr<Box>& box, DocSource s) {
     if (s == DocSource::kNotes) {
         NotesIndex* const ix = notes_.index_there();
         if (!ix) return;
-        box->notes_folder = ix->folder();
         if (ix->busy())  // (still being read: asked again once it has been)
             ix->read([this, weak = std::weak_ptr<Box>(box), main = tasks_.main_queue().handle()] {
                 main.post([this, weak] {
@@ -199,10 +198,10 @@ void DocSearchFeature::ask_one(const std::shared_ptr<Box>& box, DocSource s) {
     if (s == DocSource::kNotes) {
         NotesIndex* const ix = notes_.index_there();
         if (!ix) return answer(true, {});
-        ix->ask([answer, question, folder = ix->folder()](NotesDb* db) {
+        ix->ask([answer, question, folders = ix->folders()](NotesAll* db) {
             std::vector<NoteHit> hits;
             if (db) db->find(notes_query(question.typed), question.most, &hits);
-            answer(true, note_hits(hits, folder, question.words));
+            answer(true, note_hits(hits, folders, question.words));
         });
         return;
     }

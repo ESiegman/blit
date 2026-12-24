@@ -14,6 +14,7 @@
 #include <vector>
 
 #include "common.hpp"
+#include "notefolders.hpp"
 #include "notesdb.hpp"
 
 namespace blit {
@@ -34,7 +35,7 @@ struct NotePlaceName {
 struct NotePlace {
     std::string path;                  // the file, whole ("" none)
     std::string rel;                   // and from its project's folder ("" outside one)
-    std::string note;                  // a note's: from the notes folder ("" any other file)
+    std::string note;                  // a note's place ("" any other file)
     std::vector<NotePlaceName> names;  // the innermost first
     std::string within;                // the innermost definition the cursor is in ("" none)
     u32 line = 0;                      // the cursor's line, and the lines of that definition
@@ -93,7 +94,7 @@ struct NoteHereHit {
     NoteHit at;
 };
 struct NoteHere {
-    std::string path;  // from the notes folder
+    std::string path;  // its place (notefolders.hpp)
     i64 modified = 0;
     std::vector<NoteHereHit> hits;  // the strongest first
 };
@@ -114,12 +115,12 @@ struct NoteHereRow {
     std::string text, count;  // what it says; and, quieter, at its end
 };
 inline constexpr const char* kNotesHidden = "hidden";  // (its section's key: in `folded` it is open, any other shut)
-std::vector<NoteHereRow> note_here_rows(const std::vector<NoteHere>& notes, const NotePlace& place, const NoteHidden& hidden, const std::set<std::string>& folded);
+std::vector<NoteHereRow> note_here_rows(const std::vector<NoteHere>& notes, const NotePlace& place, const NoteHidden& hidden, const std::set<std::string>& folded, const NoteFolders& folders = {});
 
 // The notes hidden, in blit's own database, by notes folder.
-NoteHidden notes_hidden_read(StateDb& db, const std::string& folder);
-bool notes_hidden_set(StateDb& db, const std::string& folder, const std::string& note, const std::string& file, bool hide);
+NoteHidden notes_hidden_read(StateDb& db, const NoteFolders& folders);
+bool notes_hidden_set(StateDb& db, const NoteFolders& folders, const std::string& note, const std::string& file, bool hide);
 // A file or a folder renamed, as whole paths: a note's or a file's row goes with it.
-bool notes_hidden_moved(StateDb& db, const std::string& folder, const std::string& from, const std::string& to);
+bool notes_hidden_moved(StateDb& db, const NoteFolders& folders, const std::string& from, const std::string& to);
 
 }  // namespace blit

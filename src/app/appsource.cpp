@@ -33,6 +33,7 @@
 #include "appcmake.hpp"
 #include "appspell.hpp"
 #include "appnotebook.hpp"
+#include "appnotes.hpp"
 #include "apppytools.hpp"
 #include "appupdate.hpp"
 #include "apppython.hpp"
@@ -106,8 +107,10 @@ bool App::format_with_program() {
 }
 
 // The program for the document's language and how it is run (false: it
-// has none), its text on its input: on its machine, from its folder.
+// has none, or is in a folder of notes that may not run anything), its text
+// on its input: on its machine, from its folder.
 bool App::format_program_spec(const Doc& d, EngineSpec* spec, const LspCell* cell) {
+    if (!d.ed.path.empty() && !notes().may_run(full_path(d.ed.path))) return false;
     const std::string lang = cell ? cell->language : file_language();
     const auto it = cfg_.format_programs.find(lang);
     // (VHDL with none set: VSG's fixes where it is installed here, on a copy
