@@ -1,6 +1,6 @@
 # GPUs: GPU code from every vendor, ROCm and Triton
 
-Each kernel's GPU code beside its source, AMD's, NVIDIA's, Metal's and SPIR-V, with the registers and memory it takes. For HIP and ROCm: occupancy, the project's GPUs, traces across processes and ranks, rocprof-compute's analysis, and memory access checks with Omniprobe. NVIDIA's Nsight Systems and Nsight Compute reports and a cluster's OTF2 traces open too. CUDA programs are debugged with cuda-gdb and checked with compute-sanitizer.
+Each kernel's GPU code beside its source, AMD's, NVIDIA's, Metal's and SPIR-V, with the registers and memory it takes. For HIP and ROCm: occupancy, the project's GPUs, traces across processes and ranks, rocprof-compute's analysis, memory access checks with Omniprobe. NVIDIA's Nsight Systems and Nsight Compute reports and a cluster's OTF2 traces open too. CUDA programs are debugged with cuda-gdb and checked with compute-sanitizer. Omniprobe, and races between the CPU and the GPU found.
 
 **Out of the box**, with ROCm installed: clangd reads host and device
 code, a HIP project builds from the Build tab, F5 debugs with rocgdb, and
@@ -409,12 +409,81 @@ reads a JSON report written before. Omniprobe's device code knows AMD's
 data-center GPUs (gfx90a, gfx942: an MI200 or MI300), not the Radeon ones,
 and needs a ROCm it supports (7.2 ran it; 10.1 instrumented no kernel).
 
+### Races between the CPU and the GPU
+
+A launch or an asynchronous copy returns at once. A program that then
+reads the result, or changes the input for the next step, without waiting
+is right only as long as the GPU happens to be fast enough. "Find races
+between the CPU and the GPU" (`\dgC`) finds those places in a HIP or CUDA
+program: two accesses to memory the two share, one of them a write, with
+nothing that makes the later wait for the earlier. The order they came in
+on this run does not matter, so a race is found though the run went well.
+
+The program is the Debug tab's (F5's), with its arguments, or the one the
+build made. It is built again in a folder of its own, so your own build
+stays as it is:
+
+- A **CMake** project is configured once more with the options of the
+  build folder it is in, and built there.
+- For **anything else** (a Makefile, one line of hipcc or nvcc), blit asks
+  for the command that builds it and runs that in a copy of the folder.
+  Give one that builds from the start (`make -B`) and that finds its
+  compilers on the PATH, as blit puts its own steps in front of them there.
+
+It then runs in a terminal tab, on the project's machine if the project is
+on another one. Each race is a problem in the Problems tab, under *Races
+between the CPU and the GPU*, at the line that should have waited. Under it
+are the other place (where the kernel was launched, and the line in the
+kernel that reads or writes) and where the memory was made. The message
+names the wait that is missing, by what the two are:
+
+| The two | The wait |
+|---|---|
+| A kernel, copy or fill, then the CPU | `hipStreamSynchronize` with that stream, or `hipDeviceSynchronize` for the default one; `hipEventSynchronize` where an event was recorded after it already; for a copy, also the copy that waits (`hipMemcpy`) |
+| Work on one stream, then on another | An event recorded on the first (`hipEventRecord`), and `hipStreamWaitEvent` on the second |
+| A thread that waits, and another that reads | Something between the two threads: a join, a condition variable, an atomic stored with release and loaded with acquire |
+| The CPU, then a kernel another thread launches | The same, before the launch |
+
+CUDA's names are given for a CUDA program. A page opens with each race's
+two accesses, the calls that led to them, and how much the run did; "Show
+the races between the CPU and the GPU" (`\dgV`) opens it again.
+
+Two checkers can look, and "Find races between the CPU and the GPU with…"
+(`\dgW`) chooses:
+
+- **blit's recorder** (the first command's) needs nothing installed but the
+  compilers the project uses, with their ThreadSanitizer (GCC's libtsan,
+  Clang's compiler-rt), on Linux. The CPU's code is compiled with
+  ThreadSanitizer, and a file blit links in tells it what the GPU is given,
+  each stream as a thread of its own. What a kernel reads and writes is read
+  from the compiler's text for the GPU (LLVM IR from hipcc and Clang, PTX
+  from nvcc). It counts from the pointer a kernel is given to the end of
+  that buffer, so a program where the CPU works on one half of a buffer
+  while a kernel works on the other is listed too. Where a kernel's code
+  cannot be read, its arguments' types say (a `const` pointer is read,
+  another is read and written), and the race is a warning.
+- **[Scabbard](https://github.com/LLNL/Scabbard)**, LLNL's, sees each
+  address a kernel uses, in HIP programs on AMD GPUs. It needs ROCm 6.1.2 or
+  later and a project that builds with `-fgpu-rdc`. blit looks for it in
+  `blit.opt.gpu.scabbard_path` (the folder with `libinstr.so`), then
+  `$SCABBARD_PATH`, then ROCm's own `scabbard` folder.
+
+Only what the run did is checked, so run the part of the program you have
+doubts about. After a race is found on some bytes, later ones on the same
+bytes are not, so check again after a fix. Graphs (`hipGraphLaunch`) are
+not followed, and the page says so where a program uses one. "Open a report
+of races between the CPU and the GPU…" (`\dgE`) reads the report of a run
+made elsewhere: `races.jsonl` from the run's folder, or what Scabbard wrote.
+Races between the threads of one kernel are another matter: these commands
+do not look inside a kernel.
+
 `\dg` in the command menu has these: `R` ROCm, `a` the architectures,
 `p` clangd's view, `g` the GPUs, and `o` the occupancy calculator, `s`
 the architectures' figures, `i` a program's code, `n` its other form,
 `c` and `k` the ISA compared, `H` hipify
 shown first, `F` a [graphics capture](#graphics-captures), `L` the porting lint, `e` memory errors and races, `M` Omniprobe's memory accesses (`O`
-opens a report), `S` a sweep, `l` a value in each lane.
+opens a report), `C` races between the CPU and the GPU (`W` with a
+checker you choose, `V` those found, `E` a report opened), `S` a sweep, `l` a value in each lane.
 
 ## GPU traces across processes, and GPU memory
 

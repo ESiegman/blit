@@ -85,6 +85,7 @@
 #include "apppyconsole.hpp"
 #include "appcallorder.hpp"
 #include "appgpucheck.hpp"
+#include "appgpurace.hpp"
 #include "appomniprobe.hpp"
 #include "appcmdbench.hpp"
 #include "appcounters.hpp"
@@ -2519,6 +2520,7 @@ struct App::Features {
     CountersFeature counters{core, core, core, core, core, core, profiling, speed};
     OmniprobeFeature omniprobe{core, core, core, core};
     GpuCheckFeature gpu_check{core, core, core, core};
+    GpuRaceFeature gpu_races{core, core, core, core, core};
     CallOrderFeature call_order{core, core, core, core, core};
     PyConsoleFeature py_vars{core, core, core, core, core, core, core};
     SlxFeature slx{core, core, core, core, core, core};
@@ -2792,6 +2794,7 @@ CozFeature& App::coz() { return features().coz; }
 CountersFeature& App::counters() { return features().counters; }
 OmniprobeFeature& App::omniprobe() { return features().omniprobe; }
 GpuCheckFeature& App::gpu_check() { return features().gpu_check; }
+GpuRaceFeature& App::gpu_races() { return features().gpu_races; }
 CallOrderFeature& App::call_order() { return features().call_order; }
 PyConsoleFeature& App::py_vars() { return features().py_vars; }
 SlxFeature& App::slx() { return features().slx; }

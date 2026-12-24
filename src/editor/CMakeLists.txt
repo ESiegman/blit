@@ -490,6 +490,9 @@ target_sources(blit PRIVATE
   notetemplate.cpp
   notify.cpp
   omniprobe.cpp
+  gpurace.cpp
+  gpuracerun.cpp
+  gpuracescab.cpp
   packs.cpp
   patchedit.cpp
   patchfiles.cpp

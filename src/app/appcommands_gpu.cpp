@@ -13,6 +13,7 @@
 #include "appgpu.hpp"
 #include "appgpucheck.hpp"
 #include "appgraphics.hpp"
+#include "appgpurace.hpp"
 #include "appomniprobe.hpp"
 #include "appshader.hpp"
 #include "appslurm.hpp"
@@ -38,6 +39,10 @@ BLIT_COMMANDS(Gpu, 2600) {
     cmds.own("Check the GPU kernels' memory accesses (Omniprobe)\xE2\x80\xA6", {}, [this] { omniprobe().check(); }).needs |= kNeedGpu;
     cmds.own("Check a GPU program for memory errors and races\xE2\x80\xA6", {}, [this] { gpu_check().check(); }).needs |= kNeedGpu;
     cmds.own("Open an Omniprobe report of the GPU's memory accesses\xE2\x80\xA6", {}, [this] { omniprobe().open_pick(); }).needs |= kNeedGpu;
+    cmds.own("Find races between the CPU and the GPU", {}, [this] { gpu_races().find(false); }).needs |= kNeedGpu;
+    cmds.own("Find races between the CPU and the GPU with\xE2\x80\xA6", {}, [this] { gpu_races().find(true); }).needs |= kNeedGpu;
+    cmds.own("Show the races between the CPU and the GPU", {}, [this] { gpu_races().show(); }).needs |= kNeedGpu;
+    cmds.own("Open a report of races between the CPU and the GPU\xE2\x80\xA6", {}, [this] { gpu_races().open_pick(); }).needs |= kNeedGpu;
     cmds.own("Sweep a command over parameters\xE2\x80\xA6", {}, [this] { assembly().sweep_ask(); });
     cmds.own("Sweep a GPU kernel over parameters\xE2\x80\xA6", {}, [this] { assembly().sweep_ask(true); }).needs |= kNeedGpu;
     cmds.own("Stop the sweep", {}, [this] { assembly().sweep_stop(); });
