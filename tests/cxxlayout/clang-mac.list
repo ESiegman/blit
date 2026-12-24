@@ -1,0 +1,343 @@
+
+clang-mac.o: file format mach-o arm64
+
+Disassembly of section __TEXT,__text:
+
+0000000000000000 <ltmp0>:
+       0:      	stp	x20, x19, [sp, #-0x20]!
+       4:      	stp	x29, x30, [sp, #0x10]
+       8:      	add	x29, sp, #0x10
+       c:      	mov	x19, x0
+      10:      	mov	w0, #0x78               ; =120
+      14:      	bl	0x14 <ltmp0+0x14>
+      18:      	adrp	x8, 0x0 <ltmp0>
+      1c:      	add	x8, x8, #0x0
+      20:      	adrp	x9, 0x0 <ltmp0>
+      24:      	add	x9, x9, #0x0
+      28:      	stp	x8, x9, [x0]
+      2c:      	mov	w8, #0x2                ; =2
+      30:      	str	w8, [x0, #0x30]
+      34:      	str	x19, [x0, #0x20]
+      38:      	str	wzr, [x0, #0x10]
+      3c:      	strb	wzr, [x0, #0x74]
+      40:      	ldp	x29, x30, [sp, #0x10]
+      44:      	ldp	x20, x19, [sp], #0x20
+      48:      	ret
+
+000000000000004c <__Z4oncei>:
+      4c:      	stp	x20, x19, [sp, #-0x20]!
+      50:      	stp	x29, x30, [sp, #0x10]
+      54:      	add	x29, sp, #0x10
+      58:      	mov	x19, x0
+      5c:      	mov	w0, #0x30               ; =48
+      60:      	bl	0x60 <__Z4oncei+0x14>
+      64:      	adrp	x8, 0x0 <ltmp0>
+      68:      	add	x8, x8, #0x0
+      6c:      	adrp	x9, 0x0 <ltmp0>
+      70:      	add	x9, x9, #0x0
+      74:      	stp	x8, x9, [x0]
+      78:      	stp	w19, w19, [x0, #0x10]
+      7c:      	strb	wzr, [x0, #0x28]
+      80:      	ldp	x29, x30, [sp, #0x10]
+      84:      	ldp	x20, x19, [sp], #0x20
+      88:      	ret
+
+000000000000008c <___clang_call_terminate>:
+      8c:      	stp	x29, x30, [sp, #-0x10]!
+      90:      	mov	x29, sp
+      94:      	bl	0x94 <___clang_call_terminate+0x8>
+      98:      	bl	0x98 <___clang_call_terminate+0xc>
+
+000000000000009c <__ZN2ui3Dot4saveEv>:
+      9c:      	ret
+
+00000000000000a0 <__ZTv0_n24_N2ui3Dot4saveEv>:
+      a0:      	ret
+
+00000000000000a4 <__Z5plaini>:
+      a4:      	add	w0, w0, w0, lsl #1
+      a8:      	ret
+
+00000000000000ac <__Z6lockedi>:
+      ac:      	sub	sp, sp, #0x30
+      b0:      	stp	x20, x19, [sp, #0x10]
+      b4:      	stp	x29, x30, [sp, #0x20]
+      b8:      	add	x29, sp, #0x20
+      bc:      	mov	x19, x0
+      c0:      	add	x0, sp, #0xf
+      c4:      	bl	0xc4 <__Z6lockedi+0x18>
+      c8:      	mov	x0, x19
+      cc:      	bl	0xcc <__Z6lockedi+0x20>
+      d0:      	mov	x19, x0
+      d4:      	add	x0, sp, #0xf
+      d8:      	bl	0xd8 <__Z6lockedi+0x2c>
+      dc:      	mov	x0, x19
+      e0:      	ldp	x29, x30, [sp, #0x20]
+      e4:      	ldp	x20, x19, [sp, #0x10]
+      e8:      	add	sp, sp, #0x30
+      ec:      	ret
+      f0:      	mov	x19, x0
+      f4:      	add	x0, sp, #0xf
+      f8:      	bl	0xf8 <__Z6lockedi+0x4c>
+      fc:      	mov	x0, x19
+     100:      	bl	0x100 <__Z6lockedi+0x54>
+
+0000000000000104 <__Z6caughti>:
+     104:      	sub	sp, sp, #0x30
+     108:      	stp	x20, x19, [sp, #0x10]
+     10c:      	stp	x29, x30, [sp, #0x20]
+     110:      	add	x29, sp, #0x20
+     114:      	mov	x19, x0
+     118:      	add	x0, sp, #0xf
+     11c:      	bl	0x11c <__Z6caughti+0x18>
+     120:      	mov	x0, x19
+     124:      	bl	0x124 <__Z6caughti+0x20>
+     128:      	mov	x19, x0
+     12c:      	add	x0, sp, #0xf
+     130:      	bl	0x130 <__Z6caughti+0x2c>
+     134:      	mov	x0, x19
+     138:      	ldp	x29, x30, [sp, #0x20]
+     13c:      	ldp	x20, x19, [sp, #0x10]
+     140:      	add	sp, sp, #0x30
+     144:      	ret
+     148:      	mov	x19, x1
+     14c:      	mov	x20, x0
+     150:      	add	x0, sp, #0xf
+     154:      	bl	0x154 <__Z6caughti+0x50>
+     158:      	b	0x164 <__Z6caughti+0x60>
+     15c:      	mov	x19, x1
+     160:      	mov	x20, x0
+     164:      	mov	x0, x20
+     168:      	bl	0x168 <__Z6caughti+0x64>
+     16c:      	cmp	w19, #0x2
+     170:      	b.ne	0x190 <__Z6caughti+0x8c>
+     174:      	mov	x20, x0
+     178:      	adrp	x0, 0x0 <ltmp0>
+     17c:      	add	x0, x0, #0x0
+     180:      	bl	0x180 <__Z6caughti+0x7c>
+     184:      	ldr	w19, [x20]
+     188:      	bl	0x188 <__Z6caughti+0x84>
+     18c:      	b	0x134 <__Z6caughti+0x30>
+     190:      	adrp	x0, 0x0 <ltmp0>
+     194:      	add	x0, x0, #0x0
+     198:      	bl	0x198 <__Z6caughti+0x94>
+     19c:      	bl	0x19c <__Z6caughti+0x98>
+     1a0:      	brk	#0x1
+     1a4:      	mov	x19, x0
+     1a8:      	bl	0x1a8 <__Z6caughti+0xa4>
+     1ac:      	mov	x0, x19
+     1b0:      	bl	0x1b0 <__Z6caughti+0xac>
+     1b4:      	bl	0x1b4 <__Z6caughti+0xb0>
+
+00000000000001b8 <__Z5checki>:
+     1b8:      	tbnz	w0, #0x1f, 0x1c0 <__Z5checki+0x8>
+     1bc:      	ret
+     1c0:      	stp	x20, x19, [sp, #-0x20]!
+     1c4:      	stp	x29, x30, [sp, #0x10]
+     1c8:      	add	x29, sp, #0x10
+     1cc:      	mov	x19, x0
+     1d0:      	mov	w0, #0x4                ; =4
+     1d4:      	bl	0x1d4 <__Z5checki+0x1c>
+     1d8:      	str	w19, [x0]
+     1dc:      	adrp	x1, 0x0 <ltmp0>
+     1e0:      	add	x1, x1, #0x0
+     1e4:      	mov	x2, #0x0                ; =0
+     1e8:      	bl	0x1e8 <__Z5checki+0x30>
+
+00000000000001ec <__Z5quieti>:
+     1ec:      	stp	x29, x30, [sp, #-0x10]!
+     1f0:      	mov	x29, sp
+     1f4:      	bl	0x1f4 <__Z5quieti+0x8>
+     1f8:      	add	w0, w0, #0x1
+     1fc:      	ldp	x29, x30, [sp], #0x10
+     200:      	ret
+     204:      	bl	0x204 <__Z5quieti+0x18>
+
+0000000000000208 <__ZN2ui4BaseD1Ev>:
+     208:      	ret
+
+000000000000020c <__ZN2ui4BaseD0Ev>:
+     20c:      	mov	w1, #0x20               ; =32
+     210:      	b	0x210 <__ZN2ui4BaseD0Ev+0x4>
+
+0000000000000214 <__ZTv0_n32_N2ui4BaseD1Ev>:
+     214:      	ret
+
+0000000000000218 <__ZTv0_n32_N2ui4BaseD0Ev>:
+     218:      	ldr	x8, [x0]
+     21c:      	ldur	x8, [x8, #-0x20]
+     220:      	add	x0, x0, x8
+     224:      	mov	w1, #0x20               ; =32
+     228:      	b	0x228 <__ZTv0_n32_N2ui4BaseD0Ev+0x10>
+
+000000000000022c <__ZN2ui3DotD1Ev>:
+     22c:      	stp	x20, x19, [sp, #-0x20]!
+     230:      	stp	x29, x30, [sp, #0x10]
+     234:      	add	x29, sp, #0x10
+     238:      	mov	x19, x0
+     23c:      	add	x0, x0, #0x10
+     240:      	bl	0x240 <__ZN2ui3DotD1Ev+0x14>
+     244:      	mov	x0, x19
+     248:      	ldp	x29, x30, [sp, #0x10]
+     24c:      	ldp	x20, x19, [sp], #0x20
+     250:      	ret
+
+0000000000000254 <__ZN2ui3DotD0Ev>:
+     254:      	stp	x20, x19, [sp, #-0x20]!
+     258:      	stp	x29, x30, [sp, #0x10]
+     25c:      	add	x29, sp, #0x10
+     260:      	mov	x19, x0
+     264:      	add	x0, x0, #0x10
+     268:      	bl	0x268 <__ZN2ui3DotD0Ev+0x14>
+     26c:      	mov	x0, x19
+     270:      	mov	w1, #0x30               ; =48
+     274:      	ldp	x29, x30, [sp, #0x10]
+     278:      	ldp	x20, x19, [sp], #0x20
+     27c:      	b	0x27c <__ZN2ui3DotD0Ev+0x28>
+
+0000000000000280 <__ZNK2ui3Dot4areaEv>:
+     280:      	movi.2d	v0, #0000000000000000
+     284:      	ret
+
+0000000000000288 <__ZThn16_N2ui3DotD1Ev>:
+     288:      	b	0x288 <__ZThn16_N2ui3DotD1Ev>
+
+000000000000028c <__ZThn16_N2ui3DotD0Ev>:
+     28c:      	stp	x20, x19, [sp, #-0x20]!
+     290:      	stp	x29, x30, [sp, #0x10]
+     294:      	add	x29, sp, #0x10
+     298:      	sub	x19, x0, #0x10
+     29c:      	bl	0x29c <__ZThn16_N2ui3DotD0Ev+0x10>
+     2a0:      	mov	x0, x19
+     2a4:      	mov	w1, #0x30               ; =48
+     2a8:      	ldp	x29, x30, [sp, #0x10]
+     2ac:      	ldp	x20, x19, [sp], #0x20
+     2b0:      	b	0x2b0 <__ZThn16_N2ui3DotD0Ev+0x24>
+
+00000000000002b4 <__ZThn16_NK2ui3Dot4areaEv>:
+     2b4:      	movi.2d	v0, #0000000000000000
+     2b8:      	ret
+
+00000000000002bc <__ZNK2ui5Shape4nameEv>:
+     2bc:      	adrp	x0, 0x0 <ltmp0>
+     2c0:      	add	x0, x0, #0x0
+     2c4:      	ret
+
+00000000000002c8 <__ZTv0_n32_N2ui3DotD1Ev>:
+     2c8:      	ldr	x8, [x0]
+     2cc:      	ldur	x8, [x8, #-0x20]
+     2d0:      	add	x8, x0, x8
+     2d4:      	add	x0, x8, #0x10
+     2d8:      	b	0x2d8 <__ZTv0_n32_N2ui3DotD1Ev+0x10>
+
+00000000000002dc <__ZTv0_n32_N2ui3DotD0Ev>:
+     2dc:      	stp	x20, x19, [sp, #-0x20]!
+     2e0:      	stp	x29, x30, [sp, #0x10]
+     2e4:      	add	x29, sp, #0x10
+     2e8:      	ldr	x8, [x0]
+     2ec:      	ldur	x8, [x8, #-0x20]
+     2f0:      	add	x19, x0, x8
+     2f4:      	add	x0, x19, #0x10
+     2f8:      	bl	0x2f8 <__ZTv0_n32_N2ui3DotD0Ev+0x1c>
+     2fc:      	mov	x0, x19
+     300:      	mov	w1, #0x30               ; =48
+     304:      	ldp	x29, x30, [sp, #0x10]
+     308:      	ldp	x20, x19, [sp], #0x20
+     30c:      	b	0x30c <__ZTv0_n32_N2ui3DotD0Ev+0x30>
+
+0000000000000310 <__ZN3net6Server5serveERK4Waiti.resume>:
+     310:      	stp	x20, x19, [sp, #-0x20]!
+     314:      	stp	x29, x30, [sp, #0x10]
+     318:      	add	x29, sp, #0x10
+     31c:      	mov	x19, x0
+     320:      	add	x8, x0, #0x34
+     324:      	ldrb	w9, [x0, #0x74]
+     328:      	cmp	w9, #0x2
+     32c:      	b.eq	0x354 <__ZN3net6Server5serveERK4Waiti.resume+0x44>
+     330:      	cmp	w9, #0x1
+     334:      	b.ne	0x36c <__ZN3net6Server5serveERK4Waiti.resume+0x5c>
+     338:      	ldr	x9, [x19, #0x28]
+     33c:      	ldr	w10, [x19, #0x18]
+     340:      	ldrsb	w8, [x8, x9]
+     344:      	add	w8, w8, w10
+     348:      	str	w8, [x19, #0x10]
+     34c:      	mov	w8, #0x2                ; =2
+     350:      	b	0x3b8 <__ZN3net6Server5serveERK4Waiti.resume+0xa8>
+     354:      	ldr	x8, [x19, #0x28]
+     358:      	ldr	w9, [x19, #0x30]
+     35c:      	add	x20, x8, #0x1
+     360:      	cmp	x20, x9
+     364:      	b.ne	0x390 <__ZN3net6Server5serveERK4Waiti.resume+0x80>
+     368:      	b	0x3a8 <__ZN3net6Server5serveERK4Waiti.resume+0x98>
+     36c:      	ldr	w8, [x19, #0x30]
+     370:      	add	w8, w8, w8, lsl #1
+     374:      	mov	x0, x19
+     378:      	str	w8, [x0, #0x14]!
+     37c:      	bl	0x37c <__ZN3net6Server5serveERK4Waiti.resume+0x6c>
+     380:      	ldr	w8, [x19, #0x30]
+     384:      	cmp	w8, #0x0
+     388:      	b.le	0x3a8 <__ZN3net6Server5serveERK4Waiti.resume+0x98>
+     38c:      	mov	x20, #0x0               ; =0
+     390:      	str	x20, [x19, #0x28]
+     394:      	add	x0, x19, #0x34
+     398:      	bl	0x398 <__ZN3net6Server5serveERK4Waiti.resume+0x88>
+     39c:      	str	x20, [x19, #0x18]
+     3a0:      	mov	w8, #0x1                ; =1
+     3a4:      	b	0x3b8 <__ZN3net6Server5serveERK4Waiti.resume+0xa8>
+     3a8:      	ldr	x0, [x19, #0x20]
+     3ac:      	bl	0x3ac <__ZN3net6Server5serveERK4Waiti.resume+0x9c>
+     3b0:      	str	xzr, [x19]
+     3b4:      	mov	w8, #0x3                ; =3
+     3b8:      	strb	w8, [x19, #0x74]
+     3bc:      	ldp	x29, x30, [sp, #0x10]
+     3c0:      	ldp	x20, x19, [sp], #0x20
+     3c4:      	ret
+     3c8:      	b	0x3cc <__ZN3net6Server5serveERK4Waiti.resume+0xbc>
+     3cc:      	bl	0x3cc <__ZN3net6Server5serveERK4Waiti.resume+0xbc>
+     3d0:      	bl	0x3d0 <__ZN3net6Server5serveERK4Waiti.resume+0xc0>
+     3d4:      	b	0x3b0 <__ZN3net6Server5serveERK4Waiti.resume+0xa0>
+     3d8:      	str	xzr, [x19]
+     3dc:      	mov	w8, #0x3                ; =3
+     3e0:      	strb	w8, [x19, #0x74]
+     3e4:      	bl	0x3e4 <__ZN3net6Server5serveERK4Waiti.resume+0xd4>
+
+00000000000003e8 <__ZN3net6Server5serveERK4Waiti.destroy>:
+     3e8:      	mov	w1, #0x78               ; =120
+     3ec:      	b	0x3ec <__ZN3net6Server5serveERK4Waiti.destroy+0x4>
+
+00000000000003f0 <__Z4oncei.resume>:
+     3f0:      	stp	x20, x19, [sp, #-0x20]!
+     3f4:      	stp	x29, x30, [sp, #0x10]
+     3f8:      	add	x29, sp, #0x10
+     3fc:      	mov	x19, x0
+     400:      	ldrb	w8, [x0, #0x28]
+     404:      	cbz	w8, 0x41c <__Z4oncei.resume+0x2c>
+     408:      	add	x0, x19, #0x18
+     40c:      	bl	0x40c <__Z4oncei.resume+0x1c>
+     410:      	str	xzr, [x19]
+     414:      	mov	w8, #0x2                ; =2
+     418:      	b	0x440 <__Z4oncei.resume+0x50>
+     41c:      	ldr	s0, [x19, #0x14]
+     420:      	sshll.2d	v0, v0, #0x0
+     424:      	scvtf	d0, d0
+     428:      	str	d0, [x19, #0x18]
+     42c:      	add	x0, x19, #0x18
+     430:      	bl	0x430 <__Z4oncei.resume+0x40>
+     434:      	ldrsw	x8, [x19, #0x14]
+     438:      	str	x8, [x19, #0x20]
+     43c:      	mov	w8, #0x1                ; =1
+     440:      	strb	w8, [x19, #0x28]
+     444:      	ldp	x29, x30, [sp, #0x10]
+     448:      	ldp	x20, x19, [sp], #0x20
+     44c:      	ret
+     450:      	bl	0x450 <__Z4oncei.resume+0x60>
+     454:      	bl	0x454 <__Z4oncei.resume+0x64>
+     458:      	b	0x410 <__Z4oncei.resume+0x20>
+     45c:      	str	xzr, [x19]
+     460:      	mov	w8, #0x2                ; =2
+     464:      	strb	w8, [x19, #0x28]
+     468:      	bl	0x468 <__Z4oncei.resume+0x78>
+
+000000000000046c <__Z4oncei.destroy>:
+     46c:      	mov	w1, #0x30               ; =48
+     470:      	b	0x470 <__Z4oncei.destroy+0x4>

@@ -523,6 +523,10 @@ std::vector<Leaf> leader_tree() {
     cmd("Cd", "defines\xE2\x80\xA6", "Choose the preprocessor defines\xE2\x80\xA6");
     cmd("Ce", "expand macro", "Expand the macro here");
     cmd("Cl", "struct layout", "Show the struct's layout");
+    group("Cy", "what the compiler lays out");
+    cmd("Cyc", "coroutine's frame", "Show the coroutine's frame");
+    cmd("Cyv", "virtual tables", "Show the class's virtual tables");
+    cmd("Cye", "what exceptions add", "Show what exceptions add to each function");
     cmd("Cw", "who includes this", "Show who includes this file");
     cmd("Ct", "include tree", "Show the file's include tree");
     cmd("Ca", "add #include", "Add the missing #include");

@@ -905,7 +905,7 @@ many rows, how they are sorted and filtered, and what is being worked on.
 | Sort | `s` on a column: up, then down, then the file's order again; or click its name |
 | Filter | `f` on a column, then what to keep: `> 3`, `<= 1e-3`, `== Rome` (or `== "two words"`), `!= x`, `~ regex`, `null`, `!null`; filters add up, and `F` clears them |
 | A column's figures | `i`: its rows, empty ones, distinct values, and of numbers the least, most, mean and spread with a histogram; `i` again or Esc hides them |
-| Widths, hiding | `<` / `>` narrower and wider; `-` hides the column, `=` shows them all |
+| Widths, hiding | `<` / `>` narrower and wider; `-` hides the column, `=` shows them all. A column that is cut is given what room there is to spare, and the bottom row shows the cursor's cell whole |
 | Copy | `y` the cell, `Y` the row (tab separated), Ctrl+V then a move and `y` a block; `gy` the block (or the row) as a Markdown table |
 | Open | Enter (or two clicks) on a cell naming `path:line` goes there; on one longer than its column, its text opens in a tab of its own; `gd` in a report's table goes to what the cell names in the design (see FPGA reports) |
 | Plot | `p` on a column, or on a Ctrl+V block, plots it under the rows; `p` again or Esc closes it |
