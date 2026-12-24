@@ -32,6 +32,7 @@ struct TraceAbout {
     std::string memory;  // (GPU memory's peaks and what was never freed, as Markdown: rocprofv3's memory allocation trace)
     std::string said;    // (what of the recording is not shown, in words, for the heading)
     std::string no_source;  // (why a span has no source place, in words)
+    std::string waits;   // (where a GPU's waves waited, as Markdown: an AMD RGP profile's)
     std::string unit;    // (what its times count, where that is no ns: "instructions")
     bool wall_clock = false;  // (its times were the wall clock's, Unix ns: the index's start() is when its time 0 was; strace's, fs_usage's)
 };
@@ -72,7 +73,7 @@ bool read_nsys_trace(const std::vector<std::pair<std::string, SqlDb*>>& files, s
 // blit's own.)
 bool read_trace_file(const std::string& path, std::stop_token stop, TraceIndex* out, TraceAbout* about, std::string* why, const std::function<void(double)>& progress = {});
 // A file that only the Trace tab opens, by its name: .otf2, .nsys-rep,
-// .qdrep, SystemView's .SVDat.
+// .qdrep, SystemView's .SVDat, AMD's .rgp.
 bool is_trace_path(std::string_view path);
 // The database a trace is in (a file here, or asked where it is through
 // blit's agent). A worker's call.

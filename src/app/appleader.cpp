@@ -895,6 +895,7 @@ std::vector<Leaf> leader_tree() {
     cmd("dgG", "run shader live", "Run the shader live");
     cmd("dgx", "stop sweep", "Stop the sweep");
     cmd("dgf", "capture a frame", "Capture a frame");
+    cmd("dgF", "open a graphics capture\xE2\x80\xA6", "Open a graphics capture\xE2\x80\xA6");
     cmd("dgu", "open GPU dump\xE2\x80\xA6", "Open a GPU dump\xE2\x80\xA6");
     cmd("dgb", "batch job's waves", "Dump a batch job's GPU waves");
 
@@ -1464,6 +1465,7 @@ std::vector<Leaf> leader_tree() {
     cmd("pl", "inline labels", "Show or hide inline performance labels");
     cmd("pt", "trace\xE2\x80\xA6", "Open a trace\xE2\x80\xA6");
     cmd("pq", "calls between modules\xE2\x80\xA6", "Show the trace's calls between modules\xE2\x80\xA6");
+    cmd("pW", "where GPU waves waited", "Show where the GPU's waves waited");
     cmd("pM", "trace's GPU memory", "Show the trace's GPU memory");
     cmd("pS", "system calls\xE2\x80\xA6", "Trace a command's system calls\xE2\x80\xA6");
     cmd("pA", "attach: system calls\xE2\x80\xA6", "Trace a running program's system calls\xE2\x80\xA6");

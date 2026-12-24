@@ -67,6 +67,11 @@ std::vector<u8> picture_plain(const u8* rgba, int w, int h, int channels) {
 std::string png_write(const u8* rgba, int w, int h) {
     if (w <= 0 || h <= 0) return {};
     const int channels = picture_clear(rgba, w, h) ? 4 : 3;
+    return png_write_plain(picture_plain(rgba, w, h, channels).data(), w, h, channels);
+}
+
+std::string png_write_plain(const u8* px, int w, int h, int channels) {
+    if (w <= 0 || h <= 0) return {};
     const auto number = [](u32 v) {
         std::string s;
         for (int k = 24; k >= 0; k -= 8) s += static_cast<char>((v >> k) & 255);
@@ -83,8 +88,7 @@ std::string png_write(const u8* rgba, int w, int h) {
     head += static_cast<char>(channels == 4 ? 6 : 2);
     head.append(3, '\0');
     chunk("IHDR", head);
-    const std::vector<u8> plain = picture_plain(rgba, w, h, channels);
-    const std::string packed = zlib_pack(png_rows(plain.data(), w, h, channels));
+    const std::string packed = zlib_pack(png_rows(px, w, h, channels));
     if (packed.empty()) return {};
     chunk("IDAT", packed);
     chunk("IEND", {});

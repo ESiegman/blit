@@ -253,8 +253,15 @@ target_sources(blit PRIVATE
   gittree.cpp
   rangediff.cpp
   vcs.cpp
+  gfxcapture.cpp
+  gfxframe.cpp
+  gfxpage.cpp
+  gfxpicture.cpp
+  gfxxml.cpp
   gpuamd.cpp
   gpucode.cpp
+  rgpfile.cpp
+  sqtt.cpp
   gpukit.cpp
   gpumetal.cpp
   gpunvidia.cpp

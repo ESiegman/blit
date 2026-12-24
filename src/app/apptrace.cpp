@@ -101,9 +101,21 @@ void ProfileFeature::trace_memory() {
     panels_.open_page("GPU memory: " + leaf(t->v.path), t->v.about.memory);
 }
 
+// "Show where the GPU's waves waited": an AMD profile's, the trace in front's
+// (else the last opened's).
+void ProfileFeature::trace_waits() {
+    const TraceTab* t = docs_.front_doc() && docs_.front_doc()->trace ? docs_.front_doc()->trace.get() : nullptr;
+    if (!t)
+        layout_.each_tab([&](Doc& d, bool) {
+            if (d.trace && !d.trace->v.about.waits.empty()) t = d.trace.get();
+        });
+    if (!t || t->v.about.waits.empty()) return status_.notify("No AMD GPU profile is open: open an .rgp file, or a RenderDoc capture that has one", 1);
+    panels_.open_page("GPU waits: " + leaf(t->v.path), t->v.about.waits);
+}
+
 void ProfileFeature::trace_pick() {
     const std::string start = workspace_.build_root();
-    status_.ask_file("Open a trace (uftrace.data folder, .fxt, rocpd, Nsight Systems, OTF2, Perfetto, Chrome trace JSON, rocprofv3 CSV)", start.empty() ? std::string() : start + "/", [this](const std::string& path) {
+    status_.ask_file("Open a trace (uftrace.data folder, .fxt, rocpd, Nsight Systems, OTF2, AMD RGP, Perfetto, Chrome trace JSON, rocprofv3 CSV)", start.empty() ? std::string() : start + "/", [this](const std::string& path) {
         if (!path.empty()) trace_open(full_path(path));
     });
 }

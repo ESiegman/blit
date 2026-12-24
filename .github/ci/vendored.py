@@ -33,7 +33,7 @@ LIBS = [
     ("vulkan-headers", "KhronosGroup/Vulkan-Headers", "v{v}", r"Vulkan-Headers (\S+)"),
 ]
 # (Those kept by commit, not a release: their advisories asked by commit.)
-COMMITS = [("libfst", "gtkwave/libfst", r"commit ([0-9a-f]{40})"), ("microtex", "NanoMichael/MicroTeX", r"commit ([0-9a-f]{40})")]
+COMMITS = [("libfst", "gtkwave/libfst", r"commit ([0-9a-f]{40})"), ("microtex", "NanoMichael/MicroTeX", r"commit ([0-9a-f]{40})"), ("bcdec", "iOrange/bcdec", r"commit ([0-9a-f]{40})")]
 
 
 def post(url, body):

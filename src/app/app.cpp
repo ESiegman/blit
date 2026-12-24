@@ -115,6 +115,7 @@
 #include "appencoding.hpp"
 #include "appaudio.hpp"
 #include "appshader.hpp"
+#include "appgraphics.hpp"
 #include "appbinary.hpp"
 #include "apprecovery.hpp"
 #include "appscratch.hpp"
@@ -1353,13 +1354,14 @@ App::OpensAs App::opens_as(const std::string& full) {
     if (ImageTabs::is_picture_path(full)) return OpensAs::kPicture;
     if (PdfTabs::is_pdf_path(full)) return OpensAs::kPdf;
     if (WaveTabs::is_wave_path(full)) return OpensAs::kWave;
-    if (!text_open_ && is_trace_path(full)) return OpensAs::kRecording;  // a SystemView recording, an OTF2 archive, an Nsight Systems report (tracereaders.hpp)
+    if (!text_open_ && is_trace_path(full)) return OpensAs::kRecording;  // a SystemView recording, an OTF2 archive, an Nsight Systems report, an AMD GPU profile (tracereaders.hpp)
     if (!text_open_ && is_fxt_path(full)) return OpensAs::kRecording;  // a Fuchsia trace, magic-trace's (tracecpu.hpp; here or there)
     if (!text_open_ && here && full.substr(full.find_last_of('/') + 1).starts_with("events.out.tfevents.")) return OpensAs::kTensorBoard;
     if (!text_open_ && TableTabs::is_report_path(full)) return OpensAs::kTable;  // an Nsight Compute report: the Compute tab (ncureport.hpp)
     if (TableTabs::is_db_path(full)) return OpensAs::kTable;   // a SQLite database: its tables (here or there)
     if (TableTabs::is_mat_path(full)) return OpensAs::kTable;  // a MAT-file: its variables (here or there)
     if (!text_open_ && PcapFeature::opens(full)) return OpensAs::kCapture;
+    if (!text_open_ && GraphicsFeature::opens(full)) return OpensAs::kGraphics;
     if (!text_open_ && AudioFeature::opens(full)) return OpensAs::kSound;
     if (!text_open_ && full.ends_with(".blitbundle")) return OpensAs::kBundle;
     if (!text_open_ && (here || tree_here(full)) && binary().opens(full)) return OpensAs::kBinary;  // (a commit's or an image's too)
@@ -1423,6 +1425,7 @@ bool App::open_path(const char* p, bool must_exist) {
         case OpensAs::kBinary: return binary().open(full);        // a program, a library, an object file, a firmware image: the inspector (appbinary.cpp)
         case OpensAs::kInstructions: return itrace().open(full);  // an instruction trace: the lines that ran (appitrace.cpp)
         case OpensAs::kCapture: return captures().open(full);     // a packet capture: its packets (apppcap.cpp; here or there)
+        case OpensAs::kGraphics: return graphics().open(full);    // a graphics capture: its draws and their state (appgraphics.cpp)
         case OpensAs::kSound: return audio().open(full);          // its waveform and spectrogram (appaudio.cpp)
         case OpensAs::kBundle: return bundles().open(full);       // a debug bundle: its page, and its stop to look around in (appbundle.cpp)
         case OpensAs::kCubeMx:                                    // a CubeMX project: its pins and clocks (appioc.cpp; one it cannot read, as text)
@@ -2588,6 +2591,7 @@ void App::layout(int w, int h, FrameDesc& fd) {
     if (ui_ && ui_->ok()) disk_use().marks(fd, *ui_, theme_, *font_, scale_);  // (and the disk use's treemap)
     if (ui_ && ui_->ok()) binary().marks(fd, *ui_, theme_, *font_, scale_);    // (the binary inspector's sections and treemap)
     if (ui_ && ui_->ok()) note_plan().marks(fd, *ui_, theme_, *font_, scale_);  // (the notes' tasks on their time grid)
+    if (ui_ && ui_->ok()) graphics().marks(fd, *ui_, theme_, *font_);          // (a graphics capture's pictures)
     if (ui_ && ui_->ok()) audio().marks(fd, *ui_, theme_, *font_, scale_);     // (a sound's waveform and spectrogram)
     if (ui_ && ui_->ok()) shaders().marks(fd, *ui_, theme_, *font_, scale_);   // (a shader run live: its picture and sliders)
     glyph_marks(fd);    // (and the block-character bars in blit's own reports)
@@ -3764,6 +3768,7 @@ void App::on_key(const SDL_KeyboardEvent& k) {
         if (requests().key(k)) return;  // Cmd+Enter in a .http file: its request sent (appnetpad.cpp)
         if (sql().key(k)) return;    // Cmd+Enter in a .sql file: its statement run on its database (appsql.cpp)
         if (json_trees().key(k)) return;   // a JSON tree's: Enter, za zo zc zR zM, yp, f, F, t (appjson.cpp)
+        if (graphics().key(k)) return;     // a graphics capture's tabs: Enter, za zo zc zR zM, ] [, Backspace, p, m, f, s, a, yy (appgraphics.cpp)
         if (messages().key(k)) return;     // a message's tree: Enter, za zo zc zR zM, t, x, d, e, r, yp, yy (appmessages.cpp)
         if (system_log().key(k)) return;    // the system log's: v, f, F, Space, Enter (applog.cpp)
         if (sv().key(k)) return;     // a SystemVerilog view's: a regression, a log, assertions, coverage, registers (appsv.cpp)
@@ -4329,6 +4334,7 @@ bool App::loop_once(int block_ms) {
     kicad_probe().sync();  // (a board's drawing, for a new theme, or KiCad's files saved)
     floorplan().sync(); // (the floorplan, for a new theme, or a build that wrote its design anew)
     bram().tick();      // (a memory file's rows, as its text changes: appbram.cpp)
+    graphics().tick();  // (a graphics capture: the state of the draw the cursor is on, beside it: appgraphics.cpp)
     messages().tick();  // (a message's tree and its bytes: the value chosen lit, bytes edited read again: appmessages.cpp)
     rtos().tick();      // (the Kernel tab, read live while the board runs: apprtos.cpp)
     stream_health().tick();  // (the Stream health tab, as the streams go on: appstreamhealth.cpp)
@@ -4464,6 +4470,7 @@ std::vector<std::string> App::busy_now() const {
     add(feature_busy("binary"), "binaries");
     add(feature_busy("audio"), "audio");
     add(feature_busy("shaders"), "shaders");
+    add(feature_busy("graphics"), "graphics");
     add(feature_busy("floorplan"), "floorplan");
     add(feature_busy("netlist"), "netlist");
     add(feature_busy("fwimage"), "images");

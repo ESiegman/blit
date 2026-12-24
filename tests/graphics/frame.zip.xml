@@ -1,0 +1,2616 @@
+<?xml version="1.0"?>
+<rdc>
+	<header>
+		<driver id="8">Vulkan</driver>
+		<machineIdent>8450</machineIdent>
+		<thumbnail width="192" height="128">thumb.jpg</thumbnail>
+		<timebase base="243925299314" frequency="1000" />
+	</header>
+	<chunks version="32">
+		<chunk id="1" chunkIndex="0" name="vkCreateInstance" length="216" threadID="139656579295232" timestamp="244204183516" duration="0">
+			<struct name="InitParams" typename="VkInitParams" importantchildren="true">
+				<string name="AppName" typename="string">One frame</string>
+				<string name="EngineName" typename="string">none</string>
+				<uint name="AppVersion" typename="uint32_t" width="4">1</uint>
+				<uint name="EngineVersion" typename="uint32_t" width="4">1</uint>
+				<uint name="APIVersion" typename="uint32_t" width="4" string="VK_MAKE_VERSION(1, 1, 0)">4198400</uint>
+				<array name="Layers" typename="string" />
+				<array name="Extensions" important="true">
+					<string typename="string">VK_KHR_surface</string>
+					<string typename="string">VK_KHR_xlib_surface</string>
+					<string typename="string">VK_EXT_debug_utils</string>
+				</array>
+				<ResourceId name="InstanceID" typename="VkInstance" width="8">7</ResourceId>
+				<bool name="DescriptorsReserved" typename="bool">false</bool>
+			</struct>
+		</chunk>
+		<chunk id="1000" chunkIndex="1" name="vkEnumeratePhysicalDevices" length="1947" threadID="139656579295232" timestamp="243960687231" duration="8749">
+			<ResourceId name="instance" typename="VkInstance" width="8">7</ResourceId>
+			<uint name="PhysicalDeviceIndex" typename="uint32_t" width="4">0</uint>
+			<ResourceId name="PhysicalDevice" typename="VkPhysicalDevice" width="8" important="true">8</ResourceId>
+			<array name="legacyUnused_memIdxMap" hidden="true" fixedarray="true">
+				<uint typename="uint32_t" width="4">0</uint>
+				<uint typename="uint32_t" width="4">0</uint>
+				<uint typename="uint32_t" width="4">0</uint>
+				<uint typename="uint32_t" width="4">0</uint>
+				<uint typename="uint32_t" width="4">0</uint>
+				<uint typename="uint32_t" width="4">0</uint>
+				<uint typename="uint32_t" width="4">0</uint>
+				<uint typename="uint32_t" width="4">0</uint>
+				<uint typename="uint32_t" width="4">0</uint>
+				<uint typename="uint32_t" width="4">0</uint>
+				<uint typename="uint32_t" width="4">0</uint>
+				<uint typename="uint32_t" width="4">0</uint>
+				<uint typename="uint32_t" width="4">0</uint>
+				<uint typename="uint32_t" width="4">0</uint>
+				<uint typename="uint32_t" width="4">0</uint>
+				<uint typename="uint32_t" width="4">0</uint>
+				<uint typename="uint32_t" width="4">0</uint>
+				<uint typename="uint32_t" width="4">0</uint>
+				<uint typename="uint32_t" width="4">0</uint>
+				<uint typename="uint32_t" width="4">0</uint>
+				<uint typename="uint32_t" width="4">0</uint>
+				<uint typename="uint32_t" width="4">0</uint>
+				<uint typename="uint32_t" width="4">0</uint>
+				<uint typename="uint32_t" width="4">0</uint>
+				<uint typename="uint32_t" width="4">0</uint>
+				<uint typename="uint32_t" width="4">0</uint>
+				<uint typename="uint32_t" width="4">0</uint>
+				<uint typename="uint32_t" width="4">0</uint>
+				<uint typename="uint32_t" width="4">0</uint>
+				<uint typename="uint32_t" width="4">0</uint>
+				<uint typename="uint32_t" width="4">0</uint>
+				<uint typename="uint32_t" width="4">0</uint>
+			</array>
+			<struct name="physProps" typename="VkPhysicalDeviceProperties">
+				<uint name="apiVersion" typename="uint32_t" width="4" string="VK_MAKE_VERSION(1, 4, 354)">4211042</uint>
+				<uint name="driverVersion" typename="uint32_t" width="4">109060100</uint>
+				<uint name="vendorID" typename="uint32_t" width="4">65541</uint>
+				<uint name="deviceID" typename="uint32_t" width="4">0</uint>
+				<enum name="deviceType" typename="VkPhysicalDeviceType" width="4" string="VK_PHYSICAL_DEVICE_TYPE_CPU">4</enum>
+				<string name="deviceName" typename="string">llvmpipe (LLVM 22.1.8, 256 bits)</string>
+				<array name="pipelineCacheUUID" fixedarray="true">
+					<uint typename="uint8_t" width="1">50</uint>
+					<uint typename="uint8_t" width="1">54</uint>
+					<uint typename="uint8_t" width="1">46</uint>
+					<uint typename="uint8_t" width="1">50</uint>
+					<uint typename="uint8_t" width="1">46</uint>
+					<uint typename="uint8_t" width="1">52</uint>
+					<uint typename="uint8_t" width="1">45</uint>
+					<uint typename="uint8_t" width="1">49</uint>
+					<uint typename="uint8_t" width="1">117</uint>
+					<uint typename="uint8_t" width="1">98</uint>
+					<uint typename="uint8_t" width="1">117</uint>
+					<uint typename="uint8_t" width="1">110</uint>
+					<uint typename="uint8_t" width="1">116</uint>
+					<uint typename="uint8_t" width="1">117</uint>
+					<uint typename="uint8_t" width="1">49</uint>
+					<uint typename="uint8_t" width="1">97</uint>
+				</array>
+				<struct name="limits" typename="VkPhysicalDeviceLimits">
+					<uint name="maxImageDimension1D" typename="uint32_t" width="4">16384</uint>
+					<uint name="maxImageDimension2D" typename="uint32_t" width="4">16384</uint>
+					<uint name="maxImageDimension3D" typename="uint32_t" width="4">4096</uint>
+					<uint name="maxImageDimensionCube" typename="uint32_t" width="4">32768</uint>
+					<uint name="maxImageArrayLayers" typename="uint32_t" width="4">2048</uint>
+					<uint name="maxTexelBufferElements" typename="uint32_t" width="4">134217728</uint>
+					<uint name="maxUniformBufferRange" typename="uint32_t" width="4">65536</uint>
+					<uint name="maxStorageBufferRange" typename="uint32_t" width="4">134217728</uint>
+					<uint name="maxPushConstantsSize" typename="uint32_t" width="4">256</uint>
+					<uint name="maxMemoryAllocationCount" typename="uint32_t" width="4">4294967295</uint>
+					<uint name="maxSamplerAllocationCount" typename="uint32_t" width="4">32768</uint>
+					<uint name="bufferImageGranularity" typename="uint64_t" width="8">64</uint>
+					<uint name="sparseAddressSpaceSize" typename="uint64_t" width="8">2147483648</uint>
+					<uint name="maxBoundDescriptorSets" typename="uint32_t" width="4">8</uint>
+					<uint name="maxPerStageDescriptorSamplers" typename="uint32_t" width="4">1015808</uint>
+					<uint name="maxPerStageDescriptorUniformBuffers" typename="uint32_t" width="4">1015808</uint>
+					<uint name="maxPerStageDescriptorStorageBuffers" typename="uint32_t" width="4">1015808</uint>
+					<uint name="maxPerStageDescriptorSampledImages" typename="uint32_t" width="4">1015808</uint>
+					<uint name="maxPerStageDescriptorStorageImages" typename="uint32_t" width="4">1015808</uint>
+					<uint name="maxPerStageDescriptorInputAttachments" typename="uint32_t" width="4">1015808</uint>
+					<uint name="maxPerStageResources" typename="uint32_t" width="4">1015808</uint>
+					<uint name="maxDescriptorSetSamplers" typename="uint32_t" width="4">1015808</uint>
+					<uint name="maxDescriptorSetUniformBuffers" typename="uint32_t" width="4">1015808</uint>
+					<uint name="maxDescriptorSetUniformBuffersDynamic" typename="uint32_t" width="4">507904</uint>
+					<uint name="maxDescriptorSetStorageBuffers" typename="uint32_t" width="4">1015808</uint>
+					<uint name="maxDescriptorSetStorageBuffersDynamic" typename="uint32_t" width="4">507904</uint>
+					<uint name="maxDescriptorSetSampledImages" typename="uint32_t" width="4">1015808</uint>
+					<uint name="maxDescriptorSetStorageImages" typename="uint32_t" width="4">1015808</uint>
+					<uint name="maxDescriptorSetInputAttachments" typename="uint32_t" width="4">1015808</uint>
+					<uint name="maxVertexInputAttributes" typename="uint32_t" width="4">32</uint>
+					<uint name="maxVertexInputBindings" typename="uint32_t" width="4">32</uint>
+					<uint name="maxVertexInputAttributeOffset" typename="uint32_t" width="4">2047</uint>
+					<uint name="maxVertexInputBindingStride" typename="uint32_t" width="4">2048</uint>
+					<uint name="maxVertexOutputComponents" typename="uint32_t" width="4">128</uint>
+					<uint name="maxTessellationGenerationLevel" typename="uint32_t" width="4">64</uint>
+					<uint name="maxTessellationPatchSize" typename="uint32_t" width="4">32</uint>
+					<uint name="maxTessellationControlPerVertexInputComponents" typename="uint32_t" width="4">128</uint>
+					<uint name="maxTessellationControlPerVertexOutputComponents" typename="uint32_t" width="4">128</uint>
+					<uint name="maxTessellationControlPerPatchOutputComponents" typename="uint32_t" width="4">128</uint>
+					<uint name="maxTessellationControlTotalOutputComponents" typename="uint32_t" width="4">4096</uint>
+					<uint name="maxTessellationEvaluationInputComponents" typename="uint32_t" width="4">128</uint>
+					<uint name="maxTessellationEvaluationOutputComponents" typename="uint32_t" width="4">128</uint>
+					<uint name="maxGeometryShaderInvocations" typename="uint32_t" width="4">32</uint>
+					<uint name="maxGeometryInputComponents" typename="uint32_t" width="4">128</uint>
+					<uint name="maxGeometryOutputComponents" typename="uint32_t" width="4">128</uint>
+					<uint name="maxGeometryOutputVertices" typename="uint32_t" width="4">1024</uint>
+					<uint name="maxGeometryTotalOutputComponents" typename="uint32_t" width="4">1024</uint>
+					<uint name="maxFragmentInputComponents" typename="uint32_t" width="4">128</uint>
+					<uint name="maxFragmentOutputAttachments" typename="uint32_t" width="4">8</uint>
+					<uint name="maxFragmentDualSrcAttachments" typename="uint32_t" width="4">2</uint>
+					<uint name="maxFragmentCombinedOutputResources" typename="uint32_t" width="4">104</uint>
+					<uint name="maxComputeSharedMemorySize" typename="uint32_t" width="4">32768</uint>
+					<array name="maxComputeWorkGroupCount" fixedarray="true">
+						<uint typename="uint32_t" width="4">65535</uint>
+						<uint typename="uint32_t" width="4">65535</uint>
+						<uint typename="uint32_t" width="4">65535</uint>
+					</array>
+					<uint name="maxComputeWorkGroupInvocations" typename="uint32_t" width="4">1024</uint>
+					<array name="maxComputeWorkGroupSize" fixedarray="true">
+						<uint typename="uint32_t" width="4">1024</uint>
+						<uint typename="uint32_t" width="4">1024</uint>
+						<uint typename="uint32_t" width="4">1024</uint>
+					</array>
+					<uint name="subPixelPrecisionBits" typename="uint32_t" width="4">8</uint>
+					<uint name="subTexelPrecisionBits" typename="uint32_t" width="4">8</uint>
+					<uint name="mipmapPrecisionBits" typename="uint32_t" width="4">6</uint>
+					<uint name="maxDrawIndexedIndexValue" typename="uint32_t" width="4">4294967295</uint>
+					<uint name="maxDrawIndirectCount" typename="uint32_t" width="4">4294967295</uint>
+					<float name="maxSamplerLodBias" typename="float" width="4">16</float>
+					<float name="maxSamplerAnisotropy" typename="float" width="4">16</float>
+					<uint name="maxViewports" typename="uint32_t" width="4">16</uint>
+					<array name="maxViewportDimensions" fixedarray="true">
+						<uint typename="uint32_t" width="4">16384</uint>
+						<uint typename="uint32_t" width="4">16384</uint>
+					</array>
+					<array name="viewportBoundsRange" fixedarray="true">
+						<float typename="float" width="4">-32768</float>
+						<float typename="float" width="4">32768</float>
+					</array>
+					<uint name="viewportSubPixelBits" typename="uint32_t" width="4">0</uint>
+					<uint name="minMemoryMapAlignment" typename="uint64_t" width="8">64</uint>
+					<uint name="minTexelBufferOffsetAlignment" typename="uint64_t" width="8">16</uint>
+					<uint name="minUniformBufferOffsetAlignment" typename="uint64_t" width="8">16</uint>
+					<uint name="minStorageBufferOffsetAlignment" typename="uint64_t" width="8">16</uint>
+					<int name="minTexelOffset" typename="int32_t" width="4">-32</int>
+					<uint name="maxTexelOffset" typename="uint32_t" width="4">31</uint>
+					<int name="minTexelGatherOffset" typename="int32_t" width="4">-32</int>
+					<uint name="maxTexelGatherOffset" typename="uint32_t" width="4">31</uint>
+					<float name="minInterpolationOffset" typename="float" width="4">-2</float>
+					<float name="maxInterpolationOffset" typename="float" width="4">2</float>
+					<uint name="subPixelInterpolationOffsetBits" typename="uint32_t" width="4">8</uint>
+					<uint name="maxFramebufferWidth" typename="uint32_t" width="4">16384</uint>
+					<uint name="maxFramebufferHeight" typename="uint32_t" width="4">16384</uint>
+					<uint name="maxFramebufferLayers" typename="uint32_t" width="4">2048</uint>
+					<enum name="framebufferColorSampleCounts" typename="VkSampleCountFlags" width="4" string="VK_SAMPLE_COUNT_1_BIT | VK_SAMPLE_COUNT_4_BIT | VK_SAMPLE_COUNT_8_BIT">13</enum>
+					<enum name="framebufferDepthSampleCounts" typename="VkSampleCountFlags" width="4" string="VK_SAMPLE_COUNT_1_BIT | VK_SAMPLE_COUNT_4_BIT | VK_SAMPLE_COUNT_8_BIT">13</enum>
+					<enum name="framebufferStencilSampleCounts" typename="VkSampleCountFlags" width="4" string="VK_SAMPLE_COUNT_1_BIT | VK_SAMPLE_COUNT_4_BIT | VK_SAMPLE_COUNT_8_BIT">13</enum>
+					<enum name="framebufferNoAttachmentsSampleCounts" typename="VkSampleCountFlags" width="4" string="VK_SAMPLE_COUNT_1_BIT | VK_SAMPLE_COUNT_4_BIT | VK_SAMPLE_COUNT_8_BIT">13</enum>
+					<uint name="maxColorAttachments" typename="uint32_t" width="4">8</uint>
+					<enum name="sampledImageColorSampleCounts" typename="VkSampleCountFlags" width="4" string="VK_SAMPLE_COUNT_1_BIT | VK_SAMPLE_COUNT_4_BIT | VK_SAMPLE_COUNT_8_BIT">13</enum>
+					<enum name="sampledImageIntegerSampleCounts" typename="VkSampleCountFlags" width="4" string="VK_SAMPLE_COUNT_1_BIT | VK_SAMPLE_COUNT_4_BIT | VK_SAMPLE_COUNT_8_BIT">13</enum>
+					<enum name="sampledImageDepthSampleCounts" typename="VkSampleCountFlags" width="4" string="VK_SAMPLE_COUNT_1_BIT | VK_SAMPLE_COUNT_4_BIT | VK_SAMPLE_COUNT_8_BIT">13</enum>
+					<enum name="sampledImageStencilSampleCounts" typename="VkSampleCountFlags" width="4" string="VK_SAMPLE_COUNT_1_BIT | VK_SAMPLE_COUNT_4_BIT | VK_SAMPLE_COUNT_8_BIT">13</enum>
+					<enum name="storageImageSampleCounts" typename="VkSampleCountFlags" width="4" string="VK_SAMPLE_COUNT_1_BIT | VK_SAMPLE_COUNT_4_BIT | VK_SAMPLE_COUNT_8_BIT">13</enum>
+					<uint name="maxSampleMaskWords" typename="uint32_t" width="4">1</uint>
+					<uint name="timestampComputeAndGraphics" typename="uint32_t" width="4">1</uint>
+					<float name="timestampPeriod" typename="float" width="4">1</float>
+					<uint name="maxClipDistances" typename="uint32_t" width="4">8</uint>
+					<uint name="maxCullDistances" typename="uint32_t" width="4">8</uint>
+					<uint name="maxCombinedClipAndCullDistances" typename="uint32_t" width="4">8</uint>
+					<uint name="discreteQueuePriorities" typename="uint32_t" width="4">2</uint>
+					<array name="pointSizeRange" fixedarray="true">
+						<float typename="float" width="4">0</float>
+						<float typename="float" width="4">256</float>
+					</array>
+					<array name="lineWidthRange" fixedarray="true">
+						<float typename="float" width="4">1</float>
+						<float typename="float" width="4">255</float>
+					</array>
+					<float name="pointSizeGranularity" typename="float" width="4">0.125</float>
+					<float name="lineWidthGranularity" typename="float" width="4">0.0078125</float>
+					<uint name="strictLines" typename="uint32_t" width="4">1</uint>
+					<uint name="standardSampleLocations" typename="uint32_t" width="4">1</uint>
+					<uint name="optimalBufferCopyOffsetAlignment" typename="uint64_t" width="8">128</uint>
+					<uint name="optimalBufferCopyRowPitchAlignment" typename="uint64_t" width="8">128</uint>
+					<uint name="nonCoherentAtomSize" typename="uint64_t" width="8">64</uint>
+				</struct>
+				<struct name="sparseProperties" typename="VkPhysicalDeviceSparseProperties">
+					<uint name="residencyStandard2DBlockShape" typename="uint32_t" width="4">1</uint>
+					<uint name="residencyStandard2DMultisampleBlockShape" typename="uint32_t" width="4">1</uint>
+					<uint name="residencyStandard3DBlockShape" typename="uint32_t" width="4">1</uint>
+					<uint name="residencyAlignedMipSize" typename="uint32_t" width="4">0</uint>
+					<uint name="residencyNonResidentStrict" typename="uint32_t" width="4">0</uint>
+				</struct>
+			</struct>
+			<struct name="memProps" typename="VkPhysicalDeviceMemoryProperties">
+				<uint name="memoryTypeCount" typename="uint32_t" width="4">1</uint>
+				<array name="memoryTypes" fixedarray="true">
+					<struct typename="VkMemoryType">
+						<enum name="propertyFlags" typename="VkMemoryPropertyFlags" width="4" string="VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT | VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT | VK_MEMORY_PROPERTY_HOST_CACHED_BIT">15</enum>
+						<uint name="heapIndex" typename="uint32_t" width="4">0</uint>
+					</struct>
+					<struct typename="VkMemoryType">
+						<enum name="propertyFlags" typename="VkMemoryPropertyFlags" width="4" string="VkMemoryPropertyFlagBits(0)">0</enum>
+						<uint name="heapIndex" typename="uint32_t" width="4">0</uint>
+					</struct>
+					<struct typename="VkMemoryType">
+						<enum name="propertyFlags" typename="VkMemoryPropertyFlags" width="4" string="VkMemoryPropertyFlagBits(0)">0</enum>
+						<uint name="heapIndex" typename="uint32_t" width="4">0</uint>
+					</struct>
+					<struct typename="VkMemoryType">
+						<enum name="propertyFlags" typename="VkMemoryPropertyFlags" width="4" string="VkMemoryPropertyFlagBits(0)">0</enum>
+						<uint name="heapIndex" typename="uint32_t" width="4">0</uint>
+					</struct>
+					<struct typename="VkMemoryType">
+						<enum name="propertyFlags" typename="VkMemoryPropertyFlags" width="4" string="VkMemoryPropertyFlagBits(0)">0</enum>
+						<uint name="heapIndex" typename="uint32_t" width="4">0</uint>
+					</struct>
+					<struct typename="VkMemoryType">
+						<enum name="propertyFlags" typename="VkMemoryPropertyFlags" width="4" string="VkMemoryPropertyFlagBits(0)">0</enum>
+						<uint name="heapIndex" typename="uint32_t" width="4">0</uint>
+					</struct>
+					<struct typename="VkMemoryType">
+						<enum name="propertyFlags" typename="VkMemoryPropertyFlags" width="4" string="VkMemoryPropertyFlagBits(0)">0</enum>
+						<uint name="heapIndex" typename="uint32_t" width="4">0</uint>
+					</struct>
+					<struct typename="VkMemoryType">
+						<enum name="propertyFlags" typename="VkMemoryPropertyFlags" width="4" string="VkMemoryPropertyFlagBits(0)">0</enum>
+						<uint name="heapIndex" typename="uint32_t" width="4">0</uint>
+					</struct>
+					<struct typename="VkMemoryType">
+						<enum name="propertyFlags" typename="VkMemoryPropertyFlags" width="4" string="VkMemoryPropertyFlagBits(0)">0</enum>
+						<uint name="heapIndex" typename="uint32_t" width="4">0</uint>
+					</struct>
+					<struct typename="VkMemoryType">
+						<enum name="propertyFlags" typename="VkMemoryPropertyFlags" width="4" string="VkMemoryPropertyFlagBits(0)">0</enum>
+						<uint name="heapIndex" typename="uint32_t" width="4">0</uint>
+					</struct>
+					<struct typename="VkMemoryType">
+						<enum name="propertyFlags" typename="VkMemoryPropertyFlags" width="4" string="VkMemoryPropertyFlagBits(0)">0</enum>
+						<uint name="heapIndex" typename="uint32_t" width="4">0</uint>
+					</struct>
+					<struct typename="VkMemoryType">
+						<enum name="propertyFlags" typename="VkMemoryPropertyFlags" width="4" string="VkMemoryPropertyFlagBits(0)">0</enum>
+						<uint name="heapIndex" typename="uint32_t" width="4">0</uint>
+					</struct>
+					<struct typename="VkMemoryType">
+						<enum name="propertyFlags" typename="VkMemoryPropertyFlags" width="4" string="VkMemoryPropertyFlagBits(0)">0</enum>
+						<uint name="heapIndex" typename="uint32_t" width="4">0</uint>
+					</struct>
+					<struct typename="VkMemoryType">
+						<enum name="propertyFlags" typename="VkMemoryPropertyFlags" width="4" string="VkMemoryPropertyFlagBits(0)">0</enum>
+						<uint name="heapIndex" typename="uint32_t" width="4">0</uint>
+					</struct>
+					<struct typename="VkMemoryType">
+						<enum name="propertyFlags" typename="VkMemoryPropertyFlags" width="4" string="VkMemoryPropertyFlagBits(0)">0</enum>
+						<uint name="heapIndex" typename="uint32_t" width="4">0</uint>
+					</struct>
+					<struct typename="VkMemoryType">
+						<enum name="propertyFlags" typename="VkMemoryPropertyFlags" width="4" string="VkMemoryPropertyFlagBits(0)">0</enum>
+						<uint name="heapIndex" typename="uint32_t" width="4">0</uint>
+					</struct>
+					<struct typename="VkMemoryType">
+						<enum name="propertyFlags" typename="VkMemoryPropertyFlags" width="4" string="VkMemoryPropertyFlagBits(0)">0</enum>
+						<uint name="heapIndex" typename="uint32_t" width="4">0</uint>
+					</struct>
+					<struct typename="VkMemoryType">
+						<enum name="propertyFlags" typename="VkMemoryPropertyFlags" width="4" string="VkMemoryPropertyFlagBits(0)">0</enum>
+						<uint name="heapIndex" typename="uint32_t" width="4">0</uint>
+					</struct>
+					<struct typename="VkMemoryType">
+						<enum name="propertyFlags" typename="VkMemoryPropertyFlags" width="4" string="VkMemoryPropertyFlagBits(0)">0</enum>
+						<uint name="heapIndex" typename="uint32_t" width="4">0</uint>
+					</struct>
+					<struct typename="VkMemoryType">
+						<enum name="propertyFlags" typename="VkMemoryPropertyFlags" width="4" string="VkMemoryPropertyFlagBits(0)">0</enum>
+						<uint name="heapIndex" typename="uint32_t" width="4">0</uint>
+					</struct>
+					<struct typename="VkMemoryType">
+						<enum name="propertyFlags" typename="VkMemoryPropertyFlags" width="4" string="VkMemoryPropertyFlagBits(0)">0</enum>
+						<uint name="heapIndex" typename="uint32_t" width="4">0</uint>
+					</struct>
+					<struct typename="VkMemoryType">
+						<enum name="propertyFlags" typename="VkMemoryPropertyFlags" width="4" string="VkMemoryPropertyFlagBits(0)">0</enum>
+						<uint name="heapIndex" typename="uint32_t" width="4">0</uint>
+					</struct>
+					<struct typename="VkMemoryType">
+						<enum name="propertyFlags" typename="VkMemoryPropertyFlags" width="4" string="VkMemoryPropertyFlagBits(0)">0</enum>
+						<uint name="heapIndex" typename="uint32_t" width="4">0</uint>
+					</struct>
+					<struct typename="VkMemoryType">
+						<enum name="propertyFlags" typename="VkMemoryPropertyFlags" width="4" string="VkMemoryPropertyFlagBits(0)">0</enum>
+						<uint name="heapIndex" typename="uint32_t" width="4">0</uint>
+					</struct>
+					<struct typename="VkMemoryType">
+						<enum name="propertyFlags" typename="VkMemoryPropertyFlags" width="4" string="VkMemoryPropertyFlagBits(0)">0</enum>
+						<uint name="heapIndex" typename="uint32_t" width="4">0</uint>
+					</struct>
+					<struct typename="VkMemoryType">
+						<enum name="propertyFlags" typename="VkMemoryPropertyFlags" width="4" string="VkMemoryPropertyFlagBits(0)">0</enum>
+						<uint name="heapIndex" typename="uint32_t" width="4">0</uint>
+					</struct>
+					<struct typename="VkMemoryType">
+						<enum name="propertyFlags" typename="VkMemoryPropertyFlags" width="4" string="VkMemoryPropertyFlagBits(0)">0</enum>
+						<uint name="heapIndex" typename="uint32_t" width="4">0</uint>
+					</struct>
+					<struct typename="VkMemoryType">
+						<enum name="propertyFlags" typename="VkMemoryPropertyFlags" width="4" string="VkMemoryPropertyFlagBits(0)">0</enum>
+						<uint name="heapIndex" typename="uint32_t" width="4">0</uint>
+					</struct>
+					<struct typename="VkMemoryType">
+						<enum name="propertyFlags" typename="VkMemoryPropertyFlags" width="4" string="VkMemoryPropertyFlagBits(0)">0</enum>
+						<uint name="heapIndex" typename="uint32_t" width="4">0</uint>
+					</struct>
+					<struct typename="VkMemoryType">
+						<enum name="propertyFlags" typename="VkMemoryPropertyFlags" width="4" string="VkMemoryPropertyFlagBits(0)">0</enum>
+						<uint name="heapIndex" typename="uint32_t" width="4">0</uint>
+					</struct>
+					<struct typename="VkMemoryType">
+						<enum name="propertyFlags" typename="VkMemoryPropertyFlags" width="4" string="VkMemoryPropertyFlagBits(0)">0</enum>
+						<uint name="heapIndex" typename="uint32_t" width="4">0</uint>
+					</struct>
+					<struct typename="VkMemoryType">
+						<enum name="propertyFlags" typename="VkMemoryPropertyFlags" width="4" string="VkMemoryPropertyFlagBits(0)">0</enum>
+						<uint name="heapIndex" typename="uint32_t" width="4">0</uint>
+					</struct>
+				</array>
+				<uint name="memoryHeapCount" typename="uint32_t" width="4">1</uint>
+				<array name="memoryHeaps" fixedarray="true">
+					<struct typename="VkMemoryHeap">
+						<uint name="size" typename="uint64_t" width="8">16868503552</uint>
+						<enum name="flags" typename="VkMemoryHeapFlags" width="4" string="VK_MEMORY_HEAP_DEVICE_LOCAL_BIT">1</enum>
+					</struct>
+					<struct typename="VkMemoryHeap">
+						<uint name="size" typename="uint64_t" width="8">0</uint>
+						<enum name="flags" typename="VkMemoryHeapFlags" width="4" string="VkMemoryHeapFlagBits(0)">0</enum>
+					</struct>
+					<struct typename="VkMemoryHeap">
+						<uint name="size" typename="uint64_t" width="8">0</uint>
+						<enum name="flags" typename="VkMemoryHeapFlags" width="4" string="VkMemoryHeapFlagBits(0)">0</enum>
+					</struct>
+					<struct typename="VkMemoryHeap">
+						<uint name="size" typename="uint64_t" width="8">0</uint>
+						<enum name="flags" typename="VkMemoryHeapFlags" width="4" string="VkMemoryHeapFlagBits(0)">0</enum>
+					</struct>
+					<struct typename="VkMemoryHeap">
+						<uint name="size" typename="uint64_t" width="8">0</uint>
+						<enum name="flags" typename="VkMemoryHeapFlags" width="4" string="VkMemoryHeapFlagBits(0)">0</enum>
+					</struct>
+					<struct typename="VkMemoryHeap">
+						<uint name="size" typename="uint64_t" width="8">0</uint>
+						<enum name="flags" typename="VkMemoryHeapFlags" width="4" string="VkMemoryHeapFlagBits(0)">0</enum>
+					</struct>
+					<struct typename="VkMemoryHeap">
+						<uint name="size" typename="uint64_t" width="8">0</uint>
+						<enum name="flags" typename="VkMemoryHeapFlags" width="4" string="VkMemoryHeapFlagBits(0)">0</enum>
+					</struct>
+					<struct typename="VkMemoryHeap">
+						<uint name="size" typename="uint64_t" width="8">0</uint>
+						<enum name="flags" typename="VkMemoryHeapFlags" width="4" string="VkMemoryHeapFlagBits(0)">0</enum>
+					</struct>
+					<struct typename="VkMemoryHeap">
+						<uint name="size" typename="uint64_t" width="8">0</uint>
+						<enum name="flags" typename="VkMemoryHeapFlags" width="4" string="VkMemoryHeapFlagBits(0)">0</enum>
+					</struct>
+					<struct typename="VkMemoryHeap">
+						<uint name="size" typename="uint64_t" width="8">0</uint>
+						<enum name="flags" typename="VkMemoryHeapFlags" width="4" string="VkMemoryHeapFlagBits(0)">0</enum>
+					</struct>
+					<struct typename="VkMemoryHeap">
+						<uint name="size" typename="uint64_t" width="8">0</uint>
+						<enum name="flags" typename="VkMemoryHeapFlags" width="4" string="VkMemoryHeapFlagBits(0)">0</enum>
+					</struct>
+					<struct typename="VkMemoryHeap">
+						<uint name="size" typename="uint64_t" width="8">0</uint>
+						<enum name="flags" typename="VkMemoryHeapFlags" width="4" string="VkMemoryHeapFlagBits(0)">0</enum>
+					</struct>
+					<struct typename="VkMemoryHeap">
+						<uint name="size" typename="uint64_t" width="8">0</uint>
+						<enum name="flags" typename="VkMemoryHeapFlags" width="4" string="VkMemoryHeapFlagBits(0)">0</enum>
+					</struct>
+					<struct typename="VkMemoryHeap">
+						<uint name="size" typename="uint64_t" width="8">0</uint>
+						<enum name="flags" typename="VkMemoryHeapFlags" width="4" string="VkMemoryHeapFlagBits(0)">0</enum>
+					</struct>
+					<struct typename="VkMemoryHeap">
+						<uint name="size" typename="uint64_t" width="8">0</uint>
+						<enum name="flags" typename="VkMemoryHeapFlags" width="4" string="VkMemoryHeapFlagBits(0)">0</enum>
+					</struct>
+					<struct typename="VkMemoryHeap">
+						<uint name="size" typename="uint64_t" width="8">0</uint>
+						<enum name="flags" typename="VkMemoryHeapFlags" width="4" string="VkMemoryHeapFlagBits(0)">0</enum>
+					</struct>
+				</array>
+			</struct>
+			<struct name="physFeatures" typename="VkPhysicalDeviceFeatures">
+				<uint name="robustBufferAccess" typename="uint32_t" width="4">1</uint>
+				<uint name="fullDrawIndexUint32" typename="uint32_t" width="4">1</uint>
+				<uint name="imageCubeArray" typename="uint32_t" width="4">1</uint>
+				<uint name="independentBlend" typename="uint32_t" width="4">1</uint>
+				<uint name="geometryShader" typename="uint32_t" width="4">1</uint>
+				<uint name="tessellationShader" typename="uint32_t" width="4">1</uint>
+				<uint name="sampleRateShading" typename="uint32_t" width="4">1</uint>
+				<uint name="dualSrcBlend" typename="uint32_t" width="4">1</uint>
+				<uint name="logicOp" typename="uint32_t" width="4">1</uint>
+				<uint name="multiDrawIndirect" typename="uint32_t" width="4">1</uint>
+				<uint name="drawIndirectFirstInstance" typename="uint32_t" width="4">1</uint>
+				<uint name="depthClamp" typename="uint32_t" width="4">1</uint>
+				<uint name="depthBiasClamp" typename="uint32_t" width="4">1</uint>
+				<uint name="fillModeNonSolid" typename="uint32_t" width="4">1</uint>
+				<uint name="depthBounds" typename="uint32_t" width="4">1</uint>
+				<uint name="wideLines" typename="uint32_t" width="4">1</uint>
+				<uint name="largePoints" typename="uint32_t" width="4">1</uint>
+				<uint name="alphaToOne" typename="uint32_t" width="4">1</uint>
+				<uint name="multiViewport" typename="uint32_t" width="4">1</uint>
+				<uint name="samplerAnisotropy" typename="uint32_t" width="4">1</uint>
+				<uint name="textureCompressionETC2" typename="uint32_t" width="4">0</uint>
+				<uint name="textureCompressionASTC_LDR" typename="uint32_t" width="4">0</uint>
+				<uint name="textureCompressionBC" typename="uint32_t" width="4">1</uint>
+				<uint name="occlusionQueryPrecise" typename="uint32_t" width="4">1</uint>
+				<uint name="pipelineStatisticsQuery" typename="uint32_t" width="4">1</uint>
+				<uint name="vertexPipelineStoresAndAtomics" typename="uint32_t" width="4">1</uint>
+				<uint name="fragmentStoresAndAtomics" typename="uint32_t" width="4">1</uint>
+				<uint name="shaderTessellationAndGeometryPointSize" typename="uint32_t" width="4">1</uint>
+				<uint name="shaderImageGatherExtended" typename="uint32_t" width="4">1</uint>
+				<uint name="shaderStorageImageExtendedFormats" typename="uint32_t" width="4">1</uint>
+				<uint name="shaderStorageImageMultisample" typename="uint32_t" width="4">1</uint>
+				<uint name="shaderStorageImageReadWithoutFormat" typename="uint32_t" width="4">1</uint>
+				<uint name="shaderStorageImageWriteWithoutFormat" typename="uint32_t" width="4">1</uint>
+				<uint name="shaderUniformBufferArrayDynamicIndexing" typename="uint32_t" width="4">1</uint>
+				<uint name="shaderSampledImageArrayDynamicIndexing" typename="uint32_t" width="4">1</uint>
+				<uint name="shaderStorageBufferArrayDynamicIndexing" typename="uint32_t" width="4">1</uint>
+				<uint name="shaderStorageImageArrayDynamicIndexing" typename="uint32_t" width="4">1</uint>
+				<uint name="shaderClipDistance" typename="uint32_t" width="4">1</uint>
+				<uint name="shaderCullDistance" typename="uint32_t" width="4">1</uint>
+				<uint name="shaderFloat64" typename="uint32_t" width="4">1</uint>
+				<uint name="shaderInt64" typename="uint32_t" width="4">1</uint>
+				<uint name="shaderInt16" typename="uint32_t" width="4">1</uint>
+				<uint name="shaderResourceResidency" typename="uint32_t" width="4">1</uint>
+				<uint name="shaderResourceMinLod" typename="uint32_t" width="4">1</uint>
+				<uint name="sparseBinding" typename="uint32_t" width="4">1</uint>
+				<uint name="sparseResidencyBuffer" typename="uint32_t" width="4">1</uint>
+				<uint name="sparseResidencyImage2D" typename="uint32_t" width="4">1</uint>
+				<uint name="sparseResidencyImage3D" typename="uint32_t" width="4">1</uint>
+				<uint name="sparseResidency2Samples" typename="uint32_t" width="4">0</uint>
+				<uint name="sparseResidency4Samples" typename="uint32_t" width="4">0</uint>
+				<uint name="sparseResidency8Samples" typename="uint32_t" width="4">0</uint>
+				<uint name="sparseResidency16Samples" typename="uint32_t" width="4">0</uint>
+				<uint name="sparseResidencyAliased" typename="uint32_t" width="4">1</uint>
+				<uint name="variableMultisampleRate" typename="uint32_t" width="4">1</uint>
+				<uint name="inheritedQueries" typename="uint32_t" width="4">0</uint>
+			</struct>
+			<uint name="queueCount" typename="uint32_t" width="4">1</uint>
+			<array name="queueProps" fixedarray="true">
+				<struct typename="VkQueueFamilyProperties">
+					<enum name="queueFlags" typename="VkQueueFlags" width="4" string="VK_QUEUE_GRAPHICS_BIT | VK_QUEUE_COMPUTE_BIT | VK_QUEUE_TRANSFER_BIT | VK_QUEUE_SPARSE_BINDING_BIT">15</enum>
+					<uint name="queueCount" typename="uint32_t" width="4">1</uint>
+					<uint name="timestampValidBits" typename="uint32_t" width="4">64</uint>
+					<struct name="minImageTransferGranularity" typename="VkExtent3D">
+						<uint name="width" typename="uint32_t" width="4">1</uint>
+						<uint name="height" typename="uint32_t" width="4">1</uint>
+						<uint name="depth" typename="uint32_t" width="4">1</uint>
+					</struct>
+				</struct>
+				<struct typename="VkQueueFamilyProperties">
+					<enum name="queueFlags" typename="VkQueueFlags" width="4" string="VkQueueFlagBits(0)">0</enum>
+					<uint name="queueCount" typename="uint32_t" width="4">0</uint>
+					<uint name="timestampValidBits" typename="uint32_t" width="4">0</uint>
+					<struct name="minImageTransferGranularity" typename="VkExtent3D">
+						<uint name="width" typename="uint32_t" width="4">0</uint>
+						<uint name="height" typename="uint32_t" width="4">0</uint>
+						<uint name="depth" typename="uint32_t" width="4">0</uint>
+					</struct>
+				</struct>
+				<struct typename="VkQueueFamilyProperties">
+					<enum name="queueFlags" typename="VkQueueFlags" width="4" string="VkQueueFlagBits(0)">0</enum>
+					<uint name="queueCount" typename="uint32_t" width="4">0</uint>
+					<uint name="timestampValidBits" typename="uint32_t" width="4">0</uint>
+					<struct name="minImageTransferGranularity" typename="VkExtent3D">
+						<uint name="width" typename="uint32_t" width="4">0</uint>
+						<uint name="height" typename="uint32_t" width="4">0</uint>
+						<uint name="depth" typename="uint32_t" width="4">0</uint>
+					</struct>
+				</struct>
+				<struct typename="VkQueueFamilyProperties">
+					<enum name="queueFlags" typename="VkQueueFlags" width="4" string="VkQueueFlagBits(0)">0</enum>
+					<uint name="queueCount" typename="uint32_t" width="4">0</uint>
+					<uint name="timestampValidBits" typename="uint32_t" width="4">0</uint>
+					<struct name="minImageTransferGranularity" typename="VkExtent3D">
+						<uint name="width" typename="uint32_t" width="4">0</uint>
+						<uint name="height" typename="uint32_t" width="4">0</uint>
+						<uint name="depth" typename="uint32_t" width="4">0</uint>
+					</struct>
+				</struct>
+				<struct typename="VkQueueFamilyProperties">
+					<enum name="queueFlags" typename="VkQueueFlags" width="4" string="VkQueueFlagBits(0)">0</enum>
+					<uint name="queueCount" typename="uint32_t" width="4">0</uint>
+					<uint name="timestampValidBits" typename="uint32_t" width="4">0</uint>
+					<struct name="minImageTransferGranularity" typename="VkExtent3D">
+						<uint name="width" typename="uint32_t" width="4">0</uint>
+						<uint name="height" typename="uint32_t" width="4">0</uint>
+						<uint name="depth" typename="uint32_t" width="4">0</uint>
+					</struct>
+				</struct>
+				<struct typename="VkQueueFamilyProperties">
+					<enum name="queueFlags" typename="VkQueueFlags" width="4" string="VkQueueFlagBits(0)">0</enum>
+					<uint name="queueCount" typename="uint32_t" width="4">0</uint>
+					<uint name="timestampValidBits" typename="uint32_t" width="4">0</uint>
+					<struct name="minImageTransferGranularity" typename="VkExtent3D">
+						<uint name="width" typename="uint32_t" width="4">0</uint>
+						<uint name="height" typename="uint32_t" width="4">0</uint>
+						<uint name="depth" typename="uint32_t" width="4">0</uint>
+					</struct>
+				</struct>
+				<struct typename="VkQueueFamilyProperties">
+					<enum name="queueFlags" typename="VkQueueFlags" width="4" string="VkQueueFlagBits(0)">0</enum>
+					<uint name="queueCount" typename="uint32_t" width="4">0</uint>
+					<uint name="timestampValidBits" typename="uint32_t" width="4">0</uint>
+					<struct name="minImageTransferGranularity" typename="VkExtent3D">
+						<uint name="width" typename="uint32_t" width="4">0</uint>
+						<uint name="height" typename="uint32_t" width="4">0</uint>
+						<uint name="depth" typename="uint32_t" width="4">0</uint>
+					</struct>
+				</struct>
+				<struct typename="VkQueueFamilyProperties">
+					<enum name="queueFlags" typename="VkQueueFlags" width="4" string="VkQueueFlagBits(0)">0</enum>
+					<uint name="queueCount" typename="uint32_t" width="4">0</uint>
+					<uint name="timestampValidBits" typename="uint32_t" width="4">0</uint>
+					<struct name="minImageTransferGranularity" typename="VkExtent3D">
+						<uint name="width" typename="uint32_t" width="4">0</uint>
+						<uint name="height" typename="uint32_t" width="4">0</uint>
+						<uint name="depth" typename="uint32_t" width="4">0</uint>
+					</struct>
+				</struct>
+				<struct typename="VkQueueFamilyProperties">
+					<enum name="queueFlags" typename="VkQueueFlags" width="4" string="VkQueueFlagBits(0)">0</enum>
+					<uint name="queueCount" typename="uint32_t" width="4">0</uint>
+					<uint name="timestampValidBits" typename="uint32_t" width="4">0</uint>
+					<struct name="minImageTransferGranularity" typename="VkExtent3D">
+						<uint name="width" typename="uint32_t" width="4">0</uint>
+						<uint name="height" typename="uint32_t" width="4">0</uint>
+						<uint name="depth" typename="uint32_t" width="4">0</uint>
+					</struct>
+				</struct>
+				<struct typename="VkQueueFamilyProperties">
+					<enum name="queueFlags" typename="VkQueueFlags" width="4" string="VkQueueFlagBits(0)">0</enum>
+					<uint name="queueCount" typename="uint32_t" width="4">0</uint>
+					<uint name="timestampValidBits" typename="uint32_t" width="4">0</uint>
+					<struct name="minImageTransferGranularity" typename="VkExtent3D">
+						<uint name="width" typename="uint32_t" width="4">0</uint>
+						<uint name="height" typename="uint32_t" width="4">0</uint>
+						<uint name="depth" typename="uint32_t" width="4">0</uint>
+					</struct>
+				</struct>
+				<struct typename="VkQueueFamilyProperties">
+					<enum name="queueFlags" typename="VkQueueFlags" width="4" string="VkQueueFlagBits(0)">0</enum>
+					<uint name="queueCount" typename="uint32_t" width="4">0</uint>
+					<uint name="timestampValidBits" typename="uint32_t" width="4">0</uint>
+					<struct name="minImageTransferGranularity" typename="VkExtent3D">
+						<uint name="width" typename="uint32_t" width="4">0</uint>
+						<uint name="height" typename="uint32_t" width="4">0</uint>
+						<uint name="depth" typename="uint32_t" width="4">0</uint>
+					</struct>
+				</struct>
+				<struct typename="VkQueueFamilyProperties">
+					<enum name="queueFlags" typename="VkQueueFlags" width="4" string="VkQueueFlagBits(0)">0</enum>
+					<uint name="queueCount" typename="uint32_t" width="4">0</uint>
+					<uint name="timestampValidBits" typename="uint32_t" width="4">0</uint>
+					<struct name="minImageTransferGranularity" typename="VkExtent3D">
+						<uint name="width" typename="uint32_t" width="4">0</uint>
+						<uint name="height" typename="uint32_t" width="4">0</uint>
+						<uint name="depth" typename="uint32_t" width="4">0</uint>
+					</struct>
+				</struct>
+				<struct typename="VkQueueFamilyProperties">
+					<enum name="queueFlags" typename="VkQueueFlags" width="4" string="VkQueueFlagBits(0)">0</enum>
+					<uint name="queueCount" typename="uint32_t" width="4">0</uint>
+					<uint name="timestampValidBits" typename="uint32_t" width="4">0</uint>
+					<struct name="minImageTransferGranularity" typename="VkExtent3D">
+						<uint name="width" typename="uint32_t" width="4">0</uint>
+						<uint name="height" typename="uint32_t" width="4">0</uint>
+						<uint name="depth" typename="uint32_t" width="4">0</uint>
+					</struct>
+				</struct>
+				<struct typename="VkQueueFamilyProperties">
+					<enum name="queueFlags" typename="VkQueueFlags" width="4" string="VkQueueFlagBits(0)">0</enum>
+					<uint name="queueCount" typename="uint32_t" width="4">0</uint>
+					<uint name="timestampValidBits" typename="uint32_t" width="4">0</uint>
+					<struct name="minImageTransferGranularity" typename="VkExtent3D">
+						<uint name="width" typename="uint32_t" width="4">0</uint>
+						<uint name="height" typename="uint32_t" width="4">0</uint>
+						<uint name="depth" typename="uint32_t" width="4">0</uint>
+					</struct>
+				</struct>
+				<struct typename="VkQueueFamilyProperties">
+					<enum name="queueFlags" typename="VkQueueFlags" width="4" string="VkQueueFlagBits(0)">0</enum>
+					<uint name="queueCount" typename="uint32_t" width="4">0</uint>
+					<uint name="timestampValidBits" typename="uint32_t" width="4">0</uint>
+					<struct name="minImageTransferGranularity" typename="VkExtent3D">
+						<uint name="width" typename="uint32_t" width="4">0</uint>
+						<uint name="height" typename="uint32_t" width="4">0</uint>
+						<uint name="depth" typename="uint32_t" width="4">0</uint>
+					</struct>
+				</struct>
+				<struct typename="VkQueueFamilyProperties">
+					<enum name="queueFlags" typename="VkQueueFlags" width="4" string="VkQueueFlagBits(0)">0</enum>
+					<uint name="queueCount" typename="uint32_t" width="4">0</uint>
+					<uint name="timestampValidBits" typename="uint32_t" width="4">0</uint>
+					<struct name="minImageTransferGranularity" typename="VkExtent3D">
+						<uint name="width" typename="uint32_t" width="4">0</uint>
+						<uint name="height" typename="uint32_t" width="4">0</uint>
+						<uint name="depth" typename="uint32_t" width="4">0</uint>
+					</struct>
+				</struct>
+			</array>
+			<struct name="driverProps" typename="VkPhysicalDeviceDriverProperties" importantchildren="true">
+				<enum name="sType" typename="VkStructureType" width="4" string="VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_DRIVER_PROPERTIES">1000196000</enum>
+				<null name="pNext" typename="void *" />
+				<enum name="driverID" typename="VkDriverId" width="4" string="VK_DRIVER_ID_MESA_LLVMPIPE">13</enum>
+				<string name="driverName" typename="string">llvmpipe</string>
+				<string name="driverInfo" typename="string">Mesa 26.2.4-1ubuntu1 (LLVM 22.1.8)</string>
+				<struct name="conformanceVersion" typename="VkConformanceVersion">
+					<uint name="major" typename="uint8_t" width="1">1</uint>
+					<uint name="minor" typename="uint8_t" width="1">3</uint>
+					<uint name="subminor" typename="uint8_t" width="1">1</uint>
+					<uint name="patch" typename="uint8_t" width="1">1</uint>
+				</struct>
+			</struct>
+		</chunk>
+		<chunk id="1001" chunkIndex="2" name="vkCreateDevice" length="112" threadID="139656579295232" timestamp="243961011524" duration="14204605">
+			<ResourceId name="physicalDevice" typename="VkPhysicalDevice" width="8" important="true">8</ResourceId>
+			<struct name="CreateInfo" typename="VkDeviceCreateInfo" important="true" importantchildren="true">
+				<enum name="sType" typename="VkStructureType" width="4" string="VK_STRUCTURE_TYPE_DEVICE_CREATE_INFO">3</enum>
+				<null name="pNext" typename="void *" />
+				<enum name="flags" typename="VkDeviceCreateFlags" width="4" string="0">0</enum>
+				<uint name="queueCreateInfoCount" typename="uint32_t" width="4">1</uint>
+				<array name="pQueueCreateInfos">
+					<struct typename="VkDeviceQueueCreateInfo" importantchildren="true">
+						<enum name="sType" typename="VkStructureType" width="4" string="VK_STRUCTURE_TYPE_DEVICE_QUEUE_CREATE_INFO">2</enum>
+						<null name="pNext" typename="void *" />
+						<enum name="flags" typename="VkDeviceQueueCreateFlags" width="4" string="VkDeviceQueueCreateFlagBits(0)">0</enum>
+						<uint name="queueFamilyIndex" typename="uint32_t" width="4">0</uint>
+						<uint name="queueCount" typename="uint32_t" width="4">1</uint>
+						<array name="pQueuePriorities">
+							<float typename="float" width="4">1</float>
+						</array>
+					</struct>
+				</array>
+				<uint name="enabledLayerCount" typename="uint32_t" width="4">0</uint>
+				<array name="ppEnabledLayerNames" typename="string" />
+				<uint name="enabledExtensionCount" typename="uint32_t" width="4">1</uint>
+				<array name="ppEnabledExtensionNames" important="true">
+					<string typename="string">VK_KHR_swapchain</string>
+				</array>
+				<null name="pEnabledFeatures" typename="VkPhysicalDeviceFeatures" />
+			</struct>
+			<null name="pAllocator" typename="VkAllocationCallbacks" />
+			<ResourceId name="Device" typename="VkDevice" width="8">9</ResourceId>
+		</chunk>
+		<chunk id="1002" chunkIndex="3" name="vkGetDeviceQueue" length="24" threadID="139656579295232" timestamp="244159981422" duration="543">
+			<ResourceId name="device" typename="VkDevice" width="8">9</ResourceId>
+			<uint name="queueFamilyIndex" typename="uint32_t" width="4" important="true">0</uint>
+			<uint name="queueIndex" typename="uint32_t" width="4" important="true">0</uint>
+			<ResourceId name="Queue" typename="VkQueue" width="8">90</ResourceId>
+		</chunk>
+		<chunk id="1093" chunkIndex="4" name="vkCreateSwapchainKHR" length="130" threadID="139656579295232" timestamp="244160715589" duration="0">
+			<ResourceId name="device" typename="VkDevice" width="8">9</ResourceId>
+			<struct name="CreateInfo" typename="VkSwapchainCreateInfoKHR" important="true" importantchildren="true">
+				<enum name="sType" typename="VkStructureType" width="4" string="VK_STRUCTURE_TYPE_SWAPCHAIN_CREATE_INFO_KHR">1000001000</enum>
+				<null name="pNext" typename="void *" />
+				<enum name="flags" typename="VkSwapchainCreateFlagsKHR" width="4" string="VkSwapchainCreateFlagBitsKHR(0)">0</enum>
+				<ResourceId name="surface" typename="VkSurfaceKHR" width="8">0</ResourceId>
+				<uint name="minImageCount" typename="uint32_t" width="4" important="true">3</uint>
+				<enum name="imageFormat" typename="VkFormat" width="4" important="true" string="VK_FORMAT_B8G8R8A8_UNORM">44</enum>
+				<enum name="imageColorSpace" typename="VkColorSpaceKHR" width="4" string="VK_COLOR_SPACE_SRGB_NONLINEAR_KHR">0</enum>
+				<struct name="imageExtent" typename="VkExtent2D">
+					<uint name="width" typename="uint32_t" width="4">192</uint>
+					<uint name="height" typename="uint32_t" width="4">128</uint>
+				</struct>
+				<uint name="imageArrayLayers" typename="uint32_t" width="4">1</uint>
+				<enum name="imageUsage" typename="VkImageUsageFlags" width="4" string="VK_IMAGE_USAGE_TRANSFER_SRC_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT | VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT">19</enum>
+				<enum name="imageSharingMode" typename="VkSharingMode" width="4" string="VK_SHARING_MODE_EXCLUSIVE">0</enum>
+				<uint name="queueFamilyIndexCount" typename="uint32_t" width="4">0</uint>
+				<array name="pQueueFamilyIndices" typename="uint32_t" />
+				<enum name="preTransform" typename="VkSurfaceTransformFlagBitsKHR" width="4" string="VK_SURFACE_TRANSFORM_IDENTITY_BIT_KHR">1</enum>
+				<enum name="compositeAlpha" typename="VkCompositeAlphaFlagBitsKHR" width="4" string="VK_COMPOSITE_ALPHA_OPAQUE_BIT_KHR">1</enum>
+				<enum name="presentMode" typename="VkPresentModeKHR" width="4" string="VK_PRESENT_MODE_FIFO_KHR">2</enum>
+				<uint name="clipped" typename="uint32_t" width="4">1</uint>
+				<ResourceId name="oldSwapchain" typename="VkSwapchainKHR" width="8">0</ResourceId>
+			</struct>
+			<null name="pAllocator" typename="VkAllocationCallbacks" />
+			<ResourceId name="SwapChain" typename="VkSwapchainKHR" width="8">92</ResourceId>
+			<uint name="NumImages" typename="uint32_t" width="4">3</uint>
+			<array name="opaqueData" typename="VkOpaqueCaptureDescriptorDataCreateInfoEXT" hidden="true" />
+			<array name="imageMemOffsets" typename="uint64_t" hidden="true" />
+			<uint name="opaqueMemAddress" typename="uint64_t" width="8" hidden="true">0</uint>
+		</chunk>
+		<chunk id="1024" chunkIndex="5" name="vkGetSwapchainImagesKHR" length="28" threadID="139656579295232" timestamp="244160722744" duration="242">
+			<ResourceId name="device" typename="VkDevice" width="8">9</ResourceId>
+			<ResourceId name="Swapchain" typename="VkSwapchainKHR" width="8" important="true">92</ResourceId>
+			<uint name="SwapchainImageIndex" typename="uint32_t" width="4" important="true">0</uint>
+			<ResourceId name="SwapchainImage" typename="VkImage" width="8">94</ResourceId>
+		</chunk>
+		<chunk id="1024" chunkIndex="6" name="vkGetSwapchainImagesKHR" length="28" threadID="139656579295232" timestamp="244160725688" duration="0">
+			<ResourceId name="device" typename="VkDevice" width="8">9</ResourceId>
+			<ResourceId name="Swapchain" typename="VkSwapchainKHR" width="8" important="true">92</ResourceId>
+			<uint name="SwapchainImageIndex" typename="uint32_t" width="4" important="true">1</uint>
+			<ResourceId name="SwapchainImage" typename="VkImage" width="8">95</ResourceId>
+		</chunk>
+		<chunk id="1024" chunkIndex="7" name="vkGetSwapchainImagesKHR" length="28" threadID="139656579295232" timestamp="244160726764" duration="0">
+			<ResourceId name="device" typename="VkDevice" width="8">9</ResourceId>
+			<ResourceId name="Swapchain" typename="VkSwapchainKHR" width="8" important="true">92</ResourceId>
+			<uint name="SwapchainImageIndex" typename="uint32_t" width="4" important="true">2</uint>
+			<ResourceId name="SwapchainImage" typename="VkImage" width="8">96</ResourceId>
+		</chunk>
+		<chunk id="1006" chunkIndex="8" name="vkCreateCommandPool" length="30" threadID="139656579295232" timestamp="244160760291" duration="669">
+			<ResourceId name="device" typename="VkDevice" width="8">9</ResourceId>
+			<struct name="CreateInfo" typename="VkCommandPoolCreateInfo" important="true" importantchildren="true">
+				<enum name="sType" typename="VkStructureType" width="4" string="VK_STRUCTURE_TYPE_COMMAND_POOL_CREATE_INFO">39</enum>
+				<null name="pNext" typename="void *" />
+				<enum name="flags" typename="VkCommandPoolCreateFlags" width="4" important="true" string="VkCommandPoolCreateFlagBits(0)">0</enum>
+				<uint name="queueFamilyIndex" typename="uint32_t" width="4">0</uint>
+			</struct>
+			<null name="pAllocator" typename="VkAllocationCallbacks" />
+			<ResourceId name="CmdPool" typename="VkCommandPool" width="8">112</ResourceId>
+		</chunk>
+		<chunk id="1013" chunkIndex="9" name="vkCreateBuffer" length="67" threadID="139656579295232" timestamp="244160768414" duration="663">
+			<ResourceId name="device" typename="VkDevice" width="8">9</ResourceId>
+			<struct name="CreateInfo" typename="VkBufferCreateInfo" important="true" importantchildren="true">
+				<enum name="sType" typename="VkStructureType" width="4" string="VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO">12</enum>
+				<null name="pNext" typename="void *" />
+				<enum name="flags" typename="VkBufferCreateFlags" width="4" string="VkBufferCreateFlagBits(0)">0</enum>
+				<uint name="size" typename="uint64_t" width="8" important="true">112</uint>
+				<enum name="usage" typename="VkBufferUsageFlags" width="4" string="VK_BUFFER_USAGE_VERTEX_BUFFER_BIT">128</enum>
+				<enum name="sharingMode" typename="VkSharingMode" width="4" string="VK_SHARING_MODE_EXCLUSIVE">0</enum>
+				<uint name="queueFamilyIndexCount" typename="uint32_t" width="4">0</uint>
+				<null name="pQueueFamilyIndices" typename="uint32_t" />
+			</struct>
+			<null name="pAllocator" typename="VkAllocationCallbacks" />
+			<ResourceId name="Buffer" typename="VkBuffer" width="8">113</ResourceId>
+			<struct name="memoryRequirements" typename="VkMemoryRequirements">
+				<uint name="size" typename="uint64_t" width="8">112</uint>
+				<uint name="alignment" typename="uint64_t" width="8">64</uint>
+				<uint name="memoryTypeBits" typename="uint32_t" width="4">1</uint>
+			</struct>
+		</chunk>
+		<chunk id="1003" chunkIndex="10" name="vkAllocateMemory" length="34" threadID="139656579295232" timestamp="244160781795" duration="2537">
+			<ResourceId name="device" typename="VkDevice" width="8">9</ResourceId>
+			<struct name="AllocateInfo" typename="VkMemoryAllocateInfo" important="true" importantchildren="true">
+				<enum name="sType" typename="VkStructureType" width="4" string="VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO">5</enum>
+				<null name="pNext" typename="void *" />
+				<uint name="allocationSize" typename="uint64_t" width="8" important="true">112</uint>
+				<uint name="memoryTypeIndex" typename="uint32_t" width="4" important="true">0</uint>
+			</struct>
+			<null name="pAllocator" typename="VkAllocationCallbacks" />
+			<ResourceId name="Memory" typename="VkDeviceMemory" width="8">114</ResourceId>
+		</chunk>
+		<chunk id="1042" chunkIndex="11" name="vkBindBufferMemory" length="32" threadID="139656579295232" timestamp="244160790020" duration="95">
+			<ResourceId name="device" typename="VkDevice" width="8">9</ResourceId>
+			<ResourceId name="buffer" typename="VkBuffer" width="8" important="true">113</ResourceId>
+			<ResourceId name="memory" typename="VkDeviceMemory" width="8" important="true">114</ResourceId>
+			<uint name="memoryOffset" typename="uint64_t" width="8">0</uint>
+		</chunk>
+		<chunk id="1105" chunkIndex="12" name="vkSetDebugUtilsObjectNameEXT" length="18" threadID="139656579295232" timestamp="244160806715" duration="0">
+			<ResourceId name="Object" typename="ResourceId" width="8" important="true">113</ResourceId>
+			<string name="ObjectName" typename="string" important="true">Shapes</string>
+		</chunk>
+		<chunk id="1013" chunkIndex="13" name="vkCreateBuffer" length="67" threadID="139656579295232" timestamp="244160809600" duration="364">
+			<ResourceId name="device" typename="VkDevice" width="8">9</ResourceId>
+			<struct name="CreateInfo" typename="VkBufferCreateInfo" important="true" importantchildren="true">
+				<enum name="sType" typename="VkStructureType" width="4" string="VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO">12</enum>
+				<null name="pNext" typename="void *" />
+				<enum name="flags" typename="VkBufferCreateFlags" width="4" string="VkBufferCreateFlagBits(0)">0</enum>
+				<uint name="size" typename="uint64_t" width="8" important="true">18</uint>
+				<enum name="usage" typename="VkBufferUsageFlags" width="4" string="VK_BUFFER_USAGE_INDEX_BUFFER_BIT">64</enum>
+				<enum name="sharingMode" typename="VkSharingMode" width="4" string="VK_SHARING_MODE_EXCLUSIVE">0</enum>
+				<uint name="queueFamilyIndexCount" typename="uint32_t" width="4">0</uint>
+				<null name="pQueueFamilyIndices" typename="uint32_t" />
+			</struct>
+			<null name="pAllocator" typename="VkAllocationCallbacks" />
+			<ResourceId name="Buffer" typename="VkBuffer" width="8">116</ResourceId>
+			<struct name="memoryRequirements" typename="VkMemoryRequirements">
+				<uint name="size" typename="uint64_t" width="8">18</uint>
+				<uint name="alignment" typename="uint64_t" width="8">64</uint>
+				<uint name="memoryTypeBits" typename="uint32_t" width="4">1</uint>
+			</struct>
+		</chunk>
+		<chunk id="1003" chunkIndex="14" name="vkAllocateMemory" length="34" threadID="139656579295232" timestamp="244160811945" duration="1717">
+			<ResourceId name="device" typename="VkDevice" width="8">9</ResourceId>
+			<struct name="AllocateInfo" typename="VkMemoryAllocateInfo" important="true" importantchildren="true">
+				<enum name="sType" typename="VkStructureType" width="4" string="VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO">5</enum>
+				<null name="pNext" typename="void *" />
+				<uint name="allocationSize" typename="uint64_t" width="8" important="true">18</uint>
+				<uint name="memoryTypeIndex" typename="uint32_t" width="4" important="true">0</uint>
+			</struct>
+			<null name="pAllocator" typename="VkAllocationCallbacks" />
+			<ResourceId name="Memory" typename="VkDeviceMemory" width="8">117</ResourceId>
+		</chunk>
+		<chunk id="1042" chunkIndex="15" name="vkBindBufferMemory" length="32" threadID="139656579295232" timestamp="244160814799" duration="55">
+			<ResourceId name="device" typename="VkDevice" width="8">9</ResourceId>
+			<ResourceId name="buffer" typename="VkBuffer" width="8" important="true">116</ResourceId>
+			<ResourceId name="memory" typename="VkDeviceMemory" width="8" important="true">117</ResourceId>
+			<uint name="memoryOffset" typename="uint64_t" width="8">0</uint>
+		</chunk>
+		<chunk id="1105" chunkIndex="16" name="vkSetDebugUtilsObjectNameEXT" length="27" threadID="139656579295232" timestamp="244160818935" duration="0">
+			<ResourceId name="Object" typename="ResourceId" width="8" important="true">116</ResourceId>
+			<string name="ObjectName" typename="string" important="true">Shapes' indices</string>
+		</chunk>
+		<chunk id="1015" chunkIndex="17" name="vkCreateImage" length="106" threadID="139656579295232" timestamp="244160850240" duration="645">
+			<ResourceId name="device" typename="VkDevice" width="8">9</ResourceId>
+			<struct name="CreateInfo" typename="VkImageCreateInfo" important="true" importantchildren="true">
+				<enum name="sType" typename="VkStructureType" width="4" string="VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO">14</enum>
+				<null name="pNext" typename="void *" />
+				<enum name="flags" typename="VkImageCreateFlags" width="4" string="VkImageCreateFlagBits(0)">0</enum>
+				<enum name="imageType" typename="VkImageType" width="4" string="VK_IMAGE_TYPE_2D">1</enum>
+				<enum name="format" typename="VkFormat" width="4" important="true" string="VK_FORMAT_R8G8B8A8_UNORM">37</enum>
+				<struct name="extent" typename="VkExtent3D" important="true">
+					<uint name="width" typename="uint32_t" width="4">64</uint>
+					<uint name="height" typename="uint32_t" width="4">64</uint>
+					<uint name="depth" typename="uint32_t" width="4">1</uint>
+				</struct>
+				<uint name="mipLevels" typename="uint32_t" width="4">1</uint>
+				<uint name="arrayLayers" typename="uint32_t" width="4">1</uint>
+				<enum name="samples" typename="VkSampleCountFlagBits" width="4" string="VK_SAMPLE_COUNT_1_BIT">1</enum>
+				<enum name="tiling" typename="VkImageTiling" width="4" string="VK_IMAGE_TILING_OPTIMAL">0</enum>
+				<enum name="usage" typename="VkImageUsageFlags" width="4" string="VK_IMAGE_USAGE_TRANSFER_SRC_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT | VK_IMAGE_USAGE_SAMPLED_BIT">7</enum>
+				<enum name="sharingMode" typename="VkSharingMode" width="4" string="VK_SHARING_MODE_EXCLUSIVE">0</enum>
+				<uint name="queueFamilyIndexCount" typename="uint32_t" width="4">0</uint>
+				<array name="pQueueFamilyIndices" typename="uint32_t" />
+				<enum name="initialLayout" typename="VkImageLayout" width="4" string="VK_IMAGE_LAYOUT_UNDEFINED">0</enum>
+			</struct>
+			<null name="pAllocator" typename="VkAllocationCallbacks" />
+			<ResourceId name="Image" typename="VkImage" width="8">122</ResourceId>
+			<struct name="memoryRequirements" typename="VkMemoryRequirements">
+				<uint name="size" typename="uint64_t" width="8">16384</uint>
+				<uint name="alignment" typename="uint64_t" width="8">64</uint>
+				<uint name="memoryTypeBits" typename="uint32_t" width="4">1</uint>
+			</struct>
+		</chunk>
+		<chunk id="1003" chunkIndex="18" name="vkAllocateMemory" length="34" threadID="139656579295232" timestamp="244160855440" duration="2019">
+			<ResourceId name="device" typename="VkDevice" width="8">9</ResourceId>
+			<struct name="AllocateInfo" typename="VkMemoryAllocateInfo" important="true" importantchildren="true">
+				<enum name="sType" typename="VkStructureType" width="4" string="VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO">5</enum>
+				<null name="pNext" typename="void *" />
+				<uint name="allocationSize" typename="uint64_t" width="8" important="true">16384</uint>
+				<uint name="memoryTypeIndex" typename="uint32_t" width="4" important="true">0</uint>
+			</struct>
+			<null name="pAllocator" typename="VkAllocationCallbacks" />
+			<ResourceId name="Memory" typename="VkDeviceMemory" width="8">123</ResourceId>
+		</chunk>
+		<chunk id="1043" chunkIndex="19" name="vkBindImageMemory" length="32" threadID="139656579295232" timestamp="244160858875" duration="107">
+			<ResourceId name="device" typename="VkDevice" width="8">9</ResourceId>
+			<ResourceId name="image" typename="VkImage" width="8" important="true">122</ResourceId>
+			<ResourceId name="memory" typename="VkDeviceMemory" width="8" important="true">123</ResourceId>
+			<uint name="memoryOffset" typename="uint64_t" width="8">0</uint>
+		</chunk>
+		<chunk id="1016" chunkIndex="20" name="vkCreateImageView" length="78" threadID="139656579295232" timestamp="244160860994" duration="2061">
+			<ResourceId name="device" typename="VkDevice" width="8">9</ResourceId>
+			<struct name="CreateInfo" typename="VkImageViewCreateInfo" important="true" importantchildren="true">
+				<enum name="sType" typename="VkStructureType" width="4" string="VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO">15</enum>
+				<null name="pNext" typename="void *" />
+				<enum name="flags" typename="VkImageViewCreateFlags" width="4" string="VkImageViewCreateFlagBits(0)">0</enum>
+				<ResourceId name="image" typename="VkImage" width="8" important="true">122</ResourceId>
+				<enum name="viewType" typename="VkImageViewType" width="4" string="VK_IMAGE_VIEW_TYPE_2D">1</enum>
+				<enum name="format" typename="VkFormat" width="4" important="true" string="VK_FORMAT_R8G8B8A8_UNORM">37</enum>
+				<struct name="components" typename="VkComponentMapping">
+					<enum name="r" typename="VkComponentSwizzle" width="4" string="VK_COMPONENT_SWIZZLE_IDENTITY">0</enum>
+					<enum name="g" typename="VkComponentSwizzle" width="4" string="VK_COMPONENT_SWIZZLE_IDENTITY">0</enum>
+					<enum name="b" typename="VkComponentSwizzle" width="4" string="VK_COMPONENT_SWIZZLE_IDENTITY">0</enum>
+					<enum name="a" typename="VkComponentSwizzle" width="4" string="VK_COMPONENT_SWIZZLE_IDENTITY">0</enum>
+				</struct>
+				<struct name="subresourceRange" typename="VkImageSubresourceRange">
+					<enum name="aspectMask" typename="VkImageAspectFlags" width="4" string="VK_IMAGE_ASPECT_COLOR_BIT">1</enum>
+					<uint name="baseMipLevel" typename="uint32_t" width="4">0</uint>
+					<uint name="levelCount" typename="uint32_t" width="4">1</uint>
+					<uint name="baseArrayLayer" typename="uint32_t" width="4">0</uint>
+					<uint name="layerCount" typename="uint32_t" width="4">1</uint>
+				</struct>
+			</struct>
+			<null name="pAllocator" typename="VkAllocationCallbacks" />
+			<ResourceId name="View" typename="VkImageView" width="8">125</ResourceId>
+		</chunk>
+		<chunk id="1105" chunkIndex="21" name="vkSetDebugUtilsObjectNameEXT" length="19" threadID="139656579295232" timestamp="244160866694" duration="0">
+			<ResourceId name="Object" typename="ResourceId" width="8" important="true">122</ResourceId>
+			<string name="ObjectName" typename="string" important="true">Checker</string>
+		</chunk>
+		<chunk id="1015" chunkIndex="22" name="vkCreateImage" length="106" threadID="139656579295232" timestamp="244160867061" duration="588">
+			<ResourceId name="device" typename="VkDevice" width="8">9</ResourceId>
+			<struct name="CreateInfo" typename="VkImageCreateInfo" important="true" importantchildren="true">
+				<enum name="sType" typename="VkStructureType" width="4" string="VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO">14</enum>
+				<null name="pNext" typename="void *" />
+				<enum name="flags" typename="VkImageCreateFlags" width="4" string="VkImageCreateFlagBits(0)">0</enum>
+				<enum name="imageType" typename="VkImageType" width="4" string="VK_IMAGE_TYPE_2D">1</enum>
+				<enum name="format" typename="VkFormat" width="4" important="true" string="VK_FORMAT_D32_SFLOAT">126</enum>
+				<struct name="extent" typename="VkExtent3D" important="true">
+					<uint name="width" typename="uint32_t" width="4">64</uint>
+					<uint name="height" typename="uint32_t" width="4">64</uint>
+					<uint name="depth" typename="uint32_t" width="4">1</uint>
+				</struct>
+				<uint name="mipLevels" typename="uint32_t" width="4">1</uint>
+				<uint name="arrayLayers" typename="uint32_t" width="4">1</uint>
+				<enum name="samples" typename="VkSampleCountFlagBits" width="4" string="VK_SAMPLE_COUNT_1_BIT">1</enum>
+				<enum name="tiling" typename="VkImageTiling" width="4" string="VK_IMAGE_TILING_OPTIMAL">0</enum>
+				<enum name="usage" typename="VkImageUsageFlags" width="4" string="VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT">32</enum>
+				<enum name="sharingMode" typename="VkSharingMode" width="4" string="VK_SHARING_MODE_EXCLUSIVE">0</enum>
+				<uint name="queueFamilyIndexCount" typename="uint32_t" width="4">0</uint>
+				<array name="pQueueFamilyIndices" typename="uint32_t" />
+				<enum name="initialLayout" typename="VkImageLayout" width="4" string="VK_IMAGE_LAYOUT_UNDEFINED">0</enum>
+			</struct>
+			<null name="pAllocator" typename="VkAllocationCallbacks" />
+			<ResourceId name="Image" typename="VkImage" width="8">126</ResourceId>
+			<struct name="memoryRequirements" typename="VkMemoryRequirements">
+				<uint name="size" typename="uint64_t" width="8">16384</uint>
+				<uint name="alignment" typename="uint64_t" width="8">64</uint>
+				<uint name="memoryTypeBits" typename="uint32_t" width="4">1</uint>
+			</struct>
+		</chunk>
+		<chunk id="1003" chunkIndex="23" name="vkAllocateMemory" length="34" threadID="139656579295232" timestamp="244160869595" duration="1640">
+			<ResourceId name="device" typename="VkDevice" width="8">9</ResourceId>
+			<struct name="AllocateInfo" typename="VkMemoryAllocateInfo" important="true" importantchildren="true">
+				<enum name="sType" typename="VkStructureType" width="4" string="VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO">5</enum>
+				<null name="pNext" typename="void *" />
+				<uint name="allocationSize" typename="uint64_t" width="8" important="true">16384</uint>
+				<uint name="memoryTypeIndex" typename="uint32_t" width="4" important="true">0</uint>
+			</struct>
+			<null name="pAllocator" typename="VkAllocationCallbacks" />
+			<ResourceId name="Memory" typename="VkDeviceMemory" width="8">127</ResourceId>
+		</chunk>
+		<chunk id="1043" chunkIndex="24" name="vkBindImageMemory" length="32" threadID="139656579295232" timestamp="244160872355" duration="54">
+			<ResourceId name="device" typename="VkDevice" width="8">9</ResourceId>
+			<ResourceId name="image" typename="VkImage" width="8" important="true">126</ResourceId>
+			<ResourceId name="memory" typename="VkDeviceMemory" width="8" important="true">127</ResourceId>
+			<uint name="memoryOffset" typename="uint64_t" width="8">0</uint>
+		</chunk>
+		<chunk id="1016" chunkIndex="25" name="vkCreateImageView" length="78" threadID="139656579295232" timestamp="244160872801" duration="2711">
+			<ResourceId name="device" typename="VkDevice" width="8">9</ResourceId>
+			<struct name="CreateInfo" typename="VkImageViewCreateInfo" important="true" importantchildren="true">
+				<enum name="sType" typename="VkStructureType" width="4" string="VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO">15</enum>
+				<null name="pNext" typename="void *" />
+				<enum name="flags" typename="VkImageViewCreateFlags" width="4" string="VkImageViewCreateFlagBits(0)">0</enum>
+				<ResourceId name="image" typename="VkImage" width="8" important="true">126</ResourceId>
+				<enum name="viewType" typename="VkImageViewType" width="4" string="VK_IMAGE_VIEW_TYPE_2D">1</enum>
+				<enum name="format" typename="VkFormat" width="4" important="true" string="VK_FORMAT_D32_SFLOAT">126</enum>
+				<struct name="components" typename="VkComponentMapping">
+					<enum name="r" typename="VkComponentSwizzle" width="4" string="VK_COMPONENT_SWIZZLE_IDENTITY">0</enum>
+					<enum name="g" typename="VkComponentSwizzle" width="4" string="VK_COMPONENT_SWIZZLE_IDENTITY">0</enum>
+					<enum name="b" typename="VkComponentSwizzle" width="4" string="VK_COMPONENT_SWIZZLE_IDENTITY">0</enum>
+					<enum name="a" typename="VkComponentSwizzle" width="4" string="VK_COMPONENT_SWIZZLE_IDENTITY">0</enum>
+				</struct>
+				<struct name="subresourceRange" typename="VkImageSubresourceRange">
+					<enum name="aspectMask" typename="VkImageAspectFlags" width="4" string="VK_IMAGE_ASPECT_DEPTH_BIT">2</enum>
+					<uint name="baseMipLevel" typename="uint32_t" width="4">0</uint>
+					<uint name="levelCount" typename="uint32_t" width="4">1</uint>
+					<uint name="baseArrayLayer" typename="uint32_t" width="4">0</uint>
+					<uint name="layerCount" typename="uint32_t" width="4">1</uint>
+				</struct>
+			</struct>
+			<null name="pAllocator" typename="VkAllocationCallbacks" />
+			<ResourceId name="View" typename="VkImageView" width="8">129</ResourceId>
+		</chunk>
+		<chunk id="1105" chunkIndex="26" name="vkSetDebugUtilsObjectNameEXT" length="22" threadID="139656579295232" timestamp="244160876275" duration="0">
+			<ResourceId name="Object" typename="ResourceId" width="8" important="true">126</ResourceId>
+			<string name="ObjectName" typename="string" important="true">Shadow map</string>
+		</chunk>
+		<chunk id="1015" chunkIndex="27" name="vkCreateImage" length="106" threadID="139656579295232" timestamp="244160877414" duration="1723">
+			<ResourceId name="device" typename="VkDevice" width="8">9</ResourceId>
+			<struct name="CreateInfo" typename="VkImageCreateInfo" important="true" importantchildren="true">
+				<enum name="sType" typename="VkStructureType" width="4" string="VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO">14</enum>
+				<null name="pNext" typename="void *" />
+				<enum name="flags" typename="VkImageCreateFlags" width="4" string="VkImageCreateFlagBits(0)">0</enum>
+				<enum name="imageType" typename="VkImageType" width="4" string="VK_IMAGE_TYPE_2D">1</enum>
+				<enum name="format" typename="VkFormat" width="4" important="true" string="VK_FORMAT_R8G8B8A8_UNORM">37</enum>
+				<struct name="extent" typename="VkExtent3D" important="true">
+					<uint name="width" typename="uint32_t" width="4">192</uint>
+					<uint name="height" typename="uint32_t" width="4">128</uint>
+					<uint name="depth" typename="uint32_t" width="4">1</uint>
+				</struct>
+				<uint name="mipLevels" typename="uint32_t" width="4">1</uint>
+				<uint name="arrayLayers" typename="uint32_t" width="4">1</uint>
+				<enum name="samples" typename="VkSampleCountFlagBits" width="4" string="VK_SAMPLE_COUNT_1_BIT">1</enum>
+				<enum name="tiling" typename="VkImageTiling" width="4" string="VK_IMAGE_TILING_OPTIMAL">0</enum>
+				<enum name="usage" typename="VkImageUsageFlags" width="4" string="VK_IMAGE_USAGE_TRANSFER_SRC_BIT | VK_IMAGE_USAGE_STORAGE_BIT | VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT">25</enum>
+				<enum name="sharingMode" typename="VkSharingMode" width="4" string="VK_SHARING_MODE_EXCLUSIVE">0</enum>
+				<uint name="queueFamilyIndexCount" typename="uint32_t" width="4">0</uint>
+				<array name="pQueueFamilyIndices" typename="uint32_t" />
+				<enum name="initialLayout" typename="VkImageLayout" width="4" string="VK_IMAGE_LAYOUT_UNDEFINED">0</enum>
+			</struct>
+			<null name="pAllocator" typename="VkAllocationCallbacks" />
+			<ResourceId name="Image" typename="VkImage" width="8">130</ResourceId>
+			<struct name="memoryRequirements" typename="VkMemoryRequirements">
+				<uint name="size" typename="uint64_t" width="8">98304</uint>
+				<uint name="alignment" typename="uint64_t" width="8">64</uint>
+				<uint name="memoryTypeBits" typename="uint32_t" width="4">1</uint>
+			</struct>
+		</chunk>
+		<chunk id="1003" chunkIndex="28" name="vkAllocateMemory" length="34" threadID="139656579295232" timestamp="244160881193" duration="4888">
+			<ResourceId name="device" typename="VkDevice" width="8">9</ResourceId>
+			<struct name="AllocateInfo" typename="VkMemoryAllocateInfo" important="true" importantchildren="true">
+				<enum name="sType" typename="VkStructureType" width="4" string="VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO">5</enum>
+				<null name="pNext" typename="void *" />
+				<uint name="allocationSize" typename="uint64_t" width="8" important="true">98304</uint>
+				<uint name="memoryTypeIndex" typename="uint32_t" width="4" important="true">0</uint>
+			</struct>
+			<null name="pAllocator" typename="VkAllocationCallbacks" />
+			<ResourceId name="Memory" typename="VkDeviceMemory" width="8">131</ResourceId>
+		</chunk>
+		<chunk id="1043" chunkIndex="29" name="vkBindImageMemory" length="32" threadID="139656579295232" timestamp="244160887277" duration="55">
+			<ResourceId name="device" typename="VkDevice" width="8">9</ResourceId>
+			<ResourceId name="image" typename="VkImage" width="8" important="true">130</ResourceId>
+			<ResourceId name="memory" typename="VkDeviceMemory" width="8" important="true">131</ResourceId>
+			<uint name="memoryOffset" typename="uint64_t" width="8">0</uint>
+		</chunk>
+		<chunk id="1016" chunkIndex="30" name="vkCreateImageView" length="78" threadID="139656579295232" timestamp="244160887960" duration="636574">
+			<ResourceId name="device" typename="VkDevice" width="8">9</ResourceId>
+			<struct name="CreateInfo" typename="VkImageViewCreateInfo" important="true" importantchildren="true">
+				<enum name="sType" typename="VkStructureType" width="4" string="VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO">15</enum>
+				<null name="pNext" typename="void *" />
+				<enum name="flags" typename="VkImageViewCreateFlags" width="4" string="VkImageViewCreateFlagBits(0)">0</enum>
+				<ResourceId name="image" typename="VkImage" width="8" important="true">130</ResourceId>
+				<enum name="viewType" typename="VkImageViewType" width="4" string="VK_IMAGE_VIEW_TYPE_2D">1</enum>
+				<enum name="format" typename="VkFormat" width="4" important="true" string="VK_FORMAT_R8G8B8A8_UNORM">37</enum>
+				<struct name="components" typename="VkComponentMapping">
+					<enum name="r" typename="VkComponentSwizzle" width="4" string="VK_COMPONENT_SWIZZLE_IDENTITY">0</enum>
+					<enum name="g" typename="VkComponentSwizzle" width="4" string="VK_COMPONENT_SWIZZLE_IDENTITY">0</enum>
+					<enum name="b" typename="VkComponentSwizzle" width="4" string="VK_COMPONENT_SWIZZLE_IDENTITY">0</enum>
+					<enum name="a" typename="VkComponentSwizzle" width="4" string="VK_COMPONENT_SWIZZLE_IDENTITY">0</enum>
+				</struct>
+				<struct name="subresourceRange" typename="VkImageSubresourceRange">
+					<enum name="aspectMask" typename="VkImageAspectFlags" width="4" string="VK_IMAGE_ASPECT_COLOR_BIT">1</enum>
+					<uint name="baseMipLevel" typename="uint32_t" width="4">0</uint>
+					<uint name="levelCount" typename="uint32_t" width="4">1</uint>
+					<uint name="baseArrayLayer" typename="uint32_t" width="4">0</uint>
+					<uint name="layerCount" typename="uint32_t" width="4">1</uint>
+				</struct>
+			</struct>
+			<null name="pAllocator" typename="VkAllocationCallbacks" />
+			<ResourceId name="View" typename="VkImageView" width="8">133</ResourceId>
+		</chunk>
+		<chunk id="1105" chunkIndex="31" name="vkSetDebugUtilsObjectNameEXT" length="19" threadID="139656579295232" timestamp="244161529815" duration="0">
+			<ResourceId name="Object" typename="ResourceId" width="8" important="true">130</ResourceId>
+			<string name="ObjectName" typename="string" important="true">Picture</string>
+		</chunk>
+		<chunk id="1018" chunkIndex="32" name="vkCreateSampler" length="86" threadID="139656579295232" timestamp="244161653795" duration="1926">
+			<ResourceId name="device" typename="VkDevice" width="8">9</ResourceId>
+			<struct name="CreateInfo" typename="VkSamplerCreateInfo" important="true" importantchildren="true">
+				<enum name="sType" typename="VkStructureType" width="4" string="VK_STRUCTURE_TYPE_SAMPLER_CREATE_INFO">31</enum>
+				<null name="pNext" typename="void *" />
+				<enum name="flags" typename="VkSamplerCreateFlags" width="4" string="VkSamplerCreateFlagBits(0)">0</enum>
+				<enum name="magFilter" typename="VkFilter" width="4" important="true" string="VK_FILTER_NEAREST">0</enum>
+				<enum name="minFilter" typename="VkFilter" width="4" important="true" string="VK_FILTER_NEAREST">0</enum>
+				<enum name="mipmapMode" typename="VkSamplerMipmapMode" width="4" string="VK_SAMPLER_MIPMAP_MODE_NEAREST">0</enum>
+				<enum name="addressModeU" typename="VkSamplerAddressMode" width="4" string="VK_SAMPLER_ADDRESS_MODE_REPEAT">0</enum>
+				<enum name="addressModeV" typename="VkSamplerAddressMode" width="4" string="VK_SAMPLER_ADDRESS_MODE_REPEAT">0</enum>
+				<enum name="addressModeW" typename="VkSamplerAddressMode" width="4" string="VK_SAMPLER_ADDRESS_MODE_REPEAT">0</enum>
+				<float name="mipLodBias" typename="float" width="4">0</float>
+				<uint name="anisotropyEnable" typename="uint32_t" width="4">0</uint>
+				<float name="maxAnisotropy" typename="float" width="4">0</float>
+				<uint name="compareEnable" typename="uint32_t" width="4">0</uint>
+				<enum name="compareOp" typename="VkCompareOp" width="4" string="VK_COMPARE_OP_NEVER">0</enum>
+				<float name="minLod" typename="float" width="4">0</float>
+				<float name="maxLod" typename="float" width="4">0</float>
+				<enum name="borderColor" typename="VkBorderColor" width="4" string="VK_BORDER_COLOR_FLOAT_TRANSPARENT_BLACK">0</enum>
+				<uint name="unnormalizedCoordinates" typename="uint32_t" width="4">0</uint>
+			</struct>
+			<null name="pAllocator" typename="VkAllocationCallbacks" />
+			<ResourceId name="Sampler" typename="VkSampler" width="8">137</ResourceId>
+		</chunk>
+		<chunk id="1012" chunkIndex="33" name="vkCreateDescriptorSetLayout" length="62" threadID="139656579295232" timestamp="244161658924" duration="838">
+			<ResourceId name="device" typename="VkDevice" width="8">9</ResourceId>
+			<struct name="CreateInfo" typename="VkDescriptorSetLayoutCreateInfo" important="true" importantchildren="true">
+				<enum name="sType" typename="VkStructureType" width="4" string="VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO">32</enum>
+				<null name="pNext" typename="void *" />
+				<enum name="flags" typename="VkDescriptorSetLayoutCreateFlags" width="4" string="VkDescriptorSetLayoutCreateFlagBits(0)">0</enum>
+				<uint name="bindingCount" typename="uint32_t" width="4" important="true">1</uint>
+				<array name="pBindings">
+					<struct typename="VkDescriptorSetLayoutBinding">
+						<uint name="binding" typename="uint32_t" width="4">0</uint>
+						<enum name="descriptorType" typename="VkDescriptorType" width="4" string="VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER">1</enum>
+						<uint name="descriptorCount" typename="uint32_t" width="4">1</uint>
+						<enum name="stageFlags" typename="VkShaderStageFlags" width="4" string="VK_SHADER_STAGE_FRAGMENT_BIT">16</enum>
+						<array name="pImmutableSamplers" typename="VkSampler" />
+					</struct>
+				</array>
+			</struct>
+			<null name="pAllocator" typename="VkAllocationCallbacks" />
+			<ResourceId name="SetLayout" typename="VkDescriptorSetLayout" width="8">138</ResourceId>
+		</chunk>
+		<chunk id="1012" chunkIndex="34" name="vkCreateDescriptorSetLayout" length="62" threadID="139656579295232" timestamp="244161662948" duration="235">
+			<ResourceId name="device" typename="VkDevice" width="8">9</ResourceId>
+			<struct name="CreateInfo" typename="VkDescriptorSetLayoutCreateInfo" important="true" importantchildren="true">
+				<enum name="sType" typename="VkStructureType" width="4" string="VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO">32</enum>
+				<null name="pNext" typename="void *" />
+				<enum name="flags" typename="VkDescriptorSetLayoutCreateFlags" width="4" string="VkDescriptorSetLayoutCreateFlagBits(0)">0</enum>
+				<uint name="bindingCount" typename="uint32_t" width="4" important="true">1</uint>
+				<array name="pBindings">
+					<struct typename="VkDescriptorSetLayoutBinding">
+						<uint name="binding" typename="uint32_t" width="4">0</uint>
+						<enum name="descriptorType" typename="VkDescriptorType" width="4" string="VK_DESCRIPTOR_TYPE_STORAGE_IMAGE">3</enum>
+						<uint name="descriptorCount" typename="uint32_t" width="4">1</uint>
+						<enum name="stageFlags" typename="VkShaderStageFlags" width="4" string="VK_SHADER_STAGE_COMPUTE_BIT">32</enum>
+						<array name="pImmutableSamplers" typename="VkSampler" />
+					</struct>
+				</array>
+			</struct>
+			<null name="pAllocator" typename="VkAllocationCallbacks" />
+			<ResourceId name="SetLayout" typename="VkDescriptorSetLayout" width="8">139</ResourceId>
+		</chunk>
+		<chunk id="1011" chunkIndex="35" name="vkCreateDescriptorPool" length="58" threadID="139656579295232" timestamp="244161664062" duration="460">
+			<ResourceId name="device" typename="VkDevice" width="8">9</ResourceId>
+			<struct name="CreateInfo" typename="VkDescriptorPoolCreateInfo" important="true" importantchildren="true">
+				<enum name="sType" typename="VkStructureType" width="4" string="VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO">33</enum>
+				<null name="pNext" typename="void *" />
+				<enum name="flags" typename="VkDescriptorPoolCreateFlags" width="4" string="VkDescriptorPoolCreateFlagBits(0)">0</enum>
+				<uint name="maxSets" typename="uint32_t" width="4" important="true">2</uint>
+				<uint name="poolSizeCount" typename="uint32_t" width="4">2</uint>
+				<array name="pPoolSizes" important="true">
+					<struct typename="VkDescriptorPoolSize">
+						<enum name="type" typename="VkDescriptorType" width="4" string="VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER">1</enum>
+						<uint name="descriptorCount" typename="uint32_t" width="4">1</uint>
+					</struct>
+					<struct typename="VkDescriptorPoolSize">
+						<enum name="type" typename="VkDescriptorType" width="4" string="VK_DESCRIPTOR_TYPE_STORAGE_IMAGE">3</enum>
+						<uint name="descriptorCount" typename="uint32_t" width="4">1</uint>
+					</struct>
+				</array>
+			</struct>
+			<null name="pAllocator" typename="VkAllocationCallbacks" />
+			<ResourceId name="DescriptorPool" typename="VkDescriptorPool" width="8">140</ResourceId>
+		</chunk>
+		<chunk id="1035" chunkIndex="36" name="vkAllocateDescriptorSets" length="49" threadID="139656579295232" timestamp="244161667406" duration="13313">
+			<ResourceId name="device" typename="VkDevice" width="8">9</ResourceId>
+			<struct name="AllocateInfo" typename="VkDescriptorSetAllocateInfo" important="true" importantchildren="true">
+				<enum name="sType" typename="VkStructureType" width="4" string="VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO">34</enum>
+				<null name="pNext" typename="void *" />
+				<ResourceId name="descriptorPool" typename="VkDescriptorPool" width="8" important="true">140</ResourceId>
+				<uint name="descriptorSetCount" typename="uint32_t" width="4">1</uint>
+				<array name="pSetLayouts" important="true">
+					<ResourceId typename="VkDescriptorSetLayout" width="8">138</ResourceId>
+				</array>
+			</struct>
+			<ResourceId name="DescriptorSet" typename="VkDescriptorSet" width="8">141</ResourceId>
+		</chunk>
+		<chunk id="1035" chunkIndex="37" name="vkAllocateDescriptorSets" length="49" threadID="139656579295232" timestamp="244161686014" duration="0">
+			<ResourceId name="device" typename="VkDevice" width="8">9</ResourceId>
+			<struct name="AllocateInfo" typename="VkDescriptorSetAllocateInfo" important="true" importantchildren="true">
+				<enum name="sType" typename="VkStructureType" width="4" string="VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO">34</enum>
+				<null name="pNext" typename="void *" />
+				<ResourceId name="descriptorPool" typename="VkDescriptorPool" width="8" important="true">140</ResourceId>
+				<uint name="descriptorSetCount" typename="uint32_t" width="4">1</uint>
+				<array name="pSetLayouts" important="true">
+					<ResourceId typename="VkDescriptorSetLayout" width="8">139</ResourceId>
+				</array>
+			</struct>
+			<ResourceId name="DescriptorSet" typename="VkDescriptorSet" width="8">142</ResourceId>
+		</chunk>
+		<chunk id="1020" chunkIndex="38" name="vkCreatePipelineLayout" length="70" threadID="139656579295232" timestamp="244161689713" duration="296">
+			<ResourceId name="device" typename="VkDevice" width="8">9</ResourceId>
+			<struct name="CreateInfo" typename="VkPipelineLayoutCreateInfo" important="true" importantchildren="true">
+				<enum name="sType" typename="VkStructureType" width="4" string="VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO">30</enum>
+				<null name="pNext" typename="void *" />
+				<enum name="flags" typename="VkPipelineLayoutCreateFlags" width="4" string="VkPipelineLayoutCreateFlagBits(0)">0</enum>
+				<uint name="setLayoutCount" typename="uint32_t" width="4">1</uint>
+				<array name="pSetLayouts" important="true">
+					<ResourceId typename="VkDescriptorSetLayout" width="8">138</ResourceId>
+				</array>
+				<uint name="pushConstantRangeCount" typename="uint32_t" width="4" important="true">1</uint>
+				<array name="pPushConstantRanges">
+					<struct typename="VkPushConstantRange">
+						<enum name="stageFlags" typename="VkShaderStageFlags" width="4" string="VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT">17</enum>
+						<uint name="offset" typename="uint32_t" width="4">0</uint>
+						<uint name="size" typename="uint32_t" width="4">32</uint>
+					</struct>
+				</array>
+			</struct>
+			<null name="pAllocator" typename="VkAllocationCallbacks" />
+			<ResourceId name="PipelineLayout" typename="VkPipelineLayout" width="8">143</ResourceId>
+		</chunk>
+		<chunk id="1020" chunkIndex="39" name="vkCreatePipelineLayout" length="58" threadID="139656579295232" timestamp="244161692063" duration="208">
+			<ResourceId name="device" typename="VkDevice" width="8">9</ResourceId>
+			<struct name="CreateInfo" typename="VkPipelineLayoutCreateInfo" important="true" importantchildren="true">
+				<enum name="sType" typename="VkStructureType" width="4" string="VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO">30</enum>
+				<null name="pNext" typename="void *" />
+				<enum name="flags" typename="VkPipelineLayoutCreateFlags" width="4" string="VkPipelineLayoutCreateFlagBits(0)">0</enum>
+				<uint name="setLayoutCount" typename="uint32_t" width="4">1</uint>
+				<array name="pSetLayouts" important="true">
+					<ResourceId typename="VkDescriptorSetLayout" width="8">139</ResourceId>
+				</array>
+				<uint name="pushConstantRangeCount" typename="uint32_t" width="4" important="true">0</uint>
+				<array name="pPushConstantRanges" typename="VkPushConstantRange" />
+			</struct>
+			<null name="pAllocator" typename="VkAllocationCallbacks" />
+			<ResourceId name="PipelineLayout" typename="VkPipelineLayout" width="8">144</ResourceId>
+		</chunk>
+		<chunk id="1019" chunkIndex="40" name="vkCreateShaderModule" length="1421" threadID="139656579295232" timestamp="244161693043" duration="2721">
+			<ResourceId name="device" typename="VkDevice" width="8">9</ResourceId>
+			<struct name="CreateInfo" typename="VkShaderModuleCreateInfo" important="true" importantchildren="true">
+				<enum name="sType" typename="VkStructureType" width="4" string="VK_STRUCTURE_TYPE_SHADER_MODULE_CREATE_INFO">16</enum>
+				<null name="pNext" typename="void *" />
+				<enum name="flags" typename="VkShaderModuleCreateFlags" width="4" string="0">0</enum>
+				<uint name="codeSize" typename="uint64_t" width="8">1316</uint>
+				<buffer name="pCode" typename="Byte Buffer" important="true" byteLength="1316">0</buffer>
+			</struct>
+			<null name="pAllocator" typename="VkAllocationCallbacks" />
+			<ResourceId name="ShaderModule" typename="VkShaderModule" width="8">145</ResourceId>
+		</chunk>
+		<chunk id="1105" chunkIndex="41" name="vkSetDebugUtilsObjectNameEXT" length="22" threadID="139656579295232" timestamp="244161697848" duration="0">
+			<ResourceId name="Object" typename="ResourceId" width="8" important="true">145</ResourceId>
+			<string name="ObjectName" typename="string" important="true">scene.vert</string>
+		</chunk>
+		<chunk id="1019" chunkIndex="42" name="vkCreateShaderModule" length="929" threadID="139656579295232" timestamp="244161698405" duration="1378">
+			<ResourceId name="device" typename="VkDevice" width="8">9</ResourceId>
+			<struct name="CreateInfo" typename="VkShaderModuleCreateInfo" important="true" importantchildren="true">
+				<enum name="sType" typename="VkStructureType" width="4" string="VK_STRUCTURE_TYPE_SHADER_MODULE_CREATE_INFO">16</enum>
+				<null name="pNext" typename="void *" />
+				<enum name="flags" typename="VkShaderModuleCreateFlags" width="4" string="0">0</enum>
+				<uint name="codeSize" typename="uint64_t" width="8">824</uint>
+				<buffer name="pCode" typename="Byte Buffer" important="true" byteLength="824">1</buffer>
+			</struct>
+			<null name="pAllocator" typename="VkAllocationCallbacks" />
+			<ResourceId name="ShaderModule" typename="VkShaderModule" width="8">146</ResourceId>
+		</chunk>
+		<chunk id="1105" chunkIndex="43" name="vkSetDebugUtilsObjectNameEXT" length="22" threadID="139656579295232" timestamp="244161700815" duration="0">
+			<ResourceId name="Object" typename="ResourceId" width="8" important="true">146</ResourceId>
+			<string name="ObjectName" typename="string" important="true">scene.frag</string>
+		</chunk>
+		<chunk id="1019" chunkIndex="44" name="vkCreateShaderModule" length="1313" threadID="139656579295232" timestamp="244161701402" duration="1445">
+			<ResourceId name="device" typename="VkDevice" width="8">9</ResourceId>
+			<struct name="CreateInfo" typename="VkShaderModuleCreateInfo" important="true" importantchildren="true">
+				<enum name="sType" typename="VkStructureType" width="4" string="VK_STRUCTURE_TYPE_SHADER_MODULE_CREATE_INFO">16</enum>
+				<null name="pNext" typename="void *" />
+				<enum name="flags" typename="VkShaderModuleCreateFlags" width="4" string="0">0</enum>
+				<uint name="codeSize" typename="uint64_t" width="8">1208</uint>
+				<buffer name="pCode" typename="Byte Buffer" important="true" byteLength="1208">2</buffer>
+			</struct>
+			<null name="pAllocator" typename="VkAllocationCallbacks" />
+			<ResourceId name="ShaderModule" typename="VkShaderModule" width="8">147</ResourceId>
+		</chunk>
+		<chunk id="1105" chunkIndex="45" name="vkSetDebugUtilsObjectNameEXT" length="22" threadID="139656579295232" timestamp="244161703769" duration="0">
+			<ResourceId name="Object" typename="ResourceId" width="8" important="true">147</ResourceId>
+			<string name="ObjectName" typename="string" important="true">shade.comp</string>
+		</chunk>
+		<chunk id="1010" chunkIndex="46" name="vkCreateRenderPass" length="159" threadID="139656579295232" timestamp="244161704309" duration="1756">
+			<ResourceId name="device" typename="VkDevice" width="8">9</ResourceId>
+			<struct name="CreateInfo" typename="VkRenderPassCreateInfo" important="true" importantchildren="true">
+				<enum name="sType" typename="VkStructureType" width="4" string="VK_STRUCTURE_TYPE_RENDER_PASS_CREATE_INFO">38</enum>
+				<null name="pNext" typename="void *" />
+				<enum name="flags" typename="VkRenderPassCreateFlags" width="4" string="VkRenderPassCreateFlagBits(0)">0</enum>
+				<uint name="attachmentCount" typename="uint32_t" width="4">1</uint>
+				<array name="pAttachments" important="true">
+					<struct typename="VkAttachmentDescription" importantchildren="true">
+						<enum name="flags" typename="VkAttachmentDescriptionFlags" width="4" string="VkAttachmentDescriptionFlagBits(0)">0</enum>
+						<enum name="format" typename="VkFormat" width="4" important="true" string="VK_FORMAT_D32_SFLOAT">126</enum>
+						<enum name="samples" typename="VkSampleCountFlagBits" width="4" string="VK_SAMPLE_COUNT_1_BIT">1</enum>
+						<enum name="loadOp" typename="VkAttachmentLoadOp" width="4" string="VK_ATTACHMENT_LOAD_OP_CLEAR">1</enum>
+						<enum name="storeOp" typename="VkAttachmentStoreOp" width="4" string="VK_ATTACHMENT_STORE_OP_STORE">0</enum>
+						<enum name="stencilLoadOp" typename="VkAttachmentLoadOp" width="4" string="VK_ATTACHMENT_LOAD_OP_DONT_CARE">2</enum>
+						<enum name="stencilStoreOp" typename="VkAttachmentStoreOp" width="4" string="VK_ATTACHMENT_STORE_OP_DONT_CARE">1</enum>
+						<enum name="initialLayout" typename="VkImageLayout" width="4" string="VK_IMAGE_LAYOUT_UNDEFINED">0</enum>
+						<enum name="finalLayout" typename="VkImageLayout" width="4" string="VK_IMAGE_LAYOUT_DEPTH_STENCIL_READ_ONLY_OPTIMAL">4</enum>
+					</struct>
+				</array>
+				<uint name="subpassCount" typename="uint32_t" width="4">1</uint>
+				<array name="pSubpasses" important="true">
+					<struct typename="VkSubpassDescription" importantchildren="true">
+						<enum name="flags" typename="VkSubpassDescriptionFlags" width="4" string="VkSubpassDescriptionFlagBits(0)">0</enum>
+						<enum name="pipelineBindPoint" typename="VkPipelineBindPoint" width="4" string="VK_PIPELINE_BIND_POINT_GRAPHICS">0</enum>
+						<uint name="inputAttachmentCount" typename="uint32_t" width="4">0</uint>
+						<array name="pInputAttachments" typename="VkAttachmentReference" />
+						<uint name="colorAttachmentCount" typename="uint32_t" width="4">0</uint>
+						<array name="pColorAttachments" typename="VkAttachmentReference" important="true" />
+						<array name="pResolveAttachments" typename="VkAttachmentReference" />
+						<struct name="pDepthStencilAttachment" typename="VkAttachmentReference" nullable="true" important="true" importantchildren="true">
+							<uint name="attachment" typename="uint32_t" width="4" important="true">0</uint>
+							<enum name="layout" typename="VkImageLayout" width="4" string="VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL">3</enum>
+						</struct>
+						<uint name="preserveAttachmentCount" typename="uint32_t" width="4">0</uint>
+						<array name="pPreserveAttachments" typename="uint32_t" />
+					</struct>
+				</array>
+				<uint name="dependencyCount" typename="uint32_t" width="4">0</uint>
+				<array name="pDependencies" typename="VkSubpassDependency" />
+			</struct>
+			<null name="pAllocator" typename="VkAllocationCallbacks" />
+			<ResourceId name="RenderPass" typename="VkRenderPass" width="8">148</ResourceId>
+		</chunk>
+		<chunk id="1010" chunkIndex="47" name="vkCreateRenderPass" length="159" threadID="139656579295232" timestamp="244161710078" duration="690">
+			<ResourceId name="device" typename="VkDevice" width="8">9</ResourceId>
+			<struct name="CreateInfo" typename="VkRenderPassCreateInfo" important="true" importantchildren="true">
+				<enum name="sType" typename="VkStructureType" width="4" string="VK_STRUCTURE_TYPE_RENDER_PASS_CREATE_INFO">38</enum>
+				<null name="pNext" typename="void *" />
+				<enum name="flags" typename="VkRenderPassCreateFlags" width="4" string="VkRenderPassCreateFlagBits(0)">0</enum>
+				<uint name="attachmentCount" typename="uint32_t" width="4">1</uint>
+				<array name="pAttachments" important="true">
+					<struct typename="VkAttachmentDescription" importantchildren="true">
+						<enum name="flags" typename="VkAttachmentDescriptionFlags" width="4" string="VkAttachmentDescriptionFlagBits(0)">0</enum>
+						<enum name="format" typename="VkFormat" width="4" important="true" string="VK_FORMAT_R8G8B8A8_UNORM">37</enum>
+						<enum name="samples" typename="VkSampleCountFlagBits" width="4" string="VK_SAMPLE_COUNT_1_BIT">1</enum>
+						<enum name="loadOp" typename="VkAttachmentLoadOp" width="4" string="VK_ATTACHMENT_LOAD_OP_CLEAR">1</enum>
+						<enum name="storeOp" typename="VkAttachmentStoreOp" width="4" string="VK_ATTACHMENT_STORE_OP_STORE">0</enum>
+						<enum name="stencilLoadOp" typename="VkAttachmentLoadOp" width="4" string="VK_ATTACHMENT_LOAD_OP_DONT_CARE">2</enum>
+						<enum name="stencilStoreOp" typename="VkAttachmentStoreOp" width="4" string="VK_ATTACHMENT_STORE_OP_DONT_CARE">1</enum>
+						<enum name="initialLayout" typename="VkImageLayout" width="4" string="VK_IMAGE_LAYOUT_UNDEFINED">0</enum>
+						<enum name="finalLayout" typename="VkImageLayout" width="4" string="VK_IMAGE_LAYOUT_GENERAL">1</enum>
+					</struct>
+				</array>
+				<uint name="subpassCount" typename="uint32_t" width="4">1</uint>
+				<array name="pSubpasses" important="true">
+					<struct typename="VkSubpassDescription" importantchildren="true">
+						<enum name="flags" typename="VkSubpassDescriptionFlags" width="4" string="VkSubpassDescriptionFlagBits(0)">0</enum>
+						<enum name="pipelineBindPoint" typename="VkPipelineBindPoint" width="4" string="VK_PIPELINE_BIND_POINT_GRAPHICS">0</enum>
+						<uint name="inputAttachmentCount" typename="uint32_t" width="4">0</uint>
+						<array name="pInputAttachments" typename="VkAttachmentReference" />
+						<uint name="colorAttachmentCount" typename="uint32_t" width="4">1</uint>
+						<array name="pColorAttachments" important="true">
+							<struct typename="VkAttachmentReference" importantchildren="true">
+								<uint name="attachment" typename="uint32_t" width="4" important="true">0</uint>
+								<enum name="layout" typename="VkImageLayout" width="4" string="VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL">2</enum>
+							</struct>
+						</array>
+						<array name="pResolveAttachments" typename="VkAttachmentReference" />
+						<null name="pDepthStencilAttachment" typename="VkAttachmentReference" important="true" />
+						<uint name="preserveAttachmentCount" typename="uint32_t" width="4">0</uint>
+						<array name="pPreserveAttachments" typename="uint32_t" />
+					</struct>
+				</array>
+				<uint name="dependencyCount" typename="uint32_t" width="4">0</uint>
+				<array name="pDependencies" typename="VkSubpassDependency" />
+			</struct>
+			<null name="pAllocator" typename="VkAllocationCallbacks" />
+			<ResourceId name="RenderPass" typename="VkRenderPass" width="8">149</ResourceId>
+		</chunk>
+		<chunk id="1009" chunkIndex="48" name="vkCreateFramebuffer" length="66" threadID="139656579295232" timestamp="244161712662" duration="167">
+			<ResourceId name="device" typename="VkDevice" width="8">9</ResourceId>
+			<struct name="CreateInfo" typename="VkFramebufferCreateInfo" important="true" importantchildren="true">
+				<enum name="sType" typename="VkStructureType" width="4" string="VK_STRUCTURE_TYPE_FRAMEBUFFER_CREATE_INFO">37</enum>
+				<null name="pNext" typename="void *" />
+				<enum name="flags" typename="VkFramebufferCreateFlags" width="4" string="VkFramebufferCreateFlagBits(0)">0</enum>
+				<ResourceId name="renderPass" typename="VkRenderPass" width="8" important="true">148</ResourceId>
+				<uint name="attachmentCount" typename="uint32_t" width="4">1</uint>
+				<array name="pAttachments" important="true">
+					<ResourceId typename="VkImageView" width="8">129</ResourceId>
+				</array>
+				<uint name="width" typename="uint32_t" width="4">64</uint>
+				<uint name="height" typename="uint32_t" width="4">64</uint>
+				<uint name="layers" typename="uint32_t" width="4">1</uint>
+			</struct>
+			<null name="pAllocator" typename="VkAllocationCallbacks" />
+			<ResourceId name="Framebuffer" typename="VkFramebuffer" width="8">150</ResourceId>
+		</chunk>
+		<chunk id="1009" chunkIndex="49" name="vkCreateFramebuffer" length="66" threadID="139656579295232" timestamp="244161716307" duration="400">
+			<ResourceId name="device" typename="VkDevice" width="8">9</ResourceId>
+			<struct name="CreateInfo" typename="VkFramebufferCreateInfo" important="true" importantchildren="true">
+				<enum name="sType" typename="VkStructureType" width="4" string="VK_STRUCTURE_TYPE_FRAMEBUFFER_CREATE_INFO">37</enum>
+				<null name="pNext" typename="void *" />
+				<enum name="flags" typename="VkFramebufferCreateFlags" width="4" string="VkFramebufferCreateFlagBits(0)">0</enum>
+				<ResourceId name="renderPass" typename="VkRenderPass" width="8" important="true">149</ResourceId>
+				<uint name="attachmentCount" typename="uint32_t" width="4">1</uint>
+				<array name="pAttachments" important="true">
+					<ResourceId typename="VkImageView" width="8">133</ResourceId>
+				</array>
+				<uint name="width" typename="uint32_t" width="4">192</uint>
+				<uint name="height" typename="uint32_t" width="4">128</uint>
+				<uint name="layers" typename="uint32_t" width="4">1</uint>
+			</struct>
+			<null name="pAllocator" typename="VkAllocationCallbacks" />
+			<ResourceId name="Framebuffer" typename="VkFramebuffer" width="8">151</ResourceId>
+		</chunk>
+		<chunk id="1022" chunkIndex="50" name="vkCreateGraphicsPipelines" length="518" threadID="139656579295232" timestamp="244161718441" duration="167644">
+			<ResourceId name="device" typename="VkDevice" width="8">9</ResourceId>
+			<ResourceId name="pipelineCache" typename="VkPipelineCache" width="8">0</ResourceId>
+			<uint name="count" typename="uint32_t" width="4">1</uint>
+			<struct name="CreateInfo" typename="VkGraphicsPipelineCreateInfo" important="true" importantchildren="true">
+				<enum name="sType" typename="VkStructureType" width="4" string="VK_STRUCTURE_TYPE_GRAPHICS_PIPELINE_CREATE_INFO">28</enum>
+				<null name="pNext" typename="void *" />
+				<enum name="flags" typename="VkPipelineCreateFlags" width="4" string="VkPipelineCreateFlagBits(0)">0</enum>
+				<uint name="stageCount" typename="uint32_t" width="4">1</uint>
+				<array name="pStages" important="true">
+					<struct typename="VkPipelineShaderStageCreateInfo" importantchildren="true">
+						<enum name="sType" typename="VkStructureType" width="4" string="VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO">18</enum>
+						<null name="pNext" typename="void *" />
+						<enum name="flags" typename="VkPipelineShaderStageCreateFlags" width="4" string="VkPipelineShaderStageCreateFlagBits(0)">0</enum>
+						<enum name="stage" typename="VkShaderStageFlagBits" width="4" string="VK_SHADER_STAGE_VERTEX_BIT">1</enum>
+						<ResourceId name="module" typename="VkShaderModule" width="8" important="true">145</ResourceId>
+						<string name="pName" typename="string" important="true">main</string>
+						<null name="pSpecializationInfo" typename="VkSpecializationInfo" />
+					</struct>
+				</array>
+				<struct name="pVertexInputState" typename="VkPipelineVertexInputStateCreateInfo" nullable="true" importantchildren="true">
+					<enum name="sType" typename="VkStructureType" width="4" string="VK_STRUCTURE_TYPE_PIPELINE_VERTEX_INPUT_STATE_CREATE_INFO">19</enum>
+					<null name="pNext" typename="void *" />
+					<enum name="flags" typename="VkPipelineVertexInputStateCreateFlags" width="4" string="0">0</enum>
+					<uint name="vertexBindingDescriptionCount" typename="uint32_t" width="4">1</uint>
+					<array name="pVertexBindingDescriptions">
+						<struct typename="VkVertexInputBindingDescription">
+							<uint name="binding" typename="uint32_t" width="4">0</uint>
+							<uint name="stride" typename="uint32_t" width="4">16</uint>
+							<enum name="inputRate" typename="VkVertexInputRate" width="4" string="VK_VERTEX_INPUT_RATE_VERTEX">0</enum>
+						</struct>
+					</array>
+					<uint name="vertexAttributeDescriptionCount" typename="uint32_t" width="4">2</uint>
+					<array name="pVertexAttributeDescriptions">
+						<struct typename="VkVertexInputAttributeDescription">
+							<uint name="location" typename="uint32_t" width="4">0</uint>
+							<uint name="binding" typename="uint32_t" width="4">0</uint>
+							<enum name="format" typename="VkFormat" width="4" string="VK_FORMAT_R32G32_SFLOAT">103</enum>
+							<uint name="offset" typename="uint32_t" width="4">0</uint>
+						</struct>
+						<struct typename="VkVertexInputAttributeDescription">
+							<uint name="location" typename="uint32_t" width="4">1</uint>
+							<uint name="binding" typename="uint32_t" width="4">0</uint>
+							<enum name="format" typename="VkFormat" width="4" string="VK_FORMAT_R32G32_SFLOAT">103</enum>
+							<uint name="offset" typename="uint32_t" width="4">8</uint>
+						</struct>
+					</array>
+				</struct>
+				<struct name="pInputAssemblyState" typename="VkPipelineInputAssemblyStateCreateInfo" nullable="true" importantchildren="true">
+					<enum name="sType" typename="VkStructureType" width="4" string="VK_STRUCTURE_TYPE_PIPELINE_INPUT_ASSEMBLY_STATE_CREATE_INFO">20</enum>
+					<null name="pNext" typename="void *" />
+					<enum name="flags" typename="VkPipelineInputAssemblyStateCreateFlags" width="4" string="0">0</enum>
+					<enum name="topology" typename="VkPrimitiveTopology" width="4" string="VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST">3</enum>
+					<uint name="primitiveRestartEnable" typename="uint32_t" width="4">0</uint>
+				</struct>
+				<null name="pTessellationState" typename="VkPipelineTessellationStateCreateInfo" />
+				<struct name="pViewportState" typename="VkPipelineViewportStateCreateInfo" nullable="true" importantchildren="true">
+					<enum name="sType" typename="VkStructureType" width="4" string="VK_STRUCTURE_TYPE_PIPELINE_VIEWPORT_STATE_CREATE_INFO">22</enum>
+					<null name="pNext" typename="void *" />
+					<enum name="flags" typename="VkPipelineViewportStateCreateFlags" width="4" string="0">0</enum>
+					<uint name="viewportCount" typename="uint32_t" width="4">1</uint>
+					<array name="pViewports" typename="VkViewport" />
+					<uint name="scissorCount" typename="uint32_t" width="4">1</uint>
+					<array name="pScissors" typename="VkRect2D" />
+				</struct>
+				<struct name="pRasterizationState" typename="VkPipelineRasterizationStateCreateInfo" nullable="true" importantchildren="true">
+					<enum name="sType" typename="VkStructureType" width="4" string="VK_STRUCTURE_TYPE_PIPELINE_RASTERIZATION_STATE_CREATE_INFO">23</enum>
+					<null name="pNext" typename="void *" />
+					<enum name="flags" typename="VkPipelineRasterizationStateCreateFlags" width="4" string="0">0</enum>
+					<uint name="depthClampEnable" typename="uint32_t" width="4">0</uint>
+					<uint name="rasterizerDiscardEnable" typename="uint32_t" width="4">0</uint>
+					<enum name="polygonMode" typename="VkPolygonMode" width="4" string="VK_POLYGON_MODE_FILL">0</enum>
+					<enum name="cullMode" typename="VkCullModeFlags" width="4" string="VK_CULL_MODE_FRONT_BIT">1</enum>
+					<enum name="frontFace" typename="VkFrontFace" width="4" string="VK_FRONT_FACE_COUNTER_CLOCKWISE">0</enum>
+					<uint name="depthBiasEnable" typename="uint32_t" width="4">0</uint>
+					<float name="depthBiasConstantFactor" typename="float" width="4">0</float>
+					<float name="depthBiasClamp" typename="float" width="4">0</float>
+					<float name="depthBiasSlopeFactor" typename="float" width="4">0</float>
+					<float name="lineWidth" typename="float" width="4">1</float>
+				</struct>
+				<struct name="pMultisampleState" typename="VkPipelineMultisampleStateCreateInfo" nullable="true" importantchildren="true">
+					<enum name="sType" typename="VkStructureType" width="4" string="VK_STRUCTURE_TYPE_PIPELINE_MULTISAMPLE_STATE_CREATE_INFO">24</enum>
+					<null name="pNext" typename="void *" />
+					<enum name="flags" typename="VkPipelineMultisampleStateCreateFlags" width="4" string="0">0</enum>
+					<enum name="rasterizationSamples" typename="VkSampleCountFlagBits" width="4" string="VK_SAMPLE_COUNT_1_BIT">1</enum>
+					<uint name="sampleShadingEnable" typename="uint32_t" width="4">0</uint>
+					<float name="minSampleShading" typename="float" width="4">0</float>
+					<null name="pSampleMask" typename="uint32_t" />
+					<uint name="alphaToCoverageEnable" typename="uint32_t" width="4">0</uint>
+					<uint name="alphaToOneEnable" typename="uint32_t" width="4">0</uint>
+				</struct>
+				<struct name="pDepthStencilState" typename="VkPipelineDepthStencilStateCreateInfo" nullable="true" importantchildren="true">
+					<enum name="sType" typename="VkStructureType" width="4" string="VK_STRUCTURE_TYPE_PIPELINE_DEPTH_STENCIL_STATE_CREATE_INFO">25</enum>
+					<null name="pNext" typename="void *" />
+					<enum name="flags" typename="VkPipelineDepthStencilStateCreateFlags" width="4" string="VkPipelineDepthStencilStateCreateFlagBits(0)">0</enum>
+					<uint name="depthTestEnable" typename="uint32_t" width="4">1</uint>
+					<uint name="depthWriteEnable" typename="uint32_t" width="4">1</uint>
+					<enum name="depthCompareOp" typename="VkCompareOp" width="4" string="VK_COMPARE_OP_LESS_OR_EQUAL">3</enum>
+					<uint name="depthBoundsTestEnable" typename="uint32_t" width="4">0</uint>
+					<uint name="stencilTestEnable" typename="uint32_t" width="4">0</uint>
+					<struct name="front" typename="VkStencilOpState">
+						<enum name="failOp" typename="VkStencilOp" width="4" string="VK_STENCIL_OP_KEEP">0</enum>
+						<enum name="passOp" typename="VkStencilOp" width="4" string="VK_STENCIL_OP_KEEP">0</enum>
+						<enum name="depthFailOp" typename="VkStencilOp" width="4" string="VK_STENCIL_OP_KEEP">0</enum>
+						<enum name="compareOp" typename="VkCompareOp" width="4" string="VK_COMPARE_OP_NEVER">0</enum>
+						<uint name="compareMask" typename="uint32_t" width="4">0</uint>
+						<uint name="writeMask" typename="uint32_t" width="4">0</uint>
+						<uint name="reference" typename="uint32_t" width="4">0</uint>
+					</struct>
+					<struct name="back" typename="VkStencilOpState">
+						<enum name="failOp" typename="VkStencilOp" width="4" string="VK_STENCIL_OP_KEEP">0</enum>
+						<enum name="passOp" typename="VkStencilOp" width="4" string="VK_STENCIL_OP_KEEP">0</enum>
+						<enum name="depthFailOp" typename="VkStencilOp" width="4" string="VK_STENCIL_OP_KEEP">0</enum>
+						<enum name="compareOp" typename="VkCompareOp" width="4" string="VK_COMPARE_OP_NEVER">0</enum>
+						<uint name="compareMask" typename="uint32_t" width="4">0</uint>
+						<uint name="writeMask" typename="uint32_t" width="4">0</uint>
+						<uint name="reference" typename="uint32_t" width="4">0</uint>
+					</struct>
+					<float name="minDepthBounds" typename="float" width="4">0</float>
+					<float name="maxDepthBounds" typename="float" width="4">1</float>
+				</struct>
+				<struct name="pColorBlendState" typename="VkPipelineColorBlendStateCreateInfo" nullable="true" importantchildren="true">
+					<enum name="sType" typename="VkStructureType" width="4" string="VK_STRUCTURE_TYPE_PIPELINE_COLOR_BLEND_STATE_CREATE_INFO">26</enum>
+					<null name="pNext" typename="void *" />
+					<enum name="flags" typename="VkPipelineColorBlendStateCreateFlags" width="4" string="VkPipelineColorBlendStateCreateFlagBits(0)">0</enum>
+					<uint name="logicOpEnable" typename="uint32_t" width="4">0</uint>
+					<enum name="logicOp" typename="VkLogicOp" width="4" string="VK_LOGIC_OP_CLEAR">0</enum>
+					<uint name="attachmentCount" typename="uint32_t" width="4">0</uint>
+					<array name="pAttachments" typename="VkPipelineColorBlendAttachmentState" />
+					<array name="blendConstants" fixedarray="true">
+						<float typename="float" width="4">0</float>
+						<float typename="float" width="4">0</float>
+						<float typename="float" width="4">0</float>
+						<float typename="float" width="4">0</float>
+					</array>
+				</struct>
+				<struct name="pDynamicState" typename="VkPipelineDynamicStateCreateInfo" nullable="true" importantchildren="true">
+					<enum name="sType" typename="VkStructureType" width="4" string="VK_STRUCTURE_TYPE_PIPELINE_DYNAMIC_STATE_CREATE_INFO">27</enum>
+					<null name="pNext" typename="void *" />
+					<enum name="flags" typename="VkPipelineDynamicStateCreateFlags" width="4" string="0">0</enum>
+					<uint name="dynamicStateCount" typename="uint32_t" width="4">2</uint>
+					<array name="pDynamicStates">
+						<enum typename="VkDynamicState" width="4" string="VK_DYNAMIC_STATE_VIEWPORT">0</enum>
+						<enum typename="VkDynamicState" width="4" string="VK_DYNAMIC_STATE_SCISSOR">1</enum>
+					</array>
+				</struct>
+				<ResourceId name="layout" typename="VkPipelineLayout" width="8">143</ResourceId>
+				<ResourceId name="renderPass" typename="VkRenderPass" width="8">148</ResourceId>
+				<uint name="subpass" typename="uint32_t" width="4">0</uint>
+				<ResourceId name="basePipelineHandle" typename="VkPipeline" width="8">0</ResourceId>
+				<int name="basePipelineIndex" typename="int32_t" width="4">-1</int>
+			</struct>
+			<null name="pAllocator" typename="VkAllocationCallbacks" />
+			<ResourceId name="Pipeline" typename="VkPipeline" width="8">152</ResourceId>
+			<array name="InlineShaderIDs" hidden="true">
+				<ResourceId typename="ResourceId" width="8">0</ResourceId>
+			</array>
+		</chunk>
+		<chunk id="1105" chunkIndex="51" name="vkSetDebugUtilsObjectNameEXT" length="19" threadID="139656579295232" timestamp="244161894442" duration="0">
+			<ResourceId name="Object" typename="ResourceId" width="8" important="true">152</ResourceId>
+			<string name="ObjectName" typename="string" important="true">Shadows</string>
+		</chunk>
+		<chunk id="1022" chunkIndex="52" name="vkCreateGraphicsPipelines" length="588" threadID="139656579295232" timestamp="244161895330" duration="255327">
+			<ResourceId name="device" typename="VkDevice" width="8">9</ResourceId>
+			<ResourceId name="pipelineCache" typename="VkPipelineCache" width="8">0</ResourceId>
+			<uint name="count" typename="uint32_t" width="4">1</uint>
+			<struct name="CreateInfo" typename="VkGraphicsPipelineCreateInfo" important="true" importantchildren="true">
+				<enum name="sType" typename="VkStructureType" width="4" string="VK_STRUCTURE_TYPE_GRAPHICS_PIPELINE_CREATE_INFO">28</enum>
+				<null name="pNext" typename="void *" />
+				<enum name="flags" typename="VkPipelineCreateFlags" width="4" string="VkPipelineCreateFlagBits(0)">0</enum>
+				<uint name="stageCount" typename="uint32_t" width="4">2</uint>
+				<array name="pStages" important="true">
+					<struct typename="VkPipelineShaderStageCreateInfo" importantchildren="true">
+						<enum name="sType" typename="VkStructureType" width="4" string="VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO">18</enum>
+						<null name="pNext" typename="void *" />
+						<enum name="flags" typename="VkPipelineShaderStageCreateFlags" width="4" string="VkPipelineShaderStageCreateFlagBits(0)">0</enum>
+						<enum name="stage" typename="VkShaderStageFlagBits" width="4" string="VK_SHADER_STAGE_VERTEX_BIT">1</enum>
+						<ResourceId name="module" typename="VkShaderModule" width="8" important="true">145</ResourceId>
+						<string name="pName" typename="string" important="true">main</string>
+						<null name="pSpecializationInfo" typename="VkSpecializationInfo" />
+					</struct>
+					<struct typename="VkPipelineShaderStageCreateInfo" importantchildren="true">
+						<enum name="sType" typename="VkStructureType" width="4" string="VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO">18</enum>
+						<null name="pNext" typename="void *" />
+						<enum name="flags" typename="VkPipelineShaderStageCreateFlags" width="4" string="VkPipelineShaderStageCreateFlagBits(0)">0</enum>
+						<enum name="stage" typename="VkShaderStageFlagBits" width="4" string="VK_SHADER_STAGE_FRAGMENT_BIT">16</enum>
+						<ResourceId name="module" typename="VkShaderModule" width="8" important="true">146</ResourceId>
+						<string name="pName" typename="string" important="true">main</string>
+						<null name="pSpecializationInfo" typename="VkSpecializationInfo" />
+					</struct>
+				</array>
+				<struct name="pVertexInputState" typename="VkPipelineVertexInputStateCreateInfo" nullable="true" importantchildren="true">
+					<enum name="sType" typename="VkStructureType" width="4" string="VK_STRUCTURE_TYPE_PIPELINE_VERTEX_INPUT_STATE_CREATE_INFO">19</enum>
+					<null name="pNext" typename="void *" />
+					<enum name="flags" typename="VkPipelineVertexInputStateCreateFlags" width="4" string="0">0</enum>
+					<uint name="vertexBindingDescriptionCount" typename="uint32_t" width="4">1</uint>
+					<array name="pVertexBindingDescriptions">
+						<struct typename="VkVertexInputBindingDescription">
+							<uint name="binding" typename="uint32_t" width="4">0</uint>
+							<uint name="stride" typename="uint32_t" width="4">16</uint>
+							<enum name="inputRate" typename="VkVertexInputRate" width="4" string="VK_VERTEX_INPUT_RATE_VERTEX">0</enum>
+						</struct>
+					</array>
+					<uint name="vertexAttributeDescriptionCount" typename="uint32_t" width="4">2</uint>
+					<array name="pVertexAttributeDescriptions">
+						<struct typename="VkVertexInputAttributeDescription">
+							<uint name="location" typename="uint32_t" width="4">0</uint>
+							<uint name="binding" typename="uint32_t" width="4">0</uint>
+							<enum name="format" typename="VkFormat" width="4" string="VK_FORMAT_R32G32_SFLOAT">103</enum>
+							<uint name="offset" typename="uint32_t" width="4">0</uint>
+						</struct>
+						<struct typename="VkVertexInputAttributeDescription">
+							<uint name="location" typename="uint32_t" width="4">1</uint>
+							<uint name="binding" typename="uint32_t" width="4">0</uint>
+							<enum name="format" typename="VkFormat" width="4" string="VK_FORMAT_R32G32_SFLOAT">103</enum>
+							<uint name="offset" typename="uint32_t" width="4">8</uint>
+						</struct>
+					</array>
+				</struct>
+				<struct name="pInputAssemblyState" typename="VkPipelineInputAssemblyStateCreateInfo" nullable="true" importantchildren="true">
+					<enum name="sType" typename="VkStructureType" width="4" string="VK_STRUCTURE_TYPE_PIPELINE_INPUT_ASSEMBLY_STATE_CREATE_INFO">20</enum>
+					<null name="pNext" typename="void *" />
+					<enum name="flags" typename="VkPipelineInputAssemblyStateCreateFlags" width="4" string="0">0</enum>
+					<enum name="topology" typename="VkPrimitiveTopology" width="4" string="VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST">3</enum>
+					<uint name="primitiveRestartEnable" typename="uint32_t" width="4">0</uint>
+				</struct>
+				<null name="pTessellationState" typename="VkPipelineTessellationStateCreateInfo" />
+				<struct name="pViewportState" typename="VkPipelineViewportStateCreateInfo" nullable="true" importantchildren="true">
+					<enum name="sType" typename="VkStructureType" width="4" string="VK_STRUCTURE_TYPE_PIPELINE_VIEWPORT_STATE_CREATE_INFO">22</enum>
+					<null name="pNext" typename="void *" />
+					<enum name="flags" typename="VkPipelineViewportStateCreateFlags" width="4" string="0">0</enum>
+					<uint name="viewportCount" typename="uint32_t" width="4">1</uint>
+					<array name="pViewports" typename="VkViewport" />
+					<uint name="scissorCount" typename="uint32_t" width="4">1</uint>
+					<array name="pScissors" typename="VkRect2D" />
+				</struct>
+				<struct name="pRasterizationState" typename="VkPipelineRasterizationStateCreateInfo" nullable="true" importantchildren="true">
+					<enum name="sType" typename="VkStructureType" width="4" string="VK_STRUCTURE_TYPE_PIPELINE_RASTERIZATION_STATE_CREATE_INFO">23</enum>
+					<null name="pNext" typename="void *" />
+					<enum name="flags" typename="VkPipelineRasterizationStateCreateFlags" width="4" string="0">0</enum>
+					<uint name="depthClampEnable" typename="uint32_t" width="4">0</uint>
+					<uint name="rasterizerDiscardEnable" typename="uint32_t" width="4">0</uint>
+					<enum name="polygonMode" typename="VkPolygonMode" width="4" string="VK_POLYGON_MODE_FILL">0</enum>
+					<enum name="cullMode" typename="VkCullModeFlags" width="4" string="VK_CULL_MODE_NONE">0</enum>
+					<enum name="frontFace" typename="VkFrontFace" width="4" string="VK_FRONT_FACE_COUNTER_CLOCKWISE">0</enum>
+					<uint name="depthBiasEnable" typename="uint32_t" width="4">0</uint>
+					<float name="depthBiasConstantFactor" typename="float" width="4">0</float>
+					<float name="depthBiasClamp" typename="float" width="4">0</float>
+					<float name="depthBiasSlopeFactor" typename="float" width="4">0</float>
+					<float name="lineWidth" typename="float" width="4">1</float>
+				</struct>
+				<struct name="pMultisampleState" typename="VkPipelineMultisampleStateCreateInfo" nullable="true" importantchildren="true">
+					<enum name="sType" typename="VkStructureType" width="4" string="VK_STRUCTURE_TYPE_PIPELINE_MULTISAMPLE_STATE_CREATE_INFO">24</enum>
+					<null name="pNext" typename="void *" />
+					<enum name="flags" typename="VkPipelineMultisampleStateCreateFlags" width="4" string="0">0</enum>
+					<enum name="rasterizationSamples" typename="VkSampleCountFlagBits" width="4" string="VK_SAMPLE_COUNT_1_BIT">1</enum>
+					<uint name="sampleShadingEnable" typename="uint32_t" width="4">0</uint>
+					<float name="minSampleShading" typename="float" width="4">0</float>
+					<null name="pSampleMask" typename="uint32_t" />
+					<uint name="alphaToCoverageEnable" typename="uint32_t" width="4">0</uint>
+					<uint name="alphaToOneEnable" typename="uint32_t" width="4">0</uint>
+				</struct>
+				<struct name="pDepthStencilState" typename="VkPipelineDepthStencilStateCreateInfo" nullable="true" importantchildren="true">
+					<enum name="sType" typename="VkStructureType" width="4" string="VK_STRUCTURE_TYPE_PIPELINE_DEPTH_STENCIL_STATE_CREATE_INFO">25</enum>
+					<null name="pNext" typename="void *" />
+					<enum name="flags" typename="VkPipelineDepthStencilStateCreateFlags" width="4" string="VkPipelineDepthStencilStateCreateFlagBits(0)">0</enum>
+					<uint name="depthTestEnable" typename="uint32_t" width="4">0</uint>
+					<uint name="depthWriteEnable" typename="uint32_t" width="4">0</uint>
+					<enum name="depthCompareOp" typename="VkCompareOp" width="4" string="VK_COMPARE_OP_LESS_OR_EQUAL">3</enum>
+					<uint name="depthBoundsTestEnable" typename="uint32_t" width="4">0</uint>
+					<uint name="stencilTestEnable" typename="uint32_t" width="4">0</uint>
+					<struct name="front" typename="VkStencilOpState">
+						<enum name="failOp" typename="VkStencilOp" width="4" string="VK_STENCIL_OP_KEEP">0</enum>
+						<enum name="passOp" typename="VkStencilOp" width="4" string="VK_STENCIL_OP_KEEP">0</enum>
+						<enum name="depthFailOp" typename="VkStencilOp" width="4" string="VK_STENCIL_OP_KEEP">0</enum>
+						<enum name="compareOp" typename="VkCompareOp" width="4" string="VK_COMPARE_OP_NEVER">0</enum>
+						<uint name="compareMask" typename="uint32_t" width="4">0</uint>
+						<uint name="writeMask" typename="uint32_t" width="4">0</uint>
+						<uint name="reference" typename="uint32_t" width="4">0</uint>
+					</struct>
+					<struct name="back" typename="VkStencilOpState">
+						<enum name="failOp" typename="VkStencilOp" width="4" string="VK_STENCIL_OP_KEEP">0</enum>
+						<enum name="passOp" typename="VkStencilOp" width="4" string="VK_STENCIL_OP_KEEP">0</enum>
+						<enum name="depthFailOp" typename="VkStencilOp" width="4" string="VK_STENCIL_OP_KEEP">0</enum>
+						<enum name="compareOp" typename="VkCompareOp" width="4" string="VK_COMPARE_OP_NEVER">0</enum>
+						<uint name="compareMask" typename="uint32_t" width="4">0</uint>
+						<uint name="writeMask" typename="uint32_t" width="4">0</uint>
+						<uint name="reference" typename="uint32_t" width="4">0</uint>
+					</struct>
+					<float name="minDepthBounds" typename="float" width="4">0</float>
+					<float name="maxDepthBounds" typename="float" width="4">1</float>
+				</struct>
+				<struct name="pColorBlendState" typename="VkPipelineColorBlendStateCreateInfo" nullable="true" importantchildren="true">
+					<enum name="sType" typename="VkStructureType" width="4" string="VK_STRUCTURE_TYPE_PIPELINE_COLOR_BLEND_STATE_CREATE_INFO">26</enum>
+					<null name="pNext" typename="void *" />
+					<enum name="flags" typename="VkPipelineColorBlendStateCreateFlags" width="4" string="VkPipelineColorBlendStateCreateFlagBits(0)">0</enum>
+					<uint name="logicOpEnable" typename="uint32_t" width="4">0</uint>
+					<enum name="logicOp" typename="VkLogicOp" width="4" string="VK_LOGIC_OP_CLEAR">0</enum>
+					<uint name="attachmentCount" typename="uint32_t" width="4">1</uint>
+					<array name="pAttachments">
+						<struct typename="VkPipelineColorBlendAttachmentState">
+							<uint name="blendEnable" typename="uint32_t" width="4">1</uint>
+							<enum name="srcColorBlendFactor" typename="VkBlendFactor" width="4" string="VK_BLEND_FACTOR_SRC_ALPHA">6</enum>
+							<enum name="dstColorBlendFactor" typename="VkBlendFactor" width="4" string="VK_BLEND_FACTOR_ONE_MINUS_SRC_ALPHA">7</enum>
+							<enum name="colorBlendOp" typename="VkBlendOp" width="4" string="VK_BLEND_OP_ADD">0</enum>
+							<enum name="srcAlphaBlendFactor" typename="VkBlendFactor" width="4" string="VK_BLEND_FACTOR_ONE">1</enum>
+							<enum name="dstAlphaBlendFactor" typename="VkBlendFactor" width="4" string="VK_BLEND_FACTOR_ZERO">0</enum>
+							<enum name="alphaBlendOp" typename="VkBlendOp" width="4" string="VK_BLEND_OP_ADD">0</enum>
+							<enum name="colorWriteMask" typename="VkColorComponentFlags" width="4" string="VK_COLOR_COMPONENT_R_BIT | VK_COLOR_COMPONENT_G_BIT | VK_COLOR_COMPONENT_B_BIT | VK_COLOR_COMPONENT_A_BIT">15</enum>
+						</struct>
+					</array>
+					<array name="blendConstants" fixedarray="true">
+						<float typename="float" width="4">0</float>
+						<float typename="float" width="4">0</float>
+						<float typename="float" width="4">0</float>
+						<float typename="float" width="4">0</float>
+					</array>
+				</struct>
+				<struct name="pDynamicState" typename="VkPipelineDynamicStateCreateInfo" nullable="true" importantchildren="true">
+					<enum name="sType" typename="VkStructureType" width="4" string="VK_STRUCTURE_TYPE_PIPELINE_DYNAMIC_STATE_CREATE_INFO">27</enum>
+					<null name="pNext" typename="void *" />
+					<enum name="flags" typename="VkPipelineDynamicStateCreateFlags" width="4" string="0">0</enum>
+					<uint name="dynamicStateCount" typename="uint32_t" width="4">2</uint>
+					<array name="pDynamicStates">
+						<enum typename="VkDynamicState" width="4" string="VK_DYNAMIC_STATE_VIEWPORT">0</enum>
+						<enum typename="VkDynamicState" width="4" string="VK_DYNAMIC_STATE_SCISSOR">1</enum>
+					</array>
+				</struct>
+				<ResourceId name="layout" typename="VkPipelineLayout" width="8">143</ResourceId>
+				<ResourceId name="renderPass" typename="VkRenderPass" width="8">149</ResourceId>
+				<uint name="subpass" typename="uint32_t" width="4">0</uint>
+				<ResourceId name="basePipelineHandle" typename="VkPipeline" width="8">0</ResourceId>
+				<int name="basePipelineIndex" typename="int32_t" width="4">-1</int>
+			</struct>
+			<null name="pAllocator" typename="VkAllocationCallbacks" />
+			<ResourceId name="Pipeline" typename="VkPipeline" width="8">153</ResourceId>
+			<array name="InlineShaderIDs" hidden="true">
+				<ResourceId typename="ResourceId" width="8">0</ResourceId>
+				<ResourceId typename="ResourceId" width="8">0</ResourceId>
+			</array>
+		</chunk>
+		<chunk id="1105" chunkIndex="53" name="vkSetDebugUtilsObjectNameEXT" length="20" threadID="139656579295232" timestamp="244162154527" duration="0">
+			<ResourceId name="Object" typename="ResourceId" width="8" important="true">153</ResourceId>
+			<string name="ObjectName" typename="string" important="true">Textured</string>
+		</chunk>
+		<chunk id="1023" chunkIndex="54" name="vkCreateComputePipelines" length="96" threadID="139656579295232" timestamp="244162155064" duration="1967605">
+			<ResourceId name="device" typename="VkDevice" width="8">9</ResourceId>
+			<ResourceId name="pipelineCache" typename="VkPipelineCache" width="8">0</ResourceId>
+			<uint name="count" typename="uint32_t" width="4">1</uint>
+			<struct name="CreateInfo" typename="VkComputePipelineCreateInfo" important="true" importantchildren="true">
+				<enum name="sType" typename="VkStructureType" width="4" string="VK_STRUCTURE_TYPE_COMPUTE_PIPELINE_CREATE_INFO">29</enum>
+				<null name="pNext" typename="void *" />
+				<enum name="flags" typename="VkPipelineCreateFlags" width="4" string="VkPipelineCreateFlagBits(0)">0</enum>
+				<struct name="stage" typename="VkPipelineShaderStageCreateInfo" important="true" importantchildren="true">
+					<enum name="sType" typename="VkStructureType" width="4" string="VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO">18</enum>
+					<null name="pNext" typename="void *" />
+					<enum name="flags" typename="VkPipelineShaderStageCreateFlags" width="4" string="VkPipelineShaderStageCreateFlagBits(0)">0</enum>
+					<enum name="stage" typename="VkShaderStageFlagBits" width="4" string="VK_SHADER_STAGE_COMPUTE_BIT">32</enum>
+					<ResourceId name="module" typename="VkShaderModule" width="8" important="true">147</ResourceId>
+					<string name="pName" typename="string" important="true">main</string>
+					<null name="pSpecializationInfo" typename="VkSpecializationInfo" />
+				</struct>
+				<ResourceId name="layout" typename="VkPipelineLayout" width="8">144</ResourceId>
+				<ResourceId name="basePipelineHandle" typename="VkPipeline" width="8">0</ResourceId>
+				<int name="basePipelineIndex" typename="int32_t" width="4">-1</int>
+			</struct>
+			<null name="pAllocator" typename="VkAllocationCallbacks" />
+			<ResourceId name="Pipeline" typename="VkPipeline" width="8">154</ResourceId>
+			<ResourceId name="InlineShaderID" typename="ResourceId" width="8" hidden="true">0</ResourceId>
+		</chunk>
+		<chunk id="1105" chunkIndex="55" name="vkSetDebugUtilsObjectNameEXT" length="17" threadID="139656579295232" timestamp="244164129811" duration="0">
+			<ResourceId name="Object" typename="ResourceId" width="8" important="true">154</ResourceId>
+			<string name="ObjectName" typename="string" important="true">Shade</string>
+		</chunk>
+		<chunk id="1026" chunkIndex="56" name="vkCreateFence" length="26" threadID="139656579295232" timestamp="244164134605" duration="1292">
+			<ResourceId name="device" typename="VkDevice" width="8">9</ResourceId>
+			<struct name="CreateInfo" typename="VkFenceCreateInfo" important="true" importantchildren="true">
+				<enum name="sType" typename="VkStructureType" width="4" string="VK_STRUCTURE_TYPE_FENCE_CREATE_INFO">8</enum>
+				<null name="pNext" typename="void *" />
+				<enum name="flags" typename="VkFenceCreateFlags" width="4" important="true" string="VkFenceCreateFlagBits(0)">0</enum>
+			</struct>
+			<null name="pAllocator" typename="VkAllocationCallbacks" />
+			<ResourceId name="Fence" typename="VkFence" width="8">155</ResourceId>
+		</chunk>
+		<chunk id="1008" chunkIndex="57" name="vkAllocateCommandBuffers" length="37" threadID="139656579295232" timestamp="244202596247" duration="2721">
+			<ResourceId name="device" typename="VkDevice" width="8">9</ResourceId>
+			<struct name="AllocateInfo" typename="VkCommandBufferAllocateInfo" important="true" importantchildren="true">
+				<enum name="sType" typename="VkStructureType" width="4" string="VK_STRUCTURE_TYPE_COMMAND_BUFFER_ALLOCATE_INFO">40</enum>
+				<null name="pNext" typename="void *" />
+				<ResourceId name="commandPool" typename="VkCommandPool" width="8" important="true">112</ResourceId>
+				<enum name="level" typename="VkCommandBufferLevel" width="4" important="true" string="VK_COMMAND_BUFFER_LEVEL_PRIMARY">0</enum>
+				<uint name="commandBufferCount" typename="uint32_t" width="4">1</uint>
+			</struct>
+			<ResourceId name="CommandBuffer" typename="VkCommandBuffer" width="8">165</ResourceId>
+		</chunk>
+		<chunk id="3" chunkIndex="58" name="Internal::Initial Contents" length="210" threadID="139656579295232" timestamp="244204246352" duration="0">
+			<enum name="type" typename="VkResourceType" width="4" string="eResDeviceMemory">5</enum>
+			<ResourceId name="id" typename="VkDeviceMemory" width="8" important="true">117</ResourceId>
+			<bool name="IsSparse" typename="bool">false</bool>
+			<uint name="ContentsSize" typename="uint64_t" width="8">18</uint>
+			<buffer name="Contents" typename="Byte Buffer" important="true" byteLength="18">3</buffer>
+		</chunk>
+		<chunk id="3" chunkIndex="59" name="Internal::Initial Contents" length="304" threadID="139656579295232" timestamp="244204250512" duration="0">
+			<enum name="type" typename="VkResourceType" width="4" string="eResDeviceMemory">5</enum>
+			<ResourceId name="id" typename="VkDeviceMemory" width="8" important="true">114</ResourceId>
+			<bool name="IsSparse" typename="bool">false</bool>
+			<uint name="ContentsSize" typename="uint64_t" width="8">112</uint>
+			<buffer name="Contents" typename="Byte Buffer" important="true" byteLength="112">4</buffer>
+		</chunk>
+		<chunk id="3" chunkIndex="60" name="Internal::Initial Contents" length="16576" threadID="139656579295232" timestamp="244204251797" duration="0">
+			<enum name="type" typename="VkResourceType" width="4" string="eResImage">8</enum>
+			<ResourceId name="id" typename="VkImage" width="8" important="true">126</ResourceId>
+			<bool name="IsSparse" typename="bool">false</bool>
+			<uint name="ContentsSize" typename="uint64_t" width="8">16384</uint>
+			<buffer name="Contents" typename="Byte Buffer" important="true" byteLength="16384">5</buffer>
+		</chunk>
+		<chunk id="3" chunkIndex="61" name="Internal::Initial Contents" length="16576" threadID="139656579295232" timestamp="244204263764" duration="0">
+			<enum name="type" typename="VkResourceType" width="4" string="eResImage">8</enum>
+			<ResourceId name="id" typename="VkImage" width="8" important="true">122</ResourceId>
+			<bool name="IsSparse" typename="bool">false</bool>
+			<uint name="ContentsSize" typename="uint64_t" width="8">16384</uint>
+			<buffer name="Contents" typename="Byte Buffer" important="true" byteLength="16384">6</buffer>
+		</chunk>
+		<chunk id="3" chunkIndex="62" name="Internal::Initial Contents" length="98496" threadID="139656579295232" timestamp="244204269534" duration="0">
+			<enum name="type" typename="VkResourceType" width="4" string="eResImage">8</enum>
+			<ResourceId name="id" typename="VkImage" width="8" important="true">130</ResourceId>
+			<bool name="IsSparse" typename="bool">false</bool>
+			<uint name="ContentsSize" typename="uint64_t" width="8">98304</uint>
+			<buffer name="Contents" typename="Byte Buffer" important="true" byteLength="98304">7</buffer>
+		</chunk>
+		<chunk id="3" chunkIndex="63" name="Internal::Initial Contents" length="160" threadID="139656579295232" timestamp="244204296676" duration="0">
+			<enum name="type" typename="VkResourceType" width="4" string="eResDescriptorSet">19</enum>
+			<ResourceId name="id" typename="VkDescriptorSet" width="8" important="true">142</ResourceId>
+			<array name="Bindings">
+				<struct typename="DescriptorSetSlot">
+					<enum name="type" typename="VkDescriptorType" width="4" string="VK_DESCRIPTOR_TYPE_STORAGE_IMAGE">3</enum>
+					<ResourceId name="resource" typename="ResourceId" width="8">133</ResourceId>
+					<enum name="imageLayout" typename="VkImageLayout" width="4" string="VK_IMAGE_LAYOUT_GENERAL">1</enum>
+				</struct>
+			</array>
+			<uint name="NumBindings" typename="uint32_t" width="4" important="true">1</uint>
+			<buffer name="InlineData" typename="Byte Buffer" byteLength="0">8</buffer>
+		</chunk>
+		<chunk id="3" chunkIndex="64" name="Internal::Initial Contents" length="160" threadID="139656579295232" timestamp="244204301622" duration="0">
+			<enum name="type" typename="VkResourceType" width="4" string="eResDescriptorSet">19</enum>
+			<ResourceId name="id" typename="VkDescriptorSet" width="8" important="true">141</ResourceId>
+			<array name="Bindings">
+				<struct typename="DescriptorSetSlot">
+					<enum name="type" typename="VkDescriptorType" width="4" string="VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER">1</enum>
+					<ResourceId name="sampler" typename="ResourceId" width="8">137</ResourceId>
+					<ResourceId name="resource" typename="ResourceId" width="8">125</ResourceId>
+					<enum name="imageLayout" typename="VkImageLayout" width="4" string="VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL">5</enum>
+				</struct>
+			</array>
+			<uint name="NumBindings" typename="uint32_t" width="4" important="true">1</uint>
+			<buffer name="InlineData" typename="Byte Buffer" byteLength="0">9</buffer>
+		</chunk>
+		<chunk id="2" chunkIndex="65" name="Internal::List of Initial Contents Resources" length="176" threadID="139656579295232" timestamp="244204306840" duration="0">
+			<array name="NeededInitials">
+				<struct typename="ResourceManagerInternal::WrittenRecord">
+					<ResourceId name="id" typename="ResourceId" width="8">130</ResourceId>
+					<bool name="written" typename="bool">false</bool>
+				</struct>
+				<struct typename="ResourceManagerInternal::WrittenRecord">
+					<ResourceId name="id" typename="ResourceId" width="8">96</ResourceId>
+					<bool name="written" typename="bool">false</bool>
+				</struct>
+				<struct typename="ResourceManagerInternal::WrittenRecord">
+					<ResourceId name="id" typename="ResourceId" width="8">126</ResourceId>
+					<bool name="written" typename="bool">false</bool>
+				</struct>
+				<struct typename="ResourceManagerInternal::WrittenRecord">
+					<ResourceId name="id" typename="ResourceId" width="8">142</ResourceId>
+					<bool name="written" typename="bool">true</bool>
+				</struct>
+				<struct typename="ResourceManagerInternal::WrittenRecord">
+					<ResourceId name="id" typename="ResourceId" width="8">141</ResourceId>
+					<bool name="written" typename="bool">true</bool>
+				</struct>
+				<struct typename="ResourceManagerInternal::WrittenRecord">
+					<ResourceId name="id" typename="ResourceId" width="8">126</ResourceId>
+					<bool name="written" typename="bool">true</bool>
+				</struct>
+				<struct typename="ResourceManagerInternal::WrittenRecord">
+					<ResourceId name="id" typename="ResourceId" width="8">122</ResourceId>
+					<bool name="written" typename="bool">true</bool>
+				</struct>
+				<struct typename="ResourceManagerInternal::WrittenRecord">
+					<ResourceId name="id" typename="ResourceId" width="8">130</ResourceId>
+					<bool name="written" typename="bool">true</bool>
+				</struct>
+				<struct typename="ResourceManagerInternal::WrittenRecord">
+					<ResourceId name="id" typename="ResourceId" width="8">117</ResourceId>
+					<bool name="written" typename="bool">true</bool>
+				</struct>
+				<struct typename="ResourceManagerInternal::WrittenRecord">
+					<ResourceId name="id" typename="ResourceId" width="8">114</ResourceId>
+					<bool name="written" typename="bool">true</bool>
+				</struct>
+			</array>
+		</chunk>
+		<chunk id="1132" chunkIndex="66" name="Internal::Device Memory References" length="224" threadID="139656579295232" timestamp="244204308797" duration="0">
+			<array name="data">
+				<struct typename="MemRefInterval">
+					<ResourceId name="memory" typename="ResourceId" width="8">114</ResourceId>
+					<uint name="start" typename="uint64_t" width="8">0</uint>
+					<enum name="refType" typename="FrameRefType" width="4" string="Read">3</enum>
+				</struct>
+				<struct typename="MemRefInterval">
+					<ResourceId name="memory" typename="ResourceId" width="8">114</ResourceId>
+					<uint name="start" typename="uint64_t" width="8">112</uint>
+					<enum name="refType" typename="FrameRefType" width="4" string="None">0</enum>
+				</struct>
+				<struct typename="MemRefInterval">
+					<ResourceId name="memory" typename="ResourceId" width="8">117</ResourceId>
+					<uint name="start" typename="uint64_t" width="8">0</uint>
+					<enum name="refType" typename="FrameRefType" width="4" string="Read">3</enum>
+				</struct>
+				<struct typename="MemRefInterval">
+					<ResourceId name="memory" typename="ResourceId" width="8">117</ResourceId>
+					<uint name="start" typename="uint64_t" width="8">18</uint>
+					<enum name="refType" typename="FrameRefType" width="4" string="None">0</enum>
+				</struct>
+				<struct typename="MemRefInterval">
+					<ResourceId name="memory" typename="ResourceId" width="8">120</ResourceId>
+					<uint name="start" typename="uint64_t" width="8">0</uint>
+					<enum name="refType" typename="FrameRefType" width="4" string="None">0</enum>
+				</struct>
+				<struct typename="MemRefInterval">
+					<ResourceId name="memory" typename="ResourceId" width="8">123</ResourceId>
+					<uint name="start" typename="uint64_t" width="8">0</uint>
+					<enum name="refType" typename="FrameRefType" width="4" string="None">0</enum>
+				</struct>
+				<struct typename="MemRefInterval">
+					<ResourceId name="memory" typename="ResourceId" width="8">127</ResourceId>
+					<uint name="start" typename="uint64_t" width="8">0</uint>
+					<enum name="refType" typename="FrameRefType" width="4" string="None">0</enum>
+				</struct>
+				<struct typename="MemRefInterval">
+					<ResourceId name="memory" typename="ResourceId" width="8">131</ResourceId>
+					<uint name="start" typename="uint64_t" width="8">0</uint>
+					<enum name="refType" typename="FrameRefType" width="4" string="None">0</enum>
+				</struct>
+			</array>
+		</chunk>
+		<chunk id="5" chunkIndex="67" name="Internal::Frame Metadata" length="16" threadID="139656579295232" timestamp="244204309962" duration="0">
+			<uint name="frameNumber" typename="uint32_t" width="4">2</uint>
+		</chunk>
+		<chunk id="4" chunkIndex="68" name="Internal::Beginning of Capture" length="728" threadID="139656579295232" timestamp="244204310648" duration="0" opaque="true">
+			<buffer byteLength="728">10</buffer>
+		</chunk>
+		<chunk id="1029" chunkIndex="69" name="vkWaitForFences" length="48" threadID="139656579295232" timestamp="244202592929" duration="202">
+			<ResourceId name="device" typename="VkDevice" width="8">9</ResourceId>
+			<uint name="fenceCount" typename="uint32_t" width="4">1</uint>
+			<array name="pFences" important="true">
+				<ResourceId typename="VkFence" width="8">155</ResourceId>
+			</array>
+			<uint name="waitAll" typename="uint32_t" width="4">1</uint>
+			<uint name="timeout" typename="uint64_t" width="8" important="true">18446744073709551615</uint>
+			<array name="DebugMessages" typename="DebugMessage" hidden="true" />
+		</chunk>
+		<chunk id="1028" chunkIndex="70" name="vkResetFences" length="36" threadID="139656579295232" timestamp="244202595260" duration="138">
+			<ResourceId name="device" typename="VkDevice" width="8">9</ResourceId>
+			<uint name="fenceCount" typename="uint32_t" width="4">1</uint>
+			<array name="pFences" important="true">
+				<ResourceId typename="VkFence" width="8">155</ResourceId>
+			</array>
+			<array name="DebugMessages" typename="DebugMessage" hidden="true" />
+		</chunk>
+		<chunk id="1037" chunkIndex="71" name="vkBeginCommandBuffer" length="55" threadID="139656579295232" timestamp="244202602717" duration="49">
+			<ResourceId name="CommandBuffer" typename="VkCommandBuffer" width="8" important="true">165</ResourceId>
+			<struct name="BeginInfo" typename="VkCommandBufferBeginInfo" important="true" importantchildren="true">
+				<enum name="sType" typename="VkStructureType" width="4" string="VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO">42</enum>
+				<null name="pNext" typename="void *" />
+				<enum name="flags" typename="VkCommandBufferUsageFlags" width="4" string="VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT">1</enum>
+				<null name="pInheritanceInfo" typename="VkCommandBufferInheritanceInfo" important="true" />
+			</struct>
+			<ResourceId name="BakedCommandBuffer" typename="ResourceId" width="8">167</ResourceId>
+			<ResourceId name="device" typename="VkDevice" width="8">9</ResourceId>
+			<struct name="AllocateInfo" typename="VkCommandBufferAllocateInfo" hidden="true" importantchildren="true">
+				<enum name="sType" typename="VkStructureType" width="4" string="VK_STRUCTURE_TYPE_COMMAND_BUFFER_ALLOCATE_INFO">40</enum>
+				<null name="pNext" typename="void *" />
+				<ResourceId name="commandPool" typename="VkCommandPool" width="8" important="true">112</ResourceId>
+				<enum name="level" typename="VkCommandBufferLevel" width="4" important="true" string="VK_COMMAND_BUFFER_LEVEL_PRIMARY">0</enum>
+				<uint name="commandBufferCount" typename="uint32_t" width="4">1</uint>
+			</struct>
+		</chunk>
+		<chunk id="1109" chunkIndex="72" name="vkCmdBeginDebugUtilsLabelEXT" length="48" threadID="139656579295232" timestamp="244202605202" duration="358">
+			<ResourceId name="commandBuffer" typename="VkCommandBuffer" width="8">165</ResourceId>
+			<struct name="Label" typename="VkDebugUtilsLabelEXT" important="true" importantchildren="true">
+				<enum name="sType" typename="VkStructureType" width="4" string="VK_STRUCTURE_TYPE_DEBUG_UTILS_LABEL_EXT">1000128002</enum>
+				<null name="pNext" typename="void *" />
+				<string name="pLabelName" typename="string" important="true">Shadows</string>
+				<array name="color" fixedarray="true">
+					<float typename="float" width="4">0.20000000298023224</float>
+					<float typename="float" width="4">0.60000002384185791</float>
+					<float typename="float" width="4">0.89999997615814209</float>
+					<float typename="float" width="4">1</float>
+				</array>
+			</struct>
+		</chunk>
+		<chunk id="1045" chunkIndex="73" name="vkCmdBeginRenderPass" length="149" threadID="139656579295232" timestamp="244202606248" duration="3102">
+			<ResourceId name="commandBuffer" typename="VkCommandBuffer" width="8">165</ResourceId>
+			<struct name="RenderPassBegin" typename="VkRenderPassBeginInfo" important="true" importantchildren="true">
+				<enum name="sType" typename="VkStructureType" width="4" string="VK_STRUCTURE_TYPE_RENDER_PASS_BEGIN_INFO">43</enum>
+				<null name="pNext" typename="void *" />
+				<ResourceId name="renderPass" typename="VkRenderPass" width="8" important="true">148</ResourceId>
+				<ResourceId name="framebuffer" typename="VkFramebuffer" width="8" important="true">150</ResourceId>
+				<struct name="renderArea" typename="VkRect2D">
+					<struct name="offset" typename="VkOffset2D">
+						<int name="x" typename="int32_t" width="4">0</int>
+						<int name="y" typename="int32_t" width="4">0</int>
+					</struct>
+					<struct name="extent" typename="VkExtent2D">
+						<uint name="width" typename="uint32_t" width="4">64</uint>
+						<uint name="height" typename="uint32_t" width="4">64</uint>
+					</struct>
+				</struct>
+				<uint name="clearValueCount" typename="uint32_t" width="4">1</uint>
+				<array name="pClearValues">
+					<struct typename="VkClearValue" union="true">
+						<struct name="color" typename="VkClearColorValue" union="true" importantchildren="true">
+							<array name="float32" fixedarray="true" important="true">
+								<float typename="float" width="4">1</float>
+								<float typename="float" width="4">0</float>
+								<float typename="float" width="4">0</float>
+								<float typename="float" width="4">0</float>
+							</array>
+							<array name="int32" fixedarray="true">
+								<int typename="int32_t" width="4">1065353216</int>
+								<int typename="int32_t" width="4">0</int>
+								<int typename="int32_t" width="4">0</int>
+								<int typename="int32_t" width="4">0</int>
+							</array>
+							<array name="uint32" fixedarray="true">
+								<uint typename="uint32_t" width="4">1065353216</uint>
+								<uint typename="uint32_t" width="4">0</uint>
+								<uint typename="uint32_t" width="4">0</uint>
+								<uint typename="uint32_t" width="4">0</uint>
+							</array>
+						</struct>
+						<struct name="depthStencil" typename="VkClearDepthStencilValue">
+							<float name="depth" typename="float" width="4">1</float>
+							<uint name="stencil" typename="uint32_t" width="4">0</uint>
+						</struct>
+					</struct>
+				</array>
+			</struct>
+			<enum name="contents" typename="VkSubpassContents" width="4" string="VK_SUBPASS_CONTENTS_INLINE">0</enum>
+			<array name="DebugMessages" typename="DebugMessage" hidden="true" />
+		</chunk>
+		<chunk id="1050" chunkIndex="74" name="vkCmdSetViewport" length="56" threadID="139656579295232" timestamp="244202612485" duration="212">
+			<ResourceId name="commandBuffer" typename="VkCommandBuffer" width="8">165</ResourceId>
+			<uint name="firstViewport" typename="uint32_t" width="4" important="true">0</uint>
+			<uint name="viewportCount" typename="uint32_t" width="4">1</uint>
+			<array name="pViewports" important="true">
+				<struct typename="VkViewport" importantchildren="true">
+					<float name="x" typename="float" width="4" important="true">0</float>
+					<float name="y" typename="float" width="4" important="true">0</float>
+					<float name="width" typename="float" width="4" important="true">64</float>
+					<float name="height" typename="float" width="4" important="true">64</float>
+					<float name="minDepth" typename="float" width="4">0</float>
+					<float name="maxDepth" typename="float" width="4">1</float>
+				</struct>
+			</array>
+			<array name="DebugMessages" typename="DebugMessage" hidden="true" />
+		</chunk>
+		<chunk id="1051" chunkIndex="75" name="vkCmdSetScissor" length="48" threadID="139656579295232" timestamp="244202613265" duration="70">
+			<ResourceId name="commandBuffer" typename="VkCommandBuffer" width="8">165</ResourceId>
+			<uint name="firstScissor" typename="uint32_t" width="4" important="true">0</uint>
+			<uint name="scissorCount" typename="uint32_t" width="4">1</uint>
+			<array name="pScissors" important="true">
+				<struct typename="VkRect2D">
+					<struct name="offset" typename="VkOffset2D">
+						<int name="x" typename="int32_t" width="4">0</int>
+						<int name="y" typename="int32_t" width="4">0</int>
+					</struct>
+					<struct name="extent" typename="VkExtent2D">
+						<uint name="width" typename="uint32_t" width="4">64</uint>
+						<uint name="height" typename="uint32_t" width="4">64</uint>
+					</struct>
+				</struct>
+			</array>
+			<array name="DebugMessages" typename="DebugMessage" hidden="true" />
+		</chunk>
+		<chunk id="1049" chunkIndex="76" name="vkCmdBindPipeline" length="28" threadID="139656579295232" timestamp="244202613728" duration="85">
+			<ResourceId name="commandBuffer" typename="VkCommandBuffer" width="8">165</ResourceId>
+			<enum name="pipelineBindPoint" typename="VkPipelineBindPoint" width="4" string="VK_PIPELINE_BIND_POINT_GRAPHICS">0</enum>
+			<ResourceId name="pipeline" typename="VkPipeline" width="8" important="true">152</ResourceId>
+			<array name="DebugMessages" typename="DebugMessage" hidden="true" />
+		</chunk>
+		<chunk id="1060" chunkIndex="77" name="vkCmdBindVertexBuffers" length="56" threadID="139656579295232" timestamp="244202614226" duration="343">
+			<ResourceId name="commandBuffer" typename="VkCommandBuffer" width="8">165</ResourceId>
+			<uint name="firstBinding" typename="uint32_t" width="4" important="true">0</uint>
+			<uint name="bindingCount" typename="uint32_t" width="4">1</uint>
+			<array name="pBuffers" important="true">
+				<ResourceId typename="VkBuffer" width="8">113</ResourceId>
+			</array>
+			<array name="pOffsets">
+				<uint typename="uint64_t" width="8">0</uint>
+			</array>
+			<array name="DebugMessages" typename="DebugMessage" hidden="true" />
+		</chunk>
+		<chunk id="1061" chunkIndex="78" name="vkCmdBindIndexBuffer" length="36" threadID="139656579295232" timestamp="244202615740" duration="85">
+			<ResourceId name="commandBuffer" typename="VkCommandBuffer" width="8">165</ResourceId>
+			<ResourceId name="buffer" typename="VkBuffer" width="8" important="true">116</ResourceId>
+			<uint name="offset" typename="uint64_t" width="8">0</uint>
+			<enum name="indexType" typename="VkIndexType" width="4" important="true" string="VK_INDEX_TYPE_UINT16">0</enum>
+			<array name="DebugMessages" typename="DebugMessage" hidden="true" />
+		</chunk>
+		<chunk id="1070" chunkIndex="79" name="vkCmdPushConstants" length="136" threadID="139656579295232" timestamp="244202616423" duration="298">
+			<ResourceId name="commandBuffer" typename="VkCommandBuffer" width="8">165</ResourceId>
+			<ResourceId name="layout" typename="VkPipelineLayout" width="8">143</ResourceId>
+			<enum name="stageFlags" typename="VkShaderStageFlags" width="4" important="true" string="VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT">17</enum>
+			<uint name="start" typename="uint32_t" width="4">0</uint>
+			<uint name="length" typename="uint32_t" width="4">32</uint>
+			<buffer name="values" typename="Byte Buffer" important="true" byteLength="32">11</buffer>
+			<array name="DebugMessages" typename="DebugMessage" hidden="true" />
+		</chunk>
+		<chunk id="1085" chunkIndex="80" name="vkCmdDrawIndexed" length="36" threadID="139656579295232" timestamp="244202618613" duration="47">
+			<ResourceId name="commandBuffer" typename="VkCommandBuffer" width="8">165</ResourceId>
+			<uint name="indexCount" typename="uint32_t" width="4" important="true">3</uint>
+			<uint name="instanceCount" typename="uint32_t" width="4" important="true">1</uint>
+			<uint name="firstIndex" typename="uint32_t" width="4">6</uint>
+			<int name="vertexOffset" typename="int32_t" width="4">0</int>
+			<uint name="firstInstance" typename="uint32_t" width="4">0</uint>
+			<array name="DebugMessages" typename="DebugMessage" hidden="true" />
+		</chunk>
+		<chunk id="1048" chunkIndex="81" name="vkCmdEndRenderPass" length="16" threadID="139656579295232" timestamp="244202619115" duration="756">
+			<ResourceId name="commandBuffer" typename="VkCommandBuffer" width="8">165</ResourceId>
+			<array name="DebugMessages" typename="DebugMessage" hidden="true" />
+		</chunk>
+		<chunk id="1110" chunkIndex="82" name="vkCmdEndDebugUtilsLabelEXT" length="8" threadID="139656579295232" timestamp="244202620701" duration="88">
+			<ResourceId name="commandBuffer" typename="VkCommandBuffer" width="8">165</ResourceId>
+		</chunk>
+		<chunk id="1109" chunkIndex="83" name="vkCmdBeginDebugUtilsLabelEXT" length="46" threadID="139656579295232" timestamp="244202620938" duration="75">
+			<ResourceId name="commandBuffer" typename="VkCommandBuffer" width="8">165</ResourceId>
+			<struct name="Label" typename="VkDebugUtilsLabelEXT" important="true" importantchildren="true">
+				<enum name="sType" typename="VkStructureType" width="4" string="VK_STRUCTURE_TYPE_DEBUG_UTILS_LABEL_EXT">1000128002</enum>
+				<null name="pNext" typename="void *" />
+				<string name="pLabelName" typename="string" important="true">Scene</string>
+				<array name="color" fixedarray="true">
+					<float typename="float" width="4">0.20000000298023224</float>
+					<float typename="float" width="4">0.60000002384185791</float>
+					<float typename="float" width="4">0.89999997615814209</float>
+					<float typename="float" width="4">1</float>
+				</array>
+			</struct>
+		</chunk>
+		<chunk id="1045" chunkIndex="84" name="vkCmdBeginRenderPass" length="149" threadID="139656579295232" timestamp="244202621215" duration="630">
+			<ResourceId name="commandBuffer" typename="VkCommandBuffer" width="8">165</ResourceId>
+			<struct name="RenderPassBegin" typename="VkRenderPassBeginInfo" important="true" importantchildren="true">
+				<enum name="sType" typename="VkStructureType" width="4" string="VK_STRUCTURE_TYPE_RENDER_PASS_BEGIN_INFO">43</enum>
+				<null name="pNext" typename="void *" />
+				<ResourceId name="renderPass" typename="VkRenderPass" width="8" important="true">149</ResourceId>
+				<ResourceId name="framebuffer" typename="VkFramebuffer" width="8" important="true">151</ResourceId>
+				<struct name="renderArea" typename="VkRect2D">
+					<struct name="offset" typename="VkOffset2D">
+						<int name="x" typename="int32_t" width="4">0</int>
+						<int name="y" typename="int32_t" width="4">0</int>
+					</struct>
+					<struct name="extent" typename="VkExtent2D">
+						<uint name="width" typename="uint32_t" width="4">192</uint>
+						<uint name="height" typename="uint32_t" width="4">128</uint>
+					</struct>
+				</struct>
+				<uint name="clearValueCount" typename="uint32_t" width="4">1</uint>
+				<array name="pClearValues">
+					<struct typename="VkClearValue" union="true">
+						<struct name="color" typename="VkClearColorValue" union="true" importantchildren="true">
+							<array name="float32" fixedarray="true" important="true">
+								<float typename="float" width="4">0.05000000074505806</float>
+								<float typename="float" width="4">0.10000000149011612</float>
+								<float typename="float" width="4">0.20000000298023224</float>
+								<float typename="float" width="4">1</float>
+							</array>
+							<array name="int32" fixedarray="true">
+								<int typename="int32_t" width="4">1028443341</int>
+								<int typename="int32_t" width="4">1036831949</int>
+								<int typename="int32_t" width="4">1045220557</int>
+								<int typename="int32_t" width="4">1065353216</int>
+							</array>
+							<array name="uint32" fixedarray="true">
+								<uint typename="uint32_t" width="4">1028443341</uint>
+								<uint typename="uint32_t" width="4">1036831949</uint>
+								<uint typename="uint32_t" width="4">1045220557</uint>
+								<uint typename="uint32_t" width="4">1065353216</uint>
+							</array>
+						</struct>
+						<struct name="depthStencil" typename="VkClearDepthStencilValue">
+							<float name="depth" typename="float" width="4">0.05000000074505806</float>
+							<uint name="stencil" typename="uint32_t" width="4">1036831949</uint>
+						</struct>
+					</struct>
+				</array>
+			</struct>
+			<enum name="contents" typename="VkSubpassContents" width="4" string="VK_SUBPASS_CONTENTS_INLINE">0</enum>
+			<array name="DebugMessages" typename="DebugMessage" hidden="true" />
+		</chunk>
+		<chunk id="1050" chunkIndex="85" name="vkCmdSetViewport" length="56" threadID="139656579295232" timestamp="244202623203" duration="47">
+			<ResourceId name="commandBuffer" typename="VkCommandBuffer" width="8">165</ResourceId>
+			<uint name="firstViewport" typename="uint32_t" width="4" important="true">0</uint>
+			<uint name="viewportCount" typename="uint32_t" width="4">1</uint>
+			<array name="pViewports" important="true">
+				<struct typename="VkViewport" importantchildren="true">
+					<float name="x" typename="float" width="4" important="true">0</float>
+					<float name="y" typename="float" width="4" important="true">0</float>
+					<float name="width" typename="float" width="4" important="true">192</float>
+					<float name="height" typename="float" width="4" important="true">128</float>
+					<float name="minDepth" typename="float" width="4">0</float>
+					<float name="maxDepth" typename="float" width="4">1</float>
+				</struct>
+			</array>
+			<array name="DebugMessages" typename="DebugMessage" hidden="true" />
+		</chunk>
+		<chunk id="1051" chunkIndex="86" name="vkCmdSetScissor" length="48" threadID="139656579295232" timestamp="244202623429" duration="37">
+			<ResourceId name="commandBuffer" typename="VkCommandBuffer" width="8">165</ResourceId>
+			<uint name="firstScissor" typename="uint32_t" width="4" important="true">0</uint>
+			<uint name="scissorCount" typename="uint32_t" width="4">1</uint>
+			<array name="pScissors" important="true">
+				<struct typename="VkRect2D">
+					<struct name="offset" typename="VkOffset2D">
+						<int name="x" typename="int32_t" width="4">0</int>
+						<int name="y" typename="int32_t" width="4">0</int>
+					</struct>
+					<struct name="extent" typename="VkExtent2D">
+						<uint name="width" typename="uint32_t" width="4">192</uint>
+						<uint name="height" typename="uint32_t" width="4">128</uint>
+					</struct>
+				</struct>
+			</array>
+			<array name="DebugMessages" typename="DebugMessage" hidden="true" />
+		</chunk>
+		<chunk id="1049" chunkIndex="87" name="vkCmdBindPipeline" length="28" threadID="139656579295232" timestamp="244202623667" duration="42">
+			<ResourceId name="commandBuffer" typename="VkCommandBuffer" width="8">165</ResourceId>
+			<enum name="pipelineBindPoint" typename="VkPipelineBindPoint" width="4" string="VK_PIPELINE_BIND_POINT_GRAPHICS">0</enum>
+			<ResourceId name="pipeline" typename="VkPipeline" width="8" important="true">153</ResourceId>
+			<array name="DebugMessages" typename="DebugMessage" hidden="true" />
+		</chunk>
+		<chunk id="1059" chunkIndex="88" name="vkCmdBindDescriptorSets" length="64" threadID="139656579295232" timestamp="244202625585" duration="239">
+			<ResourceId name="commandBuffer" typename="VkCommandBuffer" width="8">165</ResourceId>
+			<enum name="pipelineBindPoint" typename="VkPipelineBindPoint" width="4" string="VK_PIPELINE_BIND_POINT_GRAPHICS">0</enum>
+			<ResourceId name="layout" typename="VkPipelineLayout" width="8">143</ResourceId>
+			<uint name="firstSet" typename="uint32_t" width="4" important="true">0</uint>
+			<uint name="setCount" typename="uint32_t" width="4">1</uint>
+			<array name="pDescriptorSets" important="true">
+				<ResourceId typename="VkDescriptorSet" width="8">141</ResourceId>
+			</array>
+			<uint name="dynamicOffsetCount" typename="uint32_t" width="4">0</uint>
+			<array name="pDynamicOffsets" typename="uint32_t" />
+			<array name="DebugMessages" typename="DebugMessage" hidden="true" />
+		</chunk>
+		<chunk id="1109" chunkIndex="89" name="vkCmdBeginDebugUtilsLabelEXT" length="47" threadID="139656579295232" timestamp="244202626379" duration="241">
+			<ResourceId name="commandBuffer" typename="VkCommandBuffer" width="8">165</ResourceId>
+			<struct name="Label" typename="VkDebugUtilsLabelEXT" important="true" importantchildren="true">
+				<enum name="sType" typename="VkStructureType" width="4" string="VK_STRUCTURE_TYPE_DEBUG_UTILS_LABEL_EXT">1000128002</enum>
+				<null name="pNext" typename="void *" />
+				<string name="pLabelName" typename="string" important="true">Ground</string>
+				<array name="color" fixedarray="true">
+					<float typename="float" width="4">0.20000000298023224</float>
+					<float typename="float" width="4">0.60000002384185791</float>
+					<float typename="float" width="4">0.89999997615814209</float>
+					<float typename="float" width="4">1</float>
+				</array>
+			</struct>
+		</chunk>
+		<chunk id="1070" chunkIndex="90" name="vkCmdPushConstants" length="136" threadID="139656579295232" timestamp="244202626803" duration="105">
+			<ResourceId name="commandBuffer" typename="VkCommandBuffer" width="8">165</ResourceId>
+			<ResourceId name="layout" typename="VkPipelineLayout" width="8">143</ResourceId>
+			<enum name="stageFlags" typename="VkShaderStageFlags" width="4" important="true" string="VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT">17</enum>
+			<uint name="start" typename="uint32_t" width="4">0</uint>
+			<uint name="length" typename="uint32_t" width="4">32</uint>
+			<buffer name="values" typename="Byte Buffer" important="true" byteLength="32">12</buffer>
+			<array name="DebugMessages" typename="DebugMessage" hidden="true" />
+		</chunk>
+		<chunk id="1085" chunkIndex="91" name="vkCmdDrawIndexed" length="36" threadID="139656579295232" timestamp="244202627145" duration="30">
+			<ResourceId name="commandBuffer" typename="VkCommandBuffer" width="8">165</ResourceId>
+			<uint name="indexCount" typename="uint32_t" width="4" important="true">6</uint>
+			<uint name="instanceCount" typename="uint32_t" width="4" important="true">1</uint>
+			<uint name="firstIndex" typename="uint32_t" width="4">0</uint>
+			<int name="vertexOffset" typename="int32_t" width="4">0</int>
+			<uint name="firstInstance" typename="uint32_t" width="4">0</uint>
+			<array name="DebugMessages" typename="DebugMessage" hidden="true" />
+		</chunk>
+		<chunk id="1110" chunkIndex="92" name="vkCmdEndDebugUtilsLabelEXT" length="8" threadID="139656579295232" timestamp="244202627322" duration="33">
+			<ResourceId name="commandBuffer" typename="VkCommandBuffer" width="8">165</ResourceId>
+		</chunk>
+		<chunk id="1109" chunkIndex="93" name="vkCmdBeginDebugUtilsLabelEXT" length="50" threadID="139656579295232" timestamp="244202627476" duration="58">
+			<ResourceId name="commandBuffer" typename="VkCommandBuffer" width="8">165</ResourceId>
+			<struct name="Label" typename="VkDebugUtilsLabelEXT" important="true" importantchildren="true">
+				<enum name="sType" typename="VkStructureType" width="4" string="VK_STRUCTURE_TYPE_DEBUG_UTILS_LABEL_EXT">1000128002</enum>
+				<null name="pNext" typename="void *" />
+				<string name="pLabelName" typename="string" important="true">Triangles</string>
+				<array name="color" fixedarray="true">
+					<float typename="float" width="4">0.20000000298023224</float>
+					<float typename="float" width="4">0.60000002384185791</float>
+					<float typename="float" width="4">0.89999997615814209</float>
+					<float typename="float" width="4">1</float>
+				</array>
+			</struct>
+		</chunk>
+		<chunk id="1070" chunkIndex="94" name="vkCmdPushConstants" length="136" threadID="139656579295232" timestamp="244202627693" duration="58">
+			<ResourceId name="commandBuffer" typename="VkCommandBuffer" width="8">165</ResourceId>
+			<ResourceId name="layout" typename="VkPipelineLayout" width="8">143</ResourceId>
+			<enum name="stageFlags" typename="VkShaderStageFlags" width="4" important="true" string="VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT">17</enum>
+			<uint name="start" typename="uint32_t" width="4">0</uint>
+			<uint name="length" typename="uint32_t" width="4">32</uint>
+			<buffer name="values" typename="Byte Buffer" important="true" byteLength="32">13</buffer>
+			<array name="DebugMessages" typename="DebugMessage" hidden="true" />
+		</chunk>
+		<chunk id="1085" chunkIndex="95" name="vkCmdDrawIndexed" length="36" threadID="139656579295232" timestamp="244202627920" duration="28">
+			<ResourceId name="commandBuffer" typename="VkCommandBuffer" width="8">165</ResourceId>
+			<uint name="indexCount" typename="uint32_t" width="4" important="true">3</uint>
+			<uint name="instanceCount" typename="uint32_t" width="4" important="true">1</uint>
+			<uint name="firstIndex" typename="uint32_t" width="4">6</uint>
+			<int name="vertexOffset" typename="int32_t" width="4">0</int>
+			<uint name="firstInstance" typename="uint32_t" width="4">0</uint>
+			<array name="DebugMessages" typename="DebugMessage" hidden="true" />
+		</chunk>
+		<chunk id="1070" chunkIndex="96" name="vkCmdPushConstants" length="136" threadID="139656579295232" timestamp="244202632132" duration="58">
+			<ResourceId name="commandBuffer" typename="VkCommandBuffer" width="8">165</ResourceId>
+			<ResourceId name="layout" typename="VkPipelineLayout" width="8">143</ResourceId>
+			<enum name="stageFlags" typename="VkShaderStageFlags" width="4" important="true" string="VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT">17</enum>
+			<uint name="start" typename="uint32_t" width="4">0</uint>
+			<uint name="length" typename="uint32_t" width="4">32</uint>
+			<buffer name="values" typename="Byte Buffer" important="true" byteLength="32">14</buffer>
+			<array name="DebugMessages" typename="DebugMessage" hidden="true" />
+		</chunk>
+		<chunk id="1083" chunkIndex="97" name="vkCmdDraw" length="32" threadID="139656579295232" timestamp="244202632495" duration="67">
+			<ResourceId name="commandBuffer" typename="VkCommandBuffer" width="8">165</ResourceId>
+			<uint name="vertexCount" typename="uint32_t" width="4" important="true">3</uint>
+			<uint name="instanceCount" typename="uint32_t" width="4" important="true">2</uint>
+			<uint name="firstVertex" typename="uint32_t" width="4">4</uint>
+			<uint name="firstInstance" typename="uint32_t" width="4">0</uint>
+			<array name="DebugMessages" typename="DebugMessage" hidden="true" />
+		</chunk>
+		<chunk id="1110" chunkIndex="98" name="vkCmdEndDebugUtilsLabelEXT" length="8" threadID="139656579295232" timestamp="244202632721" duration="35">
+			<ResourceId name="commandBuffer" typename="VkCommandBuffer" width="8">165</ResourceId>
+		</chunk>
+		<chunk id="1048" chunkIndex="99" name="vkCmdEndRenderPass" length="16" threadID="139656579295232" timestamp="244202632867" duration="240">
+			<ResourceId name="commandBuffer" typename="VkCommandBuffer" width="8">165</ResourceId>
+			<array name="DebugMessages" typename="DebugMessage" hidden="true" />
+		</chunk>
+		<chunk id="1110" chunkIndex="100" name="vkCmdEndDebugUtilsLabelEXT" length="8" threadID="139656579295232" timestamp="244202633330" duration="37">
+			<ResourceId name="commandBuffer" typename="VkCommandBuffer" width="8">165</ResourceId>
+		</chunk>
+		<chunk id="1109" chunkIndex="101" name="vkCmdBeginDebugUtilsLabelEXT" length="46" threadID="139656579295232" timestamp="244202633483" duration="51">
+			<ResourceId name="commandBuffer" typename="VkCommandBuffer" width="8">165</ResourceId>
+			<struct name="Label" typename="VkDebugUtilsLabelEXT" important="true" importantchildren="true">
+				<enum name="sType" typename="VkStructureType" width="4" string="VK_STRUCTURE_TYPE_DEBUG_UTILS_LABEL_EXT">1000128002</enum>
+				<null name="pNext" typename="void *" />
+				<string name="pLabelName" typename="string" important="true">Shade</string>
+				<array name="color" fixedarray="true">
+					<float typename="float" width="4">0.20000000298023224</float>
+					<float typename="float" width="4">0.60000002384185791</float>
+					<float typename="float" width="4">0.89999997615814209</float>
+					<float typename="float" width="4">1</float>
+				</array>
+			</struct>
+		</chunk>
+		<chunk id="1074" chunkIndex="102" name="vkCmdPipelineBarrier" length="121" threadID="139656579295232" timestamp="244202633917" duration="144">
+			<ResourceId name="commandBuffer" typename="VkCommandBuffer" width="8">165</ResourceId>
+			<enum name="srcStageMask" typename="VkPipelineStageFlags" width="4" string="VK_PIPELINE_STAGE_ALL_COMMANDS_BIT">65536</enum>
+			<enum name="destStageMask" typename="VkPipelineStageFlags" width="4" string="VK_PIPELINE_STAGE_ALL_COMMANDS_BIT">65536</enum>
+			<enum name="dependencyFlags" typename="VkDependencyFlags" width="4" string="VkDependencyFlagBits(0)">0</enum>
+			<uint name="memoryBarrierCount" typename="uint32_t" width="4">0</uint>
+			<array name="pMemoryBarriers" typename="VkMemoryBarrier" />
+			<uint name="bufferMemoryBarrierCount" typename="uint32_t" width="4">0</uint>
+			<array name="pBufferMemoryBarriers" typename="VkBufferMemoryBarrier" />
+			<uint name="imageMemoryBarrierCount" typename="uint32_t" width="4">1</uint>
+			<array name="pImageMemoryBarriers" important="true">
+				<struct typename="VkImageMemoryBarrier" importantchildren="true">
+					<enum name="sType" typename="VkStructureType" width="4" string="VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER">45</enum>
+					<null name="pNext" typename="void *" />
+					<enum name="srcAccessMask" typename="VkAccessFlags" width="4" string="VK_ACCESS_MEMORY_WRITE_BIT">65536</enum>
+					<enum name="dstAccessMask" typename="VkAccessFlags" width="4" string="VK_ACCESS_MEMORY_READ_BIT | VK_ACCESS_MEMORY_WRITE_BIT">98304</enum>
+					<enum name="oldLayout" typename="VkImageLayout" width="4" string="VK_IMAGE_LAYOUT_GENERAL">1</enum>
+					<enum name="newLayout" typename="VkImageLayout" width="4" string="VK_IMAGE_LAYOUT_GENERAL">1</enum>
+					<int name="srcQueueFamilyIndex" typename="int32_t" width="4">-1</int>
+					<int name="dstQueueFamilyIndex" typename="int32_t" width="4">-1</int>
+					<ResourceId name="image" typename="VkImage" width="8" important="true">130</ResourceId>
+					<struct name="subresourceRange" typename="VkImageSubresourceRange">
+						<enum name="aspectMask" typename="VkImageAspectFlags" width="4" string="VK_IMAGE_ASPECT_COLOR_BIT">1</enum>
+						<uint name="baseMipLevel" typename="uint32_t" width="4">0</uint>
+						<uint name="levelCount" typename="uint32_t" width="4">1</uint>
+						<uint name="baseArrayLayer" typename="uint32_t" width="4">0</uint>
+						<uint name="layerCount" typename="uint32_t" width="4">1</uint>
+					</struct>
+				</struct>
+			</array>
+			<array name="DebugMessages" typename="DebugMessage" hidden="true" />
+		</chunk>
+		<chunk id="1049" chunkIndex="103" name="vkCmdBindPipeline" length="28" threadID="139656579295232" timestamp="244202634667" duration="28">
+			<ResourceId name="commandBuffer" typename="VkCommandBuffer" width="8">165</ResourceId>
+			<enum name="pipelineBindPoint" typename="VkPipelineBindPoint" width="4" string="VK_PIPELINE_BIND_POINT_COMPUTE">1</enum>
+			<ResourceId name="pipeline" typename="VkPipeline" width="8" important="true">154</ResourceId>
+			<array name="DebugMessages" typename="DebugMessage" hidden="true" />
+		</chunk>
+		<chunk id="1059" chunkIndex="104" name="vkCmdBindDescriptorSets" length="64" threadID="139656579295232" timestamp="244202635164" duration="110">
+			<ResourceId name="commandBuffer" typename="VkCommandBuffer" width="8">165</ResourceId>
+			<enum name="pipelineBindPoint" typename="VkPipelineBindPoint" width="4" string="VK_PIPELINE_BIND_POINT_COMPUTE">1</enum>
+			<ResourceId name="layout" typename="VkPipelineLayout" width="8">144</ResourceId>
+			<uint name="firstSet" typename="uint32_t" width="4" important="true">0</uint>
+			<uint name="setCount" typename="uint32_t" width="4">1</uint>
+			<array name="pDescriptorSets" important="true">
+				<ResourceId typename="VkDescriptorSet" width="8">142</ResourceId>
+			</array>
+			<uint name="dynamicOffsetCount" typename="uint32_t" width="4">0</uint>
+			<array name="pDynamicOffsets" typename="uint32_t" />
+			<array name="DebugMessages" typename="DebugMessage" hidden="true" />
+		</chunk>
+		<chunk id="1087" chunkIndex="105" name="vkCmdDispatch" length="28" threadID="139656579295232" timestamp="244202635728" duration="51">
+			<ResourceId name="commandBuffer" typename="VkCommandBuffer" width="8">165</ResourceId>
+			<uint name="x" typename="uint32_t" width="4" important="true">24</uint>
+			<uint name="y" typename="uint32_t" width="4" important="true">16</uint>
+			<uint name="z" typename="uint32_t" width="4" important="true">1</uint>
+			<array name="DebugMessages" typename="DebugMessage" hidden="true" />
+		</chunk>
+		<chunk id="1110" chunkIndex="106" name="vkCmdEndDebugUtilsLabelEXT" length="8" threadID="139656579295232" timestamp="244202635941" duration="32">
+			<ResourceId name="commandBuffer" typename="VkCommandBuffer" width="8">165</ResourceId>
+		</chunk>
+		<chunk id="1074" chunkIndex="107" name="vkCmdPipelineBarrier" length="121" threadID="139656579295232" timestamp="244202636088" duration="73">
+			<ResourceId name="commandBuffer" typename="VkCommandBuffer" width="8">165</ResourceId>
+			<enum name="srcStageMask" typename="VkPipelineStageFlags" width="4" string="VK_PIPELINE_STAGE_ALL_COMMANDS_BIT">65536</enum>
+			<enum name="destStageMask" typename="VkPipelineStageFlags" width="4" string="VK_PIPELINE_STAGE_ALL_COMMANDS_BIT">65536</enum>
+			<enum name="dependencyFlags" typename="VkDependencyFlags" width="4" string="VkDependencyFlagBits(0)">0</enum>
+			<uint name="memoryBarrierCount" typename="uint32_t" width="4">0</uint>
+			<array name="pMemoryBarriers" typename="VkMemoryBarrier" />
+			<uint name="bufferMemoryBarrierCount" typename="uint32_t" width="4">0</uint>
+			<array name="pBufferMemoryBarriers" typename="VkBufferMemoryBarrier" />
+			<uint name="imageMemoryBarrierCount" typename="uint32_t" width="4">1</uint>
+			<array name="pImageMemoryBarriers" important="true">
+				<struct typename="VkImageMemoryBarrier" importantchildren="true">
+					<enum name="sType" typename="VkStructureType" width="4" string="VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER">45</enum>
+					<null name="pNext" typename="void *" />
+					<enum name="srcAccessMask" typename="VkAccessFlags" width="4" string="VK_ACCESS_MEMORY_WRITE_BIT">65536</enum>
+					<enum name="dstAccessMask" typename="VkAccessFlags" width="4" string="VK_ACCESS_MEMORY_READ_BIT | VK_ACCESS_MEMORY_WRITE_BIT">98304</enum>
+					<enum name="oldLayout" typename="VkImageLayout" width="4" string="VK_IMAGE_LAYOUT_GENERAL">1</enum>
+					<enum name="newLayout" typename="VkImageLayout" width="4" string="VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL">6</enum>
+					<int name="srcQueueFamilyIndex" typename="int32_t" width="4">-1</int>
+					<int name="dstQueueFamilyIndex" typename="int32_t" width="4">-1</int>
+					<ResourceId name="image" typename="VkImage" width="8" important="true">130</ResourceId>
+					<struct name="subresourceRange" typename="VkImageSubresourceRange">
+						<enum name="aspectMask" typename="VkImageAspectFlags" width="4" string="VK_IMAGE_ASPECT_COLOR_BIT">1</enum>
+						<uint name="baseMipLevel" typename="uint32_t" width="4">0</uint>
+						<uint name="levelCount" typename="uint32_t" width="4">1</uint>
+						<uint name="baseArrayLayer" typename="uint32_t" width="4">0</uint>
+						<uint name="layerCount" typename="uint32_t" width="4">1</uint>
+					</struct>
+				</struct>
+			</array>
+			<array name="DebugMessages" typename="DebugMessage" hidden="true" />
+		</chunk>
+		<chunk id="1074" chunkIndex="108" name="vkCmdPipelineBarrier" length="121" threadID="139656579295232" timestamp="244202636553" duration="74">
+			<ResourceId name="commandBuffer" typename="VkCommandBuffer" width="8">165</ResourceId>
+			<enum name="srcStageMask" typename="VkPipelineStageFlags" width="4" string="VK_PIPELINE_STAGE_ALL_COMMANDS_BIT">65536</enum>
+			<enum name="destStageMask" typename="VkPipelineStageFlags" width="4" string="VK_PIPELINE_STAGE_ALL_COMMANDS_BIT">65536</enum>
+			<enum name="dependencyFlags" typename="VkDependencyFlags" width="4" string="VkDependencyFlagBits(0)">0</enum>
+			<uint name="memoryBarrierCount" typename="uint32_t" width="4">0</uint>
+			<array name="pMemoryBarriers" typename="VkMemoryBarrier" />
+			<uint name="bufferMemoryBarrierCount" typename="uint32_t" width="4">0</uint>
+			<array name="pBufferMemoryBarriers" typename="VkBufferMemoryBarrier" />
+			<uint name="imageMemoryBarrierCount" typename="uint32_t" width="4">1</uint>
+			<array name="pImageMemoryBarriers" important="true">
+				<struct typename="VkImageMemoryBarrier" importantchildren="true">
+					<enum name="sType" typename="VkStructureType" width="4" string="VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER">45</enum>
+					<null name="pNext" typename="void *" />
+					<enum name="srcAccessMask" typename="VkAccessFlags" width="4" string="VK_ACCESS_MEMORY_WRITE_BIT">65536</enum>
+					<enum name="dstAccessMask" typename="VkAccessFlags" width="4" string="VK_ACCESS_MEMORY_READ_BIT | VK_ACCESS_MEMORY_WRITE_BIT">98304</enum>
+					<enum name="oldLayout" typename="VkImageLayout" width="4" string="VK_IMAGE_LAYOUT_UNDEFINED">0</enum>
+					<enum name="newLayout" typename="VkImageLayout" width="4" string="VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL">7</enum>
+					<int name="srcQueueFamilyIndex" typename="int32_t" width="4">-1</int>
+					<int name="dstQueueFamilyIndex" typename="int32_t" width="4">-1</int>
+					<ResourceId name="image" typename="VkImage" width="8" important="true">96</ResourceId>
+					<struct name="subresourceRange" typename="VkImageSubresourceRange">
+						<enum name="aspectMask" typename="VkImageAspectFlags" width="4" string="VK_IMAGE_ASPECT_COLOR_BIT">1</enum>
+						<uint name="baseMipLevel" typename="uint32_t" width="4">0</uint>
+						<uint name="levelCount" typename="uint32_t" width="4">1</uint>
+						<uint name="baseArrayLayer" typename="uint32_t" width="4">0</uint>
+						<uint name="layerCount" typename="uint32_t" width="4">1</uint>
+					</struct>
+				</struct>
+			</array>
+			<array name="DebugMessages" typename="DebugMessage" hidden="true" />
+		</chunk>
+		<chunk id="1066" chunkIndex="109" name="vkCmdBlitImage" length="152" threadID="139656579295232" timestamp="244202637540" duration="201">
+			<ResourceId name="commandBuffer" typename="VkCommandBuffer" width="8">165</ResourceId>
+			<ResourceId name="srcImage" typename="VkImage" width="8" important="true">130</ResourceId>
+			<enum name="srcImageLayout" typename="VkImageLayout" width="4" string="VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL">6</enum>
+			<ResourceId name="destImage" typename="VkImage" width="8" important="true">96</ResourceId>
+			<enum name="destImageLayout" typename="VkImageLayout" width="4" string="VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL">7</enum>
+			<uint name="regionCount" typename="uint32_t" width="4">1</uint>
+			<array name="pRegions">
+				<struct typename="VkImageBlit">
+					<struct name="srcSubresource" typename="VkImageSubresourceLayers">
+						<enum name="aspectMask" typename="VkImageAspectFlags" width="4" string="VK_IMAGE_ASPECT_COLOR_BIT">1</enum>
+						<uint name="mipLevel" typename="uint32_t" width="4">0</uint>
+						<uint name="baseArrayLayer" typename="uint32_t" width="4">0</uint>
+						<uint name="layerCount" typename="uint32_t" width="4">1</uint>
+					</struct>
+					<array name="srcOffsets" fixedarray="true">
+						<struct typename="VkOffset3D">
+							<int name="x" typename="int32_t" width="4">0</int>
+							<int name="y" typename="int32_t" width="4">0</int>
+							<int name="z" typename="int32_t" width="4">0</int>
+						</struct>
+						<struct typename="VkOffset3D">
+							<int name="x" typename="int32_t" width="4">192</int>
+							<int name="y" typename="int32_t" width="4">128</int>
+							<int name="z" typename="int32_t" width="4">1</int>
+						</struct>
+					</array>
+					<struct name="dstSubresource" typename="VkImageSubresourceLayers">
+						<enum name="aspectMask" typename="VkImageAspectFlags" width="4" string="VK_IMAGE_ASPECT_COLOR_BIT">1</enum>
+						<uint name="mipLevel" typename="uint32_t" width="4">0</uint>
+						<uint name="baseArrayLayer" typename="uint32_t" width="4">0</uint>
+						<uint name="layerCount" typename="uint32_t" width="4">1</uint>
+					</struct>
+					<array name="dstOffsets" fixedarray="true">
+						<struct typename="VkOffset3D">
+							<int name="x" typename="int32_t" width="4">0</int>
+							<int name="y" typename="int32_t" width="4">0</int>
+							<int name="z" typename="int32_t" width="4">0</int>
+						</struct>
+						<struct typename="VkOffset3D">
+							<int name="x" typename="int32_t" width="4">192</int>
+							<int name="y" typename="int32_t" width="4">128</int>
+							<int name="z" typename="int32_t" width="4">1</int>
+						</struct>
+					</array>
+				</struct>
+			</array>
+			<enum name="filter" typename="VkFilter" width="4" string="VK_FILTER_NEAREST">0</enum>
+			<array name="DebugMessages" typename="DebugMessage" hidden="true" />
+		</chunk>
+		<chunk id="1074" chunkIndex="110" name="vkCmdPipelineBarrier" length="121" threadID="139656579295232" timestamp="244202638998" duration="66">
+			<ResourceId name="commandBuffer" typename="VkCommandBuffer" width="8">165</ResourceId>
+			<enum name="srcStageMask" typename="VkPipelineStageFlags" width="4" string="VK_PIPELINE_STAGE_ALL_COMMANDS_BIT">65536</enum>
+			<enum name="destStageMask" typename="VkPipelineStageFlags" width="4" string="VK_PIPELINE_STAGE_ALL_COMMANDS_BIT">65536</enum>
+			<enum name="dependencyFlags" typename="VkDependencyFlags" width="4" string="VkDependencyFlagBits(0)">0</enum>
+			<uint name="memoryBarrierCount" typename="uint32_t" width="4">0</uint>
+			<array name="pMemoryBarriers" typename="VkMemoryBarrier" />
+			<uint name="bufferMemoryBarrierCount" typename="uint32_t" width="4">0</uint>
+			<array name="pBufferMemoryBarriers" typename="VkBufferMemoryBarrier" />
+			<uint name="imageMemoryBarrierCount" typename="uint32_t" width="4">1</uint>
+			<array name="pImageMemoryBarriers" important="true">
+				<struct typename="VkImageMemoryBarrier" importantchildren="true">
+					<enum name="sType" typename="VkStructureType" width="4" string="VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER">45</enum>
+					<null name="pNext" typename="void *" />
+					<enum name="srcAccessMask" typename="VkAccessFlags" width="4" string="VK_ACCESS_MEMORY_WRITE_BIT">65536</enum>
+					<enum name="dstAccessMask" typename="VkAccessFlags" width="4" string="VK_ACCESS_MEMORY_READ_BIT | VK_ACCESS_MEMORY_WRITE_BIT">98304</enum>
+					<enum name="oldLayout" typename="VkImageLayout" width="4" string="VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL">7</enum>
+					<enum name="newLayout" typename="VkImageLayout" width="4" string="VK_IMAGE_LAYOUT_PRESENT_SRC_KHR">1000001002</enum>
+					<int name="srcQueueFamilyIndex" typename="int32_t" width="4">-1</int>
+					<int name="dstQueueFamilyIndex" typename="int32_t" width="4">-1</int>
+					<ResourceId name="image" typename="VkImage" width="8" important="true">96</ResourceId>
+					<struct name="subresourceRange" typename="VkImageSubresourceRange">
+						<enum name="aspectMask" typename="VkImageAspectFlags" width="4" string="VK_IMAGE_ASPECT_COLOR_BIT">1</enum>
+						<uint name="baseMipLevel" typename="uint32_t" width="4">0</uint>
+						<uint name="levelCount" typename="uint32_t" width="4">1</uint>
+						<uint name="baseArrayLayer" typename="uint32_t" width="4">0</uint>
+						<uint name="layerCount" typename="uint32_t" width="4">1</uint>
+					</struct>
+				</struct>
+			</array>
+			<array name="DebugMessages" typename="DebugMessage" hidden="true" />
+		</chunk>
+		<chunk id="1038" chunkIndex="111" name="vkEndCommandBuffer" length="16" threadID="139656579295232" timestamp="244202639531" duration="46">
+			<ResourceId name="CommandBuffer" typename="VkCommandBuffer" width="8" important="true">165</ResourceId>
+			<ResourceId name="BakedCommandBuffer" typename="ResourceId" width="8">167</ResourceId>
+		</chunk>
+		<chunk id="1041" chunkIndex="112" name="vkQueueSubmit" length="93" threadID="139656579295232" timestamp="244202658919" duration="503">
+			<ResourceId name="queue" typename="VkQueue" width="8">90</ResourceId>
+			<uint name="submitCount" typename="uint32_t" width="4">1</uint>
+			<array name="pSubmits" important="true">
+				<struct typename="VkSubmitInfo" importantchildren="true">
+					<enum name="sType" typename="VkStructureType" width="4" string="VK_STRUCTURE_TYPE_SUBMIT_INFO">4</enum>
+					<null name="pNext" typename="void *" />
+					<uint name="waitSemaphoreCount" typename="uint32_t" width="4">0</uint>
+					<array name="pWaitSemaphores" typename="VkSemaphore" />
+					<array name="pWaitDstStageMask" typename="VkPipelineStageFlags" />
+					<uint name="commandBufferCount" typename="uint32_t" width="4">1</uint>
+					<array name="pCommandBuffers" important="true">
+						<ResourceId typename="VkCommandBuffer" width="8">165</ResourceId>
+					</array>
+					<uint name="signalSemaphoreCount" typename="uint32_t" width="4">0</uint>
+					<array name="pSignalSemaphores" typename="VkSemaphore" />
+				</struct>
+			</array>
+			<ResourceId name="fence" typename="VkFence" width="8">0</ResourceId>
+			<array name="DebugMessages" typename="DebugMessage" hidden="true" />
+		</chunk>
+		<chunk id="1039" chunkIndex="113" name="vkQueueWaitIdle" length="8" threadID="139656579295232" timestamp="244202661011" duration="567156">
+			<ResourceId name="queue" typename="VkQueue" width="8" important="true">90</ResourceId>
+		</chunk>
+		<chunk id="1139" chunkIndex="114" name="vkQueuePresentKHR" length="81" threadID="139656579295232" timestamp="244203230073" duration="13038">
+			<ResourceId name="queue" typename="VkQueue" width="8">90</ResourceId>
+			<struct name="PresentInfo" typename="VkPresentInfoKHR" important="true" importantchildren="true">
+				<enum name="sType" typename="VkStructureType" width="4" string="VK_STRUCTURE_TYPE_PRESENT_INFO_KHR">1000001001</enum>
+				<null name="pNext" typename="void *" />
+				<uint name="waitSemaphoreCount" typename="uint32_t" width="4">0</uint>
+				<array name="pWaitSemaphores" typename="VkSemaphore" />
+				<uint name="swapchainCount" typename="uint32_t" width="4">1</uint>
+				<array name="pSwapchains" important="true">
+					<ResourceId typename="VkSwapchainKHR" width="8">92</ResourceId>
+				</array>
+				<array name="pImageIndices" important="true">
+					<uint typename="uint32_t" width="4">2</uint>
+				</array>
+				<array name="pResults" typename="VkResult" />
+			</struct>
+			<ResourceId name="PresentedImage" typename="ResourceId" width="8" hidden="true">96</ResourceId>
+			<array name="DebugMessages" typename="DebugMessage" hidden="true" />
+		</chunk>
+		<chunk id="6" chunkIndex="115" name="Internal::End of Capture" length="8" threadID="139656579295232" timestamp="244203251508" duration="0">
+			<ResourceId name="PresentedImage" typename="VkImage" width="8">96</ResourceId>
+		</chunk>
+	</chunks>
+</rdc>
