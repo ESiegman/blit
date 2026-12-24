@@ -57,6 +57,10 @@ bool archive_take(const Archive& a, const ArchiveEntry& e, std::string* out, std
 // would land outside that ("../", a drive's name).
 std::vector<std::pair<const ArchiveEntry*, std::string>> archive_part(const Archive& a, std::string_view under);
 
+// Files (each its path and its bytes) packed as a .tar.gz any tar unpacks:
+// no owner, no time of theirs, names of any length ("" and why: zlib failed).
+std::string archive_pack(const std::vector<std::pair<std::string, std::string>>& files, std::string* why);
+
 // That part written under `dir` (made where it is not). The files written count up in *n.
 bool archive_extract(const Archive& a, std::string_view under, const std::string& dir, u32* n, std::string* why);
 

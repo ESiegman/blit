@@ -943,6 +943,14 @@ if(BLIT_DEV)
   add_executable(blit_devicelist_test tests/devicelist_test.cpp src/editor/devicelist.cpp src/editor/holders.cpp src/editor/scpi.cpp src/editor/ila.cpp ${DEVICE_SOURCES})
   target_link_libraries(blit_devicelist_test PRIVATE blit_core)
   add_test(NAME devicelist COMMAND blit_devicelist_test)
+  # A board farm's boards and commands, Labgrid's and Jumpstarter's (tests/farm_test.cpp).
+  add_executable(blit_farm_test tests/farm_test.cpp src/editor/farm.cpp src/editor/farmlabgrid.cpp src/editor/farmjumpstarter.cpp)
+  target_link_libraries(blit_farm_test PRIVATE blit_core)
+  add_test(NAME farm COMMAND blit_farm_test)
+  # Debug bundles: secrets left out, one made and read again, its stop answered for (tests/bundle_test.cpp).
+  add_executable(blit_bundle_test tests/bundle_test.cpp src/editor/bundle.cpp src/editor/bundleclean.cpp src/editor/bundledap.cpp src/editor/bundlemake.cpp src/editor/stopjson.cpp src/editor/redact.cpp src/editor/secretscan.cpp src/editor/vscode.cpp src/editor/projenv.cpp)
+  target_link_libraries(blit_bundle_test PRIVATE blit_archive blit_core)
+  add_test(NAME bundle COMMAND blit_bundle_test)
   # Packets built, and sequences of them against simulated devices (tests/packet_test.cpp).
   add_executable(blit_packet_test tests/packet_test.cpp src/editor/packet.cpp src/editor/packetrun.cpp src/editor/packetlink.cpp src/editor/embcheck.cpp src/editor/can.cpp src/editor/cankcd.cpp src/editor/j1939.cpp src/editor/xmltree.cpp src/editor/devicelist.cpp src/editor/holders.cpp src/editor/scpi.cpp src/editor/ila.cpp ${DEVICE_SOURCES})
   target_link_libraries(blit_packet_test PRIVATE blit_core)
@@ -1419,6 +1427,10 @@ if(BLIT_DEV)
     blit_drive_test(devicetree)
     # The device manager: an Arm probe and an FPGA cable flashed during a debug (or hardware) session with a serial monitor open, neither closed by hand; the Devices tab.
     blit_drive_test(devices)
+    # A board farm's boards reserved, their power and their consoles, through stand-ins for Labgrid's client and Jumpstarter's.
+    blit_drive_test(boardfarm)
+    # A debug bundle saved on one machine and opened on another: a stand-in debugger's stop, made-up secrets in everything.
+    blit_drive_test(debugbundle)
     # Hardware from Lua and hardware tests: one script on two boards of different makers, nothing written while hardware is not armed.
     blit_drive_test(hwtests)
     # Device updates over SMP: a simulated MCUboot device on a serial port and over Bluetooth, an image rolled back when not confirmed; flash wear from a board and an image.

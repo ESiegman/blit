@@ -105,7 +105,7 @@ DOMAINS = {
     "devices": """portrows probes flash boards boarddebug rtt svd corereg packs livewatch regsource resetcause memsnap chipexpr chipdesc chiprules chipviews
         bram memtext rawdisasm custominsn custominsnsets insnheader insnuse
         svreg regspace busbridge
-        embcheck scpi instrument scopetrace supplyrails loopback devicedesk devicelist holders streamloss boardcmd usbpower ppk2 hwlink""",
+        embcheck scpi instrument scopetrace supplyrails loopback devicedesk devicelist farm farmlabgrid farmjumpstarter holders streamloss boardcmd usbpower ppk2 hwlink""",
     # A program, library, object file, archive, firmware image or linker map
     # read into one model (an adapter for each format: binelf, binmacho,
     # binarchive, binimage) and looked into, a tab for each question.
@@ -137,10 +137,10 @@ DOMAINS = {
         appfirmware appflash appflashlayout appfsimage appfwimage appfwlibs appioc appirqshare appitrace appkconfig appkicad appkicadprobe
         devicetree dtpins dtpinrules dtfind dtschematic dtview appdevicetree
         applfs appmcuboot appmemmap appmisra apppacks apppins apppio appppk2 appprobe appbram appchip appregs apprtos apprtt appscpi apposcilloscope apprails
-        appsecboot appserial appspice appsysview apptrustzone appulp appusbdesc appdevices apphwscripts appwokwi appcapture
+        appsecboot appserial appspice appsysview apptrustzone appulp appusbdesc appdevices appfarm apphwscripts appwokwi appcapture
         appprov appstreamhealth""",
-    "debug": """valgrind langdebug debugtext coredumps debugformat debugger viewtext vecregs logpoints lockorder dap crash hungstacks heaptrace bitfields
-        appdebug appdebugdata appdebugview appcrash appblitcrash appheaptrace appstack appqemu applibfuzz libfuzz
+    "debug": """valgrind langdebug debugtext coredumps debugformat debugger viewtext vecregs logpoints lockorder dap crash hungstacks heaptrace bitfields bundle bundleclean bundledap bundlemake stoprecord stopjson
+        appbundle appdebug appdebugdata appdebugview appcrash appblitcrash appheaptrace appstack appqemu applibfuzz libfuzz
         appbitfields""",
     # Compilers' IRs and syntax trees: what every one's view is made of, an
     # adapter for each (irllvm, irmlir, irgimple, irrtl, irclangast,
@@ -201,7 +201,7 @@ DOMAINS = {
 # rests on; "ui" and "iface" are under them all.
 LOGIC_USES = {
     "data": "", "git": "", "ir": "git", "traces": "data", "build": "", "devices": "data build", "binary": "data devices", "embedded": "data build devices",
-    "compilers": "", "gpu": "data build ir", "perf": "data build gpu", "python": "", "debug": "build devices gpu python",
+    "compilers": "", "gpu": "data build ir", "perf": "data build gpu", "python": "", "debug": "git build devices gpu python",
     "notebook": "data build", "matlab": "data", "tests": "git build", "fpga": "data build tests devices git",
     "remote": "devices fpga", "terminal": "traces build devices matlab remote git", "forge": "", "docs": "", "notes": "data",
     "pages": "data notes", "views": "data gpu", "setup": "matlab fpga", "runs": "build devices fpga terminal",

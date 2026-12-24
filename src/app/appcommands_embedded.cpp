@@ -16,6 +16,7 @@
 #include "apppackets.hpp"
 #include "appbustiming.hpp"
 #include "appdevices.hpp"
+#include "appfarm.hpp"
 #include "appdeviceupdate.hpp"
 #include "appemb.hpp"
 #include "appesp.hpp"
@@ -137,6 +138,9 @@ BLIT_COMMANDS(Embedded, 2500) {
     cmds.own("Show the SWO trace's exceptions and PC samples", {}, [this] { rtt().swo_show(); }).needs |= kNeedStm;
     cmds.own("Stop the board's RTT server", {}, [this] { rtt().stop(); }).needs |= kNeedMcu;
     cmds.own("Show the devices", {}, [this] { device_list().open(); });
+    cmds.own("Show the board farm", {}, [this] { farm().open(); });
+    cmds.own("Switch my farm board's power off and on", {}, [this] { farm().act_on_mine(false); });
+    cmds.own("Open my farm board's console", {}, [this] { farm().act_on_mine(true); });
     cmds.own("Choose the probe\xE2\x80\xA6", {}, [this] { probe_picker().choose(); }).needs |= kNeedMcu | kNeedReady;
     // (Flashing: the plain key is Cmd+Ctrl+B where Ctrl is free, else Alt+Shift+B, as the split's wider key is; gB in Normal mode, kVimCommands.)
     cmds.own("Flash the board", {key(SDLK_B, kMac ? kP | kC : kA | kS)}, [this] { flashing().board(FlashMode::kFlash, false); }).needs |= kNeedMcu | kNeedReady;

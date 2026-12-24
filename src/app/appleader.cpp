@@ -701,6 +701,7 @@ std::vector<Leaf> leader_tree() {
     cmd("dz", "hold other threads", "Hold the other threads while stepping (on or off)");
     cmd("dV", "valgrind memcheck", "Run the program under Valgrind's memcheck");
     cmd("dX", "share state\xE2\x80\xA6", "Save the debug state as a bundle to share\xE2\x80\xA6");
+    cmd("d<", "open a bundle\xE2\x80\xA6", "Open a debug bundle\xE2\x80\xA6");
     cmd("dF", "stop at first NaN", "Stop at the first NaN (on or off)");
     group("dR", "rr");
     cmd("dRr", "record", "Record the program with rr");
@@ -814,6 +815,10 @@ std::vector<Leaf> leader_tree() {
     cmd("hF", "flash anyway", "Flash anyway");
     cmd("hp", "probe\xE2\x80\xA6", "Choose the probe\xE2\x80\xA6");
     cmd("h.", "devices", "Show the devices");
+    group("h:", "board farm");
+    cmd("h:f", "boards", "Show the board farm");
+    cmd("h:p", "my board's power off and on", "Switch my farm board's power off and on");
+    cmd("h:c", "my board's console", "Open my farm board's console");
     cmd("hb", "board actions\xE2\x80\xA6", "Board actions\xE2\x80\xA6");
     cmd("ha", "attach to board", "Attach to the running board");
     cmd("hs", "serial monitor", "Open the board's serial monitor");

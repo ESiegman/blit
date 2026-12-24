@@ -379,6 +379,8 @@ const Plain kPlain[] = {
     {"remote.agent_keep", &Config::agent_keep, 1, 720},
     {"terminal.split_height", &Config::term_split_height, 0.1, 500},
     {"flash.rated_erases", &Config::flash_rated_erases, 100, 10'000'000},
+    {"farm.coordinator", &Config::farm_coordinator},
+    {"farm.lease_minutes", &Config::farm_lease_minutes, 1, 100'000},
     {"serial.baud", &Config::serial_baud, 50, 20'000'000},
     {"timeline.max_mb", &Config::timeline_max_mb, 16, 1 << 20},
     {"wave.remote_fetch_mb", &Config::wave_remote_fetch_mb, 1, 1 << 20},
@@ -846,6 +848,10 @@ struct Parser {
         }
         if (key == "docs.sphinx") {
             if (!as_string_array(v, &c.docs_sphinx)) warn("docs.sphinx should be a list like [\"mypkg=https://mypkg.readthedocs.io/en/latest/\"]");
+            return;
+        }
+        if (key == "debug.bundle_leave_out") {
+            if (!as_string_array(v, &c.debug_bundle_leave_out)) warn("debug.bundle_leave_out should be a list like [\"projectname\"]");
             return;
         }
         if (key == "devices.machines") {
@@ -1458,6 +1464,7 @@ const Getter kGetters[] = {
     BLIT_GET("python.kernel_wrap", list(c.python_kernel_wrap)),
     BLIT_GET("docs.hosts", list(c.docs_hosts)),
     BLIT_GET("devices.machines", list(c.devices_machines)),
+    BLIT_GET("debug.bundle_leave_out", list(c.debug_bundle_leave_out)),
     BLIT_GET("docs.pdfs", list(c.docs_pdfs)),
     BLIT_GET("compiler.builds", list(c.compiler_builds)),
     BLIT_GET("docs.sphinx", list(c.docs_sphinx)),

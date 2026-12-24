@@ -71,6 +71,7 @@ class UlpFeature;
 class SpiceFeature;
 class WokwiFeature;
 class DevicesFeature;
+class FarmFeature;
 class DeviceDesk;
 class ProfileFeature;
 class AsmFeature;
@@ -259,6 +260,7 @@ class LeaderFeature;
 class DesktopFeature;
 class LspFeature;
 class DebugDataFeature;
+class BundleFeature;
 class DebugFeature;
 class TermsFeature;
 class FindFeature;
@@ -2087,11 +2089,13 @@ private:
     BramFeature& bram();
     FlashLayoutFeature& flash_layout();
     DebugDataFeature& debug_data();
+    BundleFeature& bundles();      // debug bundles (appbundle.cpp)
     Ppk2Feature& ppk2();
     ScpiFeature& scpi();
     OscilloscopeFeature& oscilloscope();
     RailsFeature& rails();
     DevicesFeature& device_list();  // the Devices tab (appdevices.cpp)
+    FarmFeature& farm();           // the Board farm tab (appfarm.cpp)
     DeviceDesk& device_desk();      // who has each device (devicedesk.hpp)
     CanFeature& can_bus();
     DeviceUpdateFeature& device_updates();
