@@ -105,6 +105,42 @@ static void test_open_and_migrate() {
     }
 }
 
+// A blit gone back to (keep_before): it opens the copy made before the newer
+// one changed the file, whose own is left for it.
+static void test_gone_back() {
+    const std::string path = dir + "/back/state.db";
+    auto keep = [](int v) {
+        StateSchema s = schema(v);
+        s.keep_before = true;
+        return s;
+    };
+    std::string why;
+    {
+        std::unique_ptr<StateDb> db = StateDb::open(path, keep(2), &why);
+        check("back: made", db && db->exec("INSERT INTO a(written, body, tag) VALUES (7, 'mine', 't')"));
+        check("back: no copy while nothing changed it", access(state_before_name(path, 1).c_str(), F_OK) != 0);
+    }
+    {
+        std::unique_ptr<StateDb> db = StateDb::open(path, keep(3), &why);
+        check("back: the newer blit's, with a copy from before", db && db->version() == 3 && access(state_before_name(path, 2).c_str(), F_OK) == 0);
+        check("back: a row of the newer's", db && db->exec("INSERT INTO a(written, body, tag) VALUES (8, 'newer', 't')"));
+    }
+    {
+        std::unique_ptr<StateDb> db = StateDb::open(path, keep(2), &why);
+        check("back: opened by the older blit", db && db->version() == 2);
+        check("back: what it had kept is there", db ? str(*db, "SELECT body FROM a WHERE written = 7") : why, "mine");
+        check("back: and it can write", db && db->exec("INSERT INTO a(written, body, tag) VALUES (9, 'older', 't')"));
+    }
+    {
+        std::unique_ptr<StateDb> db = StateDb::open(path, keep(2), &why);
+        check("back: again, what it wrote is there", db ? str(*db, "SELECT body FROM a WHERE written = 9") : why, "older");
+    }
+    {
+        std::unique_ptr<StateDb> db = StateDb::open(path, keep(3), &why);
+        check("back: the newer's own is untouched", db ? str(*db, "SELECT body FROM a WHERE written = 8") : why, "newer");
+    }
+}
+
 static void test_transactions() {
     std::string why;
     std::unique_ptr<StateDb> db = StateDb::open(dir + "/tx.db", schema(3), &why);
@@ -384,6 +420,7 @@ int main() {
     if (!mkdtemp(tmpl)) return std::perror("mkdtemp"), 1;
     dir = tmpl;
     test_open_and_migrate();
+    test_gone_back();
     test_transactions();
     test_caps();
     test_damaged();

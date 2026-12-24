@@ -694,7 +694,7 @@ bool App::init(std::string* err) {
     instances().on_capture = [this](const std::string& line, const std::string& note) { return notes().captured(line, note); };
     if (!opt_.notes) instances().start();  // (files from a later `blit` come here; the Notes window has been listening since notes_begin)
     else post_wake(Wake::kInstance);  // (what came while it started)
-    updates().check(false);  // (a newer release, once a day: appupdate.cpp)
+    updates().check(UpdateFeature::Ask::kItself);  // (a newer release, once a day: appupdate.cpp)
     own_crashes().offer();  // (and a crash of the last run's, said)
     if (terms_keep()) kept_terms().started(cfg_.restore);  // (and programs left running)
     return true;
