@@ -240,11 +240,11 @@ the editor (blit), but App: the engines, models and views its features use, the 
 - `buildlist.cpp`: An entry added to a list of a file of .blit's (build.hpp)
 - `builds.cpp, builds.hpp`: Building (builds.cpp)
 - `buildsdk.cpp`: Firmware's build systems, found natively (answer 27)
+- `buildzephyr.cpp`: Zephyr's applications, found natively
 - `bundle.cpp, bundle.hpp`: A debug bundle (.blitbundle)
 - `bundleclean.cpp, bundleclean.hpp`: What a debug bundle must not carry, taken out of what goes in it (appbundle.cpp)
 - `bundledap.cpp, bundledap.hpp`: blit --bundle-dap FOLDER
 - `bundlemake.cpp, bundlemake.hpp`: A debug bundle made: what blit gathered of a stop (appbundle.cpp), its program, the sources its stacks name and the project's run configurations read, all of...
-- `buildzephyr.cpp`: Zephyr's applications, found natively
 - `busbridge.cpp, busbridge.hpp`: The bridges that read and write a design's registers with no CPU running
 - `bustiming.cpp, bustiming.hpp`: A bus's bit timing worked out from the clock of the peripheral that drives it (appbustiming.cpp)
 - `c4.cpp`: C4 diagrams (people, systems, containers, components, what they are deployed on, and the relations between them), written with C4's macros
