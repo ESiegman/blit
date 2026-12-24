@@ -291,6 +291,7 @@ Gather the code for this output -- Collects the statements that a result came fr
 Generate C from the MATLAB function (MATLAB Coder)… -- Generates C code from the MATLAB function with MATLAB Coder.
 Generate a table or test data… -- Writes a lookup table, bit sequence, random numbers or UUIDs from a one-line recipe.
 Generate the file's data again -- Makes all generated data in the file again from the recipes in its comments.
+Generate the system's HDL from its blocks -- Writes the AXI interconnect, the wrappers, the top module, a C header and a file list for the .blocks file in front.
 Git: Abort the merge, rebase or cherry-pick -- Gives up the merge, rebase or cherry-pick under way and goes back to where it started.
 Git: Absorb staged fixes into their commits… -- Puts each staged change into the earlier commit it belongs to.
 Git: Add a line comment to the pending review… -- Keeps a comment on the cursor's line for the review you have not sent yet.

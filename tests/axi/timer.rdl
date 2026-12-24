@@ -1,0 +1,11 @@
+// The first four of regs_lite's registers, as the timer uses them.
+addrmap timer {
+    default regwidth = 32;
+    default sw = rw;
+    default hw = r;
+    reg {
+        field { desc = "Counts while it is 1"; } en[0:0] = 0;
+        field { desc = "What it does at 0"; } mode[5:4] = 1;
+    } ctrl @ 0x0;
+    reg { field { desc = "Clock cycles"; } cycles[31:0] = 0; } load @ 0x4;
+};

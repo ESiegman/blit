@@ -1,6 +1,6 @@
 # FPGAs
 
-FPGA builds (Vivado, yosys and nextpnr) read into timing and resource use, by module and by commit, high-level synthesis, Vivado's Tcl console, a new program put in a finished bitstream, memory files as rows, the Timing, Pins and ILA tabs, the vendor's own schematic, block designs, and software for a processor in the design from its hardware handoff.
+FPGA builds (Vivado, yosys and nextpnr) read into timing and resource use, by module and by commit, high-level synthesis, Vivado's Tcl console, a new program put in a finished bitstream, memory files as rows, the Timing, Pins and ILA tabs, the vendor's own schematic, block designs, an AXI system made from its blocks, and software for a processor in the design from its hardware handoff.
 
 **Out of the box**, with Vivado (or yosys and nextpnr) installed: an FPGA
 project's build is a Build tab task, its timing and resource use are read
@@ -933,6 +933,94 @@ resets), each with its driver and where it goes. An XML block design
 (Vivado before 2017) is said to be one, to open in Vivado and save again.
 (The test design is written by hand in Vivado 2026.2's layout, not saved
 by Vivado.)
+
+## A system made from its blocks
+
+Masters, slaves and their addresses in a text file, and from it the AXI
+interconnect, a wrapper for each module, the module that holds them all and
+a C header. The file is a [system of
+blocks](files.md#a-canvas-for-systems-of-blocks) (`.blocks`), so it is drawn
+and edited on the canvas too:
+
+```blocks
+system "Sensor node"
+type bus = axil[32]
+
+block cpu "Processor"
+  external
+  out m      bus
+
+block timer "Timer"
+  module timer_axil
+  param  WIDTH 16
+  regs   "timer.rdl"
+  in  s_axi  bus at 0x4000_0000 4K
+  out irq    bits
+
+block ram "Memory"
+  module axi_ram
+  in  s_axi  axi4[32] at 0x8000_0000 64K
+
+wire cpu.m -> timer.s_axi
+wire cpu.m -> ram.s_axi
+```
+
+- `module NAME`: the block's module, any of the project's in Verilog,
+  SystemVerilog or VHDL. With none said, it is the one named as the block is.
+- `param NAME VALUE`: a parameter of it.
+- `regs "FILE"`: its [register map](hdl.md#register-maps), for the header.
+- `external`: the block is not in the system (a processor, a bridge to a
+  host, a testbench): its ports are the system's own. Its bus's ID and
+  address widths are `param ID_WIDTH 4` and `param ADDR_WIDTH 32`.
+- Types: `axi4[32]` (or `axi`) is AXI4 with its bursts, `axil[32]` (or
+  `axi4lite`, `axilite`) AXI4-Lite, `axis[32]` an AXI4-Stream, each with its
+  data's bits; `clock` and `reset` are the system's `aclk` and `aresetn`, as
+  are pins with the usual names (`clk`, `s_axi_aclk`, `rst_n`, `rst`); `bits`
+  and `bits[8]` are plain signals. A bus's port is named by what its signals
+  begin with: `s_axi` for `s_axi_awaddr`.
+- A plain input or output that is wired to nothing is a port of the system.
+
+**Generate the system's HDL from its blocks** (`\h@g`, or `G` on the canvas)
+writes a folder beside the file, `node_hdl/` for `node.blocks`:
+
+| | |
+|---|---|
+| `node.v` | The system, `node`, and a wrapper for each block's module: every one has the bus by the same names, with what it leaves out given and its reset the right way up |
+| `node_axi.v` | The interconnect: a crossbar for each group of masters and slaves wired together, and AXI4 bursts made into single transfers for an AXI4-Lite slave |
+| `node.h` | Each slave's address and size, and its registers' offsets, resets and fields |
+| `node.f` | The file list: the project's sources the system needs, and these |
+
+They are plain Verilog, with no vendor's parts in them. `verilator -F
+node_hdl/node.f` simulates them (`iverilog -f node.f` from in the folder),
+and Vivado, Yosys or any other synthesis tool builds them from the same
+files. The `.blocks` file is the one to change: generating again writes only
+the files that differ, "Undo the last change to files" takes it back, and a
+file there that blit did not write is asked about first.
+
+**Nothing is written of a system that is wrong.** Each mistake is in the
+Problems tab at its line: two slaves with the same addresses, a module that
+is not in the project, a bus signal the module lacks, two data widths on one
+interconnect, a slave its master's address bits do not reach, an input
+nothing drives.
+
+What the interconnect does:
+
+- A master has one write and one read under way at a time. Masters at
+  different slaves do not wait for each other; at the same slave they take
+  turns.
+- A master reaches the slaves it is wired to. Any other address is answered
+  `DECERR`, and so the bus never hangs on it.
+- Every bus of the system has the one clock, and the masters and slaves of
+  one interconnect have the same data width.
+- Beside an AXI4 master or slave, a slave has at least 4K, since a burst may
+  not cross a multiple of that.
+- An AXI4 slave needs bursts of 256 (`awlen` of 8 bits): AXI3's ports, of 16,
+  are refused. IDs stay on the master's side, and a slave sees 0.
+
+(Tested by simulating two systems in Icarus Verilog and Verilator, with
+random traffic, and by synthesizing them with Yosys for AMD and Lattice
+parts. Not tried in a real Vivado; the files also pass slang's strict check of
+Verilog-2005.)
 
 ## Software from a hardware handoff
 

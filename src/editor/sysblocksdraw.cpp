@@ -47,7 +47,13 @@ int cells(float em) { return static_cast<int>(std::ceil(em / kCell)); }
 
 int header(const SysBlock& b) { return b.label.empty() || b.label == b.name ? 3 : 4; }
 
-float port_ems(const SysPort& p) { return ems(p.name) + (p.type.empty() ? 0 : 0.5f + kSmall * ems(p.type)); }
+// What is said beside a port's name: its type, and a slave's address.
+std::string beside(const SysPort& p) { return p.type + (p.at.empty() ? "" : (p.type.empty() ? "at " : " at ") + p.at); }
+
+float port_ems(const SysPort& p) {
+    const std::string s = beside(p);
+    return ems(p.name) + (s.empty() ? 0 : 0.5f + kSmall * ems(s));
+}
 
 // Which side each port of a block is on.
 std::vector<bool> sides(const SysDesign& d, size_t block) {
@@ -213,6 +219,7 @@ Points corners(const Points& all) {
 struct Router {
     int x0 = 0, y0 = 0, w = 0, h = 0;
     std::vector<u8> shut, near;       // in a block, or on its edge; a cell out of one
+    std::vector<u8> door;             // before a slave's port, where its masters' wires meet: no way through for others
     std::vector<int> along[2];        // the net that runs across a point, and down it (0: none)
     std::vector<int> cost, came;      // of a point reached in a direction
     std::vector<u32> seen, over;      // (by which wire's search)
@@ -230,7 +237,7 @@ struct Router {
         w = x1 + kRoom - x0 + 1, h = y1 + kRoom - y0 + 1;
         if (!fits()) return;
         const size_t n = static_cast<size_t>(w) * static_cast<size_t>(h);
-        shut.assign(n, 0), near.assign(n, 0);
+        shut.assign(n, 0), near.assign(n, 0), door.assign(n, 0);
         for (std::vector<int>& a : along) a.assign(n, 0);
         cost.assign(n * 4, 0), came.assign(n * 4, -1), seen.assign(n * 4, 0), over.assign(n * 4, 0);
         for (const SysBox& b : p.boxes)
@@ -286,6 +293,7 @@ struct Router {
                 const int run = along[e % 2][q], cross = along[1 - e % 2][q];
                 int c = cost[s] + (run == net && along[e % 2][p] == net ? 1 : 2) + (e == d ? 0 : 7);
                 if (near[q] && q != goal) c += 1;
+                if (door[q] && q != goal) c += 40;
                 if (run && run != net) c += 40;
                 if (cross && cross != net) c += 4;
                 if (q == goal) {
@@ -322,7 +330,9 @@ SysPlan sys_plan(const SysDesign& d, bool routed) {
         p.pins.push_back(std::move(pins));
     }
     if (!routed || d.wires.empty()) return p;
-    // The nets: ports wired together.
+    // The nets: ports wired together. A slave with an address may have several
+    // masters, and joins none of them to the others: who reaches what is seen
+    // by each master's wires being apart up to the slave's own port.
     std::vector<size_t> first(d.blocks.size() + 1, 0);
     for (size_t k = 0; k < d.blocks.size(); ++k) first[k + 1] = first[k] + d.blocks[k].ports.size();
     std::vector<size_t> net(first.back());
@@ -332,7 +342,8 @@ SysPlan sys_plan(const SysDesign& d, bool routed) {
         while (net[k] != k) k = net[k] = net[net[k]];
         return k;
     };
-    for (const SysWire& w : d.wires) net[std::max(root(w.from), root(w.to))] = std::min(root(w.from), root(w.to));
+    for (const SysWire& w : d.wires)
+        if (d.port(w.to).at.empty()) net[std::max(root(w.from), root(w.to))] = std::min(root(w.from), root(w.to));
     auto pin = [&](SysEnd e) -> const SysPin& { return p.pins[static_cast<size_t>(e.block)][static_cast<size_t>(e.port)]; };
     // The short ones first: the long ones go round.
     std::vector<size_t> order(d.wires.size());
@@ -341,7 +352,11 @@ SysPlan sys_plan(const SysDesign& d, bool routed) {
     std::ranges::stable_sort(order, {}, far);
     p.routes.resize(d.wires.size());
     Router r(p);
+    if (r.fits())
+        for (const SysWire& w : d.wires)
+            if (const SysPin& to = pin(w.to); !d.port(w.to).at.empty()) r.door[r.at(to.x + (to.right ? 1 : -1), to.y)] = 1;
     std::map<std::pair<size_t, std::pair<int, int>>, u8> arms;  // (each net's point: the ways it goes on)
+    std::map<std::pair<int, int>, size_t> shared;               // (before a slave's port: the net that came there first)
     for (const size_t k : order) {
         const SysPin &a = pin(d.wires[k].from), &b = pin(d.wires[k].to);
         const size_t of = root(d.wires[k].from);
@@ -360,6 +375,8 @@ SysPlan sys_plan(const SysDesign& d, bool routed) {
                 for (int e = 0; e < 4; ++e)
                     if (v.first - u.first == kDx[e] && v.second - u.second == kDy[e]) arms[{of, u}] |= static_cast<u8>(1 << e);
             }
+        if (const auto& meet = way[way.size() - 2]; !d.port(d.wires[k].to).at.empty())
+            if (const auto [it, fresh] = shared.emplace(meet, of); !fresh && it->second != of) p.joins.push_back(meet);
         p.routes[k] = corners(way);
     }
     for (const auto& [at, ways] : arms)
@@ -558,14 +575,15 @@ bool sysblocks_layout(std::string_view source, const DiagramStyle& st, Drawing* 
             const SysPin& pin = plan.pins[k][i];
             const SysEnd me{static_cast<int>(k), static_cast<int>(i)};
             const float at = X(static_cast<float>(pin.x)), mid = Y(static_cast<float>(pin.y)), base = mid + size * 0.35f;
-            const float name_room = static_cast<float>(cells(port_ems(p))) * c - (p.type.empty() ? 0 : size * (0.5f + kSmall * ems(p.type)));
+            const std::string about = beside(p);
+            const float name_room = static_cast<float>(cells(port_ems(p))) * c - (about.empty() ? 0 : size * (0.5f + kSmall * ems(about)));
             const float name_w = std::min(font.width(p.name, size), name_room), in = c * 0.85f;
-            const float type_room = size * kSmall * ems(p.type) + c * 0.2f;
-            bool wired = false, wrong = false;
+            const float type_room = size * kSmall * ems(about) + c * 0.2f;
+            bool wired = false, wrong = p.clash;
             for (const SysWire& o : d.wires)
                 if (o.from == me || o.to == me) wired = true, wrong = wrong || !o.wrong.empty();
             fitted(out, p.name, pin.right ? at - in : at + in, base, size, name_room, pal.of(kMdText), font, pin.right ? 2 : 0);
-            if (!p.type.empty()) fitted(out, p.type, pin.right ? at - in - name_w - size * 0.5f : at + in + name_w + size * 0.5f, base, size * kSmall, type_room, wrong ? red : pal.of(kMdMuted), font, pin.right ? 2 : 0);
+            if (!about.empty()) fitted(out, about, pin.right ? at - in - name_w - size * 0.5f : at + in + name_w + size * 0.5f, base, size * kSmall, type_room, wrong ? red : pal.of(kMdMuted), font, pin.right ? 2 : 0);
             RasterPath dot;
             const float q = size * 0.24f;
             if (p.dir == SysDir::kIo) {

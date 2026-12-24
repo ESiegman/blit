@@ -245,6 +245,7 @@ add_executable(blit
   apppgo.cpp
   apppins.cpp
   apppio.cpp
+  appaxicompose.cpp
   appregagree.cpp
   appregs.cpp
   appplots.cpp
@@ -394,6 +395,7 @@ set(BLIT_EMBEDDED src/app/hipstub/hip/hip_runtime.h src/editor/shell/zshenv.zsh 
     src/editor/softproj/drivers/litex_timer.h src/editor/softproj/drivers/litex_uart.h src/editor/softproj/drivers/litex_vexriscv_irq.h
     src/editor/softproj/drivers/riscv_cycles.h src/editor/softproj/main.c src/editor/softproj/openocd.cfg src/editor/softproj/program.tcl
     src/editor/softproj/start/armv7a.S src/editor/softproj/start/armv8a.S src/editor/softproj/start/microblaze.S src/editor/softproj/start/riscv.S
+    src/editor/axi/crossbar.v src/editor/axi/lite.v
     src/editor/boardsim/blit_board.cs
     src/editor/checkpoint/blit_checkpoint.sv src/editor/checkpoint/blit_checkpoint.h src/editor/checkpoint/blit_checkpoint_vpi.c src/editor/checkpoint/blit_checkpoint_main.cpp src/editor/stepcheck/blit_steps.c
     src/editor/clocks/xilinx.json src/editor/clocks/lattice.json src/editor/clocks/stm32.json src/editor/clocks/others.json
