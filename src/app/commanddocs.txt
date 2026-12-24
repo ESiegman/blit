@@ -221,6 +221,7 @@ Edit the sleep states and the battery -- Opens .blit/power.json, with the chip's
 Embed a live result… -- Puts a build, test run, plot or waveform in the note, which shows the newest run.
 Enable or disable the breakpoint -- Turns the breakpoint on the cursor's line off without removing it, or on again.
 End the Tcl session -- Ends the FPGA tool's Tcl shell.
+Estimate power from activity -- Works out a design's power in Vivado or OpenSTA from what a simulation's waves did.
 Evaluate an expression while stopped… -- Works out an expression in the stopped program.
 Expand the macro here -- Expands the macro at the cursor one step at a time, in a box.
 Expand the selection -- Selects the next larger piece of syntax around the selection.

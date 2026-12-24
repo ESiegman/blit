@@ -18,10 +18,13 @@
 //   - yosys's stat, text or -json: the cells by type, counted (no device:
 //     nothing available to set them against);
 //   - Vivado's report_power (its summary: on-chip power, dynamic and
-//     static, junction temperature, confidence), report_cdc (each rule's
+//     static, junction temperature, confidence, the activity it was given;
+//     its power by component and by instance), report_cdc (each rule's
 //     severity and count: "Critical  CDC-1  4  1-bit unknown CDC
 //     circuitry"), and report_methodology and report_drc (the rules broken,
 //     their severity and how many times, from the summary's table);
+//   - OpenSTA's report_power (each group's power, the instances with the
+//     most) and report_activity_annotation;
 //   - Lattice's map report (.mrp, Radiant's and Diamond's): "Number of
 //     LUT4s: 41 out of 32256 (0%)" and the like; and Diamond's timing report
 //     (.twr): each FREQUENCY preference's maximum, its errors and score.
@@ -56,8 +59,15 @@ struct FpgaCheck {
     u32 count = 0;
 };
 
+// A part of the design's power: a kind of component, or an instance.
+struct FpgaPower {
+    std::string name;
+    double watts = 0;
+    bool less = false;  // (the tool says no more than that it is under it: "<0.001")
+};
+
 struct FpgaResults {
-    std::string tool;    // "Vivado", "nextpnr", "yosys", "Lattice"
+    std::string tool;    // "Vivado", "nextpnr", "yosys", "Lattice", "OpenSTA"
     std::string device;  // as the report names it
     std::string state;   // Vivado's Design State: "Synthesized", "Placed", "Routed"
     bool timing = false;  // the design's own slacks are given (Vivado's)
@@ -66,10 +76,12 @@ struct FpgaResults {
     std::vector<FpgaClock> clocks;
     std::vector<FpgaUse> use;
     u32 errors = 0, warnings = 0;  // the run's problems (critical warnings among the warnings)
-    // Vivado's report_power: on-chip, dynamic and static (W), the junction (C), its confidence ("Low").
+    // report_power's: the total, dynamic and static (W), the junction (C, 0: not said), its confidence ("Low": Vivado's);
+    // the simulation's activity it was worked out with ("tb/dut in tb.vcd", "": none), and how much of the design had one ("96% (337/351) of the nets").
     bool power = false;
     double watts = 0, dynamic = 0, device_static = 0, junction = 0;
-    std::string confidence;
+    std::string confidence, activity, annotated;
+    std::vector<FpgaPower> power_kinds, power_instances;
     // The checks' rules broken (report_methodology's, report_drc's,
     // report_cdc's), each read when its report was (the flag: read, even
     // with none broken).
@@ -97,7 +109,7 @@ bool fpga_results_file(std::string_view name);
 
 // The FPGA tool a command line runs, or "" for none: "Vivado" (vivado),
 // "yosys", "nextpnr" (nextpnr-ice40, -ecp5, -nexus, -himbaechel, ...),
-// "Radiant" (radiantc), "Diamond" (diamondc, pnmainc).
+// "Radiant" (radiantc), "Diamond" (diamondc, pnmainc), "OpenSTA" (sta).
 std::string_view fpga_tool(std::string_view cmd);
 
 // In a few words, for the task's row: timing, then the main resources'

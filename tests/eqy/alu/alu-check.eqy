@@ -1,0 +1,10 @@
+[gold]
+read_verilog rtl/alu_gold.v
+prep -top alu
+
+[gate]
+read_verilog rtl/alu.v
+prep -top alu
+
+[strategy sat]
+use sat
