@@ -19,8 +19,8 @@
 #include "applibrary.hpp"
 #include "appnotelinks.hpp"
 #include "appdatagen.hpp"
-#include "appnumber.hpp"
 #include "appscriptdocs.hpp"
+#include "appscratchpad.hpp"
 #include "builds.hpp"
 #include "fsio.hpp"
 #include "git.hpp"
@@ -426,7 +426,7 @@ bool App::vim_list(const VimRequest& q) {
         return false;
     };
     // blit's own, for Vim's command line: :Calc EXPR, :Generate RECIPE, :Undotree, :Hex, :Scratch, :Clipboard.
-    if (is({"Calc"})) return number_tools().calc_open(q.arg), true;
+    if (is({"Calc"})) return scratchpad().open(q.arg), true;
     if (is({"Generate"})) return datagen().open(q.arg), true;
     if (is({"Undotree"})) return undo_tree_show(), true;
     if (is({"Hex"})) return hex_open(q.arg), true;

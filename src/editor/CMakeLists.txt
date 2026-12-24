@@ -96,6 +96,9 @@ target_sources(blit PRIVATE
   clockcalc.cpp
   pinouts.cpp boardpinouts.cpp
   c4.cpp
+  calcpage.cpp
+  calcparts.cpp
+  calcsyntax.cpp
   callorder.cpp
   can.cpp
   canbits.cpp
@@ -324,6 +327,7 @@ target_sources(blit PRIVATE
   layouthistory.cpp
   toolchains.cpp
   symbolfilter.cpp
+  units.cpp
   usbpower.cpp
   usekind.cpp
   look.cpp

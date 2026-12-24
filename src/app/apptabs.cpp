@@ -19,6 +19,7 @@
 #include "appgit.hpp"
 #include "appremote.hpp"
 #include "appscriptdocs.hpp"
+#include "appscratchpad.hpp"
 #include "appshare.hpp"
 #include "appspeed.hpp"
 #include "apptest.hpp"
@@ -344,6 +345,7 @@ bool App::tab_close(size_t i, bool force, bool quit_if_last) {
     if (!force && pane_->docs[i]->term && !term_may_close(i)) return false;  // a program still running there (appterm.cpp)
     if (!force && script_docs().hold_close(*pane_->docs[i])) return false;  // (or a script's document being saved)
     if (!force && i < pane_->docs.size() && remote().hold_close(*pane_->docs[i])) return false;  // a save to another machine under way: closing waits for it (appremote.cpp)
+    scratchpad().save();  // (typed in a moment ago: not asked about)
     if (pane_->docs[i]->ed.modified() && !force && !pane_->docs[i]->for_git() && !sharing().owned(*pane_->docs[i])) {  // (a shared file's copy: the host keeps it)  // (a rebase's to-do or a hunk being edited closed: nothing done, nothing to save)
         tab_show(i);  // what the question is about
         const std::string name = has_file(*pane_->doc) ? asked_name(*pane_->doc) : std::string("this new file");
