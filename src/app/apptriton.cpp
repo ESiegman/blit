@@ -109,7 +109,7 @@ void AsmFeature::triton_open(std::shared_ptr<const TritonKernel> k, bool follow,
         if (d) {
             layout_.tab_shown_there(had);
             last = layout_.tab_split(had);
-            d->asmv->places = {}, d->asmv->line.clear();  // (another kernel's, maybe)
+            d->asmv->places = {}, d->asmv->at = {};  // (another kernel's, maybe)
         } else {
             Pane* into = last ? layout_.split_beside(last) : home;
             if (into && last && show.size() > 1) layout_.split_share(into, 1.0f / static_cast<float>(show.size() - i + 1));
@@ -136,13 +136,21 @@ void AsmFeature::triton_open(std::shared_ptr<const TritonKernel> k, bool follow,
 void AsmFeature::triton_stage_set(Doc& d, size_t stage) {
     AsmTab& t = *d.asmv;
     const TritonKernel& k = *t.kernel;
-    t.go = {};
+    const Doc* const src = docs_.find_doc(t.source);
+    const u64 row = d.ed.buf.line_of(d.ed.cursor()), source_row = src ? src->ed.buf.line_of(src->ed.cursor()) : 0;
     if (!t.places.ends.empty()) {
-        // (On a line of no place, a brace say: the nearest above that has one.)
-        const u64 row = d.ed.buf.line_of(d.ed.cursor());
-        for (u64 up = 0; up <= row && up < 200 && !t.go.second; ++up)
-            if (const auto at = t.places.of(row - up); !at.empty()) t.go = {t.places.files[at.front().file], at.front().line};
-        if (const Doc* const src = docs_.find_doc(t.source); src && !t.go.second) t.go = {{}, static_cast<u32>(src->ed.buf.line_of(src->ed.cursor()) + 1)};
+        // The cursor moved here since the last one was read: its line's
+        // place (of a line with none, a brace say, the nearest above that
+        // has one). The Python's moved: that. Neither: the place as before.
+        const bool moved = row != t.at.row;
+        if (moved || source_row != t.at.source_row || !t.at.line) t.at.file.clear(), t.at.line = src ? static_cast<u32>(source_row + 1) : 0;
+        if (moved || !t.at.line)
+            for (u64 up = 0; up <= row && up < 200; ++up)
+                if (const auto at = t.places.of(row - up); !at.empty()) {
+                    t.at.file = t.places.files[at.front().file], t.at.line = at.front().line;
+                    break;
+                }
+        t.at.now = true;
     }
     const TritonStage& s = triton_stages()[k.kept[stage].stage];
     t.stage = stage;

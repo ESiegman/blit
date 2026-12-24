@@ -312,6 +312,7 @@ Quick lookup for the most common targets:
 | Coverage: a simulator's database or report, several runs merged, who reached a bin | src/editor/covdb.* (`kKinds`: a row a database only its vendor's tool opens), svcov.* (the bins, merging; the readers are there and in svcovreport.cpp), covlines.* (the lines that ran); src/app/appsvcov.cpp |
 | A regression's assertions against its seeds, never-triggered ones marked | src/editor/svchecks.* (`kReaders`: a row a way results are written: a simulator's report, OSVVM's, UVVM's), svtrigger.* (covers put beside the assertions, for a simulator that counts none itself), svmatrix.* (the grid; a folder of results as jobs), svconfig.* (`sim_count_options` and the run lines ask for the counts); src/app/appsvmatrix.cpp |
 | HDL, FPGA | src/app/apphdl*.cpp, appfpga*.cpp, appila.cpp, apptiming.cpp; parsing: src/editor/hdl*.* |
+| A Triton kernel's compile, stage by stage | src/editor/triton.* (`triton_stages()`: a row a stage, with the IR adapter or the GPU's maker that reads it; the cache listed by one script); src/app/apptriton.cpp (its tabs are the IR's and the ISA's); Proton's profiles: src/editor/proton.* |
 | GPU tools (ISA, traces) | src/editor/isa.*, gpukit.*; src/app/appisa.cpp, appgpukit.cpp, apptrace.cpp |
 | Python, notebooks, MATLAB | src/app/apppython.cpp, appnotebook.cpp, appmatlab.cpp |
 | blit's own state and diagnostics | src/app/appdiag.cpp |

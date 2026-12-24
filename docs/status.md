@@ -144,7 +144,7 @@ probe, Lauterbach, Keil and IAR.
 
 Newer features met only stand-ins so far: rr recordings, the RP2040 and
 RP2350 PIO tab on a real board, arduino-cli and mpremote, SymbiYosys
-counterexamples explained, Vitis HLS, Bambu, VIO, Triton, rocprofv3 across ranks,
+counterexamples explained, Vitis HLS, Bambu, VIO, Triton's Proton profiles, rocprofv3 across ranks,
 nvc and vhdl_ls, probes on a real board, glab and GitLab, Gitea and Forgejo (recorded answers), latexmk, Typst,
 texlab and tinymist, git calling blit as its difftool and mergetool,
 esptool's `read_flash`, CAN tools, predictive echo over a real connection,

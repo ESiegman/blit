@@ -36,17 +36,49 @@ PATH.
 
 ### Triton kernels
 
-"Show a Triton kernel's GPU code…" (`\dgT`) lists
-the kernels in Triton's cache (`$TRITON_CACHE_DIR`, else
-`~/.triton/cache`), newest first, by name, architecture, the Python file
-and line they were written at, and warps. The one chosen opens as an ISA
-tab beside its Python file: Triton's AMDGCN assembly (the `.amdgcn` it
-keeps), each instruction tied to the Python line it came from (its
-`.loc`), with the same kinds, labels and keys as a HIP file's. Triton
-compiles a kernel on its first call, so the program has to have run
-once. A kernel compiled for an NVIDIA GPU (its PTX) is said to be one.
-(Tested with a cache written as Triton 3 writes it on ROCm, not with
-Triton itself.)
+Triton compiles a kernel on its first call and keeps every stage of the
+compile in its cache (`$TRITON_CACHE_DIR`, else `~/.triton/cache`), so
+once the program has run, blit can show them, for AMD's and NVIDIA's GPUs
+alike:
+
+- "Show a Triton kernel's GPU code…" (`\dgT`) lists the cache's kernels by
+  name, GPU, the Python file and line they are written at, and warps: the
+  one the cursor is in first, then its file's, then the newest. The one
+  chosen opens beside its Python: its AMD ISA, or its SASS, with the same
+  kinds, labels and keys as a HIP or CUDA file's.
+- "Follow a Triton kernel through its compile…" (`\dgF`, or `\c3` in a
+  Python file that imports Triton) puts a third split between the two,
+  with a stage of its IR.
+
+`]p` and `[p` in one of those tabs go to the stage after and the one
+before, in the same tab; `\dg]` and `\dg[` do so from the Python, and
+`\dgt` lists the stages that Triton kept:
+
+| Stage | File | Read by |
+| --- | --- | --- |
+| IR as written | `.source` | |
+| Triton IR | `.ttir` | |
+| Gluon IR | `.glir` | |
+| TritonGPU IR | `.ttgir` | |
+| LLVM IR | `.llir` | |
+| ISA (AMD) | `.amdgcn` | |
+| Linked ISA (AMD) | `.hsaco` | llvm-objdump |
+| PTX (NVIDIA) | `.ptx` | |
+| SASS (NVIDIA) | `.cubin` | cuobjdump and nvdisasm |
+| SPIR-V (Intel) | `.spv` | spirv-dis |
+
+A line chosen in the Python, or in any stage, lights what it became in
+the others, and going to another stage keeps the cursor on the code of the
+same Python line, so one line can be followed from the call that was
+written to the instructions the GPU runs. A line with nothing left in a
+stage is said to have none. NVIDIA's programs come with Triton, and those
+are used when none is on the PATH; a tool that is missing is named in the
+tab, and the other stages still open. Where the Python file has changed
+since the compile, blit says so: its lines may have moved.
+
+The stages were tested with what Triton 3.9 kept of a real compile for a
+gfx942 and an sm_80, without either GPU. Triton's profiler, Proton, is read
+too: [Profiles of other tools](debug-and-profile.md).
 
 ### Each kernel's registers and memory
 

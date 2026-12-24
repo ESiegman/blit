@@ -716,6 +716,10 @@ void AsmFeature::asm_compile(Doc& d, std::vector<std::string> argv, std::string 
         Doc* const tab = docs_.find_doc(id);
         if (!tab || !tab->asmv) return;
         AsmTab& a = *tab->asmv;
+        if (a.kernel && a.again) {  // (another stage asked for since)
+            a.asking = a.again = false;
+            return asm_ask(*tab);
+        }
         if (code != 0) {
             std::string why = err.empty() ? out : err;
             if (why.empty()) why = code < 0 ? "The compiler could not be run." : "The compiler failed.";
@@ -786,13 +790,17 @@ void AsmFeature::asm_take() {
         AsmTab& a = *tab->asmv;
         a.asking = false;
         status_.unnotify(compiling(a));
+        if (a.kernel && std::exchange(a.again, false)) {  // (another stage asked for since: that one, then)
+            asm_ask(*tab);
+            continue;
+        }
         a.places = std::move(m.places);
         const bool plain = a.kind != AsmKind::kAssembly && !v.text.empty();
         if (v.text.empty()) v.text = "(no code)", v.line = {0}, v.off = {0}, v.style = {4};
         i64 row = -1;
-        if (const auto [file, line] = std::exchange(a.go, {}); line) {
-            each_line_of(a, {file, line}, [&](size_t k) { row = row < 0 ? static_cast<i64>(k) : row; });
-            if (row < 0) status_.notify("Nothing here is of " + (file.empty() ? a.path : file).substr((file.empty() ? a.path : file).find_last_of('/') + 1) + ":" + std::to_string(line));
+        if (std::exchange(a.at.now, false) && a.at.line) {
+            each_line_of(a, {a.at.file, a.at.line}, [&](size_t k) { row = row < 0 ? static_cast<i64>(k) : row; });
+            if (row < 0) status_.notify("Nothing here is of " + std::string(path_base(a.at.file.empty() ? a.path : a.at.file)) + ":" + std::to_string(a.at.line));
         }
         if (a.vendor) {
             a.res = std::move(m.res);
@@ -815,6 +823,10 @@ void AsmFeature::asm_take() {
             }
         }
         asm_seen_ = {};  // (the marks, and what is brought into view, worked out again)
+        if (a.kernel) {
+            const Doc* const src = docs_.find_doc(a.source);
+            a.at.row = tab->ed.buf.line_of(tab->ed.cursor()), a.at.source_row = src ? src->ed.buf.line_of(src->ed.cursor()) : 0;
+        }
         if (a.again) {
             a.again = false;
             asm_ask(*tab);

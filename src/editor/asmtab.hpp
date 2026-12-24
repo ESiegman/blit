@@ -70,11 +70,19 @@ struct AsmTab {
     // Triton's cache): read as it is, not made; `path` the source it names.
     std::string listing;
     // A stage of a Triton kernel's compile (triton.hpp): which of those
-    // kept, its file the listing. Its cursor goes to the lines that are of
-    // `go` (a file as `places` has it, and a line; 0: none asked for) once it is read.
+    // kept, its file the listing.
     std::shared_ptr<const struct TritonKernel> kernel;
     size_t stage = 0;
-    std::pair<std::string, u32> go;
+    // The place its stages are followed at: a file as `places` has it (""
+    // the tab's own) and a line (0: none yet). `now`: its cursor goes there
+    // once the stage is read. The rows its cursor and its file's were at
+    // then: which was moved since says what the next stage is followed at.
+    struct Follow {
+        std::string file;
+        u32 line = 0;
+        bool now = false;
+        u64 row = 0, source_row = 0;
+    } at;
 };
 
 }  // namespace blit

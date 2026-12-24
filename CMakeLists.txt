@@ -1454,6 +1454,8 @@ if(BLIT_DEV)
     blit_drive_test(irpasses)
     # The source, its IR and its assembly side by side, every copy of a line lit: Clang and GCC, two targets each (appasm.cpp).
     blit_drive_test(irlink)
+    # A Triton kernel through its compile, an AMD and an NVIDIA GPU's: a Python line in every stage (apptriton.cpp).
+    blit_drive_test(tritonstages)
     # The IR drawn: control flow, dominators and calls, a chosen block's lines, a function of 500 blocks in groups (appirgraph.cpp).
     blit_drive_test(irgraph_view)
     # An HLS schedule drawn, Vitis HLS's and Bambu's: a line's operation, its loop, what holds each back (apphls.cpp).

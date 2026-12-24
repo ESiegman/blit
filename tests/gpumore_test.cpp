@@ -1,10 +1,9 @@
 // Batch 10's GPU pieces without a GPU: two arrays compared with a
-// tolerance (arraycmp.hpp), a Triton kernel's metadata and assembly read
-// (triton.hpp), a kernel tuning sweep's run read (gpukit.hpp's
+// tolerance (arraycmp.hpp), a kernel tuning sweep's run read (gpukit.hpp's
 // sweep_kernels_read), and rocprofv3's CSV of two ranks as one trace
 // (tracereaders.hpp's read_rocprof_csv), and what each instruction family
-// does (gpukit.hpp's insn_doc_table). The CSV and Triton texts are
-// written in the shape rocprofv3 (ROCm 7) and Triton 3 write them.
+// does (gpukit.hpp's insn_doc_table). The CSV texts are written in the
+// shape rocprofv3 (ROCm 7) writes them.
 #include <cmath>
 #include <cstdio>
 #include <string>

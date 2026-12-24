@@ -198,6 +198,33 @@ def whole(t, script, size="1600x900", **kw):
     return " ;; ".join(l for l in t.once(script, size=size, **kw) if "profiles;" in l or l.startswith("untitled |") or l.startswith("GPU") or l.startswith("profopen:"))
 
 
+def proton(name, metrics="", *children):
+    """A node of Proton's tree, as its hatchet files have them."""
+    return '{"children":[%s],"frame":{"name":"%s","type":"function"},"metrics":{%s}}' % (",".join(children), name, metrics)
+
+
+def test_a_proton_profile(t):
+    """Triton's profiler: each kernel's time at its definition and where it was launched, and PC samples at the kernel's own lines, on the Python and in its GPU code."""
+    t.init(INIT)
+    here = os.path.join(t.here, "gpu", "triton")
+    py = t.write("scale.py", open(os.path.join(here, "scale.py")).read())
+    run = t.write("train.py", "from scale import scale_add\n\n\ndef step():\n    scale_add[(8,)](1, 2, 3, 4, 5, BLOCK=128)\n\n\nstep()\n")
+    for name in ("json", "amdgcn", "ttgir"):
+        with open(os.path.join(here, "amd", "scale_add." + name)) as f:
+            t.write("cache/HASH/scale_add." + name, f.read().replace("/work/", t.dir + "/").replace('"/work"', '"%s"' % t.dir))
+    env = {"TRITON_CACHE_DIR": t.path("cache")}
+    kernel = lambda metrics, *lines: "[" + proton("ROOT", '"count":0,"time (ns)":0', proton(run + ":8@<module>", "", proton(run + ":5@step", "", proton("scale_add", '"count":3,"device_id":"0","device_type":"HIP","time (ns)":' + metrics, *lines)))) + ',{"HIP":{"0":{"arch":"gfx942"}}}]'
+    times = t.write("times.hatchet", kernel("4200000"))
+    t.check("its time: the kernel's, on its GPU", whole(t, "profopen:%s;frame;profdump;open:%s;frame;frame;profdump" % (times, py), env=env),
+            "1 profiles; times (gpu) by Proton, 1 thread, over 10%: scale_add@scale.py; tab: zoom all ;; 1 profiles; times (gpu) by Proton, 1 thread, over 10%: scale_add@scale.py; times on lines 6Fx3")
+    t.check("and at the line that launched it", whole(t, "profopen:%s;open:%s;frame;frame;profdump" % (times, run), env=env).split("; ")[-1], "times on lines 5 8")
+    at = lambda line, n, stalls="": proton("%s:%d@scale_add" % (py, line), '"num_samples":%d,"num_stalled_samples":%d%s' % (n, n // 2, stalls))
+    samples = t.write("samples.hatchet", kernel("4200000", at(12, 60, ',"stalled_waitcnt":25,"stalled_alu_dependency":5'), at(13, 40)))
+    t.check("PC samples: the kernel's own lines", whole(t, "profopen:%s;open:%s;frame;frame;profdump" % (samples, py), env=env).split("; ")[-1], "times on lines 12 13")
+    said = t.once("workdir:%s;profopen:%s;open:%s;frame;command:Show a Triton kernel's GPU code…;settle;key:Return;irdump;settle;command:Go to the split on the right;vim:gg/v_exp_f32<CR>;key:shift+K" % (t.dir, samples, py), size="1800x1000", env=env)[-1]
+    t.check("on an instruction, K: what its Python line waited for", said, "blit: scale.py:12: 60 samples, most stalled on waitcnt")
+
+
 def test_other_tools(t):
     t.init(INIT)
     db = make_rocpd(t.path("app_results.db"))
