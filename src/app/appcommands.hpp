@@ -75,6 +75,7 @@ struct App::Commands {
         bool term = false;              // a terminal's: listed only while one is in front (its keys are the terminal's own: termtabs.cpp)
         bool cells = false;             // a "# %%" cell's: listed only for a notebook or a file of a language with cells (Python, Julia, R, MATLAB)
         u32 needs = 0;                  // what it needs to be offered (App::CommandNeed: set where it is added, and the three above)
+        bool main = false;              // what the kind of project or tab it needs is opened for (flashing a board): early in the command search's order there
         std::function<int()> state{};    // one that turns something on or off: whether it is on (the command search says)
         std::vector<Chord> builtin{};    // the keys blit gives it (`keys` are init.lua's blit.keys where it set them)
         bool user = false;              // its keys are init.lua's: command_key runs it by them, whoever handled them before
@@ -126,6 +127,13 @@ struct App::CommandReg {
     Command& sent(std::string title, std::vector<Chord> keys) { return push({std::move(title), std::move(keys), false, nullptr}); }
     // Keys handled here (or none at all), and what they do.
     Command& own(std::string title, std::vector<Chord> keys, std::function<void()> run) { return push({std::move(title), std::move(keys), true, std::move(run)}); }
+    // One that the kind of project or tab it needs is opened for (Command::main).
+    Command& own_main(std::string title, std::vector<Chord> keys, std::function<void()> run, u32 needs) {
+        Command& cmd = own(std::move(title), std::move(keys), std::move(run));
+        cmd.needs |= needs;
+        cmd.main = true;
+        return cmd;
+    }
     // A "# %%" cell's.
     Command& in_cells(std::string title, std::vector<Chord> keys, std::function<void()> run) {
         Command& cmd = own(std::move(title), std::move(keys), std::move(run));

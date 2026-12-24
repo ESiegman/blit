@@ -11,6 +11,7 @@
 #include <utility>
 #include <vector>
 
+#include "actionrank.hpp"
 #include "commanduse.hpp"
 #include "common.hpp"
 
@@ -145,6 +146,11 @@ public:
     virtual void vim_keys(const std::string& keys) = 0;
     virtual bool command_offered(std::string_view title) = 0;
     virtual bool command_exists(std::string_view title) = 0;
+    // Where a menu's items go, the likeliest first (action_order), and why:
+    // empty where editor.likeliest_first is off (the order they are written
+    // in). An item picked is counted by the same key (actionrank.hpp).
+    virtual std::vector<ActionPlace> menu_places(const std::vector<ActionSeen>& items) = 0;
+    virtual void menu_picked(const std::string& key) = 0;
     virtual size_t command_count() = 0;
     virtual std::string command_title(size_t id) = 0;
     virtual std::string command_needs_check() = 0;

@@ -1,5 +1,6 @@
 // Commands run, looked back on: how often each is and how ("Show the
-// commands you use most", and the order the command search has them in), the
+// commands you use most", and what orders the command search and the menus:
+// appactionrank.cpp), the
 // answers their questions were given (Up and Down in the box), the last one
 // run again, and what opened each thing on show ("Why did this open?"). The
 // models are src/core's: commanduse.hpp, askhistory.hpp, openwhy.hpp; the
@@ -9,6 +10,7 @@
 // What is told here, by whom:
 //   command_ran     each run of a command, however it came about (command_key,
 //                   palette_run, on_key for the keys other files handle)
+//   menu_picked     a right-click menu's item, or a fix, picked
 //   command_input   a key or a click that is not the question box's: what
 //                   opens from now on is no longer the last command's
 //   command_asks    a question of blit's own put in the box
@@ -35,7 +37,7 @@ namespace blit {
 struct App::CmdUse {
     // Kept (state.db), read when first wanted.
     bool loaded = false;
-    CommandUses uses;
+    CommandUses uses, items;  // (the commands; the menus' rows)
     AskHistory answers;
 
     // The last command run: what ran it, and when.
@@ -127,6 +129,7 @@ void App::command_uses_read() {
             if (t == was) return std::string(now);
         return t;
     }, &u.uses);
+    command_uses_load(*db, [](const std::string& t) { return t; }, &u.items, UseTable::kItems);
     ask_history_load(*db, &u.answers);
 }
 
@@ -165,13 +168,24 @@ void App::command_depth(int by) {
     u.depth += by;
 }
 
-// The commands as they are used: the last few picked, then the most used.
-std::vector<std::string> App::command_order() {
-    if (!cfg_.history_commands) return {};
+// An item of a right-click menu picked, or a fix (menu_places' key).
+void App::menu_picked(const std::string& key) {
+    if (!cfg_.history_commands) return;
     command_uses_read();
-    std::vector<std::string> order = cmd_use().uses.order(wall_ms());
-    std::erase_if(order, [](const std::string& t) { return t.starts_with("Command search"); });  // (it is open already)
-    return order;
+    const i64 now = wall_ms();
+    cmd_use().items.note(key, RunBy::kMenu, now);
+    if (blit_state()) state_run([key, now] {
+        if (StateDb* db = blit_state()) (void)command_use_keep(*db, key, RunBy::kMenu, now, nullptr, UseTable::kItems);
+    });
+}
+
+// The likeliest first: each command's place by its use and by `fit`
+// (appactionrank.cpp).
+std::vector<ActionPlace> App::places_by_use(const std::vector<ActionSeen>& seen, bool menu) {
+    static const CommandUses kNone;
+    if (cfg_.history_commands) command_uses_read();
+    const CommandUses& uses = !cfg_.history_commands ? kNone : menu ? cmd_use().items : cmd_use().uses;
+    return action_places(seen, uses, menu ? kCountsMenu : kCountsSearch);
 }
 
 void App::commands_used_tab() {
@@ -184,10 +198,10 @@ void App::commands_used_tab() {
 }
 
 void App::command_uses_forget_all() {
-    if (!confirm("Forget how often each command was run, and the answers kept for blit's questions?", "Clear them")) return;
+    if (!confirm("Forget how often each command and menu item was picked, and the answers kept for blit's questions?", "Clear them")) return;
     CmdUse& u = cmd_use();
     u.loaded = true;
-    u.uses.clear(), u.answers.clear();
+    u.uses.clear(), u.items.clear(), u.answers.clear();
     u.last = {};
     u.replay = {};
     if (blit_state()) state_run([] {

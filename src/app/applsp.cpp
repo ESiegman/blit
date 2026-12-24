@@ -25,6 +25,7 @@
 
 #include <SDL3/SDL.h>
 
+#include "actionrank.hpp"
 #include "applsp.hpp"
 #include "bitslice.hpp"
 #include "keymods.hpp"
@@ -1480,6 +1481,29 @@ void LspFeature::sync_lsp() {
                     }
             }
             if (some.empty()) status_.notify(only == 1 ? "No refactorings here" : "No #include to add here (on a name the compiler does not know)");
+            // The likeliest first (editor.likeliest_first): the fixes of a
+            // problem, the server's own choice of them, those picked before.
+            std::vector<ActionSeen> seen;
+            for (const LspAction& x : some) {
+                ActionSeen s;
+                s.key = "fix: " + fix_shape(x.title);
+                auto gives = [&](double fit, const char* because) { s.fit += fit, s.because += (s.because.empty() ? "" : " \xC2\xB7 ") + std::string(because); };
+                if (x.kind.starts_with("quickfix")) gives(kFitFront, "fixes a problem here");
+                if (x.preferred) gives(kFitHere, "the language server's choice");
+                if (!x.disabled.empty()) gives(kFitNever, "cannot be done now");
+                seen.push_back(std::move(s));
+            }
+            std::vector<std::string> why;
+            if (const std::vector<ActionPlace> places = input_.menu_places(seen); !places.empty()) {
+                std::vector<LspAction> ordered;
+                std::vector<ActionSeen> ordered_seen;
+                for (const size_t i : action_order(places)) {
+                    ordered.push_back(std::move(some[i]));
+                    ordered_seen.push_back(std::move(seen[i]));
+                    why.push_back(places[i].why);
+                }
+                some = std::move(ordered), seen = std::move(ordered_seen);
+            }
             std::vector<std::string> items;
             bool fixes = false;
             for (const LspAction& x : some) {
@@ -1491,11 +1515,12 @@ void LspFeature::sync_lsp() {
                 ++lsp_marks_gen_;
             }
             auto list = std::make_shared<std::vector<LspAction>>(some);
-            auto run = [this, list](int i) {
+            auto run = [this, list, seen](int i) {
                 Assist& x = *assist_;
                 if (i < 0 || static_cast<size_t>(i) >= list->size()) return;
                 const LspAction& act = (*list)[static_cast<size_t>(i)];
                 if (!act.disabled.empty()) return status_.notify(act.title + ": " + act.disabled);
+                input_.menu_picked(seen[static_cast<size_t>(i)].key);
                 if (!act.resolve.empty()) {  // (the server fills in its edit when asked)
                     x.resolving = true;
                     lsp_->resolve_action(act);
@@ -1508,6 +1533,7 @@ void LspFeature::sync_lsp() {
                 run(0);  // (one header to include: included)
             } else {
                 status_.choose(only == 1 ? "Refactor" : only == 2 ? "Include" : "Actions", std::move(items), run);
+                if (!why.empty()) status_.find_reasons(std::move(why));
             }
         }
         status_.redraw();

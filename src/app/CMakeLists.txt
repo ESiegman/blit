@@ -39,6 +39,7 @@ add_executable(blit
   appclang.cpp
   appclip.cpp
   appcmake.cpp
+  appactionrank.cpp
   appcmduse.cpp
   appcolumns.cpp
   appdatagen.cpp

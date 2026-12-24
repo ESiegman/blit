@@ -236,11 +236,11 @@ def test_formatting_and_actions_by_role(t):
     setup(t)
     g, said = run(t, "diagwait;key:alt+shift+F;lspwait;lsptext", init="besideroles")
     t.check("formatted by the server beside it, which is for formatting", g, "int shared = 1; // ERROR / call(1, 2, 3); // lint / WARN shared // lint / ")
-    t.check("the actions of both, the file's own server's first", got(t, "diagwait;key:Down;key:Down;key:alt+Return;lspwait;finddump", init="besideroles"),
-            "pick [] 8 : >Replace WARN with NOTE (c) Make it capitals (c) Add a comment above (c) Not now (c) (it never is) Replace WARN with NOTE (lint) Make it capitals (lint)")
+    t.check("the actions of both, fixes first, of equals the file's own server's", got(t, "diagwait;key:Down;key:Down;key:alt+Return;lspwait;finddump", init="besideroles"),
+            "pick [] 8 : >Replace WARN with NOTE (c) Replace WARN with NOTE (lint) Make it capitals (c) Add a comment above (c) Make it capitals (lint) Add a comment above (lint)")
     t.check("Vim's gra lists the actions too (Neovim's key)", got(t, "diagwait;text:j;text:j;text:g;text:r;text:a;lspwait;finddump", init="vim"), "pick [] 4 : >Replace WARN with NOTE Make it capitals Add a comment above Not now (it never is)")
     t.check("one from the server beside it, filled in when chosen: by that server", got(t, "diagwait;key:Down;key:Down;key:End;key:Left;key:Left;key:Left;key:Left;key:alt+Return;lspwait;text:capitals lint;key:Return;lspwait;lsptext", init="besideroles"), "int shared = 1; // ERROR / call(1,   2, 3);    / WARN SHARED_lint   / ")
-    g, said = run(t, "diagwait;key:Down;key:Down;key:alt+Return;lspwait;key:Down;key:Down;key:Down;key:Down;key:Down;key:Down;key:Return;lspwait;lsptext", init="besideroles")
+    g, said = run(t, "diagwait;key:Down;key:Down;key:alt+Return;lspwait;key:Down;key:Down;key:Down;key:Down;key:Down;key:Return;lspwait;lsptext", init="besideroles")
     t.check("a command from the server beside it: run by it, its edit asked for by it", g, "int shared = 1; // ERROR / call(1,   2, 3);    / // lint / WARN shared   / ")
     g, said = run(t, "diagwait;key:alt+shift+F;lspwait;lsptext", init="besidenofmt")
     t.check("the file's own server cannot format and the one beside it is not for formatting: none", g + " / " + said, "int shared = 1; // ERROR / call(1,   2, 3);    / WARN shared   /  / blit: fakec does not format")
@@ -752,6 +752,23 @@ def test_code_actions(t):
     t.check("typed in while a slow server finds them: none can be used, and each says why", got(t, "diagwait;key:Down;key:Down;key:alt+Return;key:End;text:z;lspwait;finddump", init="late"), "pick [] 4 : >Replace WARN with NOTE (the text changed meanwhile) Make it capitals (the text changed meanwhile) Add a comment above (the text changed meanwhile) Not now (it never is)")
     g, said = run(t, on_name + ";key:alt+Return;lspwait;key:Down;key:Return;key:Home;text:z;lspwait;lsptext", init="late")
     t.check("or while one is filled in: it is not made", g + " / " + said, "int shared = 1; // ERROR / call(1,   2, 3);    / zWARN shared   /  / blit: Make it capitals: the text changed meanwhile")
+
+
+def test_code_actions_by_use(t):
+    # The menu's order: a problem's fix first, then what is picked again and
+    # again; why, under the list; and the server's own order with the setting off.
+    setup(t)
+    t.env["BLIT_STATE_DB"] = t.path("state/state.db")  # (kept from one run to the next)
+    here = "diagwait;key:Down;key:Down;key:alt+Return;lspwait;"
+    t.check("why the first is there", got(t, here + "findfoot"), "fixes a problem here \u00b7 the language server's choice")
+    for _ in range(3):
+        got(t, here + "text:comment;key:Return;lspwait;lsptext")
+    t.check("one picked three times goes above the others, not above the fix", got(t, here + "finddump"), "pick [] 4 : >Replace WARN with NOTE Add a comment above Make it capitals Not now (it never is)")
+    t.check("and says so", got(t, here + "key:Down;findfoot"), "used 3 times")
+    t.check("what cannot be done now: last, and says so", got(t, here + "key:Up;findfoot"), "cannot be done now")
+    t.write("fixed.lua", read(t.path("init.lua")) + "blit.opt.editor.likeliest_first = false\n")
+    t.check("editor.likeliest_first off: the server's order", got(t, here + "finddump", init="fixed"), "pick [] 4 : >Replace WARN with NOTE Make it capitals Add a comment above Not now (it never is)")
+    del t.env["BLIT_STATE_DB"]
 
 
 def test_an_import_not_resolved(t):

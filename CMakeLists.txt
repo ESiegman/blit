@@ -610,7 +610,12 @@ if(BLIT_DEV)
     add_executable(blit_projecttasks_test tests/projecttasks_test.cpp src/editor/taskplan.cpp src/editor/taskwatch.cpp src/editor/pathwatch.cpp src/editor/watch.cpp src/editor/cleanenv.cpp src/editor/servicewait.cpp src/editor/engine.cpp)
     target_link_libraries(blit_projecttasks_test PRIVATE blit_core blit_lsp)
     add_test(NAME projecttasks_parse COMMAND blit_projecttasks_test)
-    # Commands: how often each is run and the order that gives, the old
+    # The likeliest action first: what is open and what was picked, summed, and
+    # a fix's title without its names (tests/actionrank_test.cpp).
+    add_executable(blit_actionrank_test tests/actionrank_test.cpp)
+    target_link_libraries(blit_actionrank_test PRIVATE blit_core)
+    add_test(NAME actionrank COMMAND blit_actionrank_test)
+    # Commands: how often each is run, the old
     # recent-commands file moved in (tests/commandcounts_test.cpp); the answers
     # kept for questions, and those that never are (tests/askhistory_test.cpp).
     add_executable(blit_commandcounts_test tests/commandcounts_test.cpp)

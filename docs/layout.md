@@ -56,6 +56,7 @@ blit_agentcore: what blit and its agent are both built with, the same objects fo
 
 blit_core: editing, settings, files here and on other machines, and the engines that know no window: no SDL, no GPU.
 
+- `actionrank.cpp, actionrank.hpp`: The likeliest action first
 - `addrsrc.cpp, addrsrc.hpp`: Address to source (the embedded design's F7, evaluation 6.22)
 - `askhistory.cpp, askhistory.hpp`: The answers given to blit's questions (Status::ask's line to type), kept per question and per command, in blit's state.db (ask_history, blitstate.cpp)
 - `base64.hpp`: Base64: kitty's pictures come in it (term.cpp), and the debugger's memory (appdebug.cpp).
@@ -847,6 +848,7 @@ the editor (blit), but App: the engines, models and views its features use, the 
 the editor (blit): App and its features (app*.cpp, one file per feature), and main.cpp.
 
 - `app.cpp, app.hpp`: The application: window, input, scrolling, and the frame loop.
+- `appactionrank.cpp`: The likeliest commands first (editor.likeliest_first)
 - `appactions.cpp, appactions.hpp`: "Board actions…": what the board can have done to it without a debug session, and its option bytes or eFuses as a table (appactions.cpp)
 - `apparch.cpp, apparch.hpp`: "Show the files that change together", "Show the dependency structure matrix" and "Check the architecture against its sketch" (apparch.cpp)
 - `apparchive.cpp, apparchive.hpp`: "Extract the archive chosen in Files to…" (apparchive.cpp)

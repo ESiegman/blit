@@ -1013,6 +1013,7 @@ void App::find_open(int mode, const std::string& typed) {
     f.question.clear();
     f.swatch.clear();
     f.item_notes.clear();
+    f.item_reasons.clear();
     f.item_heads.clear();
     f.on_alt = nullptr;
     f.filter_by = nullptr;
@@ -1125,6 +1126,7 @@ void App::find_resume() {
             f.typed_changed(f.typed);
         } else {
             if (!l.notes.empty()) find_notes(l.notes);
+            if (!l.reasons.empty()) find_reasons(l.reasons);
             if (!l.heads.empty()) find_headings(l.heads);
             if (l.chose_marked) find_on_mark(l.chose_marked);
         }
@@ -1270,6 +1272,7 @@ void App::Find::load_commands(App& a) {
         f.item_search.push_back(std::move(words));
         f.item_ids.push_back(it.id);
     }
+    f.item_places = a.command_places(f.items, f.item_ids);
 }
 
 // Search everywhere's rows: with nothing typed, the files open and opened
@@ -1536,6 +1539,12 @@ void App::find_filter_by(std::function<std::string(const std::string&)> fn) {
 void App::find_notes(std::vector<std::string> notes) {
     if (!find_open_ || find_->mode != kFindPick) return;
     find_->item_notes = std::move(notes);
+    find_->touch();
+}
+
+void App::find_reasons(std::vector<std::string> why) {
+    if (!find_open_ || find_->mode != kFindPick) return;
+    find_->item_reasons = std::move(why);
     find_->touch();
 }
 
@@ -1839,7 +1848,7 @@ void App::find_close(bool chosen) {
         l = {};
         l.mode = f.mode, l.typed = f.typed, l.sel = f.sel, l.top = f.top;
         if (f.mode == kFindPick) {
-            l.prompt = f.prompt, l.items = f.items, l.notes = f.item_notes, l.heads = f.item_heads;
+            l.prompt = f.prompt, l.items = f.items, l.notes = f.item_notes, l.reasons = f.item_reasons, l.heads = f.item_heads;
             l.chose_item = f.chose_item, l.typed_changed = f.typed_changed, l.as_given = f.as_given;
             l.chose_marked = f.chose_marked;
         }
@@ -2041,20 +2050,13 @@ void App::find_query() {
             size_t k = 0;
             std::erase_if(f.entries, [&](const Find::Entry&) { return tiers[k++] >= 3; });
         }
-        // The commands as they are used (appcmduse.cpp: those run lately, then
-        // the most used): first of all with nothing typed; first of those
-        // that match as well as each other otherwise.
-        const std::vector<std::string> used = command_order();
-        std::unordered_map<std::string_view, size_t> place;
-        for (size_t i = 0; i < used.size(); ++i) place.emplace(used[i], i);
-        auto lately = [&](const Find::Entry& e) {
-            const auto it = place.find(e.name);
-            return it == place.end() ? used.size() : it->second;
-        };
+        // The likeliest first (appactionrank.cpp): with nothing typed, all in
+        // that order; else those that match as well as each other.
+        auto points = [&](const Find::Entry& e) { return e.index < f.item_places.size() ? f.item_places[e.index].points : 0.0; };
         std::stable_sort(f.entries.begin(), f.entries.end(), [&](const Find::Entry& a, const Find::Entry& b) {
             if (!terms.empty() && a.score != b.score) return a.score > b.score;
-            if (const size_t la = lately(a), lb = lately(b); la != lb || terms.empty()) return la < lb;
-            return a.name.size() < b.name.size();  // (of names as close as each other, never run: the shorter, "Git: Commit" before "Git: Comment on the issue…")
+            if (const double pa = points(a), pb = points(b); pa != pb || terms.empty()) return pa > pb;
+            return a.name.size() < b.name.size();  // (of names as close and as likely as each other: the shorter, "Git: Commit" before "Git: Comment on the issue…")
         });
         return;
     }
@@ -3071,6 +3073,7 @@ void App::find_layout(int w, int h, FrameDesc& fd) {
             case kFindPick:
                 hints = f.on_side ? std::span<const Hint>(kHintsTree) : f.chose_marked ? std::span<const Hint>(kHintsPickMark) : std::span<const Hint>(kHintsPick);
                 if (f.back_to >= 0 && f.typed.empty()) hints = kHintsBack;
+                if (f.sel < f.entries.size() && f.entries[f.sel].index < f.item_reasons.size()) where = f.item_reasons[f.entries[f.sel].index];
                 break;
             case kFindInput: hints = kHintsInput; break;
             case kFindAll: hints = kHintsAll; break;
@@ -3083,6 +3086,8 @@ void App::find_layout(int w, int h, FrameDesc& fd) {
                 hints = f.capture ? std::span<const Hint>(kHintsCapture) : std::span<const Hint>(kHintsCommand);
                 if (f.capture) where = "Press the keys to look up";
                 else if (f.chord_query && !f.chord_note.empty()) where = f.chord_note;
+                else if (f.sel < f.entries.size() && f.entries[f.sel].index < f.item_places.size())  // (why the row chosen is where it is)
+                    where = (f.typed.empty() ? "" : "matches what is typed \xC2\xB7 ") + f.item_places[f.entries[f.sel].index].why;
                 break;
             default: break;
         }

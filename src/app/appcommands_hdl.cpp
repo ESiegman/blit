@@ -52,7 +52,7 @@ BLIT_COMMANDS(Hdl, 2400) {
     // SystemVerilog verification (appsv.cpp).
     cmds.own("Choose the simulation configuration\xE2\x80\xA6", {}, [this] { sv().config_pick(); }).needs |= kNeedHdl;
     cmds.own("Edit the simulation configurations", {}, [this] { sv().config_edit(); }).needs |= kNeedHdl;
-    cmds.own("Run the simulation\xE2\x80\xA6", {}, [this] { sv().run_ask(); }).needs |= kNeedHdl;
+    cmds.own_main("Run the simulation\xE2\x80\xA6", {}, [this] { sv().run_ask(); }, kNeedHdl);
     cmds.own("Debug the simulation line by line\xE2\x80\xA6", {}, [this] { sim_debug().ask(); }).needs |= kNeedHdl;
     cmds.own("Step to the next clock edge", {}, [this] { sim_debug().step_clock(); }).needs |= kNeedHdl;
     cmds.own("Profile the simulation (Verilator)", {}, [this] { sv().profile(); }).needs |= kNeedHdl;
@@ -129,7 +129,7 @@ BLIT_COMMANDS(Hdl, 2400) {
     cmds.own("Show what the build reads", {}, [this] { design_graphs().sources(); }).needs |= kNeedHdl;
     cmds.own("Show what the constraints cover", {}, [this] { design_graphs().constraints(); }).needs |= kNeedFpga;
     cmds.own("Show the VIO probes", {}, [this] { ila().show(true); }).needs |= kNeedFpga;
-    cmds.own("Run the HLS C simulation", {}, [this] { hls().step(0); }).needs |= kNeedHls;
+    cmds.own_main("Run the HLS C simulation", {}, [this] { hls().step(0); }, kNeedHls);
     cmds.own("Run HLS synthesis", {}, [this] { hls().step(1); }).needs |= kNeedHls;
     cmds.own("Run the HLS C/RTL co-simulation", {}, [this] { hls().step(2); }).needs |= kNeedHls;
     cmds.own("Show the HLS report", {}, [this] { hls().show(); }).needs |= kNeedHls;
@@ -147,7 +147,7 @@ BLIT_COMMANDS(Hdl, 2400) {
     cmds.own("Show Vivado's messages explained", {}, [this] { fpga_msgs().explain(true); }).needs |= kNeedFpga;
     cmds.own("Hide the picked Vivado message in the project", {}, [this] { fpga_msgs().hide_picked(); }).needs |= kNeedFpga;
     cmds.own("Write the hidden messages for Vivado (set_msg_config)", {}, [this] { fpga_msgs().rules_tcl(); }).needs |= kNeedFpga;
-    cmds.own("Program the FPGA (SRAM)", {}, [this] { flashing().board(FlashMode::kSram, false); }).needs |= kNeedFpga | kNeedReady;
+    cmds.own_main("Program the FPGA (SRAM)", {}, [this] { flashing().board(FlashMode::kSram, false); }, kNeedFpga | kNeedReady);
     cmds.own("Program the FPGA's flash", {}, [this] { flashing().board(FlashMode::kFpgaFlash, false); }).needs |= kNeedFpga | kNeedReady;
     // What an FPGA design's modules use, and since which commit (appfpgause.cpp).
     cmds.own("Show utilization by module", {}, [this] { fpga_use().modules(); }).needs |= kNeedFpga;
