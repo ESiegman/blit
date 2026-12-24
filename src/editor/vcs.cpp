@@ -195,6 +195,7 @@ public:
             case kActAbandon: return said("Abandoning a change is Jujutsu's: in a Git repository, Rebase interactively drops a commit");
             case kActRedo: return said("The reflog has every commit git was at: Go back in the reflog");
             case kActMoveBookmark: return said("A Git branch goes along with its commits: there is no bookmark to move");
+            case kActPushChange: return said("Push sends the branch in a Git repository: New branch makes one for these commits first");
             case kActPushDeleted: return said("Deleting a branch on the server is git push --delete");
             default: return {};
         }
@@ -325,11 +326,10 @@ public:
         // the push on, as git push -u has it.)
         const size_t at = st.upstream.rfind('@');
         const std::string to = at == std::string::npos ? remote : st.upstream.substr(at + 1);
+        if (st.branch.empty()) return push_change(to, st);
         VcsWords args = {"jj"};
         if (st.upstream.empty()) args.insert(args.end(), {"--config", "remotes." + toml_key(to) + ".auto-track-bookmarks=\"*\""});
-        args.insert(args.end(), {"git", "push", "--remote", to});
-        if (st.branch.empty()) args.insert(args.end(), {"--change", tip(st)});
-        else args.insert(args.end(), {"--bookmark", jj_exactly(st.branch)});
+        args.insert(args.end(), {"git", "push", "--remote", to, "--bookmark", jj_exactly(st.branch)});
         VcsStep s = runs(std::move(args), "Push");
         s.net = "jj git push";
         return s;
@@ -409,6 +409,7 @@ public:
                 s.net = "jj git push";
                 return s;
             }
+            case kActPushChange: return push_change(ask.server.empty() ? std::string("origin") : ask.server, st);
             case kActPushDeleted: {
                 VcsStep s = runs({"jj", "git", "push", "--deleted"}, "Push the deletions");
                 s.net = "jj git push";
@@ -460,6 +461,12 @@ public:
 
 private:
     static bool is_base(const std::string& rev) { return rev == "HEAD" || rev == "@-"; }
+    // (jj names the bookmark after the change, and it follows the server's.)
+    static VcsStep push_change(const std::string& to, const GitStatus& st) {
+        VcsStep s = runs({"jj", "git", "push", "--remote", to, "--change", tip(st)}, "Push");
+        s.net = "jj git push";
+        return s;
+    }
     static bool can_commit(const GitStatus& st) { return !st.change.empty || st.change.parents.size() > 1; }
     // The newest change with something in it and a message: this one, or
     // what it is on. (Where a bookmark belongs: what it is on can be pushed.)

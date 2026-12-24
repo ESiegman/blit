@@ -390,7 +390,8 @@ std::vector<Leaf> leader_tree() {
     cmd("g@u", "undo", "Jujutsu: Undo");
     cmd("g@U", "redo", "Jujutsu: Redo");
     cmd("g@b", "move the bookmark here", "Jujutsu: Move the bookmark here");
-    cmd("g@p", "push deleted bookmarks", "Jujutsu: Push the bookmarks deleted here");
+    cmd("g@p", "push as a new bookmark", "Jujutsu: Push the change as a new bookmark");
+    cmd("g@P", "push deleted bookmarks", "Jujutsu: Push the bookmarks deleted here");
     cmd("gq", "compare by syntax\xE2\x80\xA6", "Git: Compare the file by its syntax with a commit\xE2\x80\xA6");
     cmd("gGv", "review in call order\xE2\x80\xA6", "Git: Review the changes in call order\xE2\x80\xA6");
     cmd("gGV", "mark reviewed\xE2\x80\xA6", "Git: Mark a function of the review as reviewed (on or off)\xE2\x80\xA6");

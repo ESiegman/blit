@@ -5,6 +5,7 @@
 
 #include <algorithm>
 #include <cctype>
+#include <chrono>
 #include <cstdlib>
 #include <ctime>
 #include <thread>
@@ -536,7 +537,14 @@ bool jj_undo(const JjRun& run, const JjVersion& version, bool redo, std::string*
     for (size_t i = 0; i < edited.size();) {
         std::vector<std::string> args = {"--config", kKeepMark, "restore", "--from", now.out, "--to", "@"};
         for (size_t n = 0; n < 200 && i < edited.size(); ++n, ++i) args.push_back(jj_file(edited[i]));
-        if (const JjRan r = run(args); r.code != 0) {
+        JjRan r = run(args);
+        // (Git's times are whole seconds: the same commit made twice in one
+        // is turned down, and a moment later is another.)
+        for (int k = 0; k < 3 && r.code != 0 && r.err.find("Newly-created commit") != std::string::npos; ++k) {
+            std::this_thread::sleep_for(std::chrono::milliseconds(700));
+            r = run(args);
+        }
+        if (r.code != 0) {
             *said = (redo ? "Redone, but the edits made since could not be kept (they are in commit " : "Undone, but the edits made since could not be kept (they are in commit ") +
                     now.out.substr(0, 12) + "): " + complaint(r);
             return false;

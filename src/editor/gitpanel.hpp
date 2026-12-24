@@ -96,6 +96,7 @@ enum : u32 {
     kActUndo,          // the last action taken back
     kActRedo,          // and done again
     kActMoveBookmark,  // a bookmark moved to the picked change, or to where the work is
+    kActPushChange,    // the change pushed with a new bookmark made for it
     kActPushDeleted,   // the bookmarks deleted here deleted on the server
 };
 

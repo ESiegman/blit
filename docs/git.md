@@ -1,6 +1,6 @@
 # Git
 
-Git is built in: changed lines in the gutter, blame, the Git tab for staging, history, merges, rebases and the rest, pull requests on GitHub and merge requests on GitLab, and blit as Git's difftool and mergetool.
+Git is built in: changed lines in the gutter, blame, the Git tab for staging, history, merges, rebases and the rest, pull requests on GitHub and merge requests on GitLab, and blit as Git's difftool and mergetool. Jujutsu repositories work in the same tab.
 
 ![the Git tab and a diff in two columns](https://raw.githubusercontent.com/ESiegman/blit/gh-pages/media/git.png)
 
@@ -24,7 +24,7 @@ answered. Where git is not installed on the folder's machine, the Git tab says s
 ("git is not installed on lab") in place of "Not a git repository", and
 so does what needs a repository.
 
-On this page: [In the text](#in-the-text) · [The Git tab](#the-git-tab) · [A file's history](#a-files-history) · [Merging](#merging) · [Rebasing interactively](#rebasing-interactively) · [Fixups](#fixups) · [Where HEAD has been](#where-head-has-been) · [Patches](#patches) · [Git's difftool and mergetool](#gits-difftool-and-mergetool) · [Pull requests](#pull-requests) · [Issues](#issues) · [CI runs](#ci-runs) · [Workflows written here](#workflows-written-here) · [CI on the status bar](#ci-on-the-status-bar) · [GitLab](#gitlab) · [A link to the lines](#a-link-to-the-lines) · [Which kind of server](#which-kind-of-server) · [Compare the file by its syntax](#compare-the-file-by-its-syntax) · [Review in call order](#review-in-call-order) · [A working set per branch](#a-working-set-per-branch) · [Code colours in diffs and merges](#code-colours-in-diffs-and-merges) · [Git LFS](#git-lfs) · [Secrets before a commit](#secrets-before-a-commit)
+On this page: [In the text](#in-the-text) · [The Git tab](#the-git-tab) · [Jujutsu](#jujutsu) · [A file's history](#a-files-history) · [Merging](#merging) · [Rebasing interactively](#rebasing-interactively) · [Fixups](#fixups) · [Where HEAD has been](#where-head-has-been) · [Patches](#patches) · [Git's difftool and mergetool](#gits-difftool-and-mergetool) · [Pull requests](#pull-requests) · [Issues](#issues) · [CI runs](#ci-runs) · [Workflows written here](#workflows-written-here) · [CI on the status bar](#ci-on-the-status-bar) · [GitLab](#gitlab) · [A link to the lines](#a-link-to-the-lines) · [Which kind of server](#which-kind-of-server) · [Compare the file by its syntax](#compare-the-file-by-its-syntax) · [Review in call order](#review-in-call-order) · [A working set per branch](#a-working-set-per-branch) · [Code colours in diffs and merges](#code-colours-in-diffs-and-merges) · [Git LFS](#git-lfs) · [Secrets before a commit](#secrets-before-a-commit)
 
 ## In the text
 
@@ -276,6 +276,88 @@ is said, and opens in its commit's tab. **End bisect** goes back to where
 it started. The command search has "Git: Bisect: start", "…: the commit
 checked out is good", "…is bad", "…: skip the commit checked out", "…:
 run a task or a command…" and "…: end".
+
+## Jujutsu
+
+A folder kept with [Jujutsu](https://jj-vcs.github.io/jj/) (`jj`) works in
+the same tab, with Jujutsu's own actions: blit runs the `jj` program as it
+runs git, and it needs jj 0.38 or newer. A folder with both (`jj git init
+--colocate` keeps git's own folder beside Jujutsu's) shows Jujutsu's view.
+Where jj is not installed, or is too old, the tab says so and shows git's
+view of the folder, if there is one.
+
+From the top, the tab has:
+
+- The bookmark nearest to the change you are working on, with how many
+  commits it is ahead of (↑) and behind (↓) its server's, and the change's
+  own id.
+- The message: the description of the change. Cmd+Enter commits: the change
+  is given the message, and a new, empty one is started on it.
+- **Commit** takes everything that is changed, as nothing is staged in a
+  Jujutsu repository. **Describe the change** saves the message and stays on
+  the change. **New change** starts another on it, and **Squash into the
+  parent** moves what it changes into the one before.
+- **Fetch** and **Push**, where there is a server. Push sends the bookmark
+  named at the top, and follows it on the server from then on. With no
+  bookmark near, it makes one for the change, as `jj git push --change`
+  does. A right click on Push has **Push the change as a new bookmark** for
+  when there is one, and sends the deletion of bookmarks deleted here.
+- **Move NAME to this change** (or to its parent, when this one is empty)
+  shows when the bookmark was left behind: a bookmark does not go along with
+  new changes as a git branch does.
+- **New bookmark…** and **New tag…** name the change, or its parent when it
+  is empty.
+- **Undo** and **Redo**, each saying what it takes back or does again.
+- The files changed, the bookmarks, the tags and the history, which shows
+  the changes that may still be rewritten and all they are made on. In it
+  `@` is the change you are working on and `◆` one that may not be rewritten
+  (it is on the server's main branch, or tagged); one with a conflict, or
+  with nothing in it, says so.
+
+Each row has its keys, which the foot of the tab lists, and a right click
+offers the same by name:
+
+| Row | Keys |
+| --- | --- |
+| A file | Enter its changes, `s` squash them into the parent, Backspace discard them, `i` ignore a new one, `o` open it |
+| A bookmark | Enter a new change on it, `m` merge it with this change, `r` rebase this change onto it, `b` move it here, `h` its history, Backspace delete it |
+| A change in the history | Enter show it, `n` a new change on it, `e` edit it, `s` squash it into its parent, `r` rebase this change onto it, `b` move the bookmark there, `c` copy it under this change, Backspace abandon it |
+| A tag | Enter show it, `p` push it, Backspace delete it |
+
+**Undo takes back an action and keeps your edits.** `jj undo` puts the
+files back to how they were before the action, and what you typed since goes
+with it. blit's Undo puts back the repository, then puts the files you
+edited since into the change again. Undo again goes one action further back,
+and Redo goes forward. A push is not undone, as the server keeps it.
+
+A merge or a rebase always finishes: what conflicts is kept in the change,
+its files marked in the list, and you settle it when you want to. Enter on
+one opens it in [three columns](#merging), and saving is all it takes.
+
+The marks beside the lines, their old text and **Revert this change**
+compare with the change's parent. Blame, diffs, a file's history and the
+comparisons work as in a Git repository. Where one asks for a commit, type a
+change's id, a bookmark, or anything else `jj` takes as a revision, such as
+`description(substring:"parser")`.
+
+The command search has "Jujutsu: Describe the change", "Jujutsu: New
+change", "Jujutsu: New change on…", "Jujutsu: Edit a change…", "Jujutsu:
+Squash the change into its parent", "Jujutsu: Rebase the change onto…",
+"Jujutsu: Abandon a change…", "Jujutsu: Undo", "Jujutsu: Redo", "Jujutsu:
+Move the bookmark here", "Jujutsu: Push the change as a new bookmark" and
+"Jujutsu: Push the bookmarks deleted here"
+(`\ g @` in the command menu). The commands named for Git do what Jujutsu has
+for them: Commit, Push, Fetch, Merge, Rebase and Undo work, and "Git: Where
+HEAD has been (reflog)…" shows jj's log of operations.
+
+What Git alone has says so and names Jujutsu's own way: staging, stashes,
+fixups, an interactive rebase, bisecting, worktrees and submodules. The
+history of chosen lines and patches come from git, and need git's folder
+beside Jujutsu's.
+
+New files are part of the change at once, unless `.gitignore` leaves them
+out. One too large for jj (`snapshot.max-new-file-size`) or left out by
+`snapshot.auto-track` is listed as new, and `s` on it tracks it.
 
 ## A file's history
 

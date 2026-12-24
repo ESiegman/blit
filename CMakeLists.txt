@@ -1032,10 +1032,10 @@ if(BLIT_DEV)
   add_executable(blit_goldenfiles_test tests/goldenfiles_test.cpp src/editor/goldenfiles.cpp src/editor/git.cpp src/editor/jj.cpp src/editor/tests.cpp src/editor/cargotests.cpp src/editor/checkfail.cpp src/editor/dejagnutests.cpp src/editor/littests.cpp src/editor/trust.cpp)
   target_link_libraries(blit_goldenfiles_test PRIVATE blit_core)
   add_test(NAME goldenfiles COMMAND blit_goldenfiles_test)
-  # A Jujutsu repository read from what jj prints, and Git's and Jujutsu's actions side by side (tests/jj_test.cpp).
-  add_executable(blit_jj_test tests/jj_test.cpp src/editor/jj.cpp src/editor/vcs.cpp src/editor/git.cpp)
-  target_link_libraries(blit_jj_test PRIVATE blit_core)
-  add_test(NAME jj COMMAND blit_jj_test)
+  # A Jujutsu repository read from what jj prints, and Git's and Jujutsu's actions side by side (tests/jjread_test.cpp).
+  add_executable(blit_jjread_test tests/jjread_test.cpp src/editor/jj.cpp src/editor/vcs.cpp src/editor/git.cpp)
+  target_link_libraries(blit_jjread_test PRIVATE blit_core)
+  add_test(NAME jjread COMMAND blit_jjread_test)
   # The files a change reaches, for the tests it touches (tests/testpick_test.cpp).
   add_executable(blit_testpick_test tests/testpick_test.cpp src/editor/testpick.cpp)
   target_link_libraries(blit_testpick_test PRIVATE blit_core)
@@ -1236,6 +1236,8 @@ if(BLIT_DEV)
     # Git, end to end, in scratch repositories with a server that is a
     # folder beside them (skipped where there is no git).
     blit_drive_test(git)
+    # Jujutsu repositories in the same tab, with a stand-in jj (tests/fake-jj.py).
+    blit_drive_test(jj PARTS 2)
     # Modal editing through the real event handlers.
     blit_drive_test(modal)
     # Language servers through the editor, against the test server beside it.

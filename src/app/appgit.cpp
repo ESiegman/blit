@@ -2156,7 +2156,7 @@ void GitFeature::compare_pick() {
     if (rel.empty()) return status_.notify("Not in the repository");
     std::vector<std::string> revs, rows;
     for (const GitBranch& b : g.m().branches) {
-        if (b.current) continue;
+        if (b.current && vcs().staging()) continue;  // (a bookmark is only near the change, not the same)
         revs.push_back(b.name);
         rows.push_back(b.name + "  \xC2\xB7 " + (b.remote ? "remote " : "") + vcs().branch_said());
     }
@@ -2189,7 +2189,7 @@ void GitFeature::branch_pick(const std::string& prompt, std::string_view action)
     std::vector<std::string> names, rows;
     for (const bool remote : {false, true})
         for (const GitBranch& b : g.m().branches) {
-            if (b.current || b.remote != remote) continue;
+            if ((b.current && vcs().staging()) || b.remote != remote) continue;
             names.push_back(b.name);
             rows.push_back(b.name + "  \xC2\xB7 " + (b.remote ? "remote " : "") + vcs().branch_said());
         }
@@ -2255,7 +2255,7 @@ void GitFeature::project_pick(bool branch) {
         rows.push_back(up + "  \xC2\xB7 the " + vcs().branch_said() + " it follows");
     }
     for (const GitBranch& b : g.m().branches) {
-        if (b.current || (branch && b.name == up)) continue;
+        if ((b.current && vcs().staging()) || (branch && b.name == up)) continue;
         revs.push_back(b.name);
         rows.push_back(b.name + "  \xC2\xB7 " + (b.remote ? "remote " : "") + vcs().branch_said());
     }

@@ -103,13 +103,13 @@ void history() {
     for (const GitCommit& c : log)
         got += c.hash + " " + c.author + " " + c.when + " [" + c.subject + "] " + std::to_string(c.parents.size()) + " " + std::to_string(c.marks) + "\n";
     check("the changes, without the root", got,
-          "qpvuntsm Ada 1 minute ago [] 2 " + std::to_string(GitCommit::kWorking | GitCommit::kEmpty) + "\nkkmpptxz Bo 2 hours ago [Start] 0 " + std::to_string(GitCommit::kImmutable) + "\n");
+          "qpvuntsm Ada a minute ago [] 2 " + std::to_string(GitCommit::kWorking | GitCommit::kEmpty) + "\nkkmpptxz Bo 2 hours ago [Start] 0 " + std::to_string(GitCommit::kImmutable) + "\n");
     std::string refs;
-    for (const GitRef& r : refs_of(log.empty() ? std::string() : log[0].refs)) refs += r.name + "/" + std::to_string(r.kind) + " ";
+    for (const GitRef& r : refs_of(log.empty() ? std::string() : log[0].refs)) refs += r.name + (r.head ? " (here)" : r.remote ? " (server)" : r.tag ? " (tag)" : "") + ", ";
     std::string plain;
-    for (const GitRef& r : refs_of("HEAD -> @, main, origin/main, tag: v1")) plain += r.name + " ";
-    check("what points at one", refs.contains("main@origin/") && refs.contains("v1/") ? "named" : refs, "named");
-    check("Git's words are read as they were", plain.contains("main ") && plain.contains("origin/main ") ? "named" : plain, "named");
+    for (const GitRef& r : refs_of("HEAD -> @, main, origin/main, tag: v1")) plain += r.name + (r.head ? " (here)" : r.remote ? " (server)" : r.tag ? " (tag)" : "") + ", ";
+    check("what points at one", refs, "@ (here), main, main@origin (server), v1 (tag), ");
+    check("Git's words are read as they were", plain, "@ (here), main, origin/main (server), v1 (tag), ");
 }
 
 void untracked() {
@@ -181,7 +181,7 @@ void repository() {
             return jj.run()(args);
         },
         repo, ask);
-    check("a folder left behind", stale.ok ? stale.status.notice.substr(0, 33) : "not read", "Error: The working copy is stale (");
+    check("a folder left behind", stale.ok ? stale.status.notice.substr(0, 34) : "not read", "Error: The working copy is stale (");
     const JjRead broken = jj_read([](const std::vector<std::string>&) { return JjRan{1, "", "Config error: x\nError: Broken\n"}; }, repo, ask);
     check("not to be read at all", broken.ok ? "read" : broken.error, "Error: Broken");
 }
@@ -255,7 +255,7 @@ void files() {
     jj.answers = {{"file annotate", {0, text, ""}}};
     const std::string now = "one\nnew\ntwo\x1f\nthree\n";
     std::string error;
-    check("asked of the path as it is", jj_blame(jj.run(), "@-", "-p.txt", &now, &b, &error) ? jj.asked[0].substr(jj.asked[0].size() - 11) : error, " -- ./-p.txt");
+    check("asked of the path as it is", jj_blame(jj.run(), "@-", "-p.txt", &now, &b, &error) ? jj.asked[0].substr(jj.asked[0].size() - 12) : error, " -- ./-p.txt");
     std::string who;
     for (const u32 l : b.lines) who += b.commits[l].author + ";";
     check("who wrote each line now", who, "Ada;Not saved yet;Bo;Ada;");
@@ -372,7 +372,7 @@ void actions() {
     followed.upstream = "main@backup";
     check("and the next, to its own server", step_words(jj.push("origin", false, followed)), "jj git push --remote backup --bookmark exact:\"main\"");
     followed.branch.clear(), followed.upstream.clear();
-    check("with no bookmark", step_words(jj.push("origin", false, followed)).substr(61), "git push --remote origin --change @");
+    check("with no bookmark", step_words(jj.push("origin", false, followed)), "jj git push --remote origin --change @");
 
     // Views, and what is told from their words.
     for (const Vcs* v : {&git, &jj}) {
@@ -399,6 +399,6 @@ int main() {
     undoing();
     files();
     actions();
-    if (!failed) std::puts("jj: ok");
+    if (!failed) std::puts("jjread: ok");
     return failed != 0;
 }

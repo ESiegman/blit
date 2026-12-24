@@ -211,6 +211,7 @@ Quick lookup for the most common targets:
 | What a use of a name does (read, written, called), the next of a kind | src/editor/usekind.*; `LspFeature::use_go` in src/app/applsp.cpp |
 | A function's exits, lit | `Syntax::ask_exits` (src/syntax/syntax.cpp: the node types, as tables), src/app/appexits.cpp |
 | Git | src/editor/git.* (runs git, parses output), src/app/appgit.cpp, appgitmore.cpp, appcommands_git.cpp |
+| Jujutsu, in the same tab | src/editor/jj.* (reads what `jj` prints; its undo), run by git.cpp's worker; src/editor/vcs.* (`Vcs`: the words, rows and keys that differ, one class for each version control: what the Git tab and its views ask through) |
 | Whether blit's own configuration is committed and pushed | src/editor/configsync.* (in words), src/app/appconfigsync.cpp (looks, off the main thread) |
 | Presentation mode: the keys on show, messages held | src/app/appfocus.cpp (`keys_note`, `keys_private`, `message_hold`, `event_asked`), src/editor/keyshow.* (the line of keys) |
 | Pull requests, CI, issues | src/editor/forgeread.* (parsing), src/app/apppr.cpp, appci.cpp, appissues.cpp, appgitlab.cpp |

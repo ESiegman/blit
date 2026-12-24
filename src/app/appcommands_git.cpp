@@ -222,6 +222,7 @@ BLIT_COMMANDS(Git, 3000) {
     cmds.git_action("Jujutsu: Undo", "undo");
     cmds.git_action("Jujutsu: Redo", "redo");
     cmds.git_action("Jujutsu: Move the bookmark here", "movebookmark");
+    cmds.git_action("Jujutsu: Push the change as a new bookmark", "pushchange");
     cmds.git_action("Jujutsu: Push the bookmarks deleted here", "pushdeleted");
     struct ByChange {
         const char *title, *prompt, *action;

@@ -1679,6 +1679,7 @@ void GitPanel::git_panel_click(int row, int col, const SDL_MouseButtonEvent& b) 
             for (VcsKey& k : vcs().keys(asked(kActNone, {}), g.status)) acts.push_back({std::move(k.menu), k.action});
         } else if (vcs().own_keys() && r.kind == kRowAction && r.index == kActPush) {
             acts.push_back({vcs().label(kActPush, g.status, {}), kActPush});
+            if (!g.status.branch.empty()) acts.push_back({"Push the change as a new bookmark", kActPushChange});
             acts.push_back({"Push the bookmarks deleted here", kActPushDeleted});
         } else if (vcs().own_keys()) {
             return;
@@ -1866,7 +1867,7 @@ void GitPanel::git_command(std::string_view name, const std::string& arg) {
                  {"forcepush", kActForcePush}, {"stashall", kActStashAll},   {"stashkeep", kActStashKeep}, {"unstageall", kActUnstageAll},
                  {"morehistory", kActMoreHistory}, {"describe", kActDescribe}, {"new", kActNewChange},       {"edit", kActEdit},
                  {"squash", kActSquash},       {"abandon", kActAbandon},     {"undo", kActUndo},           {"redo", kActRedo},
-                 {"movebookmark", kActMoveBookmark}, {"pushdeleted", kActPushDeleted}};
+                 {"movebookmark", kActMoveBookmark}, {"pushchange", kActPushChange},  {"pushdeleted", kActPushDeleted}};
     if (name == "columns") return host_.view_toggle();
     if (name == "find") {  // History searched (nothing: all of it again)
         s_->log_find = arg;
