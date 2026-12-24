@@ -55,7 +55,7 @@ def test_npy_shapes(t):
         p = t.write(name + ".npy", npy(descr, shape, bytes(64)))
         got = run(t, "tablewait;frame;key:shift+g;frame;tabledump", p)
         t.check(name + ": said, no rows", got.startswith(name + ".npy") and " rows " not in got.split(" | ")[0], True)
-    for name, shape in (("none", (0,)), ("rows", (0, 5)), ("cols", (5, 0)), ("deep", (0, 3, 5)), ("inner", (3, 0, 5))):
+    for name, shape in (("none", (0,)), ("rows", (0, 5)), ("cols", (5, 0)), ("deep", (0, 480, 640)), ("inner", (3, 0, 5))):
         p = t.write(name + ".npy", npy("<f8", shape, b""))
         got = run(t, "tablewait;frame;key:shift+g;key:];frame;key:l;key:y;key:p;frame;tabledump", p)
         t.check(name + ": empty, still running", got.split(" ;; ")[-1].startswith(name + ".npy"), True)

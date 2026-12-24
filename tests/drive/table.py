@@ -281,6 +281,8 @@ def test_plot_changes(t):
     t.check("text columns: the plot before is gone, and why is said", [got.split(" ;; ")[0], got.split(" | ")[-1].split(" ;; ")[-1]], ["no plot", "Nothing to plot: no column of numbers after the first"])
     got = run(t, "tablewait;key:l;key:p;frame;tablewait;frame;key:f;text:> 1000;key:Return;tablewait;frame;tablewait;frame;key:j;key:k;frame;tabledump", p)
     t.check("no row left: nothing at the cursor", " (0 shown) " in got, True)
+    got = run(t, "tablewait;key:shift+4;key:p;frame;tablewait;frame;key:f;text:== none;key:Return;tablewait;frame;tablewait;frame;key:j;key:k;frame;tabledump", p)
+    t.check("nor of a text column's count", " (0 shown) " in got, True)
 
 
 def test_plot_more(t):
