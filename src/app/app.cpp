@@ -137,6 +137,7 @@
 #include "apprtos.hpp"
 #include "appstreamhealth.hpp"
 #include "appgitabsorb.hpp"
+#include "appnotehealth.hpp"
 #include "apprangediff.hpp"
 #include "apppio.hpp"
 #include "appbram.hpp"
@@ -3049,6 +3050,7 @@ Renderer::Result App::frame(FrameStats* st) {
     {
         const perf::Scope files_time(perf::kFiles);
         git().follow();  // and git, about the file in front
+        note_health().follow();  // (its tab come back to the front: the notes that have changed since are checked)
     }
     builds().build_follow();  // and what the working folder builds with
     config_sync().start();    // and whether blit's configuration is committed
@@ -3736,6 +3738,7 @@ void App::on_key(const SDL_KeyboardEvent& k) {
         if (hexdiffs().key(k)) return;     // a hex diff's: ]c, [c (apphexdiff.cpp)
         if (refactors().key(k)) return;    // a preview of changes: x, a, ] and [, Enter, Cmd+Enter (apprefactor.cpp)
         if (recovery().key(k)) return;     // recovered text looked over: y, n, Y, N, u, ] and [, Enter, c (apprecovery.cpp)
+        if (note_health().key(k)) return;  // the notes' problems: x, a, c, f, r, ] and [, Enter (appnotehealth.cpp)
         if (testing().golden().key(k)) return;  // the tests' changed expected files: y, n, Y, N, u, ] and [, Enter, r (apptestgolden.cpp)
         if (results_key(k)) return;  // a results tab's: ] and [, Enter, dd (appresults.cpp)
         if (assembly().isa_key(k)) return;  // an ISA tab's: ]s [s K t a d (appisa.cpp)
@@ -4125,6 +4128,7 @@ void App::on_mouse_down(const SDL_MouseButtonEvent& b) {
     if (pane_->doc->refactor && b.x * density_ >= pane_->text_x && refactors().click(off)) return;  // (a checkbox of a preview's)
     if (b.button == SDL_BUTTON_LEFT && b.x * density_ >= pane_->text_x && binary().click(off, b.clicks)) return;  // (a tab of the binary inspector's)
     if (b.x * density_ >= pane_->text_x && recovery().click(off)) return;  // (a button of the recovered text's)
+    if (b.button == SDL_BUTTON_LEFT && b.x * density_ >= pane_->text_x && note_health().click(off)) return;  // (a checkbox of the notes' problems')
     if (b.x * density_ >= pane_->text_x && testing().golden().click(off)) return;  // (a button of the changed expected files')
     if (!(mods & SDL_KMOD_SHIFT)) pane_->doc->ed.clear_carets();
     if (b.x * density_ < pane_->text_x) {  // on a line's number: the whole line

@@ -11,6 +11,7 @@ namespace blit {
 namespace {
 
 constexpr u32 kAround = 2;          // lines shown on each side of a change
+constexpr u32 kOfDeleted = 20;  // the lines shown of a file deleted, at most
 constexpr size_t kLongest = 2000;   // a line longer than this is shown cut
 
 std::vector<u64> starts_of(std::string_view text) {
@@ -159,6 +160,7 @@ RefactorPlan refactor_plan(const LspWorkspaceEdit& e, const std::string& title, 
             f.path = o.path, f.to = o.to, f.from = op;
             if (f.kind == PlanFile::kMove) moves.emplace_back(o.path, o.to);
             if (f.kind == PlanFile::kMake) made[o.path] = plan.files.size();
+            if (std::string why; f.kind == PlanFile::kDelete && (!read(o.path, &f.before, &why) || f.before.find('\0') != std::string::npos)) f.before = {};
             plan.files.push_back(std::move(f));
         }
         if (k == e.files.size()) break;
@@ -341,6 +343,13 @@ RefactorText refactor_lay(const RefactorPlan& plan, const std::string& keys, con
             any = true;
         }
         if (any && f.kind == PlanFile::kText) around(next, next + kAround);
+        // (What goes with a file deleted: its start.)
+        for (u32 l = 0; f.kind == PlanFile::kDelete && l < std::min(lines, kOfDeleted + 1); ++l) {
+            RefactorRow r;
+            r.file = static_cast<i32>(fi), r.line = l;
+            if (l < kOfDeleted) line(r, f.on ? 2 : 4, "      " + num(l) + " - ", text_of(l));
+            else line({}, 4, "      " + pad + "   \xE2\x8B\xAF " + number(lines - l, "more line", "more lines"));
+        }
     }
     if (!t.text.empty()) t.text.pop_back();
     return t;

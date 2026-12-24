@@ -36,17 +36,6 @@ constexpr u64 kLargest = 64u << 20;
 
 std::string shown(const std::string& path) { return note_file(path) ? path.substr(0, path.size() - 3) : path; }
 
-// A link to a file that is no note: with an extension (".cpp"; not the
-// ".2" of "Release 1.2", nor the "Smith" of "Dr. Smith").
-bool names_file(std::string_view target) {
-    const std::string_view name = path_base(target);
-    const size_t dot = name.rfind('.');
-    if (dot == std::string_view::npos || dot == 0 || note_file(name)) return false;
-    const std::string_view ext = name.substr(dot + 1);
-    const auto letter = [](char c) { return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z'); };
-    return !ext.empty() && ext.size() <= 5 && letter(ext[0]) && std::ranges::all_of(ext, [&](char c) { return letter(c) || (c >= '0' && c <= '9'); });
-}
-
 LspFileEdit file_edit(const std::string& path, std::string_view text, const std::vector<NoteLinkEdit>& edits) {
     LspFileEdit f;
     f.path = path;
@@ -100,9 +89,9 @@ NoteLinksFeature::NoteLinksFeature(NotesFeature& notes, BufferAccess& docs, Stat
                                    RefactorAccess& refactors, InputAccess& input, LayoutAccess& layout, PanelHost& panels, FrameAccess& frame)
     : notes_(notes), docs_(docs), status_(status), tasks_(tasks), code_(code), session_(session), refactors_(refactors), input_(input), layout_(layout), panels_(panels), frame_(frame) {
     for (std::unique_ptr<View>& v : views_) v = std::make_unique<View>();
-    notes_.on_changed = [this] { index_changed(); };
+    notes_.on_changed[this] = [this] { index_changed(); };
 }
-NoteLinksFeature::~NoteLinksFeature() { notes_.on_changed = {}; }
+NoteLinksFeature::~NoteLinksFeature() { notes_.on_changed.erase(this); }
 
 std::string NoteLinksFeature::note_of(const std::string& path) const { return note_file(path) ? notes_.inside(path) : std::string(); }
 
@@ -246,7 +235,7 @@ void NoteLinksFeature::go(const NoteLink& link, const std::string& in, bool peek
                 if (link.target[0] == '/') at.push_back(link.target);
                 for (const std::string& p : at)
                     if (fs_kind(p) == 1) return [this, link, peek, p] { go_file(p, link, peek); };
-                const bool file = names_file(link.target) || link.target[0] == '/';
+                const bool file = note_names_file(link.target) || link.target[0] == '/';
                 if (file && link.wiki)
                     if (const std::string p = notes_file_named(folder, path_base(link.target)); !p.empty()) return [this, link, peek, p] { go_file(p, link, peek); };
                 return [this, link, peek, file, beside] {
