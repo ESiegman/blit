@@ -107,6 +107,8 @@ const std::vector<Recipe>& recipes() {
         {"esptool", {{"uv", "esptool"}, {"pacman", "esptool"}, {"apt", "esptool"}, {"dnf", "esptool"}, {"apk", "esptool"}, {"brew", "esptool"}, {"port", "esptool"}}},
         {"esptool.py", {{"uv", "esptool"}, {"pacman", "esptool"}, {"apt", "esptool"}, {"dnf", "esptool"}, {"apk", "esptool"}, {"brew", "esptool"}, {"port", "esptool"}}},
         {"cppcheck", {{"pacman", "cppcheck"}, {"apt", "cppcheck"}, {"dnf", "cppcheck"}, {"zypper", "cppcheck"}, {"apk", "cppcheck"}, {"brew", "cppcheck"}, {"port", "cppcheck"}}},
+        {"clang-tidy", {{"pacman", "clang"}, {"apt", "clang-tidy"}, {"dnf", "clang-tools-extra"}, {"zypper", "clang-tools"}, {"apk", "clang-extra-tools"}, {"brew", "llvm"}, {"uv", "clang-tidy"}}},
+        {"semgrep", {{"uv", "semgrep"}, {"brew", "semgrep"}}},
         {"picotool", {{"apt", "picotool"}, {"zypper", "picotool"}, {"brew", "picotool"}}},
         {"openocd", {{"pacman", "openocd"}, {"apt", "openocd"}, {"dnf", "openocd"}, {"zypper", "openocd"}, {"apk", "openocd"}, {"brew", "open-ocd"}, {"port", "openocd"}}},
         {"probe-rs", {{"pacman", "probe-rs"}, {"brew", "probe-rs-tools"}}},
