@@ -213,6 +213,7 @@ src/editor/dap.*            the Debug Adapter Protocol: the debugger's process (
 src/app/appdebug.cpp        debugging: breakpoints, the session, the Debug tab, the stopped line
 src/editor/gpucode.*        GPU code from any vendor: the interface each one's adapter fills in (`GpuVendor`), and what they share: a listing's text, a kernel's resources
 src/editor/gpuamd.cpp, gpunvidia.cpp, gpumetal.cpp, gpuspirv.cpp  the adapters: AMD's ISA, CUDA's SASS and PTX, Metal's AIR, SPIR-V from five shading languages
+src/editor/gpuflow.*,       src/app/appkernelcheck.cpp  what a kernel's code says of its threads: where they part, barriers some never reach, the lines whose values are spilled; gpuamdflow.cpp and gpunvidiaflow.cpp say what each instruction does
 src/editor/isa.*,           src/app/appisa.cpp  AMD's assembly, remarks and samples read; the ISA tab: a file's or a program's GPU code, its kernels' resources, PC samples beside it
 src/editor/gpukit.*,        src/app/appgpukit.cpp  the GPU's smaller tools: instructions in words, ISA comparing, occupancy, the project's ROCm and GPUs, hipify shown first, the porting lint, sweeps
 src/editor/omniprobe.*,     src/app/appomniprobe.cpp  Omniprobe's memory analysis: accesses not coalesced, LDS bank conflicts, as problems and a report

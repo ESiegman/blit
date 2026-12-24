@@ -900,6 +900,7 @@ std::vector<Leaf> leader_tree() {
     cmd("dgo", "occupancy\xE2\x80\xA6", "Work out a kernel's occupancy\xE2\x80\xA6");
     cmd("dgs", "architectures", "Show the GPU architectures' figures");
     cmd("dgc", "ISA before / now", "Compare the ISA with its build before");
+    cmd("dgX", "barriers, spills, divergence", "Check the file's GPU kernels (divergence, barriers, spills)");
     cmd("dgk", "two kernels\xE2\x80\xA6", "Compare two kernels of the ISA\xE2\x80\xA6");
     cmd("dgR", "ROCm\xE2\x80\xA6", "Choose the project's ROCm\xE2\x80\xA6");
     cmd("dga", "build for\xE2\x80\xA6", "Choose the GPU architectures to build for\xE2\x80\xA6");

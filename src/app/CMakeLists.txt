@@ -170,6 +170,7 @@ add_executable(blit
   appir.cpp
   appirgraph.cpp
   appisa.cpp
+  appkernelcheck.cpp
   apptriton.cpp
   appissues.cpp
   appjson.cpp

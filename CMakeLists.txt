@@ -215,12 +215,16 @@ if(BLIT_DEV)
   target_include_directories(blit_exr_fixture SYSTEM PRIVATE third_party/openexr/external/OpenJPH/src/core/openjph)
   add_dependencies(blit blit_exr_fixture)
   # The ISA tab's readers (src/editor/isa.hpp), against llvm-objdump's, clang's and rocprofv3's outputs (tests/drive/isa.py).
-  add_executable(blit_isa_test tests/isa_test.cpp src/editor/isa.cpp src/editor/asm.cpp src/editor/gpuwaves.cpp src/editor/gpusample.cpp src/editor/gpukit.cpp src/editor/gpucode.cpp src/editor/gpuamd.cpp)
+  add_executable(blit_isa_test tests/isa_test.cpp src/editor/isa.cpp src/editor/asm.cpp src/editor/gpuwaves.cpp src/editor/gpusample.cpp src/editor/gpukit.cpp src/editor/gpucode.cpp src/editor/gpuamd.cpp src/editor/gpuamdflow.cpp src/editor/gpuflow.cpp)
   target_link_libraries(blit_isa_test PRIVATE blit_syntax blit_lsp)
   # GPU code from every vendor (src/editor/gpucode.hpp): its commands made, its compilers' and disassemblers' text read (tests/gpucode_test.cpp).
-  add_executable(blit_gpucode_test tests/gpucode_test.cpp src/editor/gpucode.cpp src/editor/gpuamd.cpp src/editor/gpumetal.cpp src/editor/gpunvidia.cpp src/editor/gpuspirv.cpp src/editor/gpukit.cpp src/editor/isa.cpp src/editor/asm.cpp src/editor/ir.cpp src/editor/ircompilers.cpp src/editor/irllvm.cpp)
+  add_executable(blit_gpucode_test tests/gpucode_test.cpp src/editor/gpucode.cpp src/editor/gpuamd.cpp src/editor/gpuamdflow.cpp src/editor/gpuflow.cpp src/editor/gpumetal.cpp src/editor/gpunvidia.cpp src/editor/gpunvidiaflow.cpp src/editor/gpuspirv.cpp src/editor/gpukit.cpp src/editor/isa.cpp src/editor/asm.cpp src/editor/ir.cpp src/editor/ircompilers.cpp src/editor/irllvm.cpp)
   target_link_libraries(blit_gpucode_test PRIVATE blit_syntax blit_lsp)
   add_test(NAME gpucode COMMAND blit_gpucode_test ${CMAKE_SOURCE_DIR}/tests/gpu/code)
+  # Threads that part, barriers some never reach and spills, found in that code (src/editor/gpuflow.hpp, tests/gpuflow_test.cpp).
+  add_executable(blit_gpuflow_test tests/gpuflow_test.cpp src/editor/gpucode.cpp src/editor/gpuamd.cpp src/editor/gpuamdflow.cpp src/editor/gpuflow.cpp src/editor/gpunvidia.cpp src/editor/gpunvidiaflow.cpp src/editor/gpukit.cpp src/editor/isa.cpp src/editor/asm.cpp)
+  target_link_libraries(blit_gpuflow_test PRIVATE blit_syntax blit_lsp)
+  add_test(NAME gpuflow COMMAND blit_gpuflow_test ${CMAKE_SOURCE_DIR}/tests/gpu/flow)
   add_executable(blit_trace_test tests/trace_test.cpp src/editor/traceindex.cpp src/editor/tracereaders.cpp src/editor/traceperfetto.cpp src/editor/traceview.cpp src/editor/sysview.cpp)
   target_link_libraries(blit_trace_test PRIVATE blit_lsp blit_core)
   # A CPU's function traces, uftrace's and magic-trace's (tests/tracecpu_test.cpp), for tests/drive/tracecpu.py.
@@ -1661,7 +1665,7 @@ if(BLIT_DEV)
   target_link_libraries(blit_hlsschedule_test PRIVATE blit_core blit_view blit_syntax)
   add_test(NAME hlsscheduleread COMMAND blit_hlsschedule_test ${CMAKE_SOURCE_DIR}/tests/hls/schedule)
   # Triton's cache, and its kernels' stages for AMD's and NVIDIA's GPUs from a Python line to its instructions (tests/triton_test.cpp).
-  add_executable(blit_triton_test tests/triton_test.cpp src/editor/triton.cpp src/editor/gpucode.cpp src/editor/gpuamd.cpp src/editor/gpunvidia.cpp src/editor/gpukit.cpp src/editor/isa.cpp src/editor/asm.cpp src/editor/ir.cpp src/editor/ircompilers.cpp src/editor/irllvm.cpp src/editor/irmlir.cpp)
+  add_executable(blit_triton_test tests/triton_test.cpp src/editor/triton.cpp src/editor/gpucode.cpp src/editor/gpuamd.cpp src/editor/gpuamdflow.cpp src/editor/gpuflow.cpp src/editor/gpunvidia.cpp src/editor/gpunvidiaflow.cpp src/editor/gpukit.cpp src/editor/isa.cpp src/editor/asm.cpp src/editor/ir.cpp src/editor/ircompilers.cpp src/editor/irllvm.cpp src/editor/irmlir.cpp)
   target_link_libraries(blit_triton_test PRIVATE blit_syntax blit_lsp)
   add_test(NAME triton COMMAND blit_triton_test ${CMAKE_SOURCE_DIR}/tests/gpu/triton)
   # Proton's profiles, in each form it writes them (tests/proton_test.cpp).
@@ -1669,7 +1673,7 @@ if(BLIT_DEV)
   target_link_libraries(blit_proton_test PRIVATE blit_core)
   add_test(NAME proton COMMAND blit_proton_test)
   # Arrays compared, kernel tuning sweeps, rocprofv3's CSV across ranks (tests/gpumore_test.cpp).
-  add_executable(blit_gpumore_test tests/gpumore_test.cpp src/editor/arraycmp.cpp src/editor/numformat.cpp src/editor/gpukit.cpp src/editor/gpucode.cpp src/editor/gpuamd.cpp src/editor/isa.cpp src/editor/asm.cpp src/editor/tracecsv.cpp src/editor/traceindex.cpp)
+  add_executable(blit_gpumore_test tests/gpumore_test.cpp src/editor/arraycmp.cpp src/editor/numformat.cpp src/editor/gpukit.cpp src/editor/gpucode.cpp src/editor/gpuamd.cpp src/editor/gpuamdflow.cpp src/editor/gpuflow.cpp src/editor/isa.cpp src/editor/asm.cpp src/editor/tracecsv.cpp src/editor/traceindex.cpp)
   target_link_libraries(blit_gpumore_test PRIVATE blit_syntax blit_core blit_lsp SDL3::SDL3)
   add_test(NAME gpumore COMMAND blit_gpumore_test)
   # A machine's CPUs, caches and NUMA nodes, and where a profile's threads ran (tests/topology_test.cpp).
@@ -2012,6 +2016,8 @@ if(BLIT_DEV)
   blit_drive_test(isa)
   # The same tab with NVIDIA's, SPIR-V's and Metal's code (gpunvidia.cpp, gpuspirv.cpp, gpumetal.cpp).
   blit_drive_test(gpucode_tab)
+  # What their kernels' code says of barriers, spills and threads that part (gpuflow.hpp).
+  blit_drive_test(kernelcheck)
   blit_drive_test(gpu)
   blit_drive_test(gpudap)
   blit_drive_test(trace)

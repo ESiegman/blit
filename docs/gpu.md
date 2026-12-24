@@ -253,6 +253,42 @@ blit.gpu.insns.s_sleep = "The spin-wait in our queue's back-off."
   shown, its stalls.
 - **]s** and **[s** the next and the previous hottest instruction, by PC
   samples.
+- **]w** and **[w** the next and the previous thing found in the kernels
+  ([below](#deadlocks-spills-and-threads-that-part)), said in full.
+
+### Deadlocks, spills and threads that part
+
+blit reads the code in an ISA tab (AMD's, and NVIDIA's SASS and PTX) and
+follows which registers differ between a kernel's threads. It marks three
+things there and after the source's lines, while the tab is open:
+
+- **A barrier that some threads never reach**, so that the others wait for
+  ever: one inside an `if` that depends on `threadIdx`, in a loop that some
+  threads leave earlier, or in a function that only some of them call. A
+  barrier that threads can end before, and two halves of a block that each
+  wait at a barrier of their own, are marked in words of their own.
+- **A line that needs more registers than the kernel has**, so that values
+  are kept in memory and read back: how many are wanted there and how many
+  there are, and at which lines the values were made. A mark is on those
+  lines too. (PTX has registers without end, so spills are in SASS only.)
+- **Where a warp's threads part** (AMD: a wave's lanes), in a quieter
+  colour: what the condition depends on, and how many instructions the warp
+  then takes one after the other. This is often as it should be, so it is
+  no warning after the line.
+
+"Check the file's GPU kernels (divergence, barriers, spills)" (`\dgX`)
+opens the tab if there is none and lists all of them in the Problems tab,
+the lines they depend on as notes under each. The list is made again each
+time you save the file. With the ISA tab of a program in front, it checks
+the program's kernels.
+
+A branch that all threads of a block take alike (on an argument, or on
+`blockIdx`) is not marked. What a value read from memory depends on is
+judged by its address alone, so two threads that read different places
+count as different even where your data makes them equal. AMD code
+compiled with `-O0` keeps its variables in memory, where they cannot be
+followed: blit says which kernels it did not check. Code of SPIR-V and
+Metal is not the GPU's own yet and is not checked.
 
 ### PC samples beside the instructions
 
@@ -520,7 +556,7 @@ find the first kernel whose result changes
 `\dg` in the command menu has these: `R` ROCm, `a` the architectures,
 `p` clangd's view, `g` the GPUs, and `o` the occupancy calculator, `s`
 the architectures' figures, `i` a program's code, `n` its other form,
-`c` and `k` the ISA compared, `H` hipify
+`c` and `k` the ISA compared, `X` its deadlocks, spills and divergence, `H` hipify
 shown first, `F` a [graphics capture](#graphics-captures), `L` the porting lint, `e` memory errors and races, `M` Omniprobe's memory accesses (`O`
 opens a report), `C` races between the CPU and the GPU (`W` with a
 checker you choose, `V` those found, `E` a report opened), `S` a sweep, `l` a value in each lane.

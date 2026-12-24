@@ -2,6 +2,7 @@
 // device-only compile of its own command, or a program's, out of its code
 // objects. What reads them is isa.cpp, what their instructions do gpukit.cpp.
 #include "gpucode.hpp"
+#include "gpuflow.hpp"
 #include "gpukit.hpp"
 #include "isa.hpp"
 
@@ -27,9 +28,10 @@ GpuListing amd_read(const GpuOutput& o) {
 
 GpuListing amd_program_read(const GpuOutput& o) {
     GpuListing l;
-    const size_t split = o.out.find("\n--- notes");
-    l.code = read_objdump(o.out.substr(0, split));
-    if (split != std::string_view::npos) l.res = read_amdgpu_metadata(o.out.substr(split));
+    const size_t split = o.out.find("\n--- notes"), places = o.out.find("\n--- places");
+    l.code = read_objdump(o.out.substr(0, std::min(split, places)));
+    if (split != std::string_view::npos) l.res = read_amdgpu_metadata(o.out.substr(split, places == std::string_view::npos ? places : places - split));
+    if (places != std::string_view::npos) add_symbolized(&l.code, o.out.substr(places + std::string_view("\n--- places\n").size() - 1));
     return l;
 }
 
@@ -57,6 +59,7 @@ BLIT_GPU(amd, 100, {
     .kinds = "VALU, SMEM, VMEM, LDS, MFMA, branches and waits each its own colour",
     .registers = {{"v", "s", "a"}, true, {".L"}},
     .occupancy = true,
+    .flow = &kAmdFlow,
 })
 
 }  // namespace blit
