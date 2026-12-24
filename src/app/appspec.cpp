@@ -19,6 +19,7 @@
 #include "engine.hpp"
 #include "fsio.hpp"
 #include "frame.hpp"
+#include "install.hpp"
 #include "look.hpp"
 #include "mainqueue.hpp"
 #include "process.hpp"
@@ -26,6 +27,7 @@
 #include "spec.hpp"
 #include "strutil.hpp"
 #include "syntax.hpp"
+#include "textbox.hpp"
 #include "viewtext.hpp"
 
 namespace blit {
@@ -183,13 +185,21 @@ void SpecFeature::check(bool choose) {
             const Data::Choice last = d_->chosen[r.file];
             for (const SpecChecker& c : spec_checkers())
                 if (r.language == c.language && found.contains(c.id) && (!r.checker || last.checker == c.id)) r.checker = &c;
-            if (!r.checker) return status_.notify(spec_missing(r.language, r.host), 1);
+            if (!r.checker) return missing(r.language, r.host);
             if (choose) return pick(r);
             r.ask.way = last.checker == r.checker->id ? last.way : r.checker->ways[0].id;
             r.ask.names = last.checker == r.checker->id ? last.names : std::vector<std::string>();
             pick_property(std::move(r));
         });
     });
+}
+
+// None there: what to get, with a button where blit can install one.
+void SpecFeature::missing(const std::string& language, const std::string& host) {
+    const std::string said = spec_missing(language, host);
+    for (const SpecChecker& c : spec_checkers())
+        if (language == c.language && install_known(c.id)) return status_.notify_act(said, 1, "Install", [this, id = std::string(c.id), host] { status_.install_offer(id, host); });
+    status_.notify(said, 1);
 }
 
 // Which checker, and what it is to do.
@@ -396,16 +406,21 @@ void SpecFeature::take(const Asked& a, SpecReport report, const std::string& why
         if (const SpecProperty& p = d.report->properties[i]; p.name == shown && p.trace >= 0) d.property = static_cast<int>(i);
     const SpecReport& r = *d.report;
     const bool bad = r.properties.empty() || std::ranges::any_of(r.properties, spec_failed);
-    if (r.properties.empty() && r.faults.empty()) status_.notify(r.checker + " did not check " + std::string(path_base(r.file)) + ": " + why, 1);
-    else if (bad && !r.properties.empty()) status_.notify(spec_headline(r), 1);
-    else status_.notify(spec_headline(r), r.properties.empty() ? 1 : 0);
-    // Its tab comes to the front where there is something to see in it; a
-    // text with errors stays there, at the first.
+    // It is shown at once to who is still at the specification or its report,
+    // and offered to who has gone on to something else. A text with errors
+    // is shown at the first of them.
+    const Doc* front = docs_.front_doc();
+    const bool here = front && ((d.tab && front->id == d.tab) || (!front->ed.path.empty() && (is_remote(front->ed.path) ? front->ed.path : full_path(front->ed.path)) == a.front));
+    const std::string said = r.properties.empty() && r.faults.empty() ? r.checker + " did not check " + std::string(path_base(r.file)) + ": " + why : spec_headline(r);
+    if (d.tab && panels_.tab_open(d.tab)) fill();
     if (r.properties.empty() && !r.faults.empty()) {
-        if (d.tab && panels_.tab_open(d.tab)) fill();
-        docs_.go_to(r.faults[0].path, r.faults[0].line, std::max(1u, r.faults[0].col));
-    } else {
+        const SpecPlace at{r.faults[0].path, r.faults[0].line, r.faults[0].col};
+        if (here) status_.notify(said, 1), go(at);
+        else status_.notify_act(said, 1, "Go to it", [this, at] { go(at); });
+    } else if (here) {
         show();
+    } else {
+        status_.notify_act(said, bad ? 1 : 0, "Show it", [this] { show(); });
     }
     if (d.drawn && panels_.tab_open(d.drawn) && d.property >= 0 && r.properties[static_cast<size_t>(d.property)].name == d.drawn_of) diagram();
 }
@@ -414,7 +429,10 @@ void SpecFeature::take(const Asked& a, SpecReport report, const std::string& why
 
 void SpecFeature::show() {
     if (!d_->report && !d_->busy) return status_.notify("No specification has been checked yet: \"Check the specification\" does");
-    panels_.view_open(&d_->tab, "Specification");
+    if (Doc* d = panels_.view_open(&d_->tab, "Specification"); d && d->id == d_->tab) {
+        d->style_bits[1] = kInkAdded << kCellInkShift;
+        d->style_bits[5] = kInkDiagnostic << kCellInkShift;
+    }
     fill(true);
 }
 
@@ -428,7 +446,8 @@ void SpecFeature::fill(bool front_line) {
         if (d.report->properties.empty() && d.report->faults.empty()) t.put(d.report->checker + ": " + d.why, 5), line(), line();
         spec_view(&t, &d.rows, *d.report, d.property, d.all);
         line();
-        t.put("Enter: the run of a property, the source of a step \xC2\xB7 d: as a diagram \xC2\xB7 a: every variable \xC2\xB7 r: check again \xC2\xB7 o: what the checker printed", 4), line();
+        t.put("Enter: a property's run, a step's source \xC2\xB7 d: the run as a diagram", 4), line();
+        t.put("a: every variable \xC2\xB7 r: check again \xC2\xB7 o: what the checker printed", 4), line();
     }
     // (The cursor on the property shown, as the tab opens.)
     i64 at = -1;

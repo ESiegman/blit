@@ -163,7 +163,7 @@ bool trace_read(std::string_view xml, SpecTrace* out) {
     *out = {};
     for (const XmlNode* s : states) {
         SpecState st;
-        std::map<std::string, std::vector<std::string>> about;
+        std::map<std::string, std::vector<std::string>> about, also;
         size_t variables = 0;  // (a check's own, which come first)
         for (const auto& k : s->kids) {
             std::string name = attribute(*k, "label");
@@ -172,8 +172,8 @@ bool trace_read(std::string_view xml, SpecTrace* out) {
                 const bool subset = k->attr("parentID").empty();
                 const std::vector<std::string> has = atoms(*k);
                 for (const std::string& a : has) {
-                    if (subset) about[a].push_back(name);
-                    else if (!in.values.contains(a)) st.atoms.push_back({a, {}});
+                    if (subset) also[a].push_back(name);
+                    else if (!in.values.contains(a)) st.atoms.push_back({a, {}, {}});
                 }
                 // (Which atoms there are is a part of the state where that varies, or
                 // where it is all there is to say of them.)
@@ -191,7 +191,7 @@ bool trace_read(std::string_view xml, SpecTrace* out) {
                     std::string row;
                     for (const std::string& a : t) row += (row.empty() ? "" : " \xE2\x86\x92 ") + in.shown(a);
                     v.parts.push_back({"", {SpecValue::kPlain, row, {}}});
-                    if (t.size() == 1) about[t[0]].push_back(var);
+                    if (t.size() == 1) also[t[0]].push_back(var);
                 }
                 st.vars.insert(st.vars.begin() + static_cast<std::ptrdiff_t>(variables++), {var, v.parts.size() == 1 ? v.parts[0].value : v});
             } else if (k->name == "field") {
@@ -224,6 +224,7 @@ bool trace_read(std::string_view xml, SpecTrace* out) {
         std::erase_if(st.atoms, [&](const SpecState::Atom& a) { return !had.insert(a.name).second; });
         for (SpecState::Atom& a : st.atoms) {
             for (const std::string& w : about[a.name]) a.about += (a.about.empty() ? "" : "\n") + w;
+            for (const std::string& w : also[a.name]) a.also += (a.also.empty() ? "" : ", ") + w;
             a.name = in.shown(a.name);
         }
         out->states.push_back(std::move(st));

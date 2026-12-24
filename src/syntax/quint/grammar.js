@@ -16,11 +16,11 @@ module.exports = grammar({
   word: $ => $.identifier,
   rules: {
     source_file: $ => repeat(choice($.module_definition, $._unit)),
-    module_definition: $ => seq('module', field('name', $._path), '{', repeat($._unit), '}'),
+    module_definition: $ => seq('module', field('name', $._path), field('body', '{'), repeat($._unit), '}'),
     _unit: $ => choice($.function_definition, $.type_definition, $.variable, $.assume, $.import, ';', $._item),
 
-    // What is defined, up to the next one.
-    function_definition: $ => prec.right(seq(optional($.qualifier), $.definer, field('name', $.identifier), optional($.parameters), optional($.annotation), '=', repeat($._item))),
+    // What is defined, up to the next one. (The body fields are what the outline looks for.)
+    function_definition: $ => prec.right(seq(optional($.qualifier), $.definer, field('name', $.identifier), optional($.parameters), optional($.annotation), field('body', '='), repeat($._item))),
     qualifier: _ => 'pure',
     definer: _ => choice('nondet', 'def', 'val', 'action', 'run', 'temporal', 'invariant', 'observation'),
     parameters: $ => list('(', choice(seq(field('name', $.identifier), optional(seq(':', $._type))), ','), ')'),

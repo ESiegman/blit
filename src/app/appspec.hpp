@@ -44,6 +44,7 @@ private:
     bool asked(Asked* a);
     void read(const Asked& a, std::function<void(Asked)> then);
     void look(const Asked& a);
+    void missing(const std::string& language, const std::string& host);
     void pick(const Asked& a);
     void pick_property(Asked a);
     void begin(const Asked& a);

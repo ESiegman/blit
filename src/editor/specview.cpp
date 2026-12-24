@@ -101,8 +101,8 @@ std::string atoms_source(const SpecState& s, const SpecState* before, const Spec
     for (const SpecState::Atom& a : s.atoms) {
         const std::string n = "a" + std::to_string(id.size());
         if (!id.emplace(a.name, n).second) continue;
-        out += "    " + n + "[" + say_quoted(a.name + (a.about.empty() ? "" : "\n" + a.about)) + "]\n";
-        const auto same = [&](const SpecState::Atom& o) { return o.name == a.name && o.about == a.about; };
+        out += "    " + n + "[" + say_quoted(a.name + (a.also.empty() ? "" : " (" + a.also + ")") + (a.about.empty() ? "" : "\n" + a.about)) + "]\n";
+        const auto same = [&](const SpecState::Atom& o) { return o.name == a.name && o.about == a.about && o.also == a.also; };
         if (before && std::ranges::none_of(before->atoms, same)) styles += "    style " + n + " stroke:" + c.accent + ",stroke-width:2.5px\n";
     }
     std::vector<SpecState::Link> links;  // (one arrow for all that goes from one thing to another)
@@ -154,7 +154,7 @@ std::string spec_headline(const SpecReport& r) {
 
 void spec_view(ViewText* t, std::vector<SpecRow>* rows, const SpecReport& r, int chosen, bool all) {
     const auto end = [&](SpecRow row = {}) { t->end(), rows->push_back(row); };
-    t->put(spec_headline(r), std::ranges::any_of(r.properties, spec_failed) || r.properties.empty() ? 5 : 3), end();
+    t->put(spec_headline(r), std::ranges::any_of(r.properties, spec_failed) || r.properties.empty() ? 5 : 1), end();
     t->put(r.checker + (r.way.empty() ? "" : ", " + r.way) + (r.counted.empty() ? "" : " \xC2\xB7 " + r.counted), 4), end();
     end();
     for (const BuildProblem& p : r.faults) {
@@ -163,15 +163,15 @@ void spec_view(ViewText* t, std::vector<SpecRow>* rows, const SpecReport& r, int
     if (!r.faults.empty()) end();
     if (r.properties.empty()) return;
 
-    size_t wide = 0;
-    for (const SpecProperty& p : r.properties) wide = std::max(wide, std::min<size_t>(cells(p.name), 48));
+    size_t wide = 0, kinds = 0;
+    for (const SpecProperty& p : r.properties) wide = std::max(wide, std::min<size_t>(cells(p.name), 48)), kinds = std::max(kinds, cells(kind_word(p.kind)));
     for (size_t i = 0; i < r.properties.size(); ++i) {
         const SpecProperty& p = r.properties[i];
         const bool bad = spec_failed(p), on = static_cast<int>(i) == chosen;
         t->put(on ? "\xE2\x96\xB8 " : "  ", 3);
-        t->put(bad ? "\xE2\x9C\x97 " : p.verdict == SpecProperty::kOpen ? "? " : "\xE2\x9C\x93 ", bad ? 5 : p.verdict == SpecProperty::kOpen ? 4 : 3);
+        t->put(bad ? "\xE2\x9C\x97 " : p.verdict == SpecProperty::kOpen ? "? " : "\xE2\x9C\x93 ", bad ? 5 : p.verdict == SpecProperty::kOpen ? 4 : 1);
         t->left(cut(p.name, 48), wide + 2);
-        t->left(kind_word(p.kind), 16, 4);
+        t->left(kind_word(p.kind), kinds + 2, 4);
         t->put(went(r, p), bad ? 5 : 0);
         if (const std::string at = place_text(r, p.at); !at.empty()) t->put("  " + at, 4);
         end({static_cast<int>(i), -1});

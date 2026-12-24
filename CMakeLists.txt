@@ -1454,6 +1454,8 @@ if(BLIT_DEV)
     blit_drive_test(hlsschedule)
     # Lines that lose precision: Herbgrind's report and Verrou's runs by a stand-in Valgrind, a bad result followed back, a machine with neither (appprecision.cpp).
     blit_drive_test(precisionlines)
+    # Specifications in Quint, TLA+ and Alloy: the bug of tests/specs found in each by a stand-in checker, its steps and diagram, a text's errors (appspec.cpp).
+    blit_drive_test(specs)
     # A memory map made, drawn, changed from its picture, written and linked for Arm and RISC-V; linker scripts read back in and linked the same (appmemmap.cpp).
     blit_drive_test(memmap)
     # JavaScript and TypeScript: a sample project's type error, failing test and breakpoint, by stand-ins and by the real tools.

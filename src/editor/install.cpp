@@ -93,6 +93,7 @@ const std::vector<Recipe>& recipes() {
         {"npm", {{"pacman", "nodejs npm"}, {"apt", "nodejs npm"}, {"dnf", "nodejs npm"}, {"zypper", "nodejs-default npm-default"}, {"apk", "nodejs npm"}, {"brew", "node"}}},
         {"tsc", {{"npm", "typescript"}, {"brew", "typescript"}, {"pacman", "typescript"}}},
         {"vtsls", {{"npm", "@vtsls/language-server"}, {"brew", "vtsls"}}},
+        {"quint", {{"npm", "@informalsystems/quint"}}},
         {"typescript-language-server", {{"npm", "typescript-language-server typescript@6"}}},
         {"js-debug", {{"release", "js-debug"}}, nullptr, "js-debug, Node's debugger"},
         {"neocmakelsp", {{"zypper", "neocmakelsp"}, {"apk", "neocmakelsp"}, {"brew", "neocmakelsp"}, {"port", "neocmakelsp"}}},

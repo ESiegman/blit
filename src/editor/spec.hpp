@@ -50,7 +50,9 @@ struct SpecState {
     // Things and how they are related, where the language is of those
     // (Alloy's atoms): drawn as a diagram of the state.
     struct Atom {
-        std::string name, about;  // (what it is besides: "a, Clerk")
+        std::string name;
+        std::string also;   // what else it is called: a check's variable, a set it is in ("b, Root")
+        std::string about;  // its values, a line each ("at = Take")
     };
     struct Link {
         std::string from, to, label;
@@ -174,7 +176,8 @@ std::string tlc_config_first(std::string_view module);
 
 // ---- what is shown (specview.cpp)
 
-// The report as a tab's text, and what each of its lines is of.
+// The report as a tab's text (viewtext.hpp's styles, and 1: as it should
+// be), and what each of its lines is of.
 struct SpecRow {
     int property = -1;
     int state = -1;  // of its trace

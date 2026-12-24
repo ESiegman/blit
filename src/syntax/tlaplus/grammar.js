@@ -31,12 +31,13 @@ module.exports = grammar({
   conflicts: $ => [[$.function_definition], [$.statement]],
   rules: {
     source_file: $ => repeat(choice($.module_definition, $.statement, $._item)),
-    module_definition: $ => seq($.rule, 'MODULE', field('name', $.identifier), $.rule, repeat(choice($.module_definition, $.statement, $.function_definition, $.pluscal, $.rule)), $.end),
+    module_definition: $ => seq($.rule, 'MODULE', field('name', $.identifier), field('body', $.rule), repeat(choice($.module_definition, $.statement, $.function_definition, $.pluscal, $.rule)), $.end),
     statement: $ => seq(alias($.unit, $.keyword), repeat($._item)),
     unit: _ => any(UNITS),
 
     // Name(a, b) == what it is, up to the next one (f[x \in S] == too).
-    function_definition: $ => seq(choice(seq(field('name', $.identifier), optional(choice($.parameters, $.brackets))), seq($.identifier, field('name', $.operator), $.identifier)), '==', repeat($._item)),
+    // (The body fields are what the outline looks for. `==` read as two `=` would go on with what is before: this is what is meant.)
+    function_definition: $ => prec.dynamic(10, seq(choice(seq(field('name', $.identifier), optional(choice($.parameters, $.brackets))), seq($.identifier, field('name', $.operator), $.identifier)), field('body', '=='), repeat($._item))),
     parameters: $ => seq('(', repeat($._item), ')'),
     let: $ => seq('LET', repeat1(choice($.keyword, alias($.function_definition, $.local_definition))), 'IN'),
 

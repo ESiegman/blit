@@ -125,7 +125,7 @@ int main(int argc, char** argv) {
         check("its tab", shown(r, 0, false), R"(Bank.tla: NeverBelowZero is broken by a run of 5 states
 TLC, check · 13 distinct states
 
-▸ ✗ NeverBelowZero  invariant       is broken by a run of 5 states  Bank.tla:41
+▸ ✗ NeverBelowZero  invariant  is broken by a run of 5 states  Bank.tla:41
 
 NeverBelowZero: a run that breaks it   (what changed; a: every variable)
 
@@ -153,7 +153,7 @@ NeverBelowZero: a run that breaks it   (what changed; a: every variable)
         check("and with every variable", shown(r, 0, true), R"(Bank.tla: NeverBelowZero is broken by a run of 5 states
 TLC, check · 13 distinct states
 
-▸ ✗ NeverBelowZero  invariant       is broken by a run of 5 states  Bank.tla:41
+▸ ✗ NeverBelowZero  invariant  is broken by a run of 5 states  Bank.tla:41
 
 NeverBelowZero: a run that breaks it   (every variable; a: only what changed)
 
@@ -215,8 +215,8 @@ NeverBelowZero: a run that breaks it   (every variable; a: only what changed)
         check("their tab", shown(t, 1, false), R"(bank.qnt: bothTest fails by a run of 5 states: Expect condition does not hold true
 Quint, test
 
-  ✓ oneClerkTest  test            passes  bank.qnt:40
-▸ ✗ bothTest      test            fails by a run of 5 states: Expect condition does not hold true  bank.qnt:41
+  ✓ oneClerkTest  test  passes  bank.qnt:40
+▸ ✗ bothTest      test  fails by a run of 5 states: Expect condition does not hold true  bank.qnt:41
 
 bothTest: a run that breaks it   (what changed; a: every variable)
 
@@ -250,8 +250,8 @@ bothTest: a run that breaks it   (what changed; a: every variable)
         check("its tab", shown(r, 0, false), R"(bank.als: TakenOnce is broken by a run of 5 states
 Alloy, check
 
-▸ ✗ TakenOnce                                 assertion       is broken by a run of 5 states  bank.als:31
-  ✓ run { eventually Clerk.at = Done } for 3  example         found one  bank.als:32
+▸ ✗ TakenOnce                                 assertion  is broken by a run of 5 states  bank.als:31
+  ✓ run { eventually Clerk.at = Done } for 3  example    found one  bank.als:32
 
 TakenOnce: a case against it   (what changed; a: every variable)
 
@@ -284,12 +284,12 @@ TakenOnce: a case against it   (what changed; a: every variable)
         check("their tab", shown(o, 2, false), R"(others.als: 4 of 6 do not come out as they should
 Alloy, check
 
-  ✗ c1                             assertion       is broken  others.als:9
-  ✗ Ok                             assertion       is broken: the command expects none  others.als:10
-▸ ✗ Off                            assertion       is broken  others.als:11
-  ✓ run { some A and no A } for 2  example         found none: the facts rule it out, or it needs larger sizes  others.als:12
-  ✓ show                           example         found one  others.als:13
-  ✗ few                            example         found one: the command expects none  others.als:15
+  ✗ c1                             assertion  is broken  others.als:9
+  ✗ Ok                             assertion  is broken: the command expects none  others.als:10
+▸ ✗ Off                            assertion  is broken  others.als:11
+  ✓ run { some A and no A } for 2  example    found none: the facts rule it out, or it needs larger sizes  others.als:12
+  ✓ show                           example    found one  others.als:13
+  ✗ few                            example    found one: the command expects none  others.als:15
 
 Off: a case against it
 
@@ -322,8 +322,8 @@ Off: a case against it
         check("a state drawn", p.diagrams.at(2).source, R"(flowchart LR
     a0["Money"]
     a1["Account"]
-    a2["Clerk0<br>at = Take<br>b"]
-    a3["Clerk1<br>at = Look<br>a"]
+    a2["Clerk0 (b)<br>at = Take"]
+    a3["Clerk1 (a)<br>at = Look"]
     a1 -->|"holds"| a0
     a2 -->|"seen"| a0
     style a2 stroke:#0000ff,stroke-width:2.5px
