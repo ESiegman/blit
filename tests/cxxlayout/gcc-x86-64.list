@@ -1,0 +1,488 @@
+
+gcc-x86-64.o: file format elf64-x86-64
+
+
+Disassembly of section .text:
+
+0000000000000000 <_ZN2ui3Dot4saveEv>:
+   0:	endbr64
+   4:	ret
+   5:	nop
+   6:	cs nopw 0x0(%rax,%rax,1)
+
+0000000000000010 <_ZN3net6Server5serveEPNS0_35_ZN3net6Server5serveERK4Waiti.FrameE.actor>:
+  10:	endbr64
+  14:	push   %rbx
+  15:	movzwl 0x2c(%rdi),%eax
+  19:	test   $0x1,%al
+  1b:	je     50 <_ZN3net6Server5serveEPNS0_35_ZN3net6Server5serveERK4Waiti.FrameE.actor+0x40>
+  1d:	cmp    $0x9,%ax
+  21:	ja     27 <_ZN3net6Server5serveEPNS0_35_ZN3net6Server5serveERK4Waiti.FrameE.actor+0x17>
+  27:	mov    $0x2aa,%edx
+  2c:	bt     %rax,%rdx
+  30:	jae    13c <_ZN3net6Server5serveEPNS0_35_ZN3net6Server5serveERK4Waiti.FrameE.actor+0x12c>
+  36:	endbr64
+  3a:	subw   $0x1,0x2e(%rdi)
+  3f:	jne    47 <_ZN3net6Server5serveEPNS0_35_ZN3net6Server5serveERK4Waiti.FrameE.actor+0x37>
+  41:	cmpb   $0x0,0x30(%rdi)
+  45:	jne    70 <_ZN3net6Server5serveEPNS0_35_ZN3net6Server5serveERK4Waiti.FrameE.actor+0x60>
+  47:	pop    %rbx
+  48:	ret
+  49:	nopl   0x0(%rax)
+  50:	cmp    $0x8,%ax
+  54:	ja     5a <_ZN3net6Server5serveEPNS0_35_ZN3net6Server5serveERK4Waiti.FrameE.actor+0x4a>
+  5a:	lea    0x0(%rip),%rdx        # 61 <_ZN3net6Server5serveEPNS0_35_ZN3net6Server5serveERK4Waiti.FrameE.actor+0x51>
+  61:	mov    %rdi,%rbx
+  64:	movslq (%rdx,%rax,4),%rax
+  68:	add    %rdx,%rax
+  6b:	notrack jmp *%rax
+  6e:	xchg   %ax,%ax
+  70:	mov    $0x98,%esi
+  75:	pop    %rbx
+  76:	jmp    7b <_ZN3net6Server5serveEPNS0_35_ZN3net6Server5serveERK4Waiti.FrameE.actor+0x6b>
+  7b:	nopl   0x0(%rax,%rax,1)
+  80:	endbr64
+  84:	mov    0x78(%rdi),%eax
+  87:	add    $0x1,%eax
+  8a:	mov    %eax,0x78(%rbx)
+  8d:	cmp    %eax,0x28(%rbx)
+  90:	jg     103 <_ZN3net6Server5serveEPNS0_35_ZN3net6Server5serveERK4Waiti.FrameE.actor+0xf3>
+  92:	mov    0x20(%rbx),%rdi
+  96:	call   9b <_ZN3net6Server5serveEPNS0_35_ZN3net6Server5serveERK4Waiti.FrameE.actor+0x8b>
+  9b:	mov    $0x8,%edx
+  a0:	movq   $0x0,(%rbx)
+  a7:	mov    %dx,0x2c(%rbx)
+  ab:	pop    %rbx
+  ac:	ret
+  ad:	nopl   (%rax)
+  b0:	endbr64
+  b4:	mov    0x88(%rdi),%rdx
+  bb:	movslq 0x78(%rdi),%rax
+  bf:	mov    $0x6,%ecx
+  c4:	mov    %rdx,0x80(%rdi)
+  cb:	movsbl 0x33(%rdi,%rax,1),%eax
+  d0:	mov    %cx,0x2c(%rdi)
+  d4:	add    %edx,%eax
+  d6:	mov    %eax,0x10(%rdi)
+  d9:	pop    %rbx
+  da:	ret
+  db:	nopl   0x0(%rax,%rax,1)
+  e0:	endbr64
+  e4:	mov    0x28(%rdi),%eax
+  e7:	movb   $0x1,0x31(%rdi)
+  eb:	lea    0x74(%rdi),%rdi
+  ef:	lea    (%rax,%rax,2),%eax
+  f2:	mov    %eax,(%rdi)
+  f4:	call   f9 <_ZN3net6Server5serveEPNS0_35_ZN3net6Server5serveERK4Waiti.FrameE.actor+0xe9>
+  f9:	xor    %eax,%eax
+  fb:	mov    %eax,0x78(%rbx)
+  fe:	cmp    %eax,0x28(%rbx)
+ 101:	jle    92 <_ZN3net6Server5serveEPNS0_35_ZN3net6Server5serveERK4Waiti.FrameE.actor+0x82>
+ 103:	lea    0x33(%rbx),%rdi
+ 107:	call   10c <_ZN3net6Server5serveEPNS0_35_ZN3net6Server5serveERK4Waiti.FrameE.actor+0xfc>
+ 10c:	movslq 0x78(%rbx),%rax
+ 110:	mov    $0x4,%esi
+ 115:	mov    %si,0x2c(%rbx)
+ 119:	mov    %rax,0x88(%rbx)
+ 120:	pop    %rbx
+ 121:	ret
+ 122:	nopw   0x0(%rax,%rax,1)
+ 128:	addw   $0x1,0x2e(%rdi)
+ 12d:	movb   $0x0,0x31(%rdi)
+ 131:	mov    $0x2,%edi
+ 136:	mov    %di,0x2c(%rbx)
+ 13a:	pop    %rbx
+ 13b:	ret
+ 13c:	jmp    141 <_ZN3net6Server5serveEPNS0_35_ZN3net6Server5serveERK4Waiti.FrameE.actor+0x131>
+ 141:	endbr64
+ 145:	jmp    14a <_ZN3net6Server5serveEPNS0_35_ZN3net6Server5serveERK4Waiti.FrameE.actor+0x13a>
+ 14a:	nopw   0x0(%rax,%rax,1)
+
+0000000000000150 <_ZN3net6Server5serveEPNS0_35_ZN3net6Server5serveERK4Waiti.FrameE.destroy>:
+ 150:	endbr64
+ 154:	orw    $0x1,0x2c(%rdi)
+ 159:	jmp    10 <_ZN3net6Server5serveEPNS0_35_ZN3net6Server5serveERK4Waiti.FrameE.actor>
+ 15e:	xchg   %ax,%ax
+
+0000000000000160 <_Z4onceP14_Z4oncei.Frame.actor>:
+ 160:	endbr64
+ 164:	push   %rbx
+ 165:	movzwl 0x18(%rdi),%eax
+ 169:	test   $0x1,%al
+ 16b:	je     190 <_Z4onceP14_Z4oncei.Frame.actor+0x30>
+ 16d:	cmp    $0x7,%ax
+ 171:	ja     237 <_Z4onceP14_Z4oncei.Frame.actor+0xd7>
+ 177:	endbr64
+ 17b:	subw   $0x1,0x1a(%rdi)
+ 180:	jne    188 <_Z4onceP14_Z4oncei.Frame.actor+0x28>
+ 182:	cmpb   $0x0,0x1c(%rdi)
+ 186:	jne    1d8 <_Z4onceP14_Z4oncei.Frame.actor+0x78>
+ 188:	pop    %rbx
+ 189:	ret
+ 18a:	nopw   0x0(%rax,%rax,1)
+ 190:	mov    %rdi,%rbx
+ 193:	cmp    $0x4,%ax
+ 197:	je     1e8 <_Z4onceP14_Z4oncei.Frame.actor+0x88>
+ 199:	ja     228 <_Z4onceP14_Z4oncei.Frame.actor+0xc8>
+ 19f:	test   %ax,%ax
+ 1a2:	je     210 <_Z4onceP14_Z4oncei.Frame.actor+0xb0>
+ 1a4:	endbr64
+ 1a8:	movb   $0x1,0x1d(%rdi)
+ 1ac:	pxor   %xmm0,%xmm0
+ 1b0:	lea    0x20(%rdi),%rdi
+ 1b4:	cvtsi2sdl -0xc(%rdi),%xmm0
+ 1b9:	movsd  %xmm0,(%rdi)
+ 1bd:	call   1c2 <_Z4onceP14_Z4oncei.Frame.actor+0x62>
+ 1c2:	movslq 0x14(%rbx),%rax
+ 1c6:	mov    $0x4,%ecx
+ 1cb:	mov    %cx,0x18(%rbx)
+ 1cf:	mov    %rax,0x28(%rbx)
+ 1d3:	pop    %rbx
+ 1d4:	ret
+ 1d5:	nopl   (%rax)
+ 1d8:	mov    $0x38,%esi
+ 1dd:	pop    %rbx
+ 1de:	jmp    1e3 <_Z4onceP14_Z4oncei.Frame.actor+0x83>
+ 1e3:	nopl   0x0(%rax,%rax,1)
+ 1e8:	endbr64
+ 1ec:	lea    0x20(%rdi),%rdi
+ 1f0:	call   1f5 <_Z4onceP14_Z4oncei.Frame.actor+0x95>
+ 1f5:	mov    $0x6,%edx
+ 1fa:	movq   $0x0,(%rbx)
+ 201:	mov    %dx,0x18(%rbx)
+ 205:	pop    %rbx
+ 206:	ret
+ 207:	nopw   0x0(%rax,%rax,1)
+ 210:	mov    $0x2,%esi
+ 215:	addw   $0x1,0x1a(%rdi)
+ 21a:	movb   $0x0,0x1d(%rdi)
+ 21e:	mov    %si,0x18(%rdi)
+ 222:	pop    %rbx
+ 223:	ret
+ 224:	nopl   0x0(%rax)
+ 228:	cmp    $0x6,%ax
+ 22c:	je     177 <_Z4onceP14_Z4oncei.Frame.actor+0x17>
+ 232:	jmp    237 <_Z4onceP14_Z4oncei.Frame.actor+0xd7>
+ 237:	jmp    23c <_Z4onceP14_Z4oncei.Frame.actor+0xdc>
+ 23c:	endbr64
+ 240:	jmp    245 <_Z4onceP14_Z4oncei.Frame.actor+0xe5>
+ 245:	data16 cs nopw 0x0(%rax,%rax,1)
+
+0000000000000250 <_Z4onceP14_Z4oncei.Frame.destroy>:
+ 250:	endbr64
+ 254:	orw    $0x1,0x18(%rdi)
+ 259:	jmp    160 <_Z4onceP14_Z4oncei.Frame.actor>
+ 25e:	xchg   %ax,%ax
+
+0000000000000260 <_ZTv0_n24_N2ui3Dot4saveEv>:
+ 260:	endbr64
+ 264:	ret
+ 265:	data16 cs nopw 0x0(%rax,%rax,1)
+
+0000000000000270 <_Z7servingRK4Wait>:
+ 270:	endbr64
+ 274:	push   %rbx
+ 275:	mov    %rdi,%rbx
+ 278:	mov    $0x98,%edi
+ 27d:	sub    $0x10,%rsp
+ 281:	call   286 <_Z7servingRK4Wait+0x16>
+ 286:	lea    -0x13d(%rip),%rdx        # 150 <_ZN3net6Server5serveEPNS0_35_ZN3net6Server5serveERK4Waiti.FrameE.destroy>
+ 28d:	movq   0x0(%rip),%xmm0        # 295 <_Z7servingRK4Wait+0x25>
+ 295:	movabs $0x1000200000002,%rcx
+ 29f:	movq   %rdx,%xmm1
+ 2a4:	lea    0xc(%rsp),%rdx
+ 2a9:	mov    %rbx,0x20(%rax)
+ 2ad:	mov    %rdx,0x18(%rax)
+ 2b1:	punpcklqdq %xmm1,%xmm0
+ 2b5:	mov    $0x1,%edx
+ 2ba:	movl   $0x0,0x10(%rax)
+ 2c1:	mov    %rcx,0x28(%rax)
+ 2c5:	mov    %dx,0x30(%rax)
+ 2c9:	movups %xmm0,(%rax)
+ 2cc:	add    $0x10,%rsp
+ 2d0:	pop    %rbx
+ 2d1:	ret
+ 2d2:	nopl   (%rax)
+ 2d5:	data16 cs nopw 0x0(%rax,%rax,1)
+
+00000000000002e0 <_Z4oncei>:
+ 2e0:	endbr64
+ 2e4:	push   %rbx
+ 2e5:	mov    %edi,%ebx
+ 2e7:	mov    $0x38,%edi
+ 2ec:	call   2f1 <_Z4oncei+0x11>
+ 2f1:	lea    -0xa8(%rip),%rdx        # 250 <_Z4onceP14_Z4oncei.Frame.destroy>
+ 2f8:	movq   0x0(%rip),%xmm0        # 300 <_Z4oncei+0x20>
+ 300:	movq   %rdx,%xmm1
+ 305:	mov    $0x1,%edx
+ 30a:	mov    %ebx,0x14(%rax)
+ 30d:	punpcklqdq %xmm1,%xmm0
+ 311:	mov    %ebx,0x10(%rax)
+ 314:	mov    %dx,0x1c(%rax)
+ 318:	movl   $0x10002,0x18(%rax)
+ 31f:	movups %xmm0,(%rax)
+ 322:	pop    %rbx
+ 323:	ret
+ 324:	nop
+ 325:	data16 cs nopw 0x0(%rax,%rax,1)
+
+0000000000000330 <_Z5plaini>:
+ 330:	endbr64
+ 334:	lea    (%rdi,%rdi,2),%eax
+ 337:	ret
+ 338:	nopl   0x0(%rax,%rax,1)
+
+0000000000000340 <_Z6lockedi>:
+ 340:	endbr64
+ 344:	push   %rbx
+ 345:	mov    %edi,%ebx
+ 347:	sub    $0x10,%rsp
+ 34b:	lea    0xf(%rsp),%rdi
+ 350:	call   355 <_Z6lockedi+0x15>
+ 355:	mov    %ebx,%edi
+ 357:	call   35c <_Z6lockedi+0x1c>
+ 35c:	lea    0xf(%rsp),%rdi
+ 361:	mov    %eax,%ebx
+ 363:	call   368 <_Z6lockedi+0x28>
+ 368:	add    $0x10,%rsp
+ 36c:	mov    %ebx,%eax
+ 36e:	pop    %rbx
+ 36f:	ret
+ 370:	endbr64
+ 374:	mov    %rax,%rbx
+ 377:	jmp    37c <_Z6lockedi+0x3c>
+ 37c:	nopl   0x0(%rax)
+
+0000000000000380 <_Z6caughti>:
+ 380:	endbr64
+ 384:	push   %rbx
+ 385:	mov    %edi,%ebx
+ 387:	sub    $0x20,%rsp
+ 38b:	lea    0x1f(%rsp),%rdi
+ 390:	call   395 <_Z6caughti+0x15>
+ 395:	mov    %ebx,%edi
+ 397:	call   39c <_Z6caughti+0x1c>
+ 39c:	lea    0x1f(%rsp),%rdi
+ 3a1:	mov    %eax,%ebx
+ 3a3:	call   3a8 <_Z6caughti+0x28>
+ 3a8:	add    $0x20,%rsp
+ 3ac:	mov    %ebx,%eax
+ 3ae:	pop    %rbx
+ 3af:	ret
+ 3b0:	endbr64
+ 3b4:	mov    %rax,%rdi
+ 3b7:	mov    %rdx,%rax
+ 3ba:	jmp    3bf <_Z6caughti+0x3f>
+ 3bf:	endbr64
+ 3c3:	mov    %rax,%rbx
+ 3c6:	jmp    3cb <_Z6caughti+0x4b>
+ 3cb:	nopl   0x0(%rax,%rax,1)
+
+00000000000003d0 <_Z5checki>:
+ 3d0:	endbr64
+ 3d4:	test   %edi,%edi
+ 3d6:	js     3dc <_Z5checki+0xc>
+ 3dc:	ret
+ 3dd:	nopl   (%rax)
+
+00000000000003e0 <_Z5quieti>:
+ 3e0:	endbr64
+ 3e4:	sub    $0x8,%rsp
+ 3e8:	call   3ed <_Z5quieti+0xd>
+ 3ed:	add    $0x8,%rsp
+ 3f1:	add    $0x1,%eax
+ 3f4:	ret
+
+Disassembly of section .text._ZNK2ui5Shape4nameEv:
+
+0000000000000000 <_ZNK2ui5Shape4nameEv>:
+   0:	endbr64
+   4:	lea    0x0(%rip),%rax        # b <_ZNK2ui5Shape4nameEv+0xb>
+   b:	ret
+
+Disassembly of section .text._ZNK2ui3Dot4areaEv:
+
+0000000000000000 <_ZNK2ui3Dot4areaEv>:
+   0:	endbr64
+   4:	pxor   %xmm0,%xmm0
+   8:	ret
+   9:	nopl   0x0(%rax)
+
+0000000000000010 <_ZThn16_NK2ui3Dot4areaEv>:
+  10:	endbr64
+  14:	pxor   %xmm0,%xmm0
+  18:	ret
+
+Disassembly of section .text.unlikely:
+
+0000000000000000 <_ZN3net6Server5serveEPNS0_35_ZN3net6Server5serveERK4Waiti.FrameE.actor.cold>:
+   0:	ud2
+   2:	mov    %rax,%rdi
+   5:	call   a <_ZN3net6Server5serveEPNS0_35_ZN3net6Server5serveERK4Waiti.FrameE.actor.cold+0xa>
+   a:	cmpb   $0x0,0x31(%rbx)
+   e:	jne    15 <_ZN3net6Server5serveEPNS0_35_ZN3net6Server5serveERK4Waiti.FrameE.actor.cold+0x15>
+  10:	call   15 <_ZN3net6Server5serveEPNS0_35_ZN3net6Server5serveERK4Waiti.FrameE.actor.cold+0x15>
+  15:	xor    %eax,%eax
+  17:	movw   $0x0,0x2c(%rbx)
+  1d:	mov    %rax,(%rbx)
+  20:	call   25 <_ZN3net6Server5serveEPNS0_35_ZN3net6Server5serveERK4Waiti.FrameE.actor.cold+0x25>
+  25:	jmp    2a <_ZN3net6Server5serveEPNS0_35_ZN3net6Server5serveERK4Waiti.FrameE.actor.cold+0x2a>
+  2a:	endbr64
+  2e:	mov    %rax,%rbx
+  31:	call   36 <_ZN3net6Server5serveEPNS0_35_ZN3net6Server5serveERK4Waiti.FrameE.actor.cold+0x36>
+  36:	mov    %rbx,%rdi
+  39:	call   3e <_Z4onceP14_Z4oncei.Frame.actor.cold>
+
+000000000000003e <_Z4onceP14_Z4oncei.Frame.actor.cold>:
+  3e:	ud2
+  40:	mov    %rax,%rdi
+  43:	call   48 <_Z4onceP14_Z4oncei.Frame.actor.cold+0xa>
+  48:	cmpb   $0x0,0x1d(%rbx)
+  4c:	jne    53 <_Z4onceP14_Z4oncei.Frame.actor.cold+0x15>
+  4e:	call   53 <_Z4onceP14_Z4oncei.Frame.actor.cold+0x15>
+  53:	xor    %eax,%eax
+  55:	movw   $0x0,0x18(%rbx)
+  5b:	mov    %rax,(%rbx)
+  5e:	call   63 <_Z4onceP14_Z4oncei.Frame.actor.cold+0x25>
+  63:	jmp    68 <_Z4onceP14_Z4oncei.Frame.actor.cold+0x2a>
+  68:	endbr64
+  6c:	mov    %rax,%rbx
+  6f:	call   74 <_Z4onceP14_Z4oncei.Frame.actor.cold+0x36>
+  74:	mov    %rbx,%rdi
+  77:	call   7c <_Z6lockedi.cold>
+
+000000000000007c <_Z6lockedi.cold>:
+  7c:	lea    0xf(%rsp),%rdi
+  81:	call   86 <_Z6lockedi.cold+0xa>
+  86:	mov    %rbx,%rdi
+  89:	call   8e <_Z6caughti.cold>
+
+000000000000008e <_Z6caughti.cold>:
+  8e:	lea    0x1f(%rsp),%rdi
+  93:	mov    %rdx,0x8(%rsp)
+  98:	call   9d <_Z6caughti.cold+0xf>
+  9d:	mov    0x8(%rsp),%rax
+  a2:	mov    %rbx,%rdi
+  a5:	sub    $0x1,%rax
+  a9:	jne    cb <_Z6caughti.cold+0x3d>
+  ab:	call   b0 <_Z6caughti.cold+0x22>
+  b0:	lea    0x0(%rip),%rdi        # b7 <_Z6caughti.cold+0x29>
+  b7:	mov    %rax,%rbx
+  ba:	call   bf <_Z6caughti.cold+0x31>
+  bf:	mov    (%rbx),%ebx
+  c1:	call   c6 <_Z6caughti.cold+0x38>
+  c6:	jmp    cb <_Z6caughti.cold+0x3d>
+  cb:	call   d0 <_Z6caughti.cold+0x42>
+  d0:	lea    0x0(%rip),%rdi        # d7 <_Z6caughti.cold+0x49>
+  d7:	call   dc <_Z6caughti.cold+0x4e>
+  dc:	call   e1 <_Z6caughti.cold+0x53>
+  e1:	endbr64
+  e5:	mov    %rax,%rbx
+  e8:	call   ed <_Z6caughti.cold+0x5f>
+  ed:	mov    %rbx,%rdi
+  f0:	call   f5 <_Z5checki.cold>
+
+00000000000000f5 <_Z5checki.cold>:
+  f5:	sub    $0x18,%rsp
+  f9:	mov    %edi,0xc(%rsp)
+  fd:	mov    $0x4,%edi
+ 102:	call   107 <_Z5checki.cold+0x12>
+ 107:	mov    0xc(%rsp),%edx
+ 10b:	lea    0x0(%rip),%rsi        # 112 <_Z5checki.cold+0x1d>
+ 112:	mov    %rax,%rdi
+ 115:	mov    %edx,(%rax)
+ 117:	xor    %edx,%edx
+ 119:	call   11e <_Z5checki.cold+0x29>
+
+Disassembly of section .text._ZN2ui3DotD1Ev:
+
+0000000000000000 <_ZN2ui3DotD1Ev>:
+   0:	endbr64
+   4:	lea    0x0(%rip),%rax        # b <_ZN2ui3DotD1Ev+0xb>
+   b:	add    $0x10,%rdi
+   f:	mov    %rax,-0x10(%rdi)
+  13:	add    $0x78,%rax
+  17:	mov    %rax,0x10(%rdi)
+  1b:	sub    $0x40,%rax
+  1f:	mov    %rax,(%rdi)
+  22:	jmp    27 <_ZN2ui3DotD1Ev+0x27>
+  27:	nopw   0x0(%rax,%rax,1)
+
+0000000000000030 <_ZTv0_n32_N2ui3DotD1Ev>:
+  30:	endbr64
+  34:	mov    (%rdi),%rax
+  37:	add    -0x20(%rax),%rdi
+  3b:	lea    0x0(%rip),%rax        # 42 <_ZTv0_n32_N2ui3DotD1Ev+0x12>
+  42:	mov    %rax,(%rdi)
+  45:	add    $0x78,%rax
+  49:	add    $0x10,%rdi
+  4d:	mov    %rax,0x10(%rdi)
+  51:	sub    $0x40,%rax
+  55:	mov    %rax,(%rdi)
+  58:	jmp    5d <_ZTv0_n32_N2ui3DotD1Ev+0x2d>
+  5d:	nopl   (%rax)
+
+0000000000000060 <_ZThn16_N2ui3DotD1Ev>:
+  60:	endbr64
+  64:	lea    0x0(%rip),%rax        # 6b <_ZThn16_N2ui3DotD1Ev+0xb>
+  6b:	mov    %rax,-0x10(%rdi)
+  6f:	add    $0x78,%rax
+  73:	mov    %rax,0x10(%rdi)
+  77:	sub    $0x40,%rax
+  7b:	mov    %rax,(%rdi)
+  7e:	jmp    83 <_ZThn16_N2ui3DotD0Ev+0x3>
+
+Disassembly of section .text._ZN2ui3DotD0Ev:
+
+0000000000000000 <_ZN2ui3DotD0Ev>:
+   0:	endbr64
+   4:	lea    0x0(%rip),%rax        # b <_ZN2ui3DotD0Ev+0xb>
+   b:	push   %rbx
+   c:	mov    %rdi,%rbx
+   f:	lea    0x10(%rdi),%rdi
+  13:	mov    %rax,-0x10(%rdi)
+  17:	add    $0x78,%rax
+  1b:	mov    %rax,0x10(%rdi)
+  1f:	sub    $0x40,%rax
+  23:	mov    %rax,(%rdi)
+  26:	call   2b <_ZN2ui3DotD0Ev+0x2b>
+  2b:	mov    %rbx,%rdi
+  2e:	mov    $0x30,%esi
+  33:	pop    %rbx
+  34:	jmp    39 <_ZN2ui3DotD0Ev+0x39>
+  39:	nopl   0x0(%rax)
+
+0000000000000040 <_ZTv0_n32_N2ui3DotD0Ev>:
+  40:	endbr64
+  44:	push   %rbx
+  45:	mov    (%rdi),%rax
+  48:	mov    -0x20(%rax),%rbx
+  4c:	lea    0x0(%rip),%rax        # 53 <_ZTv0_n32_N2ui3DotD0Ev+0x13>
+  53:	add    %rdi,%rbx
+  56:	mov    %rax,(%rbx)
+  59:	add    $0x78,%rax
+  5d:	lea    0x10(%rbx),%rdi
+  61:	mov    %rax,0x20(%rbx)
+  65:	sub    $0x40,%rax
+  69:	mov    %rax,0x10(%rbx)
+  6d:	call   72 <_ZTv0_n32_N2ui3DotD0Ev+0x32>
+  72:	mov    %rbx,%rdi
+  75:	mov    $0x30,%esi
+  7a:	pop    %rbx
+  7b:	jmp    80 <_ZThn16_N2ui3DotD0Ev>
+
+0000000000000080 <_ZThn16_N2ui3DotD0Ev>:
+  80:	endbr64
+  84:	lea    0x0(%rip),%rax        # 8b <_ZThn16_N2ui3DotD0Ev+0xb>
+  8b:	push   %rbx
+  8c:	lea    -0x10(%rdi),%rbx
+  90:	mov    %rax,-0x10(%rdi)
+  94:	add    $0x78,%rax
+  98:	mov    %rax,0x10(%rdi)
+  9c:	sub    $0x40,%rax
+  a0:	mov    %rax,(%rdi)
+  a3:	call   a8 <_ZThn16_N2ui3DotD0Ev+0x28>
+  a8:	mov    %rbx,%rdi
+  ab:	mov    $0x30,%esi
+  b0:	pop    %rbx
+  b1:	jmp    b6 <_Z6caughti.cold+0x28>

@@ -111,6 +111,7 @@ DOMAINS = {
     # binarchive, binimage) and looked into, a tab for each question.
     "binary": """binfile binelf binmacho binarchive binimage bininspect bintabs binhex binsymbols binsizes bincode
         binbreak bindebug debuginfo debugshare debugsplit dwarfwords
+        objcode coroframe vtables excost cxxobject appcxxlayout
         bincompare binabi binabigail binabicc binabicommit binabitab bincontents binchecks binparts
         checksum storedcheck partslist partspackages partsexport appbinary appbinabi appbinsize""",
     "fpga": """hdllint vivadoproj hdlblocks hdlexpr hdlindex hdlnet hdlpkg hdltokens hdlyosys vhdlindex
@@ -203,7 +204,7 @@ DOMAINS = {
 # names. Each tier is in order from the bottom, each domain after those it
 # rests on; "ui" and "iface" are under them all.
 LOGIC_USES = {
-    "data": "", "git": "", "ir": "git", "traces": "data", "build": "", "devices": "data build", "binary": "data devices", "embedded": "data build devices",
+    "data": "", "git": "", "ir": "git", "traces": "data", "build": "", "devices": "data build", "binary": "data devices ir", "embedded": "data build devices",
     "compilers": "", "rules": "", "gpu": "data build ir", "perf": "data build gpu", "python": "", "debug": "git build devices gpu python",
     "notebook": "data build", "matlab": "data", "tests": "git build", "fpga": "data build tests devices git",
     "remote": "devices fpga", "terminal": "traces build devices matlab remote git", "forge": "", "docs": "", "notes": "data",

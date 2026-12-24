@@ -363,6 +363,10 @@ if(BLIT_DEV)
   add_executable(blit_cacheshare_test tests/cacheshare_test.cpp src/editor/cacheshare.cpp src/editor/signatures.cpp src/editor/signatureedit.cpp src/editor/refactorplan.cpp ${BLIT_BINARY_SOURCES})
   target_link_libraries(blit_cacheshare_test PRIVATE blit_core blit_view blit_lsp)
   add_test(NAME cacheshare COMMAND blit_cacheshare_test ${CMAKE_CURRENT_SOURCE_DIR}/tests/speed)
+  # Coroutines' frames, virtual tables and what exceptions add, read from the objects of two compilers for four processors (tests/cxxlayout_test.cpp).
+  add_executable(blit_cxxlayout_test tests/cxxlayout_test.cpp src/editor/coroframe.cpp src/editor/cxxobject.cpp src/editor/excost.cpp src/editor/ir.cpp src/editor/irclangast.cpp src/editor/ircompilers.cpp src/editor/irgcctree.cpp src/editor/objcode.cpp src/editor/syntaxtree.cpp src/editor/vtables.cpp ${BLIT_BINARY_SOURCES})
+  target_link_libraries(blit_cxxlayout_test PRIVATE blit_core blit_view blit_archive blit_sign)
+  add_test(NAME cxxlayout_parse COMMAND blit_cxxlayout_test ${CMAKE_CURRENT_SOURCE_DIR}/tests/cxxlayout)
   # Two builds' ABI compared: two checkers' reports and dumps read (tests/binabi_test.cpp).
   add_executable(blit_binabi_test tests/binabi_test.cpp ${BLIT_BINARY_SOURCES})
   target_link_libraries(blit_binabi_test PRIVATE blit_core blit_view blit_archive blit_sign)
@@ -1615,6 +1619,8 @@ if(BLIT_DEV)
     # What each module of an FPGA design uses, and the commit that made it more (stand-ins for yosys and Vivado).
     blit_drive_test(utilization)
     blit_drive_test(fwimages)
+    # What a C++ compiler lays out (appcxxlayout.cpp): frames, virtual tables, what exceptions add; by stand-ins, and by the compilers there are.
+    blit_drive_test(cxxlayout)
     # The binary inspector (appbinary.cpp): its tabs, and the commands that lead to them.
     blit_drive_test(binaries)
     # A library against an older build of it, by stand-ins for two ABI checkers (appbinabi.cpp).

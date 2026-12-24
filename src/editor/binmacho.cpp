@@ -78,6 +78,79 @@ bool magic_of(std::string_view head, bool* wide, bool* little) {
     return false;
 }
 
+// What an object's code and data say of other places. Its processors number
+// the kinds of them each in its own way: 0 is an address in all.
+struct Reference {
+    u32 cputype;
+    u8 kind;
+    enum How : u8 { kMinus, kNear, kAside } how;  // taken from the address that is next; a distance from here; more to the one that is next
+};
+constexpr Reference kReferences[] = {
+    {0x01000007, 1, Reference::kNear}, {0x01000007, 2, Reference::kNear}, {0x01000007, 5, Reference::kMinus},  // x86-64: SIGNED, BRANCH, SUBTRACTOR
+    {0x0100000c, 1, Reference::kMinus}, {0x0100000c, 10, Reference::kAside},                                  // arm64: SUBTRACTOR, ADDEND
+};
+struct Relocated {
+    u32 section, at, count;
+};
+struct SymbolTable {
+    u64 symbols = 0, count = 0, strings = 0, strings_size = 0;
+};
+std::vector<BinRef> refs_of(const std::string& bytes, const std::vector<Relocated>& relocations, const SymbolTable& table, const std::vector<BinSection>& sections, bool wide, bool little, u32 cputype) {
+    std::vector<BinRef> out;
+    BinBytes from{bytes, little};
+    const BinBytes names{from.cut(table.strings, table.strings_size)};
+    for (const Relocated& s : relocations) {
+        const BinSection& in = sections[s.section];
+        BinBytes own{in.bytes, little};
+        u64 minus = 0;
+        bool taken = false;
+        for (u64 i = 0; i < s.count && from.ok; ++i) {
+            const u64 where = from.at(s.at + 8 * i, 4), info = from.at(s.at + 8 * i + 4, 4);
+            if (where & 0x80000000) continue;  // (a 32-bit program's, written otherwise)
+            const u64 number = little ? info & 0xffffff : info >> 8;
+            const bool external = little ? info >> 27 & 1 : info >> 4 & 1;
+            const u64 length = little ? info >> 25 & 3 : info >> 5 & 3;
+            const u8 kind = static_cast<u8>(little ? info >> 28 : info & 15);
+            const auto k = std::ranges::find_if(kReferences, [&](const Reference& x) { return x.cputype == cputype && x.kind == kind; });
+            const bool known = k != std::end(kReferences);
+            if (known && k->how == Reference::kAside) continue;
+            BinRef r;
+            r.section = s.section, r.at = in.addr + where, r.bytes = static_cast<u8>(1u << length);
+            u64 value = 0;
+            if (external) {
+                if (number >= table.count) continue;
+                const u64 y = table.symbols + number * (wide ? 16 : 12);
+                const u64 type = from.at(y + 4, 1), sect = from.at(y + 5, 1);
+                r.name = names.text(from.at(y, 4));
+                value = from.at(y + 8, wide ? 8 : 4);
+                if ((type & 0x0e) == 0x0e && sect && sect <= sections.size()) r.target = static_cast<u32>(sect - 1);
+            } else if (number && number <= sections.size()) {
+                r.target = static_cast<u32>(number - 1);
+            }
+            if (known && k->how == Reference::kMinus) {
+                minus = value, taken = true;
+                continue;
+            }
+            const bool near = known && k->how == Reference::kNear;
+            if (kind && !near) {
+                r.how = BinRef::kCode, r.value = value;
+                out.push_back(r);
+                taken = false;
+                continue;
+            }
+            // What is there already is added: to a symbol's address, or it
+            // is the address in this file (or how far that is).
+            const u32 unused = 64 - 8 * r.bytes;
+            const u64 there = static_cast<u64>(static_cast<i64>(own.at(where, r.bytes) << unused) >> unused);
+            if (near) r.how = BinRef::kNear, r.value = external ? value + there - 4 : r.at + there;
+            else if (std::exchange(taken, false)) r.how = BinRef::kNear, r.value = value + there + r.at - minus;
+            else r.how = BinRef::kAddress, r.value = value + there;
+            out.push_back(r);
+        }
+    }
+    return out;
+}
+
 }  // namespace
 
 bool macho_is(std::string_view, std::string_view head) {
@@ -102,13 +175,9 @@ bool macho_read(const BinInput& in, BinFile* f, std::string* why) {
     }
     f->objdumps = {"llvm-objdump", "objdump"};  // (LLVM's alone read Mach-O; a Mac's objdump is one)
 
-    struct {
-        u64 symbols = 0, count = 0, strings = 0, strings_size = 0;
-    } table;
-    struct Relocated {
-        u32 section, at, count;
-    };
+    SymbolTable table;
     std::vector<Relocated> relocations;  // (an object's, of its debug information)
+    std::vector<Relocated> others;       // (and of its code and data)
     std::vector<std::string> libraries;  // (by their ordinal, from 1)
     const auto room = [&](const char* name, u64 from, u64 size) {
         if (from && size) f->extents.push_back({name, from, size, ~0u});
@@ -153,7 +222,7 @@ bool macho_read(const BinInput& in, BinFile* f, std::string* why) {
                     if (o.loaded) o.flags = prot;
                     o.use = debug ? BinSection::kDebug : zero ? BinSection::kZeroed : code ? BinSection::kCode : prot.find('W') != std::string::npos ? BinSection::kData : BinSection::kReadOnly;
                     if (!zero && o.offset) o.bytes = b.cut(o.offset, o.size);  // (at 0: a .dSYM's, whose program has it)
-                    if (type == 1 && debug) relocations.push_back({static_cast<u32>(f->sections.size()), static_cast<u32>(b.at(q + 8, 4)), static_cast<u32>(b.at(q + 12, 4))});
+                    if (type == 1) (debug && segment == "__DWARF" ? relocations : others).push_back({static_cast<u32>(f->sections.size()), static_cast<u32>(b.at(q + 8, 4)), static_cast<u32>(b.at(q + 12, 4))});
                     f->sections.push_back(std::move(o));
                 }
                 if (!g.name.empty()) f->segments.push_back(std::move(g));
@@ -231,6 +300,11 @@ bool macho_read(const BinInput& in, BinFile* f, std::string* why) {
                     out.push_back({BinFix::kAdd, static_cast<u8>(1u << length), s.section, ~0u, where, from.at(symbols + number * (wide ? 16 : 12) + 8, wide ? 8 : 4)});
                 }
             return out;
+        };
+
+    if (type == 1)
+        f->refs = [bytes = in.bytes, others, table, wide, little, cputype, sections = f->sections] {
+            return refs_of(*bytes, others, table, sections, wide, little, cputype);
         };
 
     // The symbols. Among them, the linker's notes (stabs) of the objects it

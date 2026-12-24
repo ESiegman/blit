@@ -1,0 +1,59 @@
+gcc-x86-64 frame 152
+gcc-x86-64 frame 56
+gcc-x86-64 103 caught(int)
+gcc-x86-64 104 vtable for ui::Base
+gcc-x86-64 104 vtable for ui::Circle
+gcc-x86-64 13 check(int)
+gcc-x86-64 168 vtable for ui::Dot
+gcc-x86-64 18 locked(int)
+gcc-x86-64 21 quiet(int)
+gcc-x86-64 40 vtable for ui::Saved
+gcc-x86-64 41 check(int)
+gcc-x86-64 48 vtable for ui::Shape
+gcc-x86-64 60 locked(int)
+gcc-x86-64 68 once(int)
+gcc-x86-64 7 risky(int)
+gcc-x86-64 75 caught(int)
+gcc-x86-64 8 plain(int)
+gcc-riscv frame 152
+gcc-riscv frame 56
+gcc-riscv 104 vtable for ui::Base
+gcc-riscv 104 vtable for ui::Circle
+gcc-riscv 128 caught(int)
+gcc-riscv 16 quiet(int)
+gcc-riscv 168 vtable for ui::Dot
+gcc-riscv 2 risky(int)
+gcc-riscv 36 check(int)
+gcc-riscv 40 vtable for ui::Saved
+gcc-riscv 48 vtable for ui::Shape
+gcc-riscv 58 locked(int)
+gcc-riscv 8 plain(int)
+gcc-riscv 98 once(int)
+clang-x86-64 frame 136
+clang-x86-64 frame 48
+clang-x86-64 1038 once(int)
+clang-x86-64 104 vtable for ui::Base
+clang-x86-64 104 vtable for ui::Circle
+clang-x86-64 12 risky(int)
+clang-x86-64 13 plain(int)
+clang-x86-64 168 vtable for ui::Dot
+clang-x86-64 218 caught(int)
+clang-x86-64 40 vtable for ui::Saved
+clang-x86-64 44 quiet(int)
+clang-x86-64 48 vtable for ui::Shape
+clang-x86-64 57 check(int)
+clang-x86-64 81 locked(int)
+clang-aarch64 frame 120
+clang-aarch64 frame 48
+clang-aarch64 104 vtable for ui::Base
+clang-aarch64 104 vtable for ui::Circle
+clang-aarch64 168 vtable for ui::Dot
+clang-aarch64 176 caught(int)
+clang-aarch64 28 quiet(int)
+clang-aarch64 4 risky(int)
+clang-aarch64 40 vtable for ui::Saved
+clang-aarch64 48 vtable for ui::Shape
+clang-aarch64 52 check(int)
+clang-aarch64 64 once(int)
+clang-aarch64 8 plain(int)
+clang-aarch64 80 locked(int)
