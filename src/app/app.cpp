@@ -2430,6 +2430,13 @@ void App::layout(int w, int h, FrameDesc& fd) {
     if (first) fx_end_layout();
 }
 
+bool App::masked_at(u64 off) const {
+    const Pane& p = *pane_;
+    if (p.masks.empty() || !p.doc || off > p.doc->ed.buf.size()) return false;
+    const u64 line = p.doc->ed.buf.line_of(off), col = off - p.doc->ed.buf.line_start(line);
+    return std::ranges::any_of(p.masks, [&](const GridDeco& m) { return m.line == line && m.col0 <= col && col < m.col1; });
+}
+
 // One split (the one pane_ points at for now): its text view, and its tab
 // bar and line numbers over that.
 void App::layout_pane(FrameDesc& fd, bool focused) {

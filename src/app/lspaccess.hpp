@@ -3,7 +3,7 @@
 // their problems, edits and commands, their popups and completions, the
 // outline, formatting and Peek, the servers restarted and their arguments,
 // and what they ask of the rest of blit (snippets, captures, a compilation
-// database, a number's bases, a word's spelling).
+// database, a value decoded, a word's spelling).
 // One of the interfaces AppCore is made of (appcore.hpp): a feature that
 // needs no more than these takes them, not the whole of AppCore. App lends
 // it (App::Lent, appcore.cpp); calls are from the main thread.
@@ -47,6 +47,19 @@ struct MathHover {
     std::string picture, said, why;
     u32 cols = 0, rows = 0;
     int dx = 0, dy = 0, w = 0, h = 0;
+};
+
+// What a number, a Base64 text or a JWT in the file is, for the hover over it
+// (appnumber.cpp): its bytes there, and its rows: each what it says and what
+// a click on it changes (value_edit's `form`; -2: nothing).
+struct ValueHover {
+    struct Row {
+        std::string text;
+        int form = -2;
+        bool muted = false;
+    };
+    u64 from = 0, to = 0;
+    std::vector<Row> rows;  // (none: nothing to say)
 };
 
 class LspAccess {
@@ -185,10 +198,13 @@ public:
     virtual void script_hover_ask(u64 off, u64 w0, u64 w1, bool mouse) = 0;
     virtual void script_lsp_answers() = 0;
 
-    // The servers' window; a number's bases; a word's spelling fixed; clangd's
-    // server arguments.
+    // The servers' window; what the value at a place is
+    // (`mouse`: rested on, so a secret hidden on screen stays hidden), and it
+    // changed in one of its forms (-1: chosen from a list); a word's spelling
+    // fixed; clangd's server arguments.
     virtual void servers_show() = 0;
-    virtual std::vector<std::string> number_hover(u64 off) = 0;
+    virtual ValueHover value_hover(u64 off, bool mouse) = 0;
+    virtual void value_edit(u64 off, int form) = 0;
     virtual bool spelling_fix() = 0;
     virtual void clangd_overrides(LspServer* s, const std::string& folder) = 0;  // (folder: a session folder's project, "" the build's)
 

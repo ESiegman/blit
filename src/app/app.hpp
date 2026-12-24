@@ -2875,6 +2875,7 @@ private:
     // (Whether init has set blit's own environment (PYTHONPATH, MATLABPATH,
     // ...): until then the plugins' programs wait to start, Jobs::hold.)
     bool env_settled_ = false;
+    bool masked_at(u64 off) const;  // a secret drawn masked in the split in front is there
     bool secrets_shown_ = false;  // "Show or hide the secrets on screen": editor.redact_secrets set aside for the session
     std::vector<ConfigSetting> script_settings_;  // made on top of the settings file's
     // The project's own Lua file (<working folder>/.blit/init.lua), run when

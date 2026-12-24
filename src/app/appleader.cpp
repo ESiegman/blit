@@ -435,6 +435,7 @@ std::vector<Leaf> leader_tree() {
     cmd("cM", "doc comment", "Document the function (Doxygen, docstring or help block)");
     cmd("c=", "calculator\xE2\x80\xA6", "Calculator\xE2\x80\xA6");
     cmd("cb", "number base", "Change the number's base (hex, decimal, binary, octal)");
+    cmd("c#", "value, any form\xE2\x80\xA6", "Change the value here in any form\xE2\x80\xA6");
     cmd("cz", "fold / unfold", "Fold or unfold the block at the cursor");
     cmd("cL", "restart LSP", "Restart the language server");
     cmd("cS", "restart this file's server", "Restart this file's language server");

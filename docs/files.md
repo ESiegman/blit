@@ -1328,7 +1328,8 @@ stops drawing it; laying another moves it to the cursor's byte.
 
 The hover over a number literal (Vim's `K`, or the mouse) shows it in
 hexadecimal, decimal, binary and octal, signed and unsigned, and as a
-character where it is one, under what the language server says.
+character where it is one, with what the language server says; and
+[more of what it may stand for](#values-decoded).
 "Change the number's base" (`\cb`) writes the literal at the cursor in the
 next base: `0x10` to `16` to `0b10000` to `0o20` and back (`020` in C and
 C++, Verilog's `8'h10` to `8'd16` and on). "Calculator…" (`\c=`,
@@ -1342,6 +1343,41 @@ log10 sqrt cbrt hypot pow` (`log` is `ln`); `floor`, `ceil`, `round` and
 in decimal, hexadecimal and binary; Enter puts the one chosen in at the
 cursor (after it, in Vim's Normal mode). A whole table of an expression's
 values: [Generated tables and test data](code.md#generated-tables-and-test-data).
+
+### Values decoded
+
+The hover decodes what is under it, in any text file, with a language
+server or without one:
+
+| On | It shows |
+|---|---|
+| `1.5f`, `0.1` | its bits as f32, f16 and (with no `f`) f64, each split into sign, exponent and fraction, and with its bytes swapped |
+| `0x3C00`, `0x3FC00000`, `16'hC000` | written with all 16, 32 or 64 bits: the half, single or double precision number they are, split the same way, and the bytes swapped |
+| `1700000000`, `1700000000123` | a decimal number that counts seconds, milliseconds, microseconds or nanoseconds since 1970 to a time from 2001 to 2099: that time, in UTC and as local time |
+| `"aGVsbG8gd29ybGQ="` | Base64, its usual alphabet or the one for URLs: its text, or its bytes in hexadecimal |
+| `eyJhbGciOi…` | a JWT: its header and each claim, `exp`, `iat`, `nbf` and `auth_time` as times, and whether it has expired. Its signature is not checked |
+
+A word that only might be Base64 is left alone: it has to decode to text, or
+have padding or some length.
+
+**Changing it.** Click a row of the hover, or put the cursor on the value and
+use "Change the value here in any form…" (`\c#`) to choose among all its
+forms: the bases, `i16` or `u16`, a character, `bf16` too, sign, exponent and
+fraction (`0 127 0x400000`), the bytes swapped, a time, Base64's text or
+bytes, a JWT's header, payload or one claim. Type the form anew and Enter
+writes it back the way the value was written: `0x3FC00000` with its f32 made
+`2.5` becomes `0x40200000`, a float stays a float, and the base, zeros in
+front, capitals, separators, Verilog's size, C's suffix and Base64's alphabet
+and padding are kept. Numbers are worked out as the calculator does
+(`1/3.0`); a time is `2026-01-31 12:00:00`, with `Z` or `+01:00` after it if
+wanted; text has `\n`, `\t`, `\\` and `\x1b` for what a line cannot show. What
+does not fit is not written, and blit says why.
+
+All of it is worked out by blit itself: a token is sent nowhere, what is typed
+for a JWT or a Base64 text is not kept among a question's earlier answers, and
+no message has it in it. A changed JWT keeps its old signature, which no
+longer matches. A secret that is [hidden on screen](editing.md#secrets-hidden-on-screen) is not
+decoded by the mouse until the cursor is on its line.
 
 ### Scratch tabs
 

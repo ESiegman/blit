@@ -845,6 +845,10 @@ if(BLIT_DEV)
   add_executable(blit_datagen_test tests/datagen_test.cpp src/editor/datagen.cpp src/editor/numformat.cpp src/editor/memtext.cpp)
   target_link_libraries(blit_datagen_test PRIVATE blit_core)
   add_test(NAME datagen COMMAND blit_datagen_test)
+  # A number, a Base64 text or a JWT decoded, and changed in any form (tests/valuedecode_test.cpp).
+  add_executable(blit_valuedecode_test tests/valuedecode_test.cpp src/editor/valuedecode.cpp src/editor/numformat.cpp src/editor/numbercol.cpp)
+  target_link_libraries(blit_valuedecode_test PRIVATE blit_core)
+  add_test(NAME valuedecode COMMAND blit_valuedecode_test)
   # The keys shown while presenting (tests/keyshow_test.cpp).
   add_executable(blit_keyshow_test tests/keyshow_test.cpp src/editor/keyshow.cpp)
   target_link_libraries(blit_keyshow_test PRIVATE blit_core)

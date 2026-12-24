@@ -807,6 +807,7 @@ BLIT_COMMANDS(Editing, 400) {
     cmds.own("Copy the lines up", {key(SDLK_UP, kA | kS)}, [this] { lines_copy(-1); });
     cmds.own("Calculator\xE2\x80\xA6", {}, [this] { number_tools().calc_open({}); });
     cmds.own("Change the number's base (hex, decimal, binary, octal)", {}, [this] { number_tools().cycle(); });
+    cmds.own("Change the value here in any form\xE2\x80\xA6", {}, [this] { number_tools().edit(); });
     cmds.own("Change the name's case (snake, camel, Pascal, kebab, upper)", {}, [this] { transforms().cycle(); });
     cmds.own("Transform the text\xE2\x80\xA6", {}, [this] { transforms().pick(); });
     cmds.own("Show the bit fields of the number at the cursor", {}, [this] { bit_fields().show(); });

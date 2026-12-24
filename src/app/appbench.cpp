@@ -1179,6 +1179,12 @@ void App::run_script(const char* script) {
             std::fprintf(stderr, "%s\n", lsp().lsp_dump().c_str());
         } else if (verb == "hoverdump") {  // the hover box: its rows and where it is down the window (after a frame); hoverdump:text, what its rows say
             std::fprintf(stderr, "%s\n", lsp().hover_dump(arg == "text").c_str());
+        } else if (verb == "hoverclick") {  // hoverclick:ROW, a click on that row (from 1) of the hover box
+            e.type = SDL_EVENT_MOUSE_BUTTON_DOWN;
+            e.button.button = SDL_BUTTON_LEFT;
+            e.button.clicks = 1;
+            if (lsp().hover_row(std::atoi(arg.c_str()) - 1, &e.button.x, &e.button.y)) handle(e);
+            else std::fprintf(stderr, "hoverclick: no row %s\n", arg.c_str());
         } else if (verb == "hoverwait") {  // until the bits of an HDL slice, asked for by a hover, are said
             settle_until([&] { return !lsp().hover_waits(); }, 20'000);
         } else if (verb == "lsptext") {

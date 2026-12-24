@@ -160,6 +160,7 @@ struct Line {
     // Or runs of their own (code in its colours): each one's end in bytes, ink and style.
     std::vector<std::array<u32, 3>> runs = {};
     bool picture = false;  // blanks a formula is drawn over (Assist::hover_math)
+    int form = -2;         // a decoded value's: what a click changes (LspAccess::value_edit; -2: nothing)
 };
 
 // A line's runs from byte `from` for `len` bytes, after `pre` bytes of the
@@ -511,6 +512,8 @@ struct LspFeature::Assist {
     bool hover_bits = false;  // an HDL slice's bits are still to come (bits_said)
     u64 hover_off = 0, hover_w0 = 0, hover_w1 = 0;
     std::vector<Line> hover_lines;
+    std::vector<int> hover_forms;  // each row's as drawn (Line::form)
+    int hover_pad = 0;             // from the box's top to its first row
     MathHover hover_math;  // the formula over its rows (picture "": none)
     TextBox hover_box;
     SDL_Rect hover_rect{};
@@ -2762,6 +2765,16 @@ std::string LspFeature::hover_dump(bool text) {
            std::to_string(frame_.window_h());
 }
 
+// Where a row of the box is in the window (a script's click on it).
+bool LspFeature::hover_row(int row, float* x, float* y) const {
+    const Assist& a = *assist_;
+    if (!a.hover_open || a.hover_rect.h <= 0 || row < 0 || static_cast<u32>(row) >= a.hover_box.rows) return false;
+    const int ch = frame_.font().cell_h();
+    *x = static_cast<float>(a.hover_rect.x + a.hover_rect.w / 2) / frame_.density();
+    *y = static_cast<float>(a.hover_rect.y + a.hover_pad + row * ch + ch / 2) / frame_.density();
+    return true;
+}
+
 // ---------------------------------------------------------------- completion
 
 // The list completions are chosen from: the server's, or the one made here.
@@ -3207,12 +3220,12 @@ void LspFeature::bits_said(u64 off, const std::vector<BitsLine>& said) {
 
 void LspFeature::show_hover(u64 off, bool at_cursor) {
     Assist& a = *assist_;
-    std::vector<std::string> number = code_.number_hover(off);  // (a number literal: its value in every base)
+    ValueHover decoded = code_.value_hover(off, !at_cursor);  // (a number, Base64 or a JWT: decoded)
     // Math in Markdown: it drawn, no taller than the rows a hover has.
     const bool math = code_.math_at(off, std::clamp(static_cast<u32>(frame_.window_w() / frame_.font().cell_w()), 20u, kInfoCols + 4) - 4, kHoverRows - 4, &a.hover_math);
     if (!math) a.hover_math = {};
     const std::vector<std::string> cited = code_.cite_hover(off);  // (a citation in Markdown: its entry)
-    if (at_cursor && !math && number.empty() && !lsp_->ready() && server_text(*docs_.front_doc()) && !periph_hover(off, false) && !code_.script_sources(true) && board_.ldscript_hover(off).empty() && cited.empty() && !hdl_tools_.xdc_port_info(off, nullptr, nullptr) && !hdl_tools_.hdl_bits_hover(off, nullptr)) {  // (Vim's K, with nobody to ask; a register while a board is stopped needs none)
+    if (at_cursor && !math && decoded.rows.empty() && !lsp_->ready() && server_text(*docs_.front_doc()) && !periph_hover(off, false) && !code_.script_sources(true) && board_.ldscript_hover(off).empty() && cited.empty() && !hdl_tools_.xdc_port_info(off, nullptr, nullptr) && !hdl_tools_.hdl_bits_hover(off, nullptr)) {  // (Vim's K, with nobody to ask; a register while a board is stopped needs none)
         if (pages_.docs_lookup(off)) return;  // (the word's man page or pydoc, by the file's language)
         status_.notify(why_none(*docs_.front_doc()));
         return;
@@ -3222,7 +3235,7 @@ void LspFeature::show_hover(u64 off, bool at_cursor) {
     while (w0 > 0 && off - w0 < 200 && docs_.front_doc()->ed.buf.read(w0 - 1, &b, 1) == 1 && word_byte(static_cast<u8>(b))) --w0;
     while (w1 < docs_.front_doc()->ed.buf.size() && w1 - off < 200 && docs_.front_doc()->ed.buf.read(w1, &b, 1) == 1 && word_byte(static_cast<u8>(b))) ++w1;
     const bool bits = hdl_tools_.hdl_bits_hover(off, nullptr);
-    if (bits && std::ranges::all_of(docs_.front_doc()->ed.buf.text(w0, w1 - w0), [](char c) { return std::isdigit(static_cast<unsigned char>(c)) != 0; })) number.clear();  // (an HDL slice's 7 in [7:0]: a place, no value)
+    if (bits && std::ranges::all_of(docs_.front_doc()->ed.buf.text(w0, w1 - w0), [](char c) { return std::isdigit(static_cast<unsigned char>(c)) != 0; })) decoded.rows.clear();  // (an HDL slice's 7 in [7:0]: a place, no value)
     a.hover_lines.clear();
     a.hover_open = a.hover_pending = a.hover_bits = false;
     if (math) {
@@ -3270,16 +3283,19 @@ void LspFeature::show_hover(u64 off, bool at_cursor) {
             a.hover_lines.push_back(std::move(l));
         }
     }
-    for (size_t i = 0; i < number.size(); ++i) {
+    for (size_t i = 0; i < decoded.rows.size(); ++i) {
         if (i == 0 && !a.hover_lines.empty()) a.hover_lines.push_back({"", 0, 0, true, 0, 0, 0, 0});
         Line l;
-        l.text = number[i];
-        if (i == 0) l.ink = ink::kHeading.ink, l.style = ink::kHeading.style;
+        l.text = std::move(decoded.rows[i].text);
+        l.form = decoded.rows[i].form;
+        if (decoded.rows[i].muted) l.ink = kInkMuted;
+        else if (i == 0) l.ink = ink::kHeading.ink, l.style = ink::kHeading.style;
         a.hover_lines.push_back(std::move(l));
     }
     a.hover_off = off;
-    a.hover_w0 = w0;
-    a.hover_w1 = w1;
+    // (All of a value, a token's points and dashes with it.)
+    a.hover_w0 = decoded.rows.empty() ? w0 : std::min(w0, decoded.from);
+    a.hover_w1 = decoded.rows.empty() ? w1 : std::max(w1, decoded.to);
     a.hover_at_cursor = at_cursor;
     if (const std::vector<std::string> ld = board_.ldscript_hover(off); !ld.empty()) {  // (a linker script's region, section or symbol: appemb.cpp)
         if (!a.hover_lines.empty()) a.hover_lines.push_back({"", 0, 0, true, 0, 0, 0, 0});
@@ -3441,10 +3457,10 @@ void LspFeature::hover_quiet() {
 }
 
 // Whether the mouse resting on the text in front may have something said of
-// it: by a server, a plugin or the debugger, or by blit itself (Markdown's
-// math, an HDL source's slices).
+// it: by a server, a plugin or the debugger, or by blit itself (a value
+// decoded in any text, Markdown's math, an HDL source's slices).
 bool LspFeature::hover_answers() {
-    return lsp_->ready() || code_.script_sources(true) || debug_.debug_stopped() || docs_.front_language() == "markdown" || hdl_source_name(docs_.front_doc()->ed.path);
+    return docs_.front_doc()->has_own_text() || lsp_->ready() || code_.script_sources(true) || debug_.debug_stopped();
 }
 
 void LspFeature::lsp_mouse(float x, float y) {
@@ -3823,6 +3839,16 @@ bool LspFeature::lsp_click(float x, float y, bool cmd) {
             accept_completion();
         }
         return true;
+    }
+    if (!cmd && a.hover_open && px >= a.hover_rect.x && px < a.hover_rect.x + a.hover_rect.w && py >= a.hover_rect.y && py < a.hover_rect.y + a.hover_rect.h) {
+        const int row = py < a.hover_rect.y + a.hover_pad ? -1 : (py - a.hover_rect.y - a.hover_pad) / frame_.font().cell_h();
+        const int form = row >= 0 && static_cast<size_t>(row) < a.hover_forms.size() ? a.hover_forms[static_cast<size_t>(row)] : -2;
+        if (form >= -1) {  // (a decoded value's row: that form of it typed anew)
+            const u64 off = a.hover_off;
+            lsp_close(kPopAll);
+            code_.value_edit(off, form);
+            return true;
+        }
     }
     lsp_close(kPopAll);
     if (cmd && (code_.ir_definition(frame_.offset_at_point(x, y), true) || code_.note_follow(frame_.offset_at_point(x, y)))) return true;
@@ -4239,6 +4265,9 @@ void LspFeature::lsp_layout(int w, int h, FrameDesc& fd) {
         const int room = std::max(y - gap, h - (y + tch + gap)) - 2 * pad_y;
         const std::vector<Line> lines = wrap(a.hover_lines, std::min<u32>(max_cols, kInfoCols), static_cast<size_t>(std::clamp(room / ch, 1, static_cast<int>(kHoverRows))));
         set_lines(a.hover_box, frame_.font(), lines);
+        a.hover_forms.clear();
+        for (const Line& l : lines) a.hover_forms.push_back(l.form);
+        a.hover_pad = pad_y;
         const Popup* p = place(a.hover_box, x, y, !a.sig_open, &a.hover_rect, kFxHover);
         if (!p) a.hover_rect = {};
         // The formula, over the rows of blanks kept for it.
