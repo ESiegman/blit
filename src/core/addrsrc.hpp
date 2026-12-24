@@ -58,6 +58,11 @@ public:
     size_t units() const;
     // Every source file its units' line tables name, once each.
     std::vector<std::string> files() const;
+    // Where a line of a source file has its code: a file by its path or the
+    // end of one ("app.c", "src/app.c"), the next line that has code where
+    // this one has none (*line says which), and of each function the first
+    // address of the line's in it. None: no such file, or none after it.
+    std::vector<u64> line_code(std::string_view file, u32* line) const;
     // Every unit's tables read now (the benchmark's measure of the whole).
     void read_all() const;
 

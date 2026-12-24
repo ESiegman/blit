@@ -4,6 +4,7 @@
 
 #include <algorithm>
 #include <cstdlib>
+#include <filesystem>
 #include <unordered_map>
 
 #include "dwarf.hpp"
@@ -292,6 +293,44 @@ std::vector<std::string> AddrSource::files() const {
     }
     std::ranges::sort(out);
     out.erase(std::ranges::unique(out).begin(), out.end());
+    return out;
+}
+
+std::vector<u64> AddrSource::line_code(std::string_view file, u32* line) const {
+    std::vector<u64> all;
+    u32 at = ~0u;
+    {
+        std::lock_guard lock(impl_->mu);
+        for (Unit& u : impl_->units) {
+            const Tables& t = impl_->tables(u);
+            std::vector<bool> is(t.files.size());
+            for (size_t i = 0; i < is.size(); ++i) {
+                // ("/build/../src/app.c", "./app.c"; and either may be the end of the other.)
+                const std::string f = std::filesystem::path(t.files[i]).lexically_normal().string();
+                const auto end_of = [](std::string_view whole, std::string_view end) { return whole.ends_with(end) && whole.size() > end.size() && whole[whole.size() - end.size() - 1] == '/'; };
+                is[i] = f == file || end_of(f, file) || (!f.empty() && end_of(file, f));
+            }
+            for (const Seq& q : t.seqs) {
+                // (Code a linker dropped keeps its rows, at no place in memory.)
+                if (std::ranges::none_of(impl_->loaded, [&](const std::pair<u64, u64>& r) { return q.lo >= r.first && q.lo < r.second; })) continue;
+                for (u32 i = q.first; i < q.first + q.count; ++i) {
+                    const Line& r = t.rows[i];
+                    if (r.file >= is.size() || !is[r.file] || r.line < *line || r.line > at) continue;
+                    if (r.line < at) at = r.line, all.clear();
+                    all.push_back(r.addr);
+                }
+            }
+        }
+    }
+    std::ranges::sort(all);
+    std::vector<u64> out;
+    const ElfSymbol* in = nullptr;
+    for (const u64 a : all) {
+        const ElfSymbol* f = elf_->function_at(a);
+        if (out.empty() || !f || f != in) out.push_back(a);
+        in = f;
+    }
+    if (!out.empty()) *line = at;
     return out;
 }
 

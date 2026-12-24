@@ -1088,6 +1088,11 @@ std::vector<Leaf> leader_tree() {
     cmd("hhhc", "choose\xE2\x80\xA6", "Choose the logic that runs here\xE2\x80\xA6");
     cmd("hhhe", "edit", "Edit the logic that runs here");
     cmd("hhhx", "stop", "Stop the logic and let go of the board");
+    group("hh=", "simulator against the board");
+    cmd("hh==", "compare", "Compare the simulator with the board");
+    cmd("hh=b", "board as it was", "Compare the simulator with the board as it was");
+    cmd("hh=h", "what differed", "Show what differed between the simulator and the board");
+    cmd("hh=e", "edit", "Edit how the simulator and the board are compared");
     cmd("hha", "arm hardware for scripts", "Arm hardware for scripts");
     cmd("hhm", "hardware test figures", "Show what the hardware tests measured");
     cmd("hhd", "disarm hardware for scripts", "Disarm hardware for scripts");

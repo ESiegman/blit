@@ -1,0 +1,10 @@
+#!/usr/bin/env python3
+"""OpenOCD, for a comparison's tests: QEMU ($COMPARE_QEMU, its command) as the
+board, stopped at its reset, at the gdb port OpenOCD is told to serve."""
+import os
+import re
+import sys
+
+port = re.search(r"gdb_port (\d+)", " ".join(sys.argv)).group(1)
+qemu = os.environ["COMPARE_QEMU"].split()
+os.execvp(qemu[0], [*qemu, "-S", "-gdb", "tcp:127.0.0.1:" + port])

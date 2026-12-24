@@ -5,6 +5,7 @@
 #include <poll.h>
 
 #include <algorithm>
+#include <cctype>
 #include <csignal>
 #include <cstdio>
 #include <cstdlib>
@@ -132,10 +133,12 @@ public:
         return true;
     }
     u64 now() const override { return now_; }
+    // (Its machine starts as gdb comes, stopped.)
+    bool serve_gdb(u16 port, std::string* why) override { return ask("machine StartGdbServer " + std::to_string(port), why); }
+    bool alive() const override { return process_.pid > 0 && process_wait(process_.pid, 0) == kProcessRunning; }
     std::string title() const override { return "Renode " + version_; }
 
 private:
-    bool alive() const { return process_.pid > 0 && process_wait(process_.pid, 0) == kProcessRunning; }
     std::string path_of(int node) const {
         const SimPart* p = board_.of(node);
         return p && std::ranges::find(lost_, p->name) == lost_.end() ? p->path : std::string();
@@ -176,6 +179,8 @@ private:
     // The board, as this version of Renode has it: what it lacks is left out
     // and said, and the rest still runs.
     bool load(std::vector<std::string>* notes, std::string* why) {
+        if (const std::string& own = setup_->platform; !own.empty())
+            return own.ends_with(".resc") ? ask("include @" + own, why) : ask("mach create \"blit\"", why) && ask("machine LoadPlatformDescription @" + own, why);
         board_ = sim_board(*setup_->tree, setup_->rows, version_);
         if (!board_.why.empty()) return *why = board_.why, false;
         const std::string path = setup_->dir + "/board.repl";
@@ -192,7 +197,7 @@ private:
         why->clear();
         return true;
     }
-    bool program(std::string* why) { return ask("sysbus LoadELF @" + setup_->elf, why); }
+    bool program(std::string* why) { return setup_->platform.ends_with(".resc") || ask("sysbus LoadELF @" + setup_->elf, why); }
 
     // The supply is back: what the memories held is gone, every device as it
     // starts, and the chip says why it was reset.
@@ -254,12 +259,12 @@ std::vector<std::string> renode_commands(const SimAction& a, const SimBoard& b, 
 }
 
 bool renode_ready(std::string_view raw) {
-    // "(monitor) ", "(blit) ": the prompt, and nothing after it.
+    // "(monitor) ", "(blit) ", the name a script gave its machine: the prompt, and nothing after it.
     if (!raw.ends_with(") ")) return false;
     const size_t open = raw.rfind('(');
     if (open == std::string_view::npos || (open && raw[open - 1] != '\n' && raw[open - 1] != '\r')) return false;
     const std::string_view name = raw.substr(open + 1, raw.size() - open - 3);
-    return name == "monitor" || name == "blit" || name == "machine-0";
+    return !name.empty() && std::ranges::all_of(name, [](char c) { return std::isalnum(static_cast<unsigned char>(c)) || c == '-' || c == '_' || c == '.'; });
 }
 
 std::string renode_answer(std::string_view raw, std::string_view command) {

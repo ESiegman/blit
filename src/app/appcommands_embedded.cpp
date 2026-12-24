@@ -37,6 +37,7 @@
 #include "appboardsim.hpp"
 #include "appdevicetree.hpp"
 #include "apphostlogic.hpp"
+#include "appsimcompare.hpp"
 #include "apphandoff.hpp"
 #include "appmemmap.hpp"
 #include "apppacks.hpp"
@@ -89,6 +90,10 @@ BLIT_COMMANDS(Embedded, 2500) {
     cmds.own("Show the hardware calls", {}, [this] { host_logic().show(); });
     cmds.own("Keep the recording of the hardware calls\xE2\x80\xA6", {}, [this] { host_logic().keep(); });
     cmds.own("Stop the logic and let go of the board", {}, [this] { host_logic().stop(); });
+    cmds.own("Compare the simulator with the board", {}, [this] { sim_compare().run(false); });
+    cmds.own("Compare the simulator with the board as it was", {}, [this] { sim_compare().run(true); });
+    cmds.own("Show what differed between the simulator and the board", {}, [this] { sim_compare().show(); });
+    cmds.own("Edit how the simulator and the board are compared", {}, [this] { sim_compare().edit(); });
     cmds.own("Find the pack for this chip\xE2\x80\xA6", {}, [this] { packs().find(); });
     cmds.own("Add a library to the project\xE2\x80\xA6", {}, [this] { fw_libs().add(); });  // (PlatformIO, Arduino, ESP-IDF: appfwlibs.cpp)
     // Serial monitors: a terminal tab whose program is the device on a port (appserial.cpp).
