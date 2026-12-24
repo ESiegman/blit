@@ -1078,7 +1078,9 @@ What a menu item's functions are given: in the editor `buf`, `file`,
 keeps it); in the tree `path`, `dir` and `root`. An item runs `run`, or
 `command`, a command's title as the command search has it; `keys` is shown
 on its right. The menu is moved through with the arrows (or `j` and `k`),
-Enter or a click runs the item, and Esc shuts it.
+Enter or a click runs the item, `?` says why each is where it is
+([The likeliest first](commands.md#the-likeliest-first)), and Esc shuts it.
+An item picked three times moves up; its count goes with its `id`.
 
 A sign is the first character of `sign`, drawn in the gutter's first cell
 (a breakpoint or a test's mark drawn there wins, and gets the click).

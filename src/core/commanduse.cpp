@@ -23,6 +23,8 @@ std::string ago(i64 ms) {
     return say(min / (24 * 60), "day");
 }
 
+const char* table_name(UseTable t) { return t == UseTable::kItems ? "item_use" : "command_use"; }
+
 std::string times(u64 n) { return std::to_string(n) + (n == 1 ? " time" : " times"); }
 
 }  // namespace
@@ -60,23 +62,8 @@ std::vector<CommandUse> CommandUses::all() const {
     return out;
 }
 
-std::vector<std::string> CommandUses::order(i64 now) const {
-    std::vector<const CommandUse*> v;
-    v.reserve(all_.size());
-    for (const auto& [title, u] : all_) v.push_back(&u);
-    std::stable_sort(v.begin(), v.end(), [](const CommandUse* a, const CommandUse* b) { return a->picked > b->picked; });
-    size_t lately = 0;
-    while (lately < v.size() && lately < kCommandsLately && v[lately]->picked) ++lately;
-    std::stable_sort(v.begin() + static_cast<std::ptrdiff_t>(lately), v.end(),
-                     [&](const CommandUse* a, const CommandUse* b) { return command_use_score(*a, now) > command_use_score(*b, now); });
-    std::vector<std::string> out;
-    out.reserve(v.size());
-    for (const CommandUse* u : v) out.push_back(u->title);
-    return out;
-}
-
-void command_uses_load(StateDb& db, const std::function<std::string(const std::string&)>& name_now, CommandUses* out) {
-    (void)db.query("SELECT title, runs, by_key, by_search, last, picked FROM command_use", {}, [&](const StateRow& r) {
+void command_uses_load(StateDb& db, const std::function<std::string(const std::string&)>& name_now, CommandUses* out, UseTable table) {
+    (void)db.query(std::string("SELECT title, runs, by_key, by_search, last, picked FROM ") + table_name(table), {}, [&](const StateRow& r) {
         CommandUse u;
         u.title = name_now(std::string(r[0].text()));
         u.runs = static_cast<u64>(r[1].integer()), u.by_key = static_cast<u64>(r[2].integer()), u.by_search = static_cast<u64>(r[3].integer());
@@ -90,15 +77,15 @@ void command_uses_load(StateDb& db, const std::function<std::string(const std::s
     });
 }
 
-bool command_use_keep(StateDb& db, std::string_view title, RunBy by, i64 now, std::string* why) {
+bool command_use_keep(StateDb& db, std::string_view title, RunBy by, i64 now, std::string* why, UseTable table) {
     const i64 key = by == RunBy::kKey, search = by == RunBy::kSearch, picked = by == RunBy::kKey || by == RunBy::kScript ? 0 : now;
-    return db.exec("INSERT INTO command_use(title, runs, by_key, by_search, last, picked) VALUES (?, 1, ?, ?, ?, ?) ON CONFLICT(title) DO UPDATE SET"
+    return db.exec(std::string("INSERT INTO ") + table_name(table) + "(title, runs, by_key, by_search, last, picked) VALUES (?, 1, ?, ?, ?, ?) ON CONFLICT(title) DO UPDATE SET"
                    " runs = runs + 1, by_key = by_key + excluded.by_key, by_search = by_search + excluded.by_search,"
                    " last = max(last, excluded.last), picked = max(picked, excluded.picked)",
                    {StateValue(title), StateValue(key), StateValue(search), StateValue(now), StateValue(picked)}, why);
 }
 
-bool command_uses_forget(StateDb& db, std::string* why) { return db.exec("DELETE FROM command_use", {}, why); }
+bool command_uses_forget(StateDb& db, std::string* why) { return db.exec("DELETE FROM command_use", {}, why) && db.exec("DELETE FROM item_use", {}, why); }
 
 std::string command_use_report(const CommandUses& uses, const std::function<std::string(const std::string&)>& keys_of, i64 now) {
     std::vector<CommandUse> all = uses.all();

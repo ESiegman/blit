@@ -1,5 +1,5 @@
 // How often commands are run (commanduse.hpp): what a run by each way counts
-// as, the order the search lists them in, the report, which are repeated;
+// as, what a use is worth, the report, which are repeated;
 // and kept in a state.db of its own under /tmp, the file of commands run
 // lately moved into it.
 #include <sys/stat.h>
@@ -28,12 +28,6 @@ static void check(const char* what, const std::string& got, const std::string& w
 }
 static void check(const char* what, bool got) { check(what, got ? "true" : "false", "true"); }
 
-static std::string join(const std::vector<std::string>& v) {
-    std::string s;
-    for (const std::string& x : v) s += (s.empty() ? "" : ",") + x;
-    return s;
-}
-
 static constexpr i64 kDay = 24ll * 3600 * 1000;
 static constexpr i64 kNow = 1'800'000'000'000;
 
@@ -49,16 +43,9 @@ static void test_counts() {
     check("a title is needed", u.size() == 1);
 }
 
-static void test_order() {
-    CommandUses u;
-    // Six picked, one after the other: the last five first, then the most used.
-    for (int i = 0; i < 6; ++i) u.note(std::string("P") + static_cast<char>('0' + i), RunBy::kSearch, kNow - 100 + i);
-    for (int i = 0; i < 50; ++i) u.note("Keyed", RunBy::kKey, kNow);
-    for (int i = 0; i < 3; ++i) u.put({"Old", 40, 0, 40, kNow - 200 * kDay, kNow - 200 * kDay});
-    check("order", join(u.order(kNow)), "P5,P4,P3,P2,P1,Keyed,P0,Old");
+static void test_score() {
     check("long ago counts less", command_use_score({"x", 10, 0, 10, kNow - 14 * kDay, 0}, kNow) == 5.0);
     check("its key counts a quarter", command_use_score({"x", 8, 8, 0, kNow, 0}, kNow) == 2.0);
-    check("none used", join(CommandUses().order(kNow)), "");
 }
 
 static void test_report() {
@@ -92,7 +79,9 @@ static void test_kept(const std::string& dir) {
         if (!db) return;
         CommandUses u;
         command_uses_load(*db, now_name, &u);
-        check("the file moved in", join(u.order(kNow)), "Newest,Renamed,Oldest");
+        auto picked = [&](const char* title) { return u.find(title) ? u.find(title)->picked : 0; };
+        check("the file moved in, the newest the last picked", picked("Newest") > picked("Renamed") && picked("Renamed") > picked("Oldest") && picked("Oldest") > 0);
+        check("a menu's item kept", command_use_keep(*db, "tree: Rename", RunBy::kMenu, kNow, &why, UseTable::kItems));
         check("and taken away", !std::filesystem::exists(old));
         check("a run kept", command_use_keep(*db, "Oldest", RunBy::kSearch, kNow * 2, &why));
         check("by key", command_use_keep(*db, "Oldest", RunBy::kKey, kNow * 2 + 1, &why));
@@ -106,9 +95,13 @@ static void test_kept(const std::string& dir) {
     check("across runs", o && o->runs == 3 && o->by_key == 1 && o->by_search == 2 && o->picked == kNow * 2 && o->last == kNow * 2 + 1);
     const CommandUse* r = u.find("Renamed");
     check("both names as one", r && r->runs == 2 && u.size() == 3);
+    CommandUses items;
+    command_uses_load(*db, now_name, &items, UseTable::kItems);
+    check("the menus' items apart from the commands", items.size() == 1 && items.find("tree: Rename") && !u.find("tree: Rename"));
     check("forgotten", command_uses_forget(*db));
     CommandUses none;
     command_uses_load(*db, now_name, &none);
+    command_uses_load(*db, now_name, &none, UseTable::kItems);
     check("none left", none.size() == 0);
 }
 
@@ -117,7 +110,7 @@ int main() {
     char* const dir = dir_name.data();
     if (!mkdtemp(dir)) return 1;
     test_counts();
-    test_order();
+    test_score();
     test_report();
     test_repeats();
     test_kept(dir);

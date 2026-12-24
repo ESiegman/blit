@@ -478,7 +478,7 @@ first few things of each source.
   ```
 - **Fixes and refactorings** (code actions) with Option+Enter: a menu of
   what the server offers at the cursor or for the selection, fixes for the
-  problems there first. Choosing one makes its change or runs its command.
+  problems there first ([the order](commands.md#the-likeliest-first)). Choosing one makes its change or runs its command.
   A change to more than one file is shown first
   ([below](#changes-looked-over-first)); "Code actions, showing each edit
   first…" (`\cV`) shows one to this file alone too.
@@ -722,9 +722,9 @@ names them all (`basedpyright + ruff`):
   status bar's counts);
 - formatting is done by a server beside it that is for `"formatting"` and
   can format (Ruff, verible), else by the file's own;
-- Option+Enter lists the actions of the file's own server first, then
-  those of each server beside it that is for `"actions"`, once all have
-  answered. Each is filled in and run by the server that offered it, and
+- Option+Enter lists the actions of the file's own server and of each
+  server beside it that is for `"actions"`, once all have answered; of two
+  as [likely](commands.md#the-likeliest-first), its own server's first. Each is filled in and run by the server that offered it, and
   each server is given only the problems it found;
 - hover, definitions and the other places a name leads to, references,
   the uses of a name, the outline, the project's symbols, hierarchies and

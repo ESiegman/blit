@@ -1,5 +1,5 @@
 """Commands looked back on: how often each is run (the command search's
-order, "Show the commands you use most"), the answers blit's questions had
+and the menus' order, with what is open, "Show the commands you use most"), the answers blit's questions had
 (Up in the box), "Repeat the last command", "Why did this open?", and what
 "Show the key conflicts" says of names and chords that are wrong. What is
 kept is in a state.db of the test's own.
@@ -63,6 +63,63 @@ def test_counts_and_order(t):
     t.check("a key another file handles counts too", rows(t, "SELECT runs, by_key FROM command_use WHERE title IN ('Copy', 'Go to the next tab') ORDER BY title"), [(1, 1), (1, 1)])
     lines(t, "lua:blit.run('Show Problems')")
     t.check("a script's run is no key's nor the search's", rows(t, "SELECT runs, by_key, by_search FROM command_use WHERE title = 'Show Problems'"), [(2, 0, 1)])
+
+
+def titles(dump):
+    """The rows of a finddump of the command search, without their keys (the first six)."""
+    return dump.split(" : ", 1)[-1].replace(">", "", 1)
+
+
+def test_the_likeliest_first(t):
+    # A board's project (an Arduino sketch): flashing it before commands that
+    # have nothing to do with it, used or not; why; the same each time.
+    setup(t)
+    t.write("fw/fw.ino", "void setup() {}\nvoid loop() {}\n")
+    t.write("fw/notes.txt", "a\n")
+
+    def board(script, file="fw/fw.ino"):
+        out = t.once("workdir:%s;buildsettle;%s" % (t.path("fw"), script), t.path(file), size="1200x700")
+        return [x.replace(t.dir, "@") for x in out]
+
+    search = "key:cmd+shift+p;"
+    got = board(search + "finddump;findfoot")
+    t.check("nothing run yet: flashing first", titles(got[-2]).startswith("Flash the board"), True)
+    t.check("and why", got[-1], "the project has a microcontroller")
+    for name in ("Show Problems", "Show Build", "Show Problems"):
+        lines(t, "key:cmd+shift+p;text:%s;key:Return;frame" % name)
+    got = board(search + "finddump")[-1]
+    t.check("above commands run lately that have nothing to do with it", got.index("Flash the board") < got.index("Show Problems") < got.index("Show Build"), True)
+    t.check("with another of its files in front too", board(search + "finddump", "fw/notes.txt")[-1].index("Flash the board") < got.index("Show Problems"), True)
+    t.check("the same state, the same order", board(search + "finddump")[-1], got)
+    out = lines(t, search + "finddump;findfoot")
+    t.check("a folder with no board: those run lately", (first_command(out[-2]), out[-1]), ("Show Problems", "the last you picked \u00b7 used 2 times"))
+    t.check("something typed: the best match, and why", last(t, search + "text:show build;findfoot"), "matches what is typed \u00b7 picked lately \u00b7 used once")
+    setup(t, "blit.opt.editor.likeliest_first = false\n")
+    first = board(search + "finddump;findfoot")
+    t.check("editor.likeliest_first off: always the same order, whatever is open or was run", (titles(first[-2]), first[-1], "Flash the board" in first[-2], "Show Problems" in first[-2]), (titles(last(t, search + "finddump")), "", False, False))
+
+
+def test_a_menu_by_use(t):
+    # The editor's right-click menu: as written until an item is picked again
+    # and again; each group together; "?" says why.
+    setup(t)
+    menu = "frame;rclick:@1,2;"
+    written = "menu editor: >Paste | Select all | - | Add or remove a breakpoint"
+    t.check("as written", last(t, menu + "contextdump"), written)
+    for _ in range(2):
+        lines(t, menu + "contextpick:Add or remove a breakpoint")
+    t.check("picked twice: still", last(t, menu + "contextdump"), written)
+    lines(t, menu + "contextpick:Add or remove a breakpoint")
+    t.check("three times: first, its group with it", last(t, menu + "contextdump"), "menu editor: >Add or remove a breakpoint | - | Paste | Select all")
+    t.check("? says why, and again puts the keys back", lines(t, menu + "key:shift+/;contextdump;key:shift+/;contextdump")[-2:],
+            ["menu editor: >Add or remove a breakpoint (used 3 times) | - | Paste (in blit's own order) | Select all (in blit's own order)", "menu editor: >Add or remove a breakpoint | - | Paste | Select all"])
+    t.check("counted apart from the commands", rows(t, "SELECT title, runs FROM item_use"), [("editor: Add or remove a breakpoint", 3)])
+    t.check("text selected: what is done to it first", last(t, "frame;key:cmd+a;rclick:@1,2;contextdump").split(" | ")[0], "menu editor: >Cut")
+    setup(t, "blit.opt.editor.likeliest_first = false\n")
+    t.check("editor.likeliest_first off: as written", last(t, menu + "contextdump"), written)
+    setup(t)
+    lines(t, "command:Forget the command counts and answers")
+    t.check("forgotten with the commands' counts", rows(t, "SELECT count(*) FROM item_use"), [(0,)])
 
 
 def test_the_most_used(t):

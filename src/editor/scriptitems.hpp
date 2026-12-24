@@ -60,6 +60,11 @@ struct ScriptTreeDeco {
 struct ContextItem {
     std::string label, keys;
     std::function<void()> run;
+    // Where it goes among the rest (actionrank.hpp): what it is counted by
+    // ("": its label), what what is open gives it, and why.
+    std::string key{};
+    double fit = 0;
+    std::string because{};
 };
 using ContextField = std::pair<std::string, std::variant<std::string, i64, bool>>;
 // What a snippet's function (blit.snippet's body or fill) is given: where

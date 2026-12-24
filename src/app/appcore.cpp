@@ -964,6 +964,7 @@ struct App::Lent final : AppCore {
     void jump_record() override { app.jump_record(); }
     void script_run(std::vector<std::string> argv, std::string cwd, std::function<void(int, const std::string&, const std::string&)> done) override { app.script_run(std::move(argv), std::move(cwd), std::move(done)); }
     void find_notes(std::vector<std::string> notes) override { app.find_notes(std::move(notes)); }
+    void find_reasons(std::vector<std::string> why) override { app.find_reasons(std::move(why)); }
     void timing_show(std::vector<TimingPath> paths, const std::string& source, const std::string& dir) override { app.fpga_runs().timing_set(std::move(paths), source, dir, false); }
     void floorplan_path(size_t which) override { app.floorplan().show_path(which); }
     void netlist_path(size_t which) override { app.netlist().show_path(which); }
@@ -1840,6 +1841,8 @@ struct App::Lent final : AppCore {
     int window_px_w() override { return app.px_w_; }
     bool command_offered(std::string_view title) override { return app.command_offered(title); }
     bool command_exists(std::string_view title) override { return app.command_exists(title); }
+    std::vector<ActionPlace> menu_places(const std::vector<ActionSeen>& items) override { return app.menu_places(items); }
+    void menu_picked(const std::string& key) override { app.menu_picked(key); }
     size_t command_count() override { return app.command_count(); }
     std::string command_title(size_t id) override { return app.command_title(id); }
     std::string command_needs_check() override { return app.command_needs_check(); }
