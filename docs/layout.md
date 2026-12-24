@@ -246,6 +246,7 @@ the editor (blit), but App: the engines, models and views its features use, the 
 - `ble.cpp, ble.hpp`: What blit's BLE helper (appble.cpp's blit_ble.py, through bleak) says, a JSON object a line
 - `blehelper.cpp, blehelper.hpp`: blit's BLE helper, blit_ble.py
 - `blockdesign.cpp, blockdesign.hpp`: A Vivado block design (IP Integrator's .bd, JSON since Vivado 2017) read as a diagram tab's page (diagrampage.hpp)
+- `boardcalls.cpp, boardcalls.hpp`: The calls an application's logic, run on this machine, makes to the hardware layer on a board
 - `boardcmd.cpp, boardcmd.hpp`: The commands that do one thing to a board through the tool it is flashed with (its board object in .blit/run.json, build.hpp), as lines for sh
 - `boarddebug.cpp, boarddebug.hpp`: A board debugged through a preset
 - `boardfind.cpp, boardfind.hpp`: The board a project is for, as the files of its own tools say it, for a folder whose .blit/run.json says none (or not its chip)
@@ -261,6 +262,7 @@ the editor (blit), but App: the engines, models and views its features use, the 
 - `busbridge.cpp, busbridge.hpp`: The bridges that read and write a design's registers with no CPU running
 - `bustiming.cpp, bustiming.hpp`: A bus's bit timing worked out from the clock of the peripheral that drives it (appbustiming.cpp)
 - `c4.cpp`: C4 diagrams (people, systems, containers, components, what they are deployed on, and the relations between them), written with C4's macros
+- `calllink.cpp, calllink.hpp`: A way to the small program on a board that makes the logic's hardware calls (hostlogic/blit_board.c)
 - `callorder.cpp, callorder.hpp`: A change reviewed in call order (A3)
 - `can.cpp, can.hpp`: CAN bus frames and the files that say what is in them (appcan.cpp)
 - `canbits.cpp, canbits.hpp`: Which bits of a CAN message change (appcan.cpp)
@@ -408,10 +410,12 @@ the editor (blit), but App: the engines, models and views its features use, the 
 - `hlsschedule.cpp, hlsschedule.hpp`: High-level synthesis schedules (C or C++ to RTL)
 - `hlsschedvitis.cpp`: Vitis HLS's schedules (hlsschedule.hpp has the model)
 - `holders.cpp, holders.hpp`: Who holds a device or a port (the Machine tab's "who holds it")
+- `hostlogic.cpp, hostlogic.hpp`: An application's logic built for this machine, with its calls to the hardware layer made on a real board
 - `htmldoc.cpp, htmldoc.hpp`: The HTML reader: a documentation page's HTML (cppreference's, Sphinx's, Doxygen's, a man page's on man7.org, a notebook's text/html) parsed with lexbor (thir...
 - `httpask.cpp, httpask.hpp`: An HTTP request as curl is asked to make it, and curl's output as the answer
 - `hungstacks.cpp, hungstacks.hpp`: A paused program's threads, grouped as Visual Studio's Parallel Stacks does (the threads that share the outer part of their stacks in one box, which splits w...
 - `hwgate.hpp`: Whether scripts may write to hardware now
+- `hwlayer.cpp, hwlayer.hpp`: The hardware layer of a board's program, as its headers declare it
 - `hwlink.cpp, hwlink.hpp`: A device a script holds open (blit.hardware, luaapi_hardware.cpp)
 - `hwtests.cpp, hwtests.hpp`: Hardware tests: Lua files named *.hw.lua whose tests (blit.hardware.test) flash a board, stimulate it, measure it and check what came.
 - `ila.cpp, ila.hpp`: An ILA (Vivado's Integrated Logic Analyzer) as the ILA tab shows it
@@ -563,7 +567,9 @@ the editor (blit), but App: the engines, models and views its features use, the 
 - `portrows.cpp, portrows.hpp`: The serial ports of the USB devices plugged in, as a picker lists them ("Open a serial port…", "Device images and updates…").
 - `postfix.cpp, postfix.hpp`: Postfix completion: `expr.if`, `expr.for`, `expr.ret` and the like, typed after an expression and rewritten around it.
 - `ppk2.cpp, ppk2.hpp`: A Nordic PPK2 through blit's own helper, blit_ppk2.py (its text is in ppk2.cpp)
+- `probemem.cpp, probemem.hpp`: A running board's memory read and written through its debug probe, over a connection that stays open
 - `probes.cpp, probes.hpp`: What a USB device is, to someone who works on boards
+- `probeserver.cpp, probeserver.hpp`: The server through which a board's debug probe gives its memory (probemem.hpp), by the board's debug preset
 - `profnames.cpp, profnames.hpp`: A profile's function names as the profiler shows them (appprofile.cpp)
 - `profread.cpp, profread.hpp`: Profiles made elsewhere, read into blit's (profile.hpp), so that the Profile tab's flame graph, bottom-up, callers and callees, timeline and Compare work on...
 - `project.cpp, project.hpp`: New projects: a kind (a CMake project, a Python package ...), the choices it offers (the language standard, what is built, the libraries it uses, tests, pres...
@@ -892,6 +898,7 @@ the editor (blit): App and its features (app*.cpp, one file per feature), and ma
 - `apphexdiff.cpp, apphexdiff.hpp`: Two files compared byte by byte (or as notebooks, PDFs, lines) in a tab of their own (apphexdiff.cpp)
 - `apphistory.cpp, apphistory.hpp`: Local history (apphistory.cpp, over history.hpp)
 - `apphls.cpp, apphls.hpp`: "Run the HLS C simulation", "Run HLS synthesis" and "Run the HLS C/RTL co-simulation" (apphls.cpp), and "Show the HLS schedule", of whichever HLS tool ran last
+- `apphostlogic.cpp, apphostlogic.hpp`: The application's logic run on this machine with its hardware calls made on a board (apphostlogic.cpp; hostlogic.hpp, boardcalls.hpp)
 - `apphwscripts.cpp, apphwscripts.hpp`: Hardware for scripts (blit.hardware in Lua, luaapi_hardware.cpp)
 - `appila.cpp, appila.hpp`: "Show the ILA" and "Show the VIO probes" (appila.cpp)
 - `appimage.cpp, appimage.hpp`: Pictures (appimage.cpp)
