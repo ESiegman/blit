@@ -215,6 +215,7 @@ target_sources(blit PRIVATE
   floorplannextpnr.cpp
   floorplandef.cpp
   asicflow.cpp
+  asicsiliconcompiler.cpp
   asiclibrelane.cpp
   asicorfs.cpp
   vendornet.cpp

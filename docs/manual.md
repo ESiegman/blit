@@ -47,7 +47,7 @@ Each section of the old single page is on the page below.
 | The floorplan, routing congestion | [fpga.md](fpga.md#the-floorplan) |
 | The Pins tab | [fpga.md](fpga.md#the-pins-tab) |
 | The ILA tab | [fpga.md](fpga.md#the-ila-tab) |
-| ASIC flows (LibreLane, OpenROAD-flow-scripts) | [asic.md](asic.md) |
+| ASIC flows (LibreLane, OpenROAD-flow-scripts, SiliconCompiler) | [asic.md](asic.md) |
 | Why an ASIC flow failed | [asic.md](asic.md#why-a-stage-failed) |
 | Software from a hardware handoff | [fpga.md](fpga.md#software-from-a-hardware-handoff) |
 | Schematics and state machines | [hdl.md](hdl.md#schematics-and-state-machines) |

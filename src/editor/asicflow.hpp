@@ -9,7 +9,8 @@
 //
 // Which program: one row of asic_flows() for each, in a file of its own
 // (asiclibrelane.cpp: LibreLane and OpenLane 2; asicorfs.cpp:
-// OpenROAD-flow-scripts). What asks knows only the FlowRun.
+// OpenROAD-flow-scripts; asicsiliconcompiler.cpp: SiliconCompiler, whose
+// flows may be an FPGA's too). What asks knows only the FlowRun.
 #include <map>
 #include <string>
 #include <string_view>
@@ -79,7 +80,8 @@ struct FlowStage {
 struct FlowRun {
     std::string flow;     // "LibreLane"
     std::string design;   // "mac"
-    std::string process;  // "sky130A"
+    std::string process;  // "sky130A"; an FPGA's part ("ice40up5k-sg48")
+    bool fpga = false;    // (its tools' own reports say how full it is, and how fast)
     std::string id;       // which of its runs ("try", "nangate45/mac/base")
     std::string dir;      // the run's folder
     std::string config;   // the flow's settings file, whole path ("": not known)
@@ -134,14 +136,21 @@ struct AsicFlow {
     bool (*first)(std::string_view path);  // the files its reader reads of every stage
     void (*read)(const FlowFiles& files, FlowRun* out);  // (out: flow, id and dir are given)
     bool (*runs)(const std::vector<std::string>& words);  // whether a command's words run it
-    // The files its settings may be in, and whether one is a design's by its text.
+    // The files its settings may be in (a name, or "*.py"), and whether one is a design's by its text.
     std::vector<std::string_view> config;
     bool (*settings)(std::string_view text);
     // A design's tasks, from the settings in its folder (a worker's call: the
     // program is looked for on the folder's machine).
     void (*tasks)(const std::string& root, const std::vector<FsEntry>& files, std::vector<BuildTask>* out);
+    // A place a stage's tool names, in a file the flow made of the sources,
+    // as the source's own (null: its tools read the sources themselves).
+    // False: it is of no such file.
+    bool (*place)(const FlowRun& run, const FlowStage& stage, std::string* file, u32* line) = nullptr;
 };
 const std::vector<AsicFlow>& asic_flows();
+std::string asic_flow_names();  // "LibreLane, OpenROAD-flow-scripts or SiliconCompiler"
+// Whether a file, by its name, is one that program's settings may be in.
+bool asic_config_name(const AsicFlow& f, std::string_view name);
 
 // One of a folder's tasks (find_asic of build.hpp), for the readers: a long run, its results read as it ends.
 BuildTask& flow_task(std::string_view system, std::string name, std::string cmd, const std::string& missing, std::vector<BuildTask>* out);
@@ -181,6 +190,9 @@ void flow_results(const FlowRun& r, FpgaResults* out);
 // What a layout of a run needs that it does not say itself: the process, the
 // cells' sizes, the router's plan (floorplan.hpp).
 void flow_beside(const std::string& design, FloorplanBeside* out);
+// A place in a run's own copy of the sources, which a cell of its layout
+// names, as that in the source it was made from. False: it is not one.
+bool flow_source(const std::string& design, std::string* file, u32* line);
 
 // The command that has OpenROAD write its database as DEF, which it prints.
 // (It says "openroad: not found" and exits 127 where there is none.)
@@ -215,5 +227,6 @@ std::string flow_json(std::string text);
 
 const AsicFlow& librelane_flow();  // asiclibrelane.cpp
 const AsicFlow& orfs_flow();       // asicorfs.cpp
+const AsicFlow& siliconcompiler_flow();  // asicsiliconcompiler.cpp
 
 }  // namespace blit

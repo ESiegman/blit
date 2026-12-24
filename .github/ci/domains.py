@@ -118,7 +118,7 @@ DOMAINS = {
         checkpointdesign simcheckpoint vcdsplice appcheckpoint
         rtlcheck rtlmodel rtlverilog rtlvhdl vendornet vendornetedif vendornetverilog netview appnetlist
         svpre simprobe simprobevhdl simstop simbuild simdrive simdap appsimdebug wavefollow
-        netlist regrtl bitlogic rtleval regagree regagreertl regagreefw cosim schematic blockdesign formal fsm rtlfuzz timingpaths floorplan floorplandraw floorplannextpnr floorplandef asicflow asiclibrelane asicorfs filelist srcplan srcgraph conread constraints pins report fpgapareto
+        netlist regrtl bitlogic rtleval regagree regagreertl regagreefw cosim schematic blockdesign formal fsm rtlfuzz timingpaths floorplan floorplandraw floorplannextpnr floorplandef asicflow asiclibrelane asicorfs asicsiliconcompiler filelist srcplan srcgraph conread constraints pins report fpgapareto
         fpgaresults fpgahistory fpgatrenddraw moduleuse moduleusetext moduleuseyosys hls hlsschedule hlsschedvitis hlsschedbambu hlsschedguess hlsscheddraw ila trigseq trigsamples trigwrite tclsession cdc cdcsource cdcwaive rtlwidth bitslice bitsliceverilog bitslicevhdl vivadomsgs simprof svchecks svconfig svcov svcovreport covdb covlines svlog svmatrix svregress svtrigger
         svuvm svxtrace lintwaive wavecapture wavecompare wavedecode wavedrom timingcheck timinglog waveflow coretrace irqlatency wavedump waveline wavemodel wavescript wavetabs
         wavetile waveview wavevirtual apphdl apphdlbits apphdlcdc apphdlcheck apphdlnet apphdlpkg apphdlvhdl apphdlwave

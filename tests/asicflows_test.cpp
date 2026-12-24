@@ -1,10 +1,12 @@
-// Chip flows' runs read (asicflow.hpp), of two programs: LibreLane and
-// OpenROAD-flow-scripts. Each of tests/asicflow/*.txt is a real run of a
+// Chip flows' runs read (asicflow.hpp), of three programs: LibreLane,
+// OpenROAD-flow-scripts and SiliconCompiler (0.39, a chip's on sky130 and an
+// FPGA's, an iCE40's). Each of tests/asicflow/*.txt is a real run of a
 // small multiply-accumulate (sky130A with LibreLane 3.1, nangate45 with
 // OpenROAD-flow-scripts), cut down, its files one after another, each after
 // a line "==> path". From a run: its stages, what each measured, the cause
 // of a failed one, its timing paths by the sources' signals, and its layout.
 #include <unistd.h>
+#include <zlib.h>
 
 #include <algorithm>
 #include <cmath>
@@ -41,6 +43,12 @@ static std::string slurp(const std::string& path) {
 }
 static void put(const std::string& path, const std::string& text) {
     fs::create_directories(fs::path(path).parent_path());
+    if (path.ends_with(".gz")) {
+        const gzFile f = gzopen(path.c_str(), "wb1");
+        gzwrite(f, text.data(), static_cast<unsigned>(text.size()));
+        gzclose(f);
+        return;
+    }
     std::ofstream(path, std::ios::binary) << text;
 }
 static void unpack(const std::string& text, const std::string& dir) {
@@ -220,6 +228,157 @@ static void orfs(const std::string& samples, const std::string& root) {
     check("picoseconds", line(ps, "2_1").ends_with("setup -0.083 ns (wrong)") || line(ps, "2_1").ends_with("setup -0.082 ns (wrong)"));
 }
 
+// A script as SiliconCompiler's own pages have them.
+static constexpr const char* kScript = R"(from siliconcompiler import ASIC, Design
+
+
+class Mac(Design):
+    def __init__(self):
+        super().__init__("mac")
+
+
+def helper(project, *, density):
+    return project
+
+
+def build(
+        density: float = 40, pdk="sky130"):
+    project = ASIC(Mac())
+    project.constraint.area.set_density(density)
+    project.run()
+
+
+def both():
+    build(60)
+
+
+def _hidden():
+    build(70)
+)";
+
+static void siliconcompiler(const std::string& samples, const std::string& root) {
+    const std::string mac = slurp(samples + "/siliconcompiler-mac.v");
+    for (const char* run : {"chip", "dense", "to", "syntax", "missing", "fpga", "fpga-slow", "fpga-pins", "notool"}) {
+        const std::string at = root + "/" + run;
+        unpack(slurp(samples + "/siliconcompiler-" + run + ".txt"), at + "/build/mac/job0");
+        put(at + "/mac.v", mac);
+        put(at + "/mac.pcf", "set_io clk 35\n");
+        put(at + "/make.py", "import siliconcompiler\n# set_density(98)\nd = Design('mac')\nproject.constraint.area.set_density(98)\nproject.run()\n");
+    }
+    const auto run = [&](const char* name) { return newest(root + "/" + name, "job0"); };
+
+    const FlowRun r = run("chip");
+    check("what it is", r.flow + " " + r.design + " " + r.process + " " + r.config.substr(root.size()), "SiliconCompiler mac skywater130 /chip/make.py");
+    check("it went well", flow_run_words(r).starts_with("done in ") && !r.failed && r.over && !r.fpga);
+    check("each step, in an order they can run in", std::to_string(r.stages.size()) + " " + r.stages.front().name + " " + r.stages.back().name, "23 elaborate write.views");
+    check("a step of its Python's alone", line(r, "1"), "slang elaborate, done in 0.1 s: 1 warning");
+    check("synthesis", line(r, "2"), "yosys synthesis, done in 3.6 s: 440 cells · 52 registers · 9 warnings");
+    check("the timing beside the flow", line(r, "3"), "OpenSTA synthesis.timing, done in 2.1 s: setup -7.430 ns · hold +0.280 ns · 315.0 µW · 1 warning (wrong)");
+    check("the floorplan", line(r, "5"), "OpenROAD floorplan.init, done in 3.0 s: 42% used · 1 warning");
+    check("one skipped", line(r, "6"), "OpenROAD floorplan.macro_placement, done in 0.1 s: skipped");
+    check("routing", line(r, "17"), "OpenROAD route.repair_timing, done in : skipped");
+    check("the end", line(r, "23"), "OpenROAD write.views, done in 8.9 s: 1,343 cells · 61% used · setup -7.789 ns · hold +0.311 ns (wrong)");
+    const std::vector<TimingPath> paths = flow_paths(r);
+    check("its paths, by their registers' names", paths.empty() ? "none" : paths[0].from_signal + " to " + paths[0].to_signal, "acc[1] to acc[19]");
+    check("setup's and hold's", std::to_string(paths.size()), "6");
+    const std::string def = flow_design(r);
+    check("its layout", def.substr(root.size()), "/chip/build/mac/job0/place.detailed/0/outputs/mac.def.gz");
+    FloorplanBeside beside;
+    flow_beside(def, &beside);
+    Floorplan plan;
+    std::string why;
+    check("a packed layout is read: " + why, beside.tool == "SiliconCompiler" && floorplan_read(slurp(def), &plan, &why, beside) && floorplan_cells(plan) > 400);
+    FpgaResults n;
+    flow_results(r, &n);
+    check("as a build's results", fpga_results_words(n, nullptr), "WNS -7.789 ns, TNS -92.355 ns, WHS +0.311 ns · 0.000 W · DRC clean");
+
+    const FlowRun d = run("dense");
+    check("too dense, at the script's setting", cause(d), "file make.py:4:0 from 9: Utilization 113.018 % exceeds 100%.");
+    check("what it did not come to", line(d, "10"), "OpenROAD place.global, not reached in : ");
+    check("a source's error", cause(run("syntax")), "file mac.v:22:21 from 1: expected ';'");
+    put(root + "/missing/mac.v", mac.substr(0, mac.rfind("endmodule")) + "\n    guard u_guard (.clk(clk), .acc(acc));\nendmodule\n");
+    check("one in the sources put together, in the source", cause(run("missing")), "file mac.v:29:0 from 2: unknown module 'guard'");
+    const FlowRun to = run("to");
+    check("as far as it was asked to go", flow_run_words(to).starts_with("done in ") && to.over && !to.failed);
+    check("a step it was not asked for", line(to, "3"), "OpenSTA synthesis.timing, not reached in : not asked for");
+    std::string pruned = slurp(root + "/to/build/mac/job0/mac.pkg.json");
+    const std::string asked = "\"to\":{\"type\":\"[str]\",\"node\":{\"*\":{\"*\":{\"value\":[\"floorplan.init\"]}}}}";
+    if (const size_t at = pruned.find(asked); at != std::string::npos) pruned.replace(at, asked.size(), "\"prune\":{\"type\":\"[(str,str)]\",\"node\":{\"*\":{\"*\":{\"value\":[[\"synthesis.timing\",\"0\"],[\"floorplan.macro_placement\",\"0\"]]}}}}");
+    put(root + "/to/build/mac/job0/mac.pkg.json", pruned);
+    const FlowRun cut = run("to");
+    check("less what was pruned, and what comes of that alone", pruned.find("prune") != std::string::npos && cut.over && line(cut, "3").ends_with("not asked for") && cut.stages.back().said == "not asked for");
+    if (const size_t at = pruned.find("[\"floorplan.macro_placement\",\"0\"]"); at != std::string::npos) pruned.replace(at, 33, "[\"none\",\"0\"]");
+    put(root + "/to/build/mac/job0/mac.pkg.json", pruned);
+    check("one that waits for the rest is not over", !run("to").over && run("to").stages.size() == 23);
+    const FlowRun none = run("notool");
+    check("a tool that is not there", flow_run_words(none) + ", " + cause(none), "failed at 2 syn_fpga: Executable for syn_fpga/0 could not be found: yosys, file build/mac/job0/job.log:8:0 from 2: Executable for syn_fpga/0 could not be found: yosys");
+
+    const FlowRun f = run("fpga");
+    check("an FPGA's", f.flow + " " + f.design + " " + f.process + (f.fpga ? " FPGA" : ""), "SiliconCompiler mac ice40up5k-sg48 FPGA");
+    check("its place and route", line(f, "3"), "nextpnr apr, done in 0.4 s: 53 cells · 1% used · setup +65.574 ns");
+    n = {};
+    flow_results(f, &n);
+    check("its results", fpga_results_words(n, nullptr), "clk 56.3 MHz, slack +65.57 ns · LUT 1.0%");
+    const bool drawn = floorplan_read(slurp(flow_design(f)), &plan, &why);
+    check("its placed design", drawn ? plan.device + ", " + std::to_string(floorplan_cells(plan)) + " cells" : flow_design(f) + ": " + why, "up5k, 77 cells");
+    std::string from;
+    for (const FpCell& c : plan.cells)
+        if (std::string file = c.file; from.empty() && file == "inputs/mac.v")
+            if (u32 line = c.line; flow_source(flow_design(f), &file, &line)) from = c.file + ":" + std::to_string(c.line) + " is " + file.substr(root.size()) + ":" + std::to_string(line);
+    check("a cell of it, in the sources", from, "inputs/mac.v:16 is /fpga/mac.v:13");
+    const FlowRun slow = run("fpga-slow");
+    check("slower than asked for", cause(slow), "setup :0:0 from 3: Max frequency for clock 'clk$SB_IO_IN_$glb_clk': 56.31 MHz (FAIL at 200.00 MHz)");
+    const std::vector<TimingPath> late = flow_paths(slow, slow.cause.stage);
+    std::string sources;
+    for (const TimingPath& p : late)
+        for (const TimingHop& h : p.hops)
+            if (!h.source.empty()) sources += h.source.substr(std::min(root.size(), h.source.size())) + " ";
+    char b[300];
+    if (!late.empty()) std::snprintf(b, sizeof b, "%zu, %s %.2f of %.2f ns, slack %+.2f, %u levels, %s to %s", late.size(), late[0].group.c_str(), late[0].delay, late[0].requirement, late[0].slack, late[0].levels, late[0].from.c_str(), late[0].to.c_str());
+    check("its paths, from nextpnr's log", late.empty() ? "none" : b, "3, clk 17.76 of 5.00 ns, slack -12.76, 8 levels, a_q_SB_DFFSR_Q_1_DFFLC/O to product_SB_DFFSR_Q_DFFLC/I0");
+    check("its nets, where the sources have them", sources, "/fpga-slow/mac.v:6.29 /fpga-slow/mac.v:10.29 ");
+    check("a pin with no place, in the constraints", cause(run("fpga-pins")), "file mac.pcf:1:0 from 3: IO 'rst' is unconstrained in PCF (override this error with --pcf-allow-unconstrained)");
+
+    // One that runs: its manifest is the one it began with, and each step over has one of its own.
+    const std::string job = root + "/dense/build/mac/job0/", whole = slurp(job + "mac.pkg.json");
+    std::string begun = whole;
+    for (const char* was : {"\"success\"", "\"error\""})
+        for (size_t at = 0; (at = begun.find(was, at)) != std::string::npos;) begun.replace(at, std::string_view(was).size(), "\"pending\"");
+    std::string sofar = whole;
+    if (const size_t at = sofar.find("\"error\""); at != std::string::npos) sofar.replace(at, 7, "\"pending\"");
+    put(job + "mac.pkg.json", begun);
+    put(job + "floorplan.power_grid/0/outputs/mac.pkg.json", sofar);
+    fs::last_write_time(job + "mac.pkg.json", fs::last_write_time(job + "job.log") - std::chrono::hours(1));
+    const FlowRun going = run("dense");
+    check("still going", std::string(going.over ? "over" : "going") + ", " + flow_run_words(going), "going, at 9 floorplan.pin_placement");
+    check("what is over so far", line(going, "8"), "OpenROAD floorplan.power_grid, done in 2.8 s: ");
+    put(job + "mac.pkg.json", "{\"cut");
+    check("its manifest half written", flow_run_words(run("dense")), "at 9 floorplan.pin_placement");
+}
+
+static void scripts(const std::string& root) {
+    const auto tasks = [&](const std::string& dir) {
+        std::vector<BuildTask> t;
+        find_asic(root + "/" + dir, fs_list(root + "/" + dir), t);
+        std::string out;
+        for (const BuildTask& x : t) out += x.name + (x.def ? "*" : "") + " = " + x.cmd + (x.missing.empty() ? "" : " (missing)") + "; ";
+        return out;
+    };
+    const std::string smake = "/venv/bin/smake";
+    put(root + "/one" + smake, ""), put(root + "/several" + smake, ""), put(root + "/bare/.venv/bin/python", "");
+    put(root + "/one/heartbeat.py", std::string(kScript).substr(0, std::string(kScript).find("def both")) + "if __name__ == \"__main__\":\n    build()\n");
+    put(root + "/several/make.py", kScript);
+    put(root + "/several/lib.py", "from siliconcompiler import Design\n");
+    put(root + "/bare/fpga.py", "from siliconcompiler import FPGA\nFPGA(1).run()\n");
+    check("a script that runs its one function", tasks("one"), "ASIC flow: heartbeat.py* = venv/bin/python heartbeat.py; ");
+    check("a make.py, a task a function", tasks("several"), "ASIC flow: make.py, build* = venv/bin/smake build; ASIC flow: make.py, both = venv/bin/smake both; ");
+    check("a script alone, with no SiliconCompiler", tasks("bare"), "FPGA flow: fpga.py* = .venv/bin/python fpga.py (missing); ");
+    check("a script seen is its", std::string(asic_flow_tool("python3 fpga.py")), "SiliconCompiler");
+    check("smake is", std::string(asic_flow_tool("venv/bin/smake build")), "SiliconCompiler");
+    check("another script is not", std::string(asic_flow_tool("python3 lib.py")), "");
+    check("the programs, in words", asic_flow_names(), "LibreLane, OpenROAD-flow-scripts or SiliconCompiler");
+}
+
 static void commands(const std::string& root) {
     check("LibreLane's", std::string(asic_flow_tool("librelane --to OpenROAD.CTS config.json")), "LibreLane");
     check("OpenLane 2's", std::string(asic_flow_tool("cd x && ~/bin/openlane config.json")), "LibreLane");
@@ -262,6 +421,8 @@ int main(int argc, char** argv) {
     errors();
     librelane(argv[1], dir + "/ll");
     orfs(argv[1], dir + "/orfs");
+    siliconcompiler(argv[1], dir + "/sc");
+    scripts(dir + "/py");
     commands(dir);
     layouts();
     fs::remove_all(dir);

@@ -1225,8 +1225,8 @@ if(BLIT_DEV)
   add_executable(blit_floorplans_test tests/floorplans_test.cpp src/editor/floorplan.cpp src/editor/floorplannextpnr.cpp src/editor/floorplandef.cpp src/editor/floorplandraw.cpp src/editor/timingpaths.cpp src/editor/raster.cpp src/editor/diagram.cpp src/editor/flowchart.cpp src/editor/classdiagram.cpp src/editor/sequence.cpp src/editor/pie.cpp src/editor/gantt.cpp src/editor/mindmap.cpp src/editor/wavedrom.cpp src/editor/timingcheck.cpp ${BLIT_DIAGRAM_LANGUAGES} src/editor/markdown.cpp src/editor/look.cpp)
   target_link_libraries(blit_floorplans_test PRIVATE blit_core blit_view blit_syntax)
   add_test(NAME floorplans COMMAND blit_floorplans_test ${CMAKE_SOURCE_DIR}/tests/floorplan)
-  # Chip flows' runs, LibreLane's and OpenROAD-flow-scripts', read: their stages, a failure's cause, their paths and layouts (tests/asicflows_test.cpp).
-  add_executable(blit_asicflows_test tests/asicflows_test.cpp src/editor/asicflow.cpp src/editor/asiclibrelane.cpp src/editor/asicorfs.cpp src/editor/floorplan.cpp src/editor/floorplannextpnr.cpp src/editor/floorplandef.cpp src/editor/timingpaths.cpp src/editor/fpgaresults.cpp src/editor/simrun.cpp src/editor/engine.cpp)
+  # Chip flows' runs, LibreLane's, OpenROAD-flow-scripts' and SiliconCompiler's, read: their stages, a failure's cause, their paths and layouts (tests/asicflows_test.cpp).
+  add_executable(blit_asicflows_test tests/asicflows_test.cpp src/editor/asicflow.cpp src/editor/asiclibrelane.cpp src/editor/asicorfs.cpp src/editor/asicsiliconcompiler.cpp src/editor/floorplan.cpp src/editor/floorplannextpnr.cpp src/editor/floorplandef.cpp src/editor/timingpaths.cpp src/editor/fpgaresults.cpp src/editor/simrun.cpp src/editor/engine.cpp)
   target_link_libraries(blit_asicflows_test PRIVATE blit_core)
   add_test(NAME asicflows COMMAND blit_asicflows_test ${CMAKE_SOURCE_DIR}/tests/asicflow)
   # A vendor's netlist read into one form: EDIF, a checkpoint, structural Verilog (tests/vendornet_test.cpp).

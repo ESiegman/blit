@@ -1,0 +1,11 @@
+==> job.log
+| INFO     | Checking manifest before running.
+| INFO     | Setting up node elaborate/0 with slang/elaborate
+| INFO     | Setting up node syn_fpga/0 with yosys/syn_fpga
+| INFO     | Setting up node apr/0 with nextpnr/apr
+| INFO     | Missing tool can be installed via: "sc-install nextpnr"
+| ERROR    | Executable for apr/0 could not be found: nextpnr-ice40
+| INFO     | Missing tool can be installed via: "sc-install yosys"
+| ERROR    | Executable for syn_fpga/0 could not be found: yosys
+==> mac.pkg.json
+{"record":{"status":{"type":"<error,pending,queued,running,skipped,success,timeout>","node":{"apr":{"0":{"value":"pending"}},"elaborate":{"0":{"value":"pending"}},"syn_fpga":{"0":{"value":"pending"}}}}},"option":{"flow":{"type":"str","node":{"*":{"*":{"value":"fpgaflow-nextpnr-verilog"}}}},"jobname":{"type":"str","node":{"default":{"default":{"value":"job0"}}}},"design":{"type":"str","node":{"*":{"*":{"value":"mac"}}}},"fileset":{"type":"[str]","node":{"*":{"*":{"value":["rtl","pcf"]}}}}},"fpga":{"device":{"type":"str","node":{"*":{"*":{"value":"ice40up5k-sg48"}}}}},"flowgraph":{"fpgaflow-nextpnr-verilog":{"elaborate":{"0":{"tool":{"type":"str","node":{"*":{"*":{"value":"slang"}}}},"task":{"type":"str","node":{"*":{"*":{"value":"elaborate"}}}}}},"syn_fpga":{"0":{"input":{"type":"[(str,str)]","node":{"*":{"*":{"value":[["elaborate","0"]]}}}},"tool":{"type":"str","node":{"*":{"*":{"value":"yosys"}}}},"task":{"type":"str","node":{"*":{"*":{"value":"syn_fpga"}}}}}},"apr":{"0":{"input":{"type":"[(str,str)]","node":{"*":{"*":{"value":[["syn_fpga","0"]]}}}},"tool":{"type":"str","node":{"*":{"*":{"value":"nextpnr"}}}},"task":{"type":"str","node":{"*":{"*":{"value":"apr"}}}}}}}},"library":{"mac":{"fileset":{"rtl":{"file":{"verilog":{"type":"[file]","node":{"*":{"*":{"value":["mac.v"],"dataroot":["mac"]}}}}},"topmodule":{"type":"str","node":{"*":{"*":{"value":"mac"}}}}},"pcf":{"file":{"pcf":{"type":"[file]","node":{"*":{"*":{"value":["mac.pcf"],"dataroot":["mac"]}}}}}}},"dataroot":{"mac":{"path":{"type":"str","node":{"*":{"*":{"value":"/work"}}}}}}}}}
