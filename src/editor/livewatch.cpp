@@ -474,4 +474,24 @@ bool LiveLink::read(u64 addr, u32 n, std::string* out, std::string* why, int ms,
     return live_xp_bytes(answer, addr, n, out, why, width);
 }
 
+bool LiveLink::write(u64 addr, std::string_view bytes, std::string* why, int ms, u32 width) {
+    if (kind_ != "openocd") return *why = "memory cannot be written through it", false;
+    if (!connect(why)) return false;
+    // (write_memory ADDRESS WIDTH {VALUES}: OpenOCD 0.12 src/target/target.c,
+    // target_jim_write_memory; it answers nothing when it is done.)
+    char b[64];
+    std::snprintf(b, sizeof b, "write_memory 0x%llx %u {", static_cast<unsigned long long>(addr), width);
+    std::string req = b, answer;
+    for (size_t i = 0; i + width / 8 <= bytes.size(); i += width / 8) {
+        u32 v = 0;
+        for (u32 k = 0; k < width / 8; ++k) v |= static_cast<u32>(static_cast<u8>(bytes[i + k])) << (8 * k);
+        std::snprintf(b, sizeof b, i ? " 0x%x" : "0x%x", v);
+        req += b;
+    }
+    if (!ask(req + "}" + '\x1a', &answer, why, ms)) return false;
+    if (answer.empty()) return true;
+    *why = "OpenOCD: " + answer.substr(0, answer.find('\n'));
+    return false;
+}
+
 }  // namespace blit
