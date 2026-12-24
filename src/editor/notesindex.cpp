@@ -133,15 +133,44 @@ void NotesIndex::look_up(std::function<void(NotesDb*)> ask) {
     looks_.post([this, ask = std::move(ask)](const CancelToken& token) { answer(looker_, ask, token); }, {Priority::kInteractive, false, 0});
 }
 
-std::string notes_file_named(const std::string& folder, std::string_view name) {
+namespace {
+
+// Each file of the folder, those nearest the top first, until `one` says true.
+template <class F>
+void each_file(const std::string& folder, F one) {
     std::vector<std::string> todo{folder};
     for (size_t k = 0; k < todo.size() && k < 20'000; ++k)
         for (const FsEntry& e : fs_list(todo[k])) {
             if (e.name.starts_with('.')) continue;
             if (e.dir) todo.push_back(todo[k] + "/" + e.name);
-            else if (e.name == name) return todo[k] + "/" + e.name;
+            else if (one(e.name, todo[k])) return;
         }
-    return {};
+}
+
+}  // namespace
+
+std::string notes_file_named(const std::string& folder, std::string_view name) {
+    std::string out;
+    each_file(folder, [&](const std::string& n, const std::string& in) { return n == name && (out = in + "/" + n, true); });
+    return out;
+}
+
+std::string NotesFiles::named(const std::string& folder, std::string_view name) {
+    std::lock_guard lock(mu_);
+    const std::string key(name);
+    if (folder == folder_)
+        if (const auto it = at_.find(key); it != at_.end() && fs_kind(it->second) == 1) return it->second;
+    const u64 now = now_ns();
+    if (folder != folder_ || !read_ns_ || now - read_ns_ > 2'000'000'000ull) {
+        folder_ = folder, at_.clear();
+        each_file(folder, [&](const std::string& n, const std::string& in) {
+            if (!note_file(n)) at_.try_emplace(n, in + "/" + n);
+            return false;
+        });
+        read_ns_ = now_ns();
+    }
+    const auto it = at_.find(key);
+    return it == at_.end() || fs_kind(it->second) != 1 ? std::string() : it->second;
 }
 
 }  // namespace blit

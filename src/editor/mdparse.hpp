@@ -85,6 +85,8 @@ struct MdAlert {
     u8 ink = kMdText;
 };
 MdAlert md_alert(int level);
+// The level of a quote that is a note embedded in another ("[!embed]": noteembed.hpp).
+inline constexpr int kMdEmbedded = 6;
 // An HTML tag's attribute ("" none).
 std::string md_attribute(std::string_view tag, std::string_view name);
 

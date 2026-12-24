@@ -57,8 +57,4 @@ bool paper_size(std::string_view name, float* w, float* h);
 // (turned by its camera, or in a printer's four colours).
 bool jpeg_as_is(std::string_view bytes, int* w, int* h, int* channels);
 
-// A note's own marks as Markdown the pages can show: [[Note|text]] its
-// text (a link within the note stays one), ![[picture.png|480]] a picture.
-std::string note_as_markdown(std::string_view text);
-
 }  // namespace blit

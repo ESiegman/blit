@@ -314,8 +314,9 @@ static void pieces() {
 
     float w = 0, h = 0;
     check("papers", paper_size("a4", &w, &h) && w < 600 && paper_size("letter", &w, &h) && w == 612 && !paper_size("napkin", &w, &h));
-    check("a note's marks", note_as_markdown("See [[Groups|the groups]], [[#A b]] and ![[plot.png|480]] `[[x]]`"),
-          "See the groups, [A b](#a-b) and <img src=\"plot.png\" width=\"480\" alt=\"plot.png\"> `[[x]]`");
+    // (noteembed.hpp's frame round a note in another.)
+    const Pdf framed(made("Before\n\n> [!embed]\n> **Groups**\n>\n> - one\n\nAfter\n").bytes);
+    check("a note embedded", framed.wrong + "|" + (framed.text[0].contains("Groups") && framed.text[0].contains("one") && !framed.text[0].contains("embed") ? "drawn" : framed.text[0]), "|drawn");
     std::stop_source stop;
     stop.request_stop();
     l.stop = stop.get_token();
@@ -363,7 +364,7 @@ static void scrambled() {
                 default: t.insert(at, t.substr(rng() % t.size(), rng() % 60)); break;
             }
         }
-        const Pdf pdf(made(note_as_markdown(t)).bytes);
+        const Pdf pdf(made(t).bytes);
         if (!pdf.wrong.empty()) return check("scrambled, round " + std::to_string(round), pdf.wrong, "");
     }
 }

@@ -495,6 +495,7 @@ public:
     void debug_toggle_hip_errors();
     void debug_disasm_ask(bool from_ip = false);
     void debug_disasm_render(u64 at);
+    void debug_disasm_custom();
     void debug_disasm_more(int dir);  // (more instructions before (dir < 0) or after those shown)
     void debug_send_instructions();
     void debug_memory_pick();
