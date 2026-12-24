@@ -2705,6 +2705,7 @@ void Debugger::debug_dump_open(const std::string& program, const std::string& el
     Board board;  // (for its gdb: the project's own, for a program of the project's here)
     BuildTask task;
     if (const BuildTask* c = host_.board_config(); c && !is_remote(program)) task = *c, board = c->board;
+    if (board.chip.empty()) board.chip = dump->chip;
     const BoardDebug plan = dump_debug(board, elf, "exec " + sh_word(program_path()) + " --dump-server " + sh_word(here) + " " + sh_word(elf));
     if (!plan.why.empty()) return host_.notify(plan.why, 2);
     if (u.state != State::kIdle) debug_park();

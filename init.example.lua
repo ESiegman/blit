@@ -414,6 +414,7 @@
 ---------------------------------------------------------------- serial ports
 -- blit.opt.serial.baud = 115200  -- a serial tab's speed when the board's run configuration gives none
 -- blit.opt.serial.line_end = "cr"  -- what Return sends to the port: "cr", "lf" or "crlf" (each tab can change it)
+-- blit.opt.flash.dump_look = false  -- do not look in a connected board's flash for a crash dump nobody has read (\ h H c reads one)
 -- blit.opt.flash.rated_erases = 100000  -- the erases a sector of the board's flash is rated for, which flash wear is a share of
 -- blit.opt.rtt.line_end = "lf"  -- what Return sends down an RTT channel: "cr", "lf" or "crlf" (each tab can change it)
 

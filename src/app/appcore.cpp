@@ -170,6 +170,7 @@
 #include "appcontainers.hpp"
 #include "appioc.hpp"
 #include "appitrace.hpp"
+#include "appflashdump.hpp"
 #include "appflashwear.hpp"
 #include "appfloorplan.hpp"
 #include "appnetlist.hpp"
@@ -2079,6 +2080,7 @@ struct App::Lent final : AppCore {
         app.regs().stopped(stopped);
         app.itrace().stopped(stopped);
         app.chip().stopped(stopped);
+        if (!stopped) app.flash_dump().look_again(true);  // (ended: a crash in it may have left a dump)
     }
     void unnotify_starting(const std::string& start) override { app.unnotify_starting(start); }
     void trust_folder(const std::string& root) override { app.trust_folder(root); }
@@ -2270,6 +2272,7 @@ struct App::Features {
     LfsFeature lfs{core, core, core, core, core};
     EspFeature esp{core, core, core, core, core, core, core};
     FlashWearFeature flash_wear{esp, core, core, core, core, core, core, core, core};
+    FlashDumpFeature flash_dump{esp, core, core, core, core, core, core, core};
     ContainerFeature dev_container{core, core, core, core};
     MatlabToolsFeature matlab_tools{core, core, core, core, core};
     SyntaxDiffFeature syntax_diff{core, core, core, core, core};
@@ -2465,6 +2468,7 @@ RailsFeature& App::rails() { return features().rails; }
 DevicesFeature& App::device_list() { return features().device_list; }
 DeviceDesk& App::device_desk() { return features().core.desk; }
 FlashWearFeature& App::flash_wear() { return features().flash_wear; }
+FlashDumpFeature& App::flash_dump() { return features().flash_dump; }
 DeviceUpdateFeature& App::device_updates() { return features().device_updates; }
 PacketsFeature& App::packets() { return features().packets; }
 BusTimingFeature& App::bus_timing() { return features().bus_timing; }
@@ -2609,6 +2613,7 @@ bool App::feature_busy(std::string_view which) const {
     if (which == "hardware for scripts") return features_->hw_scripts.busy();
     if (which == "ble") return features_->ble.busy();
     if (which == "flash wear") return features_->flash_wear.busy();
+    if (which == "crash dumps in flash") return features_->flash_dump.busy();
     if (which == "device updates") return features_->device_updates.busy();
     if (which == "capture") return features_->frame_capture.busy();
     if (which == "block RAM") return features_->bram.busy();

@@ -888,11 +888,12 @@ std::vector<Leaf> leader_tree() {
     cmd("hha", "arm hardware for scripts", "Arm hardware for scripts");
     cmd("hhm", "hardware test figures", "Show what the hardware tests measured");
     cmd("hhd", "disarm hardware for scripts", "Disarm hardware for scripts");
-    group("hH", "filesystem image / flash wear");
+    group("hH", "files / wear / crash dump");
     cmd("hHb", "build\xE2\x80\xA6", "Build the filesystem image\xE2\x80\xA6");
     cmd("hHf", "flash", "Flash the filesystem image");
     cmd("hHs", "show an image\xE2\x80\xA6", "Show a filesystem image\xE2\x80\xA6");
     cmd("hHr", "read from the board", "Read the filesystem from the board (ESP-IDF)");
+    cmd("hHc", "crash dump, from the board", "Read the crash dump from the board");
     cmd("hHw", "flash wear, from the board", "Show the flash wear from the board");
     cmd("hHi", "flash wear of an image\xE2\x80\xA6", "Show the flash wear of an image\xE2\x80\xA6");
     group("hV", "device update / mcuboot / trustzone");

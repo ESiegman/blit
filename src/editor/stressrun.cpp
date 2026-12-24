@@ -323,7 +323,8 @@ echo $tick >tick.pid
 : >busy.pids
 i=0
 while [ $i -lt $busy ]; do
-    apart env BLIT_STRESS="$mark-busy." sh -c 'while :; do :; done' </dev/null >/dev/null 2>&1 3>&-
+    # (Ends by itself once run.sh is gone, should the watch be killed too.)
+    apart env BLIT_STRESS="$mark-busy." sh -c 'while kill -0 "$1" 2>/dev/null; do n=0; while [ $n -lt 9999 ]; do n=$((n + 1)); done; done' blit-busy $$ "$d" </dev/null >/dev/null 2>&1 3>&-
     echo $! >>busy.pids
     i=$((i + 1))
 done

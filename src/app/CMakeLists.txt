@@ -75,6 +75,7 @@ add_executable(blit
   appdired.cpp
   appdevices.cpp
   appdeviceupdate.cpp
+  appflashdump.cpp
   appflashwear.cpp
   appdiagramrun.cpp
   appdiagramview.cpp

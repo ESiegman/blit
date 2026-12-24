@@ -8,7 +8,7 @@ the Build tab, Flash programs it, and F5 debugs it on the chip. ESP-IDF,
 PlatformIO and the rest are used where the project has them. A missing
 tool is named, with an Install button.
 
-On this page: [ESP-IDF and PlatformIO](#esp-idf-and-platformio) · [Zephyr](#zephyr) · [The board: probe and port](#the-board-probe-and-port) · [Devices](#devices) · [Flashing the board](#flashing-the-board) · [Debugging the board](#debugging-the-board) · [Where the bytes are](#where-the-bytes-are) · [Linker scripts](#linker-scripts) · [A memory map drawn](#a-memory-map-drawn) · [Board actions](#board-actions) · [An ESP32's partition table and NVS](#an-esp32s-partition-table-and-nvs) · [Bench instruments (SCPI)](#bench-instruments-scpi) · [A USB device's descriptors](#a-usb-devices-descriptors) · [BLE devices](#ble-devices) · [Filesystem images](#filesystem-images) · [Flash wear](#flash-wear) · [Signed images and MCUboot's slots](#signed-images-and-mcuboots-slots) · [Device updates](#device-updates) · [Wokwi](#wokwi) · [TrustZone's two images](#trustzones-two-images) · [Packets and bus timing](#packets-and-bus-timing) · [A CAN bus](#a-can-bus) · [DMA buffers, caches and the MPU (STM32H7)](#dma-buffers-caches-and-the-mpu-stm32h7) · [Stack depth](#stack-depth) · [A register's number as its fields](#a-registers-number-as-its-fields) · [Which interrupts and tasks share which globals](#which-interrupts-and-tasks-share-which-globals) · [RTOS tasks and queues](#rtos-tasks-and-queues) · [RTOS timeline (SystemView)](#rtos-timeline-systemview) · [Firmware images](#firmware-images) · [Kconfig (ESP-IDF)](#kconfig-esp-idf) · [STM32CubeMX projects (.ioc)](#stm32cubemx-projects-ioc) · [Power traces (PPK2)](#power-traces-ppk2) · [One time cursor across tabs](#one-time-cursor-across-tabs) · [Crash dumps decoded](#crash-dumps-decoded) · [Core dumps from a board](#core-dumps-from-a-board) · [The serial monitor](#the-serial-monitor) · [RTT, semihosting and defmt](#rtt-semihosting-and-defmt) · [SWO: ITM text, exception trace, PC sampling](#swo-itm-text-exception-trace-pc-sampling) · [An instruction trace from the chip](#an-instruction-trace-from-the-chip)
+On this page: [ESP-IDF and PlatformIO](#esp-idf-and-platformio) · [Zephyr](#zephyr) · [The board: probe and port](#the-board-probe-and-port) · [Devices](#devices) · [Flashing the board](#flashing-the-board) · [Debugging the board](#debugging-the-board) · [Where the bytes are](#where-the-bytes-are) · [Linker scripts](#linker-scripts) · [A memory map drawn](#a-memory-map-drawn) · [Board actions](#board-actions) · [An ESP32's partition table and NVS](#an-esp32s-partition-table-and-nvs) · [Bench instruments (SCPI)](#bench-instruments-scpi) · [A USB device's descriptors](#a-usb-devices-descriptors) · [BLE devices](#ble-devices) · [Filesystem images](#filesystem-images) · [Flash wear](#flash-wear) · [Signed images and MCUboot's slots](#signed-images-and-mcuboots-slots) · [Device updates](#device-updates) · [Wokwi](#wokwi) · [TrustZone's two images](#trustzones-two-images) · [Packets and bus timing](#packets-and-bus-timing) · [A CAN bus](#a-can-bus) · [DMA buffers, caches and the MPU (STM32H7)](#dma-buffers-caches-and-the-mpu-stm32h7) · [Stack depth](#stack-depth) · [A register's number as its fields](#a-registers-number-as-its-fields) · [Which interrupts and tasks share which globals](#which-interrupts-and-tasks-share-which-globals) · [RTOS tasks and queues](#rtos-tasks-and-queues) · [RTOS timeline (SystemView)](#rtos-timeline-systemview) · [Firmware images](#firmware-images) · [Kconfig (ESP-IDF)](#kconfig-esp-idf) · [STM32CubeMX projects (.ioc)](#stm32cubemx-projects-ioc) · [Power traces (PPK2)](#power-traces-ppk2) · [One time cursor across tabs](#one-time-cursor-across-tabs) · [Crash dumps decoded](#crash-dumps-decoded) · [Core dumps from a board](#core-dumps-from-a-board) · [Crash dumps kept in flash](#crash-dumps-kept-in-flash) · [The serial monitor](#the-serial-monitor) · [RTT, semihosting and defmt](#rtt-semihosting-and-defmt) · [SWO: ITM text, exception trace, PC sampling](#swo-itm-text-exception-trace-pc-sampling) · [An instruction trace from the chip](#an-instruction-trace-from-the-chip)
 
 ## ESP-IDF and PlatformIO
 
@@ -3116,13 +3116,15 @@ logging backend prints them (`#CD:BEGIN#` to `#CD:END#`) and as bytes, on
 Cortex-M, 32 and 64-bit RISC-V, 64-bit Arm, x86 and Xtensa. With
 `CONFIG_DEBUG_COREDUMP_MEMORY_DUMP_THREADS` or
 `CONFIG_DEBUG_COREDUMP_MEMORY_DUMP_LINKER_RAM` the other threads are listed
-too, by name.
+too, by name. **ESP-IDF's** are read too, as a log has them (base64 between
+`CORE DUMP START` and `CORE DUMP END`) and as bytes.
 
 The ELF is found for you: the board's, else the newest in the project
 that the dump can be of. One for another processor, or with no code where
 the board stopped, is passed over, and when none fits blit says why and
-asks. A dump does not say which build it came from, so an ELF rebuilt
-since may still be taken: check that the source line makes sense.
+asks. A dump of Zephyr's does not say which build it came from, so an ELF rebuilt
+since may still be taken: check that the source line makes sense. One of
+ESP-IDF's does say, and another build's ELF is not taken.
 
 Nothing runs in a dump: stepping and calling functions are not there. What the
 dump left out (a minimal one has little besides the stack) reads as not
@@ -3132,6 +3134,58 @@ it; blit serves the dump to it (`blit --dump-server DUMP ELF`, which
 any gdb can use: `target remote | blit --dump-server crash.log
 zephyr.elf`). A project on another machine has its dump and ELF copied here
 for the session.
+
+## Crash dumps kept in flash
+
+A firmware can write the dump of its crash into a partition of its own
+flash, where it stays until the next one. **Read the crash dump from the
+board** (`\ h H c`) reads it and opens it in the debugger where the
+firmware crashed, with every task's stack, its registers and the memory
+the dump holds; the fault report says why, in words. Nothing can be run
+on: it is the moment of the crash. The dumps read:
+
+- **ESP-IDF's** (`CONFIG_ESP_COREDUMP_ENABLE_TO_FLASH`; ESP-IDF v4 to
+  v6), of the Xtensa chips (ESP32, -S2, -S3) and the RISC-V ones (-C2,
+  -C3, -C5, -C6, -C61, -H2, -P4, -S31), in either of its forms: an ELF
+  core, or each task's stack (`CONFIG_ESP_COREDUMP_DATA_FORMAT_BIN`).
+- **Zephyr's** (`CONFIG_DEBUG_COREDUMP_BACKEND_FLASH_PARTITION`), of the
+  processors in "Core dumps from a board" above.
+
+Where it is comes from the project: the partition of ESP-IDF's table
+whose subtype is `coredump`, the devicetree's partition labelled
+`coredump-partition`, or a part of `run.json`'s board with "coredump" in
+its name ("What the flash will hold"). With none, blit asks for an
+address and a size. An ESP32's flash is read by `esptool` on its serial
+port, which resets the chip; any other chip's by the board's flash tool
+(probe-rs, OpenOCD, pyOCD, STM32CubeProgrammer or J-Link) as memory,
+through the probe, while the program runs on. No more is read than the
+dump is long. A partition in a flash beside the chip that the processor
+does not see as memory cannot be read so, and blit says it.
+
+The dump is opened with the ELF of the project that made it. ESP-IDF's
+dump holds the start of its ELF's SHA-256, so a dump of another build is
+refused, as is one of another architecture, with the reason. So are a
+dump whose checksum is wrong, and flash that is encrypted. It needs a gdb
+for the chip (Espressif's `xtensa-esp32-elf-gdb` for an ESP32), as
+debugging the board does; blit names the one that is missing. Each dump
+read is kept, the newest 20, in the project's state folder (in
+`.blit/dumps` for a project on another machine), and **Debug a core
+file…** opens one again.
+
+blit says when a connected board holds a dump that you have not read
+yet, with a button that reads it:
+
+- In a serial monitor or a task's output, ESP-IDF's firmware says it
+  itself, as it crashes and each time it starts (`Found core dump 9396
+  bytes in flash`). It says no more of the dump than its size: one of the
+  size of a dump you have read is said only once, as that.
+- Any other chip's flash is looked at when the project opens, when
+  blit's window comes to the front and when a debugging session ends:
+  256 bytes, through the probe, with the program running on. That is
+  done once each time the probe is plugged in, only for a folder you
+  trust, and never while something else uses the probe.
+  `blit.opt.flash.dump_look = false` turns it off. An ESP32 is not looked
+  at this way, as it would be reset.
 
 ## The serial monitor
 

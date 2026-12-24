@@ -329,6 +329,7 @@ struct Config {
     bool term_env_run = true;
     bool term_env_file = true;
     std::vector<std::string> devices_machines;  // more machines whose hardware the Devices tab lists, as ssh names them (appdevices.cpp)
+    bool flash_dump_look = true;      // a connected board's flash looked at for a crash dump nobody has read (appflashdump.cpp)
     int flash_rated_erases = 100000;  // how many erases a sector of flash is rated for: what its wear is measured against (appflashwear.cpp)
     u32 serial_baud = 115200;        // a serial port's speed when its board says none (appserial.cpp)
     std::string serial_line_end = "cr";  // what Return sends to a serial port: "cr", "lf" or "crlf"
