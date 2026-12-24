@@ -37,19 +37,27 @@ jobs:
           script = "".join(json.loads(l.strip()) for l in parts.splitlines()).replace("@DIR@", "$env:LOCALAPPDATA+'\\blit test'")
           command = re.search(r'return "(powershell [^"]*-EncodedCommand )"', text).group(1)
           enc = lambda s: base64.b64encode(s.encode("utf-16-le")).decode()
-          echo = "$i=[Console]::OpenStandardInput();$o=[Console]::OpenStandardOutput();$o.WriteByte(65);$o.Flush();while(($c=$i.ReadByte()) -ge 0){$o.WriteByte($c);$o.Flush()}"
+          tail = "$o=[Console]::OpenStandardOutput();$o.WriteByte(65);$o.Flush();"
+          byte = tail + "while(($c=$i.ReadByte()) -ge 0){$o.WriteByte($c);$o.Flush()}"
+          block = tail + "$b=New-Object byte[] 4096;while(($n=$i.Read($b,0,4096)) -gt 0){$o.Write($b,0,$n);$o.Flush()}"
+          con = "$i=[Console]::OpenStandardInput();"
+          fs = "$h=[Console].Assembly.GetType('Microsoft.Win32.Win32Native').GetMethod('GetStdHandle',[Reflection.BindingFlags]'NonPublic,Static').Invoke($null,@(-10));$i=New-Object IO.FileStream((New-Object Microsoft.Win32.SafeHandles.SafeFileHandle($h,$false)),'Read',4096,%s);"
+          child = tail + "$s=New-Object Diagnostics.ProcessStartInfo 'findstr','x';$s.UseShellExecute=$false;$q=[Diagnostics.Process]::Start($s);$q.WaitForExit()"
+          agent = tail + "$s=New-Object Diagnostics.ProcessStartInfo '" + os.path.abspath("agents/bin/blit-agent-windows-x86_64.exe") + "','';$s.UseShellExecute=$false;$q=[Diagnostics.Process]::Start($s);$q.WaitForExit()"
           me = os.environ["USERNAME"] + "@localhost"
           opts = ["-T", "-o", "BatchMode=yes", "-o", "StrictHostKeyChecking=no"]
           ssh1 = r"C:\Windows\System32\OpenSSH\ssh.exe"
           ssh2 = r"C:\Program Files\Git\usr\bin\ssh.exe"
           for name, argv in {
-              "no ssh, echo": command.split() + [enc(echo)],
-              "no ssh, script": command.split() + [enc(script)],
-              "windows ssh, echo": [ssh1, *opts, me, command + enc(echo)],
-              "git ssh, echo": [ssh2, *opts, me, command + enc(echo)],
-              "windows ssh, script": [ssh1, *opts, me, command + enc(script)],
-              "git ssh, script": [ssh2, *opts, me, command + enc(script)],
-              "git ssh, findstr": [ssh2, *opts, me, "findstr x"],
+              "block": [ssh1, *opts, me, command + enc(con + block)],
+              "file": [ssh1, *opts, me, command + enc(fs % "$false" + byte)],
+              "file async": [ssh1, *opts, me, command + enc(fs % "$true" + byte)],
+              "file, block": [ssh1, *opts, me, command + enc(fs % "$false" + block)],
+              "file async, block": [ssh1, *opts, me, command + enc(fs % "$true" + block)],
+              "file, no InputFormat": [ssh1, *opts, me, command.replace("-InputFormat None ", "") + enc(fs % "$false" + byte)],
+              "child": [ssh1, *opts, me, command + enc(child)],
+              "agent": [ssh1, *opts, me, command + enc(agent)],
+              "python": [ssh1, *opts, me, "python -c \"import os;[os.write(1,os.read(0,999)) for i in range(3)]\""],
           }.items():
               t = time.time()
               p = subprocess.Popen(argv, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, bufsize=0)
@@ -59,10 +67,14 @@ jobs:
                       got.append((round(time.time() - t, 1), k, b))
               for f, k in ((p.stdout, "o"), (p.stderr, "e")):
                   threading.Thread(target=read, args=(f, k), daemon=True).start()
-              time.sleep(4)
-              p.stdin.write(b"blit-agent-x.exe\n")
               time.sleep(3)
-              p.stdin.write(b"x more\n")
+              hello = b"\x15\x00\x00\x00\x01\x07\x00\x00\x00\x02\x00\x00\x00\x08\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00"
+              try:
+                  p.stdin.write(hello if name == "agent" else b"x first\n")
+              except OSError as e:
+                  print(e)
+              time.sleep(2)
+              p.stdin.write(b"" if name == "agent" else b"x more\n")
               time.sleep(2)
               p.stdin.close()
               time.sleep(2)
