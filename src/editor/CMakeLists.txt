@@ -9,6 +9,8 @@ target_sources(blit PRIVATE
   asm.cpp
   atspi.cpp
   benchres.cpp
+  audiofile.cpp
+  audioview.cpp
   bibtex.cpp
   boardcmd.cpp
   boardsketch.cpp
@@ -72,6 +74,7 @@ target_sources(blit PRIVATE
   buildsdk.cpp
   buildzephyr.cpp
   excost.cpp
+  fft.cpp
   loopreport.cpp
   objcode.cpp
   vtables.cpp
