@@ -120,6 +120,14 @@ static void test_blocks() {
     check("in a quote, with an address", rows("> | [a][r] | b |\n> |---|---|\n\n[r]: x.md", 1), "block 0-2 > | [a][r] | b |\n> |---|---|\n\n[r]: x.md\n");
     check("math on its own", rows("a\n\n  $$\n  x\n  $$", 3), "block 2-5+2 $$\nx\n$$\n");
     check("a diagram", rows("```mermaid\ngraph LR\na-->b\n```", 2), "block 0-4 ```mermaid\ngraph LR\na-->b\n```\n");
+    const std::string result = "a\n```result\nbuild: ~/lab\n```\n";
+    check("a live result, in a file that has none", rows(result, 2), "as written");
+    LiveNote n;
+    n.set(result);
+    n.set(result, true);
+    const LiveBlock* const b = n.block(2);
+    check("in a note", b ? std::to_string(b->first) + "-" + std::to_string(b->end) + " " + b->text : "none", "1-4 ```result\nbuild: ~/lab\n```\n");
+    check("its lines to be drawn anew", std::to_string(n.changed(2) == n.gen()) + std::to_string(n.changed(0) == n.gen()), "10");
     check("a picture", rows("- ![a](b.png)", 0) + rows("x ![[b.png|40]]", 0), "block 0-1 - ![a](b.png)\nblock 0-1 x ![[b.png|40]]\n");
     check("no picture", rows("`![a](b.png)`", 0), "![a](b.png)");
 }

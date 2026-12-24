@@ -54,8 +54,9 @@ struct LiveLook {
 class LiveNote {
 public:
     // The note's text as it is now: read again, and each line whose look
-    // may be another stamped with the new gen().
-    void set(std::string text);
+    // may be another stamped with the new gen(). `results`: a live result's
+    // block is drawn too (noteresult.hpp: a note of the notes folder has them).
+    void set(std::string text, bool results = false);
     u64 gen() const { return gen_; }
     u64 changed(u64 line) const { return line < stamps_.size() ? stamps_[line] : gen_; }
 
@@ -90,6 +91,7 @@ private:
     std::vector<LiveBlock> blocks_;
     mutable MdRefs refs_;  // (what a text is read for, too: refs_with)
     std::vector<u64> stamps_;
+    bool results_ = false;
     u64 gen_ = 0;
     // The paragraph read last: a paragraph's lines are asked for one after another.
     mutable std::vector<MdSpan> read_;

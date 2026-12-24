@@ -31,6 +31,7 @@ namespace blit {
 
 class CiteFeature;
 class NoteLinksFeature;
+class NoteResultsFeature;
 struct FrameDesc;
 struct MathHover;  // (lspaccess.hpp)
 struct MdPic;
@@ -42,8 +43,8 @@ struct MdView;
 bool markdown_code_colours(std::string_view word, std::string_view code, std::span<const GrammarSource> grammars, const SyntaxOptions& opt, std::vector<u8>* inks);
 class MarkdownFeature {
 public:
-    MarkdownFeature(CiteFeature& cites, NoteLinksFeature& notes, BufferAccess& docs, PanelHost& panels, TaskRunner& tasks, Status& status, Workspace& workspace, NotebookAccess& notebooks,
-                    PerfAccess& perf, FrameAccess& frame, LayoutAccess& layout, InputAccess& input, ViewAccess& views);
+    MarkdownFeature(CiteFeature& cites, NoteLinksFeature& notes, NoteResultsFeature& results, BufferAccess& docs, PanelHost& panels, TaskRunner& tasks, Status& status, Workspace& workspace,
+                    NotebookAccess& notebooks, PerfAccess& perf, FrameAccess& frame, LayoutAccess& layout, InputAccess& input, ViewAccess& views);
     ~MarkdownFeature();
     MarkdownFeature(const MarkdownFeature&) = delete;
     MarkdownFeature& operator=(const MarkdownFeature&) = delete;
@@ -99,6 +100,9 @@ public:
     void pieces_ask(u64 split);
     void pieces_drop(u64 split);
     u8 pieces_glyphs(u64 split);  // (the raised and lowered characters the font has)
+    // A link in one drawn that does something in the note (a live result's
+    // Freeze), done; `line`: the one the piece starts at. False: it is no such link.
+    bool piece_follow(u64 split, const std::string& link, u32 line);
     // A picture of theirs put where its room is: its corner, cut to `clip`.
     void piece_picture(FrameDesc& fd, u64 split, const MdPic& pic, int left, int top, const int (&clip)[4]);
 
@@ -141,6 +145,7 @@ private:
 
     CiteFeature& cites_;
     NoteLinksFeature& notes_;
+    NoteResultsFeature& results_;
     BufferAccess& docs_;
 
     PanelHost& panels_;

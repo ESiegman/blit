@@ -182,7 +182,7 @@ bool feed_add(StateDb& db, FeedRun& r, std::string* why) {
 }
 
 bool feed_metrics_add(StateDb& db, const std::string& commit, const std::string& branch, i64 run_id, i64 at, const std::vector<FeedMetric>& m, std::string* why) {
-    if (commit.empty() || m.empty()) return true;
+    if ((commit.empty() && !run_id) || m.empty()) return true;
     return db.transaction(
         [&] {
             for (const FeedMetric& x : m)
@@ -231,6 +231,27 @@ std::optional<FeedRun> feed_get(StateDb& db, i64 id) {
         out = run_of(row);
         return false;
     });
+    return out;
+}
+
+std::optional<FeedRun> feed_last(StateDb& db, const std::string& kind, const std::string& name, i64 ended, i64 before) {
+    std::optional<FeedRun> out;
+    (void)db.query(std::string("SELECT ") + kRunColumns + ", log FROM feed WHERE kind = ?1 AND stopped = 0 AND (?2 = '' OR name = ?2) AND (?3 = 0 OR ended = ?3) AND (?4 = 0 OR id < ?4) ORDER BY id DESC LIMIT 1",
+                   {StateValue(kind), StateValue(name), StateValue(ended), StateValue(before)}, [&](const StateRow& row) {
+                       out = run_of(row);
+                       return false;
+                   });
+    return out;
+}
+
+std::vector<FeedMetric> feed_sizes_of(StateDb& db, const FeedRun& r) {
+    std::vector<FeedMetric> out;
+    (void)db.query("SELECT metric, value, unit, MAX(id) FROM telemetry WHERE unit = 'B' AND (run_id = ?1 OR (run_id = 0 AND commit_id = ?2 AND at >= ?3 AND "
+                   "at < COALESCE((SELECT MIN(ended) FROM feed WHERE id > ?1 AND kind = 'build'), 9223372036854775807))) GROUP BY metric ORDER BY MIN(id)",
+                   {StateValue(r.id), StateValue(r.commit), StateValue(r.ended)}, [&](const StateRow& row) {
+                       out.push_back({row[0].text(), row[1].kind == StateValue::kReal ? row[1].r : static_cast<double>(row[1].integer()), row[2].text()});
+                       return true;
+                   });
     return out;
 }
 
