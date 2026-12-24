@@ -39,6 +39,9 @@ public:
     // (the file tree shown with them).
     virtual std::vector<std::string> extra_folders() = 0;
     virtual void set_extra_folders(const std::vector<std::string>& paths, bool show) = 0;
+    // Folders of the open one to be heard of too when something in them
+    // changes, though the file tree has not read them.
+    virtual void hear_folders(const std::vector<std::string>& folders) = 0;
     // With folders added beside: the session folder the file in front is in,
     // else the one it was last (a tab of no file's keeps it). Without them,
     // the file tree's folder; "" with none open.

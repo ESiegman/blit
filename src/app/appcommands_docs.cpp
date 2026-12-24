@@ -23,6 +23,7 @@
 #include "appnotelinks.hpp"
 #include "apppicturelink.hpp"
 #include "appnotes.hpp"
+#include "appkanban.hpp"
 #include "applog.hpp"
 #include "appregexengines.hpp"
 #include "appmessages.hpp"
@@ -54,6 +55,7 @@ BLIT_COMMANDS(Docs, 1500) {
         if (opt_.notes) panel_show_named("Tasks");  // (the Notes window's; a code window's: a list to choose from)
         else notes().tasks();
     });
+    cmds.own("Show the project board", {}, [this] { kanban().open(); });
     cmds.own("Tick the task on this line", {}, [this] { notes().tick_here(); }).needs |= kNeedText;
     cmds.own("Capture a note\xE2\x80\xA6", {}, [this] { notes().capture(); });
     cmds.own("Follow the link to a note", {}, [this] { note_links().follow_here(); }).needs |= kNeedText;

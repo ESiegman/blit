@@ -1710,7 +1710,9 @@ own, in capitals, inside a comment (after `//`, `#`, `--`, `;`, `%`, `/*`
 or `<!--`), so a variable named `todo_list` or the word in a string is left
 out. A name in brackets after it (`TODO(eren):`) is shown beside the
 text; FIXME and BUG are marked as errors, the rest as notes. Enter goes to
-one, `]q` and `[q` step through them.
+one, `]q` and `[q` step through them. Those moved to Done on the
+[project board](notes.md#the-project-board), which shows them as cards, are
+left out.
 
 ```lua
 blit.opt.search.ignore = { "*.log", "/dist/" }  -- more to leave out, as in a .gitignore

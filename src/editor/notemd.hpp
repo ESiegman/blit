@@ -55,7 +55,7 @@ std::optional<NoteRepeat> note_repeat(std::string_view word);
 
 // A word of a task's line that says something of it, not what is to be done.
 struct NoteTaskWord {
-    enum Kind : u8 { kDue, kRepeat, kLast, kStreak, kId, kNeeds, kEffort };
+    enum Kind : u8 { kDue, kRepeat, kLast, kStreak, kId, kNeeds, kEffort, kState };
     Kind kind = kDue;
     u32 from = 0, to = 0;
 };
@@ -68,6 +68,7 @@ struct NoteTask {
     std::string id;      // id:lexer: what others call it
     std::vector<std::string> needs;  // needs:lexer,parser: the ids of those to be done first
     u32 effort = 0;      // effort:1h30m, in minutes; 0: it does not say
+    std::string state;   // state:doing: the project board's column it is in (kanban.hpp; not in the index)
     i32 streak = -1;     // streak:12: a habit, done so many times in a row; -1: it is none
     u32 line = 0;
     u32 mark = 0;      // the byte between its brackets: ' ', or 'x' once done

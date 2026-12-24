@@ -102,6 +102,7 @@
 #include "appvalidusage.hpp"
 #include "appencoding.hpp"
 #include "appaudio.hpp"
+#include "appkanban.hpp"
 #include "appbinary.hpp"
 #include "appscratch.hpp"
 #include "appdoccomment.hpp"
@@ -1632,6 +1633,7 @@ bool App::save() {
         cites().saved(path);        // (a .bib file: the citations of it follow)
         sim_runs().saved(path);     // (and the simulation, when that is on)
         notes().saved(path);        // (a note: read into the notes' index again)
+        kanban().changed();         // (a TODO, a task, a decision record: the project board read again)
         history().saved(*pane_->doc);  // (a version kept in its local history)
         undo_keep(*pane_->doc);      // (and its undo history, for when it is opened again)
         if (script_) script_write(true, id);
@@ -2466,6 +2468,7 @@ void App::layout(int w, int h, FrameDesc& fd) {
     if (ui_ && ui_->ok()) disk_use().marks(fd, *ui_, theme_, *font_, scale_);  // (and the disk use's treemap)
     if (ui_ && ui_->ok()) binary().marks(fd, *ui_, theme_, *font_, scale_);    // (the binary inspector's sections and treemap)
     if (ui_ && ui_->ok()) audio().marks(fd, *ui_, theme_, *font_, scale_);     // (a sound's waveform and spectrogram)
+    if (ui_ && ui_->ok()) kanban().marks(fd, *ui_, theme_, *font_, scale_);    // (the project board's columns)
     glyph_marks(fd);    // (and the block-character bars in blit's own reports)
     if (first) workbench_layout();  // (the live tabs on show: containers, machines)
     wave_layout(fd);   // (and a dump's waves')
@@ -3078,6 +3081,7 @@ void App::handle_event(const SDL_Event& e) {
             if (disk_use().mouse_down(e.button)) break;  // the disk use's treemap
             if (binary().mouse_down(e.button)) break;    // the binary inspector's sections and treemap
             if (audio().mouse_down(e.button)) break;     // a sound's waveform and spectrogram
+            if (kanban().mouse_down(e.button)) break;    // the project board's cards
             if (images().mouse_down(e.button)) break;  // an image file's tab
             if (pdfs().mouse_down(e.button)) break;    // a PDF's
             if (tables().mouse_down(e.button)) break;  // a table's
@@ -3641,6 +3645,7 @@ void App::on_key(const SDL_KeyboardEvent& k) {
         if (board_tools().table_key(k)) return;    // a board's option bytes or eFuses (appactions.cpp)
         if (binary().key(k)) return;         // the binary inspector's (appbinary.cpp)
         if (audio().key(k)) return;          // a sound's (appaudio.cpp)
+        if (kanban().key(k)) return;         // the project board's (appkanban.cpp)
     }
     if (script_keys_ && script_key(k)) return;  // a mapping of a script's has it (applua.cpp)
     if (!find_open_ && !panel_has_keyboard() && ctrl_x_key(k)) return;  // Ctrl-X Ctrl-F in Vim's Insert mode: a path completed
@@ -3881,6 +3886,7 @@ void App::on_wheel(const SDL_MouseWheelEvent& w) {
     if (tables().wheel(w)) return;  // or a table's
     if (captures().wheel(w)) return;  // or a packet capture's
     if (audio().wheel(w)) return;   // or a sound's
+    if (kanban().wheel(w)) return;  // or the project board's
     if (wave_wheel(w)) return;   // or a dump's waves'
     if (tool_wheel(w)) return;   // or a side panel tab shown as a tab
     if (term_wheel(w)) return;   // or a terminal's
@@ -4240,6 +4246,7 @@ std::vector<std::string> App::busy_now() const {
     add(!formatting_.empty(), "formatting");
     add(feature_busy("binary"), "binaries");
     add(feature_busy("audio"), "audio");
+    add(feature_busy("kanban"), "project board");
     add(feature_busy("floorplan"), "floorplan");
     add(feature_busy("netlist"), "netlist");
     add(feature_busy("fwimage"), "images");

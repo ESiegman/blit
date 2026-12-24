@@ -141,6 +141,7 @@
 #include "appvariant.hpp"
 #include "appfwimage.hpp"
 #include "appaudio.hpp"
+#include "appkanban.hpp"
 #include "appbinary.hpp"
 #include "appdoctor.hpp"
 #include "appsysview.hpp"
@@ -249,6 +250,8 @@
 #include "timingpaths.hpp"
 #include "vim.hpp"
 #include "wake.hpp"
+#include "watch.hpp"
+#include "remotewatch.hpp"
 #include "mlx.hpp"
 #include "notebook.hpp"
 #include "serialtab.hpp"
@@ -333,6 +336,11 @@ struct App::Lent final : AppCore {
     std::string default_workdir() override { return app.default_workdir(); }
     std::vector<std::string> extra_folders() override { return app.panel_extras(); }
     std::string front_folder() override { return app.front_folder(); }
+    void hear_folders(const std::vector<std::string>& folders) override {
+        for (const std::string& f : folders)
+            if (is_remote(f) && app.rwatch_) app.rwatch_->add(f);
+            else if (!is_remote(f) && app.watch_ && f.starts_with(app.watch_->root() + "/")) app.watch_->add(f);
+    }
     void set_extra_folders(const std::vector<std::string>& paths, bool show) override {
         app.panel_extras_set(paths);
         if (!show) return;
@@ -2401,6 +2409,7 @@ struct App::Features {
     CxxModulesFeature cxx_modules{core, core, core, core};
     CompDefsFeature compiler_defs{core, core, core, core};
     TodosFeature todos{core, core, core, core};
+    KanbanFeature kanban{notes, core, core, core, core, core, core, core, core};
     PyAsyncFeature pyasync{core, core, core, core};
     MisraFeature misra{core, core, core, core};
     RuleCheckFeature rule_checks{core, core, core, core, core, core, core};
@@ -2634,6 +2643,7 @@ TrustZoneFeature& App::trustzone() { return features().trustzone; }
 CxxModulesFeature& App::cxx_modules() { return features().cxx_modules; }
 CompDefsFeature& App::compiler_defs() { return features().compiler_defs; }
 TodosFeature& App::todos() { return features().todos; }
+KanbanFeature& App::kanban() { return features().kanban; }
 PyAsyncFeature& App::pyasync() { return features().pyasync; }
 MisraFeature& App::misra() { return features().misra; }
 RuleCheckFeature& App::rule_checks() { return features().rule_checks; }
@@ -2769,6 +2779,7 @@ bool App::feature_busy(std::string_view which) const {
     if (which == "containers") return features_->container_tabs.busy();
     if (which == "binary") return features_->binary.busy();
     if (which == "audio") return features_->audio.busy();
+    if (which == "kanban") return features_->kanban.busy();
     if (which == "fpga use") return features_->fpga_use.busy();
     if (which == "floorplan") return features_->floorplan.busy();
     if (which == "netlist") return features_->netlist.busy();

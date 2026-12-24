@@ -370,6 +370,7 @@ std::string NotesFeature::captured(const std::string& line) {
 
 // The index says something else now: asked again, if the box is open.
 void NotesFeature::changed() {
+    ++changes_;
     if (tab_.on) tasks_read();
     if (index_ && on_changed) on_changed();
     const std::shared_ptr<Box> box = box_.lock();

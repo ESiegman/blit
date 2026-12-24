@@ -88,6 +88,8 @@ public:
     // heading where there is no such template; *start: what it was given, if
     // it was made now.
     std::string made_note(const std::string& file, std::string* why, NoteStart* start = nullptr, const std::string& from = {});
+    // Another number each time the index says something else.
+    u64 changes() const { return changes_; }
     // Told, on the main thread, when the index says something else.
     std::function<void()> on_changed;
 
@@ -156,7 +158,7 @@ private:
     std::unique_ptr<NotesIndex> index_;
     std::weak_ptr<Box> box_;
     mutable std::string real_of_, real_;  // (inside: the notes folder, and with every link in it followed)
-    u64 asked_ = 0;
+    u64 asked_ = 0, changes_ = 0;
     u64 waiting_ = 0, waits_ = 0;  // (ask_read's last question, still to be answered; how many there have been)
 };
 

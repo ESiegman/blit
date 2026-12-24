@@ -12,6 +12,7 @@ On this page:
 - [Daily notes](#daily-notes)
 - [Templates](#templates)
 - [Tasks](#tasks)
+- [The project board](#the-project-board)
 - [Links between notes](#links-between-notes)
 - [Pictures, files and embeds](#pictures-files-and-embeds)
 - [Capturing a note from code](#capturing-a-note-from-code)
@@ -69,6 +70,7 @@ The notes' commands are in the command menu (`\`) of every window, under
 | `\]` | `\N]` | Open the daily note after |
 | `\f` | `\Nf`, `\sI` | Find in notes… |
 | `\a` | `\Na` | Show the open tasks in notes… |
+| | `\NB` | Show the project board |
 | | `\NT` | New note from a template… |
 | | `\Ng` | Follow the link to a note |
 | | `\Np` | Peek at the linked note |
@@ -172,6 +174,7 @@ them out of its text.
 | `streak:0` | It is a [habit](#tasks-that-repeat-and-habits): count how many times in a row it is done |
 | `id:lexer`, `needs:lexer` | What other tasks call it, and [what has to be done first](#tasks-that-wait-for-others) |
 | `effort:1h30m` | [How long it will take](#effort): `45m`, `2h`, `1.5h` |
+| `state:doing` | Its column on [the project board](#the-project-board) |
 
 In a code window the command lists the open tasks to choose from, those due
 first at the top, with what is overdue marked, and without those that wait
@@ -240,6 +243,80 @@ Each heading in the tab adds up the `effort:` of the open tasks under it, so
 `h` gives the total for each day or for each note. The tab's first line has
 the total of them all, without those that wait: they are in the totals of the
 headings only while `w` lists them.
+
+## The project board
+
+**Show the project board** (`\NB`) opens a tab with what there is to do in
+the open folder as cards in columns:
+
+- its `TODO`, `FIXME`, `XXX`, `HACK` and `BUG` [comments](code.md#todos),
+- the tasks (`- [ ]`) in its Markdown files, those in `.github` left out,
+- the tasks in your notes that are about it.
+
+Vendored code (`blit.opt.search.vendor`) and what `.gitignore` leaves out are
+not read. A note is about the project if its name, a folder it is in or one
+of its tags is the name of the project's folder: for `rover`, the notes
+`rover.md` and `projects/rover/motors.md`, and any with the tag `#rover`. So
+is a single task with that tag on its line, or with a link into the folder, as
+[a captured line](#capturing-a-note-from-code) has. `n` shows every note's
+tasks, then none, then these again. In the Notes window the board has the
+tasks of all the notes.
+
+| Key | |
+|---|---|
+| `h` `j` `k` `l`, arrows | Choose a card |
+| `H` `L`, Shift and `←` `→` | Move the card to the column before or after |
+| `m` | Move it to a column by name; a name no column has makes one |
+| `Enter` | Open the file at the card (a double click does too) |
+| `/` | Show only the cards with some words in them; `adr-7` shows those about that decision. `Esc` shows all again |
+| `n` | Change which tasks of the notes are shown |
+| `u` | Undo the last change to files, a move among them |
+| `r` | Read everything again |
+
+### Where a card's column is kept
+
+The board has no file of its own. A card is in the column its own line
+says, and moving it changes that line and nothing else:
+
+```cpp
+// TODO(ada): split this state:doing
+```
+
+```markdown
+- [ ] Order the parts due:2026-01-20 state:review
+- [x] Draw the schematic
+```
+
+A line with no `state:` is in **To do**. In a comment it has to be the last
+word of the line. **Done** ticks a task, and
+[one that repeats](#tasks-that-repeat-and-habits) goes on to its next day
+instead; a comment gets `state:done`, and **Show the TODOs** leaves it out.
+Any other word makes a column: `state:in-lab` is **In lab**.
+
+So a team shares its board by sharing its code. Two people's moves are two
+edits of the text, and git merges them as it does any others. It asks which
+one to keep only where it would for any edits: when both moved the same
+card, or cards on neighbouring lines.
+
+A move in a file that is open with changes not saved is made in its tab, to
+be saved with them. A card that someone else changed since the board was read
+is not moved: the board is read again, and says so.
+
+### Decisions beside the tasks
+
+A project's decision records are the numbered Markdown files in `docs/adr`,
+`doc/adr`, `adr`, `docs/decisions`, `docs/architecture/decisions` or
+`decisions` (`docs/adr/0007-use-dma.md`). They are in a column at the right,
+each with its status and how many open cards are about it. The status is
+read from a `## Status` heading, a line `Status: accepted` or `status:` in
+the front matter. It is green once accepted, yellow while it is proposed, and
+red when it was rejected, deprecated or superseded.
+
+A card is about a decision if its line names it (`ADR-7`) or links to its
+file, if a heading over the task names it, or if the task is written in the
+record. The card then shows the decision's status too, so work that
+rests on something not decided yet, or no longer true, stands out. Choosing
+a decision outlines its cards, and choosing a card outlines its decisions.
 
 ## Links between notes
 

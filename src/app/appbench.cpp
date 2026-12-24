@@ -144,6 +144,7 @@
 #include "appcapture.hpp"
 #include "appvalidusage.hpp"
 #include "appaudio.hpp"
+#include "appkanban.hpp"
 #include "appbinary.hpp"
 #include "appeditorconfig.hpp"
 #include "appcrash.hpp"
@@ -2539,6 +2540,10 @@ void App::run_script_items(std::string_view& rest, bool inside) {
             std::fprintf(stderr, "%s\n", binary().dump(arg).c_str());
         } else if (verb == "binwait") {  // binwait:TEXT, nothing is being read and the binary inspector in front has TEXT in it (30 s at most)
             if (!settle_until([&] { return !binary().busy() && binary().dump({}).find(arg) != std::string::npos; }, 30'000)) std::fprintf(stderr, "binwait: %s\n", binary().dump({}).c_str());
+        } else if (verb == "kanbandump") {  // the project board's columns; kanbandump:text, the lines at its top; :at:COLUMN,CARD, where a card is; :drawn, how much was painted (appkanban.cpp)
+            std::fprintf(stderr, "kanban %s\n", kanban().dump(arg).c_str());
+        } else if (verb == "kanbanwait") {  // the project board is read (30 s at most)
+            if (!settle_until([&] { return !kanban().busy(); }, 30'000)) std::fprintf(stderr, "kanbanwait: %s\n", kanban().dump({}).c_str());
         } else if (verb == "audiodump") {  // the sound in front's lines, joined by |; audiodump:picture, what its spectrogram has; :click:PART, a press so far across it (appaudio.cpp)
             std::fprintf(stderr, "%s\n", audio().dump(arg).c_str());
         } else if (verb == "audiowait") {  // the sound in front is read and drawn (30 s at most)
