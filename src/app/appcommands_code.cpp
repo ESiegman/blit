@@ -102,6 +102,9 @@ BLIT_COMMANDS(Cpp, 710) {
     cmds.own("Add this file to a CMake target\xE2\x80\xA6", {}, [this] { cxx_tools().cmake_add_to_target(); });
     cmds.own("Install the Conan dependencies", {}, [this] { cxx_tools().conan_install(); });
     cmds.own("Inspect a binary\xE2\x80\xA6", {}, [this] { binary().inspect(); });
+    cmds.own("Work out checksums\xE2\x80\xA6", {}, [this] { binary().checksums(); });
+    cmds.own("Look inside the file\xE2\x80\xA6", {}, [this] { binary().contents(); });
+    cmds.own("List the parts (SBOM)\xE2\x80\xA6", {}, [this] { binary().parts(); });
     cmds.renamed("Inspect an ELF file", "Inspect a binary\xE2\x80\xA6");
     cmds.own("Compare two builds' sizes\xE2\x80\xA6", {}, [this] { binary().compare_builds(); });
     cmds.own("Check the ABI against an earlier commit\xE2\x80\xA6", {}, [this] { binary().abi_ask(true); });

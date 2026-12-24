@@ -23,8 +23,10 @@ target_sources(blit PRIVATE
   binabitab.cpp
   binarchive.cpp
   binbreak.cpp
+  binchecks.cpp
   bincode.cpp
   bincompare.cpp
+  bincontents.cpp
   bindebug.cpp
   binelf.cpp
   binfile.cpp
@@ -32,11 +34,17 @@ target_sources(blit PRIVATE
   binimage.cpp
   bininspect.cpp
   binmacho.cpp
+  binparts.cpp
   binsizes.cpp
   binsymbols.cpp
   bintabs.cpp
   bitlogic.cpp
   bitslice.cpp
+  checksum.cpp
+  partsexport.cpp
+  partslist.cpp
+  partspackages.cpp
+  storedcheck.cpp
   bitsliceverilog.cpp
   bitslicevhdl.cpp
   ble.cpp
@@ -51,6 +59,12 @@ target_sources(blit PRIVATE
   buildsdk.cpp
   buildzephyr.cpp
   zephyrproj.cpp
+  devicetree.cpp
+  dtfind.cpp
+  dtpinrules.cpp
+  dtpins.cpp
+  dtschematic.cpp
+  dtview.cpp
   busbridge.cpp
   bustiming.cpp
   c4.cpp
@@ -366,6 +380,8 @@ target_sources(blit PRIVATE
   regextest.cpp
   selpipe.cpp
   texttransform.cpp
+  colourvalue.cpp
+  symbolnames.cpp
   remotefiles.cpp
   remotetable.cpp
   render.cpp

@@ -71,7 +71,7 @@ std::map<std::string, std::string> west_config(std::string_view text) {
 
 ZephyrCache zephyr_cache(std::string_view text) {
     ZephyrCache c;
-    std::string app_dir, source;
+    std::string app_dir, source, compiler;
     each_line(text, [&](std::string_view line) {
         if (line.empty() || line[0] == '#' || line[0] == '/') return;
         const size_t colon = line.find(':'), eq = line.find('=');
@@ -84,9 +84,35 @@ ZephyrCache zephyr_cache(std::string_view text) {
         else if (key == "APPLICATION_SOURCE_DIR") source = std::string(value);
         else if (key == "QEMU") c.qemu = !value.empty();
         else if (key == "CMAKE_PROJECT_NAME") c.sysbuild = value == "sysbuild_toplevel";
+        else if (key == "CMAKE_DTS_PREPROCESSOR") c.preprocessor = std::string(value);
+        else if (key == "CMAKE_C_COMPILER") compiler = std::string(value);
+        else if (key == "DTS_EXTRA_CPPFLAGS")
+            for (const std::string_view f : str_split(value, ';'))
+                if (!f.empty()) c.dts_flags.emplace_back(f);
     });
+    if (c.preprocessor.empty()) c.preprocessor = compiler;
     c.app = c.sysbuild && !app_dir.empty() ? app_dir : source;
     return c;
+}
+
+ZephyrTree zephyr_tree(std::string_view text) {
+    ZephyrTree t;
+    std::vector<std::string>* list = nullptr;
+    size_t in = 0;  // (how far "devicetree:" is indented, and 1; 0: not in it)
+    each_line(text, [&](std::string_view line) {
+        const size_t indent = indent_of(line);
+        line = trim(line);
+        if (line.empty() || line[0] == '#') return;
+        if (line.starts_with("- ")) {
+            if (list) list->emplace_back(unquoted(line.substr(2)));
+            return;
+        }
+        if (in && indent < in) in = 0;
+        list = nullptr;
+        if (line == "devicetree:") in = indent + 1;
+        else if (in) list = line == "files:" ? &t.files : line == "user-files:" || line == "extra-user-files:" ? &t.own : line == "include-dirs:" ? &t.includes : nullptr;
+    });
+    return t;
 }
 
 std::string ZephyrDomains::dir() const {

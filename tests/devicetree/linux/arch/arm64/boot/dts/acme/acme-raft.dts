@@ -1,0 +1,19 @@
+/dts-v1/;
+#include "acme-soc.dtsi"
+
+/ {
+	model = "Acme Raft";
+	compatible = "acme,raft", "rockchip,rk3399";
+
+	leds {
+		compatible = "gpio-leds";
+
+		led_work: led-0 {
+			gpios = <&gpio0 13 GPIO_ACTIVE_HIGH>;
+		};
+	};
+};
+
+&uart2 {
+	status = "okay";
+};

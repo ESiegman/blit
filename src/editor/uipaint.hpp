@@ -16,6 +16,7 @@
 #include <string>
 #include <string_view>
 #include <unordered_map>
+#include <unordered_set>
 #include <vector>
 
 #include "common.hpp"
@@ -110,6 +111,8 @@ private:
     int shape(std::string_view s, int px, int face, std::vector<u32>* cps, std::vector<int>* xs);
 
     std::vector<std::unique_ptr<Face>> faces_;  // regular, semibold, then fallbacks for characters they lack
+    static std::unique_ptr<Face> load(const std::string& file, int index, int weight);
+    std::unordered_set<u32> lacked_;  // the characters none of them had, looked for already
     std::string path_;
     int mono_ = 0;  // (the code font's face; 0, the UI face, where it is the code font or has none)
     bool opened_ = false;

@@ -16,6 +16,8 @@ const std::vector<BinFormat>& bin_formats() {
         {"Mach-O", macho_is, macho_read},
         {"universal Mach-O", universal_is, universal_read},
         {"archive", ar_is, ar_read},
+        {"filesystem or disk image", nested_is, nested_read},
+        {"packed file", packed_is, nested_read, false},
         {"firmware image", image_is, image_read},
         {"linker map", map_is, map_read, false},
     };
@@ -84,10 +86,17 @@ std::shared_ptr<const BinFile> bin_read(BinInput in, std::string* why) {
     if (!in.bytes) return *why = "it could not be read", nullptr;
     if (in.name.empty()) in.name = in.path.substr(in.path.rfind('/') + 1);
     const BinFormat* const format = bin_format(in.name, std::string_view(*in.bytes).substr(0, 4096));
-    if (!format) return *why = "not a program, library, object file, archive, firmware image or linker map blit reads", nullptr;
+    if (!format && !in.any) return *why = "not a program, library, object file, archive, firmware image or linker map blit reads", nullptr;
     auto f = std::make_shared<BinFile>();
     f->bytes = in.bytes;
-    if (!format->read(in, f.get(), why)) return nullptr;
+    if (!format) {
+        BinSection s;
+        s.name = "the file", s.type = "bytes", s.bytes = *in.bytes, s.size = s.bytes.size();
+        f->format = "bytes", f->kind = "a file of no format blit reads", f->ranges = true;
+        f->sections.push_back(std::move(s));
+    } else if (!format->read(in, f.get(), why)) {
+        return nullptr;
+    }
     // Defined ones by address, those needed after them by name.
     std::ranges::stable_sort(f->symbols, [](const BinSymbol& a, const BinSymbol& b) {
         if (a.needed != b.needed) return b.needed;
