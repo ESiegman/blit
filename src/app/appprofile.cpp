@@ -893,10 +893,14 @@ std::string kept_name(const Profile& p) {
     return prog + (p.kind == "time" || p.kind.empty() ? "" : "-" + p.kind) + "-" + when + ".blitprofile";
 }
 
+// A frame's name where there is little room: without its scopes. A Python
+// module's stays whole ("importlib.util": "util" alone is another module).
+std::string short_name(const Profile& p, const ProfileFunc& f) { return p.kind == "imports" ? f.name : prof_short_name(f.name); }
+
 // What a profile is of, as its tab and the panel say it ("Profile" for
 // time on the CPU).
 std::string kind_title(const Profile& p) {
-    return p.kind == "memory" ? "Memory" : p.kind == "waiting" ? "Waiting" : p.kind == "allocations" ? "Allocations" : p.kind == "held" ? "Held at the end" : p.kind == "heap" ? "Heap" : p.kind == "build" ? "Build time" : p.kind == "gpu" ? "GPU time" : p.kind == "gpusamples" ? "GPU samples" : p.kind == "trace" ? "Trace range" : p.kind == "gpucycles" ? "GPU cycles" : "Profile";
+    return p.kind == "memory" ? "Memory" : p.kind == "waiting" ? "Waiting" : p.kind == "allocations" ? "Allocations" : p.kind == "held" ? "Held at the end" : p.kind == "heap" ? "Heap" : p.kind == "build" ? "Build time" : p.kind == "imports" ? "Import time" : p.kind == "gpu" ? "GPU time" : p.kind == "gpusamples" ? "GPU samples" : p.kind == "trace" ? "Trace range" : p.kind == "gpucycles" ? "GPU cycles" : "Profile";
 }
 
 // What the Record row says the next recording is of, and the tests' word for it.
@@ -1507,6 +1511,7 @@ void ProfileFeature::prof_panel_draw(TextBox& box, bool focused) {
         else if (p.kind == "held") std::snprintf(t, sizeof t, "%s  held %.1f MB", p.when.c_str(), static_cast<double>(p.weight) / 1048576.0);
         else if (p.kind == "heap") std::snprintf(t, sizeof t, "%s  heap %.1f MB", p.when.c_str(), static_cast<double>(p.weight) / 1048576.0);
         else if (p.kind == "build") std::snprintf(t, sizeof t, "%s  build %.1f s", p.when.c_str(), static_cast<double>(p.weight) * 1e-9);
+        else if (p.kind == "imports") std::snprintf(t, sizeof t, "%s  imports %.0f ms", p.when.c_str(), static_cast<double>(p.weight) * 1e-6);
         else if (p.kind == "waiting") std::snprintf(t, sizeof t, "%s  waiting %.2f s", p.when.c_str(), static_cast<double>(p.weight) * 1e-9);
         else if (p.kind == "gpu") std::snprintf(t, sizeof t, "%s  GPU %.2f ms", p.when.c_str(), static_cast<double>(p.weight) * 1e-6);
         else if (p.kind == "gpusamples") std::snprintf(t, sizeof t, "%s  %s samples", p.when.c_str(), with_commas(p.samples).c_str());
@@ -2077,6 +2082,8 @@ void ProfileFeature::prof_layout(FrameDesc& fd) {
                 std::snprintf(sum, sizeof sum, "%.1f MB in use at the peak \xC2\xB7 from %s", static_cast<double>(p.weight) / 1048576.0, p.backend.c_str());
             else if (p.kind == "build")  // (the time traces' spans, ninja's steps: each lane a file compiled, or a job)
                 std::snprintf(sum, sizeof sum, "%.2f s of work \xC2\xB7 over %.2f s \xC2\xB7 %u lane%s", static_cast<double>(p.weight) * 1e-9, p.seconds, p.threads, p.threads == 1 ? "" : "s");
+            else if (p.kind == "imports")  // (python -X importtime's: each module a sample)
+                std::snprintf(sum, sizeof sum, "%s modules imported \xC2\xB7 %.1f ms", with_commas(p.samples).c_str(), static_cast<double>(p.weight) * 1e-6);
             else if (p.unit == "instructions")  // (callgrind's)
                 std::snprintf(sum, sizeof sum, "%s instructions", with_commas(p.weight).c_str());
             else if (p.kind == "gpu")  // (a rocpd trace: each kernel dispatch and memory copy a sample, weighing its time)
@@ -2199,7 +2206,7 @@ void ProfileFeature::prof_layout(FrameDesc& fd) {
                 std::vector<u32> path;
                 for (u32 n = v.zoom; n != v.root; n = p.nodes[n].parent) path.push_back(n);
                 std::string crumbs = v.root_name();
-                for (size_t k = path.size(); k-- > 0;) crumbs += " \xE2\x80\xBA " + std::string(prof_short_name(p.funcs[p.nodes[path[k]].func].name));
+                for (size_t k = path.size(); k-- > 0;) crumbs += " \xE2\x80\xBA " + std::string(short_name(p, p.funcs[p.nodes[path[k]].func]));
                 c = say(crumb_row, 1, clip(crumbs, cols / 2), v.zoom != v.root ? 0 : kInkMuted);
                 if (v.zoom != v.root) say(crumb_row, c + 2, "Esc: zoom out", kInkMuted);
             }
@@ -2280,7 +2287,7 @@ void ProfileFeature::prof_layout(FrameDesc& fd) {
                     tone = tone <= kOwnTones ? 1 + tone % kOwnTones : 1 + kOwnTones + (tone - kOwnTones) % kLibTones;
                 last_end[r] = c1;
                 last_layer[r] = tone;
-                const std::string label = node == v.root ? v.root_name() : std::string(prof_short_name(f.name));
+                const std::string label = node == v.root ? v.root_name() : short_name(p, f);
                 if (paint) {  // (drawn in pixels, at its exact width: prof_paint)
                     using B = ProfView;
                     B::BoxKind kind = ancestor ? B::kAncestor : f.own ? B::kOwn : B::kLib;
@@ -2355,7 +2362,7 @@ void ProfileFeature::prof_layout(FrameDesc& fd) {
                 }
             } else if (v.relations) {  // the chosen function's callers, then its callees, in place of the list
                 const u32 nr = static_cast<u32>(v.rel.size());
-                const std::string of = v.rel_of < p.funcs.size() ? std::string(prof_short_name(p.funcs[v.rel_of].name)) : std::string();
+                const std::string of = v.rel_of < p.funcs.size() ? short_name(p, p.funcs[v.rel_of]) : std::string();
                 if (head < rows) box.put(font, head, 2, clip("Callers and callees of " + of, cols > 4 ? cols - 4 : 1), kInkMuted);
                 if (v.rel_sel < v.rel_top) v.rel_top = v.rel_sel;
                 if (v.list_rows && v.rel_sel >= v.rel_top + v.list_rows) v.rel_top = v.rel_sel - v.list_rows + 1;
@@ -3039,15 +3046,15 @@ std::string ProfileFeature::prof_dump() {
         out += "; " + short_path(p.program) + (p.kind == "time" || p.kind.empty() ? "" : " (" + p.kind + ")") + " by " + p.backend + (p.host.empty() ? "" : " on " + hop_label(p.host)) + ", " + std::to_string(p.threads) + " thread";
         std::vector<std::string> hot;
         for (const u32 f : p.by_self())
-            if (p.funcs[f].self * 10 >= p.weight && hot.size() < 4) hot.push_back(std::string(prof_short_name(p.funcs[f].name)) + (p.funcs[f].file.empty() ? "" : "@" + short_path(p.funcs[f].file)));
+            if (p.funcs[f].self * 10 >= p.weight && hot.size() < 4) hot.push_back(short_name(p, p.funcs[f]) + (p.funcs[f].file.empty() ? "" : "@" + short_path(p.funcs[f].file)));
         std::ranges::sort(hot);
         out += ", over 10%:";
         for (const std::string& h : hot) out += " " + h;
     }
     if (docs_.front_doc()->prof) {
         const ProfView& v = *docs_.front_doc()->prof;
-        out += "; tab: zoom " + (v.zoom != v.root ? std::string(prof_short_name(v.p->funcs[v.p->nodes[v.zoom].func].name)) : v.root_name());
-        if (v.thread >= 0 && !v.order.empty()) out += ", heaviest " + std::string(prof_short_name(v.p->funcs[v.order[0]].name));
+        out += "; tab: zoom " + (v.zoom != v.root ? short_name(*v.p, v.p->funcs[v.p->nodes[v.zoom].func]) : v.root_name());
+        if (v.thread >= 0 && !v.order.empty()) out += ", heaviest " + short_name(*v.p, v.p->funcs[v.order[0]]);
         if (v.heap_row) {  // (the memory lane: its points, and the most in use)
             u64 peak = 0;
             for (const Profile::HeapPoint& h : v.full->heap) peak = std::max(peak, h.bytes);
@@ -3057,7 +3064,7 @@ std::string ProfileFeature::prof_dump() {
             char stretch[64];
             std::snprintf(stretch, sizeof stretch, ", stretch %.2f-%.2f: %llu samples", v.t0, v.t1, static_cast<unsigned long long>(v.orig->samples));
             out += stretch;
-            if (!v.order.empty()) out += ", heaviest " + std::string(prof_short_name(v.p->funcs[v.order[0]].name));
+            if (!v.order.empty()) out += ", heaviest " + short_name(*v.p, v.p->funcs[v.order[0]]);
         }
         if (v.diff) {  // (the functions that moved most, their own share before and after)
             const ProfileDiff& df = *v.diff;
@@ -3069,16 +3076,16 @@ std::string ProfileFeature::prof_dump() {
                 out += " " + std::string(prof_short_name(row.name)) + " " + said(row.self_before) + "\xE2\x86\x92" + said(row.self_after) + (row.func == ~0u ? " (gone)" : "");
             }
             out += ", frames:";  // (the bottom row's, each with its tone)
-            for (const u32 kid : v.p->nodes[v.root].kids) out += " " + std::string(prof_short_name(v.p->funcs[v.p->nodes[kid].func].name)) + "=" + std::to_string(diff_tone(v.diff->node_before[kid], v.p->weight ? static_cast<double>(v.p->nodes[kid].total) / static_cast<double>(v.p->weight) : 0));
+            for (const u32 kid : v.p->nodes[v.root].kids) out += " " + short_name(*v.p, v.p->funcs[v.p->nodes[kid].func]) + "=" + std::to_string(diff_tone(v.diff->node_before[kid], v.p->weight ? static_cast<double>(v.p->nodes[kid].total) / static_cast<double>(v.p->weight) : 0));
         }
         if (v.bottom_up) {  // (the bottom row: where time was spent, each with its share)
             out += ", bottom-up:";
-            for (const u32 kid : v.p->nodes[v.root].kids) out += " " + std::string(prof_short_name(v.p->funcs[v.p->nodes[kid].func].name)) + "=" + percent(v.p->nodes[kid].total, v.whole);
+            for (const u32 kid : v.p->nodes[v.root].kids) out += " " + short_name(*v.p, v.p->funcs[v.p->nodes[kid].func]) + "=" + percent(v.p->nodes[kid].total, v.whole);
         }
         if (v.relations) {
-            out += ", of " + (v.rel_of < v.p->funcs.size() ? std::string(prof_short_name(v.p->funcs[v.rel_of].name)) : std::string("?")) + ":";
+            out += ", of " + (v.rel_of < v.p->funcs.size() ? short_name(*v.p, v.p->funcs[v.rel_of]) : std::string("?")) + ":";
             for (const ProfView::Rel& rx : v.rel)
-                out += rx.kind == 0 ? (rx.func == 1 ? " callers" : " | callees") : " " + std::string(prof_short_name(v.p->funcs[rx.func].name)) + "=" + percent(rx.weight, v.whole);
+                out += rx.kind == 0 ? (rx.func == 1 ? " callers" : " | callees") : " " + short_name(*v.p, v.p->funcs[rx.func]) + "=" + percent(rx.weight, v.whole);
         }
     } else if (auto it = u.notes.find(docs_.front_doc()->id); it != u.notes.end()) {
         out += "; times on lines";

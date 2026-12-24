@@ -65,12 +65,17 @@ const std::vector<LspServer>& builtin_lsp_servers() {
         {"clangd", {"clangd", "--background-index", "-j=4"}, {"c", "cpp", "cuda"},
          {"compile_commands.json", "compile_flags.txt", ".clangd", ".git"}, "", "", true, {{"cuda", "cuda-cpp"}}, {}, {}},
         {"pyright", {"pyright-langserver", "--stdio"}, {"python"},
-         {"pyproject.toml", "setup.py", "setup.cfg", "requirements.txt", "pyrightconfig.json", ".git"}, "", "", true, {}, {}, {}},
+         {"pyproject.toml", "setup.py", "setup.cfg", "requirements.txt", "pyrightconfig.json", ".git"}, "", "", true, {}, {}, {}, {}, {}, {}, {}, {}, {}, 0,
+         {"pyrightconfig.json", "pyproject.toml:[tool.pyright]"}},
         // (basedpyright in pyright's own mode, "standard", not its noisiest:
         // a project's [tool.basedpyright] or pyrightconfig.json says otherwise.)
         {"basedpyright", {"basedpyright-langserver", "--stdio"}, {"python"},
          {"pyproject.toml", "setup.py", "setup.cfg", "requirements.txt", "pyrightconfig.json", ".git"}, "",
-         R"({"basedpyright":{"analysis":{"typeCheckingMode":"standard"}}})", true, {}, {}, {}},
+         R"({"basedpyright":{"analysis":{"typeCheckingMode":"standard"}}})", true, {}, {}, {}, {}, {}, {}, {}, {}, {}, 0,
+         {"pyrightconfig.json", "pyproject.toml:[tool.basedpyright]"}},
+        // (ty, Astral's: a language server and a checker in one program.)
+        {"ty", {"ty", "server"}, {"python"}, {"ty.toml", "pyproject.toml", "setup.py", "setup.cfg", "requirements.txt", ".git"}, "", "", true, {}, {}, {}, {}, {}, {}, {}, {}, {}, 0,
+         {"ty.toml", "pyproject.toml:[tool.ty]", "pyproject.toml:[tool.ty."}, true},
         {"pylsp", {"pylsp"}, {"python"}, {"pyproject.toml", "setup.py", "setup.cfg", "requirements.txt", ".git"}, "", "", true, {}, {}, {}},
         // Ruff beside whichever of those is there: its problems, its
         // formatting and its fixes (alone, everything it does).
@@ -249,6 +254,8 @@ std::vector<LspServer> lsp_server_list(const std::vector<LspServer>& from_settin
             if (s.cannot_start.empty()) s.cannot_start = b.cannot_start;
             if (s.language_ids.empty()) s.language_ids = b.language_ids;
             if (s.roles.empty()) s.roles = b.roles;
+            if (s.configured_by.empty()) s.configured_by = b.configured_by;
+            s.settings_once = s.settings_once || b.settings_once;
             s.settings = under(b.settings, s.settings);
             s.init_options = under(b.init_options, s.init_options);
         }
@@ -1045,12 +1052,14 @@ static void merged(std::string& out, json::Value base, json::Value over) {
 }
 
 // A server's settings with the project's Python in them: pyright's and
-// basedpyright's python.pythonPath, pylsp's jedi environment (the server's
-// own settings win, where they name one).
+// basedpyright's python.pythonPath, pylsp's jedi environment, ty's
+// environment.python (the server's own settings win, where they name one).
 static std::string with_python(const std::string& settings, const std::string& path) {
     std::string ours = R"({"python":{"pythonPath":)";
     json::quote(ours, path);
     ours += R"(},"pylsp":{"plugins":{"jedi":{"environment":)";
+    json::quote(ours, path);
+    ours += R"(}}},"ty":{"configuration":{"environment":{"python":)";
     json::quote(ours, path);
     ours += "}}}}";
     json::Doc a, b;
@@ -1196,6 +1205,8 @@ struct Lsp::Server {
     bool python = false;
     std::string python_path, python_sent;
     std::map<std::string, std::string> settings_of;
+    std::vector<std::string> settings_once;  // (those of them that ask for their settings only as they start)
+    std::string began_in;                    // the project's folder as it was started for (another machine's says its own)
     std::vector<std::string> roles;  // what it is for beside a file's own server (none: everything)
     std::vector<std::string> start_commands;  // run once it is up (see LspServer)
 };
@@ -1340,6 +1351,8 @@ struct Lsp::Impl {
     std::map<u64, std::string> parked_;  // documents with no server because one went: the key of its Down (down_key)
     std::vector<Missing> missing_;
     std::function<std::string(const std::string&)> python_source_;
+    std::vector<std::pair<std::string, std::string>> outdated_;  // (take_outdated)
+    std::map<std::string, std::string> python_there_;            // another machine's projects' ("HOST\nFOLDER"), for a server started again
     std::function<std::string(const std::string&)> lua_library_;
     std::function<bool(const std::string&, std::vector<std::string>*)> env_source_;
     std::function<std::string(const std::string& dir)> folder_source_;
@@ -3696,6 +3709,7 @@ Lsp::Document* Lsp::open_here(u64 key, Editor& ed, const std::string& as_given, 
         if (!d) usable.push_back(s);
         else if (!refused) refused = d;
     }
+    configured_first(&usable, language, folder);
     std::string program;
     const LspServer* server = pick(usable, language, &program, project_path);
     if (!server) {
@@ -3945,13 +3959,24 @@ Lsp::Server* Lsp::start_server(const LspServer& server, const std::string& progr
     if (!remote.empty()) {
         s->shown += at_host(remote);  // (one that fails there may yet do here, and the other way round)
         for (const LspServer& c : candidates) s->candidates.push_back(c.name), s->language_ids[c.name] = c.language_ids;
-        for (const LspServer& c : candidates) s->python = s->python || for_python(c), s->settings_of[c.name] = c.settings;
+        for (const LspServer& c : candidates) {
+            s->python = s->python || for_python(c), s->settings_of[c.name] = c.settings;
+            if (c.settings_once) s->settings_once.push_back(c.name);
+        }
         conn->candidates = std::move(candidates);
     }
     // A server for Python files: the project's Python in its settings from the
     // start, where it is known (another machine's, once its folder there is).
     s->python = s->python || for_python(server);
     s->settings_of[server.name] = server.settings;
+    s->began_in = root;
+    if (server.settings_once) s->settings_once.push_back(server.name);
+    if (const auto had = impl_->python_there_.find(remote + "\n" + root); s->python && !remote.empty() && had != impl_->python_there_.end()) {
+        conn->server.settings = with_python(server.settings, had->second);
+        for (LspServer& c : conn->candidates)
+            if (for_python(c)) c.settings = with_python(c.settings, had->second);
+        s->python_path = s->python_sent = had->second;
+    }
     if (s->python && remote.empty() && impl_->python_source_)
         if (const std::string p = impl_->python_source_(root); !p.empty()) {
             conn->server.settings = with_python(server.settings, p);
@@ -4384,6 +4409,7 @@ void Lsp::set_env_source(std::function<bool(const std::string& dir, std::vector<
 void Lsp::set_folder_source(std::function<std::string(const std::string& dir)> source) { impl_->folder_source_ = std::move(source); }
 u64 Lsp::state_generation() const { return impl_->state_gen_; }
 const std::vector<Lsp::Down>& Lsp::downs() const { return impl_->down_; }
+std::vector<std::pair<std::string, std::string>> Lsp::take_outdated() { return std::exchange(impl_->outdated_, {}); }
 std::vector<Lsp::Down> Lsp::take_crashes() { return std::exchange(impl_->crashed_, {}); }
 void Lsp::set_idle_stop_ms(u64 ms) { impl_->idle_stop_ms_ = ms; }
 const std::vector<LspHierItem>& Lsp::hierarchy_list() const { return impl_->hier_; }
@@ -4455,6 +4481,11 @@ void Lsp::set_python(const std::string& root, const std::string& path) {
 void Lsp::send_python(Server* s) {
     if (!s->conn) return;
     s->python_sent = s->python_path;
+    if (std::ranges::find(s->settings_once, s->name) != s->settings_once.end()) {
+        if (!s->remote.empty()) impl_->python_there_[s->remote + "\n" + s->began_in] = s->python_path;
+        impl_->outdated_.emplace_back(s->shown, s->root);
+        return;
+    }
     Conn::Out o;
     o.configure = true;
     o.head = with_python(s->settings_of[s->name], s->python_path);
@@ -4522,6 +4553,28 @@ bool lsp_full_server(const LspServer& s) { return s.roles.empty() || std::ranges
 
 bool lsp_has_role(const std::vector<std::string>& roles, std::string_view role) {
     return roles.empty() || std::ranges::find(roles, std::string_view("all")) != roles.end() || std::ranges::find(roles, role) != roles.end();
+}
+
+void Lsp::configured_first(std::vector<LspServer>* servers, std::string_view language, const std::string& folder) {
+    auto handles = [&](const LspServer& s) { return !s.configured_by.empty() && std::ranges::find(s.languages, language) != s.languages.end(); };
+    if (folder.empty() || std::ranges::none_of(*servers, handles)) return;
+    std::string dir = folder;
+    for (int up = 0; up < 32; ++up) {
+        std::map<std::string, std::string> read;  // (each file of this folder once)
+        auto here = [&](const std::string& mark) {
+            const size_t colon = mark.find(':');
+            const std::string file = mark.substr(0, colon);
+            const auto [it, fresh] = read.try_emplace(file);
+            if (fresh)
+                if (std::ifstream in(dir + "/" + file, std::ios::binary); in) it->second.assign("\n").append((std::istreambuf_iterator<char>(in)), {});
+            return !it->second.empty() && (colon == std::string::npos || it->second.find("\n" + mark.substr(colon + 1)) != std::string::npos);
+        };
+        const auto rest = std::ranges::stable_partition(*servers, [&](const LspServer& s) { return handles(s) && std::ranges::any_of(s.configured_by, here); });
+        if (rest.begin() != servers->begin()) return;
+        const size_t slash = dir.rfind('/');
+        if (slash == std::string::npos || dir == "/") return;
+        dir.resize(slash ? slash : 1);
+    }
 }
 
 // (A server with roles is a file's own only where no server for everything is installed.)

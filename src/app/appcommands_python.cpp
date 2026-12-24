@@ -12,6 +12,7 @@
 #include "appplots.hpp"
 #include "apppyasync.hpp"
 #include "apppyconsole.hpp"
+#include "apppyenv.hpp"
 #include "apppyimports.hpp"
 #include "apppython.hpp"
 #include "apppytools.hpp"
@@ -59,6 +60,9 @@ BLIT_COMMANDS(Python, 2200) {
     cmds.own("Choose the notebook's kernel\xE2\x80\xA6", {}, [this] { notebooks().choose_kernel(); });
     cmds.own("Annotate the Cython file (cython -a)", {}, [this] { cython().annotate(); });
     cmds.own("Show a Python program's asyncio tasks\xE2\x80\xA6", {}, [this] { pyasync().show(); });
+    cmds.own("Check the Python environment", {}, [this] { py_env().check(); });
+    cmds.own("Time a Python import\xE2\x80\xA6", {}, [this] { py_env().import_time(); });
+    cmds.own("Check the project's types", {}, [this] { py_env().types(); });
     cmds.own("Show the Python import graph", {}, [this] { py_imports().show(); });
     cmds.own("Try a regular expression (Python's re)\xE2\x80\xA6", {}, [this] { py_imports().regex_test(); });
 }

@@ -960,6 +960,17 @@ if(BLIT_DEV)
   add_executable(blit_pyrun_test tests/pyrun_test.cpp src/editor/pyrun.cpp)
   target_link_libraries(blit_pyrun_test PRIVATE blit_core)
   add_test(NAME pyrun COMMAND blit_pyrun_test)
+  # A Python environment's faults judged from what blit's script says of it (tests/pyenvcheck_test.cpp), -X importtime read
+  # into a profile (tests/importtime_test.cpp), and the type checkers' commands and lines (tests/typecheck_test.cpp).
+  add_executable(blit_pyenvcheck_test tests/pyenvcheck_test.cpp src/editor/pyenvcheck.cpp src/editor/pydeps.cpp)
+  target_link_libraries(blit_pyenvcheck_test PRIVATE blit_core)
+  add_test(NAME pyenvcheck COMMAND blit_pyenvcheck_test)
+  add_executable(blit_importtime_test tests/importtime_test.cpp src/editor/importtime.cpp)
+  target_link_libraries(blit_importtime_test PRIVATE blit_core)
+  add_test(NAME importtime COMMAND blit_importtime_test)
+  add_executable(blit_typecheck_test tests/typecheck_test.cpp src/editor/typecheck.cpp)
+  target_link_libraries(blit_typecheck_test PRIVATE blit_core)
+  add_test(NAME typecheck COMMAND blit_typecheck_test)
   # A Python project's import graph and import-linter contracts (tests/pyimportgraph_test.cpp).
   add_executable(blit_pyimportgraph_test tests/pyimportgraph_test.cpp src/editor/pyimportgraph.cpp)
   target_link_libraries(blit_pyimportgraph_test PRIVATE blit_core)
@@ -1870,6 +1881,8 @@ if(BLIT_DEV)
     blit_drive_test(python)
     # Plotly's, Bokeh's and Altair's plots in the Plots tab, notebooks and the browser, by stand-ins (tests/webplots).
     blit_drive_test(pyplots)
+    # A Python environment's faults planted in real ones (venv's and uv's) and named, an import timed, types checked by ty and mypy (stand-ins).
+    blit_drive_test(pyenv)
     # MATLAB: .m told from Objective-C's, its server told the MATLAB found, its tasks, a run's problems and figures, MAT-files as tables, live scripts (a stand-in for matlab, tests/fake-matlab.sh).
     blit_drive_test(matlab)
     # Characters of more than one code point (marks, emoji sequences, flags) and of other widths.

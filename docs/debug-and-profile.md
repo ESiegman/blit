@@ -1042,6 +1042,9 @@ Each recording opens in a tab of its own:
     its memory's peak in the note. The first two are read by a small
     helper run with the Python where the file is (its folder's venv, else
     `python3`): line_profiler need not be installed to read its file.
+    What `python -X importtime` prints, kept in a file, is each module's
+    import under the one that imported it ("Time a Python import…" makes
+    one and opens it: [Python](python.md#what-an-import-costs)).
   - a recording as the profiler left it: `perf.data` (read with `perf
     script`) or an Instruments `.trace` folder (chosen whole; its Time
     Profiler, Virtual Memory or System Call table exported with `xctrace

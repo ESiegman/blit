@@ -355,6 +355,12 @@ public:
     void set_folder_source(std::function<std::string(const std::string& dir)> source);
     void set_python(const std::string& root, const std::string& path);
 
+    // Those the project of `folder` is set up for (configured_by: ty where
+    // there is a ty.toml or a [tool.ty], pyright where there is a
+    // pyrightconfig.json) put first, the rest as they were: what the nearest
+    // folder at or above it says.
+    static void configured_first(std::vector<LspServer>* servers, std::string_view language, const std::string& folder);
+
     // The first server in the list that handles the language and whose
     // program can be found. *program gets the program's full path.
     // (`path`: a project's PATH to look on, "" blit's own.)
@@ -482,6 +488,10 @@ public:
     // Servers that stopped by themselves since the last call: each as it
     // now is (held, or to be started again).
     std::vector<Down> take_crashes();
+    // Servers to be started again (restart_server: name as shown, project)
+    // since the last call: their project's Python is another than they
+    // started with, and they ask for their settings only then (ty).
+    std::vector<std::pair<std::string, std::string>> take_outdated();
     void set_idle_stop_ms(u64 ms);
     // (Tests.) Each server: its name, its project, how many documents.
     std::string servers_dump() const;

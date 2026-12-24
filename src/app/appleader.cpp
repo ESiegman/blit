@@ -677,6 +677,9 @@ std::vector<Leaf> leader_tree() {
     cmd("yr", "find Python again", "Find the project's Python again");
     cmd("yC", "cython annotate", "Annotate the Cython file (cython -a)");
     cmd("yA", "asyncio tasks\xE2\x80\xA6", "Show a Python program's asyncio tasks\xE2\x80\xA6");
+    cmd("ye", "check environment", "Check the Python environment");
+    cmd("ym", "time an import\xE2\x80\xA6", "Time a Python import\xE2\x80\xA6");
+    cmd("yy", "check types", "Check the project's types");
     cmd("yI", "import graph", "Show the Python import graph");
     cmd("yt", "time each line", "Time each line of a Python program (line_profiler)");
     cmd("yT", "trace calls", "Trace a Python program's calls (VizTracer)");
