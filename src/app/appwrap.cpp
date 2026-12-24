@@ -101,6 +101,7 @@ void App::wrap_sync(Pane& p) {
     // how many rows they take. The cursor moves by the rows of its text as
     // it is written, into each line of a table or a diagram.
     const bool live = !p.floating && note_live().on(d);
+    if (p.wrap->doc() != d.id) p.wrap->detach();  // (what drew the last file's lines is not asked of this one's)
     LineLook* const drawn = live ? note_live().look(p.id, d) : nullptr;
     if (live && !p.as_written) p.as_written = std::make_unique<Wrap>();
     if (!live && p.as_written) p.as_written.reset();
@@ -143,7 +144,7 @@ void App::wrap_sync(Pane& p) {
 // What is drawn of a note's lines brought up to date: with its text, where
 // the cursor is, and what the preview's worker has drawn of it since.
 void App::live_sync(Pane& p) {
-    if (!p.wrap || !p.doc || !p.wrap->look()) return;
+    if (!p.wrap || !p.doc || !p.wrap->look() || p.wrap->doc() != p.doc->id) return;  // (another file come in front: its map is made as it is laid out)
     NoteLiveFeature& live = note_live();
     const double ch = pane_font(p).cell_h();
     const ViewKept kept(p, ch);
@@ -165,7 +166,7 @@ void App::shown_at(const Pane& p, u64 line, u32 col, u64* row, u32* x) const {
 // Its rows on show put in the split's view (appnotelive.cpp), before what lies over them.
 void App::live_layout(FrameDesc& fd, TextView& v) {
     Pane& p = *pane_;
-    if (!p.wrap || !p.wrap->look()) return;
+    if (!p.wrap || !p.doc || !p.wrap->look() || p.wrap->doc() != p.doc->id) return;
     const int cw = text_cw(), ch = text_ch();
     const i64 sy = std::llround(p.scroll_y);
     const i64 top = sy < 0 ? 0 : sy / ch;
