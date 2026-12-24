@@ -1,5 +1,8 @@
 #include "forgeread.hpp"
 
+#include <algorithm>
+#include <cctype>
+#include <cstdlib>
 #include <utility>
 
 #include "json.hpp"
@@ -22,6 +25,57 @@ std::vector<PrInfo> pr_list_read(std::string_view text) {
         out.push_back(std::move(i));
     }
     return out;
+}
+
+namespace {
+
+// A check run's state (its status, then its conclusion), or a status's.
+CheckState check_state(std::string_view status, std::string_view conclusion, std::string_view state) {
+    if (!state.empty()) {  // (a status, not a check run: SUCCESS, FAILURE, PENDING, ERROR)
+        if (state == "SUCCESS") return CheckState::kPassed;
+        return state == "FAILURE" || state == "ERROR" ? CheckState::kFailed : CheckState::kWaiting;
+    }
+    if (status != "COMPLETED") return status == "IN_PROGRESS" ? CheckState::kRunning : CheckState::kWaiting;
+    if (conclusion == "SUCCESS") return CheckState::kPassed;
+    if (conclusion == "FAILURE" || conclusion == "TIMED_OUT" || conclusion == "STARTUP_FAILURE" || conclusion == "ACTION_REQUIRED") return CheckState::kFailed;
+    return CheckState::kSkipped;
+}
+
+std::string lower_words(std::string_view s) {
+    std::string out(s);
+    for (char& c : out) c = c == '_' ? ' ' : static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+    return out;
+}
+
+}  // namespace
+
+bool pr_view_read(std::string_view text, PrView* out) {
+    json::Doc doc;
+    if (!doc.parse(std::string(text))) return false;
+    const json::Value v = doc.root();
+    *out = {};
+    out->number = v["number"].integer();
+    out->title = std::string(v["title"].str());
+    out->body = std::string(v["body"].str());
+    out->author = std::string(v["author"]["login"].str());
+    out->head = std::string(v["headRefName"].str());
+    out->base = std::string(v["baseRefName"].str());
+    out->state = v["isDraft"].boolean() ? "draft" : lower_words(v["state"].str());
+    out->decision = lower_words(v["reviewDecision"].str());
+    if (const std::string_view m = v["mergeable"].str(); m != "UNKNOWN") out->merges = lower_words(m);
+    out->additions = v["additions"].integer();
+    out->deletions = v["deletions"].integer();
+    for (const json::Value c : v["statusCheckRollup"]) {
+        const std::string name(c["name"].exists() ? c["name"].str() : c["context"].str()), wf(c["workflowName"].str());
+        PrCheck k{wf.empty() ? name : wf + " / " + name, check_state(c["status"].str(), c["conclusion"].str(), c["state"].str())};
+        // (a check run's page: .../actions/runs/RUN/job/JOB)
+        const std::string url(c["detailsUrl"].exists() ? c["detailsUrl"].str() : c["targetUrl"].str());
+        if (const size_t at = url.find("/actions/runs/"); at != std::string::npos) k.run = std::atoll(url.c_str() + at + 14);
+        out->checks.push_back(std::move(k));
+    }
+    for (const json::Value f : v["files"]) out->files.push_back({std::string(f["path"].str()), f["additions"].integer(), f["deletions"].integer()});
+    for (const json::Value c : v["comments"]) out->conversation.push_back({std::string(c["author"]["login"].str()), std::string(c["createdAt"].str()), std::string(c["body"].str())});
+    return true;
 }
 
 std::vector<PrComment> pr_comments_read(std::string_view text) {
@@ -72,7 +126,33 @@ std::vector<CiArtefact> ci_artefacts_read(std::string_view text) {
     json::Doc doc;
     if (!doc.parse(std::string(text))) return out;
     for (const json::Value a : doc.root()["artifacts"])
-        out.push_back({std::string(a["name"].str()), static_cast<u64>(a["size_in_bytes"].integer()), a["expired"].boolean()});
+        out.push_back({a["id"].integer(), std::string(a["name"].str()), static_cast<u64>(a["size_in_bytes"].integer()), a["expired"].boolean()});
+    return out;
+}
+
+std::string_view ci_untimed(std::string_view l) {
+    if (l.size() < 20 || l[4] != '-' || l[7] != '-' || l[10] != 'T' || l[13] != ':') return l;
+    const size_t sp = std::min(l.find(' '), l.size());
+    if (sp > 40 || l[sp - 1] != 'Z') return l;
+    return l.substr(std::min(sp + 1, l.size()));
+}
+
+std::vector<CiLogLine> ci_log_read(std::string_view log) {
+    std::vector<CiLogLine> out;
+    for (size_t at = 0; at < log.size();) {
+        const size_t nl = std::min(log.find('\n', at), log.size());
+        std::string_view l = log.substr(at, nl - at);
+        at = nl + 1;
+        const size_t t1 = l.find('\t'), t2 = t1 == std::string_view::npos ? t1 : l.find('\t', t1 + 1);
+        std::string_view step;
+        if (t2 != std::string_view::npos) {
+            step = l.substr(t1 + 1, t2 - t1 - 1);
+            if (step == "UNKNOWN STEP") step = {};  // (gh names no step for some logs' lines)
+            l = ci_untimed(l.substr(t2 + 1));
+        }
+        if (!l.empty() && l.back() == '\r') l.remove_suffix(1);
+        out.push_back({std::string(step), std::string(l)});
+    }
     return out;
 }
 

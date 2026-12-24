@@ -295,8 +295,9 @@ machine, work on a worker and the main thread's queue), Status (status.hpp:
 what the user is told and asked), Workspace (workspace.hpp: the settings
 and the folders worked in), BuildAccess (buildaccess.hpp: the build's
 targets, run configurations and runs), and one per domain: GitAccess (git
-as last read and run), ForgeAccess (GitHub's and GitLab's pull requests and
-runs), DebugAccess (the debugger and its views), BoardAccess (the board: its
+as last read and run), ForgeAccess (the pull requests and runs of
+origin's server: a ForgeServer, forgeserver.hpp, for GitHub or for a Gitea
+or a Forgejo, and GitLab's own tabs), DebugAccess (the debugger and its views), BoardAccess (the board: its
 probe, flashing, serial ports, RTT), DeviceAccess (who has each probe,
 cable and port, one owner at a time), HdlAccess (Vivado, the design's index,
 simulations, the waves), LspAccess (the language servers), PythonAccess,

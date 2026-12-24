@@ -178,6 +178,7 @@
 -- blit.opt.git.blame_ignore_revs = true  -- blame passes over the commits the repository's .git-blame-ignore-revs names
 -- blit.opt.git.forge = "auto"  -- the kind of server origin is on, for links to lines, pull requests and CI: "auto" (as its host's name says), "github", "gitlab", "gitea", "bitbucket", "sourcehut"
 -- blit.opt.git.forges["git.example.edu"] = "gitlab"  -- and one host's, over it
+-- blit.opt.git.forge_urls["git.example.edu"] = "https://git.example.edu:3000"  -- where a Gitea's or a Forgejo's pages are, when origin is over ssh and they are not at https://HOST
 -- blit.opt.git.working_set = true      -- the files and places visited on each branch kept, and brought back on switching to it
 -- blit.opt.git.change_coupling = true  -- the status bar says which files the one in front usually changes with, by git's history
 -- blit.opt.git.secret_scan = true      -- a commit from the Git tab looks for keys and tokens in what it takes, and asks before committing one
