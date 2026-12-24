@@ -107,6 +107,10 @@ Note note_read(std::string_view text);
 // indentation of its fence.
 std::string note_cell_code(std::string_view text, const NoteCell& cell);
 
+// For each line of its code, the bytes of that in front of it. (A tab
+// that goes past the fence's column is left: it is code's too.)
+std::vector<u32> note_cell_cuts(std::string_view text, const NoteCell& cell);
+
 // Whether a file is a note by its name (.md), and what a note is called: its
 // file's name without the .md ("classes/Compilers.md": "Compilers").
 bool note_file(std::string_view path);

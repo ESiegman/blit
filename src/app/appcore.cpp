@@ -359,6 +359,8 @@ struct App::Lent final : AppCore {
     Doc* find_doc(u64 id) override { return id ? app.find_doc(id) : nullptr; }
     std::vector<Doc*> open_docs() override { return app.open_docs(); }
     std::string doc_language(const Doc& d) override { return app.doc_language(d); }
+    const std::vector<LspCell>& doc_cells(Doc& d) override { return app.doc_cells(d); }
+    const LspCell* front_cell() override { return app.front_cell(); }
     Doc* new_doc() override { return app.add_doc(app.pane_->tab + 1); }
     void show_doc(u64 id) override {
         Pane* p = nullptr;
@@ -373,6 +375,8 @@ struct App::Lent final : AppCore {
         return app.pane_->doc;
     }
     std::string front_language() override { return app.file_language(); }
+    std::string code_language() override { return app.code_language(); }
+    bool code_around(u64 at, u64* lo, u64* hi) override { return app.code_around(at, lo, hi); }
     bool inserting() override { return !app.cfg_.modal || app.vim_->mode() == Vim::kInsert; }
     void snippet(std::string_view body, u64 from, u64 to, const std::string& selected) override { app.snippets().expand(body, from, to, selected); }
     std::string front_path() override {
@@ -2006,6 +2010,7 @@ struct App::Lent final : AppCore {
     bool note_follow(u64 at) override { return app.note_links().follow(at) || app.cites().follow(at); }
     bool note_peek(u64 at) override { return app.note_links().peek(at); }
     bool note_uses(u64 at) override { return app.note_links().uses(at); }
+    std::string notes_folder_of(const std::string& path) override { return app.notes().inside(path).empty() ? std::string() : app.notes().folder(); }
     bool note_names(bool begin, u64* from, u32* tail, std::vector<CompletionItem>* out) override { return app.note_links().complete(begin, from, tail, out) || app.cites().complete(begin, from, tail, out); }
     std::vector<std::string> cite_hover(u64 off) override { return app.cites().hover(off); }
     bool sql_names(bool asked, u64* from, u32* tail, std::vector<CompletionItem>* out) override { return app.sql().names(asked, from, tail, out); }

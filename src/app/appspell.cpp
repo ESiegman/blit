@@ -167,8 +167,8 @@ void SpellFeature::marks(FrameDesc& fd) {
     if (u.due_ns && now >= u.due_ns && work_->ready == 1) {
         u.due_ns = 0;
         const std::string lang = docs_.front_language();
-        const Prose kind = lang == "markdown" ? kProseMarkdown : d.syntax.active() ? kProseCode : (lang.empty() || lang == "text") ? kProseAll : kProseNone;
-        if (kind != kProseNone) {
+        const Prose kind_of_file = lang == "markdown" ? kProseMarkdown : d.syntax.active() ? kProseCode : (lang.empty() || lang == "text") ? kProseAll : kProseNone;
+        if (kind_of_file != kProseNone) {
             SpellWork::Ask a;
             a.doc = d.id;
             a.tag = ++u.tag;
@@ -179,6 +179,9 @@ void SpellFeature::marks(FrameDesc& fd) {
             for (u64 l = g.top_line; l < g.bottom() && l < b.line_count(); ++l) {
                 const u64 s = b.line_start(l), e = d.ed.line_end(l);
                 if (e - s > 2000) continue;
+                // (A note's cell is code, whatever is around it.)
+                const LspCell* cell = kind_of_file == kProseMarkdown ? cell_at(docs_.doc_cells(d), static_cast<u32>(l)) : nullptr;
+                const Prose kind = cell ? kProseCode : kind_of_file;
                 const std::string text = b.text(s, e - s);
                 // The runs of prose on the line, each looked through for words.
                 size_t m = hl.empty() ? 0 : hl.upper(s);

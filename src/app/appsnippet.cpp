@@ -227,7 +227,7 @@ bool SnippetsFeature::key(const SDL_KeyboardEvent& k) {
         docs_.vim_attach();
         if (input_.vim_engine().mode() != Vim::kInsert) return false;
     }
-    const std::string lang = docs_.front_language();
+    const std::string lang = docs_.code_language();
     const u64 cur = ed.cursor();
     const std::string before = ed.buf.text(cur > 64 ? cur - 64 : 0, std::min<u64>(cur, 64));
     const ScriptUi::OwnSnippet* best = nullptr;
@@ -269,12 +269,15 @@ void SnippetsFeature::postfix(u64 at, std::vector<CompletionItem>* out, size_t* 
     if (at == 0 || d.ed.buf.read(at - 1, &dot, 1) != 1 || dot != '.') return;
     // (Read from the file's start, to know a string or a comment; half a megabyte of it at most, from a line's start.)
     constexpr u64 kMost = 512u << 10;
-    const u64 from = at > kMost ? d.ed.buf.line_start(d.ed.buf.line_of(at - kMost) + 1) : 0;
+    // (In a note's cell, from the cell's.)
+    u64 first = 0, last = 0;
+    docs_.code_around(at, &first, &last);
+    const u64 from = std::max(first, at > kMost ? d.ed.buf.line_start(d.ed.buf.line_of(at - kMost) + 1) : 0);
     if (from >= at) return;
     std::vector<PostfixTemplate> own;
     if (scripts_.script_ui())
         for (const ScriptUi::OwnPostfix& p : scripts_.script_ui()->postfixes) own.push_back(p.what);
-    std::vector<PostfixOffer> offers = postfix_offers(d.ed.buf.text(from, at - from), docs_.front_language(), own);
+    std::vector<PostfixOffer> offers = postfix_offers(d.ed.buf.text(from, at - from), docs_.code_language(), own);
     std::ranges::stable_partition(offers, [](const PostfixOffer& o) { return !o.member; });
     // (A ; right after the cursor is a statement's own: `a.ret;` is not "return a;;".)
     char after = 0;
@@ -303,11 +306,11 @@ void SnippetsFeature::postfix(u64 at, std::vector<CompletionItem>* out, size_t* 
 // goes in place of what is selected (its TM_SELECTED_TEXT).
 void SnippetsFeature::pick() {
     if (!scripts_.script_ui() || front().read_only) return;
-    const std::string lang = docs_.front_language();
+    const std::string lang = docs_.code_language();
     std::vector<const ScriptUi::OwnSnippet*> mine;
     for (const ScriptUi::OwnSnippet& s : scripts_.script_ui()->snippets)
         if (s.langs.empty() || std::ranges::find(s.langs, lang) != s.langs.end()) mine.push_back(&s);
-    if (mine.empty()) return status_.notify("No snippets for this file (blit.snippet makes them)");
+    if (mine.empty()) return status_.notify("No snippets for this language (blit.snippet makes them)");
     std::vector<std::string> items;
     std::vector<std::pair<std::string, std::string>> bodies;  // (copies: the list may change before one is chosen)
     for (const ScriptUi::OwnSnippet* s : mine) {

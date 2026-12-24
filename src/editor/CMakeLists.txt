@@ -357,6 +357,7 @@ target_sources(blit PRIVATE
   notefiles.cpp
   noteembed.cpp
   notelinks.cpp
+  notecells.cpp
   notemd.cpp
   notesdb.cpp
   notesindex.cpp
