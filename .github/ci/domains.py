@@ -138,8 +138,8 @@ DOMAINS = {
         devicetree dtpins dtpinrules dtfind dtschematic dtview appdevicetree applfs appmcuboot appmemmap apppacks apppins apppio appppk2 appprobe appbram appchip appregs apprtos apprtt appscpi apposcilloscope apprails appsecboot appserial appspice appsysview apptrustzone appulp appusbdesc appdevices appfarm apphwscripts appwokwi appcapture
         
         appprov appstreamhealth""",
-    "debug": """valgrind langdebug debugtext coredumps debugformat debugger viewtext vecregs logpoints lockorder dap crash hungstacks heaptrace bitfields bundle bundleclean bundledap bundlemake stoprecord stopjson
-        appbundle appdebug appdebugdata appdebugview appcrash appblitcrash appheaptrace appstack appqemu applibfuzz libfuzz
+    "debug": """valgrind precision precisionherbgrind precisionverrou precisionview langdebug debugtext coredumps debugformat debugger viewtext vecregs logpoints lockorder dap crash hungstacks heaptrace bitfields bundle bundleclean bundledap bundlemake stoprecord stopjson
+        appbundle appdebug appdebugdata appprecision appdebugview appcrash appblitcrash appheaptrace appstack appqemu applibfuzz libfuzz
         appbitfields""",
     # Compilers' IRs and syntax trees: what every one's view is made of, an
     # adapter for each (irllvm, irmlir, irgimple, irrtl, irclangast,

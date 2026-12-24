@@ -386,6 +386,7 @@ struct Config {
     // [debug], [test], [python], [docs], [matlab]
     bool debug_registers = false;     // a board's registers after the lines that name them (asked for: reading them is the board's business)
     bool debug_inline_values = true;  // while stopped, the values of the variables a line names after its end
+    std::string debug_precision_path;  // the folders of the Valgrinds that have a precision checker (Herbgrind, Verrou), a colon between, on the program's machine; "" those on PATH
     bool debug_debuginfod = true;     // gdb fetches the debug info and sources a library lacks from the servers DEBUGINFOD_URLS names (where it names any)
     int test_repeat = 100;            // "Run the test until it fails": how many runs at most
     int test_jobs = 0;                // CTest's tests run at once (ctest -j): 0, as many as the machine has cores; 1, one at a time (tests that share state)
