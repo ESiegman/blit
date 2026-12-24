@@ -7,6 +7,7 @@
 
 #include <algorithm>
 #include <cstdio>
+#include <set>
 #include <string>
 
 #include "notesdb.hpp"
@@ -170,6 +171,39 @@ std::string after_move(const std::vector<NoteInfo>& notes, const NoteMoves& move
     return text;
 }
 
+// What puts a file into a note, with these files there; and what a move of
+// a note or a picture does to it.
+void test_files() {
+    const std::set<std::string> files = {"attachments/a.png", "math/b.png", "attachments/c.png", "math/c.png", "attachments/d [1].png", "math/Rings.md", "pdf/x (1).pdf"};
+    const auto there = [&](const std::string& p) { return files.contains(p); };
+    const auto put = [&](const char* path, const char* in, bool embed) { return note_file_link(path, in, embed, "/n", there); };
+    check("a picture by its name", put("attachments/a.png", "math/Groups.md", true), "![[a.png]]");
+    check("one beside the note", put("math/b.png", "math/Groups.md", true), "![[b.png]]");
+    check("one the note's folder has another of", put("attachments/c.png", "math/Groups.md", true), "![[attachments/c.png]]");
+    check("one in another folder", put("math/b.png", "Compilers.md", true), "![[math/b.png]]");
+    check("a name [[ ]] cannot say", put("attachments/d [1].png", "math/Groups.md", true), "![d \\[1\\].png](../attachments/d%20[1].png)");
+    check("a file as a link", put("pdf/x (1).pdf", "math/Groups.md", false), "[x (1).pdf](../pdf/x%20%281%29.pdf)");
+    check("one outside", put("/home/me/y.pdf", "math/Groups.md", false), "[y.pdf](/home/me/y.pdf)");
+    check("a note", put("math/Rings.md", "Compilers.md", false), "[[math/Rings]]");
+
+    const auto moved = [&](NoteMoves moves, std::set<std::string> now, const std::string& in, std::string text) {
+        const NoteMoved how = note_moved(kNotes, std::move(moves), "/n");
+        const Note n = note_read(text);
+        std::string wants;
+        for (const NoteLink& l : n.links) wants += note_link_moved(l, in, how) ? "" : "-";
+        std::vector<NoteLinkEdit> edits = note_move_edits(text, n, in, how, [&](const std::string& p) { return now.contains(p); });
+        for (auto e = edits.rbegin(); e != edits.rend(); ++e) text.replace(e->from, e->to - e->from, e->text);
+        return text + wants;
+    };
+    const NoteMoves note_goes = {{"math/Groups.md", "old/Groups.md"}};
+    check("moved: a picture in attachments stays", moved(note_goes, {"attachments/a.png"}, "old/Groups.md", "![[a.png|40]]"), "![[a.png|40]]");
+    check("moved: one that was beside it", moved(note_goes, {"math/b.png"}, "old/Groups.md", "![[b.png|40]] ![](b.png)"), "![[math/b.png|40]] ![](../math/b.png)");
+    check("moved: another of that name where it is now", moved(note_goes, {"attachments/a.png", "old/a.png"}, "old/Groups.md", "![[a.png]]"), "![[attachments/a.png]]");
+    check("the picture moved", moved({{"math/b.png", "old/b.png"}}, {"old/b.png"}, "math/Groups.md", "![[b.png]]"), "![[old/b.png]]");
+    check("the picture renamed", moved({{"x/y/tree.png", "x/y/leaf.png"}}, {"x/y/leaf.png"}, "math/Groups.md", "![[tree.png]] ![[Rings]]"), "![[x/y/leaf.png]] ![[Rings]]-");
+    check("their folder moved", moved({{"math", "algebra"}}, {"algebra/b.png"}, "algebra/Groups.md", "![[b.png]]"), "![[b.png]]");
+}
+
 void test_moved() {
     const NoteMoves renamed = {{"Compilers.md", "classes/PL one.md"}};
     check("every kind of link", after_move(kNotes, renamed, "math/Rings.md",
@@ -230,6 +264,7 @@ int main() {
     test_headings();
     test_mentions();
     test_moved();
+    test_files();
     test_rows();
     if (!failures) std::printf("notelinks ok\n");
     return failures ? 1 : 0;

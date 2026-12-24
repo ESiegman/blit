@@ -8,6 +8,7 @@
 #include <memory>
 #include <mutex>
 #include <string>
+#include <unordered_map>
 #include <vector>
 
 #include "jobqueue.hpp"
@@ -74,5 +75,19 @@ private:
 // A file of the notes folder by its name alone, wherever it is in it (""
 // none; a worker's call).
 std::string notes_file_named(const std::string& folder, std::string_view name);
+
+// The same for one who asks again and again, on any thread: the folder's
+// names kept, and read again for one that is not there (every 2 seconds at
+// most).
+class NotesFiles {
+public:
+    std::string named(const std::string& folder, std::string_view name);
+
+private:
+    std::mutex mu_;
+    std::string folder_;
+    std::unordered_map<std::string, std::string> at_;  // (a name: the file nearest the top)
+    u64 read_ns_ = 0;
+};
 
 }  // namespace blit

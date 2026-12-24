@@ -5,6 +5,7 @@
 // to a note listed, a note renamed or moved with every link to it, and the
 // side panel's Links and Tags tabs: a feature of its own, through the parts
 // of AppCore it takes.
+#include <functional>
 #include <memory>
 #include <set>
 #include <string>
@@ -28,12 +29,14 @@ struct SDL_MouseButtonEvent;
 namespace blit {
 
 class NoteNames;
+class NotesFiles;
 class NotesFeature;
 struct NoteHeading;
 struct NoteHit;
 struct NoteLink;
 struct NoteMoved;
 struct NoteRow;
+struct NoteSources;
 struct NoteTagAt;
 struct TextBox;
 
@@ -58,6 +61,19 @@ public:
     void links_show();   // "Show the links to this note": the Links tab, in a code window a list
     void tags_show();    // "Show the notes' tags": the Tags tab, in a code window a list to choose from
     void index_changed();  // (the notes read again: what is on show asked again)
+
+    // A note as the preview and the pages show it (noteembed.hpp), with what
+    // it embeds: what they need for the note at `path`. False: that is no
+    // note of the folder. `embeds`: the notes it showed last, whose text not
+    // saved yet goes with it (null: every note's); `names`: it has links to
+    // notes, whose names are read if they are not yet. showing_gen: another
+    // number whenever it would show something else (0: no note).
+    bool showing(const std::string& path, const std::vector<std::string>* embeds, bool names, NoteSources* of, std::string* in);
+    u64 showing_gen(const std::string& path, const std::vector<std::string>& embeds) const;
+    bool showing_busy() const;
+    void with_names(std::function<void()> then);  // `then`, once every note there is has been read
+    // A shown note's link followed: "note:math/Groups.md#Heading". False: it is no such link.
+    bool follow_shown(const std::string& url, const std::string& path);
 
     // The side panel's Links tab, and its Tags tab.
     enum Tab : u8 { kLinks, kTags };
@@ -97,6 +113,8 @@ private:
     PanelHost& panels_;
     FrameAccess& frame_;
     std::shared_ptr<const NoteNames> names_;  // (for completing: kept as the notes change, once asked for)
+    u64 names_gen_ = 1;
+    std::shared_ptr<NotesFiles> files_;  // (where the folder's other files are, by name)
     bool names_asked_ = false, names_wanted_ = false;
     std::unique_ptr<View> views_[2];
     u32 under_way_ = 0;  // (questions not answered yet)

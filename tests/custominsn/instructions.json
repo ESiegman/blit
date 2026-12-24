@@ -1,0 +1,29 @@
+{
+  "header": "custom_insn.h",
+  "instructions": [
+    { "set": "riscv", "syntax": "fir.step {rd}, {rs1}, {rs2}",
+      "encoding": "0000001 rs2 rs1 000 rd 0101011",
+      "says": "a sample into the filter, its output back" },
+    { "set": "riscv", "syntax": "fir.gain {rd}, {rs1}, {gain}, {mode}",
+      "encoding": "gain:6 mode:1 00000 rs1 001 rd 0101011",
+      "says": "the output's gain", "operands": { "gain": "unsigned*4", "mode": ["wrap", "clip"] } },
+    { "set": "riscv", "syntax": "picorv32.getq {rd}, {qs}",
+      "encoding": "0000000 ----- 000 qs 000 rd 0001011",
+      "says": "one of its interrupts' registers read", "operands": { "qs": ["q0", "q1", "q2", "q3"] } },
+    { "set": "riscv", "syntax": "picorv32.setq {qd}, {rs1}",
+      "encoding": "0000001 ----- rs1 000 000 qd 0001011",
+      "says": "and written", "operands": { "qd": ["q0", "q1", "q2", "q3"] } },
+    { "set": "riscv", "syntax": "picorv32.retirq",
+      "encoding": "0000010 ----- ----- 000 ----- 0001011",
+      "says": "back from an interrupt" },
+    { "set": "riscv", "syntax": "picorv32.maskirq {rd}, {rs1}",
+      "encoding": "0000011 ----- rs1 000 rd 0001011",
+      "says": "which interrupts wait" },
+    { "set": "thumb", "syntax": "fir.step {rd}, {rn}, {rm}",
+      "encoding": "11101110 0100 rn rd 0000 0000 rm",
+      "says": "a sample into the filter, its output back" },
+    { "set": "openrisc", "syntax": "l.fir {rd}, {ra}, {rb}",
+      "encoding": "011100 rd ra rb 00000000000",
+      "says": "a sample into the filter, its output back" }
+  ]
+}

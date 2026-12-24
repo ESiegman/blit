@@ -163,6 +163,7 @@
 #include "appila.hpp"
 #include "appbusregs.hpp"
 #include "apptrig.hpp"
+#include "appcustominsn.hpp"
 #include "appwavescript.hpp"
 #include "appdesigngraph.hpp"
 #include "appcheckpoint.hpp"
@@ -2189,7 +2190,7 @@ struct App::Features {
     LibraryFeature doc_library{core, core, core, core};
     NotesFeature notes{core, core, core, core, core};
     CiteFeature citing{core, core, core, core, core, core};
-    PictureLinkFeature picture_linking{core, core, core, core};
+    PictureLinkFeature picture_linking{notes, core, core, core, core};
     NoteLinksFeature note_links{notes, core, core, core, core, core, core, core, core, core, core};
     HexDiffFeature hexdiffs{core, core, core, core, core};
     ForwardFeature forwards{core, core, core, core};
@@ -2207,6 +2208,7 @@ struct App::Features {
     IlaFeature ila{core, core, core, core, core, core};
     BusRegsFeature bus_regs{core, core, core, core, core, core, core, core, core};
     TrigFeature triggers{core, core, core, core, core, core};
+    InsnFeature custom_insns{core, core, core, core, core, core, core};
     WaveScriptFeature wave_scripts{core, core, core, core, core, core};
     DesignGraphFeature design_graphs{core, core, core, core, core, core, core};
     CheckpointFeature checkpoints{core, core, core, core, core};
@@ -2352,8 +2354,8 @@ struct App::Features {
     DiagramViewFeature diagram_tabs{core, core, core, core, core, core, core, core, core};
     SysCanvasFeature sys_canvas{diagram_tabs, core, core, core, core, core};
     DiagramRunFeature diagram_runs{core, core, core, core};
-    MarkdownFeature md_preview{citing, core, core, core, core, core, core, core, core, core, core, core};
-    ExportFeature exporting{citing, notes, md_preview, pdfs, core, core, core, core, core};
+    MarkdownFeature md_preview{citing, note_links, core, core, core, core, core, core, core, core, core, core, core};
+    ExportFeature exporting{citing, notes, note_links, md_preview, pdfs, core, core, core, core, core};
     LeaderFeature command_menu{core, core, core, core, core, core, core, core};
     DesktopFeature desktop{core, core, core, core, core, core, core};
     LspFeature language{core, core, core, core, core, core, core, core, core, core, core, core, core, core, core, core, core, core, core};
@@ -2415,6 +2417,7 @@ JsonTreeFeature& App::json_trees() { return features().json_trees; }
 IlaFeature& App::ila() { return features().ila; }
 BusRegsFeature& App::bus_regs() { return features().bus_regs; }
 TrigFeature& App::triggers() { return features().triggers; }
+InsnFeature& App::custom_insns() { return features().custom_insns; }
 WaveScriptFeature& App::wave_scripts() { return features().wave_scripts; }
 DesignGraphFeature& App::design_graphs() { return features().design_graphs; }
 CheckpointFeature& App::checkpoints() { return features().checkpoints; }
