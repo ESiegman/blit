@@ -6,59 +6,63 @@ on:
 permissions:
   contents: read
 jobs:
-  build:
-    runs-on: ubuntu-latest
-    strategy:
-      matrix:
-        what: [x86_64, windows]
+  linux:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
-      - run: src/agent/build.sh ${{ matrix.what }}
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
-        with:
-          name: agent-${{ matrix.what }}
-          path: agents/bin/
-  windows:
-    needs: build
+      - run: |
+          sudo apt-get update -q >/dev/null; sudo apt-get install -qy gdb >/dev/null; gdb --version | head -1
+          cat > dap.py <<'P'
+          import subprocess,json,re,time,threading,os
+          at="/tmp/w t"
+          os.makedirs(at,exist_ok=True)
+          open(at+"/main.cpp","w").write('#include <cstdio>\nint main() {\n    int seven = 7;\n    std::printf("built in WSL %d\\n", seven);\n}\n')
+          subprocess.run(["g++","-g","-o",at+"/hi",at+"/main.cpp"],check=True)
+          p=subprocess.Popen(["gdb","-q","-i","dap"],cwd=at,stdin=subprocess.PIPE,stdout=subprocess.PIPE,bufsize=0)
+          def rd():
+              while (b:=p.stdout.read(65536)): print(time.time()-T, b.decode()[:1500],flush=True)
+          T=time.time()
+          threading.Thread(target=rd,daemon=True).start()
+          n=0
+          def ask(c,**a):
+              global n; n+=1
+              b=json.dumps({"seq":n,"type":"request","command":c,"arguments":a}).encode()
+              p.stdin.write(b"Content-Length: %d\r\n\r\n%s"%(len(b),b))
+          ask("initialize",adapterID="gdb",linesStartAt1=True,columnsStartAt1=True); time.sleep(2)
+          ask("launch",program=at+"/hi",cwd=at); time.sleep(2)
+          ask("setBreakpoints",source={"path":at+"/main.cpp"},breakpoints=[{"line":4}]); time.sleep(1)
+          ask("configurationDone"); time.sleep(40)
+          p.kill()
+          P
+          python3 dap.py; DEBUGINFOD_URLS= python3 dap.py
+  wsl:
     runs-on: windows-latest
-    timeout-minutes: 25
+    timeout-minutes: 12
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
-      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
-        with:
-          pattern: agent-{windows,x86_64}
-          merge-multiple: true
-          path: agents/bin
-      - name: What blit asks of it (tests/windows_agent.py)
-        run: python tests/windows_agent.py --all agents/bin/blit-agent-windows-x86_64.exe
-      # Its own sshd, with a key made for this run, let in by the machine
-      # itself alone: the agent copied and started as blit does it, whatever
-      # shell sshd gives a command to.
-      - name: Through ssh
-        timeout-minutes: 5
-        if: always()
-        shell: powershell
+      - shell: powershell
         run: |
-          if (-not (Get-Service sshd -ErrorAction SilentlyContinue)) { Add-WindowsCapability -Online -Name OpenSSH.Server~~~~0.0.1.0 | Out-Null }
-          mkdir -Force $HOME\.ssh, $env:ProgramData\ssh | Out-Null
-          ssh-keygen -t ed25519 -N '""' -f $HOME\.ssh\id_ed25519 -q
-          Start-Service sshd
-          copy $HOME\.ssh\id_ed25519.pub $env:ProgramData\ssh\administrators_authorized_keys
-          icacls $env:ProgramData\ssh\administrators_authorized_keys /inheritance:r /grant "Administrators:F" /grant "SYSTEM:F" | Out-Null
-          foreach ($shell in "$env:windir\System32\cmd.exe", "$env:windir\System32\WindowsPowerShell\v1.0\powershell.exe", "$env:ProgramFiles\PowerShell\7\pwsh.exe") {
-            New-ItemProperty -Path HKLM:\SOFTWARE\OpenSSH -Name DefaultShell -Value $shell -PropertyType String -Force | Out-Null
-            echo $shell
-            python tests/windows_agent.py --ssh "$env:USERNAME@localhost" agents/bin/blit-agent-windows-x86_64.exe
-            if ($LASTEXITCODE) { exit 1 }
-            Get-Process blit-agent* | Stop-Process -Force
-            Start-Sleep 1
-            Remove-Item -Recurse -Force "$env:LOCALAPPDATA\blit test"
-          }
-      - name: In a WSL distribution
-        timeout-minutes: 8
-        if: always()
-        shell: powershell
-        run: |
+          @'
+          import subprocess,json,re,time,threading,os
+          at="/tmp/w t"
+          os.makedirs(at,exist_ok=True)
+          open(at+"/main.cpp","w").write('#include <cstdio>\nint main() {\n    int seven = 7;\n    std::printf("built in WSL %d\\n", seven);\n}\n')
+          subprocess.run(["g++","-g","-o",at+"/hi",at+"/main.cpp"],check=True)
+          p=subprocess.Popen(["gdb","-q","-i","dap"],cwd=at,stdin=subprocess.PIPE,stdout=subprocess.PIPE,bufsize=0)
+          def rd():
+              while (b:=p.stdout.read(65536)): print(time.time()-T, b.decode()[:1500],flush=True)
+          T=time.time()
+          threading.Thread(target=rd,daemon=True).start()
+          n=0
+          def ask(c,**a):
+              global n; n+=1
+              b=json.dumps({"seq":n,"type":"request","command":c,"arguments":a}).encode()
+              p.stdin.write(b"Content-Length: %d\r\n\r\n%s"%(len(b),b))
+          ask("initialize",adapterID="gdb",linesStartAt1=True,columnsStartAt1=True); time.sleep(2)
+          ask("launch",program=at+"/hi",cwd=at); time.sleep(2)
+          ask("setBreakpoints",source={"path":at+"/main.cpp"},breakpoints=[{"line":4}]); time.sleep(1)
+          ask("configurationDone"); time.sleep(40)
+          p.kill()
+          '@ | Out-File -Encoding ascii dap.py
           wsl --install -d Ubuntu-24.04 --no-launch
-          wsl -d Ubuntu-24.04 -u root --exec sh -c "apt-get update -q >/dev/null; apt-get install -qy g++ gdb cmake make >/dev/null; gdb --version | head -1"
-          python tests/windows_agent.py --wsl Ubuntu-24.04 agents/bin/blit-agent-linux-x86_64
+          wsl -d Ubuntu-24.04 -u root --exec sh -c "apt-get update -q >/dev/null; apt-get install -qy g++ gdb >/dev/null; uname -a"
+          wsl -d Ubuntu-24.04 -u root --exec sh -c "tr -d '\r' < dap.py > /tmp/dap.py; python3 /tmp/dap.py; echo ======; DEBUGINFOD_URLS= python3 /tmp/dap.py"
