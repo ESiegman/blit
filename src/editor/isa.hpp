@@ -81,6 +81,9 @@ KernelLog read_kernel_log(std::string_view out, i64 since);
 // function a label, then its instructions), each line's source line and
 // file, and its address.
 IsaView read_objdump(std::string_view text);
+// The architecture a code object's notes say it is for ("gfx90a:xnack+";
+// "" not said): llvm-readelf --notes' amdhsa.target line.
+std::string code_object_arch(std::string_view notes);
 // The places llvm-symbolizer --inlines --print-address gives for some of its
 // addresses: the calls each was inlined at too.
 void add_symbolized(IsaView* view, std::string_view text);

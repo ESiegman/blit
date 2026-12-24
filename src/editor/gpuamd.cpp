@@ -30,7 +30,11 @@ GpuListing amd_program_read(const GpuOutput& o) {
     GpuListing l;
     const size_t split = o.out.find("\n--- notes"), places = o.out.find("\n--- places");
     l.code = read_objdump(o.out.substr(0, std::min(split, places)));
-    if (split != std::string_view::npos) l.res = read_amdgpu_metadata(o.out.substr(split, places == std::string_view::npos ? places : places - split));
+    if (split != std::string_view::npos) {
+        const std::string_view notes = o.out.substr(split, places == std::string_view::npos ? places : places - split);
+        l.res = read_amdgpu_metadata(notes);
+        l.arch = code_object_arch(notes);  // (none asked for: which one was taken, not the first of the list)
+    }
     if (places != std::string_view::npos) add_symbolized(&l.code, o.out.substr(places + std::string_view("\n--- places\n").size() - 1));
     return l;
 }

@@ -197,6 +197,26 @@ int main() {
     check("a SCPI instrument's port", hardware_port(5025), "a SCPI instrument");
     check("a web server's port", hardware_port(80), "");
     check("no port", hardware_port(0), "");
+    check("a tool named from the folder, behind timeout", hardware_tool({"timeout", ".5", "./openocd"}), "openocd");
+    // The program a command line runs.
+    check("a program", program_run("./build/inventory 100"), "inventory");
+    check("behind nice and its value", program_run("nice -n 5 ./build/inventory 100"), "inventory");
+    check("behind sudo", program_run("sudo ./app"), "app");
+    check("sudo as someone, with a variable", program_run("sudo -u me DEBUG=1 ./app"), "app");
+    check("env's -u and its value", program_run("env -u HOME ./app"), "app");
+    check("timeout's signal and its time", program_run("timeout -s KILL 5s ./app"), "app");
+    check("the long option", program_run("timeout --signal KILL 5 ./app"), "app");
+    check("a variable whose value is a path", program_run("LD_LIBRARY_PATH=/opt/lib ./app"), "app");
+    check("runners in runners", program_run("env A=1 nice taskset -c 0-3 ./app"), "app");
+    check("a path with an =", program_run("./a=b/app"), "app");
+    check("a path with a blank", program_run("\"./my build/app\" x"), "app");
+    check("after the shell's own", program_run("cd build && ulimit -c unlimited; ./app"), "app");
+    check("the first of a pipeline", program_run("./app 2>&1 | tee log"), "app");
+    check("a variable's folder", program_run("${BUILD}/app"), "app");
+    check("a command's answer as the folder", program_run("$(git rev-parse --show-toplevel)/build/app"), "app");
+    check("in a shell", program_run("sh -c 'exec ./app 1'"), "app");
+    check("a script", program_run("bash run.sh"), "bash");
+    check("nothing", program_run("A=1"), "");
     if (failed) std::printf("%d failed\n", failed);
     return failed ? 1 : 0;
 }

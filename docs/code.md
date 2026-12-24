@@ -1075,7 +1075,9 @@ columns between. Then typing, Backspace, Delete, Enter, Tab and the
 moves happen at every caret, and one undo takes back all of it (and
 leaves one caret). Carets that meet become one. Copying gives what each
 has selected, a line each; pasting as many lines as there are carets
-puts a line at each, and anything else all of it at each. Esc (or a plain
+puts a line at each, and anything else all of it at each. A completion
+goes in at every caret with the same text typed by it, a snippet's stops
+filled in at all of them together. Esc (or a plain
 click) leaves only the caret you were at. The others are thin bars in the
 cursor's colour, and the status bar says how many there are. Brackets
 are not closed for you while there are several. With Vim's modes on, each

@@ -6,6 +6,7 @@
 #include <algorithm>
 #include <cctype>
 #include <cstdlib>
+#include <optional>
 
 namespace blit {
 
@@ -68,6 +69,11 @@ constexpr Runner kRunners[] = {
     {.name = "busybox"},
 };
 
+const Runner* runner_of(std::string_view name) {
+    const auto* const r = std::ranges::find(kRunners, name, &Runner::name);
+    return r == std::end(kRunners) ? nullptr : r;
+}
+
 constexpr std::string_view kShells[] = {"sh", "bash", "zsh", "dash", "ksh", "mksh", "fish", "ash"};
 
 template <size_t N>
@@ -128,8 +134,13 @@ std::string joined(const std::vector<std::string>& a, size_t from) {
     return s;
 }
 
-// After a runner (env, sudo, timeout ...): its own options and words passed over.
-std::string after_runner(const Runner& r, const std::vector<std::string>& a, size_t at, int depth) {
+// After a runner (env, sudo, timeout ...): its own options and words passed
+// over, to the command among its words; or one given as a line for a shell.
+struct Runs {
+    size_t at;                                  // (a.size(): none)
+    std::optional<std::string> line = {};
+};
+Runs past_runner(const Runner& r, const std::vector<std::string>& a, size_t at) {
     size_t i = at + 1;
     int operands = r.operands;
     bool options = true;
@@ -151,16 +162,16 @@ std::string after_runner(const Runner& r, const std::vector<std::string>& a, siz
             const size_t eq = w.find('=');
             const std::string name = w.substr(2, eq == std::string::npos ? eq : eq - 2);
             if (!r.line.empty() && (name == "command" || name == "session-command" || name == "split-string"))
-                return tool_in_line(eq == std::string::npos ? joined(a, i + 1) : w.substr(eq + 1) + " " + joined(a, i + 1), depth + 1);
+                return {a.size(), eq == std::string::npos ? joined(a, i + 1) : w.substr(eq + 1) + " " + joined(a, i + 1)};
             if (eq == std::string::npos && r.longs.find(" " + name + " ") != std::string_view::npos) ++i;
             continue;
         }
         for (size_t k = 1; k < w.size(); ++k) {
             const bool last = k + 1 == w.size();
             if (r.line.find(w[k]) != std::string_view::npos) {
-                if (!last) return tool_in_line(w.substr(k + 1) + " " + joined(a, i + 1), depth + 1);
+                if (!last) return {a.size(), w.substr(k + 1) + " " + joined(a, i + 1)};
                 // (env -S: the words after it are the command's too. After another's -c they are a file or a user.)
-                return tool_in_line(r.name == "env" ? joined(a, i + 1) : i + 1 < a.size() ? a[i + 1] : std::string(), depth + 1);
+                return {a.size(), r.name == "env" ? joined(a, i + 1) : i + 1 < a.size() ? a[i + 1] : std::string()};
             }
             if (r.values.find(w[k]) != std::string_view::npos) {
                 if (last) ++i;
@@ -169,8 +180,8 @@ std::string after_runner(const Runner& r, const std::vector<std::string>& a, siz
             if (r.name == "script" && w[k] == 't' && last && i + 1 < a.size() && is_number(a[i + 1])) ++i;  // (macOS's: how often it is written out)
         }
     }
-    if (i >= a.size()) return {};
-    return r.shell ? tool_in_line(joined(a, i), depth + 1) : tool_of(a, i, depth + 1);
+    if (i < a.size() && r.shell) return {a.size(), joined(a, i)};
+    return {std::min(i, a.size())};
 }
 
 // python's own options passed over, to the module or the script it runs.
@@ -242,8 +253,10 @@ std::string tool_of(const std::vector<std::string>& a, size_t at, int depth) {
     const std::string_view prog = base_of(a[at]);
     if (prog.empty()) return {};
     if (in(kAlways, prog)) return std::string(prog);
-    for (const Runner& r : kRunners)
-        if (r.name == prog) return after_runner(r, a, at, depth);
+    if (const Runner* const r = runner_of(prog)) {
+        const Runs runs = past_runner(*r, a, at);
+        return runs.line ? tool_in_line(*runs.line, depth + 1) : tool_of(a, runs.at, depth + 1);
+    }
     if (std::string written = device_written(a, at); !written.empty()) return written;
     if (in(kShells, prog)) {
         for (size_t i = at + 1; i + 1 < a.size(); ++i) {
@@ -327,7 +340,8 @@ std::string tool_of(const std::vector<std::string>& a, size_t at, int depth) {
 
 // One command of a line: its words, and the files its output is sent to.
 struct Command {
-    std::vector<std::string> words, writes;
+    std::vector<std::string> words = {}, writes = {};
+    int depth = 0;  // (the line's own; deeper: a $( )'s in it)
 };
 
 // Where the $( whose text starts at `i` is closed; the line's end when it is not.
@@ -361,7 +375,7 @@ size_t substitution_end(std::string_view s, size_t i, int depth) {
 // not. Variables are left as they are written.
 void commands_of(std::string_view line, int depth, std::vector<Command>& out) {
     if (depth > kDeepest) return;
-    Command cur;
+    Command cur{.depth = depth};
     std::string word;
     bool have = false;
     int braces = 0;  // (open ones inside words: ${x}, /dev/{a,b})
@@ -378,7 +392,7 @@ void commands_of(std::string_view line, int depth, std::vector<Command>& out) {
         to = To::kWords;
         braces = 0;
         if (!cur.words.empty() || !cur.writes.empty()) out.push_back(std::move(cur));
-        cur = {};
+        cur = {.depth = depth};
     };
     // The $( ) or ` ` that starts at `i`, looked into and passed over ("$()"
     // is left in the word); the index of its last character, or `i` when
@@ -470,23 +484,48 @@ bool redirect_to_hardware(std::string_view path) {
     return !hardware_port(std::atoi(port.c_str())).empty();
 }
 
+// Past a shell's own words before the program: if, then, do, !, ...
+size_t past_shell_words(const std::vector<std::string>& words) {
+    static constexpr std::string_view kWords[] = {"if", "then", "else", "elif", "do", "while", "until", "!", "fi", "done", "esac"};
+    size_t at = 0;
+    while (at < words.size() && in(kWords, words[at])) ++at;
+    return at;
+}
+
 std::string tool_in_line(std::string_view line, int depth) {
     if (depth > kDeepest) return {};
     std::vector<Command> commands;
     commands_of(line, depth, commands);
     for (const Command& c : commands) {
-        // (A shell's own words before the program: if, then, do, !, ...)
-        size_t at = 0;
-        while (at < c.words.size()) {
-            const std::string& w = c.words[at];
-            if (w == "if" || w == "then" || w == "else" || w == "elif" || w == "do" || w == "while" || w == "until" || w == "!" || w == "fi" || w == "done" || w == "esac")
-                ++at;
-            else
-                break;
-        }
+        const size_t at = past_shell_words(c.words);
         if (std::string t = tool_of(c.words, at, depth); !t.empty()) return t;
         for (const std::string& f : c.writes)
             if (redirect_to_hardware(f)) return (at < c.words.size() ? std::string(base_of(c.words[at])) + " > " : "> ") + f;
+    }
+    return {};
+}
+
+std::string program_in_line(std::string_view line, int depth) {
+    // (What a shell does itself before the program: "cd build && ./app", "ulimit -c unlimited; ./app".)
+    static constexpr std::string_view kSettings[] = {"cd", "pushd", "popd", "export", "unset", "set", "ulimit", "umask", "source", "."};
+    if (depth > kDeepest) return {};
+    std::vector<Command> commands;
+    commands_of(line, 0, commands);
+    for (const Command& c : commands) {
+        if (c.depth) continue;  // (what a $( ) runs, for its answer)
+        const std::vector<std::string>& words = c.words;
+        size_t at = past_shell_words(words);
+        for (;;) {
+            while (at < words.size() && is_assignment(words[at])) ++at;
+            const Runner* const r = at < words.size() ? runner_of(base_of(words[at])) : nullptr;
+            if (!r) break;
+            const Runs runs = past_runner(*r, words, at);
+            if (runs.line) return program_in_line(*runs.line, depth + 1);
+            at = runs.at;
+        }
+        if (at >= words.size() || in(kSettings, words[at])) continue;
+        if (in(kShells, base_of(words[at])) && at + 2 < words.size() && words[at + 1] == "-c") return program_in_line(words[at + 2], depth + 1);
+        return std::string(base_of(words[at]));
     }
     return {};
 }
@@ -496,6 +535,8 @@ std::string tool_in_line(std::string_view line, int depth) {
 std::string hardware_tool(const std::vector<std::string>& argv) { return tool_of(argv, 0, 0); }
 
 std::string hardware_tool_in_shell(std::string_view line) { return tool_in_line(line, 0); }
+
+std::string program_run(std::string_view line) { return program_in_line(line, 0); }
 
 bool hardware_path(std::string_view path) {
     // "." and ".." taken out, as the path is written.
