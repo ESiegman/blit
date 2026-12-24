@@ -1980,7 +1980,7 @@ registers, a MATLAB model and its C port).
 matrix" (`\cqm`) counts the dependencies between folders: C and C++
 `#include`s of the project's own files, Python imports of its modules,
 MATLAB calls of its functions, and Verilog instances of its modules. The
-folders are ordered so that what is depended on comes after what depends
+folders are ordered so that what is depended on comes before what depends
 on it, so dependencies fall below the diagonal; one above it is part of
 a cycle, marked `↻`. A number links to the lines behind it.
 

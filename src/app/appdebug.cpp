@@ -17,7 +17,7 @@
 
 #include "appdebug.hpp"
 #include "apppython.hpp"
-#include "gpukit.hpp"
+#include "shell.hpp"
 #include "rtt.hpp"
 #include "build.hpp"
 #include "builds.hpp"

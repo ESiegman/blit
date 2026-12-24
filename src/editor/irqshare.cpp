@@ -20,6 +20,13 @@ struct Tok {
 
 bool word_char(char c) { return std::isalnum(static_cast<unsigned char>(c)) || c == '_'; }
 
+// The bytes of a line's end a backslash at `i` joins to the next line (\n or \r\n), 0 if it is none.
+size_t joined_line(std::string_view t, size_t i) {
+    if (t[i] != '\\') return 0;
+    const std::string_view rest = t.substr(i + 1);
+    return rest.starts_with('\n') ? 1 : rest.starts_with("\r\n") ? 2 : 0;
+}
+
 // The text's tokens: names, numbers, and punctuation (two- and three-character
 // operators kept whole); comments, strings and preprocessor lines left out.
 std::vector<Tok> tokens(std::string_view t) {
@@ -38,14 +45,17 @@ std::vector<Tok> tokens(std::string_view t) {
         }
         if (c == '#' && line_start) {  // (a preprocessor line, its continuations too)
             while (i < t.size() && t[i] != '\n') {
-                if (t[i] == '\\' && i + 1 < t.size() && t[i + 1] == '\n') ++line, ++i;
-                ++i;
+                const size_t joined = joined_line(t, i);
+                line += joined > 0, i += 1 + joined;
             }
             continue;
         }
         line_start = false;
         if (c == '/' && i + 1 < t.size() && t[i + 1] == '/') {
-            while (i < t.size() && t[i] != '\n') ++i;
+            while (i < t.size() && t[i] != '\n') {
+                const size_t joined = joined_line(t, i);
+                line += joined > 0, i += 1 + joined;
+            }
             continue;
         }
         if (c == '/' && i + 1 < t.size() && t[i + 1] == '*') {
@@ -57,7 +67,10 @@ std::vector<Tok> tokens(std::string_view t) {
         if (c == '"' || c == '\'') {
             const char q = c;
             ++i;
-            while (i < t.size() && t[i] != q && t[i] != '\n') i += t[i] == '\\' ? 2 : 1;
+            while (i < t.size() && t[i] != q && t[i] != '\n') {
+                const size_t joined = joined_line(t, i);
+                line += joined > 0, i += joined ? 1 + joined : t[i] == '\\' ? 2 : 1;
+            }
             ++i;
             out.push_back({"\"\"", line, false});
             continue;
@@ -96,6 +109,20 @@ size_t match_close(const std::vector<Tok>& v, size_t open) {  // (the bracket th
     return v.size();
 }
 
+// Taken out of a declaration: its attributes, whose ( ) are no parameters
+// (__attribute__((...)), __declspec(...), alignas(...), [[...]]).
+void strip_attributes(std::vector<Tok>* v) {
+    std::vector<Tok> out;
+    for (size_t i = 0; i < v->size(); ++i) {
+        const Tok& t = (*v)[i];
+        const bool next = i + 1 < v->size();
+        const bool called = next && (*v)[i + 1].s == "(" && (t.s == "__attribute__" || t.s == "__attribute" || t.s == "__declspec" || t.s == "alignas" || t.s == "_Alignas");
+        if (called || (t.s == "[" && next && (*v)[i + 1].s == "[")) i = match_close(*v, called ? i + 1 : i);
+        else out.push_back(t);
+    }
+    v->swap(out);
+}
+
 struct Access {
     std::string global;
     bool write = false, irq_off = false, locked = false;
@@ -103,11 +130,14 @@ struct Access {
 };
 struct Call {
     std::string callee;
+    std::string of;       // (C::f()'s C; "::" for ::f())
+    bool member = false;  // (x.f(), p->f(): of what class is not known)
     bool irq_off = false, locked = false;
     u32 line = 0;
 };
 struct Function {
     std::string name, path;
+    std::string of;  // (C::f's C)
     u32 line = 0;
     bool interrupt_attr = false;  // (__attribute__((interrupt)), __irq, ISR(...))
     std::vector<Access> accesses;
@@ -116,6 +146,9 @@ struct Function {
 
 const std::set<std::string, std::less<>> kNotNames = {"if", "while", "for", "switch", "return", "sizeof", "do", "else", "case", "goto", "defined", "__attribute__", "alignof", "_Alignof", "typeof", "__typeof__", "decltype", "static_assert", "_Static_assert", "asm", "__asm__", "__asm"};
 const std::set<std::string, std::less<>> kTypeWords = {"int", "char", "short", "long", "unsigned", "signed", "float", "double", "bool", "_Bool", "void", "auto", "struct", "union", "enum", "const", "volatile", "static", "register"};
+// CMSIS's names for volatile (core_cm*.h).
+const std::set<std::string, std::less<>> kVolatile = {"volatile", "__IO", "__I", "__O", "__IM", "__OM", "__IOM"};
+const std::set<std::string, std::less<>> kQualifiers = {"static", "extern", "const", "constexpr", "inline", "register", "_Atomic", "thread_local", "_Thread_local", "__thread"};
 bool type_like(const Tok& t) { return t.ident && (kTypeWords.contains(t.s) || t.s.ends_with("_t") || t.s.ends_with("_T") || t.s == "BaseType_t" || t.s == "TickType_t"); }
 bool assign_op(const std::string& s) { return s == "=" || s == "+=" || s == "-=" || s == "*=" || s == "/=" || s == "%=" || s == "&=" || s == "|=" || s == "^=" || s == "<<=" || s == ">>=" || s == "++" || s == "--"; }
 
@@ -136,10 +169,11 @@ void read_file(const IrqFile& f, std::vector<Function>* fns, std::vector<IrqGlob
             ++i;
             std::vector<Tok> s;
             s.swap(stmt);
+            strip_attributes(&s);
             if (s.empty() || std::ranges::any_of(s, [](const Tok& x) { return x.s == "typedef" || x.s == "using" || x.s == "template"; })) continue;
             bool is_volatile = false, atomic = false, is_const = false, pointer = false;
             for (const Tok& x : s) {
-                is_volatile |= x.s == "volatile";
+                is_volatile |= kVolatile.contains(x.s);
                 atomic |= x.s == "_Atomic" || x.s.starts_with("atomic_") || x.s == "atomic";
                 is_const |= x.s == "const" || x.s == "constexpr";
                 pointer |= x.s == "*";
@@ -180,20 +214,38 @@ void read_file(const IrqFile& f, std::vector<Function>* fns, std::vector<IrqGlob
                 ++i;
                 continue;
             }
-            // A function: a name, then its parameters, then the body (no = before).
+            bool interrupt_attr = false;
+            for (const Tok& x : stmt) interrupt_attr |= x.s == "interrupt" || x.s == "__irq" || x.s == "__interrupt" || x.s == "ISR";
+            strip_attributes(&stmt);
+            // An initialized declaration, whatever its first word: an = outside
+            // every bracket (a default argument's is inside).
+            bool initialized = false;
+            int nested = 0;
+            for (const Tok& x : stmt) {
+                if (x.s == "(" || x.s == "[") ++nested;
+                if (x.s == ")" || x.s == "]") --nested;
+                initialized |= nested == 0 && x.s == "=";
+            }
+            // A function, whatever its first word: a name, then its parameters, then the body.
             size_t paren = stmt.size();
-            for (size_t k = 0; k < stmt.size(); ++k) {
-                if (stmt[k].s == "=") break;
+            for (size_t k = 0; !initialized && k < stmt.size(); ++k) {
                 if (stmt[k].s == "(" && k > 0 && stmt[k - 1].ident && !kNotNames.contains(stmt[k - 1].s)) {
                     paren = k;
                     break;
                 }
             }
-            const bool aggregate = !stmt.empty() && (stmt[0].s == "struct" || stmt[0].s == "union" || stmt[0].s == "enum" || stmt[0].s == "class" || stmt[0].s == "typedef");
-            if (paren < stmt.size() && !aggregate) {
+            // A type's definition: its keyword, after the qualifiers of what is declared with it.
+            size_t first = 0;
+            while (first < stmt.size() && (kQualifiers.contains(stmt[first].s) || kVolatile.contains(stmt[first].s))) ++first;
+            const std::string word = first < stmt.size() ? stmt[first].s : std::string();
+            const bool type_def = word == "typedef", aggregate = !initialized && (word == "struct" || word == "union" || word == "enum" || word == "class");
+            if (paren < stmt.size() && !type_def) {
                 Function fn;
                 fn.name = stmt[paren - 1].s, fn.path = f.path, fn.line = stmt[paren - 1].line;
-                for (const Tok& x : stmt) fn.interrupt_attr |= x.s == "interrupt" || x.s == "__irq" || x.s == "__interrupt" || x.s == "ISR";
+                fn.interrupt_attr = interrupt_attr;
+                if (paren > 2 && stmt[paren - 2].s == "::" && stmt[paren - 3].ident) fn.of = stmt[paren - 3].s;
+                // (AVR's ISR(TIMER1_OVF_vect) { }: every handler's macro is ISR, its vector its name.)
+                if (fn.name == "ISR" && paren + 1 < stmt.size() && stmt[paren + 1].ident) fn.name = stmt[paren + 1].s;
                 // Its parameters' names: each the last name before a , or ) at its depth.
                 std::set<std::string> ps;
                 int depth = 0;
@@ -216,13 +268,13 @@ void read_file(const IrqFile& f, std::vector<Function>* fns, std::vector<IrqGlob
                 continue;
             }
             // A struct's definition, an initializer: skipped, what follows kept (struct s {...} name;).
-            if (aggregate && !stmt.empty() && stmt[0].s != "typedef") {
-                stmt.clear();
+            if (aggregate) {
+                stmt.resize(first);
                 stmt.push_back({"struct", v[i].line, true});
-            } else if (!aggregate) {
-                stmt.push_back({"=", v[i].line, false});  // (an initializer: what is declared is before it)
-            } else {
+            } else if (type_def) {
                 stmt.push_back({"typedef", v[i].line, true});
+            } else {
+                stmt.push_back({"=", v[i].line, false});  // (an initializer: what is declared is before it)
             }
             i = close + 1;
             continue;
@@ -242,15 +294,20 @@ void read_body(Function* fn, const std::vector<Tok>& b, const std::set<std::stri
         const Tok& t = b[i];
         if (!t.ident) continue;
         const bool called = i + 1 < b.size() && b[i + 1].s == "(";
-        const bool member = i > 0 && (b[i - 1].s == "." || b[i - 1].s == "->" || b[i - 1].s == "::");
-        if (member) continue;
+        const bool member = i > 0 && (b[i - 1].s == "." || b[i - 1].s == "->"), qualified = i > 0 && b[i - 1].s == "::";
+        if (member || qualified) {
+            // (A member's or a class's own variable is no global here; a call of either is followed.)
+            const std::string before = i > 1 && b[i - 2].ident ? b[i - 2].s : std::string();
+            if (called) fn->calls.push_back({t.s, qualified ? (before.empty() ? std::string("::") : before) : member && before == "this" ? fn->of : std::string(), member && before != "this", off > 0, locked > 0, t.line});
+            continue;
+        }
         if (called) {
             const LockCall* const l = lock_call(t.s);
             if (l && l->kind == LockCall::kIrqOff) ++off;
             else if (l && l->kind == LockCall::kIrqOn) off = std::max(0, off - 1);
             else if (l && (l->kind == LockCall::kTake || l->kind == LockCall::kTakeShared)) ++locked;
             else if (l && l->kind == LockCall::kRelease) locked = std::max(0, locked - 1);
-            else if (!kNotNames.contains(t.s)) fn->calls.push_back({t.s, off > 0, locked > 0, t.line});
+            else if (!kNotNames.contains(t.s)) fn->calls.push_back({t.s, {}, false, off > 0, locked > 0, t.line});
             // A registration: the function named in its argument.
             if (const ThreadStart* const r = thread_start(t.s); r && !r->declares) {
                 const size_t close = match_close(b, i + 1);
@@ -321,7 +378,26 @@ IrqReport irq_share(const std::vector<IrqFile>& files) {
     std::vector<std::pair<std::string, std::string>> registered_at;
     for (size_t k = 0; k < fns.size(); ++k) read_body(&fns[k], bodies[k], params[k], names, &registered, &registered_at);
     std::map<std::string, size_t> fn_at;
-    for (size_t k = 0; k < fns.size(); ++k) fn_at.try_emplace(fns[k].name, k);
+    std::map<std::string, std::vector<size_t>> fns_of;  // (every function of a name: each class has its own)
+    for (size_t k = 0; k < fns.size(); ++k) fn_at.try_emplace(fns[k].name, k), fns_of[fns[k].name].push_back(k);
+    // The functions a call may be of. x.f(): f of any class, as x's is not
+    // known (never a plain function f: it would be a pointer's). C::f(): C's.
+    // f(): of the caller's class, else a plain function. The last two, not
+    // found so (a base class's, a namespace's): the first of that name.
+    auto callees = [&](const Function& from, const Call& c) {
+        std::vector<size_t> out;
+        const auto of_name = fns_of.find(c.callee);
+        if (of_name == fns_of.end() || c.of == "std") return out;
+        if (c.member) {
+            for (const size_t k : of_name->second)
+                if (!fns[k].of.empty()) out.push_back(k);
+            return out;
+        }
+        for (const std::string& of : {c.of.empty() ? from.of : c.of, std::string()})
+            for (const size_t k : of_name->second)
+                if (fns[k].of == of) return std::vector<size_t>{k};
+        return std::vector<size_t>{of_name->second.front()};
+    };
     // The entry points.
     std::set<std::string> taken;
     auto add_entry = [&](const std::string& name, IrqEntry::Kind kind, const std::string& why) {
@@ -367,9 +443,9 @@ IrqReport irq_share(const std::vector<IrqFile>& files) {
                 }
             }
             for (const Call& c : fn.calls)
-                if (const auto f = fn_at.find(c.callee); f != fn_at.end()) {
+                for (const size_t k : callees(fn, c)) {
                     // (An entry point called from another (a callback) is its own entry too; it's followed all the same.)
-                    todo.push_back({f->second, s.off || c.irq_off, s.locked || c.locked, s.via + " > " + c.callee});
+                    todo.push_back({k, s.off || c.irq_off, s.locked || c.locked, s.via + " > " + c.callee});
                 }
         }
     }
@@ -399,7 +475,7 @@ IrqReport irq_share(const std::vector<IrqFile>& files) {
                                                 E[a].name + " (an interrupt) writes " + name + "; " + E[b].name + " (" + kind_word(E[b].kind) + ") " + (ub.open_write ? "writes" : "reads") + " it with interrupts on" + (ub.via.find(" > ") != std::string::npos ? ", through " + ub.via : std::string()) +
                                                     (ub.open_write && ub.open_read ? ": a read-modify-write the interrupt can land in the middle of" : ""),
                                                 ub.at_path, ub.at_line, false});
-                    } else if (E[b].kind == IrqEntry::kIsr && b > a && (ub.open_write || ub.open_read)) {
+                    } else if (E[b].kind == IrqEntry::kIsr && (ub.open_write || ub.open_read)) {
                         said.insert({a, b}), said.insert({b, a});
                         r.candidates.push_back({name, E[a].name + " and " + E[b].name + " (both interrupts) use " + name + " and " + E[a].name + " writes it: a race if one can preempt the other (their priorities differ)", ua.at_path,
                                                 ua.at_line, true});
@@ -439,7 +515,7 @@ std::string irq_share_markdown(const IrqReport& r, const std::function<std::stri
         return out;
     };
     std::string md = "# Which interrupts and tasks share which globals\n\nRead from " + std::to_string(r.files) + " C/C++ files, " + std::to_string(r.functions) +
-                     " functions. These are candidates, not proof: the sources are read by their words, with no preprocessor or types, and calls through pointers aren't followed.\n\n";
+                     " functions. These are candidates, not proof: the sources are read by their words, with no preprocessor or types, calls through pointers aren't followed, and functions written inside a class's body aren't read.\n\n";
     if (r.entries.empty()) return md + "No entry points found: no main, no interrupt handler (`*_IRQHandler`, `*_Handler`, registered with the SDK), no RTOS task (`xTaskCreate`, `osThreadNew`, ...).\n";
     md += "## Candidates\n\n";
     if (r.candidates.empty()) md += "None found.\n\n";

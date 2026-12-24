@@ -390,6 +390,19 @@ def test_reading_the_flash_back(t):
         open(P + "/flash.bin", "wb").write(flash)
         got = run(t, "command:Read the flash back and compare;settle;bindump", env=env)
         t.check("a byte changed: found, and what is there named", said(got.split(" ;; ")[-1]), ["cm.elf \u21c4 the flash", "Bytes in memory  1 difference", "  \u25b8 0x00000010  1 B  differ  square"])
+        # OpenOCD read less than was asked: said, not shown as missing on the board.
+        open(P + "/flash.bin", "wb").write(flash[:0x20])
+        got = run(t, "command:Read the flash back and compare;settle;toastdump;bindump", env=env)
+        t.check("read short through OpenOCD: said, nothing compared", ("OpenOCD could not read the flash back" in got, "\u21c4" in got), (True, False))
+        # An image with a second range where the board has no memory: the first is read, the second not.
+        with open(P + "/cm.ld") as f:
+            ld = f.read()
+        with open(P + "/far.ld", "w") as f:
+            f.write(ld.replace("MEMORY {", "MEMORY {\n  FAR (r) : ORIGIN = 0x70000000, LENGTH = 1K").replace("SECTIONS {", "SECTIONS {\n  .far : { LONG(0x12345678) } > FAR"))
+        subprocess.run([tools(t)["cc"], "-mcpu=cortex-m3", "-mthumb", "-g", "-O0", "-nostdlib", "-T", "far.ld", "-o", "cm.elf", "cm.c"], cwd=P, check=True)
+        board(t, '{ "chip": "mps2-an385", "debug": { "preset": "qemu", %s } }' % gdb(t))
+        got = run(t, "key:F5;debugwait:stopped;command:Read the flash back and compare;debugwait:answers;settle;toastdump;bindump;key:shift+F5;debugwait:idle")
+        t.check("a later range that cannot be read: said, nothing compared", ("The board's memory at 0x70000000 could not be read" in got, "\u21c4" in got), (True, False))
     finally:
         end_qemus(t)
 

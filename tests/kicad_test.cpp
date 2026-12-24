@@ -67,6 +67,18 @@ int main(int argc, char** argv) {
     // Parts of more than one unit, pins with a / in their names (tests/kicad/led, by kicad-cli too).
     check("the same nets with units", all_nets(kicad_schematic(slurp(dir + "/led/led.kicad_sch"), [](const std::string&) { return std::string(); })), all_nets(kicad_netlist(slurp(dir + "/led/led.net"))));
 
+    // PWR_FLAG (a power symbol whose pin is an output) on two nets: it names neither and joins them not.
+    auto power = [](const std::string& name, const std::string& type) {
+        return "(symbol \"power:" + name + "\" (power) (symbol \"" + name + "_1_1\" (pin " + type + " line (at 0 0 90) (length 0) (name \"\") (number \"1\"))))";
+    };
+    auto placed = [](const std::string& lib, const std::string& ref, const std::string& value, int x, int y) {
+        return "(symbol (lib_id \"" + lib + "\") (at " + std::to_string(x) + " " + std::to_string(y) + " 0) (unit 1) (property \"Reference\" \"" + ref + "\") (property \"Value\" \"" + value + "\"))";
+    };
+    const std::string flags = "(kicad_sch (lib_symbols " + power("GND", "power_in") + power("+3V3", "power_in") + power("PWR_FLAG", "power_out") +
+                              "(symbol \"T:P\" (symbol \"P_1_1\" (pin passive line (at 0 0 0) (length 0) (name \"~\") (number \"1\")))))" + placed("T:P", "J1", "P", 10, 10) + placed("power:GND", "#PWR01", "GND", 10, 10) +
+                              placed("power:PWR_FLAG", "#FLG01", "PWR_FLAG", 10, 10) + placed("T:P", "J2", "P", 30, 10) + placed("power:+3V3", "#PWR02", "+3V3", 30, 10) + placed("power:PWR_FLAG", "#FLG02", "PWR_FLAG", 30, 10) + ")";
+    check("PWR_FLAG on two power nets", all_nets(kicad_schematic(flags, [](const std::string&) { return std::string(); })), "+3V3: J2.1\nGND: J1.1\n");
+
     // A pin's name as KiCad 10 writes it, its number after it, and as KiCad 9 does.
     auto pin_names = [](const std::string& tool) {
         const KicadDesign d = kicad_netlist("(export (version \"E\") (design (tool \"" + tool + "\")) (nets (net (code \"1\") (name \"A\") "

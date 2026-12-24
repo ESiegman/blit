@@ -106,13 +106,13 @@ void ArchFeature::history(std::function<void()> then) {
     });
 }
 
-void ArchFeature::read_files(const std::string& root, std::function<std::function<void()>(std::vector<ArchFile> files)> work) {
+void ArchFeature::read_files(const std::string& root, std::function<std::function<void()>(std::vector<ArchFile> files)> work, bool every_language) {
     ArchUi& u = ui();
     if (u.files_reading) return status_.notify("The project's files are being read already");
     u.files_reading = true;
     status_.notify(kReadingFiles);
-    tasks_.job([this, root, work = std::move(work)](std::stop_token stop) -> std::function<void()> {
-        std::vector<ArchFile> files = arch_files(root, 20000, false, [stop](const std::string&) { return stop.stop_requested(); });
+    tasks_.job([this, root, work = std::move(work), every_language](std::stop_token stop) -> std::function<void()> {
+        std::vector<ArchFile> files = arch_files(root, 20000, every_language, [stop](const std::string&) { return stop.stop_requested(); });
         std::function<void()> show = work(std::move(files));
         return [this, root, show = std::move(show)] {
             ui().files_reading = false;
@@ -199,7 +199,7 @@ void ArchFeature::dsm_show() {
         const int depth = arch_depth(paths);
         const ArchDsm m = arch_dsm(deps, depth);
         const size_t n = m.names.size();
-        std::string md = "# Dependency structure matrix\n\nEach row's dependencies on each column (#includes, imports, calls, instances), by folder. In this order what is depended on comes after what depends on it, "
+        std::string md = "# Dependency structure matrix\n\nEach row's dependencies on each column (#includes, imports, calls, instances), by folder. In this order what is depended on comes before what depends on it, "
                          "so dependencies fall below the diagonal; one above it is part of a cycle (marked \xE2\x86\xBB). Each number links to the dependencies behind it.\n\n|   | module |";
         for (size_t c = 0; c < n; ++c) md += " " + std::to_string(c + 1) + " |";
         md += "\n|---|---|";
@@ -529,7 +529,7 @@ void ArchFeature::docs_check() {
             status_.notify(n ? std::to_string(n) + (n == 1 ? " code reference in the docs names" : " code references in the docs name") + " nothing in the project (in Problems)"
                      : "Every code reference in the project's " + std::to_string(of) + " Markdown files resolves");
         };
-    });
+    }, true);  // (every language: a doc names a Rust or Go function as well)
 }
 
 namespace {
