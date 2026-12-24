@@ -69,6 +69,10 @@ static void plans() {
 endmodule)", "a")), "clocks tick; resets +clear; in d; out q");
     check("by their names where only instances use them", said(plan_of("b.sv", R"(module b (input clk_a, clk_b, clk_en, rst_ni, input [3:0] clk_sel, input reset, output q, inout sda); endmodule)", "b")),
           "clocks clk_a clk_b; resets -rst_ni +reset; in clk_en clk_sel; out q; inout sda");
+    check("a function's and a task's arguments are no ports", said(plan_of("f.sv", R"(module f (a, q); input a;
+    import "DPI-C" function int c(input int x); function [3:0] g(input [3:0] y, input z); g = y; endfunction
+    task h; input i; output o; begin o = i; end endtask output q; endmodule)", "f")),
+          "in a; out q");
     const std::string typed = R"(package p; typedef enum logic [1:0] {A, B = 2, C} op_t; endpackage
 import q_pkg::word_t;
 module other import not_mine::*; (input x); endmodule

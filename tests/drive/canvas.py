@@ -83,7 +83,7 @@ def test_marks_and_choosing(t):
     t.check("changed to match", [l for l in out if l.startswith("said ")], ["said 2 blocks \u00b7 1 wire"])
     bad = t.write("bad.blocks", CAMERA + "wire cam.vid -> isp.raw\nblok x\n")
     out = once(t, ON + ";" + DUMP, bad)
-    t.check("lines that do not read, said", [l for l in out if l.startswith(("about ", "line "))], ["about line 12: no port cam.vid", "line 13: not a statement: blok (system, type, block, in, out, io, wire)"])
+    t.check("lines that do not read, said", [l for l in out if l.startswith(("about ", "line "))], ["about line 12: no port cam.vid", "line 13: not a statement: blok (system, type, block, in, out, io, module, param, regs, external, wire)"])
 
 
 def test_edits(t):

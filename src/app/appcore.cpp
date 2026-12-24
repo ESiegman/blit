@@ -94,6 +94,7 @@
 #include "appkconfig.hpp"
 #include "appdiagramrun.hpp"
 #include "appdiagramview.hpp"
+#include "appaxicompose.hpp"
 #include "appsyscanvas.hpp"
 #include "diagrampage.hpp"
 #include "appimage.hpp"
@@ -2450,6 +2451,7 @@ struct App::Features {
     ImagesFeature pictures{core, core, core, core, core, core, core, core, core, core};
     DiagramViewFeature diagram_tabs{core, core, core, core, core, core, core, core, core};
     SysCanvasFeature sys_canvas{diagram_tabs, core, core, core, core, core};
+    AxiComposeFeature axi_compose{core, core, core, core, core};
     DiagramRunFeature diagram_runs{core, core, core, core};
     MarkdownFeature md_preview{citing, note_links, core, core, core, core, core, core, core, core, core, core, core};
     ExportFeature exporting{citing, notes, note_links, md_preview, pdfs, core, core, core, core, core};
@@ -2678,6 +2680,7 @@ EmbFeature& App::embedded() { return features().embedded; }
 ImagesFeature& App::images() { return features().pictures; }
 DiagramRunFeature& App::diagram_runs() { return features().diagram_runs; }
 SysCanvasFeature& App::sys_canvas() { return features().sys_canvas; }
+AxiComposeFeature& App::axi_compose() { return features().axi_compose; }
 DiagramViewFeature& App::diagram_tabs() { return features().diagram_tabs; }
 MarkdownFeature& App::markdown() { return features().md_preview; }
 LeaderFeature& App::leader() { return features().command_menu; }

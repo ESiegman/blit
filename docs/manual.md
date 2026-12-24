@@ -47,6 +47,7 @@ Each section of the old single page is on the page below.
 | The floorplan, routing congestion | [fpga.md](fpga.md#the-floorplan) |
 | The Pins tab | [fpga.md](fpga.md#the-pins-tab) |
 | The ILA tab | [fpga.md](fpga.md#the-ila-tab) |
+| An AXI system made from its blocks | [fpga.md](fpga.md#a-system-made-from-its-blocks) |
 | Software from a hardware handoff | [fpga.md](fpga.md#software-from-a-hardware-handoff) |
 | Schematics and state machines | [hdl.md](hdl.md#schematics-and-state-machines) |
 | Waves | [hdl.md](hdl.md#waves) |

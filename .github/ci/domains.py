@@ -114,7 +114,7 @@ DOMAINS = {
         objcode coroframe vtables excost cxxobject appcxxlayout
         bincompare binabi binabigail binabicc binabicommit binabitab bincontents binchecks binparts
         checksum storedcheck partslist partspackages partsexport appbinary appbinabi appbinsize""",
-    "fpga": """hdllint vivadoproj hdlblocks hdlexpr hdlindex hdlnet hdlpkg hdltokens hdlyosys vhdlindex
+    "fpga": """hdllint axicompose appaxicompose vivadoproj hdlblocks hdlexpr hdlindex hdlnet hdlpkg hdltokens hdlyosys vhdlindex
         checkpointdesign simcheckpoint vcdsplice appcheckpoint
         rtlcheck rtlmodel rtlverilog rtlvhdl vendornet vendornetedif vendornetverilog netview appnetlist
         svpre simprobe simprobevhdl simstop simbuild simdrive simdap appsimdebug wavefollow

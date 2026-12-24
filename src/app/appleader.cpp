@@ -981,10 +981,11 @@ std::vector<Leaf> leader_tree() {
     cmd("h=r", "add a region\xE2\x80\xA6", "Add a region to the memory map\xE2\x80\xA6");
     cmd("h=s", "add a section\xE2\x80\xA6", "Add a section to the memory map\xE2\x80\xA6");
     cmd("h=c", "change the line\xE2\x80\xA6", "Change the memory map's line\xE2\x80\xA6");
-    group("h@", "software on an fpga");
+    group("h@", "system on an fpga");
     cmd("h@n", "new, from a handoff\xE2\x80\xA6", "Make software for a hardware handoff\xE2\x80\xA6");
     cmd("h@u", "update from the handoff", "Update the software from its hardware handoff");
     cmd("h@s", "show the handoff", "Show the hardware handoff");
+    cmd("h@g", "hdl from its blocks", "Generate the system's HDL from its blocks");
     cmd("h@d", "program, load, debug", "Program the FPGA, load the program and debug it");
     group("hq", "can bus");
     cmd("hqw", "watch the bus\xE2\x80\xA6", "Watch the CAN bus\xE2\x80\xA6");

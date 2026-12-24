@@ -472,13 +472,23 @@ wire cam.video -> isp.raw "frames"
   word, with its width in bits in brackets if it has one: `clock`,
   `axis[32]`, `can`. blit knows no bus or vendor of its own.
 - `type NAME = TYPE`: a name for a type, so that a width is changed once.
+- `in NAME TYPE at ADDRESS SIZE`: a slave's end of a bus, with the addresses
+  it answers (`in s_axi axil[32] at 0x4000_0000 4K`). The size is a power of
+  two (`K`, `M` and `G` are read) and the address a multiple of it. Several
+  masters may be wired to such a port, and the address is drawn beside its
+  type.
+- `module NAME`, `param NAME VALUE`, `regs "FILE"` and `external`: what the
+  block above is made of, for [a system made from its
+  blocks](fpga.md#a-system-made-from-its-blocks).
 - `wire BLOCK.PORT -> BLOCK.PORT "label"`: from the port that drives.
 
 **What does not match is marked**: the wire is red and dashed, and says why
 on it (`24 ≠ 32 bits`, `axis ≠ i2c`). Checked are the two types, once their
 names are followed; their widths, where both ends say one; the directions
 (two inputs, two outputs, a wire that runs backwards); and inputs driven
-twice. A port with no type is not checked. A line that does not read is said
+twice. Two slaves that a same master reaches and that share an address are
+both marked, and said with the addresses of each. A port with no type is
+not checked. A line that does not read is said
 over the drawing, with its number, and the rest is drawn.
 
 | | |
@@ -494,6 +504,7 @@ over the drawing, with its number, and the rest is drawn.
 | Lay all the blocks out again | `o` |
 | Undo / redo | `u` / `U` (or Ctrl+R), Cmd+Z / Cmd+Shift+Z |
 | Save the file | Cmd+S |
+| [Make its HDL](fpga.md#a-system-made-from-its-blocks), with a slave that has an address | `G` |
 | Its line in the text | `s` |
 
 A ` ```blocks ` block in a Markdown file is drawn in its preview.

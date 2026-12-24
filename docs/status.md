@@ -152,5 +152,6 @@ imgtool and MCUboot slots, device updates over SMP, flash wear and crash dumps r
 supply rails among them), BLE devices, the filesystem
 image tools, espefuse and espsecure, cppcheck's MISRA addon, Wokwi, AFL++,
 gitleaks, osv-scanner, Bender, BOLT, clangd's module support, mull, Podman
-and Kubernetes, and the hardware handoffs with AMD's `xsdb` and `hw_server`
-(the programs made from them ran in QEMU).
+and Kubernetes, the HDL made from a system of blocks in Vivado (it ran in Icarus
+Verilog and Verilator, and Yosys built it), and the hardware handoffs with AMD's
+`xsdb` and `hw_server` (the programs made from them ran in QEMU).
