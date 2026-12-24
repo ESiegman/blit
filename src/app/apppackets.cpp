@@ -234,10 +234,12 @@ void PacketsFeature::send_pick() {
     if (ui_->book.packets.empty()) return show();
     std::vector<std::string> items, names;
     for (const PacketSpec& p : ui_->book.packets) {
+        if (p.link.empty()) continue;  // (only read, in captures)
         std::string bytes, why;
         if (!packet_build(p, ui_->values[p.name], {}, &bytes, &why)) bytes.clear();
         items.push_back(p.name + "  \xC2\xB7 " + p.link + "  " + (why.empty() ? packet_hex(bytes) : why)), names.push_back(p.name);
     }
+    if (items.empty()) return show();
     status_.choose("Send a packet", items, [this, names](int i) {
         if (i >= 0 && static_cast<size_t>(i) < names.size()) send(names[static_cast<size_t>(i)]);
     });
@@ -261,7 +263,9 @@ void PacketsFeature::sequence_pick() {
 // ---------------------------------------------------------------- sending
 
 void PacketsFeature::send(const std::string& packet) {
-    if (!load() || !ui_->book.packet(packet)) return;
+    const PacketSpec* const p = load() ? ui_->book.packet(packet) : nullptr;
+    if (!p) return;
+    if (p->link.empty()) return status_.notify(packet + " has no \"link\" to send it by: it is only read, in packet captures", 1);
     PacketSequence s;
     s.name = packet;
     s.steps.emplace_back();
@@ -557,13 +561,15 @@ void PacketsFeature::fill() {
     if (!u.errors.empty()) put("", 0);
     i64 first = 0;
     for (const PacketSpec& p : u.book.packets) {
-        const PacketLink& l = *u.book.link(p.link);
+        const PacketLink nowhere;
+        const PacketLink* const has = u.book.link(p.link);
+        const PacketLink& l = has ? *has : nowhere;
         const auto open = u.open.find(p.link);
         const std::string at = l.command.empty() ? l.at : l.command.front();
         char id[24] = "";
         if (l.kind == PacketLink::kCan) std::snprintf(id, sizeof id, p.extended ? "id %08X, " : "id %03X, ", p.id);
         if (!first) first = static_cast<i64>(rows.size());
-        put(p.name + dot + id + (open != u.open.end() && open->second.why.empty() ? open->second.way.what + (open->second.ready ? " (open)" : "") : p.link + " (" + at + ")"), 3, {Row::kPacket, p.name, {}});
+        put(p.name + dot + id + (open != u.open.end() && open->second.why.empty() ? open->second.way.what + (open->second.ready ? " (open)" : "") : !has ? "port " + std::to_string(p.port) + ", read in packet captures" : p.link + " (" + at + ")"), 3, {Row::kPacket, p.name, {}});
         size_t wide = 4, types = 4;
         for (const PacketField& f : p.fields) wide = std::max(wide, f.frame.name.size()), types = std::max(types, packet_type(f.frame).size());
         const PacketValues& mine = u.values[p.name];

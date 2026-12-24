@@ -44,6 +44,7 @@
 #include "apprefactor.hpp"
 #include "appprofile.hpp"
 #include "appasm.hpp"
+#include "apppcap.hpp"
 #include "apptable.hpp"
 #include "apppdf.hpp"
 #include "apptest.hpp"
@@ -476,7 +477,7 @@ bool App::init(std::string* err) {
     jumps_create();
     // (A file on another machine, a picture, a PDF, a dump's waves, a table, an instruction trace or a binary is opened once the window is up.)
     const bool later_file = opt_.file && (is_remote(opt_.file) || ImageTabs::is_picture_path(opt_.file) || ImageTabs::is_data_path(opt_.file) || PdfTabs::is_pdf_path(opt_.file) || WaveTabs::is_wave_path(opt_.file) || TableTabs::is_table_path(opt_.file) || TableTabs::is_db_path(opt_.file) || TableTabs::is_data_path(opt_.file) || TableTabs::is_mat_path(opt_.file) ||
-                                         std::string_view(opt_.file).substr(std::string_view(opt_.file).find_last_of('/') + 1).starts_with("events.out.tfevents.") || std::string_view(opt_.file).ends_with(".itrace") || std::string_view(opt_.file).ends_with(".blitbundle") || is_array_folder(opt_.file) || binary().opens(opt_.file));
+                                         std::string_view(opt_.file).substr(std::string_view(opt_.file).find_last_of('/') + 1).starts_with("events.out.tfevents.") || std::string_view(opt_.file).ends_with(".itrace") || std::string_view(opt_.file).ends_with(".blitbundle") || PcapFeature::opens(opt_.file) || is_array_folder(opt_.file) || binary().opens(opt_.file));
     bool folder = false;  // blit DIR: a folder to work in, and its session (see appsession.cpp)
     if (opt_.file && !later_file)
         loader = std::jthread([&] {
@@ -1319,6 +1320,7 @@ bool App::open_path(const char* p, bool must_exist) {
     if (!text_open_ && !is_remote(full) && full.substr(full.find_last_of('/') + 1).starts_with("events.out.tfevents.")) return tables().tensorboard_open(parent_of(full)), true;  // TensorBoard's: its run's scalars, as a table
     if (TableTabs::is_db_path(full)) return tables().open(full);  // a SQLite database: its tables (here or there)
     if (TableTabs::is_mat_path(full)) return tables().open(full);  // a MAT-file: its variables (here or there)
+    if (!text_open_ && PcapFeature::opens(full)) return captures().open(full);  // a packet capture: its packets (apppcap.cpp; here or there)
     if (!text_open_ && !is_remote(full) && binary().opens(full)) return binary().open(full);  // a program, a library, an object file, a firmware image: the inspector (appbinary.cpp)
     if (!text_open_ && !is_remote(full) && full.ends_with(".itrace")) return itrace().open(full);  // an instruction trace: the lines that ran (appitrace.cpp)
     if (!text_open_ && full.ends_with(".blitbundle")) return bundles().open(full);  // a debug bundle: its page, and its stop to look around in (appbundle.cpp)
@@ -2452,6 +2454,7 @@ void App::layout(int w, int h, FrameDesc& fd) {
     images().layout(fd);  // (and an image file's)
     pdfs().layout(fd);    // (and a PDF's)
     tables().layout(fd);  // (and a table's)
+    captures().layout(fd);  // (and a packet capture's)
     if (ui_ && ui_->ok()) machine().marks(fd, *ui_, theme_, *font_, scale_);  // (and a Machine tab's meters)
     if (ui_ && ui_->ok()) disk_use().marks(fd, *ui_, theme_, *font_, scale_);  // (and the disk use's treemap)
     if (ui_ && ui_->ok()) binary().marks(fd, *ui_, theme_, *font_, scale_);    // (the binary inspector's sections and treemap)
@@ -3068,6 +3071,7 @@ void App::handle_event(const SDL_Event& e) {
             if (images().mouse_down(e.button)) break;  // an image file's tab
             if (pdfs().mouse_down(e.button)) break;    // a PDF's
             if (tables().mouse_down(e.button)) break;  // a table's
+            if (captures().mouse_down(e.button)) break;  // a packet capture's
             if (wave_mouse_down(e.button)) break;   // a dump's waves'
             if (tool_mouse_down(e.button)) break;   // a side panel tab shown as a tab (appreference.cpp)
             if (term_mouse_down(e.button)) break;  // a terminal's
@@ -3342,6 +3346,10 @@ void App::handle_event(const SDL_Event& e) {
                 tables().sync();
                 break;
             }
+            if (e.user.code == static_cast<Sint32>(Wake::kPcap)) {  // a capture has been read further, filtered, or a conversation of it followed
+                captures().sync();
+                break;
+            }
             if (e.user.code == static_cast<Sint32>(Wake::kWave)) {  // a dump has been read further, a tile of its waves painted, or its view read
                 wave_sync();
                 break;
@@ -3569,6 +3577,7 @@ void App::on_key(const SDL_KeyboardEvent& k) {
         if (images().key(k)) return;  // an image file's (appimage.cpp)
         if (pdfs().key(k)) return;    // a PDF's (apppdf.cpp)
         if (tables().key(k)) return;  // a table's (apptable.cpp)
+        if (captures().key(k)) return;  // a packet capture's, and a conversation's of one: x, Enter (apppcap.cpp)
         if (wave_key(k)) return;   // a dump's waves' (appwave.cpp)
         if (tool_key(k)) return;   // a side panel tab shown as a tab (appreference.cpp)
         // Ctrl+` and Ctrl+Shift+`, the terminals' split (appterm.cpp's commands), are never a terminal's own keys.
@@ -3853,6 +3862,7 @@ void App::on_wheel(const SDL_MouseWheelEvent& w) {
     if (images().wheel(w)) return;  // or an image file's tab
     if (pdfs().wheel(w)) return;    // or a PDF's
     if (tables().wheel(w)) return;  // or a table's
+    if (captures().wheel(w)) return;  // or a packet capture's
     if (wave_wheel(w)) return;   // or a dump's waves'
     if (tool_wheel(w)) return;   // or a side panel tab shown as a tab
     if (term_wheel(w)) return;   // or a terminal's
@@ -4218,6 +4228,7 @@ std::vector<std::string> App::busy_now() const {
     add(feature_busy("ppk2"), "ppk2");
     add(feature_busy("can"), "can bus");
     add(feature_busy("packets"), "packets");
+    add(feature_busy("captures"), "packet captures");
     add(feature_busy("scpi"), "instruments");
     add(feature_busy("devices"), "devices");
     add(feature_busy("hardware for scripts"), "hardware for scripts");

@@ -71,6 +71,7 @@
 #include "appasm.hpp"
 #include "ir.hpp"
 #include "apptable.hpp"
+#include "apppcap.hpp"
 #include "apppdf.hpp"
 #include "appcxxtools.hpp"
 #include "appcpp.hpp"
@@ -2546,6 +2547,10 @@ void App::run_script_items(std::string_view& rest, bool inside) {
             std::fprintf(stderr, "%s\n", profiling().systrace_dump().c_str());
         } else if (verb == "tracedump") {  // tracedump[:status|:tones], the trace tab in front: its title, then its rows as drawn (with :tones, each cell's colour under them)
             std::fprintf(stderr, "%s\n", profiling().trace_dump(arg).c_str());
+        } else if (verb == "pcapwait") {  // the captures read, filtered, and what is followed in them (60 s at most: a large one)
+            settle_until([&] { return !feature_busy("captures"); }, 60'000);
+        } else if (verb == "pcapdump") {  // pcapdump[:rows|:tree|:bytes|:clip], the packet capture in front (pcaptabs.cpp says what each prints)
+            std::fprintf(stderr, "%s\n", captures().dump(arg).c_str());
         } else if (verb == "tablewait") {  // the tables read, and their sorts, filters, finds and counts done (20 s at most)
             settle_until([&] { return !sql().busy(); }, 20'000);  // (a query buffer's statement first)
             tables().wait();

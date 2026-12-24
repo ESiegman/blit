@@ -38,7 +38,8 @@ struct PacketField {
 };
 
 struct PacketSpec {
-    std::string name, link;
+    std::string name, link;  // (link "": it is only read, in captures, where `port` carries it)
+    u16 port = 0;         // the UDP or TCP port it goes to or comes from (0: none is said)
     FrameSpec frame;      // (its fields: the same, in the same order)
     std::vector<PacketField> fields;
     u32 id = 0;           // (on CAN)
@@ -95,6 +96,7 @@ struct PacketRead {
     struct Field {
         std::string name, text;  // (text: as shown: "21.5", "READ", "AA 01")
         std::string raw;         // its value to work with: a whole number, as it is in the packet, or scaled, or as text
+        u32 at = 0, size = 0;    // its bytes in the packet
     };
     std::vector<Field> fields;
     bool crc_wrong = false;      // (that is all that is wrong)
