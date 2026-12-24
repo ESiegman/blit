@@ -487,6 +487,14 @@ if(BLIT_DEV)
   add_executable(blit_reqtrace_test tests/reqtrace_test.cpp src/editor/reqtrace.cpp src/editor/notemd.cpp src/editor/callorder.cpp)
   target_link_libraries(blit_reqtrace_test PRIVATE blit_core)
   add_test(NAME reqtrace COMMAND blit_reqtrace_test)
+  # Tasks on a grid of days and hours, and one given another time or length where it is written (tests/noteplan_test.cpp).
+  add_executable(blit_noteplan_test tests/noteplan_test.cpp src/editor/noteplan.cpp src/editor/notetasks.cpp src/editor/noterepeat.cpp src/editor/notetemplate.cpp src/editor/notemd.cpp)
+  target_link_libraries(blit_noteplan_test PRIVATE blit_core)
+  add_test(NAME noteplan COMMAND blit_noteplan_test)
+  # A task or a section moved to another note, with every link to it and in it (tests/noterefile_test.cpp).
+  add_executable(blit_noterefile_test tests/noterefile_test.cpp src/editor/noterefile.cpp src/editor/notelinks.cpp src/editor/notemd.cpp)
+  target_link_libraries(blit_noterefile_test PRIVATE blit_core)
+  add_test(NAME noterefile COMMAND blit_noterefile_test)
   # Links between notes: which one a link names, names completed, mentions, a move's edits, the tabs' rows (tests/notelinks_test.cpp).
   add_executable(blit_notelinks_test tests/notelinks_test.cpp src/editor/notelinks.cpp src/editor/notemd.cpp)
   target_link_libraries(blit_notelinks_test PRIVATE blit_core)

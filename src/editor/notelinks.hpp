@@ -152,10 +152,10 @@ struct NoteLinkEdit {
     std::string text;
 };
 // What makes a link of the note `in` go to the note `to` of names, written
-// the way it is (by name or by path, with .md or without): its heading and
-// its text stay. And a Markdown link's target for a file at `path` (from
+// the way it is (by name or by path, with .md or without): its text stays,
+// and its heading too, unless `heading` is another. And a Markdown link's target for a file at `path` (from
 // the notes folder).
-NoteLinkEdit note_link_aimed(std::string_view text, const NoteLink& link, std::string_view in, const NoteNames& names, u32 to);
+NoteLinkEdit note_link_aimed(std::string_view text, const NoteLink& link, std::string_view in, const NoteNames& names, u32 to, std::string_view heading = {});
 std::string note_target_written(std::string_view text, const NoteLink& link, std::string_view path, std::string_view in, std::string_view folder);
 // The edits that keep every link of a note going where it went before the
 // moves (`now`: where that note is after them): only what names the note is

@@ -83,6 +83,16 @@ public:
     void tasks_shown();  // (made the tab shown: what was ticked before is gone from it)
     void tasks_frame();  // (before each frame, while it is shown: read again if a note, or the day, is another now)
     u64 tasks_gen() const;
+    // The notes' tasks (those done too), none of a template's nor of the
+    // archive's, those of a note with changes not saved as its tab has them:
+    // given to `then` once all the notes there are have been read. False:
+    // there is no notes folder.
+    bool todos(std::function<void(std::vector<NoteTodo>)> then);
+    void look();  // the notes looked through again, as the files are now (once they are read at all)
+    // Another number whenever a note open with changes not saved has others.
+    u64 unsaved_gen() const;
+    // Asked of the Tasks tab's task: moved to another note, or to the archive.
+    std::function<void(const std::string& path, const NoteTask& task, bool archive)> on_refile;
     // (name_at: a task put at a row and a column, cut to so many columns, in the panel's own typeface.)
     void tasks_draw(TextBox& box, Font& font, bool focused, const std::function<void(u32, u32, const std::string&, u32, Ink)>& name_at);
     bool tasks_key(const SDL_KeyboardEvent& k);
@@ -161,8 +171,8 @@ private:
         size_t sel = 0, top = 0;       // (rows of lines)
         u32 body = 0, first = 2;       // (the panel's rows they take, from which)
     };
-    u64 unsaved_gen() const;  // (of the notes open with changes not saved)
     void tasks_read();
+    void refile(size_t row, bool archive);
     void tasks_lines();
     void tasks_choose(i64 to, int way);
     void tasks_tick(size_t row);

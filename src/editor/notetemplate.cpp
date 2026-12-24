@@ -2,6 +2,7 @@
 #include "notetemplate.hpp"
 
 #include <algorithm>
+#include <chrono>
 #include <cstdio>
 #include <ctime>
 
@@ -50,6 +51,19 @@ std::string note_day_plus(std::string_view day, int days) {
     char out[16] = "";
     std::strftime(out, sizeof out, "%Y-%m-%d", &tm);
     return out;
+}
+
+int note_days_between(std::string_view from, std::string_view to) {
+    if (!note_date(from) || !note_date(to)) return 0;
+    const auto days = [](std::string_view d) {
+        const auto n = [&](size_t at, size_t len) {
+            int v = 0;
+            for (const char c : d.substr(at, len)) v = v * 10 + (c - '0');
+            return v;
+        };
+        return std::chrono::sys_days(std::chrono::year(n(0, 4)) / n(5, 2) / n(8, 2));
+    };
+    return static_cast<int>((days(to) - days(from)).count());
 }
 
 std::string note_weekday(std::string_view day) {
