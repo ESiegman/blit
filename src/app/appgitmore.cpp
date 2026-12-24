@@ -20,7 +20,6 @@
 #include "fsio.hpp"
 #include "git.hpp"
 #include "gitpanel.hpp"
-#include "json.hpp"
 #include "patchfiles.hpp"
 #include "remote.hpp"
 #include "vcs.hpp"
@@ -469,8 +468,8 @@ void GitMoreFeature::patches_in() {
 // ---------------------------------------------------------------- CI
 
 // The status bar's word on CI: the pull request of the branch checked out
-// and its checks, as the Git tab shows them (asked of gh in the background
-// a minute apart; only where origin is on GitHub).
+// and its checks, as the Git tab shows them (asked of the server in the
+// background a minute apart; GitHub, a Gitea or a Forgejo).
 std::string GitMoreFeature::ci_status_text() {
     const GitStatus* st = repo_.git_status_known();
     if (!st || st->branch.empty()) return {};
@@ -484,27 +483,21 @@ void GitMoreFeature::ci_failed_logs() {
     const GitStatus* st = repo_.git_status_known();
     if (!st || st->branch.empty()) return status_.notify("No branch checked out");
     const std::string branch = st->branch;
-    forge_.pr_run({"run", "list", "--branch", branch, "--limit", "1", "--json", "databaseId,number,workflowName,conclusion,status"},
-           [this, branch](int code, const std::string& out, const std::string& err) {
-               if (code != 0) return status_.notify(gh_failed(code, out, err), code < 0 ? 1 : 0);
-               json::Doc doc;
-               if (!doc.parse(out) || doc.root().size() == 0) return status_.notify("No CI runs on " + branch);
-               const json::Value r = doc.root().at(0);
-               const i64 run = r["databaseId"].integer();
-               const std::string title = std::string(r["workflowName"].str()) + " #" + std::to_string(r["number"].integer());
-               forge_.pr_run({"run", "view", std::to_string(run), "--json", "jobs"}, [this, run, title](int code2, const std::string& out2, const std::string& err2) {
-                   if (code2 != 0) return status_.notify(gh_failed(code2, out2, err2), code2 < 0 ? 1 : 0);
-                   json::Doc jobs;
-                   size_t n = 0;
-                   if (jobs.parse(out2))
-                       for (const json::Value j : jobs.root()["jobs"])
-                           if (j["conclusion"].str() == "failure" || j["conclusion"].str() == "timed_out") {
-                               forge_.ci_log(run, j["databaseId"].integer(), title + " " + std::string(j["name"].str()));
-                               ++n;
-                           }
-                   if (!n) status_.notify("No failed jobs in " + title);
-               });
-           });
+    if (forge_.gitlab_origin()) return forge_.gitlab_pipelines();  // (GitLab's: listed, for the one to read)
+    if (!forge_.forge_served("CI runs")) return;
+    forge_.forge_server().ci_runs(branch, 1, [this, branch](const ForgeFault& f, const std::vector<CiRun>& runs) {
+        if (!f.ok()) return status_.notify(f.why, f.level);
+        if (runs.empty()) return status_.notify("No CI runs on " + branch);
+        const i64 run = runs[0].id;
+        const std::string title = runs[0].workflow + " #" + std::to_string(runs[0].number);
+        forge_.forge_server().ci_run(run, [this, run, title](const ForgeFault& g, const CiRunView& v) {
+            if (!g.ok()) return status_.notify(g.why, g.level);
+            size_t n = 0;
+            for (const CiJob& j : v.jobs)
+                if (j.conclusion == "failure" || j.conclusion == "timed_out") forge_.ci_log(run, j.id, title + " " + j.name), ++n;
+            if (!n) status_.notify("No failed jobs in " + title);
+        });
+    });
 }
 
 }  // namespace blit

@@ -3,7 +3,9 @@
 // GitLab's for glab, Wokwi's for wokwi-cli), kept in the system's keychain
 // (secret.hpp) under "token:NAME", and handed to the tool blit starts in
 // its environment only: never on its command line, never written to a
-// file, never shown. The keychain is read once a session for each (what
+// file, never shown. A Gitea's or a Forgejo's is blit's own to send
+// (appgitea.cpp): one for each server, under "token:gitea:ADDRESS", and
+// sent to that address only. The keychain is read once a session for each (what
 // it said kept in memory, none too), and only when blit's own environment
 // does not have the variable already.
 #include <span>
@@ -38,6 +40,12 @@ bool token_available(const TokenKind& t);
 // Kept in the keychain (and remembered for the session), or forgotten.
 bool token_keep(const TokenKind& t, const std::string& value, std::string* why);
 bool token_forget(const TokenKind& t, std::string* why);
+// A server's own token, by the server's address ("https://codeberg.org",
+// gitea_address's form): "" when none is kept. (May wait for the keychain:
+// for a worker.) Kept and forgotten as the others are.
+std::string server_token(const std::string& address);
+bool server_token_keep(const std::string& address, const std::string& value, std::string* why);
+bool server_token_forget(const std::string& address, std::string* why);
 // What is remembered of the keychain forgotten (the tests, after they
 // change the stand-in's store).
 void token_cache_clear();

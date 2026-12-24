@@ -122,8 +122,8 @@ own, and terminals with Vim's motions over their history.
 **Code and Git.** Any number of language servers at once, tree-sitter
 colours, and Search in files across a whole tree
 ([Code](docs/code.md)). Git is built in: staging hunks or lines, history
-as a graph, three-way merges, interactive rebase, GitHub and GitLab, and
-blit as Git's difftool and mergetool ([Git](docs/git.md)).
+as a graph, three-way merges, interactive rebase, GitHub, GitLab, Gitea
+and Forgejo, and blit as Git's difftool and mergetool ([Git](docs/git.md)).
 
 <img src="https://raw.githubusercontent.com/ESiegman/blit/gh-pages/media/cmdmenu.png" alt="the command menu, opened with Cmd+; in Insert mode: its groups and keys" width="49%"> <img src="https://raw.githubusercontent.com/ESiegman/blit/gh-pages/media/everywhere.png" alt="Search everywhere: files, symbols and commands under their headings" width="49%">
 

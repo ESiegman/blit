@@ -97,7 +97,7 @@ for p, t in text.items():
 # Settings -----------------------------------------------------------------
 config = read("src/core/config.cpp")
 settings = set(re.findall(r'^\s*(?:BLIT_GET\()?\{?"([a-z_0-9]+\.[a-z_.0-9]+)"', config, re.M))
-tables = ("lsp.servers", "syntax.grammars", "themes", "remote.hosts", "git.forges", "syntax.styles", "paths.map", "theme", "format.programs", "remote.ports")
+tables = ("lsp.servers", "syntax.grammars", "themes", "remote.hosts", "git.forges", "git.forge_urls", "syntax.styles", "paths.map", "theme", "format.programs", "remote.ports")
 for p, t in list(text.items()) + [("init.example.lua", read("init.example.lua"))]:
     for m in re.finditer(r"blit\.opt\.([a-z_][a-z_0-9]*(?:\.[a-z_][a-z_0-9]*)*)", t):
         k = m.group(1)

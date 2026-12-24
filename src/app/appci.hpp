@@ -1,6 +1,6 @@
 #pragma once
-// CI runs through gh, with their jobs, logs and artefacts, run again or
-// cancelled (appci.cpp): a feature of its own, through the parts of AppCore it
+// CI runs, of the server origin is on, with their jobs, logs and artefacts,
+// run again or cancelled (appci.cpp): a feature of its own, through the parts of AppCore it
 // takes.
 #include <SDL3/SDL_events.h>
 
@@ -10,6 +10,7 @@
 #include "bufferaccess.hpp"
 #include "buildaccess.hpp"
 #include "forgeaccess.hpp"
+#include "forgeserver.hpp"
 #include "panelhost.hpp"
 #include "status.hpp"
 #include "testaccess.hpp"
@@ -28,7 +29,9 @@ public:
     void rerun(bool cancel);
 
 private:
-    void artefact(i64 run, const std::string& title, const std::string& name, u64 size, bool expired);  // (Enter on one)
+    ForgeServer& server();
+    bool failed(const ForgeFault& f);  // (said, if anything is)
+    void artefact(i64 run, const std::string& title, const CiArtefact& a);  // (Enter on one)
     void artefact_read(i64 run, const std::string& title, const std::string& name, const std::string& dir);
     BufferAccess& docs_;
     PanelHost& panels_;

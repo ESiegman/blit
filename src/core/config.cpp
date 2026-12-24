@@ -846,6 +846,15 @@ struct Parser {
             } else return warn(std::string(key) + ": the host is missing (git.forges[\"git.example.edu\"] = \"gitlab\")");
             return;
         }
+        if (key.starts_with("git.forge_urls")) {
+            std::string url;
+            if (!as_string(v, &url) || (!url.starts_with("https://") && !url.starts_with("http://"))) return warn(std::string(key) + " should be an address like \"https://git.example.edu:3000\"");
+            if (key.size() <= 15) return warn(std::string(key) + ": the host is missing (git.forge_urls[\"git.example.edu\"] = \"https://git.example.edu:3000\")");
+            std::string host(key.substr(15));
+            for (char& ch : host) ch = static_cast<char>(std::tolower(static_cast<unsigned char>(ch)));
+            c.git_forge_urls[host] = url;
+            return;
+        }
         if (key == "python.kernel_wrap") {
             if (!as_string_array(v, &c.python_kernel_wrap)) warn("python.kernel_wrap should be a list like [\"srun\", \"--pty\"]");
             return;

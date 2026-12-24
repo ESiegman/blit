@@ -1,5 +1,5 @@
 #pragma once
-// Pull requests, through GitHub's own command, gh: the open ones listed; one
+// Pull requests, of the server origin is on (forgeserver.hpp): the open ones listed; one
 // checked out, its changes shown, the comments on its lines listed, answered
 // and shown after those lines; one approved, sent back for changes, or
 // commented on: a feature of its own, through the parts of AppCore it takes.
@@ -13,6 +13,7 @@
 
 #include "bufferaccess.hpp"
 #include "forgeaccess.hpp"
+#include "forgeserver.hpp"
 #include "frameaccess.hpp"
 #include "gitaccess.hpp"
 #include "inputaccess.hpp"
@@ -34,7 +35,6 @@ public:
               ScriptAccess& scripts, FrameAccess& frame, InputAccess& input, SessionAccess& session)
         : docs_(docs), panels_(panels), status_(status), workspace_(workspace), repo_(repo), forge_(forge), code_(code), scripts_(scripts),
           frame_(frame), input_(input), session_(session) {}
-    void run(std::vector<std::string> args, std::function<void(int, const std::string&, const std::string&)> done);
     void list();
     void marks(FrameDesc& fd, Font& font);  // (each frame) the comments on a file's lines, after them
     void tab(i64 n);
@@ -47,14 +47,15 @@ public:
     std::string dump();
 
 private:
-    bool gh_there(std::vector<std::string>& args, std::string* cwd);  // (a repository on another machine: gh -R, run here)
+    ForgeServer& server();
+    bool failed(const ForgeFault& f);  // (said, if anything is)
     void menu(i64 n);
     void checkout(i64 n);
     void changes(i64 n);
     void comments(i64 n, bool show);
     void comment_menu(size_t i);
     void review(i64 n, const std::string& kind);
-    void tab_fill(i64 n, const std::string& view);
+    void tab_fill(i64 n, const PrView& v);
     i64 here();
     BufferAccess& docs_;
     PanelHost& panels_;
@@ -69,7 +70,7 @@ private:
     SessionAccess& session_;
     std::map<i64, u64> tabs_;  // (each pull request's tab, by its number)
     struct PrBranch {
-        std::string key, state;  // (root and branch, as last asked; what gh said)
+        std::string key, state;  // (root and branch, as last asked; what the server said)
         u64 at_ns = 0;
         bool asking = false;
     } branch_;

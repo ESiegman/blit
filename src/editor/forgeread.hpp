@@ -3,7 +3,8 @@
 // appgitlab.cpp show it): gh's JSON of pull requests and their line
 // comments, of the runs of the actions, their jobs and artefacts, of
 // issues; glab's of merge requests; a runner's paths and a job's log made
-// the repository's here.
+// the repository's here. Gitea's and Forgejo's are read into the same
+// (giteaapi.hpp).
 #include <string>
 #include <string_view>
 #include <vector>
@@ -26,6 +27,39 @@ struct PrComment {
     i64 line = 0;  // in the pull request's version of the file (0: the line has changed since: not placed)
     bool taken_out = false;  // on a line the pull request takes out (its side is LEFT, its line the base's): listed, not placed
 };
+
+// A check of a pull request's: a CI job's, or a status another service set.
+enum class CheckState : u8 { kWaiting, kRunning, kPassed, kFailed, kSkipped };
+struct PrCheck {
+    std::string name;  // "tests / macos"
+    CheckState state = CheckState::kWaiting;
+    i64 run = 0;  // the CI run it is of (0: none, or not known)
+};
+
+// A pull request as its tab shows it.
+struct PrView {
+    i64 number = 0;
+    std::string title, body, author, head, base;
+    std::string state;     // "open", "closed", "merged", "draft"
+    std::string decision;  // "approved", "changes requested", "review required" ("": none)
+    std::string merges;    // "mergeable", "conflicting" ("": not known)
+    i64 additions = 0, deletions = 0;
+    struct File {
+        std::string path;
+        i64 additions = 0, deletions = 0;
+    };
+    struct Said {
+        std::string author, when, body;  // (when: an ISO time)
+    };
+    std::vector<PrCheck> checks;
+    std::vector<File> files;
+    std::vector<Said> conversation;
+};
+
+// `gh pr view --json number,title,body,author,state,isDraft,reviewDecision,headRefName,
+// baseRefName,additions,deletions,files,statusCheckRollup,comments,mergeable`.
+// False where the answer is not JSON.
+bool pr_view_read(std::string_view json, PrView* out);
 
 // `gh pr list --json number,title,author,headRefName,baseRefName,isDraft,reviewDecision`.
 std::vector<PrInfo> pr_list_read(std::string_view json);
@@ -62,11 +96,22 @@ bool ci_run_read(std::string_view json, CiRunView* out);
 
 // A run's artefacts, as repos/{owner}/{repo}/actions/runs/N/artifacts has them.
 struct CiArtefact {
+    i64 id = 0;
     std::string name;
     u64 size = 0;
     bool expired = false;
 };
 std::vector<CiArtefact> ci_artefacts_read(std::string_view json);
+
+// A job's log by its lines: the step each is of ("": not known), and its
+// text, the time the runner wrote before it left out.
+struct CiLogLine {
+    std::string step, text;
+};
+// As `gh run view --log` writes one: "JOB\tSTEP\tTIME text".
+std::vector<CiLogLine> ci_log_read(std::string_view log);
+// A line without the time a runner wrote before it ("2026-01-02T03:04:05.1234567Z text").
+std::string_view ci_untimed(std::string_view line);
 
 // A log's line as the runner wrote it, with its paths as the repository's
 // here: the checkout's folder on a runner (/home/runner/work/R/R/,

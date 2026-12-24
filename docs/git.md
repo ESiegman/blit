@@ -1,6 +1,6 @@
 # Git
 
-Git is built in: changed lines in the gutter, blame, the Git tab for staging, history, merges, rebases and the rest, pull requests on GitHub and merge requests on GitLab, and blit as Git's difftool and mergetool. Jujutsu repositories work in the same tab.
+Git is built in: changed lines in the gutter, blame, the Git tab for staging, history, merges, rebases and the rest, pull requests on GitHub, Gitea and Forgejo and merge requests on GitLab, and blit as Git's difftool and mergetool. Jujutsu repositories work in the same tab.
 
 ![the Git tab and a diff in two columns](https://raw.githubusercontent.com/ESiegman/blit/gh-pages/media/git.png)
 
@@ -24,7 +24,7 @@ answered. Where git is not installed on the folder's machine, the Git tab says s
 ("git is not installed on lab") in place of "Not a git repository", and
 so does what needs a repository.
 
-On this page: [In the text](#in-the-text) · [The Git tab](#the-git-tab) · [Jujutsu](#jujutsu) · [A file's history](#a-files-history) · [Merging](#merging) · [Rebasing interactively](#rebasing-interactively) · [Fixups](#fixups) · [Absorbing fixes](#absorbing-fixes) · [Comparing two versions of a branch](#comparing-two-versions-of-a-branch) · [Where HEAD has been](#where-head-has-been) · [Patches](#patches) · [Git's difftool and mergetool](#gits-difftool-and-mergetool) · [Pull requests](#pull-requests) · [Issues](#issues) · [CI runs](#ci-runs) · [Workflows written here](#workflows-written-here) · [CI on the status bar](#ci-on-the-status-bar) · [GitLab](#gitlab) · [A link to the lines](#a-link-to-the-lines) · [Which kind of server](#which-kind-of-server) · [Compare the file by its syntax](#compare-the-file-by-its-syntax) · [Review in call order](#review-in-call-order) · [A working set per branch](#a-working-set-per-branch) · [Code colours in diffs and merges](#code-colours-in-diffs-and-merges) · [Git LFS](#git-lfs) · [Secrets before a commit](#secrets-before-a-commit)
+On this page: [In the text](#in-the-text) · [The Git tab](#the-git-tab) · [Jujutsu](#jujutsu) · [A file's history](#a-files-history) · [Merging](#merging) · [Rebasing interactively](#rebasing-interactively) · [Fixups](#fixups) · [Absorbing fixes](#absorbing-fixes) · [Comparing two versions of a branch](#comparing-two-versions-of-a-branch) · [Where HEAD has been](#where-head-has-been) · [Patches](#patches) · [Git's difftool and mergetool](#gits-difftool-and-mergetool) · [Pull requests](#pull-requests) · [Issues](#issues) · [CI runs](#ci-runs) · [Workflows written here](#workflows-written-here) · [CI on the status bar](#ci-on-the-status-bar) · [Gitea and Forgejo](#gitea-and-forgejo) · [GitLab](#gitlab) · [A link to the lines](#a-link-to-the-lines) · [Which kind of server](#which-kind-of-server) · [Compare the file by its syntax](#compare-the-file-by-its-syntax) · [Review in call order](#review-in-call-order) · [A working set per branch](#a-working-set-per-branch) · [Code colours in diffs and merges](#code-colours-in-diffs-and-merges) · [Git LFS](#git-lfs) · [Secrets before a commit](#secrets-before-a-commit)
 
 ## In the text
 
@@ -519,7 +519,9 @@ git config --global mergetool.blit.trustExitCode false
 
 **Pull requests** go through GitHub's own command, `gh`, signed in as it
 is (`gh auth login`, or a token [kept in the keychain](remote.md#tokens-in-the-keychain)),
-in the repository it takes this one to be. "Git: Pull
+in the repository it takes this one to be; those on a Gitea or a Forgejo
+go through [its own API](#gitea-and-forgejo), with the same commands and
+tabs. "Git: Pull
 requests…" lists the open ones (number, title, author, branch, and a draft
 or a review's verdict); the one chosen offers:
 
@@ -557,7 +559,8 @@ words. **Git: Make a pull request of this branch…** asks for its title (the
 last commit's, to change) and its description, and makes it. The Git tab's
 branch line names the branch's pull request and its checks (`#12 ✓3 ✗1
 ●1`), asked of `gh` in the background (again a minute later, or when the
-branch changes), for a repository whose remote is on GitHub.
+branch changes), for a repository whose remote is on GitHub, or of the
+server itself on a Gitea or a Forgejo.
 
 ## Issues
 
@@ -571,17 +574,19 @@ planned) and **Git: Open the issue again** do that, and **Git: New
 issue…** asks for a title and a description and makes one, its tab opened;
 each is asked about first.
 
-What posts to GitHub (an answer, a review, a comment) is asked about first.
+What posts to the server (an answer, a review, a comment) is asked about
+first, by its name.
 Each runs in the background; what goes wrong is what `gh` said. A
 repository on another machine (a folder opened over ssh) is GitHub's to
 `gh` through its origin: `gh` runs here, pointed at it by `-R owner/name`,
 and a pull request is checked out there by git (its head fetched as the
-branch `pr-N`, then switched to). One whose origin is not on GitHub is
-said to be.
+branch `pr-N`, then switched to). Issues are GitHub's only: in a
+repository whose origin is elsewhere, that is said.
 
 ## CI runs
 
-**CI runs** go through `gh` too. "CI: Show the runs" lists the repository's
+**CI runs** go through `gh` too (Gitea's and Forgejo's Actions through
+[their own API](#gitea-and-forgejo)). "CI: Show the runs" lists the repository's
 latest, the newest first: ✓ passed, ✗ failed, ⊘ cancelled or skipped, ●
 running, ○ waiting, with the workflow and its number, the commit's title,
 the branch, what started it and when. The one chosen opens a tab of its
@@ -648,6 +653,49 @@ column go on in the rows below. `|` again goes back to one column, and
 diffs open the way the last one was turned. Two columns stage the same way:
 a row selected is both its lines.
 
+## Gitea and Forgejo
+
+The pull requests and the Actions runs of a **Gitea** or a **Forgejo**
+(Codeberg, a school's or a company's own) are listed, read, answered and
+merged with the commands above, in the same tabs: blit asks the server's
+own API, through `curl`, and no other program is needed. Which server is
+`origin`'s: `https://HOST` for an ssh address. One whose web address is
+another (a port, a path, plain http on a network of your own) is said in
+init.lua:
+
+```lua
+blit.opt.git.forges["git.example.edu"] = "gitea"                              -- what it is, where its name does not say
+blit.opt.git.forge_urls["git.example.edu"] = "https://git.example.edu:3000"   -- where its web pages are
+```
+
+**The token.** What is public can be read without one. To read a private
+repository, and to post, make a token on the server (Settings →
+Applications, with leave to read and write repositories and issues) and
+keep it with **Keep a token in the keychain…** (`\ R t`), "Gitea or
+Forgejo": it asks for the server's address (`origin`'s is there already),
+then the token, hidden as it is typed. Each server has its own, sent to
+that address only ([Tokens in the keychain](remote.md#tokens-in-the-keychain)).
+Where the server sends blit on to another (a storage it keeps files in),
+the token does not go along.
+
+What differs from GitHub:
+
+- A pull request is checked out by git: its head fetched
+  (`refs/pull/N/head`) as the branch `pr-N`, which is brought up to date
+  the next time, unless it has commits of its own.
+- An answer to a line's comment is a new comment on the same line, which
+  is how these servers thread them.
+- Runs need Gitea 1.25 or Forgejo 16. To run them again needs Gitea 1.26
+  or Forgejo 17, to cancel one Forgejo 16 or the Gitea after 1.26. An
+  older one has no such thing in its API, and blit says so.
+- Forgejo has no "failed jobs only": each failed job is run again by
+  itself.
+- In a job's log the runner's checkout (`/workspace/OWNER/REPO/`, or
+  `~/.cache/act/HASH/hostexecutor/` where it runs without a container) is
+  taken as the repository here.
+
+(Met recorded answers of both only so far, never a real server.)
+
 ## GitLab
 
 **GitLab** goes through its own command, `glab` (its sign-in or a token
@@ -691,8 +739,9 @@ init.lua: `blit.opt.git.forges["git.example.edu"] = "gitlab"` for one
 host, or `blit.opt.git.forge = "gitea"` for every remote (`auto`, the
 default, goes by the name; then `github`, `gitlab`, `gitea`, `bitbucket`,
 `sourcehut`). Links to lines, "Git: Pull requests…" and "CI: Show the
-runs" go by it: GitLab's through `glab`, GitHub's through `gh`, and the others
-say that blit has no pull requests or CI runs for them.
+runs" go by it: GitLab's through `glab`, GitHub's through `gh`, Gitea's and
+Forgejo's (both `gitea`) through [their API](#gitea-and-forgejo), and the
+others say that blit has no pull requests or CI runs for them.
 
 ## Compare the file by its syntax
 
