@@ -248,6 +248,8 @@
 #include "appcodenotes.hpp"
 #include "appnotehealth.hpp"
 #include "appnotelinks.hpp"
+#include "appnoteprops.hpp"
+#include "appnotequeries.hpp"
 #include "appnoteresults.hpp"
 #include "appnoteshere.hpp"
 #include "appreqtrace.hpp"
@@ -2430,7 +2432,9 @@ struct App::Features {
     CiteFeature citing{core, core, core, core, core, core};
     PictureLinkFeature picture_linking{notes, core, core, core, core};
     NoteLinksFeature note_links{notes, core, core, core, core, core, core, core, core, core, core};
-    NoteResultsFeature note_results{notes, core, core, core, core, core};
+    NotePropsFeature note_props{notes, core, core, core};
+    NoteQueriesFeature note_queries{notes, note_links, core, core, core, core};
+    NoteResultsFeature note_results{notes, note_queries, core, core, core, core, core};
     CodeNotesFeature code_notes{notes, note_links, core, core, core, core, core};
     NotesHereFeature notes_here{notes, core, core, core, core, core, core, core};
     ReqTraceFeature requirements{notes, core, core, core, core, core, core};
@@ -2646,7 +2650,7 @@ struct App::Features {
     DiagramRunFeature diagram_runs{core, core, core, core};
     MarkdownFeature md_preview{citing, note_links, note_results, core, core, core, core, core, core, core, core, core, core, core};
     HighlightFeature highlighting{notes, doc_library, pdfs, core, core, core, core};
-    NoteLiveFeature note_live{md_preview, notes, core, core, core, core};
+    NoteLiveFeature note_live{md_preview, notes, note_props, core, core, core, core};
     NoteCardsFeature note_cards{notes, md_preview, core, core, core, core};
     ExportFeature exporting{citing, notes, note_links, md_preview, pdfs, core, core, core, core, core};
     LeaderFeature command_menu{core, core, core, core, core, core, core, core};
@@ -2711,6 +2715,8 @@ NoteCardsFeature& App::note_cards() { return features().note_cards; }
 ExportFeature& App::exports() { return features().exporting; }
 NoteHealthFeature& App::note_health() { return features().note_health; }
 NoteLinksFeature& App::note_links() { return features().note_links; }
+NotePropsFeature& App::note_props() { return features().note_props; }
+NoteQueriesFeature& App::note_queries() { return features().note_queries; }
 NoteResultsFeature& App::note_results() { return features().note_results; }
 CodeNotesFeature& App::code_notes() { return features().code_notes; }
 NotesHereFeature& App::notes_here() { return features().notes_here; }

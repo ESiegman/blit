@@ -77,7 +77,6 @@ blit_core: editing, settings, files here and on other machines, and the engines 
 - `buildtools.cpp`: Part of the build's output read for problems (buildscan.hpp)
 - `buildvalidation.cpp`: Part of the build's output read for problems (buildscan.hpp)
 - `calc.cpp, calc.hpp`: Numbers as they are written in code, and a small calculator (appnumber.cpp, calcpage.cpp)
-- `carry.cpp, carry.hpp`: Files and folders carried between this machine and another (dropped on the tree, "Download…")
 - `casemap.hpp`: Upper and lower case past ASCII
 - `codetext.cpp, codetext.hpp`: Code read as text, with no grammar
 - `commandcheck.cpp, commandcheck.hpp`: What is wrong with a keymap and with the command list itself, beyond two things on one key
@@ -255,7 +254,6 @@ the editor (blit), but App: the engines, models and views its features use, the 
 - `audiofile.cpp, audiofile.hpp`: A sound file's samples (audiofile.cpp)
 - `audioview.cpp, audioview.hpp`: A sound file as a signal (audioview.cpp)
 - `axicompose.cpp, axicompose.hpp`: A system of blocks (sysblocks.hpp) made into hardware
-- `bankpattern.cpp, bankpattern.hpp`: A GPU memory access worked out from its index, with nothing run
 - `bazel.cpp, bazel.hpp`: A Bazel workspace: the targets its BUILD files write out, read as text (no Bazel run), the Build tab's tasks for them, each native program a run that F5 debu...
 - `bazeltests.cpp, bazeltests.hpp`: Bazel's tests for the Tests tab
 - `benchres.cpp, benchres.hpp`: Benchmark results, read from what the tools write
@@ -351,6 +349,7 @@ the editor (blit), but App: the engines, models and views its features use, the 
 - `cmdbench.cpp, cmdbench.hpp`: "Benchmark commands"
 - `cmdbenchrun.cpp`: blit --bench-commands
 - `codenotes.cpp, codenotes.hpp`: A comment in code put into a note
+- `codetokens.cpp, codetokens.hpp`: The words of a stretch of C or C++ code to walk through, with no compiler
 - `colourvalue.cpp, colourvalue.hpp`: Colours in code: the colours a line has, however a language or a library writes them (#ff8800, #f80, 0xFF8800, rgb(255 136 0 / 50%), hsl(), hwb(), oklab(), o...
 - `compdefs.cpp, compdefs.hpp`: Compiler definition files
 - `compdefs_gccmd.cpp`: GCC's machine descriptions (.md in a GCC tree: gcc/config/riscv/riscv.md) as compdefs.hpp has them
@@ -489,19 +488,15 @@ the editor (blit), but App: the engines, models and views its features use, the 
 - `gpuamd.cpp`: AMD's GPU code (gpucode.hpp's adapter)
 - `gpucheck.cpp, gpucheck.hpp`: The checkers that run a program and watch its GPU kernels' memory and threads (compute-sanitizer for CUDA's, AddressSanitizer for HIP's), one row each
 - `gpucode.cpp, gpucode.hpp`: A GPU's code beside its source, whoever made the GPU
-- `gpucopies.cpp, gpucopies.hpp`: The copies between a GPU and its host that ran with the GPU's kernels waiting, and could have run beside them
 - `gpudebug.cpp, gpudebug.hpp`: The GPU debuggers blit drives, one row each (rocgdb for AMD's, cuda-gdb for NVIDIA's), as the debugger (debugger.cpp) asks for things
 - `gpukit.cpp, gpukit.hpp`: What the GPU's smaller tools work out, without drawing anything (appgpukit.cpp draws them; tests/isa_test.cpp checks them)
-- `gpumemory.cpp, gpumemory.hpp`: A GPU's memory over a trace, from what any reader kept of it (gpuuse.hpp)
 - `gpumetal.cpp`: Metal's GPU code (gpucode.hpp's adapter)
 - `gpunvidia.cpp`: NVIDIA's GPU code (gpucode.hpp's adapter)
-- `gpuplace.cpp, gpuplace.hpp`: Where in the program something a trace says of a GPU's memory came from (gpuuse.hpp)
 - `gpurace.cpp, gpurace.hpp`: Races between the CPU and the GPU ("Find races between the CPU and the GPU")
 - `gpuracerun.cpp`: A run for races between the CPU and the GPU (gpurace.hpp)
 - `gpuracescab.cpp`: The report LLNL's Scabbard writes as a program ends (gpurace.hpp), its rtl/src/ReportWriter.cpp's
 - `gpusample.cpp, gpusample.hpp`: The GPU's figures as amd-smi gives them (`amd-smi metric --json`, and `amd-smi process --json`; 27.x's shapes: {"gpu_data": [...]} once, a banner then an arr...
 - `gpuspirv.cpp`: SPIR-V (gpucode.hpp's adapter)
-- `gpuuse.hpp`: What a trace says of a GPU's memory, one record whoever wrote the trace
 - `gpuwaves.cpp, gpuwaves.hpp`: The GPU's waves as rocgdb lists them (`info threads`; cuda-gdb's warps are gpudebug.cpp's), for the Waves view (debugger.cpp)
 - `handoff.cpp, handoff.hpp`: A hardware handoff: the file an FPGA tool exports a design with, for the software side.
 - `handofflitex.cpp`: LiteX's hardware handoff (handoff.hpp)
@@ -588,7 +583,10 @@ the editor (blit), but App: the engines, models and views its features use, the 
 - `ksyfile.cpp, ksyfile.hpp`: A Kaitai Struct description (.ksy: https://doc.kaitai.io) read into the types it lays over a file, its expressions parsed.
 - `ksyread.cpp`: A file read by a Kaitai Struct description (ksyfile.hpp) into a tree (msgtree.hpp).
 - `langdebug.cpp, langdebug.hpp`: The debuggers of languages whose programs are run by another program
+- `layoutedit.cpp, layoutedit.hpp`: The code changed so that a struct is laid out in another way (layoutplan.hpp), as edits to look over
 - `layouthistory.cpp, layouthistory.hpp`: Layout undo and redo
+- `layoutplan.cpp, layoutplan.hpp`: A struct kept in arrays, laid out in other ways
+- `layoutread.cpp, layoutread.hpp`: A struct in a project's C and C++ text, and the code that goes through arrays of it, read without a compiler
 - `lfs.cpp, lfs.hpp`: Git LFS: a pointer file (what a checkout leaves for a file LFS keeps when it was not fetched: "version https://git-lfs.github.com/spec/v1", its oid and size)...
 - `libfuzz.cpp, libfuzz.hpp`: A project's own fuzz targets (libFuzzer's LLVMFuzzerTestOneInput, run by libFuzzer or by AFL++'s afl-fuzz)
 - `libraries.cpp, libraries.hpp`: The libraries a new project can be made with, and where they are looked up
@@ -703,6 +701,9 @@ the editor (blit), but App: the engines, models and views its features use, the 
 - `notelive.cpp, notelive.hpp`: A note shown finished where it is edited
 - `notemd.cpp, notemd.hpp`: blit's notes, read: a note is a Markdown file (.md) anywhere in the notes folder, and this finds in its text what makes it a note rather than a page
 - `noteplan.cpp, noteplan.hpp`: The notes' tasks on a grid of days and hours
+- `noteprops.cpp, noteprops.hpp`: A note's properties: what its front matter says of it, a key and a value a line ("status: reading", "rating: 4", "paper: [[Groups]]"), read by notemd.hpp.
+- `notequery.cpp, notequery.hpp`: A query in a note: a ```query block that lists the notes, or the tasks, that match, and lists them again as they change.
+- `notequeryrun.cpp, notequeryrun.hpp`: A note's query asked of the notes' index (notequery.hpp, notesall.hpp), on a worker
 - `noterefile.cpp, noterefile.hpp`: A task or a section of a note moved to another note (or elsewhere in its own)
 - `noterepeat.cpp, noterepeat.hpp`: The day a task that repeats is due again
 - `noteresult.cpp, noteresult.hpp`: A live result in a note
@@ -790,6 +791,12 @@ the editor (blit), but App: the engines, models and views its features use, the 
 - `pyimports.cpp, pyimports.hpp`: A Python module renamed (or moved)
 - `pyrun.cpp, pyrun.hpp`: A Python program watched from inside as it runs, by a runner of blit's own (pyrun/blit_pyrun.py, run by the project's Python in the program's place)
 - `pyvalue.hpp`: Python that writes a value as a table's CSV, for blit's own questions of a Python that is not its notebook kernel
+- `queuemeasure.cpp, queuemeasure.hpp`: A run set beside a model of queues (queuemodel.hpp)
+- `queuemodel.cpp, queuemodel.hpp`: A system of queues: sources, and stages with a rate and a buffer, as text (a .queues file, or a ```queues fence in Markdown).
+- `queuepage.cpp`: A model of queues shown (queuemodel.hpp)
+- `queuesim.cpp`: The simulation of a system of queues (queuemodel.hpp), an event at a time
+- `queuetrace.cpp`: A trace's spans as a run of a model of queues (queuemeasure.hpp)
+- `queuewaves.cpp`: A dump's valid/ready handshakes as a run of a model of queues (queuemeasure.hpp)
 - `rangediff.cpp, rangediff.hpp`: Two versions of a branch compared commit by commit ("Git: Compare two versions of the branch")
 - `ranklinks.hpp`: What ranks said to each other, found once every rank's events are read (traceotf2.cpp, tracensys.cpp)
 - `rapl.cpp, rapl.hpp`: CPU energy (RAPL): a program run a few times under `perf stat -a` with the power PMU's energy counters (energy-pkg, -cores, -ram, -gpu, -psys: whichever this...
@@ -1108,6 +1115,7 @@ the editor (blit): App and its features (app*.cpp, one file per feature), and ma
 - `appcxxtools.cpp, appcxxtools.hpp`: C and C++ projects' tools around the build (appcxxtools.cpp)
 - `appcython.cpp, appcython.hpp`: "Annotate the Cython file (cython -a)" (appcython.cpp)
 - `appdatagen.cpp, appdatagen.hpp`: Test data and lookup tables generated from a recipe (datagen.hpp)
+- `appdatalayout.cpp, appdatalayout.hpp`: "Plan the struct's data layout" and "Convert the struct to another layout…" (appdatalayout.cpp)
 - `appdebug.cpp, appdebug.hpp`: Debugging in the window (appdebug.cpp, appdebugview.cpp; debugger.hpp has the debugger's own state and logic)
 - `appdebugdata.cpp, appdebugdata.hpp`: The debugger's data views (appdebugdata.cpp)
 - `appdebugview.cpp`: A debugged program's value in a view of its own
@@ -1255,6 +1263,8 @@ the editor (blit): App and its features (app*.cpp, one file per feature), and ma
 - `appnotelive.cpp, appnotelive.hpp`: A note shown finished as it is edited (notelive.hpp)
 - `appnotemove.cpp, appnotemove.hpp`: A task or a section of a note moved to another note, or put away in the archive, with every link to it (appnotemove.cpp, over noterefile.hpp and the index ap...
 - `appnoteplan.cpp, appnoteplan.hpp`: The notes' tasks on a grid of days and hours, in a tab of its own (appnoteplan.cpp, over noteplan.hpp)
+- `appnoteprops.cpp, appnoteprops.hpp`: A note's properties as fields (appnoteprops.cpp, over noteprops.hpp)
+- `appnotequeries.cpp, appnotequeries.hpp`: The queries in notes (appnotequeries.cpp, over notequery.hpp and notequeryrun.hpp)
 - `appnoteresults.cpp, appnoteresults.hpp`: A note's live results in the app (appnoteresults.cpp, over noteresult.hpp and noteresultread.hpp)
 - `appnotes.cpp, appnotes.hpp`: Notes (appnotes.cpp, over notesindex.hpp)
 - `appnoteshere.cpp, appnoteshere.hpp`: The side panel's Notes tab
@@ -1302,6 +1312,7 @@ the editor (blit): App and its features (app*.cpp, one file per feature), and ma
 - `apppython.cpp, apppython.hpp`: The project's Python (apppython.cpp)
 - `apppytools.cpp, apppytools.hpp`: The Python project's tools (its packages, its builds and wheels, a notebook's outputs kept out of commits), Valgrind's memcheck, and a commit its pre-commit...
 - `appqemu.cpp, appqemu.hpp`: "Debug the firmware under QEMU…", "Record the firmware under QEMU" and "Replay a QEMU recording…" (appqemu.cpp)
+- `appqueues.cpp, appqueues.hpp`: Models of queues (appqueues.cpp)
 - `apprails.cpp, apprails.hpp`: "Show the supply rails" (apprails.cpp)
 - `apprangediff.cpp, apprangediff.hpp`: "Git: Compare two versions of the branch, commit by commit" (apprangediff.cpp)
 - `apprecovery.cpp, apprecovery.hpp`: "Review the recovered text"

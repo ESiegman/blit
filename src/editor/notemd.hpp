@@ -119,7 +119,8 @@ struct NoteCell {
     bool closed = false;  // it has its closing fence
     // What the cell above it said, saved in the note, or a live result
     // (noteresult.hpp): not a cell to run.
-    bool output() const { return lang == "output" || lang == "result"; }
+    // Nor is a query (notequery.hpp).
+    bool output() const { return lang == "output" || lang == "result" || lang == "query"; }
 };
 
 // A block of a note with a name of its own, for links to it alone
@@ -135,7 +136,19 @@ struct NoteBlock {
     bool row = false;       // a table's row
 };
 
+// One line of the front matter, "status: reading": a property of the note
+// (noteprops.hpp has their types).
+struct NoteProp {
+    std::string name;                 // as written
+    std::vector<std::string> values;  // without their quotes; a link with its brackets, "[[Groups]]"
+    u32 line = 0, end = 0;            // its lines, [line, end)
+    u32 from = 0, to = 0;             // the bytes of what is after its colon, no comment (none there: both 0)
+    bool list = false;                // written [a, b], or as lines "- a"
+    bool nested = false;              // it holds what is neither a value nor a list of them
+};
+
 struct NoteFront {
+    std::vector<NoteProp> props;  // every key, in order (those below too)
     std::vector<std::string> aliases;
     std::vector<std::string> code;  // code: ~/Dev/uart, the projects whose code meets its requirements: folders, or their names alone
     std::string date;  // "2026-12-18", "" none (or not a date)

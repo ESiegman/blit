@@ -151,6 +151,21 @@ void test_blocks() {
     check("(which is found there)", ids, "^a=One. ^t= ");
 }
 
+// A block that is worked out: a result's, and a query's with what says so.
+void test_worked_out() {
+    notes["Asks.md"] = "```query\ntasks:\n```\n";
+    NoteLookup at = lookup();
+    std::string asked;
+    at.result = [&](const std::string& block, i64 line) {
+        asked += std::to_string(line) + "[" + block + "]";
+        return std::string("**2** of them");
+    };
+    check("shown as its answer", note_shown("A\n\n```query\nnotes: tag:a\nsort: due\n```\n\nB\n\n![[Asks]]", "Here.md", at).text,
+          "A\n\n> [!embed]\n> **2** of them\n\nB\n\n> [!embed]\n> **[Asks](note:Asks.md)**\n>\n> > [!embed]\n> > **2** of them");
+    check("what is asked", asked, "-1[```query\ntasks:\n]2[```query\nnotes: tag:a\nsort: due\n]");
+    check("another language's is left", note_shown("```queryx\na\n```", "Here.md", at).text, "```queryx\na\n```");
+}
+
 void test_scrambled() {
     std::mt19937 rng(5);
     std::string seed;
@@ -184,6 +199,7 @@ int main() {
     test_labels();
     test_lines();
     test_blocks();
+    test_worked_out();
     test_scrambled();
     if (failures) std::printf("%d failed\n", failures);
     return failures ? 1 : 0;

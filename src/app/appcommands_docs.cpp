@@ -25,6 +25,8 @@
 #include "appnotehealth.hpp"
 #include "appnotelinks.hpp"
 #include "appnotelive.hpp"
+#include "appnoteprops.hpp"
+#include "appnotequeries.hpp"
 #include "appnoteresults.hpp"
 #include "appnoteshere.hpp"
 #include "appnotemove.hpp"
@@ -109,6 +111,8 @@ BLIT_COMMANDS(Docs, 1500) {
     cmds.own("Paste the picture and link it", {}, [this] { picture_links().paste_here(); }).needs |= kNeedText;
     cmds.own("Embed a live result\xE2\x80\xA6", {}, [this] { note_results().embed(); });
     cmds.own("Freeze a live result at a run\xE2\x80\xA6", {}, [this] { note_results().freeze_here(); }).needs |= kNeedText;
+    cmds.own("Edit this note's properties\xE2\x80\xA6", {}, [this] { note_props().edit(); }).needs |= kNeedText;
+    cmds.own("Insert a query of the notes\xE2\x80\xA6", {}, [this] { note_queries().insert(); }).needs |= kNeedText;
     cmds.own("Export to PDF", {}, [this] { exports().to_pdf(); });
     cmds.own("Build the document (LaTeX or Typst)", {}, [this] { pdfs().tex_build(); });
     cmds.own("Show the place in the PDF (SyncTeX)", {}, [this] { pdfs().tex_forward(); });

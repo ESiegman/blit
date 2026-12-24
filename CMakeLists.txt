@@ -535,6 +535,10 @@ if(BLIT_DEV)
   add_executable(blit_codenotes_test tests/codenotes_test.cpp src/editor/codenotes.cpp src/editor/notemd.cpp)
   target_link_libraries(blit_codenotes_test PRIVATE blit_core)
   add_test(NAME codenotes COMMAND blit_codenotes_test)
+  # A note's properties read, their types, values typed and written back (tests/noteprops_test.cpp).
+  add_executable(blit_noteprops_test tests/noteprops_test.cpp src/editor/noteprops.cpp src/editor/notetemplate.cpp src/editor/notemd.cpp)
+  target_link_libraries(blit_noteprops_test PRIVATE blit_core)
+  add_test(NAME noteprops COMMAND blit_noteprops_test)
   # Several folders of notes: a note's place, what a link names, which may see which, the list kept (tests/notefolders_test.cpp).
   add_executable(blit_notefolders_test tests/notefolders_test.cpp src/editor/notefolders.cpp src/editor/notefiles.cpp src/editor/notelinks.cpp src/editor/notemd.cpp)
   target_link_libraries(blit_notefolders_test PRIVATE blit_core)
@@ -580,7 +584,7 @@ if(BLIT_DEV)
   target_link_libraries(blit_testtally_test PRIVATE blit_core)
   add_test(NAME testtally COMMAND blit_testtally_test)
   # A note's lines drawn as they mean, each character with its place (tests/notelive_test.cpp), and its lists by the keys (tests/notelists_test.cpp).
-  add_executable(blit_notelive_test tests/notelive_test.cpp src/editor/notelive.cpp src/editor/notemd.cpp src/editor/markdown.cpp src/editor/mathdraw.cpp src/editor/raster.cpp ${BLIT_DIAGRAM_LANGUAGES})
+  add_executable(blit_notelive_test tests/notelive_test.cpp src/editor/notelive.cpp src/editor/noteprops.cpp src/editor/notetemplate.cpp src/editor/notemd.cpp src/editor/markdown.cpp src/editor/mathdraw.cpp src/editor/raster.cpp ${BLIT_DIAGRAM_LANGUAGES})
   target_link_libraries(blit_notelive_test PRIVATE blit_core blit_microtex)
   add_test(NAME notelive COMMAND blit_notelive_test)
   add_executable(blit_notelists_test tests/notelists_test.cpp src/editor/notelists.cpp src/editor/notemd.cpp src/editor/mdtable.cpp src/editor/aligntext.cpp)
@@ -715,6 +719,10 @@ if(BLIT_DEV)
     add_executable(blit_notesdb_test tests/notesdb_test.cpp src/editor/notesindex.cpp src/editor/notesall.cpp src/editor/notesdb.cpp src/editor/noteshere.cpp src/editor/codenotes.cpp src/editor/notecards.cpp src/editor/cardschedule.cpp src/editor/notetasks.cpp src/editor/noterepeat.cpp src/editor/notetemplate.cpp src/editor/notelinks.cpp src/editor/notefolders.cpp src/editor/notemd.cpp src/editor/watch.cpp)
     target_link_libraries(blit_notesdb_test PRIVATE blit_core)
     add_test(NAME notesdb COMMAND blit_notesdb_test)
+    # The queries in notes: read, their mistakes said, answered from an index, shown (tests/notequery_test.cpp).
+    add_executable(blit_notequery_test tests/notequery_test.cpp src/editor/notequery.cpp src/editor/notequeryrun.cpp src/editor/noteprops.cpp src/editor/noteembed.cpp src/editor/notefiles.cpp src/editor/notesall.cpp src/editor/notesdb.cpp src/editor/noteshere.cpp src/editor/codenotes.cpp src/editor/notecards.cpp src/editor/cardschedule.cpp src/editor/notetasks.cpp src/editor/noterepeat.cpp src/editor/notetemplate.cpp src/editor/notelinks.cpp src/editor/notefolders.cpp src/editor/notemd.cpp src/editor/markdown.cpp src/editor/mathdraw.cpp src/editor/raster.cpp ${BLIT_DIAGRAM_LANGUAGES})
+    target_link_libraries(blit_notequery_test PRIVATE blit_core blit_microtex)
+    add_test(NAME notequery COMMAND blit_notequery_test)
     # The notes about a place: the names at a cursor, which links go there, what names it, the list's rows, the notes hidden (tests/noteshere_test.cpp).
     add_executable(blit_noteshere_test tests/noteshere_test.cpp src/editor/notesdb.cpp src/editor/noteshere.cpp src/editor/notelinks.cpp src/editor/notefolders.cpp src/editor/notemd.cpp)
     target_link_libraries(blit_noteshere_test PRIVATE blit_core)
@@ -2304,6 +2312,8 @@ if(BLIT_DEV)
     blit_drive_test(manynotes)
     # Live results in notes: a build, tests, a plot and waves shown and followed, frozen, and shown from the saved copy elsewhere.
     blit_drive_test(noteresults)
+    # Queries in notes, answered again as notes change, a task ticked in one, a mistake shown at its place; a note's properties as fields.
+    blit_drive_test(notequeries)
     blit_drive_test(requirements)
     # Code tools in a note's cells: two languages' servers, each with its cells as one file, and snippets, text objects and formatting.
     blit_drive_test(celltools)
@@ -2366,8 +2376,9 @@ if(BLIT_DEV)
 
   # Benchmark tools (POSIX only). See bench/run.sh.
   if(NOT WIN32)
-    add_executable(blit_bench bench/bench.cpp src/editor/git.cpp src/editor/conflictread.cpp src/editor/jj.cpp src/editor/notesindex.cpp src/editor/notesall.cpp src/editor/notesdb.cpp src/editor/noteshere.cpp src/editor/codenotes.cpp src/editor/notecards.cpp src/editor/cardschedule.cpp src/editor/notetasks.cpp src/editor/noterepeat.cpp src/editor/notetemplate.cpp src/editor/notelinks.cpp src/editor/notefolders.cpp src/editor/notemd.cpp src/editor/watch.cpp)
-    target_link_libraries(blit_bench PRIVATE blit_view blit_syntax blit_lsp)
+    add_executable(blit_bench bench/bench.cpp src/editor/git.cpp src/editor/conflictread.cpp src/editor/jj.cpp src/editor/notesindex.cpp src/editor/notesall.cpp src/editor/notesdb.cpp src/editor/noteshere.cpp src/editor/codenotes.cpp src/editor/notecards.cpp src/editor/cardschedule.cpp src/editor/notetasks.cpp src/editor/noterepeat.cpp src/editor/notetemplate.cpp src/editor/notelinks.cpp src/editor/notefolders.cpp src/editor/notemd.cpp src/editor/watch.cpp
+      src/editor/noteprops.cpp src/editor/notequery.cpp src/editor/notequeryrun.cpp src/editor/noteembed.cpp src/editor/notefiles.cpp src/editor/markdown.cpp src/editor/mathdraw.cpp src/editor/raster.cpp ${BLIT_DIAGRAM_LANGUAGES})
+    target_link_libraries(blit_bench PRIVATE blit_view blit_syntax blit_lsp blit_microtex)
     add_dependencies(blit_bench blit_fakelsp)
     target_compile_definitions(blit_bench PRIVATE BLIT_FAKE_LSP="$<TARGET_FILE:blit_fakelsp>")
 

@@ -334,6 +334,55 @@ static void test_linked() {
 // Two folders asked as one: each note named with its folder, the best of
 // each in turn, folder: for one of them; and what a note is shown of the
 // other, by what they may see.
+// What queries are answered from: the properties and tags of the notes found.
+static void test_records() {
+    const std::string was_dir = dir;
+    dir = top + "/props";
+    put("cs/Paxos.md", "---\ntags: [Paper]\nRating: 4\nauthors:\n  - Lamport\n  - \"[[Someone]]\"\n---\n# Paxos\n\n#Consensus\n");
+    put("cs/Raft.md", "---\ntags: [paper]\nrating: 3\n---\n");
+    put("Plain.md", "Nothing said, no rating\n");
+    NotesIndex ix(dir, cache, {});
+    settled(ix);
+    const auto with = [&](const std::function<std::string(NotesAll&)>& ask) {
+        std::atomic<bool> done{false};
+        std::string out = "no answer";
+        ix.look_up([&](NotesAll* all) { out = all ? ask(*all) : "no index", done = true; });
+        for (const u64 until = now_ns() + 20'000'000'000ull; !done && now_ns() < until;) ::usleep(1'000);
+        return done ? out : std::string("no answer");
+    };
+    const auto records = [&](const char* find, const std::vector<std::string>& props, bool tags) {
+        return with([&](NotesAll& all) {
+            std::string out;
+            std::vector<NoteRecord> found;
+            if (!all.records(notes_query(find), props, tags, 0, &found)) return std::string("not read");
+            for (const NoteRecord& r : found) {
+                out += (out.empty() ? "" : "; ") + r.path + (r.modified > 0 ? "" : " (when?)");
+                for (const NoteRecord::Prop& p : r.props) {
+                    out += " " + p.key + "=";
+                    for (const std::string& v : p.values) out += "<" + v + ">";
+                }
+                for (const NoteRecord::Tag& t : r.tags) out += " #" + t.key + (t.front ? "^" : "");
+            }
+            return out;
+        });
+    };
+    check("every note, by place", records("", {}, false), "Plain.md; cs/Paxos.md; cs/Raft.md");
+    check("those of a tag, with what is asked of them", records("tag:paper", {"rating", "authors"}, false), "cs/Paxos.md rating=<4> authors=<Lamport><[[Someone]]>; cs/Raft.md rating=<3>");
+    check("and their tags", records("path:Paxos", {}, true), "cs/Paxos.md #paper^ #consensus");
+    const auto uses = [](const std::vector<NotePropUse>& all) {
+        std::string out;
+        for (const NotePropUse& u : all) out += (out.empty() ? "" : ", ") + u.name + " " + std::to_string(u.notes);
+        return out;
+    };
+    check("which there are", with([&](NotesAll& all) { return uses(all.props(0)); }), "authors 1, Rating 2, tags 2");
+    check("what one is", with([&](NotesAll& all) { return uses(all.prop_values("tags", 0, 9)); }), "Paper 2");
+    put("cs/Raft.md", "---\ntags: [paper]\n---\n");
+    ix.saved(dir + "/cs/Raft.md");
+    settled(ix);
+    check("one taken out", records("tag:paper", {"rating"}, false), "cs/Paxos.md rating=<4>; cs/Raft.md");
+    dir = was_dir;
+}
+
 static void test_folders() {
     const std::string was_dir = dir;
     dir = top + "/home";
@@ -489,6 +538,7 @@ int main() {
     test_found();
     test_changes();
     test_linked();
+    test_records();
     test_folders();
     test_watched();
     test_lost();

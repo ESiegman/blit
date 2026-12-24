@@ -512,6 +512,9 @@ target_sources(blit PRIVATE
   notesdb.cpp
   notesindex.cpp
   noteplan.cpp
+  noteprops.cpp
+  notequery.cpp
+  notequeryrun.cpp
   noterefile.cpp
   noterepeat.cpp
   notetasks.cpp

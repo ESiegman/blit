@@ -35,7 +35,7 @@ constexpr char kOpen = '\x01', kClose = '\x02';  // round what is found, in what
 
 // What is kept, and how it is read from a note: the index's file is named
 // with this, so a change of either is a new number, and a new index.
-constexpr int kVersion = 5;
+constexpr int kVersion = 6;
 
 StateSchema schema() {
     StateSchema s;
@@ -48,8 +48,11 @@ StateSchema schema() {
                             "CREATE TABLE requirements(note INTEGER, n INTEGER, line INTEGER, id TEXT NOT NULL, text TEXT NOT NULL, PRIMARY KEY(note, n)) WITHOUT ROWID;"
                             "CREATE TABLE links(note INTEGER, n INTEGER, line INTEGER, wiki INTEGER, embed INTEGER, target TEXT NOT NULL, heading TEXT NOT NULL, text TEXT NOT NULL,"
                             " PRIMARY KEY(note, n)) WITHOUT ROWID;"
-                            "CREATE TABLE tags(note INTEGER, n INTEGER, line INTEGER, col INTEGER, name TEXT NOT NULL, key TEXT NOT NULL, PRIMARY KEY(note, n)) WITHOUT ROWID;"
+                            "CREATE TABLE tags(note INTEGER, n INTEGER, line INTEGER, col INTEGER, name TEXT NOT NULL, key TEXT NOT NULL, front INTEGER, PRIMARY KEY(note, n)) WITHOUT ROWID;"
                             "CREATE INDEX tags_key ON tags(key);"
+                            // (A row a value; one with none has one row, with no text.)
+                            "CREATE TABLE props(note INTEGER, n INTEGER, name TEXT NOT NULL, key TEXT NOT NULL, value TEXT NOT NULL, PRIMARY KEY(note, n)) WITHOUT ROWID;"
+                            "CREATE INDEX props_key ON props(key);"
                             "CREATE TABLE tasks(note INTEGER, n INTEGER, line INTEGER, mark INTEGER, indent INTEGER, done INTEGER, due TEXT NOT NULL, text TEXT NOT NULL,"
                             " repeat TEXT NOT NULL, last TEXT NOT NULL, id TEXT NOT NULL, needs TEXT NOT NULL, effort INTEGER, streak INTEGER, at TEXT NOT NULL,"
                             " PRIMARY KEY(note, n)) WITHOUT ROWID;"
@@ -198,6 +201,7 @@ NotesQuery notes_query(std::string_view typed) {
         }
         // (With no letter or digit, there is nothing of it in the index.)
         if (std::ranges::none_of(one, [](char c) { return std::isalnum(static_cast<unsigned char>(c)) || (c & 0x80); })) continue;
+        q.said.push_back(low);
         q.words += (q.words.empty() ? "\"" : " \"") + one + "\"";
         if (last) q.words += "*";
     }
@@ -369,7 +373,7 @@ bool NotesDb::update(const std::vector<File>& files, Known& have, Look* look) {
     }
     // (Each table's rows of a note, before the note itself.)
     const auto forget = [&](const std::vector<StateRow>& paths) {
-        for (const char* t : {"aliases", "codes", "requirements", "links", "tags", "tasks", "cards"})
+        for (const char* t : {"aliases", "codes", "requirements", "links", "tags", "props", "tasks", "cards"})
             if (!db_->exec_each("DELETE FROM " + std::string(t) + " WHERE note = (SELECT id FROM notes WHERE path = ?)", paths, &look->why)) return false;
         return db_->exec_each("DELETE FROM words WHERE rowid = (SELECT id FROM notes WHERE path = ?)", paths, &look->why) &&
                db_->exec_each("DELETE FROM notes WHERE path = ?", paths, &look->why);
@@ -408,7 +412,7 @@ bool NotesDb::update(const std::vector<File>& files, Known& have, Look* look) {
         }
         const bool ok = db_->transaction(
             [&] {
-                std::vector<StateRow> paths, notes, words, aliases, codes, requirements, links, tags, tasks, cards;
+                std::vector<StateRow> paths, notes, words, aliases, codes, requirements, links, tags, props, tasks, cards;
                 for (const One& o : some) paths.push_back({o.file->path});
                 if (!forget(paths)) return false;
                 const std::optional<StateValue> last = db_->one("SELECT coalesce(max(id), 0) FROM notes");
@@ -428,7 +432,12 @@ bool NotesDb::update(const std::vector<File>& files, Known& have, Look* look) {
                     for (i64 n = 0; const NoteLink& l : o.note.links) links.push_back({id, n++, i64{l.line}, int{l.wiki}, int{l.embed}, l.target, l.heading, l.text});
                     for (i64 n = 0; const NoteTag& t : o.note.tags) {
                         const size_t nl = t.from ? o.body.rfind('\n', t.from - 1) : std::string::npos;
-                        tags.push_back({id, n++, i64{t.line}, static_cast<i64>(t.from - (nl == std::string::npos ? 0 : nl + 1)), t.name, str_lower(t.name)});
+                        tags.push_back({id, n++, i64{t.line}, static_cast<i64>(t.from - (nl == std::string::npos ? 0 : nl + 1)), t.name, str_lower(t.name), int{t.front}});
+                    }
+                    for (i64 n = 0; const NoteProp& p : o.note.front.props) {
+                        const std::string key = str_lower(p.name);
+                        if (p.values.empty()) props.push_back({id, n++, p.name, key, std::string()});
+                        for (const std::string& v : p.values) props.push_back({id, n++, p.name, key, v});
                     }
                     for (i64 n = 0; const NoteTask& t : o.note.tasks) tasks.push_back({id, n++, i64{t.line}, i64{t.mark}, i64{t.indent}, int{t.done}, t.due, t.text, t.repeat, t.last, t.id, joined(t.needs), i64{t.effort}, i64{t.streak}, t.at});
                     for (i64 n = 0; const NoteCard& c : note_cards(o.body, o.note)) cards.push_back({id, n++, i64{c.line}, i64{c.id_from}, i64{c.id_to}, c.id, c.heading, c.question, c.answer});
@@ -440,7 +449,8 @@ bool NotesDb::update(const std::vector<File>& files, Known& have, Look* look) {
                        db_->exec_each("INSERT INTO codes VALUES(?, ?, ?)", codes, &look->why) &&
                        db_->exec_each("INSERT INTO requirements VALUES(?, ?, ?, ?, ?)", requirements, &look->why) &&
                        db_->exec_each("INSERT INTO links VALUES(?, ?, ?, ?, ?, ?, ?, ?)", links, &look->why) &&
-                       db_->exec_each("INSERT INTO tags VALUES(?, ?, ?, ?, ?, ?)", tags, &look->why) &&
+                       db_->exec_each("INSERT INTO tags VALUES(?, ?, ?, ?, ?, ?, ?)", tags, &look->why) &&
+                       db_->exec_each("INSERT INTO props VALUES(?, ?, ?, ?, ?)", props, &look->why) &&
                        db_->exec_each("INSERT INTO tasks VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)", tasks, &look->why) &&
                        db_->exec_each("INSERT INTO cards VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?)", cards, &look->why);
             },
@@ -455,29 +465,34 @@ bool NotesDb::update(const std::vector<File>& files, Known& have, Look* look) {
 
 // ---------------------------------------------------------------- asked
 
-bool NotesDb::find(const NotesQuery& q, size_t most_notes, std::vector<NoteHit>* hits) {
-    hits->clear();
-    std::string where;
+namespace {
+
+std::string tag_is(bool starts) { return starts ? "substr(t.key, 1, length(?)) = ?" : "(t.key = ? OR substr(t.key, 1, length(?) + 1) = ? || '/')"; }
+void tag_args(std::vector<StateValue>& to, const std::string& t, bool starts) {
+    for (int k = 0; k < (starts ? 2 : 3); ++k) to.emplace_back(t);
+}
+
+// What a query asks as SQL, of notes n (and words, where it has any).
+struct Where {
+    std::string sql;  // " WHERE ...", "" all
     std::vector<StateValue> args;
-    std::string tag;       // (the last one asked for: a note found by no words is shown at it)
+    std::string tag;  // the last one asked for
     bool tag_starts = false;
+};
+Where where_of(StateDb& db, const NotesQuery& q) {
+    Where out;
+    auto& [where, args, tag, tag_starts] = out;
     if (!q.words.empty()) {
         where = " AND words MATCH ?";
         args.emplace_back(q.words);
     }
-    const auto tag_is = [](bool starts) {
-        return starts ? std::string("substr(t.key, 1, length(?)) = ?") : std::string("(t.key = ? OR substr(t.key, 1, length(?) + 1) = ? || '/')");
-    };
-    const auto tag_args = [](std::vector<StateValue>& to, const std::string& t, bool starts) {
-        for (int k = 0; k < (starts ? 2 : 3); ++k) to.emplace_back(t);
-    };
     for (size_t k = 0; k < q.tags.size(); ++k) {
         tag = q.tags[k];
         tag_starts = false;
         if (q.typing_tag && k + 1 == q.tags.size()) {
             std::vector<StateValue> a;
             tag_args(a, tag, false);
-            tag_starts = !db_->one("SELECT 1 FROM tags t WHERE " + tag_is(false) + " LIMIT 1", a);
+            tag_starts = !db.one("SELECT 1 FROM tags t WHERE " + tag_is(false) + " LIMIT 1", a);
         }
         where += " AND n.id IN (SELECT t.note FROM tags t WHERE " + tag_is(tag_starts) + ")";
         tag_args(args, tag, tag_starts);
@@ -487,6 +502,14 @@ bool NotesDb::find(const NotesQuery& q, size_t most_notes, std::vector<NoteHit>*
         args.emplace_back(p);
     }
     if (!where.empty()) where = " WHERE" + where.substr(4);
+    return out;
+}
+
+}  // namespace
+
+bool NotesDb::find(const NotesQuery& q, size_t most_notes, std::vector<NoteHit>* hits) {
+    hits->clear();
+    auto [where, args, tag, tag_starts] = where_of(*db_, q);  // (a note found by no words is shown at the last tag asked for)
     args.emplace_back(static_cast<i64>(most_notes));
     if (!q.words.empty()) {
         // (Each folder's best beside the others' best: how well two indexes say
@@ -528,6 +551,59 @@ bool NotesDb::find(const NotesQuery& q, size_t most_notes, std::vector<NoteHit>*
         if (!ok) return false;
     }
     return true;
+}
+
+NoteRecord note_record(const std::string& path, const Note& note) {
+    NoteRecord r;
+    r.path = path;
+    for (const NoteTag& t : note.tags) r.tags.push_back({str_lower(t.name), t.line, t.front});
+    for (const NoteProp& p : note.front.props) r.props.push_back({str_lower(p.name), p.values});
+    return r;
+}
+
+bool NotesDb::records(const NotesQuery& q, const std::vector<std::string>& props, bool tags, std::vector<NoteRecord>* out) {
+    out->clear();
+    const Where w = where_of(*db_, q);
+    std::unordered_map<i64, size_t> of;
+    if (!db_->query("SELECT n.id, n.path, n.modified FROM " + std::string(q.words.empty() ? "notes n" : "words JOIN notes n ON n.id = words.rowid") + w.sql + " ORDER BY n.path", w.args, [&](const StateRow& r) {
+            of[r[0].integer()] = out->size();
+            out->push_back({key_ + r[1].text(), r[2].integer(), {}, {}});
+            return true;
+        }))
+        return false;
+    for (const std::string& p : props) {
+        const bool ok = db_->query("SELECT note, value FROM props WHERE key = ? ORDER BY note, n", {p}, [&](const StateRow& r) {
+            const auto it = of.find(r[0].integer());
+            if (it == of.end()) return true;
+            std::vector<NoteRecord::Prop>& has = (*out)[it->second].props;
+            if (has.empty() || has.back().key != p) has.push_back({p, {}});
+            if (std::string v = r[1].text(); !v.empty()) has.back().values.push_back(std::move(v));
+            return true;
+        });
+        if (!ok) return false;
+    }
+    return !tags || db_->query("SELECT note, key, line, front FROM tags ORDER BY note, n", {}, [&](const StateRow& r) {
+        if (const auto it = of.find(r[0].integer()); it != of.end()) (*out)[it->second].tags.push_back({r[1].text(), static_cast<u32>(r[2].integer()), r[3].integer() != 0});
+        return true;
+    });
+}
+
+std::vector<NotePropUse> NotesDb::props() {
+    std::vector<NotePropUse> out;
+    db_->query("SELECT min(name), count(DISTINCT note) FROM props GROUP BY key ORDER BY key", {}, [&](const StateRow& r) {
+        out.push_back({r[0].text(), static_cast<u32>(r[1].integer())});
+        return true;
+    });
+    return out;
+}
+
+std::vector<NotePropUse> NotesDb::prop_values(const std::string& prop, size_t most) {
+    std::vector<NotePropUse> out;
+    db_->query("SELECT value, count(DISTINCT note) AS n FROM props WHERE key = ? AND value <> '' GROUP BY value ORDER BY n DESC, value LIMIT ?", {prop, static_cast<i64>(most)}, [&](const StateRow& r) {
+        out.push_back({r[0].text(), static_cast<u32>(r[1].integer())});
+        return true;
+    });
+    return out;
 }
 
 u32 NotesDb::count() {

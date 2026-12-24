@@ -68,6 +68,54 @@ std::vector<NoteTagUse> NotesAll::tags() {
     return out;
 }
 
+bool NotesAll::records(const NotesQuery& q, const std::vector<std::string>& props, bool tags, size_t from, std::vector<NoteRecord>* out) {
+    out->clear();
+    for (const One& o : of_) {
+        const std::string name = str_lower(folders_.all()[o.folder].name);
+        if (!folders_.sees(from, o.folder) || !std::ranges::all_of(q.folders, [&](const std::string& f) { return name.contains(f); })) continue;
+        std::vector<NoteRecord> found;
+        if (!o.db->records(q, props, tags, &found)) return false;
+        add(out, std::move(found));
+    }
+    return true;
+}
+
+namespace {
+
+// Several folders' uses added up: by name in small letters.
+std::map<std::string, NotePropUse> added(const std::vector<std::vector<NotePropUse>>& all) {
+    std::map<std::string, NotePropUse> by;
+    for (const std::vector<NotePropUse>& some : all)
+        for (const NotePropUse& p : some) {
+            NotePropUse& u = by[str_lower(p.name)];
+            if (u.name.empty()) u.name = p.name;
+            u.notes += p.notes;
+        }
+    return by;
+}
+
+}  // namespace
+
+std::vector<NotePropUse> NotesAll::props(size_t from) {
+    std::vector<std::vector<NotePropUse>> all;
+    for (const One& o : of_)
+        if (folders_.sees(from, o.folder)) all.push_back(o.db->props());
+    std::vector<NotePropUse> out;
+    for (auto& [key, u] : added(all)) out.push_back(std::move(u));
+    return out;
+}
+
+std::vector<NotePropUse> NotesAll::prop_values(const std::string& prop, size_t from, size_t most) {
+    std::vector<std::vector<NotePropUse>> all;
+    for (const One& o : of_)
+        if (folders_.sees(from, o.folder)) all.push_back(o.db->prop_values(prop, most));
+    std::vector<NotePropUse> out;
+    for (auto& [key, u] : added(all)) out.push_back(std::move(u));
+    std::ranges::stable_sort(out, std::ranges::greater{}, &NotePropUse::notes);
+    if (out.size() > most) out.resize(most);
+    return out;
+}
+
 std::vector<NoteTaskIn> NotesAll::tasks(bool open_only) {
     std::vector<NoteTaskIn> out;
     for (const One& o : of_) add(&out, o.db->tasks(open_only));

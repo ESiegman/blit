@@ -386,13 +386,13 @@ struct Writer {
         }
     }
 
-    // The result block that starts on a line, shown in a frame: the line
+    // The result block, or the query, that starts on a line, shown in a frame: the line
     // after it (0: none does). `under`: right under other text.
     size_t result(std::string_view text, const Note& note, size_t line, bool mine, std::string_view whole, const Inside& in, bool under, Body* body) {
         if (!at.result) return 0;
-        const auto c = std::ranges::find_if(note.cells, [&](const NoteCell& k) { return k.line == line && k.lang == "result"; });
+        const auto c = std::ranges::find_if(note.cells, [&](const NoteCell& k) { return k.line == line && (k.lang == "result" || k.lang == "query"); });
         if (c == note.cells.end()) return 0;
-        const std::string block = note_cell_code(text, *c);
+        const std::string block = (c->lang == "query" ? kNoteQueryFence : "") + note_cell_code(text, *c);
         const std::string md = at.result(block, mine ? static_cast<i64>(line) : -1);
         if (md.empty()) return 0;
         if (std::ranges::find(out.results, block) == out.results.end()) out.results.push_back(block);
@@ -602,6 +602,7 @@ NoteShown note_shown(std::string_view text, const std::string& in, const NoteLoo
 }
 
 std::string note_file_address(std::string_view path) { return address(path); }
+std::string note_file_unaddress(std::string_view address) { return unaddress(address); }
 
 bool note_shown_link(std::string_view url, NoteLink* out, bool* place) {
     if (!url.starts_with("note:")) return false;

@@ -25,6 +25,7 @@ namespace blit {
 
 class LineLook;
 class MarkdownFeature;
+class NotePropsFeature;
 class NotesFeature;
 class Wrap;
 struct FrameDesc;
@@ -32,7 +33,7 @@ struct TextView;
 
 class NoteLiveFeature {
 public:
-    NoteLiveFeature(MarkdownFeature& preview, NotesFeature& notes, BufferAccess& docs, FrameAccess& frame, Status& status, Workspace& workspace);
+    NoteLiveFeature(MarkdownFeature& preview, NotesFeature& notes, NotePropsFeature& props, BufferAccess& docs, FrameAccess& frame, Status& status, Workspace& workspace);
     ~NoteLiveFeature();
     NoteLiveFeature(const NoteLiveFeature&) = delete;
     NoteLiveFeature& operator=(const NoteLiveFeature&) = delete;
@@ -70,7 +71,8 @@ public:
     // side of a character is meant). False: likewise.
     bool point(u64 split, const Wrap& w, u64 row, double x, bool between, u64* line, u32* col) const;
     // A click on a task's box ticks it, or takes the tick away; one on a
-    // live result's Freeze does that.
+    // live result's Freeze does that, one on a query's row opens its note;
+    // one on a property's name opens it as a field, one on its box turns it.
     bool click(u64 split, const Wrap& w, u64 row, double x);
 
     // The keys as text is typed: Tab, Shift+Tab and Enter in a list or a
@@ -92,6 +94,7 @@ private:
 
     MarkdownFeature& preview_;
     NotesFeature& notes_;
+    NotePropsFeature& props_;
     BufferAccess& docs_;
     FrameAccess& frame_;
     Status& status_;
