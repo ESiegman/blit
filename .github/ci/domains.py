@@ -150,7 +150,7 @@ DOMAINS = {
     "ir": """ir lineplaces ircompilers irllvm irmlir irgimple irrtl irclangast irgcctree syntaxtree irgraph loopreport appir appirgraph
         irpasses irpassesllvm irpassesmlir irpassesgcc apppasses
         cxxexpand cxxexpandclang cxxexpandgcc cxxshape conceptfail appexpand appconcept""",
-    "gpu": """gpukit gpusample gpuwaves hipify isa asm asmtab compute memchart triton slurm appgpu
+    "gpu": """gpucode gpuamd gpumetal gpunvidia gpuspirv gpukit gpusample gpuwaves hipify isa asm asmtab compute memchart triton slurm appgpu
         appgpukit appisa appasm appmca appmachine appslurm appvalidusage""",
     "perf": """profnames coz pgo profread topdown tfevents rapl omniprobe benchres slowbuild cmdbench cmdbenchrun appcmdbench appcoz apppgo
         appprofile apptrace appsystrace appomniprobe appbenchres appslowbuild""",
