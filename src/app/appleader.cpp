@@ -538,6 +538,8 @@ std::vector<Leaf> leader_tree() {
     cmd("cqb", "save the baseline", "Save the architecture's baseline");
     cmd("cqx", "cut the cycles", "Show what to cut to break the cycles");
     cmd("cqp", "what modules show", "Show what each module shows to the others");
+    cmd("cqf", "refactors' steps", "Show the refactors");
+    cmd("cqn", "plan a refactor\xE2\x80\xA6", "Plan a refactor\xE2\x80\xA6");
     cmd("cqh", "hotspot map", "Show the hotspot map");
     cmd("cqd", "check docs' references", "Check the docs' code references");
     cmd("cqg", "go to decision", "Go to the decision record named here");

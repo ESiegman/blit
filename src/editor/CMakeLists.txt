@@ -566,7 +566,9 @@ target_sources(blit PRIVATE
   queuesim.cpp
   queuetrace.cpp
   queuewaves.cpp
+  refactorcount.cpp
   refactorplan.cpp
+  refactorsteps.cpp
   rapl.cpp
   raster.cpp
   rawdisasm.cpp
