@@ -640,6 +640,7 @@ std::vector<Leaf> leader_tree() {
     cmd("ys", "strip nb outputs in git", "Strip notebook outputs in commits");
     cmd("yc", "console", "Open the Python console");
     cmd("yv", "console variables", "Show the Python console's variables");
+    cmd("yo", "plot in browser", "Open the plot in the browser");
     cmd("yi", "interpreter\xE2\x80\xA6", "Choose the project's Python\xE2\x80\xA6");
     cmd("yr", "find Python again", "Find the project's Python again");
     cmd("yC", "cython annotate", "Annotate the Cython file (cython -a)");

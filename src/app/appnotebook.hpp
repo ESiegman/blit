@@ -92,6 +92,7 @@ public:
 
 private:
     void complete_answer(Doc& d, const std::string& json);
+    void outputs_page(const Doc& d, size_t cell, std::shared_ptr<const std::string> outputs);
     bool matlab_here(const Doc& d);  // a MATLAB script with %% sections (run in MATLAB, as a notebook's cells)
     bool matlab_begin(Doc& d);
     void matlab_said(u64 doc, u64 key, const MatlabSaid& e);

@@ -601,6 +601,7 @@ target_sources(blit PRIVATE
   wavetile.cpp
   waveview.cpp
   wavevirtual.cpp
+  webplots.cpp
   wokwi.cpp
   workset.cpp
   wrap.cpp
