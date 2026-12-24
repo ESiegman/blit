@@ -256,6 +256,7 @@ void HostLogicFeature::end() {
     const std::shared_ptr<Ui> u = std::exchange(ui_, nullptr);
     u->stop.request_stop();
     if (u->alive) terms_.term_stop(u->term, true);
+    if (u->term) left_ = u->term;
     u->broker.reset();
     devices_.devices().forget(kName);
 }
@@ -406,7 +407,8 @@ void HostLogicFeature::start() {
     for (const std::string& a : u.config.args) cmd += " " + sh_word(a);
     const u64 old = u.term;
     u.term = terms_.term_docked(u.root, cmd, u.config.name);
-    if (old) docs_.close_tab(old);
+    for (const u64 t : {old, std::exchange(left_, 0)})
+        if (t && docs_.find_doc(t)) docs_.close_tab(t);
     u.alive = u.term != 0;
     u.ended.clear();
     terms_.term_ended(u.term, [this, w = std::weak_ptr<Ui>(ui_), term = u.term](int status) {

@@ -80,6 +80,7 @@ private:
     DebugAccess& debug_;
     std::shared_ptr<Ui> ui_;
     u64 tab_ = 0;
+    u64 left_ = 0;  // the terminal of the run before, closed as the next one starts
     int working_ = 0;  // (a setup's jobs, a list being made)
 };
 

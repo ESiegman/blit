@@ -213,6 +213,7 @@ def test_replayed_with_no_board(t):
         t.check("from the recording", bool(re.match(r"thermostat: the logic here, its hardware answered from a recording of [\d-]+ [\d:]+ \(board\.serial, 115200 8N1\)$", now[0])), True)
         t.check("the same calls and answers", made(now), first)
         t.check("in its order", [l.split(". The")[0] for l in now if "in the recording's order" in l], ["21 calls answered in the recording's order, 0 out of it, 0 of it left"])
+        t.check("the terminal before it closed", re.findall(r"(?:calls: )?thermostat(?=@)", " ".join(b("frame;layoutdump"))), ["calls: thermostat", "thermostat"])
         change(b, p + "/app/control.c", "GAIN 4", "GAIN 8")
         now = calls(b, ":over")
         t.check("a change of the logic, seen with no board", [l for l in now if l.startswith("The first")],
