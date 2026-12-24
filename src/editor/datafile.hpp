@@ -6,11 +6,12 @@
 // Parquet, Feather and Arrow through DuckDB's command line (Python with
 // pyarrow, polars or pandas where duckdb is not there), spreadsheets
 // through Python's openpyxl (DuckDB's own excel extension where that is
-// already installed), and HDF5 through a one-shot h5py helper (libhdf5 is
-// not linked). Each engine runs where the file is: here, or on its
+// already installed), and MATLAB 7.3's MAT-files (HDF5) through a one-shot
+// h5py helper (libhdf5 is not linked). Files of arrays in groups (HDF5,
+// netCDF, Zarr) are only named here: arraystore.hpp reads them. Each engine runs where the file is: here, or on its
 // machine through blit's agent; only the rows asked for cross.
 //
-// A file of several tables (a .npz's arrays, an HDF5 file's datasets, a
+// A file of several tables (a .npz's arrays, a MAT-file's variables, a
 // workbook's sheets) is first a listing, a row each, and then the one
 // chosen. An array of more than two dimensions is shown a slice at a time
 // (its last two axes), the slices stepped through by their index.
@@ -80,9 +81,12 @@ enum class DataKind : u8 {
     kNpz,       // .npz
     kColumnar,  // .parquet, .feather, .arrow, .ipc
     kSheet,     // .xlsx, .xlsm
-    kHdf5,      // .h5, .hdf5, .he5, .nc4
+    kArrays,    // .h5, .hdf5, .he5, .nc, .nc4, .zarr (a folder, or zipped): arrays in groups (arraystore.hpp), read a part at a time
+    kMat73,     // a .mat of MATLAB 7.3 (HDF5, known by its first bytes)
 };
 DataKind data_kind(std::string_view path);
+bool is_array_folder(const std::string& path);   // a folder here that is a file of arrays (Zarr's: by its name, or by what is in it)
+bool array_name_only(const std::string& path);   // a file here named as one of arrays (.nc) that is text instead (G-code's name too)
 bool is_data_table_path(std::string_view path);  // any of those but .npy (which may be a picture: data_kind)
 
 // The helper's Python (run as `python -I -c`), for the tests' sight.
@@ -102,11 +106,11 @@ struct EngineRead {
 // path on that machine): its listing, or its one table (up to `most` rows).
 // `python` is the Python to ask (the project's, or "python3").
 bool engine_read(DataKind kind, const std::string& host, const std::string& there, const std::string& python, u64 most, std::stop_token stop, EngineRead* out, std::string* why);
-// A member of a listing (an HDF5 dataset, a sheet), up to `most` rows; an
+// A member of a listing (a MAT-file's variable, a sheet), up to `most` rows; an
 // array's slice `page` of its leading axes (*pages: how many).
 bool engine_member(DataKind kind, const std::string& host, const std::string& there, const std::string& python, const std::string& member, u64 page, u64 most, std::stop_token stop,
                    EngineRead* out, u64* pages, std::string* why);
-// An HDF5 dataset written as a .npy at `out_there` on its machine (to be
+// A MAT-file's variable written as a .npy at `out_there` on its machine (to be
 // shown as a picture): its slice `page` of the axes before its last two or
 // three. `out_there` "@tmp/NAME": NAME in a new folder of its own that the
 // machine's Python makes. *made, if given: where it was written.
@@ -118,5 +122,11 @@ bool engine_member_npy(const std::string& host, const std::string& there, const 
 // or was stopped. *code its exit status.
 [[nodiscard]] bool engine_capture(const std::string& host, std::vector<std::string> argv, const std::string& input, u32 timeout_ms, std::stop_token stop, std::string* out, std::string* err,
                     int* code, std::string* why);
+
+// The same for a script of Python: false, and why, naming the module it said
+// was missing ("blit-missing NAME" in its errors, exit 3) or what it said
+// itself ("blit-why ..."); `what`: the files it is for ("HDF5 files").
+[[nodiscard]] bool engine_python(const std::string& host, const std::string& python, const char* script, std::vector<std::string> args, std::stop_token stop, std::string* out,
+                   std::string* why, const std::string& what);
 
 }  // namespace blit

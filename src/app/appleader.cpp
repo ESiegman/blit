@@ -671,6 +671,8 @@ std::vector<Leaf> leader_tree() {
     cmd("nW", "where file came from", "Where did this file come from?");
     cmd("nP", "plot array at cursor", "Plot the array at the cursor");
     cmd("nE", "choose kernel\xE2\x80\xA6", "Choose the notebook's kernel\xE2\x80\xA6");
+    cmd("nz", "folder of arrays (Zarr)\xE2\x80\xA6", "Open a folder of arrays (Zarr)\xE2\x80\xA6");
+    cmd("nZ", "array's chunks, compression", "Show the array's chunks and compression");
     cmd("nt", "TensorBoard logs\xE2\x80\xA6", "Open TensorBoard's logs\xE2\x80\xA6");
 
     group("d", "debug");

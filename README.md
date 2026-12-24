@@ -81,7 +81,7 @@ the start screen, locally or on another machine.
 | [**Debugging and profiling**](docs/debug-and-profile.md) | Breakpoints of every kind, watches, disassembly and memory; recordings to run backwards and ask where a value came from (rr); flame graphs from perf or xctrace; causal profiles with Coz; energy from RAPL; parameter sweeps. |
 | [**Notes**](docs/notes.md) | A folder of Markdown notes in a window of their own, searched as you type by words, tags and folders, with a line captured from code in two keys. |
 | [**Binaries**](docs/binaries.md) | ELF and Mach-O programs, libraries and object files, archives and firmware images in one inspector: sections coloured by how random they are, bytes with C structs laid over them, symbols with the library or object each is from, sizes by region, section, source file, symbol or template with what changed since another build, instructions, the types, variables and line tables of the debug information, two builds compared, what breaks a library's ABI since a commit, the filesystems and archives inside opened down to their files, checksums worked out and checked, and a parts list as SPDX or CycloneDX. |
-| [**Files that aren't code**](docs/files.md) | Markdown with Mermaid, citations and export to PDF, LaTeX and Typst, PDFs, pictures, tables from CSV, SQLite, Parquet, HDF5 and MAT-files, and SQL run on SQLite and PostgreSQL. |
+| [**Files that aren't code**](docs/files.md) | Markdown with Mermaid, citations and export to PDF, LaTeX and Typst, PDFs, pictures, tables from CSV, SQLite, Parquet, NetCDF, HDF5, Zarr and MAT-files, and SQL run on SQLite and PostgreSQL. |
 
 ### C and C++
 
