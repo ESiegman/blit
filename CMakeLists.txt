@@ -745,6 +745,10 @@ if(BLIT_DEV)
   add_executable(blit_misra_test tests/misra_test.cpp src/editor/misra.cpp)
   target_link_libraries(blit_misra_test PRIVATE blit_core)
   add_test(NAME misra COMMAND blit_misra_test)
+  # Rule checks: semgrep's, ast-grep's, clang-tidy's and cppcheck's own reports read, CERT's rules, waivers (tests/rulecheck_test.cpp).
+  add_executable(blit_rulecheck_test tests/rulecheck_test.cpp src/editor/rulecheck.cpp src/editor/rulewaive.cpp src/editor/certrules.cpp)
+  target_link_libraries(blit_rulecheck_test PRIVATE blit_core)
+  add_test(NAME rulecheck_read COMMAND blit_rulecheck_test ${CMAKE_SOURCE_DIR}/tests/rulecheck)
   # TrustZone's images: the SAU from a CMSIS partition header, the page (tests/trustzone_test.cpp).
   add_executable(blit_trustzone_test tests/trustzone_test.cpp src/editor/trustzone.cpp)
   target_link_libraries(blit_trustzone_test PRIVATE blit_core)
@@ -1476,6 +1480,8 @@ if(BLIT_DEV)
     blit_drive_test(firmware)
     # Board and bench tools beside the firmware: an ESP32's partition table and NVS, through stand-ins.
     blit_drive_test(bench)
+    # Code checked against the project's own rules and CERT's, through stand-ins for semgrep, ast-grep, clang-tidy and cppcheck; findings waived.
+    blit_drive_test(rulecheck)
     # Oscilloscopes' traces as waves, and supply rails set, run and logged, on simulated instruments.
     blit_drive_test(instruments)
     # The project's Python: found for each project and subproject, and what takes it.

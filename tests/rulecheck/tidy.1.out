@@ -1,0 +1,30 @@
+../src/parse.c:6:12: warning: 'atoi' used to convert a string to an integer value, but function will not report conversion errors; consider using 'strtol' instead [cert-err34-c]
+    6 |     return atoi(text) * 2;
+      |            ^
+../src/parse.c:15:9: warning: Call to function 'strcpy' is insecure as it does not provide bounding of the memory buffer. Replace unbounded copy functions with analogous functions that support length arguments such as 'strlcpy'. CWE-119 [clang-analyzer-security.insecureAPI.strcpy]
+   15 |         strcpy(copy, line);
+      |         ^~~~~~
+../src/parse.c:15:9: note: Call to function 'strcpy' is insecure as it does not provide bounding of the memory buffer. Replace unbounded copy functions with analogous functions that support length arguments such as 'strlcpy'. CWE-119
+   15 |         strcpy(copy, line);
+      |         ^~~~~~
+../src/parse.c:19:5: warning: Out of bound access to memory after the end of 'line' [clang-analyzer-security.ArrayBound]
+   19 |     line[64] = 0;
+      |     ^~~~~~~~
+../src/parse.c:12:10: note: 'f' is non-null
+   12 |     if (!f) return -1;
+      |          ^
+../src/parse.c:12:5: note: Taking false branch
+   12 |     if (!f) return -1;
+      |     ^
+../src/parse.c:14:5: note: Loop condition is false. Execution continues on line 18
+   14 |     while (fgets(line, sizeof line, f)) {
+      |     ^
+../src/parse.c:19:5: note: Access of 'line' at index 64, while it holds only 64 'char' elements
+   19 |     line[64] = 0;
+      |     ^~~~~~~~
+../src/parse.c:19:5: warning: array index 64 is past the end of the array (that has type 'char[64]') [clang-diagnostic-array-bounds]
+   19 |     line[64] = 0;
+      |     ^    ~~
+../src/parse.c:10:5: note: array 'line' declared here
+   10 |     char line[64];
+      |     ^

@@ -59,6 +59,7 @@
 #include "appusbdesc.hpp"
 #include "apphdlpkg.hpp"
 #include "appmisra.hpp"
+#include "apprulecheck.hpp"
 #include "apppyasync.hpp"
 #include "apptodos.hpp"
 #include "appcompdefs.hpp"
@@ -2320,6 +2321,7 @@ struct App::Features {
     TodosFeature todos{core, core, core, core};
     PyAsyncFeature pyasync{core, core, core, core};
     MisraFeature misra{core, core, core, core};
+    RuleCheckFeature rule_checks{core, core, core, core, core, core, core};
     HdlPkgFeature hdl_pkg{core, core, core, core};
     UsbDescFeature usb_desc{core, core, core};
     SecretsFeature secrets{core, core, core, core};
@@ -2535,6 +2537,7 @@ CompDefsFeature& App::compiler_defs() { return features().compiler_defs; }
 TodosFeature& App::todos() { return features().todos; }
 PyAsyncFeature& App::pyasync() { return features().pyasync; }
 MisraFeature& App::misra() { return features().misra; }
+RuleCheckFeature& App::rule_checks() { return features().rule_checks; }
 HdlPkgFeature& App::hdl_pkg() { return features().hdl_pkg; }
 UsbDescFeature& App::usb_desc() { return features().usb_desc; }
 SecretsFeature& App::secrets() { return features().secrets; }
@@ -2695,6 +2698,7 @@ std::vector<const char*> App::features_busy() const {
     if (!features_) return out;
     if (features_->kicad.busy() || features_->kicad_probe.busy()) out.push_back("kicad");
     if (features_->devicetree.busy()) out.push_back("devicetree");
+    if (features_->rule_checks.busy()) out.push_back("rule checks");
     if (features_->compiler_defs.busy()) out.push_back("compiler definitions");
     if (features_->mutation.busy()) out.push_back("mutation results");
     return out;
