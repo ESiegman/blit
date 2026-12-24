@@ -58,6 +58,8 @@ public:
     // "Repeat the last command": keep says kNever for one that is, or may
     // have in it, a secret (a token, a key, a URL with one).
     virtual void ask(const std::string& prompt, const std::string& typed, std::function<void(const std::string&)> answered, AskKeep keep = AskKeep::kKeep) = 0;
+    // A secret typed by the user: hidden as it is typed, never kept with what is asked.
+    virtual void ask_hidden(const std::string& prompt, std::function<void(const std::string&)> answered) = 0;
     virtual void ask_file(const std::string& prompt, const std::string& start, std::function<void(const std::string&)> picked) = 0;
     virtual void ask_folder(const std::string& prompt, const std::string& start, std::function<void(const std::string&)> picked) = 0;
 
