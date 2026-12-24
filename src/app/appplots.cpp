@@ -479,13 +479,18 @@ class _Hook(importlib.abc.MetaPathFinder):
         return spec
 
 
-sys.meta_path.insert(0, _Hook())
+# (Another blit's folder may be on the path too, a login's or that of the
+# blit this one was started in: hooked once, by the first.)
+if not any(type(_f).__name__ == "_Hook" and "PIL.ImageShow" in getattr(_f, "names", ()) for _f in sys.meta_path):
+    sys.meta_path.insert(0, _Hook())
 
-# (the next sitecustomize on the path, as Python would have run it)
-for _d in sys.path:
-    if os.path.abspath(_d or ".") == _here:
+# (the next sitecustomize on the path, as Python would have run it: after
+# this one, never one before it, which has run)
+_dirs = [os.path.abspath(_d or ".") for _d in sys.path]
+for _d in _dirs[_dirs.index(_here) + 1 if _here in _dirs else 0:]:
+    if _d == _here:
         continue
-    _f = os.path.join(_d or ".", "sitecustomize.py")
+    _f = os.path.join(_d, "sitecustomize.py")
     if os.path.isfile(_f):
         _spec = importlib.util.spec_from_file_location("_blit_next_sitecustomize", _f)
         _spec.loader.exec_module(importlib.util.module_from_spec(_spec))
