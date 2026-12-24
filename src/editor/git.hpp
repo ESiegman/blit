@@ -267,6 +267,9 @@ struct GitMerge {
     // have them): the file's own markers, where it has any.
     std::string yours_name = "yours", theirs_name = "theirs", base_name = "base";
     bool base_markers = false;
+    // What each side is, for its column's title ("": only Theirs and Yours):
+    // the commits a rebase stopped between, where the two are the other way around.
+    std::string yours_is, theirs_is;
     u32 open() const;  // conflicts not resolved
     std::vector<std::string> lines_of(const Chunk& c) const;  // the result's lines for it
     std::string result() const;
@@ -503,8 +506,9 @@ public:
     // Stages lines [line0, line1) of a document's text as it is (saved or
     // not), or puts them back in the index as they were committed: the
     // index is written with git's own plumbing, not through a patch.
-    // Reported as an action, then a status.
-    void stage(u64 doc, const std::string& path, std::vector<Piece> pieces, u32 line0, u32 line1, bool stage, std::string label, u8 encoding = 0);
+    // Reported as an action, then a status. The text is copied: what becomes
+    // of the document (forget()) does not stop it.
+    void stage(u64 doc, const std::string& path, std::span<const Piece> pieces, u32 line0, u32 line1, bool stage, std::string label, u8 encoding = 0);
     // A conflicted file's three versions from the index (`path`: its full
     // path), merged, or the file's own markers where it was edited since
     // or git has no conflict there (kMerge, for the document `doc`; its

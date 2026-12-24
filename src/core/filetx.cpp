@@ -33,6 +33,8 @@ std::string leaf(const std::string& path) {
 
 int FileDisk::kind(const std::string& path) { return fs_kind(path); }
 
+bool FileDisk::same(const std::string& from, const std::string& to) { return fs_same_but_case(from, to); }
+
 bool FileDisk::read(const std::string& path, std::string* text, std::string* why) {
     if (fs_read(path, text, 256u << 20)) return true;
     *why = "cannot be read";
@@ -142,6 +144,7 @@ struct Sim {
         if (const V* v = own(p)) return v->kind;
         return disk.kind(real(p));
     }
+    bool same(const std::string& from, const std::string& to) { return !own(to) && disk.same(real(from), to); }
     bool read(const std::string& p, std::string* text, std::string* why) {
         if (const V* v = own(p)) {
             if (v->kind != 1) return *why = "not there", false;
@@ -194,7 +197,7 @@ bool step_act(const FileStep& s, TxWay way, See& see, Act* act, std::string* why
             const std::string& from = back ? s.to : s.path;
             const std::string& to = back ? s.path : s.to;
             if (see.kind(from) == 0) return *why = "not there", false;
-            if (see.kind(to) != 0) return *why = "\"" + leaf(to) + "\" is there already", false;
+            if (see.kind(to) != 0 && !see.same(from, to)) return *why = "\"" + leaf(to) + "\" is there already", false;
             *act = {Act::kMove, from, to, {}};
             return true;
         }

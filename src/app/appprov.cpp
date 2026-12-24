@@ -79,29 +79,6 @@ std::string when(i64 t) {
     return b;
 }
 
-// The command's words, quotes taken off.
-std::vector<std::string> words_of(const std::string& cmd) {
-    std::vector<std::string> words;
-    std::string w;
-    bool in = false;
-    for (size_t i = 0; i < cmd.size(); ++i) {
-        const char c = cmd[i];
-        if (c == '\'' || c == '"') {
-            const size_t end = cmd.find(c, i + 1);
-            w += cmd.substr(i + 1, (end == std::string::npos ? cmd.size() : end) - i - 1);
-            i = end == std::string::npos ? cmd.size() : end;
-            in = true;
-        } else if (c == ' ' || c == '\t' || c == ';' || c == '&' || c == '|' || c == '(' || c == ')' || c == '<' || c == '>') {
-            if (in) words.push_back(std::exchange(w, {}));
-            in = false;
-        } else {
-            w += c, in = true;
-        }
-    }
-    if (in) words.push_back(w);
-    return words;
-}
-
 }  // namespace
 
 // A run has ended (Builds' run_ended): kept, on a thread, if it wrote any of the project's files.
@@ -110,31 +87,43 @@ void VariantFeature::prov_ended(const std::string& dir, const std::string& cmd, 
     const std::string* top = workspace_.open_folder();
     const std::string root = top && (dir == *top || dir.starts_with(*top + "/")) ? *top : dir;
     // (The scripts it ran, and the files it names: what it read.)
-    std::vector<std::string> named;
+    std::vector<std::string> named, outputs;  // (outputs: those the command says it writes)
     std::string variants;
-    for (const std::string& w : words_of(cmd)) {
+    for (const auto& [w, output] : prov_words(cmd)) {
         if (w.empty() || w[0] == '-') continue;
         const std::string p = w[0] == '/' ? w : dir + "/" + w;
         std::error_code ec;
         if (!std::filesystem::is_regular_file(p, ec)) continue;
-        named.push_back(std::filesystem::path(p).lexically_normal().string());
+        const std::string path = std::filesystem::path(p).lexically_normal().string();
+        if (output) {
+            outputs.push_back(path);
+            continue;
+        }
+        named.push_back(path);
         if (const std::string v = variants_active(named.back()); !v.empty()) variants += (variants.empty() ? "" : "; ") + v;
     }
     const i64 ended = static_cast<i64>(std::time(nullptr));
-    tasks_.job([root, dir, cmd, name, status, started, ended, named, variants](std::stop_token) -> std::function<void()> {
+    tasks_.job([root, dir, cmd, name, status, started, ended, named, outputs, variants](std::stop_token) -> std::function<void()> {
         ProvRun r;
         r.name = name, r.cmd = cmd, r.dir = dir, r.status = status, r.started = started, r.ended = ended, r.variants = variants;
         const std::vector<std::string> written = changed_since(root, started, ended + 1);
         const std::set<std::string> wrote(written.begin(), written.end());
         if (written.empty()) return nullptr;
         for (const std::string& w : written) {
-            if (std::ranges::find(named, w) != named.end()) continue;  // (a script it ran, changed meanwhile: not its output)
+            // (A script it ran or a source it read, changed meanwhile: not its output.)
+            if (std::ranges::contains(named, w) && !std::ranges::contains(outputs, w)) {
+                std::string head;
+                (void)fs_read(w, &head, 2);
+                if (prov_is_source(w, head)) continue;
+            }
             ProvFile f{w, {}, 0};
             f.hash = hash_of(w, &f.size);
             r.written.push_back(std::move(f));
         }
         if (r.written.empty()) return nullptr;
         std::set<std::string> inputs(named.begin(), named.end());
+        for (const std::string& o : outputs) inputs.erase(o);
+        for (const ProvFile& f : r.written) inputs.erase(f.path);
         static const std::regex kQuoted(R"re(["']([^"'\n]{1,200})["'])re");
         for (const std::string& s : named) {
             if (!(s.ends_with(".py") || s.ends_with(".m") || s.ends_with(".R") || s.ends_with(".jl") || s.ends_with(".sh"))) continue;

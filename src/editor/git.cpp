@@ -1299,9 +1299,25 @@ void merge_view(const GitMerge& m, u32 cols, u32 tab_width, GitMergeView* out, b
             s.append(n < w ? w - n : 0, ' ');
         }
     };
-    auto title = [&](const char* t, bool pad) { cell(t, 3, pad); };
-    if (base) title("Common ancestor", true), mark(4), s += " │ ";
-    title("Theirs", true), mark(4), s += " │ ", title("Result", true), mark(4), s += " │ ", title("Yours", false);
+    // (With what the side is, where that is known, as much of it as there is room for.)
+    auto title = [&](std::string t, const std::string& is, bool pad) {
+        if (!is.empty()) t += ": " + is;
+        if (width(t) > w) {
+            u32 n = 0;
+            size_t end = 0;
+            const u8* p = reinterpret_cast<const u8*>(t.data());
+            while (end < t.size()) {
+                const Decoded d = decode_utf8(p + end, t.size() - end);
+                if (n + cp_width(d.cp) >= w) break;
+                n += cp_width(d.cp);
+                end += d.len;
+            }
+            t = t.substr(0, end) + "\xE2\x80\xA6";
+        }
+        cell(t, 3, pad);
+    };
+    if (base) title("Common ancestor", {}, true), mark(4), s += " │ ";
+    title("Theirs", m.theirs_is, true), mark(4), s += " │ ", title("Result", {}, true), mark(4), s += " │ ", title("Yours", m.yours_is, false);
     s += '\n';
     out->chunk_of_row.push_back(~0u);
     using C = GitMerge::Chunk;
@@ -2199,7 +2215,7 @@ struct Git::Worker {
     struct Job {
         u32 kind = 0;
         std::vector<std::string> args;
-        std::string label, input, path;
+        std::string label, input, path;             // (input: kStage, the document's text)
         u64 doc = 0, revision = 0;
         u64 generation = 0;  // (kHunks, kBlame: the snapshot's the pieces are)
         std::vector<Piece> pieces;
@@ -2681,17 +2697,20 @@ struct Git::Worker {
                                                               {"log", "-n", most_s, "-i", "--fixed-strings", "--author=" + find, kLogFormat, rev, "--"}};
                 if (exists(L.root + "/" + find)) asks.push_back({"log", "-n", most_s, kLogFormat, rev, "--", git_pathspec(find)});
                 std::vector<GitCommit> every;
+                bool cut = false;  // (one that gave as many as it was asked for may have more, whatever the others gave)
                 log.code = 1;
                 for (const std::vector<std::string>& a : asks) {
                     const Ran r = run_git(log_child, L.program, L.root, a, {});
                     if (r.code != 0) continue;
                     log.code = 0;
-                    for (GitCommit& c : parse_log(r.out))
+                    std::vector<GitCommit> some = parse_log(r.out);
+                    cut |= some.size() >= most;
+                    for (GitCommit& c : some)
                         if (std::ranges::none_of(every, [&](const GitCommit& x) { return x.full == c.full; })) every.push_back(std::move(c));
                 }
                 std::ranges::stable_sort(every, [](const GitCommit& x, const GitCommit& y) { return x.time > y.time; });
-                more = every.size() > most;
-                if (more) every.resize(most);
+                more = cut || every.size() > most;
+                if (every.size() > most) every.resize(most);
                 found = std::move(every);
             } else {
                 // (--date-order: no commit is listed below its parents, as
@@ -2851,6 +2870,37 @@ struct Git::Worker {
         if (encoding_decode(text, static_cast<Encoding>(encoding), &utf8)) text = std::move(utf8);
     }
 
+    // Which commits a merge's sides are, where a rebase has stopped at it.
+    // Git's "ours" is then what the branch is rebased onto, and "theirs"
+    // your own commit being made again: the other way around from a merge,
+    // so the columns say so.
+    void rebase_sides(Lane& L, const std::string& top, GitMerge& m) {
+        std::string at_dir = L.gitdir;
+        if (!top.empty() && top != L.root) {  // (a submodule's, or a repository's nested in this one)
+            at_dir = trimmed(git(L, {"rev-parse", "--absolute-git-dir"}, {}, false, top).out);
+            if (std::string host, there; split_remote(top, &host, &there)) at_dir = remote_path(host, at_dir);
+        }
+        // (rebase-apply is git am's folder too, which has no head-name in it.)
+        std::string branch, onto;
+        for (const char* kind : {"/rebase-merge", "/rebase-apply"})
+            if (branch.empty() && read_small(at_dir + kind + "/head-name", &branch)) (void)read_small(at_dir + kind + "/onto", &onto);
+        branch = trimmed(branch), onto = trimmed(onto);
+        if (branch.empty()) return;
+        std::string name;  // (the branch rebased onto: one here before a server's; else its commit)
+        if (!onto.empty()) {
+            const std::string refs = git(L, {"for-each-ref", "--points-at=" + onto, "--format=%(refname:lstrip=2)", "refs/heads", "refs/remotes"}, {}, false, top).out;
+            for (size_t at = 0; at < refs.size() && name.empty();) {
+                const size_t nl = std::min(refs.find('\n', at), refs.size());
+                if (const std::string ref = refs.substr(at, nl - at); !ref.ends_with("/HEAD") && "refs/heads/" + ref != branch) name = ref;
+                at = nl + 1;
+            }
+            if (name.empty()) name = onto.substr(0, 10);
+        }
+        const Ran mine = git(L, {"log", "-1", "--format=%h %s", "REBASE_HEAD", "--"}, {}, false, top);
+        m.yours_is = name.empty() ? std::string("what you rebase onto") : name + ", which you rebase onto";
+        m.theirs_is = "your commit" + (mine.code == 0 && !trimmed(mine.out).empty() ? " " + trimmed(mine.out) : std::string());
+    }
+
     // Lines of a document staged, or put back as they were committed.
     void stage_job(Lane& L, Job& job, Result& res) {
         res.kind = kAction;
@@ -2863,9 +2913,7 @@ struct Git::Worker {
             res.text = "Jujutsu stages nothing: the change being worked on has every edit as it is saved";
             return;
         }
-        if (!reading(L, job.doc)) return;
-        const std::string now = joined(job.pieces);
-        done_reading(L);
+        const std::string& now = job.input;
         const Ran ls = git(L, {"ls-files", "-s", "--", git_pathspec(rel)}, {}, false, top);
         std::string mode = "100644";
         if (ls.code == 0 && !ls.out.empty()) {
@@ -3060,7 +3108,7 @@ struct Git::Worker {
                     res.text = "not in a git repository";
                     break;
                 }
-                const Ran r = git(L, job.args);
+                const Ran r = git(L, job.args, {}, goes_out(job.args));  // (one that waits on a server: cancel() stops it)
                 res.ok = r.code == 0;
                 res.text = res.ok ? r.out : trimmed(r.err);
                 break;
@@ -3103,6 +3151,7 @@ struct Git::Worker {
                 if (let_go(L)) return false;
                 res.merge = std::make_shared<GitMerge>(merge_with_file(base, yours, theirs, file));
                 if (merge_leaves_out(*res.merge, yours, theirs, file)) res.text = "afresh";
+                rebase_sides(L, top, *res.merge);
                 res.base = std::make_shared<const std::string>(std::move(file));
                 res.ok = true;
                 break;
@@ -3148,7 +3197,6 @@ struct Git::Worker {
             }
             case kStage: {
                 stage_job(L, job, res);
-                if (let_go(L)) return false;
                 stale = true;
                 out.push_back(std::move(res));
                 return true;
@@ -3195,8 +3243,8 @@ struct Git::Worker {
             L.jobs.pop_front();
             L.working = true;
             L.dropped = false;
-            if (job.kind == kHunks || job.kind == kBlame || job.kind == kStage) L.working_doc = job.doc;
-            if (job.kind == kAction || job.kind == kStage || (job.kind == kSteps && job.stage)) L.busy = job.label;
+            if (job.kind == kHunks || job.kind == kBlame) L.working_doc = job.doc;
+            if (job.kind == kAction || job.kind == kStage || (job.kind == kSteps && job.stage) || (job.kind == kText && goes_out(job.args))) L.busy = job.label;
             if (reader) {
                 // (A status asked for where no repository was found, or
                 // whose .git has gone: looked for again, as a git init or
@@ -3449,12 +3497,14 @@ void Git::view(u64 doc, std::vector<std::string> args, std::shared_ptr<const std
     w_->push(std::move(job));
 }
 
-void Git::stage(u64 doc, const std::string& path, std::vector<Piece> pieces, u32 line0, u32 line1, bool stage, std::string label, u8 encoding) {
+void Git::stage(u64 doc, const std::string& path, std::span<const Piece> pieces, u32 line0, u32 line1, bool stage, std::string label, u8 encoding) {
     Worker::Job job;
     job.kind = Worker::kStage;
     job.doc = doc;
     job.path = path;
-    job.pieces = std::move(pieces);
+    // (Its own copy of the text: the file may be read again, or its tab
+    // closed, before the lane of actions comes to it.)
+    job.input = joined(pieces);
     job.line0 = line0;
     job.line1 = line1;
     job.stage = stage;
@@ -3498,7 +3548,7 @@ void Git::forget(u64 doc) {
     bool waits = false;
     for (Worker::Lane* L : {&w_->reads, &w_->acts}) {
         std::erase_if(L->jobs, [doc](const Worker::Job& j) {
-            return (j.kind == kHunks || j.kind == kBlame || j.kind == kView || j.kind == Worker::kStage) && j.doc == doc;
+            return (j.kind == kHunks || j.kind == kBlame || j.kind == kView) && j.doc == doc;
         });
         if (L->working_doc != doc) continue;
         // The job under way for it: its git is stopped rather than waited for

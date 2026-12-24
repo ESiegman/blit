@@ -285,7 +285,7 @@ void carry_out(FileTree::Change& c, bool as_folder, bool same_but_for_case) {
         case FileTree::Change::kRenamed: {
             std::string host, there_to;
             split_remote(c.to, &host, &there_to);
-            if (!same_but_for_case && r->stat(there_to, &st) && st.kind != 0) c.error = "\"" + base_name(c.to) + "\" is already there";
+            if (r->stat(there_to, &st) && st.kind != 0 && !(same_but_for_case && fs_same_but_case(c.path, c.to))) c.error = "\"" + base_name(c.to) + "\" is already there";
             else if (!r->rename(there, there_to, &err)) c.error = err;
             break;
         }

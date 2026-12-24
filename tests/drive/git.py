@@ -731,6 +731,9 @@ def test_rebase_and_cherry_pick_conflicts(t):
     got = re.sub(r" \| note .*", "", run(t, poem, "frame;gitwait;git:rebase:main;asked;gitdump"), count=1)
     check(t, "a rebase that stops for a conflict", got, '(no branch) rebasing | conflicts U:poem.txt | branches main side origin/main | tags v1.10 v1.9 | commits 5 "Main three" | lines 3+ 5+3')
     t.write("ada/poem.txt", "one\ntwo\nthree on both\nfour\nfive\n")
+    got = joined(lines(t, "frame;gitwait;command:Git: Merge the file's conflicts;gitwait;docdump:9", poem, size="4000x700"))
+    mine = short(t, "ada", "REBASE_HEAD")
+    t.check("in the merge tab, each side is said to be what it is in a rebase", ("Theirs: your commit %s Side three" % mine in got, "Yours: main, which you rebase onto" in got), (True, True))
     got = run(t, poem, "frame;gitwait;git:stage:poem.txt;git:continue;gitdump")
     got += " / " + "".join(l + "," for l in git(t, "ada", "log", "--format=%s").splitlines())
     check(t, "settled, staged, continued: the branch's commits on top of the other's", got, 'side | branches main *side origin/main | tags v1.10 v1.9 | commits 6 "Side three" | lines | note Continue rebase: done / Side three,Main three,On the side,Code,Long,Start,')
@@ -1365,8 +1368,10 @@ def test_gitlab(t):
     got = " ;; ".join(lines(t, mrs + ";key:Return;frame;key:Down;key:Down;key:Return;settle;frame;qfdump;tabsdump", poem))
     t.check("its comments on lines, in the quickfix list", "quickfix [!7: 2 comments on lines] 2 at 0 : poem.txt:2 poem.txt:2" in got, True)
     t.check("and all of them on a page", "!7 comments" in got, True)
+    got = " ".join(lines(t, "frame;gitwait;command:Git: Issues;luawait;frame;command:Git: New issue\u2026;luawait;frame;finddump", poem))
+    t.check("issues: said to be GitHub's only, nothing asked for a new one", (got.count("Issues in blit are GitHub's only: origin is on a GitLab server"), "title" in got), (2, False))
     got = run(t, poem, mrs + ";key:Return;frame;key:Down;key:Return;settle;frame;lsptext")
-    check(t, "its changes in a tab", got, "diff --git a/poem.txt b/poem.txt / --- a/poem.txt / +++ b/poem.txt / @@ -1,3 +1,3 @@ /  one / -two / +TWO /  three")
+    check(t, "its changes in a tab", got, "diff --git a/poem.txt b/poem.txt / --- a/poem.txt / +++ b/poem.txt / @@ -1,3 +1,3 @@ /  one / -two / +TWO /  three section_start: is a word here /  four")
     t.write("glab.log", "")
     check(t, "approved, asked first", run(t, poem, mrs + ";key:Return;frame;key:Down;key:Down;key:Down;key:Return;settle;asked"), "Approve !7 on GitLab?")
     t.check("(glab approved it)", read(log).splitlines()[-1], "mr approve 7")
@@ -2015,6 +2020,24 @@ def test_a_secret_before_a_commit(t):
     t.write("off.lua", INIT + "blit.opt.git.secret_scan = false\n")
     out = lines(t, "frame;gitwait;key:cmd+alt+B;git:commit:Settings;asked;gitdump", poem, init="off.lua")
     t.check("git.secret_scan = false: not asked", "yes" if "nothing asked" in "\n".join(out) else "\n".join(out), "yes")
+    t.check("and committed", subjects(t, "ada"), "Settings / Start")
+    # gitleaks (a stand-in: what its rules find is a line with "leak" in what
+    # it is asked to look at) sees the same changes blit does: with nothing
+    # staged, those that are not.
+    t.write("bin/gitleaks", """#!/bin/sh
+echo "$*" >>"$LEAKS_LOG"
+staged=
+for a in "$@"; do [ "$a" = --staged ] && staged=--cached; [ "$last" = -r ] && report=$a; last=$a; done
+if git diff $staged | grep -q '^+.*leak'; then echo '[{"File":"poem.txt","StartLine":2,"RuleID":"a-leak","Secret":"leaked-words","Match":"leaked-words"}]'; else echo '[]'; fi >"$report"
+""", 0o755)
+    env = {"PATH": t.path("bin") + ":" + os.environ["PATH"], "LEAKS_LOG": t.path("leaks.log")}
+    scan = "frame;gitwait;command:Git: Scan the changes for secrets;messagewait:ecret;problemsdump"
+    t.write("ada/poem.txt", POEM.replace("two", "a leak"))
+    for what in ("not staged", "staged"):
+        t.write("leaks.log", "")
+        got = "\n".join(lines(t, scan, poem, env=env))
+        t.check("gitleaks, on what is " + what, ("(a-leak)" in got, "--staged" in read(t.path("leaks.log"))), (True, what == "staged"))
+        git(t, "ada", "add", "poem.txt")
 
 
 WORKFLOW = """on: push
@@ -2498,3 +2521,131 @@ def test_a_pull_request_on_another_machine_keeps_your_branch(t):
     pull(t, 12, POEM.replace("two", "TWO!"))
     t.check("with a commit of yours: kept, and said", check_out(),
             ("pr-12", "Mine / Pull 12 / Start", ["blit: pr-12 has commits of its own, or was rebased on the server: checked out as it was, not brought up to #12"]))
+
+
+def slow_git(t, what, seconds, first=":"):
+    """A git whose command with `what` in its words takes that long first, then writes "over" to slow.log (first: a shell command done as it begins): the environment for it."""
+    real = subprocess.run(["sh", "-c", "command -v git"], stdout=subprocess.PIPE, text=True).stdout.strip()
+    log = t.write("slow.log", "")
+    t.write("bin/git", '#!/bin/sh\ncase " $* " in *"%s"*) %s; echo begun >>"%s"; sleep %d; echo over >>"%s" ;; esac\nexec %s "$@"\n' % (what, first, log, seconds, log, real), 0o755)
+    return {"PATH": t.path("bin") + ":" + os.environ["PATH"]}
+
+
+def test_a_stage_outlives_its_tab(t):
+    # A change staged while a fetch has git's hands full, its tab closed (or
+    # its file read again) before the fetch is done: staged all the same.
+    setup(t)
+    fresh(t)
+    long_committed(t)
+    lng = t.path("ada/long.txt")
+    begin = "frame;gitwait;gutterclick:12;gitnow:fetch;filewait:%s|begun;key:Return;" % t.path("slow.log")
+    for what, do in (("its tab closed", "key:cmd+W"), ("its file read again", "reload")):
+        changed(t)
+        git(t, "ada", "reset", "-q")
+        env = slow_git(t, " fetch ", 2, ":" if do == "key:cmd+W" else "echo zero | cat - '%s' >'%s.new' && mv '%s.new' '%s'" % (lng, lng, lng, lng))
+        lines(t, "open:%s;frame;" % lng + begin + do + ";frame;gitwait", t.path("ada/poem.txt"), env=env)
+        t.check(what + ": the change is staged", staged(t), "@@ -8,6 +8,9 @@ seven +A +B +C ")
+
+
+def test_a_fetch_for_a_pull_request_is_cancelled(t):
+    # The fetch a line comment asks for has the lane of actions: Cancel ends
+    # it, and a commit does not wait for the server.
+    setup(t)
+    fresh(t)
+    t.env.update({"BLIT_GH": os.path.join(t.here, "fake-gh.sh"), "GH_LOG": t.path("gh.log")})
+    pull(t, 12, POEM.replace("two", "TWO"))
+    env = slow_git(t, "+refs/pull/12/head", 15)
+    poem = t.path("ada/poem.txt")
+    tab = "command:Git: Pull requests;luawait;frame;text:#12;key:Return;frame;text:in a tab;findwait;key:Return;luawait;luawait;gitwait;frame;"
+    out = lines(t, "frame;gitwait;" + tab + "open:%s;key:ctrl+Home;command:Git: Add a line comment to the pending review…;filewait:%s|begun;key:Escape;gitnow:cancel;gitwait;git:commit:After;gitdump" % (poem, t.path("slow.log")), poem, env=env)
+    t.check("ended before the server answered", read(t.path("slow.log")), "begun\n")
+    t.check("nothing left running", "note" in out[-1], True)
+
+
+def test_offered_again_the_way_that_does_it(t):
+    # A branch not merged, deleted: git turns it down, and it is offered
+    # anyway. A rebase with changes in its way: offered with them stashed.
+    setup(t)
+    fresh(t)
+    poem = t.path("ada/poem.txt")
+    git(t, "ada", "switch", "-q", "-c", "side")
+    t.write("ada/side.txt", "side\n")
+    git(t, "ada", "add", "-A")
+    git(t, "ada", "commit", "-q", "-m", "On the side")
+    git(t, "ada", "switch", "-q", "main")
+    delete = "frame;gitwait;git:delete:side;frame;finddump;"
+    out = lines(t, delete + "key:Down;key:Return;gitwait", poem)
+    check(t, "not merged: offered anyway", out[-1], "pick [] 2 : >Delete it anyway: no branch here has its commits then Leave it")
+    t.check("left", "side" in git(t, "ada", "branch"), True)
+    got = run(t, poem, delete + "key:Return;gitwait;gitdump")
+    t.check("deleted anyway", ("side" in git(t, "ada", "branch"), "note Delete branch: Deleted branch side" in got), (False, True))
+    git(t, "ada", "switch", "-q", "-c", "work")
+    t.write("ada/work.txt", "work\n")
+    git(t, "ada", "add", "-A")
+    git(t, "ada", "commit", "-q", "-m", "Work")
+    git(t, "ada", "switch", "-q", "main")
+    t.write("ada/main.txt", "main\n")
+    git(t, "ada", "add", "-A")
+    git(t, "ada", "commit", "-q", "-m", "Main")
+    git(t, "ada", "switch", "-q", "work")
+    before = short(t, "ada", "HEAD")
+    for what, add in (("not staged", []), ("staged", ["add", "poem.txt"])):
+        t.write("ada/poem.txt", POEM.replace("two", "TWO"))
+        if add:
+            git(t, "ada", *add)
+        out = lines(t, "frame;gitwait;git:rebase:main;frame;finddump;key:Return;gitwait;gitdump", poem)
+        picks = [l for l in out if l.startswith("pick")]
+        check(t, "changes %s in a rebase's way: offered with them stashed" % what, picks[-1] if picks else "", "pick [] 2 : >Stash them, rebase, then put them back Leave it")
+        t.check("rebased, the changes back", (subjects(t, "ada"), read(poem)), ("Work / Main / Start", POEM.replace("two", "TWO")))
+        git(t, "ada", "reset", "-q", "--hard", before)
+
+
+def test_a_menu_of_a_row_that_moved(t):
+    # A row's menu, and git reporting before one of it is chosen: it is done
+    # to that row where it is now, and to nothing where it has gone.
+    setup(t)
+    fresh(t)
+    for b in ("aside", "beside", "side"):
+        git(t, "ada", "branch", b)
+    poem = t.path("ada/poem.txt")
+
+    def change():
+        t.write("ada/poem.txt", POEM + "six\n")
+        t.write("ada/other.txt", "keep\nmore\n")
+
+    change()
+    menu = "frame;command:Show Git;gitwait;frame;frame;git:menu:%s;frame;finddump;gitnow:stash;gitwait;key:Return;gitwait;gitdump"
+    out = lines(t, menu % "beside", poem, size="1400x900")
+    t.check("the branch the menu is of, first of all to switch to", any("Switch to beside" in l for l in out), True)
+    t.check("switched to, with the rows moved up", git(t, "ada", "branch", "--show-current").strip(), "beside")
+    git(t, "ada", "switch", "-q", "main")
+    change()
+    out = lines(t, menu % "other.txt", poem, size="1400x900")
+    t.check("a file no longer changed: said, nothing done", "note Not done: the repository changed while the menu was open" in out[-1], True)
+
+
+def test_all_the_changes_staged_on_another_machine(t):
+    # "All changes" of a repository on another machine, its title with the
+    # machine's name after it: a hunk of it is staged as one here is.
+    setup(t)
+    fresh(t)
+    plainsh = t.write("plainsh", '#!/bin/sh\nshift\nexec /bin/sh -c "$@"\n', 0o755)
+    os.makedirs(t.path("there"))
+    env = {"SHELL": plainsh, "BLIT_SSH": os.path.join(t.here, "fake-ssh.sh"), "BLIT_FAKE_HOME": t.path("there")}
+    t.write("ada/poem.txt", POEM.replace("two", "TWO"))
+    lines(t, "remotewait;frame;gitwait;command:Git: Show all the changes;gitwait;key:];command:Git: Stage the change at the cursor;gitwait;gitwait;frame", "ssh://box" + t.path("ada/poem.txt"), env=env)
+    t.check("staged", git(t, "ada", "diff", "--cached", "--name-only").strip(), "poem.txt")
+
+
+def test_a_search_of_the_history_cut_short(t):
+    # More commits with the words in their message than are listed at first,
+    # and none by an author of that name: there are more to ask for.
+    setup(t)
+    fresh(t)
+    stream = "".join("commit refs/heads/main\ncommitter cy <cy@example.invalid> %d +0000\ndata 8\nTidy %03d%s" % (4000000000 + i, i, "\nfrom refs/heads/main^0\n" if i == 0 else "\n") for i in range(120))
+    subprocess.run(["git", "-C", t.path("ada"), "fast-import", "--quiet"], input=stream, env=t.env, text=True, check=True)
+    git(t, "ada", "reset", "-q", "--hard")
+    find = "frame;gitwait;git:find:tidy;%sgitdump"
+    poem = t.path("ada/poem.txt")
+    t.check("a hundred, and more", 'commits 100 found "tidy" and more' in run(t, poem, find % ""), True)
+    t.check("the rest", 'commits 120 found "tidy" "' in run(t, poem, find % "git:morehistory;"), True)
