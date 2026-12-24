@@ -236,6 +236,7 @@ struct Config {
     bool quiet_progress = true;  // notes of what is under way said by the status bar's one progress, not in boxes (appstatus.cpp)
     bool quiet_gutter = true;    // the gutter's column of signs (breakpoints, tests, fixes, plugins' marks) only once a file has had one (apptabs.cpp)
     bool breadcrumbs = true;    // under each split's tabs: the file's folders and name, and the definitions the cursor is in
+    bool colour_swatches = true;  // each colour in the text underlined in itself (appcolour.cpp)
     bool sticky_scroll = true;  // the lines that open the scopes the top of the view is in, pinned there
     bool close_pairs = true;    // an opening bracket or quote typed puts in its closer (see App::pair_text)
     bool start_screen = true;   // started with no file: the start screen (what to do first, what was opened lately)
