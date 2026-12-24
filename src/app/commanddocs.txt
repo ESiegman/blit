@@ -14,6 +14,7 @@ Add a caret on the line below -- Adds a caret on the line below.
 Add a compiler to the comparison… -- Adds a column with another compiler, or other options, to the assembly comparison.
 Add a conditional breakpoint… -- Puts a breakpoint on the cursor's line that stops only when a condition holds.
 Add a folder beside the project… -- Opens another folder in the same window, beside the project's.
+Add a folder of notes… -- Opens another folder beside your notes, under a name that links to its notes use.
 Add a folder to MATLAB's path… -- Adds a folder to the running MATLAB's path.
 Add a library to the project… -- Finds a library in the registry of the project's build system and adds it.
 Add a logpoint… -- Prints a message each time the cursor's line is reached, without stopping.
@@ -80,6 +81,7 @@ Change the number's base (hex, decimal, binary, octal) -- Writes the number at t
 Change the port's speed and framing… -- Changes the serial port's speed, framing and flow control.
 Change the value here in any form… -- Lists the number at the cursor in every form (bases, integer types, floats) and writes the one chosen.
 Change what Return sends to the port… -- Chooses what the Return key sends: CR, LF, both or nothing.
+Check a GPU program for memory errors and races… -- Runs the program under a checker for its GPU, and puts what it finds in Problems.
 Check for updates -- Asks whether there is a newer blit.
 Check secure boot and flash encryption (ESP-IDF) -- Compares the build's security settings with the chip's fuses.
 Check the ABI against an earlier commit… -- Builds an earlier commit in a copy and says what changed in the library's binary interface since.
@@ -108,6 +110,7 @@ Choose a theme… -- Lists the colour themes and shows each as you move through 
 Choose the CMake configuration… -- Chooses which CMake build folder or preset is built.
 Choose the GPU architectures to build for… -- Chooses the GPU architectures that the project is compiled for.
 Choose the GPUs the runs see… -- Chooses which of the machine's GPUs programs started by blit can use.
+Choose the Spack environment… -- Picks which Spack environment the project's builds use, or none.
 Choose the co-simulation… -- Chooses which of the project's co-simulations the other commands use.
 Choose the function whose passes are shown… -- Chooses the function whose compiler passes are shown, or the whole file.
 Choose the header's context… -- Chooses the source file a header is read with, among those that include it.
@@ -134,6 +137,7 @@ Command search -- Finds any command by a part of its name and runs it.
 Command search: find by keys -- Finds the command that a key you press belongs to.
 Comment or uncomment the lines -- Comments the lines out, or takes their comment signs away.
 Compare a variable across the MPI ranks… -- Shows an expression's value in every MPI rank being debugged, and which ranks differ.
+Compare an array in lower precisions… -- Compares a result in full with the same in half precision, bfloat16 or 8-bit floats.
 Compare compilers' assembly… -- Shows two compilers' assembly of the file in front side by side.
 Compare fixed point with floating point… -- Finds a Simulink model's or two CSV tables' signals that differ in fixed point, and from when.
 Compare the IR with another pass's… -- Shows the difference between the IR after any two compiler passes.
@@ -172,6 +176,7 @@ Copy the lines down -- Copies the selected lines, or the cursor's line, below th
 Copy the lines up -- Copies the selected lines, or the cursor's line, above themselves.
 Copy this comment to a note… -- Puts the comment's text in a note you pick, and a link to it under the comment.
 Count cycles between stops (DWT), or stop counting -- Counts the processor cycles from one stop of the debugger to the next, or ends that.
+Count the Profile tab's program by a group of CPU counters (LIKWID, perf)… -- Runs the program with the counters you pick: memory bandwidth, branches and so on.
 Count the Profile tab's program's events (perf stat) -- Runs the program and counts cycles, cache misses, branches and more.
 Create the missing declaration or definition… -- Writes the declaration or the definition that the function at the cursor lacks.
 Cut -- Cuts the selection to the clipboard, or the cursor's line with nothing selected.
@@ -243,8 +248,11 @@ Filter the outline by kind and visibility… -- Chooses which kinds of symbols t
 Filter the packets… -- Shows only the packets that match a `tshark` filter.
 Find in notes… -- Finds text in all your notes.
 Find in this file -- Finds text in the file in front.
+Find races between the CPU and the GPU -- Runs a HIP or CUDA program and finds shared memory used with no wait between.
+Find races between the CPU and the GPU with… -- Picks which race checker runs: blit's own recorder or Scabbard.
 Find references -- Lists every place the name at the cursor is used.
 Find the Python name of this C++ -- Lists the Python names the C++ function or class at the cursor is bound to.
+Find the first step whose result changes… -- Runs a GPU program many times, and finds the first kernel whose result is not the same.
 Find the library that defines the undefined symbol -- Finds which of the build folder's objects and libraries define a symbol the linker could not find.
 Find the lines that lose precision -- Runs the program under a checker (Herbgrind or Verrou) that finds where floating-point digits are lost.
 Find the lines that lose precision with… -- Chooses which precision checker runs the program.
@@ -273,6 +281,7 @@ Fold or unfold the block at the cursor -- Folds the block at the cursor, or unfo
 Fold the block at the cursor -- Folds the innermost block the cursor is in.
 Fold the command's output (or show it again) -- Folds a command's output to one line, or shows it again.
 Fold the terminal's long outputs -- Folds each output longer than the terminal is high.
+Follow a Triton kernel through its compile… -- Shows a Triton kernel's code at each stage beside its Python and the GPU's instructions.
 Follow a bad result to its cause -- Goes from a wrong floating-point result to the operation that lost its precision.
 Follow someone in the session… -- Keeps your view where one person in the shared session is, until you type.
 Follow the file as it grows -- Shows the end of a file as it grows, like `tail -F`.
@@ -450,6 +459,7 @@ Go to the split on the right -- Moves the keyboard to the split on the right.
 Go to the table cell before -- Goes to the cell before in the note's table.
 Go to the test, header or binding file… -- Goes to the test, header, source or binding file that belongs to the one in front.
 Go to the type definition -- Goes to where the type of what is at the cursor is defined.
+Hide the contended cache lines' marks -- Takes the marks of contended fields off the source.
 Hide the picked Vivado message in the project -- Leaves the picked Vivado message out of the project's problems from now on.
 Highlight this large file anyway -- Colours the syntax of a file so large that blit leaves it plain.
 Hold the other threads while stepping (on or off) -- Has steps run only the thread on show, with the others held.
@@ -550,6 +560,7 @@ Maximize the split (on or off) -- Gives the split all the room, or puts the othe
 Measure cycles from this line (DWT) -- Sets the line where the cycle count starts.
 Measure cycles over the selected lines (DWT) -- Counts the processor cycles between the first and last line selected.
 Measure cycles to this line (DWT) -- Sets the line where the cycle count ends.
+Measure the CPU's roofline ceilings again -- Measures anew the most that the CPU can compute and its memory can move.
 Measure the Profile tab's program's energy (RAPL) -- Measures the energy the program uses, on Linux.
 Merge the build's and the language servers' problems, or keep them apart -- Lists the build's and the language servers' problems together, or by where they came from.
 Merge the cell with the next -- Joins the cell with the one below it.
@@ -585,6 +596,7 @@ New scratch tab -- Opens an untitled tab whose text is kept when blit quits.
 New terminal -- Opens another terminal in the project's folder.
 New terminal on this machine -- Opens a terminal on this machine, whichever machine the project is on.
 Next page of memory -- Shows the memory after the page on show.
+Notes folders… -- Lists the folders of notes that are open, to say what each is allowed or take one out.
 Open Search in files' hits as a tab -- Opens the search results in a tab that stays.
 Open TensorBoard's logs… -- Plots the training runs in a folder of TensorBoard logs.
 Open a CAN log… -- Shows a log of CAN frames, decoded by the project's database.
@@ -601,11 +613,13 @@ Open a folder of arrays (Zarr)… -- Shows the arrays in a Zarr folder.
 Open a folder of assertion results… -- Shows the assertions of runs from elsewhere, such as a CI job's files, by run.
 Open a folder on this machine… -- Opens a folder of this machine, whichever machine the project is on.
 Open a folder… -- Opens a folder as the project to work in.
+Open a graphics capture… -- Opens a RenderDoc or Radeon GPU Profiler capture, with a frame's draws, state and pictures.
 Open a job's node… -- Lists your running batch jobs, and opens the folder on the node of the one you pick.
 Open a man page… -- Opens a man page by its name.
 Open a packet capture… -- Opens a network capture as a list of packets.
 Open a profile… -- Opens a profile recorded by `perf`, Instruments or another profiler.
 Open a register map… -- Shows the registers and fields of a SystemRDL, IP-XACT or other register map.
+Open a report of races between the CPU and the GPU… -- Opens the report of a race checker's run made elsewhere.
 Open a serial port… -- Lists the serial ports and opens one.
 Open a simulation log… -- Shows a simulator's log with its errors and warnings coloured and counted.
 Open a throwaway container… -- Starts a container of the image you pick with a copy of the folder, gone once closed.
@@ -661,6 +675,7 @@ Pin the command's output -- Keeps a copy of the command's output in a tab beside
 Pin this file (or unpin it) -- Pins the file to the short list that has keys of its own, or takes it off.
 Pin to the reference slot -- Keeps the tab on show in a split of its own that opened files leave alone.
 Pipe the selection to… -- Sends the selection, or the file, to another tool of blit's: a comparison, a plot, the terminal and more.
+Place the Profile tab's program on the CPU's roofline -- Draws how near the program comes to the most the CPU and its memory can do.
 Plot a bpftrace program's numbers… -- Runs a `bpftrace` program and plots the numbers it prints.
 Plot a filter's response or a signal's spectrum… -- Plots a filter's frequency response, or a vector's spectrum, from MATLAB's workspace.
 Plot a system's step, Bode and pole-zero… -- Plots a control system's step response, Bode plot and poles.
@@ -797,6 +812,7 @@ Roll the device back to its other image -- Has a device that boots with MCUboot 
 Run HLS synthesis -- Makes RTL from the C or C++ function with Vitis HLS.
 Run a Wokwi scenario… -- Runs one of the project's Wokwi scenarios and shows how it went.
 Run a board script… -- Runs a .simscript file, which drives a simulated board and checks what the firmware does.
+Run a command in each number format… -- Runs a command once in each number format, and compares the arrays it writes.
 Run a language server command… -- Lists the commands the file's language servers offer and runs the one chosen.
 Run a packet sequence… -- Sends a list of packets and checks each reply.
 Run a regression… -- Runs a list of tests over many seeds and shows how each went.
@@ -829,6 +845,7 @@ Run the pipeline again from its start -- Runs every step again, as after its fil
 Run the pipeline's next step -- Runs the step that waits, as it may do more than read.
 Run the program under Valgrind's memcheck -- Runs the program under Valgrind and lists its memory errors and leaks in Problems.
 Run the program with a live heap map… -- Runs a program with blit's allocator and draws every block it holds, by address, while it runs.
+Run the shader live -- Draws the shader in a tab beside it, again at each save, with a line for each of its inputs.
 Run the simulation with checkpoints… -- Runs the simulation and saves its state at the times you give.
 Run the simulation… -- Runs the simulation chosen, with a test and a seed.
 Run the stale cells -- Runs the cells whose inputs changed since they last ran.
@@ -926,6 +943,8 @@ Show a value in each GPU lane… -- Shows the value of expressions in every acti
 Show active profiles -- Lists the setting profiles and whether each applies now.
 Show an MCUboot image… -- Shows an MCUboot image's version, flags, size and signature, and checks its hash.
 Show an NVS image… -- Shows the keys and values in an ESP-IDF NVS image file.
+Show another form of the GPU code -- Switches the ISA tab to the code's other form, from CUDA's SASS to its PTX for one.
+Show another stage of the Triton kernel's compile… -- Lists the stages of the kernel's compile, and shows the one you pick.
 Show as a tree -- Shows a JSON file as a tree that folds.
 Show blit's own state -- Shows what blit is using: memory, processes, open files and servers.
 Show completions -- Lists what can complete the word at the cursor.
@@ -947,7 +966,6 @@ Show or hide who changed each line (git blame) -- Shows beside each line who las
 Show registers in the source (or hide them) -- Shows the values of the chip's registers beside the lines that use them, or hides them.
 Show sleep, wakes and battery life -- Works out from a current recording when the board slept, what woke it and how long a battery lasts.
 Show the BLE exchange as a sequence diagram -- Draws the reads, writes and notifications between blit and the BLE device.
-Show the board's heap as a map -- Draws the heap of the board being debugged: each block its allocator gave out, and the holes between.
 Show the C++ module graph -- Draws which C++20 modules import which.
 Show the C++ written out plainly beside the file -- Shows a C++ file with what it leaves unsaid written out: types, conversions, calls the compiler adds.
 Show the CAN bus as a sequence diagram -- Draws the last CAN frames as a sequence diagram between nodes.
@@ -969,6 +987,7 @@ Show the HLS report -- Shows the HLS run's latency, size and which loops to look
 Show the HLS schedule -- Shows in which cycle each operation of the HLS function runs.
 Show the ILA -- Opens the ILA in the FPGA, to set its trigger and read what it records.
 Show the IR's debug information (on or off) -- Shows or hides the debug information in the compiler's IR.
+Show the MPI ranks' output -- Shows the last MPI run's output by rank.
 Show the PIO state machines -- Shows the RP2040's or RP2350's PIO state machines, their programs and registers.
 Show the Python console's variables -- Lists the variables of the Python console.
 Show the Python import graph -- Draws which of the project's Python modules import which.
@@ -998,6 +1017,8 @@ Show the block design… -- Draws a Vivado block design's blocks and connections
 Show the block diagram (instances and the bundles between them) -- Draws the design's instances and the buses between them.
 Show the board (KiCad) -- Draws the board's layout, with the signal at the cursor highlighted.
 Show the board farm -- Lists the boards shared through Labgrid or Jumpstarter, to reserve and use one.
+Show the board's heap as a map -- Draws the heap of the board being debugged: each block its allocator gave out, and the holes between.
+Show the cache lines the Profile tab's program's threads contend for (perf c2c) -- Lists the cache lines that threads take from each other, with the fields in each.
 Show the calls from this function -- Lists what the function at the cursor calls, as a tree.
 Show the calls to this function -- Lists the functions that call the one at the cursor, as a tree.
 Show the changes to files -- Lists the changes blit made to files on disk, to go back to before any of them.
@@ -1034,6 +1055,7 @@ Show the file's local history -- Lists the earlier versions blit kept of the fil
 Show the file's outline -- Lists the file's functions, types and headings, to go to one.
 Show the files that change together -- Lists the files that are often committed together, those with no dependency between them first.
 Show the files the language servers could not read -- Lists the files a language server gave up on, and why.
+Show the first step whose result changes -- Opens the report of the last such search, to go to the places and compare the values.
 Show the flash layout -- Draws what the flash will hold (bitstream, bootloader, firmware, partitions) and what overlaps.
 Show the flash wear from the board -- Reads the board's flash and draws how often each sector was erased.
 Show the flash wear of an image… -- Draws how often each sector was erased, from a flash image in a file.
@@ -1068,10 +1090,10 @@ Show the memory file as rows (.mem, .coe, $readmemh) -- Shows a memory file as r
 Show the memory protection map -- Shows which addresses may be read, written and run, from the MPU's or PMP's registers.
 Show the merge requests (GitLab) -- Lists the project's open GitLab merge requests.
 Show the messages -- Lists the last messages blit showed.
-Show the MPI ranks' output -- Shows the last MPI run's output by rank.
 Show the name at the cursor in the schematic -- Goes to the signal or instance at the cursor in the schematic.
 Show the network log -- Lists every request blit made to the network, with what asked for it.
 Show the next reference -- Shows the next of the tabs in the reference slot.
+Show the next stage of the Triton kernel's compile -- Shows the kernel's code one stage nearer to the GPU's instructions.
 Show the notebook's variables -- Lists the variables the notebook's kernel holds.
 Show the notes about this place -- Lists the notes about the code or page you are at in the side panel.
 Show the notes' tags -- Shows every tag as a tree, with how many notes have each.
@@ -1093,6 +1115,7 @@ Show the problem's line in the build output -- Goes to the line of the build's o
 Show the profile's OpenMP regions -- Shows the profile's OpenMP regions and how evenly their threads worked.
 Show the profiled function's instructions by cost -- Shows how much time each machine instruction of the function took.
 Show the property-based tests' statistics -- Shows what cases Hypothesis or another property-based tool tried.
+Show the races between the CPU and the GPU -- Opens the last run's report of races again.
 Show the recent runs -- Lists the last builds, tests and runs and how each ended.
 Show the reference before -- Shows the tab before this one in the reference slot.
 Show the remote log -- Shows what each connection to another machine did and said since blit started.
@@ -1110,6 +1133,7 @@ Show the signals the debugger stops at -- Lists the signals the program can get,
 Show the simulation's checkpoints -- Lists the simulation's saved states and what a restart would change.
 Show the source, its IR and its assembly side by side -- Shows the source, the compiler's IR and the assembly in three linked columns.
 Show the stack depth -- Shows how much stack each function and its calls need at most.
+Show the stage before of the Triton kernel's compile -- Shows the kernel's code one stage nearer to its Python.
 Show the state machines -- Draws the state machines that `yosys` finds in the design.
 Show the streams' health -- Shows how fast each stream from the board comes, and what was lost.
 Show the struct's layout -- Shows the struct at the cursor byte by byte: offsets, sizes and padding.
@@ -1160,10 +1184,12 @@ Show what the log points say -- Lists what the log points printed, with the time
 Show what this is -- Shows the type and documentation of what is at the cursor.
 Show what this process is doing… -- Shows the stack of a running Python process, without stopping it for long.
 Show what to cut to break the cycles -- Lists the fewest lines to change so that no layers or files depend on each other in a ring.
+Show where the GPU's waves waited -- Opens a page of the clocks a capture's shaders spent waiting, by kind of instruction and by draw.
+Show where the MPI ranks wait -- Shows the last recorded MPI run as a map of waiting time by rank and step.
 Show where the Profile tab's program's pipeline slots go (top-down) -- Says what holds the processor back: the front end, bad guesses, the back end or nothing.
 Show where the bytes are -- Shows how much of the board's flash and RAM each section, file and function takes.
-Show where the MPI ranks wait -- Shows the last recorded MPI run as a map of waiting time by rank and step.
 Show which interrupts and tasks share which globals -- Lists the global variables that interrupts and tasks share without protection.
+Show which memory node each allocation of the Profile tab's program lands on -- Runs the program and lists its allocations by the memory node their pages are on.
 Show who includes this file -- Lists the files that include the one in front, directly or through others.
 Show why a concept or requires failed -- Shows the constraint that failed at the cursor's line as a tree of its parts.
 Show why the chip last reset -- Says what last reset the chip, from its reset flags.
@@ -1199,6 +1225,7 @@ Stop at the first NaN (on or off) -- Has the next sessions stop where a floating
 Stop broadcasting typing -- Has typing go only to the terminal in front again.
 Stop debugging -- Ends the debugging session.
 Stop logging the serial port -- Stops writing what the serial port sends to a file.
+Stop looking for the step that changes -- Ends the runs that look for the step whose result changes.
 Stop plotting the tab's numbers -- Ends the plot of the serial port's numbers.
 Stop reaching a port on another machine… -- Ends a port forward to another machine.
 Stop recording -- Ends the recording and shows the profile.
@@ -1206,22 +1233,23 @@ Stop recording the PPK2 -- Ends the current recording and keeps what it has.
 Stop rerunning a task when files change… -- Ends the reruns of a task on file changes.
 Stop sharing, or leave the shared session -- Ends the shared session at the host, or leaves it as a guest.
 Stop the CAN replay -- Stops sending the CAN log's frames.
+Stop the MPI run -- Stops the MPI program blit is running; what it recorded so far is kept.
 Stop the SQL that runs -- Stops the SQL statement that is running.
 Stop the agent on the server -- Ends blit's agent on the server, and all it runs there, after asking.
 Stop the board's RTT server -- Ends the server that reads the board's RTT channels.
 Stop the build -- Stops the build or run under way.
 Stop the firmware when the design does… -- Stops the firmware in its debugger when a condition on the design's signals holds.
 Stop the logic and let go of the board -- Ends the logic running here and its link to the board.
-Stop the MPI run -- Stops the MPI program blit is running; what it recorded so far is kept.
 Stop the oscilloscope's capture -- Ends the capture from the oscilloscope.
 Stop the packet sequence -- Stops the packet sequence that is running.
 Stop the pipeline's step -- Stops the step that is running.
 Stop the precision check -- Stops the precision check that is running.
 Stop the regression -- Stops the regression's running jobs and starts no more.
 Stop the request -- Stops the request that is running, or closes its connection.
+Stop the runs in each number format -- Ends the runs of the command in each number format.
 Stop the sweep -- Stops the sweep after the run under way.
 Stop watching the CAN bus -- Ends the CAN recording.
-Stop when a HIP call fails (on or off) -- Has the debugger stop at the first HIP call that returns an error.
+Stop when a HIP or CUDA call fails (on or off) -- Stops the GPU debugger at a HIP or CUDA call that returns an error, from the next session on.
 Stress the test… -- Runs one test many times at once, to find a failure that comes and goes.
 Strip notebook outputs in commits -- Has git leave notebooks' outputs out of commits.
 Structural replace… -- Rewrites every piece of code that matches a pattern, after showing the matches.
@@ -1354,6 +1382,7 @@ Write a cocotb testbench for a module… -- Writes a cocotb testbench for a Veri
 Write a memory file to place a design with… -- Writes a memory file that marks a block RAM, so that a program can be put in without a new build.
 Write a testbench for a module… -- Writes a simple testbench for one of the design's modules.
 Write a testbench that replays the waves… -- Writes a testbench that gives a module the inputs in the waves and checks its outputs.
+Write compile_commands.json from Bazel -- Asks Bazel how each file is compiled, and writes it down for other programs.
 Write the C++ out as another compiler reads it -- Shows the plain C++ beside the file as the other compiler (GCC or Clang) reads it.
 Write the hidden messages for Vivado (set_msg_config) -- Writes the messages hidden in the project as Vivado's own rules.
 Write the memory map's linker script and C header -- Writes the linker script and the C header that the memory map describes.

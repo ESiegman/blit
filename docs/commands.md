@@ -958,6 +958,7 @@ are show.
 
 | Command | Menu | macOS | Linux | What it does |
 |---|---|---|---|---|
+| Write compile_commands.json from Bazel | `\rZ` |  |  | Asks Bazel how each file is compiled, and writes it down for other programs. |
 | Build the project | `\rb` |  |  | Builds the project with the active configuration. |
 | Run the chosen task | `\rB` | `Cmd+Shift+B` | `Ctrl+Shift+B` | Runs the task chosen in the Build tab. |
 | Stop the build | `\rs` | `Cmd+.` | `Ctrl+.` | Stops the build or run under way. |
@@ -968,6 +969,7 @@ are show.
 | Build in a clean environment | `\rk` |  |  | Builds a fresh copy of the project, without your own settings and tools. |
 | Run a task in a clean environment… | `\rK` |  |  | Runs a task in a fresh copy of the project, without your own settings and tools. |
 | Choose the CMake configuration… | `\rc` |  |  | Chooses which CMake build folder or preset is built. |
+| Choose the Spack environment… | `\rY` |  |  | Picks which Spack environment the project's builds use, or none. |
 | Edit the run configurations | `\re` |  |  | Opens the file with the programs, arguments and boards that can be run. |
 | Run with arguments… | `\ra` |  |  | Runs the program once with other arguments. |
 | Run the tests | `\rt` |  |  | Runs all of the project's tests. |
@@ -1045,6 +1047,8 @@ are show.
 | Command | Menu | macOS | Linux | What it does |
 |---|---|---|---|---|
 | Open the notes | `\NN` |  |  | Opens the Notes window on your notes folder. |
+| Notes folders… | `\NO` |  |  | Lists the folders of notes that are open, to say what each is allowed or take one out. |
+| Add a folder of notes… | `\NA` |  |  | Opens another folder beside your notes, under a name that links to its notes use. |
 | New note… | `\Nn` |  |  | Asks for a name and makes a note with that name as its heading. |
 | Find in notes… | `\Nf` |  |  | Finds text in all your notes. |
 | Insert a link to a note… | `\Nl` |  |  | Puts in a link to a note you choose. |
@@ -1198,6 +1202,7 @@ are show.
 | Show the vector registers | `\d,v` |  |  | Shows the processor's vector registers by lane while the program is stopped. |
 | Show what the log points say | `\d,l` |  |  | Lists what the log points printed, with the time and the place. |
 | Plot the log points' numbers | `\d,p` |  |  | Draws the numbers the log points printed as curves. |
+| Show the board's heap as a map | `\d,h` |  |  | Draws the heap of the board being debugged: each block its allocator gave out, and the holes between. |
 | Show the order threads take locks | `\d,o` |  |  | Shows the order in which threads took locks, and the deadlocks that order allows. |
 | Debug init.lua and the plugins | `\d,s` |  |  | Debugs init.lua and the plugins inside this window, with breakpoints. |
 | Show the scripts' events as they happen | `\d,e` |  |  | Lists each event the Lua scripts are told of, as it happens. |
@@ -1207,6 +1212,21 @@ are show.
 | Show the lines that lose precision | `\d%s` |  |  | Opens the report of the last precision check. |
 | Follow a bad result to its cause | `\d%f` |  |  | Goes from a wrong floating-point result to the operation that lost its precision. |
 | Stop the precision check | `\d%x` |  |  | Stops the precision check that is running. |
+| Compare an array in lower precisions… | `\d%n` |  |  | Compares a result in full with the same in half precision, bfloat16 or 8-bit floats. |
+| Run a command in each number format… | `\d%r` |  |  | Runs a command once in each number format, and compares the arrays it writes. |
+| Stop the runs in each number format | `\d%R` |  |  | Ends the runs of the command in each number format. |
+| Find the first step whose result changes… | `\d%c` |  |  | Runs a GPU program many times, and finds the first kernel whose result is not the same. |
+| Show the first step whose result changes | `\d%C` |  |  | Opens the report of the last such search, to go to the places and compare the values. |
+| Stop looking for the step that changes | `\d%X` |  |  | Ends the runs that look for the step whose result changes. |
+| Run an MPI program, its output by rank… | `\d@r` |  |  | Runs an MPI program and shows each line with the rank that printed it. |
+| Show the MPI ranks' output | `\d@o` |  |  | Shows the last MPI run's output by rank. |
+| Split this output by MPI rank | `\d@s` |  |  | Splits the labelled output in this tab by the rank that printed it. |
+| Record where the MPI ranks wait… | `\d@w` |  |  | Runs an MPI program and records how long each rank waits for the others, then names the slow one. |
+| Show where the MPI ranks wait | `\d@m` |  |  | Shows the last recorded MPI run as a map of waiting time by rank and step. |
+| Stop the MPI run | `\d@x` |  |  | Stops the MPI program blit is running; what it recorded so far is kept. |
+| Compare a variable across the MPI ranks… | `\d@v` |  |  | Shows an expression's value in every MPI rank being debugged, and which ranks differ. |
+| Pause every MPI rank | `\d@p` |  |  | Pauses every MPI rank being debugged. |
+| Continue every MPI rank | `\d@c` |  |  | Lets every MPI rank being debugged go on. |
 | Next page of memory | `\dMn` |  |  | Shows the memory after the page on show. |
 | Previous page of memory | `\dMp` |  |  | Shows the memory before the page on show. |
 | Write to memory at the cursor… | `\dMw` |  |  | Writes bytes you type into the program's memory at the cursor. |
@@ -1218,9 +1238,14 @@ are show.
 | Show the GPU's waves | `\dgw` |  |  | Lists the GPU's waves by kernel and place while the program is stopped. |
 | Show the GPU's vector registers | `\dgr` |  |  | Shows the current GPU wave's vector registers by lane. |
 | Show the GPU's dispatches | `\dgd` |  |  | Lists the kernels running on the GPU, with its agents and queues. |
-| Stop when a HIP call fails (on or off) | `\dgh` |  |  | Has the debugger stop at the first HIP call that returns an error. |
+| Stop when a HIP or CUDA call fails (on or off) | `\dgh` |  |  | Stops the GPU debugger at a HIP or CUDA call that returns an error, from the next session on. |
 | Show a program's GPU code (ISA)… | `\dgi` |  |  | Shows the GPU machine code in a built program or library. |
+| Show another form of the GPU code | `\dgn` |  |  | Switches the ISA tab to the code's other form, from CUDA's SASS to its PTX for one. |
 | Show a Triton kernel's GPU code… | `\dgT` |  |  | Lists the kernels in Triton's cache and shows the GPU code of one. |
+| Follow a Triton kernel through its compile… | `\dgP` |  |  | Shows a Triton kernel's code at each stage beside its Python and the GPU's instructions. |
+| Show another stage of the Triton kernel's compile… | `\dgt` |  |  | Lists the stages of the kernel's compile, and shows the one you pick. |
+| Show the next stage of the Triton kernel's compile | `\dg]` |  |  | Shows the kernel's code one stage nearer to the GPU's instructions. |
+| Show the stage before of the Triton kernel's compile | `\dg[` |  |  | Shows the kernel's code one stage nearer to its Python. |
 | Show the GPU machine's report | `\dgm` |  |  | Reports the ROCm version, driver, firmware and health of the machine's GPUs. |
 | Dump the GPU's waves | `\dgD` |  |  | Has a running GPU program write all its waves to a dump, and opens it. |
 | Show a value in each GPU lane… | `\dgl` |  |  | Shows the value of expressions in every active lane of the GPU wave. |
@@ -1234,14 +1259,21 @@ are show.
 | Switch clangd between the host's and the GPU's view of HIP files | `\dgp` |  |  | Has clangd read HIP files as they are compiled for the host, or for the GPU. |
 | Port the file from CUDA (hipify, shown first) | `\dgH` |  |  | Ports a CUDA file to HIP with hipify, and shows the change as a diff first. |
 | Look for CUDA's assumptions in the file (porting lint) | `\dgL` |  |  | Marks the places in the file that assume an NVIDIA GPU. |
+| Check a GPU program for memory errors and races… | `\dge` |  |  | Runs the program under a checker for its GPU, and puts what it finds in Problems. |
 | Check the GPU kernels' memory accesses (Omniprobe)… | `\dgM` |  |  | Runs the program under Omniprobe and reports how its GPU kernels use memory. |
 | Open an Omniprobe report of the GPU's memory accesses… | `\dgO` |  |  | Opens a report that Omniprobe wrote before. |
+| Find races between the CPU and the GPU | `\dgC` |  |  | Runs a HIP or CUDA program and finds shared memory used with no wait between. |
+| Find races between the CPU and the GPU with… | `\dgW` |  |  | Picks which race checker runs: blit's own recorder or Scabbard. |
+| Show the races between the CPU and the GPU | `\dgV` |  |  | Opens the last run's report of races again. |
+| Open a report of races between the CPU and the GPU… | `\dgE` |  |  | Opens the report of a race checker's run made elsewhere. |
 | Sweep a command over parameters… | `\dgS` |  |  | Runs a command over a grid of values and shows which is fastest. |
 | Sweep a GPU kernel over parameters… | `\dgK` |  |  | Runs a program over a grid of values and compares the time of each GPU kernel. |
 | Compare two arrays… | `\dgA` |  |  | Compares two saved arrays and shows where, and by how much, they differ. |
 | Show the Vulkan spec's statement of the picked problem's VUID | `\dgv` |  |  | Shows what the Vulkan specification says about the validation error picked in Problems. |
+| Run the shader live | `\dgG` |  |  | Draws the shader in a tab beside it, again at each save, with a line for each of its inputs. |
 | Stop the sweep | `\dgx` |  |  | Stops the sweep after the run under way. |
 | Capture a frame | `\dgf` |  |  | Records one frame of a running Metal program to a file that Xcode opens. |
+| Open a graphics capture… | `\dgF` |  |  | Opens a RenderDoc or Radeon GPU Profiler capture, with a frame's draws, state and pictures. |
 | Open a GPU dump… | `\dgu` |  |  | Opens a dump of GPU waves, grouped by kernel and place. |
 | Dump a batch job's GPU waves | `\dgb` |  |  | Has a Slurm job's programs write their GPU waves to their log, and opens it. |
 
@@ -1423,6 +1455,7 @@ are show.
 | Make software for a hardware handoff… | `\h@n` |  |  | Makes a software project for the processor in a hardware handoff (`.xsa` or `.hwh`). |
 | Update the software from its hardware handoff | `\h@u` |  |  | Reads the hardware handoff again and updates the files made from it. |
 | Show the hardware handoff | `\h@s` |  |  | Shows a hardware handoff's processors, memories and peripherals. |
+| Generate the system's HDL from its blocks | `\h@g` |  |  | Writes the AXI interconnect, the wrappers, the top module, a C header and a file list for the .blocks file in front. |
 | Program the FPGA, load the program and debug it | `\h@d` |  |  | Builds the program, programs the FPGA, loads the program and starts the debugger. |
 | Watch the CAN bus… | `\hqw` |  |  | Shows the frames on a CAN bus as they come, decoded by the project's database. |
 | Open a CAN log… | `\hqo` |  |  | Shows a log of CAN frames, decoded by the project's database. |
@@ -1451,6 +1484,7 @@ are show.
 | Show utilization by module | `\h%m` |  |  | Shows what each module of the design uses: LUTs, registers, block RAM and DSPs. |
 | Compare utilization by module with… | `\h%=` |  |  | Shows which modules grew or shrank against an earlier build or another report. |
 | Show utilization and timing by commit | `\h%c` |  |  | Plots the design's size and timing over the project's commits. |
+| Estimate power from activity | `\h%p` |  |  | Works out a design's power in Vivado or OpenSTA from what a simulation's waves did. |
 | Program the FPGA (SRAM) | `\hvp` |  |  | Loads the bitstream into the FPGA, until its power goes. |
 | Program the FPGA's flash | `\hvP` |  |  | Writes the bitstream to the board's flash, where it stays without power, after asking. |
 | Show the run's results | `\hvr` |  |  | Shows the timing, size and messages of the last FPGA build. |
@@ -1768,6 +1802,7 @@ are show.
 |---|---|---|---|---|
 | Record a profile of the Profile tab's program | `\pr` |  |  | Runs the program and records where it spends its time. |
 | Record a memory profile of the Profile tab's program | `\pm` |  |  | Records what memory the program allocates, and where. |
+| Run the program with a live heap map… | `\ph` |  |  | Runs a program with blit's allocator and draws every block it holds, by address, while it runs. |
 | Record a profile of the Profile tab's program's waiting | `\pw` |  |  | Records where the program waits: on locks, files, the network or sleep. |
 | Attach the profiler to a running program… | `\pa` |  |  | Records a profile of a program that is already running. |
 | Profile with Coz: which lines would speed the program up (causal profiling)… | `\pC` |  |  | Finds the lines whose speed would matter most to the whole program, with Coz. |
@@ -1775,6 +1810,12 @@ are show.
 | Count the Profile tab's program's events (perf stat) | `\ps` |  |  | Runs the program and counts cycles, cache misses, branches and more. |
 | Measure the Profile tab's program's energy (RAPL) | `\pe` |  |  | Measures the energy the program uses, on Linux. |
 | Show where the Profile tab's program's pipeline slots go (top-down) | `\pT` |  |  | Says what holds the processor back: the front end, bad guesses, the back end or nothing. |
+| Count the Profile tab's program by a group of CPU counters (LIKWID, perf)… | `\pg` |  |  | Runs the program with the counters you pick: memory bandwidth, branches and so on. |
+| Place the Profile tab's program on the CPU's roofline | `\pR` |  |  | Draws how near the program comes to the most the CPU and its memory can do. |
+| Measure the CPU's roofline ceilings again | `\pH` |  |  | Measures anew the most that the CPU can compute and its memory can move. |
+| Show the cache lines the Profile tab's program's threads contend for (perf c2c) | `\pF` |  |  | Lists the cache lines that threads take from each other, with the fields in each. |
+| Hide the contended cache lines' marks | `\pj` |  |  | Takes the marks of contended fields off the source. |
+| Show which memory node each allocation of the Profile tab's program lands on | `\pP` |  |  | Runs the program and lists its allocations by the memory node their pages are on. |
 | Show the profile's OpenMP regions | `\pO` |  |  | Shows the profile's OpenMP regions and how evenly their threads worked. |
 | Show the CPU topology | `\pU` |  |  | Shows the machine's cores, threads, caches and memory nodes. |
 | Stop recording | `\px` |  |  | Ends the recording and shows the profile. |
@@ -1785,6 +1826,7 @@ are show.
 | Show or hide inline performance labels | `\pl` |  |  | Shows beside each line how much time it took in the profile, or hides it. |
 | Open a trace… | `\pt` |  |  | Opens a trace of events over time, such as Chrome's or Perfetto's. |
 | Show the trace's calls between modules… | `\pq` |  |  | Draws the calls between a recorded program's parts as a sequence diagram. |
+| Show where the GPU's waves waited | `\pW` |  |  | Opens a page of the clocks a capture's shaders spent waiting, by kind of instruction and by draw. |
 | Show the trace's GPU memory | `\pM` |  |  | Shows how much GPU memory the traced program used over time. |
 | Trace a command's system calls… | `\pS` |  |  | Runs a command and shows its system calls over time. |
 | Trace a running program's system calls… | `\pA` |  |  | Records the system calls of a process that is already running. |
