@@ -218,7 +218,7 @@ def test_calls_between_modules(t):
     t.check("in a tab of its own, every arrow a node", ("tab Calls: calls.json" in got, "nodes 4" in got), (True, True))
     got = opened(t, trace, calls + drawn + "key:j;frame;diagramwait;diagramtab;key:Return;frame;tracedump:status")
     t.check("j: the first arrow", [l for l in got if l.startswith("> ")],
-            ["> message:1: app \u2192 net::Http: fetch \u00b7 4 calls, 500 \u00b5s on average \u00b7 the first at 100 \u00b5s on main (net.cpp:12)"])
+            ["> call:1: app \u2192 net::Http: fetch \u00b7 4 calls, 500 \u00b5s on average \u00b7 the first at 100 \u00b5s on main (net.cpp:12)"])
     t.check("Enter: its call in the trace", got[-1].split(" \u00b7 ")[:3], ["net::Http::fetch", "500 \u00b5s", "at 100 \u00b5s"])
     got = opened(t, trace, calls + drawn + "key:j;frame;diagramwait;key:s;frame;docdump:0")
     t.check("s: its source", got[-1], "> |line 12")

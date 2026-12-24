@@ -652,7 +652,7 @@ private:
 
     void node(const Call& c, const std::string& about) {
         DiagramNode n;
-        n.id = "message:" + std::to_string(event_);
+        n.id = "call:" + std::to_string(event_);
         n.about = about;
         const TraceSpan& s = ix_.spans()[c.span];
         if (s.place) {
