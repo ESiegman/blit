@@ -99,8 +99,12 @@ def table(lines):
     for l in lines[next(i for i, l in enumerate(lines) if l.startswith("Function ")) + 1:]:
         if not l:
             break
-        m = re.match(r"(\w+) +(\d+) +(-|[\d.]+ \w+) +(-|[\d.]+ \w+) +[\d.]+ \w+(?:  (.*))?$", l)
-        slow = re.sub(r"[\d.]+ (us|ms)", "T", m[5] or "")
+        m = re.match(r"(\w+) +(\d+) +(-|[\d.]+ \w+) +(-|[\d.]+ \w+) +([\d.]+) \w+(?:  (.*))?$", l)
+        slow = re.sub(r"[\d.]+ (us|ms)", "T", m[6] or "")
+        # (A Mac's pseudo-terminal can take longer for any call than the limit: then it is rightly said of each, and says nothing here.)
+        alone = re.search(r"([\d.]+) ms by itself", m[6] or "")
+        if alone and float(alone[1]) > float(m[5]) and m[1] != "hal_page_write":
+            slow = ""
         out[m[1]] = m[2] + (" " + slow if slow.startswith("too slow") else "")
     return {k: v for k, v in out.items() if v != "0"}
 

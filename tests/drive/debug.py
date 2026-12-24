@@ -242,6 +242,8 @@ def test_a_folder_with_a_space(t):
     setup(t)
     os.makedirs(t.path("here/two words"))
     shutil.copy2(t.path("here/count"), t.path("here/two words/count"))
+    if os.path.isdir(t.path("here/count.dSYM")):  # (a Mac's: the program's debug information, looked for beside it)
+        shutil.copytree(t.path("here/count.dSYM"), t.path("here/two words/count.dSYM"))
     for a in adapters():
         got = run(t, a + "debug:program=" + t.path("here/two words/count") + ";break:8;key:F5;debugwait:stopped;debugdump")
         check(t, a + "stopped at a breakpoint set before it ran", sub(r"; vars: .*", "", sub(r".* ;; stopped", "stopped", got)), "stopped (breakpoint); stack: square@8 main@15")

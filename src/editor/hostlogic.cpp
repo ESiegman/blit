@@ -1,8 +1,12 @@
 #include "hostlogic.hpp"
 
+#include <fcntl.h>
+#include <sys/stat.h>
+
 #include <algorithm>
 #include <atomic>
 #include <cctype>
+#include <ctime>
 #include <filesystem>
 #include <mutex>
 #include <thread>
@@ -18,6 +22,26 @@
 namespace blit {
 
 namespace {
+
+// A file's change time in nanoseconds (0: it is not there). Not
+// std::filesystem's: on a Mac libstdc++ has whole seconds, and a source
+// saved in the second it was built in would never be built again.
+i64 changed_at(const std::string& path) {
+    struct stat st;
+    if (::stat(path.c_str(), &st) != 0) return 0;
+#if defined(__APPLE__)
+    return static_cast<i64>(st.st_mtimespec.tv_sec) * 1'000'000'000 + st.st_mtimespec.tv_nsec;
+#else
+    return static_cast<i64>(st.st_mtim.tv_sec) * 1'000'000'000 + st.st_mtim.tv_nsec;
+#endif
+}
+
+void set_changed_at(const std::string& path, i64 ns) {
+    timespec t[2] = {};
+    t[0].tv_nsec = UTIME_OMIT;  // (read: as it was)
+    t[1].tv_sec = static_cast<time_t>(ns / 1'000'000'000), t[1].tv_nsec = static_cast<long>(ns % 1'000'000'000);
+    (void)::utimensat(AT_FDCWD, path.c_str(), t, 0);  // (else: made when it was done)
+}
 
 namespace fs = std::filesystem;
 
@@ -419,15 +443,14 @@ HostLogicBuild hostlogic_build(const std::string& root, const HostLogic& c, std:
     };
     std::error_code ec;
     if (!c.build.empty()) {
-        const auto was = fs::last_write_time(b.program, ec);
-        const bool there = !ec;
+        const i64 was = changed_at(b.program);
         std::string cmd = c.build;
         if (const size_t at = cmd.find("{files}"); at != std::string::npos) cmd.replace(at, 7, sh_word(host) + " " + sh_word(calls));
         const int st = run({"sh", "-c", cmd}, &b.output);
         if (st) return explained(why.empty() ? "the logic did not build" : why);
-        const auto now = fs::last_write_time(b.program, ec);
-        if (ec) return fail("the build made no " + c.program);
-        b.program_new = !there || now != was;
+        const i64 now = changed_at(b.program);
+        if (!now) return fail("the build made no " + c.program);
+        b.program_new = now != was;
         b.ok = true;
         return b;
     }
@@ -456,19 +479,19 @@ HostLogicBuild hostlogic_build(const std::string& root, const HostLogic& c, std:
         s.argv.insert(s.argv.end(), {"-MMD", "-MF", s.object + ".d", "-c", i < c.sources.size() ? sources[i] : s.source, "-o", s.object});
         std::string how, deps;
         s.stale = !fs_read(s.object + ".how", &how) || how != joined(s.argv) || !fs_read(s.object + ".d", &deps);
-        const auto made = fs::last_write_time(s.object, ec);
-        if (ec) s.stale = true;
+        const i64 made = changed_at(s.object);
+        if (!made) s.stale = true;
         if (!s.stale)
             for (const std::string& d : deps_read(deps)) {
-                const auto at = fs::last_write_time(whole_path(root, d), ec);
-                if (ec || at > made) s.stale = true;
+                const i64 at = changed_at(whole_path(root, d));
+                if (!at || at > made) s.stale = true;
             }
         steps.push_back(std::move(s));
     }
     // (An object's time is that of the start, by the file system's own clock: a source saved as it was compiled is newer.)
     const std::string stamp = dir + "/obj/began";
     if (!fs_write(stamp, "", &why)) return fail("cannot write " + stamp + ": " + why);
-    const auto began = fs::last_write_time(stamp, ec);
+    const i64 began = changed_at(stamp);
     std::mutex mu;
     std::atomic<size_t> next{0};
     bool failed = false;
@@ -492,7 +515,7 @@ HostLogicBuild hostlogic_build(const std::string& root, const HostLogic& c, std:
                     if (st == kProcessFailed) b.why = s.argv[0] + " could not be started";
                     fs::remove(s.object, e);
                 } else {
-                    fs::last_write_time(s.object, began, e);
+                    set_changed_at(s.object, began);
                     if (!fs_write(s.object + ".how", joined(s.argv), &no)) failed = true, b.why = "cannot write " + s.object + ".how: " + no;
                 }
             }

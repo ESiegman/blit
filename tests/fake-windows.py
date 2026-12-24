@@ -91,9 +91,9 @@ def main():
             h.write(body)
         os.chmod(agent, 0o755)
     say("BLIT-START")
-    env = dict(os.environ, HOME=ROOT + HOME, PATH=ROOT + "/bin:" + os.environ["PATH"])
-    for var in ("SHELL", "ENV"):
-        env.pop(var, None)
+    # (With no SHELL a Mac's sh, which is bash, takes the account's own: a test account's is /usr/bin/false.)
+    env = dict(os.environ, HOME=ROOT + HOME, PATH=ROOT + "/bin:" + os.environ["PATH"], SHELL="/bin/sh")
+    env.pop("ENV", None)
     p = subprocess.Popen([agent, "--attach"], stdin=subprocess.PIPE, stdout=subprocess.PIPE, env=env)
 
     def there(op, b):

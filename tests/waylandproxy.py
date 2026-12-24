@@ -40,7 +40,7 @@ class Proxy:
     def _pass(self, client):
         up = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
         up.connect(self.server)
-        left = b""  # (of the compositor's words, the start of a message not whole yet)
+        left, held = b"", []  # (of the compositor's words, the start of a message not whole yet; and what came with it)
         with selectors.DefaultSelector() as sel, client, up:
             sel.register(client, selectors.EVENT_READ, up)
             sel.register(up, selectors.EVENT_READ, client)
@@ -52,6 +52,10 @@ class Proxy:
                             return
                         if key.fileobj is up:
                             data, left = self._read(left + data)
+                            if not data:
+                                held += fds
+                                continue
+                            fds, held = held + fds, []
                         send(key.data, data, fds)
                     except OSError:
                         return
@@ -70,6 +74,31 @@ class Proxy:
                 continue
             out.append(message)
         return b"".join(out), data[at:]
+
+
+def offered(path):
+    """The names of the globals that the compositor at path offers."""
+    names, data, at = [], b"", 0
+    with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as s:
+        s.settimeout(10)
+        s.connect(path)
+        # wl_display.get_registry (2), then wl_display.sync (3): done once 3 is answered.
+        s.sendall(struct.pack("=IIIIII", 1, 12 << 16 | 1, 2, 1, 12 << 16, 3))
+        while True:
+            got = s.recv(65536)
+            if not got:
+                return names
+            data += got
+            while at + 8 <= len(data):
+                who, word = struct.unpack_from("=II", data, at)
+                if at + (word >> 16) > len(data):
+                    break
+                if who == 3:
+                    return names
+                if who == 2 and not word & 0xFFFF:  # (global: its number, its name, its version)
+                    size = struct.unpack_from("=I", data, at + 12)[0]
+                    names.append(data[at + 16:at + 15 + size].decode())
+                at += word >> 16
 
 
 def receive(s):

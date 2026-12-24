@@ -293,7 +293,8 @@ def test_tcp_and_udp(t):
         with socket.socket() as free:
             free.bind(("127.0.0.1", 0))
             g = t.write("none.http", "TCP 127.0.0.1:%d\n\nx\n" % free.getsockname()[1])
-            t.check("nobody there", "Connection refused, 1 message not sent" in run(t, "%s;netdump:refused" % ENTER, g), True)
+        # (Closed first: a Mac answers nothing for a port that is taken and not listened to.)
+        t.check("nobody there", "Connection refused, 1 message not sent" in run(t, "%s;netdump:refused" % ENTER, g), True)
     finally:
         for s in (a, b):
             s.shutdown()

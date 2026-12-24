@@ -35,7 +35,11 @@ constexpr std::string_view kSay =
     "  head -c 4000 \"$d/$3.err\" >&2\n"
     "}\n";
 
-// (What an earlier blit left is removed a day on: one that was killed cannot.)
+// (What an earlier blit left is removed a day on: one that was killed cannot.
+// A step's output goes to its file through tee, which writes what it reads
+// at once: a Mac's head writes when it ends, and one stopped at the time
+// limit would have kept nothing. head ends them both at the size kept, and
+// what came after it is cut off.)
 constexpr std::string_view kRun =
     "sh=$1 in=$2 out=$3 kept=$4 shown=$5 both=$6 step=$7; shift 7\n"
     "umask 077\n"
@@ -44,11 +48,13 @@ constexpr std::string_view kRun =
     "[ -n \"$sh\" ] || { command -v bash >/dev/null 2>&1 && sh=bash || sh=sh; }\n"
     "case $in in '') in=/dev/null;; *) in=$d/$in.out;; esac\n"
     ": >\"$d/$out.err\"\n"
+    "keep() { tee \"$d/$out.out\" | head -c \"$kept\" >/dev/null; }\n"
     "if [ -n \"$both\" ]; then\n"
-    "  { \"$sh\" -c \"$step\" <\"$in\" 2>&1; echo $? >\"$d/$out.st\"; } | head -c \"$kept\" >\"$d/$out.out\"\n"
+    "  { \"$sh\" -c \"$step\" <\"$in\" 2>&1; echo $? >\"$d/$out.st\"; } | keep\n"
     "else\n"
-    "  { { \"$sh\" -c \"$step\" <\"$in\" 2>&3 3>&-; echo $? >\"$d/$out.st\"; } | head -c \"$kept\" >\"$d/$out.out\" 3>&-; } 3>&1 | { head -c 1000000; cat >/dev/null; } >\"$d/$out.err\"\n"
+    "  { { \"$sh\" -c \"$step\" <\"$in\" 2>&3 3>&-; echo $? >\"$d/$out.st\"; } | keep 3>&-; } 3>&1 | { head -c 1000000; cat >/dev/null; } >\"$d/$out.err\"\n"
     "fi\n"
+    "[ \"$(wc -c <\"$d/$out.out\")\" -le \"$kept\" ] || { head -c \"$kept\" \"$d/$out.out\" >\"$d/$out.cut\" && mv -f \"$d/$out.cut\" \"$d/$out.out\"; }\n"
     "say \"$out\"\n";
 
 std::string count(u64 n) {

@@ -10,6 +10,10 @@ what is asked of the scroll here is the rate, and that few frames are
 dropped (the best of three runs); on a machine with nothing else to do it is
 none: --strict asks for that, and prints the figures (docs/development.md).
 
+Weston 14 has no wp_fifo_v1, and Mesa's Vulkan then draws a frame
+only once the one before it is shown: vkcube has 37 frames a second of 60
+there, as blit has. So the idle window alone is looked at on one of those.
+
 Skipped where a server is not installed or has no such option; 77 where
 none ran.
 
@@ -39,10 +43,11 @@ def bench(blit, home, env, name, seconds):
     raise RuntimeError("--bench %s: exit %d\n%s\n%s" % (name, r.returncode, r.stdout[-1000:], r.stderr[-2000:]))
 
 
-def on_display(blit, home, env, what, hz, waits, strict, seconds):
-    """What failed (None: blit cannot draw there)."""
+def on_display(blit, home, env, what, hz, waits, paced, strict, seconds):
+    """What failed (None: blit cannot draw there). waits: frames wait for the
+    refresh there; paced: a program can have every refresh."""
     best = None
-    for _ in range(1 if strict else 3):
+    for _ in range(1 if strict or not paced else 3):
         got = bench(blit, home, env, "pace", seconds)
         if got is None:
             return None
@@ -57,6 +62,11 @@ def on_display(blit, home, env, what, hz, waits, strict, seconds):
     print("framerate: %s: %.1f frames a second, the display %s (measured %.2f), %d of %d dropped; idle: %d frames, %.2f%% of a CPU" %
           (what, rate, got["display"], got["display_hz"], got["dropped"], got["shown"], idle["frames_drawn"], idle["cpu_percent"]))
     failed = []
+    if idle["frames_drawn"]:
+        failed.append("%s: an idle window drew %d frames" % (what, idle["frames_drawn"]))
+    if not paced:
+        print("framerate: %s: the rate not judged (no wp_fifo_v1 there: no Vulkan program has every refresh)" % what)
+        return failed
     few = 0 if strict else 0.2
     if abs(rate - hz) > (hz * 0.005 + 4 / seconds if strict else hz * 0.2):  # (4: those begun ahead of their turn)
         failed.append("%s: %.1f frames a second, not about %d" % (what, rate, hz))
@@ -64,8 +74,6 @@ def on_display(blit, home, env, what, hz, waits, strict, seconds):
         failed.append("%s: no frame was heard of reaching the screen" % what)
     if got["dropped"] > got["shown"] * few:
         failed.append("%s: %d of %d frames dropped" % (what, got["dropped"], got["shown"]))
-    if idle["frames_drawn"]:
-        failed.append("%s: an idle window drew %d frames" % (what, idle["frames_drawn"]))
     return failed
 
 
@@ -88,13 +96,15 @@ def main():
         if server is None:
             print("framerate: %s skipped (%s)" % (what, why))
             continue
-        between = None
+        between, paced = None, True
         if wayland:
             run = env["XDG_RUNTIME_DIR"]
-            between = waylandproxy.Proxy(os.path.join(run, env["WAYLAND_DISPLAY"]), os.path.join(run, "between"), ["wp_commit_timing_manager_v1"])
+            weston = os.path.join(run, env["WAYLAND_DISPLAY"])
+            paced = "wp_fifo_manager_v1" in waylandproxy.offered(weston)
+            between = waylandproxy.Proxy(weston, os.path.join(run, "between"), ["wp_commit_timing_manager_v1"])
             env["WAYLAND_DISPLAY"] = "between"
         try:
-            got = on_display(blit, home, env, what, hz, wayland, strict, seconds)
+            got = on_display(blit, home, env, what, hz, wayland, paced, strict, seconds)
         finally:
             if between:
                 between.close()

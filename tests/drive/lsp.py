@@ -1051,7 +1051,7 @@ def test_devdocs(t):
         server.shutdown()
     out = [l for l in t.once("workdir:%s;frame;vim:ff;vim:K;settle;frame;tabsdump;vim:ggVG;frame;seldump;key:Escape;vim:/printf;key:Return;key:Return;settle;frame;tabsdump" % P, P + "/v.cpp", size="1400x900", env=env) if not l.startswith("blit: ")]
     t.check("then, offline: K on std::vector, its page from the set; a link in it followed there", out[-3:], ["Docs: std::vector", "[# std::vector /  / A sequence. See [printf](devdocs://cpp/io/c/fprintf).]", "Docs: printf"])
-    out = [no_footer(l) for l in t.once("workdir:%s;frame;command:Search the documentation…;settle;frame;text:vector;frame;finddump" % P, P + "/v.cpp", size="1400x900", env=dict(env, PATH="/nonexistent")) if l.startswith("pick")]
+    out = [no_footer(l) for l in t.once("workdir:%s;frame;command:Search the documentation…;settle;frame;text:vector;findwait;settle;frame;finddump" % P, P + "/v.cpp", size="1400x900", env=dict(env, PATH="/nonexistent")) if l.startswith("pick")]
     t.check("its entries searched with the man pages", out[-1:], ["pick [vector] 1 : >std::vector  · Containers"])
 
 
