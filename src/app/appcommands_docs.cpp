@@ -26,6 +26,7 @@
 #include "appnotelive.hpp"
 #include "appnoteresults.hpp"
 #include "apppicturelink.hpp"
+#include "appnotecards.hpp"
 #include "appnotes.hpp"
 #include "applog.hpp"
 #include "appregexengines.hpp"
@@ -69,6 +70,7 @@ BLIT_COMMANDS(Docs, 1500) {
     for (const auto& [title, what] : {std::pair{"Indent the list item", Live::kItemIn}, {"Outdent the list item", Live::kItemOut}, {"Move the list item up", Live::kItemUp},
                                       {"Move the list item down", Live::kItemDown}, {"Go to the next table cell", Live::kCellNext}, {"Go to the table cell before", Live::kCellBefore}})
         cmds.own(title, {}, [this, what] { note_live().run(what); }).needs |= kNeedText;
+    cmds.own("Review the cards in notes", {}, [this] { note_cards().review(); });
     cmds.own("Capture a note\xE2\x80\xA6", {}, [this] { notes().capture(); });
     cmds.own("Move this comment to a note\xE2\x80\xA6", {}, [this] { code_notes().put(true); }).needs |= kNeedText;
     cmds.own("Copy this comment to a note\xE2\x80\xA6", {}, [this] { code_notes().put(false); }).needs |= kNeedText;

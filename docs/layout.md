@@ -285,6 +285,7 @@ the editor (blit), but App: the engines, models and views its features use, the 
 - `canbits.cpp, canbits.hpp`: Which bits of a CAN message change (appcan.cpp)
 - `cankcd.cpp`: A KCD file (Kayak's CAN database, XML) read into what a DBC is read into (can.hpp)
 - `canreplay.cpp, canreplay.hpp`: A CAN log sent onto a bus again (appcanreplay.cpp)
+- `cardschedule.cpp, cardschedule.hpp`: When a card is to be asked again
 - `cargo.cpp, cargo.hpp`: A Rust project as Cargo has it
 - `cargotests.cpp, cargotests.hpp`: Rust's tests for the Tests tab, as cargo test runs them and as cargo-nextest does (a project with a .config/nextest.toml)
 - `cbor.cpp, cbor.hpp`: CBOR (RFC 8949), as much of it as devices speak
@@ -585,6 +586,7 @@ the editor (blit), but App: the engines, models and views its features use, the 
 - `ninjalog.cpp, ninjalog.hpp`: Ninja's log of a build (.ninja_log) and its graph as its own tools print it (ninja -t query, -t deps), read
 - `ninjaprogress.cpp, ninjaprogress.hpp`: How far a build has got, read from its output
 - `notebook.cpp, notebook.hpp`: A Jupyter notebook (.ipynb) as a script to edit, and back
+- `notecards.cpp, notecards.hpp`: Cards in notes, to learn by being asked
 - `notecells.cpp, notecells.hpp`: The code in a Markdown file's cells (its fenced blocks), as the code tools take it
 - `noteembed.cpp, noteembed.hpp`: A note as it is shown
 - `notefiles.cpp, notefiles.hpp`: The notes blit makes and writes in for the user, and the rows its pickers show of them
@@ -1055,6 +1057,7 @@ the editor (blit): App and its features (app*.cpp, one file per feature), and ma
 - `appnetlist.cpp, appnetlist.hpp`: The vendor's schematic (appnetlist.cpp)
 - `appnetpad.cpp, appnetpad.hpp`: Network requests written as text (appnetpad.cpp)
 - `appnotebook.cpp, appnotebook.hpp`: Jupyter notebooks: an .ipynb opened as the script of its cells, saved back as the notebook, its outputs shown
+- `appnotecards.cpp, appnotecards.hpp`: "Review the cards in notes" (appnotecards.cpp, over notecards.hpp)
 - `appnotelinks.cpp, appnotelinks.hpp`: Links between notes in the app (appnotelinks.cpp, over notelinks.hpp and the index appnotes.hpp keeps)
 - `appnotes.cpp, appnotes.hpp`: Notes (appnotes.cpp, over notesindex.hpp)
 - `appnotetasks.cpp`: The Notes window's Tasks tab (NotesFeature, appnotes.hpp)

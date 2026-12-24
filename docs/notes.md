@@ -13,6 +13,7 @@ On this page:
 - [Daily notes](#daily-notes)
 - [Templates](#templates)
 - [Tasks](#tasks)
+- [Cards](#cards)
 - [Links between notes](#links-between-notes)
 - [Pictures, files and embeds](#pictures-files-and-embeds)
 - [Live results](#live-results)
@@ -80,6 +81,7 @@ The notes' commands are in the command menu (`\`) of every window, under
 | | `\Nr` | Rename or move this note… |
 | | `\NR` | Embed a live result… |
 | | `\NF` | Freeze a live result at a run… |
+| | `\Nq` | Review the cards in notes |
 | | `\Nc` | Capture a note… |
 | | `\Nh`, `\NH` | Save the PDF passage to its note, or to a note… |
 | | `\Nm` | Move this comment to a note… |
@@ -290,6 +292,82 @@ Each heading in the tab adds up the `effort:` of the open tasks under it, so
 `h` gives the total for each day or for each note. The tab's first line has
 the total of them all, without those that wait: they are in the totals of the
 headings only while `w` lists them.
+
+## Cards
+
+A line that starts with `Q:` and the next that starts with `A:`, in any note,
+are a card: a question to be asked again and again, less often the better you
+know its answer.
+
+````markdown
+Q: What does a parser make of the tokens?
+A: A tree.
+
+- Q: What is the area of a circle?
+  A: $\pi r^2$, for a radius $r$.
+
+Q: What does this print?
+```cpp
+std::cout << 7 / 2;
+```
+A: `3`: it divides whole numbers.
+````
+
+Each part can be several lines, and goes on to the first empty line, but for
+those in a code block or a `$$` formula, or right above one: a formula under an
+answer is part of it. One empty line or more can be between the
+question and its answer. Cards in the folder `templates` are not asked. blit
+makes no cards by itself: they are the ones you write.
+
+**Review the cards in notes** (`\Nq`) asks those due today, one at a time, in a
+tab of their own, drawn as in the [preview](files.md#markdown-preview): math,
+code, pictures and all.
+
+| Key | |
+|---|---|
+| `Space` or `Enter` | Show the answer. Then: the same as `3` |
+| `1` | Again: it was forgotten |
+| `2` | Hard: remembered, with trouble |
+| `3` | Good |
+| `4` | Easy |
+| `u` | Take the last grade back, and ask its card again |
+| `e` | Open the card's note, at the card |
+| `n` | At the end of a day: go on with more new cards |
+
+Under the answer, each grade says when it would bring the card back. One that
+is new, or was forgotten, comes back within minutes, in the same sitting. Those
+due come first, then up to 20 a day that were never asked
+(`blit.opt.notes.new_cards`). Stop when you like: the rest is there the next
+time, and a card asked late is counted by how long it really was.
+
+**When a card comes back** is worked out by
+[FSRS-6](https://github.com/open-spaced-repetition/py-fsrs), a published method,
+with the weights it comes with: on the day there is a 90% chance that you still
+know it. Days change at midnight.
+
+**What is written.** At its first grade a card gets a name at the end of its
+question's first line:
+
+```markdown
+Q: What does a parser make of the tokens? id:k3f9ab
+```
+
+Its history goes by that name, so the card can be reworded, or moved to
+another line or another note, by blit or by anything else, and keeps it.
+Without the name it is a new card. Of two cards with one name (one was
+copied), the first keeps the history, by the notes' paths, and the other gets
+a name of its own when it is graded. If the note is open with changes not
+saved, the name is put in its tab, to be saved with them.
+
+The grades are in `cards.log` at the top of the notes folder, one to a line,
+so git or a sync program takes them along:
+
+```text
+2026-12-24 09:15:03 k3f9ab good
+```
+
+Lines are only added to it. If two machines each added some, keep both: their
+order makes no difference, nor does a line that is there twice.
 
 ## Links between notes
 
@@ -526,6 +604,7 @@ Markdown, and in it:
 | ```` ```result ```` | [A live result](#live-results): a build, a test run, a plot, waves |
 | `#algebra`, `#math/algebra` | A tag, and one nested in `math` |
 | `- [ ] Read chapter 4 due:2026-01-20` | A task, and the day it is due; `- [x]` is done ([more a task can say](#tasks)) |
+| `Q: ...`, then `A: ...` | [A card](#cards): a question and its answer |
 | `$x^2$`, `$$ ... $$` | [Math](files.md#markdown-preview) in a line, and on lines of its own: drawn in the preview, and in a box when the mouse rests on it (or `K`) |
 | `> [!definition] Group` | A callout, up to where the quote ends; `[!definition]-` starts shut |
 | ```` ```python ```` ... ```` ``` ```` | A cell: code, with its language after the fence |

@@ -97,6 +97,16 @@ public:
     // heading where there is no such template; *start: what it was given, if
     // it was made now.
     std::string made_note(const std::string& file, std::string* why, NoteStart* start = nullptr, const std::string& from = {});
+    // For the cards (appnotecards.cpp): the notes open with changes not saved,
+    // each with its text (by its path from the notes folder); a number that is
+    // another once those or the index have changed; a note's text as it is
+    // now, in such a tab or its file; and a change to it made there. "", or
+    // why it could not be.
+    std::map<std::string, std::string> unsaved() const;
+    u64 stamp() const { return unsaved_gen() * 31 + changes_; }
+    std::string text_now(const std::string& note, std::string* text) const;
+    std::string change(const std::string& note, u64 from, u64 to, const std::string& put);
+
     // Told, on the main thread, when the index says something else.
     std::function<void()> on_changed;
 
@@ -148,6 +158,7 @@ private:
         size_t sel = 0, top = 0;       // (rows of lines)
         u32 body = 0, first = 2;       // (the panel's rows they take, from which)
     };
+    u64 unsaved_gen() const;  // (of the notes open with changes not saved)
     void tasks_read();
     void tasks_lines();
     void tasks_choose(i64 to, int way);

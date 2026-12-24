@@ -86,6 +86,8 @@ struct MdDiagramPicture {
 struct MdView {
     std::vector<std::string> row_texts;  // (each row of the box as text, at its columns: for its block-character bars, FrameAccess::glyph_line)
     u64 source = 0;  // the document it shows
+    std::shared_ptr<const MdPage> page;  // or what a feature gave it to show (the source is then its own tab), and how many times
+    u64 pages = 0;
     bool notebook = false;  // a notebook's view (the source is the script of its cells)
     std::vector<MdRow> rows;
     std::vector<u32> heads;  // a notebook's: the line each of its cells starts on, as drawn
@@ -858,6 +860,22 @@ MarkdownFeature::MarkdownFeature(CiteFeature& cites, NoteLinksFeature& notes, No
       layout_(layout), input_(input), views_(views) {}
 MarkdownFeature::~MarkdownFeature() = default;
 
+u64 MarkdownFeature::page(u64 tab, const std::string& title, MdPage page) {
+    Doc* d = tab ? docs_.find_doc(tab) : nullptr;
+    if (!d || !d->md) {
+        d = layout_.view_tab_add([&](Doc& fresh) {
+            fresh.title = title;
+            fresh.md = std::make_shared<MdView>();
+            fresh.md->source = fresh.id;
+        });
+    }
+    MdView& v = *d->md;
+    if (!v.page || v.page->text != page.text || v.page->path != page.path) ++v.pages, v.top = 0;
+    v.page = std::make_shared<const MdPage>(std::move(page));
+    status_.redraw();
+    return d->id;
+}
+
 u64 MarkdownFeature::source_of(const Doc& view) const { return view.md && !view.md->notebook ? view.md->source : 0; }
 
 MarkdownFeature::Worker& MarkdownFeature::worker() {
@@ -1031,6 +1049,8 @@ void MarkdownFeature::layout(FrameDesc& fd) {
     layout_.each_split([&](Pane* p, Doc& d, int x, int y, int w, int h) {
         if (d.md) shown.push_back({p, &d, x, y, w, h});
     });
+    for (const Shown& on : shown)
+        if (const std::shared_ptr<const MdPage> page = on.doc->md->page; page && page->frame) page->frame();
     Pane* const keys = input_.keys_split();
     for (const Shown& on : shown) {
         if (fd.popup_count >= std::size(fd.popups)) continue;
@@ -1055,19 +1075,21 @@ void MarkdownFeature::layout(FrameDesc& fd) {
         // Its text handed to the worker when it, the width or the height change, a picture comes, a notebook's outputs change, or the diagrams' look changes.
         CiteLook cites;
         if (src && v.cites) cites = cites_.look(*src);  // (its .bib files read again, when they change)
-        const std::string note_path = src && !v.notebook && !src->ed.path.empty() ? full_path(src->ed.path) : std::string();
+        const std::string of = !src ? std::string() : v.page ? v.page->path : src->ed.path;  // (the file it is of)
+        const u64 rev = !src ? 0 : v.page ? v.pages : src->ed.revision();
+        const std::string note_path = !v.notebook && !of.empty() ? full_path(of) : std::string();
         const u64 notes_gen = note_path.empty() ? 0 : notes_.showing_gen(note_path, v.embeds) + results_.gen(v.results);
         if (v.missing_ns && now_ns() - v.missing_ns > kLookAgain) v.missing_ns = 0, v.asked_notes = 0;
-        if (src && (src->ed.revision() != v.asked_rev || notes_gen != v.asked_notes || cites.gen != v.asked_cites || width != v.asked_width || rows != v.asked_tall || views_.pictures_gen() != v.asked_pictures || workspace_.config().markdown_web_pictures != v.asked_web ||
+        if (src && (rev != v.asked_rev || notes_gen != v.asked_notes || cites.gen != v.asked_cites || width != v.asked_width || rows != v.asked_tall || views_.pictures_gen() != v.asked_pictures || workspace_.config().markdown_web_pictures != v.asked_web ||
                     nb_gen != v.asked_nb || look != v.asked_look)) {
             worker();
-            v.base = !src->ed.path.empty() ? parent_of(full_path(src->ed.path)) : std::string();
+            v.base = !of.empty() ? parent_of(full_path(of)) : std::string();
             Worker::Job j;
             j.view = on.doc->id;
-            j.rev = src->ed.revision(), j.pictures = views_.pictures_gen(), j.width = width, j.tall = rows;
-            j.text = src->ed.buf.text(0, src->ed.buf.size());
+            j.rev = rev, j.pictures = views_.pictures_gen(), j.width = width, j.tall = rows;
+            j.text = v.page ? v.page->text : src->ed.buf.text(0, src->ed.buf.size());
             const bool cited = v.cites;
-            v.cites = !v.notebook && !src->ed.path.empty() && (j.text.contains('@') || !v.embeds.empty());
+            v.cites = !v.notebook && !v.page && !of.empty() && (j.text.contains('@') || !v.embeds.empty());
             if (v.cites != cited) cites = v.cites ? cites_.look(*src) : CiteLook{};
             j.cites = cites, v.asked_cites = cites.gen;
             j.base = v.base;
@@ -1125,7 +1147,7 @@ void MarkdownFeature::layout(FrameDesc& fd) {
                 }
                 v.followed_head = head;
             }
-        } else if (src && src_pane && layout_.split_doc(src_pane) == src && pane != keys) {
+        } else if (src && !v.page && src_pane && layout_.split_doc(src_pane) == src && pane != keys) {
             const u64 line = src->ed.buf.line_of(src->ed.cursor());
             if (line != v.followed || fresh) {
                 const bool moved = line != v.followed;
@@ -1553,6 +1575,12 @@ bool MarkdownFeature::key(const SDL_KeyboardEvent& k) {
             }
         }
     }
+    if (front->md)
+        if (const std::shared_ptr<const MdPage> page = front->md->page; page && page->key && page->key(k)) {
+            panels_.key_taken();
+            status_.redraw();
+            return true;
+        }
     if (!front->md || (k.mod & (SDL_KMOD_CTRL | SDL_KMOD_GUI | SDL_KMOD_ALT))) return false;
     // (Presenting: a slide at a time, as a presentation's keys go.)
     if (frame_.presenting() && !front->md->notebook) {
@@ -1688,8 +1716,8 @@ bool MarkdownFeature::mouse_down(const SDL_MouseButtonEvent& b) {
             notebooks_.nb_trace_go(v.source, link);  // (a notebook's traceback: the place it names)
         } else if (link.starts_with("blit-arch:")) {
             perf_.arch_link(link);  // (an architecture report's: what is behind a cell or an edge)
-        } else if (Doc* src = docs_.find_doc(v.source); src && !src->ed.path.empty()) {
-            const std::string of = full_path(src->ed.path);
+        } else if (Doc* src = docs_.find_doc(v.source); src && !(v.page ? v.page->path : src->ed.path).empty()) {
+            const std::string of = full_path(v.page ? v.page->path : src->ed.path);
             if (pdf_link_read(link, nullptr, nullptr)) {  // (a PDF's page, wherever the file is now)
                 layout_.open_link(pdf_link_from(link, parent_of(of)), false);
                 break;

@@ -34,3 +34,12 @@ Under
 ~~~
 
 [ref]: other.md
+
+Q: What is $e x$? id:k3f9ab
+A: Just `x`:
+```cpp
+int x;
+```
+
+- Q: One in a list?
+  A: Yes.
