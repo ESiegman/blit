@@ -165,6 +165,7 @@ class MemmapFeature;
 class HandoffFeature;
 class PassesFeature;
 class SigSyncFeature;
+class SpeedFeature;
 class SqlFeature;
 class EditorConfigFeature;
 class PyImportsFeature;
@@ -2111,6 +2112,7 @@ private:
     HandoffFeature& handoffs();
     PassesFeature& passes();
     SigSyncFeature& signatures();
+    SpeedFeature& speed();  // slow loops and shared cache lines, marked (appspeed.cpp)
     SqlFeature& sql();            // (appsql.hpp: .sql files run on their databases, checked and completed)
     EditorConfigFeature& editorconfig();
     PyImportsFeature& py_imports();

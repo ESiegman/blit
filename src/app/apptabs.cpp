@@ -20,6 +20,7 @@
 #include "appremote.hpp"
 #include "appscriptdocs.hpp"
 #include "appshare.hpp"
+#include "appspeed.hpp"
 #include "apptest.hpp"
 #include "git.hpp"
 #include "uipaint.hpp"
@@ -877,7 +878,7 @@ void App::gutter_layout(int w, int h, FrameDesc& fd) {
     auto row_at = [&](u64 line) -> i64 { return static_cast<i64>(wrap ? wrap->row_of(line) : folds ? folds->row_of(line) : line); };
     auto shown_at = [&](u64 line) -> i64 { return static_cast<i64>(folds ? folds->row_of(line) : line); };  // (lines on show: what j and k count)
     const u64 git_key = (((((doc.id * 1000003 + doc.hunks_gen) * 1000003 + doc.blame_gen) * 4 + (shown ? 2 : 0) + (blame ? 1 : 0)) * 2 + (relative ? 1 : 0)) ^ debug_gen_ * 0x9E3779B97F4A7C15ull ^ lsp().marks_gen() * 0xC2B2AE3D27D4EB4Full) +
-                        (folds ? (folds->generation() + doc.ed.revision()) * 0x632BE59BD9B4E019ull : 0) + testing().shown_gen() * 0x2545F4914F6CDD1Dull + bookmarks().gen() * 0x8CB92BA72F3D8DD7ull + script_gutter_gen() * 0xD6E8FEB86659FD93ull + embedded().cubemx_gutter(doc, ~0ull) * 0xA24BAED4963EE407ull +
+                        (folds ? (folds->generation() + doc.ed.revision()) * 0x632BE59BD9B4E019ull : 0) + testing().shown_gen() * 0x2545F4914F6CDD1Dull + bookmarks().gen() * 0x8CB92BA72F3D8DD7ull + script_gutter_gen() * 0xD6E8FEB86659FD93ull + speed().gen(doc) * 0x9E6C63D0876A9A47ull + embedded().cubemx_gutter(doc, ~0ull) * 0xA24BAED4963EE407ull +
                         (wrap ? (wrap->rows() * 31 + wrap->width() + doc.ed.revision()) * 0x9FB21C651E98DF25ull : 0);
     const bool same_rows = first == t.g_first && lines == t.g_lines && font_->generation() == t.g_font && box.cols == cols && box.rows == rows && git_key == t.g_git;
     const FileCoverage* cov = testing().coverage(doc);  // (the lines a run with coverage ran and missed: their numbers coloured)
@@ -971,6 +972,7 @@ void App::gutter_layout(int w, int h, FrameDesc& fd) {
             else if (const u32 star = bookmarks().gutter(doc, at, font)) sign = star;  // a bookmark
             else if (folds && folds->header(at)) sign = (font.glyph(0x203A) & (Font::kWide - 1)) | (kInkAccent << kCellInkShift);  // lines folded under it
             else if (const u32 fix = lsp().lsp_gutter(doc, at)) sign = fix;  // a problem the language server has a fix for
+            else if (const u32 slow = speed().gutter(doc, at)) sign = slow;  // a loop not vectorized whole, a field that shares a cache line
             else if (const u32 plug = script_gutter(doc, at)) sign = plug;  // a plugin's sign (blit.mark)
             else if (const u32 user = embedded().cubemx_gutter(doc, at)) sign = user;  // a line of CubeMX's USER CODE blocks (appemb.cpp)
             if (sign && signs) row[0] = sign;

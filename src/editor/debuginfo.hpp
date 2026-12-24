@@ -96,6 +96,7 @@ struct DebugMember {
     u64 at = 0, size = 0;  // (an enumerator's value: `at`, signed)
     u32 bit = 0, bits = 0;  // a bit field's: from its byte's lowest bit; how many
     u64 of = 0;             // its type's entry (0: none)
+    u32 line = 0, file = 0;  // where it is declared (0: not said; DebugInfo::path, with its type's unit)
 };
 
 // A variable or parameter of a function, or a function inlined there, whose
@@ -155,6 +156,7 @@ public:
     std::string path(u32 unit, u32 file) const;  // ("" none)
     std::string type_of(u64 entry) const;        // a variable's type, in words
     u64 size_of(u64 entry) const;                // a variable's, by its type
+    u64 align_of(const DebugType& t) const;      // what a type's address is a multiple of (alignas and the like counted)
     std::string where(const DebugVariable& v) const;
     std::vector<DebugMember> members(const DebugType& t, u32 deep = 0) const;
     std::vector<DebugLocal> locals(const DebugFunction& f) const;
@@ -173,6 +175,8 @@ private:
     std::string string(const Entry& e, u32 name) const;
     std::string spell(u64 type, std::string inner, u32 deep) const;
     u64 bytes_of_type(u64 type, u32 deep) const;
+    u64 align_of_type(u64 type, u32 deep) const;
+    u64 past(const Entry& e) const;  // the entry after it and all it holds
     u32 unit_of(u64 entry) const;  // (by where it is)
     const DebugType* named(u64 entry) const;
     std::string function_name(u64 entry) const;
