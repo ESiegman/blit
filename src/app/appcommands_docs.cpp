@@ -80,6 +80,8 @@ BLIT_COMMANDS(Data, 1550) {
     cmds.own("Read the file as a log", {}, [this] { system_log().file_open(); });
     cmds.own("Show the CSV or TSV file as a table, or as text", {}, [this] { tables().toggle(); }).needs |= kNeedCsv;
     cmds.own("Open TensorBoard's logs\xE2\x80\xA6", {}, [this] { tables().tensorboard_pick(); });
+    cmds.own("Open a folder of arrays (Zarr)\xE2\x80\xA6", {}, [this] { tables().arrays_pick(); });
+    cmds.own("Show the array's chunks and compression", {}, [this] { tables().array_details(); }).needs |= kNeedArrays;
     cmds.own("Compare the picture with another\xE2\x80\xA6", {}, [this] { images().compare_pick(); }).needs |= kNeedPicture;
     cmds.own("Compare two arrays\xE2\x80\xA6", {}, [this] { array_cmp().compare_ask(); });
 }
