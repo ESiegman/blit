@@ -1,0 +1,37 @@
+# Two masters and three slaves on AXI4-Lite.
+system "Sensor node"
+
+type bus = axil[32]
+
+block cpu "Processor" at 0 0
+  external
+  out m      bus
+  in  irq    bits
+
+block debug "Debug bridge" at 0 14
+  external
+  out m      bus
+
+block timer "Timer" at 40 0
+  module regs_lite
+  param  WORDS 4
+  regs   "timer.rdl"
+  in  s_axi  bus at 0x4000_0000 4K
+  out irq    bits
+  in  level  bits[8]
+
+block leds "LEDs" at 40 12
+  module regs_lite
+  in  s_axi  bus at 0x4000_1000 4K
+  in  level  bits[8]
+
+block boot "Boot ROM" at 40 24
+  module rom_lite
+  in  bus    bus at 0 64K
+
+wire cpu.m -> timer.s_axi
+wire cpu.m -> leds.s_axi
+wire cpu.m -> boot.bus
+wire debug.m -> timer.s_axi
+wire debug.m -> leds.s_axi
+wire timer.irq -> cpu.irq

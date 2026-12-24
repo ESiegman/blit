@@ -73,7 +73,15 @@ bool decl_word(std::string_view w) {
 // value, as written, with it; a name declared with a type of a name
 // (state_t, pkg::state_t), that type.
 void declarations(const std::vector<Tok>& t, size_t from, size_t to, const std::string& file, std::string_view src, HdlModule* m) {
+    size_t routine = from;  // (a function's or a task's end: until there, inputs and outputs are its own)
     for (size_t i = from; i < to; ++i) {
+        if ((t[i].text == "function" || t[i].text == "task") && i >= routine) {
+            bool head = false;  // (import "DPI-C" function ...; and extern's have no body)
+            for (size_t k = i; k > from && t[k - 1].text != ";" && !head; --k) head = t[k - 1].text == "import" || t[k - 1].text == "extern";
+            const std::string_view end = head ? ";" : t[i].text == "task" ? "endtask" : "endfunction";
+            for (routine = i; routine < to && t[routine].text != end;) ++routine;
+            continue;
+        }
         if (t[i].text == "typedef") {  // (a type's name and an enum's values: not signals)
             const size_t k = typedef_at(t, i, to, file, &m->types, &m->enums);
             for (const auto& [type, names] : m->enums)  // (each name of an enum: its type's)
@@ -133,7 +141,7 @@ void declarations(const std::vector<Tok>& t, size_t from, size_t to, const std::
                 const std::string& next = k + 1 < to ? t[k + 1].text : std::string();
                 if (next == "," || next == ";" || next == "=" || next == "[" || next == ")") {
                     m->signals.try_emplace(w, HdlPlace{file, t[k].line, t[k].col});
-                    if (!dir.empty() && std::ranges::none_of(m->ports, [&](const HdlPort& p) { return p.name == w; })) {
+                    if (!dir.empty() && i >= routine && std::ranges::none_of(m->ports, [&](const HdlPort& p) { return p.name == w; })) {
                         if (last.empty() && k > begins) written = text_of(src, t, begins, k - 1);
                         size_t dims = k;  // (the last bracket after the name)
                         while (dims + 1 < to && t[dims + 1].text == "[") dims = skip_group(t, dims + 1);

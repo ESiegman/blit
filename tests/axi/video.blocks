@@ -1,0 +1,39 @@
+# AXI4 with its bursts beside AXI4-Lite, a stream, and a master of its own.
+system "Frame writer"
+
+block cpu "Processor" at 0 0
+  external
+  param ID_WIDTH 4
+  out m      axi4[32]
+
+block host "Host" at 0 12
+  external
+  out m      axil[32]
+
+block source "Test picture" at 0 24
+  module pattern
+  out pixels axis[32]
+  in  go     bits
+
+block writer "Frame writer" at 40 24
+  module stream_writer
+  in  s_axis axis[32]
+  out m_axi  axi4[32]
+  out busy   bits
+
+block ram "Memory" at 80 0
+  module axi_ram
+  param  C_S_AXI_ADDR_WIDTH 16
+  in  s_axi  axi4[32] at 0x8000_0000 64K
+
+block control "Registers" at 80 14
+  module regs_lite
+  in  s_axi  axil[32] at 0x4000_0000 4K
+  in  level  bits[8]
+
+wire cpu.m -> ram.s_axi
+wire cpu.m -> control.s_axi
+wire host.m -> ram.s_axi
+wire host.m -> control.s_axi
+wire writer.m_axi -> ram.s_axi
+wire source.pixels -> writer.s_axis

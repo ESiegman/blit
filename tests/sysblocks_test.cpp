@@ -7,6 +7,7 @@
 #include <cstdlib>
 #include <fstream>
 #include <iterator>
+#include <map>
 #include <random>
 #include <string>
 
@@ -152,8 +153,8 @@ int main() {
     const std::string bad =
         "blok a\nblock\nblock a at 1\n  in\n  in x y z\n  in x data[0]\n  in x data\n  in z t\n  out w \"q\nblock a\n  in k\ntype t = t\ntype u\nin q\nwire a.x -> c.y\nwire a -> a.x\nwire a.n -> a.x\nwire a.x a.z\nsystem\n";
     check("mistakes, each at its line", words(sys_read(bad), false),
-          "a(<x: <z:) [1: not a statement: blok (system, type, block, in, out, io, wire)] [2: a block has a name: block NAME \"label\" at X Y] [3: a block is block NAME \"label\" at X Y: at is not read] "
-          "[4: a port has a name: in NAME TYPE] [5: a port is in NAME TYPE, its type one word] [6: a width is a number of bits: data[0]] [7: a has a port x already] [8: the type t is only itself] [9: a quote is not closed] "
+          "a(<x: <z:) [1: not a statement: blok (system, type, block, in, out, io, module, param, regs, external, wire)] [2: a block has a name: block NAME \"label\" at X Y] [3: a block is block NAME \"label\" at X Y: at is not read] "
+          "[4: a port has a name: in NAME TYPE] [5: a port is in NAME TYPE, its type one word; and a slave's address, at ADDRESS SIZE] [6: a width is a number of bits: data[0]] [7: a has a port x already] [8: the type t is only itself] [9: a quote is not closed] "
           "[10: there is a block a already] [13: a type is type NAME = TYPE] [14: a port comes under its block] [15: no block c] [16: which port of a? (a.PORT)] [17: no port a.n] [18: a wire is wire BLOCK.PORT -> BLOCK.PORT \"label\"] "
           "[19: a title is one text: system \"TITLE\"]");
 
@@ -189,7 +190,7 @@ int main() {
     check("a name taken", made(t, sys_add_block(t, "cam", 0, 0)), "NO There is a block cam already");
     check("a port taken", made(t, sys_add_port(t, "cam", "in frames")), "NO cam has a port frames already");
     check("a rename onto another", made(t, sys_retype(t, sys_pick(sys_read(t), "cam"), "isp")), "NO There is a block isp already");
-    check("a port of three words", made(t, sys_add_port(t, "cam", "a b c")), "NO A port is in, out or io, a name and a type: out video axis[24]");
+    check("a port of three words", made(t, sys_add_port(t, "cam", "a b c")), "NO A port is in, out or io, a name and a type (out video axis[24]), and a slave's address and size (in s_axi axil[32] at 0x4000_0000 4K)");
     check("no width", made(t, sys_add_port(t, "cam", "in a b[]")), "NO Not a type, a width is a number of bits: b[]");
     check("wired already", made(t, sys_add_wire(t, sys_read(t).end("isp.raw"), sys_read(t).end("cam.frames"))), "NO cam.frames and isp.raw are wired already");
 
@@ -244,6 +245,88 @@ int main() {
     yes("a port chosen before its block", port && page.nodes[static_cast<size_t>(diagram_tab_at(placed, port->x + 3, port->y + 3))].id == "rx.cfg");
     check("a fence of it", std::string(diagram_fence("blocks")->name) + (diagram_file("x/y.blocks") ? " file" : ""), "blocks file");
     yes("nothing in it yet", drawn("", true).find("No blocks yet: a adds one") != std::string::npos);
+
+    // Slaves with addresses: several masters may be wired to one, of either
+    // kind of AXI; two that one master reaches keep apart.
+    const std::string node =
+        "system \"Node\"\ntype bus = axil[32]\nblock cpu at 0 0\n  external\n  out m bus\n  out i axi4[32]\nblock dma at 0 12\n  out m bus\n"
+        "block timer at 40 0\n  module timer_axil\n  param WIDTH 16  # wide\n  param DEPTH 4\n  regs \"my timer.rdl\"\n  in s bus at 0x4000_0000 4K\n"
+        "block leds at 40 14\n  in s bus at 1073745920 0x1000\nblock rom at 40 28\n  in s bus at 0 1M\n"
+        "wire cpu.m -> timer.s\nwire dma.m -> timer.s\nwire cpu.m -> leds.s\nwire dma.m -> rom.s\nwire cpu.i -> rom.s\n";
+    auto slaves = [](const SysDesign& got) {
+        std::string out;
+        for (const SysBlock& b : got.blocks) {
+            for (const SysPort& o : b.ports)
+                if (o.size) out += b.name + "." + o.name + " " + sys_address(o.base) + "-" + sys_address(o.last()) + (o.clash ? "!" : "") + " ";
+            for (const SysFact& f : b.facts) out += b.name + ":" + f.what + (f.name.empty() ? "" : " " + f.name) + (f.value.empty() ? "" : "=" + f.value) + " ";
+        }
+        for (const SysMistake& m : got.mistakes) out += "[" + std::to_string(m.line) + ": " + m.text + "]";
+        for (const SysWire& w : got.wires)
+            if (!w.wrong.empty()) out += "{" + w.wrong + "}";
+        return out;
+    };
+    check("addresses and what blocks are made of", slaves(sys_read(node)),
+          "cpu:external timer.s 0x4000_0000-0x4000_0fff timer:module=timer_axil timer:param WIDTH=16 timer:param DEPTH=4 timer:regs=my timer.rdl leds.s 0x4000_1000-0x4000_1fff rom.s 0x0000_0000-0x000f_ffff ");
+    check("an address past 32 bits", sys_address(0x1'0000'0000), "0x0000_0001_0000_0000");
+    std::string near = node;
+    near.replace(near.find("1073745920 0x1000"), 17, "0x4000_0000 64K");
+    const SysDesign over = sys_read(near);
+    check("two at the same addresses", over.mistakes.size() == 1 ? std::to_string(over.mistakes[0].line) + ": " + over.mistakes[0].text : words(over),
+          "16: leds.s, 0x4000_0000 to 0x4000_ffff, overlaps timer.s (line 14), 0x4000_0000 to 0x4000_0fff");
+    yes("both marked", over.end("leds.s").block >= 0 && over.port(over.end("leds.s")).clash && over.port(over.end("timer.s")).clash && !over.port(over.end("rom.s")).clash);
+    std::string apart = near;
+    apart.replace(apart.find("wire cpu.m -> leds.s"), 20, "wire cpu.i -> leds.s");
+    check("no master reaches both: no clash", std::to_string(sys_read(apart).mistakes.size()), "0");
+    check("addresses that do not read", slaves(sys_read("block a\n in s t at 5 4K\n in u t at x 4K\n in v t at 0 3K\n out w t at 0 4K\n in y t on 0 4K\n in z t at 0 99999999999999G\nexternal\n module\n param A\n external now\n module m\n module n\nwire a.s -> a.q\nregs x\n")),
+          "a:external a:module=m [2: an address is a multiple of its size: 0x0000_0005 is not one of 4K][3: not an address: x][4: a size is a power of two (4K, 64K, 1M): 3K][5: only an input has an address: the slave's end of a bus]"
+          "[6: a port is in NAME TYPE, its type one word; and a slave's address, at ADDRESS SIZE][7: a size is a power of two (4K, 64K, 1M): 99999999999999G][9: a module is module NAME][10: a parameter is param NAME VALUE]"
+          "[11: external is alone on its line][13: a says its module already][14: no port a.q][15: regs comes under its block]");
+    std::string sys = node;
+    auto apply = [&](const SysEdit& e) { return sys = made(sys, e); };
+    apply(sys_retype(sys, sys_pick(sys_read(sys), "timer.s"), "in s_axi bus at 0x5000_0000 8K"));
+    check("a slave retyped", slaves(sys_read(sys)).substr(0, 48) + words(sys_read(sys), false).substr(words(sys_read(sys), false).find("cpu.m-")), "cpu:external timer.s_axi 0x5000_0000-0x5000_1fffcpu.m-timer.s_axi dma.m-timer.s_axi cpu.m-leds.s dma.m-rom.s cpu.i-rom.s");
+    check("as typed, its address too", sys_typed(sys_read(sys), sys_pick(sys_read(sys), "timer.s_axi")), "in s_axi bus at 0x5000_0000 8K");
+    apply(sys_add_port(sys, "timer", "out irq bits"));
+    apply(sys_add_port(sys, "cpu", "in irq bits"));
+    yes("a port after all that a block says", sys.find("in s_axi bus at 0x5000_0000 8K\n  out irq bits\nblock leds") != std::string::npos && sys.find("  param WIDTH 16  # wide\n") != std::string::npos);
+    apply(sys_add_port(sys, "leds", "in s2 bus at 0x6000_0000 4K"));
+    yes("a slave added", slaves(sys_read(sys)).find("leds.s2 0x6000_0000-0x6000_0fff") != std::string::npos);
+    check("only an input", made(sys, sys_add_port(sys, "leds", "out s3 bus at 0 4K")), "NO Only an input has an address: the slave's end of a bus");
+    check("a bad address typed", made(sys, sys_add_port(sys, "leds", "in s3 bus at 4 4K")), "NO An address is a multiple of its size: 0x0000_0004 is not one of 4K");
+    apply(sys_remove(sys, sys_pick(sys_read(sys), "timer")));
+    yes("a block taken out whole", sys.find("param") == std::string::npos && sys.find("rdl") == std::string::npos && sys.find("block leds") != std::string::npos && sys_read(sys).mistakes.empty());
+    const DiagramPage slave_page = sys_page("node", node, "/p/node.blocks");
+    auto about = [](const DiagramPage& of, std::string_view id) {
+        const auto it = std::ranges::find(of.nodes, id, &DiagramNode::id);
+        return it == of.nodes.end() ? std::string("none") : it->about;
+    };
+    yes("its addresses said", about(slave_page, "timer.s").find("0x4000_0000 to 0x4000_0fff") != std::string::npos);
+    yes("its address drawn", drawn(node, true).find("bus at 0x4000_0000 4K") != std::string::npos);
+    // Each master's wires keep apart from another's up to the slave's port, so that who reaches what is seen.
+    auto reaches = [](const SysDesign& of, bool own) {
+        const SysPlan at = sys_plan(of, true);
+        std::map<std::pair<std::pair<int, int>, std::pair<int, int>>, int> run;  // (a step of the grid: whose)
+        int both = 0;
+        for (size_t k = 0; k < at.routes.size(); ++k) {
+            const auto& way = at.routes[k];
+            for (size_t i = 1; i < way.size(); ++i) {
+                auto [x, y] = way[i - 1];
+                const int dx = (way[i].first > x) - (way[i].first < x), dy = (way[i].second > y) - (way[i].second < y);
+                while (std::pair{x, y} != way[i]) {
+                    const std::pair<int, int> one{x, y}, two{x + dx, y + dy};
+                    const int master = of.wires[k].from.block * 100 + of.wires[k].from.port;
+                    const auto [it, fresh] = run.emplace(std::minmax(one, two), master);
+                    const bool last = two == way.back();
+                    if (!fresh && it->second != master && last == own) ++both;
+                    x += dx, y += dy;
+                }
+            }
+        }
+        return both;
+    };
+    check("the masters' wires apart", std::to_string(reaches(sys_read(node), false)), "0");
+    yes("and together at the port", reaches(sys_read(node), true) >= 2 && sys_plan(sys_read(node), true).joins.size() >= 2);
+    yes("a clash drawn in red", drawn(near, true) != drawn(node, true));
 
     // Held while something is dragged: the cells shown are those given.
     DiagramGeometry g;
