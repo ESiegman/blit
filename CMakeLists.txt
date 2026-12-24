@@ -1482,6 +1482,10 @@ if(BLIT_DEV)
   target_include_directories(blit_stepcheck_test PRIVATE ${CMAKE_BINARY_DIR})
   add_dependencies(blit_stepcheck_test blit_embed_lists)
   add_test(NAME stepchecktext COMMAND blit_stepcheck_test WORKING_DIRECTORY ${CMAKE_SOURCE_DIR})
+  # MPI programs by rank: launchers, their labelled output, where the ranks wait and who for, a value across them (tests/mpiranks_test.cpp).
+  add_executable(blit_mpiranks_test tests/mpiranks_test.cpp src/editor/mpilaunch.cpp src/editor/mpioutput.cpp src/editor/mpiwait.cpp src/editor/mpivalues.cpp)
+  target_link_libraries(blit_mpiranks_test PRIVATE blit_core)
+  add_test(NAME mpiranks COMMAND blit_mpiranks_test)
   # Valgrind's XML read as problems (tests/valgrind_test.cpp).
   add_executable(blit_valgrind_test tests/valgrind_test.cpp src/editor/valgrind.cpp)
   target_link_libraries(blit_valgrind_test PRIVATE blit_core)
@@ -1873,6 +1877,8 @@ if(BLIT_DEV)
     blit_drive_test(gpurace)
     # Results in lower precisions, and the first step that changes from run to run: planted races over a stand-in for HIP and for CUDA (appstepcheck.cpp, apparraycmp.cpp).
     blit_drive_test(stepcheck)
+    # MPI programs by rank: output split and filtered, a slow rank of eight named by the map of their waiting, a variable compared, by stand-ins for two MPIs and by the real ones where they are (appmpi.cpp).
+    blit_drive_test(mpiprograms)
     # A memory map made, drawn, changed from its picture, written and linked for Arm and RISC-V; linker scripts read back in and linked the same (appmemmap.cpp).
     blit_drive_test(memmap)
     # JavaScript and TypeScript: a sample project's type error, failing test and breakpoint, by stand-ins and by the real tools.

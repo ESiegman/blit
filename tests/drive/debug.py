@@ -1703,6 +1703,23 @@ def test_fake_each_mpi_rank(t):
         t.check("attached to the three ranks' processes, the program's", pids, sorted(p.pid for p in procs[:3]))
         prog = {json.loads(l.split(" ", 1)[1]).get("program", "").rsplit("/", 1)[-1] for l in logged(t, "attach ")}
         t.check("with their program", prog, {"ranker"})
+        # "Compare a variable across the MPI ranks": the one that differs, in
+        # a tab read again once they have gone on and stopped; a rank with no
+        # answer; each let go on and paused.
+        got = fake(t, "command:Debug each MPI rank;debugwait:stopped;debugstoppedwait:3;debugwait:answers;command:Compare a variable across the MPI ranks\u2026;settle;frame;key:ctrl+U;text:cells;key:Return;"
+                      "embwait:mpivalues=rank 1;settle;frame;embdump:mpivalues;key:c;embwait:mpivalues=read again: cells \u00b7 Rank 1 differs;settle;frame;embdump:mpivalues;"
+                      "command:Compare a variable across the MPI ranks\u2026;settle;frame;key:ctrl+U;text:fail(1);key:Return;embwait:mpivalues=evaluate;settle;frame;embdump:mpivalues")
+        tabs = [l.split("emb: ", 1)[1].split("|") for l in got.split(" ;; ") if "emb: " in l]
+        t.check("a variable across them: the rank that differs", (tabs[0][0], [l for l in tabs[0] if re.search(r" [14]000$", l)]),
+                ("cells \u00b7 Rank 1 differs from the others", ["ranks 0, 2   1000", "rank 1       4000"]))
+        t.check("read again at their next stop", tabs[1], ["read again: " + tabs[0][0]] + tabs[0][1:])
+        t.check("each asked twice", len([l for l in logged(t, "evaluate ") if '"cells"' in l]) >= 6, True)
+        t.check("one that cannot be read: why", [l for l in tabs[2] if l.startswith("Ranks 0-2: ")] != [], True)
+        # Paused while they are still attached to, which each debugger
+        # refuses at first: asked again, and every rank stops.
+        got = fake(t, "command:Debug each MPI rank;messagewait:Attached to 3 ranks;command:Pause every MPI rank;debugstoppedwait:3;debugdump", env={"BLIT_FAKE_DAP_LATE": "1"})
+        t.check("paused at once: each stops all the same", got.split(" ;; ")[-1].split(";")[0].count(" stopped"), 3)
+        t.check("each asked again", len(logged(t, "pause ")), 6)
     finally:
         for p in procs:
             p.kill()
