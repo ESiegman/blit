@@ -160,7 +160,7 @@ DOMAINS = {
     "matlab": """plotfiles matlabdap matlabsession mlx mltbx slx appmatlab appmatlabui matlabui
         appmex appmltbx appslx appplots""",
     "tests": "tests testtally cargotests jstests checkfail littests dejagnutests testpick mutation hwtests goldenfiles stressrun apptest apptestchecks apptestgolden apptesthw appteststress appmutation",
-    "git": """git conflictread patchedit jj vcs gitrun gitabsorb rangediff sourcestate gitpanel patchfiles syntaxdiff hexdiff workset todos secretscan redact vulnscan archmodel archcycles archrules archnames archlive archpages callorder configsync
+    "git": """git changepick conflictread patchedit jj vcs gitrun gitabsorb rangediff sourcestate gitpanel patchfiles syntaxdiff hexdiff workset todos secretscan redact vulnscan archmodel archcycles archrules archnames archlive archpages callorder configsync
         appgit appgithunk appgitmore appgitabsorb apprangediff apphexdiff appsyntaxdiff appworkset apphistory apptodos appsecrets
         appvulns apparch apparchrules appcallorder appconfigsync""",
     "forge": "forgeread giteaapi ghactions appghactions appci appgitea appgithub appgitlab apppr appissues",
@@ -194,7 +194,7 @@ DOMAINS = {
     # and the find box's sides, the command menu, the folder as text,
     # what blit says of itself, the editorconfig, text transformed.
     "editor": """logread logtable appregexengines appstudio appvimfeature appvim.hpp appfindfile appfind.hpp findbox
-        appleader dired appdired appdiag applog appscratch appscratchpad apparchive appeditorconfig
+        appleader dired appdired appdiag applog appscratch apprecovery appscratchpad apparchive appeditorconfig
         toolchains appdoctor appcolumns appdatagen texttransform apptransform appcolour appsymbols
         bookmarks appbookmarks appmacros""",
 }

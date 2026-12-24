@@ -33,6 +33,7 @@
 #include "appcommands.hpp"
 #include "applsp.hpp"
 #include "appdesktop.hpp"
+#include "apprecovery.hpp"
 #include "appimage.hpp"
 #include "appremote.hpp"
 #include "apphistory.hpp"
@@ -490,7 +491,7 @@ void App::save_ask_next() {
 // file has on disk now (another machine's is read there first, on a thread).
 void App::disk_compare() {
     const Doc& d = *pane_->doc;
-    if (!has_file(d) || d.read_only || d.loading || (d.drawn_over() && !d.hex)) return notify("The tab in front is not a saved file: nothing on disk to compare it with");
+    if (!has_file(d) || !d.given.empty() || d.read_only || d.loading || (d.drawn_over() && !d.hex)) return notify("The tab in front is not a saved file: nothing on disk to compare it with");
     if (is_remote(d.ed.path)) return remote().compare(d);  // (shown when it has been read: disk_compare_show)
     std::string disk;
     if (const std::string& path = file_of(d); !fs_read(path, &disk, 1ull << 30)) return notify("Cannot read " + base_name(path));
@@ -840,6 +841,13 @@ void App::open_url(const std::string& url) {
 BLIT_COMMANDS(Desktop, 550) {
     cmds.own("Reveal in the file manager", {}, [this] { reveal_in_file_manager(pane_->doc->file()); });
     cmds.own("Compare with disk", {}, [this] { disk_compare(); });
+    cmds.own("Review the recovered text", {}, [this] { recovery().review(); });
+    cmds.own("Accept this recovered change", {}, [this] { recovery().decide_here(true); });
+    cmds.own("Discard this recovered change", {}, [this] { recovery().decide_here(false); });
+    cmds.own("Accept every recovered change", {}, [this] { recovery().decide(-1, -1, true); });
+    cmds.own("Discard every recovered change", {}, [this] { recovery().decide(-1, -1, false); });
+    cmds.own("Undo the last recovered change", {}, [this] { recovery().undo(); });
+    cmds.own("Bring back discarded text\xE2\x80\xA6", {}, [this] { recovery().bring_back(); });
     cmds.own("Compare two folders\xE2\x80\xA6", {}, [this] { folder_cmp().ask(); });
 }
 
