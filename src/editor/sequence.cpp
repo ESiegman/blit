@@ -1075,6 +1075,10 @@ void Sequence::lay_out(const Tight& t, Drawing* d, DiagramGeometry* geo) {
                 if (geo) geo->boxes.push_back({"label", "message:" + std::to_string(i), mid - e.tw / 2, e.text_y, e.tw, e.th});
             }
         }
+        if (geo) {  // (the arrow and what it says, for a tab that has them chosen)
+            const float mid = (e.x0 + e.x1) / 2, half = e.a == e.b ? std::fabs(e.x1 - e.x0) / 2 : std::max(std::fabs(e.x1 - e.x0), e.tw) / 2;
+            geo->boxes.push_back({"call", "call:" + std::to_string(i), mid - half, e.text_y - 2 * u, 2 * half, e.y + (e.a == e.b ? loop_h : 0) + 7 * u - e.text_y});
+        }
         if (e.numbered) {  // autonumber: in a circle at its start
             const std::string num = number_of(e);
             const float r = number_r, half = number_half(e);

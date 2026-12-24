@@ -43,6 +43,9 @@ std::string seq_mermaid(const std::vector<std::string>& participants, const std:
 // '<', '>', '"', '\' and '%' as entities, control bytes as \xNN.
 std::string seq_escape(std::string_view s);
 
+// A text cut to 80 characters, "…" after it.
+std::string seq_cut(const std::string& s);
+
 // Bytes as a line shows them: control bytes and broken UTF-8 as \xNN.
 std::string seq_printable(std::string_view bytes);
 

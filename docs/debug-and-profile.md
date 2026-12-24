@@ -5,7 +5,7 @@ The debugger (lldb-dap, gdb, rocgdb or debugpy), recordings you can run backward
 On this page:
 
 - [Debugging](#debugging): [Breakpoints, F5 and stepping](#breakpoints-f5-and-stepping) · [Breakpoints of every kind](#breakpoints-of-every-kind) · [blit's own scripts](#blits-own-scripts) · [Values](#values) · [Running to a place, attaching, Python](#running-to-a-place-attaching-python) · [Threads, signals and crashes](#threads-signals-and-crashes) · [Disassembly, memory and registers](#disassembly-memory-and-registers) · [Sessions, the console and exceptions](#sessions-the-console-and-exceptions) · [Which debugger](#which-debugger) · [A value in each lane](#a-value-in-each-lane) · [The project's own debugger commands](#the-projects-own-debugger-commands) · [Watches opened](#watches-opened) · [A value in its own view](#a-value-in-its-own-view) · [Linked structures as a graph](#linked-structures-as-a-graph) · [Memory as values](#memory-as-values) · [Recording and replay (rr)](#recording-and-replay-rr) · [Crashes](#crashes) · [Debug bundles](#debug-bundles)
-- [Profiling](#profiling): [Attaching](#attaching) · [Causal profiling (Coz)](#causal-profiling-coz) · [Events, energy and the CPU](#events-energy-and-the-cpu) · [Benchmarking commands](#benchmarking-commands) · [Build times and parameter sweeps](#build-times-and-parameter-sweeps) · [Tracy](#tracy) · [Limits of profiling](#limits-of-profiling)
+- [Profiling](#profiling): [Attaching](#attaching) · [Causal profiling (Coz)](#causal-profiling-coz) · [Events, energy and the CPU](#events-energy-and-the-cpu) · [Benchmarking commands](#benchmarking-commands) · [Build times and parameter sweeps](#build-times-and-parameter-sweeps) · [Tracy](#tracy) · [The calls between modules as a sequence diagram](#the-calls-between-modules-as-a-sequence-diagram) · [Limits of profiling](#limits-of-profiling)
 
 ## Debugging
 
@@ -1380,6 +1380,52 @@ A histogram is not plotted (print a count, a sum or an average instead).
 bpftrace's messages (probes attached, events lost, errors) are said as
 they come. Ctrl+C in its terminal ends it. The traces and bpftrace's
 output are kept in blit's cache (`systrace`), and dropped a day later.
+
+### The calls between modules as a sequence diagram
+
+**Show the trace's calls between modules…** (`\pq`, or `c` in the Trace tab)
+draws how the parts of a program talk, from a run you recorded: a
+[diagram tab](files.md#diagram-tabs) with a lifeline for each module and an arrow
+for each call from one to another. It reads any trace the Trace tab opens
+(Chrome's JSON, Perfetto's, rocprofv3's, strace's...), and the same run gives the
+same diagram whichever of them it was written as.
+
+1. In the Trace tab, zoom to the stretch you want, or mark a range (`v`, then
+   move the cursor). The calls that start in it are drawn.
+2. Press `c` and choose the modules. The first row takes the few with the most
+   calls between them; one module takes it and those it talks to; `Tab` marks
+   several.
+
+A module is what a call's name says it is in: a namespace or class
+(`net::Http::get`), a library (`libz.so!inflate`), a Python or Go package, a file
+(`uart.c:send`). The list's last rows tell modules apart another way, where the
+trace says enough: by source file, source folder, category or thread. A call
+whose name says no module counts as its thread's.
+
+A call made through a module you did not choose is drawn from the module that
+led to it. A call that starts another thread's work (a flow in the trace, a GPU's
+dispatch) is an open arrow, which waits for no answer. Threads that call nothing
+of each other's are drawn side by side in a `par` frame, those that did the same
+as one.
+
+The diagram fits a page, about 36 rows, however many calls there are. What
+repeats is a loop (`×12`, or `loop 2 to 9 times` where it differs), and a
+million calls of one loop are drawn in full. A run with less of a pattern is made
+smaller in steps, and the lines over the diagram say which were taken:
+
+- calls that differ only in what they call are one, what only some of them call
+  marked `(sometimes)` or in an `opt` frame;
+- where the order varies, each call is said once, in a loop that says so;
+- a few very deep calls are left out;
+- all calls from one module to another are one arrow, with the first names;
+- calls made in others are said beside them;
+- the rarest calls are left out, and a note says how many.
+
+`j` and `k` or a click choose an arrow, and the bottom row says how many calls it
+stands for, how long they took and when the first was. `Enter` goes to that call in the
+Trace tab, and `s` to its source where the trace names it. To keep the diagram,
+[save it](files.md#diagram-tabs) as text (`.mmd`, or into a `.md`) or as a
+picture.
 
 ### Limits of profiling
 

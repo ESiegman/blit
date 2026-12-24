@@ -138,7 +138,7 @@ def test_saved_as_a_picture(t):
     """The diagram as a PNG and an SVG; a diagram of another kind too; nothing to save said."""
     f = t.write("camera.blocks", CAMERA)
     png, svg, dot = [t.path(n) for n in ("camera.png", "camera.svg", "deps.png")]
-    save = "command:Save the diagram as a picture\u2026;frame;%s;key:Return;settle;frame;settle;toastdump"
+    save = "command:Save the diagram as a picture or text\u2026;frame;%s;key:Return;settle;frame;settle;toastdump"
     out = once(t, ON + ";" + save % "frame", f)
     data = open(png, "rb").read() if os.path.exists(png) else b""
     t.check("a PNG beside its file", (data[:8], len(data) > 2000), (b"\x89PNG\r\n\x1a\n", True))
@@ -150,5 +150,5 @@ def test_saved_as_a_picture(t):
     g = t.write("deps.dot", "digraph { a -> b }\n")
     once(t, "frame;mdpreview;frame;diagramwait;command:Go to the split on the right;frame;" + save % "frame", g)
     t.check("a Graphviz file's", os.path.exists(dot), True)
-    out = once(t, "frame;command:Save the diagram as a picture\u2026;frame;statusdump", f)
+    out = once(t, "frame;command:Save the diagram as a picture or text\u2026;frame;statusdump", f)
     t.check("no diagram in front: said", any("No diagram tab in front" in l for l in out), True)
