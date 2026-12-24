@@ -15,11 +15,13 @@
 #include "appghactions.hpp"
 #include "appgit.hpp"
 #include "appgitlab.hpp"
+#include "appgitabsorb.hpp"
 #include "appgitmore.hpp"
 #include "appissues.hpp"
 #include "applfs.hpp"
 #include "apppr.hpp"
 #include "apppytools.hpp"
+#include "apprangediff.hpp"
 #include "appsecrets.hpp"
 #include "appconfigsync.hpp"
 #include "appsyntaxdiff.hpp"
@@ -181,6 +183,12 @@ BLIT_COMMANDS(Git, 3000) {
     });
     cmds.own("Git: Squash the fixups into their commits (autosquash)", {}, [this] {
         if (Commands::git_ready(*this)) git_more().autosquash();
+    });
+    cmds.own("Git: Absorb the staged changes into their commits\xE2\x80\xA6", {}, [this] {
+        if (Commands::git_ready(*this)) git_absorb().show();
+    });
+    cmds.own("Git: Compare two versions of the branch, commit by commit\xE2\x80\xA6", {}, [this] {
+        if (Commands::git_ready(*this)) range_diff().pick();
     });
     cmds.own("Git: Save commits as patches\xE2\x80\xA6", {}, [this] {
         if (Commands::git_ready(*this)) git_more().patches_out();

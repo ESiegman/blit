@@ -445,6 +445,14 @@ if(BLIT_DEV)
   target_link_libraries(blit_shellint_test PRIVATE blit_base)
   add_test(NAME shellint COMMAND blit_shellint_test)
 
+  # Staged changes put into the commits they belong to, and two versions of a
+  # branch compared (tests/gitabsorb_test.cpp, tests/rangediff_test.cpp).
+  add_executable(blit_gitabsorb_test tests/gitabsorb_test.cpp src/editor/gitabsorb.cpp src/editor/git.cpp)
+  target_link_libraries(blit_gitabsorb_test PRIVATE blit_core)
+  add_test(NAME gitabsorb COMMAND blit_gitabsorb_test)
+  add_executable(blit_rangediff_test tests/rangediff_test.cpp src/editor/rangediff.cpp src/editor/gitabsorb.cpp src/editor/git.cpp)
+  target_link_libraries(blit_rangediff_test PRIVATE blit_core)
+  add_test(NAME rangediff COMMAND blit_rangediff_test)
   # The files a patch changes (tests/patchfiles_test.cpp).
   add_executable(blit_patchfiles_test tests/patchfiles_test.cpp src/editor/patchfiles.cpp)
   add_test(NAME patchfiles COMMAND blit_patchfiles_test)

@@ -225,6 +225,8 @@ class NotebookFeature;
 class PrFeature;
 class GitFeature;
 class GitMoreFeature;
+class GitAbsorbFeature;
+class RangeDiffFeature;
 class WorksetFeature;
 class UpdateFeature;
 class InstallFeature;
@@ -2136,6 +2138,8 @@ private:
     PrFeature& prs();
     GitFeature& git();
     GitMoreFeature& git_more();
+    GitAbsorbFeature& git_absorb();
+    RangeDiffFeature& range_diff();
     WorksetFeature& workset();
     UpdateFeature& updates();
     InstallFeature& installs();

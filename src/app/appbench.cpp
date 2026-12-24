@@ -133,6 +133,8 @@
 #include "appcrash.hpp"
 #include "apprtos.hpp"
 #include "appstreamhealth.hpp"
+#include "appgitabsorb.hpp"
+#include "apprangediff.hpp"
 #include "appkconfig.hpp"
 #include "appstack.hpp"
 #include "builds.hpp"
@@ -2458,6 +2460,10 @@ void App::run_script(const char* script) {
             if (!settle_until([&] { return dump().find(want) != std::string::npos; }, 10'000)) std::fprintf(stderr, "embwait: %s\n", dump().c_str());
         } else if (verb == "rtosdump") {  // the Kernel tab's lines, joined by |; rtosdump:cursor, its cursor's line (apprtos.cpp)
             std::fprintf(stderr, "%s\n", rtos().dump(arg == "cursor").c_str());
+        } else if (verb == "absorbdump") {  // the Absorb tab's lines, joined by | (appgitabsorb.cpp)
+            std::fprintf(stderr, "%s\n", git_absorb().dump().c_str());
+        } else if (verb == "rangedump") {  // the Versions compared tab's (apprangediff.cpp)
+            std::fprintf(stderr, "%s\n", range_diff().dump().c_str());
         } else if (verb == "healthdump") {  // the Stream health tab's lines, joined by | (appstreamhealth.cpp)
             std::fprintf(stderr, "%s\n", stream_health().dump().c_str());
         } else if (verb == "healthwait") {  // healthwait:TEXT, the Stream health tab has TEXT in it (30 s at most)
