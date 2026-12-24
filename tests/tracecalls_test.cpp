@@ -175,6 +175,27 @@ int main() {
     {
         TraceAbout about;
         std::string why;
+        // Tracks that a file puts under each other, in a ring or under
+        // themselves: read, each once.
+        {
+            auto packet = [](const std::string& b) { return sub(1, b + num(10, 7)); };
+            auto under = [&](u64 uuid, u64 parent, const std::string& name) { return packet(sub(60, num(1, uuid) + num(5, parent) + sub(2, name))); };
+            std::string ring = under(1, 2, "one") + under(2, 3, "two") + under(3, 1, "three") + under(4, 4, "own") + under(5, 1, "below");
+            for (const u64 track : {1, 2, 3, 4, 5}) ring += packet(num(8, 1000 * track) + sub(11, num(9, 3) + num(11, track) + sub(23, "tick")));
+            TraceIndex r;
+            TraceAbout ring_about;
+            std::string ring_why;
+            const bool read = read_perfetto_trace(ring, &r, &ring_about, &ring_why);
+            yes("tracks under each other in a ring are read", read, ring_why);
+            check("each once, one of them at the top", std::to_string(r.tracks().size()), "5");
+            // And two hundred thousand, each under the next.
+            constexpr u64 kDeep = 200'000;
+            std::string deep;
+            for (u64 k = 1; k <= kDeep; ++k) deep += under(k, k < kDeep ? k + 1 : 0, "t");
+            deep += packet(num(8, 1000) + sub(11, num(9, 3) + num(11, 1) + sub(23, "tick")));
+            TraceIndex far;
+            yes("tracks as deep as a file makes them are read", read_perfetto_trace(deep, &far, &ring_about, &ring_why), ring_why);
+        }
         yes("the Perfetto trace is read", read_perfetto_trace(perfetto(recs), &p, &about, &why), why);
     }
     const std::vector<std::string> all{"app", "net", "json", "disk"};

@@ -26,8 +26,9 @@
 #include <algorithm>
 #include <cstdio>
 #include <cstring>
-#include <functional>
 #include <map>
+#include <ranges>
+#include <set>
 #include <unordered_map>
 
 #include "protowire.hpp"
@@ -398,11 +399,8 @@ bool read_perfetto_trace(std::string_view bytes, TraceIndex* out, TraceAbout* ab
     for (const Ev& e : p.events) (e.type == 4 ? has_counts : has_events)[e.track] = true;
     for (const auto& [uuid, d] : p.descs)
         if (d.parent && p.descs.contains(d.parent)) kids[d.parent].push_back(uuid);
-    std::function<u32(u64)> track = [&](u64 uuid) -> u32 {
-        if (auto it = made.find(uuid); it != made.end()) return it->second;
+    auto make = [&](u64 uuid, i32 parent) -> u32 {
         const auto d = p.descs.find(uuid);
-        i32 parent = -1;
-        if (d != p.descs.end() && d->second.parent && p.descs.contains(d->second.parent)) parent = static_cast<i32>(track(d->second.parent));
         std::string name = d != p.descs.end() ? d->second.name : std::string();
         TraceKind kind = has_counts.contains(uuid) && !has_events.contains(uuid) ? TraceKind::kCounter : TraceKind::kThread;
         u32 order = static_cast<u32>(made.size()) + (kind == TraceKind::kCounter ? 1000000 : 0);
@@ -422,6 +420,27 @@ bool read_perfetto_trace(std::string_view bytes, TraceIndex* out, TraceAbout* ab
         const u32 id = out->track(name, parent, kind, order);
         made[uuid] = id;
         return id;
+    };
+    // A track, made when first asked for, those it is under made before it.
+    // (Tracks a file has under each other in a ring: the one that would
+    // close it is at the top.)
+    auto track = [&](u64 uuid) -> u32 {
+        i32 parent = -1;
+        std::vector<u64> above;
+        std::set<u64> seen;
+        for (u64 at = uuid;;) {
+            if (const auto it = made.find(at); it != made.end()) {
+                parent = static_cast<i32>(it->second);
+                break;
+            }
+            if (!seen.insert(at).second) break;
+            above.push_back(at);
+            const auto d = p.descs.find(at);
+            if (d == p.descs.end() || !d->second.parent || !p.descs.contains(d->second.parent)) break;
+            at = d->second.parent;
+        }
+        for (const u64 at : above | std::views::reverse) parent = static_cast<i32>(make(at, parent));
+        return static_cast<u32>(parent);
     };
     for (const auto& [uuid, d] : p.descs) track(uuid);  // (in their order: a parent before its children)
     // The events: begins matched with ends on their track, instants, counters.

@@ -6,6 +6,7 @@
 
 #include <memory>
 #include <string>
+#include <vector>
 
 #include "bufferaccess.hpp"
 #include "buildaccess.hpp"
@@ -16,6 +17,8 @@
 #include "workspace.hpp"
 
 namespace blit {
+
+struct GpuDumpWave;
 
 class GpuDumpFeature {
 public:
@@ -35,6 +38,7 @@ public:
 private:
     bool live();
     void tick();
+    void dump_show(const std::string& path, const std::vector<GpuDumpWave>& waves);
     BufferAccess& docs_;
     PanelHost& panels_;
     TaskRunner& tasks_;

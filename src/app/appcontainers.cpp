@@ -27,8 +27,6 @@
 #include <SDL3/SDL.h>
 
 #include <algorithm>
-#include <atomic>
-#include <condition_variable>
 #include <map>
 #include <memory>
 #include <mutex>
@@ -44,6 +42,7 @@
 #include "fsio.hpp"
 #include "gitpanel.hpp"
 #include "json.hpp"
+#include "livelook.hpp"
 #include "localenvs.hpp"
 #include "missing.hpp"
 #include "remote.hpp"
@@ -104,19 +103,8 @@ struct ContainersTab {
     std::string placed_on;  // (until then: what it was put on, by line_key; elsewhere: moved by the person)
     bool listing = false;
     std::shared_ptr<Engine> events;
-    // The stats' thread: asks while `on_show`, every 2 s.
-    std::atomic<bool> on_show{false};
-    std::mutex mu;
-    std::condition_variable cv;
-    bool stop = false;
-    std::thread stats;
+    TimedLook stats;  // (each one's CPU and memory, every 2 s while it is on show)
     ~ContainersTab() {
-        {
-            std::lock_guard lock(mu);
-            stop = true;
-        }
-        cv.notify_all();
-        if (stats.joinable()) stats.join();
         if (events) events->cancel();
     }
 };
@@ -191,23 +179,14 @@ void ContainersFeature::watch(Doc& d) {
                 ui->post(std::move(c));
             }
         });
-    t->stats = std::thread([ui, doc, host, engine, raw = t] {
-        for (;;) {
-            {
-                std::unique_lock lock(raw->mu);
-                raw->cv.wait_for(lock, std::chrono::seconds(2), [&] { return raw->stop; });
-                if (raw->stop) return;
-            }
-            if (!raw->on_show.load()) continue;
-            std::string out, err, why;
-            int code = 0;
-            std::stop_source never;
-            if (!engine_capture(host, docker_argv(engine, {"stats", "--no-stream", "--format", engine == "podman" ? "json" : "{{json .}}"}), {}, 15'000, never.get_token(), &out, &err, &code, &why) || code != 0) continue;
-            ContainersUi::Came c;
-            c.doc = doc, c.kind = ContainersUi::Came::kStats;
-            for (ContainerStats& s : container_stats_read(out, engine == "podman")) c.stats.push_back({std::move(s.name), {std::move(s.cpu), std::move(s.mem)}});
-            ui->post(std::move(c));
-        }
+    t->stats.start(std::chrono::seconds(2), false, [ui, doc, host, engine](std::stop_token stop) {
+        std::string out, err, why;
+        int code = 0;
+        if (!engine_capture(host, docker_argv(engine, {"stats", "--no-stream", "--format", engine == "podman" ? "json" : "{{json .}}"}), {}, 15'000, stop, &out, &err, &code, &why) || code != 0) return;
+        ContainersUi::Came c;
+        c.doc = doc, c.kind = ContainersUi::Came::kStats;
+        for (ContainerStats& s : container_stats_read(out, engine == "podman")) c.stats.push_back({std::move(s.name), {std::move(s.cpu), std::move(s.mem)}});
+        ui->post(std::move(c));
     });
 }
 
@@ -618,7 +597,7 @@ void ContainersFeature::shown() {
     if (!ui_) return;
     const bool window = session_.window_shown();
     for (Doc* d : docs_.open_docs())
-        if (d->containers) d->containers->on_show = window && panels_.on_show(d->id);
+        if (d->containers) d->containers->stats.show(window && panels_.on_show(d->id));
 }
 
 std::string ContainersFeature::dump() {

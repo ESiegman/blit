@@ -53,6 +53,7 @@
 #include "boarddebug.hpp"
 #include "build.hpp"
 #include "crashscan.hpp"
+#include "coredumps.hpp"
 #include "dap.hpp"
 #include "devicedesk.hpp"
 #include "dumpimage.hpp"
@@ -2732,25 +2733,31 @@ void Debugger::debug_core_pick() {
             host_.choose_item("Debug a core file (recent cores, newest first)", items, [this, dir, cores, any_file](int i) {
                 if (i < 0) return;
                 if (static_cast<size_t>(i) >= cores.size()) return any_file();
-                // (coredumpctl keeps it compressed, in the journal: written out to a file the debugger reads, there.)
-                const Core c = cores[static_cast<size_t>(i)];
-                std::string host, there;
-                const bool far = split_remote(dir, &host, &there);
-                const char* tmp = std::getenv("TMPDIR");
-                const std::string folder = far || !tmp || !*tmp ? std::string("/tmp") : std::string(tmp);
-                const std::string file = folder + (folder.ends_with('/') ? "" : "/") + "blit-core-" + std::to_string(c.pid);
-                host_.notify("Writing out the core of " + base_name(c.exe) + "\xE2\x80\xA6");
-                host_.job([this, dir, c, file, far, host](std::stop_token) -> std::function<void()> {
-                    std::string said;
-                    const bool wrote = fs_run(dir, "coredumpctl dump " + std::to_string(c.pid) + " --no-pager --output=" + sh_word(file) + " >/dev/null 2>&1 && echo ok", &said, 120000) &&
-                                       said.find("ok") != std::string::npos;
-                    return [this, c, file, far, host, wrote] {
-                        if (!wrote) return host_.notify("coredumpctl could not write out the core of " + base_name(c.exe), 2);
-                        const std::string prefix = far ? remote_prefix(host) : std::string();
-                        debug_core(prefix + c.exe, prefix + file);
-                    };
-                });
+                const Core& c = cores[static_cast<size_t>(i)];
+                debug_core_kept(dir, c.exe, c.pid);
             });
+        };
+    });
+}
+
+// The core systemd keeps of a process that crashed (on `dir`'s machine,
+// `exe` its program's path there) debugged: it is kept compressed, in the
+// journal, so it is written out first to a file the debugger reads, which
+// goes with the session (WrittenCore).
+void Debugger::debug_core_kept(const std::string& dir, const std::string& exe, i64 pid) {
+    const std::string writing = "Writing out the core of " + base_name(exe) + "\xE2\x80\xA6";
+    host_.notify(writing);
+    host_.job([this, dir, exe, pid, writing](std::stop_token stop) -> std::function<void()> {
+        std::string host, there, said;
+        const std::string prefix = split_remote(dir, &host, &there) ? remote_prefix(host) : std::string();
+        fs_run(dir, core_write_command(pid, prefix.empty() ? cache_dir() + "/cores" : std::string()), &said, 120'000, stop);
+        const std::string file = core_written(said);
+        std::shared_ptr<const WrittenCore> core;
+        if (!file.empty()) core = std::make_shared<const WrittenCore>(prefix + file);
+        return [this, exe, prefix, core, writing] {
+            host_.unnotify_starting(writing);
+            if (!core) return host_.notify("coredumpctl could not write out the core of " + base_name(exe) + " (it may need your group to read the journal's cores)", 2);
+            debug_core_open(prefix + exe, core->path, core);
         };
     });
 }
@@ -2854,12 +2861,16 @@ void Debugger::debug_core(const std::string& program, const std::string& core) {
         else debug_core_open(program, core);
     });
 }
-void Debugger::debug_core_open(const std::string& program, const std::string& core) {
+// (written: one blit had written out, let go of with the session.)
+void Debugger::debug_core_open(const std::string& program, const std::string& core, std::shared_ptr<const WrittenCore> written) {
     State& u = *s_;
     if (u.state != State::kIdle) debug_park();
     u.program = full_path(program);
     if (!debug_open(u.program, parent_of(u.program), false)) return;
-    u.again = [this, program, core] { debug_core(program, core); };
+    u.again = [this, program, core, written = std::move(written)] {
+        if (written) debug_core_open(program, core, written);
+        else debug_core(program, core);
+    };
     u.core = true;
     u.name = "core of " + base_name(u.program);
     // (lldb-dap reads coreFile; gdb, core.)
@@ -6493,6 +6504,7 @@ void Debugger::debug_end() {
     u.vars.clear();
     u.snap_frames.clear(), u.snap_locals.clear();
     if (u.snapshot()) u.how.clear();
+    if (u.core) u.again = {};  // (a core written out for this session: removed with it, but for a restart, which holds it)
     for (State::Watch& w : u.watches) w.value.clear(), w.failed = false;
     u.asking = 0;
     // Another session waiting takes its place (not while one is in it for a moment);

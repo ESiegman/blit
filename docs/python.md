@@ -121,7 +121,7 @@ These are in the `\` leader's **y** (python) group and the command palette:
 - **Strip notebook outputs in commits** (`\` y s): see
   [Notebooks](#notebooks).
 - **Annotate the Cython file (cython -a)** (`\` y C) runs `cython -a` (the
-  project's `.venv`'s, else the one on the PATH; `--cplus` for a file that
+  project's Python's, so its `.venv`'s once the folder is trusted, else the one on the PATH; `--cplus` for a file that
   says `# distutils: language = c++`) on the `.pyx`, or `.py` in Cython's
   pure Python mode, in front, into blit's cache, and puts each line that calls into Python
   in Problems as a warning with Cython's score, the worst first on a page.

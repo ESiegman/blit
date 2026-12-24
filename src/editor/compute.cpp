@@ -860,6 +860,7 @@ void compute_layout(ComputeView& v, TextBox& box, Font& font, u32 cols, u32 rows
     }
     auto put = [&](u32 r, u32 c, std::string_view s, u32 ink, u32 style = 0) { return c < cols ? box.put(font, r, c, s, ink, style) : c; };
     auto lit = [&](u32 r, u32 c0, u32 c1) {
+        if (r >= rows) return;  // (a pane with fewer rows than the heading and its lines)
         for (u32 x = c0; x < c1 && x < cols; ++x) box.cells[static_cast<size_t>(r) * cols + x] |= kCellSelected;
     };
     // The heading.

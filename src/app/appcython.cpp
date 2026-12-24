@@ -6,6 +6,7 @@
 #include <functional>
 
 #include "appcython.hpp"
+#include "apppython.hpp"
 #include "buildscan.hpp"
 #include "cython.hpp"
 #include "fsio.hpp"
@@ -18,6 +19,12 @@ void CythonFeature::annotate() {
     if (path.empty()) return status_.notify("Annotate: a Cython file (.pyx) in front", 1);
     if (!path.ends_with(".pyx") && !path.ends_with(".py")) return status_.notify("Annotate: a Cython file (.pyx, or a .py in pure Python mode) in front", 1);
     if (is_remote(path)) return status_.notify("Cython is annotated here, on this machine's files", 1);
+    // (With the project's Python: the one it runs, its environment's once
+    // the folder is trusted.)
+    python_.python_when(parent_of(path), [this, path] { run(path); });
+}
+
+void CythonFeature::run(const std::string& path) {
     std::string text;
     fs_read(path, &text, 16u << 20);
     const std::string dir = cache_dir() + "/cython/" + std::to_string(std::hash<std::string>{}(path));
@@ -27,7 +34,8 @@ void CythonFeature::annotate() {
     const std::string out_c = dir + "/" + stem + ".c", html = dir + "/" + stem + ".html";
     if (!fs_write(html, "", &err)) return status_.notify("Cannot write " + html + ": " + err, 1);
     status_.notify("Annotating " + name + " (cython -a)\xE2\x80\xA6");
-    tasks_.host_run({}, {"sh", "-c", cython_command(path, text, out_c)}, parent_of(path), [this, path, name, html](int code, const std::string& out, const std::string& errs) {
+    const std::optional<PyFound> py = python_.python_known(parent_of(path));
+    tasks_.host_run({}, {"sh", "-c", cython_command(py ? py->exe : std::string(), path, text, out_c)}, dir, [this, path, name, html](int code, const std::string& out, const std::string& errs) {
         status_.unnotify("Annotating " + name + " (cython -a)\xE2\x80\xA6");
         std::string page;
         fs_read(html, &page, 64u << 20);

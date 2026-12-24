@@ -299,19 +299,8 @@ void CppDepthFeature::crash_cores(bool listed, const std::string& out) {
     }
     status_.choose("Crash (its core)", std::move(items), [this, cores](int i) {
         if (i < 0 || static_cast<size_t>(i) >= cores.size()) return;
-        const Core c = cores[static_cast<size_t>(i)];
-        const std::string folder = cache_dir() + "/cores";
-        std::string err;
-        (void)fs_mkdirs(folder, &err);  // (what is made in it says if this failed)
-        const std::string core = folder + "/core." + std::to_string(c.pid);
-        status_.notify("Writing out the core of " + c.exe.substr(c.exe.find_last_of('/') + 1) + "\xE2\x80\xA6");
-        tasks_.job([this, dir = workspace_.default_workdir(), c, core](std::stop_token) -> std::function<void()> {
-            std::string said;
-            const bool ok = fs_run(dir, "coredumpctl dump --no-pager -o " + sh_word(core) + " " + std::to_string(c.pid) + " >/dev/null 2>&1 && echo ok", &said, 120000) &&
-                            said.starts_with("ok");
-            if (!ok) return [this] { status_.notify("coredumpctl could not write the core out (it may need your group to read the journal's cores)"); };
-            return [this, c, core] { debug_.debug_core(c.exe, core); };
-        });
+        const Core& c = cores[static_cast<size_t>(i)];
+        debug_.debug_core_kept(workspace_.default_workdir(), c.exe, c.pid);
     });
 }
 #endif
@@ -386,18 +375,7 @@ void CppDepthFeature::run_crashed(const std::string& cmd, const std::string& dir
                     if (pid)
                         return [this, program, how, pid, exe] {
                             status_.notify_act(program + " crashed (" + how + "), core dumped (coredumpctl, pid " + std::to_string(pid) + ")", kWarn, "Debug the core", [this, pid, exe] {
-                                const std::string folder = cache_dir() + "/cores";
-                                std::string err;
-                                (void)fs_mkdirs(folder, &err);  // (what is made in it says if this failed)
-                                const std::string core = folder + "/core." + std::to_string(pid);
-                                status_.notify("Writing out the core of " + exe.substr(exe.find_last_of('/') + 1) + "\xE2\x80\xA6");
-                                tasks_.job([this, dir = workspace_.default_workdir(), pid, exe, core](std::stop_token) -> std::function<void()> {
-                                    std::string said;
-                                    const bool ok = fs_run(dir, "coredumpctl dump --no-pager -o " + sh_word(core) + " " + std::to_string(pid) + " >/dev/null 2>&1 && echo ok", &said, 120000) &&
-                                                    said.starts_with("ok");
-                                    if (!ok) return [this] { status_.notify("coredumpctl could not write the core out (it may need your group to read the journal's cores)"); };
-                                    return [this, exe, core] { debug_.debug_core(exe, core); };
-                                });
+                                debug_.debug_core_kept(workspace_.default_workdir(), exe, pid);
                             });
                         };
                 }

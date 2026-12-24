@@ -33,10 +33,12 @@ int main() {
     const std::string md = cython_markdown(lines, "fib.pyx", "/p/fib.pyx");
     check("the page: how many", md.find("2 of 4 lines call into Python") != std::string::npos ? "yes" : md, "yes");
     check("the page: the worst first", md.substr(md.find("| [")), "| [2](/p/fib.pyx#L2) | 19 | `def fib(n):` |\n| [4](/p/fib.pyx#L4) | 6 | `a = x < 1 and \"s\"` |\n");
-    const std::string c = cython_command("/p/my fib.pyx", "# distutils: language = c++\n", "/c/fib.c");
-    check("the command's end, C++", c.substr(c.find("$C")), "$C -a --cplus -o '/c/fib.c' '/p/my fib.pyx'");
-    const std::string plain_c = cython_command("/p/fib.pyx", "", "/c/fib.c");
-    check("the command's end, C", plain_c.substr(plain_c.find("$C")), "$C -a -o '/c/fib.c' '/p/fib.pyx'");
+    const std::string c = cython_command("", "/p/my fib.pyx", "# distutils: language = c++\n", "/c/fib.c");
+    check("the command's end, C++", c.substr(c.find("\"$@\"")), "\"$@\" -a --cplus -o '/c/fib.c' '/p/my fib.pyx'");
+    const std::string plain_c = cython_command("/p/.venv/bin/python", "/p/fib.pyx", "", "/c/fib.c");
+    check("the command's end, C", plain_c.substr(plain_c.find("\"$@\"")), "\"$@\" -a -o '/c/fib.c' '/p/fib.pyx'");
+    check("no Python known: only the PATH's", c.substr(0, c.find(" >")), "if command -v cython");
+    check("the project's: the cython beside it first", plain_c.substr(0, plain_c.find(';')), "if [ -x '/p/.venv/bin/cython' ]");
     if (failed) {
         std::printf("%d failed\n", failed);
         return 1;

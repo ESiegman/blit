@@ -394,3 +394,13 @@ def test_not_an_nsight_compute_report(t):
     t.init(INIT)
     t.write("bad.ncu-rep", "not one")
     t.check("said, not shown", run(t, "tablewait;frame;tabledump", t.path("bad.ncu-rep")), "bad.ncu-rep: not an Nsight Compute report")
+
+
+def test_a_pane_a_few_rows_high(t):
+    # The kernels' and the blocks' lists in a pane shorter than its heading
+    # and theirs: what fits is drawn, and nothing past it.
+    t.init(INIT)
+    p = make_analysis(t.path("rocprof_compute_vadd.db"))
+    for high in (100, 130, 160, 190, 220, 260):
+        got = run(t, "tablewait;frame;key:j;frame;key:Tab;key:j;frame;key:4;frame;tabledump:kernels", p, size="1000x%d" % high)
+        t.check("a window %d high" % high, got.startswith("All kernels 4 ") or got, True)
