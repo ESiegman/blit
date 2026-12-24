@@ -1703,7 +1703,7 @@ std::vector<std::string> git_env() { return {"GIT_TERMINAL_PROMPT=0", "GIT_OPTIO
 
 // Git on another machine (root is "ssh://host/path"), run there by blit's agent.
 // (guarded: with git_guard's words where the folder is not trusted.)
-Ran run_git_remote(Child& child, const std::string& root, const std::vector<std::string>& args, std::string_view input, bool guarded = true) {
+Ran run_git_remote(Child& child, const std::string& root, const std::vector<std::string>& args, std::string_view input, bool guarded = true, const std::vector<std::string>& more = {}) {
     Ran r;
     std::string there;
     const std::shared_ptr<Remote> conn = remote_for(root, &there, kRemoteWaitMs);
@@ -1713,7 +1713,9 @@ Ran run_git_remote(Child& child, const std::string& root, const std::vector<std:
     }
     std::vector<std::string> words = git_words("git", there, args, guarded ? guard_words_for("git", root) : std::vector<std::string>{});
     RemoteProc p;
-    if (!conn->spawn(words, there, git_env(), &p, &r.err)) return r;
+    std::vector<std::string> env = git_env();
+    env.insert(env.end(), more.begin(), more.end());
+    if (!conn->spawn(words, there, env, &p, &r.err)) return r;
     {
         std::lock_guard lock(child.mu);
         child.conn = conn;
@@ -1735,12 +1737,14 @@ Ran run_git_remote(Child& child, const std::string& root, const std::vector<std:
 
 // Runs git and waits for it. Its output and its complaints are collected
 // together as they come (one at a time would let the other's pipe fill up).
+// (more: in its environment besides git_env's.)
 Ran run_git(Child& child, const std::string& program, const std::string& root, const std::vector<std::string>& args,
-            std::string_view input, bool guarded = true) {
-    if (is_remote(root)) return run_git_remote(child, root, args, input, guarded);
+            std::string_view input, bool guarded = true, const std::vector<std::string>& more = {}) {
+    if (is_remote(root)) return run_git_remote(child, root, args, input, guarded, more);
     Ran r;
     std::vector<std::string> words = git_words(program, root, args, guarded && !root.empty() ? guard_words_for(program, root) : std::vector<std::string>{});
-    const std::vector<std::string> ours = git_env();
+    std::vector<std::string> ours = git_env();
+    ours.insert(ours.end(), more.begin(), more.end());
     std::vector<std::string> env;
     for (char** e = environ; e && *e; ++e) {
         const std::string_view var(*e);
@@ -1970,12 +1974,14 @@ struct Git::Worker {
         u32 line0 = 0, line1 = 0;                   // kStage: the lines
         bool stage = true;
         u8 encoding = 0;  // kHunks, kBlame, kStage: the encoding the document's file is in (encoding.hpp; its text is UTF-8)
+        GitSteps steps;   // kSteps (stage: they change the repository)
         u32 how = 0;      // kStatus, kIndex: what else is read (Git::kRefreshIgnored, kRefreshAll)
     };
     // (kStage: staging lines of a document is an action, but its own job.
     // kIndex: the index's record of the files' sizes and times brought up
-    // to date, before a status asked for by hand.)
-    static constexpr u32 kStage = 100, kIndex = 101;
+    // to date, before a status asked for by hand. kSteps: a feature's own
+    // commands, one after another.)
+    static constexpr u32 kStage = 100, kIndex = 101, kSteps = 102;
 
     // Two lanes of the job queue (jobqueue.hpp), each with its own queue of
     // git's jobs: one reads (statuses, changed lines, blame, diffs), the
@@ -2063,10 +2069,10 @@ struct Git::Worker {
     std::vector<std::string> ignored;
 
 #if !defined(_WIN32)
-    Ran git(Lane& L, const std::vector<std::string>& args, std::string_view input = {}, bool action = false, const std::string& top = {}) {
+    Ran git(Lane& L, const std::vector<std::string>& args, std::string_view input = {}, bool action = false, const std::string& top = {}, const std::vector<std::string>& env = {}) {
         L.child.stopping = false;
         L.child_is_action = action;
-        Ran r = run_git(L.child, L.program, top.empty() ? L.root : top, args, input);
+        Ran r = run_git(L.child, L.program, top.empty() ? L.root : top, args, input, true, env);
         L.child_is_action = false;
         return r;
     }
@@ -2653,6 +2659,21 @@ struct Git::Worker {
                 res.view = std::move(view);
                 break;
             }
+            case kSteps: {
+                res.kind = kText;
+                if (L.root.empty()) res.text = "not in a git repository";
+                else
+                    res.ok = job.steps(
+                        [&](const std::vector<std::string>& args, std::string_view input, const std::vector<std::string>& env) {
+                            Ran r = git(L, args, input, job.stage, {}, env);
+                            return GitRan{r.code, std::move(r.out), std::move(r.err)};
+                        },
+                        &res.text);
+                if (!job.stage) break;
+                stale = true;
+                out.push_back(std::move(res));
+                return true;
+            }
             case kStage: {
                 stage_job(L, job, res);
                 if (let_go(L)) return false;
@@ -2686,7 +2707,7 @@ struct Git::Worker {
             L.working = true;
             L.dropped = false;
             if (job.kind == kHunks || job.kind == kBlame || job.kind == kStage) L.working_doc = job.doc;
-            if (job.kind == kAction || job.kind == kStage) L.busy = job.label;
+            if (job.kind == kAction || job.kind == kStage || (job.kind == kSteps && job.stage)) L.busy = job.label;
             if (reader) {
                 // (A status asked for where no repository was found, or
                 // whose .git has gone: looked for again, as a git init or
@@ -2770,7 +2791,7 @@ struct Git::Worker {
     void push(Job job) {
         // (What changes the repository, and what goes to a server: the
         // thread of actions. The rest, the one that reads.)
-        const bool act = job.kind == kAction || job.kind == kStage || job.kind == kIndex || (job.kind == kText && goes_out(job.args));
+        const bool act = job.kind == kAction || job.kind == kStage || job.kind == kIndex || (job.kind == kSteps && job.stage) || (job.kind == kText && goes_out(job.args));
         Lane& L = act ? acts : reads;
         {
             std::lock_guard lock(mu);
@@ -2899,6 +2920,16 @@ void Git::text(u64 doc, std::vector<std::string> args, std::string label) {
     job.kind = kText;
     job.doc = doc;
     job.args = std::move(args);
+    job.label = std::move(label);
+    w_->push(std::move(job));
+}
+
+void Git::steps(u64 doc, GitSteps fn, std::string label, bool changes) {
+    Worker::Job job;
+    job.kind = Worker::kSteps;
+    job.doc = doc;
+    job.steps = std::move(fn);
+    job.stage = changes;
     job.label = std::move(label);
     w_->push(std::move(job));
 }

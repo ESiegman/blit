@@ -1426,6 +1426,167 @@ def test_fixup_and_autosquash(t):
     t.check("folded in", (subjects(t, "ada"), git(t, "ada", "show", "HEAD~1:poem.txt").split("\n")[1]), ("Four / Two / Start", "TWO!"))
 
 
+ABSORB = "command:Git: Absorb staged fixes into their commits…"
+VERSIONS = "command:Git: Compare two versions of the branch, commit by commit…"
+UNDO = "command:Git: Undo the last git action"
+
+
+def tab_lines(out, *hide):
+    """A dumped tab's lines from the fourth on, each hash named by HIDE's (hash, name) pairs."""
+    text = "|".join(out.split("|")[3:])
+    for h, name in hide:
+        text = text.replace(h, name)
+    return text
+
+
+def feature_branch(t):
+    """ada on "side", pushed: three commits, one of them another's lines changed again."""
+    fresh(t)
+    git(t, "ada", "switch", "-q", "-c", "side")
+    t.write("ada/poem.txt", POEM.replace("two", "TWO"))
+    git(t, "ada", "commit", "-q", "-am", "Two")
+    t.write("ada/poem.txt", POEM.replace("two", "TWO") + "six\n")
+    git(t, "ada", "commit", "-q", "-am", "Six")
+    git(t, "ada", "mv", "other.txt", "kept.txt")
+    t.write("ada/more.txt", "more\n")
+    git(t, "ada", "add", "-A")
+    git(t, "ada", "commit", "-q", "-m", "Files", "--author", "Cy <cy@example.invalid>", "--date", "2001-02-03T04:05:06+0700")
+
+
+def test_absorb(t):
+    # Staged changes go into the commits that wrote their lines, after a
+    # preview; one of older lines and a new file stay staged; the files are
+    # not touched; one undo puts the branch back, everything staged again.
+    setup(t)
+    feature_branch(t)
+    git(t, "ada", "push", "-q", "origin", "side~1:refs/heads/side")
+    poem = t.path("ada/poem.txt")
+    t.write("ada/poem.txt", "one\nTWO!\nthree\nFOUR\nfive\nsix!\n")
+    t.write("ada/more.txt", "more!\n")
+    t.write("ada/new.txt", "new\n")
+    git(t, "ada", "add", "-A")
+    t.write("ada/kept.txt", "not staged\n")
+    named = [(short(t, "ada", r), n) for r, n in (("side~2", "A"), ("side~1", "B"), ("side", "C"))]
+    before, staged = git(t, "ada", "rev-parse", "side"), git(t, "ada", "diff", "--cached")
+    out = run(t, poem, "frame;gitwait;" + ABSORB + ";gitwait;absorbdump")
+    t.check("each change under its commit, the unclear ones apart, and why", tab_lines(out, *named),
+            "C  Files|  more.txt:1|    -more|    +more!||"
+            "B  Six  · pushed to origin/side already|  poem.txt:6|     FOUR|     five|    -six|    +six!||"
+            "A  Two  · pushed to origin/side already|  poem.txt:2|     one|    -two|    +TWO!|     three|     FOUR||".replace("-two", "-TWO") +
+            "Stays staged|  new.txt  · a new file|  poem.txt:4  · its lines are older than the branch's own commits|     TWO!|     three|    -four|    +FOUR|     five|     six!")
+    t.check("nothing is changed by looking", git(t, "ada", "rev-parse", "side"), before)
+    out = lines(t, "frame;gitwait;" + ABSORB + ";gitwait;key:A;asked;gitwait;gitwait;absorbdump", poem)
+    t.check("pushed commits: asked first", [out[-3], out[-1]],
+            ["Commits already pushed to origin/side are written again. Pushing the branch then needs a force push. Go on?", "no absorb tab"])
+
+    def show(rev, path):
+        return git(t, "ada", "show", "%s:%s" % (rev, path)).replace("\n", "/")
+
+    t.check("each in its commit", [show(r, "poem.txt") for r in ("side~3", "side~2", "side~1", "side")] + [show("side", "more.txt")],
+            ["one/two/three/four/five/", "one/TWO!/three/four/five/", "one/TWO!/three/four/five/six!/", "one/TWO!/three/four/five/six!/", "more!/"])
+    t.check("the commits as they were otherwise", (subjects(t, "ada"), git(t, "ada", "log", "-1", "--format=%an %ae %ad %cn", "--date=iso").strip(), git(t, "ada", "diff", "--name-status", "-M", "side~1", "side").split()),
+            ("Files / Six / Two / Start", "Cy cy@example.invalid 2001-02-03 04:05:06 +0700 ada", ["R100", "other.txt", "kept.txt", "A", "more.txt"]))
+    t.check("the unclear ones still staged, the files as they were",
+            (git(t, "ada", "status", "--porcelain").split("\n")[:-1], read(poem), read(t.path("ada/kept.txt"))),
+            ([" M kept.txt", "A  new.txt", "M  poem.txt"], "one\nTWO!\nthree\nFOUR\nfive\nsix!\n", "not staged\n"))
+    t.check("no ref left, nothing broken", (git(t, "ada", "for-each-ref", "refs/blit"), git(t, "ada", "fsck", "--no-dangling", "--no-reflogs")), ("", ""))
+    after = git(t, "ada", "rev-parse", "side")
+    run(t, poem, "frame;gitwait;" + UNDO + ";gitwait;gitwait")
+    t.check("one undo: the branch where it was, all of it staged", (git(t, "ada", "rev-parse", "side"), git(t, "ada", "diff", "--cached")), (before, staged))
+    run(t, poem, "frame;gitwait;" + UNDO + ";gitwait;gitwait")
+    t.check("undone again: absorbed", (git(t, "ada", "rev-parse", "side"), git(t, "ada", "diff", "--cached", "--name-only").split()), (after, ["new.txt", "poem.txt"]))
+
+
+def test_absorb_left_out_and_refused(t):
+    # A change left out with x stays staged; a branch moved while the tab is
+    # open is not written over; and what there is to say when there is nothing.
+    setup(t)
+    feature_branch(t)
+    poem = t.path("ada/poem.txt")
+    t.check("nothing staged", run(t, poem, "frame;gitwait;" + ABSORB + ";gitwait"), "blit: Nothing is staged to put into the branch's commits")
+    t.write("ada/poem.txt", "one\nTWO!\nthree\nfour\nfive\nsix!\n")
+    git(t, "ada", "add", "-A")
+    head = git(t, "ada", "rev-parse", "side")
+    # (The cursor starts on the first change, six's; x leaves it out, and the cursor goes with it.)
+    out = run(t, poem, "frame;gitwait;" + ABSORB + ";gitwait;key:X;absorbdump")
+    t.check("left out: with those that stay", ("1 staged change goes into 1 commit, 1 stays staged" in out, "Stays staged|  poem.txt:6  · left out|" in out), (True, True))
+    run(t, poem, "frame;gitwait;" + ABSORB + ";gitwait;key:X;key:A;gitwait;gitwait")
+    t.check("the other alone goes in", (git(t, "ada", "show", "side~2:poem.txt").split("\n")[1], git(t, "ada", "show", "side:poem.txt").split("\n")[5], git(t, "ada", "show", ":poem.txt").split("\n")[5]), ("TWO!", "six", "six!"))
+    git(t, "ada", "reset", "-q", "--soft", head.strip())
+    t.write("ada/more.txt", "more!\n")
+    git(t, "ada", "add", "-A")
+    out = run(t, poem, "frame;gitwait;" + ABSORB + ";gitwait;git:unstage:more.txt;key:A;gitwait;gitwait;absorbdump")
+    t.check("one unstaged meanwhile: nothing written, the tab read again", (git(t, "ada", "rev-parse", "side"), "2 staged changes go into 2 commits" in out, "more.txt" in out), (head, True, False))
+    git(t, "ada", "stash", "-q")
+    git(t, "ada", "switch", "-q", "main")
+    t.write("ada/poem.txt", "ONE\n")
+    git(t, "ada", "commit", "-q", "-am", "x")
+    git(t, "ada", "push", "-q")
+    t.write("ada/poem.txt", "one\n")
+    git(t, "ada", "add", "-A")
+    t.check("a branch with no commits of its own", run(t, poem, "frame;gitwait;" + ABSORB + ";gitwait"),
+            "blit: The branch has no commits of its own to put them into: the last one is a merge, or on the server's branches already")
+
+
+def test_absorb_signs(t):
+    # With commit.gpgsign the commits written again are signed, as a rebase
+    # would sign them (a stand-in for gpg here), and are otherwise the same.
+    setup(t)
+    feature_branch(t)
+    t.write("bin/gpg", '#!/bin/sh\ncat >/dev/null\necho "[GNUPG:] SIG_CREATED " >&2\nprintf -- "-----BEGIN PGP SIGNATURE-----\\n\\nx\\n-----END PGP SIGNATURE-----\\n"\n', 0o755)
+    for k, v in (("gpg.program", t.path("bin/gpg")), ("user.signingkey", "k"), ("commit.gpgsign", "true")):
+        git(t, "ada", "config", k, v)
+    poem = t.path("ada/poem.txt")
+    t.write("ada/poem.txt", read(poem).replace("six", "six!"))
+    git(t, "ada", "add", "-A")
+    run(t, poem, "frame;gitwait;" + ABSORB + ";gitwait;key:A;gitwait;gitwait")
+    signed = ["gpgsig" in git(t, "ada", "cat-file", "commit", r) for r in ("side~2", "side~1", "side")]
+    t.check("those written again signed, the one before as it was", signed, [False, True, True])
+    t.check("who wrote them, and when, kept", (git(t, "ada", "log", "-1", "--format=%an %ae %ad %s", "--date=iso").strip(), git(t, "ada", "show", "side~1:poem.txt").split("\n")[5]),
+            ("Cy cy@example.invalid 2001-02-03 04:05:06 +0700 Files", "six!"))
+
+
+def test_two_versions_compared(t):
+    # A branch rebased, a commit of it changed, one dropped and one made,
+    # against its version on the server: git range-diff's pairs, without the
+    # commits the rebase brought along; one's difference closed; an earlier
+    # version from the reflog; and two typed.
+    setup(t)
+    feature_branch(t)
+    git(t, "ada", "push", "-q", "-u", "origin", "side")
+    t.write("bo/bo.txt", "bo\n")
+    git(t, "bo", "add", "-A")
+    git(t, "bo", "commit", "-q", "-m", "Bo's")
+    git(t, "bo", "push", "-q")
+    old = {n: short(t, "ada", r) for r, n in (("side~2", "a"), ("side~1", "b"), ("side", "c"))}
+    git(t, "ada", "fetch", "-q")
+    git(t, "ada", "reset", "-q", "--hard", "origin/main")
+    git(t, "ada", "cherry-pick", old["a"])
+    t.write("ada/poem.txt", POEM.replace("two", "TWO") + "six!\n")
+    git(t, "ada", "commit", "-q", "-am", "Six")
+    t.write("ada/last.txt", "last\n")
+    git(t, "ada", "add", "-A")
+    git(t, "ada", "commit", "-q", "-m", "Last")
+    names = [(h, n) for n, h in old.items()] + [(short(t, "ada", r), n) for r, n in (("side~2", "A"), ("side~1", "B"), ("side", "C"))]
+    poem = t.path("ada/poem.txt")
+    pick = "frame;gitwait;" + VERSIONS + ";gitwait;findwait;"
+    out = run(t, poem, pick + "key:Return;gitwait;rangedump")
+    head = out.split("|")
+    t.check("the version on the server is offered first, and main's own commits are left out", (head[0].split(" (")[0], head[0].split("since it left ")[1], head[1]),
+            ("origin/side", "origin/main", "4 commits: 1 changed, 1 new, 1 gone, 1 the same"))
+    got = tab_lines(out, *names)
+    t.check("the commits paired", [l[:2] + " ".join(l[2:].split()) for l in got.split("|") if l[:2] in ("= ", "! ", "- ", "+ ")],
+            ["= 1 a 1 A Two", "! 2 b 2 B Six", "- 3 c - - Files", "+ - - 3 C Last"])
+    t.check("and how the changed one differs", ("|    -+six|" in got, "|    ++six!|" in got), (True, True))
+    out = run(t, poem, pick + "key:Return;gitwait;key:Down;key:Down;key:Down;key:Down;key:Down;key:Down;key:Return;rangedump")
+    t.check("closed with Enter", ("+six" in out, "Six  … " in out), (False, True))
+    out = run(t, poem, pick + "text:after cherry;key:Return;gitwait;rangedump")
+    t.check("a version of the reflog's", out.split("|")[1], "3 commits: 2 new, 1 the same")
+    out = run(t, poem, pick + "text:%s..%s;key:Return;gitwait;rangedump" % (old["b"], old["c"]))
+    t.check("two typed", out.split("|")[1], "3 commits: 1 new, 2 the same")
+    t.check("one that is not there", run(t, poem, pick + "text:nowhere;key:Return;gitwait"), "blit: No commit is called nowhere")
+
+
 def test_patches_out_and_in(t):
     # Commits saved as patches (format-patch), and the mailbox applied in
     # another copy as commits (am), their authors kept; a plain diff applied

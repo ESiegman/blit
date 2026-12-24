@@ -21,6 +21,7 @@
 #include "frame.hpp"
 #include "frameaccess.hpp"
 #include "gitaccess.hpp"
+#include "gitrun.hpp"
 #include "inputaccess.hpp"
 #include "layoutaccess.hpp"
 #include "lspaccess.hpp"
@@ -84,10 +85,12 @@ public:
     std::string upstream() const;
     std::string forge() const;
     // A command that changes the repository, as the Git tab runs one; one
-    // whose output is for code (then: with it, once it has come); a change of
+    // whose output is for code (then: with it, once it has come), or several
+    // one after another (GitAccess::git_steps); a change of
     // branch asked for here lately (not in a terminal), marked and taken.
     void act(std::vector<std::string> args, const std::string& label, std::string input = {});
     void ask(std::vector<std::string> args, const std::string& label, std::function<void(bool ok, std::string text)> then);
+    void steps(GitSteps fn, const std::string& label, bool changes, std::function<void(bool ok, std::string text)> then);
     void switch_mark();
     bool switched_here();
 

@@ -14,6 +14,7 @@
 
 #include "buffer.hpp"
 #include "githunk.hpp"
+#include "gitrun.hpp"
 
 namespace blit {
 
@@ -416,6 +417,11 @@ public:
     void blame_at(u64 doc, u64 revision, const std::string& rev, const std::string& rel);
     // The output of `git ARGS`, for a tab.
     void text(u64 doc, std::vector<std::string> args, std::string label);
+    // Several git commands one after another, what a feature does with them
+    // run on git's thread (kText, for `doc`: what it said). `changes`: they
+    // change the repository, so they wait their turn with what else does,
+    // and the status is read again after them.
+    void steps(u64 doc, GitSteps fn, std::string label, bool changes);
     // A diff for a tab (kView): the output of `git ARGS` read and laid out
     // as diff_view() does; or, with `source`, that diff laid out again
     // (git is not run).
