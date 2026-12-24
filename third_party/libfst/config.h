@@ -42,7 +42,9 @@
 #define _GNU_SOURCE
 #endif
 #define HAVE_FSEEKO 1
+#if !defined(_WIN32) /* (the Windows agent) */
 #define HAVE_REALPATH 1
+#endif
 
 #include <setjmp.h>
 #include <stdio.h>

@@ -4,12 +4,14 @@
 #include <cxxabi.h>
 
 #include <algorithm>
+#include <cctype>
 #include <charconv>
 #include <cstdlib>
 #include <map>
 
 #include "strutil.hpp"
 #include "json.hpp"
+#include "windowshost.hpp"
 
 namespace blit {
 
@@ -237,8 +239,12 @@ AsmView read_asm(std::string_view text, std::string_view source, bool demangle) 
 
 namespace {
 
+// The folder of a database entry, as blit writes it (a Windows machine's C:\x as /C:/x).
+std::string entry_dir(json::Value e) { return windows_path(e["directory"].str()); }
+
 // The words of a database entry's command: its arguments, else its
-// command as a shell splits it (quotes and backslashes).
+// command as a shell splits it (quotes and backslashes); on Windows a
+// backslash is only a path's, but for one before a quote.
 std::vector<std::string> entry_words(json::Value e) {
     std::vector<std::string> words;
     if (e["arguments"].is_array()) {
@@ -246,12 +252,15 @@ std::vector<std::string> entry_words(json::Value e) {
         return words;
     }
     const std::string_view c = e["command"].str();
+    const bool windows = windows_folder(entry_dir(e));
     std::string w;
     bool any = false;
     char quote = 0;
     for (size_t i = 0; i < c.size(); ++i) {
         const char ch = c[i];
-        if (quote) {
+        if (windows && (ch == '\'' || (ch == '\\' && !c.substr(i + 1).starts_with('"')))) {
+            w += ch;
+        } else if (quote) {
             if (ch == quote) quote = 0;
             else if (ch == '\\' && quote == '"' && i + 1 < c.size()) w += c[++i];
             else w += ch;
@@ -271,9 +280,8 @@ std::vector<std::string> entry_words(json::Value e) {
 }
 
 std::string entry_file(json::Value e) {
-    std::string path(e["file"].str());
-    const std::string_view d = e["directory"].str();
-    if (!path.empty() && path[0] != '/') path = std::string(d) + "/" + path;
+    std::string path = windows_path(e["file"].str());
+    if (!path.empty() && path[0] != '/') path = entry_dir(e) + "/" + path;
     return path;
 }
 
@@ -286,7 +294,7 @@ bool compile_entry(std::string_view compile_commands, std::string_view file, std
         if (entry_file(e) != file) continue;
         *words = entry_words(e);
         if (words->empty()) return false;
-        *dir = std::string(e["directory"].str());
+        *dir = entry_dir(e);
         return true;
     }
     return false;
@@ -297,7 +305,7 @@ std::vector<CompileCommand> compile_commands_read(std::string_view compile_comma
     json::Doc doc;
     if (!doc.parse(std::string(compile_commands))) return out;
     for (const json::Value e : doc.root())
-        if (std::string f = entry_file(e); !f.empty()) out.push_back({std::move(f), std::string(e["directory"].str()), entry_words(e)});
+        if (std::string f = entry_file(e); !f.empty()) out.push_back({std::move(f), entry_dir(e), entry_words(e)});
     return out;
 }
 
@@ -308,6 +316,14 @@ std::vector<std::string> compile_files(std::string_view compile_commands) {
     for (const json::Value e : doc.root())
         if (std::string f = entry_file(e); !f.empty() && std::ranges::find(out, f) == out.end()) out.push_back(std::move(f));
     return out;
+}
+
+bool msvc_driver(std::string_view program) {
+    if (const size_t slash = program.find_last_of("/\\"); slash != std::string_view::npos) program.remove_prefix(slash + 1);
+    std::string name(program);
+    for (char& c : name) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+    if (name.ends_with(".exe")) name.resize(name.size() - 4);
+    return name == "cl" || name == "clang-cl";
 }
 
 std::vector<std::string> compile_view_command(std::vector<std::string> words, AsmKind kind, const std::vector<std::string>& extra) {

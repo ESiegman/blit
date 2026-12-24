@@ -299,7 +299,7 @@ follow them; the keys still go to Vim as they always did.
 | | |
 |---|---|
 | `blit FILE...`, `blit FILE:LINE[:COL]`, `blit DIR` | open files (at a line and column, as compilers and grep print them) or a folder to work in |
-| `blit ssh://host/path`, `docker://name/path`, `podman://name/path`, `k8s://pod/path`, `slurm://job/path`, `condor://job/path` | a file or folder on another machine, in a container, in a Kubernetes pod or on a batch job's node; `distrobox://`, `lima://`, `orbstack://` and `nix://` the same in a local Linux environment; `NAME@HOST` for one on another machine ([Another machine, a container](remote.md)) |
+| `blit ssh://host/path`, `docker://name/path`, `podman://name/path`, `k8s://pod/path`, `slurm://job/path`, `condor://job/path`, `wsl://name@host/path` | a file or folder on another machine, in a container, in a Kubernetes pod, on a batch job's node or in a Windows machine's WSL; `distrobox://`, `lima://`, `orbstack://` and `nix://` the same in a local Linux environment; `NAME@HOST` for one on another machine ([Another machine, a container](remote.md)) |
 | `blit git://REVISION/PATH`, `git://REPOSITORY@REVISION/PATH` | a file or folder as it is in a commit, a branch or a tag, read only ([A commit's files as a folder](git.md#a-commits-files-as-a-folder)) |
 | `blit fw://IMAGE/PATH` | a file or folder inside a firmware image, a disk's image or an archive, read only ([Its files in the file tree](binaries.md#its-files-in-the-file-tree)) |
 | `-n`, `--new` / `-w`, `--wait` / `-` | a blit of its own / wait until the tabs are closed / read stdin into a new tab |

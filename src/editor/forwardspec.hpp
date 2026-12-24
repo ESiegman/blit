@@ -11,13 +11,17 @@
 namespace blit {
 
 // A port listening on a machine (listening_ports: `ss -ltnpH`'s lines, or
-// `lsof -nP -iTCP -sTCP:LISTEN`'s): its number, where it listens
-// ("loopback", "all", or the address), and the program, where it is said.
+// `lsof -nP -iTCP -sTCP:LISTEN`'s, or Windows's `netstat -ano`'s): its number,
+// where it listens ("loopback", "all", or the address), and the program,
+// where it is said (netstat says its number only).
 struct ListeningPort {
     u16 port = 0;
     std::string where, program;
 };
 std::vector<ListeningPort> listening_ports(std::string_view text);
+// What to run there (sh) for them.
+inline constexpr std::string_view kListeningCommand =
+    "if command -v ss >/dev/null 2>&1; then ss -ltnpH 2>/dev/null; elif command -v lsof >/dev/null 2>&1; then lsof -nP -iTCP -sTCP:LISTEN 2>/dev/null; else netstat.exe -ano 2>/dev/null; fi";
 
 // A server's address printed in a terminal (a web app's, a notebook's): the
 // port, and the address to open where one was printed whole ("" where only

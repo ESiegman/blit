@@ -76,6 +76,16 @@ Words nix_args(const Words& parts, const std::string&, const Words& command) {
     return with(std::move(w), command);
 }
 
+// (--exec: the command as it is, with no shell of the distribution's.)
+Words wsl_args(const Words& parts, const std::string& user, const Words& command) {
+    std::string name = parts[0];
+    for (size_t i = 1; i < parts.size(); ++i) name += "+" + parts[i];
+    Words w = {"-d", name};
+    if (!user.empty()) w.insert(w.end(), {"-u", user});
+    w.push_back("--exec");
+    return with(std::move(w), command);
+}
+
 constexpr HopKind kKinds[] = {
     {.scheme = "docker", .program = "docker", .own = "BLIT_DOCKER", .called = "docker exec", .over = {}, .here = true, .args = container_args},
     {.scheme = "podman", .program = "podman", .own = "BLIT_PODMAN", .called = "podman exec", .over = {}, .here = true, .args = container_args},
@@ -86,6 +96,7 @@ constexpr HopKind kKinds[] = {
     {.scheme = "lima", .program = "limactl", .own = "BLIT_LIMACTL", .called = "limactl shell", .here = true, .args = lima_args},
     {.scheme = "orbstack", .program = "orbctl", .own = "BLIT_ORBCTL", .called = "orbctl run", .here = true, .args = orbstack_args},
     {.scheme = "nix", .program = "nix", .own = "BLIT_NIX", .called = "nix develop", .slow = true, .here = true, .same_home = true, .path = true, .keeps_env = true, .args = nix_args},
+    {.scheme = "wsl", .program = "wsl.exe", .own = "BLIT_WSL", .called = "wsl.exe", .idles = true, .windows = true, .over = {}, .args = wsl_args},
 };
 
 // NAME of "SCHEME:NAME@MACHINE", at its +.
@@ -206,6 +217,11 @@ std::vector<std::string> hop_exec(std::string_view host, const std::string& user
     return with({"/bin/sh", "-c", text, "sh"}, args);
 }
 
+std::vector<std::string> hop_exec_windows(std::string_view host, const std::string& user, const std::vector<std::string>& command) {
+    const HopKind* k = hop_kind(host);
+    return k ? with({k->program}, k->args(name_parts(host), user, command)) : Words();
+}
+
 std::string hop_job_folder(std::string_view host) {
     std::string id(host.substr(0, host.find_first_of("+@")));
     for (char& c : id)
@@ -226,6 +242,12 @@ std::string hop_hold(std::string_view host, const std::string& folder, const std
 
 const std::string_view kHopHeld = "i=0; while [ $i -lt 25 ]; do for s in \"$BLIT_AGENT_RUN\"/*; do [ -S \"$s\" ] && break 2; done; i=$((i+1)); sleep 0.2; done; ";
 
+// (Its $0 is blit-hop-stay: by that another knows that one runs. A minute
+// after the last agent has ended, so does it.)
+const std::string_view kHopStay =
+    "d=/tmp/blit-hop-stay-$(id -u); for f in $d.*; do if grep -qs blit-hop-stay \"/proc/${f##*.}/cmdline\"; then exit 0; fi; rm -f \"$f\"; done; : >$d.$$; "
+    "n=0; while [ $n -lt 12 ]; do n=$((n+1)); ls -l /proc/[0-9]*/exe 2>/dev/null | grep -q /blit-agent- && n=0; sleep 5; done; rm -f $d.$$";
+
 std::string hop_why(const HopKind&, std::string_view said) {
     std::string_view last, wrong;
     while (!said.empty()) {
@@ -233,7 +255,7 @@ std::string hop_why(const HopKind&, std::string_view said) {
         std::string_view l = said.substr(0, nl);
         said.remove_prefix(nl == std::string_view::npos ? said.size() : nl + 1);
         while (!l.empty() && (l.back() == '\r' || l.back() == ' ')) l.remove_suffix(1);
-        if (l.empty() || l.front() == '(') continue;  // (an aside: "(Use -auto-retry to keep trying periodically.)")
+        if (l.empty() || l.front() == '(' || l.starts_with("Error code:")) continue;  // (an aside: "(Use -auto-retry to keep trying periodically.)"; wsl.exe's own number)
         if (wrong.empty() && holds_word(l, "error:")) wrong = l;
         last = l;
     }

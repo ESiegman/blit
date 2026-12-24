@@ -3,7 +3,8 @@
 # also what CI holds the build to (.github/ci/layers.py reads them here).
 # The domains inside src/editor and src/app are .github/ci/domains.py's.
 no_cycles = ["layers", "files"]
-exclude = ["third_party/**", "tests/**", "fuzz/**", "bench/**", "docs/**", "examples/**", "packaging/**", "res/**", "shaders/**", "cmake/**", ".github/**"]
+# (src/agent/windows/include: the system headers Windows lacks, by their own names)
+exclude = ["third_party/**", "tests/**", "fuzz/**", "bench/**", "docs/**", "examples/**", "packaging/**", "res/**", "shaders/**", "cmake/**", "src/agent/windows/include/**", ".github/**"]
 
 [[layer]]
 name = "app"
