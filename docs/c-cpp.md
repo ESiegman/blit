@@ -667,6 +667,9 @@ file's folder), with no compiler:
   that the same threads write, and a plain field (not an array) that one
   thread writes and another uses, as something else then keeps them apart.
 
+To measure it on a running program instead, see
+[Cache lines that threads take from each other](debug-and-profile.md#cache-lines-that-threads-take-from-each-other).
+
 It is a reading of the code, not a measurement: a function called through a
 pointer is not followed, nor a field of something whose type is not written
 out (`auto x = get();`). `blit.opt.perf.cache_line` is the line's size, 64

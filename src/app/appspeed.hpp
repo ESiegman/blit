@@ -41,6 +41,11 @@ public:
     // A build's own reports, read from its files (appcpp.cpp), by source file.
     void take_loops(std::map<std::string, std::vector<SourceLoop>> by, i64 made);
 
+    // The fields that a run was seen to wait for (appcounters.cpp), what is
+    // said of each by its file and line; those of the last run go.
+    void take_contention(const std::map<std::string, std::map<u32, std::string>>& by, i64 made);
+    bool contention_off();  // (false: there was none)
+
     // A cache line's bytes here: the setting's (perf.cache_line), else this machine's.
     u32 cache_line() const;
 
@@ -53,7 +58,7 @@ public:
     std::string dump();                        // (the tests: each mark in the file in front)
 
 private:
-    enum Kind : u8 { kLoops, kSharing, kKinds };
+    enum Kind : u8 { kLoops, kSharing, kContended };
     struct Mark {
         u32 line = 0;      // from 1
         std::string text;
@@ -75,6 +80,7 @@ private:
     };
     using Key = std::pair<Kind, std::string>;
 
+    void take(Kind k, std::map<std::string, std::vector<Mark>> by, i64 made);
     static std::vector<Mark> loop_marks(const std::vector<SourceLoop>& loops);
     void toggle(Kind k);
     bool shown(Kind k);

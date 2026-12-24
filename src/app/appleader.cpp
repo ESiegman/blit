@@ -1444,6 +1444,12 @@ std::vector<Leaf> leader_tree() {
     cmd("ps", "perf stat", "Count the Profile tab's program's events (perf stat)");
     cmd("pe", "energy (RAPL)", "Measure the Profile tab's program's energy (RAPL)");
     cmd("pT", "top-down", "Show where the Profile tab's program's pipeline slots go (top-down)");
+    cmd("pg", "counter group\xE2\x80\xA6", "Count the Profile tab's program by a group of CPU counters (LIKWID, perf)\xE2\x80\xA6");
+    cmd("pR", "roofline", "Place the Profile tab's program on the CPU's roofline");
+    cmd("pH", "roofline ceilings again", "Measure the CPU's roofline ceilings again");
+    cmd("pF", "contended lines", "Show the cache lines the Profile tab's program's threads contend for (perf c2c)");
+    cmd("pj", "hide contended marks", "Hide the contended cache lines' marks");
+    cmd("pP", "memory nodes", "Show which memory node each allocation of the Profile tab's program lands on");
     cmd("pO", "OpenMP", "Show the profile's OpenMP regions");
     cmd("pU", "CPU topology", "Show the CPU topology");
     cmd("px", "stop recording", "Stop recording");
