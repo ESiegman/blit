@@ -12,6 +12,7 @@
 
 #include "bufferaccess.hpp"
 #include "buildaccess.hpp"
+#include "debugaccess.hpp"
 #include "deviceaccess.hpp"
 #include "panelhost.hpp"
 #include "status.hpp"
@@ -28,7 +29,7 @@ struct HostLogics;
 
 class HostLogicFeature {
 public:
-    HostLogicFeature(BufferAccess& docs, PanelHost& panels, TaskRunner& tasks, Status& status, Workspace& workspace, BuildAccess& build, DeviceAccess& devices, TermAccess& terms);
+    HostLogicFeature(BufferAccess& docs, PanelHost& panels, TaskRunner& tasks, Status& status, Workspace& workspace, BuildAccess& build, DeviceAccess& devices, TermAccess& terms, DebugAccess& debug);
     ~HostLogicFeature();
     HostLogicFeature(const HostLogicFeature&) = delete;
     HostLogicFeature& operator=(const HostLogicFeature&) = delete;
@@ -76,6 +77,7 @@ private:
     BuildAccess& build_;
     DeviceAccess& devices_;
     TermAccess& terms_;
+    DebugAccess& debug_;
     std::shared_ptr<Ui> ui_;
     u64 tab_ = 0;
     int working_ = 0;  // (a setup's jobs, a list being made)

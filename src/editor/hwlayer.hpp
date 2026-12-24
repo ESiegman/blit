@@ -73,8 +73,7 @@ struct HwSaid {
 };
 
 // The functions declared in `headers` (paths as the preprocessor's line
-// markers have them, or their ends), read from its output. `defined`: names
-// the logic's own sources define, which are its own.
+// markers have them, or their ends), read from its output.
 HwLayer hw_layer(std::string_view preprocessed, const std::vector<std::string>& headers, const std::map<std::string, HwSaid>& said = {});
 
 // The two C files: `include` the headers as they are to be included.

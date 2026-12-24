@@ -8,7 +8,7 @@ the Build tab, Flash programs it, and F5 debugs it on the chip. ESP-IDF,
 PlatformIO and the rest are used where the project has them. A missing
 tool is named, with an Install button.
 
-On this page: [ESP-IDF and PlatformIO](#esp-idf-and-platformio) · [Zephyr](#zephyr) · [The board: probe and port](#the-board-probe-and-port) · [Devices](#devices) · [Flashing the board](#flashing-the-board) · [Debugging the board](#debugging-the-board) · [Where the bytes are](#where-the-bytes-are) · [Linker scripts](#linker-scripts) · [A memory map drawn](#a-memory-map-drawn) · [Board actions](#board-actions) · [An ESP32's partition table and NVS](#an-esp32s-partition-table-and-nvs) · [Bench instruments (SCPI)](#bench-instruments-scpi) · [A USB device's descriptors](#a-usb-devices-descriptors) · [BLE devices](#ble-devices) · [Filesystem images](#filesystem-images) · [Flash wear](#flash-wear) · [Signed images and MCUboot's slots](#signed-images-and-mcuboots-slots) · [Device updates](#device-updates) · [Wokwi](#wokwi) · [TrustZone's two images](#trustzones-two-images) · [Packets and bus timing](#packets-and-bus-timing) · [A CAN bus](#a-can-bus) · [DMA buffers, caches and the MPU (STM32H7)](#dma-buffers-caches-and-the-mpu-stm32h7) · [Stack depth](#stack-depth) · [A register's number as its fields](#a-registers-number-as-its-fields) · [Which interrupts and tasks share which globals](#which-interrupts-and-tasks-share-which-globals) · [RTOS tasks and queues](#rtos-tasks-and-queues) · [RTOS timeline (SystemView)](#rtos-timeline-systemview) · [Firmware images](#firmware-images) · [Kconfig (ESP-IDF)](#kconfig-esp-idf) · [STM32CubeMX projects (.ioc)](#stm32cubemx-projects-ioc) · [Devicetree](#devicetree) · [Power traces (PPK2)](#power-traces-ppk2) · [One time cursor across tabs](#one-time-cursor-across-tabs) · [Crash dumps decoded](#crash-dumps-decoded) · [Core dumps from a board](#core-dumps-from-a-board) · [Crash dumps kept in flash](#crash-dumps-kept-in-flash) · [The serial monitor](#the-serial-monitor) · [RTT, semihosting and defmt](#rtt-semihosting-and-defmt) · [SWO: ITM text, exception trace, PC sampling](#swo-itm-text-exception-trace-pc-sampling) · [An instruction trace from the chip](#an-instruction-trace-from-the-chip)
+On this page: [ESP-IDF and PlatformIO](#esp-idf-and-platformio) · [Zephyr](#zephyr) · [The board: probe and port](#the-board-probe-and-port) · [Devices](#devices) · [Flashing the board](#flashing-the-board) · [Debugging the board](#debugging-the-board) · [The logic here, its hardware on the board](#the-logic-here-its-hardware-on-the-board) · [Where the bytes are](#where-the-bytes-are) · [Linker scripts](#linker-scripts) · [A memory map drawn](#a-memory-map-drawn) · [Board actions](#board-actions) · [An ESP32's partition table and NVS](#an-esp32s-partition-table-and-nvs) · [Bench instruments (SCPI)](#bench-instruments-scpi) · [A USB device's descriptors](#a-usb-devices-descriptors) · [BLE devices](#ble-devices) · [Filesystem images](#filesystem-images) · [Flash wear](#flash-wear) · [Signed images and MCUboot's slots](#signed-images-and-mcuboots-slots) · [Device updates](#device-updates) · [Wokwi](#wokwi) · [TrustZone's two images](#trustzones-two-images) · [Packets and bus timing](#packets-and-bus-timing) · [A CAN bus](#a-can-bus) · [DMA buffers, caches and the MPU (STM32H7)](#dma-buffers-caches-and-the-mpu-stm32h7) · [Stack depth](#stack-depth) · [A register's number as its fields](#a-registers-number-as-its-fields) · [Which interrupts and tasks share which globals](#which-interrupts-and-tasks-share-which-globals) · [RTOS tasks and queues](#rtos-tasks-and-queues) · [RTOS timeline (SystemView)](#rtos-timeline-systemview) · [Firmware images](#firmware-images) · [Kconfig (ESP-IDF)](#kconfig-esp-idf) · [STM32CubeMX projects (.ioc)](#stm32cubemx-projects-ioc) · [Devicetree](#devicetree) · [Power traces (PPK2)](#power-traces-ppk2) · [One time cursor across tabs](#one-time-cursor-across-tabs) · [Crash dumps decoded](#crash-dumps-decoded) · [Core dumps from a board](#core-dumps-from-a-board) · [Crash dumps kept in flash](#crash-dumps-kept-in-flash) · [The serial monitor](#the-serial-monitor) · [RTT, semihosting and defmt](#rtt-semihosting-and-defmt) · [SWO: ITM text, exception trace, PC sampling](#swo-itm-text-exception-trace-pc-sampling) · [An instruction trace from the chip](#an-instruction-trace-from-the-chip)
 
 ## ESP-IDF and PlatformIO
 
@@ -1401,6 +1401,154 @@ session, the same worked out from RCC's registers as the firmware left
 them (CR, CFGR, D1CFGR to D3CFGR, PLLCKSELR, PLL1DIVR, read at every
 stop): what CubeMX was told and what the chip runs at, one above the
 other. HSE's frequency comes from the .ioc's `HSE_VALUE`.
+
+## The logic here, its hardware on the board
+
+An application's logic can be built and run on this machine, while the
+functions of its hardware layer (a HAL, a BSP, drivers) are carried out
+by a real board. A small program on the board waits to be asked for a
+call, makes it and sends back what it gave. A change of the logic then
+takes a compile here, not a flash, and the board keeps what it was set
+to.
+
+"Set up logic to run here, its hardware on the board…" (`\hhhs`) asks
+for the header that declares the hardware's functions, the source with
+the logic's `main`, and how the board is reached. It writes
+`.blit/hostlogic.json`, yours to change:
+
+```json
+{
+  "active": "thermostat",
+  "configs": [
+    { "name": "thermostat",
+      "logic": { "sources": ["app/main.c", "app/control.c"], "incdirs": ["app", "hal"] },
+      "hardware": { "headers": ["hal/hal.h"], "board_files": "board_calls", "slow_ms": 5,
+                    "calls": { "delay_ms": "here",
+                               "fifo_read": { "data": "out[8]", "slow_ms": 20 } } },
+      "link": "serial:/dev/ttyACM0 115200" }
+  ]
+}
+```
+
+| Command | Keys | What it does |
+|---|---|---|
+| Run the logic here, its hardware calls on the board | `\hhhr` | builds the logic, reaches the board and starts the logic in a terminal, with its calls in a tab |
+| Replay the recorded hardware calls… | `\hhhp` | the same with no board: a recording answers |
+| Show the hardware calls | `\hhhh` | the tab of its calls |
+| Keep the recording of the hardware calls… | `\hhhk` | the last run's calls copied into the project |
+| Set up logic to run here, its hardware on the board… | `\hhhs` | above |
+| Choose the logic that runs here… | `\hhhc` | which one the others mean, where there are several |
+| Edit the logic that runs here | `\hhhe` | opens `.blit/hostlogic.json` |
+| Stop the logic and let go of the board | `\hhhx` | ends the logic and the link |
+
+**The board's program** is made of your hardware layer's own sources,
+the four C files blit writes in `board_files` (`blit_board_calls.c`,
+`blit_board.c` and their headers), and a `main`:
+
+```c
+#include "blit_board.h"
+
+int main(void) {
+    board_init();                          /* the clocks, the pins, the UART */
+    blit_board_serial(uart_get, uart_put); /* over serial alone */
+    for (;;) blit_board_serve();
+}
+```
+
+`uart_get` gives a byte that has come, or -1; `uart_put` sends one.
+Build and flash it as any other program. It is C99 with nothing of a
+processor, a compiler or a library in it. Until the board answers, the
+tab says what is waited for, and the logic starts by itself once it
+does. When the header changes so that calls are carried otherwise, the
+files are written again and the logic waits for the board's new program:
+the two sides never disagree about what a call means.
+
+**A save** of a source or a header the logic was built from compiles
+what it reaches and starts the logic again. The link stays open and the
+board is left running, so what the last run set in the hardware stays
+set. A source that does not compile is in the Problems list, and the
+logic built before it goes on.
+
+**The calls' tab** lists each function with its calls, its typical and
+its worst time, and then the calls themselves with their arguments, what
+they gave, and when. A time is the whole call's, as the logic waited for
+it. `slow_ms` is the limit, for all or for one function. A function over
+it is marked, with how often. Where the bytes alone take longer than the
+limit, it is said to be too slow for this link: no change of the board's
+code will help, a faster port or a probe may. In the tab:
+
+| Key | What it does |
+|---|---|
+| Enter | goes to the function's declaration |
+| `f` | shows one function's calls alone, or all again |
+| `r`, `s` | starts the logic again; stops it and lets go of the board |
+| `k`, `p` | keeps the recording; replays one |
+
+**A recording** is kept of every run (the last two, and those you keep,
+as text files with a `.calls` ending). Replayed, each call is given what
+the board gave then: in the recording's order for as long as the logic
+asks for the same, else what the same call gave where it was made at
+all. The first call that differs is said, so a recording also tells
+whether a change of the logic changes what it does to the hardware.
+Answers come at once, and the times shown are the board's.
+
+**The link**, `"link"`:
+
+| Value | What it is |
+|---|---|
+| `"serial"`, `"serial:/dev/ttyACM0 115200"` | the board's port, or this one; 115200 8N1 unless it says |
+| `"probe"` | the memory of the running board, through the tool of its run configuration's debug preset: OpenOCD, probe-rs, pyOCD or J-Link's server (also QEMU's and Renode's own) |
+| `"gdb:HOST:PORT"`, `"openocd:HOST:PORT"` | a gdb server, or OpenOCD's Tcl port, that runs already |
+
+Over a probe the board needs no UART: blit writes a call into
+`blit_board_box` in its memory and reads the answer there. It finds it
+in the board's program, `"elf"` (else the run configuration's). A server
+that cannot read a processor's memory while it runs has it stopped for
+each access, and that is counted in the times. Lost or spoiled bytes on
+a port are found by a checksum and sent again, and a call is never made
+twice for that. The port or probe is one the [Devices view](#devices)
+lists: flashing borrows it, and the logic starts again after. A link
+that writes to the board needs [hardware armed](hardware-tests.md) when
+a script opens it.
+
+**What can be carried**: numbers, `bool`, enums, floats, text, structs
+of these, fixed arrays, and pointers to them. A pointer to `const` goes
+to the board, another comes back. How many a pointer has is taken from a
+parameter named as a length beside it (`length`, `len`, `size`,
+`count`…), and `"calls"` says it otherwise: `"out[6]"`, `"in[2 * n]"`,
+`"inout[length]"`, or `"handle"` for a pointer that is only the board's
+own to follow. A function that is `"here"` is not carried: the logic has
+its own. What blit cannot carry it leaves out, and the tab says why;
+logic that calls it does not link, with that sentence.
+
+The logic is compiled by `compiler` (`cc`; `cxx` for C++) with `cflags`,
+`defines` and `ldflags`, and is given `args`. For a project with a build
+of its own, `"build"` is its command, `{files}` in it the two sources
+blit adds, and `"program"` is what it makes.
+
+What it cannot do:
+
+- The board cannot call the logic: an interrupt's or a driver's callback
+  has nowhere to go. Have the logic ask (`button_pressed()`).
+- A variable the hardware layer shares (`extern`) and its inline
+  functions and macros that touch registers are not calls: the logic
+  sees this machine's.
+- One call is made at a time, and each waits for the link: about two
+  milliseconds at 115200 baud, and 9 more for each 100 bytes.
+- On a processor with a data cache, `blit_board_box` has to be in memory
+  that is not cached, or a probe reads what was there before.
+- A call may take 512 bytes with its answer (`BLIT_BOARD_ROOM` on the
+  board's compile raises it), and 5 seconds (`"answer_ms"`).
+- The project and the board are on this machine. Closing the calls' tab
+  ends the run.
+
+It has been run on QEMU's emulated Arm (Cortex-M3) and RISC-V (FE310)
+boards, over their serial ports and through QEMU's gdb server, and not
+yet on a real board. The four probe tools' servers have not been tried
+with a probe.
+
+What blit makes for a run is in `.blit/hostlogic/NAME`, which git is
+told to leave out.
 
 ## Where the bytes are
 

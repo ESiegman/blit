@@ -2178,7 +2178,7 @@ struct App::Features {
     KicadFeature kicad{core, core, core, core, core};
     KicadProbeFeature kicad_probe{kicad, core, core, core, core, core, core, core};
     DevicetreeFeature devicetree{kicad, core, core, core, core, core, core};
-    HostLogicFeature host_logic{core, core, core, core, core, core, core, core};
+    HostLogicFeature host_logic{core, core, core, core, core, core, core, core, core};
     CxxToolsFeature cxx_tools{core, core, core, core, core, core, core, core, core, core};
     CppDepthFeature cpp_depth{core, core, core, core, core, core, core, core, core};
     SlowBuildFeature slow_builds{core, core, core, core, core};

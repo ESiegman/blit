@@ -77,6 +77,7 @@ struct HostLogicFeature::Ui {
     bool building = false, again = false;
     std::optional<HostLogicBuild> made;  // the last one that was whole
     std::string bad;                     // why the last one was not
+    bool problems = false;               // it left some in the Problems list
     bool board_new = false;              // the board's files were written anew, and it has not answered with them
     // The logic's program:
     u64 term = 0;
@@ -95,8 +96,8 @@ struct HostLogicFeature::SetUp {
     HostLogic config;
 };
 
-HostLogicFeature::HostLogicFeature(BufferAccess& docs, PanelHost& panels, TaskRunner& tasks, Status& status, Workspace& workspace, BuildAccess& build, DeviceAccess& devices, TermAccess& terms)
-    : docs_(docs), panels_(panels), tasks_(tasks), status_(status), workspace_(workspace), build_(build), devices_(devices), terms_(terms) {
+HostLogicFeature::HostLogicFeature(BufferAccess& docs, PanelHost& panels, TaskRunner& tasks, Status& status, Workspace& workspace, BuildAccess& build, DeviceAccess& devices, TermAccess& terms, DebugAccess& debug)
+    : docs_(docs), panels_(panels), tasks_(tasks), status_(status), workspace_(workspace), build_(build), devices_(devices), terms_(terms), debug_(debug) {
     devices_.devices().holder({
         .name = kName,
         .claims =
@@ -299,7 +300,8 @@ void HostLogicFeature::built(HostLogicBuild b) {
     std::vector<BuildProblem> found;
     std::string kind;
     (void)read_problems(b.output, u.root + "/build.log", {}, &found, &kind);
-    panels_.own_problems(kProblems, "compiler", std::move(found));
+    // (Said when there are some, or were: not at each save that is right.)
+    if (!found.empty() || u.problems) u.problems = !found.empty(), panels_.own_problems(kProblems, "compiler", std::move(found));
     if (!b.ok) {
         u.bad = b.why;
         if (!u.made && !u.alive) status_.notify(u.config.name + ": " + b.why, 1);
@@ -411,7 +413,7 @@ void HostLogicFeature::start() {
         const std::shared_ptr<Ui> x = w.lock();
         if (!x || x != ui_ || x->term != term) return;
         x->alive = false;
-        x->ended = status ? "it ended with status " + std::to_string(status) : "it has ended";
+        x->ended = status ? "ended with status " + std::to_string(status) : "has ended";
         done();
     });
 }
@@ -491,7 +493,7 @@ void HostLogicFeature::fill() {
         else if (l.measured && l.state == CallBroker::kReady) note("The link takes " + call_time(l.cost.base_us) + " for a call, and " + call_time(l.cost.byte_us * 100) + " for each 100 bytes.");
     }
     if (l.running) note("The logic runs (process " + std::to_string(l.pid) + ").");
-    else if (l.runs && !u.ended.empty() && !u.want) note("The logic does not run: " + u.ended + ".");
+    else if (l.runs && !u.ended.empty() && !u.want) note("The logic " + u.ended + ".");
     if (!l.failed.empty()) note("The last call was not made: " + l.failed);
     if (!l.unkept.empty()) note("Note: " + l.unkept + ".");
     if (!u.replayed.empty() && l.made) {
@@ -510,6 +512,7 @@ void HostLogicFeature::fill() {
     const bool begun = u.text.text.empty();
     u.text = t;
     panels_.view_fill(tab_, std::move(t.text), std::move(t.off), std::move(t.style), begun ? 0 : -1, 0);
+    debug_.view_faults(tab_);  // (what is over its limit in the colour of an error)
 }
 
 std::string HostLogicFeature::dump() const { return ui_ ? ui_->text.text : "no logic runs here"; }
