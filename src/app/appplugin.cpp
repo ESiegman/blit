@@ -48,6 +48,7 @@ int ui_icon_named(std::string_view name) {
         {"book", UiIcon::kBook},       {"wave", UiIcon::kWave},              {"history", UiIcon::kHistory}, {"inspect", UiIcon::kInspect},
         {"keyboard", UiIcon::kKeyboard}, {"sidebar", UiIcon::kSidebar},      {"chevron-down", UiIcon::kChevronDown}, {"chevron-right", UiIcon::kChevronRight},
         {"menu", UiIcon::kMenu},       {"link", UiIcon::kLink},              {"tag", UiIcon::kTag},
+        {"bookmark", UiIcon::kBookmark},
     };
     for (const auto& [n, icon] : kNames)
         if (n == name) return static_cast<int>(icon);

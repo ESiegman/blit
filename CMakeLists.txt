@@ -773,6 +773,11 @@ if(BLIT_DEV)
   add_executable(blit_regextest_test tests/regextest_test.cpp src/editor/regextest.cpp)
   target_link_libraries(blit_regextest_test PRIVATE blit_core)
   add_test(NAME regextest COMMAND blit_regextest_test)
+  # Bookmarks: a line found again in a text changed since, a place followed
+  # through edits, their table in state.db (tests/bookmarks_test.cpp).
+  add_executable(blit_bookmarks_test tests/bookmarks_test.cpp src/editor/bookmarks.cpp)
+  target_link_libraries(blit_bookmarks_test PRIVATE blit_core)
+  add_test(NAME bookmarkplaces COMMAND blit_bookmarks_test)
   # What "Pipe the selection to…" reads from a selection (tests/selpipe_test.cpp).
   add_executable(blit_selpipe_test tests/selpipe_test.cpp src/editor/selpipe.cpp)
   target_link_libraries(blit_selpipe_test PRIVATE blit_core)
@@ -1291,6 +1296,8 @@ if(BLIT_DEV)
     blit_drive_test(git)
     # Modal editing through the real event handlers.
     blit_drive_test(modal)
+    # Bookmarks kept and followed, a paste changed for an earlier copy, macros as text (appbookmarks.cpp, appclip.cpp, appmacros.cpp).
+    blit_drive_test(bookmarks)
     # Language servers through the editor, against the test server beside it.
     # (The longest suites, about 5 minutes each on GitHub's machines, in two
     # parts that run at once: lsp, remote, keys, debug.)

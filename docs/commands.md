@@ -32,6 +32,7 @@ Cmd](#keys-without-cmd). The Linux column is without modes.
 | Delete word | Option+Backspace/Delete | Ctrl+Backspace/Delete |
 | Delete to line start | Cmd+Backspace | |
 | Copy / cut / paste | Cmd+C / X / V | Ctrl+C / X / V (or Ctrl+Shift+C / X / V) |
+| The last paste changed for the copy before it / after it | Option+Y / Option+Shift+Y (`[y` `]y`) | Alt+Y / Alt+Shift+Y (`[y` `]y`) |
 | Undo / redo | Cmd+Z / Shift+Cmd+Z | Ctrl+Z / Ctrl+Y or Ctrl+Shift+Z |
 | Select all | Cmd+A | Ctrl+A (or Ctrl+Shift+A) |
 | Expand the selection to what the syntax tree has around it / shrink it back | Ctrl+Shift+Cmd+Right / Left | Alt+Shift+= / - |

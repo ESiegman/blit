@@ -24,6 +24,7 @@
 #include "appruns.hpp"
 #include "appsnippet.hpp"
 #include "appterm.hpp"
+#include "appbookmarks.hpp"
 #include "appdebug.hpp"
 #include "appstudio.hpp"
 #include "appplugins.hpp"
@@ -2201,6 +2202,8 @@ void App::run_script(const char* script) {
         } else if (verb == "viewtop") {  // the first line the split in front shows (from 1), and the cursor's
             std::fprintf(stderr, "top %llu, cursor %llu\n", static_cast<unsigned long long>(line_of_row(static_cast<u64>(std::max(0.0, pane_->target_y) / text_ch())) + 1),
                          static_cast<unsigned long long>(pane_->doc->ed.buf.line_of(pane_->doc->ed.cursor()) + 1));
+        } else if (verb == "bookmarksdump") {  // the bookmarks listed: each file, then its lines with their notes
+            std::fprintf(stderr, "bookmarks %s\n", bookmarks().dump().c_str());
         } else if (verb == "drawerdump") {  // the drawer: its tool, its tab, whether it has the keyboard and is inside the splits
             std::fprintf(stderr, "%s\n", drawer_dump().c_str());
         } else if (verb == "peekdump") {  // a peek's box: its file:line, that line, whether it has the keyboard and is inside its split

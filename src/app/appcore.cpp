@@ -125,6 +125,8 @@
 #include "appsigsync.hpp"
 #include "appsql.hpp"
 #include "appscratch.hpp"
+#include "appbookmarks.hpp"
+#include "appmacros.hpp"
 #include "appvariant.hpp"
 #include "appfwimage.hpp"
 #include "appbinary.hpp"
@@ -2250,6 +2252,8 @@ struct App::Features {
     VariantFeature variants{core, core, core, core, core};
     CmdBenchFeature cmd_bench{core, core, core, core, core};
     ScratchFeature scratch{core, core, core};
+    BookmarksFeature bookmarks{core, core, core, core, core, core};
+    MacrosFeature macros{core, core, core, core};
     DocCommentFeature doc_comments{core, core, core};
     ExitsFeature exits{core, core, core};
     IrFeature ir{core, core, core, core, core};
@@ -2459,6 +2463,8 @@ FwImageFeature& App::fwimage() { return features().fwimage; }
 VariantFeature& App::variants() { return features().variants; }
 CmdBenchFeature& App::cmd_bench() { return features().cmd_bench; }
 ScratchFeature& App::scratch() { return features().scratch; }
+BookmarksFeature& App::bookmarks() { return features().bookmarks; }
+MacrosFeature& App::macros() { return features().macros; }
 DocCommentFeature& App::doc_comments() { return features().doc_comments; }
 ExitsFeature& App::exits() { return features().exits; }
 IrFeature& App::ir() { return features().ir; }

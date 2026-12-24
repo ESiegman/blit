@@ -10,6 +10,7 @@
 
 #include "app.hpp"
 #include "appcommands.hpp"
+#include "appbookmarks.hpp"
 #include "appdebug.hpp"
 #include "appplugins.hpp"
 #include "applsp.hpp"
@@ -418,6 +419,7 @@ bool App::tab_close(size_t i, bool force, bool quit_if_last) {
 // A file or folder was renamed (in the side panel): open files under the
 // old name go by the new one.
 void App::renamed_on_disk(const std::string& from, const std::string& to) {
+    bookmarks().renamed(from, to);
     for (const std::unique_ptr<Pane>& p : panes_)
       for (const std::shared_ptr<Doc>& d : p->docs) {
         if (d->ed.path.empty()) continue;
@@ -873,7 +875,7 @@ void App::gutter_layout(int w, int h, FrameDesc& fd) {
     auto row_at = [&](u64 line) -> i64 { return static_cast<i64>(wrap ? wrap->row_of(line) : folds ? folds->row_of(line) : line); };
     auto shown_at = [&](u64 line) -> i64 { return static_cast<i64>(folds ? folds->row_of(line) : line); };  // (lines on show: what j and k count)
     const u64 git_key = (((((doc.id * 1000003 + doc.hunks_gen) * 1000003 + doc.blame_gen) * 4 + (shown ? 2 : 0) + (blame ? 1 : 0)) * 2 + (relative ? 1 : 0)) ^ debug_gen_ * 0x9E3779B97F4A7C15ull ^ lsp().marks_gen() * 0xC2B2AE3D27D4EB4Full) +
-                        (folds ? (folds->generation() + doc.ed.revision()) * 0x632BE59BD9B4E019ull : 0) + testing().shown_gen() * 0x2545F4914F6CDD1Dull + script_gutter_gen() * 0xD6E8FEB86659FD93ull + embedded().cubemx_gutter(doc, ~0ull) * 0xA24BAED4963EE407ull +
+                        (folds ? (folds->generation() + doc.ed.revision()) * 0x632BE59BD9B4E019ull : 0) + testing().shown_gen() * 0x2545F4914F6CDD1Dull + bookmarks().gen() * 0x8CB92BA72F3D8DD7ull + script_gutter_gen() * 0xD6E8FEB86659FD93ull + embedded().cubemx_gutter(doc, ~0ull) * 0xA24BAED4963EE407ull +
                         (wrap ? (wrap->rows() * 31 + wrap->width() + doc.ed.revision()) * 0x9FB21C651E98DF25ull : 0);
     const bool same_rows = first == t.g_first && lines == t.g_lines && font_->generation() == t.g_font && box.cols == cols && box.rows == rows && git_key == t.g_git;
     const FileCoverage* cov = testing().coverage(doc);  // (the lines a run with coverage ran and missed: their numbers coloured)
@@ -964,6 +966,7 @@ void App::gutter_layout(int w, int h, FrameDesc& fd) {
             u32 sign = 0;
             if (const u32 mark = debug().gutter(doc, at)) sign = mark;  // a breakpoint, or where the program has stopped
             else if (const u32 test = testing().gutter(doc, at)) sign = test;  // a test defined here, as its last run went
+            else if (const u32 star = bookmarks().gutter(doc, at, font)) sign = star;  // a bookmark
             else if (folds && folds->header(at)) sign = (font.glyph(0x203A) & (Font::kWide - 1)) | (kInkAccent << kCellInkShift);  // lines folded under it
             else if (const u32 fix = lsp().lsp_gutter(doc, at)) sign = fix;  // a problem the language server has a fix for
             else if (const u32 plug = script_gutter(doc, at)) sign = plug;  // a plugin's sign (blit.mark)

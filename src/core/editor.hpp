@@ -369,6 +369,15 @@ public:
         undo_trim();
     }
 
+    // The edits made since save_point() gave `point`, taken out as if they
+    // had never been made (not undone: there is nothing to redo), the cursor
+    // back where it was, and a group begun that goes on with the step they
+    // were part of: what is made in their place, then end_group(), is undone
+    // with the rest of that step, or as one step of its own. (A paste changed
+    // for another.) False: nothing done, no group begun; they are not the
+    // last edits made any more.
+    bool retake(u64 point);
+
     // The undo tree. An edit made after some undos does not lose what was
     // undone: those steps are kept as a branch, from the place they forked
     // off. Each state the text has been in is one step on from the state
