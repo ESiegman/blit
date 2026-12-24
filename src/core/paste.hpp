@@ -14,6 +14,11 @@ namespace blit {
 // keep their indentation relative to it. The indentation made is of tabs if
 // `indent` is, else of spaces. Blank lines are left empty.
 std::string paste_reindent(std::string_view text, std::string_view indent, u32 tab_width);
+// The same for lines that go in at byte `col` of a line whose text is `line`:
+// moved to where that line is indented, the first of them going on from what
+// is before `col` there (all of the indentation, if `col` is past it; at the
+// indentation, it is made up to the line's). Text of one line is as it was.
+std::string paste_reindent_at(std::string_view text, std::string_view line, size_t col, u32 tab_width);
 // Prompts at the starts of the lines, if every line that is not blank has
 // one: Python's ">>> " and "... " (with `python`), and a shell's "$ " (two
 // lines or more). True if they were taken off.

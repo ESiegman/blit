@@ -709,8 +709,8 @@ std::string App::carets_text() const {
 }
 
 // Pasted with more carets than one: as many lines as carets, a line each;
-// else all of it at each.
-void App::carets_paste(const std::string& text) {
+// else all of it at each (`fit`: its lines moved to where each is indented).
+void App::carets_paste(const std::string& text, bool fit) {
     Editor& ed = pane_->doc->ed;
     std::vector<std::string> lines;
     size_t at = 0;
@@ -723,7 +723,12 @@ void App::carets_paste(const std::string& text) {
     if (!text.empty() && text.back() == '\n') lines.pop_back();
     const bool spread = lines.size() == ed.carets().size() + 1;
     size_t k = 0;
-    ed.each_caret([&] { ed.insert(spread ? lines[k++] : text); });
+    ed.each_caret([&] {
+        if (spread) return ed.insert(lines[k++]);
+        std::string here = text;
+        if (fit) paste_prepare(*pane_->doc, &here, ed.sel_min(), true);
+        ed.insert(here);
+    });
 }
 
 std::vector<std::pair<u64, u64>> App::carets_chosen() {

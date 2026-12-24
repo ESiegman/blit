@@ -979,6 +979,34 @@ void Editor::swap_edit(Edit& e) {
     edits_.note(revision_, e.off);
 }
 
+bool Editor::retake(u64 point) {
+    if (!redo_.empty()) return false;
+    size_t at = undo_.size();
+    while (at > 0 && undo_[at - 1].id != point) --at;
+    if (at == 0 && point != 0) return false;
+    if (group_depth_ > 0 && at < group_from_ && undo_.size() > group_from_) return false;  // (a group open around this may have nothing in it yet)
+    for (const Branch& b : branches_)
+        if (b.parent == -1 && b.depth > at) return false;
+    // (The step they are part of starts at `first`; the cursor it puts back, where it is all taken out.)
+    const u64 group = at < undo_.size() ? undo_[at].group : 0;
+    size_t first = at;
+    while (group && first > 0 && undo_[first - 1].group == group) --first;
+    const u64 from = at < undo_.size() && first == at ? undo_[at].cursor0 : ~0ull;
+    carets_.clear();
+    spans.clear();
+    while (undo_.size() > at) {
+        Edit e = std::move(undo_.back());
+        undo_.pop_back();
+        swap_edit(e);
+        cursor_ = e.cursor0;
+        anchor_ = e.anchor0;
+    }
+    want_col_ = ~0u;
+    if (group_depth_++ == 0 || first < group_from_) group_from_ = first, group_cursor_ = from;
+    if (!undo_.empty()) undo_.back().sealed = true;
+    return true;
+}
+
 bool Editor::undo() {
     if (undo_.empty()) return false;
     carets_.clear();

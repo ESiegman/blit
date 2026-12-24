@@ -41,7 +41,13 @@ namespace blit {
 void App::vim_create() {
     vim_->clipboard_get = [this] { return clip_get(); };
     vim_->clipboard_set = [this](const std::string& s) { clip_set(s); };
-    vim_->on_yank = [this](const std::string& s, bool linewise) { clip_note(s, linewise); };  // (the clipboard history)
+    vim_->on_yank = [this](const Vim::Register& r) { clip_note(r.text, r.linewise, r.blockwise); };  // (the clipboard history)
+    vim_->on_put = [this](const Editor& ed, u64 point, const std::shared_ptr<const Vim::Register>& what, Vim::PutAgain again) {
+        if (!pane_ || !pane_->doc || &pane_->doc->ed != &ed) return;
+        paste_last_ = {pane_->doc->id, ed.revision(), point, [again = std::move(again)](Doc& d, const ClipEntry& e, bool fit) { again(d.ed, {e.text, e.linewise, e.blockwise}, fit); },
+                       [what] { return ClipEntry{what->text, what->linewise, 0, what->blockwise}; }, {}, 0, 0};
+    };
+    vim_->put_other = [this](i64 by) { return paste_other(by); };
 #if defined(__linux__)
     vim_->primary_get = [this]() -> std::string {
         if (!cfg_.primary_selection) return clip_get();

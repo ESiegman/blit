@@ -7181,6 +7181,97 @@ void vim_test() {
         const std::string made = Vim::replace_text("a b\r\nc d\r\n", Vim::parse_pattern(" "), "\\r", true, &n);
         if (made != "a\r\nb\r\nc\r\nd\r\n" || n != 2) fail("line breaks put in by :s's rules in a CRLF text not open", 0, 0);
     }
+    // A macro as text: recorded, read, put back changed; what is no key refused.
+    {
+        Editor ed;
+        ed.insert("a b\nc d\ne f\n");
+        ed.move_to(0, false);
+        Vim vim;
+        vim.resume(ed);
+        ed.watch = &vim;
+        vim.keys(ed, "qaA <lt>1<Esc>j0q");
+        const auto one = vim.macros();
+        std::string why;
+        if (one.size() != 1 || one[0].first != 'a' || one[0].second != "A <lt>1<Esc>j0") {
+            std::fprintf(stderr, "vim: macros: %zu, %s\n", one.size(), one.empty() ? "" : one[0].second.c_str());
+            fail("a macro as text", 0, 0);
+        }
+        if (vim.set_macro('a', "A2<Esc>\nq<Nonsense>", &why) || why.empty() || vim.macros() != one) fail("a macro that is no keys: as it was, and why", 0, 0);
+        if (!vim.set_macro('a', "A!<lt><Esc>\n0j\n", &why)) fail("a macro put back", 0, 0);
+        vim.keys(ed, "@a");
+        if (const std::string got = ed.buf.text(0, ed.buf.size()); got != "a b <1\nc d!<\ne f\n") {
+            std::fprintf(stderr, "vim: the macro played: \"%s\"\n", got.c_str());
+            fail("a macro edited as text, played", 0, 0);
+        }
+        // (What it is written as is read as the same keys.)
+        const std::string keys = "ciw<C-r>\"<BS><Tab>x y<CR><Up><C-v>j$<Esc>";
+        if (!vim.set_macro('b', keys, &why) || vim.macros().size() != 2 || vim.macros()[1].second != keys) {
+            std::fprintf(stderr, "vim: macro b: %s %s\n", why.c_str(), vim.macros().back().second.c_str());
+            fail("a macro's special keys as text", 0, 0);
+        }
+        if (!vim.set_macro('b', "\n", &why) || vim.macros().size() != 1) fail("a macro with no keys is forgotten", 0, 0);
+    }
+    // What was put changed for something else in its place ([y, ]y): each kind
+    // of put, all of it one step to undo, nothing of the first left to redo.
+    {
+        struct PutCase {
+            const char* before;
+            const char* keys;
+            const char* put;    // after the keys
+            const char* other;  // with "X" (or lines "p", "\tq") in its place
+            bool linewise;
+        };
+        static const PutCase puts[] = {
+            {"|ab cd", "yiwp", "aa|bb cd", "a|Xb cd", false},
+            {"|ab cd", "yiwP", "a|bab cd", "|Xab cd", false},
+            {"|ab cd", "yiw3p", "aababa|bb cd", "aXX|Xb cd", false},
+            {"|ab cd", "yiwwviwp", "ab |ab", "ab |X", false},
+            {"|ab\n    cd", "yyjp", "ab\n    cd\n|ab", "ab\n    cd\n    |p\n        q", true},
+            {"|ab\n    cd", "yyjP", "ab\n|ab\n    cd", "ab\n    |p\n        q\n    cd", true},
+            {"|ab\ncd\nef", "yyjVp", "ab\n|ab\nef", "ab\n|p\n\tq\nef", true},
+        };
+        for (const PutCase& c : puts) {
+            std::string text = c.before;
+            const size_t cur = text.find('|');
+            text.erase(cur, 1);
+            Editor ed;
+            ed.insert(text);
+            ed.move_to(cur, false);
+            Vim vim;
+            vim.resume(ed);
+            ed.watch = &vim;
+            u64 point = 0;
+            Vim::PutAgain again;
+            vim.on_put = [&](const Editor&, u64 at, const std::shared_ptr<const Vim::Register>&, Vim::PutAgain how) { point = at, again = std::move(how); };
+            vim.put_other = [&](i64) {
+                if (!ed.retake(point)) return false;
+                again(ed, {c.linewise ? "p\n\tq\n" : "X", c.linewise}, true);
+                ed.end_group();
+                return true;
+            };
+            auto shown = [&] {
+                std::string t = ed.buf.text(0, ed.buf.size());
+                t.insert(std::min<size_t>(ed.cursor(), t.size()), "|");
+                return t;
+            };
+            vim.keys(ed, c.keys);
+            const std::string put = shown();
+            vim.keys(ed, "[y");
+            const std::string other = shown();
+            vim.keys(ed, "[y]y");  // (again, and again: still one step)
+            const std::string still = shown();
+            vim.keys(ed, "u");
+            const std::string undone = ed.buf.text(0, ed.buf.size());
+            vim.keys(ed, "<C-r>");
+            const std::string redone = ed.buf.text(0, ed.buf.size());
+            std::string want = c.other;
+            want.erase(want.find('|'), 1);
+            if (put != c.put || other != c.other || still != other || undone != text || redone != want) {
+                std::fprintf(stderr, "vim: \"%s\" %s, then [y\n  put    \"%s\"\n  other  \"%s\"\n  still  \"%s\"\n  undone \"%s\"\n  redone \"%s\"\n", c.before, c.keys, put.c_str(), other.c_str(), still.c_str(), undone.c_str(), redone.c_str());
+                fail("a put changed for another", 0, 0);
+            }
+        }
+    }
     // The command line's cursor stands after what is typed, in columns (a
     // wide character two, a mark none), and Backspace takes a whole character.
     {
@@ -9182,9 +9273,30 @@ void editor_parts_test() {
     auto check = [](bool ok, const char* what) {
         if (!ok) fail(what, 0, 0);
     };
+    // The last edits taken out as if never made, and others in their place.
+    {
+        Editor ed;
+        ed.insert("one two");
+        ed.move_to(3, false);
+        const u64 point = ed.save_point();
+        ed.insert(" and");
+        ed.insert(" a half");
+        check(ed.retake(point), "retake: the last edits");
+        check(ed.buf.text(0, ed.buf.size()) == "one two" && ed.cursor() == 3, "retake: the text and the cursor as they were");
+        ed.insert("!");
+        ed.end_group();
+        ed.undo();
+        check(ed.buf.text(0, ed.buf.size()) == "one two", "retake: what is in their place is one step");
+        check(!ed.retake(point), "retake: not with something undone since");
+        ed.redo();
+        check(ed.buf.text(0, ed.buf.size()) == "one! two", "retake: redone");
+    }
     // Pasting.
     check(paste_reindent("  a\n    b\n\n  c\n", "\t", 4) == "\ta\n\t  b\n\n\tc\n", "paste: lines moved to a tab, keeping their own steps");
     check(paste_reindent("\tif x:\n\t\ty\n", "    ", 4) == "    if x:\n        y\n", "paste: tabs to spaces");
+    check(paste_reindent_at("if x:\n    y\n", "        z", 8, 4) == "if x:\n            y\n", "paste: at a line's indentation, the rest moved to it");
+    check(paste_reindent_at("  a\n  b", "\tx = ", 5, 4) == "a\n\tb", "paste: in the middle of a line, the lines after it moved");
+    check(paste_reindent_at("one", "        z", 2, 4) == "one", "paste: one line as it is");
     std::string py = ">>> x = 1\n... y = 2\n>>> print(x)\n";
     check(paste_strip_prompts(&py, true) && py == "x = 1\ny = 2\nprint(x)\n", "paste: Python's prompts");
     std::string half = ">>> x = 1\nprint(x)\n";

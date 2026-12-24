@@ -4,7 +4,10 @@
 // Each copy (Cmd+C, Cmd+X) and each Vim yank is kept, the newest first, up
 // to editor.clipboard_history of them; "Paste from the clipboard history…"
 // lists them and puts the one chosen in at the cursor (in Vim's Normal mode
-// as p would, the text becoming the "" register's).
+// as p would, the text becoming the "" register's). Right after a paste,
+// "Paste the copy before, in its place" (Alt+Y; [y) goes back through them
+// where it was made, each moved to where that place is indented, all of it
+// one step to undo (App::paste_other).
 //
 // On Linux, text selected (with the mouse, or in Visual mode) becomes the
 // PRIMARY selection, and a click of the middle button pastes PRIMARY there,
@@ -132,11 +135,11 @@ bool App::picture_dropped(const std::string& file, float x, float y) {
     return true;
 }
 
-void App::clip_note(const std::string& text, bool linewise) {
+void App::clip_note(const std::string& text, bool linewise, bool blockwise) {
     const size_t most = static_cast<size_t>(std::max(0.0f, cfg_.clipboard_history));
     if (text.empty() || most == 0 || text.size() > (8u << 20)) return;
     std::erase_if(clip_hist_, [&](const ClipEntry& e) { return e.text == text; });  // (once: the newest copy of it first)
-    clip_hist_.insert(clip_hist_.begin(), ClipEntry{text, linewise, static_cast<i64>(std::time(nullptr))});
+    clip_hist_.insert(clip_hist_.begin(), ClipEntry{text, linewise, static_cast<i64>(std::time(nullptr)), blockwise});
     if (clip_hist_.size() > most) clip_hist_.resize(most);
 }
 
@@ -152,16 +155,14 @@ void App::clip_history_show() {
         if (!d || i < 0 || static_cast<size_t>(i) >= clip_hist_.size() || d != pane_->doc) return;
         if (d->read_only) return notify("The tab in front is not one to type in");
         const ClipEntry e = clip_hist_[static_cast<size_t>(i)];
-        clip_note(e.text, e.linewise);  // (to the front: the newest again)
+        clip_note(e.text, e.linewise, e.blockwise);  // (to the front: the newest again)
         if (cfg_.modal && vim_->mode() != Vim::kInsert && vim_->mode() != Vim::kReplace) {
             vim_attach();
-            vim_->set_register('"', e.text, e.linewise);
+            vim_->set_register('"', e.text, e.linewise, e.blockwise);
             vim_->keys(d->ed, "p");
             vim_after(Vim::kHandled);
         } else {
-            std::string text = e.text;
-            paste_prepare(*d, &text, d->ed.cursor());
-            d->ed.insert(text);
+            paste_text(*d, e.text);
             scroll_to_cursor();
         }
         dirty_ = true;
@@ -191,10 +192,9 @@ bool App::clip_primary_paste(u64 at) {
     if (text.empty()) return true;
     Editor& ed = pane_->doc->ed;
     if (cfg_.modal) vim_attach();
-    paste_prepare(*pane_->doc, &text, at);
     ed.clear_carets();
     ed.move_to(std::min(at, ed.buf.size()), false);
-    ed.insert(text);
+    paste_text(*pane_->doc, text);
     if (cfg_.modal) vim_->adopt_selection(ed);
     scroll_to_cursor();
     dirty_ = true;
@@ -220,35 +220,89 @@ void App::clip_handoff() {
 #endif
 }
 
-void App::paste_prepare(const Doc& d, std::string* text, u64 at) {
+// One step to undo, and the one that "Paste the copy before, in its place" changes.
+void App::paste_text(Doc& d, const std::string& text) {
+    Editor& ed = d.ed;
+    PasteLast last;
+    last.doc = d.id;
+    last.point = ed.save_point();
+    last.put = [this, at = ed.caret(), others = ed.carets()](Doc& to, const ClipEntry& e, bool fit) {
+        to.ed.clear_carets();
+        to.ed.set_caret(at);
+        if (!others.empty()) to.ed.add_carets(others);
+        if (to.ed.multi()) return carets_paste(e.text, fit);
+        std::string t = e.text;
+        paste_prepare(to, &t, to.ed.sel_min(), fit);
+        to.ed.insert(t);
+    };
+    last.was = [e = ClipEntry{text, !text.empty() && text.back() == '\n'}] { return e; };
+    ed.begin_group();
+    last.put(d, last.was(), false);
+    ed.end_group();
+    last.revision = ed.revision();
+    paste_last_ = std::move(last);
+}
+
+bool App::paste_other(i64 by) {
+    PasteLast& p = paste_last_;
+    Doc& d = *pane_->doc;
+    if (!p.put || p.doc != d.id || p.revision != d.ed.revision() || d.read_only) {
+        notify("Nothing was just pasted here: paste first, then change it for the copies before", 1);
+        return false;
+    }
+    if (p.copies.empty()) {
+        p.copies = clip_hist_;
+        const ClipEntry was = p.was();
+        const auto it = std::ranges::find(p.copies, was.text, &ClipEntry::text);
+        p.at = p.first = it == p.copies.end() ? 0 : static_cast<size_t>(it - p.copies.begin());
+        if (it == p.copies.end()) p.copies.insert(p.copies.begin(), was);
+        else *it = was;  // (whole lines, or not, as it was pasted)
+    }
+    // (The copies are newest first: the one before is further on.)
+    const i64 to = std::clamp<i64>(static_cast<i64>(p.at) - by, 0, static_cast<i64>(p.copies.size()) - 1);
+    if (to == static_cast<i64>(p.at)) {
+        notify(p.copies.size() == 1 ? "Nothing else was copied" : by < 0 ? "That is the oldest copy kept" : "That is the newest copy");
+        return false;
+    }
+    if (!d.ed.retake(p.point)) {
+        notify("What was pasted cannot be changed any more", 1);
+        return false;
+    }
+    p.at = static_cast<size_t>(to);
+    p.put(d, p.copies[p.at], p.at != p.first);
+    d.ed.end_group();
+    p.revision = d.ed.revision();
+    const std::string said = "Copy " + std::to_string(p.at + 1) + " of " + std::to_string(p.copies.size());
+    if (cfg_.modal) {
+        vim_->adopt_selection(d.ed);
+        vim_->say(said);
+    } else {
+        unnotify_starting("Copy ");
+        notify(said);
+    }
+    scroll_to_cursor();
+    dirty_ = true;
+    return true;
+}
+
+void App::paste_prepare(const Doc& d, std::string* text, u64 at, bool fit) {
     script_pipe("paste", d, text);  // (the scripts' "paste" pipe, blit.pipe: before what blit does to it)
     if (cfg_.paste_strip_prompts) {
         const std::string lang = d.lang.empty() ? Syntax::language_for(d.ed.path, {}, cfg_.grammars) : d.lang;
         paste_strip_prompts(text, lang == "python");
     }
-    if (!cfg_.paste_reindent || text->find('\n') == std::string::npos) return;
-    // Lines pasted: each moved in or out to where the cursor's line is
-    // indented. The first goes in at the cursor: what is before it on the
-    // line already stands in for its indentation (all of it, if the cursor
-    // is past it; at the indentation, it is made up to the line's).
+    if ((!cfg_.paste_reindent && !fit) || text->find('\n') == std::string::npos) return;
+    // Lines pasted: each moved in or out to where the cursor's line is indented.
     const Editor& ed = d.ed;
     at = std::min(at, ed.buf.size());
     const u64 line = ed.buf.line_of(at), ls = ed.buf.line_start(line), le = ed.line_end(line);
-    const std::string whole = ed.buf.text(ls, le - ls);
-    size_t blank = 0;
-    while (blank < whole.size() && (whole[blank] == ' ' || whole[blank] == '\t')) ++blank;
-    const std::string indent = whole.substr(0, blank);
-    std::string moved = paste_reindent(*text, indent, ed.tab_width);
-    size_t lead = 0;
-    while (lead < moved.size() && (moved[lead] == ' ' || moved[lead] == '\t')) ++lead;
-    moved.erase(0, lead);
-    const size_t col = static_cast<size_t>(at - ls);
-    if (col < blank) moved.insert(0, indent.substr(col));
-    *text = std::move(moved);
+    *text = paste_reindent_at(*text, ed.buf.text(ls, le - ls), static_cast<size_t>(at - ls), ed.tab_width);
 }
 
 BLIT_COMMANDS(Clipboard, 430) {
     cmds.own("Show the clipboard history", {}, [this] { clip_history_show(); });
+    cmds.own("Paste the copy before, in its place", {key(SDLK_Y, kA)}, [this] { (void)paste_other(-1); }).needs |= kNeedText;
+    cmds.own("Paste the copy after, in its place", {key(SDLK_Y, kA | kS)}, [this] { (void)paste_other(1); }).needs |= kNeedText;
 }
 
 }  // namespace blit
