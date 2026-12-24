@@ -1142,6 +1142,12 @@ if(BLIT_DEV)
     src/editor/precisionverrou.cpp src/editor/precisionview.cpp)
   target_link_libraries(blit_precision_test PRIVATE blit_core)
   add_test(NAME precision COMMAND blit_precision_test WORKING_DIRECTORY ${CMAKE_SOURCE_DIR})
+  # Specifications' checkers read: Quint, TLC, Apalache and Alloy played back,
+  # the report's tab and its diagram (tests/spec_test.cpp, tests/specs/).
+  add_executable(blit_spec_test tests/spec_test.cpp src/editor/spec.cpp src/editor/specalloy.cpp src/editor/specquint.cpp src/editor/spectla.cpp
+    src/editor/specview.cpp src/editor/xmltree.cpp src/editor/raster.cpp src/editor/markdown.cpp ${BLIT_DIAGRAM_LANGUAGES})
+  target_link_libraries(blit_spec_test PRIVATE blit_core)
+  add_test(NAME spec COMMAND blit_spec_test WORKING_DIRECTORY ${CMAKE_SOURCE_DIR})
   # Valgrind's XML read as problems (tests/valgrind_test.cpp).
   add_executable(blit_valgrind_test tests/valgrind_test.cpp src/editor/valgrind.cpp)
   target_link_libraries(blit_valgrind_test PRIVATE blit_core)

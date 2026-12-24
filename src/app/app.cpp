@@ -1,6 +1,7 @@
 #include <SDL3/SDL.h>
 
 #include "builds.hpp"
+#include "appspec.hpp"
 #include "appstudio.hpp"
 #include "appplugins.hpp"
 #include "compat.hpp"  // (BLIT_HAS_EMBED)
@@ -1629,6 +1630,7 @@ bool App::save() {
         lsp().lens_saved();        // (and what refers to what counted again)
         testing().saved(path);    // (the tests run again, when that is on)
         pdfs().tex_saved(path);     // (a LaTeX or Typst document built again, once it has been)
+        specs().saved(path);        // (a specification read for errors again)
         cites().saved(path);        // (a .bib file: the citations of it follow)
         sim_runs().saved(path);     // (and the simulation, when that is on)
         notes().saved(path);        // (a note: read into the notes' index again)
@@ -2414,6 +2416,7 @@ void App::layout(int w, int h, FrameDesc& fd) {
     // fill again, a diagram's tables, would be gone by the time it is drawn.)
     bookmarks().sync();  // (a file opened, edited or read again: its bookmarks follow)
     ir_graphs().sync();  // (an IR asked for its graphs that is there now, or one drawn that changed)
+    specs().sync();         // (a specification come to the front: its errors looked for)
     diagram_runs().sync();  // (a state machine's run or a timing diagram whose text was edited)
     sys_canvas().sync();    // (a block the mouse holds, where it is now)
     fpga_use().sync();      // (the treemap of a design's modules and its trend's graphs, for a new theme)
@@ -3634,6 +3637,7 @@ void App::on_key(const SDL_KeyboardEvent& k) {
         if (bram().key(k)) return;           // a memory file's rows (appbram.cpp)
         if (chip().key(k)) return;           // a chip's interrupts and DMA rings (appchip.cpp)
         if (precision().key(k)) return;      // a line of the precision report (appprecision.cpp)
+        if (specs().key(k)) return;          // a specification's report (appspec.cpp)
         if (script_debug().key(k)) return;   // the scripts' events: a function's line, a pause (appscriptdebug.cpp)
         if (debug_data().key(k)) return;     // the vector registers' lanes, a log point's line (appdebugdata.cpp)
         if (regs().key(k)) return;           // two memory snapshots compared (appregs.cpp)

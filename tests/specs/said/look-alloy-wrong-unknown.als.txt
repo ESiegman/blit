@@ -1,0 +1,42 @@
+
+=== blit spec said
+[main] ERROR alloy - excuting sub command CLI:commands error Syntax error in /p/wrong/unknown.als at line 3 column 15:
+The name "g" cannot be found.
+Syntax error in /p/wrong/unknown.als at line 3 column 15:
+The name "g" cannot be found.
+	at edu.mit.csail.sdg.parser.CompModule.hint(CompModule.java:975)
+	at edu.mit.csail.sdg.parser.CompModule$Context.resolve(CompModule.java:404)
+	at edu.mit.csail.sdg.parser.CompModule$Context.visit(CompModule.java:658)
+	at edu.mit.csail.sdg.parser.CompModule$Context.visit(CompModule.java:269)
+	at edu.mit.csail.sdg.ast.ExprVar.accept(ExprVar.java:87)
+	at edu.mit.csail.sdg.ast.VisitReturn.visitThis(VisitReturn.java:35)
+	at edu.mit.csail.sdg.parser.CompModule$Context.visit(CompModule.java:495)
+	at edu.mit.csail.sdg.parser.CompModule$Context.visit(CompModule.java:269)
+	at edu.mit.csail.sdg.ast.ExprBadJoin.accept(ExprBadJoin.java:113)
+	at edu.mit.csail.sdg.ast.VisitReturn.visitThis(VisitReturn.java:35)
+	at edu.mit.csail.sdg.parser.CompModule$Context.visit(CompModule.java:672)
+	at edu.mit.csail.sdg.parser.CompModule$Context.visit(CompModule.java:269)
+	at edu.mit.csail.sdg.ast.ExprUnary.accept(ExprUnary.java:526)
+	at edu.mit.csail.sdg.ast.VisitReturn.visitThis(VisitReturn.java:35)
+	at edu.mit.csail.sdg.parser.CompModule$Context.visit(CompModule.java:672)
+	at edu.mit.csail.sdg.parser.CompModule$Context.visit(CompModule.java:269)
+	at edu.mit.csail.sdg.ast.ExprUnary.accept(ExprUnary.java:526)
+	at edu.mit.csail.sdg.ast.VisitReturn.visitThis(VisitReturn.java:35)
+	at edu.mit.csail.sdg.parser.CompModule$Context.visit(CompModule.java:672)
+	at edu.mit.csail.sdg.parser.CompModule$Context.visit(CompModule.java:269)
+	at edu.mit.csail.sdg.ast.ExprUnary.accept(ExprUnary.java:526)
+	at edu.mit.csail.sdg.ast.VisitReturn.visitThis(VisitReturn.java:35)
+	at edu.mit.csail.sdg.parser.CompModule$Context.check(CompModule.java:410)
+	at edu.mit.csail.sdg.parser.CompModule.resolveFacts(CompModule.java:1857)
+	at edu.mit.csail.sdg.parser.CompModule.resolveAll(CompModule.java:2291)
+	at edu.mit.csail.sdg.parser.CompUtil.parseEverything_fromFile(CompUtil.java:385)
+	at org.alloytools.alloy.cli.CLI._commands(CLI.java:392)
+	at aQute.lib.getopt.CommandLine.execute(CommandLine.java:158)
+	at org.alloytools.alloy.core.infra.AlloyDispatcher.__alloy(AlloyDispatcher.java:154)
+	at aQute.lib.getopt.CommandLine.execute(CommandLine.java:158)
+	at org.alloytools.alloy.core.infra.AlloyDispatcher.main(AlloyDispatcher.java:110)
+	at java.base/jdk.internal.reflect.DirectMethodHandleAccessor.invoke(DirectMethodHandleAccessor.java:103)
+	at java.base/java.lang.reflect.Method.invoke(Method.java:580)
+	at org.alloytools.alloy.core.infra.Alloy.main(Alloy.java:85)
+Error
+  0. [CompModule.hint] executing CLI:commands

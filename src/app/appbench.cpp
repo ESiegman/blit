@@ -20,6 +20,7 @@
 
 #include "app.hpp"
 #include "overrides.hpp"
+#include "appspec.hpp"
 #include "appvim.hpp"
 #include "appruns.hpp"
 #include "appsnippet.hpp"
@@ -1056,6 +1057,7 @@ void App::run_script_items(std::string_view& rest, bool inside) {
         if (what == "bundle") return bundles().dump();
         if (what == "regs" || what == "reset" || what == "snap") return regs().dump(what);
         if (what == "vectors" || what == "logs" || what == "logplot" || what == "locks") return debug_data().dump(what);
+        if (what == "spec" || what == "specerrors") return specs().dump(what);
         if (what == "precision" || what == "precisionnotes") return precision().dump(what);
         if (what == "scriptevents") return script_debug().dump();
         if (what == "irqs" || what == "protection" || what == "rings") return chip().dump(what);

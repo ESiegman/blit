@@ -511,6 +511,13 @@ std::vector<Leaf> leader_tree() {
     cmd("cQg", "generated code, or back", "Go between a compiler definition and its generated code");
     cmd("cQe", "what it expands to", "Show what the compiler definition expands to");
     cmd("cQf", "find one\xE2\x80\xA6", "Go to a compiler definition\xE2\x80\xA6");
+    group("c!", "specification");
+    cmd("c!c", "check it", "Check the specification");
+    cmd("c!w", "check with\xE2\x80\xA6", "Check the specification with\xE2\x80\xA6");
+    cmd("c!s", "what was found", "Show what the specification's check found");
+    cmd("c!d", "counterexample drawn", "Draw the specification's counterexample");
+    cmd("c!t", "write a TLC configuration", "Write a TLC configuration for this module");
+    cmd("c!x", "stop the check", "Stop the specification's check");
     group("cq", "project shape");
     cmd("cqc", "change together", "Show the files that change together");
     cmd("cqm", "dependency matrix", "Show the dependency structure matrix");

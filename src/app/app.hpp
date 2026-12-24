@@ -276,6 +276,7 @@ class ImagesFeature;
 class DiagramRunFeature;
 class DiagramViewFeature;
 class SysCanvasFeature;
+class SpecFeature;
 class MarkdownFeature;
 class LeaderFeature;
 class DesktopFeature;
@@ -2161,6 +2162,7 @@ private:
     DebugDataFeature& debug_data();
     BundleFeature& bundles();      // debug bundles (appbundle.cpp)
     PrecisionFeature& precision();
+    SpecFeature& specs();          // formal specifications (appspec.cpp)
     Ppk2Feature& ppk2();
     ScpiFeature& scpi();
     OscilloscopeFeature& oscilloscope();

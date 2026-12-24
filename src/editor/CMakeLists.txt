@@ -506,6 +506,11 @@ target_sources(blit PRIVATE
   slurm.cpp
   slx.cpp
   snippet.cpp
+  spec.cpp
+  specalloy.cpp
+  specquint.cpp
+  spectla.cpp
+  specview.cpp
   spell.cpp
   sphinxinv.cpp
   spice.cpp

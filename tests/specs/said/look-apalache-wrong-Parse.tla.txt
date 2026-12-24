@@ -1,0 +1,20 @@
+
+=== blit spec said
+# Usage statistics is OFF. We care about your privacy.
+# If you want to help our project, consider enabling statistics with config --enable-stats=true.
+
+Output directory: /tmp/blit-spec-6dyGxO/out/Parse.tla/2026-12-24T13-50-15_7378980327546259537
+# APALACHE version: 0.62.4 | build: 7954daf                       I@13:50:16.148
+Type checking Parse.tla                                           I@13:50:16.156
+PASS #0: SanyParser                                               I@13:50:16.957
+Parsing error: Syntax errors:
+
+*** Errors: 1
+
+In module Parse
+
+Could not parse module Parse from file /p/wrong/Parse.tla E@13:50:17.255
+Type checker [FAILED]                                             I@13:50:17.332
+It took me 0 days  0 hours  0 min  1 sec                          I@13:50:17.337
+Total time: 1.182 sec                                             I@13:50:17.339
+EXITCODE: ERROR (255)

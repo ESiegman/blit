@@ -1,0 +1,29 @@
+
+=== blit spec said
+
+  bank
+    ok oneClerkTest passed 1 test(s)
+    1) bothTest failed after 1 test(s)
+
+  1 passing (81ms)
+  1 failed
+
+  1) bothTest:
+       Error [QNT508]: Expect condition does not hold true
+        at /p/bank.qnt:41:18
+        41:   run bothTest = init.then(look("ann")).then(look("bob")).then(take("ann")).then(take("bob")).expect(balance >= 0)
+                             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    Use --seed=0xee0c0436862a5a81 --match=bothTest to repeat.
+
+
+  Use --verbosity=3 to show executions.
+  Further debug with: quint test --verbosity=3 /p/bank.qnt
+error: Tests failed
+
+=== blit spec code
+1
+
+=== blit spec trace bothTest_1.itf.json
+{"#meta":{"format":"ITF","format-description":"https://apalache-mc.org/docs/adr/015adr-trace.html","source":"/p/bank.qnt","status":"ok","description":"Created by Quint on Thu Dec 24 2026 13:50:08 GMT+0000 (Coordinated Universal Time)","timestamp":1798120208406},"vars":["balance","phase","seen"],"states":[{"#meta":{"index":0},"balance":{"#bigint":"100"},"phase":{"#map":[["ann",{"tag":"Look","value":{"#tup":[]}}],["bob",{"tag":"Look","value":{"#tup":[]}}]]},"seen":{"#map":[["ann",{"#bigint":"0"}],["bob",{"#bigint":"0"}]]}},{"#meta":{"index":1},"balance":{"#bigint":"100"},"phase":{"#map":[["ann",{"tag":"Take","value":{"#tup":[]}}],["bob",{"tag":"Look","value":{"#tup":[]}}]]},"seen":{"#map":[["ann",{"#bigint":"100"}],["bob",{"#bigint":"0"}]]}},{"#meta":{"index":2},"balance":{"#bigint":"100"},"phase":{"#map":[["ann",{"tag":"Take","value":{"#tup":[]}}],["bob",{"tag":"Take","value":{"#tup":[]}}]]},"seen":{"#map":[["ann",{"#bigint":"100"}],["bob",{"#bigint":"100"}]]}},{"#meta":{"index":3},"balance":{"#bigint":"20"},"phase":{"#map":[["ann",{"tag":"Done","value":{"#tup":[]}}],["bob",{"tag":"Take","value":{"#tup":[]}}]]},"seen":{"#map":[["ann",{"#bigint":"100"}],["bob",{"#bigint":"100"}]]}},{"#meta":{"index":4},"balance":{"#bigint":"-60"},"phase":{"#map":[["ann",{"tag":"Done","value":{"#tup":[]}}],["bob",{"tag":"Done","value":{"#tup":[]}}]]},"seen":{"#map":[["ann",{"#bigint":"100"}],["bob",{"#bigint":"100"}]]}}]}
+=== blit spec trace oneClerkTest_0.itf.json
+{"#meta":{"format":"ITF","format-description":"https://apalache-mc.org/docs/adr/015adr-trace.html","source":"/p/bank.qnt","status":"ok","description":"Created by Quint on Thu Dec 24 2026 13:50:08 GMT+0000 (Coordinated Universal Time)","timestamp":1798120208379},"vars":["balance","phase","seen"],"states":[{"#meta":{"index":0},"balance":{"#bigint":"100"},"phase":{"#map":[["ann",{"tag":"Look","value":{"#tup":[]}}],["bob",{"tag":"Look","value":{"#tup":[]}}]]},"seen":{"#map":[["ann",{"#bigint":"0"}],["bob",{"#bigint":"0"}]]}},{"#meta":{"index":1},"balance":{"#bigint":"100"},"phase":{"#map":[["ann",{"tag":"Take","value":{"#tup":[]}}],["bob",{"tag":"Look","value":{"#tup":[]}}]]},"seen":{"#map":[["ann",{"#bigint":"100"}],["bob",{"#bigint":"0"}]]}},{"#meta":{"index":2},"balance":{"#bigint":"20"},"phase":{"#map":[["ann",{"tag":"Done","value":{"#tup":[]}}],["bob",{"tag":"Look","value":{"#tup":[]}}]]},"seen":{"#map":[["ann",{"#bigint":"100"}],["bob",{"#bigint":"0"}]]}}]}

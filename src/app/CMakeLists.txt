@@ -261,6 +261,7 @@ add_executable(blit
   appslx.cpp
   appsnippet.cpp
   appslowbuild.cpp
+  appspec.cpp
   appspell.cpp
   appspice.cpp
   appsplit.cpp

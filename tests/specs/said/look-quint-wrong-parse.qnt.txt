@@ -1,0 +1,10 @@
+
+=== blit spec said
+
+ Error [QNT000]: extraneous input ']' expecting {'{', 'val', 'pure', '[', 'def', 'action', 'run', 'temporal', 'nondet', 'all', 'any', 'if', '_', STRING, BOOL, INT, 'and', 'or', 'iff', 'implies', 'leadsTo', 'match', '-', '(', 'Set', 'List', 'import', 'export', 'from', 'as', 'invariant', 'observation', LOW_ID, CAP_ID}
+
+  at /p/wrong/parse.qnt:3:23
+  3:   action init = all { ] x' = 0 }
+                           ^
+
+error: parsing failed

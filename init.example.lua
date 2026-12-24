@@ -201,6 +201,10 @@
 -- blit.opt.debug.precision_path = "/opt/verrou:/opt/herbgrind"  -- where the Valgrinds with a precision checker are, if not on PATH
 -- blit.opt.debug.debuginfod = true    -- gdb fetches a library's missing debug info and sources from the servers DEBUGINFOD_URLS names
 
+---------------------------------------------------------------- formal specifications
+-- blit.opt.spec.path = "~/tla:/opt/alloy"  -- where Quint, TLC, Apalache and Alloy (or their .jar files) are, if not on PATH
+-- blit.opt.spec.errors = true         -- a specification read for errors as it is opened and saved
+
 ---------------------------------------------------------------- Python
 -- Each project's Python is its .venv's (or venv's), uv's, the active conda
 -- environment's, else python3; one chosen from the status bar is kept for
