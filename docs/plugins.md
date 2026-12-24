@@ -158,7 +158,8 @@ machine (which runs as your account there). What waits:
   `compile_commands.json` names for clangd;
 - what its own `.git/config` and hooks would run: fsmonitor, hooks, a
   pager, diff and merge drivers, filters, credential helpers, its ssh.
-  git runs without them.
+  git runs without them, and so does the git a script of yours runs
+  there with `blit.system`, itself or through another program.
 
 blit says what is held back once a run, in a message with a **Trust…**
 button. The button opens a box that shows what would run, with **Trust**

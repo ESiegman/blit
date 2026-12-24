@@ -462,11 +462,17 @@ void Inspect::draw(Renderer& gpu, FrameDesc& fd, double scale, double left, doub
                 if (at == ts.tiles.size()) {
                     InspectTiles::Tile nt;
                     nt.which = L.which, nt.step = step, nt.tx = tx, nt.ty = ty;
-                    nt.w = (std::min(span, t.w - tx * span) + step - 1) / step;
-                    nt.h = (std::min(span, t.h - ty * span) + step - 1) / step;
                     ts.tiles.push_back(nt);
                 }
-                ts.tiles[at].drawn = frame;
+                // (Its size as the picture is now: one read again may be
+                // another size, and a tile of the old one's is no use.)
+                InspectTiles::Tile& tl = ts.tiles[at];
+                const int w = (std::min(span, t.w - tx * span) + step - 1) / step, h = (std::min(span, t.h - ty * span) + step - 1) / step;
+                if (w != tl.w || h != tl.h) {
+                    if (tl.image) gpu.image_drop(tl.image), tl.image = 0;
+                    tl.w = w, tl.h = h;
+                }
+                tl.drawn = frame;
                 on_show.push_back(at);
                 if (ts.tiles[at].gen != gen_ || !ts.tiles[at].image) jobs.push_back(at);
             }

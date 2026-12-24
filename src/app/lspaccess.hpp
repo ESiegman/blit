@@ -19,6 +19,7 @@
 namespace blit {
 
 struct Diagnostic;
+struct LineEdit;  // (git.hpp)
 struct LspWorkspaceEdit;
 struct Doc;
 struct LspSymbol;
@@ -141,6 +142,7 @@ public:
     virtual bool format_with_program() = 0;
     virtual bool format_soon(bool then_save, bool changed_only) = 0;
     virtual bool format_only_changed(Doc& d, const std::string& formatted) = 0;
+    virtual void line_edits_make(Doc& d, const std::vector<LineEdit>& edits) = 0;  // (a formatter's, as one step)
     virtual void format_changed_set(bool on) = 0;
     virtual bool format_changed_take() = 0;
     virtual bool format_saving() = 0;

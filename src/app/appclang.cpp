@@ -45,6 +45,7 @@
 #include "cmakeproj.hpp"
 #include "cxxtext.hpp"
 #include "fsio.hpp"
+#include "ir.hpp"
 #include "json.hpp"
 #include "remote.hpp"
 #include "table.hpp"
@@ -132,12 +133,10 @@ std::shared_ptr<IncludeIndex> make_index(const std::string& root, const std::str
     };
     std::vector<Unit> todo;
     if (!db.empty() && fs_read(db, &text, 256u << 20)) {
-        for (const std::string& f : compile_files(text)) {
-            std::vector<std::string> words;
-            std::string dir;
-            if (!compile_entry(text, f, &words, &dir)) continue;
-            todo.push_back({f, include_dirs(words, dir)});
-            x->units.push_back(f);
+        const CompileDatabase commands(text);
+        for (const CompileCommand& c : commands.commands()) {
+            todo.push_back({c.file, include_dirs(c.words, c.dir)});
+            x->units.push_back(c.file);
         }
     } else {
         for (std::string& f : files_under(root, {".c", ".cc", ".cpp", ".cxx", ".m", ".mm", ".cu"}, 12, 20000)) {
@@ -247,17 +246,20 @@ void header_contexts_set(const std::string& root, const std::map<std::string, st
 std::string database_changes(const std::string& root, const std::map<std::string, std::string>& contexts) {
     json::Writer w;
     w.begin_object();
+    std::map<std::string, CompileDatabase> read;  // (by its path: many headers, one or two databases)
     for (const auto& [header, source] : contexts) {
         const std::string db = compile_database_path(source, root);
-        std::string text, dir;
-        std::vector<std::string> words;
-        if (db.empty() || !fs_read(db, &text, 256u << 20) || !compile_entry(text, source, &words, &dir)) continue;
+        if (db.empty()) continue;
+        const auto [at, fresh] = read.try_emplace(db);
+        if (std::string text; fresh && fs_read(db, &text, 256u << 20)) at->second = CompileDatabase(text);
+        const CompileCommand* const c = at->second.find(source);
+        if (!c) continue;
         w.key(header);
         w.begin_object();
-        w.key("workingDirectory").value(dir);
+        w.key("workingDirectory").value(c->dir);
         w.key("compilationCommand");
         w.begin_array();
-        for (const std::string& a : header_command(words, source, header)) w.value(a);
+        for (const std::string& a : header_command(c->words, source, header)) w.value(a);
         w.end_array();
         w.end_object();
     }
@@ -319,10 +321,12 @@ bool ClangFeature::cpp_command(const std::string& file, CppCommand* out, std::st
                 if (source_file(who)) tries.push_back(who);
         tries.insert(tries.end(), units.begin(), units.end());
     }
-    for (const std::string& f : compile_files(text))
-        if (stem(f) == stem(file)) tries.push_back(f);
+    const CompileDatabase commands(text);
+    for (const CompileCommand& c : commands.commands())
+        if (stem(c.file) == stem(file)) tries.push_back(c.file);
     for (const std::string& t : tries)
-        if (compile_entry(text, t, &out->words, &out->dir)) {
+        if (const CompileCommand* c = commands.find(t)) {
+            out->words = c->words, out->dir = c->dir;
             out->source = t;
             out->header = true;
             if (as_header) out->words = header_command(out->words, t, file);
@@ -624,14 +628,13 @@ void ClangFeature::clangd_overrides(LspServer* s, const std::string& folder) {
     }
     json::Writer w;
     w.begin_array();
-    for (const std::string& f : compile_files(text)) {
-        std::vector<std::string> words;
-        std::string at;
-        if (!compile_entry(text, f, &words, &at)) continue;
+    const CompileDatabase all(text);
+    for (const CompileCommand& c : all.commands()) {
+        std::vector<std::string> words = c.words;
         words.insert(words.end() - 1, flags.begin(), flags.end());  // (before the file, its last word)
         w.begin_object();
-        w.key("directory").value(at);
-        w.key("file").value(f);
+        w.key("directory").value(c.dir);
+        w.key("file").value(c.file);
         w.key("arguments");
         w.begin_array();
         for (const std::string& a : words) w.value(a);
@@ -873,7 +876,8 @@ bool ClangFeature::struct_layout_ask(const Doc& d, const std::vector<std::string
         c.words = {ext_of(path) == "c" ? "cc" : "c++", "-c", path};
         c.dir = parent_of(path);
     }
-    std::string clang = leaf(c.words[0]).find("clang") != std::string::npos ? c.words[0] : std::string();
+    c.words = without_launcher(std::move(c.words));  // (ccache is no compiler, and clang none's option)
+    std::string clang = !c.words.empty() && leaf(c.words[0]).find("clang") != std::string::npos ? c.words[0] : std::string();
     const bool is_c = ext_of(path) == "c" || (c.header && ext_of(c.source) == "c");
     if (clang.empty()) clang = on_path(is_c ? "clang" : "clang++");
     if (clang.empty())

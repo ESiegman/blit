@@ -112,8 +112,7 @@ std::vector<VulnHit> vuln_pip_audit(std::string_view text, const std::string& so
     return out;
 }
 
-u32 vuln_line(std::string_view text, std::string_view name) {
-    const std::string want = normal(name);
+VulnLines::VulnLines(std::string_view text) {
     u32 n = 0;
     for (size_t at = 0; at <= text.size();) {
         size_t nl = text.find('\n', at);
@@ -129,9 +128,13 @@ u32 vuln_line(std::string_view text, std::string_view name) {
         else if (l.starts_with('"')) l.remove_prefix(1);
         size_t end = 0;
         while (end < l.size() && (std::isalnum(static_cast<unsigned char>(l[end])) || l[end] == '-' || l[end] == '_' || l[end] == '.' || l[end] == '@' || l[end] == '/')) ++end;
-        if (end && normal(l.substr(0, end)) == want) return n;
+        if (end) first_.try_emplace(normal(l.substr(0, end)), n);
     }
-    return 0;
+}
+
+u32 VulnLines::line(std::string_view name) const {
+    const auto it = first_.find(normal(name));
+    return it == first_.end() ? 0 : it->second;
 }
 
 std::string vuln_markdown(const std::vector<VulnHit>& hits, const std::string& tool, const std::vector<std::string>& sources) {

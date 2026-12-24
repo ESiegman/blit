@@ -68,9 +68,6 @@ public:
     // with no window).
     virtual bool window_shown() = 0;
 
-    // What save does in the pane a tab is in (that pane's tab in front saved).
-    virtual void save_in_pane_of(const Doc* d) = 0;
-
     // A state file written on the session's writer (beside itself, then in its
     // place).
     virtual void state_write(std::string file, std::string text) = 0;

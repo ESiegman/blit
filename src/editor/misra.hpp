@@ -24,6 +24,8 @@ struct MisraInputs {
     std::string out;             // the findings, as cppcheck wrote them (tee)
     std::vector<std::string> skip;  // folders left out (vendor code, builds), relative to root
     int jobs = 4;
+    int status = 0;       // (for the page) how cppcheck ended: not 0, it failed
+    std::string failure;  // (and why, as it said it)
 };
 
 // Folders under the project its own code isn't in: vendors' (STM32Cube's
@@ -34,8 +36,11 @@ std::vector<std::string> misra_vendor_dirs(const std::vector<std::string>& entri
 std::string misra_addon_json(const std::string& rule_texts);
 // The command to run (sh), its findings each a line a build's problems are
 // read from ("file:line:col: warning: message [misra-c2012-R.N]"), and to
-// `out` too.
+// `out` too. It ends as cppcheck ended (0 with findings or none: another
+// status is a failure).
 std::string misra_command(const MisraInputs& in);
+// Why it failed, from what it wrote: its own error, else its last line that is no finding ("" none).
+std::string misra_failure(std::string_view out);
 
 struct MisraRule {
     std::string rule;     // "10.4" (or the check's id, for cppcheck's own)

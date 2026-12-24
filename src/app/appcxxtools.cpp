@@ -285,7 +285,13 @@ void CxxToolsFeature::cmake_add_to_target() {
         std::string first_why;
         for (const std::string& f : order) {
             std::string text, no;
-            if (!fs_read(f, &text, 4u << 20)) continue;
+            // (Open: the text there, with what is not saved yet of it.)
+            Doc* open = nullptr;
+            for (Doc* x : docs_.open_docs())
+                if (!x->ed.path.empty() && !x->hex && full_path(x->ed.path) == f) open = x;
+            if (open && open->loading) open = nullptr;
+            if (open) text = open->ed.buf.text(0, open->ed.buf.size());
+            else if (!fs_read(f, &text, 4u << 20)) continue;
             const std::string dir = parent_of(f);
             std::string rel = path.starts_with(dir + "/") ? path.substr(dir.size() + 1) : path;
             if (!path.starts_with(dir + "/")) rel = "${PROJECT_SOURCE_DIR}/" + (path.starts_with(workspace_.build_root() + "/") ? path.substr(workspace_.build_root().size() + 1) : path);
@@ -293,21 +299,21 @@ void CxxToolsFeature::cmake_add_to_target() {
                 if (first_why.empty() && no.find("no add_") == std::string::npos && no.find("No ") == std::string::npos) first_why = no;
                 continue;
             }
-            // (Open: as one change of its text, which undo takes back; else written.)
-            Doc* open = nullptr;
-            for (Doc* x : docs_.open_docs())
-                if (!x->ed.path.empty() && full_path(x->ed.path) == f) open = x;
+            // (Open: as one change of its text, which undo takes back, and
+            // saved if it had no changes of its own; else written.)
+            const bool had = open && open->ed.modified();
             if (open) {
+                if (open->read_only) return status_.notify(f + " is open to be read only: nothing added", 1);
                 open->ed.begin_group();
                 open->ed.replace(0, open->ed.buf.size(), text);
                 open->ed.end_group();
-                session_.save_in_pane_of(open);
+                if (!had) session_.save_docs({open->id});
             } else {
                 std::string err;
                 if (!fs_write(f, text, &err)) return status_.notify("Cannot write " + f + ": " + err, 2);
             }
             ui_of(cxxtools_).last_said = "added " + rel + " to " + target + " in " + leaf(parent_of(f)) + "/CMakeLists.txt";
-            return status_.notify("Added " + rel + " to " + target + " (" + f + ")");
+            return status_.notify("Added " + rel + " to " + target + " (" + f + (had ? ", not saved: it has changes of its own)" : ")"));
         }
         status_.notify(first_why.empty() ? "No add_executable, add_library or target_sources of " + target + " in a CMakeLists.txt here" : first_why, 1);
     });

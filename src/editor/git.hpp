@@ -339,6 +339,9 @@ struct LineEdit {
     std::string text;
 };
 std::vector<LineEdit> changed_line_edits(std::string_view base, std::string_view now, std::string_view formatted);
+// The same, kept only within lines `first` to `last` of `now` (from 0): a
+// selection formatted by what formats whole files alone.
+std::vector<LineEdit> line_edits_within(std::string_view now, std::string_view formatted, u32 first, u32 last);
 // "3 days ago", from two times in seconds.
 std::string relative_age(i64 then, i64 now);
 
@@ -371,6 +374,12 @@ std::vector<std::string> git_guard(const std::string& program, const std::string
 // GIT_CONFIG_COUNT settings exported (git 2.31 and later), for every git
 // the shell runs, a program's (gitleaks', pre-commit's) too.
 std::string git_guard_sh(const std::string& root);
+// The same for a program a script runs in `folder`: git's own words put
+// first, for the folder it works in (its -C); any other program's git by
+// its environment (`env`, "NAME=value" each).
+void git_guard_program(std::vector<std::string>* argv, std::vector<std::string>* env, const std::string& folder);
+// The folder a git command run in `folder` works in: that, moved by each -C.
+std::string git_folder(const std::vector<std::string>& argv, const std::string& folder);
 
 struct GitResult {
     u32 kind = 0;

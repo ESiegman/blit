@@ -8546,6 +8546,12 @@ void git_test(int seeds) {
         const std::string added = "a\nb\nnew\nc\nd\n", split = "A\nb\nne\nw\nc\nd\n";
         check(apply(added, changed_line_edits(base, added, split)) == "a\nb\nne\nw\nc\nd\n", "changed lines: a run of another length taken whole where it touches them");
         check(apply("a\nb", changed_line_edits("a\n", "a\nb", "a\nB")) == "a\nB", "changed lines: a last line without its newline");
+        // Of a whole file formatted, the lines selected.
+        const std::string whole = "a\nb\nc\nd\n";
+        check(apply(whole, line_edits_within(whole, upper, 1, 2)) == "a\nBB\nC\nd\n", "lines selected: only theirs taken");
+        check(line_edits_within(whole, "a\nb\nc\nD\n", 1, 2).empty(), "lines selected: nothing of the others taken");
+        check(apply(whole, line_edits_within(whole, "a\nb1\nb2\nc\nd1\nd2\n", 0, 1)) == "a\nb1\nb2\nc\nd\n", "lines selected: one split in two, and one after them not");
+        check(line_edits_within("a\nb\nc\n", "x\n", 1, 1).empty(), "lines selected: a change that reaches past them is not taken");
     }
     // Archives read as folders: a zip and a tar made here, listed and taken
     // out; then cut short and with bytes changed, which they must survive.
@@ -9066,7 +9072,21 @@ void git_test(int seeds) {
             check(guard.starts_with("export GIT_CONFIG_COUNT=") && guard.find("'core.fsmonitor'") != std::string::npos, "git: the guard as a shell's words");
             tsh(guard + "git status --porcelain && sh -c 'git diff HEAD'");
             check(!ran(marker), "git: a shell's git in an untrusted repository runs no fsmonitor");
+            // (A script's: git itself, by the folder its -C names; another program, by its environment.)
+            check(git_folder({"git", "-c", "a.b=c", "-C", "x", "-C", "y", "status"}, "/p") == "/p/x/y" && git_folder({"git", "-C", "/q", "status"}, "/p") == "/q" && git_folder({"git", "status", "-C", "x"}, "/p") == "/p",
+                  "git: the folder a command works in");
+            std::vector<std::string> argv = {"git", "-C", tdir, "status"}, env;
+            git_guard_program(&argv, &env, "/");
+            check(argv.size() > 4 && argv[1] == "-c" && argv.back() == "status" && env.empty(), "git: a script's git guarded by its words");
+            argv = {"sh", "-c", "git status"}, env = {"GIT_CONFIG_COUNT=1", "GIT_CONFIG_KEY_0=user.name", "GIT_CONFIG_VALUE_0=Me"};
+            git_guard_program(&argv, &env, tdir);
+            check(argv.size() == 3 && std::ranges::find(env, std::string("GIT_CONFIG_VALUE_0=Me")) != env.end() && std::ranges::find(env, std::string("GIT_CONFIG_KEY_1=core.fsmonitor")) != env.end() &&
+                      std::ranges::count_if(env, [](const std::string& v) { return v.starts_with("GIT_CONFIG_COUNT="); }) == 1,
+                  "git: a script's program guarded by its environment, its own settings kept");
             held = false;
+            argv = {"git", "-C", tdir, "status"}, env.clear();
+            git_guard_program(&argv, &env, "/");
+            check(argv.size() == 4 && env.empty(), "git: trusted, a script's git as it was given");
             git.refresh();
             git_wait(git, Git::kStatus);
             check(ran(marker), "git: trusted, its fsmonitor runs");

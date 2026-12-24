@@ -6,6 +6,7 @@
 #include <algorithm>
 #include <atomic>
 #include <cctype>
+#include <charconv>
 #include <chrono>
 #include <climits>
 #include <condition_variable>
@@ -609,7 +610,14 @@ std::vector<u64> line_hashes(std::span<const Piece> pieces) {
     return out;
 }
 
-std::vector<LineEdit> changed_line_edits(std::string_view base, std::string_view now, std::string_view formatted) {
+namespace {
+
+// The runs of lines a formatter changes in `now`, as edits of it: a line for
+// a line each its own, where `line` takes it; a run of another length whole,
+// where `run` takes the lines [a, b) it stands for (of lines only put in: those
+// either side).
+std::vector<LineEdit> formatted_line_edits(std::string_view now, std::string_view formatted, const std::function<bool(u32 line)>& line,
+                                           const std::function<bool(u32 a, u32 b)>& run) {
     // Where each line starts (and, last, where the text ends).
     auto starts = [](std::string_view t) {
         std::vector<u64> at = {0};
@@ -621,11 +629,6 @@ std::vector<LineEdit> changed_line_edits(std::string_view base, std::string_view
     };
     const std::vector<u64> nh = line_hashes(now), fh = line_hashes(formatted);
     const std::vector<u64> ns = starts(now), fs = starts(formatted);
-    // The lines of `now` changed since `base` (a run taken away: the lines either side of where it was).
-    std::vector<std::pair<u32, u32>> changed;
-    for (const GitHunk& h : diff_lines(line_hashes(base), nh))
-        changed.emplace_back(h.count ? h.line : (h.line ? h.line - 1 : 0), h.line + std::max<u32>(h.count, 1));
-    auto touches = [&](u32 a, u32 b) { return std::ranges::any_of(changed, [&](const std::pair<u32, u32>& c) { return a < c.second && c.first < b; }); };
     // Lines [o0, o1) of `now` given lines [f0, f1) of the formatted text.
     std::vector<LineEdit> out;
     auto edit = [&](u32 o0, u32 o1, u32 f0, u32 f1) {
@@ -636,14 +639,29 @@ std::vector<LineEdit> changed_line_edits(std::string_view base, std::string_view
     for (const GitHunk& f : diff_lines(nh, fh)) {
         if (f.removed == f.count) {  // (a line for a line, as reindenting makes: each its own, taken where it was changed)
             for (u32 k = 0; k < f.count; ++k)
-                if (touches(f.old_line + k, f.old_line + k + 1)) edit(f.old_line + k, f.old_line + k + 1, f.line + k, f.line + k + 1);
+                if (line(f.old_line + k)) edit(f.old_line + k, f.old_line + k + 1, f.line + k, f.line + k + 1);
             continue;
         }
         // (Else all of it or none: in `now`'s lines, those it replaces; lines put in, the lines either side.)
         const u32 a = f.removed ? f.old_line : (f.old_line ? f.old_line - 1 : 0), b = f.old_line + std::max<u32>(f.removed, 1);
-        if (touches(a, b)) edit(f.old_line, f.old_line + f.removed, f.line, f.line + f.count);
+        if (run(a, b)) edit(f.old_line, f.old_line + f.removed, f.line, f.line + f.count);
     }
     return out;
+}
+
+}  // namespace
+
+std::vector<LineEdit> changed_line_edits(std::string_view base, std::string_view now, std::string_view formatted) {
+    // The lines of `now` changed since `base` (a run taken away: the lines either side of where it was).
+    std::vector<std::pair<u32, u32>> changed;
+    for (const GitHunk& h : diff_lines(line_hashes(base), line_hashes(now)))
+        changed.emplace_back(h.count ? h.line : (h.line ? h.line - 1 : 0), h.line + std::max<u32>(h.count, 1));
+    const auto touches = [&](u32 a, u32 b) { return std::ranges::any_of(changed, [&](const std::pair<u32, u32>& c) { return a < c.second && c.first < b; }); };
+    return formatted_line_edits(now, formatted, [&](u32 l) { return touches(l, l + 1); }, [&](u32 a, u32 b) { return touches(a, b); });
+}
+
+std::vector<LineEdit> line_edits_within(std::string_view now, std::string_view formatted, u32 first, u32 last) {
+    return formatted_line_edits(now, formatted, [&](u32 l) { return l >= first && l <= last; }, [&](u32 a, u32 b) { return a >= first && b <= last + 1; });
 }
 
 std::vector<GitHunk> diff_lines(std::span<const u64> base, std::span<const u64> now) {
@@ -1853,6 +1871,23 @@ Ran run_git(Child& child, const std::string& program, const std::string& root, c
     return run_words(child, git_words(program, root, args, guarded && !root.empty() ? guard_words_for(program, root) : std::vector<std::string>{}), {}, env, input);
 }
 
+// Those words as git's environment (GIT_CONFIG_COUNT, git 2.31 and later),
+// for the git a program runs; numbered from `first`, after settings it is
+// given so already.
+std::vector<std::string> guard_env(const std::vector<std::string>& guard, size_t first = 0) {
+    std::vector<std::string> env;
+    size_t n = first;
+    for (size_t i = 0; i + 1 < guard.size(); i += 2) {
+        const size_t eq = guard[i + 1].find('=');
+        if (eq == std::string::npos) continue;
+        env.push_back("GIT_CONFIG_KEY_" + std::to_string(n) + "=" + guard[i + 1].substr(0, eq));
+        env.push_back("GIT_CONFIG_VALUE_" + std::to_string(n) + "=" + guard[i + 1].substr(eq + 1));
+        ++n;
+    }
+    if (n > first) env.push_back("GIT_CONFIG_COUNT=" + std::to_string(n));
+    return env;
+}
+
 // Runs jj (jj.hpp) in the repository `root` and waits for it, likewise. The
 // git it runs itself for a server is kept to the same rules as blit's own:
 // git's environment, and in a folder not trusted git_guard's settings (by
@@ -1865,15 +1900,7 @@ Ran run_jj(Child& child, const std::string& program, const std::string& root, co
     if (held_back) {
         const std::string git = is_remote(root) ? std::string() : Lsp::find_program("git");
         const std::vector<std::string> guard = git.empty() ? git_guard_words({}) : guard_words_for(git, gitdir.empty() ? root : gitdir);
-        size_t n = 0;
-        for (size_t i = 0; i + 1 < guard.size(); i += 2) {
-            const size_t eq = guard[i + 1].find('=');
-            if (eq == std::string::npos) continue;
-            env.push_back("GIT_CONFIG_KEY_" + std::to_string(n) + "=" + guard[i + 1].substr(0, eq));
-            env.push_back("GIT_CONFIG_VALUE_" + std::to_string(n) + "=" + guard[i + 1].substr(eq + 1));
-            ++n;
-        }
-        env.push_back("GIT_CONFIG_COUNT=" + std::to_string(n));
+        for (std::string& v : guard_env(guard)) env.push_back(std::move(v));
     }
     if (is_remote(root)) {
         std::string there;
@@ -2085,6 +2112,46 @@ std::vector<std::string> git_guard(const std::string& program, const std::string
 #else
     (void)program, (void)root;
     return {};
+#endif
+}
+
+std::string git_folder(const std::vector<std::string>& argv, const std::string& folder) {
+    std::string at = folder;
+    for (size_t i = 1; i + 1 < argv.size() && argv[i].starts_with('-'); ++i) {
+        if (argv[i] == "-C") {
+            const std::string& to = argv[++i];
+            if (to.empty()) continue;
+            std::string host, there;
+            if (!split_remote(at, &host, &there)) there = at;
+            there = to[0] == '/' ? to : there + "/" + to;
+            at = (host.empty() ? std::string() : remote_prefix(host)) + there;
+        } else if (argv[i] == "-c" || argv[i] == "--git-dir" || argv[i] == "--work-tree" || argv[i] == "--namespace" || argv[i] == "--config-env") {
+            ++i;  // (its value)
+        }
+    }
+    return at;
+}
+
+void git_guard_program(std::vector<std::string>* argv, std::vector<std::string>* env, const std::string& folder) {
+#if !defined(_WIN32)
+    if (argv->empty()) return;
+    if (const std::string& program = argv->front(); program == "git" || program.ends_with("/git")) {
+        const std::vector<std::string> guard = git_guard(program, git_folder(*argv, folder));
+        argv->insert(argv->begin() + 1, guard.begin(), guard.end());
+        return;
+    }
+    // (Not git itself: whatever git it runs, by git's environment, after
+    // what settings the caller gave so.)
+    size_t first = 0;
+    constexpr std::string_view kCount = "GIT_CONFIG_COUNT=";
+    for (const std::string& v : *env)
+        if (v.starts_with(kCount)) std::from_chars(v.data() + kCount.size(), v.data() + v.size(), first);
+    const std::vector<std::string> more = guard_env(git_guard("git", folder), first);
+    if (more.empty()) return;
+    std::erase_if(*env, [&](const std::string& v) { return v.starts_with(kCount); });
+    env->insert(env->end(), more.begin(), more.end());
+#else
+    (void)argv, (void)env, (void)folder;
 #endif
 }
 

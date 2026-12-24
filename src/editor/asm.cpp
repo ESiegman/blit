@@ -8,6 +8,7 @@
 #include <charconv>
 #include <cstdlib>
 #include <map>
+#include <unordered_set>
 
 #include "strutil.hpp"
 #include "json.hpp"
@@ -309,12 +310,23 @@ std::vector<CompileCommand> compile_commands_read(std::string_view compile_comma
     return out;
 }
 
+CompileDatabase::CompileDatabase(std::string_view compile_commands) {
+    for (CompileCommand& c : compile_commands_read(compile_commands))
+        if (!c.words.empty() && by_file_.try_emplace(c.file, commands_.size()).second) commands_.push_back(std::move(c));
+}
+
+const CompileCommand* CompileDatabase::find(const std::string& file) const {
+    const auto it = by_file_.find(file);
+    return it == by_file_.end() ? nullptr : &commands_[it->second];
+}
+
 std::vector<std::string> compile_files(std::string_view compile_commands) {
     std::vector<std::string> out;
+    std::unordered_set<std::string> seen;
     json::Doc doc;
     if (!doc.parse(std::string(compile_commands))) return out;
     for (const json::Value e : doc.root())
-        if (std::string f = entry_file(e); !f.empty() && std::ranges::find(out, f) == out.end()) out.push_back(std::move(f));
+        if (std::string f = entry_file(e); !f.empty() && seen.insert(f).second) out.push_back(std::move(f));
     return out;
 }
 
@@ -393,14 +405,13 @@ AsmView read_preprocessed(std::string_view text, std::string_view source) {
 
 std::vector<std::string> analyzer_command(std::vector<std::string> words, bool apple) {
     std::vector<std::string> argv;
+    words = without_launcher(std::move(words));
     if (words.empty()) return argv;
     // Which compiler: Clang's analyzer, else GCC's (cc and c++ are Clang on a Mac, GCC elsewhere).
-    size_t first = 0;
-    if (words.size() > 1 && (words[0].ends_with("ccache") || words[0].ends_with("sccache"))) first = 1;
-    const std::string& cc = words[first];
+    const std::string& cc = words[0];
     const std::string name = cc.substr(cc.find_last_of('/') + 1);
     const bool clang = name.find("clang") != std::string::npos || (apple && (name == "cc" || name == "c++"));
-    for (size_t i = first; i < words.size(); ++i) {
+    for (size_t i = 0; i < words.size(); ++i) {
         const std::string& w = words[i];
         if (w == "-o" || w == "-MF" || w == "-MT" || w == "-MQ") {
             ++i;
