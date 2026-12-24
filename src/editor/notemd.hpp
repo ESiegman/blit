@@ -53,9 +53,20 @@ struct NoteRepeat {
 // One read as written, "every:month@31"; none: it is not one.
 std::optional<NoteRepeat> note_repeat(std::string_view word);
 
+// When a task is to be worked on, which is not when it is due:
+// at:2026-01-18T14:00, at:2026-01-18 (that day, at no time of it), at:14:00
+// (the day it is due).
+struct NoteAt {
+    std::string day;  // "" the day it is due
+    i32 minute = -1;  // of the day; -1: none said
+};
+// One read, what is after "at:"; none: it is not one. And one written.
+std::optional<NoteAt> note_at(std::string_view says);
+std::string note_at_text(const NoteAt& at);
+
 // A word of a task's line that says something of it, not what is to be done.
 struct NoteTaskWord {
-    enum Kind : u8 { kDue, kRepeat, kLast, kStreak, kId, kNeeds, kEffort };
+    enum Kind : u8 { kDue, kRepeat, kLast, kStreak, kId, kNeeds, kEffort, kAt };
     Kind kind = kDue;
     u32 from = 0, to = 0;
 };
@@ -68,6 +79,7 @@ struct NoteTask {
     std::string id;      // id:lexer: what others call it
     std::vector<std::string> needs;  // needs:lexer,parser: the ids of those to be done first
     u32 effort = 0;      // effort:1h30m, in minutes; 0: it does not say
+    std::string at;      // at:2026-01-18T14:00: "2026-01-18T14:00", as written (note_at reads it), "" none
     i32 streak = -1;     // streak:12: a habit, done so many times in a row; -1: it is none
     u32 line = 0;
     u32 mark = 0;      // the byte between its brackets: ' ', or 'x' once done

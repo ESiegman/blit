@@ -39,6 +39,12 @@ std::string note_captured(std::string_view text, std::string_view path, u64 line
 // not end with one.
 std::string note_line_after(std::string_view have, std::string_view line);
 
+// The archive: what is put away of a note goes to one of its own there,
+// from the notes folder ("archive/classes/Compilers archive.md": a name no
+// link to the note itself could mean). Its tasks are not listed with the others.
+std::string note_archive_file(std::string_view path);
+bool note_is_archived(std::string_view path);
+
 // The notes to link to, by path, each with its other names after it: what
 // its row says, and the link that names it ("Compilers", "Compilers|COP
 // 4020" by another name, "math/Groups" where two notes are called Groups).

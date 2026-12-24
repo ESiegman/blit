@@ -456,6 +456,29 @@ bool note_link_moved(const NoteLink& link, const std::string& now, const NoteMov
     return k < 0 || how.after.notes()[static_cast<u32>(k)].path != want;
 }
 
+NoteLinkEdit note_link_aimed(std::string_view text, const NoteLink& l, const NoteNames& names, u32 note, const std::string& in, std::string_view heading) {
+    const std::string& path = names.notes()[note].path;
+    // (Its heading as it is written, from the # on.)
+    u32 end = l.name_to;
+    if (!l.heading.empty())
+        if (const size_t at = text.find(l.heading, l.name_to); at != kNone && at < l.to) end = static_cast<u32>(at + l.heading.size());
+    std::string part(text.substr(l.name_to, end - l.name_to));
+    if (!heading.empty() && heading != l.heading) part = "#" + (l.wiki ? std::string(heading) : encoded(heading, false));
+    const bool md = note_file(l.target);
+    if (!l.wiki) {
+        const bool angled = l.name_from > 0 && text[l.name_from - 1] == '<';
+        const std::string to = l.target.starts_with('/') ? encoded(names.folder() + "/" + path, angled) : encoded(relative(path, in), angled);
+        return {l.name_from, end, (md || l.target.empty() ? to : std::string(no_md(to))) + part};
+    }
+    std::string name = names.link_name(note);
+    if (!name.empty() && l.target.find('/') != std::string::npos && sayable(no_md(path))) name = no_md(path);
+    if (!name.empty()) return {l.name_from, end, name + (md ? ".md" : "") + part};
+    // (A name [[ ]] cannot say: the whole link as Markdown's.)
+    std::string link = names.link_to(note, in, l.text);
+    if (!part.empty()) link.insert(link.size() - 1, "#" + encoded(heading.empty() ? std::string_view(l.heading) : heading, false));
+    return {l.from + (l.embed ? 1 : 0), l.to, std::move(link)};
+}
+
 std::vector<NoteLinkEdit> note_move_edits(std::string_view text, const Note& note, const std::string& now, const NoteMoved& how, const std::function<bool(const std::string&)>& there) {
     std::vector<NoteLinkEdit> out;
     const std::string was = note_moved_back(how.moves, now);

@@ -55,6 +55,7 @@ static std::string words(const std::string& s) {
         for (const NoteTaskWord& w : t.words) says += " " + std::to_string(w.kind) + "<" + at(s, w.from, w.to) + ">";
         for (const std::string& n : t.needs) says += " needs " + n;
         if (t.effort) says += " " + std::to_string(t.effort) + " min";
+        if (!t.at.empty()) says += " at " + t.at;
         if (t.streak >= 0) says += " " + std::to_string(t.streak) + " in a row";
         add(out, says + " .." + at(s, t.end > 3 ? t.end - 3 : 0, t.end));
     }
@@ -156,6 +157,9 @@ static void test_tasks() {
     check("in the middle, and a full stop", words("- [ ] Write id:lexer the needs:a,B/2 lexer (effort:2h), after:3days."), "Write the lexer (effort:2h),. | 4<id:lexer> 5<needs:a,B/2> 1<after:3days> needs a needs B/2 ..ys.");
     check("the first of a kind, but all it needs", words("- [ ] a id:x id:y needs:p needs:q effort:5m effort:6m"), "a id:y effort:6m | 4<id:x> 5<needs:p> 5<needs:q> 6<effort:5m> needs p needs q 5 min ..:6m");
     check("none of them", words("- [ ] every:fortnight every: after:monday needs:a,,b id:a+b effort:0m effort:long streak:-1 streak: done:today"), "every:fortnight every: after:monday needs:a,,b id:a+b effort:0m effort:long streak:-1 streak: done:today | ..day");
+    check("when to work on it", words("- [ ] a at:2026-01-18T14:00 due:2026-01-20\n- [ ] b at:14:00.\n- [ ] c at:2026-01-18"),
+          "a | 7<at:2026-01-18T14:00> 0<due:2026-01-20> at 2026-01-18T14:00 ..-20 | b. | 7<at:14:00> at 14:00 ..00. | c | 7<at:2026-01-18> at 2026-01-18 ..-18");
+    check("no such time", words("- [ ] at:25:00 at:2026-02-30 at:home at: meet at:2026-01-18T9 x"), "at:25:00 at:2026-02-30 at:home at: meet at:2026-01-18T9 x | ..9 x");
     check("nothing else", words("- [ ] due:2026-01-20"), " | 0<due:2026-01-20> ..-20");
     std::string rules;
     for (const char* r : {"every:day", "every:2weeks", "Every:Month@31", "every:year@29", "every:mon,thu", "every:weekday", "after:10days", "every:sunday", "every:0days", "every:1000days", "every:month@32", "every:month@0", "every:day@3", "after:month@3", "every:mon,", "every:2mon", "every:weeksx", "every", "due:day"}) {

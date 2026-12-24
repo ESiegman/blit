@@ -579,6 +579,8 @@ the editor (blit), but App: the engines, models and views its features use, the 
 - `notefiles.cpp, notefiles.hpp`: The notes blit makes and writes in for the user, and the rows its pickers show of them
 - `notelinks.cpp, notelinks.hpp`: Links between notes: which note a link names (by its name, its path or another name it goes by), the names offered after "[[" as one is typed, the heading a...
 - `notemd.cpp, notemd.hpp`: blit's notes, read: a note is a Markdown file (.md) anywhere in the notes folder, and this finds in its text what makes it a note rather than a page
+- `noteplan.cpp, noteplan.hpp`: The notes' tasks on a grid of days and hours
+- `noterefile.cpp, noterefile.hpp`: A task or a section of a note moved to another note (or elsewhere in its own)
 - `noterepeat.cpp, noterepeat.hpp`: The day a task that repeats is due again
 - `notesdb.cpp, notesdb.hpp`: Every note of the notes folder in one SQLite index (over statedb.hpp and notemd.hpp)
 - `notesindex.cpp, notesindex.hpp`: The notes' index (notesdb.hpp) kept as the files are, off the main thread
@@ -1037,6 +1039,8 @@ the editor (blit): App and its features (app*.cpp, one file per feature), and ma
 - `appnetlist.cpp, appnetlist.hpp`: The vendor's schematic (appnetlist.cpp)
 - `appnotebook.cpp, appnotebook.hpp`: Jupyter notebooks: an .ipynb opened as the script of its cells, saved back as the notebook, its outputs shown
 - `appnotelinks.cpp, appnotelinks.hpp`: Links between notes in the app (appnotelinks.cpp, over notelinks.hpp and the index appnotes.hpp keeps)
+- `appnotemove.cpp, appnotemove.hpp`: A task or a section of a note moved to another note, or put away in the archive, with every link to it (appnotemove.cpp, over noterefile.hpp and the index ap...
+- `appnoteplan.cpp, appnoteplan.hpp`: The notes' tasks on a grid of days and hours, in a tab of its own (appnoteplan.cpp, over noteplan.hpp)
 - `appnotes.cpp, appnotes.hpp`: Notes (appnotes.cpp, over notesindex.hpp)
 - `appnotetasks.cpp`: The Notes window's Tasks tab (NotesFeature, appnotes.hpp)
 - `appnumber.cpp, appnumber.hpp`: Values in the text: a number, a Base64 text or a JWT decoded for the hover and changed in any of its forms, a number's base cycled, and the calculator (appnu...

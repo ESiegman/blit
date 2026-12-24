@@ -14,6 +14,7 @@
 #include "look.hpp"
 #include "mainqueue.hpp"
 #include "notefiles.hpp"
+#include "noteplan.hpp"
 #include "noterepeat.hpp"
 #include "notesindex.hpp"
 #include "notetemplate.hpp"
@@ -26,6 +27,16 @@ namespace {
 std::string task_key(const std::string& path, const NoteTask& t) { return path + "\n" + t.due + "\n" + t.text; }
 std::string task_key(const NoteTodo& t) { return task_key(t.path, t.task); }
 
+// Every task the index has, those of the notes in `open` as their texts have them.
+std::vector<NoteTaskIn> tasks_found(NotesDb* db, bool open_only, const std::map<std::string, std::string>& open) {
+    std::vector<NoteTaskIn> found = db ? db->tasks(open_only) : std::vector<NoteTaskIn>();
+    std::erase_if(found, [&](const NoteTaskIn& t) { return open.contains(t.path); });
+    for (const auto& [path, text] : open)
+        for (NoteTask& t : note_read(text).tasks) found.push_back({path, std::move(t)});
+    std::erase_if(found, [&](const NoteTaskIn& t) { return t.task.text.empty() || note_is_template(t.path); });
+    return found;
+}
+
 }  // namespace
 
 u64 NotesFeature::tasks_gen() const { return tab_.gen; }
@@ -37,10 +48,39 @@ void NotesFeature::tasks_shown() {
     tasks_read();
 }
 
-void NotesFeature::tasks_frame() {
+u64 NotesFeature::unsaved() const {
     u64 changes = 0;
     for (const Doc* d : docs_.open_docs())
         if (d->title.empty() && note_file(d->ed.path) && d->ed.modified()) changes = (changes ^ d->id) * 0x100000001B3ull + d->ed.buf.generation() + 1;
+    return changes;
+}
+
+// The notes with changes not saved, by their paths from the notes folder: their text.
+std::map<std::string, std::string> NotesFeature::texts_unsaved() const {
+    std::map<std::string, std::string> open;
+    const std::string in = full_path(index_->folder()) + "/";
+    for (Doc* d : docs_.open_docs())
+        if (const std::string at = full_path(d->ed.path); d->title.empty() && d->ed.modified() && note_file(at) && at.starts_with(in)) open[at.substr(in.size())] = d->ed.buf.text(0, d->ed.buf.size());
+    return open;
+}
+
+bool NotesFeature::todos(std::function<void(std::vector<NoteTodo>)> then) {
+    if (!index()) return false;
+    index_->read([this, then = std::move(then), main = tasks_.main_queue().handle()] {
+        main.post([this, then, main] {
+            if (!index_) return then({});
+            index_->look_up([then, main, open = texts_unsaved(), day = note_today()](NotesDb* db) {
+                std::vector<NoteTodo> all = note_todos(tasks_found(db, false, open), day);
+                std::erase_if(all, [](const NoteTodo& t) { return note_is_archived(t.path); });
+                main.post([then, all = std::move(all)]() mutable { then(std::move(all)); });
+            });
+        });
+    });
+    return true;
+}
+
+void NotesFeature::tasks_frame() {
+    const u64 changes = unsaved();
     if (tab_.on && changes == tab_.changes && tab_.day == note_today()) return;
     tab_.on = true;
     tab_.changes = changes;
@@ -51,21 +91,12 @@ void NotesFeature::tasks_frame() {
 void NotesFeature::tasks_read() {
     tab_.day = note_today();
     if (!index()) return void(tab_.told = tab_.asked);
-    std::map<std::string, std::string> open;  // (the notes with changes not saved: their text)
-    const std::string in = full_path(index_->folder()) + "/";
-    for (Doc* d : docs_.open_docs())
-        if (const std::string at = full_path(d->ed.path); d->title.empty() && d->ed.modified() && note_file(at) && at.starts_with(in)) open[at.substr(in.size())] = d->ed.buf.text(0, d->ed.buf.size());
-    auto ask = [this, n = ++tab_.asked, all = tab_.all, by = tab_.by, day = tab_.day, ticked = tab_.ticked, moved = tab_.moved, open = std::move(open), main = tasks_.main_queue().handle()](NotesDb* db) {
-        std::vector<NoteTaskIn> found = db ? db->tasks(!all && ticked.empty()) : std::vector<NoteTaskIn>();
-        std::erase_if(found, [&](const NoteTaskIn& t) { return open.contains(t.path); });
-        for (const auto& [path, text] : open)
-            for (NoteTask& t : note_read(text).tasks) found.push_back({path, std::move(t)});
-        std::erase_if(found, [&](const NoteTaskIn& t) { return t.task.text.empty() || note_is_template(t.path); });
-        std::vector<NoteTodo> tasks = note_todos(std::move(found), day);
+    auto ask = [this, n = ++tab_.asked, all = tab_.all, by = tab_.by, day = tab_.day, ticked = tab_.ticked, moved = tab_.moved, open = texts_unsaved(), main = tasks_.main_queue().handle()](NotesDb* db) {
+        std::vector<NoteTodo> tasks = note_todos(tasks_found(db, !all && ticked.empty(), open), day);
         // (One that was moved on by a tick here stays where it was, ticked.)
         for (const auto& [key, m] : moved)
             if (const auto it = std::ranges::find_if(tasks, [&](const NoteTodo& t) { return task_key(t) == m.now_key; }); it != tasks.end()) *it = moved_row(m, it->path, it->task.line);
-        std::erase_if(tasks, [&](const NoteTodo& t) { return t.task.done && !all && !ticked.contains(task_key(t)); });
+        std::erase_if(tasks, [&](const NoteTodo& t) { return !all && ((t.task.done && !ticked.contains(task_key(t))) || note_is_archived(t.path)); });
         note_todos_sort(&tasks, by);
         main.post([this, n, tasks = std::move(tasks)]() mutable {
             if (tab_.asked != n) return;  // (asked again since)
@@ -162,6 +193,15 @@ void NotesFeature::tasks_tick(size_t row) {
     tab_.ticked.insert(key);
     tasks_lines();
     tasks_read();  // (an answer still on its way is of before: dropped)
+}
+
+// Its task moved to another note, or to the archive (as its note has it now,
+// if it was moved on by a tick here).
+void NotesFeature::refile(size_t row, bool archive) {
+    if (row >= tab_.lines.size() || tab_.lines[row].heading || !on_refile) return;
+    const NoteTodo& t = tab_.tasks[tab_.lines[row].task];
+    const auto moved = tab_.moved.find(task_key(t));
+    on_refile(t.path, moved == tab_.moved.end() ? t.task : moved->second.now, archive);
 }
 
 NoteTodo NotesFeature::moved_row(const TaskMoved& m, const std::string& path, u32 line) {
@@ -264,7 +304,7 @@ void NotesFeature::tasks_draw(TextBox& box, Font& font, bool focused, const std:
         }
     }
     for (size_t k = 0; k < said.size(); ++k) put(box, font, rows - 1 - static_cast<u32>(said.size() - k), 0, k + 1 == kSaid ? fit_text(said[k], cols) : said[k], wrong_chosen ? ink::kError : ink::kMuted);
-    const Hint keys[] = {{"Space", "tick"}, {"Enter", "open"}, {"h", t.by == NoteGroup::kDue ? "by day" : t.by == NoteGroup::kDay ? "by note" : "by due date"}, {"w", t.waiting ? "hide waiting" : "waiting too"}, {"d", t.all ? "hide done" : "done too"}};
+    const Hint keys[] = {{"Space", "tick"}, {"Enter", "open"}, {"h", t.by == NoteGroup::kDue ? "by day" : t.by == NoteGroup::kDay ? "by note" : "by due date"}, {"w", t.waiting ? "hide waiting" : "waiting too"}, {"d", t.all ? "hide done" : "done too"}, {"m", "move"}, {"a", "archive"}};
     if (rows > 3) put_hints(box, font, rows - 1, 0, fit_hints(keys, cols, font));
 }
 
@@ -283,6 +323,7 @@ std::string NotesFeature::task_said(const NoteTodo& t) {
     const std::optional<NoteRepeat> rule = note_repeat(t.task.repeat);
     std::string out = t.why;
     if (rule) out += (out.empty() ? "Repeats " : ". Repeats ") + note_repeat_text(*rule);
+    if (const std::string at = t.task.at.empty() ? std::string() : note_when_text(t.task, note_today()); !at.empty()) out += (out.empty() ? "Planned for " : ". Planned for ") + at;
     return out;
 }
 
@@ -312,6 +353,8 @@ bool NotesFeature::tasks_key(const SDL_KeyboardEvent& k) {
             tasks_lines();
             tasks_read();  // (one asked before is in the order of before)
             break;
+        case SDLK_M: refile(tab_.sel, false); break;
+        case SDLK_A: refile(tab_.sel, true); break;
         case SDLK_W:
             tab_.waiting = !tab_.waiting;
             tasks_lines();

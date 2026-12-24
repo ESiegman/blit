@@ -390,6 +390,8 @@ target_sources(blit PRIVATE
   notemd.cpp
   notesdb.cpp
   notesindex.cpp
+  noteplan.cpp
+  noterefile.cpp
   noterepeat.cpp
   notetasks.cpp
   notetemplate.cpp

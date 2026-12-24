@@ -21,6 +21,8 @@
 #include "appcite.hpp"
 #include "appexport.hpp"
 #include "appnotelinks.hpp"
+#include "appnotemove.hpp"
+#include "appnoteplan.hpp"
 #include "apppicturelink.hpp"
 #include "appnotes.hpp"
 #include "applog.hpp"
@@ -54,6 +56,9 @@ BLIT_COMMANDS(Docs, 1500) {
         if (opt_.notes) panel_show_named("Tasks");  // (the Notes window's; a code window's: a list to choose from)
         else notes().tasks();
     });
+    cmds.own("Show the tasks on a time grid", {}, [this] { note_plan().open(); });
+    cmds.own("Move the task or section to another note\xE2\x80\xA6", {}, [this] { note_moves().here(false); }).needs |= kNeedText;
+    cmds.own("Archive the task or section", {}, [this] { note_moves().here(true); }).needs |= kNeedText;
     cmds.own("Tick the task on this line", {}, [this] { notes().tick_here(); }).needs |= kNeedText;
     cmds.own("Capture a note\xE2\x80\xA6", {}, [this] { notes().capture(); });
     cmds.own("Follow the link to a note", {}, [this] { note_links().follow_here(); }).needs |= kNeedText;

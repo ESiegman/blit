@@ -101,6 +101,9 @@ std::string note_link(std::string_view link, std::string_view shown) {
     return "[[" + std::string(link.substr(0, link.find('|'))) + "|" + std::string(shown) + "]]";
 }
 
+std::string note_archive_file(std::string_view path) { return "archive/" + std::string(no_md(path)) + " archive.md"; }
+bool note_is_archived(std::string_view path) { return path.starts_with("archive/"); }
+
 std::vector<NoteTaskRow> note_task_rows(const std::vector<NoteTodo>& tasks, std::string_view today) {
     std::vector<std::string> due;
     size_t wide = 0;

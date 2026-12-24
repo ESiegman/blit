@@ -167,7 +167,7 @@ DOMAINS = {
     "docs": """sphinxinv doclib tex appmarkdown appcite appdocs appdevdocs appdocsets applibrary apptex
         apppdf""",
     # The notes folder: a note's Markdown read, the index over every note.
-    "notes": "notecells notefiles noteembed notelinks notemd notesdb notesindex noterepeat notetasks notetemplate appnotes appnotelinks appnotetasks",
+    "notes": "notecells notefiles noteembed notelinks notemd noteplan noterefile notesdb notesindex noterepeat notetasks notetemplate appnotes appnotelinks appnotemove appnoteplan appnotetasks",
     # A document (Markdown, a note) written: its citations, pictures put into
     # it, its pages as a PDF.
     "pages": """bibtex citations picturelink docpdf pdfwrite appexport

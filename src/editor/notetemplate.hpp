@@ -36,6 +36,8 @@ std::string note_time();
 // ("Tuesday"); "" for one that is no day.
 std::string note_day_plus(std::string_view day, int days);
 std::string note_weekday(std::string_view day);
+// How many days `to` is after `from` (before it: less than 0; 0 where one is no day).
+int note_days_between(std::string_view from, std::string_view to);
 
 // The day a daily note is of, by its path, whole or from the notes folder
 // (".../daily/2026-12-22.md"); "" for any other file.

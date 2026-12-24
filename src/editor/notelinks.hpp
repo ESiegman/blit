@@ -139,6 +139,9 @@ struct NoteLinkEdit {
 // elsewhere, or nowhere. `there`: whether a file that is no note (a
 // picture) is at a path now.
 std::vector<NoteLinkEdit> note_move_edits(std::string_view text, const Note& note, const std::string& now, const NoteMoved& how, const std::function<bool(const std::string&)>& there);
+// The edit that has a link, in the note `in` of these names, go to the note
+// `note` of them, at `heading` ("" as it says now), its text kept.
+NoteLinkEdit note_link_aimed(std::string_view text, const NoteLink& link, const NoteNames& names, u32 note, const std::string& in, std::string_view heading);
 // Whether a link would need one (without its place: as the index has it).
 bool note_link_moved(const NoteLink& link, const std::string& now, const NoteMoved& how);
 

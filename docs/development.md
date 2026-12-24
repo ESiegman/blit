@@ -211,6 +211,8 @@ src/editor/notefiles.*      the notes blit makes and writes in: a new note's fil
 src/editor/notetemplate.*   a new note from a template, filled in; the daily notes' days, before and after
 src/editor/notetasks.*      the Tasks tab's rows, by when tasks are due, by day or by note; what waits for what, and loops of it; a task ticked in its note
 src/editor/noterepeat.*     the day a task that repeats is due again
+src/editor/noteplan.*       the tasks laid out on days and hours, and the change to a line that puts one at another time
+src/editor/noterefile.*     a task or section moved to another note: what goes with it, where it is put, the links that follow
 src/editor/notelinks.*      links between notes: the note one names, names completed after [[, mentions without one, the edits a move asks for, the Links and Tags tabs' rows
 src/editor/sqldb.*          the databases SQL runs on, an adapter each: tables listed, statements checked without being run, run; sqltext.* reads the SQL
 src/editor/notesdb.*        every note in one SQLite full-text index: the folder looked through, what changed read again, searched by words, tag: and path:
@@ -218,6 +220,8 @@ src/editor/notesindex.*     that index kept current off the main thread (the fol
 src/app/appnotes.cpp        "Find in notes…" and the notes' other commands, the notes folder's index started when first asked for, the Notes window opened or handed to
 src/app/appnotelinks.cpp    links between notes: completed, followed (the note made), peeked at, rewritten when a note moves; the Links and Tags tabs
 src/app/appnotetasks.cpp    the Notes window's Tasks tab: every note's tasks, drawn, ticked in their notes
+src/app/appnoteplan.cpp     the time grid's tab: a day or a week of tasks, painted, moved by keys and the mouse
+src/app/appnotemove.cpp     a task or section moved to another note or the archive: where to asked, every note changed as one
 src/app/appmarkdown.cpp     the Markdown preview's tab: drawn again as the file changes, following its cursor, links, pictures
 src/app/appimage.cpp        pictures: read on threads of their own and put on the GPU; an image file's tab (zoom, move)
 src/gpu/picture.h           image files and PDF pages read into pixels (C); src/gpu/picture_mac.m does it with macOS's ImageIO and CoreGraphics,

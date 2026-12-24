@@ -95,6 +95,10 @@ void NotesFeature::saved(const std::string& path) {
     if (index_ && note_file(path)) index_->saved(full_path(path));
 }
 
+void NotesFeature::look() {
+    if (index_) index_->look();
+}
+
 void NotesFeature::find() {
     if (!index()) return;
     const auto box = std::make_shared<Box>();
@@ -296,7 +300,7 @@ void NotesFeature::tasks() {
         std::vector<NoteTaskIn> found = db ? db->tasks(true) : std::vector<NoteTaskIn>();
         std::erase_if(found, [](const NoteTaskIn& t) { return t.task.text.empty() || note_is_template(t.path); });
         std::vector<NoteTodo> open = note_todos(std::move(found), note_today());
-        std::erase_if(open, [](const NoteTodo& t) { return t.task.done || t.wait == NoteTodo::kWaits; });
+        std::erase_if(open, [](const NoteTodo& t) { return t.task.done || note_is_archived(t.path) || t.wait == NoteTodo::kWaits; });
         return [this, open = std::move(open)] {
             if (open.empty()) return status_.notify("There are no open tasks in the notes: a line \"- [ ] what to do\" is one");
             std::vector<std::string> rows, in;
@@ -372,6 +376,7 @@ std::string NotesFeature::captured(const std::string& line) {
 void NotesFeature::changed() {
     if (tab_.on) tasks_read();
     if (index_ && on_changed) on_changed();
+    if (index_ && on_tasks) on_tasks();
     const std::shared_ptr<Box> box = box_.lock();
     if (!box || !index_) return;
     status_.find_ask_footer(index_->status());
