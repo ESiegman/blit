@@ -1269,7 +1269,7 @@ What a recipe may say, each as `KEY=VALUE` with no blanks in it:
 | | |
 |---|---|
 | `n` | how many values, up to 262144 (`n=1<<10` works) |
-| `format` | `u1` to `u64`, `i1` to `i64`; fixed point as `Q1.15` (signed) or `UQ0.16`, the two numbers adding up to its bits; `f16`, `bf16`, `f32`, `f64`. `i32` for a table unless said, `u32` for random numbers |
+| `format` | `u1` to `u64`, `i1` to `i64`; fixed point as `Q1.15` (signed) or `UQ0.16`, the two numbers adding up to its bits; `f16`, `bf16`, `f32`, `f64`, and in 8 bits `e4m3`, `e5m2`, `e4m3fnuz`, `e5m2fnuz`. `i32` for a table unless said, `u32` for random numbers |
 | `as` | `c`, `mem` (Verilog's `$readmemh`) or `plain` (a number a line) |
 | `name` | the C array's name |
 | `base` | `dec`, `hex` or `bin`; `as=mem base=bin` is for `$readmemb` |
@@ -1299,7 +1299,8 @@ ones unless said). Some standards send PRBS15, 23, 29 and 31 inverted:
 tab to save beside the source. In a `.mem` file it goes in at the cursor.
 Anywhere else it is plain numbers, without the comments. `as=` chooses
 another form; one that does not belong in the file in front opens in a new
-tab. In C, `f16` and `bf16` are written as their bits (`uint16_t`), and the
+tab. In C, floats of 16 and 8 bits are written as their bits (`uint16_t`,
+`uint8_t`), and the
 array's types are those of `<stdint.h>`.
 
 The random numbers are blit's own and the same on every machine. They are

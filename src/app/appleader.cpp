@@ -856,6 +856,12 @@ std::vector<Leaf> leader_tree() {
     cmd("d%s", "what was found", "Show the lines that lose precision");
     cmd("d%f", "follow a bad result", "Follow a bad result to its cause");
     cmd("d%x", "stop the check", "Stop the precision check");
+    cmd("d%n", "array in lower ones\xE2\x80\xA6", "Compare an array in lower precisions\xE2\x80\xA6");
+    cmd("d%r", "run in each format\xE2\x80\xA6", "Run a command in each number format\xE2\x80\xA6");
+    cmd("d%R", "stop those runs", "Stop the runs in each number format");
+    cmd("d%c", "first step that changes\xE2\x80\xA6", "Find the first step whose result changes\xE2\x80\xA6");
+    cmd("d%C", "show that step", "Show the first step whose result changes");
+    cmd("d%X", "stop looking for it", "Stop looking for the step that changes");
     group("dM", "memory");
     cmd("dMn", "next page", "Next page of memory");
     cmd("dMp", "previous page", "Previous page of memory");

@@ -1,17 +1,60 @@
 // "Compare two arrays…" (arraycmp.hpp): a result against a reference, with
 // a tolerance; the report in the Docs tab, and where they differ as a
 // picture (|A - B| as a .npy, opened in the inspector) for one of two
-// dimensions or more.
+// dimensions or more. And a result in lower precisions against the full one
+// (arrayformats.hpp), from files that are there or made by a command run
+// once in each format.
 #include "apparraycmp.hpp"
-#include "strutil.hpp"
+
+#include <stop_token>
+#include <thread>
+#include <utility>
+
 #include "arraycmp.hpp"
+#include "arrayformats.hpp"
+#include "engine.hpp"
 #include "fsio.hpp"
+#include "mainqueue.hpp"
+#include "remote.hpp"
+#include "strutil.hpp"
 
 namespace blit {
 
 namespace {
 std::string file_name(std::string_view path) { return std::string(path_base(path)); }
+constexpr u64 kMostBytes = 1ull << 31;
+
+// The page of a full array and its lower ones; false and why. (Off the main thread for files of another machine's.)
+bool page_of(const std::string& full, const std::string& full_type, const std::vector<FormatFile>& files, std::string* md, std::string* why) {
+    std::string bytes;
+    if (!fs_read(full, &bytes, kMostBytes)) return *why = "Cannot read " + full, false;
+    NumArray a;
+    if (!array_read(full, bytes, full_type, &a, why)) return why->insert(0, file_name(full) + ": "), false;
+    std::vector<FormatResult> results;
+    for (const FormatFile& f : files) {
+        bytes.clear();
+        if (!fs_read(f.path, &bytes, kMostBytes)) return *why = "Cannot read " + f.path, false;
+        FormatResult r{f.format, file_name(f.path), {}};
+        const bool own = f.path.ends_with(".npy");
+        if (!array_read(f.path, bytes, own ? f.format.text() : format_file_type(bytes.size(), a.v.size(), f.format), &r.got, why)) return why->insert(0, r.name + ": "), false;
+        results.push_back(std::move(r));
+    }
+    *md = formats_markdown(file_name(full), a, results);
+    return true;
+}
 }  // namespace
+
+struct ArrayCmpFeature::Runs {
+    std::shared_ptr<bool> here = std::make_shared<bool>(true);  // (gone with the feature: what a thread posts late is dropped)
+    std::jthread thread;
+    bool busy = false;
+    std::string said;  // (its message, gone at the end)
+    std::string files, command, result = "out-{format}.npy", formats = "f32 f16 bf16 e4m3";  // (what was typed last)
+};
+
+ArrayCmpFeature::ArrayCmpFeature(BufferAccess& docs, PanelHost& panels, TaskRunner& tasks, Status& status, Workspace& workspace)
+    : docs_(docs), panels_(panels), tasks_(tasks), status_(status), workspace_(workspace), runs_(std::make_unique<Runs>()) {}
+ArrayCmpFeature::~ArrayCmpFeature() = default;
 
 void ArrayCmpFeature::compare_ask() {
     const std::string start = workspace_.build_root();
@@ -62,6 +105,87 @@ void ArrayCmpFeature::compare_run(const std::string& pa, const std::string& pb, 
     panels_.open_page("Compare: " + file_name(pa), md);
     status_.notify(d.differ ? std::to_string(d.differ) + " of " + std::to_string(d.n) + " values differ" : "All " + std::to_string(d.n) + " values agree", d.differ ? 1 : 0);
     if (!picture.empty()) docs_.open_file(picture.c_str());
+}
+
+// ---- in lower precisions
+
+void ArrayCmpFeature::formats_ask() {
+    const std::string start = workspace_.build_root();
+    status_.ask_file("The result in full precision (.npy, .csv, .txt, raw .f32/.f64/.bin)", start.empty() ? std::string() : start + "/", [this](const std::string& a) {
+        if (a.empty()) return;
+        const std::string full = is_remote(a) ? a : full_path(a);
+        status_.ask("Computed in lower ones, in the same folder (f16=a.npy bf16=b.npy e4m3=c.bin; empty: what rounding costs)", runs_->files, [this, full](const std::string& typed) {
+            std::vector<FormatFile> files;
+            std::string type, why;
+            if (!format_files_parse(typed, &files, &type, &why)) return status_.notify(why, 1);
+            runs_->files = typed;
+            for (FormatFile& f : files)
+                if (!f.path.starts_with('/') && !is_remote(f.path)) f.path.insert(0, full.substr(0, full.find_last_of('/') + 1));
+            formats_page(full, type, files);
+        });
+    });
+}
+
+void ArrayCmpFeature::formats_page(const std::string& full, const std::string& full_type, const std::vector<FormatFile>& files) {
+    std::string md, why;
+    if (!page_of(full, full_type, files, &md, &why)) return status_.notify(why, 1);
+    panels_.open_page("Precisions: " + file_name(full), md);
+}
+
+void ArrayCmpFeature::formats_run_ask() {
+    if (runs_->busy) return status_.notify_act(runs_->said, 0, "Stop them", [this] { formats_stop(); });
+    if (workspace_.build_root().empty()) return status_.notify("No folder open", 1);
+    status_.ask("The command, with {format} where it is told the number format (./sim --type {format} -o out-{format}.npy)", runs_->command, [this](const std::string& command) {
+        if (str_trim(command).empty()) return;
+        status_.ask("The file its result is written to", runs_->result, [this, command](const std::string& result) {
+            status_.ask("The formats, the full one first (bf16=NAME: what the command calls it)", runs_->formats, [this, command, result](const std::string& formats) { formats_run(command, result, formats); });
+        });
+    });
+}
+
+void ArrayCmpFeature::formats_run(const std::string& command, const std::string& result, const std::string& formats) {
+    Runs& r = *runs_;
+    if (r.busy) return;
+    FormatRunAsk ask;
+    std::string why;
+    if (!format_run_parse(command, result, formats, &ask, &why)) return status_.notify(why, 1);
+    r.command = command, r.result = result, r.formats = formats;
+    std::string host, there = workspace_.build_root();
+    if (std::string h, t; split_remote(there, &h, &t)) host = h, there = t;
+    r.busy = true;
+    r.said = "Running the command in " + std::to_string(ask.formats.size()) + " number formats\xE2\x80\xA6";
+    status_.notify(r.said);
+    r.thread = std::jthread([this, ask, host, there, here = std::weak_ptr<bool>(r.here), main = tasks_.main_queue().handle()](std::stop_token stop) {
+        FormatRunSaid said;
+        std::string why_not, md, full;
+        const bool ran = engine_script(host, there, format_run_script(ask), {}, stop, [&](std::string_view l) { said.line(l, ask); }, &why_not);
+        if (ran && !said.failed.empty()) why_not = said.failed;
+        if (ran && why_not.empty() && said.files.size() < ask.formats.size()) why_not = "The runs did not come to their end";
+        if (ran && why_not.empty()) {
+            if (!host.empty())
+                for (FormatFile& f : said.files) f.path = remote_path(host, f.path);
+            const FormatFile first = said.files[0];
+            full = first.path;
+            said.files.erase(said.files.begin());
+            page_of(full, first.format.bits == 64 ? "f8" : "f4", said.files, &md, &why_not);
+        }
+        main.post([this, here, ran, why_not, md = std::move(md), command = ask.command] {
+            if (!here.lock()) return;
+            runs_->busy = false;
+            status_.unnotify(runs_->said);
+            if (!why_not.empty()) return status_.notify(why_not, 1);
+            if (!ran) return status_.notify("The runs were stopped");
+            panels_.open_page("Precisions: " + command, md);
+            status_.redraw();
+        });
+    });
+}
+
+bool ArrayCmpFeature::busy() const { return runs_->busy; }
+
+void ArrayCmpFeature::formats_stop() {
+    if (!runs_->busy) return status_.notify("No command is being run in each number format");
+    runs_->thread.request_stop();
 }
 
 }  // namespace blit

@@ -340,6 +340,30 @@ void Engine::forget(const std::string& host) {
 
 u64 Engine::which_asked() { return which_count.load(); }
 
+bool engine_script(const std::string& host, const std::string& cwd, const std::string& script, const std::string& input, std::stop_token stop, const std::function<void(std::string_view line)>& on_line, std::string* why) {
+    EngineSpec spec;
+    spec.host = host, spec.cwd = cwd, spec.input = input;
+    spec.argv = {"/bin/sh", "-c", script};
+    std::mutex mu;
+    EngineExit ended;
+    const std::shared_ptr<Engine> e = Engine::run(
+        std::move(spec),
+        [&](std::string_view line, Engine::Stream s) {
+            if (s != Engine::kOut) return;
+            const std::lock_guard lock(mu);
+            on_line(line);
+        },
+        [&](const EngineExit& x) {
+            const std::lock_guard lock(mu);
+            ended = x;
+        });
+    while (!e->wait(50))
+        if (stop.stop_requested()) e->cancel();
+    const std::lock_guard lock(mu);
+    if (!ended.started) *why = ended.error.empty() ? "sh did not start" : ended.error;
+    return ended.started && !ended.cancelled;
+}
+
 }  // namespace blit
 
 #endif
