@@ -141,7 +141,8 @@ These are in the `\` leader's **y** (python) group and the command palette:
   pattern and runs it with the project's Python's own `re` over the
   selection, else the whole file: a page of each match with its line
   (a link to it) and each group, named groups by name. A pattern that does
-  not compile says why, with a caret at the place.
+  not compile says why, with a caret at the place. PCRE2, RE2, JavaScript's
+  and Rust's engines can be [tried beside it](files.md#a-regular-expression-in-each-engine).
 
 ## The Python console
 
