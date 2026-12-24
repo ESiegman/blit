@@ -32,6 +32,7 @@ public:
     void start();
     void matlab_helpers();
     void take();  // (Wake::kPlots)
+    void browse();  // the figure shown, live in the browser (a Plotly, Bokeh or Altair plot's page)
     bool key(const SDL_KeyboardEvent& k);
     void size();
     bool dump(std::string* out);
@@ -45,6 +46,7 @@ public:
 private:
     struct Plots;
     void show(bool make);
+    void open_page(const std::string& path);
     const std::vector<PlotSeries>& series(size_t fig);
     size_t brushed(std::vector<double>* xs, std::vector<double>* ys);
     BufferAccess& docs_;

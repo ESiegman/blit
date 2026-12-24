@@ -1071,6 +1071,10 @@ if(BLIT_DEV)
   add_executable(blit_plotfiles_test tests/plotfiles_test.cpp src/editor/plotfiles.cpp)
   target_link_libraries(blit_plotfiles_test PRIVATE blit_core)
   add_test(NAME plotfiles COMMAND blit_plotfiles_test)
+  # The pages of Plotly's, Bokeh's and Altair's plots read, and the module that makes them (tests/webplots_test.cpp).
+  add_executable(blit_webplots_test tests/webplots_test.cpp src/editor/webplots.cpp)
+  target_link_libraries(blit_webplots_test PRIVATE blit_core)
+  add_test(NAME webplots COMMAND blit_webplots_test)
   # A build folder's targets, from make's and Ninja's help (tests/cmaketargets_test.cpp).
   add_executable(blit_cmaketargets_test tests/cmaketargets_test.cpp src/editor/cmakeproj.cpp)
   target_link_libraries(blit_cmaketargets_test PRIVATE blit_core)
@@ -1845,6 +1849,8 @@ if(BLIT_DEV)
     blit_drive_test(instruments)
     # The project's Python: found for each project and subproject, and what takes it.
     blit_drive_test(python)
+    # Plotly's, Bokeh's and Altair's plots in the Plots tab, notebooks and the browser, by stand-ins (tests/webplots).
+    blit_drive_test(pyplots)
     # MATLAB: .m told from Objective-C's, its server told the MATLAB found, its tasks, a run's problems and figures, MAT-files as tables, live scripts (a stand-in for matlab, tests/fake-matlab.sh).
     blit_drive_test(matlab)
     # Characters of more than one code point (marks, emoji sequences, flags) and of other widths.

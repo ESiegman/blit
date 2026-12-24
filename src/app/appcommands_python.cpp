@@ -9,6 +9,7 @@
 #include "appcommands.hpp"
 #include "appcython.hpp"
 #include "appnotebook.hpp"
+#include "appplots.hpp"
 #include "apppyasync.hpp"
 #include "apppyconsole.hpp"
 #include "apppyimports.hpp"
@@ -29,6 +30,7 @@ BLIT_COMMANDS(Python, 2200) {
     cmds.in_cells("Run the cell (# %%)", {}, [this] { if (!notebooks().run_cell()) notify("The file has no # %% cells"); });
     cmds.in_cells("Run the cell in a kernel (# %%)", {}, [this] { notebooks().script_kernel(); });
     cmds.own("Show the Python console's variables", {}, [this] { py_vars().vars(); });
+    cmds.own("Open the plot in the browser", {}, [this] { plots().browse(); });
     cmds.own("Show the notebook's variables", {}, [this] { notebooks().variables(); });
     cmds.in_cells("Run all the cells", {}, [this] { notebooks().run_all(); });
     cmds.own("Run the stale cells", {}, [this] { notebooks().run_stale(); });

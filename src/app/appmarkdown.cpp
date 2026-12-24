@@ -1416,7 +1416,8 @@ Doc* MarkdownFeature::hit(int px, int py, Pane** split, u32* row, u32* col, int*
 // A notebook's view with the keyboard is in Jupyter's command mode: its
 // keys act on the cell the script's cursor is in, done on the script (the
 // view follows it). a, b: a cell above, below; d d: delete it; m, y: make
-// it Markdown, code; j, k: the next, the one before; Shift+Enter: run it
+// it Markdown, code; o: its outputs live in the browser; j, k: the next,
+// the one before; Shift+Enter: run it
 // and on to the next; Ctrl+Enter: run it; z: undo; Enter: edit it (the
 // keyboard to the script, at the cell). Escape in the script (not in Vim's
 // keys) comes back here.
@@ -1559,6 +1560,7 @@ bool MarkdownFeature::key(const SDL_KeyboardEvent& k) {
                 case SDLK_A: return !shift && on_script([&] { notebooks_.nb_cell(CellOp::kInsertAbove); });
                 case SDLK_B: return !shift && on_script([&] { notebooks_.nb_cell(CellOp::kInsertBelow); });
                 case SDLK_M: return !shift && on_script([&] { notebooks_.nb_cell(CellOp::kMarkdown); });
+                case SDLK_O: return !shift && on_script([&] { notebooks_.nb_cell(CellOp::kBrowser); });
                 case SDLK_Y: return !shift && on_script([&] { notebooks_.nb_cell(CellOp::kCode); });
                 case SDLK_J: return !shift && on_script([&] { notebooks_.nb_cell(CellOp::kNext); });
                 case SDLK_K: return !shift && on_script([&] { notebooks_.nb_cell(CellOp::kPrevious); });
