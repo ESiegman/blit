@@ -193,7 +193,7 @@ std::vector<SimDump> sim_find_here(const std::string& dir, i64 since) { return f
 
 std::vector<SimDump> files_written_here(const std::string& dir, i64 since, bool (*want)(std::string_view name)) {
     namespace fs = std::filesystem;
-    std::vector<SimDump> out;
+    std::vector<std::pair<fs::file_time_type, SimDump>> found;
     std::error_code ec;
     for (fs::recursive_directory_iterator it(dir, fs::directory_options::skip_permission_denied, ec), end; !ec && it != end; it.increment(ec)) {
         const std::string name = it->path().filename().string();
@@ -204,9 +204,14 @@ std::vector<SimDump> files_written_here(const std::string& dir, i64 since, bool 
         if (!want(name) || name.starts_with('.')) continue;
         struct stat st{};
         if (::stat(it->path().c_str(), &st) != 0 || !S_ISREG(st.st_mode) || st.st_mtime < since) continue;
-        out.push_back({it->path().lexically_relative(dir).string(), static_cast<i64>(st.st_mtime)});
+        found.emplace_back(it->last_write_time(ec), SimDump{it->path().lexically_relative(dir).string(), static_cast<i64>(st.st_mtime)});
+        ec.clear();  // (gone since: it is as old as any)
     }
-    std::ranges::stable_sort(out, [](const SimDump& a, const SimDump& b) { return a.when > b.when || (a.when == b.when && a.path < b.path); });
+    // (By the file's own clock, finer than a second: two short runs can end in the same one.)
+    std::ranges::stable_sort(found, [](const auto& a, const auto& b) { return a.second.when != b.second.when ? a.second.when > b.second.when : a.first != b.first ? a.first > b.first : a.second.path < b.second.path; });
+    std::vector<SimDump> out;
+    out.reserve(found.size());
+    for (auto& f : found) out.push_back(std::move(f.second));
     return out;
 }
 

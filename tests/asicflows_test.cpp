@@ -356,6 +356,18 @@ static void siliconcompiler(const std::string& samples, const std::string& root)
     check("its manifest half written", flow_run_words(run("dense")), "at 9 floorplan.pin_placement");
 }
 
+// Two runs that end in the same second: the later is still the newer, whatever their names.
+static void same_second(const std::string& root) {
+    const auto whole = std::chrono::floor<std::chrono::seconds>(fs::file_time_type::clock::now()) - std::chrono::seconds(9);
+    for (const auto& [job, ms] : {std::pair("alpha", 100), std::pair("beta", 800)}) {
+        const std::string log = root + "/build/mac/" + job + "/job.log";
+        put(log, "x");
+        fs::last_write_time(log, whole + std::chrono::milliseconds(ms));
+    }
+    const std::vector<FlowPlace> all = asic_runs(root);
+    check("the later of two in one second first", all.size() == 2 ? all[0].id + " " + all[1].id : "not two", "beta alpha");
+}
+
 static void scripts(const std::string& root) {
     const auto tasks = [&](const std::string& dir) {
         std::vector<BuildTask> t;
@@ -423,6 +435,7 @@ int main(int argc, char** argv) {
     orfs(argv[1], dir + "/orfs");
     siliconcompiler(argv[1], dir + "/sc");
     scripts(dir + "/py");
+    same_second(dir + "/second");
     commands(dir);
     layouts();
     fs::remove_all(dir);
