@@ -247,7 +247,7 @@ Quick lookup for the most common targets:
 | Tests' expected files that changed: found, diffed, accepted or not | src/editor/goldenfiles.*, changepick.* (a page of changes accepted or not one by one, for any files); src/app/apptestgolden.cpp |
 | One test run many times at once: the scripts that run it, its seeds, what each failure said | src/editor/stressrun.*; src/app/appteststress.* |
 | Problems from build output | src/core/buildmatch.*, buildscan.hpp and the build*.cpp readers; how far it has got by its own count: src/editor/ninjaprogress.* |
-| Remote machines, ssh | src/core/remote.*, src/core/hops.* (containers, pods and jobs' nodes: a row each), src/app/appremote.cpp, appremotemore.cpp; the agent: src/agent/ |
+| Remote machines, ssh | src/core/remote.*, src/core/hops.* (containers, pods, jobs' nodes and WSL: a row each), src/core/windowshost.* (Windows machines: the bootstrap, paths both ways), src/app/appremote.cpp, appremotemore.cpp; the agent: src/agent/, its Windows half src/agent/windows/ |
 | Profiling | src/core/profile.*, src/app/appprofile.cpp |
 | Commands benchmarked (outliers, noise, the order, against earlier commits) | src/editor/cmdbench.* (pure), cmdbenchrun.cpp (`blit --bench-commands`, which times them), src/app/appcmdbench.cpp; results kept by commit: `VariantFeature::bench_store` in appbenchres.cpp; other tools' results: src/editor/benchres.* |
 | Markdown, diagrams | src/editor/markdown.*, diagram.*, flowchart.cpp, sequence.cpp...; raster.*; src/app/appmarkdown.cpp |

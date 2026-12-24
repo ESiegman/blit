@@ -1,4 +1,5 @@
-# The Linux agents blit carries (x86_64, aarch64, armv7, riscv64): built by
+# The agents blit carries for Linux (x86_64, aarch64, armv7, riscv64) and
+# Windows (one, for x86_64, that runs on arm64 too): built by
 # src/agent/build.sh, published by src/agent/publish.sh (the agents
 # workflow, on main) as the assets of a GitHub release named for the hash
 # of the sources they were built from (src/agent/check.sh --hash), and

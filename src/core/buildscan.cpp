@@ -4,6 +4,7 @@
 #include <chrono>
 #include <cstdlib>
 
+#include "windowshost.hpp"
 #include "cxxtext.hpp"
 #include "hops.hpp"
 
@@ -97,6 +98,7 @@ BuildScan::BuildScan(std::string dir, std::function<bool(const std::string&)> ex
         dir = slash == std::string::npos ? "/" : dir.substr(slash);
     }
     base_ = tidy_path(dir);
+    windows_ = windows_folder(base_);
 }
 
 // ---------------------------------------------------------------- the bytes
@@ -247,6 +249,8 @@ void BuildScan::finish() {
 void BuildScan::line(std::string_view text) {
     ++lines_;
     while (!text.empty() && (text.back() == ' ' || text.back() == '\r')) text.remove_suffix(1);
+    std::string there;  // (a Windows machine's: its paths as blit has them)
+    if (windows_ && text.find(':') != std::string_view::npos) text = there = windows_line(text);
     if (wrap_) {
         // Clang's wrapped message goes on six spaces in (its source line,
         // "    3 | x", and carets, "      |   ^", are not part of it). With
@@ -762,7 +766,8 @@ void BuildScan::entered(std::string_view text) {
 
 std::string BuildScan::resolve(std::string_view path) {
     if (path.starts_with('/')) return prefix_ + tidy_path(path);
-    const std::string key(path);
+    std::string key(path);
+    if (windows_) std::ranges::replace(key, '\\', '/');
     if (const auto it = resolved_.find(key); it != resolved_.end()) return it->second;
     std::string pick;
     if (exists_) {  // (the folders entered, the latest first, then the build's own, then those make was told to go into)

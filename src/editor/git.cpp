@@ -26,6 +26,7 @@
 #include "lsp.hpp"
 #include "missing.hpp"
 #include "utf8.hpp"
+#include "windowshost.hpp"
 #include "process.hpp"
 
 #if !defined(_WIN32)
@@ -2484,7 +2485,7 @@ struct Git::Worker {
         commondir = gitdir;
         if (std::string text; read_small(gitdir + "/commondir", &text) && !trimmed(text).empty()) {
             const std::string c = trimmed(text);
-            if (c.starts_with('/')) commondir = remote ? remote_path(host, c) : c;
+            if (c.starts_with('/') || windows_folder("/" + c)) commondir = remote ? remote_path(host, c) : c;
             else commondir = gitdir + "/" + c;
         }
         found();

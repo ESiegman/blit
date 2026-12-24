@@ -1,7 +1,9 @@
 #!/bin/sh
 # Builds blit's agent (blit-agent.cpp, with blit_agentcore's sources,
 # src/agentcore/sources.txt, libfst and SQLite) for Linux servers, x86_64, arm64, armv7 and riscv64
-# (a board's: a Raspberry Pi's 32-bit system, a RISC-V board): with GCC 16, the compiler
+# (a board's: a Raspberry Pi's 32-bit system, a RISC-V board), and for
+# Windows (windows, one for x86_64, which Windows on arm64 runs too, its
+# own part in src/agent/windows): with GCC 16, the compiler
 # blit itself is built with, in Docker, and linked statically so that it
 # runs on any Linux whatever its C library. x86_64 and aarch64 are built
 # in Docker's official gcc:16 image for their own processor (native on a
@@ -12,7 +14,9 @@
 # whose defaults are those of gcc:16's arm/v7 image, armv7-a, VFPv3-D16,
 # Thumb-2, hard float; riscv64-linux-gnu-g++-16, rv64gc lp64d) with each
 # one's zlib (zlib1g-dev:armhf and zlib1g-dev:riscv64, for the static
-# libz.a). The binaries go in agents/bin (at the top of the sources, not
+# libz.a). Windows's is cross-compiled in blit-gcc:windows, made the same
+# way from Ubuntu's MinGW-w64 GCC 16 (x86_64-w64-mingw32ucrt-g++, for the C
+# library Windows 10 and later have). The binaries go in agents/bin (at the top of the sources, not
 # kept in git), which a configure takes over the fetched ones
 # (cmake/agents.cmake), so Docker is needed only to work on the agent;
 # blit embeds them. A release of them is made by publish.sh (the agents
@@ -43,13 +47,15 @@ source_hash=$("$here/check.sh" --hash)
 core=$(sed -e 's/#.*//' -e '/^[[:space:]]*$/d' "$src/agentcore/sources.txt" | awk '{print "/src/agentcore/" $1}' | tr '\n' ' ')
 obj=$(mktemp -d)
 trap 'rm -rf "$obj"' EXIT
-for name in x86_64 aarch64 armv7 riscv64; do
+for name in x86_64 aarch64 armv7 riscv64 windows; do
     if [ $# -gt 0 ]; then
         wanted=no
         for n in "$@"; do [ "$n" = "$name" ] && wanted=yes; done
         [ $wanted = yes ] || continue
     fi
+    kind=linux-$name windows=''
     case $name in
+        windows) image=blit-gcc:windows platform='' cc=x86_64-w64-mingw32ucrt-gcc cxx=x86_64-w64-mingw32ucrt-g++ kind=windows-x86_64 windows=1 ;;
         x86_64) image=gcc:16 platform=--platform=linux/amd64 cc=gcc cxx=g++ ;;
         aarch64) image=gcc:16 platform=--platform=linux/arm64 cc=gcc cxx=g++ ;;
         armv7) image=blit-gcc:cross platform='' cc=arm-linux-gnueabihf-gcc-16 cxx=arm-linux-gnueabihf-g++-16 ;;
@@ -64,17 +70,23 @@ for name in x86_64 aarch64 armv7 riscv64; do
             'RUN dpkg --add-architecture armhf && dpkg --add-architecture riscv64 && apt-get update && apt-get install -y --no-install-recommends g++-16-arm-linux-gnueabihf g++-16-riscv64-linux-gnu zlib1g-dev:armhf zlib1g-dev:riscv64 && rm -rf /var/lib/apt/lists/*' |
             docker build --pull -q -t blit-gcc:cross - >/dev/null
     fi
-    echo "blit-agent for Linux $name"
+    if [ "$image" = blit-gcc:windows ] && ! docker image inspect blit-gcc:windows >/dev/null 2>&1; then
+        echo "blit-gcc:windows, the Windows cross compiler's image"
+        printf '%s\n' 'FROM ubuntu:26.10' \
+            'RUN apt-get update && apt-get install -y --no-install-recommends g++-mingw-w64-ucrt64 libz-mingw-w64-dev && rm -rf /var/lib/apt/lists/*' |
+            docker build --pull -q -t blit-gcc:windows - >/dev/null
+    fi
+    echo "blit-agent for $kind"
     mkdir -p "$obj/$name"
     # (Every source at once, as many as the machine has processors:
     # build-in.sh, inside the container, with these compilers.)
     # shellcheck disable=SC2086
-    docker run --rm $platform -e CC="$cc" -e CXX="$cxx" -v "$src:/src:ro" -v "$sql:/sql:ro" -v "$fst:/fst:ro" -v "$obj/$name:/obj" -v "$bin:/out" "$image" \
-        sh /src/agent/build-in.sh "$name" "$source_hash" /src/agent/blit-agent.cpp $core
+    docker run --rm $platform -e CC="$cc" -e CXX="$cxx" -e BLIT_WINDOWS="$windows" -e WINDRES=x86_64-w64-mingw32ucrt-windres -v "$src:/src:ro" -v "$sql:/sql:ro" -v "$fst:/fst:ro" -v "$obj/$name:/obj" -v "$bin:/out" "$image" \
+        sh /src/agent/build-in.sh "$kind" "$source_hash" /src/agent/blit-agent.cpp $core
 done
 ls -l "$bin"
 # (Each is checked for size: blit carries them all inside itself.)
-for f in "$bin"/blit-agent-linux-*; do
+for f in "$bin"/blit-agent-*; do
     size=$(wc -c <"$f")
     [ "$size" -lt 8000000 ] || { echo "$f is $size bytes: more than 8 MB" >&2; exit 1; }
 done

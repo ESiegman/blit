@@ -237,6 +237,18 @@ def test_the_projects_own_debugger_commands(t):
     check(t, "a breakpoint the project's file set", got, "stopped (breakpoint); stack: square@8 main@15")
 
 
+def test_a_folder_with_a_space(t):
+    # (gdb up to 15 takes the program's path apart at its spaces.)
+    setup(t)
+    os.makedirs(t.path("here/two words"))
+    shutil.copy2(t.path("here/count"), t.path("here/two words/count"))
+    if os.path.isdir(t.path("here/count.dSYM")):  # (a Mac's: the program's debug information, looked for beside it)
+        shutil.copytree(t.path("here/count.dSYM"), t.path("here/two words/count.dSYM"))
+    for a in adapters():
+        got = run(t, a + "debug:program=" + t.path("here/two words/count") + ";break:8;key:F5;debugwait:stopped;debugdump")
+        check(t, a + "stopped at a breakpoint set before it ran", sub(r"; vars: .*", "", sub(r".* ;; stopped", "stopped", got)), "stopped (breakpoint); stack: square@8 main@15")
+
+
 def test_breakpoints_stepping_stopping(t):
     setup(t)
     P = program(t)
@@ -894,7 +906,7 @@ def fake_setup(t):
     dap = fakedap(t)
     t.write("fake/bin/xcrun", '#!/bin/sh\ncase "$1" in --find) echo "%s" ;; lldb-dap) exec "%s" ;; *) exit 1 ;; esac\n' % (dap, dap), 0o755)
     t.write("fake/bin/lldb-dap", '#!/bin/sh\nexec "%s"\n' % dap, 0o755)
-    t.write("fake/bin/gdb", '#!/bin/sh\ncase "$1" in --version) echo "GNU gdb (GDB) 15.1" ;; *) exec "%s" ;; esac\n' % dap, 0o755)
+    t.write("fake/bin/gdb", '#!/bin/sh\ncase "$1" in --version) echo "GNU gdb (GDB) 15.1" ;; *) BLIT_FAKE_DAP_EARLY=1; export BLIT_FAKE_DAP_EARLY; exec "%s" ;; esac\n' % dap, 0o755)
     t.write("fake/prog", 'print("a program")\n')
     return t.path("fake")
 
@@ -1205,7 +1217,7 @@ def linux(t, gdb, lldb_dap, script, file=None):
     dap = fakedap(t)
     t.write("linux/bin/uname", '#!/bin/sh\nif [ "$1" = -s ]; then echo Linux; else echo "Linux box 6.12.1"; fi\n', 0o755)
     if gdb:
-        t.write("linux/bin/gdb", '#!/bin/sh\ncase "$1" in --version) echo "GNU gdb (GDB) %s" ;; *) unset BLIT_FAKE_DAP_RAN; echo "gdb $*" >"%s/ran"; exec "%s" ;; esac\n' % (gdb, L, dap), 0o755)
+        t.write("linux/bin/gdb", '#!/bin/sh\ncase "$1" in --version) echo "GNU gdb (GDB) %s" ;; *) unset BLIT_FAKE_DAP_RAN; echo "gdb $*" >"%s/ran"; BLIT_FAKE_DAP_EARLY=1; export BLIT_FAKE_DAP_EARLY; exec "%s" ;; esac\n' % (gdb, L, dap), 0o755)
     # (lldb-dap the stand-in itself, which says what it was started as.)
     if lldb_dap:
         os.symlink(dap, L + "/bin/lldb-dap")
@@ -1798,7 +1810,7 @@ def test_debuginfod(t):
     if mac() or shutil.which("lldb-dap") or shutil.which("lldb-vscode"):
         t.skip("lldb-dap is the debugger here")
     F = fake_setup(t)
-    t.write("g/bin/gdb", '#!/bin/sh\ncase "$1" in --version) echo "GNU gdb (GDB) 15.1" ;; *) echo "$*" >"%s/ran"; exec "%s" ;; esac\n' % (t.path("g"), fakedap(t)), 0o755)
+    t.write("g/bin/gdb", '#!/bin/sh\ncase "$1" in --version) echo "GNU gdb (GDB) 15.1" ;; *) echo "$*" >"%s/ran"; BLIT_FAKE_DAP_EARLY=1; export BLIT_FAKE_DAP_EARLY; exec "%s" ;; esac\n' % (t.path("g"), fakedap(t)), 0o755)
     path = t.path("g/bin") + os.pathsep + t.env["PATH"]
     said = []
     for urls, init in (("https://debuginfod.example", ""), ("https://debuginfod.example", "blit.opt.debug.debuginfod = false"), ("", "")):

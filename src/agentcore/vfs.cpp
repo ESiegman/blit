@@ -229,6 +229,7 @@ int trash_into(const TrashBin& bin, const std::string& path, const std::string& 
     return why;
 }
 
+#if !defined(_WIN32)  // (its Recycle Bin: src/agent/windows/machine.cpp)
 int trash_freedesktop(const std::string& path, bool plain, std::string* volume, int* volume_why, std::string* into) {
     const char* data = std::getenv("XDG_DATA_HOME");
     const char* home = std::getenv("HOME");
@@ -263,5 +264,6 @@ int trash_take_back(const std::string& into, const std::string& path) {
         ::unlink((into.substr(0, slash - 5) + "info/" + into.substr(slash + 1) + ".trashinfo").c_str());
     return 0;
 }
+#endif
 
 }  // namespace blit

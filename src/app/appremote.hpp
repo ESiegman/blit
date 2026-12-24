@@ -105,8 +105,11 @@ public:
     // terminal; files carried between this machine and another (dropped on
     // the tree, or "Download…").
     void room_check(const std::string& host);
+    std::string machine_in_front(std::string* there) const;  // of the tab in front, or the folder ("": this one); there: the folder on it
+    void wsl_list(const std::string& host, const std::string& there);
     void salloc();
     void job_node();  // the node of a running batch job, chosen and opened as a machine of its own
+    void wsl_open();  // a Linux distribution in a Windows machine's WSL, the same
     bool drop(const std::string& file, float x, float y);  // a file dropped on the tree: false if not onto another machine's folder
     void upload(const std::string& from, const std::string& dir);
     void download();

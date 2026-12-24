@@ -65,7 +65,12 @@ have the details.
 ### Another machine
 
 - Over ssh, `docker exec`, `podman exec` or `kubectl exec`, to Linux on
-  x86-64, ARM64, 32-bit ARM or RISC-V, or to a Mac. Files up to 1 GB.
+  x86-64, ARM64, 32-bit ARM or RISC-V, or to a Mac; over ssh to Windows
+  on x86-64, and through it to its WSL distributions. Files up to 1 GB.
+- On a Windows machine: files, search, git, tasks, builds and a terminal,
+  but no debugger, profiling, serial ports or USB devices (a WSL
+  distribution on it has the debugger:
+  [Windows machines](remote.md#windows-machines)).
 - A language server's own output there is not kept, and programs a script
   starts run here unless it asks for that machine
   ([Working on another machine](remote.md#working-on-another-machine)).

@@ -590,6 +590,7 @@ void AsmFeature::asm_said(Doc& d, const std::string& why) {
 void AsmFeature::asm_run(Doc& d, bool found, std::vector<std::string> argv, std::string dir) {
     AsmTab& t = *d.asmv;
     if (!found) return asm_said(d, "No compiler command for this file.");
+    if (!argv.empty() && msvc_driver(argv[0])) return asm_said(d, "This file is compiled by cl, or in cl's options: blit asks GCC and Clang for the assembly, the preprocessed text and the IR.");
     if (t.ir) return ir_look(d, std::move(argv), std::move(dir));
     std::string host, there;
     const bool far = split_remote(t.path, &host, &there);

@@ -134,7 +134,14 @@ def states(b):
 def say(b, command, wait):
     """A command typed in the terminal in front, and the line of its answer (which has `wait`)."""
     b("text:%s;key:Return;termwait:%s" % (command, wait))
-    return next((l for l in reversed(b.one("termtext").split("|")) if wait in l and command not in l), "")
+    found = []
+
+    def answered():  # (what was typed may have it too, and shows first)
+        found[:] = [l for l in b.one("termtext").split("|") if wait in l and command not in l]
+        return bool(found)
+
+    drive.wait_for(answered)
+    return found[-1] if found else ""
 
 
 def told(t, w, script, env):
@@ -245,7 +252,7 @@ def comes_back(t, w, how, host):
     w.up()
     b("remoteback")
     t.check(how + ": box back: both connected again by themselves", states(b), "box: ready; %s: ready" % host)
-    t.check(how + ": the terminal is the same one", say(b, "echo now:$kept", "now:yes"), "now:yes")
+    t.check(how + ": the terminal is the same one", say(b, "echo now:$kept", "now:"), "now:yes")
 
     # The agent on box gone (box restarted, its container or job's node not).
     w.down()
@@ -254,7 +261,7 @@ def comes_back(t, w, how, host):
     w.up()
     b("remoteback")
     t.check(how + ": the agent on box ended: both back", states(b), "box: ready; %s: ready" % host)
-    t.check(how + ": and that terminal still runs, as its own machine did", say(b, "echo then:$kept", "then:yes"), "then:yes")
+    t.check(how + ": and that terminal still runs, as its own machine did", say(b, "echo then:$kept", "then:"), "then:yes")
 
     # A file saved after all that.
     b("key:ctrl+`;text:`;frame;key:%s;text:more;key:cmd+S;remotewait;frame" % ("cmd+Down" if t.mac else "cmd+End"))

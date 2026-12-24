@@ -61,6 +61,11 @@ int main() {
     check("a pod alone", words(hop_exec("k8s:pod", "", cmd, false)), "kubectl|exec|-i|pod|--|sh|-c|a b");
     check("srun, on one of the job's nodes", words(hop_exec("slurm:48211+n2", "", cmd, false)),
           "srun|--jobid=48211|--overlap|--unbuffered|--nodes=1|--ntasks=1|--cpu-bind=none|--nodelist=n2|sh|-c|a b");
+    check("a WSL distribution", split("wsl://Ubuntu-24.04@box/home/me"), "wsl:Ubuntu-24.04@box /home/me on [box]");
+    check("wsl.exe, run by Windows itself", words(hop_exec_windows("wsl:Ubuntu-24.04@box", "me", cmd)), "wsl.exe|-d|Ubuntu-24.04|-u|me|--exec|sh|-c|a b");
+    check("a distribution with a + in its name", words(hop_exec_windows("wsl:a+b@box", "", cmd)), "wsl.exe|-d|a+b|--exec|sh|-c|a b");
+    check("wsl.exe's words when it fails, not its number", hop_why(*hop_kind("wsl:x@box"), "There is no distribution with the supplied name.\r\nError code: Wsl/Service/WSL_E_DISTRO_NOT_FOUND\r\n"),
+          "There is no distribution with the supplied name.");
     check("condor_ssh_to_job: the command one word, for a shell there", words(hop_exec("condor:12.0@submit", "", cmd, true)),
           "/bin/sh|-c|exec \"${BLIT_CONDOR_SSH:-condor_ssh_to_job}\" \"$@\"|sh|12.0|sh -c 'a b'");
     check("an agent held apart from the connection", words(hop_exec("slurm:7@login", "", {"x"}, true, {"hold", "it's"})),
