@@ -73,26 +73,6 @@ env:
   TAG: ${{ github.event.inputs.tag || github.ref_name }}
 
 jobs:
-  look:
-    runs-on: ubuntu-latest
-    permissions:
-      actions: read
-    steps:
-      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
-        with:
-          name: linux-x86_64
-          path: f
-          run-id: 51532398953
-          github-token: ${{ github.token }}
-      - run: |
-          sudo apt-get update -q >/dev/null; sudo apt-get install -y -q gdb libvulkan1 libfontconfig1 libfreetype6 binutils >/dev/null 2>&1
-          tar xzf f/*linux-x86_64.tar.gz; b=$(ls -d blit-*linux-x86_64)/bin/blit
-          $b --version || echo "rc $?"
-          sudo apt-get install -y -q libsdl3-0 >/dev/null 2>&1 || true
-          l=$(dirname $b)/../lib
-          gdb -batch -ex run -ex bt -ex 'x/6gx $sp' --args $b --version 2>&1 | grep -v "^\[" | head -40
-          readelf -lSdrW $l/libSDL3.so.0 | grep -v "GLOB_DAT\|JUMP_SLO" | head -140
-          mkdir sys; cp /usr/lib/x86_64-linux-gnu/libSDL3.so.0 sys/; LD_LIBRARY_PATH=$PWD/sys $b --version || echo "system SDL: rc $?"
   sdl:
     runs-on: ubuntu-latest
     container: almalinux:9
@@ -105,6 +85,7 @@ jobs:
           git clone -q --depth 1 -b release-3.4.20 https://github.com/libsdl-org/SDL.git
           cmake -S SDL -B b -G Ninja -DCMAKE_BUILD_TYPE=Release -DSDL_SHARED=ON -DSDL_STATIC=OFF -DSDL_TESTS=OFF -DSDL_EXAMPLES=OFF -DSDL_AUDIO=OFF -DSDL_CAMERA=OFF -DSDL_JOYSTICK=OFF -DSDL_HAPTIC=OFF -DSDL_HIDAPI=OFF -DSDL_SENSOR=OFF -DSDL_POWER=OFF >/dev/null
           cmake --build b >/dev/null
+          cmake b -DCMAKE_INSTALL_RPATH='$ORIGIN' -DCMAKE_INSTALL_PREFIX=$PWD/inst >/dev/null; cmake --build b >/dev/null; cmake --install b >/dev/null; mkdir fixed; cp $(readlink -f inst/lib*/libSDL3.so.0) fixed/libSDL3.so.0; readelf -d fixed/libSDL3.so.0 | grep PATH
           curl -sSfL -o ld https://github.com/linuxdeploy/linuxdeploy/releases/download/1-alpha-20250213-2/linuxdeploy-x86_64.AppImage; chmod +x ld; ./ld --appimage-extract >/dev/null
           printf '#include <SDL3/SDL.h>\n#include <stdio.h>\nint main(){printf("SDL %%d\\n", SDL_GetVersion());return 0;}' > t.c
           $CC t.c -ISDL/include -Lb -lSDL3 -o t
@@ -116,5 +97,6 @@ jobs:
           try rpath; $L/patchelf --set-rpath '$ORIGIN' rpath/libSDL3.so.0
           try both; $L/strip both/libSDL3.so.0 || true; $L/patchelf --set-rpath '$ORIGIN' both/libSDL3.so.0
           try newboth; strip newboth/libSDL3.so.0; $L/patchelf --set-rpath '$ORIGIN' newboth/libSDL3.so.0
-          for d in plain newstrip strip rpath both newboth; do echo "$d: $(LD_LIBRARY_PATH=$PWD/$d ./t 2>&1) rc=$?"; done
-          readelf -lSW plain/libSDL3.so.0 | head -90
+          strip fixed/libSDL3.so.0; $L/patchelf --set-rpath '$ORIGIN' fixed/libSDL3.so.0
+          for d in fixed plain newstrip strip rpath both newboth; do echo "$d: $(LD_LIBRARY_PATH=$PWD/$d ./t 2>&1) rc=$?"; done
+          readelf -SW fixed/libSDL3.so.0 | head -12
