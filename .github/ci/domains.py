@@ -91,7 +91,7 @@ DOMAINS = {
     # HTML as they are drawn, numbers compared, a regular expression tried.
     "data": """httpask tcpclient tlsline sql sqltext sqldb sqldb_sqlite sqldb_postgres xmltree chart diagram diagramtab diagramsave pngwrite sysblocks sysblocksdraw queuemodel queuesim queuepage queuemeasure treemapdraw pdfpassage statemachine flowchart sequence gantt pie mindmap classdiagram
         diagramlang diagramsay c4 d2 d2parse plantuml plantumlsequence plantumlgraph plantumlactivity plantumlplan
-        markdown mdparse mathdraw htmldoc matfile datafile arraystore arraytable chunkadvice chunkcodec hdfstore netcdf zarrstore texdata gfxcapture gfxxml gfxframe gfxpicture gfxpage fft audiofile audioview picturestore arraycmp arrayformats regextest regexengines regexpcre2 inspect noteresultdraw remotetable viewtext selpipe pipechain pipereads pipepage aligntext colourvalue symbolnames numbercol numformat valuedecode datagen filterquant filterread filterwrite mdtable matrixedit tableedit numbuf numplot msgtree msgcbor msgpack msgproto protofile ksyexpr ksyfile ksyread appmessages
+        markdown mdparse mathdraw htmldoc matfile datafile arraystore arraytable chunkadvice chunkcodec hdfstore netcdf zarrstore texdata gfxcapture gfxxml gfxframe gfxpicture gfxpage fft audiofile audioview picturestore arraycmp arrayformats regextest regexengines regexpcre2 inspect noteresultdraw remotetable viewtext selpipe pipechain pipereads pipepage aligntext threadcalls colourvalue symbolnames numbercol numformat valuedecode datagen filterquant filterread filterwrite mdtable matrixedit tableedit numbuf numplot msgtree msgcbor msgpack msgproto protofile ksyexpr ksyfile ksyread appmessages
         protowire calcpage calcparts calcsyntax units""",
     # Traces read and indexed: Perfetto's, rocprof's, SystemView's, CSV.
     "traces": "tracecalls traceindex queuetrace rgpfile sqtt tracereaders traceperfetto tracecsv tracerocpd tracensys nsysexport traceotf2 ranklinks traceview traceprofile traceuftrace tracefxt tracecpu tracecpufiles sysview systrace itrace itraceetm itraceinsn itracelist itracemtb itraceriscv itraceunit itracewalk",
@@ -189,13 +189,13 @@ DOMAINS = {
     # definitions, the code made of them, and what an entry expands to.
     # Code checked against rules: MISRA C, CERT C and C++, and rule files of
     # the project's own (semgrep's, ast-grep's), and what it waives.
-    "rules": "misra appmisra rulecheck rulewaive certrules apprulecheck",
+    "rules": "misra appmisra rulecheck rulewaive certrules apprulecheck appcontracts",
     "compilers": "compdefs compdefs_tablegen compdefs_gccmd compdefsask appcompdefs",
     # The Build tab and the runs of tasks (builds.cpp), and C and C++'s,
     # CMake's and the compilers' features.
     "runs": "builds appartifacts appcmake appbazel appspack appcxxtools appcxxmodules appclang appcpp appruns appspeed appdatalayout appcounters",
     "scripts": "luavalues luabuffer luapack scripthooks scriptstore folderopts panelplots luadebug scripttrace appplugin appplugins linecache luamarks scriptdoc appscriptdocs appscriptmarks appscriptdebug",
-    "lsp": "refactorplan headermove signatures signatureedit cacheshare codetokens layoutplan layoutread layoutedit apprefactor appsigsync applsp appsnippet snippet postfix appspell spell appnumber appdoccomment docstub appencoding appexits symbolfilter usekind",
+    "lsp": "refactorplan headermove signatures signatureedit cacheshare contracts contractparts contractread contractcheck contractexpr codetokens layoutplan layoutread layoutedit apprefactor appsigsync applsp appsnippet snippet postfix appspell spell appnumber appdoccomment docstub appencoding appexits symbolfilter usekind",
     # The editor's own tools, beside App's core: the studio frame, Vim's
     # and the find box's sides, the command menu, the folder as text,
     # what blit says of itself, the editorconfig, text transformed.
@@ -217,7 +217,7 @@ LOGIC_USES = {
     "requests": "data binary debug", "notebook": "data build", "matlab": "data", "tests": "git build", "fpga": "data build tests devices git",
     "remote": "devices fpga", "terminal": "traces build devices matlab remote git", "forge": "data", "docs": "", "notes": "data git embedded tests fpga",
     "pages": "data docs notes", "views": "data gpu", "setup": "matlab embedded fpga", "runs": "build devices fpga terminal",
-    "lsp": "binary", "scripts": "data build tests setup lsp debug", "editor": "terminal",
+    "lsp": "data binary", "scripts": "data build tests setup lsp debug", "editor": "terminal",
 }
 FEATURE_USES = {
     "data": "", "ir": "", "traces": "", "build": "", "devices": "", "terminal": "", "python": "", "binary": "",

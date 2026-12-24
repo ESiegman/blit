@@ -225,6 +225,7 @@
 #include "appgitlab.hpp"
 #include "appslurm.hpp"
 #include "appcontainers.hpp"
+#include "appcontracts.hpp"
 #include "appthrowaway.hpp"
 #include "appioc.hpp"
 #include "appitrace.hpp"
@@ -2561,6 +2562,7 @@ struct App::Features {
     PyAsyncFeature pyasync{core, core, core, core};
     MisraFeature misra{core, core, core, core};
     RuleCheckFeature rule_checks{core, core, core, core, core, core, core};
+    ContractsFeature contracts{core, core, core, core, core, core};
     HdlPkgFeature hdl_pkg{core, core, core, core};
     UsbDescFeature usb_desc{core, core, core};
     SecretsFeature secrets{core, core, core, core};
@@ -2851,6 +2853,7 @@ TodosFeature& App::todos() { return features().todos; }
 PyAsyncFeature& App::pyasync() { return features().pyasync; }
 MisraFeature& App::misra() { return features().misra; }
 RuleCheckFeature& App::rule_checks() { return features().rule_checks; }
+ContractsFeature& App::contracts() { return features().contracts; }
 HdlPkgFeature& App::hdl_pkg() { return features().hdl_pkg; }
 UsbDescFeature& App::usb_desc() { return features().usb_desc; }
 SecretsFeature& App::secrets() { return features().secrets; }

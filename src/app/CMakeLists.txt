@@ -213,6 +213,7 @@ add_executable(blit
   appmemmap.cpp
   appmisra.cpp
   apprulecheck.cpp
+  appcontracts.cpp
   appmlapp.cpp
   appmltbx.cpp
   appmutation.cpp
