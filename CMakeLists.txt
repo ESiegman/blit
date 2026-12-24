@@ -1907,6 +1907,8 @@ if(BLIT_DEV)
     blit_drive_test(owncrash)
     # The performance HUD: its command, option and leader key, its figures and box; the last commands in a crash report.
     blit_drive_test(perfhud)
+    # A soak test, its short run: round after round of a day's work, and nothing it uses grows; a leak planted is found (soaking.py; the nightly has the long run).
+    blit_drive_test(soak)
     # Every suite sees the dark appearance, whatever the machine is set to
     # (GitHub's machines are light), and the cell macOS's own font has at
     # 13 pt (16 x 31 pixels at twice the density), whatever fonts the

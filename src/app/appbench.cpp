@@ -56,6 +56,7 @@
 #include "appgit.hpp"
 #include "appremote.hpp"
 #include "appshare.hpp"
+#include "appsoak.hpp"
 #include "appinstance.hpp"
 #include "appdiag.hpp"
 #include "appcolour.hpp"
@@ -1944,6 +1945,10 @@ void App::run_script_items(std::string_view& rest, bool inside) {
             size_t docs = 0;
             for (const std::unique_ptr<Pane>& p : panes_) docs += p->docs.size();
             std::fprintf(stderr, "memory: own %.1f MB, resident %.1f MB, peak %.1f MB, %zu tabs\n", static_cast<double>(own_memory_bytes()) / (1 << 20), static_cast<double>(resident_bytes()) / (1 << 20), static_cast<double>(peak_resident_bytes()) / (1 << 20), docs);
+        } else if (verb == "usage") {  // usage[:FRAMES], the memory, open files, threads and a frame's CPU time (the median of FRAMES, 15) now, for a soak test (tests/drive/soaking.py)
+            std::fprintf(stderr, "%s\n", soak_usage([this] { frame(); }, arg.empty() ? 15 : std::atoi(arg.c_str())).c_str());
+        } else if (verb == "plant") {  // plant:heap|files|threads|frames N, a leak of that many more (appsoak.hpp), for a soak test to find
+            if (!soak_plant(arg)) std::fprintf(stderr, "plant: not %s\n", arg.c_str());
         } else if (verb == "perfdump") {  // the performance HUD: on or not, its box, its lines; the last commands kept, oldest first
             std::fprintf(stderr, "%s", perf_dump().c_str());
         } else if (verb == "toastdump") {  // the messages on show, a button's word in brackets

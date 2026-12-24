@@ -7904,6 +7904,7 @@ void Vim::marks_for(u64 buffer, const std::string& path, const std::function<u64
 }
 
 void Vim::marks_away(u64 buffer, const MarkWhere& where) {
+    shelved_.erase(buffer);  // (its jumps and changes: a document opened again is another buffer)
     for (auto it = marks_.begin(); it != marks_.end();) {
         if (it->first / 256 != buffer) {
             ++it;

@@ -7,7 +7,7 @@ On this page:
 - [blit's own state](#blits-own-state): [The performance HUD](#the-performance-hud)
 - [Layout](#layout)
 - [Shaders and GPU backends](#shaders-and-gpu-backends): [Characters and emoji](#characters-and-emoji)
-- [Testing](#testing): [Tests run as an account of their own](#tests-run-as-an-account-of-their-own) · [Building and testing on any Linux](#building-and-testing-on-any-linux)
+- [Testing](#testing): [Soak tests](#soak-tests) · [Tests run as an account of their own](#tests-run-as-an-account-of-their-own) · [Building and testing on any Linux](#building-and-testing-on-any-linux)
 - [CI and releases](#ci-and-releases): [Vendored code](#vendored-code) · [Caching](#caching) · [Own runners](#own-runners) · [Signing a release](#signing-a-release) · [Mac signing](#mac-signing)
 
 ## blit's own state
@@ -645,6 +645,7 @@ python3 tests/drive/run.py markdown build-debug/blit  # the Markdown preview: te
 python3 tests/drive/run.py alldocs build-debug/blit  # "Search the documentation…": every source's answers in one list, one left out, each opened, on another machine
 python3 tests/drive/run.py notes build-debug/blit  # "Find in notes…": rows as they are typed, one opened at its line, a note saved here or written by another program found; the Notes window opened from each place, its session, what it leaves out, notes made, linked and captured
 python3 tests/drive/run.py notebook build-debug/blit  # a notebook's view: each kind of output, from the command line, following the cursor, clicks, Cmd+Shift+V, broken notebooks; cells run in its kernel: outputs shown and saved, errors, an interrupt, a restart, run all, on another machine (a slow one too), IPython where python3 has it, a long output taken in as it comes, NaN, the terminal's width, the status bar, the picture cache pruned, no process left
+python3 tests/drive/run.py soak build-debug/blit  # a day's work over and over: its memory, open files, threads and frame times do not grow, and a leak planted is found
 python3 tests/drive/run.py unicode build-debug/blit  # characters made of several code points: the cursor over them, their widths, accents drawn over their letter
 python3 tests/drive/run.py images build-debug/blit  # pictures and PDFs (tests/images): the tabs, their pixels, zoom, pages, too large, broken, changed, over ssh, in the preview
 ```
@@ -740,6 +741,45 @@ optimization, as every CI job does: an unoptimized build is slow enough
 for the suites' timed checks to fail. Without the grammars (no network,
 or GitHub down), the cases that need a language's syntax tree skip and
 say "no c grammar"; the rest run.
+
+### Soak tests
+
+A soak test uses one blit for a long time and fails if anything it holds
+grows steadily. `tests/drive/soaking.py` does the same round of work over
+and over: files edited, undone and saved, with a language server told of
+each change; text and names searched for; a project built, every third time
+with an error; a terminal opened and closed; a dozen tabs and a split opened
+and closed. Each round checks that the work was done and ends with one file
+open, and there it samples:
+
+- the memory allocated and not freed (the allocator's own count, which shows
+  a leak of a few KB long before the resident memory moves);
+- blit's own memory (resident, without files' pages mapped);
+- open files and threads;
+- the CPU time the main thread takes to draw a frame.
+
+The first quarter of a run is left out, as caches fill in it. Growth after
+that fails the run when it is steady: a single step up, or a cache that
+fills and stops, is not told as a leak.
+
+ctest's `soak` is the short run (40 rounds), and another with a slow leak of
+each kind planted, to see each found. The longer a run, the slower the leak
+it finds: what blit keeps up to a limit fills in the first few hundred
+rounds, so growth under 4 MB of allocated memory is never told. The nightly workflow has the long one, whose
+every round is kept with it (`soak.csv`). It runs on GitHub's Linux
+machines; setting the repository variable `SOAK_ON` to `arch` moves it to
+the Arch box's runner, which then tests no pull request for those hours
+(they go to GitHub's). By hand:
+
+```bash
+tests/isolated.py run python3 tests/drive/soaking.py build-debug/blit --hours 5 --out ../soak  # on your own machine, as the runner's account
+python3 tests/drive/soaking.py build-debug/blit --minutes 5 --only edit,search  # part of the work, to find where a leak is (also build, terminal, tabs)
+python3 tests/drive/soaking.py --judge soak.csv                                  # a run kept before, judged again
+```
+
+`--out` names a folder outside the sources. `--plant "heap 4096"` plants a
+leak of that many bytes a round (also `files`, `threads`, and `frames` in
+microseconds).
 
 ### Tests run as an account of their own
 
@@ -852,7 +892,8 @@ The workflows in `.github/workflows/` run on GitHub Actions:
   every build's ctest replays those too: `fuzzreplay-NAME`), the
   release's own Linux build (Release with LTO, in AlmaLinux 9) and packages,
   for x86-64 and ARM64, started on the systems it names, an LTO build driven through the pixel suites, a speed
-  comparison with the night before, and on Sundays a coverage report.
+  comparison with the night before, a [soak test](#soak-tests) of four and
+  a half hours, and on Sundays a coverage report.
   Nothing here gates a merge, but a red night opens an issue (labelled
   `nightly`) or adds to the open one.
 - **pass rates** (each morning): every test's pass rate over main's last 30
