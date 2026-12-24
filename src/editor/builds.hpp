@@ -148,6 +148,7 @@ public:
         virtual void test_output(const std::string& task, const std::string& key, const std::vector<BuildScan::TestResult>& results) = 0;
         virtual bool ran_there(const std::string& dir) = 0;  // (on another machine: what it wrote looked for there, and git with it)
         virtual void git_look() = 0;
+        virtual bool file_open(const std::string&) { return false; }  // (a file open in a tab: what changes it may be its owner's saves)
         // The batch jobs submitted from this blit (appslurm.cpp), a row each
         // in a Jobs section under the tasks: its id, its state, its name.
         using Job = BuildJobRow;
@@ -194,12 +195,26 @@ public:
     u64 build_run_on(const std::string& row, const std::string& dir, const BuildTask& task);
     void build_note(const std::string& row, const std::string& words);
     void build_run(int index, const std::string& chosen = {});
-    void build_run_now(const BuildTask& t, const std::string& key, const std::string& cmd, bool on_board);
+    void build_run_now(const BuildTask& t, const std::string& key, const std::string& cmd, bool on_board, bool at_root = false);  // (at_root: from the folder itself, the command goes to the task's own)
     void build_default();  // the folder's build (its default Build task), whatever the Run button runs
     bool build_run_named(const std::string& name, bool choose = false);  // (choose: made the Run button's too, as Space then Enter)
     bool run_with_args(const std::string& args);
     std::string run_command(u64 doc) const;  // the command a run's tab ran ("": none known)  // the Run button's run configuration run once with these arguments in place of its own (false: none chosen)
     void build_stop();
+    // A task that is still running, chosen (the only one: at once), stopped;
+    // and the run of a tab ended, asked first when it has run a while.
+    void build_stop_pick();
+    void build_stop_run(u64 doc);
+    // A task chosen, and the files it is run again for as they change
+    // (taskwatch.hpp); one no longer run so.
+    void build_watch_pick();
+    void build_watch_end_pick();
+    bool build_watch(const std::string& key, const std::string& globs);  // (false: no such task, or no glob)
+    // The folder's build, or a task chosen, run in a clean environment: in a
+    // copy of the folder without what it ignores, with none of what only the
+    // shell's own files set (cleanenv.hpp).
+    void build_clean();
+    void build_clean_pick();
     bool build_stop_named(const std::string& name);  // the run under way, if it is that task's: stopped, without asking
     bool build_left(u64 doc) const;
     void build_ended(u64 doc, int status, const std::string& missing);
@@ -256,6 +271,7 @@ public:
 
     // (The tests.)
     std::string build_dump(const std::string& what = {});
+    bool build_watch_ran(u32 times) const;  // (the tests: rerunwait)
     std::string build_progress_dump(int window_w);
     std::string build_wait_left() const;
     bool build_busy() const;
@@ -266,6 +282,25 @@ private:
     Host& host_;
     BuildCounts& c_;
     std::shared_ptr<State> s_;  // (its workers hold it weakly)
+
+    int default_task();  // (build_default's: -1, none)
+    void build_first_now(const std::string& what, std::function<void()> go, const BuildTask* config, std::function<void(const std::string& why)> no);
+    std::string clean_task(const BuildTask& t);
+    void run_clean(int index, const std::string& chosen);
+    // What is asked before a task runs (one of its choices, its parameters):
+    // `go` given the command. False: nothing to ask.
+    bool ask_first(const BuildTask& t, std::function<void(const std::string& cmd)> go);
+    std::string task_command(const BuildTask& t);  // (CMake's build type and target in it)
+    bool may_run(const BuildTask& t, const std::string& chosen = {});  // (what it needs is there, its folder trusted, hardware armed: else said)
+    // The services a task needs started and waited for, then `go` with the
+    // line that runs the rest of what it needs, to stand before its command.
+    using PlanFn = std::function<void(const std::string& first)>;
+    bool needs_first(const BuildTask& t, const std::string& what, const std::string& clean, PlanFn go, std::function<void(const std::string&)> no = {});
+    void chain_step();
+    void chain_off(const std::string& why, int level = 0);
+    void service_look();
+    void watch_look();
+    void clean_ended(u64 doc, int status);
 };
 
 }  // namespace blit

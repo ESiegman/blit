@@ -83,7 +83,7 @@ DOMAINS = {
     # as cells, the rasterizer, the file tree, the folders watched and
     # trusted, the programs driven, what scripts add to the window.
     "ui": """doc githunk frame look render uipaint textbox tabbar keymods a11y atspi folds wrap textscan tree
-        notify wake trust hwgate loginpath engine watch pathmap shell raster scriptitems editorconfig perfhud
+        notify wake trust hwgate loginpath engine watch pathwatch pathmap shell raster scriptitems editorconfig perfhud
         seqtrace timebus refslot diagrampage flowpage keyshow splittree layouthistory""",
     "iface": " ".join(IFACE),
     # Data read and drawn: SQLite, XML, .mat, .npy and pictures read as data,
@@ -98,7 +98,7 @@ DOMAINS = {
     # The build: what the folder builds and runs (run.json, tasks.json,
     # other tools' files, the SDKs, a project's environment), the simulator
     # a task runs.
-    "build": "jsproject compiledb build cargo buildkeep buildlist buildsdk buildzephyr sdkfind zephyrproj boardfind cmakeproj ninjalog ninjaprogress vscode projenv simrun tclread",
+    "build": "jsproject compiledb build taskfiles taskplan taskwatch servicewait cleanenv cargo buildkeep buildlist buildsdk buildzephyr sdkfind zephyrproj boardfind cmakeproj ninjalog ninjaprogress vscode projenv simrun tclread",
     # The board as blit reaches it: its probes, flash tools, serial ports,
     # RTT, SVD and core registers, CMSIS packs, the agent's pumps and
     # loopback sockets.
@@ -183,7 +183,7 @@ DOMAINS = {
     # The Build tab and the runs of tasks (builds.cpp), and C and C++'s,
     # CMake's and the compilers' features.
     "runs": "builds appcmake appcxxtools appcxxmodules appclang appcpp appruns",
-    "scripts": "luavalues luabuffer luapack scripthooks scriptstore folderopts httpask pathwatch tcpclient appplugin appplugins",
+    "scripts": "luavalues luabuffer luapack scripthooks scriptstore folderopts httpask tcpclient appplugin appplugins",
     "lsp": "refactorplan headermove signatures signatureedit apprefactor appsigsync applsp appsnippet snippet postfix appspell spell appnumber appdoccomment docstub appencoding appexits symbolfilter usekind",
     # The editor's own tools, beside App's core: the studio frame, Vim's
     # and the find box's sides, the command menu, the folder as text,

@@ -207,6 +207,8 @@ blit.map("n", "<leader>t", function() blit.build.run("Test") end)
 `files` is the folder's entries (`{name =, type = "file" | "dir"}`). A
 task's `cwd` (relative to the folder) is where it runs, and its
 `problems` which of init.lua's patterns (below) its output is read with.
+Its `needs`, `service`, `ready` and `watch` are those of
+[`.blit/tasks.json`](build-and-test.md#tasks-that-need-others-and-services).
 
 ## The project's ROCm and GPUs
 

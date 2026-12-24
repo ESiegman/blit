@@ -9,10 +9,12 @@
 // the build asks of the rest of blit is Builds::Host (builds.hpp).
 #include "builds.hpp"
 #include "cargo.hpp"
+#include "cleanenv.hpp"
 #include "hwtools.hpp"
 
 #include <SDL3/SDL.h>
 #include <sys/stat.h>
+#include <unistd.h>
 
 #include <algorithm>
 #include <cctype>
@@ -45,17 +47,23 @@
 #include "grid.hpp"
 #include "keymods.hpp"
 #include "look.hpp"
+#include "match.hpp"
 #include "missing.hpp"
 #include "notify.hpp"
 #include "remote.hpp"
 #include "render.hpp"
 #include "serial.hpp"
 #include "serialtab.hpp"
+#include "servicewait.hpp"
 #include "simrun.hpp"
+#include "taskplan.hpp"
+#include "taskwatch.hpp"
 #include "termtabs.hpp"
 #include "textbox.hpp"
 #include "utf8.hpp"
 #include "wake.hpp"
+
+extern char** environ;  // (macOS declares it nowhere)
 
 namespace blit {
 
@@ -310,11 +318,26 @@ struct Builds::State {
         u32 hidden = 0;       // its problems the project's rules hid (appfpgamsg.cpp)
         u32 tests_failed = 0;  // its output's tests that failed (CTest's, a framework's), and the first of them
         std::string first_failed;
+        // A service's (BuildTask::service): waited for until it answers (then
+        // no more: `wait` let go of), as `ready_text` says.
+        bool service = false, ready = false;
+        std::shared_ptr<ServiceWait> wait;
+        std::shared_ptr<Regex> prints;
+        std::string ready_text, trouble;  // (trouble: why it cannot be asked)
+        // One in a clean environment (cleanenv.hpp): the copy it ran in, and
+        // what the shell had that it had not.
+        std::string clean_copy, clean_cwd;
+        std::vector<std::string> clean_left;
     };
     std::vector<Run> runs;
     Run* run_of(u64 id) {
         for (Run& r : runs)
             if (r.doc == id && id) return &r;
+        return nullptr;
+    }
+    const Run* running_of(const std::string& key) const {  // (a task's run that is going)
+        for (const Run& r : runs)
+            if (r.running && r.key == key) return &r;
         return nullptr;
     }
     const Run* run_of(u64 id) const { return const_cast<State*>(this)->run_of(id); }
@@ -459,6 +482,7 @@ struct Builds::State {
     };
     std::optional<Choices> choices;  // (mu)
     bool choosing = false;
+    std::function<void(const std::string& cmd)> choose_go;  // (what the one chosen is for)
     bool listing = false;
     bool said_no_notifier = false;  // (that the system could not be told how a run went: said once)
     // The Build tab: a row for each system and for each task, and the one chosen.
@@ -487,6 +511,42 @@ struct Builds::State {
         int status = 0;
     };
     std::optional<First> first;
+    // A task that waits for the services it needs, started one after another
+    // (taskplan.hpp): `go` once the last answers.
+    struct Chain {
+        struct Step {
+            BuildTask task;
+            std::string cmd;  // (the tasks it needs first in it)
+            bool at_root = false;
+        };
+        std::string what, key;  // what waits: its name, and its row
+        std::vector<Step> steps;
+        size_t at = 0;
+        u64 doc = 0;    // the service of the step under way: its tab
+        u64 since = 0;  // when it was begun to be waited for
+        std::function<void()> go;
+        std::function<void(const std::string&)> no;
+    };
+    std::optional<Chain> chain;
+    // The tasks run again as files change, and what each was last asked to watch.
+    struct Watched {
+        std::string root, key, name, globs, chosen;  // (chosen: the command, of one that asks)
+        std::unique_ptr<TaskWatch> watch;
+        bool due = false;   // files changed, and it has not been run for them yet
+        u32 own = 0;        // the times in a row that its own run changed them
+        u32 times = 0;      // (the tests: how often it was run again)
+    };
+    std::vector<Watched> watched;
+    std::unordered_map<std::string, std::string> watch_last;
+    const Watched* watch_of(const std::string& key) const {
+        for (const Watched& w : watched)
+            if (w.key == key && w.root == root) return &w;
+        return nullptr;
+    }
+    // A run being started: opening its tab looks at the folder again, which
+    // must not go on to what waits for a service, or for a changed file, in the midst of it.
+    int opening = 0;
+    u32 cleans = 0;  // (each clean run's copy its own name)
     void first_off(const char* why) {  // (what waited for it is not to run)
         const std::optional<First> f = std::exchange(first, std::nullopt);
         if (f && f->no) f->no(why);
@@ -721,6 +781,10 @@ void Builds::build_follow() {
 void Builds::build_sync() {
     State& u = *s_;
     build_first_take();  // (a build that something waited for has ended)
+    if (!u.opening) {
+        service_look();
+        watch_look();
+    }
     std::optional<State::Found> f;
     std::optional<State::Listed> l;
     std::optional<State::Read> r;
@@ -756,6 +820,7 @@ void Builds::build_sync() {
     if (pick) {
         host_.unnotify_starting("Listing what ");
         u.choosing = false;
+        const auto go = std::exchange(u.choose_go, {});
         if (pick->root != u.root) {  // (the folder left since)
         } else if (!pick->why.empty()) {
             build_note(pick->key, pick->why);
@@ -764,10 +829,8 @@ void Builds::build_sync() {
             const auto it = std::ranges::find_if(u.tasks, [&](const BuildTask& t) { return task_key(t) == pick->key; });
             if (it != u.tasks.end()) {
                 std::vector<std::string> names = pick->list;
-                host_.choose_item(it->name, std::move(names), [this, pick = *pick](int i) {
-                    if (i < 0 || static_cast<size_t>(i) >= pick.list.size()) return;
-                    for (size_t k = 0; k < s_->tasks.size(); ++k)
-                        if (task_key(s_->tasks[k]) == pick.key) return build_run(static_cast<int>(k), with_choice(s_->tasks[k].cmd, pick.list[static_cast<size_t>(i)]));
+                host_.choose_item(it->name, std::move(names), [go, cmd = it->cmd, list = pick->list](int i) {
+                    if (i >= 0 && static_cast<size_t>(i) < list.size()) go(with_choice(cmd, list[static_cast<size_t>(i)]));
                 });
             }
         }
@@ -921,7 +984,35 @@ void Builds::run_config_take() {
 
 // ---------------------------------------------------------------- a build first
 
+// Something that waits for the build. (What a run configuration needs
+// besides its build comes first: its services started and answering, its
+// tasks run, then its build as if it needed nothing else.)
 void Builds::build_first(const std::string& what, std::function<void()> go, const BuildTask* config, std::function<void(const std::string&)> no) {
+    State& u = *s_;
+    const std::string root = host_.root();
+    if ((!u.looked || u.root != root) && !is_remote(root) && !(u.looking && is_remote(u.looking_at))) build_settle();
+    const BuildTask* const c = config ? config : run_config();
+    if (!u.looked || u.root != root || !c || c->needs.empty()) return build_first_now(what, std::move(go), config, std::move(no));
+    BuildTask bare = *c, only = *c;
+    bare.needs.clear();
+    only.before.clear();
+    needs_first(only, what, {}, [this, bare, what, go = std::move(go), no](const std::string& first) {
+        if (first.empty()) return build_first_now(what, go, &bare, no);
+        BuildTask t;  // (the tasks it needs: a run of their own, that has to go well)
+        t.system = "Tasks";
+        t.name = "What " + bare.name + " needs";
+        t.cmd = first + "true";
+        const u64 doc = build_command(s_->root, with_vars(t.cmd, host_.vars()), t.name, {}, &t);
+        if (!doc) {
+            host_.notify("Cannot run what " + bare.name + " needs before " + what);
+            if (no) no("Cannot run what " + bare.name + " needs before " + what);
+            return;
+        }
+        s_->first = State::First{what, t.name, [this, bare, what, go, no] { build_first_now(what, go, &bare, no); }, no, doc, false, 0};
+    }, no);
+}
+
+void Builds::build_first_now(const std::string& what, std::function<void()> go, const BuildTask* config, std::function<void(const std::string&)> no) {
     State& u = *s_;
     const std::string root = host_.root();
     // (The folder's tasks, looked at now if it is here and has not been yet:
@@ -985,6 +1076,20 @@ void Builds::build_first(const std::string& what, std::function<void()> go, cons
                 host_.notify("Built as Debug, with its debug information, for the debugger: the project names no build type (the Build tab's Build type row chooses one)");
             }
         }
+    // (What the build itself needs: run in its shell, or started and waited for.)
+    if (!task_needs(b).empty()) {
+        needs_first(b, what, {}, [this, b, what, go, no](const std::string& first) {
+            const u64 at = build_command(first.empty() && !b.cwd.empty() ? s_->root + "/" + b.cwd : s_->root, with_setup(b, with_vars(first + task_command(b), host_.vars())), b.name, b.problems, &b);
+            if (!at) {
+                host_.notify("Cannot run " + b.name + " before " + what);
+                if (no) no("Cannot run " + b.name + " before " + what);
+                return;
+            }
+            s_->last_key = task_key(b);
+            s_->first = State::First{what, b.name, go, no, at, false, 0};
+        }, no);
+        return;
+    }
     const std::string cmd = b.system == "CMake" ? cmake_asked(b.cwd.empty() ? u.root : std::string(), with_cmake(b.cmd, type, u.cmake_target, with_gpu_archs(u.root, u.cmake_options))) : b.cmd;
     const u64 doc = build_command(b.cwd.empty() ? u.root : u.root + "/" + b.cwd, with_setup(b, with_vars(cmd, host_.vars())), b.name, b.problems, &b);
     if (!doc) return not_begun("Cannot run " + b.name + " before " + what);
@@ -995,7 +1100,7 @@ void Builds::build_first(const std::string& what, std::function<void()> go, cons
 
 bool Builds::build_first_busy() const {
     const State* u = s_.get();
-    return u && u->first && (u->first->ended || (u->running && u->doc == u->first->doc));
+    return u && (u->chain || (u->first && (u->first->ended || (u->running && u->doc == u->first->doc))));
 }
 
 // What waited for a build that has ended: run if it went well.
@@ -1167,7 +1272,10 @@ u64 Builds::build_command(const std::string& dir, const std::string& cmd, const 
     if (prev && task && !prev->running && prev->key == task_key(*task) && prev->status >= 0)
         for (const BuildProblem& q : u.problems)
             if (!q.path.empty() && q.severity != 1 && std::ranges::any_of(prev->files, [&](const auto& f) { return f.second == q.group; })) carry.push_back(q);
+    ++u.opening;
     const u64 doc = host_.open_run(near, old, dir, cmd, title, problems, task);
+    --u.opening;
+    if (u.chain || !u.watched.empty()) wake();
     u.carry = std::move(carry);
     u.carry_doc = doc;
     if (doc) {
@@ -1180,6 +1288,15 @@ u64 Builds::build_command(const std::string& dir, const std::string& cmd, const 
         r.dir = dir;
         // (A task that runs a simulator is a simulation, said or not: simrun.hpp.)
         if (task) r.key = task_key(*task), r.kind = task->kind.empty() && !sim_tool(cmd).empty() ? "simulation" : task->kind, r.cmd = cmd;
+        if (task && task->service) {
+            r.service = true;
+            r.ready = !task->ready.any();
+            r.ready_text = ready_words(task->ready);
+            if (!r.ready) {
+                if (!task->ready.output.empty()) r.prints = std::make_shared<Regex>(task->ready.output);
+                r.wait = std::make_shared<ServiceWait>(task->ready, u.root, project_env(u.root, 0).vars, wake);
+            }
+        }
         const std::string kind = r.kind;
         const i64 started_at = r.started_at;
         const std::string key = r.key;
@@ -1288,7 +1405,7 @@ const BuildTask* Builds::board_config_on(const SerialPortId& port) {
 // The folder's build: its default Build task (a preset's "Build (debug)"
 // too), not the run configuration the Run button may have chosen, so that
 // "Build the project" only ever builds.
-void Builds::build_default() {
+int Builds::default_task() {
     State& u = *s_;
     if (!u.looked && !is_remote(host_.root())) build_settle();
     auto building = [](const BuildTask& b) {
@@ -1304,6 +1421,11 @@ void Builds::build_default() {
         for (size_t i = 0; i < u.tasks.size() && at < 0; ++i)
             if (!u.tasks[i].config && task_key(u.tasks[i]) == u.current) at = static_cast<int>(i);
     }
+    return at;
+}
+
+void Builds::build_default() {
+    const int at = default_task();
     if (at < 0) {
         host_.notify("Nothing here builds: the Build tab lists what this folder has", 1);
         if (!host_.panel_px()) host_.panel_toggle();
@@ -1360,12 +1482,46 @@ void Builds::build_run(int index, const std::string& chosen) {
             return host_.notify(t.program.substr(t.program.rfind('/') + 1) + " is a program for " + m + ", which " + machine_name({}) +
                                     " cannot run: Flash the board flashes it, and F5 debugs it with its board's debugger", 1);
         }
-    // (One whose choices a command lists: asked for off this thread, then as below.)
-    if (!t.choices_from.empty() && chosen.empty()) {
-        if (u.choosing) return;
+    if (chosen.empty()) {
+        const bool asks = ask_first(t, [this, key](const std::string& cmd) {
+            const std::vector<BuildTask>& tasks = s_->tasks;
+            for (size_t k = 0; k < tasks.size(); ++k)
+                if (task_key(tasks[k]) == key) return build_run(static_cast<int>(k), cmd);
+        });
+        if (asks) return;
+    }
+    // (A task that runs a flasher or a build's flash step, run by a script:
+    // only while hardware is armed for scripts.)
+    if (!may_run(t, chosen)) return;
+    const std::string cmd = chosen.empty() ? task_command(t) : chosen;
+    chain_off({});  // (a task that waited for a service: this one is run in its place)
+    // What it needs first, then, if that went well, the task: in one shell,
+    // but for the services, started before.
+    const auto run = [this, t, key, cmd](const std::string& first) {
+        const std::string all = first + cmd;
+        const bool at_root = !first.empty();
+        // (A finder's task that writes or reads the board through a tool of its
+        // own, PlatformIO's upload: a serial tab on its port, a debug session on
+        // its probe let go of it first, and have it back once it has ended, as
+        // for blit's own flash.)
+        if (t.board.set && !t.config && t.action.empty()) return host_.board_borrow(t, [this, t, key, all, at_root] { build_run_now(t, key, all, true, at_root); });
+        build_run_now(t, key, all, false, at_root);
+    };
+    if (task_needs(t).empty()) return run({});
+    needs_first(t, t.name, {}, run);
+}
+
+// What is asked before a task is run, its command then given to `go`: which
+// of its choices, its parameters, the call of a MATLAB function.
+bool Builds::ask_first(const BuildTask& t, std::function<void(const std::string& cmd)> go) {
+    // (Choices a command lists: listed off this thread, then asked for by poll.)
+    if (!t.choices_from.empty()) {
+        State& u = *s_;
+        if (u.choosing) return true;
         u.choosing = true;
+        u.choose_go = std::move(go);
         host_.notify("Listing what " + t.name + " can be given\xE2\x80\xA6");
-        std::thread([wp = std::weak_ptr<State>(s_), root = u.root, key, name = t.name, sh = with_setup(t, t.choices_from)] {
+        std::thread([wp = std::weak_ptr<State>(s_), root = u.root, key = task_key(t), name = t.name, sh = with_setup(t, t.choices_from)] {
             State::Choices c{root, key, {}, {}};
             std::string out;
             constexpr int kListMs = 60'000;
@@ -1385,30 +1541,37 @@ void Builds::build_run(int index, const std::string& chosen) {
             }
             wake();
         }).detach();
-        return;
+        return true;
     }
-    // (One that asks which first: the command of the one chosen.)
-    if (!t.choices.empty() && chosen.empty()) {
+    if (!t.choices.empty()) {
         std::vector<std::string> names;
         for (const auto& [name, cmd] : t.choices) names.push_back(name);
-        return host_.choose_item(t.name, std::move(names), [this, key, choices = t.choices](int i) {
-            if (i < 0 || static_cast<size_t>(i) >= choices.size()) return;
-            const std::vector<BuildTask>& tasks = s_->tasks;
-            for (size_t k = 0; k < tasks.size(); ++k)
-                if (task_key(tasks[k]) == key) return build_run(static_cast<int>(k), choices[static_cast<size_t>(i)].second);
+        host_.choose_item(t.name, std::move(names), [this, go, t](int i) {
+            if (i < 0 || static_cast<size_t>(i) >= t.choices.size()) return;
+            BuildTask one = t;  // (and then what it takes, if it takes something)
+            one.cmd = t.choices[static_cast<size_t>(i)].second;
+            one.choices.clear();
+            if (!ask_first(one, go)) go(one.cmd);
         });
+        return true;
     }
-    // (A task that runs a flasher or a build's flash step, run by a script:
-    // only while hardware is armed for scripts.)
-    {
-        std::string tool = hardware_tool_in_shell(chosen.empty() ? t.cmd : chosen);
-        if (tool.empty() && !t.program.empty()) tool = hardware_tool({t.program});
-        if (!tool.empty() && !host_.hardware_armed("run " + tool + " (the task " + t.name + ")")) return;
+    // (A just recipe that takes parameters: what follows its name, as a shell splits it.)
+    if (!t.asks.empty()) {
+        static std::map<std::string, std::string> typed_last;  // (by the task's folder and key)
+        const std::string id = s_->root + "\n" + task_key(t);
+        const auto was = typed_last.find(id);
+        host_.ask_text(t.name + " takes " + t.asks, was != typed_last.end() ? was->second : std::string(), [go, id, cmd = t.cmd](const std::string& typed) {
+            const std::string args = trimmed(typed);
+            if (args.empty()) return;
+            typed_last[id] = args;
+            go(cmd + " " + args);
+        });
+        return true;
     }
     // (MATLAB's "Run the file" on a function that takes inputs: the call to
     // run asked for, as MATLAB's own editor asks, from the last one typed,
     // else its name and its inputs' names. Run with none, it only fails.)
-    if (chosen.empty() && t.system == "MATLAB" && t.name == "Run the file" && t.cmd.find("${fileBasenameNoExtension}") != std::string::npos) {
+    if (t.system == "MATLAB" && t.name == "Run the file" && t.cmd.find("${fileBasenameNoExtension}") != std::string::npos) {
         const std::string file = host_.vars().file;
         std::string text, name, inputs;
         if (file.ends_with(".m") && !is_remote(file) && fs_read(file, &text, 65536)) {
@@ -1433,47 +1596,443 @@ void Builds::build_run(int index, const std::string& chosen) {
         if (!name.empty() && !inputs.empty() && inputs != "~") {
             static std::map<std::string, std::string> said;  // (the call last typed for each file)
             const auto was = said.find(file);
-            return host_.ask_text(name + " takes " + inputs + ": the call to run", was != said.end() ? was->second : name + "(" + inputs + ")",
-                                  [this, key, file, base = t.cmd](const std::string& typed) {
+            host_.ask_text(name + " takes " + inputs + ": the call to run", was != said.end() ? was->second : name + "(" + inputs + ")",
+                                  [go, file, base = t.cmd](const std::string& typed) {
                                       const std::string call = trimmed(typed);
                                       if (call.empty()) return;
                                       said[file] = call;
                                       const std::string in_quotes = sh_quote_inside(call);  // (in the command's '...')
                                       std::string c = base;
                                       c.replace(c.find("${fileBasenameNoExtension}"), 26, in_quotes);
-                                      const std::vector<BuildTask>& tasks = s_->tasks;
-                                      for (size_t k = 0; k < tasks.size(); ++k)
-                                          if (task_key(tasks[k]) == key) return build_run(static_cast<int>(k), c);
+                                      go(c);
                                   });
+            return true;
         }
     }
-    std::string cmd = !chosen.empty() ? chosen : t.system == "CMake" ? (t.config ? with_cmake(t.cmd, u.cmake_type, u.cmake_target, with_gpu_archs(u.root, u.cmake_options)) : cmake_asked(t.cwd.empty() ? u.root : std::string(), with_cmake(t.cmd, u.cmake_type, u.cmake_target, with_gpu_archs(u.root, u.cmake_options)))) : t.cmd;
-    if (!t.before.empty()) {  // a run configuration's build first: then, if it went well, the program
-        const auto it = std::ranges::find_if(u.tasks, [&](const BuildTask& b) { return !b.config && (b.name == t.before || b.system + ": " + b.name == t.before); });
-        if (it == u.tasks.end()) return host_.notify("No task called " + t.before + " to run before " + t.name);
-        std::string host, there;  // (on another machine the command runs there: its folders without ssh://host)
-        const std::string root = split_remote(u.root, &host, &there) ? there : u.root;
-        const std::string first = it->cwd.empty() ? root : root + "/" + it->cwd, then = t.cwd.empty() ? root : root + "/" + t.cwd;
-        const std::string build = it->system == "CMake" ? cmake_asked(it->cwd.empty() ? u.root : std::string(), with_cmake(it->cmd, u.cmake_type, u.cmake_target)) : it->cmd;
-        cmd = "cd " + sh_word(first) + " && " + with_setup(*it, build) + " && cd " + sh_word(then) + " && " + t.cmd;
+    return false;
+}
+
+// CMake's build type, target and options as the Build tab has them, in its tasks' commands.
+std::string Builds::task_command(const BuildTask& t) {
+    State& u = *s_;
+    if (t.system != "CMake") return t.cmd;
+    const std::string cmd = with_cmake(t.cmd, u.cmake_type, u.cmake_target, with_gpu_archs(u.root, u.cmake_options));
+    return t.config ? cmd : cmake_asked(t.cwd.empty() ? u.root : std::string(), cmd);
+}
+
+bool Builds::may_run(const BuildTask& t, const std::string& chosen) {
+    if (!t.missing.empty()) return host_.notify(t.missing, 1), false;
+    if (!host_.trusted_for(s_->root, t)) return false;  // (another tool's: run only in a trusted folder)
+    std::string tool = hardware_tool_in_shell(chosen.empty() ? t.cmd : chosen);
+    if (tool.empty() && !t.program.empty()) tool = hardware_tool({t.program});
+    return tool.empty() || host_.hardware_armed("run " + tool + " (the task " + t.name + ")");
+}
+
+// ---------------------------------------------------------------- what a task needs first
+
+// `first`, of `go`: a line that runs the tasks needed, each in its folder,
+// and ends in the task's own, to be put before its command ("" for none).
+// `clean`: for a run in a copy of the project (`at` its folder there), which
+// shares nothing with the services' shells: all of its tasks are in it.
+bool Builds::needs_first(const BuildTask& t, const std::string& what, const std::string& clean, PlanFn go, std::function<void(const std::string&)> no) {
+    State& u = *s_;
+    const auto refuse = [&](const std::string& why) {
+        if (!why.empty()) host_.notify(why, 1);
+        if (no) no(why.empty() ? what + " did not start" : why);
+        return false;
+    };
+    std::string noted;
+    const TaskPlan plan = task_plan(u.tasks, t, [&](const BuildTask& s) {
+        for (const State::Run& r : u.runs)
+            if (r.service && r.running && r.key == task_key(s)) return r.ready ? ServiceNow::kUp : ServiceNow::kStarting;
+        // (Its port already answers: a server started by hand, in a terminal.)
+        if (s.ready.port && s.ready.url.empty() && s.ready.output.empty() && s.ready.command.empty() && s.ready.file.empty() && !is_remote(u.root) && port_answers(s.ready.port)) {
+            noted = "Port " + std::to_string(s.ready.port) + " already answers: " + s.name + " was not started";
+            return ServiceNow::kUp;
+        }
+        return ServiceNow::kDown;
+    }, !clean.empty());
+    if (!plan.error.empty()) return refuse(plan.error);
+    std::vector<int> all = plan.first;
+    for (const TaskPlan::Service& s : plan.services) {
+        all.insert(all.end(), s.first.begin(), s.first.end());
+        if (!s.running) all.push_back(s.task);
     }
-    // (A finder's task that writes or reads the board through a tool of its
-    // own, PlatformIO's upload: a serial tab on its port, a debug session on
-    // its probe let go of it first, and have it back once it has ended, as
-    // for blit's own flash.)
-    if (t.board.set && !t.config && t.action.empty()) return host_.board_borrow(t, [this, t, key, cmd] { build_run_now(t, key, cmd, true); });
-    build_run_now(t, key, cmd, false);
+    for (const int i : all)
+        if (!may_run(u.tasks[static_cast<size_t>(i)])) return refuse({});
+    if (!noted.empty()) host_.notify(noted);
+    std::string host, there;  // (on another machine the command runs there: its folders without ssh://host)
+    const std::string root = split_remote(u.root, &host, &there) ? there : u.root;
+    const auto joined = [&](const std::vector<int>& first, const BuildTask& then, const std::string& at) {
+        std::string line;
+        if (first.empty()) return line;
+        for (const int i : first) {
+            const BuildTask& b = u.tasks[static_cast<size_t>(i)];
+            line += "cd " + sh_word(b.cwd.empty() ? at : at + "/" + b.cwd) + " && " + with_setup(b, clean.empty() ? task_command(b) : clean_task(b)) + " && ";
+        }
+        return line + "cd " + sh_word(then.cwd.empty() ? at : at + "/" + then.cwd) + " && ";
+    };
+    const std::string first = joined(plan.first, t, clean.empty() ? root : clean);
+    if (plan.services.empty()) return go(first), true;
+    State::Chain c;
+    for (const TaskPlan::Service& s : plan.services) {
+        const BuildTask& b = u.tasks[static_cast<size_t>(s.task)];
+        std::string before;
+        if (!s.first.empty()) before = joined(s.first, b, root);
+        c.steps.push_back({b, before + task_command(b), !before.empty()});
+    }
+    c.what = what;
+    c.key = task_key(t);
+    c.go = [go = std::move(go), first] { go(first); };
+    c.no = std::move(no);
+    chain_off({});
+    u.chain = std::move(c);
+    ++c_.gen;
+    chain_step();
+    return true;
+}
+
+// The services waited for, as far as they are now: the next one started,
+// or, once the last answers, what waited for them.
+void Builds::chain_step() {
+    State& u = *s_;
+    while (u.chain) {
+        State::Chain& c = *u.chain;
+        if (c.at >= c.steps.size()) {
+            const std::function<void()> go = std::move(c.go);
+            u.chain.reset();
+            ++c_.gen;
+            return go();
+        }
+        const std::string name = c.steps[c.at].task.name, key = task_key(c.steps[c.at].task);
+        if (!c.doc) {
+            for (const State::Run& r : u.runs)
+                if (r.service && r.running && r.key == key) c.doc = r.doc;
+            c.since = now_ns();
+            if (!c.doc) {
+                const State::Chain::Step step = c.steps[c.at];
+                const u64 was = u.doc;
+                build_run_now(step.task, key, step.cmd, false, step.at_root);
+                if (!u.chain) return;
+                if (!u.doc || u.doc == was) return chain_off("Cannot start " + name, 1);
+                u.chain->doc = u.doc;
+            }
+            continue;
+        }
+        const State::Run* r = u.run_of(c.doc);
+        if (!r) return chain_off(name + " was closed", 1);
+        if (!r->running) return chain_off(name + (r->stopped ? std::string(" was stopped") : " ended (" + (r->missing.empty() ? ended_words(r->status) : r->missing) + ") before it was ready"), 1);
+        if (r->ready) {
+            ++c.at;
+            c.doc = 0;
+            continue;
+        }
+        if (!r->trouble.empty()) return chain_off(r->trouble + ", which says when " + name + " is ready", 1);
+        const u32 most = c.steps[c.at].task.ready.timeout_s;
+        if (now_ns() - c.since > static_cast<u64>(most) * 1'000'000'000ull)
+            return chain_off(name + " was not ready within " + std::to_string(most) + " s (waited for " + r->ready_text + ")", 1);
+        return;
+    }
+}
+
+// What waited for services is not to run: why, said ("": nothing to say).
+void Builds::chain_off(const std::string& why, int level) {
+    State& u = *s_;
+    if (!u.chain) return;
+    const State::Chain c = std::move(*u.chain);
+    u.chain.reset();
+    ++c_.gen;
+    host_.redraw();
+    if (!why.empty()) host_.notify(why + ": " + c.what + " did not start", level);
+    if (c.no) c.no(why.empty() ? "it was called off" : why);
+}
+
+// The services that are being waited for: whether each answers now.
+void Builds::service_look() {
+    State& u = *s_;
+    for (State::Run& r : u.runs) {
+        if (!r.wait || !r.running) continue;
+        if (r.trouble.empty() && !(r.trouble = r.wait->problem()).empty()) host_.notify(r.trouble + ", which says when " + r.name + " is ready", 1);
+        if (!r.wait->answers()) continue;
+        if (r.prints) {
+            TermLines lines;
+            if (!host_.term_lines(r.doc, &lines)) continue;
+            bool said = false;
+            each_line(lines.text, [&](std::string_view l) { said = said || r.prints->search(l); });
+            if (!said) continue;
+        }
+        r.ready = true;
+        r.wait.reset();
+        ++c_.gen;
+        host_.redraw();
+    }
+    chain_step();
+}
+
+// ---------------------------------------------------------------- run again as files change
+
+void Builds::watch_look() {
+    State& u = *s_;
+    const State::Run* const at = u.run_of(u.term);
+    const bool busy = u.chain || u.first || (at && at->running);
+    for (size_t i = 0; i < u.watched.size(); ++i) {
+        State::Watched& w = u.watched[i];
+        const State::Run* run = nullptr;  // (its last)
+        for (const State::Run& r : u.runs)
+            if (r.key == w.key) run = &r;
+        if (TaskWatch::Burst b; w.watch->take(&b)) {
+            // (Changed while it ran, or just after: by itself, most likely.
+            // A formatter comes to rest, as it writes what is there already;
+            // a task that writes something new each time would never.)
+            constexpr u64 kLate = 400'000'000;
+            const bool own = run && w.times && b.began >= run->started_ns && (run->running || b.began <= run->ended_ns + kLate) &&
+                             std::ranges::none_of(b.files, [&](const std::string& f) { return host_.file_open(w.root + "/" + f); });
+            w.own = own ? w.own + 1 : 0;
+            if (w.own >= 5) {
+                host_.notify(w.name + " changes the files it is run again for (" + b.files.front() + "): it is not any more", 1);
+                u.watched.erase(u.watched.begin() + static_cast<std::ptrdiff_t>(i));
+                ++c_.gen;
+                host_.redraw();
+                return;
+            }
+            w.due = true;
+        }
+        if (!w.due || busy || w.root != u.root) continue;
+        if (run && run->running && !run->service) continue;  // (a long task: once it has ended. A service is started afresh.)
+        for (size_t k = 0; k < u.tasks.size(); ++k)
+            if (task_key(u.tasks[k]) == w.key) {
+                w.due = false;
+                ++w.times;
+                build_run(static_cast<int>(k), w.chosen);
+                return wake();  // (and the others, in their turn)
+            }
+    }
+}
+
+bool Builds::build_watch(const std::string& key, const std::string& globs) {
+    State& u = *s_;
+    const std::vector<std::string> list = watch_globs(globs);
+    const auto t = std::ranges::find_if(u.tasks, [&](const BuildTask& b) { return task_key(b) == key; });
+    if (t == u.tasks.end() || std::ranges::none_of(list, [](const std::string& g) { return !g.starts_with('!'); })) return false;
+    const auto begin = [this, key, name = t->name, globs = trimmed(globs), list](const std::string& chosen) {
+        State& v = *s_;
+        std::erase_if(v.watched, [&](const State::Watched& w) { return w.key == key && w.root == v.root; });
+        State::Watched w;
+        w.root = v.root, w.key = key, w.name = name, w.globs = globs, w.chosen = chosen;
+        w.watch = std::make_unique<TaskWatch>(v.root, list, wake);
+        v.watched.push_back(std::move(w));
+        v.watch_last[v.root + "\n" + key] = globs;
+        ++c_.gen;
+        host_.redraw();
+        host_.notify(name + " is run again as " + globs + " change" + (list.size() == 1 ? "s" : ""));
+    };
+    if (!t->action.empty()) return host_.notify(t->name + " is done by blit itself: it is not run again as files change", 1), false;
+    if (!may_run(*t)) return false;
+    if (!ask_first(*t, begin)) begin({});
+    return true;
+}
+
+void Builds::build_watch_pick() {
+    State& u = *s_;
+    build_settle();
+    std::vector<std::string> keys, names;
+    for (const BuildTask& t : u.tasks) {
+        if (!t.action.empty()) continue;
+        const State::Watched* w = u.watch_of(task_key(t));
+        keys.push_back(task_key(t));
+        names.push_back(t.system + ": " + t.name + (w ? "  (on " + w->globs + ")" : std::string()));
+    }
+    if (keys.empty()) return host_.notify("Nothing here to run: the Build tab lists what this folder has", 1);
+    // (The Run button's first: what is run most.)
+    if (const auto cur = std::ranges::find(keys, u.current); cur != keys.end()) {
+        const auto n = cur - keys.begin();
+        std::rotate(keys.begin(), cur, cur + 1);
+        std::rotate(names.begin(), names.begin() + n, names.begin() + n + 1);
+    }
+    host_.choose_item("Rerun when files change", names, [this, keys](int i) {
+        if (i < 0 || static_cast<size_t>(i) >= keys.size()) return;
+        State& v = *s_;
+        const std::string key = keys[static_cast<size_t>(i)], name = key.substr(key.find('\t') + 1);
+        // What it was last asked to watch, else its own "watch", else files as the one in front.
+        std::string globs;
+        for (const BuildTask& t : v.tasks)
+            if (task_key(t) == key)
+                for (const std::string& g : t.watch) globs += (globs.empty() ? "" : " ") + g;
+        if (const auto was = v.watch_last.find(v.root + "\n" + key); was != v.watch_last.end()) globs = was->second;
+        if (globs.empty()) {
+            const std::string file = host_.vars().file, leaf = file.substr(file.rfind('/') + 1);
+            const size_t dot = leaf.rfind('.');
+            globs = dot == std::string::npos || dot == 0 ? "**/*" : "**/*" + leaf.substr(dot);
+        }
+        host_.ask_text("Files that rerun " + name, globs, [this, key](const std::string& typed) {
+            if (!trimmed(typed).empty() && !build_watch(key, typed)) host_.notify("No files to watch in \"" + trimmed(typed) + "\"", 1);
+        });
+    });
+}
+
+void Builds::build_watch_end_pick() {
+    State& u = *s_;
+    if (u.watched.empty()) return host_.notify("No task is run again as files change");
+    const auto end = [this](size_t i) {
+        State& v = *s_;
+        if (i >= v.watched.size()) return;
+        host_.notify(v.watched[i].name + " is not run again any more");
+        v.watched.erase(v.watched.begin() + static_cast<std::ptrdiff_t>(i));
+        ++c_.gen;
+        host_.redraw();
+    };
+    if (u.watched.size() == 1) return end(0);
+    std::vector<std::string> names;
+    for (const State::Watched& w : u.watched) names.push_back(w.name + "  (on " + w.globs + ")");
+    names.emplace_back("All of them");
+    host_.choose_item("Stop rerunning", names, [this, end](int i) {
+        if (i < 0) return;
+        if (static_cast<size_t>(i) < s_->watched.size()) return end(static_cast<size_t>(i));
+        s_->watched.clear();
+        ++c_.gen;
+        host_.redraw();
+        host_.notify("No task is run again as files change any more");
+    });
+}
+
+// ---------------------------------------------------------------- a clean environment
+
+// A task's command in a copy of the project where nothing is built yet.
+std::string Builds::clean_task(const BuildTask& t) {
+    State& u = *s_;
+    const std::string cmd = build_from_nothing(u.root, t);
+    return t.system == "CMake" ? with_cmake(cmd, u.cmake_type, u.cmake_target, with_gpu_archs(u.root, u.cmake_options)) : cmd;
+}
+
+void Builds::run_clean(int index, const std::string& chosen) {
+    State& u = *s_;
+    if (index < 0 || static_cast<size_t>(index) >= u.tasks.size()) return;
+    const BuildTask t = u.tasks[static_cast<size_t>(index)];
+    if (t.service) return host_.notify(t.name + " goes on running: a task that needs it can be run in a clean environment", 1);
+    if (!t.action.empty() || t.board.set) return host_.notify(t.name + " is for a board: only what builds and runs here has a clean environment", 1);
+    if (chosen.empty() && ask_first(t, [this, key = task_key(t)](const std::string& cmd) {
+            for (size_t k = 0; k < s_->tasks.size(); ++k)
+                if (task_key(s_->tasks[k]) == key) return run_clean(static_cast<int>(k), cmd);
+        }))
+        return;
+    if (!may_run(t, chosen)) return;
+    std::string host, there;
+    const bool remote = split_remote(u.root, &host, &there);
+    const std::string root = remote ? there : u.root;
+    const char* tmp = remote ? nullptr : std::getenv("TMPDIR");
+    std::string in = tmp && *tmp ? tmp : "/tmp";
+    while (in.size() > 1 && in.ends_with('/')) in.pop_back();
+    CleanRun r;
+    r.root = root;
+    r.copy = in + "/blit-clean-" + std::to_string(::getpid()) + "-" + std::to_string(++u.cleans);
+    const std::string at = clean_folder(r.copy);
+    // What the project itself says it needs.
+    const ProjectEnv env = project_env(u.root, 0);
+    const CleanNeeds needs = read_clean_needs(u.root);
+    r.vars = env.vars, r.keep = needs.keep, r.path = needs.path;
+    std::string home;
+    if (!project_env_get(env.all, "HOME", &home) && !remote)
+        if (const char* h = std::getenv("HOME")) home = h;
+    for (std::string& d : r.path)
+        if (d.starts_with("~/")) d = home + d.substr(1);
+        else if (!d.starts_with('/')) d = at + "/" + d;  // (a folder of the project's: the copy's)
+    r.path.insert(r.path.end(), env.path.begin(), env.path.end());
+    std::vector<std::string> shell = env.all;
+    if (shell.empty() && !remote)
+        for (char** e = environ; *e; ++e) shell.emplace_back(*e);
+    r.left = clean_left_out(shell, r);
+    chain_off({});
+    needs_first(t, t.name, at, [this, t, r, at, root, chosen](const std::string& first) mutable {
+        std::string task = first.empty() && !t.cwd.empty() ? "cd " + sh_word(at + "/" + t.cwd) + " && " : first;
+        TaskVars vars = host_.vars();
+        const auto moved = [&](std::string s) {  // (the project's folder, as its copy)
+            for (size_t i = 0; (i = s.find(root, i)) != std::string::npos; i += at.size()) {
+                const size_t end = i + root.size();
+                const bool whole = end >= s.size() || !(std::isalnum(static_cast<unsigned char>(s[end])) || s[end] == '_' || s[end] == '-' || s[end] == '.');
+                if (whole) s.replace(i, root.size(), at);
+            }
+            return s;
+        };
+        vars.file = moved(vars.file), vars.workdir = moved(vars.workdir);
+        r.task = moved(with_setup(t, with_vars(task + (chosen.empty() ? clean_task(t) : chosen), vars)));
+        BuildTask run = t;
+        run.name = t.name + " (clean)";
+        run.before.clear(), run.needs.clear();
+        run.cmd = r.task;
+        const u64 doc = build_command(s_->root, clean_command(r), run.name, run.problems, &run);
+        if (!doc) return;
+        s_->last_key = task_key(run);
+        if (State::Run* x = s_->run_of(doc)) x->clean_copy = at, x->clean_cwd = t.cwd, x->clean_left = r.left, x->cmd = r.task;
+    });
+}
+
+// One that failed: what the shell had that it had not.
+void Builds::clean_ended(u64 doc, int status) {
+    State& u = *s_;
+    const State::Run* r = u.run_of(doc);
+    if (!r || r->clean_copy.empty() || r->stopped) return;
+    const std::string name = r->name.substr(0, r->name.rfind(" (clean)"));
+    if (status == 0) return host_.notify(name + " works in a clean environment");
+    TermLines out;
+    std::vector<std::string> why;
+    if (host_.term_lines(doc, &out)) {
+        const ProjectEnv env = project_env(u.root, 0);
+        std::string path;
+        if (!project_env_get(env.all, "PATH", &path) && !is_remote(u.root))
+            if (const char* own = std::getenv("PATH")) path = own;
+        std::string host, there;
+        const std::string prefix = split_remote(u.root, &host, &there) ? remote_prefix(host) : std::string();
+        CleanLook look;
+        look.where = [&](const std::string& program) {
+            for (const std::string_view d : str_split(path, ':'))
+                if (d.starts_with('/') && fs_kind(prefix + std::string(d) + "/" + program) == 1) return std::string(d);
+            return std::string();
+        };
+        look.has = [&](const std::string& file) {
+            std::string f = file;
+            if (f.starts_with(r->clean_copy + "/")) f = f.substr(r->clean_copy.size() + 1);
+            if (f.starts_with('/')) return false;
+            return fs_kind(u.root + "/" + f) != 0 || (!r->clean_cwd.empty() && fs_kind(u.root + "/" + r->clean_cwd + "/" + f) != 0);
+        };
+        why = clean_findings(out.text, r->clean_left, look);
+    }
+    std::string text = name + " fails in a clean environment";
+    for (size_t i = 0; i < why.size() && i < 3; ++i) text += (i ? "; " : ": ") + why[i];
+    if (why.size() > 3) text += "; and " + std::to_string(why.size() - 3) + " more";
+    host_.notify(text, 1);
+}
+
+void Builds::build_clean() {
+    const int at = default_task();
+    if (at < 0) return host_.notify("Nothing here builds: the Build tab lists what this folder has", 1);
+    run_clean(at, {});
+}
+
+void Builds::build_clean_pick() {
+    build_settle();
+    std::vector<std::string> keys, names;
+    for (const BuildTask& t : s_->tasks) {
+        if (t.service || !t.action.empty() || t.board.set) continue;
+        keys.push_back(task_key(t));
+        names.push_back(t.system + ": " + t.name);
+    }
+    if (keys.empty()) return host_.notify("Nothing here to run: the Build tab lists what this folder has", 1);
+    host_.choose_item("Run in a clean environment", names, [this, keys](int i) {
+        if (i < 0 || static_cast<size_t>(i) >= keys.size()) return;
+        for (size_t k = 0; k < s_->tasks.size(); ++k)
+            if (task_key(s_->tasks[k]) == keys[static_cast<size_t>(i)]) return run_clean(static_cast<int>(k), {});
+    });
 }
 
 // A task run, its command as it is to be; on_board: with its board borrowed.
-void Builds::build_run_now(const BuildTask& t, const std::string& key, const std::string& cmd, bool on_board) {
+void Builds::build_run_now(const BuildTask& t, const std::string& key, const std::string& cmd, bool on_board, bool at_root) {
     State& u = *s_;
     if (t.lasting) {  // a long task run again: its last run's tab goes (one still going is ended, asked first once it has run a while)
         u64 was = 0;
         for (const State::Run& r : u.runs)
             if (r.lasting && r.key == key) {
                 const u64 ran = now_ns() - r.started_ns;
-                if (r.running && ran > kAskAfterNs && !host_.confirm(r.name + " has been running for " + clock_text(ran) + ". End it and run it again?", "Run again"))
+                if (r.running && !r.service && ran > kAskAfterNs && !host_.confirm(r.name + " has been running for " + clock_text(ran) + ". End it and run it again?", "Run again"))
                     return void(on_board ? host_.board_run(0) : void());
                 was = r.doc;
             }
@@ -1485,7 +2044,7 @@ void Builds::build_run_now(const BuildTask& t, const std::string& key, const std
         }
         if (!u.run_of(was)) u.take_order = order;
     }
-    const u64 doc = build_command(t.cwd.empty() || !t.before.empty() ? u.root : u.root + "/" + t.cwd, with_setup(t, with_vars(cmd, host_.vars())), t.name, t.problems, &t);
+    const u64 doc = build_command(t.cwd.empty() || at_root ? u.root : u.root + "/" + t.cwd, with_setup(t, with_vars(cmd, host_.vars())), t.name, t.problems, &t);
     if (on_board) host_.board_run(doc);
     u.last_key = key;  // (how it goes shows on its row)
     if (const auto it = u.sizes.find(u.last_key); it != u.sizes.end()) u.sizes_before = it->second;
@@ -1589,7 +2148,7 @@ void Builds::build_stop() {
     State::Run* r = u.run_of(u.doc);
     if (!u.running || !r || !r->running) return;
     const u64 ran = now_ns() - r->started_ns;
-    if (r->lasting && !r->stopped && ran > kAskAfterNs && !host_.confirm(r->name + " has been running for " + clock_text(ran) + ". Stop it?", "Stop")) return;
+    if (r->lasting && !r->service && !r->stopped && ran > kAskAfterNs && !host_.confirm(r->name + " has been running for " + clock_text(ran) + ". Stop it?", "Stop")) return;
     r = u.run_of(u.doc);  // (the box may have let anything happen meanwhile)
     if (!r || !r->running) return;
     const bool again = r->stopped;
@@ -1599,6 +2158,36 @@ void Builds::build_stop() {
     ++c_.prob_gen;  // (its heading in the Problems tab: stopping)
     ++c_.gen;
     host_.redraw();
+}
+
+void Builds::build_stop_run(u64 doc) {
+    State& u = *s_;
+    if (doc == u.doc && u.running) return build_stop();
+    State::Run* r = u.run_of(doc);
+    if (!r || !r->running) return;
+    const u64 ran = now_ns() - r->started_ns;
+    if (r->lasting && !r->service && !r->stopped && ran > kAskAfterNs && !host_.confirm(r->name + " has been running for " + clock_text(ran) + ". Stop it?", "Stop")) return;
+    r = u.run_of(doc);  // (the box may have let anything happen meanwhile)
+    if (!r || !r->running) return;
+    host_.term_stop(doc, std::exchange(r->stopped, true));
+    ++c_.prob_gen;
+    ++c_.gen;
+    host_.redraw();
+}
+
+void Builds::build_stop_pick() {
+    std::vector<u64> docs;
+    std::vector<std::string> names;
+    for (const State::Run& r : s_->runs)
+        if (r.running) {
+            docs.push_back(r.doc);
+            names.push_back(r.name + "  (" + clock_text(now_ns() - r.started_ns) + ")");
+        }
+    if (docs.empty()) return host_.notify("No task is running");
+    if (docs.size() == 1) return build_stop_run(docs[0]);
+    host_.choose_item("Stop", names, [this, docs](int i) {
+        if (i >= 0 && static_cast<size_t>(i) < docs.size()) build_stop_run(docs[static_cast<size_t>(i)]);
+    });
 }
 
 bool Builds::build_stop_named(const std::string& name) {
@@ -1685,6 +2274,8 @@ void Builds::build_ended(u64 doc, int status, const std::string& missing) {
         u.carry.clear();
         u.carry_doc = 0;
     }
+    clean_ended(doc, status);
+    if (u.chain || !u.watched.empty()) wake();  // (a service that ended while it was waited for; a task to be run again once this one had ended)
     if (u.first && u.first->doc == doc && !u.first->ended) {  // (what waits for it runs on the loop's next turn)
         u.first->ended = true;
         u.first->status = status;
@@ -1726,6 +2317,7 @@ void Builds::build_forget(u64 doc) {
         if (!r->key.empty()) host_.script_build_event(true, r->name, r->kind, r->cmd, -1, r->errors, r->warnings, true, static_cast<double>(now_ns() - r->started_ns) * 1e-9);
     }
     if (u.first && u.first->doc == doc && !u.first->ended) u.first_off("its build was closed");
+    if (u.chain || !u.watched.empty()) wake();
     if (doc == u.doc && u.running) {
         u.running = false;
         u.doc = 0;
@@ -1779,6 +2371,9 @@ void Builds::build_found(u64 doc, std::vector<BuildProblem> found) {
     State& u = *s_;
     State::Run* const run = u.run_of(doc);
     if (!run || found.empty()) return;
+    if (!run->clean_copy.empty())  // (in a copy of the project: at the same places in the project)
+        for (BuildProblem& p : found)
+            if (p.path.starts_with(run->clean_copy + "/")) p.path = u.root + p.path.substr(run->clean_copy.size());
     u.take(*run, found, &c_.errors, &c_.warnings);
     ++c_.prob_gen;
     ++c_.gen;
@@ -2274,12 +2869,13 @@ void Builds::build_panel_draw(TextBox& box, bool focused) {
     // second said more briefly where the panel is narrow).
     Hint keys[2] = {{"Enter", "run"}, {"Space", "make it the Run button's task"}};
     if (u.sel < u.rows.size() && is_job(u.rows[u.sel].task)) keys[0] = {"Enter", "follow its log"}, keys[1] = {"Delete", "cancel it"};
+    if (const State::Run* going = u.sel < u.rows.size() && u.rows[u.sel].task >= 0 ? u.running_of(task_key(u.tasks[static_cast<size_t>(u.rows[u.sel].task)])) : nullptr; going && going->lasting) keys[1] = {"Delete", "stop it"};
     std::string brief;
     u32 foot = 1;
     if (hints_width(keys, font) > cols) {
         foot = 2;
         if (hints_width({keys + 1, 1}, font) > cols) {
-            keys[1].second = "choose for the Run button";
+            if (keys[1].first == std::string_view("Space")) keys[1].second = "choose for the Run button";
             if (hints_width({keys + 1, 1}, font) > cols) keys[1].second = brief = fit_text(keys[1].second, cols > 6 ? cols - 6 : 1);
         }
     }
@@ -2354,7 +2950,7 @@ void Builds::build_panel_draw(TextBox& box, bool focused) {
             const std::string& missing = run ? run->missing : u.last_missing;
             bool said = true;
             if (running) {
-                after = run && run->stopped ? "stopping\xE2\x80\xA6" : "running\xE2\x80\xA6";
+                after = run && run->stopped ? "stopping\xE2\x80\xA6" : run && run->service && !run->ready_text.empty() ? (run->ready ? "ready" : "starting\xE2\x80\xA6") : "running\xE2\x80\xA6";
                 if (last && !(run && run->stopped) && (!u.progress.stage.empty() || !u.progress.done.empty())) {
                     after = BuildScan::progress_words(u.progress, true);  // ("Erase \xE2\x9C\x93 \xC2\xB7 Program 62% 25.4/41.2 KB")
                     staged = !u.progress.stage.empty();
@@ -2377,7 +2973,10 @@ void Builds::build_panel_draw(TextBox& box, bool focused) {
             if (said && last && !u.summary.empty())  // (what it came to: "12 passed, 1 failed"; a flash stopped, where: "stopped in Program at 38%", said once)
                 after = after == "stopped" && u.summary.starts_with("stopped") ? u.summary : after + " \xC2\xB7 " + u.summary;
         }
-        const std::string kind = t.kind.empty() ? std::string() : t.kind + " \xC2\xB7 ";  // (the kind of work it is)
+        if (u.chain && u.chain->key == key && u.chain->at < u.chain->steps.size()) after = "waits for " + u.chain->steps[u.chain->at].task.name, in = ink::kMuted;
+        std::string kind = t.kind.empty() ? std::string() : t.kind + " \xC2\xB7 ";  // (the kind of work it is)
+        if (t.service) kind += "service \xC2\xB7 ";
+        if (const State::Watched* w = u.watch_of(key)) kind += "reruns on " + w->globs + " \xC2\xB7 ";
         after = kind + after;
         // As much as there is room for. While an engine's stage is under way
         // it stays, with its percent, whatever the room: the stages done are
@@ -2479,6 +3078,7 @@ bool Builds::build_panel_key(const SDL_KeyboardEvent& k) {
         case SDLK_DELETE:
         case SDLK_BACKSPACE:
             if (u.sel < n && is_job(u.rows[u.sel].task)) host_.job_cancel(job_of(u.rows[u.sel].task));
+            else if (const State::Run* r = u.sel < n && u.rows[u.sel].task >= 0 ? u.running_of(task_key(u.tasks[static_cast<size_t>(u.rows[u.sel].task)])) : nullptr) build_stop_run(r->doc);
             else return false;
             break;
         case SDLK_RETURN:
@@ -2750,6 +3350,7 @@ std::string Builds::build_activity(int window_w) const {
     const State::Run* r = u.run_of(u.doc);
     // (A build run first, for something that waits on it: said so, "make, then Record".)
     if (u.running && u.first && !u.first->ended && u.doc == u.first->doc) return "\xE2\x96\xA0 " + fit_text(u.first->task, 24) + ", then " + u.first->what;
+    if (u.chain && u.chain->at < u.chain->steps.size()) return "\xE2\x96\xA0 " + fit_text(u.chain->steps[u.chain->at].task.name, 24) + ", then " + u.chain->what;  // (a service that something waits for)
     if (u.running || !r || r->running) return build_label(window_w);
     // (The task that ran, not the one chosen now: a Test run is not "Build".)
     std::string label = "\xE2\x96\xB6 " + fit_text(r->name, 24);
@@ -2836,6 +3437,13 @@ bool Builds::build_mouse_down(const SDL_MouseButtonEvent& b, int px, int py) {
 
 // ---------------------------------------------------------------- for the tests
 
+bool Builds::build_watch_ran(u32 times) const {
+    const State& u = *s_;
+    return !u.watched.empty() && std::ranges::all_of(u.watched, [&](const State::Watched& w) {
+        return w.watch->begun() && w.times >= times && !w.due && std::ranges::none_of(u.runs, [&](const State::Run& r) { return r.key == w.key && r.running && !r.service; });
+    });
+}
+
 std::string Builds::build_dump(const std::string& what) {
     State& u = *s_;
 #if BLIT_DEV
@@ -2854,6 +3462,17 @@ std::string Builds::build_dump(const std::string& what) {
         return u.drawn_heading.empty() ? "none" : u.drawn_heading;
     }
 #endif
+    if (what == "services") {
+        std::string out;
+        for (const State::Run& r : u.runs)
+            if (r.service) out += "[" + r.name + ": " + (r.running ? r.ready ? "ready" : "starting" : r.stopped ? "stopped" : "ended") + "]";
+        return out.empty() ? "no services" : out;
+    }
+    if (what == "watches") {
+        std::string out;
+        for (const State::Watched& w : u.watched) out += "[" + w.name + " on " + w.globs + ": " + std::to_string(w.times) + "]";
+        return out.empty() ? "no watches" : out;
+    }
     if (!what.empty()) {  // a run's output: the last run's ("text"), or a long task's by its name; its lines after "|"
         host_.term_sync();
         u64 id = what == "text" ? u.doc : 0;
@@ -2910,6 +3529,7 @@ std::string Builds::build_wait_left() const {
         if (b) out += (out.empty() ? "" : ", ") + std::string(w);
     };
     add(u.running, "the run");
+    add(u.chain.has_value(), "a service");
     add(u.listing, "the targets' list");
     add(u.reading, "a file of problems");
     add(u.first && u.first->ended, "the build first's end");
@@ -2918,7 +3538,7 @@ std::string Builds::build_wait_left() const {
 
 bool Builds::build_idle() const {
     const State& u = *s_;
-    return !u.running && !u.listing && !u.reading && !u.choosing && !(u.first && u.first->ended);
+    return !u.running && !u.chain && !u.listing && !u.reading && !u.choosing && !(u.first && u.first->ended);
 }
 
 bool Builds::build_live() const {

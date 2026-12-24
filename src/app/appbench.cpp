@@ -2693,6 +2693,12 @@ void App::run_script(const char* script) {
         } else if (verb == "buildtextwait") {  // buildtextwait:TEXT, the last run's output (builddump:text's) has TEXT in it (10 s at most)
             if (!settle_until([&] { return builds().build_dump("text").find(arg) != std::string::npos; }, 10'000))
                 std::fprintf(stderr, "buildtextwait: no \"%s\" in %s\n", arg.c_str(), builds().build_dump("text").c_str());
+        } else if (verb == "servicewait") {  // servicewait:NAME, that service answers (30 s at most; as builddump:services has it)
+            if (!settle_until([&] { return builds().build_dump("services").find("[" + arg + ": ready]") != std::string::npos; }, 30'000))
+                std::fprintf(stderr, "servicewait: %s\n", builds().build_dump("services").c_str());
+        } else if (verb == "rerunwait") {  // rerunwait:N, a task run again as files change was run again N times, and that has ended (0: its folder is watched; 30 s at most)
+            if (!settle_until([&] { return builds().build_watch_ran(static_cast<u32>(std::atoi(arg.c_str()))); }, 30'000))
+                std::fprintf(stderr, "rerunwait: %s\n", builds().build_dump("watches").c_str());
         } else if (verb == "buildolder") {  // buildolder:S, the long tasks running made S seconds older (as if they had run that long)
             builds().build_older(std::atoi(arg.c_str()));
         } else if (verb == "blur") {  // the window behind another (what that does, as the event does it)

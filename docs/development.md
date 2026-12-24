@@ -237,6 +237,11 @@ src/editor/cmakeproj.*      CMake's file API: the query blit leaves in a build f
 src/app/appcmake.cpp        the active CMake configuration: chosen, kept, and given to clangd, the tests, the assembly view, Run and the Target row
 src/editor/editorconfig.*   .editorconfig read: its files up to the root, its sections' globs, a file's properties
 src/app/appeditorconfig.cpp  a file's .editorconfig in its tab: indentation and tabs when shown, trimming and a last newline when saved
+src/editor/taskfiles.*      just's recipes and pixi's tasks read, as the Build tab's
+src/editor/taskplan.*       what a task needs run first, in order, and the services it waits for
+src/editor/servicewait.*    a service asked until it answers: a port, a URL, a command, a file
+src/editor/taskwatch.*      the files a task is run again for: globs, and a burst of saves told of once
+src/editor/cleanenv.*       a build in a clean environment: the copy, its shell script, why it failed
 src/editor/vscode.*         VS Code's tasks.json and launch.json read (JSON with comments), as tasks and run configurations of another tool's
 src/editor/trust.*          folders trusted (by the user alone) to run their own files, remembered with a hash of .blit/init.lua and .blit/env
 src/app/appdevdocs.cpp      DevDocs' sets: listed and downloaded on request, then read offline (K, the search, their pages)

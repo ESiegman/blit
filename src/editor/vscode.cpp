@@ -4,6 +4,7 @@
 
 #include "fsio.hpp"
 #include "json.hpp"
+#include "match.hpp"
 #include "projenv.hpp"
 #include "remote.hpp"
 
@@ -90,6 +91,34 @@ void env_of(const json::Value& e, const Vars& v, std::vector<std::string>* out) 
         return;
     }
     for (const json::Value x : e) out->push_back(std::string(x.key()) + "=" + v.expand(x.str()));
+}
+
+// What a background task prints once it is ready: its problem matcher's
+// background.endsPattern (a pattern, or { "regexp" }), or a matcher's of an
+// extension by its name; "" when none says, or it is no pattern blit takes.
+std::string background_ready(const json::Value& m) {
+    static constexpr struct {
+        const char *name, *ends;
+    } kNamed[] = {
+        {"$tsc-watch", "Watching for file changes"},
+        {"$esbuild-watch", "\\[watch\\] build finished"},
+        {"$ts-webpack-watch", "compiled"},
+        {"$ts-checker-webpack-watch", "[Nn]o (issues|errors) found|[Ff]ound [0-9]+ error"},
+    };
+    if (m.is_array()) {
+        for (const json::Value x : m)
+            if (std::string got = background_ready(x); !got.empty()) return got;
+        return {};
+    }
+    if (m.is_string()) {
+        for (const auto& n : kNamed)
+            if (m.str() == n.name) return n.ends;
+        return {};
+    }
+    const json::Value ends = m["background"]["endsPattern"];
+    std::string got(ends.is_string() ? ends.str() : ends["regexp"].str());
+    if (got.empty() && m["base"].is_string()) return background_ready(m["base"]);
+    return !got.empty() && Regex(got).ok() ? got : std::string();
 }
 
 }  // namespace
@@ -183,7 +212,13 @@ std::vector<BuildTask> read_vscode(const std::string& root, std::string* problem
                 t.cmd = std::move(line);
                 const json::Value deps = j["dependsOn"];
                 if (deps.is_string()) t.before = std::string(deps.str());
-                else if (deps.is_array() && deps.size()) t.before = std::string(deps.at(0).str());
+                for (const json::Value d : deps) (t.before.empty() ? t.before : t.needs.emplace_back()) = std::string(d.is_string() ? d.str() : d["task"].str());
+                // (One that goes on running, a server or a watching compiler:
+                // what depends on it waits for its matcher's end pattern.)
+                if (field(j, "isBackground").boolean()) {
+                    t.service = t.lasting = true;
+                    t.ready.output = background_ready(field(j, "problemMatcher"));
+                }
                 v.missing = nullptr;
                 out.push_back(std::move(t));
             }
