@@ -109,6 +109,7 @@ class IlaFeature;
 class BinaryFeature;
 class BusRegsFeature;
 class TrigFeature;
+class InsnFeature;
 class WaveScriptFeature;
 class DesignGraphFeature;
 class CheckpointFeature;
@@ -2023,6 +2024,7 @@ private:
     IlaFeature& ila();
     BusRegsFeature& bus_regs();
     TrigFeature& triggers();
+    InsnFeature& custom_insns();
     WaveScriptFeature& wave_scripts();
     DesignGraphFeature& design_graphs();
     CheckpointFeature& checkpoints();
@@ -3002,6 +3004,10 @@ private:
     // a C macro to the hardware and back, and read and written over JTAG.
     // Trigger sequences (apptrig.cpp, trigseq.hpp, trigwrite.hpp): edited as
     // rows, tried on a capture or a simulation, and given to an analyser.
+    // Custom instructions and interrupt latency (appcustominsn.cpp,
+    // appirqlatency.cpp): an instruction described once, its uses in the
+    // program and its cycles in a simulation; the cycles from an interrupt's
+    // request to its handler, over many runs.
     // The Timing tab (apptiming.cpp, timingpaths.hpp): the worst paths of
     // the report in front, else of the last FPGA build.
     BuildCounts build_counts_;  // what the Build tab, the Run button and the status bar draw from (builds.hpp)

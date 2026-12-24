@@ -161,6 +161,7 @@
 #include "appila.hpp"
 #include "appbusregs.hpp"
 #include "apptrig.hpp"
+#include "appcustominsn.hpp"
 #include "appwavescript.hpp"
 #include "appdesigngraph.hpp"
 #include "appcheckpoint.hpp"
@@ -2207,6 +2208,7 @@ struct App::Features {
     IlaFeature ila{core, core, core, core, core, core};
     BusRegsFeature bus_regs{core, core, core, core, core, core, core, core, core};
     TrigFeature triggers{core, core, core, core, core, core};
+    InsnFeature custom_insns{core, core, core, core, core, core, core};
     WaveScriptFeature wave_scripts{core, core, core, core, core, core};
     DesignGraphFeature design_graphs{core, core, core, core, core, core, core};
     CheckpointFeature checkpoints{core, core, core, core, core};
@@ -2414,6 +2416,7 @@ JsonTreeFeature& App::json_trees() { return features().json_trees; }
 IlaFeature& App::ila() { return features().ila; }
 BusRegsFeature& App::bus_regs() { return features().bus_regs; }
 TrigFeature& App::triggers() { return features().triggers; }
+InsnFeature& App::custom_insns() { return features().custom_insns; }
 WaveScriptFeature& App::wave_scripts() { return features().wave_scripts; }
 DesignGraphFeature& App::design_graphs() { return features().design_graphs; }
 CheckpointFeature& App::checkpoints() { return features().checkpoints; }
