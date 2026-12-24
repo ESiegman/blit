@@ -844,7 +844,7 @@ struct Remote::Impl {
     void again_now() {
         asked = true;
         state = kConnecting;
-        progress = std::format("{} to {}", ever_up ? "reconnecting" : "connecting", self->host_);
+        progress = std::format("{} to {}", ever_up ? "reconnecting" : "connecting", hop_label(self->host_));
     }
 
     // Whether it is being made, or is about to be: worth waiting for.
@@ -1198,7 +1198,8 @@ struct Remote::Impl {
             hs = host_settings_locked(host);
         }
         const HopKind* const hop = hop_kind(host);
-        const std::string boot = bootstrap(hs.agent_dir);
+        if (hop && hop->same_home && hs.agent_dir.empty()) hs.agent_dir = hop_agent_folder(host);
+        const std::string boot = (hop && hop->keeps_env ? "d=\"" + agent_folder(hs.agent_dir) + "\"; " + std::string(kHopShell) : std::string()) + bootstrap(hs.agent_dir);
         std::vector<std::string> words = {ssh_env && *ssh_env ? ssh_env : "ssh", "-T", "-o", asking ? "BatchMode=no" : "BatchMode=yes", "-o", "ServerAliveInterval=15",
                                           "-o", "ServerAliveCountMax=2", "-o", "ConnectTimeout=20"};
         // (No ControlMaster of ~/.ssh/config's, unless the host's settings
@@ -1317,6 +1318,8 @@ struct Remote::Impl {
     // machine's agent).
     void handshake(std::unique_ptr<AskServer> asking) {
         const std::string& host = self->host_;
+        const std::string called = hop_label(host);
+        const HopKind* const hop = hop_kind(host);
         // What ssh says goes nowhere until it is needed to say why something failed.
         err_reader = std::jthread([this] {
             char buf[4096];
@@ -1338,7 +1341,7 @@ struct Remote::Impl {
             ::usleep(100'000);  // (ssh's own reason may come just after)
             std::lock_guard lock(mu);
             std::string said = ssh_errors;
-            if (const HopKind* hop = hop_kind(self->host_)) {
+            if (hop) {
                 if (!hop->over.empty() && said.find(hop->over) != std::string::npos) refused_once = true;  // (the job has ended)
                 if (hop_missing(*hop, said)) return not_installed(hop->program, hop_machine(self->host_));
                 said = hop_why(*hop, said);
@@ -1348,10 +1351,10 @@ struct Remote::Impl {
             if (const size_t nl = said.rfind('\n'); nl != std::string::npos) said = said.substr(nl + 1);
             return said.empty() ? std::string(what) : std::format("{}: {}", what, said);
         };
-        set_progress(std::format("{} to {}", ever_up ? "reconnecting" : "connecting", host));
+        set_progress(std::format("{} to {}", ever_up ? "reconnecting" : "connecting", called));
         std::string l;
-        do {  // (a person typing a password may take a while)
-            if (!line(&l, asking ? 600'000 : 30'000)) return fail(why(std::format("cannot connect to {}", host)));
+        do {  // (a person typing a password may take a while; so may a Nix shell being built)
+            if (!line(&l, asking || (hop && hop->slow) ? 600'000 : 30'000)) return fail(why(std::format("cannot connect to {}", called)));
             if (l.starts_with("BLIT-DIR ")) {
                 std::lock_guard lock(mu);
                 dir = l.substr(9);
@@ -1363,7 +1366,7 @@ struct Remote::Impl {
         const std::vector<AgentBinary> agents = agent_binaries();
         for (const AgentBinary& a : agents)
             if (a.system == sys) agent = &a;
-        if (!agent) return fail(std::format("blit has no agent for {} ({})", host, sys));
+        if (!agent) return fail(std::format("blit has no agent for {} ({})", called, sys));
         const std::string file = agent_name(agent->bytes, agent->system);
         bool again;
         {
@@ -1374,18 +1377,18 @@ struct Remote::Impl {
         }
         if (again) log_line(host, "the agent there taken away, to be copied again");
         const std::string name = file + (again ? " again\n" : "\n");
-        if (!write_all(to, name.data(), name.size()) || !line(&l, 30'000)) return fail(why(std::format("{} stopped answering", host)));
+        if (!write_all(to, name.data(), name.size()) || !line(&l, 30'000)) return fail(why(std::format("{} stopped answering", called)));
         const bool had = l == "BLIT-HAVE";
         if (l == "BLIT-NEED") {
-            set_progress(std::format("copying blit's agent to {}", host));
+            set_progress(std::format("copying blit's agent to {}", called));
             net_log(std::format("blit's agent copied there ({} bytes)", agent->bytes.size()), host);
             const std::string size = std::format("{} {}\n", agent->bytes.size(), remote_cksum(agent->bytes));
             if (!write_all(to, size.data(), size.size()) || !write_all(to, agent->bytes.data(), agent->bytes.size()) || !line(&l, 120'000))
-                return fail(why(std::format("cannot copy blit's agent to {}", host)));
+                return fail(why(std::format("cannot copy blit's agent to {}", called)));
         } else if (l == "BLIT-HAVE" && !line(&l, 30'000)) {
-            return fail(why(std::format("{} stopped answering", host)));
+            return fail(why(std::format("{} stopped answering", called)));
         }
-        if (l != "BLIT-START") return fail(why(std::format("cannot start blit's agent on {}", host)));
+        if (l != "BLIT-START") return fail(why(std::format("cannot start blit's agent on {}", called)));
         frame_most = 0;
         reader = std::jthread([this] { read_frames(); });
         {
@@ -1421,7 +1424,7 @@ struct Remote::Impl {
                 std::lock_guard lock(mu);
                 broke_off();
             }
-            return fail(why(std::format("blit's agent on {} did not answer", host)));
+            return fail(why(std::format("blit's agent on {} did not answer", called)));
         }
         const u64 hello_ms = (now_ns() - asked_ns) / 1'000'000;
         Reader r(body.data(), body.size());
@@ -1450,7 +1453,7 @@ struct Remote::Impl {
                 for (const u32 id : kept) k.u32(id).u64(procs[id]->had[1]).u64(procs[id]->had[2]);
             }
             std::string answer;
-            if (!call(kResume, k.b, &answer, 30'000)) return fail(why(std::format("blit's agent on {} did not answer", host)));
+            if (!call(kResume, k.b, &answer, 30'000)) return fail(why(std::format("blit's agent on {} did not answer", called)));
             Reader a(answer.data(), answer.size());
             for (u32 n = a.u32(); n > 0 && a.ok; --n) {
                 const u32 id = a.u32();

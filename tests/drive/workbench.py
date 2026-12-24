@@ -55,6 +55,8 @@ def setup(t):
     docker = t.write("docker.sh", DOCKER, mode=0o755)
     env = dict(t.env)
     env.update({"BLIT_DOCKER": docker, "STATE": t.path("state"), "LOG": t.path("log")})
+    # (No Linux environments beside them, whatever this machine has: localenv.py's.)
+    env.update({v: t.path("no", v) for v in ("BLIT_DISTROBOX", "BLIT_LIMACTL", "BLIT_ORBCTL", "BLIT_NIX")})
     return env, t.write("x.txt", "x\n")
 
 
@@ -65,14 +67,14 @@ def asked(t):
 
 def test_containers(t):
     env, x = setup(t)
-    got = t.once("command:Show the containers;containerswait:image ubuntu;containersdump;containerswait:1.50%;containersdump;resultsdump", x, env=env)
+    got = t.once("command:Show the containers;containerswait:image ubuntu;containersdump;containerswait:1.50%;containersdump;settle;resultsdump", x, env=env)
     got = [l for l in got if not l.startswith("[")]
     t.check("the containers, compose projects and images, then a running one's CPU and memory (asked while on show)", got[:2],
             ["Containers: %s | api ubuntu:24.04 running | db postgres:16 exited | compose web running(2) | image ubuntu:24.04" % t.machine,
              "Containers: %s | api ubuntu:24.04 running 1.50%% 20MiB | db postgres:16 exited | compose web running(2) | image ubuntu:24.04" % t.machine])
     t.check("its lines", re.sub(r" +", " ", got[2]),
             re.sub(r" +", " ", "Containers: %s: Containers: %s  · 2 containers, 1 running|Enter logs · x shell · o open · s start/stop · r restart · D remove · i inspect · R again|"
-                   "|>● api  ubuntu:24.04  Up 2 hours  1.50%%  20MiB  0.0.0.0:8080->80/tcp|○ db  postgres:16  Exited (0) 3 days ago||Compose projects|  web  running(2)  /srv/web/compose.yaml||Images|  ubuntu:24.04  sha256:abcde  78MB  2 weeks ago" % (t.machine, t.machine)))
+                   "|>● api  ubuntu:24.04  Up 2 hours  1.50%%  20MiB  0.0.0.0:8080->80/tcp|○ db  postgres:16  Exited (0) 3 days ago||Compose projects|  web  running(2)  /srv/web/compose.yaml||Images|  ubuntu:24.04  sha256:abcde  78MB  2 weeks ago||Not installed on %s: Distrobox, Lima, OrbStack, Nix" % (t.machine, t.machine, t.machine)))
 
 
 def test_container_actions(t):

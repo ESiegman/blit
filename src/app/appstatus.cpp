@@ -440,22 +440,22 @@ void App::status_layout(int w, int h, FrameDesc& fd) {
                         u.host_tone[0] = rgb[0], u.host_tone[1] = rgb[1], u.host_tone[2] = rgb[2], u.host_tone[3] = 1;
                     }
                     if (st == Remote::kReady) {
-                        s.text = icon + host;
+                        s.text = icon + hop_label(host);
                         s.in = ink::kText;
                     } else if (st == Remote::kFailed && r->retrying()) {  // (made again by itself: a click tries now)
-                        s.text = std::string(icon) + "reconnecting to " + host + "\xE2\x80\xA6";
+                        s.text = std::string(icon) + "reconnecting to " + hop_label(host) + "\xE2\x80\xA6";
                         s.in = ink::kMuted;
                         s.action = kReconnect;
                     } else if (st == Remote::kFailed) {
                         const std::string why = r->error();  // (ssh, or docker, not installed here: said, and not "not connected")
-                        s.text = icon + host + (r->stopped()                                      ? ": agent stopped (connect again)"
+                        s.text = icon + hop_label(host) + (r->stopped()                                      ? ": agent stopped (connect again)"
                                                 : why.find(" is not installed on ") != std::string::npos ? ": " + why
                                                                                                           : ": not connected (connect again)");
                         s.in = ink::kError;
                         s.action = kReconnect;
                     } else {
                         const std::string how = r ? r->progress() : std::string();
-                        s.text = icon + (how.empty() ? "connecting to " + host : how) + "\xE2\x80\xA6";
+                        s.text = icon + (how.empty() ? "connecting to " + hop_label(host) : how) + "\xE2\x80\xA6";
                         s.in = ink::kMuted;
                     }
                     u.left.push_back(std::move(s));
@@ -558,7 +558,7 @@ void App::status_layout(int w, int h, FrameDesc& fd) {
                 else if (d.loading) u.left.push_back({"loading\xE2\x80\xA6", ink::kMuted, kNone, 2});
                 else if (remote().saving(d.id)) u.left.push_back({"saving\xE2\x80\xA6", ink::kMuted, kNone, 2});  // (remote_gen_ says when this changes)
                 else if (formatting(d.id)) u.left.push_back({"formatting\xE2\x80\xA6", ink::kMuted, kNone, 2});  // (and when this does: format_soon)
-                else if (remote().save_queued(d.id)) u.left.push_back({"saved once " + (split_remote(ed.path, &host, &there) ? host : std::string("its machine")) + " is back", ink::kWarning, kNone, 2});
+                else if (remote().save_queued(d.id)) u.left.push_back({"saved once " + (split_remote(ed.path, &host, &there) ? hop_label(host) : std::string("its machine")) + " is back", ink::kWarning, kNone, 2});
                 else if (d.merge) u.left.push_back({"t theirs  y yours  b both  e each  x undo  a all simple  ] [ conflicts  " + key_symbols("Cmd+S", font) + " save", ink::kMuted, kNone, 2});  // (a merge's keys: read only, but for these)
                 else if (d.read_only && (d.has_own_text() || d.md) && !d.settings) u.left.push_back({"read only", ink::kMuted, kNone, 2});  // (the settings' page: changed with Enter, not typed into)
                 else if (d.vendor_locked()) u.left.push_back({d.vendored == "generated" ? "generated, read only" : d.vendored == "binary" ? "binary, read only" : "vendored, read only", ink::kMuted, kNone, 2});

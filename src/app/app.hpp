@@ -100,6 +100,7 @@ class NetlistFeature;
 class IocFeature;
 class FpgaUseFeature;
 class ContainersFeature;
+class ThrowawayFeature;
 class SlurmFeature;
 class GitLabFeature;
 class GpuDumpFeature;
@@ -2014,6 +2015,7 @@ private:
     BinaryFeature& binary();
     FpgaUseFeature& fpga_use();
     ContainersFeature& container_tabs();
+    ThrowawayFeature& throwaways();
     SlurmFeature& slurm();
     GitLabFeature& gitlab();
     GpuDumpFeature& gpu_dumps();

@@ -50,6 +50,7 @@
 #include "notemd.hpp"
 #include "remote.hpp"
 #include "textbox.hpp"
+#include "throwaway.hpp"
 #include "tree.hpp"
 #include "trust.hpp"
 #include "uipaint.hpp"
@@ -554,6 +555,7 @@ void App::recent_add(const std::string& path, bool dir) {
     if (file.empty()) return;
     StartUi& s = *start_;
     const std::string full = full_path(path);
+    if (throwaway_path(full)) return;  // (gone when it is closed)
     std::erase_if(s.recent, [&](const Recent& r) { return r.path == full; });
     s.recent.insert(s.recent.begin(), {dir, full});
     if (s.recent.size() > 30) s.recent.resize(30);

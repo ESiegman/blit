@@ -902,6 +902,10 @@ if(BLIT_DEV)
   add_executable(blit_containers_test tests/containers_test.cpp src/editor/containers.cpp)
   target_link_libraries(blit_containers_test PRIVATE blit_core)
   add_test(NAME containers COMMAND blit_containers_test)
+  # Distrobox's, Lima's and OrbStack's lists and a folder's Nix shells, read; and what a throwaway container is made with (tests/localenvs_test.cpp).
+  add_executable(blit_localenvs_test tests/localenvs_test.cpp src/editor/localenvs.cpp src/editor/throwaway.cpp)
+  target_link_libraries(blit_localenvs_test PRIVATE blit_core)
+  add_test(NAME localenvs COMMAND blit_localenvs_test)
   # The machines reached through a program (docker exec, srun): their hosts, their commands, and the nodes of running jobs (tests/hops_test.cpp).
   add_executable(blit_hops_test tests/hops_test.cpp src/editor/jobnodes.cpp)
   target_link_libraries(blit_hops_test PRIVATE blit_core)
@@ -1305,6 +1309,8 @@ if(BLIT_DEV)
     blit_drive_test(update)
     # Dev containers, with a stand-in for docker.
     blit_drive_test(container)
+    # Distrobox, Lima, OrbStack and Nix shells listed and opened, and a throwaway container, with stand-ins for each.
+    blit_drive_test(localenv)
     # Two hops away: a container and a batch job's node reached through an ssh machine, their terminals, language server and debugger, the middle machine lost and back.
     blit_drive_test(chained)
     # The status bar's parts and clicks, a language with no colours, the window's title.

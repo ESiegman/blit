@@ -1,7 +1,9 @@
 #pragma once
 // A machine reached through a program rather than by ssh: a container
 // (docker exec, podman exec), a Kubernetes pod (kubectl exec), a batch job's
-// compute node (Slurm's srun, HTCondor's condor_ssh_to_job). Each kind is a
+// compute node (Slurm's srun, HTCondor's condor_ssh_to_job), a Linux
+// environment on this machine (Distrobox, Lima, OrbStack) or a Nix shell
+// (the machine itself, with the tools the shell brings). Each kind is a
 // row of a table (hops.cpp), so another is one more row. Its host is
 // "SCHEME:NAME" ("docker:dev", "slurm:48211"), and "SCHEME:NAME@MACHINE" runs
 // that program on another machine, itself any host blit reaches: an ssh one
@@ -28,7 +30,19 @@ struct HopKind {
     // from the connection, so that it outlives it as it does elsewhere.
     bool holds = false;
     // What it says once NAME is no more: not tried again by itself.
-    std::string_view over;
+    std::string_view over = {};
+    // Being let into it may take minutes the first time (Distrobox installs
+    // what it needs, Nix fetches or builds): its first line is waited for.
+    bool slow = false;
+    // It has the home folder of the machine it is on: its agent is kept in a
+    // folder of its own, or a blit on that machine (or in another of these)
+    // would be given this one's agent.
+    bool same_home = false;
+    // NAME is a file's or a folder's path, as hop_name writes one.
+    bool path = false;
+    // Its variables are what it is (a Nix shell's PATH): the shells started
+    // in it are not login shells, whose files would set them anew.
+    bool keeps_env = false;
     // The program's arguments that run `command` there, as `user` where it
     // can be said ("" for its own). parts: NAME's, which + separates.
     std::vector<std::string> (*args)(const std::vector<std::string>& parts, const std::string& user, const std::vector<std::string>& command) = nullptr;
@@ -39,6 +53,14 @@ const HopKind* hop_kind(std::string_view host);  // null: ssh's
 inline bool hop_host(std::string_view host) { return hop_kind(host) != nullptr; }
 // The kind whose paths these are ("docker://..."); null: not such a one's.
 const HopKind* hop_scheme(std::string_view path);
+// A path as a NAME ("/home/me/a b" is "%2Fhome%2Fme%2Fa%20b"), and back.
+std::string hop_name(std::string_view path);
+std::string hop_name_path(std::string_view name);
+// A host as a person reads it: itself, but for a Nix shell's, by its folder
+// ("nix:blit", "nix:blit#ci").
+std::string hop_label(std::string_view host);
+// Its program as a word of sh's, or what $OWN names: "${BLIT_DOCKER:-docker}".
+std::string hop_program(const HopKind& kind);
 // The machine its program runs on ("login" of "slurm:48211@login"); "" this one, or an ssh host's.
 std::string hop_machine(std::string_view host);
 
@@ -47,6 +69,13 @@ std::string hop_machine(std::string_view host);
 // sh, which finds the program there). hold: a command run in it as well,
 // apart, that is not to end with this one (HopKind::holds).
 std::vector<std::string> hop_exec(std::string_view host, const std::string& user, const std::vector<std::string>& command, bool there, const std::vector<std::string>& hold = {});
+
+// For one with its machine's home (HopKind::same_home), the folder its agent
+// is kept in there; and, for one that keeps_env, sh to be run there first:
+// it makes in that folder ($d) the shell its programs are given, the
+// account's own but never a login shell.
+std::string hop_agent_folder(std::string_view host);
+extern const std::string_view kHopShell;
 
 // For a job's agent, sh to be run there first: the folder of its socket, the
 // job's own ($r, and in the environment, where the agent looks).

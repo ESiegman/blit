@@ -46,6 +46,7 @@ void usage() {
         "       blit [options] ssh://host/path    (a file or a folder on another machine)\n"
         "       blit [options] docker://name/path (one in a running container; podman://name/path, Podman's)\n"
         "       blit [options] k8s://pod/path     (one in a Kubernetes pod; k8s://namespace+pod+container/path)\n"
+        "       blit [options] lima://name/path   (one in a Lima virtual machine; distrobox://name/path, orbstack://name/path)\n"
         "       blit [options] --notes [FOLDER] [note.md...]   (the Notes window: the notes folder of the settings, or one given)\n"
         "With a blit already running, the files open in its window and this one goes.\n"
         "  -n, --new          a blit of its own, even with one running\n"

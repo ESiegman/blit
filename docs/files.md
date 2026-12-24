@@ -1169,6 +1169,12 @@ open docker's events are followed and the list looked at again when one
 comes; while it is on show (and the window is), each running container's
 CPU and memory are asked every 2 seconds, and not otherwise.
 
+Under them are the machine's other Linux environments: Distrobox's boxes,
+Lima's virtual machines, OrbStack's machines and the folder's Nix shells
+([Local Linux environments](remote.md#local-linux-environments)). The keys are
+the same, and ask that environment's own tool; Enter is a shell in it, as
+`x` is, since it has no logs.
+
 | | |
 |---|---|
 | Enter | a container's logs (`docker logs -f`) in a terminal tab; a compose project's; an image's history |

@@ -3,15 +3,21 @@
 // projects on the machine the file in front is on (this one, or another
 // through blit's agent: docker there), each a line. Through the command
 // line (`docker ps -a --format '{{json .}}'`, `docker images`, `docker
-// compose ls`), as the design has it, never the engine's socket. Keys:
+// compose ls`), as the design has it, never the engine's socket. Beside
+// them, the machine's other Linux environments, each kind under its name:
+// Distrobox's, Lima's, OrbStack's, and the Nix shells the folder open brings
+// (localenvs.hpp), listed by their own tools, each on a worker of its own.
+// Keys:
 //
 //   Enter   a container's logs (docker logs -f, in a terminal tab: search,
 //           problems, kept after it ends); a compose project's logs
 //   x       a shell in it (docker exec -it ... sh), in a terminal tab
-//   o       open it as a folder (docker://NAME/), blit's agent copied in
+//   o       open it as a folder (docker://NAME/), blit's agent copied in; an
+//           environment on the folder open here, where it has it too
 //   s       start it, or stop it; r restart it
 //   D       remove it (a container, an image), asked first
 //   i       docker inspect, as a JSON tree
+//           (an environment: Enter is a shell too, and its own tool does the rest)
 //   R       look again
 //
 // While the tab is open, docker's events come (docker events), and the list
@@ -23,6 +29,7 @@
 #include <algorithm>
 #include <atomic>
 #include <condition_variable>
+#include <map>
 #include <memory>
 #include <mutex>
 #include <thread>
@@ -37,6 +44,7 @@
 #include "fsio.hpp"
 #include "gitpanel.hpp"
 #include "json.hpp"
+#include "localenvs.hpp"
 #include "missing.hpp"
 #include "remote.hpp"
 #include "wake.hpp"
@@ -76,6 +84,9 @@ std::string padded(std::string s, size_t n) {
     return s;
 }
 
+// (What tells a line from the others of its kind: two Nix shells may be called the same.)
+std::string line_key(const ContainerRow& r) { return r.scheme.empty() ? r.name : r.scheme + ":" + r.id; }
+
 }  // namespace
 
 struct ContainersTab {
@@ -84,6 +95,8 @@ struct ContainersTab {
     bool watching = false;          // (its events and stats asked for)
     using Row = ContainerRow;  // (containers.hpp)
     std::vector<Row> containers, images, compose;
+    std::map<std::string, LocalEnvs, std::less<>> envs;  // (by scheme: those that have answered)
+    size_t envs_asked = 0;                               // (and how many have not)
     std::vector<Row> lines;  // (each line's, as drawn)
     std::string why;         // (why it could not be listed)
     bool listed = false;
@@ -110,7 +123,9 @@ struct ContainersTab {
 struct ContainersFeature::ContainersUi {
     struct Came {
         u64 doc = 0;
-        enum Kind : u8 { kList, kStats, kEvent, kDone } kind = kList;
+        enum Kind : u8 { kList, kStats, kEvent, kDone, kEnvs, kPlace } kind = kList;
+        std::string scheme, place;  // (kEnvs: which; kPlace: the folder to open)
+        LocalEnvs envs;
         std::vector<ContainersTab::Row> containers, images, compose;
         std::vector<std::pair<std::string, std::pair<std::string, std::string>>> stats;  // (name, cpu, mem)
         std::string why, said, engine;
@@ -200,6 +215,7 @@ void ContainersFeature::list(Doc& d) {
     ContainersTab& t = *d.containers;
     if (t.listing) return;
     t.listing = true;
+    list_envs(d);
     std::shared_ptr<ContainersUi> ui = ui_;
     ++ui->working;
     const u64 doc = d.id;
@@ -239,6 +255,58 @@ void ContainersFeature::list(Doc& d) {
     });
 }
 
+// The local environments (localenvs.hpp), each kind asked on a worker of
+// its own: a flake's shells may take a while to be known.
+void ContainersFeature::list_envs(Doc& d) {
+    ContainersTab& t = *d.containers;
+    if (t.envs_asked) return;
+    const std::string* const root = workspace_.open_folder();
+    std::string on, folder;
+    if (root && !split_remote(*root, &on, &folder)) folder = *root;
+    if (!root || on != t.host) folder.clear();
+    for (const LocalEnvKind& kind : local_env_kinds()) {
+        ++t.envs_asked, ++ui_->working;
+        ui_->workers.emplace_back([ui = ui_, doc = d.id, host = t.host, folder, &kind](std::stop_token stop) {
+            ContainersUi::Came c;
+            c.doc = doc, c.kind = ContainersUi::Came::kEnvs, c.scheme = std::string(kind.scheme);
+            std::string out, err, why;
+            int code = 0;
+            if (engine_capture(host, local_env_list(kind, folder), {}, 120'000, stop, &out, &err, &code, &why)) c.envs = local_envs_read(kind, code, out, err);
+            else c.envs.why = why;
+            ui->post(std::move(c));
+        });
+    }
+}
+
+// An environment opened as a folder: the one open here, where it is there at
+// the same path, else its home (asked in it; the first time, being let in
+// may take minutes).
+void ContainersFeature::open_env(Doc& d, const ContainerRow& row) {
+    const std::string* const root = workspace_.open_folder();
+    const std::string on = d.containers->host, host = row.scheme + ":" + row.id + (on.empty() ? "" : "@" + on);
+    std::string from, folder;
+    if (root && !split_remote(*root, &from, &folder)) folder = *root;
+    if (from != on) folder.clear();
+    ++ui_->working;
+    status_.notify("Opening " + row.name + "\xE2\x80\xA6");
+    ui_->workers.emplace_back([ui = ui_, doc = d.id, on, host, folder, name = row.name](std::stop_token stop) {
+        ContainersUi::Came c;
+        c.doc = doc, c.kind = ContainersUi::Came::kPlace;
+        std::string out, err, why;
+        int code = 0;
+        if (!engine_capture(on, hop_exec(host, {}, local_env_place(folder), !on.empty()), {}, 30 * 60'000, stop, &out, &err, &code, &why)) {
+            c.why = why;
+        } else if (const std::string at = local_env_place_read(out); at.empty()) {
+            while (!err.empty() && err.back() == '\n') err.pop_back();
+            c.why = name + " could not be opened: " + (err.empty() ? "it ended with " + std::to_string(code) : err.substr(err.rfind('\n') + 1));
+        } else {
+            c.place = remote_path(host, at);
+            if (!folder.empty() && at != folder) c.said = folder + " is not in " + name + ": its home folder is open";
+        }
+        ui->post(std::move(c));
+    });
+}
+
 void ContainersFeature::done() {
     if (!ui_) return;
     ContainersUi& ui = *ui_;
@@ -249,8 +317,9 @@ void ContainersFeature::done() {
     }
     std::vector<u64> relist;
     for (ContainersUi::Came& c : came) {
-        if (c.kind == ContainersUi::Came::kList || c.kind == ContainersUi::Came::kDone) ui.working = ui.working ? ui.working - 1 : 0;
-        if (c.kind == ContainersUi::Came::kDone) {
+        if (c.kind == ContainersUi::Came::kList || c.kind == ContainersUi::Came::kDone || c.kind == ContainersUi::Came::kEnvs || c.kind == ContainersUi::Came::kPlace) ui.working = ui.working ? ui.working - 1 : 0;
+        if (c.kind == ContainersUi::Came::kPlace && !c.place.empty()) session_.open_project(c.place);
+        if (c.kind == ContainersUi::Came::kDone || c.kind == ContainersUi::Came::kPlace) {
             if (!c.why.empty()) status_.notify(c.why, 1);
             else if (!c.said.empty()) status_.notify(c.said);
         }
@@ -280,6 +349,12 @@ void ContainersFeature::done() {
                 if (changed) fill(*d);
                 break;
             }
+            case ContainersUi::Came::kEnvs:
+                if (t.envs_asked) --t.envs_asked;
+                t.envs.insert_or_assign(c.scheme, std::move(c.envs));
+                fill(*d);
+                break;
+            case ContainersUi::Came::kPlace: break;
             case ContainersUi::Came::kEvent:
             case ContainersUi::Came::kDone:
                 if (!std::ranges::contains(relist, c.doc)) relist.push_back(c.doc);
@@ -300,7 +375,7 @@ void ContainersFeature::fill(Doc& d) {
     // (what the cursor is on, to find again)
     ContainersTab::Row::Kind was_kind = ContainersTab::Row::kNone;
     std::string was_name;
-    if (const u64 l = d.ed.buf.line_of(d.ed.cursor()); l < t.lines.size()) was_kind = t.lines[l].kind, was_name = t.lines[l].name;
+    if (const u64 l = d.ed.buf.line_of(d.ed.cursor()); l < t.lines.size()) was_kind = t.lines[l].kind, was_name = line_key(t.lines[l]);
     t.lines.clear();
     auto put = [&](const std::string& line, u8 st, ContainersTab::Row row) {
         off.push_back(static_cast<u32>(text.size()));
@@ -331,6 +406,26 @@ void ContainersFeature::fill(Doc& d) {
         put("", 0, {});
         put("No containers", 4, {});
     }
+    std::string lacking;
+    for (const LocalEnvKind& kind : local_env_kinds()) {
+        const auto e = t.envs.find(kind.scheme);
+        if (e == t.envs.end()) continue;
+        if (e->second.missing) lacking += (lacking.empty() ? "" : ", ") + std::string(kind.tool);
+        if (e->second.missing || (e->second.rows.empty() && e->second.why.empty())) continue;
+        put("", 0, {});
+        put(kind.title, 3, {});
+        if (!e->second.why.empty()) put("  " + e->second.why, 4, {});
+        size_t nw = 8, iw = 8;
+        for (const ContainersTab::Row& r : e->second.rows) nw = std::max(nw, std::min<size_t>(r.name.size(), 30)), iw = std::max(iw, std::min<size_t>(r.image.size(), 36));
+        for (const ContainersTab::Row& r : e->second.rows) {
+            const bool up = r.state == "running" || r.state.empty();  // (a Nix shell is always there)
+            std::string line = std::string(r.state == "running" ? "\xE2\x97\x8F " : r.state.empty() ? "  " : "\xE2\x97\x8B ") + padded(r.name, nw) + "  " + padded(r.image, iw);
+            for (const std::string* s : {&r.status, &r.size, &r.files})
+                if (!s->empty()) line += "  " + *s;
+            while (!line.empty() && line.back() == ' ') line.pop_back();
+            put(line, up ? 0 : 4, r);
+        }
+    }
     if (!t.compose.empty()) {
         put("", 0, {});
         put("Compose projects", 3, {});
@@ -343,15 +438,57 @@ void ContainersFeature::fill(Doc& d) {
         for (const ContainersTab::Row& r : t.images) nw = std::max(nw, std::min<size_t>(r.name.size(), 48));
         for (const ContainersTab::Row& r : t.images) put("  " + padded(r.name, nw) + "  " + padded(r.id.substr(0, 12), 12) + "  " + padded(r.size, 9) + "  " + r.created, 0, r);
     }
+    if (!lacking.empty() && !t.envs_asked) {
+        put("", 0, {});
+        put("Not installed on " + machine_name(t.host) + ": " + lacking, 4, {});
+    }
     // (the cursor on the line it was on, by what is on it)
     i64 at = -1;
     for (size_t i = 0; i < t.lines.size(); ++i)
-        if (t.placed ? (was_kind != ContainersTab::Row::kNone && t.lines[i].kind == was_kind && t.lines[i].name == was_name) : t.lines[i].kind != ContainersTab::Row::kNone) {
+        if (t.placed ? (was_kind != ContainersTab::Row::kNone && t.lines[i].kind == was_kind && line_key(t.lines[i]) == was_name) : t.lines[i].kind != ContainersTab::Row::kNone) {
             at = static_cast<i64>(i);
             break;
         }
-    if (t.listed) t.placed = true;
+    if (t.listed && at >= 0) t.placed = true;
     panels_.view_fill(d.id, std::move(text), std::move(off), std::move(style), at, 0);
+}
+
+// A key on an environment's line: its own tool's words for it.
+void ContainersFeature::env_key(Doc& d, const ContainerRow& row, const SDL_KeyboardEvent& k, bool enter, const std::string& dir) {
+    const LocalEnvKind* const kind = local_env_kind(row.scheme);
+    const HopKind* const hop = hop_kind(row.scheme + ":" + row.id);
+    if (!kind || !hop) return;
+    const bool shift = (k.mod & SDL_KMOD_SHIFT) != 0, up = row.state == "running";
+    const std::string tool = hop_program(*hop), where = machine_name(d.containers->host);
+    auto run = [&](std::vector<LocalEnvKind::Words> all, const std::string& said) {
+        std::string sh;
+        for (const LocalEnvKind::Words& w : all) sh += (sh.empty() ? "" : " && ") + tool + " " + sh_join(w);
+        act_sh(d, sh, said, kind->tool);
+    };
+    if (enter || k.key == SDLK_X || k.key == SDLK_O) {
+        if (!up && !kind->enters_stopped) return status_.notify(row.name + " is not running (s starts it)", 1);
+        if (k.key == SDLK_O) return open_env(d, row);
+        const std::string* const root = workspace_.open_folder();  // (in the folder open, which most of these have too)
+        terms_.term_open(dir.empty() && root && !is_remote(*root) ? *root : dir, tool + " " + sh_join(kind->shell(row.id)), "Shell: " + row.name);
+    } else if (shift && k.key == SDLK_D) {
+        if (!kind->remove) return status_.notify("A Nix shell is the folder's: there is nothing to remove");
+        if (status_.confirm("Remove " + row.name + " (" + kind->tool + ") on " + where + ", with what is in it?", "Remove")) run({kind->remove(row.id)}, "Removing " + row.name);
+    } else if (k.key == SDLK_S || k.key == SDLK_R) {
+        if (!kind->start) return status_.notify("A Nix shell is neither started nor stopped: Enter or x is a shell in it, o opens it");
+        if (k.key == SDLK_R && up) run({kind->stop(row.id), kind->start(row.id)}, "Restarting " + row.name);
+        else if (up) run({kind->stop(row.id)}, "Stopping " + row.name);
+        else run({kind->start(row.id)}, "Starting " + row.name);
+    } else if (k.key == SDLK_I) {
+        if (!kind->inspect) return status_.notify(std::string(kind->tool) + " has nothing more to say of " + row.name);
+        views_.json_tree_from(row.scheme + "-inspect:" + d.containers->host + ":" + row.id, "inspect " + row.name,
+                              [host = d.containers->host, line = "exec " + tool + " " + sh_join(kind->inspect(row.id)), name = std::string(kind->tool)](std::stop_token stop, std::string* text, std::string* why) {
+                                  std::string err;
+                                  int code = 0;
+                                  if (!engine_capture(host, {"/bin/sh", "-c", line}, {}, 30'000, stop, text, &err, &code, why)) return false;
+                                  if (code != 0) return *why = name + ": " + first_line(err), false;
+                                  return true;
+                              });
+    }
 }
 
 // What a container's (or project's, or image's) line asks docker, on a worker: then the list again.
@@ -370,6 +507,28 @@ void ContainersFeature::act(Doc& d, std::vector<std::string> args, const std::st
         if (!engine_capture(host, docker_argv(engine, args), {}, 120'000, stop, &out, &err, &code, &why)) c.why = why;
         else if (code != 0) c.why = docker_failed(code, err, host, engine);
         else c.said = said + ": done";
+        ui->post(std::move(c));
+    });
+}
+
+// The same of an environment's tool, as a line of sh's (a virtual machine
+// may take minutes to start).
+void ContainersFeature::act_sh(Doc& d, const std::string& line, const std::string& said, const std::string& tool) {
+    ++ui_->working;
+    status_.notify(said + "\xE2\x80\xA6");
+    ui_->workers.emplace_back([ui = ui_, doc = d.id, host = d.containers->host, line, said, tool](std::stop_token stop) {
+        ContainersUi::Came c;
+        c.doc = doc, c.kind = ContainersUi::Came::kDone;
+        std::string out, err, why;
+        int code = 0;
+        if (!engine_capture(host, {"/bin/sh", "-c", line}, {}, 30 * 60'000, stop, &out, &err, &code, &why)) {
+            c.why = why;
+        } else if (code != 0) {
+            while (!err.empty() && err.back() == '\n') err.pop_back();
+            c.why = tool + ": " + (err.empty() ? "it ended with " + std::to_string(code) : err.substr(err.rfind('\n') + 1));
+        } else {
+            c.said = said + ": done";
+        }
         ui->post(std::move(c));
     });
 }
@@ -413,6 +572,7 @@ bool ContainersFeature::key(const SDL_KeyboardEvent& k) {
                 terms_.term_open(dir, docker + " history " + sh_word(row.id), "History: " + row.name);
             }
             return took();
+        case ContainersTab::Row::kEnv: return env_key(*d, row, k, enter, dir), took();
         case ContainersTab::Row::kContainer: break;
     }
     const bool up = row.state == "running";
@@ -463,6 +623,10 @@ std::string ContainersFeature::dump() {
     const ContainersTab& t = *d->containers;
     std::string out = t.title + (t.why.empty() ? "" : " | " + t.why);
     for (const ContainersTab::Row& r : t.containers) out += " | " + r.name + " " + r.image + " " + r.state + (r.cpu.empty() ? "" : " " + r.cpu + " " + r.mem.substr(0, r.mem.find(" /")));
+    for (const auto& [scheme, e] : t.envs) {
+        if (!e.why.empty()) out += " | " + scheme + ": " + e.why;
+        for (const ContainersTab::Row& r : e.rows) out += " | " + scheme + " " + r.name + (r.state.empty() ? "" : " " + r.state);
+    }
     for (const ContainersTab::Row& r : t.compose) out += " | compose " + r.name + " " + r.status;
     for (const ContainersTab::Row& r : t.images) out += " | image " + r.name;
     return out;

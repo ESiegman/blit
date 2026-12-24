@@ -67,6 +67,7 @@
 #include "scripthooks.hpp"
 #include "trust.hpp"
 #include "termtabs.hpp"
+#include "throwaway.hpp"
 #include "wake.hpp"
 
 namespace blit {
@@ -737,7 +738,7 @@ void App::session_save(SaveWhy why) {
         scratch().keep();  // (the scratch tabs, kept whatever the session does)
         for (Doc* d : open_docs()) undo_keep(*d);  // (and each saved file's undo history)
     }
-    if (u.folder.empty() || u.dir.empty() || !cfg_.restore) return;
+    if (u.folder.empty() || u.dir.empty() || !cfg_.restore || throwaway_path(u.folder)) return;
     // The unsaved snapshots: each tab with changes not saved (a new file's
     // too, one here or nowhere yet, or on another machine: kept here), its
     // text written again only when it has changed since. Its pieces are
