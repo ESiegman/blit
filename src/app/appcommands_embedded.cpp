@@ -34,6 +34,7 @@
 #include "appkconfig.hpp"
 #include "appkicad.hpp"
 #include "appkicadprobe.hpp"
+#include "appboardsim.hpp"
 #include "appdevicetree.hpp"
 #include "apphandoff.hpp"
 #include "appmemmap.hpp"
@@ -76,6 +77,8 @@ BLIT_COMMANDS(Embedded, 2500) {
     cmds.own("Show the devicetree", {}, [this] { devicetree().tree(); });
     cmds.own("Show the devicetree's pins", {}, [this] { devicetree().pins(); });
     cmds.own("Check the devicetree against the schematic (KiCad)", {}, [this] { devicetree().against_schematic(); });
+    cmds.own("Make a Renode board from the devicetree", {}, [this] { board_sim().make(); });
+    cmds.own("Run a board script\xE2\x80\xA6", {}, [this] { board_sim().run(); });
     cmds.own("Find the pack for this chip\xE2\x80\xA6", {}, [this] { packs().find(); });
     cmds.own("Add a library to the project\xE2\x80\xA6", {}, [this] { fw_libs().add(); });  // (PlatformIO, Arduino, ESP-IDF: appfwlibs.cpp)
     // Serial monitors: a terminal tab whose program is the device on a port (appserial.cpp).

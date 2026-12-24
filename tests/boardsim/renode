@@ -1,0 +1,147 @@
+#!/usr/bin/env python3
+"""A stand-in for Renode, for the board script tests: its monitor on a port,
+as blit talks to it, and in place of the emulated board a few lines that do
+what app.c does (tests/boardsim_runs.py and tests/drive/boardsim.py put this
+folder on the PATH). In its environment:
+
+  FAKE_RENODE_LACKS  a model this one has not: the platform is refused at
+                     its line, as Renode does
+  FAKE_RENODE_DIES   a command it dies at, with an exception on its stderr
+  FAKE_RENODE_SAID   a file every command is written to
+"""
+import os
+import re
+import socket
+import sys
+
+
+class Board:
+    """app.c: what it prints as its pins, its modem and its RAM change."""
+
+    def __init__(self):
+        self.pins, self.kept, self.stuck = {}, False, set()
+        self.ports = {}   # "sysbus.usart1": the number blit listens to it by
+        self.reset()
+
+    def reset(self):
+        self.booted = self.was = self.there = self.bad = False
+        self.lost, self.got, self.wait = 0, b"", 0
+
+    def console(self):
+        return min(self.ports.values(), default=0)
+
+    def step(self, said):
+        """10 ms of it."""
+        def say(line):
+            said.extend((self.console(), c) for c in (line + "\r\n").encode())
+        if not self.booted:
+            self.booted = True
+            say("boot, memory kept" if self.kept else "boot, memory lost")
+            self.kept = True
+        pressed = not self.pins.get(self.button(), True)
+        if pressed != self.was:
+            say("button pressed" if pressed else "button released")
+        self.was = pressed
+        bad = bool(self.stuck)
+        if bad != self.bad:
+            say("memory fault" if bad else "memory good")
+        self.bad = bad
+        if self.wait:  # (an "AT" is out)
+            if b"OK" in self.got:
+                if not self.there:
+                    say("modem ready")
+                self.there, self.lost = True, 0
+            else:
+                self.lost += 1
+                if self.lost == 3:
+                    say("modem lost")
+                    self.there = False
+        self.got, self.wait = b"", 1
+        said.extend((max(self.ports.values(), default=1), c) for c in b"AT\r")
+
+    def button(self):
+        return next((p for p in self.pins), None)
+
+
+class Monitor:
+    def __init__(self):
+        self.board, self.said, self.name = Board(), [], "monitor"
+
+    def do(self, line):
+        """A command; what it answers."""
+        b = self.board
+        words = line.split()
+        if words[0] == "include":
+            with open(line.split("@", 1)[1]) as f:
+                return "" if "class BlitBoard" in f.read() else self.error(line, "no such class")
+        if line.startswith("mach create"):
+            self.name = line.split('"')[1]
+        elif line.startswith("machine LoadPlatformDescription"):
+            path, lacks = line.split("@", 1)[1], os.environ.get("FAKE_RENODE_LACKS")
+            with open(path) as f:
+                for n, l in enumerate(f, 1):
+                    if lacks and re.match(r"\w+: %s @" % re.escape(lacks), l):
+                        return self.error(line, "Error E04: Could not resolve type: '%s'.\nAt %s:%d:%d:\n%s" % (lacks, path, n, l.index(":") + 3, l))
+        elif words[0] == "blit":
+            return self.blit(words[1], words[2:], line)
+        elif line.startswith("emulation RunFor"):
+            for _ in range(max(1, round(float(line.split('"')[1]) / 0.01))):
+                b.step(self.said)
+        elif line == "machine Reset":
+            b.reset()
+        elif line == "version":
+            return "a stand-in"
+        elif words[0] not in ("emulation", "machine", "sysbus", "cpu", "Clear"):
+            return "No such command or device: " + words[0]
+        return ""
+
+    def blit(self, what, a, line):
+        b = self.board
+        if what == "Listen":
+            b.ports[a[0]] = int(a[1])
+        elif what == "Take":
+            said, self.said = self.said, []
+            return "<" + "".join("%d:%02x " % s for s in said) + ">"
+        elif what == "Put":
+            b.got += bytes.fromhex(a[1].strip('"'))
+        elif what == "Level":
+            b.pins[(a[0], a[1])] = a[2] == "true"
+        elif what == "Stick":
+            b.stuck.add((a[1], a[2]))
+        elif what == "Free":
+            b.stuck.discard((a[1], a[2]))
+        elif what == "Scribble":
+            b.kept = False
+        elif what == "Channel" and a[1].strip('"') != "Temperature":
+            return self.error(line, a[0].strip('"') + " has no channel " + a[1].strip('"') + ": Temperature")
+        return ""
+
+    @staticmethod
+    def error(line, why):
+        return "There was an error executing command '%s'\n%s" % (line, why)
+
+
+def main():
+    a = sys.argv[1:]
+    if "--disable-gui" not in a or "-P" not in a:
+        sys.exit("a stand-in: only with --disable-gui and -P")
+    listening = socket.create_server(("127.0.0.1", int(a[a.index("-P") + 1])))
+    link, _ = listening.accept()
+    m, log, dies = Monitor(), os.environ.get("FAKE_RENODE_SAID"), os.environ.get("FAKE_RENODE_DIES")
+    # (Telnet's options come before the first words, as the real one's do.)
+    link.sendall(b"\xff\xfd\x00\xff\xfb\x01Renode, version 1.17.1 (a stand-in)\n\r\n\r(monitor) ")
+    with link.makefile("r", newline="\n") as lines:
+        for line in lines:
+            line = line.strip()
+            if log:
+                with open(log, "a") as f:
+                    f.write(line + "\n")
+            if dies and line.startswith(dies):
+                sys.stderr.write("Unhandled exception. System.InvalidCastException: a stand-in's.\n   at Somewhere()\n")
+                sys.exit(134)
+            said = m.do(line) if line else ""
+            answer = line + "\n\r" + (said.replace("\n", "\r\n") + "\r\r\n" if said else "") + "(%s) " % m.name
+            link.sendall(answer.encode())
+
+
+main()

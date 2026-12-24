@@ -77,6 +77,7 @@
 #include "appflashwear.hpp"
 #include "appfloorplan.hpp"
 #include "appkicadprobe.hpp"
+#include "appboardsim.hpp"
 #include "appdevicetree.hpp"
 #include "appnetlist.hpp"
 #include "appfpgaresults.hpp"
@@ -1680,6 +1681,7 @@ bool App::save() {
         custom_insns().saved(path);  // (the custom instructions' description: its faults said, its header written again)
         kicad_probe().saved(path);    // (a board's drawing, a signal's way across it: read again)
         arch().saved(path);           // (a source, the architecture's rules: checked again)
+        board_sim().saved(path);      // (a board script: what is wrong in it said)
         devicetree().saved(path);     // (the devicetree it is a part of: read again)
         design_graphs().saved(path);  // (what the build reads, what the constraints cover: drawn again)
         lsp().lens_saved();        // (and what refers to what counted again)
