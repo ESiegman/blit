@@ -107,6 +107,7 @@ class PictureLinkFeature;
 class NoteLiveFeature;
 class NoteCardsFeature;
 class NotesFeature;
+class ReqTraceFeature;
 class HexDiffFeature;
 class ForwardFeature;
 class KeptTermsFeature;
@@ -2148,6 +2149,7 @@ private:
     NoteResultsFeature& note_results();
     CodeNotesFeature& code_notes();
     NotesHereFeature& notes_here();
+    ReqTraceFeature& requirements();
     CiteFeature& cites();
     PictureLinkFeature& picture_links();
     ExportFeature& exports();

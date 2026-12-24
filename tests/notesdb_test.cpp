@@ -146,6 +146,17 @@ static void test_kept() {
     for (const NoteCardIn& c : db->cards()) cards += c.path + ":" + std::to_string(c.card.line) + " " + c.card.heading + " " + c.card.id + " " + std::to_string(c.card.id_from) + "-" + std::to_string(c.card.id_to) + " " + c.card.question + " " + c.card.answer + ";";
     check("the cards", cards, "Cards.md:2 Trees leaf 28-35 What is a leaf? A node with\nno child.;");
     std::filesystem::remove(dir + "/Cards.md");
+    put("Spec.md", "---\ncode: [~/Dev/uart, lab]\n---\n- Samples at 16x ^REQ-1\n- A name ^other\n\nDrops noise\n^REQ-2\n");
+    put("Free.md", "For no project ^REQ-3\n");
+    (void)scan(*db);
+    std::string coded;
+    for (const NoteCoded& n : db->coded()) {
+        coded += n.path;
+        for (const std::string& c : n.code) coded += " " + c;
+        for (const NoteBlock& b : n.requirements) coded += "; " + b.id + ":" + std::to_string(b.line) + " " + b.text;
+    }
+    check("the requirements of a project's notes", coded, "Spec.md ~/Dev/uart lab; REQ-1:3 Samples at 16x; REQ-2:6 Drops noise");
+    std::filesystem::remove(dir + "/Spec.md"), std::filesystem::remove(dir + "/Free.md");
     (void)scan(*db);
     std::string links;
     for (const NoteLink& l : db->links("Compilers.md")) links += (l.embed ? "!" : "") + l.target + "#" + l.heading + "|" + l.text + ";";

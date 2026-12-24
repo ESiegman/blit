@@ -60,5 +60,11 @@ extern "C" int LLVMFuzzerTestOneInput(const uint8_t* data, size_t size) {
         const std::vector<blit::NoteCard> now = blit::note_cards(named);
         must(now.size() == cards.size() && now[i].id == "k3f9ab" && now[i].line == c.line);
     }
+    for (const blit::NoteBlock& b : n.blocks) {
+        must(b.line < b.end && b.end <= lines && b.from < b.to && b.to <= size && text[b.from] == '^' && text.substr(b.from + 1, b.to - b.from - 1) == b.id);
+        blit::NoteBlock at;
+        must(!n.blocks.empty() && (&b != &n.blocks.front() || blit::note_block_around(text, b.line, &at)));
+        must(at.from <= size && at.to <= size);
+    }
     return 0;
 }

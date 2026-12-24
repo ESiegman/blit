@@ -176,6 +176,7 @@
 #include "doclib.hpp"
 #include "appcite.hpp"
 #include "appnotes.hpp"
+#include "appreqtrace.hpp"
 #include "apppicturelink.hpp"
 #include "projenv.hpp"
 #include "imagetabs.hpp"
@@ -1728,6 +1729,7 @@ bool App::save() {
         cites().saved(path);        // (a .bib file: the citations of it follow)
         sim_runs().saved(path);     // (and the simulation, when that is on)
         notes().saved(path);        // (a note: read into the notes' index again)
+        requirements().saved(path);  // (code, a test or a note: the requirements' report made again)
         history().saved(*pane_->doc);  // (a version kept in its local history)
         undo_keep(*pane_->doc);      // (and its undo history, for when it is opened again)
         if (script_) script_write(true, id);

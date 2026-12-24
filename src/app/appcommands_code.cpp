@@ -15,6 +15,7 @@
 #include "appcommands.hpp"
 #include "lsp.hpp"
 #include "apparch.hpp"
+#include "appreqtrace.hpp"
 #include "appasm.hpp"
 #include "apppasses.hpp"
 #include "appexpand.hpp"
@@ -204,6 +205,9 @@ BLIT_COMMANDS(Architecture, 720) {
     cmds.own("Check the docs' code references", {}, [this] { arch().docs_check(); });
     cmds.own("Go to the decision record named here", {}, [this] { arch().adr_go(); });
     cmds.own("Show the code that cites this decision", {}, [this] { arch().adr_cited(); });
+    cmds.own("Show the requirements and their tests", {}, [this] { requirements().show(); });
+    cmds.own("Go to the requirement named here", {}, [this] { requirements().go(); });
+    cmds.own("Show the code that cites this requirement", {}, [this] { requirements().cited(); });
 }
 
 }  // namespace blit

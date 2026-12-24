@@ -81,6 +81,7 @@ BLIT_COMMANDS(Docs, 1500) {
     cmds.own("Peek at the linked note", {}, [this] {
         if (Doc* d = pane_->doc; !code_notes().follow(d->ed.cursor(), true, true)) note_links().peek_here();
     }).needs |= kNeedText;
+    cmds.own("Copy a link to this block", {}, [this] { note_links().block_link(); }).needs |= kNeedText;
     cmds.own("Show the links to this note", {}, [this] { note_links().links_show(); });
     cmds.own("Show the notes' tags", {}, [this] { note_links().tags_show(); });
     cmds.own("Show the notes about this place", {}, [this] { panel_show_named("Notes"); });
