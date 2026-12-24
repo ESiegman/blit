@@ -11,7 +11,9 @@
 //
 // Nothing here knows of windows or of the app (the standard library and
 // common.hpp only), so that blit's agent can carry it too.
+#include <algorithm>
 #include <deque>
+#include <span>
 #include <string>
 #include <string_view>
 #include <unordered_map>
@@ -29,6 +31,7 @@ struct TraceTrack {
     TraceKind kind = TraceKind::kThread;
     u32 rows = 0;     // its spans' rows (once finished)
     u32 order = 0;    // where it sorts among its parent's children
+    bool nested = true;  // each of its spans is inside one on the row above it, as calls are (once finished)
 };
 
 struct TraceSpan {
@@ -36,6 +39,7 @@ struct TraceSpan {
     u32 track = 0;
     u32 row = 0;         // (once finished)
     u32 name = 0;        // TraceIndex::name()'s
+    u32 cat = 0;         // its category, as a name, 0 none
     u64 corr = 0;        // correlation (or flow) id, 0 none
     u32 detail = 0;      // a line of its fields (TraceIndex::detail()), 0 none
     u32 place = 0;       // its source, "file:line" as a name, 0 none
@@ -60,6 +64,19 @@ public:
     u32 detail(std::string text);     // its id (0 is none)
     void span(u32 track, u64 t0, u64 t1, std::string_view name, u64 corr = 0, std::string detail = {}, std::string_view place = {});
     void span_with(u32 track, u64 t0, u64 t1, std::string_view name, u64 corr, u32 detail);  // (its detail's id, from detail())
+    void span_of(std::string_view cat, std::string_view place);  // the span just added: its category, its source ("": as it is)
+    // For a reader of many millions: room for them, then each span begun with
+    // its names' ids (name()'s) in the order they start, and ended by the
+    // number begin() gave; what is only known then set by it too. (A track's spans all added together, in that
+    // order, are not sorted again.)
+    void reserve(size_t spans) { spans_.reserve(spans); }
+    u32 begin(u32 track, u64 t0, u32 name, u32 cat = 0, u32 place = 0, u32 detail = 0);
+    void end(u32 span, u64 t1) { spans_[span].t1 = std::max(spans_[span].t0, t1); }
+    void set_detail(u32 span, u32 detail) { spans_[span].detail = detail; }
+    void set_corr(u32 span, u64 corr) { spans_[span].corr = corr; }
+    void set_track_name(u32 track, std::string name) { tracks_[track].name = std::move(name); }
+    u32 span_detail(u32 span) const { return spans_[span].detail; }
+    void set_name(u32 span, u32 name, u32 cat, u32 place) { spans_[span].name = name, spans_[span].cat = cat, spans_[span].place = place; }
     void instant(u32 track, u64 t, std::string_view name);
     void counter(u32 track, u64 t, double value);
     // Times made to start from the earliest, spans sorted and laid into rows.
@@ -84,8 +101,15 @@ public:
     i64 prev_span(u32 track, u32 row, u64 t) const;
     // The other spans of a span's correlation id, in time order.
     std::vector<u32> flow(u32 span) const;
-    // The spans whose names have `text` in them (case ignored), by start.
+    // The names that have `text` in them (case ignored) and spans of them.
     std::vector<u32> find(std::string_view text) const;
+    // The spans of a name, by track, then by start.
+    std::span<const u32> named(u32 name) const;
+    // Of the spans of these names, by start (then by number): the first after
+    // time t and span `at`, or the last before them; -1 none. Asked by binary
+    // search, however many there are.
+    i64 next_named(std::span<const u32> names, i64 t, i64 at) const;
+    i64 prev_named(std::span<const u32> names, i64 t, i64 at) const;
     // Instants of a track (time, name id).
     const std::vector<std::pair<u64, u32>>& instants(u32 track) const;
     size_t memory() const;
@@ -97,7 +121,9 @@ private:
     };
     std::vector<TraceTrack> tracks_;
     std::vector<std::vector<Row>> rows_;  // a track's rows
-    std::vector<TraceSpan> spans_;
+    std::vector<TraceSpan> spans_;     // (by track, then start, an outer one before what is in it)
+    std::vector<u32> track_first_;     // a track's first of them (and one past the last track's last)
+    std::vector<u32> by_name_, name_first_;  // the spans by name, in their order; a name's first of those
     std::vector<std::string> names_{""};
     std::unordered_map<std::string, u32> name_ids_;
     std::deque<std::string> details_{""};  // (a deque: each stays where it is, for detail_ids_)

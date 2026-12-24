@@ -94,7 +94,7 @@ DOMAINS = {
         markdown mdparse mathdraw htmldoc matfile datafile arraystore arraytable chunkadvice chunkcodec hdfstore netcdf zarrstore texdata viridis fft audiofile audioview picturestore arraycmp regextest regexengines regexpcre2 inspect remotetable selpipe aligntext colourvalue symbolnames numbercol numformat valuedecode datagen mdtable matrixedit tableedit numbuf
         numplot msgtree msgcbor msgpack msgproto protofile ksyexpr ksyfile ksyread appmessages""",
     # Traces read and indexed: Perfetto's, rocprof's, SystemView's, CSV.
-    "traces": "traceindex tracereaders traceperfetto tracecsv tracerocpd traceview sysview systrace itrace itraceetm itraceinsn itracelist itracemtb itraceriscv itraceunit itracewalk",
+    "traces": "traceindex tracereaders traceperfetto tracecsv tracerocpd traceview traceprofile traceuftrace tracefxt tracecpu tracecpufiles sysview systrace itrace itraceetm itraceinsn itracelist itracemtb itraceriscv itraceunit itracewalk",
     # The build: what the folder builds and runs (run.json, tasks.json,
     # other tools' files, the SDKs, a project's environment), the simulator
     # a task runs.

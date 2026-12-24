@@ -135,6 +135,7 @@ may differ from it in a way the stand-in does not show.
 | Rule checks, CERT C and C++ | semgrep 1.190, Opengrep 1.12, ast-grep 0.51, clang-tidy 23.1, cppcheck 2.13, on Linux | Dec 2026 | Findings of all five under their rules, waived by the comment each reads; no network connection opened by any (strace) |
 | Lines that lose precision | Herbgrind (Valgrind 3.15) and Verrou 2.7.0, on Linux x86-64 | Dec 2026 | The smaller root of a quadratic: the subtraction that cancels found by both, and the results it spoils led back to it and to the `sqrt` before it (`tests/precision` is these runs) |
 | Mutation testing | mutmut 3.10, a StrykerJS 9 report | Dec 2026 | Surviving mutants shown at their lines |
+| Every call on a timeline | uftrace 0.19's recordings, on Linux x86-64; a Fuchsia trace of Fuchsia's own (Perfetto's test data) | Dec 2026 | Every call, depth and time as `uftrace replay` gives them, C++ and C, PIE and not; a 1 GB recording read in 4 seconds. magic-trace's own files not yet: it needs a CPU with Intel PT, so its format is met as its writer's source writes it |
 | CPU energy | perf 7.0, with and without permission | Dec 2026 | perf's output read (the machine's RAPL counter read 0, so no real figure yet) |
 
 Not yet tried with the real tool: Vivado and xsim, Questa and its WLF

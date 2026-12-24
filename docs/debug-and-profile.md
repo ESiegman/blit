@@ -5,7 +5,7 @@ The debugger (lldb-dap, gdb, rocgdb or debugpy), recordings you can run backward
 On this page:
 
 - [Debugging](#debugging): [Breakpoints, F5 and stepping](#breakpoints-f5-and-stepping) · [Breakpoints of every kind](#breakpoints-of-every-kind) · [blit's own scripts](#blits-own-scripts) · [Values](#values) · [Running to a place, attaching, Python](#running-to-a-place-attaching-python) · [Threads, signals and crashes](#threads-signals-and-crashes) · [Disassembly, memory and registers](#disassembly-memory-and-registers) · [Sessions, the console and exceptions](#sessions-the-console-and-exceptions) · [Which debugger](#which-debugger) · [A value in each lane](#a-value-in-each-lane) · [The project's own debugger commands](#the-projects-own-debugger-commands) · [Watches opened](#watches-opened) · [A value in its own view](#a-value-in-its-own-view) · [Linked structures as a graph](#linked-structures-as-a-graph) · [Memory as values](#memory-as-values) · [Recording and replay (rr)](#recording-and-replay-rr) · [Crashes](#crashes) · [Debug bundles](#debug-bundles)
-- [Profiling](#profiling): [Attaching](#attaching) · [Causal profiling (Coz)](#causal-profiling-coz) · [Events, energy and the CPU](#events-energy-and-the-cpu) · [Benchmarking commands](#benchmarking-commands) · [Build times and parameter sweeps](#build-times-and-parameter-sweeps) · [Tracy](#tracy) · [Limits of profiling](#limits-of-profiling)
+- [Profiling](#profiling): [Attaching](#attaching) · [Causal profiling (Coz)](#causal-profiling-coz) · [Events, energy and the CPU](#events-energy-and-the-cpu) · [Benchmarking commands](#benchmarking-commands) · [Build times and parameter sweeps](#build-times-and-parameter-sweeps) · [Tracy](#tracy) · [Every call on a timeline](#every-call-on-a-timeline) · [System calls on a timeline](#system-calls-on-a-timeline) · [Limits of profiling](#limits-of-profiling)
 
 ## Debugging
 
@@ -1331,6 +1331,46 @@ with `-g`); without it the tab still shows the functions.
 
 perf records user-space call stacks only (`--user-callchains`), which
 works at the default `perf_event_paranoid` of 2 without root.
+
+### Every call on a timeline
+
+A profile says where time goes; a trace of each call says when, in what
+order, and which one of a million was slow. "Open a trace…" (`\pt`) opens
+two recorders' files in the Trace tab, each thread a track, each call a
+span inside its caller's:
+
+- **uftrace** (Linux; a program built with `-pg` or
+  `-finstrument-functions`, or as it is with `-P .`): its recording is a
+  folder, `uftrace.data`. Give the folder or any file in it, or
+  `blit uftrace.data`, or right-click it in the file tree, *Open its
+  trace*. Arguments and return values (`uftrace record -a`, or `-A` and
+  `-R`) are in a call's fields (`K`) and beside it at the cursor. A
+  forked process is a group of its own. Where the recorder noted it, a
+  wait is a span *not running (switched out)* inside the call that
+  waited. Its events, and the records it lost, are instants; the heading
+  says how many were lost. Of `-k`'s recordings, the kernel's functions
+  are not shown, and the heading says so.
+- **magic-trace** (Intel PT: every call of the last milliseconds, the
+  program built as usual): its `trace.fxt`, `.fxt.gz` or `.fxt.zst`. A
+  call that began before the recording did is shown from as early as it
+  could be, and says so. Another program's Fuchsia trace (`.fxt`,
+  `.ftf`) opens too: its spans, async spans, flows (`f`), counters and
+  instants.
+
+Enter on a call goes to its function. Its line is the recording's own
+(`uftrace record --srcline`, magic-trace's debug information), else the
+program's or library's debug information (`-g`), if it is where it was,
+beside the recording or in a folder above it. A program built again since
+is asked by the function's name. A source file that is somewhere else now
+is looked for in the folder you work in, by the end of its path. On another
+machine, the lines are those of that machine's programs outside `/usr` and
+`/lib`, and its files are opened.
+
+`/` finds functions by name, `n` and `N` go through their calls, `v` and
+then Enter makes a profile of a range: each function's own time in it. A
+recording of gigabytes opens too, the tab saying how far it is: 1 GB
+(33 million calls) takes about 4 seconds and 2 GB of memory, and moves as a
+small one does.
 
 ### System calls on a timeline
 

@@ -51,6 +51,7 @@
 #include "remote.hpp"
 #include "textbox.hpp"
 #include "uipaint.hpp"
+#include "tracecpu.hpp"
 #include "tree.hpp"
 #include "wake.hpp"
 
@@ -2351,6 +2352,8 @@ void App::panel_menu_open(const std::string& target, int x, int y) {
     const FileTree::Node* node = s.tree.find(target);
     if (node && node->dir && (is_remote(target) ? data_kind(target) == DataKind::kArrays : is_array_folder(target)))  // (a Zarr store)
         items.push_back({"Open its arrays", {}, [this, target] { tables().arrays_open(target); }});
+    if (node && node->dir && uftrace_folder_of(target) == target)  // (a uftrace recording)
+        items.push_back({"Open its trace", {}, [this, target] { profiling().trace_open(target); }});
     std::vector<ContextItem> more = plugins().script_context("tree", {{"path", target}, {"dir", node && node->dir}, {"root", s.tree.root()}});
     if (!more.empty()) {
         items.push_back({});

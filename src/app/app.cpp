@@ -169,6 +169,7 @@
 #include "pdftabs.hpp"
 #include "tabletabs.hpp"
 #include "datafile.hpp"
+#include "tracecpu.hpp"
 #include "uipaint.hpp"
 #include "vim.hpp"
 #include "watch.hpp"
@@ -481,7 +482,7 @@ bool App::init(std::string* err) {
     jumps_create();
     // (A file on another machine, a picture, a PDF, a dump's waves, a table, an instruction trace, a sound or a binary is opened once the window is up.)
     const bool later_file = opt_.file && (is_remote(opt_.file) || ImageTabs::is_picture_path(opt_.file) || ImageTabs::is_data_path(opt_.file) || PdfTabs::is_pdf_path(opt_.file) || WaveTabs::is_wave_path(opt_.file) || TableTabs::is_table_path(opt_.file) || TableTabs::is_db_path(opt_.file) || TableTabs::is_data_path(opt_.file) || TableTabs::is_mat_path(opt_.file) ||
-                                         std::string_view(opt_.file).substr(std::string_view(opt_.file).find_last_of('/') + 1).starts_with("events.out.tfevents.") || std::string_view(opt_.file).ends_with(".itrace") || std::string_view(opt_.file).ends_with(".blitbundle") || PcapFeature::opens(opt_.file) || AudioFeature::opens(opt_.file) || is_array_folder(opt_.file) || binary().opens(opt_.file));
+                                         std::string_view(opt_.file).substr(std::string_view(opt_.file).find_last_of('/') + 1).starts_with("events.out.tfevents.") || std::string_view(opt_.file).ends_with(".itrace") || std::string_view(opt_.file).ends_with(".blitbundle") || PcapFeature::opens(opt_.file) || AudioFeature::opens(opt_.file) || is_array_folder(opt_.file) || is_uftrace_folder(opt_.file) || is_fxt_path(opt_.file) || binary().opens(opt_.file));
     bool folder = false;  // blit DIR: a folder to work in, and its session (see appsession.cpp)
     if (opt_.file && !later_file)
         loader = std::jthread([&] {
@@ -1221,6 +1222,7 @@ bool App::open_place(const OpenAsk& f) {
     if (!is_remote(f.path)) {
         if (struct stat st; ::stat(f.path.c_str(), &st) == 0 && S_ISDIR(st.st_mode)) {
             if (is_array_folder(full_path(f.path))) return tables().open(full_path(f.path));  // (a Zarr store: its arrays)
+            if (is_uftrace_folder(full_path(f.path))) return profiling().trace_open(full_path(f.path)), true;  // (a uftrace recording: its calls)
             if (!project_open(full_path(f.path)) && !panel_px()) panel_toggle();  // (the folder, shown)
             dirty_ = true;
             return true;
@@ -1303,6 +1305,7 @@ bool App::open_path(const char* p, bool must_exist) {
         return true;
     }
     if (!scripted && !is_remote(full) && is_array_folder(full)) return tables().open(full);  // a Zarr store, a folder: its arrays (arraystore.hpp)
+    if (!scripted && !is_remote(full) && is_uftrace_folder(full)) return profiling().trace_open(full), true;  // a uftrace recording, a folder: its calls on a timeline (tracecpu.hpp)
     if (SDL_PathInfo info; must_exist && !scripted && !is_remote(full) && (!SDL_GetPathInfo(p, &info) || info.type != SDL_PATHTYPE_FILE)) {
         notify("No file " + full, 1);
         return false;
@@ -1321,6 +1324,7 @@ bool App::open_path(const char* p, bool must_exist) {
     if (PdfTabs::is_pdf_path(full)) return pdfs().open(full);        // a PDF too (apppdf.cpp)
     if (WaveTabs::is_wave_path(full)) return wave_open(full);      // and a dump's waves (appwave.cpp)
     if (!text_open_ && (full.ends_with(".SVDat") || full.ends_with(".svdat") || full.ends_with(".SVdat"))) return profiling().trace_open(full), true;  // a SystemView recording: its timeline (sysview.hpp)
+    if (!text_open_ && is_fxt_path(full)) return profiling().trace_open(full), true;  // a Fuchsia trace, magic-trace's: its calls on a timeline (tracecpu.hpp; here or there)
     if (!text_open_ && !is_remote(full) && full.substr(full.find_last_of('/') + 1).starts_with("events.out.tfevents.")) return tables().tensorboard_open(parent_of(full)), true;  // TensorBoard's: its run's scalars, as a table
     if (TableTabs::is_db_path(full)) return tables().open(full);  // a SQLite database: its tables (here or there)
     if (TableTabs::is_mat_path(full)) return tables().open(full);  // a MAT-file: its variables (here or there)
