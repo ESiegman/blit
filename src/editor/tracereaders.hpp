@@ -3,8 +3,10 @@
 // traceEvents: B/E, X, i, C, s/f flows, M names; as clang's -ftime-trace,
 // PyTorch's profiler and Perfetto's export write it), and rocprofv3's rocpd
 // database (its regions, kernels, memory copies and markers; read where it
-// is, through blit's agent for one on another machine).
+// is, through blit's agent for one on another machine); Perfetto's, OTF2
+// archives and Nsight Systems' exports too.
 #include <functional>
+#include <memory>
 #include <stop_token>
 #include <string>
 #include <string_view>
@@ -23,6 +25,10 @@ struct TraceAbout {
     u64 spans = 0;    // (a trace of no API: its spans, all told)
     u64 samples = 0;  // (the CPU's, rocprof-sys's)
     u64 skipped = 0;  // events of kinds blit does not show (an async span never ended, an object's snapshot): said
+    u64 messages = 0, collectives = 0;  // (between ranks)
+    u32 ranks = 0;            // MPI's
+    u32 clocks = 0;           // the tracks whose times were moved onto one clock (0: none needed to be)
+    std::string broken;       // what of it was damaged or not there: said
     std::string memory;  // (GPU memory's peaks and what was never freed, as Markdown: rocprofv3's memory allocation trace)
     std::string said;    // (what of the recording is not shown, in words, for the heading)
     std::string no_source;  // (why a span has no source place, in words)
@@ -44,10 +50,32 @@ bool looks_like_perfetto(std::string_view head);
 // process or of several (each one's PID_ prefix, or folder).
 bool looks_like_rocprof_csv(const std::string& path);
 bool read_rocprof_csv(const std::vector<std::pair<std::string, std::string>>& files, TraceIndex* out, TraceAbout* about, std::string* why);
+// An OTF2 archive (Score-P's: traceotf2.cpp): its anchor's bytes (NAME.otf2),
+// its other files read by their names beside it (`stem`, NAME: "NAME.def",
+// "NAME/3.evt"), each location's as its turn comes.
+using TraceFileReader = std::function<bool(const std::string& name, std::string* bytes, std::string* why)>;
+bool looks_like_otf2(std::string_view head);
+bool read_otf2_trace(std::string_view anchor, const std::string& stem, const TraceFileReader& read, std::stop_token stop, TraceIndex* out, TraceAbout* about, std::string* why);
+// NVIDIA Nsight Systems' report as nsys exports it to SQLite (tracensys.cpp):
+// several, of one run's ranks (each a name for what is said of it), on one
+// clock by when each one's session began.
+struct NsysSession {
+    u64 start = 0;   // when it began, Unix ns (0: not in it)
+    u64 length = 0;  // (ns; 0: not in it)
+};
+bool looks_like_nsys(SqlDb& db, std::stop_token stop);
+NsysSession nsys_session(SqlDb& db, std::stop_token stop);
+bool read_nsys_trace(const std::vector<std::pair<std::string, SqlDb*>>& files, std::stop_token stop, TraceIndex* out, TraceAbout* about, std::string* why);
 // A file read as whichever of those it is (here, or another machine's:
 // a database asked there through blit's agent). progress: how much of it is
 // read, 0 to 1, told now and then of one that takes a while. (tracerocpd.cpp,
 // blit's own.)
 bool read_trace_file(const std::string& path, std::stop_token stop, TraceIndex* out, TraceAbout* about, std::string* why, const std::function<void(double)>& progress = {});
+// A file that only the Trace tab opens, by its name: .otf2, .nsys-rep,
+// .qdrep, SystemView's .SVDat.
+bool is_trace_path(std::string_view path);
+// The database a trace is in (a file here, or asked where it is through
+// blit's agent). A worker's call.
+std::unique_ptr<SqlDb> open_trace_db(const std::string& path, std::stop_token stop, std::string* why);
 
 }  // namespace blit

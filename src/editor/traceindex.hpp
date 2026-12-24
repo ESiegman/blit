@@ -77,6 +77,10 @@ public:
     void set_track_name(u32 track, std::string name) { tracks_[track].name = std::move(name); }
     u32 span_detail(u32 span) const { return spans_[span].detail; }
     void set_name(u32 span, u32 name, u32 cat, u32 place) { spans_[span].name = name, spans_[span].cat = cat, spans_[span].place = place; }
+    void span_of_names(u32 track, u64 t0, u64 t1, u32 name, u64 corr, u32 detail, u32 place);  // (each an id, from name() and detail())
+    // A correlation id found only once every span was read: each one's
+    // from `first` on becomes `to` its place there (0: none).
+    void join(const std::vector<u64>& to, u64 first = 0);
     void instant(u32 track, u64 t, std::string_view name);
     void counter(u32 track, u64 t, double value);
     // Times made to start from the earliest, spans sorted and laid into rows.

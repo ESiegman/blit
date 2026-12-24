@@ -7,11 +7,14 @@ report's order; a kernel chosen and the blocks following it; number keys,
 its tables and back; `:` SQL; an unknown schema said; here and on another
 machine (tests/fake-ssh.sh stands in for ssh). The database is made here
 from rocprof-compute's published schema (src/utils/analysis_orm.py, 2.5.0).
+Nsight Compute's reports in the same tab (ncureport.cpp), made by
+blit_ncureport_test.
 """
 
 import json
 import os
 import sqlite3
+import subprocess
 
 INIT = "blit.opt.lsp.enabled = false\nblit.opt.git.enabled = false\nblit.opt.editor.modal = false\n"
 
@@ -338,3 +341,56 @@ def test_on_another_machine(t):
     got = run(t, "remotewait;frame;tablewait;frame;tabledump;key:j;tablewait;tabledump;tabledump:db;key:4;frame;tablewait;frame;tablewait;tabledump:roof", "ssh://box" + T + "/work/rocprof_compute_vadd.db")
     t.check("another machine's analysis, asked there: the kernels, a kernel's values, the roofline", " ;; ".join(l.split(" | ")[5] if l.startswith("compute") else l.split(" | first mark")[0].split(" | ")[0] for l in got.split(" ;; ")),
             "kernel All kernels ;; kernel vector_add ;; database: asked there ;; roofline x 0.01..1000 y 43.01..490k")
+
+
+def make_reports(t):
+    """Two Nsight Compute reports of the same program, made by blit_ncureport_test."""
+    os.makedirs(t.path("ncu", "src"), exist_ok=True)
+    subprocess.run([os.path.join(os.path.dirname(t.binary), "blit_ncureport_test"), "make", t.path("ncu")], env=t.env, check=True, timeout=60)
+    t.init(INIT)
+    return t.path("ncu", "before.ncu-rep"), t.path("ncu", "after.ncu-repz")
+
+
+def test_an_nsight_compute_report(t):
+    p, _ = make_reports(t)
+    head = "compute stencil | Test GPU compute capability 8.6  | Nsight Compute 2026.4.1 | kernels 2 dispatches 2 5.00 ms | kernel "
+    t.check("a .ncu-rep: the Compute tab, its heading, all kernels' mean, least and most", run(t, "tablewait;frame;tabledump", p), head + "All kernels | list | at 1.1.1 Duration Avg 2.50 Min 1 Max 4 ms")
+    t.check("its kernels", run(t, "tablewait;tabledump:kernels", p), "All kernels 2 5.00 ms 100.0% | stencil<float>(float*, int) 1 4.00 ms 80.0% | reduce(float*) 1 1.00 ms 20.0%")
+    t.check("the sections it carries, as blocks", run(t, "tablewait;tabledump:blocks", p).split(" | 5 ")[0],
+            "1 GPU Speed Of Light Throughput 2 | 1 GPU Speed Of Light Throughput / Throughput 2 | 2 Launch Statistics 3 | 2 Launch Statistics / Clocks 2 | 2 Launch Statistics / Opcodes 2 | 3 Roofline | 3 Roofline Model 1")
+    t.check("a kernel chosen: its values", run(t, "tablewait;key:j;tablewait;frame;tabledump:block", p).split(" | ", 1)[1], "Value | 1.1.1 Duration Value 4 ms | 1.1.2 SM Frequency Value 1.50 GHz")
+    t.check("what its rules said of the kernel, and its source lines", run(t, "tablewait;key:j;tablewait;frame;tabledump:notes", p),
+            "4 0 stencil.cu:42  85.0% of the samples 85 samples, waiting for: long scoreboard 58.8%, math 28.2%; 3,000 instructions run, by 21.3 threads each"
+            " | 4 0 stencil.cu:40  10.0% of the samples 10 samples; 1,000 instructions run, by 32.0 threads each"
+            " | 4 0 stencil.cu:44  5.0% of the samples 5 samples, waiting for: math 100.0%; 10 instructions run, by 1.0 threads each"
+            " | 1 4 Bottleneck Analysis: Bottleneck (expected speedup 12.5% of the kernel) Memory is more heavily utilized than Compute: look at the memory chart (https://example.com)."
+            " Where:   Place  Samples   loop   40   tail   2 stencil.cu:42 40% of the samples")
+    t.check("its roofline", run(t, "tablewait;key:3;frame;tablewait;frame;tablewait;tabledump:roof", p).split(" | first mark")[0], "roofline x 0.01..1000 y 4..9000 | 400 GB/s, DRAM 3000 GFLOP/s | levels DRAM | marks 2")
+    got = run(t, "tablewait;key:BackSpace;frame;tabledump;key:BackSpace;frame;tabledump", p)
+    t.check("Backspace: every metric as a table; again: the Compute tab", [l.split(" | ")[0] for l in got.split(" ;; ")], ["before.ncu-rep 74 rows 6 cols Nsight Compute metrics", "compute stencil"])
+
+
+def test_nsight_compute_source_lines(t):
+    p, _ = make_reports(t)
+    go = "tablewait;key:j;tablewait;frame;key:4;frame;tabledump;key:Return;tablewait;frame;"
+    at, said, _ = run(t, go + "tabsdump", p).split(" ;; ")
+    t.check("a line chosen; its file nowhere here: said", (at.split(" | ")[-1], said), ("at note stencil.cu:42  85.0% of the samples", "blit: The source is not here: /src/app/stencil.cu"))
+    t.write("ncu/stencil.cu", "".join("line %d\n" % i for i in range(1, 60)))
+    t.check("Enter: the file of that name beside the report, at the line", run(t, go + "docdump:0;tabsdump", p).split(" ;; ")[-2:], ["> |line 42", "Compute: stencil | stencil.cu"])
+
+
+def test_nsight_compute_reports_compared(t):
+    before, after = make_reports(t)
+    got = run(t, "tablewait;key:b;comparewait;frame;finddump;key:Return;tablewait;frame;tabledump;tabledump:kernels;key:t;frame;tabledump:blocks;key:b;comparewait;frame;finddump", after).split(" ;; ")
+    t.check("b: the reports beside it", got[0], "pick [] 1 : >before.ncu-rep")
+    t.check("one chosen: against it", got[1].split(" | ")[3:5] + got[1].split(" | ")[-2:], ["kernels 2 dispatches 2 3.00 ms", "against before.ncu-rep 5.00 ms −40.0%", "at 1.1.1 Duration Avg 1.50 Min 1 Max 2 ms", "baseline 2.50 −40.0% (changed)"])
+    t.check("the kernels matched by name", got[2],
+            "All kernels 2 3.00 ms 100.0% was 5.00 ms −40.0% | stencil<float>(float*, int) 1 2.00 ms 66.7% was 4.00 ms −50.0% | reduce(float*) 1 1.00 ms 33.3% was 1.00 ms +0.0%")
+    t.check("t: only what changed", got[3], "1 GPU Speed Of Light Throughput 1 | 1 GPU Speed Of Light Throughput / Throughput 2 | 2 Launch Statistics 1 | 3 Roofline | 5 Every metric / gpu 2 | 5 Every metric / launch 1 | 5 Every metric / sm 1")
+    t.check("and with none again", got[4], "pick [] 2 : >No baseline before.ncu-rep")
+
+
+def test_not_an_nsight_compute_report(t):
+    t.init(INIT)
+    t.write("bad.ncu-rep", "not one")
+    t.check("said, not shown", run(t, "tablewait;frame;tabledump", t.path("bad.ncu-rep")), "bad.ncu-rep: not an Nsight Compute report")

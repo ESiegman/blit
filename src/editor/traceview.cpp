@@ -266,7 +266,10 @@ bool TraceView::follow() {
     if (f < 0) return false;
     const std::vector<u32> other = ix->flow(static_cast<u32>(f));
     if (other.empty()) return false;
-    select(other[0]);
+    // (The next of them in time, then round to the first: every rank's part of a collective is come by.)
+    const auto when = [&](u32 s) { return std::pair(ix->spans()[s].t0, s); };
+    const auto next = std::ranges::upper_bound(other, when(static_cast<u32>(f)), {}, when);
+    select(next == other.end() ? other[0] : *next);
     return true;
 }
 
@@ -367,7 +370,16 @@ std::vector<std::string> TraceView::span_details(u32 span) const {
     if (s.place) out.push_back("source: " + ix->name_of(s.place));
     if (s.corr) {
         std::string f = "correlation id " + std::to_string(s.corr & ((1ull << 62) - 1));
-        for (const u32 o : ix->flow(span)) f += " " + std::string(kDot) + " " + trace_short_name(ix->name_of(ix->spans()[o].name)) + " on " + ix->tracks()[ix->spans()[o].track].name + " at " + trace_time(static_cast<double>(ix->spans()[o].t0), about.unit);
+        const std::vector<u32> joined = ix->flow(span);
+        constexpr size_t kSaid = 12;  // (a collective's calls are as many as its ranks)
+        for (size_t i = 0; i < std::min(joined.size(), kSaid); ++i) {
+            const TraceSpan& o = ix->spans()[joined[i]];
+            const TraceTrack& on = ix->tracks()[o.track];
+            // (Another process's: its name too, as every rank's threads are named alike.)
+            const std::string of = on.parent >= 0 && on.parent != ix->tracks()[s.track].parent && ix->tracks()[s.track].name == on.name ? ix->tracks()[static_cast<size_t>(on.parent)].name + " \xE2\x80\xBA " : std::string();
+            f += " " + std::string(kDot) + " " + trace_short_name(ix->name_of(o.name)) + " on " + of + on.name + " at " + trace_time(static_cast<double>(o.t0), about.unit);
+        }
+        if (joined.size() > kSaid) f += " " + std::string(kDot) + " and " + std::to_string(joined.size() - kSaid) + " more";
         out.push_back(f);
     }
     return out;
@@ -419,8 +431,11 @@ void TraceView::render(TraceGrid& g, u32 cols, u32 rows) {
     if (about.copies) counts += " " + std::string(kDot) + " " + count_of(about.copies, "copy", "copies");
     if (about.samples) counts += " " + std::string(kDot) + " " + count_of(about.samples, "CPU sample", "CPU samples");
     if (about.markers) counts += " " + std::string(kDot) + " " + count_of(about.markers, "marker", "markers");
+    if (about.ranks) counts += " " + std::string(kDot) + " " + count_of(about.ranks, "rank", "ranks");
+    if (about.messages) counts += " " + std::string(kDot) + " " + count_of(about.messages, "message", "messages");
     if (about.skipped) counts += " " + std::string(kDot) + " " + count_of(about.skipped, "event", "events") + " not shown";
     if (!about.said.empty()) counts += " " + std::string(kDot) + " " + about.said;
+    if (!about.broken.empty()) counts += " " + std::string(kDot) + " incomplete";
     g.put(0, c + 2, counts, 1);
     std::string win = trace_time(std::max(0.0, t0), about.unit) + " \xE2\x80\x93 " + trace_time(std::min(len, t1), about.unit) + " (" + trace_time(t1 - t0, about.unit) + " shown)";
     if (double a = 0, b = 0; range(&a, &b)) win += "   range " + trace_time(a, about.unit) + " \xE2\x80\x93 " + trace_time(b, about.unit) + " (" + trace_time(b - a, about.unit) + ") \xC2\xB7 Enter: a profile of it, z: zoom to it";
