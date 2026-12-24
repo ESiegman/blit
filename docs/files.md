@@ -1335,7 +1335,7 @@ Enter goes to the packet the line came in. The first 16 MB are shown.
 ### The project's own packets
 
 A packet the project describes in `.blit/packets.json` ([Packets and bus
-timing](embedded.md#packets-and-bus-timing)) is shown by its name and its
+timing](embedded.md#packets-timing-and-pinouts)) is shown by its name and its
 fields' values. It is known by its start bytes, a field that is always the
 same, or its CRC. With `"port": 5005` it is looked for only on that UDP or
 TCP port, and then it needs none of those, nor a `link`:

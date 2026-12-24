@@ -304,7 +304,7 @@ add_executable(blit
   appcustominsn.cpp
   appirqlatency.cpp
   appdesigngraph.cpp
-  apppackets.cpp appbustiming.cpp
+  apppackets.cpp appbustiming.cpp appclocks.cpp apppinouts.cpp
   apptrustzone.cpp
   appulp.cpp
   appundo.cpp
@@ -354,6 +354,8 @@ set(BLIT_EMBEDDED init.example.lua src/app/hipstub/hip/hip_runtime.h src/editor/
     src/editor/softproj/start/armv7a.S src/editor/softproj/start/armv8a.S src/editor/softproj/start/microblaze.S src/editor/softproj/start/riscv.S
     src/editor/cosim/blit_cosim.h src/editor/cosim/blit_cosim.c src/editor/cosim/blit_cosim_arm64.h src/editor/cosim/blit_cosim_sim.c src/editor/cosim/blit_cosim.sv src/editor/simdbg/blit_simdbg.c
     src/editor/checkpoint/blit_checkpoint.sv src/editor/checkpoint/blit_checkpoint.h src/editor/checkpoint/blit_checkpoint_vpi.c src/editor/checkpoint/blit_checkpoint_main.cpp
+    src/editor/clocks/xilinx.json src/editor/clocks/lattice.json src/editor/clocks/stm32.json src/editor/clocks/others.json
+    src/editor/pinouts/connectors.json src/editor/pinouts/boards.json
     shaders/gen/grid.vert.spv shaders/gen/grid.frag.spv shaders/gen/grid_fx.frag.spv shaders/gen/grid_dim.frag.spv
     shaders/gen/popup.frag.spv shaders/gen/popup_fx.frag.spv shaders/gen/image.frag.spv)
 set(BLIT_EMBED_LISTS)

@@ -133,7 +133,7 @@ DOMAINS = {
     # The terminals and the tabs of their kind: a serial port's, a board's
     # stream, the shell's integration.
     "terminal": "termtabs termblocks shellint streamtab serialtab linktab appterm.hpp appterms",
-    "embedded": """provlog packet packetlink packetrun bustiming apppackets appbustiming can cankcd canbits canreplay j1939 ble blehelper cbor smp smpsession flashwear flashwearlfs flashwearesp flashweardraw appdeviceupdate appflashwear appflashdump dumpplace usbdesc espparts ulp mcuboot secboot trustzone irqshare
+    "embedded": """provlog packet packetlink packetrun bustiming apppackets appbustiming clockcalc appclocks pinouts apppinouts can cankcd canbits canreplay j1939 ble blehelper cbor smp smpsession flashwear flashwearlfs flashwearesp flashweardraw appdeviceupdate appflashwear appflashdump dumpplace usbdesc espparts ulp mcuboot secboot trustzone irqshare
         energy powertrace powerlife apppower memmap memmapdraw memmapld flashlayout flashparts flashfind regionuse handoff handoffxsa handofflitex softcore softproj psinit apphandoff lfs fsimage kicad kicadpcb kicadlink boardsketch signalchain fwpins spice wokwi fwlibs appactions appble appcan appcanreplay appemb appesp
         appfirmware appflash appflashlayout appfsimage appfwimage appfwlibs appioc appirqshare appitrace appkconfig appkicad appkicadprobe
         devicetree dtpins dtpinrules dtfind dtschematic dtview appdevicetree applfs appmcuboot appmemmap apppacks apppins apppio appppk2 appprobe appbram appchip appregs apprtos apprtt appscpi apposcilloscope apprails appsecboot appserial appspice appsysview apptrustzone appulp appusbdesc appdevices appfarm apphwscripts appwokwi appcapture
@@ -178,7 +178,7 @@ DOMAINS = {
         appcompare appdiagramview appdiagramrun appsyscanvas pcapfields pcapfile pcapfilter pcapstream pcaptabs apppcap""",
     # New projects (their kinds and libraries) and what a feature needs
     # installed.
-    "setup": "project libraries install appinstall appproj appprojects appprojbox",
+    "setup": "project boardpinouts libraries install appinstall appproj appprojects appprojbox",
     # The files a compiler is generated from (TableGen, GCC's .md): their
     # definitions, the code made of them, and what an entry expands to.
     # Code checked against rules: MISRA C, CERT C and C++, and rule files of
@@ -210,7 +210,7 @@ LOGIC_USES = {
     "compilers": "", "rules": "", "gpu": "data build ir", "perf": "data build gpu", "python": "", "debug": "git build devices gpu python",
     "notebook": "data build", "matlab": "data", "tests": "git build", "fpga": "data build tests devices git",
     "remote": "devices fpga", "terminal": "traces build devices matlab remote git", "forge": "data", "docs": "", "notes": "data",
-    "pages": "data notes", "views": "data gpu", "setup": "matlab fpga", "runs": "build devices fpga terminal",
+    "pages": "data notes", "views": "data gpu", "setup": "matlab embedded fpga", "runs": "build devices fpga terminal",
     "lsp": "binary", "scripts": "data build tests setup lsp debug", "editor": "terminal",
 }
 FEATURE_USES = {

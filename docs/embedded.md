@@ -8,7 +8,7 @@ the Build tab, Flash programs it, and F5 debugs it on the chip. ESP-IDF,
 PlatformIO and the rest are used where the project has them. A missing
 tool is named, with an Install button.
 
-On this page: [ESP-IDF and PlatformIO](#esp-idf-and-platformio) · [Zephyr](#zephyr) · [The board: probe and port](#the-board-probe-and-port) · [Devices](#devices) · [Flashing the board](#flashing-the-board) · [Debugging the board](#debugging-the-board) · [Where the bytes are](#where-the-bytes-are) · [Linker scripts](#linker-scripts) · [A memory map drawn](#a-memory-map-drawn) · [Board actions](#board-actions) · [An ESP32's partition table and NVS](#an-esp32s-partition-table-and-nvs) · [Bench instruments (SCPI)](#bench-instruments-scpi) · [A USB device's descriptors](#a-usb-devices-descriptors) · [BLE devices](#ble-devices) · [Filesystem images](#filesystem-images) · [Flash wear](#flash-wear) · [Signed images and MCUboot's slots](#signed-images-and-mcuboots-slots) · [Device updates](#device-updates) · [Wokwi](#wokwi) · [TrustZone's two images](#trustzones-two-images) · [Packets and bus timing](#packets-and-bus-timing) · [A CAN bus](#a-can-bus) · [DMA buffers, caches and the MPU (STM32H7)](#dma-buffers-caches-and-the-mpu-stm32h7) · [Stack depth](#stack-depth) · [A register's number as its fields](#a-registers-number-as-its-fields) · [Which interrupts and tasks share which globals](#which-interrupts-and-tasks-share-which-globals) · [RTOS tasks and queues](#rtos-tasks-and-queues) · [RTOS timeline (SystemView)](#rtos-timeline-systemview) · [Firmware images](#firmware-images) · [Kconfig (ESP-IDF)](#kconfig-esp-idf) · [STM32CubeMX projects (.ioc)](#stm32cubemx-projects-ioc) · [Devicetree](#devicetree) · [Power traces (PPK2)](#power-traces-ppk2) · [One time cursor across tabs](#one-time-cursor-across-tabs) · [Crash dumps decoded](#crash-dumps-decoded) · [Core dumps from a board](#core-dumps-from-a-board) · [Crash dumps kept in flash](#crash-dumps-kept-in-flash) · [The serial monitor](#the-serial-monitor) · [RTT, semihosting and defmt](#rtt-semihosting-and-defmt) · [SWO: ITM text, exception trace, PC sampling](#swo-itm-text-exception-trace-pc-sampling) · [An instruction trace from the chip](#an-instruction-trace-from-the-chip)
+On this page: [ESP-IDF and PlatformIO](#esp-idf-and-platformio) · [Zephyr](#zephyr) · [The board: probe and port](#the-board-probe-and-port) · [Devices](#devices) · [Flashing the board](#flashing-the-board) · [Debugging the board](#debugging-the-board) · [Where the bytes are](#where-the-bytes-are) · [Linker scripts](#linker-scripts) · [A memory map drawn](#a-memory-map-drawn) · [Board actions](#board-actions) · [An ESP32's partition table and NVS](#an-esp32s-partition-table-and-nvs) · [Bench instruments (SCPI)](#bench-instruments-scpi) · [A USB device's descriptors](#a-usb-devices-descriptors) · [BLE devices](#ble-devices) · [Filesystem images](#filesystem-images) · [Flash wear](#flash-wear) · [Signed images and MCUboot's slots](#signed-images-and-mcuboots-slots) · [Device updates](#device-updates) · [Wokwi](#wokwi) · [TrustZone's two images](#trustzones-two-images) · [Packets, timing and pinouts](#packets-timing-and-pinouts) · [A CAN bus](#a-can-bus) · [DMA buffers, caches and the MPU (STM32H7)](#dma-buffers-caches-and-the-mpu-stm32h7) · [Stack depth](#stack-depth) · [A register's number as its fields](#a-registers-number-as-its-fields) · [Which interrupts and tasks share which globals](#which-interrupts-and-tasks-share-which-globals) · [RTOS tasks and queues](#rtos-tasks-and-queues) · [RTOS timeline (SystemView)](#rtos-timeline-systemview) · [Firmware images](#firmware-images) · [Kconfig (ESP-IDF)](#kconfig-esp-idf) · [STM32CubeMX projects (.ioc)](#stm32cubemx-projects-ioc) · [Devicetree](#devicetree) · [Power traces (PPK2)](#power-traces-ppk2) · [One time cursor across tabs](#one-time-cursor-across-tabs) · [Crash dumps decoded](#crash-dumps-decoded) · [Core dumps from a board](#core-dumps-from-a-board) · [Crash dumps kept in flash](#crash-dumps-kept-in-flash) · [The serial monitor](#the-serial-monitor) · [RTT, semihosting and defmt](#rtt-semihosting-and-defmt) · [SWO: ITM text, exception trace, PC sampling](#swo-itm-text-exception-trace-pc-sampling) · [An instruction trace from the chip](#an-instruction-trace-from-the-chip)
 
 ## ESP-IDF and PlatformIO
 
@@ -2188,7 +2188,7 @@ A page says:
   regions. Where the SAU is set up in code instead (the Pico SDK's
   RP2350), this part is left out.
 
-## Packets and bus timing
+## Packets, timing and pinouts
 
 ### Packets built from their fields
 
@@ -2351,6 +2351,104 @@ of `low_times` × `pre` × `n` + `low_plus` clocks and a high time likewise,
 or, with `"split": true`, a `low` and a `high` of its own, each times `pre`.
 `set` has the registers' expressions. CAN FD's faster dividers go in `data`,
 beside `modes`.
+
+### Clocks
+
+**Work out a clock…** (`\ h * k`) asks for the PLL, the clock in and those
+wanted out (`8 -> 168, 48`, in MHz unless a unit is said), and lists the
+settings that come nearest, each with what it really gives and how far off
+that is. The PLLs of the run configuration's chip, of the project's
+STM32CubeMX file or of its FPGA's part come first; the crystal is the one the
+CubeMX file says, the speed grade the part's.
+
+| Maker | PLLs |
+|---|---|
+| ST | STM32 F0, F1, F2, F3, F4, F7, G0, G4, H5, H7, L0, L1, L4, L4+, U5, WB: with the AHB's and APBs' prescalers and the FLASH's wait states |
+| AMD (Xilinx) | MMCM and PLL of the 7 series, UltraScale and UltraScale+, by speed grade |
+| Lattice | iCE40, ECP5, MachXO2 and MachXO3, Nexus |
+| Gowin | GW1N, GW1NR, GW1NZ, GW1NSR, GW2A, GW2AR |
+| Intel (Altera) | Cyclone IV E, Cyclone 10 LP, MAX 10 (`altpll`) |
+| Raspberry Pi | RP2040, RP2350 |
+
+In the tab, Enter on a row shows its settings and code, `r` asks for other
+clocks, `o` for another PLL, `y` copies the code, and `w` writes it: for an
+FPGA a Verilog module and its instance, as
+[Make a clock](hdl.md#clocks-and-ip) does, for a microcontroller C at the
+cursor of the source that was in front (ST's HAL, the pico-sdk).
+
+More can be said in what is asked:
+
+- a source by its name, `HSI 170`, or with its clock, `HSE=25 168`
+  (`PAD=12 48` for an iCE40's own clock pin);
+- `-` for an output not wanted (`100 -> -, 50`), or outputs by name
+  (`SYSCLK=168MHz Q=48MHz`);
+- `grade=-2` for another speed grade;
+- settings a project already has, to check them: `8 d=8 m=336 p=2 q=7`
+  gives the clocks they make, and what breaks the chip's limits.
+
+A PLL that is not listed is described in `.blit/clocks.json`. All have one
+shape: the phase detector runs at in / `d`, the VCO at that × `m` (×
+`post`, where the feedback is taken after an output's divider), an output at
+the VCO / its `div` (/ `then`, where there is a second divider).
+
+```json
+{"plls": [{
+  "name": "my SoC's PLL", "chips": ["mysoc"], "clock": "XTAL", "hz": 24000000, "usual": "200",
+  "in": [10, 50], "d": {"from": 1, "to": 63}, "m": {"from": 16, "to": 255},
+  "pfd": [2, 25], "vco": [400, 1000], "prefer": "high",
+  "outputs": [{"name": "CPU", "div": {"values": [1, 2, 4, 8]}, "hz": [1, 400]}],
+  "set": {"PLLCFG": "(d - 1) * 256 + m:x", "CPUDIV": "log2(cpu)"},
+  "code": "init"
+}], "codes": {"init": {"language": "c", "lines": [
+  "SYS->PLLCFG = ${(d - 1) * 256 + m:x};  // ${f_cpu:mhz} MHz"]}}}
+```
+
+Limits are in MHz, `hz` in Hz. A divider is a range (`from`, `to`, `step`)
+or its `values`; `prefer` is the VCO wanted of settings equally near
+(`high`, `low` or a frequency). `set` and the code's `${…}` are expressions
+of `in`, `d`, `m`, `pfd`, `vco`, each output's divider by its name in small
+letters and its frequency as `f_name`; after a `:` comes how it is written
+(`mhz`, `x` for hexadecimal, `.3` for decimals, `b7` for binary digits).
+`sources`, `grades` and `modes` are lists of variants, each with a `name` and
+whatever it has different. `buses` are clocks divided from the first output,
+each no faster than its `most`.
+
+### Pinout cards
+
+**Look up a pinout…** (`\ h * p`) searches the pinouts of connectors and
+boards by the connector's name, a pin's or a signal's (`usb-c cc1`,
+`esp32 gpio17`, `swclk`), and draws the card with its pins as they lie:
+ground in one colour, supplies in another, what each pin can do beside it.
+The project's own cards come first, then those for the run configuration's
+chip or the design's FPGA. In the tab, `o` looks up another and `y` copies
+the row.
+
+- **Debug and programming**: ARM Cortex (10, 20 and 20 with trace), ST's
+  STDC14, Tag-Connect, Raspberry Pi's 3 pins, AVR ISP, JTAG and UPDI, PIC
+  ICSP, and the JTAG headers of Xilinx, Intel and Microchip.
+- **Between boards**: Pmod, mikroBUS, UEXT, Qwiic and STEMMA QT, Grove, an
+  FTDI cable's serial.
+- **Everything else**: USB (A, B, Mini, Micro, USB 3, USB-C), HDMI, DVI, VGA,
+  RJ45, RS-232, CAN, OBD-II, SD and microSD, SIM, M.2, mini PCIe, PCIe x1, ATX.
+- **Boards**: Raspberry Pi and Pico, Arduino Uno, Leonardo, Nano and Nano
+  ESP32, Adafruit's Feathers, ESP32-DevKitC and ESP32-S3-DevKitC-1, ST's
+  Nucleo-64, the Blue Pill, the PocketBeagle, and the FPGA's pins on each FPGA
+  board New Project knows.
+
+A card of the project's own goes in `.blit/pinouts.json`:
+
+```json
+{"cards": [{
+  "name": "Motor board J3", "words": "encoder pwm", "layout": "pairs",
+  "pins": [["1", "3V3"], ["2", "GND"], ["3", "ENC_A", "PB4, TIM3_CH1"], ["4", "ENC_B", "PB5, TIM3_CH2"]]
+}]}
+```
+
+`layout` is `list` (one under the other), `pairs` (a pin header's two rows,
+odd and even), `dip` (down the left side and up the right; `left` says how
+many are on the left) or `columns` (down one, then down the other). A board
+with several connectors has `parts`, each with a `name`, `layout` and `pins`.
+`words` are others it is found by, `chips` how the chips it is for begin.
 
 ## A CAN bus
 

@@ -203,6 +203,8 @@ class DeviceUpdateFeature;
 class FlashDumpFeature;
 class PacketsFeature;
 class BusTimingFeature;
+class ClockFeature;
+class PinoutFeature;
 class FlashWearFeature;
 class BleFeature;
 class KconfigFeature;
@@ -2197,6 +2199,8 @@ private:
     DeviceUpdateFeature& device_updates();
     PacketsFeature& packets();
     BusTimingFeature& bus_timing();
+    ClockFeature& clocks();
+    PinoutFeature& pinouts();
     FlashWearFeature& flash_wear();
     FlashDumpFeature& flash_dump();
     BleFeature& ble();

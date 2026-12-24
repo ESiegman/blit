@@ -801,6 +801,14 @@ if(BLIT_DEV)
   add_executable(blit_smp_test tests/smp_test.cpp src/editor/smp.cpp src/editor/smpsession.cpp src/editor/cbor.cpp src/editor/mcuboot.cpp src/editor/embcheck.cpp)
   target_link_libraries(blit_smp_test PRIVATE blit_core blit_sign)
   add_test(NAME smp COMMAND blit_smp_test)
+  # PLL settings against the makers' own examples (tests/clockcalc_test.cpp).
+  add_executable(blit_clockcalc_test tests/clockcalc_test.cpp src/editor/clockcalc.cpp src/editor/bustiming.cpp)
+  target_link_libraries(blit_clockcalc_test PRIVATE blit_core)
+  add_test(NAME clockcalc COMMAND blit_clockcalc_test)
+  # Pinout cards read, searched and drawn (tests/pinouts_test.cpp).
+  add_executable(blit_pinouts_test tests/pinouts_test.cpp src/editor/pinouts.cpp src/editor/boardpinouts.cpp src/editor/project.cpp)
+  target_link_libraries(blit_pinouts_test PRIVATE blit_core)
+  add_test(NAME pinouts COMMAND blit_pinouts_test)
   # Bus timing against data sheets' tables (tests/bustiming_test.cpp).
   add_executable(blit_bustiming_test tests/bustiming_test.cpp src/editor/bustiming.cpp)
   target_link_libraries(blit_bustiming_test PRIVATE blit_core)
@@ -1635,6 +1643,8 @@ if(BLIT_DEV)
     blit_drive_test(deviceupdate)
     blit_drive_test(packets)
     blit_drive_test(captures)
+    # A clock worked out for an STM32, an Artix-7 and an iCE40, its code written where it goes; pinout cards searched by a pin and a signal.
+    blit_drive_test(clocks)
     # Flashing: each tool's command line, its progress, only if changed, the chord, the Boards view, here and on another machine.
     blit_drive_test(flash)
     # Boards on the debug door: each preset, F5 flashing first and running to main, attaching; against QEMU's Cortex-M3.
