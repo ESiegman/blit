@@ -248,8 +248,13 @@ target_sources(blit PRIVATE
   gittree.cpp
   rangediff.cpp
   vcs.cpp
+  gpuamd.cpp
+  gpucode.cpp
   gpukit.cpp
+  gpumetal.cpp
+  gpunvidia.cpp
   gpusample.cpp
+  gpuspirv.cpp
   gpuwaves.cpp
   hdlblocks.cpp
   hdlexpr.cpp

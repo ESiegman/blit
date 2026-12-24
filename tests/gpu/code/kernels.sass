@@ -1,0 +1,171 @@
+	.target	sm_80
+
+	.elftype	@"ET_EXEC"
+
+
+//--------------------- .text._Z6spreadPfi        --------------------------
+	.section	.text._Z6spreadPfi,"ax",@progbits
+	.sectioninfo	@"SHI_REGISTERS=16"
+	.align	128
+        .global         _Z6spreadPfi
+        .type           _Z6spreadPfi,@function
+        .size           _Z6spreadPfi,(.L_x_7 - _Z6spreadPfi)
+        .other          _Z6spreadPfi,@"STO_CUDA_ENTRY STV_DEFAULT"
+_Z6spreadPfi:
+.text._Z6spreadPfi:
+	//## File "/w/kernels.cu", line 22
+        /*0000*/                   MOV R1, c[0x0][0x28] ;
+	//## File "/w/kernels.cu", line 23
+        /*0010*/                   S2R R12, SR_TID.X ;
+        /*0020*/                   HFMA2.MMA R13, -RZ, RZ, 0, 2.384185791015625e-07 ;
+        /*0030*/                   ULDC.64 UR4, c[0x0][0x118] ;
+        /*0040*/                   IADD3 R1, R1, -0x20, RZ ;
+        /*0050*/                   IMAD.WIDE.U32 R12, R12, R13, c[0x0][0x160] ;
+        /*0060*/                   LDG.E R9, [R12.64] ;
+        /*0070*/                   MOV R2, 0x90 ;
+        /*0080*/                   CALL.REL.NOINC `($_Z6spreadPfi$_Z4pickfi) ;
+        /*0090*/                   STG.E [R12.64], R0 ;
+.L_x_3:
+	//## File "/w/kernels.cu", line 24
+        /*00a0*/                   EXIT ;
+        .type           $_Z6spreadPfi$_Z4pickfi,@function
+        .size           $_Z6spreadPfi$_Z4pickfi,(.L_x_7 - $_Z6spreadPfi$_Z4pickfi)
+$_Z6spreadPfi$_Z4pickfi:
+	//## File "/w/kernels.cu", line 18
+        /*00b0*/                   MOV R0, c[0x0][0x168] ;
+        /*00c0*/                   FMUL R11, R9.reuse, 3 ;
+        /*00d0*/                   FADD R10, R9.reuse, R9 ;
+        /*00e0*/                   SHF.L.U32 R0, R0, 0x2, RZ ;
+        /*00f0*/                   FMUL R8, RZ, R9 ;
+        /*0100*/                   FMUL R7, R9.reuse, 7 ;
+	//## File "/w/kernels.cu", line 19
+        /*0110*/                   LOP3.LUT R0, R0, 0x1c, RZ, 0xc0, !PT ;
+	//## File "/w/kernels.cu", line 18
+        /*0120*/                   FMUL R6, R9.reuse, 6 ;
+        /*0130*/                   STL.128 [R1], R8 ;
+        /*0140*/                   FMUL R5, R9, 5 ;
+	//## File "/w/kernels.cu", line 19
+        /*0150*/                   IADD3 R0, R1, R0, RZ ;
+	//## File "/w/kernels.cu", line 18
+        /*0160*/                   FMUL R4, R9, 4 ;
+        /*0170*/                   STL.128 [R1+0x10], R4 ;
+	//## File "/w/kernels.cu", line 19
+        /*0180*/                   LDL R0, [R0] ;
+        /*0190*/                   HFMA2.MMA R3, -RZ, RZ, 0, 0 ;
+        /*01a0*/                   RET.REL.NODEC R2 `(_Z6spreadPfi) ;
+.L_x_0:
+        /*01b0*/                   BRA `(.L_x_0);
+        /*01c0*/                   NOP;
+        /*01d0*/                   NOP;
+        /*01e0*/                   NOP;
+        /*01f0*/                   NOP;
+        /*0200*/                   NOP;
+        /*0210*/                   NOP;
+        /*0220*/                   NOP;
+        /*0230*/                   NOP;
+        /*0240*/                   NOP;
+        /*0250*/                   NOP;
+        /*0260*/                   NOP;
+        /*0270*/                   NOP;
+.L_x_7:
+
+
+//--------------------- .text._Z11rotate_tilePf   --------------------------
+	.section	.text._Z11rotate_tilePf,"ax",@progbits
+	.sectioninfo	@"SHI_REGISTERS=10"
+	.align	128
+        .global         _Z11rotate_tilePf
+        .type           _Z11rotate_tilePf,@function
+        .size           _Z11rotate_tilePf,(.L_x_9 - _Z11rotate_tilePf)
+        .other          _Z11rotate_tilePf,@"STO_CUDA_ENTRY STV_DEFAULT"
+_Z11rotate_tilePf:
+.text._Z11rotate_tilePf:
+	//## File "/w/kernels.cu", line 9
+        /*0000*/                   IMAD.MOV.U32 R1, RZ, RZ, c[0x0][0x28] ;
+	//## File "/w/kernels.cu", line 11
+        /*0010*/                   S2R R7, SR_TID.X ;
+        /*0020*/                   HFMA2.MMA R2, -RZ, RZ, 0, 2.384185791015625e-07 ;
+        /*0030*/                   ULDC.64 UR4, c[0x0][0x118] ;
+        /*0040*/                   IMAD.WIDE.U32 R2, R7, R2, c[0x0][0x160] ;
+        /*0050*/                   LDG.E R0, [R2.64] ;
+        /*0060*/                   IMAD.SHL.U32 R4, R7, 0x4, RZ ;
+	//## File "/w/kernels.cu", line 13
+        /*0070*/                   IADD3 R4, R4, 0x4, RZ ;
+        /*0080*/                   LOP3.LUT R4, R4, 0x3fc, RZ, 0xc0, !PT ;
+	//## File "/w/kernels.cu", line 11
+        /*0090*/                   STS [R7.X4], R0 ;
+	//## File "/w/kernels.cu", line 12
+        /*00a0*/                   BAR.SYNC.DEFER_BLOCKING 0x0 ;
+	//## File "/w/kernels.cu", line 13
+        /*00b0*/                   LDS R5, [R4] ;
+        /*00c0*/                   STG.E [R2.64], R5 ;
+.L_x_4:
+	//## File "/w/kernels.cu", line 14
+        /*00d0*/                   EXIT ;
+.L_x_1:
+        /*00e0*/                   BRA `(.L_x_1);
+        /*00f0*/                   NOP;
+        /*0100*/                   NOP;
+        /*0110*/                   NOP;
+        /*0120*/                   NOP;
+        /*0130*/                   NOP;
+        /*0140*/                   NOP;
+        /*0150*/                   NOP;
+        /*0160*/                   NOP;
+        /*0170*/                   NOP;
+.L_x_9:
+
+
+//--------------------- .text._Z5saxpyifPKfPf     --------------------------
+	.section	.text._Z5saxpyifPKfPf,"ax",@progbits
+	.sectioninfo	@"SHI_REGISTERS=12"
+	.align	128
+        .global         _Z5saxpyifPKfPf
+        .type           _Z5saxpyifPKfPf,@function
+        .size           _Z5saxpyifPKfPf,(.L_x_10 - _Z5saxpyifPKfPf)
+        .other          _Z5saxpyifPKfPf,@"STO_CUDA_ENTRY STV_DEFAULT"
+_Z5saxpyifPKfPf:
+.text._Z5saxpyifPKfPf:
+	//## File "/w/kernels.cu", line 4
+        /*0000*/                   MOV R1, c[0x0][0x28] ;
+	//## File "/w/kernels.cu", line 5
+        /*0010*/                   S2R R4, SR_CTAID.X ;
+        /*0020*/                   S2R R3, SR_TID.X ;
+        /*0030*/                   IMAD R4, R4, c[0x0][0x0], R3 ;
+	//## File "/w/kernels.cu", line 6
+        /*0040*/                   ISETP.GE.AND P0, PT, R4, c[0x0][0x160], PT ;
+.L_x_5:
+        /*0050*/               @P0 EXIT ;
+        /*0060*/                   HFMA2.MMA R5, -RZ, RZ, 0, 2.384185791015625e-07 ;
+        /*0070*/                   ULDC.64 UR4, c[0x0][0x118] ;
+        /*0080*/                   IMAD.WIDE R2, R4, R5, c[0x0][0x168] ;
+        /*0090*/                   IMAD.WIDE R4, R4, R5, c[0x0][0x170] ;
+        /*00a0*/                   LDG.E R2, [R2.64] ;
+        /*00b0*/                   LDG.E R7, [R4.64] ;
+	//## File "/w/scale.hpp", line 3 inlined at "/w/kernels.cu", line 6
+	//## File "/w/kernels.cu", line 6
+        /*00c0*/                   MOV R9, c[0x0][0x164] ;
+        /*00d0*/                   FFMA R0, R2, R9, 1 ;
+	//## File "/w/kernels.cu", line 6
+        /*00e0*/                   FADD R7, R0, R7 ;
+        /*00f0*/                   STG.E [R4.64], R7 ;
+.L_x_6:
+	//## File "/w/kernels.cu", line 7
+        /*0100*/                   EXIT ;
+.L_x_2:
+        /*0110*/                   BRA `(.L_x_2);
+        /*0120*/                   NOP;
+        /*0130*/                   NOP;
+        /*0140*/                   NOP;
+        /*0150*/                   NOP;
+        /*0160*/                   NOP;
+        /*0170*/                   NOP;
+        /*0180*/                   NOP;
+        /*0190*/                   NOP;
+        /*01a0*/                   NOP;
+        /*01b0*/                   NOP;
+        /*01c0*/                   NOP;
+        /*01d0*/                   NOP;
+        /*01e0*/                   NOP;
+        /*01f0*/                   NOP;
+.L_x_10:

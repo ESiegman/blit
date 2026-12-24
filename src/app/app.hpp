@@ -2902,11 +2902,12 @@ public:
         kNeedEsp = 1u << 3,     // an ESP-IDF project
         kNeedStm = 1u << 4,     // an STM32 project (its device header, a CubeMX .ioc)
         kNeedGpu = 1u << 5,     // GPU kernels (HIP, CUDA)
+        kNeedGpuCode = 1u << 26,  // code for a GPU of any vendor (gpucode.hpp): those kernels, or a file of such code open (a shader, a .metallib)
         kNeedReady = 1u << 6,   // (with those: the target's tools here, to act on it: flash, program)
         kNeedMatlab = 1u << 7,  // MATLAB code (.m, .mlx, .slx) in the project or in front
         kNeedHls = 1u << 20,    // a Vitis HLS project (hls_config.cfg, hls.app), or an FPGA project
         kNeedHlsRun = 1u << 22,  // a run of any HLS tool with its schedule, or a kNeedHls project
-        kNeedProject = kNeedFpga | kNeedHdl | kNeedMcu | kNeedEsp | kNeedStm | kNeedGpu | kNeedMatlab | kNeedHls | kNeedHlsRun,
+        kNeedProject = kNeedFpga | kNeedHdl | kNeedMcu | kNeedEsp | kNeedStm | kNeedGpu | kNeedGpuCode | kNeedMatlab | kNeedHls | kNeedHlsRun,
         kNeedWaves = 1u << 8,    // waves in front
         kNeedTerm = 1u << 9,     // a terminal in front
         kNeedCells = 1u << 10,   // a notebook, or a language with "# %%" cells, in front

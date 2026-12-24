@@ -1,0 +1,80 @@
+0|_Z4pickfi:
+16 kernels.cu:16|    mov.u64 %SPL, __local_depot0
+16 kernels.cu:16|    ld.param.u32 %rd1, [_Z4pickfi_param_1]
+18 kernels.cu:18|    add.u64 %rd3, %SPL, 0
+18 kernels.cu:18|    ld.param.f32 %f1, [_Z4pickfi_param_0]
+18 kernels.cu:18|    mul.f32 %f2, %f1, 0f40400000
+18 kernels.cu:18|    add.f32 %f3, %f1, %f1
+18 kernels.cu:18|    mul.f32 %f4, %f1, 0f00000000
+18 kernels.cu:18|    st.local.v4.f32 [%rd3], {%f4, %f1, %f3, %f2}
+18 kernels.cu:18|    mul.f32 %f5, %f1, 0f40E00000
+18 kernels.cu:18|    mul.f32 %f6, %f1, 0f40C00000
+18 kernels.cu:18|    mul.f32 %f7, %f1, 0f40A00000
+18 kernels.cu:18|    mul.f32 %f8, %f1, 0f40800000
+18 kernels.cu:18|    st.local.v4.f32 [%rd3+16], {%f8, %f7, %f6, %f5}
+19 kernels.cu:19|    shl.b64 %rd4, %rd1, 2
+19 kernels.cu:19|    and.b64 %rd5, %rd4, 28
+19 kernels.cu:19|    add.s64 %rd6, %rd3, %rd5
+19 kernels.cu:19|    ld.local.f32 %f9, [%rd6]
+19 kernels.cu:19|    st.param.f32 [func_retval0+0], %f9
+19 kernels.cu:19|    ret
+0|_Z5saxpyifPKfPf:  ; kernel
+4 kernels.cu:4|    ld.param.u32 %r2, [_Z5saxpyifPKfPf_param_0]
+4 kernels.cu:4|    ld.param.f32 %f1, [_Z5saxpyifPKfPf_param_1]
+4 kernels.cu:4|    ld.param.u64 %rd1, [_Z5saxpyifPKfPf_param_2]
+4 kernels.cu:4|    ld.param.u64 %rd2, [_Z5saxpyifPKfPf_param_3]
+5 kernels.cu:5|    mov.u32 %r3, %ctaid.x
+5 kernels.cu:5|    mov.u32 %r4, %ntid.x
+5 kernels.cu:5|    mov.u32 %r5, %tid.x
+5 kernels.cu:5|    mad.lo.s32 %r1, %r3, %r4, %r5
+6 kernels.cu:6|    setp.ge.s32 %p1, %r1, %r2
+6 kernels.cu:6|    @%p1 bra     $L__BB1_2
+5 kernels.cu:5|    cvta.to.global.u64 %rd3, %rd1
+6 kernels.cu:6|    mul.wide.s32 %rd4, %r1, 4
+6 kernels.cu:6|    add.s64 %rd5, %rd3, %rd4
+6 kernels.cu:6|    ld.global.f32 %f2, [%rd5]
+0 scale.hpp:3<kernels.cu:6|    fma.rn.f32 %f3, %f2, %f1, 0f3F800000
+5 kernels.cu:5|    cvta.to.global.u64 %rd6, %rd2
+6 kernels.cu:6|    add.s64 %rd7, %rd6, %rd4
+6 kernels.cu:6|    ld.global.f32 %f4, [%rd7]
+6 kernels.cu:6|    add.f32 %f5, %f4, %f3
+6 kernels.cu:6|    st.global.f32 [%rd7], %f5
+0|$L__BB1_2:
+7 kernels.cu:7|    ret
+0|_Z11rotate_tilePf:  ; kernel
+9 kernels.cu:9|    ld.param.u64 %rd1, [_Z11rotate_tilePf_param_0]
+11 kernels.cu:11|    cvta.to.global.u64 %rd2, %rd1
+11 kernels.cu:11|    mov.u32 %r1, %tid.x
+11 kernels.cu:11|    mul.wide.u32 %rd3, %r1, 4
+11 kernels.cu:11|    add.s64 %rd4, %rd2, %rd3
+11 kernels.cu:11|    ld.global.f32 %f1, [%rd4]
+11 kernels.cu:11|    shl.b32 %r2, %r1, 2
+11 kernels.cu:11|    mov.u32 %r3, _ZZ11rotate_tilePfE4tile
+11 kernels.cu:11|    add.s32 %r4, %r3, %r2
+11 kernels.cu:11|    st.shared.f32 [%r4], %f1
+12 kernels.cu:12|    bar.sync 0
+13 kernels.cu:13|    add.s32 %r5, %r2, 4
+13 kernels.cu:13|    and.b32 %r6, %r5, 1020
+13 kernels.cu:13|    add.s32 %r7, %r3, %r6
+13 kernels.cu:13|    ld.shared.f32 %f2, [%r7]
+13 kernels.cu:13|    st.global.f32 [%rd4], %f2
+14 kernels.cu:14|    ret
+0|_Z6spreadPfi:  ; kernel
+22 kernels.cu:22|    ld.param.u64 %rd1, [_Z6spreadPfi_param_0]
+22 kernels.cu:22|    ld.param.u32 %r1, [_Z6spreadPfi_param_1]
+23 kernels.cu:23|    cvta.to.global.u64 %rd2, %rd1
+23 kernels.cu:23|    mov.u32 %r2, %tid.x
+23 kernels.cu:23|    mul.wide.u32 %rd3, %r2, 4
+23 kernels.cu:23|    add.s64 %rd4, %rd2, %rd3
+23 kernels.cu:23|    ld.global.f32 %f1, [%rd4]
+23 kernels.cu:23|    st.param.f32 [param0+0], %f1
+23 kernels.cu:23|    st.param.b32 [param1+0], %r1
+23 kernels.cu:23|    call.uni (retval0), _Z4pickfi, (param0, param1)
+23 kernels.cu:23|    ld.param.f32 %f2, [retval0+0]
+23 kernels.cu:23|    st.global.f32 [%rd4], %f2
+24 kernels.cu:24|    ret
+for sm_80
+_Z4pickfi (line 16): virtual registers 15
+_Z5saxpyifPKfPf (line 4): virtual registers 18
+_Z11rotate_tilePf (line 9): virtual registers 13 · shared 1 KB
+_Z6spreadPfi (line 22): virtual registers 8

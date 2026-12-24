@@ -1,0 +1,28 @@
+0|.module:
+0|    %a = OpVariable %_ptr_Uniform_type_RWStructuredBuffer_float Uniform  ; binding 1, set 0
+0|    %t = OpVariable %_ptr_UniformConstant_type_2d_image UniformConstant  ; binding 2, set 0
+0|    %tile = OpVariable %_ptr_Workgroup__arr_float_uint_256 Workgroup
+0|    %gl_GlobalInvocationID = OpVariable %_ptr_Input_v3uint Input
+0|BlurRows:  ; compute
+0|%35:
+8 blur.hlsl:8|    %36 = OpLoad %v3uint %gl_GlobalInvocationID
+9 blur.hlsl:9|    %37 = OpCompositeExtract %uint %36 0
+9 blur.hlsl:9|    %38 = OpAccessChain %_ptr_Uniform_float %a %int_0 %37
+9 blur.hlsl:9|    %39 = OpLoad %float %38
+9 blur.hlsl:9|    %40 = OpLoad %type_2d_image %t
+9 blur.hlsl:9|    %41 = OpImageFetch %v4float %40 %34 Lod %int_0
+9 blur.hlsl:9|    %42 = OpCompositeExtract %float %41 0
+9 blur.hlsl:9|    %43 = OpFAdd %float %39 %42
+9 blur.hlsl:9|    %44 = OpBitwiseAnd %uint %37 %uint_255
+9 blur.hlsl:9|    %45 = OpAccessChain %_ptr_Workgroup_float %tile %44
+9 blur.hlsl:9|    OpStore %45 %43
+10 blur.hlsl:10|    OpControlBarrier %uint_2 %uint_2 %uint_264
+11 blur.hlsl:11|    %46 = OpIAdd %uint %37 %uint_1
+11 blur.hlsl:11|    %47 = OpBitwiseAnd %uint %46 %uint_255
+11 blur.hlsl:11|    %48 = OpAccessChain %_ptr_Workgroup_float %tile %47
+11 blur.hlsl:11|    %49 = OpLoad %float %48
+0 scale.hlsli:2|    %50 = OpFMul %float %49 %float_0_5
+0 scale.hlsli:2|    %51 = OpFAdd %float %50 %float_1
+11 blur.hlsl:11|    OpStore %38 %51
+12 blur.hlsl:12|    OpReturn
+BlurRows (line 8): work-group 8×8×1 · shared 1 KB · buffers 1 · images 1
