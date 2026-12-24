@@ -27,7 +27,7 @@ public:
     // What is in the folder now: `disk` looks for files written, made and
     // taken away since the last time (always, the first time); what is typed
     // is taken as well. A pattern that cannot be read is a mistake of its plan.
-    void follow(const std::string& root, const FinderOptions& walk, std::vector<RefactorPlan>* plans, bool disk, const std::vector<RefactorTyped>& typed);
+    void follow(const std::string& root, const FinderOptions& walk, std::vector<RefactorLongPlan>* plans, bool disk, const std::vector<RefactorTyped>& typed);
     // Each plan's steps' as follow() was last given them.
     std::vector<std::vector<RefactorLeft>> left() const;
     std::vector<std::string> files() const;

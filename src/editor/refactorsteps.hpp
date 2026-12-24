@@ -34,7 +34,7 @@ struct RefactorMistake {
     u32 line = 0;
     std::string why;
 };
-struct RefactorPlan {
+struct RefactorLongPlan {
     std::string path;  // from the project's folder
     std::string name, why;
     std::vector<RefactorStep> steps;  // (the plan's own `exclude` is in each)
@@ -44,7 +44,7 @@ struct RefactorPlan {
 inline constexpr std::string_view kRefactorFolders[] = {"refactors", ".blit/refactors"};
 bool refactor_plan_path(std::string_view rel);
 // False: it could be read, and is no plan (it has no [[step]]).
-bool refactor_read(std::string_view text, RefactorPlan* out);
+bool refactor_read(std::string_view text, RefactorLongPlan* out);
 // The plan's text with a step's `done` or `was` set to a value as TOML
 // writes it ("": taken out), the rest of it as it was. "": it could not be
 // (the step is not a [[step]] of its own, or the file has a mistake).
@@ -84,7 +84,7 @@ std::string refactor_start(const std::string& name, const std::vector<std::pair<
 std::string refactor_file_name(const std::string& name);
 
 // The tab: every plan with its steps, the files left under those opened.
-struct RefactorRow {
+struct RefactorLongRow {
     enum Kind : u8 { kNone, kPlan, kStep, kPlace };
     Kind kind = kNone;
     size_t plan = 0, step = 0, place = 0;
@@ -94,11 +94,11 @@ struct RefactorPage {
     std::string text;
     std::vector<u32> off;
     std::vector<u8> style;
-    std::vector<RefactorRow> rows;  // each line's
+    std::vector<RefactorLongRow> rows;  // each line's
 };
 // left[plan][step]. turned: the steps ({plan's path, step's name}) opened or
 // shut by hand, against what they are at first (open: the first with
 // something left, and those that came back).
-RefactorPage refactor_page(const std::vector<RefactorPlan>& plans, const std::vector<std::vector<RefactorLeft>>& left, const std::set<std::pair<std::string, std::string>>& turned);
+RefactorPage refactor_page(const std::vector<RefactorLongPlan>& plans, const std::vector<std::vector<RefactorLeft>>& left, const std::set<std::pair<std::string, std::string>>& turned);
 
 }  // namespace blit

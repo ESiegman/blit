@@ -69,7 +69,7 @@ std::string RefactorStep::key() const {
     return out;
 }
 
-bool refactor_read(std::string_view text, RefactorPlan* out) {
+bool refactor_read(std::string_view text, RefactorLongPlan* out) {
     TomlValue t;
     std::string wrong;
     u32 at = 0;
@@ -256,7 +256,7 @@ std::string refactor_start(const std::string& name, const std::vector<std::pair<
 
 // ---------------------------------------------------------------- the tab
 
-RefactorPage refactor_page(const std::vector<RefactorPlan>& plans, const std::vector<std::vector<RefactorLeft>>& left, const std::set<std::pair<std::string, std::string>>& turned) {
+RefactorPage refactor_page(const std::vector<RefactorLongPlan>& plans, const std::vector<std::vector<RefactorLeft>>& left, const std::set<std::pair<std::string, std::string>>& turned) {
     using P = RefactorPage;
     P out;
     auto put = [&](std::string_view s, u8 ink) {
@@ -264,9 +264,9 @@ RefactorPage refactor_page(const std::vector<RefactorPlan>& plans, const std::ve
         out.off.push_back(static_cast<u32>(out.text.size())), out.style.push_back(ink);
         out.text += s;
     };
-    auto end = [&](RefactorRow r = {}) { put("\n", P::kPlain), out.rows.push_back(r); };
+    auto end = [&](RefactorLongRow r = {}) { put("\n", P::kPlain), out.rows.push_back(r); };
     for (size_t p = 0; p < plans.size(); ++p) {
-        const RefactorPlan& plan = plans[p];
+        const RefactorLongPlan& plan = plans[p];
         size_t done = 0, names = 0;
         std::set<std::tuple<std::string, u32, u32>> places;  // (once each, though two steps count them)
         std::set<std::string> files;
@@ -277,13 +277,13 @@ RefactorPage refactor_page(const std::vector<RefactorPlan>& plans, const std::ve
             for (const RefactorPlace& x : left[p][s].places)
                 if (places.emplace(x.path, x.line, x.col).second) uses += x.count, files.insert(x.path);
         }
-        put(cut(plan.name, 80), P::kHead), put("   " + plan.path, P::kQuiet), end({RefactorRow::kPlan, p, 0, 0});
+        put(cut(plan.name, 80), P::kHead), put("   " + plan.path, P::kQuiet), end({RefactorLongRow::kPlan, p, 0, 0});
         if (!plan.why.empty()) put(cut(plan.why, 160), P::kQuiet), end();
         const bool all = done == plan.steps.size() && done;
         put(all ? "Finished" : std::to_string(done) + " of " + many(plan.steps.size(), "step", "steps") + " finished", all ? P::kGood : P::kPlain);
         if (uses) put(", " + many(uses, "place", "places") + " left in " + many(files.size(), "file", "files"), P::kPlain);
         end();
-        for (const RefactorMistake& m : plan.mistakes) put("Line " + std::to_string(m.line) + ": " + m.why, P::kBad), end({RefactorRow::kPlan, p, 0, 0});
+        for (const RefactorMistake& m : plan.mistakes) put("Line " + std::to_string(m.line) + ": " + m.why, P::kBad), end({RefactorLongRow::kPlan, p, 0, 0});
         end();
         bool first = true;  // (the first step with something left is the one at hand)
         for (size_t s = 0; s < plan.steps.size(); ++s) {
@@ -318,12 +318,12 @@ RefactorPage refactor_page(const std::vector<RefactorPlan>& plans, const std::ve
                 case RefactorState::kBack: put("came back, " + std::to_string(l.left) + " left" + in + " (finished" + (day.empty() ? " before" : day) + ")", P::kBad); break;
                 case RefactorState::kNoFiles: put("no file is matched by its files", P::kWarn); break;
             }
-            end({RefactorRow::kStep, p, s, 0});
+            end({RefactorLongRow::kStep, p, s, 0});
             if (!open) continue;
-            if (!step.why.empty()) put("      " + cut(step.why, 160), P::kQuiet), end({RefactorRow::kStep, p, s, 0});
+            if (!step.why.empty()) put("      " + cut(step.why, 160), P::kQuiet), end({RefactorLongRow::kStep, p, s, 0});
             std::string covers;
             for (const std::string& g : step.files) covers += (covers.empty() ? "" : ", ") + g;
-            put("      " + cut(covers.empty() ? "every file" : covers, 120) + (step.gone ? "" : ": " + many(l.files, "file", "files")), P::kQuiet), end({RefactorRow::kStep, p, s, 0});
+            put("      " + cut(covers.empty() ? "every file" : covers, 120) + (step.gone ? "" : ": " + many(l.files, "file", "files")), P::kQuiet), end({RefactorLongRow::kStep, p, s, 0});
             // Each file with something left: where it is first, and how many.
             struct File {
                 size_t place;
@@ -344,9 +344,9 @@ RefactorPage refactor_page(const std::vector<RefactorPlan>& plans, const std::ve
                 put("      " + padded(where(with[i]), wide), P::kPlain);
                 put(std::string(n.size() < 6 ? 6 - n.size() : 1, ' ') + n + "  ", back ? P::kBad : P::kPlain);
                 put(cut(str_trim(x.text.empty() ? std::string_view(x.what) : std::string_view(x.text)), 100), P::kQuiet);
-                end({RefactorRow::kPlace, p, s, with[i].place});
+                end({RefactorLongRow::kPlace, p, s, with[i].place});
             }
-            if (with.size() > shown) put("      and " + many(with.size() - shown, "more file", "more files") + " (l lists every place)", P::kQuiet), end({RefactorRow::kStep, p, s, 0});
+            if (with.size() > shown) put("      and " + many(with.size() - shown, "more file", "more files") + " (l lists every place)", P::kQuiet), end({RefactorLongRow::kStep, p, s, 0});
         }
         end();
     }

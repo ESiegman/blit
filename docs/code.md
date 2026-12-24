@@ -2120,7 +2120,7 @@ begin with) and writes a plan from where it is used: a step for each part of
 the project, and a last one for the whole of it, which finds new files too.
 Vendored folders are left out. Change the steps to the ones you want.
 
-"Show the refactors" (`\cqs`) opens a tab with every plan: how many steps are
+"Show the refactors" (`\cqf`) opens a tab with every plan: how many steps are
 finished, and for each what is left, with a bar where the plan says how many
 there were. The step at hand is open, with its files, where each first has
 something left and how much. It follows the code while you work. In it:

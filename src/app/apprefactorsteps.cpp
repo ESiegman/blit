@@ -72,7 +72,7 @@ std::string many(u64 n, const char* one, const char* more) { return std::to_stri
 // What a look came to.
 struct RefactorStepsFeature::Looked {
     std::string root;
-    std::vector<RefactorPlan> plans;
+    std::vector<RefactorLongPlan> plans;
     std::vector<std::vector<RefactorLeft>> left;
     std::vector<std::string> folders;  // those of the files counted, in full
     std::string head;       // the commit it was at ("": no repository)
@@ -104,7 +104,7 @@ struct RefactorStepsFeature::Ui {
     u64 problems = 0;
     std::string said;            // the problems shown, as one text
     u64 tab = 0;
-    std::vector<RefactorRow> rows;
+    std::vector<RefactorLongRow> rows;
     std::string shown;           // the tab's text
     std::set<std::pair<std::string, std::string>> turned;  // steps opened or shut by hand
     bool show = false;           // the tab is to open once they are counted
@@ -181,7 +181,7 @@ void RefactorStepsFeature::look() {
             const auto t = std::ranges::find(typed, path, &RefactorTyped::path);
             if (t != typed.end() && t->text) text = *t->text;
             else if (!fs_read(root + "/" + path, &text, 1u << 20)) continue;
-            RefactorPlan p;
+            RefactorLongPlan p;
             p.path = path;
             if (refactor_read(text, &p)) k->plans.push_back(std::move(p));
         }
@@ -198,7 +198,7 @@ void RefactorStepsFeature::look() {
             count->follow(root, walk, &k->plans, disk, typed);
             k->left = count->left();
             for (const std::string& dir : count->folders()) k->folders.push_back(dir.empty() ? root : root + "/" + dir);
-            for (const RefactorPlan& p : k->plans) k->folders.push_back(parent_of(root + "/" + p.path));
+            for (const RefactorLongPlan& p : k->plans) k->folders.push_back(parent_of(root + "/" + p.path));
             for (const RefactorTyped& t : typed) k->settled &= !t.text;
         }
         return [this, k] {
@@ -239,7 +239,7 @@ void RefactorStepsFeature::note_finished(const Looked& k) {
     size_t steps = 0;
     std::set<std::string> now;
     for (size_t p = 0; p < k.plans.size(); ++p) {
-        const RefactorPlan& plan = k.plans[p];
+        const RefactorLongPlan& plan = k.plans[p];
         std::map<size_t, std::map<std::string, std::string>> values;
         for (size_t s = 0; s < plan.steps.size(); ++s) {
             const RefactorStep& step = plan.steps[s];
@@ -270,7 +270,7 @@ void RefactorStepsFeature::problems(const Looked& k) {
     std::set<std::string> steps, back, places;
     std::string said, fresh;
     for (size_t p = 0; p < k.plans.size(); ++p) {
-        const RefactorPlan& plan = k.plans[p];
+        const RefactorLongPlan& plan = k.plans[p];
         const std::string path = k.root + "/" + plan.path;
         for (const RefactorMistake& m : plan.mistakes) {
             BuildProblem b;
@@ -352,7 +352,7 @@ void RefactorStepsFeature::set(size_t plan, const std::map<size_t, std::map<std:
     for (const Doc* d : docs_.open_docs())
         if (d->ed.modified() && full_path(d->ed.path) == path) return status_.notify("Save " + k.plans[plan].path + " first: it has changes that are not", 1);
     std::string text;
-    RefactorPlan now;
+    RefactorLongPlan now;
     if (!fs_read(path, &text, 1u << 20) || !refactor_read(text, &now)) return status_.notify("Could not read " + k.plans[plan].path, 1);
     for (const auto& [step, keys] : values) {
         // (The step by its name: the file may have been written since it was counted.)
@@ -387,9 +387,9 @@ void RefactorStepsFeature::start() {
         status_.notify(doing);
         tasks_.job([this, root, name, walk, vendor = c.vendor_globs, doing](std::stop_token) -> std::function<void()> {
             // (Counted as its plan will be.)
-            RefactorPlan p;
+            RefactorLongPlan p;
             const bool read = refactor_read(refactor_start(name, {}, {}, {}), &p);
-            std::vector<RefactorPlan> plans = {p};
+            std::vector<RefactorLongPlan> plans = {p};
             RefactorCount count;
             count.follow(root, walk, &plans, true, {});
             std::vector<std::pair<std::string, u64>> files;
@@ -439,15 +439,15 @@ void RefactorStepsFeature::fill() {
     i64 line = -1;
     const i64 at = panels_.tab_cursor_line(u.tab);
     if (at >= 0 && static_cast<size_t>(at) < u.rows.size()) {
-        const RefactorRow& was = u.rows[static_cast<size_t>(at)];
-        const auto same = std::ranges::find_if(page.rows, [&](const RefactorRow& r) { return r.kind == was.kind && r.plan == was.plan && r.step == was.step && r.place == was.place; });
-        if (was.kind == RefactorRow::kPlan || was.kind == RefactorRow::kStep) {
+        const RefactorLongRow& was = u.rows[static_cast<size_t>(at)];
+        const auto same = std::ranges::find_if(page.rows, [&](const RefactorLongRow& r) { return r.kind == was.kind && r.plan == was.plan && r.step == was.step && r.place == was.place; });
+        if (was.kind == RefactorLongRow::kPlan || was.kind == RefactorLongRow::kStep) {
             if (same != page.rows.end() && !(static_cast<size_t>(at) < page.rows.size() && page.rows[static_cast<size_t>(at)].kind == was.kind && page.rows[static_cast<size_t>(at)].step == was.step && page.rows[static_cast<size_t>(at)].plan == was.plan))
                 line = same - page.rows.begin();
         }
     } else if (u.shown.empty()) {
         // (Opened: at the first step.)
-        const auto step = std::ranges::find(page.rows, RefactorRow::kStep, &RefactorRow::kind);
+        const auto step = std::ranges::find(page.rows, RefactorLongRow::kStep, &RefactorLongRow::kind);
         if (step != page.rows.end()) line = step - page.rows.begin();
     }
     u.rows = page.rows, u.shown = page.text;
@@ -476,19 +476,19 @@ bool RefactorStepsFeature::key(const SDL_KeyboardEvent& k) {
     Ui& u = *ui_;
     const std::shared_ptr<const Looked> now = u.looked;
     const u64 at = docs_.front_cursor_line();
-    const RefactorRow row = at < u.rows.size() ? u.rows[at] : RefactorRow{};
-    if (!now || (row.kind != RefactorRow::kNone && (row.plan >= now->plans.size() || (row.kind != RefactorRow::kPlan && row.step >= now->plans[row.plan].steps.size())))) return false;
-    const bool step = row.kind == RefactorRow::kStep || row.kind == RefactorRow::kPlace;
-    const std::string plan_path = row.kind == RefactorRow::kNone ? std::string() : now->root + "/" + now->plans[row.plan].path;
+    const RefactorLongRow row = at < u.rows.size() ? u.rows[at] : RefactorLongRow{};
+    if (!now || (row.kind != RefactorLongRow::kNone && (row.plan >= now->plans.size() || (row.kind != RefactorLongRow::kPlan && row.step >= now->plans[row.plan].steps.size())))) return false;
+    const bool step = row.kind == RefactorLongRow::kStep || row.kind == RefactorLongRow::kPlace;
+    const std::string plan_path = row.kind == RefactorLongRow::kNone ? std::string() : now->root + "/" + now->plans[row.plan].path;
     switch (k.key) {
         case SDLK_RETURN:
         case SDLK_KP_ENTER:
-            if (row.kind == RefactorRow::kPlan) docs_.open_file(plan_path, true);
-            else if (row.kind == RefactorRow::kStep) {
+            if (row.kind == RefactorLongRow::kPlan) docs_.open_file(plan_path, true);
+            else if (row.kind == RefactorLongRow::kStep) {
                 std::pair<std::string, std::string> key(now->plans[row.plan].path, now->plans[row.plan].steps[row.step].name);
                 if (!u.turned.erase(key)) u.turned.insert(std::move(key));
                 fill();
-            } else if (row.kind == RefactorRow::kPlace) {
+            } else if (row.kind == RefactorLongRow::kPlace) {
                 const RefactorPlace& x = now->left[row.plan][row.step].places[row.place];
                 docs_.open_at(now->root + "/" + x.path, x.line, x.col);
             }
@@ -499,7 +499,7 @@ bool RefactorStepsFeature::key(const SDL_KeyboardEvent& k) {
             return true;
         case SDLK_E:
             panels_.key_taken();
-            if (row.kind == RefactorRow::kPlan) docs_.open_file(plan_path, true);
+            if (row.kind == RefactorLongRow::kPlan) docs_.open_file(plan_path, true);
             else if (step) docs_.open_at(plan_path, std::max<u32>(1, now->plans[row.plan].steps[row.step].line) - 1, 0);
             return true;
         case SDLK_X: {
@@ -513,10 +513,10 @@ bool RefactorStepsFeature::key(const SDL_KeyboardEvent& k) {
         }
         case SDLK_W: {
             panels_.key_taken();
-            if (row.kind == RefactorRow::kNone) return true;
+            if (row.kind == RefactorLongRow::kNone) return true;
             // The step's, or on the plan's own line those of every step that has none.
             std::map<size_t, std::map<std::string, std::string>> values;
-            const RefactorPlan& p = now->plans[row.plan];
+            const RefactorLongPlan& p = now->plans[row.plan];
             for (size_t s = 0; s < p.steps.size(); ++s)
                 if (p.steps[s].counted() && (step ? s == row.step : p.steps[s].was < 0)) values[s]["was"] = std::to_string(now->left[row.plan][s].left);
             if (values.empty()) status_.notify(step ? "\"" + p.steps[row.step].name + "\" is ticked by hand: it counts nothing" : "Every step says how many there were at the start");

@@ -24,14 +24,14 @@ static void check(const char* what, const std::string& got, const std::string& w
     if (got != want) std::printf("FAILED: %s\n   got: %s\n  want: %s\n", what, got.c_str(), want.c_str()), ++failed;
 }
 
-static RefactorPlan plan_of(const std::string& text) {
-    RefactorPlan p;
+static RefactorLongPlan plan_of(const std::string& text) {
+    RefactorLongPlan p;
     p.path = "refactors/x.toml";
     refactor_read(text, &p);
     return p;
 }
 
-static std::string mistakes(const RefactorPlan& p) {
+static std::string mistakes(const RefactorLongPlan& p) {
     std::string out;
     for (const RefactorMistake& m : p.mistakes) out += (out.empty() ? "" : "\n") + std::to_string(m.line) + " " + m.why;
     return out;
@@ -70,7 +70,7 @@ done = true
 )";
 
 static void reading() {
-    const RefactorPlan p = plan_of(kPlan);
+    const RefactorLongPlan p = plan_of(kPlan);
     check("no mistakes", mistakes(p), "");
     check("its name and why", p.name + "|" + p.why, "Panels, not widgets|two words for one thing");
     check("five steps", p.steps.size() == 5);
@@ -78,7 +78,7 @@ static void reading() {
     check("the plan's exclude is every step's", p.steps[0].exclude == std::vector<std::string>{"gen/**"} && p.steps[4].exclude.size() == 1);
     check("was, done, their lines", p.steps[0].was == 4 && p.steps[1].done == "2026-12-20" && p.steps[4].done == "yes" && p.steps[1].line == 11);
     check("one ticked by hand", p.steps[3].counted() && !p.steps[4].counted());
-    RefactorPlan none;
+    RefactorLongPlan none;
     check("another tool's file", !refactor_read("[tool]\nname = 1\n", &none));
     check("a date without quotes", plan_of("[[step]]\nname = \"a\"\ndone = 2026-12-24\n").steps[0].done, "2026-12-24");
     check("named by its file", plan_of("[[step]]\nname = \"a\"\n").name, "x");
@@ -111,7 +111,7 @@ static void setting() {
 static void starting() {
     const std::vector<std::string> all = {"main.c", "core/a.c", "core/deep/b.c", "view/v.c", "tools/t.py"};
     const std::string text = refactor_start("Widget", {{"core/a.c", 3}, {"core/deep/b.c", 2}, {"main.c", 1}, {"view/v.c", 1}}, all, {"vendor/"});
-    const RefactorPlan p = plan_of(text);
+    const RefactorLongPlan p = plan_of(text);
     check("it reads", mistakes(p), "");
     std::string said;
     for (const RefactorStep& s : p.steps) said += s.name + " " + (s.files.empty() ? "-" : s.files[0]) + " " + std::to_string(s.was) + "; ";
@@ -122,11 +122,11 @@ static void starting() {
     std::vector<std::pair<std::string, u64>> uses;
     std::vector<std::string> files;
     for (int i = 10; i < 40; ++i) files.push_back("d" + std::to_string(i) + "/a.c"), uses.emplace_back(files.back(), static_cast<u64>(i));
-    const RefactorPlan many = plan_of(refactor_start("x", uses, files, {}));
+    const RefactorLongPlan many = plan_of(refactor_start("x", uses, files, {}));
     check("many parts: the largest, and the rest as one", many.steps.size() == 13 && many.steps[11].name == "The rest" && many.steps[11].files.size() == 19 && many.steps[0].name == "d29");
     check("its file", refactor_file_name("old_API::call()") + " " + refactor_file_name("->"), "old-api-call refactor");
     // One folder deep over most files: those right in src are a step beside its folders.
-    const RefactorPlan deep = plan_of(refactor_start("x", {{"src/a.c", 1}, {"src/ui/b.c", 1}}, {"src/a.c", "src/ui/b.c", "src/io/c.c"}, {}));
+    const RefactorLongPlan deep = plan_of(refactor_start("x", {{"src/a.c", 1}, {"src/ui/b.c", 1}}, {"src/a.c", "src/ui/b.c", "src/io/c.c"}, {}));
     check("files right in a folder", deep.steps[0].files[0] + " " + deep.steps[1].files[0], "src/* src/ui/**");
 }
 
@@ -152,7 +152,7 @@ static void counting() {
     write(".gitignore", "ignored/\n");
     write("refactors/x.toml", kPlan);
     RefactorCount c;
-    std::vector<RefactorPlan> plans = {plan_of(kPlan)};
+    std::vector<RefactorLongPlan> plans = {plan_of(kPlan)};
     auto now = [&] {
         std::string out;
         for (const RefactorLeft& l : c.left()[0]) out += std::to_string(l.left) + "/" + std::to_string(l.with) + "/" + std::to_string(l.files) + " ";
@@ -193,7 +193,7 @@ static void counting() {
 }
 
 static void showing() {
-    std::vector<RefactorPlan> plans = {plan_of(kPlan)};
+    std::vector<RefactorLongPlan> plans = {plan_of(kPlan)};
     auto place = [](const char* path, u32 line, const char* text) { return RefactorPlace{path, line, 0, 6, 1, text, "Widget"}; };
     std::vector<std::vector<RefactorLeft>> left(1, std::vector<RefactorLeft>(5));
     left[0][0] = {3, 1, 2, {place("core/a.c", 0, "Widget *a;"), place("core/a.c", 6, "Widget *b;")}};
@@ -210,7 +210,7 @@ static void showing() {
           "Enter: open it, or fold a step   l: list a step's places   x: a step is finished, or is not\n"
           "e: the step in its plan   w: write how many there are as the start   n: a new plan\n");
     check("a row for every line", page.rows.size() == static_cast<size_t>(std::ranges::count(page.text, '\n')));
-    check("what a row is", page.rows[6].kind == RefactorRow::kPlace && page.rows[6].place == 0 && page.rows[7].kind == RefactorRow::kStep && page.rows[7].step == 1);
+    check("what a row is", page.rows[6].kind == RefactorLongRow::kPlace && page.rows[6].place == 0 && page.rows[7].kind == RefactorLongRow::kStep && page.rows[7].step == 1);
     page = refactor_page(plans, left, {{"refactors/x.toml", "The core"}, {"refactors/x.toml", "Tell the others"}});
     check("shut and opened by hand", page.text.contains("▸   The core") && page.text.contains("▾ ✓ Tell the others"));
 }

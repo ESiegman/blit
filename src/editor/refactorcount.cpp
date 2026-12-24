@@ -65,7 +65,7 @@ std::vector<RefactorPlace> RefactorCount::places(const Step& s, const std::strin
     return out;
 }
 
-void RefactorCount::follow(const std::string& root, const FinderOptions& walk, std::vector<RefactorPlan>* plans, bool disk, const std::vector<RefactorTyped>& typed) {
+void RefactorCount::follow(const std::string& root, const FinderOptions& walk, std::vector<RefactorLongPlan>* plans, bool disk, const std::vector<RefactorTyped>& typed) {
     read_ = 0;
     if (root != root_) files_.clear(), steps_.clear(), root_ = root, disk = true;
     std::set<std::string> changed;
@@ -109,7 +109,7 @@ void RefactorCount::follow(const std::string& root, const FinderOptions& walk, s
     for (auto& [key, s] : steps_) s->used = false;
     plans_.clear();
     std::vector<Step*> all, fresh;
-    for (RefactorPlan& p : *plans) {
+    for (RefactorLongPlan& p : *plans) {
         plans_.emplace_back();
         for (const RefactorStep& s : p.steps) {
             std::shared_ptr<Step>& to = steps_[s.key()];
