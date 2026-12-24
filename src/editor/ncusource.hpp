@@ -13,6 +13,7 @@
 
 #include "common.hpp"
 #include "compute.hpp"
+#include "elf.hpp"
 
 namespace blit {
 
@@ -26,7 +27,7 @@ struct NcuLines {
     std::vector<std::string> files;
     std::vector<Row> rows;
 };
-NcuLines ncu_lines(std::string_view cubin, const std::string& function);
+NcuLines ncu_lines(const Elf& cubin, const std::string& function);
 
 // Metrics' values by instruction: each address and what was counted there.
 using NcuCounts = std::unordered_map<std::string, std::vector<std::pair<u64, double>>>;

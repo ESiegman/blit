@@ -8,7 +8,6 @@
 #include <map>
 
 #include "dwarf.hpp"
-#include "elf.hpp"
 
 namespace blit {
 
@@ -42,19 +41,17 @@ std::string count(double v) {
 // beginning at an address the linker fills in: 0 in the file, and a
 // relocation that names the kernel. So those are filled in here, this
 // kernel's with a mark that the rest do not have.
-NcuLines ncu_lines(std::string_view cubin, const std::string& function) {
+NcuLines ncu_lines(const Elf& elf, const std::string& function) {
     NcuLines out;
-    std::string why;
-    const std::shared_ptr<const Elf> elf = is_elf(cubin) ? Elf::read(std::string(cubin), &why) : nullptr;
-    if (!elf || !elf->wide() || !elf->little()) return out;
+    if (!elf.wide() || !elf.little()) return out;
     u64 own = 0;
-    for (size_t i = 0; i < elf->sections().size() && !own; ++i)
-        if (elf->sections()[i].name == ".text." + function) own = i;
-    std::string table(elf->data(".debug_line"));
+    for (size_t i = 0; i < elf.sections().size() && !own; ++i)
+        if (elf.sections()[i].name == ".text." + function) own = i;
+    std::string table(elf.data(".debug_line"));
     if (!own || table.empty()) return out;
-    const std::string_view symbols = elf->data(".symtab");
+    const std::string_view symbols = elf.data(".symtab");
     for (const auto& [name, size] : {std::pair<std::string_view, u64>{".rel.debug_line", 16}, {".rela.debug_line", 24}}) {
-        const std::string_view fixes = elf->data(name);
+        const std::string_view fixes = elf.data(name);
         for (u64 at = 0; at + size <= fixes.size(); at += size) {
             const u64 where = number_at(fixes, at, 8), symbol = number_at(fixes, at + 8, 8) >> 32;
             const u64 value = (number_at(symbols, symbol * 24 + 6, 2) == own ? 1ull : 2ull) << kFunctionShift;  // (a symbol's section)
@@ -65,8 +62,8 @@ NcuLines ncu_lines(std::string_view cubin, const std::string& function) {
     }
     dwarf::Reader reader;
     reader.s.line = table;
-    reader.s.str = elf->data(".debug_str");
-    reader.s.line_str = elf->data(".debug_line_str");
+    reader.s.str = elf.data(".debug_str");
+    reader.s.line_str = elf.data(".debug_line_str");
     for (u64 at = 0; at + 4 <= table.size();) {
         const u64 length = number_at(table, at, 4);
         if (length >= 0xfffffff0u) break;

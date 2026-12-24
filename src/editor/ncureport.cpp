@@ -1019,19 +1019,24 @@ std::unique_ptr<ComputeModel> ncu_load(std::string_view bytes, const std::string
     }
     mk.finish(order);
 
-    // The lines of the source the kernel spent its time at.
+    // The lines of the source each kernel spent its time at (one is often
+    // there for each of its launches: its lines read once).
+    std::vector<std::shared_ptr<const Elf>> programs;
+    std::string unread;  // (a program that can't be read only leaves its lines out)
+    if (std::ranges::any_of(rep.results, [](const Result& r) { return !r.by_pc.empty(); }))
+        for (const std::string_view p : rep.programs)
+            if (std::shared_ptr<const Elf> elf = is_elf(p) ? Elf::read(std::string(p), &unread) : nullptr) programs.push_back(std::move(elf));
+    std::unordered_map<std::string, NcuLines> lines_of;
     for (size_t i = 0; i < order.size(); ++i) {
         const Result& r = rep.results[order[i]];
         const auto code = r.values.find("launch__function_pcs");
         if (r.mangled.empty() || r.by_pc.empty() || code == r.values.end() || !(code->second.number > 0)) continue;
-        for (const std::string_view program : rep.programs) {
-            const NcuLines lines = ncu_lines(program, r.mangled);
-            if (lines.rows.empty()) continue;
-            for (ComputeNote& n : ncu_source_notes(r.by_pc, static_cast<u64>(code->second.number), lines)) {
-                n.block_no = mk.number_of(by_line);
-                mk.made[i]->notes.push_back(std::move(n));
-            }
-            break;
+        if (stop.stop_requested()) return why->clear(), nullptr;
+        const auto [lines, fresh] = lines_of.try_emplace(r.mangled);
+        for (size_t k = 0; fresh && lines->second.rows.empty() && k < programs.size(); ++k) lines->second = ncu_lines(*programs[k], r.mangled);
+        for (ComputeNote& n : ncu_source_notes(r.by_pc, static_cast<u64>(code->second.number), lines->second)) {
+            n.block_no = mk.number_of(by_line);
+            mk.made[i]->notes.push_back(std::move(n));
         }
     }
 
