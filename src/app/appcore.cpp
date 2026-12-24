@@ -130,6 +130,8 @@
 #include "appir.hpp"
 #include "appirgraph.hpp"
 #include "apppasses.hpp"
+#include "appexpand.hpp"
+#include "appconcept.hpp"
 #include "appsigsync.hpp"
 #include "appspeed.hpp"
 #include "appsql.hpp"
@@ -2312,6 +2314,8 @@ struct App::Features {
     MemmapFeature memory_maps{core, core, core, core, core};
     HandoffFeature handoffs{core, core, core, core, core, core, core, core};
     PassesFeature passes{core, core, core, core, core, core, core};
+    ExpandFeature expander{core, core, core, core, core, core, core};
+    ConceptFeature concept_failures{core, core, core, core, core, core};
     SigSyncFeature signatures{core, core, core, core, core, core, core, core};
     EditorConfigFeature editorconfig{core, core};
     PyImportsFeature py_imports{core, core, core, core, core, core};
@@ -2533,6 +2537,8 @@ IrGraphFeature& App::ir_graphs() { return features().ir_graphs; }
 MemmapFeature& App::memory_maps() { return features().memory_maps; }
 HandoffFeature& App::handoffs() { return features().handoffs; }
 PassesFeature& App::passes() { return features().passes; }
+ExpandFeature& App::expander() { return features().expander; }
+ConceptFeature& App::concept_failures() { return features().concept_failures; }
 SqlFeature& App::sql() { return features().sql; }
 SigSyncFeature& App::signatures() { return features().signatures; }
 SpeedFeature& App::speed() { return features().speed; }

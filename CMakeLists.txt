@@ -397,6 +397,14 @@ if(BLIT_DEV)
   add_executable(blit_syntaxtree_test tests/syntaxtree_test.cpp src/editor/ir.cpp src/editor/irclangast.cpp src/editor/ircompilers.cpp src/editor/irgcctree.cpp src/editor/syntaxtree.cpp)
   target_link_libraries(blit_syntaxtree_test PRIVATE blit_syntax)
   add_test(NAME syntaxtree COMMAND blit_syntaxtree_test ${CMAKE_CURRENT_SOURCE_DIR}/tests/ir)
+  # C++ written out plainly from two compilers' trees, and taken back where it does not compile (tests/cxxexpand_test.cpp).
+  add_executable(blit_cxxexpand_test tests/cxxexpand_test.cpp src/editor/cxxexpand.cpp src/editor/cxxexpandclang.cpp src/editor/cxxexpandgcc.cpp src/editor/cxxshape.cpp src/editor/ir.cpp src/editor/irclangast.cpp src/editor/ircompilers.cpp src/editor/irgcctree.cpp src/editor/syntaxtree.cpp)
+  target_link_libraries(blit_cxxexpand_test PRIVATE blit_core blit_syntax)
+  add_test(NAME cxxexpandread COMMAND blit_cxxexpand_test ${CMAKE_CURRENT_SOURCE_DIR}/tests/ir/expand)
+  # Why a constraint failed, from the errors of Clang and two GCCs (tests/conceptfail_test.cpp).
+  add_executable(blit_conceptfail_test tests/conceptfail_test.cpp src/editor/conceptfail.cpp src/editor/cxxshape.cpp src/editor/ir.cpp src/editor/syntaxtree.cpp)
+  target_link_libraries(blit_conceptfail_test PRIVATE blit_syntax)
+  add_test(NAME conceptfail COMMAND blit_conceptfail_test ${CMAKE_CURRENT_SOURCE_DIR}/tests/concepts)
   # OpenMP's regions, threads' work and waiting in a profile (tests/openmp_test.cpp).
   add_executable(blit_openmp_test tests/openmp_test.cpp)
   target_link_libraries(blit_openmp_test PRIVATE blit_core blit_lsp SDL3::SDL3)
@@ -1394,6 +1402,8 @@ if(BLIT_DEV)
     blit_drive_test(cxx)
     # A compiler's IR or syntax tree beside its source: LLVM IR, MLIR, GIMPLE, GCC's RTL, Clang's tree and GCC's through one tab (appasm.cpp, appir.cpp).
     blit_drive_test(ir)
+    # C++ written out plainly beside its file, and why a constraint failed: Clang and GCC (appexpand.cpp, appconcept.cpp).
+    blit_drive_test(cxxexpand)
     # The IR after each of a compiler's passes: LLVM's with a plugin's, GCC's and mlir-opt's (apppasses.cpp).
     blit_drive_test(irpasses)
     # The source, its IR and its assembly side by side, every copy of a line lit: Clang and GCC, two targets each (appasm.cpp).

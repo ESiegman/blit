@@ -1,0 +1,459 @@
+
+;; Function Text::Text(const char*) (null)
+;; enabled by -tree-original
+
+
+[orders.cpp:7:76] {
+  [orders.cpp:7:27] <<cleanup_point [orders.cpp:7:27] <<< Unknown tree: expr_stmt
+    (void) ([orders.cpp:7:27] [orders.cpp:7:27] ((struct Text *) this)->at = s) >>>>>;
+  [orders.cpp:7:34] <<cleanup_point [orders.cpp:7:34] <<< Unknown tree: expr_stmt
+    (void) ([orders.cpp:7:34] [orders.cpp:7:34] ((struct Text *) this)->size = 0) >>>>>;
+  [orders.cpp:7:44] goto <D.2702>;
+  <D.2703>:;
+  [orders.cpp:7:60] <<cleanup_point [orders.cpp:7:60] <<< Unknown tree: expr_stmt
+    (void) [orders.cpp:7:60]  ++[orders.cpp:7:62] ((struct Text *) this)->size >>>>>;
+  <D.2702>:;
+  [orders.cpp:7:57] if ([orders.cpp:7:57] [orders.cpp:7:57] *([orders.cpp:7:57] s + [orders.cpp:7:53] (sizetype) [orders.cpp:7:53] ((struct Text *) this)->size) != 0) goto <D.2703>; else goto <D.2701>;
+  <D.2701>:;
+  [orders.cpp:7:68] <<cleanup_point [orders.cpp:7:68] <<< Unknown tree: expr_stmt
+    (void) [orders.cpp:7:68]  ++live >>>>>;
+}
+
+
+;; Function Text::Text(const Text&) (null)
+;; enabled by -tree-original
+
+
+[orders.cpp:8:60] {
+  [orders.cpp:8:27] <<cleanup_point [orders.cpp:8:27] <<< Unknown tree: expr_stmt
+    (void) ([orders.cpp:8:27] [orders.cpp:8:27] ((struct Text *) this)->at = [orders.cpp:8:32] (const char *) [orders.cpp:8:32] o->at) >>>>>;
+  [orders.cpp:8:37] <<cleanup_point [orders.cpp:8:37] <<< Unknown tree: expr_stmt
+    (void) ([orders.cpp:8:37] [orders.cpp:8:37] ((struct Text *) this)->size = [orders.cpp:8:44] (int) [orders.cpp:8:44] o->size) >>>>>;
+  [orders.cpp:8:52] <<cleanup_point [orders.cpp:8:52] <<< Unknown tree: expr_stmt
+    (void) [orders.cpp:8:52]  ++live >>>>>;
+}
+
+
+;; Function Text::~Text() (null)
+;; enabled by -tree-original
+
+
+[orders.cpp:9:5] <<< Unknown tree: must_not_throw_expr
+  [orders.cpp:9:23] {
+    [orders.cpp:9:13] try
+      {
+        [orders.cpp:9:15] <<cleanup_point [orders.cpp:9:15] <<< Unknown tree: expr_stmt
+          (void) [orders.cpp:9:15]  --live >>>>>;
+      }
+    finally
+      {
+        [orders.cpp:9:23] *(struct __as_base  &) this = {CLOBBER(eob)};
+      }
+  }
+   >>>;
+
+
+;; Function Text::operator bool() const (null)
+;; enabled by -tree-original
+
+
+[orders.cpp:10:53] return [orders.cpp:10:53] <retval> = [orders.cpp:10:50] [orders.cpp:10:45] ((const struct Text *) this)->size != 0;
+
+
+;; Function Text operator+(const Text&, const Text&) (null)
+;; enabled by -tree-original
+
+
+[orders.cpp:11:88] <<cleanup_point [orders.cpp:11:88] return [orders.cpp:11:88] *<retval> = [orders.cpp:11:82] TARGET_EXPR <D.2717, [orders.cpp:11:82] <<< Unknown tree: aggr_init_expr
+  5
+  _ZN4TextC1ERKS_
+  D.2717
+  (struct Text *) <<< Unknown tree: void_cst >>>
+  [orders.cpp:11:82] [orders.cpp:11:73] [orders.cpp:11:68] a->size > [orders.cpp:11:77] b->size ? a : b >>>>>>;
+
+
+;; Function const int* Items::begin() const (null)
+;; enabled by -tree-original
+
+
+[orders.cpp:15:39] return [orders.cpp:15:39] <retval> = [orders.cpp:15:39] (const int *) [orders.cpp:15:39] &[orders.cpp:15:39] ((const struct Items *) this)->of;
+
+
+;; Function const int* Items::end() const (null)
+;; enabled by -tree-original
+
+
+[orders.cpp:16:42] return [orders.cpp:16:42] <retval> = [orders.cpp:16:40] [orders.cpp:16:37] (const int *) [orders.cpp:16:37] &[orders.cpp:16:37] ((const struct Items *) this)->of + 16;
+
+
+;; Function constexpr Shape::Shape() (null)
+;; enabled by -tree-original
+
+
+[orders.cpp:18:8] {
+  [orders.cpp:18:8] <<cleanup_point [orders.cpp:18:8] <<< Unknown tree: expr_stmt
+    (void) ([orders.cpp:18:8] [orders.cpp:18:8] ((struct Shape *) this)->sides = 0) >>>>>;
+}
+
+
+;; Function Square::Square() (null)
+;; enabled by -tree-original
+
+
+[orders.cpp:19:47] {
+  [orders.cpp:19:34] <<cleanup_point [orders.cpp:19:34] <<< Unknown tree: expr_stmt
+    [orders.cpp:19:34] _ZN5ShapeC2Ev (&((struct Square *) this)->D.2747) >>>>>;
+  [orders.cpp:19:42] <<cleanup_point [orders.cpp:19:42] <<< Unknown tree: expr_stmt
+    (void) ([orders.cpp:19:42] [orders.cpp:19:36] ((struct Square *) this)->D.2747.sides = 4) >>>>>;
+}
+
+
+;; Function int length(const Text&) (null)
+;; enabled by -tree-original
+
+
+[orders.cpp:21:38] return [orders.cpp:21:38] <retval> = [orders.cpp:21:38] (int) [orders.cpp:21:38] t->size;
+
+
+;; Function int sides(const Shape&) (null)
+;; enabled by -tree-original
+
+
+[orders.cpp:22:38] return [orders.cpp:22:38] <retval> = [orders.cpp:22:38] (int) [orders.cpp:22:38] s->sides;
+
+
+;; Function Items stock() (null)
+;; enabled by -tree-original
+
+
+[orders.cpp:23:25] <<cleanup_point [orders.cpp:23:25] return [orders.cpp:23:25] <retval> = TARGET_EXPR <D.2796, {.of={3, 1, 4, 1}}>>>;
+
+
+;; Function long int total(const Items&, short int) (null)
+;; enabled by -tree-original
+
+
+[orders.cpp:35:1] {
+  long int sum = 0;
+  double part[2] = {5.0e-1, 1.5e+0};
+
+  [orders.cpp:26:10] <<cleanup_point [orders.cpp:26:10]   long int sum = 0;>>;
+  [orders.cpp:27:42] {
+    int n = (int) *__for_begin;
+    const struct Items & __for_range = items;
+    const int * __for_begin;
+    const int * __for_end;
+
+    [orders.cpp:27:18]     const struct Items & __for_range = items;
+    [orders.cpp:27:18]     const int * __for_begin;
+    [orders.cpp:27:18] <<cleanup_point [orders.cpp:27:18] <<< Unknown tree: expr_stmt
+      (void) ([orders.cpp:27:18] __for_begin = [orders.cpp:27:18] begin ((const struct Items *) __for_range)) >>>>>;
+    [orders.cpp:27:18]     const int * __for_end;
+    [orders.cpp:27:18] <<cleanup_point [orders.cpp:27:18] <<< Unknown tree: expr_stmt
+      (void) ([orders.cpp:27:18] __for_end = [orders.cpp:27:18] end ((const struct Items *) __for_range)) >>>>>;
+    [orders.cpp:27:5] goto <D.2830>;
+    <D.2829>:;
+    [orders.cpp:27:14]     int n = (int) *__for_begin;
+    [orders.cpp:27:29] <<cleanup_point [orders.cpp:27:29] <<< Unknown tree: expr_stmt
+      (void) ([orders.cpp:27:29] sum = [orders.cpp:27:29] [orders.cpp:27:34] (long int) ([orders.cpp:27:34] [orders.cpp:27:36] (int) weight * n) + sum) >>>>>;
+    [orders.cpp:27:5] <<cleanup_point (void) [orders.cpp:27:18]  ++__for_begin>>;
+    <D.2830>:;
+    [orders.cpp:27:18] if ([orders.cpp:27:18] __for_begin != __for_end) goto <D.2829>; else goto <D.2827>;
+    <D.2827>:;
+  }
+  [orders.cpp:31:5] {
+    const int & n = (const int &) NON_LVALUE_EXPR <__for_begin>;
+    struct Items & __for_range;
+    struct Items D.2817;
+    const int * __for_begin;
+    const int * __for_end;
+
+    [orders.cpp:28:31]     struct Items D.2817;
+    [orders.cpp:28:31]     struct Items & __for_range;
+    [orders.cpp:28:31] <<cleanup_point [orders.cpp:28:31] <<< Unknown tree: expr_stmt
+      (void) ([orders.cpp:28:31] __for_range = [orders.cpp:28:31] D.2817 = [orders.cpp:28:30] stock (), (struct Items &) [orders.cpp:28:30] &D.2817) >>>>>;
+    [orders.cpp:28:31]     const int * __for_begin;
+    [orders.cpp:28:31] <<cleanup_point [orders.cpp:28:31] <<< Unknown tree: expr_stmt
+      (void) ([orders.cpp:28:31] __for_begin = [orders.cpp:28:31] begin ((struct Items *) __for_range)) >>>>>;
+    [orders.cpp:28:31]     const int * __for_end;
+    [orders.cpp:28:31] <<cleanup_point [orders.cpp:28:31] <<< Unknown tree: expr_stmt
+      (void) ([orders.cpp:28:31] __for_end = [orders.cpp:28:31] end ((struct Items *) __for_range)) >>>>>;
+    [orders.cpp:28:5] goto <D.2834>;
+    <D.2833>:;
+    [orders.cpp:28:21]     const int & n = (const int &) NON_LVALUE_EXPR <__for_begin>;
+    [orders.cpp:29:9] if ([orders.cpp:29:15] [orders.cpp:29:13] *n == 1)
+      {
+        // predicted unlikely by continue predictor.;
+        [orders.cpp:29:21] goto <D.2832>;
+      }
+    [orders.cpp:30:13] <<cleanup_point [orders.cpp:30:13] <<< Unknown tree: expr_stmt
+      (void) ([orders.cpp:30:13] sum = [orders.cpp:30:13] [orders.cpp:30:20] (long int) ([orders.cpp:30:20] [orders.cpp:30:22] (int) [orders.cpp:30:22] *n + 97) + sum) >>>>>;
+    <D.2832>:;
+    [orders.cpp:28:5] <<cleanup_point (void) [orders.cpp:28:31]  ++__for_begin>>;
+    <D.2834>:;
+    [orders.cpp:28:31] if ([orders.cpp:28:31] __for_begin != __for_end) goto <D.2833>; else goto <D.2831>;
+    <D.2831>:;
+  }
+  [orders.cpp:32:12] <<cleanup_point [orders.cpp:32:12]   double part[2] = {5.0e-1, 1.5e+0};>>;
+  [orders.cpp:33:33] {
+    double p = *__for_begin;
+    double[2] & __for_range = [orders.cpp:33:19] (double[2] &) [orders.cpp:33:19] &part;
+    double * __for_begin = (double *) __for_range;
+    double * __for_end = [orders.cpp:33:19] (double *) __for_range + 16;
+
+    [orders.cpp:33:19]     double[2] & __for_range = [orders.cpp:33:19] (double[2] &) [orders.cpp:33:19] &part;
+    [orders.cpp:33:19]     double * __for_begin = (double *) __for_range;
+    [orders.cpp:33:19]     double * __for_end = [orders.cpp:33:19] (double *) __for_range + 16;
+    [orders.cpp:33:5] goto <D.2838>;
+    <D.2837>:;
+    [orders.cpp:33:15]     double p = *__for_begin;
+    [orders.cpp:33:29] <<cleanup_point [orders.cpp:33:29] <<< Unknown tree: expr_stmt
+      (void) ([orders.cpp:33:29] sum = (long int) ([orders.cpp:33:29] (double) sum + p)) >>>>>;
+    [orders.cpp:33:5] <<cleanup_point (void) [orders.cpp:33:19]  ++__for_begin>>;
+    <D.2838>:;
+    [orders.cpp:33:19] if ([orders.cpp:33:19] __for_begin != __for_end) goto <D.2837>; else goto <D.2835>;
+    <D.2835>:;
+  }
+  [orders.cpp:34:12] return [orders.cpp:34:12] <retval> = sum;
+}
+
+
+;; Function Order::price(int)::<lambda(int)> (null)
+;; enabled by -tree-original
+
+
+[orders.cpp:40:66] {
+  const int each [value-expr: __closure->__each];
+  struct Order * const this [value-expr: __closure->__this];
+
+  [orders.cpp:40:38]   const int each [value-expr: __closure->__each];
+  [orders.cpp:40:38]   struct Order * const this [value-expr: __closure->__this];
+  [orders.cpp:40:60] return [orders.cpp:40:60] <retval> = [orders.cpp:40:54] [orders.cpp:40:49] NON_LVALUE_EXPR <this>->base + [orders.cpp:40:58] n * [orders.cpp:40:60] (int) each;
+}
+
+
+;; Function Order::price(int)::<lambda()> (null)
+;; enabled by -tree-original
+
+
+[orders.cpp:41:44] {
+  const struct Order * const this [value-expr: &[orders.cpp:41:27] __closure->__this];
+
+  [orders.cpp:41:27]   const struct Order * const this [value-expr: &[orders.cpp:41:27] __closure->__this];
+  [orders.cpp:41:38] return [orders.cpp:41:38] <retval> = [orders.cpp:41:38] (int) [orders.cpp:41:38] ((const struct Order *) this)->base;
+}
+
+
+;; Function int Order::price(int) (null)
+;; enabled by -tree-original
+
+
+[orders.cpp:43:5] {
+  struct ._anon_0 one;
+  typedef struct ._anon_0 ._anon_0;
+  struct ._anon_1 copy;
+  typedef struct ._anon_1 ._anon_1;
+
+  [orders.cpp:40:14]   struct ._anon_0 one;
+  [orders.cpp:40:66] <<cleanup_point [orders.cpp:40:66] <<< Unknown tree: expr_stmt
+    [orders.cpp:40:66] one.__this = (struct Order *) this >>>;
+  [orders.cpp:40:66] <<< Unknown tree: expr_stmt
+    [orders.cpp:40:66] one.__each = each >>>;>>;
+  [orders.cpp:41:14]   struct ._anon_1 copy;
+  [orders.cpp:41:44] <<cleanup_point [orders.cpp:41:44] <<< Unknown tree: expr_stmt
+    [orders.cpp:41:44] copy.__this = TARGET_EXPR <D.2949, *(const struct Order &) this> >>>>>;
+  [orders.cpp:42:30] <<cleanup_point [orders.cpp:42:30] return [orders.cpp:42:30] <retval> = [orders.cpp:42:23] [orders.cpp:42:19] operator() (&one, 2) + [orders.cpp:42:29] operator() (&copy)>>;
+}
+
+
+;; Function constexpr Items::Items() (null)
+;; enabled by -tree-original
+
+
+[orders.cpp:13:8] {
+  [orders.cpp:13:8] <<cleanup_point [orders.cpp:13:8] <<< Unknown tree: expr_stmt
+    (void) ([orders.cpp:13:8] [orders.cpp:13:8] ((struct Items *) this)->of = {3, 1, 4, 1}) >>>>>;
+}
+
+
+;; Function main()::<lambda(int)> mutable (null)
+;; enabled by -tree-original
+
+
+[orders.cpp:56:98] {
+  int big [value-expr: __closure->__big];
+  int step [value-expr: __closure->__step];
+  int & calls [value-expr: __closure->__calls];
+
+  [orders.cpp:56:54]   int big [value-expr: __closure->__big];
+  [orders.cpp:56:54]   int step [value-expr: __closure->__step];
+  [orders.cpp:56:54]   int & calls [value-expr: __closure->__calls];
+  [orders.cpp:56:64] <<cleanup_point [orders.cpp:56:64] <<< Unknown tree: expr_stmt
+    (void) [orders.cpp:56:64]  ++[orders.cpp:56:66] *calls >>>>>;
+  [orders.cpp:56:95] <<cleanup_point [orders.cpp:56:95] return [orders.cpp:56:95] <retval> = [orders.cpp:56:93] ([orders.cpp:56:87] [orders.cpp:56:84] step++  + big) + n>>;
+}
+
+
+;; Function main()::<lambda(int)> (null)
+;; enabled by -tree-original
+
+
+[orders.cpp:58:49] {
+  [orders.cpp:58:46] return [orders.cpp:58:46] <retval> = [orders.cpp:58:45] -NON_LVALUE_EXPR <n>;
+}
+
+
+;; Function static constexpr int main()::<lambda(int)>::_FUN(int) (null)
+;; enabled by -tree-original
+
+
+[orders.cpp:58:49] <<cleanup_point [orders.cpp:58:49] return [orders.cpp:58:49] <retval> = operator() (0B, D.3134)>>;
+
+
+;; Function constexpr main()::<lambda(int)>::operator int (*)(int)() const (null)
+;; enabled by -tree-original
+
+
+[orders.cpp:58:26] <<< Unknown tree: must_not_throw_expr
+  [orders.cpp:58:49] return [orders.cpp:58:49] <retval> = [orders.cpp:58:49] _FUN
+   >>>;
+[<built-in>:0:0] __builtin_unreachable trap ();
+
+
+;; Function main()::<lambda(auto:1)> [with auto:1 = int] (null)
+;; enabled by -tree-original
+
+
+[orders.cpp:57:40] {
+  [orders.cpp:57:37] return [orders.cpp:57:37] <retval> = v;
+}
+
+
+;; Function constexpr Order::Order() (null)
+;; enabled by -tree-original
+
+
+[orders.cpp:37:8] {
+  [orders.cpp:37:8] <<cleanup_point [orders.cpp:37:8] <<< Unknown tree: expr_stmt
+    (void) ([orders.cpp:37:8] [orders.cpp:37:8] ((struct Order *) this)->base = 10) >>>>>;
+}
+
+
+;; Function int main() (null)
+;; enabled by -tree-original
+
+
+[orders.cpp:65:1] {
+  struct Items items = {.of={3, 1, 4, 1}};
+  int calls = 0;
+  int step = 2;
+  struct ._anon_2 add;
+  typedef struct ._anon_2 ._anon_2;
+  struct ._anon_3 same = {};
+  typedef struct ._anon_3 ._anon_3;
+  int (*<T50a>) (int) negate = [orders.cpp:58:26] _FUN;
+  typedef struct ._anon_4 ._anon_4;
+  const struct Text & longer;
+  struct Text D.3157;
+  struct Square square;
+  unsigned char low = [orders.cpp:61:29] (unsigned char) calls + 44;
+  int all;
+
+  [orders.cpp:54:11] <<cleanup_point [orders.cpp:54:11]   struct Items items = {.of={3, 1, 4, 1}};>>;
+  [orders.cpp:55:9] <<cleanup_point [orders.cpp:55:9]   int calls = 0;>>;
+  [orders.cpp:55:20] <<cleanup_point [orders.cpp:55:20]   int step = 2;>>;
+  [orders.cpp:56:10]   struct ._anon_2 add;
+  [orders.cpp:56:98] <<cleanup_point [orders.cpp:56:98] <<< Unknown tree: expr_stmt
+    [orders.cpp:56:98] add.__calls = [orders.cpp:56:18] (int &) [orders.cpp:56:18] &calls >>>;
+  [orders.cpp:56:98] <<< Unknown tree: expr_stmt
+    [orders.cpp:56:98] add.__step = step >>>;
+  [orders.cpp:56:98] <<< Unknown tree: expr_stmt
+    [orders.cpp:56:98] add.__big = [orders.cpp:56:39] step + 1 >>>;>>;
+  [orders.cpp:57:10] <<cleanup_point [orders.cpp:57:10]   struct ._anon_3 same = {};>>;
+  [orders.cpp:58:11] <<cleanup_point [orders.cpp:58:11]   int (*<T50a>) (int) negate = [orders.cpp:58:26] _FUN;>>;
+  [orders.cpp:59:39]   struct Text D.3157;
+  [orders.cpp:59:17]   const struct Text & longer;
+  [orders.cpp:59:39] <<cleanup_point [orders.cpp:59:39] <<< Unknown tree: expr_stmt
+    (void) ([orders.cpp:59:39] longer = TARGET_EXPR <D.3158, (void) ([orders.cpp:59:39] D.3157 = [orders.cpp:59:39] <<< Unknown tree: aggr_init_expr
+      5
+      [orders.cpp:59:39] operator+
+      D.3156
+      [orders.cpp:59:26] (const struct Text &) [orders.cpp:59:26] &[orders.cpp:59:26] TARGET_EXPR <D.3154, [orders.cpp:59:35] <<< Unknown tree: aggr_init_expr
+        5
+        _ZN4TextC1EPKc
+        D.3154
+        (struct Text *) <<< Unknown tree: void_cst >>>
+        [orders.cpp:59:31] (const char *) [orders.cpp:59:31] "ab" >>>>
+      [orders.cpp:59:39] (const struct Text &) [orders.cpp:59:39] &[orders.cpp:59:39] TARGET_EXPR <D.3155, [orders.cpp:59:39] <<< Unknown tree: aggr_init_expr
+        5
+        _ZN4TextC1EPKc
+        D.3155
+        (const struct Text *) <<< Unknown tree: void_cst >>>
+        [orders.cpp:59:39] (const char *) [orders.cpp:59:39] "abcd" >>>> >>>)>, (const struct Text &) [orders.cpp:59:37] &D.3157) >>>>>;
+  [orders.cpp:59:39] try
+    {
+      [orders.cpp:60:12]       struct Square square;
+      [orders.cpp:60:12] <<cleanup_point [orders.cpp:60:12] <<< Unknown tree: expr_stmt
+        [orders.cpp:60:12] _ZN6SquareC1Ev (&square) >>>>>;
+      [orders.cpp:61:19]       unsigned char low = [orders.cpp:61:29] (unsigned char) calls + 44;
+      [orders.cpp:62:5] if ([orders.cpp:62:9] <<cleanup_point [orders.cpp:62:9] __conv_op  ((const struct Text *) longer)>>)
+        {
+          [orders.cpp:62:20] <<cleanup_point [orders.cpp:62:20] <<< Unknown tree: expr_stmt
+            (void) [orders.cpp:62:20] operator() (&add, 1) >>>>>;
+        }
+      [orders.cpp:63:9]       int all;
+      [orders.cpp:63:95] <<cleanup_point [orders.cpp:63:95] <<< Unknown tree: expr_stmt
+        (void) ([orders.cpp:63:95] all = [orders.cpp:63:86] ([orders.cpp:63:73] ([orders.cpp:63:61] ([orders.cpp:63:46] ([orders.cpp:63:30] [orders.cpp:63:21] _Z6lengthRK4Text ([orders.cpp:63:22] (const struct Text &) [orders.cpp:63:22] &[orders.cpp:63:22] TARGET_EXPR <D.3186, [orders.cpp:63:22] <<< Unknown tree: aggr_init_expr
+          5
+          _ZN4TextC1EPKc
+          D.3186
+          (const struct Text *) <<< Unknown tree: void_cst >>>
+          [orders.cpp:63:22] (const char *) [orders.cpp:63:22] "four" >>>>) + [orders.cpp:63:37] sides ((const struct Shape &) &square.D.2747)) + [orders.cpp:63:51] operator() (&add, [orders.cpp:63:56] operator() (&same, 3))) + [orders.cpp:63:69] negate (1)) + [orders.cpp:63:75] [orders.cpp:63:75] (int) low * 2) + [orders.cpp:63:95] (int) [orders.cpp:63:95] longer->size) >>>>>;
+      [orders.cpp:64:88] <<cleanup_point [orders.cpp:64:88] return [orders.cpp:64:88] <retval> = [orders.cpp:64:86] ([orders.cpp:64:80] ([orders.cpp:64:65] ([orders.cpp:64:46] (int) [orders.cpp:64:34] total ([orders.cpp:64:35] (const struct Items &) [orders.cpp:64:35] &items, 2) + [orders.cpp:64:61] price ([orders.cpp:64:48] &[orders.cpp:64:48] TARGET_EXPR <D.3202, [orders.cpp:64:54] <<< Unknown tree: aggr_init_expr
+        4
+        _ZN5OrderC1Ev
+        D.3202
+        (struct Order *) <<< Unknown tree: void_cst >>> >>>>, 3)) + [orders.cpp:64:72] count ([orders.cpp:64:73] (const struct Items &) [orders.cpp:64:73] &items)) + all) + live>>;
+    }
+  finally
+    {
+      _ZN4TextD1Ev (&D.3157);
+    }
+}
+[orders.cpp:65:1] return [orders.cpp:65:1] <retval> = 0;
+
+
+;; Function int count(const Range&) [with Range = Items] (null)
+;; enabled by -tree-original
+
+
+[orders.cpp:51:1] {
+  int n = 0;
+
+  [orders.cpp:48:9] <<cleanup_point [orders.cpp:48:9]   int n = 0;>>;
+  [orders.cpp:49:5] {
+    const int & x = (const int &) NON_LVALUE_EXPR <__for_begin>;
+    const struct Items & __for_range = r;
+    const int * __for_begin;
+    const int * __for_end;
+
+    [orders.cpp:49:5]     const struct Items & __for_range = r;
+    [orders.cpp:49:5]     const int * __for_begin;
+    [orders.cpp:49:5] <<cleanup_point [orders.cpp:49:5] <<< Unknown tree: expr_stmt
+      (void) ([orders.cpp:49:5] __for_begin = [orders.cpp:49:5] begin ((const struct Items *) __for_range)) >>>>>;
+    [orders.cpp:49:5]     const int * __for_end;
+    [orders.cpp:49:5] <<cleanup_point [orders.cpp:49:5] <<< Unknown tree: expr_stmt
+      (void) ([orders.cpp:49:5] __for_end = [orders.cpp:49:5] end ((const struct Items *) __for_range)) >>>>>;
+    [orders.cpp:49:5] goto <D.3217>;
+    <D.3216>:;
+    [orders.cpp:49:22]     const int & x = (const int &) NON_LVALUE_EXPR <__for_begin>;
+    [orders.cpp:49:31] <<cleanup_point [orders.cpp:49:31] <<< Unknown tree: expr_stmt
+      (void) ([orders.cpp:49:31] n = [orders.cpp:49:31] ([orders.cpp:49:36] *x > 1) + n) >>>>>;
+    [orders.cpp:49:5] <<cleanup_point (void) [orders.cpp:49:5]  ++__for_begin>>;
+    <D.3217>:;
+    [orders.cpp:49:5] if ([orders.cpp:49:5] __for_begin != __for_end) goto <D.3216>; else goto <D.3214>;
+    <D.3214>:;
+  }
+  [orders.cpp:50:12] return [orders.cpp:50:12] <retval> = n;
+}
+

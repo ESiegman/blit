@@ -13,8 +13,13 @@ target_sources(blit PRIVATE
   boardcmd.cpp
   boardsketch.cpp
   cacheshare.cpp
+  conceptfail.cpp
   coroframe.cpp
+  cxxexpand.cpp
+  cxxexpandclang.cpp
+  cxxexpandgcc.cpp
   cxxobject.cpp
+  cxxshape.cpp
   dumpplace.cpp
   cmdbench.cpp
   cmdbenchrun.cpp
