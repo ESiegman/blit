@@ -22,10 +22,12 @@
 #include "pyrun.hpp"
 #include "ninjalog.hpp"
 #include "profile.hpp"
+#include "proton.hpp"
 #include "remote.hpp"
 #include "build.hpp"
 #include "sql.hpp"
 #include "table.hpp"
+#include "triton.hpp"
 
 namespace blit {
 
@@ -72,15 +74,8 @@ i64 column_of(const TableSource& t, std::string_view name) {
     return -1;
 }
 
-// A Python function's file in a library (site-packages, the standard
-// library) or Python's own (a built-in, a frozen module): not the
-// program's.
-bool python_library(std::string_view file) {
-    return file.empty() || file.front() == '<' || file.find("/site-packages/") != std::string_view::npos || file.find("/dist-packages/") != std::string_view::npos ||
-           file.find("/lib/python3") != std::string_view::npos || file.find("/lib/pypy") != std::string_view::npos;
-}
-
 void mark_own_python(Profile* p) {
+    p->own_said = true;
     for (size_t i = 1; i < p->funcs.size(); ++i) p->funcs[i].own = !python_library(p->funcs[i].file);
 }
 
@@ -1194,6 +1189,22 @@ bool read_rocpd(SqlDb& db, std::stop_token stop, Profile* out, std::string* why)
     return true;
 }
 
+namespace {
+
+// Another machine's profile: its source files are that machine's.
+void files_there(const std::string& path, Profile* out) {
+    std::string host, there;
+    if (!split_remote(path, &host, &there)) return;
+    const std::string prefix = remote_prefix(host);
+    files_on(prefix, out);
+    if (!out->isa) return;
+    auto isa = std::make_shared<IsaSamples>();
+    for (const auto& [file, by_line] : *out->isa) (*isa)[file.starts_with('/') ? prefix + file : file] = by_line;
+    out->isa = std::move(isa);
+}
+
+}  // namespace
+
 bool read_profile_file(const std::string& path, std::stop_token stop, Profile* out, std::string* why) {
     if (is_db_path(path)) {
         std::unique_ptr<SqlDb> db;
@@ -1234,7 +1245,7 @@ bool read_profile_file(const std::string& path, std::stop_token stop, Profile* o
             return *why = "Python could not read it (" + std::string(remote ? "on " + host : "here") + "; is python3 installed?)", false;
         if (!parse_pyprof(text, out, why)) return false;
         if (out->program.empty()) out->program = name;
-        if (remote) files_on(remote_prefix(host), out);
+        files_there(path, out);
         return true;
     }
     // perf's perf.data, Instruments' .trace: read by the profiler that made it.
@@ -1297,16 +1308,17 @@ bool read_profile_file(const std::string& path, std::stop_token stop, Profile* o
             if (!parse_pc_samples(std::move(text), std::move(kernels), out, why)) return false;
         }
         if (out->program.empty()) out->program = std::string(base_of(path));
-        // (another machine's samples: their source files are that machine's)
-        if (std::string host, there; split_remote(path, &host, &there)) {
-            const std::string prefix = remote_prefix(host);
-            files_on(prefix, out);
-            if (out->isa) {
-                auto isa = std::make_shared<IsaSamples>();
-                for (const auto& [file, by_line] : *out->isa) (*isa)[file.starts_with('/') ? prefix + file : file] = by_line;
-                out->isa = std::move(isa);
-            }
-        }
+        files_there(path, out);
+        return true;
+    }
+    // Proton's: its kernels are found in the Python by the cache of the Triton that ran them, on its machine.
+    if (proton_profile(text)) {
+        const size_t slash = path.find_last_of('/');
+        std::string listed;
+        const bool cache = fs_run(slash == std::string::npos ? "." : path.substr(0, std::max<size_t>(slash, 1)), "sh -c " + sh_quote(triton_list_script(2000)), &listed, 60000, stop);
+        if (!parse_proton(std::move(text), cache ? triton_places(triton_list_read(listed)) : std::map<std::string, std::pair<std::string, u32>>{}, out, why)) return false;
+        if (out->program.empty()) out->program = std::string(base_of(path));
+        files_there(path, out);
         return true;
     }
     const std::string_view t = trim(text);
@@ -1371,7 +1383,7 @@ bool read_profile_file(const std::string& path, std::stop_token stop, Profile* o
     *out = Profile{};
     if (parse_perf_script(t, {}, out, why) && out->samples && out->funcs.size() > 1) return true;  // (a sample with a frame: perf script reads any line as a sample)
     *out = Profile{};
-    *why = "not a profile this reader knows (rocpd, speedscope, collapsed stacks, perf script, cProfile, line_profiler, Scalene, blit's own)";
+    *why = "not a profile this reader knows (rocpd, speedscope, collapsed stacks, perf script, cProfile, line_profiler, Scalene, Proton, blit's own)";
     return false;
 }
 

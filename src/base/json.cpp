@@ -92,7 +92,7 @@ struct Doc::Parser {
     const char* end;
     int depth = 0;
 
-    static constexpr int kMaxDepth = 200;
+    static constexpr int kMaxDepth = 600;  // (a profile's call tree takes two for each call)
 
     void space() {
         while (p < end && (*p == ' ' || *p == '\n' || *p == '\t' || *p == '\r')) ++p;

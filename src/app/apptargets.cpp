@@ -319,6 +319,7 @@ struct LabSeen {
     bool mcu = false;     // a microcontroller's sources blit has no target card for: an RP2040's, an nRF's, a Cortex-M's
     bool matlab = false;  // MATLAB code
     bool hls = false;     // a Vitis HLS project (hls_config.cfg, hls.app): its C++ is an FPGA's
+    bool triton = false;  // Python that uses Triton: GPU kernels of its own
     bool hls_run = false;  // a run of an HLS tool that left its schedule (hlsschedule.hpp), Vitis HLS's or another's
 };
 
@@ -350,6 +351,10 @@ std::vector<LabTarget> lab_scan(const std::string& root_s, LabSeen* seen, const 
     auto ext = [](const fs::path& p) { return lower(p.extension().string()); };
     for (const fs::path& f : files)
         if (const std::string e = ext(f); e == ".sv" || e == ".v" || e == ".vhd" || e == ".vhdl") *hdl = true;  // (an HDL design: its waves, its signals)
+    // Triton's kernels, in Python (its imports are at its top).
+    size_t pythons = 0;
+    for (const fs::path& f : files)
+        if (!seen->triton && ext(f) == ".py" && pythons++ < 2000) if (const std::string head = read_head(f, 4096); head.find("import triton") != std::string::npos || head.find("from triton") != std::string::npos) seen->triton = true;
     // MATLAB code (an .m that is not Objective-C's), and a microcontroller's
     // sources of a kind with no card of its own: an RP2040's (the Pico SDK),
     // an nRF's (nrfx, the nRF Connect SDK), a Cortex-M's (CMSIS's core header).
@@ -662,6 +667,7 @@ struct LabShared {
     bool hls_run = false;
     bool mcu = false;     // another microcontroller's sources: an RP2040's (the Pico SDK), an nRF's, a Cortex-M's (CMSIS)
     bool matlab = false;  // MATLAB code: .m (not Objective-C), .mlx, .slx
+    bool triton = false;  // Python that uses Triton
     bool usb_done = false;
     std::vector<UsbDevice> usb;
 };
@@ -840,6 +846,7 @@ struct App::LabUi {
     std::string hls_told;  // the HLS project told clangd cannot read ap_int.h without a .clangd (once)
     bool mcu = false;     // (LabShared's: another microcontroller's sources)
     bool matlab = false;  // (and MATLAB code)
+    bool triton = false;  // (and Triton's kernels)
     std::vector<LabTarget> targets;
     u64 gen = 1;  // counts up when the targets or what they show change
     // The USB devices: looked at every few seconds while a board target is known.
@@ -1008,6 +1015,7 @@ void App::lab_follow() {
                         sh->hdl = seen.hdl;
                         sh->mcu = seen.mcu;
                         sh->matlab = seen.matlab;
+                        sh->triton = seen.triton;
                         sh->hls = seen.hls;
                         sh->hls_run = seen.hls_run;
                         sh->scanned = true;
@@ -1044,6 +1052,7 @@ void App::lab_sync() {
                 u.hdl = sh.hdl;
                 u.mcu = sh.mcu;
                 u.matlab = sh.matlab;
+                u.triton = sh.triton;
                 u.hls = sh.hls;
                 u.hls_run = sh.hls_run;
                 // (An HLS project with no .clangd: clangd finds no ap_int.h and
@@ -1364,8 +1373,8 @@ u32 App::lab_have(bool ready, bool guess) const {
     if (stm || esp || mcu) have |= kNeedMcu;
     if (esp) have |= kNeedEsp;
     if (stm) have |= kNeedStm;
-    if (gpu) have |= kNeedGpu;
-    if (gpu || code) have |= kNeedGpuCode;
+    if (gpu || lab_->triton) have |= kNeedGpu;
+    if (gpu || code || lab_->triton) have |= kNeedGpuCode;
     if (matlab) have |= kNeedMatlab;
     return force(have);
 }

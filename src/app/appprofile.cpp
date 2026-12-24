@@ -2101,8 +2101,12 @@ void ProfileFeature::prof_layout(FrameDesc& fd) {
                 std::snprintf(sum, sizeof sum, "%s dispatch%s and copies \xC2\xB7 %.2f ms on the GPU \xC2\xB7 %u lane%s", with_commas(p.samples).c_str(), p.samples == 1 ? "" : "es", static_cast<double>(p.weight) * 1e-6, p.threads, p.threads == 1 ? "" : "s");
             else if (p.kind == "trace")  // (a range of a trace: each span's own time in it)
                 std::snprintf(sum, sizeof sum, "%s spans \xC2\xB7 %.2f ms of them in %.2f ms \xC2\xB7 %u track%s", with_commas(p.samples).c_str(), static_cast<double>(p.weight) * 1e-6, p.seconds * 1e3, p.threads, p.threads == 1 ? "" : "s");
+            else if (p.kind == "gpucycles" && !p.isa)  // (Proton's instrumented kernels: each core's cycles in a scope of theirs)
+                std::snprintf(sum, sizeof sum, "%s cycles \xC2\xB7 %u GPU%s", with_commas(p.weight).c_str(), p.threads, p.threads == 1 ? "" : "s");
             else if (p.kind == "gpucycles")  // (a thread trace's stats: each instruction's cycles)
                 std::snprintf(sum, sizeof sum, "%s cycles over %s instructions \xC2\xB7 thread trace", with_commas(p.weight).c_str(), with_commas(p.samples).c_str());
+            else if (p.kind == "gpusamples" && p.seconds <= 0)  // (not said when they were taken)
+                std::snprintf(sum, sizeof sum, "%s PC samples \xC2\xB7 %u GPU%s", with_commas(p.samples).c_str(), p.threads, p.threads == 1 ? "" : "s");
             else if (p.kind == "gpusamples")  // (rocprofv3's PC samples: each where a kernel was)
                 std::snprintf(sum, sizeof sum, "%s PC samples \xC2\xB7 %.2f s \xC2\xB7 %u GPU%s", with_commas(p.samples).c_str(), p.seconds, p.threads, p.threads == 1 ? "" : "s");
             else if (p.kind == "waiting")
@@ -2857,17 +2861,18 @@ ProfileFeature::ProfNotes* ProfileFeature::prof_notes(const Doc& d) {
         for (const auto& [line, w] : *at.lines) {
             // (line_profiler's: a line's share is of its function's time,
             // as each line's is with what it called.)
-            if (w.self <= (w.whole ? w.whole / 200 : min_line) || line == 0) continue;
+            const bool calls = !w.whole && w.self <= min_line && w.hits && w.total > min_line;  // (counted for what it calls: a GPU's kernels, each launched there)
+            if ((w.self <= (w.whole ? w.whole / 200 : min_line) && !calls) || line == 0) continue;
             const i64 now = changes.empty() ? static_cast<i64>(line) - 1 : now_at(line - 1);
             if (now < 0) continue;  // (a line changed since: its time is no longer its)
             const u64 l = static_cast<u64>(now);
-            std::string said = "\xE2\x97\x8F " + percent(w.self, w.whole ? w.whole : p.weight);
+            std::string said = "\xE2\x97\x8F " + percent(calls ? w.total : w.self, w.whole ? w.whole : p.weight) + (calls ? " called here" : "");
             if (w.hits) {  // (line_profiler's: how often it ran)
                 said += " \xC2\xB7 " + std::to_string(w.hits) + (w.hits == 1 ? " hit" : " hits");
                 hits[l] = w.hits;
             }
             if (by_line.contains(l)) by_line[l].first += "  " + said;
-            else by_line[l] = {said, static_cast<u32>(w.self * 20 > (w.whole ? w.whole : p.weight) ? kInkDiagnostic + 1 : kInkMuted)};
+            else by_line[l] = {said, static_cast<u32>((calls ? w.total : w.self) * 20 > (w.whole ? w.whole : p.weight) ? kInkDiagnostic + 1 : kInkMuted)};
         }
         for (const auto& [l, t] : by_line) {
             TextBox box;

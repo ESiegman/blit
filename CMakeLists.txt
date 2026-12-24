@@ -1625,8 +1625,16 @@ if(BLIT_DEV)
   add_executable(blit_hlsschedule_test tests/hlsschedule_test.cpp src/editor/hlsschedule.cpp src/editor/hlsschedvitis.cpp src/editor/hlsschedbambu.cpp src/editor/hlsschedguess.cpp src/editor/diagramtab.cpp src/editor/chart.cpp src/editor/numbuf.cpp src/editor/raster.cpp src/editor/diagram.cpp src/editor/flowchart.cpp src/editor/classdiagram.cpp src/editor/sequence.cpp src/editor/pie.cpp src/editor/gantt.cpp src/editor/mindmap.cpp src/editor/wavedrom.cpp src/editor/timingcheck.cpp ${BLIT_DIAGRAM_LANGUAGES} src/editor/markdown.cpp src/editor/look.cpp)
   target_link_libraries(blit_hlsschedule_test PRIVATE blit_core blit_view blit_syntax)
   add_test(NAME hlsscheduleread COMMAND blit_hlsschedule_test ${CMAKE_SOURCE_DIR}/tests/hls/schedule)
-  # Arrays compared, Triton's kernels, kernel tuning sweeps, rocprofv3's CSV across ranks (tests/gpumore_test.cpp).
-  add_executable(blit_gpumore_test tests/gpumore_test.cpp src/editor/arraycmp.cpp src/editor/triton.cpp src/editor/gpukit.cpp src/editor/gpucode.cpp src/editor/gpuamd.cpp src/editor/isa.cpp src/editor/asm.cpp src/editor/tracecsv.cpp src/editor/traceindex.cpp)
+  # Triton's cache, and its kernels' stages for AMD's and NVIDIA's GPUs from a Python line to its instructions (tests/triton_test.cpp).
+  add_executable(blit_triton_test tests/triton_test.cpp src/editor/triton.cpp src/editor/gpucode.cpp src/editor/gpuamd.cpp src/editor/gpunvidia.cpp src/editor/gpukit.cpp src/editor/isa.cpp src/editor/asm.cpp src/editor/ir.cpp src/editor/ircompilers.cpp src/editor/irllvm.cpp src/editor/irmlir.cpp)
+  target_link_libraries(blit_triton_test PRIVATE blit_syntax blit_lsp)
+  add_test(NAME triton COMMAND blit_triton_test ${CMAKE_SOURCE_DIR}/tests/gpu/triton)
+  # Proton's profiles, in each form it writes them (tests/proton_test.cpp).
+  add_executable(blit_proton_test tests/proton_test.cpp src/editor/proton.cpp)
+  target_link_libraries(blit_proton_test PRIVATE blit_core)
+  add_test(NAME proton COMMAND blit_proton_test)
+  # Arrays compared, kernel tuning sweeps, rocprofv3's CSV across ranks (tests/gpumore_test.cpp).
+  add_executable(blit_gpumore_test tests/gpumore_test.cpp src/editor/arraycmp.cpp src/editor/gpukit.cpp src/editor/gpucode.cpp src/editor/gpuamd.cpp src/editor/isa.cpp src/editor/asm.cpp src/editor/tracecsv.cpp src/editor/traceindex.cpp)
   target_link_libraries(blit_gpumore_test PRIVATE blit_syntax blit_core blit_lsp SDL3::SDL3)
   add_test(NAME gpumore COMMAND blit_gpumore_test)
   # A machine's CPUs, caches and NUMA nodes, and where a profile's threads ran (tests/topology_test.cpp).
@@ -1819,6 +1827,8 @@ if(BLIT_DEV)
     blit_drive_test(irpasses)
     # The source, its IR and its assembly side by side, every copy of a line lit: Clang and GCC, two targets each (appasm.cpp).
     blit_drive_test(irlink)
+    # A Triton kernel through its compile, an AMD and an NVIDIA GPU's: a Python line in every stage (apptriton.cpp).
+    blit_drive_test(tritonstages)
     # The IR drawn: control flow, dominators and calls, a chosen block's lines, a function of 500 blocks in groups (appirgraph.cpp).
     blit_drive_test(irgraph_view)
     # An HLS schedule drawn, Vitis HLS's and Bambu's: a line's operation, its loop, what holds each back (apphls.cpp).

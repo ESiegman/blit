@@ -92,7 +92,13 @@ public:
     std::string sweep_pareto_dump();
     std::string gpukit_dump(const std::string& what);
     void gpu_run_ended(u64 term, const std::string& dir, const std::string& cmd, int status, bool stopped, i64 started_at);
-    void triton_pick();
+    // Triton's kernels (apptriton.cpp): one of its cache chosen, its GPU code
+    // shown beside the Python, or (`follow`) a stage of its compile between
+    // the two; another of its stages, chosen, or the next (the one before).
+    void triton_pick(bool follow = false);
+    void triton_stage_pick();
+    void triton_stage_step(int by);
+    bool triton_key(const SDL_KeyboardEvent& k);
 
 private:
     void compilers_compare_with(const std::vector<std::string>& compilers);
@@ -106,7 +112,7 @@ private:
     void ir_look(Doc& d, std::vector<std::string> argv, std::string dir);
     u64 tab_beside(AsmKind kind, const struct IrAdapter* ir, size_t form, bool pick = false);
     std::string whose_command(const struct AsmTab& t, const std::vector<std::string>& argv);
-    void isa_fill(Doc& d);
+    void isa_fill(Doc& d, i64 to = -1);  // (to: the line its cursor goes to)
     void isa_resources_seen(const std::vector<struct KernelResources>& res);
     void isa_binary_ask(Doc& d);
     static std::string gpu_failed(const GpuVendor& v, int code, const std::string& err, const std::string& why, const std::string& host);
@@ -125,7 +131,11 @@ private:
     void sweep_fill();
     void sweep_done();
     void gpu_kernel_log(u64 term, const std::string& dir, i64 started_at);
-    void triton_open(const TritonKernel& k);
+    static bool triton_source(const Doc& d);
+    void triton_open(std::shared_ptr<const TritonKernel> k, bool follow, bool stay);
+    void triton_stage_set(Doc& d, size_t stage);
+    Doc* triton_tab();
+    void isa_forget(u64 doc);  // (what its code was before: not one to compare it with)
     BufferAccess& docs_;
     PanelHost& panels_;
     TaskRunner& tasks_;
@@ -141,6 +151,7 @@ private:
     std::shared_ptr<struct IsaUi> isa_;
     std::shared_ptr<struct GpuKitUi> gpukit_;
     bool sweep_kernels_ = false;  // (the sweep being asked for traces its kernels)
+    int stage_bracket_ = 0;  // (] or [ typed in a tab of a kernel's stage: p next)
     int isa_bracket_ = 0;  // (] or [ typed in an ISA tab: s next)
     std::shared_ptr<struct AsmWork> asm_work_;
     std::vector<GridDeco> asm_decos_[kMaxViews];
