@@ -167,6 +167,7 @@ target_sources(blit PRIVATE
   diagramlang.cpp
   diagramsave.cpp
   fwpins.cpp
+  fwtree.cpp
   hwlink.cpp
   hwlayer.cpp
   hostlogic.cpp
@@ -237,6 +238,7 @@ target_sources(blit PRIVATE
   git.cpp
   gitabsorb.cpp
   gitpanel.cpp
+  gittree.cpp
   rangediff.cpp
   vcs.cpp
   gpukit.cpp

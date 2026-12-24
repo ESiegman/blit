@@ -74,6 +74,7 @@
 #include "refactorplan.hpp"
 #include "missing.hpp"
 #include "remote.hpp"
+#include "treehost.hpp"
 #include "textbox.hpp"
 #include "usekind.hpp"
 #include "utf8.hpp"
@@ -282,6 +283,7 @@ std::string why_no_server(const Config& cfg, const Lsp& lsp, bool following, con
     }
     if (d.ed.path.empty()) return why + "it has no name yet";
     if (static_cast<double>(d.ed.buf.size()) > static_cast<double>(cfg.lsp_max_mb) * 1048576.0) return why + "it is larger than lsp.max_file_mb (Settings)";
+    if (tree_address(d.ed.path)) return why + tree_label(d.ed.path) + " is only to read";
     if (is_remote(d.ed.path)) return why + "none started on its machine";
     char head[128];
     const u64 n = d.ed.buf.read(0, head, sizeof head);
@@ -776,7 +778,7 @@ void LspFeature::lsp_reconcile() {
     for (Doc* dp : docs_.open_docs()) {  // (each once, however many splits show it)
             Doc& d = *dp;
             // (A large file, or one with a very long line: none until allowed, appbigfile.cpp.)
-            const bool wanted = server_text(d) && !d.loading && !d.ed.path.empty() &&
+            const bool wanted = server_text(d) && !d.loading && !d.ed.path.empty() && !tree_address(d.ed.path) &&
                                 (d.large_allowed || (!d.large && static_cast<double>(d.ed.buf.size()) <= most));
             cells_reconcile(d, wanted, extras.empty(), list_of);
             if (const std::string* as = lsp_->opened_as(d.id)) {

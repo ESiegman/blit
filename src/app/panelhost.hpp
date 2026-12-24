@@ -138,6 +138,9 @@ public:
     // A file or folder shown in the file tree: the Files tab shown, each
     // folder down to it opened as it is read, the tree scrolled to it.
     virtual void tree_reveal(const std::string& path) = 0;
+    // A commit's or an image's files (treehost.hpp) as a top folder of the
+    // Files tab beside the project, once they are read (or why they are not).
+    virtual void browse_tree(const std::string& address) = 0;
 
     // A documentation page opened in the Docs tab from its URL (known_host:
     // fetched whatever its host, one blit chose and not docs.hosts').

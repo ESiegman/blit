@@ -41,6 +41,7 @@
 #include "safewrite.hpp"
 #include "secret.hpp"
 #include "remote.hpp"
+#include "treehost.hpp"
 #include "encoding.hpp"
 #include "finder.hpp"
 #include "findmore.hpp"
@@ -389,6 +390,9 @@ std::string tilde(const std::string& path) {
     return path;
 }
 
+// As it is shown where nothing is typed onto it: a commit's or an image's by its name.
+std::string shown_path(const std::string& path) { return tree_address(path) ? tree_shown(path) : tilde(path); }
+
 // A path as it is typed, in full: "~" is the home folder, and one that does
 // not start at the root starts at `base`.
 // On another machine ("ssh://host/path", or anything typed while the
@@ -399,6 +403,8 @@ std::string in_full(std::string_view typed, const std::string& base) {
     if (const size_t at = typed.rfind("ssh://"); at != std::string_view::npos) typed.remove_prefix(at);
     for (const HopKind& k : hop_kinds())
         if (const size_t at = typed.rfind(std::string(k.scheme) + "://"); at != std::string_view::npos) typed.remove_prefix(at);
+    for (const char* scheme : {"git://", "fw://"})  // (a commit's files, an image's)
+        if (const size_t at = typed.rfind(scheme); at != std::string_view::npos) typed.remove_prefix(at);
     std::string host, there;
     auto home_there = [&](std::string_view rest) {  // rest: what follows "~"
         for (const std::shared_ptr<Remote>& r : Remote::all())
@@ -566,7 +572,7 @@ Vim::Pattern FindBox::pattern_of(const FindBox& f) {
 }
 
 std::string FindBox::where_text() const {
-    std::string w = tilde(root);
+    std::string w = shown_path(root);
     if (scope == kScopeFolder && !scope_folder.empty()) w += "/" + scope_folder.substr(0, scope_folder.size() - 1);
     if (scope == kScopeChanged) w = "Changed files in " + w;
     else if (scope == kScopeOpen) w = "Open files in " + w;
@@ -607,7 +613,7 @@ void App::Find::list_near(App& a) {
             prefer(full);
             e.folder = dir.size() > f.root.size() ? dir.substr(f.root.size() + 1) : std::string();
         } else {
-            e.folder = tilde(dir);
+            e.folder = shown_path(dir);
         }
         f.near.push_back(std::move(e));
         return true;
@@ -1030,7 +1036,16 @@ void App::find_open(int mode, const std::string& typed) {
     f.marks.clear();
     finding().term_let_go();  // (a terminal's search turned to something else)
     const std::string* root = panel_root();
-    const std::string workdir = root ? *root : default_workdir();
+    std::string workdir = root ? *root : default_workdir();
+    // (With a file of a commit or an image in front, or a folder of one
+    // chosen to search in: that tree's files, not the project's.)
+    if (mode == kFindText && f.scope == kScopeFolder) {
+        if (!f.scope_tree.empty()) workdir = f.scope_tree;
+    } else if (const std::string front = pane_ && pane_->doc && (mode == kFindNames || (mode == kFindText && f.scope != kScopeChanged)) ? pane_->doc->file() : std::string(); tree_address(front)) {
+        std::string host, there;
+        workdir = panel_extras_top(front);
+        if (workdir.empty() && split_remote(front, &host, &there)) workdir = remote_prefix(host);
+    }
     find_open_ = true;
     if (mode != kFindAsk) f.secret = false;  // (find_ask's own, set before; find_ask_hidden's, after)
     f.mode = mode;
@@ -2100,10 +2115,19 @@ void App::find_query() {
     const size_t slash = full.rfind('/');
     f.dir = full.substr(0, slash + 1);
     f.leaf = full.substr(slash + 1);
+    // (An address that names its commit or image already: that is the folder,
+    // before a slash is typed after it.)
+    if (TreeAddress a; tree_address(full) && !f.leaf.empty() && (full.starts_with("fw") || full.find('@') != std::string::npos) && tree_address_read(full_path(full), &a) && a.path == "/" &&
+                       (is_remote(a.of) || fs_kind(a.of) == (a.scheme == "fw" ? 1 : 2)))
+        f.dir = full + "/", f.leaf.clear();
     if (f.dir != f.listed) {
         f.listed = f.dir;
         f.listing.clear();
         std::vector<RemoteEntry> list;
+        // (An address as it is typed, "fw:///home/me/router.bin/etc/", made
+        // whole; before it names its image, the folders here it goes through.)
+        std::string look = tree_address(f.dir) ? full_path(f.dir) : f.dir;
+        if (f.dir.starts_with("fw:///") && fs_kind(f.dir.substr(5)) == 2) look = f.dir.substr(5);
         if (f.dir == "ssh://") {  // the machines there are to go to: those gone to lately first, each with the folders Recent holds there
             std::vector<std::string> hosts, rest = ssh_hosts();
             std::vector<std::pair<std::string, std::string>> folders;  // (host, path there), the latest first
@@ -2125,18 +2149,18 @@ void App::find_query() {
                     if (fh == h && n++ < 3) f.listing.push_back({h + there, true, Find::Entry::kPlain, 0});
             }
             for (std::string& h : rest) f.listing.push_back({std::move(h), true, Find::Entry::kPlain, 0});
-        } else if (is_remote(f.dir)) {  // a folder on another machine: listed on a thread, and here when it has been (see find_remote_ready)
-            if (remote().listing(f.dir, &list))
+        } else if (is_remote(look)) {  // a folder on another machine: listed on a thread, and here when it has been (see find_remote_ready)
+            if (remote().listing(look, &list))
                 for (RemoteEntry& e : list) f.listing.push_back({std::move(e.name), e.dir, Find::Entry::kPlain, 0});
             else f.listed.clear();
-        } else if (DIR* d = ::opendir(f.dir.c_str())) {
+        } else if (DIR* d = ::opendir(look.c_str())) {
             while (const dirent* e = ::readdir(d)) {
                 const char* name = e->d_name;
                 if (name[0] == '.' && (name[1] == 0 || (name[1] == '.' && name[2] == 0))) continue;
                 bool dir = e->d_type == DT_DIR;
                 if (e->d_type == DT_UNKNOWN || e->d_type == DT_LNK) {
                     struct stat st;
-                    if (::stat((f.dir + name).c_str(), &st) != 0) continue;
+                    if (::stat((look + name).c_str(), &st) != 0) continue;
                     dir = S_ISDIR(st.st_mode);
                 }
                 f.listing.push_back({name, dir, Find::Entry::kPlain, 0});
@@ -3102,7 +3126,7 @@ void App::find_layout(int w, int h, FrameDesc& fd) {
                     }
             hints = live;
         }
-        if (names || f.mode == kFindAll) where = tilde(f.root);
+        if (names || f.mode == kFindAll) where = shown_path(f.root);
         if (text) where = f.where_text();  // (and which of its files: the scope)
         // What the footer says in place of where: the question before
         // replacing in files, or why what is typed is no pattern.
@@ -3146,7 +3170,7 @@ void App::find_layout(int w, int h, FrameDesc& fd) {
                         : f.shown && !f.shown->note.empty() ? f.shown->note  // (another machine's that cannot be listed: why)
                         : !asked.empty()    ? "No file matches " + quoted
                         : !panel_root()     ? "Choose a project folder: " + command_keys_now("Open a folder\xE2\x80\xA6")
-                                            : "No files in " + tilde(f.root);
+                                            : "No files in " + shown_path(f.root);
             } else if (text) {
                 empty = f.pattern.bad()                                                                   ? std::string("Not a pattern: see below")
                         : longest < 2                                                                     ? std::string(f.regex     ? "Type a pattern"

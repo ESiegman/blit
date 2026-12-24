@@ -53,6 +53,7 @@ public:
     // The commands: "Inspect a binary…", each leading to its tab.
     void inspect();
     void checksums();       // every CRC, sum and hash of a file, and those stored in it
+    void browse();  // the files inside the image in front (or one asked for), as a folder of the Files tab
     void contents();        // the filesystems, archives and images inside it
     void parts();           // what it is made of (SBOM)
     void compare_ask();     // the front inspector's file, else the board's, with one chosen

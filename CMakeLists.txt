@@ -352,7 +352,7 @@ if(BLIT_DEV)
   target_link_libraries(blit_nest_test PRIVATE blit_archive blit_sign blit_core)
   add_test(NAME nest COMMAND blit_nest_test ${CMAKE_CURRENT_SOURCE_DIR}/tests/nest)
   # Programs, libraries, object files, archives, images and maps read into one model (tests/binfile_test.cpp), and the inspector's tabs over them (tests/bininspect_test.cpp).
-  set(BLIT_BINARY_SOURCES src/editor/binabi.cpp src/editor/binabicc.cpp src/editor/binabicommit.cpp src/editor/binabigail.cpp src/editor/binabitab.cpp src/editor/binarchive.cpp src/editor/binbreak.cpp src/editor/binchecks.cpp src/editor/bincode.cpp src/editor/bincompare.cpp src/editor/bincontents.cpp src/editor/bindebug.cpp src/editor/binelf.cpp src/editor/binfile.cpp src/editor/binhex.cpp src/editor/binimage.cpp src/editor/bininspect.cpp src/editor/binmacho.cpp src/editor/binparts.cpp src/editor/binsizes.cpp src/editor/binsymbols.cpp src/editor/bintabs.cpp src/editor/checksum.cpp src/editor/custominsn.cpp src/editor/custominsnsets.cpp src/editor/debuginfo.cpp src/editor/debugshare.cpp src/editor/debugsplit.cpp src/editor/dwarfwords.cpp src/editor/partsexport.cpp src/editor/partslist.cpp src/editor/partspackages.cpp src/editor/rawdisasm.cpp src/editor/storedcheck.cpp src/editor/xmltree.cpp)
+  set(BLIT_BINARY_SOURCES src/editor/binabi.cpp src/editor/binabicc.cpp src/editor/binabicommit.cpp src/editor/binabigail.cpp src/editor/binabitab.cpp src/editor/binarchive.cpp src/editor/binbreak.cpp src/editor/binchecks.cpp src/editor/bincode.cpp src/editor/bincompare.cpp src/editor/bincontents.cpp src/editor/bindebug.cpp src/editor/binelf.cpp src/editor/binfile.cpp src/editor/binhex.cpp src/editor/binimage.cpp src/editor/bininspect.cpp src/editor/binmacho.cpp src/editor/binparts.cpp src/editor/binsizes.cpp src/editor/binsymbols.cpp src/editor/bintabs.cpp src/editor/checksum.cpp src/editor/custominsn.cpp src/editor/custominsnsets.cpp src/editor/debuginfo.cpp src/editor/debugshare.cpp src/editor/debugsplit.cpp src/editor/dwarfwords.cpp src/editor/fwtree.cpp src/editor/partsexport.cpp src/editor/partslist.cpp src/editor/partspackages.cpp src/editor/rawdisasm.cpp src/editor/storedcheck.cpp src/editor/xmltree.cpp)
   add_executable(blit_binfile_test tests/binfile_test.cpp ${BLIT_BINARY_SOURCES})
   target_link_libraries(blit_binfile_test PRIVATE blit_core blit_view blit_archive blit_sign)
   add_test(NAME binfile COMMAND blit_binfile_test ${CMAKE_CURRENT_SOURCE_DIR}/tests)
@@ -1095,7 +1095,19 @@ if(BLIT_DEV)
   add_executable(blit_sphinxinv_test tests/sphinxinv_test.cpp src/editor/sphinxinv.cpp)
   target_link_libraries(blit_sphinxinv_test PRIVATE blit_core)
   add_test(NAME sphinxinv COMMAND blit_sphinxinv_test)
-  # Two folders compared: diff -rq read (tests/foldercmp_test.cpp).
+  # Trees that are no folder on a disk, and their addresses (tests/treehost_test.cpp).
+  add_executable(blit_treehost_test tests/treehost_test.cpp)
+  target_link_libraries(blit_treehost_test PRIVATE blit_core)
+  add_test(NAME treehost COMMAND blit_treehost_test)
+  # A commit's files browsed, from a repository made in the test (tests/gittree_test.cpp).
+  add_executable(blit_gittree_test tests/gittree_test.cpp src/editor/gittree.cpp src/editor/git.cpp src/editor/conflictread.cpp src/editor/jj.cpp)
+  target_link_libraries(blit_gittree_test PRIVATE blit_core)
+  add_test(NAME gittree COMMAND blit_gittree_test)
+  # What is inside firmware images, as a tree (tests/fwtree_test.cpp).
+  add_executable(blit_fwtree_test tests/fwtree_test.cpp ${BLIT_BINARY_SOURCES})
+  target_link_libraries(blit_fwtree_test PRIVATE blit_core blit_view blit_archive blit_sign)
+  add_test(NAME fwtree COMMAND blit_fwtree_test ${CMAKE_CURRENT_SOURCE_DIR}/tests/nest)
+  # Two folders compared: diff -rq read, and trees held against folders (tests/foldercmp_test.cpp).
   add_executable(blit_foldercmp_test tests/foldercmp_test.cpp src/editor/foldercmp.cpp)
   target_link_libraries(blit_foldercmp_test PRIVATE blit_core)
   add_test(NAME foldercmp COMMAND blit_foldercmp_test)
@@ -1822,6 +1834,8 @@ if(BLIT_DEV)
     blit_drive_test(abi)
     # What is inside a firmware image down to its files, taken out; checksums; the parts list exported (appbinary.cpp).
     blit_drive_test(unpacking)
+    # Commits and firmware images browsed as folders (git://, fw://): in the file tree, Go to file, Search in files and compared.
+    blit_drive_test(addresses)
     blit_drive_test(power)
     # STM32CubeMX projects: a .ioc's pins in their package's places, its clocks, a pin assigned and labelled, CubeMX's code generator.
     blit_drive_test(cubemx)
