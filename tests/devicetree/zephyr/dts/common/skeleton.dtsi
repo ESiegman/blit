@@ -1,0 +1,8 @@
+/* What every tree has. */
+/ {
+	#address-cells = <1>;
+	#size-cells = <1>;
+
+	chosen {
+	};
+};

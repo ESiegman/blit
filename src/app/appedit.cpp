@@ -9,7 +9,10 @@
 #include "appdoccomment.hpp"
 #include "appcolumns.hpp"
 #include "appdatagen.hpp"
+#include "appcolour.hpp"
 #include "appnumber.hpp"
+#include "appsymbols.hpp"
+#include "symbolnames.hpp"
 #include "appsnippet.hpp"
 #include "apptransform.hpp"
 #include "applsp.hpp"
@@ -807,6 +810,10 @@ BLIT_COMMANDS(Editing, 400) {
     cmds.own("Copy the lines up", {key(SDLK_UP, kA | kS)}, [this] { lines_copy(-1); });
     cmds.own("Calculator\xE2\x80\xA6", {}, [this] { number_tools().calc_open({}); });
     cmds.own("Change the number's base (hex, decimal, binary, octal)", {}, [this] { number_tools().cycle(); });
+    cmds.own("Pick a colour\xE2\x80\xA6", {}, [this] { colours().pick(); }).needs |= kNeedText;
+    cmds.own("Insert a symbol by name\xE2\x80\xA6", {}, [this] { symbols().pick(SymbolSet::kAll); });
+    cmds.own("Insert a math symbol by name\xE2\x80\xA6", {}, [this] { symbols().pick(SymbolSet::kMath); });
+    cmds.own("Insert a Nerd Font icon by name\xE2\x80\xA6", {}, [this] { symbols().pick(SymbolSet::kNerd); });
     cmds.own("Change the name's case (snake, camel, Pascal, kebab, upper)", {}, [this] { transforms().cycle(); });
     cmds.own("Transform the text\xE2\x80\xA6", {}, [this] { transforms().pick(); });
     cmds.own("Show the bit fields of the number at the cursor", {}, [this] { bit_fields().show(); });

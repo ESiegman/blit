@@ -52,6 +52,7 @@
 #include "appshare.hpp"
 #include "appinstance.hpp"
 #include "appdiag.hpp"
+#include "appcolour.hpp"
 #include "appexits.hpp"
 #include "appir.hpp"
 #include "appirgraph.hpp"
@@ -100,6 +101,7 @@
 #include "appflashwear.hpp"
 #include "appfloorplan.hpp"
 #include "appkicadprobe.hpp"
+#include "appdevicetree.hpp"
 #include "appnetlist.hpp"
 #include "appfpgaresults.hpp"
 #include "appfpgause.hpp"
@@ -1039,6 +1041,7 @@ void App::run_script_items(std::string_view& rest, bool inside) {
         if (what == "scriptevents") return script_debug().dump();
         if (what == "irqs" || what == "protection" || what == "rings") return chip().dump(what);
         if (what == "memory") return bram().dump();
+        if (what == "devicetree" || what == "dtpins" || what == "dtcursor") return devicetree().dump(what);
         if (what == "flashlayout") return flash_layout().dump();
         if (what == "flashdump") return flash_dump().dump();
         return embedded().dump(what);
@@ -1502,6 +1505,8 @@ void App::run_script_items(std::string_view& rest, bool inside) {
             std::fprintf(stderr, "%s\n", sql().dump().c_str());
         } else if (verb == "syncdump") {  // the signatures of the file in front that do not match their other side
             std::fprintf(stderr, "%s\n", signatures().dump().c_str());
+        } else if (verb == "colours") {  // the colours on show as they are underlined; colours:picker, what the picker shows; colours:places, where its parts are
+            std::fprintf(stderr, "%s\n", arg == "picker" ? colours().dump().c_str() : arg == "places" ? colours().places().c_str() : colours().swatches().c_str());
         } else if (verb == "exitsdump") {  // the exits of the function at the cursor, as they are lit
             std::fprintf(stderr, "%s\n", exits().dump().c_str());
         } else if (verb == "shapedump") {  // the brackets on show by depth, and the pair at the cursor
@@ -2463,7 +2468,7 @@ void App::run_script_items(std::string_view& rest, bool inside) {
             std::fprintf(stderr, "%s\n", stack_depth().dump().c_str());
         } else if (verb == "stackwait") {  // the stack usage files read (30 s at most)
             if (!settle_until([&] { return !stack_depth().busy(); }, 30'000)) std::fprintf(stderr, "stackwait: still reading\n");
-        } else if (verb == "embdump") {  // embdump:WHAT, appemb.cpp's: dma, cycles, gpio, clock, perms, frames, blocks, hover; appregs.cpp's: regs, reset, snap; appchip.cpp's: irqs, protection, rings; appbram.cpp's: memory; apppio.cpp's: pio; appitrace.cpp's: itrace; appdebugdata.cpp's: vectors, logs, logplot, locks; appscriptdebug.cpp's: scriptevents
+        } else if (verb == "embdump") {  // embdump:WHAT, appdevicetree.cpp's: devicetree, dtpins, dtcursor; appemb.cpp's: dma, cycles, gpio, clock, perms, frames, blocks, hover; appregs.cpp's: regs, reset, snap; appchip.cpp's: irqs, protection, rings; appbram.cpp's: memory; apppio.cpp's: pio; appitrace.cpp's: itrace; appdebugdata.cpp's: vectors, logs, logplot, locks; appscriptdebug.cpp's: scriptevents
             std::fprintf(stderr, "emb: %s\n", emb_dump(arg).c_str());
         } else if (verb == "embwait") {  // embwait:WHAT=TEXT, embdump:WHAT has TEXT in it (10 s at most)
             const size_t eq = arg.find('=');
@@ -3164,6 +3169,9 @@ void App::run_script_items(std::string_view& rest, bool inside) {
             find_settle();
             frame();
             std::fprintf(stderr, "%s\n", find_foot().c_str());
+        } else if (verb == "findnotes") {  // what a list of blit's own says after its first six rows
+            find_settle();
+            std::fprintf(stderr, "%s\n", find_row_notes().c_str());
         } else if (verb == "findheading") {  // what the box says it lists ("References (4)"), or closed
             find_settle();
             std::fprintf(stderr, "%s\n", find_heading().c_str());

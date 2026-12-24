@@ -48,6 +48,7 @@
 #include "appfpgagen.hpp"
 #include "appkicad.hpp"
 #include "appkicadprobe.hpp"
+#include "appdevicetree.hpp"
 #include "appmutation.hpp"
 #include "appspice.hpp"
 #include "appulp.hpp"
@@ -135,7 +136,9 @@
 #include "appvalidusage.hpp"
 #include "appcapture.hpp"
 #include "apppacks.hpp"
+#include "appcolour.hpp"
 #include "appnumber.hpp"
+#include "appsymbols.hpp"
 #include "appcolumns.hpp"
 #include "appdatagen.hpp"
 #include "apptransform.hpp"
@@ -567,7 +570,8 @@ struct App::Lent final : AppCore {
         app.qf_open();
     }
     void problems(u64* set, const std::string& title, std::vector<BuildProblem> found) override {
-        if (!*set) *set = app.next_doc_id_++;
+        if (*set) app.build_forget(*set);
+        else *set = app.next_doc_id_++;
         app.builds().build_crashes(*set, title, std::move(found));
     }
     void forget_problems(u64 set) override { app.build_forget(set); }
@@ -2030,7 +2034,11 @@ struct App::Lent final : AppCore {
     void py_add_dependency(const std::string& name) override { app.py_tools().py_add_dependency(name); }
     void notebook_complete_ask(u64 start) override { app.notebooks().complete_ask(start); }
     bool notebook_kernel_up() override { return app.notebooks().kernel_up(); }
-    std::vector<std::string> number_hover(u64 off) override { return app.number_tools().hover(off); }
+    std::vector<std::string> number_hover(u64 off) override {
+        std::vector<std::string> lines = app.colours().hover(off);  // (a colour's first: 0xFF8800 is both)
+        lines.append_range(app.number_tools().hover(off));
+        return lines;
+    }
     bool spelling_fix() override { return app.spelling().fix(); }
     void hdl_server_args(LspServer* s, const std::string& folder) override { app.hdl().hdl_server_args(s, folder); }
     void clangd_overrides(LspServer* s, const std::string& folder) override { app.clang_tools().clangd_overrides(s, folder); }
@@ -2181,6 +2189,7 @@ struct App::Features {
     MutationFeature mutation{core, core, core, core, core, core};
     KicadFeature kicad{core, core, core, core, core};
     KicadProbeFeature kicad_probe{kicad, core, core, core, core, core, core, core};
+    DevicetreeFeature devicetree{kicad, core, core, core, core, core, core};
     CxxToolsFeature cxx_tools{core, core, core, core, core, core, core, core, core, core};
     CppDepthFeature cpp_depth{core, core, core, core, core, core, core, core, core};
     SlowBuildFeature slow_builds{core, core, core, core, core};
@@ -2233,6 +2242,8 @@ struct App::Features {
     FwLibsFeature fw_libs{core, core, core, core, core};
     BitFieldsFeature bit_fields{core, core, core, core, core};
     NumberFeature number_tools{core, core};
+    ColourFeature colours{core, core, core, core, core};
+    SymbolsFeature symbols{core, core, core, core};
     ColumnsFeature column_tools{core, core, core};
     DatagenFeature datagen{core, core};
     TransformFeature transforms{core, core, core, core, core, core, core};
@@ -2384,6 +2395,7 @@ AsmFeature& App::assembly() { return features().assembly; }
 MutationFeature& App::mutation() { return features().mutation; }
 KicadFeature& App::kicad() { return features().kicad; }
 KicadProbeFeature& App::kicad_probe() { return features().kicad_probe; }
+DevicetreeFeature& App::devicetree() { return features().devicetree; }
 CxxToolsFeature& App::cxx_tools() { return features().cxx_tools; }
 CppDepthFeature& App::cpp_depth() { return features().cpp_depth; }
 SlowBuildFeature& App::slow_builds() { return features().slow_builds; }
@@ -2439,6 +2451,8 @@ BitFieldsFeature& App::bit_fields() { return features().bit_fields; }
 NumberFeature& App::number_tools() { return features().number_tools; }
 ColumnsFeature& App::column_tools() { return features().column_tools; }
 DatagenFeature& App::datagen() { return features().datagen; }
+ColourFeature& App::colours() { return features().colours; }
+SymbolsFeature& App::symbols() { return features().symbols; }
 TransformFeature& App::transforms() { return features().transforms; }
 PacksFeature& App::packs() { return features().packs; }
 CaptureFeature& App::frame_capture() { return features().frame_capture; }
@@ -2673,6 +2687,7 @@ std::vector<const char*> App::features_busy() const {
     std::vector<const char*> out;
     if (!features_) return out;
     if (features_->kicad.busy() || features_->kicad_probe.busy()) out.push_back("kicad");
+    if (features_->devicetree.busy()) out.push_back("devicetree");
     if (features_->compiler_defs.busy()) out.push_back("compiler definitions");
     if (features_->mutation.busy()) out.push_back("mutation results");
     return out;

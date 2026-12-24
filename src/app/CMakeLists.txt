@@ -147,6 +147,7 @@ add_executable(blit
   appkconfig.cpp
   appkicad.cpp
   appkicadprobe.cpp
+  appdevicetree.cpp
   appleader.cpp
   applfs.cpp
   applibfuzz.cpp
@@ -179,6 +180,8 @@ add_executable(blit
   appnotetasks.cpp
   appnumber.cpp
   apptransform.cpp
+  appcolour.cpp
+  appsymbols.cpp
   appomniprobe.cpp
   apppacks.cpp
   apppanel.cpp
