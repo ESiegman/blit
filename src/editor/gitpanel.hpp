@@ -195,9 +195,9 @@ public:
         virtual bool confirm(const std::string& question, const char* yes) = 0;
         // What a commit would take, looked at for keys and tokens
         // (git.secret_scan), off the main thread: then is called on it
-        // with the first found, said ("": none, or not looked). False: not
-        // looked at all (then is not called).
-        virtual bool secret_in_commit(const std::string& root, const Vcs& vcs, bool staged, std::function<void(const std::string&)> then) {
+        // with the first found, said ("": none), and why they could not be
+        // looked at ("": they were). False: not looked at all (then is not called).
+        virtual bool secret_in_commit(const std::string& root, const Vcs& vcs, bool staged, std::function<void(const std::string& secret, const std::string& unread)> then) {
             (void)root, (void)vcs, (void)staged, (void)then;
             return false;
         }
@@ -249,6 +249,11 @@ public:
     void git_follow();
     void git_do(u32 action, const std::string& arg = {});
     void git_command(std::string_view name, const std::string& arg);
+    // A commit about to be made (`go`), once what it takes (`staged`: what is
+    // staged, else every change) has been looked at for secrets and none was
+    // found, or the user says to go on; `not_done` is what is said when it is
+    // not ("Not committed"). Every way to commit goes through it.
+    void secrets_then(bool staged, const std::string& not_done, std::function<void()> go);
     void git_rows();
     void git_panel_draw(TextBox& box, bool focused);
     bool git_panel_key(const SDL_KeyboardEvent& k);

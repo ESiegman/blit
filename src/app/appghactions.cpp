@@ -9,6 +9,7 @@
 #include "appghactions.hpp"
 #include "fsio.hpp"
 #include "ghactions.hpp"
+#include "git.hpp"
 #include "missing.hpp"
 #include "remote.hpp"
 
@@ -36,11 +37,11 @@ void GhActionsFeature::check() {
 void GhActionsFeature::run_job() {
     const std::string root = workspace_.git_root();
     if (root.empty() || is_remote(root)) return status_.notify("Running a workflow's job: a git repository on this machine (act runs it in Docker here)", 1);
-    // The workflow in front, else every one of the repository's.
+    // The workflow in front, where it is the repository's, else every one of those.
     std::vector<std::string> files;
     std::string front;
     u64 cursor_line = 0;
-    if (const std::string path = docs_.front_path(); !path.empty() && workflow_path(path)) {
+    if (const std::string path = docs_.front_path(); workflow_path(path) && !path_in_repo(root, path).empty()) {
         front = path;
         cursor_line = docs_.front_cursor_line() + 1;
         files.push_back(front);
@@ -55,7 +56,7 @@ void GhActionsFeature::run_job() {
     for (const std::string& f : files) {
         std::string text;
         if (!fs_read(f, &text, 4u << 20)) continue;
-        const std::string rel = f.substr(root.size() + 1);
+        const std::string rel = f == front ? path_in_repo(root, f) : f.substr(root.size() + 1);
         std::vector<WorkflowJob> jobs = workflow_jobs(text);
         // (The job the cursor is in first: the last one that starts above it.)
         if (f == front && cursor_line)

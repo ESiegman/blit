@@ -60,17 +60,17 @@ public:
     VcsWords file_diff(const std::string& rel, bool staged) const override {
         VcsWords args = {"diff", "--no-ext-diff", "--src-prefix=a/", "--dst-prefix=b/"};
         if (staged) args.push_back("--cached");
-        args.insert(args.end(), {"--", rel});
+        args.insert(args.end(), {"--", git_pathspec(rel)});
         return args;
     }
     VcsWords file_since(const std::string& rev, const std::string& rel) const override {
-        return {"diff", "--no-ext-diff", "--src-prefix=a/", "--dst-prefix=b/", rev, "--", rel};
+        return {"diff", "--no-ext-diff", "--src-prefix=a/", "--dst-prefix=b/", rev, "--", git_pathspec(rel)};
     }
     VcsWords file_at(const std::string& rev, const std::string& rel) const override { return {"show", rev + ":" + rel}; }
     VcsWords project_since(const std::string& rev, bool branch) const override {
         return {"diff", "--no-ext-diff", "--src-prefix=a/", "--dst-prefix=b/", "--patch-with-stat", branch ? rev + "...HEAD" : rev, "--"};
     }
-    VcsWords file_history(const std::string& rel) const override { return {"log", "--pretty=medium", "--no-ext-diff", "--follow", "--patch", "--", rel}; }
+    VcsWords file_history(const std::string& rel) const override { return {"log", "--pretty=medium", "--no-ext-diff", "--follow", "--patch", "--", git_pathspec(rel)}; }
     VcsWords uncommitted(const std::string& root, const std::string& dir, bool staged) const override {
         VcsWords argv = {"git"};
         for (std::string& w : git_guard("git", root)) argv.push_back(std::move(w));
@@ -131,20 +131,20 @@ public:
                 return s;
             }
             case kActAbortMerge: return runs({"merge", "--abort"}, "Abort merge");
-            case kActStage: return name.empty() ? nothing() : runs({"add", "--", name}, "Stage");
+            case kActStage: return name.empty() ? nothing() : runs({"add", "--", git_pathspec(name)}, "Stage");
             case kActStageAll: return runs({"add", "-A"}, "Stage all");
             case kActUnstageAll:  // (the changes stay in the files)
                 return st.head.empty() ? runs({"rm", "-r", "--cached", "-q", "--", ":/"}, "Unstage all") : runs({"reset", "-q"}, "Unstage all");
             case kActUnstage: {
                 if (name.empty()) return nothing();
-                if (st.head.empty()) return runs({"rm", "--cached", "-q", "--", name}, "Unstage");  // (no commit yet to go back to)
-                VcsWords args = {"restore", "--staged", "--", name};
-                if (ask.entry && !ask.entry->from.empty()) args.push_back(ask.entry->from);
+                if (st.head.empty()) return runs({"rm", "--cached", "-q", "--", git_pathspec(name)}, "Unstage");  // (no commit yet to go back to)
+                VcsWords args = {"restore", "--staged", "--", git_pathspec(name)};
+                if (ask.entry && !ask.entry->from.empty()) args.push_back(git_pathspec(ask.entry->from));
                 return runs(std::move(args), "Unstage");
             }
             case kActDiscard:
                 if (!ask.entry || ask.entry->index == '?') return said("A file git does not know is not thrown away from here (the Files tab can move it to the Trash)");
-                return asks("Throw away the changes to " + std::string(name_of(name)) + " that are not staged? This cannot be undone.", "Discard", runs({"restore", "--", name}, "Discard"));
+                return asks("Throw away the changes to " + std::string(name_of(name)) + " that are not staged? This cannot be undone.", "Discard", runs({"restore", "--", git_pathspec(name)}, "Discard"));
             case kActSwitch: {
                 if (name.empty()) return nothing();
                 // A branch on a server gets a local one of the same name that follows it.

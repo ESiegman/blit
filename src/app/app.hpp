@@ -3295,6 +3295,7 @@ private:
     std::string asked_;               // (scripted runs: the last question there was nobody to ask, for the tests)
     std::string asked_default_;       // (and the button Return would have pressed)
     bool answer_save_ = false;        // (and closing or quitting with changes answered Save there, not Don't Save)
+    bool answer_no_ = false;          // (and what is asked answered no there, not yes)
     bool answer_keep_ = false;        // (and quitting with jobs on other machines answered Keep Running there, not End Them)
     struct RemoteGone {  // (the files on other machines let go here, with their connections: before the documents, whose text a save there reads, and before profiling's recordings there)
         App* app;

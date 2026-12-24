@@ -625,7 +625,7 @@ bool App::confirm(const std::string& what, const char* yes, const char* no, bool
     box.buttons = buttons;
     int hit = 0;
 #if BLIT_DEV
-    if (!win_) return asked_ = what, asked_default_ = careful ? no : yes, true;  // scripted runs have nobody to ask (the tests read what was asked, and what Return would do)
+    if (!win_) return asked_ = what, asked_default_ = careful ? no : yes, !answer_no_;  // scripted runs have nobody to ask (the tests read what was asked, and what Return would do)
 #endif
     SDL_ShowMessageBox(&box, &hit);
     return hit == 1;

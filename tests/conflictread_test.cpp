@@ -79,6 +79,10 @@ int main() {
     check("a line changed by hand since is kept, and the ancestor found", said(merge_with_file(b, y, t, hand)), "=one/ !two./|two/|TWO/ =three/ =four!/5/SIX/ ");
     check("and the file's own markers", merge_with_file(b, y, t, hand).result(), hand);
     check("nothing left in conflict there: merged afresh", said(merge_with_file(b, y, t, "one\n")).substr(0, 24), "=one/ !two./|two/|TWO/ =");
+    auto left_out = [&](const std::string& f) { return merge_leaves_out(merge_with_file(b, y, t, f), y, t, f) ? "left out" : "in it"; };
+    check("a file settled by hand is not in the merge", left_out("one\ntwo and TWO\nthree\nfour!\nfive\nSIX\n"), "left out");
+    check("one with its markers is", left_out(hand), "in it");
+    check("one of the sides' as git left it: nothing by hand", std::string(left_out(y)) + ", " + left_out(t), "in it, in it");
     const std::string zd = "one\n<<<<<<< HEAD\ntwo.\n||||||| 1a2b3c4\ntwo\n=======\nTWO\n>>>>>>> feature\nthree\nfour!\nfive\nSIX\n";
     check("the file's style kept: the ancestor between its markers", merge_with_file(b, y, t, zd).result(),
           "one\n<<<<<<< yours\ntwo.\n||||||| base\ntwo\n=======\nTWO\n>>>>>>> theirs\nthree\nfour!\nfive\nSIX\n");

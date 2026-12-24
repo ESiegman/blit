@@ -423,8 +423,9 @@ conflicts too) `e` takes each side's, and `a` (or "Git: Resolve the simple
 conflicts") does that for all of them. What the result has of each side is
 green, what it leaves muted. `]` and `[` go to the next conflict and the one
 before. Cmd+S writes the result to the file (with any conflict still open
-between markers) and, once none is, stages it. Then commit; or **Abort
-merge**.
+between markers) and, once none is, stages it. A file that was settled by
+hand before the tab was opened (no marker left in it), or that changed since,
+is not written over without asking. Then commit; or **Abort merge**.
 
 `c` ("Git: Show or hide the merge's common ancestor", `\ g |`) shows a
 fourth column before the others: the common ancestor, the lines as they
@@ -547,7 +548,8 @@ commit and a folder, and writes each commit from there to HEAD as a mail
 file: a mailbox (one `git format-patch` or a mail program wrote) is
 applied as commits with `git am --3way`, keeping their authors and
 messages; a plain diff is checked first and applied to the files with `git
-apply`. A mailbox that stops at a conflict stops as a rebase does;
+apply`. Either may be up to 256 MB; one that cannot be read whole is not
+applied at all. A mailbox that stops at a conflict stops as a rebase does;
 "Git: Stop applying the mailbox (am --abort)" gives it up.
 
 A patch file (`.patch`, `.diff` or `.rej`) can be edited by hand: as it is
@@ -634,9 +636,13 @@ request**, **Git: Ask for changes to the pull request…** and **Git: Merge
 the pull request…** (a merge commit, squashed, or rebased). **Git: Add a
 line comment to the pending review…** keeps a comment on the line the
 cursor is on in a file of the repository (listed in the tab under "Pending
-review"); **Git: Send the pending review…** sends them all as one review,
-with its verdict (a comment, an approval, changes asked for) and its own
-words. **Git: Make a pull request of this branch…** asks for its title (the
+review"). The line is looked for in the pull request's own version of the
+file, wherever it is there; one it does not have as it is here (another
+branch is checked out, or the line was changed) is not commented on, and
+what was typed is offered again at the next. **Git: Send the pending
+review…** sends them all as one review, with its verdict (a comment, an
+approval, changes asked for) and its own words. Each pull request has a
+pending review of its own, kept until it is sent or blit quits. **Git: Make a pull request of this branch…** asks for its title (the
 last commit's, to change) and its description, and makes it. The Git tab's
 branch line names the branch's pull request and its checks (`#12 ✓3 ✗1
 ●1`), asked of `gh` in the background (again a minute later, or when the
@@ -660,8 +666,9 @@ first, by its name.
 Each runs in the background; what goes wrong is what `gh` said. A
 repository on another machine (a folder opened over ssh) is GitHub's to
 `gh` through its origin: `gh` runs here, pointed at it by `-R owner/name`,
-and a pull request is checked out there by git (its head fetched as the
-branch `pr-N`, then switched to). Issues are GitHub's only: in a
+and a pull request is checked out there by git: its head fetched as the
+branch `pr-N`, which is brought up to date the next time, unless it has
+commits of its own. Issues are GitHub's only: in a
 repository whose origin is elsewhere, that is said.
 
 ## CI runs
@@ -926,12 +933,14 @@ with a stand-in for git-lfs.)
 
 ## Secrets before a commit
 
-A commit from the Git tab first looks at
+A commit from the Git tab, an amend, a fixup or an absorb first looks at
 the lines it adds for what looks like a key or token: an AWS key id, a
 private key's header, GitHub's, Slack's, Google's, Stripe's, Anthropic's
 and OpenAI's tokens, and a password or key assigned a long string that
 looks random. When it finds one the box asks first, naming the file and
-the line ("Commit it anyway?"); Cancel leaves it staged and says why.
+the line ("Commit it anyway?"); Cancel leaves it staged and says why. Where
+the changes could not be read to be looked at (git failed, or took more than
+10 seconds), it says so and asks too.
 `blit.opt.git.secret_scan = false` stops asking. "Git: Scan the changes
 for secrets" (`\ g !`) looks at what is staged (else every change) and
 puts each one found in the Problems tab at its line, cut short to its

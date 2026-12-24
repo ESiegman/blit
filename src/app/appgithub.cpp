@@ -90,12 +90,7 @@ void GitHubServer::pr_diff(i64 n, Got<std::string> got) {
 
 // (gh makes or updates its branch.)
 void GitHubServer::pr_checkout(i64 n, Done done) {
-    if (is_remote(workspace_.git_root())) {  // (gh would check it out here: there, git fetches its head as a branch, pr-N, and it is switched to)
-        const std::string branch = "pr-" + std::to_string(n);
-        repo_.git_run({"fetch", "origin", "+pull/" + std::to_string(n) + "/head:" + branch}, "Fetch #" + std::to_string(n));
-        repo_.git_act({"switch", branch}, "Switch to " + branch, {});
-        return done({});
-    }
+    if (is_remote(workspace_.git_root())) return pr_checkout_by_git(repo_, n, std::move(done));  // (gh would check it out here)
     tell({"pr", "checkout", std::to_string(n)}, std::move(done));
 }
 

@@ -12,6 +12,7 @@
 #include "build.hpp"
 #include "espparts.hpp"
 #include "fsio.hpp"
+#include "git.hpp"
 #include "secboot.hpp"
 
 namespace blit {
@@ -78,7 +79,7 @@ void EspFeature::secboot_show() {
     };
     if (!in->key_exists || !in->key_in_project) return then_efuses();
     const std::string rel = in->key_path.substr(root.size() + 1);
-    tasks_.host_run({}, {"git", "ls-files", "--error-unmatch", "--", rel}, root, [this, in, rel, root, then_efuses](int code, const std::string&, const std::string&) {
+    tasks_.host_run({}, {"git", "ls-files", "--error-unmatch", "--", git_pathspec(rel)}, root, [this, in, rel, root, then_efuses](int code, const std::string&, const std::string&) {
         in->key_in_git = code == 0;
         tasks_.host_run({}, {"git", "check-ignore", "-q", "--", rel}, root, [in, then_efuses](int c2, const std::string&, const std::string&) {
             in->key_ignored = c2 == 0;

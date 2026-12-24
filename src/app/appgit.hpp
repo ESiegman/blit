@@ -106,6 +106,7 @@ public:
     void follow();
     void action(u32 action, const std::string& arg = {});
     void command(std::string_view name, const std::string& arg);
+    void checked(bool staged, const std::string& not_done, std::function<void()> go);  // (GitAccess::git_checked)
     void rows();
     void panel_draw(TextBox& box, bool focused);
     bool panel_key(const SDL_KeyboardEvent& k);
@@ -140,6 +141,7 @@ public:
     bool boxes_key(const SDL_KeyboardEvent& k);
     bool view_key(const SDL_KeyboardEvent& k);
     bool gutter_click(const SDL_MouseButtonEvent& b);
+    bool offer_row(int row, double* px, double* py) const;  // (for the tests: where a row of what it offers is, false when nothing is)
     void note(FrameDesc& fd);
     // A file's changes since the last commit: the cursor to the next (n > 0)
     // or one before (n < 0), a change's old text in a box under it, and a
@@ -255,7 +257,8 @@ private:
     void merge_lay(Doc& d, i64 chunk);
     bool merge_key(const SDL_KeyboardEvent& k);
     void merge_save();
-    u64 merge_alone(const std::string& full, std::shared_ptr<GitMerge> m, const char* then);
+    u64 merge_alone(const std::string& full, std::shared_ptr<GitMerge> m, const char* then, std::string disk = {}, bool afresh = false);
+    void offer_take();
     void compare(const std::string& rev, const std::string& rel);
     void blame_then(Doc& d);
 

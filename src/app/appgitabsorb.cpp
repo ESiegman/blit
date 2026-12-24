@@ -95,6 +95,12 @@ void GitAbsorbFeature::apply() {
     if (plan.changes_pushed() &&
         !status_.confirm("Commits already pushed to " + plan.server + " are written again. Pushing the branch then needs a force push. Go on?", "Absorb"))
         return;
+    repo_.git_checked(true, "Not absorbed", [this] { apply_checked(); });
+}
+
+void GitAbsorbFeature::apply_checked() {
+    if (!ui_ || !ui_->plan || ui_->busy) return;  // (closed or begun since)
+    const AbsorbPlan& plan = *ui_->plan;
     ui_->busy = true;
     struct Went {
         AbsorbPlan plan;

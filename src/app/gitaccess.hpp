@@ -64,6 +64,12 @@ public:
     // busy.
     virtual void git_commit() = 0;
 
+    // Another way to commit (a fixup, what is staged absorbed): `go` once what
+    // it takes (`staged`: what is staged, else every change) has been looked at
+    // for secrets, as the Git tab's own commits are, and none was found or the
+    // user says to go on; `not_done`: what is said when not ("Not absorbed").
+    virtual void git_checked(bool staged, const std::string& not_done, std::function<void()> go) = 0;
+
     virtual void git_busy(bool more) = 0;
 
     // A count git's state is at (counts up whenever the repository changes:
