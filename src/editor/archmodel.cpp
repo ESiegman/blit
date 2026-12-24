@@ -12,6 +12,7 @@
 #include <set>
 
 #include "fsio.hpp"
+#include "shell.hpp"
 
 namespace blit {
 
@@ -214,10 +215,14 @@ std::string line_text(std::string_view s, size_t off) {
     return trim(s.substr(from, e == std::string_view::npos ? std::string_view::npos : e - from));
 }
 
-bool skipped_dir(const std::string& n) {
-    static const std::set<std::string> k = {".git", ".blit", ".cache", "node_modules", "__pycache__", ".venv", "venv", ".tox", "dist", "out", "obj_dir", ".pytest_cache",
-                                            ".mypy_cache", ".idea", ".vscode", "target"};
-    return k.contains(n) || n.starts_with("build") || n.starts_with("cmake-build") || n.starts_with(".") || n.ends_with(".app");
+// The folders not gone into: those of these names, those whose name starts
+// or ends so.
+constexpr std::string_view kSkippedDirs[] = {"node_modules", "__pycache__", "venv", "dist", "out", "obj_dir", "target"};
+constexpr std::string_view kSkippedStarts[] = {".", "build", "cmake-build"};
+constexpr std::string_view kSkippedEnd = ".app";
+
+bool skipped_dir(std::string_view n) {
+    return std::ranges::find(kSkippedDirs, n) != std::end(kSkippedDirs) || std::ranges::any_of(kSkippedStarts, [&](std::string_view s) { return n.starts_with(s); }) || n.ends_with(kSkippedEnd);
 }
 
 }  // namespace
@@ -243,6 +248,20 @@ void walk_files(const std::string& root, const std::function<bool(const std::str
 }
 
 }  // namespace
+
+std::string arch_search_command(const std::vector<std::string_view>& extensions, std::string_view pattern) {
+    std::string dirs, files;
+    auto name = [](std::string* to, const std::string& glob) { *to += (to->empty() ? "-name " : " -o -name ") + sh_word(glob); };
+    for (const std::string_view d : kSkippedDirs) name(&dirs, std::string(d));
+    for (const std::string_view s : kSkippedStarts) name(&dirs, std::string(s) + "?*");  // (not "." itself, where it starts)
+    name(&dirs, "build");
+    name(&dirs, "*" + std::string(kSkippedEnd));
+    for (const std::string_view e : extensions) name(&files, "*." + std::string(e));
+    // (find gives grep's "no such line" on as a failure of its own: only a
+    // program that could not be started at all is one here.)
+    const std::string look = "find . -type d \\( " + dirs + " \\) -prune -o -type f \\( " + files + " \\) -exec grep -lE -e " + sh_word(pattern) + " {} +; [ $? -lt 126 ]";
+    return "sh -c " + sh_word(look);  // (whatever shell the machine's user has)
+}
 
 bool arch_source(std::string_view path) {
     const Lang l = lang_of(path);

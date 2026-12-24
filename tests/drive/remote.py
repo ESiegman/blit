@@ -877,6 +877,30 @@ def test_header_and_source_there(t):
         there.end()
 
 
+def test_an_imported_module_there(t):
+    # "Go to the imported module" on another machine: looked for there, and
+    # only what names the module read from here (on a host that holds each
+    # answer half a second, the many others would take minutes).
+    there = There(t)
+    try:
+        for i in range(60):
+            t.write("there/work/mods/src/f%d.cpp" % i, "int f%d() { return %d; }\n" % (i, i))
+        t.write("there/work/mods/src/main.cpp", "import text.lines;\nimport nowhere;\nint main() {}\n")
+        t.write("there/work/mods/src/it's text.cppm", "export module text.lines;\n")
+        t.write("there/work/mods/src/lines.cpp", "module text.lines;\n")
+        t.write("there/work/mods/build/old.cppm", "export module text.lines;\n")
+        r = there.r + "/mods"
+        go = "command:Go to the imported module;remotewait;settle;frame;statusdump"
+        got = nocolours(run(there, "remotewait;workdir:%s;remotewait;%s" % (r, go), r + "/src/main.cpp"))
+        check(t, "the interface, there", got.split(" ;; ")[-1].split(" | ")[0], "box src/it's text.cppm")
+        got = nocolours(slow(there, "remotewait;workdir:%s;remotewait;%s" % (r, go), r + "/src/main.cpp"))
+        check(t, "and on a slow host", got.split(" ;; ")[-1].split(" | ")[0], "box src/it's text.cppm")
+        got = run(there, "remotewait;workdir:%s;remotewait;key:Down;%s" % (r, go), r + "/src/main.cpp")
+        t.check("one no file there declares", "No unit in the project declares nowhere" in got, True)
+    finally:
+        there.end()
+
+
 def test_run_configurations_there(t):
     # The Run button runs the program there, by its path there (not
     # ssh://...), in its folder, after its build.

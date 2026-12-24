@@ -273,7 +273,10 @@ sources with its type and what it makes; Enter opens the source. "Add this
 file to a CMake target…" (`\CA`) adds the file in front to the
 `target_sources`, `add_executable` or `add_library` call of the target
 chosen, in the `CMakeLists.txt` nearest the file, on a line of its own
-where the sources are one to a line, named from that file's folder.
+where the sources are one to a line, named from that file's folder. A
+`CMakeLists.txt` open in a tab is changed there (one undo takes it back)
+and saved, unless it has changes of its own not saved yet: then saving it
+is left to you.
 
 A project with `conanfile.txt` or `conanfile.py` has a "Conan install"
 task (`conan install . --output-folder=build --build=missing`, given `-s
@@ -685,7 +688,8 @@ implementation units, linked, and the files that import it; then any
 cycle between modules (which the build cannot order) and any import no
 unit in the project declares. `import std;` is said to need C++23 and a
 standard library that ships it. "Go to the imported module" (`\CO`) opens
-the interface the import at the cursor names. The project's dependency
+the interface the import at the cursor names, on another machine too
+(looked for there, with `find` and `grep`). The project's dependency
 model counts imports as it counts includes, so "Run the tests the change
 touches" and the architecture views follow a module's importers. Where the
 compile database builds modules (CMake's `.modmap` files, `-fmodule-file`,
@@ -736,7 +740,8 @@ and so are their findings in headers: `Drivers` and `Middlewares`
 finding goes into the Problems tab under its rule (`misra-c2012-10.4`),
 and once cppcheck ends a page lists them by rule, in the rules' order:
 how many, where the first is, in how many files, and what the rule
-says.
+says. If cppcheck itself fails (a database it can't read, say), the page
+says that first, with its reason.
 
 cppcheck can't print a rule's words without MISRA's own rule texts,
 which come with the MISRA C PDF and can't be shipped with blit. Put them

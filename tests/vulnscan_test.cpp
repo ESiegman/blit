@@ -54,11 +54,12 @@ int main(int argc, char** argv) {
     check("pip-audit's ids", ids, "jinja2:PYSEC-2021-66 jinja2:PYSEC-2019-217 requests:PYSEC-2018-28 urllib3:PYSEC-2019-133 ");
     check("a bare list (older pip-audit)", std::to_string(vuln_pip_audit("[{\"name\": \"x\", \"version\": \"1\", \"vulns\": [{\"id\": \"PYSEC-1\", \"fix_versions\": [], \"aliases\": [], \"description\": \"d\"}]}]", "r.txt").size()), "1");
     const std::string req = slurp(dir + "/requirements.txt");
-    check("Jinja2== is jinja2's line", std::to_string(vuln_line(req, "jinja2")), "2");
-    check("requests[socks]", std::to_string(vuln_line(req, "requests")), "3");
-    check("not there", std::to_string(vuln_line(req, "numpy")), "0");
-    check("a TOML lock", std::to_string(vuln_line("[[package]]\nname = \"zipp\"\n\n[[package]]\nname = \"typing-extensions\"\nversion = \"4\"\n", "typing_extensions")), "5");
-    check("package-lock.json", std::to_string(vuln_line("{\n  \"packages\": {\n    \"node_modules/lodash\": {\n      \"version\": \"4.17.15\"\n", "lodash")), "3");
+    check("Jinja2== is jinja2's line", std::to_string(VulnLines(req).line("jinja2")), "2");
+    check("requests[socks]", std::to_string(VulnLines(req).line("requests")), "3");
+    check("the first line of one named twice", std::to_string(VulnLines("b==1\na==1\nA==2\n").line("a")), "2");
+    check("not there", std::to_string(VulnLines(req).line("numpy")), "0");
+    check("a TOML lock", std::to_string(VulnLines("[[package]]\nname = \"zipp\"\n\n[[package]]\nname = \"typing-extensions\"\nversion = \"4\"\n").line("typing_extensions")), "5");
+    check("package-lock.json", std::to_string(VulnLines("{\n  \"packages\": {\n    \"node_modules/lodash\": {\n      \"version\": \"4.17.15\"\n").line("lodash")), "3");
     const std::string md = vuln_markdown(osv, "osv-scanner", {"requirements.txt", "web/package-lock.json"});
     check("the page", md.substr(0, md.find("\n## lodash")),
           "# Known-vulnerable packages\n\nChecked by osv-scanner (requirements.txt, web/package-lock.json).\n\n3 advisories in 2 packages.\n\n## jinja2 2.10 (PyPI)\n\n"

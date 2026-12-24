@@ -4,6 +4,7 @@
 // and each advisory a Problems row at the line of the file that names its
 // package. Both ask the databases over the network.
 #include <algorithm>
+#include <map>
 
 #include <unistd.h>
 
@@ -88,12 +89,13 @@ void VulnsFeature::scan() {
         }
         // Each advisory at the line of the file that names its package.
         std::vector<BuildProblem> problems;
+        std::map<std::string, VulnLines> read;  // (by the file's path: each read once)
         for (const VulnHit& h : hits) {
             BuildProblem b;
             b.path = h.source.starts_with("/") ? h.source : root + "/" + h.source;
-            std::string file;
-            if (fs_read(b.path, &file, 16u << 20)) b.line = vuln_line(file, h.name);
-            if (!b.line) b.line = 1;
+            const auto [lines, fresh] = read.try_emplace(b.path);
+            if (std::string file; fresh && fs_read(b.path, &file, 16u << 20)) lines->second = VulnLines(file);
+            b.line = std::max(lines->second.line(h.name), 1u);
             b.severity = 2;
             std::string fix;
             for (const std::string& f : h.fixed) fix += (fix.empty() ? "" : ", ") + f;

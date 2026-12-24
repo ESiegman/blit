@@ -364,6 +364,36 @@ static void own(const std::string& root) {
     check("they were read", l.files().size() > 1000 && l.deps().size() > 5000);
 }
 
+// The files a search in a project finds: those of its own sources that have
+// such a line, by the machine's find and grep.
+static void searched() {
+    const std::string dir = std::filesystem::temp_directory_path().string() + "/blit-archsearch-" + std::to_string(::getpid());
+    std::string err;
+    auto put = [&](const std::string& path, const std::string& text) {
+        std::error_code bad;
+        std::filesystem::create_directories(std::filesystem::path(dir + "/" + path).parent_path(), bad);
+        check("a file of the search", fs_write(dir + "/" + path, text, &err));
+    };
+    put("a.cppm", "export module a;\n"), put("src/it's b.cpp", "  module  a ;\n"), put("src/c.cpp", "module ab;\n"), put("src/d.txt", "module a;\n");
+    put("build/e.cpp", "module a;\n"), put("build-debug/f.cpp", "module a;\n"), put(".git/g.cpp", "module a;\n"), put("node_modules/h.cpp", "module a;\n"), put("x.app/i.cpp", "module a;\n");
+    auto found = [&](const std::string& pattern) {
+        std::string out;
+        if (!fs_run(dir, arch_search_command({"cppm", "cpp"}, pattern), &out)) return std::string("could not look");
+        std::vector<std::string> v;
+        for (size_t at = 0; at < out.size();) {
+            const size_t nl = std::min(out.find('\n', at), out.size());
+            v.push_back(out.substr(at, nl - at));
+            at = nl + 1;
+        }
+        std::ranges::sort(v);
+        return joined(v);
+    };
+    check("a line searched for in a project's sources", found("module[[:space:]]+a([^[:alnum:]_.]|$)"), "./a.cppm ./src/it's b.cpp");
+    check("one that none has", found("nothing of it"), "");
+    std::error_code bad;
+    std::filesystem::remove_all(dir, bad);
+}
+
 int main(int argc, char** argv) {
     toml();
     dependencies();
@@ -373,6 +403,7 @@ int main(int argc, char** argv) {
     shown();
     first_rules();
     live();
+    searched();
     if (argc > 1) own(argv[1]);
     if (!failed) std::printf("the architecture's rules: ok\n");
     return failed ? 1 : 0;

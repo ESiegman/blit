@@ -440,7 +440,8 @@ first few things of each source.
   open that file, or wait for the index.
 - **Formatting** with Option+Shift+F: the whole file, or the lines of the
   selection (Vim's `gq` with a motion, `gqq` for a line, or `gq` on a
-  Visual selection). One undo takes it back. With `blit.opt.lsp.format_on_save`
+  Visual selection), those lines alone even when the server can only
+  format whole files. One undo takes it back. With `blit.opt.lsp.format_on_save`
   the file is formatted before it is written. The server is told the
   file's own indentation (as the bottom line shows it: 2 spaces, a tab),
   not how wide a tab is drawn.

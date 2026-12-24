@@ -4700,6 +4700,10 @@ Lsp::Server* Lsp::server_by_id(u32 id) const {
 }
 
 bool Lsp::can_format(bool range) const { return front_ready() && formatter(impl_->front_, range); }
+bool Lsp::can_format_range() const {
+    const Document* d = front_ready() ? formatter(impl_->front_, true) : nullptr;
+    return d && d->server->caps.range_formatting;
+}
 bool Lsp::can_act() const {
     if (!front_ready()) return false;
     if (impl_->front_->server->caps.actions) return true;

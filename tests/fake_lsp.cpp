@@ -3,7 +3,7 @@
 //   blit_fakelsp [--utf8] [--full] [--slow MS] [--late MS] [--die-after N] [--items N] [--quiet]
 //                [--pull] [--workspace] [--no-prepare] [--default-rename] [--changes] [--noise]
 //                [--close-input MS] [--hints-once] [--index MS] [--defs open|all] [--comments] [--name NAME]
-//                [--opened FILE] [--section NAME] [--configured FILE] [--signed] [--no-format]
+//                [--opened FILE] [--section NAME] [--configured FILE] [--signed] [--no-format] [--no-range]
 //
 // --utf8        agree to count columns in bytes (the default is UTF-16)
 // --full        ask for the whole document on every change
@@ -57,6 +57,7 @@
 // --commands FILE  add a line to FILE for each command it is asked to run:
 //               its name and its arguments as JSON
 // --no-format   no formatting (as basedpyright and slang-server)
+// --no-range    formats whole documents only (as many servers)
 // --no-navigation  no hover, definitions, references, other places, uses,
 //               outline, project symbols or hierarchies (as Ruff); with
 //               --signed, its hover ends "(NAME)"
@@ -95,7 +96,9 @@
 //                client takes those
 //   completion   a fixed vocabulary, replacing the word before the cursor
 //                (and a closing quote after it, put back after the word)
-//                (delta's documentation given only by completionItem/resolve)
+//                (delta's documentation given only by completionItem/resolve;
+//                vector's #include at the top, in a document with TWOLINES
+//                in it as two edits of one place)
 //   code lenses  on each line with LENS in it: "Comment above" (fake.comment,
 //                its own command), "Show uses" (filled in by codeLens/resolve:
 //                editor.action.showReferences) and "$(play) Client only"
@@ -136,7 +139,9 @@
 //   rename       those places, renamed (not ERROR, which cannot be)
 //   formatting   blanks at the ends of lines go, and runs of blanks in them
 //                become one; a line with FMTOPTS in it says the options sent
-//                (tabSize, spaces or tabs)
+//                (tabSize, spaces or tabs); one of FMTPLACE alone is three
+//                edits at its start: "one " put in, "two " put in, and
+//                "three" in its place
 //   code actions (only source.organizeImports asked for: IMPORTS to SORTEDn,
 //                n the triggerKind)
 //                WARN to NOTE (a fix, with an edit), the word in capitals
@@ -191,7 +196,7 @@ bool quiet = false, pull = false, workspace = false, prepare = true, by_changes 
 bool comment_tokens = false;
 bool postfix_items = false;
 bool own_words = false;  // (--words: the names in its own document completed too)
-bool signed_answers = false, no_format = false, no_navigation = false;
+bool signed_answers = false, no_format = false, no_range = false, no_navigation = false;
 bool no_types = false, use_kinds = false;
 std::string commands_log;
 long hints_answered = 0;
@@ -552,7 +557,10 @@ void completion(Value id, Value params) {
             json::quote(r, quoted ? label + "\"" : label);
             r += "}";
         }
-        if (label == "vector")
+        if (label == "vector" && text.find("TWOLINES") != std::string::npos)
+            r += R"(,"additionalTextEdits":[{"range":{"start":{"line":0,"character":0},"end":{"line":0,"character":0}},"newText":"#include <vector>\n"},)"
+                 R"({"range":{"start":{"line":0,"character":0},"end":{"line":0,"character":0}},"newText":"#include <array>\n"}])";
+        else if (label == "vector")
             r += R"(,"additionalTextEdits":[{"range":{"start":{"line":0,"character":0},"end":{"line":0,"character":0}},"newText":"#include <vector>\n"}])";
         r += "}";
     };
@@ -1027,7 +1035,15 @@ void formatting(Value id, Value params, bool range) {
                 now = was.substr(0, lead) + "FMTOPTS tabSize " + std::to_string(params["options"]["tabSize"].integer()) +
                       (params["options"]["insertSpaces"].boolean(true) ? " spaces" : " tabs");
             if (now != was && signed_answers) now += " // " + source;
-            if (now != was) {
+            if (was == "FMTPLACE") {
+                for (const auto& [a, b, put] : {std::tuple(at, at, "one "), std::tuple(at, at, "two "), std::tuple(at, end, "three")}) {
+                    if (!first) r += ',';
+                    first = false;
+                    r += "{\"range\":";
+                    range_json(r, a, b);
+                    r += ",\"newText\":\"" + std::string(put) + "\"}";
+                }
+            } else if (now != was) {
                 if (!first) r += ',';
                 first = false;
                 r += "{\"range\":";
@@ -1682,6 +1698,7 @@ int main(int argc, char** argv) {
         else if (a == "--name" && i + 1 < argc) source = argv[++i];
         else if (a == "--signed") signed_answers = true;
         else if (a == "--no-format") no_format = true;
+        else if (a == "--no-range") no_range = true;
         else if (a == "--commands" && i + 1 < argc) commands_log = argv[++i];
         else if (a == "--no-navigation") no_navigation = true;
         else if (a == "--no-types") no_types = true;
@@ -1737,7 +1754,8 @@ int main(int argc, char** argv) {
                                R"("signatureHelpProvider":{"triggerCharacters":["(",","]},"definitionProvider":true,)"
                                R"("referencesProvider":true,"renameProvider":)" +
                                (prepare ? R"({"prepareProvider":true})" : "true") +
-                               (no_format ? R"(,"documentFormattingProvider":false,"documentRangeFormattingProvider":false,)" : R"(,"documentFormattingProvider":true,"documentRangeFormattingProvider":true,)") +
+                               (no_format ? R"(,"documentFormattingProvider":false,"documentRangeFormattingProvider":false,)"
+                                : no_range ? R"(,"documentFormattingProvider":true,"documentRangeFormattingProvider":false,)" : R"(,"documentFormattingProvider":true,"documentRangeFormattingProvider":true,)") +
                                R"("codeActionProvider":{"resolveProvider":true},"codeLensProvider":{"resolveProvider":true},"documentLinkProvider":{"resolveProvider":true},"executeCommandProvider":{"commands":["fake.comment","fake.chosen","fake.places","fake.echo","fake.show","fake.louder"]},)"
                                R"("inlayHintProvider":true,"implementationProvider":true,"typeDefinitionProvider":true,)"
                                R"("declarationProvider":true,"documentHighlightProvider":true,"documentSymbolProvider":true,)"

@@ -4,6 +4,7 @@
 #include <algorithm>
 #include <map>
 
+#include "editorder.hpp"
 #include "lsp.hpp"
 
 namespace blit {
@@ -113,13 +114,7 @@ std::vector<PlanEdit> plan_edits(std::string_view text, const std::vector<LspTex
         const u64 a = at(t.l0, t.c0), b = at(t.l1, t.c1);
         if (b >= a) out.push_back({a, b, t.text, i});
     }
-    std::ranges::stable_sort(out, {}, &PlanEdit::start);
-    u64 floor = 0;
-    std::erase_if(out, [&](const PlanEdit& e) {
-        if (e.start < floor) return true;
-        floor = e.end;
-        return false;
-    });
+    edits_in_order(&out);
     return out;
 }
 

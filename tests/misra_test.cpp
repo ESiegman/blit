@@ -37,9 +37,9 @@ int main() {
     in.jobs = 8;
     check("the command, rule numbers only",
           misra_command(in),
-          "command -v cppcheck >/dev/null 2>&1 || { echo 'cppcheck is not installed' >&2; exit 127; }; cppcheck --addon=misra --inline-suppr --quiet -j 8 --template='{file}:{line}:{column}: warning: {message} [{id}]' -i /p/fw/Drivers "
+          "command -v cppcheck >/dev/null 2>&1 || { echo 'cppcheck is not installed' >&2; exit 127; }; { cppcheck --addon=misra --inline-suppr --quiet -j 8 --template='{file}:{line}:{column}: warning: {message} [{id}]' -i /p/fw/Drivers "
           "--suppress='*:/p/fw/Drivers/*' -i /p/fw/build --suppress='*:/p/fw/build/*' --suppress=missingIncludeSystem --project=/p/fw/build/compile_commands.json "
-          "2>&1 | tee /c/misra/findings.txt");
+          "2>&1; echo $? > /c/misra/findings.txt.status; } | tee /c/misra/findings.txt; exit $(cat /c/misra/findings.txt.status)");
     in.rule_texts = "/p/fw/misra.txt";
     in.addon_json = "/c/misra/misra.json";
     in.suppressions = "/p/fw/cppcheck-suppressions.txt";
@@ -47,8 +47,8 @@ int main() {
     in.skip.clear();
     check("the command, with rule texts and suppressions, no database",
           misra_command(in),
-          "command -v cppcheck >/dev/null 2>&1 || { echo 'cppcheck is not installed' >&2; exit 127; }; cppcheck --addon=/c/misra/misra.json --inline-suppr --quiet -j 8 --template='{file}:{line}:{column}: warning: {message} [{id}]' "
-          "--suppressions-list=/p/fw/cppcheck-suppressions.txt --suppress=missingIncludeSystem /p/fw 2>&1 | tee /c/misra/findings.txt");
+          "command -v cppcheck >/dev/null 2>&1 || { echo 'cppcheck is not installed' >&2; exit 127; }; { cppcheck --addon=/c/misra/misra.json --inline-suppr --quiet -j 8 --template='{file}:{line}:{column}: warning: {message} [{id}]' "
+          "--suppressions-list=/p/fw/cppcheck-suppressions.txt --suppress=missingIncludeSystem /p/fw 2>&1; echo $? > /c/misra/findings.txt.status; } | tee /c/misra/findings.txt; exit $(cat /c/misra/findings.txt.status)");
     check("the addon's JSON", misra_addon_json("/p/fw/misra \"rules\".txt"), "{\"script\": \"misra.py\", \"args\": [\"--rule-texts=/p/fw/misra \\\"rules\\\".txt\"]}\n");
     check("the addon's JSON, no texts", misra_addon_json(""), "{\"script\": \"misra.py\"}\n");
 
@@ -74,6 +74,15 @@ int main() {
     check("the page's row", md.find("| 10.4 | 2 | Core/Src/main.c:40 | 2 | misra violation (use --rule-texts=<file> to get proper output) |") != std::string::npos ? "row" : md, "row");
     check("the page asks for the rule texts", md.find("misra.txt in the project") != std::string::npos ? "asks" : md, "asks");
     check("nothing found", misra_markdown(misra_tally("", "/p"), shown).substr(11, 38), "cppcheck's misra addon found nothing, ");
+
+    // cppcheck itself failing is no clean result.
+    check("why it failed: its own error", misra_failure("cppcheck: error: Failed to load project. An error occurred.\nmore\n"), "Failed to load project. An error occurred.");
+    check("why it failed: its last words", misra_failure("/p/a.c:1:1: warning: x [misra-c2012-8.4]\nTraceback (most recent call last):\nKeyError: 'x'\n\n"), "KeyError: 'x'");
+    check("why it failed: it did not say", misra_failure("/p/a.c:1:1: warning: x [misra-c2012-8.4]\n"), "");
+    shown.status = 1, shown.failure = "Failed to load project";
+    const std::string bad = misra_markdown(misra_tally("", "/p"), shown);
+    const std::string page = "**cppcheck failed** (exit status 1): Failed to load project\n\nThe code was not checked, or not all of it.\n\nNo findings before it stopped";
+    check("the page of a failure", bad.substr(11, page.size()), page);
 
     if (failed) {
         std::printf("%d failed\n", failed);

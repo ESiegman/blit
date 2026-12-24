@@ -549,6 +549,7 @@ public:
     bool can_references() const;
     bool can_rename() const;
     bool can_format(bool range) const;
+    bool can_format_range() const;  // some lines alone (can_format(true) is true of one that formats whole files too: format() then asks for all of it)
     bool can_act() const;
     bool can_place(PlaceKind kind) const;
     bool can_highlight() const;

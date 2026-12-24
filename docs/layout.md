@@ -174,6 +174,7 @@ blit_syntax: tree-sitter, colours, folds and the languages' own knowledge.
 blit_lsp: language servers and what is read from them.
 
 - `cxxmodules.cpp, cxxmodules.hpp`: C++20 modules: each source's module declaration (export module a.b;, module a.b:part;, module a.b; for an implementation unit) and imports (import a.b;, impo...
+- `editorder.hpp`: A language server's edits of one text put in the order they are made in
 - `kconfig.cpp, kconfig.hpp`: An ESP-IDF project's Kconfig (M18), as `idf.py confserver` serves it (esp-idf-kconfig's kconfserver, protocol versions 1 to 3)
 - `lsp.cpp, lsp.hpp`: Language server client
 - `lspcells.cpp, lspcells.hpp`: A file with other languages' code in it, a stretch of lines each (a note's cells), as those languages' servers see it

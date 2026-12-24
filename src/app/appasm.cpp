@@ -1033,14 +1033,20 @@ void AsmFeature::analyze(bool whole) {
 #else
     constexpr bool apple = false;
 #endif
-    std::vector<std::string> files = whole && !where.empty() ? compile_files(db) : std::vector<std::string>{path};
+    const CompileDatabase all = where.empty() ? CompileDatabase() : CompileDatabase(db);
+    std::vector<std::string> files{path};
+    if (whole && !where.empty()) {
+        files.clear();
+        for (const CompileCommand& c : all.commands()) files.push_back(c.file);
+    }
     std::string script;
     u32 n = 0;
     for (const std::string& f : files) {
-        std::vector<std::string> words, argv;
+        std::vector<std::string> argv;
         std::string dir;
-        if (!where.empty() && compile_entry(db, f, &words, &dir)) {
-            argv = analyzer_command(std::move(words), apple);
+        if (const CompileCommand* c = all.find(f)) {
+            dir = c->dir;
+            argv = analyzer_command(c->words, apple);
         } else {
             if (!command_for(f, workspace_.build_root(), &argv, &dir)) continue;  // (no database: the plain compiler's, made the analyzer's)
             std::erase_if(argv, [](const std::string& w) { return w == "-S" || w == "-g" || w == "-fno-asynchronous-unwind-tables"; });

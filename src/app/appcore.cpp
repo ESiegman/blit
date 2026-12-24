@@ -940,14 +940,6 @@ struct App::Lent final : AppCore {
     void take_profile(std::shared_ptr<Profile> p) override { app.profiling().prof_take_profile(std::move(p)); }
     void debug_core(const std::string& program, const std::string& core) override { app.dbg().debug_core(program, core); }
     void remarks_kept(std::shared_ptr<const std::vector<std::pair<std::string, Remark>>> kept) override { app.remarks_kept_ = std::move(kept); }
-    void save_in_pane_of(const Doc* d) override {
-        Pane* const keep = app.pane_;
-        for (const std::unique_ptr<Pane>& p : app.panes_)
-            for (const std::shared_ptr<Doc>& x : p->docs)
-                if (x.get() == d) app.pane_ = p.get();
-        app.save();
-        app.keys_back(keep);  // (a script's handler of the save may close what it likes)
-    }
     i64 build_problem_here() override { return app.clang_tools().build_problem_here(); }
     void job(std::function<std::function<void()>(std::stop_token)> work) override {
         app.cpp_job([work = std::move(work)](std::stop_token stop) -> std::function<void(App&)> {
@@ -1901,7 +1893,7 @@ struct App::Lent final : AppCore {
     bool script_idle() override { return app.script_ && app.script_->L && app.script_->depth == 0; }
     void script_ask(int fn, const std::function<void(lua_State*)>& push, u64* run, std::function<void(const ScriptAnswer&)> done) override { app.script_ask(fn, push, run, std::move(done)); }
     void script_ask_stop(u64 run) override { app.script_ask_stop(run); }
-    bool script_strike(bool ok, u32& fails, const std::string& owner, const std::string& what) override { return app.script_strike(ok, fails, owner, what); }
+    bool script_strike(bool ok, u32& fails, std::string owner, const std::string& what) override { return app.script_strike(ok, fails, std::move(owner), what); }
     void script_keys_set(bool on) override { app.script_keys_ = on; }
     void script_status_clear() override { app.script_status_.clear(); }
     void script_settings_forget(const std::vector<std::string>& keys) override {
@@ -2080,6 +2072,7 @@ struct App::Lent final : AppCore {
     bool format_with_program() override { return app.format_with_program(); }
     bool format_soon(bool then_save, bool changed_only) override { return app.format_soon(then_save, changed_only); }
     bool format_only_changed(Doc& d, const std::string& formatted) override { return app.format_only_changed(d, formatted); }
+    void line_edits_make(Doc& d, const std::vector<LineEdit>& edits) override { app.line_edits_make(d, edits); }
     void format_changed_set(bool on) override { app.format_changed_ = on; }
     bool format_changed_take() override { return std::exchange(app.format_changed_, false); }
     bool format_saving() override { return app.format_saving_; }
@@ -2467,7 +2460,7 @@ struct App::Features {
     HlsFeature hls{core, core, core, core, core, core};
     GhActionsFeature gh_actions{core, core, core, core};
     TrustZoneFeature trustzone{core, core, core, core};
-    CxxModulesFeature cxx_modules{core, core, core, core};
+    CxxModulesFeature cxx_modules{core, core, core, core, core};
     CompDefsFeature compiler_defs{core, core, core, core};
     TodosFeature todos{core, core, core, core};
     PyAsyncFeature pyasync{core, core, core, core};

@@ -62,6 +62,17 @@ def test_npy_slices(t):
     g = t.write("g.npy", npy("|u1", (64, 80), bytes(range(256)) * 20))
     got = run(t, "frame;imagewait;frame;imagedump", g)
     t.check("bytes of a picture's shape: a picture, in the inspector", got.split(" ")[0:3], ["g.npy:", "inspect", "ready"])
+    # Written again at another size while it is open: drawn as if opened so.
+    for what, shape in (("larger", (100, 140)), ("smaller", (40, 50))):
+        n = t.write("n.npy", npy("|u1", shape, bytes((i * 7) % 256 for i in range(shape[0] * shape[1]))))
+        look = "frame;imagewait;frame;settle;key:0;frame;settle;frame;shotnow:%s"
+        t.once("frame;imagewait;frame;settle;lua:blit.fs.write('%s', blit.fs.read('%s'));reload;imagewait;settle;%s" % (g, n, look % t.path("again.bmp")), g, size="800x600")
+        os.rename(g, g + ".was")
+        os.rename(n, g)
+        t.once(look % t.path("fresh.bmp"), g, size="800x600")
+        with open(t.path("again.bmp"), "rb") as a, open(t.path("fresh.bmp"), "rb") as b:
+            t.check("written again %s: the same picture as opened afresh" % what, a.read() == b.read(), True)
+        os.replace(g + ".was", g)
 
 
 def test_npy_text_and_complex(t):

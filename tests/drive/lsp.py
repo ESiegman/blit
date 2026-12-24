@@ -52,6 +52,8 @@ def setup(t):
         "nouses": s + "blit.opt.editor.modal = false\nblit.opt.lsp.highlight_uses = false\n",
         "nolens": s + "blit.opt.editor.modal = false\nblit.opt.lsp.reference_counts = false\n",
         "nocodelens": s + "blit.opt.editor.modal = false\nblit.opt.lsp.code_lenses = false\n",
+        # One that formats whole files only.
+        "norange": one("fakec", fake, "--no-range"),
         "pull": one("fakec", fake, "--workspace"),
         "late": one("fakec", fake, "--late", "300"),
         "renamefile": one("fakec", fake, "--rename-file"),
@@ -658,6 +660,43 @@ def test_signature_help(t):
     over = "key:%s;%s;lspwait;key:alt+Down;sigdump" % (TEXT_END, typed("over("))
     t.check("Option+Down: the next overload", got(t, over), "void over([int a], int b) 2/2")
     t.check("and kept as typing goes on", got(t, over + ";%s;lspwait;sigdump" % typed("1,")), "void over(int a, [int b]) 2/2")
+
+
+def test_formatting_part_of_a_file(t):
+    # A server that formats whole files only, asked for the lines selected:
+    # of what it does, theirs. The lines changed since the last commit, of a
+    # server's several edits. Several edits of one place, in their order.
+    setup(t)
+    P = t.path("proj")
+    t.check("the lines selected, from a server that formats whole files", got(t, "key:Down;key:Down;key:shift+End;key:alt+shift+F;lspwait;lsptext", init="norange"), "int shared = 1; // ERROR / call(1,   2, 3);    / WARN shared / ")
+    g, said = run(t, "key:shift+End;key:alt+shift+F;lspwait;lsptext", init="norange")
+    t.check("lines it would not change: said, the others left", g + " / " + said, "int shared = 1; // ERROR / call(1,   2, 3);    / WARN shared   /  / blit: Nothing to format in the lines selected")
+    t.check("and the whole file after it", got(t, "key:shift+End;key:alt+shift+F;lspwait;key:Right;key:alt+shift+F;lspwait;lsptext", init="norange"), "int shared = 1; // ERROR / call(1, 2, 3); / WARN shared / ")
+    place = "text:FMTPLACE;key:Escape;key:Return;key:alt+shift+F;lspwait;lsptext"
+    t.check("two put in and one replaced, at one place", got(t, place), "one two three / int shared = 1; // ERROR / call(1, 2, 3); / WARN shared / ")
+    t.check("a completion's two lines at the top, in their order",
+            got(t, "key:%s;text:// TWOLINES;key:Escape;key:Return;text:vec;key:ctrl+space;lspwait;frame;key:Return;lsptext" % TEXT_END).split(" / ")[:3], ["#include <vector>", "#include <array>", "int shared = 1; // ERROR"])
+
+    t.tool("git")
+    fake = os.path.join(os.path.dirname(t.binary), "blit_fakelsp")
+    t.write("changed.lua", servers(fake).replace("blit.opt.git.enabled = false\n", "") + "blit.opt.editor.modal = false\n")
+    fresh(t)
+    t.write("proj/four.cpp", "a(1,  1);\nb(2,  2);\nc(3,  3);\nd(4,  4);\n")
+    for args in (["init", "-q"], ["add", "."], ["-c", "user.name=t", "-c", "user.email=t@example.invalid", "-c", "commit.gpgsign=false", "commit", "-qm", "Four"]):
+        subprocess.run(["git"] + args, cwd=P, check=True)
+    out = t.once("workdir:%s;frame;gitwait;lspsettle;text:/;key:Down;key:Down;key:Home;text:/;frame;command:Format the lines changed since the last commit;lspwait;settle;frame;lsptext" % P,
+                 P + "/four.cpp", size="1400x800", env={"BLIT_INIT": t.path("changed.lua")})
+    t.check("the lines changed, of an answer of four edits", [l for l in out if not l.startswith("blit: ")][-1], "/a(1, 1); / b(2,  2); / /c(3, 3); / d(4,  4); / ")
+
+
+def test_hover_far_along_a_line(t):
+    # A hover thousands of characters along a line (a minified file's).
+    setup(t)
+    P = t.path("proj")
+    fresh(t)
+    t.write("proj/far.cpp", "int first = 1;" + " " * 6000 + "shared\n")
+    out = t.once("workdir:%s;frame;lspsettle;key:End;key:Left;key:cmd+I;lspwait;frame;hoverdump:text" % P, P + "/far.cpp", size="1400x800", env={"BLIT_INIT": t.path("init.lua")})
+    t.check("the word there", out[-1].split(" / ")[0], "int shared")
 
 
 def test_formatting_and_completion(t):

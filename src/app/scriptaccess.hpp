@@ -78,7 +78,7 @@ public:
     virtual bool script_idle() = 0;
     virtual void script_ask(int fn, const std::function<void(lua_State*)>& push, u64* run, std::function<void(const ScriptAnswer&)> done) = 0;
     virtual void script_ask_stop(u64 run) = 0;
-    virtual bool script_strike(bool ok, u32& fails, const std::string& owner, const std::string& what) = 0;
+    virtual bool script_strike(bool ok, u32& fails, std::string owner, const std::string& what) = 0;
     virtual void script_keys_set(bool on) = 0;
     virtual void script_status_clear() = 0;
     virtual void script_settings_forget(const std::vector<std::string>& keys) = 0;
