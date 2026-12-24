@@ -199,6 +199,7 @@ target_sources(blit PRIVATE
   gitabsorb.cpp
   gitpanel.cpp
   rangediff.cpp
+  vcs.cpp
   gpukit.cpp
   gpusample.cpp
   gpuwaves.cpp
@@ -512,6 +513,7 @@ target_sources(blit PRIVATE
   termblocks.cpp
   termtabs.cpp
   tokens.cpp
+  jj.cpp
   jsproject.cpp
   jstests.cpp
   goldenfiles.cpp

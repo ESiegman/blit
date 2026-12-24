@@ -1404,10 +1404,10 @@ void App::project_page(bool on) {
             // else home.)
             const char* home = SDL_getenv("HOME");
             const std::string h = home && *home ? home : "/";
-            auto fits = [&](const std::string& d) { return h != "/" && d.starts_with(h + "/") && fs_kind(d) == 2 && fs_kind(d + "/.git") == 0; };
+            auto fits = [&](const std::string& d) { return h != "/" && d.starts_with(h + "/") && fs_kind(d) == 2 && fs_kind(d + "/.git") == 0 && fs_kind(d + "/.jj") == 0; };
             std::string open = panel_root() && !is_remote(*panel_root()) ? *panel_root() : std::string();
             while (open.size() > 1 && open.ends_with('/')) open.pop_back();
-            if (!open.empty() && fs_kind(open + "/.git") != 0) open = open.substr(0, open.rfind('/'));
+            if (!open.empty() && (fs_kind(open + "/.git") != 0 || fs_kind(open + "/.jj") != 0)) open = open.substr(0, open.rfind('/'));
             char here[4096];
             const std::string cwd = ::getcwd(here, sizeof here) ? here : "";
             if (fits(open)) s.where = open;

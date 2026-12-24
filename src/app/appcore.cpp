@@ -1095,6 +1095,7 @@ struct App::Lent final : AppCore {
     bool ran_there(const std::string& path) override { return app.ran_there(path); }
     bool build_run_named(const std::string& name) override { return app.builds().build_run_named(name); }
     const GitStatus* git_status_known() override { return app.git().status_known(); }
+    const Vcs& git_vcs() override { return app.git().vcs(); }
     const std::vector<GitCommit>* git_log_known() override { return app.git().log_known(); }
     const std::vector<GitBranch>* git_branches_known() override { return app.git().branches_known(); }
     const std::vector<GitStash>* git_stashes_known() override { return app.git().stashes_known(); }

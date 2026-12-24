@@ -30,6 +30,7 @@
 #include "fsio.hpp"
 #include "git.hpp"
 #include "gitpanel.hpp"
+#include "vcs.hpp"
 #include "hexdiff.hpp"
 #include "notebook.hpp"
 #include "picture.h"
@@ -370,37 +371,31 @@ bool HexDiffFeature::key(const SDL_KeyboardEvent& k) {
 }
 
 // A binary file's diff in git, as a hex diff (a notebook's or a PDF's, as
-// theirs): the version at the commit (or the index's) got with git show,
+// theirs): the version at the commit (or the index's) got with git show (or jj file show),
 // against the file (or the index's). False where the file is text, or it
 // is not a file's diff.
 bool HexDiffFeature::git_view(const std::vector<std::string>& args, const std::string& title, u8 kind, const std::string& rel, const std::string& root) {
-    if (rel.empty() || root.empty() || args.empty() || args[0] != "diff") return false;
+    if (rel.empty() || root.empty() || args.empty()) return false;
     const std::string file = root + "/" + rel;
     std::string head;
     if (!is_remote(root)) fs_read(file, &head, 8000);
     const u8 kind_of = diff_kind_of(rel, head);
     if (kind_of == kDiffText) return false;
     std::string old_rev;
-    if (kind == gitui::kViewStaged) {
-        old_rev = "HEAD";
-    } else if (kind == gitui::kViewOther) {
-        const auto dd = std::ranges::find(args, std::string("--"));
-        if (dd == args.begin() || dd == args.end() || (dd - 1)->starts_with("-") || (dd - 1)->find("..") != std::string::npos) return false;
-        old_rev = *(dd - 1);
-    }
+    if (!vcs_old_side(args, kind == gitui::kViewStaged, &old_rev) || (kind == gitui::kViewOther && old_rev.empty())) return false;
     Doc& d = tab_for(title);
     d.hexdiff = std::make_shared<HexDiffTab>();
     panels_.view_fill(d.id, title + "  \xC2\xB7 reading\xE2\x80\xA6", {0}, {4}, 0, 0);
     Wait& w = waits_[d.id];
     w = {};
     w.kind = kind_of;
-    w.a.name = old_rev.empty() ? "index" : old_rev.size() == 40 ? old_rev.substr(0, 10) : old_rev;
+    w.a.name = old_rev.empty() ? "index" : vcs_short(old_rev);
     w.a.have = true;
-    repo_.git_show(d.id, {"show", old_rev + ":" + rel});
+    repo_.git_show(d.id, repo_.git_vcs().file_at(old_rev, rel));
     ++w.waiting;
     if (kind == gitui::kViewStaged) {
         w.b.name = "staged", w.b.have = true;
-        repo_.git_show(d.id, {"show", ":" + rel});
+        repo_.git_show(d.id, repo_.git_vcs().file_at({}, rel));
         ++w.waiting;
     } else {
         w.b.name = "now", w.b.path = file;

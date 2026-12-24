@@ -65,7 +65,7 @@ bool in_folder(const std::string& path, const std::string& dir) { return !dir.em
 std::string project_root_of(const std::string& path) {
     std::string top;  // (CMakeLists.txt, a Makefile: the highest, as each folder may have one)
     for (std::string d = up(path); d.size() > 1; d = up(d)) {
-        for (const char* mark : {"/.git", "/.hg", "/pyproject.toml", "/setup.py", "/setup.cfg"})
+        for (const char* mark : {"/.git", "/.jj", "/.hg", "/pyproject.toml", "/setup.py", "/setup.cfg"})
             if (fs_kind(d + mark) != 0) return d;
         for (const char* mark : {"/CMakeLists.txt", "/Makefile", "/meson.build", "/compile_commands.json"})
             if (fs_kind(d + mark) != 0) top = d;
@@ -81,7 +81,7 @@ std::string python_project_root(const std::string& dir) {
     std::string d = dir;
     while (d.size() > 1 && d.back() == '/') d.pop_back();
     for (std::string at = d; !at.empty();) {
-        for (const char* mark : {"/pyproject.toml", "/setup.py", "/setup.cfg", "/.git"})
+        for (const char* mark : {"/pyproject.toml", "/setup.py", "/setup.cfg", "/.git", "/.jj"})
             if (fs_kind(at + mark) != 0) return at;
         const size_t slash = at.rfind('/');
         if (slash == std::string::npos || slash == 0) break;

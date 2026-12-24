@@ -218,7 +218,7 @@ bool PathWatch::Shared::watch_folder(bool made) {
         if (dir == root) return true;
         if (!spec.recursive || dir.size() <= root.size() || !dir.starts_with(root)) return false;
         const std::string in = dir.substr(root.size()) + "/";
-        return !in.contains("/.git/") && std::ranges::none_of(spec.skip, [&](const std::string& s) { return in.contains("/" + s + "/"); });
+        return !in.contains("/.git/") && !in.contains("/.jj/") && std::ranges::none_of(spec.skip, [&](const std::string& s) { return in.contains("/" + s + "/"); });
     };
     bool again = spec.recursive || made;  // the first time round: every folder
     {

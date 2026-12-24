@@ -231,7 +231,7 @@ std::string project_env_root(const std::string& dir) {
     std::string d = dir;
     while (d.size() > 1 && d.back() == '/') d.pop_back();
     for (std::string at = d; !at.empty();) {
-        for (const char* mark : {"/.blit", "/.envrc", "/mise.toml", "/.mise.toml", "/.tool-versions", "/.git"})
+        for (const char* mark : {"/.blit", "/.envrc", "/mise.toml", "/.mise.toml", "/.tool-versions", "/.git", "/.jj"})
             if (there(at + mark)) return at;
         const size_t slash = at.rfind('/');
         if (slash == std::string::npos || slash == 0) break;

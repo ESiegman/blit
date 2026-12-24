@@ -132,7 +132,7 @@ std::string folder_work_tree(const std::string& root) {
     if (root.empty() || is_remote(root)) return {};
     std::string dir = root;
     for (int up = 0; up < 64 && !dir.empty(); ++up) {
-        if (fs_kind(dir + "/.git")) return dir;
+        if (fs_kind(dir + "/.git") || fs_kind(dir + "/.jj")) return dir;
         const std::string parent = parent_of(dir);
         if (parent == dir) break;
         dir = parent;
