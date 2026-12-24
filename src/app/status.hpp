@@ -73,6 +73,8 @@ public:
 
     // A muted word or two at the right of each row of the list just opened.
     virtual void find_notes(std::vector<std::string> notes) = 0;
+    // Why each row of it is where it is, said under the list while the row is chosen.
+    virtual void find_reasons(std::vector<std::string> why) = 0;
 
     // A line said under the list just opened by choose() or ask() (warning:
     // what went wrong, not a question).

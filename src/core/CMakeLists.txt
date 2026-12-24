@@ -3,6 +3,7 @@
 # ELF files and address to source, the fault report's tables, builds'
 # output read): no SDL, no GPU.
 add_library(blit_core STATIC
+  actionrank.cpp
   addrsrc.cpp
   askhistory.cpp
   boardactions.cpp

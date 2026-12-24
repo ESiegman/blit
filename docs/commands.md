@@ -12,6 +12,38 @@ up. The scripts' commands are there too.
 
 ![the command search, every command with its keys](https://raw.githubusercontent.com/ESiegman/blit/gh-pages/media/commands.png)
 
+### The likeliest first
+
+With nothing typed, the command search lists first what you are likeliest to
+want: what the project or the tab in front is opened for (flashing, with a
+board's project open), the last few commands you picked, those you use most,
+then the rest of what goes with what is open. A command that has nothing to
+do with the project goes above flashing once you use it a lot. With
+something typed, the best match comes first, and this decides between equal
+ones.
+
+The [fixes menu](code.md#language-servers) puts a problem's fixes first,
+the language server's own choice before the others. A right-click menu starts
+with what goes with the cursor's place: Cut and Copy with text selected, the
+fixes on a line with a problem, the Git items on a changed line, "Run to the
+cursor" while debugging. Its groups stay together. In both, an item moves up
+once you have picked it three times; one that can lose something (Move to Trash,
+Git: Revert…) never does.
+
+Each row says why it is there: at the foot of the command search and of the
+fixes menu for the row chosen, and in a right-click menu after `?` (again:
+back to the keys).
+
+The order is plain sums of what is open and of counts kept on this machine
+([Again, and why](#again-and-why)), so the same state always gives the same
+order. For an order that never changes:
+
+```lua
+blit.opt.editor.likeliest_first = false
+```
+
+### Modes, or none
+
 blit is a modal editor: it starts in Normal mode, where keys are commands,
 and `i` is what makes typing type. The modes and keys are Neovim's defaults;
 [Modal editing](editing.md#modal-editing) says what is there. `blit.opt.editor.modal = false`
@@ -248,7 +280,8 @@ On a Mac, all of these are in the menu bar's Help menu too.
   drawer, and when: a command and its key, a plugin, a build that failed, the debugger,
   the session brought back. Where a setting stops it, it names the setting.
 
-The counts and the answers are in blit's `state.db` on this machine and go
+The counts (the menus' items' too, and fixes', without the names in them)
+and the answers are in blit's `state.db` on this machine and go
 nowhere else. `blit.opt.history.commands = false` stops the counting,
 `blit.opt.history.answers = false` the keeping of answers, and **Forget the
 command counts and answers** (`\ sD`) empties both.

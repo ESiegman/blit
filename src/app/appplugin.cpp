@@ -21,6 +21,7 @@
 #include <climits>
 #include <cstdlib>
 
+#include "actionrank.hpp"
 #include "appplugins.hpp"
 #include "docsaccess.hpp"
 #include "luabuffer.hpp"
@@ -1370,6 +1371,8 @@ u64 PluginsFeature::script_tree_gen() const { return script_ui() ? script_ui()->
 struct PluginsFeature::ContextMenu {
     std::string where;  // whose ("editor", "tree"): blit.menu.context's names
     std::vector<ContextItem> items;
+    std::vector<std::string> why;  // why each is where it is (empty: in the order they are written)
+    bool saying = false;           // that shown in place of the keys ("?")
     u32 sel = 0;
     int x = 0, y = 0;  // where it was asked for (it is kept in the window)
     TextBox box;
@@ -1378,6 +1381,38 @@ struct PluginsFeature::ContextMenu {
 };
 
 void PluginsFeature::context_open(std::string where, int x, int y, std::vector<ContextItem> items) {
+    // The likeliest first (editor.likeliest_first): the items between two
+    // rules stay together, and the group with the best comes first.
+    std::vector<ActionSeen> seen;
+    std::vector<size_t> group, at;
+    size_t groups = 0;
+    for (size_t i = 0; i < items.size(); ++i) {
+        ContextItem& item = items[i];
+        if (item.label.empty()) {
+            ++groups;
+            continue;
+        }
+        const std::string counted = where + ": " + (item.key.empty() ? item.label : item.key);
+        seen.push_back({counted, item.fit, item.because, action_loses(item.label)});
+        group.push_back(groups);
+        at.push_back(i);
+        if (item.run) item.run = [this, counted, run = std::move(item.run)] {
+            input_.menu_picked(counted);
+            run();
+        };
+    }
+    std::vector<std::string> why;
+    if (const std::vector<ActionPlace> places = input_.menu_places(seen); !places.empty()) {
+        std::vector<ContextItem> ordered;
+        size_t last = 0;
+        for (const size_t i : action_order(places, group)) {
+            if (!ordered.empty() && group[i] != last) ordered.push_back({}), why.emplace_back();
+            last = group[i];
+            ordered.push_back(std::move(items[at[i]]));
+            why.push_back(places[i].why);
+        }
+        items = std::move(ordered);
+    }
     // (No rule first, last, or two together.)
     std::vector<ContextItem> kept;
     for (ContextItem& i : items)
@@ -1388,6 +1423,7 @@ void PluginsFeature::context_open(std::string where, int x, int y, std::vector<C
     auto m = std::make_shared<ContextMenu>();
     m->where = std::move(where);
     m->items = std::move(kept);
+    m->why = std::move(why);
     m->x = x;
     m->y = y;
     context_ = std::move(m);
@@ -1421,6 +1457,13 @@ bool PluginsFeature::context_key(const SDL_KeyboardEvent& k) {
             if (run) run();
             return true;
         }
+        case SDLK_QUESTION:
+        case SDLK_SLASH:
+            if (k.key == SDLK_QUESTION || (k.mod & SDL_KMOD_SHIFT)) {  // ("?": why each is where it is, in place of the keys)
+                if (!m.why.empty()) m.saying = !m.saying, m.drawn = ~0ull;
+                break;
+            }
+            [[fallthrough]];
         default: context_close(); return true;  // (Esc, or anything else: it goes)
     }
     status_.redraw();
@@ -1473,9 +1516,10 @@ void PluginsFeature::context_layout(int w, int h, FrameDesc& fd) {
     if (key != m.drawn) {
         m.drawn = key;
         u32 widest = 0, widest_key = 0;
-        for (const ContextItem& i : m.items) {
-            widest = std::max(widest, width_of(i.label));
-            widest_key = std::max(widest_key, width_of(i.keys));
+        auto right = [&](size_t r) -> const std::string& { return m.saying && r < m.why.size() ? m.why[r] : m.items[r].keys; };
+        for (size_t r = 0; r < m.items.size(); ++r) {
+            widest = std::max(widest, width_of(m.items[r].label));
+            widest_key = std::max(widest_key, width_of(right(r)));
         }
         const u32 cols = std::max<u32>(widest + (widest_key ? 3 + widest_key : 0), 8);
         const u32 rows = static_cast<u32>(m.items.size());
@@ -1489,7 +1533,7 @@ void PluginsFeature::context_layout(int w, int h, FrameDesc& fd) {
                 continue;
             }
             put(m.box, font, r, 0, i.label, ink::kText);
-            if (!i.keys.empty()) put(m.box, font, r, cols - width_of(i.keys), i.keys, ink::kMuted);
+            if (const std::string& said = right(r); !said.empty()) put(m.box, font, r, cols - width_of(said), said, ink::kMuted);
             if (r == m.sel) m.box.select_row(r);
         }
     }
@@ -1515,6 +1559,7 @@ std::string PluginsFeature::context_dump() const {
     for (size_t i = 0; i < context_->items.size(); ++i) {
         const ContextItem& it = context_->items[i];
         out += std::string(i ? " |" : "") + " " + (it.label.empty() ? std::string("-") : (i == context_->sel ? ">" : "") + it.label);
+        if (context_->saying && i < context_->why.size() && !it.label.empty()) out += " (" + context_->why[i] + ")";
     }
     return out;
 }
@@ -1542,15 +1587,17 @@ void PluginsFeature::editor_context(float mx, float my) {
     const bool chosen = input_.vim_selected(&lo, &hi) || lo != hi;  // (Vim's Visual mode's, or the editor's own)
     if (!chosen || off < lo || off >= hi) ed.move_to(off, false), lo = hi = 0;
     std::vector<ContextItem> items;
-    auto own = [&](std::string title, std::string label = {}) {
+    // (`because`: what makes it likely here, in words.)
+    auto own = [&](std::string title, std::string because = {}) {
         if (!input_.command_exists(title)) return;
-        items.push_back({label.empty() ? title : label, input_.command_keys_shown(title), [this, title] { input_.command_by_title(title); }});
+        const double fit = because.empty() ? 0 : kFitHere;
+        items.push_back({title, input_.command_keys_shown(title), [this, title] { input_.command_by_title(title); }, {}, fit, std::move(because)});
     };
     // (What can be done here: a language server's only with one on the
     // file, the debugger's while it runs, git's on a line it changed.)
     const bool writable = !d.read_only && !d.vendor_locked();
-    if (writable && hi > lo) own("Cut");
-    if (hi > lo) own("Copy");
+    if (writable && hi > lo) own("Cut", "text is selected");
+    if (hi > lo) own("Copy", "text is selected");
     if (writable) own("Paste");
     own("Select all");
     bool server_ready = false;
@@ -1562,7 +1609,10 @@ void PluginsFeature::editor_context(float mx, float my) {
         own("Find references");
         if (writable) {
             own("Rename the symbol\xE2\x80\xA6");
-            own("Fixes and refactorings here (code actions)");
+            const std::vector<Diagnostic>* found = code_.lsp_client().diagnostics_of(d.id);
+            const u64 at_line = ed.buf.line_of(ed.cursor());
+            const bool problem = found && std::ranges::any_of(*found, [&](const Diagnostic& x) { return x.start <= ed.buf.size() && ed.buf.line_of(x.start) == at_line; });
+            own("Fixes and refactorings here (code actions)", problem ? "this line has a problem" : "");
             own("Format the file, or the selected lines");
         }
     }
@@ -1573,15 +1623,15 @@ void PluginsFeature::editor_context(float mx, float my) {
     if (!ed.path.empty()) {
         items.push_back({});
         own("Add or remove a breakpoint");
-        if (debug_.debug_running()) own("Run to the cursor");
+        if (debug_.debug_running()) own("Run to the cursor", "the program is being debugged");
     }
     const u64 here = ed.buf.line_of(ed.cursor());
     if (std::ranges::any_of(d.hunks, [&](const GitHunk& h) {
             return (h.kind == GitHunk::kDeleted && h.line == here) || (h.kind != GitHunk::kDeleted && here >= h.line && here < u64(h.line) + h.count);
         })) {
         items.push_back({});
-        own("Git: Stage the change at the cursor");
-        own("Git: Show the old text of the change at the cursor");
+        own("Git: Stage the change at the cursor", "this line is changed");
+        own("Git: Show the old text of the change at the cursor", "this line is changed");
         if (writable) own("Git: Revert the change at the cursor");
     }
     std::vector<ContextField> ctx = {{"buf", static_cast<i64>(d.id)}, {"file", ed.path}};
@@ -1644,7 +1694,7 @@ std::vector<ContextItem> PluginsFeature::script_context(std::string_view where, 
                                    status_.redraw();
                                    return;
                                }
-                       }});
+                       }, "plugin item " + id});
     }
     return out;
 }

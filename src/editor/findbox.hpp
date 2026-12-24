@@ -14,6 +14,7 @@
 #include <SDL3/SDL_keycode.h>
 #include <SDL3/SDL_rect.h>
 
+#include "actionrank.hpp"
 #include "buffer.hpp"
 #include "finder.hpp"
 #include "fuzzy.hpp"
@@ -151,7 +152,7 @@ struct FindBox {
         int mode = -1;
         std::string typed, prompt;
         u32 sel = 0, top = 0;
-        std::vector<std::string> items, notes;
+        std::vector<std::string> items, notes, reasons;
         std::vector<bool> heads;
         std::function<void(int)> chose_item;
         std::function<void(const std::string&)> typed_changed;
@@ -179,6 +180,7 @@ struct FindBox {
     // pressed are to be looked up rather than acted on.
     std::vector<std::string> item_keys, item_search, item_syms;  // (item_syms: the keys as the box shows them, ⇧⌘P)
     std::vector<u32> item_ids;
+    std::vector<ActionPlace> item_places;  // (where each goes among the rest, and why; empty: in their own order)
     bool capture = false, chord_query = false;  // (and whether what is typed is keys pressed)
     std::string chord_note;  // (keys looked up that are not the editor's in the tab in front: whose, and the command's key that works)
     bool drop_text = false;  // (the text a key looked up brings is not typed too)
@@ -338,6 +340,7 @@ struct FindBox {
     // A list of blit's own with a colour before each row (find_swatches):
     // each item's swatch, as an ink (0: none), and the colours of those inks.
     std::vector<u8> swatch;
+    std::vector<std::string> item_reasons;  // (find_reasons: why each row is where it is, said under the list while it is chosen)
     std::vector<std::string> item_notes;  // (a list of blit's own, find_notes: a muted word at the right of each row, where a command's keys go)
     float swatch_rgb[kSwatchInks][4] = {};
     void touch() { ++state; }

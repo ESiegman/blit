@@ -292,6 +292,7 @@ struct Config {
     bool native_dialogs = false;     // Open a file, Open a folder and Save as in the system's dialogs (the desktop portal's on Linux), not blit's box
     bool provenance = true;          // each run of a task or script kept with its commit, inputs and outputs: "Where did this file come from?" (appprov.cpp)
     bool history_commands = true;    // how often each command is run counted, on this machine alone: the command search's order, "Show the commands you use most" (appcmduse.cpp)
+    bool likeliest_first = true;     // the command search, the fixes menu and the right-click menus ordered by what is open and by use (false: always in the same order) (appactionrank.cpp)
     bool history_answers = true;     // the answers to blit's questions kept, on this machine alone: Up in the same question (appcmduse.cpp)
     int bench_warmup = 3;            // "Benchmark commands": each command's runs that are not timed, first (cmdbench.hpp)
     int bench_runs = 10;             // the fewest runs timed of each

@@ -1322,9 +1322,10 @@ const char* command_family_of(std::string_view title) {
 // an RP2040, an nRF, a Cortex-M with CMSIS), a GPU's kernels, MATLAB code.
 // With `ready`, only the kinds whose tools are here (to flash, program, run
 // on the GPU). Until the folder has been looked through, and with no
-// folder, everything: nothing is taken away before it is known. The files
+// folder, everything (with guess; else nothing, for who asks what it surely
+// has): nothing is taken away before it is known. The files
 // open count too (an .xdc or HDL file open is an FPGA's).
-u32 App::lab_have(bool ready) const {
+u32 App::lab_have(bool ready, bool guess) const {
     // (init.lua's commands.*: a kind's commands always, or never, whatever the project has.)
     const std::pair<const std::string*, u32> forced[] = {{&cfg_.cmd_fpga, kNeedFpga | kNeedHls | kNeedHlsRun}, {&cfg_.cmd_hdl, kNeedHdl}, {&cfg_.cmd_mcu, kNeedMcu}, {&cfg_.cmd_esp, kNeedEsp},
                                                          {&cfg_.cmd_stm, kNeedStm},   {&cfg_.cmd_gpu, kNeedGpu}, {&cfg_.cmd_matlab, kNeedMatlab}};
@@ -1332,11 +1333,11 @@ u32 App::lab_have(bool ready) const {
         for (const auto& [mode, bit] : forced) have = *mode == "on" ? have | bit : *mode == "off" ? have & ~bit : have;
         return have;
     };
-    if (!lab_ || !lab_scanned() || (lab_->scanning && lab_->targets.empty())) return force(kNeedProject);
+    if (!lab_ || !lab_scanned() || (lab_->scanning && lab_->targets.empty())) return force(guess ? u32{kNeedProject} : 0u);
     // (Another machine's folder is not looked through for targets: what it
     // has is not known here, so nothing is taken away. An HLS project over
     // ssh had every HLS command hidden with its fir.cpp in front.)
-    if (const std::string* r = panel_root(); r ? is_remote(*r) : pane_ && pane_->doc && is_remote(pane_->doc->ed.path)) return force(kNeedProject);
+    if (const std::string* r = panel_root(); r ? is_remote(*r) : pane_ && pane_->doc && is_remote(pane_->doc->ed.path)) return force(guess ? u32{kNeedProject} : 0u);
     bool fpga = lab_has(LabTarget::kFpga), stm = lab_has(LabTarget::kStm32), esp = lab_has(LabTarget::kEsp32), gpu = lab_has(LabTarget::kGpu);
     bool mcu = lab_->mcu, matlab = lab_->matlab, waves = false;
     for (const std::unique_ptr<Pane>& p : panes_)

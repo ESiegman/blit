@@ -23,6 +23,7 @@
 
 #include "compat.hpp"
 #include "appcore.hpp"
+#include "actionrank.hpp"
 #include "askhistory.hpp"
 #include "build.hpp"
 #include "buildscan.hpp"
@@ -1023,6 +1024,7 @@ private:
     // its rows (rgba, by item; alpha 0 for none), as a list of colours
     // shows what each is. At most 16 colours apart; the rest none.
     void find_swatches(const std::vector<std::array<float, 4>>& colours);
+    void find_reasons(std::vector<std::string> why);  // (the same list: why each row is where it is, said under it while it is chosen)
     void find_notes(std::vector<std::string> notes);  // (the list just opened: a muted word at the right of each row)
     void save_named(const std::string& path, u64 doc);
     // Go to file for a split just made: what is chosen opens in it (appfind.cpp).
@@ -1602,7 +1604,15 @@ private:
     void command_ran(std::string_view title, RunBy by);  // as it is about to run
     void command_count(const std::string& title, RunBy by);
     void command_depth(int by);
-    std::vector<std::string> command_order();  // the titles as they are used, for the command search
+    // The likeliest first (appactionrank.cpp; the sums: actionrank.hpp). The
+    // places of commands (by title; `id`s as PaletteItem's), and of a menu's
+    // items by what they are counted as; none where
+    // editor.likeliest_first is off. An item picked, counted.
+    std::vector<ActionPlace> command_places(const std::vector<std::string>& titles, const std::vector<u32>& ids);
+    std::vector<ActionPlace> menu_places(const std::vector<ActionSeen>& items);
+    void menu_picked(const std::string& key);
+    std::vector<ActionPlace> places_by_use(const std::vector<ActionSeen>& seen, bool menu);
+    static u32 needs_of_file(const std::string& path, bool* alone = nullptr);  // the kinds of project a file is part of (alone: it says so by itself)
     void commands_used_tab();
     void command_uses_forget_all();
     void command_asks(const std::string& prompt, AskKeep keep);  // the box has a question of blit's own
@@ -2897,7 +2907,7 @@ public:
     CommandNames command_names(bool scripts) const;      // every command's title, and the names some had (commandcheck.hpp)
     std::string chord_shadowed(const std::string& chord) const;  // whose a chord is first somewhere ("Vim's in Normal mode"; "": nobody's)
     void command_keys_reset();  // every command's keys blit's own again (init.lua read again)
-    u32 lab_have(bool ready) const;                   // the project's needs met now (all of them until it is looked through)
+    u32 lab_have(bool ready, bool guess = true) const;  // the project's needs met now (until it is looked through: all of them, or with no guess none)
     u32 front_have() const;                           // the front's needs met now
     bool command_offered(std::string_view title) const;  // lab_allows and command_here: what the menus list
     std::string command_needs_check() const;             // (tests) the names areas say something of that are no command

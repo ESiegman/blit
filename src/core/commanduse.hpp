@@ -1,7 +1,7 @@
 #pragma once
 // How often each command is run, and how: the counts kept in blit's
-// state.db (command_use, blitstate.cpp), the order the command search lists
-// commands in by them, the report "Show the commands you use most" makes,
+// state.db (command_use, and item_use for the rows of the right-click and
+// fixes menus: blitstate.cpp), which actionrank.hpp orders them by, the report "Show the commands you use most" makes,
 // and which commands "Repeat the last command" passes over
 // (src/app/appcmduse.cpp counts, keeps and shows them).
 #include <functional>
@@ -28,7 +28,7 @@ struct CommandUse {
     i64 picked = 0;  // when last run by the person other than by a key of its own
 };
 
-// The last few picked come first with nothing typed, the latest first; then the most used.
+// How many of the last picked gain by it (actionrank.hpp).
 inline constexpr size_t kCommandsLately = 5;
 
 // How much a command is used, runs long ago counting less (half as much
@@ -44,17 +44,19 @@ public:
     void clear() { all_.clear(); }
     size_t size() const { return all_.size(); }
     std::vector<CommandUse> all() const;  // (by title)
-    // The titles used, first the last kCommandsLately picked, then by score.
-    std::vector<std::string> order(i64 now) const;
 
 private:
     std::map<std::string, CommandUse, std::less<>> all_;
 };
 
-// The rows of state.db's command_use, a name a command had before given its
-// name now; a run added to its row; all of them taken out.
-void command_uses_load(StateDb& db, const std::function<std::string(const std::string&)>& name_now, CommandUses* out);
-bool command_use_keep(StateDb& db, std::string_view title, RunBy by, i64 now, std::string* why = nullptr);
+// Which of state.db's tables: the commands', or the menus' rows'.
+enum class UseTable : u8 { kCommands, kItems };
+
+// The rows of the table, a name a command had before given its
+// name now; a run added to its row; all of both tables taken out.
+void command_uses_load(StateDb& db, const std::function<std::string(const std::string&)>& name_now, CommandUses* out,
+                       UseTable table = UseTable::kCommands);
+bool command_use_keep(StateDb& db, std::string_view title, RunBy by, i64 now, std::string* why = nullptr, UseTable table = UseTable::kCommands);
 bool command_uses_forget(StateDb& db, std::string* why = nullptr);
 
 // The report: the most used, those run often but never with a key, and those
