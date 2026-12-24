@@ -24,6 +24,7 @@
 #include "doc.hpp"
 #include "shell.hpp"
 #include "fsio.hpp"
+#include "hdlgen.hpp"
 #include "remote.hpp"
 #include "simrun.hpp"
 #include "termtabs.hpp"
@@ -278,7 +279,7 @@ void SimFeature::on_save_toggle() {
 // kept to compare with (their tab's "keep this run"), and the run again.
 void SimFeature::saved(const std::string& path) {
     if (!simui_ || !simui_->on_save || (simui_->last_cmd.empty() && !simui_->again)) return;
-    if (!(path.ends_with(".sv") || path.ends_with(".v") || path.ends_with(".svh") || path.ends_with(".vh"))) return;
+    if (!(path.ends_with(".sv") || path.ends_with(".v") || path.ends_with(".svh") || path.ends_with(".vh") || hdl_frontend_of(path))) return;  // (or one that Verilog is made from)
     SimUi& u = *simui_;
     if (u.again) return ++u.reruns, u.again();
     for (WaveView* v : hdl_tools_.wave_views(false))

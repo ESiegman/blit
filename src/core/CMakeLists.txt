@@ -8,6 +8,7 @@ add_library(blit_core STATIC
   askhistory.cpp
   boardactions.cpp
   buildgpu.cpp
+  buildhdlgen.cpp
   buildmatch.cpp
   buildmatlab.cpp
   buildprogress.cpp

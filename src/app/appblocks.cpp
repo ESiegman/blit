@@ -11,6 +11,7 @@
 #include "doc.hpp"
 #include "fsio.hpp"
 #include "hdlblocks.hpp"
+#include "hdlgen.hpp"
 #include "hdlindex.hpp"
 
 namespace blit {
@@ -33,7 +34,12 @@ std::string place_link(const HdlPlace& p, const std::string& root) {
 }  // namespace
 
 void HdlFeature::hdl_blocks_show(const std::string& want) {
-    const std::shared_ptr<const HdlIndex> ix = hdl_index_now();
+    const HdlView view = hdl_view();
+    const std::shared_ptr<const HdlIndex> ix = view.ix;
+    auto original = [&](HdlPlace at) {  // (of a design other sources made: the place there)
+        if (view.from) view.from->place(HdlPlace(at), &at);
+        return at;
+    };
     if (!ix || ix->modules.empty()) return status_.notify("No Verilog modules found: no file list (files.f) in the working folder, and none beside the file in front", 1);
     std::string module = want;
     if (module.empty() && docs_.front_doc()) {  // (the module the cursor is in, else the top)
@@ -43,6 +49,9 @@ void HdlFeature::hdl_blocks_show(const std::string& want) {
         u32 best = 0;
         for (const auto& [name, m] : ix->modules)
             if (m.at.file == here && m.at.line <= line && m.at.line >= best && !m.instances.empty()) best = m.at.line, module = name;
+        if (view.from)
+            for (const HdlModule* m : view.from->made_here(here, line))
+                if (!m->instances.empty()) module = m->name;
     }
     if (module.empty() && !ix->tops.empty()) module = ix->tops.front();
     const HdlBlocks b = hdl_blocks(*ix, module);
@@ -91,9 +100,10 @@ void HdlFeature::hdl_blocks_show(const std::string& want) {
             const std::string said = x.name + ": " + x.module + (x.clock.empty() ? "" : ", clock " + x.clock) + (x.reset.empty() ? "" : ", reset " + x.reset) +
                                      (x.has_module ? std::string() : " (its module isn't in the sources)");
             const auto down = part_of.find(x.module);
-            page.nodes.push_back({pi, "B" + std::to_string(k), said, x.at.file, x.at.line, down == part_of.end() ? -1 : static_cast<int>(down->second)});
+            const HdlPlace at = original(x.at);
+            page.nodes.push_back({pi, "B" + std::to_string(k), said, at.file, at.line, down == part_of.end() ? -1 : static_cast<int>(down->second)});
             md += "- **" + md_esc(x.name) + "**: " + md_esc(x.module) + (x.clock.empty() ? "" : ", clock " + md_esc(x.clock)) + (x.reset.empty() ? "" : ", reset " + md_esc(x.reset)) + ". " +
-                  place_link(x.at, root) + (x.has_module ? "" : " (its module isn't in the sources)") + "\n";
+                  place_link(at, root) + (x.has_module ? "" : " (its module isn't in the sources)") + "\n";
         }
         md += "\n## Connections\n\n";
         if (pb.edges.empty()) md += "None between the instances.\n";
@@ -103,7 +113,7 @@ void HdlFeature::hdl_blocks_show(const std::string& want) {
             for (size_t k = 0; k < e.nets.size() && k < 8; ++k) nets += (k ? ", " : "") + e.nets[k];
             if (e.nets.size() > 8) nets += ", \xE2\x80\xA6";
             md += "- " + md_esc(from) + " \xE2\x86\x92 " + md_esc(to) + ": **" + md_esc(e.bundle) + "**" + (e.protocol.empty() ? "" : " (" + md_esc(e.protocol) + ")") + ", " +
-                  (e.width_known ? std::to_string(e.width) : std::string("?")) + (e.width == 1 && e.width_known ? " bit" : " bits") + " on " + md_esc(nets) + ". " + place_link(e.at, root) + "\n";
+                  (e.width_known ? std::to_string(e.width) : std::string("?")) + (e.width == 1 && e.width_known ? " bit" : " bits") + " on " + md_esc(nets) + ". " + place_link(original(e.at), root) + "\n";
         }
     }
     panels_.open_diagram(std::move(page));

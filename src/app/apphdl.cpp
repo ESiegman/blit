@@ -21,6 +21,7 @@
 #include "buildscan.hpp"
 #include "constraints.hpp"
 #include "filelist.hpp"
+#include "hdlgen.hpp"
 #include "hdlindex.hpp"
 #include "fsio.hpp"
 #include "json.hpp"
@@ -92,7 +93,8 @@ struct HdlFeature::HdlUi {
         std::string list;  // its list (ssh://host/...), "" none
         std::shared_ptr<const FileList> fl;  // its paths as this machine names them (ssh://host/...)
         std::shared_ptr<const HdlIndex> index;
-        std::shared_ptr<const std::map<std::string, std::string>> texts;  // each source's text, by path
+        std::shared_ptr<const std::map<std::string, std::string>> texts;  // each source's text, by path (and each original's, where it was made from others)
+        std::shared_ptr<const HdlOrigins> from;  // where it came from, for one that other sources made (hdlgen.hpp)
         std::vector<std::pair<std::string, i64>> stamps;  // (each source's time there)
         std::string why;   // why it could not be read
         u64 at_ns = 0;     // when it was last read
@@ -285,6 +287,29 @@ bool HdlFeature::hdl_far(const std::string& root, std::function<void()> then, bo
             f.why = remote_error(root);
         } else {
             FileListIo io;
+            // (the sources it was made from, in a project of a language that writes Verilog)
+            HdlGenFiles gen;
+            std::vector<const HdlFrontend*> langs;
+            {
+                std::vector<RemoteEntry> entries;
+                std::vector<std::string> names;
+                if (r->list(there, &entries))
+                    for (const RemoteEntry& e : entries)
+                        if (!e.dir) names.push_back(e.name);
+                langs = hdl_frontends_in(names, [&](const std::string& n) {
+                    std::string t;
+                    r->read(there + "/" + n, 1u << 20, &t);
+                    return t;
+                });
+                if (!langs.empty())
+                    gen = hdl_gen_files(there, langs, [&](const std::string& dir) {
+                        std::vector<std::pair<std::string, bool>> out;
+                        std::vector<RemoteEntry> in;
+                        if (!stop.stop_requested() && r->list(dir, &in))
+                            for (const RemoteEntry& e : in) out.emplace_back(e.name, e.dir);
+                        return out;
+                    });
+            }
             io.read = [&](const std::string& p, std::string* t) { return r->read(p, 16u << 20, t) == 0; };
             io.exists = [&](const std::string& p, bool dir) {
                 RemoteStat st;
@@ -336,7 +361,13 @@ bool HdlFeature::hdl_far(const std::string& root, std::function<void()> then, bo
                         for (const RemoteEntry& e : in)
                             if (!e.dir && hdl_source_name(e.name)) files.push_back(dir + "/" + e.name);
                 }
+                for (const std::string& f2 : gen.verilog) {  // (and those made elsewhere in it)
+                    std::string text;
+                    if (std::ranges::find(files, f2) == files.end() && r->read(f2, 16u << 20, &text) == 0 && hdl_frontend_wrote(text)) files.push_back(f2);
+                }
             }
+            const size_t verilog = files.size();
+            files.insert(files.end(), gen.originals.begin(), gen.originals.end());
             // (each source's time there: those unchanged since the last reading kept)
             bool same = had.index && had.texts && had.stamps.size() == files.size();
             for (const std::string& x : files) {
@@ -347,19 +378,32 @@ bool HdlFeature::hdl_far(const std::string& root, std::function<void()> then, bo
             for (size_t i = 0; same && i < files.size(); ++i) same = had.stamps[i] == f.stamps[i];
             for (const auto& [p, text] : open) same = same && had.texts->contains(p) && had.texts->at(p) == text;
             if (same) {
-                f.index = had.index, f.texts = had.texts;
+                f.index = had.index, f.texts = had.texts, f.from = had.from;
             } else {
                 auto texts = std::make_shared<std::map<std::string, std::string>>();
                 std::vector<std::pair<std::string, std::string>> all;
-                for (const std::string& x : files) {
+                auto originals = std::make_shared<HdlTexts>();
+                std::vector<HdlMadeFile> made;
+                for (size_t i = 0; i < files.size(); ++i) {
+                    const std::string& x = files[i];
                     if (stop.stop_requested()) return;
                     std::string text;
                     if (const auto it = open.find(prefix + x); it != open.end()) text = it->second;
                     else if (r->read(x, 16u << 20, &text) != 0) continue;
-                    all.push_back({prefix + x, text});
+                    if (i >= verilog) {
+                        (*originals)[prefix + x] = text;
+                    } else {
+                        if (!langs.empty() && hdl_frontend_wrote(text)) {
+                            HdlMadeFile m{prefix + x, text, hdl_map_path(prefix + x, text), {}};
+                            if (std::string mh, mt; split_remote(m.map_path, &mh, &mt)) r->read(mt, 64u << 20, &m.map);
+                            made.push_back(std::move(m));
+                        }
+                        all.push_back({prefix + x, text});
+                    }
                     (*texts)[prefix + x] = std::move(text);
                 }
                 f.index = std::make_shared<const HdlIndex>(hdl_index(all));
+                if (!langs.empty()) f.from = std::make_shared<const HdlOrigins>(f.index, made, originals);
                 f.texts = std::move(texts);
             }
         }
@@ -409,6 +453,15 @@ void HdlFeature::hdl_far_done() {
 
 bool HdlFeature::hdl_far_busy() const { return hdl_ && hdl_->far_busy; }
 
+// Another machine's design with where it came from, for the index it is (false: another's).
+bool HdlFeature::hdl_far_view(HdlView* v) {
+    if (!hdl_ || !v->ix) return false;
+    std::lock_guard l(hdl_->mu);
+    if (v->ix != hdl_->far.index) return false;
+    if ((v->from = hdl_->far.from)) v->ix = v->from->index();
+    return true;
+}
+
 // A source's text: as it is in its tab, else as another machine's design
 // last read it, else from the disk here.
 bool HdlFeature::hdl_text(const std::string& file, std::string* text) {
@@ -431,7 +484,8 @@ std::vector<std::string> HdlFeature::hdl_far_files() {
     if (!hdl_) return out;
     std::lock_guard l(hdl_->mu);
     if (hdl_->far.texts)
-        for (const auto& [f, t] : *hdl_->far.texts) out.push_back(f);
+        for (const auto& [f, t] : *hdl_->far.texts)
+            if (hdl_source_name(f)) out.push_back(f);  // (not the sources it was made from)
     return out;
 }
 
@@ -566,6 +620,8 @@ std::shared_ptr<const HdlIndex> HdlFeature::hdl_index_now() {
         for (const std::string& dir : dirs)
             for (const FsEntry& e : fs_list(dir))
                 if (!e.dir && hdl_source_name(e.name)) files.push_back(dir + "/" + e.name);
+        for (std::string& f : hdl_generated())  // (what a language that writes Verilog made, wherever it put it)
+            if (std::ranges::find(files, f) == files.end()) files.push_back(std::move(f));
     }
     if (files.empty()) return nullptr;
     if (h.index_busy) return h.index;  // (being made again: the one before it meanwhile)
@@ -641,7 +697,7 @@ std::string hier_text(const HdlHierRow& r) {
     std::string t(2 * std::min<u32>(r.depth, 16), ' ');
     t += r.open ? "\xE2\x96\xBE " : r.leaf ? "  " : "\xE2\x96\xB8 ";  // ▾ open, ▸ not yet
     t += r.name;
-    if (!r.module.empty() && r.module != r.name) t += " : " + r.module;
+    if (!r.module.empty() && r.module != r.name) t += " : " + r.module.substr(r.module.starts_with('\\') ? 1 : 0);
     if (!r.params.empty()) t += " " + r.params;
     return t;
 }
@@ -727,7 +783,7 @@ std::vector<HdlHierRow> slang_level(json::Value list, const HdlHierRow& r) {
 
 void HdlFeature::hdl_hierarchy() {
     if (hdl_wait_far([this] { hdl_hierarchy(); })) return;
-    const std::shared_ptr<const HdlIndex> ix = hdl_index_now();
+    const std::shared_ptr<const HdlIndex> ix = hdl_view().ix;
     if (!ix || ix->modules.empty()) return status_.notify("No Verilog or VHDL modules found: no file list (files.f) in the working folder, and none beside the file in front", 1);
     HdlUi& h = *hdl_;
     h.rows.clear();
@@ -752,7 +808,7 @@ void HdlFeature::hdl_hierarchy() {
     status_.choose("Design hierarchy", hdl_hier_texts(), [this](int i) {
         if (!hdl_ || i < 0 || static_cast<size_t>(i) >= hdl_->rows.size()) return;
         const HdlPlace at = hdl_->rows[static_cast<size_t>(i)].at;
-        if (!at.file.empty()) docs_.go_to(at.file, at.line, at.col);
+        if (!at.file.empty()) hdl_go(at.file, at.line, at.col);
     });
     input_.find_on_side([this](int i, bool right) { return hdl_hier_side(i, right); });
     if (h.slang) hdl_hier_tops();
@@ -840,7 +896,7 @@ bool HdlFeature::hdl_hier_side(int index, bool right) {
 
 void HdlFeature::hdl_go_path(const std::string& path, const std::string& file, u32 line) {
     if (hdl_wait_far([this, path, file, line] { hdl_go_path(path, file, line); })) return;
-    const std::shared_ptr<const HdlIndex> ix = hdl_index_now();
+    const std::shared_ptr<const HdlIndex> ix = hdl_view().ix;
     HdlPlace at;
     std::string what;
     // (Not in the design's index, or no index: where the dump says, an FST's
@@ -859,13 +915,13 @@ void HdlFeature::hdl_go_path(const std::string& path, const std::string& file, u
                 }
         }
         if (is_remote(f) || fs_kind(f) == 1) {
-            docs_.go_to(f, std::max<u32>(line, 1), 1);
+            hdl_go(f, std::max<u32>(line, 1), 0);
             return;
         }
         return status_.notify("No source declares " + path + " here: the dump says " + file + ":" + std::to_string(line) + ", which is not here", 1);
     }
     if (!ix || !hdl_path_place(*ix, path, &at, &what)) return status_.notify("No source declares " + path + (ix ? std::string() : ": no Verilog or VHDL sources found (a file list, files.f, in the working folder)"), 1);
-    docs_.go_to(at.file, at.line, at.col);
+    hdl_go(at.file, at.line, at.col);
     if (what.find("not declared") != std::string::npos) status_.notify(what, 1);
 }
 
