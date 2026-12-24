@@ -925,6 +925,10 @@ if(BLIT_DEV)
   add_executable(blit_selpipe_test tests/selpipe_test.cpp src/editor/selpipe.cpp)
   target_link_libraries(blit_selpipe_test PRIVATE blit_core)
   add_test(NAME selpipe COMMAND blit_selpipe_test)
+  # A shell pipeline read, what only reads, and its steps run (tests/pipechain_test.cpp).
+  add_executable(blit_pipechain_test tests/pipechain_test.cpp src/editor/pipechain.cpp src/editor/pipepage.cpp src/editor/pipereads.cpp)
+  target_link_libraries(blit_pipechain_test PRIVATE blit_core)
+  add_test(NAME pipechain COMMAND blit_pipechain_test)
   # Postfix completion: the expression before the dot, what each template
   # makes of it (tests/postfix_test.cpp).
   add_executable(blit_postfix_test tests/postfix_test.cpp src/editor/postfix.cpp src/editor/snippet.cpp)
@@ -1550,6 +1554,7 @@ if(BLIT_DEV)
     blit_drive_test(picking)
     blit_drive_test(colours)
     blit_drive_test(scratchpad)
+    blit_drive_test(pipeline)
     # More windows as real windows of an X server (Xvfb), not --offscreen:
     # closing one destroys it (tests/xwindows.py; skipped with no Xvfb).
     add_test(NAME xwindows COMMAND ${blit_test_home} ${BLIT_PYTHON} ${CMAKE_SOURCE_DIR}/tests/xwindows.py $<TARGET_FILE:blit>)

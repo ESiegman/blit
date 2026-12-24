@@ -331,6 +331,7 @@
 -- blit.opt.search.vendor_read_only = true  -- vendored and generated files open read only (Allow editing this file lets you change one)
 -- blit.opt.compiler.builds = {}    -- builds of LLVM or GCC kept away from their source, for their definition files' generated code and their test suites (lit, DejaGnu): { "~/build/llvm" }
 -- blit.opt.check.rules = {}         -- folders of semgrep or ast-grep rules shared between projects, for "Check the code against its rules": { "~/src/semgrep-rules/c" }
+-- blit.opt.pipeline.reads = {}      -- more commands that only read, which "Build a pipeline step by step" runs by itself as you type: { "kubectl", "mytool" }
 -- blit.opt.docs.pdfs = {}          -- folders of PDFs (datasheets, manuals) for the document library: { "~/Documents/Datasheets", "docs/vendor" }
 -- blit.opt.docs.search_without = {} -- what Search the documentation starts without: { "docsets", "man pages", "pdfs", "project", "notes" }
 -- blit.opt.docs.packs = ""          -- the CMSIS-Pack index's address, for a mirror; "": Arm's (www.keil.com/pack/index.pidx)

@@ -217,6 +217,7 @@ add_executable(blit
   apppeek.cpp appdrawer.cpp apppreview.cpp
   appperfhud.cpp
   apppipe.cpp
+  apppipeline.cpp
   apppgo.cpp
   apppins.cpp
   apppio.cpp
