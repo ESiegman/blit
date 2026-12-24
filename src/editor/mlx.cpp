@@ -1,10 +1,12 @@
 #include "mlx.hpp"
 
+#include <algorithm>
 #include <cstdint>
 #include <functional>
 
 #include "archive.hpp"
 #include "json.hpp"
+#include "mlxedit.hpp"
 
 namespace blit {
 
@@ -161,16 +163,6 @@ void paragraphs(std::string_view xml, const std::function<void(const std::string
 
 bool heading_style(const std::string& style) { return style == "heading" || style == "title" || style.starts_with("heading"); }
 
-// Text as Markdown takes it: its marks escaped.
-std::string md_escaped(std::string_view s) {
-    std::string out;
-    for (const char c : s) {
-        if (c == '\\' || c == '*' || c == '_' || c == '`' || c == '$' || c == '[' || c == ']' || c == '<') out += '\\';
-        out += c;
-    }
-    return out;
-}
-
 }  // namespace
 
 std::string mlx_document_script(std::string_view xml) {
@@ -197,26 +189,7 @@ std::string mlx_document_script(std::string_view xml) {
     return out;
 }
 
-std::string mlx_document_live(std::string_view xml) {
-    std::string out;
-    paragraphs(xml, [&](const std::string& style, const std::string& para) {
-        if (style == "code") {
-            out += para;
-            out += '\n';
-            return;
-        }
-        const std::string mark = style == "title" ? "# " : heading_style(style) ? "## " : "";
-        size_t at = 0;
-        do {
-            const size_t nl = para.find('\n', at);
-            const std::string_view line = std::string_view(para).substr(at, nl == std::string::npos ? std::string::npos : nl - at);
-            if (!line.empty()) out += "%[text] " + mark + md_escaped(line) + "\n";
-            at = nl == std::string::npos ? para.size() + 1 : nl + 1;
-        } while (at <= para.size());
-    });
-    out += "\n%[appendix]{\"version\":\"1.0\"}\n%---\n%[metadata:view]\n%   data: {\"layout\":\"inline\"}\n%---\n";
-    return out;
-}
+std::string mlx_document_live(std::string_view xml) { return mlx_live_of_text(mlx_edit_text(xml)); }
 
 bool mlx_live_m(std::string bytes, std::string* out, std::string* why) {
     Archive a;
@@ -260,24 +233,47 @@ bool mlx_script(std::string bytes, std::string* out, std::string* why) {
 
 std::vector<std::string> mlx_outputs(std::string_view xml) {
     std::vector<std::string> out;
-    // (Each output's <data>: JSON, in CDATA or escaped.)
-    for (size_t at = 0; (at = xml.find("<data", at)) != std::string_view::npos;) {
-        const size_t gt = xml.find('>', at);
-        if (gt == std::string_view::npos) break;
-        const size_t end = xml.find("</data>", gt);
-        if (end == std::string_view::npos) break;
-        std::string_view body = xml.substr(gt + 1, end - gt - 1);
-        at = end + 7;
-        std::string text;
-        if (body.starts_with("<![CDATA[")) text = std::string(body.substr(9, body.size() >= 12 ? body.size() - 12 : 0));
-        else unescape_into(text, body);
-        json::Doc doc;
-        if (!doc.parse(text)) continue;
-        const json::Value o = doc.root()["outputData"];
-        std::string said(o["text"].str());
-        if (said.empty() && !o["name"].str().empty()) said = std::string(o["name"].str()) + " = " + std::string(o["value"].str());
+    // An element's text (entities read, a CDATA as it is), "" with none.
+    auto text_of = [](std::string_view in, std::string_view name) {
+        std::string t;
+        const std::string open = "<" + std::string(name), close = "</" + std::string(name) + ">";
+        for (size_t at = 0; (at = in.find(open, at)) != std::string_view::npos; ++at) {
+            const char after = at + open.size() < in.size() ? in[at + open.size()] : '\0';
+            if (after != '>' && after != ' ') continue;
+            const size_t gt = in.find('>', at), end = gt == std::string_view::npos ? gt : in.find(close, gt);
+            if (end == std::string_view::npos || in[gt - 1] == '/') break;
+            const std::string_view body = in.substr(gt + 1, end - gt - 1);
+            if (body.starts_with("<![CDATA[")) t = std::string(body.substr(9, body.size() >= 12 ? body.size() - 12 : 0));
+            else unescape_into(t, body);
+            break;
+        }
+        return t;
+    };
+    auto put = [&out](std::string said) {
         while (!said.empty() && (said.back() == '\n' || said.back() == ' ')) said.pop_back();
         if (!said.empty()) out.push_back(std::move(said));
+    };
+    // (Each output's <outputData>: its text, or a variable's name and its
+    // value; or, in some, a <data> of the same as JSON.)
+    for (size_t at = 0; at < xml.size();) {
+        const size_t json_at = xml.find("<data", at), own_at = xml.find("<outputData>", at);
+        const size_t next = std::min(json_at, own_at);
+        if (next == std::string_view::npos) break;
+        const std::string_view close = next == own_at ? "</outputData>" : "</data>";
+        const size_t end = xml.find(close, next);
+        if (end == std::string_view::npos) break;
+        const std::string_view body = xml.substr(next, end + close.size() - next);
+        at = end + close.size();
+        std::string text, name, value;
+        if (next == own_at) {
+            text = text_of(body, "text"), name = text_of(body, "name"), value = text_of(body, "value");
+        } else {
+            json::Doc doc;
+            if (!doc.parse(text_of(body, "data"))) continue;
+            const json::Value o = doc.root()["outputData"];
+            text = std::string(o["text"].str()), name = std::string(o["name"].str()), value = std::string(o["value"].str());
+        }
+        put(!text.empty() || name.empty() ? text : name + " = " + value);
     }
     return out;
 }

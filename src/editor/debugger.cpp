@@ -4205,12 +4205,15 @@ void Debugger::debug_matlab(const BuildTask& rc) {
         const size_t eq = e.find('=');
         env += (env.size() > 1 ? "," : "") + json::quoted(e.substr(0, eq)) + ":" + json::quoted(eq == std::string::npos ? std::string() : e.substr(eq + 1));
     }
-    debug_begin("launch", "{\"program\":" + json::quoted(rc.program) + ",\"statement\":" + json::quoted(matlab_statement(rc.matlab, true)) + ",\"cwd\":" + json::quoted(dir) + ",\"env\":" + env + "}}");
+    // (No MATLAB here, or the project's is Octave: Octave's debugger, by the same adapter.)
+    const MatlabRunner run = matlab_runner();
+    const bool octave = run.octave && (rc.program == "matlab" || rc.program == matlab_program() || rc.program == run.program);
+    debug_begin("launch", "{\"program\":" + json::quoted(octave ? run.program : rc.program) + ",\"statement\":" + json::quoted(matlab_statement(rc.matlab, true)) + ",\"cwd\":" + json::quoted(dir) + ",\"env\":" + env + "}}");
     u32 stops = 0;
     for (const auto& [path, lines] : u.breaks)
         if (path.ends_with(".m") && !is_remote(path))
             for (const auto& [line, b] : lines) stops += !b.off;
-    host_.notify("MATLAB debugs " + rc.name + (stops ? ", stopping at " + std::to_string(stops) + " breakpoint" + (stops == 1 ? "" : "s") : std::string()) +
+    host_.notify((octave ? "Octave debugs " : "MATLAB debugs ") + rc.name + (stops ? ", stopping at " + std::to_string(stops) + " breakpoint" + (stops == 1 ? "" : "s") : std::string()) +
                  ": its stack, variables and stepping in the Debug tab");
 }
 
@@ -4287,8 +4290,8 @@ void Debugger::debug_start() {
         std::string text;
         fs_read(f.ed->path, &text, 4096);
         if (m_file_is_matlab(std::string_view(text).substr(0, text.find('\n')))) {
-            const std::string program = matlab_program();
-            if (program.empty()) return host_.notify("No MATLAB on this machine to debug " + f.ed->path.substr(f.ed->path.find_last_of('/') + 1) + " with", 1);
+            const std::string program = matlab_runner().program;
+            if (program.empty()) return host_.notify("No MATLAB on this machine, and no Octave, to debug " + f.ed->path.substr(f.ed->path.find_last_of('/') + 1) + " with", 1);
             const std::string dir = f.ed->path.substr(0, f.ed->path.find_last_of('/'));
             const std::string name = f.ed->path.substr(dir.size() + 1, f.ed->path.size() - dir.size() - 3);
             BuildTask rc;

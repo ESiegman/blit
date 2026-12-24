@@ -19,6 +19,17 @@
 //   > In solve (line 9)                           "> In" its innermost frame, "In" the rest)
 //   In main (line 7)
 //
+// Octave's, in MATLAB's place (matlab.hpp's matlab_runner), are read too:
+//
+//   error: 'contains' undefined near line 2, column 5     (the message; one of more lines
+//   error: called from                                     has them before "called from")
+//       lack at line 2 column 5                           (the stack, the innermost first)
+//       main at line 1 column 1
+//   error: syntax error near line 5, column 0 in file /work/bad.m
+//   warning: Slow.                                        (a warning, and its stack)
+//   warning: called from
+//       solve at line 2 column 3
+//
 // A frame names a function, not a file ("solve", "solve>helper",
 // "pkg.solve", "Shape.area"): its file is looked for in the folders the
 // run has (matlab.hpp's matlab_name_files), then as the project's one file
@@ -96,9 +107,80 @@ std::string BuildScan::matlab_place(std::string_view name) {
     return {};
 }
 
+// Octave's lines; true for those that are only of its report.
+bool BuildScan::octave_line(std::string_view t) {
+    // "    NAME at line N column C"
+    auto stack = [&](std::string_view* name, u32* line, u32* col) {
+        if (!t.starts_with("    ")) return false;
+        const std::string_view s = t.substr(4);
+        const size_t n = matlab_name_length(s);
+        u32 v[2] = {};
+        if (!n || !s.substr(n).starts_with(" at line ")) return false;
+        std::string_view rest = s.substr(n + 9);
+        size_t d = 0;
+        for (; d < rest.size() && digit(rest[d]) && d < 9; ++d) v[0] = v[0] * 10 + static_cast<u32>(rest[d] - '0');
+        if (!d) return false;
+        rest.remove_prefix(d);
+        if (rest.starts_with(" column "))
+            for (d = 8; d < rest.size() && digit(rest[d]) && d < 17; ++d) v[1] = v[1] * 10 + static_cast<u32>(rest[d] - '0');
+        *name = s.substr(0, n), *line = std::max(v[0], 1u), *col = v[1];
+        return true;
+    };
+    if (oct_ == 2) {  // (in a stack: its first frame in a file of the project's is the place)
+        std::string_view name;
+        u32 line = 0, col = 0;
+        if (stack(&name, &line, &col)) {
+            if (!oct_message_.empty())
+                if (const std::string p = matlab_place(name); !p.empty()) {
+                    add(p, line, col, oct_level_, oct_message_);
+                    oct_message_.clear();
+                }
+            return true;
+        }
+        octave_end();
+    }
+    const bool error = t.starts_with("error: "), warning = t.starts_with("warning: ");
+    if (!error && !warning) {
+        if (oct_ == 1 && ++oct_lines_ > 12) octave_end();  // (its message may be of more lines, and what a function is said after it)
+        return false;
+    }
+    const std::string_view said = t.substr(error ? 7 : 9);
+    if (said == "called from") {
+        if (oct_ != 1) return false;
+        oct_ = 2;
+        return true;
+    }
+    octave_end();
+    // (A file it could not read names itself.)
+    if (const size_t near = said.find("error near line "), in = std::min(said.find(" in file "), said.find(" of file ")); near != std::string_view::npos && in != std::string_view::npos && in > near) {
+        u32 v[2] = {};
+        size_t at = near + 16;
+        for (int k = 0; k < 2; ++k) {
+            while (at < in && !digit(said[at])) ++at;
+            for (int n = 0; at < in && digit(said[at]) && n < 9; ++at, ++n) v[k] = v[k] * 10 + static_cast<u32>(said[at] - '0');
+        }
+        add(said.substr(in + 9), std::max(v[0], 1u), v[1], 1, "syntax error");
+        return true;
+    }
+    // (Only Octave's where a stack follows: "error: ..." is many a tool's own.)
+    oct_ = 1;
+    oct_lines_ = 0;
+    oct_level_ = error ? 1 : 2;
+    oct_message_.assign(said.substr(0, kMaxJoined));
+    return false;
+}
+
+void BuildScan::octave_end() {
+    // (A stack with no file of the project's: Octave's to say, nowhere.)
+    if (oct_ == 2 && !oct_message_.empty() && oct_level_ == 1) add("octave", 1, 0, 1, oct_message_);
+    oct_ = 0;
+    oct_message_.clear();
+}
+
 bool BuildScan::matlab_line(std::string_view raw) {
     std::string text;
     std::string_view t = raw;
+    if (octave_line(t)) return true;
     if (raw.find("<a href=") != std::string_view::npos || raw.find('\b') != std::string_view::npos) t = text = plain(raw);
     std::string_view name;
     u32 at = 0;

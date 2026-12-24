@@ -44,6 +44,7 @@
 #include "matlabui.hpp"
 #include "remote.hpp"
 #include "mlx.hpp"
+#include "mlxedit.hpp"
 #include "table.hpp"
 #include "vim.hpp"
 
@@ -110,14 +111,17 @@ void MatlabFeature::console() {
     MatlabUi& u = ui();
     read_history(u);
     const bool made = !u.doc || !docs_.find_doc(u.doc);
-    layout_.dock_tab(&u.doc, "MATLAB");
+    const MatlabRunner run = runner();
+    layout_.dock_tab(&u.doc, run.name());
     if (made) {
-        const std::string program = matlab_program();
+        const std::string& program = run.program;
         std::string host, there;
         if (split_remote(workspace_.build_root(), &host, &there)) {  // (the project's machine's MATLAB, through blit's agent there)
-            u.lines.push_back({"MATLAB on " + host + (u.ready ? "" : std::string(MatlabUi::kStartingNote)), 4, {}});
+            u.lines.push_back({std::string(run.name()) + " on " + host + (u.ready ? "" : std::string(MatlabUi::kStartingNote)), 4, {}});
         } else if (program.empty()) {
-            u.lines.push_back({"No MATLAB on this machine (blit looks on the PATH, in /Applications, /usr/local/MATLAB, /opt/MATLAB and ~/MATLAB)", 2, {}});
+            u.lines.push_back({"No MATLAB on this machine, and no Octave (blit looks on the PATH, in /Applications, /usr/local/MATLAB, /opt/MATLAB and ~/MATLAB)", 2, {}});
+        } else if (run.octave) {
+            u.lines.push_back({"GNU Octave, " + program + (matlab_program().empty() ? ", as there is no MATLAB here" : ", as the project asks for") + (u.ready ? "" : std::string(MatlabUi::kStartingNote)), 4, {}});
         } else {
             const std::string root = program.substr(0, program.size() - 11);
             std::string name = root.substr(root.find_last_of('/') + 1);  // ("MATLAB_R2026b.app" on a Mac: R2026b)
@@ -129,7 +133,7 @@ void MatlabFeature::console() {
     u.typing = true;
     console_fill(true);
     // (Started now, if it is not running: it is ready sooner.)
-    if (!u.interactive && u.waiting.empty() && u.running.empty() && (!matlab_program().empty() || is_remote(workspace_.build_root()))) eval("", {});
+    if (!u.interactive && u.waiting.empty() && u.running.empty() && (!run.program.empty() || is_remote(workspace_.build_root()))) eval("", {});
     status_.redraw();
 }
 
@@ -214,7 +218,7 @@ void MatlabFeature::command(const std::string& line, bool shown, std::function<v
     }
     if (code == "exit" || code == "quit") {
         stop();
-        u.lines.push_back({"MATLAB ended (the next command starts another)", 4, {}});
+        u.lines.push_back({std::string(runner().name()) + " ended (the next command starts another)", 4, {}});
         return console_fill(true);
     }
     auto each = [this, ended = std::move(ended)](const MatlabSaid& e) {
@@ -431,7 +435,8 @@ void MatlabFeature::stopped() {
         json::Doc doc;
         if (!doc.parse(json)) return;
         const json::Value frames = doc.root()["frames"];
-        const size_t at = static_cast<size_t>(std::max<i64>(1, doc.root()["current"].integer(1))) - 1;
+        size_t at = static_cast<size_t>(std::max<i64>(1, doc.root()["current"].integer(1))) - 1;
+        if (frames.size() && ui().octave) at = std::min(ui().frame, frames.size() - 1);
         if (at >= frames.size()) return;
         const json::Value f = frames.at(at);
         MatlabUi& m = ui();
@@ -666,12 +671,13 @@ void MatlabFeature::shadows() {
 
 void MatlabFeature::stop_on(int what) {
     MatlabUi& u = ui();
+    if (what == 2 && runner().octave) return status_.notify("Octave has no stop at NaN or Inf (dbstop if naninf is MATLAB's)", 1);
     bool& on = what == 0 ? u.stop_error : what == 1 ? u.stop_warning : u.stop_naninf;
     on = !on;
     const char* cond = what == 0 ? "error" : what == 1 ? "warning" : "naninf";
     const char* named = what == 0 ? "an error" : what == 1 ? "a warning" : "NaN or Inf";
     raw(std::string(on ? "dbstop" : "dbclear") + " if " + cond, {});
-    status_.notify(std::string("MATLAB ") + (on ? "stops" : "no longer stops") + " at " + named + " (dbstop if " + cond + ")");
+    status_.notify(std::string(runner().name()) + " " + (on ? "stops" : "no longer stops") + " at " + named + " (dbstop if " + cond + ")");
 }
 
 // The MATLABs installed here, to choose the project's from: pinned in its
@@ -680,18 +686,21 @@ void MatlabFeature::release_pick() {
     const char* path = SDL_getenv("PATH");
     const char* home = SDL_getenv("HOME");
     const std::vector<MatlabInstall> all = matlab_installs(path ? path : "", home ? home : "");
-    if (all.empty()) return status_.notify("No MATLAB found (on the PATH, in /Applications, /usr/local/MATLAB, /opt/MATLAB, ~/MATLAB)", 1);
+    const std::string octave = octave_program();
+    if (all.empty() && octave.empty()) return status_.notify("No MATLAB found, and no Octave (on the PATH, in /Applications, /usr/local/MATLAB, /opt/MATLAB, ~/MATLAB)", 1);
     std::vector<std::string> items;
     const std::string pinned = matlab_pinned();
     for (const MatlabInstall& m : all)
         items.push_back(m.release + "  " + m.root + (m.on_path ? "  (the PATH's)" : "") + (m.release == pinned || m.root == pinned ? "  (pinned)" : ""));
-    items.push_back("Unpin: the PATH's, else the newest");
-    status_.choose("MATLAB for the project", std::move(items), [this, all](int i) {
+    if (!octave.empty()) items.push_back("Octave  " + octave + (pinned == "octave" ? "  (pinned)" : all.empty() ? "  (there is no MATLAB here)" : "  (in MATLAB's place)"));
+    items.push_back("Unpin: the PATH's MATLAB, else the newest, else Octave");
+    status_.choose("MATLAB for the project", std::move(items), [this, all, has_octave = !octave.empty()](int i) {
         if (i < 0) return;
-        const bool unpin = static_cast<size_t>(i) >= all.size();
+        const bool in_octave = has_octave && static_cast<size_t>(i) == all.size();
+        const bool unpin = !in_octave && static_cast<size_t>(i) >= all.size();
         // (A release's name where it has one that is only its: else its folder.)
-        std::string pin;
-        if (!unpin) {
+        std::string pin = in_octave ? "octave" : "";
+        if (!unpin && !in_octave) {
             const MatlabInstall& m = all[static_cast<size_t>(i)];
             pin = m.release != "MATLAB" && std::ranges::count_if(all, [&](const MatlabInstall& o) { return o.release == m.release; }) == 1 ? m.release : m.root;
         }
@@ -714,7 +723,7 @@ void MatlabFeature::release_pick() {
         }
         matlab_.matlab_release_set(pin);
         tick();
-        status_.notify(unpin ? std::string("MATLAB unpinned: the PATH's, else the newest") : "MATLAB " + pin + " for the project (in .blit/init.lua)");
+        status_.notify(unpin ? std::string("MATLAB unpinned: the PATH's, else the newest, else Octave") : (in_octave ? std::string("Octave") : "MATLAB " + pin) + " for the project (in .blit/init.lua)");
     });
 }
 
@@ -723,7 +732,7 @@ void MatlabFeature::restart() {
     const bool had = u.job != 0;
     stop();
     u.failed = 0;
-    if (u.doc) console_said(had ? "MATLAB ended: another starts" : "MATLAB starts", 4);
+    if (u.doc) console_said(std::string(matlab_runner().name()) + (had ? " ended: another starts" : " starts"), 4);
     eval("", {});  // (started at once)
 }
 
@@ -774,7 +783,7 @@ void MatlabFeature::export_figure() {
     }
     std::vector<std::string> items;
     for (const Preset& p : kPresets) items.emplace_back(p.label);
-    status_.choose("Export the figure (MATLAB draws it)", std::move(items), [this, name, title](int i) {
+    status_.choose("Export the figure (" + std::string(runner().name()) + " draws it)", std::move(items), [this, name, title](int i) {
         if (i < 0 || static_cast<size_t>(i) >= std::size(kPresets)) return;
         const Preset p = kPresets[static_cast<size_t>(i)];
         std::string base = title.empty() ? std::string("figure") : title;
@@ -804,7 +813,7 @@ void MatlabFeature::publish(const std::string& format) {
     if (std::string host, there; split_remote(d.ed.path, &host, &there) && !split_remote(workspace_.build_root(), &host, &there))
         return status_.notify("Publish: the script is on another machine, and blit's MATLAB runs on this one (open its project there)", 1);
     const std::string file = there(full_path(d.ed.path)), out = parent_of(file) + "/html";
-    status_.notify("MATLAB publishes " + file.substr(file.rfind('/') + 1) + " as " + (format == "pdf" ? "PDF" : "HTML") + "\xE2\x80\xA6");
+    status_.notify(std::string(runner().name()) + " publishes " + file.substr(file.rfind('/') + 1) + " as " + (format == "pdf" ? "PDF" : "HTML") + "\xE2\x80\xA6");
     question("publish", {file, format, out}, [this, format](const std::string& json, const std::string& why) {
         if (!why.empty()) return status_.notify("Not published: " + why, 1);
         json::Doc doc;
@@ -846,12 +855,46 @@ void MatlabFeature::mlx_live() {
         std::string to = full_path(typed);
         if (!to.ends_with(".m")) to += ".m";
         if (fs_kind(to) != 0) return status_.notify(to.substr(to.rfind('/') + 1) + " is there already: not written over", 1);
+        // (The tab's text as it is now, saved or not.)
+        Doc* live = docs_.front_doc();
         std::string bytes, script, why, err;
-        if (!fs_read(from, &bytes, 256u << 20)) return status_.notify("Not read: " + from, 1);
-        if (!mlx_live_m(std::move(bytes), &script, &why)) return status_.notify("Not saved: " + why, 1);
+        if (live && live->mlx_file && full_path(live->ed.path) == from) {
+            script = mlx_live_of_text(live->ed.buf.text(0, live->ed.buf.size()));
+        } else {
+            if (!fs_read(from, &bytes, 256u << 20)) return status_.notify("Not read: " + from, 1);
+            if (!mlx_live_m(std::move(bytes), &script, &why)) return status_.notify("Not saved: " + why, 1);
+        }
         if (!fs_write(to, script, &err)) return status_.notify("Not written: " + err, 1);
         docs_.open_file(to.c_str());
         status_.notify("Saved as " + to.substr(to.rfind('/') + 1) + ", a plain-text live script (MATLAB R2025a or later opens it in the Live Editor)");
+    });
+}
+
+// "Save the script as a live script (.mlx)…": the .m in front (a plain
+// script, or a plain-text live script) as the package MATLAB's Live Editor
+// saves (mlxedit.hpp), to a name asked for, and opened. What was NAMELive.m
+// (the plain text of NAME.mlx) goes back to NAME.mlx first: into the file
+// that is there, with all of it the text does not show.
+void MatlabFeature::mlx_make() {
+    const Doc& d = *docs_.front_doc();
+    if (d.ed.path.empty() || !d.ed.path.ends_with(".m")) return status_.notify("Save as a live script: a MATLAB script (.m) here", 1);
+    const std::string from = full_path(d.ed.path), text = mlx_text_of_script(d.ed.buf.text(0, d.ed.buf.size()));
+    std::string to = from.substr(0, from.size() - 2);
+    if (to.ends_with("Live")) to.resize(to.size() - 4);
+    status_.ask("Save as a live script (.mlx)", to + ".mlx", [this, text](const std::string& typed) {
+        if (typed.empty()) return;
+        std::string file = full_path(typed), was, out, why, err;
+        if (!is_mlx_path(file)) file += ".mlx";
+        const std::string name = file.substr(file.rfind('/') + 1);
+        if (docs_.is_open(file)) return status_.notify(name + " is open: close it, or change it there", 1);
+        if (fs_kind(file) != 0) {
+            if (!fs_read(file, &was, 256u << 20)) return status_.notify("Not read: " + file, 1);
+            if (!status_.confirm(name + " is there already. Put this text into it?", "Put it in")) return;
+        }
+        if (!mlx_edit_save(was, text, &out, &why)) return status_.notify("Not saved: " + why, 1);
+        if (!fs_write(file, out, &err)) return status_.notify("Not written: " + err, 1);
+        docs_.open_file(file);
+        status_.notify("Saved as " + name + ": MATLAB opens it in the Live Editor");
     });
 }
 

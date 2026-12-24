@@ -50,6 +50,34 @@ std::vector<MatlabInstall> matlab_installs(const std::string& path_env, const st
 bool matlab_pin(const std::string& pin);
 std::string matlab_pinned();
 
+// GNU Octave on this machine, which runs MATLAB's language too: its program
+// (`octave`, else `octave-cli`), on the PATH, else where Homebrew, its own
+// Mac app, snap and Linux packages put it; "" with none. Looked
+// for once, kept.
+std::string octave_program();
+std::string octave_program_fresh(const std::string& path_env);
+
+// What runs a .m file here: the MATLAB pinned, or Octave where the pin says
+// "octave" (or names its program); with no pin, MATLAB where one is
+// installed, else Octave. An empty program: neither is here.
+struct MatlabRunner {
+    std::string program;
+    bool octave = false;
+    const char* name() const { return octave ? "Octave" : "MATLAB"; }
+};
+MatlabRunner matlab_runner();
+
+// A shell command that runs `matlab -batch STATEMENT` (at its start or after
+// a `cd DIR &&`; `matlab`, or the path `program` that names one), with
+// Octave running the statement in its place: `octave` its program, `helpers`
+// the folder of blit's functions for it (octavesession.hpp: blit_run runs
+// the statement as -batch does, from BLIT_STATEMENT). With no helpers (on
+// another machine), the statement itself. As it was, if it runs no MATLAB.
+std::string octave_command(const std::string& cmd, const std::string& program, const std::string& octave, const std::string& helpers);
+// The same for a machine where which of the two is installed is not known
+// until it runs there: MATLAB where its PATH has one, else Octave.
+std::string matlab_or_octave_command(const std::string& cmd);
+
 // What a run of blit's gives `matlab -batch`: the statement, and with
 // `figures` blit_figures after it (a function blit writes and puts on
 // MATLABPATH for what it starts: the figures the run left open into the

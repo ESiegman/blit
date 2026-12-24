@@ -47,6 +47,7 @@ void MexFeature::debug() {
     if (src.empty()) return status_.notify("No MEX function's source here (a C or C++ file with a mexFunction, or mex.hpp's MexFunction)", 1);
     if (is_remote(src)) return status_.notify("A MEX file is debugged in a MATLAB on this machine", 1);
     if (matlab_program().empty()) return status_.notify("No MATLAB on this machine", 1);
+    if (matlab_runner().octave) return status_.notify("A MEX file is debugged in MATLAB, and this project's is Octave (\\ m r chooses)", 1);
     if (docs_.front_doc() && docs_.front_doc()->ed.modified() && full_path(docs_.front_doc()->ed.path) == src) session_.save_docs({docs_.front_doc()->id});
     const std::string dir = parent_of(src);
     std::string name = src.substr(dir.size() + 1);

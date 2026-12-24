@@ -515,7 +515,7 @@ bool App::init(std::string* err) {
             }
             file_ok = pane_->doc->ed.open(opt_.file, &file_err);
             if (file_ok && is_notebook_path(opt_.file)) notebooks().load(*pane_->doc);  // (a notebook: the script of its cells)
-            if (file_ok && (is_mlx_path(opt_.file) || is_mlapp_path(opt_.file))) matlab().mlx_load(*pane_->doc);       // (a live script: its script)
+            if (file_ok && (is_mlx_path(opt_.file) || is_mlapp_path(opt_.file))) matlab().mlx_load(*pane_->doc);       // (a live script: its text)
             // Parsing starts right away, so colours are usually ready before
             // the window is.
             if (file_ok) start_syntax(opt_.goto_line > 0 ? opt_.goto_line - 1 : 0, true);
@@ -1295,7 +1295,7 @@ bool App::open_place(const OpenAsk& f) {
 // opening a file starts.
 void App::remote_opened(Pane& p, Doc& d, bool fresh) {
     d.loading = false;
-    d.read_only = tree_address(d.ed.path) || (d.mlx && !d.app);  // (a commit's, or an image's; a live script, an app that cannot be edited: as on this machine)
+    d.read_only = tree_address(d.ed.path) || (d.mlx && !d.app && !d.mlx_file);  // (a commit's, or an image's; an app that cannot be edited, a live script that could not be read: as on this machine)
     text_note(d);  // (a large file, invisible characters, mixed line ends: said)
     Pane* const focused = pane_;
     Doc* const front = p.doc;
@@ -1440,7 +1440,7 @@ bool App::open_path(const char* p, bool must_exist) {
         fresh->as_text = text_open_;  // (a CSV or TSV: its text, not its table, when it comes)
     } else if (fresh->ed.open(p, &err)) {
         if (is_notebook_path(full)) notebooks().load(*fresh);  // (a notebook: the script of its cells)
-        if (is_mlx_path(full) || is_mlapp_path(full)) matlab().mlx_load(*fresh);      // (a live script: its script, read-only)
+        if (is_mlx_path(full) || is_mlapp_path(full)) matlab().mlx_load(*fresh);      // (a live script: its text)
         if (!fresh->nb && !fresh->mlx) encodings().detect(*fresh);  // (not UTF-8: read as what it is, and written back so)
         vendor_note(*fresh);  // (vendored or generated code: not typed in until allowed)
         binary_note(*fresh);  // (a binary file: the same, until allowed, and its bytes kept as they are)
@@ -1710,6 +1710,7 @@ bool App::save() {
     const bool notebook = (pane_->doc->nb && !NotebookFeature::script(*pane_->doc)) || (is_notebook_path(pane_->doc->ed.path) && !pane_->doc->nb && notebooks().made_new(*pane_->doc));  // (a script run in a kernel: its text)
     const bool saved = notebook ? notebooks().save(*pane_->doc, &err, force)  // (a notebook: written as one)
                        : designed ? matlab().app_save(*pane_->doc, &err, force)
+                       : MatlabFeature::live(*pane_->doc) ? matlab().mlx_save(*pane_->doc, &err, force)  // (a live script: its text back into it)
                        : pane_->doc->encoding ? encodings().write(*pane_->doc, &err, force)  // (in the encoding it was read in)
                        : pane_->doc->ed.save(&err, nullptr, force);
     if (!saved) {

@@ -509,7 +509,7 @@ void App::disk_compare_show(u64 doc, std::string_view disk) {
     std::vector<u32> off;
     std::vector<u8> style;
     i64 first = 0;
-    const std::string was = src->hex ? hex_rows(disk) : src->mlx ? MatlabFeature::code_of(disk, src->ed.path) : encoding_text(disk, static_cast<Encoding>(src->encoding));  // (as this tab shows it; an app: its code)
+    const std::string was = src->hex ? hex_rows(disk) : src->mlx ? MatlabFeature::code_of(disk, src->ed.path) : encoding_text(disk, static_cast<Encoding>(src->encoding));  // (as this tab shows it; a live script, an app: its text)
     diff_text(was, src->nb && !NotebookFeature::script(*src) ? notebooks().json_of(*src) : src->ed.buf.text(0, src->ed.buf.size()), &text, &off, &style, &first);  // (a notebook: as it would be saved)
     std::string host, there;
     const std::string title = (src->hex ? "Hex: " : "") + base_name(file_of(*src)) + (split_remote(src->ed.path, &host, &there) ? " (against disk, " + host + ")" : " (against disk)");  // (another machine's names it)
@@ -799,7 +799,7 @@ void App::reread(Pane& p, Doc& d, const std::string* bytes) {
     else read = d.ed.open(d.ed.path.c_str(), &err);
     if (read && !bytes && !d.nb && !d.mlx) d.encoding = 0, encodings().detect(d);  // (its encoding, as its bytes are now)
     if (read && d.nb && !NotebookFeature::script(d)) notebooks().load(d);  // (a notebook: the script of its cells again)
-    if (read && d.mlx) matlab().mlx_load(d);  // (a live script: its script again)
+    if (read && d.mlx) matlab().mlx_load(d);  // (a live script: its text again)
     if (read) text_note(d);  // (large or not, as it is now)
     if (read) {
         const u64 last = d.ed.buf.line_count() - 1;

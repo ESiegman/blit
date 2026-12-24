@@ -92,6 +92,7 @@
 #include "apphandoff.hpp"
 #include "appmemmap.hpp"
 #include "appmatlabjobs.hpp"
+#include "appmatlabcheckup.hpp"
 #include "appmltbx.hpp"
 #include "appcontainer.hpp"
 #include "appesp.hpp"
@@ -1880,6 +1881,7 @@ struct App::Lent final : AppCore {
 
     bool text_to_save(Doc& d, std::string* out, std::string* err) override {
         if (MatlabFeature::app_file(d)) return app.matlab().app_bytes(d, out, err);
+        if (MatlabFeature::live(d)) return app.matlab().mlx_bytes(d, out, err);
         if (!d.nb || NotebookFeature::script(d)) return app.encodings().bytes(d, out, err);
         return *out = app.notebooks().json_of(d), true;
     }
@@ -2494,6 +2496,7 @@ struct App::Features {
     MatlabToolsFeature matlab_tools{core, core, core, core, core};
     MatlabCheckFeature matlab_checks{core, core, core, core};
     MatlabJobsFeature matlab_jobs{core, core, core, core, core, core, core};
+    MatlabCheckupFeature matlab_checkup{core, core, core, core, core, core};
     SyntaxDiffFeature syntax_diff{core, core, core, core, core};
     LibFuzzFeature libfuzz{core, core, core, core, core};
     CozFeature coz{core, core, core, core};
@@ -2759,6 +2762,7 @@ ContainerFeature& App::dev_container() { return features().dev_container; }
 MatlabToolsFeature& App::matlab_tools() { return features().matlab_tools; }
 MatlabCheckFeature& App::matlab_checks() { return features().matlab_checks; }
 MatlabJobsFeature& App::matlab_jobs() { return features().matlab_jobs; }
+MatlabCheckupFeature& App::matlab_checkup() { return features().matlab_checkup; }
 SyntaxDiffFeature& App::syntax_diff() { return features().syntax_diff; }
 LibFuzzFeature& App::libfuzz() { return features().libfuzz; }
 CozFeature& App::coz() { return features().coz; }

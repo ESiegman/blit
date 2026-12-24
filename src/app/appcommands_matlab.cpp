@@ -8,6 +8,7 @@
 #include "app.hpp"
 #include "appcommands.hpp"
 #include "appmatlab.hpp"
+#include "appmatlabcheckup.hpp"
 #include "appmatlabjobs.hpp"
 #include "appmatlabcode.hpp"
 #include "appmex.hpp"
@@ -45,6 +46,10 @@ BLIT_COMMANDS(Matlab, 2300) {
     cmds.own("Publish the MATLAB script as PDF", {}, [this] { matlab().publish("pdf"); }).needs |= kNeedMatlab;
     cmds.own("Import the live script as a .m", {}, [this] { matlab().import_mlx(); }).needs |= kNeedMatlab;
     cmds.own("Save the live script as plain text (.m)\xE2\x80\xA6", {}, [this] { matlab().mlx_live(); }).needs |= kNeedMatlab;
+    cmds.own("Save the script as a live script (.mlx)\xE2\x80\xA6", {}, [this] { matlab().mlx_make(); }).needs |= kNeedMatlab;
+    cmds.own("Run the MATLAB file in Octave too (what it lacks)", {}, [this] { matlab_checkup().both(); }).needs |= kNeedMatlab;
+    cmds.own("Show what slows MATLAB's startup", {}, [this] { matlab_checkup().startup(); }).needs |= kNeedMatlab;
+    cmds.own("Show the toolboxes and licences the project needs", {}, [this] { matlab_checkup().needs(); }).needs |= kNeedMatlab;
     cmds.own("Package the MATLAB toolbox (.mltbx)", {}, [this] { matlab_tools().toolbox_package(); }).needs |= kNeedMatlab;
     cmds.own("Show what the MATLAB function needs (files and toolboxes)", {}, [this] { matlab_tools().depends(); }).needs |= kNeedMatlab;
     cmds.own("Generate C from the MATLAB function (MATLAB Coder)\xE2\x80\xA6", {}, [this] { matlab_tools().codegen(); }).needs |= kNeedMatlab;

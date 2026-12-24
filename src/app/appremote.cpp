@@ -24,6 +24,7 @@
 #include "fwtree.hpp"
 #include "git.hpp"
 #include "gittree.hpp"
+#include "mlx.hpp"
 #include "remote.hpp"
 #include "treehost.hpp"
 #include "remotefiles.hpp"
@@ -125,14 +126,17 @@ bool RemoteFeature::busy() const { return (remote_ && remote_->files.busy()) || 
 void RemoteFeature::save(Doc& d, bool over) {
     if (!remote_) return;
     RemoteFiles::Save s;
+    // (An App Designer app, a live script: the file its text makes, put back
+    // into the one it was; that may change the tab's text.)
+    const bool package = d.app || d.mlx_file || (!d.mlx && !d.nb && is_mlx_path(d.ed.path));
+    if (std::string why; package && !session_.text_to_save(d, &s.text, &why)) return status_.notify(why, 1);
     s.doc = d.id;
     s.path = d.ed.path;
     s.point = d.ed.save_point();
     s.was = std::exchange(d.renamed_from, std::nullopt);
     s.known = over || s.was ? 0 : d.disk_stamp;  // (a Save as writes over what is there: it has been asked about)
     if (d.nb && !python_.nb_script(d)) s.text = notebooks_.nb_json(d);  // (a notebook: written as one)
-    else if (std::string why; d.app && !session_.text_to_save(d, &s.text, &why)) return status_.notify(why, 1);  // (an App Designer app: its package)
-    else d.ed.buf.snapshot(&s.pieces);
+    else if (!package) d.ed.buf.snapshot(&s.pieces);
     s.revision = d.ed.revision();
     s.keep = over || s.was;  // (the local history has what it is written over)
     remote_->files.save(std::move(s));
