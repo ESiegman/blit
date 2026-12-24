@@ -449,6 +449,7 @@ std::string isa_from_binary_script() {
                     "elif [ \"$(od -An -tx1 -j18 -N1 \"$p\" 2>/dev/null | tr -d ' \\n')\" = e0 ]; then co=\"$p\"; a=; "
                     "else in=\"$p\"; fi; "
                     "if [ -z \"$co\" ]; then "
+                    "  command -v clang-offload-bundler > /dev/null || { echo 'blit-gpu-missing: clang-offload-bundler' >&2; exit 127; }; "
                     "  t=$(clang-offload-bundler --list --type=o --input=\"$in\" 2>&1) || { echo \"blit-gpu-why: $t\" >&2; exit 5; }; "
                     "  echo \"$t\" | sed -n 's/.*amdgcn.*--\\(..*\\)$/blit-gpu-arch: \\1/p' >&2; "
                     "  tg=$(echo \"$t\" | grep \"amdgcn.*--$a\\$\" | head -n 1); "

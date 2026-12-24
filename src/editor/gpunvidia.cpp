@@ -112,7 +112,7 @@ std::vector<std::string> device_words(const std::vector<std::string>& argv, bool
             if (taken) break;
         }
         // (Whole-program optimization is the link's; a cubin of it can't be asked for.)
-        if (taken || w == "-dlto" || w == "--dlink-time-opt" || w == "--cuda-host-only" || w == "--offload-host-only") continue;
+        if (taken || w == "-S" || w == "-dlto" || w == "--dlink-time-opt" || w == "--cuda-host-only" || w == "--offload-host-only") continue;
         out.push_back(w);
     }
     // (One named only by its virtual architecture runs on the GPU of that name.)
@@ -135,9 +135,7 @@ nvdisasm -c -gi "$d/k.cubin" 2> /dev/null || nvdisasm -c -g "$d/k.cubin" 2> /dev
 GpuMake nv_make(const GpuAsk& ask) {
     GpuMake m;
     const bool clang = is_clang(ask.argv);
-    std::vector<std::string> argv = ask.argv.empty() ? std::vector<std::string>{"nvcc", ask.file} : ask.argv;
-    if (!clang) std::ranges::replace(argv, std::string("-optf"), std::string("--options-file"));  // (not an output, as another compiler's -o... is)
-    argv = compile_view_command(std::move(argv), AsmKind::kIr);
+    std::vector<std::string> argv = compile_view_command(ask.argv.empty() ? std::vector<std::string>{"nvcc", ask.file} : ask.argv, AsmKind::kIr);
     argv = device_words(argv, clang, &m.archs);
     m.arch = !ask.arch.empty() ? ask.arch : m.archs.empty() ? std::string() : m.archs.front();
     std::vector<std::string> add;
@@ -840,6 +838,12 @@ BLIT_GPU(nvidia, 200, {
     .program_is = kProgramIs,
     .program = nv_program,
     .program_read = nv_program_read,
+    .build_said = [](std::string_view out) {
+        std::vector<KernelResources> res;
+        if (out.find("ptxas") != std::string_view::npos) read_remarks(out, &res);
+        std::erase_if(res, [](const KernelResources& r) { return r.count("regs") < 0; });  // (only a warning named it)
+        return res;
+    },
     .insn = insn_name,
     .doc = [](std::string_view m) { return std::string(insn_family(m, kFamilies, std::size(kFamilies))); },
     .kind = nv_kind,

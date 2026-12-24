@@ -50,11 +50,13 @@ BLIT_GPU(amd, 100, {
     .program_is = "",
     .program = [](size_t) { return isa_from_binary_script(); },
     .program_read = amd_program_read,
+    .build_said = [](std::string_view out) { return out.find("kernel-resource-usage") == std::string_view::npos ? std::vector<KernelResources>() : read_resource_remarks(out); },
     .insn = insn_name,
     .doc = insn_doc,
     .kind = [](std::string_view insn) { return insn_kind(insn_name(insn)); },
     .kinds = "VALU, SMEM, VMEM, LDS, MFMA, branches and waits each its own colour",
     .registers = {{"v", "s", "a"}, true, {".L"}},
+    .occupancy = true,
 })
 
 }  // namespace blit

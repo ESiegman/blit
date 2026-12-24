@@ -3620,11 +3620,7 @@ void App::inspector_symbol_more(InspectorFacts& f) {
         if (insns) f.kv("instructions", std::to_string(insns));
         else if (remark_insns >= 0) f.kv("instructions", std::to_string(remark_insns));
         if (kr) {
-            if (kr->vgpr >= 0) f.kv("registers", std::to_string(kr->vgpr) + " VGPR \xC2\xB7 " + std::to_string(std::max(0, kr->sgpr)) + " SGPR" + (kr->agpr > 0 ? " \xC2\xB7 " + std::to_string(kr->agpr) + " AGPR" : ""));
-            if (kr->occupancy >= 0) f.kv("occupancy", std::to_string(kr->occupancy) + " waves a SIMD", kr->occupancy <= 2 ? kTAmber : kTText);
-            if (kr->lds > 0) f.kv("LDS", std::to_string(kr->lds) + " bytes a work-group");
-            if (kr->scratch > 0) f.kv("scratch", std::to_string(kr->scratch) + " bytes a lane", kTAmber);
-            if (kr->vgpr_spill > 0 || kr->sgpr_spill > 0) f.kv("spills", std::to_string(std::max(0, kr->vgpr_spill)) + " VGPR \xC2\xB7 " + std::to_string(std::max(0, kr->sgpr_spill)) + " SGPR", kTRed);
+            for (const ResourceSaid& s : resources_said(*kr)) f.kv(s.name, s.value, s.warn ? kTAmber : kTText);
         }
         if (c_family(f.lang)) f.cmd(made ? "Go to the assembly" : "Open the assembly", "", "asm");
     }

@@ -8,9 +8,10 @@
 // to it by its line markers. And the static analyzer run on the file, or
 // on every file of the database, in the output terminal: its warnings are
 // problems, each step of a path it found a note under one.
-// A HIP file's is its GPU kernels' ISA, made by a device-only compile for
-// one architecture (isa.hpp; the ISA tab's own parts are in appisa.cpp), on
-// this machine or the file's own.
+// A GPU's source (HIP, CUDA, Metal, a shading language) is shown as its
+// kernels' code, made for one architecture by its vendor's adapter
+// (gpucode.hpp; the ISA tab's own parts are in appisa.cpp), on this machine
+// or the file's own.
 // "Show the compiler's IR beside the file": the same tab, of any IR there
 // is an adapter for (ir.hpp), by the file's own compiler where it makes that
 // one, else by one on its machine that does, given the file's own options.
@@ -34,6 +35,7 @@
 #include "build.hpp"
 #include "asmtab.hpp"
 #include "doc.hpp"
+#include "gpucode.hpp"
 #include "gpukit.hpp"
 #include "ir.hpp"
 #include "isa.hpp"
@@ -54,6 +56,7 @@ struct AsmMade {
     AsmView v;
     std::vector<IrSpan> span;  // (a syntax tree's)
     std::vector<KernelResources> res;
+    std::string arch;          // (a GPU's code: the architecture it says it is for)
 };
 struct AsmWork {
     std::mutex mu;
@@ -165,6 +168,17 @@ bool column_command(const AsmTab& t, const std::string& root, std::vector<std::s
     if (!clang) argv->emplace_back("-fno-dwarf2-cfi-asm");
     argv->push_back(t.path);
     return true;
+}
+
+// The heading of a file's tab until its command is known: what a GPU's vendor calls its code, else plainly.
+std::string code_heading(const std::string& path) {
+    const GpuVendor* const v = gpu_vendor_of({}, path);
+    return (v ? v->forms.front() : std::string("Assembly")) + ": ";
+}
+// The same once it is made: its form, its file and its architecture.
+std::string gpu_title(const AsmTab& t) {
+    const std::string& of = t.program.empty() ? t.path : t.program;
+    return t.vendor->forms[t.form] + ": " + of.substr(of.find_last_of('/') + 1) + (t.arch.empty() ? "" : " (" + t.arch + ")");
 }
 
 // What is said while a tab waits for its compiler, and taken down once it is done.
@@ -305,7 +319,7 @@ u64 AsmFeature::tab_beside(AsmKind kind, const IrAdapter* ir, size_t form, bool 
     Pane* had_in = nullptr;
     Doc* had = nullptr;
     layout_.each_tab_split([&](Pane* p, Doc& x, bool) {
-        if (!had && x.asmv && x.asmv->source == src.id && x.asmv->kind == kind && x.asmv->ir == ir && x.asmv->form == form && x.asmv->cc.empty() && !x.asmv->remake) had_in = p, had = &x;
+        if (!had && x.asmv && x.asmv->source == src.id && x.asmv->kind == kind && x.asmv->ir == ir && (!ir || x.asmv->form == form) && x.asmv->cc.empty() && !x.asmv->remake) had_in = p, had = &x;
     });
     if (had) {
         Pane* const editing = input_.keys_split();
@@ -322,7 +336,7 @@ u64 AsmFeature::tab_beside(AsmKind kind, const IrAdapter* ir, size_t form, bool 
     if (!into) into = editing;
     layout_.split_lend(into);
     Doc* d = docs_.new_doc();
-    d->title = (pick ? "IR: " : ir ? ir->forms[form] + ": " : kind == AsmKind::kPreprocessed ? "Preprocessed: " : path.ends_with(".hip") ? "ISA: " : "Assembly: ") + path.substr(path.find_last_of('/') + 1);
+    d->title = (pick ? "IR: " : ir ? ir->forms[form] + ": " : kind == AsmKind::kPreprocessed ? "Preprocessed: " : code_heading(path)) + path.substr(path.find_last_of('/') + 1);
     d->read_only = true;
     d->asmv = std::make_shared<AsmTab>();
     d->asmv->source = id;
@@ -419,7 +433,7 @@ void AsmFeature::panes_open() {
         d->asmv->ir = ir_choices(false).front().ir;  // (until its compiler is known)
     }
     if (ir)
-        if (Doc* const d = pane(&code, 0.5f); d && d->title.empty()) d->title = (path.ends_with(".hip") ? "ISA: " : "Assembly: ") + name;
+        if (Doc* const d = pane(&code, 0.5f); d && d->title.empty()) d->title = code_heading(path) + name;
     if (!ir || !code) status_.notify("No room for three splits side by side: close one first", 1);
     if (Doc* const d = code ? docs_.find_doc(code) : nullptr; d && ir) d->asmv->beside = ir, d->asmv->extra = docs_.find_doc(ir)->asmv->extra;
     for (const u64 t : {ir, code})
@@ -519,13 +533,13 @@ void AsmFeature::asm_ask(Doc& d) {
     if (!t.program.empty()) return isa_binary_ask(d);  // (a program's code objects)
     if (!t.listing.empty()) {  // (a listing kept by another compiler, Triton's: read as it is)
         t.asking = true;
-        return asm_run(d, true, {"cat", t.listing}, t.listing.substr(0, t.listing.find_last_of('/')));
+        return asm_compile(d, {"cat", t.listing}, t.listing.substr(0, t.listing.find_last_of('/')));
     }
     t.asking = true;
     const u64 id = d.id;
     if (t.ir) t.looking = true;
-    // (The assembly of the IR beside it: by the compiler that made that. A HIP file's are both its driver's.)
-    const Doc* const ir = t.beside && !t.path.ends_with(".hip") ? docs_.find_doc(t.beside) : nullptr;
+    // (The assembly of the IR beside it: by the compiler that made that. A GPU file's are both its driver's.)
+    const Doc* const ir = t.beside && !gpu_vendor_of({}, t.path) ? docs_.find_doc(t.beside) : nullptr;
     if (ir && ir->asmv && ir->asmv->looking) {
         t.waiting = true;
         return;
@@ -534,7 +548,7 @@ void AsmFeature::asm_ask(Doc& d) {
         status_.notify(compiling(t));
     if (ir && ir->asmv && !ir->asmv->by.empty()) {
         t.from = ir->asmv->from;
-        return asm_run(d, true, compile_view_command(ir->asmv->by, AsmKind::kAssembly, t.extra), ir->asmv->by_dir);
+        return asm_run(d, true, ir->asmv->by, ir->asmv->by_dir);
     }
     if (!t.cc.empty()) {  // (a comparison's column: the file's text as it is now, by its compiler)
         std::string err;
@@ -547,7 +561,7 @@ void AsmFeature::asm_ask(Doc& d) {
         const bool ok = column_command(t, workspace_.build_root(), &argv, &dir);
         return asm_run(d, ok, std::move(argv), std::move(dir));
     }
-    if (t.kind == AsmKind::kAssembly && t.listing.empty() && t.path.ends_with(".hip")) t.gpu = true;  // (the GPU's, as asm_run will find: said at once, its command still to come)
+    if (t.kind == AsmKind::kAssembly && !t.vendor) t.vendor = gpu_vendor_of({}, t.path);  // (a GPU's, as asm_run will find: said at once, its command still to come)
     {
         // Its compile_commands.json read (another machine's there) on a
         // worker: a big project's is tens of MB of JSON, and the main thread
@@ -556,13 +570,15 @@ void AsmFeature::asm_ask(Doc& d) {
         ++asm_work_->reading;
         asm_work_->threads.emplace_back([this, id, path = t.path, root = workspace_.build_root(), kind = t.kind, extra = t.extra] {
             std::vector<std::string> argv;
-            std::string dir, from;
-            const bool ok = command_for(path, root, &argv, &dir, nullptr, kind, extra, &from);
-            tasks_.main_queue().post([this, id, ok, argv = std::move(argv), dir = std::move(dir), from = std::move(from)]() mutable {
+            std::string dir, from, text;
+            // (An assembly's: the command as it is, for asm_run to make of it what the file's compiler, or its GPU's, takes.)
+            const bool ok = command_for(path, root, &argv, &dir, nullptr, kind == AsmKind::kAssembly ? AsmKind::kIr : kind, extra, &from);
+            if (kind == AsmKind::kAssembly && gpu_vendor_of(argv, path)) fs_read(path, &text, 16u << 20);
+            tasks_.main_queue().post([this, id, ok, argv = std::move(argv), dir = std::move(dir), from = std::move(from), text = std::move(text)]() mutable {
                 if (asm_work_ && asm_work_->reading) --asm_work_->reading;
                 Doc* const tab = docs_.find_doc(id);
                 if (tab && tab->asmv) tab->asmv->from = std::move(from);
-                if (tab && tab->asmv) asm_run(*tab, ok, std::move(argv), std::move(dir));
+                if (tab && tab->asmv) asm_run(*tab, ok, std::move(argv), std::move(dir), std::move(text));
                 else ir_known(id, false);  // (closed meanwhile)
             });
         });
@@ -584,34 +600,39 @@ void AsmFeature::asm_said(Doc& d, const std::string& why) {
     if (std::exchange(t.again, false)) asm_ask(d);
 }
 
-// The tab's command found (or not): run on the file's machine. A HIP file's
-// made into the GPU's alone, for one architecture, with its kernels'
-// resources said (isa.hpp).
-void AsmFeature::asm_run(Doc& d, bool found, std::vector<std::string> argv, std::string dir) {
+// The tab's command found (or not), its outputs left out: made into the
+// one that writes what the tab shows, and run on the file's machine. A GPU
+// file's is its vendor's to make (gpucode.hpp), with a compiler of its own
+// where the file has no command (`text`: the file).
+void AsmFeature::asm_run(Doc& d, bool found, std::vector<std::string> argv, std::string dir, std::string text) {
     AsmTab& t = *d.asmv;
-    if (!found) return asm_said(d, "No compiler command for this file.");
-    if (t.ir) return ir_look(d, std::move(argv), std::move(dir));
     std::string host, there;
     const bool far = split_remote(t.path, &host, &there);
+    t.vendor = t.kind == AsmKind::kAssembly ? gpu_vendor_of(argv, far ? there : t.path) : nullptr;  // (a HIP file preprocessed: as C++ is)
+    if (!found && !t.vendor) return asm_said(d, "No compiler command for this file.");
+    if (t.ir) return ir_look(d, std::move(argv), std::move(dir));
+    if (t.vendor) {
+        if (t.form >= t.vendor->forms.size()) t.form = 0;
+        if (!found) argv.clear(), dir = parent_of(far ? there : t.path);
+        GpuAsk ask{std::move(argv), far ? there : t.path, std::move(text), gpu_arch_for(*t.vendor, {t.arch, workspace_.config().gpu_arch, gpu_project_archs()}), t.extra, t.form};
+        GpuMake make = t.vendor->make(ask);
+        t.archs = std::move(make.archs), t.arch = std::move(make.arch);
+        d.title = gpu_title(t);
+        status_.redraw();
+        return asm_compile(d, with_tools(t.vendor->path, std::move(make.argv)), std::move(dir));
+    }
     {
         const std::string file = t.path.substr(t.path.find_last_of('/') + 1), whose = whose_command(t, argv);
         const std::string head = t.kind == AsmKind::kPreprocessed ? "Preprocessed: " : "Assembly: ";
         // (One an IR's compiler makes: which that is, as the IR's own heading says.)
         const std::string by = t.beside && !t.from.empty() ? ", " + argv[0].substr(argv[0].find_last_of('/') + 1) : std::string();
-        if (!t.gpu && !t.path.ends_with(".hip")) d.title = head + file + (whose.empty() ? std::string() : " (" + whose + by + ")");
+        d.title = head + file + (whose.empty() ? std::string() : " (" + whose + by + ")");
         if (!t.cc.empty()) {  // (a comparison's column: its compiler and its options)
             d.title = t.cc;
             for (const std::string& w : t.extra) d.title += " " + w;
         }
     }
-    t.gpu = !t.listing.empty() || (t.kind == AsmKind::kAssembly && hip_command(argv, far ? there : t.path));  // (a HIP file preprocessed: as C++ is)
-    if (t.gpu && t.listing.empty()) {
-        const std::string want = !t.arch.empty() ? t.arch : !workspace_.config().gpu_arch.empty() ? workspace_.config().gpu_arch : gpu_project_arch();  // (the project's first architecture, where blit.opt.gpu.arch names none)
-        hip_device_command(&argv, want, &t.archs, &t.arch);
-        argv = with_rocm_path(std::move(argv));
-        d.title = "ISA: " + t.path.substr(t.path.find_last_of('/') + 1) + " (" + t.arch + ")";
-        status_.redraw();
-    }
+    if (t.kind == AsmKind::kAssembly && t.cc.empty()) argv = compile_view_command(std::move(argv), t.kind, t.extra);  // (a comparison's column says all of it already)
     asm_compile(d, std::move(argv), std::move(dir));
 }
 
@@ -693,13 +714,13 @@ void AsmFeature::asm_compile(Doc& d, std::vector<std::string> argv, std::string 
         if (code != 0) {
             std::string why = err.empty() ? out : err;
             if (why.empty()) why = code < 0 ? "The compiler could not be run." : "The compiler failed.";
-            if (code == 127 && a.gpu) why = not_installed("hipcc", host) + " (nor in /opt/rocm/bin)\n" + why;
-            if (a.gpu && a.arch == "native" && (why.find("native") != std::string::npos || why.find("cannot determine") != std::string::npos))
-                why = "No GPU found on " + machine_name(host) + " to compile for: blit.opt.gpu.arch names one (gfx942, gfx1100, ...)\n" + why;
+            if (a.vendor) why = gpu_failed(*a.vendor, code, err, why, host);
+            if (a.vendor && a.arch == "native" && (why.find("native") != std::string::npos || why.find("cannot determine") != std::string::npos))
+                why = "No GPU found on " + machine_name(host) + " to compile for: blit.opt.gpu.arch names one (" + a.vendor->archs + ")\n" + why;
             return asm_said(*tab, why);
         }
         // (No line said of any instruction: asked for again with what this compiler needs to say them.)
-        if (a.kind == AsmKind::kAssembly && !a.gpu)
+        if (a.kind == AsmKind::kAssembly && !a.vendor)
             if (const std::vector<std::string> more = asm_lines_options(out); !more.empty() && !std::ranges::contains(with, more[0])) {
                 std::vector<std::string> again = with;
                 again.insert(again.begin() + 1, more.begin(), more.end());
@@ -709,7 +730,7 @@ void AsmFeature::asm_compile(Doc& d, std::vector<std::string> argv, std::string 
         ++asm_work_->reading;
         std::string host2, there2;
         const bool far2 = split_remote(a.path, &host2, &there2);
-        asm_work_->threads.emplace_back([w = asm_work_.get(), id, out, err, gpu = a.gpu, kind = a.kind, demangle = !a.mangled, path = far2 ? there2 : a.path, file = a.path, prefix = far2 ? remote_prefix(host2) : std::string(), dir, ir = a.ir, debug = a.debug_info] {
+        asm_work_->threads.emplace_back([w = asm_work_.get(), id, out, err, vendor = a.vendor, form = a.form, kind = a.kind, demangle = !a.mangled, path = far2 ? there2 : a.path, file = a.path, prefix = far2 ? remote_prefix(host2) : std::string(), dir, ir = a.ir, debug = a.debug_info] {
             AsmMade m;
             m.id = id;
             if (ir) {
@@ -718,16 +739,15 @@ void AsmFeature::asm_compile(Doc& d, std::vector<std::string> argv, std::string 
                 if (ir->tree) fs_read(file, &text, 64u << 20);
                 IrShown shown = ir->tree ? ir->tree(out, path, text, debug) : ir->show(out, path, debug);
                 m.v.text = std::move(shown.text), m.v.line = std::move(shown.line), m.span = std::move(shown.span), m.places = std::move(shown.places);
-            } else m.v = kind == AsmKind::kPreprocessed ? read_preprocessed(out, path) : read_asm(out, path, demangle && !gpu);  // (an ISA tab's kernels by their own names, as its resources and samples name them)
-            if (!ir) m.places = std::move(m.v.places);
-            m.places.settle(path, dir, prefix);
-            if (gpu) {
-                // Each kernel's resources: the remarks (with their places), then the metadata's counts.
-                m.res = read_resource_remarks(err);
-                merge_resources(&m.res, read_amdgpu_metadata(out));
+            } else if (vendor) {
+                GpuListing l = vendor->read({out, err, path, form});
+                m.v = std::move(l.code.v), m.res = std::move(l.res), m.arch = std::move(l.arch);
+                if (std::string text; std::ranges::any_of(m.res, [](const KernelResources& r) { return !r.line; }) && fs_read(file, &text, 16u << 20)) place_kernels(&m.res, m.v, text, path);
                 for (KernelResources& r : m.res)
                     if (!r.file.empty()) r.file = prefix + (r.file.starts_with('/') ? r.file : dir + "/" + r.file);
-            }
+            } else m.v = kind == AsmKind::kPreprocessed ? read_preprocessed(out, path) : read_asm(out, path, demangle);
+            if (!ir) m.places = std::move(m.v.places);
+            m.places.settle(path, dir, prefix);
             {
                 std::lock_guard lock(w->mu);
                 w->done.push_back(std::move(m));
@@ -758,8 +778,13 @@ void AsmFeature::asm_take() {
         a.places = std::move(m.places);
         const bool plain = a.kind != AsmKind::kAssembly && !v.text.empty();
         if (v.text.empty()) v.text = "(no code)", v.line = {0}, v.off = {0}, v.style = {4};
-        if (a.gpu) {
+        if (a.vendor) {
             a.res = std::move(m.res);
+            if (a.arch.empty() && !m.arch.empty()) {  // (none was named: the compiler's own choice)
+                a.arch = std::move(m.arch);
+                tab->title = gpu_title(a);
+                status_.redraw();
+            }
             isa_resources_seen(a.res);
             a.made = std::move(v);
             a.samples = nullptr;
