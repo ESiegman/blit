@@ -1,6 +1,6 @@
 # MATLAB
 
-MATLAB's tasks in the Build tab, a MATLAB kept warm in the background, the command window, figures, MEX files, coverage and Simulink models.
+MATLAB's tasks in the Build tab, a MATLAB kept warm in the background, checks of arrays and loops, the command window, figures, MEX files, coverage and Simulink models.
 
 **Out of the box**, with MATLAB installed: its files open with colours,
 the Build tab has Run the file, `runtests` and `buildtool`, and a MATLAB
@@ -81,6 +81,46 @@ blit.opt.matlab.release = "R2024b"   -- a release's name, or the folder it is in
 Runs, tasks, the language server's and blit's own MATLAB then use it, and
 the MATLAB kept running is started again with it. "Unpin" there takes it
 away: the `PATH`'s again, else the newest.
+
+## Checks of arrays and loops
+
+blit checks a `.m` file itself as it is opened and saved, Octave's too. It
+reads the text alone, so it needs no MATLAB. What it finds is in the
+Problems tab under "Checks" and the file's name:
+
+| What it finds | Instead of | Write | ID |
+|---|---|---|---|
+| An array that grows each time round a loop | `for i = 1:n, y(i) = f(i); end` | `y = zeros(1, n);` before it | `AGROW` |
+| `find` used only to index with | `x(find(x > 3))` | `x(x > 3)` | `FNDSB` |
+| A slice copied again each time round, the same every time | `y(i) = sum(A(:, 1)) * i` in the loop | `s = sum(A(:, 1));` before it | `copy` |
+| A whole array copied to change it, the first never read again | `b = a; b(1) = 0;` | `a(1) = 0;` | `copy` |
+| A row and a column taken together, which makes every pair of them | `(1:n) + zeros(n, 1)` | `(1:n).' + zeros(n, 1)` | `expand` |
+| A `parfor` loop MATLAB will not run in parallel | `y(i) = y(i-1) + 1` | a `for` loop, or `y(i) = i` | `parfor` |
+| A GPU array taken an element at a time in a loop, or sent there again each round | `for i = 1:n, y(i) = g(i) * 2; end` | `y = gather(g * 2);` | `gpu` |
+
+- **Growing** covers `x(end+1) = v`, `x = [x, v]`, `c{end+1} = v`, a
+  counter's `x(k)`, and a struct's field. A loop known to run fewer than ten
+  times is left alone, and so are an array emptied each round and a queue
+  that is taken from as well.
+- **Expanding** is said only where the code shows which way both lie:
+  `1:n`, `linspace`, `zeros(n, 1)`, `A(:, k)`, an array filled by `x(i) =`
+  (a row), an `arguments` block's `(1,:)`. Turning one in the expression
+  itself (`x(:) - y.'`), or two different lengths, is taken as meant.
+- **`parfor`** follows MATLAB's rules: whole numbers one after another, no
+  `break`, `return`, `eval`, `load` or `save` of the workspace, no `parfor`
+  inside another, and each variable a temporary, indexed by the loop's
+  variable the same way everywhere, or gathered (`s = s + v`). A value set in
+  the loop and read after it is said too: it stays on the worker.
+- **The GPU** is `gpuArray`'s, and `oclArray`'s in Octave. A function that
+  `arrayfun` runs there may not make arrays, set elements, or use `try` or
+  `global`.
+
+What cannot be told from the file is not said: a parameter's size, a
+variable `load` or a script may have set, what a function in another file
+returns. To accept a finding, end its line with `%#ok`, or `%#ok<AGROW>` for
+that one alone; `%#ok<*AGROW>` accepts it in the whole file. `AGROW` and
+`FNDSB` are MATLAB's own names for the same, so one mark serves both.
+`blit.opt.matlab.checks = false` turns the checks off.
 
 ## The command window
 

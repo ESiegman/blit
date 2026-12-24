@@ -43,6 +43,7 @@
 #include "apphdl.hpp"
 #include "apphexdiff.hpp"
 #include "appmatlab.hpp"
+#include "appmatlabcheck.hpp"
 #include "apppdf.hpp"
 #include "appnotebook.hpp"
 #include "engine.hpp"
@@ -647,6 +648,7 @@ void App::reload_changed() {
                 d->gone = true;
                 d->disk_stamp = 0;
                 hdl().file_gone(d->ed.path);
+                matlab_checks().gone(d->ed.path);
                 const size_t slash = d->ed.path.rfind('/');
                 notify(d->ed.path.substr(slash + 1) + " is no longer on disk: its tab keeps the text, and saving writes it back", 1);
                 continue;
