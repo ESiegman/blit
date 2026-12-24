@@ -14,6 +14,7 @@
 #include <cstring>
 
 #include "fsio.hpp"
+#include "codenotes.hpp"
 #include "notelinks.hpp"
 #include "statedb.hpp"
 #include "strutil.hpp"
@@ -596,6 +597,14 @@ void NotesDb::each_link(const std::function<void(const std::string& path, const 
         l.wiki = r[2].integer() != 0;
         l.embed = r[3].integer() != 0;
         each(r[0].text(), l);
+        return true;
+    });
+}
+
+void NotesDb::code_links(const std::function<void(const std::string& path, u32 line, const CodeNotePlace& to)>& each) {
+    // (An address, ssh://, is kept whole: its place is in the target.)
+    db_->query("SELECT n.path, l.line, l.target, l.heading FROM links l JOIN notes n ON n.id = l.note WHERE instr(l.heading, '&note=') OR instr(l.target, '&note=') ORDER BY n.path, l.n", {}, [&](const StateRow& r) {
+        if (CodeNotePlace to; code_note_place(r[2].text(), r[3].text(), &to)) each(r[0].text(), static_cast<u32>(r[1].integer()), to);
         return true;
     });
 }
