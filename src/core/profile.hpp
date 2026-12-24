@@ -50,7 +50,7 @@ struct ProfileNode {
 
 struct ProfileLine {
     u64 self = 0, total = 0;
-    u64 hits = 0;  // times it ran, where the profiler counts them (line_profiler's); 0: not counted
+    u64 hits = 0;  // times it ran, or launched a GPU's kernel, where the profiler counts them (line_profiler's, Proton's); 0: not counted
     bool operator==(const ProfileLine&) const = default;
 };
 

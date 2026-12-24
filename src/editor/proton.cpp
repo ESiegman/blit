@@ -247,9 +247,9 @@ private:
         const u64 id = lanes_.try_emplace(lane, lanes_.size() + 1).first->second;
         p_.add(frames_, weight, id, lane, time);
         launches_ += static_cast<u64>(count);
-        // (How often it ran, at its definition.)
-        const Profile::Frame& in = frames_.front();
-        if (m_ == &kTime && !in.file.empty() && in.line) p_.lines[std::string(in.file)][in.line].hits += static_cast<u64>(count);
+        // (How often it ran, at its definition and at the line that launched it.)
+        for (size_t i = 0; m_ == &kTime && i < frames_.size() && i < 2; ++i)
+            if (const Profile::Frame& f = frames_[i]; !f.file.empty() && f.line) p_.lines[std::string(f.file)][f.line].hits += static_cast<u64>(count);
     }
 
     bool finish(std::string* why) {

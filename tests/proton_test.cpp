@@ -105,7 +105,7 @@ int main() {
                                                                                                        node("/v/lib/python3.12/site-packages/torch/nn.py:7@forward", "", kernel("softmax", "CUDA", 0, 1000, 2)))) +
                                    "," + node("evaluate", R"("accuracy":0.5)", kernel("scale_add", "CUDA", 0, 100, 1)));
     const std::string funcs = " | scale_add 3100 | softmax 1000 | aten::add 500";
-    check("each kernel's time, at its definition and at the launch", read(timed), "gpu 4600 ns of 7; CUDA 0 4100; CUDA 1 500 | nn.py:7 0/1000 | more.py:40 1000/1000 x2 | scale.py:6 3100/3100 x4 | train.py:12 0/4500 | train.py:30 0/4500" + funcs);
+    check("each kernel's time, at its definition and at the launch", read(timed), "gpu 4600 ns of 7; CUDA 0 4100; CUDA 1 500 | nn.py:7 0/1000 x2 | more.py:40 1000/1000 x2 | scale.py:6 3100/3100 x4 | train.py:12 0/4500 x4 | train.py:30 0/4500" + funcs);
     check("the same as MessagePack", read(packed(timed)), read(timed));
     check("a cut MessagePack", read(packed(timed).substr(0, 200)), "error: its MessagePack is cut short");
     check("no Triton cache: at the launch alone", read(tree(kernel("scale_add", "HIP", 0, 100, 1)), false), "gpu 100 ns of 1; HIP 0 100 | scale_add 100 | no source lines in it: Tr");
@@ -130,7 +130,7 @@ int main() {
     const std::string trace = R"({"baseTimeNanoseconds":1766570000000000000,"displayTimeUnit":"us","traceEvents":[{"args":{"name":"GPU Stream 7"},"name":"thread_name","ph":"M","pid":0,"tid":2007},)" +
                               event("scope", "step", 0, 90, 1, R"("ROOT","step")") + "," + event("kernel", "scale_add", 10, 2.5, 2007, R"("ROOT","/w/train.py:12@step","scale_add")") + "," +
                               event("kernel", "scale_add", 20, 1.5, 2007, R"("ROOT","/w/train.py:12@step","scale_add")") + "," + event("kernel", "cuda_kernel", 30, 9, 2007, R"("ROOT","__proton_launch_metadata","cuda_kernel")") + "]}";
-    check("the Chrome trace", read(trace), "gpu 4000 ns of 2; GPU Stream 7 4000 | scale.py:6 4000/4000 x2 | train.py:12 0/4000 | scale_add 4000");
+    check("the Chrome trace", read(trace), "gpu 4000 ns of 2; GPU Stream 7 4000 | scale.py:6 4000/4000 x2 | train.py:12 0/4000 x2 | scale_add 4000");
     {
         Profile p;
         std::string why;

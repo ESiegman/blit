@@ -42,7 +42,8 @@ struct TritonKernel {
     std::vector<Kept> kept;
     std::string json;    // its metadata's path
     std::string tools;   // the folder of the tools that Triton has of its own for that GPU (nvdisasm, say), "" if not said
-    // Of `kept`, the GPU's code to show first: a text where there is one, for it needs no other program (-1: none).
+    // Of `kept`, the GPU's code to show first: its own instructions before a code
+    // its driver compiles, and of two alike the text, for it needs no other program (-1: none).
     int code() const;
     int first_ir() const;  // (-1: none)
 };

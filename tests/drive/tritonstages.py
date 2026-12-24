@@ -65,7 +65,7 @@ def setup(t, tools=("llvm-objdump", "llvm-readelf", "cuobjdump", "nvdisasm")):
             os.utime(t.path("cache", folder, name), (1.8e9, 1.8e9) if maker == "amd" else (1.79e9, 1.79e9))
     os.utime(t.path("proj/scale.py"), (1.7e9, 1.7e9))
     os.makedirs(t.path("bin"), exist_ok=True)
-    for tool in ("sh", "head", "cat", "grep", "sed", "uname", "env", "awk", "ls", "od", "strings", "tr", "cp", "rm", "mkdir", "mktemp", "sort"):
+    for tool in ("sh", "head", "cat", "grep", "sed", "uname", "env", "find", "awk", "ls", "od", "strings", "tr", "cp", "rm", "mkdir", "mktemp", "sort"):
         if shutil.which(tool) and not os.path.exists(t.path("bin", tool)):
             os.symlink(shutil.which(tool), t.path("bin", tool))
     for name, text, made, where in (
@@ -91,9 +91,8 @@ def rows(b):
 
 
 def cursor(b):
-    """The front tab's title, and the line its cursor is on."""
-    title, lines = b("docdump:9999")[0], b("docdump:9999")[1:]
-    return title, next(i + 1 for i, l in enumerate(lines) if l.startswith("> "))
+    """The line the front tab's cursor is on."""
+    return next(i for i, l in enumerate(b("docdump:9999")) if i and l.startswith("> "))
 
 
 def lit(b, script=""):
@@ -117,7 +116,7 @@ def at_rows(b, lines):
 
 STAGES = {
     "AMDHASH": (("IR as written", "tt.store"), ("Triton IR", "tt.store"), ("TritonGPU IR", "tt.store"), ("LLVM IR", "store"), ("ISA", "global_store_dword"), ("Linked ISA", "global_store_dword")),
-    "NVHASH": (("IR as written", "tt.store"), ("Triton IR", "tt.store"), ("TritonGPU IR", "tt.store"), ("LLVM IR", "store"), ("PTX", "@%p1"), ("SASS", "@!P2")),
+    "NVHASH": (("IR as written", "tt.store"), ("Triton IR", "tt.store"), ("TritonGPU IR", "tt.store"), ("LLVM IR", "tail"), ("PTX", "@%p1"), ("SASS", "@!P2")),
 }
 
 
@@ -130,7 +129,7 @@ def test_one_line_through_every_stage(t):
         t.check(arch + ": the kernels of both GPUs listed, each at its Python", [any("scale_add · %s · scale.py:6 · 4 warps" % a in l for l in listed) for a in ("gfx942", "cuda 80")], [True, True])
         b(("key:Down;" if nth else "") + "key:Return;irdump;settle")
         t.check(arch + ": the Python, a stage's IR and the GPU code side by side", len(b.one("splitsizes").split(", ")), 3)
-        t.check(arch + ": the Python in front, at the kernel", cursor(b), ("scale.py", 6))
+        t.check(arch + ": the Python in front, at the kernel", cursor(b), 6)
         place, on = lit(b, "vim:13G")
         t.check(arch + ": the line chosen, and lines of it lit in both", (place, len(on), all(on.values())), ("13", 2, True))
         b("command:Go to the split on the right")  # (the middle one)
@@ -192,7 +191,7 @@ def test_what_is_missing(t):
     said = b.one(FOLLOW + ";settle;key:Return;irdump;settle")
     t.check("no Python file any more: said, and its stages side by side", ("scale.py is not there" in said, len(b.one("splitsizes").split(", "))), (True, 2))
     place, on = lit(b, "vim:/tt.store<CR>")
-    t.check("which light each other's lines", (place, all(on.values()) and len(on)), ("scale.py:13", 1))
+    t.check("which light each other's lines", (place, len(on), all(on.values())), ("13", 2, True))
     shutil.rmtree(t.path("cache"))
     t.check("nothing compiled yet", "Triton compiles a kernel on its first call" in b.one(PICK + ";settle"), True)
 

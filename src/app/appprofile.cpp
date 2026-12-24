@@ -2722,17 +2722,18 @@ void ProfileFeature::prof_marks(FrameDesc& fd) {
                 else by_line[l] = {said, kInkAccent};
             }
             for (const auto& [line, w] : *at.lines) {
-                if (w.self <= min_line || line == 0) continue;
+                const bool calls = w.self <= min_line && w.hits && w.total > min_line;  // (counted for what it calls: a GPU's kernels, each launched there)
+                if ((w.self <= min_line && !calls) || line == 0) continue;
                 const i64 now = changes.empty() ? static_cast<i64>(line) - 1 : now_at(line - 1);
                 if (now < 0) continue;  // (a line changed since: its time is no longer its)
                 const u64 l = static_cast<u64>(now);
-                std::string said = "\xE2\x97\x8F " + percent(w.self, p.weight);
+                std::string said = "\xE2\x97\x8F " + percent(calls ? w.total : w.self, p.weight) + (calls ? " called here" : "");
                 if (w.hits) {  // (line_profiler's: how often it ran)
                     said += " \xC2\xB7 " + std::to_string(w.hits) + (w.hits == 1 ? " hit" : " hits");
                     hits[l] = w.hits;
                 }
                 if (by_line.contains(l)) by_line[l].first += "  " + said;
-                else by_line[l] = {said, static_cast<u32>(w.self * 20 > p.weight ? kInkDiagnostic + 1 : kInkMuted)};
+                else by_line[l] = {said, static_cast<u32>((calls ? w.total : w.self) * 20 > p.weight ? kInkDiagnostic + 1 : kInkMuted)};
             }
             for (const auto& [l, t] : by_line) {
                 TextBox box;

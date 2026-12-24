@@ -123,14 +123,12 @@ constexpr TritonStage kStages[] = {
 std::span<const TritonStage> triton_stages() { return kStages; }
 
 int TritonKernel::code() const {
-    int binary = -1;
+    int best = -1;
     for (size_t i = 0; i < kept.size(); ++i) {
         const TritonStage& s = kStages[kept[i].stage];
-        if (s.gpu.empty()) continue;
-        if (!s.binary) return static_cast<int>(i);
-        if (binary < 0) binary = static_cast<int>(i);
+        if (!s.gpu.empty() && (best < 0 || s.form < kStages[kept[static_cast<size_t>(best)].stage].form)) best = static_cast<int>(i);
     }
-    return binary;
+    return best;
 }
 
 int TritonKernel::first_ir() const {

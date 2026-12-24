@@ -117,7 +117,7 @@ int main(int argc, char** argv) {
         all += " code " + std::to_string(x.code()) + " ir " + std::to_string(x.first_ir());
     }
     check("the cache: each kernel's label, files, the code shown first", all,
-          "/c | add \xC2\xB7 cuda 90 \xC2\xB7 k.py:4 \xC2\xB7 1 warp, /c/AB/add.json /c/AB/add.source /c/AB/add.ptx /c/AB/add.cubin code 1 ir 0"
+          "/c | add \xC2\xB7 cuda 90 \xC2\xB7 k.py:4 \xC2\xB7 1 warp, /c/AB/add.json /c/AB/add.source /c/AB/add.ptx /c/AB/add.cubin code 2 ir 0"
           " | mul \xC2\xB7 4 warps (nothing kept of its compile), /c/EF/mul.json code -1 ir -1 | add \xC2\xB7 k.py \xC2\xB7 2 warps, /c/GH/add.json /c/GH/add.hsaco code 0 ir -1");
     TritonCache same;
     for (const auto& [name, file, line] : {std::tuple{"a", "/w/a.py", 3u}, {"b", "/w/a.py", 9u}, {"a", "/w/a.py", 2u}, {"b", "/w/b.py", 1u}, {"c", "", 0u}}) {

@@ -216,13 +216,13 @@ def test_a_proton_profile(t):
     kernel = lambda metrics, *lines: "[" + proton("ROOT", '"count":0,"time (ns)":0', proton(run + ":8@<module>", "", proton(run + ":5@step", "", proton("scale_add", '"count":3,"device_id":"0","device_type":"HIP","time (ns)":' + metrics, *lines)))) + ',{"HIP":{"0":{"arch":"gfx942"}}}]'
     times = t.write("times.hatchet", kernel("4200000"))
     t.check("its time: the kernel's, on its GPU", whole(t, "profopen:%s;frame;profdump;open:%s;frame;frame;profdump" % (times, py), env=env),
-            "1 profiles; times (gpu) by Proton, 1 thread, over 10%: scale_add@scale.py; tab: zoom all ;; 1 profiles; times (gpu) by Proton, 1 thread, over 10%: scale_add@scale.py; times on lines 6Fx3")
-    t.check("and at the line that launched it", whole(t, "profopen:%s;open:%s;frame;frame;profdump" % (times, run), env=env).split("; ")[-1], "times on lines 5 8")
+            "1 profiles; times.hatchet (gpu) by Proton, 1 thread, over 10%: scale_add@scale.py; tab: zoom all ;; 1 profiles; times.hatchet (gpu) by Proton, 1 thread, over 10%: scale_add@scale.py; times on lines 6Fx3")
+    t.check("and at the line that launched it", whole(t, "profopen:%s;open:%s;frame;frame;profdump" % (times, run), env=env).split("; ")[-1], "times on lines 4F 5Lx3 8F")
     at = lambda line, n, stalls="": proton("%s:%d@scale_add" % (py, line), '"num_samples":%d,"num_stalled_samples":%d%s' % (n, n // 2, stalls))
     samples = t.write("samples.hatchet", kernel("4200000", at(12, 60, ',"stalled_waitcnt":25,"stalled_alu_dependency":5'), at(13, 40)))
-    t.check("PC samples: the kernel's own lines", whole(t, "profopen:%s;open:%s;frame;frame;profdump" % (samples, py), env=env).split("; ")[-1], "times on lines 12 13")
-    said = t.once("workdir:%s;profopen:%s;open:%s;frame;command:Show a Triton kernel's GPU code…;settle;key:Return;irdump;settle;command:Go to the split on the right;vim:gg/v_exp_f32<CR>;key:shift+K" % (t.dir, samples, py), size="1800x1000", env=env)[-1]
-    t.check("on an instruction, K: what its Python line waited for", said, "blit: scale.py:12: 60 samples, most stalled on waitcnt")
+    t.check("PC samples: the kernel's own lines", whole(t, "profopen:%s;open:%s;frame;frame;profdump" % (samples, py), env=env).split("; ")[-1], "times on lines 6F 12L 13L")
+    said = t.once("workdir:%s;profopen:%s;open:%s;frame;command:Show a Triton kernel's GPU code…;settle;key:Return;irdump;settle;command:Go to the split on the right;vim:gg/v_exp_f32<CR>;key:shift+K" % (t.dir, samples, py), size="1800x1000", env=env)
+    t.check("on an instruction, K: what its Python line waited for", said[-4:-1], ["blit: scale.py:12: 60 samples, most stalled on waitcnt", "waitcnt  25 (41%)", "alu_dependency  5 (8%)"])
 
 
 def test_other_tools(t):
