@@ -216,6 +216,7 @@ Quick lookup for the most common targets:
 | What a use of a name does (read, written, called), the next of a kind | src/editor/usekind.*; `LspFeature::use_go` in src/app/applsp.cpp |
 | A function's exits, lit | `Syntax::ask_exits` (src/syntax/syntax.cpp: the node types, as tables), src/app/appexits.cpp |
 | Git | src/editor/git.* (runs git, parses output), src/app/appgit.cpp, appgitmore.cpp, appcommands_git.cpp |
+| Staged changes put into the commits they belong to; two versions of a branch compared | src/editor/gitabsorb.* (each change followed back line by line, the commits written again through `git fast-import`: pure but for the git it is given, gitrun.hpp), src/app/appgitabsorb.cpp; src/editor/rangediff.*, src/app/apprangediff.cpp. Several git commands one after another, on git's thread: `GitAccess::git_steps` |
 | Whether blit's own configuration is committed and pushed | src/editor/configsync.* (in words), src/app/appconfigsync.cpp (looks, off the main thread) |
 | Presentation mode: the keys on show, messages held | src/app/appfocus.cpp (`keys_note`, `keys_private`, `message_hold`, `event_asked`), src/editor/keyshow.* (the line of keys) |
 | Pull requests, CI, issues | src/editor/forgeread.* (parsing), src/app/apppr.cpp, appci.cpp, appissues.cpp, appgitlab.cpp |

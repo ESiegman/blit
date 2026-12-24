@@ -24,7 +24,7 @@ answered. Where git is not installed on the folder's machine, the Git tab says s
 ("git is not installed on lab") in place of "Not a git repository", and
 so does what needs a repository.
 
-On this page: [In the text](#in-the-text) · [The Git tab](#the-git-tab) · [A file's history](#a-files-history) · [Merging](#merging) · [Rebasing interactively](#rebasing-interactively) · [Fixups](#fixups) · [Where HEAD has been](#where-head-has-been) · [Patches](#patches) · [Git's difftool and mergetool](#gits-difftool-and-mergetool) · [Pull requests](#pull-requests) · [Issues](#issues) · [CI runs](#ci-runs) · [Workflows written here](#workflows-written-here) · [CI on the status bar](#ci-on-the-status-bar) · [GitLab](#gitlab) · [A link to the lines](#a-link-to-the-lines) · [Which kind of server](#which-kind-of-server) · [Compare the file by its syntax](#compare-the-file-by-its-syntax) · [Review in call order](#review-in-call-order) · [A working set per branch](#a-working-set-per-branch) · [Code colours in diffs and merges](#code-colours-in-diffs-and-merges) · [Git LFS](#git-lfs) · [Secrets before a commit](#secrets-before-a-commit)
+On this page: [In the text](#in-the-text) · [The Git tab](#the-git-tab) · [A file's history](#a-files-history) · [Merging](#merging) · [Rebasing interactively](#rebasing-interactively) · [Fixups](#fixups) · [Absorbing fixes](#absorbing-fixes) · [Comparing two versions of a branch](#comparing-two-versions-of-a-branch) · [Where HEAD has been](#where-head-has-been) · [Patches](#patches) · [Git's difftool and mergetool](#gits-difftool-and-mergetool) · [Pull requests](#pull-requests) · [Issues](#issues) · [CI runs](#ci-runs) · [Workflows written here](#workflows-written-here) · [CI on the status bar](#ci-on-the-status-bar) · [GitLab](#gitlab) · [A link to the lines](#a-link-to-the-lines) · [Which kind of server](#which-kind-of-server) · [Compare the file by its syntax](#compare-the-file-by-its-syntax) · [Review in call order](#review-in-call-order) · [A working set per branch](#a-working-set-per-branch) · [Code colours in diffs and merges](#code-colours-in-diffs-and-merges) · [Git LFS](#git-lfs) · [Secrets before a commit](#secrets-before-a-commit)
 
 ## In the text
 
@@ -340,6 +340,52 @@ files (a merge tab settles a conflict here too) and stage them, then
 **Continue rebase** (or **Continue cherry-pick**), or give it up with
 **Abort rebase** (**Abort cherry-pick**).
 
+## Absorbing fixes
+
+"Git: Absorb staged fixes into their commits…" (`\ g +`) finds the
+commit each staged change belongs to, so that a review's fixes can be
+staged together and go where they should have been from the start. The
+**Absorb** tab shows them before anything is changed: a commit after
+another, each with the changes that go into it, then what stays staged and
+why. In it, `x` leaves the change at the cursor out (or takes it in again),
+Enter goes to the change in its file, or shows the commit, and `a` absorbs
+them.
+
+A change belongs to the commit that wrote the lines it changes; one that
+only adds lines, to the commit whose line it is beside, or that took lines
+out there. It is unclear, and stays staged, when those lines are of several
+commits, or older than the branch. A new, deleted or binary file, or a
+change of mode, stays staged too.
+
+Only the branch's own commits are changed: those since the last merge that
+are on no server's branch but the branch's own copy, nor on `main` or
+`master` here (the last 200 at most). Where some are pushed already the
+tab says so, and `a` asks first, as pushing them again needs a force push.
+
+The commits are written again with their fixes in them: their authors,
+dates and messages are kept, and they are signed if `commit.gpgsign` is
+set. The files and what else is staged are not touched, so nothing can
+conflict and no hooks run. "Git: Undo the last git action" (`\ g U`) puts the
+branch back, with the changes staged again.
+
+## Comparing two versions of a branch
+
+"Git: Compare two versions of the branch, commit by commit…" (`\ g =`)
+shows what a rebase, an amend or absorbed fixes did to a branch. It lists
+the versions to compare the branch checked out with: the branch it follows
+(what was pushed), where the branch was before (its reflog), and the other
+branches. Any two can be typed instead, as `OLD..NEW`; one alone is
+compared with the branch checked out.
+
+The **Versions** tab pairs the commits of the two, as `git range-diff`
+does: `=` the same, `!` changed, `-` gone, `+` new, each with its place and
+its hash in both. Under a changed one is how its patch differs: the first
+sign is what changed between the versions, the second the commit's own.
+Enter opens or closes that, or shows a commit that has none; `s` shows the
+commit. Each version is compared from where it left the branch both were
+made from (the server's default branch, or `main`), so the commits a rebase
+brought along are not listed. Merges are left out.
+
 ## Where HEAD has been
 
 "Git: Where HEAD has been (reflog)…" (`\ g L`)
@@ -352,8 +398,8 @@ which commits leave it and which come back, and asks. "Git: Undo the last
 git action" (`\ g U`) undoes what the reflog's latest entry did, asking
 first, as above: a commit or an amend (`reset --soft HEAD@{1}`, its changes
 left staged), a checkout (the branch before checked out again), a rebase
-(back to before it began), and a merge, pull, cherry-pick, revert, reset or
-`am` (back to before it). Anything else is said, and left.
+(back to before it began), changes absorbed (their commits as they were, the changes staged), and a
+merge, pull, cherry-pick, revert, reset or `am` (back to before it). Anything else is said, and left.
 
 ## Patches
 

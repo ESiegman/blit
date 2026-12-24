@@ -330,6 +330,8 @@ std::vector<Leaf> leader_tree() {
     cmd("gU", "undo last git action", "Git: Undo the last git action");
     cmd("gF", "fixup commit\xE2\x80\xA6", "Git: Fix up a commit with what is staged\xE2\x80\xA6");
     cmd("ga", "autosquash", "Git: Squash the fixups into their commits (autosquash)");
+    cmd("g+", "absorb staged into commits\xE2\x80\xA6", "Git: Absorb staged fixes into their commits\xE2\x80\xA6");
+    cmd("g=", "compare branch versions\xE2\x80\xA6", "Git: Compare two versions of the branch, commit by commit\xE2\x80\xA6");
     cmd("gO", "patches out\xE2\x80\xA6", "Git: Save commits as patches\xE2\x80\xA6");
     cmd("gI", "apply patch\xE2\x80\xA6", "Git: Apply a patch or a mailbox\xE2\x80\xA6");
     cmd("gd", "diff project", "Git: Show all the changes");

@@ -118,7 +118,9 @@ add_executable(blit
   appghactions.cpp
   appgit.cpp
   appgitlab.cpp
+  appgitabsorb.cpp
   appgitmore.cpp
+  apprangediff.cpp
   appgpu.cpp
   appgpukit.cpp
   apphdl.cpp

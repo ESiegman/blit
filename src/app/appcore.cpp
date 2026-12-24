@@ -33,7 +33,9 @@
 #include "appupdate.hpp"
 #include "appworkset.hpp"
 #include "appgit.hpp"
+#include "appgitabsorb.hpp"
 #include "appgitmore.hpp"
+#include "apprangediff.hpp"
 #include "apppr.hpp"
 #include "appnotebook.hpp"
 #include "appmatlab.hpp"
@@ -309,6 +311,9 @@ struct App::Lent final : AppCore {
     GitSummary git_summary() override { return app.git().summary(); }
     void git_ask(std::vector<std::string> args, const std::string& label, std::function<void(bool, std::string)> then) override {
         app.git().ask(std::move(args), label, std::move(then));
+    }
+    void git_steps(GitSteps steps, const std::string& label, bool changes, std::function<void(bool, std::string)> then) override {
+        app.git().steps(std::move(steps), label, changes, std::move(then));
     }
     std::string default_workdir() override { return app.default_workdir(); }
     std::vector<std::string> extra_folders() override { return app.panel_extras(); }
@@ -2341,6 +2346,8 @@ struct App::Features {
     PrFeature prs{core, core, core, core, core, core, core, core, core, core, core};
     GitFeature git{core, core, core, core, core, core, core, core, core, core, core, core, core, core, core};
     GitMoreFeature git_more{core, core, core, core, core};
+    GitAbsorbFeature git_absorb{core, core, core, core};
+    RangeDiffFeature range_diff{core, core, core, core};
     WorksetFeature workset{core, core, core, core, core};
     UpdateFeature updates{core, core, core, core, core, core, core};
     InstallFeature installs{core};
@@ -2557,6 +2564,8 @@ NotebookFeature& App::notebooks() { return features().notebooks; }
 PrFeature& App::prs() { return features().prs; }
 GitFeature& App::git() { return features().git; }
 GitMoreFeature& App::git_more() { return features().git_more; }
+GitAbsorbFeature& App::git_absorb() { return features().git_absorb; }
+RangeDiffFeature& App::range_diff() { return features().range_diff; }
 WorksetFeature& App::workset() { return features().workset; }
 UpdateFeature& App::updates() { return features().updates; }
 InstallFeature& App::installs() { return features().installs; }
