@@ -491,12 +491,23 @@ std::string note_target_whole(std::string_view target, std::string_view in, std:
     return path.starts_with('/') ? path : std::string(folder) + "/" + (dir.empty() ? "" : dir + "/") + path;
 }
 
-NoteLinkEdit note_link_aimed(std::string_view text, const NoteLink& l, std::string_view in, const NoteNames& names, u32 to) {
+NoteLinkEdit note_link_aimed(std::string_view text, const NoteLink& l, std::string_view in, const NoteNames& names, u32 to, std::string_view heading) {
+    if (!heading.empty() && heading != l.heading) {
+        NoteLink there = l;
+        there.heading = heading;
+        NoteLinkEdit e = note_link_aimed(text, there, in, names, to);
+        if (e.from != l.name_from) return e;  // (the whole link)
+        // (The heading it has is from the # on, as it is written.)
+        if (!l.heading.empty())
+            if (const size_t at = text.find(l.heading, l.name_to); at != kNone && at < l.to) e.to = static_cast<u32>(at + l.heading.size());
+        e.text += "#" + (l.wiki ? there.heading : encoded(heading, false));
+        return e;
+    }
     const std::string& want = names.notes()[to].path;
     const bool md = note_file(l.target);
     if (!l.wiki) {
         const std::string path = note_target_written(text, l, want, in, names.folder());
-        return {l.name_from, l.name_to, md ? path : std::string(no_md(path))};
+        return {l.name_from, l.name_to, md || l.target.empty() ? path : std::string(no_md(path))};
     }
     // (Written with its folder, it stays so.)
     std::string name = names.link_name(to);

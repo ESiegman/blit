@@ -176,6 +176,7 @@
 
 #include "doclib.hpp"
 #include "appcite.hpp"
+#include "appnoteplan.hpp"
 #include "appnotes.hpp"
 #include "appreqtrace.hpp"
 #include "apppicturelink.hpp"
@@ -2559,6 +2560,7 @@ void App::layout(int w, int h, FrameDesc& fd) {
     if (ui_ && ui_->ok()) machine().marks(fd, *ui_, theme_, *font_, scale_);  // (and a Machine tab's meters)
     if (ui_ && ui_->ok()) disk_use().marks(fd, *ui_, theme_, *font_, scale_);  // (and the disk use's treemap)
     if (ui_ && ui_->ok()) binary().marks(fd, *ui_, theme_, *font_, scale_);    // (the binary inspector's sections and treemap)
+    if (ui_ && ui_->ok()) note_plan().marks(fd, *ui_, theme_, *font_, scale_);  // (the notes' tasks on their time grid)
     if (ui_ && ui_->ok()) audio().marks(fd, *ui_, theme_, *font_, scale_);     // (a sound's waveform and spectrogram)
     glyph_marks(fd);    // (and the block-character bars in blit's own reports)
     if (first) workbench_layout();  // (the live tabs on show: containers, machines)
@@ -3224,6 +3226,7 @@ void App::handle_event(const SDL_Event& e) {
             if (markdown().mouse_down(e.button)) break;    // a Markdown preview
             if (disk_use().mouse_down(e.button)) break;  // the disk use's treemap
             if (binary().mouse_down(e.button)) break;    // the binary inspector's sections and treemap
+            if (note_plan().mouse_down(e.button)) break;  // the notes' time grid
             if (audio().mouse_down(e.button)) break;     // a sound's waveform and spectrogram
             if (images().mouse_down(e.button)) break;  // an image file's tab
             if (pdfs().mouse_down(e.button)) break;    // a PDF's
@@ -3249,6 +3252,7 @@ void App::handle_event(const SDL_Event& e) {
             panel_mouse_up();
             tabs_mouse_up();
             term_mouse_up();
+            note_plan().mouse_up();
             images().mouse_up();
             pdfs().mouse_up();
             wave_mouse_up();
@@ -3271,6 +3275,7 @@ void App::handle_event(const SDL_Event& e) {
             if (leader().mouse_motion(e.motion)) break;
             if (!find_open_ && colours().mouse_motion(e.motion.x, e.motion.y)) break;
             if (find_open_ && find_mouse_motion(e.motion)) break;
+            if (note_plan().mouse_motion(e.motion)) break;  // a task dragged on the time grid
             if (term_mouse_motion(e.motion)) break;  // choosing text in a terminal
             if (images().mouse_motion(e.motion) || pdfs().mouse_motion(e.motion)) break;  // a picture or a PDF's pages being dragged
             if (wave_mouse_motion(e.motion)) break;  // the waves' cursor, or a stretch of their ruler
@@ -3800,6 +3805,7 @@ void App::on_key(const SDL_KeyboardEvent& k) {
         if (itrace().key(k)) return;         // an instruction trace (appitrace.cpp)
         if (board_tools().table_key(k)) return;    // a board's option bytes or eFuses (appactions.cpp)
         if (binary().key(k)) return;         // the binary inspector's (appbinary.cpp)
+        if (note_plan().key(k)) return;      // the notes' time grid's (appnoteplan.cpp)
         if (audio().key(k)) return;          // a sound's (appaudio.cpp)
     }
     if (script_keys_ && script_key(k)) return;  // a mapping of a script's has it (applua.cpp)
@@ -4046,6 +4052,7 @@ void App::on_wheel(const SDL_MouseWheelEvent& w) {
     if (pdfs().wheel(w)) return;    // or a PDF's
     if (tables().wheel(w)) return;  // or a table's
     if (captures().wheel(w)) return;  // or a packet capture's
+    if (note_plan().wheel(w)) return;  // or the notes' time grid
     if (audio().wheel(w)) return;   // or a sound's
     if (wave_wheel(w)) return;   // or a dump's waves'
     if (tool_wheel(w)) return;   // or a side panel tab shown as a tab

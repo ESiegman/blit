@@ -226,6 +226,8 @@
 #include "appnoteresults.hpp"
 #include "appnoteshere.hpp"
 #include "appreqtrace.hpp"
+#include "appnotemove.hpp"
+#include "appnoteplan.hpp"
 #include "apppicturelink.hpp"
 #include "appnotecards.hpp"
 #include "appnotes.hpp"
@@ -2342,6 +2344,8 @@ struct App::Features {
     NotesHereFeature notes_here{notes, core, core, core, core, core, core, core};
     ReqTraceFeature requirements{notes, core, core, core, core, core, core};
     NoteHealthFeature note_health{notes, core, core, core, core, core, core, core};
+    NoteMoveFeature note_moves{notes, core, core, core, core, core};
+    NotePlanFeature note_plan{notes, note_moves, core, core, core, core, core};
     HexDiffFeature hexdiffs{core, core, core, core, core};
     ForwardFeature forwards{core, core, core, core};
     KeptTermsFeature kept_terms{core, core, core, core, core, core};
@@ -2594,6 +2598,8 @@ NoteResultsFeature& App::note_results() { return features().note_results; }
 CodeNotesFeature& App::code_notes() { return features().code_notes; }
 NotesHereFeature& App::notes_here() { return features().notes_here; }
 ReqTraceFeature& App::requirements() { return features().requirements; }
+NoteMoveFeature& App::note_moves() { return features().note_moves; }
+NotePlanFeature& App::note_plan() { return features().note_plan; }
 HexDiffFeature& App::hexdiffs() { return features().hexdiffs; }
 ForwardFeature& App::forwards() { return features().forwards; }
 KeptTermsFeature& App::kept_terms() { return features().kept_terms; }

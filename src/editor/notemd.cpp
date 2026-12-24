@@ -463,6 +463,10 @@ private:
             if (t->effort || !note_effort(says)) return 0;
             t->effort = note_effort(says);
             kind = NoteTaskWord::kEffort;
+        } else if (name == "at") {
+            if (!t->at.empty() || !note_at(says)) return 0;
+            t->at = says;
+            kind = NoteTaskWord::kAt;
         } else {
             return 0;
         }
@@ -1065,6 +1069,32 @@ bool NoteLink::outside() const {
     size_t n = 0;
     while (n < target.size() && (alpha(target[n]) || (n > 0 && (digit(target[n]) || target[n] == '+' || target[n] == '.' || target[n] == '-')))) ++n;
     return !wiki && ((n >= 2 && n < target.size() && target[n] == ':') || target.starts_with("//"));
+}
+
+std::optional<NoteAt> note_at(std::string_view says) {
+    NoteAt out;
+    if (says.size() >= 10 && note_date(says.substr(0, 10))) {
+        out.day = says.substr(0, 10);
+        says.remove_prefix(10);
+        if (says.empty()) return out;
+        if (says[0] != 'T') return std::nullopt;
+        says.remove_prefix(1);
+    }
+    const size_t colon = says.find(':');
+    if (colon == kNone || colon < 1 || colon > 2 || says.size() != colon + 3) return std::nullopt;
+    const std::string_view hours = says.substr(0, colon), minutes = says.substr(colon + 1);
+    if (!std::ranges::all_of(hours, digit) || !std::ranges::all_of(minutes, digit)) return std::nullopt;
+    const i32 h = colon == 2 ? (hours[0] - '0') * 10 + hours[1] - '0' : hours[0] - '0', m = (minutes[0] - '0') * 10 + minutes[1] - '0';
+    if (h > 23 || m > 59) return std::nullopt;
+    out.minute = h * 60 + m;
+    return out;
+}
+
+std::string note_at_text(const NoteAt& at) {
+    std::string out = at.day;
+    if (at.minute < 0) return out;
+    const auto two = [](i32 n) { return std::string(1, static_cast<char>('0' + n / 10 % 10)) + static_cast<char>('0' + n % 10); };
+    return out + (out.empty() ? "" : "T") + two(at.minute / 60) + ":" + two(at.minute % 60);
 }
 
 Note note_read(std::string_view text) {

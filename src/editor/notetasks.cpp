@@ -183,7 +183,12 @@ std::string moved_on(std::string_view text, const NoteTask& t, const NoteNext& n
         if (w.kind == NoteTaskWord::kDue) put = "due:" + next.day, due = true;
         else if (w.kind == NoteTaskWord::kLast) put = "done:" + std::string(today), last = true;
         else if (w.kind == NoteTaskWord::kStreak) put = "streak:" + std::to_string(streak);
-        else if (w.kind == NoteTaskWord::kRepeat && next.on) put = t.repeat + "@" + std::to_string(next.on);
+        else if (w.kind == NoteTaskWord::kAt) {  // (as long before the day it is due as it was)
+            NoteAt at = note_at(t.at).value_or(NoteAt{});
+            if (at.day.empty()) continue;
+            at.day = t.due.empty() ? next.day : note_day_plus(at.day, note_days_between(t.due, next.day));
+            put = "at:" + note_at_text(at);
+        } else if (w.kind == NoteTaskWord::kRepeat && next.on) put = t.repeat + "@" + std::to_string(next.on);
         else continue;
         out.replace(w.from - t.mark, w.to - w.from, put);
     }
@@ -200,7 +205,8 @@ std::optional<NoteTick> note_task_tick(std::string_view text, const NoteTask& wa
     if (!t) return std::nullopt;
     NoteTick out{t->mark, t->mark + 1, was.done ? " " : "x", std::string(text.substr(t->mark, 1)), t->line, {}, -1};
     const std::optional<NoteRepeat> rule = was.done ? std::nullopt : note_repeat(t->repeat);
-    const NoteNext next = rule ? note_repeat_next(*rule, t->due, today) : NoteNext();
+    // (With no day it is due, from the one it was to be done.)
+    const NoteNext next = rule ? note_repeat_next(*rule, t->due.empty() ? note_at(t->at).value_or(NoteAt{}).day : t->due, today) : NoteNext();
     if (next.day.empty()) return out;
     constexpr i32 kMost = 999999;  // (six digits: what is read)
     if (t->streak >= 0) out.streak = std::min(static_cast<i32>(note_streak(*t, today)) + 1, kMost);
@@ -209,6 +215,12 @@ std::optional<NoteTick> note_task_tick(std::string_view text, const NoteTask& wa
     out.put = moved_on(text, *t, next, today, out.streak);
     out.again = next.day;
     return out;
+}
+
+std::optional<NoteTask> note_task_find(std::string_view text, const NoteTask& was) {
+    const Note note = note_read(text);
+    const NoteTask* const t = same_task(note, was);
+    return t ? std::optional(*t) : std::nullopt;
 }
 
 std::optional<NoteTask> note_task_on(std::string_view text, u32 line) {
