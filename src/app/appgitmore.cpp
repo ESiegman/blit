@@ -121,7 +121,8 @@ void GitMoreFeature::reset_to(const std::string& target, const std::string& mode
 // changed staged (reset --soft); a rebase, and a pull that rebased
 // (pull.rebase), to where the branch was before it began; a merge, a pull,
 // a cherry-pick, a revert, a reset, to the commit before (reset --keep); a
-// change of branch, back to the branch it left. Undoing again undoes the
+// change of branch, back to the branch it left; changes absorbed, to the
+// commits before, the changes staged (reset --soft). Undoing again undoes the
 // undo (it is a reset too). Where what it would go back to is the commit
 // checked out already, it says there is nothing to undo, rather than ask.
 void GitMoreFeature::undo() {
@@ -167,6 +168,13 @@ void GitMoreFeature::undo() {
             }
             return status_.notify(verb.starts_with("pull") ? "Cannot find where the pull's rebase began in the reflog" : "Cannot find where the rebase began in the reflog", 1);
         }
+        // Changes absorbed into their commits (gitabsorb.cpp) moved the branch
+        // and neither the index nor the files: so does this, and they are
+        // staged again. (Undone, and that undone: the same.)
+        if (verb == "absorb") return back_to(log[1].full, "--soft", "what was absorbed (" + what.substr(8) + ")");
+        if (verb == "reset" && log.size() > 2 && log[1].what.starts_with("absorb: ") && log[0].full == log[2].full &&
+            std::ranges::any_of(repo_.git_status_known()->entries, [](const GitEntry& e) { return e.staged(); }))
+            return back_to(log[1].full, "--soft", what);
         if (verb == "commit" || verb == "commit (amend)") return back_to(log[1].full, "--soft", verb == "commit" ? "the commit " + what.substr(8) : "the amend " + what.substr(16));
         if (verb == "commit (merge)" || verb.starts_with("merge") || verb.starts_with("pull") || verb.starts_with("cherry-pick") || verb.starts_with("revert") ||
             verb.starts_with("reset") || verb.starts_with("am") || verb == "commit (cherry-pick)")

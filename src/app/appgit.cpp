@@ -590,6 +590,12 @@ void GitFeature::ask(std::vector<std::string> args, const std::string& label, st
     git_.text(id, std::move(args), label);
 }
 
+void GitFeature::steps(GitSteps fn, const std::string& label, bool changes, std::function<void(bool ok, std::string text)> then) {
+    const u64 id = (1ull << 62) + ++asked_;
+    asks_[id] = std::move(then);
+    git_.steps(id, std::move(fn), label, changes);
+}
+
 void GitFeature::switch_mark() {
     ui_->m().switching_ns = now_ns();
 }

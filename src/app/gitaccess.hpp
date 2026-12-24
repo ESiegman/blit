@@ -14,6 +14,7 @@
 #include <vector>
 
 #include "common.hpp"
+#include "gitrun.hpp"
 
 namespace blit {
 
@@ -41,6 +42,11 @@ public:
     // output (`label`: what the user is told it is doing), for code.
     virtual GitSummary git_summary() = 0;
     virtual void git_ask(std::vector<std::string> args, const std::string& label, std::function<void(bool ok, std::string text)> then) = 0;
+
+    // Several git commands one after another for a feature (`steps`, on git's
+    // thread: it touches nothing of the window's), then what it said;
+    // `changes`: they change the repository, whose status is read again.
+    virtual void git_steps(GitSteps steps, const std::string& label, bool changes, std::function<void(bool ok, std::string text)> then) = 0;
 
     // The URL of the repository's origin ("": none); the Git tab's state
     // read again (where git is on).
