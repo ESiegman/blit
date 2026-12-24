@@ -57,6 +57,7 @@
 #include "appirgraph.hpp"
 #include "apppasses.hpp"
 #include "appsigsync.hpp"
+#include "appspeed.hpp"
 #include "appsql.hpp"
 #include "apphistory.hpp"
 #include "appprofile.hpp"
@@ -2879,6 +2880,8 @@ void App::run_script(const char* script) {
             if (!builds().build_run_named(arg, true)) std::fprintf(stderr, "buildrun: no \"%s\"\n", arg.c_str());
         } else if (verb == "coverageread") {  // coverageread:PATH, "Load coverage from a file…" with that file chosen (then settle)
             cpp_depth().coverage_open(arg);
+        } else if (verb == "speed") {  // speed, the loops' and the shared cache lines' marks in the file in front, once its compiler is done
+            std::fprintf(stderr, "%s\n", speed().dump().c_str());
         } else if (verb == "remarksread") {  // remarksread:PATH, "Read the optimisation remarks…" with that file or folder chosen (buildwait, then settle)
             cpp_depth().remarks_open(arg);
         } else if (verb == "problemsread") {  // problemsread:PATH, "Read the problems from this file" with that file chosen (buildwait waits for it)

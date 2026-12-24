@@ -503,6 +503,82 @@ bottlenecks, and a timeline of the first iterations. llvm-mca is looked
 for on the PATH, with its version after its name too (`llvm-mca-21`).
 An ESP32's Xtensa is not one llvm-mca models, and is said so.
 
+### Loops left slow
+
+"Explain the file's loops (on or off)" (`\` C j) compiles the file in front
+with its own command, asks its compiler, GCC or Clang, what became of each
+loop, and says so after the loop's line:
+
+- `8 at a time, then 4, the last one alone`: vectorized, with a tail. Of
+  what the vectors leave over, some goes in a second, narrower loop, and
+  the rest a step at a time. Where the compiler knows how many steps the
+  loop has, it is how many are left; else the most there can be (`up to 3
+  left one by one`).
+- `2 unaligned accesses`: vector loads and stores of memory not known to
+  begin where a vector does.
+- `not vectorized: control flow in loop`: one step at a time, and the
+  compiler's reason. Of loops one inside another, only the innermost is
+  said to be so, unless the compiler vectorized another.
+- `one by one if its arrays overlap`: it has a second copy that is not
+  vectorized, for when they do.
+
+A loop with a tail or an unaligned access has a half circle (`◐`) in the
+gutter and one that is not vectorized an empty one (`○`); a loop that is
+vectorized whole is only said, in grey. A loop compiled in several places
+(a template's, one inlined) is marked by the worst of them. Where the
+vectors' length is the machine's own (Arm's SVE, RISC-V's V), it is `4 or
+more at a time`.
+
+A build that does not optimise (`-O0`, `-Og`, `-O1`) vectorizes nothing, so
+its file is compiled with `-O3`, and the message says so. The file is read
+as it is saved, and again each time it is; what is past an edit has no
+marks until then. "Read the optimisation remarks…" (`\` C p) marks the loops
+of a whole build at once, from the files `-fsave-optimization-record`
+writes: Clang's `.opt.yaml` (without what is left over, which they do not
+say) and GCC's `.opt-record.json.gz`. A source changed since that build is
+not marked. A new compiler's reports are a row of
+[loopreport.cpp](../src/editor/loopreport.cpp)'s table.
+
+### Fields threads share a cache line on
+
+Two threads that write two fields on one cache line take the line from
+each other at every write, though neither uses the other's field (false
+sharing). "Mark the fields threads share a cache line on (on or off)"
+(`\` C K) marks them in the struct with `⇄`: `shares a 64-byte line with
+tail, which push() writes`. It marks, too, an array each thread has an
+element of (`its elements share 64-byte lines`), and a struct kept in one
+(`the next Slot in its array is on the same 64-byte line`).
+
+Where the fields lie is the file's own compiler's word, any that writes
+DWARF debug information. Two fields count as sharing a line if they can,
+wherever a struct with that alignment may begin. Who uses them is read from
+the project's C and C++ files (up to 4,000 of them, else those of the
+file's folder), with no compiler:
+
+- threads are those started by `std::thread`, `std::jthread`,
+  `std::async`, `pthread_create`, C11's `thrd_create`, Windows', SDL's and
+  GLib's calls, Linux's `kthread_run`, FreeRTOS', Zephyr's, ThreadX's and
+  CMSIS-RTOS' tasks, OpenMP's `parallel` and TBB's `parallel_for`; each
+  runs the function it is given and what that calls;
+- what starts threads counts while they run (until they are joined), and so
+  does each function nothing seen here calls;
+- only what is done over and over counts: in a loop, or by what a loop
+  calls. A function that nothing seen here calls is taken to be called often
+  where it uses an atomic or a `volatile`;
+- in code that starts no thread itself, only atomics and `volatile`s count,
+  by the functions that write them (`if they run in different threads`);
+- left alone are constructors and set-up (`init`, `create`, `close`), fields
+  used under one lock, a flag that is only ever set to one value, two fields
+  that the same threads write, and a plain field (not an array) that one
+  thread writes and another uses, as something else then keeps them apart.
+
+It is a reading of the code, not a measurement: a function called through a
+pointer is not followed, nor a field of something whose type is not written
+out (`auto x = get();`). `blit.opt.perf.cache_line` is the line's size, 64
+or 128 for most; left at 0 it is this machine's for a file compiled for it,
+and 64 for another's. The struct's hover divides its bytes at the same
+size.
+
 ## C++20 modules
 
 Module units (`.cppm`, `.ixx`, `.mpp`, `.cxxm`, `.ccm`) are C++ to the

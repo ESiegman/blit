@@ -410,6 +410,7 @@ const Plain kPlain[] = {
     {"bench.seconds", &Config::bench_seconds, 0, 3600},
     {"build.region_warn", &Config::region_warn, 0, 100},
     {"notify.job_seconds", &Config::notify_job_seconds, 0, 86400},
+    {"perf.cache_line", &Config::perf_cache_line, 0, 4096},
     {"diag.slow_ms", &Config::slow_ms, 1, 60000},
     {"font.family", &Config::font_family},
     {"font.style", &Config::font_style},

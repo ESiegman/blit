@@ -182,12 +182,13 @@ compiler is Clang, else GCC's (`-fanalyzer`), in the output terminal: its
 warnings are problems, each step of the path it found a note under its
 warning.
 
-"Read the optimisation remarks…" reads a Clang `-fsave-optimization-record`
-file (`.opt.yaml`), or every one in a build folder (a HIP program's
-device's among them, by its GPU): what the optimiser did not do (an
+"Read the optimisation remarks…" reads a `-fsave-optimization-record` file,
+Clang's (`.opt.yaml`) or GCC's (`.opt-record.json.gz`), or every one in a
+build folder (a HIP program's device's among them, by its GPU): what the optimiser did not do (an
 inlining it missed, a loop it did not vectorise) as warnings at their
 places, its pass as their code; and every remark, done or not, as a table
-by pass.
+by pass. Its loops are marked at their lines, too
+([Loops left slow](c-cpp.md#loops-left-slow)).
 
 ```lua
 -- In init.lua: a system of your own (files that say it is there, its tasks).

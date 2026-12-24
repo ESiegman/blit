@@ -4,6 +4,7 @@
 // from a file (lcov, gcov's JSON or text, coverage.py's JSON).
 #include <algorithm>
 #include <ctime>
+#include <map>
 #include <memory>
 #include <mutex>
 #include <thread>
@@ -11,6 +12,7 @@
 #include <sys/stat.h>
 
 #include "appcpp.hpp"
+#include "appspeed.hpp"
 #include "apptest.hpp"
 #include "coredumps.hpp"
 #include "debugger.hpp"
@@ -18,6 +20,8 @@
 #include "scripthooks.hpp"
 #include "build.hpp"
 #include "fsio.hpp"
+#include "gunzip.hpp"
+#include "loopreport.hpp"
 #include "profile.hpp"
 #include "profread.hpp"
 #include "remarks.hpp"
@@ -31,15 +35,16 @@ namespace blit {
 // ---------------------------------------------------------------- optimisation remarks
 
 // "Read the optimisation remarks…": the file in front, if it is one; else a
-// folder chosen (the build folder to begin with), every .opt.yaml in it.
+// folder chosen (the build folder to begin with), every one in it.
 void CppDepthFeature::remarks_pick() {
-    if (const Doc* d = docs_.front_doc(); d && d->ed.path.ends_with(".opt.yaml")) return remarks_open(d->ed.path);
+    if (const Doc* d = docs_.front_doc(); d && remarks_file(d->ed.path)) return remarks_open(d->ed.path);
     status_.ask_folder("Optimisation remarks in", workspace_.build_root().empty() ? std::string() : workspace_.build_root() + "/", [this](const std::string& path) {
         if (!path.empty()) remarks_open(path);
     });
 }
 
-// The remarks in a file, or in every .opt.yaml under a folder: what was
+// The remarks in a file, or in every one under a folder (Clang's .opt.yaml,
+// GCC's .opt-record.json.gz): what each loop became, at its line; what was
 // not done, as problems (Builds::build_read); and every remark, as a table
 // of them by pass (a TSV in blit's cache, whose Place column Enter goes to).
 void CppDepthFeature::remarks_open(const std::string& given) {
@@ -48,28 +53,44 @@ void CppDepthFeature::remarks_open(const std::string& given) {
     while (path.size() > 1 && path.back() == '/') path.pop_back();
     build_.build_read(path);
     tasks_.job([this, path](std::stop_token stop) -> std::function<void()> {
-        const std::vector<std::string> files = fs_kind(path) == 2 ? files_under(path, {".opt.yaml"}, 8, 5000) : std::vector<std::string>{path};
+        const std::vector<std::string> files = fs_kind(path) == 2 ? files_under(path, kRemarksEndings, 8, 5000) : std::vector<std::string>{path};
         std::vector<std::pair<std::string, Remark>> all;
+        std::map<std::string, std::vector<SourceLoop>> loops;  // (by their file)
+        i64 oldest = 0;
         for (const std::string& f : files) {
             if (stop.stop_requested()) return {};
-            std::string text, why;
-            if (!fs_read_whole(f, &text, &why, 512ull << 20, stop) || !looks_like_remarks(text)) continue;
+            std::string text, why, plain;
+            if (!fs_read_whole(f, &text, &why, 512ull << 20, stop)) continue;
+            if (is_gzip(text) && gunzip(text, &plain, 1ull << 30, &why)) text = std::move(plain);
+            if (!looks_like_remarks(text)) continue;
             const std::string target = remarks_target(f), dir = parent_of(f);
-            for (Remark& r : parse_remarks(text, 200000 - std::min<size_t>(all.size(), 200000))) {
+            std::vector<Remark> each = parse_remarks(text, ~size_t{0}, true);
+            std::map<std::string, std::string> places;
+            for (Remark& r : each) {
                 // (A relative place from the folder of its file, or one above it, where it is.)
-                if (!r.file.empty() && r.file[0] != '/') {
-                    std::string at = dir;
-                    for (int up = 0; up < 4; ++up) {
-                        if (fs_kind(at + "/" + r.file) == 1) {
-                            r.file = at + "/" + r.file;
-                            break;
-                        }
-                        if (at == "/" || at.empty()) break;
-                        at = parent_of(at);
+                if (r.file.empty() || r.file[0] == '/') continue;
+                const auto [it, fresh] = places.try_emplace(r.file, r.file);
+                std::string at = dir;
+                for (int up = 0; fresh && up < 4 && !at.empty(); ++up) {
+                    if (fs_kind(at + "/" + r.file) == 1) {
+                        it->second = at + "/" + r.file;
+                        break;
                     }
+                    if (at == "/") break;
+                    at = parent_of(at);
                 }
-                all.emplace_back(target, std::move(r));
+                r.file = it->second;
             }
+            for (SourceLoop& l : remark_loops(each))
+                if (l.file.starts_with('/')) loops[l.file].push_back(std::move(l));
+            const i64 made = SpeedFeature::file_stamp(f);
+            oldest = oldest ? std::min(oldest, made) : made;
+            for (Remark& r : each)
+                if (!r.step && all.size() < 200000) all.emplace_back(target, std::move(r));
+        }
+        for (auto& [file, list] : loops) {
+            std::string text;
+            if (fs_read(file, &text, u64{64} << 20)) drop_outer_loops(text, &list);
         }
         if (all.empty()) return [this, path] { status_.notify("No optimisation remarks in " + path + " (-fsave-optimization-record writes them)", 1); };
         const std::string base = path.substr(path.find_last_of('/') + 1);
@@ -77,7 +98,8 @@ void CppDepthFeature::remarks_open(const std::string& given) {
         std::string err;
         if (!fs_mkdirs(parent_of(tsv), &err) || !fs_write(tsv, remarks_table(all), &err)) return [this, err] { status_.notify("Cannot write the remarks' table: " + err, 1); };
         auto kept = std::make_shared<const std::vector<std::pair<std::string, Remark>>>(std::move(all));
-        return [this, tsv, kept] {
+        return [this, tsv, kept, loops = std::move(loops), oldest]() mutable {
+            speed_.take_loops(std::move(loops), oldest);
             perf_.remarks_kept(kept);  // (the Inspector's: what the optimiser did with the symbol)
             views_.open_table_file(tsv);
         };

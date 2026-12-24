@@ -346,6 +346,14 @@ if(BLIT_DEV)
   add_executable(blit_debuginfo_test tests/debuginfo_test.cpp ${BLIT_BINARY_SOURCES})
   target_link_libraries(blit_debuginfo_test PRIVATE blit_core blit_view)
   add_test(NAME debuginfo COMMAND blit_debuginfo_test ${CMAKE_CURRENT_SOURCE_DIR}/tests/debuginfo)
+  # What GCC and Clang make of each loop, from their reports (tests/loopreport_test.cpp).
+  add_executable(blit_loopreport_test tests/loopreport_test.cpp src/editor/loopreport.cpp src/editor/ir.cpp src/editor/ircompilers.cpp src/editor/irgimple.cpp src/editor/irgraph.cpp src/editor/irllvm.cpp src/editor/irmlir.cpp src/editor/irrtl.cpp)
+  target_link_libraries(blit_loopreport_test PRIVATE blit_core blit_view blit_syntax)
+  add_test(NAME loopreport COMMAND blit_loopreport_test ${CMAKE_CURRENT_SOURCE_DIR}/tests/speed)
+  # Fields that threads share a cache line on, from debug information and the code (tests/cacheshare_test.cpp).
+  add_executable(blit_cacheshare_test tests/cacheshare_test.cpp src/editor/cacheshare.cpp src/editor/signatures.cpp src/editor/signatureedit.cpp src/editor/refactorplan.cpp ${BLIT_BINARY_SOURCES})
+  target_link_libraries(blit_cacheshare_test PRIVATE blit_core blit_view blit_lsp)
+  add_test(NAME cacheshare COMMAND blit_cacheshare_test ${CMAKE_CURRENT_SOURCE_DIR}/tests/speed)
   # Two builds' ABI compared: two checkers' reports and dumps read (tests/binabi_test.cpp).
   add_executable(blit_binabi_test tests/binabi_test.cpp ${BLIT_BINARY_SOURCES})
   target_link_libraries(blit_binabi_test PRIVATE blit_core blit_view)
@@ -1267,6 +1275,8 @@ if(BLIT_DEV)
     # A change to many files looked over before it is made, and the #includes that follow a file moved.
     blit_drive_test(refactor)
     blit_drive_test(sigsync)
+    # Loops not vectorized whole and fields that threads share a cache line on, marked, by stand-ins for GCC and Clang.
+    blit_drive_test(speed)
     # SQL files: the same join on SQLite, through a stand-in for psql and on a real PostgreSQL, a wrong column marked before it runs, writes asked about, completion.
     blit_drive_test(sql)
     # The settings screen, written into init.lua.

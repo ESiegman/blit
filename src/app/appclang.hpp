@@ -36,6 +36,7 @@ public:
         bool header = false;
     };
     bool cpp_command(const std::string& file, CppCommand* out, std::string* why, bool as_header);
+    std::vector<std::string> define_flags();  // the define set chosen (.blit/defines.json)
     void compile_this_file();
     void compile_command_show();
     void includers_show();
@@ -57,7 +58,6 @@ public:
 private:
     struct ClangUi;
     ClangUi& ui();
-    std::vector<std::string> define_flags();  // the define set chosen (.blit/defines.json)
     void include_index_then(std::function<void()> then);
     void header_context_tell(const std::string& header);
     BufferAccess& docs_;
