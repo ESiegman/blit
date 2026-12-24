@@ -67,6 +67,8 @@ target_sources(blit PRIVATE
   ble.cpp
   blockdesign.cpp
   boarddebug.cpp
+  boardrun.cpp
+  boardsim.cpp
   boards.cpp
   build.cpp
   builds.cpp
@@ -513,14 +515,20 @@ target_sources(blit PRIVATE
   shellint.cpp
   signatureedit.cpp
   signatures.cpp
+  simboard.cpp
   simbuild.cpp
   simdap.cpp
   simdrive.cpp
+  simlink.cpp
+  simmodels.cpp
   simprobe.cpp
   simprobevhdl.cpp
   simprof.cpp
   simcheckpoint.cpp
+  simqemu.cpp
+  simrenode.cpp
   simrun.cpp
+  simscript.cpp
   simstop.cpp
   slowbuild.cpp
   slurm.cpp

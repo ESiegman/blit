@@ -249,7 +249,9 @@ the editor (blit), but App: the engines, models and views its features use, the 
 - `boardcmd.cpp, boardcmd.hpp`: The commands that do one thing to a board through the tool it is flashed with (its board object in .blit/run.json, build.hpp), as lines for sh
 - `boarddebug.cpp, boarddebug.hpp`: A board debugged through a preset
 - `boardfind.cpp, boardfind.hpp`: The board a project is for, as the files of its own tools say it, for a folder whose .blit/run.json says none (or not its chip)
+- `boardrun.cpp, boardrun.hpp`: A board script run (simscript.hpp).
 - `boards.cpp, boards.hpp`: The Boards view: the FPGA boards and cables openFPGALoader sees on a machine (--scan-usb, then --detect on each cable it can ask through, run headless throug...
+- `boardsim.cpp, boardsim.hpp`: A board script on a simulator (boardrun.hpp has the script's side)
 - `boardsketch.cpp, boardsketch.hpp`: A circuit board as it is drawn, on a sheet of its schematic or as its layout, one model for both
 - `bram.cpp, bram.hpp`: The program in an FPGA's block RAM replaced inside its finished bitstream, with no synthesis, place or route
 - `build.cpp, build.hpp`: What a folder builds with
@@ -624,14 +626,20 @@ the editor (blit), but App: the engines, models and views its features use, the 
 - `signalchain.cpp, signalchain.hpp`: A signal followed from where it is in the sources to where it ends on the board
 - `signatureedit.cpp`: Which declaration goes with which definition, what of the two no longer matches, and the edits that carry one side to the other or write the one that is miss...
 - `signatures.cpp, signatures.hpp`: The signatures of a C or C++ file's functions, declared or defined, read without a compiler or a language server
+- `simboard.cpp, simboard.hpp`: A board's devicetree as a board of Renode's
 - `simbuild.cpp, simbuild.hpp`: A simulation configuration (svconfig.hpp) made one to be debugged
 - `simcheckpoint.cpp, simcheckpoint.hpp`: A simulation with checkpoints
 - `simdap.cpp, simdap.hpp`: blit --sim-dap: a simulation's debugger as a debug adapter (simdap.cpp).
 - `simdrive.cpp, simdrive.hpp`: A simulation held at a statement by whichever simulator runs it, through one interface
+- `simlink.cpp, simlink.hpp`: The sockets blit asks a simulator over (boardsim.hpp)
+- `simmodels.cpp`: What stands for each device of a devicetree in a simulator (simboard.hpp), as data, and the reading of its JSON, a project's .blit/simboard.json too.
 - `simprobe.cpp, simprobe.hpp`: A SystemVerilog design made one that can be stopped at a line, by any simulator
 - `simprobevhdl.cpp`: VHDL's statements, processes, subprograms and instances, for the debugger of a simulation (simprobe.hpp's ProbeDesign).
 - `simprof.cpp, simprof.hpp`: Where a Verilator simulation's time goes
+- `simqemu.cpp`: QEMU as a board script's simulator (boardsim.hpp)
+- `simrenode.cpp`: Renode as a board script's simulator (boardsim.hpp)
 - `simrun.cpp, simrun.hpp`: Simulation runs (native-fpga.md 7)
+- `simscript.cpp, simscript.hpp`: A board script (.simscript)
 - `simstop.cpp, simstop.hpp`: Stopping a simulation at a line, whichever simulator runs it
 - `slowbuild.cpp, slowbuild.hpp`: Why a build is slow, from what is known of it
 - `slurm.cpp, slurm.hpp`: Batch jobs: a scheduler's four calls (submit a script, list the jobs, cancel one, where its output goes), so that another scheduler (Flux) is one more class.
@@ -780,6 +788,7 @@ the editor (blit): App and its features (app*.cpp, one file per feature), and ma
 - `appble.cpp, appble.hpp`: "Scan for BLE devices…" (appble.cpp)
 - `appblitcrash.cpp, appblitcrash.hpp`: (appblitcrash.cpp): a feature of its own, through the parts of AppCore it takes.
 - `appblocks.cpp`: "Show the block diagram" (hdlblocks.hpp)
+- `appboardsim.cpp, appboardsim.hpp`: "Run a board script…" and "Make a Renode board from the devicetree" (appboardsim.cpp, over boardsim.hpp and simboard.hpp)
 - `appbram.cpp, appbram.hpp`: An FPGA's block RAM: the program in it replaced inside the finished bitstream, which is then loaded, and a memory's text file (.mem, .coe, $readmemh's) as ro...
 - `appbuild.cpp`: Building in the app (builds.hpp has the build's state and logic)
 - `appbusregs.cpp, appbusregs.hpp`: A design's registers and its bus (appbusregs.cpp)
