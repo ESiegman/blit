@@ -18,6 +18,7 @@ On this page:
 - [The notes about where you are](#the-notes-about-where-you-are)
 - [Links to one block](#links-to-one-block)
 - [Requirements, and the code that meets them](#requirements-and-the-code-that-meets-them)
+- [Checking the notes](#checking-the-notes)
 - [Pictures, files and embeds](#pictures-files-and-embeds)
 - [Live results](#live-results)
 - [Capturing a note from code](#capturing-a-note-from-code)
@@ -87,6 +88,7 @@ The notes' commands are in the command menu (`\`) of every window, under
 | | `\NR` | Embed a live result… |
 | | `\NF` | Freeze a live result at a run… |
 | | `\Nq` | Review the cards in notes |
+| | `\NC` | Check the notes for problems |
 | | `\Nc` | Capture a note… |
 | | `\Nh`, `\NH` | Save the PDF passage to its note, or to a note… |
 | | `\Nm` | Move this comment to a note… |
@@ -544,6 +546,54 @@ code (`build`, `node_modules`, `third_party`, and names that start with a dot) a
 passed over, and so are files over 2 MB. The project has to be on this
 machine. In the Notes window, the project is the one the note in front names
 by its folder.
+## Checking the notes
+
+**Check the notes for problems** (`\NC`), from any window, reads the whole
+notes folder and lists what is wrong in one tab, with a checkbox for each
+problem and what would be done about it:
+
+| It lists | Which are | It can |
+|---|---|---|
+| **Broken links** | Links and embeds that name no note, no heading of the note, or no file | Link to the nearest name there is, or to the note without its heading; keep the text and not the link; make the note |
+| **Notes nothing links to** | Those no other note links to or embeds | Link the first place that says the note's name; put a link at the end of a note you choose; delete the note |
+| **Unused pictures** | Pictures in the notes folder that no note shows, links to or says the name of | Delete them |
+| **Nearly the same tags** | `#compiler` and `#compilers`, `#machine-learning` and `#machine_learning`, `#algorihtms`; with how many notes have each | Make them all one of them, with the tags nested in them |
+| **Empty notes** | Those with no more than front matter (tags, aliases, a date, a title), one heading and empty list items | Delete them, and turn links to them into text |
+
+| Key | |
+|---|---|
+| `x` or `Space` | Tick the problem, or take its tick away (a click on its checkbox does too) |
+| `a` | Tick all of its kind, or none of them |
+| `c` | Choose another way to put it right: `(1 of 3)` says there are more |
+| `f` | Show what the fixes would change, for all that is ticked, else for the problem at the cursor |
+| `Enter` | Go to it |
+| `]`, `[` | The next kind, and the one before |
+| `r` | Check again |
+
+`f` changes nothing yet. It opens the [preview of a change to many
+files](code.md#changes-looked-over-first), where every edit is a line taken away and
+one put in its place, and every file to be deleted is listed, a note with its
+first lines. Untick there what is to stay, and Cmd+Enter (Ctrl+Enter on
+Linux) makes the rest. **Undo the last change to files** takes all of it back
+in one step, deleted files too, until blit is closed.
+
+The list follows the notes as they change, with those open and not saved yet
+as their tabs have them. Some things are left out of it:
+
+- Web addresses are not visited.
+- Daily notes, templates, `Inbox.md`, `README.md` and `index.md` need no link
+  to them. What is written in templates is not checked, and today's daily
+  note can be empty.
+- Tags with different numbers in them (`#week1`, `#week2`) are different, and
+  so are names a broken link could mean. Capitals alone make no other tag.
+- Overdue tasks are in the [Tasks tab](#tasks).
+
+A picture that is used only by something other than a note (a web page kept in
+the folder, say) is listed as unused: the preview says what would go. A note
+over 8 MB is not read, and is named at the top, as what it links to is not
+known.
+
+Ten thousand notes take about a second to check.
 
 ## Pictures, files and embeds
 

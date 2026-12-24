@@ -49,17 +49,14 @@ std::vector<Kept> kept_in(NotesDb* db) {
 }  // namespace
 
 HighlightFeature::HighlightFeature(NotesFeature& notes, LibraryFeature& library, PdfFeature& pdfs, BufferAccess& docs, PanelHost& panels, Status& status, TaskRunner& tasks)
-    : notes_(notes), library_(library), pdfs_(pdfs), docs_(docs), panels_(panels), status_(status), tasks_(tasks), before_(std::move(notes.on_changed)) {
-    notes_.on_changed = [this] {
-        if (before_) before_();
-        refresh();
-    };
+    : notes_(notes), library_(library), pdfs_(pdfs), docs_(docs), panels_(panels), status_(status), tasks_(tasks) {
+    notes_.on_changed[this] = [this] { refresh(); };
     pdfs_.on_opened = [this] { refresh(); };
     pdfs_.on_save = [this](const std::string& path, const PdfPassage& passage, const std::string& text, bool ask) { save(path, passage, text, ask); };
 }
 
 HighlightFeature::~HighlightFeature() {
-    notes_.on_changed = std::move(before_);
+    notes_.on_changed.erase(this);
     pdfs_.on_opened = {};
     pdfs_.on_save = {};
 }

@@ -100,6 +100,7 @@ class CiteFeature;
 class ExportFeature;
 class HighlightFeature;
 class CodeNotesFeature;
+class NoteHealthFeature;
 class NoteLinksFeature;
 class NoteResultsFeature;
 class NotesHereFeature;
@@ -2143,6 +2144,7 @@ private:
     SpellFeature& spelling();
     LibraryFeature& doc_library();
     NotesFeature& notes();
+    NoteHealthFeature& note_health();
     NoteLinksFeature& note_links();
     NoteLiveFeature& note_live();
     const NoteLiveFeature& note_live() const;

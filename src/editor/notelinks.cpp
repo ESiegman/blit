@@ -486,15 +486,51 @@ bool note_link_moved(const NoteLink& link, const std::string& now, const NoteMov
     return k < 0 || how.after.notes()[static_cast<u32>(k)].path != want;
 }
 
+std::string note_target_whole(std::string_view target, std::string_view in, std::string_view folder) {
+    const std::string path = note_target_text(target), dir(path_dir(in));
+    return path.starts_with('/') ? path : std::string(folder) + "/" + (dir.empty() ? "" : dir + "/") + path;
+}
+
+NoteLinkEdit note_link_aimed(std::string_view text, const NoteLink& l, std::string_view in, const NoteNames& names, u32 to) {
+    const std::string& want = names.notes()[to].path;
+    const bool md = note_file(l.target);
+    if (!l.wiki) {
+        const std::string path = note_target_written(text, l, want, in, names.folder());
+        return {l.name_from, l.name_to, md ? path : std::string(no_md(path))};
+    }
+    // (Written with its folder, it stays so.)
+    std::string name = names.link_name(to);
+    if (!name.empty() && l.target.find('/') != std::string::npos && sayable(no_md(want))) name = no_md(want);
+    if (!name.empty()) return {l.name_from, l.name_to, name + (md ? ".md" : "")};
+    // (A name [[ ]] cannot say: the whole link as Markdown's.)
+    std::string link = names.link_to(to, in, l.text);
+    if (!l.heading.empty()) link.insert(link.size() - 1, "#" + encoded(l.heading, false));
+    return {l.from + (l.embed ? 1 : 0), l.to, std::move(link)};
+}
+
+std::string note_target_written(std::string_view text, const NoteLink& l, std::string_view path, std::string_view in, std::string_view folder) {
+    const bool angled = l.name_from > 0 && l.name_from <= text.size() && text[l.name_from - 1] == '<';
+    return l.target.starts_with('/') ? encoded(std::string(folder) + "/" + std::string(path), angled) : encoded(relative(path, in), angled);
+}
+
+bool note_sayable(std::string_view name) { return sayable(name); }
+
+// A link to a file that is no note: with an extension (".cpp"; not the
+// ".2" of "Release 1.2", nor the "Smith" of "Dr. Smith").
+bool note_names_file(std::string_view target) {
+    const std::string_view name = path_base(target);
+    const size_t dot = name.rfind('.');
+    if (dot == std::string_view::npos || dot == 0 || note_file(name)) return false;
+    const std::string_view ext = name.substr(dot + 1);
+    const auto letter = [](char c) { return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z'); };
+    return !ext.empty() && ext.size() <= 5 && letter(ext[0]) && std::ranges::all_of(ext, [&](char c) { return letter(c) || (c >= '0' && c <= '9'); });
+}
+
 std::vector<NoteLinkEdit> note_move_edits(std::string_view text, const Note& note, const std::string& now, const NoteMoved& how, const std::function<bool(const std::string&)>& there) {
     std::vector<NoteLinkEdit> out;
     const std::string was = note_moved_back(how.moves, now);
     for (const NoteLink& l : note.links) {
         if (!note_link_moved(l, now, how) || l.name_to > text.size()) continue;
-        const bool angled = l.name_from > 0 && text[l.name_from - 1] == '<';
-        const auto markdown = [&](const std::string& path) {
-            return l.target[0] == '/' ? encoded(how.after.folder() + "/" + path, angled) : encoded(relative(path, now), angled);
-        };
         const i32 i = how.before.find(l, was);
         if (i < 0) {
             if (l.wiki) {
@@ -512,29 +548,13 @@ std::vector<NoteLinkEdit> note_move_edits(std::string_view text, const Note& not
             }
             const std::string path = note_target_path(l.target, was, how.before.folder());
             const std::string to = note_moved_to(how.moves, path);
-            if (there(to)) out.push_back({l.name_from, l.name_to, markdown(to)});
+            if (there(to)) out.push_back({l.name_from, l.name_to, note_target_written(text, l, to, now, how.after.folder())});
             continue;
         }
         const std::string want = note_moved_to(how.moves, how.before.notes()[static_cast<u32>(i)].path);
         const i32 k = how.after.at(want);
         if (k < 0) continue;
-        const bool md = note_file(l.target);
-        if (!l.wiki) {
-            const std::string to = markdown(want);
-            out.push_back({l.name_from, l.name_to, md ? to : std::string(no_md(to))});
-            continue;
-        }
-        // (Written with its folder, it stays so.)
-        std::string name = how.after.link_name(static_cast<u32>(k));
-        if (!name.empty() && l.target.find('/') != std::string::npos && sayable(no_md(want))) name = no_md(want);
-        if (!name.empty()) {
-            out.push_back({l.name_from, l.name_to, name + (md ? ".md" : "")});
-            continue;
-        }
-        // (A name [[ ]] cannot say: the whole link as Markdown's.)
-        std::string link = how.after.link_to(static_cast<u32>(k), now, l.text);
-        if (!l.heading.empty()) link.insert(link.size() - 1, "#" + encoded(l.heading, false));
-        out.push_back({l.from + (l.embed ? 1 : 0), l.to, std::move(link)});
+        out.push_back(note_link_aimed(text, l, now, how.after, static_cast<u32>(k)));
     }
     return out;
 }

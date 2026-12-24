@@ -107,8 +107,11 @@ public:
     std::string text_now(const std::string& note, std::string* text) const;
     std::string change(const std::string& note, u64 from, u64 to, const std::string& put);
 
+    // What such a note starts with (*why: its template cannot be read).
+    NoteStart begun(const std::string& file, const std::string& from, std::string* why) const;
+
     // Told, on the main thread, when the index says something else.
-    std::function<void()> on_changed;
+    std::map<const void*, std::function<void()>> on_changed;  // (by whose it is)
 
     // Goes up as it does.
     u64 changes() const { return changes_; }

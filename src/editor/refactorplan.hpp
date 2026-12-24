@@ -48,7 +48,7 @@ struct PlanFile {
     size_t from = 0;                  // which of the workspace edit's files it is (kText), or of its ops (the others)
     size_t text_from = ~size_t{0};    // (kMake: which of the files gives its text; ~0: none does)
     std::string at;                   // where its text is now (kText: a file moved first, where it was)
-    std::string before;               // that text
+    std::string before;               // that text (kDelete: too, unless it is no text)
     std::vector<PlanChange> changes;  // (kText's, by line; a file made has its text as one)
     std::string cannot;               // why it cannot be changed (kText: shown, and never ticked)
     bool on = true;                   // (kMake, kMove, kDelete)

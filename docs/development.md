@@ -254,12 +254,14 @@ src/editor/notelinks.*      links between notes: the note one names, names compl
 src/editor/notelive.*       a note's lines drawn as they mean, for where it is edited, each character with its column in the text; the blocks drawn as one
 src/editor/notelists.*      a note's lists by the keys: an item in or out a level, up or down, a new one, numbers counted again
 src/editor/sqldb.*          the databases SQL runs on, an adapter each: tables listed, statements checked without being run, run; sqltext.* reads the SQL
+src/editor/notehealth.*     the notes checked: broken links, notes nothing links to, unused pictures, near tags, empty notes; the fixes as edits, the list as text
 src/editor/notesdb.*        every note in one SQLite full-text index: the folder looked through, what changed read again, searched by words, tag: and path:
 src/editor/notesindex.*     that index kept current off the main thread (the folder watched, blit's own saves), and asked
 src/app/appnotes.cpp        "Find in notes…" and the notes' other commands, the notes folder's index started when first asked for, the Notes window opened or handed to
 src/app/appnotelinks.cpp    links between notes: completed, followed (the note made), peeked at, rewritten when a note moves; the Links and Tags tabs
 src/app/appnotelive.cpp     a note shown finished as it is edited: which lines are drawn, their rows, the clicks on them, the keys of lists and tables
 src/app/appnoteresults.cpp  a note's live results: read again as their project or file changes, put into a note, frozen at a run
+src/app/appnotehealth.cpp   "Check the notes for problems": its tab, and the fixes handed to the preview of changes
 src/app/appnotetasks.cpp    the Notes window's Tasks tab: every note's tasks, drawn, ticked in their notes
 src/editor/noteshere.*      the notes about where the cursor is: what a note has to say to be listed, the rows, those hidden
 src/app/appnoteshere.cpp    the side panel's Notes tab: the cursor followed, the index asked once it is at rest
@@ -645,7 +647,7 @@ python3 tests/drive/run.py build build-debug/blit  # the Build tab (each kind of
 python3 tests/drive/run.py problems build-debug/blit  # problems from init.lua's own patterns (the manual's for Questa, Xcelium and UVM) and the tasks that name them, a failed run's, and from SARIF, GCC's JSON and logs
 python3 tests/drive/run.py markdown build-debug/blit  # the Markdown preview: tests/markdown/*.md against what they should draw, Mermaid, typing, Cmd+Shift+V, coloured code
 python3 tests/drive/run.py alldocs build-debug/blit  # "Search the documentation…": every source's answers in one list, one left out, each opened, on another machine
-python3 tests/drive/run.py notes build-debug/blit  # "Find in notes…": rows as they are typed, one opened at its line, a note saved here or written by another program found; the Notes window opened from each place, its session, what it leaves out, notes made, linked and captured
+python3 tests/drive/run.py notes build-debug/blit  # "Find in notes…": rows as they are typed, one opened at its line, a note saved here or written by another program found; the Notes window opened from each place, its session, what it leaves out, notes made, linked and captured; the notes checked, their fixes looked over, made and undone
 python3 tests/drive/run.py notebook build-debug/blit  # a notebook's view: each kind of output, from the command line, following the cursor, clicks, Cmd+Shift+V, broken notebooks; cells run in its kernel: outputs shown and saved, errors, an interrupt, a restart, run all, on another machine (a slow one too), IPython where python3 has it, a long output taken in as it comes, NaN, the terminal's width, the status bar, the picture cache pruned, no process left
 python3 tests/drive/run.py soak build-debug/blit  # a day's work over and over: its memory, open files, threads and frame times do not grow, and a leak planted is found
 python3 tests/drive/run.py unicode build-debug/blit  # characters made of several code points: the cursor over them, their widths, accents drawn over their letter

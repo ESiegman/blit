@@ -221,6 +221,7 @@
 #include "appcite.hpp"
 #include "appexport.hpp"
 #include "appcodenotes.hpp"
+#include "appnotehealth.hpp"
 #include "appnotelinks.hpp"
 #include "appnoteresults.hpp"
 #include "appnoteshere.hpp"
@@ -2340,6 +2341,7 @@ struct App::Features {
     CodeNotesFeature code_notes{notes, note_links, core, core, core, core, core};
     NotesHereFeature notes_here{notes, core, core, core, core, core, core, core};
     ReqTraceFeature requirements{notes, core, core, core, core, core, core};
+    NoteHealthFeature note_health{notes, core, core, core, core, core, core, core};
     HexDiffFeature hexdiffs{core, core, core, core, core};
     ForwardFeature forwards{core, core, core, core};
     KeptTermsFeature kept_terms{core, core, core, core, core, core};
@@ -2586,6 +2588,7 @@ HighlightFeature& App::highlights() { return features().highlighting; }
 PictureLinkFeature& App::picture_links() { return features().picture_linking; }
 NoteCardsFeature& App::note_cards() { return features().note_cards; }
 ExportFeature& App::exports() { return features().exporting; }
+NoteHealthFeature& App::note_health() { return features().note_health; }
 NoteLinksFeature& App::note_links() { return features().note_links; }
 NoteResultsFeature& App::note_results() { return features().note_results; }
 CodeNotesFeature& App::code_notes() { return features().code_notes; }

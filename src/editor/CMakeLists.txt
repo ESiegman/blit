@@ -419,6 +419,7 @@ target_sources(blit PRIVATE
   notecards.cpp
   notefiles.cpp
   noteembed.cpp
+  notehealth.cpp
   notelinks.cpp
   codenotes.cpp
   noteresult.cpp

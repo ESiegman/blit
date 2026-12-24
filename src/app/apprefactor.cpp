@@ -415,6 +415,8 @@ void RefactorFeature::make() {
     // (The changes are about the texts shown: a file changed since is not guessed at.)
     std::vector<std::string> since;
     for (const PlanFile& f : t->plan.files) {
+        if (f.kind == PlanFile::kDelete && f.on && !f.before.empty())
+            if (std::string now, why; text_now(f.path, &now, &why) && now != f.before) since.push_back(leaf(f.path) + " (changed since)");
         if (f.kind != PlanFile::kText || plan_file_state(f) == 0) continue;
         std::string now, why;
         if (!text_now(f.at, &now, &why)) since.push_back(leaf(f.at) + " (" + why + ")");
