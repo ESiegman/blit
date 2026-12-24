@@ -86,5 +86,6 @@ last build's or run's own layout, a DEF file if there is one.
 The Timing tab reads OpenSTA's `report_checks` as it reads Vivado's: from
 the flow's runs, and from a report of your own in front. Of a flow with
 several corners, setup's paths are the worst corner's, and hold's the worst
-corner's for hold. A path's end is shown by the signal in the sources that
-its register holds, with the cell's name after it.
+corner's for hold. `g f` draws a path on the layout of its own run, the last
+one by the stage that was timed. A path's end is shown by the signal in the
+sources that its register holds, with the cell's name after it.

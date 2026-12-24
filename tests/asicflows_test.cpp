@@ -120,6 +120,9 @@ static void librelane(const std::string& samples, const std::string& root) {
     check("its cause", cause(r), "setup :0:0 from 55: 28 setup violations, the worst -0.915 ns");
     check("its last layout", flow_design(r).substr(root.size()), "/runs/timing/44-openroad-detailedrouting/mac.def");
 
+    check("the layout by a stage", flow_design(r, static_cast<int>(stage(r, "42") - r.stages.data())).substr(root.size()), "/runs/timing/39-openroad-globalrouting/mac.def");
+    check("with none by then, the run's", flow_design(r, 0), flow_design(r));
+
     const std::vector<TimingPath> paths = flow_paths(r, r.cause.stage);
     check("the worst corners' paths", std::to_string(paths.size()), "3");
     if (paths.size() == 3) {

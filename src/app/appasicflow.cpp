@@ -355,7 +355,7 @@ void AsicFlowFeature::timing(int stage, int setup) {
         if (s.timing.empty()) continue;
         std::vector<TimingPath> paths = flow_paths(r, i);
         if (paths.empty()) continue;
-        runs_.timing_set(std::move(paths), r.design + ", " + s.number + " " + s.name, r.root, false);
+        runs_.timing_set(std::move(paths), r.design + ", " + s.number + " " + s.name, r.root, false, flow_design(r, i));
         if (setup >= 0) runs_.timing_worst(setup == 1);
         return;
     }

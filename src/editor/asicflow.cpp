@@ -317,16 +317,18 @@ std::string flow_run_words(const FlowRun& r) {
     return "done" + (all > 0 ? " in " + flow_seconds(all) : std::string());
 }
 
-std::string flow_design(const FlowRun& r) {
+std::string flow_design(const FlowRun& r, int stage) {
     // (DEF before OpenROAD's own database, which it takes OpenROAD to read)
     std::string odb;
-    for (size_t i = r.stages.size(); i-- > 0;) {
+    for (size_t i = stage >= 0 ? static_cast<size_t>(stage) + 1 : r.stages.size(); i-- > 0;) {
         const std::string& d = r.stages[i].design;
         if (d.empty()) continue;
         if (!d.ends_with(".odb")) return d;
         if (odb.empty()) odb = d;
     }
-    return odb;
+    if (stage < 0) return odb;
+    const std::string last = flow_design(r);
+    return odb.empty() || !last.ends_with(".odb") ? last : odb;
 }
 
 std::vector<TimingPath> flow_paths(const FlowRun& r, int stage) {

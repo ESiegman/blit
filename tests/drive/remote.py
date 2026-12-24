@@ -1126,6 +1126,30 @@ def test_local_history_there(t):
         there.end()
 
 
+def test_a_chip_flow_there(t):
+    # The runs left there found and read there: the stages, a failed one's
+    # cause, a layout with the kit's cells, and timing by the layout's names.
+    there = There(t)
+    root, vim = there.home + "/mac", t.write("vim.lua", VIM)
+    for name, run_dir in (("timing", "RUN_1"), ("lint", "RUN_2")):
+        for part in ("\n" + read(os.path.join(t.here, "asicflow", "librelane-%s.txt" % name))).split("\n==> ")[1:]:
+            path, _, text = part.partition("\n")
+            at = t.write("%s/runs/%s/%s" % (root, run_dir, path), text.replace("runs/try/", "runs/%s/" % run_dir) + "\n")
+            os.utime(at, (time.time() - (600 if name == "timing" else 60),) * 2)
+    t.write(root + "/config.yaml", "DESIGN_NAME: mac\nVERILOG_FILES: dir::src/*.v\n")
+    t.write(root + "/src/mac.v", "module mac;\n\nassign p = a * bb;\nendmodule\n")
+    try:
+        show = "remotewait;workdir:ssh://box%s;command:%%s;asicflowwait;frame;" % root
+        got = run(there, show % "Show the ASIC flow" + "asicflowdump", "ssh://box%s/src/mac.v" % root, init=vim)
+        check(t, "the newest run there", " | ".join(got.split(" | ")[1:3]), "LibreLane \u00b7 mac on sky130A \u00b7 run RUN_2 (1 of 2) | failed at 03 LintErrors: Can't find definition of variable: 'bb'")
+        got = run(there, show % "Go to why the ASIC flow failed" + "remotewait;frame;statusdump", "ssh://box%s/config.yaml" % root, init=vim)
+        t.check("its cause, in the source there", "mac.v" in got and " Ln 3," in got, True)
+        got = run(there, show % "Show the ASIC flow" + "key:[;asicflowwait;frame;vim:G;key:t;frame;timingdump;vim:3G;key:g;key:f;floorplanwait;frame;floorplandump", "ssh://box%s/src/mac.v" % root, init=vim)
+        t.check("the run before it: its paths, and one on the layout", ("Timing: mac, 55 STAPostPNR" in got, "p (_1310_/D)" in got, "Floorplan: mac.def" in got and "1 of 3" in got), (True, True, True))
+    finally:
+        there.end()
+
+
 def test_a_task_that_ends_there(t):
     # Nothing watches the disk there, so what it wrote is looked for then (a
     # moment later, once for all that end meanwhile): the tree lists the file

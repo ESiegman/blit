@@ -166,9 +166,10 @@ bool flow_stage_bad(const FlowStage& s);                          // (it is done
 std::string flow_seconds(double s);                               // "4.6 s", "2 min 58 s"
 std::string flow_run_words(const FlowRun& r);                     // "failed at 24 GlobalPlacementSkipIO: ..."
 
-// The run's last layout ("": none), and its worst paths: setup's and hold's
+// The run's last layout ("": none; `stage`: the last by that one, else the
+// run's, for its paths to be drawn on), and its worst paths: setup's and hold's
 // from the last stage that has a timing report, in ns; `stage`: that one's only.
-std::string flow_design(const FlowRun& r);
+std::string flow_design(const FlowRun& r, int stage = -1);
 std::vector<TimingPath> flow_paths(const FlowRun& r, int stage = -1);
 // Names a tool numbered (_1310_/D) given the signal of the sources they are
 // of (TimingPath::from_signal and the like): what a register's own name says

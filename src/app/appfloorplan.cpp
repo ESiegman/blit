@@ -124,7 +124,9 @@ std::string FloorplanFeature::newest_design(const std::string& root) const {
     if (!best.empty()) return best;
     // (A chip flow's run, wherever under the folder it keeps them.)
     const std::vector<FlowPlace> runs = asic_runs(root);
-    return runs.empty() ? std::string() : flow_design(asic_run_read(runs.front(), root));
+    constexpr size_t kMostRuns = 8;  // (the newest may have failed before it had one)
+    for (size_t i = 0; i < std::min(runs.size(), kMostRuns) && best.empty(); ++i) best = flow_design(asic_run_read(runs[i], root));
+    return best;
 }
 
 namespace {
@@ -224,13 +226,17 @@ void FloorplanFeature::show_path(size_t which) {
     u.wanted_path = static_cast<int>(which);
     // (The design read already, and no build since: the path at once.)
     std::string dir;
-    const std::string design = runs_.design(&dir);
-    if (u.plan && panels_.tab_open(u.doc) && (u.vivado || design.empty() || design == u.file) && !u.reading) {
+    const std::string own = runs_.timing_design(&dir), design = own.empty() ? runs_.design(&dir) : own;
+    if (u.plan && panels_.tab_open(u.doc) && ((own.empty() && (u.vivado || design.empty())) || design == u.file) && !u.reading) {
         docs_.show_doc(u.doc);
         u.shown.show = FpShow::kModules;
         u.path = -1;
         u.paths = runs_.timing_now();
         return path_step(0);
+    }
+    if (!own.empty()) {
+        u.wanted_congestion = false;
+        return read(own, dir, false);
     }
     show(false);
     if (!u.busy && !u.asking) u.wanted_path = -1;  // (nothing to read: said)

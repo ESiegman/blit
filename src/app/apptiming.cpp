@@ -62,6 +62,7 @@ struct FpgaResultsFeature::TimingUi {
     u64 doc = 0;
     std::string source;  // what they were read from ("timing.rpt", "the last run of Implement")
     std::string dir;     // where its sources' names are from
+    std::string design;  // the layout they are of (a chip flow's stage's; "": the last build's)
     bool from_run = false;
     std::vector<TimingPath> paths;
     std::vector<bool> open;
@@ -111,12 +112,12 @@ void FpgaResultsFeature::timing_show() {
     status_.notify("No timing paths: open a timing report (report_timing, report_checks, nextpnr's --report JSON), or run the build", 1);
 }
 
-void FpgaResultsFeature::timing_set(std::vector<TimingPath> paths, const std::string& source, const std::string& dir, bool from_run) {
+void FpgaResultsFeature::timing_set(std::vector<TimingPath> paths, const std::string& source, const std::string& dir, bool from_run, const std::string& design) {
     if (!timingui_) timingui_ = std::make_shared<TimingUi>();
     TimingUi& u = *timingui_;
     u.paths = std::move(paths);
     u.open.assign(u.paths.size(), false);
-    u.source = source, u.dir = dir, u.from_run = from_run;
+    u.source = source, u.dir = dir, u.design = design, u.from_run = from_run;
     u.g = false;
     Doc* d = panels_.view_open(&u.doc, "Timing");
     d->no_numbers = true;
@@ -386,6 +387,12 @@ bool FpgaResultsFeature::timing_key(const SDL_KeyboardEvent& k) {
     u.open[static_cast<size_t>(row.path)] = !u.open[static_cast<size_t>(row.path)];
     timing_fill(static_cast<i64>(line));
     return true;
+}
+
+std::string FpgaResultsFeature::timing_design(std::string* dir) const {
+    if (!timingui_ || !panels_.tab_open(timingui_->doc)) return {};
+    *dir = timingui_->dir;
+    return timingui_->design;
 }
 
 std::vector<TimingPath> FpgaResultsFeature::timing_now() const {
