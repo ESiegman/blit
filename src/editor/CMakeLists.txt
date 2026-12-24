@@ -539,6 +539,7 @@ target_sources(blit PRIVATE
   tclsession.cpp
   tcpclient.cpp
   termblocks.cpp
+  termkey.cpp
   termtabs.cpp
   tokens.cpp
   jj.cpp

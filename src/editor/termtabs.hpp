@@ -39,6 +39,7 @@ struct FrameDesc;
 struct LinkSpec;
 struct SerialConfig;
 struct SerialPortId;
+struct TermKey;
 struct TermView;
 
 // A terminal's stored lines (its history and its screen) as text, a line
@@ -104,6 +105,7 @@ public:
         virtual bool paste_ask(const TermView& v, const std::string& text) = 0;
         // What is typed into a terminal that broadcasts, to the others that do.
         virtual void broadcast(const TermView& from, std::string_view bytes) = 0;
+        virtual void broadcast_key(const TermView& from, const TermKey& k) = 0;  // (each told as its own program asked)
         // Predictive echo for a terminal on another machine (terminal.predict): 0 off, 1 once echoes are slow, 2 on.
         virtual int predict() { return 1; }
         // How many lines a terminal keeps above its screen (terminal.scrollback).
@@ -262,6 +264,12 @@ public:
     // the rest are the terminal's, and no key is the program's.)
     Key key(TermView& v, const SDL_KeyboardEvent& k, bool command);
     bool text(TermView& v, const char* text);  // (whether what is on show changed)
+    void key_up(TermView& v, const SDL_KeyboardEvent& k);  // a key let go of: told if its press was, to a program that asked
+    // A key as each terminal's program asked for keys: false if it is not told of it.
+    static bool send_key(TermView& v, const TermKey& k);
+    // A chord that is kept for the editor and that no command has
+    // (Ctrl+Shift+I): the program's, if it asked for keys told apart.
+    bool spare_key(TermView& v, const SDL_KeyboardEvent& k);
     void mouse_down(TermView& v, const SDL_MouseButtonEvent& b, int px, int py, SDL_Keymod mod);
     // The mouse moved (left: its left button held): to a program that asked
     // to be told, or what is chosen. Whether one of `on_show` took it (and
@@ -335,6 +343,7 @@ private:
     void copy(TermView& v);
     void paste(TermView& v);
     void type(TermView& v, std::string_view bytes);  // as typed: and to the others, while it broadcasts
+    bool type_key(TermView& v, const TermKey& k);
     bool guess(TermView& v, const char* text);  // predictive echo: what is typed guessed where it will show
     Key vi_key(TermView& v, const SDL_KeyboardEvent& k);
     void vi_text(TermView& v, const char* text);

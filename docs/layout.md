@@ -108,6 +108,7 @@ blit_core: editing, settings, files here and on other machines, and the engines 
 - `itm.cpp, itm.hpp`: A Cortex-M's SWO trace (M18)
 - `job.cpp, job.hpp`: Programs run in the background for scripts (applua.cpp)
 - `keymap.cpp, keymap.hpp`: Key mappings: a run of keys that stands for other keys, or for a function of a script's (applua.cpp).
+- `keyreport.cpp, keyreport.hpp`: A key as a terminal's program is told of it
 - `matlab.cpp, matlab.hpp`: MATLAB (milestone 25), what more than one part of blit needs of it
 - `mca.cpp, mca.hpp`: llvm-mca on an assembly tab's instructions ("Analyze the throughput of the selected instructions")
 - `memview.cpp, memview.hpp`: Memory seen as something (milestone 23)
@@ -767,6 +768,7 @@ the editor (blit), but App: the engines, models and views its features use, the 
 - `tclsession.cpp, tclsession.hpp`: A Tcl engine session (native-fpga.md 8.1)
 - `tcpclient.cpp, tcpclient.hpp`: A TCP connection to any host, for the scripts (blit.tcp, luaapi_async.cpp)
 - `termblocks.cpp, termblocks.hpp`: A terminal's commands as blocks (the marks of its shell, OSC 133: term.hpp's TermCommand)
+- `termkey.cpp, termkey.hpp`: SDL's key events as a terminal's keys (core/keyreport.hpp).
 - `termtabs.cpp, termtabs.hpp`: The terminal tabs: each a program under a pseudo-terminal (or on another machine through blit's agent, or a serial port's device, or a board's stream), its s...
 - `testpick.cpp, testpick.hpp`: The tests a change touches (pytest-testmon's idea, by the files that depend on each other rather than by the lines a run executed)
 - `tests.cpp, tests.hpp`: A project's tests, as its runners list them, and what a run of them reported

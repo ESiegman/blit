@@ -26,6 +26,7 @@
 #include <algorithm>
 #include <cctype>
 #include <deque>
+#include <optional>
 #include <cerrno>
 #include <cmath>
 #include <cstring>
@@ -57,6 +58,7 @@
 #include "shellint.hpp"
 #include "term.hpp"
 #include "termblocks.hpp"
+#include "termkey.hpp"
 #include "textbox.hpp"
 #include "utf8.hpp"
 #include "wake.hpp"
@@ -344,9 +346,18 @@ struct TermView {
         bool pattern_back = false;
         u64 gen = 0;            // (counts its changes: the tab is drawn again)
     } vi;
-    bool ctrl_backslash = false;  // Ctrl+\ was typed: Ctrl+N next is copy mode, anything else sends it on
+    std::optional<TermKey> ctrl_backslash;  // Ctrl+\ was typed: Ctrl+N next is copy mode, anything else sends it on
     // Typing broadcast to every terminal that has this on.
     bool broadcast = false;
+    // Keys as its program asked for them (keyreport.hpp): the key whose text
+    // is still to come; those pressed that are told as they are let go of;
+    // the number each is told with; and, here, the program in front as the
+    // reader heard keys asked for (its process group), and how often.
+    std::optional<TermKey> key_typed;
+    std::vector<u32> keys_held;
+    u32 key_serial = 0;
+    pid_t keys_owner = 0;  // (mu)
+    u64 keys_asked = 0;    // (the reader's)
     // Alt held with a key that types, on Linux: its text, when it comes, sent after ESC (Meta).
     bool alt_text = false;
     // The keyboard told the program it has (focus events, 1004), and synchronized
@@ -790,6 +801,7 @@ struct TermView {
                         at = c.at;
                     }
                     term.feed(got.substr(at));
+                    if (pty.fd >= 0 && term.keys_asked() != keys_asked) keys_asked = term.keys_asked(), keys_owner = ::tcgetpgrp(pty.fd);
                     guess_check();
                     reply = term.take_reply();
                     if (in_place)
@@ -2936,6 +2948,56 @@ void TermTabs::type(TermView& v, std::string_view bytes) {
     if (v.broadcast) host_.broadcast(v, bytes);
 }
 
+// A key to one terminal, as its program asked for keys: whether it was told of it.
+bool TermTabs::send_key(TermView& v, const TermKey& k) {
+    KeyModes m;
+    {
+        std::lock_guard lock(v.mu);
+        m.flags = v.term.kitty_keys(), m.other_keys = v.term.modify_other_keys();
+        // (A shell that marks nothing, back at its prompt, and the program
+        // that had asked gone without taking it back: it crashed.)
+        if ((m.flags || m.other_keys) && v.pty.fd >= 0 && v.keys_owner > 0 && v.keys_owner != v.pty.pid && ::tcgetpgrp(v.pty.fd) == v.pty.pid &&
+            ::kill(-v.keys_owner, 0) != 0 && errno == ESRCH) {
+            v.term.forget_keys();
+            m.flags = m.other_keys = 0;
+        }
+        m.app_cursor = v.term.app_cursor_keys();
+    }
+    m.alt_escapes = kCtrlShared;
+    const std::string enter = v.stream() ? v.stream()->return_bytes() : "\r";  // (a serial tab's: CR, LF or both, as chosen)
+    m.enter = enter.c_str();
+    if (k.event == TermKey::kRelease && !std::erase(v.keys_held, k.id)) return false;
+    if (m.flags & kKeysSerials) m.serial = v.key_serial = v.key_serial % 0x7FFFFFFF + 1;
+    const std::string s = key_report(k, m);
+    if (s.empty()) return false;
+    if (k.event == TermKey::kPress && key_release_due(k, m) && !std::ranges::contains(v.keys_held, k.id)) v.keys_held.push_back(k.id);
+    v.send(s);
+    return true;
+}
+
+bool TermTabs::type_key(TermView& v, const TermKey& k) {
+    const bool told = send_key(v, k);
+    if (v.broadcast) host_.broadcast_key(v, k);
+    return told;
+}
+
+void TermTabs::key_up(TermView& v, const SDL_KeyboardEvent& k) {
+    const TermKey key = term_key(k);
+    if (v.key_typed && v.key_typed->id == key.id) v.key_typed.reset();  // (it typed nothing: an accent waiting for its letter)
+    send_key(v, key);
+}
+
+bool TermTabs::spare_key(TermView& v, const SDL_KeyboardEvent& k) {
+    if (v.follow || v.vi.on || v.stream()) return false;
+    {
+        std::lock_guard lock(v.mu);
+        if (!(v.term.kitty_keys() & (kKeysApart | kKeysAll))) return false;
+    }
+    v.scroll = 0;
+    v.selected = false;
+    return type_key(v, term_key(k));
+}
+
 void TermTabs::set_broadcast(TermView& v, bool on) {
     v.broadcast = on;
     v.drawn = ~0ull;
@@ -2944,9 +3006,9 @@ void TermTabs::set_broadcast(TermView& v, bool on) {
 bool TermTabs::broadcasting(const TermView& v) { return v.broadcast; }
 
 TermTabs::Key TermTabs::key(TermView& v, const SDL_KeyboardEvent& k, bool command) {
-    Key took = Key::kTook;
     const bool cmd = k.mod & kPrimaryMod, ctrl = k.mod & SDL_KMOD_CTRL, alt = k.mod & SDL_KMOD_ALT, shift = k.mod & SDL_KMOD_SHIFT;
     v.alt_text = false;  // (a key's text, Meta's: only the text that comes with this key)
+    v.key_typed.reset();
     if ((v.keep || v.stream()) && k.key == SDLK_F8 && !ctrl && !alt && !(k.mod & SDL_KMOD_GUI)) return Key::kNotMine;  // (a build's output, a board's: F8 is the editor's, their problems)
     // The editor's own shortcuts stay its (Cmd+W, Cmd+T, Cmd+1 ...), but for
     // copying, pasting, choosing all and clearing. Where Ctrl is the editor's
@@ -3012,18 +3074,25 @@ TermTabs::Key TermTabs::key(TermView& v, const SDL_KeyboardEvent& k, bool comman
     if (v.vi.on) return vi_key(v, k);
     // Ctrl+\ Ctrl+N: copy mode, as Neovim's terminal has it. Ctrl+\ waits
     // for the next key: Ctrl+\ again sends one, anything else sends it and then that key.
-    if (k.key == SDLK_LCTRL || k.key == SDLK_RCTRL || k.key == SDLK_LSHIFT || k.key == SDLK_RSHIFT || k.key == SDLK_LALT || k.key == SDLK_RALT || k.key == SDLK_LGUI ||
-        k.key == SDLK_RGUI)
+    const TermKey tk = term_key(k);
+    if (key_is_modifier(tk.code)) {  // (told only to a program that asked for every key)
+        if (!v.follow) type_key(v, tk);
         return Key::kTook;
-    if (std::exchange(v.ctrl_backslash, false)) {
+    }
+    if (const std::optional<TermKey> first = std::exchange(v.ctrl_backslash, std::nullopt)) {
         if (ctrl && !alt && k.key == SDLK_N) {
             vi_enter(v);
             return Key::kChanged;
         }
-        if (!v.follow) type(v, "\x1c");
+        if (!v.follow) {
+            TermKey up = *first;
+            up.event = TermKey::kRelease;
+            type_key(v, *first);
+            type_key(v, up);
+        }
         if (ctrl && !alt && k.key == SDLK_BACKSLASH) return Key::kTookKey;
     } else if (ctrl && !alt && !shift && k.key == SDLK_BACKSLASH && !(k.mod & SDL_KMOD_GUI)) {
-        v.ctrl_backslash = true;
+        v.ctrl_backslash = tk;
         return Key::kTookKey;
     }
     if (v.follow) {  // a follow-file tab is for reading: the history's keys, and nothing for tail
@@ -3047,97 +3116,26 @@ TermTabs::Key TermTabs::key(TermView& v, const SDL_KeyboardEvent& k, bool comman
         v.scroll = k.key == SDLK_PAGEUP ? std::min<u64>(v.scroll + page, v.deep()) : v.scroll > page ? v.scroll - page : 0;
         return Key::kChanged;
     }
-    bool app_keys;
+    if (ctrl && k.key == SDLK_TAB) return Key::kNotMine;  // (the editor's: the next tab)
+    if (tk.types) {  // (told once its text has come: text())
+        v.key_typed = tk;
+        return Key::kTook;
+    }
+    const bool chars = tk.code && tk.code < TermKey::kEscape;
     u32 kitty, other_keys;
     {
         std::lock_guard lock(v.mu);
-        app_keys = v.term.app_cursor_keys();
         kitty = v.term.kitty_keys(), other_keys = v.term.modify_other_keys();
     }
-    // A key's modifiers, as xterm numbers them in "\e[1;<n>X".
-    const int mods = 1 + (shift ? 1 : 0) + (alt ? 2 : 0) + (ctrl ? 4 : 0);
-    // Keys a program asked to have told apart (Shift+Return from Return,
-    // Ctrl+I from Tab, Esc from the start of a sequence): the kitty keyboard
-    // protocol's (its flag 1: CSI code;mods u), or xterm's modifyOtherKeys 2
-    // (CSI 27;mods;code ~).
-    const bool apart = kitty & 1;
-    auto csi_u = [&](int code) { return "\x1b[" + std::to_string(code) + (mods > 1 ? ";" + std::to_string(mods) : "") + "u"; };
-    auto other = [&](int code) { return "\x1b[27;" + std::to_string(mods) + ";" + std::to_string(code) + "~"; };
-    auto cursor = [&](char c) {
-        if (mods > 1) return std::string("\x1b[1;") + std::to_string(mods) + c;
-        return std::string(app_keys ? "\x1bO" : "\x1b[") + c;
-    };
-    auto tilde = [&](int n) { return "\x1b[" + std::to_string(n) + (mods > 1 ? ";" + std::to_string(mods) : "") + "~"; };
-    std::string s;
-    switch (k.key) {
-        case SDLK_RETURN:
-        case SDLK_KP_ENTER:
-            if (apart && mods > 1) s = csi_u(13);
-            else if (other_keys == 2 && (shift || ctrl)) s = other(13);
-            else s = alt ? "\x1b\r" : v.stream() ? v.stream()->return_bytes() : "\r";  // (a serial tab's: CR, LF or both, as chosen)
-            break;
-        case SDLK_BACKSPACE:
-            if (apart && mods > 1) s = csi_u(127);
-            else s = ctrl ? "\x08" : alt ? "\x1b\x7f" : "\x7f";
-            break;
-        case SDLK_TAB:
-            if (ctrl) return Key::kNotMine;  // (the editor's: the next tab)
-            s = apart && mods > 1 ? csi_u(9) : shift ? "\x1b[Z" : "\t";
-            break;
-        case SDLK_ESCAPE: s = apart ? csi_u(27) : "\x1b"; break;
-        case SDLK_UP: s = cursor('A'); break;
-        case SDLK_DOWN: s = cursor('B'); break;
-        case SDLK_RIGHT: s = cursor('C'); break;
-        case SDLK_LEFT: s = cursor('D'); break;
-        case SDLK_HOME: s = cursor('H'); break;
-        case SDLK_END: s = cursor('F'); break;
-        case SDLK_INSERT: s = tilde(2); break;
-        case SDLK_DELETE: s = tilde(3); break;
-        case SDLK_PAGEUP: s = tilde(5); break;
-        case SDLK_PAGEDOWN: s = tilde(6); break;
-        case SDLK_F1: s = mods > 1 ? "\x1b[1;" + std::to_string(mods) + "P" : "\x1bOP"; break;
-        case SDLK_F2: s = mods > 1 ? "\x1b[1;" + std::to_string(mods) + "Q" : "\x1bOQ"; break;
-        case SDLK_F3: s = mods > 1 ? "\x1b[1;" + std::to_string(mods) + "R" : "\x1bOR"; break;
-        case SDLK_F4: s = mods > 1 ? "\x1b[1;" + std::to_string(mods) + "S" : "\x1bOS"; break;
-        case SDLK_F5: s = tilde(15); break;
-        case SDLK_F6: s = tilde(17); break;
-        case SDLK_F7: s = tilde(18); break;
-        case SDLK_F8: s = tilde(19); break;
-        case SDLK_F9: s = tilde(20); break;
-        case SDLK_F10: s = tilde(21); break;
-        case SDLK_F11: s = tilde(23); break;
-        case SDLK_F12: s = tilde(24); break;
-        default:
-            if ((ctrl || (alt && kPrimaryMod != SDL_KMOD_GUI)) && !(k.mod & SDL_KMOD_GUI) && (apart || other_keys == 2) && k.key >= 0x20 && k.key < 0x7F) {
-                // (Asked for: Ctrl+ or Alt+ any key told as its own code,
-                // unshifted, with the modifiers; its text not typed after it.)
-                s = apart ? csi_u(static_cast<int>(k.key)) : other(static_cast<int>(k.key));
-                took = Key::kTookKey;
-            } else if (ctrl && !(k.mod & SDL_KMOD_GUI)) {  // Ctrl+letter and the like: the control characters
-                const SDL_Keycode key = k.key;
-                if (key >= SDLK_A && key <= SDLK_Z) s = std::string(1, static_cast<char>(key - SDLK_A + 1));
-                else if (key == SDLK_SPACE || key == SDLK_2) s = std::string(1, '\0');
-                else if (key == SDLK_LEFTBRACKET || key == SDLK_3) s = "\x1b";
-                else if (key == SDLK_BACKSLASH || key == SDLK_4) s = "\x1c";
-                else if (key == SDLK_RIGHTBRACKET || key == SDLK_5) s = "\x1d";
-                else if (key == SDLK_6) s = "\x1e";
-                else if (key == SDLK_SLASH || key == SDLK_MINUS || key == SDLK_7) s = "\x1f";
-                if (!s.empty() && alt) s = "\x1b" + s;
-            } else if (alt && kPrimaryMod != SDL_KMOD_GUI && k.key >= SDLK_A && k.key <= SDLK_Z) {  // (Alt is Meta; on a Mac, Option types letters of its own)
-                s = std::string("\x1b") + static_cast<char>(shift ? 'A' + (k.key - SDLK_A) : 'a' + (k.key - SDLK_A));
-                took = Key::kTookKey;
-            } else if (alt && kPrimaryMod != SDL_KMOD_GUI && k.key >= 0x20 && k.key < 0x7F) {
-                // Alt with any other key that types (Alt+., Alt+digit, Alt+/):
-                // ESC and its text, as it comes (shifted as the layout has it).
-                v.alt_text = true;
-                return Key::kTook;
-            }
-            break;
+    if (chars && alt && !ctrl && kCtrlShared && !(k.mod & SDL_KMOD_GUI) && !(k.key >= SDLK_A && k.key <= SDLK_Z) && !kitty && other_keys != 2) {
+        // Alt with any other key that types (Alt+., Alt+digit, Alt+/):
+        // ESC and its text, as it comes (shifted as the layout has it).
+        v.alt_text = true;
+        return Key::kTook;
     }
-    // Keys that type (their text comes as text) and the rest are the
-    // terminal's too, so that Vim's keys and the editor's do not act on its
-    // tab; but Ctrl+Tab still goes between tabs.
-    if (s.empty()) return ctrl && k.key == SDLK_TAB ? Key::kNotMine : Key::kTook;
+    // Keys the program is not told of are the terminal's too, so that Vim's
+    // keys and the editor's do not act on its tab.
+    if (!type_key(v, tk)) return Key::kTook;
     v.scroll = 0;
     v.selected = false;
     if (v.conn) {  // (the guesses: Return starts again; Backspace takes back the last; any other key leaves the screen to say)
@@ -3146,11 +3144,11 @@ TermTabs::Key TermTabs::key(TermView& v, const SDL_KeyboardEvent& k, bool comman
         else if (k.key == SDLK_BACKSPACE && !ctrl && !alt && !v.guesses.empty()) v.guesses.pop_back(), ++v.guess_gen;
         else if (!v.guesses.empty()) v.guess_stop(false);
     }
-    type(v, s);
-    return took;
+    return chars && (alt || kitty || other_keys == 2) ? Key::kTookKey : Key::kTook;  // (its text not typed after it)
 }
 
 bool TermTabs::text(TermView& v, const char* text) {
+    TermKey typed = std::exchange(v.key_typed, std::nullopt).value_or(TermKey{});
     if (v.vi.on) return vi_text(v, text), true;
     if (v.follow) return false;  // (nothing typed reaches tail)
     if (v.link && v.link->defmt()) {  // (a defmt channel's: 1 to 5 the lowest level shown; nothing goes to the board)
@@ -3168,7 +3166,10 @@ bool TermTabs::text(TermView& v, const char* text) {
         return false;
     }
     const bool guessed = guess(v, text);  // (before it is sent: its echo may come at once)
-    type(v, text);
+    typed.text = text;
+    if (typed.code) typed.mods &= ~static_cast<u32>(TermKey::kAlt);  // (Option's part in it done, on a Mac)
+    typed.types = true;
+    type_key(v, typed);
     return guessed;
 }
 

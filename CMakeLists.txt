@@ -775,6 +775,11 @@ if(BLIT_DEV)
   target_link_libraries(blit_termkeys_test PRIVATE SDL3::SDL3)
   target_include_directories(blit_termkeys_test PRIVATE src/editor)
   add_test(NAME termkeys COMMAND blit_termkeys_test)
+  # Keys as a terminal's program is told of them (tests/keyreport_test.cpp).
+  add_executable(blit_keyreport_test tests/keyreport_test.cpp src/editor/termkey.cpp)
+  target_link_libraries(blit_keyreport_test PRIVATE blit_core SDL3::SDL3)
+  target_include_directories(blit_keyreport_test PRIVATE src/editor)
+  add_test(NAME keyreport COMMAND blit_keyreport_test)
   # Device updates over SMP, against a simulated device (tests/smp_test.cpp).
   add_executable(blit_smp_test tests/smp_test.cpp src/editor/smp.cpp src/editor/smpsession.cpp src/editor/cbor.cpp src/editor/mcuboot.cpp src/editor/embcheck.cpp)
   target_link_libraries(blit_smp_test PRIVATE blit_core blit_sign)

@@ -5275,7 +5275,7 @@ void term_test(int seeds) {
     {
         // Answers a program asks for: DECRQM (modes set or not), the colours
         // (OSC 10, 11, 4, ending as asked), the kitty keyboard protocol's
-        // flags (only 1 kept: what is done), modifyOtherKeys, the cursor's
+        // flags, modifyOtherKeys, the cursor's
         // shape, focus events, synchronized output; and a reset forgets them.
         blit::Term t(20, 4);
         blit::u32 pal[256];
@@ -5285,8 +5285,8 @@ void term_test(int seeds) {
         check(t.take_reply() == "\x1b[?2004;1$y\x1b[?1004;2$y\x1b[?9999;0$y\x1b]11;rgb:1010/1818/2020\x07\x1b]10;rgb:d0d0/d0d0/d0d0\x1b\\\x1b]4;5;rgb:0505/0505/0505\x07",
               "DECRQM and the colours asked");
         t.feed("\x1b[>7u\x1b[?u\x1b[>4;2m\x1b[5 q\x1b[?1004h\x1b[?2026h");
-        check(t.take_reply() == "\x1b[?1u" && t.kitty_keys() == 1 && t.modify_other_keys() == 2 && t.cursor_shape() == 5 && t.focus_events() && t.synchronized_since() != 0,
-              "the kitty flags kept (1), modifyOtherKeys, a bar cursor, focus events, synchronized output");
+        check(t.take_reply() == "\x1b[?7u" && t.kitty_keys() == 7 && t.modify_other_keys() == 2 && t.cursor_shape() == 5 && t.focus_events() && t.synchronized_since() != 0,
+              "the kitty flags kept, modifyOtherKeys, a bar cursor, focus events, synchronized output");
         t.feed("\x1b[<u\x1b[?2026l");
         check(t.kitty_keys() == 0 && t.synchronized_since() == 0, "the kitty flags popped; synchronized output done");
         t.feed("\x1b[>1u\x1b" "c");

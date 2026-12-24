@@ -45,6 +45,7 @@ add_library(blit_core STATIC
   itm.cpp
   job.cpp
   keymap.cpp
+  keyreport.cpp
   matlab.cpp
   mca.cpp
   memview.cpp

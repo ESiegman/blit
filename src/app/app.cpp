@@ -3035,6 +3035,7 @@ void App::handle_event(const SDL_Event& e) {
             keys_note(e.key);      // (and shown while presenting: appfocus.cpp)
             on_key(latin_key(e.key));  // (a chord on a Russian or Greek layout as the key in its place on a US one: appdesktop.cpp)
             break;
+        case SDL_EVENT_KEY_UP: terms().key_up(latin_key(e.key)); break;  // (for a terminal's program that asked)
         case SDL_EVENT_TEXT_EDITING:
             desktop().ime_edit(e.edit);  // an input method's text being composed: shown at the cursor (appdesktop.cpp)
             break;
@@ -3657,6 +3658,8 @@ void App::on_key(const SDL_KeyboardEvent& k) {
         if (k.key == SDLK_F8) jump_if_moved(from);  // (a problem gone to: Ctrl+- comes back from it)
         return;
     }
+    // (Ctrl++ is Ctrl+Shift+= on most keyboards: the zoom's, below.)
+    if (!boxed && pane_->doc->term && k.key != SDLK_EQUALS && !command_has_key(k) && terms().spare_key(k)) return;
     command_key_elsewhere(k);  // (one of the commands' keys that is handled below: counted as that command)
     const bool shift = k.mod & SDL_KMOD_SHIFT;
     const bool cmd = k.mod & kCmd;
