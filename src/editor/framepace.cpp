@@ -168,7 +168,11 @@ void FramePacer::shown(u64 frame, u64 at_ns) {
 
 // The display's rate from the last frames' gaps: the one nearly all of them
 // have, whatever it was said to be; or, where they have none in common and
-// are no whole number of refreshes, a rate that varies.
+// are no whole number of refreshes, a rate that varies. (On a busy machine
+// frames are heard of late, which looks like that too. But one heard of late
+// leaves the next a gap shorter than any refresh, and later on the gaps are
+// all one refresh again: then the rate does not vary, or it makes no
+// difference now.)
 void FramePacer::measure() {
     constexpr u32 kNeed = 24;
     if (gap_count_ < kNeed) return;
@@ -179,18 +183,22 @@ void FramePacer::measure() {
     if (!mid || !said_ns_) return;
     const u64 room = std::max<u64>(mid / 25, 350'000);  // (when a frame is heard of varies by some tenths of a millisecond)
     u64 sum = 0;
-    u32 same = 0, between = 0;
+    u32 same = 0, between = 0, hasty = 0;
     for (u32 i = 0; i < n; ++i) {
         if (v[i] + room >= mid && v[i] <= mid + room) sum += v[i], ++same;
         const double r = ratio(v[i], said_ns_);
         const double off = std::fabs(r - std::round(r));
-        between += r > 1 && r < 2 && off > 0.15 && off * static_cast<double>(said_ns_) > 700'000;
+        const bool uneven = off > 0.15 && off * static_cast<double>(said_ns_) > 700'000;
+        between += uneven && r > 1 && r < 2;
+        hasty += uneven && r < 1;
     }
     const bool steady = same * 5 >= n * 4;
-    if (between * 3 >= n) {
+    const bool said_so = ratio(slowest_ns_, said_ns_) > 1.05;
+    if (between * 3 >= n && hasty * 4 < between) {
         variable_ = true;
         period_ns_ = said_ns_;
-    } else if (steady && !variable_) {
+    } else if (steady && (!variable_ || (!said_so && std::fabs(ratio(mid, said_ns_) - 1) < 0.05))) {
+        variable_ = false;
         period_ns_ = sum / same;
     }
 }

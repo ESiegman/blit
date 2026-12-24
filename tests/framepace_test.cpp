@@ -61,9 +61,11 @@ struct Ran {
 };
 
 // `frames` frames of a motion, each taking work() ms to make, and gpu() ms
-// of the GPU's to draw (one after another).
+// of the GPU's to draw (one after another), and heard of heard() ms after it
+// was shown.
+double none(int) { return 0; }
 template <class Work>
-Ran run(const Display& d, Motion m, int frames, Work work, double (*gpu)(int) = [](int) { return 0.0; }) {
+Ran run(const Display& d, Motion m, int frames, Work work, double (*gpu)(int) = none, double (*heard)(int) = none) {
     Ran r;
     FramePacer& p = r.pacer;
     Dice dice;
@@ -112,7 +114,7 @@ Ran run(const Display& d, Motion m, int frames, Work work, double (*gpu)(int) = 
         p.drawn(frame);
         waiting.emplace_back(frame, up);
         while (!waiting.empty() && waiting.size() > 1 && (waiting.front().second == 0 || waiting.front().second <= now)) {
-            p.shown(waiting.front().first, waiting.front().second ? waiting.front().second + static_cast<u64>(dice.roll() * 80'000) : 0);
+            p.shown(waiting.front().first, waiting.front().second ? waiting.front().second + static_cast<u64>(dice.roll() * 80'000 + heard(static_cast<int>(waiting.front().first)) * static_cast<double>(kMs)) : 0);
             waiting.pop_front();
         }
         p.motion(m);
@@ -247,6 +249,21 @@ void measures() {
     double off = 0;
     for (size_t i = 100; i < r.steps.size(); ++i) off = std::max(off, std::fabs(r.steps[i] - static_cast<double>(r.begun[i] - r.begun[i - 1]) * 144e-9));
     check("and the motion follows them too", off, 0, 0.01);
+    // It runs at its fastest for a while, then follows them again.
+    r = run({.kind = Display::kFollows, .hz = 144}, Motion::kMove, 600, light, [](int i) { return i >= 200 && i < 400 ? 2 : 8.5 + (i * 7 % 11) * 0.25; });
+    check("found out again after a while at its fastest", r.pacer.describe(), "up to 144 Hz, variable");
+    // A busy machine, where every other frame is heard of late, is no such display.
+    r = run({.hz = 60}, Motion::kMove, 300, light, none, [](int i) { return i % 2 ? 6.0 : 0.0; });
+    check("frames heard of late: the rate does not vary", r.pacer.describe(), "60 Hz");
+    // Nor for good where it did look like one: each frame later than the last.
+    auto later = [](int i) { return i < 100 ? i * 6.0 : 0.0; };
+    r = run({.hz = 60}, Motion::kMove, 100, light, none, later);
+    check("each heard of later than the last: taken for one that varies", r.pacer.describe(), "up to 60 Hz, variable");
+    r = run({.hz = 60}, Motion::kMove, 300, light, none, later);
+    check("no longer once the machine is less busy", r.pacer.describe(), "60 Hz");
+    r = run({.kind = Display::kFollows, .hz = 120, .slowest = 24}, Motion::kMove, 300, light);
+    check("one the system says varies does, at its fastest too", r.pacer.describe(), "24 to 120 Hz, variable");
+    r = run({.kind = Display::kFollows, .hz = 144}, Motion::kMove, 400, light, [](int i) { return 8.5 + (i * 7 % 11) * 0.25; });
     // Another display: what was measured of the last one does not hold.
     r.pacer.display(1'000'000'000 / 60);
     check("a new display, as it is said to be", r.pacer.describe(), "60 Hz");
