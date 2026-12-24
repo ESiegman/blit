@@ -1,0 +1,48 @@
+name: try
+on:
+  push:
+    branches: [claude/project-thread-yuv6rh]
+    paths: [.github/workflows/try.yml]
+permissions:
+  contents: read
+jobs:
+  sshd:
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - shell: powershell
+        run: |
+          Get-CimInstance Win32_OperatingSystem | % Caption
+          Get-Service sshd -ErrorAction SilentlyContinue | Out-String
+          if (-not (Get-Service sshd -ErrorAction SilentlyContinue)) { Add-WindowsCapability -Online -Name OpenSSH.Server~~~~0.0.1.0 }
+          mkdir -Force $HOME\.ssh | Out-Null
+          ssh-keygen -t ed25519 -N '""' -f $HOME\.ssh\id_ed25519 -q
+          mkdir -Force $env:ProgramData\ssh | Out-Null
+          Start-Service sshd
+          copy $HOME\.ssh\id_ed25519.pub $env:ProgramData\ssh\administrators_authorized_keys
+          icacls $env:ProgramData\ssh\administrators_authorized_keys /inheritance:r /grant "Administrators:F" /grant "SYSTEM:F"
+          wsl --version; wsl --list --online; docker version
+      - shell: python
+        run: |
+          import subprocess, os, base64, time
+          def ps(s): subprocess.run(["powershell", "-NoProfile", "-Command", s])
+          inner = r'''$i=[Console]::OpenStandardInput();$o=[Console]::OpenStandardOutput();$b=New-Object byte[] 4096;while(($n=$i.Read($b,0,4096)) -gt 0){$o.Write($b,0,$n);$o.Flush()}'''
+          enc = base64.b64encode(inner.encode("utf-16-le")).decode()
+          data = bytes(range(256)) * 8
+          user = os.environ["USERNAME"]
+          for shell in [None, r"C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe", r"C:\Program Files\PowerShell\7\pwsh.exe", r"C:\Program Files\Git\bin\bash.exe"]:
+              if shell: ps("New-ItemProperty -Path HKLM:\\SOFTWARE\\OpenSSH -Name DefaultShell -Value '%s' -PropertyType String -Force | Out-Null" % shell)
+              print("=====", shell, flush=True)
+              for name, cmd in {
+                  "label": ":;exec /bin/sh -c 'x=\"a b\"; echo \"$x\" && echo hi; ( echo in ) >/dev/null 2>&1 & echo done | cat'",
+                  "echo": "powershell -NoProfile -NonInteractive -ExecutionPolicy Bypass -InputFormat None -EncodedCommand " + enc,
+                  "echo cmd": "cmd /c powershell -NoProfile -NonInteractive -InputFormat None -EncodedCommand " + enc,
+                  "python": "python -c \"import sys;sys.stdout.buffer.write(sys.stdin.buffer.read())\"",
+                  "env": "set" if not shell else "echo $PATH" if "bash" in shell else "gci env: | select -exp Name",
+              }.items():
+                  t = time.time()
+                  try:
+                      r = subprocess.run(["ssh", "-T", "-o", "StrictHostKeyChecking=no", "-o", "BatchMode=yes", user + "@localhost", cmd], input=data, capture_output=True, timeout=60)
+                      print("--", name, r.returncode, "%.1fs" % (time.time() - t), "same" if r.stdout == data else r.stdout[:1500], r.stderr[:600], flush=True)
+                  except subprocess.TimeoutExpired as e:
+                      print("--", name, "timeout", (e.stdout or b"")[:200], (e.stderr or b"")[:200], flush=True)
