@@ -42,6 +42,9 @@
 #include "appgitmore.hpp"
 #include "apprangediff.hpp"
 #include "apppr.hpp"
+#include "appmpi.hpp"
+#include "appmpimap.hpp"
+#include "appmpivalues.hpp"
 #include "appnotebook.hpp"
 #include "appmatlab.hpp"
 #include "appmatlabcode.hpp"
@@ -1842,6 +1845,7 @@ struct App::Lent final : AppCore {
     bool schematic_click(Doc& d, float px, float py) override {
         app.floorplan().click(d, px, py);
         app.flash_wear().click(d, px, py);
+        app.mpi_map().click(d, px, py);
         app.kicad_probe().click(d, px, py);
         return app.netlist().click(d, px, py) || app.hdl().schematic_click(d, px, py);
     }
@@ -2611,6 +2615,9 @@ struct App::Features {
     BundleFeature debug_bundles{debugging, core, core, core, core, core, core, core, core};
     PrecisionFeature precision_checks{core, core, core, core, core, core};
     StepCheckFeature step_check{core, core, core, core, core, core};
+    MpiMapFeature mpi_waits{core, core, core, core, core};
+    MpiFeature mpi_runs{mpi_waits, core, core, core, core, core, core, core};
+    MpiValuesFeature mpi_compare{debugging, core, core, core, core, core, core};
     TermsFeature terminals{core, core, core, core, core, core, core, core, core, core, core, core, core};
     FindFeature finder{core, core, core, core, core, core, core, core, core, core, core};
     SnippetsFeature snippet_runs{core, core, core, core, core, core, core, core};
@@ -2772,6 +2779,9 @@ FlashLayoutFeature& App::flash_layout() { return features().flash_layout; }
 PrecisionFeature& App::precision() { return features().precision_checks; }
 ArtifactsFeature& App::artifacts() { return features().artifacts; }
 StepCheckFeature& App::step_check() { return features().step_check; }
+MpiFeature& App::mpi() { return features().mpi_runs; }
+MpiMapFeature& App::mpi_map() { return features().mpi_waits; }
+MpiValuesFeature& App::mpi_values() { return features().mpi_compare; }
 DebugDataFeature& App::debug_data() { return features().debug_data; }
 BundleFeature& App::bundles() { return features().debug_bundles; }
 Ppk2Feature& App::ppk2() { return features().ppk2; }

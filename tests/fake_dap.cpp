@@ -62,7 +62,8 @@
 //   debugger's words for a breakpoint's condition it could not evaluate)
 // (With $BLIT_FAKE_DAP_PROMPT set, it writes that once configured, with no
 // newline after it: a program's prompt, waiting for what is typed.)
-//   evaluate      "<the expression>" (one that starts with "fail" fails, as
+//   evaluate      "<the expression>" (cells: 1000, and 4000 where the process
+//                 attached to is MPI rank 1; one that starts with "fail" fails, as
 //                 lldb-dap 21 answers an expression before the program has stopped)
 //   completions   the words of a fixed list that start with the word before
 //                 the column, each to take that word's place; its start
@@ -126,6 +127,8 @@ bool raises = false;    // (and it raises an exception)
 bool catching = false;  // the exceptions uncaught or raised are stopped at
 bool gdb = false;       // as gdb (BLIT_FAKE_DAP_GDB)
 bool early = false;     // "initialized" said as soon as it is, as gdb has it (BLIT_FAKE_DAP_EARLY, or as gdb)
+bool refused_pause = false;  // the first pause refused already (BLIT_FAKE_DAP_LATE)
+i64 attached = 0;       // the process an attach named
 long attach_seq = -1;   // (as gdb, its attach not answered yet)
 // Python and native together (BLIT_FAKE_DAP_MIXED): as debugpy, a .py
 // program's process is 4242, its thread's system id 4242 and its Python
@@ -377,6 +380,18 @@ std::string exception_info() {
     return b + "}]}}";
 }
 
+// The rank an MPI launcher gave a process, by its environment (Linux's /proc; -1: none).
+int mpi_rank(i64 pid) {
+    std::string env;
+    if (FILE* f = std::fopen(("/proc/" + std::to_string(pid) + "/environ").c_str(), "rb")) {
+        for (int c = std::fgetc(f); c != EOF; c = std::fgetc(f)) env += static_cast<char>(c);
+        std::fclose(f);
+    }
+    for (const std::string_view name : {"OMPI_COMM_WORLD_RANK=", "PMIX_RANK="})
+        if (const size_t at = env.find(name); at != std::string::npos) return std::atoi(env.c_str() + at + name.size());
+    return -1;
+}
+
 int main(int argc, char** argv) {
     // (What it was started as, its name and its arguments, where BLIT_FAKE_DAP_RAN says.)
     if (const char* ran = std::getenv("BLIT_FAKE_DAP_RAN"); ran && *ran)
@@ -470,9 +485,11 @@ int main(int argc, char** argv) {
             if (!early) event("initialized");  // (as lldb-dap has it: once there is something to configure)
         } else if (command == "attach" && gdb) {  // (gdb attaches once it is configured, and answers then)
             attach_seq = v["seq"].integer();
+            attached = a["pid"].integer();
             if (!early) event("initialized");
         } else if (command == "attach") {
             native_side = mixed && a["pid"].integer() == 4242;
+            attached = a["pid"].integer();
             respond(v, true);
             if (!early) event("initialized");
         } else if (command == "setBreakpoints") {
@@ -493,6 +510,7 @@ int main(int argc, char** argv) {
             if (attach_seq >= 0)
                 send("{\"seq\":" + std::to_string(seq++) + ",\"type\":\"response\",\"request_seq\":" + std::to_string(std::exchange(attach_seq, -1)) + ",\"command\":\"attach\",\"success\":true,\"body\":{}}");
             event("process", py_side ? "{\"name\":\"fake\",\"startMethod\":\"launch\",\"systemProcessId\":4242}" : "{\"name\":\"fake\",\"startMethod\":\"launch\"}");
+            if (std::getenv("BLIT_FAKE_DAP_LATE")) continue;  // (attached to and going on)
             if (raises && catching && gdb) {  // (gdb stops at its catchpoint, which it calls a breakpoint)
                 event("stopped", R"({"reason":"breakpoint","hitBreakpointIds":[7],"threadId":1,"allThreadsStopped":true})");
                 continue;
@@ -636,6 +654,8 @@ int main(int argc, char** argv) {
                 std::fclose(f);
             }
             respond(v, true, R"({"result":"None","variablesReference":0})");
+        } else if (command == "evaluate" && a["expression"].str() == "cells") {  // (an MPI rank's, by its number: rank 1 has too many)
+            respond(v, true, "{\"result\":\"" + std::string(mpi_rank(attached) == 1 ? "4000" : "1000") + "\",\"type\":\"int\",\"variablesReference\":0}");
         } else if (command == "evaluate") {
             const std::string_view e = a["expression"].str();
             const bool repl = a["context"].str() == "repl";
@@ -653,6 +673,12 @@ int main(int argc, char** argv) {
             respond(v, true, completions(a["text"].str(), a["column"].integer()));
         } else if ((command == "continue" || command == "pause") && std::getenv("BLIT_FAKE_DAP_HANG")) {  // (a GPU that will not stop: running on, a pause never coming)
             respond(v, true, command == "continue" ? R"({"allThreadsContinued":true})" : "{}");
+        } else if (command == "pause" && std::getenv("BLIT_FAKE_DAP_LATE") && !std::exchange(refused_pause, true)) {  // (lldb-dap, asked just after it attached)
+            send("{\"seq\":" + std::to_string(seq++) + ",\"type\":\"response\",\"request_seq\":" + std::to_string(v["seq"].integer()) +
+                 R"(,"command":"pause","success":false,"message":"Process is not running."})");
+        } else if (command == "pause" && std::getenv("BLIT_FAKE_DAP_LATE")) {
+            respond(v, true);
+            stopped("pause");
         } else if (command == "stepOut" && gdb) {  // (gdb refuses to step out of the outermost frame, and nothing stops)
             send("{\"seq\":" + std::to_string(seq++) + ",\"type\":\"response\",\"request_seq\":" + std::to_string(v["seq"].integer()) +
                  R"(,"command":"stepOut","success":false,"message":"\"finish\" not meaningful in the outermost frame."})");

@@ -108,5 +108,15 @@ private:
 // run ended once `stop` is asked for. False, and why, if it could not start;
 // false alone if it was stopped.
 bool engine_script(const std::string& host, const std::string& cwd, const std::string& script, const std::string& input, std::stop_token stop, const std::function<void(std::string_view line)>& on_line, std::string* why);
+// A program run to its end, and all it said (the first `most` bytes of
+// each), for a thread that has several to run in turn; called off as `stop`
+// says. Never on the main thread.
+struct EngineSaid {
+    EngineExit exit;
+    std::string out, err;
+    bool ran() const { return exit.started && !exit.cancelled; }
+    std::string why() const;  // why it did not start, else its last words of error, else its exit status
+};
+EngineSaid engine_say(EngineSpec spec, const std::stop_token& stop, size_t most = size_t{64} << 20);
 
 }  // namespace blit

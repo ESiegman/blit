@@ -863,6 +863,17 @@ std::vector<Leaf> leader_tree() {
     cmd("d%c", "first step that changes\xE2\x80\xA6", "Find the first step whose result changes\xE2\x80\xA6");
     cmd("d%C", "show that step", "Show the first step whose result changes");
     cmd("d%X", "stop looking for it", "Stop looking for the step that changes");
+    group("d@", "mpi ranks");
+    cmd("d@r", "run, output by rank\xE2\x80\xA6", "Run an MPI program, its output by rank\xE2\x80\xA6");
+    cmd("d@o", "the output", "Show the MPI ranks' output");
+    cmd("d@s", "split this output", "Split this output by MPI rank");
+    cmd("d@w", "record where they wait\xE2\x80\xA6", "Record where the MPI ranks wait\xE2\x80\xA6");
+    cmd("d@m", "map of the waiting", "Show where the MPI ranks wait");
+    cmd("d@x", "stop the run", "Stop the MPI run");
+    cmd("d@d", "debug each rank", "Debug each MPI rank");
+    cmd("d@v", "compare a variable\xE2\x80\xA6", "Compare a variable across the MPI ranks\xE2\x80\xA6");
+    cmd("d@p", "pause every rank", "Pause every MPI rank");
+    cmd("d@c", "continue every rank", "Continue every MPI rank");
     group("dM", "memory");
     cmd("dMn", "next page", "Next page of memory");
     cmd("dMp", "previous page", "Previous page of memory");
