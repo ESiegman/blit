@@ -12,18 +12,21 @@ a note, each found from the other once both have changed. Links between notes: n
 after [[, a link followed (its note made, if there is none), peeked at and
 its uses listed, the Links and Tags tabs, and a note renamed with every link
 to it. The side panel's Notes tab: the notes about where the cursor is, in
-C++, VHDL and a PDF, and those hidden from it. Notes and sections embedded in
+C++, VHDL and a PDF, and those hidden from it. The notes checked for problems, and their
+fixes looked over, made and undone. Notes and sections embedded in
 others and pictures, drawn in the preview, and what is pasted and dropped into
 a note. A note shown finished as it is edited: what is drawn, the cursor's line
 as it is written, Vim, the mouse, the keys of lists and tables. (The reading, the
 searching, the links' edits and the embeds themselves: tests/notemd_test.cpp,
 tests/notesdb_test.cpp, tests/notelinks_test.cpp, tests/noteembed_test.cpp,
-tests/notelive_test.cpp and tests/notelists_test.cpp.)
+tests/notelive_test.cpp, tests/notelists_test.cpp and, for the check,
+tests/notehealth_test.cpp.)
 """
 
 import datetime
 import os
 import re
+import shutil
 import struct
 import subprocess
 import sys
@@ -855,6 +858,157 @@ def test_moved_folder(t):
     b("key:cmd+shift+E;panel;text:math;key:F2;key:cmd+A;text:algebra;key:Return;treewait;settle;noteswait;settle:5000;noteswait;frame")
     t.check("links into it", read(d, "By path.md"), "[[algebra/Groups]] [r](algebra/Rings.md)\n")
     t.check("and out of it, as they were right", read(d, "algebra/Groups.md"), LINKED["math/Groups.md"])
+
+
+# ---------------------------------------------------------------- the notes checked
+
+ENTER = "key:cmd+Return" if sys.platform == "darwin" else "key:ctrl+Return"
+WRONG = {
+    "Compilers.md": "# Compilers\n\nSee [[Parzers]], [[Parsers#Lft recursion]] and ![[tree.pngg]].\n[[Nowhere at all]] #compiler\n",
+    "Parsers.md": "# Parsers\n\n## Left recursion\n\nBack to [[Compilers]]. ![[tree.png]] #compiler\n",
+    "Alone.md": "# Alone\n\nNothing links here. [[Parsers]] #compilers/old\n",
+    "Lexers.md": "# Lexers\n\nRead with [[Parsers]].\n",
+    "Automata.md": "# Automata\n\nLexers are automata. [[Compilers]]\n",
+    "Hollow.md": "---\ntags: [later]\n---\n# Hollow\n\n- \n",
+    "daily/2026-01-05.md": "Read [[Hollow]] and [[Automata]].\n",
+    "templates/Class.md": "# {{title}}\n\n[[No such note]]\n",
+}
+
+
+def wrong(t):
+    """A notes folder with something of each kind wrong in it."""
+    d = t.path("My Notes")
+    for name, text in WRONG.items():
+        os.makedirs(os.path.dirname(os.path.join(d, name)), exist_ok=True)
+        with open(os.path.join(d, name), "w") as f:
+            f.write(text)
+    os.makedirs(os.path.join(d, "attachments"))
+    for name in ("tree.png", "old.png"):
+        shutil.copy(PNG(t), os.path.join(d, "attachments", name))
+    t.init(INIT + 'blit.opt.notes.folder = "%s"\n' % d)
+    return d
+
+
+def every_byte(d):
+    """What each file of a folder holds, hidden ones left out."""
+    all = {}
+    for top, dirs, names in os.walk(d):
+        dirs[:] = [n for n in dirs if not n.startswith(".")]
+        for n in names:
+            if not n.startswith("."):
+                with open(os.path.join(top, n), "rb") as f:
+                    all[os.path.relpath(os.path.join(top, n), d)] = f.read()
+    return all
+
+
+CHECK = "command:Check the notes for problems;noteswait;settle:5000;frame;"
+
+
+def health(b, script=""):
+    """The list's lines, spaces between columns made one."""
+    return [" ".join(l.split()) for l in b((script or "frame;") + "lsptext")[-1].split(" / ")]
+
+
+def rows(lines):
+    return [l for l in lines if l.startswith(("[ ]", "[x]"))]
+
+
+def test_health_list(t):
+    # Each kind of problem, listed with what would be done; ticked by key
+    # and by kind, another fix chosen; and nothing written by any of it.
+    d = wrong(t)
+    was = every_byte(d)
+    b = window(t, d, size="1800x1200")
+    lines = health(b, CHECK)
+    t.check("how many", lines[0], "9 problems in 8 notes")
+    t.check("by kind", [l for l in lines if l.split(" ")[0] in ("Broken", "Notes", "Unused", "Nearly", "Empty")], ["Broken links 4", "Notes nothing links to 2", "Unused pictures 1", "Nearly the same tags 1", "Empty notes 1"])
+    t.check("each of them", rows(lines), [
+        "[ ] Compilers:3 [[Parzers]] no such note \u2192 link to Parsers (1 of 3)",
+        "[ ] Compilers:3 [[Parsers#Lft recursion]] no such heading in Parsers \u2192 link to #Left recursion (1 of 3)",
+        "[ ] Compilers:3 ![[tree.pngg]] no such file \u2192 take it out",
+        "[ ] Compilers:4 [[Nowhere at all]] no such note \u2192 keep its text, not the link (1 of 2)",
+        "[ ] Alone \u2192 link it from a note you choose (1 of 2)",
+        "[ ] Lexers \u2192 link it where Automata names it (1 of 3)",
+        "[ ] attachments/old.png \u2192 delete it",
+        "[ ] #compiler 2, #compilers 1 \u2192 all #compiler (1 of 2)",
+        "[ ] Hollow linked to in 1 note \u2192 delete it, and the links to it (1 of 2)",
+    ])
+    now = health(b, "key:x;frame;")
+    t.check("ticked", (now[0], len([l for l in now if l.startswith("[x]")])), ("9 problems in 8 notes, 1 ticked", 1))
+    t.check("all of its kind", health(b, "key:a;frame;")[0], "9 problems in 8 notes, 4 ticked")
+    t.check("and none of them", health(b, "key:a;frame;")[0], "9 problems in 8 notes")
+    was_first, now_first = rows(health(b))[0], rows(health(b, "key:c;frame;"))[0]
+    t.check("another fix", ("(1 of " in was_first, "(2 of " in now_first, was_first.split("\u2192")[1] != now_first.split("\u2192")[1]), (True, True, True))
+    t.check("nothing written", every_byte(d) == was, True)
+    t.check("Enter: at the link", "Compilers.md" in b("key:Return;settle;frame;tabsdump;statusdump")[-2], True)
+    b.close()
+
+
+def test_health_fixes(t):
+    # All of it put right at once: shown first, what is deleted too; then
+    # one undo has every byte back.
+    d = wrong(t)
+    was = every_byte(d)
+    b = window(t, d, os.path.join(d, "Parsers.md"), size="1800x1200")
+    health(b, CHECK)
+    b(";key:];".join(["key:a"] * 5) + ";frame;key:f;settle:5000;frame")
+    ask = "\n".join(b("finddump"))
+    t.check("asked where a note nothing links to is to be linked", "Alone" in ask or "which note" in ask, True)
+    shown = b("text:Compilers;frame;key:Return;settle:5000;noteswait;frame;lsptext")[-1]
+    t.check("the preview", shown.startswith("Fixes for the notes"), True)
+    t.check("what would be deleted, with what is in it", [x in shown for x in ("Hollow.md", "- # Hollow", "old.png")], [True] * 3)
+    t.check("nothing done yet", every_byte(d) == was, True)
+    b(ENTER + ";remotewait;settle:5000;noteswait;settle:5000;frame")
+    now = every_byte(d)
+    t.check("deleted: the empty note and the picture no note shows", sorted(set(was) - set(now)), ["Hollow.md", "attachments/old.png"])
+    t.check("and none made", sorted(set(now) - set(was)), [])
+    t.check("the notes", {n: now[n].decode() for n in now if n.endswith(".md") and now[n] != was[n]}, {
+        "Alone.md": "# Alone\n\nNothing links here. [[Parsers]] #compiler/old\n",
+        "Automata.md": "# Automata\n\n[[Lexers]] are automata. [[Compilers]]\n",
+        "Compilers.md": "# Compilers\n\nSee [[Parsers]], [[Parsers#Left recursion]] and .\nNowhere at all #compiler\n\n- [[Alone]]\n",
+        "daily/2026-01-05.md": "Read Hollow and [[Automata]].\n",
+    })
+    t.check("checked again", health(b, CHECK)[0], "Nothing wrong in 7 notes")
+    b("command:Undo the last change to files;remotewait;settle:5000;noteswait;frame")
+    t.check("one undo: every byte is back", every_byte(d) == was, True)
+    b.close()
+
+
+def test_health_unsaved(t):
+    # What is typed and not saved counts; the fix goes into the open tab's
+    # text; one row's own fix, with nothing ticked; from a code window.
+    d = wrong(t)
+    note = os.path.join(d, "Lexers.md")
+    b = t.blit(note, size="1800x1200")
+    lines = rows(health(b, "key:Down;key:Down;key:End;text: [[Automatta]];" + CHECK))
+    at = next((i for i, l in enumerate(lines) if "Automatta" in l), None)
+    t.check("a link not saved yet", at is not None, True)
+    first = next(i for i, l in enumerate(b("lsptext")[-1].split(" / ")) if "Automatta" in l)
+    b("open:%s;frame;" % note + CHECK + "clickat:%d,12;frame;key:f;settle:5000;frame" % (first + 1))
+    shown = b("lsptext")[-1]
+    t.check("its fix alone", ("[[Automata]]" in shown, "Hollow" in shown), (True, False))
+    b(ENTER + ";remotewait;settle:5000;noteswait;frame")
+    t.check("in the text typed", "Read with [[Parsers]]. [[Automata]]" in b("open:%s;frame;lsptext" % note)[-1], True)
+
+
+def test_health_well(t):
+    # A folder with nothing wrong, and none at all.
+    d = t.path("My Notes")
+    os.makedirs(d)
+    for n, x in (("A.md", "See [[B]].\n"), ("B.md", "See [[A]].\n")):
+        with open(os.path.join(d, n), "w") as f:
+            f.write(x)
+    t.init(INIT + 'blit.opt.notes.folder = "%s"\n' % d)
+    b = window(t, d)
+    t.check("nothing wrong", health(b, CHECK)[0], "Nothing wrong in 2 notes")
+    with open(os.path.join(d, "B.md"), "w") as f:
+        f.write("See [[Aa]].\n")
+    t.check("the list follows the notes", drive.wait_for(lambda: health(b, "noteswait;settle;frame;")[0].startswith("2 problems in 2 notes")), True)
+    b("open:%s;frame;key:cmd+A;text:See [[A]].;save;noteswait;settle;frame" % os.path.join(d, "B.md"))
+    t.check("its tab come back to: checked again", health(b, "key:ctrl+Tab;key:ctrl+Tab;frame;noteswait;settle;frame;")[0], "Nothing wrong in 2 notes")
+    b.close()
+    t.init(INIT + 'blit.opt.notes.folder = "%s"\n' % t.path("none"))
+    t.check("no folder: said", any("There is no notes folder" in l for l in t.once("command:Check the notes for problems;frame;toastdump")), True)
 
 
 # ---------------------------------------------------------------- pictures and embeds

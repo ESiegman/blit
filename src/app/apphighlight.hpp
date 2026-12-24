@@ -50,7 +50,6 @@ private:
     PanelHost& panels_;
     Status& status_;
     TaskRunner& tasks_;
-    std::function<void()> before_;              // (what the notes' index told of its changes before this did)
     std::map<std::string, std::string> note_;   // (the note chosen for a PDF's passages, by its file's name)
     bool asked_ = false, again_ = false;        // (a refresh under way; one more after it)
     u32 saving_ = 0;
