@@ -56,6 +56,7 @@
 #include "encoding.hpp"
 #include "fsio.hpp"
 #include "grammars.hpp"
+#include "hops.hpp"
 #include "look.hpp"
 #include "lsp.hpp"
 #include "remote.hpp"

@@ -6,6 +6,7 @@
 #include "compat.hpp"  // (BLIT_HAS_EMBED)
 #include "app.hpp"
 #include "blitstate.hpp"
+#include "hops.hpp"
 #include "perfhud.hpp"
 #include "appvim.hpp"
 #include "appsnippet.hpp"
@@ -1641,7 +1642,7 @@ bool App::remote_quit_jobs() {
     for (size_t i = 0; i < jobs.size(); ++i) {
         const auto& [host, n] = jobs[i];
         what += i == 0 ? "" : i + 1 == jobs.size() ? " and " : ", ";
-        what += i == 0 ? std::to_string(n) + (n == 1 ? " job is" : " jobs are") + " running on " + host : std::to_string(n) + " on " + host;
+        what += i == 0 ? std::to_string(n) + (n == 1 ? " job is" : " jobs are") + " running on " + hop_label(host) : std::to_string(n) + " on " + hop_label(host);
     }
     what += total == 1 ? ": keep it running, or end it?" : ": keep them running, or end them?";
     const SDL_MessageBoxButtonData buttons[] = {

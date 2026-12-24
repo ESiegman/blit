@@ -67,6 +67,7 @@ int main() {
     check("Distrobox's list", read("distrobox",
                "ID           | NAME                 | STATUS             | IMAGE                         \n"
                "0123456789ab | dev                  | Up 2 hours         | registry.fedoraproject.org/fedora-toolbox:41\n"
+               ",org.opencon | ,org.opencontainers.image.title=ubuntu/dev,/sys | ,org.opencontainers.image.title=ubuntu/dev,/sys | ,org.opencontainers.image.title=ubuntu/dev,/sys\n"
                "ba9876543210 | arch                 | Exited (0) 3 days ago | quay.io/toolbx/arch-toolbox:latest\n"),
           "[dev/dev/running/Up 2 hours/registry.fedoraproject.org/fedora-toolbox:41//]"
           "[arch/arch/exited/Exited (0) 3 days ago/quay.io/toolbx/arch-toolbox:latest//]");

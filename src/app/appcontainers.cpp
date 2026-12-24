@@ -447,13 +447,13 @@ void ContainersFeature::fill(Doc& d) {
     }
     // (the cursor on the line it was on, by what is on it)
     i64 at = -1;
-    if (t.listed && !t.placed && was_kind != ContainersTab::Row::kNone && was_name != t.placed_on) t.placed = true;
+    if (!t.placed && was_kind != ContainersTab::Row::kNone && was_name != t.placed_on) t.placed = true;
     for (size_t i = 0; i < t.lines.size(); ++i)
         if (t.placed ? (was_kind != ContainersTab::Row::kNone && t.lines[i].kind == was_kind && line_key(t.lines[i]) == was_name) : t.lines[i].kind != ContainersTab::Row::kNone) {
             at = static_cast<i64>(i);
             break;
         }
-    if (t.listed && at >= 0 && !t.placed) t.placed_on = line_key(t.lines[static_cast<size_t>(at)]), t.placed = t.envs_asked == 0;
+    if (at >= 0 && !t.placed) t.placed_on = line_key(t.lines[static_cast<size_t>(at)]), t.placed = t.listed && t.envs_asked == 0;
     panels_.view_fill(d.id, std::move(text), std::move(off), std::move(style), at, 0);
 }
 

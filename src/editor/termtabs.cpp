@@ -1422,7 +1422,7 @@ TermTabs::News TermTabs::sync(TermView& v) {
             if (!shown.empty()) title = shown;
         }
         if (title.size() > 60) title = "\xE2\x80\xA6" + title.substr(title.size() - 59);
-        n.title = v.host.empty() ? title : title + " (" + v.host + ")";
+        n.title = v.host.empty() ? title : title + " (" + hop_label(v.host) + ")";
     }
     if (!v.ended) return n;
     n.ended = true;

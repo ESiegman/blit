@@ -22,6 +22,7 @@
 #include "apppython.hpp"
 #include "doc.hpp"
 #include "font.hpp"
+#include "hops.hpp"
 #include "look.hpp"
 #include "shell.hpp"
 #include "sphinxinv.hpp"
@@ -902,7 +903,7 @@ void DocsFeature::man_done() {
             }
         }
         it = man_jobs_.erase(it);
-        const std::string where = j->host.empty() ? std::string() : " on " + j->host;
+        const std::string where = j->host.empty() ? std::string() : " on " + hop_label(j->host);
         // (Its section from its file, where it was looked for in several: printf.3.gz is printf(3).)
         if (j->title == j->name && !j->file.empty()) {
             std::string base = j->file.substr(j->file.rfind('/') + 1);

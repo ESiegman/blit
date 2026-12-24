@@ -111,7 +111,7 @@ void ThrowawayFeature::open() {
             });
             status_.choose_typed(chosen);
         }
-        status_.find_ask_footer("Another's name can be typed: it is fetched, and removed with the container");
+        status_.find_ask_footer("Another's name can be typed, and is fetched");
     });
 }
 

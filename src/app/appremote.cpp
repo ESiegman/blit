@@ -20,6 +20,7 @@
 #include "appremote.hpp"
 #include "doc.hpp"
 #include "fsio.hpp"
+#include "hops.hpp"
 #include "remote.hpp"
 #include "remotefiles.hpp"
 #include "scripthooks.hpp"
@@ -170,7 +171,7 @@ void RemoteFeature::hold_box(u8 what, u64 doc) {
         ++files;
         std::string host, there;
         split_remote(path, &host, &there);
-        names = name_of(there) + " on " + host;
+        names = name_of(there) + " on " + hop_label(host);
     }
     const std::string prompt = (files > 1 ? "Saving " + std::to_string(files) + " files" : "Saving " + names) + "\xE2\x80\xA6";
     const bool closing = what == Ui::kHoldClose;

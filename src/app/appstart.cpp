@@ -43,6 +43,7 @@
 #include "fsio.hpp"
 #include "git.hpp"
 #include "grammars.hpp"
+#include "hops.hpp"
 #include "libraries.hpp"
 #include "look.hpp"
 #include "matlab.hpp"
@@ -2237,7 +2238,7 @@ void App::project_cells(u32 cols, u32 rows) {
         const bool waiting = s.pypi_loading && s.pypi_wanted;  // (PyPI's list on its way: not a problem)
         put(box, font, msg_row, s.left, fit_text(s.error, s.width), waiting ? ink::kMuted : ink::kError);
     } else if (s.creating) {  // (on its thread: and first, what the machine has, if that has not come)
-        const std::string what = "Creating " + s.name + (remote ? " on " + host : " in " + home_short(s.where)) +
+        const std::string what = "Creating " + s.name + (remote ? " on " + hop_label(host) : " in " + home_short(s.where)) +
                                  (s.create_wanted ? ": looking at what " + std::string(remote ? "it" : "this machine") + " has first" : std::string());
         put(box, font, msg_row, s.left, fit_text(what + "\xE2\x80\xA6", s.width), ink::kMuted);
     } else if (s.libraries_wanted) {

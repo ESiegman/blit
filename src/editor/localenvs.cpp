@@ -47,7 +47,9 @@ std::vector<ContainerRow> distrobox_read(std::string_view out) {
             if (bar == std::string_view::npos) break;
             l.remove_prefix(bar + 1);
         }
-        if (cells.size() < 4 || cells[0] == "ID" || cells[1].empty()) return;
+        // (Its header; and what it makes of an image whose labels hold a line's end.)
+        const bool id = !cells[0].empty() && std::ranges::all_of(cells[0], [](unsigned char c) { return std::isxdigit(c) != 0; });
+        if (cells.size() < 4 || !id || cells[1].empty()) return;
         ContainerRow r;
         r.id = r.name = cells[1], r.status = cells[2], r.image = cells[3];
         r.state = r.status.starts_with("Up") || r.status.starts_with("running") ? "running" : "exited";

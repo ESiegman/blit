@@ -652,9 +652,9 @@ named on the tab's last line, and the others are listed all the same.
 - **Lima** and **OrbStack**: `s` starts a machine that is stopped.
 
 `$BLIT_DISTROBOX`, `$BLIT_LIMACTL`, `$BLIT_ORBCTL` and `$BLIT_NIX` name
-another program in place of each. (Nix was tried for real. Distrobox, Lima
-and OrbStack were tested with stand-ins that answer as their command lines
-do, not yet with the real ones.)
+another program in place of each. (Nix and Distrobox were tried for real.
+Lima and OrbStack were tested with stand-ins that answer as their command
+lines do, not yet with the real ones.)
 
 ### A throwaway container
 

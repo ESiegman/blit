@@ -16,6 +16,7 @@
 
 #include "app.hpp"
 #include "appcrash.hpp"
+#include "hops.hpp"
 #include "perfhud.hpp"
 #include "appcommands.hpp"
 #include "appterm.hpp"
@@ -129,7 +130,7 @@ u64 App::term_open(const std::string& dir_given, const std::string& command, con
     const bool remote = split_remote(s.dir, &host, &there);
     const size_t at = std::min(pane_->tab + 1, pane_->docs.size());  // (after the tab in front; first in a split with none yet)
     Doc* d = add_doc(at);
-    d->title = !title.empty() ? (remote ? title + " (" + host + ")" : title) : remote ? "Terminal: " + host : "Terminal";  // (a build's there names its machine)
+    d->title = !title.empty() ? (remote ? title + " (" + hop_label(host) + ")" : title) : remote ? "Terminal: " + hop_label(host) : "Terminal";  // (a build's there names its machine)
     d->read_only = true;  // (its text is the program's: saving it is no saving)
     TermTabs::set_doc(*v, d->id);
     d->term = std::move(v);
@@ -998,7 +999,7 @@ void App::term_follow(const std::string& given) {
     if (!v) return notify("Cannot follow " + path + ": " + err, 1);
     const size_t at = std::min(pane_->tab + 1, pane_->docs.size());
     Doc* d = add_doc(at);
-    d->title = remote ? s.title + " (" + host + ")" : s.title;
+    d->title = remote ? s.title + " (" + hop_label(host) + ")" : s.title;
     d->read_only = true;
     TermTabs::set_doc(*v, d->id);
     d->term = std::move(v);

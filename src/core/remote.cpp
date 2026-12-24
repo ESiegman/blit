@@ -1650,7 +1650,7 @@ struct Remote::Impl {
                 }
             }
         }
-        fail(std::format("the connection to {} was lost", self->host_));
+        fail(std::format("the connection to {} was lost", hop_label(self->host_)));
     }
 
     // A request, and its answer (false if there is none: no connection, or it
@@ -2338,7 +2338,7 @@ bool Remote::write(const std::string& path, std::string data, std::string* err, 
         answered = m.call(kWrite, w.b, &a, 300'000, std::move(data), true);
     }
     if (!answered) {
-        if (err) *err = std::format("no connection to {}", host_);
+        if (err) *err = std::format("no connection to {}", hop_label(host_));
         return false;
     }
     Reader r(a.data(), a.size());
@@ -2392,7 +2392,7 @@ bool Remote::write_parts(const std::string& path, const std::function<bool(std::
             at += n;
             if (end) {
                 if (!m.call(kWritePart, w.b, &a, 300'000, std::move(piece), true)) {
-                    if (err) *err = std::format("no connection to {}", host_);
+                    if (err) *err = std::format("no connection to {}", hop_label(host_));
                     return false;
                 }
                 Reader r(a.data(), a.size());
@@ -2402,7 +2402,7 @@ bool Remote::write_parts(const std::string& path, const std::function<bool(std::
                 return ok;
             }
             if (!m.enqueue(frame_head(kWritePart, 0, w.b, n), std::move(piece), true, true)) {
-                if (err) *err = std::format("no connection to {}", host_);
+                if (err) *err = std::format("no connection to {}", hop_label(host_));
                 return false;
             }
             if (n == 0) break;
@@ -2460,7 +2460,7 @@ bool Remote::trash(const std::string& path, std::string* err, std::string* into)
     w.str(path);
     std::string a;
     if (!impl_->call(kTrash, w.b, &a)) {
-        if (err) *err = std::format("no connection to {}", host_);
+        if (err) *err = std::format("no connection to {}", hop_label(host_));
         return false;
     }
     Reader r(a.data(), a.size());
@@ -2477,7 +2477,7 @@ bool Remote::trash(const std::string& path, std::string* err, std::string* into)
 }
 bool Remote::untrash(const std::string& into, const std::string& path, std::string* err) {
     if (agent_level() < 14) {
-        if (err) *err = std::format("blit's agent on {} is an older one, which cannot take things back out of its trash", host_);
+        if (err) *err = std::format("blit's agent on {} is an older one, which cannot take things back out of its trash", hop_label(host_));
         return false;
     }
     Writer w;
@@ -2670,7 +2670,7 @@ bool Remote::spawn(const std::vector<std::string>& argv, const std::string& cwd,
     else w.u8(flags);
     std::string a;
     bool ok = m.call(rows ? kSpawnPty : kSpawn, w.b, &a);
-    std::string why = std::format("no connection to {}", host_);
+    std::string why = std::format("no connection to {}", hop_label(host_));
     if (ok) {
         Reader r(a.data(), a.size());
         ok = r.u8() != 0;
