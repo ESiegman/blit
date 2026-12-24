@@ -211,7 +211,7 @@ if(BLIT_DEV)
   # The ISA tab's readers (src/editor/isa.hpp), against llvm-objdump's, clang's and rocprofv3's outputs (tests/drive/isa.py).
   add_executable(blit_isa_test tests/isa_test.cpp src/editor/isa.cpp src/editor/asm.cpp src/editor/gpuwaves.cpp src/editor/gpusample.cpp src/editor/gpukit.cpp)
   target_link_libraries(blit_isa_test PRIVATE blit_syntax blit_lsp)
-  add_executable(blit_trace_test tests/trace_test.cpp src/editor/traceindex.cpp src/editor/tracereaders.cpp src/editor/traceperfetto.cpp src/editor/traceview.cpp src/editor/sysview.cpp)
+  add_executable(blit_trace_test tests/trace_test.cpp src/editor/traceindex.cpp src/editor/tracereaders.cpp src/editor/traceperfetto.cpp src/editor/traceview.cpp src/editor/sysview.cpp src/editor/traceotf2.cpp)
   target_link_libraries(blit_trace_test PRIVATE blit_lsp blit_core)
   # A board's core dump read and served to gdb (tests/dump_test.cpp).
   add_executable(blit_dump_test tests/dump_test.cpp)
@@ -265,6 +265,12 @@ if(BLIT_DEV)
   target_include_directories(blit_arraystore_test SYSTEM PRIVATE third_party/openexr/external/zstd/lib)
   target_link_libraries(blit_arraystore_test PRIVATE blit_archive blit_lsp blit_core)
   add_test(NAME arraystore COMMAND blit_arraystore_test ${CMAKE_SOURCE_DIR}/tests/arrays)
+  # Nsight Compute's reports read into the Compute tab, and one compared with another (tests/ncureport_test.cpp).
+  add_executable(blit_ncureport_test tests/ncureport_test.cpp src/editor/ncureport.cpp src/editor/compute.cpp src/editor/chunkcodec.cpp src/editor/chart.cpp src/editor/memchart.cpp src/editor/look.cpp src/editor/textbox.cpp src/editor/sql.cpp src/editor/sqldb.cpp src/editor/sqldb_sqlite.cpp src/editor/sqldb_postgres.cpp src/editor/sqltext.cpp)
+  target_include_directories(blit_ncureport_test SYSTEM PRIVATE third_party/openexr/external/zstd/lib)
+  target_link_libraries(blit_ncureport_test PRIVATE blit_archive blit_lsp blit_core blit_sqlite)
+  add_test(NAME ncureport COMMAND blit_ncureport_test)
+  add_dependencies(blit blit_ncureport_test)
   # Sound files of every kind of sample, and their waveform, spectrogram and tones (tests/audio_test.cpp).
   add_executable(blit_audio_test tests/audio_test.cpp src/editor/audiofile.cpp src/editor/audioview.cpp src/editor/fft.cpp)
   target_link_libraries(blit_audio_test PRIVATE blit_core)

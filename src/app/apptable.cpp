@@ -411,6 +411,7 @@ struct TableFeature::CompareUi {
         std::string host, prefix, dir, self;     // where the database is, and its own workload's folder
         std::shared_ptr<const ComputeModel> m;
         bool listed = false;                      // (else compared)
+        bool reports = false;                     // (its choices are report files, not workload folders)
         std::vector<std::pair<std::string, std::string>> folders;  // each workload folder beside it, its GPU's arch
         std::string db, why;                      // (compared) the database it made, or why not
     };
@@ -465,12 +466,16 @@ void TableFeature::compute_compare(u64 doc, const std::string& full, std::shared
     d.dir = path.substr(0, path.rfind('/'));
     d.self = d.dir + "/" + m->workload + "/workload";
     // The workload folders beside it (as the GPU counters kind keeps them), each with its GPU's arch.
+    // (A report holds all of its own, so another is compared with it here: the reports beside it.)
+    d.reports = !m->each.empty();
+    if (d.reports) d.self = path;
     EngineSpec spec;
     spec.host = host;
     spec.argv = {"/bin/sh", "-c",
-                 "for d in \"$1\"/*/workload; do [ -f \"$d/sysinfo.csv\" ] || continue; "
-                 "a=$(awk -F, 'NR==1 {for (i = 1; i <= NF; i++) {f = $i; gsub(/\"/, \"\", f); if (f == \"gpu_arch\") c = i}} NR==2 && c {v = $c; gsub(/\"/, \"\", v); print v}' \"$d/sysinfo.csv\" 2>/dev/null); "
-                 "echo \"$d|$a\"; done; true",
+                 d.reports ? "for f in \"$1\"/*.ncu-rep \"$1\"/*.ncu-repz; do [ -f \"$f\" ] && echo \"$f|\"; done; true"
+                           : "for d in \"$1\"/*/workload; do [ -f \"$d/sysinfo.csv\" ] || continue; "
+                             "a=$(awk -F, 'NR==1 {for (i = 1; i <= NF; i++) {f = $i; gsub(/\"/, \"\", f); if (f == \"gpu_arch\") c = i}} NR==2 && c {v = $c; gsub(/\"/, \"\", v); print v}' \"$d/sysinfo.csv\" 2>/dev/null); "
+                             "echo \"$d|$a\"; done; true",
                  "sh", d.dir};
     spec.timeout_ms = 30'000;
     auto lines = std::make_shared<std::vector<std::string>>();
@@ -523,6 +528,21 @@ void TableFeature::compute_compare_done() {
             continue;
         }
         const ComputeModel& m = *d.m;
+        if (d.reports) {
+            std::vector<std::string> items, files;
+            if (m.base) items.push_back("No baseline"), files.push_back({});
+            for (const auto& [file, none] : d.folders)
+                if (file != d.self) items.push_back(base_of(file)), files.push_back(d.prefix + file);
+            if (items.empty()) {
+                status_.notify("No report to compare " + m.workload + " with: no other one beside it in " + d.dir + (d.host.empty() ? "" : " on " + d.host), 1);
+                continue;
+            }
+            status_.choose("Compare " + m.workload + " with", std::move(items), [this, files, id = d.doc](int i) {
+                Doc* doc = docs_.find_doc(id);
+                if (i >= 0 && static_cast<size_t>(i) < files.size() && doc && doc->table && tables_) tables_->tabs.compute_baseline(*doc->table, files[static_cast<size_t>(i)]);
+            });
+            continue;
+        }
         // What to compare with: the database's other workloads, none, and the folders beside it.
         struct Choice {
             i64 row = -2;          // (a workload in the database; -1: none)

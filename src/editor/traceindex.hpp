@@ -60,6 +60,10 @@ public:
     u32 detail(std::string text);     // its id (0 is none)
     void span(u32 track, u64 t0, u64 t1, std::string_view name, u64 corr = 0, std::string detail = {}, std::string_view place = {});
     void span_with(u32 track, u64 t0, u64 t1, std::string_view name, u64 corr, u32 detail);  // (its detail's id, from detail())
+    void span_of_names(u32 track, u64 t0, u64 t1, u32 name, u64 corr, u32 detail, u32 place);  // (each an id, from name() and detail())
+    // A correlation id found only once every span was read: each one's
+    // from `first` on becomes `to` its place there (0: none).
+    void join(const std::vector<u64>& to, u64 first = 0);
     void instant(u32 track, u64 t, std::string_view name);
     void counter(u32 track, u64 t, double value);
     // Times made to start from the earliest, spans sorted and laid into rows.

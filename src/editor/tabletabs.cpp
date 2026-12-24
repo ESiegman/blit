@@ -27,6 +27,7 @@
 #include "datafile.hpp"
 #include "fsio.hpp"
 #include "matfile.hpp"
+#include "ncureport.hpp"
 #include "numbuf.hpp"
 #include "numplot.hpp"
 #include "raster.hpp"
@@ -50,6 +51,7 @@ u64 remote_most() {
 #endif
     return kRemoteMost;
 }
+constexpr u64 kReportMost = 1ull << 30;       // (an Nsight Compute report)
 constexpr u64 kRemoteDbMost = 512ull << 20;  // (a database: rocprof-compute's analysis, say)
 constexpr u64 kSqlRowsMost = 5'000'000;   // (a table's or query's rows held, at most)
 constexpr u64 kMatMost = 2ull << 30;       // (a MAT-file's bytes read, at most)
@@ -608,6 +610,12 @@ struct TableTabs::Impl {
         ComputeView& c = *v.compute;
         v.values.request_stop();
         v.values = {};
+        if (!c.m->each.empty()) {  // (a report's: all of them read with it)
+            const i64 b = compute_base_kernel(*c.m, c.kernel);
+            const bool there = c.m->base && b >= 0 && static_cast<size_t>(b) < c.m->base->each.size();
+            compute_set_values(c, c.kernel, c.kernel < c.m->each.size() ? c.m->each[c.kernel] : nullptr, there ? c.m->base->each[static_cast<size_t>(b)] : nullptr);
+            return;
+        }
         if (c.kernel == 0) {
             compute_set_values(c, 0, c.m->all, c.m->base ? c.m->base->all : nullptr);
             return;
@@ -646,6 +654,33 @@ struct TableTabs::Impl {
             TableDone d;
             d.kind = TableDone::kCompute;
             d.compute = compute_load(*db, stop, &d.why, shown, base);
+            {
+                std::lock_guard lock(sh->mu);
+                sh->computing = false;
+                if (!stop.stop_requested()) sh->done.push_back(std::move(d));
+            }
+            post_wake(Wake::kTable);
+        });
+    }
+
+    // A report read as the baseline of the one shown ("": none).
+    void compute_baseline(TableView& v, const std::string& path) {
+        if (!v.compute || v.compute->m->each.empty()) return;
+        v.values.request_stop();
+        std::shared_ptr<TableShared> sh = v.sh;
+        {
+            std::lock_guard lock(sh->mu);
+            sh->computing = true;
+        }
+        v.compute->message = path.empty() ? "" : "Reading " + path.substr(path.find_last_of('/') + 1) + "\xE2\x80\xA6";
+        v.values = std::jthread([sh, m = v.compute->m, kernel = v.compute->kernel, path](std::stop_token stop) {
+            TableDone d;
+            d.kind = TableDone::kCompute;
+            d.kernel = kernel;
+            std::string bytes;
+            if (path.empty()) d.compute = compute_against(*m, nullptr);
+            else if (fs_read_whole(path, &bytes, &d.why, kReportMost, stop))
+                if (std::shared_ptr<const ComputeModel> base = ncu_load(bytes, path.substr(path.find_last_of('/') + 1), stop, &d.why)) d.compute = compute_against(*m, std::move(base));
             {
                 std::lock_guard lock(sh->mu);
                 sh->computing = false;
@@ -1569,6 +1604,7 @@ TableTabs::~TableTabs() = default;
 
 bool TableTabs::is_table_path(std::string_view path) { return blit::is_table_path(path); }
 bool TableTabs::is_db_path(std::string_view path) { return blit::is_db_path(path); }
+bool TableTabs::is_report_path(std::string_view path) { return is_ncu_path(path); }
 bool TableTabs::is_mat_path(std::string_view path) { return blit::is_mat_path(path); }
 
 void TableTabs::answer(TableView& v, const std::string& sql, std::shared_ptr<TableSource> rows, bool cut, bool wrote) {
@@ -1634,6 +1670,14 @@ std::shared_ptr<TableView> TableTabs::open(const std::string& full, u64 doc, std
         if (data != DataKind::kNpy && data != DataKind::kNpz) python_of = impl_->host.python_for(full);
         impl_->read(*v, [full, name = v->name, sh, have, data, given = std::move(given), python_of = std::move(python_of)](std::stop_token stop, TableDone& d) mutable {
             data_open(full, name, data, have, std::move(given), python_of, sh, stop, d);
+        });
+        return v;
+    }
+    if (is_report_path(full)) {  // (an Nsight Compute report: the Compute tab, its metrics as a table behind it)
+        impl_->read(*v, [full, name = v->name, have, given = std::move(given)](std::stop_token stop, TableDone& d) mutable {
+            if (!have && !fs_read_whole(full, &given, &d.why, kReportMost, stop)) return;
+            d.compute = ncu_load(given, name, stop, &d.why);
+            if (d.compute) d.src = compute_table(*d.compute);
         });
         return v;
     }
@@ -2237,6 +2281,12 @@ TableTabs::Key TableTabs::key(TableView& v, const SDL_KeyboardEvent& k) {
         m.host.redraw();
         return Key::kTook;
     }
+    if (v.compute && !v.compute_on && !v.db && k.key == SDLK_BACKSPACE && !ctrl) {  // (a report's metrics: back to the Compute tab)
+        v.compute_on = true;
+        ++v.gen;
+        m.host.redraw();
+        return Key::kTook;
+    }
     if ((v.db || v.members) && v.listing && k.key == SDLK_BACKSPACE && !ctrl) {
         if (v.src == v.listing) {
             if (v.compute && !v.compute_on) {
@@ -2617,6 +2667,7 @@ void TableTabs::mouse_down(TableView& v, const SDL_MouseButtonEvent& b, float px
 }
 
 void TableTabs::compute_reload(TableView& v, i64 shown, i64 base) { impl_->compute_reload(v, shown, base); }
+void TableTabs::compute_baseline(TableView& v, const std::string& path) { impl_->compute_baseline(v, path); }
 
 bool TableTabs::busy(std::span<TableView* const> all) const {
     for (TableView* const v : all) {
@@ -2675,7 +2726,7 @@ std::string TableTabs::dump_more(const TableView* v, std::string_view what) cons
         }
         return out;
     }
-    if (v->compute && v->compute_on && (what == "desc" || what == "blocks" || what == "block" || what == "kernels" || what == "chart" || what == "chart items")) return compute_dump(*v->compute, what);
+    if (v->compute && v->compute_on && (what == "desc" || what == "blocks" || what == "block" || what == "notes" || what == "kernels" || what == "chart" || what == "chart items")) return compute_dump(*v->compute, what);
     if (what == "clip") return "copied: " + one_line(v->clip);
     if (what == "widths") {  // (each column on show, and what the bottom row says at its right)
         std::string out;

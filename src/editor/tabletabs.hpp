@@ -70,6 +70,7 @@ public:
 
     static bool is_table_path(std::string_view path);  // a CSV or TSV
     static bool is_db_path(std::string_view path);     // a SQLite database: its tables
+    static bool is_report_path(std::string_view path);  // an Nsight Compute report: the Compute tab (ncureport.hpp)
     static bool is_mat_path(std::string_view path);    // a MATLAB MAT-file: its variables (matfile.hpp)
     static bool is_data_path(std::string_view path);   // NumPy's .npz, Parquet, a workbook, files of arrays (datafile.hpp; an .npy may be a picture's)
 
@@ -135,6 +136,8 @@ public:
     // A Compute tab's workloads read again: `shown` compared with `base`
     // (their rows in the database; shown -1: the last; base -1: none).
     void compute_reload(TableView& v, i64 shown, i64 base);
+    // A report compared with another one's file, the baseline ("": with none).
+    void compute_baseline(TableView& v, const std::string& path);
 
     // (The tests: the tab as they see it; with `what`: "clip", what was
     // copied; "info", a column's figures; "opened", what Enter opened;

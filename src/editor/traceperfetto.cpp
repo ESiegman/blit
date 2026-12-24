@@ -28,82 +28,15 @@
 #include <map>
 #include <unordered_map>
 
+#include "protowire.hpp"
 #include "tracereaders.hpp"
 
 namespace blit {
 
 namespace {
 
-// One field of a message as read: its number, its wire type, and its value
-// (a varint's or a fixed's as a number; a length-delimited one's bytes).
-struct Field {
-    u32 num = 0;
-    u8 wire = 0;
-    u64 v = 0;
-    std::string_view bytes;
-};
-
-class Reader {
-public:
-    explicit Reader(std::string_view b) : b_(b) {}
-    bool next(Field* f) {
-        if (at_ >= b_.size() || bad_) return false;
-        u64 key = 0;
-        if (!varint(&key)) return bad_ = true, false;
-        f->num = static_cast<u32>(key >> 3);
-        f->wire = static_cast<u8>(key & 7);
-        f->bytes = {};
-        switch (f->wire) {
-            case 0:
-                if (!varint(&f->v)) return bad_ = true, false;
-                return true;
-            case 1:
-                if (b_.size() - at_ < 8) return bad_ = true, false;
-                f->v = 0;
-                for (int i = 7; i >= 0; --i) f->v = (f->v << 8) | static_cast<u8>(b_[at_ + static_cast<size_t>(i)]);
-                at_ += 8;
-                return true;
-            case 5:
-                if (b_.size() - at_ < 4) return bad_ = true, false;
-                f->v = 0;
-                for (int i = 3; i >= 0; --i) f->v = (f->v << 8) | static_cast<u8>(b_[at_ + static_cast<size_t>(i)]);
-                at_ += 4;
-                return true;
-            case 2: {
-                u64 n = 0;
-                if (!varint(&n) || n > b_.size() - at_) return bad_ = true, false;
-                f->bytes = b_.substr(at_, n);
-                at_ += n;
-                return true;
-            }
-            default: return bad_ = true, false;
-        }
-    }
-    bool bad() const { return bad_; }
-
-private:
-    bool varint(u64* out) {
-        u64 r = 0;
-        for (int shift = 0; shift < 64 && at_ < b_.size(); shift += 7) {
-            const u8 c = static_cast<u8>(b_[at_++]);
-            r |= static_cast<u64>(c & 0x7f) << shift;
-            if (c < 0x80) return *out = r, true;
-        }
-        return false;
-    }
-    std::string_view b_;
-    size_t at_ = 0;
-    bool bad_ = false;
-};
-
-double as_double(u64 bits) {
-    double d;
-    std::memcpy(&d, &bits, sizeof d);
-    return d;
-}
-
 // A packed or unpacked repeated varint/fixed64 field's values.
-void each_number(const Field& f, auto&& fn) {
+void each_number(const WireField& f, auto&& fn) {
     if (f.wire != 2) return fn(f.v);
     // (packed: varints one after another)
     for (size_t at = 0; at < f.bytes.size();) {
@@ -176,8 +109,8 @@ public:
     bool zstd = false;
 
     bool trace(std::string_view bytes, int depth = 0) {
-        Reader r(bytes);
-        Field f;
+        WireReader r(bytes);
+        WireField f;
         while (r.next(&f))
             if (f.num == 1 && f.wire == 2) packet(f.bytes, depth);
         return !r.bad();
@@ -191,8 +124,8 @@ private:
         u32 clock = 0, seq_id = 0, flags = 0;
         bool cleared = false;
         std::string_view event, interned, defaults, desc, snapshot, compressed;
-        Reader r(b);
-        Field f;
+        WireReader r(b);
+        WireField f;
         while (r.next(&f)) {
             switch (f.num) {
                 case 8: ts = f.v, has_ts = true; break;
@@ -248,14 +181,14 @@ private:
         };
         std::vector<C> cs;
         u32 primary = 6;  // (BUILTIN_CLOCK_BOOTTIME)
-        Reader r(b);
-        Field f;
+        WireReader r(b);
+        WireField f;
         while (r.next(&f)) {
             if (f.num == 2 && f.wire == 0) primary = static_cast<u32>(f.v);
             if (f.num != 1 || f.wire != 2) continue;
             C c;
-            Reader q(f.bytes);
-            Field g;
+            WireReader q(f.bytes);
+            WireField g;
             while (q.next(&g)) {
                 if (g.num == 1) c.id = static_cast<u32>(g.v);
                 else if (g.num == 2) c.ts = g.v;
@@ -282,13 +215,13 @@ private:
 
     void read_defaults(Seq& s, std::string_view b) {
         // TracePacketDefaults: timestamp_clock_id (58), track_event_defaults (11) {track_uuid 11}.
-        Reader r(b);
-        Field f;
+        WireReader r(b);
+        WireField f;
         while (r.next(&f)) {
             if (f.num == 58) s.default_clock = static_cast<u32>(f.v);
             if (f.num == 11 && f.wire == 2) {
-                Reader q(f.bytes);
-                Field g;
+                WireReader q(f.bytes);
+                WireField g;
                 while (q.next(&g))
                     if (g.num == 11) s.default_track = g.v;
             }
@@ -296,14 +229,14 @@ private:
     }
 
     void read_interned(Seq& s, std::string_view b) {
-        Reader r(b);
-        Field f;
+        WireReader r(b);
+        WireField f;
         while (r.next(&f)) {
             if (f.wire != 2 || f.num < 1 || f.num > 3) continue;
             u64 iid = 0;
             std::string_view name;
-            Reader q(f.bytes);
-            Field g;
+            WireReader q(f.bytes);
+            WireField g;
             while (q.next(&g)) {
                 if (g.num == 1) iid = g.v;
                 else if (g.num == 2) name = g.bytes;
@@ -315,8 +248,8 @@ private:
     void read_desc(std::string_view b) {
         u64 uuid = 0;
         Desc d;
-        Reader r(b);
-        Field f;
+        WireReader r(b);
+        WireField f;
         std::string static_name;
         while (r.next(&f)) {
             switch (f.num) {
@@ -328,8 +261,8 @@ private:
                 case 3: {  // ProcessDescriptor: pid 1, cmdline 2, process_name 6
                     d.process = true;
                     std::string cmd, pname;
-                    Reader q(f.bytes);
-                    Field g;
+                    WireReader q(f.bytes);
+                    WireField g;
                     while (q.next(&g)) {
                         if (g.num == 1) d.pid = g.v;
                         else if (g.num == 6) pname = std::string(g.bytes);
@@ -340,8 +273,8 @@ private:
                 }
                 case 4: {  // ThreadDescriptor: pid 1, tid 2, thread_name 5
                     d.thread = true;
-                    Reader q(f.bytes);
-                    Field g;
+                    WireReader q(f.bytes);
+                    WireField g;
                     while (q.next(&g)) {
                         if (g.num == 1) d.pid = g.v;
                         else if (g.num == 2) d.tid = g.v;
@@ -363,8 +296,8 @@ private:
         e.t = t;
         e.track = s.default_track;
         bool has_track = false;
-        Reader r(b);
-        Field f;
+        WireReader r(b);
+        WireField f;
         while (r.next(&f)) {
             switch (f.num) {
                 case 9: e.type = static_cast<u8>(f.v); break;
@@ -374,7 +307,7 @@ private:
                 case 3: each_number(f, [&](u64 v) { if (auto it = s.cats.find(v); it != s.cats.end() && e.cat.empty()) e.cat = it->second; }); break;
                 case 22: if (e.cat.empty()) e.cat = std::string(f.bytes); break;
                 case 30: e.value = static_cast<double>(static_cast<i64>(f.v)); break;
-                case 44: e.value = as_double(f.v); break;
+                case 44: e.value = f.real(); break;
                 case 47:
                 case 36:
                 case 48: each_number(f, [&](u64 v) { if (!e.flow) e.flow = v; }); break;
@@ -390,8 +323,8 @@ private:
     void annotation(Seq& s, std::string_view b, std::string* args) {
         // DebugAnnotation: name_iid 1 or name 10; bool 2, uint 3, int 4, double 5, string 6, pointer 7.
         std::string name, value;
-        Reader r(b);
-        Field f;
+        WireReader r(b);
+        WireField f;
         while (r.next(&f)) {
             switch (f.num) {
                 case 1: if (auto it = s.ann.find(f.v); it != s.ann.end()) name = it->second; break;
@@ -399,7 +332,7 @@ private:
                 case 2: value = f.v ? "true" : "false"; break;
                 case 3: value = std::to_string(f.v); break;
                 case 4: value = std::to_string(static_cast<i64>(f.v)); break;
-                case 5: value = std::to_string(as_double(f.v)); break;
+                case 5: value = std::to_string(f.real()); break;
                 case 6: value = std::string(f.bytes); break;
                 case 7: {
                     char h[24];
@@ -422,8 +355,8 @@ private:
 bool looks_like_perfetto(std::string_view head) {
     // A Trace's first field: packet (1), length-delimited: 0x0a, then a varint length, then a TracePacket's first key.
     if (head.size() < 3 || static_cast<u8>(head[0]) != 0x0a) return false;
-    Reader r(head.substr(0, std::min<size_t>(head.size(), 4096)));
-    Field f;
+    WireReader r(head.substr(0, std::min<size_t>(head.size(), 4096)));
+    WireField f;
     return r.next(&f) && f.num == 1 && f.wire == 2;
 }
 

@@ -87,7 +87,7 @@ void ProfileFeature::trace_memory() {
 
 void ProfileFeature::trace_pick() {
     const std::string start = workspace_.build_root();
-    status_.ask_file("Open a trace (rocpd database, rocprofv3 CSV, Chrome trace JSON)", start.empty() ? std::string() : start + "/", [this](const std::string& path) {
+    status_.ask_file("Open a trace (rocpd, Nsight Systems, OTF2, Perfetto, Chrome trace JSON, rocprofv3 CSV)", start.empty() ? std::string() : start + "/", [this](const std::string& path) {
         if (!path.empty()) trace_open(full_path(path));
     });
 }
@@ -120,6 +120,7 @@ void ProfileFeature::trace_open(const std::string& path) {
                 t.v.ix = std::move(ix);
                 t.v.about = std::move(about);
                 t.v.init();
+                if (!t.v.about.broken.empty()) status_.notify("Not all of " + leaf(t.v.path) + " could be read: " + t.v.about.broken, 1);
             }
             ++t.gen;
             status_.redraw();

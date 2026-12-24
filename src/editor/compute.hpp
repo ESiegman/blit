@@ -1,7 +1,8 @@
 #pragma once
-// The Compute tab: a rocprof-compute analysis database (`rocprof-compute
-// analyze --output-format db`, its tables prefixed compute_) shown as
-// rocprof-compute's report is, in blit. A heading (the workload, the GPU and
+// The Compute tab: a GPU's kernels and their metrics. A rocprof-compute
+// analysis database (`rocprof-compute analyze --output-format db`, its
+// tables prefixed compute_) shown as rocprof-compute's report is, in blit;
+// or an Nsight Compute report (ncureport.hpp makes its model). A heading (the workload, the GPU and
 // its arch, its partition modes, ROCm's and the tool's versions), the kernel
 // list with each one's share of the GPU time, and every block of metrics drawn
 // from metric_definition as it is grouped there (table_name, then
@@ -9,7 +10,7 @@
 // named "Percent of Peak" drawn with a bar. The chosen kernel's values (the
 // first row: all kernels, the workload's own) are read on a thread of the
 // table tab's (tabletabs.cpp), which owns the database and lays this out
-// in its place.
+// in its place; a report's are in its model, read with it.
 #include <memory>
 #include <stop_token>
 #include <string>
@@ -62,11 +63,29 @@ struct ComputeRoof {
     std::unordered_map<std::string, double> peaks;  // as named there: "FP32Flops", "MFMAF16Flops", "MFMAI8Ops"
     std::string matrix = "MFMA";    // (or "WMMA")
     double peak(const std::string& type, bool matrix_ops) const;  // NaN: none
+    // Or plots as the file itself describes them (Nsight Compute's), one on
+    // show at a time in the data types' place.
+    struct Ceiling {
+        std::string name;
+        double peak = 0, gbs = 0;  // GFLOP/s, and the memory's GB/s that leads up to it
+    };
+    struct Point {
+        u32 kernel = 0;  // (in ComputeModel::kernels)
+        std::string name;
+        double x = 0, y = 0;  // FLOP/byte, GFLOP/s
+    };
+    struct Plot {
+        std::string name;
+        std::vector<Ceiling> ceilings;
+        std::vector<Point> points;
+    };
+    std::vector<Plot> plots;
 };
 
 struct ComputeMetric {
     i64 uuid = 0;
     std::string id, name, desc, unit;  // id: "2.1.3"
+    double scale = 1;                  // (its values are in thousands, millions of what was counted: its unit's)
 };
 
 // A block's table (a sub_table_name of a table_name): its metrics in the
@@ -76,13 +95,23 @@ struct ComputeTable {
     std::vector<u32> metrics;          // (in ComputeModel::metrics)
 };
 
+// What a tool's rules say of a kernel, under the block it is about.
+struct ComputeNote {
+    enum Kind : u8 { kPlain, kGood, kWarning, kWrong, kAdvice } kind = kPlain;
+    std::string block_no, title;
+    std::vector<std::string> text;  // (its paragraphs; one that begins with spaces is laid out already)
+};
+
 // Each metric's values, as named, in the order the database has them.
 struct ComputeValues {
     std::unordered_map<i64, std::vector<std::pair<std::string, double>>> of;
+    std::unordered_map<i64, std::string> said;  // (a metric whose value is text)
+    std::vector<ComputeNote> notes;
 };
 
 struct ComputeModel {
     std::string workload, gpu, arch, partition, rocm, tool, schema;
+    std::string tool_name = "rocprof-compute", runtime = "ROCm";  // (whose versions tool and rocm are)
     bool schema_unknown = false;  // (a major version this reader was not written for)
     i64 workload_id = 0;
     u32 workloads = 1;
@@ -92,8 +121,10 @@ struct ComputeModel {
     std::vector<ComputeMetric> metrics;
     std::vector<ComputeTable> tables;
     std::shared_ptr<const ComputeValues> all;  // the workload's values
+    std::vector<std::shared_ptr<const ComputeValues>> each;  // every kernel's, by its place in `kernels` (a report's; empty: asked of the database)
     ComputeRoof roof;
-    bool has_roof = false;  // (ceilings or points: block 4 drawn)
+    bool has_roof = false;  // (ceilings or points: block roof_no drawn)
+    std::string roof_no = "4";
     std::shared_ptr<const MemLayout> mem;  // block 3's layout (null: block 3 as a table)
     std::string mem_note;                  // (why a layout there was not read)
     std::unordered_map<std::string, u32> by_id;  // a metric_id's metric
@@ -105,8 +136,18 @@ struct ComputeModel {
     u32 base_only = 0;                        // kernels only in the baseline
 };
 
+// A report's model against another's, the baseline: kernels matched by name.
+std::shared_ptr<const ComputeModel> compute_against(const ComputeModel& m, std::shared_ptr<const ComputeModel> base);
+
+// A report's metrics as a table: a row for each kernel's value of each.
+std::shared_ptr<SqlTable> compute_table(const ComputeModel& m);
+
 // The roofline for one data type, one level of points (-1: all), as the chart renderer draws it.
 void compute_roof_chart(const ComputeModel& m, u32 type, i32 level, Chart* out);
+
+// How many data types (or plots) the roofline has, and the name of one.
+u32 compute_roof_types(const ComputeModel& m);
+std::string compute_roof_type(const ComputeModel& m, u32 type);
 
 // Whether a database's list of tables (SqlDb::objects) is an analysis
 // database's.
@@ -135,10 +176,12 @@ struct ComputeView {
     bool g = false;
     // The blocks as lines: a block's title, a table's title, its columns' names, a metric, a gap.
     struct Line {
-        enum Kind : u8 { kBlock, kSub, kHead, kRow, kGap, kRoofTitle, kRoof, kMemTitle, kMem } kind = kGap;
-        u32 table = 0, metric = 0;
+        enum Kind : u8 { kBlock, kSub, kHead, kRow, kGap, kRoofTitle, kRoof, kMemTitle, kMem, kNoteTitle, kNote } kind = kGap;
+        u32 table = 0, metric = 0;  // (a note's: which of the kernel's, and which of its lines)
     };
     std::vector<Line> lines;
+    std::vector<std::vector<std::string>> note_lines;  // each note's text, wrapped to note_cols
+    u32 note_cols = 0;
     u32 btop = 0, cur = 0;  // the first line on show, and the cursor's (a metric's, or the roofline's title)
     // The roofline (block 4): its data type, the level of points shown (-1: all).
     u32 roof_type = 0;

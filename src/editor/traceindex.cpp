@@ -59,6 +59,18 @@ void TraceIndex::span(u32 track, u64 t0, u64 t1, std::string_view nm, u64 corr, 
     spans_.push_back(s);
 }
 
+void TraceIndex::span_of_names(u32 track, u64 t0, u64 t1, u32 nm, u64 corr, u32 det, u32 place) {
+    if (track >= tracks_.size()) return;
+    TraceSpan s;
+    s.t0 = t0, s.t1 = std::max(t0, t1), s.track = track, s.name = nm < names_.size() ? nm : 0, s.corr = corr, s.detail = det < details_.size() ? det : 0, s.place = place < names_.size() ? place : 0;
+    spans_.push_back(s);
+}
+
+void TraceIndex::join(const std::vector<u64>& to, u64 first) {
+    for (TraceSpan& s : spans_)
+        if (s.corr >= first && s.corr - first < to.size()) s.corr = to[s.corr - first];
+}
+
 void TraceIndex::instant(u32 track, u64 t, std::string_view nm) {
     if (track < tracks_.size()) instants_[track].push_back({t, name(nm)});
 }
