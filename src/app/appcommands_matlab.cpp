@@ -8,6 +8,7 @@
 #include "app.hpp"
 #include "appcommands.hpp"
 #include "appmatlab.hpp"
+#include "appmatlabjobs.hpp"
 #include "appmex.hpp"
 #include "appmltbx.hpp"
 #include "appnotebook.hpp"
@@ -43,6 +44,9 @@ BLIT_COMMANDS(Matlab, 2300) {
     cmds.own("Show what the MATLAB function needs (files and toolboxes)", {}, [this] { matlab_tools().depends(); }).needs |= kNeedMatlab;
     cmds.own("Generate C from the MATLAB function (MATLAB Coder)\xE2\x80\xA6", {}, [this] { matlab_tools().codegen(); }).needs |= kNeedMatlab;
     cmds.own("Install a MATLAB toolbox\xE2\x80\xA6", {}, [this] { matlab_tools().toolbox_install(); }).needs |= kNeedMatlab;
+    cmds.own("Show MATLAB's parallel pool and batch jobs", {}, [this] { matlab_jobs().open(); }).needs |= kNeedMatlab;
+    cmds.own("Start or stop MATLAB's parallel pool\xE2\x80\xA6", {}, [this] { matlab_jobs().pool(); }).needs |= kNeedMatlab;
+    cmds.own("Send the MATLAB file as a batch job\xE2\x80\xA6", {}, [this] { matlab_jobs().send(); }).needs |= kNeedMatlab;
     cmds.own("Show the Simulink model", {}, [this] { slx().show(); }).needs |= kNeedMatlab;
     cmds.own("Run the Simulink model (sim)", {}, [this] { slx().run(); }).needs |= kNeedMatlab;
     cmds.own("Compare fixed point with floating point\xE2\x80\xA6", {}, [this] { slx().compare(); }).needs |= kNeedMatlab;

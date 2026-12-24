@@ -68,6 +68,12 @@ public:
     virtual std::string matlab_dump() = 0;
 
     virtual void matlab_vars_stale() = 0;
+
+    // The command, section or script it is running, its first line ("": none);
+    // whether it is at its prompt with nothing asked of it (false: not
+    // started, too).
+    virtual std::string matlab_running() = 0;
+    virtual bool matlab_idle() = 0;
 };
 
 }  // namespace blit

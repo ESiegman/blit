@@ -89,6 +89,7 @@
 #include "appsyntaxdiff.hpp"
 #include "apphandoff.hpp"
 #include "appmemmap.hpp"
+#include "appmatlabjobs.hpp"
 #include "appmltbx.hpp"
 #include "appcontainer.hpp"
 #include "appesp.hpp"
@@ -1163,6 +1164,8 @@ struct App::Lent final : AppCore {
     void matlab_restart() override { app.matlab().restart(); }
     std::string matlab_dump() override { return app.matlab().dump(); }
     void matlab_vars_stale() override { app.matlab().vars_stale(); }
+    std::string matlab_running() override { return app.matlab().running(); }
+    bool matlab_idle() override { return app.matlab().idle(); }
     void md_view_beside(bool keep_keys) override {
         Pane* const keep = app.pane_;
         app.markdown().open();
@@ -2470,6 +2473,7 @@ struct App::Features {
     ContainerFeature dev_container{core, core, core, core};
     MatlabToolsFeature matlab_tools{core, core, core, core, core};
     MatlabCheckFeature matlab_checks{core, core, core, core};
+    MatlabJobsFeature matlab_jobs{core, core, core, core, core, core, core};
     SyntaxDiffFeature syntax_diff{core, core, core, core, core};
     LibFuzzFeature libfuzz{core, core, core, core, core};
     CozFeature coz{core, core, core, core};
@@ -2733,6 +2737,7 @@ EspFeature& App::esp() { return features().esp; }
 ContainerFeature& App::dev_container() { return features().dev_container; }
 MatlabToolsFeature& App::matlab_tools() { return features().matlab_tools; }
 MatlabCheckFeature& App::matlab_checks() { return features().matlab_checks; }
+MatlabJobsFeature& App::matlab_jobs() { return features().matlab_jobs; }
 SyntaxDiffFeature& App::syntax_diff() { return features().syntax_diff; }
 LibFuzzFeature& App::libfuzz() { return features().libfuzz; }
 CozFeature& App::coz() { return features().coz; }
