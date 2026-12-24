@@ -162,7 +162,7 @@ jobs:
       - name: Build
         run: |
           ccache --zero-stats
-          cmake --build build-debug -j ${{ runner.environment == 'self-hosted' && 10 || 3 }}
+          cmake --build build-debug -j ${{ runner.environment == 'self-hosted' && 10 || 3 }} -- -k 0
           ccache --show-stats
 
       - if: runner.environment == 'github-hosted' && ((github.event_name == 'push' && github.ref == 'refs/heads/main') || github.event_name == 'pull_request')
