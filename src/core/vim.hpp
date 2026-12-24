@@ -204,7 +204,8 @@ public:
     // The marks kept for the file `path`, given to its document (`off`: a
     // line and a byte in it as an offset there).
     void marks_for(u64 buffer, const std::string& path, const std::function<u64(u64 line, u64 col)>& off);
-    // A document closed: its marks kept by its file, for when it is opened again.
+    // A document closed: its marks kept by its file, for when it is opened
+    // again; what was shelved for it (jumps, changes) let go.
     void marks_away(u64 buffer, const MarkWhere& where);
     // A mark with a capital letter (one in all the files, as Vim's are):
     // the document it is in and where (`buffer`, `off`), else the file a

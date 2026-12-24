@@ -342,10 +342,12 @@ add_executable(blit
   main.cpp
 )
 # The editor's benchmark and screenshot modes.
+# and compared (appbenchres.cpp), what a soak test measures (appsoak.cpp).
 if(BLIT_DEV)
   target_sources(blit PRIVATE
     appbench.cpp
     appdrive.cpp
+    appsoak.cpp
   )
 endif()
 target_include_directories(blit PRIVATE ${CMAKE_CURRENT_SOURCE_DIR} ${CMAKE_SOURCE_DIR}/src/editor)

@@ -49,6 +49,7 @@ public:
     void stopped(bool stopped);  // (a board's session stopped, or ended: the GPIO and clock tabs read again)
     bool key(const SDL_KeyboardEvent& k);  // (r in the GPIO and clock tree tabs: read again)
     void perms_check();     // "Check the probe and serial port permissions"
+    void doc_closed(u64 doc);  // (its CubeMX blocks let go)
     u32 cubemx_gutter(const Doc& d, u64 line);  // a line in a USER CODE block of a generated file: its mark
     void cubemx_preview();  // "Preview CubeMX's generation" (into a folder of its own, then compared)
     bool ldscript_outline();     // a linker script's MEMORY regions and SECTIONS, as the outline

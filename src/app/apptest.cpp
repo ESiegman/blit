@@ -2698,6 +2698,8 @@ void TestsFeature::junit_again() {
 
 // ---------------------------------------------------------------- in the text
 
+void TestsFeature::doc_closed(u64 doc) { testui_->defs.erase(doc); }
+
 // The tests defined in a document, where (line, test or -1), kept until its
 // text or the tests change.
 const std::vector<std::pair<u32, int>>& TestsFeature::defs(const Doc& d) {
