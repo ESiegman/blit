@@ -200,11 +200,11 @@ void ask(const std::string& root, unsigned gen, unsigned wait_ms, const std::str
             std::lock_guard l(g_mu);
             const auto it = g_envs.find(root);
             if (it == g_envs.end() || it->second.gen != gen) return;  // (forgotten meanwhile)
-            Entry& e = it->second;
-            times = e.failed = got.error.empty() ? 0 : e.failed + 1;
-            e.asking = false;
-            e.ended = std::chrono::steady_clock::now();
-            e.env = std::move(got);
+            Entry& now = it->second;
+            times = now.failed = got.error.empty() ? 0 : now.failed + 1;
+            now.asking = false;
+            now.ended = std::chrono::steady_clock::now();
+            now.env = std::move(got);
             tell = g_notify;
         }
         if (tell && times <= 1) tell();
