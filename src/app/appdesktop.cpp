@@ -64,6 +64,7 @@
 #include "scripthooks.hpp"
 #include "termtabs.hpp"
 #include "toolchains.hpp"
+#include "uri.hpp"
 #include "watch.hpp"
 #include "textbox.hpp"
 #include "wake.hpp"
@@ -544,21 +545,6 @@ int run_quiet(const std::vector<std::string>& argv) {
     return process_run(spec, nullptr, 0);
 }
 
-#if !defined(__APPLE__)  // (a Mac's Finder is told the path itself)
-std::string file_uri(const std::string& path) {
-    std::string out = "file://";
-    for (const unsigned char c : path) {
-        if (std::isalnum(c) || std::strchr("/-_.~", c)) out += static_cast<char>(c);
-        else {
-            char b[4];
-            std::snprintf(b, sizeof b, "%%%02X", c);
-            out += b;
-        }
-    }
-    return out;
-}
-#endif
-
 }  // namespace
 
 // The file chosen in the system's file manager: macOS's Finder (open -R);
@@ -586,16 +572,6 @@ void App::reveal_in_file_manager(const std::string& path) {
 }
 
 // ---------------------------------------------------------------- asking, and files changed on disk
-
-namespace {
-
-// When a file was last written (0: it is not there).
-i64 disk_stamp_of(const std::string& path) {
-    SDL_PathInfo info;
-    return SDL_GetPathInfo(path.c_str(), &info) ? static_cast<i64>(info.modify_time) : 0;
-}
-
-}  // namespace
 
 // Whether saying yes loses something that cannot be had back (a change
 // thrown away, a branch, a stash, a file written over, a program ended) or
@@ -643,7 +619,7 @@ void App::reload_changed() {
                 remote().load(*d, true);
                 continue;
             }
-            const i64 stamp = disk_stamp_of(d->ed.path);
+            const i64 stamp = file_stamp(d->ed.path);
             if (!stamp && d->disk_stamp && !d->gone) {  // (moved or deleted by another program: the tab says so, and what was said of the file goes)
                 d->gone = true;
                 d->disk_stamp = 0;
@@ -679,7 +655,7 @@ void App::reread_written(const std::string& path, const std::string& text) {
     Doc& d = *where->docs[have];
     if (d.ed.modified()) return;
     reread(*where, d, &text);
-    d.disk_stamp = disk_stamp_of(d.ed.path);
+    d.disk_stamp = file_stamp(d.ed.path);
 }
 
 namespace {

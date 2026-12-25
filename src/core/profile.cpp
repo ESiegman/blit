@@ -32,6 +32,7 @@
 #include "json.hpp"
 #include "fsio.hpp"
 #include "missing.hpp"
+#include "paths.hpp"
 #include "remote.hpp"
 #include "utf8.hpp"
 #include "windowshost.hpp"
@@ -1788,7 +1789,7 @@ struct ProfileJob::Impl {
         }
         const auto q = [](const std::string& w) { return sh_quote(w); };
         const std::string py = req.python, freq = std::to_string(std::clamp<u32>(req.frequency, 1, 20000));
-        std::string sh = "PATH=\"$PATH:$HOME/.local/bin\"\nout=\"$1\"; shift\n";
+        std::string sh = sh_path_with_installs() + "\nout=\"$1\"; shift\n";
         for (const std::string& e : req.env) sh += "export " + q(e) + "\n";
         std::string trace_at;  // (VizTracer's file)
         if (traced) {

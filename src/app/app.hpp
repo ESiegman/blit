@@ -1430,7 +1430,6 @@ private:
     void hex_open(const std::string& path, i64 offset = -1);  // (at a byte of it: the hex editor, though the file has an inspector)
     bool hex_save(Doc& d, std::string* err);
     void hex_reread(Doc& d);
-    static i64 hex_stamp(const std::string& path);  // its file's change time, here or there (0: not there)
     void hex_goto();
     void hex_to(u64 byte);  // the cursor put on it
     Doc* hex_doc(const std::string& path);  // the hex view open on a file (null: none)

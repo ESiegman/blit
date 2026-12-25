@@ -193,6 +193,13 @@ i64 fs_remote_stamp(const std::string& path) {
     return r && r->stat(there, &st) && st.kind == 1 ? st.modified_ns : 0;
 }
 
+i64 file_stamp(const std::string& path) {
+    struct stat st;
+    return !path.empty() && !is_remote(path) && ::stat(path.c_str(), &st) == 0 ? mtime_ns(st) : 0;
+}
+
+i64 fs_stamp(const std::string& path) { return is_remote(path) ? fs_remote_stamp(path) : file_stamp(path); }
+
 bool fs_write(const std::string& path, std::string_view text, std::string* err, unsigned flags) {
     if (is_remote(path)) {
         std::string there;

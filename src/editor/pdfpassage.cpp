@@ -6,6 +6,7 @@
 #include <optional>
 
 #include "strutil.hpp"
+#include "uri.hpp"
 
 namespace blit {
 
@@ -86,26 +87,7 @@ std::string last_words(const std::string& s) {
     return s.substr(at);
 }
 
-std::string percent(std::string_view s, std::string_view also) {
-    static constexpr char kHex[] = "0123456789ABCDEF";
-    std::string out;
-    for (const char c : s) {
-        const unsigned char u = static_cast<unsigned char>(c);
-        if (u >= 0x80 || std::isalnum(u) || c == '-' || c == '.' || c == '_' || also.find(c) != std::string_view::npos) out += c;
-        else out += '%', out += kHex[u >> 4], out += kHex[u & 15];
-    }
-    return out;
-}
-
-std::string unpercent(std::string_view s) {
-    auto hex = [](char c) { return c >= '0' && c <= '9' ? c - '0' : c >= 'a' && c <= 'f' ? c - 'a' + 10 : c >= 'A' && c <= 'F' ? c - 'A' + 10 : -1; };
-    std::string out;
-    for (size_t i = 0; i < s.size(); ++i) {
-        if (s[i] == '%' && i + 2 < s.size() && hex(s[i + 1]) >= 0 && hex(s[i + 2]) >= 0) out += static_cast<char>(hex(s[i + 1]) * 16 + hex(s[i + 2])), i += 2;
-        else out += s[i];
-    }
-    return out;
-}
+std::string percent(std::string_view s, std::string_view also) { return percent_encoded(s, "-._" + std::string(also), true); }
 
 bool number(std::string_view s, u32* out) {
     if (s.empty() || s.size() > 9 || !std::ranges::all_of(s, [](char c) { return c >= '0' && c <= '9'; })) return false;
@@ -242,13 +224,11 @@ std::string pdf_link(std::string_view path, const PdfPassage& p) {
 bool pdf_link_read(std::string_view link, std::string* path, PdfPassage* p) {
     const size_t hash = link.find('#');
     if (hash == std::string_view::npos) return false;
-    std::string file = unpercent(link.substr(0, hash));
+    const std::string_view at = link.substr(0, hash);
+    const std::string file = at.starts_with("file://") ? file_uri_path(at) : percent_decoded(at);
     if (!is_pdf(file)) return false;
     // (https://.../x.pdf is the web's, file:///x.pdf this machine's; ssh:// a file of another's)
-    if (const size_t scheme = file.find("://"); scheme != std::string::npos && file.find('/') > scheme) {
-        if (file.starts_with("file:///")) file.erase(0, 7);
-        else if (!file.starts_with("ssh://")) return false;
-    }
+    if (const size_t scheme = file.find("://"); scheme != std::string::npos && file.find('/') > scheme && !file.starts_with("ssh://")) return false;
     PdfPassage got;
     bool page = false;
     for (std::string_view rest = link.substr(hash + 1); !rest.empty();) {
@@ -265,8 +245,8 @@ bool pdf_link_read(std::string_view link, std::string* path, PdfPassage* p) {
             got.page2 = static_cast<int>(n) - 1;
         } else if (key == "text") {
             const size_t comma = value.find(',');
-            got.start = unpercent(value.substr(0, comma));
-            if (comma != std::string_view::npos) got.end = unpercent(value.substr(comma + 1));
+            got.start = percent_decoded(value.substr(0, comma));
+            if (comma != std::string_view::npos) got.end = percent_decoded(value.substr(comma + 1));
         } else if (key == "at") {
             const size_t dash = value.find('-');
             if (number(value.substr(0, dash), &n)) got.at = n;

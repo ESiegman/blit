@@ -372,7 +372,7 @@ void App::hex_open(const std::string& want, i64 offset) {
     d->ed.move_to(hex_column(0), false);
     d->no_numbers = true;
     d->lang = "-";
-    d->disk_stamp = hex_stamp(path);
+    d->disk_stamp = fs_stamp(path);
     tab_show(pane_->tab + 1);
     if (cfg_.modal) vim_attach();
     if (offset >= 0) hex_to(static_cast<u64>(offset));
@@ -382,17 +382,6 @@ void App::hex_open(const std::string& want, i64 offset) {
 // (A hex view writes the file it was opened from.)
 const std::string& App::file_of(const Doc& d) { return d.hex ? d.hex->path : d.address(); }
 std::string App::asked_name(const Doc& d) { return d.given.empty() ? std::string(base_name(file_of(d))) : d.title; }
-
-i64 App::hex_stamp(const std::string& path) {
-    if (is_remote(path)) {
-        std::string there;
-        RemoteStat st;
-        const std::shared_ptr<Remote> r = remote_for(path, &there);
-        return r && r->stat(there, &st) && st.kind == 1 ? st.modified_ns : 0;
-    }
-    SDL_PathInfo info;
-    return SDL_GetPathInfo(path.c_str(), &info) ? static_cast<i64>(info.modify_time) : 0;
-}
 
 // Its rows made of the file as it is now (one step, to undo).
 void App::hex_reread(Doc& d) {
@@ -430,7 +419,7 @@ bool App::hex_save(Doc& d, std::string* err) {
     }
     d.ed.mark_saved();
     d.hex->made_rev = d.ed.revision();
-    d.disk_stamp = hex_stamp(d.hex->path);
+    d.disk_stamp = fs_stamp(d.hex->path);
     d.disk_moved = d.gone = false;
     // (A tab with the file's text open: read again, as a change on disk is.)
     for (const std::unique_ptr<Pane>& p : panes_)

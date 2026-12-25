@@ -25,6 +25,7 @@
 #include "git.hpp"
 #include "gittree.hpp"
 #include "mlx.hpp"
+#include "paths.hpp"
 #include "remote.hpp"
 #include "strutil.hpp"
 #include "treehost.hpp"
@@ -728,14 +729,6 @@ void RemoteFeature::log() {
 
 // ---------------------------------------------------------------- a copy on another machine
 
-// A path as the box shows it: ~ for the home folder here.
-static std::string shown(const std::string& path) {
-    const char* home = SDL_getenv("HOME");
-    if (is_remote(path) || !home || !*home) return path;
-    const std::string h = home;
-    return path == h || path.starts_with(h + "/") ? "~" + path.substr(h.size()) : path;
-}
-
 // "Save a copy on this machine…" (here: the tab's file is another machine's)
 // and "Save a copy on another machine…": the file of the tab in front, as
 // it is on disk, saved under the name chosen, the tab keeping its own.
@@ -746,8 +739,8 @@ void RemoteFeature::copy_pick(bool here) {
     if (here && !is_remote(from)) return status_.notify(base_name(from) + " is on this machine already");
     std::string typed;
     if (here) {
-        const char* home = SDL_getenv("HOME");
-        const std::string h = home && *home ? home : "/tmp";
+        const std::string home = home_dir();
+        const std::string h = !home.empty() ? home : "/tmp";
         typed = (fs_kind(h + "/Downloads") == 2 ? "~/Downloads/" : "~/") + base_name(from);
     } else {
         std::string host, there;
@@ -766,8 +759,8 @@ void RemoteFeature::copy_file(const std::string& from, const std::string& to) {
         const bool ok = fs_copy(from, to, &why, stop);  // (a part at a time: a file of gigabytes is not held here whole)
         {
             std::lock_guard lock(copy_mu_);
-            if (ok) copy_said_.emplace_back("Saved a copy of " + base_name(from) + " as " + shown(to) + (changed ? " (as it was last saved)" : ""), kInfo);
-            else if (!stop.stop_requested()) copy_said_.emplace_back("No copy of " + base_name(from) + " saved as " + shown(to) + ": " + why, kError);
+            if (ok) copy_said_.emplace_back("Saved a copy of " + base_name(from) + " as " + tilde_path(to) + (changed ? " (as it was last saved)" : ""), kInfo);
+            else if (!stop.stop_requested()) copy_said_.emplace_back("No copy of " + base_name(from) + " saved as " + tilde_path(to) + ": " + why, kError);
         }
         --copies_;
         post_wake(Wake::kRemote);

@@ -19,6 +19,7 @@
 
 #include "base64.hpp"
 #include "keyreport.hpp"
+#include "uri.hpp"
 #include "utf8.hpp"
 
 namespace blit {
@@ -1043,21 +1044,6 @@ void Term::sgr() {
         else if (p >= 100 && p <= 107) pen_.bg = kTermIndexed | static_cast<u32>(p - 100 + 8);
     }
 }
-
-namespace {
-std::string percent_decoded(std::string_view s) {
-    std::string out;
-    for (size_t i = 0; i < s.size(); ++i) {
-        if (s[i] == '%' && i + 2 < s.size() && std::isxdigit(static_cast<unsigned char>(s[i + 1])) && std::isxdigit(static_cast<unsigned char>(s[i + 2]))) {
-            out += static_cast<char>(std::stoi(std::string(s.substr(i + 1, 2)), nullptr, 16));
-            i += 2;
-        } else {
-            out += s[i];
-        }
-    }
-    return out;
-}
-}  // namespace
 
 void Term::osc() {
     if (osc_over_) return;

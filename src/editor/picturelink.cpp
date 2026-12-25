@@ -7,24 +7,11 @@
 #include "fsio.hpp"
 #include "remote.hpp"
 #include "strutil.hpp"
+#include "uri.hpp"
 
 namespace blit {
 
 namespace {
-
-std::string percent_read(std::string_view s) {  // (%20 and the like)
-    const auto hex = [](char c) { return std::isdigit(static_cast<unsigned char>(c)) ? c - '0' : (c | 0x20) - 'a' + 10; };
-    std::string out;
-    for (size_t k = 0; k < s.size(); ++k) {
-        if (s[k] == '%' && k + 2 < s.size() && std::isxdigit(static_cast<unsigned char>(s[k + 1])) && std::isxdigit(static_cast<unsigned char>(s[k + 2]))) {
-            out += static_cast<char>(hex(s[k + 1]) * 16 + hex(s[k + 2]));
-            k += 2;
-        } else {
-            out += s[k];
-        }
-    }
-    return out;
-}
 
 std::string_view stem_of(std::string_view name) {
     const size_t dot = name.rfind('.');
@@ -64,17 +51,7 @@ std::string path_under(std::string_view file, std::string_view folder) {
 }
 
 std::string picture_link(std::string_view relative) {
-    std::string to;
-    for (const char c : relative) {  // (what would end the link, or be read as something else in it)
-        if (static_cast<u8>(c) <= ' ' || std::string_view("()<>%?#\\\"[]").contains(c)) {
-            constexpr std::string_view kHex = "0123456789ABCDEF";
-            to += '%';
-            to += kHex[static_cast<u8>(c) >> 4];
-            to += kHex[static_cast<u8>(c) & 15];
-        } else {
-            to += c;
-        }
-    }
+    const std::string to = percent_escaped(relative, " ()<>?#\\\"[]");  // (what would end the link, or be read as something else in it)
     std::string said;  // (the marks that mean something within a line; the rest as it is, to be read in the text)
     for (const char c : stem_of(path_base(relative))) {
         if (std::string_view("\\`*_[]<$&~=").contains(c)) said += '\\';
@@ -86,13 +63,9 @@ std::string picture_link(std::string_view relative) {
 std::string uri_list_file(std::string_view list) {
     while (!list.empty()) {
         const size_t nl = list.find('\n');
-        std::string_view line = str_trim(list.substr(0, nl));
+        const std::string_view line = str_trim(list.substr(0, nl));
         list.remove_prefix(nl == std::string_view::npos ? list.size() : nl + 1);
-        if (!line.starts_with("file://")) continue;
-        line.remove_prefix(7);
-        const size_t root = line.find('/');  // (file://localhost/...)
-        if (root == std::string_view::npos) continue;
-        return percent_read(line.substr(root));
+        if (std::string path = file_uri_path(line); !path.empty()) return path;  // (file://localhost/... too)
     }
     return {};
 }
@@ -100,9 +73,8 @@ std::string uri_list_file(std::string_view list) {
 std::string picture_source(const std::string& base, std::string_view src, bool web) {
     if (web && (src.starts_with("http://") || src.starts_with("https://"))) return std::string(src);
     if (src.starts_with("http://") || src.starts_with("https://") || src.starts_with("data:") || src.starts_with("//")) return {};
-    if (src.starts_with("file://")) src.remove_prefix(7);
     src = src.substr(0, src.find_first_of("?#"));
-    std::string path = percent_read(src);
+    std::string path = src.starts_with("file://") ? file_uri_path(src) : percent_decoded(src);
     if (path.empty()) return {};
     static const std::string kept = cache_dir() + "/pictures/";
     if (path.starts_with(kept)) return path;  // (a notebook's picture, kept here whatever machine it is on)

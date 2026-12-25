@@ -14,6 +14,8 @@
 #include <ctime>
 #include <vector>
 
+#include "uri.hpp"
+
 namespace blit {
 
 i64 mtime_ns(const struct stat& st) {
@@ -164,20 +166,6 @@ u64 fs_signature(const std::string& path, bool file) {
     return h | 1;
 }
 
-std::string url_escaped(std::string_view path) {
-    static const char hex[] = "0123456789ABCDEF";
-    std::string out;
-    out.reserve(path.size());
-    for (const char ch : path) {
-        const unsigned char c = static_cast<unsigned char>(ch);
-        if ((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '-' || c == '.' || c == '_' || c == '~' || c == '/')
-            out += ch;
-        else
-            out += {'%', hex[c >> 4], hex[c & 15]};
-    }
-    return out;
-}
-
 namespace {
 
 // (A link is there even when what it leads to is not: nothing is moved over it.)
@@ -216,7 +204,7 @@ int trash_into(const TrashBin& bin, const std::string& path, const std::string& 
         struct tm t;
         ::localtime_r(&now, &t);
         std::strftime(when, sizeof when, "%Y-%m-%dT%H:%M:%S", &t);
-        const std::string text = "[Trash Info]\nPath=" + url_escaped(noted) + "\nDeletionDate=" + when + "\n";
+        const std::string text = "[Trash Info]\nPath=" + percent_encoded(noted, kUriPath) + "\nDeletionDate=" + when + "\n";
         [[maybe_unused]] const ssize_t put = ::write(fd, text.data(), text.size());
         ::close(fd);
     }

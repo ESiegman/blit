@@ -10,7 +10,7 @@ blit_agentcore_sources(blit_fuzz_agentcore)
 list(FILTER blit_fuzz_agentcore EXCLUDE REGEX "/(timeline|wave|waveila|wavewire|wavefst)\\.cpp$")
 # What more than one reader needs (from the top of the tree; with libfst and zlib).
 set(blit_fuzz_common src/agentcore/timeline.cpp src/agentcore/wave.cpp src/agentcore/waveila.cpp src/core/waveanalog.cpp src/agentcore/wavewire.cpp src/agentcore/wavefst.cpp
-    src/core/missing.cpp)
+    src/core/missing.cpp src/base/amount.cpp src/base/paths.cpp src/base/shell.cpp src/base/strutil.cpp src/base/uri.cpp)
 # Each is fuzz/NAME.cpp with the sources its reader needs more than those,
 # OPENEXR for those that read through OpenEXRCore and zstd, BCDEC for BC1 to BC7, MATH for those
 # that read through MicroTeX, and PICTURES for

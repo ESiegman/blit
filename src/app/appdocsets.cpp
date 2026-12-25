@@ -30,8 +30,10 @@
 #include "fsio.hpp"
 #include "htmldoc.hpp"
 #include "missing.hpp"
+#include "paths.hpp"
 #include "remote.hpp"
 #include "sql.hpp"
+#include "uri.hpp"
 #include "wake.hpp"
 
 namespace blit {
@@ -52,11 +54,6 @@ struct Docsets {
 
 namespace {
 
-std::string home() {
-    const char* h = SDL_getenv("HOME");
-    return h ? h : "";
-}
-
 // (the folders docsets are in: $BLIT_DOCSETS's, Dash's and Zeal's)
 std::vector<std::string> docset_folders() {
     std::vector<std::string> out;
@@ -69,7 +66,7 @@ std::vector<std::string> docset_folders() {
         }
         return out;
     }
-    const std::string h = home();
+    const std::string h = home_dir();
     if (h.empty()) return out;
     out.push_back(h + "/Library/Application Support/Dash/DocSets");
     out.push_back(h + "/Library/Application Support/Zeal/Zeal/docsets");
@@ -188,7 +185,7 @@ bool DocsetsFeature::open_in(const std::string& dir, const std::string& path, co
     std::string text;
     if (!fs_read(file, &text, 64u << 20)) return status_.notify("Cannot read " + file, 1), true;
     const size_t hash = path.find('#');
-    const std::string url = "file://" + file + (hash == std::string::npos ? std::string() : path.substr(hash));
+    const std::string url = file_uri(file) + (hash == std::string::npos ? std::string() : path.substr(hash));
     const HtmlDoc h = html_read(text, url);
     panels_.open_page(!title.empty() ? title : h.title.empty() ? path.substr(0, path.find('#')) : h.title, h.markdown, url);
     return true;
@@ -286,7 +283,7 @@ void DocsetsFeature::markup_open() {
     std::string host, there;
     if (is_remote(d.ed.path)) split_remote(d.ed.path, &host, &there);
     const std::string leaf = d.ed.path.substr(d.ed.path.find_last_of('/') + 1);
-    const std::string url = is_remote(d.ed.path) ? std::string() : "file://" + full_path(d.ed.path);
+    const std::string url = is_remote(d.ed.path) ? std::string() : file_uri(full_path(d.ed.path));
     std::string text = d.ed.buf.text(0, d.ed.buf.size());
     ++ui->working;
     status_.notify("Reading " + leaf + "\xE2\x80\xA6");

@@ -22,6 +22,7 @@
 #include "engine.hpp"
 #include "fsio.hpp"
 #include "misra.hpp"
+#include "paths.hpp"
 #include "remote.hpp"
 #include "rulecheck.hpp"
 #include "rulewaive.hpp"
@@ -42,9 +43,7 @@ std::string relative(const std::string& root, const std::string& path) { return 
 
 // ("~/x" for one of the user's own.)
 std::string shown(const std::string& root, const std::string& path) {
-    const char* home = std::getenv("HOME");
-    if (home && *home && !path.starts_with(root + "/") && path.starts_with(std::string(home) + "/")) return "~" + path.substr(std::string(home).size());
-    return relative(root, path);
+    return short_path(path, &root);
 }
 
 bool c_file(std::string_view p) {
@@ -138,8 +137,8 @@ void RuleCheckFeature::check_rules() {
     places.push_back(parent_of(default_init_path()) + "/rules");
     std::vector<std::string> wrong;  // (settings that name nothing here)
     for (const std::string& s : workspace_.config().check_rules) {
-        const char* home = std::getenv("HOME");
-        std::string p = (s == "~" || s.starts_with("~/")) && home ? home + s.substr(1) : s.starts_with("/") ? s : root + "/" + s;
+        std::string p = from_tilde(s);
+        if (!p.starts_with('/')) p = root + "/" + p;
         if (fs_kind(p)) places.push_back(std::move(p));
         else wrong.push_back(s);
     }

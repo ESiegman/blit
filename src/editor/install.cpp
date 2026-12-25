@@ -8,6 +8,7 @@
 #include <unistd.h>
 
 #include "amount.hpp"
+#include "paths.hpp"
 #include "shell.hpp"
 #include "engine.hpp"
 #include "matlab.hpp"
@@ -180,8 +181,11 @@ const Recipe* recipe(std::string_view key) {
 
 std::vector<std::string> words(std::string_view s) { return str_owned(str_words(s, " ")); }
 
-// Where installed programs are, which a PATH from a login may not have.
-constexpr const char* kPath = "PATH=\"${PATH:-/usr/bin:/bin}:/usr/local/bin:/opt/homebrew/bin:/usr/sbin:/sbin:$HOME/.local/bin:/opt/rocm/bin\"; export PATH; ";
+// Where installed programs are, which a PATH from a login may not have: the
+// administrator's too, and ROCm's.
+std::string install_path() {
+    return "PATH=\"${PATH:-/usr/bin:/bin}:/usr/sbin:/sbin:/opt/rocm/bin\"; " + sh_path_with_installs();
+}
 
 struct Ran {
     EngineExit exit;
@@ -323,7 +327,7 @@ InstallHost install_probe_read(std::string_view said) {
 }
 
 bool install_probe(const std::string& host, InstallHost* out, std::string* why) {
-    std::string s = kPath;
+    std::string s = install_path();
     s += "echo \"os=$(uname -s)\"; f=${BLIT_OS_RELEASE:-/etc/os-release}; ";
     s += "if [ -r \"$f\" ]; then ( . \"$f\"; echo \"id=$ID\"; echo \"like=$ID_LIKE\"; echo \"name=$PRETTY_NAME\" ); fi; ";
     s += "[ \"$(uname -s)\" = Darwin ] && echo \"name=macOS $(sw_vers -productVersion 2>/dev/null)\"; ";
@@ -367,7 +371,7 @@ InstallPlan install_plan(const std::string& host, const InstallHost& h, const st
         if (!host.empty()) return p.why = p.title + ": blit adds MATLAB's products to the MATLAB on this machine only", p;
         if (root.empty()) return p.why = p.title + ": no MATLAB found here to add it to", p;
         std::string release;
-        for (const MatlabInstall& m : matlab_installs(std::getenv("PATH") ? std::getenv("PATH") : "", std::getenv("HOME") ? std::getenv("HOME") : ""))
+        for (const MatlabInstall& m : matlab_installs(std::getenv("PATH") ? std::getenv("PATH") : "", home_dir()))
             if (m.root == root) release = m.release;
         if (!release.starts_with("R20")) return p.why = p.title + ": which release " + root + " is was not found (its folder is named by it, as R2025b)", p;
         const bool writable = ::access(root.c_str(), W_OK) == 0;
@@ -444,7 +448,7 @@ InstallPlan install_plan(const std::string& host, const InstallHost& h, const st
 
     // Each one asked about there, all at once: "i size from" for those
     // found, nothing for the rest.
-    std::string s = kPath;
+    std::string s = install_path();
     for (size_t i = 0; i < cands.size(); ++i) {
         const Cand& c = cands[i];
         std::string all = "ok=1; size=; from=; ";
@@ -544,7 +548,7 @@ std::string install_run(const InstallPlan& p, const InstallHost& h, const std::f
     for (const InstallStep& st : p.steps) {
         if (stop.stop_requested()) return "Stopped";
         if (on_line) on_line("$ " + st.what);
-        std::string script = std::string(kPath) + st.script, input;
+        std::string script = install_path() + st.script, input;
         if (st.root && !h.root) {
             if (!h.sudo && h.doas_free) {
                 script = "doas -n /bin/sh -c " + sh_quote(script);

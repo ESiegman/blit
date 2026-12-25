@@ -207,7 +207,7 @@ void PassesFeature::record(Stepper& s) {
         });
     }
     if (!s.tool.empty()) {
-        std::vector<std::string> words = sh_words(s.tool);
+        std::vector<std::string> words = command_words(s.tool);
         if (words.empty()) return failed(s, "No command to run the passes with.");
         s.whose = leaf(words[0]);
         if (const Doc* const d = docs_.find_doc(s.ir); d && d->asmv) words.insert(words.end(), d->asmv->extra.begin(), d->asmv->extra.end());

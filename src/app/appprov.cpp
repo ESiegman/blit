@@ -23,6 +23,7 @@
 #include "json.hpp"
 #include "provlog.hpp"
 #include "remote.hpp"
+#include "shell.hpp"
 
 namespace blit {
 
@@ -79,29 +80,6 @@ std::string when(i64 t) {
     return b;
 }
 
-// The command's words, quotes taken off.
-std::vector<std::string> words_of(const std::string& cmd) {
-    std::vector<std::string> words;
-    std::string w;
-    bool in = false;
-    for (size_t i = 0; i < cmd.size(); ++i) {
-        const char c = cmd[i];
-        if (c == '\'' || c == '"') {
-            const size_t end = cmd.find(c, i + 1);
-            w += cmd.substr(i + 1, (end == std::string::npos ? cmd.size() : end) - i - 1);
-            i = end == std::string::npos ? cmd.size() : end;
-            in = true;
-        } else if (c == ' ' || c == '\t' || c == ';' || c == '&' || c == '|' || c == '(' || c == ')' || c == '<' || c == '>') {
-            if (in) words.push_back(std::exchange(w, {}));
-            in = false;
-        } else {
-            w += c, in = true;
-        }
-    }
-    if (in) words.push_back(w);
-    return words;
-}
-
 }  // namespace
 
 // A run has ended (Builds' run_ended): kept, on a thread, if it wrote any of the project's files.
@@ -112,7 +90,7 @@ void VariantFeature::prov_ended(const std::string& dir, const std::string& cmd, 
     // (The scripts it ran, and the files it names: what it read.)
     std::vector<std::string> named;
     std::string variants;
-    for (const std::string& w : words_of(cmd)) {
+    for (const std::string& w : sh_words(cmd, true)) {
         if (w.empty() || w[0] == '-') continue;
         const std::string p = w[0] == '/' ? w : dir + "/" + w;
         std::error_code ec;

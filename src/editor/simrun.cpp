@@ -8,6 +8,8 @@
 #include <charconv>
 #include <filesystem>
 
+#include "shell.hpp"
+
 namespace blit {
 
 namespace {
@@ -50,48 +52,6 @@ bool verilated(std::string_view word, std::string_view mdir) {
 }
 
 }  // namespace
-
-std::vector<std::string> sh_words(std::string_view cmd) {
-    std::vector<std::string> out;
-    std::string cur;
-    bool word = false;
-    auto flush = [&] {
-        if (word) out.push_back(std::move(cur));
-        cur.clear();
-        word = false;
-    };
-    for (size_t i = 0; i < cmd.size(); ++i) {
-        const char c = cmd[i];
-        if (c == '\'') {
-            word = true;
-            const size_t end = cmd.find('\'', i + 1);
-            cur.append(cmd.substr(i + 1, (end == std::string_view::npos ? cmd.size() : end) - i - 1));
-            i = end == std::string_view::npos ? cmd.size() : end;
-        } else if (c == '"') {
-            word = true;
-            for (++i; i < cmd.size() && cmd[i] != '"'; ++i) {
-                if (cmd[i] == '\\' && i + 1 < cmd.size() && std::string_view("\"\\$`").find(cmd[i + 1]) != std::string_view::npos) ++i;
-                cur += cmd[i];
-            }
-        } else if (c == '\\' && i + 1 < cmd.size()) {
-            word = true;
-            cur += cmd[++i];
-        } else if (c == ' ' || c == '\t' || c == '\n') {
-            flush();
-        } else if (std::string_view(";&|()<>").find(c) != std::string_view::npos) {
-            flush();
-            size_t j = i;
-            while (j < cmd.size() && std::string_view(";&|()<>").find(cmd[j]) != std::string_view::npos && j - i < 2) ++j;
-            out.emplace_back(cmd.substr(i, j - i));
-            i = j - 1;
-        } else {
-            word = true;
-            cur += c;
-        }
-    }
-    flush();
-    return out;
-}
 
 std::string_view sim_tool(std::string_view cmd) {
     const std::vector<std::string> words = sh_words(cmd);

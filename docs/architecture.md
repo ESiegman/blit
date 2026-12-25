@@ -47,6 +47,11 @@ goes red or gets rejected.
    - Make pipes only with `pipe_cloexec` (process.hpp).
    - Quote for sh only with `sh_quote`, `sh_word` or `sh_join`
      (src/base/shell.hpp).
+   - Look for a program with `program_on_path` (blit's PATH) or
+     `Lsp::find_program` (also where package managers install), and ask
+     whether a file may be run with `is_program` (src/base/paths.hpp).
+   - Ask when a file changed with `file_stamp` or `fs_stamp`
+     (src/core/fsio.hpp), or `mtime_ns` on a `stat` (src/agentcore/vfs.hpp).
    - Ask a tab what it is through `Doc::kind`, `drawn_over` or
      `has_own_text`, never a chain of `term || md || image ...` checks.
 6. **Parse tool output in src/editor, in a pure function** (text in, data
@@ -87,7 +92,7 @@ this list.
 
 | Folder | Library | What's in it |
 |---|---|---|
-| src/base | blit_base | JSON, Lua patterns and regex for queries, shell quoting, strings, CSV, starting programs, the main thread's queue, `common.hpp` (u8..i64, `now_ns`) |
+| src/base | blit_base | JSON, Lua patterns and regex for queries, shell words, strings, paths and programs on PATH, addresses, CSV, starting programs, the main thread's queue, `common.hpp` (u8..i64, `now_ns`) |
 | src/agentcore | blit_agentcore | Shared by blit and blit-agent: the piece-tree buffer, finder, fuzzy matching, job queue, vfs, pty, serial, tables, wave readers. Listed in `sources.txt` |
 | src/core | blit_core | Editing (editor, Vim, keymap, undo), settings (config), remote files, terminal emulation, profiles, engines with no window. No SDL, no GPU |
 | src/view | blit_view | Fonts, shaping (HarfBuzz), the cell grid. Drawing as cells, with no window |
@@ -363,6 +368,10 @@ Quick lookup for the most common targets:
 | MATLAB and Octave code read, blit's own checks of it | src/editor/matlabcode.* (a file as a tree: functions, statements, expressions, each with its place), matlabshape.* (each variable's size, as far as the code tells it; a new function's is a row of its tables, a new kind of GPU array a row of `kGpus`), matlabflow.cpp (growth, copies, expansion, the GPU), matlabparfor.cpp, matlabcheck.* (all of them, less the lines' `%#ok`); src/app/appmatlabcheck.cpp. A check's good and bad examples: tests/matlab/checks |
 | MATLAB's parallel pool and batch jobs | asked by blit_session's `parallel`, `batch` and `job` (src/editor/matlabsession.cpp), read and laid out by src/editor/matlabparallel.*; src/app/appmatlabjobs.cpp (the tab) |
 | Live values beside the code (Python, MATLAB, Octave) | src/app/appproj.cpp (the values' keeping and drawing; Python), appprojlang.hpp (`ProjLanguage`: what a language gives, so a new one is a class of it), appprojmatlab.cpp; for MATLAB and Octave, src/editor/matlive.* (the copy of the code with its calls put in, and what they wrote read back; pure), matlivehelper.cpp (`blit_live.m`, the calls), matliverun.* (`matlive_engines`: a row a program; one kept warm, runs stopped) |
+| The home folder (`~`), a program on PATH | src/base/paths.* (`tilde_path`, `from_tilde`, `short_path`, `program_on_path`, `path_with_installs`) |
+| Addresses: %XX, `file://`, a web address in a text | src/base/uri.hpp |
+| A command line's words | src/base/shell.hpp (`command_words`: a list of arguments, or a compiler's command; `sh_words`, `sh_line`: a line sh runs); a compile database's entry: `db_entry_words` (src/core/cxxtext.hpp) |
+| A pattern with `*` | a path's: `Finder::glob` (src/agentcore/finder.hpp), as .gitignore has it; a name's: `wild_match` (src/base/strutil.hpp) |
 | A program kept from changing the user's files | src/base/confine.* (`confined_argv`: Landlock through `blit --confined` on Linux, sandbox-exec on a Mac) |
 | blit's own state and diagnostics | src/app/appdiag.cpp |
 | Files of arrays (NetCDF, HDF5, Zarr): their tree, an array read as it is shown, what its chunks cost | src/editor/arraystore.* (the model: nodes, and a box of cells read), a reader each: netcdf.*, zarrstore.* (chunkcodec.* unpacks its chunks), hdfstore.cpp (h5py); arraytable.* (the tree and the table over any of them), chunkadvice.* (the page `c` opens); tests/arraystore_test.cpp, its files made by tests/arrays/make.py |

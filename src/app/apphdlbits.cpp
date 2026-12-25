@@ -63,7 +63,7 @@ bool HdlFeature::hdl_bits_hover(u64 off, std::function<void(const std::vector<Bi
                 auto all = std::make_shared<Maps>();
                 for (const std::string& f : root.empty() ? std::vector<std::string>() : files_under(root, {".rdl", ".xml", ".ipxact"}, 6, 4000)) {
                     if (stop.stop_requested()) return [] {};
-                    MapRead m{stamp_of(f), nullptr};
+                    MapRead m{file_stamp(f), nullptr};
                     if (const auto had = read.find(f); had != read.end() && had->second.stamp == m.stamp) {
                         m = had->second;
                     } else {

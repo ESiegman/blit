@@ -11,6 +11,7 @@
 #include "fuzzy.hpp"
 #include "notesdb.hpp"
 #include "strutil.hpp"
+#include "uri.hpp"
 
 namespace blit {
 
@@ -38,24 +39,8 @@ bool plain(std::string_view path, std::string* out) {
     return true;
 }
 
-int hex(char c) { return c >= '0' && c <= '9' ? c - '0' : c >= 'a' && c <= 'f' ? c - 'a' + 10 : c >= 'A' && c <= 'F' ? c - 'A' + 10 : -1; }
-
 // A path as a Markdown link writes it (angled: between < and >).
-std::string encoded(std::string_view path, bool angled) {
-    std::string out;
-    for (const char c : path) {
-        const bool as_is = angled ? !std::strchr("%#<>\\", c) : !std::strchr(" ()%#<>\\\"'", c);
-        if (as_is) {
-            out += c;
-            continue;
-        }
-        static constexpr char kHex[] = "0123456789ABCDEF";
-        out += '%';
-        out += kHex[static_cast<unsigned char>(c) >> 4];
-        out += kHex[static_cast<unsigned char>(c) & 15];
-    }
-    return out;
-}
+std::string encoded(std::string_view path, bool angled) { return percent_escaped(path, angled ? "#<>\\" : " ()#<>\\\"'"); }
 
 // `path` as a link in the note `in` names it: "../math/Groups.md".
 std::string relative(std::string_view path, std::string_view in) {
@@ -132,8 +117,8 @@ bool sayable(std::string_view name) { return !name.empty() && name.find_first_of
 std::string note_target_text(std::string_view s) {
     std::string out;
     for (size_t i = 0; i < s.size(); ++i) {
-        if (s[i] == '%' && i + 2 < s.size() && hex(s[i + 1]) >= 0 && hex(s[i + 2]) >= 0) {
-            out += static_cast<char>(hex(s[i + 1]) * 16 + hex(s[i + 2]));
+        if (const std::string one = s[i] == '%' ? percent_decoded(s.substr(i, 3)) : ""; one.size() == 1 && i + 2 < s.size()) {
+            out += one;
             i += 2;
         } else if (s[i] == '\\' && i + 1 < s.size() && std::ispunct(static_cast<unsigned char>(s[i + 1]))) {
             out += s[++i];

@@ -32,6 +32,7 @@
 #include FT_MULTIPLE_MASTERS_H
 #include FT_SYNTHESIS_H
 
+#include "paths.hpp"
 #include "process.hpp"
 #include "shape.hpp"
 #include "utf8.hpp"
@@ -106,12 +107,6 @@ std::string squash(std::string_view s) {
     return out;
 }
 
-std::string home_dir() {
-    const char* h = std::getenv("HOME");
-    if (!h) h = std::getenv("USERPROFILE");
-    return h ? h : "";
-}
-
 std::vector<std::string> font_dirs() {
     std::vector<std::string> d;
     const std::string home = home_dir();
@@ -140,11 +135,6 @@ bool looks_like_path(const std::string& s) {
     if (dot == std::string::npos) return false;
     const std::string ext = squash(s.substr(dot));
     return ext == "ttf" || ext == "otf" || ext == "ttc" || ext == "otc";
-}
-
-std::string expand_home(const std::string& s) {
-    if (s.starts_with("~/")) return home_dir() + s.substr(1);
-    return s;
 }
 
 // Calls visit(path, file name) for every file under dir, subfolders included.
@@ -515,7 +505,7 @@ PrintFaces print_faces(const std::string& family) {
         return true;
     };
     if (!family.empty()) {
-        std::string path = looks_like_path(family) ? expand_home(family) : std::string();
+        std::string path = looks_like_path(family) ? from_tilde(family) : std::string();
         int index = 0;
         if (!path.empty() || find_font_in(lib, family, "Regular", &path, &index)) of_file(path, index);
     } else {
@@ -577,7 +567,7 @@ bool Font::init(const FontSpec& spec, std::string* err, std::string* warnings) {
     int index = 0;
     if (!spec.family.empty()) {
         std::string path;
-        if (looks_like_path(spec.family)) path = expand_home(spec.family);
+        if (looks_like_path(spec.family)) path = from_tilde(spec.family);
         else if (!find_font_in(lib_, spec.family, spec.style, &path, &index)) warn("font not found: " + spec.family);
         if (!path.empty()) {
             if (FT_New_Face(lib_, path.c_str(), index, &face_)) {

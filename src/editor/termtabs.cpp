@@ -55,6 +55,7 @@
 #include "redact.hpp"
 #include "pump.hpp"
 #include "remote.hpp"
+#include "uri.hpp"
 #include "windowshost.hpp"
 #include "render.hpp"
 #include "serialtab.hpp"
@@ -3585,20 +3586,9 @@ bool TermTabs::go_place(TermView& v, u64 line, u32 col) {
     // A web address printed as plain text (a server's "http://127.0.0.1:8000/"):
     // the word clicked, from its http:// or https:// to where it ends.
     if (at != std::string::npos && at < text.size()) {
-        auto ends = [](char c) { return c == ' ' || c == '"' || c == '\'' || c == '<' || c == '>' || c == '`'; };
-        size_t a = at, e = at;
-        while (a > 0 && !ends(text[a - 1])) --a;
-        while (e < text.size() && !ends(text[e])) ++e;
-        const std::string word = text.substr(a, e - a);
-        size_t from = word.find("http://");
-        if (const size_t s = word.find("https://"); s < from) from = s;
-        if (from != std::string::npos && a + from <= at) {
-            std::string link = word.substr(from);
-            while (!link.empty() && std::strchr(".,;:)]}", link.back())) link.pop_back();
-            if (link.size() > 8 && a + from + link.size() > at) {
-                host_.open_link(link, v.dir);
-                return true;
-            }
+        if (const std::string_view link = web_uri_over(text, at); link.starts_with("http") && link.data() + link.size() > text.data() + at) {
+            host_.open_link(std::string(link), v.dir);
+            return true;
         }
     }
     // The machine it is on: here, or "ssh://host" for one there.

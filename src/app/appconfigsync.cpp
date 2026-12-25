@@ -16,6 +16,7 @@
 #include "fsio.hpp"
 #include "git.hpp"
 #include "lsp.hpp"
+#include "paths.hpp"
 #include "process.hpp"
 
 namespace blit {
@@ -24,7 +25,7 @@ namespace {
 
 constexpr int kGitMs = 20'000;  // (a repository on a disk that does not answer: given up)
 
-std::string real_path(const std::string& path) {
+std::string real_or_none(const std::string& path) {
     char real[PATH_MAX];
     return ::realpath(path.c_str(), real) ? std::string(real) : std::string();
 }
@@ -53,8 +54,8 @@ int git(const std::string& program, const std::string& dir, std::vector<std::str
 // (On a worker.) init.lua's own folder first, once its links are followed (a
 // dotfiles manager may link the one file), then the folder blit reads.
 ConfigSync read(const std::string& init, std::stop_token stop) {
-    const std::string file = real_path(init);
-    std::string dirs[] = {file.empty() ? std::string() : parent_of(file), real_path(parent_of(init))};
+    const std::string file = real_or_none(init);
+    std::string dirs[] = {file.empty() ? std::string() : parent_of(file), real_or_none(parent_of(init))};
     if (dirs[0] == dirs[1]) dirs[1].clear();
     std::string program;
     for (const std::string& dir : dirs) {
@@ -100,8 +101,8 @@ void ConfigSyncFeature::look() {
             looking_ = false;
             if (std::exchange(again_, false)) return look();
             if (std::exchange(say_, false)) {
-                std::string root = s.root;
-                if (const char* home = std::getenv("HOME"); home && *home && root.starts_with(real_path(home) + "/")) root.replace(0, real_path(home).size(), "~");
+                std::string root = s.root;  // (where it really is: so with the home folder)
+                if (const std::string home = real_or_none(home_dir()); home.size() > 1 && root.starts_with(home + "/")) root.replace(0, home.size(), "~");
                 status_.notify(config_sync_said(s, root));
             }
             const ConfigSync next = wanted() ? s : ConfigSync{};

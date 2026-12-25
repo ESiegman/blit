@@ -19,6 +19,7 @@
 #include "netlog.hpp"
 #include "process.hpp"
 #include "tokens.hpp"
+#include "uri.hpp"
 
 namespace blit {
 
@@ -301,7 +302,7 @@ void GiteaServer::ci_runs(const std::string& branch, int most, Got<std::vector<C
         [branch, most](Talk& t, std::vector<CiRun>* out) {
             // (Gitea narrows by branch=, Forgejo by ref=; each passes over the other's)
             std::string what = "/actions/runs?limit=" + std::to_string(branch.empty() ? most : 50);
-            if (!branch.empty()) what += "&branch=" + gitea_url_part(branch) + "&ref=" + gitea_url_part("refs/heads/" + branch);
+            if (!branch.empty()) what += "&branch=" + percent_encoded(branch) + "&ref=" + percent_encoded("refs/heads/" + branch);
             std::string said;
             ForgeFault f = t.get(what, &said, kNoRuns);
             *out = gitea_runs_read(said);

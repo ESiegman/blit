@@ -26,7 +26,9 @@
 #include "lsp.hpp"
 #include "missing.hpp"
 #include "strutil.hpp"
+#include "uri.hpp"
 #include "utf8.hpp"
+#include "vfs.hpp"
 #include "windowshost.hpp"
 #include "process.hpp"
 
@@ -453,17 +455,6 @@ bool web_of(std::string_view url, std::string* host, std::string* path) {
     return !host->empty() && !path->empty();
 }
 
-std::string url_path(std::string_view s) {
-    static const char hex[] = "0123456789ABCDEF";
-    std::string out;
-    for (const char ch : s) {
-        const unsigned char c = static_cast<unsigned char>(ch);
-        if (std::isalnum(c) || c == '/' || c == '-' || c == '_' || c == '.' || c == '~') out += ch;
-        else out += '%', out += hex[c >> 4], out += hex[c & 15];
-    }
-    return out;
-}
-
 }  // namespace
 
 std::string forge_of(std::string_view url) {
@@ -497,8 +488,8 @@ std::string permalink(std::string_view url, std::string_view forge, std::string_
     if (forge.empty()) forge = found;
     const std::string a = std::to_string(first), b = std::to_string(last);
     const bool one = last <= first;
-    std::string out = "https://" + host + "/" + url_path(path);
-    const std::string file = url_path(rel);
+    std::string out = "https://" + host + "/" + percent_encoded(path, kUriPath);
+    const std::string file = percent_encoded(rel, kUriPath);
     if (forge == "gitlab") return out + "/-/blob/" + std::string(sha) + "/" + file + "#L" + a + (one ? "" : "-" + b);
     if (forge == "bitbucket") return out + "/src/" + std::string(sha) + "/" + file + "#lines-" + a + (one ? "" : ":" + b);
     if (forge == "gitea") return out + "/src/commit/" + std::string(sha) + "/" + file + "#L" + a + (one ? "" : "-L" + b);
@@ -1870,7 +1861,7 @@ std::vector<std::string> guard_words_for(const std::string& program, const std::
     if (!is_remote(root))
         for (const std::string& f : {root + "/.git", root + "/.git/config"}) {
             struct stat st;
-            if (::stat(f.c_str(), &st) == 0) stamp += std::to_string(static_cast<long long>(st.st_mtime)) + ":" + std::to_string(static_cast<long long>(st.st_size)) + ";";
+            if (::stat(f.c_str(), &st) == 0) stamp += std::to_string(mtime_ns(st)) + ":" + std::to_string(static_cast<long long>(st.st_size)) + ";";
         }
     const auto now = std::chrono::steady_clock::now();
     {
@@ -1943,11 +1934,7 @@ std::string stamp(const std::string& path) {
     }
     struct stat sb;
     if (::stat(path.c_str(), &sb) != 0) return "-";
-#if defined(__APPLE__)
-    const i64 ns = static_cast<i64>(sb.st_mtimespec.tv_sec) * 1'000'000'000 + sb.st_mtimespec.tv_nsec;
-#else
-    const i64 ns = static_cast<i64>(sb.st_mtim.tv_sec) * 1'000'000'000 + sb.st_mtim.tv_nsec;
-#endif
+    const i64 ns = mtime_ns(sb);
     return std::to_string(sb.st_size) + "." + std::to_string(ns) + "." + std::to_string(sb.st_ino);
 }
 

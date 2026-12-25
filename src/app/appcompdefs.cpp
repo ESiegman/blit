@@ -13,6 +13,7 @@
 #include "doc.hpp"
 #include "fsio.hpp"
 #include "missing.hpp"
+#include "paths.hpp"
 #include "remote.hpp"
 #include "strutil.hpp"
 
@@ -52,11 +53,10 @@ bool CompDefsFeature::ask(DefAsk* a, u64 at, bool generated_too, bool say) {
     for (const Doc* o : docs_.open_docs())
         if (o != d && !o->ed.path.empty() && o->ed.modified() && std::string_view(o->ed.path).ends_with(a->format->ending)) a->open[full_path(o->ed.path)] = all_text(*o);
     const std::string* root = workspace_.open_folder();
-    const char* home = std::getenv("HOME");
-    for (const std::string& b : workspace_.config().compiler_builds) {
+    for (const std::string& named : workspace_.config().compiler_builds) {
+        const std::string b = from_tilde(named);
         if (b.empty() || is_remote(b)) continue;
-        if ((b == "~" || b.starts_with("~/")) && home) a->builds.push_back(home + b.substr(1));
-        else if (b[0] == '/') a->builds.push_back(b);
+        if (b[0] == '/') a->builds.push_back(b);
         else if (root && !is_remote(*root)) a->builds.push_back(*root + "/" + b);
     }
     return true;

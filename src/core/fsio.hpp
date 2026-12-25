@@ -80,6 +80,12 @@ int fs_remote_wave(const std::string& path, u64 most, u64 fetch_most, std::strin
 // the answer, though not for a connection); 0 if it is not there, or there
 // is no connection now.
 i64 fs_remote_stamp(const std::string& path);
+// A file's (or folder's) change time on this machine, in nanoseconds: what
+// says that it is another file now. 0 when it is not there, and for another
+// machine's, so it never waits. (Of a stat already made: mtime_ns, vfs.hpp.)
+i64 file_stamp(const std::string& path);
+// Either of the two: a worker's call.
+i64 fs_stamp(const std::string& path);
 // A file written whole: on this machine beside itself and then put in its
 // place (safewrite.hpp: a read-only file refused unless flags has
 // SafeWrite::kForce); on another, through its agent, which does the same.

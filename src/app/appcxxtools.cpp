@@ -27,6 +27,7 @@
 #include "builds.hpp"
 #include "buildscan.hpp"
 #include "doc.hpp"
+#include "paths.hpp"
 #include "strutil.hpp"
 #include "asmtab.hpp"
 #include "build.hpp"
@@ -65,20 +66,6 @@ std::string cell(std::string s) {
     for (char& c : s)
         if (c == '\t' || c == '\n' || c == '\r') c = ' ';
     return s;
-}
-
-std::string on_path(const std::string& name) {
-    const char* path = std::getenv("PATH");
-    if (!path) return {};
-    std::string_view p(path);
-    for (size_t at = 0; at <= p.size();) {
-        size_t end = p.find(':', at);
-        if (end == std::string_view::npos) end = p.size();
-        const std::string full = std::string(p.substr(at, end - at)) + "/" + name;
-        if (end > at && fs_kind(full) == 1) return full;
-        at = end + 1;
-    }
-    return {};
 }
 
 std::unique_ptr<TableSource> tsv_source(const std::string& tsv, const char* name, std::stop_token stop, std::string* why) {
@@ -343,7 +330,7 @@ void CxxToolsFeature::cache_stats_before(const std::string& dir, const std::stri
                     for (const char* t : {"sccache", "ccache"})
                         if (leaf(e.value).starts_with(t)) tool = t;
     }
-    if (tool.empty() || on_path(tool).empty()) return;
+    if (tool.empty() || program_on_path(tool).empty()) return;
     std::string out;
     if (!fs_run(dir, tool + (tool == "ccache" ? " --print-stats" : " --show-stats") + " 2>/dev/null", &out, 3000)) return;
     u.next = {tool, read_cache_stats(out), true, false};
@@ -417,7 +404,7 @@ void CxxToolsFeature::link_symbol_find() {
     if (symbol.empty()) return status_.notify("No undefined reference among the build's problems", 1);
     const std::string root = workspace_.build_root(), build = build_dir_of(root);
     if (build.empty()) return status_.notify("No build folder to look for " + symbol + " in", 1);
-    if (on_path("nm").empty()) return status_.notify("nm is not installed", 1);
+    if (program_on_path("nm").empty()) return status_.notify("nm is not installed", 1);
     status_.notify("Looking for " + symbol + " in the build's objects and libraries\xE2\x80\xA6");
     const std::string script = "find . \\( -name '*.o' -o -name '*.obj' -o -name '*.a' -o -name '*.so' -o -name '*.so.*' -o -name '*.dylib' \\) -type f -print0 | xargs -0 nm -A -C --defined-only 2>/dev/null";
     tasks_.host_run({}, {"sh", "-c", script}, build, [this, symbol, from, root, build](int, const std::string& out, const std::string&) {

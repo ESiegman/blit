@@ -14,20 +14,13 @@
 #include "amount.hpp"
 #include "common.hpp"
 #include "doc.hpp"
+#include "paths.hpp"
 #include "termkeep.hpp"
 #include "termtabs.hpp"
 
 namespace blit {
 
 namespace {
-
-// A folder from ~, where it is in the home folder.
-std::string home_short(const std::string& path) {
-    const char* home = std::getenv("HOME");
-    const std::string h = home ? home : "";
-    if (h.size() < 2 || !path.starts_with(h) || (path.size() > h.size() && path[h.size()] != '/')) return path;
-    return "~" + path.substr(h.size());
-}
 
 // A line of `text` a tab's row can have: no line ends, and not the whole of a script.
 std::string one_line(std::string text) {
@@ -135,7 +128,7 @@ void KeptTermsFeature::fill() {
     // (The names and the folders each in a column, as wide as the widest.)
     size_t names = 0, dirs = 0;
     auto cols = [](const std::string& s) { return static_cast<size_t>(std::ranges::count_if(s, [](char c) { return (static_cast<unsigned char>(c) & 0xC0) != 0x80; })); };
-    for (const Row& r : u.rows) names = std::max(names, std::min<size_t>(cols(r.what), 48)), dirs = std::max(dirs, std::min<size_t>(cols(home_short(r.dir)), 48));
+    for (const Row& r : u.rows) names = std::max(names, std::min<size_t>(cols(r.what), 48)), dirs = std::max(dirs, std::min<size_t>(cols(tilde_path(r.dir)), 48));
     auto group = [&](const char* head, auto&& in, const char* none) {
         bool any = false;
         for (size_t i = 0; i < u.rows.size(); ++i) {
@@ -143,7 +136,7 @@ void KeptTermsFeature::fill() {
             if (!in(r)) continue;
             if (!any) line(head, 3);
             any = true;
-            const std::string dir = one_line(home_short(r.dir));
+            const std::string dir = one_line(tilde_path(r.dir));
             line("  " + r.what + std::string(names + 2 - std::min(names, cols(r.what)), ' ') + dir + std::string(dirs + 2 - std::min(dirs, cols(dir)), ' ') + how(r), 0, i);
         }
         if (!any && *none) line(head, 3), line(none, 4);

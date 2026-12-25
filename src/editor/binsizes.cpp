@@ -96,11 +96,11 @@ std::string bin_map_beside(const std::string& program) {
     for (const std::string& c : {dir + "/" + stem + ".map", program + ".map"})
         if (fs_kind(c) == 1) return c;
     std::string best;
-    i64 when = -1;
+    i64 when = 0;
     for (const FsEntry& e : fs_list(dir)) {
         if (e.dir || !e.name.ends_with(".map")) continue;
-        struct stat st{};
-        if (::stat((dir + "/" + e.name).c_str(), &st) == 0 && static_cast<i64>(st.st_mtime) > when) when = st.st_mtime, best = dir + "/" + e.name;
+        const std::string map = dir + "/" + e.name;
+        if (const i64 made = file_stamp(map); made > when) when = made, best = map;
     }
     return best;
 }

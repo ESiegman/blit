@@ -471,18 +471,7 @@ std::string fs_usage_attach_command(const std::string& file, i64 pid) {
 
 std::string fs_usage_name(std::string_view command) {
     static constexpr std::string_view kRunners[] = {"env", "nice", "nohup", "time", "caffeinate", "arch", "exec", "command"};
-    size_t i = 0;
-    for (int words = 0; words < 16; ++words) {
-        // (A word as sh reads it, its quotes taken off, roughly: enough for a program's path.)
-        while (i < command.size() && (command[i] == ' ' || command[i] == '\t')) ++i;
-        if (i >= command.size()) return {};
-        std::string w;
-        for (char q = 0; i < command.size() && (q || (command[i] != ' ' && command[i] != '\t')); ++i) {
-            const char c = command[i];
-            if (q && c == q) q = 0;
-            else if (!q && (c == '\'' || c == '"')) q = c;
-            else w += c;
-        }
+    for (const std::string& w : command_words(command)) {
         if (w.find('=') != std::string::npos && w.find('/') == std::string::npos) continue;  // (a setting before it)
         if (w.starts_with('-') || all_digits(w)) continue;                                     // (a runner's option, its number)
         const std::string base = base_name(w);

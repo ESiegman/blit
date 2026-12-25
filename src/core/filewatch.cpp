@@ -6,18 +6,11 @@
 #include <sys/stat.h>
 
 #include "remote.hpp"
+#include "vfs.hpp"
 
 namespace blit {
 
 namespace {
-
-i64 mtime_of(const struct stat& st) {
-#if defined(__APPLE__)
-    return static_cast<i64>(st.st_mtimespec.tv_sec) * 1'000'000'000 + st.st_mtimespec.tv_nsec;
-#else
-    return static_cast<i64>(st.st_mtim.tv_sec) * 1'000'000'000 + st.st_mtim.tv_nsec;
-#endif
-}
 
 i64 wall_ns() {
     timespec ts{};
@@ -62,7 +55,7 @@ bool FileSnapshots::read(const std::string& dir, Entries* out) {
         if (name == "." || name == "..") continue;
         struct stat st{};
         if (::lstat((dir + "/" + name).c_str(), &st) != 0) continue;
-        (*out)[name] = {mtime_of(st), static_cast<i64>(st.st_size), S_ISDIR(st.st_mode)};
+        (*out)[name] = {mtime_ns(st), static_cast<i64>(st.st_size), S_ISDIR(st.st_mode)};
     }
     ::closedir(d);
     return true;

@@ -27,6 +27,7 @@
 #include "git.hpp"
 #include "grammars.hpp"
 #include "lsp.hpp"
+#include "paths.hpp"
 #include "safewrite.hpp"
 #include "scripthooks.hpp"
 #include "engine.hpp"
@@ -136,7 +137,7 @@ void App::open_named(std::string name) {
         open_path(full.c_str(), true);
         return;
     }
-    if (!name.empty() && name[0] == '~' && SDL_getenv("HOME")) name = std::string(SDL_getenv("HOME")) + name.substr(1);
+    name = from_tilde(name);
     while (name.size() > 1 && name.back() == ':') name.pop_back();
     u32 at[2] = {0, 0};
     int numbers = 0;
@@ -216,7 +217,7 @@ void App::vim_after(u32 result) {
                 } unforce{*this, id};
                 if (!q.arg.empty()) {  // :w NAME, from the project folder when it is not a whole path
                     std::string path = q.arg;
-                    if (path[0] == '~' && SDL_getenv("HOME")) path = std::string(SDL_getenv("HOME")) + path.substr(1);
+                    path = from_tilde(path);
                     if (path[0] != '/' && !is_remote(path)) {
                         const std::string* root = panel_root();
                         path = (root ? *root : default_workdir()) + "/" + path;
@@ -255,7 +256,7 @@ void App::vim_after(u32 result) {
                 }
                 // A name that is not a whole path is taken from the working directory.
                 std::string path = q.arg;
-                if (!path.empty() && path[0] == '~' && SDL_getenv("HOME")) path = std::string(SDL_getenv("HOME")) + path.substr(1);
+                path = from_tilde(path);
                 if (script_address(path)) {  // (a document a script provides)
                     (void)open_path(path.c_str());
                     break;
@@ -279,9 +280,9 @@ void App::vim_after(u32 result) {
                 if (!d.given.empty()) (void)script_docs().refresh(d.id, true);  // (a script's document: as the script has it)
                 else if (d.ed.path.empty() || d.read_only) vim_->say("E32: No file name");
                 else if (is_remote(d.ed.path)) vim_->say("Not read again: " + d.ed.path + " is on another machine");
-                else if (SDL_PathInfo info; !SDL_GetPathInfo(d.ed.path.c_str(), &info) || info.type != SDL_PATHTYPE_FILE) vim_->say("No file " + d.ed.path);
+                else if (fs_kind(d.ed.path) != 1) vim_->say("No file " + d.ed.path);
                 else {
-                    d.disk_stamp = static_cast<i64>(info.modify_time);
+                    d.disk_stamp = file_stamp(d.ed.path);
                     reread(*pane_, d, nullptr);
                 }
                 break;
@@ -524,11 +525,8 @@ bool App::vim_list(const VimRequest& q) {
         static std::string before;
         const std::string* root = panel_root();
         const std::string now = root ? *root : full_path(".");
-        const char* home = std::getenv("HOME");
-        std::string to = q.arg;
-        if (to.empty() || to == "~") to = home ? home : "";
-        else if (to.starts_with("~/") && home) to = home + to.substr(1);
-        else if (to == "-") to = before;
+        std::string to = from_tilde(q.arg.empty() ? "~" : q.arg);
+        if (to == "-") to = before;
         else if (to[0] != '/' && !is_remote(to)) to = now + (now.ends_with("/") ? "" : "/") + to;
         while (to.size() > 1 && to.ends_with("/")) to.pop_back();
         SDL_PathInfo info;

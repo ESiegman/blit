@@ -36,9 +36,11 @@
 #include "keymods.hpp"
 #include "lsp.hpp"
 #include "missing.hpp"
+#include "paths.hpp"
 #include "remote.hpp"
 #include "tclsession.hpp"
 #include "timingpaths.hpp"
+#include "vfs.hpp"
 #include "vim.hpp"
 #include "wake.hpp"
 
@@ -214,7 +216,7 @@ void TclFeature::start(size_t which) {
         split_remote(root, &host, &there);
         // (The folder here as it is shown elsewhere: "~" for the home folder.)
         std::string where = there.empty() ? root : there;
-        if (const char* home = SDL_getenv("HOME"); there.empty() && home && *home && (where == home || where.starts_with(std::string(home) + "/"))) where = "~" + where.substr(std::strlen(home));
+        if (there.empty()) where = tilde_path(where);
         u.lines.push_back({t.name + std::string(" on ") + machine_name(host) + ", in " + where, 4, {}, {}});
     }
     tab();
@@ -321,11 +323,7 @@ std::map<std::string, i64> TclFeature::reports(const std::string& dir) {
     if (dir.empty() || is_remote(dir)) return out;
     for (const std::string& f : files_under(dir, {".rpt"}, 4, 400))
         if (struct stat st {}; ::stat(f.c_str(), &st) == 0) {
-#if defined(__APPLE__)
-            out[f] = static_cast<i64>(st.st_mtimespec.tv_sec) * 1'000'000'000 + st.st_mtimespec.tv_nsec;
-#else
-            out[f] = static_cast<i64>(st.st_mtim.tv_sec) * 1'000'000'000 + st.st_mtim.tv_nsec;
-#endif
+            out[f] = mtime_ns(st);
         }
     return out;
 }

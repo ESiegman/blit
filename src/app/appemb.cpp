@@ -135,16 +135,6 @@ std::string base_name(std::string_view path) { return std::string(path_base(path
 // A tab's serial port (null: it is none).
 std::shared_ptr<SerialTab> serial_of(const Doc& d) { return d.term ? TermTabs::serial(*d.term) : nullptr; }
 
-i64 mtime_of(const std::string& path) {
-    struct stat st{};
-    if (::stat(path.c_str(), &st) != 0) return -1;
-#if defined(__APPLE__)
-    return static_cast<i64>(st.st_mtimespec.tv_sec) * 1'000'000'000 + st.st_mtimespec.tv_nsec;
-#else
-    return static_cast<i64>(st.st_mtim.tv_sec) * 1'000'000'000 + st.st_mtim.tv_nsec;
-#endif
-}
-
 // A table's text into a tab of blit's own: its lines, a heading's style 3, a dim one's 4.
 struct TabText {
     std::string text;
@@ -166,11 +156,11 @@ struct TabText {
 void EmbFeature::EmbUi::read_conf(const std::string& root) {
     EmbUi& ui = *this;
     const std::string path = root.empty() ? std::string() : root + "/.blit/serial.json";
-    const i64 m = path.empty() ? -1 : mtime_of(path);
+    const i64 m = file_stamp(path);
     if (path == ui.conf_path && m == ui.conf_mtime) return;
     ui.conf_path = path, ui.conf_mtime = m;
     ui.macros.clear(), ui.conf_text.clear(), ui.conf_why.clear();
-    if (m < 0 || !fs_read(path, &ui.conf_text, 1u << 20)) return;
+    if (!m || !fs_read(path, &ui.conf_text, 1u << 20)) return;
     json::Doc doc;
     if (!doc.parse(ui.conf_text)) {
         ui.conf_why = ".blit/serial.json is not JSON (" + doc.error_where() + ")";
@@ -709,7 +699,7 @@ void EmbFeature::dma_check() {
         std::string best;
         i64 when = -1;
         for (const std::string& f : files_under(root, {".elf", ".axf"}, 5, 200))
-            if (const i64 m = mtime_of(f); m > when) when = m, best = f;
+            if (const i64 m = file_stamp(f); m > when) when = m, best = f;
         elf = best;
     }
     if (elf.empty()) return status_.notify("No firmware (.elf) is built yet: the DMA buffers' addresses are read from it", 1);
@@ -1102,19 +1092,7 @@ void EmbFeature::cubemx_preview() {
     const std::string root = workspace_.build_root();
     const std::string ioc = ioc_in(root, docs_.front_doc());
     if (ioc.empty()) return status_.notify("No CubeMX project (.ioc) in front, nor in the folder", 1);
-    const std::string exe = [] {
-        if (const char* e = std::getenv("BLIT_CUBEMX"); e && *e) return std::string(e);
-        return std::string();
-    }();
-    std::string program = exe;
-    if (program.empty()) {
-        const char* h = std::getenv("HOME");
-        const std::string home = h && *h ? h : "";
-        for (const std::string& p : {home + "/STM32CubeMX/STM32CubeMX", std::string("/Applications/STMicroelectronics/STM32CubeMX.app/Contents/MacOs/STM32CubeMX"),
-                                     std::string("/opt/st/stm32cubemx/STM32CubeMX"), std::string("/usr/local/STMicroelectronics/STM32Cube/STM32CubeMX/STM32CubeMX")})
-            if (::access(p.c_str(), X_OK) == 0) program = p;
-        if (program.empty()) program = "STM32CubeMX";
-    }
+    const std::string found = cubemx_program(), program = found.empty() ? "STM32CubeMX" : found;
     // (A copy of the project's .ioc, generated in a folder of its own; then
     // compared with the project's, its drivers and middleware left out.)
     const std::string dir = (cache_dir().empty() ? std::string("/tmp") : cache_dir()) + "/cubemx/preview-" + std::to_string(::getpid());
@@ -1215,7 +1193,7 @@ static std::vector<SizeRegion> map_regions(const std::string& root, const BuildT
     std::string best;
     i64 when = -1;
     for (const std::string& m : maps)
-        if (const i64 t = mtime_of(m); t > when) when = t, best = m;
+        if (const i64 t = file_stamp(m); t > when) when = t, best = m;
     std::string text, why;
     SizeTree tree;
     if (best.empty() || !fs_read(best, &text, 64u << 20) || !size_from_map(text, nullptr, &tree, &why)) return {};

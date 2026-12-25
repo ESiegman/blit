@@ -37,6 +37,7 @@
 #include "builds.hpp"
 #include "buildscan.hpp"
 #include "doc.hpp"
+#include "paths.hpp"
 #include "strutil.hpp"
 #include "lsp.hpp"
 #include "scripthooks.hpp"
@@ -601,9 +602,9 @@ void ClangFeature::clangd_overrides(LspServer* s, const std::string& folder) {
     if (!db.empty()) {
         std::error_code ec;
         const auto size = std::filesystem::file_size(db, ec);
-        const auto when = ec ? std::filesystem::file_time_type() : std::filesystem::last_write_time(db, ec);
-        if (!ec) {
-            key = db + "\n" + std::to_string(size) + "\n" + std::to_string(when.time_since_epoch().count());
+        const i64 when = file_stamp(db);  // (std::filesystem's has whole seconds on a Mac)
+        if (!ec && when) {
+            key = db + "\n" + std::to_string(size) + "\n" + std::to_string(when);
             for (const std::string& f : flags) key += "\n" + f;
         }
     }
@@ -692,11 +693,10 @@ std::vector<std::string> preprocess_words(const std::vector<std::string>& words,
     const std::string leaf_name = leaf(file);
     for (size_t i = 0; i < words.size(); ++i) {
         const std::string& w = words[i];
-        if (w == "-o" || w == "-MF" || w == "-MT" || w == "-MQ") {
-            ++i;
+        if (const u32 n = output_option(words, i)) {
+            i += n - 1;
             continue;
         }
-        if (w == "-c" || w == "-MD" || w == "-MMD" || w == "-S" || w == "-E" || w.starts_with("-o") || w.starts_with("-MF") || w.starts_with("-fdiagnostics-color")) continue;
         if (w == file || w.ends_with("/" + leaf_name) || w == leaf_name) continue;
         out.push_back(w);
     }
@@ -822,21 +822,6 @@ std::string enclosing_record(const std::string& text, size_t at) {
     return {};
 }
 
-// A program on the PATH ("" none).
-std::string on_path(const std::string& name) {
-    const char* path = std::getenv("PATH");
-    if (!path) return {};
-    std::string_view p(path);
-    for (size_t at = 0; at <= p.size();) {
-        size_t end = p.find(':', at);
-        if (end == std::string_view::npos) end = p.size();
-        const std::string full = std::string(p.substr(at, end - at)) + "/" + name;
-        if (end > at && fs_kind(full) == 1) return full;
-        at = end + 1;
-    }
-    return {};
-}
-
 // The flags GCC takes and Clang does not: left out (a warning's name Clang
 // does not know is only a warning, and those are off).
 bool gcc_only(const std::string& w) {
@@ -875,9 +860,9 @@ bool ClangFeature::struct_layout_ask(const Doc& d, const std::vector<std::string
     }
     std::string clang = leaf(c.words[0]).find("clang") != std::string::npos ? c.words[0] : std::string();
     const bool is_c = ext_of(path) == "c" || (c.header && ext_of(c.source) == "c");
-    if (clang.empty()) clang = on_path(is_c ? "clang" : "clang++");
+    if (clang.empty()) clang = program_on_path(is_c ? "clang" : "clang++");
     if (clang.empty())
-        for (int v = 30; v >= 14 && clang.empty(); --v) clang = on_path(std::string(is_c ? "clang-" : "clang++-") + std::to_string(v));
+        for (int v = 30; v >= 14 && clang.empty(); --v) clang = program_on_path(std::string(is_c ? "clang-" : "clang++-") + std::to_string(v));
     if (clang.empty()) return *why = "A struct's layout is Clang's (-fdump-record-layouts): no clang on the PATH", false;
     const std::string dir = cache_dir() + "/layout";
     std::string err;
@@ -895,11 +880,11 @@ bool ClangFeature::struct_layout_ask(const Doc& d, const std::vector<std::string
     std::vector<std::string> words{clang};
     for (size_t i = 1; i < c.words.size(); ++i) {
         const std::string& w = c.words[i];
-        if (w == "-o" || w == "-MF" || w == "-MT" || w == "-MQ") {
-            ++i;
+        if (const u32 n = output_option(c.words, i)) {
+            i += n - 1;
             continue;
         }
-        if (w == "-c" || w == "-MD" || w == "-MMD" || w == "-S" || w == "-E" || w.starts_with("-fdiagnostics-color") || gcc_only(w)) continue;
+        if (gcc_only(w)) continue;
         if (w == (c.header ? path : c.source) || w == c.source || w == path || leaf(w) == leaf(c.header ? path : c.source)) continue;
         if (w == "-x" && i + 1 < c.words.size()) {  // (a header's: the probe is a source)
             ++i;

@@ -22,6 +22,7 @@
 #include "pcaptabs.hpp"
 #include "remote.hpp"
 #include "strutil.hpp"
+#include "vfs.hpp"
 
 namespace blit {
 
@@ -29,7 +30,7 @@ namespace {
 
 i64 stamp_of(const std::string& path) {
     struct stat st{};
-    return ::stat(path.c_str(), &st) ? -1 : static_cast<i64>(st.st_mtime) * 1000 + static_cast<i64>(st.st_size);
+    return ::stat(path.c_str(), &st) ? -1 : mtime_ns(st) + static_cast<i64>(st.st_size);
 }
 
 }  // namespace

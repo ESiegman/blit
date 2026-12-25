@@ -57,13 +57,6 @@ bool before(std::string_view a, std::string_view b) {
     return a.size() - i < b.size() - k;
 }
 
-// When a file was last written (0: not known); compared with others' of its machine only.
-i64 stamp_of(const std::string& path) {
-    if (is_remote(path)) return fs_remote_stamp(path);
-    struct stat st{};
-    return ::stat(path.c_str(), &st) == 0 ? static_cast<i64>(st.st_mtime) : 0;
-}
-
 // A path's number (FNV-1a), the same from one start of blit to the next.
 u64 number_of(std::string_view text) {
     u64 h = 0xcbf29ce484222325;
@@ -83,9 +76,9 @@ std::string exported(const std::string& path, std::stop_token stop, std::string*
         if (!r) return *why = remote_error(path), "";
     }
     const std::string beside = stem_of(path) + ".sqlite";
-    const i64 made = stamp_of(path);
+    const i64 made = fs_stamp(path);
     if (!made) return *why = "there is no such file", "";
-    if (fs_kind(beside) == 1 && stamp_of(beside) >= made) return beside;
+    if (fs_kind(beside) == 1 && fs_stamp(beside) >= made) return beside;
     std::string host, there = path;
     if (is_remote(path)) split_remote(path, &host, &there);
     const std::string prefix = path.substr(0, path.size() - there.size());

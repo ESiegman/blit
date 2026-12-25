@@ -18,6 +18,7 @@
 
 #include "appprojects.hpp"
 #include "git.hpp"
+#include "paths.hpp"
 #include "remote.hpp"
 #include "treehost.hpp"
 #include "scripthooks.hpp"
@@ -31,26 +32,7 @@ namespace {
 // A path as it is shown: "~" for the home folder.
 std::string tilde(const std::string& path) {
     if (tree_address(path)) return tree_shown(path);
-    const char* h = std::getenv("HOME");
-    std::string home = h ? h : "";
-    while (home.size() > 1 && home.back() == '/') home.pop_back();
-    if (!home.empty() && (path == home || path.starts_with(home + "/"))) return "~" + path.substr(home.size());
-    return path;
-}
-
-// blit itself, by its full path.
-std::string own_program() {
-#if defined(__APPLE__)
-    char buf[4096];
-    uint32_t n = sizeof buf;
-    if (_NSGetExecutablePath(buf, &n) != 0) return {};
-    char real[PATH_MAX];
-    return ::realpath(buf, real) ? real : buf;
-#else
-    char buf[4096];
-    const ssize_t n = ::readlink("/proc/self/exe", buf, sizeof buf - 1);
-    return n > 0 ? std::string(buf, static_cast<size_t>(n)) : std::string();
-#endif
+    return tilde_path(path);
 }
 
 }  // namespace
@@ -101,7 +83,7 @@ void FoldersFeature::window() {
         if (chosen.empty()) return;
         const std::string path = full_path(chosen);
         if (!workspace_.windowed()) return (void)std::fprintf(stderr, "blit: opens %s in a new window\n", path.c_str());  // (a test run's: said, not started)
-        const std::string self = own_program();
+        const std::string self = program_path();
         if (self.empty() || !process_start_apart({self, path})) return status_.notify("Could not start another blit for " + tilde(path), 1);
         status_.notify("Opening " + tilde(path) + " in a new window");
     });

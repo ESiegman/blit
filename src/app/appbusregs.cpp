@@ -175,14 +175,14 @@ void BusRegsFeature::look(std::function<void()> then) {
         RegConfig config;
         std::string text, bad;
         if (!root.empty()) {
-            stamps[config_path(root)] = is_remote(root) ? 0 : stamp_of(config_path(root));
+            stamps[config_path(root)] = file_stamp(config_path(root));
             if (fs_read(config_path(root), &text, 1u << 20) && !reg_config_read(text, &config, &bad)) bad = ".blit/registers.json: " + bad;
             files = register_files(root, kRegFileEnds);
             // (A map named by the config may have any name, and be anywhere.)
             for (const RegMapUse& m : config.maps)
                 if (const std::string f = m.file.starts_with('/') ? m.file : root + "/" + m.file; std::ranges::find(files, f) == files.end() && fs_kind(f) == 1) files.push_back(f);
         }
-        for (const std::string& f : files) stamps[f] = is_remote(f) ? 0 : stamp_of(f);
+        for (const std::string& f : files) stamps[f] = file_stamp(f);
         if (!first && stamps == had && !is_remote(root)) return [this, root] {
             ui_->looking = false, ui_->looked_ns = now_ns();
             for (std::function<void()>& t : std::exchange(ui_->then, {})) t();

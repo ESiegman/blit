@@ -55,6 +55,7 @@
 #include "apppython.hpp"
 #include "appfpgagen.hpp"
 #include "appsv.hpp"
+#include "paths.hpp"
 #include "strutil.hpp"
 #include "git.hpp"
 #include "buildscan.hpp"
@@ -542,18 +543,6 @@ struct TestsFeature::TestUi {
     std::jthread worker;  // (last: joined first)
 };
 
-namespace {
-i64 change_time(const std::string& path) {
-    struct stat st{};
-    if (::stat(path.c_str(), &st) != 0) return 0;
-#if defined(__APPLE__)
-    return static_cast<i64>(st.st_mtimespec.tv_sec) * 1'000'000'000 + st.st_mtimespec.tv_nsec;
-#else
-    return static_cast<i64>(st.st_mtim.tv_sec) * 1'000'000'000 + st.st_mtim.tv_nsec;
-#endif
-}
-}  // namespace
-
 TestsFeature::TestsFeature(BufferAccess& docs, PanelHost& panels, TaskRunner& tasks, Status& status, Workspace& workspace, BuildAccess& build,
                            DebugAccess& debug, HdlAccess& hdl_tools, PythonAccess& python, MatlabAccess& matlab, TestAccess& tests, TermAccess& terms,
                            FrameAccess& frame, ViewAccess& views, LayoutAccess& layout, BoardAccess& board, SessionAccess& session)
@@ -622,9 +611,7 @@ constexpr size_t kManyTests = 500;  // (in a compiler's suites: their headings a
 
 // compiler.builds' folders: "~/" the home folder's.
 std::vector<std::string> suite_folders(std::vector<std::string> named) {
-    const char* home = std::getenv("HOME");
-    for (std::string& f : named)
-        if (home && f.starts_with("~/")) f = home + f.substr(1);
+    for (std::string& f : named) f = from_tilde(f);
     return named;
 }
 }  // namespace
@@ -2738,7 +2725,7 @@ bool TestsFeature::junit_read(const std::string& path, bool say) {
         results.push_back(std::move(r));
     }
     output(path.substr(path.rfind('/') + 1), {}, results);
-    const i64 when = change_time(path);
+    const i64 when = file_stamp(path);
     if (auto it = std::ranges::find_if(u.junit, [&](const auto& p) { return p.first == path; }); it != u.junit.end()) it->second = when;
     else u.junit.emplace_back(path, when);
     if (say || failed)
@@ -2761,11 +2748,11 @@ void TestsFeature::junit_again() {
     TestUi& u = *testui_;
     const std::vector<std::pair<std::string, i64>> was = u.junit;
     for (const auto& [path, when] : was)
-        if (const i64 now = change_time(path); now && now != when) junit_read(path, false);
+        if (const i64 now = file_stamp(path); now && now != when) junit_read(path, false);
     if (const std::string root = workspace_.build_root(); !root.empty() && !is_remote(root)) {
         const std::string twister = root + "/twister-out/twister_report.xml";
         const bool known = std::ranges::any_of(u.junit, [&](const auto& p) { return p.first == twister; });
-        if (!known && change_time(twister) > u.twister_seen) junit_read(twister, false);
+        if (!known && file_stamp(twister) > u.twister_seen) junit_read(twister, false);
     }
 }
 

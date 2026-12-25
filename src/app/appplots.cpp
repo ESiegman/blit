@@ -52,6 +52,7 @@
 #include "picturestore.hpp"
 #include "remote.hpp"
 #include "remotewatch.hpp"
+#include "uri.hpp"
 #include "wake.hpp"
 #include "watch.hpp"
 #include "webplots.hpp"
@@ -1012,7 +1013,7 @@ void PlotsFeature::take() {
     // Each figure here: one drawn again at a new size read again.
     bool redrawn = false, retitled = false;
     for (Plots::Fig& f : p.figs)
-        if (const i64 st = PictureStore::file_stamp(f.path); st != f.stamp) {
+        if (const i64 st = file_stamp(f.path); st != f.stamp) {
             redrawn |= f.stamp != 0 && st != 0;
             if (f.stamp != 0 && st != 0 && !f.name.empty()) {  // (drawn again: at a new size, or a live one's new limits)
                 ++f.version;
@@ -1035,7 +1036,7 @@ void PlotsFeature::take() {
     for (const std::string& name : fresh) {
         Plots::Fig f;
         f.path = p.dir + "/" + name;
-        f.stamp = PictureStore::file_stamp(f.path);
+        f.stamp = file_stamp(f.path);
         fs_read(p.dir + "/" + name.substr(0, name.size() - 4) + ".title", &f.title);
         f.name = name.substr(0, name.size() - 4);
         bool far;  // (one fetched from another machine: a picture)
@@ -1080,7 +1081,7 @@ void PlotsFeature::show(bool make) {
 }
 
 void PlotsFeature::open_page(const std::string& path) {
-    panels_.open_url("file://" + path);
+    panels_.open_url(file_uri(path));
     status_.notify("The plot, live in the browser: " + path);
 }
 

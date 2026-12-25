@@ -12,6 +12,7 @@
 #include "remote.hpp"
 
 #include "fsio.hpp"
+#include "paths.hpp"
 
 namespace blit {
 
@@ -236,8 +237,8 @@ std::string trust_top(const std::string& dir) {
     const std::string top = folder_work_tree(dir);
     // (Not the home folder's, a dotfiles repository: trusting a project in
     // it would trust every folder under home, downloads too.)
-    const char* home = std::getenv("HOME");
-    if (top.empty() || top == "/" || (home && *home && top == trust_key(home))) return trust_key(dir);
+    const std::string home = home_dir();
+    if (top.empty() || top == "/" || (!home.empty() && top == trust_key(home))) return trust_key(dir);
     return top;
 }
 

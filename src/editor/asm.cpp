@@ -9,6 +9,8 @@
 #include <cstdlib>
 #include <map>
 
+#include "cxxtext.hpp"
+#include "shell.hpp"
 #include "strutil.hpp"
 #include "json.hpp"
 #include "windowshost.hpp"
@@ -242,43 +244,6 @@ namespace {
 // The folder of a database entry, as blit writes it (a Windows machine's C:\x as /C:/x).
 std::string entry_dir(json::Value e) { return windows_path(e["directory"].str()); }
 
-// The words of a database entry's command: its arguments, else its
-// command as a shell splits it (quotes and backslashes); on Windows a
-// backslash is only a path's, but for one before a quote.
-std::vector<std::string> entry_words(json::Value e) {
-    std::vector<std::string> words;
-    if (e["arguments"].is_array()) {
-        for (const json::Value a : e["arguments"]) words.emplace_back(a.str());
-        return words;
-    }
-    const std::string_view c = e["command"].str();
-    const bool windows = windows_folder(entry_dir(e));
-    std::string w;
-    bool any = false;
-    char quote = 0;
-    for (size_t i = 0; i < c.size(); ++i) {
-        const char ch = c[i];
-        if (windows && (ch == '\'' || (ch == '\\' && !c.substr(i + 1).starts_with('"')))) {
-            w += ch;
-        } else if (quote) {
-            if (ch == quote) quote = 0;
-            else if (ch == '\\' && quote == '"' && i + 1 < c.size()) w += c[++i];
-            else w += ch;
-        } else if (ch == '"' || ch == '\'') {
-            quote = ch, any = true;
-        } else if (ch == '\\' && i + 1 < c.size()) {
-            w += c[++i];
-        } else if (ch == ' ' || ch == '\t') {
-            if (any || !w.empty()) words.push_back(w);
-            w.clear(), any = false;
-        } else {
-            w += ch;
-        }
-    }
-    if (any || !w.empty()) words.push_back(w);
-    return words;
-}
-
 std::string entry_file(json::Value e) {
     std::string path = windows_path(e["file"].str());
     if (!path.empty() && path[0] != '/') path = entry_dir(e) + "/" + path;
@@ -292,7 +257,7 @@ bool compile_entry(std::string_view compile_commands, std::string_view file, std
     if (!doc.parse(std::string(compile_commands))) return false;
     for (const json::Value e : doc.root()) {
         if (entry_file(e) != file) continue;
-        *words = entry_words(e);
+        *words = db_entry_words(e);
         if (words->empty()) return false;
         *dir = entry_dir(e);
         return true;
@@ -305,7 +270,7 @@ std::vector<CompileCommand> compile_commands_read(std::string_view compile_comma
     json::Doc doc;
     if (!doc.parse(std::string(compile_commands))) return out;
     for (const json::Value e : doc.root())
-        if (std::string f = entry_file(e); !f.empty()) out.push_back({std::move(f), entry_dir(e), entry_words(e)});
+        if (std::string f = entry_file(e); !f.empty()) out.push_back({std::move(f), entry_dir(e), db_entry_words(e)});
     return out;
 }
 
@@ -332,11 +297,11 @@ std::vector<std::string> compile_view_command(std::vector<std::string> words, As
     words = without_launcher(std::move(words));  // (which would take what is put after it for its own)
     for (size_t i = 0; i < words.size(); ++i) {
         const std::string& w = words[i];
-        if (w == "-o" || w == "-MF" || w == "-MT" || w == "-MQ") {
-            ++i;
+        if (const u32 n = output_option(words, i)) {
+            i += n - 1;
             continue;
         }
-        if (w == "-c" || w == "-MD" || w == "-MMD" || w.starts_with("-o") || w.starts_with("-flto") || w == "-g0") continue;
+        if (w.starts_with("-flto") || w == "-g0") continue;
         argv.push_back(w);
     }
     if (argv.empty() || kind == AsmKind::kIr) return argv;  // (an IR's: its adapter says the rest)
@@ -402,13 +367,11 @@ std::vector<std::string> analyzer_command(std::vector<std::string> words, bool a
     const bool clang = name.find("clang") != std::string::npos || (apple && (name == "cc" || name == "c++"));
     for (size_t i = first; i < words.size(); ++i) {
         const std::string& w = words[i];
-        if (w == "-o" || w == "-MF" || w == "-MT" || w == "-MQ") {
-            ++i;
+        if (const u32 n = output_option(words, i)) {
+            i += n - 1;
             continue;
         }
-        if (w == "-c" || w == "-MD" || w == "-MMD" || w.starts_with("-o") || w.starts_with("-flto") || w.starts_with("-fdiagnostics-color") ||
-            w.starts_with("-fcolor-diagnostics") || w == "-Werror" || w.starts_with("-Werror="))
-            continue;
+        if (w.starts_with("-flto") || w == "-Werror" || w.starts_with("-Werror=")) continue;
         argv.push_back(w);
     }
     // Each step of a path the analyzer found told as a note, under its warning.

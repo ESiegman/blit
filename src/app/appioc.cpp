@@ -19,6 +19,7 @@
 
 #include "appioc.hpp"
 #include "doc.hpp"
+#include "paths.hpp"
 #include "strutil.hpp"
 #include "netlog.hpp"
 #include "build.hpp"
@@ -64,11 +65,6 @@ namespace {
 
 constexpr const char* kPinsUrl = "https://raw.githubusercontent.com/STMicroelectronics/STM32_open_pin_data/master/mcu/";
 
-std::string home() {
-    const char* h = std::getenv("HOME");
-    return h && *h ? h : "";
-}
-
 std::string file_name(const std::string& p) { return std::string(path_base(p)); }
 
 bool is_file(const std::string& p) {
@@ -77,7 +73,7 @@ bool is_file(const std::string& p) {
 }
 
 // Where blit keeps the pin data it fetched.
-std::string fetched_dir() { return home().empty() ? std::string() : home() + "/.local/share/blit/stm32-pins"; }
+std::string fetched_dir() { return home_dir().empty() ? std::string() : home_dir() + "/.local/share/blit/stm32-pins"; }
 
 // The folders ST's pin data may be in: BLIT_STM32_PIN_DATA's (a clone of
 // STM32_open_pin_data, or its mcu/), what blit fetched, CubeMX's own db/mcu
@@ -86,28 +82,11 @@ std::vector<std::string> pin_data_dirs() {
     std::vector<std::string> out;
     if (const char* e = std::getenv("BLIT_STM32_PIN_DATA"); e && *e) out.push_back(std::string(e) + "/mcu"), out.emplace_back(e);
     if (!fetched_dir().empty()) out.push_back(fetched_dir());
-    if (!home().empty()) out.push_back(home() + "/STM32CubeMX/db/mcu");
+    if (!home_dir().empty()) out.push_back(home_dir() + "/STM32CubeMX/db/mcu");
     out.emplace_back("/Applications/STMicroelectronics/STM32CubeMX.app/Contents/Resources/db/mcu");
     out.emplace_back("/opt/st/stm32cubemx/db/mcu");
     out.emplace_back("/usr/local/STMicroelectronics/STM32Cube/STM32CubeMX/db/mcu");
     return out;
-}
-
-// CubeMX itself: BLIT_CUBEMX, the PATH's, where its installers put it.
-std::string cubemx_program() {
-    if (const char* e = std::getenv("BLIT_CUBEMX"); e && *e) return e;
-    if (const char* path = std::getenv("PATH"))
-        for (std::string_view p = path; !p.empty();) {
-            const size_t c = std::min(p.find(':'), p.size());
-            const std::string dir(p.substr(0, c));
-            if (!dir.empty() && ::access((dir + "/STM32CubeMX").c_str(), X_OK) == 0) return dir + "/STM32CubeMX";
-            p.remove_prefix(std::min(c + 1, p.size()));
-        }
-    const std::string h = home();
-    for (const std::string& p : {h + "/STM32CubeMX/STM32CubeMX", std::string("/Applications/STMicroelectronics/STM32CubeMX.app/Contents/MacOs/STM32CubeMX"),
-                                 std::string("/opt/st/stm32cubemx/STM32CubeMX"), std::string("/usr/local/STMicroelectronics/STM32Cube/STM32CubeMX/STM32CubeMX")})
-        if (::access(p.c_str(), X_OK) == 0) return p;
-    return {};
 }
 
 // What a pin's assignment is, for its colour: 0 free, 1 GPIO, 2 a peripheral's, 3 the system's (debug, clocks), 4 power, 5 reset or boot.

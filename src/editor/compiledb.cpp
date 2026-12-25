@@ -6,6 +6,7 @@
 #include <vector>
 
 #include "json.hpp"
+#include "shell.hpp"
 
 namespace blit {
 
@@ -79,9 +80,9 @@ std::string db_without_sdk_includes(const std::string& text) {
     json::Doc doc;
     if (!doc.parse(text) || !doc.root().is_array()) return {};
     bool changed = false;
-    // (The words left: "-isystem DIR", "-isystemDIR", "-I DIR", "-IDIR" for the SDK's go.)
+    // (Which words stay: "-isystem DIR", "-isystemDIR", "-I DIR", "-IDIR" for the SDK's go.)
     auto keep = [&](const std::vector<std::string>& words) {
-        std::vector<std::string> out;
+        std::vector<size_t> out;
         for (size_t i = 0; i < words.size(); ++i) {
             const std::string& w = words[i];
             size_t gone = 0;  // (words that go: 2 for "-isystem DIR", 1 for "-isystemDIR")
@@ -90,7 +91,7 @@ std::string db_without_sdk_includes(const std::string& text) {
                     if (w.size() == n && i + 1 < words.size() && sdk_c_headers(words[i + 1])) gone = 2;
                     else if (w.size() > n && sdk_c_headers(std::string_view(w).substr(n))) gone = 1;
                 }
-            if (!gone) out.push_back(w);
+            if (!gone) out.push_back(i);
             else changed = true, i += gone - 1;
         }
         return out;
@@ -105,19 +106,16 @@ std::string db_without_sdk_includes(const std::string& text) {
                 std::vector<std::string> words;
                 for (const json::Value a : m) words.emplace_back(a.str());
                 wr.begin_array();
-                for (const std::string& w : keep(words)) wr.value(w);
+                for (const size_t i : keep(words)) wr.value(words[i]);
                 wr.end_array();
             } else if (m.key() == "command" && m.is_string()) {
-                // (Its words split at spaces: a word with a space in it, quoted, is kept as it is.)
-                std::vector<std::string> words;
+                // (Read as a shell does, and those that stay written as they were, quotes and all.)
                 const std::string_view cmd = m.str();
-                for (size_t at = 0; at < cmd.size();) {
-                    const size_t e = std::min(cmd.find(' ', at), cmd.size());
-                    if (e > at) words.emplace_back(cmd.substr(at, e - at));
-                    at = e + 1;
-                }
+                const std::vector<ShWord> at = sh_line(cmd);
+                std::vector<std::string> words;
+                for (const ShWord& w : at) words.push_back(w.text);
                 std::string out;
-                for (const std::string& w : keep(words)) out += (out.empty() ? "" : " ") + w;
+                for (const size_t i : keep(words)) out.append(out.empty() || at[i].at == at[i - 1].end ? "" : " ").append(cmd.substr(at[i].at, at[i].end - at[i].at));
                 wr.value(out);
             } else {
                 std::string raw;

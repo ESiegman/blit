@@ -13,6 +13,7 @@
 #include "dtfind.hpp"
 #include "elf.hpp"
 #include "fsio.hpp"
+#include "paths.hpp"
 #include "strutil.hpp"
 
 namespace blit {
@@ -196,15 +197,6 @@ int run_on(const Project& p, const SimKind& kind, SimPlan plan) {
     return failed || !run.passed() ? 1 : 0;
 }
 
-bool installed(const std::string& program) {
-    const char* const path = std::getenv("PATH");
-    return std::ranges::any_of(str_split(path ? path : "", ':'), [&](std::string_view d) {
-        const std::string at = std::string(d) + "/" + program;
-        std::error_code ec;
-        return !d.empty() && std::filesystem::is_regular_file(at, ec) && ::access(at.c_str(), X_OK) == 0;
-    });
-}
-
 }  // namespace
 
 int board_sim_main(int argc, char** argv) {
@@ -263,7 +255,7 @@ int board_sim_main(int argc, char** argv) {
     for (const SimKind& k : sim_kinds()) {
         if (!named.empty() && std::ranges::find(named, k.can.name) == named.end()) continue;
         const std::vector<std::string> programs = k.programs(p.program->machine(), p.program->wide());
-        const bool here = std::ranges::any_of(programs, installed);
+        const bool here = std::ranges::any_of(programs, [](const std::string& name) { return !program_on_path(name).empty(); });
         const std::string title(k.can.title);
         std::string no = programs.empty() ? title + " runs no " + p.program->machine_name() + " program"
                          : !here          ? title + " is not here (" + programs[0] + "): " + k.from + ", on the PATH"

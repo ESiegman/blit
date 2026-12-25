@@ -54,10 +54,12 @@
 #include "netlog.hpp"
 #include "fsio.hpp"
 #include "missing.hpp"
+#include "paths.hpp"
 #include "remote.hpp"
 #include "process.hpp"
 #include "shell.hpp"
 #include "trust.hpp"
+#include "uri.hpp"
 #include "wake.hpp"
 
 extern char** environ;
@@ -414,7 +416,7 @@ void PythonFeature::PyUi::fetch(const Job& j) {
     const std::string python = j.top.empty() ? std::string("python3") : j.top;
     const char* own = std::getenv("BLIT_DEBUGPY_URL");
     std::string url = own && *own ? own : kDebugpyUrl;
-    if (url.starts_with('/')) url = "file://" + url;
+    if (url.starts_with('/')) url = file_uri(url);
     const std::string hash = own && *own ? std::string() : kDebugpySha256;  // (a wheel of one's own: the tests')
     const std::string base = grammar_dir() + "/debugpy", wheel = base + "/debugpy-" + kDebugpyVersion + "-py2.py3-none-any.whl";
     char tag[40];
@@ -617,12 +619,11 @@ void PythonFeature::sync() {
         if (const auto f = u.found.find(root); now.empty() && f != u.found.end() && !f->second.from.empty())
             automatic += ": " + f->second.from + (f->second.version.empty() ? std::string() : " " + f->second.version);
     }
-    const char* home = SDL_getenv("HOME");
     std::vector<std::string> items{(now.empty() ? "\xE2\x9C\x93 " : "") + automatic};
     size_t at = 0;
     for (const Candidate& c : all) {
         std::string path = c.path;
-        if (home && *home && !is_remote(root) && path.starts_with(std::string(home) + "/")) path = "~" + path.substr(std::strlen(home));
+        if (!is_remote(root)) path = tilde_path(path);
         if (c.path == now) at = items.size();
         const std::string mark = c.path == now ? "\xE2\x9C\x93 " : "";
         items.push_back(mark + "Python " + c.version + " \xC2\xB7 " + (c.path == "uv run python" ? std::string("uv run python") : c.name + (c.path == c.name ? std::string() : " \xC2\xB7 " + path)));

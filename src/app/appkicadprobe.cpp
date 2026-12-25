@@ -53,11 +53,6 @@ using TextMap = std::map<std::string, std::string>;
 
 bool wanted_text(std::string_view p) { return pins_constraint_file(p) || fw_source_name(p) || p.ends_with(".ioc"); }
 
-i64 written(const std::string& path) {
-    struct stat st{};
-    return !path.empty() && ::stat(path.c_str(), &st) == 0 ? static_cast<i64>(st.st_mtime) * 1000 + st.st_size % 1000 : 0;
-}
-
 std::vector<std::string> found(const std::string& root, bool (*want)(std::string_view)) {
     std::vector<std::string> out;
     for (const SimDump& f : files_written_here(root, 0, want)) out.push_back(root + "/" + f.path);
@@ -284,7 +279,7 @@ void KicadProbeFeature::read(const std::string& sch, const std::string& pcb, std
             return fs_read(p, t, kMostText);
         };
         std::string text;
-        l->sch_written = written(l->sch), l->pcb_written = written(l->pcb);
+        l->sch_written = file_stamp(l->sch), l->pcb_written = file_stamp(l->pcb);
         if (!l->pcb.empty() && fs_read(l->pcb, &text, kMostText)) l->layout = kicad_board(text);
         if (l->layout.ok) l->drawings.push_back(l->layout.sketch);
         if (!l->sch.empty() && fs_read(l->sch, &text, kMostText)) {
@@ -584,8 +579,8 @@ void KicadProbeFeature::sync() {
     const auto now = std::chrono::steady_clock::now();
     if (u.busy || kicad_.busy() || now - u.looked < std::chrono::seconds(1)) return;
     u.looked = now;
-    if (written(u.at->sch) != u.at->sch_written) saved(u.at->sch);
-    else if (written(u.at->pcb) != u.at->pcb_written) saved(u.at->pcb);
+    if (file_stamp(u.at->sch) != u.at->sch_written) saved(u.at->sch);
+    else if (file_stamp(u.at->pcb) != u.at->pcb_written) saved(u.at->pcb);
 }
 
 // The bottom row: what is chosen, whose signal it is, how it is routed; and its keys.

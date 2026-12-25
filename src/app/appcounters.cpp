@@ -298,7 +298,7 @@ void CountersFeature::contention() {
             std::string& at = marks[f.path][f.at];
             if (at.empty()) at = contend_words(c, i), ++fields;
         }
-        const i64 made = run.host.empty() ? SpeedFeature::file_stamp(run.there) : 0;
+        const i64 made = run.host.empty() ? file_stamp(run.there) : 0;
         const bool debug = std::ranges::any_of(modules, [](const ContendModule& m) { return m.info != nullptr; });
         const std::string said = !got.error.empty() ? "Contended cache lines: " + got.error
                                  : got.lines.empty() ? run.name + ": no cache line was seen going from one CPU's cache to another's"

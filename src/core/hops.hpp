@@ -62,9 +62,9 @@ const HopKind* hop_kind(std::string_view host);  // null: ssh's
 inline bool hop_host(std::string_view host) { return hop_kind(host) != nullptr; }
 // The kind whose paths these are ("docker://..."); null: not such a one's.
 const HopKind* hop_scheme(std::string_view path);
-// A path as a NAME ("/home/me/a b" is "%2Fhome%2Fme%2Fa%20b"), and back.
+// A path as a NAME ("/home/me/a b" is "%2Fhome%2Fme%2Fa%20b"); back:
+// percent_decoded (uri.hpp).
 std::string hop_name(std::string_view path);
-std::string hop_name_path(std::string_view name);
 // A host as a person reads it: itself, but for a Nix shell's, by its folder
 // ("nix:blit", "nix:blit#ci").
 std::string hop_label(std::string_view host);

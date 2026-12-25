@@ -53,9 +53,6 @@ bool network_fs(const std::string& dir);
 // does); a file's own; 0 for none there. (For folders polled.)
 u64 fs_signature(const std::string& path, bool file);
 
-// A path as a URL writes it (a .trashinfo's Path=): every byte but
-// letters, digits, "-._~" and "/" as %XX.
-std::string url_escaped(std::string_view path);
 // A trash: the things themselves in `files`, a note of where each came
 // from in `info` (freedesktop's files/ and info/); with no `info`, no
 // notes (a Mac's ~/.Trash, the tests' folder).

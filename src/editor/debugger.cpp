@@ -74,7 +74,9 @@
 #include "matlab.hpp"
 #include "memview.hpp"
 #include "missing.hpp"
+#include "paths.hpp"
 #include "probes.hpp"
+#include "shell.hpp"
 #include "svd.hpp"
 #include "corereg.hpp"
 #include "config.hpp"
@@ -2930,7 +2932,7 @@ void Debugger::debug_pyspy_listed(const std::string& out) {
 // (py-spy run on a worker: it takes a second or more, up to 30.)
 void Debugger::debug_pyspy(i64 pid) {
     const std::string dir = host_.default_workdir();
-    const std::string cmd = "PATH=\"$PATH:$HOME/.local/bin\"; py-spy dump --json --locals --pid " + std::to_string(pid) + " 2>&1";
+    const std::string cmd = sh_path_with_installs() + "py-spy dump --json --locals --pid " + std::to_string(pid) + " 2>&1";
     debug_shell(dir, cmd, 30000, [this, pid, dir](bool ran, const std::string& out) { debug_pyspy_dumped(pid, dir, ran, out); });
 }
 
@@ -3519,7 +3521,7 @@ bool Debugger::debug_mix_stopped(const json::Value& b) {
     }
     auto job = std::make_shared<DebugSession::PyDump>();
     u.py_job = job;
-    const std::string cmd = "PATH=\"$PATH:$HOME/.local/bin\"; py-spy dump --json --nonblocking --pid " + std::to_string(u.mixed_pid) + " 2>&1";
+    const std::string cmd = sh_path_with_installs() + "py-spy dump --json --nonblocking --pid " + std::to_string(u.mixed_pid) + " 2>&1";
     std::thread([job, cmd, dir = host_.default_workdir()] {
         job->ran = fs_run(dir, cmd, &job->out, 15000);
         job->done = true;
@@ -4377,7 +4379,7 @@ void Debugger::debug_start() {
         host_.panel_show_debug();
         const std::string root = host_.folder();
         std::string start = (!root.empty() ? root : host_.default_workdir()) + "/";
-        if (const char* home = SDL_getenv("HOME"); home && *home && start.starts_with(home)) start = "~" + start.substr(std::strlen(home));
+        start = tilde_path(start);
         choose_program(start, [this](const std::string& p) {
             s_->program = p;
             s_->from.clear();
@@ -4472,26 +4474,7 @@ void Debugger::debug_launch() {
     }
     // The program's arguments, as a shell would split them.
     std::string args = "[";
-    {
-        std::string word;
-        bool any = false;
-        char quote = 0;
-        bool escaped = false;
-        auto end_word = [&] {
-            if (any || !word.empty()) args += (args.size() > 1 ? "," : "") + json::quoted(word);
-            word.clear();
-            any = false;
-        };
-        for (const char c : u.args) {
-            if (escaped) word += c, escaped = false;
-            else if (quote) c == quote ? void(quote = 0) : void(word += c);
-            else if (c == '\\') escaped = any = true;
-            else if (c == '"' || c == '\'') quote = c, any = true;
-            else if (c == ' ' || c == '\t') end_word();
-            else word += c;
-        }
-        end_word();
-    }
+    for (const std::string& w : command_words(u.args)) args += (args.size() > 1 ? "," : "") + json::quoted(w);
     args += "]";
     if (script) {
         ScriptLaunch l{u.there(u.program), u.there(dir), args, terminal, {}};
@@ -8469,7 +8452,7 @@ void Debugger::debug_panel_draw(TextBox& box, bool focused) {
     put(box, font, 1, 0, fit_text(status, cols), u.state == State::kStopped ? ink::kStrong : ink::kMuted);
     auto shown = [](const std::string& p) {
         std::string s = p;
-        if (const char* home = SDL_getenv("HOME"); home && *home && s.starts_with(home)) s = "~" + s.substr(std::strlen(home));
+        s = tilde_path(s);
         return s;
     };
     // A board stopped at a fault: what it is, in a line (fault.hpp), first;
@@ -9061,7 +9044,7 @@ void Debugger::debug_do(u32 i) {
             const std::string root = host_.folder();
             start = (!root.empty() ? root : host_.default_workdir()) + "/";
         }
-        if (const char* home = SDL_getenv("HOME"); mode != kFindInput && home && *home && start.starts_with(home)) start = "~" + start.substr(std::strlen(home));
+        if (mode != kFindInput) start = tilde_path(start);
         host_.ask(mode == kFindOpen ? Host::kFile : mode == kFindFolder ? Host::kFolder : Host::kText, prompt, start, [this, into](const std::string& v) {
             *into = v;
             ++gen_;
@@ -9072,7 +9055,7 @@ void Debugger::debug_do(u32 i) {
         case State::kProgram: {
             std::string start = u.program;
             if (start.empty()) start = (!host_.folder().empty() ? host_.folder() : host_.default_workdir()) + "/";
-            if (const char* home = SDL_getenv("HOME"); home && *home && start.starts_with(home)) start = "~" + start.substr(std::strlen(home));
+            start = tilde_path(start);
             choose_program(start, [this](const std::string& v) {
                 s_->program = v;
                 ++gen_;

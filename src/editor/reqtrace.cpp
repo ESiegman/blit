@@ -8,6 +8,7 @@
 #include "callorder.hpp"
 #include "codetext.hpp"
 #include "strutil.hpp"
+#include "uri.hpp"
 
 namespace blit {
 
@@ -103,16 +104,7 @@ std::string cell(std::string_view s) {
 }
 
 // A place as a link's address: nothing in it that means something there.
-std::string address(std::string_view path, u32 line) {
-    static constexpr char kHex[] = "0123456789ABCDEF";
-    std::string out;
-    for (const char c : path) {
-        const u8 u = static_cast<u8>(c);
-        if (std::isalnum(u) || u >= 0x80 || std::string_view("/-_.~").contains(c)) out += c;
-        else out += '%', out += kHex[u >> 4], out += kHex[u & 15];
-    }
-    return out + "#L" + std::to_string(line + 1);
-}
+std::string address(std::string_view path, u32 line) { return percent_encoded(path, kUriPath, true) + "#L" + std::to_string(line + 1); }
 
 std::string link(const std::string& said, std::string_view path, u32 line) { return "[" + said + "](" + address(path, line) + ")"; }
 

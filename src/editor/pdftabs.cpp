@@ -80,11 +80,6 @@ void wake() {
     post_wake(Wake::kPdf);
 }
 
-i64 stamp_of(const std::string& path) {
-    SDL_PathInfo info;
-    return !is_remote(path) && SDL_GetPathInfo(path.c_str(), &info) ? static_cast<i64>(info.modify_time) : 0;
-}
-
 std::string leaf_of(const std::string& path) { return std::string(path_base(path)); }
 
 // A password as it is typed and tried: its bytes in one block that is
@@ -425,7 +420,7 @@ struct PdfTabs::Impl {
                         break;
                     }
                     std::string bytes;
-                    d.stamp = stamp_of(job.path);
+                    d.stamp = file_stamp(job.path);
                     if (fs_read_whole(job.path, &bytes, &d.error, kMostBytes, st, &d.stamp)) {
                         char why[160] = "";
                         if (BlitPdf* pdf = blit_pdf_open(bytes.data(), bytes.size(), why, sizeof why)) {
@@ -830,8 +825,6 @@ bool PdfTabs::is_pdf_path(std::string_view path) {
     return ext == ".pdf";
 }
 
-i64 PdfTabs::file_stamp(const std::string& path) { return stamp_of(path); }
-
 std::shared_ptr<PdfView> PdfTabs::open(const std::string& full, u64 doc) {
     auto v = std::make_shared<PdfView>();
     v->doc = doc;
@@ -1020,7 +1013,7 @@ void PdfTabs::recheck(std::span<PdfView* const> all) {
     for (PdfView* const v : all) {
         if (v->again || v->state == PdfView::kReading) continue;
         const bool there = is_remote(v->path);
-        if (!there && stamp_of(v->path) == v->stamp) continue;
+        if (!there && file_stamp(v->path) == v->stamp) continue;
         v->again = true;
         PdfJob j = read_job(v->doc, v->path);
         j.check = there;

@@ -13,6 +13,7 @@
 #include "lsp.hpp"
 #include "omniprobe.hpp"
 #include "remote.hpp"
+#include "shell.hpp"
 
 namespace blit {
 
@@ -48,8 +49,8 @@ void OmniprobeFeature::run(const std::string& command, const std::string& cwd) {
     if (is_remote(root)) return status_.notify("Omniprobe runs on this machine: the project is on another", 1);
     std::string dir = cwd;
     if (dir.empty()) {
-        std::string first = command.substr(0, command.find(' '));
-        if (first.size() > 1 && (first.front() == '\'' || first.front() == '"')) first = first.substr(1, first.size() - 2);
+        const std::vector<std::string> words = command_words(command);
+        const std::string first = words.empty() ? std::string() : words[0];
         dir = first.find('/') != std::string::npos ? parent_of(first.front() == '/' ? first : root + "/" + first) : root;
     }
     std::string err;

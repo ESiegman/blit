@@ -10,6 +10,7 @@
 #include "casemap.hpp"
 #include "keymap.hpp"
 #include "shell.hpp"
+#include "uri.hpp"
 #include "utf8.hpp"
 
 namespace blit {
@@ -468,14 +469,7 @@ bool decode_base64(std::string_view in, std::string* out, std::string* why) {
     return is_text(*out, why);
 }
 
-bool encode_url(std::string_view in, std::string* out, std::string*) {
-    for (const char ch : in) {
-        const u8 b = static_cast<u8>(ch);
-        if (b < 0x80 && (is_word(b) || ch == '-' || ch == '.' || ch == '_' || ch == '~')) *out += ch;
-        else ((*out += '%') += "0123456789ABCDEF"[b >> 4]) += "0123456789ABCDEF"[b & 15];
-    }
-    return true;
-}
+bool encode_url(std::string_view in, std::string* out, std::string*) { return *out += percent_encoded(in), true; }
 
 bool decode_url(std::string_view in, std::string* out, std::string* why) {
     for (size_t i = 0; i < in.size(); ++i) {

@@ -37,6 +37,7 @@
 #include "matlabsession.hpp"
 #include "remote.hpp"
 #include "scripthooks.hpp"
+#include "uri.hpp"
 #include "wake.hpp"
 
 namespace blit {
@@ -112,19 +113,16 @@ std::string docs_markdown(std::string_view md) {
             }
             // (a link's address, and one written out, as they are)
             if (c == ']' && i + 1 < line.size() && line[i + 1] == '(') {
-                const size_t close = line.find(')', i + 2);
+                const size_t close = link_close(line, i + 1);
                 if (close != std::string::npos) {
                     t += line.substr(i, close - i + 1);
                     i = close;
                     continue;
                 }
             }
-            if ((c == 'h' || c == 'f') && (std::string_view(line).substr(i).starts_with("https://") || std::string_view(line).substr(i).starts_with("http://") ||
-                                           std::string_view(line).substr(i).starts_with("file://"))) {
-                size_t e = i;
-                while (e < line.size() && !std::isspace(static_cast<unsigned char>(line[e])) && line[e] != ')' && line[e] != '>') ++e;
-                t += line.substr(i, e - i);
-                i = e - 1;
+            if (const std::string_view uri = c == 'h' || c == 'f' ? web_uri_at(line, i) : std::string_view{}; !uri.empty()) {
+                t += uri;
+                i += uri.size() - 1;
                 continue;
             }
             // (a table's \|: its cell's own, kept so)
@@ -418,17 +416,11 @@ bool DocsFeature::key(const SDL_KeyboardEvent& k) {
         // ([text](address) the cursor is on, or an address written out)
         std::string url;
         for (size_t o = text.find("]("); o != std::string::npos; o = text.find("](", o + 2)) {
-            const size_t open = text.rfind('[', o), close = text.find(')', o + 2);
+            const size_t open = text.rfind('[', o), close = link_close(text, o + 1);
             if (open == std::string::npos || close == std::string::npos) continue;
             if (col >= open && col <= close) url = text.substr(o + 2, close - o - 2);
         }
-        if (url.empty())
-            for (const std::string_view scheme : {"https://", "http://", "file://"})
-                for (size_t o = text.find(scheme); o != std::string::npos; o = text.find(scheme, o + 1)) {
-                    size_t e = o;
-                    while (e < text.size() && !std::isspace(static_cast<unsigned char>(text[e])) && text[e] != ')' && text[e] != '>') ++e;
-                    if (col >= o && col <= e) url = text.substr(o, e - o);
-                }
+        if (url.empty()) url = web_uri_over(text, col);
         if (url.empty()) return false;
         const DocsTab& t = *d->docs;
         if (t.at < t.pages.size() && !t.pages[t.at].url.empty()) url = url_join(t.pages[t.at].url, url);
@@ -643,9 +635,9 @@ void DocsFeature::url(const std::string& url_in, bool known_host) {
         return;
     }
     std::string path;
-    if (url.starts_with("file://")) path = url.substr(7);
-    else if (url.starts_with("/")) path = url, url = "file://" + url;
-    path = path.substr(0, path.find('#'));
+    const size_t hash = std::min(url.find('#'), url.size());
+    if (url.starts_with("/")) path = url.substr(0, hash), url = file_uri(path) + url.substr(hash);
+    else path = file_uri_path(std::string_view(url).substr(0, hash));
     if (!path.empty()) {
         std::string text;
         if (!fs_read(path, &text, 64u << 20)) return status_.notify("Cannot read " + path, 1);

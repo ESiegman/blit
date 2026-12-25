@@ -33,6 +33,7 @@
 #include <mach-o/dyld.h>
 #endif
 
+#include "paths.hpp"
 #include "protocol.hpp"
 #include "finder.hpp"
 #include "missing.hpp"
@@ -198,7 +199,7 @@ std::string agent_name(std::string_view bytes, std::string_view system) {
 constexpr std::string_view kBootstrap =
     "p=$(\"${SHELL:-/bin/sh}\" -lc \"printf \\\"\\\\nBLIT-PATH=%s\\\\n\\\" \\\"\\$PATH\\\"\" </dev/null 2>/dev/null | sed -n \"s/^BLIT-PATH=//p\" | tail -n 1); "
     "[ -n \"$p\" ] && PATH=\"$p\" && export PATH; "
-    "for x in \"$HOME/.local/bin\" \"$HOME/.cargo/bin\" \"$HOME/go/bin\" \"$HOME/.bun/bin\" \"$HOME/.deno/bin\"; do case \":$PATH:\" in *\":$x:\"*) ;; *) [ -d \"$x\" ] && PATH=\"$PATH:$x\";; esac; done; export PATH; "
+    "BLIT-FOLDERS; "  // (sh_path_with_installs)
     "d=\"$HOME/.cache/blit\"; echo \"BLIT-DIR $d\"; echo \"BLIT $(uname -s) $(uname -m)\"; read f r; f=\"$d/$f\"; [ \"$r\" = again ] && rm -f \"$f\"; "
     "( [ -d /proc/self ] && cd \"$d\" 2>/dev/null && for o in blit-agent-*; do [ -f \"$o\" ] && [ \"$d/$o\" != \"$f\" ] || continue; "
     "[ -n \"$(find \"$o\" -mmin +1440 2>/dev/null)\" ] || continue; ls -l /proc/[0-9]*/exe 2>/dev/null | grep -qF \"$d/$o\" && continue; rm -f \"$o\"; done ) </dev/null >/dev/null 2>&1 & "
@@ -221,6 +222,8 @@ std::string bootstrap(const std::string& dir) {
     std::string b(kBootstrap);
     const std::string was = "d=\"$HOME/.cache/blit\"";
     b.replace(b.find(was), was.size(), "d=\"" + agent_folder(dir) + "\"");
+    constexpr std::string_view kFolders = "BLIT-FOLDERS; ";
+    b.replace(b.find(kFolders), kFolders.size(), sh_path_with_installs());
     return b;
 }
 

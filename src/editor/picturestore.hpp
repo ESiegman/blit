@@ -67,8 +67,6 @@ public:
     PictureStore(const PictureStore&) = delete;
     PictureStore& operator=(const PictureStore&) = delete;
 
-    static i64 file_stamp(const std::string& path);  // a file here: its change time (0 there, or none)
-
     // The picture of this file: being read (asked for now, the first time),
     // read, or not readable. The pointer is good until the next sync or tidy.
     const PictureInfo* get(const std::string& path);

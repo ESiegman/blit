@@ -44,6 +44,7 @@
 #include "cmakeproj.hpp"
 #include "appbazel.hpp"
 #include "bazel.hpp"
+#include "paths.hpp"
 #include "strutil.hpp"
 #include "cxxtext.hpp"
 #include "datafile.hpp"
@@ -53,6 +54,7 @@
 #include "lsp.hpp"
 #include "remotewatch.hpp"
 #include "utf8.hpp"
+#include "vfs.hpp"
 #include "watch.hpp"
 #include "look.hpp"
 #include "remote.hpp"
@@ -344,15 +346,6 @@ std::string build_tag(const std::vector<BuildGroup>& groups, u32 i) {
     return "build";
 }
 
-// A build problem's file as the tab names it: from the project folder, or from ~.
-std::string shown_path(const std::string& path, const std::string* root) {
-    if (root && path.size() > root->size() + 1 && path.starts_with(*root) && path[root->size()] == '/') return path.substr(root->size() + 1);
-    const char* home = SDL_getenv("HOME");
-    const size_t h = home ? std::strlen(home) : 0;
-    if (h > 1 && path.size() > h && path.starts_with(home) && path[h] == '/') return "~" + path.substr(h);
-    return path;
-}
-
 // What the tree says in place of its rows when there are none: not read
 // yet, read and empty, or (another machine's, with no connection) why not.
 std::string tree_word(const FileTree& tree) {
@@ -540,9 +533,7 @@ void App::panel_refresh() {
 // home folder is never taken for a project (some people keep theirs under
 // version control), nor anything above it.
 std::string App::default_workdir() const {
-    const char* home_env = SDL_getenv("HOME");
-    std::string home = home_env ? home_env : "";
-    while (home.size() > 1 && home.back() == '/') home.pop_back();
+    const std::string home = home_dir();
     if (pane_ && pane_->doc && !pane_->doc->file().empty()) {  // (none while a split is being made: a terminal dock opening)
         const std::string dir = parent_of(full_path(pane_->doc->file()));
         if (is_remote(dir)) return dir;  // (another machine's: its own folder, without a round trip for each one above it)
@@ -853,11 +844,11 @@ std::string App::problems_dump() {
     };
     for (const ProblemRow& row : problem_rows(groups, bp, files, s.problem_open, {&s.problem_chain_open, s.problems_merged})) {
         out += " | ";
-        if (row.kind == ProblemRow::kFile) out += bp[row.index].path.empty() ? std::string("no file") : "file " + shown_path(bp[row.index].path, panel_root());
+        if (row.kind == ProblemRow::kFile) out += bp[row.index].path.empty() ? std::string("no file") : "file " + short_path(bp[row.index].path, panel_root());
         else if (row.kind == ProblemRow::kRun) out += group_words(groups[row.index]);
         else if (row.kind == ProblemRow::kWhy) out += groups[row.index].why;
         else if (row.kind == ProblemRow::kHead) out += "Problems " + std::to_string(n);
-        else if (row.kind == ProblemRow::kLspFile) out += "file " + shown_path(files[row.index].path, panel_root()) + (files[row.index].key ? "" : " (not open)");
+        else if (row.kind == ProblemRow::kLspFile) out += "file " + short_path(files[row.index].path, panel_root()) + (files[row.index].key ? "" : " (not open)");
         else if (row.kind == ProblemRow::kBuild) {
             const BuildProblem& p = bp[row.index];
             out += std::string(row.index == s.problem && s.problem_note < 0 ? ">" : "") + mark(row.index) + (s.problems_merged ? "[" + build_tag(groups, row.index) + "] " : "") + (p.severity == 1 ? "E " : "W ") +
@@ -1199,8 +1190,7 @@ void App::reload_behind() {
     for (const std::unique_ptr<Pane>& p : panes_)
         for (const std::shared_ptr<Doc>& d : p->docs) {
             if (d->ed.path.empty() || d->read_only || d->gone || is_remote(d->ed.path) || d->ed.modified()) continue;
-            SDL_PathInfo info;  // (as reload_changed stamps them: appdesktop.cpp)
-            const i64 stamp = SDL_GetPathInfo(d->ed.path.c_str(), &info) ? static_cast<i64>(info.modify_time) : 0;
+            const i64 stamp = file_stamp(d->ed.path);
             if (!stamp || stamp == d->disk_stamp) continue;
             d->disk_stamp = stamp;
             reread(*p, *d, nullptr);
@@ -1230,7 +1220,7 @@ void App::project_files_check(const std::string& saved) {
     for (const char* name : kNames) {
         struct stat st {};
         if (::stat((*root + "/" + name).c_str(), &st) != 0) continue;
-        sig += std::string(name) + ":" + std::to_string(static_cast<long long>(st.st_mtime)) + "." + std::to_string(static_cast<long long>(st.st_size)) + ";";
+        sig += std::string(name) + ":" + std::to_string(mtime_ns(st)) + "." + std::to_string(static_cast<long long>(st.st_size)) + ";";
     }
     // (clangd's database: there or not, wherever it would be found. Its
     // changes clangd reads itself; one that appears, it does not.)
@@ -2932,7 +2922,7 @@ BLIT_PANEL(Problems, 200) {
                 words_at(r, 3, "No file", ink::kMuted, cols > 3 ? cols - 3 : 0);
                 return;
             }
-            const std::string shown = shown_path(path, root);
+            const std::string shown = short_path(path, root);
             const size_t sl = shown.rfind('/');
             const std::string file = sl == std::string::npos ? shown : shown.substr(sl + 1);
             if (ui_names) icon_at(r, 0, UiIcon::kFile, Ink{file_icon(file, false, false).ink, 0});

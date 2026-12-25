@@ -43,6 +43,7 @@
 #include "matfile.hpp"
 #include "matlabsession.hpp"
 #include "matlabui.hpp"
+#include "paths.hpp"
 #include "remote.hpp"
 #include "mlx.hpp"
 #include "mlxedit.hpp"
@@ -674,8 +675,7 @@ void MatlabFeature::stop_on(int what) {
 // .blit/init.lua (blit.opt.matlab.release), and MATLAB started again with it.
 void MatlabFeature::release_pick() {
     const char* path = SDL_getenv("PATH");
-    const char* home = SDL_getenv("HOME");
-    const std::vector<MatlabInstall> all = matlab_installs(path ? path : "", home ? home : "");
+    const std::vector<MatlabInstall> all = matlab_installs(path ? path : "", home_dir());
     const std::string octave = octave_program();
     if (all.empty() && octave.empty()) return status_.notify("No MATLAB found, and no Octave (on the PATH, in /Applications, /usr/local/MATLAB, /opt/MATLAB, ~/MATLAB)", 1);
     std::vector<std::string> items;

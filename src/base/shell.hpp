@@ -5,6 +5,7 @@
 #include <span>
 #include <string>
 #include <string_view>
+#include <vector>
 
 namespace blit {
 
@@ -19,5 +20,23 @@ std::string sh_quote_inside(std::string_view s);
 std::string sh_word(std::string_view s, std::string_view also_plain = {});
 // Words, each as sh_word gives it, separated by spaces.
 std::string sh_join(std::span<const std::string> words, std::string_view also_plain = {});
+// A command line's words, as sh would split it (quotes, backslashes; nothing
+// expanded): what sh_join wrote, read back. A ; or a > is a character like
+// any other here: for a list of arguments, or a compiler's command. What is
+// in a $( ) is one word with it.
+// (windows: a command of a Windows machine's, where a backslash is a
+// path's, but for one before a ", and a ' quotes nothing.)
+std::vector<std::string> command_words(std::string_view cmd, bool windows = false);
+// The words of a line that sh runs, with what stands between its commands
+// (; && | ( > ...) as words of their own, unless words_only leaves those out.
+std::vector<std::string> sh_words(std::string_view line, bool words_only = false);
+// The same, each with where it is in the line.
+struct ShWord {
+    std::string text;        // its quotes and backslashes taken off
+    size_t at = 0, end = 0;  // in the line, with them
+    bool op = false;         // not a word: ; && | ( > ...
+    bool first = false;      // a command's first word
+};
+std::vector<ShWord> sh_line(std::string_view line, bool ops = true);
 
 }  // namespace blit

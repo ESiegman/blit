@@ -1,7 +1,9 @@
 // C and C++ text read and written for the build and the code insight (cxxtext.hpp).
 #include "cxxtext.hpp"
-#include "strutil.hpp"
+#include "json.hpp"
 #include "shell.hpp"
+#include "strutil.hpp"
+#include "windowshost.hpp"
 
 #include <algorithm>
 #include <cctype>
@@ -246,24 +248,46 @@ bool parse_fixit(std::string_view line, BuildFix* out) {
 
 // ---------------------------------------------------------------- commands
 
+std::vector<std::string> db_entry_words(const json::Value& entry) {
+    if (!entry["arguments"].is_array()) return command_words(entry["command"].str(), windows_folder(windows_path(entry["directory"].str())));
+    std::vector<std::string> words;
+    for (const json::Value a : entry["arguments"]) words.emplace_back(a.str());
+    return words;
+}
+
+u32 dependency_option(const std::vector<std::string>& words, size_t i) {
+    const std::string& w = words[i];
+    static constexpr std::string_view kTwo[] = {"-MF", "-MT", "-MQ", "-MJ"}, kOne[] = {"-MD", "-MMD", "-MP", "-MG", "-M", "-MM"};
+    if (std::ranges::contains(kTwo, w)) return 2;
+    return std::ranges::contains(kOne, w) || std::ranges::any_of(kTwo, [&](std::string_view o) { return w.starts_with(o); }) || w.starts_with("-Wp,-M");
+}
+
+u32 output_option(const std::vector<std::string>& words, size_t i) {
+    if (const u32 n = dependency_option(words, i)) return n;
+    const std::string& w = words[i];
+    if (w == "-o") return 2;
+    return w == "-c" || w == "-S" || w == "-E" || w.starts_with("-o") || w.starts_with("--output=") || w.starts_with("-fdiagnostics-color") || w.starts_with("-fcolor-diagnostics");
+}
+
+std::vector<std::string> without_outputs(const std::vector<std::string>& words) {
+    std::vector<std::string> out;
+    out.reserve(words.size());
+    for (size_t i = 0; i < words.size(); ++i) {
+        if (const u32 n = output_option(words, i)) i += n - 1;
+        else out.push_back(words[i]);
+    }
+    return out;
+}
+
 std::vector<std::string> compile_only_command(std::vector<std::string> words, const std::vector<std::string>& extra) {
     std::vector<std::string> out;
-    out.reserve(words.size() + extra.size() + 2);
-    bool had_c = false;
     for (size_t i = 0; i < words.size(); ++i) {
-        const std::string& w = words[i];
-        if (w == "-o" || w == "-MF" || w == "-MT" || w == "-MQ") {
-            ++i;  // (and its value)
-            continue;
-        }
-        if (w == "-MD" || w == "-MMD" || w == "-M" || w == "-MM" || w == "-MP" || (w.starts_with("-o") && w.size() > 2) || w.starts_with("-MF") || w.starts_with("-MT") ||
-            w.starts_with("-MQ") || w.starts_with("--output=") || w.starts_with("-Wp,-MD") || w.starts_with("-Wp,-MMD") || w.starts_with("-fdiagnostics-color"))
-            continue;
-        had_c = had_c || w == "-c";
-        out.push_back(w);
+        const u32 n = words[i] == "-c" ? 0 : output_option(words, i);  // (-c stays where it is)
+        if (n) i += n - 1;
+        else out.push_back(words[i]);
     }
     if (out.empty()) return out;
-    if (!had_c) out.insert(out.begin() + 1, "-c");
+    if (!std::ranges::contains(out, std::string_view("-c"))) out.insert(out.begin() + 1, "-c");
     // (Before the file, the last word: a command's file is mostly its last.)
     out.insert(out.end() - 1, extra.begin(), extra.end());
     out.insert(out.end() - 1, {"-o", "/dev/null"});
@@ -279,11 +303,10 @@ std::vector<std::string> header_command(std::vector<std::string> words, const st
     const std::string leaf = source.substr(source.find_last_of('/') + 1);
     for (size_t i = 0; i < words.size(); ++i) {
         const std::string& w = words[i];
-        if (w == "-o" || w == "-MF" || w == "-MT" || w == "-MQ") {
-            ++i;
+        if (const u32 n = output_option(words, i)) {
+            i += n - 1;
             continue;
         }
-        if (w == "-c" || w == "-MD" || w == "-MMD" || (w.starts_with("-o") && w.size() > 2) || w.starts_with("-MF") || w.starts_with("-MT")) continue;
         if (!placed && (w == source || (w.ends_with("/" + leaf) || w == leaf))) {
             out.push_back("-x");
             out.push_back(c ? "c-header" : se == "mm" ? "objective-c++-header" : "c++-header");

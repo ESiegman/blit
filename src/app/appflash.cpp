@@ -196,7 +196,7 @@ bool find_image(const std::string& root, const BuildTask& c, const std::string& 
         // objcopy -O binary makes it, its gaps 0xff, erased flash's.)
         std::error_code ec;
         const bool local = !is_remote(root);
-        const bool stale = local && there(bin) && there(elf) && std::filesystem::last_write_time(root + "/" + bin, ec) < std::filesystem::last_write_time(root + "/" + elf, ec);
+        const bool stale = local && there(bin) && there(elf) && file_stamp(root + "/" + bin) < file_stamp(root + "/" + elf);
         if (!there(bin) || stale) {
             if (!local || !loaded) return *why = "dfu-util writes a .bin or a .dfu: no " + bin + " beside " + elf, false;
             if (highest - lowest > (16u << 20)) {

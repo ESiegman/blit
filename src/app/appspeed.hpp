@@ -49,8 +49,6 @@ public:
     // A cache line's bytes here: the setting's (perf.cache_line), else this machine's.
     u32 cache_line() const;
 
-    static i64 file_stamp(const std::string& path);  // a file here: its change time, as Doc::disk_stamp (0: none)
-
     void marks(FrameDesc& fd);
     u32 gutter(const Doc& d, u64 line) const;  // the sign to draw (0: none)
     u64 gen(const Doc& d) const;               // changes with a file's signs

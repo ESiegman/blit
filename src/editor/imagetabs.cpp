@@ -177,7 +177,7 @@ bool ImageTabs::busy() const {
 
 void ImageTabs::recheck() {
     for (const std::weak_ptr<Inspect>& w : inspects_)
-        if (const std::shared_ptr<Inspect> i = w.lock(); i && !is_remote(i->path()) && static_cast<u64>(PictureStore::file_stamp(i->path())) != i->stamp()) i->reread();
+        if (const std::shared_ptr<Inspect> i = w.lock(); i && !is_remote(i->path()) && static_cast<u64>(file_stamp(i->path())) != i->stamp()) i->reread();
 }
 
 std::shared_ptr<ImageView> ImageTabs::open(const std::string& full, u64 source) {

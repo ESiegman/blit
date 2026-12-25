@@ -1005,7 +1005,7 @@ std::string newest_made(const std::string& root, const std::vector<std::string>&
     namespace fs = std::filesystem;
     std::error_code ec;
     std::vector<fs::path> best(kinds.size());
-    std::vector<fs::file_time_type> when(kinds.size());
+    std::vector<i64> when(kinds.size());
     for (fs::recursive_directory_iterator it(root, fs::directory_options::skip_permission_denied, ec), end; !ec && it != end; it.increment(ec)) {
         const std::string name = it->path().filename().string();
         if (it->is_directory(ec)) {
@@ -1014,7 +1014,7 @@ std::string newest_made(const std::string& root, const std::vector<std::string>&
         }
         const size_t kind = static_cast<size_t>(std::ranges::find_if(kinds, [&](const std::string& k) { return name.ends_with(k); }) - kinds.begin());
         if (kind == kinds.size() || !it->is_regular_file(ec)) continue;
-        const fs::file_time_type t = it->last_write_time(ec);
+        const i64 t = file_stamp(it->path().string());
         if (best[kind].empty() || t > when[kind]) best[kind] = it->path(), when[kind] = t;
     }
     for (const fs::path& p : best)

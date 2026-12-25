@@ -31,6 +31,7 @@
 #include "doc.hpp"
 #include "fsio.hpp"
 #include "mainqueue.hpp"
+#include "paths.hpp"
 #include "remote.hpp"
 #include "scripthooks.hpp"
 #include "strutil.hpp"
@@ -57,11 +58,6 @@ std::string file_words(std::string_view title) {
     std::string out;
     for (const char c : title) out += (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '.' || c == '_' || c == '-' ? c : '-';
     return out.empty() ? "log" : out.substr(0, 60);
-}
-
-std::string home() {
-    const char* h = std::getenv("HOME");
-    return h ? h : "";
 }
 
 // blit's record of the breakpoints and watches, with each breakpoint as a
@@ -160,11 +156,11 @@ void BundleFeature::save() {
     std::tm tm{};
     localtime_r(&now, &tm);
     std::strftime(stamp, sizeof stamp, "%Y%m%d-%H%M%S", &tm);
-    const std::string where = (is_remote(root) || root.empty() ? home().empty() ? std::string("/tmp") : home() : root) + "/blit-debug-" + stamp + kBundleEnd;
+    const std::string where = (is_remote(root) || root.empty() ? home_dir().empty() ? std::string("/tmp") : home_dir() : root) + "/blit-debug-" + stamp + kBundleEnd;
     status_.ask("What leads to it, step by step, ; between them (Enter for none)", {}, [this, where](const std::string& steps) {
         status_.ask("Save the debug state as", where, [this, steps](const std::string& typed) {
             if (typed.empty()) return;
-            const std::string dest = typed.starts_with("~/") ? home() + typed.substr(1) : full_path(typed);
+            const std::string dest = typed.starts_with("~/") ? home_dir() + typed.substr(1) : full_path(typed);
             if (is_remote(dest)) return status_.notify("The bundle is written on this machine: name a file here", 1);
             write(dest, steps);
         });
@@ -252,7 +248,7 @@ void BundleFeature::gather(BundleSource* s) {
 
     // What must not be in it.
     BundleCleaner& c = s->clean;
-    c.home = home();
+    c.home = home_dir();
     c.also = workspace_.config().debug_bundle_leave_out;
     for (const char* name : {"USER", "LOGNAME"})
         if (const char* v = std::getenv(name); v && *v) c.users.emplace_back(v);
@@ -295,7 +291,7 @@ void BundleFeature::make(BundleSource s, const std::string& dest) {
 
 void BundleFeature::choose() {
     const std::string root = workspace_.build_root();
-    status_.ask_file("Debug bundle", (root.empty() ? home() : root) + "/", [this](const std::string& typed) {
+    status_.ask_file("Debug bundle", (root.empty() ? home_dir() : root) + "/", [this](const std::string& typed) {
         if (!typed.empty()) open(typed);
     });
 }

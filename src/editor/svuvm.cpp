@@ -228,24 +228,6 @@ std::string class_at(const std::vector<ClassSpan>& spans, size_t off) {
     return in;
 }
 
-// A glob (* and ?) matched against the whole of s.
-bool glob_match(std::string_view g, std::string_view s) {
-    size_t gi = 0, si = 0, star = std::string_view::npos, mark = 0;
-    while (si < s.size()) {
-        if (gi < g.size() && (g[gi] == '?' || g[gi] == s[si])) {
-            ++gi, ++si;
-        } else if (gi < g.size() && g[gi] == '*') {
-            star = gi++, mark = si;
-        } else if (star != std::string_view::npos) {
-            gi = star + 1, si = ++mark;
-        } else {
-            return false;
-        }
-    }
-    while (gi < g.size() && g[gi] == '*') ++gi;
-    return gi == g.size();
-}
-
 }  // namespace
 
 std::vector<SvClass> sv_classes(const std::vector<SvFile>& files) {
@@ -403,10 +385,10 @@ std::vector<UvmCall> uvm_calls(const std::vector<SvFile>& files) {
 }
 
 bool glob_ends(std::string_view glob, std::string_view tail) {
-    if (glob_match(glob, tail)) return true;
+    if (wild_match(glob, tail)) return true;
     const std::string dotted = "." + std::string(tail);
     for (size_t i = 1; i <= glob.size(); ++i)
-        if (glob_match(glob.substr(i), dotted)) return true;
+        if (wild_match(glob.substr(i), dotted)) return true;
     return false;
 }
 

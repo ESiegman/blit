@@ -121,7 +121,7 @@ struct App::FilesDisk final : FileDisk {
         Pane* where = nullptr;
         if (Doc* d = tab(path, &where)) {
             a.reread(*where, *d, &text);
-            d->disk_stamp = stamp_of(d->ed.path);
+            d->disk_stamp = file_stamp(d->ed.path);
         }
         return true;
     }

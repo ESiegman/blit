@@ -45,7 +45,6 @@ public:
     PdfTabs& operator=(const PdfTabs&) = delete;
 
     static bool is_pdf_path(std::string_view path);
-    static i64 file_stamp(const std::string& path);  // a file here: its change time (0 there, or none)
 
     // A view of the PDF at `full` for tab `doc`, being read from now.
     std::shared_ptr<PdfView> open(const std::string& full, u64 doc);

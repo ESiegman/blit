@@ -23,6 +23,7 @@
 #include "espparts.hpp"
 #include "fsimage.hpp"
 #include "fsio.hpp"
+#include "uri.hpp"
 
 namespace blit {
 
@@ -224,7 +225,7 @@ void EspFeature::fs_unpack(const std::string& image, FsKind kind, u32 size) {
                 } else {
                     const u64 s = fs_size(path);
                     total += s, ++n;
-                    md += "| [" + r + "](file://" + path + ") | " + size_text(s) + " |\n";
+                    md += "| [" + r + "](" + file_uri(path) + ") | " + size_text(s) + " |\n";
                 }
             }
         };

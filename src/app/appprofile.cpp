@@ -30,6 +30,8 @@
 #include "debugger.hpp"
 #include "doc.hpp"
 #include "hops.hpp"
+#include "paths.hpp"
+#include "shell.hpp"
 #include "strutil.hpp"
 #include "topdown.hpp"
 #include "build.hpp"
@@ -535,26 +537,7 @@ void ProfileFeature::prof_record(bool built) {
         const bool kremote = split_remote(kept, &kh, &kthere);
         if (!kept.empty() && kremote == remote && kh == host) r.keep = (kremote ? kthere : kept) + "/gpu";
     }
-    // The arguments as a shell would split them (quotes keep spaces in).
-    std::string word;
-    bool any = false;
-    char quote = 0;
-    for (const char c : u.args) {
-        if (quote) {
-            if (c == quote) quote = 0;
-            else word += c;
-        } else if (c == '"' || c == '\'') {
-            quote = c;
-            any = true;
-        } else if (c == ' ' || c == '\t') {
-            if (any || !word.empty()) r.args.push_back(std::move(word));
-            word.clear();
-            any = false;
-        } else {
-            word += c;
-        }
-    }
-    if (any || !word.empty()) r.args.push_back(std::move(word));
+    r.args = command_words(u.args);
     u.error.clear();
     u.job = std::make_unique<ProfileJob>(std::move(r), wake);
     u.job_started_ns = now_ns();
@@ -1423,7 +1406,7 @@ void ProfileFeature::prof_panel_draw(TextBox& box, bool focused) {
         u.rows[r] = {act, 0};
         u.rows[r + 1] = {act, 0};
         std::string shown = value;
-        if (const char* home = SDL_getenv("HOME"); home && *home && shown.starts_with(home)) shown = "~" + shown.substr(std::strlen(home));
+        shown = tilde_path(shown);
         const u32 room = cols > 2 ? cols - 2 : 1;
         if (value.empty() && !made.empty()) {  // (none chosen: the build's, which Record takes)
             std::string m = made;
@@ -1578,7 +1561,7 @@ void ProfileFeature::prof_do(u32 row) {
             // (From the program shown: the one chosen, else the build's.)
             const std::string shown = prof_program();
             std::string start = shown.empty() ? (root ? *root : workspace_.default_workdir()) + "/" : shown;
-            if (const char* home = SDL_getenv("HOME"); home && *home && start.starts_with(home)) start = "~" + start.substr(std::strlen(home));
+            start = tilde_path(start);
             status_.ask_file("Program", start, [this](const std::string& path) {
                 ProfUi& v = *profui_;
                 v.program = path;
@@ -1599,7 +1582,7 @@ void ProfileFeature::prof_do(u32 row) {
             break;
         case ProfUi::kCwd: {
             std::string start = u.cwd.empty() ? (u.program.empty() ? workspace_.default_workdir() : parent_of(u.program)) + "/" : u.cwd + "/";
-            if (const char* home = SDL_getenv("HOME"); home && *home && start.starts_with(home)) start = "~" + start.substr(std::strlen(home));
+            start = tilde_path(start);
             status_.ask_folder("Working directory", start, [this](const std::string& dir) {
                 profui_->cwd = dir;
                 perf_.profile_changed();

@@ -26,16 +26,19 @@
 #include "bazel.hpp"
 #include "cmakeproj.hpp"
 #include "compiledb.hpp"
+#include "cxxtext.hpp"
 #include "doc.hpp"
 #include "fsio.hpp"
 #include "gpukit.hpp"
 #include "isa.hpp"
 #include "json.hpp"
 #include "libraries.hpp"
+#include "paths.hpp"
 #include "projenv.hpp"
 #include "remote.hpp"
 #include "strutil.hpp"
 #include "trust.hpp"
+#include "vfs.hpp"
 
 namespace blit {
 
@@ -134,11 +137,7 @@ namespace {
 std::string file_sig(const std::string& path) {
     struct stat st;
     if (::stat(path.c_str(), &st) != 0) return {};
-#if defined(__APPLE__)
-    const long long ns = static_cast<long long>(st.st_mtimespec.tv_sec) * 1'000'000'000ll + st.st_mtimespec.tv_nsec;
-#else
-    const long long ns = static_cast<long long>(st.st_mtim.tv_sec) * 1'000'000'000ll + st.st_mtim.tv_nsec;
-#endif
+    const long long ns = mtime_ns(st);
     return std::to_string(ns) + ":" + std::to_string(static_cast<long long>(st.st_size));
 }
 
@@ -341,10 +340,8 @@ void CmakeFeature::server_args(LspServer* s, const std::string& folder) {
             json::Doc doc;
             if (fs_read(from + "/compile_commands.json", &text, 256u << 20) && doc.parse(text))
                 for (const json::Value c : doc.root()) {
-                    std::string first;
-                    if (c["arguments"].is_array() && c["arguments"].size()) first = std::string(c["arguments"].at(0).str());
-                    else first = std::string(c["command"].str()).substr(0, std::string(c["command"].str()).find(' '));
-                    if (first.size() > 1 && (first.front() == '\'' || first.front() == '"')) first = first.substr(1, first.size() - 2);
+                    const std::vector<std::string> words = db_entry_words(c);
+                    const std::string first = words.empty() ? std::string() : words[0];
                     if (first.starts_with('/') && std::ranges::find(compilers, first) == compilers.end()) compilers.push_back(first);
                     if (compilers.size() > 16) break;
                 }
@@ -433,13 +430,9 @@ void CmakeFeature::new_config(const std::string& root) {
     };
     std::vector<Compiler> found;
     auto have = [](const std::string& p) { return fs_kind(p) == 1; };
-    std::vector<std::string> dirs;
-    if (const char* path = std::getenv("PATH"))
-        for (std::string_view rest = path; !rest.empty();) {
-            const size_t colon = rest.find(':');
-            dirs.emplace_back(rest.substr(0, colon));
-            rest = colon == std::string_view::npos ? std::string_view() : rest.substr(colon + 1);
-        }
+    const char* path = std::getenv("PATH");
+    std::vector<std::string> dirs = search_path_dirs(path ? path : "");
+    std::erase_if(dirs, [](const std::string& d) { return !d.starts_with('/'); });
     for (const char* extra : {"/opt/homebrew/opt/llvm/bin", "/usr/local/opt/llvm/bin", "/opt/homebrew/bin", "/usr/bin"}) dirs.emplace_back(extra);
     std::vector<std::string> seen;
     for (const std::string& d : dirs) {

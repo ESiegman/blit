@@ -13,6 +13,7 @@
 #include "lsp.hpp"
 #include "missing.hpp"
 #include "remote.hpp"
+#include "shell.hpp"
 
 namespace blit {
 
@@ -50,8 +51,8 @@ void CozFeature::run(const std::string& command, const std::string& cwd) {
     std::string dir = cwd;
     if (dir.empty()) {
         // (The program's folder, when it is named by its path.)
-        std::string first = command.substr(0, command.find(' '));
-        if (first.size() > 1 && (first.front() == '\'' || first.front() == '"')) first = first.substr(1, first.size() - 2);
+        const std::vector<std::string> words = command_words(command);
+        const std::string first = words.empty() ? std::string() : words[0];
         dir = first.find('/') != std::string::npos ? parent_of(first.front() == '/' ? first : root + "/" + first) : root;
     }
     std::string err;

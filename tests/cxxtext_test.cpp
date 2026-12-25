@@ -8,6 +8,7 @@
 #include <string>
 
 #include "cxxtext.hpp"
+#include "json.hpp"
 
 using namespace blit;
 
@@ -229,6 +230,23 @@ static void cmake() {
     check("target_sources, its ')' on the last line", std::to_string(added) + "\n" + ts, "1\nadd_executable(app main.cpp)\ntarget_sources(app PRIVATE\n  a.cpp\n  b.cpp\n  c.cpp\n)\n");
 }
 
+// A compile database's entry, and the options that only say what is written.
+static void entries() {
+    const auto words = [](const char* entry) {
+        json::Doc doc;
+        return doc.parse(entry) ? joined(db_entry_words(doc.root())) : std::string("not JSON");
+    };
+    check("its command, as sh reads it", words(R"({"directory":"/p","command":"cc -DP=\"a\\ b\" \"-DQ=\\\"x\\\"\" 'a b.c'"})"), "cc -DP=a\\ b -DQ=\"x\" a b.c");
+    check("its arguments, as they are", words(R"({"directory":"/p","arguments":["cc","a\\b","\"c\""]})"), "cc a\\b \"c\"");
+    check("a Windows folder's: backslashes stay", words(R"({"directory":"C:\\p","command":"C:\\bin\\cl.exe /c \"C:\\a b\\x.c\" -DS=\\\"y\\\""})"), "C:\\bin\\cl.exe /c C:\\a b\\x.c -DS=\"y\"");
+    check("what is written taken out", joined(without_outputs({"cc", "-O2", "-MD", "-MF", "x.d", "-MTx.o", "-Wp,-MMD,y.d", "-fdiagnostics-color=always", "-c", "-o", "x.o", "-ofoo", "-Ma", "x.c"})), "cc -O2 -Ma x.c");
+    check("-o at the very end", joined(without_outputs({"cc", "x.c", "-o"})), "cc x.c");
+    const std::vector<std::string> w = {"cc", "-MF", "x.d", "-o", "x.o", "-MMD"};
+    std::string got;
+    for (size_t i = 0; i < w.size(); ++i) got += std::to_string(dependency_option(w, i)) + std::to_string(output_option(w, i)) + " ";
+    check("how many words each has", got, "00 22 00 02 00 11 ");
+}
+
 static void tools() {
     CompilerCacheStats s = read_cache_stats("direct_cache_hit\t4\npreprocessed_cache_hit\t1\ncache_miss\t6\nfiles_in_cache\t9\n");
     check("ccache --print-stats", std::to_string(s.known) + " " + std::to_string(s.hits) + "/" + std::to_string(s.misses), "1 5/6");
@@ -249,6 +267,7 @@ int main() {
     candidates();
     fixits();
     commands();
+    entries();
     includes();
     macros();
     layouts();

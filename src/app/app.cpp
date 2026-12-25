@@ -194,6 +194,7 @@
 #include "appnotes.hpp"
 #include "appreqtrace.hpp"
 #include "apppicturelink.hpp"
+#include "paths.hpp"
 #include "projenv.hpp"
 #include "appspack.hpp"
 #include "imagetabs.hpp"
@@ -290,12 +291,6 @@ Theme make_theme(const ThemeColors& c) {
     for (u32 i = 0; i < kInkGuides && !c.guides.empty(); ++i)
         std::ranges::copy(v(c.guides[i % c.guides.size()], 1), t.palette[kInkGuide + i]);
     return t;
-}
-
-// The last change time of a file, or 0 if it does not exist.
-i64 file_stamp(const std::string& path) {
-    SDL_PathInfo info;
-    return SDL_GetPathInfo(path.c_str(), &info) ? static_cast<i64>(info.modify_time) : 0;
 }
 
 void print_warnings(const char* about, const std::string& warnings) {
@@ -1628,7 +1623,7 @@ App::DiskLook App::disk_look(Doc& d, bool over, bool sudo) {
     if (over) return DiskLook::kGo;
     const std::string& path = file_of(d);
     if (!d.disk_moved && (d.hex || !is_remote(path)) && (!d.renamed_from || *d.renamed_from == path)) {
-        if (const i64 now = d.hex ? hex_stamp(path) : file_stamp(path); now && now != d.disk_stamp) {
+        if (const i64 now = d.hex ? fs_stamp(path) : file_stamp(path); now && now != d.disk_stamp) {
             d.disk_stamp = now;
             d.gone = false;
             if (!d.ed.modified()) {  // (nothing here to write: what is there now is read instead)
@@ -1785,12 +1780,7 @@ void App::save_as() {
 
 void App::save_as_box() {
     const Doc& d = *pane_->doc;
-    std::string typed = d.ed.path;
-    if (const char* home = SDL_getenv("HOME"); home && *home && !is_remote(typed)) {  // (shown as the box shows paths: ~ for the home folder)
-        const std::string h = home;
-        if (typed.starts_with(h + "/")) typed = "~" + typed.substr(h.size());
-    }
-    find_open(kFindSave, typed);
+    find_open(kFindSave, tilde_path(d.ed.path));  // (shown as the box shows paths: ~ for the home folder)
     find_save_for(d.id);
 }
 
@@ -2075,10 +2065,7 @@ std::string App::window_title() {
     title_path_ = shown;
     title_root_ = root ? *root : std::string();
     std::string folder = root ? *root : title_base_;
-    if (const char* home = SDL_getenv("HOME"); home && *home && !is_remote(folder)) {
-        const std::string h = home;
-        if (folder == h || folder.starts_with(h + "/")) folder = "~" + folder.substr(h.size());
-    }
+    folder = tilde_path(folder);
     const size_t cut = shown.find_last_of("/\\");
     const std::string name = shown.empty() ? std::string(start_shown() ? "" : "untitled") : shown.substr(cut == std::string::npos ? 0 : cut + 1);
     return (title_modified_ ? "\xE2\x97\x8F " : "") + (name.empty() ? "" : name + " \xE2\x80\x94 ") + (opt_.notes ? "Notes" : "blit") + (folder.empty() ? "" : " (" + folder + ")");

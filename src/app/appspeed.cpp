@@ -137,7 +137,7 @@ std::vector<const ShareFile*> read_files(SpeedStore& store, const std::string& r
             out.push_back(&((*typed)[path] = share_read(it->second)));
             continue;
         }
-        const i64 stamp = SpeedFeature::file_stamp(path);
+        const i64 stamp = file_stamp(path);
         SpeedStore::Read& r = store.files[path];
         if (!stamp || r.stamp != stamp) {
             std::string text;
@@ -158,11 +158,6 @@ bool speed_doc(const Doc* d) { return d && !d->ed.path.empty() && d->title.empty
 SpeedFeature::SpeedFeature(BufferAccess& docs, FrameAccess& frame, Status& status, Workspace& workspace, TaskRunner& tasks, ClangFeature& compile)
     : docs_(docs), frame_(frame), status_(status), workspace_(workspace), tasks_(tasks), compile_(compile), store_(std::make_shared<SpeedStore>()) {}
 SpeedFeature::~SpeedFeature() = default;
-
-i64 SpeedFeature::file_stamp(const std::string& path) {
-    SDL_PathInfo info;
-    return SDL_GetPathInfo(path.c_str(), &info) ? static_cast<i64>(info.modify_time) : 0;
-}
 
 u32 SpeedFeature::cache_line() const {
     const int set = workspace_.config().perf_cache_line;

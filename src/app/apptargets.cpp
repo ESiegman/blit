@@ -47,6 +47,7 @@
 #include "addrsrc.hpp"
 #include "amount.hpp"
 #include "appstudio.hpp"
+#include "paths.hpp"
 #include "strutil.hpp"
 #include "app.hpp"
 #include "appleader.hpp"
@@ -242,14 +243,7 @@ std::string cache_value(const std::string& cache, const std::string& key) {
     return eq == std::string::npos ? std::string() : cache.substr(eq + 1, end == std::string::npos ? std::string::npos : end - eq - 1);
 }
 
-i64 mtime_of(const fs::path& p, u64* bytes = nullptr) {
-    std::error_code ec;
-    const auto t = fs::last_write_time(p, ec);
-    if (ec) return 0;
-    if (bytes) *bytes = static_cast<u64>(fs::file_size(p, ec));
-    const auto sys = std::chrono::clock_cast<std::chrono::system_clock>(t);
-    return std::chrono::duration_cast<std::chrono::seconds>(sys.time_since_epoch()).count();
-}
+constexpr i64 kSecondNs = 1'000'000'000;  // (file_stamp's)
 
 std::string rel_of(const fs::path& p, const fs::path& root) {
     std::error_code ec;
@@ -261,13 +255,9 @@ std::string rel_of(const fs::path& p, const fs::path& root) {
 // installers put it in (each "dir/prefix*" + rest: the first match's).
 bool program_here(const std::string& name, std::initializer_list<const char*> also = {}) {
     if (!Engine::which("", name).empty()) return true;
-    const char* home = std::getenv("HOME");
     for (const char* pattern : also) {
-        std::string pat = pattern;
-        if (pat.starts_with("~/")) {
-            if (!home) continue;
-            pat = std::string(home) + pat.substr(1);
-        } else if (pat.starts_with("$")) {  // ("$VAR/rest")
+        std::string pat = from_tilde(pattern);
+        if (pat.starts_with("$")) {  // ("$VAR/rest")
             const size_t slash = pat.find('/');
             const char* v = std::getenv(pat.substr(1, slash - 1).c_str());
             if (!v || !*v) continue;
@@ -395,9 +385,9 @@ std::vector<LabTarget> lab_scan(const std::string& root_s, LabSeen* seen, const 
                 const std::string e = ext(it->path());
                 for (const char* want : ends)
                     if (e == want) {
-                        u64 bytes = 0;
-                        const i64 t2 = mtime_of(it->path(), &bytes);
-                        if (t2 > best) best = t2, t.image = it->path().string(), t.image_time = t2, t.image_bytes = e == ".hex" ? hex_data_bytes(it->path(), bytes) : bytes;
+                        const i64 t2 = file_stamp(it->path().string());
+                        const u64 bytes = it->file_size(ec);
+                        if (t2 > best) best = t2, t.image = it->path().string(), t.image_time = t2 / kSecondNs, t.image_bytes = e == ".hex" ? hex_data_bytes(it->path(), bytes) : bytes;
                     }
             }
         }
@@ -434,7 +424,7 @@ std::vector<LabTarget> lab_scan(const std::string& root_s, LabSeen* seen, const 
             const std::string active = cmake_active_build(root_s);
             auto rank = [&](const fs::path& b) -> std::pair<int, i64> {
                 if (!active.empty() && fs::path(active).lexically_normal() == b.lexically_normal()) return {3, 0};
-                if (!exe.empty() && fs::exists(b / exe)) return {2, mtime_of(b / exe)};
+                if (!exe.empty() && fs::exists(b / exe)) return {2, file_stamp((b / exe).string())};
                 return {b.filename() == "build" ? 1 : 0, 0};
             };
             std::ranges::stable_sort(configured, [&](const fs::path& a, const fs::path& b) { return rank(a) > rank(b); });
@@ -446,10 +436,10 @@ std::vector<LabTarget> lab_scan(const std::string& root_s, LabSeen* seen, const 
                 compiler = fs::path(cache_value(cache, "CMAKE_CXX_COMPILER")).filename().string();
                 t.facts.push_back({"folder", rel_of(b, root) + "/"});
                 if (!exe.empty() && fs::exists(b / exe)) {
-                    u64 bytes = 0;
-                    t.image_time = mtime_of(b / exe, &bytes);
                     t.image = (b / exe).string();
-                    t.image_bytes = bytes;
+                    t.image_time = file_stamp(t.image) / kSecondNs;
+                    std::error_code ec;
+                    t.image_bytes = fs::file_size(b / exe, ec);
                 }
                 break;
             }
@@ -3296,9 +3286,7 @@ static std::string image_for(const std::vector<LabTarget>& targets, const LabTar
 
 void App::inspector_bin_ask(const std::string& image) {
     LabUi& u = *lab_;
-    std::error_code ec;
-    const auto when = fs::last_write_time(image, ec);
-    const i64 t = ec ? 0 : static_cast<i64>(when.time_since_epoch().count());
+    const i64 t = file_stamp(image);
     if (u.bin_busy || (u.bin_path == image && u.bin_time == t)) return;
     u.bin_busy = true;
     u.bin_path = image, u.bin_time = t;

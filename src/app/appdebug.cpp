@@ -33,6 +33,7 @@
 #include "langdebug.hpp"
 #include "look.hpp"
 #include "remote.hpp"
+#include "shell.hpp"
 #include "svd.hpp"
 #include "tokens.hpp"
 #include "tabletabs.hpp"

@@ -102,7 +102,7 @@ the bottom up, each with its CMakeLists.txt (which lists its sources one to
 a line, and which the top CMakeLists.txt adds with add_subdirectory):
 
 ```
-src/base/     blit_base: JSON, patterns, shell words, strings, CSV, starting programs, the main thread's queue
+src/base/     blit_base: JSON, patterns, shell words, strings, paths, addresses, CSV, starting programs, the main thread's queue
 src/agentcore/ blit_agentcore: what blit and its agent are both built with (text storage, the finder, files, ptys, serial ports, the wave readers)
 src/core/     blit_core: editing, settings, files here and on other machines, the engines that know no window
 src/view/     blit_view: what is drawn, as cells, without a window (fonts, shaping, the grid)
@@ -177,6 +177,7 @@ src/view/grid.*             visible text -> cell grid
 src/view/gridshown.cpp      rows of it that show something else than their line's text (a note's lines drawn)
 src/editor/render.*         a frame: the cells of each view and box, the uniforms and the draws
 src/editor/frame.hpp        what a frame shows (views, popups, pictures, theme) as plain data, for the painters: render.hpp is the GPU's, which few files need
+src/base/paths.*            the home folder and ~, programs on PATH, and where package managers put them
 src/base/process.*          starting programs, the one way: argv, environment, folder, pipes close-on-exec, default signals, a time limit and a stop (CI: .github/ci/greps.py)
 src/core/compat.hpp         stand-ins for the newest compiler and library (function_ref, #embed), so that clang tools on an older system can read the code
 src/gpu/gpu.h               the GPU interface (C): window or offscreen image, atlas, cells, draws

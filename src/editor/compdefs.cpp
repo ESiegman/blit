@@ -8,6 +8,7 @@
 #include <unistd.h>
 
 #include "fsio.hpp"
+#include "paths.hpp"
 #include "process.hpp"
 #include "pty.hpp"
 #include "strutil.hpp"
@@ -233,16 +234,15 @@ std::string def_root(const DefIndex& x, const std::string& path) {
 // ---------------------------------------------------------------- the generator
 
 std::string def_tool_find(const DefTool& t, const std::vector<std::string>& builds) {
-    const char* path = std::getenv("PATH");
     for (const std::string& name : t.names) {
         for (const std::string& b : builds)
             for (const char* in : {"/bin/", "/NATIVE/bin/"})
-                if (const std::string p = b + in + name; ::access(p.c_str(), X_OK) == 0) return p;
-        if (const std::string p = find_program(name, path); !p.empty()) return p;
+                if (const std::string p = b + in + name; is_program(p)) return p;
+        if (const std::string p = program_on_path(name); !p.empty()) return p;
         for (int v = 30; v >= 14; --v)
-            if (const std::string p = find_program(name + "-" + std::to_string(v), path); !p.empty()) return p;
+            if (const std::string p = program_on_path(name + "-" + std::to_string(v)); !p.empty()) return p;
         for (const char* d : {"/opt/homebrew/opt/llvm/bin/", "/usr/local/opt/llvm/bin/", "/usr/lib/llvm/bin/"})
-            if (const std::string p = d + name; ::access(p.c_str(), X_OK) == 0) return p;
+            if (const std::string p = d + name; is_program(p)) return p;
     }
     return {};
 }
@@ -309,8 +309,7 @@ std::vector<std::string> def_builds(const DefFormat& f, const std::string& path,
     for (const std::string& g : given) add(g);
     // Each folder above it, and those in each. In the home folder and above
     // only folders called a build (it is not to be gone through).
-    const char* home_var = std::getenv("HOME");
-    const std::string home = home_var ? home_var : "";
+    const std::string home = home_dir();
     const std::string real = def_real(path);
     std::vector<std::string> tops;
     for (const std::string& p : {real, path})  // (a link to it may be beside a build too)

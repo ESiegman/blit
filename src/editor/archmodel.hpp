@@ -138,7 +138,6 @@ struct ArchSketch {
 // A Markdown file's sketch: its first ```mermaid flowchart (A --> B, A -->|text| B,
 // A[Label]) and a ```map block of "glob -> Box" lines (** any folders, * any name).
 bool arch_sketch(std::string_view markdown, ArchSketch* out, std::string* why);
-bool arch_glob(std::string_view glob, std::string_view path);
 
 struct ArchReflexion {
     std::set<std::pair<std::string, std::string>> convergent, absent;

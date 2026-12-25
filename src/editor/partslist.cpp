@@ -14,6 +14,7 @@
 #include "sizemap.hpp"
 #include "strutil.hpp"
 #include "unpack.hpp"
+#include "uri.hpp"
 
 namespace blit {
 
@@ -430,19 +431,7 @@ const char* parts_is(P::Is is) {
 }
 
 std::string parts_purl(std::string_view type, std::string_view space, std::string_view name, std::string_view version) {
-    const auto put = [](std::string_view s, bool path) {
-        std::string out;
-        for (const char c : s) {
-            if (std::isalnum(static_cast<unsigned char>(c)) || std::string_view(".-_~").find(c) != std::string_view::npos || (path && c == '/')) out += c;
-            else {
-                char hex[4];
-                std::snprintf(hex, sizeof hex, "%%%02X", static_cast<u8>(c));
-                out += hex;
-            }
-        }
-        return out;
-    };
-    return "pkg:" + std::string(type) + "/" + (space.empty() ? "" : put(space, true) + "/") + put(name, false) + (version.empty() ? "" : "@" + put(version, false));
+    return "pkg:" + std::string(type) + "/" + (space.empty() ? "" : percent_encoded(space, kUriPath) + "/") + percent_encoded(name) + (version.empty() ? "" : "@" + percent_encoded(version));
 }
 
 void parts_add(PartsList* list, P p) {
