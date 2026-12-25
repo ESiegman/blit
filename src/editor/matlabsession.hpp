@@ -45,6 +45,7 @@ public:
 
 private:
     void line(std::string_view l, std::vector<MatlabSaid>* out);
+    void prompted(const std::vector<MatlabSaid>& prompts, std::vector<MatlabSaid>* out);
     bool octave_ = false;
     std::string part_;   // a line not ended yet
     std::string held_;   // the start of a line a mark came in the middle of
@@ -94,6 +95,9 @@ namespace blit {
 // to blit's cache beside blit_figures, on MATLABPATH): what it does with
 // each line blit writes, and the marks it frames the answers with.
 std::string_view matlab_session_helper();
+// Its function that writes a figure's picture, picture(f, PNG, w, h, scale,
+// ppi), for another file of MATLAB's to end with (blit_figures, a run's).
+std::string_view matlab_picture_function();
 
 // blit --matlab-dap: MATLAB's debugger as a debug adapter on the standard
 // input and output (matlabdap.cpp), for the Debug tab.

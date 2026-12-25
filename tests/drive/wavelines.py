@@ -312,7 +312,11 @@ def test_model_matlab(t):
         return lines
     t.check("neither here", row(compare("fir"), r"model\.fir "), ">model.fir = ! fir.m needs MATLAB or Octave, and neither is installed here in keyword")
     for program, option in (("octave-cli", "--eval"), ("matlab", "-batch")):
-        t.write("bin/" + program, '#!/bin/sh\nexec "%s" "%s" %s "$@"\n' % (sys.executable, os.path.join(t.here, "fake-m.py"), program), 0o755)
+        # (a MATLAB in a release's folder, a link to it on the PATH)
+        where = "MATLAB/R2099a/bin/matlab" if program == "matlab" else "bin/" + program
+        if program == "matlab":
+            os.symlink(t.path(where), t.path("bin/matlab"))
+        t.write(where, '#!/bin/sh\nexec "%s" "%s" %s "$@"\n' % (sys.executable, os.path.join(t.here, "fake-m.py"), program), 0o755)
         lines = compare("fir")
         t.check("by " + program, re.sub(r" at .*", "", " ".join(notes(lines))), "tb.y against fir.m: 63 samples, 2 samples behind it; largest error 2.67e-05 (0.875 LSB)")
         with open(t.path("m.log")) as f:

@@ -2422,6 +2422,7 @@ private:
     // on a line (apptabs.cpp).
     Doc* view_tab(u64& id, const char* title);
     void view_tab_fill(Doc& d, std::string text, std::vector<u32> off, std::vector<u8> style, i64 line, u64 col);
+    void view_tab_tail(Doc& d, u64 from, const std::string& text, const std::vector<u32>& off, const std::vector<u8>& style, i64 line, u64 col);
     // A terminal tab in the terminals' split, the keyboard left where it
     // was (a debugged program's input and output); a terminal's program
     // ended: told, once, by term_sync.

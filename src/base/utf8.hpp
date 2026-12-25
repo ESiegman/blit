@@ -1,6 +1,8 @@
 #pragma once
 // UTF-8 decoded, and Unicode as the layout needs it: how wide each
 // character is, and which join the grapheme cluster before them.
+#include <string_view>
+
 #include "common.hpp"
 
 namespace blit {
@@ -32,6 +34,13 @@ inline Decoded decode_utf8(const u8* p, size_t n) {
         }
     }
     return {0xFFFD, 1};
+}
+
+// The first `most` characters of s (all of it, if it has no more), never cut inside one.
+inline std::string_view utf8_head(std::string_view s, size_t most) {
+    for (size_t i = 0, n = 0; i < s.size(); ++i)
+        if (!is_cont(static_cast<u8>(s[i])) && n++ == most) return s.substr(0, i);
+    return s;
 }
 
 // ---------------------------------------------------------------- widths and clusters

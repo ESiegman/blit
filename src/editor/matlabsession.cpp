@@ -23,6 +23,11 @@ bool prompt_of(std::string_view s, bool octave, bool* stopped) {
     return false;
 }
 
+// The prompt a line starts with (its length; 0: none): ">> ", or the debugger's.
+size_t prompt_at(std::string_view l, bool octave) {
+    return octave && l.starts_with("debug> ") ? 7 : l.starts_with("K>> ") ? 4 : l.starts_with(">> ") ? 3 : 0;
+}
+
 }  // namespace
 
 void MatlabStream::line(std::string_view l, std::vector<MatlabSaid>* out) {
@@ -82,14 +87,18 @@ void MatlabStream::feed(std::string_view bytes, std::vector<MatlabSaid>* out) {
         std::string_view l(part_.data() + at, nl - at);
         if (!l.empty() && l.back() == '\r') l.remove_suffix(1);
         // (A prompt and then what the next command printed, on one line:
-        // MATLAB wrote ">> " and then, the line read, its output.)
-        for (;;) {
-            bool stopped = false;
-            const bool octave = octave_ && l.starts_with("debug> ");
-            if (octave || l.starts_with("K>> ")) stopped = true;
-            else if (!l.starts_with(">> ")) break;
-            out->push_back({MatlabSaid::kPrompt, {}, {}, 0, stopped});
-            l.remove_prefix(octave ? 7 : stopped ? 4 : 3);
+        // MATLAB wrote ">> " and then, the line read, its output. While
+        // what was asked is not over, only where its mark follows: a line a
+        // program prints may start with ">> " as well.)
+        std::vector<MatlabSaid> first;
+        std::string_view after = l;
+        while (const size_t n = prompt_at(after, octave_)) {
+            first.push_back({MatlabSaid::kPrompt, {}, {}, 0, n > 3});
+            after.remove_prefix(n);
+        }
+        if (id_.empty() || after.starts_with('\x01')) {
+            prompted(first, out);
+            l = after;
         }
         // (A mark written in the middle of a line, a figure's drawn from a
         // timer while the program had written part of one: the line goes on
@@ -120,8 +129,13 @@ void MatlabStream::feed(std::string_view bytes, std::vector<MatlabSaid>* out) {
         prompts.push_back({MatlabSaid::kPrompt, {}, {}, 0, stopped});
         rest.remove_prefix(one.size());
     }
-    out->insert(out->end(), prompts.begin(), prompts.end());
+    prompted(prompts, out);
     part_.clear();
+}
+
+void MatlabStream::prompted(const std::vector<MatlabSaid>& prompts, std::vector<MatlabSaid>* out) {
+    out->insert(out->end(), prompts.begin(), prompts.end());
+    if (std::ranges::any_of(prompts, [](const MatlabSaid& p) { return !p.stopped; })) id_.clear();  // (at >> again: nothing asked is still open)
 }
 
 std::string matlab_quote(std::string_view s) {
@@ -322,6 +336,42 @@ namespace blit {
 
 namespace {
 
+// (Ends blit_session.m, and a run's blit_figures.m.)
+constexpr const char* kPicture = R"M(% The figure as a PNG, w by h of the tab's pixels: print, which lays it out
+% at that size; but a figure with a 3-D view or transforms (the Robotics
+% Toolbox's show(robot), view(2) over a 3-D scene) as it is rendered
+% (getframe), as print left the robot's links out and the view as it was.
+function picture(f, png, w, h, scale, ppi)
+rendered = false;
+ax = findobj(f, 'Type', 'axes');
+for i = 1:numel(ax)
+    [az, el] = view(ax(i));
+    if el ~= 90 || az ~= 0 || ~isempty(findobj(ax(i), 'Type', 'hgtransform')) || ~isempty(findobj(ax(i), 'Type', 'light'))
+        rendered = true;
+    end
+end
+if rendered
+    u = f.Units;
+    f.Units = 'pixels';
+    was = f.Position;
+    done = false;
+    try
+        f.Position(3:4) = [w h] / scale;
+        frame = getframe(f);
+        imwrite(frame.cdata, png);
+        done = true;
+    catch
+    end
+    f.Position = was;  % (it may stay open: its size as it was)
+    f.Units = u;
+    if done
+        return
+    end
+end
+print(f, png, '-dpng', sprintf('-r%d', round(ppi * scale)));
+end
+)M";
+
 // What a MATLAB blit keeps at its prompt runs. Each line blit (or a run of
 // blit_matlab_run.sh) writes to its input is run at the prompt:
 //   blit_run_ = blit_session('run', JOB); try, eval(blit_run_); blit_session('ran', 0);
@@ -384,8 +434,7 @@ switch varargin{1}
         % (A statement that ends MATLAB, as a -batch run's exit(STATUS) does:
         % the run ends there with that status, and this MATLAB stays. It ended
         % the MATLAB kept here, and a passing test was said to have failed.)
-        out = regexprep(out, '(^|[;,\s])(exit|quit)\s*\(', '$1blit_session(''exit'', ');
-        out = regexprep(out, '(^|[;,\s])(exit|quit)\s*(?=$|[;,])', '$1blit_session(''exit'', 0)');
+        out = exits_said(out);
     case 'exit'
         status = 0;
         if nargin > 1 && ~isempty(varargin{2}) && (isnumeric(varargin{2}) || islogical(varargin{2}))
@@ -1484,6 +1533,49 @@ ax = findobj(f, 'Type', 'axes');
 ax = flipud(ax(:));  % (the first made first: findobj lists the newest first)
 end
 
+% A statement's exit and quit as blit_session's 'exit'; but not where it is
+% quoted text or a comment that says the word.
+function out = exits_said(out)
+plain = out;  % (the same, each character of a text an x and of a comment a blank)
+quote = '';
+k = 1;
+while k <= numel(out)
+    c = out(k);
+    if ~isempty(quote)
+        if c == newline
+            quote = '';
+        else
+            plain(k) = 'x';
+            if c == quote && k < numel(out) && out(k + 1) == quote  % (doubled: one of the text's own)
+                k = k + 1;
+                plain(k) = 'x';
+            elseif c == quote
+                quote = '';
+            end
+        end
+    elseif c == '"' || (c == '''' && (k == 1 || isempty(regexp(out(k - 1), '[\w)\]}''".]', 'once'))))  % (after a value, ' transposes it)
+        quote = c;
+        plain(k) = 'x';
+    elseif c == '%' || strcmp(out(k:min(k + 2, end)), '...')
+        while k <= numel(out) && out(k) ~= newline
+            plain(k) = ' ';
+            k = k + 1;
+        end
+        continue
+    end
+    k = k + 1;
+end
+calls = {'[;,\s](exit|quit)\s*\(', '[;,\s](exit|quit)\s*(?=$|[;,\n])'};
+said = {'blit_session(''exit'', ', 'blit_session(''exit'', 0)'};
+for i = 1:2
+    [from, to] = regexp([' ' plain], calls{i}, 'start', 'end');
+    for k = numel(from):-1:1
+        out = [out(1:from(k) - 1) said{i} out(to(k):end)];
+        plain = [plain(1:from(k) - 1) said{i} plain(to(k):end)];
+    end
+end
+end
+
 % A figure as a picture at the Plots tab's size, into its folder (BLIT_PLOTS,
 % else the session's), by a name it keeps: drawn again, it is the same
 % picture, changed; with its axes beside it (NAME.axes), so that blit can
@@ -1528,7 +1620,7 @@ if exist(part, 'dir') ~= 7
     mkdir(part);
 end
 tmp = fullfile(part, [name '.png']);
-print(f, tmp, '-dpng', sprintf('-r%d', round(ppi * scale)));
+picture(f, tmp, w, h, scale, ppi);
 % (Its axes: each one's box in the picture's pixels, from the top left, its
 % limits and scales; a 3-D one's is not panned.)
 lines = '';
@@ -1703,6 +1795,11 @@ end
 
 }  // namespace
 
-std::string_view matlab_session_helper() { return kBlitSession; }
+std::string_view matlab_session_helper() {
+    static const std::string whole = std::string(kBlitSession) + "\n" + kPicture;
+    return whole;
+}
+
+std::string_view matlab_picture_function() { return kPicture; }
 
 }  // namespace blit

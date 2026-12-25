@@ -6,7 +6,7 @@
 # (0 if none). When the statement goes on to blit_figures, as blit's runs
 # do, and the run did not fail, what blit_figures would do is done with
 # NAME.png, if there is one: put into the Plots tab's folder (BLIT_PLOTS)
-# as MATLAB would leave it, its title NAME's, but only where blit put
+# as MATLAB would leave it, its title NAME's (or NAME.title's), but only where blit put
 # blit_figures.m on MATLABPATH. Every run is written down in
 # $FAKE_MATLAB_LOG, if set: its folder, its arguments, MATLABPATH. Under
 # MATLAB's profiler ("profile on; NAME; profile off; blit_profile('FILE')",
@@ -33,6 +33,10 @@ while [ $# -gt 0 ]; do
         *) shift ;;
     esac
 done
+# (On another machine blit's helpers are put on its path first.)
+case "$statement" in
+    "addpath('"*"; blit_session('start'"*) statement="blit_session('start'${statement#*; blit_session\(\'start\'}" ;;
+esac
 case "$statement" in
     "blit_session('"*)
         # (Started at its prompt, as blit keeps it: tests/fake-matlab-session.py.)
@@ -79,7 +83,7 @@ case "$statement" in
         IFS=$old_ifs
         if [ "$status" = 0 ] && [ -n "$found" ] && [ -f "$name.png" ] && [ -d "$BLIT_PLOTS" ]; then
             stamp=${drawn:-$(date +%s)000-$$-0}
-            printf 'Figure 1: %s' "$name" >"$BLIT_PLOTS/$stamp.title"
+            if [ -f "$name.title" ]; then cat "$name.title"; else printf 'Figure 1: %s' "$name"; fi >"$BLIT_PLOTS/$stamp.title"
             cp "$name.png" "$BLIT_PLOTS/$stamp.part"
             mv "$BLIT_PLOTS/$stamp.part" "$BLIT_PLOTS/$stamp.png"
         fi

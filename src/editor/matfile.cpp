@@ -1,4 +1,5 @@
 #include "matfile.hpp"
+#include "utf8.hpp"
 
 #include <zlib.h>
 
@@ -444,22 +445,12 @@ u32 width_of_text(std::string_view s) {
     return w;
 }
 
-void fit_widths(std::vector<TableColumn>& cols, const TableSource& src) {
-    std::vector<std::string> cells;
-    for (TableColumn& c : cols) c.width = std::max<u32>(c.width, width_of_text(c.name));
-    for (u64 r = 0; r < std::min<u64>(src.rows(), 200); ++r) {
-        src.row(r, cells);
-        for (size_t c = 0; c < cols.size() && c < cells.size(); ++c) cols[c].width = std::max<u32>(cols[c].width, std::min<u32>(width_of_text(cells[c]), 40));
-    }
-}
-
 // A list of values (a file's variables, a struct's fields, a cell array's
 // cells, a struct array's elements): each opens.
 class MatList final : public TableSource {
 public:
     MatList(std::shared_ptr<const MatFile> file, std::vector<const MatValue*> items) : file_(std::move(file)), items_(std::move(items)) {
         cols_ = {{"Name"}, {"Class"}, {"Size"}, {"Value"}};
-        fit_widths(cols_, *this);
     }
     const std::vector<TableColumn>& columns() const override { return cols_; }
     u64 rows() const override { return items_.size(); }
@@ -518,7 +509,6 @@ public:
                 cols_.push_back(std::move(col));
             }
         }
-        fit_widths(cols_, *this);
     }
     const std::vector<TableColumn>& columns() const override { return cols_; }
     u64 rows() const override { return rows_; }
@@ -559,7 +549,6 @@ public:
             const i64 from = v->ints[nz_ + c], to = v->ints[nz_ + c + 1];
             for (i64 k = std::max<i64>(from, 0); k < to && static_cast<u64>(k) < nz_; ++k) col_of_[static_cast<size_t>(k)] = c;
         }
-        fit_widths(cols_, *this);
     }
     const std::vector<TableColumn>& columns() const override { return cols_; }
     u64 rows() const override { return nz_; }
@@ -609,7 +598,6 @@ public:
         }
         cols_n_ = std::min<u64>(per, 4096);
         for (u64 c = 0; c < cols_n_; ++c) cols_.push_back({flipped_ ? std::string("Value") : std::to_string(c + 1)});
-        fit_widths(cols_, *this);
     }
     const std::vector<TableColumn>& columns() const override { return cols_; }
     u64 rows() const override { return rows_; }
@@ -640,7 +628,6 @@ public:
             if (numeric(c) && !c.complex && !c.logical && c.count() == v->dims[0]) col.type = c.cls == mxDOUBLE || c.cls == mxSINGLE ? ColType::kFloat : ColType::kInt;
             cols_.push_back(std::move(col));
         }
-        fit_widths(cols_, *this);
     }
     const std::vector<TableColumn>& columns() const override { return cols_; }
     u64 rows() const override { return v_->dims[0]; }
@@ -656,6 +643,42 @@ public:
     std::shared_ptr<const MatFile> file_;
     const MatValue* v_;
     std::vector<TableColumn> cols_;
+};
+
+// A struct array's elements, each a struct of one: read where they are, none copied.
+class MatElements final : public TableSource {
+public:
+    MatElements(std::shared_ptr<const MatFile> file, const MatValue* v) : file_(std::move(file)), v_(v), n_(v->fields.empty() ? 0 : v->kids.size() / v->fields.size()) {
+        cols_ = {{"Name"}, {"Class"}, {"Size"}, {"Value"}};
+        MatValue one;  // (what each says of itself: they have the same fields)
+        one.cls = v->cls, one.class_name = v->class_name, one.dims = {1, 1}, one.fields = v->fields;
+        said_ = {std::string(), mat_class_name(one), mat_size(one), mat_glance(one)};
+    }
+    const std::vector<TableColumn>& columns() const override { return cols_; }
+    u64 rows() const override { return n_; }
+    void row(u64 r, std::vector<std::string>& out) const override {
+        out.assign(4, {});
+        if (r >= n_) return;
+        out = said_;
+        out[0] = name(r);
+    }
+    std::shared_ptr<TableSource> open_row(u64 r, std::string* where) const override {
+        if (r >= n_) return nullptr;
+        const size_t nf = v_->fields.size();
+        std::vector<const MatValue*> items;
+        for (size_t f = 0; f < nf; ++f) items.push_back(&v_->kids[r * nf + f]);
+        if (where) *where = name(r);
+        return std::make_shared<MatList>(file_, std::move(items));
+    }
+    std::string kind() const override { return "mat"; }
+
+private:
+    static std::string name(u64 r) { return "(" + std::to_string(r + 1) + ")"; }
+    std::shared_ptr<const MatFile> file_;
+    const MatValue* v_;
+    u64 n_;
+    std::vector<TableColumn> cols_;
+    std::vector<std::string> said_;
 };
 
 std::shared_ptr<TableSource> open_value(const std::shared_ptr<const MatFile>& file, const MatValue& v) {
@@ -677,31 +700,7 @@ std::shared_ptr<TableSource> open_value(const std::shared_ptr<const MatFile>& fi
             for (size_t f = 0; f < nf && f < v.kids.size(); ++f) items.push_back(&v.kids[f]);
             return std::make_shared<MatList>(file, std::move(items));
         }
-        // A struct array: its elements, each a struct of one (made here, kept with the list).
-        auto list = std::make_shared<MatList>(file, std::vector<const MatValue*>{});
-        auto elements = std::make_shared<std::vector<MatValue>>();
-        elements->resize(n);
-        for (u64 i = 0; i < n; ++i) {
-            MatValue& e = (*elements)[i];
-            e.name = "(" + std::to_string(i + 1) + ")";
-            e.cls = v.cls;
-            e.class_name = v.class_name;
-            e.dims = {1, 1};
-            e.fields = v.fields;
-            for (size_t f = 0; f < nf; ++f) e.kids.push_back(v.kids[i * nf + f]);
-        }
-        // (the elements live as long as the file does: put beside it)
-        struct Held : MatFile {
-            std::shared_ptr<const MatFile> file;
-            std::shared_ptr<std::vector<MatValue>> elements;
-        };
-        auto held = std::make_shared<Held>();
-        held->file = file;
-        held->elements = elements;
-        for (const MatValue& e : *elements) list->items_.push_back(&e);
-        list->file_ = held;
-        fit_widths(list->cols_, *list);
-        return list;
+        return std::make_shared<MatElements>(file, &v);  // (a struct array: its elements)
     }
     return nullptr;
 }
@@ -772,6 +771,8 @@ bool mat_read_v4(std::string_view bytes, MatFile* out, std::string* why, u64 mos
         swap = true;
     }
     out->header = "MATLAB 4 MAT-file";
+    u64 left = most;  // (what the whole file may take once read)
+    const Reader budget{bytes, swap, &left};
     static constexpr u32 kSize[] = {8, 4, 4, 2, 2, 1};
     for (size_t at = 0; at < bytes.size();) {
         if (!v4_header(bytes, at, swap, h)) return *why = "a MAT-file of MATLAB 4 damaged at byte " + std::to_string(at), false;
@@ -787,6 +788,8 @@ bool mat_read_v4(std::string_view bytes, MatFile* out, std::string* why, u64 mos
         at += name_len;
         const u64 parts = complex ? 2 : 1;
         if (n > most / size / parts || at + n * size * parts > bytes.size()) return *why = "a MAT-file of MATLAB 4 cut short (" + v.name + ")", false;
+        const std::string too_large = "a MAT-file of MATLAB 4 that holds more than can be read here (" + v.name + ")";
+        if (!budget.take(n * 8 * parts)) return *why = too_large, false;
         auto read = [&](std::vector<double>* to) {
             to->resize(n);
             for (u64 i = 0; i < n; ++i) {
@@ -816,22 +819,24 @@ bool mat_read_v4(std::string_view bytes, MatFile* out, std::string* why, u64 mos
             const u64 width = cols;
             if (width < 3 || !rows) return *why = "a MAT-file of MATLAB 4 with a sparse matrix not read (" + v.name + ")", false;
             v.dims = {whole(re[nz]), whole(re[rows + nz])};
-            if (v.dims[1] >= most / 8) return *why = "a MAT-file of MATLAB 4 with a sparse matrix larger than can be read here (" + v.name + ")", false;
+            // (Where each column starts: as many as the file says, however few
+            // its values. A few bytes may ask for no more than an eighth of all.)
+            if (v.dims[1] >= most / 64 || !budget.take((v.dims[1] + 1 + nz * 4) * 8)) return *why = too_large, false;
             v.complex = width >= 4;
             std::vector<u64> order(nz);
             for (u64 k = 0; k < nz; ++k) order[k] = k;
             std::ranges::stable_sort(order, [&](u64 a, u64 b) { return re[rows + a] < re[rows + b]; });  // (by column)
-            std::vector<i64> irs, jcs(v.dims[1] + 1, 0);
-            for (const u64 k : order) {
-                irs.push_back(to_i64(re[k]) - 1);
+            v.ints.assign(nz + v.dims[1] + 1, 0);  // (each value's row, then where each column starts)
+            i64* const starts = v.ints.data() + nz;
+            for (u64 i = 0; i < nz; ++i) {
+                const u64 k = order[i];
+                v.ints[i] = to_i64(re[k]) - 1;
                 v.re.push_back(re[2 * rows + k]);
                 if (v.complex) v.im.push_back(re[3 * rows + k]);
                 const u64 c = std::max<u64>(1, whole(re[rows + k])) - 1;
-                if (c < v.dims[1]) ++jcs[c + 1];
+                if (c < v.dims[1]) ++starts[c + 1];
             }
-            for (size_t c = 1; c < jcs.size(); ++c) jcs[c] += jcs[c - 1];
-            v.ints = std::move(irs);
-            v.ints.insert(v.ints.end(), jcs.begin(), jcs.end());
+            for (u64 c = 1; c <= v.dims[1]; ++c) starts[c] += starts[c - 1];
         } else {
             v.cls = t == 1 ? mxCHAR : mxDOUBLE;
             v.dims = {rows, cols};
@@ -1245,25 +1250,22 @@ std::string mat_duration_text(double ms, std::string_view format) {
     const bool neg = ms < 0;
     double a = std::fabs(ms);
     const size_t dot = format.find('.');
-    const int frac = dot == std::string_view::npos ? 0 : static_cast<int>(format.size() - dot - 1);
+    const int frac = dot == std::string_view::npos ? 0 : static_cast<int>(std::min<size_t>(format.size() - dot - 1, 9));  // (MATLAB's most)
     const std::string_view head = format.substr(0, dot);
-    // (rounded to what is shown: the last field's unit, or the fraction's)
-    double unit = frac ? 1000.0 / std::pow(10.0, frac) : head.ends_with("mm") ? 60000.0 : 1000.0;
-    a = std::round(a / unit) * unit;
-    u64 rest = whole(a);
+    // (rounded to what is shown: the last field's unit, or the fraction's, of
+    // which there are `per` in a second)
+    u64 per = 1;
+    for (int i = 0; i < frac; ++i) per *= 10;
+    a = frac > 3 ? a * static_cast<double>(per / 1000) : a / (1000.0 / static_cast<double>(per));
+    if (!frac && head.ends_with("mm")) a = std::round(a / 60) * 60;
+    const u64 units = whole(std::round(a));
     std::string out = neg ? "-" : "";
-    const u64 msd = rest % 1000;
-    const u64 secs = rest / 1000;
+    const u64 secs = units / per;
     if (head == "dd:hh:mm:ss") out += padded(static_cast<i64>(secs / 86400), 2) + ":" + padded(static_cast<i64>(secs / 3600 % 24), 2) + ":" + padded(static_cast<i64>(secs / 60 % 60), 2) + ":" + padded(static_cast<i64>(secs % 60), 2);
     else if (head == "mm:ss") out += padded(static_cast<i64>(secs / 60), 2) + ":" + padded(static_cast<i64>(secs % 60), 2);
     else if (head == "hh:mm") out += padded(static_cast<i64>(secs / 3600), 2) + ":" + padded(static_cast<i64>(secs / 60 % 60), 2);
     else out += padded(static_cast<i64>(secs / 3600), 2) + ":" + padded(static_cast<i64>(secs / 60 % 60), 2) + ":" + padded(static_cast<i64>(secs % 60), 2);
-    if (frac) {
-        std::string f = padded(static_cast<i64>(msd), 3);
-        if (frac <= 3) f.resize(static_cast<size_t>(frac));
-        else f.append(static_cast<size_t>(frac - 3), '0');
-        out += "." + f;
-    }
+    if (frac) out += "." + padded(static_cast<i64>(units % per), frac);
     return out;
 }
 
@@ -1607,7 +1609,7 @@ std::string mat_glance(const MatValue& v) {
     }
     if (v.cls == mxCHAR && v.dims.size() == 2 && v.dims[0] <= 1) {
         std::string s = char_row(v, 0);
-        if (width_of_text(s) > 60) s = s.substr(0, 60) + "\xE2\x80\xA6";
+        if (width_of_text(s) > 60) s = std::string(utf8_head(s, 60)) + "\xE2\x80\xA6";
         return "'" + s + "'";
     }
     if (numeric(v) && n == 1) return element_text(v, 0);

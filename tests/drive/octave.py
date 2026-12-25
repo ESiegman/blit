@@ -239,6 +239,30 @@ def test_on_another_machine(t):
     t.check("named", [l for l in got if "~Octave on box" in l or "~MATLAB on box" in l][-1:] != [], True)
 
 
+def test_which_matlab_there(t):
+    # The MATLABs of a project's machine: the newest, in a folder of the
+    # home's too; the one pinned once the project pins it; and a look for
+    # them that failed is no "none": said, and looked for again when asked.
+    setup(t, octave=False)
+    there = t.path("there")
+    t.write("there/work/main.m", "x = 1;\n")
+    for release in ("R2098b", "R2099a"):
+        t.write("there/.local/MATLAB/%s/bin/matlab" % release, '#!/bin/sh\necho %s >>%s\nexec sh %s "$@"\n' % (release, t.path("ran.log"), os.path.join(t.here, "fake-matlab.sh")))
+        os.chmod(t.path("there/.local/MATLAB/%s/bin/matlab" % release), 0o755)
+    t.write("farbin/sh", '#!/bin/sh\ncase "$2" in *blit-looked*) [ -e %s ] && exit 1 ;; esac\nexec /bin/sh "$@"\n' % t.path("lost"))
+    os.chmod(t.path("farbin/sh"), 0o755)
+    t.write("there/.profile", "PATH=%s:/usr/bin:/bin; export PATH\n" % t.path("farbin"))
+    t.env["PATH"] += ":/usr/bin:/bin"
+    t.env.update({"BLIT_SSH": os.path.join(t.here, "fake-ssh.sh"), "BLIT_FAKE_HOME": there})
+    begun = "remotewait;workdir:ssh://box%s/work;frame;remotewait;command:Open the MATLAB command window;matlabwait;" % there
+    main = "ssh://box" + there + "/work/main.m"
+    said(t, begun + "matlabcmd:y = 1;matlabanswered;lua:blit.opt.matlab.release = 'R2098b';frame;matlabcmd:y = 2;matlabwait;matlabanswered", main, env=SESSION)
+    t.check("the newest, then the one pinned", text_of(t.path("ran.log")).split(), ["R2099a", "R2098b"])
+    t.write("lost", "")
+    got = said(t, begun + "matlabanswered;wait:500;frame;matlabconsole;lua:os.remove('%s');matlabcmd:y = 3;matlabwait;matlabanswered;matlabconsole" % t.path("lost"), main, env=SESSION)
+    t.check("a look that failed; the next finds it", ("it did not answer" in got[-1], "No MATLAB on" in got[-1], "y = |  |      3 |" in got[-1]), (True, False, True))
+
+
 def test_a_live_script_written_back(t):
     # A live script edited as text and saved: the .mlx's own document, with
     # only the line changed in it; saved unchanged, the same one.

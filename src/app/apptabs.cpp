@@ -1215,6 +1215,41 @@ void App::view_tab_fill(Doc& d, std::string text, std::vector<u32> off, std::vec
     dirty_ = true;
 }
 
+// The text from line `from` on replaced, the rest left as it is, with what
+// is selected in it and the view's place. (A console's, which only grows.)
+void App::view_tab_tail(Doc& d, u64 from, const std::string& text, const std::vector<u32>& off, const std::vector<u8>& style, i64 line, u64 col) {
+    Editor& ed = d.ed;
+    const u64 at = ed.buf.line_start(from);
+    d.measurer = {};  // (it may be reading the text that goes)
+    std::unique_ptr<Highlights> h = std::move(d.marks);
+    h->cut(at);
+    ed.apply_remote(at, ed.buf.size() - at, text);
+    ed.mark_saved();
+    for (size_t i = 0; i < off.size(); ++i) {
+        h->off.push_back(static_cast<u32>(at - h->base + off[i]));
+        h->style.push_back(style[i]);
+    }
+    h->end = ed.buf.size();
+    h->seal();
+    d.marks = std::move(h);
+    d.widest_rev = d.indent_rev = ~0ull;
+    Pane* where = nullptr;
+    find_doc(d.id, &where);
+    if (where) where->cache_rev = ~0ull;
+    if (line >= 0) {
+        const u64 to = std::min<u64>(static_cast<u64>(line), ed.buf.line_count() - 1);
+        ed.move_to(std::min<u64>(ed.buf.line_start(to) + col, ed.line_end(to)), false);
+        if (where && where->doc == &d) {
+            Pane* const keep = pane_;
+            pane_ = where;
+            scroll_to_cursor(true);
+            pane_ = keep;
+        }
+    }
+    ++debug_gen_;
+    dirty_ = true;
+}
+
 BLIT_COMMANDS(Tabs, 600) {
     cmds.sent("Go to the next tab", also({key(SDLK_TAB, kC), key(SDLK_RIGHTBRACKET, kP | kS)}, {key(SDLK_PAGEDOWN, kC)}));
     cmds.sent("Go to the previous tab", also({key(SDLK_TAB, kC | kS), key(SDLK_LEFTBRACKET, kP | kS)}, {key(SDLK_PAGEUP, kC)}));

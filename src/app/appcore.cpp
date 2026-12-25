@@ -594,6 +594,12 @@ struct App::Lent final : AppCore {
         app.view_tab_fill(*d, std::move(text), std::move(off), std::move(style), line, col);
         return true;
     }
+    bool view_tail(u64 id, u64 from, const std::string& text, const std::vector<u32>& off, const std::vector<u8>& style, i64 line, u64 col) override {
+        Doc* d = id ? app.find_doc(id) : nullptr;
+        if (!d || !d->marks || d->ed.buf.line_count() != from + 1) return false;
+        app.view_tab_tail(*d, from, text, off, style, line, col);
+        return true;
+    }
     bool tab_open(u64 id) override { return id && app.find_doc(id); }
     bool tab_in_front(u64 id) override { return id && app.pane_ && app.pane_->doc && app.pane_->doc->id == id; }
     i64 tab_cursor_line(u64 id) override {

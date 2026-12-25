@@ -196,17 +196,6 @@ constexpr u64 kInterruptNs = 6'000'000'000ull;
 // (m.job for one on another machine: no job of Jobs', the agent's process.)
 constexpr u64 kFarJob = ~0ull;
 
-// Looking for MATLAB on another machine, as matlab_root() does here: its
-// PATH's (a login shell's), else the newest in /usr/local/MATLAB, /opt/MATLAB
-// and ~/MATLAB, else Octave; the release pinned (blit.opt.matlab.release), if there is one.
-std::string far_find_command(const std::string& pinned) {
-    const std::string octave = "{ command -v octave || command -v octave-cli; }";
-    if (pinned == "octave" || pinned == "Octave") return octave + " | head -n 1";
-    const std::string all = "{ command -v matlab; ls -d /usr/local/MATLAB/*/bin/matlab /opt/MATLAB/*/bin/matlab \"$HOME\"/MATLAB/*/bin/matlab 2>/dev/null | sort -r; }";
-    if (pinned.empty()) return "{ " + all + "; " + octave + "; } | head -n 1";
-    return all + " | while read -r m; do r=$(cd \"$(dirname \"$(readlink -f \"$m\")\")/..\" && pwd); case \"$r\" in *" + pinned + "*) echo \"$m\"; break;; esac; done";
-}
-
 }  // namespace
 
 // MATLAB on another machine: the agent there connected to (waited for, as a
@@ -349,6 +338,13 @@ void MatlabFeature::fail(const std::string& why) {
     }
 }
 
+// The same, said in the command window where nothing that waited says it (the window opened, MATLAB only started).
+void MatlabFeature::fail_said(const std::string& why) {
+    const bool told = std::ranges::any_of(ui().waiting, [](const MatlabUi::Ask& a) { return static_cast<bool>(a.each); });
+    fail(why);
+    if (!told) console_said(why, 2);
+}
+
 namespace {
 void busy_free(const std::string& dir) {
     std::remove((dir + "/busy/pid").c_str());
@@ -378,7 +374,7 @@ void MatlabFeature::stop() {
     m.interrupted_ns = 0;
     m.stream = MatlabStream();
     m.where.clear();
-    m.debugging = false;
+    m.debugging = m.interrupting = false;
     fail(std::string(m.name()) + " has stopped");
     console_state();
 }
@@ -519,6 +515,8 @@ void MatlabFeature::pump() {
         // its debugger.)
         if (!m.interactive || (m.at == MatlabUi::kIdle && m.in_root != root)) {
             if (!m.interactive) (void)fs_write(m.dir + "/interactive", "", &err);  // (blit's own temporary folder: a failure there shows as MATLAB's)
+            // (A new MATLAB, told what to stop on as the one before it was.)
+            if (!m.interactive) stops_again();
             m.interactive = true;
             m.in_root = root;
             std::string host, there = root;
@@ -554,6 +552,17 @@ void MatlabFeature::pump() {
     }
 }
 
+// The dbstop lines of what it is to stop on, before whatever is asked of it first.
+void MatlabFeature::stops_again() {
+    MatlabUi& m = ui();
+    std::vector<std::string> lines;
+    if (m.stop_error) lines.emplace_back("dbstop if error\n");
+    if (m.stop_warning) lines.emplace_back("dbstop if warning\n");
+    if (m.stop_naninf && !m.octave) lines.emplace_back("dbstop if naninf\n");
+    for (const std::string& l : lines)
+        if (std::ranges::find(m.waiting, l, &MatlabUi::Ask::line) == m.waiting.end()) m.waiting.push_front({"r" + std::to_string(++m.next), l, {}, {}, true});
+}
+
 // Each frame and turn of the loop: whether a MATLAB is wanted (a MATLAB
 // file in a tab, the folder's tasks MATLAB's, or blit's own features in
 // use), started or stopped; what it said taken.
@@ -564,8 +573,10 @@ void MatlabFeature::tick() {
     // (The project's MATLAB, as its settings pin it: another, MATLAB started again with it.)
     if (workspace_.config().matlab_release != m.pinned) {
         m.pinned = workspace_.config().matlab_release;
-        if (!matlab_pin(m.pinned)) status_.notify((m.pinned == "octave" ? std::string("Octave") : "MATLAB " + m.pinned) + " is not installed here: blit.opt.matlab.release names none of those found (\\ m r lists them)", 1);
+        if (!matlab_pin(m.pinned) && !is_remote(workspace_.build_root())) status_.notify((m.pinned == "octave" ? std::string("Octave") : "MATLAB " + m.pinned) + " is not installed here: blit.opt.matlab.release names none of those found (\\ m r lists them)", 1);
         m.failed = 0;
+        m.far_program = "?";  // (another machine's: looked for again)
+        m.far_again_ns = 0;
         if (m.job) stop();
     }
     if (m.job) {
@@ -593,7 +604,8 @@ void MatlabFeature::tick() {
             m.holding = m.interactive = false;
             m.stream = MatlabStream();
             m.where.clear();
-            m.debugging = false;
+            m.debugging = m.interrupting = false;
+            m.interrupted_ns = 0;
             if (m.dir.find("://") == std::string::npos) {
                 std::remove((m.dir + "/starting").c_str());
                 std::remove((m.dir + "/ready").c_str());
@@ -675,6 +687,7 @@ void MatlabFeature::tick() {
             for (MatlabUi::Said& l : m.lines)
                 if (l.style == 4 && l.text.ends_with(MatlabUi::kStartingNote)) {
                     l.text.resize(l.text.size() - MatlabUi::kStartingNote.size());
+                    m.filled = 0;
                     break;
                 }
             console_state();
@@ -701,6 +714,7 @@ void MatlabFeature::tick() {
                 for (MatlabUi::Said& l : m.lines)
                     if (l.style == 4 && l.text.ends_with(MatlabUi::kStartingNote)) {
                         l.text.resize(l.text.size() - MatlabUi::kStartingNote.size());
+                        m.filled = 0;
                         break;
                     }
                 console_state();
@@ -807,18 +821,27 @@ void MatlabFeature::start_far(const std::string& host, const std::string& root) 
     if (m.far_host != host) {
         m.far_host = host;
         m.far_program = "?";
+        m.far_again_ns = 0;
     }
     if (m.far_program == "?") {
+        if (m.waiting.empty() && now_ns() < m.far_again_ns) return;  // (it could not be looked for a moment ago, and nothing is asked)
         m.far_looking = true;
-        tasks_.remote_errand([this, host, root, find = far_find_command(workspace_.config().matlab_release)](std::stop_token) -> std::function<void()> {
+        tasks_.remote_errand([this, host, root, pin = m.pinned, find = matlab_find_command(m.pinned)](std::stop_token) -> std::function<void()> {
             std::string out;
             fs_run(root, find, &out, 30000);
-            out = out.substr(0, out.find('\n'));
-            while (!out.empty() && (out.back() == '\r' || out.back() == ' ')) out.pop_back();
-            return [this, host, out] {
+            std::string program;
+            const bool looked = matlab_found(out, &program);
+            return [this, host, pin, looked, program] {
                 MatlabUi& u = ui();
                 u.far_looking = false;
-                if (u.far_host == host) u.far_program = out;
+                if (u.far_host == host && u.pinned == pin) {
+                    if (looked) {
+                        u.far_program = program;
+                    } else {
+                        u.far_again_ns = now_ns() + 30'000'000'000ull;
+                        fail_said("Cannot look for MATLAB on " + host + ": it did not answer (asked again, blit looks again)");
+                    }
+                }
                 status_.redraw();
                 tick();
             };
@@ -826,7 +849,7 @@ void MatlabFeature::start_far(const std::string& host, const std::string& root) 
         return;
     }
     if (m.far_program.empty()) {
-        if (!m.waiting.empty()) fail("No MATLAB on " + host + ", and no Octave (blit looks on its PATH, in /usr/local/MATLAB, /opt/MATLAB and ~/MATLAB)");
+        if (!m.waiting.empty()) fail_said("No MATLAB on " + host + ", and no Octave (blit looks on its PATH, in /Applications, /usr/local/MATLAB, /opt/MATLAB and ~/MATLAB)");
         return;
     }
     m.shared = std::make_shared<MatlabUi::Shared>();

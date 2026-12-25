@@ -6,7 +6,9 @@
 #include <map>
 #include <set>
 
+#include "markdown.hpp"
 #include "strutil.hpp"
+#include "utf8.hpp"
 
 namespace blit {
 
@@ -32,7 +34,8 @@ std::string cell(const std::string& s) {
         else if (c == '\n') t += ' ';
         else t += c;
     }
-    return t.size() > 80 ? t.substr(0, 80) + "\xE2\x80\xA6" : t;
+    const std::string_view shown = utf8_head(t, 80);
+    return shown.size() < t.size() ? std::string(shown) + "\xE2\x80\xA6" : t;
 }
 
 std::string count(size_t n, const char* one, const char* many) { return std::to_string(n) + " " + (n == 1 ? one : many); }
@@ -47,7 +50,7 @@ std::string params_of(const SlxBlock& b, bool table) {
 
 std::string link(const GenPlace& p) {
     const std::string base = p.file.substr(p.file.rfind('/') + 1) + ":" + std::to_string(p.from);
-    return "[" + base + "](" + p.file + "#L" + std::to_string(p.from) + ")";
+    return md_link(base, p.file + "#L" + std::to_string(p.from));
 }
 
 // A line of points a plot can draw: where there are more than it has room

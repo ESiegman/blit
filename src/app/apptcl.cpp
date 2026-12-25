@@ -98,6 +98,7 @@ struct TclFeature::TclUi {
     std::string tool, program, dir;
     u64 doc = 0;
     std::vector<Said> lines;
+    size_t filled = 0;  // how many of them its tab has (0: all of it is to be made again)
     std::string input;
     size_t at = 0;
     std::vector<std::string> history;
@@ -230,11 +231,15 @@ void TclFeature::tab() {
     status_.redraw();
 }
 
-// The tab's text made again: its lines, then the line typed on.
+// The tab's text made to say its lines, then the line typed on: what is new
+// put after the lines it has (u.filled), or, with none, all of it.
 void TclFeature::fill(bool to_input) {
     if (!tclui_) return;
     TclUi& u = *tclui_;
-    if (u.lines.size() > kMostLines) u.lines.erase(u.lines.begin(), u.lines.end() - kMostLines);
+    if (u.lines.size() > kMostLines + kMostLines / 4) {  // (now and then, as all of it is made again)
+        u.lines.erase(u.lines.begin(), u.lines.end() - kMostLines);
+        u.filled = 0;
+    }
     Doc* d = u.doc ? docs_.find_doc(u.doc) : nullptr;
     if (!d) return;
     const bool on_line = d->ed.buf.line_of(d->ed.cursor()) + 1 >= d->ed.buf.line_count();
@@ -246,10 +251,6 @@ void TclFeature::fill(bool to_input) {
         style.push_back(st);
         text += s;
     };
-    for (const TclUi::Said& s : u.lines) {
-        add(s.text, s.style);
-        add("\n", 0);
-    }
     // (While a command runs: for how long, in the prompt's place.)
     u.prompt = std::string(kPrompt);
     u.clock_shown = -1;
@@ -258,10 +259,24 @@ void TclFeature::fill(bool to_input) {
         u.clock_shown = static_cast<i64>(s);
         u.prompt = "running " + std::to_string(s / 60) + ":" + (s % 60 < 10 ? "0" : "") + std::to_string(s % 60) + "  ";
     }
-    add(u.prompt, 3);
-    add(u.input, 0);
+    auto from = [&](size_t first) {
+        for (size_t i = first; i < u.lines.size(); ++i) {
+            add(u.lines[i].text, u.lines[i].style);
+            add("\n", 0);
+        }
+        add(u.prompt, 3);
+        add(u.input, 0);
+    };
     d->style_bits[2] = kInkDiagnostic << kCellInkShift;
-    panels_.view_fill(d->id, std::move(text), std::move(off), std::move(style), to_input || on_line ? static_cast<i64>(u.lines.size()) : -1, u.prompt.size() + u.at);
+    const i64 line = to_input || on_line ? static_cast<i64>(u.lines.size()) : -1;
+    const size_t had = std::exchange(u.filled, u.lines.size());
+    if (had && had <= u.lines.size()) {
+        from(had);
+        if (panels_.view_tail(d->id, had, text, off, style, line, u.prompt.size() + u.at)) return;
+        text.clear(), off.clear(), style.clear();
+    }
+    from(0);
+    panels_.view_fill(d->id, std::move(text), std::move(off), std::move(style), line, u.prompt.size() + u.at);
 }
 
 // The line typed on, again, alone.

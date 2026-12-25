@@ -1,4 +1,5 @@
 #include "mltbx.hpp"
+#include "markdown.hpp"
 #include "shell.hpp"
 
 #include <algorithm>
@@ -57,7 +58,7 @@ std::string rel(const std::string& path, const std::string& root) {
     return !root.empty() && path.starts_with(root + "/") ? path.substr(root.size() + 1) : path;
 }
 
-std::string link(const std::string& path, const std::string& root) { return "[" + rel(path, root) + "](" + path + ")"; }
+std::string link(const std::string& path, const std::string& root) { return md_link(rel(path, root), path); }
 
 std::string size_text(u64 b) {
     char s[32];
@@ -164,7 +165,14 @@ namespace {
 
 bool product_name(std::string_view s) {
     if (s.empty() || s.size() > 80 || s.find_first_of("'\"/\\()") != std::string_view::npos) return false;
-    return s.ends_with("Toolbox") || s.ends_with("Coder") || s.ends_with("Blockset") || s.starts_with("Simulink") || s.ends_with("Toolkit") || s.ends_with("Library");
+    for (const std::string_view end : {"Toolbox", "Coder", "Blockset", "Toolkit", "Library", "Report Generator", "Qualification Kit", "Certification Kit"})
+        if (s.ends_with(end)) return true;
+    for (const std::string_view family : {"Simulink", "Simscape", "Stateflow", "Polyspace"})
+        if (s == family || (s.starts_with(family) && s[family.size()] == ' ')) return true;
+    // (The others, by name: not every program that "requires" something is MATLAB.)
+    static constexpr std::string_view kOthers[] = {"MATLAB Compiler", "MATLAB Compiler SDK", "MATLAB Parallel Server", "MATLAB Production Server", "MATLAB Web App Server", "MATLAB Online Server",
+                                                   "MATLAB Test", "Fixed-Point Designer", "System Composer", "HDL Verifier", "ASIC Testbench", "RoadRunner", "RoadRunner Asset Library", "RoadRunner Scenario", "Spreadsheet Link"};
+    return std::ranges::find(kOthers, s) != std::end(kOthers);
 }
 
 std::string_view trimmed(std::string_view s) {

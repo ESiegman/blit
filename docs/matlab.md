@@ -112,8 +112,8 @@ With the project folder on another machine (over
 SSH), the MATLAB kept running for blit's own features (the command window,
 a script's %% sections, the workspace, the path, shadowing, Publish,
 stopping on errors) is that machine's: blit looks for it there as it does
-here (its login shell's `PATH`, else the newest in `/usr/local/MATLAB`,
-`/opt/MATLAB` and `~/MATLAB`; the release pinned, if one is), and starts
+here (the `PATH`'s, else the newest in the folders of [Which
+MATLAB](#which-matlab); the release or folder pinned, if one is), and starts
 it through blit's agent there, as a notebook's kernel is, in a session
 folder in blit's cache there. Its figures are copied to the Plots tab here
 as they are drawn (their pan and zoom, which MATLAB draws again, only for
@@ -164,7 +164,8 @@ and Simulink. blit names what is missing when one is asked for.
 
 ## Which MATLAB
 
-blit finds the MATLABs installed: the `PATH`'s, and
+blit finds the MATLABs installed: the `PATH`'s (a script there that runs a
+MATLAB by its whole path counts as that MATLAB), and
 each release under `/Applications` and `~/Applications` (on a Mac),
 `/usr/local/MATLAB`, `/opt/MATLAB`, `~/MATLAB` and `~/.local/MATLAB`, the
 newest first. "Choose the project's MATLAB…" (`\ m r`) lists them and
@@ -528,7 +529,8 @@ the function's inputs as `codegen -args` takes them (a comment of the file's,
 `% codegen -args {zeros(1,64,'single')}`, is offered first), then what to
 make: C for a firmware (Embedded Coder's, where it is licensed), MATLAB
 Coder's plain C library, or a MEX to test it in MATLAB. The kept MATLAB runs
-`codegen` into `codegen/lib/<function>` (or `codegen/mex/`) beside the file,
+`codegen` into `codegen/lib/<function>` (`codegen/ert/` for a firmware's,
+`codegen/mex/` for a MEX) beside the file,
 and `codegen/` goes into the repository's `.gitignore`. A page opens with
 MATLAB Coder's messages, each linked to its line, and the files it wrote.
 Its message's **Copy into a firmware** asks for the firmware project and
