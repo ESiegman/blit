@@ -6,6 +6,7 @@
 #include <string>
 
 #include "notemd.hpp"
+#include "slowdown.hpp"
 
 using namespace blit;
 
@@ -308,7 +309,7 @@ static void test_slow() {
         sum += a.links.size() + b.links.size() + c.tags.size();
     }
     const u64 ms = (now_ns() - t0) / 1'000'000;
-    if (ms > 10'000) check("big notes made to be slow", std::to_string(ms) + " ms", "under 10 s");
+    if (ms > 10'000 * kSlowdown) check("big notes made to be slow", std::to_string(ms) + " ms", "under " + std::to_string(10 * kSlowdown) + " s");
     (void)sum;
 }
 

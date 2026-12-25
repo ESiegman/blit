@@ -9,7 +9,10 @@
 # sampler (a library of its own, put into other programs) are as they are,
 # but for the sampler's stress test, which is built with it (CMakeLists.txt).
 if(BLIT_DEV AND BLIT_SANITIZE)
-  set(blit_sanitize -fsanitize=address,undefined -fno-sanitize-recover=undefined -fno-omit-frame-pointer -D_GLIBCXX_ASSERTIONS -D_GLIBCXX_SANITIZE_VECTOR)
+  # (RTTI in every file, not only in those that use MicroTeX: the check of an
+  # object's kind reads it from the vtable, and the linker keeps one file's
+  # copy of std::shared_ptr's for all of them.)
+  set(blit_sanitize -fsanitize=address,undefined -fno-sanitize-recover=undefined -frtti -fno-omit-frame-pointer -D_GLIBCXX_ASSERTIONS -D_GLIBCXX_SANITIZE_VECTOR)
   if(NOT BLIT_OPTIMIZE_DEBUG)
     # (-O1, as the sanitizers' makers advise: unoptimized, the checked
     # program is slow enough that the tests that go by time fail.)

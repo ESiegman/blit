@@ -47,6 +47,7 @@
 #include "editor.hpp"
 #include "finder.hpp"
 #include "findmore.hpp"
+#include "slowdown.hpp"
 #include "vfs.hpp"
 #include "folds.hpp"
 #include "fsio.hpp"
@@ -587,7 +588,7 @@ void notebook_test() {
     many.add(R"({"output_type": "stream", "name": "stdout", "text": "100%\r"})");
     const std::string cut = many.list(64 << 10);
     const double took = std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();
-    check(took < 1.0 && cut.size() < (80 << 10) && cut.find("\"blit_lines\": 20000") != std::string::npos && cut.ends_with("100%\\r\", \"blit_lines\": 20000}]") &&
+    check(took < 1.0 * kSlowdown && cut.size() < (80 << 10) && cut.find("\"blit_lines\": 20000") != std::string::npos && cut.ends_with("100%\\r\", \"blit_lines\": 20000}]") &&
               many.list().size() > 20000 * 1000,
           "notebook: 20 MB printed, joined in time that grows as it does; cut for the view, its lines said; whole when asked");
     std::vector<NotebookCell> running(1);
@@ -765,12 +766,12 @@ void notebook_bounds_test() {
     std::string spans = "<table><tbody>";
     for (int r = 0; r < 3000; ++r) spans += "<tr><td colspan=1000 rowspan=100000>x</td></tr>";
     auto [table, took] = one("{\"text/html\": " + quoted(spans + "</tbody></table>") + "}");
-    check(took < 0.5 && table.find("2943 more rows") != std::string::npos,
+    check(took < 0.5 * kSlowdown && table.find("2943 more rows") != std::string::npos,
           "notebook bounds: a table's spans and rows read as far as they are shown (and the rows after them counted)");
     std::string comments;
     for (int k = 0; k < 40000; ++k) comments += "<!-- -->";
     std::tie(table, took) = one("{\"text/html\": " + quoted(comments + "<table><tr><th>a</th></tr><tr><td>1</td></tr></table>") + "}");
-    check(took < 0.5 && table.find("\xE2\x94\x82 1 \xE2\x94\x82") != std::string::npos, "notebook bounds: comments by the thousand, read once");
+    check(took < 0.5 * kSlowdown && table.find("\xE2\x94\x82 1 \xE2\x94\x82") != std::string::npos, "notebook bounds: comments by the thousand, read once");
     // A DataFrame of 13 columns of numbers, at 60 columns: its text/plain
     // when that fits, else the columns that fit and how many more there are.
     std::string wide = "<table><thead><tr><th></th>";
@@ -1082,7 +1083,7 @@ void notebook_match_test(int seeds) {
     const double t0 = cpu_seconds();
     const std::vector<CellMatch> m = notebook_match(changed, many);
     const double took = cpu_seconds() - t0;
-    check(took < 0.3 && m[0].at == 0 && !m[0].same && m[1].at == 1 && m[1].same, "notebook match: 50000 cells, half changed, at once");
+    check(took < 0.3 * kSlowdown && m[0].at == 0 && !m[0].same && m[1].at == 1 && m[1].same, "notebook match: 50000 cells, half changed, at once");
 }
 
 // Local history: versions kept newest first, read back as they were; the
@@ -2887,7 +2888,7 @@ void raster_test() {
         RasterImage none(0, 0), wide(1 << 30, 1);
         none.fill(raster_flatten(huge, 1, 0, 0), white);
         check(wide.w() <= 1 << 14 && none.pixels().empty(), "raster: a picture's size is bounded");
-        check(now_ns() - t0 < 5'000'000'000ull, "raster: huge and degenerate shapes take bounded time");
+        check(now_ns() - t0 < 5'000'000'000ull * kSlowdown, "raster: huge and degenerate shapes take bounded time");
     }
     {
         const float nan = std::numeric_limits<float>::quiet_NaN(), inf = std::numeric_limits<float>::infinity();
@@ -3208,7 +3209,7 @@ void diagram_test() {
         std::string big = "graph TD\n";
         for (int k = 0; k < 400; ++k) big += " n" + std::to_string(k) + " --> n" + std::to_string((k * 7 + 3) % 400) + "\n";
         u64 t0 = now_ns();
-        check(diagram_make(big, st, &d, &err) == kDiagramDrawn && now_ns() - t0 < 20'000'000'000ull, "diagram: 400 nodes in a tangle, laid out in time");
+        check(diagram_make(big, st, &d, &err) == kDiagramDrawn && now_ns() - t0 < 20'000'000'000ull * kSlowdown, "diagram: 400 nodes in a tangle, laid out in time");
         check(diagram_make("classDiagram\n A <|-- B\n A <|-- \n", st, &d, &err) == kDiagramError && err.starts_with("line 3"), "diagram: a class diagram's mistake, with its line");
         check(diagram_make("classDiagram\n A <|-- B\n what is this\n", st, &d, &err) == kDiagramError && err.starts_with("line 3"), "diagram: a class diagram's unknown line");
         check(diagram_make("erDiagram\n A ||--o{ B : x\n A ||--o< B : y\n", st, &d, &err) == kDiagramError && err.starts_with("line 3"), "diagram: an ER diagram's mistake, with its line");
@@ -3309,7 +3310,7 @@ void diagram_test() {
         std::string er = "erDiagram\n";
         for (int k = 0; k < 300; ++k) er += " E" + std::to_string(k) + " ||--o{ E" + std::to_string((k * 11 + 5) % 300) + " : r\n";
         t0 = now_ns();
-        check(diagram_make(classes, st, &d, &err) == kDiagramDrawn && diagram_make(er, st, &d, &err) == kDiagramDrawn && now_ns() - t0 < 20'000'000'000ull,
+        check(diagram_make(classes, st, &d, &err) == kDiagramDrawn && diagram_make(er, st, &d, &err) == kDiagramDrawn && now_ns() - t0 < 20'000'000'000ull * kSlowdown,
               "diagram: 300 classes and 300 entities in tangles, laid out in time");
         // An edge across many ranks keeps a point at each: a chain of 1,400
         // with 1,500 edges across all of it made millions of them (seconds,
@@ -3318,7 +3319,7 @@ void diagram_test() {
         for (int k = 0; k < 1399; ++k) longs += " a" + std::to_string(k) + " --> a" + std::to_string(k + 1) + "\n";
         for (int k = 0; k < 1500; ++k) longs += " a0 --> a" + std::to_string(1399 - k % 50) + "\n";
         const u64 t1 = now_ns();
-        check(diagram_make(longs, st, &d, &err) == kDiagramError && err == "too large to draw" && now_ns() - t1 < 5'000'000'000ull,
+        check(diagram_make(longs, st, &d, &err) == kDiagramError && err == "too large to draw" && now_ns() - t1 < 5'000'000'000ull * kSlowdown,
               "diagram: a long chain with long edges across it, too large to draw (" + err + ")");
         // Asked to stop (blit quitting while the preview's thread lays one
         // out): it gives up.
@@ -3338,7 +3339,7 @@ void diagram_test() {
         for (int k = 0; k < 899; ++k) tall += " C" + std::to_string(k) + " <|-- C" + std::to_string(k + 1) + "\n";
         for (int k = 0; k < 1000; ++k) tall += " C0 <|-- C" + std::to_string(899 - k % 50) + "\n";
         const u64 t2 = now_ns();
-        check(diagram_make(tall, st, &d, &err) == kDiagramError && err == "too large to draw" && now_ns() - t2 < 5'000'000'000ull,
+        check(diagram_make(tall, st, &d, &err) == kDiagramError && err == "too large to draw" && now_ns() - t2 < 5'000'000'000ull * kSlowdown,
               "diagram: a long chain of classes with long relations across it, too large to draw (" + err + ")");
     }
 }
@@ -3589,7 +3590,7 @@ void sequence_test() {
         const float scale = std::min(1.0f, 4096 / std::max(d.w, d.h));
         RasterImage img(static_cast<int>(d.w * scale) + 1, static_cast<int>(d.h * scale) + 1);
         diagram_paint(d, scale, font, &img);
-        check(made && now_ns() - t0 < 20'000'000'000ull, which == 0 ? "sequence: frames 2,000 deep, in time" : "pie: 5,000 slices, in time");
+        check(made && now_ns() - t0 < 20'000'000'000ull * kSlowdown, which == 0 ? "sequence: frames 2,000 deep, in time" : "pie: 5,000 slices, in time");
     }
 }
 
@@ -3889,7 +3890,7 @@ void plans_test() {
         for (const std::string& s : {big, tree, row}) {
             check(diagram_make(s, st, &d, &err) == kDiagramDrawn && std::isfinite(d.w) && std::isfinite(d.h) && d.w > 0 && d.h > 0, "plans: huge, drawn: " + s.substr(0, 20) + " " + err);
         }
-        check(now_ns() - t0 < 20'000'000'000ull, "plans: huge ones laid out in time");
+        check(now_ns() - t0 < 20'000'000'000ull * kSlowdown, "plans: huge ones laid out in time");
     }
 }
 
@@ -9542,7 +9543,7 @@ void vim_scale_test() {
         const double s = seconds([&] { vim.keys(ed, ":%norm A;<CR>"); });
         const std::string got = ed.buf.text(0, ed.buf.size());
         if (std::count(got.begin(), got.end(), ';') != 80000 || !got.starts_with("drop line;\nkeep line;\n")) fail((":%norm over 80,000 lines: every line: " + got.substr(0, 40)).c_str(), static_cast<u64>(std::count(got.begin(), got.end(), ';')), 0);
-        if (s > 6.0) fail(":%norm over 80,000 lines: in a few seconds at most", static_cast<u64>(s * 1000), 0);
+        if (s > 6.0 * kSlowdown) fail(":%norm over 80,000 lines: in a few seconds at most", static_cast<u64>(s * 1000), 0);
         ed.undo();
         if (ed.buf.text(0, ed.buf.size()) != text) fail(":%norm over 80,000 lines: one undo", 0, 0);
     }
@@ -9554,7 +9555,7 @@ void vim_scale_test() {
         ed.watch = &vim;
         const double s = seconds([&] { vim.keys(ed, ":g/drop/d<CR>"); });
         if (ed.buf.line_count() != 53334 || ed.buf.text(0, ed.buf.size()).find("drop") != std::string::npos) fail(":g/drop/d over 80,000 lines: every one", ed.buf.line_count(), 0);
-        if (s > 6.0) fail(":g/drop/d over 80,000 lines: in a few seconds at most", static_cast<u64>(s * 1000), 0);
+        if (s > 6.0 * kSlowdown) fail(":g/drop/d over 80,000 lines: in a few seconds at most", static_cast<u64>(s * 1000), 0);
     }
     {
         std::string words;
@@ -9573,7 +9574,7 @@ void vim_scale_test() {
         std::string want;
         for (int i = 0; i < 20000; ++i) want += "a x\n";
         if (ed.buf.text(0, ed.buf.size()) != want || ed.carets().size() != 19999) fail("typing at 20,000 carets: at each", ed.carets().size(), 0);
-        if (s > 3.0) fail("typing at 20,000 carets: at once", static_cast<u64>(s * 1000), 0);
+        if (s > 3.0 * kSlowdown) fail("typing at 20,000 carets: at once", static_cast<u64>(s * 1000), 0);
     }
     {
         Editor ed;
@@ -9583,7 +9584,7 @@ void vim_scale_test() {
         ed.watch = &vim;
         const double s = seconds([&] { vim.keys(ed, "/\\v(.*)\\1x<CR>"); });
         if (vim.status().find("E363") == std::string::npos) fail("a back-reference on a 40,000 character line: stopped, and said so", 0, 0);
-        if (s > 3.0) fail("a back-reference on a 40,000 character line: stopped in time", static_cast<u64>(s * 1000), 0);
+        if (s > 3.0 * kSlowdown) fail("a back-reference on a 40,000 character line: stopped in time", static_cast<u64>(s * 1000), 0);
     }
 }
 

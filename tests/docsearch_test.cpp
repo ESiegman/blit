@@ -9,6 +9,7 @@
 #include <vector>
 
 #include "docsearch.hpp"
+#include "slowdown.hpp"
 
 using namespace blit;
 
@@ -167,8 +168,8 @@ static void quick() {
         worst_names = std::max(worst_names, names_ms), worst_docs = std::max(worst_docs, docs_ms);
     }
     std::printf("300,000 names: %.1f ms; 400 documents: %.1f ms\n", worst_names, worst_docs);
-    check("300,000 names in time", worst_names < 1000);  // (a debug build's, on a machine busy with other tests; the figure above is what it takes)
-    check("400 documents in time", worst_docs < 1000);
+    check("300,000 names in time", worst_names < 1000 * kSlowdown);  // (a debug build's, on a machine busy with other tests; the figure above is what it takes)
+    check("400 documents in time", worst_docs < 1000 * kSlowdown);
 }
 
 int main() {

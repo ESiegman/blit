@@ -185,11 +185,21 @@ void walk_files(const std::string& dir, Visit&& visit, int depth = 0) {
 }
 
 #if BLIT_FONTCONFIG
+// fontconfig started, once, before its first use on any thread. Left to
+// start by itself it reads its setup on each thread that asks at the same
+// time and keeps one: the first font and the thread that lists the
+// characters (installed_chars) ask together. The later one waits instead.
+void fc_ready() {
+    static std::once_flag once;
+    std::call_once(once, [] { FcInit(); });
+}
+
 // fontconfig's best fit for a family ("monospace", "Victor Mono") and
 // style: its file, the face in it, and the names its family goes by.
 // fontconfig always has an answer, the system's default font if nothing
 // better, so the caller looks at the names.
 bool fc_match(const std::string& family, const std::string& style, std::string* path, int* index, std::vector<std::string>* families) {
+    fc_ready();
     FcPattern* want = FcPatternCreate();
     if (!want) return false;
     FcPatternAddString(want, FC_FAMILY, reinterpret_cast<const FcChar8*>(family.c_str()));
@@ -456,6 +466,7 @@ bool set_bold_weight(FT_Library lib, FT_Face f) {
 // more with thousands, in the middle of a frame.
 const FcCharSet* installed_chars() {
     static FcCharSet* const all = [] {
+        fc_ready();
         FcCharSet* u = FcCharSetCreate();
         FcPattern* any = FcPatternCreate();
         FcObjectSet* os = FcObjectSetBuild(FC_CHARSET, FC_COLOR, nullptr);
@@ -478,6 +489,7 @@ const FcCharSet* installed_chars() {
 // Every installed font's file (fontconfig's list, from its cache: no folder walked).
 std::vector<std::string> installed_files() {
     std::vector<std::string> out;
+    fc_ready();
     FcPattern* any = FcPatternCreate();
     FcObjectSet* os = FcObjectSetBuild(FC_FILE, nullptr);
     if (FcFontSet* fs = any && os ? FcFontList(nullptr, any, os) : nullptr) {
@@ -1286,6 +1298,7 @@ bool Font::colour_pixels(u32 cp, int w, int h, std::vector<u8>* out) {
 #if BLIT_FONTCONFIG
     if (!colour_tried_) {
         colour_tried_ = true;
+        fc_ready();
         if (FcPattern* want = FcNameParse(reinterpret_cast<const FcChar8*>("emoji:color=true"))) {
             FcConfigSubstitute(nullptr, want, FcMatchPattern);
             FcDefaultSubstitute(want);
@@ -1809,6 +1822,7 @@ std::vector<FontFile> font_fallbacks_for(u32 cp) {
     std::vector<FontFile> out;
 #if BLIT_FONTCONFIG
     if (const FcCharSet* all = installed_chars(); all && !FcCharSetHasChar(all, cp)) return out;  // (no font has it: a box, without asking)
+    fc_ready();
     FcPattern* want = FcPatternCreate();
     FcCharSet* chars = FcCharSetCreate();
     if (!want || !chars) {

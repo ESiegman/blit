@@ -7,8 +7,9 @@ name: nightly
 #   UndefinedBehaviorSanitizer (BLIT_SANITIZE), in four parts. Compiled at
 #   -O1 with its asserts (not Release's -O3 -DNDEBUG), as the sanitizers'
 #   makers advise and so that the asserts are checked somewhere.
-# - threads: the tests that are programs of their own against a
-#   ThreadSanitizer build (BLIT_TSAN): races, locks taken in two orders.
+# - threads: the tests that are programs of their own, and those that run
+#   blit from the command line, against a ThreadSanitizer build (BLIT_TSAN):
+#   races, locks taken in two orders.
 #   (Address randomization narrowed to what TSan's memory layout allows:
 #   the runner's kernel randomizes more than it can map around.)
 # - fuzz: each libFuzzer target (fuzz/) for a few minutes, from the corpus
@@ -67,9 +68,12 @@ jobs:
           path: .ccache
           key: ccache-linux-asan-${{ github.sha }}
           restore-keys: ccache-linux-asan-
+      # (The build ends by running blit, to install the grammars: what a
+      # sanitizer says of that has its stack too.)
       - name: Build (ASan, UBSan)
         run: >
-          docker run --rm -u "$(id -u):$(id -g)" -v "$PWD:/src" -w /src -e BLIT_CI_BUILD=build-debug blit-ci
+          docker run --rm -u "$(id -u):$(id -g)" -v "$PWD:/src" -w /src -e BLIT_CI_BUILD=build-debug
+          -e ASAN_OPTIONS=detect_leaks=0 -e UBSAN_OPTIONS=print_stacktrace=1 blit-ci
           .github/ci/linux.sh build -DBLIT_SANITIZE=ON -DBLIT_STATIC_RUNTIME=OFF -DBLIT_OPTIMIZE_DEBUG=OFF
       - name: Pack
         run: tar -cf build.tar --exclude '*.o' build-debug .ci-home
@@ -145,9 +149,8 @@ jobs:
           path: .ccache
           key: ccache-linux-tsan-${{ github.sha }}
           restore-keys: ccache-linux-tsan-
-      # (Only what the tests that are programs of their own need, the
-      # blit_unit_tests target: not the editor, whose driven suites a TSan
-      # build is too slow for.)
+      # (What every test but the driven suites runs, the blit_unit_tests
+      # target: a TSan build is too slow for the driven ones.)
       - name: Build (TSan)
         run: >
           docker run --rm -u "$(id -u):$(id -g)" -v "$PWD:/src" -w /src blit-ci sh -c '
@@ -169,7 +172,7 @@ jobs:
         run: >
           docker run --rm -u "$(id -u):$(id -g)" -v "$PWD:/src" -w /src -e HOME=/src/.ci-home
           --security-opt seccomp=unconfined
-          -e GITHUB_STEP_SUMMARY=/src/summary.md -e TSAN_OPTIONS=halt_on_error=1:second_deadlock_stack=1
+          -e GITHUB_STEP_SUMMARY=/src/summary.md -e BLIT_SANITIZED=tsan -e TSAN_OPTIONS=halt_on_error=1:second_deadlock_stack=1
           blit-ci sh -c 'mkdir -p "$HOME" && setarch "$(uname -m)" -R true && echo "setarch -R works here" &&
           setarch "$(uname -m)" -R python3 .github/ci/ctest.py build-tsan "." "tsan" -j "$(nproc)" --timeout 1800 -LE drive'
       - name: Every test ran under TSan

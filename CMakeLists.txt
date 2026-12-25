@@ -2280,14 +2280,15 @@ if(BLIT_PCH)
 endif()
 
 # Every program a test that is not driven runs (ctest -LE drive: the unit
-# tests and blit_fuzz, with the fake servers they start), built by
-# `cmake --build BUILD --target blit_unit_tests` without the editor (the
-# nightly's ThreadSanitizer job).
+# tests and blit_fuzz, with the fake servers they start, and the editor,
+# which a few run from the command line), built by
+# `cmake --build BUILD --target blit_unit_tests` (the nightly's
+# ThreadSanitizer job).
 if(BLIT_DEV)
   get_property(blit_targets DIRECTORY PROPERTY BUILDSYSTEM_TARGETS)
   list(FILTER blit_targets INCLUDE REGEX "^blit_(.*_test|fuzz|fake.*|exr_fixture)$")
   add_custom_target(blit_unit_tests)
-  add_dependencies(blit_unit_tests ${blit_targets})
+  add_dependencies(blit_unit_tests ${blit_targets} blit)
 endif()
 
 # The editor's files that a test program, blit_fuzz or blit_bench also

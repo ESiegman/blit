@@ -14,6 +14,7 @@
 #include "findmore.hpp"
 #include "fsio.hpp"
 #include "remote.hpp"
+#include "slowdown.hpp"
 #include "treehost.hpp"
 
 using namespace blit;
@@ -199,7 +200,7 @@ void many() {
         for (const RemoteEntry& d : all) r->list("/many/" + d.name, &in), n += in.size();
     const double ms = std::chrono::duration<double, std::milli>(Clock::now() - t).count();
     check("every file listed", std::to_string(n), "50000");
-    check("in under a second", ms < 1000, std::to_string(ms) + " ms");
+    check("in under a second", ms < 1000 * kSlowdown, std::to_string(ms) + " ms");
     std::printf("50,000 files in 500 folders: %.0f ms\n", ms);
 }
 

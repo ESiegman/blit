@@ -18,6 +18,7 @@
 
 #include "notesall.hpp"
 #include "scratch.hpp"
+#include "slowdown.hpp"
 
 using namespace blit;
 
@@ -342,7 +343,7 @@ void test_many() {
     const double ms = static_cast<double>(now_ns() - t0) * 1e-6;
     std::printf("%d notes checked in %.0f ms: %zu problems\n", kNotes, ms, h.problems.size());
     check("all kinds found", said(h, NoteProblem::kPicture) != "none" && said(h, NoteProblem::kEmpty) != "none" && said(h, NoteProblem::kTag) != "none" && said(h, NoteProblem::kOrphan) != "none" ? "yes" : "no", "yes");
-    if (ms > 5000) check("in time", std::to_string(ms) + " ms", "under 5000 ms");
+    if (ms > 5000 * kSlowdown) check("in time", std::to_string(ms) + " ms", "under " + std::to_string(5000 * kSlowdown) + " ms");
 }
 
 }  // namespace
