@@ -145,8 +145,7 @@ std::shared_ptr<ExportFeature::Work> ExportFeature::work_of(const Doc& d) {
     w->font = cfg.markdown_pdf_font, w->paper = cfg.markdown_paper;
     w->code_font = frame_.font().path(), w->code_index = frame_.font().index();
     w->web = cfg.markdown_web_pictures, w->colour = cfg.syntax;
-    w->syntax.parser_dirs = cfg.parser_dirs, w->syntax.query_dirs = cfg.query_dirs;
-    w->syntax.parsers = grammar_parsers(grammar_list(cfg.grammars));
+    w->syntax = syntax_options(cfg);
     w->grammars = cfg.grammars;
     return w;
 }

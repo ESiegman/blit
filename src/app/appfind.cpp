@@ -717,9 +717,7 @@ void App::Find::preview_read(App& a, FindPreview::Ask ask) {
     ask.serial = ++f.pv_serial;
     ask.rows = std::max<u32>(f.pv_rows, 1);
     ask.colour = a.cfg_.syntax;
-    ask.syntax.parser_dirs = a.cfg_.parser_dirs;
-    ask.syntax.query_dirs = a.cfg_.query_dirs;
-    ask.syntax.parsers = grammar_parsers(grammar_list(a.cfg_.grammars));
+    ask.syntax = syntax_options(a.cfg_);
     ask.syntax.max_bytes = kPreviewColourMost * 2;
     ask.grammars = a.cfg_.grammars;
     f.preview->ask(std::move(ask));

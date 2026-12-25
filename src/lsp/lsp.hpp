@@ -68,8 +68,9 @@ inline int lsp_match_class(int score) { return score < 0 ? -1 : score / 100000; 
 // server counts it), and what it says.
 struct DiagRelated {
     std::string path;
-    u32 line = 0, col = 0;
+    u32 line = 0, col = 0;  // from 0; col as the server counts (utf16)
     std::string message;
+    bool utf16 = false;
 };
 
 struct Diagnostic {
@@ -113,7 +114,7 @@ struct CompletionItem {
     };
     std::vector<Extra> extra;  // edits elsewhere, such as an import to add
     // The item as the server sent it, to ask it for the rest
-    // (completionItem/resolve) when it says little; empty once asked.
+    // (completionItem/resolve) when it says little; empty once it has said.
     std::string resolve;
     u64 own = 0;  // a script's snippet (blit.snippet), by its number: its functions fill it in
     // A postfix template (postfix.hpp), and the other names a server has for
@@ -189,6 +190,7 @@ struct LspSymbol {
     u8 kind = 0;                          // LSP's SymbolKind (12 a function, 5 a class, 23 a struct, ...)
     u32 depth = 0;                        // how deep in a document's outline (0: at the top)
     u32 line = 0, character = 0;          // where its name starts, as the server counts
+    bool utf16 = false;                   // (character: UTF-16 units; the project's symbols may come from several servers)
     u64 offset = ~0ull;                   // and, for the outline of the document in front, as a byte offset
     u32 first_line = 0, last_line = 0;    // the lines of all of it, in an outline (last_line 0: not said, or line 0 alone)
 };
@@ -267,12 +269,13 @@ struct ProblemFile {
     std::string path;
     u64 key = 0;  // the document's, if it is open (0: a file with no tab)
     struct Item {
-        u32 line = 0, col = 0;  // from 0; col in bytes, where it could be worked out
+        u32 line = 0, col = 0;  // from 0; col in bytes, or as the server counts (utf16)
         u8 severity = 1;
         u64 off = ~0ull;        // in the open document (~0: not open)
         std::string message;
         std::vector<DiagRelated> related;
         std::string source;     // who said it: the diagnostic's own source ("clang-tidy"), else its server's name
+        bool utf16 = false;     // (col: UTF-16 units, a file that is not open)
     };
     std::vector<Item> items;
 };

@@ -111,9 +111,10 @@ std::string variant_wrap(std::string_view lines, std::string_view comment, const
     const std::string indent = least == ls.end() || blank(*least) ? std::string() : std::string(lead(*least));
     const size_t col = indent.size();
     const std::string c(comment);
-    std::string out = indent + c + " @variant " + a + "\n";
+    const char* nl = !ls.empty() && ls.front().ends_with('\r') ? "\r\n" : "\n";
+    std::string out = indent + c + " @variant " + a + nl;
     for (const std::string_view l : ls) out += std::string(l) + "\n";
-    out += indent + c + " @variant " + b + "\n";
+    out += indent + c + " @variant " + b + nl;
     for (const std::string_view l : ls) {
         std::string x(l);
         if (x.find_first_not_of(" \t\r") != std::string::npos) {
@@ -121,16 +122,8 @@ std::string variant_wrap(std::string_view lines, std::string_view comment, const
         }
         out += x + "\n";
     }
-    out += indent + c + " @end\n";
+    out += indent + c + " @end" + nl;
     return out;
-}
-
-std::string variant_comment(std::string_view path) {
-    const size_t dot = path.rfind('.');
-    const std::string_view ext = dot == std::string_view::npos ? std::string_view() : path.substr(dot + 1);
-    if (ext == "m") return "%";
-    if (ext == "py" || ext == "pyw" || ext == "r" || ext == "R" || ext == "sh" || ext == "jl" || ext == "ipynb") return "#";
-    return {};
 }
 
 }  // namespace blit

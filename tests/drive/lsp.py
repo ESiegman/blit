@@ -136,11 +136,13 @@ def run(t, script, file=None, init="init", env=None):
     """The last line the script prints, and apart the last of the lines that
     say what was done ("blit: ..."). (Each run waits for the folder's task
     look blit makes as it starts, as a person would see it done: the Run
-    button names the Makefile's first task.)"""
+    button names the Makefile's first task. What it says of the project's
+    missing compile_commands.json is a message of its own beside the others,
+    said once a worker has looked for one: at any time, so left out.)"""
     P = fresh(t)
     out = t.once("workdir:%s;buildsettle;frame;lspsettle;%s" % (P, script), file or P + "/a.cpp", size="1400x800", env=dict(env or {}, BLIT_INIT=t.path(init + ".lua")))
     got = [l for l in out if not l.startswith("blit: ")]
-    said = [l for l in out if l.startswith("blit: ")]
+    said = [l for l in out if l.startswith("blit: ") and "clangd guesses its flags" not in l]
     return (got[-1] if got else ""), (said[-1] if said else "")
 
 
@@ -461,6 +463,27 @@ def test_problems_for_the_whole_project(t):
     t.check("Enter on it: there", got(t, "diagwait;key:cmd+shift+m;key:Down;key:Right;key:Down;key:Return;frame;statusdump", r), "r.cpp | × 1 ▲ 0 Ln 1, Col 6 Spaces: 4 LF C++ · fakec")
     g = got(t, "diagwait;key:Down;key:Home;%s;key:cmd+I;lspwait;frame;hoverdump:text" % right(14), r)
     t.check("and in the hover, under its message (as clangd puts it in the message to a client that does not take them)", g.split(" /  / int NOVIABLE")[0], "error: No matching function for call to 'g' / r.cpp:1:6: Candidate function not viable: requires 0 arguments, but 1 was provided / clang ovl_no_viable_function_in_call")
+
+
+def test_places_in_files_not_open(t):
+    # Where another file's server says a thing is, counted as that server
+    # counts (here in UTF-16; the server of the file in front in UTF-8): a
+    # symbol, a problem and the place a problem names, past letters of more
+    # than a byte, in a file that is not open.
+    setup(t)
+    fake = os.path.join(os.path.dirname(t.binary), "blit_fakelsp")
+    t.write("mixed.lua", one("fakec", fake, "--workspace") + 'blit.opt.lsp.servers.fakepy = { command = { "%s", "--name", "py", "--utf8" }, languages = { "python" }, roots = { ".root" } }\n' % fake)
+
+    def there(script):
+        P = fresh(t)
+        t.write("proj/u.cpp", "/* éé */ void DECL();\n/* éé */ NOVIABLE(1); // WARN\n")
+        out = t.once("workdir:%s;buildsettle;open:%s/a.cpp;lspsettle;problemswait:file u.cpp (not open);open:%s/b.py;lspsettle;%s;vimdump" % (P, P, P, script), P + "/b.py", size="1400x800", env={"BLIT_INIT": t.path("mixed.lua")})
+        return [l for l in out if not l.startswith("blit: ")][-1]
+
+    t.check("a symbol: at its name", there("key:cmd+alt+P;frame;text:wide;frame;lspwait;frame;key:Return"), "NORMAL |  | 1:16 | /* éé */ int wide(int n) {")
+    down = "key:cmd+shift+m;%s" % ";".join(["key:Down"] * 20)
+    t.check("the last problem of the project", there(down + ";key:Return;frame"), "NORMAL |  | 2:28 | /* éé */ NOVIABLE(1); // WARN")
+    t.check("the place one names", there(down + ";key:Up;key:Right;key:Down;key:Return;frame"), "NORMAL |  | 1:17 | /* éé */ void DECL();")
 
 
 def test_find_references(t):

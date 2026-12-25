@@ -721,7 +721,6 @@ target_sources(blit PRIVATE
   slx.cpp
   slxflow.cpp
   slxpage.cpp
-  snippet.cpp
   spack.cpp
   spec.cpp
   specalloy.cpp

@@ -1,7 +1,7 @@
 #pragma once
 // Code variants for experiments (Variolite: Kery, Horvath and Myers, CHI
-// 2017): alternative versions of a region kept in place in a Python or
-// MATLAB script, one active and the others commented out:
+// 2017): alternative versions of a region kept in place in a script or a
+// source file, one active and the others commented out:
 //
 //     # @variant fast
 //     y = fast(x)
@@ -9,7 +9,8 @@
 //     # y = slow(x)
 //     # @end
 //
-// ("%" for MATLAB). Switching comments the active one out and the chosen
+// (with what starts a line's comment in its language: "%" for MATLAB, "//"
+// for C++). Switching comments the active one out and the chosen
 // one in; what ran notes the variants that were active.
 #include <string>
 #include <string_view>
@@ -30,7 +31,7 @@ struct VariantBlock {
     std::vector<Variant> variants;
 };
 
-// The blocks in a text whose comments start with `comment` ("#", "%").
+// The blocks in a text whose comments start with `comment` ("#", "%", "//").
 std::vector<VariantBlock> variant_blocks(std::string_view text, std::string_view comment);
 // Each block's active variant's name, in order ("fast", "slow").
 std::vector<std::string> active_variants(std::string_view text, std::string_view comment);
@@ -39,7 +40,5 @@ std::vector<std::string> active_variants(std::string_view text, std::string_view
 bool variant_switch(std::string_view text, std::string_view comment, const VariantBlock& b, const std::string& name, std::string* lines);
 // Lines [from, to) wrapped in a block of two variants, the second a commented copy.
 std::string variant_wrap(std::string_view lines, std::string_view comment, const std::string& a, const std::string& b);
-// The comment a file's language uses: "#" (Python, shell, R), "%" (MATLAB), "" (none).
-std::string variant_comment(std::string_view path);
 
 }  // namespace blit

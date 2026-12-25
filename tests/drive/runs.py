@@ -48,6 +48,28 @@ def test_variants(t):
         t.check("switched: fast out, slow in (its indentation kept)", r.read(), "x = 1\n# @variant fast\n# y = x + 1\n# @variant slow\ny = x + 2\n    z = 1\n# @end\nprint(y)\n")
 
 
+def test_variants_by_language(t):
+    # In any language with line comments, with that language's: C++'s, one
+    # the settings give a comment for; none in one without.
+    setup(t)
+    f = t.write("v/a.cpp", "int f() {\n    return 1;\n}\n")
+    t.once("open:%s;vim:2G;command:Wrap the lines in variants;save" % f, f)
+    with open(f) as r:
+        t.check("C++", r.read(), "int f() {\n    // @variant a\n    return 1;\n    // @variant b\n    // return 1;\n    // @end\n}\n")
+    t.once("open:%s;vim:3G;command:Switch the variant…;key:Down;key:Return;save" % f, f)
+    with open(f) as r:
+        t.check("switched", r.read(), "int f() {\n    // @variant a\n    // return 1;\n    // @variant b\n    return 1;\n    // @end\n}\n")
+    t.init(INIT + 'blit.opt.syntax.grammars.ini = { extensions = { "ini" }, comment = ";" }\n')
+    f = t.write("v/a.ini", "k = 1\n")
+    t.once("open:%s;command:Wrap the lines in variants;save" % f, f)
+    with open(f) as r:
+        t.check("a language of the settings'", r.read(), "; @variant a\nk = 1\n; @variant b\n; k = 1\n; @end\n")
+    f = t.write("v/a.json", "{}\n")
+    out = t.once("open:%s;command:Wrap the lines in variants;save" % f, f)
+    with open(f) as r:
+        t.check("JSON has no comments: said", (r.read(), any("Variants need a language with line comments" in l for l in out)), ("{}\n", True))
+
+
 def test_where_a_file_came_from(t):
     # A task that reads data.csv and writes out.txt: the run that wrote it,
     # the variant it ran with, what it read the same or changed since; run

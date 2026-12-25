@@ -173,6 +173,7 @@ struct ProblemNote {
     const std::string* path = nullptr;
     u32 line = 0, col = 0;
     const std::string* message = nullptr;
+    bool utf16 = false;  // (col: as a server that counts UTF-16 units has it)
 };
 
 // Problem i's notes (the build's first, then the language servers': their
@@ -194,7 +195,7 @@ ProblemNote note_of(const std::vector<BuildProblem>& b, const std::vector<Proble
     const ProblemFile::Item* it = lsp_problem(files, i - b.size(), &file);
     if (!it || k >= it->related.size()) return {};
     const DiagRelated& r = it->related[k];
-    return {&r.path, r.path.empty() ? 0 : r.line + 1, r.col + 1, &r.message};
+    return {&r.path, r.path.empty() ? 0 : r.line + 1, r.col + 1, &r.message, r.utf16};
 }
 
 const std::string* problem_path(const std::vector<BuildProblem>& b, const std::vector<ProblemFile>& files, size_t i) {
@@ -828,6 +829,7 @@ void App::lsp_go_problem(size_t i) {
     const std::string path = file->path;
     const u64 key = file->key;
     const u32 line = it->line, col = it->col;
+    const bool utf16 = it->utf16;
     Pane* where = nullptr;
     size_t at = 0;
     if (key && find_doc(key, &where, &at)) {
@@ -838,7 +840,7 @@ void App::lsp_go_problem(size_t i) {
         }
         show_place(line, col);
     } else {
-        go_to_place(path, line + 1, col + 1);
+        lsp().lsp_go_place(path, line, col, utf16);
     }
 }
 
@@ -2979,8 +2981,7 @@ BLIT_PANEL(Problems, 200) {
                     const ProblemNote it = note_of(bp, files, s.problem, static_cast<size_t>(note));
                     if (it.line) {
                         const std::string path = *it.path;
-                        const u32 line = it.line, col = it.col;
-                        if (go_to_place(path, line, col)) panel_focus(false);
+                        if (it.utf16 ? lsp().lsp_go_place(path, it.line - 1, it.col - 1, true) : go_to_place(path, it.line, it.col)) panel_focus(false);
                     }
                 } else if (s.problem < nb) {
                     if (!valid_usage().row(s.problem)) builds().build_go(s.problem);  // (a Vulkan message with no place: the spec's statement of its VUID)
@@ -3022,7 +3023,8 @@ BLIT_PANEL(Problems, 200) {
                 const ProblemNote it = note_of(bp, files, r.index, r.sub);
                 if (it.line) {
                     const std::string path = *it.path;
-                    go_to_place(path, it.line, it.col);
+                    if (it.utf16) lsp().lsp_go_place(path, it.line - 1, it.col - 1, true);
+                    else go_to_place(path, it.line, it.col);
                 }
             } else if (r.kind == ProblemRow::kFile || r.kind == ProblemRow::kBuild) {  // (a file's row: its first)
                 if (!valid_usage().row(r.index)) builds().build_go(r.index);

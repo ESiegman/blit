@@ -21,6 +21,7 @@
 #include "match.hpp"
 #include "matlab.hpp"
 #include "qos.hpp"
+#include "regex.hpp"
 #include "strutil.hpp"
 
 #if defined(_WIN32)
@@ -113,24 +114,25 @@ bool read_file(const std::string& path, std::string* out) {
     return true;
 }
 
-
 // Where grammars and queries are looked for: folders from the settings, then
 // the one beside init.lua (for grammars put there by hand), then the one
 // blit installs into, then the release's own beside the program (see
-// grammars.hpp).
-std::vector<std::string> search_dirs(const std::vector<std::string>& extra, const char* sub) {
+// grammars.hpp). The installed copy of `lang` is passed over where the
+// release carries a newer one than it.
+std::vector<std::string> search_dirs(const std::vector<std::string>& extra, const char* sub, const std::string& lang, const SyntaxOptions& o) {
     std::vector<std::string> d = extra;
     const std::string cfg = default_init_path();
     const size_t slash = cfg.find_last_of("/\\");
     if (slash != std::string::npos) d.push_back(cfg.substr(0, slash + 1) + sub);
-    d.push_back(grammar_dir() + "/" + sub);
-    if (const std::string carried = bundled_grammar_dir(); !carried.empty()) d.push_back(carried + "/" + sub);
+    const std::string carried = bundled_grammar_dir();
+    if (carried.empty() || !grammar_superseded(o.grammars, lang)) d.push_back(grammar_dir() + "/" + sub);
+    if (!carried.empty()) d.push_back(carried + "/" + sub);
     return d;
 }
 
-std::vector<std::string> parser_dirs(const SyntaxOptions& o) { return search_dirs(o.parser_dirs, "parsers"); }
+std::vector<std::string> parser_dirs(const std::string& lang, const SyntaxOptions& o) { return search_dirs(o.parser_dirs, "parsers", lang, o); }
 
-std::vector<std::string> query_dirs(const SyntaxOptions& o) { return search_dirs(o.query_dirs, "queries"); }
+std::vector<std::string> query_dirs(const std::string& lang, const SyntaxOptions& o) { return search_dirs(o.query_dirs, "queries", lang, o); }
 
 // The language whose grammar a language uses: its own, or an alias's.
 const std::string& parser_of(const std::string& lang, const SyntaxOptions& o) {
@@ -140,7 +142,7 @@ const std::string& parser_of(const std::string& lang, const SyntaxOptions& o) {
 }
 
 std::string find_parser(const std::string& lang, const SyntaxOptions& o) {
-    for (const std::string& dir : parser_dirs(o))
+    for (const std::string& dir : parser_dirs(lang, o))
         for (const char* ext : {".so", ".dylib", ".dll"}) {
             std::string p = dir + "/" + lang + ext;
             if (file_exists(p)) return p;
@@ -263,13 +265,14 @@ u8 style_of(std::string_view name, const std::vector<std::string>& names) {
 // ---------------------------------------------------------------- compiled queries
 
 struct Pred {
-    enum Kind : u8 { kEq, kAnyOf, kLua, kRegex, kContains, kAncestor, kParent } kind;
+    enum Kind : u8 { kEq, kAnyOf, kLua, kRegex, kVim, kContains, kAncestor, kParent } kind;
     bool negate = false;
     bool any = false;            // one matching node is enough (default: all must match)
     bool other_capture = false;  // kEq against another capture's text
     u32 capture = 0, capture2 = 0;
     std::vector<std::string> args;
     std::vector<Regex> regex;
+    std::shared_ptr<const VimRegex> vim;  // (kVim's)
 };
 
 struct Pattern {
@@ -341,7 +344,8 @@ void compile_predicates(QuerySet& qs) {
                     if (name == "eq?") p.kind = Pred::kEq;
                     else if (name == "any-of?") p.kind = Pred::kAnyOf;
                     else if (name == "lua-match?") p.kind = Pred::kLua;
-                    else if (name == "match?" || name == "vim-match?") p.kind = Pred::kRegex;
+                    else if (name == "match?") p.kind = Pred::kRegex;
+                    else if (name == "vim-match?") p.kind = Pred::kVim;
                     else if (name == "contains?") p.kind = Pred::kContains;
                     else if (name == "has-ancestor?") p.kind = Pred::kAncestor;
                     else if (name == "has-parent?") p.kind = Pred::kParent;
@@ -363,6 +367,14 @@ void compile_predicates(QuerySet& qs) {
                             p.regex.emplace_back(a);
                             known = known && p.regex.back().ok();
                         }
+                    }
+                    if (known && p.kind == Pred::kVim && !p.args.empty()) {
+                        // ("Very magic" unless the pattern says otherwise, as Neovim reads it: "(a|b)+" there needs no \.)
+                        const std::string& a = p.args[0];
+                        const bool says = a.size() >= 2 && a[0] == '\\' && std::string_view("vmMV").find(a[1]) != std::string_view::npos;
+                        std::string error;
+                        p.vim = VimRegex::compile(says ? a : "\\v" + a, {}, &error);
+                        known = p.vim != nullptr;
                     }
                     if (known && (p.other_capture || !p.args.empty())) pat.preds.push_back(std::move(p));
                     else pat.disabled = true;
@@ -435,7 +447,7 @@ std::shared_ptr<Bundle> get_bundle(const std::string& lang, const SyntaxOptions&
 
     // Every folder's version of the query, best first. Later ones are only
     // tried if an earlier one does not fit the grammar.
-    const std::vector<std::string> dirs = query_dirs(opt);
+    const std::vector<std::string> dirs = query_dirs(lang, opt);
     auto sources = std::make_shared<std::vector<std::string>>();
     std::string first_dir;
     for (size_t d = 0; d < dirs.size(); ++d) {
@@ -791,6 +803,7 @@ bool Syntax::Engine::test(const Pred& p, const TSQueryMatch& m, TSNode node) {
         }
         case Pred::kLua: return lua_match(node_text(node, &text), p.args[0]);
         case Pred::kRegex: return p.regex[0].search(node_text(node, &text));
+        case Pred::kVim: return p.vim->found_in(node_text(node, &text));
         case Pred::kContains: {
             const std::string_view t = node_text(node, &text);
             for (const std::string& a : p.args)
@@ -1006,7 +1019,7 @@ static std::shared_ptr<const Injections> get_injections(const std::string& lang,
     if (auto it = all.find(key); it != all.end()) return it->second;
     std::shared_ptr<Injections> inj;
     std::string src;
-    for (const std::string& d : query_dirs(opt))
+    for (const std::string& d : query_dirs(lang, opt))
         if (read_file(d + "/" + lang + "/injections.scm", &src)) break;
     if (const OwnGrammar* own = src.empty() ? own_grammar(lang) : nullptr) src = own->injections;
     u32 err_off = 0;
@@ -1155,7 +1168,7 @@ void Syntax::Engine::inject(u32 lo, u32 hi) {
             }
             if (target.empty() || ce <= cs) continue;
             if (const size_t sp = target.find_first_of(" \t{"); sp != std::string::npos) target.resize(sp);
-            target = Syntax::language_named(target, {}, *opt);
+            target = Syntax::language_named(target, opt->grammars, *opt);
             if (!target.empty() && target != lang) regions.push_back({std::move(target), cs, ce, node});
         }
         std::ranges::stable_sort(regions, {}, &Region::cs);
@@ -1191,7 +1204,7 @@ void Syntax::Engine::inject(u32 lo, u32 hi) {
                     std::string info(node_text(c, &buf, 64));
                     const size_t sp = info.find_first_of(" \t{");
                     if (sp != std::string::npos) info.resize(sp);
-                    target = Syntax::language_named(info, {}, *opt);
+                    target = Syntax::language_named(info, opt->grammars, *opt);
                 } else if (ct == "code_fence_content") {
                     cs = ts_node_start_byte(c), ce = ts_node_end_byte(c), node = c;
                 }
@@ -1353,7 +1366,7 @@ Syntax::Engine* Syntax::Engine::block_at(u32 lo, u32 hi, u32* base, TSNode* cont
         if (type == "info_string") {
             std::string info(node_text(c, &buf, 64));
             if (const size_t sp = info.find_first_of(" \t{"); sp != std::string::npos) info.resize(sp);
-            target = Syntax::language_named(info, {}, *opt);
+            target = Syntax::language_named(info, opt->grammars, *opt);
         } else if (type == "code_fence_content") {
             *content = c;
         }
@@ -1675,7 +1688,7 @@ void Syntax::Engine::shape(u32 lo, u32 hi, SyntaxStructure* out, bool paint_brac
         ts_tree_cursor_goto_parent(&c);
     };
     auto one = [&](auto&& visit_, auto&& self, TSNode n, u32 depth, u32 parent_row, u32 scope_depth, u8 scope_kind) -> void {
-        const Kind& k = kind_of(n);
+        const Kind k = kind_of(n);  // (a copy: kind_of() of a child may move them)
         const u32 row = ts_node_start_point(n).row;
         if (k.fold) {
             const u32 end_row = last_row(n);
@@ -2086,8 +2099,27 @@ bool Syntax::name_fits(std::string_view name, std::string_view pattern) {
     return p == pattern.size();
 }
 
+SyntaxOptions syntax_options(const Config& cfg) {
+    SyntaxOptions o;
+    o.parser_dirs = cfg.parser_dirs;
+    o.query_dirs = cfg.query_dirs;
+    o.parsers = grammar_parsers(grammar_list(cfg.grammars));
+    o.grammars = cfg.grammars;
+    return o;
+}
+
 bool Syntax::installed(const std::string& lang, const SyntaxOptions& opt) {
     return !lang.empty() && (text_reader(lang) || own_grammar(parser_of(lang, opt)) || !find_parser(parser_of(lang, opt), opt).empty());
+}
+
+// The language whose grammar reads `lang` here: its own (or an alias's);
+// until CUDA's is in, C++'s for it and HIP; until C++'s is, C's (headers
+// still read well as C).
+static std::string readable_as(const std::string& lang, const SyntaxOptions& opt) {
+    std::string use = parser_of(lang, opt);
+    if (use == "cuda" && !Syntax::installed(use, opt)) use = "cpp";
+    if (use == "cpp" && !Syntax::installed(use, opt)) use = "c";
+    return use;
 }
 
 // Other names a code block's language goes by (its files' endings are too).
@@ -2128,21 +2160,19 @@ std::string Syntax::file_ending(std::string_view lang, std::span<const GrammarSo
 
 // A code block's language, by its name, an alias, or a file ending.
 std::string Syntax::language_named(std::string_view name, std::span<const GrammarSource> own, const SyntaxOptions& opt) {
-    std::string n;
-    for (const char c : name) n += static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
-    std::string lang = language_alias(n);
-    if (lang.empty() && !n.empty() && n.find_first_of("/\\.") == std::string::npos) {
-        if (installed(n, opt)) lang = n;
-        else if (lang = language_for("x." + n, "", own); lang.empty()) lang = language_for(n, "", own);
+    std::string lang = language_called(name, own);
+    if (lang.empty() && name.find_first_of("/\\.") == std::string_view::npos && !name.empty()) {  // (a grammar put in by hand, known by its file alone)
+        for (const char c : name) lang += static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
     }
-    if (lang == "cpp" && !installed(lang, opt)) lang = "c";  // (as a file of it would be)
+    if (!installed(lang, opt)) lang = readable_as(lang, opt);  // (as a file of it would be)
     return installed(lang, opt) ? lang : std::string();
 }
 
 bool Syntax::highlight_text(const std::string& lang, std::string_view text, const SyntaxOptions& opt, std::vector<u8>* styles,
                             std::vector<std::string>* names) {
-    if (text.empty() || text.size() > (4u << 20) || !installed(lang, opt)) return false;
-    if (const TextReader* r = text_reader(lang)) {
+    const std::string use = readable_as(lang, opt);
+    if (text.empty() || text.size() > (4u << 20) || !installed(use, opt)) return false;
+    if (const TextReader* r = text_reader(use)) {
         const TextRead got = r->read(text);
         names->assign(1, std::string());
         names->insert(names->end(), r->styles.begin(), r->styles.end());
@@ -2153,7 +2183,7 @@ bool Syntax::highlight_text(const std::string& lang, std::string_view text, cons
     }
     Engine e;
     std::string err;
-    e.bundle = get_bundle(parser_of(lang, opt), opt, &err);
+    e.bundle = get_bundle(use, opt, &err);
     if (!e.bundle) return false;
     e.parser = ts_parser_new();
     if (!ts_parser_set_language(e.parser, e.bundle->language)) return false;
@@ -2190,9 +2220,7 @@ bool Syntax::highlight_text(const std::string& lang, std::string_view text, cons
 
 bool Syntax::attach(const Buffer& buf, const std::string& lang, const SyntaxOptions& opt) {
     detach();
-    std::string use = parser_of(lang, opt);  // (an alias's files: its grammar's language)
-    if (use == "cuda" && !installed(use, opt)) use = "cpp";  // (CUDA's and HIP's files, until CUDA's grammar is in: as C++)
-    if (use == "cpp" && !installed(use, opt)) use = "c";  // headers still read well as C
+    const std::string use = readable_as(lang, opt);
     if (buf.size() > std::min<u64>(opt.max_bytes, 0x7FFFFFFFull) || !installed(use, opt)) return false;
     lang_ = use;
     opt_ = opt;
@@ -2205,6 +2233,22 @@ bool Syntax::attach(const Buffer& buf, const std::string& lang, const SyntaxOpti
     engine_->reader = text_reader(lang_);
     thread_ = DeepThread(kSyntaxStack, [this] { run(); });
     return true;
+}
+
+// (The main thread's; of every document's, so that another Syntax in one's place has another.)
+static u64 next_shape_gen() {
+    static u64 made = 0;
+    return ++made;
+}
+
+// What the last parse said, let go of: the colours, and the definitions,
+// folds and brackets, which would be another language's from here on.
+void Syntax::drop_result() {
+    hl_.clear();
+    shape_ = {};
+    shape_gen_ = next_shape_gen();
+    facts_.reset();
+    facts_version_ = 0;
 }
 
 void Syntax::detach() {
@@ -2226,11 +2270,9 @@ void Syntax::detach() {
     recent_.clear();
     sent_any_ = false;
     asked_first_ = asked_last_ = 0;
-    hl_.clear();
+    drop_result();
     names_.clear();
     ++names_version_;
-    facts_.reset();
-    facts_version_ = 0;
     job_ = Job{};
     result_ = Result{};
     stats_ = SyntaxStats{};
@@ -2328,7 +2370,7 @@ bool Syntax::poll() {
     if (!r.message.empty()) message_ = std::move(r.message);
     if (r.failed) {
         active_ = false;
-        hl_.clear();
+        drop_result();
         return true;
     }
     if (r.has_names) names_ = std::move(r.names), ++names_version_;
@@ -2351,8 +2393,7 @@ bool Syntax::poll() {
                          shape_.scopes.size() != r.shape.scopes.size();
     hl_ = std::move(r.hl);
     shape_ = std::move(r.shape);
-    static u64 made = 0;  // (the main thread's; of every document's, so that another Syntax in this one's place has another)
-    shape_gen_ = ++made;
+    shape_gen_ = next_shape_gen();
     facts_ = std::move(r.facts);
     facts_version_ = r.version;
     return changed;
