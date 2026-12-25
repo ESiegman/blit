@@ -7,7 +7,7 @@
 //   "Choose the project's ROCm…" (the installs under /opt), "Choose the GPU
 //   architectures to build for…" (rocminfo's, and every one blit knows;
 //   CMake's configures given them too, builds.cpp), "Choose the GPUs the
-//   runs see…" (and Enter on a GPU in the Machine tab).
+//   runs see…" (AMD's and NVIDIA's; and Enter on a GPU in the Machine tab).
 // - clangd reading HIP files as the host's compile sees them or as a GPU's
 //   does ("Switch clangd between the host's and the GPU's view of HIP
 //   files"): the database it is given (appcmake.cpp) made so.
@@ -44,6 +44,7 @@
 #include "datafile.hpp"
 #include "fsio.hpp"
 #include "gpukit.hpp"
+#include "gpusample.hpp"
 #include "bankpattern.hpp"
 #include "isa.hpp"
 #include "config.hpp"
@@ -83,6 +84,7 @@ struct GpuKitUi {
         std::vector<ParetoPoint> fpga;  // (each row's FPGA results, where its run said any: fpgapareto.hpp)
         bool kernels = false;            // (a kernel tuning sweep: each run's kernels traced)
         const GpuArch* arch = nullptr;   // (for their occupancy)
+        std::string maker;               // (whose tool is to trace them, where the project says)
     };
     std::shared_ptr<SweepRun> sweep;
     // ISA tabs' text as it was made before, by tab: for "Compare the ISA with its build before".
@@ -276,17 +278,20 @@ std::string AsmFeature::gpu_hip_pass(std::string* arch) {
     return cmake_choice(root, "hip pass");
 }
 
-// "Choose the GPUs the runs see…": the project machine's GPUs (rocminfo's),
-// all of them, or several typed; the runs' ROCR_VISIBLE_DEVICES (and HIP's
-// and CUDA's numbers after it) from then on.
+// "Choose the GPUs the runs see…": the project machine's GPUs (rocminfo's,
+// and nvidia-smi's), all of them, or several typed; the runs'
+// ROCR_VISIBLE_DEVICES (and HIP's and CUDA's numbers after it), or their
+// CUDA_VISIBLE_DEVICES, from then on.
 void AsmFeature::gpu_devices_choose() {
     const std::string root = gpu_choice_root();
     if (root.empty()) return status_.notify("No folder open", 1);
     std::string host, there;
     split_remote(root, &host, &there);
-    input_.find_wait("Asking rocminfo\xE2\x80\xA6");
-    tasks_.host_run(host, gpu_sh("rocminfo 2>/dev/null; true"), "/", [this, root](int, const std::string& out, const std::string&) {
+    input_.find_wait("Asking for the GPUs\xE2\x80\xA6");
+    tasks_.host_run(host, gpu_sh("rocminfo 2>/dev/null\n" + gpu_look_script(true, "/nowhere")), "/", [this, root](int, const std::string& out, const std::string&) {
         const std::vector<RocmAgent> agents = read_rocminfo(out);
+        std::vector<GpuStat> others = read_gpu_look(out).gpus;  // (AMD's are rocminfo's: its numbers are the ones chosen by)
+        std::erase_if(others, [](const GpuStat& g) { return g.maker == "amd"; });
         const std::string now = cmake_choice(root, "gpus");
         std::vector<std::string> items = {std::string("All of them") + (now.empty() ? "  (chosen)" : "")}, values = {""};
         for (size_t i = 0; i < agents.size(); ++i) {
@@ -294,22 +299,35 @@ void AsmFeature::gpu_devices_choose() {
             items.push_back("GPU " + std::to_string(i) + "  \xC2\xB7 " + a.name + (a.marketing.empty() ? std::string() : "  \xC2\xB7 " + a.marketing) + (now == std::to_string(i) ? "  (chosen)" : ""));
             values.push_back(std::to_string(i));
         }
-        items.push_back("Several, typed (0,2)\xE2\x80\xA6"), values.push_back("\x01");
-        status_.choose("The GPUs the runs see", items, [this, root, values, now](int i) {
+        for (const GpuStat& g : others) {
+            const std::string value = gpu_choice_text(g.maker, std::to_string(g.gpu));
+            items.push_back("GPU " + std::to_string(g.gpu) + (g.name.empty() ? std::string() : "  \xC2\xB7 " + g.name) + (now == value ? "  (chosen)" : ""));
+            values.push_back(value);
+        }
+        // (Numbers alone are the one maker's GPUs that are there; with both, NVIDIA's are typed with its name.)
+        const std::string only = agents.empty() && !others.empty() ? others.front().maker : std::string();
+        const std::string like = !agents.empty() && !others.empty() ? "0,2 or " + gpu_choice_text(others.front().maker, "0,2") : std::string("0,2");
+        items.push_back("Several, typed (" + like + ")\xE2\x80\xA6"), values.push_back("\x01");
+        status_.choose("The GPUs the runs see", items, [this, root, values, now, only, like](int i) {
             if (i < 0 || static_cast<size_t>(i) >= values.size()) return;
             if (values[static_cast<size_t>(i)] == "\x01")
-                return status_.ask("GPUs (their numbers: 0,2)", now, [this, root](const std::string& typed) { gpu_devices_set(root, typed); });
+                return status_.ask("GPUs (their numbers: " + like + ")", now, [this, root, only](const std::string& typed) {
+                    gpu_devices_set(root, only.empty() || typed.find(':') != std::string::npos ? typed : gpu_choice_text(only, typed));
+                });
             gpu_devices_set(root, values[static_cast<size_t>(i)]);
         });
     });
 }
 
 void AsmFeature::gpu_devices_set(const std::string& root, std::string ids) {
-    std::erase(ids, ' ');
-    for (const char c : ids)
-        if (!std::isdigit(static_cast<unsigned char>(c)) && c != ',') return status_.notify("\"" + ids + "\": the GPUs' numbers, with commas between", 1);
+    GpuChoice c;
+    std::string why;
+    if (!read_gpu_choice(ids, &c, &why)) return status_.notify(why, 1);
+    ids = gpu_choice_text(c.maker, c.ids);
     gpu_choice_set(root, "gpus", ids);
-    status_.notify(ids.empty() ? std::string("The runs see every GPU") : "The runs see GPU " + ids + " alone (ROCR_VISIBLE_DEVICES=" + ids + "): Run, Debug, Profile, the tests and terminals");
+    const bool cuda = c.maker == "nvidia";
+    status_.notify(ids.empty() ? std::string("The runs see every GPU")
+                               : std::string("The runs see ") + (cuda ? "NVIDIA GPU " : "GPU ") + c.ids + " alone (" + (cuda ? "CUDA" : "ROCR") + "_VISIBLE_DEVICES=" + c.ids + "): Run, Debug, Profile, the tests and terminals");
     perf_.machine_tabs_fill();
 }
 
@@ -760,6 +778,11 @@ void AsmFeature::sweep_start(const Sweep& sw, const std::string& pattern) {
     if (s->kernels) {
         const std::string a = !gpu_project_arch().empty() ? gpu_project_arch() : workspace_.config().gpu_arch;
         s->arch = gpu_arch(a);
+        // (Whose GPU: the one the runs see, else the architecture's.)
+        GpuChoice c;
+        if (std::string why_not; read_gpu_choice(gpu_devices_chosen(), &c, &why_not) && !c.ids.empty()) s->maker = c.maker;
+        else if (a.starts_with("sm_")) s->maker = "nvidia";
+        else if (s->arch) s->maker = "amd";
     }
     u.sweep = s;
     panels_.view_open(&u.sweep_doc, "Sweep");
@@ -773,7 +796,7 @@ void AsmFeature::sweep_start(const Sweep& sw, const std::string& pattern) {
             if (stop.stop_requested()) break;
             std::string script = "cd " + sh_word(dir) + " || exit 1; " + exports;
             for (size_t i = 0; i < pt.size() && i < s->sw.params.size(); ++i) script += "export " + s->sw.params[i].first + "=" + sh_word(pt[i]) + "; ";
-            script += s->kernels ? sweep_kernels_command(sweep_command(s->sw, pt)) : sweep_command(s->sw, pt);
+            script += s->kernels ? sweep_kernels_command(sweep_command(s->sw, pt), s->maker) : sweep_command(s->sw, pt);
             std::string out, err, refused;
             int code = 0;
             const auto t0 = std::chrono::steady_clock::now();
@@ -839,7 +862,12 @@ void AsmFeature::sweep_fill() {
     std::string head = "  ";
     for (size_t i = 0; i < s.sw.params.size(); ++i) head += pad(s.sw.params[i].first, w[i]);
     head += pad("seconds", 11) + (s.pattern.empty() ? std::string() : pad("metric", 16));
-    if (s.kernels) head += pad("GPU ms", 10) + pad("VGPR", 6) + pad("SGPR", 6) + pad("LDS", 7) + pad("group", 7) + pad("occupancy", 26);
+    const std::span<const SweepColumn> cols = sweep_columns(sweep_maker(s.rows));
+    if (s.kernels) {
+        head += pad("GPU ms", 10);
+        for (const SweepColumn& c : cols)
+            if (c.shown) head += pad(c.shown, c.wide);
+    }
     head += "status";
     put(head, 4);
     double best = -1;
@@ -856,7 +884,9 @@ void AsmFeature::sweep_fill() {
             const SweepKernel& k = r.kernel;
             auto n = [](int v) { return v < 0 ? std::string("-") : std::to_string(v); };
             std::snprintf(b, sizeof b, "%.3f", k.gpu_ms);
-            l += pad(k.name.empty() ? std::string("-") : std::string(b), 10) + pad(n(k.vgprs), 6) + pad(n(k.sgprs), 6) + pad(n(k.lds), 7) + pad(n(k.group), 7) + pad(k.occupancy.empty() ? std::string("-") : k.occupancy, 26);
+            l += pad(k.name.empty() ? std::string("-") : std::string(b), 10);
+            for (const SweepColumn& c : cols)
+                if (c.shown) l += pad(c.count ? n(k.*c.count) : k.occupancy.empty() ? std::string("-") : k.occupancy, c.wide);
         }
         l += r.status == 0 ? std::string("ok") : r.status < 0 ? std::string("not run") : "exit " + std::to_string(r.status);
         put(l, r.status != 0 ? 4 : r.seconds == best ? 3 : 0);

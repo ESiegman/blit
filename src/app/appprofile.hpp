@@ -71,6 +71,7 @@ public:
     void prof_energy();  // "Measure the Profile tab's program's energy (RAPL)"
     void prof_insns();  // "Show the profiled function's instructions by cost" (I)
     void prof_compare_pick();
+    void prof_export();  // "Export the profile…"
     void prof_mouse_up();
     void prof_set_stretch(double t0, double t1);
     bool prof_pick(const std::string& section, u32 n);

@@ -1412,6 +1412,10 @@ if(BLIT_DEV)
   add_executable(blit_proflanes_test tests/proflanes_test.cpp src/editor/proflanes.cpp)
   target_link_libraries(blit_proflanes_test PRIVATE blit_core)
   add_test(NAME proflanes COMMAND blit_proflanes_test)
+  # A profile written as speedscope's JSON and as collapsed stacks (tests/profwrite_test.cpp).
+  add_executable(blit_profwrite_test tests/profwrite_test.cpp src/editor/profwrite.cpp)
+  target_link_libraries(blit_profwrite_test PRIVATE blit_core)
+  add_test(NAME profwrite COMMAND blit_profwrite_test)
   # What keeps a live tab up to date (tests/livelook_test.cpp).
   add_executable(blit_livelook_test tests/livelook_test.cpp src/editor/livelook.cpp)
   target_link_libraries(blit_livelook_test PRIVATE blit_base)

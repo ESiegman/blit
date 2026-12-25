@@ -16,6 +16,7 @@
 //   compile or as one GPU's;
 // - the CUDA-isms hipify leaves (a warp of 32 assumed), as problems;
 // - a parameter sweep's grid, its commands and its metric.
+#include <span>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -130,9 +131,18 @@ std::vector<RocmInstall> read_rocm_installs(std::string_view out);
 // CMake's configure (HIPARCHS, HIPCC_COMPILE_FLAGS_APPEND,
 // PYTORCH_ROCM_ARCH), and gpu_visible_vars(`gpus`). Each left out if "".
 std::vector<std::string> gpu_project_vars(const std::string& rocm, const std::string& archs, const std::string& gpus);
-// The variables that choose the GPUs a run sees ("1", "0,2"): ROCm's own
-// filter, and HIP's and CUDA's numbers after it (0 to n-1).
-std::vector<std::string> gpu_visible_vars(const std::string& ids);
+// The GPUs a project's runs see, as they are kept and typed: numbers with
+// commas between ("1", "0,2") for ROCm's, "nvidia:0,2" for CUDA's (maker: as
+// gpusample.hpp has it). False, and why, for anything else.
+struct GpuChoice {
+    std::string maker = "amd", ids;
+};
+bool read_gpu_choice(std::string_view typed, GpuChoice* out, std::string* why);
+std::string gpu_choice_text(const std::string& maker, const std::string& ids);
+// The variables that make a run see them: ROCm's own filter, and HIP's and
+// CUDA's numbers after it (0 to n-1); or CUDA's own, its numbers made
+// nvidia-smi's (by their place on the bus, not the fastest first).
+std::vector<std::string> gpu_visible_vars(const std::string& chosen);
 
 // ---------------------------------------------------------------- building for an architecture
 
@@ -195,17 +205,29 @@ std::string sweep_command(const Sweep& s, const std::vector<std::string>& point)
 std::string sweep_metric(std::string_view output, std::string_view pattern);
 // The sweep's results as CSV: the parameters, then "seconds", "metric"
 // (when a pattern was given) and "status", a point a row.
-// A kernel tuning sweep's run also has its GPU's kernels traced
-// (rocprofv3 --kernel-trace): the kernel that took the most time on the
-// GPU, its dispatches and time, its registers, LDS and work-group, and the
+// A kernel tuning sweep's run also has its GPU's kernels traced by its
+// maker's tool (rocprofv3 --kernel-trace, or nsys and its cuda_gpu_trace
+// report): the kernel that took the most time on the GPU, its dispatches and
+// time, its registers, shared memory and work-group, and (AMD's) the
 // occupancy they allow on the architecture.
 struct SweepKernel {
+    std::string maker;  // whose tool traced it ("amd", "nvidia"), "" none did
     std::string name;  // ("" none traced)
     u64 dispatches = 0;
     double gpu_ms = 0;
     int vgprs = -1, agprs = -1, sgprs = -1, lds = -1, scratch = -1, group = -1;
+    int registers = -1, shared = -1;  // (NVIDIA's: registers a thread, bytes of shared memory)
     std::string occupancy;  // "8 waves/SIMD (VGPRs)", "" not known
 };
+// What is shown of it, in the words of its maker: a column's name in the CSV
+// and in the tab, how wide it is there, and the count (none: its occupancy).
+struct SweepColumn {
+    const char* csv;
+    const char* shown;  // (null: in the CSV alone)
+    size_t wide;
+    int SweepKernel::*count;
+};
+std::span<const SweepColumn> sweep_columns(std::string_view maker);
 struct SweepRow {
     std::vector<std::string> point;
     double seconds = 0;
@@ -214,10 +236,13 @@ struct SweepRow {
     SweepKernel kernel;
 };
 std::string sweep_csv(const Sweep& s, const std::vector<SweepRow>& rows, bool metric, bool kernels = false);
-// The point's command made to trace its kernels: run under rocprofv3, its
-// kernel_trace.csv printed after a line kSweepKernelsMark.
+// The maker whose tool traced a sweep's kernels ("amd" where none did).
+std::string sweep_maker(const std::vector<SweepRow>& rows);
+// The point's command made to trace its kernels: run under the tool that is
+// there (`maker`'s before the others': "" no preference), what the tool said
+// of the kernels printed after a line of kSweepKernelsMark and its maker.
 inline constexpr const char* kSweepKernelsMark = "@@blit-sweep-kernels@@";
-std::string sweep_kernels_command(const std::string& command);
+std::string sweep_kernels_command(const std::string& command, const std::string& maker = {});
 // That run's output split: what the program printed, and its kernels read
 // (the busiest one; its occupancy on `arch` where the architecture is known).
 std::string sweep_kernels_read(std::string_view output, const GpuArch* arch, SweepKernel* out);

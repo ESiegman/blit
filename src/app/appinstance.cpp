@@ -105,11 +105,7 @@ void InstanceFeature::take() {
             InstanceServer::answer(ask.fd, why.empty() ? "ok\n" : ("failed " + why + "\n").c_str());
             continue;
         }
-        if (ask.focus_doc) {  // a notification clicked: its tab
-            Pane* where = nullptr;
-            size_t at = 0;
-            if (layout_.tab_find(ask.focus_doc, &where, &at)) layout_.tab_focus_at(where, at);
-        }
+        if (ask.focus_doc) layout_.tab_go(ask.focus_doc);  // a notification clicked: its tab
         ask.term = term;
         if (!ask.compare.empty()) {  // (git's difftool or mergetool: the tab it makes, waited on)
             std::vector<std::string> paths;

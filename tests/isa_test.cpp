@@ -130,6 +130,16 @@ int main(int argc, char** argv) {
             std::printf("gpu %d @%lld: busy %g mem %g vram %g/%g MB power %g W edge %g hotspot %g mem %g C clock %g\n", s.gpu, static_cast<long long>(s.timestamp), s.busy, s.mem_busy, s.vram_used, s.vram_total, s.power,
                         s.temp_edge, s.temp_hotspot, s.temp_mem, s.gfx_clock);
         std::printf("word: %s\n", gpu_status_word(g).c_str());
+    } else if (what == "look") {  // (look SCRIPT_OUTPUT: every maker's GPUs, what is on them, the status word)
+        const GpuLook g = read_gpu_look(slurp(argv[2]));
+        std::string from;
+        for (const std::string& f : g.from) from += " " + f;
+        std::printf("from%s\n", from.c_str());
+        for (const GpuStat& s : g.gpus)
+            std::printf("%s %d %s: busy %g mem %g vram %g/%g MB power %g W temp %g mem %g C clock %g\n", s.maker.c_str(), s.gpu, s.name.c_str(), s.busy, s.mem_busy, s.vram_used, s.vram_total, s.power, s.temp_edge,
+                        s.temp_mem, s.gfx_clock);
+        for (const GpuProc& r : g.procs) std::printf("on %s %d pid %lld %s vram %.0f\n", r.maker.c_str(), r.gpu, static_cast<long long>(r.pid), r.name.c_str(), r.vram);
+        std::printf("word: %s\n", gpu_status_word(g.gpus).c_str());
     } else if (what == "smiproc") {
         std::vector<GpuProc> p;
         if (!read_amd_smi_process(slurp(argv[2]), &p)) return std::printf("none\n"), 1;
