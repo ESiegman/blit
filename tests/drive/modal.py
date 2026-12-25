@@ -44,6 +44,24 @@ def head(t, rel, n=1):
         return f.read().split("\n")[:n]
 
 
+def test_shortcuts_on_the_command_line(t):
+    # On a Mac, Cmd+V on the : or / line pastes there, the clipboard's first
+    # line, and Cmd+X, A, Z and Y do nothing; elsewhere Ctrl's are Vim's
+    # (Ctrl-R + pastes). The file behind it is left alone.
+    setup(t)
+    mac = sys.platform == "darwin"
+    paste = "key:cmd+V" if mac else "key:ctrl+R;text:+"
+    others = "key:cmd+X;key:cmd+A;key:cmd+Z;key:cmd+Y;" if mac else ""
+    got = lines(t, "frame;vim:\"+yy;text::;text:s/;%s;frame;vimline;%sframe;vimline;key:Escape;frame;vimdump;lsptext" % (paste, others))
+    t.check("the clipboard's line on the : line", got[0].split(" | ")[0].strip(), ":s/hello world")
+    t.check("the others: the line as it was", got[1].split(" | ")[0].strip(), ":s/hello world")
+    t.check("the file not changed", got[-1], "hello world / second line /     third / ")
+    got = lines(t, "frame;vim:j\"+yiw;text:/;%s;frame;vimline" % paste)
+    t.check("on the / line too", got[-1].split(" | ")[0].strip(), "/second")
+    got = lines(t, "frame;text::;text:s/;key:cmd+V;key:cmd+X;key:cmd+A;key:cmd+Z;key:cmd+Y;frame;key:Escape;frame;lsptext")
+    t.check("none of them changes the file", got[-1], "hello world / second line /     third / ")
+
+
 def test_normal_insert_visual(t):
     setup(t)
     d = t.dir

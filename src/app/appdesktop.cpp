@@ -769,6 +769,7 @@ void App::reread(Pane& p, Doc& d, const std::string* bytes, bool raw) {
         if (!now && fs_read(d.ed.path, &read, kInPlaceMost + 1) && read.size() <= kInPlaceMost) now = &read;
         if (now && now->size() <= kInPlaceMost && encoding_guess(std::string_view(*now).substr(0, 64u << 10), now->size() <= (64u << 10)) == Encoding::kUtf8 &&
             reread_lines(d.ed, *now)) {
+            d.ed.crlf_from_text();  // (another program may have made its line ends the other kind)
             git_->forget(d.id);
             d.disk_moved = false;  // (what is on disk is what it has now)
             d.hunks_asked = d.hunks_rev = d.blame_asked = d.blame_rev = d.widest_rev = d.indent_rev = ~0ull;

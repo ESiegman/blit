@@ -33,6 +33,7 @@
 
 #include <SDL3/SDL.h>
 
+#include "amdtools.hpp"
 #include "app.hpp"
 #include "appinstance.hpp"
 #include "appleader.hpp"
@@ -1567,7 +1568,7 @@ void App::project_facts() {
                        "for p in iverilog verilator dfu-util probe-rs; do command -v $p >/dev/null 2>&1 && echo \"have $p\"; done; "
                        // (Arm's GCC where the STM32 kind's toolchain file looks for it too.)
                        "{ command -v arm-none-eabi-gcc >/dev/null 2>&1 || there \"$ARM_TOOLCHAIN/bin/arm-none-eabi-gcc\" ~/.local/opt/arm-gnu-toolchain*/bin/arm-none-eabi-gcc /Applications/ArmGNUToolchain/*/arm-none-eabi/bin/arm-none-eabi-gcc /opt/arm-gnu-toolchain*/bin/arm-none-eabi-gcc; } && echo \"have arm-none-eabi-gcc\"; "
-                       "{ command -v vivado >/dev/null 2>&1 || there /tools/Xilinx/*/Vivado/bin/vivado /opt/Xilinx/*/Vivado/bin/vivado /tools/Xilinx/Vivado/*/bin/vivado /opt/Xilinx/Vivado/*/bin/vivado; } && echo \"have vivado\"; "
+                       "{ command -v vivado >/dev/null 2>&1 || there " + amd_patterns({"Vivado"}, "bin/vivado") + "; } && echo \"have vivado\"; "
                        "{ command -v matlab >/dev/null 2>&1 || there /Applications/MATLAB_R*.app/bin/matlab /usr/local/MATLAB/*/bin/matlab /opt/MATLAB/*/bin/matlab; } && echo \"have matlab\"; true'",
                        &out, 10'000);
                 for (size_t at = 0; at < out.size();) {

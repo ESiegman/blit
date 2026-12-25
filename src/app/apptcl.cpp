@@ -28,6 +28,7 @@
 #include <cstring>
 #include <map>
 
+#include "amdtools.hpp"
 #include "apptcl.hpp"
 #include "doc.hpp"
 #include "flash.hpp"
@@ -38,6 +39,7 @@
 #include "lsp.hpp"
 #include "missing.hpp"
 #include "remote.hpp"
+#include "shell.hpp"
 #include "tclsession.hpp"
 #include "timingpaths.hpp"
 #include "vim.hpp"
@@ -68,7 +70,7 @@ std::string tool_line(const TclTool& t) {
     const std::string prog(t.program), args(t.args);
     std::string find = "p=$(command -v " + prog + " 2>/dev/null)";
     if (prog == "vivado")
-        find += "; [ -n \"$p\" ] || p=$(ls -d /tools/Xilinx/*/Vivado/bin/vivado /opt/Xilinx/*/Vivado/bin/vivado /tools/Xilinx/Vivado/*/bin/vivado /opt/Xilinx/Vivado/*/bin/vivado 2>/dev/null | sort | tail -n 1)";
+        find += "; [ -n \"$p\" ] || p=$(/bin/sh -c " + sh_quote(amd_newest({"Vivado"}, "bin/vivado")) + ")";
     return find + "; [ -n \"$p\" ] || { echo 'blit: " + prog + " is not installed' >&2; exit 127; }; exec \"$p\"" + (args.empty() ? "" : " " + args);
 }
 

@@ -477,6 +477,7 @@ struct LspFeature::Assist {
     // Each folder added beside the first: its language servers as its
     // settings made them at the last reconcile (lsp_reconcile).
     std::map<std::string, std::vector<LspServer>> folder_servers;
+    std::set<std::string> env_late;  // folders whose project's environment had not come as their servers were started (project_vars)
     // The completion list.
     bool comp_open = false, comp_pending = false;
     u64 comp_anchor = 0;  // where the word being completed starts
@@ -903,6 +904,34 @@ std::string LspFeature::why_none(const Doc& d) {
     return why_no_server(workspace_.config(), *lsp_, lsp_doc_ == docs_.front_doc(), assist_->failed, d, servers, cell ? cell->language : std::string());
 }
 
+// The environment of the project a folder is in (projenv.hpp), for its
+// servers; false while it is being asked. One that did not come in time, or
+// could not be asked, is noted: its servers start without it, and again once
+// it has come (env_came).
+bool LspFeature::project_vars(const std::string& dir, std::vector<std::string>* vars) {
+    const ProjectEnv e = project_env(dir);
+    if (!e.ready) return false;
+    if (e.error.empty()) assist_->env_late.erase(dir);
+    else assist_->env_late.insert(dir);
+    *vars = e.vars;
+    // (A JavaScript project's own tools, its TypeScript's server, before any other's.)
+    if (is_remote(dir)) return true;
+    const std::string bins = js_bin_path(dir);
+    if (bins.empty()) return true;
+    std::string path;
+    if (!project_env_get(*vars, "PATH", &path)) path = std::getenv("PATH") ? std::getenv("PATH") : "";
+    std::erase_if(*vars, [](const std::string& v) { return v.starts_with("PATH="); });
+    vars->push_back("PATH=" + bins + (path.empty() ? "" : ":" + path));
+    return true;
+}
+
+void LspFeature::env_came() {
+    if (!assist_) return;
+    for (const std::string& dir : std::vector<std::string>(assist_->env_late.begin(), assist_->env_late.end()))
+        if (std::vector<std::string> vars; project_vars(dir, &vars) && !assist_->env_late.contains(dir)) lsp_->env_came(dir, vars);
+    for (const auto& [shown, root] : lsp_->take_outdated()) lsp_restart_server(shown, root, false);
+}
+
 // The document in front is the one the questions are about. Any tab that
 // has no server yet is offered one.
 void LspFeature::start_lsp() {
@@ -914,20 +943,7 @@ void LspFeature::start_lsp() {
         });
         Lsp::set_log_dir(cache_dir() + "/lsp");  // (each server's log: "Show the language server's log")
         project_env_notify([] { post_wake(Wake::kProjectEnv); });
-        lsp_->set_env_source([](const std::string& dir, std::vector<std::string>* vars) {  // (the project's environment: projenv.hpp)
-            const ProjectEnv e = project_env(dir);
-            if (!e.ready) return false;
-            *vars = e.vars;
-            // (A JavaScript project's own tools, its TypeScript's server, before any other's.)
-            if (is_remote(dir)) return true;
-            const std::string bins = js_bin_path(dir);
-            if (bins.empty()) return true;
-            std::string path;
-            if (!project_env_get(*vars, "PATH", &path)) path = std::getenv("PATH") ? std::getenv("PATH") : "";
-            std::erase_if(*vars, [](const std::string& v) { return v.starts_with("PATH="); });
-            vars->push_back("PATH=" + bins + (path.empty() ? "" : ":" + path));
-            return true;
-        });
+        lsp_->set_env_source([this](const std::string& dir, std::vector<std::string>* vars) { return project_vars(dir, vars); });
         lsp_->set_folder_source([this](const std::string& dir) {  // (the session folder holding it: a MATLAB server's root where nothing else marks one)
             if (std::string top = code_.folder_of(dir); !top.empty() && !is_remote(top)) return top;
             const std::string* root = workspace_.open_folder();
@@ -1073,6 +1089,7 @@ void LspFeature::sync_lsp() {
             else
                 status_.notify_act(text, level, "Choose\xE2\x80\xA6", [this, serial, actions, prompt] {
                     status_.choose(prompt, actions, [this, serial, actions](int i) { lsp_->answer_message(serial, i, actions); });
+                    status_.choose_dropped([this, serial, actions] { lsp_->answer_message(serial, -1, actions); });  // (the server hears that none was)
                 });
             status_.answering(false);
         }

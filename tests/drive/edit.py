@@ -238,6 +238,12 @@ def test_local_history(t):
     t.check("local history: the text before the first save, and each save", out[-1] if out else "", "sss")
     out = not_told(t.once("frame;command:Show the file's local history;frame;key:Down;frame;lsptext;key:Down;frame;key:Return;frame;lsptext;dump:tabs", h, size="1000x600", env=hist))
     t.check("tried out: the diff against now; chosen: put back, the tab of diffs gone", "".join(l + "#" for l in out[-3:]), "@@ -1 +1 @@ / -Xone / +XYone /  two#one / two / #tabs: >[hist.txt*]#")
+    # Changes a line or two apart: one hunk, each line in it once.
+    n = t.write("near.txt", "".join("%d\n" % i for i in range(1, 21)))
+    t.once("frame;text:X;save;frame;key:Down;key:Down;key:Down;key:Home;text:Y;save;frame;key:cmd+Down;text:Z;save;frame" if t.mac else
+           "frame;text:X;save;frame;key:Down;key:Down;key:Down;key:Home;text:Y;save;frame;key:ctrl+End;text:Z;save;frame", n, size="1000x600", env=hist)
+    out = not_told(t.once("frame;command:Show the file's local history;frame;key:Down;key:Down;key:Down;frame;lsptext", n, size="1000x600", env=hist))
+    t.check("two changes close together: one hunk; the one far off, its own", out[-1] if out else "", "@@ -1 +1 @@ / -1 / +X1 /  2 /  3 / -4 / +Y4 /  5 /  6 /  7 / @@ -18 +18 @@ /  18 /  19 /  20 / +Z")
     # Written over what another program wrote since: that is kept too. A file
     # in another encoding: its versions as text.
     o = t.write("over.txt", "one\n")
@@ -607,6 +613,53 @@ def test_encodings_kept(t):
     t.check("the encodings to save or read it as", out[-1] if out else "", "pick [] 10 : Save as UTF-8 Save as UTF-8 BOM Save as UTF-16 LE Save as UTF-16 BE >Save as Latin-1  (now) Reopen as UTF-8")
 
 
+def test_line_ends_as_another_program_wrote_them(t):
+    """A file read again with the other line ends: a line typed has them; a
+    binary's or vendored code's are not changed."""
+    setup(t)
+    p = t.write("le.txt", "one\ntwo\n")
+    b = t.blit(p, size="1000x600")
+    b("frame;key:cmd+B;panel;lua:os.execute(\"printf 'one\\\\r\\\\ntwo\\\\r\\\\n' > '%s'\");watchwait;frame;key:cmd+B;frame" % p)
+    t.check("the status bar says so", "CRLF" in b.last("statusdump"), True)
+    b("key:Home;text:zero;key:Return;save;frame")
+    b.close()
+    with open(p, "rb") as f:
+        t.check("Enter: a line that ends as the others", f.read(), b"zero\r\none\r\ntwo\r\n")
+    v = t.write("third_party/lib/v.txt", "one\ntwo\n")
+    out = t.once("workdir:%s;open:%s;frame;command:Make the line ends CRLF;save;frame" % (t.dir, v), size="1000x600")
+    with open(v, "rb") as f:
+        t.check("vendored code: refused, and said", (f.read(), any("endored" in l for l in out if l.startswith("blit: "))), (b"one\ntwo\n", True))
+
+
+def test_a_new_files_colours(t):
+    """A file named on the command line that is not there yet: its language
+    from its name, coloured as it is typed."""
+    setup(t)
+    # (GCC's machine descriptions: a grammar blit has with nothing installed.)
+    t.write("gcc/gcc/config/riscv/riscv.md", "")
+    out = not_told(t.once("frame;text:(define_insn \"x\");frame;settle;tokensdump", t.path("gcc/gcc/config/riscv/new.md"), size="1000x600"))
+    t.check("coloured", (out[-1] if out else "").split(" ")[0], "gccmd")
+
+
+def test_quit_with_tabs_that_have_no_file(t):
+    """Quitting saves the pinned files' list and a folder edited as text, and
+    goes on; a new file's box put away stops it, for good."""
+    setup(t)
+    f = t.write("q.txt", "q\n")
+    env = {"BLIT_TRASH_DIR": t.path("qbin")}
+    b = t.blit(f, size="1000x600", env=env)
+    b("frame;key:alt+0;command:Edit the pinned files;frame;key:Return;key:Up;text:/tmp/not-there.txt;answer:save")
+    t.check("the pinned files: named, saved, and quitting goes on", b("quit;asked;alive;pinsdump")[-3:],
+            ["Save the changes to Pinned files before quitting?", "quitting", "pins: 1=not-there.txt 2=q.txt"])
+    b.close()
+    b = t.blit(f, size="1000x600", env=env)
+    b("frame;key:alt+0;command:Edit the pinned files;frame;key:Return;key:Up;text:/tmp/not-there.txt;key:cmd+T;frame;text:new;answer:save;quit;frame")
+    t.check("a new file: its name asked for", (b.last("alive"), "Save" in b.last("finddump") or "save" in b.last("finddump")), ("running", True))
+    b("key:Escape;frame;open:%s;frame;text:Z;save;frame" % f)
+    t.check("put away: a later save does not quit", b.last("alive"), "running")
+    b.close()
+
+
 def test_hex_view(t):
     """A file's bytes as hex rows: typed over and saved; an offset gone to;
     a struct laid over them."""
@@ -877,7 +930,7 @@ def test_pipe_selection(t):
     t.write("l.txt", "one\ntwo\nthree\nfour\ntwo\nthree!\n")
     out = not_told(t.once("frame;vim:Vj;command:Mark the selection to compare;vim:jjjVj;command:Compare the selection with the one marked;frame;dump;lsptext", t.path("l.txt"), size="1000x600", env={"BLIT_INIT": t.path("vim.lua")}))
     t.check("two selections (Visual mode's) compared", " ;; ".join(out[-2:]),
-            ">[l.txt Two selections*] ;; @@ -1 +1 @@ / -one /  two /  three! / @@ -2 +1 @@ /  two / +three!")
+            ">[l.txt Two selections*] ;; @@ -1 +1 @@ / -one /  two / +three!")
     out = not_told(t.once("frame;command:Pipe the selection to\u2026;frame;finddump", t.path("l.txt"), size="1000x600"))
     t.check("the list of where it goes (the whole file, with nothing selected)", out[-1] if out else "",
             "pick [] 8 : >The terminal (run there) A plot of its numbers The struct decoder (its hex bytes as a C struct)\u2026 A Python scratch tab A MATLAB scratch tab Compare it with the clipboard")
@@ -976,7 +1029,7 @@ def test_transforms(t):
     t.write("x.txt", "b 2\na 1\nb 2\n")
     out = not_told(t.once("frame;%s;frame;finddump;lsptext;key:Escape;frame;lsptext" % PICK, f, size="1000x600", env={"BLIT_INIT": t.path("init.lua")}))
     t.check("the list", out[0].startswith("pick [] 34 : >Sort lines: A to Z Sort lines: backwards, Z to A"), True)
-    t.check("the diff of the one chosen, under the list", out[1].replace(" / " * 16, "", 1), "@@ -1 +1 @@ / -b 2 /  a 1 /  b 2 /  b 2 / @@ -2 +1 @@ /  a 1 / +b 2 /  b 2")
+    t.check("the diff of the one chosen, under the list", out[1].replace(" / " * 16, "", 1), "@@ -1 +1 @@ / -b 2 /  a 1 / +b 2 /  b 2")
     t.check("Esc: the file as it was", out[2], "b 2 / a 1 / b 2 / ")
     t.check("the whole file sorted", got(transform("sort lines a to z")), "a 1 / b 2 / b 2 /  @ *1:1")
     t.check("one undo step", got(transform("sort lines a to z") + ";key:cmd+z"), "b 2 / a 1 / b 2 /  @ *1:1")

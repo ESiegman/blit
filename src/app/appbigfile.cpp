@@ -113,14 +113,8 @@ void App::invisible_next() {
 BLIT_COMMANDS(BigFile, 692) {
     cmds.own("Use the language server and soft wrap in this large file", {}, [this] { large_allow(); });
     cmds.own("Go to the next invisible character", {}, [this] { invisible_next(); });
-    cmds.own("Make the line ends LF", {}, [this] {
-        if (pane_->doc->read_only) return notify("This file is read-only");
-        set_line_ends(*pane_->doc, false);
-    });
-    cmds.own("Make the line ends CRLF", {}, [this] {
-        if (pane_->doc->read_only) return notify("This file is read-only");
-        set_line_ends(*pane_->doc, true);
-    });
+    cmds.own("Make the line ends LF", {}, [this] { set_line_ends(*pane_->doc, false); });
+    cmds.own("Make the line ends CRLF", {}, [this] { set_line_ends(*pane_->doc, true); });
 }
 
 }  // namespace blit

@@ -16,11 +16,7 @@ namespace blit {
 
 // The shell that writes a .clangd for an HLS project (in its folder): C++14
 // (Vitis's), src/, and Vitis's include folder (ap_int.h) where AMD installs it.
-inline constexpr const char* kHlsClangd =
-    "inc=; for d in /tools/Xilinx/*/Vitis/include /tools/Xilinx/Vitis/*/include /tools/Xilinx/Vitis_HLS/*/include /opt/Xilinx/*/Vitis/include /opt/Xilinx/Vitis/*/include "
-    "\"$HOME\"/Xilinx/*/Vitis/include; do [ -f \"$d/ap_int.h\" ] && inc=\"$d\"; done; "
-    "{ printf 'CompileFlags:\\n  Add: [-xc++, -std=c++14, -Isrc'; [ -n \"$inc\" ] && printf ', -I%s' \"$inc\"; printf ']\\n'; } > .clangd; "
-    "[ -n \"$inc\" ] || echo 'no Vitis include folder found (ap_int.h): add -I<Vitis>/include to .clangd' >&2";
+std::string hls_clangd();
 
 struct HlsRow {
     int depth = 0;      // (0: the top; a module's loops one in)
@@ -64,6 +60,10 @@ struct HlsProject {
 bool hls_find(const std::vector<std::string>& files, const std::function<std::string(const std::string&)>& read, HlsProject* out);
 // The shell command for a step, run in the project's dir.
 std::string hls_command(const HlsProject& p, HlsStep step);
+// What goes before it: the tool's folder put on the PATH where AMD installs
+// it, the newest there, when the PATH has not got it (vitis-run, v++ and
+// vitis_hls: a shell over ssh has no settings64.sh sourced).
+std::string hls_path(const HlsProject& p);
 // Where the step's reports are written (relative to the project's dir).
 std::string hls_report_dir(const HlsProject& p);
 

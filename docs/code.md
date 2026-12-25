@@ -58,8 +58,11 @@ nearest one up with `.blit`, `.envrc`, `mise.toml`, `.tool-versions`,
 `spack.yaml` or `.git`. A server is looked for on that PATH first, so a clangd or a ruff
 that direnv or mise puts there is the one used. A file waits for its
 project's environment before its server starts, three seconds at most (thirty
-for Spack's, which is slower to answer).
-It is asked again when one of those files changes (an `.envrc` edited,
+for Spack's, which is slower to answer); one started without it starts
+again once it has come.
+It is asked again by itself when it could not be had (after half a minute,
+then twice as long each time, half an hour at most), and
+again when one of those files changes (an `.envrc` edited,
 then allowed, a `mise.toml`, a `.env`, a `spack.yaml`): what starts next has the new one
 once it has come, and meanwhile the one before.
 A terminal's shell has its variables; a command a terminal runs (a task,
@@ -1840,7 +1843,8 @@ build file (`CMakeLists.txt`, `meson.build`, `Makefile`, `configure.ac`,
 file's own folder. The home folder is never picked this way. Click its
 name at the top of the tree, or use the right-click menu, to choose another.
 Deleting moves to the system's Trash (macOS and Linux), so it can be undone
-from there. `.git` and `.DS_Store` are not shown.
+from there, or with "Undo the last change to files"; the next row is
+selected. `.git` and `.DS_Store` are not shown.
 
 An archive opens in the tree like a folder: zip and what is a zip by
 another name (`.whl`, `.jar`, a CMSIS `.pack`), `.tar`, `.tar.gz` (`.tgz`)

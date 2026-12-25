@@ -152,6 +152,37 @@ def test_what_another_program_changes(t):
         t.check("the Trash on Linux", got, "./files/a%%41b 2.txt ./info/a%%41b 2.txt.trashinfo ./info/a%%41b.txt.trashinfo Path=%s/a%%2541b.txt" % T)
 
 
+def test_the_name_box_keys(t):
+    # A file's name being typed: Cmd+V pastes the clipboard's first line into
+    # it, Cmd+C and Cmd+X take what is selected there; none of them, nor
+    # Cmd+Z, is the open file's.
+    T = setup(t)
+    fresh(t)
+    cmd = "cmd" if t.mac else "ctrl"
+    b = t.blit(t.path("work/x.txt"), size="1600x900")
+    b("frame;text:was ;key:Home;key:shift+End;key:{c}+C;key:cmd+shift+E;panel;key:cmd+N;frame;key:{c}+V;text:.txt;key:{c}+Z;key:Return;treewait;frame".format(c=cmd))
+    t.check("pasted into the name, and typed after it", os.path.exists(T + "/was x.txt"), True)
+    b("open:{T}/x.txt;key:cmd+shift+E;panel;key:cmd+N;frame;text:one.txt;key:{c}+A;key:{c}+X;text:two-;key:{c}+V;key:Return;treewait;frame;open:{T}/x.txt;frame".format(c=cmd, T=T))
+    t.check("cut from it and pasted", os.path.exists(T + "/two-one.txt"), True)
+    t.check("the open file's text left alone", "was x" in b.last("docdump:0").replace("|", ""), True)
+
+
+def test_what_the_tree_did_undone(t):
+    # A file sent to the Trash from the tree, or made there, is a change to
+    # files: "Undo the last change to files" takes it back. The next row is
+    # selected once one has gone.
+    T = setup(t)
+    undo = "command:Undo the last change to files;remotewait;treewait;frame"
+    names(t, "to the Trash: the next row selected", "key:cmd+shift+E;panel;text:x;key:Delete;panel;frame", "tree: sub/ >y.txt z.txt")
+    names(t, "again, and again: the one before, with none after", "key:cmd+shift+E;panel;text:x;key:Delete;panel;frame;key:Delete;panel;frame;key:Delete;panel;frame", "tree: >sub/")
+    out = tree_lines(t, "key:cmd+shift+E;panel;text:y;key:Delete;panel;frame;%s" % undo)
+    t.check("undone: out of the Trash again", (files(T), os.listdir(t.path("bin"))), ("./sub/q.txt ./x.txt ./y.txt ./z.txt ", []))
+    tree_lines(t, "key:cmd+shift+E;panel;key:cmd+N;frame;text:deep/er/n.txt;key:Return;treewait;frame")
+    t.check("a new file, its folders made on the way", files(T), "./deep/er/n.txt ./sub/q.txt ./x.txt ./y.txt ./z.txt ")
+    tree_lines(t, "key:cmd+shift+E;panel;key:cmd+N;frame;text:deep/er/n.txt;key:Return;treewait;frame;" + undo)
+    t.check("undone: none of them there", (files(T), os.path.exists(T + "/deep")), ("./sub/q.txt ./x.txt ./y.txt ./z.txt ", False))
+
+
 def test_an_open_file_another_program_writes(t):
     T = setup(t)
     fresh(t)
@@ -195,7 +226,7 @@ def test_rows_chosen_trashed_and_dragged(t):
     check(t, "Cmd+click on one chosen: not any more", "click:60,57;release;click:60,88,1,cmd;release;click:60,57,1,cmd;release", "tree: sub/@42 x.txt@57 y.txt@73 >z.txt@88")
     check(t, "Shift+click: the rows from the selected one", "click:60,57;release;click:60,88,1,shift;release", "tree: sub/@42 *x.txt@57 *y.txt@73 >*z.txt@88")
     check(t, "a plain click: one again", "click:60,57;release;click:60,88,1,shift;release;click:60,42;release", "tree: >sub/@42 x.txt@57 y.txt@73 z.txt@88")
-    check(t, "two chosen, trashed together", "click:60,57;release;click:60,88,1,cmd;release;key:cmd+Backspace;panel", "tree: sub/@42 y.txt@57", "./sub/q.txt ./y.txt ")
+    check(t, "two chosen, trashed together", "click:60,57;release;click:60,88,1,cmd;release;key:cmd+Backspace;panel", "tree: sub/@42 >y.txt@57", "./sub/q.txt ./y.txt ")
     check(t, "a file dragged onto a folder: moved into it", "click:60,73;drag:70,60;drag:60,42;release;panel", "tree: sub/@42 x.txt@57 z.txt@73", "./sub/q.txt ./sub/y.txt ./x.txt ./z.txt ")
     check(t, "the chosen ones dragged onto a folder: all moved", "click:60,57;release;click:60,88,1,cmd;release;click:60,88;drag:70,70;drag:60,42;release;panel", "tree: sub/@42 y.txt@57", "./sub/q.txt ./sub/x.txt ./sub/z.txt ./y.txt ")
     check(
@@ -226,7 +257,7 @@ def test_rows_chosen_trashed_and_dragged(t):
     # (A folder, opened, and a file in it chosen with it, the file first.)
     both = "lua:os.execute('mkdir %s/dest');watchwait;click:60,57;release;panel;click:60,73;release;click:60,57,1,cmd;release" % T
     check(t, "a folder dragged with a file in it chosen too: the file stays in it", both + ";click:60,73;drag:70,60;drag:60,42;release;panel", "tree: dest/@42 x.txt@57 y.txt@73 z.txt@88", "./dest/sub/q.txt ./x.txt ./y.txt ./z.txt ")
-    check(t, "and trashed together: the same", both + ";key:cmd+Backspace;panel", "tree: dest/@42 x.txt@57 y.txt@73 z.txt@88", "./x.txt ./y.txt ./z.txt ")
+    check(t, "and trashed together: the same", both + ";key:cmd+Backspace;panel", "tree: dest/@42 >x.txt@57 y.txt@73 z.txt@88", "./x.txt ./y.txt ./z.txt ")
     if not t.printing:
         t.check("trashed together: in the Trash", files(t.path("bin")), "./sub/q.txt ")
     check(t, "a file from an open folder dropped below the rows: moved to the top", "click:60,42;release;panel;click:60,57;drag:70,100;drag:60,300;release;panel", "tree: sub/@42 >q.txt@57 x.txt@73 y.txt@88 z.txt@104", "./q.txt ./x.txt ./y.txt ./z.txt ")

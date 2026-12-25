@@ -130,7 +130,7 @@ private:
 
     CrashOptions o_;
     std::shared_ptr<const AddrSource> src_;
-    bool asked_ = false, said_ = false;  // (the ELF asked for; why there is none, said)
+    bool asked_ = false, said_ = false;  // (the ELF asked for, for this dump; why there is none, said)
     std::string why_;
 
     // The bytes: a line being put together, and where in an escape sequence they are.

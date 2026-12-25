@@ -9663,6 +9663,20 @@ void elf_test(int seeds) {
             scan(n, &cut);
             if (cut != whole) fail("crash: fed in two pieces", n, 0);
         }
+        // Built again (or for the first time) between two dumps of one run:
+        // the second is decoded with what is there now.
+        bool built = false;
+        CrashOptions o;
+        o.root = "/blit-fixture";
+        o.elf = [&](std::string*) { return built ? shared : nullptr; };
+        CrashScan c(o);
+        std::vector<CrashScan::Insert> ins;
+        c.feed(text, &ins);
+        if (!c.found().empty() && c.found()[0].line) fail("crash: decoded with no program", 0, 0);
+        built = true;
+        c.feed(text, &ins);
+        c.finish();
+        if (c.found().empty() || c.found().back().line != 9) fail("crash: built between two dumps", 0, 0);
     }
 #else
     (void)seeds;

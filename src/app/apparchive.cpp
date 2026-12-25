@@ -137,7 +137,7 @@ void ArchiveFeature::extract_go(const std::shared_ptr<const Archive>& a, const s
         u32 n = 0;
         bool ok = false;
         if (!is_remote(dir)) {
-            ok = archive_extract(*a, inner, dir, &n, &why, leave);
+            ok = archive_extract(*a, inner, dir, &n, &why, leave, stop);
         } else if (archive_fits(*a, inner, &why)) {  // (another machine's folder: written there by its agent)
             std::string there;
             const std::shared_ptr<Remote> r = remote_for(dir, &there, kRemoteWaitMs);
@@ -145,7 +145,8 @@ void ArchiveFeature::extract_go(const std::shared_ptr<const Archive>& a, const s
             if (!r) why = remote_error(dir);
             if (ok) ok = r->make_dir(there, true, &why);
             for (const auto& [e, rel] : archive_part(*a, inner)) {
-                if (!ok || stop.stop_requested()) break;
+                if (ok && stop.stop_requested()) ok = false, why = "stopped";
+                if (!ok) break;
                 if (leave.contains(rel)) continue;
                 const std::string to = there + "/" + rel;
                 if (e->dir) {

@@ -977,7 +977,8 @@ void App::status_pick(int what) {
 // A file's line ends made all one kind ("\r\n", or "\n"), as one step to undo;
 // what Enter puts in from then on is that kind.
 void App::set_line_ends(Doc& d, bool crlf) {
-    if (d.read_only || d.drawn_over()) return;
+    if (d.read_only || d.drawn_over()) return notify("This file is read-only");
+    if (vendor_refuse(d)) return;  // (vendored code or a binary, until allowed: said why)
     Editor& ed = d.ed;
     const std::string text = ed.buf.text(0, ed.buf.size());
     std::string out;

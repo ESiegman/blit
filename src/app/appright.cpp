@@ -301,6 +301,12 @@ const std::vector<std::pair<u64, u64>>* App::outline_lit(Doc& d) {
 // Each frame: the outline asked again when the file in front or its text
 // has changed (a pause after an edit); the history read again when a version is written.
 void App::right_tick() {
+    // (An outline asked of a server that has gone, or is no longer the one of
+    // the file in front, is not answered: not waited for, whatever is on show.)
+    if (right_ && right_->waiting && (!pane_->doc || pane_->doc->id != right_->asked_doc || !lsp_->ready() || lsp().followed() != pane_->doc)) {
+        right_->waiting = false;
+        right_->rev = ~0ull;
+    }
     if (start_shown() || !pane_->doc) return;
     const bool wanted = outline_wanted();
     if (wanted && !right_) right_ = std::make_shared<RightUi>();
@@ -312,8 +318,7 @@ void App::right_tick() {
     if (wanted && texty(d)) {
         const u64 rev = d.ed.revision();
         if (rev != r.seen_rev || d.id != r.doc) r.seen_rev = rev, r.change_ns = d.id != r.doc ? 0 : now;
-        const bool server_now = r.from == "the syntax tree" && lsp_->ready() && lsp().followed() == pane_->doc && lsp_->can_outline();  // (its server has come up since)
-        if (!r.waiting && (d.id != r.doc || rev != r.rev || server_now) && now >= r.change_ns + kAskAfterNs) right_outline_ask();
+        if (!r.waiting && (d.id != r.doc || rev != r.rev || right_outline_late()) && now >= r.change_ns + kAskAfterNs) right_outline_ask();
         if (const int cur = right_cursor_symbol(); cur != r.cur) r.cur = cur, dirty_ = true;
     }
     // (Read again when the file in front changes and when blit has written a
@@ -349,13 +354,18 @@ int App::right_cursor_symbol() const {
     return cur;
 }
 
+// The tree's symbols are on show, and its server has come up since.
+bool App::right_outline_late() const {
+    return right_->from == "the syntax tree" && lsp_->ready() && const_cast<App*>(this)->lsp().followed() == pane_->doc && lsp_->can_outline();
+}
+
 // (The tests: the Outline on show has the file in front's symbols as its
 // text is now, asked and answered, and marks the cursor's.)
 bool App::right_outline_ready() const {
     if (!right_ || right_->tool != kRightOutline || !pane_->doc) return false;
     const RightUi& r = *right_;
     const Doc& d = *pane_->doc;
-    return !r.waiting && r.doc == d.id && r.asked_doc == d.id && r.rev == d.ed.revision() && (!r.syms.empty() || !r.from.empty()) && r.cur == right_cursor_symbol();
+    return !r.waiting && !right_outline_late() && r.doc == d.id && r.asked_doc == d.id && r.rev == d.ed.revision() && (!r.syms.empty() || !r.from.empty()) && r.cur == right_cursor_symbol();
 }
 
 int App::right_wait_ms() const {
@@ -641,12 +651,7 @@ void App::right_layout(int w, int h, FrameDesc& fd) {
         }
     } else {
         // (Messages: the kept ones of the level chosen, the newest last.)
-        std::vector<int> shown;
-        if (script_)
-            for (size_t i = 0; i < script_->messages.size(); ++i) {
-                const int lv = i < script_->message_levels.size() ? script_->message_levels[i] : kInfo;
-                if (r.level < 0 || lv == r.level) shown.push_back(static_cast<int>(i));
-            }
+        const std::vector<int> shown = messages_shown(r.level);
         r.rows = static_cast<int>(shown.size());
         const int span = r.list_y1 - r.list_y0;
         if (r.follow) r.scroll = std::max(0, r.rows * r.row_h - span);
@@ -918,23 +923,29 @@ bool App::right_key(const SDL_KeyboardEvent& k) {
         dirty_ = true;
         return true;
     }
-    const int n = r.tool == kRightHistory ? static_cast<int>(r.hist.size()) : static_cast<int>(script_ ? script_->messages.size() : 0);
+    // (Messages: of those the level chosen shows, `row` in them; `at` the message's own number.)
+    const std::vector<int> shown = r.tool == kRightMessages ? messages_shown(r.level) : std::vector<int>();
+    const int n = r.tool == kRightMessages ? static_cast<int>(shown.size()) : static_cast<int>(r.hist.size());
     int& at = r.sel;
+    int row = at;
+    if (r.tool == kRightMessages) {
+        const auto it = std::ranges::find(shown, at);
+        row = it == shown.end() ? -1 : static_cast<int>(it - shown.begin());
+        if (row < 0) at = -1;  // (none that is on show is chosen)
+    }
+    auto go = [&](int to) {
+        if (!n) return;
+        row = std::clamp(to, 0, n - 1);
+        at = r.tool == kRightMessages ? shown[static_cast<size_t>(row)] : row;
+    };
     switch (k.key) {
         case SDLK_J:
-        case SDLK_DOWN:
-            if (n) at = std::min(n - 1, at + 1);
-            if (r.tool == kRightOutline) right_go(at);
-            break;
+        case SDLK_DOWN: go(row + 1); break;
         case SDLK_K:
-        case SDLK_UP:
-            if (n) at = std::max(0, at - 1);
-            if (r.tool == kRightOutline) right_go(at);
-            break;
+        case SDLK_UP: go(row - 1); break;
         case SDLK_RETURN:
         case SDLK_KP_ENTER:
-            if (r.tool == kRightOutline) right_go(at), r.focus = false;
-            else if (r.tool == kRightHistory) history().compare(pane_->doc->id, r.hist, at);
+            if (r.tool == kRightHistory) history().compare(pane_->doc->id, r.hist, at);
             else if (r.tool == kRightMessages && script_ && at >= 0 && static_cast<size_t>(at) < script_->messages.size()) toast_offer_take(script_->messages[static_cast<size_t>(at)]);
             break;
         case SDLK_M:  // (Messages: the chosen one's kind muted)
@@ -943,16 +954,22 @@ bool App::right_key(const SDL_KeyboardEvent& k) {
         case SDLK_ESCAPE: r.focus = false; break;
         default: break;
     }
-    if (r.tool != kRightOutline && at >= 0) {
+    if (row >= 0) {
         const int span = r.list_y1 - r.list_y0;
-        if (at * r.row_h < r.scroll) r.scroll = at * r.row_h;
-        else if ((at + 1) * r.row_h > r.scroll + span) r.scroll = (at + 1) * r.row_h - span;
+        if (row * r.row_h < r.scroll) r.scroll = row * r.row_h;
+        else if ((row + 1) * r.row_h > r.scroll + span) r.scroll = (row + 1) * r.row_h - span;
         r.follow = false;
-    } else if (r.tool == kRightOutline) {
-        r.cur_shown = -2;
     }
     dirty_ = true;
     return true;
+}
+
+// The kept messages of a level (-1: every one), by their numbers.
+std::vector<int> App::messages_shown(int level) const {
+    std::vector<int> out;
+    for (size_t i = 0; script_ && i < script_->messages.size(); ++i)
+        if (level < 0 || (i < script_->message_levels.size() ? script_->message_levels[i] : kInfo) == level) out.push_back(static_cast<int>(i));
+    return out;
 }
 
 bool App::right_text(std::string_view text) {
@@ -982,6 +999,8 @@ std::string App::right_dump() {
         out += " " + std::to_string(r.hist.size());
     } else {
         out += " " + std::to_string(script_ ? script_->messages.size() : 0);
+        if (r.level >= 0) out += " (" + std::to_string(messages_shown(r.level).size()) + " shown)";
+        if (script_ && r.sel >= 0 && static_cast<size_t>(r.sel) < script_->messages.size()) out += " | >" + script_->messages[static_cast<size_t>(r.sel)];
     }
     return out;
 }
