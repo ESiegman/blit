@@ -12,6 +12,7 @@
 #include "markdown.hpp"
 #include "noteoutput.hpp"
 #include "strutil.hpp"
+#include "uri.hpp"
 
 namespace blit {
 
@@ -26,39 +27,7 @@ constexpr std::string_view kFrame = "[!embed]";  // (the quote it is drawn as: m
 
 bool digit(char c) { return c >= '0' && c <= '9'; }
 
-// A path or a heading as a link's address: nothing in it that means
-// something to a Markdown link, a table or an HTML attribute.
-std::string address(std::string_view s) {
-    static constexpr char kHex[] = "0123456789ABCDEF";
-    std::string out;
-    for (const char c : s) {
-        const u8 u = static_cast<u8>(c);
-        if (std::isalnum(u) || u >= 0x80 || std::string_view("/-_.~").contains(c)) {
-            out += c;
-        } else {
-            out += '%';
-            out += kHex[u >> 4];
-            out += kHex[u & 15];
-        }
-    }
-    return out;
-}
-
-std::string unaddress(std::string_view s) {
-    const auto hex = [](char c) { return digit(c) ? c - '0' : (c | 0x20) - 'a' + 10; };
-    std::string out;
-    for (size_t k = 0; k < s.size(); ++k) {
-        if (s[k] == '%' && k + 2 < s.size() && std::isxdigit(static_cast<unsigned char>(s[k + 1])) && std::isxdigit(static_cast<unsigned char>(s[k + 2]))) {
-            out += static_cast<char>(hex(s[k + 1]) * 16 + hex(s[k + 2]));
-            k += 2;
-        } else {
-            out += s[k];
-        }
-    }
-    return out;
-}
-
-std::string note_address(const std::string& place, const std::string& heading) { return "note:" + address(place) + (heading.empty() ? "" : "#" + address(heading)); }
+std::string note_address(const std::string& place, const std::string& heading) { return "note:" + percent_encoded(place, kUriPath, true) + (heading.empty() ? "" : "#" + percent_encoded(heading, kUriPath, true)); }
 // The same of a note there is none of, by what it was called.
 std::string unknown_address(const std::string& target, const std::string& heading) { return "note:?" + note_address(target, heading).substr(5); }
 
@@ -272,12 +241,12 @@ struct Writer {
                 if (const size_t bar = l.text.rfind('|'); bar != kNone && sized(std::string_view(l.text).substr(bar + 1), &size)) alt = l.text.substr(0, bar);  // (|what it shows|480)
                 std::erase_if(alt, [](char c) { return std::string_view("\"<>&").contains(c); });
                 e->kind = Edit::kPicture;
-                e->text = "<img src=\"" + address(file.empty() ? l.target : file) + "\"" + size + " alt=\"" + alt + "\">";
+                e->text = "<img src=\"" + percent_encoded(file.empty() ? l.target : file, kUriPath, true) + "\"" + size + " alt=\"" + alt + "\">";
                 return true;
             }
             const std::string said = !l.text.empty() && !(l.embed && has_size) ? l.text : l.target.empty() ? heading_said(l.heading) : l.target + (l.heading.empty() ? "" : ", " + heading_said(l.heading));
             if (l.target.empty() && mine) e->text = "[" + md_escape(said) + "](#" + (l.heading.starts_with('^') ? block_place(heading_said(l.heading)) : anchor(l.heading)) + ")";
-            else if (!file.empty()) e->text = link(said, address(file) + (l.heading.empty() ? "" : "#" + address(l.heading)));
+            else if (!file.empty()) e->text = link(said, percent_encoded(file, kUriPath, true) + (l.heading.empty() ? "" : "#" + percent_encoded(l.heading, kUriPath, true)));
             else e->text = link(said, note.empty() ? unknown_address(l.target, l.heading) : note_address(note, l.heading));
             if (const std::string shut = l.embed && note.empty() && file.empty() && at.shut ? at.shut(l, path) : std::string(); !shut.empty()) {
                 e->text += " *(" + md_escape(shut) + ")*";
@@ -299,7 +268,7 @@ struct Writer {
             to = note_address(folder + come, l.heading);  // (one for a note to come)
         } else if (!file.empty()) {
             if (mine && !picture) return false;
-            to = address(file) + (l.heading.empty() ? "" : "#" + address(l.heading));
+            to = percent_encoded(file, kUriPath, true) + (l.heading.empty() ? "" : "#" + percent_encoded(l.heading, kUriPath, true));
         }
         if (picture) {
             e->kind = Edit::kPicture;
@@ -605,8 +574,8 @@ NoteShown note_shown(std::string_view as_written, const std::string& in, const N
     return out;
 }
 
-std::string note_file_address(std::string_view path) { return address(path); }
-std::string note_file_unaddress(std::string_view address) { return unaddress(address); }
+std::string note_file_address(std::string_view path) { return percent_encoded(path, kUriPath, true); }
+std::string note_file_unaddress(std::string_view address) { return percent_decoded(address); }
 
 bool note_shown_link(std::string_view url, NoteLink* out, bool* place) {
     if (!url.starts_with("note:")) return false;
@@ -616,8 +585,8 @@ bool note_shown_link(std::string_view url, NoteLink* out, bool* place) {
     const size_t hash = url.find('#');
     *out = {};
     out->wiki = true;
-    out->target = unaddress(url.substr(0, hash));
-    if (hash != kNone) out->heading = unaddress(url.substr(hash + 1));
+    out->target = percent_decoded(url.substr(0, hash));
+    if (hash != kNone) out->heading = percent_decoded(url.substr(hash + 1));
     return true;
 }
 

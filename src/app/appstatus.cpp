@@ -65,6 +65,7 @@
 #include "hops.hpp"
 #include "look.hpp"
 #include "lsp.hpp"
+#include "paths.hpp"
 #include "remote.hpp"
 #include "treehost.hpp"
 #include "scripthooks.hpp"
@@ -170,15 +171,6 @@ const char* mode_name(Vim::Mode m) {
     }
 }
 constexpr u32 kModeCols = 7;  // the longest of those names
-
-// A path on this machine with the home folder written "~".
-void home_short(std::string& path) {
-    const char* home = SDL_getenv("HOME");
-    if (!home || !*home) return;
-    const std::string_view h(home);
-    if (path == h) path = "~";
-    else if (path.size() > h.size() + 1 && path.starts_with(h) && path[h.size()] == '/') path.replace(0, h.size(), "~");
-}
 
 }  // namespace
 
@@ -411,10 +403,10 @@ void App::status_layout(int w, int h, FrameDesc& fd) {
             // The start screen has no file: the folder it opens things in,
             // and the settings file (a click opens it).
             std::string folder = root ? *root : default_workdir();
-            home_short(folder);
+            folder = tilde_path(folder);
             add_path(folder, 2);
             std::string settings = init_path_;
-            home_short(settings);
+            settings = tilde_path(settings);
             if (fs_kind(init_path_) != 1) settings += " (not made yet)";  // (a click makes it, from the template)
             u.right.push_back({std::move(settings), ink::kMuted, kSettings, 2, 1});
             add_plugins();
@@ -556,7 +548,7 @@ void App::status_layout(int w, int h, FrameDesc& fd) {
                             !home_dir.empty() && path.size() > home_dir.size() + 1 && path.starts_with(home_dir) && path[home_dir.size()] == '/')
                             path = "~" + path.substr(home_dir.size());
                 } else if (!ed.path.empty()) {
-                    home_short(path);
+                    path = tilde_path(path);
                 }
                 add_path(path, g.repo ? 3 : 2);  // (a little more between the repository and the file)
                 if (!from_note.empty()) u.left.push_back({"from " + std::string(path_base(from_note)), ink::kMuted, kFromNote, 2});  // (a click: that line of the note)

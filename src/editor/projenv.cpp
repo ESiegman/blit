@@ -16,6 +16,7 @@
 #include "engine.hpp"
 #include "remote.hpp"
 #include "strutil.hpp"
+#include "vfs.hpp"
 
 namespace blit {
 
@@ -231,11 +232,7 @@ std::string stamp(const std::string& root) {
             out += "-;";
             return;
         }
-#if defined(__APPLE__)
-        const long long ns = static_cast<long long>(st.st_mtimespec.tv_sec) * 1'000'000'000ll + st.st_mtimespec.tv_nsec;
-#else
-        const long long ns = static_cast<long long>(st.st_mtim.tv_sec) * 1'000'000'000ll + st.st_mtim.tv_nsec;
-#endif
+        const long long ns = mtime_ns(st);
         out += std::to_string(ns) + ":" + std::to_string(static_cast<long long>(st.st_size)) + ";";
     };
     for (const char* f : {"/.envrc", "/.blit/env", "/mise.toml", "/.mise.toml", "/.tool-versions", "/.env", "/spack.yaml", "/spack.lock", "/.spack-env/view"}) add(root + f);

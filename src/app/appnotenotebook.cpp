@@ -9,6 +9,7 @@
 #include "fsio.hpp"
 #include "notebook.hpp"
 #include "notebooknote.hpp"
+#include "paths.hpp"
 #include "picturelink.hpp"
 #include "remote.hpp"
 #include "strutil.hpp"
@@ -27,9 +28,8 @@ std::string counted(size_t n, const char* one) { return std::to_string(n) + " " 
 
 // A file's path as it is typed: from the home folder, or from `folder`.
 std::string typed_file(const std::string& typed, const std::string& folder) {
-    const char* const home = std::getenv("HOME");
-    if (typed.starts_with("~/") && home) return home + typed.substr(1);
-    return typed.starts_with('/') || is_remote(typed) ? typed : folder + "/" + typed;
+    const std::string whole = from_tilde(typed);
+    return whole.starts_with('/') || is_remote(whole) ? whole : folder + "/" + whole;
 }
 
 }  // namespace

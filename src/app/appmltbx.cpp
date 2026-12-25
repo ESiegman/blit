@@ -12,6 +12,7 @@
 #include "matlab.hpp"
 #include "missing.hpp"
 #include "mltbx.hpp"
+#include "paths.hpp"
 #include "remote.hpp"
 
 namespace blit {
@@ -180,7 +181,7 @@ void MatlabToolsFeature::codegen() {
 // added to a target its CMakeLists.txt makes (asked which, of several);
 // else said what to add to its build.
 void MatlabToolsFeature::codegen_handoff(const std::string& folder, const std::string& fn) {
-    std::string typed = std::getenv("HOME") ? std::string(std::getenv("HOME")) + "/" : std::string();
+    const std::string typed = home_dir().empty() ? std::string() : home_dir() + "/";
     status_.ask_folder("Copy " + fn + "'s C into the firmware project", typed, [this, folder, fn](const std::string& to) {
         if (to.empty()) return;
         std::string target = to;

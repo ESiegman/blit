@@ -57,50 +57,6 @@ bool is_launcher(std::string_view word) {
     return std::ranges::any_of(kNames, [&](std::string_view n) { return leaf == n || (leaf.starts_with(n) && (leaf[n.size()] == '.' || leaf[n.size()] == '-')); });
 }
 
-struct Word {
-    std::string text;  // its quotes gone
-    size_t at = 0, end = 0;
-    bool first = false;  // (a command's: after a && or a ;)
-};
-
-// A shell command's words and where each is. What a shell would work out in
-// them ($NAME, `...`) stays as it is typed.
-std::vector<Word> words_of(std::string_view s) {
-    std::vector<Word> out;
-    bool first = true;
-    for (size_t i = 0; i < s.size();) {
-        if (kSpace.find(s[i]) != std::string_view::npos) {
-            if (s[i] == '\n') first = true;
-            ++i;
-            continue;
-        }
-        if (std::string_view(";&|()").find(s[i]) != std::string_view::npos) {
-            first = true, ++i;
-            continue;
-        }
-        Word w;
-        w.at = i, w.first = std::exchange(first, false);
-        for (char quote = 0; i < s.size(); ++i) {
-            const char c = s[i];
-            if (quote) {
-                if (c == quote) quote = 0;
-                else w.text += c;
-            } else if (c == '\'' || c == '"') {
-                quote = c;
-            } else if (c == '\\' && i + 1 < s.size()) {
-                w.text += s[++i];
-            } else if (std::string_view(" \t\r\n;&|()").find(c) != std::string_view::npos) {
-                break;
-            } else {
-                w.text += c;
-            }
-        }
-        w.end = i;
-        out.push_back(std::move(w));
-    }
-    return out;
-}
-
 // Whether a word may stand before the command itself.
 bool before_command(std::string_view w) {
     static constexpr std::string_view kBefore[] = {"env", "time", "nice", "exec", "command", "nohup"};
@@ -117,7 +73,7 @@ std::span<const MpiLauncher> mpi_launchers() { return kLaunchers; }
 
 MpiCommand mpi_command(std::string_view command) {
     bool may = false;
-    for (const Word& w : words_of(command)) {
+    for (const ShWord& w : sh_line(command, false)) {
         may = may || w.first;
         if (!may) continue;
         if (is_launcher(w.text)) return {w.text, w.at, w.end};
@@ -129,7 +85,7 @@ MpiCommand mpi_command(std::string_view command) {
 u32 mpi_ranks_asked(std::string_view command) {
     const MpiCommand c = mpi_command(command);
     if (!c.found()) return 0;
-    const std::vector<Word> words = words_of(command.substr(c.end));
+    const std::vector<ShWord> words = sh_line(command.substr(c.end), false);
     static constexpr std::string_view kHow[] = {"-np", "-n", "--np", "--n", "--ntasks"};
     u32 n = 0;
     for (size_t i = 0; i < words.size() && !(i && words[i].first); ++i)
@@ -218,8 +174,8 @@ std::string mpi_command_for(std::string_view command, const MpiCommand& at, cons
     if (!at.found() || !found.launcher) return std::string(command);
     const MpiLauncher& l = *found.launcher;
     std::string more;
-    const std::vector<Word> after = words_of(command.substr(at.end));
-    const bool labelled = std::ranges::any_of(after, [&](const Word& w) {
+    const std::vector<ShWord> after = sh_line(command.substr(at.end), false);
+    const bool labelled = std::ranges::any_of(after, [&](const ShWord& w) {
         return std::ranges::any_of(l.own_labels, [&](std::string_view o) { return w.text == o || (o.starts_with("--") && w.text.starts_with(std::string(o) + "=")); });
     });
     if (!labelled)

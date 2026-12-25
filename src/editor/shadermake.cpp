@@ -6,6 +6,7 @@
 #include <cstdlib>
 
 #include "fsio.hpp"
+#include "paths.hpp"
 #include "process.hpp"
 #include "pty.hpp"
 #include "strutil.hpp"
@@ -18,7 +19,7 @@ constexpr int kCompileMs = 60'000;
 
 std::string program_of(const ShaderTool& t) {
     for (const char* p : t.programs)
-        if (std::string full = find_program(p, std::getenv("PATH")); !full.empty()) return full;
+        if (std::string full = program_on_path(p); !full.empty()) return full;
     return {};
 }
 

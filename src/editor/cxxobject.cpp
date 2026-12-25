@@ -29,13 +29,12 @@ std::vector<std::string> options_of(const CxxAsk& ask) {
     std::vector<std::string> out, words = without_launcher(ask.command);
     for (size_t i = 0; i < words.size(); ++i) {
         const std::string& w = words[i];
-        static constexpr std::string_view kTwo[] = {"-o", "-MF", "-MT", "-MQ", "-MJ"};
-        static constexpr std::string_view kOne[] = {"-c", "-S", "-E", "-MD", "-MMD", "-MP", "-MG", "-M", "-MM", "-g0", "-gsplit-dwarf", "-save-temps", "--", "-s"};
-        if (std::ranges::find(kTwo, w) != std::end(kTwo)) {
-            ++i;
+        if (const u32 n = output_option(words, i)) {
+            i += n - 1;
             continue;
         }
-        if (std::ranges::find(kOne, w) != std::end(kOne) || w.starts_with("-o") || w.starts_with("-flto") || w.starts_with("-save-temps=")) continue;
+        static constexpr std::string_view kOne[] = {"-g0", "-gsplit-dwarf", "-save-temps", "--", "-s"};
+        if (std::ranges::find(kOne, w) != std::end(kOne) || w.starts_with("-flto") || w.starts_with("-save-temps=")) continue;
         if (i && !w.starts_with('-') && (w == ask.source || leaf(w) == leaf(ask.source))) continue;
         out.push_back(w);
     }

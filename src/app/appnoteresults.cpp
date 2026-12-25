@@ -17,6 +17,7 @@
 #include "notelinks.hpp"
 #include "noteresult.hpp"
 #include "noteresultread.hpp"
+#include "paths.hpp"
 #include "pathwatch.hpp"
 #include "remote.hpp"
 #include "strutil.hpp"
@@ -37,7 +38,7 @@ constexpr size_t kMostProjects = 24;  // whose results are offered
 std::optional<NoteResultAsk> asked_of(const Doc& d) {
     NoteResultAsk a;
     if (d.wave) {
-        a.kind = NoteResultAsk::kWaves, a.target = note_result_home(WaveTabs::path(*d.wave));
+        a.kind = NoteResultAsk::kWaves, a.target = tilde_path(WaveTabs::path(*d.wave));
         const WaveTabs::OnShow on = WaveTabs::on_show(*d.wave);
         const std::shared_ptr<const Wave> w = WaveTabs::dump(*d.wave);
         if (on.signals.empty() || !w) return std::nullopt;
@@ -49,16 +50,16 @@ std::optional<NoteResultAsk> asked_of(const Doc& d) {
     if (d.image) {
         const std::string& path = ImageTabs::path(*d.image);
         if (!note_result_picture(path)) return std::nullopt;
-        return a.target = note_result_home(path), a;
+        return a.target = tilde_path(path), a;
     }
     const std::string full = d.ed.path.empty() ? std::string() : full_path(d.ed.path);
     if (full.empty()) return std::nullopt;
     if (d.table && TableTabs::is_table_path(full)) {
-        a.target = note_result_home(full);
+        a.target = tilde_path(full);
         if (std::string x; TableTabs::plotted(*d.table, &x, &a.y, &a.points)) a.x = x.empty() ? "row" : x;
         return a;
     }
-    if (TableTabs::is_table_path(full) || note_result_picture(full)) return a.target = note_result_home(full), a;
+    if (TableTabs::is_table_path(full) || note_result_picture(full)) return a.target = tilde_path(full), a;
     return std::nullopt;
 }
 
@@ -257,7 +258,7 @@ void NoteResultsFeature::embed() {
                 status_.ask_file(waves ? "Which dump" : "Which CSV, TSV or picture", {}, [this, note, doc, waves](const std::string& picked) {
                     if (picked.empty()) return;
                     NoteResultAsk a;
-                    a.kind = waves ? NoteResultAsk::kWaves : NoteResultAsk::kPlot, a.target = note_result_home(full_path(picked));
+                    a.kind = waves ? NoteResultAsk::kWaves : NoteResultAsk::kPlot, a.target = tilde_path(full_path(picked));
                     const bool can = waves ? WaveTabs::is_wave_path(picked) : TableTabs::is_table_path(picked) || note_result_picture(picked);
                     if (is_remote(a.target)) return status_.notify("That file is on another machine: a note shows only what is on this one", 1);
                     if (!can) return status_.notify(std::string(path_base(picked)) + (waves ? " is no waveform dump" : " is no CSV, TSV or picture"), 1);

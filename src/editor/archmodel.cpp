@@ -11,6 +11,7 @@
 #include <regex>
 #include <set>
 
+#include "finder.hpp"
 #include "fsio.hpp"
 #include "shell.hpp"
 
@@ -297,11 +298,11 @@ std::vector<std::pair<std::string, u64>> arch_paths(const std::string& root, siz
     walk_files(root, skip, arch_source, [&](const std::string& p) {
         std::error_code bad;
         const std::filesystem::path full(root + "/" + p);
-        const auto when = std::filesystem::last_write_time(full, bad);
-        if (bad) return true;
+        const i64 when = file_stamp(full.string());
+        if (!when) return true;
         const auto size = std::filesystem::file_size(full, bad);
         if (bad || size > (1u << 20)) return true;
-        out.emplace_back(p, static_cast<u64>(when.time_since_epoch().count()) * 31 + size);
+        out.emplace_back(p, static_cast<u64>(when) * 31 + size);
         return out.size() < most;
     });
     return out;
@@ -760,28 +761,6 @@ ArchDsm arch_dsm(const std::vector<ArchDep>& deps, int depth) {
 
 // ---------------------------------------------------------------- reflexion
 
-bool arch_glob(std::string_view g, std::string_view p) {
-    // (** any folders, * any name's characters, ? one)
-    if (g.empty()) return p.empty();
-    if (g.starts_with("**")) {
-        std::string_view rest = g.substr(2);
-        if (rest.starts_with("/")) rest.remove_prefix(1);
-        for (size_t i = 0; i <= p.size(); ++i)
-            if ((i == 0 || p[i - 1] == '/') && arch_glob(rest, p.substr(i))) return true;
-        return rest.empty();
-    }
-    if (g[0] == '*') {
-        for (size_t i = 0; i <= p.size(); ++i) {
-            if (arch_glob(g.substr(1), p.substr(i))) return true;
-            if (i < p.size() && p[i] == '/') break;
-        }
-        return false;
-    }
-    if (p.empty()) return false;
-    if (g[0] == '?' ? p[0] != '/' : g[0] == p[0]) return arch_glob(g.substr(1), p.substr(1));
-    return false;
-}
-
 bool arch_sketch(std::string_view md, ArchSketch* out, std::string* why) {
     *out = {};
     bool chart = false, map = false;
@@ -893,7 +872,7 @@ ArchReflexion arch_reflexion(const ArchSketch& s, const std::vector<ArchDep>& de
         if (const auto it = box_of.find(f); it != box_of.end()) return it->second;
         std::string b;
         for (const auto& [g, box] : s.map)
-            if (arch_glob(g, f)) {
+            if (Finder::glob(g, f)) {
                 b = box;
                 break;
             }

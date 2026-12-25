@@ -150,12 +150,6 @@ std::vector<RegionWarning> region_warnings(const std::vector<RegionUse>& regions
 
 namespace {
 
-i64 changed_at(const std::string& path) {
-    if (is_remote(path)) return fs_remote_stamp(path);
-    struct stat st{};
-    return ::stat(path.c_str(), &st) == 0 ? static_cast<i64>(st.st_mtime) : -1;
-}
-
 // A web page's source map ("app.js.map") is another kind of map.
 bool linker_map(std::string_view name) {
     if (!name.ends_with(".map")) return false;
@@ -182,9 +176,10 @@ RegionRead regions_read(const std::string& root, const std::string& elf, std::st
     if (maps.empty() && !root.empty() && !is_remote(root))
         for (std::string& m : files_under(root, {".map"}, 5, 200))
             if (linker_map(m)) maps.push_back(std::move(m));
+    const i64 from = is_remote(root) ? 0 : since * 1'000'000'000;  // (another machine's clock is its own)
     i64 when = -1;
     for (const std::string& m : maps)
-        if (const i64 t = changed_at(m); t > when && t >= since) when = t, out.map = m;
+        if (const i64 t = fs_stamp(m); t > when && t >= from) when = t, out.map = m;
     std::string text, why;
     SizeTree tree;
     // (The program made with it: which of its sections take no room where they are loaded from. One that did not link has none, and its regions' use is not known from the map.)
@@ -192,7 +187,7 @@ RegionRead regions_read(const std::string& root, const std::string& elf, std::st
     std::string bytes;
     const std::string stem = out.map.substr(0, out.map.size() - std::min<size_t>(out.map.size(), 4));
     for (const std::string& p : {program, stem, stem + ".elf"})
-        if (!made && !p.empty() && fs_kind(p) == 1 && changed_at(p) >= since && fs_read_whole(p, &bytes, &why, Elf::kMaxFile, stop)) made = Elf::read(std::move(bytes), &why);
+        if (!made && !p.empty() && fs_kind(p) == 1 && fs_stamp(p) >= from && fs_read_whole(p, &bytes, &why, Elf::kMaxFile, stop)) made = Elf::read(std::move(bytes), &why);
     const bool read = !out.map.empty() && fs_read_whole(out.map, &text, &why, u64{256} << 20, stop) && size_from_map(text, made.get(), &tree, &why);
     if (!read) out.map.clear();
     else out.regions = regions_of_map(tree);

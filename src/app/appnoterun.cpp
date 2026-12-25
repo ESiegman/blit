@@ -38,6 +38,7 @@
 #include "notelinks.hpp"
 #include "noteoutput.hpp"
 #include "notesaid.hpp"
+#include "paths.hpp"
 #include "pathwatch.hpp"
 #include "picturelink.hpp"
 #include "projenv.hpp"
@@ -88,17 +89,7 @@ constexpr u32 kFileQuietMs = 100;
 std::string file_hash(const std::string& path) {
     const int kind = fs_kind(path);
     if (!kind) return "-";
-    const auto stamp = [](const std::string& p) {
-        if (is_remote(p)) return std::to_string(fs_remote_stamp(p));
-        struct stat st {};  // (the Mac's last_write_time has whole seconds)
-        if (::stat(p.c_str(), &st)) return std::string("0");
-#ifdef __APPLE__
-        const timespec& when = st.st_mtimespec;
-#else
-        const timespec& when = st.st_mtim;
-#endif
-        return std::to_string(when.tv_sec) + "." + std::to_string(when.tv_nsec);
-    };
+    const auto stamp = [](const std::string& p) { return std::to_string(fs_stamp(p)); };
     if (kind == 2) {
         std::string all;
         for (const FsEntry& e : fs_list(path)) all += e.name + "\n" + (e.dir ? "" : stamp(path + "/" + e.name)) + "\n";
@@ -309,9 +300,9 @@ NoteRunFeature::At NoteRunFeature::aligned(Doc& d, Note& n) const {
 bool NoteRunFeature::read_files(Doc& d, Note& n, const std::vector<std::string>& names, std::function<void(Doc&, Note&)> then) {
     const std::string folder = d.ed.path.empty() ? workspace_.default_workdir() : parent_of(whole_path(d));
     std::vector<std::pair<std::string, std::string>> all;  // (each with its path)
-    const char* const home = std::getenv("HOME");
+    const std::string home = home_dir();
     for (const std::string& name : names) {
-        all.emplace_back(name, literate_path(name, folder, {}, home ? home : ""));
+        all.emplace_back(name, literate_path(name, folder, {}, home));
         Note::File& f = n.files[name];
         if (f.watch || is_remote(all.back().second)) continue;
         PathWatchSpec spec;

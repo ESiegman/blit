@@ -6,6 +6,7 @@
 #include "hops.hpp"
 #include "json.hpp"
 #include "remarks.hpp"
+#include "uri.hpp"
 
 namespace blit {
 
@@ -38,23 +39,7 @@ std::string message_of(std::string_view s) {
 }
 
 // A URI's path: "file:///a%20b/c" is "/a b/c"; a relative one is as it is.
-std::string uri_path(std::string_view uri) {
-    if (uri.starts_with("file://")) {
-        uri.remove_prefix(7);
-        uri.remove_prefix(std::min(uri.size(), uri.find('/')));  // (a host, if any)
-    }
-    std::string out;
-    for (size_t i = 0; i < uri.size(); ++i) {
-        auto hex = [](char c) { return c >= '0' && c <= '9' ? c - '0' : c >= 'a' && c <= 'f' ? c - 'a' + 10 : c >= 'A' && c <= 'F' ? c - 'A' + 10 : -1; };
-        if (uri[i] == '%' && i + 2 < uri.size() && hex(uri[i + 1]) >= 0 && hex(uri[i + 2]) >= 0) {
-            out += static_cast<char>(hex(uri[i + 1]) * 16 + hex(uri[i + 2]));
-            i += 2;
-        } else {
-            out += uri[i];
-        }
-    }
-    return out;
-}
+std::string uri_path(std::string_view uri) { return uri.starts_with("file://") ? file_uri_path(uri) : percent_decoded(uri); }
 
 // A remark's file: a whole path as it is; a relative one (from where the
 // compiler ran) found from the folder of the file read, or one above it.

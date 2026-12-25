@@ -11,8 +11,10 @@
 #include "fsio.hpp"
 #include "lsp.hpp"
 #include "notefolders.hpp"
+#include "paths.hpp"
 #include "remote.hpp"
 #include "strutil.hpp"
+#include "vfs.hpp"
 
 namespace blit {
 
@@ -27,12 +29,7 @@ std::string stamp_of(const std::string& path) {
     if (is_remote(path)) return std::to_string(fs_remote_stamp(path));
     struct stat st{};
     if (::stat(path.c_str(), &st) != 0) return "none";
-    return std::to_string(static_cast<long long>(st.st_mtime)) + "," + std::to_string(static_cast<long long>(st.st_size)) + "," + std::to_string(static_cast<unsigned long long>(st.st_ino));
-}
-
-std::string of_home(const std::string& path) {  // ("~/x": the home folder's)
-    const char* const home = std::getenv("HOME");
-    return path.starts_with("~/") && home ? home + path.substr(1) : path;
+    return std::to_string(mtime_ns(st)) + "," + std::to_string(static_cast<long long>(st.st_size)) + "," + std::to_string(static_cast<unsigned long long>(st.st_ino));
 }
 
 bool under(const std::string& path, std::string root) {
@@ -55,7 +52,7 @@ std::shared_ptr<const CiteBook> cite_load(const CiteAsk& ask, std::string* stamp
             std::string host, there;
             files.push_back(split_remote(ask.folder, &host, &there) ? remote_path(host, f) : f);
         } else {
-            files.push_back(f.starts_with("~/") ? of_home(f) : ask.folder + "/" + f);
+            files.push_back(f.starts_with("~/") ? from_tilde(f) : ask.folder + "/" + f);
         }
         if (!files.back().ends_with(".bib") && fs_kind(files.back()) == 0) files.back() += ".bib";  // (as BibTeX's \bibliography has them)
     }

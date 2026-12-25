@@ -18,6 +18,7 @@
 #include "notelinks.hpp"
 #include "notesindex.hpp"
 #include "notetemplate.hpp"
+#include "paths.hpp"
 #include "process.hpp"
 #include "remote.hpp"
 #include "strutil.hpp"
@@ -41,9 +42,7 @@ NotesFeature::~NotesFeature() = default;
 
 std::string NotesFeature::folder() const {
     if (const std::string& own = workspace_.notes_window(); !own.empty()) return own;
-    std::string f = workspace_.config().notes_folder;
-    if (f == "~" || f.starts_with("~/"))
-        if (const char* home = std::getenv("HOME")) f = home + f.substr(1);
+    std::string f = from_tilde(workspace_.config().notes_folder);
     while (f.size() > 1 && f.ends_with('/')) f.pop_back();
     return f;
 }

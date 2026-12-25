@@ -8,6 +8,7 @@
 #include <cstdlib>
 #include <set>
 
+#include "paths.hpp"
 #include "utf8.hpp"
 
 namespace blit {
@@ -486,6 +487,15 @@ std::map<std::string, std::string, std::less<>> ioc_rcc_read(std::string_view te
         at = nl + 1;
     }
     return out;
+}
+
+std::string cubemx_program() {
+    if (const char* e = std::getenv("BLIT_CUBEMX"); e && *e) return e;
+    if (std::string p = program_on_path("STM32CubeMX"); !p.empty()) return p;
+    for (const std::string& p : {home_dir() + "/STM32CubeMX/STM32CubeMX", std::string("/Applications/STMicroelectronics/STM32CubeMX.app/Contents/MacOs/STM32CubeMX"),
+                                 std::string("/opt/st/stm32cubemx/STM32CubeMX"), std::string("/usr/local/STMicroelectronics/STM32Cube/STM32CubeMX/STM32CubeMX")})
+        if (is_program(p)) return p;
+    return {};
 }
 
 }  // namespace blit

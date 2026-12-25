@@ -4,9 +4,9 @@
 #include <filesystem>
 
 #include <sys/stat.h>
-#include <unistd.h>
 
 #include "json.hpp"
+#include "paths.hpp"
 #include "trust.hpp"
 
 namespace blit {
@@ -82,7 +82,7 @@ std::string js_bin_path(const std::string& dir) {
 
 std::string js_program(const std::string& dir, std::string_view name) {
     for (const std::string& d : folders(dir))
-        if (const std::string p = d + "/node_modules/.bin/" + std::string(name); ::access(p.c_str(), X_OK) == 0) return p;
+        if (const std::string p = d + "/node_modules/.bin/" + std::string(name); is_program(p)) return p;
     return {};
 }
 

@@ -36,23 +36,15 @@ bool hls_project(const std::string& root, HlsProject* p, std::string* place) {
 // The newest file under `dir` whose name ends with `end`.
 std::string newest(const std::string& dir, std::string_view end) {
     std::string best;
-    std::filesystem::file_time_type when{};
+    i64 when = 0;
     const std::vector<std::string> found = files_under(dir, {end}, 6, 200);
     for (const std::string& f : found) {
-        std::error_code ec;
-        const auto t = std::filesystem::last_write_time(f, ec);
-        if (!ec && (best.empty() || t > when)) best = f, when = t;
+        if (const i64 t = file_stamp(f); t > when) best = f, when = t;
     }
     // (Another machine's: no time read here, the first found. Its report
     // was "not there yet" after a synthesis over ssh.)
     if (best.empty() && !found.empty()) best = found.front();
     return best;
-}
-
-std::filesystem::file_time_type written(const std::string& f) {
-    std::error_code ec;
-    const auto t = std::filesystem::last_write_time(f, ec);
-    return ec ? std::filesystem::file_time_type::min() : t;
 }
 
 // Files under a folder with one of a tool's endings.
@@ -71,7 +63,7 @@ bool read_schedule(const std::string& root, HlsSchedule* out, std::string* why, 
     std::string mark;
     for (const HlsScheduleTool& t : hls_schedule_tools())
         for (const std::string& f : files_under(root, {t.mark}, 8, 400))
-            if (f.rfind(t.cut) != std::string::npos && (!tool || written(f) > written(mark))) tool = &t, mark = f;
+            if (f.rfind(t.cut) != std::string::npos && (!tool || file_stamp(f) > file_stamp(mark))) tool = &t, mark = f;
     if (!tool) {
         *why = "No HLS schedule here yet:";
         for (const HlsScheduleTool& t : hls_schedule_tools()) *why += (t.name == hls_schedule_tools().front().name ? " " : "; ") + std::string(t.name) + ": " + std::string(t.how);
@@ -93,7 +85,7 @@ bool read_schedule(const std::string& root, HlsSchedule* out, std::string* why, 
         bool any = false;
         for (const std::string& in : {run, root}) {
             std::vector<std::string> found = files_under(in, {e}, 6, 400);
-            std::ranges::stable_sort(found, [&](const std::string& a, const std::string& b) { return written(a) > written(b); });
+            std::ranges::stable_sort(found, [&](const std::string& a, const std::string& b) { return file_stamp(a) > file_stamp(b); });
             for (size_t k = 0; k < std::min<size_t>(found.size(), 20) && !any && !stop.stop_requested(); ++k)
                 if (HlsFile h = take(found[k], 64u << 20); !h.path.empty() && tool->is_more(h)) files.push_back(std::move(h)), any = true;
         }

@@ -9,46 +9,34 @@
 #include <utility>
 
 #include "json.hpp"
+#include "shell.hpp"
 
 namespace blit {
 
 std::vector<ProvWord> prov_words(std::string_view cmd) {
     std::vector<ProvWord> words;
-    std::string w;
-    bool in = false, to = false;  // (to: the word before says that this one is written)
-    auto end_word = [&] {
-        if (!in) return;
-        in = false;
-        std::string text = std::exchange(w, {});
+    bool to = false;  // (the word before says that this one is written)
+    size_t digits = std::string_view::npos;  // (where a word of digits alone ended)
+    for (ShWord& w : sh_line(cmd)) {
+        if (w.op) {
+            if (w.text.contains('>') && w.text != "<>") {
+                if (digits == w.at) words.pop_back();  // (2>: which output, not a word)
+                to = true;
+            } else if (w.text != "&") {  // (&> and >&: still the output's name)
+                to = false;
+            }
+            digits = std::string_view::npos;
+            continue;
+        }
+        const bool number = w.end - w.at == w.text.size() && w.text.find_first_not_of("0123456789") == std::string::npos;
+        digits = number ? w.end : std::string_view::npos;
         // (--output=x.csv, dd's of=disk.img)
         for (const std::string_view flag : {"--output=", "--out=", "--outfile=", "of="})
-            if (text.starts_with(flag)) text.erase(0, flag.size()), to = true;
-        const bool names = text == "-o" || text == "--output" || text == "--out" || text == "--outfile" || text == "-out";
-        words.push_back({std::move(text), to});
+            if (w.text.starts_with(flag)) w.text.erase(0, flag.size()), to = true;
+        const bool names = w.text == "-o" || w.text == "--output" || w.text == "--out" || w.text == "--outfile" || w.text == "-out";
+        words.push_back({std::move(w.text), to});
         to = names;
-    };
-    for (size_t i = 0; i < cmd.size(); ++i) {
-        const char c = cmd[i];
-        if (c == '\'' || c == '"') {
-            const size_t end = std::min(cmd.find(c, i + 1), cmd.size());
-            w += cmd.substr(i + 1, end - i - 1);
-            i = end;
-            in = true;
-        } else if (c == '>') {
-            if (w.find_first_not_of("0123456789") == std::string::npos) w.clear(), in = false;  // (2>: which output, not a word)
-            end_word();
-            to = true;
-            if (i + 1 < cmd.size() && cmd[i + 1] == '|') ++i;
-        } else if (c == ' ' || c == '\t') {
-            end_word();
-        } else if (c == ';' || c == '&' || c == '|' || c == '(' || c == ')' || c == '<' || c == '\n') {
-            end_word();
-            if (c != '&') to = false;  // (&> and >&: still the output's name)
-        } else {
-            w += c, in = true;
-        }
     }
-    end_word();
     return words;
 }
 

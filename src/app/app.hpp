@@ -1497,7 +1497,6 @@ private:
     std::vector<HexComing> hex_coming_;
     bool hex_save(Doc& d, std::string* err);
     void hex_reread(Doc& d);
-    static i64 hex_stamp(const std::string& path);  // its file's change time, here or there (0: not there)
     void hex_goto();
     void hex_find();                  // "Find bytes in the hex view…"
     void hex_find_again(bool back);   // and the next, the one before

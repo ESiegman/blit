@@ -19,6 +19,7 @@
 #include "matlab.hpp"
 #include "matlabsession.hpp"
 #include "matlive.hpp"
+#include "paths.hpp"
 
 extern char** environ;
 
@@ -139,9 +140,9 @@ bool MatliveRunner::start(std::stop_token stop, std::string* why) {
         if (const std::string_view s = *v; std::ranges::none_of(own, [&](const auto& o) { return s.starts_with(o.first + "="); })) env.emplace_back(s);
     for (const auto& [name, value] : own) env.push_back(name + "=" + value);
     std::vector<std::string> folders{folder_};
-    if (const char* home = std::getenv("HOME"); home && *home)
+    if (const std::string home = home_dir(); !home.empty())
         for (const std::string& o : e.own)
-            if (const std::string f = std::string(home) + "/" + o; fs_kind(f) == 2) folders.push_back(f);
+            if (const std::string f = home + "/" + o; fs_kind(f) == 2) folders.push_back(f);
     std::vector<std::string> argv{program_.program};
     argv.insert(argv.end(), e.args.begin(), e.args.end());
     if (!e.octave) argv.push_back(first);

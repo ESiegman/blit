@@ -34,6 +34,7 @@
 #include "packetrun.hpp"
 #include "strutil.hpp"
 #include "trust.hpp"
+#include "vfs.hpp"
 #include "wake.hpp"
 
 namespace blit {
@@ -49,7 +50,7 @@ constexpr const char* kNotArmed = "hardware is not armed for scripts";
 
 i64 mtime_of(const std::string& path) {
     struct stat st{};
-    return ::stat(path.c_str(), &st) ? -1 : static_cast<i64>(st.st_mtime) * 1000 + static_cast<i64>(st.st_size);
+    return ::stat(path.c_str(), &st) ? -1 : mtime_ns(st) + static_cast<i64>(st.st_size);
 }
 
 std::string pad(std::string s, size_t n) {

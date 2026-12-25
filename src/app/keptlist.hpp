@@ -13,14 +13,6 @@ namespace blit {
 // So many seconds, as it is said.
 inline std::string for_text(u64 s) { return time_text(static_cast<double>(s) * 1e9); }
 
-// A folder from ~, where it is in the home folder.
-inline std::string home_short(const std::string& path) {
-    const char* home = std::getenv("HOME");
-    const std::string h = home ? home : "";
-    if (h.size() < 2 || !path.starts_with(h) || (path.size() > h.size() && path[h.size()] != '/')) return path;
-    return "~" + path.substr(h.size());
-}
-
 // A line of `text` a tab's row can have: no line ends, and not the whole of a script.
 inline std::string one_line(std::string text) {
     for (char& c : text)

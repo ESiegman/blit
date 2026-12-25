@@ -15,6 +15,7 @@
 #include <map>
 #include <set>
 
+#include "paths.hpp"
 #include "process.hpp"
 
 namespace blit {
@@ -24,16 +25,6 @@ namespace {
 bool is_dir(const std::string& p) {
     struct stat st{};
     return !p.empty() && ::stat(p.c_str(), &st) == 0 && S_ISDIR(st.st_mode);
-}
-
-bool is_program(const std::string& p) {
-    struct stat st{};
-    return ::stat(p.c_str(), &st) == 0 && S_ISREG(st.st_mode) && ::access(p.c_str(), X_OK) == 0;
-}
-
-std::string real(const std::string& p) {
-    char buf[PATH_MAX];
-    return ::realpath(p.c_str(), buf) ? std::string(buf) : p;
 }
 
 std::string first_line(std::string_view s) {
@@ -108,18 +99,6 @@ const std::vector<ToolAsked>& toolchain_tools() {
     return all;
 }
 
-std::vector<std::string> search_path_dirs(std::string_view value) {
-    std::vector<std::string> out;
-    if (value.empty()) return out;
-    for (size_t at = 0;;) {
-        const size_t end = value.find(':', at);
-        out.emplace_back(value.substr(at, end == std::string_view::npos ? std::string_view::npos : end - at));
-        if (end == std::string_view::npos) break;
-        at = end + 1;
-    }
-    return out;
-}
-
 std::string version_in(std::string_view said) {
     if (const size_t py = said.find("(python "); py != std::string_view::npos && said.starts_with("pip ")) said = said.substr(0, py);  // (pip's own, not its Python's)
     for (size_t i = 0; i < said.size(); ++i) {
@@ -135,17 +114,6 @@ std::string version_in(std::string_view said) {
         return std::string(said.substr(i, e - i));
     }
     return {};
-}
-
-std::vector<std::string> find_on_path(const std::string& name, const std::string& path) {
-    std::vector<std::string> out;
-    std::set<std::string> dirs;  // (each folder once, by where it really is: /bin is /usr/bin on most Linuxes)
-    for (const std::string& d : search_path_dirs(path)) {
-        if (d.empty() || d[0] != '/' || !dirs.insert(real(d)).second) continue;
-        const std::string p = d + "/" + name;
-        if (is_program(p)) out.push_back(p);
-    }
-    return out;
 }
 
 std::vector<ToolSeen> tools_seen(const std::vector<ToolAsked>& asked, const std::string& path, const ToolRun& run) {
@@ -251,12 +219,12 @@ SearchPathSeen path_seen(const std::string& value) {
             if (!d.starts_with("/var/run/com.apple.security.cryptexd/")) s.faults.push_back(d + ": not there");
             continue;
         }
-        if (!where.insert(real(d)).second) continue;  // (a link to a folder already searched)
+        if (!where.insert(real_path(d)).second) continue;  // (a link to a folder already searched)
         for (const std::string& n : names_in(d)) {
             const std::string p = d + "/" + n;
             if (!is_program(p)) continue;
             copies[n].push_back(d);
-            files[n].insert(real(p));
+            files[n].insert(real_path(p));
         }
     }
     for (auto& [n, dirs] : copies)
@@ -294,7 +262,7 @@ SearchPathSeen libs_seen(const std::string& var, const std::string& value, const
     }
     for (auto& [n, dirs] : copies) {
         std::set<std::string> files;
-        for (const std::string& d : dirs) files.insert(real(d + "/" + n));
+        for (const std::string& d : dirs) files.insert(real_path(d + "/" + n));
         if (dirs.size() > 1 && files.size() > 1) s.shadowed.push_back({n, dirs});
     }
     return s;

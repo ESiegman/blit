@@ -157,7 +157,7 @@ Wrote write_board(const std::string& root, std::string config, const ProbeRow& r
             for (const FsEntry& e : fs_list(root))
                 if (e.dir && (e.name.starts_with("build") || e.name.starts_with("cmake-build") || e.name == "out"))
                     for (const std::string& elf : files_under(root + "/" + e.name, {".elf"}, 3, 200))
-                        if (struct stat st {}; ::stat(elf.c_str(), &st) == 0 && static_cast<i64>(st.st_mtime) >= newest) newest = st.st_mtime, program = elf;
+                        if (const i64 when = file_stamp(elf); when > newest) newest = when, program = elf;
         }
         if (fpga && !program.ends_with(".bit")) program.clear();  // (the build's program: a testbench's, not what the board is given)
         // (An FPGA's: its bitstream, the newest a build made, else the one
@@ -165,7 +165,7 @@ Wrote write_board(const std::string& root, std::string config, const ProbeRow& r
         if (fpga && program.empty() && !is_remote(root)) {
             i64 newest = 0;
             for (const std::string& bit : files_under(root, {".bit"}, 4, 200))
-                if (struct stat st {}; ::stat(bit.c_str(), &st) == 0 && static_cast<i64>(st.st_mtime) >= newest) newest = st.st_mtime, program = bit;
+                if (const i64 when = file_stamp(bit); when > newest) newest = when, program = bit;
             for (const std::string& tcl : files_under(root, {".tcl"}, 2, 32)) {
                 std::string t;
                 if (!program.empty() || !fs_read(tcl, &t, 1u << 20)) continue;

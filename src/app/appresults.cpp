@@ -22,6 +22,7 @@
 #include "findbox.hpp"
 #include "applsp.hpp"
 #include "builds.hpp"
+#include "paths.hpp"
 #include "strutil.hpp"
 #include "fsio.hpp"
 #include "lsp.hpp"
@@ -64,15 +65,6 @@ namespace {
 
 constexpr const char* kChanged = " (changed since these results were listed: search again)";
 constexpr size_t kLongest = 2000;  // a line longer than this is shown cut
-
-// A file's name as a heading shows it: from the project folder, or from ~ (as the lists do).
-std::string shown_name(const std::string& path, const std::string* root) {
-    if (root && path.size() > root->size() + 1 && path.starts_with(*root) && path[root->size()] == '/') return path.substr(root->size() + 1);
-    const char* home = SDL_getenv("HOME");
-    const size_t h = home ? std::strlen(home) : 0;
-    if (h > 1 && path.size() > h && path.starts_with(home) && path[h] == '/') return "~" + path.substr(h);
-    return path;
-}
 
 std::string leaf_of(const std::string& path) { return std::string(path_base(path)); }
 
@@ -265,7 +257,7 @@ void App::results_fill(Doc& d, i64 near_row, i32 near_hit) {
         std::map<u32, std::vector<size_t>> on;  // the hits on each line
         for (const size_t i : idx) on[t.hits[i].line].push_back(i);
         if (!text.empty()) put({}, "", {});
-        const std::string head = shown_name(path, root) + "  (" + std::to_string(idx.size()) + (idx.size() == 1 ? " hit)" : " hits)");
+        const std::string head = short_path(path, root) + "  (" + std::to_string(idx.size()) + (idx.size() == 1 ? " hit)" : " hits)");
         ResultsTab::Row h;
         h.file = fi;
         put(h, head, {{0u, u8{3}}});

@@ -14,6 +14,7 @@
 #include "look.hpp"
 #include "lsp.hpp"
 #include "mainqueue.hpp"
+#include "paths.hpp"
 #include "remote.hpp"
 #include "strutil.hpp"
 #include "textbox.hpp"
@@ -35,11 +36,6 @@ std::string key_of(const std::string& path) {
     std::error_code ec;
     const std::filesystem::path real = std::filesystem::weakly_canonical(path, ec);
     return ec ? path : real.string();
-}
-
-std::string home_folder() {
-    const char* const home = std::getenv("HOME");
-    return home ? home : "";
 }
 
 std::string name_of(const std::string& path) { return std::string(path_base(path)); }
@@ -152,7 +148,7 @@ void LiterateFeature::read(const std::string& note, std::function<void(const Rea
         if (!open) fs_read(note, &text, kMostText);
         r->text = std::move(text);
         Literate lit = literate_read(r->text);
-        const std::string folder = parent_of(note), home = home_folder(), note_key = key_of(note);
+        const std::string folder = parent_of(note), home = home_dir(), note_key = key_of(note);
         StateDb* const db = blit_state();
         std::map<std::string, std::string> names;  // (by the file)
         for (LitFile& of : lit.files) {
@@ -528,7 +524,7 @@ void LiterateFeature::problems(std::vector<BuildProblem>* found) {
         else if (const Doc* const d = session_.edit_doc(note); d && !d->loading) k.text = d->ed.buf.text(0, d->ed.buf.size());
         const Literate lit = literate_read(k.text);
         for (const LitFile& f : lit.files)
-            if (const std::string p = literate_path(f.name, parent_of(note), lit.base, home_folder()); !p.empty() && key_of(p) == key) k.file = f;
+            if (const std::string p = literate_path(f.name, parent_of(note), lit.base, home_dir()); !p.empty() && key_of(p) == key) k.file = f;
         if (k.file.code.lines.empty()) return nullptr;
         const std::optional<LitKept> kept = is_remote(path) ? literate_kept(*db, key) : std::nullopt;
         k.now = lit_lines(kept ? kept->text : text_of(path, &open));

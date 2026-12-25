@@ -10,6 +10,7 @@
 #include "hops.hpp"
 #include "json.hpp"
 #include "strutil.hpp"
+#include "uri.hpp"
 
 namespace blit {
 
@@ -177,7 +178,7 @@ constexpr LocalEnvKind kKinds[] = {
      .read = nix_read,
      .enters_stopped = true,
      .shell = [](const std::string& n) {
-         const std::string at = hop_name_path(n);
+         const std::string at = percent_decoded(n);
          Words w = {"develop", "--extra-experimental-features", "nix-command flakes"};
          if (at.ends_with(".nix")) w.push_back("--file");
          w.push_back(at);

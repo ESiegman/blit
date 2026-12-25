@@ -95,7 +95,7 @@ Inspect::Inspect(std::string overview, InspectRemote remote) : path_(std::move(o
 
 void Inspect::start() {
     state_ = kReading;
-    stamp_ = static_cast<u64>(PictureStore::file_stamp(path_));
+    stamp_ = static_cast<u64>(file_stamp(path_));
     a_.path = path_;
     a_.read = start_read(path_);
 }

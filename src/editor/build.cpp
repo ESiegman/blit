@@ -1284,7 +1284,7 @@ std::string gpu_dump_of(std::string_view cmd) {
         if (words[i] == kGpuDumpWord && i + 1 < words.size()) return words[i + 1];
         // (Or one's own: ROCM_DEBUG_AGENT_OPTIONS's --output=FILE, from where it runs.)
         if (words[i].starts_with("ROCM_DEBUG_AGENT_OPTIONS=")) {
-            const std::vector<std::string> opts = sh_words(std::string_view(words[i]).substr(25));
+            const std::vector<std::string> opts = command_words(std::string_view(words[i]).substr(25));
             for (const std::string& o : opts)
                 if (o.starts_with("--output=")) return o.substr(9);
         }

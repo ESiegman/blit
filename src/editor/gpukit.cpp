@@ -10,6 +10,7 @@
 #include <map>
 
 #include "amount.hpp"
+#include "cxxtext.hpp"
 #include "strutil.hpp"
 #include "csv.hpp"
 #include "shell.hpp"
@@ -757,17 +758,6 @@ std::vector<std::string> gpu_visible_vars(const std::string& ids) {
 
 namespace {
 
-// A database's entry's words (its "arguments", else its "command" split).
-std::vector<std::string> entry_words(const json::Value& c) {
-    std::vector<std::string> argv;
-    if (c["arguments"].is_array()) {
-        for (const json::Value a : c["arguments"]) argv.emplace_back(a.str());
-    } else {
-        argv = command_words(c["command"].str());
-    }
-    return argv;
-}
-
 void take_archs(std::string_view list, std::vector<std::string>* named) {
     for (size_t at = 0; at <= list.size();) {
         size_t comma = list.find(',', at);
@@ -806,7 +796,7 @@ std::vector<std::string> db_offload_archs(std::string_view db) {
     std::vector<std::string> out;
     if (!doc.parse(std::string(db)) || !doc.root().is_array()) return out;
     for (const json::Value c : doc.root()) {
-        std::vector<std::string> argv = entry_words(c);
+        std::vector<std::string> argv = db_entry_words(c);
         for (const std::string& a : command_archs(&argv, false))
             if (std::find(out.begin(), out.end(), a) == out.end()) out.push_back(a);
         if (out.size() > 32) break;
@@ -820,7 +810,7 @@ std::string hip_db_with_pass(std::string_view db, const std::string& pass, const
     json::Writer w;
     w.begin_array();
     for (const json::Value c : doc.root()) {
-        std::vector<std::string> argv = entry_words(c);
+        std::vector<std::string> argv = db_entry_words(c);
         const bool hip = !argv.empty() && (pass == "host" || pass == "device") && hip_command(argv, c["file"].str());
         if (hip) {
             std::erase_if(argv, [](const std::string& x) { return x == "--cuda-host-only" || x == "--cuda-device-only" || x == "--offload-host-only" || x == "--offload-device-only"; });

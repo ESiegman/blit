@@ -97,18 +97,6 @@ enum : int { kAtCursor, kAtCenter, kAtEditor, kAtTopRight, kAtBottomRight };
 enum : int { kCloseEsc, kCloseMove, kCloseNever };
 enum : int { kInfo, kWarn, kError };
 
-
-
-inline i64 stamp_of(const std::string& path) {
-    struct stat st;
-    if (::stat(path.c_str(), &st) != 0) return 0;
-#if defined(__APPLE__)
-    return static_cast<i64>(st.st_mtimespec.tv_sec) * 1'000'000'000 + st.st_mtimespec.tv_nsec;
-#else
-    return static_cast<i64>(st.st_mtim.tv_sec) * 1'000'000'000 + st.st_mtim.tv_nsec;
-#endif
-}
-
 // "file", "dir", or nothing (nullptr: not there, a link to nothing among them).
 // (A path on another machine is asked of it, when it is connected; scripts run on the main thread, which does not wait for that.)
 inline const char* kind_of(const std::string& path) {

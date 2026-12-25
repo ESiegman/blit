@@ -10,6 +10,7 @@
 #include "base64.hpp"
 #include "json.hpp"
 #include "strutil.hpp"
+#include "uri.hpp"
 
 namespace blit {
 
@@ -84,20 +85,6 @@ void secrets_of(std::string_view text, const std::string& origin, std::vector<Ne
 
 using Values = std::map<std::string, std::string, std::less<>>;
 
-std::string percent(std::string_view s) {
-    std::string out;
-    for (const char c : s) {
-        if (std::isalnum(static_cast<unsigned char>(c)) || c == '-' || c == '.' || c == '_' || c == '~') {
-            out += c;
-            continue;
-        }
-        char b[4];
-        std::snprintf(b, sizeof b, "%%%02X", static_cast<unsigned>(static_cast<unsigned char>(c)));
-        out += b;
-    }
-    return out;
-}
-
 std::string put_secrets(std::string_view text, const Values& values, bool in_url) {
     std::string out;
     size_t at = 0, from = 0, to = 0;
@@ -105,7 +92,7 @@ std::string put_secrets(std::string_view text, const Values& values, bool in_url
         out += text.substr(at, from - at);
         const auto it = name.starts_with("secret:") ? values.find(name.substr(7)) : values.end();
         if (it == values.end()) out += text.substr(from, to - from);
-        else out += in_url ? percent(it->second) : it->second;
+        else out += in_url ? percent_encoded(it->second) : it->second;
     }
     return out += text.substr(at);
 }
@@ -339,7 +326,7 @@ std::string net_fill(const NetPlan& plan, const Values& values, NetAsk* ask) {
         // (As an answer may say it back: in JSON, in an address.)
         std::string q = json::quoted(it->second);
         q = q.substr(1, q.size() - 2);
-        for (std::string other : {q, percent(it->second)})
+        for (std::string other : {q, percent_encoded(it->second)})
             if (other != it->second) ask->hide.emplace_back(std::move(other), shown);
     }
     HttpAsk& h = ask->http;

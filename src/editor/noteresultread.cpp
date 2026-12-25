@@ -22,6 +22,7 @@
 #include "fpgahistory.hpp"
 #include "fsio.hpp"
 #include "noteresultdraw.hpp"
+#include "paths.hpp"
 #include "provlog.hpp"
 #include "remote.hpp"
 #include "runfeed.hpp"
@@ -29,6 +30,7 @@
 #include "statedb.hpp"
 #include "strutil.hpp"
 #include "testtally.hpp"
+#include "vfs.hpp"
 #include "wave.hpp"
 #include "wavedump.hpp"
 #include "wavemodel.hpp"
@@ -189,12 +191,7 @@ struct Written {
 std::optional<Written> written(const std::string& path) {
     struct stat st{};
     if (is_remote(path) || ::stat(path.c_str(), &st) != 0 || !S_ISREG(st.st_mode)) return std::nullopt;
-#ifdef __APPLE__
-    const i64 fine = st.st_mtimespec.tv_nsec;
-#else
-    const i64 fine = st.st_mtim.tv_nsec;
-#endif
-    return Written{static_cast<i64>(st.st_mtime), std::to_string(st.st_mtime) + "." + std::to_string(fine) + " " + std::to_string(st.st_size)};
+    return Written{static_cast<i64>(st.st_mtime), std::to_string(mtime_ns(st)) + " " + std::to_string(st.st_size)};
 }
 
 // The project a file is in: the nearest folder over it that blit has kept runs of ("": none).
@@ -512,7 +509,7 @@ void kept_write(const std::string& path, NoteResult* r, const std::string& pictu
 // The result as it is now, here. `kept`: what was kept of it, which a file
 // with the same time and size is known to give again.
 std::optional<NoteResult> read_now(const NoteResultAsk& a, const NoteResult* kept, std::string* picture, i64* newest, std::string* why, std::stop_token stop) {
-    const std::string at = note_result_path(a.target);
+    const std::string at = from_tilde(a.target);
     if (is_remote(at)) return *why = "it is on another machine, which a note does not ask", std::nullopt;
     if (!at.starts_with('/')) return *why = "a whole path is wanted, or one from ~/", std::nullopt;
     if (const RunKind* const kind = run_kind(a.kind)) {
@@ -554,7 +551,7 @@ std::optional<NoteResult> read_now(const NoteResultAsk& a, const NoteResult* kep
 bool shut_out(const NoteResultAsk& a, const NoteResultHome& notes) {
     if (notes.shut.empty()) return false;
     char at[PATH_MAX], top[PATH_MAX];
-    return !::realpath(note_result_path(a.target).c_str(), at) || !::realpath(notes.folder.c_str(), top) || !(std::string(at) + "/").starts_with(std::string(top) + "/");
+    return !::realpath(from_tilde(a.target).c_str(), at) || !::realpath(notes.folder.c_str(), top) || !(std::string(at) + "/").starts_with(std::string(top) + "/");
 }
 
 }  // namespace
@@ -568,17 +565,6 @@ NoteResultHome note_result_home_of(const NoteFolders& folders, std::string_view 
 }
 
 std::string note_results_folder(const std::string& notes) { return notes + "/attachments/results"; }
-
-std::string note_result_path(const std::string& path) {
-    if (path == "~" || path.starts_with("~/"))
-        if (const char* home = std::getenv("HOME")) return home + path.substr(1);
-    return path;
-}
-
-std::string note_result_home(const std::string& path) {
-    const char* const home = std::getenv("HOME");
-    return home && *home && path.starts_with(std::string(home) + "/") ? "~" + path.substr(std::string_view(home).size()) : path;
-}
 
 bool note_result_picture(std::string_view path) {
     const std::string s = str_lower(path);
@@ -606,7 +592,7 @@ NoteResultShown note_result_get(const std::string& block, const NoteResultHome& 
     i64 newest = 0;
     if (s.ask.run && has && kept.at == s.ask.run) {
         std::string no;
-        const std::string at = note_result_path(s.ask.target);
+        const std::string at = from_tilde(s.ask.target);
         if (const RunKind* const kind = run_kind(s.ask.kind)) {
             if (const std::shared_ptr<StateDb> db = state_of(at))
                 if (const std::vector<NoteResultRun> runs = kind->runs(*db, s.ask.task); !runs.empty()) newest = runs[0].at;
@@ -645,7 +631,7 @@ std::vector<NoteResultRun> note_result_runs(const std::string& block, const Note
     std::string why;
     std::vector<NoteResultRun> out;
     if (!note_result_ask(block, &a, &why)) return out;
-    const std::string at = note_result_path(a.target);
+    const std::string at = from_tilde(a.target);
     if (shut_out(a, notes)) {
     } else if (const RunKind* const kind = run_kind(a.kind)) {
         if (const std::shared_ptr<StateDb> db = state_of(at)) out = kind->runs(*db, a.task);
@@ -663,7 +649,7 @@ std::vector<std::string> note_result_watched(const std::string& block, const Not
     std::string why;
     if (!note_result_ask(block, &a, &why)) return {};
     std::vector<std::string> out{note_results_folder(notes.folder)};
-    const std::string at = note_result_path(a.target);
+    const std::string at = from_tilde(a.target);
     if (shut_out(a, notes) || is_remote(at) || !at.starts_with('/')) return out;
     // (The folder: a database's changes are first in a file beside it.)
     const auto state = [&](const std::string& project) { out.emplace_back(path_dir(project_state(project, "state.db"))); };
@@ -680,7 +666,7 @@ std::vector<NoteResultFound> note_results_of(const std::string& project) {
     std::vector<NoteResultFound> out;
     const std::shared_ptr<StateDb> db = state_of(project);
     if (!db) return out;
-    const std::string target = note_result_home(project);
+    const std::string target = tilde_path(project);
     const auto add = [&](NoteResultAsk::Kind kind, const std::string& task, const std::string& said) {
         for (const NoteResultFound& f : out)
             if (f.ask.kind == kind && f.ask.task == task) return;

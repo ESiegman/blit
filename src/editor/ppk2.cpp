@@ -8,6 +8,7 @@
 #include <utility>
 
 #include "fsio.hpp"
+#include "paths.hpp"
 
 namespace blit {
 
@@ -158,7 +159,7 @@ bool ppk2_command(const Ppk2Ask& ask, std::vector<std::string>* argv, std::strin
         *why = "Cannot write the PPK2's helper: " + err;
         return false;
     }
-    if (::access(python.c_str(), X_OK) != 0) {
+    if (!is_program(python)) {
         *missing = true;
         *why = "The PPK2 helper's Python packages are not installed (ppk2-api, pyserial: blit offers to install them)";
         return false;

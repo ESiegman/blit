@@ -26,7 +26,7 @@ namespace {
 
 constexpr int kGitMs = 60'000;
 
-std::string real_path(const std::string& path) {
+std::string real_or_none(const std::string& path) {
     char real[PATH_MAX];
     return ::realpath(path.c_str(), real) ? std::string(real) : std::string();
 }
@@ -35,7 +35,7 @@ std::string real_path(const std::string& path) {
 
 std::string repository_of(const std::string& given) {
     if (given.empty() || is_remote(given)) return {};
-    std::string dir = real_path(given);
+    std::string dir = real_or_none(given);
     while (!dir.empty()) {
         if (fs_kind(dir + (dir == "/" ? ".git" : "/.git"))) return dir;
         if (dir == "/") break;

@@ -8,6 +8,7 @@
 #include "appplugins.hpp"
 #include "appscriptdocs.hpp"
 #include "overrides.hpp"
+#include "paths.hpp"
 #include "scriptdoc.hpp"
 #include "workspacefile.hpp"
 
@@ -541,7 +542,7 @@ struct ScriptApi::Area<LayoutLua> : ScriptApi {
     // one), or as given if it is from the tree's folder (whichever that is).
     static std::string tree_path(lua_State* L, int i) {
         std::string path(str_at(L, i));
-        if (path.starts_with("~/") && SDL_getenv("HOME")) path = std::string(SDL_getenv("HOME")) + path.substr(1);
+        path = from_tilde(path);
         while (path.starts_with("./")) path.erase(0, 2);
         while (path.size() > 1 && path.back() == '/') path.pop_back();
         if (char buf[PATH_MAX]; !path.empty() && path[0] == '/' && ::realpath(path.c_str(), buf)) path = buf;

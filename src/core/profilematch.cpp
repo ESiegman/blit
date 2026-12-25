@@ -4,36 +4,17 @@
 
 #include <cctype>
 
+#include "strutil.hpp"
+
 namespace blit {
 
 namespace {
-
-char low(char c) { return static_cast<char>(std::tolower(static_cast<unsigned char>(c))); }
-
-bool glob(std::string_view p, std::string_view s) {
-    size_t pi = 0, si = 0, star = std::string_view::npos, back = 0;
-    while (si < s.size()) {
-        if (pi < p.size() && (p[pi] == '?' || (p[pi] != '*' && low(p[pi]) == low(s[si])))) {
-            ++pi, ++si;
-        } else if (pi < p.size() && p[pi] == '*') {
-            star = pi++;
-            back = si;
-        } else if (star != std::string_view::npos) {
-            pi = star + 1;
-            si = ++back;
-        } else {
-            return false;
-        }
-    }
-    while (pi < p.size() && p[pi] == '*') ++pi;
-    return pi == p.size();
-}
 
 bool timed(const SettingsProfile& p) { return p.from >= 0 || p.to >= 0 || p.days; }
 
 }  // namespace
 
-bool display_match(std::string_view pattern, std::string_view name) { return pattern.empty() || glob(pattern, name); }
+bool display_match(std::string_view pattern, std::string_view name) { return pattern.empty() || wild_match(pattern, name, true); }
 
 bool profile_applies(const SettingsProfile& p, std::string_view display, LocalClock now) {
     if (!display_match(p.monitor, display)) return false;

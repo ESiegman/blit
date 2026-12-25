@@ -53,6 +53,7 @@
 #include "missing.hpp"
 #include "notefolders.hpp"
 #include "notemd.hpp"
+#include "paths.hpp"
 #include "remote.hpp"
 #include "textbox.hpp"
 #include "throwaway.hpp"
@@ -222,15 +223,6 @@ struct Recent {
     // change of the list (-1: not yet), not as the mouse moves.
     std::int8_t there = -1;
 };
-
-std::string home_short(const std::string& path) {
-    const char* home = SDL_getenv("HOME");
-    if (!home || !*home) return path;
-    const std::string h(home);
-    if (path == h) return "~";
-    if (path.size() > h.size() && path.starts_with(h) && path[h.size()] == '/') return "~" + path.substr(h.size());
-    return path;
-}
 
 bool exists(const std::string& path, bool dir) {
     if (is_remote(path)) return true;  // (another machine's: not asked about until it is opened)
@@ -1045,7 +1037,7 @@ void App::start_layout(FrameDesc& fd) {
                 const size_t slash = path.find_last_of('/');
                 std::string base = slash == std::string::npos ? path : path.substr(slash + 1);
                 if (base.empty()) base = path;
-                std::string where = home_short(slash == std::string::npos ? std::string() : path.substr(0, std::max<size_t>(slash, 1)));
+                std::string where = tilde_path(slash == std::string::npos ? std::string() : path.substr(0, std::max<size_t>(slash, 1)));
                 if (const int tabs = it.recent.dir ? session_tabs(path) : 0; tabs > 0)  // (what opening it brings back)
                     where += " \xC2\xB7 " + std::to_string(tabs) + (tabs == 1 ? " tab" : " tabs");
                 icon(r, label_col, file_icon(base, it.recent.dir, false));
@@ -1286,7 +1278,7 @@ void App::start_studio(FrameDesc& fd) {
             const size_t slash = path.find_last_of('/');
             std::string name = slash == std::string::npos ? path : path.substr(slash + 1);
             if (name.empty()) name = path;
-            std::string where = home_short(slash == std::string::npos ? std::string() : path.substr(0, std::max<size_t>(slash, 1)));
+            std::string where = tilde_path(slash == std::string::npos ? std::string() : path.substr(0, std::max<size_t>(slash, 1)));
             const FileIcon fi = file_icon(name, it.recent.dir, false);
             // A project's tile: its initial on a colour of its own.
             const int t = pt(30), ty = ly + (rh - t) / 2;
@@ -1423,8 +1415,8 @@ void App::project_page(bool on) {
             // or `open` that is /): where that is one of the user's and no
             // repository's own, a folder to make projects in. Else ~/Dev,
             // else home.)
-            const char* home = SDL_getenv("HOME");
-            const std::string h = home && *home ? home : "/";
+            const std::string home = home_dir();
+            const std::string h = !home.empty() ? home : "/";
             auto fits = [&](const std::string& d) { return h != "/" && d.starts_with(h + "/") && fs_kind(d) == 2 && fs_kind(d + "/.git") == 0 && fs_kind(d + "/.jj") == 0; };
             std::string open = panel_root() && !is_remote(*panel_root()) ? *panel_root() : std::string();
             while (open.size() > 1 && open.ends_with('/')) open.pop_back();
@@ -1497,7 +1489,7 @@ void App::project_edit(const std::string& typed) {
     switch (row.what) {
         case kFormName: find_choose(kFindInput, "Name", typed.empty() ? s.name : typed, done("name"), !typed.empty()); break;
         case kFormWhere: {  // a folder: the box that opens folders, starting where it is set
-            std::string start = typed.empty() ? home_short(s.where) + "/" : typed;
+            std::string start = typed.empty() ? tilde_path(s.where) + "/" : typed;
             find_choose(kFindFolder, "Make it in", start, done("where"));
             break;
         }
@@ -1813,9 +1805,7 @@ void App::project_set(const std::string& key, const std::string& value) {
     } else if (key == "name") {
         s.name = value;
     } else if (key == "where") {
-        std::string w = value;
-        const char* home = SDL_getenv("HOME");
-        if (home && *home && (w == "~" || w.starts_with("~/"))) w = home + w.substr(1);
+        std::string w = from_tilde(value);
         while (w.size() > 1 && w.back() == '/') w.pop_back();
         s.where = w;
         project_facts();
@@ -1904,15 +1894,15 @@ bool App::project_create() {
     std::thread([wp = std::weak_ptr(start_), c = std::move(c)]() mutable {
         const std::string& dir = c.dir;
         std::string err;
-        if (!reached(dir)) c.error = "Cannot make " + home_short(dir) + ": " + remote_error(dir);
+        if (!reached(dir)) c.error = "Cannot make " + tilde_path(dir) + ": " + remote_error(dir);
         if (c.error.empty()) {
             const int there = fs_kind(dir);
-            if (there == 1 || (there == 2 && !fs_list(dir).empty())) c.error = home_short(dir) + " is there already.";
+            if (there == 1 || (there == 2 && !fs_list(dir).empty())) c.error = tilde_path(dir) + " is there already.";
         }
         if (c.error.empty())
             for (const auto& [source, lib] : c.usages)
                 if (!c.values.contains("usage:" + lib)) c.values["usage:" + lib] = source == "rocm" ? rocm_usage(c.rocm_access, lib) : vcpkg_usage(c.vcpkg_access, lib);
-        if (c.error.empty() && !fs_mkdirs(dir, &err)) c.error = "Cannot make " + home_short(dir) + ": " + err;
+        if (c.error.empty() && !fs_mkdirs(dir, &err)) c.error = "Cannot make " + tilde_path(dir) + ": " + err;
         if (c.error.empty() && !c.scripted) {
             const ProjectPlan plan = c.plan(c.values);
             std::vector<std::string> made = {dir};  // (the folders made: each once)
@@ -1920,13 +1910,13 @@ bool App::project_create() {
                 const std::string path = dir + "/" + f.path, folder = path.substr(0, path.find_last_of('/'));
                 if (std::find(made.begin(), made.end(), folder) == made.end()) {
                     if (!fs_mkdirs(folder, &err)) {
-                        c.error = "Cannot write " + home_short(path) + ": " + err;
+                        c.error = "Cannot write " + tilde_path(path) + ": " + err;
                         break;
                     }
                     made.push_back(folder);
                 }
                 if (!fs_write(path, f.text, &err)) {
-                    c.error = "Cannot write " + home_short(path) + ": " + err;
+                    c.error = "Cannot write " + tilde_path(path) + ": " + err;
                     break;
                 }
             }
@@ -2109,7 +2099,7 @@ void App::project_cells(u32 cols, u32 rows) {
                     note = s.facts.uv_missing + (v.contains("manager") && v.at("manager") == "uv" ? "" : ", so pip is used"), note_ink = ink::kWarning;
                 break;
             }
-            case kFormCreate: note = "Makes " + home_short(s.where + "/" + (s.name.empty() ? std::string("\xE2\x80\xA6") : s.name)) + " and opens its main file"; break;
+            case kFormCreate: note = "Makes " + tilde_path(s.where + "/" + (s.name.empty() ? std::string("\xE2\x80\xA6") : s.name)) + " and opens its main file"; break;
         }
     }
 
@@ -2189,7 +2179,7 @@ void App::project_cells(u32 cols, u32 rows) {
                 if (s.name.empty()) put(box, font, y, value_col, "Type a name", ink::kMuted);
                 else put(box, font, y, value_col, fit_text(s.name, value_room), ink::kText);
                 break;
-            case kFormWhere: put(box, font, y, value_col, fit_text(home_short(s.where), value_room, true), ink::kText); break;
+            case kFormWhere: put(box, font, y, value_col, fit_text(tilde_path(s.where), value_room, true), ink::kText); break;
             case kFormGit: put_switch(y, s.git, chosen); break;
             case kFormField: {
                 const ProjectField& f = k->fields[r.field];
@@ -2259,7 +2249,7 @@ void App::project_cells(u32 cols, u32 rows) {
         const bool waiting = s.pypi_loading && s.pypi_wanted;  // (PyPI's list on its way: not a problem)
         put(box, font, msg_row, s.left, fit_text(s.error, s.width), waiting ? ink::kMuted : ink::kError);
     } else if (s.creating) {  // (on its thread: and first, what the machine has, if that has not come)
-        const std::string what = "Creating " + s.name + (remote ? " on " + hop_label(host) : " in " + home_short(s.where)) +
+        const std::string what = "Creating " + s.name + (remote ? " on " + hop_label(host) : " in " + tilde_path(s.where)) +
                                  (s.create_wanted ? ": looking at what " + std::string(remote ? "it" : "this machine") + " has first" : std::string());
         put(box, font, msg_row, s.left, fit_text(what + "\xE2\x80\xA6", s.width), ink::kMuted);
     } else if (s.libraries_wanted) {
@@ -2275,7 +2265,7 @@ std::string App::project_facts_dump() {
     if (s.kinds.empty()) project_page(true);
     project_facts_wait();
     const StartUi::Facts& f = s.facts;
-    return "vcpkg=" + home_short(f.vcpkg_root) + " ports=" + std::to_string(f.vcpkg_ports.size()) + " baseline=" + f.vcpkg_baseline.substr(0, 10) +
+    return "vcpkg=" + tilde_path(f.vcpkg_root) + " ports=" + std::to_string(f.vcpkg_ports.size()) + " baseline=" + f.vcpkg_baseline.substr(0, 10) +
            " rocm=" + f.rocm_root + " gpus=" + f.gpus + " uv=" + f.uv_version + " pkg-config=" + std::to_string(f.pkgconfig.size()) +
            (f.uv_missing.empty() && f.pkgconfig_missing.empty() ? "" : " | missing:") + (f.uv_missing.empty() ? "" : " " + f.uv_missing + ";") +
            (f.pkgconfig_missing.empty() ? "" : " " + f.pkgconfig_missing + ";");
@@ -2354,7 +2344,7 @@ std::string App::project_dump() {
     project_facts_apply();
     const ProjectKind* k = s.chosen();
     if (!k) return "no kinds";
-    std::string out = "kind=" + k->name + " name=" + s.name + " where=" + home_short(s.where) + " git=" + (s.git ? "on" : "off") + " |";
+    std::string out = "kind=" + k->name + " name=" + s.name + " where=" + tilde_path(s.where) + " git=" + (s.git ? "on" : "off") + " |";
     const ProjectValues& v = s.values[k->name];
     for (const ProjectField& f : k->fields)
         if (f.shown(v)) {
@@ -2365,7 +2355,7 @@ std::string App::project_dump() {
     if (s.creating) out += " | creating";
     if (s.libraries_wanted) out += " | looking";
     if (!s.error.empty()) out += " | error: " + s.error;
-    if (!s.made.empty()) out += " | made " + home_short(s.made);
+    if (!s.made.empty()) out += " | made " + tilde_path(s.made);
     if (const std::string lacks = project_lacks(); !lacks.empty()) out += " | lacks: " + lacks;
     return out;
 }
@@ -2378,7 +2368,7 @@ std::string App::start_dump() {
     std::string out = "start";
     for (size_t i = 0; i < s.items.size(); ++i) {
         const StartUi::Item& it = s.items[i];
-        out += std::string(i == s.sel ? " >" : " ") + it.key + ":" + (it.act == kRecent || it.act == kNote ? home_short(it.recent.path) + (it.recent.dir ? "/" : "") : it.label);
+        out += std::string(i == s.sel ? " >" : " ") + it.key + ":" + (it.act == kRecent || it.act == kNote ? tilde_path(it.recent.path) + (it.recent.dir ? "/" : "") : it.label);
         if (const int tabs = it.act == kRecent && it.recent.dir ? session_tabs(it.recent.path) : 0; tabs > 0) out += "(" + std::to_string(tabs) + ")";
     }
     if (s.sel >= static_cast<size_t>(StartUi::kTemplate) && s.sel - static_cast<size_t>(StartUi::kTemplate) < s.templates.size())  // (a template chosen on the welcome page)

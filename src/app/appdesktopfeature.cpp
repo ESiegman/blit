@@ -106,11 +106,6 @@ std::string last_line(const std::string& out) {
 
 std::string name_of(const std::string& path) { return std::string(path_base(path)); }
 
-i64 file_stamp(const std::string& path) {
-    SDL_PathInfo info;
-    return SDL_GetPathInfo(path.c_str(), &info) ? static_cast<i64>(info.modify_time) : 0;
-}
-
 void wipe(std::string& s) {
     volatile char* w = s.data();
     for (size_t i = 0; i < s.size(); ++i) w[i] = 0;

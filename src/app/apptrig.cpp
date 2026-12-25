@@ -340,7 +340,7 @@ void TrigFeature::try_on() {
     TrigUi& u = *ui_;
     const u64 turn = ++u.turn;
     ++u.trying;
-    const i64 stamp = is_remote(u.on) ? 0 : stamp_of(u.on);
+    const i64 stamp = file_stamp(u.on);
     if (u.wave && (u.wave_of != u.on || u.wave_stamp != stamp)) u.wave = nullptr;
     fill(-1);
     tasks_.job([this, turn, stamp, on = u.on, seq = u.seq, wave = u.wave, name = leaf(u.path), root = u.root, own = signals_of(hdl_tools_.ila_probes())](std::stop_token stop) -> std::function<void()> {

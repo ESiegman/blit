@@ -19,6 +19,7 @@
 #include "kernel.hpp"
 #include "notebook.hpp"
 #include "notemd.hpp"
+#include "paths.hpp"
 #include "remote.hpp"
 
 namespace blit {
@@ -198,7 +199,7 @@ void KeptKernelsFeature::fill() {
         text += t + "\n";
         u.lines.push_back(row);
     };
-    const auto file = [](const Row& r) { return one_line(r.machine.empty() ? home_short(r.path()) : r.path()); };
+    const auto file = [](const Row& r) { return one_line(r.machine.empty() ? tilde_path(r.path()) : r.path()); };
     size_t names = 0, langs = 0;  // (a column each, as wide as the widest)
     for (const Row& r : u.rows) names = std::max(names, std::min<size_t>(columns_of(file(r)), 64)), langs = std::max(langs, columns_of(language_of(r.k)));
     const auto pad = [](std::string s, size_t to) { return s + std::string(to + 2 - std::min(to, columns_of(s)), ' '); };

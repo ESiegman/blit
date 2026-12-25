@@ -38,6 +38,7 @@
 #include "appremote.hpp"
 #include "appscriptdocs.hpp"
 #include "appworkset.hpp"
+#include "paths.hpp"
 #include "scripthooks.hpp"
 #include "safewrite.hpp"
 #include "secret.hpp"
@@ -381,22 +382,8 @@ std::string host_down(const std::string& root) {
     return {};
 }
 
-std::string home_dir() {
-    const char* h = SDL_getenv("HOME");
-    std::string s = h ? h : "";
-    while (s.size() > 1 && s.back() == '/') s.pop_back();
-    return s;
-}
-
-// A path as it is shown: "~" for the home folder.
-std::string tilde(const std::string& path) {
-    const std::string h = home_dir();
-    if (!h.empty() && (path == h || path.starts_with(h + "/"))) return "~" + path.substr(h.size());
-    return path;
-}
-
 // As it is shown where nothing is typed onto it: a commit's or an image's by its name.
-std::string shown_path(const std::string& path) { return tree_address(path) ? tree_shown(path) : tilde(path); }
+std::string shown_path(const std::string& path) { return tree_address(path) ? tree_shown(path) : tilde_path(path); }
 
 // A path as it is typed, in full: "~" is the home folder, and one that does
 // not start at the root starts at `base`.
@@ -1165,7 +1152,7 @@ void App::find_open(int mode, const std::string& typed) {
             f.all = !f.typed.empty();
         }
     } else if (f.path() && f.typed.empty()) {
-        f.typed = tilde(workdir) + "/";  // a path starts in the working directory
+        f.typed = tilde_path(workdir) + "/";  // a path starts in the working directory
     }
     f.opened_with = f.typed;
     f.used = false;
@@ -1562,7 +1549,7 @@ int App::find_replay(const CommandAnswer& a, int how) {
             chose(a.text);
             return kReplayDone;
         }
-        f.typed = tilde(a.text);
+        f.typed = tilde_path(a.text);
         find_query();
     }
     f.touch();
@@ -2526,7 +2513,7 @@ void App::find_accept() {
     const std::string here = f.dir.size() > 1 ? f.dir.substr(0, f.dir.size() - 1) : f.dir;
     if (e.kind == Find::Entry::kParent) {
         const std::string up = parent_of(here);
-        f.typed = tilde(up) + (up == "/" ? "" : "/");
+        f.typed = tilde_path(up) + (up == "/" ? "" : "/");
         return find_query();
     }
     if (e.kind == Find::Entry::kHere) {
@@ -2548,7 +2535,7 @@ void App::find_accept() {
     }
     const bool whole = f.mode == kFindOpen && ((f.chose && (e.name.ends_with(".trace") || uftrace_folder_of(f.dir + e.name) == f.dir + e.name)) || is_uftrace_folder(f.dir + e.name));
     if (e.dir && !whole) {  // into it (a machine: its home folder; a recording that is a folder, Instruments' .trace or uftrace's, is chosen whole)
-        f.typed = f.dir == "ssh://" ? f.dir + e.name + "/~/" : tilde(f.dir + e.name) + "/";
+        f.typed = f.dir == "ssh://" ? f.dir + e.name + "/~/" : tilde_path(f.dir + e.name) + "/";
         return find_query();
     }
     const std::string path = f.dir + e.name;
@@ -2628,7 +2615,7 @@ void App::find_tab() {
     if (!f.path() || f.sel >= f.entries.size()) return;
     const Find::Entry& e = f.entries[f.sel];
     if (e.kind != Find::Entry::kPlain) return;
-    f.typed = f.dir == "ssh://" ? f.dir + e.name + "/~/" : tilde(f.dir + e.name) + (e.dir ? "/" : "");
+    f.typed = f.dir == "ssh://" ? f.dir + e.name + "/~/" : tilde_path(f.dir + e.name) + (e.dir ? "/" : "");
     find_query();
 }
 
@@ -3298,7 +3285,7 @@ void App::find_layout(int w, int h, FrameDesc& fd) {
 
         // The rows on show, measured first: the box is as wide as they need.
         const std::vector<FuzzyTerm> terms = path || text ? plain_terms(path ? f.leaf : f.words) : fuzzy_terms(names ? f.query : f.typed);
-        const std::string here = path ? tilde(f.dir.size() > 1 ? f.dir.substr(0, f.dir.size() - 1) : f.dir) : std::string();
+        const std::string here = path ? tilde_path(f.dir.size() > 1 ? f.dir.substr(0, f.dir.size() - 1) : f.dir) : std::string();
         const std::string_view note = f.mode == kFindSave ? "save under this name" : f.mode == kFindFolder ? "a new folder" : "a new file";
         // Lines found: the file and line number of each, fainter, in a
         // column as wide as the widest of those on show (but no wider than

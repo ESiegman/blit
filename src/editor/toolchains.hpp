@@ -74,16 +74,10 @@ struct ToolAsked {
 };
 const std::vector<ToolAsked>& toolchain_tools();
 
-// A search path's folders, in order ("" for an empty entry).
-std::vector<std::string> search_path_dirs(std::string_view value);
-
 // The first version number in what a program said ("Apple clang version
 // 17.0.0 (clang-1700.0.13.5)" -> "17.0.0"; "Python 3.12.4" -> "3.12.4";
 // "go version go1.23.1 darwin/arm64" -> "1.23.1"). "": none.
 std::string version_in(std::string_view said);
-
-// Every copy of `name` in the folders of `path` that may be run.
-std::vector<std::string> find_on_path(const std::string& name, const std::string& path);
 
 // Each of the programs found on `path`, asked its version through `run`.
 std::vector<ToolSeen> tools_seen(const std::vector<ToolAsked>& asked, const std::string& path, const ToolRun& run);

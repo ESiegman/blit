@@ -29,6 +29,7 @@
 #include "doc.hpp"
 #include "fsio.hpp"
 #include "paste.hpp"
+#include "paths.hpp"
 #include "picturelink.hpp"
 #include "process.hpp"
 #include "vim.hpp"
@@ -38,22 +39,6 @@ namespace blit {
 namespace {
 
 constexpr size_t kPrimaryMost = 1u << 20;  // (a selection larger than this is not made PRIMARY)
-
-#if defined(__linux__)
-bool on_path(const char* tool) {
-    const char* path = std::getenv("PATH");
-    if (!path) return false;
-    std::string_view p(path);
-    while (!p.empty()) {
-        const size_t colon = p.find(':');
-        const std::string dir(p.substr(0, colon));
-        if (!dir.empty() && ::access((dir + "/" + tool).c_str(), X_OK) == 0) return true;
-        if (colon == std::string_view::npos) break;
-        p.remove_prefix(colon + 1);
-    }
-    return false;
-}
-#endif
 
 // A short one-line view of a clipping, for the list.
 std::string clip_label(const std::string& text) {
@@ -238,9 +223,9 @@ void App::clip_handoff() {
     if (!picture && (clip_owned_.empty() || clip_get() != clip_owned_)) return;  // (another program's now: not blit's to hand over)
     const bool wayland = std::getenv("WAYLAND_DISPLAY") != nullptr;
     ProcessSpec tool;
-    if (wayland && on_path("wl-copy")) tool.argv = picture ? std::vector<std::string>{"wl-copy", "--type", "image/png"} : std::vector<std::string>{"wl-copy"};
-    else if (on_path("xclip")) tool.argv = {"xclip", "-selection", "clipboard", "-i"};
-    else if (on_path("xsel") && !picture) tool.argv = {"xsel", "--clipboard", "--input"};
+    if (wayland && !program_on_path("wl-copy").empty()) tool.argv = picture ? std::vector<std::string>{"wl-copy", "--type", "image/png"} : std::vector<std::string>{"wl-copy"};
+    else if (!program_on_path("xclip").empty()) tool.argv = {"xclip", "-selection", "clipboard", "-i"};
+    else if (!program_on_path("xsel").empty() && !picture) tool.argv = {"xsel", "--clipboard", "--input"};
     else return;  // (lost with blit, as any X11 program's is without a clipboard manager: the manual says so)
     if (picture && tool.argv[0] == "xclip") tool.argv.insert(tool.argv.end() - 1, {"-t", "image/png"});
     tool.in = Stdio::kPipe, tool.out = tool.err = Stdio::kInherit;

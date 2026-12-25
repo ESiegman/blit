@@ -29,6 +29,7 @@
 #include "applsp.hpp"
 #include "bitslice.hpp"
 #include "keymods.hpp"
+#include "paths.hpp"
 #include "postfix.hpp"
 #include "config.hpp"
 #include "filewatch.hpp"
@@ -55,6 +56,7 @@
 #include "strutil.hpp"
 #include "render.hpp"
 #include "remotewatch.hpp"
+#include "uri.hpp"
 #include "watch.hpp"
 #include "debugger.hpp"
 #include "debugtext.hpp"
@@ -334,14 +336,6 @@ std::string no_server_installed(const std::string& language, const std::vector<s
 }
 
 }  // namespace
-// A file's name as a list shows it: from the project folder, or from ~.
-std::string shown_name(const std::string& path, const std::string* root) {
-    if (root && path.size() > root->size() + 1 && path.starts_with(*root) && path[root->size()] == '/') return path.substr(root->size() + 1);
-    const char* home = SDL_getenv("HOME");
-    const size_t h = home ? std::strlen(home) : 0;
-    if (h > 1 && path.size() > h && path.starts_with(home) && path[h] == '/') return "~" + path.substr(h);
-    return path;
-}
 namespace {
 
 // A workspace edit's files made, renamed and deleted, as said after its
@@ -1357,7 +1351,7 @@ void LspFeature::sync_lsp() {
                 std::string row = y.name;
                 if (const char* k = symbol_kind_name(y.kind); *k) row += std::string("  \xC2\xB7 ") + k;
                 if (!y.container.empty()) row += "  in " + y.container;
-                row += "  \xC2\xB7 " + shown_name(y.path, root) + ":" + std::to_string(y.line + 1);
+                row += "  \xC2\xB7 " + short_path(y.path, root) + ":" + std::to_string(y.line + 1);
                 items.push_back(std::move(row));
             }
             status_.find_set_items(std::move(items));
@@ -2010,7 +2004,7 @@ void LspFeature::lsp_show_places(std::vector<LspPlace> list, const std::string& 
     auto row_of = [&](const LspPlace& p) {
         std::string_view text = p.text;
         while (!text.empty() && (text.front() == ' ' || text.front() == '\t')) text.remove_prefix(1);
-        return shown_name(p.path, root) + ":" + std::to_string(p.line + 1) + "  " + std::string(text);
+        return short_path(p.path, root) + ":" + std::to_string(p.line + 1) + "  " + std::string(text);
     };
     // References: under a heading for each kind there is, where there is
     // more than one: where the name is written (assigned, ++), called, and
@@ -2517,7 +2511,7 @@ void LspFeature::lsp_find_symbols() {
             for (const LspSymbol& y : a.symbol_rows) {
                 std::string row = y.name;
                 if (const char* k = symbol_kind_name(y.kind); *k) row += std::string("  \xC2\xB7 ") + k;
-                row += "  \xC2\xB7 " + shown_name(y.path, root) + ":" + std::to_string(y.line + 1);
+                row += "  \xC2\xB7 " + short_path(y.path, root) + ":" + std::to_string(y.line + 1);
                 items.push_back(std::move(row));
             }
             status_.choose("Symbols in the open files", std::move(items), [this](int i) {
@@ -2609,7 +2603,7 @@ std::vector<std::pair<std::string, std::string>> LspFeature::lsp_symbol_rows() c
     for (const LspSymbol& y : a.symbol_rows) {
         std::string what = symbol_kind_name(y.kind);
         if (!y.container.empty()) what += (what.empty() ? "in " : " in ") + y.container;
-        what += (what.empty() ? "" : "  \xC2\xB7 ") + shown_name(y.path, root) + ":" + std::to_string(y.line + 1);
+        what += (what.empty() ? "" : "  \xC2\xB7 ") + short_path(y.path, root) + ":" + std::to_string(y.line + 1);
         rows.emplace_back(y.name, std::move(what));
     }
     return rows;
@@ -2714,11 +2708,11 @@ void LspFeature::lsp_rename_checked(const std::vector<LspPlace>& found, bool def
     const std::string* root = workspace_.open_folder();
     for (const LspPlace& p : found)
         if (!lsp_edit_doc(p.path))
-            return status_.notify(std::string("Cannot rename: it is ") + (defined ? "defined" : "declared") + " in " + shown_name(p.path, root) + ", which is not open, and " +
+            return status_.notify(std::string("Cannot rename: it is ") + (defined ? "defined" : "declared") + " in " + short_path(p.path, root) + ", which is not open, and " +
                           lsp_->partial_why());
     for (const LspPlace& p : found)
         if (sig_header(p.path))
-            return status_.notify(std::string("Cannot rename: it is ") + (defined ? "defined" : "declared") + " in " + shown_name(p.path, root) + ", a header that files not open may use, and " +
+            return status_.notify(std::string("Cannot rename: it is ") + (defined ? "defined" : "declared") + " in " + short_path(p.path, root) + ", a header that files not open may use, and " +
                           lsp_->partial_why());
     if (!defined && lsp_->can_place(Lsp::kDefinitions)) {
         a.rename_checking = 2;
@@ -4231,12 +4225,7 @@ void LspFeature::link_unlinked(u64 offset, std::string word, bool click) {
         return;
     }
     // (A sentence's full stop after an address, or the bracket around it, is not part of it.)
-    while (!word.empty() && std::strchr(".,;:!?", word.back())) word.pop_back();
-    for (const auto& [open, close] : {std::pair{'(', ')'}, std::pair{'[', ']'}, std::pair{'{', '}'}}) {
-        if (!word.empty() && word.front() == open && std::ranges::count(word, close) <= 1) word.erase(0, 1);
-        if (!word.empty() && word.back() == close && std::ranges::count(word, open) < std::ranges::count(word, close)) word.pop_back();
-    }
-    while (!word.empty() && std::strchr(".,;:!?", word.back())) word.pop_back();
+    word = uri_trimmed(std::string(word));
     if (word.empty()) {
         status_.notify("No link under the cursor");
         return;
@@ -5036,7 +5025,7 @@ std::string hier_row_text(const HierRow& r, bool leaf_known, const std::string* 
     if (!scoped && !d.empty() && d != r.item.name && d.size() < 60) row += (d.front() == '(' ? "" : " ") + d;
     if (const char* k = symbol_kind_name(static_cast<u8>(r.item.kind)); *k) row += std::string("  \xC2\xB7 ") + k;
     // (Outside the project, an SDK's header: its name alone, math.h:467.)
-    std::string where = shown_name(r.item.at.path, root);
+    std::string where = short_path(r.item.at.path, root);
     if (where.starts_with('/') || where.starts_with('~')) where = where.substr(where.find_last_of('/') + 1);
     row += "  \xC2\xB7 " + where + ":" + std::to_string(r.item.at.line + 1);
     return row;
@@ -5832,8 +5821,7 @@ void LspFeature::complete_path() {
     std::string dir = slash == std::string::npos ? std::string() : typed.substr(0, slash + 1);
     const std::string here = docs_.front_doc()->ed.path.empty() ? std::string() : full_path(docs_.front_doc()->ed.path);
     if (dir.starts_with("~/")) {
-        const char* home = SDL_getenv("HOME");
-        dir = std::string(home ? home : "") + dir.substr(1);
+        dir = from_tilde(dir);
     } else if (!dir.starts_with('/')) {
         const std::string* root = workspace_.open_folder();
         const std::string base = !here.empty() ? here.substr(0, here.rfind('/')) : root ? *root : workspace_.default_workdir();

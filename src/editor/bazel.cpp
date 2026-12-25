@@ -7,6 +7,7 @@
 #include <map>
 #include <set>
 
+#include "cxxtext.hpp"
 #include "json.hpp"
 #include "remote.hpp"
 #include "shell.hpp"
@@ -385,9 +386,9 @@ std::string bazel_compile_db(std::string_view printed, const std::string& root, 
         std::string line = "  {\"directory\":" + db_quote(root) + ",\"file\":" + db_quote(file) + ",\"arguments\":[";
         for (size_t i = 0; i < args.size(); ++i) {
             std::string w = i == 0 ? compiler_of(args[i]) : args[i];
-            if (w == "-MD" || w == "-MMD" || w == "-fno-canonical-system-headers" || w.starts_with("-frandom-seed=") || w.starts_with("DEBUG_PREFIX_MAP_PWD=")) continue;
-            if (w == "-MF" || w == "-MT" || w == "-MQ") {
-                ++i;
+            if (w == "-fno-canonical-system-headers" || w.starts_with("-frandom-seed=") || w.starts_with("DEBUG_PREFIX_MAP_PWD=")) continue;
+            if (const u32 n = dependency_option(args, i)) {
+                i += n - 1;
                 continue;
             }
             if (w == "-isysroot" && i + 1 < args.size() && args[i + 1].find("__BAZEL_") != std::string::npos) {

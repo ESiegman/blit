@@ -50,6 +50,7 @@
 #include "editor.hpp"
 #include "finder.hpp"
 #include "findmore.hpp"
+#include "uri.hpp"
 #include "vfs.hpp"
 #include "folds.hpp"
 #include "fsio.hpp"
@@ -6261,6 +6262,47 @@ void find_test() {
     check(Finder::glob("doc/*.txt", "doc/a.txt") && !Finder::glob("doc/*.txt", "doc/sub/a.txt") && Finder::glob("[a-c]?", "bz") && !Finder::glob("[a-c]?", "dz") &&
               Finder::glob("[!a]x", "bx") && !Finder::glob("?", "/") && Finder::glob("a\\*", "a*") && !Finder::glob("a\\*", "ab"),
           "sets, single characters and escapes");
+    check(Finder::glob("src/**.py", "src/a.py") && Finder::glob("src/**.py", "src/a/b.py") && !Finder::glob("src/**.py", "src/a/b.c") && Finder::glob("x**/y", "xa/b/y") && !Finder::glob("x**/y", "xy") &&
+              Finder::glob("**", "a/b") && Finder::glob("**", "") && !Finder::glob("a/**/c", "a/bc"),
+          "two stars that are no whole part are any text");
+    check(!Finder::glob("[ab", "a") && Finder::glob("[ab", "[ab") && !Finder::glob("[!a]", "/") && Finder::glob("[]a]", "]"), "a set that is not closed, a slash, a bracket in one");
+    check(!Finder::glob("*****b", std::string(20000, 'a')) && !Finder::glob("**/**/**/**/*a*a*a*a*b", [] {
+              std::string deep;
+              for (int i = 0; i < 4000; ++i) deep += "aaaa/";
+              return deep + "aaaa";
+          }()),
+          "stars over a long path are not slow");
+    // Against a plain one, that tries every length a star may take.
+    struct Plain {
+        static bool match(std::string_view p, std::string_view t, bool start = true) {
+            if (p.empty()) return t.empty();
+            if (p.starts_with("**/") && start) {
+                for (size_t i = 0;; i = t.find('/', i) + 1) {
+                    if (match(p.substr(3), t.substr(i))) return true;
+                    if (t.find('/', i) == std::string_view::npos) return false;
+                }
+            }
+            const bool deep = p.starts_with("**");
+            if (p[0] == '*') {
+                for (size_t i = 0;; ++i) {
+                    if (match(p.substr(deep ? 2 : 1), t.substr(i), false)) return true;
+                    if (i >= t.size() || (!deep && t[i] == '/')) return false;
+                }
+            }
+            return !t.empty() && (p[0] == '?' ? t[0] != '/' : p[0] == t[0]) && match(p.substr(1), t.substr(1), p[0] == '/');
+        }
+    };
+    for (int i = 0; i < 200000; ++i) {
+        const auto some = [&](std::string_view of, u32 most) {
+            std::string s;
+            for (u32 n = rng() % (most + 1); n; --n) s += of[rng() % of.size()];
+            return s;
+        };
+        std::string p = some("ab/*?", 7);
+        for (size_t at; (at = p.find("***")) != std::string::npos;) p.erase(at, 1);
+        const std::string t = some("ab/", 8);
+        if (Finder::glob(p, t) != Plain::match(p, t)) check(false, ("glob " + p + " over " + t).c_str());
+    }
 
     // A folder to read.
     std::string tmpl_name = scratch_name("blit-find-XXXXXX");
@@ -6314,6 +6356,13 @@ void find_test() {
     opt.ignore = {"sub2/", "*.txt"};
     check(list(*Finder::walk(root, opt, nullptr, 0, &finder_hooks())) == ".gitignore .hidden bin.dat keep.log sub/b.cpp sub/top_only top_only x.log ", "the settings' own rules, with .gitignore files not heeded");
     opt = FinderOptions{};
+    {  // (As Git has it: two stars that are no whole part of a rule stop at a slash.)
+        put("rules/.gitignore", "in/**.tmp\ngen**x\n");
+        put("rules/in/a.tmp", "x"), put("rules/in/deep/b.tmp", "x"), put("rules/gen-x", "x"), put("rules/gen/x", "x");
+        const std::string all = list(*Finder::walk(root + "/rules", opt, nullptr, 0, &finder_hooks()));
+        check(all == ".gitignore gen/x in/deep/b.tmp ", "two stars inside a rule's part");
+        for (const char* gone : {"/.gitignore", "/in/a.tmp", "/in/deep/b.tmp", "/gen-x", "/gen/x"}) std::remove((root + "/rules" + gone).c_str());
+    }
     opt.max_files = 3;
     check(Finder::walk(root, opt, nullptr, 0, &finder_hooks())->size() == 3 && Finder::walk(root, opt, nullptr, 0, &finder_hooks())->truncated, "a folder with more files than the limit is listed that far");
     opt = FinderOptions{};
@@ -6408,7 +6457,7 @@ void find_test() {
         check(make_dirs(root + "/m/n/o", true) == 0 && make_dirs(root + "/m/n/o", true) == 0 && make_dirs(root + "/m/n/o", false) == EEXIST &&
                   make_dirs(root + "/p/q", false) == ENOENT,
               "vfs: folders made");
-        check(dir_of("/a/b") == "/a" && dir_of("/a") == "/" && dir_of("a") == "." && url_escaped("/a b/%c") == "/a%20b/%25c", "vfs: a path's folder, a path as a URL");
+        check(dir_of("/a/b") == "/a" && dir_of("/a") == "/" && dir_of("a") == "." && file_uri("/a b/%c") == "file:///a%20b/%25c", "vfs: a path's folder, a path as a URL");
         put("t/notes.txt", "1");
         put("t/notes2.txt", "2");
         put("t/dir.d/x", "3");
@@ -6417,7 +6466,7 @@ void find_test() {
                   trash_into(bin, root + "/t/notes.txt", root + "/t/notes.txt") == 0 && trash_into(bin, root + "/t/dir.d", root + "/t/dir.d", true) == 0,
               "vfs: into a trash");
         check(read_whole(root + "/bin/files/notes 2.txt", 10, &got, &when) == kReadOk && got == "2" && read_whole(root + "/bin/files/dir.d/x", 10, &got, &when) == kReadOk &&
-                  read_whole(root + "/bin/info/notes 2.txt.trashinfo", 1000, &got, &when) == kReadOk && got.starts_with("[Trash Info]\nPath=" + url_escaped(root) + "/t/notes.txt\n"),
+                  read_whole(root + "/bin/info/notes 2.txt.trashinfo", 1000, &got, &when) == kReadOk && got.starts_with("[Trash Info]\nPath=" + percent_encoded(root, kUriPath) + "/t/notes.txt\n"),
               "vfs: a name not taken, a folder's whole name kept, where each came from noted");
         const u64 before = fs_signature(root + "/t", false);
         put("t/new.txt", "4");

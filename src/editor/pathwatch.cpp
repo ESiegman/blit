@@ -16,6 +16,7 @@
 #include "remote.hpp"
 #include "remotewatch.hpp"
 #include "strutil.hpp"
+#include "vfs.hpp"
 #include "watch.hpp"
 
 namespace blit {
@@ -52,11 +53,7 @@ Stamp stamp_of_path(const std::string& path) {
         return s;
     }
     if (S_ISDIR(st.st_mode)) return {2, 0, 0, static_cast<u64>(st.st_ino)};  // (its own time says nothing here)
-#if defined(__APPLE__)
-    const i64 mtime = static_cast<i64>(st.st_mtimespec.tv_sec) * 1'000'000'000 + st.st_mtimespec.tv_nsec;
-#else
-    const i64 mtime = static_cast<i64>(st.st_mtim.tv_sec) * 1'000'000'000 + st.st_mtim.tv_nsec;
-#endif
+    const i64 mtime = mtime_ns(st);
     return {1, mtime, static_cast<i64>(st.st_size), static_cast<u64>(st.st_ino)};
 }
 
