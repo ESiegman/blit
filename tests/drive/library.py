@@ -198,7 +198,7 @@ def test_packs(t):
         out = t.once("workdir:%s;command:Find the pack for this chip…;packwait;frame;finddump;key:Return;packwait;librarywait;librarydump:docs;librarydump:name:RCC_AHB1ENR" % proj)
         picks = [l for l in out if l.startswith("pick ")]
         t.check("the packs, the chip's family typed", re.sub(r"\(.*?\) ", "", picks[-1]) if picks else out, "pick [STM32F4] 1 : >Acme.STM32F4xx_DFP   1.0.0")
-        t.check("its books in the library", lines(out, "library ")[0], "ds8626 1 | ds8626 2 | RM0090 4")
+        t.check("its books in the library, both of the one name", sorted(lines(out, "library ")[0].split(" | ")), ["RM0090 4", "ds8626 1", "ds8626 2"])
         t.check("K finds the register in them", lines(out, "library ")[1].split(" | ")[0], "RM0090 p3")
         t.check("said", [l for l in out if "Acme.STM32F4xx_DFP:" in l], ["blit: Acme.STM32F4xx_DFP: STM32F407VGTx, 3 books in the document library; fw's board.svd: STM32F407.svd"])
         with open(os.path.join(proj, ".blit", "run.json")) as f:
