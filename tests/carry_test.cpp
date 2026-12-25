@@ -131,6 +131,9 @@ int main() {
           "yes 3 files, 4 left out");
     check("what came", under(root + "/to/here"), "a.txt sub/ sub/a-link sub/b.txt sub/deep/ ");
     check("a link to a file: what it names", text_of(root + "/to/here/sub/a-link"), "a");
+    folder(root + "/bare/in/it");
+    ok = carry(root + "/bare", root + "/to/bare", &done, &why, {});
+    check("empty folders too", yes(ok) + " " + under(root + "/to/bare"), "yes in/ in/it/ ");
     ok = carry(root + "/none", root + "/to/none", &done, &why, {});
     check("a file that is not there", yes(ok) + ": " + why, "no: there is no such file");
     if (::geteuid() != 0) {

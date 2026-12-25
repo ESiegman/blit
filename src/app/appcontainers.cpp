@@ -47,34 +47,14 @@
 #include "localenvs.hpp"
 #include "missing.hpp"
 #include "remote.hpp"
+#include "throwaway.hpp"
 #include "wake.hpp"
 
 namespace blit {
 
 namespace {
 
-// The engine's program as a shell word: docker (or $BLIT_DOCKER, the tests'
-// stand-in), or podman (or $BLIT_PODMAN).
-std::string engine_word(const std::string& engine) { return engine == "podman" ? "\"${BLIT_PODMAN:-podman}\"" : "\"${BLIT_DOCKER:-docker}\""; }
-
-// docker (or podman) with these arguments, here or there.
-std::vector<std::string> docker_argv(const std::string& engine, std::vector<std::string> args) {
-    std::vector<std::string> argv = {"/bin/sh", "-c", "exec " + engine_word(engine) + " \"$@\"", "sh"};
-    for (std::string& a : args) argv.push_back(std::move(a));
-    return argv;
-}
-
 std::string first_line(std::string_view s) { return std::string(s.substr(0, s.find('\n'))); }
-
-bool engine_missing(int code, const std::string& err) {
-    // (127, or macOS's sh's exec, which says so with another code)
-    return code == 127 || err.find("not found") != std::string::npos || (err.starts_with("sh: ") && err.find("No such file or directory") != std::string::npos);
-}
-
-std::string docker_failed(int code, const std::string& err, const std::string& host, const std::string& engine = "docker") {
-    if (engine_missing(code, err)) return engine == "docker" ? not_installed("docker", host) + " (nor podman)" : not_installed(engine, host);
-    return engine + ": " + first_line(err);
-}
 
 std::string padded(std::string s, size_t n) {
     if (s.size() > n) s = s.substr(0, n - 1) + "\xE2\x80\xA6";
@@ -92,7 +72,12 @@ std::string line_key(const ContainerRow& r) { return r.scheme.empty() ? r.name :
 struct ContainersTab {
     std::string host, title;
     std::string engine = "docker";  // or "podman": where docker is not, podman is asked
-    bool watching = false;          // (its events and stats asked for)
+    // Its events asked for, since when; once they end (the engine restarted,
+    // the connection went) the list is looked at again and, when that works,
+    // they are: after `wait_s`, longer each time they end at once.
+    bool watching = false;
+    std::chrono::steady_clock::time_point since;
+    int wait_s = 0;
     using Row = ContainerRow;  // (containers.hpp)
     std::vector<Row> containers, images, compose;
     std::map<std::string, LocalEnvs, std::less<>> envs;  // (by scheme: those that have answered)
@@ -103,12 +88,16 @@ struct ContainersTab {
     bool placed = false;  // (the cursor put on the first line there is, once all are listed the first time)
     std::string placed_on;  // (until then: what it was put on, by line_key; elsewhere: moved by the person)
     bool listing = false;
+    bool again = false;  // (asked for as it was being listed: listed again after)
     std::shared_ptr<Engine> events;
-    // The stats' thread: asks while `on_show`, every 2 s.
+    // The stats' thread: asks while `on_show`, every 2 s (and has the list
+    // looked at again once it is time to).
     std::atomic<bool> on_show{false};
     std::mutex mu;
     std::condition_variable cv;
-    bool stop = false;
+    bool stop = false;                                     // (mu)
+    std::string stats_of;                                  // (mu) the engine
+    std::chrono::steady_clock::time_point look_again{};    // (mu) when (none: not)
     std::thread stats;
     ~ContainersTab() {
         {
@@ -124,7 +113,7 @@ struct ContainersTab {
 struct ContainersFeature::ContainersUi {
     struct Came {
         u64 doc = 0;
-        enum Kind : u8 { kList, kStats, kEvent, kDone, kEnvs, kPlace } kind = kList;
+        enum Kind : u8 { kList, kStats, kEvent, kEnded, kDone, kEnvs, kPlace } kind = kList;
         std::string scheme, place, over;  // (kEnvs: which; kPlace: the folder to open, and what was said meanwhile)
         LocalEnvs envs;
         std::vector<ContainersTab::Row> containers, images, compose;
@@ -133,12 +122,26 @@ struct ContainersFeature::ContainersUi {
     };
     std::mutex mu;
     std::vector<Came> came;
-    std::vector<std::jthread> workers;
+    struct Worker {
+        std::shared_ptr<std::atomic<bool>> ended;
+        std::jthread thread;
+    };
+    std::vector<Worker> workers;
     u32 working = 0;
     std::unordered_map<std::string, u64> tabs;
     ~ContainersUi() {  // (one of its own threads may hold it last, for a moment: then that one is let go)
-        for (std::jthread& t : workers)
-            if (t.joinable() && t.get_id() == std::this_thread::get_id()) t.detach();
+        for (Worker& w : workers)
+            if (w.thread.get_id() == std::this_thread::get_id()) w.thread.detach();
+    }
+    // `f` on a thread of its own (those that have ended let go of first).
+    void work(std::function<void(std::stop_token)> f) {
+        std::erase_if(workers, [](const Worker& w) { return w.ended->load(); });
+        auto ended = std::make_shared<std::atomic<bool>>(false);
+        workers.push_back({ended, std::jthread([ended, f = std::move(f)](std::stop_token stop) {
+                               f(stop);
+                               ended->store(true);
+                           })});
+        ++working;
     }
     void post(Came c) {
         std::lock_guard lock(mu);
@@ -169,20 +172,25 @@ void ContainersFeature::open() {
 }
 
 // docker's (or podman's) events, while the tab is open: the list looked at
-// again on each; and each container's CPU and memory, while it is on show.
-// (Once the first list has said which engine there is.)
+// again on each, and as they end; and each container's CPU and memory, while
+// it is on show. (Once a list has said which engine there is.)
 void ContainersFeature::watch(Doc& d) {
     ContainersTab* t = d.containers.get();
-    t->watching = true;
+    t->watching = true, t->since = std::chrono::steady_clock::now();
     const std::string host = t->host, engine = t->engine;
     std::shared_ptr<ContainersUi> ui = ui_;
     const u64 doc = d.id;
     EngineSpec es;
     es.host = host;
-    es.argv = docker_argv(engine, {"events", "--format", engine == "podman" ? "json" : "{{json .}}"});
+    es.argv = engine_argv(engine, {"events", "--format", engine == "podman" ? "json" : "{{json .}}"});
     es.json = true;
     t->events = Engine::run(
-        std::move(es), [](std::string_view, Engine::Stream) {}, [](const EngineExit&) {},
+        std::move(es), [](std::string_view, Engine::Stream) {},
+        [ui, doc](const EngineExit&) {
+            ContainersUi::Came c;
+            c.doc = doc, c.kind = ContainersUi::Came::kEnded;
+            ui->post(std::move(c));
+        },
         [ui, doc](const json::Value& v, Engine::Stream) {
             const std::string_view type = v["Type"].str();
             if (type == "container" || type == "image" || type.empty()) {
@@ -191,65 +199,89 @@ void ContainersFeature::watch(Doc& d) {
                 ui->post(std::move(c));
             }
         });
-    t->stats = std::thread([ui, doc, host, engine, raw = t] {
+    {
+        std::lock_guard lock(t->mu);
+        t->stats_of = engine;
+    }
+    if (t->stats.joinable()) return;
+    t->stats = std::thread([ui, doc, host, raw = t] {
         for (;;) {
+            std::string of;
+            bool look = false;
             {
                 std::unique_lock lock(raw->mu);
                 raw->cv.wait_for(lock, std::chrono::seconds(2), [&] { return raw->stop; });
                 if (raw->stop) return;
+                if (!raw->on_show.load()) continue;
+                of = raw->stats_of;
+                if (raw->look_again != std::chrono::steady_clock::time_point{} && raw->look_again <= std::chrono::steady_clock::now()) raw->look_again = {}, look = true;
             }
-            if (!raw->on_show.load()) continue;
+            if (look) {
+                ContainersUi::Came c;
+                c.doc = doc, c.kind = ContainersUi::Came::kEvent;
+                ui->post(std::move(c));
+                continue;
+            }
             std::string out, err, why;
             int code = 0;
             std::stop_source never;
-            if (!engine_capture(host, docker_argv(engine, {"stats", "--no-stream", "--format", engine == "podman" ? "json" : "{{json .}}"}), {}, 15'000, never.get_token(), &out, &err, &code, &why) || code != 0) continue;
+            if (!engine_capture(host, engine_argv(of, {"stats", "--no-stream", "--format", of == "podman" ? "json" : "{{json .}}"}), {}, 15'000, never.get_token(), &out, &err, &code, &why) || code != 0) continue;
             ContainersUi::Came c;
             c.doc = doc, c.kind = ContainersUi::Came::kStats;
-            for (ContainerStats& s : container_stats_read(out, engine == "podman")) c.stats.push_back({std::move(s.name), {std::move(s.cpu), std::move(s.mem)}});
+            for (ContainerStats& s : container_stats_read(out, of == "podman")) c.stats.push_back({std::move(s.name), {std::move(s.cpu), std::move(s.mem)}});
             ui->post(std::move(c));
         }
     });
 }
 
+// The list looked at again in a while, for events that have ended: 1 s, then
+// twice as long each time, a minute at most. (By the stats' thread, so while
+// it is on show; a machine that never had any is looked at when asked, R.)
+void ContainersFeature::look_later(ContainersTab& t) {
+    if (!t.stats.joinable()) return;
+    t.wait_s = std::clamp(t.wait_s * 2, 1, 60);
+    std::lock_guard lock(t.mu);
+    t.look_again = std::chrono::steady_clock::now() + std::chrono::seconds(t.wait_s);
+}
+
 // The containers, images and compose projects looked at again.
 void ContainersFeature::list(Doc& d) {
     ContainersTab& t = *d.containers;
-    if (t.listing) return;
+    if (t.listing) return void(t.again = true);
     t.listing = true;
     list_envs(d);
     std::shared_ptr<ContainersUi> ui = ui_;
-    ++ui->working;
     const u64 doc = d.id;
     const std::string host = t.host, known = t.listed && t.why.empty() ? t.engine : std::string();
-    ui->workers.emplace_back([ui, doc, host, known](std::stop_token stop) {
+    ui->work([ui, doc, host, known](std::stop_token stop) {
         ContainersUi::Came c;
         c.doc = doc, c.kind = ContainersUi::Came::kList;
         c.engine = known.empty() ? "docker" : known;
         std::string out, err, why;
         int code = 0;
-        bool ran = engine_capture(host, docker_argv(c.engine, {"ps", "-a", "--no-trunc", "--format", "{{json .}}"}), {}, 30'000, stop, &out, &err, &code, &why);
+        bool ran = engine_capture(host, engine_argv(c.engine, {"ps", "-a", "--no-trunc", "--format", "{{json .}}"}), {}, 30'000, stop, &out, &err, &code, &why);
         if (ran && known.empty() && engine_missing(code, err)) {  // (no docker: podman, if it is there)
             std::string pout, perr;
             int pcode = 0;
-            if (engine_capture(host, docker_argv("podman", {"ps", "-a", "--format", "json"}), {}, 30'000, stop, &pout, &perr, &pcode, &why) && !engine_missing(pcode, perr))
+            if (engine_capture(host, engine_argv("podman", {"ps", "-a", "--format", "json"}), {}, 30'000, stop, &pout, &perr, &pcode, &why) && !engine_missing(pcode, perr))
                 c.engine = "podman", out = std::move(pout), err = std::move(perr), code = pcode;
         } else if (ran && c.engine == "podman") {
             out.clear(), err.clear();
-            ran = engine_capture(host, docker_argv("podman", {"ps", "-a", "--format", "json"}), {}, 30'000, stop, &out, &err, &code, &why);
+            ran = engine_capture(host, engine_argv("podman", {"ps", "-a", "--format", "json"}), {}, 30'000, stop, &out, &err, &code, &why);
         }
         if (!ran) c.why = why;
-        else if (code != 0) c.why = docker_failed(code, err, host, c.engine);
+        else if (code != 0) c.why = engine_failed(code, err, host, c.engine);
         else c.containers = containers_read(out, c.engine == "podman");
         if (c.why.empty() && c.engine == "podman") {
             out.clear(), err.clear();
-            if (engine_capture(host, docker_argv("podman", {"images", "--format", "json"}), {}, 30'000, stop, &out, &err, &code, &why) && code == 0)
+            if (engine_capture(host, engine_argv("podman", {"images", "--format", "json"}), {}, 30'000, stop, &out, &err, &code, &why) && code == 0)
                 c.images = container_images_read(out, true);
         } else if (c.why.empty()) {
             out.clear(), err.clear();
-            if (engine_capture(host, docker_argv("docker", {"images", "--format", "{{json .}}"}), {}, 30'000, stop, &out, &err, &code, &why) && code == 0)
+            if (engine_capture(host, engine_argv("docker", {"images", "--format", "{{json .}}"}), {}, 30'000, stop, &out, &err, &code, &why) && code == 0)
                 c.images = container_images_read(out, false);
             out.clear(), err.clear();
-            if (engine_capture(host, docker_argv("docker", {"compose", "ls", "-a", "--format", "json"}), {}, 30'000, stop, &out, &err, &code, &why) && code == 0)
+            if (engine_capture(host, engine_argv("docker", {"compose", "ls", "-a", "--format", "json"}), {}, 30'000, stop, &out, &err, &code, &why) && code == 0)
                 c.compose = compose_read(out);
         }
         ui->post(std::move(c));
@@ -266,8 +298,7 @@ void ContainersFeature::list_envs(Doc& d) {
     if (root && !split_remote(*root, &on, &folder)) folder = *root;
     if (!root || on != t.host) folder.clear();
     for (const LocalEnvKind& kind : local_env_kinds()) {
-        ++t.envs_asked, ++ui_->working;
-        ui_->workers.emplace_back([ui = ui_, doc = d.id, host = t.host, folder, &kind](std::stop_token stop) {
+        ++t.envs_asked,        ui_->work([ui = ui_, doc = d.id, host = t.host, folder, &kind](std::stop_token stop) {
             ContainersUi::Came c;
             c.doc = doc, c.kind = ContainersUi::Came::kEnvs, c.scheme = std::string(kind.scheme);
             std::string out, err, why;
@@ -288,10 +319,9 @@ void ContainersFeature::open_env(Doc& d, const ContainerRow& row) {
     std::string from, folder;
     if (root && !split_remote(*root, &from, &folder)) folder = *root;
     if (from != on) folder.clear();
-    ++ui_->working;
     const std::string opening = "Opening " + row.name + "\xE2\x80\xA6";
     status_.notify(opening);
-    ui_->workers.emplace_back([ui = ui_, doc = d.id, on, host, folder, opening, name = row.name](std::stop_token stop) {
+    ui_->work([ui = ui_, doc = d.id, on, host, folder, opening, name = row.name](std::stop_token stop) {
         ContainersUi::Came c;
         c.doc = doc, c.kind = ContainersUi::Came::kPlace, c.over = opening;
         std::string out, err, why;
@@ -333,6 +363,7 @@ void ContainersFeature::done() {
             case ContainersUi::Came::kList: {
                 t.listing = false;
                 t.listed = true;
+                if (std::exchange(t.again, false) && !std::ranges::contains(relist, c.doc)) relist.push_back(c.doc);
                 t.why = c.why;
                 // (the stats kept for those still there)
                 for (ContainersTab::Row& r : c.containers)
@@ -342,6 +373,7 @@ void ContainersFeature::done() {
                 if (t.engine != c.engine) t.engine = c.engine, t.title = "Containers: " + machine_name(t.host) + (c.engine == "podman" ? " (Podman)" : "");
                 fill(*d);
                 if (!t.watching && c.why.empty()) watch(*d);
+                else if (!t.watching) look_later(t);
                 break;
             }
             case ContainersUi::Came::kStats: {
@@ -358,6 +390,11 @@ void ContainersFeature::done() {
                 fill(*d);
                 break;
             case ContainersUi::Came::kPlace: break;
+            case ContainersUi::Came::kEnded:
+                t.watching = false;
+                if (std::chrono::steady_clock::now() - t.since > std::chrono::seconds(10)) t.wait_s = 0;
+                look_later(t);
+                break;
             case ContainersUi::Came::kEvent:
             case ContainersUi::Came::kDone:
                 if (!std::ranges::contains(relist, c.doc)) relist.push_back(c.doc);
@@ -366,7 +403,7 @@ void ContainersFeature::done() {
     }
     for (const u64 id : relist)
         if (Doc* d = docs_.find_doc(id); d && d->containers) list(*d);
-    std::erase_if(ui.workers, [](std::jthread& th) { return !th.joinable(); });
+    std::erase_if(ui.workers, [](const ContainersUi::Worker& w) { return w.ended->load(); });
 }
 
 // Its lines made again.
@@ -499,17 +536,16 @@ void ContainersFeature::env_key(Doc& d, const ContainerRow& row, const SDL_Keybo
 void ContainersFeature::act(Doc& d, std::vector<std::string> args, const std::string& said) {
     ContainersTab& t = *d.containers;
     std::shared_ptr<ContainersUi> ui = ui_;
-    ++ui->working;
     const u64 doc = d.id;
     const std::string host = t.host, engine = t.engine;
     status_.notify(said + "\xE2\x80\xA6");
-    ui->workers.emplace_back([ui, doc, host, engine, args = std::move(args), said](std::stop_token stop) {
+    ui->work([ui, doc, host, engine, args = std::move(args), said](std::stop_token stop) {
         ContainersUi::Came c;
         c.doc = doc, c.kind = ContainersUi::Came::kDone;
         std::string out, err, why;
         int code = 0;
-        if (!engine_capture(host, docker_argv(engine, args), {}, 120'000, stop, &out, &err, &code, &why)) c.why = why;
-        else if (code != 0) c.why = docker_failed(code, err, host, engine);
+        if (!engine_capture(host, engine_argv(engine, args), {}, 120'000, stop, &out, &err, &code, &why)) c.why = why;
+        else if (code != 0) c.why = engine_failed(code, err, host, engine);
         else c.said = said + ": done";
         ui->post(std::move(c));
     });
@@ -518,9 +554,8 @@ void ContainersFeature::act(Doc& d, std::vector<std::string> args, const std::st
 // The same of an environment's tool, as a line of sh's (a virtual machine
 // may take minutes to start).
 void ContainersFeature::act_sh(Doc& d, const std::string& line, const std::string& said, const std::string& tool) {
-    ++ui_->working;
     status_.notify(said + "\xE2\x80\xA6");
-    ui_->workers.emplace_back([ui = ui_, doc = d.id, host = d.containers->host, line, said, tool](std::stop_token stop) {
+    ui_->work([ui = ui_, doc = d.id, host = d.containers->host, line, said, tool](std::stop_token stop) {
         ContainersUi::Came c;
         c.doc = doc, c.kind = ContainersUi::Came::kDone;
         std::string out, err, why;
@@ -559,7 +594,7 @@ bool ContainersFeature::key(const SDL_KeyboardEvent& k) {
         const std::string* root = workspace_.open_folder();
         dir = root && root->starts_with(remote_prefix(t.host)) ? *root : remote_prefix(t.host) + "/";
     }
-    const std::string docker = engine_word(t.engine);
+    const std::string docker = container_engine_word(t.engine);
     switch (row.kind) {
         case ContainersTab::Row::kNone: return took();
         case ContainersTab::Row::kCompose:
@@ -607,8 +642,8 @@ void ContainersFeature::inspect(Doc& d, const std::string& what, const std::stri
     views_.json_tree_from(engine + "-inspect:" + host + ":" + what, "inspect " + name, [host, what, engine](std::stop_token stop, std::string* text, std::string* why) {
         std::string err;
         int code = 0;
-        if (!engine_capture(host, docker_argv(engine, {"inspect", what}), {}, 30'000, stop, text, &err, &code, why)) return false;
-        if (code != 0) return *why = docker_failed(code, err, host, engine), false;
+        if (!engine_capture(host, engine_argv(engine, {"inspect", what}), {}, 30'000, stop, text, &err, &code, why)) return false;
+        if (code != 0) return *why = engine_failed(code, err, host, engine), false;
         return true;
     });
 }

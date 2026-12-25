@@ -147,6 +147,7 @@ void SlurmFeature::jobs_start() {
                 bool changed = false;
                 for (JobsUi::Job& j : u->jobs) {
                     if (!j.live || j.dir != dir) continue;
+                    if (std::ranges::find(ids, j.id) == ids.end()) continue;  // (submitted since the queue was asked: it is not known of there)
                     if (!listed) {
                         if (j.state != "?") u->said.emplace_back("Slurm's queue could not be read: " + why, kWarn);
                         changed |= j.state != "?";

@@ -91,7 +91,7 @@ void PyToolsFeature::py_packages() {
     Doc* d = panels_.view_open(&t.packages_doc, "Packages");
     panels_.view_fill(d->id, "Listing the packages of " + python_.python_named(command, root) + "\xE2\x80\xA6", {0}, {4}, 0, 0);
     const u64 doc = t.packages_doc;
-    tasks_.remote_errand([this, doc, root, command, exe](std::stop_token) -> std::function<void()> {
+    tasks_.job_at(is_remote(root), [this, doc, root, command, exe](std::stop_token) -> std::function<void()> {
         std::string out;
         const std::string cmd = command + " -m pip list --format=json --disable-pip-version-check 2>/dev/null || uv pip list --format=json --python " + sh_word(exe.empty() ? "python3" : exe) + " 2>&1";
         const bool ok = fs_run(root, cmd, &out, 60000);

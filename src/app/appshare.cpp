@@ -346,8 +346,7 @@ bool ShareFeature::start(const ShareHow& how) {
     if (!how.ssh.empty()) {  // the join string is one for that machine, once its port listens
         if (how.unix_socket) return status_.notify("Sharing over ssh needs a port here, not a socket", 1), stop(), false;
         s.join.clear();
-        s.reverse = Reverse::open(how.ssh, 0, "127.0.0.1:" + std::to_string(s.listener->port()));
-        s.reverse->told = [] { wake(); };
+        s.reverse = Reverse::open(how.ssh, 0, "127.0.0.1:" + std::to_string(s.listener->port()), [] { wake(); });
         s.where = "on " + how.ssh + "'s loopback (through ssh)";
         status_.notify("Sharing: waiting for " + how.ssh + " to listen\xE2\x80\xA6");
     } else {
@@ -368,15 +367,31 @@ void ShareFeature::copy_join() {
 
 std::string ShareFeature::join_string() const { return share_ && share_->role == Ui::kHost ? share_->join : std::string(); }
 
+namespace {
+
+// A join string, as copied or typed: ssh://HOST/PORT#TOKEN is a port on that
+// machine's loopback, reached through ssh (*ssh, the machine; else "").
+bool join_parse(std::string_view s, std::string* ssh, ShareAddr* a, std::string* why) {
+    ssh->clear();
+    while (!s.empty() && (s.back() == ' ' || s.back() == '\n')) s.remove_suffix(1);
+    while (!s.empty() && s.front() == ' ') s.remove_prefix(1);
+    if (!s.starts_with("ssh://")) return share_parse(s, a, why);
+    const size_t slash = s.find('/', 6);
+    if (slash == std::string_view::npos) return *why = "no port after the machine", false;
+    *ssh = std::string(s.substr(6, slash - 6));
+    const std::string rest(s.substr(slash + 1));
+    return share_parse(rest.empty() || rest.find(':') != std::string::npos ? rest : "127.0.0.1:" + rest, a, why);
+}
+
+}  // namespace
+
 void ShareFeature::join_pick() {
     if (share_ && share_->role != Ui::kNone) return status_.notify(share_->role == Ui::kHost ? "This session is shared: stop sharing first" : "This is a guest in a shared session already", 1);
     std::string typed;
     const std::string clip = input_.clip_get();
     ShareAddr a;
-    std::string why;
-    std::string_view c = clip;
-    if (c.starts_with("ssh://")) c = c.substr(c.find('/', 6) == std::string_view::npos ? c.size() : c.find('/', 6) + 1);
-    if (!clip.empty() && clip.size() < 300 && share_parse(c, &a, &why)) typed = clip;  // (the string just copied, offered)
+    std::string ssh, why;
+    if (!clip.empty() && clip.size() < 300 && join_parse(clip, &ssh, &a, &why)) typed = clip;  // (the string just copied, offered)
     status_.ask("Join string (HOST:PORT#TOKEN, unix:/path#TOKEN, ssh://HOST/PORT#TOKEN)", typed, [this](const std::string& j) {
         if (!j.empty()) join(j);
     }, AskKeep::kNever);  // (its token)
@@ -384,20 +399,9 @@ void ShareFeature::join_pick() {
 
 bool ShareFeature::join(const std::string& join) {
     if (share_ && share_->role != Ui::kNone) return status_.notify("Already in a shared session", 1), false;
-    std::string rest = join;
-    while (!rest.empty() && (rest.back() == ' ' || rest.back() == '\n')) rest.pop_back();
-    while (!rest.empty() && rest.front() == ' ') rest.erase(0, 1);
-    std::string ssh;
-    if (rest.starts_with("ssh://")) {  // ssh://HOST/PORT#TOKEN: the port on that machine's loopback, reached through ssh
-        const size_t slash = rest.find('/', 6);
-        if (slash == std::string::npos) return status_.notify("Not a join string: " + join, 1), false;
-        ssh = rest.substr(6, slash - 6);
-        rest = rest.substr(slash + 1);
-        if (!rest.empty() && rest.find(':') == std::string::npos) rest = "127.0.0.1:" + rest;
-    }
     ShareAddr a;
-    std::string why;
-    if (!share_parse(rest, &a, &why)) return status_.notify("Not a join string: " + why, 1), false;
+    std::string ssh, why;
+    if (!join_parse(join, &ssh, &a, &why)) return status_.notify("Not a join string: " + why, 1), false;
     std::shared_ptr<Forward> fwd;
     if (!ssh.empty()) {
         if (!a.path.empty()) return status_.notify("A Unix socket cannot be reached through ssh here", 1), false;

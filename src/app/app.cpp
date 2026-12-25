@@ -1154,6 +1154,7 @@ void App::apply_config(Config next) {
     if (crash_changed) own_crashes().start();
     if (python_changed) python().pin();  // (every folder's Python looked for again)
     remote().settings();  // (the next connection's hello says the times)
+    forwards().ports_watch();  // (remote.ports_detect)
     Editor::undo_levels = cfg_.undo_levels;  // (each text's oldest steps let go of past it, at its next edit)
     vim_->clipboard = 0;  // (editor.clipboard: "unnamed", "unnamedplus", or both, a comma between)
     for (size_t at = 0; at <= cfg_.clipboard.size();) {

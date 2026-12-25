@@ -12,24 +12,125 @@ namespace blit {
 using blit_wire::Reader;
 using blit_wire::Writer;
 
+bool TableLink::open(std::string* answer) {
+    Writer w;
+    w.str(there_);
+    return remote_->table(blit_wire::kTableOpen, w.b, answer);
+}
+
+void TableLink::opened(u32 id, u64 rows, u32 cols) {
+    std::lock_guard lock(mu_);
+    id_ = id, rows_ = rows, cols_ = cols;
+}
+
+void TableLink::ordered(std::string rest, u64 rows) {
+    std::lock_guard lock(mu_);
+    order_ = std::move(rest), order_rows_ = rows;
+}
+
+std::string TableLink::lost() const {
+    std::lock_guard lock(mu_);
+    return lost_;
+}
+
+void TableLink::close() {
+    Writer w;
+    {
+        std::lock_guard lock(mu_);
+        w.u32(id_);
+    }
+    std::string a;
+    remote_->table(blit_wire::kTableClose, w.b, &a);
+}
+
+// Whether the agent answered that it has no such table: kTableGone, or what
+// an older one says.
+static bool table_gone(u8 what, const std::string& a, bool some) {
+    if (a.size() == 1 && static_cast<u8>(a[0]) == blit_wire::kTableGone) return true;
+    Reader r(a.data(), a.size());
+    if (what == blit_wire::kTableRows) return some && r.u32() == 0 && r.ok;
+    return what == blit_wire::kTableOrder && !r.u8() && r.str() == "the table is closed";
+}
+
+bool TableLink::ask(u8 what, std::string_view rest, std::string* answer, bool some) {
+    for (bool first = true;; first = false) {
+        u32 id;
+        {
+            std::lock_guard lock(mu_);
+            if (!lost_.empty()) return false;
+            id = id_;
+        }
+        Writer w;
+        w.u32(id).b += rest;
+        answer->clear();
+        if (!remote_->table(what, w.b, answer) || answer->empty()) return false;
+        if (!table_gone(what, *answer, some)) return true;
+        if (!first || !again(id)) return false;
+    }
+}
+
+bool TableLink::again(u32 was) {
+    std::lock_guard one(again_mu_);
+    std::string order;
+    u64 rows, order_rows;
+    u32 cols;
+    {
+        std::lock_guard lock(mu_);
+        if (!lost_.empty()) return false;
+        if (id_ != was) return true;  // (another thread has just opened it)
+        order = order_, rows = rows_, order_rows = order_rows_, cols = cols_;
+    }
+    std::string a;
+    if (!open(&a) || a.empty()) return false;
+    auto lose = [&](const std::string& why) {
+        std::lock_guard lock(mu_);
+        return lost_ = why, false;
+    };
+    Reader r(a.data(), a.size());
+    const bool ok = r.u8() != 0;
+    const std::string why = r.str();
+    if (!ok) return lose("The table could not be opened again: " + why);
+    const u32 id = r.u32();
+    const u64 now = r.u64();
+    r.str();
+    const u32 now_cols = r.u32();
+    if (!r.ok) return false;
+    const std::string changed = "The file has changed on " + remote_->host() + ": open it again";
+    bool same = now == rows && now_cols == cols;
+    if (same && !order.empty()) {
+        Writer w;
+        w.u32(id).b += order;
+        if (!remote_->table(blit_wire::kTableOrder, w.b, &a) || a.empty()) return false;
+        Reader o(a.data(), a.size());
+        const bool done = o.u8() != 0;
+        o.str();
+        same = done && o.u64() == order_rows && o.ok;
+    }
+    std::lock_guard lock(mu_);
+    id_ = id;
+    if (!same) lost_ = changed;
+    return same;
+}
+
 std::unique_ptr<RemoteTable> RemoteTable::open(std::shared_ptr<Remote> r, const std::string& there, std::function<void()> told, std::string* why) {
     if (r->agent_level() < 9) return *why = "blit's agent on " + r->host() + " is too old to read a table there", nullptr;
-    std::unique_ptr<RemoteTable> t(new RemoteTable(std::move(r), std::move(told)));
-    const std::string host = t->s_->remote->host();
-    Writer w;
-    w.str(there);
+    std::unique_ptr<RemoteTable> t(new RemoteTable(std::move(r), there, std::move(told)));
+    const std::string host = t->s_->link.remote().host();
     std::string a;
-    if (!t->s_->call(blit_wire::kTableOpen, w.b, &a)) return *why = "no connection to " + host, nullptr;
+    if (!t->s_->link.open(&a) || a.empty()) return *why = "no connection to " + host, nullptr;
     Reader rd(a.data(), a.size());
     if (!rd.u8()) {
         *why = rd.str();
         return nullptr;
     }
     rd.str();
-    t->s_->id = rd.u32();
+    const u32 id = rd.u32();
+    t->s_->open = true;
     t->total_ = t->s_->rows = rd.u64();
     t->kind_ = rd.str();
-    for (u32 n = rd.u32(); n > 0 && rd.ok && t->cols_.size() < 100'000; --n) {
+    const u32 cols = rd.u32();
+    t->s_->link.opened(id, t->total_, cols);
+    for (u32 n = cols; n > 0 && rd.ok && t->cols_.size() < 100'000; --n) {
         TableColumn c;
         c.name = rd.str();
         c.type = static_cast<ColType>(rd.u8());
@@ -45,14 +146,13 @@ std::unique_ptr<RemoteTable> RemoteTable::open(std::shared_ptr<Remote> r, const 
     }
     std::thread([sh = t->s_] {
         sh->fetch_loop();
-        sh->close();
+        sh->link.close();
     }).detach();
     t->fetching_ = true;
     return t;
 }
 
-RemoteTable::RemoteTable(std::shared_ptr<Remote> r, std::function<void()> told) : s_(std::make_shared<Shared>()) {
-    s_->remote = std::move(r);
+RemoteTable::RemoteTable(std::shared_ptr<Remote> r, const std::string& there, std::function<void()> told) : s_(std::make_shared<Shared>(std::move(r), there)) {
     s_->told = std::move(told);
 }
 
@@ -64,25 +164,19 @@ RemoteTable::~RemoteTable() {
     }
     s_->stop.request_stop();  // (wakes the thread that fetches: it closes the table)
     // (It could not be read once it was open: closed on a thread all the same.)
-    if (!fetching_ && s_->id) std::thread([sh = s_] { sh->close(); }).detach();
-}
-
-bool RemoteTable::Shared::call(u8 what, const std::string& body, std::string* answer) {
-    return remote->table(what, body, answer);
-}
-
-void RemoteTable::Shared::close() {
-    Writer w;
-    w.u32(id);
-    std::string a;
-    call(blit_wire::kTableClose, w.b, &a);
+    if (!fetching_ && s_->open) std::thread([sh = s_] { sh->link.close(); }).detach();
 }
 
 bool RemoteTable::Shared::fetch(u64 block, u64 of_gen, Block* out) {
     Writer w;
-    w.u32(id).u64(block * kBlock).u32(static_cast<u32>(kBlock));
+    w.u64(block * kBlock).u32(static_cast<u32>(kBlock));
+    bool some;
+    {
+        std::lock_guard lock(mu);
+        some = block * kBlock < rows;
+    }
     std::string a;
-    if (!call(blit_wire::kTableRows, w.b, &a)) return false;
+    if (!link.ask(blit_wire::kTableRows, w.b, &a, some)) return false;
     {
         std::lock_guard lock(mu);
         if (of_gen != gen) return false;  // (ordered again meanwhile)
@@ -93,7 +187,7 @@ bool RemoteTable::Shared::fetch(u64 block, u64 of_gen, Block* out) {
         std::vector<std::string>& cells = out->rows.emplace_back();
         for (u32 k = r.u32(); k > 0 && r.ok; --k) cells.push_back(r.str());
     }
-    return r.ok;
+    return r.ok && (!some || !out->rows.empty());  // (never an empty block kept: it would stay blank)
 }
 
 const RemoteTable::Block* RemoteTable::Shared::have(u64 block) {
@@ -136,7 +230,7 @@ void RemoteTable::Shared::fetch_loop() {
             if (ok && of_gen == gen) keep(block, std::move(b));
         }
         std::lock_guard lock(told_mu);
-        if (ok && told) told();
+        if ((ok || !link.lost().empty()) && told) told();
     }
 }
 
@@ -153,6 +247,7 @@ void RemoteTable::row(u64 r, std::vector<std::string>& out) const {
         return;
     }
     out.assign(cols_.size(), std::string());
+    if (!s_->link.lost().empty()) return;  // (the tab says why)
     if (std::find(s_->wanted.begin(), s_->wanted.end(), block) == s_->wanted.end()) {
         s_->wanted.push_front(block);
         while (s_->wanted.size() > kBlocksKept) s_->wanted.pop_back();  // (those scrolled past long ago)
@@ -184,17 +279,22 @@ u64 RemoteTable::number(u64 r) const {
 
 bool RemoteTable::reorder(const std::vector<TableFilter>& filters, i64 col, bool asc, i64 keep_row, i64* kept, std::string* why) {
     Writer w;
-    w.u32(s_->id).u32(static_cast<u32>(filters.size()));
+    w.u32(static_cast<u32>(filters.size()));
     for (const TableFilter& f : filters) w.u32(f.col).str(f.text);
     w.i64(col).u8(asc).i64(keep_row);
     std::string a;
-    if (!s_->call(blit_wire::kTableOrder, w.b, &a)) return *why = "no connection to " + s_->remote->host(), false;
+    if (!s_->link.ask(blit_wire::kTableOrder, w.b, &a)) {
+        *why = s_->link.lost();
+        if (why->empty()) *why = "no connection to " + s_->link.remote().host();
+        return false;
+    }
     Reader r(a.data(), a.size());
     const bool ok = r.u8() != 0;
     *why = r.str();
     const u64 n = r.u64();
     *kept = r.i64();
     if (!ok || !r.ok) return false;
+    s_->link.ordered(std::move(w.b), n);
     std::lock_guard lock(s_->mu);
     ++s_->gen;
     s_->rows = n;
@@ -205,9 +305,9 @@ bool RemoteTable::reorder(const std::vector<TableFilter>& filters, i64 col, bool
 
 i64 RemoteTable::find_there(u64 from, std::string_view needle, i64 col, bool forward) const {
     Writer w;
-    w.u32(s_->id).u64(from).str(std::string(needle)).i64(col).u8(forward);
+    w.u64(from).str(std::string(needle)).i64(col).u8(forward);
     std::string a;
-    if (!s_->call(blit_wire::kTableFind, w.b, &a)) return -1;
+    if (!s_->link.ask(blit_wire::kTableFind, w.b, &a)) return -1;
     Reader r(a.data(), a.size());
     const i64 found = r.i64();
     return r.ok ? found : -1;
@@ -215,11 +315,11 @@ i64 RemoteTable::find_there(u64 from, std::string_view needle, i64 col, bool for
 
 TableStats RemoteTable::stats_there(u32 col) const {
     Writer w;
-    w.u32(s_->id).u32(col);
+    w.u32(col);
     std::string a;
     TableStats s;
     s.col = col;
-    if (!s_->call(blit_wire::kTableStats, w.b, &a)) return s;
+    if (!s_->link.ask(blit_wire::kTableStats, w.b, &a)) return s;
     Reader r(a.data(), a.size());
     table_stats_decode(r.str(), &s);
     return s;

@@ -1684,7 +1684,10 @@ void App::run_script_items(std::string_view& rest, bool inside) {
         } else if (verb == "remotewait") {  // files on their way from other machines are here (or have failed)
             settle_until(
                 [&] {
-                    if (!Remote::asks().empty()) return true;  // (ssh has a question: the script answers it)
+                    if (!Remote::asks().empty()) {  // ssh has a question: the script answers it, unless the keychain does
+                        remote().sync();
+                        return find_ask_id() != 0 || !remote_busy();
+                    }
                     bool loading = false;
                     for (const std::unique_ptr<Pane>& p : panes_)
                         for (const std::shared_ptr<Doc>& d : p->docs) loading |= d->loading;

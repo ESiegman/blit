@@ -98,7 +98,7 @@ over the one ssh connection:
   if it has.
 - **The tree** lists folders there; new, rename and delete work as they do
   here (delete moves to the freedesktop Trash of the user the agent runs
-  as; "Undo the last change to files" takes a change's things back out
+  as, on a Mac to that user's Trash; "Undo the last change to files" takes a change's things back out
   of it, editing.md), on the tree's own thread: the tree shows them when they are done,
   and one that fails says why on the bottom line. A folder there in the
   tree, and in the boxes that open files and folders, says *Listing…*
@@ -603,7 +603,9 @@ What it needs:
   typed there is kept in the system's keychain (the login keychain on a
   Mac, with `security`; the Secret Service elsewhere, GNOME Keyring or
   KWallet, with `secret-tool`) and answered from it the next time without
-  asking; one that turns out wrong is taken out and asked for again. A
+  asking; one that turns out wrong is taken out and asked for again (a
+  keychain that waits to be unlocked holds nothing up: the box asks after
+  three seconds, and whichever answers first is taken). A
   one-time code (a verification code, Duo's, an OTP or a token) is never
   kept.
   A `ControlMaster` in `~/.ssh/config` is not used: after a change of
@@ -657,7 +659,11 @@ false the image's own command runs, else one that waits. After that the
 same container is started again if it has stopped, and opened as it is if
 it runs. "Rebuild the dev container" removes it and makes it anew. A
 folder on another machine has its container made there, by docker there,
-and is opened as `docker://NAME@HOST/workspace`.
+and is opened as `docker://NAME@HOST/workspace`. Where there is no docker,
+Podman does all of this if it is there, and the folder is
+`podman://NAME/workspace` (the container is run with
+`--security-opt label=disable`, without which it could not read the folder
+where SELinux is on). Tested with a stand-in, not with a real Podman.
 
 The lifecycle commands run in turn, each a string (for a shell), a
 program and its arguments, or an object of either: `initializeCommand` on

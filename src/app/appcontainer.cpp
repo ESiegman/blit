@@ -20,14 +20,16 @@
 // customizations, a docker-compose file...) are named when it is opened, as
 // what blit takes no notice of. A folder on another machine (ssh://) has its
 // container made there, by docker there, run by blit's agent there; its
-// workspace is docker://NAME@HOST/... BLIT_DOCKER names another docker (the
-// tests' stand-in).
+// workspace is docker://NAME@HOST/... Where docker is not, Podman does all
+// of this (podman://NAME/workspace). BLIT_DOCKER and BLIT_PODMAN name others
+// (the tests' stand-ins).
 #include <cctype>
 #include <cstdlib>
 #include <format>
 #include <memory>
 
 #include "appcontainer.hpp"
+#include "containers.hpp"
 #include "gitpanel.hpp"
 #include "scripthooks.hpp"
 #include "fsio.hpp"
@@ -37,11 +39,6 @@
 namespace blit {
 
 namespace {
-
-std::string docker_program() {
-    const char* own = std::getenv("BLIT_DOCKER");
-    return own && *own ? own : "docker";
-}
 
 // JSON with comments and trailing commas (as devcontainer.json may have) as JSON.
 std::string plain_json(std::string_view s) {
@@ -134,6 +131,10 @@ std::string first_line(const std::string& err, const std::string& out) {
     std::string line = s.substr(0, s.find('\n'));
     return line.empty() ? std::string("it failed") : line;
 }
+
+// Whether inspect failed for there being no such container ("Error: No such
+// object: x"; Podman's: "Error: no such object: "x"").
+bool no_such(const std::string& err) { return err.find("o such object") != std::string::npos || err.find("o such container") != std::string::npos; }
 
 }  // namespace
 
@@ -263,7 +264,7 @@ bool ContainerFeature::make_plan(const std::string& root, ContainerPlan* plan, s
 void ContainerFeature::open(bool anew) {
     const std::string* root = workspace_.open_folder();
     const std::string folder = root ? *root : workspace_.default_workdir();
-    if (folder.starts_with("docker://")) return status_.notify("The folder is in a container already");
+    if (folder.starts_with("docker://") || folder.starts_with("podman://")) return status_.notify("The folder is in a container already");
     auto plan = std::make_shared<ContainerPlan>();
     std::string why;
     if (!make_plan(folder, plan.get(), &why)) return status_.notify(why, 2);
@@ -272,16 +273,23 @@ void ContainerFeature::open(bool anew) {
         for (size_t i = 0; i < plan->ignored.size(); ++i) keys += (i == 0 ? "" : i + 1 == plan->ignored.size() ? " and " : ", ") + plan->ignored[i];
         status_.notify("devcontainer.json: blit takes no notice of " + keys, 0);
     }
-    // docker with these words: here, or on the folder's machine (by its agent).
-    auto docker = [plan](std::vector<std::string> words) {
-        if (plan->host.empty()) words.insert(words.begin(), docker_program());
-        else words.insert(words.begin(), {"/bin/sh", "-c", "exec \"${BLIT_DOCKER:-docker}\" \"$@\"", "sh"});
-        return words;
-    };
+    // docker (or podman) with these words: here, or on the folder's machine (by its agent).
+    auto docker = [plan](std::vector<std::string> words) { return engine_argv(plan->engine, std::move(words)); };
     auto run = [this, plan](std::vector<std::string> argv, std::function<void(int, const std::string&, const std::string&)> done) {
         tasks_.host_run(plan->host, std::move(argv), plan->host.empty() ? plan->root : plan->there, std::move(done));
     };
-    const std::string where = "docker://" + plan->name + (plan->host.empty() ? "" : "@" + plan->host);
+    // The first thing asked of docker: where there is none, podman is asked
+    // that, and all that follows.
+    auto first = [this, plan, docker, run](const std::vector<std::string>& words, std::function<void(int, const std::string&, const std::string&)> done) {
+        run(docker(words), [this, plan, docker, run, words, done](int code, const std::string& out, const std::string& err) {
+            if (!engine_missing(code, err)) return done(code, out, err);
+            plan->engine = "podman";
+            run(docker(words), [this, plan, done](int code2, const std::string& out2, const std::string& err2) {
+                if (engine_missing(code2, err2)) return status_.notify(engine_failed(code2, err2, plan->host, "docker"), 2);
+                done(code2, out2, err2);
+            });
+        });
+    };
     // Commands run one after another in the container (in its workspace, as
     // its remoteUser), then `then`; one that fails is said, and the rest go on.
     using Steps = std::shared_ptr<std::vector<std::pair<std::string, std::vector<std::string>>>>;
@@ -304,15 +312,16 @@ void ContainerFeature::open(bool anew) {
             steps->emplace_back(what, docker(std::move(argv)));
         }
     };
-    auto opened = [this, plan, where, in_turn, inside] {
-        auto then = [this, plan, where] {
+    auto opened = [this, plan, in_turn, inside] {
+        auto then = [this, plan] {
+            const std::string at = plan->name + (plan->host.empty() ? "" : "@" + plan->host), host = plan->engine + ":" + at;
             RemoteHost h;
             h.env = plan->remote_env;
             h.user = plan->remote_user;
-            Remote::set_own_host("docker:" + where.substr(9), std::move(h));
+            Remote::set_own_host(host, std::move(h));
             status_.notify("In the dev container " + plan->name);
-            session_.open_project(where + plan->workspace);
-            for (const std::string& port : plan->ports) session_.forward_port("docker:" + where.substr(9), port);
+            session_.open_project(plan->engine + "://" + at + plan->workspace);
+            for (const std::string& port : plan->ports) session_.forward_port(host, port);
         };
         Steps steps = std::make_shared<Steps::element_type>();
         inside(plan->post_attach, "postAttachCommand", steps);
@@ -329,6 +338,8 @@ void ContainerFeature::open(bool anew) {
             for (const std::string& e : plan->env) argv.insert(argv.end(), {"-e", e});
             for (const std::string& m : plan->mounts) argv.insert(argv.end(), {"--mount", m});
             if (!plan->user.empty()) argv.insert(argv.end(), {"-u", plan->user});
+            // (Podman, where SELinux is on: the folder is not the container's to read without this.)
+            if (plan->engine == "podman") argv.insert(argv.end(), {"--security-opt", "label=disable"});
             argv.insert(argv.end(), plan->run_args.begin(), plan->run_args.end());
             argv.push_back(plan->image);
             if (plan->override_command) argv.insert(argv.end(), {"/bin/sh", "-c", "trap 'exit 0' TERM; while sleep 1000; do :; done"});
@@ -353,25 +364,26 @@ void ContainerFeature::open(bool anew) {
     // docker asked whether it is running, when what was asked of it failed
     // for another reason than that the container is not there: if it is
     // not, that is said (and not that an image did not build).
-    auto unless_down = [this, docker, run](std::function<void()> then) {
-        run(docker({"info", "--format", "{{.ServerVersion}}"}), [this, then](int code, const std::string&, const std::string& err) {
+    auto unless_down = [this, plan, docker, run](std::function<void()> then) {
+        run(docker(plan->engine == "docker" ? std::vector<std::string>{"info", "--format", "{{.ServerVersion}}"} : std::vector<std::string>{"info"}), [this, plan, then](int code, const std::string&, const std::string& err) {
             if (code == 0) return then();
-            if (code < 0) return status_.notify(err, 2);  // (no docker here at all)
-            status_.notify("docker is not running", 2, "docker is not running: " + err);
+            if (code < 0) return status_.notify(err, 2);  // (it could not be asked)
+            const std::string down = plan->engine + (plan->engine == "docker" ? " is not running" : " does not work");
+            status_.notify(down, 2, down + ": " + err);
         });
     };
-    auto go = [this, plan, anew, docker, run, make, started, opened, unless_down] {
+    auto go = [this, plan, anew, docker, first, run, make, started, opened, unless_down] {
         if (anew) {  // (made anew: the one there goes first)
-            run(docker({"rm", "-f", plan->name}), [make, unless_down](int code, const std::string&, const std::string&) {
+            first({"rm", "-f", plan->name}, [make, unless_down](int code, const std::string&, const std::string&) {
                 if (code != 0) return unless_down(make);
                 make();
             });
             return;
         }
         // Already made: started, if it is not running.
-        run(docker({"inspect", "-f", "{{.State.Running}}", plan->name}), [this, plan, docker, run, make, started, opened, unless_down](int code, const std::string& out, const std::string& err) {
-            if (code < 0) return status_.notify(err, 2);  // (no docker here at all)
-            if (code != 0 && err.find("No such") == std::string::npos) return unless_down(make);  // (docker may not be running)
+        first({"inspect", "-f", "{{.State.Running}}", plan->name}, [this, plan, docker, run, make, started, opened, unless_down](int code, const std::string& out, const std::string& err) {
+            if (code < 0) return status_.notify(err, 2);  // (it could not be asked)
+            if (code != 0 && !no_such(err)) return unless_down(make);  // (docker may not be running)
             if (code != 0) return make();
             if (out.starts_with("true")) return opened();
             run(docker({"start", plan->name}), [this, started](int code2, const std::string& out2, const std::string& err2) {

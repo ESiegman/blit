@@ -45,6 +45,15 @@ public:
     // back then run on the main thread.
     virtual void job(std::function<std::function<void()>(std::stop_token)> work) = 0;
 
+    // The two above by where the work is: `far`, it waits on another machine;
+    // else on a worker of its own, so that it waits for nothing asked of one.
+    // False: another machine's, and there is no worker for those.
+    bool job_at(bool far, std::function<std::function<void()>(std::stop_token)> work) {
+        if (far) return remote_errand(std::move(work));
+        job(std::move(work));
+        return true;
+    }
+
     // The main thread's queue, which a worker posts to.
     virtual MainQueue& main_queue() = 0;
 };
