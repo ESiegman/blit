@@ -36,6 +36,17 @@ std::string parent_of(const std::string& path) {
     return dir_of(path);
 }
 
+std::string path_there(const std::string& path) {
+    std::string host, there;
+    return split_remote(path, &host, &there) ? there : path;
+}
+
+void fs_forget(const std::string& path) {
+    std::string out;
+    if (is_remote(path)) (void)fs_run(parent_of(path), "rm -f " + sh_word(path_there(path)), &out);
+    else ::unlink(path.c_str());
+}
+
 std::string_view path_inside(std::string_view path, std::string_view folder) {
     while (folder.ends_with('/')) folder.remove_suffix(1);
     return path.size() > folder.size() && path.starts_with(folder) && path[folder.size()] == '/' ? path.substr(folder.size()) : path;

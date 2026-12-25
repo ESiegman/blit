@@ -1144,6 +1144,32 @@ blit.build.add("Stand-in", {detect = function() return true end, tasks = {
     t.check("a build that fails: no flash", flash(t, "probe-rs", F + ";buildwait", init=build), "blit: Build failed: flashing fw did not start\nbuilt")
 
 
+HELD = """blit.opt.lsp.enabled = false
+blit.opt.git.enabled = false
+blit.build.add("Stand-in", {detect = function() return true end, tasks = {
+  {name = "Build", cmd = "echo built >>%s; while [ ! -e %s ]; do sleep 0.05; done", default = true},
+}})
+"""
+
+
+def test_another_folder_meanwhile(t):
+    # Another folder opened while the build before a flash runs: the flash is
+    # called off, and said; the other folder's image of the same name is not
+    # written.
+    setup(t, "esp", "fwbin", "bits", "pico", "volumes")
+    held = t.write("held.lua", HELD % (t.path("log"), t.path("hold/a")))
+    board(t, "{%s}" % STLINK)
+    shutil.copytree(t.path("proj"), t.path("other"))
+    ask = "command:Flash the board;filewait:%s|built;" % t.path("log")
+    got = flash(t, "probe-rs", ask + "workdir:%s;frame;go:a;buildwait;flashwait;buildwait" % t.path("other"), init=held)
+    t.check("called off", got, "blit: Not flashed: another folder was opened meanwhile\nbuilt")
+    t.write("other/x.c", "int x;\n")
+    # (Two open at once, a file of the other in front meanwhile: it goes on.)
+    beside = "panel;lua:blit.run('Add a folder beside the project\u2026');text:other;key:Return;key:Return;treewait;frame;"
+    got = flash(t, "probe-rs", beside + ask + "open:%s/x.c;frame;go:a;flashwait;buildwait" % t.path("other"), init=held)
+    t.check("a file of another open folder in front: flashed", grep(got, "another folder", "^built", "download"), "built\nprobe-rs download --chip STM32F411CEUx --probe 0483:374e:004D00283133510F37363734 --non-interactive --verify --reset build/fw.elf")
+
+
 # ---------------------------------------------------------------- the keys
 
 
@@ -1351,6 +1377,10 @@ def test_connecting_under_reset(t):
     for tool, sample, want in cases:
         board(t, "{%s}" % V2.replace('"flash": "openocd"', '"flash": "%s"' % tool))
         t.check("%s under reset" % tool, last(flash(t, sample, "command:Flash the board, connecting under reset;flashwait;" + END)), want)
+    # (On another machine, asked for before its folder is read: so all the same.)
+    T = there(t)
+    got = flash(t, "probe-rs", "remotewait;command:Flash the board, connecting under reset;flashwait;go:a;buildwait", "ssh://box" + T)
+    t.check("put off until the folder is read", " --connect-under-reset " in last(got), True)
     # (Once: the next flash is as ever.)
     board(t, "{%s}" % V2)
     got = flash(t, "openocd", "command:Flash the board, connecting under reset;flashwait;go:a;go:b;buildwait;command:Flash anyway;flashwait;" + END)

@@ -62,17 +62,6 @@ FlashAsk flash_ask(BuildAccess& build, const std::string& root) {
     return a;
 }
 
-std::string on_its_machine(const std::string& path) {
-    std::string host, there;
-    return split_remote(path, &host, &there) ? there : path;
-}
-
-void file_gone(const std::string& path) {
-    std::string out;
-    if (is_remote(path)) (void)fs_run(parent_of(path), "rm -f " + sh_word(on_its_machine(path)), &out);
-    else ::unlink(path.c_str());
-}
-
 // A dump kept: "20261223-141502-7232-1f0c9a3b.dump", when it was read, its
 // size and the name of its own (flash_dump_id).
 struct Kept {
@@ -222,7 +211,7 @@ void FlashDumpFeature::start(const std::shared_ptr<Reading>& r, const DumpPlace&
 // The first `size` bytes of the place, read in a terminal tab (its tool's
 // words are there), the device borrowed for it.
 void FlashDumpFeature::piece(const std::shared_ptr<Reading>& r, u64 size, std::function<void(std::string)> then) {
-    const std::string file = r->dir + "/reading." + std::to_string(::getpid()), there = on_its_machine(file);
+    const std::string file = r->dir + "/reading." + std::to_string(::getpid()), there = path_there(file);
     const BoardMemory m = r->esp ? board_flash_save(r->board, r->at, size, there) : board_flash_read(r->board, r->at, size, there);
     if (m.command.empty()) return status_.notify("The board's flash cannot be read: " + m.why, 1);
     DeviceClaim claim = board_claim(r->board, r->root, "reading its crash dump");
@@ -240,12 +229,12 @@ void FlashDumpFeature::piece(const std::shared_ptr<Reading>& r, u64 size, std::f
             if (r->esp) {
                 ok = fs_read_whole(file, &bytes, &why, kMost, stop);
                 if (ok && bytes.size() < size) ok = false, why = "it gave " + std::to_string(bytes.size()) + " bytes of " + std::to_string(size);
-                file_gone(file);
+                fs_forget(file);
             } else {
                 std::vector<std::string> texts(board_flash_pieces(size));
                 for (size_t i = 0; i < texts.size(); ++i) {
                     ok = ok && fs_read_whole(file + "." + std::to_string(i), &texts[i], &why, kMost, stop);
-                    file_gone(file + "." + std::to_string(i));
+                    fs_forget(file + "." + std::to_string(i));
                 }
                 if (ok && !board_flash_bytes(texts, r->at, size, &bytes)) ok = false, why = "it did not give all that was asked for";
             }
@@ -280,7 +269,7 @@ void FlashDumpFeature::keep(const std::shared_ptr<Reading>& r, std::string bytes
             file = r->dir + "/" + when + "-" + std::to_string(h.size) + "-" + id + ".dump";
             if (!fs_write(file, all, &err)) return [this, err] { --ui_->busy, status_.notify("The board's crash dump could not be kept: " + err, 1); };
             std::ranges::sort(dumps, std::ranges::greater{});
-            for (size_t i = kKept - 1; i < dumps.size(); ++i) file_gone(r->dir + "/" + dumps[i]);
+            for (size_t i = kKept - 1; i < dumps.size(); ++i) fs_forget(r->dir + "/" + dumps[i]);
         }
         return [this, file, id] {
             --ui_->busy;

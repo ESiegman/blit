@@ -444,6 +444,8 @@ def test_frames_and_macros(t):
         t.check("the frames, the second's CRC wrong", got, "emb: telemetry 2 | telemetry  id=3 temp=21.5 | telemetry  id=4 temp=1.6  (CRC wrong)")
         got = run(t, dev, o + ";command:Decode the port's frames…;key:Return;fake:say " + good + ";embwait:frames=telemetry 1;termdump")
         t.check("each a dim line after what brought it", got.split(" @")[0].split("|")[-1], "telemetry  id=3 temp=21.5")
+        got = run(t, dev, o + ";command:Show or hide the terminal;frame;command:Decode the port's frames…;key:Return;fake:say " + good + ";embwait:frames=telemetry 1;embdump:frames")
+        t.check("the port's tab hidden: decoded all the same", got, "emb: telemetry 1 | telemetry  id=3 temp=21.5")
         init = t.path("init-kv.lua")
         t.write(init, INIT + """blit.serial.decoder("kv", function(bytes)
   local frames, used = {}, 0
@@ -463,6 +465,42 @@ end)
         run(t, dev, o + ";command:Send a macro to the port…;text:heartbeat;key:Return", lambda: dev.heard("H H H"), "command:Send a macro to the port…;text:heartbeat;key:Return;termdump")
         n = len(dev.heard().split())
         t.check("one sent every 100 ms, until chosen again", "%s %s" % (n >= 3, dev.heard().split()[-1]), "True H")
+    finally:
+        dev.stop()
+
+
+def test_macros_of_one_name(t):
+    # Two macros with no name that send the same: the key of the one sent
+    # once does not start the one that repeats, nor the list the other way.
+    dev = setup(t)
+    t.write("proj/.blit/serial.json", '{"macros": [{"send": "H", "key": "F2"}, {"send": "H", "every": 60000}]}\n')
+    o = opened(dev)
+    try:
+        got = run(t, dev, o + ";key:F2;frame;termdump")
+        t.check("F2: sent once", ("sent H" in got, "every 60000 ms" in got), (True, False))
+        got = run(t, dev, o + ";command:Send a macro to the port…;key:Down;key:Return;frame;termdump")
+        t.check("the second of the list: every minute", ("sent H" in got, "every 60000 ms" in got), (False, True))
+    finally:
+        dev.stop()
+
+
+def test_a_decoder_that_goes(t):
+    # A Lua decoder gone for a while (its script read again without it), with
+    # another still there: what comes meanwhile is decoded when it is back.
+    dev = setup(t)
+    line = """blit.serial.decoder("%s", function(bytes)
+  local frames, used = {}, 0
+  for line, stop in bytes:gmatch("([^\\n]*)\\n()") do frames[#frames + 1], used = { line = line }, stop - 1 end
+  return frames, used
+end)
+"""
+    init = t.write("init-lines.lua", INIT + line % "lines" + line % "other")
+    o = opened(dev)
+    try:
+        got = run(t, dev, o + ";command:Decode the port's frames…;text:lines;key:Return;fake:say one\\ntw;embwait:frames=lines 1",
+                  lambda: t.write("init-lines.lua", INIT + line % "other"), "focus;frame;fake:say o\\nthr;termwait:thr;frame;frame",
+                  lambda: t.write("init-lines.lua", INIT + line % "lines" + line % "other"), "focus;frame;fake:say ee\\n;embwait:frames=lines 3;embdump:frames", init=init)
+        t.check("none lost", got, "emb: lines 3 | lines  line=one | lines  line=two | lines  line=three")
     finally:
         dev.stop()
 

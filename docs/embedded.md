@@ -678,6 +678,10 @@ its vector table): one that no longer holds what blit flashed last
 (erased, or flashed from a terminal) is flashed whole, and the summary
 says `all of it written: the chip no longer held what blit flashed last`.
 
+While F5 or a script waits for a flash whose build still runs, "Flash the
+board" says so and leaves that one to go on. If another folder is opened
+before the flash's tool starts, the flash is called off, and that is said.
+
 ### ESP-IDF secure boot and flash encryption
 
 Before flashing an ESP-IDF
@@ -1869,6 +1873,9 @@ session, using the tool the board's run configuration flashes with:
 | pyOCD | erase; reset |
 | esptool (ESP32) | erase the flash; reset; show the eFuses (`espefuse summary`) |
 | STM32CubeProgrammer | erase (`-e all`); reset (`-rst`) |
+| picotool (RP2040, RP2350) | erase the flash (`erase -a`); reset (`reboot`); reset into BOOTSEL (`reboot -u`) |
+| dfu-util, a DfuSe boot ROM (ST's, or a board with `flash.address`) | erase (`-s :mass-erase:force`); leave the boot ROM and run the program (`-s ADDRESS:leave`) |
+| dfu-util, any other DFU | reset out of the DFU boot loader (`-e -R`); take the running program into it (`-e`) |
 
 An STM32 board also gets **Show the option bytes** and **Remove
 read-out protection** (level 1 to 0, which erases the flash), through
@@ -1932,7 +1939,8 @@ partition off the board with esptool (`read_flash`, with the board's port
 and chip from its run configuration) in a terminal tab, then shows its
 keys on a page: namespace, key, type and value (numbers, strings, and
 blobs as their first bytes in hex with their size), and how many pages
-are active, full and empty. **Show an NVS image…** (`\ h e N`) does
+are active, full and empty. In a folder on another machine esptool runs
+there, and what it read is fetched and removed from there. **Show an NVS image…** (`\ h e N`) does
 the same for a file: a dump, or one `nvs_partition_gen.py` made.
 
 ## Bench instruments (SCPI)
@@ -2160,14 +2168,16 @@ picked) for the board's flash:
 The image goes in `build/`, and **Flash the filesystem image**
 (`\ h H f`) writes the last one built to the board: with esptool at the
 partition's offset (the board's chip and port from its run configuration),
-or with picotool at the flash address.
+or with picotool at the flash address. An image whose build failed is not
+flashed. In a folder on another machine, it is built and flashed there.
 
 **Show a filesystem image…** (`\ h H s`) unpacks an image (LittleFS and
 FAT are told by their bytes; for SPIFFS, which has no magic, you're asked)
 with mklittlefs, mkspiffs or mtools into a folder of blit's, and lists its
 files with their sizes; each opens with a click. **Read the filesystem from
 the board (ESP-IDF)** (`\ h H r`) reads the partition off the board
-with esptool first. A FAT partition the board has written to may be
+with esptool first. An image on another machine is fetched, and unpacked
+here. A FAT partition the board has written to may be
 shifted by wear levelling, and then can't be read as it is.
 
 ## Flash wear

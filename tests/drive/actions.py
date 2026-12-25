@@ -7,6 +7,7 @@ unless the board opts in, then asked once. The tools are stand-ins that
 say what they were given (tests/boardactions/ holds what they print).
 """
 
+import glob
 import os
 
 INIT = "blit.opt.lsp.enabled = false\nblit.opt.git.enabled = false\n"
@@ -99,6 +100,52 @@ def test_the_list_and_a_run(t):
 def test_a_dfu_board(t):
     p = setup(t, STM32.replace('"flash": "probe-rs"', '"flash": "dfu-util"') % "")
     t.check("the STM32's actions over USB, through its DFU boot ROM", run(t, p, OPEN + ";text:option bytes;key:Return;boardtablewait;boardtabledump") and logged(t), ["STM32_Programmer_CLI -c port=usb1 -ob displ"])
+
+
+def test_an_rp2040_and_dfu(t):
+    # picotool's and dfu-util's: an RP2040 erased, restarted and taken into
+    # its boot ROM; a DfuSe boot ROM erased and left; another DFU device only
+    # taken into its boot loader and out of it.
+    config = '{ "configurations": [ { "name": "blinky", "program": "build/blinky.elf", "board": %s } ] }\n'
+    p = setup(t, config % '{ "chip": "RP2040", "probe": { "kind": "pico-serial", "serial": "E6614103E7", "usb": "2e8a:000a" }, "flash": "picotool" }')
+    for tool in ("picotool", "dfu-util"):
+        t.write("bin/" + tool, '#!/bin/sh\necho "%s $*" >>"$LOG"\n' % tool, 0o755)
+    t.check("an RP2040's", run(t, p, OPEN + ";finddump")[-1],
+            "pick [] 3 : >Erase the flash (picotool erase -a) Reset the board (picotool reboot) Reset the board into BOOTSEL (picotool reboot -u)")
+    t.check("its erase asked first", run(t, p, OPEN + ";text:Erase;key:Return;finddump")[-1], "pick [] (Runs: picotool erase -a --ser E6614103E7 -f) 2 : >Don't Erase it")
+    t.check("nothing run", logged(t), [])
+    run(t, p, OPEN + ";text:Erase;key:Return;key:Down;key:Return;buildwait")
+    run(t, p, OPEN + ";text:picotool reboot);key:Return;buildwait")
+    run(t, p, OPEN + ";text:BOOTSEL;key:Return;buildwait")
+    t.check("each run on that board", logged(t), ["picotool erase -a --ser E6614103E7 -f", "picotool reboot --ser E6614103E7 -f", "picotool reboot -u --ser E6614103E7 -f"])
+    t.env["BLIT_USB_ROOT"] = t.path("no-usb")
+    p = setup(t, config % '{ "chip": "GD32F303", "probe": { "kind": "dfu", "serial": "A1", "usb": "28e9:0189" }, "flash": { "tool": "dfu-util", "address": "0x08000000" } }')
+    run(t, p, OPEN + ";text:Erase;key:Return;key:Down;key:Return;buildwait")
+    run(t, p, OPEN + ";text:Leave;key:Return;buildwait")
+    t.check("a DfuSe boot ROM", logged(t), ["dfu-util -d 28e9:0189 -S A1 -a 0 -s :mass-erase:force", "dfu-util -d 28e9:0189 -S A1 -a 0 -s 0x08000000:leave"])
+    p = setup(t, config % '{ "probe": { "kind": "dfu", "usb": "1d50:6017" }, "flash": { "tool": "dfu-util", "alt": "1" } }')
+    t.check("another DFU device: no erase of its own", run(t, p, OPEN + ";finddump")[-1],
+            "pick [] 2 : >Reset the board out of its DFU boot loader (dfu-util -e -R) Take the running program into its DFU boot loader (dfu-util -e)")
+    run(t, p, OPEN + ";text:Reset;key:Return;buildwait")
+    run(t, p, OPEN + ";text:Take;key:Return;buildwait")
+    t.check("in and out", logged(t), ["dfu-util -d 1d50:6017 -a 1 -e -R", "dfu-util -d 1d50:6017 -a 1 -e"])
+
+
+def test_a_j_links_command_file(t):
+    # J-Link Commander reads its commands from a file: gone after, and what
+    # it ended with kept.
+    p = setup(t, STM32.replace('"kind": "stlink", "serial": "066D", "usb": "0483:374b"', '"kind": "jlink", "serial": "801"').replace('"probe-rs"', '"jlink"') % "")
+    t.write("bin/JLinkExe", '#!/bin/sh\nfor f; do :; done\necho "JLinkExe $(tr "\\n" ";" <"$f")" >>"$LOG"\nexit 3\n', 0o755)
+    os.makedirs(t.path("jtmp"))
+    t.write("home/.profile", 'PATH="%s:$PATH"\nexport TMPDIR="%s"\n' % (t.path("bin"), t.path("jtmp")))
+    t.write("home/.zprofile", 'PATH="%s:$PATH"\nexport TMPDIR="%s"\n' % (t.path("bin"), t.path("jtmp")))
+    t.env["TMPDIR"] = t.path("jtmp")
+    t.check("shown", run(t, p, OPEN + ";text:Erase the chip;key:Return;finddump")[-1],
+            "pick [] (Runs: printf 'erase\\nexit\\n' >FILE && JLinkExe -NoGui 1 -ExitOnError 1 -device STM32F103C8 -if SWD -speed 4000 -autoconnect 1 -USB 801 -CommandFile FILE) 2 : >Don't Erase it")
+    got = run(t, p, OPEN + ";text:Halt;key:Return;buildwait;builddump:text")
+    t.check("run", logged(t), ["JLinkExe h;exit;"])
+    t.check("its exit status kept", "3" in got[-1] and "done" not in got[-1], True)
+    t.check("no command file left", glob.glob(t.path("jtmp", "tmp*")), [])
 
 
 def test_option_bytes(t):

@@ -70,6 +70,37 @@ def test_partitions_and_nvs(t):
     t.check("esptool told to read the nvs partition", re.sub(r" /\S*/nvs/nvs.bin", " CACHE/nvs.bin", log.strip()), "esptool --chip esp32s3 read_flash 0x9000 0x6000 CACHE/nvs.bin")
 
 
+def test_nvs_elsewhere(t):
+    # A partition whose name is a path: read into blit's own folder all the
+    # same. A project on another machine: esptool writes there, the file is
+    # fetched, and none is left there.
+    setup(t)
+    os.makedirs(t.path("cache"))
+    t.env["BLIT_CACHE_DIR"] = t.path("cache/a")
+    p = t.path("there/proj")
+    for f in (".profile", ".zprofile", ".bash_profile"):
+        t.write("there/" + f, 'PATH="%s:$PATH"\n' % t.path("bin"))
+        t.write("home/" + f, 'PATH="%s:$PATH"\n' % t.path("bin"))
+    t.write("there/proj/sdkconfig", 'CONFIG_IDF_TARGET="esp32s3"\nCONFIG_PARTITION_TABLE_CUSTOM=y\nCONFIG_PARTITION_TABLE_CUSTOM_FILENAME="parts.csv"\n')
+    t.write("there/proj/parts.csv", "../../mine, data, nvs, 0x9000, 0x6000\nfactory, app, factory, 0x10000, 1M\n")
+    t.write("cache/mine.bin", "mine")
+    with open(t.path("nvs.bin"), "wb") as f:
+        f.write(nvs_image())
+    t.write("bin/esptool", '#!/bin/sh\necho "esptool $*" >>"%s"\nfor last; do :; done\ncp "%s" "$last"\n' % (t.path("log"), t.path("nvs.bin")), 0o755)
+    read = "command:Read the NVS from the board (ESP-IDF);buildwait;settle;frame;docdump:40"
+    got = " / ".join(t.once("workdir:%s;frame;%s" % (p, read)))
+    t.check("its keys", "| wifi | ssid | str | lab-net |" in got, True)
+    with open(t.path("cache/mine.bin")) as f:
+        t.check("another file as it was", f.read(), "mine")
+    os.remove(t.path("log"))
+    t.env.update({"BLIT_SSH": os.path.join(t.here, "fake-ssh.sh"), "BLIT_FAKE_HOME": t.path("there")})
+    got = " / ".join(t.once("remotewait;frame;%s" % read, "ssh://box" + p, env={"BLIT_CACHE_DIR": t.path("cache/b")}))
+    t.check("another machine's: its keys", "| wifi | ssid | str | lab-net |" in got, True)
+    with open(t.path("log")) as f:
+        t.check("esptool given a path there", re.sub(r"/\d+-", "/N-", f.read().strip().split()[-1]), p + "/.blit/nvs/N-_._.._mine.bin")
+    t.check("none left there", os.listdir(p + "/.blit/nvs"), [])
+
+
 DBC = """VERSION ""
 
 BU_: ECU DASH
@@ -456,6 +487,35 @@ def test_filesystem_image(t):
     t.check("unpacked: told LittleFS by its superblock", lines[2] if len(lines) > 2 else "", "mklittlefs -u CACHE/storage.bin.files -s 16 -b 4096 -p 256 PROJ/build/storage.bin")
     t.check("its files listed", "A LittleFS image, unpacked into" in got and re.search(r"\[config\.json\]\(file://\S+\) \| 6 bytes \|", got) is not None
             and re.search(r"\[www/index\.html\]\(file://\S+\) \| 12 bytes \|", got) is not None and "2 files, 18 bytes." in got, True)
+
+
+def test_filesystem_image_not_built(t):
+    # A build that fails: the image from before is not flashed at the new
+    # address; and a table whose line cannot be read says why it has no
+    # filesystem partition.
+    setup(t)
+    p = t.path("proj")
+    t.write("proj/sdkconfig", 'CONFIG_IDF_TARGET="esp32s3"\nCONFIG_PARTITION_TABLE_CUSTOM=y\nCONFIG_PARTITION_TABLE_CUSTOM_FILENAME="partitions.csv"\n')
+    table = "factory, app, factory, 0x10000, 1M\nstorage, data, littlefs, %s, 0x100000\n"
+    t.write("proj/partitions.csv", table % "0x110000")
+    t.write("proj/data/index.html", "<h1>hi</h1>\n")
+    log = t.path("log")
+    t.write("bin/mklittlefs", '#!/bin/sh\n[ -e "%s" ] && exit 1\nfor last; do :; done\necho image >"$last"\n' % t.path("fail"), 0o755)
+    t.write("bin/esptool", '#!/bin/sh\necho "esptool $*" >>"%s"\n' % log, 0o755)
+    b = t.blit(cwd=p)
+    build, flash = "command:Build the filesystem image…;key:Return;buildwait;settle", "command:Flash the filesystem image;buildwait;settle"
+    b("workdir:%s;%s;%s" % (p, build, flash))
+    with open(log) as f:
+        t.check("built and flashed", " write_flash 0x110000 " in f.read(), True)
+    os.remove(log)
+    t.write("fail", "")
+    t.write("proj/partitions.csv", table % "0x210000")
+    got = " / ".join(b("%s;%s" % (build, flash)))
+    t.check("not built: not flashed", ("Build the filesystem image first" in got, os.path.exists(log)), (True, False))
+    t.write("proj/partitions.csv", table % "0x21000O")
+    got = " / ".join(b("command:Build the filesystem image…;frame"))
+    t.check("why the table has none", "no filesystem partition (data, spiffs, littlefs or fat). partitions.csv, line 2: offset 0x21000O is not a number" in got, True)
+    b.close()
 
 
 def test_heap_trace(t):

@@ -86,6 +86,13 @@ def test_a_program(t):
         b.close()
 
 
+def test_closed_lets_go(t):
+    # A closed inspector keeps nothing of the file it read.
+    p = setup(t, "prog-x64.elf")
+    got = t.once("open:%s/prog-x64.elf;settle;bindump:kept;command:Close the tab;frame;bindump:kept" % p, p + "/prog.c", cwd=p)
+    t.check("closed, it is let go of", [l for l in got if " kept" in l], ["1 file kept", "0 files kept"])
+
+
 def test_other_formats(t):
     # A Mach-O and a RISC-V firmware with its linker's map, an archive's
     # member, and a file for two processors: the same tabs.

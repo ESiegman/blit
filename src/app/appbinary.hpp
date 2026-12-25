@@ -67,6 +67,7 @@ public:
     bool hex_unlay();
     bool hex_in_front();
 
+    void forget(u64 doc);  // (its tab closed: the file read for it let go of)
     bool busy() const { return busy_ > 0; }
     bool key(const SDL_KeyboardEvent& k);
     bool mouse_down(const SDL_MouseButtonEvent& b);  // (what is painted: a strip's block, a treemap's box)

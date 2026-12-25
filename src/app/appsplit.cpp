@@ -10,6 +10,7 @@
 #include <SDL3/SDL.h>
 
 #include "app.hpp"
+#include "appbinary.hpp"
 #include "appemb.hpp"
 #include "apptest.hpp"
 #include "appcommands.hpp"
@@ -209,6 +210,7 @@ void App::forget_doc(Doc* d) {
     refactors().forget(*d); // (a preview put aside: whoever waits for it told)
     testing().doc_closed(d->id);   // (its tests' lines)
     embedded().doc_closed(d->id);  // (its CubeMX blocks)
+    binary().forget(d->id);        // (the file its inspector read)
     for (const std::unique_ptr<Pane>& p : panes_) p->places.erase(d->id);
 }
 

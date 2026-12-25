@@ -214,6 +214,12 @@ std::vector<EspPart> esp_parts_csv(std::string_view text, u32 flash, std::vector
     return out;
 }
 
+std::string esp_part_file(std::string_view name) {
+    std::string out;
+    for (const char c : name) out += std::isalnum(static_cast<unsigned char>(c)) || c == '-' || c == '_' || (c == '.' && !out.empty()) ? c : '_';
+    return out.empty() ? "partition" : out;
+}
+
 std::vector<EspPart> esp_parts_bin(std::string_view b) {
     std::vector<EspPart> out;
     for (size_t at = 0; at + 32 <= b.size(); at += 32) {

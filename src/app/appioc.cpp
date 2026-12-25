@@ -94,6 +94,18 @@ std::vector<std::string> pin_data_dirs() {
     return out;
 }
 
+// What a pin's assignment is, for its colour: 0 free, 1 GPIO, 2 a peripheral's, 3 the system's (debug, clocks), 4 power, 5 reset or boot.
+int pin_kind(const McuPin* m, const std::string& signal) {
+    if (m && m->type == "Power") return 4;
+    if (m && (m->type == "Reset" || m->type == "Boot")) return 5;
+    if (signal.empty()) return 0;
+    if (signal.starts_with("GPIO") || signal.starts_with("GPXTI")) return 1;
+    if (signal.starts_with("SYS_") || signal.starts_with("RCC_")) return 3;
+    return 2;
+}
+
+}  // namespace
+
 // CubeMX itself: BLIT_CUBEMX, the PATH's, where its installers put it.
 std::string cubemx_program() {
     if (const char* e = std::getenv("BLIT_CUBEMX"); e && *e) return e;
@@ -110,18 +122,6 @@ std::string cubemx_program() {
         if (::access(p.c_str(), X_OK) == 0) return p;
     return {};
 }
-
-// What a pin's assignment is, for its colour: 0 free, 1 GPIO, 2 a peripheral's, 3 the system's (debug, clocks), 4 power, 5 reset or boot.
-int pin_kind(const McuPin* m, const std::string& signal) {
-    if (m && m->type == "Power") return 4;
-    if (m && (m->type == "Reset" || m->type == "Boot")) return 5;
-    if (signal.empty()) return 0;
-    if (signal.starts_with("GPIO") || signal.starts_with("GPXTI")) return 1;
-    if (signal.starts_with("SYS_") || signal.starts_with("RCC_")) return 3;
-    return 2;
-}
-
-}  // namespace
 
 // "Show the CubeMX project's pins and clocks": the .ioc in front, else the
 // folder's (the one there is; several: chosen).
@@ -535,7 +535,7 @@ void IocFeature::generate() {
     IocUi& ui = *iocui_;
     const std::string exe = cubemx_program();
     if (exe.empty())
-        return status_.notify("STM32CubeMX is not installed (not on the PATH, in ~/STM32CubeMX, /Applications/STMicroelectronics or /opt/st; BLIT_CUBEMX names it): ST's installer is at st.com/stm32cubemx", 1);
+        return status_.notify(kCubemxMissing, 1);
     const std::string project = parent_of(ui.path);
     std::vector<std::string> unsaved;
     for (Doc* d : docs_.open_docs())

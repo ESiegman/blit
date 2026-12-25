@@ -159,7 +159,7 @@ public:
         virtual void build_first_settle() = 0;
         virtual bool build_ready_for(const std::string& root) = 0;
         virtual void build_when_ready(std::function<void()> go) = 0;
-        virtual void flash_board(std::function<void(bool)> then) = 0;
+        virtual void flash_board(std::function<void(bool)> then, bool under_reset) = 0;
         virtual bool flash_busy() = 0;
         virtual void flash_forget() = 0;  // (the chip written by gdb's load: what blit flashed last is not known to be there)
         virtual void probe_choose() = 0;
@@ -264,9 +264,9 @@ public:
     void choose_program(const std::string& start, std::function<void(const std::string&)> then);  // (the build's programs first, then any file)
     void debug_launch();   // (F5's, once what it builds first has been built)
     const BuildTask* debug_board_config();  // the run configuration F5 debugs as a board, through its preset
-    void debug_board(bool attach);          // F5 on a board (built, flashed, reset, run to main), or the running board attached to
+    void debug_board(bool attach, bool under_reset = false);          // F5 on a board (built, flashed, reset, run to main), or the running board attached to
     void debug_board_under_reset();         // "Debug the board, connecting under reset": F5's, its probe connecting with the chip held in reset
-    bool debug_board_plan(bool attach, BuildTask* c, std::string* elf, BoardDebug* plan);
+    bool debug_board_plan(bool attach, BuildTask* c, std::string* elf, BoardDebug* plan, bool under_reset = false);
     void debug_board_plan_of(bool attach, BuildTask* c, std::string* elf, BoardDebug* plan);  // (of `c`, whichever is chosen now)
     std::string debug_board_dump(bool attach);  // (the tests: what its preset starts)
     // How a board's session begins: attached to as it is, or reset and run

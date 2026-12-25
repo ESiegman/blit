@@ -172,6 +172,17 @@ def test_user_code_blocks_and_preview(t):
             "CubeMX generated blinky.ioc|-int generated_here;|+int generated_now;|Generated into ~/cache/cubemx/preview-N/blinky: what differs is above")
     with open(main) as f:
         t.check("(the project's file as it was)", f.read(), MAIN_C)
+    # Two installs: the preview runs the one Generate runs, the PATH's.
+    env = {"BLIT_CUBEMX": "", "PATH": t.path("bin") + os.pathsep + t.env["PATH"]}
+    t.write("bin/STM32CubeMX", FAKE_GENERATE.replace("CubeMX generated", "The PATH's generated"), 0o755)
+    t.write("home/STM32CubeMX/STM32CubeMX", FAKE_GENERATE.replace("CubeMX generated", "The home's generated"), 0o755)
+    kept, t.env = t.env, {**t.env, **env}
+    t.check("of two installs, the PATH's", re.findall(r"The \w+'s generated", last(t, p, "command:Preview CubeMX's generation;buildwait;builddump:text")), ["The PATH's generated"])
+    os.remove(t.path("bin/STM32CubeMX"))
+    os.remove(t.path("home/STM32CubeMX/STM32CubeMX"))
+    if not os.path.exists("/Applications/STMicroelectronics/STM32CubeMX.app") and not os.path.exists("/opt/st/stm32cubemx") and not os.path.exists("/usr/local/STMicroelectronics"):
+        t.check("none: said", last(t, p, "command:Preview CubeMX's generation").startswith("blit: STM32CubeMX is not installed (not on the PATH"), True)
+    t.env = kept
     # A folder whose name has a space and an apostrophe in it, as a sync tool
     # or a second copy gives one: the same.
     q = t.path("Bob's board")

@@ -42,6 +42,10 @@ private:
     void nvs_show_file(const std::string& path);
     bool board(std::string* chip, std::string* port);
     DeviceClaim claim(const std::string& port, std::string what) const;  // the board, on that port
+    // A partition read off the board by `command` (told the file to write, on
+    // the machine the project is on), then the file, here: `kept` in the cache.
+    void part_read(const std::string& what, const EspPart& p, const std::string& kept, DeviceClaim claim, const std::function<std::string(const std::string& file)>& command,
+                   std::function<void(const std::string& file)> then);
     void fs_partition_then(std::function<void(const EspPart&, FsKind)> fn);
     void fs_unpack(const std::string& image, FsKind kind, u32 size);
     BufferAccess& docs_;
@@ -57,7 +61,8 @@ private:
         u32 size = 0, offset = 0;
         bool esp = false;
         std::string name;
-    } fs_last_;  // (the image last built or read)
+    } fs_last_;  // (the image last built, well)
+    std::string fs_typed_;  // (the kind, size and address last asked for)
 };
 
 }  // namespace blit

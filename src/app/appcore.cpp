@@ -2302,7 +2302,7 @@ struct App::Lent final : AppCore {
     bool build_ready_for(const std::string& root) override { return app.builds().build_ready_for(root); }
     void build_when_ready(std::function<void()> go) override { app.builds().build_when_ready(std::move(go)); }
     std::string build_dump_text() override { return app.builds().build_dump("text"); }
-    void flash_board(std::function<void(bool)> then) override { app.flashing().board(FlashMode::kFlash, false, std::move(then)); }
+    void flash_board(std::function<void(bool)> then, bool under_reset) override { app.flashing().board(FlashMode::kFlash, false, std::move(then), nullptr, under_reset); }
     void fpga_load(const BuildTask& c, bool into_flash) override { app.flashing().board(into_flash ? FlashMode::kFpgaFlash : FlashMode::kSram, false, {}, &c); }
     bool flash_busy() override { return app.flashing().busy(); }
     void hw_tests_run(std::vector<HwTestRun> runs, std::function<void(const HwTestNews&)> heard) override { app.hw_scripts().tests_run(std::move(runs), std::move(heard)); }

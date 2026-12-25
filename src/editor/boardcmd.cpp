@@ -24,8 +24,8 @@ std::string board_prelude(const Board& b) {
     return s;
 }
 
-std::string board_run_of(const std::string& programs, const std::string& first) {
-    return "S=$(pick " + programs + ") || { echo \"" + first + " is not installed\" >&2; exit 127; }; \"$S\"";
+std::string board_run_of(const std::string& programs, const std::string& first, const std::string& tidy) {
+    return "S=$(pick " + programs + ") || { echo \"" + first + " is not installed\" >&2; " + tidy + "exit 127; }; \"$S\"";
 }
 
 std::string board_shown(const std::string& c) {
@@ -64,8 +64,9 @@ std::string pyocd_options(const Board& b) {
 }
 
 std::string jlink_run(const Board& b, const std::string& lines) {
-    return "f=$(mktemp) && printf '" + lines + "exit\\n' >\"$f\" && " + board_run_of("JLinkExe", "JLinkExe (SEGGER's J-Link Commander)") + " -NoGui 1 -ExitOnError 1 -device " +
-           sh_word(b.flash_device.empty() ? b.chip : b.flash_device) + " -if SWD -speed 4000 -autoconnect 1" + (b.probe.empty() ? std::string() : " -USB " + sh_word(b.probe)) + " -CommandFile \"$f\"";
+    // (A subshell: the exit ends it alone, with J-Link Commander's status, its command file removed.)
+    return "(f=$(mktemp) && printf '" + lines + "exit\\n' >\"$f\" && { " + board_run_of("JLinkExe", "JLinkExe (SEGGER's J-Link Commander)", "rm -f \"$f\"; ") + " -NoGui 1 -ExitOnError 1 -device " +
+           sh_word(b.flash_device.empty() ? b.chip : b.flash_device) + " -if SWD -speed 4000 -autoconnect 1" + (b.probe.empty() ? std::string() : " -USB " + sh_word(b.probe)) + " -CommandFile \"$f\"; }; s=$?; rm -f \"$f\"; exit $s)";
 }
 
 namespace {

@@ -40,6 +40,8 @@ struct FsEntry {
 // whole: from the current directory, without its "." and ".." (another
 // machine's keeps its "..", whose links only it knows).
 std::string parent_of(const std::string& path);
+// A path as the machine it is on has it, for a command run there.
+std::string path_there(const std::string& path);
 // A path as the folder it is in has it, its slash kept ("/src/a.c" of
 // "/home/me/p/src/a.c" in "/home/me/p"), to look for a folder's name in what
 // a project has and not in where the project is; one not in it, as it is.
@@ -115,6 +117,8 @@ i64 fs_remote_stamp(const std::string& path);
 // call.
 [[nodiscard]] bool fs_copy(const std::string& from, const std::string& to, std::string* why, std::stop_token stop);
 // The folder and those above it that are not there yet.
+// A file removed, wherever it is (one that is not there: nothing).
+void fs_forget(const std::string& path);
 [[nodiscard]] bool fs_mkdirs(const std::string& path, std::string* err);
 // blit's cache folder, here ("" if there is none): the GPU's compiled
 // pipelines, pictures fetched from the web and a notebook's pictures.
