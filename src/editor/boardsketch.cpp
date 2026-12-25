@@ -5,6 +5,8 @@
 #include <map>
 #include <set>
 
+#include "boardshapes.hpp"
+
 namespace blit {
 
 namespace {
@@ -12,27 +14,9 @@ namespace {
 constexpr float kWide = 1180, kHigh = 800;  // points a drawing is fitted in, about
 constexpr float kSide = 4096;               // pixels a picture may have on a side
 constexpr float kLeastText = 4.5f;          // points: smaller words are not drawn
-constexpr float kTurn = 6.28318530718f;
 
-struct Bounds {
-    float x0 = 1e9f, y0 = 1e9f, x1 = -1e9f, y1 = -1e9f;
-    bool any() const { return x0 <= x1; }
-    void add(RasterPoint p, float r = 0) {
-        x0 = std::min(x0, p.x - r), y0 = std::min(y0, p.y - r);
-        x1 = std::max(x1, p.x + r), y1 = std::max(y1, p.y + r);
-    }
-    void add(const SketchShape& s) {
-        for (const RasterPoint& p : s.pts) add(p, s.width / 2);
-        if (s.text.empty() || s.pts.empty()) return;
-        // (About as wide as it will be: which way it runs is by its angle and side.)
-        const float len = s.size * 0.62f * static_cast<float>(s.text.size()), from = s.align == 0 ? 0 : s.align == 1 ? -len / 2 : -len;
-        const float a = s.angle * kTurn / 360, dx = std::cos(a), dy = -std::sin(a);
-        add({s.pts[0].x + dx * from, s.pts[0].y + dy * from}, s.size / 2);
-        add({s.pts[0].x + dx * (from + len), s.pts[0].y + dy * (from + len)}, s.size / 2);
-    }
-    float area() const { return (x1 - x0) * (y1 - y0); }
-    bool holds(float x, float y) const { return x >= x0 && x <= x1 && y >= y0 && y <= y1; }
-};
+using Bounds = SketchBounds;
+constexpr float kTurn = kSketchTurn;
 
 DiagramColour hex(u32 rgb) {
     return {static_cast<float>(rgb >> 16 & 255) / 255, static_cast<float>(rgb >> 8 & 255) / 255, static_cast<float>(rgb & 255) / 255, 1};
@@ -103,48 +87,6 @@ Bounds lit_bounds(const BoardSketch& s, const SketchShown& shown, const std::vec
 }
 
 }  // namespace
-
-void sketch_arc(std::vector<RasterPoint>* out, RasterPoint a, RasterPoint m, RasterPoint b) {
-    const double ax = static_cast<double>(a.x), ay = static_cast<double>(a.y), mx = static_cast<double>(m.x), my = static_cast<double>(m.y), bx = static_cast<double>(b.x), by = static_cast<double>(b.y);
-    const double d = 2 * (ax * (my - by) + mx * (by - ay) + bx * (ay - my));
-    out->push_back(a);
-    if (std::abs(d) > 1e-9) {
-        const double cx = ((ax * ax + ay * ay) * (my - by) + (mx * mx + my * my) * (by - ay) + (bx * bx + by * by) * (ay - my)) / d;
-        const double cy = ((ax * ax + ay * ay) * (bx - mx) + (mx * mx + my * my) * (ax - bx) + (bx * bx + by * by) * (mx - ax)) / d;
-        const double r = std::hypot(ax - cx, ay - cy), turn = static_cast<double>(kTurn);
-        const double from = std::atan2(ay - cy, ax - cx);
-        auto on = [&](double v) {  // (from `from`, the way that passes m)
-            v -= from;
-            while (v < 0) v += turn;
-            return v;
-        };
-        double via = on(std::atan2(my - cy, mx - cx)), to = on(std::atan2(by - cy, bx - cx));
-        if (via > to) to -= turn;
-        const int n = std::clamp(static_cast<int>(std::abs(to) / 0.2), 2, 64);
-        for (int i = 1; i < n; ++i) {
-            const double t = from + to * i / n;
-            out->push_back({static_cast<float>(cx + r * std::cos(t)), static_cast<float>(cy + r * std::sin(t))});
-        }
-    }
-    out->push_back(b);
-}
-
-std::vector<RasterPoint> sketch_circle(RasterPoint c, float r) {
-    std::vector<RasterPoint> out;
-    constexpr int kPoints = 28;
-    for (int i = 0; i <= kPoints; ++i) {
-        const float t = kTurn * static_cast<float>(i % kPoints) / kPoints;
-        out.push_back({c.x + r * std::cos(t), c.y + r * std::sin(t)});
-    }
-    return out;
-}
-
-void sketch_bounds(BoardSketch* s) {
-    Bounds b;
-    for (const SketchShape& sh : s->shapes) b.add(sh);
-    if (!b.any()) b = {0, 0, 1, 1};
-    s->x0 = b.x0, s->y0 = b.y0, s->x1 = b.x1, s->y1 = b.y1;
-}
 
 std::vector<bool> sketch_lit(const BoardSketch& s, const SketchShown& shown) {
     std::vector<bool> out(s.nets.size());

@@ -22,6 +22,7 @@ target_sources(blit PRIVATE
   bazeltests.cpp
   bibtex.cpp
   boardcmd.cpp
+  boardshapes.cpp
   boardsketch.cpp
   cacheshare.cpp
   codetokens.cpp
