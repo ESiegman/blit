@@ -1,4 +1,4 @@
-// A note's lists and tables by the keys (src/editor/notelists.hpp, and
+// A Markdown text's lists, quotes and tables by the keys (src/editor/notelists.hpp, and
 // markdown_table_go of tableedit.hpp): items put under others and out
 // again, moved with what is under them, started and ended by Enter, their
 // numbers counted again; a table's cells gone through, lined up on the way.
@@ -84,6 +84,24 @@ static void test_enter() {
     check("a task's end", list("- [ ] a\n- [ ] ^", kEnter), "- [ ] a\n^");
     check("out a level", list("- a\n  - ^", kEnter), "- a\n- ^");
     check("in a quote", list("> - a^", kEnter), "> - a\n> - ^");
+    check("one number for all", list("1. a\n1. b^\n1. c", kEnter), "1. a\n1. b\n1. ^\n1. c");
+    check("one number for all, under another", list("- x\n  1) a^\n  1) b", kEnter), "- x\n  1) a\n  1) ^\n  1) b");
+    check("the other lines as they were written", list("- a  \n \n- b^\n- c\t \n", kEnter), "- a  \n \n- b\n- ^\n- c\t \n");
+    check("a quote", list("> a^", kEnter), "> a\n> ^");
+    check("a quote split", list("> one ^ two\nx", kEnter), "> one \n> ^two\nx");
+    check("a quote with no space", list(">a^", kEnter), ">a\n>^");
+    check("a quote's end", list("> a\n> ^", kEnter), "> a\n^");
+    check("a quote's end, only its sign", list("> a\n>^\nb", kEnter), "> a\n^\nb");
+    check("a quote in a quote", list("> > a^", kEnter), "> > a\n> > ^");
+    check("out of the inner quote", list("> > a\n> > ^", kEnter), "> > a\n> ^");
+    check("a callout", list("> [!note] A\n> b^", kEnter), "> [!note] A\n> b\n> ^");
+    check("a quote in an item", list("- a\n  > b^", kEnter), "- a\n  > b\n  > ^");
+    check("an item's further line in a quote", list("> - a\n>   b^", kEnter), "> - a\n>   b\n>   ^");
+    check("code in a quote", list("> ```\n>   x\n> ^\n> ```", kEnter), "> ```\n>   x\n> \n> ^\n> ```");
+    check("a quote's lazy line", list("> a\nb^", kEnter), "not here");
+    check("before a quote's sign", list("^> a", kEnter), "not here");
+    check("a > in code", list("```\n> a^\n```", kEnter), "not here");
+    check("a quote's line ends", list("> a^\r\nb\r\n", kEnter), "> a\r\n> ^\r\nb\r\n");
     check("in its mark", list("^- a", kEnter), "not here");
     check("a line that goes on", list("- a\n  b^", kEnter), "not here");
     check("a paragraph", list("a^", kEnter), "not here");

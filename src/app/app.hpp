@@ -2089,6 +2089,7 @@ private:
     // "" for one not kept), and, if `shells`, new shells for the rest in the
     // folders theirs were in. (ids null: a layout's, new shells alone.)
     void term_restore(const std::vector<std::string>& dirs, const std::vector<std::string>* ids, bool shells);
+    void fold_lines(Doc& d, std::vector<std::pair<u64, u64>>* out);  // every fold of the file as it is on show, by its first and last lines (zj, [z)
     void fold_restore(Doc& d, const std::vector<std::pair<u64, u64>>& folds);  // (a session's) folds closed again: header and last lines
     // A follow-file tab: the file in front (or `path`), followed as it grows
     // (tail -F, there for a file on another machine), beside it.

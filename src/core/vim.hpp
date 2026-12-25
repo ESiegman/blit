@@ -331,6 +331,14 @@ public:
     // The bytes that are one text of code with the one at `at` (a cell of a
     // note's, whose code its prose is not); false: all of it.
     std::function<bool(u64 at, u64* lo, u64* hi)> code_around;
+    // Enter in Insert mode where a line's start means something (a Markdown
+    // list's item, a quote): the next line made with it by the application,
+    // the cursor put on it, `from` where the text first changed. False: it
+    // is an Enter as any other.
+    std::function<bool(Editor& ed, u64* from)> prose_enter;
+    // Every fold there is, open or shut, by its first and last lines (from
+    // 0; a shut one's are both its first): zj zk [z ]z.
+    std::function<void(std::vector<std::pair<u64, u64>>*)> folds;
     const CodeStyle* code = &code_style({});
     // The edits by structure as Normal mode's keys do them, for a caller
     // with no modes: g) and g( (count places on), g| (a list split or
@@ -484,6 +492,7 @@ private:
     void place_by_motion(Editor& ed, u32 c, bool ctrl, u32 count, bool counted);
     bool scope_object(Editor& ed, const Scope& s, bool around, u64* lo, u64* hi, bool* linewise);
     bool argument_object(Editor& ed, bool around, u32 count, u64* lo, u64* hi);
+    bool indent_object(Editor& ed, bool around, bool below, u32 count, u64* lo, u64* hi, bool* linewise);
     void operate_lines(Editor& ed, char op, u64 line0, u64 line1, bool keep_column = false);
     bool commented(const Editor& ed, u64 line) const;
     void put(Editor& ed, bool before, u32 count, bool then_after = false, bool reindent = false);

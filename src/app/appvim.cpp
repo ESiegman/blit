@@ -10,6 +10,7 @@
 #include <SDL3/SDL.h>
 
 #include "app.hpp"
+#include "appnotelive.hpp"
 #include "appvim.hpp"
 #include "appfind.hpp"
 #include "applsp.hpp"
@@ -94,6 +95,10 @@ void App::vim_create() {
         return true;
     };
     vim_->code_around = [this](u64 at, u64* lo, u64* hi) { return code_around(at, lo, hi); };
+    vim_->prose_enter = [this](Editor& ed, u64* from) { return note_live().enter(ed, from); };
+    vim_->folds = [this](std::vector<std::pair<u64, u64>>* out) {
+        if (pane_ && pane_->doc) fold_lines(*pane_->doc, out);
+    };
     vim_->nodes_around = [this](u64 lo, u64 hi, std::vector<std::pair<u64, u64>>* out) {
         return pane_ && pane_->doc && pane_->doc->syntax.active() && pane_->doc->syntax.ask_around(pane_->doc->ed.buf, lo, hi, out);
     };

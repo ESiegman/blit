@@ -23,6 +23,7 @@ struct SDL_KeyboardEvent;
 
 namespace blit {
 
+class Editor;
 class LineLook;
 class MarkdownFeature;
 class NotePropsFeature;
@@ -78,11 +79,16 @@ public:
     // ("cell:2:3", "trace:PATH:N"), `line` a line of that output.
     std::function<void(u64 doc, const std::string& link, u64 line)> on_place;
 
-    // The keys as text is typed: Tab, Shift+Tab and Enter in a list or a
-    // table; and before the commands' own keys, Option+Up and Option+Down
+    // The keys as text is typed: Tab and Shift+Tab in a list or a table, and
+    // Enter in a table; and before the commands' own keys, Option+Up and Option+Down
     // in a list. The commands say when there is nothing for them.
     bool key(const SDL_KeyboardEvent& k);
     bool move_key(const SDL_KeyboardEvent& k);
+    // Enter as text is typed in any Markdown file, for Vim's Insert mode
+    // and without it: in a list the next item, in a quote its next line, or
+    // the end of either from an empty one. `from`: where the text changed
+    // first. False: a line break as anywhere else (Shift+Enter's always is).
+    bool enter(Editor& ed, u64* from);
     enum Do : u8 { kItemIn, kItemOut, kItemUp, kItemDown, kCellNext, kCellBefore };
     void run(Do what);
 
@@ -92,6 +98,7 @@ private:
     struct View;
     struct Drawn;
     const Drawn& drawn(View& v, u64 line, Font& font, const u32* inks) const;
+    bool plain_enter_ = false;  // (the Enter on its way is Shift+Enter)
     bool list_do(int what, bool say);
     bool table_do(int what, bool say);
 

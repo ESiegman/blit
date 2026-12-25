@@ -1,10 +1,12 @@
 // Documentation comments from a function's signature (docstub.hpp): `/**`
-// then Enter above a C or C++ function writes its Doxygen block, `"""` then
+// then Enter above a C or C++ function writes its Doxygen block, above a
+// JavaScript or TypeScript one its JSDoc and above a Java method its
+// Javadoc; `///` then Enter above a Rust fn its rustdoc; `"""` then
 // Enter on the first line of a Python def its docstring (in the style
 // blit.opt.docstring.style names), `%` then Enter after a MATLAB function
 // line its help block; each as a snippet, Tab going from one place to type
 // to the next. "Document the function (Doxygen, docstring or help block)" does the
-// same for the function at (or after, in C) the cursor.
+// same for the function at the cursor (or after it, where the comment goes above).
 #include <algorithm>
 
 #include "appdoccomment.hpp"
@@ -25,6 +27,25 @@ std::string line_text(const Editor& ed, u64 l) { return ed.buf.text(ed.buf.line_
 std::string indent_of(const std::string& s) { return s.substr(0, s.find_first_not_of(" \t") == std::string::npos ? s.size() : s.find_first_not_of(" \t")); }
 
 bool c_like(const std::string& lang) { return lang == "c" || lang == "cpp" || lang == "cuda" || lang == "objc" || lang == "hip"; }
+
+// The languages whose functions are read with their body (JavaScript's, for
+// what it returns) and documented above: docstub_text()'s name for each ("" none).
+std::string_view documented_above(const std::string& lang) {
+    if (lang == "javascript" || lang == "jsx") return "javascript";
+    if (lang == "typescript" || lang == "tsx") return "typescript";
+    if (lang == "java" || lang == "rust") return lang == "java" ? "java" : "rust";
+    return {};
+}
+
+// The comment for the function whose text starts at line `l` ("" none does).
+std::string comment_above(const Editor& ed, u64 l, std::string_view kind) {
+    constexpr u64 kLines = 400, kBytes = 64 << 10;
+    const u64 from = ed.buf.line_start(l), end = l + kLines < ed.buf.line_count() ? ed.buf.line_start(l + kLines) : ed.buf.size();
+    const std::string text = ed.buf.text(from, std::min(end - from, kBytes));
+    DocSig sig;
+    const bool found = kind == "java" ? docstub_java(text, &sig) : kind == "rust" ? docstub_rust(text, &sig) : docstub_js(text, kind == "typescript", &sig);
+    return found ? docstub_text(kind, sig, "") : std::string();
+}
 
 // A C declaration from line `l` on: its lines to its { or ; (ten at most).
 std::string c_decl_from(const Editor& ed, u64 l) {
@@ -67,6 +88,12 @@ std::string python_body(const Editor& ed, u64 from, size_t indent) {
 
 }  // namespace
 
+// (blit has no grammar for Java: its files are known by their name here.)
+std::string DocCommentFeature::language_here() {
+    std::string lang = docs_.code_language();
+    return lang.empty() && docs_.front_path().ends_with(".java") ? "java" : lang;
+}
+
 bool DocCommentFeature::key(const SDL_KeyboardEvent& k) {
     if (k.key != SDLK_RETURN && k.key != SDLK_KP_ENTER) return false;
     if (k.mod & (SDL_KMOD_CTRL | SDL_KMOD_ALT | SDL_KMOD_GUI | SDL_KMOD_SHIFT)) return false;
@@ -76,8 +103,8 @@ bool DocCommentFeature::key(const SDL_KeyboardEvent& k) {
     if (d.read_only || d.vendor_locked() || d.drawn_over() || ed.has_selection() || ed.multi()) return false;
     const u64 cur = ed.cursor(), line = ed.buf.line_of(cur), start = ed.buf.line_start(line), end = ed.line_end(line);
     const std::string before = ed.buf.text(start, cur - start), after = trimmed(ed.buf.text(cur, end - cur)), what = trimmed(before);
-    if (what != "/**" && what != "\"\"\"" && what != "'''" && what != "%") return false;
-    const std::string lang = docs_.code_language();
+    if (what != "/**" && what != "///" && what != "\"\"\"" && what != "'''" && what != "%") return false;
+    const std::string lang = language_here();
     const std::string ind = indent_of(before);
     DocSig sig;
     std::string body;
@@ -86,6 +113,13 @@ bool DocCommentFeature::key(const SDL_KeyboardEvent& k) {
         while (next < ed.buf.line_count() && trimmed(line_text(ed, next)).empty()) ++next;
         if (next >= ed.buf.line_count() || !docstub_c(c_decl_from(ed, next), &sig)) return false;
         body = docstub_text("c", sig, "");
+    } else if (const std::string_view kind = documented_above(lang); !kind.empty() && what == (kind == "rust" ? "///" : "/**") && (after.empty() || (after == "*/" && kind != "rust"))) {
+        if (kind == "rust" && line > 0 && trimmed(line_text(ed, line - 1)).starts_with("///")) return false;  // (a comment there already, going on)
+        u64 next = line + 1;
+        while (next < ed.buf.line_count() && trimmed(line_text(ed, next)).empty()) ++next;
+        if (next >= ed.buf.line_count()) return false;
+        body = comment_above(ed, next, kind);
+        if (body.empty()) return false;
     } else if ((what == "\"\"\"" || what == "'''") && lang == "python" && after.find_first_not_of(what[0]) == std::string::npos && line > 0) {  // (the quotes a pair put after it too)
         u64 above = line - 1;
         while (above > 0 && trimmed(line_text(ed, above)).empty()) --above;
@@ -112,7 +146,7 @@ void DocCommentFeature::insert() {
     Doc& d = *docs_.front_doc();
     Editor& ed = d.ed;
     if (d.read_only || d.drawn_over()) return status_.notify("Not in a file of code", 1);
-    const std::string lang = docs_.code_language();
+    const std::string lang = language_here();
     const u64 line = ed.buf.line_of(ed.cursor());
     DocSig sig;
     u64 at_line = 0;  // (the comment goes on a new line before this one)
@@ -125,6 +159,16 @@ void DocCommentFeature::insert() {
             if (docstub_c(c_decl_from(ed, l), &sig)) at_line = l, ind = indent_of(line_text(ed, l)), body = docstub_text("c", sig, "");
         }
         if (body.empty()) return status_.notify("No function declared at the cursor", 1);
+    } else if (const std::string_view kind = documented_above(lang); !kind.empty()) {
+        for (u64 l = line; l < ed.buf.line_count() && l < line + 6 && body.empty(); ++l) {
+            const std::string t = trimmed(line_text(ed, l));
+            if (t.empty() || t.starts_with("//") || t.starts_with("*") || t.starts_with("/*")) continue;
+            body = comment_above(ed, l, kind), at_line = l;
+        }
+        if (body.empty()) return status_.notify("No function declared at the cursor", 1);
+        // (Above its annotations and attributes too.)
+        while (at_line > 0 && trimmed(line_text(ed, at_line - 1)).starts_with(kind == "rust" ? "#[" : "@")) --at_line;
+        ind = indent_of(line_text(ed, at_line));
     } else if (lang == "python") {
         // (the def the cursor is in or on)
         for (u64 l = line + 1; l-- > 0 && l + 400 > line && body.empty();) {
@@ -156,7 +200,7 @@ void DocCommentFeature::insert() {
             }
         if (body.empty()) return status_.notify("The cursor is in no function", 1);
     } else {
-        return status_.notify("Documentation comments are written for C, C++, Python and MATLAB", 1);
+        return status_.notify("Documentation comments are written for C, C++, JavaScript, TypeScript, Java, Rust, Python and MATLAB", 1);
     }
     // (a line of its own: the comment's indent on it, the snippet after that)
     const bool past_end = at_line >= ed.buf.line_count();
