@@ -2,7 +2,7 @@
 //
 //   blit_fakelsp [--utf8] [--full] [--slow MS] [--late MS] [--die-after N] [--items N] [--quiet]
 //                [--pull] [--workspace] [--no-prepare] [--default-rename] [--changes] [--noise]
-//                [--close-input MS] [--hints-once] [--index MS] [--defs open|all] [--comments] [--name NAME]
+//                [--close-input MS] [--hints-once] [--index MS] [--defs open|all] [--hold-defs] [--comments] [--name NAME]
 //                [--opened FILE] [--section NAME] [--configured FILE] [--signed] [--no-format] [--no-range]
 //
 // --utf8        agree to count columns in bytes (the default is UTF-16)
@@ -50,6 +50,8 @@
 //               with its index off) or in the project's files that are not
 //               open too (as a partly built index); where there is none,
 //               where it is declared (as a declaration answers)
+// --hold-defs   where a word is defined is said only once a document is to be
+//               formatted, just before the answer to that
 // --postfix     offer templates of its own after a dot, as rust-analyzer does
 //               (snippets if and return), and a method not()
 // --words       complete the names in the document too, each "from NAME"
@@ -213,6 +215,9 @@ long hints_answered = 0;
 long handled = 0;
 std::string source = "fake";
 std::string defs;  // --defs: "open" or "all"
+bool hold_defs = false;  // --hold-defs
+bool holding = false;    // (the answer being made now is held back)
+std::string held;        // the answer held back
 std::string opened_log;  // --opened
 std::string watch_log;   // --watch
 std::vector<std::string> sections;  // --section (none given: "fake.level")
@@ -476,7 +481,8 @@ void reply(Value id, const std::string& result) {
     std::string m = R"({"jsonrpc":"2.0","id":)";
     json::dump(m, id);
     m += ",\"result\":" + result + "}";
-    send(m);
+    if (holding) held = std::move(m);
+    else send(m);
 }
 
 void reply_error(Value id, const std::string& message) {
@@ -1764,6 +1770,7 @@ int main(int argc, char** argv) {
         else if (a == "--hints-once") hints_once = true;
         else if (a == "--index" && i + 1 < argc) index_ms = std::atoi(argv[++i]);
         else if (a == "--defs" && i + 1 < argc) defs = argv[++i];
+        else if (a == "--hold-defs") hold_defs = true;
         else if (a == "--comments") comment_tokens = true;
         else if (a == "--postfix") postfix_items = true;
         else if (a == "--words") own_words = true;
@@ -1968,7 +1975,9 @@ int main(int argc, char** argv) {
         } else if (method == "textDocument/signatureHelp") {
             signature(id, params);
         } else if (method == "textDocument/definition") {
+            holding = hold_defs;
             definition(id, params);
+            holding = false;
         } else if (method == "textDocument/references") {
             references(id, params);
         } else if (method == "textDocument/implementation" || method == "textDocument/typeDefinition" || method == "textDocument/declaration") {
@@ -2001,6 +2010,7 @@ int main(int argc, char** argv) {
         } else if (method == "workspace/didRenameFiles") {
             note_moves(params, "did");
         } else if (method == "textDocument/formatting" || method == "textDocument/rangeFormatting") {
+            if (!held.empty()) send(std::exchange(held, {}));
             formatting(id, params, method == "textDocument/rangeFormatting");
         } else if (method == "textDocument/codeAction") {
             if (late_ms > 0) usleep(static_cast<useconds_t>(late_ms) * 1000);
