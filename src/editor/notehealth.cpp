@@ -14,7 +14,9 @@
 
 #include "notefiles.hpp"
 #include "notesall.hpp"
+#include "noteprops.hpp"
 #include "notetemplate.hpp"
+#include "noteview.hpp"
 #include "strutil.hpp"
 
 namespace blit {
@@ -198,7 +200,7 @@ std::string written(const NoteLink& l) {
 // The notes nobody has to link to: found by their day or their name.
 bool stands_alone(std::string_view path) {
     const std::string name = str_lower(path_base(path));
-    return note_is_template(path) || !note_day_of(path).empty() || path == kNotesInbox || name == "readme.md" || name == "index.md";
+    return note_is_template(path) || !note_day_of(path).empty() || path == kNotesInbox || path == kNotePropsFile || path == kNoteViewsFile || name == "readme.md" || name == "index.md";
 }
 
 const char* kind_name(int kind) {

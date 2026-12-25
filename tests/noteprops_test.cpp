@@ -98,7 +98,7 @@ static void values() {
     check("yes, and a link", typed("y", yes) + " " + typed("off", yes) + " " + typed("Groups", link) + " " + typed("[[Groups]]", link), "yes no [[Groups]] [[Groups]]");
     check("wrong ones", wrong({"high"}, num) + "; " + wrong({"soon"}, date) + "; " + wrong({"4"}, num) + "; " + wrong({"1", "2"}, num),
           "\xE2\x80\x9Chigh\xE2\x80\x9D is no number; \xE2\x80\x9Csoon\xE2\x80\x9D is no date (2026-01-20); ; It has one value, not 2 (number)");
-    check("names", note_prop_name_wrong("due date") + "|" + (note_prop_name_wrong("a: b").empty() ? "" : "no") + "|" + (note_prop_name_wrong("- a").empty() ? "" : "no"), "|no|no");
+    check("names", note_prop_name_wrong("due date") + "|" + (note_prop_name_wrong("a: b").empty() ? "" : "no") + "|" + (note_prop_name_wrong("- a").empty() ? "" : "no") + "|" + (note_prop_name_wrong("a'").empty() ? "" : "no"), "|no|no|no");
 }
 
 static std::string put(std::string text, const std::string& name, const std::vector<std::string>& v, bool list = false) {

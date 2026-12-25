@@ -56,10 +56,10 @@ static std::string misread(const std::string& block) {
 
 static void test_read() {
     check("a whole one", misread("notes: tag:paper lamport\ntitle: Papers\nwhere: rating >= 4 and not (read or status = \"to read\")\nwhere: year in 1980, 1982\nsort: rating down, name\nshow: rating, reading time\ngroup: status\nlimit: 20\n"), "none");
-    check("no first line", misread("where: a\n"), "0 [where] A query starts with what it lists: notes: or tasks:");
-    check("nothing", misread("\n"), "0 [] A query starts with what it lists: notes: or tasks:");
-    check("one mistyped", misread("note: x\n"), "0 [note] A query starts with what it lists: notes: or tasks:. Did you mean notes:?");
-    check("a line mistyped", misread("notes:\n  sorted: a\n"), "1 [sorted] A line starts with where:, sort:, show:, group:, limit: or title:. Did you mean sort:?");
+    check("no first line", misread("where: a\n"), "0 [where] A query starts with what it lists: notes:, tasks: or outline:");
+    check("nothing", misread("\n"), "0 [] A query starts with what it lists: notes:, tasks: or outline:");
+    check("one mistyped", misread("note: x\n"), "0 [note] A query starts with what it lists: notes:, tasks: or outline:. Did you mean notes:?");
+    check("a line mistyped", misread("notes:\n  sorted: a\n"), "1 [sorted] A line starts with where:, sort:, show:, group:, folded:, limit: or title:. Did you mean sort:?");
     check("a : left out", misread("tasks:\nwhere due < today\n"), "1 [where due < today] A : is missing after where");
     check("two lists", misread("notes:\ntasks:\n"), "1 [tasks] It lists notes already: a second query is a block of its own");
     check("nothing said", misread("notes:\nwhere:\n"), "1 [where:] where: says nothing: rating >= 4, say");
@@ -140,6 +140,8 @@ static void notes_made() {
     put("Notes/math/Groups.md", "---\ncost: 12\n---\nA set. #paper\n- [ ] Prove Lagrange\n");
     put("Notes/templates/paper.md", "---\nstatus: to read\nrating: 0\n---\n- [ ] Read\n");
     put("Notes/archive/2025/Old.md", "---\ntags: [paper]\nrating: 1\n---\n- [ ] Old\n");
+    put("Notes/Thesis.md", "---\nstatus: done\n---\n# Thesis\n\nWhy.\n\n## Method\n- status: reading\n- pages: 4\n\n### Data\n\n- pages: many\n- due date: 2027-01-20\n\n## Results\n");
+    put("Notes/Views.md", "```query\nnotes:\ntitle: All\n```\n");
     put("Papers/Quorum.md", "---\nstatus: whatever\nrating: 3\n---\n- [ ] Print due:2026-12-24\n");
 }
 
@@ -193,6 +195,30 @@ static void test_tasks(const Index& ix) {
     check("by note", ix.rows("tasks: path:cs\ngroup: note"), "<Byzantine> Write it up #urgent; <Paxos> Finish; Someday;");
 }
 
+static void test_outline(Index& ix) {
+    check("a note's headings, in its order", ix.rows("outline: [[Thesis]]\nshow: status, pages, level, note.status, name"), "Thesis|||1|done|Thesis; Method|reading|4|2|done|Thesis; Data||many|3|done|Thesis; Results|||2|done|Thesis;");
+    check("of the note it is in", ix.rows("outline:\nwhere: level = 2", "Thesis.md"), "Method; Results;");
+    check("by their own", ix.rows("outline: [[Thesis]]\nwhere: pages > 3"), "Method; (1 heading has a pages that is not a number, passed over: Data)");
+    check("sorted, in groups", ix.rows("outline: [[Thesis]]\nsort: text\ngroup: status"), "<reading> Method; <> Data; Results; Thesis;");
+    check("no such note", ix.rows("outline: [[Thesys]]"), "0 [[[Thesys]]] No note is called \xE2\x80\x9CThesys\xE2\x80\x9D");
+    check("no such property", ix.rows("outline: [[Thesis]]\nshow: page"), "1 [page] No heading there has a property \xE2\x80\x9Cpage\xE2\x80\x9D. Did you mean pages?");
+    check("which a folder that may not link sees none of", ix.rows("outline: [[Notes:Thesis]]", "Papers:Quorum.md"), "0 [[[Notes:Thesis]]] No note is called \xE2\x80\x9CNotes:Thesis\xE2\x80\x9D");
+    check("no list of notes", misread("outline: tag:paper\n"), "0 [tag:paper] An outline is of one note: outline: [[Its name]]");
+    ix.unsaved["Thesis.md"] = "# Thesis\n## New\n* status: done\n";
+    check("not saved yet", ix.rows("outline: [[Thesis]]\nshow: status"), "Thesis|; New|done;");
+    ix.unsaved.clear();
+}
+
+// The columns a table starts with, where the query names none.
+static void test_shows(const Index& ix) {
+    const auto shows = [&](const std::string& block) { return note_query_shows(ix.all.get(), {block, "Home.md", nullptr, kToday}); };
+    check("the most used of theirs", shows("notes: tag:paper\n"), "notes: tag:paper\nshow: tags, rating, status, year, after, authors\n");
+    check("those it has", shows("notes:\nshow: year\n"), "notes:\nshow: year\n");
+    check("a task's", shows("tasks:\nsort: due\n"), "tasks:\nsort: due\nshow: due, effort, note\n");
+    check("a heading's", shows("outline: [[Thesis]]\n"), "outline: [[Thesis]]\nshow: status, pages, due date\n");
+    check("a mistake as it is", shows("notes:\nwhere: (\n"), "notes:\nwhere: (\n");
+}
+
 static void test_unsaved(Index& ix) {
     ix.unsaved["cs/Paxos.md"] = "---\nstatus: done\nrating: 9\nnew: 1\n---\n- [ ] Other due:2026-12-25\n";
     ix.unsaved["cs/Fresh.md"] = "#paper\n";
@@ -214,6 +240,8 @@ static void test_shown(const Index& ix) {
     check("a list", md("notes: tag:paper\nwhere: rating\nlimit: 1\n", false), "**3 notes**\n\n- Byzantine\n\n*The first 1 of 3*\n");
     check("a table", md("notes: path:cs\ntitle: Papers\nwhere: year < 2000\nshow: year, after, read\n", false),
           "**Papers** \xC2\xB7 2 notes\n\n| Note | Year | After | Read |\n|---|---:|---|---|\n| Byzantine | 1982 |  | \xE2\x9C\x93 |\n| Paxos | 1998 | Byzantine | no |\n");
+    check("headings", md("outline: [[Thesis]]\nwhere: pages\nshow: pages\nfolded: done, \"\"\n", true),
+          "**2 headings**\n\n| Heading | Pages |\n|---|---|\n| &nbsp;&nbsp;&nbsp;[Method](query:open:7:Thesis.md) | 4 |\n| &nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;[Data](query:open:11:Thesis.md) | many |\n");
     check("nothing", md("notes: nowhere\n", false), "**0 notes**\n\n*Nothing matches*\n");
     check("a mistake, marked", md("notes:\nwhere: ratng > 3\n", false), "**This query has a mistake in line 2**\n\n~~~~\nwhere: ratng > 3\n       ^^^^^\n~~~~\n\nNo note has a property \xE2\x80\x9Cratng\xE2\x80\x9D. Did you mean rating?");
     check("tasks by note: it is not said again", md("tasks: path:cs\nwhere: due\ngroup: note\n", false),
@@ -259,6 +287,8 @@ int main() {
         test_notes(ix);
         test_mistakes(ix);
         test_tasks(ix);
+        test_outline(ix);
+        test_shows(ix);
         test_unsaved(ix);
         test_shown(ix);
         test_in_a_note(ix);
