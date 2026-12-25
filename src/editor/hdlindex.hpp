@@ -110,6 +110,10 @@ struct HdlFileIndex {
 };
 HdlFileIndex hdl_index_file(const std::string& path, std::string_view text);
 HdlIndex hdl_index_merge(const std::vector<const HdlFileIndex*>& files);
+// The module most of these ports are of (a constraint file's, "led" for
+// led[3]): of several, one no other instantiates, then the one with the
+// fewest ports besides. Null: no module has any.
+const HdlModule* hdl_module_with_ports(const HdlIndex& ix, const std::set<std::string>& ports);
 
 // The hierarchy from each top, a line each: its depth (0 a top), the
 // instance's name (a top's own name), its module, where it is.
