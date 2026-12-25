@@ -193,6 +193,7 @@ void App::focus_pane(Pane* p) {
 }
 
 void App::forget_doc(Doc* d) {
+    watch_closed_ = true;
     layout_doc_gone(*d);  // (where it was, for a split brought back with it)
     undo_keep(*d);  // (its undo history kept for its file, if it is saved)
     watch_there(d);  // (one on another machine no longer watched there)
@@ -288,7 +289,10 @@ void App::split_close() {
         return;
     }
     auto blank = [](const Doc& d) { return d.ed.path.empty() && !d.ed.modified() && d.ed.buf.size() == 0 && d.has_own_text() && d.title.empty(); };
-    const bool last = std::ranges::none_of(panes_, [&](const std::unique_ptr<Pane>& q) { return q.get() != p && q.get() != dock_pane(); });
+    // Another split its tabs could go to: one of this window's, not a box
+    // over them (the drawer, a definition peeked at) nor the terminals'.
+    const auto another = [&](const std::unique_ptr<Pane>& q) { return q.get() != p && q.get() != dock_pane() && !q->floating && q->win == p->win; };
+    const bool last = std::ranges::none_of(panes_, another);
     if (last) {  // (beside the terminals' split, if that is on show, there is no other)
         for (size_t i = p->docs.size(); i-- > 0;) {
             if (blank(*p->docs[i])) continue;
@@ -302,7 +306,7 @@ void App::split_close() {
     Pane* heir = first_pane(parent->a.get() == leaf ? parent->b.get() : parent->a.get());
     if (heir && heir == dock_pane())  // (not into the terminals)
         for (const std::unique_ptr<Pane>& q : panes_)
-            if (q.get() != p && q.get() != dock_pane()) heir = q.get();
+            if (another(q)) heir = q.get();
     if (!heir || heir == p) return;
     const u64 front = p->doc ? p->doc->id : 0, heir_id = heir->id, heir_front = heir->doc ? heir->doc->id : 0;
     std::vector<u64> blanks;

@@ -496,9 +496,7 @@ std::string clean_top(std::string clean) {
 }
 
 // Whether `path` is `top` or under it.
-bool under_top(const std::string& path, const std::string& top) {
-    return path.starts_with(top) && (path.size() == top.size() || top == "/" || path[top.size()] == '/');
-}
+bool under_top(const std::string& path, const std::string& top) { return path == top || path_within(path, top); }
 
 }  // namespace
 
@@ -728,7 +726,7 @@ bool FileTree::create(Node* folder, const std::string& name, bool as_folder, std
         if (!usable_name(name.substr(at, slash - at), err)) return *err = "\"" + name + "\" cannot be used as a name", false;
         at = slash + 1;
     }
-    const std::string path = path_of(folder) + "/" + name;
+    const std::string path = path_join(path_of(folder), name);
     if (name.find('/') != std::string::npos) {
         if (is_remote(path)) return *err = "a folder in a folder is made one at a time there", false;
         std::string why;
@@ -778,7 +776,7 @@ bool FileTree::rename(Node* node, const std::string& new_name, std::string* err)
     if (new_name.find('/') != std::string::npos) return rename_to(node, new_name, err);
     if (!usable_name(new_name, err)) return false;
     if (new_name == node->name) return true;
-    const std::string from = path_of(node), to = path_of(node->parent) + "/" + new_name;
+    const std::string from = path_of(node), to = path_join(path_of(node->parent), new_name);
     // On a file system that ignores case, "Readme" and "README" are one
     // file: renaming between them must not be refused as "already there".
     bool same_but_for_case = new_name.size() == node->name.size();
@@ -858,7 +856,7 @@ bool FileTree::rename_to(Node* node, const std::string& rel, std::string* err) {
         queue(std::move(op));
         return true;
     }
-    if (exists(to)) return *err = "\"" + to.substr(top.size() + 1) + "\" is already there", false;
+    if (exists(to)) return *err = "\"" + to.substr(top == "/" ? 1 : top.size() + 1) + "\" is already there", false;
     std::string why;
     if (!fs_mkdirs(to.substr(0, to.rfind('/')), &why)) return *err = why, false;
     if (!SDL_RenamePath(from.c_str(), to.c_str())) return *err = std::string("cannot move: ") + SDL_GetError(), false;
@@ -875,7 +873,7 @@ bool FileTree::move(Node* node, Node* folder, std::string* err) {
     if (!node || !folder || node == root_.get() || !node->parent || !folder->dir) return false;
     if (node->archive == 2 || folder->archive) return *err = "an archive is only to read (Extract to… takes what it holds out)", false;
     if (node->parent == folder) return true;
-    const std::string from = path_of(node), into = path_of(folder), to = into + "/" + node->name;
+    const std::string from = path_of(node), into = path_of(folder), to = path_join(into, node->name);
     if (only_to_read(from, err) || only_to_read(into, err)) return false;
     if (is_remote(from) || is_remote(into)) {
         *err = "moving is for files on this machine";

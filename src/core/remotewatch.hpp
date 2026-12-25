@@ -11,6 +11,7 @@
 // connection is made again (the agent forgets it with the connection).
 #include <functional>
 #include <memory>
+#include <set>
 #include <string>
 #include <vector>
 

@@ -1674,7 +1674,8 @@ away) and the search comes back for the next. Where they come from:
   says `pkg-config is not installed on this Mac` where neither it nor
   pkgconf is, and "pkg-config has no modules" where it lists none.
 - **PyPI**: its 15,000 most downloaded packages (fetched once a week into
-  blit's data folder), and any other by its exact name. Where the list
+  blit's data folder), and any other by its exact name, with the extras
+  and versions wanted of it (`pandas[excel]>=2,<3`). Where the list
   cannot be fetched, the search says why under it (curl's own words, or
   `curl is not installed on this Mac`).
 
@@ -1684,7 +1685,9 @@ is not (`No ROCm on this Mac`); FPGA without Vivado; Verilog and FPGA
 without the testbench's simulator, or without Verilator while its lint is
 on; STM32 without Arm's GCC (where its toolchain file looks for it, below)
 or the flasher chosen (dfu-util, probe-rs); ESP-IDF without the IDF (in
-`IDF_PATH`, `~/esp` or `~/.espressif`); MATLAB without MATLAB. Such a
+`IDF_PATH`, `~/esp` or `~/.espressif`); MATLAB without MATLAB. (On a
+machine that is not reached none of this is known: the Location row says
+so, and why.) Such a
 project is made all the same; a Location of `ssh://host/...` makes it on
 a machine that has them. For those blit knows how to install there
 (Verilator, Icarus Verilog, Arm's GCC, dfu-util, probe-rs), a message has an

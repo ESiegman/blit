@@ -222,7 +222,7 @@ void App::right_outline_ask() {
     outline_dock_ask_ = false;
     if (made) return;
     SyntaxStructure all;
-    if (d.syntax.active() && d.syntax.ask_all(d.ed.buf, &all)) {
+    if (d.syntax.active() && d.syntax.all_soon(d.ed.buf, &all)) {
         r.from = "the syntax tree";
         r.syms = lsp().tree_symbols(d, all);
         r.kept_made = false;
@@ -280,7 +280,7 @@ void App::outline_others() {
         Doc& d = *p->doc;
         if (!d.syntax.active() || (d.outline && d.outline->rev == d.ed.revision())) continue;
         SyntaxStructure all;
-        if (d.syntax.ask_all(d.ed.buf, &all, 20)) outline_keep(d, lsp().tree_symbols(d, all));
+        if (d.syntax.all_soon(d.ed.buf, &all)) outline_keep(d, lsp().tree_symbols(d, all));
         else outline_due_ns_ = now + kAskAfterNs;
     }
 }
@@ -326,12 +326,19 @@ void App::right_tick() {
     // (Read again when the file in front changes and when blit has written a
     // version, which is what changes the folder: not on a timer.)
     if (const u64 written = history().written(); r.tool == kRightHistory && texty(d) && (d.id != r.hist_doc || written != r.hist_written)) {
-        const size_t had = r.hist.size();
+        const std::vector<HistoryEntry> had = std::move(r.hist);
         r.hist = d.ed.path.empty() ? std::vector<HistoryEntry>() : history_list(history().folder(d));
         std::ranges::sort(r.hist, [](const HistoryEntry& a, const HistoryEntry& b) { return a.when_ms > b.when_ms; });
-        if (d.id != r.hist_doc || r.hist.size() != had) r.sel = r.hist.empty() ? -1 : r.hist.size() > 1 ? 1 : 0, r.pv_for = -1, dirty_ = true;  // (the newest is most often the text as it is: the one before it chosen)
+        const bool same = std::ranges::equal(r.hist, had, {}, &HistoryEntry::file, &HistoryEntry::file);  // (as many versions may be others: the oldest goes as one is added)
+        if (d.id != r.hist_doc || !same) r.sel = r.hist.empty() ? -1 : r.hist.size() > 1 ? 1 : 0, r.pv_for = -1, dirty_ = true;  // (the newest is most often the text as it is: the one before it chosen)
         r.hist_doc = d.id;
         r.hist_written = written;  // (as it was before the folder was read: one written meanwhile is read next time)
+    }
+    if (r.tool == kRightHistory && r.hist_doc && !texty(d)) {  // (an image, a table: no text of its own, so no versions of it, and not the last file's)
+        r.hist.clear();
+        r.sel = r.pv_for = -1;
+        r.hist_doc = 0;
+        dirty_ = true;
     }
     if (r.tool == kRightMessages && script_ && script_->messages_said != r.seen) {
         r.seen = script_->messages_said;
@@ -802,12 +809,16 @@ void App::right_act(int kind, int arg, int clicks) {
             }
             if (r.tool == kRightOutline) right_go(arg);
             else r.sel = arg, r.follow = r.tool == kRightMessages && arg + 1 == static_cast<int>(script_ ? script_->messages.size() : 0);
-            if (r.tool == kRightHistory && clicks >= 2) history().compare(pane_->doc->id, r.hist, arg);
+            if (r.tool == kRightHistory && clicks >= 2 && pane_->doc->id == r.hist_doc) history().compare(pane_->doc->id, r.hist, arg);
             break;
         case 1: right_close(); break;
         case 2: r.level = arg, r.sel = -1, r.follow = true; break;
-        case 3: history().compare(pane_->doc->id, r.hist, arg); break;
-        case 4: history().restore(pane_->doc->id, r.hist, arg); break;
+        case 3:  // (the list is the last frame's: of the file in front then)
+            if (pane_->doc->id == r.hist_doc) history().compare(pane_->doc->id, r.hist, arg);
+            break;
+        case 4:
+            if (pane_->doc->id == r.hist_doc) history().restore(pane_->doc->id, r.hist, arg);
+            break;
         case 6: right_fold(arg, -1); break;
         case 14:
         case 15:
@@ -947,7 +958,7 @@ bool App::right_key(const SDL_KeyboardEvent& k) {
         case SDLK_UP: go(row - 1); break;
         case SDLK_RETURN:
         case SDLK_KP_ENTER:
-            if (r.tool == kRightHistory) history().compare(pane_->doc->id, r.hist, at);
+            if (r.tool == kRightHistory && pane_->doc->id == r.hist_doc) history().compare(pane_->doc->id, r.hist, at);
             else if (r.tool == kRightMessages && script_ && at >= 0 && static_cast<size_t>(at) < script_->messages.size()) toast_offer_take(script_->messages[static_cast<size_t>(at)]);
             break;
         case SDLK_M:  // (Messages: the chosen one's kind muted)

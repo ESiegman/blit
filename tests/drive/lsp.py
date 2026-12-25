@@ -463,6 +463,29 @@ def test_problems_for_the_whole_project(t):
     t.check("and in the hover, under its message (as clangd puts it in the message to a client that does not take them)", g.split(" /  / int NOVIABLE")[0], "error: No matching function for call to 'g' / r.cpp:1:6: Candidate function not viable: requires 0 arguments, but 1 was provided / clang ovl_no_viable_function_in_call")
 
 
+def test_problems_from_a_file_with_none(t):
+    # F8 in a file with no problems goes on from its place among the files:
+    # into the one after it, or with Shift the one before.
+    setup(t)
+    P = t.path("proj")
+    t.write("proj/b.txt", "nothing\n")
+    go = "open:%s/b.py;open:%s/c.cpp;lspsettle;problemswait:file b.py;problemswait:file c.cpp;open:%s/b.txt;frame;" % (P, P, P)
+    front = lambda script: re.search(r"[^ [\]]+(?=\*)", got(t, go + script + ";dump")).group(0)
+    t.check("F8: the next file's", front("key:F8"), "c.cpp")
+    t.check("Shift+F8: the file before's", front("key:shift+F8"), "b.py")
+
+
+def test_the_same_problem_twice(t):
+    # Two problems that say the same are two: opening one's related places
+    # leaves the other's shut.
+    setup(t)
+    P = fresh(t)
+    r = t.write("proj/twice.cpp", "void DECL();\nint f() { return NOVIABLE(1); }\nint main() { return NOVIABLE(2); }\n")
+    out = t.once("workdir:%s;buildsettle;frame;lspsettle;problemswait:file twice.cpp;key:cmd+shift+m;key:Down;key:Right;problemsdump" % P, r, size="1400x800", env={"BLIT_INIT": t.path("init.lua")})
+    rows = out[-1] if out else ""
+    t.check("one open, one shut", (rows.count("\u25be"), rows.count("\u25b8")), (1, 1))
+
+
 def test_find_references(t):
     # Find references: a list like Search in files; Enter goes there; F4 steps on.
     setup(t)

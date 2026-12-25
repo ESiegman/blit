@@ -106,6 +106,20 @@ std::string_view path_dir(std::string_view path) {
     return slash == 0 ? path.substr(0, 1) : path.substr(0, slash);
 }
 
+std::string path_join(std::string_view dir, std::string_view name) {
+    std::string out(dir);
+    if (!dir.ends_with('/')) out += '/';
+    return out += name;
+}
+
+std::string_view path_below(std::string_view path, std::string_view dir) {
+    if (dir.empty() || !path.starts_with(dir)) return {};
+    if (dir.back() == '/') return path.substr(dir.size());
+    return path.size() > dir.size() && path[dir.size()] == '/' ? path.substr(dir.size() + 1) : std::string_view();
+}
+
+bool path_within(std::string_view path, std::string_view dir) { return !path_below(path, dir).empty(); }
+
 namespace {
 // How much of `s`, wider than a line, goes on this one: whole characters (at
 // least one past `from`, where its last word starts), to a slash of that

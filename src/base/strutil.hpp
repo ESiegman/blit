@@ -71,6 +71,13 @@ bool wild_match(std::string_view pattern, std::string_view s, bool any_case = fa
 std::string_view path_base(std::string_view path);
 // Its folder ("a/b" of "a/b/c"; "" with no slash in it, "/" for "/c").
 std::string_view path_dir(std::string_view path);
+// A name in a folder: "a/b" and "c" are "a/b/c", "/" and "c" are "/c".
+std::string path_join(std::string_view dir, std::string_view name);
+// Whether a path is in a folder, however far down (the folder itself is
+// not): /a/b is in /a and in /, not in /a/ba. A folder "" holds nothing.
+bool path_within(std::string_view path, std::string_view dir);
+// Its path from that folder: "b/c" for /a/b/c in /a. Empty: not in it.
+std::string_view path_below(std::string_view path, std::string_view dir);
 // One line of text broken into lines `fits` says yes to, put after what is
 // in `out`: after a space; in a word too wide for a line of its own (a path,
 // Japanese) after a slash, else between two characters. False when `out`

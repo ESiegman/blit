@@ -124,6 +124,38 @@ def test_opened_lately(t):
     t.check("and it is the working directory", run(t, "text:1;frame;lua:print(blit.workdir())"), "blit: ~/work/src")
 
 
+def test_two_at_once(t):
+    # Two blits at once: what one opens is not lost when the other adds its own.
+    setup(t)
+    forget(t)
+    W = t.path("work")
+    b = t.blit(size="1000x700")
+    b("workdir:%s;frame;startdump" % W)
+    run(t, "frame", W + "/notes.txt")
+    b("open:%s/src/main.cpp;frame" % W)
+    b.close()
+    with open(t.path("recent")) as f:
+        t.check("both kept", f.read().replace(t.dir, "~").split("\n")[:-1], ["f\t~/work/src/main.cpp", "f\t~/work/notes.txt"])
+
+
+def test_a_narrow_one(t):
+    # Too narrow for the welcome page: the plain one, with what it shows and
+    # the row chosen its own.
+    setup(t)
+    forget(t)
+    t.check("its first row chosen, and all that is chosen shown", run(t, "startdump", size="400x700"), "start >n:New file " + AFTER_N)
+    t.check("Down goes down its one column", chosen(t, "key:Down;key:Down", size="400x700"), "o")
+
+
+def test_kinds_added_later(t):
+    # A kind of project a script adds once the page is up is on it.
+    setup(t)
+    forget(t)
+    add = "frame;lua:blit.project.add('Mine', { create = function() end });frame;key:shift+Tab"
+    t.check("the last template", chosen(t, add, size="1800x2200"), "template:Mine")
+    t.check("and gone with it", chosen(t, "frame;lua:blit.project.add('Mine', { create = function() end });frame;lua:blit.project.remove('Mine');frame;key:shift+Tab", size="1800x2200"), chosen(t, "frame;key:shift+Tab", size="1800x2200"))
+
+
 def test_recent_notes(t):
     # The last three notes opened in the Notes window (its list is in notes/,
     # beside the code windows' own), of the notes folder there is now; under
@@ -287,3 +319,61 @@ def test_the_new_project_tab(t):
     out = lines(t, "workdir:%s;frame;newproject;project:where=%s;project:kind=Python;projectfacts;%skey:Return;projectwait;finddump" % (W, W, down(9)), env=env)
     got = (out[-1] if out else "").replace("Could not open file", "Couldn't open file")  # (curl's own words: the Mac's 8.7 says "Couldn't", Arch's 8.23 "Could not")
     t.check("and one curl could not fetch: curl's words", got, "pick [] (curl: (37) Couldn't open file ~/no-such.json) 1 : >  Another package, by its exact name…")
+
+
+def test_the_new_project_forms_rows(t):
+    # A click on a row is Enter on it (a row of libraries opens their list);
+    # a text emptied by hand is left so; and a form left before what Create
+    # waits for has come makes nothing.
+    setup(t)
+    W = t.path("work")
+    t.write("plainsh", '#!/bin/sh\nshift\nexec /bin/sh -c "$@"\n', 0o755)
+    t.write("pc/pkg-config", "#!/bin/sh\necho 'zlib zlib - a library'\n", 0o755)
+    t.write("rocm/lib/cmake/hip/x", "")
+    t.write("rocm/bin/rocm_agent_enumerator", "#!/bin/sh\necho gfx1100\n", 0o755)
+    env = {"SHELL": t.path("plainsh"), "PATH": t.path("pc") + ":" + os.environ["PATH"], "ROCM_PATH": t.path("rocm")}
+    go = "workdir:%s;frame;newproject;project:where=%s;" % (W, W)
+    clicks = "".join("click:300,%d;release;projectwait;frame;finddump;" % y for y in range(215, 300, 6))  # (the rows under the first group's)
+    got = lines(t, go + "project:kind=C;project:build=Make;projectfacts;frame;" + clicks, env=env, size="1000x1400")
+    t.check("its libraries, by a click", any(l.startswith("pick [] 1 :") and "zlib" in l for l in got), True)
+
+    gpu = lambda script: re.search(r" gpu=(\S*)", lines(t, go.replace("project:where=%s;" % W, "") + script, env=env)[-1]).group(1)
+    t.check("the GPUs found", gpu("project:kind=HIP;projectfacts;projectdump"), "gfx1100")
+    rows = [gpu("project:kind=HIP;%skey:Backspace;projectfacts;projectdump" % ("key:Down;" * n)) for n in range(1, 16)]
+    t.check("emptied before they were found: left so", "" in rows or rows, True)
+
+    got = lines(t, go + "project:kind=Python;project:name=left;projectcreate;key:Escape;projectfacts;frame;wait:300;frame;startdump", env=env)
+    t.check("left before it was made: the page, and nothing made", (got[-1].startswith("start "), os.path.exists(os.path.join(W, "left"))), (True, False))
+
+
+def test_packages_with_versions(t):
+    # A package of PyPI's with the versions wanted of it, or its extras.
+    setup(t)
+    t.write("top.json", '{"rows": [{"project": "pandas", "download_count": 900000}, {"project": "rich", "download_count": 800000}]}')
+    env = {"XDG_DATA_HOME": t.path("data"), "BLIT_PYPI_URL": t.path("top.json")}
+    W = t.path("work")
+    go = "workdir:%s;frame;newproject;project:where=%s;project:kind=Python;projectfacts;" % (W, W)
+    at = next(n for n in range(4, 16) if "PyPI" in lines(t, go + "key:Down;" * n + "frame;projectnote", env=env)[-1])
+    ask = lambda typed: "key:Return;projectwait;key:Return;text:%s;key:Return;frame;" % typed
+    deps = lambda script: re.search(r" deps=(.*?) dev=", lines(t, go + "key:Down;" * at + script + "projectdump", env=env)[-1]).group(1)
+    t.check("typed with spaces", deps(ask("pandas[excel, plot] >= 2, < 3") + "key:Escape;"), "pandas[excel,plot]>=2,<3")
+    t.check("other versions: in its place", deps(ask("pandas>=2") + "key:Escape;" + ask("pandas>=3") + "key:Escape;"), "pandas>=3")
+    got = lines(t, go + "key:Down;" * at + ask("pandas>=2") + "finddump", env=env)[-1]
+    t.check("ticked in the list by its name", ("\u2713 pandas" in got, "\u2713 rich" in got), (True, False))
+    got = lines(t, go + "key:Down;" * at + ask("pandas>") + "projectdump", env=env)[-1]
+    t.check("not a package: said", "error: \"pandas>\" is not a package's name" in got, True)
+
+
+def test_a_machine_not_reached(t):
+    # A Location on a machine that is not reached: what it has is not known,
+    # which is said, and not that it has none.
+    setup(t)
+    t.write("nossh", "#!/bin/sh\necho 'ssh: connect to host lab port 22: No route to host' >&2\nexit 255\n", 0o755)
+    env = {"BLIT_SSH": t.path("nossh")}
+    go = "workdir:%s;frame;newproject;project:where=ssh://lab/x;project:kind=HIP;projectfacts;" % t.path("work")
+    got = lines(t, go + "projectdump", env=env)[-1]
+    t.check("not said to lack ROCm", "lacks:" in got, False)
+    got = lines(t, go + "key:Down;key:Down;frame;projectnote", env=env)[-1]
+    t.check("said under its Location", (got.startswith("under Location: ssh://lab/x is not reached"), "No route to host" in got), (True, True))
+    got = lines(t, go + "project:name=app;projectcreate;projectwait;projectdump", env=env)[-1]
+    t.check("Create says why not", "error: Cannot make ssh://lab/x/app: " in got, True)

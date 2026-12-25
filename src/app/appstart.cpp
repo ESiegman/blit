@@ -57,6 +57,8 @@
 #include "throwaway.hpp"
 #include "tree.hpp"
 #include "trust.hpp"
+#include "scripthooks.hpp"
+#include "strutil.hpp"
 #include "uipaint.hpp"
 #include "utf8.hpp"
 #include "wake.hpp"
@@ -266,6 +268,10 @@ struct App::ProjectMade {
     std::string open, then, error;  // (what it did)
 };
 
+constexpr u64 kFactsAgainNs = 5'000'000'000ull;
+// The least room (pt) the studio frame's welcome page is laid out in.
+constexpr float kStudioWide = 424, kStudioHigh = 300;
+
 struct App::StartUi {
     bool on = false;
     u64 doc = 0;  // the empty document it stands in front of
@@ -306,6 +312,7 @@ struct App::StartUi {
     };
     std::vector<Spot> spots;
     std::vector<std::pair<std::string, std::string>> templates;  // (kind, what it is)
+    u64 templates_of = 0;  // (the kinds init.lua and the plugins added or hid when they were listed)
     // The keys on that page: `sel` is a spot's `what` there (a template's
     // too). Until the keys or the mouse choose something, New Project is
     // the one chosen. A run of Up and Down keeps to the columns of the one
@@ -360,7 +367,13 @@ struct App::StartUi {
         // iverilog verilator arm-none-eabi-gcc dfu-util probe-rs ", each
         // with a space either side), and why ESP-IDF cannot be used there.
         std::string tools, idf_missing;
+        // (The machine could not be reached, and why: nothing is known of what
+        // it has, which is not that it lacks it. Looked for again once
+        // kFactsAgainNs have gone by, when something wants it.)
+        std::string unreached;
+        u64 found_ns = 0;
         bool done = false, applied = false;
+        bool stale() const { return done && !unreached.empty() && now_ns() > found_ns + kFactsAgainNs; }
     };
     // (What project_lacks last found missing, each by its program and by the
     // name it is known by, and where; those offered to be installed already:
@@ -385,6 +398,7 @@ struct App::StartUi {
     std::string pypi_why;  // (failed: why, said where the list would be)
     std::vector<std::string> touched;  // "kind\tkey": set by hand, so what is found leaves it alone
 
+    std::string unreached_said() const { return tilde_path(where) + " is not reached, so what is there is not known: " + facts.unreached; }
     const ProjectKind* chosen() const { return kind < kinds.size() ? &kinds[kind] : nullptr; }
     ProjectValues& kind_values() { return values[kinds[kind].name]; }
     // The rows there are now (a field may be shown only for some values of
@@ -546,6 +560,7 @@ void App::recent_add(const std::string& path, bool dir) {
     StartUi& s = *start_;
     const std::string full = full_path(path);
     if (throwaway_path(full)) return;  // (gone when it is closed)
+    if (std::vector<Recent> kept = recent_read(file); !kept.empty()) s.recent = std::move(kept);  // (another blit may have added to it since this one read it)
     std::erase_if(s.recent, [&](const Recent& r) { return r.path == full; });
     s.recent.insert(s.recent.begin(), {dir, full});
     if (s.recent.size() > 30) s.recent.resize(30);
@@ -715,6 +730,7 @@ bool App::start_key(const SDL_KeyboardEvent& k) {
                     } else if (f.kind == ProjectField::kText) {
                         v.clear();
                     }
+                    if (f.kind == ProjectField::kLibraries || f.kind == ProjectField::kText) s.touched.push_back(s.chosen()->name + "\t" + f.key);
                     ++s.gen;
                     dirty_ = true;
                 }
@@ -853,9 +869,7 @@ bool App::start_mouse_down(const SDL_MouseButtonEvent& b) {
                     s.form_sel = i;
                     ++s.gen;
                     if (s.form[i].what == kFormCreate) project_create();
-                    else if (s.form[i].what == kFormKind || s.form[i].what == kFormGit) project_change(1);
-                    else if (s.form[i].what == kFormField && s.chosen()->fields[s.form[i].field].kind != ProjectField::kText) project_change(1);
-                    else project_edit();
+                    else project_edit();  // (as Enter on it)
                     break;
                 }
         } else if (const int i = start_item_at(px, py); i >= StartUi::kTemplate) {
@@ -900,6 +914,10 @@ void App::start_layout(FrameDesc& fd) {
     }
     if (!s.root_known || root != s.root_seen) s.root_seen.assign(root), s.root_known = true;
 
+    // The studio frame's welcome page, where there is room for it: else the
+    // plain one, which shows as much as fits.
+    const bool studio = s.page == 0 && ui_ && studio_on() && w >= pt(kStudioWide) && h >= pt(kStudioHigh);
+
     u64 key = kFnvStart;
     auto mix = [&](u64 v) { key = fnv1a_step(key, v); };
     mix(cols);
@@ -907,6 +925,7 @@ void App::start_layout(FrameDesc& fd) {
     mix(font.generation());
     mix(s.recent.size());
     mix(static_cast<u64>(s.page));
+    mix(studio);
     mix(s.gen);
     mix(cfg_.modal);  // (the line saying it starts in Normal mode)
     mix(session_gen_);  // (the tabs each folder brings back)
@@ -959,11 +978,11 @@ void App::start_layout(FrameDesc& fd) {
         if (need() > room) hint = false, room = rows > 4 ? rows - 4 : 0;
         while (need() > room && notes_room > 0) --notes_room;
         while (need() > room && recent_room > 0) --recent_room;
-        if (ui_ && studio_on()) recent_room = shown, notes_room = static_cast<u32>(s.notes.size());  // (the studio frame's page lays them out itself: all kept, for their keys)
+        if (studio) recent_room = shown, notes_room = static_cast<u32>(s.notes.size());  // (the studio frame's page lays them out itself: all kept, for their keys)
         s.items.resize(actions + recent_room);
         for (u32 i = 0; i < notes_room; ++i) s.items.push_back({kNote, "", "", "", s.notes[i]});
         if (s.sel >= static_cast<size_t>(StartUi::kTemplate)) {  // (a template is chosen only on the welcome page)
-            if (!(ui_ && studio_on())) s.sel = 0;
+            if (!studio) s.sel = 0;
         } else {
             s.sel = std::min(s.sel, s.items.size() - 1);
         }
@@ -1093,7 +1112,7 @@ void App::start_layout(FrameDesc& fd) {
     // (Its cells in the UI's face, but under the studio frame's welcome
     // page, which covers them: drawn in that face, they were drawn after
     // the page, over it.)
-    q.ui = !(s.page == 0 && ui_ && studio_on());
+    q.ui = !studio;
     q.code_from = s.box.code_rows();
     const Look lk = look();
     if (lk.pill > 0) {  // (the lit row a rounded bar, as in the side panel)
@@ -1106,7 +1125,7 @@ void App::start_layout(FrameDesc& fd) {
         q.pill_dy = std::round(0.5f * scale_);
     }
     s.spots.clear();
-    if (s.page == 0 && ui_ && studio_on()) start_studio(fd);
+    if (studio) start_studio(fd);
 }
 
 // The New project tab, with a kind chosen (a template on the welcome page).
@@ -1135,8 +1154,19 @@ void App::start_studio(FrameDesc& fd) {
     ui.over_popups();
     ui.clip(X0, Y0, X1, Y1);
     ui.rect(X0, Y0, X1 - X0, Y1 - Y0, c.bg);
-    if (s.templates.empty())
+    u64 of = kFnvStart;  // (listed again once a script has added a kind or hidden one)
+    auto mix = [&](std::string_view what) { of = fnv1a_step(of, std::hash<std::string_view>{}(what)); };
+    if (script_) {
+        for (const ScriptUi::ProjectHook& k : script_->project_hooks) mix(k.name), mix(k.description);
+        mix("\n");
+        for (const std::string& hidden : script_->project_hidden) mix(hidden);
+    }
+    if (s.templates.empty() || of != s.templates_of) {
+        s.templates_of = of;
+        s.templates.clear();
         for (const ProjectKind& k : script_project_kinds()) s.templates.emplace_back(k.name, k.description);
+        if (s.sel >= static_cast<size_t>(StartUi::kTemplate) + s.templates.size()) s.sel = 0, s.placed = false;
+    }
     auto item_of = [&](Act a) -> int {
         for (size_t i = 0; i < s.items.size(); ++i)
             if (s.items[i].act == a) return static_cast<int>(i);
@@ -1148,7 +1178,6 @@ void App::start_studio(FrameDesc& fd) {
     auto lit = [&](int what) { return s.hover == what; };
     auto chosen = [&](int what) { return what >= 0 && static_cast<size_t>(what) == s.sel; };
     const int W = std::min(X1 - X0 - pt(64), pt(980));
-    if (W < pt(360) || Y1 - Y0 < pt(300)) return;
     const int x0 = X0 + (X1 - X0 - W) / 2;
     size_t recents = 0;
     for (const StartUi::Item& it : s.items) recents += it.act == kRecent;
@@ -1205,7 +1234,7 @@ void App::start_studio(FrameDesc& fd) {
             const float* hues[] = {c.on_accent, c.blue, c.green, c.purple, c.amber};
             static_assert(std::size(hues) == std::size(bigs));
             ui.icon(b.icon, x + pt(14), y + pt(14), pt(18), hues[&b - bigs]);
-            if (i >= 0 && !s.items[static_cast<size_t>(i)].shortcut.empty())
+            if (i >= 0 && !s.items[static_cast<size_t>(i)].shortcut.empty() && ui.text_w(s.items[static_cast<size_t>(i)].shortcut, 11.5f) + pt(12 + 6) <= bw - pt(14 + 18))  // (none where it would lie over the icon)
                 ui.text_end(x + bw - pt(12), y + pt(12), pt(20), s.items[static_cast<size_t>(i)].shortcut, 11.5f, quiet);
             ui.text(x + pt(14), y + pt(40), pt(18), b.title, 13.5f, ink, true, bw - pt(28));
             ui.text(x + pt(14), y + pt(56), pt(16), b.what, 11.5f, quiet, false, bw - pt(28));
@@ -1278,7 +1307,7 @@ void App::start_studio(FrameDesc& fd) {
                 for (int k = 0; k < 3; ++k) tile[k] = c.bg[k] + (hue[k] - c.bg[k]) * 0.16f;
                 tile[3] = 1;
                 ui.rect(x0, ty, t, t, tile, static_cast<float>(pt(3)));
-                std::string initial = name.substr(0, std::min<size_t>(2, name.size()));
+                std::string initial(utf8_head(name, 2));
                 if (!initial.empty() && initial[0] >= 'a' && initial[0] <= 'z') initial[0] = static_cast<char>(initial[0] - 32);
                 ui.text_mid(x0 + t / 2, ty, t, initial, 12, hue, true);
             } else {
@@ -1420,6 +1449,8 @@ void App::project_page(bool on) {
         s.rows_again();
         s.form_sel = 0;
         project_facts();
+    } else if (s.create_wanted) {  // (left before what Create waits for had come: not made then, with the page gone)
+        s.create_wanted = s.creating = false;
     }
     s.error.clear();
     s.key = 0;
@@ -1507,7 +1538,7 @@ void App::project_edit(const std::string& typed) {
 // goes on when it has come (start_sync).
 void App::project_facts() {
     StartUi& s = *start_;
-    if (s.facts.for_where == s.where) return;  // (looked for already, or being looked for)
+    if (s.facts.for_where == s.where && !s.facts.stale()) return;  // (looked for already, or being looked for)
     s.facts = {};
     s.facts.for_where = s.where;
     s.facts_stop.request_stop();  // (the one looking for the last Location: what it finds is not wanted)
@@ -1519,7 +1550,9 @@ void App::project_facts() {
         auto access = [&](const std::string& path) { return path.empty() ? path : remote ? remote_path(host, path) : path; };
         // (Each a round trip or more there: one no longer wanted stops between them.)
         auto go = [&] { return !stop.stop_requested(); };
-        if (reached(where, stop) && go()) {
+        if (!reached(where, stop)) {
+            f.unreached = remote_error(where);
+        } else if (go()) {
             f.vcpkg_root = vcpkg_root(where);
             f.vcpkg_access = access(f.vcpkg_root);
             if (go()) f.vcpkg_ports = vcpkg_ports(f.vcpkg_access, !remote);  // (a description each: a file each, too many round trips there)
@@ -1565,7 +1598,13 @@ void App::project_facts() {
                 if (!remote && f.tools.find(" matlab ") == std::string::npos && !matlab_runner().program.empty()) f.tools += "matlab ";  // (or Octave, in its place)
             }
             if (go()) f.idf_missing = esp_idf_missing(where);
+            if (go() && !reached(where, stop)) {  // (it went while it was asked: what it did not answer is not known either)
+                f = {};
+                f.for_where = where;
+                f.unreached = remote_error(where);
+            }
         }
+        f.found_ns = now_ns();
         f.done = go();
         return [f = std::move(f)](App& app) mutable {  // (the form takes what was found)
             if (!f.done || app.start_->facts.for_where != f.for_where) return;
@@ -1628,6 +1667,7 @@ void App::project_facts_apply() {
     StartUi& s = *start_;
     if (!s.facts.done || s.facts.applied) return;
     s.facts.applied = true;
+    if (!s.facts.unreached.empty()) return;  // (nothing found, and nothing found missing)
     auto set = [&](const std::string& kind, const std::string& key, const std::string& value) {
         if (value.empty() || std::find(s.touched.begin(), s.touched.end(), kind + "\t" + key) != s.touched.end()) return;
         if (const auto it = s.values.find(kind); it != s.values.end()) it->second[key] = value;
@@ -1646,7 +1686,7 @@ void App::project_libraries(const std::string& typed) {
     const ProjectField& field = s.chosen()->fields[s.form[s.form_sel].field];
     const std::string key = field.key, source = field.source;
     if (source != "pypi") {  // (what the machine has: until it has been looked at, the form says so, and the search opens when it has)
-        if (!s.facts.done) {
+        if (!s.facts.done || s.facts.stale()) {
             project_facts();
             s.libraries_wanted = true;
             s.libraries_key = key;
@@ -1660,17 +1700,19 @@ void App::project_libraries(const std::string& typed) {
     }
     const std::vector<VcpkgPort>* list = nullptr;
     std::string prompt, missing;
+    if (source != "pypi" && !s.facts.unreached.empty()) missing = s.unreached_said();
     if (source == "vcpkg") {
         list = &s.facts.vcpkg_ports, prompt = "Library (vcpkg)";
-        if (s.facts.vcpkg_root.empty()) missing = "vcpkg is not to be found: VCPKG_ROOT says where it is (or clone it to ~/vcpkg).";
+        if (missing.empty() && s.facts.vcpkg_root.empty()) missing = "vcpkg is not to be found: VCPKG_ROOT says where it is (or clone it to ~/vcpkg).";
     } else if (source == "rocm") {
         list = &s.facts.rocm_packages, prompt = "ROCm library";
-        if (s.facts.rocm_root.empty()) missing = "ROCm is not to be found: ROCM_PATH says where it is (else /opt/rocm).";
+        if (missing.empty() && s.facts.rocm_root.empty()) missing = "ROCm is not to be found: ROCM_PATH says where it is (else /opt/rocm).";
     } else if (source == "pkg-config") {
         list = &s.facts.pkgconfig, prompt = "pkg-config module";
         std::string host, there;
         split_remote(s.where, &host, &there);
-        if (!s.facts.pkgconfig_missing.empty()) missing = s.facts.pkgconfig_missing + ".";
+        if (!missing.empty()) {}  // (said already)
+        else if (!s.facts.pkgconfig_missing.empty()) missing = s.facts.pkgconfig_missing + ".";
         else if (list->empty()) missing = "pkg-config has no modules on " + machine_name(host) + ".";
     } else if (source == "pypi") {
         if (s.pypi.empty() && !s.pypi_failed) {  // (fetched on a thread: the list opens when it comes)
@@ -1696,41 +1738,43 @@ void App::project_libraries(const std::string& typed) {
         dirty_ = true;
         return;
     }
-    std::vector<std::string> chosen;
-    {
-        std::string word;
-        for (const char c : s.kind_values()[key] + " ") {
-            if (c != ' ') word += c;
-            else if (!word.empty()) chosen.push_back(std::move(word)), word.clear();
-        }
-    }
-    // (PyPI's list is its most downloaded: any other is named as it is.)
+    // (PyPI's list is its most downloaded: any other is named as it is. One
+    // chosen may say which versions, or extras: it is known by its name.)
     const bool by_name = source == "pypi";
+    std::vector<std::string> chosen = by_name ? pypi_requirements(s.kind_values()[key]) : str_owned(str_words(s.kind_values()[key], " "));
+    if (by_name)
+        for (std::string& c : chosen) c = pypi_name(c);
     std::vector<std::string> items;
     items.reserve(list->size() + 1);
     if (by_name) items.push_back("  Another package, by its exact name\xE2\x80\xA6");
     for (const VcpkgPort& p : *list) {
-        const bool on = std::find(chosen.begin(), chosen.end(), p.name) != chosen.end();
+        const bool on = std::find(chosen.begin(), chosen.end(), by_name ? pypi_name(p.name) : p.name) != chosen.end();
         items.push_back(std::string(on ? "\xE2\x9C\x93 " : "  ") + p.name + (p.version.empty() ? "" : "  " + p.version) + (p.description.empty() ? "" : "  \xE2\x80\x94 " + p.description));
     }
-    auto toggle = [this, key](const std::vector<std::string>& some) {
+    auto toggle = [this, key, by_name](const std::vector<std::string>& some) {
         StartUi& t = *start_;
-        std::string names = " " + t.kind_values()[key] + " ";
-        for (const std::string& name : some)
-            if (const size_t at = names.find(" " + name + " "); at != std::string::npos) names.erase(at, name.size() + 1);
-            else names += name + " ";
-        while (names.starts_with(' ')) names.erase(0, 1);
-        while (names.ends_with(' ')) names.pop_back();
+        std::vector<std::string> have = by_name ? pypi_requirements(t.kind_values()[key]) : str_owned(str_words(t.kind_values()[key], " "));
+        for (const std::string& one : some) {
+            const auto at = std::ranges::find_if(have, [&](const std::string& h) { return by_name ? pypi_name(h) == pypi_name(one) : h == one; });
+            if (at == have.end()) have.push_back(one);
+            else if (*at == one || one.find_first_of("[<>=!~") == std::string::npos) have.erase(at);
+            else *at = one;  // (other versions of it, or extras, asked for)
+        }
+        std::string names;
+        for (const std::string& h : have) names += (names.empty() ? "" : " ") + h;
         project_set(key, names);
         project_libraries();  // (the next)
     };
     auto chose = [this, list, by_name, toggle](const std::vector<int>& some) {
         if (by_name && some.size() == 1 && some[0] == 0) {
-            find_choose(kFindInput, "PyPI package", "", [toggle](const std::string& asked) {
-                std::string name;
-                for (const char c : asked)
-                    if (std::isalnum(static_cast<unsigned char>(c)) || c == '-' || c == '_' || c == '.' || c == '[' || c == ']' || c == ',') name += c;
-                if (!name.empty()) toggle({name});
+            find_choose(kFindInput, "PyPI package", "", [this, toggle](const std::string& asked) {
+                std::vector<std::string> packages = pypi_requirements(asked);
+                for (std::string& one : packages) {
+                    const std::string wanted = pypi_requirement(one);
+                    if (wanted.empty()) return project_wrong("\"" + one + "\" is not a package's name, as numpy, pandas[excel] or pandas>=2,<3 are.");
+                    one = wanted;
+                }
+                if (!packages.empty()) toggle(packages);
             });
             return;
         }
@@ -1745,6 +1789,15 @@ void App::project_libraries(const std::string& typed) {
     find_on_mark(chose);
     // (PyPI's list not had: why, under where it would be.)
     if (by_name && s.pypi.empty() && !s.pypi_why.empty()) find_ask_footer(s.pypi_why, true);
+}
+
+// What is wrong, said on the form.
+void App::project_wrong(std::string why) {
+    StartUi& s = *start_;
+    s.error = std::move(why);
+    s.key = 0;
+    ++s.gen;
+    dirty_ = true;
 }
 
 // A value set by its key: kind, name, where, git, or one of the kind's fields.
@@ -1809,10 +1862,16 @@ bool App::project_create() {
     }
     ++s.gen;
     s.creating = true;
-    if (!s.facts.done) {
+    if (!s.facts.done || s.facts.stale()) {
         s.create_wanted = true;  // (made when they come: start_sync)
         project_facts();
         return true;
+    }
+    if (!s.facts.unreached.empty()) {  // (nothing can be written there)
+        s.creating = false;
+        project_wrong("Cannot make " + tilde_path(path_join(s.where, s.name)) + ": " + s.facts.unreached);
+        if (!start_shown() || s.page != 1) notify(s.error);
+        return false;
     }
     project_facts_apply();
     ProjectMade c;
@@ -2027,7 +2086,10 @@ void App::project_cells(u32 cols, u32 rows) {
                     note_ink = ink::kWarning;
                 break;
             case kFormName: note = "The name of its folder and targets: letters, digits, '-', '_' and '.'"; break;
-            case kFormWhere: note = "The folder it goes in; ssh://host/\xE2\x80\xA6 makes it on another machine"; break;
+            case kFormWhere:
+                note = "The folder it goes in; ssh://host/\xE2\x80\xA6 makes it on another machine";
+                if (!s.facts.unreached.empty()) note = s.unreached_said(), note_ink = ink::kWarning;
+                break;
             case kFormGit: note = "Runs git init once the files are written, with a .gitignore"; break;
             case kFormField: {
                 note = field_note(k->fields[r.field], font);
@@ -2135,7 +2197,8 @@ void App::project_cells(u32 cols, u32 rows) {
                     std::string names;
                     for (const char c : val) names += c == ' ' ? std::string(", ") : std::string(1, c);
                     const StartUi::Facts& fa = s.facts;
-                    const std::string none = f.source == "vcpkg" && fa.vcpkg_root.empty()       ? "vcpkg not found (VCPKG_ROOT)"
+                    const std::string none = f.source != "pypi" && !fa.unreached.empty()         ? "Not known (not reached)"
+                                             : f.source == "vcpkg" && fa.vcpkg_root.empty()     ? "vcpkg not found (VCPKG_ROOT)"
                                              : f.source == "rocm" && fa.rocm_root.empty()       ? "ROCm not found (ROCM_PATH)"
                                              : f.source == "pkg-config" && fa.pkgconfig.empty() ? (fa.pkgconfig_missing.empty() ? "pkg-config has no modules" : fa.pkgconfig_missing)
                                                                                                  : std::string();
@@ -2222,7 +2285,7 @@ std::string App::project_lacks() {
     const StartUi::Facts& f = s.facts;
     s.lacking.clear();
     s.lacking_host = host;
-    if (!f.done) return {};
+    if (!f.done || !f.unreached.empty()) return {};
     if (k->name == "HIP") return f.rocm_root.empty() ? "No ROCm on " + machine_name(host) : std::string();
     if (k->name == "ESP-IDF") return f.idf_missing;
     std::vector<std::string> lacking;  // (each by the name it is known by)
